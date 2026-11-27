@@ -586,6 +586,112 @@
     },
 
     {
+      "id": "exact-short-kv-primary",
+      "category": "exact-concept",
+      "query": "kv",
+      "expectedTop1": "kv-cache",
+      "expectedAnyTop3": ["kv-cache", "kv-cache-quantization"]
+    },
+    {
+      "id": "exact-short-tp-primary",
+      "category": "exact-concept",
+      "query": "tp",
+      "expectedTop1": "tensor-parallel",
+      "expectedAnyTop3": ["tensor-parallel"]
+    },
+    {
+      "id": "exact-short-pp-primary",
+      "category": "exact-concept",
+      "query": "pp",
+      "expectedTop1": "pipeline-parallel",
+      "expectedAnyTop3": ["pipeline-parallel"]
+    },
+    {
+      "id": "exact-short-dp-primary",
+      "category": "exact-concept",
+      "query": "dp",
+      "expectedTop1": "data-parallel",
+      "expectedAnyTop3": ["data-parallel"]
+    },
+    {
+      "id": "exact-short-ep-primary",
+      "category": "exact-concept",
+      "query": "ep",
+      "expectedTop1": "expert-parallel",
+      "expectedAnyTop3": ["expert-parallel"]
+    },
+    {
+      "id": "exact-short-cp-primary",
+      "category": "exact-concept",
+      "query": "cp",
+      "expectedTop1": "context-parallel",
+      "expectedAnyTop3": ["context-parallel"]
+    },
+    {
+      "id": "exact-short-sp-primary",
+      "category": "exact-concept",
+      "query": "sp",
+      "expectedTop1": "sequence-parallel",
+      "expectedAnyTop3": ["sequence-parallel"]
+    },
+    {
+      "id": "exact-short-pd-primary",
+      "category": "exact-concept",
+      "query": "pd",
+      "expectedTop1": "pd-disaggregation",
+      "expectedAnyTop3": ["pd-disaggregation"]
+    },
+    {
+      "id": "exact-short-fa-primary",
+      "category": "exact-concept",
+      "query": "fa",
+      "expectedTop1": "ascend-flash-attention",
+      "expectedAnyTop3": ["ascend-flash-attention", "attention-backend-family"]
+    },
+    {
+      "id": "col-short-ds-abbrev",
+      "category": "colloquial",
+      "query": "ds",
+      "expectedAnyTop3": ["deepseek-v4-1-flash", "deepseek-serving-case", "dspark"]
+    },
+    {
+      "id": "col-short-qw-abbrev",
+      "category": "colloquial",
+      "query": "qw",
+      "expectedAnyTop3": ["hf-model-anatomy", "one-request", "gqa"]
+    },
+    {
+      "id": "col-short-gl-abbrev",
+      "category": "colloquial",
+      "query": "gl",
+      "expectedAnyTop3": ["glm-5-3-flash", "glm-5-3-flash-baseline", "glm-5-3-flash-two-node"]
+    },
+    {
+      "id": "col-short-rf-abbrev",
+      "category": "colloquial",
+      "query": "rf",
+      "expectedAnyTop3": ["rfork"]
+    },
+    {
+      "id": "col-short-mo-abbrev",
+      "category": "colloquial",
+      "query": "mo",
+      "expectedAnyTop3": ["mooncake-connector", "moe"]
+    },
+    {
+      "id": "col-short-hc-abbrev",
+      "category": "colloquial",
+      "query": "hc",
+      "expectedAnyTop3": ["cann-hccl", "hccl-buffer", "collective-communication"]
+    },
+    {
+      "id": "col-short-ac-abbrev",
+      "category": "colloquial",
+      "query": "ac",
+      "expectedAnyTop3": ["acl-graph", "ascend-config-system"]
+    },
+
+    {
       "id": "neg-unseen-param-999",
       "category": "negative",
       "query": "UnseenHallucinatedParam_999",

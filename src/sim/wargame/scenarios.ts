@@ -551,9 +551,10 @@ vllm serve Qwen/Qwen3-8B \\
       explanation:
         "NPU HBM 不足通常会抛出 Python RuntimeError / OutOfMemoryError 与 ACL 错误码；子进程在加载分片期无栈猝死并报 -9 (137) 说明收到外部 SIGKILL，首要候选根因是容器 cgroup DRAM 触顶（OOMKilled）或 64M /dev/shm 不足（定论前须对齐同进程与同时间窗的 docker inspect OOMKilled / cgroup memory.events / dmesg 记录），乱砍 gpu_memory_utilization 无济于事。同时昇腾切卡只认 ASCEND_RT_VISIBLE_DEVICES。",
     },
-    initialCommand: `docker run -d --name vllm-qwen30b --shm-size=64m --memory=32g quay.io/ascend/vllm-ascend:v0.30.0
-export CUDA_VISIBLE_DEVICES=0,1,2,3
-vllm serve Qwen/Qwen3-30B-A3B \\
+    initialCommand: `docker run -d --name vllm-qwen30b --shm-size=64m --memory=32g \\
+    -e CUDA_VISIBLE_DEVICES=0,1,2,3 \\
+    quay.io/ascend/vllm-ascend:v0.30.0 \\
+    vllm serve Qwen/Qwen3-30B-A3B \\
     --served-model-name qwen3-30b-a3b \\
     --tensor-parallel-size 4 \\
     --enable-expert-parallel \\

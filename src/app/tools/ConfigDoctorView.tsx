@@ -61,8 +61,12 @@ type FindingFilter = "all" | RuleJudgment;
 
 interface PendingDoctor3dReturn {
   readonly seq: number;
+  readonly topology: DoctorTopology;
   readonly commandText: string;
+  readonly prefillCommandText: string;
+  readonly decodeCommandText: string;
   readonly hardwareFamily: AscendFamily;
+  readonly decodeHardwareFamily: AscendFamily;
   readonly version: Extract<RuleVersion, "v0.30.0" | "main">;
   readonly fromVersion?: LegacyUpgradeFromVersion | undefined;
   readonly crossNodeRoce: boolean;
@@ -72,13 +76,69 @@ interface PendingDoctor3dReturn {
   readonly handoffCliModel: string | null;
   readonly handoffModelCtx: {
     modelId?: string | undefined;
+    cardId?: import("../../sim/modelspec/deployCalculator").AscendCalcCardId | undefined;
+    weightPrecision?: import("../../sim/modelspec/deployCalculator").WeightPrecision | undefined;
     traitOverride?: DoctorModelTraitOverride | undefined;
     cliModel: string | null;
   } | null;
 }
 
+const DOCTOR_3D_RETURN_STORAGE_KEY = "infer-lab:doctor-3d-return";
+
 let pendingDoctor3dReturnSeq = 0;
 let pendingDoctor3dReturn: PendingDoctor3dReturn | null = null;
+
+function savePendingDoctor3dReturn(record: PendingDoctor3dReturn): void {
+  pendingDoctor3dReturn = record;
+  try {
+    if (typeof window !== "undefined" && window.sessionStorage) {
+      window.sessionStorage.setItem(DOCTOR_3D_RETURN_STORAGE_KEY, JSON.stringify(record));
+    }
+  } catch {
+    // Ignore sessionStorage quota / privacy errors; in-memory fallback remains active
+  }
+}
+
+function consumePendingDoctor3dReturn(): PendingDoctor3dReturn | null {
+  if (pendingDoctor3dReturn) {
+    const cur = pendingDoctor3dReturn;
+    pendingDoctor3dReturn = null;
+    try {
+      if (typeof window !== "undefined" && window.sessionStorage) {
+        window.sessionStorage.removeItem(DOCTOR_3D_RETURN_STORAGE_KEY);
+      }
+    } catch {
+      // ignore
+    }
+    return cur;
+  }
+  try {
+    if (typeof window !== "undefined" && window.sessionStorage) {
+      const raw = window.sessionStorage.getItem(DOCTOR_3D_RETURN_STORAGE_KEY);
+      window.sessionStorage.removeItem(DOCTOR_3D_RETURN_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as PendingDoctor3dReturn;
+        if (parsed && typeof parsed === "object" && typeof parsed.commandText === "string") {
+          return parsed;
+        }
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+function clearPendingDoctor3dReturn(): void {
+  pendingDoctor3dReturn = null;
+  try {
+    if (typeof window !== "undefined" && window.sessionStorage) {
+      window.sessionStorage.removeItem(DOCTOR_3D_RETURN_STORAGE_KEY);
+    }
+  } catch {
+    // ignore
+  }
+}
 
 export function extractNormalizedCliModel(commandText: string): string | null {
   const raw = parseVllmServeCommand(commandText).model?.trim();
@@ -930,6 +990,8 @@ export function ConfigDoctorView({
   );
   const [handoffModelCtx, setHandoffModelCtx] = useState<{
     modelId?: string | undefined;
+    cardId?: import("../../sim/modelspec/deployCalculator").AscendCalcCardId | undefined;
+    weightPrecision?: import("../../sim/modelspec/deployCalculator").WeightPrecision | undefined;
     traitOverride?: DoctorModelTraitOverride | undefined;
     cliModel: string | null;
   } | null>(() =>
@@ -966,22 +1028,22 @@ export function ConfigDoctorView({
     if (embedded) return;
     const { isDoctorRouteActive: activeOnMount, hasExplicitQuery } = mount3dGateRef.current;
     if (!activeOnMount || hasExplicitQuery) {
-      pendingDoctor3dReturn = null;
+      clearPendingDoctor3dReturn();
       strictModePending3dReturnRef.current = null;
       return;
     }
-    const fresh3d = pendingDoctor3dReturn;
+    const fresh3d = consumePendingDoctor3dReturn();
     const ret3d = fresh3d ?? strictModePending3dReturnRef.current;
     if (!ret3d) return;
     if (fresh3d) {
-      pendingDoctor3dReturn = null;
       strictModePending3dReturnRef.current = fresh3d;
     }
     handoffApplyingInCommitRef.current = true;
     skipNextUrlRestoreRef.current = true;
     handoffCliModelRef.current = ret3d.handoffCliModel;
-    setTopology("single");
+    setTopology(ret3d.topology);
     setHardwareFamily(ret3d.hardwareFamily);
+    setDecodeHardwareFamily(ret3d.decodeHardwareFamily);
     setVersion(ret3d.version);
     setFromVersion(ret3d.fromVersion);
     setCrossNodeRoce(ret3d.crossNodeRoce);
@@ -993,11 +1055,13 @@ export function ConfigDoctorView({
       setSecondaryOptionsOpen(true);
     }
     setCommandText(ret3d.commandText);
+    setPrefillCommandText(ret3d.prefillCommandText);
+    setDecodeCommandText(ret3d.decodeCommandText);
     const matched = matchExactDoctorPresetId({
-      topology: "single",
+      topology: ret3d.topology,
       commandText: ret3d.commandText,
-      prefillCommandText: "",
-      decodeCommandText: "",
+      prefillCommandText: ret3d.prefillCommandText,
+      decodeCommandText: ret3d.decodeCommandText,
     });
     setActivePresetId(matched ?? "");
   }, [embedded]);
@@ -1038,9 +1102,11 @@ export function ConfigDoctorView({
       setModelHintFromHandoff(nextHint !== "auto");
       if (nextHint !== "auto") setSecondaryOptionsOpen(true);
       setHandoffModelCtx(
-        payload.modelId || payload.modelTraitOverride
+        payload.modelId || payload.modelTraitOverride || payload.cardId || payload.weightPrecision
           ? {
               modelId: payload.modelId,
+              cardId: payload.cardId,
+              weightPrecision: payload.weightPrecision,
               traitOverride: payload.modelTraitOverride,
               cliModel,
             }
@@ -1311,16 +1377,56 @@ export function ConfigDoctorView({
   const unknowns = effectiveTopology === "pd" ? (pdReport?.unknowns ?? []) : (singleReport?.unknowns ?? []);
 
   const doctorHardwareHref = useMemo(() => {
-    if (effectiveTopology !== "single" || errors.length > 0) return null;
+    if (effectiveTopology !== "single") return null;
     const ver: Extract<RuleVersion, "v0.30.0" | "main"> = effectiveVersion === "main" ? "main" : "v0.30.0";
+    const curCliModel = extractNormalizedCliModel(commandText);
+    const matchesHandoff = Boolean(activeHandoffCtx && activeHandoffCtx.cliModel === curCliModel);
+    const handoffCardMatchesFamily =
+      matchesHandoff &&
+      activeHandoffCtx?.cardId !== undefined &&
+      ((activeHandoffCtx.cardId.startsWith("a2-") && hardwareFamily === "A2") ||
+        (activeHandoffCtx.cardId === "a3-die64g" && hardwareFamily === "A3") ||
+        (activeHandoffCtx.cardId === "310p-24g" && hardwareFamily === "310P") ||
+        (activeHandoffCtx.cardId === "950dt-128g" && hardwareFamily === "A5"));
     const baseHref = buildHardwareDeployHrefFromCommand(commandText, {
+      ...(handoffCardMatchesFamily && activeHandoffCtx?.cardId ? { cardId: activeHandoffCtx.cardId } : {}),
+      ...(matchesHandoff && activeHandoffCtx?.weightPrecision
+        ? { weightPrecisionOverride: activeHandoffCtx.weightPrecision }
+        : {}),
       hardwareFamily,
       version: ver,
+      allowBlocked: true,
       ...(searchParams ? { preserveParams: searchParams } : {}),
     });
     if (!baseHref) return null;
     return `${baseHref}&fromTools=doctor`;
-  }, [effectiveTopology, errors.length, effectiveVersion, commandText, hardwareFamily, searchParams]);
+  }, [effectiveTopology, effectiveVersion, commandText, hardwareFamily, searchParams, activeHandoffCtx]);
+
+  const doctorPrefillHardwareHref = useMemo(() => {
+    if (effectiveTopology !== "pd") return null;
+    const ver: Extract<RuleVersion, "v0.30.0" | "main"> = effectiveVersion === "main" ? "main" : "v0.30.0";
+    const baseHref = buildHardwareDeployHrefFromCommand(prefillCommandText, {
+      hardwareFamily,
+      version: ver,
+      allowBlocked: true,
+      ...(searchParams ? { preserveParams: searchParams } : {}),
+    });
+    if (!baseHref) return null;
+    return `${baseHref}&fromTools=doctor`;
+  }, [effectiveTopology, effectiveVersion, prefillCommandText, hardwareFamily, searchParams]);
+
+  const doctorDecodeHardwareHref = useMemo(() => {
+    if (effectiveTopology !== "pd") return null;
+    const ver: Extract<RuleVersion, "v0.30.0" | "main"> = effectiveVersion === "main" ? "main" : "v0.30.0";
+    const baseHref = buildHardwareDeployHrefFromCommand(decodeCommandText, {
+      hardwareFamily: decodeHardwareFamily,
+      version: ver,
+      allowBlocked: true,
+      ...(searchParams ? { preserveParams: searchParams } : {}),
+    });
+    if (!baseHref) return null;
+    return `${baseHref}&fromTools=doctor`;
+  }, [effectiveTopology, effectiveVersion, decodeCommandText, decodeHardwareFamily, searchParams]);
 
   const visibleFindings = useMemo(() => {
     if (findingFilter === "all") return allFindings;
@@ -2061,10 +2167,14 @@ export function ConfigDoctorView({
               href={doctorHardwareHref}
               onClick={() => {
                 pendingDoctor3dReturnSeq += 1;
-                pendingDoctor3dReturn = {
+                savePendingDoctor3dReturn({
                   seq: pendingDoctor3dReturnSeq,
+                  topology: effectiveTopology,
                   commandText,
+                  prefillCommandText,
+                  decodeCommandText,
                   hardwareFamily,
+                  decodeHardwareFamily,
                   version: effectiveVersion === "main" ? "main" : "v0.30.0",
                   ...(effectiveMode === "full"
                     ? {
@@ -2084,10 +2194,68 @@ export function ConfigDoctorView({
                         handoffCliModel: null,
                         handoffModelCtx: null,
                       }),
-                };
+                });
               }}
             >
               在 3D 整机看权重切分 →
+            </a>
+          )}
+          {doctorPrefillHardwareHref && (
+            <a
+              className="wt-assistant-btn"
+              data-testid="doctor-open-3d-prefill"
+              href={doctorPrefillHardwareHref}
+              onClick={() => {
+                pendingDoctor3dReturnSeq += 1;
+                savePendingDoctor3dReturn({
+                  seq: pendingDoctor3dReturnSeq,
+                  topology: "pd",
+                  commandText,
+                  prefillCommandText,
+                  decodeCommandText,
+                  hardwareFamily,
+                  decodeHardwareFamily,
+                  version: effectiveVersion === "main" ? "main" : "v0.30.0",
+                  fromVersion,
+                  crossNodeRoce,
+                  modelHint,
+                  modelHintFromHandoff,
+                  handoffSourceLabel,
+                  handoffCliModel: handoffCliModelRef.current,
+                  handoffModelCtx,
+                });
+              }}
+            >
+              在 3D 看 P 池切分 →
+            </a>
+          )}
+          {doctorDecodeHardwareHref && (
+            <a
+              className="wt-assistant-btn"
+              data-testid="doctor-open-3d-decode"
+              href={doctorDecodeHardwareHref}
+              onClick={() => {
+                pendingDoctor3dReturnSeq += 1;
+                savePendingDoctor3dReturn({
+                  seq: pendingDoctor3dReturnSeq,
+                  topology: "pd",
+                  commandText,
+                  prefillCommandText,
+                  decodeCommandText,
+                  hardwareFamily,
+                  decodeHardwareFamily,
+                  version: effectiveVersion === "main" ? "main" : "v0.30.0",
+                  fromVersion,
+                  crossNodeRoce,
+                  modelHint,
+                  modelHintFromHandoff,
+                  handoffSourceLabel,
+                  handoffCliModel: handoffCliModelRef.current,
+                  handoffModelCtx,
+                });
+              }}
+            >
+              在 3D 看 D 池切分 →
             </a>
           )}
           {embedded && assistant && (

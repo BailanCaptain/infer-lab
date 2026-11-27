@@ -323,14 +323,24 @@ function KvTokenBytesLens({ plan }: { plan: DeployPlanReport }) {
     wave4Arch.mla && mlaHeadDim > 0
       ? Math.round(wave4Arch.mla.latentBytesPerTokenPerLayer / mlaHeadDim)
       : kvElemBytes;
-  const perLayerPerTokBytes = wave4Arch.mla
-    ? wave4Arch.mla.latentBytesPerTokenPerLayer + (wave4Arch.csa2?.indexerBytesPerTokenPerLayer ?? 0)
-    : 2 * getPerRankKvHeadLayout(attn, inputSummary.tpSize).localKvDim * kvElemBytes;
-  const layerFormula = wave4Arch.mla
-    ? wave4Arch.csa2
-      ? `(d_c=${wave4Arch.mla.kvLoraRank}+d_R=${wave4Arch.mla.qkRopeHeadDim})×${mlaElemBytes}B + 索引 ${wave4Arch.csa2.indexerBytesPerTokenPerLayer}B`
-      : `(d_c=${wave4Arch.mla.kvLoraRank}+d_R=${wave4Arch.mla.qkRopeHeadDim})×${mlaElemBytes}B`
-    : `2×${inputSummary.localKvHeadsPerRank}头×${attn.headDim}维×${kvElemBytes}B`;
+  const csa2IdxBytes = wave4Arch.csa2?.indexerBytesPerTokenPerLayer ?? 0;
+  const isPureLinearAttn = attn.kind === "linear_kda";
+  const perLayerPerTokBytes = isPureLinearAttn
+    ? 0
+    : wave4Arch.mla
+      ? wave4Arch.mla.latentBytesPerTokenPerLayer + csa2IdxBytes
+      : 2 * getPerRankKvHeadLayout(attn, inputSummary.tpSize).localKvDim * kvElemBytes + csa2IdxBytes;
+  const layerFormula = isPureLinearAttn
+    ? "KDA 线性层按 token 分页 KV = 0 B（改为每并发序列定长递推状态）"
+    : wave4Arch.mla
+      ? inputSummary.kvCacheDtype === "int8"
+        ? `d_c=${wave4Arch.mla.kvLoraRank}×1B + d_R=${wave4Arch.mla.qkRopeHeadDim}×2B${wave4Arch.csa2 ? ` + 索引 ${csa2IdxBytes}B` : ""}`
+        : wave4Arch.csa2
+          ? `(d_c=${wave4Arch.mla.kvLoraRank}+d_R=${wave4Arch.mla.qkRopeHeadDim})×${mlaElemBytes}B + 索引 ${csa2IdxBytes}B`
+          : `(d_c=${wave4Arch.mla.kvLoraRank}+d_R=${wave4Arch.mla.qkRopeHeadDim})×${mlaElemBytes}B`
+      : wave4Arch.csa2
+        ? `2×${inputSummary.localKvHeadsPerRank}头×${attn.headDim}维×${kvElemBytes}B + 索引 ${csa2IdxBytes}B`
+        : `2×${inputSummary.localKvHeadsPerRank}头×${attn.headDim}维×${kvElemBytes}B`;
   const hasPositiveKvPool = q2.kvPoolPointBytes > 0;
   const shortSingleSeq = hasPositiveKvPool && q2.oomStatus === "insufficient_for_single_max_len_seq";
   const linearStateExhausted = shortSingleSeq && isLinearStateExhaustingPagedPool(plan);

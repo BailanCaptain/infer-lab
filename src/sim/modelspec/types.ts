@@ -84,6 +84,8 @@ export interface ModelSpec {
   bytesPerParam: number;
   initializerRange: number;
   maxPosition: number;
+  /** 是否声明了 rope_scaling（如 YaRN / Dynamic NTK）以允许超过原始 max_position_embeddings */
+  hasRopeScaling?: boolean;
   /** 逐层描述，支持异构模型（不同层不同注意力/MLP 类型） */
   layers: LayerSpec[];
   /** MTP / NextN 预测层数 */

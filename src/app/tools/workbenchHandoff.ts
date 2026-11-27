@@ -56,7 +56,9 @@ const ALLOWED_PRECISIONS = new Set<WeightPrecision>([
 ]);
 
 const ALLOWED_KV_DTYPES = new Set<KvCacheDtype>(["auto", "int8", "mxfp8"]);
-const ALLOWED_PARALLEL_SIZES = new Set<number>([1, 2, 4, 8]);
+function isValidParallelSize(n: unknown): n is number {
+  return typeof n === "number" && Number.isSafeInteger(n) && n >= 1 && n <= 64;
+}
 const ALLOWED_CUDAGRAPH_MODES = new Set<CudaGraphMode>([
   "NONE",
   "PIECEWISE",
@@ -153,6 +155,7 @@ export interface CalculatorQueryOverrides {
   dcpSize?: number | undefined;
   enableEp?: boolean | undefined;
   gpuMemoryUtilization?: number | undefined;
+  blockSize?: number | undefined;
   maxModelLen?: number | undefined;
   maxNumBatchedTokens?: number | undefined;
   maxNumSeqs?: number | undefined;
@@ -201,23 +204,25 @@ export function parseCalculatorQueryParams(params: URLSearchParams): CalculatorQ
     const raw = params.get(key);
     if (!raw || !/^\d+$/.test(raw)) return undefined;
     const n = Number(raw);
-    return ALLOWED_PARALLEL_SIZES.has(n) ? n : undefined;
+    return isValidParallelSize(n) ? n : undefined;
   };
 
   const tp = parseParallel("tp");
-  if (tp !== undefined) out.tpSize = tp;
   const pp = parseParallel("pp");
-  if (pp !== undefined) out.ppSize = pp;
   const dp = parseParallel("dp");
-  if (dp !== undefined) out.dpSize = dp;
-  const dpLocal = parseParallel("dpLocal");
-  if (dpLocal !== undefined && (dp === undefined || (dpLocal <= dp && dp % dpLocal === 0))) {
-    out.dpLocalSize = dpLocal;
-  }
   const pcp = parseParallel("pcp");
-  if (pcp !== undefined) out.pcpSize = pcp;
   const dcp = parseParallel("dcp");
-  if (dcp !== undefined) out.dcpSize = dcp;
+  if ((tp ?? 1) * (pp ?? 1) * (dp ?? 1) * (pcp ?? 1) <= 4096) {
+    if (tp !== undefined) out.tpSize = tp;
+    if (pp !== undefined) out.ppSize = pp;
+    if (dp !== undefined) out.dpSize = dp;
+    const dpLocal = parseParallel("dpLocal");
+    if (dpLocal !== undefined && (dp === undefined || (dpLocal <= dp && dp % dpLocal === 0))) {
+      out.dpLocalSize = dpLocal;
+    }
+    if (pcp !== undefined) out.pcpSize = pcp;
+    if (dcp !== undefined) out.dcpSize = dcp;
+  }
 
   const ep = params.get("ep");
   if (ep === "1" || ep === "true") out.enableEp = true;
@@ -238,6 +243,8 @@ export function parseCalculatorQueryParams(params: URLSearchParams): CalculatorQ
     return Number.isSafeInteger(n) && n >= min && n <= max ? n : undefined;
   };
 
+  const bs = parseBoundedInt("bs", 16, 1024);
+  if (bs !== undefined) out.blockSize = bs;
   const maxLen = parseBoundedInt("maxLen", 64, 1_048_576);
   if (maxLen !== undefined) out.maxModelLen = maxLen;
   const batchTokens = parseBoundedInt("batchTokens", 1, 1_048_576);
@@ -287,19 +294,29 @@ export function buildCalculatorQueryParams(
   if (input.weightNzMode === 0 || input.weightNzMode === 1 || input.weightNzMode === 2) {
     next.set("nz", String(input.weightNzMode));
   }
-  if (input.tpSize !== undefined && ALLOWED_PARALLEL_SIZES.has(input.tpSize)) {
+  if (
+    input.blockSize !== undefined &&
+    Number.isSafeInteger(input.blockSize) &&
+    input.blockSize >= 16 &&
+    input.blockSize <= 1024
+  ) {
+    next.set("bs", String(input.blockSize));
+  }
+  const effTp = input.tpSize !== undefined && isValidParallelSize(input.tpSize) ? input.tpSize : 1;
+  const effPp = input.ppSize !== undefined && isValidParallelSize(input.ppSize) ? input.ppSize : 1;
+  const effDp = input.dpSize !== undefined && isValidParallelSize(input.dpSize) ? input.dpSize : 1;
+  const effPcp = input.pcpSize !== undefined && isValidParallelSize(input.pcpSize) ? input.pcpSize : 1;
+  const withinRankCap = effTp * effPp * effDp * effPcp <= 4096;
+  if (withinRankCap && input.tpSize !== undefined && isValidParallelSize(input.tpSize)) {
     next.set("tp", String(input.tpSize));
   }
-  if (input.ppSize !== undefined && ALLOWED_PARALLEL_SIZES.has(input.ppSize)) {
+  if (withinRankCap && input.ppSize !== undefined && isValidParallelSize(input.ppSize)) {
     next.set("pp", String(input.ppSize));
   }
-  if (input.dpSize !== undefined && ALLOWED_PARALLEL_SIZES.has(input.dpSize)) {
+  if (withinRankCap && input.dpSize !== undefined && isValidParallelSize(input.dpSize)) {
     next.set("dp", String(input.dpSize));
     const explicitDl = input.dpLocalSize;
     const maxNodeRanks = input.cardId === "a3-die64g" ? 16 : 8;
-    const effTp = input.tpSize ?? 1;
-    const effPp = input.ppSize ?? 1;
-    const effPcp = input.pcpSize ?? 1;
     if (
       explicitDl !== undefined &&
       Number.isSafeInteger(explicitDl) &&
@@ -311,10 +328,10 @@ export function buildCalculatorQueryParams(
       next.set("dpLocal", String(explicitDl));
     }
   }
-  if (input.pcpSize !== undefined && ALLOWED_PARALLEL_SIZES.has(input.pcpSize)) {
+  if (withinRankCap && input.pcpSize !== undefined && isValidParallelSize(input.pcpSize)) {
     next.set("pcp", String(input.pcpSize));
   }
-  if (input.dcpSize !== undefined && ALLOWED_PARALLEL_SIZES.has(input.dcpSize)) {
+  if (withinRankCap && input.dcpSize !== undefined && isValidParallelSize(input.dcpSize)) {
     next.set("dcp", String(input.dcpSize));
   }
   if (input.enableEp !== undefined) next.set("ep", input.enableEp ? "1" : "0");
@@ -555,6 +572,8 @@ export interface DoctorHandoffPayload {
   readonly seq: number;
   readonly commandText: string;
   readonly hardwareFamily: AscendFamily;
+  readonly cardId?: AscendCalcCardId | undefined;
+  readonly weightPrecision?: WeightPrecision | undefined;
   readonly version: Extract<RuleVersion, "v0.30.0" | "main">;
   readonly sourceLabel: string;
   readonly modelId?: string | undefined;
@@ -1145,6 +1164,7 @@ export function buildDeployChatAnalysis(input: {
   dcpSize?: number | undefined;
   enableEp?: boolean | undefined;
   gpuMemoryUtilization?: number | undefined;
+  blockSize?: number | undefined;
   maxModelLen?: number | undefined;
   maxNumBatchedTokens?: number | undefined;
   maxNumSeqs?: number | undefined;

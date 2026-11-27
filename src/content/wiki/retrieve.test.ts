@@ -1090,6 +1090,15 @@ describe("retrieve · 名称词首、单复合标识符、超长复合词与定�
       "spec",
       "chunk",
       "npu",
+      "ds",
+      "qw",
+      "gl",
+      "rf",
+      "mo",
+      "hc",
+      "ac",
+      "kv",
+      "fa",
       "initial_verify_budget_per_req",
       "verify_budget_per_req",
       "gamma_alpha_beta_v1",
@@ -1104,5 +1113,235 @@ describe("retrieve · 名称词首、单复合标识符、超长复合词与定�
         retrieve(q, fullIdx, { limit: 50, expand: true }),
       );
     }
+  });
+});
+
+describe("S1：独立 2 字母领域缩写召回、短词主概念页 #1 排序与长句/堆栈零污染", () => {
+  const s1Pages: PageIndex[] = [
+    {
+      id: "deepseek-v4-1-flash",
+      title: "DeepSeek-V4.1-Flash：长历史怎样少存、少重算",
+      aliases: ["DeepSeek V4.1 Flash", "CED", "YOCO"],
+      summary: "跨层 KV 共享与边界压缩。",
+      chapters: ["19"],
+      evidence: "I",
+      text: "正文。",
+    },
+    {
+      id: "deepseek-serving-case",
+      title: "DeepSeek 在线服务部署案例",
+      aliases: ["DeepSeek 部署"],
+      summary: "生产环境状态编排。",
+      chapters: ["19"],
+      evidence: "C",
+      text: "正文。",
+    },
+    {
+      id: "dspark",
+      title: "DSpark 投机采样",
+      aliases: ["DSpark"],
+      summary: "轻量投机解码框架。",
+      chapters: ["14"],
+      evidence: "C",
+      text: "正文。",
+    },
+    {
+      id: "hf-model-anatomy",
+      title: "模型结构拆解",
+      aliases: [],
+      summary: "以 Qwen3-8B 为例拆解词表、GQA 与 MLP。",
+      chapters: ["00"],
+      evidence: "C",
+      text: "正文。",
+    },
+    {
+      id: "one-request",
+      title: "一条请求的七站",
+      aliases: ["qwen-request-legacy"],
+      summary: "顺着 Qwen3 请求看完整前向。",
+      chapters: ["00"],
+      evidence: "C",
+      text: "正文。",
+    },
+    {
+      id: "glm-5-3-flash",
+      title: "认识 GLM-5.3-Flash",
+      aliases: ["GLM-5.3-Flash 模型结构"],
+      summary: "45 层混合 KDA 与稀疏 MLA。",
+      chapters: ["00"],
+      evidence: "I",
+      text: "正文。",
+    },
+    {
+      id: "rfork",
+      title: "Rfork 权重零拷贝",
+      aliases: ["rfork"],
+      summary: "跨进程共享权重页。",
+      chapters: ["15"],
+      evidence: "C",
+      text: "正文。",
+    },
+    {
+      id: "mooncake-connector",
+      title: "MooncakeConnector 跨机 KV 传输",
+      aliases: ["Mooncake"],
+      summary: "P/D 分离跨节点传输连接器。",
+      chapters: ["11"],
+      evidence: "C",
+      text: "正文。",
+    },
+    {
+      id: "moe",
+      title: "混合专家模型 MoE",
+      aliases: ["Mixture of Experts"],
+      summary: "稀疏激活路由。",
+      chapters: ["05"],
+      evidence: "C",
+      text: "正文。",
+    },
+    {
+      id: "cann-hccl",
+      title: "CANN 与 HCCL 通信栈",
+      aliases: ["HCCL"],
+      summary: "昇腾集合通信库。",
+      chapters: ["13"],
+      evidence: "C",
+      text: "正文。",
+    },
+    {
+      id: "collective-communication",
+      title: "集合通信原语",
+      aliases: ["Collective Communication"],
+      summary: "AllReduce、AllGather 与 ReduceScatter。",
+      chapters: ["13"],
+      evidence: "C",
+      text: "正文。",
+    },
+    {
+      id: "acl-graph",
+      title: "ACL Graph 静态图捕获",
+      aliases: ["ACLGraph"],
+      summary: "降低算子下发开销。",
+      chapters: ["09"],
+      evidence: "C",
+      text: "正文。",
+    },
+    {
+      id: "ascend-config-system",
+      title: "AscendConfig 配置体系",
+      aliases: ["additional_config"],
+      summary: "昇腾插件附加配置总入口。",
+      chapters: ["07"],
+      evidence: "C",
+      text: "正文。",
+    },
+    {
+      id: "kv-cache-quantization",
+      title: "KV cache 量化：省显存",
+      aliases: ["C8", "FA 量化"],
+      summary: "把 KV 压成 INT8。",
+      chapters: ["08"],
+      evidence: "C",
+      relations: [{ to: "kv-cache", kind: "builds-on", note: "依赖 KV cache 基础机制" }],
+      text: "正文。",
+    },
+    {
+      id: "kv-cache",
+      title: "KV cache：把算过的历史存下来",
+      aliases: ["键值缓存", "Key-Value Cache", "历史缓存", "注意力缓存", "kv_cache", "KV 显存", "缓存块机制"],
+      summary: "避免逐字生成时重算历史 K/V。",
+      chapters: ["02"],
+      evidence: "C",
+      text: "正文。",
+    },
+    {
+      id: "ascend-flash-attention",
+      title: "昇腾注意力算子族：FA / FIA / PA / FA3",
+      aliases: [
+        "FlashAttention",
+        "FusedInferAttentionScore",
+        "PagedAttention 算子",
+        "Ascend Attention Backend",
+        "npu_PromptFlashAttention",
+        "npu_IncreFlashAttention",
+      ],
+      summary: "昇腾融合注意力算子总览。",
+      chapters: ["06"],
+      evidence: "C",
+      text: "正文。",
+    },
+    {
+      id: "tensor-parallel",
+      title: "张量并行 Tensor Parallel",
+      aliases: ["TP", "列切与行切"],
+      summary: "单层矩阵跨卡切分。",
+      chapters: ["04"],
+      evidence: "C",
+      text: "正文。",
+    },
+    {
+      id: "fine-grained-tp",
+      title: "细粒度 TP",
+      aliases: ["Fine-grained TP"],
+      summary: "局部模块独立 TP 度。",
+      chapters: ["04"],
+      evidence: "C",
+      text: "正文。",
+    },
+  ];
+  const s1Idx = buildIndex(s1Pages);
+  const s1BrowserIdx = deserializeSearchIndex(
+    JSON.parse(JSON.stringify(serializeSearchIndex(s1Idx, "a".repeat(64)))),
+  );
+
+  it("ds / qw / gl / rf / mo / hc / ac 独立两字母输入精准召回对应领域核心页且序列化一致", () => {
+    expect(
+      retrieve("ds", s1Idx)
+        .slice(0, 3)
+        .map((h) => h.id),
+    ).toEqual(["deepseek-v4-1-flash", "deepseek-serving-case", "dspark"]);
+    expect(retrieve("qw", s1Idx).map((h) => h.id)).toContain("hf-model-anatomy");
+    expect(retrieve("qw", s1Idx).map((h) => h.id)).toContain("one-request");
+    expect(retrieve("gl", s1Idx)[0]?.id).toBe("glm-5-3-flash");
+    expect(retrieve("rf", s1Idx)[0]?.id).toBe("rfork");
+    expect(
+      retrieve("mo", s1Idx)
+        .slice(0, 2)
+        .map((h) => h.id),
+    ).toEqual(["mooncake-connector", "moe"]);
+    expect(
+      retrieve("hc", s1Idx)
+        .slice(0, 2)
+        .map((h) => h.id),
+    ).toEqual(["cann-hccl", "collective-communication"]);
+    expect(
+      retrieve("ac", s1Idx)
+        .slice(0, 2)
+        .map((h) => h.id),
+    ).toEqual(["acl-graph", "ascend-config-system"]);
+    for (const q of ["ds", "qw", "gl", "rf", "mo", "hc", "ac", "kv", "fa", "tp"]) {
+      expect(retrieve(q, s1BrowserIdx), q).toEqual(retrieve(q, s1Idx));
+    }
+  });
+
+  it("kv 与 fa 在长别名稀释下仍把主概念总纲页排在 #1，且停用词与普通英文前两字母零误召回", () => {
+    expect(retrieve("kv", s1Idx)[0]?.id).toBe("kv-cache");
+    expect(retrieve("fa", s1Idx)[0]?.id).toBe("ascend-flash-attention");
+    expect(retrieve("tp", s1Idx)[0]?.id).toBe("tensor-parallel");
+    for (const stop of ["in", "on", "to", "of", "or", "if", "is", "by", "at"]) {
+      expect(retrieve(stop, s1Idx), stop).toEqual([]);
+    }
+  });
+
+  it("多词英文句子、C++ 日志与 Python traceback 内嵌 2 字母词绝不触发领域缩写扩展", () => {
+    const trace = [
+      "Traceback (most recent call last):",
+      '  File "/workspace/ds/qw/gl/mo_worker.py", line 42, in hc_ac_step',
+      "    rf = run_step(ds, qw, gl, mo, hc, ac)",
+      "RuntimeError: worker_ac.cpp:88 unexpected null pointer",
+    ].join("\n");
+    const traceIds = retrieve(trace, s1Idx, { limit: 20 }).map((h) => h.id);
+    expect(traceIds).toEqual([]);
+    expect(retrieve("ds qw gl rf mo hc ac in multi word sentence", s1Idx)).toEqual([]);
   });
 });

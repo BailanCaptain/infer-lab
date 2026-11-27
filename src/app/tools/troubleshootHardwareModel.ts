@@ -266,6 +266,7 @@ export function deriveHardwareFaultFrame(
           mappedLogical === verdict.rank ? `首错真凶 · L${ev.lineNumber}` : `伴随主错 · L${ev.lineNumber}`;
       } else if (
         ev.kind === "confirmed-cascade" &&
+        ev.slotMappable !== false &&
         rootLogicalActive !== null &&
         rootUnitActive !== null &&
         rootUnitActive !== u

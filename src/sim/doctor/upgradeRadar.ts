@@ -1889,13 +1889,18 @@ function buildRecommendedCommand(
       continue;
     }
     if (normFlag === "--compilation-config" || normFlag === "-cc") {
-      if (eqIdx < 0 && i + 1 < serveArgs.length) i += 1;
+      const nextTok = eqIdx < 0 && i + 1 < serveArgs.length ? serveArgs[i + 1] : undefined;
+      if (eqIdx < 0 && nextTok) i += 1;
       sawCompilationFlag = true;
       if (hasNextCompilation) {
         rewrittenArgs.push(
           mkSynthToken("--compilation-config"),
           mkSynthToken(stringifyJsonWithUnsafeInts(nextCompilation)),
         );
+      } else if (!hasEagerBypass) {
+        // Preserve unresolved shell variable argument (e.g. --compilation-config "$GRAPH") untouched
+        rewrittenArgs.push(entry);
+        if (eqIdx < 0 && nextTok) rewrittenArgs.push(nextTok);
       }
       continue;
     }

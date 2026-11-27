@@ -296,8 +296,11 @@ export interface DeployPlanInput {
   pcpSize?: number;
   dcpSize?: number;
   enableEp?: boolean;
+  enableSharedExpertDp?: boolean;
   enableEplb?: boolean;
   dynamicEplb?: boolean;
+  hcclBuffsizeMiB?: number;
+  allowLongMaxModelLen?: boolean;
   engramCpuOffload?: boolean;
   useV2ModelRunner?: boolean;
   /** Alias of `useV2ModelRunner` for CLI/UI callers. */
@@ -967,7 +970,8 @@ function computePerRankKvAndState(params: {
       localFullAttnLayerCount += 1;
       localMlaLayerCount += 1;
       if (!primaryFullAttn) primaryFullAttn = a;
-      const latentFull = ((a.kvLoraRank ?? 512) + (a.qkRopeHeadDim ?? 64)) * kvElemBytes;
+      const ropeElemBytes = Math.max(2, kvElemBytes);
+      const latentFull = (a.kvLoraRank ?? 512) * kvElemBytes + (a.qkRopeHeadDim ?? 64) * ropeElemBytes;
       if (latentBytesPerTokenPerLayer === 0) latentBytesPerTokenPerLayer = latentFull;
       // MLA has 1 shared latent head: TP replicates it; only DCP > 1 shards along sequence axis
       localMainKvSlot += latentFull;
@@ -978,7 +982,8 @@ function computePerRankKvAndState(params: {
       if (!primaryFullAttn) primaryFullAttn = a;
       if (a.kvLoraRank !== undefined) {
         localMlaLayerCount += 1;
-        const latentFull = (a.kvLoraRank + (a.qkRopeHeadDim ?? 64)) * kvElemBytes;
+        const ropeElemBytes = Math.max(2, kvElemBytes);
+        const latentFull = a.kvLoraRank * kvElemBytes + (a.qkRopeHeadDim ?? 64) * ropeElemBytes;
         if (latentBytesPerTokenPerLayer === 0) latentBytesPerTokenPerLayer = latentFull;
         localMainKvSlot += latentFull;
         perTokenMainKv += latentFull / safeDcp;
@@ -1065,9 +1070,11 @@ function computeWeightsPerRank(params: {
   tpSize: number;
   ppSize: number;
   dpSize?: number;
+  dpLocalSize?: number;
   pcpSize?: number;
   epWorldSize: number;
   enableEp: boolean;
+  enableSharedExpertDp?: boolean;
   engramCpuOffload?: boolean;
   engramDpSharedMemory?: boolean;
   stage?: ContiguousPpStage;
@@ -1081,9 +1088,11 @@ function computeWeightsPerRank(params: {
     tpSize,
     ppSize,
     dpSize = 1,
+    dpLocalSize,
     pcpSize = 1,
     epWorldSize,
     enableEp,
+    enableSharedExpertDp = false,
     engramCpuOffload,
     engramDpSharedMemory,
     stage,
@@ -1280,7 +1289,7 @@ function computeWeightsPerRank(params: {
       }
 
       if (m.numSharedExperts > 0) {
-        const localSharedI = m.sharedIntermediate / tpSize;
+        const localSharedI = enableSharedExpertDp ? m.sharedIntermediate : m.sharedIntermediate / tpSize;
         const sharedParams = m.numSharedExperts * 3 * H * localSharedI;
         if (isStaticW8a8NoMoe) {
           nonQuantParams += sharedParams;
@@ -1365,7 +1374,11 @@ function computeWeightsPerRank(params: {
       spec.engram.layerIds.length * spec.engram.vocabSize * spec.engram.hiddenSize * spec.engram.dtypeBytes;
     if (resolvedEngramCpuOffload) {
       engramNpuWeightBytesPerRank = 0;
-      const localEtpReplicaCount = Math.max(1, (tpSize * safeDp * safePcp) / engramEtpSize);
+      const nodeRankCap = card.id === "a3-die64g" ? 16 : 8;
+      const effectiveLocalDp =
+        dpLocalSize ??
+        Math.min(safeDp, Math.max(1, Math.floor(nodeRankCap / Math.max(1, tpSize * ppSize * safePcp))));
+      const localEtpReplicaCount = Math.max(1, (tpSize * effectiveLocalDp * safePcp) / engramEtpSize);
       engramHostDramBytesPerNode = resolvedEngramDpSharedMemory
         ? totalEngramBytes
         : Math.round(totalEngramBytes * localEtpReplicaCount);
@@ -1472,10 +1485,12 @@ function selectBottleneckPpStage(params: {
   tpSize: number;
   ppSize: number;
   dpSize: number;
+  dpLocalSize?: number;
   pcpSize: number;
   dcpSize: number;
   epWorldSize: number;
   enableEp: boolean;
+  enableSharedExpertDp?: boolean;
   engramCpuOffload: boolean;
   engramDpSharedMemory?: boolean;
   kvElemBytes: number;
@@ -1502,10 +1517,12 @@ function selectBottleneckPpStage(params: {
     tpSize,
     ppSize,
     dpSize,
+    dpLocalSize,
     pcpSize,
     dcpSize,
     epWorldSize,
     enableEp,
+    enableSharedExpertDp,
     engramCpuOffload,
     engramDpSharedMemory,
     kvElemBytes,
@@ -1529,9 +1546,11 @@ function selectBottleneckPpStage(params: {
       tpSize,
       ppSize,
       dpSize,
+      ...(dpLocalSize !== undefined ? { dpLocalSize } : {}),
       pcpSize,
       epWorldSize,
       enableEp,
+      ...(enableSharedExpertDp !== undefined ? { enableSharedExpertDp } : {}),
       engramCpuOffload,
       ...(engramDpSharedMemory !== undefined ? { engramDpSharedMemory } : {}),
       stage,
@@ -1635,7 +1654,7 @@ function computeProfileRunTorchPeak(params: {
 
       let layerFfnPeak: number;
       if (layer.mlp.kind === "moe") {
-        const routedTokens = T * layer.mlp.topK;
+        const routedTokens = (enableEp ? dpSize * pcpSize : 1) * T * layer.mlp.topK;
         const perRankRouted = enableEp
           ? Math.max(T, Math.ceil((routedTokens * 1.4) / epWorld))
           : routedTokens;
@@ -1733,6 +1752,7 @@ function computeNonTorchIncrease(params: {
   isMoe: boolean;
   enableEp: boolean;
   worldSize: number;
+  hcclBuffsizeMiB?: number;
 }): {
   lowBytes: number;
   pointBytes: number;
@@ -1740,11 +1760,16 @@ function computeNonTorchIncrease(params: {
   formula: string;
   notes: string[];
 } {
-  const { card, hccl, isMoe, enableEp, worldSize } = params;
+  const { card, hccl, isMoe, enableEp, worldSize, hcclBuffsizeMiB } = params;
   const hcclMaterializedBytes = hccl.totalMaterializedMiB * MIB;
-  // MC2 buffer governed by CANN HCCL_BUFFSIZE (when multi-card MoE/EP active)
-  const mc2ExtraLow = isMoe && enableEp && worldSize > 1 && card.family !== "310P" ? 100 * MIB : 0;
-  const mc2ExtraHigh = isMoe && enableEp && worldSize > 1 && card.family !== "310P" ? 400 * MIB : 0;
+  // MC2 buffer governed by CANN HCCL_BUFFSIZE (when multi-card MoE/EP active; default 200 MiB/dir -> [100, 400] MiB)
+  const mc2Active = isMoe && enableEp && worldSize > 1 && card.family !== "310P";
+  const mc2BuffMiB =
+    hcclBuffsizeMiB !== undefined && Number.isFinite(hcclBuffsizeMiB) && hcclBuffsizeMiB > 0
+      ? hcclBuffsizeMiB
+      : 200;
+  const mc2ExtraLow = mc2Active ? Math.round(mc2BuffMiB * 0.5) * MIB : 0;
+  const mc2ExtraHigh = mc2Active ? Math.round(mc2BuffMiB * 2.0) * MIB : 0;
   // CANN runtime / ACL streams / driver non-torch context
   const cannLowBytes = (card.family === "310P" ? 0.18 : 0.25) * GIB;
   const cannHighBytes = (card.family === "310P" ? 0.45 : 0.65) * GIB;
@@ -2522,6 +2547,11 @@ function collectQ1Findings(params: {
   useV2ModelRunner: boolean;
   userSpecifiedUseV2ModelRunner?: boolean;
   gpuMemoryUtilization: number;
+  maxModelLen?: number | undefined;
+  maxNumBatchedTokens?: number | undefined;
+  maxNumSeqs?: number | undefined;
+  allowLongMaxModelLen?: boolean | undefined;
+  invalidPlanInputReason?: string | undefined;
   cudagraphMode: CudaGraphMode;
   enforceEager: boolean;
   oomStatus: KvOomStatus;
@@ -2556,6 +2586,11 @@ function collectQ1Findings(params: {
     useV2ModelRunner,
     userSpecifiedUseV2ModelRunner,
     gpuMemoryUtilization,
+    maxModelLen,
+    maxNumBatchedTokens,
+    maxNumSeqs,
+    allowLongMaxModelLen,
+    invalidPlanInputReason,
     cudagraphMode,
     enforceEager,
     oomStatus,
@@ -2571,6 +2606,56 @@ function collectQ1Findings(params: {
   const firstAttn = spec.layers[0]!.attention;
   const fullAttn = spec.layers.find((l) => l.attention.kind !== "linear_kda")?.attention ?? firstAttn;
   const moe = getMoeInfo(spec);
+
+  if (invalidPlanInputReason) {
+    blockers.push({
+      id: "calc-invalid-plan-input",
+      severity: "error",
+      title: "部署计划输入参数超出合法有限数值范围",
+      message: `${invalidPlanInputReason}，vLLM 参数校验会直接拒绝启动。`,
+      remediation: "请将 gpuMemoryUtilization 设为 (0, 1] 有限浮点数，并将长度与批大小设为正整数。",
+      sources: [`vllm@${VERIFIED_COMMITS.vllmV030}:vllm/config/cache.py#L103-L126`],
+    });
+  }
+  if (maxNumBatchedTokens !== undefined && maxNumSeqs !== undefined && maxNumBatchedTokens < maxNumSeqs) {
+    blockers.push({
+      id: "calc-batched-tokens-lt-max-seqs",
+      severity: "error",
+      title: "max_num_batched_tokens 小于 max_num_seqs 触发 SchedulerConfig 报错",
+      message: `当前 max_num_batched_tokens=${maxNumBatchedTokens} < max_num_seqs=${maxNumSeqs}，vLLM SchedulerConfig 要求每步至少可为所有并发序列调度 1 个 token。`,
+      remediation: `将 max_num_batched_tokens 调高至 >= ${maxNumSeqs}，或将 max_num_seqs 调低至 <= ${maxNumBatchedTokens}。`,
+      sources: [`vllm@${VERIFIED_COMMITS.vllmV030}:vllm/config/scheduler.py#L309-L314`],
+    });
+  }
+  if (
+    maxModelLen !== undefined &&
+    !allowLongMaxModelLen &&
+    !spec.hasRopeScaling &&
+    spec.maxPosition > 0 &&
+    maxModelLen > spec.maxPosition
+  ) {
+    blockers.push({
+      id: "calc-max-model-len-exceeds-pos-embeddings",
+      severity: "error",
+      title: "目标上下文长度超过模型 max_position_embeddings 上限",
+      message: `当前 max_model_len=${maxModelLen} 超过模型原始位置编码上限 max_position_embeddings=${spec.maxPosition}（且未声明 rope_scaling），vLLM 启动校验会直接抛 ValueError。`,
+      remediation: `将 max_model_len 调回 <= ${spec.maxPosition}，或在模型配置显式启用受支持的 RoPE 扩展方案。`,
+      sources: [`vllm@${VERIFIED_COMMITS.vllmV030}:vllm/config/model.py#L2521-L2542`],
+    });
+  }
+  const indivisibleDenseLayer = spec.layers.find(
+    (l) => l.mlp.kind === "dense" && l.mlp.intermediate % tpSize !== 0,
+  );
+  if (indivisibleDenseLayer && indivisibleDenseLayer.mlp.kind === "dense") {
+    blockers.push({
+      id: "calc-tp-intermediate-indivisible",
+      severity: "error",
+      title: "稠密 FFN intermediate_size 不能被 TP 整除",
+      message: `intermediate_size=${indivisibleDenseLayer.mlp.intermediate} 无法被 TP=${tpSize} 整除，ColumnParallelLinear / MergedColumnParallelLinear 初始化即报错。`,
+      remediation: "选择能整除 intermediate_size 的 TP 并行度。",
+      sources: ["wiki:tensor-parallel"],
+    });
+  }
 
   // 1. 310P BF16 blocker & main MRV1-removed blocker
   if (version !== "v0.30.0" && userSpecifiedUseV2ModelRunner && !useV2ModelRunner) {
@@ -3254,7 +3339,9 @@ function buildServeCliCommand(params: {
     weightPrecision === "w4a8" ||
     weightPrecision === "w8a8sc_310p"
       ? "--quantization ascend"
-      : "",
+      : weightPrecision === "fp8_block"
+        ? "--quantization fp8"
+        : "",
     kvCacheDtype !== "auto" ? `--kv-cache-dtype ${kvCacheDtype}` : "",
     nzFlag,
     userSpecifiedBlockSize ? `--block-size ${requestedBlockSize}` : "",
@@ -3512,19 +3599,52 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
       ? rawDpLocal
       : undefined;
 
-  const gpuMemoryUtilization = Math.min(
-    0.99,
-    Math.max(0.1, input.gpuMemoryUtilization ?? DEFAULT_GPU_MEMORY_UTILIZATION),
-  );
-  const maxModelLen = Math.max(
-    effectiveBlockSize,
-    Math.round(input.maxModelLen ?? Math.min(spec.maxPosition, 32768)),
-  );
-  const maxNumBatchedTokens = Math.max(
-    1,
-    Math.round(input.maxNumBatchedTokens ?? DEFAULT_MAX_NUM_BATCHED_TOKENS),
-  );
-  const maxNumSeqs = Math.max(1, Math.round(input.maxNumSeqs ?? DEFAULT_MAX_NUM_SEQS));
+  let invalidPlanInputReason: string | undefined;
+  if (
+    input.gpuMemoryUtilization !== undefined &&
+    (!Number.isFinite(input.gpuMemoryUtilization) ||
+      input.gpuMemoryUtilization <= 0 ||
+      input.gpuMemoryUtilization > 1)
+  ) {
+    invalidPlanInputReason = `gpuMemoryUtilization=${String(input.gpuMemoryUtilization)} 非法（须满足 0 < u <= 1）`;
+  } else if (
+    input.maxModelLen !== undefined &&
+    (!Number.isFinite(input.maxModelLen) || input.maxModelLen <= 0)
+  ) {
+    invalidPlanInputReason = `maxModelLen=${String(input.maxModelLen)} 非法（须为正整数）`;
+  } else if (
+    input.maxNumBatchedTokens !== undefined &&
+    (!Number.isFinite(input.maxNumBatchedTokens) || input.maxNumBatchedTokens <= 0)
+  ) {
+    invalidPlanInputReason = `maxNumBatchedTokens=${String(input.maxNumBatchedTokens)} 非法（须为正整数）`;
+  } else if (
+    input.maxNumSeqs !== undefined &&
+    (!Number.isFinite(input.maxNumSeqs) || input.maxNumSeqs <= 0)
+  ) {
+    invalidPlanInputReason = `maxNumSeqs=${String(input.maxNumSeqs)} 非法（须为正整数）`;
+  }
+
+  const rawGpuUtil =
+    input.gpuMemoryUtilization !== undefined && Number.isFinite(input.gpuMemoryUtilization)
+      ? input.gpuMemoryUtilization
+      : DEFAULT_GPU_MEMORY_UTILIZATION;
+  const gpuMemoryUtilization = Math.min(0.99, Math.max(0.1, rawGpuUtil));
+  const rawMaxModelLen =
+    input.maxModelLen !== undefined && Number.isFinite(input.maxModelLen)
+      ? input.maxModelLen
+      : Math.min(spec.maxPosition, 32768);
+  const maxModelLen = Math.max(effectiveBlockSize, Math.round(rawMaxModelLen));
+  const rawBatched =
+    input.maxNumBatchedTokens !== undefined && Number.isFinite(input.maxNumBatchedTokens)
+      ? input.maxNumBatchedTokens
+      : DEFAULT_MAX_NUM_BATCHED_TOKENS;
+  const maxNumBatchedTokens = Math.max(1, Math.round(rawBatched));
+  const rawSeqs =
+    input.maxNumSeqs !== undefined && Number.isFinite(input.maxNumSeqs)
+      ? input.maxNumSeqs
+      : DEFAULT_MAX_NUM_SEQS;
+  const maxNumSeqs = Math.max(1, Math.round(rawSeqs));
+  const allowLongMaxModelLen = Boolean(input.allowLongMaxModelLen);
   const numSpecTokens = Math.max(0, Math.round(input.numSpecTokens ?? 0));
   const enforceEager = Boolean(input.enforceEager ?? false);
   const cudagraphMode: CudaGraphMode = enforceEager
@@ -3588,10 +3708,12 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
     tpSize,
     ppSize,
     dpSize,
+    ...(dpLocalSize !== undefined ? { dpLocalSize } : {}),
     pcpSize,
     dcpSize,
     epWorldSize,
     enableEp,
+    ...(input.enableSharedExpertDp !== undefined ? { enableSharedExpertDp: input.enableSharedExpertDp } : {}),
     engramCpuOffload,
     engramDpSharedMemory: effectiveEngramDpSharedMemory,
     kvElemBytes,
@@ -3649,6 +3771,7 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
     isMoe: moe.isMoe,
     enableEp,
     worldSize,
+    ...(input.hcclBuffsizeMiB !== undefined ? { hcclBuffsizeMiB: input.hcclBuffsizeMiB } : {}),
   });
   if (spec.engram?.enabled) {
     nonTorch.notes.push(
@@ -4039,6 +4162,11 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
     useV2ModelRunner,
     userSpecifiedUseV2ModelRunner,
     gpuMemoryUtilization,
+    maxModelLen,
+    maxNumBatchedTokens,
+    maxNumSeqs,
+    allowLongMaxModelLen,
+    invalidPlanInputReason,
     cudagraphMode,
     enforceEager,
     oomStatus,

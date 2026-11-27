@@ -520,6 +520,34 @@ export const domain2Rules: readonly CouplingRule[] = [
       };
     },
   },
+  {
+    id: "d2-batched-tokens-lt-max-seqs",
+    domain: "batch-tokens",
+    title: "max_num_batched_tokens 小于 max_num_seqs 触发 SchedulerConfig 校验报错",
+    judgment: "error",
+    evidenceLevel: "C",
+    versions: ["v0.30.0", "main", "rfork"],
+    sources: [`vllm@${VERIFIED_COMMITS.vllmV030}:vllm/config/scheduler.py#L309-L314`],
+    description:
+      "vLLM SchedulerConfig 要求单步有效 max_num_batched_tokens >= max_num_seqs，否则无法为全部在途序列每步至少调度 1 个 decode token。",
+    rationale: "若 max_num_batched_tokens < max_num_seqs，启动即抛 ValueError。",
+    evaluate(input, version = DEFAULT_RULE_VERSION): RuleMatch | null {
+      if (!isVersionSupported(this, version)) return null;
+      const resolved = resolveDefaultBatchTokens(input, version);
+      if (resolved.finalMaxNumBatchedTokens >= resolved.finalMaxNumSeqs) return null;
+      return {
+        ruleId: this.id,
+        domain: this.domain,
+        title: this.title,
+        version,
+        judgment: this.judgment,
+        evidenceLevel: this.evidenceLevel,
+        sources: this.sources,
+        message: `ValueError: 有效 max_num_batched_tokens (${resolved.finalMaxNumBatchedTokens}) 小于有效 max_num_seqs (${resolved.finalMaxNumSeqs})，vLLM SchedulerConfig 初始化会直接拒绝启动。`,
+        remediation: `将 --max-num-batched-tokens 调高至 >= ${resolved.finalMaxNumSeqs}，或将 --max-num-seqs 调低至 <= ${resolved.finalMaxNumBatchedTokens}。`,
+      };
+    },
+  },
 ];
 
 export function evaluateDomain2Rules(

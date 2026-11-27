@@ -1123,7 +1123,28 @@ function parseIntegerFlag(
   }
   if (num === undefined) {
     if (/^[+-]?\d(?:_?\d)*$/.test(trimmed)) {
-      num = Number.parseInt(trimmed.replace(/_/g, ""), 10);
+      const cleanDigits = trimmed.replace(/_/g, "");
+      try {
+        const bi = BigInt(cleanDigits);
+        if (bi > 9007199254740991n || bi < -9007199254740991n) {
+          diagnostics.push({
+            code: "parse-invalid-range",
+            severity: "error",
+            flag,
+            message: `${flag} 整数超出安全范围（收到 ${trimmed}）。`,
+          });
+          return undefined;
+        }
+        num = Number(bi);
+      } catch {
+        diagnostics.push({
+          code: "parse-invalid-number",
+          severity: "error",
+          flag,
+          message: `${flag} 需要合法整数，收到 '${rawValue}'。`,
+        });
+        return undefined;
+      }
     } else {
       diagnostics.push({
         code: "parse-invalid-number",
@@ -2267,7 +2288,108 @@ function findServeTokens(statements: readonly ShellStatement[]): {
       break;
     }
 
-    const rest = stripShellRedirections(expandedWords.slice(wIdx));
+    let rest = stripShellRedirections(expandedWords.slice(wIdx));
+    let unwrappedDocker = false;
+    if (rest[0] === "docker" && (rest[1] === "run" || rest[1] === "exec")) {
+      const subCmd = rest[1];
+      let dIdx = 2;
+      const dockerValueFlags = new Set([
+        "--name",
+        "--shm-size",
+        "--memory",
+        "-m",
+        "--ipc",
+        "-v",
+        "--volume",
+        "-p",
+        "--publish",
+        "--network",
+        "--net",
+        "--device",
+        "--gpus",
+        "-w",
+        "--workdir",
+        "-u",
+        "--user",
+        "--entrypoint",
+        "--cpus",
+        "--cpuset-cpus",
+        "--ulimit",
+        "--security-opt",
+        "--cap-add",
+        "--pid",
+        "--uts",
+        "-l",
+        "--label",
+        "--env-file",
+        "--restart",
+      ]);
+      while (dIdx < rest.length) {
+        const dw = rest[dIdx] ?? "";
+        if (dw === "--") {
+          dIdx += 1;
+          break;
+        }
+        if (dw === "-e" || dw === "--env") {
+          const envSpec = rest[dIdx + 1];
+          if (envSpec !== undefined) {
+            const em = ENV_ASSIGN_RE.exec(envSpec);
+            if (em?.[1]) {
+              childEnv[em[1]] = em[2] ?? "";
+            } else if (VALID_IDENT_RE.test(envSpec) && Object.hasOwn(curVars, envSpec)) {
+              childEnv[envSpec] = curVars[envSpec] ?? "";
+            }
+            dIdx += 2;
+            continue;
+          }
+        }
+        if (dw.startsWith("-e=") || dw.startsWith("--env=")) {
+          const envSpec = dw.slice(dw.indexOf("=") + 1);
+          const em = ENV_ASSIGN_RE.exec(envSpec);
+          if (em?.[1]) {
+            childEnv[em[1]] = em[2] ?? "";
+          } else if (VALID_IDENT_RE.test(envSpec) && Object.hasOwn(curVars, envSpec)) {
+            childEnv[envSpec] = curVars[envSpec] ?? "";
+          }
+          dIdx += 1;
+          continue;
+        }
+        if (dockerValueFlags.has(dw)) {
+          dIdx += 2;
+          continue;
+        }
+        if (dw.startsWith("-")) {
+          dIdx += 1;
+          continue;
+        }
+        // Skip image (for `docker run`) or container name (for `docker exec`)
+        dIdx += 1;
+        break;
+      }
+      if (dIdx < rest.length) {
+        let inner = rest.slice(dIdx);
+        if (
+          (inner[0] === "sh" || inner[0] === "bash" || inner[0] === "/bin/sh" || inner[0] === "/bin/bash") &&
+          inner[1] === "-c" &&
+          typeof inner[2] === "string"
+        ) {
+          const innerNorm = normalizeShellContinuations(inner[2]);
+          const innerStmts = splitShellAstStatements(innerNorm).map((s) => tokenizeStatement(s, []));
+          const innerFound = findServeTokens(innerStmts);
+          if (innerFound.serveTokens.length > 0) {
+            for (const [ek, ev] of Object.entries(innerFound.envVars)) childEnv[ek] = ev;
+            inner = ["vllm", "serve", ...innerFound.serveTokens];
+          }
+        }
+        if (
+          (inner[0] === "vllm" && inner[1] === "serve") ||
+          ((inner[0] === "python" || inner[0] === "python3") && inner[1] === "-m")
+        ) {
+          rest = inner;
+          unwrappedDocker = subCmd === "run" || subCmd === "exec";
+        }
+      }
+    }
     const head = rest[0] ?? "";
     const second = rest[1] ?? "";
     const isVllmServe = head === "vllm" && second === "serve";
@@ -2278,6 +2400,9 @@ function findServeTokens(statements: readonly ShellStatement[]): {
     const isBareFlags = head.startsWith("-");
 
     if (isVllmServe || isPythonApiServer || isBareFlags) {
+      if (unwrappedDocker) {
+        shellPreamble.push(stmt.raw);
+      }
       matchedEnvVars = childEnv;
       matchedStatementIndex = stmtIdx;
       if (isVllmServe) {
@@ -3028,10 +3153,29 @@ export function parseVllmServeCommand(
     return [next, i + 1];
   };
 
+  const readBoolStoreTrue = (flag: string, inlineVal: string | undefined): boolean | undefined => {
+    if (inlineVal === undefined) return true;
+    const parsedBool = parseBoolLike(inlineVal);
+    if (parsedBool === undefined) {
+      diagnostics.push({
+        code: "parse-invalid-number",
+        severity: "error",
+        flag,
+        message: `布尔开关 ${flag} 不接受显式非法参数 '${inlineVal}'。`,
+      });
+      return undefined;
+    }
+    return parsedBool;
+  };
+
   for (let i = 0; i < serveTokens.length; i += 1) {
     const token = serveTokens[i] ?? "";
     if (!token.startsWith("-")) {
-      if (model === null) model = token;
+      if (model === null) {
+        model = token;
+      } else {
+        unknownFlags.push(token);
+      }
       continue;
     }
 
@@ -3095,9 +3239,11 @@ export function parseVllmServeCommand(
         if (v !== undefined) dcpSize = parseIntegerFlag(flag, v, diagnostics, { min: 1 });
         break;
       }
-      case "--enable-expert-parallel":
-        enableExpertParallel = inlineVal !== undefined ? (parseBoolLike(inlineVal) ?? true) : true;
+      case "--enable-expert-parallel": {
+        const b = readBoolStoreTrue(flag, inlineVal);
+        if (b !== undefined) enableExpertParallel = b;
         break;
+      }
       case "--no-enable-expert-parallel":
         enableExpertParallel = false;
         break;
@@ -3166,33 +3312,43 @@ export function parseVllmServeCommand(
         }
         break;
       }
-      case "--enable-chunked-prefill":
-        enableChunkedPrefill = inlineVal !== undefined ? (parseBoolLike(inlineVal) ?? true) : true;
+      case "--enable-chunked-prefill": {
+        const b = readBoolStoreTrue(flag, inlineVal);
+        if (b !== undefined) enableChunkedPrefill = b;
         break;
+      }
       case "--no-enable-chunked-prefill":
         enableChunkedPrefill = false;
         break;
-      case "--enable-prefix-caching":
-        enablePrefixCaching = inlineVal !== undefined ? (parseBoolLike(inlineVal) ?? true) : true;
+      case "--enable-prefix-caching": {
+        const b = readBoolStoreTrue(flag, inlineVal);
+        if (b !== undefined) enablePrefixCaching = b;
         break;
+      }
       case "--no-enable-prefix-caching":
         enablePrefixCaching = false;
         break;
-      case "--enforce-eager":
-        enforceEager = inlineVal !== undefined ? (parseBoolLike(inlineVal) ?? true) : true;
+      case "--enforce-eager": {
+        const b = readBoolStoreTrue(flag, inlineVal);
+        if (b !== undefined) enforceEager = b;
         break;
+      }
       case "--no-enforce-eager":
         enforceEager = false;
         break;
-      case "--enable-lora":
-        isLoraEnabled = inlineVal !== undefined ? (parseBoolLike(inlineVal) ?? true) : true;
+      case "--enable-lora": {
+        const b = readBoolStoreTrue(flag, inlineVal);
+        if (b !== undefined) isLoraEnabled = b;
         break;
+      }
       case "--no-enable-lora":
         isLoraEnabled = false;
         break;
-      case "--enable-sleep-mode":
-        enableSleepMode = inlineVal !== undefined ? (parseBoolLike(inlineVal) ?? true) : true;
+      case "--enable-sleep-mode": {
+        const b = readBoolStoreTrue(flag, inlineVal);
+        if (b !== undefined) enableSleepMode = b;
         break;
+      }
       case "--no-enable-sleep-mode":
         enableSleepMode = false;
         break;

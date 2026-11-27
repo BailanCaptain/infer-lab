@@ -6,6 +6,7 @@ import {
   encodeHardwareDeployOverlay,
   getHardwareModelMapping,
   parseHardwareDeployOverlay,
+  sanitizeCompactCustomModelParam,
 } from "./hardwareDeployOverlay";
 
 export type ModelEdition = "qwen3-8b" | "glm-5-3-flash";
@@ -320,7 +321,12 @@ export function buildHardwareExperienceIframeSrc({
   const modelParam = effectiveModel ? `&model=${effectiveModel}` : "";
   const level = parseHardwareLevel(params, hardwareModule, deployOverlay !== null);
   const deployParam = deployOverlay ? `&deploy=${encodeHardwareDeployOverlay(deployOverlay)}` : "";
-  return `${baseUrl}experiences/whole/index.html?site=1&vendor=${vendor}&level=${level}${modelParam}${deployParam}`;
+  const safeCustomModel =
+    deployOverlay && deployOverlay.modelKey.startsWith("custom-")
+      ? sanitizeCompactCustomModelParam(params.get("customModel"))
+      : null;
+  const customModelParam = safeCustomModel ? `&customModel=${encodeURIComponent(safeCustomModel)}` : "";
+  return `${baseUrl}experiences/whole/index.html?site=1&vendor=${vendor}&level=${level}${modelParam}${deployParam}${customModelParam}`;
 }
 
 function preserveContextParams(

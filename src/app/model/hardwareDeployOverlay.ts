@@ -22,6 +22,8 @@ export type DeployOverlayModelKey =
   | "qwen3-32b"
   | "qwen3-235b-a22b"
   | "deepseek-v3-mla"
+  | "deepseek-v4-1-flash"
+  | "glm-5-3-flash"
   | "hybrid-kda-gqa"
   | "csa2-sparse-mla"
   | "engram-conditional"
@@ -141,6 +143,8 @@ export const DEPLOY_MODEL_DISPLAY_NAMES: Readonly<Record<DeployOverlayModelKey, 
   "qwen3-32b": "Qwen3-32B",
   "qwen3-235b-a22b": "Qwen3-235B-A22B",
   "deepseek-v3-mla": "DeepSeek-V3 MLA 样例",
+  "deepseek-v4-1-flash": "DeepSeek-V4.1-Flash",
+  "glm-5-3-flash": "GLM-5.3-Flash",
   "hybrid-kda-gqa": "KDA+GQA 混合样例",
   "csa2-sparse-mla": "CSA2 稀疏注意力样例",
   "engram-conditional": "Engram 条件记忆样例",
@@ -157,6 +161,8 @@ const PRESET_MODEL_KEYS = new Set<DeployOverlayModelKey>([
   "qwen3-32b",
   "qwen3-235b-a22b",
   "deepseek-v3-mla",
+  "deepseek-v4-1-flash",
+  "glm-5-3-flash",
   "hybrid-kda-gqa",
   "csa2-sparse-mla",
   "engram-conditional",
@@ -181,7 +187,9 @@ const ALLOWED_OOM_STATUSES = new Set<DeployOverlayOomStatus>([
   "headroom_risk",
 ]);
 
-const ALLOWED_PARALLEL_SIZES = new Set<number>([1, 2, 4, 8]);
+export function isValidDeployParallelSize(n: unknown): n is number {
+  return typeof n === "number" && Number.isSafeInteger(n) && n >= 1 && n <= 64;
+}
 const ALLOWED_PRECISIONS = new Set<WeightPrecision>([
   "bf16",
   "fp16",
@@ -208,6 +216,7 @@ export interface HardwareDeployCalculatorRoundTrip {
   readonly dpLocal?: number | undefined;
   readonly pcp?: number | undefined;
   readonly dcp?: number | undefined;
+  readonly blockSize?: number | undefined;
   readonly maxModelLen?: number | undefined;
   readonly maxNumBatchedTokens?: number | undefined;
   readonly maxNumSeqs?: number | undefined;
@@ -235,6 +244,8 @@ export interface HardwareDeployOverlayPayload {
   readonly oomStatus: DeployOverlayOomStatus;
   readonly headroomOverflow?: boolean | undefined;
   readonly headroomRisk?: boolean | undefined;
+  readonly q1Blocked?: boolean | undefined;
+  readonly visibleDevices?: readonly number[] | undefined;
   readonly calc?: HardwareDeployCalculatorRoundTrip | undefined;
 }
 
@@ -294,6 +305,10 @@ export function encodeHardwareDeployOverlay(payload: HardwareDeployOverlayPayloa
     oom: payload.oomStatus,
     ...(payload.headroomOverflow ? { ho: 1 } : {}),
     ...(payload.headroomRisk ? { hr: 1 } : {}),
+    ...(payload.q1Blocked ? { qb: 1 } : {}),
+    ...(payload.visibleDevices && payload.visibleDevices.length > 0
+      ? { vd: [...payload.visibleDevices] }
+      : {}),
   };
   if (c) {
     if (c.subMode === "reconcile") wire.sm = "reconcile";
@@ -303,6 +318,7 @@ export function encodeHardwareDeployOverlay(payload: HardwareDeployOverlayPayloa
     if (c.dpLocal !== undefined) wire.dl = c.dpLocal;
     if (c.pcp !== undefined && c.pcp !== 1) wire.pcp = c.pcp;
     if (c.dcp !== undefined && c.dcp !== 1) wire.dcp = c.dcp;
+    if (c.blockSize !== undefined) wire.bs = Math.trunc(c.blockSize);
     if (c.maxModelLen !== undefined) wire.ml = Math.trunc(c.maxModelLen);
     if (c.maxNumBatchedTokens !== undefined && c.maxNumBatchedTokens !== 2048) {
       wire.bt = Math.trunc(c.maxNumBatchedTokens);
@@ -352,19 +368,19 @@ export function parseHardwareDeployOverlay(
   if (!cardId || !ALLOWED_CARD_IDS.has(cardId)) return null;
   const cardSpec = CARD_TO_3D_HARDWARE_MAP[cardId];
 
-  const tp = typeof obj.tp === "number" && ALLOWED_PARALLEL_SIZES.has(obj.tp) ? obj.tp : null;
-  const pp = typeof obj.pp === "number" && ALLOWED_PARALLEL_SIZES.has(obj.pp) ? obj.pp : null;
-  const dp = typeof obj.dp === "number" && ALLOWED_PARALLEL_SIZES.has(obj.dp) ? obj.dp : null;
+  const tp = isValidDeployParallelSize(obj.tp) ? obj.tp : null;
+  const pp = isValidDeployParallelSize(obj.pp) ? obj.pp : null;
+  const dp = isValidDeployParallelSize(obj.dp) ? obj.dp : null;
   if (tp === null || pp === null || dp === null) return null;
 
   let pcp = 1;
   if (obj.pcp !== undefined) {
-    if (typeof obj.pcp !== "number" || !ALLOWED_PARALLEL_SIZES.has(obj.pcp)) return null;
+    if (!isValidDeployParallelSize(obj.pcp)) return null;
     pcp = obj.pcp;
   }
   let dcp = 1;
   if (obj.dcp !== undefined) {
-    if (typeof obj.dcp !== "number" || !ALLOWED_PARALLEL_SIZES.has(obj.dcp)) return null;
+    if (!isValidDeployParallelSize(obj.dcp)) return null;
     dcp = obj.dcp;
   }
 
@@ -400,6 +416,26 @@ export function parseHardwareDeployOverlay(
     headroomRisk = Boolean(obj.hr);
   }
 
+  let q1Blocked = false;
+  if (obj.qb !== undefined) {
+    if (obj.qb !== 0 && obj.qb !== 1 && typeof obj.qb !== "boolean") return null;
+    q1Blocked = Boolean(obj.qb);
+  }
+
+  let visibleDevices: number[] | undefined;
+  if (obj.vd !== undefined) {
+    if (!Array.isArray(obj.vd) || obj.vd.length === 0 || obj.vd.length > cardSpec.ranksPerNode) return null;
+    const parsedVd: number[] = [];
+    const seenVd = new Set<number>();
+    for (const item of obj.vd) {
+      const devId = parseBoundedInt(item, 0, cardSpec.ranksPerNode - 1);
+      if (devId === null || seenVd.has(devId)) return null;
+      seenVd.add(devId);
+      parsedVd.push(devId);
+    }
+    visibleDevices = parsedVd;
+  }
+
   const calc: Record<string, unknown> = {};
   if (obj.dl !== undefined) {
     const dl = parseBoundedInt(obj.dl, 1, dp);
@@ -408,6 +444,11 @@ export function parseHardwareDeployOverlay(
   }
   if (pcp !== 1) calc.pcp = pcp;
   if (dcp !== 1) calc.dcp = dcp;
+  if (obj.bs !== undefined) {
+    const bs = parseBoundedInt(obj.bs, 16, 1024);
+    if (bs === null) return null;
+    calc.blockSize = bs;
+  }
   if (obj.sm !== undefined) {
     if (obj.sm !== "static" && obj.sm !== "reconcile") return null;
     calc.subMode = obj.sm;
@@ -483,6 +524,8 @@ export function parseHardwareDeployOverlay(
     oomStatus,
     ...(headroomOverflow ? { headroomOverflow: true } : {}),
     ...(headroomRisk ? { headroomRisk: true } : {}),
+    ...(q1Blocked ? { q1Blocked: true } : {}),
+    ...(visibleDevices ? { visibleDevices } : {}),
     ...(Object.keys(calc).length > 0 ? { calc: calc as HardwareDeployCalculatorRoundTrip } : {}),
   };
 }
@@ -507,7 +550,54 @@ export interface HardwarePhysicalSlotLayout {
 export interface HardwareInterconnectArc {
   readonly fromRank: number;
   readonly toRank: number;
-  readonly kind: "tp" | "pp" | "ep" | "dp";
+  readonly kind: "tp" | "pcp" | "pp" | "ep" | "dp";
+}
+
+export function computeHardwareInterconnectArcs(params: {
+  readonly localActiveRanks: number;
+  readonly tp: number;
+  readonly pcp: number;
+  readonly pp: number;
+  readonly dp: number;
+  readonly ep: boolean;
+}): HardwareInterconnectArc[] {
+  const { localActiveRanks, tp, pcp, pp, dp, ep } = params;
+  const innerGroupSize = tp * pcp;
+  const replicaStride = innerGroupSize * pp;
+  const arcs: HardwareInterconnectArc[] = [];
+  if (tp > 1) {
+    for (let r = 0; r + 1 < localActiveRanks; r += 1) {
+      if (Math.floor(r / tp) === Math.floor((r + 1) / tp)) {
+        arcs.push({ fromRank: r, toRank: r + 1, kind: "tp" });
+      }
+    }
+  }
+  if (pcp > 1) {
+    for (let r = 0; r + tp < localActiveRanks; r += 1) {
+      if (Math.floor(r / innerGroupSize) === Math.floor((r + tp) / innerGroupSize)) {
+        arcs.push({ fromRank: r, toRank: r + tp, kind: "pcp" });
+      }
+    }
+  }
+  if (pp > 1) {
+    for (let r = 0; r + innerGroupSize < localActiveRanks; r += innerGroupSize) {
+      if (
+        r % innerGroupSize === 0 &&
+        Math.floor(r / replicaStride) === Math.floor((r + innerGroupSize) / replicaStride)
+      ) {
+        arcs.push({ fromRank: r, toRank: r + innerGroupSize, kind: "pp" });
+      }
+    }
+  }
+  if (dp > 1) {
+    const dpKind = ep ? "ep" : "dp";
+    for (let r = 0; r + replicaStride < localActiveRanks; r += replicaStride) {
+      if (r % replicaStride === 0) {
+        arcs.push({ fromRank: r, toRank: r + replicaStride, kind: dpKind });
+      }
+    }
+  }
+  return arcs;
 }
 
 export interface HardwareNodeSlotLayout {
@@ -534,6 +624,18 @@ export function computeHardwareNodeSlotLayout(payload: HardwareDeployOverlayPayl
   const localActiveRanks = Math.min(payload.totalRanks, ranksPerNode);
   const innerGroupSize = payload.tp * pcp;
   const replicaStride = innerGroupSize * payload.pp;
+  const deviceToRank = new Map<number, number>();
+  if (payload.visibleDevices && payload.visibleDevices.length >= localActiveRanks) {
+    for (let r = 0; r < localActiveRanks; r += 1) {
+      const dev = payload.visibleDevices[r];
+      if (dev !== undefined && dev >= 0 && dev < mapping.ranksPerNode && !deviceToRank.has(dev)) {
+        deviceToRank.set(dev, r);
+      }
+    }
+    if (deviceToRank.size !== localActiveRanks) {
+      deviceToRank.clear();
+    }
+  }
 
   const slots: HardwarePhysicalSlotLayout[] = [];
   let activePhysicalSlotCount = 0;
@@ -541,8 +643,10 @@ export function computeHardwareNodeSlotLayout(payload: HardwareDeployOverlayPayl
   for (let slotIndex = 0; slotIndex < mapping.physicalSlotsPerNode; slotIndex += 1) {
     const dies: HardwareRankDieSlot[] = [];
     for (let d = 0; d < mapping.diesPerPhysicalSlot; d += 1) {
-      const rankIndex = slotIndex * mapping.diesPerPhysicalSlot + d;
-      const active = rankIndex < localActiveRanks;
+      const physUnitIdx = slotIndex * mapping.diesPerPhysicalSlot + d;
+      const mappedRank = deviceToRank.size > 0 ? deviceToRank.get(physUnitIdx) : undefined;
+      const active = deviceToRank.size > 0 ? mappedRank !== undefined : physUnitIdx < localActiveRanks;
+      const rankIndex = mappedRank ?? physUnitIdx;
       const tpGroup = Math.floor(rankIndex / payload.tp);
       const ppStage = Math.floor((rankIndex % replicaStride) / innerGroupSize);
       const dpReplica = Math.floor(rankIndex / replicaStride);
@@ -568,32 +672,14 @@ export function computeHardwareNodeSlotLayout(payload: HardwareDeployOverlayPayl
     });
   }
 
-  const arcs: HardwareInterconnectArc[] = [];
-  if (payload.tp > 1) {
-    for (let r = 0; r + 1 < localActiveRanks; r += 1) {
-      if (Math.floor(r / payload.tp) === Math.floor((r + 1) / payload.tp)) {
-        arcs.push({ fromRank: r, toRank: r + 1, kind: "tp" });
-      }
-    }
-  }
-  if (payload.pp > 1) {
-    for (let r = 0; r + innerGroupSize < localActiveRanks; r += innerGroupSize) {
-      if (
-        r % innerGroupSize === 0 &&
-        Math.floor(r / replicaStride) === Math.floor((r + innerGroupSize) / replicaStride)
-      ) {
-        arcs.push({ fromRank: r, toRank: r + innerGroupSize, kind: "pp" });
-      }
-    }
-  }
-  if (payload.dp > 1) {
-    const dpKind = payload.ep ? "ep" : "dp";
-    for (let r = 0; r + replicaStride < localActiveRanks; r += replicaStride) {
-      if (r % replicaStride === 0) {
-        arcs.push({ fromRank: r, toRank: r + replicaStride, kind: dpKind });
-      }
-    }
-  }
+  const arcs = computeHardwareInterconnectArcs({
+    localActiveRanks,
+    tp: payload.tp,
+    pcp,
+    pp: payload.pp,
+    dp: payload.dp,
+    ep: payload.ep,
+  });
 
   return {
     mapping,
@@ -695,6 +781,7 @@ export function buildCalculatorReturnToFromDeploy(
   if (c?.weightPrecision) next.set("precision", c.weightPrecision);
   if (c?.kvCacheDtype) next.set("kv", c.kvCacheDtype);
   if (c?.weightNzMode !== undefined) next.set("nz", String(c.weightNzMode));
+  if (c?.blockSize !== undefined) next.set("bs", String(c.blockSize));
   next.set("tp", String(payload.tp));
   next.set("pp", String(payload.pp));
   next.set("dp", String(payload.dp));
@@ -863,6 +950,49 @@ export const DEPLOY_MODEL_STRUCTURAL_SPECS: Readonly<
     qkRopeHeadDim: 64,
     hasCsa2: false,
     hasKda: false,
+    hasEngram: false,
+    tieWordEmbeddings: false,
+  },
+  "deepseek-v4-1-flash": {
+    modelKey: "deepseek-v4-1-flash",
+    displayName: "DeepSeek-V4.1-Flash",
+    numLayers: 40,
+    hiddenSize: 5120,
+    numHeads: 64,
+    numKvHeads: 1,
+    headDim: 192,
+    isMoe: true,
+    firstKDenseLayers: 3,
+    numExperts: 256,
+    topK: 8,
+    numSharedExperts: 1,
+    hasMla: true,
+    kvLoraRank: 512,
+    qkRopeHeadDim: 64,
+    hasCsa2: true,
+    hasKda: false,
+    hasEngram: true,
+    engramLayerCount: 4,
+    tieWordEmbeddings: false,
+  },
+  "glm-5-3-flash": {
+    modelKey: "glm-5-3-flash",
+    displayName: "GLM-5.3-Flash",
+    numLayers: 45,
+    hiddenSize: 4096,
+    numHeads: 64,
+    numKvHeads: 1,
+    headDim: 128,
+    isMoe: true,
+    firstKDenseLayers: 3,
+    numExperts: 288,
+    topK: 8,
+    numSharedExperts: 1,
+    hasMla: true,
+    kvLoraRank: 512,
+    qkRopeHeadDim: 0,
+    hasCsa2: true,
+    hasKda: true,
     hasEngram: false,
     tieWordEmbeddings: false,
   },
@@ -1452,6 +1582,80 @@ const FALLBACK_PRESET_HF_CONFIGS: Readonly<Partial<Record<DeployOverlayModelKey,
       torch_dtype: "bfloat16",
       vocab_size: 151936,
     },
+    "deepseek-v4-1-flash": {
+      architectures: ["DeepseekV4ForCausalLM"],
+      model_type: "deepseek_v4",
+      hidden_size: 5120,
+      num_hidden_layers: 40,
+      num_attention_heads: 64,
+      kv_lora_rank: 512,
+      q_lora_rank: 1536,
+      qk_nope_head_dim: 128,
+      qk_rope_head_dim: 64,
+      v_head_dim: 128,
+      uses_sfa_sparse: true,
+      index_topk: 1024,
+      index_head_dim: 128,
+      index_n_heads: 32,
+      indexer_kv_dtype: "int8",
+      intermediate_size: 13824,
+      moe_intermediate_size: 1536,
+      n_routed_experts: 256,
+      num_experts_per_tok: 8,
+      n_shared_experts: 1,
+      first_k_dense_replace: 3,
+      use_engram: true,
+      engram_vocab_size: 1292800,
+      engram_hidden_size: 1280,
+      engram_layers: [1, 11, 21, 31],
+      engram_dp_shared_memory: true,
+      vocab_size: 129280,
+      max_position_embeddings: 163840,
+      tie_word_embeddings: false,
+      torch_dtype: "bfloat16",
+    },
+    "glm-5-3-flash": {
+      architectures: ["Glm5NextForCausalLM"],
+      model_type: "glm5_next",
+      hidden_size: 4096,
+      num_hidden_layers: 45,
+      num_attention_heads: 64,
+      kv_lora_rank: 512,
+      q_lora_rank: 1536,
+      qk_nope_head_dim: 256,
+      qk_rope_head_dim: 0,
+      v_head_dim: 256,
+      uses_sfa_sparse: true,
+      index_topk: 2048,
+      index_head_dim: 128,
+      index_n_heads: 32,
+      indexer_kv_dtype: "int8",
+      linear_kda: true,
+      linear_num_key_heads: 64,
+      linear_num_value_heads: 64,
+      linear_key_head_dim: 128,
+      linear_value_head_dim: 128,
+      linear_conv_kernel_dim: 4,
+      layer_types: [
+        ...Array.from({ length: 11 }, () => [
+          "linear_kda",
+          "linear_kda",
+          "linear_kda",
+          "full_attention",
+        ]).flat(),
+        "linear_kda",
+      ],
+      intermediate_size: 13824,
+      moe_intermediate_size: 1536,
+      n_routed_experts: 288,
+      num_experts_per_tok: 8,
+      n_shared_experts: 1,
+      first_k_dense_replace: 3,
+      vocab_size: 151552,
+      max_position_embeddings: 202752,
+      tie_word_embeddings: false,
+      torch_dtype: "bfloat16",
+    },
   };
 
 const FAMILY_DEFAULT_CARD_MAP: Readonly<Record<AscendFamily, AscendCalcCardId>> = {
@@ -1487,8 +1691,11 @@ const IMPLICIT_MODEL_QUANT_RE =
 export interface BuildHardwareDeployFromCommandOptions {
   readonly cardId?: AscendCalcCardId | null | undefined;
   readonly hardwareFamily?: AscendFamily | null | undefined;
+  readonly weightPrecisionOverride?: WeightPrecision | undefined;
   readonly version?: Extract<RuleVersion, "v0.30.0" | "main"> | undefined;
   readonly preserveParams?: URLSearchParams | undefined;
+  /** 允许在存在配置阻断 / OOM 时仍构建 3D 显存与切分预览（供 ConfigDoctor 直观展示超限红柱） */
+  readonly allowBlocked?: boolean | undefined;
 }
 
 function hasUnsupportedShellSyntaxOrMultiCommand(rawText: string): boolean {
@@ -1566,16 +1773,18 @@ function hasUnsupportedShellSyntaxOrMultiCommand(rawText: string): boolean {
       serveCount += 1;
       continue;
     }
-    const isPureExportOrAssign =
-      /^(?:export\s+)?[A-Za-z_][A-Za-z0-9_]*=\S+(?:\s+[A-Za-z_][A-Za-z0-9_]*=\S+)*$/.test(stmt);
-    if (!isPureExportOrAssign) return true;
+    const isPureExportOrPreamble =
+      /^(?:export\s+(?:-[np]\s+)?[A-Za-z_][A-Za-z0-9_]*(?:=[\s\S]*)?|unset\s+(?:-[fv]\s+)?[A-Za-z_][A-Za-z0-9_]*(?:\s+[A-Za-z_][A-Za-z0-9_]*)*|set\s+[-+][A-Za-z]+(?:\s+allexport)?|[A-Za-z_][A-Za-z0-9_]*=[\s\S]*)$/.test(
+        stmt,
+      );
+    if (!isPureExportOrPreamble) return true;
   }
   return serveCount !== 1;
 }
 
 /**
- * 严格匹配受支持的 6 个预设模型标识（与 `QuickSearch.tsx` 共享同一套边界规则）：
- * 明确拒绝蒸馏版（如 `DeepSeek-R1-Distill-Qwen-32B`、`0528-Qwen3`）、多模态 VL/Audio/Omni、Lite/V2/V4、占位符 `<model>` 与未展开变量 `$VAR`。
+ * 严格匹配受支持的预设模型标识（与 `QuickSearch.tsx` 及 `ConfigDoctorView.tsx` 共享同一套边界规则）：
+ * 明确拒绝蒸馏版（如 `DeepSeek-R1-Distill-Qwen-32B`、`0528-Qwen3`）、多模态 VL/Audio/Omni、Lite/V2、占位符 `<model>` 与未展开变量 `$VAR`。
  */
 export function matchDeployPresetModelKey(
   modelText: string | null | undefined,
@@ -1606,18 +1815,30 @@ export function matchDeployPresetModelKey(
   if (/(?:^|[^a-z0-9])qwen3[-_.\s]?32b(?![0-9a-z])/.test(s)) return "qwen3-32b";
   if (/(?:^|[^a-z0-9])qwen3[-_.\s]?8b(?![0-9a-z])/.test(s)) return "qwen3-8b";
 
+  if (/(?:^|[^a-z0-9])deepseek[-_.\s]?v4(?:\.\d+)?[-_.\s]?flash(?![0-9a-z])/.test(s)) {
+    return "deepseek-v4-1-flash";
+  }
+  if (
+    !/(?:^|[^a-z0-9])(?:qwen\d*|llama\d*)(?![0-9a-z])/.test(s) &&
+    /(?:^|[^a-z0-9])deepseek[-_.\s]?v4(?:\.\d+)?(?![0-9a-z])/.test(s)
+  ) {
+    return "csa2-sparse-mla";
+  }
   if (
     !/(?:^|[^a-z0-9])(?:qwen\d*|llama\d*|deepseek[-_.\s]?(?:v[24]|v3\.2))(?![0-9a-z])/.test(s) &&
     /(?:^|[^a-z0-9])deepseek[-_.\s]?(?:v3(?:\.1)?|r1)(?![0-9a-z.])/.test(s)
   ) {
     return "deepseek-v3-mla";
   }
+  if (/(?:^|[^a-z0-9])glm[-_.\s]?5(?:\.\d+)?(?:[-_.\s]?flash)?(?![0-9a-z])/.test(s)) {
+    return "glm-5-3-flash";
+  }
   return null;
 }
 
 /**
  * 从单条 `vllm serve` 命令（或已解析的 `ParsedVllmServeCommand`）确定性构建 `/hardware?deploy=...` 链接：
- * - 严格拒绝多命令合写、解析错误、占位符 `<model>`、未知模型、未知卡型或超出 `{1,2,4,8}` 并行档位的配置（一律返回 `null`）。
+ * - 严格拒绝多命令合写、解析错误、占位符 `<model>`、未知模型、未知卡型或越界并行度（1..64, totalRanks<=4096）。
  */
 export function buildHardwareDeployHrefFromCommand(
   commandOrParsed: string | ParsedVllmServeCommand,
@@ -1629,7 +1850,6 @@ export function buildHardwareDeployHrefFromCommand(
   const parsed =
     typeof commandOrParsed === "string" ? parseVllmServeCommand(commandOrParsed) : commandOrParsed;
 
-  if (parsed.shellPreamble.length > 0) return null;
   if (parsed.parseDiagnostics.some((d) => d.severity === "error")) return null;
   if (
     Object.hasOwn(parsed.envVars, "VLLM_PP_LAYER_PARTITION") ||
@@ -1658,7 +1878,7 @@ export function buildHardwareDeployHrefFromCommand(
   const modelLower = (parsed.model ?? "").toLowerCase();
   const rawQuant = parsed.rawQuantization?.toLowerCase();
   if (UNSUPPORTED_MODEL_QUANT_RE.test(modelLower)) return null;
-  if (!rawQuant && IMPLICIT_MODEL_QUANT_RE.test(modelLower)) return null;
+  if (!rawQuant && IMPLICIT_MODEL_QUANT_RE.test(modelLower) && !options?.allowBlocked) return null;
 
   let cardId: AscendCalcCardId | null = null;
   if (options?.cardId && ALLOWED_CARD_IDS.has(options.cardId)) {
@@ -1686,11 +1906,12 @@ export function buildHardwareDeployHrefFromCommand(
     return null;
   }
   if (
-    !ALLOWED_PARALLEL_SIZES.has(tp) ||
-    !ALLOWED_PARALLEL_SIZES.has(pp) ||
-    !ALLOWED_PARALLEL_SIZES.has(dp) ||
-    !ALLOWED_PARALLEL_SIZES.has(pcp) ||
-    !ALLOWED_PARALLEL_SIZES.has(dcp)
+    !isValidDeployParallelSize(tp) ||
+    !isValidDeployParallelSize(pp) ||
+    !isValidDeployParallelSize(dp) ||
+    !isValidDeployParallelSize(pcp) ||
+    !isValidDeployParallelSize(dcp) ||
+    tp * pp * dp * pcp > 4096
   ) {
     return null;
   }
@@ -1699,7 +1920,7 @@ export function buildHardwareDeployHrefFromCommand(
   if (!Number.isFinite(u) || u < 0.1 || u > 0.99) return null;
 
   const specInfo = DEPLOY_MODEL_STRUCTURAL_SPECS[modelKey];
-  if (specInfo.numHeads % tp !== 0) return null;
+  if (!options?.allowBlocked && specInfo.numHeads % tp !== 0) return null;
 
   let weightPrecision: WeightPrecision;
   if (rawQuant) {
@@ -1714,7 +1935,14 @@ export function buildHardwareDeployHrefFromCommand(
     } else if (rawQuant === "w8a8") {
       weightPrecision = "w8a8";
     } else if (rawQuant === "ascend") {
-      if (/(?:^|[-_./])w4a8(?:$|[-_./])/.test(modelLower)) {
+      if (
+        options?.weightPrecisionOverride === "w8a8" ||
+        options?.weightPrecisionOverride === "w8a8_dynamic" ||
+        options?.weightPrecisionOverride === "w4a8" ||
+        options?.weightPrecisionOverride === "w8a8sc_310p"
+      ) {
+        weightPrecision = options.weightPrecisionOverride;
+      } else if (/(?:^|[-_./])w4a8(?:$|[-_./])/.test(modelLower)) {
         weightPrecision = "w4a8";
       } else if (specInfo.isMoe || /(?:^|[-_./])w8a8[_-]?dynamic(?:$|[-_./])/.test(modelLower)) {
         weightPrecision = "w8a8_dynamic";
@@ -1724,12 +1952,27 @@ export function buildHardwareDeployHrefFromCommand(
     } else {
       return null;
     }
+  } else if (options?.weightPrecisionOverride === "fp8_block") {
+    weightPrecision = "fp8_block";
+  } else if (IMPLICIT_MODEL_QUANT_RE.test(modelLower)) {
+    if (/(?:^|[-_./])w4a8(?:$|[-_./])/i.test(modelLower)) {
+      weightPrecision = "w4a8";
+    } else if (cardId === "310p-24g" || /(?:^|[-_./])w8a8sc(?:$|[-_./])/i.test(modelLower)) {
+      weightPrecision = "w8a8sc_310p";
+    } else if (/(?:^|[-_./])(?:fp8|mxfp8)(?:$|[-_./])/i.test(modelLower)) {
+      weightPrecision = "fp8_block";
+    } else if (specInfo.isMoe || /(?:^|[-_./])w8a8[_-]?dynamic(?:$|[-_./])/i.test(modelLower)) {
+      weightPrecision = "w8a8_dynamic";
+    } else {
+      weightPrecision = "w8a8";
+    }
   } else if (ci.modelDtype === "float32") {
     return null;
   } else if (ci.modelDtype === "float16") {
     weightPrecision = "fp16";
   } else if (cardId === "310p-24g") {
-    return null;
+    if (!options?.allowBlocked) return null;
+    weightPrecision = "fp16";
   } else {
     weightPrecision = "bf16";
   }
@@ -1753,7 +1996,7 @@ export function buildHardwareDeployHrefFromCommand(
     hardwareFamily: cardFamily,
     version,
   });
-  if (doctorReport.hasBlockers || doctorReport.errors.length > 0) return null;
+  if (!options?.allowBlocked && (doctorReport.hasBlockers || doctorReport.errors.length > 0)) return null;
 
   const weightNzMode: 0 | 1 | 2 =
     ci.weightNzMode === 0 || ci.weightNzMode === 1 || ci.weightNzMode === 2 ? ci.weightNzMode : 1;
@@ -1763,6 +2006,17 @@ export function buildHardwareDeployHrefFromCommand(
   const gate = evaluateWave3ModelGate(modelKey);
   const modelForCalc =
     gate.ok && gate.supportedInWave3 ? gate.spec : (FALLBACK_PRESET_HF_CONFIGS[modelKey] ?? modelKey);
+
+  const effInput = doctorReport.effectiveInput;
+  const effBatch = doctorReport.batchTokensResolution;
+  const resolvedBatchedTokens = effBatch?.finalMaxNumBatchedTokens ?? effInput.maxNumBatchedTokens;
+  const resolvedMaxSeqs = effBatch?.finalMaxNumSeqs ?? effInput.maxNumSeqs;
+  const rawHcclBuff = parsed.envVars.HCCL_BUFFSIZE?.trim();
+  const hcclBuffsizeMiB =
+    rawHcclBuff && /^\d+$/.test(rawHcclBuff) ? Number.parseInt(rawHcclBuff, 10) : undefined;
+  const isAutoMaxModelLen = /(?:^|\s)--max[-_]model[-_]len(?:=|\s+)(?:auto|-1)(?:\s|$)/i.test(
+    parsed.normalizedCommandLine,
+  );
 
   try {
     const plan = evaluateDeployPlan({
@@ -1775,18 +2029,23 @@ export function buildHardwareDeployHrefFromCommand(
       tpSize: tp,
       ppSize: pp,
       dpSize: dp,
+      ...(parsed.dataParallelSizeLocal !== undefined ? { dpLocalSize: parsed.dataParallelSizeLocal } : {}),
       pcpSize: pcp,
       dcpSize: dcp,
       enableEp: Boolean(ci.enableExpertParallel && specInfo.isMoe),
+      ...(effInput.enableSharedExpertDp !== undefined
+        ? { enableSharedExpertDp: Boolean(effInput.enableSharedExpertDp) }
+        : {}),
       enableEplb,
+      ...(hcclBuffsizeMiB !== undefined && hcclBuffsizeMiB > 0 ? { hcclBuffsizeMiB } : {}),
       gpuMemoryUtilization: u,
       ...(ci.blockSize !== undefined ? { blockSize: ci.blockSize } : {}),
       ...(ci.userSpecifiedBlockSize ? { userSpecifiedBlockSize: true } : {}),
       ...(ci.numSpecTokens !== undefined ? { numSpecTokens: ci.numSpecTokens } : {}),
-      ...(ci.maxModelLen !== undefined ? { maxModelLen: ci.maxModelLen } : {}),
-      ...(ci.maxNumBatchedTokens !== undefined ? { maxNumBatchedTokens: ci.maxNumBatchedTokens } : {}),
-      ...(ci.maxNumSeqs !== undefined ? { maxNumSeqs: ci.maxNumSeqs } : {}),
-      ...(ci.cudagraphMode !== undefined ? { cudagraphMode: ci.cudagraphMode } : {}),
+      ...(effInput.maxModelLen !== undefined ? { maxModelLen: effInput.maxModelLen } : {}),
+      ...(resolvedBatchedTokens !== undefined ? { maxNumBatchedTokens: resolvedBatchedTokens } : {}),
+      ...(resolvedMaxSeqs !== undefined ? { maxNumSeqs: resolvedMaxSeqs } : {}),
+      ...(effInput.cudagraphMode !== undefined ? { cudagraphMode: effInput.cudagraphMode } : {}),
       ...(ci.cudagraphCaptureSizes !== undefined
         ? { cudagraphCaptureCount: ci.cudagraphCaptureSizes.length }
         : {}),
@@ -1794,7 +2053,12 @@ export function buildHardwareDeployHrefFromCommand(
       ...(ci.useV2ModelRunner !== undefined ? { useV2ModelRunner: ci.useV2ModelRunner } : {}),
     });
 
-    if (plan.fourQuestions.q1Fit.verdict === "blocked" || plan.fourQuestions.q1Fit.blockers.length > 0) {
+    const hasQ1Blockers =
+      plan.fourQuestions.q1Fit.verdict === "blocked" ||
+      plan.fourQuestions.q1Fit.blockers.length > 0 ||
+      doctorReport.hasBlockers ||
+      doctorReport.errors.length > 0;
+    if (!options?.allowBlocked && hasQ1Blockers) {
       return null;
     }
 
@@ -1823,6 +2087,20 @@ export function buildHardwareDeployHrefFromCommand(
             ? "headroom_risk"
             : "fits";
 
+    const maxNodeRanks = CARD_TO_3D_HARDWARE_MAP[cardId].ranksPerNode;
+    const localRanks = Math.min(tp * pp * dp * pcp, maxNodeRanks);
+    let validVisibleDevices: number[] | undefined;
+    if (
+      parsed.visibleDevices &&
+      parsed.visibleDevices.length >= localRanks &&
+      new Set(parsed.visibleDevices.slice(0, localRanks)).size === localRanks &&
+      parsed.visibleDevices
+        .slice(0, localRanks)
+        .every((d) => Number.isInteger(d) && d >= 0 && d < maxNodeRanks)
+    ) {
+      validVisibleDevices = parsed.visibleDevices.slice(0, localRanks);
+    }
+
     const payload: HardwareDeployOverlayPayload = {
       modelKey,
       cardId,
@@ -1839,6 +2117,8 @@ export function buildHardwareDeployHrefFromCommand(
       oomStatus,
       headroomOverflow: plan.headroomStatus === "overflow",
       headroomRisk: plan.headroomStatus === "risk",
+      ...(hasQ1Blockers ? { q1Blocked: true } : {}),
+      ...(validVisibleDevices ? { visibleDevices: validVisibleDevices } : {}),
       calc: {
         weightPrecision,
         kvCacheDtype,
@@ -1846,10 +2126,13 @@ export function buildHardwareDeployHrefFromCommand(
         ...(parsed.dataParallelSizeLocal !== undefined ? { dpLocal: parsed.dataParallelSizeLocal } : {}),
         pcp,
         dcp,
-        ...(ci.maxModelLen !== undefined ? { maxModelLen: ci.maxModelLen } : {}),
-        ...(ci.maxNumBatchedTokens !== undefined ? { maxNumBatchedTokens: ci.maxNumBatchedTokens } : {}),
-        ...(ci.maxNumSeqs !== undefined ? { maxNumSeqs: ci.maxNumSeqs } : {}),
-        ...(ci.cudagraphMode !== undefined ? { cudagraphMode: ci.cudagraphMode } : {}),
+        ...(ci.userSpecifiedBlockSize && ci.blockSize !== undefined ? { blockSize: ci.blockSize } : {}),
+        ...(!isAutoMaxModelLen && effInput.maxModelLen !== undefined
+          ? { maxModelLen: effInput.maxModelLen }
+          : {}),
+        ...(resolvedBatchedTokens !== undefined ? { maxNumBatchedTokens: resolvedBatchedTokens } : {}),
+        ...(resolvedMaxSeqs !== undefined ? { maxNumSeqs: resolvedMaxSeqs } : {}),
+        ...(effInput.cudagraphMode !== undefined ? { cudagraphMode: effInput.cudagraphMode } : {}),
         ...(ci.useV2ModelRunner !== undefined ? { useV2ModelRunner: ci.useV2ModelRunner } : {}),
         version,
       },

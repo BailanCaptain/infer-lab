@@ -41,6 +41,8 @@ export interface ParseStartupLogOptions {
 
 export interface ParsedStartupLog {
   weightsGiB: number | null;
+  checkpointStorageGiB?: number | null | undefined;
+  weightsFromCheckpointOnly?: boolean | undefined;
   weightLoadSeconds: number | null;
   nonKvCacheMemoryGiB: number | null;
   torchPeakIncreaseGiB: number | null;
@@ -386,6 +388,7 @@ interface ScopeBucket {
   meta: ScopeMeta;
   weightsFromLoaderGiB: number | null;
   weightsFromProfileGiB: number | null;
+  checkpointStorageGiB: number | null;
   weightLoadSeconds: number | null;
   nonKvCacheMemoryGiB: number | null;
   torchPeakFromProfileGiB: number | null;
@@ -417,6 +420,8 @@ interface ScopeBucket {
 interface ResolvedBucketMetrics {
   meta: ScopeMeta;
   weightsGiB: number | null;
+  checkpointStorageGiB: number | null;
+  weightsFromCheckpointOnly: boolean;
   weightLoadSeconds: number | null;
   nonKvCacheMemoryGiB: number | null;
   torchPeakIncreaseGiB: number | null;
@@ -518,6 +523,7 @@ function createScopeBucket(meta: ScopeMeta): ScopeBucket {
     meta,
     weightsFromLoaderGiB: null,
     weightsFromProfileGiB: null,
+    checkpointStorageGiB: null,
     weightLoadSeconds: null,
     nonKvCacheMemoryGiB: null,
     torchPeakFromProfileGiB: null,
@@ -548,33 +554,37 @@ function createScopeBucket(meta: ScopeMeta): ScopeBucket {
 }
 
 function resolveScopeBucket(b: ScopeBucket): ResolvedBucketMetrics {
-  const weightsGiB = b.weightsFromLoaderGiB ?? b.weightsFromProfileGiB;
+  const directWeightsGiB = b.weightsFromLoaderGiB ?? b.weightsFromProfileGiB;
+  const weightsGiB = directWeightsGiB ?? b.checkpointStorageGiB;
+  const weightsFromCheckpointOnly = directWeightsGiB === null && b.checkpointStorageGiB !== null;
   const torchPeakIncreaseGiB = b.torchPeakFromSummaryGiB ?? b.torchPeakFromProfileGiB;
   let nonTorchIncreaseGiB = b.nonTorchFromSummaryGiB ?? b.nonTorchFromKeyValueGiB;
   let nonKvCacheMemoryGiB = b.nonKvCacheMemoryGiB;
 
   if (
     nonKvCacheMemoryGiB === null &&
-    weightsGiB !== null &&
+    directWeightsGiB !== null &&
     torchPeakIncreaseGiB !== null &&
     nonTorchIncreaseGiB !== null
   ) {
-    nonKvCacheMemoryGiB = Number((weightsGiB + torchPeakIncreaseGiB + nonTorchIncreaseGiB).toFixed(4));
+    nonKvCacheMemoryGiB = Number((directWeightsGiB + torchPeakIncreaseGiB + nonTorchIncreaseGiB).toFixed(4));
   }
   if (
     nonTorchIncreaseGiB === null &&
     nonKvCacheMemoryGiB !== null &&
-    weightsGiB !== null &&
+    directWeightsGiB !== null &&
     torchPeakIncreaseGiB !== null
   ) {
     nonTorchIncreaseGiB = Number(
-      Math.max(0, nonKvCacheMemoryGiB - weightsGiB - torchPeakIncreaseGiB).toFixed(4),
+      Math.max(0, nonKvCacheMemoryGiB - directWeightsGiB - torchPeakIncreaseGiB).toFixed(4),
     );
   }
 
   return {
     meta: b.meta,
     weightsGiB,
+    checkpointStorageGiB: b.checkpointStorageGiB,
+    weightsFromCheckpointOnly,
     weightLoadSeconds: b.weightLoadSeconds,
     nonKvCacheMemoryGiB,
     torchPeakIncreaseGiB,
@@ -718,9 +728,12 @@ export function parseAscendStartupLog(logText: string, options?: ParseStartupLog
       record("weights");
     }
     const mCkpt = /Checkpoint size\s*[:=]?\s*([\d.]+)\s*(GiB|GB|MiB|MB)/i.exec(line);
-    if (mCkpt?.[1] && b.weightsFromProfileGiB === null) {
-      b.weightsFromProfileGiB = toGiB(Number.parseFloat(mCkpt[1]), mCkpt[2], false);
-      record("weights");
+    if (mCkpt?.[1]) {
+      b.checkpointStorageGiB = keepMax(
+        b.checkpointStorageGiB,
+        toGiB(Number.parseFloat(mCkpt[1]), mCkpt[2], false),
+      );
+      record("checkpoint_storage");
     }
 
     // 2. Memory profiling repr (mem_utils.py#L217-L225) & key-value variants
@@ -1074,6 +1087,8 @@ export function parseAscendStartupLog(logText: string, options?: ParseStartupLog
 
   return {
     weightsGiB: selected.weightsGiB,
+    checkpointStorageGiB: selected.checkpointStorageGiB,
+    weightsFromCheckpointOnly: selected.weightsFromCheckpointOnly,
     weightLoadSeconds: selected.weightLoadSeconds,
     nonKvCacheMemoryGiB: selected.nonKvCacheMemoryGiB,
     torchPeakIncreaseGiB: selected.torchPeakIncreaseGiB,
@@ -1137,7 +1152,9 @@ function reconcileWeightsAndNonKv(
   const wPoint = s3.pointEstimateBytes / GIB;
   const wHigh = s3.highBytes / GIB;
   let weights: ReconciliationItem;
-  if (parsed.weightsGiB === null) {
+  const shardedWeights =
+    plan.inputSummary.tpSize > 1 || plan.inputSummary.ppSize > 1 || Boolean(plan.inputSummary.enableEp);
+  if (parsed.weightsGiB === null || (parsed.weightsFromCheckpointOnly && shardedWeights)) {
     weights = {
       id: "weights",
       title: "常驻模型权重（Stage 3）",
@@ -1149,7 +1166,12 @@ function reconcileWeightsAndNonKv(
       delta: null,
       deltaGiB: null,
       status: "missing",
-      summary: "日志中未找到权重加载行（Model loading took / Loading model weights took / Actual usage）。",
+      summary:
+        parsed.weightsFromCheckpointOnly &&
+        parsed.checkpointStorageGiB !== null &&
+        parsed.checkpointStorageGiB !== undefined
+          ? `仅识别到整份磁盘权重 Checkpoint size=${parsed.checkpointStorageGiB.toFixed(2)} GiB，未找到单卡 HBM 加载行（Loading model weights took / Model loading took / Actual usage）。`
+          : "日志中未找到权重加载行（Model loading took / Loading model weights took / Actual usage）。",
       likelyRootCauses: [],
     };
   } else {

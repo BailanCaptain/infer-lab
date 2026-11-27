@@ -213,6 +213,7 @@ export const DOCTOR_RULE_WIKI_LINKS: Readonly<Record<string, readonly DoctorWiki
   "d2-cpp-min-chunk-clamp": [{ pageId: "dynamic-chunked-pp" }, { pageId: "core-cli-params" }],
   "d2-cpp-quadratic-chunk-2x-4x": [{ pageId: "dynamic-chunked-pp" }, { pageId: "core-cli-params" }],
   "d2-cpp-removed-in-main": [{ pageId: "dynamic-chunked-pp" }],
+  "d2-batched-tokens-lt-max-seqs": [{ pageId: "core-cli-params" }, { pageId: "continuous-batching" }],
 
   // Domain 3: Quantization & KV cache
   "d3-fp8-missing-weight-block-size": [{ pageId: "quantization" }, { pageId: "low-precision-formats" }],
@@ -357,6 +358,7 @@ export const DOCTOR_RULE_WIKI_LINKS: Readonly<Record<string, readonly DoctorWiki
   "pd-block-size-mismatch": [{ pageId: "mooncake-connector" }, { pageId: "paged-attention" }],
   "pd-kv-cache-dtype-mismatch": [{ pageId: "mooncake-connector" }, { pageId: "kv-cache-quantization" }],
   "pd-model-dtype-mismatch": [{ pageId: "pd-disaggregation" }, { pageId: "low-precision-formats" }],
+  "pd-model-checkpoint-mismatch": [{ pageId: "pd-disaggregation" }, { pageId: "mooncake-connector" }],
   "pd-extra-config-topology-mismatch": [{ pageId: "mooncake-connector" }, { pageId: "pd-disaggregation" }],
 };
 
@@ -800,6 +802,11 @@ export function runSingleConfigDoctor(
     ...(opts.crossNodeRoce !== undefined ? { crossNodeRoce: opts.crossNodeRoce } : {}),
     ...(opts.modelTraitOverride ?? {}),
   };
+
+  // Upstream vLLM ModelConfig/CompilationConfig: --enforce-eager unconditionally forces cudagraph_mode = NONE
+  if (parsed.enforceEager) {
+    effectiveInput.cudagraphMode = "NONE";
+  }
 
   // On 310P, when --dtype is omitted or 'auto' and no explicit modelDtype override was given,
   // modern HF checkpoints default to BF16 -> explicitly treat missing float16 as bfloat16 for 310P check
@@ -1277,6 +1284,43 @@ export function runPdConfigDoctor(
       sources: [`vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/ascend_config.py#L1019-L1043`],
       message: `Prefill 侧 --dtype=${pInput.modelDtype} 与 Decode 侧 --dtype=${dInput.modelDtype} 不一致。`,
       remediation: "保持 P/D 双实例采用一致的模型精度（如两侧均为 bfloat16）。",
+      wikiRefs,
+      deepLinks,
+    });
+  }
+
+  // 8b. Incompatible model checkpoints between Prefill & Decode (e.g. Qwen3-8B vs Qwen3-32B)
+  const normModelKey = (m: string | null, presetName: string | null): string | null => {
+    if (presetName) return presetName.toLowerCase();
+    if (!m) return null;
+    const leaf =
+      m
+        .trim()
+        .replace(/[\\/]+$/, "")
+        .split(/[\\/]/)
+        .pop() ?? "";
+    const cleaned = leaf
+      .toLowerCase()
+      .replace(/[-_.]?(?:bf16|fp16|fp8|w8a8(?:sc|[_-]?dynamic|[_-]?mix|[_-]?pdmix)?|w4a8|c8|int8)$/i, "");
+    return cleaned.length > 0 ? cleaned : null;
+  };
+  const pModelKey = normModelKey(parsedP.model, parsedP.inferredHints.matchedPresetName);
+  const dModelKey = normModelKey(parsedD.model, parsedD.inferredHints.matchedPresetName);
+  if (pModelKey && dModelKey && pModelKey !== dModelKey) {
+    const { wikiRefs, deepLinks } = resolveWikiRefs("pd-model-checkpoint-mismatch", opts.resolveDeepLink);
+    crossInstanceFindings.push({
+      id: "pd-model-checkpoint-mismatch",
+      scope: "cross-instance",
+      category: "pd",
+      domain: "cp-pd",
+      title: "Prefill 与 Decode 实例加载的模型架构/规格不一致",
+      judgment: "error",
+      evidenceLevel: "C",
+      sources: [
+        `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/distributed/kv_transfer/kv_p2p/mooncake_connector.py#L2212`,
+      ],
+      message: `Prefill 侧模型 '${parsedP.model ?? pModelKey}' (${parsedP.inferredHints.matchedPresetName ?? pModelKey}) 与 Decode 侧模型 '${parsedD.model ?? dModelKey}' (${parsedD.inferredHints.matchedPresetName ?? dModelKey}) 规格不同，层数与隐藏维度不一致无法跨实例传递 KV Cache。`,
+      remediation: "确保 Prefill 与 Decode 池加载同一基座模型权重的兼容检查点。",
       wikiRefs,
       deepLinks,
     });

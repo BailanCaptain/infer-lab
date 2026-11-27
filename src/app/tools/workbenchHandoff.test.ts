@@ -126,9 +126,14 @@ describe("workbenchHandoff 跨工具交接、白名单参数与脱敏快照", ()
     expect(roundTrip.get("precision")).toBe("w8a8");
 
     const untrusted = new URLSearchParams(
-      "tab=calculator&panel=hack&preset=<script>&card=evil-gpu&precision=fp4_fake&tp=7&pp=99&u=5.5&version=v99",
+      "tab=calculator&panel=hack&preset=<script>&card=evil-gpu&precision=fp4_fake&tp=65&pp=99&u=5.5&version=v99",
     );
     expect(parseCalculatorQueryParams(untrusted)).toEqual({});
+    expect(parseCalculatorQueryParams(new URLSearchParams("tab=calculator&tp=7&pp=3&dp=16"))).toEqual({
+      tpSize: 7,
+      ppSize: 3,
+      dpSize: 16,
+    });
   });
 
   it("resolveToolsBackTarget 支持合法的 ?fromPage=<id>&fromAnchor=<anchor> 并拦截外部注入路径", () => {

@@ -309,19 +309,23 @@ export function indexerBytesPerTokenLayer(a: AttentionSpec): number {
 
 /** 单层每 token 的分页 KV 字节：
  * - MHA/GQA/MQA：2 · n_kv · d_h · bytes [D01]
- * - MLA：(kv_lora_rank + qk_rope_head_dim) · bytes（单潜向量头，无 ×2）
+ * - MLA：kv_lora_rank · bytes + qk_rope_head_dim · ropeBytes（ModelSlim C8 仅量化潜向量至 1B，RoPE 保持模型浮点 2B）
  * - DSA/CSA2：基线 KV/潜向量 + 稀疏索引器 k_cache
  * - linear_kda：0（无按 token 增长的 KV Cache，改为每并发序列固定递推状态）
  */
-export function kvBytesPerTokenLayer(a: AttentionSpec, kvDtypeBytes: number): number {
+export function kvBytesPerTokenLayer(
+  a: AttentionSpec,
+  kvDtypeBytes: number,
+  ropeDtypeBytes = Math.max(2, kvDtypeBytes),
+): number {
   if (a.kind === "linear_kda") return 0;
   if (a.kind === "mla") {
-    return ((a.kvLoraRank ?? 512) + (a.qkRopeHeadDim ?? 64)) * kvDtypeBytes;
+    return (a.kvLoraRank ?? 512) * kvDtypeBytes + (a.qkRopeHeadDim ?? 64) * ropeDtypeBytes;
   }
   if (a.kind === "dsa") {
     const base =
       a.kvLoraRank !== undefined
-        ? (a.kvLoraRank + (a.qkRopeHeadDim ?? 64)) * kvDtypeBytes
+        ? a.kvLoraRank * kvDtypeBytes + (a.qkRopeHeadDim ?? 64) * ropeDtypeBytes
         : 2 * a.numKvHeads * a.headDim * kvDtypeBytes;
     return base + indexerBytesPerTokenLayer(a);
   }

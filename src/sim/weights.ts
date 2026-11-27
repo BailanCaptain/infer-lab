@@ -28,10 +28,14 @@ export function lazyWeight(
 
 const SQRT3 = Math.sqrt(3);
 
+function mixRowSeed(seed: number, row: number, cols: number): number {
+  return mixSeed(seed, row ^ Math.imul(cols, 0x9e3779b1));
+}
+
 /** 元素 (i, j)，i∈[0,in)，j∈[0,out) */
 export function weightAt(w: LazyWeight, i: number, j: number): number {
   const cols = w.shape[1];
-  const h = mixSeed(w.seed, Math.imul(i, cols) + j);
+  const h = mixSeed(mixRowSeed(w.seed, i, cols), j);
   // 32 位 → [−1, 1) → 乘 √3σ
   return ((h / 2147483648 - 1) * SQRT3 * w.std) as number;
 }
@@ -43,7 +47,7 @@ export function weightColumn(w: LazyWeight, j: number, out: Float32Array): void 
   const seed = w.seed;
   const k = SQRT3 * w.std;
   for (let i = 0; i < rows; i++) {
-    const h = mixSeed(seed, Math.imul(i, cols) + j);
+    const h = mixSeed(mixRowSeed(seed, i, cols), j);
     out[i] = (h / 2147483648 - 1) * k;
   }
 }
@@ -51,11 +55,10 @@ export function weightColumn(w: LazyWeight, j: number, out: Float32Array): void 
 /** 填充第 i 行（长度 out），供 embedding gather 使用 */
 export function weightRow(w: LazyWeight, i: number, out: Float32Array): void {
   const cols = w.shape[1];
-  const seed = w.seed;
+  const rowSeed = mixRowSeed(w.seed, i, cols);
   const k = SQRT3 * w.std;
-  const base = Math.imul(i, cols);
   for (let j = 0; j < cols; j++) {
-    const h = mixSeed(seed, base + j);
+    const h = mixSeed(rowSeed, j);
     out[j] = (h / 2147483648 - 1) * k;
   }
 }

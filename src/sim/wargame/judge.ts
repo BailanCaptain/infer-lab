@@ -595,10 +595,13 @@ function evaluateScenarioSpecificCheck(params: {
         Object.hasOwn(parsedP.envVars, "ASCEND_RT_VISIBLE_DEVICES") &&
         vis !== null &&
         vis.length === 4 &&
-        new Set(vis).size === 4;
+        new Set(vis).size === 4 &&
+        vis.every((d) => Number.isInteger(d) && d >= 0 && d < 8);
       const reasonableU = effectiveU >= 0.85 && effectiveU <= 0.92;
 
-      const dockerLine = parsedP.shellPreamble.find((s) => /\bdocker\s+run\b/.test(s)) ?? "";
+      const dockerLine =
+        parsedP.shellPreamble.find((s) => /\bdocker\s+run\b/.test(s)) ??
+        (/\bdocker\s+run\b/.test(parsedP.rawText) ? parsedP.rawText : "");
       const hasDockerRun = dockerLine.length > 0;
       const ipcVals = extractDockerOptionValues(dockerLine, "--ipc");
       const hasIpcHost = ipcVals.some((v) => v.toLowerCase() === "host");

@@ -182,7 +182,7 @@ describe("WS2: 新增预设模型键、单卡权重/KV切分透视与单命令�
       expect(parsed?.cardId).toBe("a3-die64g");
     }
 
-    // 多命令合写、占位符、未知模型、缺失卡型、非 {1,2,4,8} 并行度、未知量化一律返回 null
+    // 多命令合写、占位符、未知模型、缺失卡型、越界并行度 (>64 或 totalRanks>4096)、未知量化一律返回 null
     expect(
       buildHardwareDeployHrefFromCommand("vllm serve Qwen/Qwen3-8B -tp 1\nvllm serve Qwen/Qwen3-32B -tp 2", {
         cardId: "a2-64g",
@@ -195,6 +195,14 @@ describe("WS2: 新增预设模型键、单卡权重/KV切分透视与单命令�
     expect(buildHardwareDeployHrefFromCommand("vllm serve Qwen/Qwen3-8B -tp 2")).toBeNull();
     expect(
       buildHardwareDeployHrefFromCommand("vllm serve Qwen/Qwen3-32B -tp 16", { cardId: "a3-die64g" }),
+    ).not.toBeNull();
+    expect(
+      buildHardwareDeployHrefFromCommand("vllm serve Qwen/Qwen3-32B -tp 65", { cardId: "a3-die64g" }),
+    ).toBeNull();
+    expect(
+      buildHardwareDeployHrefFromCommand("vllm serve Qwen/Qwen3-32B -tp 64 --data-parallel-size 65", {
+        cardId: "a3-die64g",
+      }),
     ).toBeNull();
     expect(
       buildHardwareDeployHrefFromCommand("vllm serve Qwen/Qwen3-8B --quantization bitsandbytes", {
@@ -641,5 +649,191 @@ describe("WS2: 新增预设模型键、单卡权重/KV切分透视与单命令�
     expect(legacy950?.cardId).toBe("950dt-128g");
     expect(legacy950?.cardGiB).toBe(128);
     expect(parseHardwareDeployOverlay(encodeHardwareDeployOverlay(legacy950!))?.cardGiB).toBe(128);
+  });
+
+  it("S2 Bugs 2A–2D：支持 1..64 并行档位、DeepSeek-V4.1-Flash/GLM-5.3-Flash + export 前导、阻断红柱透视、自定义混合层掩码与 PCP 弧线双端一致", () => {
+    const viewerSrc = readFileSync("public/experiences/whole/viewer.js", "utf8");
+    const specsStart = viewerSrc.indexOf("const DEPLOY_CARDS={");
+    const parseEnd = viewerSrc.indexOf("const entry=new URLSearchParams(");
+    expect(specsStart).toBeGreaterThan(0);
+    expect(parseEnd).toBeGreaterThan(specsStart);
+
+    const makeViewerEnv = new Function(
+      "customModelJson",
+      `
+      const location = { search: customModelJson ? ('?customModel=' + encodeURIComponent(customModelJson)) : '' };
+      const window = { parent: null };
+      ${viewerSrc.slice(specsStart, parseEnd)}
+      return { parseDeployParam, computeDeployRankShard, computeDeployArcs };
+    `,
+    ) as (customModelJson: string | null) => {
+      parseDeployParam: (raw: string) => Record<string, unknown> | null;
+      computeDeployRankShard: (plan: Record<string, unknown>, rankIdx: number) => Record<string, unknown>;
+      computeDeployArcs: (plan: Record<string, unknown>) => Array<{
+        fromRank: number;
+        toRank: number;
+        kind: string;
+      }>;
+    };
+
+    // Bug 2A: Atlas 800I A3 16-Die TP=16, multi-node DP=32, non-power-of-2 PP=3/6 round-trip in TS & viewer.js
+    const a3Tp16Payload = {
+      modelKey: "qwen3-32b" as const,
+      cardId: "a3-die64g" as const,
+      tp: 16,
+      pp: 3,
+      dp: 16,
+      ep: false,
+      totalRanks: 16 * 3 * 16,
+      cardGiB: 64 as const,
+      u: 0.9,
+      weightGiB: 2.1,
+      kvGiB: 50.0,
+      runtimeGiB: 3.2,
+      oomStatus: "fits" as const,
+      calc: { pcp: 1, dcp: 1 },
+    };
+    const encodedA3 = encodeHardwareDeployOverlay(a3Tp16Payload);
+    const decodedA3 = parseHardwareDeployOverlay(encodedA3);
+    expect(decodedA3).not.toBeNull();
+    expect(decodedA3?.tp).toBe(16);
+    expect(decodedA3?.pp).toBe(3);
+    expect(decodedA3?.dp).toBe(16);
+    const viewerBase = makeViewerEnv(null);
+    const viewerPlanA3 = viewerBase.parseDeployParam(encodedA3);
+    expect(viewerPlanA3).not.toBeNull();
+    expect(viewerPlanA3?.localRanks).toBe(16);
+    expect(viewerPlanA3?.nodeCount).toBe(48);
+
+    const calcReturnTo = buildCalculatorReturnToFromDeploy(decodedA3!);
+    const calcBackOverrides = parseCalculatorQueryParams(
+      new URLSearchParams(calcReturnTo.slice("/tools?".length)),
+    );
+    expect(calcBackOverrides).toMatchObject({ tpSize: 16, ppSize: 3, dpSize: 16 });
+
+    // Bug 2B: Custom config.json with hybrid layer_types + kda + csa2 + engram agrees between TS and viewer.js
+    const hybridCustomJson = JSON.stringify({
+      model_type: "qwen3",
+      hidden_size: 4096,
+      intermediate_size: 12288,
+      num_hidden_layers: 12,
+      num_attention_heads: 32,
+      num_key_value_heads: 8,
+      vocab_size: 151936,
+      index_topk: 1024,
+      use_engram: true,
+      engram_layers: [1, 5],
+      layer_types: ["linear_kda", "linear_kda", "linear_kda", "full_attention"],
+    });
+    const hybridPayload = {
+      modelKey: "custom-dense" as const,
+      cardId: "a2-64g" as const,
+      tp: 2,
+      pp: 1,
+      dp: 1,
+      ep: false,
+      totalRanks: 2,
+      cardGiB: 64 as const,
+      u: 0.9,
+      weightGiB: 8.0,
+      kvGiB: 40.0,
+      runtimeGiB: 4.0,
+      oomStatus: "fits" as const,
+    };
+    const tsHybridShard = computeRankShardSummary(hybridPayload, 0, hybridCustomJson);
+    const viewerHybrid = makeViewerEnv(hybridCustomJson);
+    const viewerHybridPlan = viewerHybrid.parseDeployParam(encodeHardwareDeployOverlay(hybridPayload))!;
+    const vHybridShard = viewerHybrid.computeDeployRankShard(viewerHybridPlan, 0);
+    expect(tsHybridShard.kvSummary).toContain("KDA");
+    expect(vHybridShard.kvText).toContain("KDA");
+    expect(tsHybridShard.moeSummary).toContain("Engram");
+    expect(vHybridShard.moeText).toContain("Engram");
+
+    // Bug 2C: export preamble + DeepSeek-V4.1-Flash + GLM-5.3-Flash + allowBlocked OOM/errors preview
+    const dsV4Cmd = `export ASCEND_RT_VISIBLE_DEVICES=0,1,2,3\nexport HCCL_OP_EXPANSION_MODE="AIV"\nvllm serve deepseek-ai/DeepSeek-V4.1-Flash -tp 4 --enable-expert-parallel --quantization w8a8_dynamic`;
+    const dsV4Href = buildHardwareDeployHrefFromCommand(dsV4Cmd, {
+      hardwareFamily: "A3",
+      allowBlocked: true,
+    });
+    expect(dsV4Href).not.toBeNull();
+    expect(
+      parseHardwareDeployOverlay(new URLSearchParams(dsV4Href!.slice("#/hardware?".length)).get("deploy"))
+        ?.modelKey,
+    ).toBe("deepseek-v4-1-flash");
+
+    const glm5Cmd = `export HCCL_BUFFSIZE=1024\nvllm serve zai-org/GLM-5.3-Flash -tp 8 --enable-expert-parallel --quantization w8a8_dynamic`;
+    const glm5Href = buildHardwareDeployHrefFromCommand(glm5Cmd, {
+      hardwareFamily: "A3",
+      allowBlocked: true,
+    });
+    expect(glm5Href).not.toBeNull();
+    expect(
+      parseHardwareDeployOverlay(new URLSearchParams(glm5Href!.slice("#/hardware?".length)).get("deploy"))
+        ?.modelKey,
+    ).toBe("glm-5-3-flash");
+
+    const blockedOomCmd = `export ASCEND_RT_VISIBLE_DEVICES=0\nvllm serve Qwen/Qwen3-235B-A22B -tp 1 --gpu-memory-utilization 0.90`;
+    const blockedHref = buildHardwareDeployHrefFromCommand(blockedOomCmd, {
+      hardwareFamily: "A2",
+      allowBlocked: true,
+    });
+    expect(blockedHref).not.toBeNull();
+    expect(
+      parseHardwareDeployOverlay(new URLSearchParams(blockedHref!.slice("#/hardware?".length)).get("deploy"))
+        ?.oomStatus,
+    ).not.toBe("fits");
+
+    // Bug 2D: Communication arc parity across TP + PCP + PP + DP/EP (especially tp=2, pcp=2 cross-TP PCP arcs!)
+    for (const topo of [
+      { tp: 1, pcp: 4, pp: 1, dp: 2, ep: false, cardId: "a2-64g" as const },
+      { tp: 2, pcp: 2, pp: 2, dp: 1, ep: false, cardId: "a2-64g" as const },
+      { tp: 4, pcp: 2, pp: 1, dp: 2, ep: true, cardId: "a3-die64g" as const },
+      { tp: 16, pcp: 1, pp: 1, dp: 1, ep: false, cardId: "a3-die64g" as const },
+    ]) {
+      const p = {
+        modelKey: "qwen3-30b-a3b" as const,
+        cardId: topo.cardId,
+        tp: topo.tp,
+        pp: topo.pp,
+        dp: topo.dp,
+        ep: topo.ep,
+        totalRanks: topo.tp * topo.pcp * topo.pp * topo.dp,
+        cardGiB: 64 as const,
+        u: 0.9,
+        weightGiB: 8,
+        kvGiB: 32,
+        runtimeGiB: 4,
+        oomStatus: "fits" as const,
+        calc: { pcp: topo.pcp },
+      };
+      const tsArcs = computeHardwareNodeSlotLayout(p).arcs;
+      const vPlan = viewerBase.parseDeployParam(encodeHardwareDeployOverlay(p))!;
+      const vArcs = viewerBase.computeDeployArcs(vPlan);
+      expect(vArcs).toEqual(tsArcs);
+    }
+
+    // Explicitly verify tp=2, pcp=2 emits BOTH intra-TP (0->1, 2->3) and cross-TP PCP (0->2, 1->3) arcs
+    const tp2Pcp2Layout = computeHardwareNodeSlotLayout({
+      modelKey: "qwen3-8b",
+      cardId: "a2-64g",
+      tp: 2,
+      pp: 1,
+      dp: 1,
+      ep: false,
+      totalRanks: 4,
+      cardGiB: 64,
+      u: 0.9,
+      weightGiB: 8,
+      kvGiB: 32,
+      runtimeGiB: 4,
+      oomStatus: "fits",
+      calc: { pcp: 2 },
+    });
+    expect(tp2Pcp2Layout.arcs).toEqual([
+      { fromRank: 0, toRank: 1, kind: "tp" },
+      { fromRank: 2, toRank: 3, kind: "tp" },
+      { fromRank: 0, toRank: 2, kind: "pcp" },
+      { fromRank: 1, toRank: 3, kind: "pcp" },
+    ]);
   });
 });

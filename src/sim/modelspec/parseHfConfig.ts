@@ -223,7 +223,12 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
 
   // Build full-attention spec (standard MHA/GQA/MQA, MLA, or DSA/CSA2)
   let fullAttention: AttentionSpec;
-  const rawHeadDim = num(cfg, "head_dim", used, Math.floor(hidden / numHeads));
+  const rawHeadDim = assertBoundedInt(
+    num(cfg, "head_dim", used, Math.max(1, Math.floor(hidden / numHeads))),
+    "head_dim",
+    1,
+    8192,
+  );
   if (hasMlaFlag || hasCsa2Flag) {
     const kvLoraRank = hasMlaFlag ? num(cfg, "kv_lora_rank", used, 512) : undefined;
     const qLoraRankRaw = cfg.q_lora_rank;
@@ -301,6 +306,11 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
       ...(indexerQuantEnabled !== undefined ? { indexerQuantEnabled } : {}),
     };
   } else {
+    if (numHeads % numKvHeadsRaw !== 0) {
+      throw new Error(
+        `config 字段 num_attention_heads (${numHeads}) 必须能被 num_key_value_heads (${numKvHeadsRaw}) 整除`,
+      );
+    }
     fullAttention = {
       kind: numKvHeadsRaw === numHeads ? "mha" : numKvHeadsRaw === 1 ? "mqa" : "gqa",
       numHeads,
@@ -430,7 +440,12 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
     const sharedIntermediate =
       numSharedExperts > 0 ? (sharedIntermediateRaw > 0 ? sharedIntermediateRaw : moeIntermediate) : 0;
     const normTopkProb = bool(cfg, "norm_topk_prob", used, false);
-    const sparseStep = num(cfg, "decoder_sparse_step", used, num(cfg, "moe_layer_freq", used, 1));
+    const hasZeroBasedMoeLayerFreq =
+      typeof cfg.moe_layer_freq === "number" && cfg.decoder_sparse_step === undefined;
+    const sparseStep = Math.max(
+      1,
+      num(cfg, "decoder_sparse_step", used, num(cfg, "moe_layer_freq", used, 1)),
+    );
     const firstKDenseReplace = Math.max(0, num(cfg, "first_k_dense_replace", used, 0));
     used.add("mlp_only_layers");
     const mlpOnly = new Set(
@@ -452,9 +467,12 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
     layers = Array.from({ length: numLayers }, (_, i) => ({
       index: i,
       attention: attentionForLayer(i),
-      // Dense for i < first_k_dense_replace or mlp_only_layers; otherwise MoE when (i+1) % sparse_step == 0
+      // DeepSeek moe_layer_freq uses 0-based i % freq == 0; Qwen decoder_sparse_step uses (i+1) % step == 0
       mlp:
-        i >= firstKDenseReplace && !mlpOnly.has(i) && numExperts > 0 && (i + 1) % sparseStep === 0
+        i >= firstKDenseReplace &&
+        !mlpOnly.has(i) &&
+        numExperts > 0 &&
+        (hasZeroBasedMoeLayerFreq ? i % sparseStep === 0 : (i + 1) % sparseStep === 0)
           ? moe
           : dense,
     }));
@@ -583,6 +601,9 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
   ])
     used.add(k);
 
+  const hasRopeScaling =
+    cfg.rope_scaling !== null && cfg.rope_scaling !== undefined && typeof cfg.rope_scaling === "object";
+
   const spec: ModelSpec = {
     id: opts.id ?? `${modelType}-${hidden}-${numLayers}`,
     name: opts.name ?? architectures[0] ?? modelType,
@@ -590,6 +611,7 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
     architectures,
     hidden,
     numLayers,
+    ...(hasRopeScaling ? { hasRopeScaling: true } : {}),
     vocab,
     tieWordEmbeddings: bool(
       cfg,

@@ -379,7 +379,8 @@ const DEPLOY_CARDS={
 const DEPLOY_MODEL_NAMES={
  'qwen3-0.6b':'Qwen3-0.6B','qwen3-8b':'Qwen3-8B','qwen3-30b-a3b':'Qwen3-30B-A3B',
  'qwen3-32b':'Qwen3-32B','qwen3-235b-a22b':'Qwen3-235B-A22B',
- 'deepseek-v3-mla':'DeepSeek-V3 MLA 样例','hybrid-kda-gqa':'KDA+GQA 混合样例',
+ 'deepseek-v3-mla':'DeepSeek-V3 MLA 样例','deepseek-v4-1-flash':'DeepSeek-V4.1-Flash',
+ 'glm-5-3-flash':'GLM-5.3-Flash','hybrid-kda-gqa':'KDA+GQA 混合样例',
  'csa2-sparse-mla':'CSA2 稀疏注意力样例','engram-conditional':'Engram 条件记忆样例',
  'custom-dense':'自定义稠密模型','custom-moe':'自定义 MoE 模型',
  'custom-mla':'自定义 MLA 模型','custom-kda':'自定义线性注意力模型'
@@ -391,6 +392,8 @@ const DEPLOY_MODEL_SPECS={
  'qwen3-30b-a3b':{L:48,nH:32,nKv:4,moe:1,fDense:0,nExp:128,topK:8,nShared:0,mla:0,csa2:0,kda:0,engram:0,tie:0,tpl:0},
  'qwen3-235b-a22b':{L:94,nH:64,nKv:4,moe:1,fDense:0,nExp:128,topK:8,nShared:0,mla:0,csa2:0,kda:0,engram:0,tie:0,tpl:0},
  'deepseek-v3-mla':{L:61,nH:128,nKv:1,moe:1,fDense:3,nExp:256,topK:8,nShared:1,mla:1,kvLora:512,qkRope:64,csa2:0,kda:0,engram:0,tie:0,tpl:0},
+ 'deepseek-v4-1-flash':{L:40,nH:64,nKv:1,moe:1,fDense:3,nExp:256,topK:8,nShared:1,mla:1,kvLora:512,qkRope:64,csa2:1,kda:0,engram:1,tie:0,tpl:0},
+ 'glm-5-3-flash':{L:45,nH:64,nKv:1,moe:1,fDense:3,nExp:288,topK:8,nShared:1,mla:1,kvLora:512,qkRope:0,csa2:1,kda:1,engram:0,tie:0,tpl:0},
  'hybrid-kda-gqa':{L:32,nH:32,nKv:8,moe:0,fDense:32,nExp:0,topK:0,nShared:0,mla:0,csa2:0,kda:1,engram:0,tie:0,tpl:0},
  'csa2-sparse-mla':{L:61,nH:128,nKv:1,moe:1,fDense:3,nExp:256,topK:8,nShared:1,mla:1,kvLora:512,qkRope:64,csa2:1,kda:0,engram:0,tie:0,tpl:0},
  'engram-conditional':{L:36,nH:32,nKv:8,moe:0,fDense:36,nExp:0,topK:0,nShared:0,mla:0,csa2:0,kda:0,engram:1,tie:0,tpl:0},
@@ -399,6 +402,45 @@ const DEPLOY_MODEL_SPECS={
  'custom-mla':{L:61,nH:128,nKv:1,moe:1,fDense:3,nExp:256,topK:8,nShared:1,mla:1,kvLora:512,qkRope:64,csa2:0,kda:0,engram:0,tie:0,tpl:1},
  'custom-kda':{L:32,nH:32,nKv:8,moe:0,fDense:32,nExp:0,topK:0,nShared:0,mla:0,csa2:0,kda:1,engram:0,tie:0,tpl:1}
 };
+function isTruthyHfFlag(v){
+ if(v===true)return true;
+ if(typeof v==='number')return Number.isFinite(v)&&v>0;
+ if(typeof v==='string'){
+  const s=v.trim().toLowerCase();
+  return s.length>0&&s!=='false'&&s!=='0'&&s!=='none'&&s!=='null';
+ }
+ if(Array.isArray(v))return v.length>0;
+ if(typeof v==='object'&&v!==null)return Object.keys(v).length>0;
+ return false;
+}
+function isLinearLayerTypeToken(t){
+ return /(linear|kda|gdn|deltanet)/i.test(String(t||'').trim());
+}
+function resolveLinearLayerMask(cfg,mType,L){
+ const explicitTypes=Array.isArray(cfg.layer_types)?cfg.layer_types:(Array.isArray(cfg.hybrid_layer_pattern)?cfg.hybrid_layer_pattern:null);
+ if(explicitTypes&&explicitTypes.length>0){
+  return Array.from({length:L},(_,i)=>isLinearLayerTypeToken(explicitTypes[i%explicitTypes.length])?1:0);
+ }
+ if(typeof cfg.hybrid_override_pattern==='string'&&cfg.hybrid_override_pattern.trim().length>0){
+  const rawPat=cfg.hybrid_override_pattern.trim();
+  const toks=rawPat.includes(',')||/\s/.test(rawPat)?rawPat.split(/[\s,]+/).filter(Boolean):Array.from(rawPat);
+  if(toks.length>0){
+   return Array.from({length:L},(_,i)=>{
+    const tok=toks[i%toks.length].toLowerCase();
+    return tok==='m'||tok==='l'||isLinearLayerTypeToken(tok)?1:0;
+   });
+  }
+ }
+ if(Number.isInteger(cfg.full_attention_interval)&&cfg.full_attention_interval>1){
+  return Array.from({length:L},(_,i)=>(i+1)%cfg.full_attention_interval===0?0:1);
+ }
+ const kdaModel=['kimi_linear','qwen3_next','linear_kda','kda','bailing_moe_v3'].includes(mType)||isTruthyHfFlag(cfg.kda)||isTruthyHfFlag(cfg.linear_kda)||isTruthyHfFlag(cfg.kimi_linear)||isTruthyHfFlag(cfg.use_kda);
+ if(kdaModel){
+  if(cfg.all_linear===true||cfg.full_attention_interval===0)return Array.from({length:L},()=>1);
+  return Array.from({length:L},(_,i)=>(i+1)%4===0?0:1);
+ }
+ return Array.from({length:L},()=>0);
+}
 function resolveCustomSpecOverride(baseSpec){
  if(!baseSpec?.tpl)return baseSpec;
  try{
@@ -412,24 +454,35 @@ function resolveCustomSpecOverride(baseSpec){
   const root=JSON.parse(raw);
   const cfg=(root&&typeof root.text_config==='object'&&root.text_config)?root.text_config:root;
   if(!cfg||typeof cfg!=='object')return baseSpec;
+  const mType=String(cfg.model_type||root.model_type||'').trim().toLowerCase();
   const L=Number.isInteger(cfg.num_hidden_layers)&&cfg.num_hidden_layers>0?cfg.num_hidden_layers:baseSpec.L;
-  const nH=Number.isInteger(cfg.num_attention_heads)&&cfg.num_attention_heads>0?cfg.num_attention_heads:baseSpec.nH;
-  const mla=Number(cfg.kv_lora_rank)>0||['deepseek_v2','deepseek_v3','deepseek_v4','glm4_moe_lite'].includes(String(cfg.model_type||'').toLowerCase())?1:0;
-  const nKv=mla?1:(Number.isInteger(cfg.num_key_value_heads)&&cfg.num_key_value_heads>0?cfg.num_key_value_heads:nH);
+  const linearMask=resolveLinearLayerMask(cfg,mType,L);
+  const hasFullLayer=linearMask.some(v=>!v);
+  const kda=linearMask.some(Boolean)?1:0;
+  const baseHeads=Number.isInteger(cfg.num_attention_heads)&&cfg.num_attention_heads>0?cfg.num_attention_heads:baseSpec.nH;
+  const linValHeads=Number.isInteger(cfg.linear_num_value_heads)&&cfg.linear_num_value_heads>0?cfg.linear_num_value_heads:baseHeads;
+  const linKeyHeads=Number.isInteger(cfg.linear_num_key_heads)&&cfg.linear_num_key_heads>0?cfg.linear_num_key_heads:(Number.isInteger(cfg.num_key_value_heads)&&cfg.num_key_value_heads>0?cfg.num_key_value_heads:linValHeads);
+  const nH=hasFullLayer?baseHeads:linValHeads;
+  const mla=(hasFullLayer&&(Number(cfg.kv_lora_rank)>0||['deepseek_v2','deepseek_v3','deepseek_v32','deepseek_v4','deepseek_v41','glm4_moe_lite','glm5','glm5_next'].includes(mType)))?1:0;
+  const csa2=(hasFullLayer&&(isTruthyHfFlag(cfg.index_topk)||isTruthyHfFlag(cfg.dsa)||isTruthyHfFlag(cfg.csa2)||isTruthyHfFlag(cfg.use_csa2)||isTruthyHfFlag(cfg.cross_stage_attention)||isTruthyHfFlag(cfg.uses_sfa_sparse)||['deepseek_v4','deepseek_v41','glm5'].includes(mType)||mType.includes('csa2')))?1:0;
+  const nKv=!hasFullLayer?linKeyHeads:(mla?1:(Number.isInteger(cfg.num_key_value_heads)&&cfg.num_key_value_heads>0?cfg.num_key_value_heads:nH));
   const nExp=Number(cfg.n_routed_experts||cfg.num_experts||cfg.num_local_experts||0);
   const moe=nExp>0?1:0;
-  const topK=Number(cfg.num_experts_per_tok||8);
+  const topK=Number(cfg.num_experts_per_tok||cfg.num_selected_experts||8);
   const nShared=Number(cfg.num_shared_experts??cfg.n_shared_experts??(Number(cfg.shared_expert_intermediate_size)>0?1:0));
   const fDense=moe?Math.max(0,Number(cfg.first_k_dense_replace??0)):L;
   const mlpOnlySet=new Set(Array.isArray(cfg.mlp_only_layers)?cfg.mlp_only_layers.map(Number).filter(Number.isInteger):[]);
+  const hasMoeFreq=typeof cfg.moe_layer_freq==='number'&&cfg.decoder_sparse_step===undefined;
   const sparseStep=Math.max(1,Number(cfg.decoder_sparse_step??cfg.moe_layer_freq??1)||1);
   const moeMask=moe?Array.from({length:L},(_,idx)=>{
    if(idx<fDense||mlpOnlySet.has(idx))return 0;
-   return sparseStep>1?((idx+1)%sparseStep===0?1:0):1;
+   return sparseStep>1?((hasMoeFreq?idx:idx+1)%sparseStep===0?1:0):1;
   }):null;
   const kvLora=cfg.kv_lora_rank!==undefined&&cfg.kv_lora_rank!==null&&Number.isFinite(Number(cfg.kv_lora_rank))?Number(cfg.kv_lora_rank):(baseSpec.kvLora??512);
   const qkRope=cfg.qk_rope_head_dim!==undefined&&cfg.qk_rope_head_dim!==null&&Number.isFinite(Number(cfg.qk_rope_head_dim))?Number(cfg.qk_rope_head_dim):(baseSpec.qkRope??64);
-  return {...baseSpec,L,nH,nKv,moe,fDense,moeMask,nExp,topK,nShared,mla,kvLora,qkRope,tie:Boolean(cfg.tie_word_embeddings)?1:0,tpl:0};
+  const engram=(isTruthyHfFlag(cfg.use_engram)||isTruthyHfFlag(cfg.engram)||isTruthyHfFlag(cfg.engram_layers)||isTruthyHfFlag(cfg.engram_layer_ids)||isTruthyHfFlag(cfg.engram_config)||isTruthyHfFlag(cfg.engram_vocab_size)||mType.includes('engram'))?1:0;
+  const tie=(typeof cfg.tie_word_embeddings==='boolean'?cfg.tie_word_embeddings:Boolean(root.tie_word_embeddings))?1:0;
+  return {...baseSpec,L,nH,nKv,moe,fDense,moeMask,linearMask,nExp,topK,nShared,mla,kvLora,qkRope,csa2,kda,engram,tie,tpl:0};
  }catch{return baseSpec;}
 }
 function computeDeployRankShard(plan,rankIdx){
@@ -548,6 +601,34 @@ function computeDeployRankShard(plan,rankIdx){
   boundaryNote:'注：3D 弧线仅表达逻辑通信分组与数据交接，不代表交换芯片真实包路由或物理线序。'
  };
 }
+function computeDeployArcs(plan){
+ const localActiveRanks=plan.localRanks??plan.localActiveRanks??0;
+ const tp=plan.tp??1,pcp=plan.pcp??1,pp=plan.pp??1,dp=plan.dp??1,ep=Boolean(plan.ep);
+ const innerGroup=tp*pcp,repStride=innerGroup*pp;
+ const arcs=[];
+ if(tp>1){
+  for(let r=0;r+1<localActiveRanks;r++){
+   if(Math.floor(r/tp)===Math.floor((r+1)/tp))arcs.push({fromRank:r,toRank:r+1,kind:'tp'});
+  }
+ }
+ if(pcp>1){
+  for(let r=0;r+tp<localActiveRanks;r++){
+   if(Math.floor(r/innerGroup)===Math.floor((r+tp)/innerGroup))arcs.push({fromRank:r,toRank:r+tp,kind:'pcp'});
+  }
+ }
+ if(pp>1){
+  for(let r=0;r+innerGroup<localActiveRanks;r+=innerGroup){
+   if(r%innerGroup===0&&Math.floor(r/repStride)===Math.floor((r+innerGroup)/repStride))arcs.push({fromRank:r,toRank:r+innerGroup,kind:'pp'});
+  }
+ }
+ if(dp>1){
+  const dpKind=ep?'ep':'dp';
+  for(let r=0;r+repStride<localActiveRanks;r+=repStride){
+   if(r%repStride===0)arcs.push({fromRank:r,toRank:r+repStride,kind:dpKind});
+  }
+ }
+ return arcs;
+}
 const DEPLOY_OOM_LABELS={
  fits:'装得下',tight_budget_oom_risk:'预算紧绷风险',
  insufficient_for_single_max_len_seq:'不足单条满长序列 KV',
@@ -569,7 +650,7 @@ function parseDeployParam(raw){
   if(!o||typeof o!=='object'||Array.isArray(o)||o.v!==1)return null;
   const card=DEPLOY_CARDS[o.c],mName=DEPLOY_MODEL_NAMES[o.m];
   if(!card||!mName||!DEPLOY_OOM_LABELS[o.oom])return null;
-  const okP=n=>[1,2,4,8].includes(n);
+  const okP=n=>Number.isInteger(n)&&n>=1&&n<=64;
   const pcp=o.pcp===undefined?1:o.pcp,dcp=o.dcp===undefined?1:o.dcp;
   if(!okP(o.tp)||!okP(o.pp)||!okP(o.dp)||!okP(pcp)||!okP(dcp))return null;
   if(o.ep!==0&&o.ep!==1&&typeof o.ep!=='boolean')return null;
@@ -584,16 +665,32 @@ function parseDeployParam(raw){
    effRanksPerNode=o.dl*o.tp*o.pp*pcp;
   }
   const localRanks=Math.min(o.r,effRanksPerNode);
+  let visibleDevices=null;
+  if(o.vd!==undefined){
+   if(!Array.isArray(o.vd)||o.vd.length===0||o.vd.length>card.ranks)return null;
+   const seenVd=new Set(),vds=[];
+   for(const v of o.vd){
+    if(!Number.isInteger(v)||v<0||v>=card.ranks||seenVd.has(v))return null;
+    seenVd.add(v);vds.push(v);
+   }
+   visibleDevices=vds;
+  }
+  const activeSlotsSet=new Set();
+  if(visibleDevices&&visibleDevices.length>=localRanks){
+   for(let r=0;r<localRanks;r++)activeSlotsSet.add(Math.floor(visibleDevices[r]/card.dies));
+  }
   return {
    modelKey:o.m,modelName:mName,cardId:o.c,targetModel:card.model,
    physicalSlots:card.slots,diesPerSlot:card.dies,ranksPerNode:effRanksPerNode,
    partPrefix:card.prefix,dieWord:card.dieWord,displaced:card.displaced,
    tp:o.tp,pp:o.pp,dp:o.dp,pcp,dcp,ep:Boolean(o.ep),
    totalRanks:o.r,localRanks,nodeCount:Math.max(1,Math.ceil(o.r/effRanksPerNode)),
-   activePhysicalSlots:Math.ceil(localRanks/card.dies),
+   activePhysicalSlots:activeSlotsSet.size>0?activeSlotsSet.size:Math.ceil(localRanks/card.dies),
+   visibleDevices,
    cardGiB:o.cg,u:o.u,weightGiB:o.w,kvGiB:o.kv,runtimeGiB:o.rt,oomStatus:o.oom,
    headroomOverflow:Boolean(o.ho),
-   headroomRisk:Boolean(o.hr)||o.oom==='headroom_risk'
+   headroomRisk:Boolean(o.hr)||o.oom==='headroom_risk',
+   q1Blocked:Boolean(o.qb)
   };
  }catch{return null;}
 }
@@ -1253,6 +1350,10 @@ function buildDeployOverlay(){
  const isOom=physOverflow||budgetOverflow;
  const isWarn=!isOom&&(deployPlan.oomStatus!=='fits'||explicitHeadroomRisk);
  const innerGroup=deployPlan.tp*deployPlan.pcp,repStride=innerGroup*deployPlan.pp;
+ const devToRank=new Map();
+ if(Array.isArray(deployPlan.visibleDevices)&&deployPlan.visibleDevices.length>=deployPlan.localRanks){
+  for(let r=0;r<deployPlan.localRanks;r++)devToRank.set(deployPlan.visibleDevices[r],r);
+ }
  for(let slot=0;slot<deployPlan.physicalSlots;slot++){
   const entryItem=npuParts[slot];
   if(!entryItem)continue;
@@ -1260,11 +1361,15 @@ function buildDeployOverlay(){
   const displacedDir=deployPlan.displaced.includes(slot)?(slot===0?-1:1):0;
   let slotHasActive=false;
   for(let d=0;d<deployPlan.diesPerSlot;d++){
-   if(slot*deployPlan.diesPerSlot+d<deployPlan.localRanks)slotHasActive=true;
+   const physUnit=slot*deployPlan.diesPerSlot+d;
+   if(devToRank.size>0?devToRank.has(physUnit):physUnit<deployPlan.localRanks)slotHasActive=true;
   }
   if(slotHasActive)activeDeployPartSet.add(part);
   for(let d=0;d<deployPlan.diesPerSlot;d++){
-   const rank=slot*deployPlan.diesPerSlot+d,active=rank<deployPlan.localRanks;
+   const physUnit=slot*deployPlan.diesPerSlot+d;
+   const mappedRank=devToRank.size>0?devToRank.get(physUnit):undefined;
+   const active=devToRank.size>0?mappedRank!==undefined:physUnit<deployPlan.localRanks;
+   const rank=mappedRank??physUnit;
    if(!active&&!slotHasActive)continue;
    const isPcie=deployPlan.partPrefix==='card',isDualNpu=deployPlan.diesPerSlot===2&&!isPcie;
    const lx=isDualNpu?(d===0?-.19:.19):(isPcie?.06:0),lz=isPcie?(d===0?-.48:.36):.02;
@@ -1278,7 +1383,7 @@ function buildDeployOverlay(){
     continue;
    }
    const pedestalMesh=addOverlayMesh(colGroup,new THREE.BoxGeometry(colW+.06,.032,colD+.06),DEPLOY_MATS.pedestal,0,.016,0);
-   const portDot=new THREE.Mesh(DEPLOY_PORT_GEO,deployPlan.tp>1?DEPLOY_MATS.tpPort:DEPLOY_MATS.uCollar);
+   const portDot=new THREE.Mesh(DEPLOY_PORT_GEO,(deployPlan.tp>1||deployPlan.pcp>1)?DEPLOY_MATS.tpPort:DEPLOY_MATS.uCollar);
    portDot.position.set(0,.034,isPcie?0:(slot<4?.14:-.14));
    portDot.userData.ownGeo=false;portDot.userData.ownMat=false;
    colGroup.add(portDot);
@@ -1353,8 +1458,8 @@ function buildDeployOverlay(){
  }
  const dummyCurve=new THREE.CatmullRomCurve3([new THREE.Vector3(0,0,0),new THREE.Vector3(0,.2,0),new THREE.Vector3(.2,0,0)]);
  const addArc=(fromRank,toRank,kind)=>{
-  const radius=kind==='tp'?.022:(kind==='dp'?.015:.017);
-  const mat=kind==='tp'?DEPLOY_MATS.tpArc:(kind==='dp'?DEPLOY_MATS.dpArc:DEPLOY_MATS.ppArc);
+  const radius=kind==='tp'?.022:(kind==='pcp'?.019:(kind==='dp'?.015:.017));
+  const mat=kind==='tp'||kind==='pcp'?DEPLOY_MATS.tpArc:(kind==='dp'?DEPLOY_MATS.dpArc:DEPLOY_MATS.ppArc);
   const geo=new THREE.TubeGeometry(dummyCurve,TUBE_SEGS,radius,TUBE_RADIAL,false);
   const mesh=new THREE.Mesh(geo,mat);
   mesh.frustumCulled=false;mesh.castShadow=false;mesh.receiveShadow=false;
@@ -1362,22 +1467,8 @@ function buildDeployOverlay(){
   overlayRoot.add(mesh);
   deployArcEntries.push({fromRank,toRank,kind,radius,mesh});
  };
- if(deployPlan.tp>1||deployPlan.pcp>1){
-  const grpSpan=deployPlan.tp>1?deployPlan.tp:innerGroup;
-  for(let r=0;r+1<deployPlan.localRanks;r++){
-   if(Math.floor(r/grpSpan)===Math.floor((r+1)/grpSpan))addArc(r,r+1,'tp');
-  }
- }
- if(deployPlan.pp>1){
-  for(let r=0;r+innerGroup<deployPlan.localRanks;r+=innerGroup){
-   if(r%innerGroup===0&&Math.floor(r/repStride)===Math.floor((r+innerGroup)/repStride))addArc(r,r+innerGroup,'pp');
-  }
- }
- if(deployPlan.dp>1){
-  const dpKind=deployPlan.ep?'ep':'dp';
-  for(let r=0;r+repStride<deployPlan.localRanks;r+=repStride){
-   if(r%repStride===0)addArc(r,r+repStride,dpKind);
-  }
+ for(const arc of computeDeployArcs(deployPlan)){
+  addArc(arc.fromRank,arc.toRank,arc.kind);
  }
 }
 
@@ -1434,7 +1525,7 @@ function updateDeployOverlayPositions(){
   arc.mesh.visible=true;
   const pA=a.pos,pB=b.pos,hd=Math.hypot(pB.x-pA.x,pB.z-pA.z);
   const midX=(pA.x+pB.x)*.5,midZ=(pA.z+pB.z)*.5;
-  const lift=(arc.kind==='tp'?.20:.38)+hd*.11;
+  const lift=(arc.kind==='tp'?.20:(arc.kind==='pcp'?.29:.38))+hd*.11;
   const bowZ=!a.isPcie&&Math.abs(pA.z-pB.z)<.3?(a.slot<4?.22:.24):0;
   const bowX=a.isPcie&&Math.abs(pA.x-pB.x)<.2?(pA.x<0?-.18:.18):0;
   const cMid=new THREE.Vector3(midX+bowX,Math.max(pA.y,pB.y)+lift,midZ+bowZ);
@@ -1592,6 +1683,11 @@ function updateDeployBanner(){
   const pRisk=document.createElement('span');pRisk.className='deploy-pill is-multinode';
   pRisk.textContent=`录图告警：${DEPLOY_OOM_LABELS.headroom_risk}`;
   title.append(pRisk);
+ }
+ if(deployPlan.q1Blocked){
+  const pBlk=document.createElement('span');pBlk.className='deploy-pill is-oom';
+  pBlk.textContent='配置阻断：存在硬件/精度/拓扑不兼容项';
+  title.append(pBlk);
  }
  head.append(title);
  if(level!==2){

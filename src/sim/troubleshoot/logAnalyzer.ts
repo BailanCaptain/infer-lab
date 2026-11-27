@@ -128,6 +128,7 @@ interface ParsedLogLine {
   pid: number | null;
   timestamp: string | null;
   timestampMs: number | null;
+  timestampDomain?: TimestampDomain | null | undefined;
 }
 
 interface ClassifiedSignal extends ParsedLogLine {
@@ -135,19 +136,21 @@ interface ClassifiedSignal extends ParsedLogLine {
   signalTag: string;
 }
 
-const FULL_TS_RE = /\b(\d{4})-(\d{2})-(\d{2})[T -](\d{2}):(\d{2}):(\d{2})(?:[.,](\d{1,6}))?\b/;
-const SHORT_DATE_TS_RE = /\b(\d{2})-(\d{2})\s+(\d{2}):(\d{2}):(\d{2})(?:[.,](\d{1,6}))?\b/;
-const TIME_ONLY_TS_RE = /\b(\d{2}):(\d{2}):(\d{2})(?:[.,](\d{1,6}))?\b/;
+const FULL_TS_RE =
+  /\b(\d{4})-(\d{2})-(\d{2})[T -](\d{2}):(\d{2}):(\d{2})(?:[.,](\d{1,9}))?(?:(Z)|([+-])(\d{2}):?(\d{2}))?(?=\b|\s|$)/i;
+const SHORT_DATE_TS_RE = /\b(\d{2})-(\d{2})\s+(\d{2}):(\d{2}):(\d{2})(?:[.,](\d{1,9}))?\b/;
+const TIME_ONLY_TS_RE = /\b(\d{2}):(\d{2}):(\d{2})(?:[.,](\d{1,9}))?\b/;
 
 export const LOG_TIMESTAMP_PATTERNS: readonly RegExp[] = [FULL_TS_RE, SHORT_DATE_TS_RE, TIME_ONLY_TS_RE];
 
 const TYPED_RANK_PATTERNS: ReadonlyArray<{ re: RegExp; source: RankSource }> = [
   { re: /\[\s*(?:Rank|rank|RANK)\s*[:=#]?\s*(\d+)\s*\]/, source: "explicit-rank" },
+  { re: /\bglobal_rank\s*[:=]\s*(\d+)\b/i, source: "explicit-rank" },
   { re: /\bWorker_(?:[A-Za-z]+\d+_)*EP(\d+)\b/i, source: "worker-ep" },
   { re: /\b(?:Worker_TP|VllmWorker_TP)\s*[_:-]?\s*(\d+)(?=_|\b)/i, source: "worker-tp" },
   { re: /\b(?:Worker_DP|Worker_PP|EngineCore_DP)\s*[_:-]?\s*(\d+)(?=_|\b)/i, source: "worker-dp-pp" },
   { re: /\b(?:local_rank)\s*[:=]\s*(\d+)\b/i, source: "local-rank" },
-  { re: /\b(?:global_rank|rank)\s*[:=]\s*(\d+)\b/i, source: "explicit-rank" },
+  { re: /\brank\s*[:=]\s*(\d+)\b/i, source: "explicit-rank" },
   { re: /\brank\s+(\d+)\b/i, source: "explicit-rank" },
   { re: /\b(?:device_id|NPU|device)\s*[:=#]\s*(\d+)\b/i, source: "device-id" },
   { re: /\b(?:NPU|device)\s+(\d+)\b/i, source: "device-id" },
@@ -157,9 +160,12 @@ export const RANK_PATTERNS: readonly RegExp[] = TYPED_RANK_PATTERNS.map((p) => p
 
 const HOST_TAG_RE = /\[\s*((?:host|node)\s*[A-Za-z0-9_.-]+)\s*\]|\b(node[_-]?rank\s*=\s*\d+)/i;
 
+export type TimestampDomain = "epoch-tz" | "epoch-local" | "short-date" | "time-only";
+
 export interface ExtractedTimestamp {
   timestamp: string | null;
   timestampMs: number | null;
+  domain?: TimestampDomain | null | undefined;
   index: number | null;
   length: number;
 }
@@ -173,7 +179,7 @@ export interface ExtractedRankMatch {
 
 function parseFractionMs(frac: string | undefined): number {
   if (!frac) return 0;
-  return Number(frac.slice(0, 3).padEnd(3, "0"));
+  return Number(`0.${frac}`) * 1000;
 }
 
 export function extractTimestamp(line: string): ExtractedTimestamp {
@@ -185,9 +191,16 @@ export function extractTimestamp(line: string): ExtractedTimestamp {
     const hh = Number(full[4]);
     const mm = Number(full[5]);
     const ss = Number(full[6]);
-    const ms = parseFractionMs(full[7]);
-    const timestampMs = Date.UTC(year, month - 1, day, hh, mm, ss, ms);
-    return { timestamp: full[0], timestampMs, index: full.index, length: full[0].length };
+    const fracMs = parseFractionMs(full[7]);
+    const isZulu = Boolean(full[8]);
+    const tzSign = full[9];
+    const tzHh = full[10] !== undefined ? Number(full[10]) : 0;
+    const tzMm = full[11] !== undefined ? Number(full[11]) : 0;
+    const offsetMs =
+      tzSign === "+" ? (tzHh * 60 + tzMm) * 60_000 : tzSign === "-" ? -(tzHh * 60 + tzMm) * 60_000 : 0;
+    const timestampMs = Date.UTC(year, month - 1, day, hh, mm, ss, 0) + fracMs - offsetMs;
+    const domain: TimestampDomain = isZulu || tzSign !== undefined ? "epoch-tz" : "epoch-local";
+    return { timestamp: full[0], timestampMs, domain, index: full.index, length: full[0].length };
   }
 
   const shortDate = SHORT_DATE_TS_RE.exec(line);
@@ -197,9 +210,15 @@ export function extractTimestamp(line: string): ExtractedTimestamp {
     const hh = Number(shortDate[3]);
     const mm = Number(shortDate[4]);
     const ss = Number(shortDate[5]);
-    const ms = parseFractionMs(shortDate[6]);
-    const timestampMs = Date.UTC(2026, month - 1, day, hh, mm, ss, ms);
-    return { timestamp: shortDate[0], timestampMs, index: shortDate.index, length: shortDate[0].length };
+    const fracMs = parseFractionMs(shortDate[6]);
+    const timestampMs = Date.UTC(2026, month - 1, day, hh, mm, ss, 0) + fracMs;
+    return {
+      timestamp: shortDate[0],
+      timestampMs,
+      domain: "short-date",
+      index: shortDate.index,
+      length: shortDate[0].length,
+    };
   }
 
   const timeOnly = TIME_ONLY_TS_RE.exec(line);
@@ -207,14 +226,20 @@ export function extractTimestamp(line: string): ExtractedTimestamp {
     const hh = Number(timeOnly[1]);
     const mm = Number(timeOnly[2]);
     const ss = Number(timeOnly[3]);
-    const ms = parseFractionMs(timeOnly[4]);
+    const fracMs = parseFractionMs(timeOnly[4]);
     if (hh <= 23 && mm <= 59 && ss <= 59) {
-      const timestampMs = ((hh * 60 + mm) * 60 + ss) * 1000 + ms;
-      return { timestamp: timeOnly[0], timestampMs, index: timeOnly.index, length: timeOnly[0].length };
+      const timestampMs = ((hh * 60 + mm) * 60 + ss) * 1000 + fracMs;
+      return {
+        timestamp: timeOnly[0],
+        timestampMs,
+        domain: "time-only",
+        index: timeOnly.index,
+        length: timeOnly[0].length,
+      };
     }
   }
 
-  return { timestamp: null, timestampMs: null, index: null, length: 0 };
+  return { timestamp: null, timestampMs: null, domain: null, index: null, length: 0 };
 }
 
 export function extractRankMatch(line: string): ExtractedRankMatch | null {
@@ -305,6 +330,7 @@ function parseLogLines(input: string): ParsedLogLine[] {
   let tracebackPid: number | null = null;
   let tracebackTs: string | null = null;
   let tracebackTsMs: number | null = null;
+  let tracebackTsDomain: TimestampDomain | null = null;
   let inTraceback = false;
   let currentLineNumber = 1;
 
@@ -329,13 +355,14 @@ function parseLogLines(input: string): ParsedLogLine[] {
       tracebackPid = null;
       tracebackTs = null;
       tracebackTsMs = null;
+      tracebackTsDomain = null;
       continue;
     }
 
     const lineNumber = currentLineNumber;
     currentLineNumber += 1;
 
-    const { timestamp, timestampMs } = extractTimestamp(rawLine);
+    const { timestamp, timestampMs, domain: tsDomain } = extractTimestamp(rawLine);
     const rankMatch = extractRankMatch(rawLine);
     let rank = rankMatch?.rank ?? null;
     let rankSource = rankMatch?.source ?? null;
@@ -359,6 +386,7 @@ function parseLogLines(input: string): ParsedLogLine[] {
     }
     let effectiveTimestamp = timestamp;
     let effectiveTimestampMs = timestampMs;
+    let effectiveTimestampDomain: TimestampDomain | null = tsDomain ?? null;
 
     if (/Traceback \(most recent call last\):/i.test(trimmed)) {
       inTraceback = true;
@@ -368,6 +396,7 @@ function parseLogLines(input: string): ParsedLogLine[] {
       tracebackPid = pid;
       tracebackTs = timestamp;
       tracebackTsMs = timestampMs;
+      tracebackTsDomain = effectiveTimestampDomain;
     } else if (inTraceback) {
       if (trimmed.length === 0) {
         inTraceback = false;
@@ -377,6 +406,7 @@ function parseLogLines(input: string): ParsedLogLine[] {
         tracebackPid = null;
         tracebackTs = null;
         tracebackTsMs = null;
+        tracebackTsDomain = null;
       } else if (rank === null && timestamp === null) {
         if (/^(?:File "|[\s]{2,}|[A-Za-z_][A-Za-z0-9_.]*(?:Error|Exception):)/.test(rawLine)) {
           rank = tracebackRank;
@@ -385,6 +415,7 @@ function parseLogLines(input: string): ParsedLogLine[] {
           if (pid === null) pid = tracebackPid;
           effectiveTimestamp = tracebackTs;
           effectiveTimestampMs = tracebackTsMs;
+          effectiveTimestampDomain = tracebackTsDomain;
         }
         if (/^[A-Za-z_][A-Za-z0-9_.]*(?:Error|Exception):/.test(trimmed)) {
           inTraceback = false;
@@ -394,6 +425,7 @@ function parseLogLines(input: string): ParsedLogLine[] {
           tracebackPid = null;
           tracebackTs = null;
           tracebackTsMs = null;
+          tracebackTsDomain = null;
         }
       } else {
         inTraceback = false;
@@ -403,6 +435,7 @@ function parseLogLines(input: string): ParsedLogLine[] {
         tracebackPid = null;
         tracebackTs = null;
         tracebackTsMs = null;
+        tracebackTsDomain = null;
       }
     }
 
@@ -416,6 +449,7 @@ function parseLogLines(input: string): ParsedLogLine[] {
       pid,
       timestamp: effectiveTimestamp,
       timestampMs: effectiveTimestampMs,
+      timestampDomain: effectiveTimestampDomain,
     });
   }
 
@@ -429,6 +463,7 @@ export function parsePrometheusMetrics(input: string): ParsedMetricsSnapshot {
   const lines = input.split(/\r?\n/);
   const sums = new Map<string, number>();
   const counts = new Map<string, number>();
+  const maxes = new Map<string, number>();
   let rawMetricCount = 0;
 
   for (const line of lines) {
@@ -444,6 +479,10 @@ export function parsePrometheusMetrics(input: string): ParsedMetricsSnapshot {
     rawMetricCount += 1;
     sums.set(metricName, (sums.get(metricName) ?? 0) + rawVal);
     counts.set(metricName, (counts.get(metricName) ?? 0) + 1);
+    const prevMax = maxes.get(metricName);
+    if (prevMax === undefined || rawVal > prevMax) {
+      maxes.set(metricName, rawVal);
+    }
   }
 
   const getAvg = (name: string): number | undefined => {
@@ -452,8 +491,10 @@ export function parsePrometheusMetrics(input: string): ParsedMetricsSnapshot {
     return (sums.get(name) ?? 0) / count;
   };
   const getSum = (name: string): number | undefined => sums.get(name);
+  const getMax = (name: string): number | undefined => maxes.get(name);
 
-  const rawKv = getAvg("vllm:kv_cache_usage_perc") ?? getAvg("vllm:gpu_cache_usage_perc");
+  // Use max across labeled engine series so a saturated replica (e.g. 0.99 alongside an idle 0.10 replica) is never hidden.
+  const rawKv = getMax("vllm:kv_cache_usage_perc") ?? getMax("vllm:gpu_cache_usage_perc");
   const kvCacheUsageRatio = rawKv === undefined ? undefined : rawKv > 1.0001 ? rawKv / 100 : rawKv;
 
   const numRequestsRunning = getSum("vllm:num_requests_running");
@@ -609,9 +650,22 @@ function classifyLineSignal(line: ParsedLogLine): ClassifiedSignal | null {
   return null;
 }
 
+function haveComparableTimestamps(
+  a: Pick<ParsedLogLine, "timestampMs" | "timestampDomain">,
+  b: Pick<ParsedLogLine, "timestampMs" | "timestampDomain">,
+): boolean {
+  return (
+    a.timestampMs !== null &&
+    b.timestampMs !== null &&
+    a.timestampDomain !== null &&
+    a.timestampDomain !== undefined &&
+    a.timestampDomain === b.timestampDomain
+  );
+}
+
 function compareSignalsChronologically(a: ClassifiedSignal, b: ClassifiedSignal): number {
-  if (a.timestampMs !== null && b.timestampMs !== null && a.timestampMs !== b.timestampMs) {
-    return a.timestampMs - b.timestampMs;
+  if (haveComparableTimestamps(a, b) && a.timestampMs !== b.timestampMs) {
+    return a.timestampMs! - b.timestampMs!;
   }
   return a.lineNumber - b.lineNumber;
 }
@@ -642,8 +696,8 @@ function classifyCascadeAgainstWinner(
 ): "confirmed-after" | "earlier-than-primary" | "unverified-order" | "no-primary" {
   if (!winner || winner.rank === null) return "no-primary";
   if (cascade.rank === winner.rank) return "unverified-order";
-  if (winner.timestampMs !== null && cascade.timestampMs !== null) {
-    return cascade.timestampMs < winner.timestampMs ? "earlier-than-primary" : "confirmed-after";
+  if (haveComparableTimestamps(winner, cascade)) {
+    return cascade.timestampMs! < winner.timestampMs! ? "earlier-than-primary" : "confirmed-after";
   }
   return "unverified-order";
 }
@@ -1310,13 +1364,13 @@ function evaluateRules(
     findings.push({
       ruleId: "metrics-kv-preemption-storm",
       title: isStorm
-        ? `KV Cache 池打满与抢占风暴（KV ${kvPct}% · 抢占 ${preemptions} 次 · 排队 ${waiting} 条）`
+        ? `KV Cache 池打满与高抢占压力（KV ${kvPct}% · 累计抢占 ${preemptions} 次 · 当前排队 ${waiting} 条）`
         : `KV Cache 水位逼近上限（${kvPct}%），存在随时触发抢占重算的高风险`,
       severity: isStorm ? "error" : "warn",
       category: "metrics",
       evidenceLevel: "D",
       summary: isStorm
-        ? `vllm:kv_cache_usage_perc 达到 ${kvPct}%（> 95%），且伴随 vllm:num_preemptions=${preemptions} 与 vllm:num_requests_waiting=${waiting}，说明空闲物理 KV 块已枯竭，调度器正在反复驱逐并重算在途请求，导致 ITL / TPOT 剧烈抖动。`
+        ? `vllm:kv_cache_usage_perc 峰值达 ${kvPct}%（> 95%），当前排队 vllm:num_requests_waiting=${waiting}，且历史累计计数器 vllm:num_preemptions=${preemptions}；物理 KV 块已高度紧缺，建议连续两次采样确认 num_preemptions 正向增量以坐实正在发生的驱逐重算风暴。`
         : `vllm:kv_cache_usage_perc 已达 ${kvPct}%（> 95%），当前随时会因并发或上下文略微增长触发调度抢占（preemption）。`,
       mechanism:
         "PagedAttention 将序列 KV 分配到固定大小的物理块池中；当活跃请求的序列总长度逼近总块数上限时，vLLM 调度器会挂起新请求（num_requests_waiting 上升）并抢占已运行请求的 KV 块（num_preemptions 递增），待释放后再重算整个前缀，形成正反馈抖动。",

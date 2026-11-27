@@ -152,7 +152,26 @@ function buildLookupMaps(pages: PageIndex[]) {
       registerKey(key, p);
     }
   }
-  // Pass 2: secondary aliases and file paths fill remaining slots.
+  // Pass 2a: aliases that match the page's own ID stem or ID initialism (e.g. `TP` -> `tensor-parallel`,
+  // `PD` -> `pd-disaggregation`, `KV` -> `kv-cache`) win before incidental aliases on other pages.
+  for (const p of pages) {
+    const idSegs = normDashes(p.id).toLowerCase().split(/[-_]+/).filter(Boolean);
+    const idInitials = idSegs.length >= 2 ? idSegs.map((s) => s[0]).join("") : "";
+    const suffixInitials =
+      idSegs.length >= 3
+        ? idSegs
+            .slice(1)
+            .map((s) => s[0])
+            .join("")
+        : "";
+    for (const alias of p.aliases) {
+      const k = norm(alias);
+      if (k && (k === idInitials || k === suffixInitials || (idSegs.length === 2 && k === idSegs[0]))) {
+        registerKey(alias, p);
+      }
+    }
+  }
+  // Pass 2b: remaining secondary aliases and file paths fill remaining slots.
   for (const p of pages) {
     for (const alias of p.aliases) {
       registerKey(alias, p);
@@ -598,17 +617,240 @@ function scoreTermKeyExpansions(
   }
 }
 
+/** 独立两字母输入时排除的英文虚词（只拦独立短词扩展，不改动全局分词表 STOP_EN）。 */
+const SHORT_TWO_LETTER_STOP = new Set([
+  "am",
+  "an",
+  "as",
+  "at",
+  "be",
+  "by",
+  "do",
+  "go",
+  "he",
+  "if",
+  "in",
+  "is",
+  "it",
+  "me",
+  "my",
+  "no",
+  "of",
+  "ok",
+  "on",
+  "or",
+  "so",
+  "to",
+  "up",
+  "us",
+  "we",
+]);
+
+interface ShortDomainAbbrevRule {
+  /** 优先排在前面的主概念页 ID（仅当该页在索引中且命中下方名称/倒排证据时加优先级奖励） */
+  readonly preferredIds: readonly string[];
+  /** 匹配标题字段（field 0: id/title/aliases）名称词表的前缀 */
+  readonly namePrefixes: readonly string[];
+  /** 匹配标题或摘要字段（field 0 / field 1）完整倒排词 */
+  readonly postingKeys: readonly string[];
+}
+
+/**
+ * 昇腾推理高频两字母领域缩写表（仅当「整个查询就是单独 2 个拉丁字母」时触发）：
+ * 多词英文长句、带标志的 CLI 命令、C++ 文件行号与 Python traceback 绝不进入此路径。
+ */
+const SHORT_DOMAIN_ABBREV_RULES: Readonly<Record<string, ShortDomainAbbrevRule>> = {
+  ds: {
+    preferredIds: ["deepseek-v4-1-flash", "deepseek-serving-case", "dspark"],
+    namePrefixes: ["deepseek", "dspark"],
+    postingKeys: ["deepseek", "dspark"],
+  },
+  qw: {
+    preferredIds: ["hf-model-anatomy", "one-request", "gqa"],
+    namePrefixes: ["qwen"],
+    postingKeys: ["qwen", "qwen3"],
+  },
+  gl: {
+    preferredIds: [
+      "glm-5-3-flash",
+      "glm-5-3-flash-baseline",
+      "glm-5-3-flash-two-node",
+      "glm-mlp-version-source",
+    ],
+    namePrefixes: ["glm"],
+    postingKeys: ["glm", "glm5"],
+  },
+  rf: {
+    preferredIds: ["rfork"],
+    namePrefixes: ["rfork"],
+    postingKeys: ["rfork"],
+  },
+  mo: {
+    preferredIds: ["mooncake-connector", "moe", "moe-comm-dispatch", "kv-pool"],
+    namePrefixes: ["mooncake", "moe"],
+    postingKeys: ["mooncake", "moe"],
+  },
+  hc: {
+    preferredIds: ["cann-hccl", "hccl-buffer", "collective-communication"],
+    namePrefixes: ["hccl", "collectivecommunication", "collective"],
+    postingKeys: ["hccl", "collective"],
+  },
+  ac: {
+    preferredIds: ["acl-graph", "ascend-config-system"],
+    namePrefixes: ["aclgraph", "ascendconfig", "acl"],
+    postingKeys: ["aclgraph", "ascendconfig", "acl"],
+  },
+};
+
+function standaloneShortLatinQuery(query: string, minLen: 2 | 3, maxLen: number): string | undefined {
+  const raw = normDashes(query).trim();
+  if (!new RegExp(`^[A-Za-z]{${minLen},${maxLen}}$`).test(raw)) return undefined;
+  if (splitAsciiSegment(raw).length > 1) return undefined;
+  const q = raw.toLowerCase();
+  if (GENERIC_SHORT_NAMES.has(q) || STOP_EN.has(q) || SHORT_TWO_LETTER_STOP.has(q)) return undefined;
+  return q;
+}
+
 /**
  * 名称词首匹配只接受「整个输入就是一个 ≥3 字母的拉丁词」：长句、带路径的日志、CLI 命令与
  * traceback 从这条规则得到的分数恒为零；驼峰复合词（DSpark）、泛化平台短词与英文停用词不进入。
  */
 function namePrefixQuery(query: string): string | undefined {
-  const raw = normDashes(query).trim();
-  if (!/^[A-Za-z]{3,}$/.test(raw)) return undefined;
-  if (splitAsciiSegment(raw).length > 1) return undefined;
-  const q = raw.toLowerCase();
-  if (GENERIC_SHORT_NAMES.has(q) || STOP_EN.has(q)) return undefined;
-  return q;
+  return standaloneShortLatinQuery(query, 3, 64);
+}
+
+/**
+ * 独立 2 字母拉丁查询的领域缩写扩展与缩写词首保底：
+ * 1) 命中 `SHORT_DOMAIN_ABBREV_RULES` 时，用 field 0 名称词前缀与 field 0/1 倒排词召回并扶持核心概念页；
+ * 2) 未命中领域表且当前零结果时，只对 ≤4 字符缩写 ID（如 `ml` → `mla`、`gq` → `gqa`）或多段 ID 首字母缩写
+ *    做词首保底，绝不把任意普通长英文单词前两字母（如 `la` → `layer-sharding`）误判为命中。
+ */
+function applyTwoLetterAbbrevRescue(index: Index, query: string, scored: Map<string, ScoredEntry>): void {
+  const q = standaloneShortLatinQuery(query, 2, 2);
+  if (!q) return;
+
+  const rule = SHORT_DOMAIN_ABBREV_RULES[q];
+  if (rule) {
+    const candidates = new Map<string, { page: PageIndex; value: number }>();
+    for (const { page, tokens } of index.nameTokens) {
+      let best = 0;
+      for (const [token, weight] of tokens) {
+        rule.namePrefixes.forEach((pfx, pfxIdx) => {
+          if (!token.startsWith(pfx)) return;
+          const pfxDiscount = pfxIdx === 0 ? 1 : 0.8;
+          const val =
+            weight * pfxDiscount * (0.72 + (0.28 * pfx.length) / Math.max(pfx.length, token.length));
+          if (val > best) best = val;
+        });
+      }
+      if (best > 0) candidates.set(page.id, { page, value: best });
+    }
+    for (const key of rule.postingKeys) {
+      const byPage = index.postings.get(key);
+      if (!byPage) continue;
+      for (const [pageId, tf] of byPage) {
+        if ((tf[0] ?? 0) <= 0 && (tf[1] ?? 0) <= 0) continue;
+        const page = index.byId.get(pageId);
+        if (!page) continue;
+        const val = (tf[0] ?? 0) > 0 ? 0.86 : 0.56;
+        const prev = candidates.get(pageId);
+        if (!prev || val > prev.value) candidates.set(pageId, { page, value: val });
+      }
+    }
+    if (candidates.size === 0) return;
+    const total = Math.max(1, index.pages.length);
+    const cappedDf = Math.min(candidates.size, Math.max(1, Math.floor(total * 0.16)));
+    const base = FIELD_WEIGHT[0] * Math.max(0.45, idf(total, cappedDf));
+    for (const { page, value } of candidates.values()) {
+      const prefIdx = rule.preferredIds.indexOf(page.id);
+      const prefBonus = prefIdx >= 0 ? Math.max(0.6, 4.2 - prefIdx * 0.65) : 0;
+      const exactRootBonus = rule.namePrefixes.includes(page.id.toLowerCase()) ? 0.25 : 0;
+      const floor = base * value + prefBonus + exactRootBonus;
+      const prev = scored.get(page.id);
+      if (!prev) scored.set(page.id, { page, score: floor, how: "fuzzy" });
+      else if (prev.how !== "exact" && floor > prev.score) {
+        prev.score = floor + prev.score * 0.05;
+        prev.how = "fuzzy";
+      }
+    }
+    return;
+  }
+
+  if (scored.size > 0) return;
+  const fallback = new Map<string, { page: PageIndex; value: number }>();
+  for (const page of index.pages) {
+    const idLower = normDashes(page.id).toLowerCase();
+    const segs = idLower.split(/[-_]+/).filter(Boolean);
+    const initials = segs.length >= 2 ? segs.map((s) => s[0]).join("") : "";
+    if (/^[a-z0-9]{3,4}$/.test(idLower) && idLower.startsWith(q)) {
+      fallback.set(page.id, { page, value: 0.9 });
+    } else if (initials === q) {
+      fallback.set(page.id, { page, value: 0.82 });
+    }
+  }
+  if (fallback.size === 0 || fallback.size > PREFIX_RESCUE_MAX_PAGES) return;
+  const base = FIELD_WEIGHT[0] * Math.max(0.35, idf(Math.max(1, index.pages.length), fallback.size));
+  for (const { page, value } of fallback.values()) {
+    scored.set(page.id, { page, score: base * value, how: "fuzzy" });
+  }
+}
+
+/**
+ * 独立 2–3 字母短术语的主概念页扶持：
+ * BM25F 会把 `id + title + aliases` 拼进同一个 field 0 做长度归一，导致别名丰富的总纲页
+ * （如 `kv-cache`、`ascend-flash-attention`）被别名更短的派生子页（如 `kv-cache-quantization`）反超。
+ * 这里仅对已命中的候选页，按页面 ID 词干层级、首字母缩写对齐与主标题（非次要别名）出现位置补齐主概念领先度。
+ */
+function applyShortPrimaryConceptBoost(index: Index, query: string, scored: Map<string, ScoredEntry>): void {
+  const q = standaloneShortLatinQuery(query, 2, 3);
+  if (!q || scored.size === 0) return;
+
+  const incomingBuildsOn = new Map<string, number>();
+  for (const p of index.pages) {
+    for (const rel of p.relations ?? []) {
+      if (rel.kind === "builds-on" && scored.has(rel.to)) {
+        incomingBuildsOn.set(rel.to, (incomingBuildsOn.get(rel.to) ?? 0) + 1);
+      }
+    }
+  }
+
+  for (const entry of scored.values()) {
+    if (entry.how === "exact") continue;
+    const idLower = normDashes(entry.page.id).toLowerCase();
+    const idSegs = idLower.split(/[-_]+/).filter(Boolean);
+    const fullInitials = idSegs.length >= 2 ? idSegs.map((s) => s[0]).join("") : "";
+    const suffixInitials =
+      idSegs.length >= 3
+        ? idSegs
+            .slice(1)
+            .map((s) => s[0])
+            .join("")
+        : "";
+    const titleTerms = terms(entry.page.title);
+
+    let boost = 0;
+    if (idLower === q) {
+      boost += 2.6;
+    } else if (idSegs[0] === q) {
+      boost += idSegs.length === 2 ? 1.85 : idSegs.length === 3 ? 0.5 : 0.2;
+      if (titleTerms[0] === q) boost += 0.55;
+    }
+    if (fullInitials === q) {
+      boost += 2.25;
+    } else if (suffixInitials === q) {
+      boost += 1.65;
+    }
+    if (titleTerms.includes(q)) {
+      boost += 0.75;
+    }
+    const inDeg = incomingBuildsOn.get(entry.page.id) ?? 0;
+    if (inDeg > 0 && (idLower === q || idSegs[0] === q || fullInitials === q || suffixInitials === q)) {
+      boost += Math.min(0.9, inDeg * 0.12);
+    }
+    if (boost > 0) {
+      entry.score += boost;
+    }
+  }
 }
 
 /** 3 字母前缀认领页超过扇出上限、但查询别无任何命中时，最多为这么多页给出低置信度保底（逐字输入不至于零结果）。 */
@@ -905,6 +1147,8 @@ export function retrieve(query: string, index: Index, opts: RetrieveOptions = {}
   }
 
   applyNamePrefixFloor(index, query, scored);
+  applyTwoLetterAbbrevRescue(index, query, scored);
+  applyShortPrimaryConceptBoost(index, query, scored);
 
   // 单复合标识符（initial_verify_budget_per_req / --enable-chunked-prefill / AllReduce）：
   // 先确定可返回的页面集合，再 round / sort / slice，避免只靠零散子词蹭分的无关文章占满结果。

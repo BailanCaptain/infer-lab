@@ -85,6 +85,7 @@ const CALCULATOR_SHARE_QUERY_KEYS = [
   "dcp",
   "ep",
   "u",
+  "bs",
   "maxLen",
   "batchTokens",
   "maxSeqs",
@@ -1207,6 +1208,7 @@ export interface CalcState {
   pcpSize: number;
   dcpSize: number;
   enableEp: boolean;
+  blockSize?: number | undefined;
   gpuMemoryUtilization: number;
   maxModelLen: number;
   maxNumBatchedTokens: number;
@@ -2553,20 +2555,23 @@ function CalcControlsBar({
         </select>
       </label>
 
-      <div className="wt-field" style={{ minWidth: 155 }}>
+      <div className="wt-field" style={{ minWidth: 185 }}>
         <span className="wt-field-label">张量并行 TP（卡数）</span>
         <div className="wt-segmented" style={{ padding: 2 }}>
-          {[1, 2, 4, 8].map((tp) => (
-            <button
-              key={tp}
-              type="button"
-              className={`wt-seg-btn${state.tpSize === tp ? " is-active" : ""}`}
-              style={{ padding: "4px 10px" }}
-              onClick={() => onPatch({ tpSize: tp })}
-            >
-              {tp}
-            </button>
-          ))}
+          {Array.from(new Set([1, 2, 4, 8, 16, state.tpSize]))
+            .sort((a, b) => a - b)
+            .map((tp) => (
+              <button
+                key={tp}
+                type="button"
+                data-testid={`calc-tp-${tp}`}
+                className={`wt-seg-btn${state.tpSize === tp ? " is-active" : ""}`}
+                style={{ padding: "4px 9px" }}
+                onClick={() => onPatch({ tpSize: tp })}
+              >
+                {tp}
+              </button>
+            ))}
         </div>
       </div>
 
@@ -2694,14 +2699,17 @@ function AdvancedCalcControls({
               <span className="wt-field-label">流水线 PP</span>
               <select
                 className="wt-select"
+                data-testid="calc-pp-select"
                 value={state.ppSize}
                 onChange={(e) => onPatch({ ppSize: Number(e.target.value) })}
               >
-                {[1, 2, 4, 8].map((n) => (
-                  <option key={n} value={n}>
-                    PP={n}
-                  </option>
-                ))}
+                {Array.from(new Set([1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, state.ppSize]))
+                  .sort((a, b) => a - b)
+                  .map((n) => (
+                    <option key={n} value={n}>
+                      PP={n}
+                    </option>
+                  ))}
               </select>
             </label>
 
@@ -2709,14 +2717,17 @@ function AdvancedCalcControls({
               <span className="wt-field-label">数据并行 DP</span>
               <select
                 className="wt-select"
+                data-testid="calc-dp-select"
                 value={state.dpSize}
                 onChange={(e) => onPatch({ dpSize: Number(e.target.value) })}
               >
-                {[1, 2, 4, 8].map((n) => (
-                  <option key={n} value={n}>
-                    DP={n}
-                  </option>
-                ))}
+                {Array.from(new Set([1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, state.dpSize]))
+                  .sort((a, b) => a - b)
+                  .map((n) => (
+                    <option key={n} value={n}>
+                      DP={n}
+                    </option>
+                  ))}
               </select>
             </label>
 
@@ -2724,14 +2735,17 @@ function AdvancedCalcControls({
               <span className="wt-field-label">PCP（Prefill 切分）</span>
               <select
                 className="wt-select"
+                data-testid="calc-pcp-select"
                 value={state.pcpSize}
                 onChange={(e) => onPatch({ pcpSize: Number(e.target.value) })}
               >
-                {[1, 2, 4, 8].map((n) => (
-                  <option key={n} value={n}>
-                    PCP={n}
-                  </option>
-                ))}
+                {Array.from(new Set([1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, state.pcpSize]))
+                  .sort((a, b) => a - b)
+                  .map((n) => (
+                    <option key={n} value={n}>
+                      PCP={n}
+                    </option>
+                  ))}
               </select>
             </label>
 
@@ -2739,14 +2753,17 @@ function AdvancedCalcControls({
               <span className="wt-field-label">DCP（Decode 切分）</span>
               <select
                 className="wt-select"
+                data-testid="calc-dcp-select"
                 value={state.dcpSize}
                 onChange={(e) => onPatch({ dcpSize: Number(e.target.value) })}
               >
-                {[1, 2, 4, 8].map((n) => (
-                  <option key={n} value={n}>
-                    DCP={n}
-                  </option>
-                ))}
+                {Array.from(new Set([1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, state.dcpSize]))
+                  .sort((a, b) => a - b)
+                  .map((n) => (
+                    <option key={n} value={n}>
+                      DCP={n}
+                    </option>
+                  ))}
               </select>
             </label>
           </div>
@@ -2945,6 +2962,7 @@ function buildCalcStateFromQuery(
     pcpSize,
     dcpSize: query.dcpSize ?? 1,
     enableEp: query.enableEp ?? wave4Demo?.recommendedEnableEp ?? false,
+    ...(query.blockSize !== undefined ? { blockSize: query.blockSize } : {}),
     gpuMemoryUtilization: query.gpuMemoryUtilization ?? DEFAULT_GPU_MEMORY_UTILIZATION,
     maxModelLen: normalizeCalcInt(query.maxModelLen ?? DEFAULT_MAX_MODEL_LEN, 512, DEFAULT_MAX_MODEL_LEN),
     maxNumBatchedTokens: normalizeCalcInt(
@@ -3245,6 +3263,7 @@ export function DeployCalculatorView({
       enableEp: state.enableEp,
       ...(state.useV2ModelRunner !== undefined ? { useV2ModelRunner: state.useV2ModelRunner } : {}),
       gpuMemoryUtilization: state.gpuMemoryUtilization,
+      ...(state.blockSize !== undefined ? { blockSize: state.blockSize, userSpecifiedBlockSize: true } : {}),
       maxModelLen: state.maxModelLen,
       maxNumBatchedTokens: state.maxNumBatchedTokens,
       maxNumSeqs: state.maxNumSeqs,
@@ -3288,6 +3307,7 @@ export function DeployCalculatorView({
       dcpSize: state.dcpSize,
       enableEp: state.enableEp,
       gpuMemoryUtilization: state.gpuMemoryUtilization,
+      ...(state.blockSize !== undefined ? { blockSize: state.blockSize, userSpecifiedBlockSize: true } : {}),
       maxModelLen: state.maxModelLen,
       maxNumBatchedTokens: state.maxNumBatchedTokens,
       maxNumSeqs: state.maxNumSeqs,
@@ -3396,6 +3416,8 @@ export function DeployCalculatorView({
     workbenchHandoffStore.sendToDoctor({
       commandText,
       hardwareFamily: cardIdToHardwareFamily(effectivePlan.card.id),
+      cardId: effectivePlan.card.id,
+      weightPrecision: effectivePlan.inputSummary.weightPrecision,
       version: state.version === "main" ? "main" : "v0.30.0",
       sourceLabel: `${effectivePlan.spec.name} · ${effectivePlan.card.shortName} · ${topoSummary}`,
       ...(modelId ? { modelId } : {}),
@@ -3630,6 +3652,7 @@ export function DeployCalculatorView({
         oomStatus,
         headroomOverflow: plan.headroomStatus === "overflow",
         headroomRisk: plan.headroomStatus === "risk",
+        ...(plan.fourQuestions.q1Fit.blockers.length > 0 ? { q1Blocked: true } : {}),
         calc: {
           subMode,
           weightPrecision: state.weightPrecision,
@@ -3638,6 +3661,7 @@ export function DeployCalculatorView({
           ...(plan.inputSummary.dpLocalSize !== undefined ? { dpLocal: plan.inputSummary.dpLocalSize } : {}),
           pcp: state.pcpSize,
           dcp: state.dcpSize,
+          ...(state.blockSize !== undefined ? { blockSize: state.blockSize } : {}),
           maxModelLen: state.maxModelLen,
           maxNumBatchedTokens: state.maxNumBatchedTokens,
           maxNumSeqs: state.maxNumSeqs,

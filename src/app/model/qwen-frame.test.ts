@@ -957,6 +957,17 @@ describe("qwen-frame 路由与状态解析", () => {
       customJson,
     );
     const customHwParams = new URLSearchParams(customHref.slice("#/hardware?".length));
+    const customIframeSrc = buildHardwareExperienceIframeSrc({
+      baseUrl: "/",
+      params: customHwParams,
+    });
+    const iframeUrlParams = new URLSearchParams(customIframeSrc.split("?")[1] ?? "");
+    expect(iframeUrlParams.get("customModel")).not.toBeNull();
+    expect(JSON.parse(iframeUrlParams.get("customModel")!)).toMatchObject({
+      model_type: "qwen3",
+      hidden_size: 2048,
+      num_hidden_layers: 24,
+    });
     const customBack = resolveExperienceBackTarget(customHwParams, null);
     expect(customBack.label).toBe("返回部署算账台微调");
     expect(new URLSearchParams(customBack.to.slice("/tools?".length)).get("customModel")).toBe(customJson);

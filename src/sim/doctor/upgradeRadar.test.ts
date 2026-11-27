@@ -782,5 +782,25 @@ describe("upgradeRadar deterministic version migration shockwave engine", () => 
     );
     expect(parsedMigratedOverBigInt.parseDiagnostics).toEqual([]);
     expect(parsedMigratedOverBigInt.couplingInput.enableBalanceScheduling).toBe(true);
+
+    // P3-1: Docker -e / --env retired env flags are stripped when migrating into --additional-config
+    const dockerNzRep = analyzeSingleUpgradeRadar(
+      `docker run -e VLLM_ASCEND_ENABLE_NZ=0 -e HCCL_BUFFSIZE=512 --env=VLLM_ASCEND_ENABLE_MLAPO=1 ascend vllm serve Qwen/Qwen3-8B -tp 4`,
+      { fromVersion: "v0.23.0", toVersion: "v0.30.0" },
+    );
+    expect(dockerNzRep.items.map((i) => i.id)).toContain("radar-retired-env-nz");
+    expect(dockerNzRep.recommendedSingleCommand).toBeDefined();
+    expect(dockerNzRep.recommendedSingleCommand).not.toContain("VLLM_ASCEND_ENABLE_NZ");
+    expect(dockerNzRep.recommendedSingleCommand).not.toContain("VLLM_ASCEND_ENABLE_MLAPO");
+    expect(dockerNzRep.recommendedSingleCommand).toContain("-e HCCL_BUFFSIZE=512");
+    expect(dockerNzRep.recommendedSingleCommand).toContain('"weight_nz_mode":0');
+    const reanalyzedDocker = analyzeSingleUpgradeRadar(dockerNzRep.recommendedSingleCommand!, {
+      fromVersion: "v0.23.0",
+      toVersion: "v0.30.0",
+    });
+    expect(reanalyzedDocker.items).toEqual([]);
+    expect(
+      parseVllmServeCommand(dockerNzRep.recommendedSingleCommand!, { version: "v0.30.0" }).parseDiagnostics,
+    ).toEqual([]);
   });
 });

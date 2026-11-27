@@ -4,8 +4,10 @@ import {
   type CSSProperties,
   type DragEvent,
   useContext,
+  useEffect,
   useId,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { type FormulaRulerMode, KNOWN_WIKI_TOOLS, type WikiToolSpec } from "../../content/wiki/toolFence";
@@ -1091,6 +1093,54 @@ export function nextCustomDrawerOpen(currentOpen: boolean, action: "toggle" | "o
   return action === "open";
 }
 
+export interface FormulaRulerFileInputLike {
+  readonly size: number;
+  text(): Promise<string>;
+}
+
+export interface FormulaRulerFileLoaderCallbacks {
+  applyCustomConfig: (rawJson: string) => unknown;
+  onFileReadError: (errorMessage: string | null) => void;
+  onOpenDrawer: () => void;
+}
+
+export function createFormulaRulerFileLoader(getCallbacks: () => FormulaRulerFileLoaderCallbacks) {
+  let seq = 0;
+  return {
+    cancelPending() {
+      seq += 1;
+      getCallbacks().onFileReadError(null);
+    },
+    dispose() {
+      seq += 1;
+    },
+    async loadFile(file: FormulaRulerFileInputLike | undefined): Promise<void> {
+      if (!file) return;
+      const reqId = ++seq;
+      const cbs = getCallbacks();
+      cbs.onFileReadError(null);
+      if (file.size > MAX_CUSTOM_HF_CONFIG_BYTES) {
+        cbs.applyCustomConfig("x".repeat(MAX_CUSTOM_HF_CONFIG_BYTES + 8));
+        cbs.onOpenDrawer();
+        return;
+      }
+      try {
+        const txt = await file.text();
+        if (reqId !== seq) return;
+        const latest = getCallbacks();
+        latest.applyCustomConfig(txt);
+        latest.onOpenDrawer();
+      } catch (err) {
+        if (reqId !== seq) return;
+        const detail = err instanceof Error && err.message ? err.message : String(err);
+        const latest = getCallbacks();
+        latest.onFileReadError(`读取本地文件失败：${detail}`);
+        latest.onOpenDrawer();
+      }
+    },
+  };
+}
+
 export interface FormulaRulerViewProps {
   mode?: FormulaRulerMode | undefined;
   title?: string | undefined;
@@ -1123,6 +1173,7 @@ export function FormulaRulerView({
   const state = useTargetMachine(activeStore);
   const [localDrawerOpen, setLocalDrawerOpen] = useState(() => state.modelMode === "custom");
   const [dragActive, setDragActive] = useState(false);
+  const [fileReadError, setFileReadError] = useState<string | null>(null);
   const fileInputId = useId();
   const showCustomDrawer = customDrawerOpen ?? localDrawerOpen;
   const updateDrawerOpen = (action: "toggle" | "open" | "close") => {
@@ -1130,6 +1181,22 @@ export function FormulaRulerView({
     setLocalDrawerOpen(next);
     onCustomDrawerOpenChange?.(next);
   };
+  const loaderCallbacksRef = useRef<FormulaRulerFileLoaderCallbacks>({
+    applyCustomConfig: (rawJson) => activeStore.applyCustomConfig(rawJson),
+    onFileReadError: setFileReadError,
+    onOpenDrawer: () => updateDrawerOpen("open"),
+  });
+  loaderCallbacksRef.current = {
+    applyCustomConfig: (rawJson) => activeStore.applyCustomConfig(rawJson),
+    onFileReadError: setFileReadError,
+    onOpenDrawer: () => updateDrawerOpen("open"),
+  };
+  const fileLoaderRef = useRef<ReturnType<typeof createFormulaRulerFileLoader> | null>(null);
+  if (fileLoaderRef.current === null) {
+    fileLoaderRef.current = createFormulaRulerFileLoader(() => loaderCallbacksRef.current);
+  }
+  useEffect(() => () => fileLoaderRef.current?.dispose(), []);
+  const cancelPendingFileLoad = () => fileLoaderRef.current!.cancelPending();
 
   const effective = useMemo(() => resolveEffectiveRulerModel(state, fenceModel), [state, fenceModel]);
 
@@ -1212,29 +1279,19 @@ export function FormulaRulerView({
     mode,
   ]);
 
-  const handleFileLoad = (file: File | undefined) => {
-    if (!file) return;
-    if (file.size > MAX_CUSTOM_HF_CONFIG_BYTES) {
-      activeStore.applyCustomConfig("x".repeat(MAX_CUSTOM_HF_CONFIG_BYTES + 8));
-      updateDrawerOpen("open");
-      return;
-    }
-    void file.text().then((txt) => {
-      activeStore.applyCustomConfig(txt);
-      updateDrawerOpen("open");
-    });
-  };
+  const handleFileLoad = (file: File | undefined) => fileLoaderRef.current!.loadFile(file);
 
   const handleDrop = (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault();
     setDragActive(false);
     const file = e.dataTransfer?.files?.[0];
     if (file) {
-      handleFileLoad(file);
+      void handleFileLoad(file);
       return;
     }
     const droppedText = e.dataTransfer?.getData("text/plain");
     if (droppedText?.trim()) {
+      cancelPendingFileLoad();
       activeStore.applyCustomConfig(droppedText);
       updateDrawerOpen("open");
     }
@@ -1246,6 +1303,7 @@ export function FormulaRulerView({
       updateDrawerOpen("open");
       return;
     }
+    cancelPendingFileLoad();
     activeStore.setPreset(val);
     updateDrawerOpen("close");
   };
@@ -1331,6 +1389,7 @@ export function FormulaRulerView({
             className={`wt-preset-btn${effective.isDeviated ? " is-active" : ""}`}
             data-testid="formula-ruler-reset"
             onClick={() => {
+              cancelPendingFileLoad();
               activeStore.resetToBaseline();
               updateDrawerOpen("close");
             }}
@@ -1486,7 +1545,10 @@ export function FormulaRulerView({
                 accept=".json,application/json"
                 data-testid="ruler-custom-file-input"
                 style={{ display: "none" }}
-                onChange={(e) => handleFileLoad(e.target.files?.[0])}
+                onChange={(e) => {
+                  void handleFileLoad(e.target.files?.[0]);
+                  if (e.currentTarget) e.currentTarget.value = "";
+                }}
               />
             </label>
           </div>
@@ -1495,14 +1557,17 @@ export function FormulaRulerView({
             data-testid="ruler-custom-json-input"
             rows={4}
             value={state.customDraftText}
-            onChange={(e) => activeStore.applyCustomConfig(e.target.value)}
+            onChange={(e) => {
+              cancelPendingFileLoad();
+              activeStore.applyCustomConfig(e.target.value);
+            }}
             placeholder='{"model_type":"qwen3","hidden_size":4096,"num_hidden_layers":36,"num_attention_heads":32,"num_key_value_heads":8,"intermediate_size":12288,"vocab_size":151936}'
             style={{ minHeight: 84, fontSize: 12.5, fontFamily: "var(--font-mono)" }}
           />
         </div>
       )}
 
-      {state.customError && (
+      {(fileReadError ?? state.customError) && (
         <div
           role="alert"
           data-testid="formula-ruler-config-error"
@@ -1516,8 +1581,8 @@ export function FormulaRulerView({
           }}
         >
           <strong style={{ color: "var(--color-accent)" }}>自定义 config.json 校验提示：</strong>
-          {state.customError}（当前继续沿用安全标尺 <strong style={NUM_STYLE}>{effective.spec.name}</strong>{" "}
-          显示，不中断阅读）
+          {fileReadError ?? state.customError}（当前继续沿用安全标尺{" "}
+          <strong style={NUM_STYLE}>{effective.spec.name}</strong> 显示，不中断阅读）
         </div>
       )}
 
@@ -1526,11 +1591,23 @@ export function FormulaRulerView({
       {mode === "kv-token-bytes" && <KvTokenBytesLens plan={plan} />}
       {mode === "gqa-ratio" && <GqaRatioLens plan={plan} />}
       {mode === "mla-compression" && (
-        <MlaCompressionLens plan={plan} onSelectPreset={(id) => activeStore.setPreset(id)} />
+        <MlaCompressionLens
+          plan={plan}
+          onSelectPreset={(id) => {
+            cancelPendingFileLoad();
+            activeStore.setPreset(id);
+          }}
+        />
       )}
       {mode === "tp-shard-comm" && <TpShardCommLens plan={plan} />}
       {mode === "moe-ep-dispatch" && (
-        <MoeEpDispatchLens plan={plan} onSelectPreset={(id) => activeStore.setPreset(id)} />
+        <MoeEpDispatchLens
+          plan={plan}
+          onSelectPreset={(id) => {
+            cancelPendingFileLoad();
+            activeStore.setPreset(id);
+          }}
+        />
       )}
       {mode === "cold-start-budget" && <ColdStartBudgetLens plan={plan} />}
 

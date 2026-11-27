@@ -176,7 +176,7 @@ const progFill=$('#prog i'),progEl=$('#prog'),timeEl=$('#time'),nowEl=$('#now'),
 
 // ---- talking to the model
 const send=m=>frameEl.contentWindow?.postMessage(m,location.origin);
-let lastStep=null,ready=false,cur=null,state={t:0,dur:1,beat:0,playing:false},queued=null;
+let lastStep=null,ready=false,cur=null,curSpeed=1,state={t:0,dur:1,beat:0,playing:false},queued=null;
 const order=SEGMENTS.map(s=>s.n);
 function select(n,{play=false,scrollTo=true}={}){
  if(!built.has(n)){if(scrollTo){const r0=document.getElementById('s'+n);if(r0)scroll.scrollTo({top:Math.max(0,r0.offsetTop-scroll.clientHeight/2),behavior:'smooth'})}return}
@@ -221,6 +221,8 @@ addEventListener('message',e=>{
  if(m.ev==='ready'){
   ready=true;
   if(queuedSize){send({cmd:'resize',w:queuedSize.w,h:queuedSize.h});queuedSize=null}
+  if(curSpeed!==1)send({cmd:'speed',v:curSpeed});
+  if(!followBtn.classList.contains('on'))send({cmd:'follow',on:false});
   if(queued){if(queued.t!==undefined)send({cmd:'seek',n:queued.n,t:queued.t});if(queued.play)send({cmd:'play',n:queued.n,restart:queued.restart});else if(queued.t===undefined)send({cmd:'go',n:queued.n});queued=null}
  }
  if(m.ev==='tick'&&m.n===cur){state={t:m.t,dur:m.dur,beat:m.beat,playing:m.playing};paint()}
@@ -251,9 +253,9 @@ scroll.addEventListener('click',e=>{
 playBtn.onclick=()=>{if(!cur)return select(order[0],{play:true});if(!ready){state.playing=!state.playing;queued={n:cur,play:state.playing,t:state.t};paint();return}if(state.playing)send({cmd:'pause'});else send({cmd:'play',n:cur})};
 $('#again').onclick=()=>{if(!cur)return;seekOrQueue(cur,0,{play:true})};
 progEl.onclick=e=>{if(!cur)return;const r=e.currentTarget.getBoundingClientRect();seekOrQueue(cur,(e.clientX-r.left)/Math.max(1,r.width)*state.dur)};
-for(const b of bar.querySelectorAll('.speed'))b.onclick=()=>{for(const x of bar.querySelectorAll('.speed'))x.classList.toggle('on',x===b);send({cmd:'speed',v:+b.dataset.v})};
-followBtn.onclick=e=>{const on=!e.currentTarget.classList.contains('on');e.currentTarget.classList.toggle('on',on);send({cmd:'follow',on})};
-$('#whole').onclick=()=>{cur=null;queued=null;for(const el of document.querySelectorAll('.seg.cur,#map .cur'))el.classList.remove('cur');fillPanel(-1);if(ready)send({cmd:'whole'});paint()};
+for(const b of bar.querySelectorAll('.speed'))b.onclick=()=>{curSpeed=+b.dataset.v;for(const x of bar.querySelectorAll('.speed'))x.classList.toggle('on',x===b);if(ready)send({cmd:'speed',v:curSpeed})};
+followBtn.onclick=e=>{const on=!e.currentTarget.classList.contains('on');e.currentTarget.classList.toggle('on',on);if(ready)send({cmd:'follow',on})};
+$('#whole').onclick=()=>{cur=null;queued=null;state={t:0,dur:1,beat:0,playing:false};for(const el of document.querySelectorAll('.seg.cur,#map .cur'))el.classList.remove('cur');fillPanel(-1);if(ready)send({cmd:'whole'});paint()};
 const nextOf=n=>order[order.indexOf(n)+1];
 $('#next').onclick=()=>{const n=cur?nextOf(cur):order[0];if(n)select(n,{play:true});else sayEl.textContent='本章 40 段结束。可以从地图回看任意组件，或重播第 40 段回顾下一轮。'};
 $('#skip').onclick=()=>{const n=cur?nextOf(cur):order[0];if(n)select(n);else sayEl.textContent='本章结束：40 段均可回看。'};

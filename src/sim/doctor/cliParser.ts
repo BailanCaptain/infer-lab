@@ -1964,19 +1964,158 @@ function evalStaticTestCommand(words: readonly string[], hasUnresolvedExpansion:
   return null;
 }
 
-function findServeTokens(statements: readonly ShellStatement[]): {
+function isVllmExecutable(cmd: string): boolean {
+  return cmd === "vllm" || cmd.endsWith("/vllm");
+}
+
+function isPythonExecutable(cmd: string): boolean {
+  return cmd === "python" || cmd === "python3" || /\/python3?(?:\.\d+)?$/.test(cmd);
+}
+
+function extractShellDashCScript(words: readonly string[]): string | null {
+  const shellBin = words[0] ?? "";
+  if (
+    shellBin !== "sh" &&
+    shellBin !== "bash" &&
+    shellBin !== "/bin/sh" &&
+    shellBin !== "/bin/bash" &&
+    shellBin !== "/usr/bin/sh" &&
+    shellBin !== "/usr/bin/bash"
+  ) {
+    return null;
+  }
+  let i = 1;
+  let sawDashC = false;
+  while (i < words.length) {
+    const arg = words[i] ?? "";
+    if (arg === "--") {
+      i += 1;
+      break;
+    }
+    if (
+      arg === "--login" ||
+      arg === "--norc" ||
+      arg === "--noprofile" ||
+      arg === "--posix" ||
+      arg === "--restricted" ||
+      arg === "--verbose"
+    ) {
+      i += 1;
+      continue;
+    }
+    if (/^[-+][A-Za-z]+$/.test(arg)) {
+      const isMinus = arg[0] === "-";
+      let extraArgs = 0;
+      for (let k = 1; k < arg.length; k += 1) {
+        if (arg[k] === "o" || arg[k] === "O") extraArgs += 1;
+      }
+      if (isMinus && arg.includes("c")) {
+        sawDashC = true;
+      }
+      i += 1 + extraArgs;
+      if (sawDashC) break;
+      continue;
+    }
+    break;
+  }
+  return sawDashC && typeof words[i] === "string" ? words[i]! : null;
+}
+
+function unwrapLeadingProcessWrappers(
+  words: readonly string[],
+  startIdx: number,
+  targetEnv: Record<string, string>,
+): number {
+  let wIdx = startIdx;
+  while (wIdx < words.length) {
+    const w = words[wIdx] ?? "";
+    if (w === "nohup") {
+      wIdx += 1;
+      if (words[wIdx] === "--") wIdx += 1;
+      continue;
+    }
+    if (w === "setsid") {
+      wIdx += 1;
+      while (wIdx < words.length) {
+        const sw = words[wIdx] ?? "";
+        if (sw === "--") {
+          wIdx += 1;
+          break;
+        }
+        if (/^-[cfw]+$/.test(sw) || sw === "--ctty" || sw === "--fork" || sw === "--wait") {
+          wIdx += 1;
+          continue;
+        }
+        break;
+      }
+      continue;
+    }
+    if (w === "env" || w === "/usr/bin/env") {
+      wIdx += 1;
+      let parsingEnvOpts = true;
+      while (wIdx < words.length) {
+        const ew = words[wIdx] ?? "";
+        if (parsingEnvOpts && (ew === "-i" || ew === "--ignore-environment" || ew === "-")) {
+          for (const k of Object.keys(targetEnv)) delete targetEnv[k];
+          wIdx += 1;
+          continue;
+        }
+        if (parsingEnvOpts && ew === "-u" && wIdx + 1 < words.length) {
+          delete targetEnv[words[wIdx + 1] ?? ""];
+          wIdx += 2;
+          continue;
+        }
+        if (parsingEnvOpts && ew.startsWith("--unset=")) {
+          delete targetEnv[ew.slice("--unset=".length)];
+          wIdx += 1;
+          continue;
+        }
+        if (parsingEnvOpts && ew === "--") {
+          parsingEnvOpts = false;
+          wIdx += 1;
+          continue;
+        }
+        const em = ENV_ASSIGN_RE.exec(ew);
+        if (em?.[1]) {
+          targetEnv[em[1]] = em[2] ?? "";
+          wIdx += 1;
+          continue;
+        }
+        break;
+      }
+      continue;
+    }
+    break;
+  }
+  return wIdx;
+}
+
+function findServeTokens(
+  statements: readonly ShellStatement[],
+  diagnostics?: CliParseDiagnostic[],
+  initialEnv?: Readonly<Record<string, string>>,
+): {
   serveTokens: string[];
   envVars: Record<string, string>;
   shellPreamble: string[];
   matchedStatementIndex: number;
+  unresolvedDockerWrapper: boolean;
 } {
   const shellVars: Record<string, string> = {};
   const exportedNames = new Set<string>();
+  if (initialEnv) {
+    for (const [k, v] of Object.entries(initialEnv)) {
+      shellVars[k] = v;
+      exportedNames.add(k);
+    }
+  }
   const unsetNames = new Set<string>();
   let allExport = false;
   let lastExitStatus: 0 | 1 | null = 0;
   let matchedEnvVars: Record<string, string> | null = null;
   let matchedStatementIndex = -1;
+  let unresolvedDockerWrapper = false;
+  let lastUnresolvedDockerEnv: Record<string, string> | null = null;
   const shellPreamble: string[] = [];
   let serveTokens: string[] = [];
 
@@ -2226,73 +2365,24 @@ function findServeTokens(statements: readonly ShellStatement[]): {
     }
 
     // Unwrap nohup [--] / setsid [OPTION]... [--] / env [OPTION]... [NAME=VALUE]...
-    let wIdx = 0;
-    while (wIdx < expandedWords.length) {
-      const w = expandedWords[wIdx] ?? "";
-      if (w === "nohup") {
-        wIdx += 1;
-        if (expandedWords[wIdx] === "--") wIdx += 1;
-        continue;
-      }
-      if (w === "setsid") {
-        wIdx += 1;
-        while (wIdx < expandedWords.length) {
-          const sw = expandedWords[wIdx] ?? "";
-          if (sw === "--") {
-            wIdx += 1;
-            break;
-          }
-          if (/^-[cfw]+$/.test(sw) || sw === "--ctty" || sw === "--fork" || sw === "--wait") {
-            wIdx += 1;
-            continue;
-          }
-          break;
-        }
-        continue;
-      }
-      if (w === "env") {
-        wIdx += 1;
-        let parsingEnvOpts = true;
-        while (wIdx < expandedWords.length) {
-          const ew = expandedWords[wIdx] ?? "";
-          if (parsingEnvOpts && (ew === "-i" || ew === "--ignore-environment" || ew === "-")) {
-            for (const k of Object.keys(childEnv)) delete childEnv[k];
-            wIdx += 1;
-            continue;
-          }
-          if (parsingEnvOpts && ew === "-u" && wIdx + 1 < expandedWords.length) {
-            delete childEnv[expandedWords[wIdx + 1] ?? ""];
-            wIdx += 2;
-            continue;
-          }
-          if (parsingEnvOpts && ew.startsWith("--unset=")) {
-            delete childEnv[ew.slice("--unset=".length)];
-            wIdx += 1;
-            continue;
-          }
-          if (parsingEnvOpts && ew === "--") {
-            parsingEnvOpts = false;
-            wIdx += 1;
-            continue;
-          }
-          const em = ENV_ASSIGN_RE.exec(ew);
-          if (em?.[1]) {
-            childEnv[em[1]] = em[2] ?? "";
-            wIdx += 1;
-            continue;
-          }
-          break;
-        }
-        continue;
-      }
-      break;
-    }
+    const wIdx = unwrapLeadingProcessWrappers(expandedWords, 0, childEnv);
 
     let rest = stripShellRedirections(expandedWords.slice(wIdx));
     let unwrappedDocker = false;
+    let dockerContainerEnv: Record<string, string> | null = null;
     if (rest[0] === "docker" && (rest[1] === "run" || rest[1] === "exec")) {
       const subCmd = rest[1];
       let dIdx = 2;
+      let dockerEntrypoint: string | undefined;
+      let containerEnv: Record<string, string> = {};
+      const applyDockerEnvSpec = (envSpec: string): void => {
+        const em = ENV_ASSIGN_RE.exec(envSpec);
+        if (em?.[1]) {
+          containerEnv[em[1]] = em[2] ?? "";
+        } else if (VALID_IDENT_RE.test(envSpec) && Object.hasOwn(childEnv, envSpec)) {
+          containerEnv[envSpec] = childEnv[envSpec] ?? "";
+        }
+      };
       const dockerValueFlags = new Set([
         "--name",
         "--shm-size",
@@ -2311,7 +2401,6 @@ function findServeTokens(statements: readonly ShellStatement[]): {
         "--workdir",
         "-u",
         "--user",
-        "--entrypoint",
         "--cpus",
         "--cpuset-cpus",
         "--ulimit",
@@ -2333,24 +2422,26 @@ function findServeTokens(statements: readonly ShellStatement[]): {
         if (dw === "-e" || dw === "--env") {
           const envSpec = rest[dIdx + 1];
           if (envSpec !== undefined) {
-            const em = ENV_ASSIGN_RE.exec(envSpec);
-            if (em?.[1]) {
-              childEnv[em[1]] = em[2] ?? "";
-            } else if (VALID_IDENT_RE.test(envSpec) && Object.hasOwn(curVars, envSpec)) {
-              childEnv[envSpec] = curVars[envSpec] ?? "";
-            }
+            applyDockerEnvSpec(envSpec);
             dIdx += 2;
             continue;
           }
         }
-        if (dw.startsWith("-e=") || dw.startsWith("--env=")) {
-          const envSpec = dw.slice(dw.indexOf("=") + 1);
-          const em = ENV_ASSIGN_RE.exec(envSpec);
-          if (em?.[1]) {
-            childEnv[em[1]] = em[2] ?? "";
-          } else if (VALID_IDENT_RE.test(envSpec) && Object.hasOwn(curVars, envSpec)) {
-            childEnv[envSpec] = curVars[envSpec] ?? "";
+        if (dw.startsWith("--env=") || (dw.startsWith("-e") && dw.length > 2 && !dw.startsWith("--"))) {
+          const envSpec = dw.startsWith("--env=") ? dw.slice(6) : dw[2] === "=" ? dw.slice(3) : dw.slice(2);
+          applyDockerEnvSpec(envSpec);
+          dIdx += 1;
+          continue;
+        }
+        if (dw === "--entrypoint") {
+          if (dIdx + 1 < rest.length) {
+            dockerEntrypoint = rest[dIdx + 1] ?? "";
+            dIdx += 2;
+            continue;
           }
+        }
+        if (dw.startsWith("--entrypoint=")) {
+          dockerEntrypoint = dw.slice("--entrypoint=".length);
           dIdx += 1;
           continue;
         }
@@ -2366,35 +2457,51 @@ function findServeTokens(statements: readonly ShellStatement[]): {
         dIdx += 1;
         break;
       }
-      if (dIdx < rest.length) {
-        let inner = rest.slice(dIdx);
-        if (
-          (inner[0] === "sh" || inner[0] === "bash" || inner[0] === "/bin/sh" || inner[0] === "/bin/bash") &&
-          inner[1] === "-c" &&
-          typeof inner[2] === "string"
-        ) {
-          const innerNorm = normalizeShellContinuations(inner[2]);
-          const innerStmts = splitShellAstStatements(innerNorm).map((s) => tokenizeStatement(s, []));
-          const innerFound = findServeTokens(innerStmts);
-          if (innerFound.serveTokens.length > 0) {
-            for (const [ek, ev] of Object.entries(innerFound.envVars)) childEnv[ek] = ev;
+
+      let inner = rest.slice(dIdx);
+      if (subCmd === "run" && dockerEntrypoint !== undefined && dockerEntrypoint.length > 0) {
+        inner = [dockerEntrypoint, ...inner];
+      }
+      if (inner.length > 0) {
+        const innerWIdx = unwrapLeadingProcessWrappers(inner, 0, containerEnv);
+        inner = inner.slice(innerWIdx);
+        const shellScript = extractShellDashCScript(inner);
+        if (shellScript !== null) {
+          const innerNorm = normalizeShellContinuations(shellScript);
+          const innerStmts = splitShellAstStatements(innerNorm).map((s) =>
+            tokenizeStatement(s, diagnostics ?? []),
+          );
+          const innerFound = findServeTokens(innerStmts, diagnostics, containerEnv);
+          if (innerFound.matchedStatementIndex >= 0) {
+            containerEnv = innerFound.envVars;
             inner = ["vllm", "serve", ...innerFound.serveTokens];
           }
         }
-        if (
-          (inner[0] === "vllm" && inner[1] === "serve") ||
-          ((inner[0] === "python" || inner[0] === "python3") && inner[1] === "-m")
-        ) {
-          rest = inner;
-          unwrappedDocker = subCmd === "run" || subCmd === "exec";
+        const innerHead = inner[0] ?? "";
+        const innerSecond = inner[1] ?? "";
+        const innerIsVllm = isVllmExecutable(innerHead) && innerSecond === "serve";
+        const innerIsPyApi =
+          isPythonExecutable(innerHead) &&
+          innerSecond === "-m" &&
+          (inner[2] === "vllm.entrypoints.openai.api_server" || inner[2] === "vllm.entrypoints.cli.main");
+        if (innerIsVllm || innerIsPyApi) {
+          rest = innerIsVllm ? ["vllm", ...inner.slice(1)] : ["python", ...inner.slice(1)];
+          unwrappedDocker = true;
+          dockerContainerEnv = containerEnv;
+        } else {
+          unresolvedDockerWrapper = true;
+          lastUnresolvedDockerEnv = containerEnv;
         }
+      } else {
+        unresolvedDockerWrapper = true;
+        lastUnresolvedDockerEnv = containerEnv;
       }
     }
     const head = rest[0] ?? "";
     const second = rest[1] ?? "";
-    const isVllmServe = head === "vllm" && second === "serve";
+    const isVllmServe = isVllmExecutable(head) && second === "serve";
     const isPythonApiServer =
-      (head === "python" || head === "python3") &&
+      isPythonExecutable(head) &&
       second === "-m" &&
       (rest[2] === "vllm.entrypoints.openai.api_server" || rest[2] === "vllm.entrypoints.cli.main");
     const isBareFlags = head.startsWith("-");
@@ -2403,7 +2510,7 @@ function findServeTokens(statements: readonly ShellStatement[]): {
       if (unwrappedDocker) {
         shellPreamble.push(stmt.raw);
       }
-      matchedEnvVars = childEnv;
+      matchedEnvVars = unwrappedDocker && dockerContainerEnv !== null ? dockerContainerEnv : childEnv;
       matchedStatementIndex = stmtIdx;
       if (isVllmServe) {
         serveTokens = rest.slice(2);
@@ -2428,9 +2535,10 @@ function findServeTokens(statements: readonly ShellStatement[]): {
 
   return {
     serveTokens,
-    envVars: matchedEnvVars ?? buildExportedSnapshot(shellVars, exportedNames),
+    envVars: matchedEnvVars ?? lastUnresolvedDockerEnv ?? buildExportedSnapshot(shellVars, exportedNames),
     shellPreamble,
     matchedStatementIndex,
+    unresolvedDockerWrapper: unresolvedDockerWrapper && matchedStatementIndex === -1,
   };
 }
 
@@ -3078,13 +3186,23 @@ export function parseVllmServeCommand(
   const normalized = normalizeShellContinuations(rawText);
   const rawStmts = splitShellAstStatements(normalized);
   const statements = rawStmts.map((s) => tokenizeStatement(s, diagnostics));
-  const { serveTokens, envVars, shellPreamble, matchedStatementIndex } = findServeTokens(statements);
+  const { serveTokens, envVars, shellPreamble, matchedStatementIndex, unresolvedDockerWrapper } =
+    findServeTokens(statements, diagnostics);
 
   if (rawText.trim().length === 0) {
     diagnostics.push({
       code: "parse-empty-command",
       severity: "error",
       message: "未输入启动命令。请粘贴 `vllm serve ...` 命令或选择下方预设场景。",
+    });
+  } else if (unresolvedDockerWrapper) {
+    diagnostics.push({
+      code: "parse-empty-command",
+      severity: "error",
+      message:
+        "无法从 `docker run/exec` 包装命令中解析出 `vllm serve`（或 `python -m vllm.entrypoints.openai.api_server`）启动入口。请显式写出容器内启动命令。",
+      remediation:
+        "示例：`docker run ... <image> vllm serve <model> ...`、`docker run --entrypoint vllm <image> serve <model> ...` 或 `docker run ... <image> bash -lc 'vllm serve <model> ...'`。",
     });
   }
 

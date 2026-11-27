@@ -595,5 +595,49 @@ describe("Panel B — Perfetto-lite Schematic Relative-Timeline Sandbox", () => 
       "(Worker_TP0 pid=14470) ERROR [multiproc_executor.py:888] zmq.error.ZMQError: Address already in use (addr='tcp://10.246.224.8:60001')",
     );
     expect(zmqReport.findings.map((f) => f.ruleId)).toContain("zmq-port-conflict");
+
+    // P2-13: Date-free HH:MM:SS midnight rollover (23:59:58 -> 00:00:02) matches consecutive ISO date order
+    const midnightTimeOnly = analyzeTroubleshootInput(
+      [
+        "23:59:58 [Rank 3] RuntimeError: NPU out of memory during model load",
+        "00:00:02 [Rank 1] RuntimeError: NPU out of memory during model load",
+      ].join("\n"),
+    );
+    const midnightIsoDates = analyzeTroubleshootInput(
+      [
+        "2026-04-12 23:59:58 [Rank 3] RuntimeError: NPU out of memory during model load",
+        "2026-04-13 00:00:02 [Rank 1] RuntimeError: NPU out of memory during model load",
+      ].join("\n"),
+    );
+    expect(midnightTimeOnly.firstFaultVerdict.rank).toBe(3);
+    expect(midnightTimeOnly.firstFaultVerdict.rank).toBe(midnightIsoDates.firstFaultVerdict.rank);
+    expect(midnightTimeOnly.firstFaultVerdict.confidence).toBe("high");
+
+    // P2-13: Out-of-order per-rank paste across midnight still identifies 23:59:58 Rank 3 before 00:00:02 Rank 1 EI0006
+    const midnightConcatBlocks = analyzeTroubleshootInput(
+      [
+        "00:00:02 [Rank 1] ERROR EI0006 Notify wait execute timeout during AllReduce",
+        "23:59:58 [Rank 3] Traceback (most recent call last):",
+        '  File "worker.py", line 510, in load_model',
+        "RuntimeError: NPU out of memory during model load",
+      ].join("\n"),
+    );
+    expect(midnightConcatBlocks.firstFaultVerdict.rank).toBe(3);
+    expect(midnightConcatBlocks.firstFaultVerdict.cascadeRanks).toEqual([1]);
+    expect(midnightConcatBlocks.firstFaultVerdict.cascadeCausalState).toBe("confirmed-after");
+
+    // P3-4: Prometheus metric lines with `}` and escaped `\"` inside quoted label values
+    const braceInLabelMetrics = analyzeTroubleshootInput(
+      [
+        'vllm:num_requests_waiting{model_name="test}model"} 17',
+        'vllm:kv_cache_usage_perc{model_name="a\\"}b"} 0.98',
+        'vllm:num_preemptions_total{model_name="test}model"} 4',
+      ].join("\n"),
+    );
+    expect(braceInLabelMetrics.inputKind).toBe("metrics");
+    expect(braceInLabelMetrics.metrics.hasMetrics).toBe(true);
+    expect(braceInLabelMetrics.metrics.numRequestsWaiting).toBe(17);
+    expect(braceInLabelMetrics.metrics.kvCacheUsageRatio).toBeCloseTo(0.98, 5);
+    expect(braceInLabelMetrics.findings.map((f) => f.ruleId)).toContain("metrics-kv-preemption-storm");
   });
 });

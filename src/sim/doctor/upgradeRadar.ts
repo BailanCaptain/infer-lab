@@ -1920,9 +1920,120 @@ function buildRecommendedCommand(
     rewrittenArgs.push(...postPreservedMigratedTokens);
   }
 
+  const stripMigratedDockerWrapperEnv = (tokens: readonly RawShellToken[]): string[] => {
+    const dockerIdx = tokens.findIndex(
+      (t, idx) =>
+        t.value === "docker" && (tokens[idx + 1]?.value === "run" || tokens[idx + 1]?.value === "exec"),
+    );
+    if (dockerIdx < 0) return tokens.map((t) => t.raw);
+
+    const dockerValFlags = new Set([
+      "--name",
+      "--shm-size",
+      "--memory",
+      "-m",
+      "--ipc",
+      "-v",
+      "--volume",
+      "-p",
+      "--publish",
+      "--network",
+      "--net",
+      "--device",
+      "--gpus",
+      "-w",
+      "--workdir",
+      "-u",
+      "--user",
+      "--entrypoint",
+      "--cpus",
+      "--cpuset-cpus",
+      "--ulimit",
+      "--security-opt",
+      "--cap-add",
+      "--pid",
+      "--uts",
+      "-l",
+      "--label",
+      "--env-file",
+      "--restart",
+    ]);
+
+    const extractEnvIdent = (spec: string): string | null => {
+      const m = /^([A-Za-z_][A-Za-z0-9_]*)=/.exec(spec);
+      if (m?.[1]) return m[1];
+      return /^[A-Za-z_][A-Za-z0-9_]*$/.test(spec) ? spec : null;
+    };
+
+    const out: string[] = tokens.slice(0, dockerIdx + 2).map((t) => t.raw);
+    let i = dockerIdx + 2;
+    let inDockerFlags = true;
+    while (i < tokens.length) {
+      const cur = tokens[i]!;
+      const v = cur.value;
+      if (inDockerFlags) {
+        if (v === "--") {
+          out.push(cur.raw);
+          inDockerFlags = false;
+          i += 1;
+          continue;
+        }
+        if ((v === "-e" || v === "--env") && i + 1 < tokens.length) {
+          const spec = tokens[i + 1]!.value;
+          const ident = extractEnvIdent(spec);
+          if (ident && shouldDropEnvKey(ident)) {
+            i += 2;
+            continue;
+          }
+          out.push(cur.raw, tokens[i + 1]!.raw);
+          i += 2;
+          continue;
+        }
+        if (v.startsWith("--env=") || (v.startsWith("-e") && v.length > 2 && !v.startsWith("--"))) {
+          const spec = v.startsWith("--env=") ? v.slice(6) : v[2] === "=" ? v.slice(3) : v.slice(2);
+          const ident = extractEnvIdent(spec);
+          if (ident && shouldDropEnvKey(ident)) {
+            i += 1;
+            continue;
+          }
+          out.push(cur.raw);
+          i += 1;
+          continue;
+        }
+        if (dockerValFlags.has(v) && i + 1 < tokens.length) {
+          out.push(cur.raw, tokens[i + 1]!.raw);
+          i += 2;
+          continue;
+        }
+        if (v.startsWith("-")) {
+          out.push(cur.raw);
+          i += 1;
+          continue;
+        }
+        // Image or container positional operand ends Docker flags
+        out.push(cur.raw);
+        inDockerFlags = false;
+        i += 1;
+        continue;
+      }
+      // After image/container: also strip retired `KEY=VAL` inside an inner `env` wrapper if present
+      const em = /^([A-Za-z_][A-Za-z0-9_]*)=/.exec(v);
+      if (em?.[1] && shouldDropEnvKey(em[1])) {
+        i += 1;
+        continue;
+      }
+      out.push(cur.raw);
+      i += 1;
+    }
+    if (out.length > 0 && out[out.length - 1] === "env") {
+      out.pop();
+    }
+    return out;
+  };
+
   // Group --flag value pairs onto readable continuation lines when there are multiple flags
   const segments: string[] = [];
-  const keptLaunchWrappers = serveLaunchWrapperTokens.map((t) => t.raw);
+  const keptLaunchWrappers = stripMigratedDockerWrapperEnv(serveLaunchWrapperTokens);
   const headParts = [...keptServePrefixAssigns, ...keptLaunchWrappers, ...keptEnvWrapper, ...prefix];
   let idx = 0;
   if (rewrittenArgs[0] && !rewrittenArgs[0].value.startsWith("-")) {

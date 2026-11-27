@@ -296,8 +296,76 @@ export function extractVisibleDevicesFromLog(input: string): number[] | null {
   return latest;
 }
 
+const DAY_MS = 86_400_000;
+const LATE_NIGHT_MIN_MS = 18 * 3_600_000;
+const EARLY_MORNING_MAX_MS = 6 * 3_600_000;
+const MAX_JITTER_BACKSTEP_MS = 3_600_000;
+
+function normalizeTimeOnlyRollovers(extracted: ExtractedTimestamp[]): void {
+  const timeOnlyIndices: number[] = [];
+  for (let i = 0; i < extracted.length; i += 1) {
+    if (extracted[i]?.domain === "time-only" && extracted[i]?.timestampMs !== null) {
+      timeOnlyIndices.push(i);
+    }
+  }
+  if (timeOnlyIndices.length < 2) return;
+
+  // 1) Chronological stream rollover (23:xx -> 00:xx across one or more midnights)
+  let dayOffset = 0;
+  let monotonicWithRollover = true;
+  const offsets = new Array<number>(timeOnlyIndices.length).fill(0);
+  let prevRaw = extracted[timeOnlyIndices[0]!]!.timestampMs!;
+  for (let k = 1; k < timeOnlyIndices.length; k += 1) {
+    const curRaw = extracted[timeOnlyIndices[k]!]!.timestampMs!;
+    if (curRaw + MAX_JITTER_BACKSTEP_MS >= prevRaw) {
+      offsets[k] = dayOffset;
+      prevRaw = curRaw;
+    } else if (prevRaw >= LATE_NIGHT_MIN_MS && curRaw < EARLY_MORNING_MAX_MS) {
+      dayOffset += DAY_MS;
+      offsets[k] = dayOffset;
+      prevRaw = curRaw;
+    } else {
+      monotonicWithRollover = false;
+      break;
+    }
+  }
+  if (monotonicWithRollover && dayOffset > 0) {
+    for (let k = 0; k < timeOnlyIndices.length; k += 1) {
+      if (offsets[k]! > 0) {
+        const entry = extracted[timeOnlyIndices[k]!]!;
+        entry.timestampMs = entry.timestampMs! + offsets[k]!;
+      }
+    }
+    return;
+  }
+
+  // 2) Out-of-order concatenated per-rank blocks straddling midnight (all within [18:00,24:00) U [00:00,06:00))
+  let hasLateNight = false;
+  let hasEarlyMorning = false;
+  let allNearMidnight = true;
+  for (const idx of timeOnlyIndices) {
+    const ms = extracted[idx]!.timestampMs!;
+    if (ms >= LATE_NIGHT_MIN_MS) hasLateNight = true;
+    else if (ms < EARLY_MORNING_MAX_MS) hasEarlyMorning = true;
+    else {
+      allNearMidnight = false;
+      break;
+    }
+  }
+  if (allNearMidnight && hasLateNight && hasEarlyMorning) {
+    for (const idx of timeOnlyIndices) {
+      const entry = extracted[idx]!;
+      if (entry.timestampMs! < EARLY_MORNING_MAX_MS) {
+        entry.timestampMs = entry.timestampMs! + DAY_MS;
+      }
+    }
+  }
+}
+
 function parseLogLines(input: string): ParsedLogLine[] {
   const rawLines = input.split(/\r?\n/);
+  const preExtractedTs = rawLines.map((rl) => extractTimestamp(rl));
+  normalizeTimeOnlyRollovers(preExtractedTs);
   const parsed: ParsedLogLine[] = [];
   const scopedPidMap = new Map<string, { rank: number; source: RankSource } | "ambiguous">();
   const barePidMap = new Map<number, { rank: number; source: RankSource; hostKey: string } | "ambiguous">();
@@ -362,7 +430,7 @@ function parseLogLines(input: string): ParsedLogLine[] {
     const lineNumber = currentLineNumber;
     currentLineNumber += 1;
 
-    const { timestamp, timestampMs, domain: tsDomain } = extractTimestamp(rawLine);
+    const { timestamp, timestampMs, domain: tsDomain } = preExtractedTs[i]!;
     const rankMatch = extractRankMatch(rawLine);
     let rank = rankMatch?.rank ?? null;
     let rankSource = rankMatch?.source ?? null;
@@ -456,8 +524,51 @@ function parseLogLines(input: string): ParsedLogLine[] {
   return parsed;
 }
 
-const PROM_METRIC_LINE_RE =
-  /^\s*([a-zA-Z_:][a-zA-Z0-9_:]*)(?:\{[^}]*\})?\s+([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?|[Nn][Aa][Nn]|[+-]?[Ii][Nn][Ff])\s*(?:\d+)?\s*$/;
+const PROM_METRIC_NAME_RE = /^([a-zA-Z_:][a-zA-Z0-9_:]*)/;
+const PROM_METRIC_VALUE_TAIL_RE =
+  /^\s+([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?|[Nn][Aa][Nn]|[+-]?[Ii][Nn][Ff])\s*(?:\d+)?\s*$/;
+
+function parsePrometheusMetricLine(trimmed: string): { metricName: string; rawValueText: string } | null {
+  const nameMatch = PROM_METRIC_NAME_RE.exec(trimmed);
+  if (!nameMatch?.[1]) return null;
+  const metricName = nameMatch[1];
+  let idx = metricName.length;
+  if (trimmed[idx] === "{") {
+    idx += 1;
+    let inQuotes = false;
+    let foundClose = false;
+    while (idx < trimmed.length) {
+      const ch = trimmed[idx]!;
+      if (inQuotes) {
+        if (ch === "\\") {
+          if (idx + 1 >= trimmed.length) return null;
+          idx += 2;
+          continue;
+        }
+        if (ch === '"') {
+          inQuotes = false;
+        }
+        idx += 1;
+        continue;
+      }
+      if (ch === '"') {
+        inQuotes = true;
+        idx += 1;
+        continue;
+      }
+      if (ch === "}") {
+        foundClose = true;
+        idx += 1;
+        break;
+      }
+      idx += 1;
+    }
+    if (!foundClose || inQuotes) return null;
+  }
+  const valMatch = PROM_METRIC_VALUE_TAIL_RE.exec(trimmed.slice(idx));
+  if (!valMatch?.[1]) return null;
+  return { metricName, rawValueText: valMatch[1] };
+}
 
 export function parsePrometheusMetrics(input: string): ParsedMetricsSnapshot {
   const lines = input.split(/\r?\n/);
@@ -469,10 +580,10 @@ export function parsePrometheusMetrics(input: string): ParsedMetricsSnapshot {
   for (const line of lines) {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith("#")) continue;
-    const match = PROM_METRIC_LINE_RE.exec(trimmed);
+    const match = parsePrometheusMetricLine(trimmed);
     if (!match) continue;
-    const metricName = match[1]!;
-    const rawVal = Number(match[2]!);
+    const metricName = match.metricName;
+    const rawVal = Number(match.rawValueText);
     if (!Number.isFinite(rawVal)) continue;
     if (!metricName.startsWith("vllm:")) continue;
 
@@ -1721,7 +1832,7 @@ export function analyzeTroubleshootInput(rawInput: string): LogAnalysisReport {
   const metrics = parsePrometheusMetrics(rawInput);
   const nonEmptyLines = lines.filter((l) => l.trimmed.length > 0);
   const nonMetricLines = nonEmptyLines.filter(
-    (l) => !l.trimmed.startsWith("#") && !PROM_METRIC_LINE_RE.test(l.trimmed),
+    (l) => !l.trimmed.startsWith("#") && parsePrometheusMetricLine(l.trimmed) === null,
   );
 
   const inputKind: LogAnalysisReport["inputKind"] =

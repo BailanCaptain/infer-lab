@@ -11,7 +11,7 @@ import {
 import { evaluateDeployPlan } from "../../sim/modelspec/deployCalculator";
 import { DiagramPageContext } from "../wiki/page-context";
 import { WikiToolBlock } from "../wiki/WikiToolBlock";
-import { FormulaRulerView, nextCustomDrawerOpen } from "./FormulaRulerView";
+import { createFormulaRulerFileLoader, FormulaRulerView, nextCustomDrawerOpen } from "./FormulaRulerView";
 import {
   CUSTOM_INFERENCE_BADGE_TEXT,
   createTargetMachineStore,
@@ -769,5 +769,86 @@ describe("FormulaRulerView & targetMachineStore", () => {
     expect(kvEmbeddedHtml).toContain('data-deviated="false"');
     expect(kvEmbeddedHtml).toContain("18.000 MiB");
     expect(kvEmbeddedHtml).not.toContain("preset=qwen3-30b-a3b");
+  });
+
+  it("P2-14 & P3-5: ignores stale out-of-order File.text() completions and catches File.text() rejections without unhandledRejection", async () => {
+    const store = createTargetMachineStore(null);
+    let fileReadError: string | null = null;
+    let drawerOpenedCount = 0;
+    const loader = createFormulaRulerFileLoader(() => ({
+      applyCustomConfig: (rawJson) => store.applyCustomConfig(rawJson),
+      onFileReadError: (msg) => {
+        fileReadError = msg;
+      },
+      onOpenDrawer: () => {
+        drawerOpenedCount += 1;
+      },
+    }));
+
+    const mkCfg = (layers: number) =>
+      JSON.stringify({
+        model_type: "qwen3",
+        architectures: ["Qwen3ForCausalLM"],
+        hidden_size: 2048,
+        num_hidden_layers: layers,
+        num_attention_heads: 16,
+        num_key_value_heads: 2,
+        head_dim: 128,
+        intermediate_size: 6144,
+        vocab_size: 32000,
+      });
+
+    let resolveA!: (v: string) => void;
+    let resolveB!: (v: string) => void;
+    const fileA = {
+      size: 256,
+      text: () =>
+        new Promise<string>((res) => {
+          resolveA = res;
+        }),
+    };
+    const fileB = {
+      size: 256,
+      text: () =>
+        new Promise<string>((res) => {
+          resolveB = res;
+        }),
+    };
+
+    const loadA = loader.loadFile(fileA);
+    const loadB = loader.loadFile(fileB);
+
+    // Resolve B (12 layers) BEFORE A (4 layers)
+    resolveB(mkCfg(12));
+    await loadB;
+    expect(store.getSnapshot().customSpec?.numLayers).toBe(12);
+
+    resolveA(mkCfg(4));
+    await loadA;
+    // Stale A must NOT overwrite B's 12 layers
+    expect(store.getSnapshot().customSpec?.numLayers).toBe(12);
+    expect(drawerOpenedCount).toBe(1);
+    expect(fileReadError).toBeNull();
+
+    // P3-5: File.text() rejection is caught cleanly, keeps 12-layer model, and surfaces error text
+    let unhandledHit = false;
+    const onUnhandled = () => {
+      unhandledHit = true;
+    };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const brokenFile = {
+        size: 128,
+        text: () => Promise.reject(new Error("read failed")),
+      };
+      await loader.loadFile(brokenFile);
+      await new Promise((r) => setTimeout(r, 10));
+      expect(unhandledHit).toBe(false);
+      expect(store.getSnapshot().customSpec?.numLayers).toBe(12);
+      expect(fileReadError).toContain("read failed");
+      expect(drawerOpenedCount).toBe(2);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
   });
 });

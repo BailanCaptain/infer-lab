@@ -153,6 +153,8 @@ export function mechanismFrame(kind: number, progress: number) {
     };
   }
   const raw = Math.max(0, Math.min(1, Number.isFinite(progress) ? progress : 0));
+  const elapsedSeconds = raw * mechanismSeconds(kind);
+  const openingReveal = 0.72 + 0.28 * span(elapsedSeconds, 0, 2.4);
   const setup = kind === 0 && raw < PP_SETUP;
   const p = kind === 0 ? Math.max(0, (raw - PP_SETUP) / (1 - PP_SETUP)) : raw;
   const boundaries = MECHANISM_BOUNDARIES[kind]!;
@@ -164,7 +166,7 @@ export function mechanismFrame(kind: number, progress: number) {
       phase,
       local,
       setup,
-      reveal: 0.72 + 0.28 * span(raw / PP_SETUP, 0, 0.26),
+      reveal: openingReveal,
       split: span(raw / PP_SETUP, 0.26, 0.72),
       stage,
       receive: span(local, 0, 0.25),
@@ -175,12 +177,13 @@ export function mechanismFrame(kind: number, progress: number) {
       output: [3 + stage * 2, 2 + stage * 2],
     };
   }
+  const splitStart = kind === 1 ? 0.65 : kind === 3 ? 0.34 : 0.26;
   return {
     phase,
     local,
     setup: false,
-    reveal: phase === 0 ? 0.72 + 0.28 * span(local, 0, 0.26) : 1,
-    split: phase === 0 ? span(local, kind === 1 ? 0.65 : 0.25, 0.9) : 1,
+    reveal: phase === 0 ? openingReveal : 1,
+    split: phase === 0 ? span(local, splitStart, 0.9) : 1,
     stage: 0,
     receive: 0,
     first: 0,
@@ -249,9 +252,9 @@ export function pcpMotion(progress: number) {
   return {
     ...f,
     rows: Array.from({ length: 8 }, (_, r) =>
-      phase > 0 ? 1 : 0.72 + 0.28 * span(local, r * 0.024, 0.08 + r * 0.026),
+      phase > 0 ? 1 : 0.72 + 0.28 * span(local, r * 0.022, 0.08 + r * 0.024),
     ),
-    split: phase > 0 ? 1 : span(local, 0.25, 1),
+    split: phase > 0 ? 1 : span(local, 0.26, 1),
     assign: phase === 0 ? 0 : phase === 1 ? span(local, 0.03, 0.48) : 1,
     localKV: phase < 1 ? 0 : phase === 1 ? span(local, 0.49, 0.65) : 1,
     gather: phase < 1 ? 0 : phase === 1 ? span(local, 0.68, 0.95) : 1,

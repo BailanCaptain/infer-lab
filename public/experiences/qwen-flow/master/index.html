@@ -276,6 +276,7 @@ function bootPlay() {
 
   let curSeg = 0; // 0 = whole model overview
   let curBeat = 0;
+  let curBeatFrac = 0;
   let elapsed = 0;
   let playing = false;
   let lastTs = 0;
@@ -296,7 +297,8 @@ function bootPlay() {
   activeCleanup = pause;
   window.__chapter = { state, send(msg) { if (msg?.cmd === 'pause') pause(); } };
 
-  function syncUI(beatFrac = 0.5) {
+  function syncUI(beatFrac = curBeatFrac) {
+    curBeatFrac = beatFrac;
     document.querySelectorAll('.seg').forEach((el) => el.classList.toggle('cur', Number(el.dataset.n) === curSeg));
     document.querySelectorAll('.mbox').forEach((el) => el.classList.toggle('cur', Number(el.dataset.n) === curSeg));
     document.querySelectorAll('.beats li').forEach((el) => {
@@ -391,7 +393,7 @@ function bootPlay() {
   });
 
   document.getElementById('play').addEventListener('click', () => (playing ? pause() : startPlay()));
-  document.getElementById('whole').addEventListener('click', () => { pause(); curSeg = 0; curBeat = 0; elapsed = 0; syncUI(0); });
+  document.getElementById('whole').addEventListener('click', () => { pause(); curSeg = 0; curBeat = 0; curBeatFrac = 0; elapsed = 0; syncUI(0); });
   document.getElementById('prev').addEventListener('click', () => { const n = Math.max(1, (curSeg || 1) - 1); pause(); locateTime(segStarts[n - 1]); });
   document.getElementById('next').addEventListener('click', () => { const n = Math.min(QWEN_SEGMENTS.length, curSeg + 1); startPlay(n); });
   document.getElementById('prog').addEventListener('click', (ev) => {
@@ -413,7 +415,8 @@ function bootPlay() {
         notifyParent('qwen-experience:ready', { viewId, variant });
       },
     });
-    syncUI(0.5);
+    if (curSeg > 0 || elapsed > 0) locateTime(elapsed);
+    else syncUI(0);
   });
 }
 

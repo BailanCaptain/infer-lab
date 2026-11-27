@@ -672,7 +672,7 @@ export async function compileRaw(
         return withoutRoute.split("#")[0]!.split("/").at(-1)!.replace(/\.md$/i, "");
       });
       const targets = [...links, ...parsed.page.fm.related, ...parsed.page.fm.relations.map((r) => r.to)];
-      if (!targets.length || targets.some((id) => !known.has(id)))
+      if (targets.some((id) => !known.has(id)))
         throw new Error("问答草稿必须关联已提供的页面，不能引用未知页面");
       if (plan.answerRecord) {
         assertAnswerRecordCorePreserved(
@@ -682,6 +682,7 @@ export async function compileRaw(
           coreExpansion.coreExpanded,
         );
       }
+      if (!targets.length) throw new Error("问答草稿必须关联已提供的页面，不能引用未知页面");
     }
     // 2026-09-25 起不再规定开头必须是「## 一句话」；准入只挡掉连一个小节都没有的输出
     if (!/^##\s+\S/m.test(parsed.page.body)) throw new Error("草稿正文没有任何 ## 小节");

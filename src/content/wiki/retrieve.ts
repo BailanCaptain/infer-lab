@@ -12,7 +12,16 @@
  * 不能伪装成知识库结论。教学场景里这比检索本身更要紧。
  */
 
+import remarkCjkFriendly from "remark-cjk-friendly";
+import remarkGfm from "remark-gfm";
+import remarkParse from "remark-parse";
+import { unified } from "unified";
 import { type CorpusDocument, errorFragments, retrieveCorpus } from "./corpus-retrieve";
+import {
+  collectFirstMarkdownDefinitions,
+  collectResolvedMarkdownLinkUrls,
+  type MarkdownLinkAstNode,
+} from "./markdown";
 import { pageDisplayTitle } from "./param-display";
 import { buildAdjacency } from "./relations";
 import { type ReaderSearchIndex, type Relation, readerSearchIndexSchema } from "./schema";
@@ -99,8 +108,16 @@ const normDashes = (s: string) => s.replace(/[\u2010-\u2015]/g, "-");
 
 const norm = (s: string) => normDashes(s).trim().toLowerCase();
 
+/** 查询侧归一：剥离零宽格式字符并将全角 ASCII（ＴＰ、０-９ 等）与全角空格转为标准半角 ASCII，不改动索引侧分词统计。 */
+const normQueryUnicode = (s: string) =>
+  s
+    .replace(/[\u200B-\u200D\uFEFF]/g, "")
+    .replace(/\u3000/g, " ")
+    .replace(/[\uFF01-\uFF5E]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0));
+
 /** 识别单个标识符查询时额外统一的横线（含减号 U+2212、小横线 U+FE63、全角 U+FF0D）；只用于查询侧判定，不改变分词。 */
-const normIdentifierDashes = (s: string) => s.replace(/[\u2010-\u2015\u2212\uFE63\uFF0D]/g, "-");
+const normIdentifierDashes = (s: string) =>
+  normQueryUnicode(s).replace(/[\u2010-\u2015\u2212\uFE63\uFF0D]/g, "-");
 
 /**
  * 满库都有的平台短词：永不获得名称或词首前缀奖励，只按普通 BM25 计分，
@@ -700,10 +717,31 @@ const SHORT_DOMAIN_ABBREV_RULES: Readonly<Record<string, ShortDomainAbbrevRule>>
     namePrefixes: ["aclgraph", "ascendconfig", "acl"],
     postingKeys: ["aclgraph", "ascendconfig", "acl"],
   },
+  fp: {
+    preferredIds: ["low-precision-formats", "quantization", "kv-cache-quantization"],
+    namePrefixes: ["fp8", "fp16", "fp4", "fp32"],
+    postingKeys: ["fp8", "fp16", "fp4", "fp32"],
+  },
+  bf: {
+    preferredIds: ["low-precision-formats", "quantization"],
+    namePrefixes: ["bf16", "bfloat16"],
+    postingKeys: ["bf16", "bfloat16"],
+  },
+  mx: {
+    preferredIds: ["low-precision-formats", "quantization", "kv-cache-quantization"],
+    namePrefixes: ["mxfp8", "mxfp4"],
+    postingKeys: ["mxfp8", "mxfp4"],
+  },
 };
 
+function standaloneTwoCharAlnumPrefix(query: string): string | undefined {
+  const raw = normIdentifierDashes(query).trim();
+  if (!/^(?:[A-Za-z]\d|\d[A-Za-z])$/.test(raw)) return undefined;
+  return raw.toLowerCase();
+}
+
 function standaloneShortLatinQuery(query: string, minLen: 2 | 3, maxLen: number): string | undefined {
-  const raw = normDashes(query).trim();
+  const raw = normIdentifierDashes(query).trim();
   if (!new RegExp(`^[A-Za-z]{${minLen},${maxLen}}$`).test(raw)) return undefined;
   if (splitAsciiSegment(raw).length > 1) return undefined;
   const q = raw.toLowerCase();
@@ -726,6 +764,42 @@ function namePrefixQuery(query: string): string | undefined {
  *    做词首保底，绝不把任意普通长英文单词前两字母（如 `la` → `layer-sharding`）误判为命中。
  */
 function applyTwoLetterAbbrevRescue(index: Index, query: string, scored: Map<string, ScoredEntry>): void {
+  const alnumQ = standaloneTwoCharAlnumPrefix(query);
+  if (alnumQ) {
+    if (scored.size > 0) return;
+    const candidates = new Map<string, { page: PageIndex; value: number }>();
+    for (const { page, tokens } of index.nameTokens) {
+      let best = 0;
+      for (const [token, weight] of tokens) {
+        if (token.length <= 16 && /^[a-z0-9]+$/.test(token) && token.startsWith(alnumQ)) {
+          const val = weight * (0.7 + (0.3 * alnumQ.length) / token.length);
+          if (val > best) best = val;
+        }
+      }
+      if (best > 0) candidates.set(page.id, { page, value: best });
+    }
+    for (const [term, byPage] of index.postings) {
+      if (term.length > 16 || !/^[a-z0-9]+$/.test(term) || !term.startsWith(alnumQ)) continue;
+      for (const [pageId, tf] of byPage) {
+        if ((tf[0] ?? 0) <= 0 && (tf[1] ?? 0) <= 0) continue;
+        const page = index.byId.get(pageId);
+        if (!page) continue;
+        const val = (tf[0] ?? 0) > 0 ? 0.78 : 0.48;
+        const prev = candidates.get(pageId);
+        if (!prev || val > prev.value) candidates.set(pageId, { page, value: val });
+      }
+    }
+    if (candidates.size === 0) return;
+    const ranked = [...candidates.values()]
+      .sort((a, b) => b.value - a.value || (a.page.id < b.page.id ? -1 : a.page.id > b.page.id ? 1 : 0))
+      .slice(0, PREFIX_RESCUE_MAX_PAGES);
+    const base = FIELD_WEIGHT[0] * Math.max(0.35, idf(Math.max(1, index.pages.length), candidates.size));
+    for (const { page, value } of ranked) {
+      scored.set(page.id, { page, score: base * value, how: "fuzzy" });
+    }
+    return;
+  }
+
   const q = standaloneShortLatinQuery(query, 2, 2);
   if (!q) return;
 
@@ -879,10 +953,29 @@ function applyNamePrefixFloor(index: Index, query: string, scored: Map<string, S
     q.length === 3 ? Math.max(2, Math.floor(0.015 * total)) : Math.max(8, Math.floor(0.08 * total));
   if (strength.size === 0) return;
   let base: number;
-  if (strength.size <= fanout) base = FIELD_WEIGHT[0] * idf(total, strength.size);
-  else if (scored.size === 0 && strength.size <= PREFIX_RESCUE_MAX_PAGES) base = FIELD_WEIGHT[0] * 0.1;
-  else return;
-  for (const { page, value } of strength.values()) {
+  let selected: Iterable<{ page: PageIndex; value: number }> = strength.values();
+  if (strength.size <= fanout) {
+    base = FIELD_WEIGHT[0] * idf(total, strength.size);
+  } else if (scored.size === 0) {
+    base = FIELD_WEIGHT[0] * 0.1;
+    selected = [...strength.values()]
+      .sort((a, b) => {
+        if (b.value !== a.value) return b.value - a.value;
+        const aId = normDashes(a.page.id).toLowerCase();
+        const bId = normDashes(b.page.id).toLowerCase();
+        const aLead = aId.startsWith(q) ? 1 : 0;
+        const bLead = bId.startsWith(q) ? 1 : 0;
+        if (bLead !== aLead) return bLead - aLead;
+        const aSegs = aId.split(/[-_]+/).length;
+        const bSegs = bId.split(/[-_]+/).length;
+        if (aSegs !== bSegs) return aSegs - bSegs;
+        return a.page.id < b.page.id ? -1 : a.page.id > b.page.id ? 1 : 0;
+      })
+      .slice(0, PREFIX_RESCUE_MAX_PAGES);
+  } else {
+    return;
+  }
+  for (const { page, value } of selected) {
     const floor = base * value;
     const prev = scored.get(page.id);
     if (!prev) scored.set(page.id, { page, score: floor, how: "fuzzy" });
@@ -1206,40 +1299,112 @@ export interface CitationVerdict {
   reason?: string;
 }
 
-/** 指向 wiki 页的链接：相对 md 链接或 hash 路由。 */
-const PAGE_LINK =
-  /\]\((?:#\/wiki\/[a-z0-9-]+|(?:\.\.\/)?(?:concepts|sources|params)\/[a-z0-9-]+\.md)(?:#[^\s)]*)?\)/i;
-export function citedPageLinks(answer: string): string[] {
-  return [...citationProse(answer).matchAll(new RegExp(PAGE_LINK.source, "gi"))].map((m) =>
-    m[0].slice(2, -1),
-  );
-}
-/** Shared exclusion of fenced / inline code examples from answer citation checks. */
-export function citationProse(text: string): string {
-  return text.replace(/^(`{3,}|~{3,})[^\n]*\n[\s\S]*?^\1\s*$/gm, "").replace(/`[^`\n]*`/g, "");
+const citationMarkdownParser = unified().use(remarkParse).use(remarkGfm).use(remarkCjkFriendly);
+
+type PositionedAstNode = MarkdownLinkAstNode & {
+  position?: { start?: { offset?: number }; end?: { offset?: number } };
+};
+
+/** 指向 wiki 页的链接目标：相对 md 链接或 hash 路由。 */
+const WIKI_PAGE_HREF_RE =
+  /^(?:#\/wiki\/[a-z0-9-]+|(?:\.\.\/)?(?:concepts|sources|params)\/[a-z0-9-]+\.md)(?:#[^\s)]*)?$/i;
+
+const citationAstCache = new Map<string, PositionedAstNode>();
+
+export function parseCitationMarkdownAst(text: string): PositionedAstNode {
+  if (text.length <= 131_072) {
+    const cached = citationAstCache.get(text);
+    if (cached) return cached;
+  }
+  const parsed = citationMarkdownParser.parse(text) as unknown as PositionedAstNode;
+  if (text.length <= 131_072) {
+    if (citationAstCache.size >= 256) {
+      const oldest = citationAstCache.keys().next().value;
+      if (oldest !== undefined) citationAstCache.delete(oldest);
+    }
+    citationAstCache.set(text, parsed);
+  }
+  return parsed;
 }
 
-export function matchesCitedPage(href: string, file: string): boolean {
+export function resolveMarkdownReferenceHref(text: string, label: string): string | undefined {
+  const defs = collectFirstMarkdownDefinitions(parseCitationMarkdownAst(text));
+  return defs.get(label.trim().replace(/\s+/g, " ").toUpperCase())?.url;
+}
+
+export function citedPageLinks(answer: string): string[] {
+  const tree = parseCitationMarkdownAst(answer);
+  return collectResolvedMarkdownLinkUrls(tree).filter((url) => WIKI_PAGE_HREF_RE.test(url));
+}
+
+/** Shared exclusion of fenced, 4-space indented, and inline code examples from answer citation checks. */
+export function citationProse(text: string): string {
+  const tree = parseCitationMarkdownAst(text);
+  const ranges: [number, number][] = [];
+  const walk = (node: PositionedAstNode) => {
+    if (node.type === "code" || node.type === "inlineCode") {
+      const start = node.position?.start?.offset;
+      const end = node.position?.end?.offset;
+      if (typeof start === "number" && typeof end === "number" && end > start) {
+        ranges.push([start, end]);
+      }
+      return;
+    }
+    for (const child of (node.children as PositionedAstNode[] | undefined) ?? []) walk(child);
+  };
+  walk(tree);
+  if (ranges.length === 0) return text;
+  ranges.sort((a, b) => a[0] - b[0]);
+  let out = "";
+  let cursor = 0;
+  for (const [start, end] of ranges) {
+    if (start < cursor) continue;
+    out += text.slice(cursor, start);
+    cursor = end;
+  }
+  out += text.slice(cursor);
+  return out;
+}
+
+export function matchesCitedPage(
+  href: string,
+  file: string,
+  legacyIds?: readonly string[] | undefined,
+): boolean {
   const fragment = href.indexOf("#", 1); // Preserve the leading hash of a Wiki route.
   const page = fragment < 0 ? href : href.slice(0, fragment);
-  return page === file || page === `../${file}` || page === `#/wiki/${file.split("/").at(-1)!.slice(0, -3)}`;
+  if (page === file || page === `../${file}`) return true;
+  const canonicalId = file.split("/").at(-1)!.slice(0, -3);
+  if (page === `#/wiki/${canonicalId}`) return true;
+  return Boolean(legacyIds?.some((legacyId) => page === `#/wiki/${legacyId}`));
 }
 
 /** agent 明确声明知识库没有这一条 */
 const UNCOVERED = /（未收录）|\(未收录\)|知识库里?还没有|知识库[中内]没有|尚未收录/;
-/** 断言式表述：陈述事实而非提问或澄清 */
-const ASSERTION = /[。．.!！]/;
+
+function isPureClarificationQuestion(proseText: string): boolean {
+  const cleaned = proseText.replace(/<!--[\s\S]*?-->/g, "").trim();
+  if (!cleaned || !/[?？]/.test(cleaned)) return false;
+  // 忽略版本号与技术标识符内部的点号（如 v0.30、3.14、torch.npu），只检查真正的陈述句终止标点
+  const withoutTokenDots = cleaned.replace(/(?<=[A-Za-z0-9_])\.(?=[A-Za-z0-9_])/g, "_");
+  if (/[。．.!！;；]/.test(withoutTokenDots)) return false;
+  const clauses = withoutTokenDots
+    .split(/\r?\n+/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  return clauses.length > 0 && clauses.every((line) => /[?？][”"’')）\]】]*$/.test(line));
+}
 
 export function citationCheck(answer: string): CitationVerdict {
   const text = answer.trim();
   if (!text) return { cited: false, selfDeclaredUncovered: false, reason: "回答为空" };
 
-  if (UNCOVERED.test(text)) return { cited: true, selfDeclaredUncovered: true };
+  const prose = citationProse(text);
+  if (UNCOVERED.test(prose)) return { cited: true, selfDeclaredUncovered: true };
   if (citedPageLinks(text).length) return { cited: true, selfDeclaredUncovered: false };
 
-  // 全是疑问句（反问、澄清）不构成断言，不要求引用
-  const hasAssertion = ASSERTION.test(text.replace(/[^。．.!！?？]/g, "").replace(/[?？]/g, ""));
-  if (!hasAssertion) return { cited: true, selfDeclaredUncovered: false };
+  // 全是疑问句（反问、澄清）不构成断言，不要求引用；其余陈述文本（无论末尾是否带句号）均须引用
+  if (isPureClarificationQuestion(prose)) return { cited: true, selfDeclaredUncovered: false };
 
   return {
     cited: false,

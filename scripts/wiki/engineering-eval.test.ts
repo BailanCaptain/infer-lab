@@ -171,9 +171,9 @@ describe("engineering-eval-suite（196 页真实知识库工程检索与负例�
       .map((h) => h.id);
     expect(sizeTop4).toEqual([
       "size-40a1c2ca47b8",
+      "kv-cache-spec",
       "kvpp-config-0445bd352140",
       "paged-attention",
-      "kv-cache-spec",
     ]);
     expect(
       agentWiki

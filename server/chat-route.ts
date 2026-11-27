@@ -306,13 +306,59 @@ export async function handleChat(
     );
     currentLeaseGen = recordAcquiredLeaseGen(`${root}::${lease.id}`);
     cancel.signal.throwIfAborted();
-    const retrievalQuery =
-      selectedModel.provider !== "claude"
-        ? [message, ...lease.contextQuestions.slice(-2)].join("\n")
-        : message;
     const loadCorpus = deps.corpusDocuments ?? corpusDocuments;
-    const corpus = errorFragments(retrievalQuery).length > 0 ? loadCorpus(root) : undefined;
-    const context = retrieveChatContext(retrievalQuery, snapshot, corpus);
+    const currentCorpus = errorFragments(message).length > 0 ? loadCorpus(root) : undefined;
+    const currentContext = retrieveChatContext(message, snapshot, currentCorpus);
+    let context = currentContext;
+    if (selectedModel.provider !== "claude" && lease.contextQuestions.length > 0) {
+      const blendedQuery = [message, ...lease.contextQuestions.slice(-2)].join("\n");
+      const blendedCorpus =
+        currentCorpus ?? (errorFragments(blendedQuery).length > 0 ? loadCorpus(root) : undefined);
+      const blendedContext = retrieveChatContext(blendedQuery, snapshot, blendedCorpus);
+      const currentDirect = currentContext.hits.filter((h) => h.how !== "related");
+      const blendedDirect = blendedContext.hits.filter((h) => h.how !== "related");
+      const currentStrong = currentDirect.filter(
+        (h, idx) => h.how === "exact" || h.how === "fuzzy" || h.how === "corpus-exact" || idx < 2,
+      );
+      const mergedHits: ChatHit[] = [];
+      const seenHitIds = new Set<string>();
+      const pushHits = (items: readonly ChatHit[], cap: number) => {
+        for (const item of items) {
+          if (mergedHits.length >= cap) break;
+          if (seenHitIds.has(item.id)) continue;
+          seenHitIds.add(item.id);
+          mergedHits.push(item);
+        }
+      };
+      // 先保留当前轮独立命中的精确/强候选，再用历史追问补齐剩余直接槽位与图扩展，防止旧话题挤掉本轮明确点名的页面
+      pushHits(currentStrong, 5);
+      pushHits(blendedDirect.slice(0, 2), 5);
+      pushHits(currentDirect, 5);
+      pushHits(blendedDirect, 5);
+      pushHits(
+        [
+          ...currentContext.hits.filter((h) => h.how === "related"),
+          ...blendedContext.hits.filter((h) => h.how === "related"),
+        ],
+        10,
+      );
+      const mergedGraph = mergedHits.slice(0, 2).flatMap((hit) => {
+        const page = snapshot.registry.pages.find((p) => p.id === hit.id);
+        return page
+          ? [{ id: page.id, title: page.title, neighborhood: neighborhood(page.relations, page.backlinks) }]
+          : [];
+      });
+      const hitFiles = new Set(
+        snapshot.registry.pages
+          .filter((page) => mergedHits.some((hit) => hit.id === page.id))
+          .map((page) => page.file),
+      );
+      context = {
+        hits: mergedHits,
+        graph: mergedGraph,
+        citationGuide: answerCitationGuide(snapshot.pageTexts.filter((page) => hitFiles.has(page.file))),
+      };
+    }
     const hits = attachCorpusProvenance(root, context.hits);
     const graph = context.graph;
     const online = chatOnline({ provider: selectedModel.provider });

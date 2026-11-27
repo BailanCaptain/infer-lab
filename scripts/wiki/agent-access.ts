@@ -9,9 +9,9 @@ import {
   TOOL_EVIDENCE_LIMITS,
   troubleshootAnalysisInputSchema,
 } from "../../server/tool-evidence";
-import { deriveParamDisplayTitle } from "../../src/content/wiki/param-display";
+import { deriveParamDisplayTitle, pageDisplayTitle } from "../../src/content/wiki/param-display";
 import { buildIndex, retrieve } from "../../src/content/wiki/retrieve";
-import { type RegistryEntry, registrySchema } from "../../src/content/wiki/schema";
+import { type RegistryEntry, registrySchema, resolveCanonicalPageId } from "../../src/content/wiki/schema";
 import { runPdConfigDoctor, runSingleConfigDoctor } from "../../src/sim/doctor/configDoctor";
 import {
   buildCurrentPlanCliHint,
@@ -38,7 +38,7 @@ export type AgentPage = RegistryEntry & { text: string; indexText?: string | und
 export interface AgentWiki {
   search: (query: string, limit?: number) => AgentHit[];
   getPage: (id: string) => (AgentHit & { text: string }) | undefined;
-  neighbors: (id: string) => AgentEdge[];
+  neighbors: (id: string) => AgentEdge[] | undefined;
 }
 
 export interface AgentHit {
@@ -68,28 +68,41 @@ export function makeAgentWiki(pages: AgentPage[]): AgentWiki {
   const index = buildIndex(
     pages.map((p) => ({ ...p, text: p.indexText !== undefined ? p.indexText : p.text })),
   );
+  const resolvePage = (rawId: string): AgentPage | undefined => {
+    const trimmed = rawId.trim();
+    if (!trimmed) return undefined;
+    const canonical = resolveCanonicalPageId(pages, trimmed);
+    return canonical ? byId.get(canonical) : byId.get(trimmed);
+  };
   const hitOf = (p: AgentPage): AgentHit => ({
     id: p.id,
-    title: p.title,
+    title: pageDisplayTitle(p),
     summary: p.summary,
     file: `wiki/${p.file}`,
     evidence: p.evidence,
     verified: p.verified,
   });
-  const titleOf = (id: string) => byId.get(id)?.title ?? id;
+  const titleOf = (id: string) => {
+    const target = resolvePage(id);
+    return target ? pageDisplayTitle(target) : id;
+  };
   return {
-    search: (query, limit = 5) =>
-      retrieve(query, index, { limit, expand: true }).flatMap((h) => {
-        const page = byId.get(h.id);
-        return page ? [{ ...hitOf(page), how: h.how, ...(h.via ? { via: h.via } : {}) }] : [];
-      }),
+    search: (query, limit = 5) => {
+      const budget = Math.max(1, Math.min(50, Math.trunc(limit)));
+      return retrieve(query, index, { limit: budget, expand: true })
+        .slice(0, budget)
+        .flatMap((h) => {
+          const page = byId.get(h.id);
+          return page ? [{ ...hitOf(page), how: h.how, ...(h.via ? { via: h.via } : {}) }] : [];
+        });
+    },
     getPage: (id) => {
-      const page = byId.get(id);
+      const page = resolvePage(id);
       return page ? { ...hitOf(page), text: page.text } : undefined;
     },
     neighbors: (id) => {
-      const page = byId.get(id);
-      if (!page) return [];
+      const page = resolvePage(id);
+      if (!page) return undefined;
       return [
         ...page.relations.map((r) => ({
           id: r.to,
@@ -531,6 +544,18 @@ function runSimTool(name: string, args: Record<string, unknown>): unknown {
   };
 }
 
+const SUPPORTED_MCP_PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"] as const;
+
+function negotiateMcpProtocolVersion(requested: unknown): string {
+  if (
+    typeof requested === "string" &&
+    (SUPPORTED_MCP_PROTOCOL_VERSIONS as readonly string[]).includes(requested)
+  ) {
+    return requested;
+  }
+  return SUPPORTED_MCP_PROTOCOL_VERSIONS[0];
+}
+
 export function handleRpc(msg: RpcMessage, wikiSource: AgentWikiSource): RpcReply | undefined {
   if (!msg || typeof msg !== "object" || msg.jsonrpc !== "2.0" || typeof msg.method !== "string") {
     const rawId =
@@ -548,7 +573,7 @@ export function handleRpc(msg: RpcMessage, wikiSource: AgentWikiSource): RpcRepl
 
   if (msg.method === "initialize")
     return reply({
-      protocolVersion: (msg.params?.protocolVersion as string | undefined) ?? "2025-06-18",
+      protocolVersion: negotiateMcpProtocolVersion(msg.params?.protocolVersion),
       capabilities: { tools: {} },
       serverInfo: { name: "llm-wiki", version: "2" },
       instructions:
@@ -571,7 +596,10 @@ export function handleRpc(msg: RpcMessage, wikiSource: AgentWikiSource): RpcRepl
       }
       if (name === "wiki_neighbors") {
         if (typeof args.id !== "string" || !args.id.trim()) return text("缺少非空 id 参数", true);
-        return text(getWiki().neighbors(args.id));
+        const edges = getWiki().neighbors(args.id);
+        return edges
+          ? text(edges)
+          : text(`没有 id 为 ${redactSensitiveText(args.id)} 的页；先用 wiki_search 找`, true);
       }
       if (name === "wiki_get_page") {
         if (typeof args.id !== "string" || !args.id.trim()) return text("缺少非空 id 参数", true);

@@ -302,10 +302,11 @@ function candidates(text: string): string[] {
   const prose = teachingProse(text);
   const out: string[] = [];
   for (const m of prose.matchAll(BACKTICK_RE)) if (m[1]) out.push(m[1]);
-  // 仅抹掉已被单标识符规则判为噪音的反引号片段（如 `CANN.Profiler`、`foo.py`），保留含空格的多词短语（如 `HCCS / RoCE`）
-  const scrubbed = prose.replace(/`([A-Za-z_][A-Za-z0-9_.-]*)`/g, (full, t: string) =>
-    isNoiseTerm(t) ? " " : full,
-  );
+  // 先抹掉已被 BACKTICK_RE 计入的反引号单标识符（防止 `ZQX` 被 ACRONYM_RE 重复计第二次），
+  // 再抹掉含连字符等噪音反引号单标识符（如 `foo-bar.py`），保留含空格的多词短语（如 `HCCS / RoCE`）
+  const scrubbed = prose
+    .replace(BACKTICK_RE, " ")
+    .replace(/`([A-Za-z_][A-Za-z0-9_.-]*)`/g, (full, t: string) => (isNoiseTerm(t) ? " " : full));
   for (const m of scrubbed.matchAll(ACRONYM_RE)) if (m[1]) out.push(m[1]);
   return out;
 }

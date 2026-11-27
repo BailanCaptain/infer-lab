@@ -21,8 +21,8 @@ import { localFile } from "../scripts/wiki/review-files";
 import { selectedAgent } from "../scripts/wiki/selected-agent";
 import { isProduction, selectedModel } from "../scripts/wiki/sync-config";
 import { atomicText, digest, WorkflowStore, workIdentity } from "../scripts/wiki/workflow";
-import { citedPageLinks, matchesCitedPage } from "../src/content/wiki/retrieve";
-import { checkAnswerCitations } from "./citations";
+import { citedPageLinks } from "../src/content/wiki/retrieve";
+import { checkAnswerCitations, pageMatchesCitedHref } from "./citations";
 import { checkWriter, HttpError, parseWikiUrl, readJson, send } from "./http";
 import { type ToolEvidenceV1, toolEvidenceV1Schema, verifyToolEvidence } from "./tool-evidence";
 
@@ -235,7 +235,7 @@ export async function captureAnswer(
 ): Promise<string | undefined> {
   if (!checkAnswerCitations(answer, pages).cited) return undefined;
   const links = citedPageLinks(answer);
-  const selected = pages.filter((p) => links.some((href) => matchesCitedPage(href, p.file)));
+  const selected = pages.filter((p) => links.some((href) => pageMatchesCitedHref(href, p)));
   if (!selected.length || Buffer.byteLength(answer) > 128 * 1024) return undefined;
   const sortedPages = selected.sort((a, b) => a.file.localeCompare(b.file));
   let record: AnswerReceipt;

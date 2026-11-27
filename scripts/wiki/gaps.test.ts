@@ -158,6 +158,14 @@ describe("findGaps", () => {
     );
     expect(findGaps(pages, { minHits: 5, minPages: 3 }).map((g) => g.term)).toEqual(["HCCS", "RealConcept"]);
   });
+
+  it("P2-15: 反引号包裹的大写缩写（如 `ZQX`）每个文本片段只计一次，不被 BACKTICK_RE 与 ACRONYM_RE 重复计分", () => {
+    const pages = [mk("a", "`ZQX` 与 `ZQX`"), mk("b", "用到 `ZQX`"), mk("c", "也看 `ZQX`")];
+    expect(findGaps(pages, { minHits: 8, minPages: 3 })).toEqual([]);
+    expect(findGaps(pages, { minHits: 4, minPages: 3 })).toEqual([
+      { term: "ZQX", hits: 4, pages: ["a", "b", "c"] },
+    ]);
+  });
 });
 
 describe("danglingRelations", () => {

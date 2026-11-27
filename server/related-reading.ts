@@ -7,7 +7,7 @@ export function relatedReading(answer: string, snapshot: Pick<KnowledgeSnapshot,
   const hrefs = citedPageLinks(answer);
   const cited = new Set(
     snapshot.registry.pages
-      .filter((page) => hrefs.some((href) => matchesCitedPage(href, page.file)))
+      .filter((page) => hrefs.some((href) => matchesCitedPage(href, page.file, page.legacyIds)))
       .map((page) => page.id),
   );
   const links = new Map<string, { id: string; title: string; href: string; note: string }>();

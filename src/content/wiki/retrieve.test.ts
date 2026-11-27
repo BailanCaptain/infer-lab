@@ -1344,4 +1344,75 @@ describe("S1：独立 2 字母领域缩写召回、短词主概念页 #1 排序�
     expect(traceIds).toEqual([]);
     expect(retrieve("ds qw gl rf mo hc ac in multi word sentence", s1Idx)).toEqual([]);
   });
+
+  it("Track-A Red-Team 回归：P1-2 无标点断言/版本号澄清、P2-6 >8 页词首截断、P2-7 w8/fp/bf/mx 精度短词、P2-8 全角与零宽字符", () => {
+    // P1-2: 无句尾标点的陈述断言必须判未引用，含版本号点号的纯澄清问句放行
+    expect(citationCheck("TP 将一个张量分片")).toMatchObject({ cited: false, selfDeclaredUncovered: false });
+    expect(citationCheck("What does v0.30 mean?")).toMatchObject({
+      cited: true,
+      selfDeclaredUncovered: false,
+    });
+    expect(citationCheck("你是想看 v0.30.0 的实现，还是 main 分支？")).toMatchObject({
+      cited: true,
+      selfDeclaredUncovered: false,
+    });
+    expect(citationCheck("TP 将一个张量分片\n你是想看哪一版？")).toMatchObject({ cited: false });
+
+    // P2-6: 10 篇 rfork* 候选页超过 8 页扇出时，输入第 3 个字母 rfo 仍保留前 8 强而非归零
+    const tenRforkPages: PageIndex[] = [
+      {
+        id: "rfork",
+        title: "Rfork 权重零拷贝总览",
+        aliases: ["rfork"],
+        summary: "总纲。",
+        chapters: ["15"],
+        evidence: "C",
+        text: "正文。",
+      },
+      ...Array.from({ length: 9 }, (_, i) => ({
+        id: `rfork-sub-${i + 1}`,
+        title: `Rfork 子页 ${i + 1}`,
+        aliases: [`rfork_sub_${i + 1}`],
+        summary: "子机制。",
+        chapters: ["15"],
+        evidence: "C",
+        text: "正文。",
+      })),
+    ];
+    const tenIdx = buildIndex(tenRforkPages);
+    const rfoHits = retrieve("rfo", tenIdx, { limit: 8 });
+    expect(rfoHits.length).toBeGreaterThan(0);
+    expect(rfoHits[0]?.id).toBe("rfork");
+
+    // P2-7 & P2-8: w8 / fp / bf / mx 独立短查询与全角 ＴＰ、零宽字符 k\u200Bv
+    const quantIdx = buildIndex([
+      ...s1Pages,
+      {
+        id: "quantization",
+        title: "W8A8 与 Ascend 量化",
+        aliases: ["W8A8", "W4A8", "MXFP8"],
+        summary: "把 FP16 / BF16 权重压到 W8A8。",
+        chapters: ["08"],
+        evidence: "C",
+        text: "正文。",
+      },
+      {
+        id: "low-precision-formats",
+        title: "BF16、INT8、FP8 与 FP4 数值格式",
+        aliases: ["FP8", "BF16", "MXFP4"],
+        summary: "低精度浮点格式对比。",
+        chapters: ["08"],
+        evidence: "C",
+        text: "正文。",
+      },
+    ]);
+    expect(retrieve("w8", quantIdx).map((h) => h.id)).toContain("quantization");
+    expect(retrieve("w4", quantIdx).map((h) => h.id)).toContain("quantization");
+    expect(retrieve("fp", quantIdx)[0]?.id).toBe("low-precision-formats");
+    expect(retrieve("bf", quantIdx)[0]?.id).toBe("low-precision-formats");
+    expect(retrieve("mx", quantIdx)[0]?.id).toBe("low-precision-formats");
+    expect(retrieve("ＴＰ", quantIdx)[0]?.id).toBe("tensor-parallel");
+    expect(retrieve("k\u200Bv", quantIdx)[0]?.id).toBe("kv-cache");
+    expect(retrieve("r\u200Df\uFEFFo", tenIdx)[0]?.id).toBe("rfork");
+  });
 });

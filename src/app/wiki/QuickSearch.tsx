@@ -305,22 +305,33 @@ export function matchQuickSearchActionItems(rawQuery: string): QuickSearchItem[]
     ];
   }
   if (/(?:--)?tensor[-_]parallel[-_]size\b|^(?:-tp|--tp)(?:\s+\d+|\s*=\s*\d+)?$/i.test(q)) {
+    const tpMatch = /(?:(?:--)?tensor[-_]parallel[-_]size|^(?:-tp|--tp))(?:\s*=\s*|\s*:\s*|\s+)(\d+)\b/i.exec(
+      q,
+    );
+    const parsedTp = tpMatch ? Number(tpMatch[1]) : undefined;
+    const tpSize =
+      parsedTp !== undefined && Number.isInteger(parsedTp) && parsedTp >= 1 && parsedTp <= 64 ? parsedTp : 4;
+    const hwCardId = tpSize > 8 ? "a3-die64g" : "a2-64g";
+    const hwTitleHost = tpSize > 8 ? "Atlas A3 16-Die" : "Atlas 800T A2 整机";
     return [
       makeActionItem(
         "action:calc-tp",
         "tool",
-        "部署算账台：对比不同 TP 张量并行档位显存与吞吐",
+        `部署算账台：对比 TP=${tpSize} 张量并行档位显存与吞吐`,
         "核算 QKV/MLP 列切行切、KV 头复制阈值与 HCCL All-Reduce 域开销",
-        "/tools?tab=calculator&tp=4",
+        `/tools?tab=calculator&tp=${tpSize}`,
       ),
       makeActionItem(
         "action:hw3d-tp",
         "3d",
-        "3D 硬件透视：查看 TP=4 多卡权重与 KV 头切分",
-        "在 Atlas 800T A2 整机上点选任一 Rank 查看单卡分片卡",
+        `3D 硬件透视：查看 TP=${tpSize} 多卡权重与 KV 头切分`,
+        `在 ${hwTitleHost}上点选任一 Rank 查看单卡分片卡`,
         stripHashPrefix(
-          buildHardwareDeployHrefFromCommand("vllm serve Qwen/Qwen3-32B -tp 4", { cardId: "a2-64g" }),
-        ) ?? "/hardware?vendor=ascend&model=atlas-800t-a2&level=2",
+          buildHardwareDeployHrefFromCommand(`vllm serve Qwen/Qwen3-32B -tp ${tpSize}`, {
+            cardId: hwCardId,
+            allowBlocked: true,
+          }),
+        ) ?? `/hardware?vendor=ascend&model=${tpSize > 8 ? "atlas-800i-a3" : "atlas-800t-a2"}&level=2`,
       ),
     ];
   }

@@ -122,13 +122,35 @@ async function streamChat(
     const frames = buf.split("\n\n");
     buf = frames.pop() ?? "";
     for (const frame of frames) {
-      const ev = /^event:\s*(.+)$/m.exec(frame)?.[1]?.trim();
-      const raw = /^data:\s*(.*)$/m.exec(frame)?.[1];
-      if (!ev || !raw) continue;
+      let ev: string | undefined;
+      const dataLines: string[] = [];
+      for (const line of frame.split("\n")) {
+        if (!line || line.startsWith(":")) continue;
+        if (line.startsWith("event:")) {
+          ev = line.slice(6).replace(/^ /, "").trim();
+        } else if (line.startsWith("data:")) {
+          dataLines.push(line.slice(5).replace(/^ /, ""));
+        } else if (line === "data") {
+          dataLines.push("");
+        }
+      }
+      if (!ev || dataLines.length === 0) continue;
+      const raw = dataLines.join("\n");
       let data: Record<string, unknown>;
       try {
-        data = JSON.parse(raw) as Record<string, unknown>;
+        const parsed: unknown = JSON.parse(raw);
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+          throw new Error("SSE payload is not an object");
+        }
+        data = parsed as Record<string, unknown>;
       } catch {
+        if (ev === "text" || ev === "persisted" || ev === "done") {
+          if (!receivedAnyEvent) {
+            receivedAnyEvent = true;
+            if (isSseContentType) reportBackendOnlineForEpoch(reqEpoch);
+          }
+          on.error("流式响应数据格式异常，回答未能完整解析。");
+        }
         continue;
       }
       if (!receivedAnyEvent) {

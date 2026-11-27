@@ -959,4 +959,112 @@ describe("handleRpc（MCP 的 stdio JSON-RPC）", () => {
     );
     expect(recon235.items).toHaveLength(6);
   });
+
+  it("Track-A Red-Team 回归：P2-5 CLI 参数字面量、P2-10/11 limit 严格上限与校验、P2-12 legacyIds、P2-13 未知图 ID 报错、P2-14 协议版本协商、P3-16 完整配置命名空间标题", async () => {
+    const { loadAgentWiki } = await import("./agent-access");
+    const { runWikiFindCli } = await import("../wiki-find");
+    const realWiki = loadAgentWiki(process.cwd());
+
+    // P2-14: MCP protocolVersion 协商
+    const unsupportedInit = handleRpc(
+      { jsonrpc: "2.0", id: 901, method: "initialize", params: { protocolVersion: "2099-01-01" } },
+      realWiki,
+    );
+    expect((unsupportedInit?.result as { protocolVersion?: string })?.protocolVersion).toBe("2025-06-18");
+    const olderInit = handleRpc(
+      { jsonrpc: "2.0", id: 902, method: "initialize", params: { protocolVersion: "2024-11-05" } },
+      realWiki,
+    );
+    expect((olderInit?.result as { protocolVersion?: string })?.protocolVersion).toBe("2024-11-05");
+
+    // P2-10: wiki_search 与 CLI 严格遵守总条数上限（limit=1 返回 1 条，limit=50 不超过 50 条）
+    const limit1Res = handleRpc(
+      {
+        jsonrpc: "2.0",
+        id: 903,
+        method: "tools/call",
+        params: { name: "wiki_search", arguments: { query: "tp", limit: 1 } },
+      },
+      realWiki,
+    );
+    const rpcText = (res: ReturnType<typeof handleRpc>) =>
+      (res?.result as { content?: { text: string }[] } | undefined)?.content?.[0]?.text ?? "[]";
+    const limit1Hits = JSON.parse(rpcText(limit1Res)) as { id: string }[];
+    expect(limit1Hits).toHaveLength(1);
+    expect(limit1Hits[0]?.id).toBe("tensor-parallel");
+
+    const limit50Res = handleRpc(
+      {
+        jsonrpc: "2.0",
+        id: 904,
+        method: "tools/call",
+        params: { name: "wiki_search", arguments: { query: "tp", limit: 50 } },
+      },
+      realWiki,
+    );
+    const limit50Hits = JSON.parse(rpcText(limit50Res)) as { id: string }[];
+    expect(limit50Hits.length).toBeLessThanOrEqual(50);
+
+    // P2-5 & P2-11: wiki-find 保留 --enable-chunked-prefill 等参数名作为查询词，且拒绝非法 --limit
+    const cliOut: string[] = [];
+    const cliErr: string[] = [];
+    expect(
+      runWikiFindCli(["--enable-chunked-prefill", "--json"], realWiki, {
+        out: (s) => cliOut.push(s),
+        err: (s) => cliErr.push(s),
+      }),
+    ).toBe(0);
+    expect(JSON.parse(cliOut[0] ?? "[]").length).toBeGreaterThan(0);
+
+    for (const badLimit of ["0", "-1", "abc", "51"]) {
+      expect(
+        runWikiFindCli(["tp", "--limit", badLimit, "--json"], realWiki, { out: () => {}, err: () => {} }),
+      ).toBe(2);
+    }
+
+    // P2-12 & P2-13: legacyIds 解析（getPage + neighbors），未知页 ID 返回 isError / 非零退出码，零边已知页仍返回 []
+    const legacyPage = handleRpc(
+      {
+        jsonrpc: "2.0",
+        id: 905,
+        method: "tools/call",
+        params: { name: "wiki_get_page", arguments: { id: "gap-a5164fe10fa9184412f8" } },
+      },
+      realWiki,
+    );
+    expect(legacyPage?.result).toMatchObject({ isError: false });
+    const legacyNeighbors = handleRpc(
+      {
+        jsonrpc: "2.0",
+        id: 906,
+        method: "tools/call",
+        params: { name: "wiki_neighbors", arguments: { id: "gap-a5164fe10fa9184412f8" } },
+      },
+      realWiki,
+    );
+    expect(legacyNeighbors?.result).toMatchObject({ isError: false });
+    expect(JSON.parse(rpcText(legacyNeighbors)).length).toBeGreaterThan(0);
+
+    const unknownNeighbors = handleRpc(
+      {
+        jsonrpc: "2.0",
+        id: 907,
+        method: "tools/call",
+        params: { name: "wiki_neighbors", arguments: { id: "unknown-qa-page" } },
+      },
+      realWiki,
+    );
+    expect(unknownNeighbors?.result).toMatchObject({ isError: true });
+    expect(
+      runWikiFindCli(["--neighbors", "unknown-qa-page", "--json"], realWiki, {
+        out: () => {},
+        err: () => {},
+      }),
+    ).toBe(1);
+    expect(wiki().neighbors("kv-cache-spec")).toEqual([]);
+
+    // P3-16: 保留完整配置命名空间 displayTitle（如 stair_config.absolute_balance_threshold）
+    const stairHits = realWiki.search("stair_config.absolute_balance_threshold", 5);
+    expect(stairHits[0]?.title).toBe("stair_config.absolute_balance_threshold");
+  });
 });

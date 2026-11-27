@@ -77,3 +77,41 @@ it("recognizes the actual Chinese absence statement from the version baseline wi
     selfDeclaredUncovered: false,
   });
 });
+
+it("P1-2, P1-3 & P2-12: rejects unpunctuated assertions and 4-space indented code blocks while accepting versioned questions, reference links, and legacyIds", () => {
+  const tpPage = {
+    file: "concepts/tensor-parallel.md",
+    text: "---\nid: tensor-parallel\ntitle: Tensor Parallel\ntype: concept\nsummary: 张量并行\nsources: [https://docs.vllm.ai/en/latest/]\nevidence: S\nupdated: '2026-09-15'\n---\n## 一句话\n张量分片 [S1]。\n",
+  };
+  const hcclPage = {
+    file: "concepts/hccl-buffer.md",
+    text: "---\nid: hccl-buffer\nlegacyIds: [gap-a5164fe10fa9184412f8]\ntitle: HCCL Buffer\ntype: concept\nsummary: 通信缓冲\nsources: [https://docs.vllm.ai/en/latest/]\nevidence: C\nupdated: '2026-09-15'\n---\n## 一句话\n通信域显存缓冲 [C1]。\n",
+  };
+
+  // P1-2: Unpunctuated assertion fails; clarification question with version dot passes
+  expect(checkAnswerCitations("TP 将一个张量分片", [])).toMatchObject({ cited: false });
+  expect(checkAnswerCitations("What does v0.30 mean?", [])).toMatchObject({
+    cited: true,
+    selfDeclaredUncovered: false,
+  });
+
+  // P1-3: 4-space indented code block renders as <pre><code> in ChatMarkdown (0 links) and must fail
+  expect(
+    checkAnswerCitations("TP 将一个张量分片。\n\n    [TP](concepts/tensor-parallel.md)", [tpPage]),
+  ).toMatchObject({ cited: false });
+
+  // P1-3: Reference-style link renders as <a> in ChatMarkdown and must pass (including numbered evidence marks)
+  expect(
+    checkAnswerCitations("TP 将一个张量分片。[TP][tp-ref]\n\n[tp-ref]: concepts/tensor-parallel.md", [
+      tpPage,
+    ]),
+  ).toMatchObject({ cited: true, selfDeclaredUncovered: false });
+  expect(
+    checkAnswerCitations("张量分片 [S1][tp-ref]。\n\n[tp-ref]: concepts/tensor-parallel.md", [tpPage]),
+  ).toMatchObject({ cited: true, selfDeclaredUncovered: false });
+
+  // P2-12: Declared legacyIds pass hash-route citation validation
+  expect(
+    checkAnswerCitations("通信域显存缓冲 [C1](#/wiki/gap-a5164fe10fa9184412f8#一句话)。", [hcclPage]),
+  ).toMatchObject({ cited: true, selfDeclaredUncovered: false });
+});

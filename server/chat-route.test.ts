@@ -1810,3 +1810,62 @@ it("[R5-P2-4] monotonic leaseGen prevents superseded request A from overwriting 
   const resC = await f.request({ message: "Turn C after EACCES recovery", sessionId: sid });
   expect(resC.status).toBe(200);
 });
+
+it("P1-1 & P1-2: reserves the current turn's named page ahead of multi-turn Codex history and rejects unpunctuated assertions", async () => {
+  const pad = `${"x".repeat(79)}\n`.repeat(1400); // ~112 KB per large page so 2 prior + 1 distractors exceed 260 KB
+  let turn = 0;
+  const seenPrompts: string[] = [];
+  const f = await setup(async (req, on) => {
+    turn++;
+    seenPrompts.push(req.stdin ?? "");
+    if (turn === 1) on.text("见 [TP](concepts/tensor-parallel.md)。");
+    else if (turn === 2) on.text("见 [EP](concepts/expert-parallel.md)。");
+    else if (turn === 3) on.text("见 [GQA](concepts/gqa.md)。");
+    else on.text("TP 将一个张量分片");
+    return { ok: true };
+  });
+  f.write("wiki/sync.config.local.json", JSON.stringify({ chatProvider: "codex" }));
+  const mkConcept = (id: string, title: string, extraBody: string, rels = "[]") =>
+    `---\nid: ${id}\ntitle: ${title}\ntype: concept\nsummary: ${title} 机制说明\nsources: [https://docs.vllm.ai/en/latest/]\nrelations: ${rels}\nevidence: S\nupdated: '2026-09-15'\n---\n## 一句话\n${title} 正文。\n${extraBody}`;
+  f.write(
+    "wiki/concepts/tensor-parallel.md",
+    mkConcept(
+      "tensor-parallel",
+      "Tensor Parallel",
+      pad,
+      '[{ to: "collective-communication", kind: "builds-on", note: "通信" }]',
+    ),
+  );
+  f.write(
+    "wiki/concepts/expert-parallel.md",
+    mkConcept(
+      "expert-parallel",
+      "Expert Parallel",
+      pad,
+      '[{ to: "collective-communication", kind: "builds-on", note: "通信" }]',
+    ),
+  );
+  f.write(
+    "wiki/concepts/collective-communication.md",
+    mkConcept("collective-communication", "Collective Communication", pad),
+  );
+  f.write("wiki/concepts/gqa.md", mkConcept("gqa", "Grouped-Query Attention", "GQA 分组查询注意力。"));
+
+  const t1 = await (await f.request({ message: "tensor-parallel" })).text();
+  const sid = frame(t1, "knowledge").sessionId as string;
+  expect(frame(t1, "cite").cited).toBe(true);
+
+  const t2 = await (await f.request({ message: "expert-parallel", sessionId: sid })).text();
+  expect(frame(t2, "cite").cited).toBe(true);
+
+  const t3 = await (await f.request({ message: "gqa", sessionId: sid })).text();
+  expect(frame(t3, "hits").hits[0]?.id).toBe("gqa");
+  expect(seenPrompts[2]).toContain('"concepts/gqa.md"');
+  expect(frame(t3, "cite")).toMatchObject({ cited: true, selfDeclaredUncovered: false });
+  expect(frame(t3, "done").answerId).toEqual(expect.any(String));
+
+  // P1-2: Unpunctuated assertion must fail citation validation and never reach receipt capture
+  const t4 = await (await f.request({ message: "tensor-parallel" })).text();
+  expect(frame(t4, "cite")).toMatchObject({ cited: false, selfDeclaredUncovered: false });
+  expect(frame(t4, "done").answerId).toBeUndefined();
+});

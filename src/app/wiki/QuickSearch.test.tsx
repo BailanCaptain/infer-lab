@@ -583,4 +583,29 @@ describe("Wiki 快捷搜索状态机与视图（Task 751 第 2 短轮）", () =>
     expect(ctl.handleKeyDown({ key: "Enter", preventDefault: () => {} })).toBe(true);
     expect(navigated).toEqual(["cann-hccl"]);
   });
+
+  it("P2-9: --tensor-parallel-size 显式档位（2 / 16）透传至部署算账台与 3D 硬件快捷入口，仅在省略数值时默认 TP=4", () => {
+    const { matchQuickSearchActionItems } = QuickSearchModule;
+    const decodeOverlay = (route: string) => {
+      const sp = new URLSearchParams(route.split("?")[1] ?? "");
+      const raw = sp.get("deploy") ?? "";
+      const padded = raw.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (raw.length % 4)) % 4);
+      return JSON.parse(Buffer.from(padded, "base64").toString("utf8")) as { tp?: number };
+    };
+
+    for (const [query, expectedTp] of [
+      ["--tensor-parallel-size 2", 2],
+      ["--tensor-parallel-size 16", 16],
+      ["-tp 8", 8],
+      ["--tensor-parallel-size", 4],
+    ] as const) {
+      const items = matchQuickSearchActionItems(query);
+      expect(
+        items.map((x) => x.id),
+        query,
+      ).toEqual(["action:calc-tp", "action:hw3d-tp"]);
+      expect(items[0]?.route, query).toBe(`/tools?tab=calculator&tp=${expectedTp}`);
+      expect(decodeOverlay(items[1]?.route ?? "").tp, query).toBe(expectedTp);
+    }
+  });
 });

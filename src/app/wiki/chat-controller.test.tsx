@@ -1486,4 +1486,46 @@ describe("chat-controller P2 稳定性加固与静态离线优雅降级", () => 
     expect(reloadedSent).toHaveLength(1);
     expect(reloadedSent[0]?.analysis).toEqual(d1.analysis);
   });
+
+  it("P2-4: WHATWG 多行 data: SSE 帧按换行拼接正常解析，且损坏的 text JSON 帧显式报错而非静默完成空消息", async () => {
+    const storageOk = createMemoryStorage();
+    const multilineFetch: typeof fetch = async () =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          start(c) {
+            c.enqueue(
+              new TextEncoder().encode(
+                'event: text\ndata: {\ndata: "text":"hello"\ndata: }\n\nevent: done\ndata: {"sessionId":"s-multi"}\n\n',
+              ),
+            );
+            c.close();
+          },
+        }),
+        { status: 200, headers: { "content-type": "text/event-stream" } },
+      );
+    const ctlOk = createChatController({ storage: storageOk, fetchImpl: multilineFetch });
+    await ctlOk.send("测试多行 SSE");
+    expect(ctlOk.getState().msgs[1]).toMatchObject({ text: "hello", status: "complete" });
+
+    setBackendAvailability("unknown");
+    const storageBad = createMemoryStorage();
+    const malformedFetch: typeof fetch = async () =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          start(c) {
+            c.enqueue(
+              new TextEncoder().encode(
+                'event: text\ndata: {"text":\n\nevent: done\ndata: {"sessionId":"s-bad"}\n\n',
+              ),
+            );
+            c.close();
+          },
+        }),
+        { status: 200, headers: { "content-type": "text/event-stream" } },
+      );
+    const ctlBad = createChatController({ storage: storageBad, fetchImpl: malformedFetch });
+    await ctlBad.send("测试损坏 text SSE");
+    expect(ctlBad.getState().msgs[1]?.status).toBe("failed");
+    expect(ctlBad.getState().msgs[1]?.text).toContain("出错了");
+  });
 });

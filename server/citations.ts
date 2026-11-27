@@ -6,7 +6,15 @@ import {
   citationProse,
   citedPageLinks,
   matchesCitedPage,
+  resolveMarkdownReferenceHref,
 } from "../src/content/wiki/retrieve";
+
+export function pageMatchesCitedHref(href: string, page: { file: string; text: string }): boolean {
+  if (matchesCitedPage(href, page.file)) return true;
+  if (!href.startsWith("#/wiki/")) return false;
+  const parsed = parsePage(page.file, page.text);
+  return Boolean(parsed.page && matchesCitedPage(href, page.file, parsed.page.fm.legacyIds));
+}
 
 /** Copyable forms derived from the same snapshot and validator used after answering. */
 export function answerCitationGuide(pages: { file: string; text: string }[]) {
@@ -31,7 +39,7 @@ export function checkAnswerCitations(
   pages: { file: string; text: string }[],
 ): CitationVerdict {
   const fail = (reason: string): CitationVerdict => ({ cited: false, selfDeclaredUncovered: false, reason });
-  const resolvePage = (href: string) => pages.find((page) => matchesCitedPage(href, page.file));
+  const resolvePage = (href: string) => pages.find((page) => pageMatchesCitedHref(href, page));
   for (const href of citedPageLinks(answer)) {
     if (!resolvePage(href)) return fail(`引用页面不在当前知识版本中：${href}`);
   }
@@ -43,7 +51,14 @@ export function checkAnswerCitations(
       if (index) return fail(`${label} 不能带来源编号；推导与推断不能冒充一手证据。`);
       continue;
     }
-    const href = /^\(([^\s)]+)\)/.exec(prose.slice(mark.index! + label.length))?.[1];
+    const tail = prose.slice(mark.index! + label.length);
+    const inlineHref = /^\(([^\s)]+)\)/.exec(tail)?.[1];
+    const refMatch = !inlineHref ? /^\[([^\]]*)\]/.exec(tail) : null;
+    const href =
+      inlineHref ??
+      (refMatch
+        ? resolveMarkdownReferenceHref(answer, refMatch[1] || label.slice(1, -1))
+        : resolveMarkdownReferenceHref(answer, label.slice(1, -1)));
     const source = href ? resolvePage(href) : undefined;
     if (!index || !source) return fail(`${label} 未明确绑定所属页；请将带编号的标记直接链接到知识库页面。`);
     const parsed = parsePage(source.file, source.text);

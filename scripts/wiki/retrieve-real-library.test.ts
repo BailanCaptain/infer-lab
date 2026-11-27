@@ -83,4 +83,21 @@ describe("真实知识库检索回归：名称词首与单复合标识符", () =
     );
     expect(trace).not.toContain("hardware-devices");
   });
+
+  it("真实库回归：rfo/hcc 第 3 字母不归零、w8/w4/c8/a2/a3/l1/v1/v2/fp/bf/mx 精度短词命中、全角 ＴＰ 与零宽 k\\u200Bv 一致", () => {
+    for (const prefix of ["rfo", "hcc"]) {
+      const hits = retrieve(prefix, fullIndex, { limit: 8 });
+      expect(hits.length, prefix).toBeGreaterThan(0);
+      expect(retrieve(prefix, browserIndex, { limit: 8 }), prefix).toEqual(hits);
+    }
+    expect(retrieve("rfo", fullIndex, { limit: 8 })[0]?.id).toBe("rfork");
+    expect(retrieve("w8", fullIndex, { limit: 8 }).map((h) => h.id)).toContain("quantization");
+    for (const shortQ of ["w8", "w4", "c8", "a2", "a3", "l1", "v1", "v2", "fp", "bf", "mx"]) {
+      const hits = retrieve(shortQ, fullIndex, { limit: 5 });
+      expect(hits.length, shortQ).toBeGreaterThan(0);
+      expect(retrieve(shortQ, browserIndex, { limit: 5 }), shortQ).toEqual(hits);
+    }
+    expect(retrieve("ＴＰ", fullIndex, { limit: 5 })[0]?.id).toBe("tensor-parallel");
+    expect(retrieve("k\u200Bv", fullIndex, { limit: 5 })[0]?.id).toBe("kv-cache");
+  });
 });

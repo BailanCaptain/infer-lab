@@ -5,8 +5,7 @@ type: concept
 legacyAnchors:
   放到-glm-双机沿-r1-读一遍先碰到什么: 怎样沿跨机请求定位两个仓库的实际执行代码
 summary: >-
-  vllm-ascend 是装在 vLLM 上的昇腾平台插件，靠入口点、patch、custom op
-  等扩展点接进请求路径，所以一条请求跑的是两个仓库拼起来的代码。先沿七站读通主线，再按数据、配置、实现三条路线带着问题追；遇到异常或版本变化时先划清证据边界，区分源码推断和运行证据。
+  vllm-ascend 是挂载在 vLLM 上的昇腾平台插件，通过入口点、运行时补丁和可覆写算子层接进推理流程，因此一条请求跑的是两个仓库拼起来的代码。本页先沿七站抓稳请求主线，再按数据流、配置流、实现流三条路线追查源码，并区分静态读源推断与真机运行证据。
 aliases:
   - 源码阅读方法
   - 怎么读源码
@@ -75,6 +74,13 @@ sources:
   - 'vllm-ascend@8d6180e2:vllm_ascend/models/glm5next/model.py#L295-L320'
   - 'vllm-ascend@c09d3e20:vllm_ascend/utils.py#L866-L952'
   - 'vllm-ascend@8d6180e2:vllm_ascend/utils.py#L893-L979'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L746-L779'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L1859-L1862'
+  - 'vllm-ascend@8d6180e2:vllm_ascend/ascend_config.py#L844-L871'
+  - 'vllm-ascend@8d6180e2:vllm_ascend/ascend_config.py#L1982-L1985'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L2804-L2809'
+  - 'vllm-ascend@8d6180e2:vllm_ascend/worker/v2/model_runner.py#L1205-L1221'
+  - 'vllm-ascend@2c59ff10:vllm_ascend/patch/platform/patch_use_v2_model_runner.py#L5-L20'
 verified:
   - releases/v0.23.0
   - releases/v0.26.0rc
@@ -117,11 +123,13 @@ rawSources:
 file: ascend-vs-upstream-qwen3
 ```
 
-图中横线以上是上游 `vllm` 负责的部分：HTTP 分词入队、单组 `128-tok` 块池调度，以及由 Executor（把本步计划分发给各卡的对象）发出前向与采样两次调用。像 `Qwen3ForCausalLM` 这类标准模型，模型骨架也直接复用上游 `vllm`。横线以下是 `vllm-ascend` 接管的执行层：`NPUPlatform` 定默认块长并选后端，`NPUWorker` 守单卡管显存与通信域，`NPUModelRunner` 拼输入、建块表并回放图，再经昇腾注意力与 CustomOp 算子后端算完这一步，最后把采样 token 交回引擎。实线表示在线推理调用链，虚线表示启动期注册、复用与算子绑定。
+图中横线以上是上游 `vllm` 负责的部分：HTTP（网络接口）请求分词入队、单组“一块存 128 个位置”的块池调度，以及由执行器（Executor，把本步计划分发给各卡的对象）发出前向与采样调用。像 `Qwen3ForCausalLM` 这类标准模型，网络骨架也直接复用上游 `vllm`。横线以下是 `vllm-ascend` 接管的执行层：
+- **启动期注册与选路（图中虚线）**：`NPUPlatform` 设定默认块长并选定注意力后端，同时注册 `CustomOp`（可覆写算子基类）昇腾实现；
+- **在线每步执行（图中实线）**：单卡执行进程 `NPUWorker` 维护显存与通信域，模型运行器 `NPUModelRunner` 拼装输入 token、建块表（记录 KV 物理块映射的表），按当前图模式选择整图回放、分段图或直接执行，驱动昇腾注意力与算子跑完前向并采样交回新 token。
 
-它靠什么接进去？包的安装信息里登记了几条 entry point（入口点：包对外声明的「组名 → 入口名 → 要调用的函数」）。vLLM 的前端、引擎和 worker 进程启动时，都会按组名扫描一遍这些登记（完整激活链见[插件发现与模型注册](platform-plugin-registration.md#发现过滤激活)）。平台组只有一条，交出昇腾平台类 `NPUPlatform` 的路径，由 vLLM 导入；此后遇到「用哪个 worker、哪个注意力后端、哪种通信」这类硬件问题，都由它作答。
+它靠什么接进去？包的安装信息里登记了几条 entry point（Python 包对外声明的「组名 → 入口名 → 目标函数」）。vLLM 的前端、引擎和 Worker 进程启动时，都会按组名扫描这些登记（完整激活链见[插件发现与模型注册](platform-plugin-registration.md#发现过滤激活)）。平台组只有一条，交出 `NPUPlatform` 的路径供 vLLM 导入；此后遇到「用哪个 Worker、哪个注意力后端、哪种通信」这类硬件问题，都由它作答。
 
-通用组的几条入口分别登记连接器、模型加载器、性能采集和模型实现，加载时还会打上一批 patch（进程内把上游函数或类换成昇腾版）。再算上 custom op（允许硬件插件整体替换的算子层），`vllm-ascend` 进入请求路径共有六处：平台、worker、注意力后端、custom op、patch 与模型注册（逐站落点见[一条请求的代码路径](request-call-chain.md#vllm-ascend-从六个口子接进-vllm)）。
+通用组的几条入口则登记连接器、模型加载器、性能采集和定制模型，加载时还会按需挂上一批 patch（运行时在内存里把上游函数或类替换成昇腾版）。顺着请求流向数下来，`vllm-ascend` 一共从六个口子接进请求路径：平台配置、Worker、模型注册、注意力后端、`CustomOp` 算子与运行时 `patch`（逐站落点见[一条请求的代码路径](request-call-chain.md#vllm-ascend-从六个口子接进-vllm)）。
 
 对读代码而言，一条请求跑的永远是两个仓库拼起来的代码：HTTP 前端、引擎循环和调度器在 `vllm`，worker、model runner、注意力和昇腾算子在 `vllm-ascend`。标准模型骨架可留在 `vllm`（如 `Qwen3`），也可由插件自注册（如后文的 GLM）。两边互相穿插：上游函数可能被 patch 换掉，插件类又继承上游类、未重写的方法仍跑上游代码。因此读 `vllm-ascend` 不能只盯一个仓库，也不能仅凭文件归属判断它是否会执行。
 
@@ -163,29 +171,35 @@ file: reading-vllm-ascend-fig-5step-trail
 
 每道边界只往里展开一层，就能把新读到的代码放回整体架构。看到 NPU 算子调用时，再按问题决定要不要进设备实现；不必为了解释一次采样，通读整个算子目录。
 
-沿数据追踪时，还要记录张量所在的设备和数据类型。例如，生成结果必须符合指定语法时，采样前要用一张“哪些 token 可以选”的掩码修改词表分数。固定执行侧的这段路径只在有语法处理信息时执行：先记住分数原来的数据类型，再移到 CPU 并转成单精度浮点数，应用掩码后移回目标设备，最后恢复原来的数据类型。只记“分数经过了掩码处理”，就会漏掉设备迁移与类型转换。
+沿数据追踪时，还要记录张量所在的设备和数据类型（`dtype`）。例如当请求启用结构化输出、采样前收到非空的语法位掩码（`grammar_output`）时，不同代际的运行器走不同消费者链：在历史 GLM 镜像与 `v0.30.0` 默认的 `NPUModelRunner`（MRV1）中，代码会先记下词表预测分数（`logits`）的原 `dtype`，将其拷到 CPU 并转成 FP32 单精度浮点数施加掩码，再拷回 NPU 设备恢复原 `dtype`；而在 `main` 分支唯一保留的 MRV2 运行器中，则直接交给 `structured_outputs_worker.apply_grammar_bitmask` 在设备侧原地改写。只记“分数经过了掩码处理”，就会漏掉具体运行器上的设备迁移与类型转换。
 
 ## 路线二：沿配置找到真正消费它的代码
 
-以 FlashComm1（昇腾对[序列并行](sequence-parallel.md)的通信实现，键名 `enable_flashcomm1`）为例，读配置最忌只看输入字典，不区分**原始输入、派生值与最终消费者**。第一步在钉住提交里搜 `enable_flashcomm1`，找到 `AscendConfig` 读取它的入口与环境变量 `VLLM_ASCEND_ENABLE_FLASHCOMM1`。第二步核对合并与派生逻辑：在 `v0.30.0` 正式版与 `main` 中，`derive_and_validate` 会将 JSON 里的布尔值与合法环境变量值做**逻辑或**（`v0.30.0` 开启 `enable_dsa_cp` 时还会自动打开它）。也就是说，哪怕 `--additional-config` 显式写了 `"enable_flashcomm1": false`，只要环境变量设为 `1` 或 `true`，这一步算出的派生开启意图仍为真。（只有在 `v0.23.0` 与历史 GLM 旧镜像的 `_get_config_value` 里，才按“JSON 有键就用 JSON、缺键才退回环境变量”覆盖。）
-
-拿到派生开启意图后，还不算真正生效。紧接着同一段代码会检查并行与模型条件：既不满足 MoE 序列并行、也不属于支持稠密序列并行的模型族（如 `TP > 1` 且 `PP == 1` 的稠密 `Qwen3.5`）时，会打印告警并关回；关闭时还会顺手改写 `all2all_backend`。第三步继续往下搜运行时消费者（如 `enable_sp` 及各层前向），核对别的平台校验是否会继续改写配置——例如重算调度开关在 PD 分离的 prefill 节点会被改回关闭并告警，非 decode 节点直接报错。所以完整追查链永远是「原始输入 → 合并派生 → 校验或改写 → 消费条件 → 执行分支」，三路来源与改写链见[配置系统](ascend-config-system.md#解析完还会被改写生效值不是你写的值)。
+以 FlashComm1（昇腾对[序列并行](sequence-parallel.md)的通信实现，键名 `enable_flashcomm1`）为例，读配置最忌只看输入字典，不区分**原始输入、派生意图、条件校验与后端改写**。按顺序核对五步：
+1. **读入两路原始输入**：搜 `enable_flashcomm1`，定位 `--additional-config` JSON 子键与环境变量 `VLLM_ASCEND_ENABLE_FLASHCOMM1`。
+2. **核对版本合并规则**：在 `v0.23.0`、`v0.26.0rc` 与历史 GLM 镜像的 `_get_config_value` 中，按“JSON 键存在即优先、缺键才读环境变量”合并，显式 `"enable_flashcomm1": false` 会覆盖环境变量；而 `v0.30.0` 与 `main` 改为在 `derive_and_validate` 中对 JSON 布尔值与环境变量取**逻辑或**（`v0.30.0` 开启上下文并行 `enable_dsa_cp` 时还会叠加自动开启），此时任一路为真，派生意图 `effective_flashcomm` 即为真。
+3. **区分“未开启改写后端”与“开启但不满足条件告警”**：若 `effective_flashcomm` 为假，代码会把 `parallel_config.all2all_backend` 改写为 `"flashinfer_all2allv"` 以关闭 MoE 序列并行；反之若 `effective_flashcomm` 为真，代码接着检查并行与模型条件——既不满足 MoE 序列并行、也不属于支持稠密序列并行的模型族（如张量并行 `TP > 1` 且流水线并行 `PP == 1` 的稠密 `Qwen3.5`）时，只打印 `Disabling.` 告警（该 `else` 分支本身不再改写 `all2all_backend`）。
+4. **追到运行时消费者**：继续搜 `enable_sp` 及各层前向，看它们读的是哪个谓词或字段，以及别处平台校验是否会二次改写配置（如重算调度在 PD 分离的 prefill 节点被告警关回，非 decode 节点直接报错，完整覆盖链见[配置系统](ascend-config-system.md#解析完还会被改写生效值不是你写的值)）。
 
 读一个函数时，还要看它的调用者。字段被读取，不等于它最终改变了张量或执行路径：有的消费者遇到某个条件就直接退出。
 
 ## 路线三：从模型里的调用追到最终实现
 
-先看标准模型的类替换：像 `Qwen3` 的解码层在构造 `input_layernorm` 时，代码里写的是上游 `RMSNorm` 类。追进 `CustomOp` 注册表（`REGISTERED_ASCEND_OPS`）与构造分派就能看到，插件在启动期已将 `RMSNorm` 映射到昇腾的 `AscendRMSNorm`，前向最终落到 NPU 归一化算子（逐级下钻见[从算子到设备](op-to-ai-core.md)）。
+先看标准模型的类替换：像 `Qwen3` 解码层构造 `input_layernorm` 时，源码字面写的是上游 `RMSNorm` 类。追进 `CustomOp` 登记表 `REGISTERED_ASCEND_OPS` 能确认该类名被映射到 `AscendRMSNorm`，再进 `CustomOp` 构造分派就能确认运行期实例化的是昇腾子类（逐级下钻见[从算子到设备](op-to-ai-core.md)）。
 
-再看异构或自注册模型的直接绑定：除了 `CustomOp` 映射，模型注册、派生类、层内私有绑定和运行时 patch 都能换掉最终实现。例如后文历史 GLM 解码层虽同样走 `CustomOp` 替换 `RMSNorm`，但它的稀疏 MLA 层直接在算子内部写死配套注意力后端，不查平台通用映射表。下一站由调用写法决定，不要机械套用「先查 patch 目录，没找到就读上游」；况且 patch 文件本身也按芯片型号或 vLLM 版本条件导入，找到文件后仍须核对导入条件是否成立（见 [Patch 机制](ascend-patch-system.md#排查时怎样确认跑的是哪一份代码)）。
+再看异构或自注册模型的直接绑定：除了 `CustomOp` 映射，模型注册、派生类、层内私有绑定和运行时 `patch` 都能换掉最终实现。例如后文历史 GLM 解码层虽用 `CustomOp` 替换 `RMSNorm`，但它的稀疏多头潜在注意力（MLA）层直接在层内绑定专用注意力后端，不走平台通用映射表。同时 `patch` 文件也常带芯片或版本导入守卫，搜到文件后还必须确认导入条件成立（见 [Patch 机制](ascend-patch-system.md#排查时怎样确认跑的是哪一份代码)）。
 
 ## 遇到异常：先划清证据的边界
 
-一条 traceback 属于哪一站、日志前缀怎样认进程，按[出问题时判断它停在哪一站](request-call-chain.md#出问题时判断它停在哪一站)去认。认完站以后，读的时候最容易越界的是下面几处。
+一条异常调用栈（traceback）属于哪一站、日志前缀怎样认进程，按[出问题时判断它停在哪一站](request-call-chain.md#出问题时判断它停在哪一站)辨认。认完站以后，读代码最容易越界的是下面几处。
 
-Python 的 traceback 从外层调用一路列到异常发生的位置。先找到最初的那个异常和它的上下文，判断它属于输入处理、调度、模型执行、通信还是设备运行时。多个进程的日志会交错在一起；之后出现的进程退出、通信中断，常常只是连带结果。
+Python 的 traceback 从外层调用一路列到抛异常的那一行。先找到首个原始异常及上下文，判断它属于输入处理、调度、模型执行、通信还是设备运行时；多进程日志交错时，后续出现的进程退出与连接断开往往只是连带结果。
 
-离异常最近的那一帧如果在 vllm-ascend 里，它是调查的入口，但单凭它不能证明根因就在这个文件；反过来，栈里一帧 vllm-ascend 都没有，也不能证明昇腾的配置、状态或设备任务与问题无关。NPU 上的任务是异步提交的，错误在哪里被看到，取决于哪里做了同步。固定图的回放路径里就有这样的同步点：满足特定分支条件的整图回放，会先等当前流上已提交的任务完成，再执行回放；采用 EAGLE（特征级投机解码草稿方法）来先草拟候选的路径，以及由模型执行对象另行安排更新与回放顺序的路径，会跳过这里的等待。精确条件见页末源码说明。此前异步提交的任务若发生错误，可能在这个同步点才被报告；跳过此处等待也不能推出整条路径没有其他同步点。所以报错的位置不一定是出错的位置。
+栈里离异常最近的一帧落在 `vllm-ascend` 里，说明它是调查入口，但单凭这一帧不能断定根因就在该文件；反过来栈里一帧 `vllm-ascend` 都没有，也不能排除昇腾配置或设备任务问题。因为 NPU 任务是异步下发的，设备报错在哪里浮出水面，取决于哪里做了流同步。例如 `ACLGraphWrapper` 的整图回放路径就有条件式同步：
+1. 当前运行模式为 `FULL` 整图；
+2. 当前并非合并整图的 EAGLE（特征级投机草稿方法）草稿模型路径（即不满足 `_EXTRA_CTX.is_draft_model and use_eagle`）；
+3. 且未开启 `enable_enpu`。
+只有这三项同时成立时，回放前才会调 `synchronize()` 等待主流此前提交的任务完成（否则跳过该处同步）。此前异步提交的算子若出错，往往到这类同步点才抛异常——因此**报错帧的位置不一定是真正出错的算子位置**。
 
 记录实际版本、完整的首个异常、触发条件和最后成功的阶段，再设计能缩小范围的复现。没有设备、只读代码，能解释断言和调用条件，但不能把一个候选原因升级成已复现的根因。
 
@@ -211,11 +225,11 @@ file: ascend-vs-upstream
 
 [R1](one-request.md#示例请求-r1-与官方双机部署) 是为了手算设的示例请求，提示词 4 个 token；它从入口走到返回，每一站的入口文件和函数已在[一条请求的代码路径](request-call-chain.md#源码位置)按阅读顺序列好。沿上面三条路线定位跨机请求的代码时，会依次遇到五个核查点：
 
-- **先定版本与目录。** 历史双机算例的控制流钉在 `vllm` `v0.23.0`（`0fc695fc`），执行侧钉在专用镜像 `db701c1f`（单文件 `models/glm5_next.py`；社区 `v0.23.0` 维护版与 `v0.26.0rc` 不含该文件，见[部署前提](glm-5-3-flash-two-node.md#部署前提)与[来源基线](../sources/glm-5-3-flash-baseline.md)）。`v0.30.0` 正式版将模型拆入 `models/glm5next/` 目录，并统一通过 `HardwareProfile` 查询芯片能力。到 `main` 分支，仓库进一步删除了 `model_runner_v1.py`，执行入口全量收口至 `worker/v2/`。
-- **路线一（跨卡数据流）。** R1 被分到 DP0 后，第 3 站由 node0 的 8 个 Worker 各拼一份一模一样的输入。因为 TP8 下它们处理同一批 4 个 token、只是各持一部分权重；逐卡拼接细节见[有多种缓存组时，一步输入怎样配齐](prepare-inputs-flow.md#放到-glm-双机r1-这一步每张卡拼出什么)。
-- **路线二（输入→派生→消费者）。** 核查序列并行等特性是否生效，不能只看启动命令有没有传 `enable_flashcomm1`，而要顺着「原始输入 → 派生与联动改写（如共享专家 DP 条件刷新 `enable_sp`）→ 下游消费者分支」逐级核实（历史双机配方的具体参数取值与 SP 假设见[双机关键参数各管哪一步](glm-5-3-flash-two-node.md#关键参数各管哪一步)，覆盖链见[昇腾配置体系](ascend-config-system.md#解析完还会被改写生效值不是你写的值)）。
+- **先定版本与目录。** 历史双机算例的控制流钉在 `vllm` `v0.23.0`（`0fc695fc`），执行侧钉在专用镜像 `db701c1f`（单文件 `models/glm5_next.py`）。社区 `v0.23.0` 维护版与 `v0.26.0rc` 不含该文件，背景见[部署前提](glm-5-3-flash-two-node.md#部署前提)与[来源基线](../sources/glm-5-3-flash-baseline.md)。到了 `v0.30.0` 正式版，模型拆入 `models/glm5next/` 目录并统一通过 `HardwareProfile` 查询芯片能力；`main` 分支则进一步删除 `model_runner_v1.py`，执行入口收口至 `worker/v2/`。
+- **路线一（跨卡数据流）。** 请求 R1 被分到数据并行组 DP0 后，第 3 站由 node0 的 8 个 Worker 各拼一份一模一样的输入。因为张量并行 TP8 下它们处理同一批 4 个 token、只是各持一部分权重；逐卡拼接细节见[有多种缓存组时，一步输入怎样配齐](prepare-inputs-flow.md#放到-glm-双机r1-这一步每张卡拼出什么)。
+- **路线二（输入→派生→消费者）。** 核查序列并行（SP）是否生效时，不能只看启动命令有没有传 `enable_flashcomm1`，而要按「原始输入 → 合并派生 → 联动刷新 → 下游消费者分支」逐级核实。例如共享专家开启 DP 分片时会连带刷新 `enable_sp`（历史双机配方的参数取值见[双机关键参数各管哪一步](glm-5-3-flash-two-node.md#关键参数各管哪一步)，完整覆盖链见[昇腾配置体系](ascend-config-system.md#解析完还会被改写生效值不是你写的值)）。
 - **路线三（层内绑定分流）。** 解码层落在 `vllm-ascend` 模型文件内，`RMSNorm` 经 `CustomOp` 注册表换成昇腾实现；但稀疏 MLA 层由层内直接绑定配套后端，不查平台通用映射表（见[六个口子](request-call-chain.md#vllm-ascend-从六个口子接进-vllm)第 3 条）。
-- **异常与跨机陪跑。** node1（DP1）即便没接到 R1，每步也要跑空批次陪着进出跨机 MoE 集合通信。集合通信要求组内全员到齐，任一卡阻塞都会拖到其他卡触发建链或执行双超时，因此先报错的卡未必是根因（日志认站见[出问题时判断它停在哪一站](request-call-chain.md#出问题时判断它停在哪一站)，HCCL 建链与执行双超时机制见[昇腾算子下发流水与运行时调优](ascend-runtime-and-tuning.md#hccl-关键运行期调优aiv-直驱-roce链路-qos-与双超时机制)）。
+- **异常与跨机陪跑。** node1（DP1）即便没接到 R1，每步也要跑空批次陪着进出跨机 MoE 集合通信。HCCL（昇腾集合通信库）要求组内全员到齐，任一参与者阻塞都可能让其余等待方出现建链或执行超时，因此首先报超时的卡只是调查入口而非必然根因（日志认站见[出问题时判断它停在哪一站](request-call-chain.md#出问题时判断它停在哪一站)，HCCL 建链与执行双超时机制见[昇腾算子下发流水与运行时调优](ascend-runtime-and-tuning.md#hccl-关键运行期调优aiv-直驱-roce链路-qos-与双超时机制)）。
 
 ## 常见误解
 
@@ -232,7 +246,9 @@ file: ascend-vs-upstream
 
 ### 怎么开
 
-安装 vllm-ascend 会登记可供 vLLM 发现的入口；入口还须被允许加载、导入并调用成功，才能在对应进程生效。[C12] `VLLM_PLUGINS` 可以过滤入口，设备是否可用还要另查运行环境，见[插件注册](platform-plugin-registration.md)。读代码要「打开」的是钉住的那几份提交：控制流读 vLLM 的 `0fc695fc`（v0.23.0），执行侧读 vllm-ascend 的 `db701c1f`。工作树检出的往往不是这份提交，所以一律按提交号读，命令见[源码位置](#源码位置)。
+安装 `vllm-ascend` 会登记可供 vLLM 发现的入口点；入口还须被允许加载、导入并调用成功，才能在对应进程生效 [C12]（`VLLM_PLUGINS` 可过滤入口，详见[插件注册](platform-plugin-registration.md)）。本地工作树检出的往往不是目标提交，因此读源码一律用固定提交号打开对应快照：
+- **标准主基线走读（第一组）**：上游控制流读 `vllm@ced6857a`，昇腾插件读 `vllm-ascend@c09d3e20`（对照最新演进读 `vllm@ba15685a` + `vllm-ascend@8d6180e2`）；
+- **历史双机绑定算例走读（第二组）**：上游控制流读 `vllm@0fc695fc`，昇腾专用镜像读 `vllm-ascend@db701c1f`（查询命令见[源码位置](#源码位置)）。
 
 ### 会报什么错
 
@@ -240,13 +256,13 @@ file: ascend-vs-upstream
 
 | 看到的 | 说明什么 | 对应 |
 |---|---|---|
-| `FlashComm1 is enabled, but the current config does not support sequence parallelism ... Disabling.` | `v0.30.0` / `main` 中 JSON 或环境变量给出了开启意图，但当前并行或模型族不满足序列并行条件，被自动关回 | 路线二的派生与消费条件 |
-| `AscendConfig.enable_flashcomm1 is set from additional_config with value ...` | 历史 `v0.23.0` / `db701c1f` 的 `_get_config_value` 路径：值来自 JSON 键 | [版本差异](#版本差异) |
-| `AscendConfig.enable_flashcomm1 falls back to environment variable VLLM_ASCEND_ENABLE_FLASHCOMM1 ...` | 历史 `v0.23.0` / `db701c1f` 路径：没写 JSON 键时回退取环境变量 | 同上 |
+| `FlashComm1 is enabled, but the current config does not support sequence parallelism ... Disabling.` | `v0.30.0` / `main` 中 JSON 或环境变量给出了开启意图，但当前并行或模型族不满足序列并行条件，打印告警（该分支不改写 `all2all_backend`）[C51] | 路线二的派生与消费条件 |
+| `AscendConfig.enable_flashcomm1 is set from additional_config with value ...` | `v0.23.0` / `v0.26.0rc` / `db701c1f` 的 `_get_config_value` 路径：值来自 JSON 键 | [版本差异](#版本差异) |
+| `AscendConfig.enable_flashcomm1 falls back to environment variable VLLM_ASCEND_ENABLE_FLASHCOMM1 ...` | `v0.23.0` / `v0.26.0rc` / `db701c1f` 路径：没写 JSON 键时回退取环境变量 | 同上 |
 | `recompute_scheduler_enable is ignored on PD-disaggregated P nodes ...` | 平台把 prefill 节点上的重算调度开关改回关闭 | 路线二的平台改写 |
 | `recompute_scheduler_enable can only be enabled on PD-disaggregated D nodes ...` | 不是 decode 节点却打开了重算调度，启动即失败 | 同上 |
-| main 上的 `FlashComm is deprecated; remove enable_flashcomm1 ...` | 这个键在 main 已弃用 | [版本差异](#版本差异) |
-| `fatal: path 'vllm_ascend/models/glm5_next.py' does not exist in 'baa023ad'` | 拿基线的路径去读别的提交；GLM 文件在 main 上挪进了 glm5next 目录 | 同上 |
+| 历史过渡快照 `baa023ad` 上的 `FlashComm is deprecated; remove enable_flashcomm1 ...` | 该过渡期快照曾短暂打出弃用提示，`v0.30.0` / `main` 已恢复作为 SP 开关消费（来源 13、51、53） | [版本差异](#版本差异) |
+| `fatal: path 'vllm_ascend/models/glm5_next.py' does not exist in 'c09d3e20'`（或历史快照 `baa023ad`） | 拿旧镜像单文件路径去读新版提交；GLM 在 `v0.30.0` / `main` 已拆入 `models/glm5next/` 目录 | 同上 |
 
 ### 开销和什么时候别开
 
@@ -258,16 +274,16 @@ file: ascend-vs-upstream
 
 ### 版本差异
 
-按知识库四版本正式钉点核对：`v0.23.0`（`2c59ff10`）、`v0.26.0rc`（`2ed6cbba`）、`v0.30.0` 主基线（`c09d3e20`）与 `main`（`8d6180e2`）；**本文 GLM-5.3-Flash 走读算例沿用例外 B 专用镜像钉点 `db701c1f`（配套 `vllm@0fc695fc`），与四版社区分支分别核对。**
+按知识库四版本正式钉点核对：`v0.23.0`（`2c59ff10` / 配套 `vllm@0fc695fc`）、`v0.26.0rc`（`2ed6cbba` / `vllm@568afb3a`）、`v0.30.0` 主基线（`c09d3e20` / `vllm@ced6857a`）与 `main`（`8d6180e2` / `vllm@ba15685a`）；**本文 GLM-5.3-Flash 走读算例沿用例外 B 专用镜像钉点 `db701c1f`（配套 `vllm@0fc695fc`），与四版社区分支分别核对。**
 
-**升级到 `v0.30.0` 与 `main` 后，读源码最先变化的是走读入口与硬件判断。** 硬件分支从旧版散落的卡型硬编码收口到 `vllm_ascend/device/hardware_profile.py` 的 `HardwareProfile` 与 `get_current_hardware_profile()`；FlashComm1 在 `v0.30.0` 与 `main` 中已移出旧合并函数，由 `derive_and_validate` 对 JSON 开关与 `VLLM_ASCEND_ENABLE_FLASHCOMM1` 取“或”（`v0.30.0` 还含 DSA-CP 自动开启），并预先从原始字典剔除以通过 `extra="forbid"` 校验；模型运行器在 `v0.30.0` 仍默认 V1（`VLLM_USE_V2_MODEL_RUNNER=1` 切到 `worker/v2/model_runner.py`），而到 `main`（`8d6180e2`）已删除 `worker/model_runner_v1.py`，`patch_use_v2_model_runner.py` 通过 `mrv2_utils.apply_v2_model_runner_config_patch()` 固定启用 `worker/v2/`，显式传 `VLLM_USE_V2_MODEL_RUNNER=0` 会直接抛错。历史 GLM 基线的完整接入对比（entry point、patch 文件数等）见 [vllm-ascend 如何接入 vLLM](vllm-ascend-overview.md#版本差异)。
+**升级到 `v0.30.0` 与 `main` 后，读源码最先变化的是走读入口与硬件判断。** 硬件分支从旧版散落的卡型硬编码收口到 `vllm_ascend/device/hardware_profile.py` 的 `HardwareProfile` 与 `get_current_hardware_profile()`；FlashComm1 在 `v0.30.0` 与 `main` 中已移出旧合并函数，由 `derive_and_validate` 对 JSON 开关与 `VLLM_ASCEND_ENABLE_FLASHCOMM1` 取“或”（`v0.30.0` 还含 DSA-CP 自动开启），未开启时将 `all2all_backend` 写为 `"flashinfer_all2allv"`、开启却不满足条件时打告警（来源 51、53），并预先从原始字典剔除以通过 `extra="forbid"` 校验（来源 52、54）；模型运行器在 `v0.23.0`–`v0.30.0` 默认 V1（均支持 `VLLM_USE_V2_MODEL_RUNNER=1` 显式切到 `worker/v2/model_runner.py`，来源 40、57），而到 `main`（`8d6180e2`）已删除 `worker/model_runner_v1.py`，由 `mrv2_utils.apply_v2_model_runner_config_patch()` 固定启用 `worker/v2/`，显式传 `VLLM_USE_V2_MODEL_RUNNER=0` 直接抛错 [C42]。历史 GLM 基线的完整接入对比见 [vllm-ascend 如何接入 vLLM](vllm-ascend-overview.md#版本差异)。
 
-| 走读核验项 | `v0.23.0`（`2c59ff10`） | `v0.26.0rc`（`2ed6cbba`） | `v0.30.0`（`c09d3e20`，主基线） | `main`（`8d6180e2`） |
+| 走读核验项 | `v0.23.0`（`2c59ff10` / `0fc695fc`） | `v0.26.0rc`（`2ed6cbba` / `568afb3a`） | `v0.30.0`（`c09d3e20` / `ced6857a`） | `main`（`8d6180e2` / `ba15685a`） |
 | --- | --- | --- | --- | --- |
-| Model Runner 走读入口 | `worker/model_runner_v1.py`（V1 为唯一主路径） | `worker/model_runner_v1.py` 为默认，并存早期 `worker/v2/` | `worker/model_runner_v1.py` 为默认；`patch_use_v2_model_runner.py#L18-L44` 按 `VLLM_USE_V2_MODEL_RUNNER` 切 `worker/v2/model_runner.py#L135` | 移除 `model_runner_v1.py`，全量收口至 `worker/v2/model_runner.py#L144`；`patch_use_v2_model_runner.py#L1-L7` + `mrv2_utils.py` 锁定 V2，设 `=0` 直接报错 |
+| Model Runner 走读入口 | 默认 `worker/model_runner_v1.py`；已有按 `VLLM_USE_V2_MODEL_RUNNER` 显式选择的早期 `worker/v2/`（来源 57） | 默认 `worker/model_runner_v1.py`，并存早期 `worker/v2/` | 默认 `worker/model_runner_v1.py`（语法掩码仍走 CPU FP32 往返，来源 55）；`patch_use_v2_model_runner.py#L18-L44` 按环境切 `worker/v2/model_runner.py#L135` | 移除 `model_runner_v1.py`，全量收口至 `worker/v2/model_runner.py#L144`（语法掩码由 `structured_outputs_worker` 设备侧原地处理 [C56]）；设 `=0` 直接报错 |
 | 硬件能力与分支判断 | 按芯片型号直接判断（无 `HardwareProfile`） | 沿用芯片型号分支 | 引入 `device/hardware_profile.py#L218-L401`（`HardwareProfile` 能力位与模式表统一分派） | 延续并扩展 `device/hardware_profile.py#L272-L519` |
-| GLM-5.3-Flash 模型代码落点 | 维护分支无此模型（绑定算例在镜像 `db701c1f` 的 `models/glm5_next.py` `AscendGlm5NextDecoderLayer` [C16]） | 维护分支无此模型 | 迁入 `models/glm5next/model.py#L267`（类 `Glm5NextDecoderLayer`） | 延续 `models/glm5next/model.py#L295`（类 `Glm5NextDecoderLayer`） |
-| FlashComm1 字段合并（路线二） | `AscendConfig._get_config_value`：JSON 键存在即优先，显式 `false` 覆盖环境 | 与 `v0.23.0` 相同 | `ascend_config.py#L746-L760` 在 `derive_and_validate` 中与环境取“或”（DSA-CP 自动开启），构造前剔除键（`#L1861`） | `ascend_config.py#L844-L855` 延续“或”逻辑与构造前剔除（`#L1984`），并衔接 `use_sequence_parallel_moe` 校验 |
+| GLM-5.3-Flash 模型代码落点 | 维护分支无此模型（绑定算例在镜像 `db701c1f` 的 `models/glm5_next.py` `AscendGlm5NextDecoderLayer`，来源 16） | 维护分支无此模型 | 迁入 `models/glm5next/model.py#L267`（类 `Glm5NextDecoderLayer`） | 延续 `models/glm5next/model.py#L295`（类 `Glm5NextDecoderLayer`） |
+| FlashComm1 字段合并（路线二） | `AscendConfig._get_config_value`：JSON 键存在即优先，显式 `false` 覆盖环境 [C30] | 与 `v0.23.0` 相同（来源 31） | `ascend_config.py#L746-L779` 在 `derive_and_validate` 中与环境取“或”（DSA-CP 自动开启），构造前剔除键（`#L1859-L1862`，来源 51–52） | `ascend_config.py#L844-L871` 延续“或”逻辑、后端改写/告警与构造前剔除（`#L1982-L1985`，来源 53–54） |
 | 标准 RMSNorm 登记（路线三） | `REGISTERED_ASCEND_OPS` 映射 `RMSNorm -> AscendRMSNorm` | 与 `v0.23.0` 相同 | `utils.py#L866-L952` 延续主表映射，并按硬件能力覆盖 310P 等兼容实现 | `utils.py#L893-L979` 延续同类主表登记与覆盖机制 |
 
 上表只比较走读主线涉及的入口、配置合并与标准算子登记，不表示所有配置或算子在各版都相同。`v0.23.0` 与 `v0.26.0rc` 的合并与登记入口见来源 30–34、36–37；历史 `baa023ad` 过渡期曾经历 `enable_flashcomm1` 弃用告警与迁移（来源 13–17），现已由 `v0.30.0` 与 `main` 的 `derive_and_validate` 路径取代。模型目录的完整版本差异统一见[目录地图](vllm-ascend-repo-map.md#版本差异)。
@@ -286,12 +302,17 @@ file: ascend-vs-upstream
 以下命令在 vllm-ascend 仓库里运行。已检出目标版本的工作树可以直接用 rg 搜文本；工作树不是目标版本时，改用固定提交查询，避免混进另一分支的结果：
 
 ```sh
+# 第一组：v0.30.0 与 main 标准走读查询
 git grep -n enable_flashcomm1 c09d3e20 -- vllm_ascend
 git show c09d3e20:vllm_ascend/device/hardware_profile.py
 git diff c09d3e20 8d6180e2 -- vllm_ascend/patch/platform/patch_use_v2_model_runner.py
+
+# 第二组：历史 GLM 双机镜像钉点（db701c1f）走读查询
+git show db701c1f:vllm_ascend/models/glm5_next.py
+git show db701c1f:vllm_ascend/worker/model_runner_v1.py
 ```
 
-- `v0.30.0` 与 `main` 新增走读入口：`HardwareProfile` 见 `vllm-ascend@c09d3e20:vllm_ascend/device/hardware_profile.py#L218-L401` 与 `vllm-ascend@8d6180e2:vllm_ascend/device/hardware_profile.py#L272-L519`；V2 Runner 入口与强制切换见 `vllm-ascend@c09d3e20:vllm_ascend/patch/platform/patch_use_v2_model_runner.py#L18-L44`、`vllm-ascend@c09d3e20:vllm_ascend/worker/v2/model_runner.py#L135-L180`、`vllm-ascend@8d6180e2:vllm_ascend/patch/platform/patch_use_v2_model_runner.py#L1-L7`、`vllm-ascend@8d6180e2:vllm_ascend/mrv2_utils.py#L1-L89` 及 `vllm-ascend@8d6180e2:vllm_ascend/worker/v2/model_runner.py#L144-L190`；两版 FlashComm1 与 `REGISTERED_ASCEND_OPS` 核验见来源 45–50。
+- `v0.30.0` 与 `main` 完整走读入口：`HardwareProfile` 见来源 38–39；V2 Runner 入口与强制切换见来源 40–44（`v0.23.0` 早期 V2 环境变量补丁见来源 57）；两版 FlashComm1 的输入合并、后端改写、告警与构造前剔除见来源 45–46、51–54；`REGISTERED_ASCEND_OPS` 见来源 49–50；`v0.30.0` MRV1 与 `main` MRV2 语法掩码处理对照见来源 55–56。
 
 阅读固定 db701c1f 实现时，以下条件决定同一个名字是否真的触发所述行为：
 

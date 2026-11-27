@@ -152,6 +152,13 @@ sources:
   - 'vllm-ascend@8d6180e2:vllm_ascend/patch/worker/__init__.py#L18-L75'
   - 'vllm-ascend@8d6180e2:vllm_ascend/patch/platform/patch_use_v2_model_runner.py#L1-L7'
   - 'vllm-ascend@8d6180e2:vllm_ascend/mrv2_utils.py#L29-L65'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/patch/platform/__init__.py#L55-L60'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/patch/platform/patch_glm5next_config.py#L18-L34'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/patch/platform/patch_engine_core.py#L45-L56'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/__init__.py#L55-L109'
+  - 'vllm-ascend@8d6180e2:vllm_ascend/patch/worker/__init__.py#L72-L92'
+  - 'vllm-ascend@8d6180e2:vllm_ascend/patch/platform/patch_balance_schedule.py#L83-L165'
+  - 'vllm-ascend@8d6180e2:vllm_ascend/patch/platform/patch_balance_schedule.py#L922-L928'
 verified:
   - releases/v0.23.0
   - releases/v0.26.0rc
@@ -188,7 +195,7 @@ rawSources:
 
 先看 Python 怎样找到一个函数。一个模块（`.py` 文件导入后的对象）内部维护一张「名字 → 对象」的表；代码执行 `模块.名字` 时，每次都会现场查表。在程序启动后把表里某个名字改指向另一个函数或类，就叫 **monkey patch**——它只改当前进程内存里的表，磁盘上的上游源码一字未动。
 
-就像在不拆改原装石砌火车站的前提下，在关键道岔口挂上黄铜扳道器，把列车平滑切入昇腾转盘与高速弯轨：
+这就像在不拆改原有车站建筑的前提下，在道岔口挂一把扳道器：只需一次改绑符号，后续按名查表的列车就会切入昇腾轨道：
 
 ```wiki-diagram
 file: ascend-patch-system-plate-rail-switch
@@ -200,18 +207,18 @@ file: ascend-patch-system-plate-rail-switch
 file: patch-binding
 ```
 
-在 `v0.30.0` 主基线下，补丁按注入时机与进程落点分为两组（图左），并须提防 `from ... import ...` 副本滞留（图右）：
+在 `v0.30.0` 主基线下，补丁按注入时机与进程落点分为两组（图左），并须提防 `from ... import ...` 引用副本滞留（图右）：
 
-- **① global patch（`patch/platform`）**：在前端和 EngineCore 较早阶段生效，替换配置校验、KV 分组、调度器与引擎入口。平台插件 `register()` 本身只返回类路径，真正改名发生在后续准备钩子或通用插件调用里。例如 `Scheduler` 被改指向 `BalanceScheduler`；均衡开关关闭时，它的 `schedule` 直接转调父类，调度主体仍沿用上游。
-- **② worker patch（`patch/worker`）**：每个 Worker 实例化时在构造开头导入，替换通信组类、权重后处理、图尺寸判断与采样函数。例如 `GroupCoordinator` 被换成补上 `all_to_all`（每张卡向其余各卡发送各自独立分片的集合通信，见 [All-to-All](collective-communication.md#all-to-all)）的 `GroupCoordinatorPatch`。
+- **① global patch（`patch/platform`）**：在前端与 EngineCore（引擎核心）较早阶段生效，替换配置校验、键值缓存（KV）分组、调度器与引擎入口。例如把上游调度器 `Scheduler` 改指向均衡调度器 `BalanceScheduler`；均衡开关关闭时，它的 `schedule` 首行直接转调父类，排程主体仍走上游。
+- **② worker patch（`patch/worker`）**：每个 Worker（卡上执行者）实例化时在构造函数开头导入，替换通信组类、权重后处理、图尺寸判断与采样函数。例如把上游通信组类 `GroupCoordinator` 换成补上 `all_to_all`（全对全分片交换，见 [All-to-All](collective-communication.md#all-to-all)）的 `GroupCoordinatorPatch`（图中简记为 `GroupCoordPatch`）。
 
 模块符号表按进程隔离，前端后续改名不会自动同步到 EngineCore 或 Worker。`spawn` 启动的新解释器会重新加载补丁，`fork` 仅继承分叉瞬间的绑定与导入缓存（父子起初共享原物理页，写入时才按页复制，见[宿主机内存底座与静态大页](host-memory-and-hugepages.md)）；排查时须逐进程核对，入口传播见[引擎有哪几个进程](engine-processes.md#补丁和配置为什么要每个进程各做一遍)。
 
 ## 为什么非打 patch 不可，代价在哪
 
-vLLM 给硬件厂商留了三类正式扩展点：平台插件接管设备探测、Worker 选择与注意力后端；`CustomOp`（自定义算子注册机制，见[自定义模型与算子](dev-new-model-and-custom-op.md)）允许插件按同名算子登记昇腾实现；模型注册表则将模型架构名映射到昇腾模型类。插件的发现、过滤与激活流程见[平台注册](platform-plugin-registration.md#发现过滤激活)。
+vLLM 留了三类正式扩展口：平台插件接管硬件探测与后端选择；自定义算子机制 `CustomOp`（见[自定义模型与算子](dev-new-model-and-custom-op.md)）允许按同名算子挂接昇腾实现；模型注册表把架构名映射到昇腾模型类（发现与激活见[平台注册](platform-plugin-registration.md#发现过滤激活)）。
 
-当上游尚未开放正式扩展点，或某个标准流程需要拦截内部工厂函数与配置校验时，`vllm-ascend` 只能借助 patch 直接替换符号或向内部登记表追加条目。以 `v0.30.0` 上运行常见模型（如 `Qwen3-8B` / `Qwen3-30B-A3B`）为例，四类接入机制分工如下：
+当上游尚未留出扩展口、却需要拦截内部工厂函数或扩展配置识别时，`vllm-ascend` 就通过 patch 介入。以 `v0.30.0` 运行常见模型（如 `Qwen3-8B` / `Qwen3-30B-A3B`）为例，四类机制分工如下：
 
 | 机制 | 上游是否留口子 | 典型用途 |
 |---|---|---|
@@ -220,16 +227,16 @@ vLLM 给硬件厂商留了三类正式扩展点：平台插件接管设备探测
 | 模型注册 | 留了（模型注册表） | 将模型架构名映射到昇腾模型类 |
 | patch | 没留（改上游模块符号或向内部表塞条目） | KV 分组与协调器、调度器入口、通信组类、特定模型配置转换 |
 
-patch 的动作主要有两种：多数是**改指向**（替换函数、类或方法），少数是**塞条目**（向 `transformers` 配置类型表或 vLLM 架构转换器表追加新条目），都在模块导入时执行。`CustomOp` 登记与模型注册分别发生在 Worker 构造和通用插件入口，属于正式扩展而非 patch。
+patch 的动作分两类：多数是**改指向**（替换函数、类或方法），少数是**塞条目**（向 Hugging Face `transformers` 配置类型表或 vLLM 架构转换器表追加新模型类型），都在模块导入时执行。`CustomOp` 登记与模型注册分别发生在 Worker 构造和通用插件入口，属于正式扩展而非 patch。
 
 「只改一个进程里的一个名字」会带来四项工程代价：
 
 1. **进程隔离**：前端、EngineCore 与 Worker 各自的绑定须分别确认；`fork` 仅继承分叉前状态，`spawn` 从头加载，前端生效不等于 Worker 生效。
-2. **`from-import` 副本滞留**：只改原模块表里的名字，不会更新早先通过 `from ... import ...` 复制走的引用，也不会改变已定义子类的父类。例如上游 EngineCore 提前导入了块大小计算函数，因此 `patch_kv_cache_utils` 必须在末尾同步覆写 EngineCore 模块里的那份副本；权重后处理补丁也同样双处改名。
+2. **`from-import` 副本滞留**：只改原模块表里的名字，不会更新早先通过 `from ... import ...` 复制走的引用，也不会改变已定义子类的父类。例如上游 EngineCore 提前导入了块长计算函数，因此 `patch_kv_cache_utils` 必须在末尾同步覆写 EngineCore 模块里的那份副本；权重后处理补丁也同样双处改名。
 3. **强绑定上游版本**：patch 依赖上游的函数名、签名与对象结构；一旦上游重构，旧 patch 要么改了没人调的名字，要么导入即报错。为此入口文件会按硬件能力表与版本条件筛选导入项。
-4. **调用栈隐藏赋值现场**：`traceback` 只展示报错时的函数位置，不记录此前何时改过名。排查时先定位进程内执行帧。追调用方保存的引用（区分 `模块.名字` 现查还是 `from-import` 早先复制的副本）。搜不到补丁时，再查模型注册表、派生类、`CustomOp` 或 origin 原模块绑定，完整路线见[怎么读这个仓库](reading-vllm-ascend.md)。
+4. **调用栈隐藏赋值现场**：报错调用栈（`traceback`）只展示出错那一刻的函数位置，不记录此前何时改过名。排查时先认出进程，再追调用方手里的引用是现查模块表还是早先复制的副本；搜不到补丁时继续核查模型注册表、子类继承与 `CustomOp`，完整路线见[怎么读这个仓库](reading-vllm-ascend.md)。
 
-`vllm-ascend` 官方设计文档对 patch 的态度很明确：它只是临时方案，长期目标是把改动合入上游。文档定下三条原则——能不打就不打（Less is more）、新增必写移除计划、随时欢迎清理；并要求每条补丁登记 **Why / How / Related PR / Future Plan** 四项。因此评估补丁健康度，不能只数文件个数，要连着上游关联与移除计划一起看。
+`vllm-ascend` 官方设计文档将 patch 定位于临时过渡方案，长期目标是合入上游代码合入请求（PR）：遵循能不打就不打（Less is more）、新增必写移除计划、随时清理三条原则，要求每条补丁注明 **Why / How / Related PR / Future Plan**。评估补丁健康度时，应结合上游关联与移除条件，而非单数文件个数。
 
 ## 两类 patch 各在什么时候、哪个进程里生效
 
@@ -243,22 +250,20 @@ file: ascend-patch-system-fig-lifecycle
 
 | 入口 | 所在进程 | 执行时机与主要替换 |
 |---|---|---|
-| **平台准备钩子** `NPUPlatform.pre_register_and_update` | API server、`--headless` 启动进程、离线脚本 | 解析 CLI 参数与建配置前首行调 `adapt_patch(is_global_patch=True)`；覆盖配置校验、KV 分组、调度与引擎入口 |
-| **三个通用插件入口**（连接器、加载器、采集） | API server、每个 EngineCore、每个 Worker | 各进程初始化加载通用插件时先调 `_ensure_global_patch()`（模型入口不调，见[平台注册页](platform-plugin-registration.md#三个通用入口先补一次全局补丁)），让不经过 CLI 解析的 EngineCore 也能在建调度器前打上 global patch |
-| **Worker 构造开头** `NPUWorker.__init__` | 每个 Worker 进程（`uni` 时落 EngineCore 内） | 检查编译告警后立刻调 `adapt_patch()`，随后登记 `CustomOp`、初始化 `AscendConfig` 并调基类，确保后续建通信域直接拿到补丁版 `GroupCoordinator` |
-| **按需延迟入口**（目录外） | 配置校验进程 / Worker `model_runner` | `profiling_chunk` 在确认开关开启时导入；`EAGLE-3 + PP > 1` 补丁在加载草稿模型时调用 |
+| **平台准备钩子** `NPUPlatform.pre_register_and_update` | API server（网络前端）、`--headless` 无前端启动进程、离线脚本 | 解析命令行（CLI）参数与建配置前首行调 `adapt_patch(is_global_patch=True)`；覆盖配置校验、KV 分组、调度与引擎入口 |
+| **三个通用插件入口**（连接器、加载器、采集） | API server、每个 EngineCore、每个 Worker | 各进程加载通用插件时依次触发，首行调 `_ensure_global_patch()`（模型入口不调，见[平台注册页](platform-plugin-registration.md#三个通用入口先补一次全局补丁)），补齐不经过 CLI 解析的 EngineCore 全局补丁 |
+| **Worker 构造开头** `NPUWorker.__init__` | 每个 Worker 进程（`uni` 时落 EngineCore 内） | 检查编译告警后立刻调 `adapt_patch()`，随后登记 `CustomOp`、初始化 `AscendConfig`（昇腾配置缓存）并调基类 |
+| **按需延迟入口**（目录外） | 配置校验进程、EngineCore 子进程入口、Worker `model_runner` | `profiling_chunk`（预填充分块探针）在平台校验及 `v0.30.0` `patch_engine_core` 子进程入口按开关安装；`EAGLE-3` 草稿头叠加流水线并行（`PP > 1`）补丁在加载草稿时调用 |
 
-`v0.30.0` 下 `patch/platform` 有 32 个 `patch_*.py`（按 `HardwareProfile` 能力表门控），`patch/worker` 有 19 个加 `patch_v2/` 14 个；`main` 退役 `patch_v2/` 并扁平合入为 30 个。`fork` / `spawn` 的跨进程传播及动态 EPLB 为何必须靠环境变量在 global patch 阶段换执行器，见[引擎有哪几个进程](engine-processes.md#补丁和配置为什么要每个进程各做一遍)与[进程怎么摆直接决定要打哪些补丁](engine-processes.md#进程怎么摆直接决定要打哪些补丁)。
+目录规模按代际演进：`v0.30.0` 下 `patch/platform` 有 32 个 `patch_*.py`（按硬件画像 `HardwareProfile` 能力表门控），`patch/worker` 有 19 个加第二代运行器子目录 `patch_v2/` 14 个；`main` 退役 `patch_v2/` 并合并为 30 个。跨进程传播与动态专家负载均衡（EPLB）为何必须在 global patch 阶段改执行器，见[引擎有哪几个进程](engine-processes.md#补丁和配置为什么要每个进程各做一遍)与[进程怎么摆直接决定要打哪些补丁](engine-processes.md#进程怎么摆直接决定要打哪些补丁)。
 
 ## 同一个进程里，global patch 为什么只打一遍
 
-新 API server 解释器启用全部通用插件时，三个通用入口会连续三次调用 `_ensure_global_patch`，随后的平台准备钩子又直接调 `adapt_patch`。如上图下半所示，链路靠三层进程内护栏去重：
+新解释器启用通用插件时，连接器、加载器与采集三个入口会被顺序调用，每个入口都先调 `_ensure_global_patch()`，随后的平台准备钩子又直接调 `adapt_patch`。如上图下半所示，链路靠三层进程内护栏去重：
 
-1. **vLLM 插件加载器标记（`plugins_loaded`）**：**调用前置真**，再执行入口；若中途抛错，后续同进程调用直接返回且不重试（边界见[平台注册](platform-plugin-registration.md#发现过滤激活)）。
-2. **`_ensure_global_patch` 模块标记（`_GLOBAL_PATCH_APPLIED`）**：**成功返回后置真**，拦住其余通用入口；若中途抛错，此前已完成的部分模块赋值仍留在内存中。
-3. **Python 模块导入缓存（`sys.modules`）**：导入成功后后续 `import` 直接复用缓存。平台准备钩子绕过第 2 层，正是靠这一层和 `worker patch` 一样避免重跑（显式 `reload` 或直调安装函数另算）。
-
-正常启用通用插件时，首次替换多由通用入口完成，后到的平台钩子直接命中导入缓存；若插件被过滤，平台钩子成为首次触发点。
+1. **vLLM 插件加载器标记（`plugins_loaded`）**：**调用前置真**，再顺序执行已放行的通用入口；若中途抛错，后续同进程调用直接返回且不重试（见[平台注册](platform-plugin-registration.md#发现过滤激活)）。
+2. **`_ensure_global_patch` 模块标记（`_GLOBAL_PATCH_APPLIED`）**：首个执行的通用入口**成功打完补丁后置真**，后两个通用入口进门即返回；若白名单只滤掉了其中一个通用入口，剩下的两个仍会正常装上全局补丁。
+3. **Python 模块导入缓存（`sys.modules`）**：导入成功后后续 `import` 直接复用缓存。平台准备钩子不经过 `_ensure_global_patch`，靠这一层与 `worker patch` 一样避免重跑（全部三个通用入口都被滤掉时，平台准备钩子成为首次触发点）。
 
 **入口去重不等于补丁本身幂等。** 许多补丁采用「先保存原函数 → 再改写符号 → 非目标场景回落原函数」的包装写法（例如 KV 协调器工厂补丁）。若强行在同进程重跑第二遍，存下的「原函数」会变成昇腾版本自己，兜底回落将陷入自调用。为此部分补丁另加防重入保护：PP+MTP 用模块级标记，Worker 通信补丁给包装函数打记号，投机解码配置补丁先确认 `glm5_next_mtp` 不在类型表中再追加。
 
@@ -266,24 +271,24 @@ file: ascend-patch-system-fig-lifecycle
 
 ## 补丁已导入，为什么请求仍可能走原路径
 
-目录里有 `patch_*.py` 文件，绝不等于线上请求真的执行了昇腾替换逻辑——从文件到真正生效，必须连续闯过**「① 入口导入 → ② 符号替换 → ③ 路径调用且未回退」**三道判据。下面以历史双机快照（例外 B，`vLLM 0.23.0 + vllm-ascend@db701c1f`，固定历史前提：`mamba_cache_mode="none"`、`PP=1`、未开动态 EPLB 与 V2 runner、`spawn` 且 Triton 可用，前提见[双机部署前提](glm-5-3-flash-two-node.md#部署前提)）核对这四层漏斗。
+目录里有 `patch_*.py` 文件，绝不等于线上请求真的执行了昇腾替换逻辑——与前面的四层漏斗图一致，必须连续走通**「① 文件存在 → ② 入口导入 → ③ 符号替换 → ④ 路径调用且未回退」**四关。下面套入历史 **GLM-5.3-Flash** 双机快照（例外 B：`vLLM 0.23.0 + vllm-ascend@db701c1f`，固定前提见[双机部署前提](glm-5-3-flash-two-node.md#部署前提)：线性状态缓存模式 `mamba_cache_mode="none"`、单流水线段 `PP=1`、未开动态 EPLB 与 V2 runner、`spawn` 启动且 Triton 编译器可用）逐关核对。
 
-按核心角色计，共 **`1 + 2 + 16 = 19` 个进程入口**加载 global patch（1 前端 + 2 EngineCore + 16 Worker；账外的 node1 `--headless` 启动器进程在解析 CLI 时另行加载一次，辅助进程不计入），16 个 Worker 构造时各触发一次 `patch/worker`。三个目录的文件数、直接导入数与门控/延迟项逐一对账如下：
+按核心角色计，共 **`1 + 2 + 16 = 19` 个进程入口**加载 global patch（1 前端 + 2 EngineCore + 16 Worker；`node1` 的 `--headless` 启动器在解析 CLI 时另行加载一次，辅助进程不计入），16 个 Worker 构造时各触发一次 `patch/worker`：
 
-| 目录（`db701c1f`） | 目录文件数 | 入口直接导入 | 未在入口直接导入的条目（逐项对账） |
+| 目录（`db701c1f`） | ① 文件数 | ② 直接导入 | 未在入口直接导入的条目（直接导入口径） |
 |---|---|---|---|
-| `patch/platform` | 28 | **23** | 共 **5** 项：1 个 310P 块长（`mamba_config_310`）、1 个 EPLB 环境门控执行器（`multiproc_executor`）、2 个非 `0.23.0` 分支（`fused_moe`、`dp_device_ids`）、1 个由 `platform.py` 按开关延迟导入的 `profiling_chunk` |
-| `patch/worker` | 24 | **19**（可选 **+1**） | 可选 `patch_npugraph_ex_triton` 捕获 `ImportError`；其余 **4** 项：1 个 310P（`idex_310`）、1 个非 `0.23.0` `fused_moe`、1 个 V2 专家捕获（`routed_experts_capture`）、1 个由 `model_runner_v1` 加载草稿时按需调用的 `eagle3_pp_aux` |
-| `patch/worker/patch_v2` | 7 | **1** | 仅导入复用 global 同名判定的 `patch_use_v2_model_runner`；其余 **6** 项因 `0.23.0` 将 V2 兼容标记置假而跳过 |
+| `patch/platform` | 28 | **23** | $28 - 5 = 23$：跳过 310P 块长（`mamba_config_310`）、EPLB 环境门控执行器（`multiproc_executor`）、2 个非 `0.23.0` 分支（`fused_moe`、`dp_device_ids`），以及由 `platform.py` 延迟导入的 `profiling_chunk` |
+| `patch/worker` | 24 | **19**（可选 **+1**） | $24 - 4 - 1 = 19$：可选 `patch_npugraph_ex_triton` 捕获导入异常；跳过 310P（`idex_310`）、非 `0.23.0` `fused_moe`、V2 专家捕获，以及草稿加载按需调用的 `eagle3_pp_aux` |
+| `patch/worker/patch_v2` | 7 | **1** | $7 - 6 = 1$：仅导入复用全局开关判定的 `patch_use_v2_model_runner`；其余 6 项因该快照将 V2 兼容标记置假而跳过（仅说明未导入，不代表强开 V2 后其余功能完备） |
 
-即使跨过了第①道「入口导入」，第②道「替换方式」和第③道「调用与早退条件」仍会把已导入的补丁分流成截然不同的终态（该历史部署中 GLM 配置注册、MTP 类型转换、640/133120 块长推导与 MLA 权重后处理等专属启动替换已归入[双机启动时发生了什么](glm-5-3-flash-two-node.md#启动时发生了什么)与[第 2 站调度](one-request.md#第-2-站-调度4-个-token-的预算和-15-个块号)，KDA 算子走 `CustomOp` 见[线性注意力](linear-attention.md)）：
+跨过第②关「入口导入」之后，第③关「替换方式」与第④关「触发条件」还会把已导入的补丁分流成四种结果（该历史部署中 GLM 配置注册、多词元预测草稿头 MTP 转换、640 块长推导与多头潜在注意力 MLA 权重后处理已归入[双机启动时发生了什么](glm-5-3-flash-two-node.md#启动时发生了什么)与[第 2 站调度](one-request.md#第-2-站-调度4-个-token-的预算和-15-个块号)，线性注意力 KDA 走 `CustomOp` 见[线性注意力](linear-attention.md)）：
 
-| 三道判据下的典型分流 | 代表补丁 | 为什么导入后表现不同 |
-|---|---|---|
-| **导入 + 双处替换 + 实际调用** | `kv_cache_utils`、`process_weights_after_loading`、`distributed`、`qwen3_next_mtp`、`cudagraph` | 同步覆写原模块与 `EngineCore` 等 `from-import` 副本；新建 HCCL 组提供 `all_to_all`；`bind_kv_cache` 虽带 Qwen 文件名，其他多注意力层模型同样经过；修正 `FULL` 图均匀 decode 判定 |
-| **已替换符号，但开关关闭即回退原实现** | `balance_schedule`、`kv_cache_coordinator` | `Scheduler` 与引擎入口虽换成 `BalanceScheduler`（`AsyncScheduler` 的父类取决于首次导入早晚，实机须核 MRO），但均衡开关关闭时首行直调原实现（开启机制见 [Balance Scheduling](balance-scheduling.md)，维护分支 `kv_producer` 差异见[版本差异](#版本差异)）；非 DSV4 且关前缀缓存时协调器回落上游 |
-| **已替换符号，但上游调用点不触发或被子类绕过** | `glm5_next_mamba_scheduler`、`rejection_sampler`、`patch_triton` / 上游 GDN 补丁 | 对齐切分仅在 `align` 模式被调度器调用；上游拒绝采样三函数虽被换掉，`AscendRejectionSampler.forward` 却直调自有实现不经过它们；自定义 KDA 直走自有算子，不经上游 GDN 补丁 |
-| **按运行内容、功能开关或硬件条件分流** | API 输出 3 项补丁、工具解析/睡眠/[RL 同步](vllm-ascend-for-rl.md#训练端和推理端怎样交接显存与权重)、`torch.accelerator` / MLA 占位 / 310P / `PP > 1` | API 侧剔除空 `tool_calls` 或仅在单 choice + 非空工具参数时流式拆块；`torch.accelerator` 4 个显存 API 重定向至 `torch.npu`；`patch/platform/patch_distributed` 仅 310P 替换（A2 无操作），`patch_pp_mtp` 在单流水线段下直回原方法 |
+| 分流类型 | 代表补丁 | 触发条件 | 调用后结果 |
+|---|---|---|---|
+| **双处替换且实际命中** | `kv_cache_utils`、`process_weights_after_loading`、`distributed`、`qwen3_next_mtp`、`cudagraph` | 常规前向、HCCL 建组、多注意力层 KV 绑定（`bind_kv_cache`）与整图（`FULL`）均匀解码判定 | 连同 EngineCore 等 `from-import` 副本一并覆写，请求真实走昇腾实现 |
+| **开关关闭即回退原版** | `balance_schedule`、`kv_cache_coordinator` | 均衡调度关闭（`AsyncScheduler` 异步调度父类取决于导入先后，实机须查方法解析顺序 MRO）；非 DeepSeek V4 且关闭前缀缓存 | 进门判断开关为假后首行直调上游原实现（见 [Balance Scheduling](balance-scheduling.md)，`kv_producer` 预填充节点差异见[版本差异](#版本差异)） |
+| **调用点不触发或被子类绕过** | `glm5_next_mamba_scheduler`、`rejection_sampler`、`patch_triton` | `mamba_cache_mode="none"`；投机拒绝采样走 `AscendRejectionSampler`；KDA 直走自有算子 | 上游符号虽被换掉，但调度器不调对齐切分、子类不调那三个上游采样函数、KDA 不经门控增量网（GDN）补丁 |
+| **按输出内容或芯片分流** | API 输出 3 项补丁、[RL 权重同步](vllm-ascend-for-rl.md#训练端和推理端怎样交接显存与权重)、`torch.accelerator`、`patch_pp_mtp` | 单候选非空工具调用、`torch.accelerator` 显存查询、310P 卡或 `PP > 1` | API 侧仅在命中工具参数时拆块；`patch/platform/patch_distributed` 在 A2 上无操作，`patch_pp_mtp` 在 `PP=1` 时直接返回原方法 |
 
 ## 排查时，怎样确认跑的是哪一份代码
 
@@ -293,19 +298,19 @@ file: ascend-patch-system-fig-lifecycle
 2. **再看调用方怎样拿到这个实现。** 按「模块.名字」现查的，看当前绑定；from-import 复制走的，看那一份有没有一起改；注册表、派生类和 CustomOp 则沿登记与继承继续追。同样需要检查 patch 是否改动了这些入口，不能预先划成互不相干的路径。
 3. **最后核安装与执行条件。** 搜到名字后，检查入口是否导入、内部是否替换、后来是否再被覆盖，以及调用时是否回退原实现。搜不到只是下一步调查的起点，不能以文本缺失证明行为一定是上游原样。
 
-运行时先沿 traceback 找实际执行帧，再查看该进程里的绑定、方法 MRO 与函数代码位置。补丁定义的包装函数可能出现在 patch 目录，也可能直接指向其他昇腾模块的函数。`__module__` 是线索，不能单独定论：本页的流式 chat 包装就把它写回上游模块名。对 Python 函数可合看 `__code__.co_filename`、包装链与实际调用帧；[调用链页](request-call-chain.md#出问题时判断它停在哪一站)说明怎样把它们映射回请求阶段。
+运行时先沿 traceback 找实际执行帧，再查看该进程里的绑定、方法解析顺序（MRO）与函数代码位置。Python 函数的内省属性（如模块名 `__module__` 与源文件路径 `__code__.co_filename`）要合起来看：流式聊天包装函数会把 `__module__` 改写回上游模块名，单看 `__module__` 容易误判；[调用链页](request-call-chain.md#出问题时判断它停在哪一站)说明怎样把执行帧映射回请求阶段。
 
 ## 常见误解
 
 - **「patch 目录里的文件都生效了」**——两个入口按条件直接导入，别处还可以按需调用。固定假设下 platform 的 28 个文件直接导入 23 个，worker 的 24 个直接导入 19 个，另有一个可选成功导入；还要再查内部替换和执行条件。
-- **「导入了，请求就一定走新实现」**——不一定。对齐切分的 patch 因为缓存模式是 none 根本不被调用；BalanceScheduler 的开关关着，schedule 第一行就交回上游；拒绝采样的 patch 换了上游模块里的函数，GLM 走的昇腾子类却不调它们。
+- **「导入了，请求就一定走新实现」**——不一定。例如 `mamba_cache_mode="none"` 时对齐切分不被调用，均衡调度关闭时首行直调父类，拒绝采样子类也绕开了被换掉的上游函数。
 - **「global patch 和 worker patch 改的是不同种类的东西」**——区别在时机和进程，不在对象种类。两个目录都有同名的 patch_distributed 和 patch_fused_moe 文件，改的东西各不相同。
 - **「_ensure_global_patch 保证全局只打一次」**——它只管同一个进程，标记是进程里的一个变量，每个进程各有一份；而且平台准备钩子不经过它，那一路不重打靠的是 Python 的导入缓存。
 
-- **「patch 只在两个时间点发生」**——两个目录是主要的两个时机，不是全部：profiling 分块的 patch 在检查配置时按开关导入，EAGLE-3 加流水线并行的 patch 由 model runner 在加载草稿模型时调用。
+- **「patch 只在两个时间点发生」**——两个目录只是主入口。`profiling_chunk` 在平台校验与 `v0.30.0` EngineCore 子进程入口按开关安装，`EAGLE-3 + PP > 1` 补丁则在加载草稿模型时按需调用。
 - **「改了模块里的名字，所有调用都跟着变」**——早先用 from-import 复制走的引用、早先定义好的子类的父类，都不跟着变；所以有的 patch 要同时改好几个模块里的同名引用。
 - **「补丁越多，说明代码越差」**——规范要求每条登记上游关联和移除计划，例如图尺寸判断条目写明计划在上游合入关联修复后移除。它说明该快照的维护计划，不证明关联 PR 的当前状态；判断应结合具体作用与移除条件，而非只看数量。
-- **「官方设计文档说 EngineCore 进程默认打不了 patch」**——设计文档的限制一节确实这么写，但固定版本的代码已经靠三个通用插件入口在 EngineCore 进程里打上 global patch，第 2 站的调度器替换就是这样生效的；以代码为准。
+- **「官方设计文档说 EngineCore 进程默认打不了 patch」**——早期设计文档的限制一节确实这么写，但实际代码已通过通用插件入口（及 `patch_engine_core`）在 EngineCore 进程装上全局补丁，应以源码为准。
 
 ## 对照源码
 
@@ -344,16 +349,16 @@ patch 没有统一的总开关；下面列的是本页主要入口和消费者�
 
 | 核验维度 | `v0.23.0`（`2c59ff10`） | `v0.26.0rc`（`2ed6cbba`） | `v0.30.0`（`c09d3e20`，主基线） | `main`（`8d6180e2`） |
 |---|---|---|---|---|
-| 入口机制 | `adapt_patch` 分流、平台准备钩子、三通用入口经 `_ensure_global_patch`、`NPUWorker` 构造开头 | 相同 | 相同 | 相同；`_ensure_global_patch` 先调 `apply_v2_model_runner_config_patch()` 再打全局 patch |
+| 入口机制 | `adapt_patch` 分流、平台准备钩子、三通用入口经 `_ensure_global_patch`、`NPUWorker` 构造开头 | 相同 | 相同（`__init__.py#L55-L109`）；`patch_engine_core.py#L45-L56` 还在子进程入口按开关调 `_apply_profiling_patches()` | 相同；`_ensure_global_patch` 先调 `apply_v2_model_runner_config_patch()` 再打全局 patch |
 | `patch_*.py` 文件分布（`platform / worker / patch_v2`） | 28 / 24 / 7（共 59；GLM `db701c1f` 同数异项） | 31 / 24 / 9（共 64） | **32 / 19 / 14**（共 **65**；`#L17-L62`、`#L18-L85`） | **29 / 30 / 0**（共 **59**；`patch_v2/` 退役并扁平合入 `patch/worker/`，`#L17-L55`、`#L18-L75`） |
-| 入口条件与版本门控 | 310P、`vllm_version_is("0.23.0")`、Triton、EPLB 环境变量 | 去除了 vLLM 版本分支；留 310P、Triton、EPLB；`patch_v2` 不再跳过 | 310P 改由 `HardwareProfile` 能力表门控（`STANDARD_MAMBA_PATCH`、`STANDARD_WORKER_PATCHES`）；留 Triton 与 EPLB | 延续能力表 + Triton + EPLB；在 `patch/worker/__init__.py#L73` 仅对 `patch_adaptive_verification` 保留 `vllm_version_is("0.33.0")` 门控 |
+| 入口条件与版本门控 | 310P、`vllm_version_is("0.23.0")`、Triton、EPLB 环境变量 | 去除了 vLLM 版本分支；留 310P、Triton、EPLB；`patch_v2` 不再跳过 | 310P 改由 `HardwareProfile` 能力表门控（`STANDARD_MAMBA_PATCH`、`STANDARD_WORKER_PATCHES`）；留 Triton 与 EPLB | 延续能力表 + Triton + EPLB；`patch/worker/__init__.py#L72-L92` 在 `#L73` 用 `vllm_version_is("0.33.0")` 门控 `patch_adaptive_verification`，并在 `#L86` 对 310P 草稿图管理器带 `not vllm_version_is("0.33.0")` 反向版本分支 |
 | MRV1 / MRV2 补丁入口 | `patch_use_v2_model_runner` 未设环境变量默认 `False`（MRV1） | 相同 | `patch/platform/patch_use_v2_model_runner.py#L18-L42` 仍默认 `False`（MRV1），另增支持特性白名单与投机 PP 校验 | 缩为 7 行调用 `mrv2_utils.apply_v2_model_runner_config_patch()`（`mrv2_utils.py#L29-L65` 恒返 `True`，显式 `=0` 报错）；移除 MRV1 专属 `patch_rejection_sampler`、`patch_cudagraph`，新增 `patch_ascend_ops`、`patch_staged_writes` |
-| GLM 专用与调度器补丁 | 维护分支无 GLM 模型补丁（镜像 `db701c1f` 含 `glm5_next_config`/`mamba_scheduler`）；`BalanceScheduler` 在 `kv_producer` 走禁抢占 | 调度器两层继承：`KVDeliveryScheduler` → `BalanceScheduler` | `patch_glm5next_config` + `patch_mamba_block_aligned_split`；EngineCore 入口包装独立到 `patch_engine_core.py` | 延续 `patch_glm5next_config` / `patch_mamba_block_aligned_split` / `patch_engine_core`；新增 `patch_kv_cache_admission`、`patch_swa_bounded_replay` |
+| GLM 专用与调度器补丁 | 维护分支无 GLM 模型补丁（镜像 `db701c1f` 含 `glm5_next_config`/`mamba_scheduler`）；`BalanceScheduler` 在 `kv_producer` 走禁抢占 | 调度器两层继承：`KVDeliveryScheduler` → `BalanceScheduler` | 入口直接导入 `patch_glm5next_config.py`（`#L55-L60`、`patch_glm5next_config.py#L18-L34`）与 `patch_mamba_block_aligned_split`；EngineCore 入口包装独立到 `patch_engine_core.py` | **已移除 `patch_glm5next_config.py`**（保留 `models/glm5next/`、`patch_glm53_reasoning`、`patch_mamba_block_aligned_split` 与 `patch_engine_core`）；新增 `patch_kv_cache_admission`、`patch_swa_bounded_replay` |
 
 文件清单按各固定提交的 `patch/platform`、`patch/worker`、`patch/worker/patch_v2` 三个直接目录统计 `patch_*.py`（不含 `__init__.py` 及非 `patch_` 辅助模块），目录文件数不等于单次启动实际执行次数。
 
 - **GLM 镜像 `db701c1f` vs `v0.23.0`（`2c59ff10`）**：文件数同为 59 但内容有别：镜像多出两个 GLM 专用 patch、少 `patch_async_swa_kv_lifetime` 与 `patch_shm_broadcast`；且 `2c59ff10` 的 `patch_balance_schedule` 在 `kv_producer` 角色下即使均衡开关关闭也不交回上游，而镜像 `db701c1f` 开关关闭即直通上游。
-- **`v0.23.0` → `v0.26.0rc` → `v0.30.0` → `main` 演进主线**：`v0.26.0rc` 去掉 7 个 v0.23 工具解析补丁并引入 `patch_kv_delivery_preemption`；`v0.30.0` 将芯片判断收敛至 `HardwareProfile` 能力表、把 EngineCore 入口包装拆到 `patch_engine_core.py` 并并存 14 个 `patch_v2` 文件；`main` 退役 MRV1 后彻底移除 `patch_v2/` 子目录（连同 `patch_rejection_sampler`、`patch_cudagraph` 退役），并将 V2 补丁直接扁平化进 `patch/worker/`。
+- **`v0.23.0` → `v0.26.0rc` → `v0.30.0` → `main` 演进主线**：`v0.26.0rc` 删除了 `platform/` 下 7 个 `patch_*.py`（6 个工具调用/用量统计/choice 补丁及 `patch_async_swa_kv_lifetime.py`）并新增 `patch_kv_delivery_preemption`、Kimi-K3 解析与媒体连接器等补丁；`v0.30.0` 将芯片判断收敛至 `HardwareProfile` 能力表、由 `patch_glm5next_config` 注册下游 GLM5Next 配置类、把 EngineCore 入口包装拆到 `patch_engine_core.py` 并并存 14 个 `patch_v2` 文件；`main` 移除 `patch_glm5next_config.py`、退役 MRV1 后彻底移除 `patch_v2/` 子目录，并将 V2 补丁直接扁平化进 `patch/worker/`。
 
 本页 GLM 清单是 `db701c1f` 在所列条件下的静态路径判断；`v0.26.0rc`、`v0.30.0` 与 `main` 的入口和文件均已演进，需按对应版本重核，不能视作目标环境的执行日志。
 
@@ -384,4 +389,4 @@ patch 目录说明用于解释维护目的；判断是否安装和被调用，�
 
 精确调用链：协调器规格判定与上游回退见来源 68–69，前缀缓存默认链见 70–71，调度器块长解析见 72；调度器选择、类定义和 EngineCore 消费点见 73–75；通信组构造、拒绝采样器实例化见 76–77。v0.23 producer 禁抢占的条件和循环见 78–79，v0.26 rc 的继承链与类替换见 80–82。V2 兼容模块仅复用 global patch 见 83，KDA 前向入口见 84；MLA 占位后端和 npugraph_ex/torchair 两路安装见 85–86；GLM MLA 规格标识见 87。拒绝采样的自有前向见来源 35，继承的 logprobs 方法另见 88，不能把派生类解释成全部方法都已重写。
 
-对齐切分的实际调用见来源 89；main 调度器的父类与模块绑定见 90–91；EAGLE-3 辅助状态开关的判断见 92，并与来源 38 的 PP 条件共同决定是否安装相应补丁。
+对齐切分的实际调用见来源 89；归档过渡快照（`baa023ad`）调度器的父类与模块绑定见 90–91，正式 `v0.30.0`（`c09d3e20`）与 `main`（`8d6180e2`）的入口、配置补丁、版本分支与调度器绑定见 **93–106**；EAGLE-3 辅助状态开关的判断见 92，并与来源 38 的 PP 条件共同决定是否安装相应补丁。

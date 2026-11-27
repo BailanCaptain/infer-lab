@@ -95,6 +95,19 @@ sources:
   - 'vllm-ascend@8d6180e2:vllm_ascend/platform.py#L1570-L1580'
   - 'vllm@ced6857a:vllm/engine/arg_utils.py#L2700-L2740'
   - 'vllm@ba15685a:vllm/engine/arg_utils.py#L2985-L3030'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/platform.py#L247-L288'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/platform.py#L719-L784'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/platform.py#L1196-L1246'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/platform.py#L1310-L1352'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/platform.py#L1484-L1509'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/platform.py#L1650-L1685'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/platform.py#L1758-L1810'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/utils.py#L1482-L1553'
+  - 'vllm@ced6857a:vllm/config/cache.py#L71-L71'
+  - 'vllm@ced6857a:vllm/config/cache.py#L310-L318'
+  - 'vllm@ced6857a:vllm/engine/arg_utils.py#L2701-L2759'
+  - 'vllm@ced6857a:vllm/engine/arg_utils.py#L2904-L2987'
+  - 'vllm@ced6857a:vllm/config/parallel.py#L741-L750'
 verified:
   - releases/v0.23.0
   - releases/v0.26.0rc
@@ -139,30 +152,39 @@ file: platform-surface-qwen3
 
 图分三步，对应两个时刻：
 
-1. **硬件画像与组合校验（启动期）**：结合 `HardwareProfile`（识别 A2 / A3 / 310P 等芯片能力）检查并行、图模式与特性组合，不兼容的参数组合在建通信组与加载权重前直接拦截。
-2. **平台默认值就地写回（启动期，同一次 `check_and_update_config` 调用）**：`worker_cls` 为 `"auto"` 时，按 `HardwareProfile.default_worker_cls` 选定常规 `NPUWorker`（310P 选专用 Worker，开启且硬件支持 Xlite 时选 `XliteWorker`）。Model Runner 在 `v0.30.0` 未显式设 `VLLM_USE_V2_MODEL_RUNNER` 时保持第一代，显式打开才切第二代 [Model Runner V2](model-runner-v2.md)（`main` 则在入口直接锁定 V2）。非混合模型未传块长，或开启前缀缓存 / chunked prefill 且块长不为 `128` 时，默认 `block_size` 写回 `128`。未显式指定图捕获尺寸或上限时，平台还会选定图档位并收敛默认最大捕获尺寸（如封顶 `512` 且不超过单步预算）。校验与改写穿插执行：后段检查失败时前面的就地改写已发生，启动仍立即中止。
+1. **硬件画像与组合校验（启动期）**：读取芯片硬件画像（`HardwareProfile`，统一描述昇腾 Atlas A2 / A3 / A5 与 310P 的算力与特性），在建通信组、装权重之前拦截不兼容的并行、图模式与量化组合。
+2. **平台默认值就地写回（启动期，同一次 `check_and_update_config` 调用）**：自动 Worker 选定标准 `NPUWorker`（卡上执行者）；当常规稠密模型开启前缀缓存或分块预填充时，把缓存块长（`block_size`）对齐为 `128`；未显式给定图捕获尺寸时，收敛默认捕获上限（如封顶 `512` 且不超过单步预算）并配好图包装类。
 3. **建层时统一答复后端（Worker 起卡后）**：模型建层时调用 `get_attn_backend_cls`，标准 **GQA**（[分组查询注意力](gqa.md)，如 `Qwen3-8B` 全 36 层或 `Qwen3-30B-A3B` 全 48 层）统一绑定 `AscendAttentionBackend`，不需要异构层自带私有后端绕行。
+
+遇到推理卡 310P、Xlite 图模式或第二代模型运行器（[Model Runner V2](model-runner-v2.md)，`v0.30.0` 默认仍跑第一代 MRV1、显式设环境变量才切 V2，`main` 则在入口直接锁定 V2）时，平台会切入对应特例分支；且校验与改写在同一函数内穿插执行，若后段校验报错，前段写回虽已发生但进程会当场中止。
 
 ## 为什么这层非要能改配置，代价在哪
 
-**只读属性表挡不住昇腾硬件与算子的启动约束。** 以最常见的 `--block-size` 为例：上游 `CacheConfig` 在缺省时会把块长填成 `16`，而昇腾注意力算子在开启[前缀缓存](prefix-caching.md)或 [chunked prefill](chunked-prefill.md)（将长提示词拆成多步送入）时要求块长为 `128`。`NPUPlatform` 在 `check_and_update_config` 里就地把它补齐或改回 `128`，并自动挑出与当前芯片匹配的 `NPUWorker` 与图模式，用户才能用极简 CLI 启动标准 `Qwen3` 模型。
+**只读属性表挡不住昇腾硬件与算子的启动约束。** 以最常见的命令行参数 `--block-size` 为例：用户未传时，上游缓存配置对象（`CacheConfig`）会先填默认值 `16`；而昇腾注意力算子在开启[前缀缓存](prefix-caching.md)（复用公共提示词键值块）或 [chunked prefill](chunked-prefill.md)（把长提示词拆成多步送入）时要求块长为 `128`。`NPUPlatform` 在 `check_and_update_config` 里把它改回 `128`，用户才能用最简命令行启动标准 `Qwen3` 模型。
 
-如果换到混合注意力模型（如后文历史 GLM 双机案例），逻辑会再深一层：更早运行的混合模型[补丁](ascend-patch-system.md)把逻辑块倒推写成 `640`（推导见[部署页](glm-5-3-flash-two-node.md#为什么一个逻辑块是-640-个-token)），更晚被调用的平台则专门对混合模型**跳过「改回 128」这一条**，把 `640` 保留下来。可见，用户不能仅凭命令行是否显式传参，就断言最终生效值。
+换到混合注意力模型（如后文历史 GLM 双机案例）时，更早运行的混合模型[补丁](ascend-patch-system.md)已将逻辑块算成 `640`（见[部署页](glm-5-3-flash-two-node.md#为什么一个逻辑块是-640-个-token)），更晚执行的平台便对混合状态模型**专门跳过「改回 128」这一步**，把 `640` 原样留住。
 
-代价是三条，后面三节各讲一条：
+代价集中在三处，后面三节逐一展开：
 
-1. **输入值和生效值分家。** 排查「我配了怎么没效果」要多看一层：先确认平台这一步有没有把它改掉，再去看消费者（三路输入与优先级见[昇腾配置体系](ascend-config-system.md#解析完还会被改写生效值不是你写的值)）。
-2. **校验随版本演进。** 建配置之前的校验数量逐版变化：`v0.23.0` 有 4 个类方法，`v0.26.0rc` 精简为 2 个（删掉层切分校验），`v0.30.0` 扩充为 7 项前置校验加量化/FP8 能力断言。到了 `main`，入口首行直接调用 `apply_v2_model_runner_config_patch()` 锁定 MRV2 并退役 MRV1 专属校验（对照见[配置页版本差异](ascend-config-system.md#版本差异)）。拿旧版本报错去新版本搜函数名往往搜不到。
-3. **「拒答」也是一种行为。** 固定旧镜像的 `get_device_total_memory` 主动抛不支持，这个拒答会改变上游默认调度预算的档位。`v0.30.0` 与 `main` 改为守卫式查询——设备初始化后可答、未初始化前仍拒答；由于默认预算判定早于 `torch_npu` 初始化，在线服务未显式传参时依然落回小档起点 `2048`，不能把旧版的一律拒答与新版的守卫行为混为一谈。
+1. **输入值和生效值分家。** 排查「我配了怎么没效果」要先看平台这一步有没有改写，再追下游消费者（三路输入优先级见[昇腾配置体系](ascend-config-system.md#解析完还会被改写生效值不是你写的值)）。
+2. **校验随版本演进。** 前置校验从 `v0.23.0` 的 4 项、`v0.26.0rc` 的 2 项扩至 `v0.30.0` 的 7 项加 8 位浮点（FP8）能力断言；`main` 进一步在入口锁定 MRV2 并退役 MRV1 专属校验（见[配置页版本差异](ascend-config-system.md#版本差异)）。
+3. **「拒答」也是一种行为。** 历史旧镜像无条件拒绝总显存查询，`v0.30.0` 与 `main` 改为 `torch.npu` 初始化前拒答、初始化后返回总容量；由于参数解析早于设备初始化，未显式传参的在线服务依然落回小档起点 `2048`。
 
 ## 校验与改写怎样影响执行
 
-上游在汇总配置构造末尾调用 `check_and_update_config`，此时传入的是「用户输入 + 上游默认值」合起来的完整配置。在 `v0.30.0` 正式版（`c09d3e20`）中，内部按十步固定顺序推进：
+上游在汇总配置构造末尾调用 `check_and_update_config`，传入「用户输入 + 上游默认值」合流后的对象。在 `v0.30.0` 正式版（`c09d3e20`）中，内部按六段推进：
 
-1. **配置日志与两道早退。** 先初始化昇腾日志；随后若设备类型不是 `npu` 则直接返回，缺少 `model_config` 则打警告后返回，避免在非昇腾设备上误改配置。
-2. **先跑七项前置校验，任一失败当场中止。** 依次检查 Model Runner 配置、Indexer PP、路由回放、PCP/DCP、草稿模型 DCP（同时开启[投机解码](speculative-decoding.md)、decode 侧[上下文并行](context-parallel.md) `DCP > 1` 且草稿模型非 MLA 时，核查三条头数约束：草稿张量并行数大于 KV 头数、$\text{DCP} \le \text{草稿 TP} \div \text{KV 头数}$、每 KV 头对应的 Q 头数能被 DCP 整除；MLA 草稿直接放行）、并行组合（拦截未开启 [Model Runner V2](model-runner-v2.md) 时的 `PCP > 1`——即使 `DP = 1, PCP = 2` 在 MRv1 下也会直接报错，而开启 MRv2 后 `DP = 4, PCP = 2` 等 `DP > 1` 与 `PCP > 1` 组合可合法通过；并继续校验 `KVPP > 1` 与 SFA 副本索引器下的 `DCP` 倍数约束）与 Engram 配置。
-3. **识别量化并校验缓存精度。** 前置校验通过后才调用 `maybe_auto_detect_quantization` 自动识别量化方法，接着校验 TurboQuant；若缓存或 indexer KV 精度设为 `fp8`，还会断言当前 `HardwareProfile` 支持 `FP8_ATTENTION`。
-4. **修不兼容组合、初始化昇腾配置并核对 PD 角色。** 平台先调 `_fix_incompatible_config` 把已知冲突项改回可运行状态（如模型配置带 `indexer` 的 `top-k` 字段时，将缓存精度改写为模型自身 dtype），再构造[昇腾配置对象](ascend-config-system.md)并检查 DeepSeek V4 TP 与以下 PD 角色约束：
+1. **配置日志与两道早退。** 先初始化昇腾日志；若设备类型不是 `npu` 则直接返回，缺少 `model_config` 则打警告后返回。
+2. **跑七项前置校验，任一失败当场中止。** 依次校验运行器配置、稀疏索引器流水线并行（Indexer PP）、路由回放、预填充/解码上下文并行（PCP / DCP）、草稿模型 DCP、并行组合与 [Engram 条件记忆](engram-conditional-memory.md)，关键并行边界如下：
+
+| 校验项 | 触发条件与通过判据 | 拦截后果 |
+|---|---|---|
+| **草稿模型 DCP** | 开启[投机解码](speculative-decoding.md)且 `DCP > 1` 时：先拒动态候选数（`num_speculative_tokens_per_batch_size`）；有独立草稿且**非 MLA**（多头潜在注意力）时，`PCP > 1` 转通用 PCP/DCP 校验，`PCP = 1` 则要求草稿张量并行 `TP > KV 头数`、$\text{DCP} \le \text{草稿 TP} \div \text{KV 头数}$ 且每 KV 头对应的查询头（Q 头）数整除 `DCP`（MLA 草稿直接放行） | 抛 `ValueError` |
+| **PCP 与 MRV1/MRV2** | 未开 MRV2（默认 MRV1）且 `PCP > 1` 时直接拒绝（即便数据并行 `DP = 1` 也拦）；开启 MRV2 后允许 `DP > 1` 与 `PCP > 1` 同开 | 抛 `ValueError` |
+| **KVPP 与 SFA 副本索引器** | `KVPP > 1` 交 `KVPPConfig.validate`；非独立草稿且启用稀疏融合注意力（SFA）副本索引器时，要求 $\text{DCP} \in \{\text{PCP},\; \text{TP} \times \text{PCP}\}$ | 抛校验错误或 `AssertionError` |
+
+3. **识别量化并校验缓存精度。** 调用 `maybe_auto_detect_quantization` 自动识别量化，再校验 TurboQuant；若缓存或索引器 KV 数据类型（dtype）设为 `fp8`，断言当前硬件画像支持 `FP8_ATTENTION`。
+4. **修不兼容项、建昇腾配置并核对 PD 角色。** `_fix_incompatible_config` 先校验专家负载均衡（EPLB），并将级联注意力、CPU KV 空间、KV 缩放重算、多模态编码器后端、NVTX 追踪与多部分预填充等 GPU/ROCm 专属开关重置回安全值（注：模型含 `index_topk` 时将缓存精度改回模型 dtype 属于后文历史 `db701c1f` 镜像逻辑，不在 `v0.30.0` 此函数内），随后构造[昇腾配置对象](ascend-config-system.md)并检查 DeepSeek V4 TP 与以下 [PD 分离](pd-disaggregation.md)角色约束：
 
 | 开关 / 策略 | 角色与组合约束 | 违反时的行为 |
 |---|---|---|
@@ -170,8 +192,11 @@ file: platform-surface-qwen3
 | KV 载入失败策略（`recompute`） | 不支持混合模型 | 混合模型直接触发断言失败 |
 | 重算调度（`recompute_scheduler_enable`） | 仅允许在 consumer 侧开启 | producer 侧打警告并重置为关；非 PD 角色直接报错 |
 
-5. **定编译与图模式、重算捕获尺寸。** 按 Xlite 配置、纯 eager 要求与请求的图档位定编译和录图方案（见[图模式层](graph-mode-layer.md)）。若上游已要求纯 eager，图此前已关闭；其余四种情况会在本段把图整段关掉：开了 Xlite 全图却未开投机解码（同时改纯 eager）、编译档位不在昇腾支持的两种范围内、请求的图档位既非分段图也不含整图、或编码器-解码器模型请求整图却未走 vLLM 编译。此路径固定关闭 PyTorch Inductor，但图模式由独立字段控制——图模式关闭时才同步关编译与 `npugraph_ex`，分段图则必须走 vLLM 编译，因此**不能凭 Inductor 关闭就断定图模式也被关闭**。
-6. **选 Worker、定块长、核一致性并配分配器环境。** `worker_cls` 为 `"auto"` 时，常规分支读取 `HardwareProfile.default_worker_cls`（标准 A2/A3/A5 取 `NPUWorker`，310P 取 `NPUWorker310`；开启且硬件支持 Xlite 时走 `XliteWorker`）。接着由 `refresh_block_size` 定块长：空值填 `128`（上游 `CacheConfig` 已先填 `16`，此处兜底）；已设值非 `128` 且开启前缀缓存或 chunked prefill 时强制改回 `128`；混合模型跳过后一条及 Xlite 下「不超过 128」限制，保留补丁更早写入的 `640`（五种块大小消歧见[缓存规格](kv-cache-spec.md)）。最后执行 SFA/DCP/KV/SP 一致性校验与 NPU 分配器环境设置。
+5. **定编译与图模式。** 先在 `_update_compilation_modes` 处理 Xlite 图模式回退、强制即时执行（`enforce_eager` 置 `compilation_config.mode = NONE`）、不支持的编译档位（重置 `mode = NONE`，此处不直接清空 `cudagraph_mode`）及编码器-解码器模型回退（仅允许 `NONE` 或 `PIECEWISE`）；再在 `_setup_compile_backend` 挂载昇腾编译器并固定置 PyTorch `use_inductor = False`（见[图模式层](graph-mode-layer.md)）：
+   - `cudagraph_mode == NONE`：置 `mode = NONE`，并关闭 `enable_npugraph_ex`、静态内核与超内核；
+   - 分段图（`requires_piecewise_compilation`）：除开启 `VLLM_USE_BREAKABLE_CUDAGRAPH` 外断言 `mode == VLLM_COMPILE`，写入切图算子列表，同时关闭 `enable_npugraph_ex`、静态内核与超内核；
+   - 整图（`has_full_cudagraphs`）：清空切图算子列表；其余不支持的图档位统一回退 `cudagraph_mode = NONE` 与 `mode = NONE` 并关闭上述三项扩展。因此**不能凭 `use_inductor = False` 就断定图模式关闭**。
+6. **选 Worker、定块长、核一致性并配分配器环境。** `worker_cls == "auto"` 时按硬件画像选 `NPUWorker` / `NPUWorker310`（支持标准补丁且开 Xlite 时切 `XliteWorker`）。`refresh_block_size` 按序处理：独立草稿模型共享目标缓存配置时直接早退 → 上游缺省已填 `16`（仅仍为 `None` 时兜底填 `128`）→ A5 `C8_MXFP` 要求 `512` 整数倍或改写为 `512` → `deepseek_v4` 限定 `{32, 64, 128}`（越界改 `32`）→ **混合模型（`is_hybrid`）直接退出**以保留补丁算定的块长 → 普通模型开启前缀缓存或 chunked prefill 时将非 `128` 块长改回 `128` → Xlite 将 `> 128` 块长压回 `128`（见[缓存规格](kv-cache-spec.md)）。最后校验 SFA/DCP/KV/序列并行（SP）一致性并配置 NPU 内存分配器环境。
 
 **历史旧镜像对照（`db701c1f` / `v0.23.0`）。** 下图记录历史双机镜像的旧执行顺序：两道早退后**先识别量化，再跑四个校验**（含 `v0.23.0` 专有的「层切分仅许 [PD 分离](pd-disaggregation.md) producer 节点」，以及投机+DCP、旧版并行组合拦截 `DP > 1` 且 `PCP > 1`、不在 PD producer 侧拦截同开 `PP > 1 + MTP`），末尾对 `worker_cls == "auto"` 硬编码 `310P / Xlite / NPUWorker` 三选一并执行角色检查。查 `v0.30.0` 启动栈时应按上方正式版顺序定位拒绝点，勿套旧顺序：
 
@@ -191,17 +216,23 @@ file: npu-platform-fig-override-cascade
 
 **第一段：平台被问显存，选择不答。** 上游在汇总配置对象之前，先调用平台的「单卡总显存」接口来定默认预算。固定旧镜像的昇腾实现一律抛不支持，注释写明原因：查询显存会顺带提前拉起设备运行库，而该库在单进程内只许初始化一次，提前拉起会让后续正式初始化报错。上游捕获该异常并吞掉，按 `0` 字节继续往下算。
 
-**第二段：按容量选三档，另有一条批式 DP 入口。** 在 `v0.30.0` 配套上游（`ced6857a`）中，硬件分三档：容量 `≥ 160 GiB`（如 B200/B300）时离线库调用与在线 API 服务均取 `16384`，请求数上限 `1024`；容量 `≥ 70 GiB` 且设备名不含 `a100`（如 H100/H200/MI300x）时离线 `16384`、在线 `8192`，请求数上限 `1024`；其余情况落入小档——离线 `8192`、在线 API 服务 `2048`，在线与离线的请求数上限起点均为 `256`（仅在无 `UsageContext` 调用时，才回退取 `SchedulerConfig` 的无上下文兜底常量 `2048` 与请求数 `128`；历史 `v0.23.0` 尚无 `≥ 160 GiB` 档）。昇腾因参数解析早于 `torch_npu` 初始化，查询被拒后记 `0` 字节，常规在线服务遂从 `2048`（请求数 `256`）起算；完整六分支求值表见[核心 CLI 参数与跨层联动](core-cli-params.md#为什么昇腾在线服务默认批预算是-2048拆解-6-分支求值与-sppcp-静默取整)。
+**第二段：按容量选三档，另有一条批式 DP 入口。** 在 `v0.30.0` 配套上游（`ced6857a`）的 `EngineArgs` 参数整理阶段，`get_batch_defaults` 先执行总显存查询，再按调用上下文（`UsageContext`）落入三档起点（历史 `v0.23.0` 尚无 `≥ 160 GiB` 大档；无上下文调用时回退取 `SchedulerConfig` 兜底常量 token `2048` / 请求数 `128`）：
 
-另一条互斥分支不看容量档位：当专家分发后端是低时延 DeepEP 或 NIXL EP、开了专家并行且 `DP > 1` 时，上游判定为「批式 DP MoE」，token 预算起点改取常量 `256`（请求数上限仍按上述上下文档位独立选定）。`256` 同时是 MoE 层最大 token 数的缺省值，旧版「MoE DP 分块」也默认 `256`（每个 DP rank 批式派发的工作单位），但不能据此推断通信内核容量封顶 `256`——后面的吞吐模式与模型长度条件仍会继续调整未显式设置的值。
+| 硬件容量档位（`v0.30.0` 配套上游） | 在线 API 服务（token / 请求数） | 离线库调用（token / 请求数） | 昇腾启动早期去向 |
+|---|---|---|---|
+| `≥ 160 GiB`（如 B200 / B300） | `16384` / `1024` | `16384` / `1024` | 不命中 |
+| `≥ 70 GiB` 且设备名不含 `a100` | `8192` / `1024` | `16384` / `1024` | 不命中 |
+| **其余小档**（含查询异常归 `0` 字节） | **`2048` / `256`** | `8192` / `256` | 参数解析早于 `torch.npu` 初始化，拒答后常规在线服务落此档 |
 
-**第三段：默认值还要过四道条件调整。** 定好起点（常规在线小档 token `2048` / 请求数 `256`、批式 DP token `256`、无上下文兜底请求数 `128`）后，上游只对**未显式设置**的项做四步加减：
-1. 吞吐模式下，未显式设置的 token 预算和请求数上限各自翻倍；
-2. 未开 chunked prefill（把长提示词拆步送入）时，token 预算抬升到至少等于单请求长度上限；
-3. 多模态 prefix-LM 模式下，抬升单步准入 token 下限以容纳单个媒体项（注意这只是单步调度准入预算，运行期跨轮视觉编码特征的复用容量由独立的 `EncoderCacheManager` 管理，见[多模态视觉编码与特征缓存](multimodal-encoder-cache.md)）；
-4. token 预算按 `请求数上限 × 单请求长度上限` 收窄，未显式设置的请求数上限再反过来按 token 预算收窄。
+入口概览与 `SP/PCP` 取整见[核心 CLI 参数与跨层联动](core-cli-params.md#为什么昇腾在线服务默认批预算是-2048拆解-6-分支求值与-sppcp-静默取整)，默认预算链条的唯一推导保留在本页。紧随容量选档之后，上游还会检查是否命中「批式 DP MoE」（专家分发后端为低时延 DeepEP 或 NIXL EP、开了专家并行且 `DP > 1`，容量查询在此判断前仍已执行）：命中时仅把未显式设置的 **token 预算起点**改写为 `256`，未显式设置的**请求数上限**仍沿用上表档位起点（`256` 同时是 MoE 层最大 token 数缺省值与旧版 DP 分块默认值，不能据此推断通信内核容量封顶 `256`）。
 
-**token 预算与请求数上限各有一道独立闸门。** 无论用户有没有传参，进函数后问显存与选档照常执行；区别在于，只有未显式传参的那一项才会被默认值填回并参与上述调整。显式传入 token 预算会保留原值，但不会阻止未显式传入的请求数上限被翻倍或收窄；最终生效值还要再过配置验证与下游消费者。
+**第三段：只对未显式设置的字段做四步后处理。** 定好起点后，token 预算与请求数上限按各自是否未传参独立走四道调整：
+1. `--performance-mode throughput`（吞吐模式）下，未显式设置的 token 预算和未显式设置的请求数上限分别翻倍；
+2. 未开 chunked prefill 时，未显式设置的 token 预算抬升到至少等于单请求长度上限；
+3. 多模态前缀语言模型（`is_mm_prefix_lm`）且算出的媒体项 token 预算有效（`> 0`）时，抬升未显式设置的单步准入 token 下限（运行期跨轮视觉特征复用容量归独立的 `EncoderCacheManager`，见[多模态视觉编码与特征缓存](multimodal-encoder-cache.md)）；
+4. 未显式设置的 token 预算按 `请求数上限 × 单请求长度上限` 收窄，未显式设置的请求数上限再反过来按 token 预算收窄。
+
+**token 预算与请求数上限各守一道独立闸门。** 无论用户有没有传参，进函数后问显存与选档照常执行；显式传入某一项只会锁住该项原值，不会阻止另一项未显式传入的参数被翻倍或收窄。
 
 所以三件事不能混着说：
 
@@ -211,24 +242,24 @@ file: npu-platform-fig-override-cascade
 
 ## 混合状态怎样改变块长与注意力选择
 
-与标准 `Qwen3` 全层统一走平台通用表不同，混合注意力与跨机专家并行模型会同时触发块长豁免、缓存精度改写与层内私有后端绑定。以历史 GLM-5.3-Flash 双机算例（例外 B，两台 A2 各 8 卡、TP8 / DP2 / EP16、W8A8，完整启动配方见[双机部署怎么开](glm-5-3-flash-two-node.md#怎么开)，启动时序见[启动时发生了什么](glm-5-3-flash-two-node.md#启动时发生了什么)）对照，平台改写与层内绕行的全貌如下：
+与标准 `Qwen3` 全层统一走平台通用表不同，混合注意力与跨机专家并行模型会同时触发块长豁免与层内私有后端绑定。下表对照历史 **GLM-5.3-Flash** 双机算例（例外 B：`db701c1f`，两台 A2 各 8 卡、`TP8 / DP2 / EP16`、`W8A8`，配方见[双机部署怎么开](glm-5-3-flash-two-node.md#怎么开)，时序见[启动时发生了什么](glm-5-3-flash-two-node.md#启动时发生了什么)）：
 
 ```wiki-diagram
 file: platform-surface
 ```
 
-| 上游问什么 | 该混合模型部署得到什么 |
+| 上游问什么 | 该历史双机镜像（`db701c1f`）得到什么 |
 |---|---|
-| 自动选哪个 Worker 类 | 常规 `NPUWorker`：不是 310P 设备，xlite 执行模式也没开 |
+| 自动选哪个 Worker 类 | 常规 `NPUWorker`：不是 310P 设备，Xlite 执行模式也没开 |
 | 注意力后端用哪个 | 通用接口按三个标志查表回答；混合模型的两类层不走这张表 |
-| 图包装与编译后端用哪个 | 昇腾自己的图包装类与编译器类，不是上游那条默认编译路 |
+| 图包装与编译后端用哪个 | 昇腾自己的图包装类与编译器类，不是上游默认 Inductor 编译路 |
 | 设备通信器类 | 昇腾的通信器类，通信后端名由 Worker 给出 |
-| 缓存精度 | 因为模型配置带 `indexer` 的 `top-k` 字段，被改写成模型自身的 dtype |
+| 缓存精度（历史镜像特例） | 在该镜像的 `_fix_incompatible_config` 中，因模型配置含 `index_topk` 被改写为模型自身 dtype（`v0.30.0` 已无此条改写） |
 | 逻辑块多大 | 补丁更早定成 640 个 token；平台遇到混合模型，跳过「改回 128」那一条，640 留下 |
 
-**注意力后端那一行要展开讲，否则容易记错。** 通用接口的查表键是三个标志（是否 MLA、是否稀疏、是否压缩），四个组合各对一个昇腾后端类；显式指定 FlashAttention 且额外条件成立时另走 FA3；310P 设备有自己的一张表。但 GLM 的稀疏 MLA 层在算子实现里写死了配套后端，KDA 层由算子返回专用 GDN 后端，因此「在通用表里挑一个名字」不能代表 GLM 两类层的实际实现（完整对应见[注意力后端](attention-backend-family.md)）。
-
-**边界与例外（FA3 验证）**：请求 FlashAttention 后端、进入验证且启用批不变选项时，MLA 或稀疏组合会直接报错；未启用批不变时，验证不通过并退回插件后端。这是该验证路径的组合限制，不能据此推断所有 MLA 配置都无法选后端。
+**注意力后端查表与 FA3 门控在两代版本中也不同。** 平台通用接口以「是否 MLA、是否稀疏、是否压缩」三元组查表（310P 另有兼容表）；而 GLM 的稀疏 MLA 层在算子里直接绑定专用后端，线性注意力（KDA）层返回专用门控增量网（GDN）后端（见[注意力后端](attention-backend-family.md)）。FA3（FlashAttention-3）门控则分两代：
+- **`v0.30.0` 主基线**：仅在**未开启 PCP**（`not use_pcp`）且同时打开强化学习训推一致性开关（`rl_config.enabled` 与 `rl_config.enable_training_consistency`）时才进入 FA3；进入后若遇到 MLA 或稀疏注意力直接抛 `ValueError`，并校验 `flash_attn_npu_v3.flash_attn_with_kvcache` 是否可用，未开训推一致性则直接回退昇腾插件后端。
+- **历史旧镜像（`db701c1f` / `v0.23.0`）**：显式选定 `FLASH_ATTN` 时进入校验——开启批不变（`use_batch_invariant`）时遇到 MLA 或稀疏组合直接报错，未开批不变则校验不通过并退回插件后端。
 
 **预算那一行反过来：平台的拒答不改变本部署的显式预算。** 官方命令显式写了每步 `8192` token、请求数上限 `32` 与显存比例 `0.85`，因此默认值函数直接保留 `8192` 和 `32`。若把 token 预算参数删掉、保留其余条件，推导顺着四步走完：
 1. 此时专家分发后端仍为默认的 allgather / reducescatter，不进批式 DP；
@@ -265,9 +296,9 @@ file: platform-surface
 - **`check_and_update_config` 内部顺序**：`v0.30.0` 正式版（`c09d3e20` 第 478 行起）按「配置日志 → 两道早退 → 7 项前置 `_validate_*` → `maybe_auto_detect_quantization` / `validate_turboquant` / FP8 断言 → `_fix_incompatible_config` → `init_ascend_config` 与 DeepSeek V4 TP / `_check_ascend_config` → `_update_compilation_modes` → `_setup_compile_backend` → `_setup_worker_and_scheduler`（`HardwareProfile.default_worker_cls`、`refresh_block_size`、调度器扩展）→ `_validate_sfa_dcp_kv_sp` → `_set_pytorch_npu_alloc_env`」执行；历史旧镜像（`db701c1f` 第 450 行起）则是「两道早退 → `maybe_auto_detect_quantization` → 四个 `_validate_*` → `_fix_incompatible_config` → `init_ascend_config` → 日志与 KV 传输 id → 编译与 `cudagraph_mode` → `worker_cls` 三选一 → `refresh_block_size` → `custom_ops = ["all"]`（非 310P）→ 均衡调度、KV 载入失败策略、重算调度三条角色检查」。
 
   两道早退见来源 7 第 453–463 行：存在 `device_config` 且其有效设备类型不是 `npu`，或缺少 `model_config`，都会直接返回，不执行后续昇腾配置更新；缺少模型配置时还会记录警告。设备配置若没有 `device_type` 属性，这里用平台自身的设备类型作为默认值。
-- **块大小的通用规则：** `refresh_block_size` 在 `block_size is None` 时填 128，`deepseek_v4` 另有 32 / 64 / 128 的限制，`model_config.is_hybrid` 为真就直接返回，交给模型专属算法。另有 `update_block_size_for_backend`：仅当前缀缓存关闭、混合 KV 管理器启用、配置了 KV 传输且 `mamba_cache_mode == "align"` 时处理 Mamba 块；原值为空或等于最大模型长度就改成逻辑块大小，其他值则断言它是逻辑块大小的整数倍。
+- **块大小的通用规则：** `refresh_block_size`（`v0.30.0` 见 `utils.py#L1482-L1553`）先对共享目标缓存配置的独立草稿模型早退；在 `block_size is None` 时兜底填 `128`（常规路径上游 `CacheConfig` 已先填 `16`，见 `cache.py#L71`、`#L310-L318`）；A5 `C8_MXFP` 要求 `512` 整数倍或改写为 `512`；`deepseek_v4` 限定 `32 / 64 / 128`；`model_config.is_hybrid` 为真直接返回；其余模型在开启前缀缓存或 chunked prefill 时将非 `128` 改回 `128`，Xlite 再将 `> 128` 压回 `128`。另有 `update_block_size_for_backend`：仅当前缀缓存关闭、混合 KV 管理器启用、配置了 KV 传输且 `mamba_cache_mode == "align"` 时对齐 Mamba 块。
 - **要更大的每步预算就显式写 `--max-num-batched-tokens`。** 官方 GLM 双机命令写的是 8192。
-- **通用后端选择：** `get_attn_backend_cls` 以 `(use_mla, use_sparse, use_compress)` 查 `backend_map`：`(False, False, False)` 得 `AscendAttentionBackend`，`(True, False, False)` 得 `AscendMLABackend`，`(True, True, False)` 得 `AscendSFABackend`，`(True, False, True)` 得 `AscendDSABackend`；选定 `FLASH_ATTN` 且 `_validate_fa3_backend` 通过时返回 `AscendFABackend`；310P 走 `backend_map_310`。GLM 侧的直接绑定：`IndexerKPoolMLACacheLayer` 把 `self.attn_backend` 设成 `AscendIndexerKPoolMLABackend`；`AscendKimiGatedDeltaNetAttention.get_attn_backend` 返回 `AscendGDNAttentionBackend`。
+- **通用后端选择：** `get_attn_backend_cls` 以 `(use_mla, use_sparse, use_compress)` 查 `backend_map`：`(False, False, False)` 得 `AscendAttentionBackend`，`(True, False, False)` 得 `AscendMLABackend`，`(True, True, False)` 得 `AscendSFABackend`，`(True, False, True)` 得 `AscendDSABackend`。`v0.30.0`（`platform.py#L247-L288`、`#L1484-L1509`）先在 `not use_pcp` 且 `rl_config.enabled and rl_config.enable_training_consistency` 时走 `_validate_fa3_backend`（拒绝 MLA/SFA 并检查 `flash_attn_npu_v3.flash_attn_with_kvcache`）返回 `AscendFABackend`，再按 `COMPATIBILITY`（310P）、`use_pcp` 与常规表分流；历史旧镜像（`db701c1f#L805-L858`）则是选定 `FLASH_ATTN` 时校验 `use_batch_invariant` 与 MLA/稀疏组合。GLM 侧的直接绑定：`IndexerKPoolMLACacheLayer` 绑定 `AscendIndexerKPoolMLABackend`；`AscendKimiGatedDeltaNetAttention.get_attn_backend` 返回 `AscendGDNAttentionBackend`。
 - **其他「答名字」的接口：** `get_compile_backend` 返回 `AscendCompiler`（被写进 `compilation_config.oot_compiler`），`get_static_graph_wrapper_cls` 返回 `ACLGraphWrapper`，`get_device_communicator_cls` 返回 `NPUCommunicator`。
 
 ### 会报什么错
@@ -282,7 +313,7 @@ file: platform-surface
 | `Hybrid models do not support recompute mode kv load failure policy now.` | `kv_load_failure_policy=recompute` 且模型是混合模型（断言） |
 | `recompute_scheduler_enable can only be enabled on PD-disaggregated D nodes...` | 开了重算调度而角色不是 consumer；在 producer 上只警告并重置为关 |
 | `ACL graph is incompatible with ASCEND_LAUNCH_BLOCKING=1.` | 图模式没关而环境里设了这个调试变量 |
-| `Invalid draft model parallel config for speculative decoding: ...` | `decode_context_parallel_size > 1` 且草稿模型不是 MLA 时，三条头数约束任一不满足（草稿 TP 大于 KV 头数；DCP ≤ 草稿 TP ÷ KV 头数；每个 KV 头对应的 Q 头数能被 DCP 整除） |
+| `Invalid draft model parallel config for speculative decoding: ...` | `decode_context_parallel_size > 1`、存在独立草稿模型、草稿非 MLA 且 **`PCP = 1`** 时，三条头数约束任一不满足（草稿 TP > KV 头数；$\text{DCP} \le \text{草稿 TP} \div \text{KV 头数}$；每 KV 头对应的 Q 头数整除 DCP；动态候选数则在 MLA 放行前先被拒） |
 
 在默认预算查询这条路径中，`NotImplementedError` 被 `except Exception` 捕获，容量占位值改为 0；其他调用点若没有相同的异常处理，仍会把异常向外传播。
 
@@ -306,7 +337,7 @@ file: platform-surface
 | `check_and_update_config` 起始行与前置校验 | L450；4 个类方法（层切分 → 投机+DCP → 并行 → PD+PP+MTP） | L408；2 个类方法（投机+DCP → 并行），已移除层切分校验 | **L478**（`#L478-L525`）：先 `_validate_model_runner_config` / `indexer_pp` / `routing_replay` / `pcp_dcp` / `draft_dcp` / `parallel` / `engram`，再自动识别量化、`validate_turboquant` 与 FP8 能力断言 | **L606**（`#L606-L683`）：首行调用 `apply_v2_model_runner_config_patch()` 与 `sync_v2_extra_kwargs`，补齐 `compress_ratios` 兼容，新增 `_validate_glm5next_dflash2_pp_config`，退役 MRV1 专属校验 |
 | 设备总显存查询 `get_device_total_memory` | 无条件抛 `NotImplementedError` | 无条件抛 `NotImplementedError` | 未初始化抛 `NotImplementedError`，初始化后读 `torch.npu.mem_get_info`（`#L232-L245`） | 延续守卫式查询（`#L260-L273`） |
 | 未初始化抛错对默认 `max_num_batched_tokens` 的影响 | `arg_utils` 捕获异常置 `device_memory=0`，在线 API 服务默认回落小档起点 `2048` | 相同 | 上游新增 ≥160 GiB 档，但 `EngineArgs` 仍早于 `torch_npu` 初始化，抛错回落 `2048` 行为不变 | 延续回落 `2048`（`arg_utils.py#L2985-L3030`） |
-| 并行与 CP 校验边界 | `DP > 1` 且 `PCP > 1` 才抛 | 未开 V2 runner 时 `PCP > 1` 即抛 | 延续 MRV1 拒绝 `PCP > 1` 与 routed-experts 返回；SFA C8 核对硬件能力，GQA/MQA 要求 `PCP == DCP`；非空 `num_speculative_tokens_per_batch_size` 在 MLA 放行前被拒；KVPP>1 交 `KVPPConfig` | 全量 MRV2 下走后端与 PCP 管理器校验；延续 PCP/DCP、草稿与 KVPP 约束 |
+| 并行与 CP 校验边界 | `DP > 1` 且 `PCP > 1` 才抛 | 未开 V2 runner 时 `PCP > 1` 即抛 | 延续 MRV1 拒绝 `PCP > 1` 与 routed-experts 返回；SFA C8 核对硬件能力，SFA 副本索引器要求 $\text{DCP} \in \{\text{PCP},\; \text{TP}\times\text{PCP}\}$，GQA/MQA 要求 `PCP == DCP`；非空 `num_speculative_tokens_per_batch_size` 在 MLA 放行前被拒；KVPP>1 交 `KVPPConfig` | 全量 MRV2 下走后端与 PCP 管理器校验；延续 PCP/DCP、草稿与 KVPP 约束 |
 | 自动选 Worker | 方法内硬编码 310P / Xlite / `NPUWorker` | 同左 | 常规分支取 `HardwareProfile.default_worker_cls`（`#L1365-L1375`），Xlite 受能力与开关双门控 | 延续 `HardwareProfile.default_worker_cls`（`#L1570-L1580`） |
 
 `v0.30.0` 与 `main` 对主模型和独立草稿模型分别校验，不能用主模型通过启动证明草稿拓扑合法；更多上下文并行边界见 [CP 页](context-parallel.md#版本差异)。GLM 专用镜像 `db701c1f` 的四个前置校验顺序、显存无条件拒答与 A2 Worker 选择与 `v0.23.0`（`2c59ff10`）一致，具体编译开关复位与重算调度复位细节见源码对照。
@@ -337,8 +368,8 @@ file: platform-surface
 - 通用后端、FA3 检查及包装类见 12；块大小规则见 13；GLM 专用后端与 indexer top-k 配置分别见 14–16。
 - 默认档位见 17；常量见 18；批式 DP 条件见 19；token 与请求数的两套独立调整条件见 20，均衡模式默认值见 54。MoE 缺省 token 数和旧分块参数分别见 30–31，不能从缺省值推出通信内核容量上限。
 - 640 的写入时序见 27–29；默认分发后端与 chunked prefill 开关见 32–33，模型的 chunked prefill 能力判定见 46；多模态 prefix-LM 判定见 34，GLM 配置与元数据见 44–45；默认块大小 16 及其填充见 36–37。
-- v0.23 的四项前置校验见 38；v0.26 rc 的两项校验与 Worker 分支见 21、53；main 的查询守卫、配置调用、并行限制、Worker 选择和 A2 默认类见 22–25、43；`v0.30.0`（及历史候选快照）的主模型与草稿限制及实际入口调用见 40–41、52，初始化后容量查询见来源 56。
-- 官方双机的 8192、32、0.85 等参数见来源 26，命令全文与镜像边界见[来源基线](../sources/glm-5-3-flash-baseline.md)。
+- v0.23 的四项前置校验见 38；v0.26 rc 的两项校验与 Worker 分支见 21、53；归档快照 `baa023ad` 见 22–25、43，候选快照 `7d825229` 见 40–41、52、56；正式版 `v0.30.0`（`c09d3e20` / `ced6857a`）的查询守卫、前置校验、FA3、编译/图模式、块长与预算三档调整见 **57–59、63、65–77**，正式 `main`（`8d6180e2` / `ba15685a`）见 **60–62、64**。
+- 官方双机的 8192、32、0.85 等参数见来源 26（外链 ModelScope W8A8 配置 JSON 仅作外部参考，不替代容器实包记录），命令全文与镜像边界见[来源基线](../sources/glm-5-3-flash-baseline.md)。
 
 **怎样确认现场值。** 公开配置已经给出了多模态架构和 prefix-LM 字段的情况，main 的 A2 硬件画像也明确写着常规 NPUWorker；但本页没有容器最终配置、删去预算参数后的启动日志或 NPU 实测。因此，2048 是上述条件下的代码推导，Worker 的类路径也不是该设备组合已成功运行的证明。
 

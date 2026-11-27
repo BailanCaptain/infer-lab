@@ -1431,7 +1431,14 @@
         "vllm-ascend@8d6180e2:vllm_ascend/ascend_config.py#L845-L865",
         "vllm-ascend@8d6180e2:vllm_ascend/ascend_config.py#L1909-L2078",
         "vllm-ascend@8d6180e2:vllm_ascend/envs.py#L51-L95",
-        "vllm-ascend@8d6180e2:vllm_ascend/platform.py#L606-L685"
+        "vllm-ascend@8d6180e2:vllm_ascend/platform.py#L606-L685",
+        "vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L56-L61",
+        "vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L116-L128",
+        "vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L617-L633",
+        "vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L745-L763",
+        "vllm-ascend@c09d3e20:vllm_ascend/platform.py#L1116-L1146",
+        "vllm-ascend@8d6180e2:vllm_ascend/ascend_config.py#L2041-L2062",
+        "vllm@ced6857a:vllm/config/vllm.py#L561-L569"
       ],
       "verified": [
         "releases/v0.23.0",
@@ -2262,7 +2269,14 @@
         "vllm-ascend@8d6180e2:vllm_ascend/patch/platform/__init__.py#L17-L55",
         "vllm-ascend@8d6180e2:vllm_ascend/patch/worker/__init__.py#L18-L75",
         "vllm-ascend@8d6180e2:vllm_ascend/patch/platform/patch_use_v2_model_runner.py#L1-L7",
-        "vllm-ascend@8d6180e2:vllm_ascend/mrv2_utils.py#L29-L65"
+        "vllm-ascend@8d6180e2:vllm_ascend/mrv2_utils.py#L29-L65",
+        "vllm-ascend@c09d3e20:vllm_ascend/patch/platform/__init__.py#L55-L60",
+        "vllm-ascend@c09d3e20:vllm_ascend/patch/platform/patch_glm5next_config.py#L18-L34",
+        "vllm-ascend@c09d3e20:vllm_ascend/patch/platform/patch_engine_core.py#L45-L56",
+        "vllm-ascend@c09d3e20:vllm_ascend/__init__.py#L55-L109",
+        "vllm-ascend@8d6180e2:vllm_ascend/patch/worker/__init__.py#L72-L92",
+        "vllm-ascend@8d6180e2:vllm_ascend/patch/platform/patch_balance_schedule.py#L83-L165",
+        "vllm-ascend@8d6180e2:vllm_ascend/patch/platform/patch_balance_schedule.py#L922-L928"
       ],
       "verified": [
         "releases/v0.23.0",
@@ -6096,7 +6110,7 @@
         {
           "from": "engine-processes",
           "kind": "enables",
-          "note": "开启 DP 时在线服务会新增 DP coordinator 进程并协调多组 EngineCore 忙闲与步调"
+          "note": "满足在线 DP 协调条件时，rank 0 会新增 DP coordinator 进程协调多组 EngineCore 忙闲与步调"
         },
         {
           "from": "expert-parallel",
@@ -8458,7 +8472,23 @@
         "vllm-ascend@8d6180e2:vllm_ascend/patch/platform/patch_engine_core.py#L31-L68",
         "vllm@ba15685a:vllm/v1/engine/admission_control.py#L13-L25",
         "vllm@ba15685a:vllm/config/parallel.py#L165-L175",
-        "vllm@ba15685a:vllm/entrypoints/cli/serve.py#L54-L190"
+        "vllm@ba15685a:vllm/entrypoints/cli/serve.py#L54-L190",
+        "vllm@0fc695fc:vllm/v1/engine/core.py#L1928-L1938",
+        "vllm@568afb3a:vllm/v1/engine/core.py#L2089-L2100",
+        "vllm@ced6857a:vllm/config/parallel.py#L143-L146",
+        "vllm@ced6857a:vllm/v1/engine/core.py#L2264-L2281",
+        "vllm@ced6857a:vllm/v1/engine/core_client.py#L99-L129",
+        "vllm@ced6857a:vllm/v1/engine/utils.py#L1129-L1146",
+        "vllm@ced6857a:vllm/v1/executor/multiproc_executor.py#L397-L424",
+        "vllm@ced6857a:vllm/v1/executor/multiproc_executor.py#L541-L555",
+        "vllm@ced6857a:vllm/config/parallel.py#L874-L885",
+        "vllm@ced6857a:vllm/v1/engine/core.py#L116-L134",
+        "vllm-ascend@c09d3e20:vllm_ascend/platform.py#L974-L990",
+        "vllm@ba15685a:vllm/v1/engine/admission_control.py#L13-L51",
+        "vllm@ba15685a:vllm/entrypoints/common/startup.py#L131-L149",
+        "https://www.hiascend.com/document/detail/en/CANNCommunityEdition/910/commlib/hcclug/docs/en/user_guide/hccl_env/HCCL_SOCKET_IFNAME.md",
+        "https://www.hiascend.com/document/detail/en/CANNCommunityEdition/910/commlib/hcclug/docs/en/user_guide/hccl_env/HCCL_IF_IP.md",
+        "https://github.com/pytorch/pytorch/blob/449b1768410104d3ed79d3bcfe4ba1d65c7f22c0/torch/csrc/distributed/c10d/ProcessGroupGloo.cpp#L515-L527"
       ],
       "verified": [
         "releases/v0.23.0",
@@ -8495,12 +8525,12 @@
         {
           "to": "data-parallel",
           "kind": "builds-on",
-          "note": "开启 DP 时在线服务会新增 DP coordinator 进程并协调多组 EngineCore 忙闲与步调"
+          "note": "满足在线 DP 协调条件时，rank 0 会新增 DP coordinator 进程协调多组 EngineCore 忙闲与步调"
         },
         {
           "to": "eplb",
           "kind": "builds-on",
-          "note": "动态 EPLB 会让每个 Worker 再带两个子进程，这正是需要改 Worker 启动方式的原因；EPLB 本身在那一页"
+          "note": "MRV1 动态 EPLB 会让每个 Worker 再带两个子进程，因此需改写 Worker 启动方式；EPLB 机制见那一页"
         }
       ],
       "related": [],
@@ -8979,7 +9009,7 @@
         {
           "from": "engine-processes",
           "kind": "enables",
-          "note": "动态 EPLB 会让每个 Worker 再带两个子进程，这正是需要改 Worker 启动方式的原因；EPLB 本身在那一页"
+          "note": "MRV1 动态 EPLB 会让每个 Worker 再带两个子进程，因此需改写 Worker 启动方式；EPLB 机制见那一页"
         },
         {
           "from": "load-risk-quantile-d89a080ba048",
@@ -17792,7 +17822,20 @@
         "vllm-ascend@8d6180e2:vllm_ascend/platform.py#L606-L683",
         "vllm-ascend@8d6180e2:vllm_ascend/platform.py#L1570-L1580",
         "vllm@ced6857a:vllm/engine/arg_utils.py#L2700-L2740",
-        "vllm@ba15685a:vllm/engine/arg_utils.py#L2985-L3030"
+        "vllm@ba15685a:vllm/engine/arg_utils.py#L2985-L3030",
+        "vllm-ascend@c09d3e20:vllm_ascend/platform.py#L247-L288",
+        "vllm-ascend@c09d3e20:vllm_ascend/platform.py#L719-L784",
+        "vllm-ascend@c09d3e20:vllm_ascend/platform.py#L1196-L1246",
+        "vllm-ascend@c09d3e20:vllm_ascend/platform.py#L1310-L1352",
+        "vllm-ascend@c09d3e20:vllm_ascend/platform.py#L1484-L1509",
+        "vllm-ascend@c09d3e20:vllm_ascend/platform.py#L1650-L1685",
+        "vllm-ascend@c09d3e20:vllm_ascend/platform.py#L1758-L1810",
+        "vllm-ascend@c09d3e20:vllm_ascend/utils.py#L1482-L1553",
+        "vllm@ced6857a:vllm/config/cache.py#L71-L71",
+        "vllm@ced6857a:vllm/config/cache.py#L310-L318",
+        "vllm@ced6857a:vllm/engine/arg_utils.py#L2701-L2759",
+        "vllm@ced6857a:vllm/engine/arg_utils.py#L2904-L2987",
+        "vllm@ced6857a:vllm/config/parallel.py#L741-L750"
       ],
       "verified": [
         "releases/v0.23.0",
@@ -17872,13 +17915,14 @@
         "③-load_model分片读盘nd--nz-分形后处理与读取量算账": "③ 权重分形后处理与读取量算账",
         "④-determine_available_memory-与-enginecore-全局最小块对齐": "拆解 v0.30.0 冷启动六步、权重分形转换与 7 类预热",
         "⑤-initialize_from_config一次切出物理缓存池清零元数据置池外": "拆解 v0.30.0 冷启动六步、权重分形转换与 7 类预热",
-        "⑥-compile_or_warm_up_model7-类预热机制与-aclgraph-录图收尾": "⑥ 7 类预热机制与 ACLGraph 录图收尾",
+        "⑥-compile_or_warm_up_model7-类预热机制与-aclgraph-录图收尾": "⑥ 7 类预热机制与 ACL Graph 录图收尾",
+        "⑥-7-类预热机制与-aclgraph-录图收尾": "⑥ 7 类预热机制与 ACL Graph 录图收尾",
         "硬件变体与跨架构边界npuworker310-与双机全案对照": "冷启动步骤在不同硬件与混合状态模型中怎样变化"
       },
       "title": "NPUWorker 启动：一张卡按什么顺序准备好接请求",
       "type": "feature",
       "origin": "gap",
-      "summary": "每张可见 NPU 对应一个 NPUWorker（310P 为 NPUWorker310）。冷启动按严格依赖依次完成打补丁与算子注册、绑卡拍快照与建 HCCL 通信组、解析架构并加载分形权重、试跑量测 KV 预算、按 EngineCore 全局最小块数建缓存池，最后跑完 7 类预热机制并捕获 ACLGraph 图池。",
+      "summary": "每张可见 NPU 对应一个 NPUWorker（310P 为 NPUWorker310）。冷启动依次完成打补丁与算子注册、绑卡拍快照与建 HCCL 通信组、解析架构并加载分形权重、试跑量测 KV 预算、按 EngineCore 全局最小块数切物理缓存池，最后按条件触发最多 7 类预热机制并捕获 ACL Graph 图池。",
       "aliases": [
         "NPUWorker",
         "WorkerBase",
@@ -17961,7 +18005,17 @@
         "raw:sha256-2591dc384678a937fe68a029644482014f40962be3f0c3e3f16bc30685fc3704.md#L1-L1135",
         "raw:sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md#L705-L873",
         "raw:sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md#L1452-L1462",
-        "vllm-ascend@8d6180e2:vllm_ascend/worker/v2/model_runner.py#L322-L353"
+        "vllm-ascend@8d6180e2:vllm_ascend/worker/v2/model_runner.py#L322-L353",
+        "vllm@ced6857a:vllm/v1/engine/core.py#L133-L159",
+        "vllm@ced6857a:vllm/v1/core/kv_cache_coordinator.py#L95-L104",
+        "vllm@ced6857a:vllm/v1/core/block_pool.py#L183-L194",
+        "vllm@ced6857a:vllm/engine/arg_utils.py#L1271-L1274",
+        "vllm@ced6857a:vllm/model_executor/model_loader/default_loader.py#L145-L235",
+        "vllm@ced6857a:vllm/model_executor/model_loader/default_loader.py#L296-L347",
+        "vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L370-L388",
+        "vllm-ascend@8d6180e2:vllm_ascend/worker/worker.py#L1284-L1315",
+        "vllm-ascend@8d6180e2:vllm_ascend/ascend_config.py#L273-L283",
+        "vllm-ascend@db701c1f:vllm_ascend/worker/model_runner_v1.py#L3683-L3696"
       ],
       "verified": [
         "releases/v0.23.0",
@@ -19594,7 +19648,8 @@
       "legacyAnchors": {
         "放到-glm-双机请求到来前五个入口做了什么": "跨进程的插件注册为什么要各做一遍",
         "复杂异构实战对照glm-双机启动前的五个入口与-19-次登记": "跨进程的插件注册为什么要各做一遍",
-        "模型入口从架构名找到昇腾的-glm-实现": "模型入口识别配置定位实现与加载权重"
+        "模型入口从架构名找到昇腾的-glm-实现": "模型入口识别配置定位实现与加载权重",
+        "五个入口分别登记了什么": "历史镜像的五个入口分别登记了什么"
       },
       "title": "插件发现与模型注册",
       "type": "feature",
@@ -19735,7 +19790,13 @@
         "vllm-ascend@8d6180e2:setup.py#L506-L517",
         "vllm-ascend@8d6180e2:vllm_ascend/__init__.py#L52-L118",
         "vllm@ba15685a:vllm/plugins/__init__.py#L36-L90",
-        "vllm@ba15685a:vllm/platforms/__init__.py#L240-L315"
+        "vllm@ba15685a:vllm/platforms/__init__.py#L240-L315",
+        "vllm@ced6857a:vllm/entrypoints/cli/serve.py#L138-L154",
+        "vllm@ba15685a:vllm/entrypoints/pooling/base/serving.py#L199-L210",
+        "vllm@ba15685a:vllm/entrypoints/pooling/pooling/io_processor.py#L68-L113",
+        "vllm@ba15685a:vllm/entrypoints/pooling/offline.py#L413-L425",
+        "vllm@ba15685a:vllm/v1/metrics/loggers.py#L84-L95",
+        "vllm@ba15685a:vllm/v1/engine/async_llm.py#L156-L168"
       ],
       "verified": [
         "releases/v0.23.0",
@@ -28334,7 +28395,15 @@
         "vllm-ascend@8d6180e2:setup.py#L506-L517",
         "vllm-ascend@8d6180e2:vllm_ascend/__init__.py#L52-L118",
         "vllm-ascend@8d6180e2:vllm_ascend/device/hardware_profile.py#L372-L465",
-        "vllm-ascend@8d6180e2:vllm_ascend/mrv2_utils.py#L29-L65"
+        "vllm-ascend@8d6180e2:vllm_ascend/mrv2_utils.py#L29-L65",
+        "vllm-ascend@c09d3e20:vllm_ascend/platform.py#L247-L288",
+        "vllm-ascend@c09d3e20:vllm_ascend/platform.py#L1363-L1377",
+        "vllm-ascend@c09d3e20:vllm_ascend/utils.py#L1482-L1553",
+        "vllm-ascend@c09d3e20:vllm_ascend/models/__init__.py#L7-L101",
+        "vllm-ascend@c09d3e20:vllm_ascend/observability/provider.py#L8-L21",
+        "vllm@ced6857a:vllm/model_executor/models/registry.py#L196-L205",
+        "vllm@ced6857a:vllm/platforms/interface.py#L134-L164",
+        "vllm@ba15685a:vllm/platforms/interface.py#L136-L166"
       ],
       "verified": [
         "releases/v0.23.0",
@@ -28905,7 +28974,11 @@
         "vllm-ascend@8d6180e2:vllm_ascend/platform.py#L1570-L1580",
         "vllm@ba15685a:vllm/platforms/__init__.py#L240-L315",
         "vllm@ba15685a:vllm/platforms/interface.py#L137-L1511",
-        "vllm@ba15685a:vllm/engine/arg_utils.py#L2985-L3030"
+        "vllm@ba15685a:vllm/engine/arg_utils.py#L2985-L3030",
+        "vllm@ced6857a:vllm/platforms/__init__.py#L176-L221",
+        "vllm@ced6857a:vllm/config/vllm.py#L1842-L1864",
+        "vllm-ascend@c09d3e20:vllm_ascend/patch/platform/patch_use_v2_model_runner.py#L42-L52",
+        "vllm-ascend@8d6180e2:vllm_ascend/platform.py#L275-L312"
       ],
       "verified": [
         "releases/v0.23.0",
@@ -29296,7 +29369,21 @@
         "vllm-ascend@8d6180e2:vllm_ascend/platform.py#L1570-L1580",
         "vllm-ascend@8d6180e2:vllm_ascend/mrv2_utils.py#L29-L65",
         "vllm-ascend@8d6180e2:vllm_ascend/worker/worker.py#L589-L618",
-        "vllm-ascend@8d6180e2:vllm_ascend/worker/worker.py#L894-L935"
+        "vllm-ascend@8d6180e2:vllm_ascend/worker/worker.py#L894-L935",
+        "vllm-ascend@c09d3e20:vllm_ascend/worker/worker.py#L774-L852",
+        "vllm-ascend@8d6180e2:vllm_ascend/worker/worker.py#L894-L966",
+        "vllm-ascend@8d6180e2:vllm_ascend/mrv2_utils.py#L69-L89",
+        "vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L1450-L1488",
+        "vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L3797-L3818",
+        "vllm@ced6857a:vllm/v1/worker/gpu_model_runner.py#L2088-L2112",
+        "vllm@ced6857a:vllm/v1/executor/uniproc_executor.py#L51-L65",
+        "vllm@ced6857a:vllm/v1/core/sched/output.py#L130-L145",
+        "vllm@ced6857a:vllm/v1/core/sched/scheduler.py#L1627-L1669",
+        "vllm@ced6857a:vllm/v1/executor/multiproc_executor.py#L340-L364",
+        "vllm@ced6857a:vllm/v1/executor/multiproc_executor.py#L397-L424",
+        "vllm@ced6857a:vllm/v1/engine/core.py#L2204-L2226",
+        "vllm@ced6857a:vllm/v1/core/kv_cache_utils.py#L2744-L2773",
+        "vllm@0fc695fc:vllm/v1/engine/core.py#L1887-L1904"
       ],
       "verified": [
         "releases/v0.23.0",

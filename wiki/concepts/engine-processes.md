@@ -243,6 +243,25 @@ sources:
   - 'vllm@ba15685a:vllm/v1/engine/admission_control.py#L13-L25'
   - 'vllm@ba15685a:vllm/config/parallel.py#L165-L175'
   - 'vllm@ba15685a:vllm/entrypoints/cli/serve.py#L54-L190'
+  - 'vllm@0fc695fc:vllm/v1/engine/core.py#L1928-L1938'
+  - 'vllm@568afb3a:vllm/v1/engine/core.py#L2089-L2100'
+  - 'vllm@ced6857a:vllm/config/parallel.py#L143-L146'
+  - 'vllm@ced6857a:vllm/v1/engine/core.py#L2264-L2281'
+  - 'vllm@ced6857a:vllm/v1/engine/core_client.py#L99-L129'
+  - 'vllm@ced6857a:vllm/v1/engine/utils.py#L1129-L1146'
+  - 'vllm@ced6857a:vllm/v1/executor/multiproc_executor.py#L397-L424'
+  - 'vllm@ced6857a:vllm/v1/executor/multiproc_executor.py#L541-L555'
+  - 'vllm@ced6857a:vllm/config/parallel.py#L874-L885'
+  - 'vllm@ced6857a:vllm/v1/engine/core.py#L116-L134'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/platform.py#L974-L990'
+  - 'vllm@ba15685a:vllm/v1/engine/admission_control.py#L13-L51'
+  - 'vllm@ba15685a:vllm/entrypoints/common/startup.py#L131-L149'
+  - >-
+    https://www.hiascend.com/document/detail/en/CANNCommunityEdition/910/commlib/hcclug/docs/en/user_guide/hccl_env/HCCL_SOCKET_IFNAME.md
+  - >-
+    https://www.hiascend.com/document/detail/en/CANNCommunityEdition/910/commlib/hcclug/docs/en/user_guide/hccl_env/HCCL_IF_IP.md
+  - >-
+    https://github.com/pytorch/pytorch/blob/449b1768410104d3ed79d3bcfe4ba1d65c7f22c0/torch/csrc/distributed/c10d/ProcessGroupGloo.cpp#L515-L527
 verified:
   - releases/v0.23.0
   - releases/v0.26.0rc
@@ -264,10 +283,10 @@ relations:
     note: 常规单组多卡（如 TP4/TP8）由多进程执行器每卡起一个 Worker，默认仅由 TP0 回传结果
   - to: data-parallel
     kind: builds-on
-    note: 开启 DP 时在线服务会新增 DP coordinator 进程并协调多组 EngineCore 忙闲与步调
+    note: 满足在线 DP 协调条件时，rank 0 会新增 DP coordinator 进程协调多组 EngineCore 忙闲与步调
   - to: eplb
     kind: builds-on
-    note: 动态 EPLB 会让每个 Worker 再带两个子进程，这正是需要改 Worker 启动方式的原因；EPLB 本身在那一页
+    note: MRV1 动态 EPLB 会让每个 Worker 再带两个子进程，因此需改写 Worker 启动方式；EPLB 机制见那一页
 contradicts: []
 updated: '2026-11-26'
 origin: gap
@@ -280,34 +299,34 @@ rawSources:
 
 ## 一个推理服务为什么是好几个进程
 
-**vLLM 把推理服务分成三类职责：API server 接住用户请求、负责分词与流式吐字；EngineCore 每一步排出调度计划并记账；Worker 驻守设备、真正执行模型前向与采样。**
+**vLLM 把推理服务分成三类职责：API server（对外网络服务前端）接住用户请求、负责分词与流式吐字；EngineCore（引擎核心）每步排出调度计划并记账；Worker（每张加速卡的执行者）驻守设备，真正运行神经网络计算（前向）与选词（采样）。**
 
-这三类职责最终落到几个操作系统进程里，由两个开关分别控制：
+这三类职责最终落到几个操作系统进程里，取决于两项选择：
 
-- **客户端模式**决定 API server 前端是否与 EngineCore 分成独立进程。
-- **executor（执行器）**决定 Worker 是否独立成进程。
+- **客户端模式**决定前端与 EngineCore 是否分成独立进程（在线服务用的异步客户端固定拉起独立的 EngineCore 进程）。
+- **executor（执行器）**决定 Worker 是否独立成子进程。
 
-因此不能把「三类角色」直接等同于「三类独立进程」。例如单进程执行器会让 Worker 住在 EngineCore 进程内，但单凭这一点也推不出 API server 与 EngineCore 在同一个进程里。以常见的单机 `Qwen3-8B` 部署为例：单卡 `vllm serve` 是 2 个进程（1 个 API server + 1 个内置 Worker 的 EngineCore）；单机 TP4 则是 6 个进程（1 个 API server + 1 个 EngineCore + 4 个独立 Worker）。
+因此不能把「三类角色」直接等同于「三类独立进程」。以常见的单机 `Qwen3-8B` 部署为例：单卡 `vllm serve` 是 2 个进程（1 个 API server + 1 个内置 Worker 的 EngineCore）。单机四卡张量并行（`TP4`，把每层权重切给 4 张卡协作计算）则是 6 个进程：1 个 API server、1 个 EngineCore 加 4 个独立 Worker。
 
-**进程**是操作系统里一份独立运行的程序，拥有彼此隔离的内存空间。一个进程里的变量、对象和被替换过的函数绑定，另一个进程都看不到。跨进程交换数据必须走显式通道，例如 **ZMQ**（ZeroMQ，轻量跨进程消息库）的 **IPC**（Inter-Process Communication，本机进程间通信）/TCP 套接字，或一块多进程共同读写的 **SHM**（Shared Memory，共享内存；容器 `/dev/shm` 容量与大页机制见[宿主机内存底座与静态大页](host-memory-and-hugepages.md#容器---shm-sizedevshmmemlock-与宿主机内核稳态四件套)）队列。
+**进程**是操作系统里一份独立运行的程序，拥有彼此隔离的内存空间；一个进程里的变量、对象和被替换过的函数绑定，另一个进程都看不见。跨进程交换数据必须走显式通道：API server 与 EngineCore 之间用 **ZMQ**（ZeroMQ 轻量跨进程消息库）走本机 **IPC**（进程间通信）或跨机 **TCP** 网络套接字（进程通信端点）；多进程执行器下发给本机多个 Worker 的调度清单，则走一块多进程共读的 **SHM**（共享内存；容器 `/dev/shm` 容量与大页机制见[宿主机内存底座与静态大页](host-memory-and-hugepages.md#容器---shm-sizedevshmmemlock-与宿主机内核稳态四件套)）广播队列。
 
 ```wiki-diagram
 file: engine-processes
 ```
 
-用户的 HTTP 请求从 API server 进来，结果也从它回去。图里的箭头是一组卡每一步都在走的几路消息：
+用户的 HTTP 网络请求从 API server 进门，生成结果也从它返回。普通单机部署里，一组卡每一步走五路消息：
 
-- **请求消息，每条请求发一次。** API server 把文字切成 token id，连同采样参数打包，发给 EngineCore。这条请求之后每一步怎么算，都不再由 API server 决定。
-- **清单，每一步发一次。** EngineCore 里的 scheduler（调度器）定下这一步算哪些请求、各算几个 token、新产生的 K/V 写进 [KV cache](kv-cache.md) 的哪些块号。executor（执行器）把这份清单（`SchedulerOutput`）交给所有 Worker，再收回结果，详见[后文](#executor-决定-worker-是不是独立进程)。每个 Worker 收到同一份清单，各算自己那张卡上的一份；严格来说，executor 每步对 Worker 发两次调用，一次算到词表分数，一次采样出新 token，见[一步之内](request-call-chain.md#一步之内enginecore-给-worker-发两次调用)。
-- **本步结果，默认只由一个 Worker 回传。** 同一组卡最后得到的新 token 相同。常规单组部署未配 KV connector 且未开流水线并行（PP）与 prefill 上下文并行（PCP=1）时，executor 只读本组 TP（[张量并行](tensor-parallel.md)）编号为 0 的那个 Worker 的回信，不重复收 N 份。回程通道见[进程之间的四条通道](request-call-chain.md#进程之间的四条通道)。
-- **新 token，每一步发一次。** EngineCore 记完账，把新 token 发回 API server，由它还原成文字，一段一段推给用户。
-- **卡间通信（虚线）。** Worker 在计算中途互相交换张量，例如把各卡的部分结果加起来，见[集合通信](collective-communication.md)与 [HCCL（昇腾集合通信库）](cann-hccl.md)。这条路只连着 Worker 绑定的 NPU 卡，不经过 EngineCore。
+- **请求消息，每条请求发一次。** API server 把文字切成词元编号（token ID），连同采样参数经 ZMQ 发给 EngineCore；后续每步怎么排程都不再由 API server 决定。
+- **清单，每一步发一次。** EngineCore 里的 scheduler（调度器）定下本步算哪些请求、各算几个 token、新产生的键值（K/V）写进 [KV cache](kv-cache.md)（历史键值缓存）的哪些块号。executor 把这份清单（`SchedulerOutput`）通过共享内存队列广播给本组所有 Worker，详见[后文](#executor-决定-worker-是不是独立进程)；每步实际对 Worker 发起前向与采样两次调用，见[一步之内](request-call-chain.md#一步之内enginecore-给-worker-发两次调用)。
+- **本步结果，常规单组只收一份。** 同一组卡最后采出的新 token 相同，常规单组部署下 executor 只读取 0 号张量并行卡（`TP0`）那个 Worker 的回信，不重复收 $N$ 份。回程通道见[进程之间的四条通道](request-call-chain.md#进程之间的四条通道)。
+- **新 token，每一步发一次。** EngineCore 更新完账本后，经 ZMQ 把新 token 发回 API server，由它还原成文字流式推给客户端。
+- **卡间通信（虚线）。** Worker 在计算中途直接交换张量（例如把各卡部分和相加），见[集合通信](collective-communication.md)与 [HCCL（昇腾集合通信库）](cann-hccl.md)。这条通路只连着各 Worker 绑定的昇腾 NPU 卡，不经过 EngineCore。
 
 **边界与例外**：
 
-- **结果回传的两种例外**：配置了 KV connector（如 [PD 分离](pd-disaggregation.md)用来跨实例搬运 KV cache）时，每个 Worker 都回传并由 executor 汇总；开启 [PP](pipeline-parallel.md)（流水线并行）时，回传的是最后一段流水线里 TP 与 PCP 编号均为 0 的 Worker。
-- **数据并行（DP）与 MoE 的协调消息**：开启 [DP](data-parallel.md)（把卡分成多个各自调度的执行组）时，在线服务通常多出一个 DP coordinator 进程，与 API server 和各 EngineCore 互通忙闲计数。模型为 MoE 时，各 DP 组还需步调一致：coordinator 通知各组一起开工，EngineCore 间每 32 步核对一次「还有没有请求」以决定共同停步，不同 DP 组的 Worker 每步开算前也要对齐宽度。详见[下文](#跨节点专家并行需要多少进程)与[四条通道](request-call-chain.md#进程之间的四条通道)。
-- **单进程执行器（图左下角）**：使用 `uni` 执行器时，Worker 不另起进程，而是由执行器在 EngineCore 进程内直接创建并调用方法。是否独立成进程由 [executor 的种类](#executor-决定-worker-是不是独立进程)决定，不能只按卡数猜测。
+- **结果回传的汇总与流水线规则**：挂载了 KV connector（如 [PD 分离](pd-disaggregation.md)跨预填充与解码实例搬运 KV cache 的连接器）或编码器缓存连接器汇总器（`kv_output_aggregator` / `ec_output_aggregator`）时，每个 Worker 都会回传并由 executor 合并到输出卡；开启 [PP](pipeline-parallel.md)（流水线并行）或 prefill 上下文并行（PCP）时，默认回传卡按 `world_size - TP × PCP` 选定最后一段流水线里 `TP=0` 且 `PCP=0` 的 Worker。
+- **数据并行（DP）与 MoE 的协调消息**：开启 [DP](data-parallel.md)（把卡分成多个各自调度的执行组）且满足 `needs_dp_coordinator`、非离线模式与 `dp_rank == 0` 时，会额外拉起一个 DP coordinator（协调器）进程，在前端与各 EngineCore 之间汇总忙闲计数。模型为 MoE（混合专家模型）时，coordinator 还负责通知各组同步开工；EngineCore 之间按 `dp_sync_interval`（`v0.30.0` 与 `main` 默认每 **16** 步，且第 1 步也会同步；历史 `v0.23.0` / `v0.26.0rc` 固定每 32 步）核对全局未完请求以共同停步，各组 Worker 开算前也会对齐批次宽度。详见[下文](#跨节点专家并行需要多少进程)与[四条通道](request-call-chain.md#进程之间的四条通道)。
+- **单进程执行器（图左下角）**：使用 `uni` 执行器时，Worker 不另起子进程，而是由执行器在 EngineCore 进程内直接构造并调用方法。是否独立成进程由 [executor 的种类](#executor-决定-worker-是不是独立进程)决定，不能只按卡数猜测。
 
 ## 拆成几个进程，换来什么、付出什么
 
@@ -318,7 +337,7 @@ file: engine-processes
 
 代价有三样：
 
-- **交接必须打包成消息，因此清单只发差量。** 跨进程无法直接传递 Python 请求对象引用，必须把交接内容序列化成消息（纯文本路径主要传 token 与块号整数清单，`EngineCoreRequest` 与首步 `NewRequestData` 也可携带预计算嵌入与多模态媒体字段）。请求第一次被调度时，整份初始资料和采样参数随清单发给 Worker，由 Worker 缓存在本进程内；之后每一步只发增量——本步算几个 token、新借到哪些块号、以及候选位置（同步时传实际编号，异步时可传占位、实际候选留在 Worker）。
+- **交接必须序列化打包，续步只发差量。** 跨进程不能直接传 Python 对象引用，纯文本路径主要传 token 与块号整数清单（`EngineCoreRequest` 与首步 `NewRequestData` 也可按需携带预计算嵌入或多模态媒体字段）。请求首次被排上时，整份初始资料和采样参数随清单发给 Worker 缓存在本地；后续每步只发变化量——本步算几个 token、新借块号、恢复标记与候选位置（同步投机传实际编号，异步调度传占位）。
 - **同一条请求的状态分三处存放。** EngineCore 记账本，Worker 存资料缓存，API server 存输出队列。请求结束时，EngineCore 必须在下一份清单里带上结束名单，Worker 才会删掉本进程缓存。
 - **补丁和配置要逐进程到位。** Ascend 补丁只替换当前进程里的符号指向，配置缓存也是每个进程各存一份，详见[补丁一节](#补丁和配置为什么要每个进程各做一遍)。
 
@@ -349,22 +368,22 @@ file: engine-processes
 
 ## executor 决定 Worker 是不是独立进程
 
-**executor（执行器）是 EngineCore 进程里负责「把清单交给 Worker、收回结果」的中间层，它的种类直接决定 Worker 落在哪里。** 下图把跨进程 ZMQ 通道、`mp` 与 `uni` 执行器分流，以及下一节要讲的 `fork` / `spawn` 启动隔离机制收在一张总图里，方便先建立全局空间感（在 `v0.30.0` 与 `main` 中，多 API 前端还引入了按 64 字节槽位对齐的 `SharedAdmissionStats` 汇总全局在途请求数，而三类进程的 ZMQ IPC 边界保持不变）：
+**executor（执行器）是 EngineCore 进程里负责「把清单交给 Worker、收回结果」的中间层，它的种类直接决定 Worker 落在哪里。** 下图把跨进程 ZMQ 通道、`mp` 与 `uni` 执行器分流，以及下一节的 `fork` / `spawn` 启动隔离机制收在一张总图里。在 `v0.30.0` 与 `main` 中，存在多前端共享缓冲（`mp_admission_counters`）时还会启用 `SharedAdmissionStats`（无锁准入统计：每个前端写一个 8 字节计数器、相邻槽位**相隔 64 字节**避开 CPU 缓存行伪共享），三类进程的 ZMQ IPC 边界保持不变：
 
 ```wiki-diagram
 file: engine-processes-fig-ipc-spawn
 ```
 
-不手动指定执行器时，普通 Ascend 部署可先按以下四条规则判断；TPU SPMD、CUDA 多节点与卡数检查等完整分支见[怎么开](#怎么开)：
+不手动指定执行器时，普通 Ascend 部署可先按以下四条规则判断（TPU 单程序多数据 SPMD、CUDA 多节点与卡数检查等完整分支见[怎么开](#怎么开)）：
 
-- **整个服务只有 1 张卡：单进程 executor（uni）。** Worker 就在 EngineCore 进程里当场创建，由它初始化设备、加载模型。清单用函数调用递过去，不跨进程。
-- **多于 1 张卡：多进程 executor（mp）。** 按本机的卡数，每张卡起一个 Worker 子进程，再建一条共享内存广播队列：每一步清单写进去一次，各 Worker 各读一次。
-- **在 Ray 里运行：Ray executor。** 已安装 Ray 并显式提供或处在 Ray 资源组里，或者指定用 Ray 做 DP 后端时，普通 Ascend 路径默认改用 Ray。Ray 是一个分布式计算框架。
-- **手动指定了 executor：** 按指定的来，上面几条都不适用。
+- **整个服务只有 1 张卡：单进程 executor（`uni`）。** Worker 就在 EngineCore 进程里当场创建，清单靠进程内函数调用递过去。
+- **多于 1 张卡：多进程 executor（`mp`）。** 按本机卡数每张卡起一个 Worker 子进程，再建一条共享内存广播队列：每步清单写入 1 次，各 Worker 各自读取。
+- **在 Ray 里运行：Ray executor。** 已安装 Ray（分布式计算框架）并处在 Ray 资源组里，或指定用 Ray 做 DP 后端时，默认改用 `ray`。
+- **手动指定了 executor：** 按指定值执行，跳过上述自动规则。
 
-这里的「整个服务的卡数」要把所有 DP 组算在一起，不是一个 EngineCore 管几张卡。按上述默认选择规则，DP2 × TP1 这种每组只有一张卡的部署，也还是给每个 EngineCore 起一个 Worker 子进程；只有整个服务就一张卡，才默认用单进程 executor。显式指定执行器时，则按所选执行器判断。
+这里的「整个服务的卡数」要把所有 DP 组算在一起，不是单个 EngineCore 管几张卡。未显式指定执行器时，`DP2 × TP1` 这种每组仅 1 张卡（`TP1`）的部署，仍会给每个 EngineCore 起一个独立 Worker 子进程；只有全服务共 1 张卡才默认选 `uni`。
 
-把常见单机拓扑与后文双机 MoE 部署代入同一套卡数公式对照（PP 是流水线并行，PCP 是 prefill 上下文并行，以下均未开启、取 `1`）：
+常规执行器（`uni` / `mp` / `ray`）下，常见单机拓扑与双机 MoE 部署（专家并行 `EP`、历史 `GLM` 双机）的卡数公式如下（`external_launcher` 外部启动器会再把 `world_size` 乘上 `DP`；下表 `PP` 与 `PCP` 均取 `1`）：
 
 $$\text{world\_size} = \text{PP} \times \text{TP} \times \text{PCP}, \qquad \text{world\_size\_across\_dp} = \text{world\_size} \times \text{DP}$$
 
@@ -375,68 +394,66 @@ $$\text{world\_size} = \text{PP} \times \text{TP} \times \text{PCP}, \qquad \tex
 | 单机 `Qwen3-30B-A3B`（`TP=4, DP=2, EP=8`） | $1 \times 4 \times 1 = 4$ | $4 \times 2 = 8$ | **`mp`**（2 个 EngineCore 各拉起 4 个 Worker，共 8 个子进程） |
 | 双机 GLM 部署（`TP=8, DP=2, EP=16`） | $1 \times 8 \times 1 = 8$ | $8 \times 2 = 16$ | **`mp`**（两台机器各起 1 个 EngineCore + 8 个 Worker，共 16 个子进程） |
 
-反过来，进程最少的几种情形是：
+反过来，进程最少的两种情形如下：
 
-- **单卡 vllm serve：2 个进程。** API server 一个；EngineCore 一个，Worker 住在它里面。
-- **离线调用：可以只有 1 个进程。** 用 vLLM 的离线接口在脚本里直接生成时，EngineCore 默认也放在单独的进程里；在常规离线调用中，关掉 V1 多进程环境开关、且调用方没有显式强制 enable_multiprocessing=True 时，EngineCore 直接在调用者进程里运行；再使用单进程 executor 时，可以只剩 1 个进程。API server 用的异步引擎不支持这种关法，一定是独立的 EngineCore 进程。
+- **单卡 `vllm serve`：2 个进程。** API server 占 1 个进程；EngineCore 占 1 个进程，Worker 住在它里面。
+- **离线脚本调用：最少可缩至 1 个进程。** 在 Python 脚本里调用 vLLM V1 离线接口时，EngineCore 默认仍跑在独立子进程里；若将环境变量 `VLLM_ENABLE_V1_MULTIPROCESSING` 设为 `0` 且调用方未强制传 `enable_multiprocessing=True`，EngineCore 就会退回调用者进程内运行，再配合 `uni` 执行器即可只剩 1 个进程。在线 API server 使用的异步客户端不支持关闭多进程，固定拉起独立的 EngineCore 进程。
 
 ## 补丁和配置为什么要每个进程各做一遍
 
-**Ascend 的补丁，就是在某个 Python 进程里把上游的某个名字改指向昇腾的实现；Ascend 的配置缓存，是某个 Python 进程里的一个模块变量。两样东西都只属于做了这件事的那个进程。**
+**Ascend 补丁是在某个 Python 进程里把上游符号改绑到昇腾实现；Ascend 配置缓存（`AscendConfig`）是该进程里的模块级变量。两者都只对执行过初始化的当前进程生效。**
 
-vllm-ascend 不改 vLLM 的源码，而是在程序运行起来以后，把上游某些函数、类换成自己的版本，这叫 **patch**（补丁）。「换」改的是当前进程里这个名字指向谁，其他进程里的同一个名字不受影响。替换怎样生效、有哪几类，见 [Patch 机制](ascend-patch-system.md)。
+`vllm-ascend` 不直接改动 `vllm` 安装包源码，而是在运行期把上游部分类与函数替换成昇腾版本，称为 **patch**（猴子补丁，见 [Patch 机制](ascend-patch-system.md)）。配置缓存同理：API server 构建总配置时初始化一份，每个 Worker 启动时再按传入配置各自建一份；跨进程既不共享，未初始化就读取也会直接报错。
 
-Ascend 的配置也一样。vllm-ascend 把自己的一组开关（从启动参数的附加配置里读出来）整理成一个配置对象，缓存在模块级的变量里，之后各处代码都来这里取。这个缓存同样是进程里的一个变量：API server 在建总配置时建一份，每个 Worker 在初始化时按传进来的总配置再建一份。某个进程里改了它，别的进程看不到；某个进程里没建就去取，会直接报错。
-
-**子进程出生时带不带父进程的状态，取决于启动方法。** 如果把父进程比作一间已经挂好齿轮补丁与参数表的工坊，`fork` 就像把整间工坊按蓝图原样复印出一份副本，而 `spawn` 则是推开一间空无一物的洁净车间、让新进程在入口逐件开箱装配：
+**子进程出生时带不带父进程的状态，取决于进程启动方法。** 如果把父进程比作挂好齿轮补丁与参数表的工坊，`fork` 就像按蓝图复印出一份带齐现场的副本，而 `spawn` 则是推开一间空车间、在子进程入口重新开箱安装：
 
 ```wiki-diagram
 file: engine-processes-plate-fork-spawn-workshop
 ```
 
-vLLM 拉起 EngineCore 和 Worker 共用环境变量 `VLLM_WORKER_MULTIPROC_METHOD`：底层库读取该变量时默认 `fork`，而 `vllm serve` 命令行入口在环境未预设时会先填入 `spawn`，两层默认不能混为一谈：
+vLLM 拉起 EngineCore 与 Worker 共用环境变量 `VLLM_WORKER_MULTIPROC_METHOD`：底层库读取该变量时默认 `fork`，而 `vllm serve` 命令行入口在环境未预设时会先填入 `spawn`。两层默认的效果截然不同：
 
-- **`fork`**：操作系统为子进程复制页表，子进程起初共享原物理页。写入时才复制对应页（**COW**，Copy-on-Write，写时复制；宿主机页表与内存机制见[宿主机内存底座与静态大页](host-memory-and-hugepages.md)）。因此父进程里已换好的函数绑定和已建好的 `AscendConfig` 会原样带过去，但出生后父子后续修改彼此隔离、互不可见。
-- **`spawn`**：子进程启动一个全新的 Python 解释器并从头导入模块，父进程里打过的补丁一个都不在。遇到当前进程已初始化 `CUDA / XPU` 设备运行时、运行在 Ray Actor 里、开启 `--numa-bind`（**NUMA**，Non-Uniform Memory Access，按 CPU 节点就近绑定内存的亲和策略）或处在 `WSL` 环境时，上游检查也会自动覆写为 `spawn`（昇腾 NPU 则主要靠 `vllm serve` 命令行入口默认置 `spawn` 避开设备句柄继承风险）。
+- **`fork`**：操作系统复制父进程页表，子进程起初共享物理页，写入时才复制（**COW**，写时复制，见[宿主机内存底座与静态大页](host-memory-and-hugepages.md)）。父进程已打好的函数补丁与 `AscendConfig` 会随快照带入子进程，但分叉后的后续修改彼此隔离。
+- **`spawn`**：子进程拉起全新的 Python 解释器并从头导入模块，父进程里的补丁与配置缓存全部归零，以此避开父进程已初始化设备句柄带来的继承风险（上图标注「杜绝驱动句柄污染」指此设计意图）。当当前进程已初始化 `CUDA` 或 `XPU`（Intel 加速卡）运行时、处在 Ray Actor 内、开启 `--numa-bind`（按 CPU 节点就近绑内存）或运行在 `WSL`（Windows Linux 子系统）下时，上游检查也会强制改写为 `spawn`。
 
 命令行未在运行环境中显式设置 `VLLM_WORKER_MULTIPROC_METHOD` 时，`vllm serve` 入口初始化会先填入 `spawn`；若环境已有预设值则先保留，随后仍须通过强制 `spawn` 条件检查。确认现场采用哪种方式应核对容器环境与启动日志，不能仅凭命令未写该变量就推定是 `fork`。
 
-**所以 vllm-ascend 在每类进程里都留了一个入口，不管用哪种启动方法，每个进程最后都打齐了补丁：**
+**所以 `vllm-ascend` 在每类进程里都安排了补丁与配置入口，不管用 `fork` 还是 `spawn`，每个进程最终都会补齐状态：**
 
-| 进程 | 在哪一刻打 | 打什么 |
+| 进程 | 在哪一刻触发 | 补齐什么 |
 |---|---|---|
-| API server（或 `--headless` 节点的启动进程） | 解析命令行参数时：先加载通用插件，再调用平台准备钩子 | 全局补丁 |
-| EngineCore | 初始化时，vLLM 在这个进程里再加载一次通用插件 | 全局补丁，本进程已经打过就跳过 |
-| Worker | 昇腾 Worker 的构造函数一开始 | Worker 补丁；随后登记昇腾算子、建本进程的 Ascend 配置 |
+| API server（或 `--headless` 无前端节点的启动进程） | 解析命令行参数时：先加载**通用插件**，再调用平台准备钩子 | 全局补丁；建总配置时初始化本进程 `AscendConfig` |
+| EngineCore | `v0.30.0` / `main` 在 `patch_engine_core.py` 包装的引擎入口函数开头先建 `AscendConfig`，随后 `EngineCore.__init__` 再加载一次**通用插件** | 先建本进程 `AscendConfig`，再经通用插件调 `_ensure_global_patch` 补齐全局补丁（已打过则跳过） |
+| Worker | `NPUWorker` 构造函数最开头 | Worker 补丁；随后登记昇腾自定义算子、初始化本进程 `AscendConfig` |
 
-中间那一行最不直观。vllm-ascend 注册了四个通用插件入口，其中三个的第一件事都是「确认本进程已经打过全局补丁」，没打过就打，打过就跳过；「打过没有」的标记本身也是进程里的一个变量。它的代码注释写明了理由：vLLM 会在 EngineCore 子进程里加载通用插件，而测试框架在主进程里打补丁的那些钩子不会在那个进程里运行，所以影响 scheduler 和引擎代码的全局补丁必须借这些入口再打一次。用 fork 时，这一步什么都不用做，补丁和标记在出生时已经带过来；用 spawn 时，EngineCore 里的补丁只能靠这一步打上。
+中间那一行最容易混淆（上图标注 5 简写为插件重跑，源码实际走的是 `vllm.general_plugins` 通用插件组，而非硬件平台插件）。`vllm-ascend` 注册了四个通用插件入口，其中三个一进门就调 `_ensure_global_patch()`，靠进程内布尔标记去重：用 `fork` 时标记已随父进程带入、直接跳过；用 `spawn` 时，EngineCore 进程里的全局补丁全靠这一步重新挂上（同时兜底端到端测试主进程钩子不进子进程的场景）。而在配置缓存上，`v0.30.0` 与 `main` 已将 `init_ascend_config` 提前到调用原引擎入口函数之前（历史 GLM `v0.23.0` 分支则是在启动握手收尾后经 `post_init` 补建）。
 
-**EngineCore 里被换掉的，是调度相关的代码。** 全局补丁里均衡调度的那个补丁同时换掉了两样东西：把上游 scheduler 类换成 BalanceScheduler，把 EngineCore 进程的入口函数换成昇腾的版本；入口函数只在打开均衡调度时才走昇腾的循环，否则转回上游原版。官方 GLM 部署没有打开均衡调度，见 [Balance Scheduling](balance-scheduling.md)。最后实例化哪个 scheduler 类，还取决于异步调度开没开，见[异步调度](async-scheduling.md)。所以「EngineCore 里跑的全是上游原样的代码」这个说法不成立。
+**EngineCore 进程里被替换的核心是调度与入口代码。** 全局补丁会把上游调度器类替换为 `BalanceScheduler`（均衡调度器），并用包装函数接管 EngineCore 进程入口（仅在开启均衡调度或 DyntraLB 时切入昇腾循环，否则转回原版；官方 GLM 部署未开均衡调度，见 [Balance Scheduling](balance-scheduling.md)）。最终实例化哪个调度器类还取决于异步调度开关，见[异步调度](async-scheduling.md)。因此不能说「EngineCore 里跑的全是未改动的上游原版代码」。
 
-**Worker 补丁跟着 Worker 走，不挑进程。** 使用 uni 时，Worker 在执行器所在进程里创建，补丁也打在该进程；使用 mp 时，每个 Worker 子进程各打一遍，官方双机部署一共打 16 遍。
+**Worker 补丁跟着 Worker 实例走，不挑进程。** 用 `uni` 时，Worker 住在 EngineCore 进程里，Worker 补丁就打在该进程；用 `mp` 时，每个 Worker 子进程各打一遍，16 卡部署一共打 16 遍。
 
 ```wiki-diagram
 file: engine-processes-startup
 ```
 
-图从上往下看：启动进程先打全局补丁、建 Ascend 配置；拉起 EngineCore 时按启动方法分两路，汇合到 EngineCore 自己的入口再确认一遍；然后按执行器分两路，两路都会走到 Worker 的构造函数，在那里打 Worker 补丁、建本进程的配置。由此得出排查的原则：**补丁或配置「没生效」，要到出问题的那个进程里去查，看 API server 的状态说明不了 Worker。**
+顺着上图从上往下看：启动进程先打全局补丁并建 `AscendConfig`；拉起 EngineCore 时按 `fork` / `spawn` 分两路，汇合到 EngineCore 入口补齐配置与全局补丁；再按 `uni` / `mp` 分两路走进 `NPUWorker.__init__` 打 Worker 补丁并建本进程配置。排查铁律由此而来：**补丁或配置「没生效」，必须去报错所在的那个进程里查，单看 API server 说明不了 Worker。**
 
 ## 进程怎么摆，直接决定要打哪些补丁
 
-进程模型不只是背景知识，它直接决定昇腾要改哪里。以动态 [EPLB](eplb.md)（按专家热度在线重排专家分布）为例：开启后，每个 Worker 都要再派生两个子进程——一个管共享字典的管理进程，一个计算新摆法的进程。
+进程模型会直接决定补丁必须挂在哪里。以 **MRV1** 下的动态 [EPLB](eplb.md)（专家并行负载均衡：在线按热度重排专家分布）为例：开启后，每个 Worker 还要再派生两个子进程——一个维护共享字典的管理进程，一个计算新专家排布的进程。
 
-上游创建 Worker 时默认设为 `daemon=True`（父进程退出时自动终止的守护子进程），而 Python 禁止 daemon 进程再派生子进程。因此 `vllm-ascend` 用补丁改写多进程执行器的 Worker 创建代码，把 Worker 改为非 daemon（EPLB 自己派生出的子进程仍保留 `daemon=True`）。这条补丁的两项硬约束都由进程模型决定：
+上游多进程执行器拉起 Worker 时默认设 `daemon=True`（父进程退出时自动终止的守护子进程），而 Python 禁止 `daemon` 进程再建子进程。因此 `vllm-ascend` 在全局补丁里改写 Worker 创建函数，设为 `daemon=False`（EPLB 自己派生的两个子进程仍设 `daemon=True`）：
 
-| 补丁特征 | 为什么必须这样设计 | 触发条件与误配后果 |
+| 补丁特征 | 为什么必须这样设计 | 触发条件与版本边界 |
 |---|---|---|
-| **放在全局补丁，而非 Worker 补丁** | 创建 Worker 的逻辑跑在 `EngineCore` 进程里、早于任何 Worker 出生；等 Worker 补丁运行时子进程早已按上游方式起好（官方补丁设计文档也以运行进程划目录） | 归属 `patch/platform` |
-| **靠环境变量触发，而非配置文件** | 全局补丁在参数解析期导入，早于 `AscendConfig` 构建 | 须设 `DYNAMIC_EPLB`（转小写为 `"true"` 或 `"1"`）或 `EXPERT_MAP_RECORD`（精确小写 `"true"`）；只配 JSON 不设变量会直接报错 |
+| **放在全局补丁，而非 Worker 补丁** | 创建 Worker 子进程的代码跑在 `EngineCore` 进程内、早于任何 Worker 出生；等 Worker 补丁执行时子进程早已按 `daemon=True` 起好 | 归入 `patch/platform` 目录 |
+| **靠环境变量触发，而非 JSON 配置文件** | 全局补丁在参数解析期导入，早于 JSON（结构化键值配置文本）形式的 `additional_config` 解析为 `AscendConfig` | **仅限 MRV1**：导入门控要求 `DYNAMIC_EPLB` 转小写为 `"true"`/`"1"` 或 `EXPERT_MAP_RECORD` 精确等于小写 `"true"`；`v0.30.0` / `main` 启用 **MRV2** 时若检测到这两个环境变量（均按转小写 `"true"`/`"1"` 判定）会直接抛 `ValueError` 拒绝，提示改用 `--enable-eplb` |
 
-`v0.30.0` 与 `main` 将 EngineCore 入口包装收束到 `patch_engine_core.py`，进入引擎前就先调 `init_ascend_config` 建立本进程配置缓存；动态 EPLB 对 Worker 创建路径的补丁条件保持不变。官方 GLM 双机部署未开 EPLB，Worker 沿用上游默认启动方式。
+`v0.30.0` 与 `main` 将 EngineCore 入口包装收束到 `patch_engine_core.py`，在调用原引擎入口前先执行 `init_ascend_config`；MRV1 动态 EPLB 的 Worker 创建补丁导入条件保持不变。官方 GLM 双机部署未开启 EPLB，Worker 保持上游默认守护进程方式。
 
 ## 跨节点专家并行需要多少进程
 
-当一个 MoE 服务把多个 DP 执行组分在不同节点、同时跨全部节点做专家并行时，前端、协调器、各组 EngineCore 与每卡 Worker 会按节点分工排布。以历史 GLM-5.3-Flash 双机部署（例外 B 绑定算例，`2×A2×8`、`TP8/DP2/EP16`，参数见[部署前提](glm-5-3-flash-two-node.md#部署前提)，拉起顺序见[启动时发生了什么](glm-5-3-flash-two-node.md#启动时发生了什么)）核账：**按核心角色计共 `11 + 9 = 20` 个进程，占卡的只有 16 个 Worker（若把 node1 留驻监控的启动器算入，系统列表里共有 21 个 vLLM 进程）。**
+当 MoE 服务把多个 DP 组分到不同机器、同时跨全部机器做专家并行时，前端、协调器、各组 EngineCore 与每卡 Worker 会按节点分工排布。这里对照历史 **GLM-5.3-Flash** 双机算例（例外 B：`2×A2×8`、`TP8/DP2/EP16`，参数见[部署前提](glm-5-3-flash-two-node.md#部署前提)，拉起顺序见[启动时发生了什么](glm-5-3-flash-two-node.md#启动时发生了什么)）。**按核心角色计共 `11 + 9 = 20` 个进程，真正绑卡的只有 16 个 Worker**；算上 `node1` 留驻监控存活的启动器进程，两机共有 21 个 vLLM 进程（Python/编译辅助进程另计，不能把 `20` 或 `21` 当作 `ps` 命令的实测总行数）：
 
 | 机器 | 进程 | 个数 | 做什么 | 进程名 |
 |---|---|---|---|---|
@@ -464,7 +481,7 @@ file: engine-processes-startup
 | `Scheduler`、KV 块管理、清单构造 | EngineCore 进程 | 主体是上游代码，昇腾仅经全局补丁介入 |
 | 模型前向、注意力、昇腾算子 | Worker（`mp` 独立子进程；`uni` 在执行器同进程） | 大多是 `vllm-ascend` 代码，不可只凭卡数猜进程归属 |
 
-日志前缀与进程名告诉你代码**在哪里跑**，堆栈文件路径告诉你代码**是谁写的**；把 PID、全局 rank、卡号和 executor 类型合起来对照，就能串起三类进程日志。按日志前缀认站见[出问题时判断它停在哪一站](request-call-chain.md#出问题时判断它停在哪一站)，报错原文见下半[会报什么错](#会报什么错)。
+日志前缀与进程名告诉你代码**在哪里跑**，堆栈文件路径告诉你代码**是谁写的**；把操作系统进程号（PID）、全局 rank、卡号和 executor 类型合起来对照，就能串起三类进程日志。按日志前缀认站见[出问题时判断它停在哪一站](request-call-chain.md#出问题时判断它停在哪一站)，报错原文见下半[会报什么错](#会报什么错)。
 
 ## 常见误解
 
@@ -582,7 +599,7 @@ AIV 只支持文档列出的对称组网推理路径，不支持多个 AIV 通�
 
 ### 会报什么错
 
-**网卡和模式先看配置是否落到正确层。** Gloo 显式接口不存在时会在创建 TCP device 时找不到地址；hostname 回退到 loopback 的警告也不能当作双机已连通。HCCL 若同时设地址与接口，先核优先的 HCCL_IF_IP 是否是本机地址；选错接口、路由不通或对端未启动可能最终表现为建链等待超时，具体等待设置见[调用链](request-call-chain.md#会报什么错)。A2 不支持的展开模式会回默认，不能只因没有参数错误就认定 AIV 已启用。
+**网卡和模式先看配置是否落到正确层。** Gloo 显式接口不存在时会在创建 TCP device 时找不到地址；hostname 回退到 loopback 的警告也不能当作双机已连通。HCCL 若同时设地址与接口，先核优先的 `HCCL_IF_IP` 是否是本机地址（`HCCL_IF_IP` 优先级高于 `HCCL_SOCKET_IFNAME`，两端误填同一节点 IP 或网卡选错时，会在建链阶段出现 `RaSocket` / `bind` / `connect` 报 `Cannot assign requested address`、`EADDRNOTAVAIL` 或 `No route to host`）；选错接口、路由不通或对端未启动可能最终表现为建链等待超时，具体等待设置见[调用链](request-call-chain.md#会报什么错)。A2 不支持的展开模式会回默认，不能只因没有参数错误就认定 AIV 已启用。
 
 | 输入或组合 | 检查结果与处理 |
 |---|---|
@@ -621,24 +638,25 @@ RPC 地址相同不代表通信已畅通；端口不可绑定、两端地址不�
 
 ### 版本差异
 
-按知识库四版本正式钉点核对：`v0.23.0`（`vllm-ascend@2c59ff10` / `vllm@0fc695fc`，GLM 专用镜像 `db701c1f` 同此分支期）、`v0.26.0rc`（`vllm-ascend@2ed6cbba` / `vllm@568afb3a`）、`v0.30.0` 主基线（`vllm-ascend@c09d3e20` / `vllm@ced6857a`）与 `main`（`vllm-ascend@8d6180e2` / `vllm@ba15685a`）。**`v0.30.0` 与 `main` 配套上游均保留多前端共享准入统计（`SharedAdmissionStats`），API Server / EngineCore / Worker 三进程 ZMQ IPC 边界与角色职责没有合并。** 多 API 进程各写一个间隔 64 字节的槽位、读时汇总在途请求数；请求数上限据此做近似全局检查，token 阈值仍读取当前 `AsyncLLM` 计数（详见[API 准入解释](api-server-entry.md#版本差异)）。Ascend 的 EngineCore 子进程继续通过平台补丁重新初始化 `AscendConfig`；通信库环境变量的有效性仍取决于实际 Gloo/HCCL 等依赖版本。
+按知识库四版本正式钉点核对：`v0.23.0`（`vllm-ascend@2c59ff10` / `vllm@0fc695fc`，GLM 专用镜像 `db701c1f` 同此分支期）、`v0.26.0rc`（`vllm-ascend@2ed6cbba` / `vllm@568afb3a`）、`v0.30.0` 主基线（`vllm-ascend@c09d3e20` / `vllm@ced6857a`）与 `main`（`vllm-ascend@8d6180e2` / `vllm@ba15685a`）。**`v0.30.0` 与 `main` 配套上游在共享缓冲存在时启用多前端无锁准入统计（`SharedAdmissionStats`），API Server / EngineCore / Worker 三进程 ZMQ IPC 边界与角色职责没有合并。** 多 API 进程各写一个 8 字节计数器，槽位之间**相隔 64 字节**（64B 步距避开缓存行伪共享），读时汇总在途请求数；token 阈值仍读取当前 `AsyncLLM` 计数（详见[API 准入解释](api-server-entry.md#版本差异)）。Ascend 的 EngineCore 子进程在进入原引擎入口前先由 `patch_engine_core.py` 初始化 `AscendConfig`；通信库环境变量的有效性仍取决于实际 Gloo/HCCL 等依赖版本。
 
-下表对照十二个启动参数与环境入口在四个正式钉点上的演进（`v0.30.0` 与 `main` 分别以 `ced6857a` / `c09d3e20` 和 `ba15685a` / `8d6180e2` 为准）：
+下表对照十三个启动参数与跨进程同步入口在四个正式钉点上的演进（`v0.30.0` 与 `main` 分别以 `ced6857a` / `c09d3e20` 和 `ba15685a` / `8d6180e2` 为准）：
 
 | 参数或规则 | `v0.23.0`（`2c59ff10` / `0fc695fc`） | `v0.26.0rc`（`2ed6cbba` / `568afb3a`） | `v0.30.0`（`c09d3e20` / `ced6857a`，主基线） | `main`（`8d6180e2` / `ba15685a`） |
 |---|---|---|---|---|
-| `distributed_executor_backend` | `None` 后派生；`mp`/`uni`/`ray`/`external_launcher`/自定义 Executor 子类 | 默认选择规则同构 | 所列默认选路同构 | 所列默认选路同构 |
+| `distributed_executor_backend` | `None` 后派生；`mp`/`uni`/`ray`/`external_launcher`/自定义 Executor 子类 | 默认选择规则同构 | 所列默认选路同构（`external_launcher` 将 `world_size` 再乘 `DP`） | 所列默认选路同构 |
 | `headless` / `api_server_count` | `False` / `None`；普通 Python 前端按 LB 派生，`headless` 拒正数并取 0 | 相同 | 同样派生；定义迁至 `launchers/cli_args.py`，Rust 前端须显式开关 `VLLM_USE_RUST_FRONTEND` | 与 `v0.30.0` 相同（`serve.py#L54-L190`） |
 | `data_parallel_address` | 输入 `None`；`mp` 取 `master_addr` 或 `127.0.0.1`，Ray 取 `get_ip` | 相同 | 相同 | 相同 |
 | `data_parallel_rpc_port` | 输入 `None`→`29550`；`int` 无额外上下界 | 相同 | 默认 `29550`，增加 `1–65535` 字段约束 | 同 `v0.30.0`（`parallel.py#L165-L175`） |
+| `dp_sync_interval`（DP 停步同步间隔） | 无配置项，硬编码每 `32` 步同步一次（`core.py#L1928-L1938`） | 同左，硬编码每 `32` 步（`core.py#L2089-L2100`） | 新增可配字段默认 **`16`**（`parallel.py#L143-L146`），且第 `1` 步也会立即同步（`core.py#L2264-L2281`） | 延续默认 **`16`** 与首步同步（`parallel.py#L169-L172`） |
 | `data_parallel_rank` | 输入 `None`；显式值选外部 LB，本地数限 `1`/`None` | 相同 | 核心语义相同；多项组合 `assert` 改为 `ValueError` | 同 `v0.30.0` |
 | `data_parallel_start_rank` | `local` 已给、非零且非 `headless` 才推断 hybrid；回填用 `or` | 相同 | 改为 `is not None`，显式 `0` 也参与 hybrid 推断且回填保留 `0`；多节点计入 PCP | 同 `v0.30.0` |
 | `ASCEND_RT_VISIBLE_DEVICES` | 平台选作设备控制变量；辅助映射按列表位置取编号 | 上游映射增加已分配物理设备列表优先 | Ascend 用 CANN 算子将可见编号转物理编号 | 同 `v0.30.0` |
 | `VLLM_HOST_IP` | 空串后探测；非空显式值优先，旧 `HOST_IP` 忽略 | 相同 | 相同 | 相同 |
 | `VLLM_PORT` | `None`/整数起点；多动态端口向上找，显式起点列表未避开 DP 保留区 | 相同 | 单端口、多端口统一跳过 DP 保留区；`tcp://` URI 报错提示服务发现冲突 | 同 `v0.30.0` |
 | `VLLM_ENABLE_V1_MULTIPROCESSING` | 默认 `1`，经 `bool(int)`；离线客户端开关，`external_launcher` 写 `0` | 相同 | 相同 | 相同 |
-| `VLLM_WORKER_MULTIPROC_METHOD` | 库默认 `fork`；CLI 未设时写 `spawn`，强制条件可覆盖 | 相同 | 相同 | 相同 |
-| 多 API 进程准入统计 | 各进程独立计数 | 相同 | `SharedAdmissionStats` 跨前端共享请求槽位（64B 对齐） | 延续 `SharedAdmissionStats`（`admission_control.py#L13-L25`） |
+| `VLLM_WORKER_MULTIPROC_METHOD` | 库默认 `fork`；CLI 未设时写 `spawn`，强制条件可覆盖 | 相同 | 相同 | 相同，CLI `cli_env_setup` 迁至 `entrypoints/common/startup.py#L131-L149` |
+| 多 API 进程准入统计 | 各进程独立计数 | 相同 | 共享缓冲存在时启用 `SharedAdmissionStats`（8B 计数器、64B 步距） | 延续 `SharedAdmissionStats`（`admission_control.py#L13-L51`） |
 
 再按四版本正式钉点对照 Ascend 侧各进程补丁与配置初始化入口行号（本页 GLM 算例正文读专用镜像 `db701c1f`，除 scheduler 类替换在 `:718` 外其余与 `v0.23.0` `2c59ff10` 相同）：
 
@@ -648,24 +666,24 @@ RPC 地址相同不代表通信已畅通；端口不可绑定、两端地址不�
 | 平台打全局 patch（`platform.py`） | 188 | 187 | 311 | 396 |
 | 平台初始化 Ascend 配置（`platform.py`） | 475 | 431 | 520 | 678 |
 | Worker 打 patch / 初始化配置（`worker.py`） | 110 / 120 | 119 / 129 | 144 / 154 | 173 / 187 |
-| EPLB 启动补丁导入（`patch/platform/__init__.py`） | 47–48 | 45–46，条件相同 | 42–43，导入条件相同；MRV2 另拒旧环境开关 | 41–42，条件相同（全量 MRV2 下仍拒旧环境开关） |
+| EPLB 启动补丁导入（`patch/platform/__init__.py`） | 47–48 | 45–46，条件相同 | 42–43，导入要求 `EXPERT_MAP_RECORD=="true"`；`platform.py#L974-L990` 在 MRV2 下对两变量均按转小写 `"true"`/`"1"` 报错拒绝 | 41–42，全量 MRV2 下仍拒旧环境开关 |
 | scheduler 类替换（`patch_balance_schedule.py`） | 745（直接赋 `Scheduler`） | 936（`_sched_mod.Scheduler`） | 897（`_sched_mod.Scheduler`） | 926（`_sched_mod.Scheduler`） |
-| EngineCore 入口包装（`patch_engine_core.py`） | 位于 `patch_balance_schedule` | 同左 | `#L31-L72`：先 `init_ascend_config`，按需挂 `profiling_chunk`、DyntraLB 或 Balance | `#L31-L68`：移除 `_apply_profiling_patches`，保留 `init_ascend_config` 与 DyntraLB/Balance 分派 |
+| EngineCore 入口包装（`patch_engine_core.py`） | 位于 `patch_balance_schedule` | 同左 | `#L31-L72`：调用原引擎入口前先 `init_ascend_config`，按需挂 `profiling_chunk`、DyntraLB 或 Balance | `#L31-L68`：移除 `_apply_profiling_patches`，保留提前 `init_ascend_config` 与 DyntraLB/Balance 分派 |
 
-三类进程在四版中始终分别保留补丁入口；`v0.30.0` 将 EngineCore 入口包装收束到 `patch_engine_core.py`，先初始化 `AscendConfig` 再按配置接入 `profiling_chunk`、DyntraLB 或 Balance，`main` 进一步移除 `_apply_profiling_patches`。上游四版在 EngineCore 初始化加载通用插件、单 API server 复用启动进程、`headless` 守护引擎、无 KV connector 且 `PP=1` 时只收 TP0 结果等 ZMQ IPC 与进程边界上保持一致 [C44]。
+三类进程在四版中始终分别保留补丁入口；`v0.30.0` 将 EngineCore 入口包装收束到 `patch_engine_core.py`，在调用原引擎入口前先初始化 `AscendConfig` 再按配置接入 `profiling_chunk`、DyntraLB 或 Balance，`main` 进一步移除 `_apply_profiling_patches`。上游四版在 `EngineCore.__init__` 加载通用插件（`core.py#L116-L134`）、单 API server 复用启动进程、`headless` 守护引擎、无 KV/EC 汇总器且 `PP=1, PCP=1` 时只收 `TP0` 结果等进程边界上保持一致 [C44]。
 
 ### 源码位置
 
 Kubernetes Service 命名与环境冲突的官方说明见来源 142；四版 VLLM_PORT 的 URI 拒绝分支分别复用来源 63、77、120、81。这里只核服务变量注入与 vLLM 内部端口解析，不将它当成整套 Kubernetes 部署验收。
 
-通信参数的来源 95–97 连接 vLLM 的 Gloo 建组入口、PyTorch 2.10 文档与实际 getter；106 核接口精确匹配。98–100 是 CANN 9.1.X 三个环境变量的官方说明，101–102 锚定固定依赖与 A2 构建版本。103–105 对照 TensorPipe 两套消费者与后端注册/实例化的区别；固定两运行包的完整文本检索未发现 TensorPipe 初始化，不能把这种有范围的负向结论扩张到用户另装的插件。
+通信参数的来源 95–97 连接 vLLM 的 Gloo 建组入口、PyTorch 2.10 文档与实际 getter（长度 `>1` 判断落在 `ProcessGroupGloo.cpp#L515-L527`，见来源 175）；106 核接口精确匹配。98–100（及可打开的同版本官方页来源 173–174）对应 CANN 9.1.X 环境变量说明，101–102 锚定固定依赖与 A2 构建版本；`HCCL_OP_EXPANSION_MODE` 与 TensorPipe 的运行态覆盖仍保持待核边界。103–105 对照 TensorPipe 两套消费者与后端注册/实例化的区别；固定两运行包的完整文本检索未发现 TensorPipe 初始化，不能把这种有范围的负向结论扩张到用户另装的插件。
 
-`v0.30.0`（及历史 `v0.30.0rc2` 快照）补证：107–111 连接共享准入计数的建立、检查和请求结束扣减；112–117 支持两种 headless 分支及 CLI、DP 参数派生；118–127 对照设备与环境入口；128–135 对照各进程补丁、MRV2 的 EPLB 校验和 EngineCore 提前初始化。固定 GLM 的配置缓存顺序见 136–140，旧 Balance 的早期回退见 141。
+四版与候选快照补证：107–111（及 `main` 来源 157、171）连接共享准入计数（8B 计数器、64B 步距）的建立、检查和扣减；112–117、162–165、168 支持两种 `headless` 分支、客户端模式、DP coordinator 条件、`dp_sync_interval`（32 步变 16 步加首步同步）与 `world_size` 派生；118–127、172 对照设备与环境入口；128–135 为候选版快照（`7d825229`）记录，正式版 `v0.30.0`（`c09d3e20`）各进程补丁、EngineCore 提前初始化与 MRV2 EPLB 校验见 **143–149、170**，`main`（`8d6180e2`）对应实现见 **150–156**。固定 GLM 的配置缓存顺序见 136–140，旧 Balance 的早期回退见 141。
 
-- 两台机器各起什么：vllm/entrypoints/cli/serve.py:138-148（单 API server 就是本进程）、:173-253（headless）；vllm/v1/engine/utils.py:121-170（CoreEngineProcManager）、:1084-1100（是否建 DP coordinator）；vllm/v1/engine/coordinator.py:80-157。
+- 两台机器各起什么：vllm/entrypoints/cli/serve.py:138-148（单 API server 就是本进程）、:173-253（headless）；vllm/v1/engine/utils.py:121-170（CoreEngineProcManager）、:1084-1100（`v0.30.0` 为 `:1129-1146`，是否建 DP coordinator）；vllm/v1/engine/coordinator.py:80-157。
 - 进程标题：EngineCore 在 vllm/v1/engine/core.py:1118-1137，Worker 在 vllm/v1/executor/multiproc_executor.py:997-1031（依次拼上 _DP、_PP、_PCP、_TP、_DCP、_EP），标题前缀 VLLM 与 setproctitle 的使用在 vllm/utils/system_utils.py:184-198。
 - EngineCore 的收发线程：vllm/v1/engine/core.py:860-965，注释说明开线程是为了让序列化和前向计算重叠；API server 与 EngineCore 之间的通道细节见[请求代码路径页](request-call-chain.md#进程之间的四条通道)。
-- executor：默认值 vllm/config/parallel.py:776-780、:845-890；vllm/v1/executor/uniproc_executor.py:45-63；vllm/v1/executor/multiproc_executor.py:132-192（广播队列与起 Worker）、:495-509（只读 TP 0 号的结果；PP > 1 时是最后一段 PP 的 TP 0 号）、:361-365（配了 KV connector 时不再只读一个，所有 Worker 回传后汇总）、:686-696（daemon=True）。
+- executor：默认值 vllm/config/parallel.py:776-780、:845-890（`v0.30.0` `world_size` 与 `external_launcher` 见 `:874-885`）；vllm/v1/executor/uniproc_executor.py:45-63；vllm/v1/executor/multiproc_executor.py:132-192（广播队列与起 Worker）、:495-509（`v0.30.0` 为 `:541-555`，`output_rank = world_size - TP * PCP`）、:361-365（`v0.30.0` 为 `:397-424`，配了 `kv_output_aggregator` 或 `ec_output_aggregator` 时全体回传并合并）、:686-696（daemon=True）。
 - 清单只发差量：vllm/v1/core/sched/output.py:181-212，注释写明请求资料缓存在每个 Worker 进程里、之后只发差量，结束名单用来通知 Worker 释放缓存 [C23]。Worker 侧的 _update_states 在 vllm/v1/worker/gpu_model_runner.py:1125-1168；昇腾版 vllm_ascend/worker/model_runner_v1.py:748-763 在异步调度下先做一次回退检查，再交给上游。
 - 补丁入口：vllm_ascend/\_\_init\_\_.py:18-69、vllm_ascend/platform.py:184-188、vllm_ascend/worker/worker.py:89-120、vllm_ascend/utils.py:563-567；上游侧 vllm/engine/arg_utils.py:2578-2598、vllm/v1/engine/core.py:100-109、vllm/v1/worker/worker_base.py:238-247、vllm/plugins/\_\_init\_\_.py:69-80。
 - 配置缓存：vllm_ascend/ascend_config.py:866-925、vllm_ascend/platform.py:450-475。

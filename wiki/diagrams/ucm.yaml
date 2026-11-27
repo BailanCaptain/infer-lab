@@ -1,29 +1,8 @@
-layout: figure
+mode: native-svg
 id: ucm
-caption: PD 分离时 UCM 的两种站法。左边集中式：P、D 都挂 UCM，共享存储是交接点；P 已写成可见的前缀才能被 D 找到，代理先后发送请求不保证写完，D 还需计算未命中和保留的尾部。右边 P2P：本次状态由 Mooncake 直传，UCM 在 P 上服务前缀复用；D 只挂 Mooncake。
-size: [900, 390]
-frames:
-  - {label: 集中式 PD, at: [25, 45], size: [410, 310]}
-  - {label: P2P PD, at: [465, 45], size: [410, 310]}
-hardware:
-  - {kind: server, at: [50, 100], size: [150, 70], label: P 节点（prefill）}
-  - {kind: server, at: [260, 100], size: [150, 70], label: D 节点（decode）}
-  - {kind: memory, at: [125, 260], size: [210, 60], label: 共享存储}
-  - {kind: server, at: [480, 100], size: [136, 70], label: P 节点（prefill）}
-  - {kind: server, at: [724, 100], size: [136, 70], label: D 节点（decode）}
-  - {kind: memory, at: [480, 260], size: [190, 60], label: UCM 前缀存储}
-links:
-  - {from: [125, 175], to: [180, 255], tone: comm}
-  - {from: [280, 255], to: [335, 175], tone: comm}
-  - {from: [618, 135], to: [722, 135], tone: comm}
-  - {from: [530, 175], to: [530, 255], tone: comm, ends: both}
-texts:
-  - {at: [230, 66], text: 两端都挂 UCM, anchor: middle, note: true}
-  - {at: [89, 220], text: 保存, tone: comm}
-  - {at: [326, 220], text: 加载, tone: comm}
-  - {at: [670, 108], text: Mooncake 直传, anchor: middle, tone: comm, size: 13, width: 96}
-  - {at: [542, 220], text: 前缀复用, tone: comm}
-  - {at: [792, 196], text: 只挂 Mooncake, anchor: middle, note: true}
+caption: >-
+  PD 分离时 UCM 的两种部署拓扑与 64 MiB 状态交接账：左支集中式 PD 中 P、D 两端共用同一份配置挂载 UCMConnector，共享存储充当交接点（写 64 MiB + 读 64 MiB 共 2 趟 128 MiB，代理先后转发不保证写完回执，未命中与保留尾部由 D 重算）；右支 P2P PD 中当次请求状态由 MooncakeConnectorV1 从 P 直传 D（1 趟 64 MiB，D 只挂 Mooncake），P 侧通过多连接器组合同时挂载 UCM 专门负责跨请求前缀复用。
+size: [900, 500]
 pins:
   - source: vllm-ascend@db701c1f:docs/source/user_guide/feature_guide/ucm_deployment.md#L202-L330
     symbols: [MooncakeConnectorV1, UCMConnector]

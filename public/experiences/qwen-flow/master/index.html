@@ -94,8 +94,31 @@ p.sub{color:var(--ink2);font-size:13.5px;line-height:1.65;margin:0 0 10px}
   #stage>#title i{font-size:11.5px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
   #stage>#views{position:relative;right:auto;top:auto;margin:6px 8px 0;align-items:flex-start}
   #stage>#views div{justify-content:flex-start}
+  #app:not(.solo) #stage>#title{margin:6px 8px 0;padding:4px 9px;font-size:13.5px}
+  #app:not(.solo) #stage>#title i{display:none}
+  #app:not(.solo) #stage>#views{margin:4px 8px 0;gap:3px}
+  #app:not(.solo) #stage>#views .vbtn{padding:2px 7px;font-size:11px}
+  #app:not(.solo) #stage>#legend{padding:4px 10px;font-size:10.5px;line-height:1.35}
+  #app:not(.solo) #stage.inseg>#title,#app:not(.solo) #stage.inseg>#legend{display:none}
+  #app:not(.solo) #dotcard{top:auto;bottom:6px;left:8px;right:8px;max-width:none;padding:5px 9px;border-radius:8px}
+  #app:not(.solo) #dotcard .dot-tag{font-size:12px;line-height:1.25}
+  #app:not(.solo) #dotcard .dot-shape:first-of-type{display:none}
+  #app:not(.solo) #dotcard .dot-shape{font-size:11px;line-height:1.3;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #app:not(.solo) .tok-strip.is-focus{left:8px;right:8px;bottom:74px;flex-wrap:nowrap;overflow-x:auto;gap:4px}
+  #app:not(.solo) .tok-badge{font-size:10px;padding:1.5px 5px;flex:none}
   #dotcard{top:auto;bottom:86px;max-width:calc(100% - 20px)}
   #dotpill{display:none}
+  .qwen-arch-canvas{overflow-x:auto;justify-content:flex-start;align-items:flex-start}
+  .qwen-arch-canvas svg{min-width:860px}
+}
+@media(max-width:760px){
+  html #app #bar{padding:5px 10px 44px}
+  #app #bar .r{gap:4px 5px}
+  #app #bar .btn{font-size:11.5px;padding:2px 8px}
+  #app #bar .now{font-size:12.5px;min-width:90px}
+  #app #bar .say{font-size:12px;line-height:1.35;min-height:16px;margin:3px 0 2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #app #prog{height:5px;margin:4px 0 2px}
+  #app #time{font-size:11px}
 }
 @media(max-width:640px){
   .tok-strip:not(.is-focus){display:none}
@@ -350,7 +373,8 @@ function bootPlay() {
     if (showEl) {
       pause();
       const n = Number(showEl.dataset.show || showEl.dataset.n);
-      locateTime(segStarts[n - 1] ?? 0);
+      const seg = QWEN_SEGMENTS[n - 1];
+      locateTime((segStarts[n - 1] ?? 0) + (seg ? segDuration(seg) - 0.01 : 0));
       document.getElementById(`s${n}`)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       return;
     }

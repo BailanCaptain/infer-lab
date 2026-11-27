@@ -101,7 +101,12 @@ export function inferenceTeaching(kind: number, progress: number) {
   const f = inferenceFrame(kind, progress),
     lesson = INFERENCE_LESSONS[kind]!;
   let detail: string = lesson.details[f.phase]!;
-  if (kind === 1) {
+  if (kind === 0 && f.phase === 3) {
+    const row = Math.min(7, Math.floor(f.local * 8));
+    const settledRows = row + Number(f.local * 8 - row >= 0.78);
+    if (settledRows < 8)
+      detail = `每条 V 的四个通道一起乘本行占比后按通道累加（已汇入 ${settledRows}/8 行），八行全部落稳后合成最终四通道上下文向量。`;
+  } else if (kind === 1) {
     const own = kvOwnership(progress);
     if (f.phase === 3 && !own.r2)
       detail =

@@ -31,7 +31,7 @@ import {ACCENTS,PAGE,NAMES,DEFAULT_PALETTE,arrowColor,mix} from './flow-colors.j
 import {makeView} from './truth-view.js';
 
 const Q=new URLSearchParams(location.search),VIEW=Q.get('view')||'layer',PAL=DEFAULT_PALETTE,LEGEND=true;
-let W=+(Q.get('w')||innerWidth),H=+(Q.get('h')||innerHeight);
+let W=Math.max(1,+(Q.get('w')||innerWidth)||1),H=Math.max(1,+(Q.get('h')||innerHeight)||1);
 const host=document.getElementById('stage');host.style.width=W+'px';host.style.height=H+'px';
 const cfg=(await (await fetch('../reference/official-config.json')).json()).text_config;
 const LI=+(Q.get('layer')||0),T=6,spec=layerSpec(cfg,T,LI),HEADS='z',SLABS='gap',GAP=SLABS==='gap'?HEAD_GAP:0,L=layoutFlow(spec,{heads:HEADS,gap:GAP});
@@ -45,7 +45,7 @@ renderer.setPixelRatio(pixelRatioFor(W,H));renderer.setSize(W,H);host.prepend(re
 const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(22,W/H,.5,60000),controls=new OrbitControls(camera,renderer.domElement);controls.enableDamping=false;
 const viewApi=makeView({host,W,H,camera,controls}),{V,label,labels,place,hideUnderUI,fit,settle,title}=viewApi;
 const look=makeFlowLook({px:renderer.getPixelRatio(),pal:PAL,minPx:3,viewH:H,slabs:SLABS,alt:false,fine:16,hlines:true,fineWords:true,flat:false,prism:true});
-look.addBlockBatch(scene,WB);
+const batchMeshes=look.addBlockBatch(scene,WB);
 const midZ=a=>-Math.min(...[B[a.from],B[a.to]].filter(Boolean).map(b=>b.z1-b.z0))/2;
 const arrowBatch=look.addArrowBatch(scene,L.arrows.map(a=>{const src=B[a.from];return{pts:a.pts.map(ptWorld),color:arrowColor(look.palette[src.comp][0],src.comp),w:a.w,head:a.head,z:midZ(a),meta:{comp:src.comp,from:a.from,to:a.to}}}));
 
@@ -95,7 +95,7 @@ if(VIEW==='layer'){leftT('W_up','<b>W_up | W_gate</b><br><i>各 [12288, 4096]</i
 else{leftT('W_up','<b>W_up</b><br><i>[12288, 4096]</i>');if(named('W_gate')){const b=B.W_gate;label('<b>W_gate</b> <i>[12288, 4096]</i>',V(b.x0,b.y1+2.6,b.z0),'tl',true)}
  leftT('up_ffn','<b>up</b> <i>[6, 12288]</i>');if(named('gate_ffn')){const b=B.gate_ffn;label('<b>gate</b> <i>[6, 12288]</i>',V(b.x1+2.6,b.y0+.6,0),'bl',true);gateEntry=labels.at(-1)}}
 leftT('h_ffn','<b>SiLU(gate) × up</b>');leftT('W_down','<b>W_down</b><br><i>[4096, 12288]</i>');
-if(VIEW==='layer')leftT('W_s_up','<b>共享专家 · 288 路由专家</b><br><i>up | gate（共享各 [2048, 4096] · 路由各 [4096, 4096]）</i>');
+if(VIEW==='layer')leftT('W_s_up','<b>共享专家 · 288 路由专家</b><br><i>共享 up | gate 各 [2048, 4096] · 路由融合 gate|up [4096, 4096]（各 [2048, 4096]）</i>');
 else{leftT('W_s_up','<b>共享专家</b><br><i>up | gate 各 [2048, 4096]</i>');if(named('W_gu')){const b=B.W_gu;label('<b>288 个专家 gate | up</b><br><i>各 [4096, 4096]</i>',V(b.x0-12,b.y1+3.5,b.z0),'t',true)}}
 if(named('s_up'))label('<b>每词挑中的 8 份 gate | up</b><br><i>左二块：共享 up | gate</i>',V(B.s_up.x0-3.2,(B.s_up.y0+B.s_up.y1)/2,0),'rr inner',true);
 if(named('W_dn')){const b=B.W_dn;label('<b>288 个专家 down</b><br><i>各 [4096, 2048]</i>',V(B.s_h.x1+.6,(b.y0+b.y1)/2,0),'rr',true)}
@@ -125,19 +125,41 @@ function syncDynamic(){
  }
 }
 lod();syncDynamic();settle(()=>true,()=>{lod();syncDynamic()});
-let frameRequest=0;
-function frame(){if(!frameRequest&&!document.hidden)frameRequest=requestAnimationFrame(()=>{frameRequest=0;renderFrame()})}
+let frameRequest=0,disposed=false;
+function frame(){if(!disposed&&!frameRequest&&!document.hidden)frameRequest=requestAnimationFrame(()=>{frameRequest=0;if(!disposed)renderFrame()})}
 function renderFrame(){renderer.render(scene,camera);lod();syncDynamic();place();hideUnderUI()}
+const onVisibility=()=>{if(document.hidden&&frameRequest){cancelAnimationFrame(frameRequest);frameRequest=0}else if(!document.hidden)frame()};
 controls.addEventListener('change',frame);
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&frameRequest){cancelAnimationFrame(frameRequest);frameRequest=0}else if(!document.hidden)frame()});
-addEventListener('resize',()=>{
- W=innerWidth;H=innerHeight;host.style.width=W+'px';host.style.height=H+'px';
+document.addEventListener('visibilitychange',onVisibility);
+const onWinResize=()=>{
+ if(disposed)return;
+ W=Math.max(120,innerWidth);H=Math.max(120,innerHeight);host.style.width=W+'px';host.style.height=H+'px';
  const pr=pixelRatioFor(W,H);renderer.setPixelRatio(pr);renderer.setSize(W,H);
  camera.aspect=W/H;camera.updateProjectionMatrix();look.setResolution(pr,H);viewApi.resize(W,H);
  settle(()=>true,()=>{lod();syncDynamic()});frame();
-});
-document.fonts?.ready.then(()=>{viewApi.invalidate();frame()});
+};
+addEventListener('resize',onWinResize);
+function dispose(){
+ if(disposed)return;
+ disposed=true;
+ if(frameRequest){cancelAnimationFrame(frameRequest);frameRequest=0}
+ document.removeEventListener('visibilitychange',onVisibility);
+ removeEventListener('resize',onWinResize);
+ removeEventListener('message',onDisposeMsg);
+ controls.removeEventListener('change',frame);
+ controls.dispose();
+ for(const bm of batchMeshes){bm.geometry.dispose();const mats=Array.isArray(bm.material)?bm.material:[bm.material];for(const mat of mats){mat.uniforms?.uTex?.value?.dispose?.();mat.dispose()}}
+ for(const m of look.meshes){m.geometry?.dispose?.();const mats=Array.isArray(m.material)?m.material:[m.material];for(const mat of mats){mat?.uniforms?.uTex?.value?.dispose?.();mat?.dispose?.()}}
+ if(arrowBatch?.mesh){arrowBatch.mesh.geometry.dispose();arrowBatch.mesh.material.dispose()}
+ renderer.forceContextLoss();
+ renderer.dispose();
+}
+const onDisposeMsg=e=>{if(e.origin===location.origin&&e.data?.type==='dispose')dispose()};
+addEventListener('message',onDisposeMsg);
+addEventListener('pagehide',dispose);
+window.__viewer={dispose};
+document.fonts?.ready.then(()=>{if(!disposed){viewApi.invalidate();frame()}});
 frame();
 
-window.__truth={spec,layout:L,camera,controls,frame,ready:true};
+window.__truth={spec,layout:L,camera,controls,frame,dispose,ready:true};
 </script></body></html>

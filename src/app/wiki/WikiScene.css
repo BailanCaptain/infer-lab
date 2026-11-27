@@ -2074,3 +2074,19 @@
     flex-wrap: wrap;
   }
 }
+@media (max-width: 650px) {
+  .wiki-scene[data-kind="parallel-mechanism"] .wiki-scene-canvas-viewport,
+  .wiki-scene[data-kind="parallel-strategy"] .wiki-scene-canvas-viewport,
+  .wiki-scene[data-residual] .wiki-scene-canvas-viewport {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .wiki-scene[data-kind="parallel-mechanism"] .wiki-scene-canvas,
+  .wiki-scene[data-kind="parallel-strategy"] .wiki-scene-canvas {
+    min-width: 680px;
+  }
+  .wiki-scene[data-residual] .wiki-scene-canvas,
+  .wiki-scene[data-residual] .wiki-residual-stage {
+    min-width: 640px;
+  }
+}

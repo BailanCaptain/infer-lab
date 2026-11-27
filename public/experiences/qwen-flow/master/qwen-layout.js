@@ -155,11 +155,14 @@ export function layoutQwenLayer(rawVariant = '8b', { gap = HEAD_GAP, offsetX = 0
     }
     y += hHead + ROW_GAP;
   }
+  const xFeed = B.Q.x1 + 6.8;
   arrow('x_attn', 'Q', [[cx(xA), xA.y1 + PAD], [cx(xA), xA.y1 + STAGE / 2], [cx(B.Q), xA.y1 + STAGE / 2], [cx(B.Q), B.Q.y0 - PAD]]);
+  arrow('x_attn', 'K', [[cx(xA), xA.y1 + PAD], [cx(xA), xA.y1 + STAGE / 2], [xFeed, xA.y1 + STAGE / 2], [xFeed, B.K.y0 - 4.2], [cx(B.K), B.K.y0 - 4.2], [cx(B.K), B.K.y0 - PAD]], { w: 1.5 });
+  arrow('x_attn', 'V', [[cx(xA), xA.y1 + PAD], [cx(xA), xA.y1 + STAGE / 2], [xFeed, xA.y1 + STAGE / 2], [xFeed, B.V.y0 - 4.2], [cx(B.V), B.V.y0 - 4.2], [cx(B.V), B.V.y0 - PAD]], { w: 1.5 });
 
   // 3. KV Cache, GQA Scores/Mask, Softmax/PV, W_o, Residual Add 1
   const kvBox = add({
-    id: 'kv_cache', label: `KV Cache (${spec.kvBytesPerTokenLayer}B/层)`, shapeText: `[6, 2, ${spec.numKvHeads}, 128]`,
+    id: 'kv_cache', label: `KV Cache (${spec.kvBytesPerTokenLayer} B/tok/层 · 6词 ${variant === '30b-a3b' ? 12 : 24} KiB)`, shapeText: `[6, 2, ${spec.numKvHeads}, 128]`,
     comp: 'attn', kind: 'data', orient: 'col', group: 'attn',
     x0: XR, y0: y, w: Tw, h: hHead * 1.45, d: kvDepth,
     div: [T, 2, spec.numKvHeads], cut: [1, 1, 1], alt: 'z', headGap: gap * 0.55, deck: { kind: 'head', n: spec.numKvHeads },
@@ -186,7 +189,9 @@ export function layoutQwenLayer(rawVariant = '8b', { gap = HEAD_GAP, offsetX = 0
     x0: XR, y0: y, w: Tw, h: hHead * 1.4, d: qDepth,
     div: [T, 1, spec.numHeads], cut: [1, 0, 1], alt: 'z', headGap: gap * 0.55, deck: { kind: 'head', n: spec.numHeads },
   });
+  const l3 = offsetX + X_OUT + 8;
   down(scores, pv);
+  arrow('kv_cache', 'attn_pv', [[kvBox.x1 + PAD, cy(kvBox) + 2], [l3, cy(kvBox) + 2], [l3, cy(pv)], [pv.x1 + PAD, cy(pv)]], { lane: 1 });
 
   y = pv.y1 + ROW_GAP;
   const aout = add({
@@ -265,6 +270,7 @@ export function layoutQwenLayer(rawVariant = '8b', { gap = HEAD_GAP, offsetX = 0
       x0: XR, y0: Wd.y0, w: Tw, h: hH, d: DEPTH, div: [T, cells(H), 1], cut: [1, 0, 0],
     });
     arrow('x_ffn', 'gate_ffn', [[cx(xF), xF.y1 + PAD], [cx(xF), cy(g)], [g.x1 + PAD, cy(g)]]);
+    arrow('x_ffn', 'up_ffn', [[cx(xF) - 2, xF.y1 + PAD], [cx(xF) - 2, Wg.y1 + 3.8], [cx(u) + 5, Wg.y1 + 3.8], [cx(u) + 5, u.y0 - PAD]], { w: 1.6 });
     down(Wg, g); down(Wu, u); down(g, hh);
     arrow('up_ffn', 'h_ffn', [[cx(u), u.y1 + PAD], [cx(u), (u.y1 + hh.y0) / 2], [hh.x0 + 6, (u.y1 + hh.y0) / 2], [hh.x0 + 6, hh.y0 - PAD]]);
     arrow('h_ffn', 'ffn_out', [[hh.x1 + PAD, cy(hh)], [cx(fout), cy(hh)], [cx(fout), fout.y0 - PAD]]);
@@ -279,7 +285,7 @@ export function layoutQwenLayer(rawVariant = '8b', { gap = HEAD_GAP, offsetX = 0
       x0: XR - GAP_W - rW, y0: y, w: rW, h: hH, d: DEPTH, div: [8, cells(H), 1], cut: [1, 0, 0],
     });
     const Wgu = add({
-      id: 'W_moe_gu', label: '128 专家 W_gate|up', shapeText: `[128, 2048, 2×768]`,
+      id: 'W_moe_gu', label: '128 专家 W_gate|up（画 24 片）', shapeText: `[128, 2048, 2×768]`,
       comp: 'expert', kind: 'weight', orient: 'wt', group: 'ffn',
       x0: Wr.x0 - 16 - eW, y0: y, w: eW, h: hH, d: eDepth,
       div: [6, cells(H), 24], cut: [0, 0, 1], alt: 'z', headGap: gap * 0.55, deck: { kind: 'head', n: 24 },
@@ -313,7 +319,7 @@ export function layoutQwenLayer(rawVariant = '8b', { gap = HEAD_GAP, offsetX = 0
       div: [6, T, 8], cut: [0, 1, 1], alt: 'z', headGap: gap * 0.55, deck: { kind: 'head', n: 8 },
     });
     const Wdn = add({
-      id: 'W_moe_down', label: '128 专家 W_down', shapeText: `[128, 768, 2048]`,
+      id: 'W_moe_down', label: '128 专家 W_down（画 24 片）', shapeText: `[128, 768, 2048]`,
       comp: 'expert', kind: 'weight', orient: 'wl', group: 'ffn',
       x0: Wgu.x0, y0: Math.max(eh.y1, tp.y1) + GAP_V + 4, w: eW, h: hH, d: eDepth,
       div: [6, cells(H), 24], cut: [0, 0, 1], alt: 'z', headGap: gap * 0.55, deck: { kind: 'head', n: 24 },
@@ -492,8 +498,8 @@ export function layoutQwenModel(rawVariant = '8b', { gap = HEAD_GAP } = {}) {
     [stackBlocks[0].x0 - PAD, cy(stackBlocks[0])],
   ], { comp: 'resid', spine: true });
 
-  // Column 3 (right of stack): Final RMSNorm -> Independent LM Head -> Logits -> Next token
-  const outX = stackX + 64;
+  // Column 3 (right of stack): Final RMSNorm + Independent LM Head -> Logits -> Next token
+  const outX = stackX + 78;
   const fNorm = add({
     id: 'final_norm', label: `末层 RMSNorm X_${spec.numLayers}`, shapeText: `[6, ${H}]`,
     comp: 'norm', kind: 'data', orient: 'col', group: 'output',
@@ -502,26 +508,26 @@ export function layoutQwenModel(rawVariant = '8b', { gap = HEAD_GAP } = {}) {
   const Whead = add({
     id: 'W_lm_head', label: '独立 LM Head (非绑定)', shapeText: `[${H}, 151936]`,
     comp: 'embed', kind: 'weight', orient: 'wl', group: 'output',
-    x0: outX, y0: fNorm.y1 + 18, w: 22, h: hH * 1.25, d: DEPTH, div: [8, cells(H), 1], cut: [0, 0, 0],
+    x0: outX - 30, y0: fNorm.y1 + 18, w: 22, h: hH * 1.25, d: DEPTH, div: [8, cells(H), 1], cut: [0, 0, 0],
   });
   const logits = add({
     id: 'logits', label: '全词表 Logits', shapeText: `[151936]`,
     comp: 'embed', kind: 'data', orient: 'col', group: 'output',
-    x0: Whead.x1 + 10, y0: Whead.y0, w: 10, h: hH * 1.25, d: DEPTH, div: [1, cells(H), 1], cut: [0, 0, 0],
+    x0: outX, y0: Whead.y0, w: 12, h: hH * 1.25, d: DEPTH, div: [1, cells(H), 1], cut: [0, 0, 0],
   });
   const probs = add({
     id: 'probs_next', label: 'Softmax → 下一词', shapeText: `Argmax(p[151936])`,
     comp: 'embed', kind: 'data', orient: 'col', group: 'output',
-    x0: Whead.x1 + 10, y0: logits.y1 + 14, w: 12, h: 10, d: DEPTH, div: [1, 2, 1], cut: [0, 1, 0],
+    x0: outX, y0: logits.y1 + 14, w: 12, h: 10, d: DEPTH, div: [1, 2, 1], cut: [0, 1, 0],
   });
   const lastStack = stackBlocks[stackBlocks.length - 1];
   arrow(lastStack.id, 'final_norm', [
     [lastStack.x1 + PAD, cy(lastStack)],
-    [lastStack.x1 + 15, cy(lastStack)],
-    [lastStack.x1 + 15, cy(fNorm)],
+    [lastStack.x1 + 12, cy(lastStack)],
+    [lastStack.x1 + 12, cy(fNorm)],
     [fNorm.x0 - PAD, cy(fNorm)],
   ], { comp: 'resid', spine: true });
-  arrow('final_norm', 'W_lm_head', [[cx(fNorm), fNorm.y1 + PAD], [cx(Whead), Whead.y0 - PAD]], { comp: 'embed' });
+  arrow('final_norm', 'logits', [[cx(fNorm), fNorm.y1 + PAD], [cx(logits), logits.y0 - PAD]], { comp: 'embed' });
   arrow('W_lm_head', 'logits', [[Whead.x1 + PAD, cy(logits)], [logits.x0 - PAD, cy(logits)]], { comp: 'embed' });
   arrow('logits', 'probs_next', [[cx(logits), logits.y1 + PAD], [cx(probs), probs.y0 - PAD]], { comp: 'embed' });
 

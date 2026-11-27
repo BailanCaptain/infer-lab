@@ -141,15 +141,18 @@ export function makeView({ host, W: initW, H: initH, camera, controls }) {
     }
   }
 
+  const visRect = el => {
+    if (!el || el.hidden || el.style.display === 'none') return null;
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 ? r : null;
+  };
   const overUI = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
   function hideUnderUI(ids = ['title', 'legend', 'views', 'hint', 'dotcard', 'dotpill', 'dotsentence']) {
     const hr = host.getBoundingClientRect();
     const us = [];
     for (let i = 0; i < ids.length; i++) {
-      const u = document.getElementById(ids[i]);
-      if (!u || u.hidden || u.style.display === 'none') continue;
-      const r = u.getBoundingClientRect();
-      if (r.width > 0 && r.height > 0) us.push({ left: r.left - hr.left, right: r.right - hr.left, top: r.top - hr.top, bottom: r.bottom - hr.top });
+      const r = visRect(document.getElementById(ids[i]));
+      if (r) us.push({ left: r.left - hr.left, right: r.right - hr.left, top: r.top - hr.top, bottom: r.bottom - hr.top });
     }
     for (let i = 0; i < labels.length; i++) {
       const l = labels[i];
@@ -164,36 +167,50 @@ export function makeView({ host, W: initW, H: initH, camera, controls }) {
 
   let lastFit = null, shrink = 1;
   const topBand = () => {
-    const hr = host.getBoundingClientRect(), tt = document.getElementById('title'), vw = document.getElementById('views');
-    return Math.max(tt ? tt.getBoundingClientRect().bottom - hr.top : 0, vw && W <= 920 ? vw.getBoundingClientRect().bottom - hr.top : 0);
+    const hr = host.getBoundingClientRect(), tr = visRect(document.getElementById('title')), vr = W <= 920 ? visRect(document.getElementById('views')) : null;
+    return Math.max(tr ? tr.bottom - hr.top : 0, vr ? vr.bottom - hr.top : 0);
   };
   function fit(box, dir, margin = .9, shift = [0, 0], own = false, zoom = 1) {
     if (!own) lastFit = [box, dir, margin, shift];
-    const sh = (own ? 1 : shrink) * zoom;
-    const hr = host.getBoundingClientRect(), t0 = topBand(), lg = document.getElementById('legend');
-    const top = t0 > 0 ? t0 + 6 : 0, bot = lg ? lg.getBoundingClientRect().top - hr.top - 6 : H;
-    const cy = 1 - (top + bot) / H, hy = (bot - top) / H, sy = cy + shift[1] * hy, mx = (margin - Math.abs(shift[0])) * sh, my = (.94 - Math.abs(shift[1])) * hy * sh;
+    if (!(W > 0 && H > 0) || !box) return;
+    const sh = Math.max(.08, (own ? 1 : shrink) * zoom);
+    const hr = host.getBoundingClientRect(), t0 = topBand(), lgr = visRect(document.getElementById('legend'));
+    let top = t0 > 0 ? t0 + 6 : 0, bot = lgr ? lgr.top - hr.top - 6 : H;
+    if (!(bot - top >= Math.max(24, H * .18))) {
+      top = Math.max(0, Math.min(top, H * .28));
+      bot = Math.min(H, Math.max(bot, top + Math.max(24, H * .44)));
+    }
+    const cy = 1 - (top + bot) / H, hy = Math.max(.18, (bot - top) / H), sy = cy + shift[1] * hy;
+    const mx = Math.max(.08, (margin - Math.abs(shift[0])) * sh), my = Math.max(.08, (.94 - Math.abs(shift[1])) * hy * sh);
     const c = V((box.x0 + box.x1) / 2, (box.y0 + box.y1) / 2, (box.z0 + box.z1) / 2), corners = [];
     for (const x of [box.x0, box.x1]) for (const y of [box.y0, box.y1]) for (const z of [box.z0, box.z1]) corners.push(V(x, y, z));
-    const n = dir.clone().normalize(); let d = Math.max(box.x1 - box.x0, box.y1 - box.y0) * 2;
+    const n = dir.clone().normalize();
+    let d = Math.max(1, Math.max(box.x1 - box.x0, box.y1 - box.y0, box.z1 - box.z0) * 2);
     for (let i = 0; i < 16; i++) {
       camera.position.copy(c).addScaledVector(n, d); camera.lookAt(c); camera.updateMatrixWorld(true);
       const qc = _c.copy(c).project(camera); let m = 0;
       for (const p of corners) { const q = _q.copy(p).project(camera); m = Math.max(m, Math.abs(q.x - qc.x) / mx, Math.abs(q.y - qc.y) / my) }
-      if (Math.abs(m - 1) < 1e-4) break;
-      d *= m;
+      if (!Number.isFinite(m) || m <= 0 || Math.abs(m - 1) < 1e-4) break;
+      d = Math.max(1e-2, d * m);
     }
     camera.position.copy(c).addScaledVector(n, d); camera.lookAt(c); camera.updateMatrixWorld(true);
     const q = _c.copy(c).project(camera), back = V(shift[0] - q.x, sy - q.y, q.z).unproject(camera).sub(c);
-    camera.position.sub(back); controls.target.copy(c).sub(back); camera.lookAt(controls.target); controls.update();
+    if ([back.x, back.y, back.z].every(Number.isFinite)) {
+      camera.position.sub(back); controls.target.copy(c).sub(back);
+    } else {
+      controls.target.copy(c);
+    }
+    camera.lookAt(controls.target); controls.update();
   }
 
   function settle(mine = () => true, afterFit = null) {
-    if (!lastFit) return; shrink = 1; fit(...lastFit); if (afterFit) afterFit();
-    const hr = host.getBoundingClientRect(), lg = document.getElementById('legend');
+    if (!lastFit || !(W > 0 && H > 0)) return;
+    shrink = 1; fit(...lastFit); if (afterFit) afterFit();
+    const hr = host.getBoundingClientRect(), lgr = visRect(document.getElementById('legend'));
     for (let k = 0; k < 24; k++) {
       place();
-      const t = topBand(), g = lg ? lg.getBoundingClientRect().top - hr.top : H;
+      const t = topBand(), g = lgr ? lgr.top - hr.top : H;
+      if (g - t < 32) break;
       if (!labels.some(l => {
         if (!l.vis || !l.rect || !mine(l)) return false;
         const r = l.rect;
@@ -203,7 +220,9 @@ export function makeView({ host, W: initW, H: initH, camera, controls }) {
     }
   }
 
-  function resize(newW, newH) { W = newW; H = newH; invalidate() }
+  function resize(newW, newH) {
+    if (newW > 0 && newH > 0) { W = newW; H = newH; invalidate() }
+  }
   const title = (h, sub) => { const el = document.createElement('div'); el.id = 'title'; el.innerHTML = h + (sub ? `<i>${sub}</i>` : ''); host.append(el) };
   return { V, label, labels, place, hideUnderUI, fit, settle, title, resize, invalidate };
 }

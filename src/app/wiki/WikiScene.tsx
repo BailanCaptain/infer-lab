@@ -294,15 +294,21 @@ export function WikiScene({ id, section }: { id: SceneLessonId; section?: number
           }
         });
     };
+    let preloadIntersecting = false;
     const preloadObserver = new IntersectionObserver(
-      ([entry]) => {
-        if (entry?.isIntersecting) startMount();
+      (entries) => {
+        const entry = entries.at(-1);
+        if (!entry) return;
+        preloadIntersecting = entry.isIntersecting;
+        if (preloadIntersecting) startMount();
       },
       { rootMargin: "900px 0px" },
     );
     const keepaliveObserver = new IntersectionObserver(
-      ([entry]) => {
-        if (entry && !entry.isIntersecting && !expandedRef.current) {
+      (entries) => {
+        const entry = entries.at(-1);
+        if (!entry) return;
+        if (!entry.isIntersecting && !preloadIntersecting && !expandedRef.current) {
           teardown(true);
         }
       },
@@ -415,8 +421,10 @@ export function WikiScene({ id, section }: { id: SceneLessonId; section?: number
         last = 0;
       }
     };
-    const observer = new IntersectionObserver(([entry]) => {
-      visible = !!entry?.isIntersecting;
+    const observer = new IntersectionObserver((entries) => {
+      const entry = entries.at(-1);
+      if (!entry) return;
+      visible = entry.isIntersecting;
       resume();
     });
     observer.observe(host.current!);

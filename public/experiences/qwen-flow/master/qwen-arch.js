@@ -38,7 +38,7 @@ function nodesFor(spec) {
     },
     {
       id: 'kvcache', comp: 'attn', role: 'act', x: 496, y: 284, w: 204, h: 84,
-      title: 'KV Cache & GQA 注意力', sub: `${spec.kvBytesPerTokenLayer} B/层 · ${spec.kvKiBPerTokenTotal} KiB/tok`,
+      title: 'KV Cache & GQA 注意力', sub: `${spec.kvBytesPerTokenLayer} B/tok/层 · ${spec.kvKiBPerTokenTotal} KiB/tok`,
       formula: `2×${spec.numKvHeads}×128×2B=${spec.kvBytesPerTokenLayer}B/tok/层；全模型 ${spec.numLayers} 层共 ${spec.kvKiBPerTokenTotal} KiB/tok`,
     },
     {
@@ -55,7 +55,7 @@ function nodesFor(spec) {
       ? {
           id: 'router', comp: 'router', role: 'act', x: 742, y: 174, w: 208, h: 86,
           title: 'FP32 Softmax 路由', sub: '128 选 8 重归一 (Σw=1.0)',
-          formula: 'w = Top8(Softmax_FP32(x·W_router)) / Σw，严格 0 共享专家（num_shared_experts=0）',
+          formula: 'u = Top8(Softmax_FP32(x·W_router))，wᵢ = uᵢ / Σⱼ₌₁⁸ uⱼ（Σw=1，num_shared_experts=0）',
         }
       : {
           id: 'swiglu_up', comp: 'dense', role: 'wt', x: 742, y: 174, w: 208, h: 86,
@@ -169,13 +169,22 @@ export function renderQwenArch(host, { variant: rawVariant = '8b', onVariantChan
   frameLbl.textContent = `同构 Decoder Layer × ${spec.numLayers}（单路残差 · GQA ${spec.gqaRatio}:1 · QK-Norm · ${spec.ffnKind === 'moe' ? '128选8 MoE · 0共享' : 'SwiGLU 稠密'}）`;
   svg.append(frameLbl);
 
-  // Single-stream residual bypass rail
-  const rail = document.createElementNS(NS, 'path');
-  rail.setAttribute('d', 'M 126 316 L 126 468 L 846 468 L 846 458');
-  rail.setAttribute('fill', 'none'); rail.setAttribute('stroke', '#8d7b94');
-  rail.setAttribute('stroke-width', '2.4'); rail.setAttribute('stroke-dasharray', '5 4');
-  rail.setAttribute('data-comp', 'resid');
-  svg.append(rail);
+  // Two-stage single-stream residual bypass rails (X₀ -> res₁ at wo, and res₁ -> X₁ at resid_out) + V direct bypass (gqa -> kvcache)
+  for (const d of ['M 126 316 L 126 425 L 496 425', 'M 598 458 L 598 470 L 846 470 L 846 458']) {
+    const rail = document.createElementNS(NS, 'path');
+    rail.setAttribute('d', d);
+    rail.setAttribute('fill', 'none'); rail.setAttribute('stroke', '#8d7b94');
+    rail.setAttribute('stroke-width', '2.4'); rail.setAttribute('stroke-dasharray', '5 4');
+    rail.setAttribute('marker-end', 'url(#qarr)');
+    rail.setAttribute('data-comp', 'resid');
+    svg.append(rail);
+  }
+  const vBypass = document.createElementNS(NS, 'path');
+  vBypass.setAttribute('d', 'M 456 238 L 476 238 L 476 326 L 496 326');
+  vBypass.setAttribute('fill', 'none'); vBypass.setAttribute('stroke', '#7c8b83');
+  vBypass.setAttribute('stroke-width', '1.6'); vBypass.setAttribute('stroke-dasharray', '4 3');
+  vBypass.setAttribute('marker-end', 'url(#qarr)');
+  svg.append(vBypass);
 
   for (const [fid, tid] of EDGES) {
     const a = byId.get(fid); const b = byId.get(tid);

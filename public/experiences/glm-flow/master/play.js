@@ -154,54 +154,60 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
     shownSegN = n;
   };
 
+  let fittingPoses = false;
   function ensurePoses(s) {
-    if (fittedSegs.has(s.n)) return;
-    fittedSegs.add(s.n);
-    const keepCam = snap(), prevShown = shownSegN;
-    const wasFar = host.classList.contains('far'), wasUltra = host.classList.contains('ultrafar');
-    host.classList.remove('far', 'ultrafar');
-    showLabels(s.n);
-    // Ensure segment's own labels are un-off during pose measurement
-    for (const e of segLabels.get(s.n)) e.classList.remove('off');
-    for (const [name, p] of Object.entries(s.poses)) {
-      const selected = p.all ? WB.filter(b => b.layer === s.layer) : p.allLayer !== undefined ? WB.filter(b => b.layer === p.allLayer) : p.ids.map(x => B[id(s, x)]);
-      const bs = selected.flatMap(b => b.elided && B[b.id + '/0'] ? [B[b.id + '/0'], b] : [b]);
-      const bx = boxOf(bs, p.pad || 0, p.z);
-      if (p.top) bx.y1 = B[id(s, p.top[0])].y0 + p.top[1];
-      if (p.band) { const b = B[id(s, p.band[0])], h = b.y1 - b.y0; bx.y0 = b.y0 + p.band[1] * h; bx.y1 = b.y0 + p.band[2] * h }
-      const micro = microStage();
-      const narrowCard = !micro && stageW < 700 && COMPACT_OLD.has(s.n);
-      const m = micro ? Math.min(.92, p.margin || .92) : p.margin || (p.sideCard || narrowCard ? .95 : .86);
-      const shift = micro && !p.all && p.allLayer === undefined
-        ? [0, -.26]
-        : p.topReserve
-          ? [0, -Math.min(.62, p.topReserve / stageH)]
-          : narrowCard
-            ? p.narrowShift || [.5, p.shift?.[1] || 0]
-            : p.sideCard && stageW < 700
-              ? p.narrowShift || [.5, 0]
-              : p.shift || [0, 0];
-      const sh = [...shift];
-      let zoom = 1;
-      const poseLabels = segLabels.get(s.n).filter((e, i) => {
-        if (e.classList.contains('word')) return false;
-        const lid0 = s.labels?.[i]?.id;
-        if (p.poseShowLabels) return p.poseShowLabels.includes(lid0);
-        return p.all || p.allLayer !== undefined || p.ids?.includes(lid0) || p.labels?.includes(lid0);
-      });
-      for (let k = 0; k < 16; k++) {
-        fit(bx, V(...p.dir), m, sh, true, zoom);
-        place();
-        if (!poseLabels.some(e => cutRect(rectOfLabel(e))) || zoom <= .64) break;
-        zoom = Math.max(.64, zoom * .93);
-        if (Math.abs(sh[0]) > .12) sh[0] *= .9;
+    if (fittedSegs.has(s.n) || fittingPoses) return;
+    fittingPoses = true;
+    try {
+      const keepCam = snap(), prevShown = shownSegN;
+      const wasFar = host.classList.contains('far'), wasUltra = host.classList.contains('ultrafar');
+      host.classList.remove('far', 'ultrafar');
+      showLabels(s.n);
+      // Ensure segment's own labels are un-off during pose measurement
+      for (const e of segLabels.get(s.n)) e.classList.remove('off');
+      for (const [name, p] of Object.entries(s.poses)) {
+        const selected = p.all ? WB.filter(b => b.layer === s.layer) : p.allLayer !== undefined ? WB.filter(b => b.layer === p.allLayer) : p.ids.map(x => B[id(s, x)]);
+        const bs = selected.flatMap(b => b.elided && B[b.id + '/0'] ? [B[b.id + '/0'], b] : [b]);
+        const bx = boxOf(bs, p.pad || 0, p.z);
+        if (p.top) bx.y1 = B[id(s, p.top[0])].y0 + p.top[1];
+        if (p.band) { const b = B[id(s, p.band[0])], h = b.y1 - b.y0; bx.y0 = b.y0 + p.band[1] * h; bx.y1 = b.y0 + p.band[2] * h }
+        const micro = microStage();
+        const narrowCard = !micro && stageW < 700 && COMPACT_OLD.has(s.n);
+        const m = micro ? Math.min(.92, p.margin || .92) : p.margin || (p.sideCard || narrowCard ? .95 : .86);
+        const shift = micro && !p.all && p.allLayer === undefined
+          ? [0, -.26]
+          : p.topReserve
+            ? [0, -Math.min(.62, p.topReserve / stageH)]
+            : narrowCard
+              ? p.narrowShift || [.5, p.shift?.[1] || 0]
+              : p.sideCard && stageW < 700
+                ? p.narrowShift || [.5, 0]
+                : p.shift || [0, 0];
+        const sh = [...shift];
+        let zoom = 1;
+        const poseLabels = segLabels.get(s.n).filter((e, i) => {
+          if (e.classList.contains('word')) return false;
+          const lid0 = s.labels?.[i]?.id;
+          if (p.poseShowLabels) return p.poseShowLabels.includes(lid0);
+          return p.all || p.allLayer !== undefined || p.ids?.includes(lid0) || p.labels?.includes(lid0);
+        });
+        for (let k = 0; k < 16; k++) {
+          fit(bx, V(...p.dir), m, sh, true, zoom);
+          place();
+          if (!poseLabels.some(e => cutRect(rectOfLabel(e))) || zoom <= .64) break;
+          zoom = Math.max(.64, zoom * .93);
+          if (Math.abs(sh[0]) > .12) sh[0] *= .9;
+        }
+        rawPose.set(s.n + ':' + name, snap());
       }
-      rawPose.set(s.n + ':' + name, snap());
+      fittedSegs.add(s.n);
+      if (wasFar) host.classList.add('far');
+      if (wasUltra) host.classList.add('ultrafar');
+      showLabels(prevShown);
+      camera.position.copy(keepCam.p); controls.target.copy(keepCam.t); camera.lookAt(keepCam.t); controls.update();
+    } finally {
+      fittingPoses = false;
     }
-    if (wasFar) host.classList.add('far');
-    if (wasUltra) host.classList.add('ultrafar');
-    showLabels(prevShown);
-    camera.position.copy(keepCam.p); controls.target.copy(keepCam.t); camera.lookAt(keepCam.t); controls.update();
   }
 
   const getPose = (s, name) => { ensurePoses(s); return rawPose.get(s.n + ':' + name) };
@@ -1025,10 +1031,12 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
     const keep = snap(), at = [];
     for (const b of bis) {
       const P = getPose(s, s.beats[b].cam);
+      if (!P) continue;
       camera.position.copy(P.p); controls.target.copy(P.t); camera.lookAt(P.t); camera.updateMatrixWorld(); marks();
       const names = activeSegLabelBoxes(6, 6, true);
       at.push({ names, a: anchor(), pts: points(), bls: blocks(), cl: clear ? clear().filter(inPic) : [] });
     }
+    if (!at.length) return 'TL';
     const across = (cl, y) => cl.filter(p => p[1] > y - 24 && p[1] < y + h + 24).length + (cl.some(p => p[1] <= y - 24) && cl.some(p => p[1] >= y + h + 24) ? 1 : 0);
     const scoreAt = ({ names, a, pts, bls, cl }, x, y, moved) => {
       const box = [x - 10, y - 10, x + CW + 10, y + h + 10];
@@ -2282,14 +2290,16 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
       wName: points[0]?.omitted ? `${shortRefName(s, refs[0].id)} #${points[0].candidate} · 省略区` : shortRefName(s, refs[0]?.id || st.writes[0]),
       xName: points[1]?.omitted ? `${shortRefName(s, refs[1].id)} #${points[1].candidate} · 省略区` : refs[1] ? shortRefName(s, refs[1].id) : undefined };
     const value = v => Number.isInteger(v) && Math.abs(v) >= 100 ? String(v) : Math.abs(v) > 1e30 ? '不可见' : Math.abs(v) < .0001 && v !== 0 ? v.toExponential(3) : fmt(v, 4);
+    const termLocal = picked.length ? u * picked.length - termIdx : 0;
+    const termLanded = idx => idx < termIdx || (idx === termIdx && termLocal >= .68);
     const rows = op.phase === 'pull' && !micro
       ? (e.terms.length
-          ? e.terms.map(t0 => pool
-              ? `<div>词 ${t0.c + 1}：cg ${value(t0.cg.value)} + ape ${value(t0.ape.value)}<br>α ${value(t0.alpha)} × K ${value(t0.key.value)} = ${value(t0.value)}</div>`
+          ? e.terms.map((t0, idx) => pool
+              ? `<div>词 ${t0.c + 1}：cg ${value(t0.cg.value)} + ape ${value(t0.ape.value)}<br>α ${value(t0.alpha)} × K ${value(t0.key.value)} = ${termLanded(idx) ? value(t0.value) : '…'}</div>`
               : t0.a
-                ? `<div>${t0.c + 1}：${value(t0.a.value)} × ${value(t0.b.value)} = ${value(t0.product)}</div>`
-                : `<div>第 ${t0.c + 1} 项：${value(t0.value)}</div>`).join('')
-          : e.sources.map((src, k) => `<div>读取 ${shortRefName(s, src.id)}：<b>${value(src.value)}</b></div>`).join(''))
+                ? `<div>${t0.c + 1}：${value(t0.a.value)} × ${value(t0.b.value)} = ${termLanded(idx) ? value(t0.product) : '…'}</div>`
+                : `<div>第 ${t0.c + 1} 项：${termLanded(idx) ? value(t0.value) : '…'}</div>`).join('')
+          : e.sources.map((src, k) => `<div>读取 ${shortRefName(s, src.id)}：<b>${termLanded(k) ? value(src.value) : '…'}</b></div>`).join(''))
       : '';
     const sw = (cls, c) => `<i class="sw ${cls}" style="background:${c}"></i>`;
     const fmtRefRow = (refId, cls, col) => {
@@ -2301,8 +2311,23 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
     const per = O.shape.slice(1).reduce((a, b) => a * b, 1), j = Math.floor(index / per), r = index % per;
     const location = st.writes[0] === 'attn_w' ? `第 ${Math.floor(index / 36) + 1} 头 · 查询 ${Math.floor(index % 36 / 6) + 1} → 键 ${index % 6 + 1}` : O.shape[0] === 6 ? `${wordOf(j)}${O.shape.length === 3 ? ` · 第 ${Math.floor(r / O.shape[2]) + 1} ${target.b.t.deck?.kind === 'head' ? '头' : target.b.t.deck?.kind === 'pick' ? '份' : '路'}` : ''} · 第 ${r % O.shape.at(-1) + 1} 个数` : `位置 ${index + 1} / ${N}`;
     const readShapes = st.reads.map(x => { const d = x === 'L44:residual_out' ? 'last_residual' : x; return '<b>[' + demo.get(d).shape.join(', ') + ']</b>' });
-    const paramShapes = st.params.filter(p0 => !['scale_attn', 'base_attn', 'scale_ffn', 'base_ffn', 'ln_b'].includes(p0)).slice(0, 1).map(p0 => `${p0} <b>[${demo.W.tensors[p0].shape.join(', ')}]</b>`);
-    const shapeLine = [...readShapes, ...paramShapes].join(' × ') + ` → <b>[${O.shape.join(', ')}]</b>`;
+    const rawParams = st.params.filter(p0 => !['scale_attn', 'base_attn', 'scale_ffn', 'base_ffn', 'ln_b'].includes(p0)).slice(0, 1);
+    const paramShapes = rawParams.map(p0 => {
+      const ws = demo.W.tensors[p0].shape;
+      if (st.kind === 'lookup' || st.id === 'embed') return `查表 ${p0} <b>[${ws.join(', ')}]</b>`;
+      if (ws.length === 2 && st.reads.length === 1) {
+        const rs = demo.get(st.reads[0] === 'L44:residual_out' ? 'last_residual' : st.reads[0]).shape;
+        if (rs.at(-1) === ws[1] && O.shape.at(-1) === ws[0] && ws[0] !== ws[1]) return `${p0}ᵀ <b>[${ws[1]}, ${ws[0]}]</b>（权重 [${ws.join(', ')}]）`;
+      }
+      return `${p0} <b>[${ws.join(', ')}]</b>`;
+    });
+    const opJoin = st.kind === 'lookup' || st.id === 'embed' ? ' → '
+      : !paramShapes.length && readShapes.length >= 2 && (st.id.includes('sum') || st.id.includes('add') || st.id.includes('write')) ? ' + '
+      : !paramShapes.length && st.id === 'hc_head' ? ''
+      : !paramShapes.length && readShapes.length >= 2 && (st.id.includes('swiglu') || st.id.includes('gate')) ? ' ⊙ '
+      : ' × ';
+    const lhsShape = st.id === 'hc_head' ? `mean(${readShapes[0]}, 4 路)` : [...readShapes, ...paramShapes].join(opJoin);
+    const shapeLine = `${lhsShape} → <b>[${O.shape.join(', ')}]</b>`;
     const h = setCard(`${st.title} · ${location}`,
       `<i>形状</i>${shapeLine}`,
       `<i>算式</i><b style="white-space:normal;overflow-wrap:anywhere">${e.formula}</b>${micro ? '' : `<br>${e.detail}`}${rows ? `<div style="text-indent:0;margin-top:3px">${rows}</div>` : ''}${e.total > e.terms.length && op.phase === 'pull' && !micro ? `<div style="text-indent:0;color:#5c6963">共 ${e.total} 项；中间 ${e.total - e.terms.length} 项省略显示，仍参加计算。</div>` : ''}`,
@@ -2730,13 +2755,14 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
       if (cur) apply(cur, t, follow && !goAnim);
     });
   }
-  controls.addEventListener('change', () => {
-    if (cur && !playing && !goAnim && [...layer.children].some(e => e !== svg && e.style.display === 'block')) apply(cur, t, false);
-  });
+  const onControlsChange = () => {
+    if (!disposed && !fittingPoses && cur && !playing && !goAnim && [...layer.children].some(e => e !== svg && e.style.display === 'block')) apply(cur, t, false);
+  };
+  controls.addEventListener('change', onControlsChange);
 
   let entry = null;
   function camAt(s, tVal) {
-    let acc = 0, prev = entry;
+    let acc = 0, prev = entry || getPose(s, s.beats[0].cam);
     for (const beat of s.beats) {
       const P = getPose(s, beat.cam);
       if (tVal < acc + beat.dur || beat === s.beats.at(-1)) {
@@ -2748,13 +2774,13 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
   }
 
   // ---- Clock & Visibility Pause
-  let t = 0, playing = false, speed = 1, follow = true, last = 0, goAnim = null, rafId = 0;
-  const post = m => parent !== window && parent.postMessage(m, location.origin);
-  const tick = () => { if (!cur) return; const dur = durationOf(cur); post({ ev: 'tick', n: cur.n, t: Math.min(t, dur), dur, beat: apply(cur, t, !goAnim), playing }) };
+  let t = 0, playing = false, speed = 1, follow = true, last = 0, goAnim = null, rafId = 0, disposed = false;
+  const post = m => !disposed && parent !== window && parent.postMessage(m, location.origin);
+  const tick = () => { if (disposed || !cur) return; const dur = durationOf(cur); post({ ev: 'tick', n: cur.n, t: Math.min(t, dur), dur, beat: apply(cur, t, !goAnim), playing }) };
 
   function loop(now) {
     rafId = 0;
-    if (document.hidden) return;
+    if (disposed || document.hidden) return;
     if (goAnim) {
       const u = (now - goAnim.t0) / 1000 / GO_T;
       blend(goAnim.from, goAnim.to, u);
@@ -2769,37 +2795,59 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
       if (t >= dur) { t = dur; playing = false; tick(); post({ ev: 'end', n: cur.n }) }
       else tick();
     }
-    if (playing || goAnim) rafId = requestAnimationFrame(loop);
+    if (!disposed && (playing || goAnim)) rafId = requestAnimationFrame(loop);
   }
-  const kick = () => { last = performance.now(); if (!rafId && !document.hidden) rafId = requestAnimationFrame(loop) };
-  document.addEventListener('visibilitychange', () => {
+  const kick = () => { last = performance.now(); if (!disposed && !rafId && !document.hidden) rafId = requestAnimationFrame(loop) };
+  const onVisChange = () => {
+    if (disposed) return;
     if (document.hidden) { if (rafId) { cancelAnimationFrame(rafId); rafId = 0 } }
     else if (playing || goAnim) kick();
-  });
+  };
+  document.addEventListener('visibilitychange', onVisChange);
 
-  controls.addEventListener('start', () => { if (cur || playing || goAnim) { follow = false; goAnim = null; post({ ev: 'follow', on: false }) } });
+  const onControlsStart = () => { if (!disposed && (cur || playing || goAnim)) { follow = false; goAnim = null; post({ ev: 'follow', on: false }) } };
+  controls.addEventListener('start', onControlsStart);
 
   function go(n) {
+    if (disposed) return;
     const s = SEGMENTS.find(x => x.n === n); if (!s) return;
-    cur = s; t = durationOf(s); playing = false; follow = true; showLabels(n); entry = null;
+    cur = s; t = durationOf(s); playing = false; follow = true; showLabels(n); entry = getPose(s, s.beats[0].cam);
     const to = getPose(s, s.beats.at(-1).cam);
     goAnim = { from: snap(), to, t0: performance.now() };
     apply(s, t, false); tick(); kick();
   }
   function play(n, restart = false) {
+    if (disposed) return;
     const s = SEGMENTS.find(x => x.n === n); if (!s) return;
     const switched = !cur || cur.n !== n;
     const fresh = switched || restart || t >= durationOf(s) || t === 0;
     cur = s; goAnim = null; showLabels(n);
     if (switched || restart || t >= durationOf(s)) t = 0;
-    entry = snap();
-    if (fresh) { follow = true; post({ ev: 'follow', on: true }) }
+    if (fresh) {
+      entry = switched ? snap() : (entry || getPose(s, s.beats[0].cam));
+      follow = true; post({ ev: 'follow', on: true });
+    } else if (!entry) {
+      entry = getPose(s, s.beats[0].cam);
+    }
     playing = true; tick(); kick();
   }
 
-  window.addEventListener('message', e => {
-    if (e.origin !== location.origin) return;
+  function dispose() {
+    if (disposed) return;
+    disposed = true;
+    playing = false; goAnim = null;
+    if (rafId) { cancelAnimationFrame(rafId); rafId = 0 }
+    window.removeEventListener('message', onMsg);
+    document.removeEventListener('visibilitychange', onVisChange);
+    controls.removeEventListener('change', onControlsChange);
+    controls.removeEventListener('start', onControlsStart);
+    layer.remove();
+  }
+
+  const onMsg = e => {
+    if (disposed || e.origin !== location.origin) return;
     const m = e.data || {};
+    if (m.cmd === 'dispose' || m.type === 'dispose') { dispose(); return }
     if (m.cmd === 'go') go(m.n);
     else if (m.cmd === 'play') play(m.n, !!m.restart);
     else if (m.cmd === 'pause') { playing = false; tick() }
@@ -2821,9 +2869,10 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
       goAnim = { from: snap(), to: start, t0: performance.now() };
       frame(); kick();
     }
-  });
+  };
+  window.addEventListener('message', onMsg);
 
   post({ ev: 'ready', segs: Object.fromEntries(SEGMENTS.map(s => [s.n, durationOf(s)])) });
   let lastParts = 0;
-  return { go, play, apply, POSE, parts: () => lastParts };
+  return { go, play, apply, dispose, POSE, parts: () => lastParts };
 }

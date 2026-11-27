@@ -95,14 +95,14 @@ export function requestStreamState(progress: number) {
   const decoding = phase === 1 || phase === 2;
   const verified = work >= (decoding ? 0.48 : 0.2);
   const confirmed = REQUEST_OUTPUT_BATCHES.slice(0, phase + (verified ? 1 : 0)).flatMap((b) => b.ids);
-  const decoded = phase === 3 || work >= (decoding ? 0.65 : 0.4);
+  const decoded = phase === 3 || work >= (decoding ? 0.7 : 0.4);
   const delivered = phase === 3 || work >= (decoding ? 0.85 : 0.65);
   const generation = decoding
     ? {
         input: phase === 1 ? ["y₀", "d₁?", "d₂?", "d₃?"] : ["y₂", "d₁′?", "d₂′?", "d₃′?"],
         positions: phase === 1 ? [4, 5, 6, 7] : [6, 7, 8, 9],
         layers: Math.floor(requestClamp(work / 0.22) * 45),
-        checked: Math.floor(requestClamp((work - 0.22) / 0.26) * (phase === 1 ? 2 : 4)),
+        checked: Math.floor(requestClamp((work - 0.3) / 0.18) * (phase === 1 ? 2 : 4)),
         verified,
         computed: work < 0.22 ? (phase === 1 ? 4 : 6) : phase === 1 ? (verified ? 6 : 8) : 10,
       }

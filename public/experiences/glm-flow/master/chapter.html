@@ -92,6 +92,7 @@ p.sub{color:var(--ink2);font-size:14px;line-height:1.7;margin:0 0 6px}
 #bar .k{font-size:12px;color:var(--muted)}
 #play{min-width:86px}
 @media(max-width:1100px){#app{grid-template-columns:minmax(290px,36%) 1fr}#scroll{padding:14px 12px 32px}#bar{padding:8px 10px}.seg{padding:12px 10px}.seg p,.beats,.beats-meta,.flow,.panel2d,.go,.seg details{margin-left:0}#bar .now{min-width:120px}}
+@media(max-width:760px){html #app #bar{padding:5px 10px 44px}#app #bar .r{gap:4px 5px}#app #bar .btn{font-size:11.5px;padding:2px 8px}#app #bar #play{min-width:66px}#app #bar .now{font-size:12.5px;min-width:90px}#app #bar .say{font-size:12px;line-height:1.35;min-height:16px;margin:3px 0 2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#app #prog{height:5px;margin:4px 0 2px}#app #bar .k,#app #time{font-size:11px}#app #whole{display:none}}
 
 body[data-inline] #app{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) auto}
 body[data-inline] #right{grid-row:1;min-height:0}
@@ -214,50 +215,83 @@ function paint(){
   if(first&&first.dataset.step!==lastStep){lastStep=first.dataset.step;const box=first.closest('.panel2d'),r=first.getBoundingClientRect(),b=box.getBoundingClientRect();if(r.left<b.left||r.right>b.right)box.scrollTo({left:box.scrollLeft+r.left-b.left-(b.width-r.width)/2,behavior:'smooth'})}}
 }
 addEventListener('message',e=>{
- if(e.origin!==location.origin||e.source!==frameEl.contentWindow)return;const m=e.data||{};
- if(m.ev==='ready'){ready=true;if(queued){if(queued.t!==undefined)send({cmd:'seek',n:queued.n,t:queued.t});if(queued.play)send({cmd:'play',n:queued.n,restart:queued.restart});else if(queued.t===undefined)send({cmd:'go',n:queued.n});queued=null}}
+ if(e.origin!==location.origin)return;
+ if(e.data?.type==='dispose'){dispose();return}
+ if(e.source!==frameEl.contentWindow)return;const m=e.data||{};
+ if(m.ev==='ready'){
+  ready=true;
+  if(queuedSize){send({cmd:'resize',w:queuedSize.w,h:queuedSize.h});queuedSize=null}
+  if(queued){if(queued.t!==undefined)send({cmd:'seek',n:queued.n,t:queued.t});if(queued.play)send({cmd:'play',n:queued.n,restart:queued.restart});else if(queued.t===undefined)send({cmd:'go',n:queued.n});queued=null}
+ }
  if(m.ev==='tick'&&m.n===cur){state={t:m.t,dur:m.dur,beat:m.beat,playing:m.playing};paint()}
  if(m.ev==='end'&&m.n===cur){state.playing=false;paint()}
  if(m.ev==='follow')followBtn.classList.toggle('on',m.on);
 });
 
+function seekOrQueue(n,t,{play=false}={}){
+ const s=built.get(n);if(!s)return;
+ let acc=0,bi=0;for(let i=0;i<s.beats.length;i++){if(t<acc+s.beats[i].dur||i===s.beats.length-1){bi=i;break}acc+=s.beats[i].dur}
+ state={t:Math.max(0,Math.min(state.dur,t)),dur:state.dur,beat:bi,playing:play};
+ if(!ready){queued={n,play,restart:false,t:state.t};paint();return}
+ send({cmd:'seek',n,t:state.t});
+ if(play)send({cmd:'play',n});
+ paint();
+}
+
 // ---- the reader's hands
 scroll.addEventListener('click',e=>{
  const b=e.target.closest('[data-play],[data-show],[data-cycle],.seg .hd,.beats li,#map .box,#map .kind,.row');if(!b)return;
- if(b.dataset.cycle){select(38,{scrollTo:false});send({cmd:'seek',n:38,t:durationOf(built.get(38))-built.get(38).beats.at(-1).dur});send({cmd:'play',n:38});return}
+ if(b.dataset.cycle){select(38,{scrollTo:false});seekOrQueue(38,durationOf(built.get(38))-built.get(38).beats.at(-1).dur,{play:true});return}
  if(b.dataset.play)return select(+b.dataset.play,{play:true,scrollTo:false});
  if(b.dataset.show)return select(+b.dataset.show,{scrollTo:false});
- if(b.matches('.beats li')){const n=+b.closest('.seg').dataset.n,s=built.get(n);if(cur!==n)select(n,{scrollTo:false});const t=s.beats.slice(0,+b.dataset.i).reduce((a,x)=>a+x.dur,0);send({cmd:'seek',n,t});return}
+ if(b.matches('.beats li')){const n=+b.closest('.seg').dataset.n,s=built.get(n);if(cur!==n)select(n,{scrollTo:false});const t=s.beats.slice(0,+b.dataset.i).reduce((a,x)=>a+x.dur,0);seekOrQueue(n,t);return}
  if(b.matches('#map .box,#map .kind,.row'))return select(+b.dataset.n);
  select(+b.closest('.seg').dataset.n,{scrollTo:false});
 });
 playBtn.onclick=()=>{if(!cur)return select(order[0],{play:true});if(!ready){state.playing=!state.playing;queued={n:cur,play:state.playing,t:state.t};paint();return}if(state.playing)send({cmd:'pause'});else send({cmd:'play',n:cur})};
-$('#again').onclick=()=>{if(!cur)return;send({cmd:'seek',n:cur,t:0});send({cmd:'play',n:cur})};
-progEl.onclick=e=>{if(!cur)return;const r=e.currentTarget.getBoundingClientRect();send({cmd:'seek',n:cur,t:(e.clientX-r.left)/r.width*state.dur})};
+$('#again').onclick=()=>{if(!cur)return;seekOrQueue(cur,0,{play:true})};
+progEl.onclick=e=>{if(!cur)return;const r=e.currentTarget.getBoundingClientRect();seekOrQueue(cur,(e.clientX-r.left)/Math.max(1,r.width)*state.dur)};
 for(const b of bar.querySelectorAll('.speed'))b.onclick=()=>{for(const x of bar.querySelectorAll('.speed'))x.classList.toggle('on',x===b);send({cmd:'speed',v:+b.dataset.v})};
 followBtn.onclick=e=>{const on=!e.currentTarget.classList.contains('on');e.currentTarget.classList.toggle('on',on);send({cmd:'follow',on})};
-$('#whole').onclick=()=>{cur=null;for(const el of document.querySelectorAll('.seg.cur,#map .cur'))el.classList.remove('cur');fillPanel(-1);send({cmd:'whole'});paint()};
+$('#whole').onclick=()=>{cur=null;queued=null;for(const el of document.querySelectorAll('.seg.cur,#map .cur'))el.classList.remove('cur');fillPanel(-1);if(ready)send({cmd:'whole'});paint()};
 const nextOf=n=>order[order.indexOf(n)+1];
 $('#next').onclick=()=>{const n=cur?nextOf(cur):order[0];if(n)select(n,{play:true});else sayEl.textContent='本章 40 段结束。可以从地图回看任意组件，或重播第 40 段回顾下一轮。'};
 $('#skip').onclick=()=>{const n=cur?nextOf(cur):order[0];if(n)select(n);else sayEl.textContent='本章结束：40 段均可回看。'};
 addEventListener('keydown',e=>{if(e.target.closest('input,textarea'))return;if(e.code==='Space'){e.preventDefault();playBtn.click()}});
 
 // ---- the model: sized to the right side; dynamically resized via postMessage without tearing down WebGL
-let loadedSize='';
+let loadedSize='',queuedSize=null,disposed=false;
 function load(){
+ if(disposed)return;
  const r=$('#right').getBoundingClientRect(),w=Math.max(120,Math.round(r.width)),h=Math.max(120,Math.round(r.height)),size=w+'x'+h;
  if(size===loadedSize)return;
  const first=!loadedSize;loadedSize=size;
- if(!first&&ready){send({cmd:'resize',w,h});return}
+ if(!first){
+  if(ready)send({cmd:'resize',w,h});
+  else queuedSize={w,h};
+  return;
+ }
  ready=false;frameEl.src=`model.html?embed=1&site=1&w=${w}&h=${h}`;
  if(cur&&!queued)queued={n:cur,play:false};
 }
-let rt=0;addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(load,150)});
+let rt=0;
+const onResize=()=>{clearTimeout(rt);rt=setTimeout(load,150)};
+addEventListener('resize',onResize);
+function dispose(){
+ if(disposed)return;
+ disposed=true;
+ clearTimeout(rt);
+ removeEventListener('resize',onResize);
+ try{frameEl.contentWindow?.postMessage({type:'dispose'},location.origin);frameEl.contentWindow?.__viewer?.dispose?.()}catch{}
+ frameEl.src='about:blank';
+}
+addEventListener('pagehide',dispose);
+window.__viewer={dispose};
 const entryParams=new URLSearchParams(location.search);
 if(entryParams.get('inline')==='1')document.body.dataset.inline='';
 load();
 const entry=Number(entryParams.get('segment'));
 if(built.has(entry))select(entry,{play:true});
 paint();
-window.__chapter={select,send,get state(){return {cur,ready,...state}}};
+window.__chapter={select,send,dispose,get state(){return {cur,ready,...state}}};
 </script></body></html>

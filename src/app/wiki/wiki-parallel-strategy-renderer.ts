@@ -518,7 +518,7 @@ function dataParallel(kit: StrategyKit): StrategyContent {
   const replyRoutes = [0, 1].map(() => solid(MINERAL.lineResult));
   const moeLink = dashed(MINERAL.lineCross);
   const moeNote = label(
-    "MoE 层：请求与 KV 留原组，但 token 会临时跨机访问对侧 144 位专家（见 EP）",
+    "MoE 层：请求与 KV 留原组 · 跨机对齐 {0,8}..{7,15}（max=4 ≤ 128 走 MC2，>128 切 AllGather）",
     kit.root,
     v(0, miniY - 0.45, 0.4),
     "note",
@@ -761,6 +761,12 @@ function expertParallel(kit: StrategyKit): StrategyContent {
     axis: "原 sigmoid 分 · 原分÷5×2.5（偏置选 ID）",
     focusRow: -1,
   });
+  const biasContrastNote = label(
+    "偏置只改排序：如 E2(0.69−0.35=0.34) 落选，E252(0.40+0.18=0.58) 入选，权重仍按 0.40 算",
+    kit.root,
+    v(3.6, -4.85, 0.5),
+    "note",
+  );
   const marks = EP_EXPERTS.map((e, i) => {
     const firstOnCard = EP_EXPERTS.findIndex((other) => other.rank === e.rank) === i;
     const isLower = e.rank % 8 >= 4;
@@ -947,6 +953,20 @@ function expertParallel(kit: StrategyKit): StrategyContent {
   });
   const sharedReduceBus = solid(lineResult);
   const sharedReduceDrop = solid(lineResult);
+  const sharedPartials = grid("", v((ports[0]!.x + ports[3]!.x) / 2, -0.18, 0.45), sharedColor, {
+    rows: 1,
+    cols: 4,
+    wide: 1.6,
+    rowNames: [],
+    axis: false,
+    focusRow: -1,
+  });
+  const sharedPartialRoute = solid(lineResult);
+  const sharedPartialPath = epTransferPath(
+    v((ports[0]!.x + ports[3]!.x) / 2, -0.18, 0.45),
+    v(sharedX, finalY, 0.5),
+    0.25,
+  );
   const sharedReduceNote = label(
     "TP8 All-Reduce · 合齐 8 卡共享部分和",
     kit.root,
@@ -1259,6 +1279,7 @@ function expertParallel(kit: StrategyKit): StrategyContent {
         1,
         -1,
       );
+      setOn(biasContrastNote, m.phase === 2 && m.score > 0.45);
       marks.forEach(({ mark, tag, stem, firstOnCard, rank }) => {
         const pickedOnCard = EP_EXPERTS.filter(
           (other, idx) => other.rank === rank && (m.phase > 2 || m.pick > (idx + 0.5) / 8),
@@ -1502,10 +1523,13 @@ function expertParallel(kit: StrategyKit): StrategyContent {
         v(sharedX, finalY + 1.15, 0.5),
       ]);
       setOn(sharedReduceNote, sharedActive && m.add === 0);
-      show(sharedOut, sharedActive);
+      show(sharedPartials, sharedActive && m.shared < 1);
+      travel(sharedPartials, sharedPartialRoute, sharedPartialPath, m.shared, 0.55, 1);
+      paintGrid(sharedPartials, [EP_SHARED[0]!], sharedColor, 1, 1, -1);
+      show(sharedOut, sharedActive && m.shared > 0.35);
       sharedOut.title.textContent =
-        m.shared < 1 ? "共享专家 · TP8 All-Reduce…" : "共享专家 [4,4] · TP8 All-Reduce";
-      paintGrid(sharedOut, EP_SHARED, sharedColor, m.shared, 1, -1);
+        m.shared < 1 ? "共享专家 · TP8 All-Reduce 合齐中…" : "共享专家 [4,4] · TP8 All-Reduce";
+      paintGrid(sharedOut, EP_SHARED, sharedColor, clamp01((m.shared - 0.35) / 0.65), 1, -1);
       show(output, p5 && m.add > 0);
       paintGrid(output, EP_OUTPUT, palette.result, m.add, 1, 0);
       setOn(finalOps[0]!, !!(p5 && m.shared === 1));

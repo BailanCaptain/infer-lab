@@ -347,3 +347,12 @@
     scrollbar-gutter: auto;
   }
 }
+@media (max-width: 650px) {
+  .wiki-scene[data-kind="token-flow"] .wiki-scene-canvas-viewport {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .wiki-scene[data-kind="token-flow"] .wiki-scene-canvas {
+    min-width: 640px;
+  }
+}

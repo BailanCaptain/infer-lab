@@ -94,7 +94,7 @@ import {ACCENTS,PAGE,NAMES,DEFAULT_PALETTE,arrowColor,mix} from './flow-colors.j
 import {makeView} from './truth-view.js';
 
 const Q=new URLSearchParams(location.search),VIEW=Q.get('view')||'whole',PAL=DEFAULT_PALETTE,EMBED=Q.get('embed')==='1',LEGEND=!EMBED;
-let W=+(Q.get('w')||innerWidth),H=+(Q.get('h')||innerHeight);
+let W=Math.max(1,+(Q.get('w')||innerWidth)||1),H=Math.max(1,+(Q.get('h')||innerHeight)||1);
 const host=document.getElementById('stage');host.style.width=W+'px';host.style.height=H+'px';
 const cfg=(await (await fetch('../reference/official-config.json')).json()).text_config;
 const WORDS=[['春天',105087],['来了',100325],['，',3837],['花儿',121267],['都',98401],['开了',103349]],T=WORDS.length;
@@ -107,7 +107,7 @@ renderer.setPixelRatio(pixelRatioFor(W,H));renderer.setSize(W,H);host.prepend(re
 const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(22,W/H,1,240000),controls=new OrbitControls(camera,renderer.domElement);controls.enableDamping=false;
 const viewApi=makeView({host,W,H,camera,controls}),{V,label,labels,place,hideUnderUI,fit,settle,title}=viewApi;
 const look=makeFlowLook({px:renderer.getPixelRatio(),pal:PAL,minPx:3,viewH:H,slabs:SLABS,alt:false,fine:16,hlines:true,fineWords:true,flat:false,lines:'band',prism:true});
-look.addBlockBatch(scene,WB);
+const batchMeshes=look.addBlockBatch(scene,WB);
 const at=id=>B[id]||B[M.alias[id]],midZ=a=>-Math.min(...[at(a.from),at(a.to)].filter(Boolean).map(b=>b.z1-b.z0))/2;
 const arrowBatch=look.addArrowBatch(scene,L.arrows.map(a=>{const src=at(a.from);return{pts:a.pts.map(ptWorld),color:arrowColor(look.palette[src.comp][0],src.comp),w:a.w,head:a.head,z:midZ(a),meta:{comp:src.comp,from:src.id,to:at(a.to)?.id,layer:a.layer}}}));
 const ARROWS=arrowBatch.items;
@@ -213,7 +213,7 @@ function lod(){
  _lodC.copy(t);_lodC.x+=100;_lodC.project(camera);
  const ppu=(_lodC.x-_lodA.x)/2*W/100;
  host.classList.toggle('far',ppu<.3);
- host.classList.toggle('ultrafar',ppu<.11);
+ host.classList.toggle('ultrafar',ppu<(W<520?.26:.11));
  host.classList.toggle('compact-in',VIEW==='in'&&ppu<.55);
  syncOverview();
 }
@@ -258,13 +258,15 @@ function cull(){
  }
 }
 
-let frameRequest=0;
-function frame(){if(!frameRequest&&!document.hidden)frameRequest=requestAnimationFrame(()=>{frameRequest=0;renderFrame()})}
+let frameRequest=0,disposed=false;
+function frame(){if(!disposed&&!frameRequest&&!document.hidden)frameRequest=requestAnimationFrame(()=>{frameRequest=0;if(!disposed)renderFrame()})}
 function renderFrame(){cull();renderer.render(scene,camera);lod();place();clampVocab();hideUnderUI();if(onAfterRender)onAfterRender()}
+const onVisibility=()=>{if(document.hidden&&frameRequest){cancelAnimationFrame(frameRequest);frameRequest=0}else if(!document.hidden)frame()};
 controls.addEventListener('change',frame);
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&frameRequest){cancelAnimationFrame(frameRequest);frameRequest=0}else if(!document.hidden)frame()});
+document.addEventListener('visibilitychange',onVisibility);
 
 function resizeStage(nw,nh){
+ if(disposed)return;
  nw=Math.max(120,Math.round(nw));nh=Math.max(120,Math.round(nh));
  if(nw===W&&nh===H)return;
  W=nw;H=nh;
@@ -278,13 +280,35 @@ function resizeStage(nw,nh){
  else if(!EMBED){settle(l=>!l.el.classList.contains('card')&&((VIEW==='whole'||VIEW==='in')||!l.el.classList.contains('strip'))&&l.vis,lod);lod();clampVocab()}
  frame();
 }
-if(!EMBED)addEventListener('resize',()=>resizeStage(innerWidth,innerHeight));
-document.fonts?.ready.then(()=>{viewApi.invalidate();frame()});
+const onWinResize=!EMBED?()=>resizeStage(innerWidth,innerHeight):null;
+if(onWinResize)addEventListener('resize',onWinResize);
+function dispose(){
+ if(disposed)return;
+ disposed=true;
+ if(frameRequest){cancelAnimationFrame(frameRequest);frameRequest=0}
+ document.removeEventListener('visibilitychange',onVisibility);
+ if(onWinResize)removeEventListener('resize',onWinResize);
+ removeEventListener('message',onDisposeMsg);
+ window.__player?.dispose?.();
+ controls.removeEventListener('change',frame);
+ controls.dispose();
+ for(const bm of batchMeshes){bm.geometry.dispose();const mats=Array.isArray(bm.material)?bm.material:[bm.material];for(const mat of mats){mat.uniforms?.uTex?.value?.dispose?.();mat.dispose()}}
+ for(const m of look.meshes){m.geometry?.dispose?.();const mats=Array.isArray(m.material)?m.material:[m.material];for(const mat of mats){mat?.uniforms?.uTex?.value?.dispose?.();mat?.dispose?.()}}
+ if(arrowBatch?.mesh){arrowBatch.mesh.geometry.dispose();arrowBatch.mesh.material.dispose()}
+ renderer.forceContextLoss();
+ renderer.dispose();
+}
+const onDisposeMsg=e=>{if(e.origin===location.origin&&e.data?.type==='dispose')dispose()};
+addEventListener('message',onDisposeMsg);
+addEventListener('pagehide',dispose);
+window.__viewer={dispose};
+document.fonts?.ready.then(()=>{if(!disposed){viewApi.invalidate();frame()}});
 frame();
 
-window.__truth={spec:M,layout:L,look,camera,controls,frame,renderer,scene,place,resizeStage,ready:true};
-if(EMBED){
+window.__truth={spec:M,layout:L,look,camera,controls,frame,renderer,scene,place,resizeStage,dispose,ready:true};
+if(EMBED&&!disposed){
  const [{attachPlayer},{loadDemo}]=await Promise.all([import('./play.js'),import('./demo-data.js')]);
- window.__player=attachPlayer({look,B,WB,M,ARROWS,arrowBatch,ELIDED_GAPS,camera,controls,fit,place,hideUnderUI,labels,frame,label,V,host,demo:await loadDemo(),words:WORDS.map(w=>w[0]),wordIds:WORDS.map(w=>w[1]),resizeStage,setAfterRender:fn=>{onAfterRender=fn},setOnResize:fn=>{onResize=fn}});
+ const demo=await loadDemo();
+ if(!disposed)window.__player=attachPlayer({look,B,WB,M,ARROWS,arrowBatch,ELIDED_GAPS,camera,controls,fit,place,hideUnderUI,labels,frame,label,V,host,demo,words:WORDS.map(w=>w[0]),wordIds:WORDS.map(w=>w[1]),resizeStage,setAfterRender:fn=>{onAfterRender=fn},setOnResize:fn=>{onResize=fn}});
 }
 </script></body></html>

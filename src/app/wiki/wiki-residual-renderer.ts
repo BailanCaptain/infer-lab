@@ -163,7 +163,8 @@ export function mountResidualScene(host: HTMLDivElement, step: number, signal: A
   };
   const link = (color: string, opacity = 0.6, dashed = false) => {
     const geometry = new T.BufferGeometry();
-    geometry.setAttribute("position", new T.Float32BufferAttribute(new Float32Array(15), 3));
+    let maxPts = 5;
+    geometry.setAttribute("position", new T.Float32BufferAttribute(new Float32Array(maxPts * 3), 3));
     geometries.push(geometry);
     const material = dashed
       ? new T.LineDashedMaterial({ color, transparent: true, opacity, dashSize: 0.12, gapSize: 0.1 })
@@ -172,24 +173,34 @@ export function mountResidualScene(host: HTMLDivElement, step: number, signal: A
     const line = new T.Line(geometry, material);
     root.add(line);
     return (a: T.Vector3, b: T.Vector3, amount = opacity, bend = 0, via?: T.Vector3[]) => {
-      const points = geometry.getAttribute("position") as T.BufferAttribute;
-      points.setXYZ(0, a.x, a.y, a.z);
-      points.setXYZ(1, a.x + (b.x - a.x) * 0.34, a.y + (b.y - a.y) * 0.34 + bend, a.z + (b.z - a.z) * 0.34);
-      points.setXYZ(2, a.x + (b.x - a.x) * 0.66, a.y + (b.y - a.y) * 0.66 + bend, a.z + (b.z - a.z) * 0.66);
-      points.setXYZ(3, b.x, b.y, b.z);
-      points.setXYZ(4, b.x, b.y, b.z);
+      if (amount <= 0.01) {
+        line.visible = false;
+        return;
+      }
+      const needed = via ? via.length + 2 : 5;
+      let points = geometry.getAttribute("position") as T.BufferAttribute;
+      if (needed > maxPts) {
+        maxPts = needed;
+        points = new T.Float32BufferAttribute(new Float32Array(maxPts * 3), 3);
+        geometry.setAttribute("position", points);
+      }
       if (via) {
         const path = [a, ...via, b];
-        for (let i = 0; i < 5; i++) {
+        for (let i = 0; i < maxPts; i++) {
           const point = path[Math.min(i, path.length - 1)]!;
           points.setXYZ(i, point.x, point.y, point.z);
         }
+      } else {
+        points.setXYZ(0, a.x, a.y, a.z);
+        points.setXYZ(1, a.x + (b.x - a.x) * 0.34, a.y + (b.y - a.y) * 0.34 + bend, a.z + (b.z - a.z) * 0.34);
+        points.setXYZ(2, a.x + (b.x - a.x) * 0.66, a.y + (b.y - a.y) * 0.66 + bend, a.z + (b.z - a.z) * 0.66);
+        for (let i = 3; i < maxPts; i++) points.setXYZ(i, b.x, b.y, b.z);
       }
       points.needsUpdate = true;
       geometry.computeBoundingSphere();
       if (dashed) line.computeLineDistances();
       material.opacity = amount;
-      line.visible = amount > 0.01;
+      line.visible = true;
     };
   };
   const port = (item: Vector, side: number) => {
@@ -697,8 +708,8 @@ export function mountResidualScene(host: HTMLDivElement, step: number, signal: A
     render();
   };
   const resize = () => {
-    width = stage.clientWidth;
-    height = stage.clientHeight;
+    width = Math.max(1, stage.clientWidth);
+    height = Math.max(1, stage.clientHeight);
     renderer.setSize(width, height);
     const half = Math.max(6.65, (7.55 * height) / width);
     camera.left = (-half * width) / height;

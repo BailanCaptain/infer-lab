@@ -880,11 +880,11 @@ export async function mountWikiModel(
         dot = t.phase === 0 || t.phase === 3;
       const stacked = width < 900;
       host.dataset.layout = stacked ? "stack" : "wide";
-      structure.mesh.position.set(stacked ? 0 : -7.6, stacked ? 9 : 0.65, 0);
+      structure.mesh.position.set(stacked ? 0 : -7.6, stacked ? 10.2 : 0.65, 0);
       structure.mesh.scale.setScalar(stacked ? 1 : 1.04);
       structure.mesh.rotation.y = 0;
       views.forEach((g, i) => {
-        g.mesh.position.set(stacked ? 0 : 5.4, stacked ? -15 : 0, 0);
+        g.mesh.position.set(stacked ? 0 : 5.4, stacked ? -16.2 : 0, 0);
         g.mesh.rotation.y = 0.12;
         const visible = dot ? i === (t.phase === 3 ? 1 : 0) : i === 2;
         g.mesh.visible = visible;
@@ -1239,7 +1239,7 @@ export async function mountWikiModel(
         step === 1
           ? Math.max(5.8, 6.6 / aspect)
           : width < 900
-            ? Math.max(23, 6.6 / aspect)
+            ? Math.max(24.4, 6.6 / aspect)
             : Math.max(10.8, 11.7 / aspect);
     camera.left = -half * aspect;
     camera.right = half * aspect;

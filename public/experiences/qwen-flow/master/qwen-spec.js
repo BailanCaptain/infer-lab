@@ -199,7 +199,7 @@ export const QWEN_SEGMENTS = [
     camera: 'kv',
     flow8b: ["K'/V [6, 8, 128]", 'KV Cache [6, 2, 8, 128]', '4 KiB/tok/层 · 144 KiB/tok'],
     flow30b: ["K'/V [6, 4, 128]", 'KV Cache [6, 2, 4, 128]', '2 KiB/tok/层 · 96 KiB/tok'],
-    formula: (m) => `2 × ${m.numKvHeads} × 128 × 2B = ${m.kvBytesPerTokenLayer} B/层 → ${m.numLayers} 层 ${m.kvKiBPerTokenTotal} KiB/tok`,
+    formula: (m) => `2 × ${m.numKvHeads} × 128 × 2B = ${m.kvBytesPerTokenLayer} B/tok/层 → ${m.numLayers} 层 ${m.kvKiBPerTokenTotal} KiB/tok`,
     summary: '将 RoPE 后的 K′ 与 V 写入本层 KV Cache；8B 每 token 占 144 KiB，30B-A3B 仅 96 KiB。',
     beats: [
       { text: '将当前序列的 K′ 与 V 落入本层 KV Cache 槽位', dur: 2.0 },

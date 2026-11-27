@@ -219,9 +219,9 @@
     },
     {
       "path": "glm-flow/master/chapter.html",
-      "bytes": 24841,
+      "bytes": 26315,
       "sourceSha256": "ee4c1454f71a7f2ec06e82687295dc2a51766780ae7c9bd49dc7f2baa5b2e5b5",
-      "sha256": "2b1d7c766044e1af30f3b70a7a45468c4f7509cd739ddca47cca08677b728190"
+      "sha256": "286cedc033c6c0c34a2fd6fbfcd92aacf7bfde70ad1eaa9677afa1c7d8b2e9fe"
     },
     {
       "path": "glm-flow/master/demo-data.js",
@@ -309,9 +309,9 @@
     },
     {
       "path": "glm-flow/master/flow.html",
-      "bytes": 17201,
+      "bytes": 18535,
       "sourceSha256": "971ff9e5ef5c43a4386fedc0b9ac73ec528bbc09eb1c0aaa11c2311452bcf450",
-      "sha256": "20293e8f85d7fdac1330d36dbae45f534e24a087311df3e872909667551a1407"
+      "sha256": "73f10e52e00777bb238cb2079e8aa18c1adc9f33511a19001e2f4b2d5c974600"
     },
     {
       "path": "glm-flow/master/lesson-data.js",
@@ -339,15 +339,15 @@
     },
     {
       "path": "glm-flow/master/model.html",
-      "bytes": 28855,
+      "bytes": 30244,
       "sourceSha256": "0a7ab9882869c3aa767f8199babf08505cfa79c0b886a90b56b34ce77b34b7ce",
-      "sha256": "d6e759803a229df3ae55a7542bfaaa7ea83a0456ee294da2cb3591b271646788"
+      "sha256": "4eda0b4878e4343765739eeb8f38ffb5a61c8752cf645f6daaa62f4eb5598b5a"
     },
     {
       "path": "glm-flow/master/play.js",
-      "bytes": 200289,
+      "bytes": 202884,
       "sourceSha256": "a40be50fdc984e7289820e82fc63750db8baa451365da63ac112760d2f31de9e",
-      "sha256": "a0d456cb1c85962bc29f3b1975a1ae5140a116e483fb5999f91a682c8685a7b5"
+      "sha256": "0264c50fb5863f32a7b99cdf72c7077216c6dce79f15c1a437ac86752344960f"
     },
     {
       "path": "glm-flow/master/segments-rest.js",
@@ -375,9 +375,9 @@
     },
     {
       "path": "glm-flow/master/truth-view.js",
-      "bytes": 10311,
+      "bytes": 10906,
       "sourceSha256": "f8c24fa671a79be01b21f52130f4b6ff5a6d511615beae042f048e3d18f8f070",
-      "sha256": "4793b793aebac13676453385b41d4ce935ba2eef94560694be5382913d7bbd27"
+      "sha256": "90b5be801b2679280f5bc1a8c51cd2018c6795bfdddab4042646db5af78569e5"
     },
     {
       "path": "glm-flow/reference/official-config.json",
@@ -387,33 +387,33 @@
     },
     {
       "path": "qwen-flow/master/index.html",
-      "bytes": 22808,
-      "sourceSha256": "a6d814141bd1b2ea3caf2ea38c5cb47cd7734c47b810e89ca3ac59b17ed98e9e",
-      "sha256": "a6d814141bd1b2ea3caf2ea38c5cb47cd7734c47b810e89ca3ac59b17ed98e9e"
+      "bytes": 24435,
+      "sourceSha256": "115a9b608c0d38566f357dbe9392377680cba580e4d8d921d101f59eed641d65",
+      "sha256": "115a9b608c0d38566f357dbe9392377680cba580e4d8d921d101f59eed641d65"
     },
     {
       "path": "qwen-flow/master/qwen-arch.js",
-      "bytes": 11243,
-      "sourceSha256": "eb78a157558327a26512412b295cd9366923429ce1d57b7558265bedb59ec36b",
-      "sha256": "eb78a157558327a26512412b295cd9366923429ce1d57b7558265bedb59ec36b"
+      "bytes": 11870,
+      "sourceSha256": "1aeca9169765521f55a80a5486522bac3b3fa06392448de8cd162cb9f951f5c1",
+      "sha256": "1aeca9169765521f55a80a5486522bac3b3fa06392448de8cd162cb9f951f5c1"
     },
     {
       "path": "qwen-flow/master/qwen-layout.js",
-      "bytes": 23534,
-      "sourceSha256": "f0c7ea2790250c5a9c658d04addbffb990c28c2c85d2e604fe7a33e6063d069d",
-      "sha256": "f0c7ea2790250c5a9c658d04addbffb990c28c2c85d2e604fe7a33e6063d069d"
+      "bytes": 24336,
+      "sourceSha256": "e6d636c49890a24c4295a11a6928a8d7bd5b98128abf5874d7c742e2385fdeee",
+      "sha256": "e6d636c49890a24c4295a11a6928a8d7bd5b98128abf5874d7c742e2385fdeee"
     },
     {
       "path": "qwen-flow/master/qwen-spec.js",
-      "bytes": 16233,
-      "sourceSha256": "e4808aa0a7ba9ce0008045fcd098dacd3ba1255259b7dd2fdcb6c2f1988a9b8b",
-      "sha256": "e4808aa0a7ba9ce0008045fcd098dacd3ba1255259b7dd2fdcb6c2f1988a9b8b"
+      "bytes": 16237,
+      "sourceSha256": "d9c558679158f1dbeda294d8435ddd27fa88054f19e4a937826bc946144450c8",
+      "sha256": "d9c558679158f1dbeda294d8435ddd27fa88054f19e4a937826bc946144450c8"
     },
     {
       "path": "qwen-flow/master/qwen-stage.js",
-      "bytes": 17254,
-      "sourceSha256": "497643ed5c90da917c0fe1577563b31f46fefd2bb5487bfe7d37ced46435f144",
-      "sha256": "497643ed5c90da917c0fe1577563b31f46fefd2bb5487bfe7d37ced46435f144"
+      "bytes": 20020,
+      "sourceSha256": "1821f615d9cf936a283bd1d81e467f33782ad165794a34ac2ee4343b2ba7fd86",
+      "sha256": "1821f615d9cf936a283bd1d81e467f33782ad165794a34ac2ee4343b2ba7fd86"
     },
     {
       "path": "vendor/build/three.core.js",

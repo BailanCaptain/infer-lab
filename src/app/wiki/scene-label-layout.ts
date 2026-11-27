@@ -30,8 +30,14 @@ export function placeSceneLabel(wanted: LabelRect, occupied: LabelRect[], bounds
   const gap = 6;
   const clamp = (x: number, y: number): LabelRect => ({
     ...wanted,
-    x: Math.max(bounds.x, Math.min(x, bounds.x + bounds.width - wanted.width)),
-    y: Math.max(bounds.y, Math.min(y, bounds.y + bounds.height - wanted.height)),
+    x:
+      bounds.width >= wanted.width
+        ? Math.max(bounds.x, Math.min(x, bounds.x + bounds.width - wanted.width))
+        : bounds.x + (bounds.width - wanted.width) / 2,
+    y:
+      bounds.height >= wanted.height
+        ? Math.max(bounds.y, Math.min(y, bounds.y + bounds.height - wanted.height))
+        : bounds.y + (bounds.height - wanted.height) / 2,
   });
   const clear = (a: LabelRect) =>
     occupied.every(
@@ -76,6 +82,14 @@ export function placeSceneLabel(wanted: LabelRect, occupied: LabelRect[], bounds
       const candidate = clamp(origin.x + dx! * radius, origin.y + dy! * radius);
       if (clear(candidate)) return candidate;
     }
+  }
+  if (occupied.length > 0) {
+    const lowest = Math.max(...occupied.map((r) => r.y + r.height));
+    const highest = Math.min(...occupied.map((r) => r.y));
+    const below = clamp(origin.x, lowest + gap);
+    if (clear(below)) return below;
+    const above = clamp(origin.x, highest - wanted.height - gap);
+    if (clear(above)) return above;
   }
   return origin;
 }

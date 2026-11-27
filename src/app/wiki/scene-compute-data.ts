@@ -48,11 +48,16 @@ const round = (n: number) => Number(n.toFixed(2));
 const project = (x: number[], w: number[][]) =>
   w[0]!.map((_, j) => round(x.reduce((sum, n, k) => sum + n * w[k]![j]!, 0)));
 // The spatial example has complete 4 → 6 → 4 tensors; the article also retains its smaller hand calculation.
+export const clampSwigluGate = (g: number) => Math.min(g, 10);
+export const clampSwigluUp = (u: number) => Math.max(-10, Math.min(10, u));
 const ffnInput = [0.85, 1.13, 0.5, -0.75];
 const ffnGate = project(ffnInput, GATE_WEIGHT);
 const ffnUp = project(ffnInput, UP_WEIGHT);
-const ffnSilu = ffnGate.map((g) => round(g * Number((1 / (1 + Math.exp(-g))).toFixed(3))));
-const ffnProduct = ffnSilu.map((s, j) => round(s * ffnUp[j]!));
+const ffnSilu = ffnGate.map((rawG) => {
+  const g = clampSwigluGate(rawG);
+  return round(g * Number((1 / (1 + Math.exp(-g))).toFixed(3)));
+});
+const ffnProduct = ffnSilu.map((s, j) => round(s * clampSwigluUp(ffnUp[j]!)));
 const ffnDown = [
   [1, 0, 1, -1],
   [1, 1, 0, 1],

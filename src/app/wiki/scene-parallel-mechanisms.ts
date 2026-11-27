@@ -164,7 +164,7 @@ export function mechanismFrame(kind: number, progress: number) {
       phase,
       local,
       setup,
-      reveal: span(raw / PP_SETUP, 0, 0.18),
+      reveal: 0.72 + 0.28 * span(raw / PP_SETUP, 0, 0.26),
       split: span(raw / PP_SETUP, 0.26, 0.72),
       stage,
       receive: span(local, 0, 0.25),
@@ -179,7 +179,7 @@ export function mechanismFrame(kind: number, progress: number) {
     phase,
     local,
     setup: false,
-    reveal: phase === 0 ? span(local, 0, 0.22) : 1,
+    reveal: phase === 0 ? 0.72 + 0.28 * span(local, 0, 0.26) : 1,
     split: phase === 0 ? span(local, kind === 1 ? 0.65 : 0.25, 0.9) : 1,
     stage: 0,
     receive: 0,
@@ -248,8 +248,9 @@ export function pcpMotion(progress: number) {
   const { phase, local } = f;
   return {
     ...f,
-    // Like DP's prelude: rows fade in one after another, then the cut runs until the hand-off to the cards.
-    rows: Array.from({ length: 8 }, (_, q) => (phase > 0 ? 1 : span(f.reveal, q * 0.1, q * 0.1 + 0.3))),
+    rows: Array.from({ length: 8 }, (_, r) =>
+      phase > 0 ? 1 : 0.72 + 0.28 * span(local, r * 0.024, 0.08 + r * 0.026),
+    ),
     split: phase > 0 ? 1 : span(local, 0.25, 1),
     assign: phase === 0 ? 0 : phase === 1 ? span(local, 0.03, 0.48) : 1,
     localKV: phase < 1 ? 0 : phase === 1 ? span(local, 0.49, 0.65) : 1,
@@ -508,7 +509,11 @@ export function mechanismCue(kind: number, p: number) {
           : rowTime < 0.85
             ? `同一行的四个通道，分别相加`
             : `把“${SP_TOKENS[r]}”的完整结果写回卡${owner}`;
-      detail = `[${SP_PARTIALS[owner]![r]!.join(", ")}] + [${SP_PARTIALS[1 - owner]![r]!.join(", ")}] = [${SP_SUM[r]!.join(", ")}]。SP 切的是行：4行×4列变为每卡2行×4列，列数仍是4；一行的通道必须完整留在一起。`;
+      detail = `${
+        rowTime >= 0.62
+          ? `[${SP_PARTIALS[owner]![r]!.join(", ")}] + [${SP_PARTIALS[1 - owner]![r]!.join(", ")}] = [${SP_SUM[r]!.join(", ")}]。`
+          : `[${SP_PARTIALS[owner]![r]!.join(", ")}] + [${SP_PARTIALS[1 - owner]![r]!.join(", ")}] = …（待两份贡献就位相加）。`
+      }SP 切的是行：4行×4列变为每卡2行×4列，列数仍是4；一行的通道必须完整留在一起。`;
     } else if (f.phase === 2) {
       const norm = spNormalization(p);
       title =
@@ -517,10 +522,11 @@ export function mechanismCue(kind: number, p: number) {
           : norm.divided < 1
             ? "四个通道，除以这一行的同一个均方根"
             : "归一化结果写回本卡的同名行";
+      const normReady = norm.divided === 1;
       detail = `${norm.rows
         .map(
           (r, g) =>
-            `卡${g}“${SP_TOKENS[r]}”：RMS = √((${SP_SUM[r]!.map((x) => `${x}²`).join("+")})/4) = ${SP_RMS[r]}；[${SP_SUM[r]!.join(", ")}] ÷ ${SP_RMS[r]} = [${SP_NORMALIZED[r]!.join(", ")}]。`,
+            `卡${g}“${SP_TOKENS[r]}”：RMS = √((${SP_SUM[r]!.map((x) => `${x}²`).join("+")})/4) = ${SP_RMS[r]}；[${SP_SUM[r]!.join(", ")}] ÷ ${SP_RMS[r]} ${normReady || norm.written[r]! > 0 ? `= [${SP_NORMALIZED[r]!.join(", ")}]` : "= …"}。`,
         )
         .join(" ")}归一化只改变数值，不改变列数；每卡仍是2行×4通道。`;
     } else if (f.phase === 3) {
@@ -767,12 +773,17 @@ export function mechanismTeaching(kind: number, p: number): TeachingFrame {
   let equation = text[1]!;
   if (kind === 1 && f.phase === 1) {
     const row = Math.min(3, Math.floor(f.local * 4)),
-      owner = Math.floor(row / 2);
-    equation = `${SP_TOKENS[row]} · t${row}：[${SP_PARTIALS[owner]![row]}] + [${SP_PARTIALS[1 - owner]![row]}]\n= [${SP_SUM[row]}] → 卡${owner}`;
+      owner = Math.floor(row / 2),
+      ready = f.local * 4 - row >= 0.62;
+    equation = `${SP_TOKENS[row]} · t${row}：[${SP_PARTIALS[owner]![row]}] + [${SP_PARTIALS[1 - owner]![row]}]\n${ready ? `= [${SP_SUM[row]}] → 卡${owner}` : `= …（待相加 → 卡${owner}）`}`;
   }
   if (kind === 1 && f.phase === 2) {
-    equation = spNormalization(p)
-      .rows.map((r) => `t${r}：[${SP_SUM[r]}] ÷ ${SP_RMS[r]}\n= [${SP_NORMALIZED[r]}]`)
+    const norm = spNormalization(p);
+    equation = norm.rows
+      .map(
+        (r) =>
+          `t${r}：[${SP_SUM[r]}] ÷ ${SP_RMS[r]}\n${norm.divided === 1 || norm.written[r]! > 0 ? `= [${SP_NORMALIZED[r]}]` : "= …（正在求 RMS 并相除）"}`,
+      )
       .join("\n");
   }
   if (kind === 2 && f.phase === 2) {

@@ -100,14 +100,20 @@ export function InferenceReadout({
               <p>编号是历史位置。偶数行各占 1/16，奇数行各占 3/16。</p>
               {f.phase === 3 && (
                 <>
-                  <strong>当前加入位置 {row} 的四通道贡献</strong>
-                  <p className="wiki-inference-vector">
-                    [
-                    {ATTENTION.values[row]!.map((x) =>
-                      numberText((x * ATTENTION.mass[row]!) / ATTENTION_TOTAL),
-                    ).join(", ")}
-                    ]
-                  </p>
+                  <strong>
+                    {f.local * 8 - row >= 0.2
+                      ? `当前加入位置 ${row} 的四通道贡献`
+                      : `正在读取位置 ${row} 的 V 与本行占比`}
+                  </strong>
+                  {f.local * 8 - row >= 0.2 && (
+                    <p className="wiki-inference-vector">
+                      [
+                      {ATTENTION.values[row]!.map((x) =>
+                        numberText((x * ATTENTION.mass[row]!) / ATTENTION_TOTAL),
+                      ).join(", ")}
+                      ]
+                    </p>
+                  )}
                   {row === 7 && f.local * 8 - row >= 0.78 && (
                     <p className="wiki-inference-vector">
                       完整八行结果：[{ATTENTION_OUTPUT.map(numberText).join(", ")}]

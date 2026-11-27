@@ -61,7 +61,7 @@ export function tpMotion(progress: number) {
   return {
     phase,
     local,
-    reveal: phase > 0 ? 1 : span(local, 0, 0.16),
+    reveal: phase > 0 ? 1 : 0.72 + 0.28 * span(local, 0, 0.22),
     split: phase > 0 ? 1 : span(local, 0.22, 0.48),
     land: phase > 0 ? 1 : span(local, 0.54, 0.92),
     expand: phase < 1 ? 0 : phase > 1 ? 1 : span(local, 0, 0.16),
@@ -113,7 +113,7 @@ export function dpMotion(progress: number) {
   return {
     phase,
     local,
-    reveal: prelude(0, 0.15),
+    reveal: 0.72 + 0.28 * prelude(0, 0.17),
     copy: prelude(0.17, 0.35),
     cut: prelude(0.37, 0.55),
     land: prelude(0.57, 0.95),
@@ -187,8 +187,8 @@ export function epMotion(progress: number) {
   return {
     phase,
     local,
-    // Phase 0: 288 routed experts unfold -> slice into 16 × 18 -> fly and land permanently on Cards 0–15.
-    reveal: prelude(0, 0.18),
+    // Phase 0: 288 routed experts already visible at t=0 -> settle -> slice into 16 × 18 -> fly and land permanently on Cards 0–15.
+    reveal: 0.72 + 0.28 * prelude(0, 0.2),
     cut: prelude(0.2, 0.5),
     land: prelude(0.52, 0.96),
     // Phase 1: every TP card first computes [4,288] FP32 router logits, then MC2 prepare pads (4 valid + 4 pad)
@@ -314,7 +314,9 @@ export function strategyCue(kind: number, progress: number) {
         m.expand < 1
           ? "四张卡互不等待，同时计算；下方放大卡0 的这一份，其余三卡在上方同步写出自己的部分和。"
           : `“好”行：${p00[0]}×W₀ + ${p00[1]}×W₁ = ${vec(TP_PARTIALS[0]![3]!)}，其中 W₀ = ${vec(w0[0]!)}、W₁ = ${vec(w0[1]!)}。每格只加了本卡的 2 个通道，还缺另外 6 个。`,
-        `左上格：${TP_PARTIALS.map((p) => p[0]![0]).join(" + ")} = ${TP_SUM[0]![0]}。四份形状相同，按同行同列相加；不同 token 的行不会混在一起。`,
+        m.sum > 0.15
+          ? `左上格：${TP_PARTIALS.map((p) => p[0]![0]).join(" + ")} = ${TP_SUM[0]![0]}。四份形状相同，按同行同列相加；不同 token 的行不会混在一起。`
+          : `左上格待相加：${TP_PARTIALS.map((p) => p[0]![0]).join(" + ")} = …。四份部分和先就位对齐，再逐格相加。`,
         "All-Reduce 的结果是：每张卡都拿到同一份完整 Y，下一步（残差、下一层）各卡都从完整 hidden 出发。图中把求和与分发拆成两段；实际通信算法可交错进行。",
       ][phase]!,
     };
@@ -374,7 +376,7 @@ export function strategyCue(kind: number, progress: number) {
             : m.route[1]! < 1
               ? "前端已预记 DP1 = 4，正在把 B 整条送往 DP1；A 仍然留在 DP0。"
               : "B 已到达 DP1 等待队列。选组看的是到达时的负载分数，不是轮流，也不是按用户绑定。",
-        "DP0 持有 A 的调度队列与 KV cache，DP1 持有 B；注意力和稠密层在本机 8 卡跑 TP8，但到了 MoE 层，两组的 token 仍会临时跨机去对方机器访问另外 144 位路由专家（见 EP），算完返回原组。",
+        "DP0 持有 A 的调度队列与 KV cache，DP1 持有 B；注意力和稠密层在本机 8 卡跑 TP8，到了 MoE 层跨机成对对齐 {0,8}..{7,15} 宽度 max(4, 4) = 4 ≤ 128，走 MC2 dispatch/combine 临时访问对侧 144 位专家（>128 时切换 AllGather 路径），算完返回原组。",
         m.deliver < 1
           ? "prefill 结束时，最后一行的输出决定下一个 token：A 得到“好的”，B 得到“缓存”（示意）。"
           : "回复经前端回到各自的用户。请求状态与 KV cache 留在原组，后续每一步生成仍由这一组完成。",
@@ -458,19 +460,23 @@ export function strategyCue(kind: number, progress: number) {
 export function strategyTeaching(kind: number, progress: number): TeachingFrame {
   const { phase } = strategyFrame(kind, progress);
   const cue = strategyCue(kind, progress);
-  if (kind === TP_KIND)
+  if (kind === TP_KIND) {
+    const m = tpMotion(progress);
     return {
       title: cue.title,
       equation: [
         "X [4,8] → 每卡 [4,2]\nW [8,4] → 每卡 [2,4]",
         "Pg = Xg [4,2] × Wg [2,4] = [4,4]",
-        `Y = P₀ + P₁ + P₂ + P₃\n左上格 = ${TP_PARTIALS.map((p) => p[0]![0]).join(" + ")} = ${TP_SUM[0]![0]}`,
+        m.sum > 0.15
+          ? `Y = P₀ + P₁ + P₂ + P₃\n左上格 = ${TP_PARTIALS.map((p) => p[0]![0]).join(" + ")} = ${TP_SUM[0]![0]}`
+          : `Y = P₀ + P₁ + P₂ + P₃\n左上格 = ${TP_PARTIALS.map((p) => p[0]![0]).join(" + ")} = …（待汇齐相加）`,
         "每卡 Y [4,4] · 权重片不动",
       ][phase]!,
       detail:
         "这是 TP 中按输入通道切的 row parallel：前一步 column parallel 已让每卡只算出自己那几列，正好接上这里的同号权重行。每卡结果形状完整、数值只是部分和；一次 All-Reduce 后各卡得到同一份 Y。",
       tensors: [],
     };
+  }
   if (kind === DP_KIND) {
     const m = dpMotion(progress);
     return {

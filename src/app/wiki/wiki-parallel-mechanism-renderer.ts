@@ -1047,8 +1047,7 @@ export async function mountParallelMechanism(
       const norm = spNormalization(p);
       const introducing = phase === 0 && f.local < 0.4;
       const unfold = phase === 0 ? span(f.local, 0.4, 0.62) : 1;
-      // The whole sequence writes in row by row, as PP's input matrix does, so the intro is never a still frame.
-      const intro = phase === 0 ? span(f.local, 0, 0.34) : 1;
+      const intro = 1;
       sequence.forEach((t, r) => {
         t.group.visible = introducing;
         t.cells.forEach((cell, c) => {

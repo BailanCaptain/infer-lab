@@ -121,7 +121,7 @@ export function mountQwenStage({ host, mode = 'model', variant: rawVariant = '8b
   const labelEntries = [];
   for (const b of data.blocks) {
     if (b.id.startsWith('layer_stack_') || !DETAIL_IDS.has(b.id)) continue;
-    const isRight = b.group === 'stack' || b.group === 'output' || RIGHT_IDS.has(b.id);
+    const isRight = (b.group === 'stack' || b.group === 'output' || RIGHT_IDS.has(b.id)) && b.id !== 'W_lm_head';
     const p = view.V(isRight ? b.x1 + 3.5 : b.x0 - 3.5, (b.y0 + b.y1) / 2, 0.5);
     const el = view.label(`<b>${b.label}</b> <i>${b.shapeText}</i>`, p, isRight ? 'r' : 'rr', true);
     labelEntries.push({ id: b.id, group: b.group, major: MAJOR_IDS.has(b.id), el });
@@ -161,6 +161,25 @@ export function mountQwenStage({ host, mode = 'model', variant: rawVariant = '8b
   let activeCamKey = 'whole';
   let lastSegN = -1;
   let lastBeatIdx = -1;
+  let activeFocusBox = null;
+
+  function scheduleFrame() {
+    if (disposed || rafId || document.hidden) return;
+    rafId = requestAnimationFrame(frame);
+  }
+
+  function writeGroupsFor(seg) {
+    if (seg.n === 4) return [['Q'], ['K', 'V']];
+    if (seg.n === 5) return [['Q_norm'], ['K_norm']];
+    if (seg.n === 6) return [['Q_rope'], ['K_rope']];
+    if (seg.n === 10) return [['attn_out'], ['residual_mid']];
+    if (seg.n === 12) {
+      return variant === '30b-a3b'
+        ? [['router_logits', 'topk_idx', 'topk_prob'], ['moe_gu', 'moe_h', 'ffn_out']]
+        : [['gate_ffn', 'up_ffn'], ['h_ffn', 'ffn_out']];
+    }
+    return null;
+  }
 
   function syncLabelVisibility(keepSet = null) {
     const majorOnly = lastSegN < 0 && activeCamKey === 'whole';
@@ -174,6 +193,7 @@ export function mountQwenStage({ host, mode = 'model', variant: rawVariant = '8b
   function fitBox(box, zoom = 0.94) {
     view.fit(box, DEFAULT_DIR, 0.9, [0, 0], false, zoom);
     dirty = true;
+    scheduleFrame();
   }
   function setCamPreset(key) {
     activeCamKey = key === 'reset' ? 'whole' : key;
@@ -188,9 +208,11 @@ export function mountQwenStage({ host, mode = 'model', variant: rawVariant = '8b
   function showWhole() {
     lastSegN = -1;
     lastBeatIdx = -1;
+    activeFocusBox = null;
     for (const b of data.blocks) {
       look.dimOne(b.id, 0);
       look.setRecv(b.id, 0);
+      look.grow(b.id, null, 1, 0);
     }
     arrowBatch.syncDim(() => true, PAGE_COL, 0);
     dotcard.hidden = true;
@@ -201,6 +223,7 @@ export function mountQwenStage({ host, mode = 'model', variant: rawVariant = '8b
     setCamPreset('whole');
     syncLabelVisibility(null);
     dirty = true;
+    scheduleFrame();
   }
 
   function focusSegment(seg, beatIdx = 0, beatFrac = 1) {
@@ -209,24 +232,67 @@ export function mountQwenStage({ host, mode = 'model', variant: rawVariant = '8b
     const beatChanged = segChanged || beatIdx !== lastBeatIdx;
     lastSegN = seg.n;
     lastBeatIdx = beatIdx;
+    host.classList.add('inseg');
 
     const keep = new Set(seg.focusIds);
     const writes = new Set(seg.writeIds || []);
     if (keep.has('topk_prob')) keep.add('topk_idx');
     if (writes.has('topk_prob')) writes.add('topk_idx');
-    if (keep.has('layer_stack')) for (const sid of data.stackIds) keep.add(sid);
+    if (keep.has('layer_stack')) {
+      for (const sid of data.stackIds) {
+        keep.add(sid);
+        if (writes.has('layer_stack')) writes.add(sid);
+      }
+    }
     syncLabelVisibility(keep);
+    const groups = writeGroupsFor(seg);
+    const nBeats = Math.max(1, seg.beats.length);
     for (const b of data.blocks) {
       const hit = keep.has(b.id);
       look.dimOne(b.id, hit ? 0 : 0.78);
-      look.setRecv(b.id, writes.has(b.id) && beatFrac < 0.85 ? 1 : 0);
+      if (!writes.has(b.id)) {
+        look.setRecv(b.id, 0);
+        look.grow(b.id, null, 1, 0);
+        continue;
+      }
+      if (groups) {
+        const gi = groups.findIndex((g) => g.includes(b.id));
+        if (gi >= 0 && gi < beatIdx) {
+          look.setRecv(b.id, 0);
+          look.grow(b.id, null, 1, 0);
+        } else if (gi > beatIdx) {
+          look.setRecv(b.id, 0);
+          look.grow(b.id, 0, 0, 0);
+        } else if (beatFrac < 0.2) {
+          look.setRecv(b.id, 1);
+          look.grow(b.id, 0, 0, 0);
+        } else if (beatFrac < 0.88) {
+          look.setRecv(b.id, 1);
+          look.grow(b.id, 0, (beatFrac - 0.2) / 0.68, 0);
+        } else {
+          look.setRecv(b.id, 0);
+          look.grow(b.id, null, 1, 0);
+        }
+      } else {
+        const totalProg = (beatIdx + Math.max(0, Math.min(1, beatFrac))) / nBeats;
+        if (totalProg < 0.16) {
+          look.setRecv(b.id, 1);
+          look.grow(b.id, 0, 0, 0);
+        } else if (totalProg < 0.9) {
+          look.setRecv(b.id, 1);
+          look.grow(b.id, 0, (totalProg - 0.16) / 0.74, 0);
+        } else {
+          look.setRecv(b.id, 0);
+          look.grow(b.id, null, 1, 0);
+        }
+      }
     }
     arrowBatch.syncDim((it) => keep.has(it.from) || keep.has(it.to), PAGE_COL, 0.82);
 
     if (segChanged) {
       const activeBlocks = data.blocks.filter((b) => keep.has(b.id));
       if (activeBlocks.length > 0) {
-        const box = {
+        activeFocusBox = {
           x0: Math.min(...activeBlocks.map((b) => b.x0)) - 12,
           x1: Math.max(...activeBlocks.map((b) => b.x1)) + 12,
           y0: Math.min(...activeBlocks.map((b) => b.y0)) - 10,
@@ -234,7 +300,7 @@ export function mountQwenStage({ host, mode = 'model', variant: rawVariant = '8b
           z0: Math.min(...activeBlocks.map((b) => b.z0)) - 4,
           z1: 2,
         };
-        fitBox(box, 0.84);
+        fitBox(activeFocusBox, 0.84);
       }
     }
 
@@ -259,6 +325,7 @@ export function mountQwenStage({ host, mode = 'model', variant: rawVariant = '8b
       el.classList.toggle('active', seg.n <= 2 ? idx <= tokIdx : idx === tokIdx);
     });
     dirty = true;
+    scheduleFrame();
   }
 
   viewsEl.addEventListener('click', (ev) => {
@@ -270,7 +337,12 @@ export function mountQwenStage({ host, mode = 'model', variant: rawVariant = '8b
       setCamPreset(btn.dataset.cam);
     }
   });
-  controls.addEventListener('change', () => { dirty = true; });
+  controls.addEventListener('change', () => { dirty = true; scheduleFrame(); });
+  const onVisChange = () => {
+    if (document.hidden && rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+    else if (!document.hidden) { dirty = true; scheduleFrame(); }
+  };
+  document.addEventListener('visibilitychange', onVisChange);
 
   const ro = new ResizeObserver(() => {
     const r = host.getBoundingClientRect();
@@ -283,15 +355,18 @@ export function mountQwenStage({ host, mode = 'model', variant: rawVariant = '8b
     renderer.setSize(W, H, false);
     look.setResolution(dpr, H);
     view.resize(W, H);
-    fitBox(data.groupBoxes[activeCamKey] || data.bounds, activeCamKey === 'whole' ? 0.94 : 0.88);
+    if (lastSegN > 0 && activeFocusBox) fitBox(activeFocusBox, 0.84);
+    else fitBox(data.groupBoxes[activeCamKey] || data.bounds, activeCamKey === 'whole' ? 0.94 : 0.88);
     dirty = true;
+    scheduleFrame();
   });
   ro.observe(host);
 
   function resolveLabelOverlaps() {
     for (let i = 0; i < labelEntries.length; i++) labelEntries[i].el.style.top = '0px';
     const hr = host.getBoundingClientRect();
-    const maxY = (legendEl ? legendEl.getBoundingClientRect().top : hr.bottom) - hr.top - 4;
+    const legendVis = legendEl && legendEl.offsetHeight > 0 && getComputedStyle(legendEl).display !== 'none';
+    const maxY = (legendVis ? legendEl.getBoundingClientRect().top : hr.bottom) - hr.top - 4;
     const items = [];
     for (let i = 0; i < labelEntries.length; i++) {
       const el = labelEntries[i].el;
@@ -327,8 +402,8 @@ export function mountQwenStage({ host, mode = 'model', variant: rawVariant = '8b
     for (let i = 1; i < items.length; i++) {
       const cur = items[i];
       for (let j = 0; j < i; j++) {
-        const prev = items[j];
-        if (cur.left < prev.right + 4 && prev.left < cur.right + 4) {
+        const prev = j >= 0 ? items[j] : null;
+        if (prev && cur.left < prev.right + 4 && prev.left < cur.right + 4) {
           const minTop = prev.top + Math.max(22, prev.h + 4);
           if (cur.top < minTop) {
             const shift = minTop - cur.top;
@@ -340,7 +415,7 @@ export function mountQwenStage({ host, mode = 'model', variant: rawVariant = '8b
     }
     const uiRects = ['legend', 'dotcard', 'dotpill'].map((id) => document.getElementById(id))
       .concat([tokStrip])
-      .filter((u) => u && !u.hidden && u.style.display !== 'none')
+      .filter((u) => u && !u.hidden && u.offsetHeight > 0 && getComputedStyle(u).display !== 'none')
       .map((u) => {
         const r = u.getBoundingClientRect();
         return { left: r.left - hr.left, right: r.right - hr.left, top: r.top - hr.top, bottom: r.bottom - hr.top };
@@ -356,10 +431,10 @@ export function mountQwenStage({ host, mode = 'model', variant: rawVariant = '8b
   setCamPreset('whole');
 
   function frame() {
-    if (disposed) return;
-    rafId = requestAnimationFrame(frame);
-    if (document.hidden) return;
-    if (controls.update() || dirty) {
+    rafId = 0;
+    if (disposed || document.hidden) return;
+    const moved = controls.update();
+    if (moved || dirty) {
       renderer.render(scene, camera);
       view.place();
       view.hideUnderUI(['title', 'legend', 'views', 'dotcard', 'dotpill', 'webgl-lost']);
@@ -370,8 +445,9 @@ export function mountQwenStage({ host, mode = 'model', variant: rawVariant = '8b
         if (onFirstFrame) onFirstFrame();
       }
     }
+    if (moved || dirty) scheduleFrame();
   }
-  rafId = requestAnimationFrame(frame);
+  scheduleFrame();
 
   return {
     variant,
@@ -382,7 +458,8 @@ export function mountQwenStage({ host, mode = 'model', variant: rawVariant = '8b
     dispose() {
       if (disposed) return;
       disposed = true;
-      cancelAnimationFrame(rafId);
+      if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+      document.removeEventListener('visibilitychange', onVisChange);
       ro.disconnect();
       controls.dispose();
       const textures = new Set();

@@ -406,14 +406,16 @@ function pdScene(k: InferenceKit) {
     Array.from({ length: 2 }, (_, j) => kvRow(j)),
     Array.from({ length: 2 }, (_, j) => kvRow(j + 2)),
   ];
-  k.label("P · prefill 实例", V(-3.2, 6.75), "hardware");
-  k.label("D · decode 实例", V(3.2, 6.75), "hardware");
-  k.plane("源显存 · 传输期间保留", V(-4, -1.85, -0.35), V(6.3, 6.1, 0.16));
-  k.plane("目的显存 · 先分配再接收", V(4, -1.85, -0.35), V(6.3, 6.1, 0.16));
+  k.label("P · prefill 实例", V(-1.65, 6.75), "hardware");
+  k.label("D · decode 实例", V(5.35, 6.75), "hardware");
+  k.plane("源显存 · 传输期间保留", V(-4, -1.65, -0.35), V(6.3, 6.5, 0.16));
+  k.plane("目的显存 · 先分配再接收", V(4, -1.65, -0.35), V(6.3, 6.5, 0.16));
   const sources = [7, 12].map((b, i) =>
-    k.matrix(`P #${b}`, data[i]!, V(-4, i ? -3.2 : -0.5), INK.blue, 0.75, [`p${i * 2}`, `p${i * 2 + 1}`]),
+    k.matrix(`P #${b}`, data[i]!, V(-4, i ? -3.35 : -0.8), INK.blue, 0.75, [`p${i * 2}`, `p${i * 2 + 1}`]),
   );
-  const dests = [3, 5].map((b, i) => k.matrix(`D #${b}`, blank(2, 4), V(4, i ? -3.2 : -0.5), INK.blue, 0.75));
+  const dests = [3, 5].map((b, i) =>
+    k.matrix(`D #${b}`, blank(2, 4), V(4, i ? -3.35 : -0.8), INK.blue, 0.75),
+  );
   dests.forEach((m, i) => {
     for (let r = 0; r < 2; r++) {
       const label = k.label(`p${i * 2 + r}`, V(m.width / 2 + 0.18, (0.5 - r) * 0.75, 0.3), "row", m.group);
@@ -422,11 +424,11 @@ function pdScene(k: InferenceKit) {
   });
   const packets = data.map((d) => k.transfer(d, INK.blue, 0.75));
   const ack = k.transfer([["完成"]], INK.green, 0.85);
-  const sourceStatus = k.label("源块：保持占用", V(-4, -5.4), "status");
-  const destStatus = k.label("目的块：尚未分配", V(4, -5.4), "status");
+  const sourceStatus = k.label("源块：保持占用", V(-4, -5.55), "status");
+  const destStatus = k.label("目的块：尚未分配", V(4, -5.55), "status");
   const meaning = k.label("两边块号独立，内容按位置一一对应", V(0, -6.5), "equation");
-  k.ownership(0, V(-4, 1.8), "P 的源缓存");
-  k.ownership(1, V(4, 1.8), "D 的目的缓存");
+  k.ownership(0, V(-4, 1.95), "P 的源缓存");
+  k.ownership(1, V(4, 1.95), "D 的目的缓存");
   k.memory(0, sources);
   k.memory(1, dests);
   const deviceLink = k.hardwareTransfer();

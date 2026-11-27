@@ -1,31 +1,92 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 540" width="820" height="540" role="img" aria-label="A0 先选定设备、建立通信与执行环境，才进入 A1 请求入口；失败分支停在设备检查，图中是固定 GLM 执行侧的依赖顺序。">
-  <title>A0 先选定设备、建立通信与执行环境，才进入 A1 请求入口；失败分支停在设备检查，图中是固定 GLM 执行侧的依赖顺序。</title>
-  <defs><marker id="hardware-device-startup-ah-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--color-ink, #17211f)"/></marker></defs>
-  <path d="M265 105 L265 140" fill="none" stroke="var(--color-ink, #17211f)" stroke-width="1.4" marker-end="url(#hardware-device-startup-ah-ink)"/>
-  <path d="M495 172 L550 172" fill="none" stroke="var(--color-ink, #17211f)" stroke-width="1.4" marker-end="url(#hardware-device-startup-ah-ink)"/>
-  <path d="M265 204 L265 240" fill="none" stroke="var(--color-ink, #17211f)" stroke-width="1.4" marker-end="url(#hardware-device-startup-ah-ink)"/>
-  <path d="M265 304 L265 340" fill="none" stroke="var(--color-ink, #17211f)" stroke-width="1.4" marker-end="url(#hardware-device-startup-ah-ink)"/>
-  <path d="M265 404 L265 440" fill="none" stroke="var(--color-ink, #17211f)" stroke-width="1.4" marker-end="url(#hardware-device-startup-ah-ink)"/>
-  <rect x="35" y="45" width="460" height="60" rx="8" fill="var(--color-control-soft, #f1efe8)" stroke="var(--color-line-strong, #b8bcb5)" stroke-width="1.4"/>
-  <text x="265" y="71" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="14" font-weight="700" fill="var(--color-ink, #17211f)" text-anchor="middle">A0 · 读取平台与可见设备配置</text>
-  <text x="265" y="90" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13" font-weight="400" fill="var(--color-ink-muted, #66716d)" text-anchor="middle">确定 NPU 设备类型和本机可见范围</text>
-  <rect x="35" y="140" width="460" height="64" rx="8" fill="var(--color-kv-soft, #e8edff)" stroke="var(--color-kv, #4c65b6)" stroke-width="1.4"/>
-  <text x="265" y="168" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="14" font-weight="700" fill="var(--color-ink, #17211f)" text-anchor="middle">选择设备并检查启动显存</text>
-  <text x="265" y="187" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13" font-weight="400" fill="#3a4f93" text-anchor="middle">本地编号映射 → 绑定设备 → 读取内存快照</text>
-  <rect x="550" y="140" width="230" height="64" rx="8" fill="var(--color-surface, #fbfaf6)" stroke="var(--color-control, #66716d)" stroke-opacity="0.45" stroke-width="1.3" stroke-dasharray="5 4"/>
-  <text x="665" y="168" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13" font-weight="400" fill="#4d5652" text-anchor="middle">初始化退出</text>
-  <text x="665" y="187" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13" font-weight="400" fill="#4d5652" text-anchor="middle">编号越界或空闲显存不足</text>
-  <rect x="35" y="240" width="460" height="64" rx="8" fill="var(--color-comm-soft, #f5e6f0)" stroke="var(--color-comm, #9a4b86)" stroke-width="1.4"/>
-  <text x="265" y="268" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="14" font-weight="700" fill="var(--color-ink, #17211f)" text-anchor="middle">建立 HCCL 与模型并行组</text>
-  <text x="265" y="287" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13" font-weight="400" fill="#7a3a6a" text-anchor="middle">决定本设备和哪些参与者协作</text>
-  <rect x="35" y="340" width="460" height="64" rx="8" fill="var(--color-control-soft, #f1efe8)" stroke="var(--color-line-strong, #b8bcb5)" stroke-width="1.4"/>
-  <text x="265" y="368" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="14" font-weight="700" fill="var(--color-ink, #17211f)" text-anchor="middle">创建 ModelRunner</text>
-  <text x="265" y="387" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13" font-weight="400" fill="var(--color-ink-muted, #66716d)" text-anchor="middle">设备已就绪，执行组件才能引用它</text>
-  <rect x="35" y="440" width="460" height="64" rx="8" fill="var(--color-control-soft, #f1efe8)" stroke="var(--color-line-strong, #b8bcb5)" stroke-width="1.4"/>
-  <text x="265" y="468" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="14" font-weight="700" fill="var(--color-ink, #17211f)" text-anchor="middle">完成权重、状态池与预热 → A1</text>
-  <text x="265" y="487" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13" font-weight="400" fill="#065f56" text-anchor="middle">此后才能接收请求并进入逐轮执行</text>
-  <text x="517" y="128" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13.5" font-weight="400" fill="var(--color-ink-muted, #66716d)" font-style="italic">失败</text>
-  <text x="284" y="226" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13.5" font-weight="400" fill="var(--color-ink-muted, #66716d)" font-style="italic">通过</text>
-  <text x="555" y="285" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13.5" font-weight="700" fill="var(--color-ink, #17211f)">主机负责组织</text>
-  <text x="555" y="318" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13.5" font-weight="400" fill="var(--color-ink-muted, #66716d)" font-style="italic">设备负责存储与计算</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 540" width="900" height="540" role="img" aria-label="NPU Worker 从 A0 设备枚举、显存检查、HCCL 建组到 A1 请求就绪的门禁与报错分支" font-family="var(--font-sans)">
+<title>A0 硬件与运行时启动门禁链：选卡、显存快照、HCCL 建组到 A1 服务入口</title>
+<desc>左侧主干按依赖顺序列出 NPUPlatform 家族与可见卡映射、_init_device 选卡与 aclrtGetMemInfo 空闲显存核查、HCCL 并行通信建组、ModelRunner 权重加载与 profile_run 预热直至进入 A1；右侧对应展示家族不匹配、越界或显存不足、跨机建组挂起三类拦截点及主机与设备职责分工。</desc>
+<defs>
+  <marker id="hds-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+    <path d="M1 1.5L8.5 5L1 8.5Z" fill="#087f73"/>
+  </marker>
+  <marker id="hds-indigo" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+    <path d="M1 1.5L8.5 5L1 8.5Z" fill="#4c65b6"/>
+  </marker>
+  <marker id="hds-plum" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+    <path d="M1 1.5L8.5 5L1 8.5Z" fill="#9a4b86"/>
+  </marker>
+  <marker id="hds-red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+    <path d="M1 1.5L8.5 5L1 8.5Z" fill="#b54237"/>
+  </marker>
+</defs>
+
+<text x="16" y="30" font-size="15.5" font-weight="700" fill="#17211f">A0 → A1 启动依赖链：先锁死 Device、显存快照与 HCCL 拓扑，再放行请求执行</text>
+
+<!-- Stage 1: Platform & Visible Devices -->
+<rect x="14" y="46" width="530" height="86" rx="9" fill="#fbfaf6" stroke="#b8bcb5" stroke-width="1.3"/>
+<circle cx="36" cy="70" r="10.5" fill="#4d5652"/>
+<text x="36" y="74.5" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">1</text>
+<text x="54" y="74.5" font-size="13.5" font-weight="700" fill="#17211f">A0.1 平台识别与可见设备重映射 · NPUPlatform</text>
+<text x="54" y="97" font-family="var(--font-mono)" font-size="12" fill="#17211f">ASCEND_RT_VISIBLE_DEVICES=0,1,2,3,4,5,6,7 → 本地 0..7</text>
+<text x="54" y="118" font-size="12" fill="#66716d">aclrtGetDeviceCount 枚举；check_ascend_device_type 核对家族；A3 成对挂 davinci0,1</text>
+
+<!-- Fail 1 -->
+<line x1="544" y1="89" x2="576" y2="89" stroke="#b54237" stroke-width="1.7" stroke-dasharray="4 3" marker-end="url(#hds-red)"/>
+<rect x="578" y="46" width="308" height="86" rx="8" fill="#fff0e9" stroke="#b54237" stroke-width="1.3"/>
+<text x="732" y="70" text-anchor="middle" font-size="12.5" font-weight="700" fill="#b54237">拦截退出 · 家族或挂载不匹配</text>
+<text x="732" y="93" text-anchor="middle" font-family="var(--font-mono)" font-size="12" fill="#17211f">Current device type: ... does not match</text>
+<text x="732" y="115" text-anchor="middle" font-size="12" fill="#66716d">如 A2 安装包误跑在 A3 / 310P / 950</text>
+
+<line x1="279" y1="132" x2="279" y2="152" stroke="#4c65b6" stroke-width="1.8" marker-end="url(#hds-indigo)"/>
+
+<!-- Stage 2: Device Bind & Memory Snapshot -->
+<rect x="14" y="154" width="530" height="92" rx="9" fill="#e8edff" stroke="#4c65b6" stroke-width="1.3"/>
+<circle cx="36" cy="178" r="10.5" fill="#4c65b6"/>
+<text x="36" y="182.5" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">2</text>
+<text x="54" y="182.5" font-size="13.5" font-weight="700" fill="#3a4f93">A0.2 选定逻辑 Device 与启动显存快照 · _init_device()</text>
+<text x="54" y="206" font-family="var(--font-mono)" font-size="12" fill="#3a4f93">DP 偏移 local_rank → torch.npu.set_device() → aclrtGetMemInfo</text>
+<text x="54" y="228" font-size="12" fill="#17211f">MemorySnapshot 校验 free_mem ≥ total_mem × gpu_memory_utilization</text>
+
+<!-- Fail 2 -->
+<line x1="544" y1="200" x2="576" y2="200" stroke="#b54237" stroke-width="1.7" stroke-dasharray="4 3" marker-end="url(#hds-red)"/>
+<rect x="578" y="154" width="308" height="92" rx="8" fill="#fff0e9" stroke="#b54237" stroke-width="1.3"/>
+<text x="732" y="178" text-anchor="middle" font-size="12.5" font-weight="700" fill="#b54237">拦截退出 · 编号越界或空闲显存不足</text>
+<text x="732" y="201" text-anchor="middle" font-family="var(--font-mono)" font-size="12" fill="#17211f">out of bounds / Free memory on device ...</text>
+<text x="732" y="223" text-anchor="middle" font-size="12" fill="#66716d">传 kv_cache_memory_bytes 亦不跳过此检查</text>
+
+<line x1="279" y1="246" x2="279" y2="266" stroke="#9a4b86" stroke-width="1.8" marker-end="url(#hds-plum)"/>
+
+<!-- Stage 3: HCCL & Parallel Groups -->
+<rect x="14" y="268" width="530" height="88" rx="9" fill="#f7e7f2" stroke="#9a4b86" stroke-width="1.3"/>
+<circle cx="36" cy="292" r="10.5" fill="#9a4b86"/>
+<text x="36" y="296.5" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">3</text>
+<text x="54" y="296.5" font-size="13.5" font-weight="700" fill="#7a3a6a">A0.3 建立 HCCL 与并行通信域 · TP / DP / EP / PP</text>
+<text x="54" y="319" font-family="var(--font-mono)" font-size="12" fill="#7a3a6a">HCCL_IF_IP + HCCL_SOCKET_IFNAME · 全局 rank (如双机 0..7, 8..15)</text>
+<text x="54" y="341" font-size="12" fill="#17211f">高频逐层 TP 留机内 HCCS；跨机 RoCE 承载 DP 协调或远端 EP 激活</text>
+
+<!-- Fail 3 -->
+<line x1="544" y1="312" x2="576" y2="312" stroke="#b54237" stroke-width="1.7" stroke-dasharray="4 3" marker-end="url(#hds-red)"/>
+<rect x="578" y="268" width="308" height="88" rx="8" fill="#ece9df" stroke="#b54237" stroke-width="1.2"/>
+<text x="732" y="292" text-anchor="middle" font-size="12.5" font-weight="700" fill="#b54237">建组挂起 · 跨机网络或拓扑失配</text>
+<text x="732" y="315" text-anchor="middle" font-size="12" fill="#17211f">逐端核对网卡 IP、端口、rank 与 world_size</text>
+<text x="732" y="337" text-anchor="middle" font-size="12" fill="#66716d">本地能枚举卡不代表跨机建组可通</text>
+
+<line x1="279" y1="356" x2="279" y2="376" stroke="#087f73" stroke-width="1.8" marker-end="url(#hds-teal)"/>
+
+<!-- Stage 4: ModelRunner, Weights, KV Pool & Warmup -> A1 -->
+<rect x="14" y="378" width="530" height="104" rx="9" fill="#ddf4ef" stroke="#087f73" stroke-width="1.4"/>
+<circle cx="36" cy="402" r="10.5" fill="#087f73"/>
+<text x="36" y="406.5" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">4</text>
+<text x="54" y="406.5" font-size="13.5" font-weight="700" fill="#065f56">A0.4 创建 ModelRunner · 装载权重、预热并切入 A1</text>
+<text x="54" y="430" font-size="12" fill="#17211f">加载常驻权重（如 GLM 双机语言子账 ~20.58 GiB/卡；310P 须显式 float16）</text>
+<text x="54" y="451" font-family="var(--font-mono)" font-size="12" fill="#065f56">profile_run() → 划定 KV 块池 → 预热录图 → 开放 A1</text>
+<text x="54" y="471" font-size="12" fill="#4d5652">此后才接收客户端请求，进入逐轮 Prefill / Decode 循环</text>
+
+<!-- Host vs Device Split Card -->
+<rect x="578" y="378" width="308" height="104" rx="8" fill="#fbfaf6" stroke="#087f73" stroke-width="1.3"/>
+<text x="732" y="402" text-anchor="middle" font-size="13" font-weight="700" fill="#065f56">A1 运行期 · 主机与 Device 职责边界</text>
+<line x1="594" y1="413" x2="870" y2="413" stroke="#d8d8cf" stroke-width="1.1"/>
+<text x="732" y="435" text-anchor="middle" font-size="12" font-weight="700" fill="#17211f">Host CPU：分词调度、块表编排、算子下发</text>
+<text x="732" y="457" text-anchor="middle" font-size="12" fill="#3a4f93">Device NPU：常驻权重/KV HBM、AI Core 计算</text>
+<text x="732" y="474" text-anchor="middle" font-size="12" fill="#66716d">软件分配与提交的最小单元始终是逻辑 Device</text>
+
+<!-- Bottom Invariant Strip -->
+<rect x="14" y="494" width="872" height="34" rx="7" fill="#ece9df" stroke="#d8d8cf" stroke-width="1.2"/>
+<text x="450" y="516" text-anchor="middle" font-size="12.5" font-weight="700" fill="#17211f">排障顺序铁律：先过 SoC 家族与可见 Device 映射，再查空闲 HBM 比例与 HCCL 建组，最后进入 ModelRunner 编译与 A1 服务</text>
 </svg>

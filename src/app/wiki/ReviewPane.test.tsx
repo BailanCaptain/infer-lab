@@ -2,6 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { decodeXmlEntities } from "../../content/wiki/diagram-sanitize";
+import { formatDropStage } from "./DropPane";
 import { DropReceiptView } from "./DropReceiptView";
 import { ReviewMarkdownLink } from "./DropReviewPreview";
 import { parseReviewDiff } from "./diff";
@@ -294,5 +295,60 @@ describe("审阅阅读模式与 Drop 审阅组件统一重写相对引用链接�
       ),
     );
     expect(decodeURIComponent(directPreviewLink)).toContain('href="#/wiki/one-request#一条请求要走过七站"');
+  });
+
+  it("在 FileDiff 阅读模式中用待审 stagedDiagrams 渲染内联 wiki-diagram 围栏并格式化 Drop 阶段摘要", () => {
+    const addedMarkdown = [
+      "---",
+      "id: hybrid-demo",
+      "title: 混合注意力测试",
+      "type: concept",
+      "summary: 测试审阅阅读模式内联 SVG 渲染",
+      "sources: [https://docs.vllm.ai/en/latest/]",
+      "evidence: I",
+      "updated: '2026-11-28'",
+      "---",
+      "",
+      "## 偏移示意",
+      "",
+      "```wiki-diagram",
+      "file: hybrid-demo-layout",
+      "```",
+    ].join("\n");
+    const diffText = [
+      "wiki/concepts/hybrid-demo.md (新增)",
+      `@@ -0,0 +1,${addedMarkdown.split("\n").length} @@`,
+      ...addedMarkdown.split("\n").map((line) => `+${line}`),
+    ].join("\n");
+    const [file] = parseReviewDiff(diffText);
+    const diagrams = new Map([
+      [
+        "hybrid-demo-layout",
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 80"><title>内联审阅图</title><text x="16" y="42">层 0 字节范围</text></svg>',
+      ],
+    ]);
+    const html = renderToStaticMarkup(createElement(FileDiff, { file: file!, open: true, diagrams }));
+    expect(html).toContain('<figure class="wiki-diagram"');
+    expect(html).toContain("层 0 字节范围");
+    expect(html).not.toContain("hybrid-demo-layout</code>");
+
+    const parsedHash = `sha256-${"c".repeat(64)}.md`;
+    const rawHash = `sha256-${"d".repeat(64)}.html`;
+    const extraDigest = "e".repeat(64);
+    expect(
+      formatDropStage(`复核：coverage:source:${parsedHash}:0:${extraDigest}`, [
+        {
+          item: 0,
+          sourceId: "src-0",
+          revision: "f".repeat(64),
+          name: "mooncake_hybrid_attention.html",
+          raw: rawHash,
+          parsed: parsedHash,
+          receivedAt: "2026-11-28T00:00:00Z",
+          parser: "html",
+          omissions: [],
+        },
+      ]),
+    ).toBe("复核：coverage:mooncake_hybrid_attention.html:0:eeeeeeee");
   });
 });

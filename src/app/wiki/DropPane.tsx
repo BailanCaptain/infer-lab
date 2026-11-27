@@ -12,6 +12,21 @@ import { DropReceiptView } from "./DropReceiptView";
 
 const getServerBackendAvailability = (): BackendAvailability => "unknown";
 
+export function formatDropStage(stage: string, sources: DropBatch["sources"]): string {
+  let formatted = stage;
+  for (const src of sources) {
+    if (src.sourceId) formatted = formatted.replaceAll(src.sourceId, src.name);
+    if (src.parsed) {
+      formatted = formatted.replaceAll(`source:${src.parsed}`, src.name);
+      formatted = formatted.replaceAll(src.parsed, src.name);
+    }
+    if (src.raw) formatted = formatted.replaceAll(src.raw, src.name);
+  }
+  return formatted.replace(/@?[0-9a-f]{64}/g, (m) =>
+    m.startsWith("@") ? `@${m.slice(1, 9)}` : m.slice(0, 8),
+  );
+}
+
 export function DropPane({
   id,
   backendAvailable: backendAvailableProp,
@@ -116,25 +131,32 @@ export function DropPane({
     requestKey.current = crypto.randomUUID();
   };
   async function submit() {
+    const trimmedText = text.trim();
+    const trimmedUrl = url.trim();
+    const trimmedIdentity = identity.trim();
+    const trimmedVersion = version.trim();
+    if (trimmedIdentity && trimmedText && trimmedUrl) {
+      throw new Error("来源标识只用于单份资料；同时粘贴正文与网页链接时请留空或分次添加");
+    }
     const added = [
       ...items,
-      ...(text.trim()
+      ...(trimmedText
         ? [
             {
               name: "粘贴资料.md",
               text,
-              ...(identity.trim() ? { identity: identity.trim() } : {}),
-              ...(version.trim() ? { version: version.trim() } : {}),
+              ...(trimmedIdentity ? { identity: trimmedIdentity } : {}),
+              ...(trimmedVersion ? { version: trimmedVersion } : {}),
             },
           ]
         : []),
-      ...(url.trim()
+      ...(trimmedUrl
         ? [
             {
-              name: url.trim(),
-              url: url.trim(),
-              ...(identity.trim() ? { identity: identity.trim() } : {}),
-              ...(version.trim() ? { version: version.trim() } : {}),
+              name: trimmedUrl,
+              url: trimmedUrl,
+              ...(trimmedIdentity ? { identity: trimmedIdentity } : {}),
+              ...(trimmedVersion ? { version: trimmedVersion } : {}),
             },
           ]
         : []),
@@ -314,7 +336,7 @@ export function DropPane({
       {current && (
         <div className="wiki-drop-progress">
           <h3>{dropStates[current.state]}</h3>
-          <p role="status">{current.stage}</p>
+          <p role="status">{formatDropStage(current.stage, current.sources)}</p>
           {current.selection && (
             <p>
               本批模型：{current.selection.provider} / {current.selection.model}

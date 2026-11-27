@@ -4,6 +4,7 @@ import { resolveClaudeCommand, spawnClaude } from "./claude-cli";
 import { MODEL_ID, WORK_MODEL } from "./model-use";
 
 export const RESTRICTED_PROFILE = "restricted-text-v1";
+export const RESTRICTED_OUTPUT_LIMIT_BYTES = 512 * 1024;
 export function restrictedArgs(
   rules: string,
   budget?: number,
@@ -85,7 +86,7 @@ export const runRestrictedClaude: RunAgent = async (req: AgentRequest) => {
       if (
         value.is_error !== false ||
         typeof value.result !== "string" ||
-        Buffer.byteLength(value.result, "utf8") > 128 * 1024
+        Buffer.byteLength(value.result, "utf8") > RESTRICTED_OUTPUT_LIMIT_BYTES
       )
         invalid = true;
       else output = value.result;

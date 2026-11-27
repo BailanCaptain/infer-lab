@@ -253,6 +253,14 @@ async function executeDrop(
       : { rounds: [], seenFailures: [] };
     let lastStage = "";
     const priorOutputs = new Map<string, unknown>();
+    const stageNoteKeys = new Map<string, string>();
+    const recordStageNoteKey = (stage: string, data: unknown) => {
+      if (!stage.startsWith("查找相关知识与补证：") || typeof data !== "object" || data === null) return;
+      const range = (data as { notes?: { range?: { id?: unknown; start?: unknown } }[] }).notes?.[0]?.range;
+      if (typeof range?.id === "string" && typeof range.start === "number") {
+        stageNoteKeys.set(`${range.id}:${range.start}`, stage);
+      }
+    };
     const applyStageRepair = (stage: string, data: unknown) => {
       const repair = repairs.get(stage);
       if (!repair) return data;
@@ -290,6 +298,7 @@ async function executeDrop(
     const ask: DropAsk = async (stage, data, rules, schema) => {
       check();
       lastStage = stage;
+      recordStageNoteKey(stage, data);
       data = applyStageRepair(stage, data);
       const stdin = JSON.stringify(data);
       // A single provider context is finite; no silent truncation or false completeness.
@@ -369,6 +378,7 @@ async function executeDrop(
       return parsed;
     };
     ask.hasCache = (stage, data, rules, schema) => {
+      recordStageNoteKey(stage, data);
       const repaired = applyStageRepair(stage, data);
       const stdin = JSON.stringify(repaired);
       if (Buffer.byteLength(stdin) > 900_000) return false;
@@ -384,6 +394,7 @@ async function executeDrop(
     };
     ask.cached = (stage, data, rules, schema) => {
       check();
+      recordStageNoteKey(stage, data);
       const repaired = applyStageRepair(stage, data);
       const stdin = JSON.stringify(repaired);
       if (Buffer.byteLength(stdin) > 900_000) return undefined;
@@ -423,21 +434,85 @@ async function executeDrop(
         repairRounds.set(lastStage, rounds);
         const mkRepair = (msg: string, prev: unknown) =>
           activeProtocol === 3 ? { repair: msg } : { repair: msg, previousOutput: prev };
-        repairs.set(lastStage, mkRepair(message, priorOutputs.get(lastStage)));
-        if (
-          (message.includes("共享图") && message.includes("使用方未读全")) ||
-          message.startsWith("Error: 完整性复核未通过")
-        ) {
+        const upsertRepair = (stage: string, msg: string, prev: unknown) => {
+          if (activeProtocol === 3) {
+            repairs.set(stage, mkRepair(msg, prev));
+            return;
+          }
+          const existing = repairs.get(stage);
+          const mergedMsg =
+            existing &&
+            existing.repair !== msg &&
+            !existing.repair.includes(msg) &&
+            !msg.includes(existing.repair)
+              ? `${existing.repair}\n\n补充待修项：\n${msg}`
+              : msg;
+          repairs.set(stage, { repair: mergedMsg, previousOutput: prev });
+        };
+        upsertRepair(lastStage, message, priorOutputs.get(lastStage));
+        if (activeProtocol === 3) {
+          if (
+            (message.includes("共享图") && message.includes("使用方未读全")) ||
+            message.startsWith("Error: 完整性复核未通过")
+          ) {
+            for (const [stage, previousOutput] of priorOutputs)
+              if (stage.startsWith("查找相关知识与补证"))
+                repairs.set(stage, mkRepair(message, previousOutput));
+          }
+          if (
+            message.startsWith("Error: 完整性复核未通过") ||
+            message.startsWith("Error: 整合校验失败") ||
+            message.includes("旧页修订事实去向未闭合")
+          )
+            for (const [stage, previousOutput] of priorOutputs)
+              if (stage.startsWith("整合：")) repairs.set(stage, mkRepair(message, previousOutput));
+        } else if (lastStage.startsWith("复核：coverage:")) {
+          const covKey = lastStage.slice("复核：coverage:".length);
+          const targetDiscover = stageNoteKeys.get(covKey);
+          if (targetDiscover && priorOutputs.has(targetDiscover)) {
+            upsertRepair(targetDiscover, message, priorOutputs.get(targetDiscover));
+          } else {
+            for (const [stage, previousOutput] of priorOutputs)
+              if (stage.startsWith("查找相关知识与补证")) upsertRepair(stage, message, previousOutput);
+          }
+        } else if (message.includes("共享图") && message.includes("使用方未读全")) {
           for (const [stage, previousOutput] of priorOutputs)
-            if (stage.startsWith("查找相关知识与补证")) repairs.set(stage, mkRepair(message, previousOutput));
-        }
-        if (
+            if (stage.startsWith("查找相关知识与补证")) upsertRepair(stage, message, previousOutput);
+        } else if (
           message.startsWith("Error: 完整性复核未通过") ||
           message.startsWith("Error: 整合校验失败") ||
           message.includes("旧页修订事实去向未闭合")
-        )
-          for (const [stage, previousOutput] of priorOutputs)
-            if (stage.startsWith("整合：")) repairs.set(stage, mkRepair(message, previousOutput));
+        ) {
+          const targetedPages = new Set<string>();
+          if (lastStage.startsWith("复核：fact-disposition:") || lastStage.startsWith("复核：page:")) {
+            const pid = lastStage.split(":")[1];
+            if (pid) targetedPages.add(pid);
+          } else if (
+            lastStage.startsWith("复核：name:") ||
+            lastStage.startsWith("复核：coordination:") ||
+            lastStage.startsWith("复核：semantic:")
+          ) {
+            const parts = lastStage.split(":");
+            if (parts[1]) targetedPages.add(parts[1]);
+            if (parts[2]) targetedPages.add(parts[2]);
+          }
+          for (const match of message.matchAll(/\b(?:concepts|sources|params)\/([a-z0-9-]+)\.md\b/g)) {
+            if (match[1]) targetedPages.add(match[1]);
+          }
+          let matchedIntegrateStage = false;
+          for (const [stage, previousOutput] of priorOutputs) {
+            if (!stage.startsWith("整合：")) continue;
+            const pid = stage.slice("整合：".length).split(":")[0];
+            if (targetedPages.size === 0 || (pid && targetedPages.has(pid))) {
+              upsertRepair(stage, message, previousOutput);
+              matchedIntegrateStage = true;
+            }
+          }
+          if (!matchedIntegrateStage) {
+            for (const [stage, previousOutput] of priorOutputs)
+              if (stage.startsWith("整合：")) upsertRepair(stage, message, previousOutput);
+          }
+        }
         atomicText(repairsFile, JSON.stringify([...repairs]));
         atomicText(
           repairStateFile,

@@ -5,6 +5,7 @@ import type { DropReceipt } from "../../content/wiki/drop";
 import { WIKI_REHYPE_PLUGINS, WIKI_REMARK_PLUGINS } from "../../content/wiki/markdown";
 import { WikiDiagram } from "../../content/wiki/WikiDiagram";
 import { wikiRequest } from "./api";
+import { DiagramPageContext, DiagramSnapshot, WikiFence } from "./CompiledHastView";
 import { DropReceiptView } from "./DropReceiptView";
 import { DropReviewPreview, ReviewMarkdownLink, reviewPageId } from "./DropReviewPreview";
 import {
@@ -116,7 +117,17 @@ function Line({ line }: { line: DiffLine }) {
   );
 }
 
-export function FileDiff({ file, open }: { file: DiffFile; open: boolean }) {
+const EMPTY_DIAGRAMS = new Map<string, string>();
+
+export function FileDiff({
+  file,
+  open,
+  diagrams,
+}: {
+  file: DiffFile;
+  open: boolean;
+  diagrams?: Map<string, string> | undefined;
+}) {
   // 新增页全是绿色，逐行 diff 没有信息量：默认当成一页正文来读
   const readable = file.kind === "added" && isContentPage(file.path);
   const currentId = reviewPageId(file.path);
@@ -151,20 +162,25 @@ export function FileDiff({ file, open }: { file: DiffFile; open: boolean }) {
               <pre>{page.frontmatter}</pre>
             </details>
           )}
-          <ReactMarkdown
-            skipHtml
-            remarkPlugins={WIKI_REMARK_PLUGINS}
-            rehypePlugins={WIKI_REHYPE_PLUGINS}
-            components={{
-              a: ({ href, children }) => (
-                <ReviewMarkdownLink href={href} currentId={currentId}>
-                  {children}
-                </ReviewMarkdownLink>
-              ),
-            }}
-          >
-            {page.body}
-          </ReactMarkdown>
+          <DiagramPageContext.Provider value={currentId}>
+            <DiagramSnapshot.Provider value={diagrams ?? EMPTY_DIAGRAMS}>
+              <ReactMarkdown
+                skipHtml
+                remarkPlugins={WIKI_REMARK_PLUGINS}
+                rehypePlugins={WIKI_REHYPE_PLUGINS}
+                components={{
+                  pre: WikiFence,
+                  a: ({ href, children }) => (
+                    <ReviewMarkdownLink href={href} currentId={currentId}>
+                      {children}
+                    </ReviewMarkdownLink>
+                  ),
+                }}
+              >
+                {page.body}
+              </ReactMarkdown>
+            </DiagramSnapshot.Provider>
+          </DiagramPageContext.Provider>
         </div>
       ) : (
         <div className="wiki-diff-scroll">
@@ -244,6 +260,15 @@ export function ReviewPane({
   }, [selected]);
 
   const files = useMemo(() => (detail ? parseReviewDiff(detail.diff) : []), [detail]);
+  const stagedDiagrams = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const w of detail?.review.payload?.writes ?? []) {
+      if (w.path.endsWith(".svg") && w.after) {
+        map.set(reviewPageId(w.path).replace(/\.svg$/, ""), w.after);
+      }
+    }
+    return map;
+  }, [detail]);
   // 新增的整页先读，其次才是对旧页的零星改动
   const content = files
     .filter((f) => isContentPage(f.path))
@@ -466,7 +491,7 @@ export function ReviewPane({
                 {!files.length && <p className="wiki-review-empty">没有文本差异</p>}
                 {content.length > 0 && <h3>正文页 · {content.length}</h3>}
                 {content.map((f) => (
-                  <FileDiff key={f.path} file={f} open />
+                  <FileDiff key={f.path} file={f} open diagrams={stagedDiagrams} />
                 ))}
                 {derived.length > 0 && (
                   <>

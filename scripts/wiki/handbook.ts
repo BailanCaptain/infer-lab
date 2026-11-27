@@ -171,6 +171,13 @@ export function filterCitableDomainsInFormat(pageFormat: string, termsContext: s
   );
 }
 
+export function stripHandbookSectionsForTarget(pageFormat: string, targetPath: string): string {
+  if (!targetPath.startsWith("concepts/")) return pageFormat;
+  let out = stripMarkdownSection(pageFormat, "###", "新知识进入后的影响范围");
+  out = stripMarkdownSection(out, "###", "参数页与来源页");
+  return out.replace(/\n{3,}/g, "\n\n");
+}
+
 export function loadHandbook(wikiRoot: string, termsContext?: string, textOnly = false): HandbookSlices {
   const slices = sliceHandbook(readFileSync(join(wikiRoot, "HANDBOOK.md"), "utf8"));
   // Tool-free text writers/revisers cannot emit diagram YAML or alter toc.ts structure. Their geometry

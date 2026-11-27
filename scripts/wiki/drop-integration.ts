@@ -14,7 +14,7 @@ import {
 import { ID_RE, parseRawRef, tocPlacementSchema } from "../../src/content/wiki/schema";
 import { runBuild } from "./build";
 import { textChunks } from "./context-window";
-import { diagramRefs } from "./diagrams";
+import { diagramRefs, loadDiagrams } from "./diagrams";
 import {
   collectDropAssetAdvisories,
   diagramMaterialPaths,
@@ -39,7 +39,12 @@ import {
   factDispositionVerdictItemSchema,
   planPageFactDispositions,
 } from "./fact-disposition";
-import { filterCitableDomainsInFormat, sliceHandbook, stripNonAuthoringStandard } from "./handbook";
+import {
+  filterCitableDomainsInFormat,
+  sliceHandbook,
+  stripHandbookSectionsForTarget,
+  stripNonAuthoringStandard,
+} from "./handbook";
 import { integrationSchema, localDate } from "./ingest";
 import { validateIntegration } from "./integration-check";
 import { loadPages, parsePage } from "./pages";
@@ -944,6 +949,80 @@ class DropSession {
         current = { ...current, navigation: dedupNav };
         if (byteLen(current) <= maxBytes) return current;
       }
+    }
+    if (Array.isArray(dedupNav.requestedPages) && dedupNav.requestedPages.length > 0) {
+      dedupNav = {
+        ...dedupNav,
+        requestedPages: (dedupNav.requestedPages as Record<string, unknown>[]).map((rp) => ({
+          id: rp.id,
+          material: rp.material,
+          length: rp.length,
+          totalLines: rp.totalLines,
+        })),
+      };
+      current = { ...current, navigation: dedupNav };
+      if (byteLen(current) <= maxBytes) return current;
+    }
+    if (Array.isArray(dedupNav.searches) && dedupNav.searches.length > 0) {
+      dedupNav = {
+        ...dedupNav,
+        searches: (dedupNav.searches as Record<string, unknown>[]).map((s) => ({
+          query: s.query,
+          total: s.total,
+          items: Array.isArray(s.items)
+            ? (s.items as Record<string, unknown>[]).slice(0, 3).map((it) => ({
+                id: it.id,
+                score: it.score,
+              }))
+            : [],
+        })),
+      };
+      current = { ...current, navigation: dedupNav };
+      if (byteLen(current) <= maxBytes) return current;
+    }
+    if (Array.isArray(dedupNav.plans) && dedupNav.plans.length > 0) {
+      dedupNav = {
+        ...dedupNav,
+        plans: (dedupNav.plans as Record<string, unknown>[]).slice(0, 10).map((p) => ({
+          path: p.path,
+          toc: p.toc,
+          reason: typeof p.reason === "string" ? clipText(p.reason, 140) : "",
+        })),
+      };
+      current = { ...current, navigation: dedupNav };
+      if (byteLen(current) <= maxBytes) return current;
+    }
+    if (dedupNav.catalog && typeof dedupNav.catalog === "object") {
+      const catObj = dedupNav.catalog as Record<string, unknown>;
+      dedupNav = {
+        ...dedupNav,
+        catalog: {
+          ...catObj,
+          items: Array.isArray(catObj.items)
+            ? (catObj.items as Record<string, unknown>[]).slice(0, 6).map((c) => ({
+                id: c.id,
+                path: c.path,
+                title: typeof c.title === "string" ? clipText(c.title, 36) : "",
+              }))
+            : [],
+        },
+      };
+      current = { ...current, navigation: dedupNav };
+      if (byteLen(current) <= maxBytes) return current;
+    }
+    if (dedupNav.budgetRequest && Array.isArray(current.notes) && current.notes.length > 0) {
+      current = {
+        ...current,
+        notes: (current.notes as Record<string, unknown>[]).map((n) => ({
+          source: n.source,
+          ref: n.ref,
+          range: n.range,
+          summary: typeof n.summary === "string" ? clipText(n.summary, 160) : "",
+          conditions: Array.isArray(n.conditions) ? n.conditions.slice(0, 4) : [],
+          topics: Array.isArray(n.topics) ? n.topics.slice(0, 4) : [],
+        })),
+      };
+      if (byteLen(current) <= maxBytes) return current;
     }
     return current;
   }
@@ -3569,6 +3648,15 @@ class DropSession {
   }
   private static readonly checkRules =
     `${jsonOnly} 带原文独立复核本任务。phase=planning 只检查处理计划，不验收尚未完成的写入。task.kind=coverage 时仅检查原文主题的处理决定、归档理由与计划覆盖；targets 尚未生成，不要索要候选正文，也不在这个阶段检查未来页面写作质量。comparison 开头的任务只核对比较引文与分工理由；理由里的新增、更新及“与另一拟改页保持一致”是计划目标，不能因为旧页尚无新知识就判计划错误，是否落实由最终候选复核；完整目标分工可 request.plans。page/relation/asset 任务才核对最终候选、版本、否定、跨段条件、旧知识保留及遗漏、关系方向、公式变量和图中数字/单位。历史摘要不算本次证据。还缺内容则 request 补读；本地原始引用可用 {"request":{"raw":["raw:sha256-...md#L1-L5"]}} 取回。检查未执行不能写成已确认冲突。新发现必须核对的语义依赖（包括共享公式）放 dependencies，宿主继续安排双方原文复核。返回 {"issues":["具体事实/完整性错误，无问题才空数组"],"contradictions":[{"a":"页id","b":"页id","note":"证据与条件"}],"dependencies":[{"a":"页id","b":"页id","note":"为何影响另一页"}],"report":"核对依据与限制"}。`;
+  private static readonly checkRulesV4 =
+    `${DropSession.checkRules}why 字段是用户提交批次时的原始收录意图（只读输入，规划器无法修改 why 本身）；若用户 why 提及了当前原文切片未出现的术语或假设，只要计划在 outcome.reason 或 report 中据实限定证据边界、不将未核实字面量当作确定事实写入目标页即可，严禁要求修改只读 why 字段本身。`;
+  private static readonly checkRulesV4Final =
+    `${DropSession.checkRulesV4}候选页 frontmatter 中的 rawSources 与 toc 由宿主程序自动注入（网页抓取资料会自动同时记录原始 HTML 快照与静态提取文本快照两项 rawSources），复核时严禁因宿主自动注入的伴生 rawSources 快照未在 sources 行号或正文中单独引用而判错。`;
+  private activeCheckRules(task?: DropCheckTask) {
+    if (this.protocol === 3) return DropSession.checkRules;
+    const isPlanning = task ? task.kind === "coverage" || task.id.startsWith("comparison:") : false;
+    return isPlanning ? DropSession.checkRulesV4 : DropSession.checkRulesV4Final;
+  }
   hasLegacyCheckCache(task: DropCheckTask, data: object, ranges: MaterialRequest[]) {
     if (this.protocol !== 4 || (!this.ask.hasCache && !this.ask.cached)) return false;
     const stage = `复核：${task.id}`;
@@ -3579,7 +3667,7 @@ class DropSession {
       report: "",
       ...data,
     };
-    const checkProtocol = `${DropSession.checkRules}\n所有文字只在 materials 表中；其他 id/ref/摘要只是导航。历史已提供不代表本次可用。需要补读时不要给结论，改返 {"request":{"materials":[{"id":"材料id","start":0,"end":100}],"pages":["旧页id"],"wikiSearch":[{"query":"词","cursor":"仅后续分页填写"}],"catalog":{},"inventory":0,"plans":0}}；可省略无关请求字段。inventory 是材料目录偏移，plans 是目标计划目录偏移，每页 20 项。全文过长按 start/end 请求。materials 请求列明下一次需要的全部补充范围；宿主保留本任务必需原文，其余不会无限累加。查询、目录、补读均无总数量限制。只有本次提供的材料可支持具体判断；需要跨段条件时先补读。\n${v4RangeProtocol}`;
+    const checkProtocol = `${this.activeCheckRules(task)}\n所有文字只在 materials 表中；其他 id/ref/摘要只是导航。历史已提供不代表本次可用。需要补读时不要给结论，改返 {"request":{"materials":[{"id":"材料id","start":0,"end":100}],"pages":["旧页id"],"wikiSearch":[{"query":"词","cursor":"仅后续分页填写"}],"catalog":{},"inventory":0,"plans":0}}；可省略无关请求字段。inventory 是材料目录偏移，plans 是目标计划目录偏移，每页 20 项。全文过长按 start/end 请求。materials 请求列明下一次需要的全部补充范围；宿主保留本任务必需原文，其余不会无限累加。查询、目录、补读均无总数量限制。只有本次提供的材料可支持具体判断；需要跨段条件时先补读。\n${v4RangeProtocol}`;
     const limit = this.context.limit(checkProtocol);
     const packed = this.context.pack(ranges);
     const schema = z.union([v4RequestSchema, checkedSchema]);
@@ -3621,7 +3709,7 @@ class DropSession {
     return Buffer.byteLength(JSON.stringify(v4Frame)) <= limit && probe(v4Frame);
   }
   fitsCheckRanges(task: DropCheckTask, data: object, ranges: MaterialRequest[]) {
-    const checkProtocol = `${DropSession.checkRules}\n所有文字只在 materials 表中；其他 id/ref/摘要只是导航。历史已提供不代表本次可用。需要补读时不要给结论，改返 {"request":{"materials":[{"id":"材料id","start":0,"end":100}],"pages":["旧页id"],"wikiSearch":[{"query":"词","cursor":"仅后续分页填写"}],"catalog":{},"inventory":0,"plans":0}}；可省略无关请求字段。inventory 是材料目录偏移，plans 是目标计划目录偏移，每页 20 项。全文过长按 start/end 请求。materials 请求列明下一次需要的全部补充范围；宿主保留本任务必需原文，其余不会无限累加。查询、目录、补读均无总数量限制。只有本次提供的材料可支持具体判断；需要跨段条件时先补读。\n${v4RangeProtocol}`;
+    const checkProtocol = `${this.activeCheckRules(task)}\n所有文字只在 materials 表中；其他 id/ref/摘要只是导航。历史已提供不代表本次可用。需要补读时不要给结论，改返 {"request":{"materials":[{"id":"材料id","start":0,"end":100}],"pages":["旧页id"],"wikiSearch":[{"query":"词","cursor":"仅后续分页填写"}],"catalog":{},"inventory":0,"plans":0}}；可省略无关请求字段。inventory 是材料目录偏移，plans 是目标计划目录偏移，每页 20 项。全文过长按 start/end 请求。materials 请求列明下一次需要的全部补充范围；宿主保留本任务必需原文，其余不会无限累加。查询、目录、补读均无总数量限制。只有本次提供的材料可支持具体判断；需要跨段条件时先补读。\n${v4RangeProtocol}`;
     const limit = this.context.limit(checkProtocol);
     const packed = this.context.pack(ranges);
     const inspected = new Map<string, OffsetInterval[]>();
@@ -3661,7 +3749,7 @@ class DropSession {
         ...data,
       },
       ranges,
-      DropSession.checkRules,
+      this.activeCheckRules(task),
       checkedSchema,
     );
     if (result.issues.length) throw new Error(`完整性复核未通过：${result.issues.join("；")}`);
@@ -4225,20 +4313,33 @@ export async function integrateDrop(
     }
     const v4FactClause =
       session.protocol === 4
-        ? "editorial 或 supersede 必须闭合每条原子事实及版本/硬件/数值/否定限定条件的去向（保留在本页正文或对照源码、在 supersede.claims 逐条声明替代、或迁往同批生成的目标页并附真实标题锚点链接）；严禁静默删减限定条件或无角标句子。writingChecks.advisoryRules（calc-density、stacked-blocks、diagram-first、hedge-ratio）仅作教学可读性建议而非硬拦截，按讲解需要自然组织图、算例与表格，严禁为压低词语统计比例而删减真实条件。"
+        ? "editorial 或 supersede 必须闭合每条原子事实及版本/硬件/数值/否定限定条件的去向（保留在本页正文或对照源码、在 supersede.claims 逐条声明替代、或迁往同批生成的目标页并附真实标题锚点链接）；严禁静默删减限定条件或无角标句子。writingChecks.advisoryRules（calc-density、stacked-blocks、diagram-first、hedge-ratio）仅作教学可读性建议而非硬拦截，按讲解需要自然组织图、算例与表格，严禁为压低词语统计比例而删减真实条件。正文 Markdown 链接若引用本批快照须写 ../raw/sha256-...md（raw:sha256-...#L1-L2 仅用于 frontmatter sources）。"
         : "";
     const targetFormat =
       session.protocol === 3
         ? commonFormat
-        : filterCitableDomainsInFormat(
-            commonFormat,
-            [
+        : !pages.has(pid)
+          ? stripHandbookSectionsForTarget(
+              filterCitableDomainsInFormat(
+                commonFormat,
+                [
+                  target.path,
+                  target.reason,
+                  base.get(`wiki/${target.path}`) ?? "",
+                  ...contributions.map((n) => `${n.summary}\n${n.quotes.join("\n")}`),
+                ].join("\n"),
+              ),
               target.path,
-              target.reason,
-              base.get(`wiki/${target.path}`) ?? "",
-              ...contributions.map((n) => `${n.summary}\n${n.quotes.join("\n")}`),
-            ].join("\n"),
-          );
+            )
+          : filterCitableDomainsInFormat(
+              commonFormat,
+              [
+                target.path,
+                target.reason,
+                base.get(`wiki/${target.path}`) ?? "",
+                ...contributions.map((n) => `${n.summary}\n${n.quotes.join("\n")}`),
+              ].join("\n"),
+            );
     const targetStandard = target.path.startsWith("concepts/")
       ? session.protocol === 3
         ? standard
@@ -4246,7 +4347,7 @@ export async function integrateDrop(
       : "";
     const diagramOutputClause = nativeSvgContract
       ? `返回 {"text":"完整 Markdown 含 frontmatter","revision":null 或 {"id":"旧页id","kind":"supplement|editorial|supersede","reason":"理由"...(supersede claims)},"diagrams":[{"id":"图id","yaml":"YAML","svg":"仅native-svg必填"}]}。
-ruleDocuments 含手册、正式标准（适用 concepts 页）与 terms；写图先读 diagramContract，按范围 request.materials，不猜未展示内容。概念/参数页停用 \`\`\`calc 与 ASCII 树，改用 2D 图 + 表格 + KaTeX（$...$/$$...$$）。图支持 layout:"figure"（只收 yaml 禁传 svg）与 mode:"native-svg"（yaml + 严格 XML 1.0 纯矢量 svg）；禁输出 <image href="./wiki-illustrations/..."> 虚构位图，禁 <style>/<linearGradient>/<clipPath>/<filter>/style=/rgba()/dx/dy、代码、组件、模块路径、动态 import 或外链，暖矿物配色与禁项清单见 diagramContract。公式、图数字和目录同步。`
+ruleDocuments 含手册、正式标准（适用 concepts 页）与 terms；写图先读 diagramContract，按范围 request.materials，不猜未展示内容。概念/参数页停用 \`\`\`calc 与 ASCII 树，改用 2D 图 + 表格 + KaTeX（$...$/$$...$$）。正文中插入图必须写 \`\`\`wiki-diagram\\nfile: 图id\\n\`\`\`（必须带 file: 前缀，禁只写裸图 id）。图支持 layout:"figure"（只收 yaml 禁传 svg）与 mode:"native-svg"（yaml + 严格 XML 1.0 纯矢量 svg）；禁输出 <image href="./wiki-illustrations/..."> 虚构位图，禁 <style>/<linearGradient>/<clipPath>/<filter>/style=/rgba()/dx/dy、代码、组件、模块路径、动态 import 或外链，暖矿物配色与禁项清单见 diagramContract。公式、图数字和目录同步。`
       : `返回 {"text":"完整 Markdown 含 frontmatter","revision":null 或 {"id":"旧页id","kind":"supplement|editorial|supersede","reason":"理由"...(supersede claims)},"diagrams":[{"id":"图id","yaml":"完整 YAML"}]}。
 ruleDocuments 提供完整手册、正式标准、公式语法和术语表。正式标准适用 concepts 教学页，其他类型依各自格式规则。写专业术语前按需查 terms；生成或修改图时先读 handbook 的图节及 diagramContract 实际 schema，写计算公式前先读 calc。支持 request.materials 按范围读取，不猜字段或把未展示当成不存在。图格式优先 figure；禁止提供 SVG 或任意代码。公式、图数字和目录都要同步。`;
     const rules = `${jsonOnly}\n${targetFormat}\n${handbook.integrate}\n${targetStandard}
@@ -4271,8 +4372,78 @@ ${diagramOutputClause}`;
       )
         output.revision = revision;
     };
-    for (let contribution = 0; contribution < contributions.length; contribution++) {
-      const note = contributions[contribution]!;
+    const guideForTarget = editorialGuideIds.get(pid);
+    const guideClauseForProbe = guideForTarget
+      ? "\neditorialGuide 提供已审定的章节结构、讲解主线与 2D 图组织意图（仅作非事实编辑参考，绝非事实来源）；严禁将其写入 sources 或从中引入本批真实 raw、固定源码与已读旧页之外的任何事实、数值或条件。"
+      : "";
+    const probeGenRules = `${rules}${guideClauseForProbe}\n新页若完整输出过长，可改返 {"frontmatter":"完整 YAML frontmatter（含 --- 分隔线）","sections":[{"id":"稳定章节id","title":"章节标题","instructions":"本节内容与其他章节分工"}]}，宿主逐节生成；已有候选必须保留，不能改成空白大纲。`;
+    const effectiveContributions =
+      session.protocol === 3 || draft !== undefined
+        ? contributions
+        : contributions.flatMap((note) => {
+            const probeData = {
+              ...packet(note),
+              mode: "drop-generate",
+              catalog: undefined,
+              target: {
+                path: target.path,
+                reason: target.reason,
+                toc: target.toc,
+                evidence: target.evidence,
+                comparisonPages: [...new Set(target.comparisons.map((c) => c.page))],
+              },
+              plan: plans.slice(0, 20).map((p) => ({ path: p.path })),
+              planTotal: plans.length,
+              contribution: 0,
+              remainingContributions: 0,
+              candidate: undefined,
+              ruleDocuments,
+              diagramContract: {
+                material: diagramContractId,
+                purpose: "生成或修改图规格时按需 request.materials 读取此实际 schema；无图任务无需加载",
+              },
+              writingChecks,
+              existingPage: pages.has(pid),
+            };
+            if (session.fitsExchange(probeData, note.support, probeGenRules, 0, "full")) {
+              return [note];
+            }
+            const probeLimit = (() => {
+              try {
+                return session.context.limit(probeGenRules);
+              } catch {
+                return 30000;
+              }
+            })();
+            const desiredHeadroom = Math.min(8000, Math.max(1024, Math.floor(probeLimit * 0.25)));
+            const packedMaterials = session.context.pack(note.support).materials;
+            for (const headroom of [desiredHeadroom, 2048, 0]) {
+              let sliceBytes = 6000;
+              while (sliceBytes >= 1024) {
+                const splitSupport = packedMaterials.flatMap((mat) =>
+                  textChunks(mat.text, sliceBytes).map((ch) =>
+                    session.context.range({
+                      id: mat.id,
+                      start: mat.start + ch.start,
+                      end: mat.start + ch.end,
+                    }),
+                  ),
+                );
+                if (
+                  splitSupport.length > 0 &&
+                  splitSupport.every((sr) =>
+                    session.fitsExchange(probeData, [sr], probeGenRules, headroom, "full"),
+                  )
+                ) {
+                  return splitSupport.map((sr) => ({ ...note, support: [sr] }));
+                }
+                sliceBytes = Math.floor(sliceBytes * 0.65);
+              }
+            }
+            return [note];
+          });
+    for (let contribution = 0; contribution < effectiveContributions.length; contribution++) {
+      const note = effectiveContributions[contribution]!;
       const candidate = draft
         ? draft === base.get(`wiki/${target.path}`)
           ? session.pageMaterials.get(pid)!
@@ -4299,7 +4470,7 @@ ${diagramOutputClause}`;
         plan: plans.slice(0, 20).map((p) => ({ path: p.path })),
         planTotal: plans.length,
         contribution,
-        remainingContributions: contributions.length - contribution - 1,
+        remainingContributions: effectiveContributions.length - contribution - 1,
         candidate,
         ...(guide
           ? {
@@ -4439,6 +4610,17 @@ ${diagramOutputClause}`;
         }
         draft = applyDropEdits(draft!, candidateHash, edits);
       }
+    }
+    if (session.protocol === 4 && draft) {
+      const knownDiagIds = new Set([
+        ...output.diagrams.map((d) => d.id),
+        ...loadDiagrams(wiki).diagrams.keys(),
+      ]);
+      draft = draft.replace(
+        /```wiki-diagram(\r?\n)[ \t]*([a-z0-9]+(?:-[a-z0-9]+)*)[ \t]*(\r?\n)```/g,
+        (match, nl1: string, bareId: string, nl2: string) =>
+          knownDiagIds.has(bareId) ? `\`\`\`wiki-diagram${nl1}file: ${bareId}${nl2}\`\`\`` : match,
+      );
     }
     output.text = draft!;
     const parsed = parsePage(target.path, output.text);
@@ -4698,26 +4880,28 @@ ${diagramOutputClause}`;
             [range, ...note.support, ...(oldRange ? [oldRange] : []), ...pageAssets],
             { target, note: { ref: note.ref, range: note.range }, candidate: current, old },
           );
-    // Check title/aliases after generation too; the planned path is not the only possible synonym.
-    const page = currentPages.find((p) => p.fm.id === pid)!;
-    for (const name of [page.fm.title, ...page.fm.aliases]) {
-      const result = session.discovery.search(name);
-      for (const hit of result.items.filter(
-        (h) => h.id !== pid && (h.how === "exact" || h.how === "fuzzy"),
-      )) {
-        await session.ensurePage(hit.id);
-        const other = session.pageMaterials.get(hit.id)!;
-        for (const a of session.context.chunks(current, 12000))
-          for (const b of session.context.chunks(other, 12000))
-            await check(
-              {
-                id: `name:${pid}:${hit.id}:${a.start}:${b.start}`,
-                kind: "coordination",
-                pages: [pid, hit.id],
-              },
-              [a, b],
-              { purpose: "精确/近似名称命中不强制合并，但须核对独立价值与分工，禁止无意义同义重复" },
-            );
+    if (session.protocol === 3) {
+      // Check title/aliases after generation too; the planned path is not the only possible synonym.
+      const page = currentPages.find((p) => p.fm.id === pid)!;
+      for (const name of [page.fm.title, ...page.fm.aliases]) {
+        const result = session.discovery.search(name);
+        for (const hit of result.items.filter(
+          (h) => h.id !== pid && (h.how === "exact" || h.how === "fuzzy"),
+        )) {
+          await session.ensurePage(hit.id);
+          const other = session.pageMaterials.get(hit.id)!;
+          for (const a of session.context.chunks(current, 12000))
+            for (const b of session.context.chunks(other, 12000))
+              await check(
+                {
+                  id: `name:${pid}:${hit.id}:${a.start}:${b.start}`,
+                  kind: "coordination",
+                  pages: [pid, hit.id],
+                },
+                [a, b],
+                { purpose: "精确/近似名称命中不强制合并，但须核对独立价值与分工，禁止无意义同义重复" },
+              );
+        }
       }
     }
   }
@@ -4778,6 +4962,44 @@ ${diagramOutputClause}`;
         kind: "relation",
         pages: [edge.a, edge.b].sort(),
       });
+  }
+  if (session.protocol === 4) {
+    const coveredPairKeys = new Set(
+      [...tasks.values()]
+        .filter((t) => !t.asset && t.pages.length === 2)
+        .map((t) => [...t.pages].sort().join(":")),
+    );
+    for (const target of plans) {
+      const pid = target.path.split("/").at(-1)!.slice(0, -3);
+      const current = candidates.get(pid)!;
+      const page = currentPages.find((p) => p.fm.id === pid)!;
+      const seenHitIds = new Set<string>();
+      for (const name of [page.fm.title, ...page.fm.aliases]) {
+        const result = session.discovery.search(name);
+        for (const hit of result.items.filter(
+          (h) => h.id !== pid && (h.how === "exact" || h.how === "fuzzy"),
+        )) {
+          if (seenHitIds.has(hit.id)) continue;
+          seenHitIds.add(hit.id);
+          const pairKey = [pid, hit.id].sort().join(":");
+          if (coveredPairKeys.has(pairKey)) continue;
+          coveredPairKeys.add(pairKey);
+          await session.ensurePage(hit.id);
+          const other = session.pageMaterials.get(hit.id)!;
+          for (const a of session.context.chunks(current, 12000))
+            for (const b of session.context.chunks(other, 12000))
+              await check(
+                {
+                  id: `name:${pid}:${hit.id}:${a.start}:${b.start}`,
+                  kind: "coordination",
+                  pages: [pid, hit.id],
+                },
+                [a, b],
+                { purpose: "精确/近似名称命中不强制合并，但须核对独立价值与分工，禁止无意义同义重复" },
+              );
+        }
+      }
+    }
   }
   checked.report = `逐页、跨页与共享资产检查 ${session.checks.length} 项；全部绑定当前候选和实际输入。`;
   if (runBuild(stage).problems) throw new Error("整合 build 未通过");

@@ -7,13 +7,29 @@ it("extracts static content, code and tables while reporting unread media", () =
       '缓存需要版本条件和明确的来源，不能因为上传时间较晚就推翻现有结论。阅读材料后需要保存实际正文和链接。</p><pre>run --cache</pre><table><tr><th>版本</th><th>值</th></tr><tr><td>v1</td><td>2</td></tr></table><img src="x.png" alt="分组图"><script>secret()</script><a href="/docs">官方文档</a></main></html>',
     "https://example.com/page",
   );
-  expect(result.text).toContain("| 版本 | 值 |");
+  expect(result.text).toContain("| 版本 | 值 |\n| --- | --- |\n| v1 | 2 |");
   expect(result.text).toContain("run --cache");
   expect(result.text).not.toContain("secret()");
   expect(result.text).not.toContain("menu");
   expect(result.text).toContain("https://example.com/docs");
   expect(result.omissions.join()).toContain("未解析");
   expect(() => extractHtml('<div id="app"></div>', "https://example.com")).toThrow("正文不足");
+});
+
+it("collapses multi-paragraph HTML table cells into contiguous GFM rows with header separator", () => {
+  const html =
+    "<html><main><h1>Mooncake Hybrid Attention 配置表</h1><p>" +
+    "本文说明混合注意力逐层卸载时的参数约束、连接器角色与块对齐条件，确保表格在提取后仍保持有效 GFM 结构。" +
+    "</p><table><thead><tr><th><p>参数名</p></th><th><p>默认值与约束</p></th></tr></thead>" +
+    "<tbody><tr><td><p>use_layerwise</p><p>布尔开关</p></td><td><p>true</p><p>需配合 A|B 管道转义</p></td></tr></tbody></table></main></html>";
+  const result = extractHtml(html, "https://docs.vllm.ai/projects/ascend/en/latest/guide.html");
+  expect(result.text).toContain(
+    [
+      "| 参数名 | 默认值与约束 |",
+      "| --- | --- |",
+      "| use_layerwise 布尔开关 | true 需配合 A\\|B 管道转义 |",
+    ].join("\n"),
+  );
 });
 it("rejects local/private and alternative IP encodings before any request", async () => {
   for (const address of [

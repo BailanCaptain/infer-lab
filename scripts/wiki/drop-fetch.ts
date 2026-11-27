@@ -37,6 +37,35 @@ export function extractHtml(html: string, url: string) {
       attr(n, "aria-hidden") === "true"
     )
       return "";
+    if (t === "table") {
+      const rows: string[][] = [];
+      const collectRows = (node: Node) => {
+        if (tag(node) === "tr") {
+          const cells = children(node)
+            .filter((c) => tag(c) === "th" || tag(c) === "td")
+            .map((c) =>
+              children(c)
+                .map(text)
+                .join("")
+                .replace(/\s*\n+\s*/g, " ")
+                .replace(/\|/g, "\\|")
+                .trim(),
+            );
+          if (cells.length) rows.push(cells);
+          return;
+        }
+        for (const child of children(node)) {
+          if (tag(child) !== "table") collectRows(child);
+        }
+      };
+      collectRows(n);
+      if (!rows.length) return "";
+      const colCount = Math.max(...rows.map((r) => r.length));
+      const padRow = (r: string[]) =>
+        `| ${Array.from({ length: colCount }, (_, idx) => r[idx] ?? "").join(" | ")} |`;
+      const sep = `| ${Array.from({ length: colCount }, () => "---").join(" | ")} |`;
+      return `\n${[padRow(rows[0]!), sep, ...rows.slice(1).map(padRow)].join("\n")}\n`;
+    }
     const body = children(n).map(text).join("");
     if (/^h[1-6]$/.test(t)) return `\n${"#".repeat(Number(t[1]))} ${body.trim()}\n`;
     if (t === "a") {
@@ -53,7 +82,7 @@ export function extractHtml(html: string, url: string) {
     if (t === "li") return `\n- ${body.trim()}`;
     if (t === "td" || t === "th") return ` ${body.trim()} |`;
     if (t === "tr") return `\n|${body}\n`;
-    if (["p", "div", "section", "table", "ul", "ol"].includes(t)) return `\n${body}\n`;
+    if (["p", "div", "section", "ul", "ol"].includes(t)) return `\n${body}\n`;
     return body;
   };
   const body = text(main)

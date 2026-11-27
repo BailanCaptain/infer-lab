@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { z } from "zod";
 import type { AgentRequest } from "./batch";
 import { initBudget, readBudget } from "./budget";
-import { restrictedArgs } from "./restricted-claude";
+import { RESTRICTED_OUTPUT_LIMIT_BYTES, restrictedArgs } from "./restricted-claude";
 import { selectedAgent } from "./selected-agent";
 import { runStructured } from "./structured";
 import { wikiFixture } from "./test-fixture";
@@ -209,4 +209,47 @@ it("file-producing import uses Codex too, and validates all returned paths befor
   expect((await selectedAgent(f.root, "seed-extract")(req)).ok).toBe(true);
   expect(readFileSync(join(req.cwd, "_drafts/a.md"), "utf8")).toBe("draft");
   expect(mocks.claude).not.toHaveBeenCalled();
+});
+
+it("accepts >128 KiB Codex restricted output up to RESTRICTED_OUTPUT_LIMIT_BYTES and rejects oversize responses", async () => {
+  const f = wikiFixture();
+  fixtures.push(f);
+  f.write("wiki/sync.config.local.json", JSON.stringify({ chatProvider: "codex", chatModel: "gpt-6-astra" }));
+  await initBudget(f.root, { limitUsd: 1, priorChargedUsd: 0, reserveUsd: 0.5, maxCalls: 10 });
+  const largePayload = JSON.stringify({ text: "x".repeat(200 * 1024) });
+  mocks.codex.mockImplementationOnce(async (_req, on) => {
+    on.text(largePayload);
+    return { ok: true, usage: { input_tokens: 100, output_tokens: 50000 } };
+  });
+  const okRes = await selectedAgent(
+    f.root,
+    "drop-generate",
+  )({
+    id: "large-ok",
+    cwd: f.root,
+    args: restrictedArgs("rules", 0.5),
+    stdin: "evidence",
+    timeoutMs: 1000,
+    allowedWrites: [],
+  });
+  expect(okRes.ok).toBe(true);
+  expect((okRes.output ?? "").length).toBeGreaterThan(200 * 1024);
+
+  mocks.codex.mockImplementationOnce(async (_req, on) => {
+    on.text("y".repeat(RESTRICTED_OUTPUT_LIMIT_BYTES + 1));
+    return { ok: true };
+  });
+  const overRes = await selectedAgent(
+    f.root,
+    "drop-generate",
+  )({
+    id: "too-large",
+    cwd: f.root,
+    args: restrictedArgs("rules", 0.5),
+    stdin: "evidence",
+    timeoutMs: 1000,
+    allowedWrites: [],
+  });
+  expect(overRes.ok).toBe(false);
+  expect(overRes.reason).toContain("缺少有效输出或结果过大");
 });

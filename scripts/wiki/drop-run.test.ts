@@ -636,4 +636,253 @@ describe("drop-run v3/v4 coexistence, previousOutput repair context, and persist
     expect(approved.state).toBe("published");
     expect(factChecks).toBe(callsBeforeApprove);
   });
+
+  it("isolates per-source coverage repairs without cross-note clobbering and normalizes bare diagram fences in v4", async () => {
+    const f = createDropFixture();
+    const b = await acceptBatch(f.root, {
+      key: "v4-two-source-coverage-repair",
+      why: "保留用户原始收录理由不可要求改动",
+      items: [
+        { name: "source-a.md", text: "第一份资料说明混合注意力逐层卸载前缀回退。" },
+        { name: "source-b.md", text: "第二份资料说明单组会话提交与撤销协议。" },
+      ],
+    });
+
+    const seenDiscoverRepairs: Record<string, string | undefined> = {};
+    let coverageRoundA = 0;
+    let coverageRoundB = 0;
+
+    const agent: RunAgent = async (req) => {
+      const p = JSON.parse(req.stdin);
+      if (p.mode === "drop-extract" || p.mode === "drop-read") {
+        return {
+          id: req.id,
+          ok: true,
+          exitCode: 0,
+          stderrTail: "",
+          costUsd: 0,
+          output: JSON.stringify({
+            summary: `摘要:${p.materials[0].text.slice(0, 8)}`,
+            quotes: [p.materials[0].text],
+            conditions: [],
+            topics: [{ name: "mooncake", query: "mooncake" }],
+          }),
+        };
+      }
+      if (p.mode === "drop-discover") {
+        const noteKey = p.notes.length === 1 ? p.notes[0].source.name : "final";
+        if (p.repair) seenDiscoverRepairs[noteKey] = p.repair;
+        return {
+          id: req.id,
+          ok: true,
+          exitCode: 0,
+          stderrTail: "",
+          costUsd: 0,
+          output: JSON.stringify({
+            read: [],
+            fetch: [],
+            search: [],
+            pages: [
+              {
+                path: "sources/combined-note.md",
+                reason: p.repair ? `已按复核修订:${noteKey}` : `初稿计划:${noteKey}`,
+                toc: { part: "references", section: "测试资料" },
+                evidence: p.notes.map((n: { ref: string }) => n.ref),
+                comparisons: [],
+              },
+            ],
+            question: "",
+            report: p.repair ? `修订完成:${noteKey}` : `初稿:${noteKey}`,
+            done: true,
+            outcome: { kind: "integrate", reason: "合并收录", comparisons: [] },
+          }),
+        };
+      }
+      if (p.mode === "drop-generate") {
+        const diagYaml = [
+          "layout: figure",
+          "id: combined-note-layout",
+          "caption: 测试分段图",
+          "size: [600, 140]",
+          "bars:",
+          "  - at: [30, 30]",
+          "    h: 40",
+          "    scale: 60",
+          "    segments:",
+          "      - {value: 4, tone: kv, text: '段 A'}",
+          "      - {value: 3, tone: control, text: '段 B'}",
+        ].join("\n");
+        return {
+          id: req.id,
+          ok: true,
+          exitCode: 0,
+          stderrTail: "",
+          costUsd: 0,
+          output: JSON.stringify({
+            text: sourcePage(
+              "combined-note",
+              p.notes.map((n: { ref: string }) => n.ref).join(", "),
+              "## 结构示意\n\n```wiki-diagram\ncombined-note-layout\n```\n\n正文说明两份资料的配合关系。",
+            ),
+            diagrams: [{ id: "combined-note-layout", yaml: diagYaml }],
+            revision: null,
+          }),
+        };
+      }
+      if (typeof p.task?.id === "string" && p.task.id.startsWith("coverage:")) {
+        expect(req.args.join(" ")).toContain(
+          "why 字段是用户提交批次时的原始收录意图（只读输入，规划器无法修改 why 本身）",
+        );
+        const isFirstSource = p.task.id.includes(b.sources[0]!.parsed);
+        if (isFirstSource && coverageRoundA++ === 0) {
+          return {
+            id: req.id,
+            ok: true,
+            exitCode: 0,
+            stderrTail: "",
+            costUsd: 0,
+            output: JSON.stringify({ issues: ["源A覆盖需补充条件"], contradictions: [], report: "A待补" }),
+          };
+        }
+        if (!isFirstSource && coverageRoundB++ === 0) {
+          return {
+            id: req.id,
+            ok: true,
+            exitCode: 0,
+            stderrTail: "",
+            costUsd: 0,
+            output: JSON.stringify({ issues: ["源B覆盖需补充条件"], contradictions: [], report: "B待补" }),
+          };
+        }
+      }
+      if (p.phase === "final" && typeof p.task?.id === "string" && p.task.id.startsWith("page:")) {
+        expect(req.args.join(" ")).toContain("候选页 frontmatter 中的 rawSources 与 toc 由宿主程序自动注入");
+      }
+      return {
+        id: req.id,
+        ok: true,
+        exitCode: 0,
+        stderrTail: "",
+        costUsd: 0,
+        output: JSON.stringify({ issues: [], contradictions: [], report: "ok" }),
+      };
+    };
+
+    const done = await (await startDrop(f.root, b.id, {}, { runAgent: agent, validate: () => [] })).done;
+    expect(done.state, done.error).toBe("review");
+    expect(seenDiscoverRepairs["source-a.md"]).toContain("源A覆盖需补充条件");
+    expect(seenDiscoverRepairs["source-a.md"]).not.toContain("源B覆盖需补充条件");
+    expect(seenDiscoverRepairs["source-b.md"]).toContain("源B覆盖需补充条件");
+    expect(seenDiscoverRepairs["source-b.md"]).not.toContain("源A覆盖需补充条件");
+    const review = readReview(f.root, done.reviewId!);
+    const pageWrite = review.payload.writes.find((w) => w.path === "wiki/sources/combined-note.md");
+    expect(pageWrite?.after).toContain("```wiki-diagram\nfile: combined-note-layout\n```");
+  });
+
+  it("runs explicit relation checks before fuzzy name checks in v4 and skips duplicate name pairs already covered by relations", async () => {
+    const f = createDropFixture();
+    f.write(
+      "wiki/concepts/kv-pool.md",
+      `---\nid: kv-pool\ntitle: KV Pool\ntype: concept\nsummary: 共享外部缓存池\naliases: [Mooncake 缓存池]\nsources: [https://docs.vllm.ai/en/latest/]\nevidence: I\nupdated: '2026-11-15'\n---\n外部池按对象标识查找前缀。\n`,
+    );
+    f.write(
+      "wiki/concepts/mooncake-connector.md",
+      `---\nid: mooncake-connector\ntitle: Mooncake Connector\ntype: concept\nsummary: Mooncake 连接器\naliases: [Mooncake 传输连接器]\nsources: [https://docs.vllm.ai/en/latest/]\nevidence: I\nupdated: '2026-11-15'\n---\n连接器负责传输。\n`,
+    );
+    const b = await acceptBatch(f.root, {
+      key: "v4-relation-before-name",
+      items: [{ name: "hybrid.md", text: "Mooncake 混合缓存池按组提交并在公共边界恢复。" }],
+    });
+
+    const seenCheckIds: string[] = [];
+    const agent: RunAgent = async (req) => {
+      const p = JSON.parse(req.stdin);
+      if (p.mode === "drop-extract" || p.mode === "drop-read") {
+        return {
+          id: req.id,
+          ok: true,
+          exitCode: 0,
+          stderrTail: "",
+          costUsd: 0,
+          output: JSON.stringify({
+            summary: "摘要",
+            quotes: [p.materials[0].text],
+            conditions: [],
+            topics: [{ name: "kv-pool", query: "kv-pool" }],
+          }),
+        };
+      }
+      if (p.mode === "drop-discover") {
+        const hasReadPool = (p.read ?? []).some((r: { id: string }) => r.id === "kv-pool");
+        if (!hasReadPool) {
+          return {
+            id: req.id,
+            ok: true,
+            exitCode: 0,
+            stderrTail: "",
+            costUsd: 0,
+            output: JSON.stringify({ request: { pages: ["kv-pool"] } }),
+          };
+        }
+        return {
+          id: req.id,
+          ok: true,
+          exitCode: 0,
+          stderrTail: "",
+          costUsd: 0,
+          output: JSON.stringify({
+            read: [],
+            fetch: [],
+            search: [],
+            pages: [
+              {
+                path: "sources/mooncake-hybrid-pool.md",
+                reason: "新增资料",
+                toc: { part: "references", section: "测试资料" },
+                evidence: [p.notes[0].ref],
+                comparisons: [{ page: "kv-pool", quote: "外部池按对象标识查找前缀。", reason: "承接基础池" }],
+              },
+            ],
+            question: "",
+            report: "新增",
+            done: true,
+            outcome: { kind: "integrate", reason: "新增", comparisons: [] },
+          }),
+        };
+      }
+      if (p.mode === "drop-generate") {
+        return {
+          id: req.id,
+          ok: true,
+          exitCode: 0,
+          stderrTail: "",
+          costUsd: 0,
+          output: JSON.stringify({
+            text: `---\nid: mooncake-hybrid-pool\ntitle: Mooncake 缓存池扩展\naliases: [Mooncake 传输连接器扩展]\ntype: source\nsummary: 混合缓存池说明\nsources: [${p.notes[0].ref}]\nrelations:\n  - to: kv-pool\n    kind: builds-on\n    note: 基于外部池\nevidence: I\nupdated: '2026-11-28'\n---\n见 [KV Pool](../concepts/kv-pool.md)。\n`,
+            diagrams: [],
+            revision: null,
+          }),
+        };
+      }
+      if (typeof p.task?.id === "string") seenCheckIds.push(p.task.id);
+      return {
+        id: req.id,
+        ok: true,
+        exitCode: 0,
+        stderrTail: "",
+        costUsd: 0,
+        output: JSON.stringify({ issues: [], contradictions: [], report: "ok" }),
+      };
+    };
+
+    const done = await (await startDrop(f.root, b.id, {}, { runAgent: agent, validate: () => [] })).done;
+    expect(done.state, done.error).toBe("review");
+    const relIdx = seenCheckIds.findIndex((id) => id.startsWith("relation:kv-pool:mooncake-hybrid-pool"));
+    const nameConnIdx = seenCheckIds.findIndex((id) =>
+      id.startsWith("name:mooncake-hybrid-pool:mooncake-connector"),
+    );
+    expect(relIdx).toBeGreaterThanOrEqual(0);
+    if (nameConnIdx >= 0) expect(relIdx).toBeLessThan(nameConnIdx);
+    expect(seenCheckIds.some((id) => id.startsWith("name:mooncake-hybrid-pool:kv-pool"))).toBe(false);
+  });
 });

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { WORK_MODEL } from "./model-use";
-import { restrictedArgs, runRestrictedClaude } from "./restricted-claude";
+import { RESTRICTED_OUTPUT_LIMIT_BYTES, restrictedArgs, runRestrictedClaude } from "./restricted-claude";
 
 const mocks = vi.hoisted(() => ({ spawn: vi.fn(), command: vi.fn() }));
 vi.mock("./claude-cli", () => ({ spawnClaude: mocks.spawn, resolveClaudeCommand: mocks.command }));
@@ -55,7 +55,7 @@ describe("restricted CLI contract", () => {
     [{ ...success, is_error: true }],
     [{ type: "assistant", message: { content: [{ type: "tool_use", name: "Read" }] } }, success],
     [{ type: "assistant", message: { content: [null] } }, success],
-    [{ ...success, result: "x".repeat(128 * 1024 + 1) }],
+    [{ ...success, result: "x".repeat(RESTRICTED_OUTPUT_LIMIT_BYTES + 1) }],
   ])("rejects malformed or tool-using streams", async (...events) => {
     transport(events);
     expect((await runRestrictedClaude(req())).ok).toBe(false);

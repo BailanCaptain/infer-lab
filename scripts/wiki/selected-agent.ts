@@ -7,7 +7,7 @@ import { withBudget } from "./budget";
 import { runClaude } from "./claude-cli";
 import { runAnthropicCompatible, runHarnessCommand, runOpenAiCompatible } from "./http-provider";
 import { strayPaths } from "./ingest";
-import { restrictedArgs, runRestrictedClaude } from "./restricted-claude";
+import { RESTRICTED_OUTPUT_LIMIT_BYTES, restrictedArgs, runRestrictedClaude } from "./restricted-claude";
 import { localFile } from "./review-files";
 import { type ModelSelectionConfig, readClaudeEnv, selectedModel } from "./sync-config";
 import { atomicText } from "./workflow";
@@ -153,7 +153,10 @@ export const selectedAgent =
         };
         if (!result.ok) return base;
         try {
-          if (!output.trim() || Buffer.byteLength(output) > (restricted ? 128 * 1024 : 1024 * 1024))
+          if (
+            !output.trim() ||
+            Buffer.byteLength(output) > (restricted ? RESTRICTED_OUTPUT_LIMIT_BYTES : 1024 * 1024)
+          )
             throw new Error("缺少有效输出或结果过大");
           if (!restricted) {
             const value = filesSchema.parse(

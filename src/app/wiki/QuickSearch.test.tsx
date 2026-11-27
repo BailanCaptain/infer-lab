@@ -607,5 +607,16 @@ describe("Wiki 快捷搜索状态机与视图（Task 751 第 2 短轮）", () =>
       expect(items[0]?.route, query).toBe(`/tools?tab=calculator&tp=${expectedTp}`);
       expect(decodeOverlay(items[1]?.route ?? "").tp, query).toBe(expectedTp);
     }
+
+    // Round-2 P2: 显式越界或非整数 TP（如 128、0、abc）绝不静默改写为 TP=4，仅保留配置体检台入口
+    for (const invalidTpQuery of ["--tensor-parallel-size 128", "-tp 0", "-tp abc", "--tp=99"]) {
+      const items = matchQuickSearchActionItems(invalidTpQuery);
+      expect(
+        items.map((x) => x.id),
+        invalidTpQuery,
+      ).toEqual(["action:doctor-check-cmd"]);
+      expect(items[0]?.route, invalidTpQuery).toContain("tab=doctor");
+      expect(items[0]?.route, invalidTpQuery).not.toContain("tp=4");
+    }
   });
 });

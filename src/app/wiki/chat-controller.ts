@@ -159,8 +159,13 @@ async function streamChat(
           reportBackendOnlineForEpoch(reqEpoch);
         }
       }
-      if (ev === "text") on.text(String(data.text ?? ""));
-      else if (ev === "tool") on.tool(data.target as string | undefined);
+      if (ev === "text") {
+        if (typeof data.text !== "string") {
+          on.error("流式响应数据格式异常，回答未能完整解析。");
+          continue;
+        }
+        on.text(data.text);
+      } else if (ev === "tool") on.tool(data.target as string | undefined);
       else if (ev === "toolEvidence") on.toolEvidence?.(data);
       else if (ev === "cite") on.cite(data as never);
       else if (ev === "persisted") {
@@ -671,6 +676,15 @@ export function createChatController(deps: ChatControllerDeps = {}) {
           persisted: (v) => {
             if (!isCurrentTurn() || errored) return;
             text.flush();
+            const currentText =
+              typeof v.finalText === "string"
+                ? v.finalText
+                : (msgs.find((item) => item.key === agentKey)?.text ?? "");
+            if (!currentText.trim()) {
+              errored = true;
+              patch((l) => ({ ...l, text: `${l.text}\n\n**出错了**：问答没有返回正文`.trim() }));
+              return;
+            }
             turnState.persisted = true;
             if (v.sessionId) sessionId = v.sessionId;
             msgs = msgs.map((item) => {
@@ -766,6 +780,13 @@ export function createChatController(deps: ChatControllerDeps = {}) {
           done: (sid, answerId, finalText) => {
             if (!isCurrentTurn() || errored) return;
             text.flush();
+            const currentText =
+              finalText !== undefined ? finalText : (msgs.find((item) => item.key === agentKey)?.text ?? "");
+            if (!turnState.persisted && !currentText.trim()) {
+              errored = true;
+              patch((l) => ({ ...l, text: `${l.text}\n\n**出错了**：问答没有返回正文`.trim() }));
+              return;
+            }
             doneReceived = true;
             if (sid) sessionId = sid;
             if (answerId || finalText !== undefined) {

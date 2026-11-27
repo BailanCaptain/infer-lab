@@ -1066,5 +1066,35 @@ describe("handleRpc（MCP 的 stdio JSON-RPC）", () => {
     // P3-16: 保留完整配置命名空间 displayTitle（如 stair_config.absolute_balance_threshold）
     const stairHits = realWiki.search("stair_config.absolute_balance_threshold", 5);
     expect(stairHits[0]?.title).toBe("stair_config.absolute_balance_threshold");
+
+    // Round-2 P2: ascend_plan_deploy 显式区分未实测 hcclTotalMaterializedMiB (null)、配置总和与条件复用下界
+    const hcclPlanRes = handleRpc(
+      {
+        jsonrpc: "2.0",
+        id: 908,
+        method: "tools/call",
+        params: {
+          name: "ascend_plan_deploy",
+          arguments: {
+            model: "qwen3-30b-a3b",
+            cardId: "a2-64g",
+            tpSize: 4,
+            dpSize: 1,
+            enableEp: true,
+            weightPrecision: "w8a8_dynamic",
+            version: "v0.30.0",
+          },
+        },
+      },
+      realWiki,
+    );
+    const hcclPlanJson = JSON.parse(rpcText(hcclPlanRes)) as {
+      hcclTotalMaterializedMiB: number | null;
+      hcclConfiguredTotalMiB: number;
+      hcclConditionalReuseLowerBoundMiB: number;
+    };
+    expect(hcclPlanJson.hcclTotalMaterializedMiB).toBeNull();
+    expect(hcclPlanJson.hcclConfiguredTotalMiB).toBe(1250);
+    expect(hcclPlanJson.hcclConditionalReuseLowerBoundMiB).toBe(450);
   });
 });

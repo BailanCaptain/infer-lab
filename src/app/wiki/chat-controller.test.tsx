@@ -1527,5 +1527,44 @@ describe("chat-controller P2 稳定性加固与静态离线优雅降级", () => 
     await ctlBad.send("测试损坏 text SSE");
     expect(ctlBad.getState().msgs[1]?.status).toBe("failed");
     expect(ctlBad.getState().msgs[1]?.text).toContain("出错了");
+
+    // Round-2 P2: text event missing string `text` (`{}`) or empty text + done must fail, never complete blank
+    setBackendAvailability("unknown");
+    const emptyObjFetch: typeof fetch = async () =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          start(c) {
+            c.enqueue(
+              new TextEncoder().encode('event: text\ndata: {}\n\nevent: done\ndata: {"sessionId":"s"}\n\n'),
+            );
+            c.close();
+          },
+        }),
+        { status: 200, headers: { "content-type": "text/event-stream" } },
+      );
+    const ctlEmptyObj = createChatController({ storage: createMemoryStorage(), fetchImpl: emptyObjFetch });
+    await ctlEmptyObj.send("测试空对象 text SSE");
+    expect(ctlEmptyObj.getState().msgs[1]?.status).toBe("failed");
+    expect(ctlEmptyObj.getState().msgs[1]?.text).toContain("出错了");
+
+    setBackendAvailability("unknown");
+    const blankDoneFetch: typeof fetch = async () =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          start(c) {
+            c.enqueue(
+              new TextEncoder().encode(
+                'event: text\ndata: {"text":"   "}\n\nevent: done\ndata: {"sessionId":"s"}\n\n',
+              ),
+            );
+            c.close();
+          },
+        }),
+        { status: 200, headers: { "content-type": "text/event-stream" } },
+      );
+    const ctlBlankDone = createChatController({ storage: createMemoryStorage(), fetchImpl: blankDoneFetch });
+    await ctlBlankDone.send("测试纯空白回答 done");
+    expect(ctlBlankDone.getState().msgs[1]?.status).toBe("failed");
+    expect(ctlBlankDone.getState().msgs[1]?.text).toContain("问答没有返回正文");
   });
 });

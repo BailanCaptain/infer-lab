@@ -17,11 +17,8 @@ import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
 import { type CorpusDocument, errorFragments, retrieveCorpus } from "./corpus-retrieve";
-import {
-  collectFirstMarkdownDefinitions,
-  collectResolvedMarkdownLinkUrls,
-  type MarkdownLinkAstNode,
-} from "./markdown";
+import { EVIDENCE_MARK_RE } from "./evidenceMarks";
+import type { MarkdownLinkAstNode } from "./markdown";
 import { pageDisplayTitle } from "./param-display";
 import { buildAdjacency } from "./relations";
 import { type ReaderSearchIndex, type Relation, readerSearchIndexSchema } from "./schema";
@@ -1302,6 +1299,7 @@ export interface CitationVerdict {
 const citationMarkdownParser = unified().use(remarkParse).use(remarkGfm).use(remarkCjkFriendly);
 
 type PositionedAstNode = MarkdownLinkAstNode & {
+  value?: string;
   position?: { start?: { offset?: number }; end?: { offset?: number } };
 };
 
@@ -1327,43 +1325,205 @@ export function parseCitationMarkdownAst(text: string): PositionedAstNode {
   return parsed;
 }
 
-export function resolveMarkdownReferenceHref(text: string, label: string): string | undefined {
-  const defs = collectFirstMarkdownDefinitions(parseCitationMarkdownAst(text));
-  return defs.get(label.trim().replace(/\s+/g, " ").toUpperCase())?.url;
+function collectReachableFootnoteIds(root: PositionedAstNode): Set<string> {
+  const defsById = new Map<string, PositionedAstNode[]>();
+  const queue: string[] = [];
+  const collectRefs = (node: PositionedAstNode, insideDef: boolean) => {
+    if (node.type === "code" || node.type === "inlineCode" || node.type === "html") return;
+    if (node.type === "footnoteDefinition") {
+      if (!insideDef && typeof node.identifier === "string") {
+        const key = node.identifier.toUpperCase();
+        const list = defsById.get(key) ?? [];
+        list.push(node);
+        defsById.set(key, list);
+      }
+      return;
+    }
+    if (node.type === "footnoteReference" && typeof node.identifier === "string") {
+      queue.push(node.identifier.toUpperCase());
+      return;
+    }
+    for (const child of (node.children as PositionedAstNode[] | undefined) ?? []) {
+      collectRefs(child, insideDef);
+    }
+  };
+  collectRefs(root, false);
+  const reachable = new Set<string>();
+  while (queue.length > 0) {
+    const id = queue.pop()!;
+    if (!id || reachable.has(id) || !defsById.has(id)) continue;
+    reachable.add(id);
+    for (const defNode of defsById.get(id) ?? []) {
+      for (const child of (defNode.children as PositionedAstNode[] | undefined) ?? []) {
+        collectRefs(child, true);
+      }
+    }
+  }
+  return reachable;
 }
 
-export function citedPageLinks(answer: string): string[] {
-  const tree = parseCitationMarkdownAst(answer);
-  return collectResolvedMarkdownLinkUrls(tree).filter((url) => WIKI_PAGE_HREF_RE.test(url));
-}
-
-/** Shared exclusion of fenced, 4-space indented, and inline code examples from answer citation checks. */
-export function citationProse(text: string): string {
-  const tree = parseCitationMarkdownAst(text);
-  const ranges: [number, number][] = [];
+function collectVisibleDefinitions(
+  root: PositionedAstNode,
+  reachableFootnotes: ReadonlySet<string>,
+): Map<string, PositionedAstNode> {
+  const definitions = new Map<string, PositionedAstNode>();
   const walk = (node: PositionedAstNode) => {
-    if (node.type === "code" || node.type === "inlineCode") {
-      const start = node.position?.start?.offset;
-      const end = node.position?.end?.offset;
-      if (typeof start === "number" && typeof end === "number" && end > start) {
-        ranges.push([start, end]);
+    if (
+      node.type === "footnoteDefinition" &&
+      !reachableFootnotes.has((node.identifier ?? "").toUpperCase())
+    ) {
+      return;
+    }
+    if (node.type === "definition" && typeof node.identifier === "string" && typeof node.url === "string") {
+      const key = node.identifier.toUpperCase();
+      if (key && !definitions.has(key)) definitions.set(key, node);
+    }
+    for (const child of (node.children as PositionedAstNode[] | undefined) ?? []) walk(child);
+  };
+  walk(root);
+  return definitions;
+}
+
+function flattenVisibleInlineText(node: PositionedAstNode): string {
+  if (node.type === "code" || node.type === "inlineCode" || node.type === "html") return "";
+  if (node.type === "text") return node.value ?? "";
+  return ((node.children as PositionedAstNode[] | undefined) ?? []).map(flattenVisibleInlineText).join("");
+}
+
+export interface ExtractedEvidenceMark {
+  label: string;
+  level: string;
+  index: string;
+  href?: string | undefined;
+}
+
+export function extractVisibleEvidenceMarks(text: string): ExtractedEvidenceMark[] {
+  const tree = parseCitationMarkdownAst(text);
+  const reachableFootnotes = collectReachableFootnoteIds(tree);
+  const definitions = collectVisibleDefinitions(tree, reachableFootnotes);
+  const marks: ExtractedEvidenceMark[] = [];
+  const bareLabelRe = /^([SCDAIM!])(\d*)$/;
+
+  const walk = (node: PositionedAstNode) => {
+    if (
+      node.type === "code" ||
+      node.type === "inlineCode" ||
+      node.type === "html" ||
+      node.type === "definition"
+    ) {
+      return;
+    }
+    if (
+      node.type === "footnoteDefinition" &&
+      !reachableFootnotes.has((node.identifier ?? "").toUpperCase())
+    ) {
+      return;
+    }
+    if (node.type === "link" || node.type === "linkReference") {
+      const href =
+        node.type === "link"
+          ? node.url
+          : typeof node.identifier === "string"
+            ? definitions.get(node.identifier.toUpperCase())?.url
+            : undefined;
+      const linkText = flattenVisibleInlineText(node);
+      const trimmed = linkText.trim();
+      const single = bareLabelRe.exec(trimmed);
+      if (single) {
+        marks.push({ label: `[${single[1]}${single[2]}]`, level: single[1]!, index: single[2]!, href });
+      } else {
+        for (const m of linkText.matchAll(new RegExp(EVIDENCE_MARK_RE.source, "g"))) {
+          marks.push({ label: m[0], level: m[1]!, index: m[2] ?? "", href });
+        }
+      }
+      return;
+    }
+    if (node.type === "text" && typeof node.value === "string") {
+      for (const m of node.value.matchAll(new RegExp(EVIDENCE_MARK_RE.source, "g"))) {
+        marks.push({ label: m[0], level: m[1]!, index: m[2] ?? "" });
       }
       return;
     }
     for (const child of (node.children as PositionedAstNode[] | undefined) ?? []) walk(child);
   };
   walk(tree);
-  if (ranges.length === 0) return text;
-  ranges.sort((a, b) => a[0] - b[0]);
-  let out = "";
-  let cursor = 0;
-  for (const [start, end] of ranges) {
-    if (start < cursor) continue;
-    out += text.slice(cursor, start);
-    cursor = end;
+  return marks;
+}
+
+export function citedPageLinks(answer: string): string[] {
+  const tree = parseCitationMarkdownAst(answer);
+  const reachableFootnotes = collectReachableFootnoteIds(tree);
+  const definitions = collectVisibleDefinitions(tree, reachableFootnotes);
+  const urls: string[] = [];
+  const walk = (node: PositionedAstNode) => {
+    if (node.type === "code" || node.type === "inlineCode" || node.type === "html") return;
+    if (
+      node.type === "footnoteDefinition" &&
+      !reachableFootnotes.has((node.identifier ?? "").toUpperCase())
+    ) {
+      return;
+    }
+    if (node.type === "link" && typeof node.url === "string") {
+      urls.push(node.url);
+    } else if (node.type === "linkReference" && typeof node.identifier === "string") {
+      const def = definitions.get(node.identifier.toUpperCase());
+      if (def && typeof def.url === "string") urls.push(def.url);
+    }
+    for (const child of (node.children as PositionedAstNode[] | undefined) ?? []) walk(child);
+  };
+  walk(tree);
+  return urls.filter((url) => WIKI_PAGE_HREF_RE.test(url));
+}
+
+function stripExcludedAstRanges(text: string, excludeAllHtml: boolean): string {
+  const tree = parseCitationMarkdownAst(text);
+  const reachableFootnotes = collectReachableFootnoteIds(tree);
+  const ranges: [number, number][] = [];
+  const addRange = (node: PositionedAstNode) => {
+    const start = node.position?.start?.offset;
+    const end = node.position?.end?.offset;
+    if (typeof start === "number" && typeof end === "number" && end > start) {
+      ranges.push([start, end]);
+    }
+  };
+  const walk = (node: PositionedAstNode) => {
+    if (node.type === "code" || node.type === "inlineCode") {
+      addRange(node);
+      return;
+    }
+    if (node.type === "html" && excludeAllHtml) {
+      addRange(node);
+      return;
+    }
+    if (
+      node.type === "footnoteDefinition" &&
+      !reachableFootnotes.has((node.identifier ?? "").toUpperCase())
+    ) {
+      addRange(node);
+      return;
+    }
+    for (const child of (node.children as PositionedAstNode[] | undefined) ?? []) walk(child);
+  };
+  walk(tree);
+  let out = text;
+  if (ranges.length > 0) {
+    ranges.sort((a, b) => a[0] - b[0]);
+    let sliced = "";
+    let cursor = 0;
+    for (const [start, end] of ranges) {
+      if (start < cursor) continue;
+      sliced += text.slice(cursor, start);
+      cursor = end;
+    }
+    sliced += text.slice(cursor);
+    out = sliced;
   }
-  out += text.slice(cursor);
-  return out;
+  return excludeAllHtml ? out.replace(/<!--[\s\S]*?(?:-->|$)/g, "") : out;
+}
+
+/** Shared exclusion of code blocks, inline code, and unreferenced footnotes from prose checks. */
+export function citationProse(text: string): string {
+  return stripExcludedAstRanges(text, false);
 }
 
 export function matchesCitedPage(
@@ -1383,13 +1543,14 @@ export function matchesCitedPage(
 const UNCOVERED = /（未收录）|\(未收录\)|知识库里?还没有|知识库[中内]没有|尚未收录/;
 
 function isPureClarificationQuestion(proseText: string): boolean {
-  const cleaned = proseText.replace(/<!--[\s\S]*?-->/g, "").trim();
+  const cleaned = proseText.trim();
   if (!cleaned || !/[?？]/.test(cleaned)) return false;
-  // 忽略版本号与技术标识符内部的点号（如 v0.30、3.14、torch.npu），只检查真正的陈述句终止标点
+  // 忽略版本号与技术标识符内部的单个点号（如 v0.30、3.14、torch.npu），保留省略号与句末标点
   const withoutTokenDots = cleaned.replace(/(?<=[A-Za-z0-9_])\.(?=[A-Za-z0-9_])/g, "_");
   if (/[。．.!！;；]/.test(withoutTokenDots)) return false;
+  // 按换行以及非紧接问号的省略号（`…` / `...`）切分子句，防止「断言… 追问？」伪装成纯澄清
   const clauses = withoutTokenDots
-    .split(/\r?\n+/)
+    .split(/(?:\r?\n+|(?:\.{2,}|[…⋯]+)(?!\s*[?？]))/)
     .map((line) => line.trim())
     .filter(Boolean);
   return clauses.length > 0 && clauses.every((line) => /[?？][”"’')）\]】]*$/.test(line));
@@ -1399,12 +1560,13 @@ export function citationCheck(answer: string): CitationVerdict {
   const text = answer.trim();
   if (!text) return { cited: false, selfDeclaredUncovered: false, reason: "回答为空" };
 
-  const prose = citationProse(text);
-  if (UNCOVERED.test(prose)) return { cited: true, selfDeclaredUncovered: true };
+  // ChatMarkdown 开启 skipHtml：所有 HTML 节点与注释对读者不可见，不能用来豁免未收录或藏匿断言
+  const visibleProse = stripExcludedAstRanges(text, true);
+  if (UNCOVERED.test(visibleProse)) return { cited: true, selfDeclaredUncovered: true };
   if (citedPageLinks(text).length) return { cited: true, selfDeclaredUncovered: false };
 
-  // 全是疑问句（反问、澄清）不构成断言，不要求引用；其余陈述文本（无论末尾是否带句号）均须引用
-  if (isPureClarificationQuestion(prose)) return { cited: true, selfDeclaredUncovered: false };
+  // 全是疑问句（反问、澄清）不构成断言，不要求引用；其余陈述文本（无论末尾是否带句号或省略号）均须引用
+  if (isPureClarificationQuestion(visibleProse)) return { cited: true, selfDeclaredUncovered: false };
 
   return {
     cited: false,

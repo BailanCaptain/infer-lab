@@ -393,7 +393,9 @@ function runSimTool(name: string, args: Record<string, unknown>): unknown {
         lowGiB: Number((s.lowBytes / GIB).toFixed(2)),
         highGiB: Number((s.highBytes / GIB).toFixed(2)),
       })),
-      hcclTotalMaterializedMiB: Number(plan.hcclEstimate.totalMaterializedMiB.toFixed(1)),
+      hcclTotalMaterializedMiB: null,
+      hcclConfiguredTotalMiB: Number(plan.hcclEstimate.totalConfiguredMiB.toFixed(1)),
+      hcclConditionalReuseLowerBoundMiB: Number(plan.hcclEstimate.conditionalReuseLowerBoundMiB.toFixed(1)),
       blockers: plan.fourQuestions.q1Fit.blockers.map((b) => ({
         id: b.id,
         title: b.title,

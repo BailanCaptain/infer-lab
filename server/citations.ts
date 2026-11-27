@@ -5,8 +5,8 @@ import {
   citationCheck,
   citationProse,
   citedPageLinks,
+  extractVisibleEvidenceMarks,
   matchesCitedPage,
-  resolveMarkdownReferenceHref,
 } from "../src/content/wiki/retrieve";
 
 export function pageMatchesCitedHref(href: string, page: { file: string; text: string }): boolean {
@@ -43,22 +43,12 @@ export function checkAnswerCitations(
   for (const href of citedPageLinks(answer)) {
     if (!resolvePage(href)) return fail(`引用页面不在当前知识版本中：${href}`);
   }
-  // Keep code examples out of the evidence contract, as citedPageLinks does.
-  const prose = citationProse(answer);
-  for (const mark of prose.matchAll(new RegExp(EVIDENCE_MARK_RE.source, "g"))) {
-    const [label, level, index] = mark;
-    if (!NUMBERED_EVIDENCE_LEVELS.has(level!)) {
+  // Extract evidence marks via MDAST (supporting <url>, link titles, and reference links; excluding code, HTML, and unreferenced footnotes).
+  for (const { label, level, index, href } of extractVisibleEvidenceMarks(answer)) {
+    if (!NUMBERED_EVIDENCE_LEVELS.has(level)) {
       if (index) return fail(`${label} 不能带来源编号；推导与推断不能冒充一手证据。`);
       continue;
     }
-    const tail = prose.slice(mark.index! + label.length);
-    const inlineHref = /^\(([^\s)]+)\)/.exec(tail)?.[1];
-    const refMatch = !inlineHref ? /^\[([^\]]*)\]/.exec(tail) : null;
-    const href =
-      inlineHref ??
-      (refMatch
-        ? resolveMarkdownReferenceHref(answer, refMatch[1] || label.slice(1, -1))
-        : resolveMarkdownReferenceHref(answer, label.slice(1, -1)));
     const source = href ? resolvePage(href) : undefined;
     if (!index || !source) return fail(`${label} 未明确绑定所属页；请将带编号的标记直接链接到知识库页面。`);
     const parsed = parsePage(source.file, source.text);
@@ -67,7 +57,7 @@ export function checkAnswerCitations(
     const ordinal = Number(index);
     if (!Number.isSafeInteger(ordinal) || ordinal < 1 || ordinal > page.fm.sources.length)
       return fail(`${source.file} 没有第 ${index} 条来源。`);
-    const body = citationProse(page.body);
+    const body = citationProse(page.body).replace(/<!--[\s\S]*?(?:-->|$)/g, "");
     if (![...body.matchAll(new RegExp(EVIDENCE_MARK_RE.source, "g"))].some((m) => m[0] === label))
       return fail(`${source.file} 没有该证据标记 ${label}；请沿用原页等级与编号。`);
   }

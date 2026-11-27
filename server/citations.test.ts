@@ -114,4 +114,43 @@ it("P1-2, P1-3 & P2-12: rejects unpunctuated assertions and 4-space indented cod
   expect(
     checkAnswerCitations("通信域显存缓冲 [C1](#/wiki/gap-a5164fe10fa9184412f8#一句话)。", [hcclPage]),
   ).toMatchObject({ cited: true, selfDeclaredUncovered: false });
+
+  // Round-2 P1: Unreferenced footnote definition renders zero links in ChatMarkdown and must fail,
+  // whereas a referenced footnote definition renders the link and passes
+  expect(
+    checkAnswerCitations("TP shards tensors.\n\n[^source]: [TP](concepts/tensor-parallel.md)", [tpPage]),
+  ).toMatchObject({ cited: false });
+  expect(
+    checkAnswerCitations("TP shards tensors.[^source]\n\n[^source]: [TP](concepts/tensor-parallel.md)", [
+      tpPage,
+    ]),
+  ).toMatchObject({ cited: true, selfDeclaredUncovered: false });
+
+  // Round-2 P1: Ellipsis before trailing question & HTML comment hiding NOT_INDEXED_RE must fail
+  expect(checkAnswerCitations("TP shards tensors… What version do you use?", [])).toMatchObject({
+    cited: false,
+  });
+  expect(checkAnswerCitations("TP shards tensors... What version do you use?", [])).toMatchObject({
+    cited: false,
+  });
+  expect(checkAnswerCitations("TP shards tensors. <!-- 尚未收录 -->", [])).toMatchObject({
+    cited: false,
+    selfDeclaredUncovered: false,
+  });
+  expect(checkAnswerCitations("What version do you use?", [])).toMatchObject({
+    cited: true,
+    selfDeclaredUncovered: false,
+  });
+
+  // Round-2 P2: Markdown <url> angle brackets and link titles on numbered citations must pass
+  const baselinePage = {
+    file: "sources/v030rc2-baseline.md",
+    text: "---\nid: v030rc2-baseline\ntitle: Baseline\ntype: source\nsummary: 基线\nsources: [https://a, https://b, https://c]\nevidence: C\nupdated: '2026-09-15'\n---\n## 一句话\n基线说明 [C3]。\n",
+  };
+  expect(
+    checkAnswerCitations("基线说明 [C3](<sources/v030rc2-baseline.md>)。", [baselinePage]),
+  ).toMatchObject({ cited: true, selfDeclaredUncovered: false });
+  expect(
+    checkAnswerCitations('基线说明 [C3](sources/v030rc2-baseline.md "v0.30rc2 baseline")。', [baselinePage]),
+  ).toMatchObject({ cited: true, selfDeclaredUncovered: false });
 });

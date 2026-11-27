@@ -304,13 +304,41 @@ export function matchQuickSearchActionItems(rawQuery: string): QuickSearchItem[]
       ),
     ];
   }
-  if (/(?:--)?tensor[-_]parallel[-_]size\b|^(?:-tp|--tp)(?:\s+\d+|\s*=\s*\d+)?$/i.test(q)) {
-    const tpMatch = /(?:(?:--)?tensor[-_]parallel[-_]size|^(?:-tp|--tp))(?:\s*=\s*|\s*:\s*|\s+)(\d+)\b/i.exec(
-      q,
-    );
-    const parsedTp = tpMatch ? Number(tpMatch[1]) : undefined;
-    const tpSize =
-      parsedTp !== undefined && Number.isInteger(parsedTp) && parsedTp >= 1 && parsedTp <= 64 ? parsedTp : 4;
+  if (/(?:--)?tensor[-_]parallel[-_]size\b|^(?:-tp|--tp)(?:$|\s|=|:)/i.test(q)) {
+    const explicitArgMatch =
+      /(?:(?:--)?tensor[-_]parallel[-_]size|^(?:-tp|--tp))(?:\s*=\s*|\s*:\s*|\s+)([^\s]+)/i.exec(q);
+    const rawExplicitVal = explicitArgMatch?.[1];
+    const hasExplicitVal =
+      rawExplicitVal !== undefined && !/^[\u3400-\u9fff？?！!，,。：:；;]+$/.test(rawExplicitVal);
+    const parsedTp =
+      hasExplicitVal && /^\d+$/.test(rawExplicitVal) ? Number.parseInt(rawExplicitVal, 10) : undefined;
+    if (
+      hasExplicitVal &&
+      (parsedTp === undefined || !Number.isSafeInteger(parsedTp) || parsedTp < 1 || parsedTp > 64)
+    ) {
+      const { sanitized } = sanitizeDiagnosticText(q);
+      const cmdForDoctor = /\bvllm\s+serve\b/i.test(sanitized)
+        ? sanitized
+        : `vllm serve Qwen/Qwen3-32B ${sanitized.startsWith("-") ? sanitized : `--${sanitized}`}`;
+      const shareRes = buildDoctorShareLink({
+        topology: "single",
+        hardwareFamily: "A2",
+        version: "v0.30.0",
+        modelHint: "auto",
+        commandText: cmdForDoctor,
+      });
+      const doctorRoute = shareRes.ok ? `/tools?${shareRes.params.toString()}` : "/tools?tab=doctor";
+      return [
+        makeActionItem(
+          "action:doctor-check-cmd",
+          "tool",
+          "送去配置体检台：诊断 TP 张量并行度参数越界或格式异常",
+          "显式指定的 TP 参数超出 1..64 合法整数范围，不在算账台或 3D 视图中静默改写为默认档位",
+          doctorRoute,
+        ),
+      ];
+    }
+    const tpSize = parsedTp ?? 4;
     const hwCardId = tpSize > 8 ? "a3-die64g" : "a2-64g";
     const hwTitleHost = tpSize > 8 ? "Atlas A3 16-Die" : "Atlas 800T A2 整机";
     return [

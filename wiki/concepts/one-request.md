@@ -4,8 +4,8 @@ title: 一条请求：在官方双机部署上从提示词走到回答结束
 type: concept
 origin: gap
 summary: >-
-  沿一条 4 个 token 的示例请求 R1，在两台 Atlas 800 A2、DP2×TP8、EP16、MTP 草拟 3
-  个的官方部署上走完七站：入口、调度、准备输入、45 层前向、采样与草拟、结果更新、返回收尾；每站给出每张卡上的形状、次数和字节数。
+  沿 4 个 token 的示例请求 R1，在两台 Atlas 800 A2（双机数据并行 DP2 × 机内张量并行 TP8、16 卡专家并行 EP16、多 token
+  预测 MTP 草拟 3 个）部署上走完七站，给出每张卡的形状、通信次数与字节数。
 aliases:
   - 单请求推理
   - 单请求全过程
@@ -104,6 +104,7 @@ sources:
   - 'vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L823-L845'
   - 'vllm-ascend@8d6180e2:vllm_ascend/ascend_forward_context.py#L259-L320'
   - 'vllm-ascend@8d6180e2:vllm_ascend/worker/v2/model_runner.py#L289-L300'
+  - 'vllm-ascend@2ed6cbba:vllm_ascend/worker/worker.py#L497-L504'
 relations:
   - to: learning-guide
     kind: builds-on
@@ -133,7 +134,7 @@ verified:
   - main
 evidence: C
 contradicts: []
-updated: 2026-11-03T00:00:00.000Z
+updated: '2026-11-03'
 rawSources:
   - >-
     raw/sha256-733f71dd7d1dd1a301bfaf1f59040a866c26548025fe7c6b36cc6cb3c01dd135.md
@@ -178,21 +179,21 @@ file: one-request-system
 
 ## 示例请求 R1 与官方双机部署
 
-**示例请求 R1**：提示词经过聊天模板（模型训练时约定的对话格式）和分词后是 4 个 token，记作 `p₀ p₁ p₂ p₃`；服务上此刻只有这一条请求。4 是为演示取的长度，好让每张卡上的张量能逐行写出来。固定 GLM 模板给本页所示单用户消息添加 6 个边界或思考标记，其中 5 个登记为特殊 token，`<think>` 则是普通 added token（额外加入词表、但按普通标记而非特殊控制符处理的 token）；还会加 system 行的文字。[Token 页的实际编码例子](token.md)中，裸正文 4 个 token，套默认模板后是 16 个。换成真实长度，和 token 数有关的形状与字节随之变化，各站的机制不变。后面所有数字都按教学 R1 算，模型维度取 GLM-5.3-Flash 的真实配置。
+**示例请求 R1**：提示词经过聊天模板（模型训练时约定的对话格式）和分词后是 4 个 token，记作 `p₀ p₁ p₂ p₃`；服务上此刻只有这一条请求。4 是为演示取的长度，好让每张卡上的张量能逐行写出来。固定 GLM 模板会给单条用户消息附加 6 个边界或思考标记（其中 5 个登记为特殊 token，`<think>` 为按普通标记处理的 added token），并补一行系统提示。[Token 页的实际编码例子](token.md)中，裸正文 4 个 token，套默认模板后是 16 个。换成真实长度，和 token 数有关的形状与字节随之变化，各站的机制不变。后面所有数字都按教学 R1 算，模型维度取 GLM-5.3-Flash 的真实配置。
 
-本页沿用上一页的[官方双机部署前提](glm-5-3-flash-two-node.md#部署前提)，模型结构见[认识 GLM-5.3-Flash](glm-5-3-flash.md)，所需数值随请求走到各站时再用。权重字节的教学算例采用 3121f187 量化配方的主要语言权重子账；旧 9e55cbc8 的 MLA 大投影仍为 BF16。版本差异、视觉塔及其他未计项统一见[量化版本怎样补进账](glm-5-3-flash-two-node.md#量化版本和视觉塔怎样补进这份账)，这些算例不替代实机加载占用。
+本页沿用上一页的[官方双机部署前提](glm-5-3-flash-two-node.md#部署前提)，模型结构见[认识 GLM-5.3-Flash](glm-5-3-flash.md)，所需数值随请求走到各站时再用。权重字节的教学算例采用 3121f187 量化配方的主要语言权重子账；旧 9e55cbc8 的稀疏潜向量注意力（MLA）大投影仍为 16 位浮点（BF16）。版本差异、视觉塔及其他未计项统一见[量化版本怎样补进账](glm-5-3-flash-two-node.md#量化版本和视觉塔怎样补进这份账)，这些算例不替代实机加载占用。
 
-以下形状与通信次数还采用[共同教学条件](../sources/glm-5-3-flash-baseline.md#双机示例与教学视图)：关闭 [SP](sequence-parallel.md)（sequence parallel，沿 token 维切分激活的序列并行）与共享专家复制，使用 TP8 共享专家、完整词表采样路径；不开扩大 MC2 容量的 prefill 开关。这样才能按后文的完整 token 张量、All-Reduce 和 128-token 门槛演算。改变这些条件时，切片、归约和容量都要重新核对。
+以下形状与通信次数还采用[共同教学条件](../sources/glm-5-3-flash-baseline.md#双机示例与教学视图)：关闭 [SP](sequence-parallel.md)（sequence parallel，沿 token 维切分激活的序列并行）与共享专家复制，使用 TP8 共享专家，并在每卡拼齐整张词表后采样（完整词表路径）；不开扩大通算融合（MC2）容量的 prefill 开关。这样才能按后文的完整 token 张量、All-Reduce 和 128-token 门槛演算。改变这些条件时，切片、归约和容量都要重新核对。
 
 ## 第 1 站 入口：从 HTTP 到 node0 的引擎
 
-**发生在哪里**：node0 的唯一 API server 进程（`--api-server-count 1`，监听 `8000` 端口；node1 以 `--headless` 启动，只起本机 EngineCore），以及它和两个 EngineCore 之间的消息通道。教程未改 `--renderer-num-workers`，因此两组请求的模板渲染与分词都排在 node0 的 `1` 个工作线程上；`vllm-ascend` 只在输出侧修正流式工具调用分段，没有改动请求入口。
+**发生在哪里**：node0 的唯一前端进程 API server（`--api-server-count 1`，监听 `8000` 端口；node1 以 `--headless` 启动，只起本机引擎进程 EngineCore），以及前端与两个 EngineCore 之间的消息通道。教程未改渲染工作线程数 `--renderer-num-workers`，两组请求的模板渲染与分词都排在 node0 的 `1` 个工作线程上；`vllm-ascend` 只在输出侧修正流式工具调用分段，未改动入口。
 
 **为什么这样做**：套模板、分词和把 token 还原成文字都是纯 CPU 的字符串工作，放在单独的前端进程里，引擎进程就能一直忙于调度和驱动 NPU。两台机器各有一个引擎，前端要决定这条请求交给谁。
 
-1. 客户端向 `8000` 端口发送 `POST /v1/chat/completions`。服务对外注册名为 `--served-model-name glm`：请求体里模型名须写 `"glm"`（或省略），写成权重目录名会在模型查找时直接返回 `404`。R1 是纯文本请求，走普通文本编号而非 `prompt_embeds` 或多模态媒体输入（图像占位展开与视觉特征复用见[多模态编码器缓存](multimodal-encoder-cache.md)）。聊天接口先套**聊天模板**（单条消息会多出 `6` 个边界/思考标记和一行系统说明，见[示例请求 R1](#示例请求-r1-与官方双机部署)），再用分词器切成 `prompt_token_ids = [p₀, p₁, p₂, p₃]`（4 个为教学演示设定）并核定长度与采样设置：在 `--max-model-len 133120` 与 `max_tokens = 200` 下，最大允许输入为 $133{,}120 - 200 = 132{,}920$ 个 token，R1 有效输出上限为 $\min(133{,}120 - 4,\; 200) = 200$（若聊天请求两项输出上限都不写，则按剩余上下文取 $133{,}120 - 4 = 133{,}116$；注意教程冒烟示例调老式 `/v1/completions` 时写了 `max_completion_tokens: 50`，该接口忽略此字段并退回默认 `16` 个 token；主启动命令未配工具解析器时传 `tool_choice="auto"` 也会在此步被拒，解析器参数见[部署页 · 怎么开](glm-5-3-flash-two-node.md#怎么开)）。
+1. 客户端向 `8000` 端口发送 `POST /v1/chat/completions`。服务对外注册名为 `--served-model-name glm`：请求体里模型名须写 `"glm"`（或省略），写成权重目录名会返回 `404`。R1 是纯文本请求，走普通文本编号，不传预计算词向量 `prompt_embeds` 或多模态媒体（图像占位展开与复用见[多模态编码器缓存](multimodal-encoder-cache.md)）。聊天接口套完模板、切成 `prompt_token_ids = [p₀, p₁, p₂, p₃]`（4 个演示设定）后核定长度：在 `--max-model-len 133120` 与 `max_tokens = 200` 下，聊天入口允许的最大输入为 $133{,}120 - 200 = 132{,}920$ 个 token，R1 有效输出上限为 $\min(133{,}120 - 4,\; 200) = 200$；若聊天请求未传输出上限，则取剩余上下文 $133{,}116$。若改调老式 `/v1/completions` 并误填 `max_completion_tokens: 50`（如教程冒烟示例），该接口会忽略此字段并退回默认 `16` 个 token。主命令未配工具调用解析器时，传 `tool_choice="auto"` 也会在此步被拒（参数见[部署页 · 怎么开](glm-5-3-flash-two-node.md#怎么开)）。
 2. `AsyncLLM` 是面向服务端的异步引擎接口。它把输入包成 `EngineCoreRequest`（引擎之间传递请求的数据结构），同时在前端进程里给 R1 登记一个输出收集器：之后 R1 的每批 token 编号都回到这里，由它还原成文字。
-3. **选 DP 组。** DP 把请求分给不同执行组；前端按 `分数 = 等待数 × 4 + 运行数` 给两台机器的引擎打分，取分数小的那个。R1 到来时两边都空，分数都是 0，从 0 号开始比较，R1 落到 **DP0，也就是 node0 的引擎**。选中后前端先把 DP0 的等待数在本地加 1，这样紧接着来的下一条请求会被分到 DP1，不必等协调器每 100 ms 一次的计数刷新。选组怎样一步步算、本地计数为什么会过时，见[DP 请求路由](dp-request-routing.md)。
+3. **选 DP 组。** DP 把请求分给不同执行组；前端按 `分数 = 等待数 × 4 + 运行数` 给两台机器的引擎打分，取分数小的那个。R1 到来时两边都空，分数都是 0，从 0 号开始比较，R1 落到 **DP0，也就是 node0 的引擎**。选中后前端先把 DP0 的等待数在本地加 1，紧接着来的下一条请求就会分到 DP1，不必等协调器在负载变化时按至少约 100 ms 发布间隔推送计数（无变化时每 5 秒同步一次）。选组怎样一步步算、本地计数为什么会过时，见[DP 请求路由](dp-request-routing.md)。
 
    负载评分有进入条件：请求已经指定 DP 组时优先使用该值；否则尝试另一条专用引擎选择路径，只有两者都未选定时才进入负载评分。因此，上述 R1 的评分过程还以这两条优先路径均未选定引擎为前提。选定后，前端还会记录请求编号与所选引擎的对应关系，供后续中止请求时定位。专用路径的实现入口列在页末；这里的摘录未展开它的内部选择规则，固定源码中的这些条件也不替代实际部署的请求轨迹。
 4. 请求通过 ZMQ（一个进程间消息库）送进 DP0 引擎进程的输入队列，引擎把它构造成 `Request` 对象，放进调度器（引擎里决定每一步算谁的那部分）的等待队列。
@@ -214,9 +215,9 @@ file: one-request-system
 
 预留的 3 个位置叫 lookahead：下一步 MTP 的 3 个候选也要先写进 KV cache 才能被验证，调度器现在就把它们的位置算进去。
 
-有了 7 这个数，调度器就去缓存池要**块号**，即已分配显存块的编号。这一站沿用两个部署取值：一块覆盖 640 个 token，每个块号在每张卡占 8,355,840 B（约 7.969 MiB）。推导见[剩下的显存变成多少 KV cache](glm-5-3-flash-two-node.md#剩下的显存变成多少-kv-cache)，分配规则见 [KV 块分配](vllm-kv-block-allocation.md)。MoE 决定前馈怎样选专家，注意力类型决定历史存什么；标准 GQA 逐位置 K/V 账单见 [GQA](gqa.md)。
+有了 7 这个数，调度器就去缓存池要**块号**，即已分配显存块的编号。这一站沿用两个部署取值：一块覆盖 640 个 token，每个块号在每张卡占 8,355,840 B（约 7.969 MiB）。推导见[剩下的显存变成多少 KV cache](glm-5-3-flash-two-node.md#剩下的显存变成多少-kv-cache)，分配规则见 [KV 块分配](vllm-kv-block-allocation.md)。MoE 决定前馈怎样选专家，注意力类型决定历史存什么；标准分组查询注意力（GQA）逐位置存 K/V 的账单见 [GQA](gqa.md)。
 
-块号按**缓存组**申请：同组的层存储格式相同，共用一张块号清单。GLM 分成 5 组，其中 MLA（Multi-head Latent Attention）保存每个位置的压缩历史，KDA（Kimi Delta Attention）保存整条请求的固定大小状态，索引器负责挑出 MLA 要读的位置。表里的 ceil 是向上取整：
+块号按**缓存组**申请：同组的层存储格式相同，共用一张块号清单。GLM 分成 5 组：1 个存完整序列历史的 **full 组**（含 MLA 潜向量与索引器池 K）、3 个存固定大小递推状态的 **KDA 组**，以及 1 个存未凑满 4 位置尾状态的 **indexer-state 组**。表里的 ceil 是向上取整：
 
 | 缓存组 | 装的是什么 | 算式 | 块号数 |
 |---|---|---|---|
@@ -239,7 +240,7 @@ file: one-request-blocks
 
 **发生在哪里**：从 DP0 引擎进程到 node0 的 8 个 worker 进程，再到每个 worker 里的 `NPUModelRunner`（worker 里负责组织输入、调用模型和采样的对象）。EP 把 MoE 的专家放在不同卡上；本部署的 EP16 跨两台机器，因此这里还要准备让两边一起执行。
 
-**为什么这样做**：TP 把采用这种切分方式的矩阵分给多张卡；本例 TP8 的 8 张卡处理同一批 token，再按具体模块分担计算。引擎把同一份 `SchedulerOutput` 通过宿主机共享内存广播队列（`/dev/shm` 与主机内存开销见[主机内存与大页](host-memory-and-hugepages.md)）发给 8 个 worker，每个 worker 自己把它翻译成张量；本例只有指定的一个 worker 把模型结果交回引擎。复制模块和 EP 专家遵循各自的分工，不能把所有权重都算成每卡 1/8。
+**为什么这样做**：TP 把采用这种切分方式的矩阵分给多张卡；本例 TP8 的 8 张卡处理同一批 token，再按具体模块分担计算。引擎通过宿主机共享内存广播队列（`/dev/shm` 开销见[主机内存与大页](host-memory-and-hugepages.md)）把同一份 `SchedulerOutput` 发给 8 个 worker。每个 worker 各自把它翻译成张量，最后只由指定的 1 个 worker 把模型结果交回引擎；复制模块和 EP 专家仍按各自分工执行，不能把所有权重都算成每卡 1/8。
 
 每个 worker 做三件事：
 
@@ -312,7 +313,7 @@ GLM 的残差和常见模型不同。**residual**（残差）是每个子层旁�
 
 ### 前 3 层的稠密 MLP
 
-第 0、1、2 层的注意力是 KDA（见下一节），MLP 是普通的 SwiGLU 前馈网络：先把 4096 维升到两份 12288 维（gate 和 up），gate 那份过一次 SiLU（一种平滑的非线性函数）后与 up 逐元素相乘，再降回 4096 维。TP8 把 12288 这一维切成 8 份：
+第 0、1、2 层的注意力是 KDA（见下一节），MLP 采用带门控的 **SwiGLU** 前馈结构。它先把 4096 维同时升到两份 12288 维（gate 和 up），gate 过一次 SiLU 平滑非线性函数后与 up 逐元素相乘，最后降回 4096 维。TP8 把 12288 这一维切成 8 份：
 
 ```text
 gate_up_proj  [4, 4096] × [4096, 3072] → [4, 3072]   每卡 3072 = 2 × 12288 ÷ 8
@@ -397,7 +398,7 @@ MLA 历史写入前做 RMSNorm：按向量的均方根缩放，再乘可学习�
 
 ### MoE 通信：走 MC2 还是 AllGather
 
-这个固定 A2 分支在两种通信方式里选：**MC2**（通算融合，把专家计算和跨卡收发协同执行的一类昇腾实现，按路由结果派发 token）和 **AllGather**（本页关闭 SP 时，先沿 DP 维度收集各组的隐藏向量和路由分数，每张卡再处理落到本卡专家的行）。这里的 AllGather 是这条通信路径的名字；下文单独出现的集合操作写作 All-Gather。本例按两台机器里较大的 token 数判断，门槛是 128 个 token：
+这个固定 A2 分支在两条通信路径里二选一：**MC2**（通算融合，按路由结果把 token 直接发往目标专家卡）和 **AllGather**（关闭 SP 时先跨 DP 收集隐藏向量与路由分数，每卡再算落到本卡专家的行；下文把集合操作本身写作 All-Gather）。选择门槛按两台机器本步较大的 token 数判断，取自最大图尺寸 128：
 
 $$
 \text{MC2 容量门槛} = \lceil 128 \div 8 \rceil \times 8 = 16 \times 8 = 128\text{ 个 token}
@@ -405,10 +406,10 @@ $$
 
 | MC2 容量门槛核对 | 算式 | 结果 |
 | --- | --- | --- |
-| 每卡每次最多处理 | $\lceil 128 \div 8 \rceil$ | **16 个 token** |
+| 每 TP rank 等效容量 | $\lceil 128 \div 8 \rceil$ | **16 个 token** |
 | TP8 组内总门槛 | $16 \times 8$ | **128 个 token**（取两组较大 token 数比较） |
 
-128 正好是 32 条请求 × 每条 4 个 token，也就是最大的 decode 图尺寸：纯 decode 步一定走 MC2；只要任一边这一步超过 128 个 token，比如混进一段较长的 prefill，两边就一起翻到 AllGather。R1 这一步两边都是 4 个 token，走 **MC2**。
+128 等于 32 条请求 × 每条 4 个 token，即最大 decode 图尺寸：纯 decode 步一定走 MC2。只要任一机器本步超过 128 个 token（例如混入较长 prefill），两边就一起切到 AllGather。R1 这一步两边都是 4 个 token，走 **MC2**。
 
 **R1 在一层 MoE 里的每一步：**
 
@@ -442,7 +443,7 @@ prefill 只取最后位置   [1, 4096] × [4096, 19360] → [1, 19360]，38,720 
 TP8 All-Gather        拼成 [1, 154880]，309,760 B
 ```
 
-本例没有请求提示词 logprobs（词表候选 token 的对数概率，客户端显式请求时才需要输出），生成首 token 只需要最后一个位置的分数：每个位置只能看到自己和它前面的位置，位置 3 已经看过 `p₀ … p₃` 全部提示词，它的隐藏向量用来预测提示词之后的第一个 token。前 3 个位置在这一步的作用是把历史写进 KV cache 和 KDA 状态；请求提示词 logprobs 时还会额外计算相应位置的词表分数，见 [lm_head](lm-head.md)。
+本例未请求提示词 logprobs（候选词对数概率），生成首 token 只需最后位置的分数。因为因果掩码只允许每个位置看自己及前文，位置 3 已汇集 `p₀ … p₃` 全部信息，用来预测首个回答 token；前 3 个位置只负责把历史写入缓存（请求提示词 logprobs 时的额外投影见 [lm_head](lm-head.md)）。
 
 在[连续图解的逐层计算段](#scene-token-flow-1)，跟踪这四个位置的张量形状，观察最后位置怎样变成下一 token 的分数。
 
@@ -473,9 +474,9 @@ prefill 那一步 lm_head 只出 1 行，本地输入分片是 38,720 B。若只
 
 **发生在哪里**：node0 每个 worker 里，紧接在前向之后，仍在 NPU 上。
 
-**为什么这样做**：模型算出的是 154880 个词的分数，还不是一个 token，要按请求的采样设置从中选出一个。选完之后，如果每步只出这 1 个 token，每个 token 都要付一次完整的 45 层前向和 218 次通信；MTP 用一层很轻的草稿层先猜出后面 3 个，下一步把它们和确定的 token 一起送进主模型验证，猜对几个就一次多出几个。
+**为什么这样做**：模型算出的是 154880 个词的分数，还不是一个 token，要按请求的采样设置从中选出一个。选完之后，MTP 用一层很轻的草稿层先猜出后面 3 个候选，下一步把它们和确定的 token 一起送进主模型验证；猜对几个就一次推进几个位置，分摊主模型一次 45 层前向的开销（在本页固定 EP16、关闭 SP、R1 主干走 MC2 的设定下对应 218 次通信操作；若关闭 MTP，图档位与通信门槛须另核）。
 
-**先采样。** 本页完整词表路径让 8 张卡都拿到 `[1, 154880]` 分数，并各自执行 sampling（采样）：请求将 `temperature` 设为 `0`（参数对象将 `< 1e-5` 归为 `0`）时走贪心判据，直接 `argmax` 取分数最大的词（`0 < T < 0.01` 则会被抬到 `0.01`，仍走随机分支）；随机采样按温度和启用的 top-k、top-p 条件调整分布后抽取。各 rank 要保持一致的分数与随机数状态；仅设置相同种子并不能证明任意运行轨迹始终一致。本例指定机内编号 0 的 worker 把结果交回引擎。R1 这一步选出第一个回答 token `y₀`，这就是**首 token**。温度、截断、种子和停止条件的细节见[采样](sampling.md)。
+**先采样。** 本页完整词表路径让 8 张卡都拿到 `[1, 154880]` 分数并各自采样。当请求设 `temperature = 0`（`< 1e-5` 归零）时走贪心判据，直接取最大值下标 `argmax`（若设 `0 < T < 0.01` 则抬至 `0.01` 仍走随机分支）。随机采样先按温度缩放，再按前 k 高分截断（top-k）与累计概率截断（top-p）过滤分布后抽取。各 rank 须保持一致的分数与随机数状态；仅设相同种子不能保证任意运行轨迹始终一致。本例由机内 0 号 worker 把结果交回引擎，选出首 token `y₀`（细节见[采样](sampling.md)）。
 
 **再草拟。** MTP 是模型自带的第 45 层，结构和主干的稀疏 MLA + MoE 层相同，但只有单条残差，没有四路 mHC。**speculative decoding**（投机解码）指的就是这种先草拟、再由主模型验证的做法。
 
@@ -505,13 +506,13 @@ MTP 要接着刚选出的 token 再往后猜。因此，它既需要主模型对
 file: one-request-fig-mtp-shift-cascade
 ```
 
-后两遍仍按第 1 遍的 4 行宽度跑，真正取出来算分数的只有 R1 那 1 行。三遍用的是同一层权重，每遍都取分数最大的词，与请求自己的温度设置无关。采用 3121f187 配方时，MTP 的主要语言权重子账每卡约 540.75 MiB，其中 432 MiB 是它自己的 18 个路由专家；旋转矩阵等还须另计。在本页加载分支中，PP 为 1、MTP 未启用压缩路径且目标暴露相应接口时共享嵌入表；MTP 方法且目标被识别为 MLA 时共享 lm_head，具体边界见[模型页的 MTP 加载条件](glm-5-3-flash.md)。它的 MLA 也要写 KV cache，这就是块号里第 12 层的来历。
+proposer 在后两遍仍保留第 1 遍的 4 行输入缓冲，但元数据里的实际查询数 `num_actual_tokens` 收缩为请求数 `1`；支持按元数据裁剪的算子只处理 R1 那 1 行有效查询，最后也只取这 1 行算分数。三遍复用同一层权重，每遍都取分数最大的词，与请求温度无关。采用 3121f187 配方时，MTP 主要语言权重子账每卡约 540.75 MiB（其中 432 MiB 为 18 个路由专家，旋转矩阵另计）。在本页 `PP=1`、无压缩标记的分支下，MTP 与主模型共享嵌入表和 `lm_head`（边界见[模型页](glm-5-3-flash.md)），它的稀疏 MLA 构成块号里的第 12 层。
 
-草拟不走图模式：vllm-ascend 对「GLM 系列加投机解码」这个组合，把草稿层强制切回 eager mode，每遍按实际宽度下发。三遍各自也要做 MLA 和 MoE 的通信，并在两台机器之间对齐一次宽度，node1 的草稿层同样陪跑。
+草拟不走图模式：vllm-ascend 对「GLM 系列加投机解码」组合将草稿层强制切回 eager mode，逐算子下发（首遍 4 行，后两遍保留 4 行缓冲、1 行有效查询）。三遍各自执行 MLA 和 MoE 通信，并在两台机器之间对齐宽度，node1 的草稿层同样陪跑。
 
 三遍也各自重算索引器，接口条件见页末[源码位置](#源码位置)。
 
-这一步得到 1 个确定的 `y₀` 和 3 个候选 `d₁ d₂ d₃`。按这套固定配置的静态推导（`PP=1`、V1 runner 且 MTP 方法与执行器均支持，运行态由启动日志 `Asynchronous scheduling is enabled.` 确认），引擎默认启用异步调度：确定的 token 回传引擎，候选留在 worker 供下一步使用；引擎以占位数记账，代码路径见[请求调用链](request-call-chain.md#同一条请求第-1-步和第-2-步走的分支不同)。投机解码的一般原理见[投机解码](speculative-decoding.md)。
+这一步得到 1 个确定的 `y₀` 和 3 个候选 `d₁ d₂ d₃`。在本配置（`PP=1`、V1 runner 且 MTP 与执行器均支持）下，引擎默认开启异步调度（启动日志打印 `Asynchronous scheduling is enabled.`）。确定的 token 先回传引擎，候选留在 worker 供下一步验证；引擎用占位数记账（代码路径见[请求调用链](request-call-chain.md#同一条请求第-1-步和第-2-步走的分支不同)，一般原理见[投机解码](speculative-decoding.md)）。
 
 ## 第 6 站 结果更新：接受几个候选、回退几格
 
@@ -587,7 +588,7 @@ R1 的整条序列都住在同一个 640 格的块号里，所以块内格号就
 file: one-request-token-steps
 ```
 
-每一圈主模型都跑 45 层、草稿层跑 3 遍，共 48 个层次，每个层次 4 个 token 位。两个 decode 圈产出 `2 + 4 = 6` 个 token，平均每圈 3 个；一圈最少出 1 个（第一个候选就错），最多出 4 个。这里的「接受 1 个」「全部接受」是为了把算式走通设的例子，不是实测的接受率。
+每一圈主模型跑 45 层（4 行），草稿层跑 3 遍（首遍 4 行；后两遍保留 4 行缓冲，只有 1 行有效查询）。两个 decode 圈产出 `2 + 4 = 6` 个 token，平均每圈 3 个；一圈最少出 1 个（第一个候选就错），最多出 4 个。这里的「接受 1 个」「全部接受」是为了把算式走通设的例子，不是实测的接受率。
 
 表中每轮结果已经结算、请求还要继续生成时，「请求持有的 token 数」比「已计算位置数」多 1：最新产出的那个 token 还没作为输入经过主干，要等下一圈和新候选一起送进去。异步调度中正在执行的占位数，以及命中停止条件后的截断，须另按对应状态理解。
 
@@ -621,9 +622,9 @@ stop string 可以横跨多个 token，所以匹配放在持有增量反分词�
 
 **沿图走一次长度到限的分支。** 设 R1 的 `max_tokens = 200`，本圈前已有 197 个输出，验证又产出 4 个。追加到第 200 个时命中长度条件，本圈只返回前 3 个。结束 token（GLM 配置为 154820、154827、154829）和请求指定的停止 token 也在引擎侧判断；stop string 走图中前端终止的分支，客户端取消同样需要通知引擎释放请求。
 
-**归还块号。** R1 结束时整条序列有 `4 + 200 = 204` 个 token。上面这条分支的最后一圈调度发生在已算 `4 + 197 − 1 = 200` 个位置时，本轮算 4 个、另预留 3 个，所以当时 KV 需求是 `200 + 4 + 3 = 207` 个位置，仍在 full 组那个 640 格的块号里。R1 从头到尾，full 组只用 1 个块号，KDA 组始终是那 12 个；indexer-state 组跟着 4 个 token 的窗口向前滑，每前进 4 个位置还 1 个旧块、补 1 个新块，decode 时手里 3 或 4 个。该组此时保留 `ceil(207 / 4) − floor(197 / 4) = 52 − 49 = 3` 个，合计 **`1 + 12 + 3 = 16` 个块号**；最后一圈前的输出数换成 196–199 里别的数，已算位置除以 4 余 2 时这一组是 4 个、合计 17 个。indexer-state 组这一生共借过 52–53 个块号，其中 49 个途中已经还掉。结束时 R1 手上的这 16–17 个块号一次性还回空闲队列。R1 的 ID 随下一次 `SchedulerOutput` 通知 node0 的 8 个 worker，各自清掉为它保存的持久批次记录。前端、引擎和 worker 三处各删掉什么、客户端断开时中止消息怎样走，见[请求收尾](request-teardown.md)。
+**归还块号。** R1 结束时整条序列有 `4 + 200 = 204` 个 token。最后一圈调度发生在已算 `4 + 197 − 1 = 200` 个位置时，本轮算 4 个、预留 3 个，KV 需求为 `200 + 4 + 3 = 207` 个位置，仍在 full 组的同一个 640 格块号内。全程 full 组占 1 个块号，KDA 组固定占 12 个；indexer-state 组随 4-token 窗口前滑，每前进 4 个位置还 1 块、补 1 块。该分支此时保留 `ceil(207 / 4) − floor(197 / 4) = 52 − 49 = 3` 个，合计 **`1 + 12 + 3 = 16` 个块号**；若最后一圈前输出数为 196–199 中使已算位置除以 4 余 2 的情形，该组保留 4 个、合计 17 个。indexer-state 组全程共借过 52–53 个块号（途中已归还 49 个），结束时把余下的 16–17 个一次性退回空闲队列。R1 的 ID 随下一次 `SchedulerOutput` 发给 node0 的 8 个 worker 清理持久批次（三处回收细节见[请求收尾](request-teardown.md)）。
 
-**两台机器停下来。** DP0 的运行数减 1，协调器把新的负载推给前端，影响下一条请求的去向。两个引擎每 32 步交换一次「还有没有活」，发现两边都空了才一起停下；在这之前 node1 和 node0 都会继续跑 dummy batch，最后一条请求结束后最多多跑 31 步。新请求到来时，前端通知协调器把两边一起叫醒。
+**两台机器停下来。** DP0 的运行数减 1，协调器在负载变化时按至少约 100 ms 的发布间隔把新计数推给前端，影响后续请求分流。独立于负载推送，两个引擎每 32 步交换一次结束共识，确认两边都空后才一起休眠；此前两边继续跑 dummy batch，最后一条请求结束后最多多跑 31 步。新请求到来时，前端通知协调器同时唤醒两边。
 
 ## 这个例子看不见什么
 
@@ -646,7 +647,7 @@ R1 是一条短请求，服务上也只有它一条，所以下面几件事在�
 
 - **「短请求几乎不占显存。」** R1 只有 4 个提示词 token，起步就在每张卡上占 15 个块号约 119.5 MiB，其中 12 个是 KDA 状态，与序列长度无关。
 
-- **「MTP 让每一步算得更少。」** 每个 decode 步主模型要算 4 个位置，再加 3 遍草稿层，一步的计算比普通自回归更多。省下的是步数：候选猜对得越多，同样长的回答需要的步数越少，每步那 218 次通信和权重读取被更多 token 分摊。
+- **「MTP 让每一步算得更少。」** 每个 decode 步主模型要算 4 个位置，再加 3 遍草稿层，单步计算比普通自回归更多。省下的是步数：候选猜对得越多，同样长的回答所需步数越少，本页固定 EP16、关 SP、走 MC2 条件下的每步 218 次主干通信操作与权重读取就由更多 token 分摊（关闭 MTP 时的路径须另核）。
 
 - **「被拒绝的候选要把 KV 块还回去。」** 回退只改请求的已计算计数，块号不动；下一圈从回退后的位置起写，原地覆盖写错的那几格。
 
@@ -666,7 +667,7 @@ R1 是一条短请求，服务上也只有它一条，所以下面几件事在�
 
 MTP 每步增加 3 遍草拟，收益取决于候选接受数；本页 218 次通信只计主干。接受率低时应结合实测耗时评估，不能把示例的平均每圈 3 个 token 当作收益保证。
 
-**静态算例与运行边界。** 本页的形状、次数和字节数按所列配置与源码演算，没有设备实测。两个固定 W8A8 revision 的逐层量化描述已经取得，20.58 与约 20.81 GiB 对应不同配方下的主要语言权重子账；完整权重预算与块数条件见[部署账](glm-5-3-flash-two-node.md#两种块数各在什么时候用)。实际部署还应从日志确认可用显存、加载占用、KV 块数和异步调度状态，并记录候选接受率、三套 slot 映射、图回放元数据更新及每步耗时。MC2 的逻辑副本账也不能替代传输实现的合并策略或链路测量。GLM 的主要 EOS 与附加停止编号的合并规则已见 [Token 页](token.md)：主要 EOS 单独保存，其余进入 stop_token_ids，实际停止仍受 min_tokens、ignore_eos 等条件约束。
+**静态算例与运行边界。** 本页的形状、次数和字节数按所列配置与源码演算，没有设备实测。两个固定 W8A8 revision 的逐层量化描述已经取得，20.58 与约 20.81 GiB 对应不同配方下的主要语言权重子账；完整权重预算与块数条件见[部署账](glm-5-3-flash-two-node.md#两种块数各在什么时候用)。实际部署还应从日志确认可用显存、加载占用、KV 块数和异步调度状态，并记录候选接受率、三套 slot 映射、图回放元数据更新及每步耗时。MC2 的逻辑副本账也不能替代传输实现的合并策略或链路测量。GLM 的主要 EOS 与附加停止编号的合并规则已见 [Token 页](token.md)：主要 EOS 单独保存，其余进入 `stop_token_ids`，实际停止仍受 `min_tokens`、`ignore_eos` 等条件约束。
 
 ### 版本差异
 
@@ -675,7 +676,7 @@ MTP 每步增加 3 遍草拟，收益取决于候选接受数；本页 218 次�
 | 核验维度 | `v0.23.0`（`2c59ff10` / `0fc695fc`） | `v0.26.0rc`（`2ed6cbba` / `568afb3a`） | `v0.30.0`（`c09d3e20` / `ced6857a`，主基线） | `main`（`8d6180e2` / `ba15685a`） |
 | --- | --- | --- | --- | --- |
 | GLM 模型与 MTP 实现 | 维护分支未含 GLM-5.3-Flash（绑定算例在镜像 `db701c1f`：`glm5_next.py` + `glm5_next_mtp.py`） | 维护分支未含 GLM-5.3-Flash 实现与专用教程 | 重构至 `models/glm5next/`；MTP 由 `multi_kv_cache_group_proposer.py` 分派（来源 62），支持草稿图并尊重显式 `enforce_eager` [C62] | 延续 `models/glm5next/`，V1 `spec_decode/` 整体迁入 `worker/v2/spec_decode/`（`mtp/`、`multi_module_mtp/`） |
-| Model Runner 与 DP 对齐 | 仅 V1 `worker/model_runner_v1.py` | 仅 V1 `worker/model_runner_v1.py` | V1（`model_runner_v1.py#L823-L845`）与 V2 并存；GLM 教程默认 V1（`VLLM_USE_V2_MODEL_RUNNER=0`） | **移除 V1 Runner**，统一收敛到 `worker/v2/model_runner.py`（L289–L300），GLM 教程切至 `VLLM_USE_V2_MODEL_RUNNER=1` [C65] |
+| Model Runner 与 DP 对齐 | 仅 V1 `worker/model_runner_v1.py` | V1/V2 可选（V2 处于实验开发期，无此 GLM 专用链路）[C66] | V1（`model_runner_v1.py#L823-L845`）与 V2 并存；GLM 教程默认 V1（`VLLM_USE_V2_MODEL_RUNNER=0`） | **移除 V1 Runner**，统一收敛到 `worker/v2/model_runner.py`（L289–L300），GLM 教程切至 `VLLM_USE_V2_MODEL_RUNNER=1` [C65] |
 | MC2 容量门槛 | 镜像 `db701c1f` 由 `ascend_forward_context.py`（L202–L252）决定 128 门槛 | 沿用 `ascend_forward_context.py` 分支 | `set_mc2_tokens_capacity` 显式按 `max_num_reqs` 与 `uniform_decode_query_len` 初始化全局门槛（`ascend_forward_context.py#L243-L278`）[C61] | 同 `v0.30.0`（`ascend_forward_context.py#L259-L320`），由 MRV2 在初始化时设置 |
 | 与 R1 绑定算例的关系 | 仅镜像 `db701c1f`（需 `vllm_version_is("0.23.0")` 替换 `FusedMoE` 与 `KimiGatedDeltaNetAttention`）适用本文精确账单 | 本文固定部署数字不适用（逐版对照见 [KV cache 版本差异](kv-cache.md#版本差异)） | 缓存组与投影已融合，吞吐与显存须按 `v0.30.0` 实测重算 | 同 `v0.30.0`，且 MRV2 改变持久输入与图缓冲路径 |
 
@@ -683,7 +684,7 @@ MTP 每步增加 3 遍草拟，收益取决于候选接受数；本页 218 次�
 
 ### 源码位置
 
-**实现细节。** MTP 的 `index_share_for_mtp_iteration=true` 只有在草稿模型提供 `set_skip_topk` 接口时才能复用索引；`db701c1f` 的 GLM 草稿模型没有该接口，proposer 用 `hasattr` 检查后让三遍都执行完整索引器，见下表「同一层跑 3 遍」。MTP 配对表展示送入的 token；进入草稿层时，`positions == 0` 的 token 嵌入会清零，判断依据是 token 的位置，不是 batch 的第一行；R1 取末行产生候选不受影响，见 `glm5_next_mtp.py` 第 94–142 行（来源第 29 条）。稀疏 MLA 形状表里的压缩投影、query 展开和输出投影分别对应 `fused_qkv_a_proj`、`q_b_proj`、`o_proj`，压缩 query 记作 `q_c`，压缩历史记作 `kv`。
+**实现细节。** `index_share_for_mtp_iteration=true` 要求草稿模型暴露 `set_skip_topk` 才能复用索引；`db701c1f` 的 GLM 草稿层无此接口，proposer 经 `hasattr` 检查后让三遍都跑完整索引器。进入草稿层时，`positions == 0` 的嵌入会被清零（按 token 位置而非 batch 行号判断），R1 取末行生候选不受影响（来源 29，`glm5_next_mtp.py#L94-L142`）。稀疏 MLA 形状表里的压缩投影、query 展开和输出投影分别对应 `fused_qkv_a_proj`、`q_b_proj`、`o_proj`，压缩 query 记作 `q_c`，压缩历史记作 `kv`。
 
 **部署数据的出处。** 并行分工、官方参数、20 个核心功能角色的进程示意账（不含启动器与运行时辅助进程）、权重明细与 KV 容量统一见[部署前提](glm-5-3-flash-two-node.md#部署前提)、[每张卡上放了什么](glm-5-3-flash-two-node.md#每张卡上放了什么)、[KV 预算](glm-5-3-flash-two-node.md#剩下的显存变成多少-kv-cache)和[启动顺序](glm-5-3-flash-two-node.md#启动时发生了什么)。图捕获尺寸 4/8/16/32/64/96/128 对应每请求 4 个 token 时的 1、2、4、8、16、24、32 条请求；如何补齐见[多请求页](concurrent-requests.md#进入第-4-站之前宽度先按自己补再按对面补)。
 
@@ -695,14 +696,14 @@ MTP 每步增加 3 遍草拟，收益取决于候选接受数；本页 218 次�
 | 2 调度 | waiting 请求带 `num_lookahead_tokens = 3` 要块；KDA 组每请求 1 + 3 块 | `Scheduler.schedule`（来源 5）、`MambaManager.get_num_blocks_to_allocate`（来源 6）[C5] |
 | 2 调度 | 640 的由来、GLM 5 个缓存组与每块号 `8,355,840 B` | `verify_and_update_config` 替换版、`get_kv_cache_groups`（来源 7–9）[C7]；R1 首步 15 块由三行算式相加 [D] |
 | 2 调度 | 混合模型默认不开前缀缓存 | `is_prefix_caching_supported`（来源 10） |
-| 3 准备 | 广播给 8 个 worker、RPC 发送与 `output_rank` 回收、两机对齐与空闲组陪跑 | `MultiprocExecutor.execute_model`、`collective_rpc`（来源 22、54、59）；`_sync_metadata_across_dp`（来源 11）、`DPEngineCoreProc.run_busy_loop`（来源 4）[C11] |
+| 3 准备 | 广播队列、`output_rank` 回收、两机对齐与陪跑 | `MultiprocExecutor.execute_model`（来源 22、54、59）；`_sync_metadata_across_dp`、`run_busy_loop`（来源 4、11）[C11] |
 | 4 前向 | mHC 展开与四路求均值；KDA 候选状态格；512 个 kpool 与尾部 3 | `AscendGlm5NextDecoderLayer`、`AscendKimiGatedDeltaNetAttention._forward`、`glm5_next_lightning_indexer_triton`（来源 12–14）[C12] |
 | 4 前向 | A2 上 MC2 与 AllGather 的门槛 128；218 次集合通信 | `mc2_tokens_capacity`、`_select_a2_moe_comm_method`（来源 15）[C15]；218 = 91 + 42 × 3 + 1 由各段相加 [D] |
 | 5 采样 | GLM 加投机解码草稿强制 eager；同一层跑 3 遍与 `set_skip_topk` 检查 | `_is_glm_model`、`_run_merged_draft`（来源 16–17）[C16]；采样与左移一格见[投机解码](speculative-decoding.md) |
 | 6 更新 | 贪心逐位比较与回退 `num_computed_tokens -= num_rejected` | `rejection_sample`（来源 18）、`Scheduler.update_from_output`（来源 19）[C18] |
-| 6/7 收尾 | 异步调度占位、增量反分词、stop string 终止与 EOS 释放块号 | `AsyncScheduler._update_after_schedule`（来源 36）、`OutputProcessor.process_outputs`（来源 34–35）、`Scheduler.update_from_output`（来源 39）[C35] |
-| `v0.30.0` / `main` | 四版 MC2 容量设置、多组 MTP proposer 与 V2 Runner 入口 | `c09d3e20`：`ascend_forward_context.py#L243-L278`、`multi_kv_cache_group_proposer.py#L23-L48`、`model_runner_v1.py#L823-L845`；`8d6180e2`：`ascend_forward_context.py#L259-L320`、`worker/v2/model_runner.py#L289-L300`（来源 61–65） |
+| 6/7 收尾 | 异步调度占位、增量反分词、stop string 与释放块号 | `AsyncScheduler._update_after_schedule`（来源 36）、`OutputProcessor`（来源 34–35）、`update_from_output`（来源 39）[C35] |
+| `v0.30.0` / `main` | MC2 容量设置、多组 MTP proposer 与 V2 Runner | `c09d3e20`：`ascend_forward_context.py`、`multi_kv_cache_group_proposer.py`；`8d6180e2`：`worker/v2/model_runner.py`（来源 61–65） |
 
-补充来源按本页结论定位：45、46 展开 KDA 步长分组与 full/indexer-state 配对；47 是贪心首个不匹配处停止的实际内核；48 给出 embedding 的 All-Reduce / Reduce-Scatter 条件；49 是 MTP 两类权重共享的独立判断；50、51 给出 dummy 元数据条件和 KDA 提前返回；52、53 展开 MC2 的切片、拼回与派发/组合参数；54、59 分别定位响应 rank 的选择与广播队列构造；55、56 衔接提示词 logprobs 的额外词表投影；57、58 定位 main 的 MTP 预处理与草稿关图；60 是本页关闭 SP 时 AllGather 的 DP 收集路径。
+补充来源定位：来源 45–46 为 KDA 步长分组与缓存组配对；47–49 为贪心停止内核、嵌入归约条件与 MTP 权重共享；50–51 为 dummy 元数据与 KDA 早退。来源 52–54、59 为 MC2 切片派发、响应 rank 与广播队列；55–58、60 为提示词 logprobs 投影、新版 MTP 预处理及关闭 SP 时的 AllGather 路径。
 
-本页固定入口中，`ParentRequest` 按 `parent_params.n` 组织子请求；指定 `data_parallel_rank` 优先，否则尝试 `get_late_interaction_engine_index`，再进入负载评分，选择结果记录在 `reqs_in_flight`。聊天返回按每个输出选择的 `finish_reason_sent[i]` 防止重复发送结束消息。这些分支是否触发取决于请求参数；设备执行与客户端收到消息之间的实际时间间隔需运行记录测量。[I]
+固定入口中，`ParentRequest` 按 `parent_params.n` 拆分引擎子请求。选组优先读显式 `data_parallel_rank`，其次查 `get_late_interaction_engine_index`，最后才进负载评分并记入 `reqs_in_flight`。流式返回用 `finish_reason_sent[i]` 防重发结束标记；设备执行与客户端收包时差须靠运行日志测量 [I]。

@@ -3,7 +3,7 @@ id: deepseek-v4-1-flash
 title: DeepSeek-V4.1-Flash：长历史怎样少存、少重算
 type: concept
 origin: direct
-summary: 为什么 40 层模型读长文不必把长历史算 40 遍、存 40 份？顺着 CED / YOCO 跨层 KV 共享与后半层边界压缩走一遍，分清少算、少存与少读，再核对 V4.1-Flash 的真实配置与三笔内存账。
+summary: 为什么 40 层模型读长文不必把历史算 40 遍、存 40 份？顺着前半层编码、后半层共享全局键值历史与交界截断走一遍，分清少算、少存与少读，核对配置与三笔内存账。
 aliases:
   - DeepSeek V4.1 Flash
   - CED
@@ -18,6 +18,7 @@ aliases:
   - DeepInfer 模型配置
   - V4.1-Flash
   - DeepSeek-V4.1
+  - DeepSeek-V4
 chapters:
   - '19'
 order: 1
@@ -40,6 +41,11 @@ sources:
   - 'vllm-ascend@c09d3e20:vllm_ascend/models/deepseek_v41/cache_config.py#L1-L50'
   - 'vllm-ascend@8d6180e2:docs/source/tutorials/models/DeepSeek-V4.1-Flash.md#L1-L65'
   - 'vllm-ascend@8d6180e2:vllm_ascend/models/deepseek_v41/decoder_replay_layers.py#L1-L35'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/models/deepseek_v41/cache_config.py#L37-L107'
+  - 'vllm-ascend@8d6180e2:vllm_ascend/models/deepseek_v41/decoder_replay_layers.py#L41-L77'
+  - 'vllm-ascend@8d6180e2:vllm_ascend/models/deepseek_v41/decoder_replay_layers.py#L144-L217'
+  - 'vllm-ascend@c09d3e20:docs/source/tutorials/models/DeepSeek-V4.1-Flash.md#L1606-L1626'
+  - 'vllm-ascend@8d6180e2:docs/source/tutorials/models/DeepSeek-V4.1-Flash.md#L69-L76'
 relations:
   - to: deepseek-serving-case
     kind: builds-on
@@ -68,7 +74,7 @@ legacyAnchors:
 updated: '2026-11-03'
 ---
 
-**若以 40 层逐层全注意力模型作为参照，读入一份十万字长文时需要在全部 40 层各自算出并保存一份键值历史（`KV cache`）；而 DeepSeek-V4.1-Flash 通过跨层 KV 共享（`CED / YOCO`）与交界处的输入边界压缩，让模型前半部分算好全局长历史供后半部分复用，使绝大部分长提示词不必再跑后半层的完整前向。** 要看懂这套省算又省存的设计，最直接的办法是先看普通逐层全注意力模型为什么每层都要重算一份历史，再顺着层间交界处追踪哪条依赖被改写了。
+**普通的 40 层全注意力模型读入十万字长文时，每一层都要独立算出并存下一份键值历史（KV cache，供后续生成查阅的中间表示）。DeepSeek-V4.1-Flash 通过前半层编码全局历史、后半层直接复用并截断前排输入，让绝大部分长提示词免跑后半层的完整前向。** 要看懂这套省算又省存的设计，先看普通模型为什么每层都要重算一份历史，再顺着层间交界处追踪哪条依赖被改写了（注意将它与无跨层 KV 共享的早期 `DeepSeek-V4-Flash` 区分开，见[模型接入总览](ascend-model-onboarding.md)）。
 
 ## 同一份长文，为什么每一层都要重新准备历史
 
@@ -76,7 +82,7 @@ updated: '2026-11-03'
 
 在 `Qwen3-8B`（36 层）这类标准逐层因果模型里，第 2 层的输入是第 1 层加工后的隐藏向量，第 20 层的输入又是前 19 层层层加工的结果。各层所处的特征空间不同，第 1 层算出的 `KV` 不能直接拿给第 20 层用。引擎开启 **KV cache** 后，只是把每层已经算好的 `K, V` 留在显存里，免去后续逐字生成时重算旧位置；但在首次读入长文时，一个 40 层的常规模型仍须逐层算满 40 层，显存里也得按 40 层各存一份。
 
-V4.1 的 **CED（Causal Encoder-Decoder，因果编码器-解码器）**——在推理源码中常按其跨层复用范式称为 **YOCO（You Only Cache Once，全局历史只缓存一次）**——从模型训练结构上改写了后半层获取远文历史的路径：40 层语言主干对半拆成前 20 层（`encoder`）和后 20 层（`decoder`），全网只指定 **4 个全局 KV 来源层**生成压缩的全局 `KV`；其余需要查阅远文的层直接用各自的查询向量 `Q` 读取最近来源层的全局 `KV`，不再各自从全部旧位置重算和保存长历史。下图把模型缩成四层，对照标准逐层路径与 CED 跨层共享路径：
+V4.1 的 **CED（Causal Encoder-Decoder，因果编码器-解码器）** 从训练结构上改写了后半层获取远文历史的路径。推理源码常按其跨层复用范式称为 **YOCO（You Only Cache Once，全局历史只缓存一次）**：40 层语言主干分为前半（`encoder`）和后半（`decoder`），全网只指定 **4 个全局 KV 来源层**写出压缩全局 `KV`；其余层直接拿自己的查询向量 `Q` 读最近来源层的全局 `KV`，不再各自重算和保存长历史。下图把模型缩成四层，对照标准逐层路径与 CED 跨层共享路径：
 
 ```wiki-diagram
 file: deepseek-model-intuition
@@ -86,21 +92,21 @@ file: deepseek-model-intuition
 
 既然远文已经有了共享全局 `KV`，为什么图里后半层还要算末尾那一小截绿色格子？因为模型同时配有另一条专门看近邻的通路：**SWA（Sliding Window Attention，滑动窗口注意力）**，每层只看最近固定窗口（如 128 个位置）内的局部上下文，使用的是**各层独立维护的滑窗状态**。共享的全局 KV 不能代替这些窗口；因此进入后半层时，仍须让提示词末尾一小段位置走过后半各层，把各层的 SWA 窗口填上。由于截断后边界处更早的输入不再逐层更新，恢复出的是**有界近似窗口**——[下一页](swa-bounded-replay.md#只回放三个位置究竟少看了什么)会用两层小算例推演误差怎样在窗口边界传播。
 
-还要留意一处命名边界：CED 里的 `encoder` 和 `decoder` 指语言模型主干的前 20 层与后 20 层；多模态输入里的图片则先经过独立的视觉编码器（`Vision Encoder`，独立视觉前向与特征复用机制见[多模态视觉编码缓存](multimodal-encoder-cache.md)）转成视觉特征，再拼入语言主干——这两个 `encoder` 不是同一个部件。
+还要留意一处命名边界：CED 里的 `encoder` 和 `decoder` 指语言主干的前半与后半层栈；多模态输入里的图片则先经过独立的视觉编码器 `Vision Encoder`（复用机制见[多模态视觉编码缓存](multimodal-encoder-cache.md)）转成视觉特征再拼入语言主干，两个 `encoder` 不是同一个部件。
 
-这项结构优化发生在[一条请求的逐层前向](one-request.md#第-4-站-逐层前向每张卡上的形状通信和字节)内部，改变的是单次前向怎样生成和复用历史；而 P/D 分离改变的是把首次读入与逐字生成放到哪些实例上执行，两者正交且常在生产中叠加使用。
+这项结构优化发生在[一条请求的逐层前向](one-request.md#第-4-站-逐层前向每张卡上的形状通信和字节)内部，改变的是单次前向怎样生成和复用历史；而预填充与解码分离部署（P/D 分离，见 [PD 分离](pd-disaggregation.md)）改变的是把首次读入与逐字生成放到哪些实例上执行，两者正交且常在生产中叠加使用。
 
 ## 少算的是什么，仍然要算的是什么
 
-把首次读入长提示词、建立历史的阶段称为 **Prefill**，把利用已有历史逐个吐出新词的阶段称为 **Decode**。在代码实现中，前半层到后半层的省算交接靠两个核心动作配合完成：**标记后半消费层（`is_yoco_consumer_layer`）** 与 **在交界处做边界压缩（`compact_yoco_boundary`）**。
+把首次读入长提示词、建立历史的阶段称为 **Prefill**，把利用已有历史逐个吐出新词的阶段称为 **Decode**。代码在交界处完成两件事：用布尔标记识别复用全局 KV 的后半消费层（源码名 `is_yoco_consumer_layer`），并在最后一个来源层写完共享缓存后把输入裁短到末尾窗口（边界压缩，源码名 `compact_yoco_boundary`）。
 
 沿着一条 100 个位置的输入，可以把前因后果串成三步：
 
-1. **全部来源层跑满全长，攒齐全局 KV**：位置 `0–99` 完整走完前半层并由第 `2, 8, 14` 层产出前 3 份全局 `KV`，跨入第 `20` 层（第 4 个全局 `KV` 来源层）时也先对完整批次写出第 4 份共享全局 `KV`。“投影”就是普通矩阵乘法——例如前半输出向量为 $(2, 1)$，投影权重某一列为 $(3, -1)$，内积 $2 \times 3 + 1 \times (-1) = 5$ 就是生成的某一个键值分量（仅作算术示意，非真实权重）。多组共享全局 `KV` 的层各自拥有独立的查询投影与后续专家网络，共用同一份 `KV` 绝不意味着各层算出相同输出。
-2. **写完共享历史后，后半层只接收边界行**：第 `20` 层写完共享全局历史后（教学 4 层缩影里对应前 2 层写完全局 `KV` 跨入后 2 层时），前排位置 `0–95` 已经完成全部全局 `KV` 贡献，又落在后续层 SWA 近邻窗口之外。此时边界压缩逻辑（DeepInfer 中的 `compact_yoco_boundary`，或 `vllm-ascend` Model Runner V2 中 `AscendDecoderReplayLayers` 先写完第 20 层共享缓存再收拢回放行的执行序）裁掉前排冗余行，使后半消费层（`is_yoco_consumer_layer`）只接收末尾保留窗口内的边界行 `96–99`（教学例保留 4 个位置；真实配置需覆盖 128 滑窗加投机回退余量）。保留下来的边界行仍携带原位置编号 `96–99`，因此在执行全局注意力时仍可读到覆盖 `0–99` 的完整长历史。
+1. **全部来源层跑满全长，攒齐全局 KV**：位置 `0–99` 完整走完前半层并由第 `2, 8, 14` 层（0 起算）产出前 3 份全局 `KV`，跨入第 `20` 层（最后一个全局 `KV` 来源层）时也先为完整批次写出第 4 份共享全局 `KV`。“投影”就是普通矩阵乘法——例如前半输出向量为 $(2, 1)$，投影权重某一列为 $(3, -1)$，内积 $2 \times 3 + 1 \times (-1) = 5$ 就是生成的某一个键值分量（仅作算术示意，非真实权重）。多组共享全局 `KV` 的层各自拥有独立的查询投影与后续专家网络，共用同一份 `KV` 绝不意味着各层算出相同输出。
+2. **写完共享历史后，后半层只接收末尾边界行**：第 `20` 层写完共享全局历史后（4 层缩影里对应前 2 层写完跨入后 2 层时），前排位置 `0–95` 已完成全局 `KV` 贡献，又落在后续层 SWA 窗口之外。边界压缩逻辑（DeepInfer 的 `compact_yoco_boundary`，或 `vllm-ascend` MRV2 的 `AscendDecoderReplayLayers`）遂裁掉前排冗余行，只把末尾保留窗口 `96–99` 送入后续层（教学例保留 4 位；真实配置覆盖 128 滑窗及投机回退余量），并保留原位置号以读取 `0–99` 全局历史。注意起始层号条件：昇腾 `main` 仅在满足 `trim_cut_layer`（`PCP == 1`、关闭序列并行且第 20 层非 Engram）时才从第 `20` 层就地收紧回放行（覆盖 `20–39` 共 20 层）；开启 `PCP=4` 的 A3 PD 主配方则从下一层第 `21` 层起收紧（覆盖 `21–39` 共 19 层）。
 3. **进入 Decode 后，新词正常走完全程**：开始逐字生成后，每一步新吐出的 token 本身就处在序列最末尾，既要查阅全局 `KV` 和近邻 `SWA`，又要更新各层滑窗并产出最终预测词表，因此每个新位置都会正常走完 40 层语言主干。
 
-省掉的计算范围由此一目了然：**只有长提示词 Prefill 阶段、落在末尾保留区间之前的那些前排位置，免去了后半 20 层的完整前向。**
+省掉的计算范围由此清晰（下文“后半 20 层”为对半教学近似，开启 `PCP > 1` 等未满足 `trim_cut_layer` 的配方实际收紧后 19 层）：**只有长提示词 Prefill 阶段、落在末尾保留区间之前的前排位置，免去了后半层栈的完整前向。**
 
 仍用前后各两层的教学模型，把输入设为 100 个位置、后半保留末尾 4 个位置，将“1 个位置经过 1 层”记为 1 份工作（暂不计投影、索引筛选与搬运开销）：
 
@@ -129,30 +135,32 @@ CED 解释了后半的长历史从哪里来。接下来还有两笔成本：保�
 
 那谁来决定读 A 还是 B？**索引器**先给候选历史打分，再选出要读取的条目。用于选择的索引 K，与随后读取的主 KV 是不同对象；执行一次索引计算，也不等于新保存了一整份主 KV。模型可以分别规定索引计算、索引 K 和主 KV 的共享范围，查容量时必须分开数。
 
-后半层的 **Hierarchical Sparse Indexer** 把选择分成两级：先选较大的候选集合，再在这个集合内进一步筛选。它像先确定要查哪些章节，再挑具体段落；候选集合不是最终全部读取的内容，筛选本身也要计算并保存选择结果。一般的选择过程见[稀疏注意力](sparse-attention.md)；下面先算历史占多少，再核对真实模型怎样配置这些对象。
+后半层的 **Hierarchical Sparse Indexer**（两级稀疏索引器）把选择分成两级：先挑较大的候选块集合，再在集合内细筛条目。它像先确定要查哪些章节，再挑具体段落；候选集合不是最终全部读取的内容，筛选本身也要计算并保存选择结果（一般原理见[稀疏注意力](sparse-attention.md)）。下面先按原版布局算一笔分页字节账，再对照昇腾打包布局与真实配置。
 
 ## 一块历史到底存多少，而不是“40 层乘一遍”
 
-**Block KV** 按历史位置分页，**state cache** 则按请求保存固定窗口和运行中的中间态。固定实现里，主 KV 的一个条目占 288 字节（512 维 4 位 `E2M1` 载荷 $512 \times 0.5\text{ B} = 256\text{ B}$，加每 16 项 1 字节缩放尺 $32 \times 1\text{ B} = 32\text{ B}$），索引 K 占 68 字节（128 维 4 位载荷 $64\text{ B}$ 加每 32 项 1 字节缩放尺 $4\text{ B}$）；SWA 近期窗口每位置占 528 字节（512 维 8 位载荷 $512\text{ B}$ 加每 32 项 1 字节缩放尺 $16\text{ B}$）。具体位域与分组见[低精度格式](low-precision-formats.md#deepseek-为什么几种缓存不用同一种-fp4)。
+**Block KV** 按历史位置分页，**state cache**（状态缓存）则按请求保存固定窗口和运行中的中间态。先看 **DeepInfer 原版**低精度布局（位域与分组见[低精度格式](low-precision-formats.md#deepseek-为什么几种缓存不用同一种-fp4)）：主 KV 单条目占 **288 B**（512 维 4 位浮点 `E2M1` 载荷 $256\text{ B}$，配每 16 项 1 字节缩放尺 $32\text{ B}$），索引 K 占 **68 B**（128 维 4 位载荷 $64\text{ B}$ 配每 32 项 1 字节缩放尺 $4\text{ B}$）；SWA 原版窗口每位置占 **528 B**（512 维 8 位载荷 $512\text{ B}$ 配每 32 项 1 字节缩放尺 $16\text{ B}$）。
 
 固定模型有四个主 KV 来源，其余需要全局历史的层按配置复用它们，不能按模型的 40 层各算一份。考虑 128 个原始历史位置这一块：前三个来源采用压缩率 2，每个产生 64 条；后半的来源采用压缩率 1，产生 128 条。以下只算这四份分页主 KV 和索引 K 的载荷，假设该块完整、不计分配对齐。
 
-$$\text{单块分页载荷} = \left(3 \times \frac{128}{2} + 128\right) \times (288 + 68)\text{ B} = 320 \times 356\text{ B} = 113{,}920\text{ B}, \qquad \frac{113{,}920}{128} = 890\text{ B/原始位置}$$
+$$\text{DeepInfer 原版单块载荷} = \left(3 \times \frac{128}{2} + 128\right) \times (288 + 68)\text{ B} = 320 \times 356\text{ B} = 113{,}920\text{ B}, \qquad \frac{113{,}920}{128} = 890\text{ B/原始位置}$$
 
-| 一块 128 位置完整历史的分页载荷（固定布局推导，不含对齐与状态缓存） | 算式 | 结果 |
+| DeepInfer 原版 128 位置完整块分页载荷（不含对齐与状态缓存） | 算式 | 结果 |
 | --- | --- | --- |
-| 每条主 KV 加索引 K 字节 | $288 + 68$ | **356 B** |
+| 原版每条主 KV 加索引 K | $288 + 68$ | **356 B** |
 | 前三个压缩来源（压缩率 2）条目数 | $3 \times (128 \div 2)$ | **192 条** |
 | 第四个后半来源（压缩率 1）条目数 | $1 \times 128$ | **128 条** |
-| **本块分页载荷合计** | $(192 + 128) \times 356\text{ B}$ | **113,920 B**（分页载荷每原始位置 **890 B**，状态缓存另计） |
+| **原版单块分页载荷合计** | $(192 + 128) \times 356\text{ B}$ | **113,920 B**（折合 **890 B/原始位置**） |
 
-这还没算 SWA、压缩中间态、草稿状态、块表和空闲预留。**压缩中间态**保存尚未凑齐一个压缩分组时的累积结果；**环形缓冲**循环使用固定数量的位置保存最近窗口，另外还要留出推测回退的空间。[KV cache spec](kv-cache-spec.md)解释为何不同类型不能用一条“每层固定字节数”公式包办。
+**昇腾 `vllm-ascend` 的缓存字节数不同，不能拿 `890 B` 直接做昇腾显存预算。** 在启用 A5 打包缓存（`uses_a5_packed_cache`）的分支上，主 KV 与 SWA 的每组缩放尺改为 **2 字节 BF16**：主 KV 单条目变为 $256 + 32 \times 2 = \mathbf{320\text{ B}}$，索引 K 仍为 **68 B**，SWA 每位置变为 $512 + 16 \times 2 = \mathbf{544\text{ B}}$。按同样 320 条四来源配比，仅计主 KV 与普通索引 K 时单块为 $320 \times (320 + 68) = 124{,}160\text{ B}$，折合 **$970\text{ B/原始位置}$**（折叠候选索引缓存与块对齐开销另计）；未启用 A5 打包缓存的硬件分支则改用 BF16 主 KV 与 INT8 索引（配 FP16 缩放尺），须按对应 `KVCacheSpec` 单独核算。
+
+无论哪套布局，上面都还没算 SWA、压缩中间态、草稿状态、块表和空闲预留。**压缩中间态**保存尚未凑齐一个压缩分组时的累积结果；**环形缓冲**循环使用固定槽位保存最近窗口，另留投机回退空间。[KV cache spec](kv-cache-spec.md) 解释为何不同类型不能用一条“每层固定字节数”公式包办。
 
 生产系统只把可复用的前半 SWA 部分保存到主机内存；后半窗口重建后用于当前 decode。运行时丢弃区仍可能在显存里占空间，“不进入持久存储”不等于“不分配”。状态的机器位置与跨服务传递继续见[生产实践](deepseek-serving-case.md#再追问一句哪些历史能找回哪些还得准备)。
 
 ## 固定配置里，哪些数字属于哪一部分
 
-现在对照公开的 V4.1-Flash-1017 配置。先看下面这张异构层栈与三笔内存账全景，把 40 层 CED 语言主干、4 个全局 KV 来源层、384+1 MoE、3 层 DSpark 与主机侧 INT8 Engram 对上号，再核对逐项配置表：
+现在对照公开的 V4.1-Flash-1017 配置。下图先把 40 层 CED 语言主干、4 个全局 KV 来源层、混合专家（384 选 6 加 1 共享）、3 层多步草稿模块（DSpark）与主机内存 8 位条件记忆表（INT8 Engram）对上号，再逐项核对配置表：
 
 ```wiki-diagram
 file: deepseek-v4-1-flash-fig-layer-stack
@@ -184,7 +192,7 @@ file: deepseek-v4-1-flash-fig-layer-stack
 
 ## Engram 为什么把另一笔内存账放到主机上？
 
-**[Engram](engram-conditional-memory.md) 是模型学到的条件记忆表：根据短 token 组合查找已有条目，把查得的表示用于当前计算。** 可以把它想成模型自带的短语索引。例如当前短组合是 A、B，查表得到向量 e，再把 e 用于当前层的处理；换成 A、C，就可能查到不同条目。这只是查表流程的示意，真实索引和融合按模型定义执行，不是把文本直接映射成最终回答。关于 N-gram 哈希映射、Host DRAM 经 CANN ACL 运行时锁页后供 NPU 按指针直读、以及跨实例经 MemFabric（超节点共享内存池）或 HIXL（高速单边内存传输库）共享大表的完整机制，见 [Engram 条件记忆专页](engram-conditional-memory.md)。
+**[Engram](engram-conditional-memory.md) 是模型学到的条件记忆表：根据连续几个 token 的短组合（N-gram）查找已有条目，把查得的表示融入当前计算。** 可以把它想成模型自带的短语索引。例如当前短组合是 A、B，查表得到向量 e 用于当前层；换成 A、C 就可能查到不同条目（真实哈希索引与融合按模型定义执行，不是直接映射成最终回答）。主机主存（Host DRAM）经昇腾 CANN ACL 运行时锁页后供 NPU 按指针直读，以及跨实例经超节点共享内存池（MemFabric）或单边传输库（HIXL）共享大表的完整机制，见 [Engram 条件记忆专页](engram-conditional-memory.md)。
 
 这张表属于模型参数，加载后可被多条请求读取。KV cache 则是某条请求处理到当前位置形成的历史，随输入和生成过程变化。两者都可能占主机内存，但内容、生命周期和传输目的不同：把 Engram 放到 CPU，不会顺便把请求的 KV cache 全部搬到 CPU，也不会免去 NPU 上其余权重和算子的显存。
 
@@ -192,11 +200,11 @@ Ascend 的 A3 教程选择把 INT8 Engram 表留在主机内存，再让**同一
 
 这里还有硬件布局限制。官方 A3 示例暴露 16 个逻辑设备，而模型有 24 个 Engram 头；24÷16=1.5，无法按该设备路径均分，因此教程要求主机卸载与本地 DP 共享同时开启。它不是一个可随意关闭的纯性能建议。A2、A3 的分片条件和容器拓扑分别核对，不能只看 TP2 或 TP4 能整除 24 就认定 A3 的 16 设备路径可用。
 
-代价是主机容量、查表与主机到设备的数据供应。减少显存占用后，要确认主机没有因其他模型权重、KV pool 和 Engram 叠加而超预算；多个 DP rank 共享内存也不代表传输带宽和计算需求合并为一份。容器还必须看见共同的主机 IPC 命名空间（Linux 用于隔离进程间共享内存的命名空间，传 `--ipc=host` 让同机容器共用宿主机 `/dev/shm`，大页与 `memlock` 稳态配置见[主机内存、大页与 IPC 稳态](host-memory-and-hugepages.md)），才能共享分配；具体选项在页末。
+代价是主机容量、查表与主机到设备的数据供应。减少显存占用后，要确认主机没有因其他模型权重、KV pool 和 Engram 叠加而超预算；多个 DP rank 共享内存也不代表传输带宽和计算需求合并为一份。容器启动时还必须传 `--ipc=host` 共用宿主机 `/dev/shm` 进程间共享内存（IPC 命名空间；大页与 `memlock` 配置见[主机内存、大页与 IPC 稳态](host-memory-and-hugepages.md)），才能共享同一份主机表；具体命令见页末。
 
 ## Ascend 上的 1P1D 究竟用了多少设备？
 
-**1P1D 首先数的是一组 prefill 服务和一组 decode 服务。每组有多少机器、多少 DP 引擎、每个引擎多少设备，要继续展开。** 以下是 2026-11-02 官方教程快照的 A3 配置（运行时可见逻辑设备、HCCL 通信域与环境变量配合见 [CANN Runtime 与任务下发调优](ascend-runtime-and-tuning.md)），不是前文 DeepInfer 的执行设置，也不是本站旧 GLM 双机案例。
+**1P1D 首先数的是一组 prefill 服务和一组 decode 服务。每组有多少机器、多少数据并行（DP）引擎、每个引擎跨多少张量并行（TP）设备，要继续展开。** 以下是固定官方教程快照（`921ccc52` / `v0.30.0`）的 A3 W8A8 配置（昇腾 NPU 逻辑设备、集合通信库 HCCL 与环境变量配合见 [CANN Runtime 与任务下发调优](ascend-runtime-and-tuning.md)），既非 DeepInfer 离线设置，也非本站 GLM 双机案例。
 
 | 服务布局 | 服务器 | DP 与 TP | 逻辑设备账 |
 | --- | --- | --- | --- |
@@ -208,7 +216,7 @@ Ascend 的 A3 教程选择把 INT8 Engram 表留在主机内存，再让**同一
 
 即使两个模型都写“1P1D”，内部并行也不相同：同快照的 GLM-5.3-Flash A3 示例是 P 侧 DP2/TP8、D 侧 DP4/TP4，仍各占 16 个逻辑设备。DeepSeek 用更小的 TP 安排更多 DP 引擎，并不意味着这些引擎与另一个模型的引擎等价，也不证明吞吐或时延更好。比较资源是否“更少”，须同时对齐权重量化、Engram 放置、上下文长度、并发、图和草稿设置，以及首字与逐字时延目标。
 
-相同 DeepSeek 教程的 A2 1P1D 则需要 4 台服务器：P 组跨两台、D 组跨两台。服务器数、逻辑设备数、物理卡内存和主机内存是不同账目。PP 如何跨机器组织，以及为什么节点编号不能直接当 PP rank，见 [PP 的多机解释](pipeline-parallel.md#两台机器怎样加入同一条流水线)。
+同一份 `v0.30.0` 教程中，A2 的 **W8A8** 1P1D 需要 4 台服务器（P 组跨两台、D 组跨两台；`main` 另为 A2 **W4A8** 提供了 2 台服务器的 1P1D 方案，A3 也保留 W8A8 的 DP/TP 备选拓扑）。服务器数、逻辑设备数、物理卡内存和主机内存是不同账目；流水线并行（PP）如何跨机器组织及为何节点号不等于流水线阶段号（PP rank），见 [PP 的多机解释](pipeline-parallel.md#两台机器怎样加入同一条流水线)。
 
 ## 从业者怎样判断自己有没有走到这些优化
 
@@ -247,10 +255,10 @@ file: deepseek-model-flow
 | 对照维度 | DeepSeek-V4.1-Flash（本页） | GLM-5.3-Flash（[模型页](glm-5-3-flash.md) / [双机页](glm-5-3-flash-two-node.md)） |
 | --- | --- | --- |
 | 怎样砍掉逐层长 KV 膨胀 | **前后半栈分工（CED / YOCO）**：40 层里仅 4 个来源层产出全局分页 KV（配合 CSA2 压缩与两级稀疏索引），其余层跨层共享；逐层仅留 128 窗口 SWA | **层间交替混合（KDA + Sparse MLA）**：45 层主干里 34 层改为定长递推矩阵 `KDA`（不随长度增长），仅 11 层保留分页 `Sparse MLA`（外加 1 层 MTP 共 12 个 MLA 层槽） |
-| Prefill 计算路径差异 | 前半 20 层跑全长，交界处做**边界压缩**后，后半 20 层只算末尾保留窗口 | 全部输入 token 仍须依次走完 45 层主干（KDA 层用 chunk 并行更新递推状态） |
+| Prefill 计算路径差异 | 前半跑全长，交界处做**边界压缩**后，后半层栈（满足 `trim_cut_layer` 时 20 层，开启 `PCP>1` 时 19 层）只算末尾窗口 | 全部输入 token 仍须依次走完 45 层主干（KDA 层用 chunk 并行更新递推状态） |
 | 额外记忆与投机模块 | 主机内存卸载的静态条件记忆表 `Engram` + 3 层多步草稿模块 `DSpark` | 无静态查表模块；采用单层多 token 预测头 `MTP` |
 
-两套系统真正共用的是**“分页长历史、每请求定长状态、静态权重与通信搬运分开记账”**的核算框架：排障时都要先问“当前优化省掉的是哪一层、哪一类状态或哪一段传输”，再核对各自模型真实的共享来源层、字节数与硬件拓扑，切忌把 CED 边界截断硬套到 KDA 层栈上。
+两套系统共用的是**“分页长历史、每请求定长状态、静态权重与通信搬运分开记账”**的框架。排障时先问“当前优化省掉的是哪一层、哪一类状态或哪一段传输”，再核对各自模型的共享来源层、字节数与硬件拓扑，不能把 CED 截断套到 KDA 层栈上。
 
 ## 常见误解
 
@@ -265,7 +273,7 @@ file: deepseek-model-flow
 
 使用与 DeepInfer 固定快照兼容的 V4.1 HF checkpoint，模型配置与 tokenizer 必须配套。CED 与共享来源是模型结构；后半输入是否实际截断另由 YoCo（You Only Cache Once，CED 后半层共享全局 KV 时的截断执行路径）执行设置决定，入口与检查步骤见[有界回放](swa-bounded-replay.md#怎么开)。
 
-**Ascend A3 是另一套入口。** 官方示例使用 W8A8 权重、INT8 Engram、Model Runner V1（`VLLM_USE_V2_MODEL_RUNNER=0`）和 EP。共置使用 DP4/TP4；P/D 脚本另外配置每轮 5 个候选的 DSpark，并使用上表拓扑与 `MooncakeHybridConnector`，P 开启 prefix caching，D 关闭并使用 recompute 抢占。完整环境、通信检查、代理和启动脚本应连同[官方模型教程 §3–5](https://docs.vllm.ai/projects/ascend/en/latest/tutorials/models/DeepSeek-V4.1-Flash.html)一起使用，不把下面两行当完整服务命令。
+**Ascend A3 是另一套入口。** `v0.30.0` 官方示例使用 W8A8 权重、INT8 Engram、Model Runner V1（`VLLM_USE_V2_MODEL_RUNNER=0`）和 EP。共置用 DP4/TP4；P/D 脚本另配每轮 5 候选的 DSpark 与 `MooncakeHybridConnector`，P 开启 prefix caching，D 关闭并用 recompute 抢占。完整环境与启动脚本须对照固定提交（`c09d3e20` 或 `921ccc52`）的 `DeepSeek-V4.1-Flash.md` §3–5，不把下面两行当完整服务命令。
 
 ```bash
 # A3 容器创建参数：让本地 DP 进程共享主机 IPC 命名空间
@@ -276,13 +284,13 @@ file: deepseek-model-flow
 
 参数是双横线 `--engram-config`。`cpu_offload` 决定表留在主机，`dp_shared_memory` 决定本地 DP rank 是否复用分配；二者含义不同，IPC 选项也不代替它们。先核容器、可见设备、主机内存与配置，再核每个 rank 的加载和分配结果。
 
-加 KV Cache Pool 时，CED 跨层共享布局不支持该教程的逐层保存、加载路径，**P 和 D 都须保持 `use_layerwise=false`**。使用教程给出的 MultiConnector 组合把 P/D 交接与池访问一起配置，不能看到“支持 KV pool”就套通用 layerwise 样例。
+接入 Memcache KV Cache Pool 时，CED 跨层共享布局不支持逐层池访问，**P 和 D 的池子连接器（`AscendStoreConnector`）在通过 `MultiConnector` 与 P→D 传输连接器（`MooncakeHybridConnector`）组合时，两端都须保持 `use_layerwise=false`**，不能套用通用 layerwise 样例。
 
 ### 会报什么错
 
-配置加载器会拒绝不支持的模型架构，以及不符合约束的 `dtype`、KV 头数、量化方法和缩放布局。出现 `Unsupported HF` 一类错误时，对照具体字段与加载器约束，不要只改文件里的名称使检查通过。
+DeepInfer 配置加载器拒绝不兼容的架构及 `dtype`、`num_key_value_heads`、`quantization_config` 等字段，按 `Unsupported HF {key}: {actual!r}; expected {expected!r}` 报错（例如误传 `DeepSeek-V4-Flash` 配置或修改共享头数时）；应核对原始 `config.json` 与加载器约束，切勿强改字段名绕过校验。
 
-Ascend 的 Engram 分配失败先核 24 个头与可见设备分组、卸载和共享选项；本地多个 rank 出现重复主机占用时，核 IPC 命名空间和实际共享情况。P/D 能启动但首请求交接失败时，先对齐两侧连接器及 DP/TP 拓扑；不能用“模型已加载”代替 P/D 验证。
+Ascend 的 Engram 分配失败先核 24 个头与可见设备分组、卸载和共享选项（报错明细见 [Engram 专页](engram-conditional-memory.md#会报什么错)）；本地多 rank 重复占主机内存时核 `--ipc=host`。模型加载与 P/D 交接报错分开排查（见[模型接入](ascend-model-onboarding.md)与 [PD 分离](pd-disaggregation.md)），不能用“模型已加载”代替首请求交接验证。
 
 ### 开销和什么时候别开
 
@@ -290,22 +298,22 @@ Ascend 的 Engram 分配失败先核 24 个头与可见设备分组、卸载和�
 
 ### 版本差异
 
-本页结构定义与分页字节账以 DeepInfer `774ce244` + HF 模型配置 `1bae0e10` 为固定基线；历史 A3/V1 教程案例对照 `921ccc52` 快照（该快照的支持矩阵仍将 PD 标为不支持，而同快照模型教程已给出 A3/A2 PD 命令，且 A5/V2 测试与 A3/V1 说明并存，不能把 A5/V2 支持范围外推给 A3/V1）。[S7][S8]
+本页结构定义与 `890 B` 原版分页字节账以 DeepInfer `774ce244` + HF 配置 `1bae0e10` 为基线。历史 A3/V1 案例对照 `921ccc52` 快照：其支持矩阵仍标 PD 不支持，同快照模型教程已给 A3/A2 PD 命令，且 A5/V2 与 A3/V1 分列，不能把 A5/V2 范围外推给 A3/V1 [S7][S8]。
 
 在社区四版正式分支上核验结果如下：
 
 | 核验维度 | `v0.23.0`（`2c59ff10` / `0fc695fc`） | `v0.26.0rc`（`2ed6cbba` / `568afb3a`） | `v0.30.0`（`c09d3e20` / `ced6857a`，主基线） | `main`（`8d6180e2` / `ba15685a`） |
 | --- | --- | --- | --- | --- |
-| V4.1 模型代码目录 | 仅含 `deepseek_v4.py` / `mtp`，无 `models/deepseek_v41/` | 仅含 `deepseek_v4.py` / `dspark` / `mtp`，无 `models/deepseek_v41/` | 完整合入 `models/deepseek_v41/`（`cache_config.py`、`compressor.py`、`dspark.py`、`engram/`、`indexer.py`、`mixed_quant_attention.py`、`model.py`、`vision.py`、`vl_model.py`）[C11] | 延续 `models/deepseek_v41/`，新增 `decoder_replay_layers.py`（`AscendDecoderReplayLayers`）、`decoder_replay_state.py`、`engram_lifecycle.py` 与 `engram/shared_{host,pool,rdma}.py` [C13] |
-| 官方模型教程与硬件配方 | 无 V4.1 教程 | 无 V4.1 教程 | `DeepSeek-V4.1-Flash.md` 以 `v0.30.0` 为验证基线：A3 用 W8A8 + INT8 Engram + Model Runner V1（共置 DP4/TP4；PD 为 P DP4/TP4 + D DP8/TP2）；950DT 用 MXFP + Model Runner V2（DP8/TP1/EP8）[S10] | A2 / A3 / 950DT 全部统一至 **Model Runner V2**；A3 升级为 W4A8 + Prefill `DP4/PCP4/TP1` + Decode `DP16/TP1` + SWA bounded replay + MegaMoE，可选 Memcache 池化 [S12] |
+| V4.1 模型代码目录 | 仅含 `deepseek_v4.py` / `mtp`，无 `models/deepseek_v41/` | 仅含 `deepseek_v4.py` / `dspark` / `mtp`，无 `models/deepseek_v41/` | 完整合入 `models/deepseek_v41/`（`cache_config.py`、`compressor.py`、`dspark.py`、`engram/`、`indexer.py`、`model.py` 等）[C11] | 延续目录，新增 `decoder_replay_layers.py`、`decoder_replay_state.py`、`engram_lifecycle.py` 与 `engram/shared_*.py` [C13] |
+| 官方模型教程与硬件配方 | 无 V4.1 教程 | 无 V4.1 教程 | 验证 A3 W8A8 + INT8 Engram + MRV1（PD 为 P DP4/TP4 + D DP8/TP2）、A2 W8A8 4 机 PD、950DT MXFP + MRV2 及 Memcache 池 [S10][S17] | 全硬件统一 **MRV2**；A3 主推 W4A8（P `DP4/PCP4/TP1` + D `DP16/TP1`，保留 W8A8 备选），A2 W4A8 支持 2 机 PD [S12] |
 | Engram 卸载与共享 | 不适用 | 不适用 | 支持机内 CPU offload + `dp_shared_memory`（详见 [Engram 条件记忆](engram-conditional-memory.md)） | 扩展跨实例 Shared Engram（Host / Pool / RDMA 共享路径） |
-| 与 DeepInfer `774ce244` 的关系 | 仅作架构概念参照，不可混套配置 | 同左 | 共享层映射与 890 B/token 全局 KV 口径同源；A5 打包缓存由 `cache_config.py#uses_a5_packed_cache` 按 `HardwareProfile` 分派 | 同 `v0.30.0`，并在 MRV2 下独立封装 decoder replay 层与状态管理 |
+| 与 DeepInfer `774ce244` 的关系 | 仅作架构概念参照，不可混套配置 | 同左 | 共享层映射同源，但**缓存字节不同**：A5 打包缓存改用 BF16 缩放尺（主 KV+索引折合 `970 B/位置`，SWA `544 B`），非 A5 用 BF16/INT8 [C14] | 同 `v0.30.0`；MRV2 下 `AscendDecoderReplayLayers` 仅在 `PCP==1` 等满足 `trim_cut_layer` 时从第 20 层收紧，否则从第 21 层起 [C16] |
 
 ### 源码位置
 
 - 固定配置中的主干、共享来源、MoE、视觉和草稿字段 [S1]；CED、CSA2、Engram、mHC 的结构与动机见报告 §2 [S2]。
 - 配置加载与最近来源层映射：`load_hf_model_config`、`_source_map`、`_shared_layer_cfg` [C3]。
-- 分页缓存、SWA、压缩中间态、存储区与运行时区：`KVCache`、`StateBlock`、共享层映射 [C4]；`v0.30.0` 昇腾侧缓存规格见 `vllm_ascend/models/deepseek_v41/cache_config.py#L1-L50`（来源 11）。
-- 后半层判断与输入收紧：`is_yoco_consumer_layer`、`compact_yoco_boundary` [C5]；`main` 昇腾侧 MRV2 回放层见 `vllm_ascend/models/deepseek_v41/decoder_replay_layers.py#L1-L35`（来源 13）；公开支持硬件和服务边界见 README [S6]。
-- 100 个位置的四层模型是教学假设 [A]；113,920 B 是固定布局的分页载荷推导 [D]，不是单请求总显存。
-- Ascend Engram 放置、IPC、物理与逻辑设备、DP/TP、连接器、runner 和 CED 的 KV pool 限制见固定官方模型教程 §3–5、§11–12（来源 7）及 `v0.30.0` / `main` 教程（来源 10、12）；支持矩阵范围说明见来源 8；GLM A3 对照来自同快照的 GLM-5.3-Flash 教程 [S9]。4E→E 与设备乘法是明确条件下的推导 [D]；本轮未执行 NPU 部署或性能测量。
+- 分页缓存、SWA 与状态区：DeepInfer 见 `KVCache`、`StateBlock` [C4]；昇腾 A5 打包缓存（`320 B` 主 KV、`68 B` 索引、`544 B` SWA）与非 A5 分派见 `cache_config.py#L37-L107`（来源 11、14）。
+- 后半层判断与输入收紧：DeepInfer 见 `is_yoco_consumer_layer`、`compact_yoco_boundary` [C5]；昇腾 MRV2 回放执行序与 `trim_cut_layer` 门控见 `decoder_replay_layers.py#L41-L77`、`#L144-L217`（来源 13、15、16）；公开边界见 README [S6]。
+- 100 个位置的四层模型是教学假设 [A]；113,920 B（原版）与 124,160 B（昇腾 A5 主 KV+普通索引）是固定布局的分页载荷推导 [D]，均非单请求总显存。
+- Ascend Engram 放置、IPC、DP/TP、连接器与 `use_layerwise=false` 约束见固定教程（来源 7、10、12、17、18），支持矩阵见来源 8，GLM A3 对照见来源 9 [S9]。4E→E 与设备乘法为明确条件下的推导 [D]，未含实机部署测量。

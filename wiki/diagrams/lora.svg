@@ -1,65 +1,102 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 620" width="900" height="620" role="img" aria-label="同一个输入同时经过基座与低秩更新分支，再逐元素相加。W保持不变，A、B表示训练得到的适配器；示例秩为1、比例为1。">
-  <title>同一个输入同时经过基座与低秩更新分支，再逐元素相加。W保持不变，A、B表示训练得到的适配器；示例秩为1、比例为1。</title>
-  <defs><marker id="lora-ah-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--color-ink, #17211f)"/></marker></defs>
-  <path d="M191 241 L220 241 L220 135 L315 135" fill="none" stroke="var(--color-ink, #17211f)" stroke-width="1.4" marker-end="url(#lora-ah-ink)"/>
-  <path d="M485 135 L670 128" fill="none" stroke="var(--color-ink, #17211f)" stroke-width="1.4" marker-end="url(#lora-ah-ink)"/>
-  <path d="M220 241 L220 339 L255 339" fill="none" stroke="var(--color-ink, #17211f)" stroke-width="1.4" marker-end="url(#lora-ah-ink)"/>
-  <path d="M405 339 L524 339" fill="none" stroke="var(--color-ink, #17211f)" stroke-width="1.4" marker-end="url(#lora-ah-ink)"/>
-  <path d="M572 339 L670 339" fill="none" stroke="var(--color-ink, #17211f)" stroke-width="1.4" marker-end="url(#lora-ah-ink)"/>
-  <path d="M807 128 L846 128 L846 462 L764 462" fill="none" stroke="var(--color-ink, #17211f)" stroke-width="1.4" marker-end="url(#lora-ah-ink)"/>
-  <path d="M741 358 L741 437" fill="none" stroke="var(--color-ink, #17211f)" stroke-width="1.4" marker-end="url(#lora-ah-ink)"/>
-  <path d="M741 487 L741 525" fill="none" stroke="var(--color-ink, #17211f)" stroke-width="1.4" marker-end="url(#lora-ah-ink)"/>
-  <rect x="315" y="85" width="170" height="100" fill="var(--color-weight-soft, #fff4cf)" stroke="var(--color-weight, #c78300)" stroke-width="1.4"/>
-  <path d="M357.5 85v100M400 85v100M442.5 85v100M315 118.3h170M315 151.7h170" stroke="var(--color-weight, #c78300)" stroke-opacity="0.35" stroke-width="1" fill="none"/>
-  <text x="400" y="205" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13" font-weight="400" fill="#936300" text-anchor="middle">基座 W：3×4</text>
-  <rect x="255" y="322" width="150" height="34" fill="var(--color-weight-soft, #fff4cf)" stroke="var(--color-weight, #c78300)" stroke-width="1.4"/>
-  <path d="M292.5 322v34M330 322v34M367.5 322v34" stroke="var(--color-weight, #c78300)" stroke-opacity="0.35" stroke-width="1" fill="none"/>
-  <text x="330" y="376" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13" font-weight="400" fill="#936300" text-anchor="middle">A：1×4</text>
-  <rect x="530" y="293" width="42" height="110" fill="var(--color-weight-soft, #fff4cf)" stroke="var(--color-weight, #c78300)" stroke-width="1.4"/>
-  <path d="M530 329.7h42M530 366.3h42" stroke="var(--color-weight, #c78300)" stroke-opacity="0.35" stroke-width="1" fill="none"/>
-  <text x="551" y="423" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13" font-weight="400" fill="#936300" text-anchor="middle">B：3×1</text>
-  <rect x="45" y="223" width="36" height="36" fill="var(--color-token-soft, #ddf4ef)"/>
-  <text x="63" y="245.7" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13" font-weight="700" fill="var(--color-ink, #17211f)" text-anchor="middle">2</text>
-  <rect x="81" y="223" width="36" height="36" fill="var(--color-token-soft, #ddf4ef)"/>
-  <text x="99" y="245.7" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13" font-weight="700" fill="var(--color-ink, #17211f)" text-anchor="middle">1</text>
-  <rect x="117" y="223" width="36" height="36" fill="var(--color-token-soft, #ddf4ef)"/>
-  <text x="135" y="245.7" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13" font-weight="700" fill="var(--color-ink, #17211f)" text-anchor="middle">1</text>
-  <rect x="153" y="223" width="36" height="36" fill="var(--color-token-soft, #ddf4ef)"/>
-  <text x="171" y="245.7" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13" font-weight="700" fill="var(--color-ink, #17211f)" text-anchor="middle">0</text>
-  <path d="M81 223v36M117 223v36M153 223v36" stroke="var(--color-token, #087f73)" stroke-opacity="0.3" stroke-width="1" fill="none"/>
-  <rect x="45" y="223" width="144" height="36" fill="none" stroke="var(--color-token, #087f73)" stroke-width="1.4"/>
-  <rect x="675" y="110" width="44" height="36" fill="var(--color-token-soft, #ddf4ef)"/>
-  <text x="697" y="132.7" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13" font-weight="700" fill="var(--color-ink, #17211f)" text-anchor="middle">3</text>
-  <rect x="719" y="110" width="44" height="36" fill="var(--color-token-soft, #ddf4ef)"/>
-  <text x="741" y="132.7" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13" font-weight="700" fill="var(--color-ink, #17211f)" text-anchor="middle">4</text>
-  <rect x="763" y="110" width="44" height="36" fill="var(--color-token-soft, #ddf4ef)"/>
-  <text x="785" y="132.7" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13" font-weight="700" fill="var(--color-ink, #17211f)" text-anchor="middle">5</text>
-  <path d="M719 110v36M763 110v36" stroke="var(--color-token, #087f73)" stroke-opacity="0.3" stroke-width="1" fill="none"/>
-  <rect x="675" y="110" width="132" height="36" fill="none" stroke="var(--color-token, #087f73)" stroke-width="1.4"/>
-  <rect x="675" y="322" width="44" height="36" fill="var(--color-token-soft, #ddf4ef)"/>
-  <text x="697" y="344.7" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13" font-weight="700" fill="var(--color-ink, #17211f)" text-anchor="middle">1</text>
-  <rect x="719" y="322" width="44" height="36" fill="var(--color-token-soft, #ddf4ef)"/>
-  <text x="741" y="344.7" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13" font-weight="700" fill="var(--color-ink, #17211f)" text-anchor="middle">2</text>
-  <rect x="763" y="322" width="44" height="36" fill="var(--color-token-soft, #ddf4ef)"/>
-  <text x="785" y="344.7" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13" font-weight="700" fill="var(--color-ink, #17211f)" text-anchor="middle">-1</text>
-  <path d="M719 322v36M763 322v36" stroke="var(--color-token, #087f73)" stroke-opacity="0.3" stroke-width="1" fill="none"/>
-  <rect x="675" y="322" width="132" height="36" fill="none" stroke="var(--color-token, #087f73)" stroke-width="1.4"/>
-  <rect x="675" y="530" width="44" height="36" fill="var(--color-token-soft, #ddf4ef)"/>
-  <text x="697" y="552.7" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13" font-weight="700" fill="var(--color-ink, #17211f)" text-anchor="middle">4</text>
-  <rect x="719" y="530" width="44" height="36" fill="var(--color-token-soft, #ddf4ef)"/>
-  <text x="741" y="552.7" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13" font-weight="700" fill="var(--color-ink, #17211f)" text-anchor="middle">6</text>
-  <rect x="763" y="530" width="44" height="36" fill="var(--color-token-soft, #ddf4ef)"/>
-  <text x="785" y="552.7" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13" font-weight="700" fill="var(--color-ink, #17211f)" text-anchor="middle">4</text>
-  <path d="M719 530v36M763 530v36" stroke="var(--color-token, #087f73)" stroke-opacity="0.3" stroke-width="1" fill="none"/>
-  <rect x="675" y="530" width="132" height="36" fill="none" stroke="var(--color-token, #087f73)" stroke-width="1.4"/>
-  <circle cx="741" cy="462" r="23" fill="var(--color-surface, #fbfaf6)" stroke="var(--color-ink, #17211f)" stroke-width="1.5"/>
-  <text x="741" y="468" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="20" font-weight="700" fill="var(--color-ink, #17211f)" text-anchor="middle">+</text>
-  <text x="45" y="192" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13.5" font-weight="700" fill="var(--color-ink, #17211f)">输入 x</text>
-  <text x="260" y="50" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13.5" font-weight="700" fill="var(--color-ink, #17211f)">基座分支：xWᵀ</text>
-  <text x="260" y="270" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13.5" font-weight="700" fill="var(--color-ink, #17211f)">更新分支：(xAᵀ)Bᵀ</text>
-  <text x="447" y="382" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13.5" font-weight="400" fill="var(--color-ink, #17211f)">1 维</text>
-  <text x="674" y="84" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13.5" font-weight="400" fill="var(--color-ink, #17211f)">基座输出</text>
-  <text x="674" y="295" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13.5" font-weight="400" fill="var(--color-ink, #17211f)">更新量</text>
-  <text x="420" y="531" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13.5" font-weight="400" fill="var(--color-ink, #17211f)" text-anchor="middle">适配器：4 + 3 = 7 个参数</text>
-  <text x="420" y="569" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13.5" font-weight="400" fill="var(--color-ink, #17211f)" text-anchor="middle">完整更新：4 × 3 = 12 个参数</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 520" width="900" height="520" role="img" aria-label="LoRA 冻结基座分支与 bgmv_shrink、bgmv_expand 低秩旁路分支手算算例及参数对比" font-family="var(--font-sans)">
+<title>LoRA 低秩适配：冻结基座 W 与 A/B 压窄抬回旁路（y = xWᵀ + s(xAᵀ)Bᵀ）</title>
+<desc>以输入 x=[2,1,1,0]、基座 W(3×4)、适配器 A(1×4) 与 B(3×1)、秩 r=1、缩放 s=1 演示两路并行计算与逐元素相加得到 [4,6,4]，并对比参数开销与 PunicaWrapperNPU 运行边界。</desc>
+<defs>
+  <marker id="lr-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+    <path d="M1 1.5L8.5 5L1 8.5Z" fill="#087f73"/>
+  </marker>
+  <marker id="lr-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+    <path d="M1 1.5L8.5 5L1 8.5Z" fill="#c78300"/>
+  </marker>
+  <marker id="lr-plum" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+    <path d="M1 1.5L8.5 5L1 8.5Z" fill="#9a4b86"/>
+  </marker>
+</defs>
+
+<text x="18" y="30" font-size="15.5" font-weight="700" fill="#17211f">LoRA 双路计算（y = xWᵀ + s(xAᵀ)Bᵀ）：基座不动，旁挂压窄–抬回低秩适配器</text>
+
+<!-- Shared Input x=[2, 1, 1, 0] -->
+<rect x="14" y="168" width="166" height="122" rx="9" fill="#fbfaf6" stroke="#087f73" stroke-width="1.3"/>
+<text x="97" y="191" text-anchor="middle" font-size="13" font-weight="700" fill="#065f56">输入行向量 x [1×4]</text>
+<g font-family="var(--font-mono)" font-size="13" font-weight="700" text-anchor="middle">
+  <rect x="25" y="204" width="33" height="30" rx="4" fill="#b8efe4" stroke="#087f73"/><text x="41.5" y="224" fill="#065f56">2</text>
+  <rect x="62" y="204" width="33" height="30" rx="4" fill="#b8efe4" stroke="#087f73"/><text x="78.5" y="224" fill="#065f56">1</text>
+  <rect x="99" y="204" width="33" height="30" rx="4" fill="#b8efe4" stroke="#087f73"/><text x="115.5" y="224" fill="#065f56">1</text>
+  <rect x="136" y="204" width="33" height="30" rx="4" fill="#b8efe4" stroke="#087f73"/><text x="152.5" y="224" fill="#065f56">0</text>
+</g>
+<text x="97" y="256" text-anchor="middle" font-size="12" fill="#17211f">同一份激活同时送入</text>
+<text x="97" y="275" text-anchor="middle" font-size="12" fill="#4d5652">基座主路与 LoRA 旁路</text>
+
+<!-- Upper Branch: Frozen Base W [3x4] -->
+<rect x="212" y="46" width="468" height="162" rx="10" fill="#fbfaf6" stroke="#c78300" stroke-width="1.3"/>
+<text x="228" y="70" font-size="13.5" font-weight="700" fill="#936300">① 冻结基座主路：xWᵀ（W 一个数都不改，全任务共享一份）</text>
+<rect x="228" y="82" width="218" height="112" rx="7" fill="#fff4cf" stroke="#c78300" stroke-width="1.2"/>
+<text x="337" y="102" text-anchor="middle" font-family="var(--font-mono)" font-size="12" font-weight="700" fill="#936300">基座权重 W [3×4]（共 12 参数）</text>
+<g font-family="var(--font-mono)" font-size="12" fill="#17211f" text-anchor="middle">
+  <text x="337" y="125">行0: [ 1,  0,  1,  0 ] → 3</text>
+  <text x="337" y="148" font-weight="700" fill="#936300">行1: [ 1,  1,  1,  0 ] → 4</text>
+  <text x="337" y="171">行2: [ 2,  1,  0,  0 ] → 5</text>
+</g>
+<line x1="446" y1="138" x2="468" y2="138" stroke="#c78300" stroke-width="1.6" marker-end="url(#lr-amber)"/>
+<rect x="470" y="82" width="194" height="112" rx="7" fill="#ffffff" stroke="#c78300" stroke-width="1.2"/>
+<text x="567" y="103" text-anchor="middle" font-size="12.5" font-weight="700" fill="#936300">基座输出 xWᵀ [1×3]</text>
+<g font-family="var(--font-mono)" font-size="13" font-weight="700" text-anchor="middle">
+  <rect x="498" y="116" width="42" height="30" rx="4" fill="#fff4cf" stroke="#c78300"/><text x="519" y="136" fill="#936300">3</text>
+  <rect x="546" y="116" width="42" height="30" rx="4" fill="#fde598" stroke="#c78300"/><text x="567" y="136" fill="#936300">4</text>
+  <rect x="594" y="116" width="42" height="30" rx="4" fill="#fff4cf" stroke="#c78300"/><text x="615" y="136" fill="#936300">5</text>
+</g>
+<text x="567" y="172" text-anchor="middle" font-size="12" fill="#4d5652">第 2 维：2+1+1+0 = 4</text>
+
+<!-- Lower Branch: Punica Low-Rank Bypass (bgmv_shrink + bgmv_expand) -->
+<rect x="212" y="224" width="468" height="190" rx="10" fill="#fbfaf6" stroke="#9a4b86" stroke-width="1.3"/>
+<text x="228" y="248" font-size="13" font-weight="700" fill="#7a3a6a">② 低秩旁路：s·(xAᵀ)Bᵀ（PunicaWrapperNPU，r=1, s=1）</text>
+
+<rect x="226" y="262" width="176" height="136" rx="7" fill="#f7e7f2" stroke="#9a4b86" stroke-width="1.2"/>
+<text x="314" y="283" text-anchor="middle" font-family="var(--font-mono)" font-size="12" font-weight="700" fill="#7a3a6a">bgmv_shrink · A</text>
+<text x="314" y="305" text-anchor="middle" font-family="var(--font-mono)" font-size="12" fill="#17211f">A [1×4] = [1, 0, -1, 0]</text>
+<text x="314" y="329" text-anchor="middle" font-size="12" fill="#7a3a6a">4 维压窄至秩 r = 1</text>
+<text x="314" y="353" text-anchor="middle" font-family="var(--font-mono)" font-size="12" font-weight="700" fill="#7a3a6a">xAᵀ = 2 - 1 = 1</text>
+<text x="314" y="378" text-anchor="middle" font-size="12" fill="#4d5652">仅 4 个适配器参数</text>
+
+<line x1="402" y1="330" x2="416" y2="330" stroke="#9a4b86" stroke-width="1.6" marker-end="url(#lr-plum)"/>
+<rect x="418" y="296" width="58" height="68" rx="6" fill="#ffffff" stroke="#9a4b86" stroke-width="1.3"/>
+<text x="447" y="320" text-anchor="middle" font-size="12" font-weight="700" fill="#7a3a6a">窄瓶颈</text>
+<text x="447" y="346" text-anchor="middle" font-family="var(--font-mono)" font-size="14" font-weight="700" fill="#7a3a6a">[1]</text>
+<line x1="476" y1="330" x2="490" y2="330" stroke="#9a4b86" stroke-width="1.6" marker-end="url(#lr-plum)"/>
+
+<rect x="492" y="262" width="174" height="136" rx="7" fill="#ffffff" stroke="#9a4b86" stroke-width="1.2"/>
+<text x="579" y="283" text-anchor="middle" font-family="var(--font-mono)" font-size="12" font-weight="700" fill="#7a3a6a">bgmv_expand · B</text>
+<text x="579" y="304" text-anchor="middle" font-family="var(--font-mono)" font-size="12" fill="#17211f">B [3×1] = [1, 2, -1]ᵀ</text>
+<g font-family="var(--font-mono)" font-size="12.5" font-weight="700" text-anchor="middle">
+  <rect x="513" y="318" width="40" height="28" rx="4" fill="#f7e7f2" stroke="#9a4b86"/><text x="533" y="337" fill="#7a3a6a">1</text>
+  <rect x="559" y="318" width="40" height="28" rx="4" fill="#f7e7f2" stroke="#9a4b86"/><text x="579" y="337" fill="#7a3a6a">2</text>
+  <rect x="605" y="318" width="40" height="28" rx="4" fill="#f7e7f2" stroke="#9a4b86"/><text x="625" y="337" fill="#7a3a6a">-1</text>
+</g>
+<text x="579" y="368" text-anchor="middle" font-size="12" fill="#7a3a6a">第 2 维：1 × 2 = +2</text>
+<text x="579" y="387" text-anchor="middle" font-size="12" fill="#4d5652">仅 3 个参数（乘 s=1）</text>
+<!-- Split & Merge Connectors -->
+<path d="M180 218h14V138h16" fill="none" stroke="#087f73" stroke-width="1.7" marker-end="url(#lr-amber)"/>
+<path d="M180 242h14v88h16" fill="none" stroke="#087f73" stroke-width="1.7" marker-end="url(#lr-plum)"/>
+<path d="M680 138h18v58h14" fill="none" stroke="#c78300" stroke-width="1.7" marker-end="url(#lr-teal)"/>
+<path d="M680 330h18v-86h14" fill="none" stroke="#9a4b86" stroke-width="1.7" marker-end="url(#lr-teal)"/>
+
+<!-- Right Column: Elementwise Sum Output y = [4, 6, 4] -->
+<rect x="714" y="132" width="172" height="196" rx="10" fill="#fbfaf6" stroke="#087f73" stroke-width="1.4"/>
+<circle cx="800" cy="162" r="14" fill="#087f73"/>
+<text x="800" y="167" text-anchor="middle" font-size="16" font-weight="700" fill="#ffffff">+</text>
+<text x="800" y="196" text-anchor="middle" font-size="12.5" font-weight="700" fill="#065f56">逐元素相加 y [1×3]</text>
+<g font-family="var(--font-mono)" font-size="13.5" font-weight="700" text-anchor="middle">
+  <rect x="731" y="210" width="42" height="32" rx="4" fill="#ddf4ef" stroke="#087f73"/><text x="752" y="231" fill="#065f56">4</text>
+  <rect x="779" y="210" width="42" height="32" rx="4" fill="#b8efe4" stroke="#087f73"/><text x="800" y="231" fill="#065f56">6</text>
+  <rect x="827" y="210" width="42" height="32" rx="4" fill="#ddf4ef" stroke="#087f73"/><text x="848" y="231" fill="#065f56">4</text>
+</g>
+<text x="800" y="266" text-anchor="middle" font-family="var(--font-mono)" font-size="12" fill="#17211f">[3,4,5] + [1,2,-1]</text>
+<text x="800" y="289" text-anchor="middle" font-size="12" font-weight="700" fill="#065f56">第 2 维：4 + 2 = 6</text>
+<text x="800" y="311" text-anchor="middle" font-size="12" fill="#4d5652">同批可混跑多适配器</text>
+
+<!-- Bottom Parameter & v0.30.0 Rule Strip -->
+<rect x="14" y="428" width="872" height="78" rx="9" fill="#ece9df" stroke="#d8d8cf" stroke-width="1.2"/>
+<text x="450" y="451" text-anchor="middle" font-size="13" font-weight="700" fill="#17211f">参数账：本例适配器 r×(d_in+d_out) = 1×(4+3) = 7 个参数 vs 完整更新 4×3 = 12（1024×1024, r=8 仅约 1.6%）</text>
+<text x="450" y="474" text-anchor="middle" font-size="12" fill="#17211f">昇腾 v0.30.0 规则：① 显存按 max_loras × max_lora_rank 预付  ② A2/A3 单槽受支持分片在 max_lora_rank&lt;128 时有 Triton 快路</text>
+<text x="450" y="494" text-anchor="middle" font-size="12" fill="#4d5652">③ max_lora_rank≥128 退回纯 PyTorch（LORA_CUSTOM_OPS 另管自定义核）；MoE 开 LoRA+EP&gt;1 切 ALLTOALL（禁 MC2 / 动态 EPLB）</text>
 </svg>

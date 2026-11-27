@@ -3,8 +3,7 @@ id: op-to-ai-core
 title: 从算子到 AI Core：分工、融合与分块
 type: concept
 summary: >-
-  逐层前向中，算子怎样拆成矩阵（Cube）与向量（Vector）执行段、Host 怎样做分块规划（tiling）、设备怎样搬入计算并写回；以
-  Qwen3-8B 标准残差融合 RMSNorm 与多路残差预先混合的单参路径对照说明。
+  逐层前向中，算子怎样拆成矩阵（Cube）与向量（Vector）执行段、主机侧（Host）怎样制定分块规划（tiling）、设备核怎样搬入计算并写回；以 Qwen3-8B 标准残差融合均方根归一化与多路残差预先混合的单参路径对照说明。
 legacyAnchors:
   复杂异构实战对照glm-双机的-rmsnorm-与算子执行链路: 残差在哪里相加，决定能否用融合归一化
   glm-实际从哪里调用-rmsnorm: 残差在哪里相加，决定能否用融合归一化
@@ -76,6 +75,10 @@ sources:
   - 'vllm-ascend@8d6180e2:vllm_ascend/device/hardware_profile.py#L430-L501'
   - >-
     vllm-ascend@8d6180e2:csrc/moe/add_rms_norm_bias/op_host/add_rms_norm_bias_tiling.cpp#L19-L108
+  - >-
+    vllm-ascend@c09d3e20:csrc/moe/add_rms_norm_bias/op_kernel/add_rms_norm_bias.h#L110-L208
+  - >-
+    vllm-ascend@c09d3e20:csrc/moe/add_rms_norm_bias/add_rms_norm_bias_torch_adpt.h#L21-L50
 verified:
   - releases/v0.23.0
   - releases/v0.26.0rc
@@ -135,22 +138,22 @@ file: op-to-ai-core-intuition
 
 **融合主要改变相邻运算怎样组织。** 原来先做残差相加、再做归一化，两次调用之间可能要写出并重读一份结果；融合让同一实现接着使用已经取得的数据，可能减少重复访问与单独下发。这里残差指绕过子层、留待相加的输入，详细数学关系见 [MLP、残差和归一化](mlp-residual-norm.md)。
 
-不过，融合仍要保存后续计算需要的结果。仓库中的残差融合扩展实际分配 **3 份输出张量**：归一化结果、每行的缩放统计量、更新后的残差；第三份在搬入并相加后就写回全局内存。因此省多少访问，要逐个张量看它还会不会被使用。融合也会增加片上临时空间压力，可能改变分块。
+不过，融合仍要保存后续计算需要的结果。仓库中的 C++ 残差融合扩展实际分配并返回 **3 份张量**（`y, rstd, s`）：归一化结果 `y`、每行倒数平方根缩放统计量 `rstd`（用于记录该行归一化因子）、以及更新后的残差 `s`；其中 `s` 在搬入片上相加后立刻写回全局内存，Python 包装层 `AscendRMSNorm` 则只向上返回 `(y, s)` 两项。因此省多少访问，要逐个张量核对它是否仍需写回。
 
 这与把工作分给多张卡是两个层次：本页的分块、搬运与等待发生在设备执行内部。跨卡通信在模型需要合并各卡结果时发生，次数由模型与并行方案决定，见[逐层前向主线](one-request.md#第-4-站-逐层前向每张卡上的形状通信和字节)。
 
 ## 融合分支改变的是执行组织
 
-**融合前后要保留相同的数学目标，改变的是如何下发、搬运和存放中间结果。** 给归一化同时传入当前向量 x 与残差 residual 时，先相加得 s，再归一化。设每行宽 H，逐通道权重为 γ，ε 是防止除零的小数：
+**融合前后要保留相同的数学目标，改变的是如何下发、搬运和存放中间结果。** 给归一化同时传入当前子层输出 `x` 与残差 `residual`（跨过子层留待相加的主干向量）时，先相加得 `s`，再求尺度并乘逐通道权重 $\gamma$、按需加偏置 `bias`。设每行宽 `H`，$\varepsilon$ 是防止除零的正小数：
 
 ```text
 s = x + residual
 r = 1 / sqrt(sum(s[j]²) / H + ε)
 y[j] = s[j] × r × γ[j] + bias[j]   # 没有 bias 时省去末项
-返回 y 与更新后的残差 s
+C++ 扩展返回 (y, rstd, s)，Python 包装层返回 (y, s)
 ```
 
-**不传 residual 时，令 $s = x$，仍按上面的 $r$、$y$ 两式归一化。** 此时接口只返回 $y$，不返回更新后的残差。
+**不传 `residual` 时，令 $s = x$，仍按上面的 $r$、$y$ 两式归一化。** 此时直调 `torch_npu.npu_rms_norm`（不走上述三输出 C++ 扩展），Python 包装层只返回单个张量 `y`。
 
 用两元素向量走一次数据交接（数为示意）：$x=[1,3]$、$\text{residual}=[1,-1]$、$\gamma=[1,1]$，无 bias。为便于手算，这里在相加后输入非零（$s=[2,2] \neq 0$）的前提下取 $\varepsilon=0$，真实模型始终使用正数 $\varepsilon$。先得到 $s$，再由整行算出同一个 $r$，最后逐元素缩放：
 
@@ -165,21 +168,21 @@ $$s = x + \text{residual} = [2, 2] \neq 0,\quad \varepsilon = 0 \implies r = \fr
 
 后续计算收到的 $y$ 是 $[1,1]$，保留的残差 $s$ 是 $[2,2]$。它们用途不同，不能拿其中一份替代另一份。上面的式子表达数学语义，真实低精度执行还要核对中间转换和舍入误差。
 
-**边界与例外**：带 `residual` 的路径优先调用残差加归一化加偏置的自编译融合接口；自编译扩展未启用时能否退回 `torch_npu.npu_add_rms_norm` 因版本而异（`v0.23.0` 与 `main` 保留回退，`v0.30.0` 直接调用扩展而不回退，详见页末源码区）。扩展是否启用还受批不变性模式（约束不同批次下数值一致性）、设备类型与加载结果影响。若模型子层不传 `residual`，则只传一个张量、不进该融合分支。
+**边界与例外**：带 `residual` 的路径进入 `AscendRMSNorm` 融合分支。`v0.23.0`、`v0.26.0rc` 和 `main` 用 `if enable_custom_op()` 控制回退（关闭时退回 `torch_npu.npu_add_rms_norm`）；`v0.30.0` 虽仍调用 `enable_custom_op()`，却未用其返回值做分支，而是继续直调自编译扩展。扩展是否启用受批不变模式、设备能力与加载结果共同决定；不传 `residual` 的子层则走单参分支。
 
 ## Host tiling：把张量任务划给设备
 
-**Host 是主机侧；tiling 是按输入形状与硬件资源制定的分块规划。** 张量隐藏宽不变时，本批包含的 token（文本分词后的单元）数决定输入行数；主机侧必须算出把哪些行或列块交给哪些核、每轮搬入多少数据，再把这份分块计划打包送入设备任务队列，由设备侧 AI Core 真正生成运算结果（Host 任务队列异步下发与空泡排查见[昇腾算子下发流水与运行时调优](ascend-runtime-and-tuning.md#为什么推理时延常卡在-host-cpu-下发空泡而非-ai-core-计算)）。
+**Host 是主机 CPU 侧；tiling 是按输入形状与硬件资源制定的分块规划。** 隐藏维宽度固定时，本批切词单元（token）数决定输入行数。主机侧先算出把哪些行分给哪些核、每轮搬多少数据，再把分块参数连同算子任务送入设备队列，由 AI Core 执行计算（主机异步下发与空泡排查见[昇腾算子下发流水与运行时调优](ascend-runtime-and-tuning.md#为什么推理时延常卡在-host-cpu-下发空泡而非-ai-core-计算)）。
 
-下面这张四段流水图把带残差融合扩展 `npu_add_rms_norm_bias` 从 Python 入口到 AI Core 片上执行串成完整链路（无 residual 分支则直调 `torch_npu.npu_rms_norm`）：
+下面这张四段流水图追踪带残差扩展 `npu_add_rms_norm_bias` 从 Python 入口到 AI Core 片上的执行链（无 `residual` 的单参路径则直调 `torch_npu.npu_rms_norm`）：
 
 ```wiki-diagram
 file: op-to-ai-core-fig-execution-pipe
 ```
 
-Python 调用先进入 C++ 适配层，预分配三份输出（`y`、`rstd` 与更新后残差 `s`）。随后经 `EXEC_NPU_CMD(aclnnAddRmsNormBias, ...)`（**aclnn** 即 AscendCL Neural Network，CANN 单算子 C 接口）交由 **CANN**（昇腾算子与运行时软件栈），把主机侧 **AscendC** `op_host` 规划与设备侧 `op_kernel` 执行衔接起来。
+Python 包装层先进入 C++ 适配层，预分配三份输出（归一化结果 `y`、缩放统计量 `rstd` 与更新后残差 `s`）。随后经宏 `EXEC_NPU_CMD(aclnnAddRmsNormBias, ...)`（`aclnn` 是 CANN 单算子 C 接口）交由 **CANN**（昇腾算子与运行时软件栈），把主机侧 **AscendC**（昇腾 C++ 核函数框架）的 `op_host` 分块规划与设备侧 `op_kernel` 核实现衔接起来。
 
-主机 tiling 先读取可用向量核数与片上 **UB**（Unified Buffer，向量核片上统一缓存）容量（有编译对象时读其记录，无编译对象时查平台），按 FP16/FP32/BF16 精度、行宽和是否有 bias 选定模板（普通、沿宽拆分或合并多行）。随后先从 UB 容量中扣去预留空间，只把剩余部分分给数据块。最后按本批行数与行宽算出每核处理范围与临时空间参数——分块阈值随精度和偏置改变，元素总数相同也须重选模板。
+主机 `op_host` 先读取可用向量核数与片上统一缓存 **UB**（Unified Buffer）容量，按 16 位半精度浮点（FP16）、32 位单精度浮点（FP32）或 16 位脑浮点（BF16）、行宽以及是否带 `bias` 选定模板。随后从 UB 容量中扣掉预留空间，按本批行数与行宽算出每核处理范围与每轮搬运参数——阈值随精度和偏置改变，元素总数相同也须重选模板。
 
 行分配先按「总行数 $\div$ 可用向量核数」向上取整得普通核配额，再求实际启用核数，末核接余行。以 10 行、4 个可用向量核为例（宽度与精度满足模板条件）：
 
@@ -191,14 +194,14 @@ $$\text{former} = \lceil 10 \div 4 \rceil = 3\text{ 行}, \qquad \text{used\_cor
 | 实际使用核数 | $\lceil 10 \div 3 \rceil$ | **4 个核** | 若仅 2 行分 4 核则配额为 1、只启 2 核 |
 | 尾核行数 | $10 - 3 \times (4 - 1)$ | **1 行** | 第 4 核处理第 9 行 |
 
-**每核分几行与每轮搬几行是两次划分。** 每轮搬入行数还看行宽、精度、偏置与 UB 余量；普通模板按范围循环，末轮只算余行。设备入口读主机编码的 **tiling key** 跳进对应模板；源码阈值仅是该实现的空间安排，不是整颗 NPU 的固定内存上限，读 key 应对照模板而非背编码。
+**每核分几行与每轮搬几行是两次划分。** 每轮搬入行数还看行宽、精度、偏置与 UB 余量；普通模板按范围循环，末轮只算余行。设备入口读取主机编码的模板选择号（**tiling key**）跳进对应实现分支；源码里的空间阈值仅代表该算子的分块安排，不是整颗 NPU 的硬件上限。
 
-另须区分前一步[准备输入阶段](prepare-inputs-flow.md)（主线第 3 站）构造的缓存寻址表：block table（历史缓存块表）与 slot mapping（新槽位映射）专门交给注意力算子读写 KV cache；本节 tiling 只划当前算子的片上计算任务，不动缓存块。
+另须把这里的片上分块与前一步[准备输入阶段](prepare-inputs-flow.md)（主线第 3 站）构造的缓存寻址表分开：块表（block table）与槽位映射（slot mapping）专门交给注意力算子读写键值缓存（KV cache）；本节 tiling 只切分当前算子的片上计算任务，不动缓存块。
 
 拿 `v0.30.0` 标准稠密模型 **`Qwen3-8B`**（36 层，`hidden_size = 4,096`、`intermediate_size = 12,288`，BF16 每个数 `2 B`）走一遍标准单层交接：
 
-- **残差融合归一化（Vector）**：注意力输出回到主干后，`post_attention_layernorm(x, residual)` 同时传入当前输出 `x` 与残差 `residual`，直接命中上图 `AscendRMSNorm` 的带残差分支 `npu_add_rms_norm_bias`。单 token 一行 `[1, 4096]` BF16 占 $4{,}096 \times 2\text{ B} = 8\text{ KiB}$：融合算子在片上 UB 相加并写回更新后残差 `s`，省去了未融合时中间和张量的 `8 KiB + 8 KiB = 16 KiB` 显存往返。
-- **门控前馈网络（Cube → Vector → Cube）**：归一化输出 `y` 送进 `gate_up_proj`，先由 **Cube** 单元完成矩阵乘得到两路拼接特征（单卡 `TP=1` 时每行 `[1, 24576]`）。紧接着由 **Vector** 单元执行 `SwiGLU` 门控激活压回 `[1, 12288]`，最后再交 **Cube** 跑 `down_proj` 回到 `[1, 4096]` 供下一层继续融合残差。
+- **残差融合归一化（Vector）**：注意力输出回到主干后，`post_attention_layernorm(x, residual)` 同时传入当前输出 `x` 与残差 `residual`，命中 `AscendRMSNorm` 的带残差分支 `npu_add_rms_norm_bias`。单 token 一行 `[1, 4096]` BF16 占 $4{,}096 \times 2\text{ B} = 8\text{ KiB}$：融合算子在片上相加后仍要把更新后残差 `s`（`8 KiB`）写回全局内存供后续层使用，但归约与缩放直接消费已在片上的数据，省去了为归一化再从全局内存重读这 `8 KiB` 中间和的逻辑读取。
+- **门控前馈网络（Cube → Vector → Cube）**：归一化输出 `y` 送进 `gate_up_proj`，先由 **Cube** 单元做矩阵乘得到两路拼接特征（单卡张量并行 `TP=1` 时每行 `[1, 24576]`）。紧接着由 **Vector** 单元执行门控逐元素激活 `SwiGLU` 压回 `[1, 12288]`，最后再交 **Cube** 跑 `down_proj` 回到 `[1, 4096]` 供下一层融合残差。
 
 ## 设备侧：搬入、归约、缩放、写回
 
@@ -208,7 +211,7 @@ $$\text{former} = \lceil 10 \div 4 \rceil = 3\text{ 行}, \qquad \text{used\_cor
 - **Compute**：对整行做平方和归约、加 $\varepsilon$、求倒数平方根，再逐元素缩放。
 - **CopyOut**：写出归一化结果，并在对应循环末尾保存缩放统计量 `rstd`。
 
-沿用 `[2,2]` 残差和：缩放必须等归约就绪，代码靠同步屏障与事件保序；低精度模板还在局部缓冲转精度，片上占用大于输入张量本身。这是 Vector 上的归约与逐元素算子；矩阵乘接激活涉及 Cube 与 Vector 交接，不能把算子接口等同于单个硬件单元。Scalar 管控制、搬运单元管传输，完整硬件路径见 [AI Core 算子实验室](ai-core.md#一块数据怎样经过矩阵计算和逐项计算)。
+沿用 `[2,2]` 残差和：缩放必须等归约就绪，代码靠同步屏障与事件保序；低精度模板还在局部缓冲转精度，片上占用大于输入张量本身。这是 Vector 上的归约与逐元素算子；矩阵乘接激活涉及 Cube 与 Vector 交接，不能把算子接口等同于单个硬件单元。标量单元（Scalar）负责循环与地址控制、搬运单元负责传输，完整硬件路径见 [AI Core 算子实验室](ai-core.md#一块数据怎样经过矩阵计算和逐项计算)。
 
 ## 怎样判断优化是否成立
 
@@ -216,11 +219,11 @@ $$\text{former} = \lceil 10 \div 4 \rceil = 3\text{ 行}, \qquad \text{used\_cor
 
 ## 残差在哪里相加，决定能否用融合归一化
 
-**残差若在进入归一化时才相加，就能走上面的双参融合分支；若模型在子层前已经把多路残差合成单一路张量，归一化就只会收到单个参数。** 例如多路残差结构 mHC 进子层前先由专用混合算子把四条残差流压成一路输入，随后调用不带 `residual` 实参的 `RMSNorm`（mHC 四路合成与摊回机制见[一层有两段计算，四条 residual 流贯穿两段](glm-5-3-flash.md#一层有两段计算四条-residual-流贯穿两段)；一般残差概念见[层与隐藏表示](layers-and-hidden.md)）。沿用[双机部署前提](glm-5-3-flash-two-node.md#部署前提)：2 台 A2 各 8 卡、TP8/DP2/EP16、W8A8（适用层用 8 位整数，归一化保持自身精度）。
+**残差若在进入归一化时才相加，就能走上面的双参融合分支；若模型在子层前已经把多路残差合成单一路张量，归一化就只会收到单个参数。** 以历史 GLM-5.3-Flash 双机算例（2 台 Atlas 800 A2 各 8 卡、`TP8 / DP2 / EP16`、8 位整数权重量化与动态激活量化 W8A8，见[双机部署前提](glm-5-3-flash-two-node.md#部署前提)）为例：其多路残差结构 **mHC**（流形约束超连接）进子层前先由专用混合算子把四条残差流压成一路输入，再调用不传 `residual` 的 `RMSNorm`（见[一层有两段计算，四条 residual 流贯穿两段](glm-5-3-flash.md#一层有两段计算四条-residual-流贯穿两段)；一般残差概念见[层与隐藏表示](layers-and-hidden.md)）。
 
 跟随[示例请求 R1](one-request.md#示例请求-r1-与官方双机部署)（prompt 4 token，教学设定）：[准备输入阶段](prepare-inputs-flow.md)备好 token、位置、块表、槽位与注意力元数据；进入[逐层前向](ops-and-kernels.md)后，注意力用寻址信息读写缓存，归一化直读当前层张量。
 
-**每个解码层在输入与注意力后各有一处 RMSNorm。** 两处都先经 `hc_pre` 得到输入，再单参调归一化。设备分派进 `AscendRMSNorm.forward_oot`：无 residual 分支直调 `torch_npu` RMSNorm，有 bias 再补加偏置。下图把实际路径与带 residual 融合扩展放在同一分叉处对照（C++ 输出 `y`、`rstd` 为归一化结果与缩放统计量）：
+**每个解码层在输入与注意力后各有一处 RMSNorm。** 两处都先经 `hc_pre` 得到混合输入，再单参调归一化。设备分派进 `AscendRMSNorm.forward_oot` 的无 `residual` 分支，直接调用 `torch_npu.npu_rms_norm`（有 `bias` 再补加偏置），不进入三输出 C++ 融合扩展。下图把这条实际单参路径与另一侧带 `residual` 融合扩展放在同一分叉处对照：
 
 ```wiki-diagram
 file: op-to-ai-core
@@ -247,7 +250,7 @@ $$M_{\text{row}} = 4096 \times 2\text{ B} = 8{,}192\text{ B} = 8\text{ KiB}, \qq
 | 单行张量大小 | $4096 \times 2\text{ B} = 8{,}192\text{ B}$ | **8 KiB** |
 | 写出 + 读回一次往返 | $8\text{ KiB} + 8\text{ KiB}$ | **16 KiB** |
 
-16 KiB 的统计范围仅为这一份中间张量的逻辑读写；其他输入输出另计，总线访问还受缓存命中和访问合并影响。只有相应的写出与重读都被消除，这笔逻辑流量才会省下；残差融合扩展仍须写回更新后的残差。R1 整批的形状、字节和通信次数仍以[逐层前向主线](one-request.md#第-4-站-逐层前向每张卡上的形状通信和字节)为唯一出处。
+`16 KiB` 统计的是**假定存在一份完全独立的临时中间张量、且其写出（`8 KiB`）与重读（`8 KiB`）两次访问均被消除**时的逻辑上限；其他输入输出另计，物理总线流量还受缓存命中与访问合并影响。对照本页残差融合扩展源码：更新后的残差 `s` 仍须写回全局内存（`8 KiB` 写出保留），从源码能明确识别的是省去了为归一化再从全局内存读回这 `8 KiB` 和值的逻辑读取。`R1` 整批的形状、字节和通信次数仍以[逐层前向主线](one-request.md#第-4-站-逐层前向每张卡上的形状通信和字节)为唯一出处。
 
 同样的“中间结果是否写出再读”问题也用于比较[昇腾 950 的计算与搬运](ascend-950-architecture.md)。先用本页辨认实际 kernel 和中间张量，再查目标硬件能提供哪种交接路径；有硬件路径不代表当前算子已经采用。
 
@@ -271,7 +274,7 @@ $$M_{\text{row}} = 4096 \times 2\text{ B} = 8{,}192\text{ B} = 8\text{ KiB}, \qq
 
 ### 会报什么错
 
-在历史 GLM 专用镜像（`db701c1f`，同 `v0.23.0`）中，扩展加载失败时会记录 `Failed to register custom ops, all custom ops will be disabled.`，随后带 `residual` 分支退回 `torch_npu.npu_add_rms_norm`，有 bias 再相加；而在 `v0.30.0` 正式版中该分支直接导入 `vllm_ascend_C` 而不做回退（缺失扩展会直接报导入或属性异常），到 `main` 又恢复了 `if enable_custom_op()` 的回退判断。这里的回退只说明 RMSNorm 此分支的行为，其他算子要逐个检查。扩展 Host 还检查输入输出形状，不合要求记录 `Input shape invalid.` 并返回失败；负 ε 也返回失败。
+在历史 GLM 专用镜像（`db701c1f`，同 `v0.23.0` 与 `v0.26.0rc`）中，扩展加载失败会记录 `Failed to register custom ops, all custom ops will be disabled.`，随后带 `residual` 分支按返回值退回 `torch_npu.npu_add_rms_norm`（有 `bias` 再相加）；而在 `v0.30.0` 正式版中，该分支虽仍调用 `enable_custom_op()`，却未用其返回值做回退判断，继续直调 `vllm_ascend_C` 扩展（缺失或禁用时直接报错），到 `main` 又恢复了 `if enable_custom_op()` 回退分支。这里的回退仅描述 `AscendRMSNorm` 此分支，其他算子要逐个检查。扩展 Host 还检查输入输出形状，不合要求记录 `Input shape invalid.` 并返回失败；负 $\varepsilon$ 也返回失败。
 
 ### 开销和什么时候别开
 
@@ -281,17 +284,17 @@ C++ 适配层通过 `EXEC_NPU_CMD(aclnnAddRmsNormBias, ...)` 交给运行库。�
 
 ### 版本差异
 
-按知识库四版本正式钉点核对：`v0.23.0`（`2c59ff10`）、`v0.26.0rc`（`2ed6cbba`）、`v0.30.0` 主基线（`c09d3e20`）与 `main`（`8d6180e2`）。**`v0.30.0`（`c09d3e20`）的 `AscendRMSNorm` 带残差分支移除了 `enable_custom_op()` 判断与 `torch_npu.npu_add_rms_norm` 回退，直接在分支内导入 `vllm_ascend_C` 调用 `npu_add_rms_norm_bias`（因此禁用或缺失自编译扩展时不再自动降级）；到了 `main`（`8d6180e2`）则重新包上 `if enable_custom_op()`，关闭扩展（如开启 `VLLM_BATCH_INVARIANT`）时回退 `torch_npu.npu_add_rms_norm`（由 `batch_invariant.py` 接管）再做逐元素 `bias` 相加。** 四版 `csrc/moe/add_rms_norm_bias/` 的 AscendC Host tiling 与 `aclnnAddRmsNormBias` 下发链路保持连续；新增预量化输入复用见 [共享专家调用时点](moe.md#版本差异)。
+按知识库四版本正式钉点核对：`v0.23.0`（`2c59ff10`）、`v0.26.0rc`（`2ed6cbba`）、`v0.30.0` 主基线（`c09d3e20`）与 `main`（`8d6180e2`）。**`v0.30.0`（`c09d3e20`）的 `AscendRMSNorm` 带残差分支虽仍调用 `enable_custom_op()`，但未用返回值控制回退，继续直调 `vllm_ascend_C` 的 `npu_add_rms_norm_bias`；到了 `main`（`8d6180e2`）则重新用 `if enable_custom_op()` 做分支，关闭扩展（如开启 `VLLM_BATCH_INVARIANT`）时回退 `torch_npu.npu_add_rms_norm` 再做逐元素 `bias` 相加。** 四版 `csrc/moe/add_rms_norm_bias/` 的 AscendC Host tiling 与 `aclnnAddRmsNormBias` 下发链路保持连续；新增预量化输入复用见 [共享专家调用时点](moe.md#版本差异)。
 
 | 核验维度 | `v0.23.0`（`2c59ff10`） | `v0.26.0rc`（`2ed6cbba`） | `v0.30.0`（`c09d3e20`，主基线） | `main`（`8d6180e2`） |
 | --- | --- | --- | --- | --- |
 | 无 `residual` 路径 | `torch_npu.npu_rms_norm`，有已加载 `bias` 再相加 | 同 `v0.23.0` | 同 `v0.23.0`（`layernorm.py#L97-L101`） | 同 `v0.23.0`（`layernorm.py#L101-L105`） |
-| 有 `residual` 分支 | 按 `enable_custom_op()` 在 `npu_add_rms_norm_bias` 与 `torch_npu.npu_add_rms_norm` + `bias` 间二选一 | 同 `v0.23.0` | `layernorm.py#L88-L95` 直接导入 `vllm_ascend_C` 调 `npu_add_rms_norm_bias`，**无 `false` 回退** | `layernorm.py#L88-L99` **恢复 `if enable_custom_op()` 分支**，关闭时回退 `torch_npu.npu_add_rms_norm` + 逐元素 `bias` |
+| 有 `residual` 分支 | 按 `enable_custom_op()` 返回值在 `npu_add_rms_norm_bias` 与 `torch_npu.npu_add_rms_norm` + `bias` 间二选一 | 同 `v0.23.0` | `layernorm.py#L88-L95` 调用 `enable_custom_op()` 但返回值不控制回退，继续直调 `npu_add_rms_norm_bias` | `layernorm.py#L88-L99` **恢复 `if enable_custom_op()` 分支**，关闭时回退 `torch_npu.npu_add_rms_norm` + 逐元素 `bias` |
 | 扩展能力门控（`enable_custom_op`） | 延迟加载；批不变或 A5 禁用 | 同 `v0.23.0` | `utils.py#L544-L588` 查 `HardwareCapability.RUNTIME_CUSTOM_OPS`；`hardware_profile.py` 对 A5 仍禁用 | `utils.py#L574-L618` 查 `RUNTIME_CUSTOM_OPS`；`hardware_profile.py#L490` 为 A5 恢复该能力 |
 | 无 `residual` 后权重预取钩子 | 调用预取后处理方法 | 已移除 | 无此钩子 | 无此钩子 |
-| AscendC Host tiling 与 GLM 代码位置 | 含 `csrc/moe/add_rms_norm_bias/`；维护分支不含 GLM5 代码 | 同 `v0.23.0` | 保留 `add_rms_norm_bias_tiling.cpp`（457 行）；GLM 位于 `models/glm5next/`；W8A8 迁入 `quantization/methods/w8a8/` | 延续 `add_rms_norm_bias_tiling.cpp`（457 行）与 `models/glm5next/`；`AscendGemmaRMSNorm` 改为直接调用 `npu_add_rms_norm` / `DeviceOperator` |
+| AscendC Host tiling 与 GLM 代码位置 | `add_rms_norm_bias_tiling.cpp`（443 行）；维护分支不含 GLM5 代码（在独立镜像 `db701c1f`） | 同 `v0.23.0`（443 行） | `add_rms_norm_bias_tiling.cpp`（457 行）；GLM 位于 `models/glm5next/`；W8A8 迁入 `quantization/methods/w8a8/` | 延续 `add_rms_norm_bias_tiling.cpp`（457 行）与 `models/glm5next/`；`AscendGemmaRMSNorm` 带残差路径改直调 `npu_add_rms_norm` |
 
-固定双机执行使用的 `db701c1f` 是含 GLM 专用代码的独立 orphan commit，不能写成维护分支版本号；它在 RMSNorm 分派、扩展门控及预取钩子方面与 `v0.23.0` 列一致。控制侧另钉 `vllm@0fc695fc`；本文 Host tiling / kernel 逐行走读以 `db701c1f` 源码为准，实际 kernel 数量、总线流量和延迟仍需设备 trace 核定。
+固定双机执行使用的 `db701c1f` 是含 GLM 专用代码的独立 orphan commit（`add_rms_norm_bias_tiling.cpp` 为 443 行），不能写成维护分支版本号；它在 RMSNorm 分派、扩展门控及预取钩子方面与 `v0.23.0` 列一致。控制侧另钉 `vllm@0fc695fc`；实际 kernel 数量、总线流量和延迟仍需设备 trace 核定。
 
 ### 源码位置
 
@@ -304,7 +307,7 @@ C++ 适配层通过 `EXEC_NPU_CMD(aclnnAddRmsNormBias, ...)` 交给运行库。�
 | GLM 的两个单参数调用、注册与分派、残差/bias 分支 | 来源 1–5：glm5_next.py 2129–2169、2212–2235；utils.py 735–768；上游 custom_op.py 110–207；layernorm.py 63–88。[C5] |
 | Host 按精度、UB、核数与形状选择模板，key 分派 | 来源 7、8、12、13、28：op_host/add_rms_norm_bias_tiling.cpp 的常量、资源读取、行分配与模式选择；op_kernel/add_rms_norm_bias.cpp 23–71。[C7] |
 | 普通核行配额、尾核行数与设备循环 | 来源 28 的 CalculateBlockParameters、DetermineModeParameters；来源 29 的 Init、Process 和 SubProcess。10 行与 2 行算例按这些公式推导，非设备实测。[D] |
-| 三份输出、搬入时残差写回、归约与缩放顺序 | 来源 9–11：add_rms_norm_bias.h 96–155、167–208；add_rms_norm_bias_torch_adpt.h 21–50。[C9] |
+| 三份输出（`y, rstd, s`）、搬入时残差写回与片上归约缩放 | 历史 `db701c1f` 见来源 9–11 [C9]；`v0.30.0 (c09d3e20)` 同构证据见来源 38–39（`add_rms_norm_bias.h#L110-L208`、`add_rms_norm_bias_torch_adpt.h#L21-L50`）[C38][C39]。 |
 | W8A8 线性层动态量化与矩阵乘分支 | 来源 16：quantization/methods/w8a8_dynamic.py 75–126。[C16] |
 | MC2 专家路径：已有量化结果复用、融合/拆分、第二组矩阵乘 | 来源 17：ops/fused_moe/moe_mlp.py 113–220。[C17] |
 | 四版本残差分支、预取钩子、扩展门控与 tiling 核验 | 来源 18–23（`v0.23.0`/`v0.26.0rc`）；来源 30–33（`v0.30.0` `c09d3e20` `layernorm.py#L81-L102`、`utils.py#L544-L588`、`hardware_profile.py#L250-L382`、`add_rms_norm_bias_tiling.cpp#L19-L108`）；来源 34–37（`main` `8d6180e2` 对应四处）；固定提交加载失败完整逻辑见来源 6。[C34] |

@@ -3,9 +3,7 @@ id: ops-and-kernels
 title: 算子与 kernel：从数学语义到设备实现
 type: feature
 summary: >-
-  模型里的一次运算怎样经框架替换表、量化方法或注意力后端落到 torch_npu 与自编译扩展，再经 CANN 下发成设备 kernel。本页先以
-  v0.30.0 标准 Qwen3 走通 CustomOp、ACLGraph 与 npugraph_ex 执行路径选择，再解释上游 IR
-  优先级与原地复用，最后说明同一异构层为何会走多套算子分派。
+  模型里的一次运算如何经 CustomOp 方法分派、PluggableLayer 整层替换、量化方法或注意力后端落到 torch_npu 与自编译扩展，再经 CANN 下发成设备核函数。先以 v0.30.0 标准 Qwen3 走通算子选路与图模式配合，再拆解 IR 优先级与异构层多路分派。
 legacyAnchors:
   在-glm-双机上一个-token-沿一层走过哪些算子: 同一层为何能走不同的算子分派
 aliases:
@@ -148,6 +146,13 @@ sources:
   - 'vllm@ba15685a:vllm/config/vllm.py#L1978-L1995'
   - 'vllm@ba15685a:vllm/ir/op.py#L321-L360'
   - 'vllm@ba15685a:vllm/config/kernel.py#L498-L523'
+  - 'vllm@ced6857a:vllm/model_executor/layers/linear.py#L241-L246'
+  - 'vllm@ced6857a:vllm/model_executor/layers/attention/attention.py#L225-L232'
+  - 'vllm@ced6857a:vllm/model_executor/layers/activation.py#L116-L125'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/platform.py#L1310-L1346'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/compilation/compiler_interface.py#L317-L337'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/ops/layernorm.py#L104-L124'
+  - 'vllm-ascend@8d6180e2:vllm_ascend/ops/layernorm.py#L105-L125'
 verified:
   - releases/v0.23.0
   - releases/v0.26.0rc
@@ -182,7 +187,7 @@ rawSources:
 
 ## 一次矩阵乘，到底是谁在算？
 
-模型代码里写的是「一次 RMSNorm、一次 Linear」。这一行 Python 要到昇腾卡上真正开始算，中间还要转手三四次：先决定这个模块换成谁的实现，再决定这份实现调哪个算子接口，接着由 CANN（昇腾的算子运行库）挑分块、排任务，最后才在设备上启动一段叫 kernel 的程序（主机侧异步任务队列与运行时调优见[昇腾算子下发流水与运行时调优](ascend-runtime-and-tuning.md)）。
+模型代码里写的是「一次均方根归一化（RMSNorm）、一次线性变换（Linear）」。这一行 Python 要在昇腾卡上真正算起来，中间还要转手四次：先决定这个模块换成谁的实现，再选定调哪个算子接口，接着由 CANN（昇腾底层算子与运行时库）挑分块并排任务，最后才在设备上启动一段叫 kernel 的程序（主机异步下发流水见[昇腾算子下发流水与运行时调优](ascend-runtime-and-tuning.md)）。
 
 先把两个词分开。**op（算子）**是对一类运算的接口与语义约定：叫什么名字、吃什么形状、出什么形状，比如「矩阵乘」「RMSNorm」。**kernel（核函数）**是设备上真正跑的那段程序，它要处理搬数据、分块、循环这些事。一个算子可以启动多个 kernel，多个数学运算也可以融合进一个 kernel——所以「模型里有多少次运算」和「设备上启动了多少次 kernel」不是同一个数。
 
@@ -192,7 +197,7 @@ rawSources:
 file: ops-layers
 ```
 
-图里第二层的三条路，是 `vllm-ascend` 换实现的三种办法，它们最终汇入第三层的两类算子。第一类是随 `torch_npu`（昇腾 PyTorch 适配插件 **PTA**，通过 **OpPlugin** 将算子调用映射到 CANN 接口）发布的成熟设备算子；第二类是仓库自己用 **AscendC**（昇腾面向 AI Core 的 C++ 核函数语言）或 **Triton**（面向加速器的 Python 核函数编译器）编译出来的扩展与融合算子。
+图里第二层的三条路，是 `vllm-ascend` 接管实现的三种主要入口，最终汇入第三层的两类算子。第一类随 `torch_npu`（昇腾 PyTorch 适配插件 **PTA**，经算子适配仓库 **OpPlugin** 映射到 CANN 接口）发布；第二类由本仓库用 **AscendC**（面向昇腾计算核心 AI Core 的 C++ 核函数语言）或 **Triton**（面向加速器的 Python 核函数编译器）自编译成扩展与融合算子。
 
 | 层 | 它是什么 | 谁负责 | 在哪能看到 |
 |---|---|---|---|
@@ -202,36 +207,36 @@ file: ops-layers
 | 运行库 | 挑分块与实现、排任务、下发到卡 | CANN 的 aclnn（单算子 C 调用接口）与运行时 | C++ 适配层，Python 侧看不到 |
 | kernel | 设备上执行的程序 | 算子包，或仓库自己编译的 AscendC 代码 | 开放实现可读设备源码；实际选用与启动次数看 profiling |
 
-在 `v0.30.0` 标准主基线下，**Qwen3-8B / Qwen3-30B-A3B** 的层内运算（RMSNorm、QKV、Attention、SwiGLU 与可选 MoE）先通过 `CustomOp` 注册表绑定到昇腾 `forward_oot` 实现。随后按启动期锁定的图档位分三路进入 NPU 流：
+在 `v0.30.0` 标准主基线下，**Qwen3-8B / Qwen3-30B-A3B** 的层内运算分别走三类入口进入昇腾实现：`RMSNorm` 与门控激活 `SiluAndMul`（SwiGLU，带门控的逐元素激活）继承 `CustomOp` 绑定 `forward_oot`（平台外挂前向方法）；查询/键/值（QKV）等线性投影与混合专家（MoE）继承可替换层 `PluggableLayer` 配合量化方法选路；注意力则经 `Attention` 层转入注意力后端。选好算子后，再按启动期锁定的图档位分三路送入 NPU 流：
 
 ```wiki-diagram
 file: ops-ir-selection-qwen3
 ```
 
-- **`enforce_eager = True`**：Python 逐算子即时下发 `torch_npu`，0 图捕获开销，常用于排障或启动期 `profile_run`。
-- **`PIECEWISE` / `FULL_AND_PIECEWISE`**：`AscendCompiler` 在注意力处切分子图，捕获分段 `ACLGraph`，兼容混合批（默认关闭 `npugraph_ex`）。
-- **`FULL_DECODE_ONLY`**：清空 `splitting_ops` 保持纯 decode 整图完整，可叠加 `npugraph_ex` **FX**（PyTorch 捕获的函数级计算图）图融合，显著压低主机侧下发延迟（prefill 仍走 eager）。
+- **`enforce_eager = True`**：Python 逐算子即时下发（eager）到 `torch_npu`，零录图开销，常用于排障或启动期显存试跑 `profile_run`。
+- **要求分段编译的模式（`PIECEWISE` / `FULL_AND_PIECEWISE`）**：平台在函数级计算图（FX 图）中设置注意力与跨卡切分点 `splitting_ops`，并主动关闭扩展图编译器 `npugraph_ex`、静态核与超核，由 `AscendCompiler` 走融合 pass 编译并捕获分段静态图 `ACL Graph`。
+- **纯整图模式（如 `FULL_DECODE_ONLY`）**：平台将 `splitting_ops` 清空以保持 decode 整图不断裂；开启 `enable_npugraph_ex` 时转入 `npugraph_ex` 编译融合（否则走常规融合 pass），配合整图回放减少主机侧逐算子下发（具体收益需同负载实测确认；prefill 仍走 eager）。
 
 本页前四层讲清「每一层各是什么、由谁决定、在哪查到」；第五层里一个 kernel 具体怎样搬数据与切块，见[一次归一化落到 AI Core](op-to-ai-core.md)。确认执行方法时还需区分**实现选择**与**编译选择**：固定上游在 `CustomOp` 未启用时仍将原生方法交给编译选择器处理，因此禁用 `CustomOp` 不等于必然以 eager 方式逐算子执行。
 
 ## 为什么要分这么多层，代价是什么？
 
-**通用模型模块可以通过平台实现适配硬件。** vLLM 本体只认「这是一个 RMSNorm」，具体调谁由平台插件在进程启动时替换。以历史 GLM 专用镜像（`db701c1f`）为例，注册函数先声明 26 个基础类名映射，再在 `vllm_version_is("0.23.0")` 门控下追加 `FusedMoE` 与 KDA 两项，随后按模型条件补 `GateLinear`、按 310P 条件覆盖部分实现，于 Worker 初始化时统一注册（`v0.30.0` 与 `main` 的映射演进见页末版本表）。这样，调用通用模块的模型代码可以复用数学结构；而直接调用昇腾私有扩展的层仍需各平台分别实现。
+**通用模型模块可以通过平台实现适配硬件。** vLLM 本体只认「这是一个 RMSNorm」，具体调谁由平台插件在进程启动时替换。以历史 GLM 专用镜像（`db701c1f`）为例，注册函数先声明 26 个基础类名映射；随后在 `vllm_version_is("0.23.0")` 门控下追加 `FusedMoE` 与 KDA 两项，再按模型补 `GateLinear`、按兼容芯片 310P 覆盖部分实现（`v0.30.0` 与 `main` 改为由硬件档案 `HardwareProfile` 统一门控，见页末版本表）。这样通用模块可跨平台复用数学结构，直接调用昇腾私有扩展的层则由平台单独维护。
 
 **同一个模块可以有好几种算法。** 量化就是典型：同样是 Linear，不量化时走一条路，W8A8（权重 8 位整数、激活 8 位整数）时走另一条。这个选择不在替换表里，而在层的量化方法对象上，按启动时读到的量化配置决定，细节见 [quantization](quantization.md)。
 
-**成熟实现和自己写的实现可以并存。** 普通算子用 torch_npu 的现成实现，融合算子与新模型的特殊结构则自研编译（如 GLM 的残差混合与 KDA 分块递推）。从 `v0.30.0` 起，替换表与运行时扩展统一改由 `HardwareProfile` 硬件能力门控驱动。310P 通过兼容能力覆写为 `_310p` 实现；运行时扩展则查 `RUNTIME_CUSTOM_OPS`（`v0.30.0` 在 A5 上禁用，到 `main` 重新对 A5 开放）。接入新模型或自研算子的选型与能力门控规范见 [新模型与自定义算子开发指南](dev-new-model-and-custom-op.md)。
+**成熟实现和自己写的实现可以并存。** 普通算子用 `torch_npu` 的现成实现，融合算子与新模型的特殊结构则自研编译。从 `v0.30.0` 起，替换表与运行时扩展统一由硬件能力档案 `HardwareProfile` 驱动：昇腾 310P 通过兼容能力覆写为 `_310p` 实现；运行时扩展则查 `RUNTIME_CUSTOM_OPS`（`v0.30.0` 在昇腾 950/A5 上禁用，到 `main` 重新为 A5 开放）。选型规范见 [新模型与自定义算子开发指南](dev-new-model-and-custom-op.md)。
 
 代价有四条，读代码和排障时都会撞上：
 
 - **看不出谁在算。** 模型文件里的一次调用，要跨四层才能找到真正执行的算子；中途还要被量化方法、芯片型号各再分一次叉。这也是[调用链](request-call-chain.md)那一页要按进程和类逐层认站的原因。
 - **自编译扩展是可选件。** 它随镜像编译安装，装不上时有的路径退回 torch_npu 的等价实现，有的路径直接抛错。同一份 Python 代码在两个镜像里走哪条分支，由扩展装没装上决定。
-- **具体融合算子对权重排布有要求。** 本版本 W8A8 专家的分组矩阵乘与 SwiGLU 融合路径要求 [NZ 格式](tensor-layout.md)，所以这些权重要在加载后转好，推理时复用；普通矩阵乘的输入格式应按自己的接口核对。
+- **具体融合算子对权重排布有要求。** 本版本 W8A8 专家的分组矩阵乘与 SwiGLU 融合路径要求分形排布 [NZ 格式](tensor-layout.md)，这些权重要在加载后转好；普通矩阵乘的输入格式则按各自接口核对。
 - **一次算子调用未必只启动一个 kernel。** 一个算子的实现可以依次调用多个 kernel；满足融合条件时，可把原来的多次调用合并。同一个 kernel 内还可以把数据分给多个核、让每个核循环处理小块；这些分块不等于多次启动。真实启动次数要看 profiling，不能靠数 Python 调用行数或分块数。
 
 ## 换了 Python 类，就一定经过同一种前向分派吗？
 
-**先选 Python 类。构造时绑定前向方法。运行前再看二进制扩展能否加载——这三道关卡彼此独立，有的层只过第一关。** 例如固定上游的 `RMSNorm` 属于 `CustomOp`：创建对象时在 `__new__` 查 **OOT**（Out-of-Tree，即 `vllm` 主仓之外挂载的平台插件如 `vllm-ascend`）替换表换成平台提供的类，构造期 `__init__` 再决定绑定原生方法还是平台方法。`v0.30.0` 与 `main` 中的 `MoERunner`、`RoutedExperts`、`GateLinear` 与 `Linear`（早期 GLM 快照里对应 `FusedMoE`）等较大模块则使用 `PluggableLayer`（可替换层）。它允许插件把整个类连同权重、子模块和初始化一起替换，但本身不提供 `CustomOp` 的按平台前向分派；层内部仍可再调用自己的 `CustomOp`、量化方法或自编译扩展。
+**先选 Python 类，构造时再绑前向方法，运行前再看二进制扩展能否加载——这三道关卡彼此独立，有的层只过第一关。** 例如 `RMSNorm` 属于 `CustomOp`：创建实例时在 `__new__` 查仓库外平台插件（**OOT**，Out-of-Tree）替换表换成平台类，构造期 `__init__` 再决定绑原生方法还是平台方法。而 `v0.30.0` 与 `main` 里的 `Linear`、`GateLinear`、`MoERunner`、`RoutedExperts`（早期 GLM 镜像对应 `FusedMoE`）继承的是可替换层 `PluggableLayer`：它允许把整个类连同权重、子模块和初始化一起换掉，但自身不走 `CustomOp` 的方法开关分派，层内部仍可继续调自己的 `CustomOp`、量化方法或自编译扩展。
 
 下面这张门控图把三道关卡和 A5（Ascend 950）/ 310P 的硬件能力分支放在同一视图里：
 
@@ -257,7 +262,7 @@ file: ops-and-kernels-fig-dispatch-gate
 file: ops-ir-selection
 ```
 
-举一个选择过程的示意例子：候选顺序为“专用实现 A，再通用实现”。A 已在当前平台注册，但只支持 FP16 输入。输入为 FP16 时选 A；输入为 BF16 时，参数检查不通过，继续选通用实现。若 A 在这个平台根本不可用，设置列表时就会先过滤；如果名字没有注册，配置会报错。**优先级决定尝试的顺序，参数条件决定这一轮选谁。**
+举一个选择过程的示意例子：候选顺序为“专用实现 A，再通用实现”。A 已在当前平台注册，但只支持 16 位半精度浮点（FP16）输入。输入为 FP16 时选 A；输入为 16 位脑浮点（BF16）时，参数检查不通过，继续选通用实现。若 A 在这个平台根本不可用，设置列表时就会先过滤；如果名字没有注册，配置会报错。**优先级决定尝试的顺序，参数条件决定这一轮选谁。**
 
 编译路径可以用代表形状和类型的假张量完成这次选择，再把被选实现写进图；eager 路径则在调用时用真实参数选择。两条路使用同一个选择规则。实现之间仍要满足相同的语义与数值容差，优先列出的实现也需按目标负载确认收益。
 
@@ -267,7 +272,7 @@ file: ops-ir-selection
 
 ## 同一层为何能走不同的算子分派
 
-前面走读的 `Qwen3-8B` 层内常规运算主要通过 `CustomOp` 注册表统一绑定昇腾实现；而在混合异构模型中，同一层会同时动用模型硬编码扩展、OOT 替换表、注意力后端表与量化通信选路四套机制。以双机 16 卡混合架构（[双机部署前提](glm-5-3-flash-two-node.md#部署前提)：2 台 A2 各 8 卡、TP8/DP2/EP16、W8A8）为例，先看一个 token 穿过第 3–44 层中的一层会经过哪四套选路机制（形状、字节和通信次数见[一次请求](one-request.md)）：
+前面走读的 `Qwen3-8B` / `Qwen3-30B-A3B` 已经同时用到 `CustomOp`、`PluggableLayer`（配量化方法）与注意力后端三条入口；而在混合异构模型里，同一层还会再叠上模型硬编码扩展。以历史双机 16 卡混合架构（[双机部署前提](glm-5-3-flash-two-node.md#部署前提)：2 台 A2 各 8 卡、TP8/DP2/EP16、W8A8）为例，看一个 token 穿过第 3–44 层中的一层会经过哪四套选路机制（形状、字节和通信次数见[一次请求](one-request.md)）：
 
 ```wiki-diagram
 file: ops-and-kernels-fig-glm-layer-ops
@@ -278,14 +283,14 @@ file: ops-and-kernels-fig-glm-layer-ops
 | 残差混合（mHC）入口 | 模型文件里写死 | 仓库自编译扩展的 `npu_hc_pre_v2` |
 | 输入 RMSNorm | 替换表；本模型只传入混合后的一路张量 | torch_npu 的 `npu_rms_norm`；带残差的实现对照见[一次归一化落到 AI Core](op-to-ai-core.md) |
 | QKV 投影 | KDA 投影显式不接量化；稀疏 MLA 的投影按各自配置与量化描述选择 | 保留 BF16 的层走浮点矩阵乘；实际选中动态 W8A8 的层才走 `npu_dynamic_quant` 与 `npu_quant_matmul` |
-| 注意力本身 | 后端表 | 34 层走 KDA 的自编译算子，11 层走稀疏注意力算子 |
+| 注意力本身 | KDA 层直报 GDN 后端，历史 GLM 稀疏 MLA 由层内缓存层直报自身后端类（`v0.30.0`/`main` 包装层走通用后端表） | 34 层走 KDA 的自编译算子，11 层走稀疏注意力算子 |
 | 输出投影 | KDA 保持浮点；接量化配置的投影继续由逐层描述决定，TP 合并另按层实现执行 | 按实际方法选择浮点或量化矩阵乘 |
 | 残差混合出口 | 模型文件里写死 | 自编译扩展的 `npu_hc_post` |
-| MoE 分发 | 通信方式选择 | 满足专家数、EP 规模与 token 容量条件时走 torch_npu 的 MC2 分发算子；短 prefill 也可走这条路，大批输入换 AllGather 路径 |
+| MoE 分发 | 通信方式选择 | 满足专家数、专家并行（EP）规模与 token 容量条件时走 `torch_npu` 的计算通信融合（MC2）分发算子；大批输入换 AllGather 路径 |
 | 专家计算 | 量化方法与融合条件 | 分组矩阵乘与 SwiGLU 可融合，也可分开执行，随后做第二个分组矩阵乘 |
 | MoE 合并 | 通信方式选择 | 同分发：MC2 路线下是 torch_npu 的 MC2 合并算子 |
 
-表里的残差混合（**mHC**，Manifold-Constrained Hyper-Connections，流形约束超连接）是 GLM 自己的结构：这个模型的残差不是一条而是四条并行的流，进子层之前，入口算子按一组当场算出来的系数把四路合成一路，作为子层的输入；子层算完，出口算子再把结果摊回这四路。注意力和 MLP 两个子层前后各做一次。这两次调用在模型文件里写死，不经过替换表。
+表里的残差混合（**mHC**，Manifold-Constrained Hyper-Connections，流形约束超连接）是 GLM 自己的结构：模型的残差不是一条，而是四条并行的流。进子层前，入口算子按当场算出的系数把四路合成一路作为输入；子层算完，出口算子再把结果摊回四路。注意力和 MLP 两个子层前后各做一次，在模型文件里直接写死，不经过替换表。
 
 注意力那一站为什么 34 层和 11 层不一样、后端表按什么选，见[后端家族](attention-backend-family.md)；这里只接着讲这几类算子各自长什么样。本页只追踪源码入口：Python 里出现一个扩展的名字，不等于已经核实它在专用镜像里装好并真的跑起来，这条边界见[来源基线](../sources/glm-5-3-flash-baseline.md)。
 
@@ -305,7 +310,7 @@ file: ops-and-kernels-fig-special-layers
 
 ### KDA 线性注意力（34 层）
 
-KDA（Kimi Delta Attention，把历史压进固定大小状态的线性注意力）的算子基本都是仓库自己写的。先经过窗口为 4 个 token 的因果短卷积算子（这里的「窗口」是卷积宽度，不同于设备 kernel），随后按阶段分叉：prefill 先做 L2 归一化，再调门控前缀和与分块前向算子（块长 64）并写回状态；decode 则调递推算子，在算子内部一并完成门控和归一化。
+KDA（Kimi Delta Attention，把历史压进固定二维状态的线性注意力）的算子基本都是仓库自编的。输入先过窗口宽度为 4 个 token 的因果短卷积算子（这里的“窗口”是软件卷积核宽，不是设备 kernel 启动单位）。随后按阶段分叉：prefill 先做 L2 归一化，再调门控前缀和与分块前向算子（软件分块长度 64）并写回状态；decode 则调递推算子，在算子内部一并完成门控与归一化。
 
 普通 decode 沿每条请求的新 token 更新状态；投机验证会把候选位置一起交给递推调用，还传入序列边界、状态索引和已接受 token 数。因此一次算子调用可能包含多条请求及多个候选位置。固定实现先分开投机与非投机行；没有投机掩码、又同时含普通 decode 和 prefill 时，再将两部分分别送入递推与分块路径，并按 decode 在前、prefill 在后的顺序拼接。若同时有投机与非投机结果，则按各自的 token 索引写回原位置。每轮要处理多少位置取决于元数据，不能把“递推更新”理解成一次调用总共只有一个 token。
 
@@ -313,7 +318,7 @@ KDA（Kimi Delta Attention，把历史压进固定大小状态的线性注意力
 
 ### 稀疏 MLA 注意力（11 层）
 
-这 11 层由注意力后端表选定实现类，前向直接读取此前登记的压缩潜向量与 RoPE 缓存视图（不把三份缓存临时拼成完整 KV），再交由按芯片型号分派的设备适配层调用 `csrc` 自编译扩展，最终下发 CANN 的 `aclnnSparseFlashAttention`（潜向量拆分、Top-k 选块与历史镜像中的 `TND`/`PA_BSND` 布局及块大小细节见[稀疏 MLA：先把历史压短，再挑着读](glm-5-3-flash.md#稀疏-mla先把历史压短再挑着读)）。
+在历史 GLM 镜像中，这 11 层由层内缓存层直接报出 `AscendIndexerKPoolMLABackend` 实现类（`v0.30.0` 与 `main` 改为包装层经通用后端表命中 `AscendSFABackend`）。前向直接读取已登记的压缩潜向量与旋转位置编码（RoPE）缓存视图，不把三份缓存临时拼成完整 KV。随后按芯片型号分派到设备适配层调用 `csrc` 自编译扩展，最终下发 CANN 的 `aclnnSparseFlashAttention`（潜向量拆分、Top-k 选块，以及紧凑 token 维 `TND` 与分页块序列维 `PA_BSND` 布局细节见[稀疏 MLA：先把历史压短，再挑着读](glm-5-3-flash.md#稀疏-mla先把历史压短再挑着读)）。
 
 同一个文件里还有一份纯 PyTorch 的稀疏注意力参考实现，它只被单元测试调用，不在推理路径上——看这类文件时要先确认调用点，再下结论。
 
@@ -323,7 +328,7 @@ MC2 是昇腾协同专家计算与跨卡通信的实现。选路看每卡专家�
 
 MC2 下分发与合并各调一次 `torch_npu` MC2 算子，将 token 派发与跨卡通信合二为一。固定实现只探测新版分发接口是否存在来成组选路，未单独测合并接口，安装的 `torch_npu` 须配套。
 
-专家计算先备激活量化值（分发已带回则复用），再跑第一组矩阵乘 + SwiGLU，最后跑第二组矩阵乘。仅当 MC2 且首组权重无额外缩放偏置与量化偏移时才进融合候选，再按融合开关、EPLB 与量化格式挑自编译融合、设备融合或分离执行；W8A8 两份专家权重加载后预转 NZ。
+专家计算先备激活量化值（分发已带回则复用），再跑第一组矩阵乘 + SwiGLU，最后跑第二组矩阵乘。仅当 MC2 且首组权重无额外缩放偏置与量化偏移时才进融合候选，再按融合开关、专家并行负载均衡（EPLB）与量化格式挑自编译融合、设备融合或分离执行；W8A8 两份专家权重加载后预转 NZ。
 
 ## 常见误解
 
@@ -331,7 +336,7 @@ MC2 下分发与合并各调一次 `torch_npu` MC2 算子，将 token 派发与�
 - **「一个算子一个 kernel，分几块就启几次。」** 算子可启多个 kernel，单次启动也可多核分块循环；三者独立（见[Host 分行](op-to-ai-core.md#host-tiling把张量任务划给设备)）。
 - **「所有层都靠同一张替换表。」** GLM 的 mHC 写死扩展调用，注意力走后端表，量化走量化方法，至少四套机制并存。
 - **「Python 里有扩展名就能跑。」** 部分只是图优化占位对象；真实扩展还须在镜像里成功加载，失败则开关置假。
-- **「装不上扩展顶多慢一点。」** 归一化能退回 `torch_npu`，但 KDA prefill 会直接抛错，能否回退看具体层实现。
+- **「装不上自编译扩展顶多慢一点。」** 能否回退看具体层与版本：`AscendRMSNorm` 带残差分支在 `v0.23.0`、`v0.26.0rc` 和 `main` 能退回 `torch_npu.npu_add_rms_norm`，但在 `v0.30.0` 直接调 `vllm_ascend_C` 无回退；KDA prefill 则四版均直接抛错。
 - **「量化就是算完再转 int8。」** W8A8 先把激活量化成 int8 进矩阵乘，算子内部反量化并输出 BF16。
 - **「按芯片选实现和按类名换实现是一回事。」** 替换表换 Python 类，设备适配层按 A2/A3/A5/310P 挑实现，同一次调用过两道关。
 - **「源码里有实现就是推理跑的那份。」** 稀疏注意力纯 PyTorch 参考实现仅单测调用，基类方法也被子类重写，须先看调用点。
@@ -345,7 +350,7 @@ MC2 下分发与合并各调一次 `torch_npu` MC2 算子，将 token 派发与�
 - 两个会让扩展整体关掉的条件：环境变量 `VLLM_BATCH_INVARIANT` 打开（批不变模式下部分自定义算子没有实现），或当前硬件配置未声明 `RUNTIME_CUSTOM_OPS` 能力（`v0.23.0`/`v0.26.0rc` 对 A5 禁用，`v0.30.0` 的 A5 硬件档案仍不含该能力，`main` 已为 A5 恢复该能力）。310P 则通过 `COMPATIBILITY_OP_IMPLEMENTATIONS` 能力在 `register_ascend_customop` 阶段覆盖为 `_310p` 兼容算子实现。
 - 环境变量 `COMPILE_CUSTOM_KERNELS` 设为假时，Worker 只打印一条警告说「多数场景下不装自定义算子 vllm-ascend 不能正常工作」，不会阻止启动。
 - 上游 `CustomOp` 自己还有一层开关：`compilation_config` 的 `custom_ops` 列表决定某个算子是否启用，禁用时回落到 `forward_native`，启用且平台是 out-of-tree 时才返回 `forward_oot`。[C2]
-- KDA 与 FusedMoE 这两项是版本门控注册的：只有 `vllm_version_is("0.23.0")` 为真时才加进替换表。[C3]
+- 在历史 GLM 镜像 `db701c1f` 中，KDA 与 `FusedMoE` 两项由 `vllm_version_is("0.23.0")` 门控加入替换表 [C3]；`v0.30.0` 与 `main` 已移除旧版本号门控，改为统一注册 `MoERunner` / `RoutedExperts` 等新模块类。
 
 禁用后的 `forward_native` 仍经过 `maybe_compile` 处理，是否编译由 `compile_native` 控制。因此，禁用这个 CustomOp 并不意味着原生实现必然以 eager 模式执行。固定上游 `custom_op.py` 的 174–207 行定义这一分派。
 
@@ -399,8 +404,8 @@ IR 优先级中的名字必须是已注册的实现；拼错名称会在安装�
 | `register_ascend_customop` 与 310P 兼容派发 | 在 `utils.py#L690-L821` 登记并按芯片分支覆盖 310P；无 KDA 项（镜像 `db701c1f` 版本门控含 KDA） | 基础映射直接登记 `KimiGatedDeltaNetAttention` | `utils.py#L819-L955` 由 `HardwareCapability.COMPATIBILITY_OP_IMPLEMENTATIONS` 统一触发 310P `_310p` 实现覆盖；无旧 KDA 项 | `utils.py#L846-L982` 延续能力门控 310P 覆盖与 `CustomOp.register_oot` 统一注册 |
 | `enable_custom_op` 与 A5 `RUNTIME_CUSTOM_OPS` | 批不变模式或 A5 芯片禁用扩展 | 同 `v0.23.0` | `utils.py#L544-L588` 改查 `RUNTIME_CUSTOM_OPS`；`hardware_profile.py#L250-L382` 对 A2/A3/310P 开启、**A5 仍禁用** | `utils.py#L574-L618` 查 `RUNTIME_CUSTOM_OPS`；`hardware_profile.py#L490` **为 A5 恢复 `RUNTIME_CUSTOM_OPS`** |
 | Ascend 覆盖 `custom_ops = ["all"]` | 非 310P 路径强制设为 `["all"]` | 同 `v0.23.0` | `platform.py#L1376-L1378` 按 `AUTO_ENABLE_CUSTOM_OPS` 能力设为 `["all"]` | `platform.py#L1582-L1584` 同 `v0.30.0` |
-| `AscendRMSNorm` 带残差分支 | `maybe_chunk_residual` 后按 `enable_custom_op()` 在自编译融合与 `torch_npu.npu_add_rms_norm` 间二选一 | 同 `v0.23.0` | `layernorm.py#L88-L95` 直接导入 `vllm_ascend_C` 调 `npu_add_rms_norm_bias`，**无 `torch_npu` 回退** | `layernorm.py#L88-L99` **恢复 `if enable_custom_op()` 分支**，关闭时（如 `VLLM_BATCH_INVARIANT`）回退 `torch_npu.npu_add_rms_norm` + 逐元素 `bias` |
-| GLM-5.3-Flash / W8A8 目录演进 | 维护分支无 GLM 代码（在镜像 `db701c1f`） | 无 GLM 代码（有 Kimi K3） | GLM 在 `models/glm5next/`；W8A8 动态线性迁入 `quantization/methods/w8a8/w8a8_dynamic.py`；新增 Gemma QKVNorm/RoPE 融合与共享专家预量化 | 延续 `models/glm5next/` 与 `w8a8/` 布局；`AscendGemmaRMSNorm` 无残差改走 `DeviceOperator.npu_gemma_rms_norm` |
+| `AscendRMSNorm` 带残差分支 | `maybe_chunk_residual` 后按 `enable_custom_op()` 在自编译融合与 `torch_npu.npu_add_rms_norm` 间二选一 | 同 `v0.23.0` | `layernorm.py#L81-L101` 虽调 `enable_custom_op()`，但继续直调 `vllm_ascend_C` 的 `npu_add_rms_norm_bias`，**无 `torch_npu` 回退** | `layernorm.py#L81-L103` **恢复 `if enable_custom_op()` 分支**，关闭时（如 `VLLM_BATCH_INVARIANT`）回退 `torch_npu.npu_add_rms_norm` + 逐元素 `bias` |
+| GLM-5.3-Flash / W8A8 / Gemma 归一化演进 | 维护分支无 GLM 代码（在镜像 `db701c1f`） | 无 GLM 代码（有 Kimi K3） | GLM 在 `models/glm5next/`；W8A8 迁入 `quantization/methods/w8a8/w8a8_dynamic.py`；`AscendGemmaRMSNorm` 无残差走 `DeviceOperator.npu_gemma_rms_norm`、带残差含 `enable_custom_op()` 分支 | 延续目录布局；`AscendGemmaRMSNorm` **带残差路径**改直接调 `torch_npu.npu_add_rms_norm`（`#L105-L125`） |
 
 以上比较明确区分了**注册表登记（Python 类替换）**与**二进制扩展加载（`enable_custom_op`）**两层机制：注册表或目录里存在某实现不等于当前请求实际命中它；IR 优先级也只在模块进入原生 IR 路径时生效，而 Ascend 正常 `forward_oot` 直接调用 NPU 算子，详见 [新模型与自定义算子开发指南](dev-new-model-and-custom-op.md#950a5与-310p-的硬件能力门控千万别硬编码芯片名) 与 [Gemma 式 QKVNorm/RoPE](npugraph-ex.md#版本差异)、[共享专家预量化](moe.md#版本差异) [C106][C110]。
 
@@ -414,9 +419,9 @@ CustomOp 与整层替换的贯穿例子使用固定上游 0fc695fc，四版共�
 
 - IR 与原生 RMSNorm 的连接见来源 48；四版实际 dispatch 在 49–52，设置优先级时校验、过滤与补兜底在 53；Inductor lowering 用 fake 参数调用同一选择器见 54。
 - 四版平台优先级追加规则见 55–58，Worker 安装入口见 59，配置字段与字符串解析见 60。普通与 maybe_inplace 重载分别见 62、61；捐赠后使用的校验在 63，布局/写后使用/图输入保护与别名限制在 64。候选 A 的 FP16/BF16 选择是说明这套规则的教学假设，并非注册了一个叫 A 的实现。
-- 四版 IR 包装的缺省条件见 65–68，Ascend 重设 CustomOp all 的条件见 69–72。固定 GLM 与 `v0.30.0` / `main` 的 NPU 方法沿用来源 7、30、35，v0.26 方法补在 73；四版注册类入口沿用 3、46、33、47。官方 IR 设计全文在 74，通用 IR 的 clone 清理不能推成任意别名图都安全；固定实现明确只针对已知图形。
+- 四版 IR 包装的缺省条件见 65–68，Ascend 重设 CustomOp all 的条件见 69–72。固定 GLM 与 `v0.30.0` / `main` 的 NPU 方法见来源 7、103、108 与新增 Gemma 对照（来源 30–31、33–39、47、70–71 为历史候选快照留档），`v0.26.0rc` 方法补在 73。官方 IR 设计全文在 74，通用 IR 的 clone 清理不能推成任意别名图都安全；固定实现明确只针对已知图形。
 
-基础映射之后按模型补 GateLinear、按 310P 条件覆盖部分实现，并最后统一注册，见来源 44。KDA 的投机拆分、候选递推、普通 decode/prefill 拼接和按索引回填见来源 45；它们共同限定前文对替换表数量与一次调用粒度的说明。来源 46、47 是 v0.26 与 main 的完整注册函数，分别证明旧 KDA 项存在与不存在；`v0.30.0` 及历史候选快照的完整注册范围见来源 33、106。main 条件登记的 KimiK3MultiHeadLatentAttentionWrapper 属于 MLA，不能用它证明 KDA 的旧注册项仍在。
+历史 `db701c1f` 基础映射之后按模型补 `GateLinear`、按 310P 条件覆盖部分实现并最后统一注册，见来源 44；KDA 的投机拆分、候选递推、普通 decode/prefill 拼接和按索引回填见来源 45。`v0.26.0rc`、`v0.30.0`（`c09d3e20`）与 `main`（`8d6180e2`）的完整注册函数分别见来源 46、`utils.py#L819-L955`（来源 101）与 `utils.py#L846-L982`（来源 106）；`main` 条件登记的 `KimiK3MultiHeadLatentAttentionWrapper` 属于 MLA，不能用它证明旧 KDA 注册项仍在；`Qwen3` 层内 `PluggableLayer` / `Attention` / `CustomOp` 三类入口与分段/整图编译开关见新增末尾锚点。
 
 | 要核对什么 | 固定源码位置 |
 |---|---|
@@ -444,13 +449,14 @@ CustomOp 与整层替换的贯穿例子使用固定上游 0fc695fc，四版共�
 | 专家权重转置并转 NZ | `vllm-ascend@db701c1f:vllm_ascend/quantization/methods/w8a8_dynamic.py#L353-L366` |
 | 四版 `register_ascend_customop`、A5 能力门控与 RMSNorm 残差演进 | `vllm-ascend@2c59ff10:vllm_ascend/utils.py#L690-L821`；`vllm-ascend@2ed6cbba:vllm_ascend/ops/kimi_kda.py#L148-L166`；`vllm-ascend@c09d3e20:vllm_ascend/utils.py#L544-L588`、`#L819-L955`、`device/hardware_profile.py#L250-L382`、`ops/layernorm.py#L81-L102`、`platform.py#L1376-L1378`；`vllm-ascend@8d6180e2:vllm_ascend/utils.py#L574-L618`、`#L846-L982`、`device/hardware_profile.py#L430-L501`、`ops/layernorm.py#L81-L120`、`platform.py#L1582-L1584` |
 | `main` 配套上游 `CustomOp` / IR / `custom_ops` 校验 | `vllm@ba15685a:vllm/model_executor/custom_op.py#L102-L356`、`config/compilation.py#L1168-L1190`、`config/vllm.py#L1978-L1995`、`ir/op.py#L321-L360`、`config/kernel.py#L498-L523` |
+| 标准层入口（`PluggableLayer` / `Attention` / `CustomOp`）与分段/整图编译 | `vllm@ced6857a:vllm/model_executor/layers/linear.py#L241-L246`、`attention/attention.py#L225-L232`、`activation.py#L116-L125`；`vllm-ascend@c09d3e20:vllm_ascend/platform.py#L1310-L1346`、`compilation/compiler_interface.py#L317-L337` |
 
-**证据索引。** 本页每条结论的出处逐条列在上面的表里，表的行序就是来源清单的顺序：前九行对应四层结构与三套换实现的机制，中间十一行对应 GLM 一层里各站的算子，后四行是三个版本的对照点。
+**证据索引。** 上表按教学问题组织（单行可聚合多个固定来源），涵盖四层调用结构、GLM 一层内各站算子与四版正式钉点演进。
 
 以下几条是由上述源码推出或属于本页的理解：沿一层走过哪些算子那张表，是把各调用点按模型文件里的先后顺序排出来的 [D]；形状、字节和通信次数不在本页重算，取自[一次请求](one-request.md)与主线底稿 02 的 §3.4、§4.2、§5.5、§6.6 [D]；算子调用与设备 kernel 启动属于不同层，Host 分块与设备核内循环的实例统一见[归一化执行链](op-to-ai-core.md)，不能用块数推出启动数 [D]；「多一层分派不等于多一次开销」由构造时定死前向方法推出 [D]；融合可能减少独立下发和中间访问，实际收益要按中间张量是否仍需写回、对照实现及设备测量判断 [I]。
 
 **待核：**
 
-- 缺 A2 上的 profiling：各类算子的实测耗时、分块策略（tiling）和实际 kernel 启动次数都没有实测数据，本页因此不写任何耗时与分块数字。
+- 缺 A2 上的真机 profiling：各类算子的实测耗时、硬件侧片上分块（tiling）和实际设备 kernel 启动次数均无实测数据（前文 `4` 与 `64` 为软件层短卷积核宽和 KDA 算法块长参数，并非硬件 tiling 测量值）。
 - 稠密 MLP 是否和共享专家一样命中带 SwiGLU 的融合分支，没有逐行跟到底；本页只写它走量化矩阵乘这一步。
 - 占位对象覆盖的那几个融合名字，后续由哪条图改写路径消费，没有跟到消费者。

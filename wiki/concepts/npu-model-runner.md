@@ -5,9 +5,7 @@ type: concept
 legacyAnchors:
   放到-glm-双机16-个-runnerr1-的两步各做了什么: 投机验证怎样在两次调用间交接
 summary: >-
-  model runner 是每张卡的 Worker
-  里执行一步的对象：按调度计划对账跨步保留的请求记录，拼输入、定执行方式、跑前向，只把每条请求要预测的那几行变成词表分数，暂存进执行状态；引擎第二次调用时再取出来采样、草拟候选，按请求交回
-  token。前向和采样拆成两次调用，中间靠执行状态交接。
+  model runner（昇腾 V1 为 NPUModelRunner）是每张卡 Worker 内执行一步的核心对象：先对照持久批次拼好本步输入并跑前向，只取需预测的行算出词表分数暂存进单槽位执行状态；引擎第二次调用时再取出分数完成采样与候选草拟，按请求拆回新 token。
 aliases:
   - NPUModelRunner
   - model runner
@@ -104,6 +102,10 @@ sources:
   - 'vllm-ascend@8d6180e2:vllm_ascend/mrv2_utils.py#L29-L89'
   - 'vllm-ascend@8d6180e2:vllm_ascend/patch/platform/patch_use_v2_model_runner.py#L1-L7'
   - 'vllm-ascend@8d6180e2:vllm_ascend/worker/v2/model_runner.py#L144-L160'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L2763-L2907'
+  - 'vllm@ced6857a:vllm/sampling_params.py#L487-L539'
+  - 'vllm@ced6857a:vllm/sampling_params.py#L781-L787'
+  - 'vllm@0fc695fc:vllm/v1/executor/uniproc_executor.py#L46-L69'
 verified:
   - releases/v0.23.0
   - releases/v0.26.0rc
@@ -140,11 +142,11 @@ rawSources:
 
 ## 每张卡上，是谁把「这一步算谁」跑成「这一步出了哪些 token」？
 
-**model runner（昇腾实现叫 NPUModelRunner）是每张卡的 Worker 里执行一步的对象：它接过调度器这一步的计划，对照自己跨步记着的请求记录，把计划拼成模型的输入、跑一遍模型，只把要预测的行变成词表分数（词表里每个词一个分数，越高越可能是下一个 token）；等引擎第二次调用时再采样，把新 token 按请求交回去。**
+**model runner（昇腾 V1 实现叫 `NPUModelRunner`）是设备执行角色 Worker 里真正跑一步的对象。** 它接过调度器本步计划，对照跨步保留的请求记录拼出输入张量并跑完前向，然后只挑需要预测的末行算出词表分数（logits，词表每个切词单元 token 的未归一化得分，越高越可能被选中），暂存进执行状态；等引擎发起第二次调用时再取出分数采样，把新 token 按请求拆回。
 
-它让连续多步复用请求记录，也省去不需要的输出头计算；代价是每步前向之前要在 CPU 上整理输入和状态，两次调用之间还得保留张量，直到采样、草拟用完。批次越复杂，记账与传输越可能挤占设备等待的时间。
+它让连续多步复用请求记录，也省去不需要的输出头计算；代价是每步前向前要在主机端（CPU）整理输入和状态，两次调用之间还得留住暂存张量直到采样与草拟用完。
 
-先把几个词说清楚。[调度器](vllm-scheduler.md)每一步决定这一步算哪些请求、每条算几个 token，交出一份计划；它住在引擎进程 [EngineCore](vllm-engine-core.md) 里，只和请求打交道，不碰模型。**Worker** 是每张卡上的执行进程，负责这张卡的设备、通信和启动顺序，见 [Worker 生命周期](npu-worker-lifecycle.md)；它手里有一个 model runner，每一步的活都交给它。模型本身只认识张量：一行一个 token，一层一层往下算，不知道哪几行属于哪条请求。
+先把三个角色分清。[调度器](vllm-scheduler.md)住在引擎核心 [EngineCore](vllm-engine-core.md) 里，只决定算哪些请求、各算几个 token，不碰模型。**Worker** 负责单张卡的设备上下文、通信组和启动顺序（单卡 `UniProcExecutor` 下建在引擎进程内，多卡 `MultiprocExecutor` 下每卡一个独立进程，见 [Worker 生命周期](npu-worker-lifecycle.md)与[进程与执行器](engine-processes.md)）；它手里持有一个 model runner。模型本身只认识按行排列的张量，不知道哪几行属于哪条请求。
 
 看一个小例子（数是示意，沿用[准备输入](prepare-inputs-flow.md)的 A、C）。A 已经算过 5 个位置，这一步只算上一步生成的 a₅；C 是刚进来的新请求，提示词 c₀、c₁、c₂ 这一步全算。引擎对 runner 发两次调用，下图从上往下读：
 
@@ -152,7 +154,7 @@ rawSources:
 file: model-runner-layout
 ```
 
-第一次调用带着计划「A 算 1 个，C 算 3 个」。runner 先**对账**（①）：它跨步维护一份**持久批次**（persistent batch），记着本卡正在跑的请求、各自所占行号、已算位置与块表（记录 KV 落在哪些缓存块）；遇到新请求 C 就添一行。接着**拼输入**（②），把 `a₅, c₀, c₁, c₂` 排成 4 行；**跑模型**（③），4 行进、4 行出，各层顺手把这 4 个位置的历史写入 [KV cache](kv-cache.md)。最后**选行**（④）：只有第 0 行（A 末行）和第 3 行（C 末行）在预测下一个 token，只把这 2 行送去乘词表，得到 2 行词表分数。
+第一次调用带着计划「A 算 1 个，C 算 3 个」。runner 先**对账**（①）：它跨步维护一份**持久批次**（persistent batch），记着本卡在跑请求、所占行号、已算位置与块表（[block table](block-table.md)，记录历史键值落在哪些缓存块）；遇到新请求 C 就添一行。接着**拼输入**（②）排成 4 行，**跑模型**（③）把 4 个位置的历史写入键值缓存（[KV cache](kv-cache.md)），最后**选行**（④）：只有第 0 行（A 末行）和第 3 行（C 末行）要预测下一个 token，只把这 2 行送进词表输出头（把隐藏向量乘成词表分数的线性层），得到 2 行分数。
 
 到这里 runner 没有马上挑 token，而是把词表分数、这一步的计划、隐藏向量（模型最后一层给每一行算出的向量）等打包放进**执行状态**，第一次调用返回空。第二次调用来了，runner **取出并清空**执行状态（⑤），**采样**（⑥），每行分数挑出一个 token，再**按请求交回**（⑦）：A 得到 a₆，C 得到 c₃。
 
@@ -172,7 +174,7 @@ file: model-runner-layout
 
 **第二，两次调用必须严格交替。** 执行状态只有一个位置，上一份没被取走就来了下一次前向，runner 直接报错，原因见[执行状态一节](#两次调用之间执行状态里存了什么)。
 
-**第三，代码难读。** 昇腾的这个类继承 vLLM 的 GPUModelRunner，只重写一部分方法，没重写的直接用上游那份；固定镜像里这一个文件有五千四百多行，混着启动时只跑一次的代码和每步都跑的代码，怎样分开读见[寿命三层一节](#哪些东西跨步留着哪些每步重来)。
+**第三，代码难读。** 昇腾 MRV1 的 `NPUModelRunner` 继承上游 GPU 执行器基类 `GPUModelRunner`，只重写一部分方法，未重写的直接走上游实现。这一个文件有五千到六千多行，把启动期只跑一次的初始化和每步都跑的热路径混在一起，怎样拆开读见[寿命三层一节](#哪些东西跨步留着哪些每步重来)。
 
 几个相邻角色容易混：
 
@@ -183,11 +185,11 @@ file: model-runner-layout
 | model runner | 每一步的对账、拼输入、定执行方式、前向、选行、采样交接 | 不决定算谁 |
 | 模型与注意力后端 | 各层怎么算、每层的注意力算子要什么格式 | 不认识请求 |
 
-表里说的是谁持有谁、谁调谁：Worker 持有 runner，runner 调模型和注意力后端。这和进程怎样划分是两回事，本部署里它们都在同一个 Worker 进程内，进程与执行器的关系见[进程与执行器](engine-processes.md)。
+表里说的是对象持有与调用关系：Worker 持有 runner，runner 调模型和注意力后端。至于 Worker 与引擎是否在同一个进程，则取决于执行器模式（单卡 `UniProcExecutor` 同进程，多卡 `MultiprocExecutor` 独立子进程，见[进程与执行器](engine-processes.md)）。
 
 ## 一步怎么走：A、C 这一步，runner 手里的数怎么变？
 
-**第一次调用做到「每条请求一行分数」为止，第二次调用才把分数变成 token。** 用 A、C 这一步把中间的数走一遍。词表按 5 个词示意（真实模型有十几万个）；采样设温度为 0，直接取分数最大的词，叫 greedy。很小的正温度仍属于随机采样，不能用“接近 0”代替这个条件；配置与采样规则见[采样](sampling.md)。
+**第一次调用做到「每条请求一行分数」为止，第二次调用才把分数变成 token。** 用 A、C 这一步把中间的数走一遍。词表按 5 个词示意（真实模型有十几万个）；采样设温度 `temperature = 0`（上游先把小于 `0.01` 的正温度抬到 `0.01`，再按有效温度 `< 1e-5` 判贪心 greedy，所以极小正数仍走随机采样；详见[采样](sampling.md)）。
 
 1. 对账后，持久批次里记着：A 已算 5 个位置；C 是新请求，已算 0 个，排在 A 后面。
 2. 准备输入按这份记录拼出 4 行，同时算好**选行**：每条请求本步最后一行的行号，这里是 [0, 3]，推导见[准备输入](prepare-inputs-flow.md#哪几行送去输出头)。
@@ -195,7 +197,7 @@ file: model-runner-layout
 4. 2 行分数连同计划等一起存进执行状态，第一次调用返回空。
 5. 第二次调用取出分数，逐行采样，再按「第 0 行是 A、第 3 行是 C」交回。
 
-按 5 词示意词表，前向 4 行全部照算，但只有选中行进入输出头，省下 $(4 - 2) \times 5 = 10$ 个词表分数（$\text{greedy}$ 采样直接取最大分数的下标）：
+按 5 词示意词表，前向 4 行全部照算，但只有选中行进入输出头，省下 $(4 - 2) \times 5 = 10$ 个词表分数（$\text{greedy}$ 采样直接取最大分数的下标 $\text{argmax}$）：
 
 ```wiki-diagram
 file: npu-model-runner-fig-logits-select
@@ -212,7 +214,7 @@ $$\text{logits\_count} = 2\text{ 行} \times 5\text{ 词} = 10 \quad (\text{全�
 
 **为什么第 1、2 行不过输出头？** 每一行输出预测的是「它后面那个 token」。第 1 行是 c₀ 的输出，预测的是 c₁，而 c₁ 就在提示词里，答案早就知道；只有最后一行预测的是还没人写出来的那个 token。第 1、2 行也不是白算：前向时它们在每一层留下了 c₀、c₁ 的历史，C 之后每生成一个 token 都要读。所以省下的只是输出头那一次乘法，词表越大省得越多。
 
-**有两种情形，选行不只是最后一行。** 提示词只算了一段时（[chunked prefill](chunked-prefill.md)，长提示词切成几段分几步算），最后一行落在提示词中间，照样采样，但结果要丢掉；带投机解码的草稿 token 时（先猜几个 token，下一步一起验证），每个草稿都要检查，一条请求要选「1 + 草稿数」行。两条规则都在[准备输入](prepare-inputs-flow.md#哪几行送去输出头)。落到 runner 这一侧：丢弃发生在第二次调用整理结果时，逐位验证发生在采样时。
+**有两种情形，选行不只是最后一行。** 第一种是分段预填充（[chunked prefill](chunked-prefill.md)，长提示词切成几段分多步算）：未算完那段的末行照样过输出头采样，但在第二次调用整理结果时会被丢弃。第二种是投机解码（先用轻量草稿猜几个候选 token，下一步一起核对）：每个草稿都要验证，一条请求要选 `1 + 草稿数` 行并在采样阶段逐位校验（见[准备输入](prepare-inputs-flow.md#哪几行送去输出头)）。
 
 ## 两次调用各走哪几段，在哪里分岔？
 
@@ -226,25 +228,23 @@ file: npu-model-runner-code-flow
 
 - **先查执行状态已被取走。** 这是两次调用严格交替的那道闸。
 - **对账前多两处防护。** 开着[异步调度](async-scheduling.md)与投机解码时，runner 先按「上一步草稿全被接受」乐观记账，事后再补。昇腾在交给上游对账前，会先把两类请求的「上一步草稿数」清零：上一步采样后被丢弃、不在上一步结果里的请求，以及因 KV 加载失败须重算、进度回退的请求，防止补账找不到行或补错数。
-- **本步 0 token 走提前返回。** 普通情况对完账就返空；但外置启动器配多 DP 组时仍先跑一次 dummy 保持对齐，带 KV 传输组时仍走 connector 协作。空计划不等于设备零工作。
-- **定执行方式。** runner 先决定图回放（graph mode）还是 eager、张量补到多宽，以及两 DP 组如何对齐（见 [ACL Graph](acl-graph.md) 与[多条请求](concurrent-requests.md#进入第-4-站之前宽度先按自己补再按对面补)）。固定镜像在投机解码下以「已算位置数 $\ge$ 提示词长度」判是否进入 decode，仅看「算过位置」或「本步恰为 $1 + \text{草稿数}$」不够，因为单 token PD 交接块或等宽尾部提示词仍属 prefill；最终图模式由分派器落定。
+- **本步 0 token 走提前返回。** 普通情况对完账就返空；但外置启动器配多组数据并行（DP）时仍先跑一次假批空跑（dummy）保持通信对齐，带跨实例键值传输组时仍走传输器（connector）协作。空计划不等于设备零工作。
+- **定执行方式。** runner 先决定走静态图回放（graph mode）还是逐算子即时执行（eager）、张量补到多宽，以及多 DP 组如何对齐（见 [ACL Graph](acl-graph.md) 与[多条请求](concurrent-requests.md#进入第-4-站之前宽度先按自己补再按对面补)）。投机解码下需按「已算位置数 $\ge$ 提示词长度」判断是否已进入 decode——仅看「算过位置」或「本步恰为 $1 + \text{草稿数}$」不够，因为预填充-解码分离（PD）交接的单 token 尾块或等宽尾部提示词仍属 prefill；最终图模式由分派器落定。
 - **在前向上下文跑模型。** runner 把宽度、各组 token 数、图模式与注意力元数据放进前向上下文，各层自行读取。
 - **发出前向后再补上一步的账。** 异步调度下，上步接受草稿数须等采样结果回 CPU 才知。runner 先按乐观数发本步前向，存执行状态返回前再修正已算位置，避免等结果挡在前向前（align 搬线性状态或开压缩时会提前到前向前）。
 
 准备输入最后一步是建注意力元数据：公共底稿按缓存组和后端各整理一份。建缓存时层已按「后端类名 + 缓存规格」归组，公共信息因此可一次转成各后端格式（见[准备输入](prepare-inputs-flow.md#注意力元数据一份底稿按缓存组换上各自的块表和槽位)与[注意力后端](attention-backend-family.md#runner-怎样把层归拢成组)）。
 
-前向后有两个常见出口不走选行。[流水线并行](pipeline-parallel.md)（PP）未开输出广播时，非末段交出中间张量即返；pooling 模型直出池化结果，引擎不再发采样调用。两者都不写执行状态（PP 无状态采样入口仍可能收末段广播并报 KV connector 进度；开输出广播时非末段收末段 logits 后仍写执行状态，条件见页末源码）。所以一次调用未必返回一个 token。
+前向后有两个常见出口不走常规选行暂存。[流水线并行](pipeline-parallel.md)（PP）未开输出广播时，非末段交出中间张量即返回；句向量等池化（pooling）模型直接返回池化张量，引擎不再发采样调用。两者都不写执行状态（PP 非末段在特定异步配置下仍可能通过无状态采样入口收广播或报 connector 进度；开输出广播时非末段收末段 logits 后仍写状态，条件见页末源码）。
 
 右列按顺序执行：
 
 1. **取出并清空执行状态。** 取出即清，下一次前向才能进来。
-2. **套允许词表。** 仅在有[结构化输出](structured-output.md)时发生。昇腾 V1 把词表分数拷回 CPU、转 fp32 改完再拷回 NPU，与 GPU 原地改不同。
+2. **套允许词表。** 仅在有[结构化输出](structured-output.md)时发生。昇腾 V1 把词表分数拷回 CPU、转 32 位浮点（fp32）改完再拷回 NPU，与 GPU 原地改不同。
 3. **采样。** 无草稿走普通采样器，有草稿走拒绝采样器逐位核对（见[一条请求](one-request.md#第-5-站-采样与-mtp-草拟选出-y₀再猜-3-个)与[投机解码](speculative-decoding.md)）。
-4. **整理结果。** 按请求拆开采样 token；提示词未算完的请求本步结果丢弃。
-5. **草拟下一步候选。** 投机解码下草稿层（GLM 用 MTP）读执行状态里的隐藏向量、位置和元数据猜下一轮候选。昇腾在整理结果后草拟；上游 GPU 对 MTP 类先草拟再整理，ngram 仍在整理后。
-6. **打包输出。** 装入各请求新 token 与所需概率信息。
-7. **记每条请求接受数。** 含线性注意力且开投机解码时，runner 在侧流等采样结束并写接受数表，供线性注意力下一步按接受数挑对应候选状态续算（见[线性注意力](linear-attention.md#矩阵状态之外还有短卷积历史)）。
-8. **交回引擎。** 异步调度下交回带「待拷贝」标记的输出：token 留 NPU 直接喂下一步，CPU 副本稍后拷完（见[异步调度](async-scheduling.md)）。
+4. **整理结果与草拟下一轮候选。** 按请求拆开采样 token，丢弃提示词未算完请求的本步结果；开启多 token 预测（MTP）等投机解码且输入适配草稿器时（不适配则跳过草拟），草稿层读取执行状态里的隐藏向量、位置与元数据猜下一轮候选。常规路径在 `_bookkeeping_sync` 整理结果后草拟；唯独 `v0.30.0` 在开启 PP 投机、同步调度且启用补齐批次草稿器（`early_pp_padded_drafter`）时，会提前到整理结果之前先草拟。
+5. **打包输出与统计接受数。** 装入各请求新 token 与所需概率；若模型含线性注意力（如 KDA）且开启投机解码，runner 在独立侧流（辅助硬件执行流）等待采样事件并记录接受数，供下一步挑选对应候选状态续算（见[线性注意力](linear-attention.md#矩阵状态之外还有短卷积历史)）。
+6. **交回引擎。** 异步调度下交回带「待拷贝」标记的输出：token 留 NPU 直接喂下一步，CPU 副本稍后拷完（见[异步调度](async-scheduling.md)）。
 
 ## 两次调用之间，执行状态里存了什么？
 
@@ -285,30 +285,36 @@ file: npu-model-runner-fig-step-lifecycle
 
 输入缓冲和中间结果是同一批缓冲区每步重新填，上一步留下的内容不代表这一步（底层 NPU 分配器的跨流张量寿命与块提前复用边界见[昇腾算子下发流水与运行时调优](ascend-runtime-and-tuning.md#pytorch_npu_alloc_conf跨流显存提前复用-vs-禁切大块)）。
 
-这一层划分也是读 runner 源码的钥匙。那个五千多行的文件里混着四类代码：启动时只跑一次的（建对象、装权重、量显存、建缓存池、录图）；每步都走的（两次调用和它们往下调的方法）；拿假批次试跑的路径（启动时量显存、录图用它，空闲的 DP 组陪跑也用它）；以及本部署不走的分支（流水线并行、上下文并行、KV 传输、多模态、pooling）。读的时候先想清楚要看的是哪一类、哪一步，再从两次调用的入口顺着调用往下跟。
+这一层划分也是读 runner 源码的钥匙。那个五千到六千多行的文件里混着四类代码：
+- 启动期只跑一次的初始化（建对象、装权重、量显存、建缓存池、录图）；
+- 在线服务每步都跑的热路径（两次调用和它们往下调的方法）；
+- 构造假批次试跑的路径（启动期量显存与录图用它，空闲 DP 组陪跑也用它）；
+- 当前部署未开启的专项分支（流水线并行、上下文并行、KV 传输、多模态、pooling）。
+
+读的时候先想清楚要看哪一类、哪一步，再从两次调用入口顺着往下跟。
 
 ## Model Runner V2 为什么要重新组织状态？
 
-MRV2 改的是每步执行器保存状态、准备输入和组织设备工作的方式。上游设计把「请求长期占哪一行」与「本步模型输入按什么顺序排」解耦：请求存活期间拥有固定状态行，每步按实际批次顺序用索引收集输入。例如示意中 A 在第 7 行、C 在第 2 行，本步顺序为 C、A 时直接按 `[2, 7]` 收集，不必为排序搬动整行状态（被抢占请求按结束处理，恢复时重新登记）。
+Model Runner V2（MRV2，新一代执行器架构）改的是保存状态、准备输入和组织设备工作的方式。上游设计把「请求长期占哪一行」与「本步模型输入按什么顺序排」解耦：请求存活期间拥有固定状态行，每步按实际批次顺序按索引抓取（gather）输入。例如示意中 A 在第 7 行、C 在第 2 行，本步顺序为 C、A 时直接按 `[2, 7]` 收集，不必为排序搬动整行状态（被抢占请求按结束处理，恢复时重新登记）。
 
 ```wiki-diagram
 file: npu-model-runner-fig-v2-gather
 ```
 
-这样也更利于异步拷贝：若 CPU 在设备仍读旧缓冲时原地改写，两步会串数据。上游 V2 保留普通 CPU 状态，并为本次传输生成临时 pinned 快照（固定主机内存）。状态从 5 改到 6 时，设备安全读快照中的 5，新值 6 留给下一步——代价是快照空间与复制，收益是减少等待。
+这样也更利于异步拷贝：若 CPU 在设备仍读旧缓冲时原地改写，两步会串数据。上游 V2 保留普通 CPU 状态，并为本次传输生成临时页锁定内存快照（pinned，操作系统锁定物理页以便高速直传）。状态从 5 改到 6 时，设备安全读快照中的 5，新值 6 留给下一步——代价是快照空间与复制，收益是减少等待。
 
-大块表也不必每步全拷：`StagedWriteTensor` 在设备端常驻基表，CPU 只收集变更打包下发，由设备核一次写回（例如只改第 2 行 3 个块号就只传这 3 项，仍有打包与写回开销），输入编号、位置与边界也可在设备侧就地准备。
+大块表也不必每步全拷：`StagedWriteTensor` 在设备端常驻基表，CPU 只收集增量变更打包下发，例如只改第 2 行 3 个块号就只传这 3 项，由设备核一次写回（仍有增量打包与写回核开销），输入编号、位置与边界也可在设备侧就地准备。
 
 上游同时拆开采样、图管理与试跑职责：独立采样器管随机数与概率，试跑走正常执行入口，录图走单独路径。多次草拟合入一图时，注意力后端须更新随位置变化的派生元数据——Python 部分只在捕获期运行，回放靠录下的设备操作。
 
-以上对应上游 MRV2。昇腾侧 **`v0.30.0` 默认仍走 `model_runner_v1.py`（MRV1）**，设 `VLLM_USE_V2_MODEL_RUNNER=1` 才切入 `worker/v2/model_runner.py`。到了 **`main` 分支，仓库已物理删除 `model_runner_v1.py`，全面收敛至 `worker/v2/model_runner.py`**。纯多模态编码器模型则改走 `MMEncoderModelRunner`（见 [Model Runner V2](model-runner-v2.md)、[演进对照](model-runner-v2.md#v0300-按需开启-vs-main-彻底统一)与[多模态视觉编码与特征缓存](multimodal-encoder-cache.md)）。GPU、UVA 或 Triton 路径不能仅凭开关视作 NPU 已支持；下文历史双机配方仍用 V1，迁移前先核[版本差异](#版本差异)。
+以上对应上游 MRV2 设计。昇腾侧 **`v0.30.0` 默认仍走 `model_runner_v1.py`（MRV1）**，设 `VLLM_USE_V2_MODEL_RUNNER=1` 才切入 `worker/v2/model_runner.py`。到了 **`main` 分支，仓库已物理删除 `model_runner_v1.py`，全面收敛至 `worker/v2/model_runner.py`**。纯多模态编码器模型则改走 `MMEncoderModelRunner`（见 [Model Runner V2](model-runner-v2.md)、[演进对照](model-runner-v2.md#v0300-按需开启-vs-main-彻底统一)与[多模态视觉编码与特征缓存](multimodal-encoder-cache.md)）。上游面向 GPU 的统一虚拟寻址（UVA）或 Triton 算子实现不能直接套到 NPU；下文历史双机配方仍用 V1，迁移前先核[版本差异](#版本差异)。
 
 ## 标准主干走读：Qwen3-8B 单组推理的两次调用
 
-在 `v0.30.0` 标准主基线下，**Qwen3-8B**（36 层同构 GQA，默认不开启投机解码）在 `NPUModelRunner` 中走的是最干净的一条主线：
+在 `v0.30.0` 标准主基线下，**Qwen3-8B**（36 层同构分组查询注意力 GQA，默认不开启投机解码）在 `NPUModelRunner` 中走的是最干净的一条主线：
 
-1. **第一次调用（`execute_model`）**：确认 `execute_model_state` 为空并对账 `input_batch`，拍平一维 `input_ids [T]`、`positions [T]` 与单一 `slot_mapping [T]`。定好图模式与补齐宽度（纯 decode 且批次宽度与形状描述符命中已捕获档位时回放 `ACLGraph`，超出档位或含 prefill/混合批时走 eager 或分段图），构建全 36 层共用的 **1 份 `AscendMetadata`** 并跑完前向。仅取每条请求末行经 `lm_head` 算出 `[B, 151936]` 词表分数，写入 `ExecuteModelState` 并返回 `None`。
-2. **第二次调用（`sample_tokens`）**：取出并清空 `ExecuteModelState`，按需套结构化语法掩码。走普通 `AscendSampler` 为每条请求选出 **1 个** `next_token_id`，过滤未完 chunked prefill 请求后交回引擎（TP>1 时仅 `output_rank` 回传）。因未开投机解码，**不触发 MTP 候选草拟，也不统计线性注意力接受数**。
+1. **第一次调用（`execute_model`）**：确认 `execute_model_state` 为空并对账 `input_batch`，拍平一维 `input_ids [T]`、`positions [T]` 与 `slot_mapping [T]`。接着定好执行模式与补齐宽度：纯 decode 且批次宽度与形状描述符命中已捕获档位时回放 `ACL Graph`，超出档位或含 prefill/混合批时走 eager 或分段图。构建全 36 层共用的 **1 份昇腾注意力元数据 `AscendMetadata`** 并跑完前向后，只取每条请求末行过 `lm_head` 算出 `[B, 151936]` 词表分数，写入 `ExecuteModelState` 并返回 `None`。
+2. **第二次调用（`sample_tokens`）**：取出并清空 `ExecuteModelState`，按需套结构化语法掩码。随后由昇腾采样器 `AscendSampler` 为每条请求选出 **1 个** `next_token_id`，过滤未完 chunked prefill 请求后交回引擎（TP>1 时仅 `output_rank` 回传）。因未开投机解码，**不触发 MTP 候选草拟，也不统计线性注意力接受数**。
 
 ## 投机验证怎样在两次调用间交接
 
@@ -328,7 +334,7 @@ file: npu-model-runner-fig-glm-two-step
 
 **第二步（第一个 decode 步，验证 1 + 3 个 token）。** 计划为「R1 算 4 个」（$y_0$ 加 3 个候选，位置 4–7）。本步仅 R1 一条请求，满足纯 decode 且批次宽度与描述符命中已捕获的 4-token 档位，runner 回放 4-token 计算图。4 行全部进输出头，拼齐后每卡词表分数 `[4, 154880]`（从第三步起，对账才会按乐观接受先记账、前向后再修正）。
 
-**第二步第二次调用（拒绝采样 + KDA 接受数记账）。** 拒绝采样器用前 3 行逐位验证 3 个候选，全过时第 4 行多给 1 个 token，交回 1 到 4 个 token。随后 runner 整理结果、草拟下一轮 3 个候选，并因主干含 34 层 KDA 而在侧流统计 R1 本步接受数写入接受数表，供第三步 KDA 从对应候选状态续算。
+**第二步第二次调用（拒绝采样 + KDA 接受数记账）。** 拒绝采样器（按目标分布逐位核验候选 token 是否成立的采样器）用前 3 行逐位验证 3 个候选，全过时第 4 行多给 1 个 token，交回 1 到 4 个 token。随后 runner 整理结果、草拟下一轮 3 个候选，并因主干含 34 层 KDA 而在侧流统计 R1 本步接受数写入接受数表，供第三步 KDA 从对应候选状态续算。
 
 这一步执行状态里最大的三个张量逻辑体积如下（4 行全被选中，词表分数 `[4, 154880]` BF16 推导见[一条请求的第二圈](one-request.md#第二圈和第三圈decode-步一次验证-1--3-个-token)）：
 
@@ -339,9 +345,9 @@ $$M_{\text{state,top3}} = 1{,}239{,}040 + 32{,}768 + 32{,}768 = 1{,}304{,}576\te
 | 词表分数（logits） | `[4, 154880]`，BF16 | $4 \times 154{,}880 \times 2\text{ B} =$ **1,239,040 B** |
 | 全部行的隐藏向量 | `[4, 4096]`，BF16 | $4 \times 4{,}096 \times 2\text{ B} =$ **32,768 B** |
 | 选中行的隐藏向量 | `[4, 4096]`，BF16（4 行全选中） | $4 \times 4{,}096 \times 2\text{ B} =$ **32,768 B** |
-| **三项逻辑合计** | 状态对象本身只存引用；选行/输出头运算是否新分配缓冲待分配轨迹核实 | **1,304,576 B ≈ 1.24 MiB** |
+| **三项逻辑合计** | 状态对象只存引用；`hidden_states[logits_indices]` 高级索引与输出头分配以设备轨迹为准 | **1,304,576 B ≈ 1.24 MiB** |
 
-注意区分两件事：`ExecuteModelState` 本身只保存张量的 Python 引用、不做额外复制；但前向末尾求 `logits` 与按索引选行运算本身是否分配独立缓冲（抑或全选时共享视图）决定真实物理显存峰值，需由设备分配器轨迹核实。引用则把这批缓冲的寿命延长到第二次调用用完，因此下一次前向绝不能提前覆盖。
+把「引用」「索引」和「峰值」拆开看：`ExecuteModelState` 本身只保存张量的 Python 引用、不做额外复制。前向末尾取选中行用的是 `hidden_states[logits_indices]` 张量高级索引（源码没有“全选时改走共享视图切片”的特判）；该索引操作与输出头运算在设备端如何分配或复用缓冲决定真实物理峰值，仍须由分配器轨迹核实。引用则把这批张量的寿命延长到第二次调用用完，因此下一次前向绝不能提前覆盖。
 
 多条请求一起跑时，一步要交接的行数随请求变：[场景 M](concurrent-requests.md#示例场景-m-与变体-m) 里 DP0 一步有 13 条请求，runner 要把 49 行词表分数拆回 13 条，账在[多条请求的第 5–7 站](concurrent-requests.md#第-57-站-采样验证与收尾结果按请求拆回去)。
 
@@ -364,10 +370,10 @@ $$M_{\text{state,top3}} = 1{,}239{,}040 + 32{,}768 + 32{,}768 = 1{,}304{,}576\te
 
 model runner 没有开关：每个 Worker 在 `init_device` 选好卡之后一定建一个。决定它走哪条路的是这几样：
 
-- **v1 还是 v2。** 在 `v0.30.0`（`c09d3e20`）及之前版本，`use_v2_model_runner` 为真时建 `vllm_ascend/worker/v2/model_runner.py` 里的实现，否则默认建 `vllm_ascend/worker/model_runner_v1.py` 的 `NPUModelRunner`（继承上游 `GPUModelRunner`）[C17]；昇腾补丁让该开关只读环境变量 `VLLM_USE_V2_MODEL_RUNNER`，未设时默认返回 `False`（走 V1）[C20]。到了 `main`（`8d6180e2`），`model_runner_v1.py` 已物理删除，`mrv2_utils.use_v2_model_runner` 恒返回 `True`，普通模型统一实例化 `worker/v2/model_runner.py` 的 `NPUModelRunner`（多模态编码器专用模型改走 `MMEncoderModelRunner`），详解见 [Model Runner V2](model-runner-v2.md) [C68]。本页 GLM 执行走读是 V1；实际支持条件按下表区分版本。
+- **v1 还是 v2。** 在 `v0.30.0`（`c09d3e20`），`worker.py#L498-L521`（来源 63）按 `use_v2_model_runner` 选择 `worker/v2/model_runner.py` 或默认的 `worker/model_runner_v1.py`（`NPUModelRunner`，继承上游 `GPUModelRunner`）；`patch_use_v2_model_runner.py#L18-L31`（来源 64）让该开关只读环境变量 `VLLM_USE_V2_MODEL_RUNNER`，未设时返回 `False`（走 V1，历史 `db701c1f` 同理见来源 17、20）。到了 `main`（`8d6180e2`），`model_runner_v1.py` 已物理删除，`mrv2_utils.use_v2_model_runner` 恒返回 `True`，普通模型统一实例化 `worker/v2/model_runner.py`（纯编码器模型改走 `MMEncoderModelRunner`），详见 [Model Runner V2](model-runner-v2.md)（来源 68、69）。
 
-- **投机解码。** 配了 `speculative_config` 时，`sample_tokens` 在 `_bookkeeping_sync` 之后调 `propose_draft_token_ids` 草拟 [C12]。异步调度下，上游 `_update_states` 按「上一步草稿全接受」先记账，返回一个修正函数；`execute_model` 存完 `ExecuteModelState`、返回之前才调用它 [C24]。
-- **混合模型的接受数。** `need_accepted_tokens` 在 `initialize_kv_cache` 里按「注意力分组里有没有 `MambaSpec`」定 [C15]；上游 `_update_states_after_model_execute` 只在开了投机解码且 `model_config.is_hybrid` 时才数接受数 [C22]。GLM 的 KDA 层类继承 `MambaBase`，报出的是 `MambaSpec`，模型类 `AscendGlm5NextForCausalLM` 声明了 `IsHybrid`，所以 GLM 双机每步采样后都会数 [D]。
+- **投机解码与草拟先后顺序。** 配了 `speculative_config` 时，常规路径（及历史 `db701c1f` [C12]）在 `_bookkeeping_sync` 之后调 `propose_draft_token_ids` 草拟；但 `v0.30.0` 在同时满足 PP 投机、同步调度与 `use_padded_batch`（`early_pp_padded_drafter`）时，会提前到 `_bookkeeping_sync` **之前**草拟，且当 `_input_fits_in_drafter` 为假时直接跳过草拟（`model_runner_v1.py#L2823-L2907`）[C72]。异步调度下，上游 `_update_states` 按「上一步草稿全接受」先记账，返回一个修正函数；`execute_model` 存完 `ExecuteModelState`、返回之前才调用它 [C24]。
+- **混合模型的接受数。** `v0.30.0` 在 `initialize_kv_cache` 里直接读 `kv_cache_config.has_mamba_layers` 决定 `need_accepted_tokens`（`#L4604-L4615`，来源 67）；历史 `db701c1f` 则扫注意力分组里有没有 `MambaSpec`（来源 15），配合上游 `_update_states_after_model_execute` 的 `is_hybrid` 判定在采样后统计接受数（来源 22）[D]。
 - **结构化输出。** 第二次调用带了 `grammar_output` 才走 `apply_grammar_bitmask`，昇腾在这里把 logits 拷到 CPU 转 fp32 再拷回。
 - **GLM 镜像下不走的两段。** `mamba_cache_mode == "align"` 时才在建元数据前调 `preprocess_mamba`、在前向上下文里调 `do_mamba_copy_block`（按块边界搬线性注意力状态）；`use_compress` 为真时才算压缩位置 [C6]。本部署 `mamba_cache_mode=none`（见[请求调用链](request-call-chain.md#七站逐站从哪个函数进往下调谁)第 2 站），GLM 配置没有 `compress_ratios`，两段都不执行。
 
@@ -408,13 +414,13 @@ model runner 没有开关：每个 Worker 在 `init_device` 选好卡之后一�
 
 `v0.30.0` 改读 `has_mamba_layers` 是因为新的打包布局把递推状态规格放进统一类型的组里，旧的「看每组第一个规格」认不出来 [D]；`v0.26.0rc` 的 Worker 构造器已删除 0.23.0 的退回分支，`init_device` 按最终开关选类。PCP 临时加宽那段在 GLM 镜像 `db701c1f` 里仍在（`8192 + 1 × 2 × 32`）[C33]。`main` 收敛后本文旧 V1 的 12 项状态与逐行行号仅适用于 `v0.30.0` 及之前的 MRV1 路径，不再作为 `main` 的内部状态表 [I]。
 
-和上游 GPUModelRunner 比，昇腾 V1 有两处行为不同：上游在设备上原地套允许词表，昇腾在 CPU 上做；上游用设备上的采样结果草拟时不等整理结果，先草拟再整理 [C32]，昇腾先整理再草拟。本页的 GLM 算例基于 db701c1f 的执行代码；上游安装、有效默认值和设备实测，以[来源基线](../sources/glm-5-3-flash-baseline.md)的核实范围为准。
+和上游 `GPUModelRunner` 比，昇腾 V1 有两处主要差异：上游在设备上原地套允许词表，昇腾在 CPU 上做；上游对设备侧补齐草稿路径默认先草拟再整理 [C32]，而昇腾在历史 `db701c1f` 及常规路径下先 `_bookkeeping_sync` 再草拟，仅在 `v0.30.0` 命中 `early_pp_padded_drafter`（PP 投机 + 同步调度 + 补齐草稿批）时才在整理前草拟（来源 72）。本页的 GLM 算例基于 `db701c1f` 的执行代码；上游安装、有效默认值和设备实测，以[来源基线](../sources/glm-5-3-flash-baseline.md)的核实范围为准。
 
 ### 源码位置
 
-无执行状态时，异步调度、PP 段数大于 1 且不是 PP 的 KV producer 才接收上轮采样广播；随后按有无 connector 输出决定返回空值、空结果或传输进度，见来源 11。前向的非末段提前返回受 `broadcast_pp_output` 关闭条件控制，见来源 9。来源 47 是 Worker 发送响应前检查 `output_rank` 的分支，与来源 28 的输出卡选择公式合起来说明本部署仅 0 号卡回传。
+在历史 `db701c1f`（来源 11）及 `v0.30.0`（`model_runner_v1.py#L2763-L2809`，来源 72）中，`sample_tokens` 开头取出并清空 12 项 `ExecuteModelState`（正式版定义见 `#L353-L375`，来源 65）；当无执行状态且同时满足异步调度、PP 段数大于 1 且非 KV producer 时才走无状态采样广播分支，前向非末段提前返回则受 `broadcast_pp_output` 控制（来源 9）。单进程 `UniProcExecutor` 在引擎内建 Worker 的分支见来源 75；多进程仅 `output_rank` 回传见来源 28、47。
 
-读法：先定要看两次调用里的哪一段，再从入口顺着调用往下跟 [A]。下表行号都是 `vllm-ascend@db701c1f:vllm_ascend/worker/model_runner_v1.py`，另注的除外。
+读法：先定要看两次调用里的哪一段，再从入口顺着调用往下跟（`v0.30.0` 正式版入口为 `model_runner_v1.py#L2227` `execute_model` 与 `#L2763` `sample_tokens`，来源 66、72；下表逐段细分行号对应历史 GLM 镜像 `vllm-ascend@db701c1f:vllm_ascend/worker/model_runner_v1.py`，另注的除外）[A]。
 
 | 你想看的事 | 进哪里 | 行号 |
 |---|---|---|
@@ -440,9 +446,8 @@ model runner 没有开关：每个 Worker 在 `init_device` 选好卡之后一�
 **版本判断的边界。** 固定 db701c1f 的 0.23.0 是 Worker 回退分支的版本匹配值；配置补丁另按环境值控制 V2 Runner，未设置时返回 False。这些分支不能证明其他版本完整支持 V2，实际选路与设备行为还须按安装版本验证。[来源 19](https://github.com/vllm-project/vllm-ascend/blob/db701c1f/vllm_ascend/worker/worker.py#L159-L163)、[来源 20](https://github.com/vllm-project/vllm-ascend/blob/db701c1f/vllm_ascend/patch/platform/patch_use_v2_model_runner.py#L1-L20)
 
 - 来源 41：vllm-ascend@db701c1f，vllm_ascend/worker/model_runner_v1.py，L2914–L2940。
-- 来源 51–56：`v0.30.0`（及历史候选快照）V1 的 12 项执行状态、两次调用和异步防护；CPU 语法处理也在来源 54。
-- 来源 57–60：`v0.30.0`（及历史候选快照）Worker 与环境开关、V1 初始化和接受数判断；PCP 的启动拒绝条件回到[输入准备版本表](prepare-inputs-flow.md#版本差异)。
+- 来源 51–60：历史候选快照 `7d825229` 的核验留档；`v0.30.0` 正式版（`c09d3e20`）对应锚点以来源 63–67 与 72 为准（PCP 启动拒绝条件见[输入准备版本表](prepare-inputs-flow.md#版本差异)）。
 - 来源 61：固定上游 MRV2 设计全文，支撑固定请求状态、本步 gather、pinned 快照、StagedWriteTensor 和捕获/回放边界；其中设备实现不能直接推广成 NPU 能力 [S61]。
-- 来源 62：小正数温度的下限修正及 temperature=0 的贪心判定 [D]。
-- 来源 63–67：`v0.30.0`（`c09d3e20`）Worker 默认实例化 MRV1（`worker.py#L498-L521`）、`patch_use_v2_model_runner.py#L18-L31`、`model_runner_v1.py` 的 `ExecuteModelState`（L353）、`execute_model`（L2227）与 `has_mamba_layers`（L4608）。
-- 来源 68–71：`main`（`8d6180e2`）删除 `model_runner_v1.py` 后的 `worker.py#L589-L618`、`mrv2_utils.py#L29-L89`、`patch_use_v2_model_runner.py#L1-L7` 与 `worker/v2/model_runner.py#L144-L160`。
+- 来源 62、73–74：`0 < temperature < 0.01` 先抬至 `0.01` 及有效温度 `< 1e-5` 判 `GREEDY` 的完整贪心判定规则（`ced6857a:sampling_params.py#L487-L539, #L781-L787`）[D]。
+- 来源 63–67、72：`v0.30.0`（`c09d3e20`）Worker 默认实例化 MRV1（`worker.py#L498-L521`）、`patch_use_v2_model_runner.py#L18-L31`、`model_runner_v1.py` 的 `ExecuteModelState`（L353）、`execute_model`（L2227）、`sample_tokens` 与 `early_pp_padded_drafter` 草拟顺序（`#L2763-L2907`）及 `has_mamba_layers`（L4608）。
+- 来源 68–71：`main`（`8d6180e2`）删除 `model_runner_v1.py` 后的 `worker.py#L589-L618`、`mrv2_utils.py#L29-L89`（含 `=0` 拦截在 `#L38-L53, #L69-L89`）、`patch_use_v2_model_runner.py#L1-L7` 与 `worker/v2/model_runner.py#L144-L160`。

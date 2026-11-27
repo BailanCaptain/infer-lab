@@ -5,7 +5,7 @@ type: concept
 legacyAnchors:
   同一条请求第-1-步和第-2-步走的分支不同: 同一请求在预填充和投机验证中怎样分流
 summary: >-
-  把单条生成请求的七站落回真实代码：前端本地注册请求后经 ZMQ 提交给 EngineCore，EngineCore 排步并驱动各卡 Worker 准备输入、执行前向与按需采样，最后回传结果；结合日志前缀、traceback 与三层超时定位故障停在哪一站。
+  把单条生成请求的七站落回代码：前端注册输出队列与反分词器后经 ZMQ 提交给 EngineCore，EngineCore 排步并驱动 Worker 准备输入、跑前向、在前向返回空值时采样并回传 token；结合日志前缀、traceback 与三层超时定位故障站点。
 aliases:
   - 调用链
   - call chain
@@ -219,6 +219,11 @@ sources:
   - 'vllm@ba15685a:vllm/envs.py#L1952-L1954'
   - 'vllm@ba15685a:vllm/v1/engine/core.py#L709-L760'
   - 'vllm@ba15685a:vllm/entrypoints/llm.py#L490-L618'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/worker/worker.py#L774-L845'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/patch/platform/patch_use_v2_model_runner.py#L18-L63'
+  - 'vllm@ba15685a:vllm/entrypoints/llm.py#L725-L793'
+  - 'vllm@ba15685a:vllm/envs.py#L1505-L1508'
+  - 'vllm@ba15685a:vllm/v1/engine/core.py#L1071-L1111'
 verified:
   - releases/v0.23.0
   - releases/v0.26.0rc
@@ -249,41 +254,38 @@ updated: 2026-11-03T00:00:00.000Z
 origin: direct
 ---
 
-[调用链](#七站分在三种进程里)是一串函数的调用关系：A 调 B，B 再调 C。在普通生成请求里，前端先在本地 `OutputProcessor` 注册输出队列与反分词器，再把请求交给 `EngineCore`；`EngineCore` 每步排出调度计划，驱动 `Worker` 准备输入、执行前向，并在前向交回待采样状态时再执行采样，最后把新 token 送回前端（4 个提示词 token 在跨机七站里的形状与字节算例见[一条请求](one-request.md)）。本页沿着这七站标出进程归属、跨进程通道、入口函数，以及报错或卡住时怎样对日志认站。
+[调用链](#七站分在三种进程里)是一串函数的调用关系：A 调 B，B 再调 C。普通生成请求走完一个切词单元（token）共经七站：前端先在本地输出处理器（`OutputProcessor`）登记输出队列与反分词器（把 token 编号还原成文字的组件），再把请求发给引擎核心（`EngineCore`）。`EngineCore` 每步排出调度计划，驱动设备执行器（`Worker`）准备输入并执行前向；前向未直接返回结果时再调一次采样，最后把新 token 送回前端（4 个提示词 token 的形状与字节算例见[一条请求](one-request.md)）。
 
-Python 报错时打印的 traceback（调用栈回溯）只列出出错进程那一刻的函数链；跨进程交接则需要把多份进程日志串起来看，尤其要区分「前端本地完成注册」与「`EngineCore` / `Worker` 实际接手执行」。
+本页沿七站标出角色与进程归属、跨进程通道、入口函数，以及报错或卡住时怎样对日志认站。Python 报错打印的 traceback（调用栈回溯）只列出出错进程那一刻的函数链；跨进程交接必须把多份日志串起来看，分清「前端本地完成登记」与「`EngineCore` / `Worker` 实际接手执行」。
 
 ## 七站分在三种进程里
 
 **进程**是操作系统里一份独立运行的程序，有自己的一块内存。两个进程不能直接读对方的变量，交换数据必须经过网络或共享内存通道。因此「一站交给下一站」分两种情况：同进程内是普通函数调用，跨进程则要编码、传输再解码。
 
-**先记一套标准单机心智模型（`1 前端 + 1 EngineCore + N 个 Worker`）：** 无论跑单卡 `Qwen3-8B` 还是四卡 `TP4`，vLLM V1 永远只有三类干活的进程。API server 管第 1 站收请求与第 7 站流式返回；EngineCore 管第 2 站调度与第 6 站结果更新；每张卡的 Worker 管第 3–5 站输入准备、前向与采样。
+**先把「三个核心角色」和「实际起了几个进程」分开看：** vLLM V1 始终由三类角色分工——前端 API server（接收网络 HTTP 请求并流式回传，管第 1、7 站）、`EngineCore`（内置调度器 scheduler，管第 2 站排步与第 6 站结果更新）、以及 `Worker`（把调度清单落成 NPU 计算，管第 3–5 站）。进程数量随并行方式变化：单卡默认走单进程执行器 `UniProcExecutor`，`Worker` 就建在 `EngineCore` 进程内直接调用（整机仅 `API server + EngineCore` 两个进程）；开启张量并行（TP，多卡切分同层权重）等走多进程执行器 `MultiprocExecutor` 时，每张卡才会单独起一个 `Worker` 子进程：
 
-把这套三角色骨架放进本站历史双机部署（`2×A2×8`，`TP8 / DP2 / EP16`，见[部署前提](glm-5-3-flash-two-node.md#部署前提)），便展开为启动后的 **20 个核心角色进程**。一条请求仍只经过同样的三种角色：
+| 站 | 负责角色 | 入口函数（`v0.30.0` 默认 MRV1） | 进程归属（单卡 `uni` vs 多卡 `mp`） | 代码仓库 |
+|---|---|---|---|---|
+| 1 入口 | API server | `OpenAIServingChat.create_chat_completion`（聊天补全入口） | API server 进程 | `vllm` |
+| 2 调度 | `EngineCore` | `Scheduler.schedule` | `EngineCore` 进程 | `vllm`（部分函数被 `vllm-ascend` 补丁替换） |
+| 3 准备输入 | `Worker` | `NPUWorker.execute_model` | 单卡在 `EngineCore` 内直调；多卡在各 `Worker` 进程 | `vllm-ascend` |
+| 4 逐层前向 | `Worker` | `NPUModelRunner._model_forward` | 同第 3 站 | `vllm-ascend` |
+| 5 采样与草拟 | `Worker` | `NPUModelRunner.sample_tokens`（仅前向未直接返回结果时调用） | 同第 3 站 | `vllm-ascend` |
+| 6 结果更新 | `EngineCore` | `Scheduler.update_from_output` | `EngineCore` 进程 | `vllm` |
+| 7 返回与收尾 | API server | `OutputProcessor.process_outputs` | API server 进程 | `vllm` |
 
-- **API server**：node0 上唯一接收 HTTP 请求的前端进程。第 1 站和第 7 站在这里。
-- **EngineCore**：每个 DP 执行组一个引擎进程，分别记作 `EngineCore_DP0`、`EngineCore_DP1`（日志也用这两个前缀）。内部持有 **scheduler**，管第 2 站和第 6 站。
-- **worker**：每张卡一个，共 16 个，负责把调度结果变成 NPU 上的计算。每个 EngineCore 管本机 8 个 worker，管第 3、4、5 站（[TP](tensor-parallel.md) 与 [EP](expert-parallel.md) 分组见部署页）。
+把这套三角色骨架放进本站历史 GLM-5.3-Flash 双机绑定算例（`2×A2×8`，机内 `TP8`、两机数据并行 `DP2`、跨机专家并行 `EP16`，见[部署前提](glm-5-3-flash-two-node.md#部署前提)），再加上双机 DP 协调器，共展开为 **`1 + 2 + 16 + 1 = 20` 个进程**：
 
-第四种角色是双机 DP 特有的 **DP 协调器**（在 node0 上），它不经手请求本身，只汇总两个 DP 组的负载条数，并在两组之间传递「开始干活」「可以停了」的信号。
-
-前端怎样拿这些条数给新请求选组，见 [DP 请求路由](dp-request-routing.md)。
-
-| 站 | 在哪个进程 | 从哪个函数进 | 代码属于 |
-|---|---|---|---|
-| 1 入口 | API server | `OpenAIServingChat.create_chat_completion` | vLLM |
-| 2 调度 | EngineCore_DP0 | `Scheduler.schedule` | vLLM，五处被 vllm-ascend 换过 |
-| 3 准备输入 | node0 的 8 个 worker | `NPUWorker.execute_model` | vllm-ascend |
-| 4 逐层前向 | node0 的 8 个 worker | `NPUModelRunner._model_forward` | vllm-ascend |
-| 5 采样与草拟 | node0 的 8 个 worker | `NPUModelRunner.sample_tokens` | vllm-ascend |
-| 6 结果更新 | EngineCore_DP0 | `Scheduler.update_from_output` | vLLM |
-| 7 返回与收尾 | API server | `OutputProcessor.process_outputs` | vLLM |
+- **API server（1 个）**：`node0` 上唯一接收 HTTP 请求的前端进程，管第 1、7 站。
+- **EngineCore（2 个）**：每个 DP 执行组一个引擎进程，记作 `EngineCore_DP0`、`EngineCore_DP1`（日志同前缀），管第 2、6 站。
+- **Worker（16 个）**：每张卡一个，每个 `EngineCore` 通过 `MultiprocExecutor` 管本机 8 个 `Worker`，管第 3–5 站（[TP](tensor-parallel.md) 与 [EP](expert-parallel.md) 分组见部署页）。
+- **DP 协调器（1 个）**：在 `node0` 上，不经手请求正文，只汇总两个 DP 组的负载条数并在两组间传递启停信号（前端选组规则见 [DP 请求路由](dp-request-routing.md)）。
 
 ```wiki-diagram
 file: request-call-chain
 ```
 
-R1 被分到了 DP0，所以它的第 2 到第 6 站都在 node0 上。node1 的 EngineCore_DP1 和 8 个 worker 不经手 R1，但它们每一步都要跟着跑：MoE 层的专家分散在 16 张卡上，node0 的卡算 MoE 时要和 node1 的卡交换 token，node1 没有请求也得陪着执行一次空批次。这条陪跑走的是哪几个函数，放在「同一条请求，第 1 步和第 2 步走的分支不同」一节里讲。
+在双机算例里，示例请求 `R1`（4 个提示词 token 的单条对话请求）被分到 `DP0`，第 2 至第 6 站都在 `node0` 上（`EngineCore_DP0` 与 `node0` 的 8 个 `Worker`）。`node1` 的 `EngineCore_DP1` 和 8 个 `Worker` 不经手 `R1`，却每步都要陪跑一次空批次：混合专家模型（MoE）把专家分在 16 张卡上，`node0` 算 MoE 时必须与 `node1` 交换 token。陪跑走哪几个函数，留在下文「同一请求在预填充和投机验证中怎样分流」展开。
 
 ## 进程之间的四条通道
 
@@ -295,23 +297,23 @@ R1 被分到了 DP0，所以它的第 2 到第 6 站都在 node0 上。node1 的
 
 **HCCL：worker 和 worker 之间，搬张量。** HCCL（昇腾集合通信库）负责卡与卡之间的数据交换。机内 8 张卡在每层的张量并行里合并结果，16 张卡在 MoE 层里互相派发 token。这些通信各发生几次、每次多少字节，见[一条请求](one-request.md)第 4 站的「一次前向的通信账」。
 
-**gloo：进程之间对几个小数字。** gloo 是 PyTorch 自带的 CPU 集合通信后端，适合传很小的数据。它用在两处：两个 EngineCore 每 32 步交换一次「我这边还有没有请求」，两边都空了才一起停下；两台机器对应 worker 每步开算前对齐「这一步算多宽、用不用图」（开启 `dp_allreduce_on_npu` 时后者改走 HCCL，默认关闭）。
+**gloo：进程之间对几个小数字。** gloo 是 PyTorch 自带的 CPU 集合通信后端，适合传很小的控制数字。双机算例里它用在两处：两个 `EngineCore` 每 32 步交换一次「我这边还有没有请求」，两边都空才一起停下；两台机器对应 `Worker` 每步开算前对齐「这一步算多宽、用不用图」（开启 `dp_allreduce_on_npu` 时改走 HCCL，默认关闭）。
 
-所以 R1 走完一个新 token 的通道顺序可以按往返记：去程走 ZMQ（API → `EngineCore_DP0`）→ 共享内存（`EngineCore_DP0` → 8 个 worker）；卡内执行穿插 gloo 对齐与 HCCL 通信；回程经共享内存（第 0 号 worker → `EngineCore_DP0`）→ ZMQ（`EngineCore_DP0` → API）。
+把 `R1` 走完一个新 token 的通道按去回两程拆开看：去程走 ZMQ（API server → `EngineCore_DP0`）再走共享内存广播（`EngineCore_DP0` → 8 个 `Worker`）；卡上执行期间穿插 gloo 步宽对齐与 HCCL 张量通信；回程由指定回复卡 `output_rank`（单段流水线即组内 0 号 `Worker`）经共享内存响应队列回给 `EngineCore_DP0`，再经 ZMQ 回给 API server。
 
 ## 一步之内：EngineCore 给 worker 发两次调用
 
-让另一个进程执行某个函数、再把返回值送回来，叫**远程过程调用**（RPC）。在多进程执行器（`mp`）的常规生成步里，EngineCore 先发一次前向调用，当前向交回待采样的暂存状态（返回 `None`）时再发第二次采样调用：
+让另一个进程执行某个函数、再把返回值送回来，叫**远程过程调用**（RPC）。在多进程执行器（`mp`）的常规生成步里，`EngineCore` 先发一次前向调用，当前向未直接产出最终输出（返回 `None`）时再发第二次采样调用：
 
-1. `execute_model`：把调度结果 `SchedulerOutput`（哪些请求、各算几个 token、新分哪些块）广播给本组 worker，做第 3 站拼输入与第 4 站逐层前向，算出待预测行的词表分数（logits）存入 `ExecuteModelState`，本次调用返回 `None`。
-2. `sample_tokens`：worker 取出暂存的 logits 做第 5 站采样（开启投机解码如 MTP 时接着草拟下一轮候选），返回装有本步新 token 编号的 `ModelRunnerOutput`。
+1. `execute_model`：把调度清单 `SchedulerOutput`（哪些请求、各算几个 token、新分哪些块）广播给本组 `Worker`，完成第 3 站拼输入与第 4 站逐层前向。待预测行的词表分数（logits）暂存进 `ExecuteModelState`（跨两次调用传递前向状态的容器），本次调用返回 `None`。
+2. `sample_tokens`：`Worker` 从 `ExecuteModelState` 取出 logits 做第 5 站采样；开启多 token 预测（MTP，用轻量草稿层一次猜出后续几个候选 token）等投机解码时接着草拟下一轮候选，最后返回装有新 token 编号的 `ModelRunnerOutput`。
 
-拆成两次调用后，EngineCore 可趁卡上跑前向的同时在 CPU 上编译语法掩码表（限定模型只输出合法 JSON 等格式），随第二次调用一并下发（见[结构化输出](structured-output.md)）。
+拆成两次调用后，`EngineCore` 可趁卡上跑前向的同时在 CPU 上编译语法掩码表（限定模型只输出合法 JSON 等格式），随第二次调用一并下发（见[结构化输出](structured-output.md)）。
 
 **相邻边界与例外（并非每步都是跨进程双 RPC）：**
-- **单进程直调（`uni`）**：单卡默认 `UniProcExecutor` 在 EngineCore 同进程内顺序直调 `execute_model` 与 `sample_tokens`，不经过共享内存广播队列。
-- **池化模型直接返回**：pooling 任务在 `execute_model` 内算完池化张量后直接返回输出，不写 `ExecuteModelState`，也不发起第二次 `sample_tokens` 调用。
-- **零 token 空步分流**：整批无调度 token 时提前返回空结果或走 KV connector 协作路径（外置启动器配 DP 时可能先跑一次 dummy run）；即使本请求未被排上 token，同批其他请求或跨 DP 陪跑仍可能让设备忙碌，不能把「收到 `execute_model`」或「本请求无前向」简单等同于「设备完全空闲」。
+- **单进程直调（`uni`）**：单卡默认 `UniProcExecutor` 在 `EngineCore` 同进程内顺序直调 `execute_model` 与 `sample_tokens`（仅当前向返回 `None` 时），不经过共享内存广播队列。
+- **池化模型直接返回**：句向量/重排等池化任务（pooling，只把输入编码成向量而不逐词生成）在 `execute_model` 内直接返回池化输出，不写 `ExecuteModelState`，也不调 `sample_tokens`。
+- **零 token 空步分流**：整批无调度 token 时提前返回空结果，或走跨实例键值传输器（KV connector）协作路径；外置启动器配 DP 时还可能先跑一次空跑对齐（dummy run）。即便本请求未排上 token，同批其他请求或跨 DP 陪跑仍可能让设备忙碌，不能把「本请求无前向」等同于「设备空闲」。
 
 ```wiki-diagram
 file: request-call-chain-step
@@ -323,18 +325,18 @@ file: request-call-chain-step
 
 在这种重叠执行中，worker 尚未完成第 N 步时，EngineCore 就能先发出第 N+1 步的清单。读 traceback 时，应按批次或执行步骤编号，将第 6 站的结果更新与它所属的旧清单配对，再看新清单；仅按日志相邻位置拼接，会把两步混成一步。实际是否启用异步调度，以启动日志为准，日志格式见页末。
 
-异步调度还换用 AsyncScheduler：调度主体继续复用父类，候选占位和结果更新则有自己的记账方法。因此，要按栈中的具体方法判断第 2、6 站做到了哪一步，不能只凭类名认站。页末[源码位置](#源码位置)列出已核的方法及继承关系的验证办法；本部署运行时的继承链仍缺实际打印记录。
+异步调度还会把调度器换成子类 `AsyncScheduler`：排步主体继续复用父类 `Scheduler`，候选 token 占位与结果回填则走自己的记账方法。因此要看栈里的具体方法名判断第 2、6 站做到了哪一步，不能只凭类名认站。页末[源码位置](#源码位置)列出已核方法及继承关系的验证办法；本部署运行时的继承链仍缺实际打印记录。
 
 ## vllm-ascend 从六个口子接进 vLLM
 
 vLLM 是主程序，vllm-ascend 是装在它上面的插件，不单独起自己的进程。它的代码之所以出现在请求路径上，是因为 vLLM 在六个地方留了口子，或者被它从外面改了：
 
-1. **平台插件回答硬件问题。** vLLM 启动时发现插件，拿到 NPUPlatform，此后用它决定昇腾上怎么执行，见[平台注册](platform-plugin-registration.md)。
-2. **worker 类接管执行。** 平台选择 NPUWorker，它创建 NPUModelRunner；后者继承上游 GPUModelRunner，重写请求路径上的主要方法。
-3. **注意力后端选择实现。** 通用路径按 attention 类型向平台查表选后端；GLM 稀疏 MLA 不查这张表，由层自身返回 `AscendIndexerKPoolMLABackend`。只有它的实现类继承自 SFA（`sfa_v1.py` 里的稀疏注意力实现），详见[后端家族](attention-backend-family.md)与[稀疏注意力](sparse-attention.md)。
-4. **custom op 替换整层。** 标为 custom op 的层允许硬件插件换实现；worker 初始化时把 MoE 与 KDA 换成昇腾版本。KDA 用固定大小状态保存历史，见[线性注意力](linear-attention.md)。
-5. **patch 改变已有入口的指向。** 每个进程加载 general plugin（通用插件）时，把部分上游函数或类换成昇腾实现；EngineCore 也会加载，所以第 2 站也受影响，见[Patch 机制](ascend-patch-system.md)。
-6. **模型注册选择 GLM 实现。** 将权重配置里的架构名映射到昇腾的模型类。具体注册名、路径和版本条件集中在页末。
+1. **平台插件回答硬件问题。** vLLM 启动时发现插件并拿到昇腾平台类 `NPUPlatform`，此后靠它查询设备能力与默认后端，见[平台注册](platform-plugin-registration.md)。
+2. **worker 类接管执行。** 平台选定 `NPUWorker`，在 `v0.30.0` 默认创建继承自上游 `GPUModelRunner`（GPU 模型执行器基类）的 `NPUModelRunner`（`main` 统一改走独立基类的 Model Runner V2），接管第 3–5 站主要方法。
+3. **注意力后端选择实现。** 通用路径按注意力类型向平台查表选后端；历史 GLM 算例的稀疏多头潜在注意力（MLA）由层内部直接返回 `AscendIndexerKPoolMLABackend`，其计算实现类继承自稀疏融合注意力 SFA（`sfa_v1.py`），详见[后端家族](attention-backend-family.md)与[稀疏注意力](sparse-attention.md)。
+4. **custom op 替换整层。** 标为自定义算子（custom op）的模块允许硬件插件换实现；`Worker` 初始化时把 MoE 与 KDA（用固定二维状态保存历史的线性注意力）换成昇腾实现，见[线性注意力](linear-attention.md)。
+5. **patch 改变已有入口的指向。** 每个进程加载通用插件（general plugin）时，把部分上游函数或类就地替换成昇腾补丁；`EngineCore` 也会加载，所以第 2 站同样受影响，见[Patch 机制](ascend-patch-system.md)。
+6. **模型注册选择 GLM 实现。** 将权重配置里的架构名映射到昇腾模型类。具体注册名、路径和版本条件集中在页末。
 
 所以「这一站属于哪个仓库」不能只看站号：第 2 站的主体是 vLLM 的调度器，却跑着 vllm-ascend 打进去的补丁；第 4 站的 GLM 模型文件在 vllm-ascend 里，它的层又继承 vLLM 的基类。按报错定位时，看的是出错那一帧的文件路径。
 
@@ -346,15 +348,15 @@ vLLM 是主程序，vllm-ascend 是装在它上面的插件，不单独起自己
 file: request-call-chain-functions
 ```
 
-**① 入口为⑦返回留下接收点。** AsyncLLM 把输入包成引擎请求，并登记**反分词器**（detokenizer，把 token 编号还原成文字的组件）和输出队列；后续结果按请求 ID 回到这里。选 DP 组的规则见[数据并行](data-parallel.md)；包成引擎请求之前，前端怎样检查、套模板、分词和定采样参数，见[API server 入口](api-server-entry.md)。
+**① 入口为⑦返回留下接收点。** 异步引擎客户端 `AsyncLLM` 把输入包成引擎请求，登记**反分词器**（detokenizer）和输出队列；后续结果按请求 ID 回到这里。选 DP 组的规则见[数据并行](data-parallel.md)；包成引擎请求之前的检查、套模板与分词见[API server 入口](api-server-entry.md)。
 
 **②的入口是等待队列，出口是本步清单。** [EngineCore](vllm-engine-core.md) 从输入队列取出请求，预处理后交给 scheduler 等候；下一圈调度决定本步工作并申请块号。running、waiting 与抢占的判断见[多条请求的调度图](concurrent-requests.md#第-2-站-调度一步-8192-个-token-怎样分给-13-条请求)。
 
-这里的 patch 涉及缓存分组、分配协调、KDA 状态管理，也涉及可选的负载平衡调度。本部署的 `mamba_cache_mode=none`，因此只在 align 模式调用的 `_mamba_block_aligned_split` 不执行；BalanceScheduler 的负载平衡开关也关着，直接转给原来的实现，五处补丁并非都在当前调用路径上生效。读 traceback 时，沿补丁函数继续向下找到实际执行的方法，就能判断卡在「排本步工作」还是「分配缓存」；五处替换清单与继承关系的验证方法见页末[源码位置](#源码位置)。
+历史双机算例在这里涉及缓存分组、分配协调、KDA 状态管理与负载平衡五处补丁，但并非全都进入当前执行路径。该部署设 `mamba_cache_mode=none`，只在 `align` 模式调用的 `_mamba_block_aligned_split` 不执行；`BalanceScheduler` 的开关也关着，直接转回原实现。读 traceback 时顺着补丁函数往下看实际执行的方法，就能分清卡在「排本步工作」还是「分配缓存」；五处替换清单见页末[源码位置](#源码位置)。
 
-**③ 是清单变成张量的边界。** 调度清单经广播队列交给每张卡的 [worker](npu-worker-lifecycle.md)。[model runner](npu-model-runner.md) 先同步**持久批次**（`input_batch`，跨步保存请求、块号和进度的表），本步有 token 才准备输入与注意力元数据。位置与槽位的逐行算法见[准备输入](prepare-inputs-flow.md)，图模式的判断见下一张分支图。
+**③ 是清单变成张量的边界。** 调度清单经广播队列交给每张卡的 [worker](npu-worker-lifecycle.md)，由 `NPUWorker.execute_model` 完成监控计步与流水线收发检查后转交给 [model runner](npu-model-runner.md)。Runner 先同步**持久批次**（`input_batch`，跨步保存请求、块号和进度的表），本步有 token 才准备输入与注意力元数据。位置与槽位算法见[准备输入](prepare-inputs-flow.md)。
 
-**④ 把结果暂存在 worker，⑤再消费它。** 前向上下文保存本步宽度和 MoE 通信方式，供模型各层读取。主干的 attention 按层型进入 KDA 或稀疏 MLA，随后前馈进入稠密 MLP 或 MoE；MoE 经 prepare / finalize 派发和收回 token。前向结束后，词表分数留在 ExecuteModelState，等第二次 RPC 取用；MoE 的版本文件差异见页末。
+**④ 把结果暂存在 worker，⑤再消费它。** 前向上下文保存本步宽度和 MoE 通信方式，供模型各层读取。主干注意力按层型进入 KDA 或稀疏 MLA，前馈层进入稠密多层感知机（MLP）或 MoE；MoE 经 prepare / finalize 派发和收回 token。前向结束后，词表分数留在 `ExecuteModelState`，等第二次调用取用。
 
 **⑤交回确定的 token，并为下一步留下候选。** 采样器执行普通采样或验证候选，整理实际产出后，草稿器再生成下一步候选。GLM 草拟固定走 eager（逐算子即时执行，不录制静态图），具体迭代见[一条请求](one-request.md)第 5 站。ModelRunnerOutput 经第 0 号 worker 的响应队列交回 EngineCore；异步调度还要等待 NPU 结果拷回 CPU。
 
@@ -364,7 +366,7 @@ file: request-call-chain-functions
 
 ## 同一请求在预填充和投机验证中怎样分流
 
-上面是每一步共用的调用主干。同一条请求在第 1 步（prefill，把提示词一次算完）和第 2 步（首个 decode 步，带投机候选一起验证）走过同一串入口函数，却在三个岔口拐向不同分支（跨机双节点的算例数字见[一条请求](one-request.md)的第 2–6 站与「第二圈」）：
+上面是每一步共用的调用主干。同一条请求在第 1 步（prefill，把提示词一次算完）和第 2 步（首个 decode 步，带投机候选一起验证）走过同一串入口函数，却在三个岔口拐向不同分支。双机算例的具体形状与数字见[一条请求](one-request.md)的第 2–6 站与「第二圈」：
 
 ```wiki-diagram
 file: request-call-chain-branches
@@ -374,7 +376,7 @@ file: request-call-chain-branches
 
 第 2 步的 3 个候选从哪来？异步调度开着时，候选 token 留在 worker 进程里，下一步直接取用，不经 EngineCore 转手；只有异步调度关掉时，EngineCore 才在每步末尾把它们取回来交给调度器。
 
-**node1 每一步在做什么。** R1 在 DP0 上，node1 的调度器一直是空的。`DPEngineCoreProc.run_busy_loop` 发现本圈无可跑请求、但另一组仍在忙时，便走空批次陪跑路径：`execute_dummy_batch` → `MultiprocExecutor.execute_dummy_batch` → `NPUWorker.execute_dummy_batch` → `NPUModelRunner._dummy_run`。空批次经 `_sync_metadata_across_dp` 与 node0 对齐宽度和图模式，再完整跑 45 层并陪跑草稿层，凑齐 node0 MoE 通信所需的 16 张卡。排查时在 node1 worker 栈里看到 `_dummy_run` 属于正常陪跑，不代表 node1 收到了请求。
+**node1 每一步在做什么。** `R1` 落在 `DP0` 上，`node1` 的调度器一直是空的。当 `DPEngineCoreProc.run_busy_loop` 发现本圈无可跑请求、但对侧组仍在忙时，便走空批次陪跑链：`execute_dummy_batch` → `MultiprocExecutor.execute_dummy_batch` → `NPUWorker.execute_dummy_batch` → `NPUModelRunner._dummy_run`。空批次先经 `_sync_metadata_across_dp` 与 `node0` 对齐宽度和图模式，再完整跑完 45 层主干与草稿层，凑齐 MoE 通信所需的 16 张卡。在 `node1` 的 `Worker` 栈里看到 `_dummy_run` 属于正常陪跑，不代表 `node1` 收到了真实请求。
 
 ## 离线脚本能先提交几组请求，再一起取结果吗？
 
@@ -412,7 +414,7 @@ $$\text{提交请求总数} = 3 + 2 = 5\text{ 条}, \qquad \text{完整返回结
 
 ## 出问题时，判断它停在哪一站
 
-服务出问题时，按三步定位。**先认进程**：凭日志前缀区分 API server、`EngineCore` 还是某张卡的 `Worker`。**再认执行站**：凭最内层 traceback 帧落到第 1 至第 7 站的具体函数。**最后取首错上下文**：顺着异常回传方向找回最早出错或未到齐的那个进程日志，避开前端转报的 `EngineDeadError` 或其余卡的连带超时（运行期 HCCL 双超时与算子下发队列调优见[昇腾算子下发流水与运行时调优](ascend-runtime-and-tuning.md#hccl-关键运行期调优aiv-直驱-roce链路-qos-与双超时机制)）。下面这张地标图把「异常跨进程回传」「四个进程泳道的日志前缀」「三层超时作用域」以及 `v0.30.0`（默认 MRV1）与 `main`（唯一 MRV2）在第 3–5 站的文件入口收在同一画布上：
+服务出问题时，按三步定位。**先认进程**：凭日志前缀区分 API server、`EngineCore` 还是某张卡的 `Worker`（含其通信进程编号 `rank`）。**再认执行站**：凭最内层 traceback 帧落到第 1 至第 7 站的具体函数。**最后取首错上下文**：顺着异常回传方向找回最早出错或未到齐的那个进程日志，避开前端转报的 `EngineDeadError` 或其余卡的连带超时（HCCL 双超时与下发调优见[昇腾算子下发流水与运行时调优](ascend-runtime-and-tuning.md#hccl-关键运行期调优aiv-直驱-roce链路-qos-与双超时机制)）。下面这张地标图把异常回传、日志前缀、三层超时作用域以及 `v0.30.0`（默认 MRV1）与 `main`（唯一 MRV2）的第 3–5 站入口收在同一画布上：
 
 ```wiki-diagram
 file: request-call-chain-fig-log-landmarks
@@ -420,16 +422,16 @@ file: request-call-chain-fig-log-landmarks
 
 先沿异常回传方向找回真正先报错的原始进程日志（不要停在前端转报的 `EngineDeadError`），再对照进程与站点的对应关系缩小范围。日志前缀格式为 `(名字 pid=进程号)`；worker 名字依次带 DP、TP、EP 编号，例如 node1 本机编号 3 的卡是 `Worker_DP1_TP3_EP11`。进程把范围缩到几站，最内层 traceback 再把范围缩到具体函数。
 
-**第二步看报错链。** Python 打印的调用链从外往里排，最内层的栈帧指出异常在哪里被发现或抛出。先用它定位站点，再结合原始日志找原因；跨进程转报和异步设备错误还要追到更早的执行记录。按最里层那一帧的文件路径判断：
+**第二步看报错链。** Python 打印的调用链从外往里排，最内层的栈帧指出异常在哪里被发现或抛出。先用它定位站点，再结合原始日志找原因；跨进程转报和异步设备错误还要追到更早的执行记录。按最里层那一帧的文件与方法名判断（注意 `patch/platform/` 目录里既有第 2 站调度/缓存补丁，也有 `patch_use_v2_model_runner.py` 这类启动期配置校验，不能仅凭目录名一刀切归入第 2 站）：
 
 | 最里层在哪 | 是哪一站 | 先看什么 |
 |---|---|---|
 | `vllm/entrypoints/` | 1 或 7 | 请求参数、聊天模板、分词 |
-| `vllm/v1/core/sched/scheduler.py` 的 `schedule`、`vllm/v1/core/kv_cache_manager.py`、`block_pool.py`、`async_scheduler.py` 的 `_update_after_schedule`，或 `vllm_ascend/patch/platform/` 下的文件 | 2 | 预算、块够不够；patch 目录下的帧仍是第 2 站，只是那一段被换过 |
+| `scheduler.py` 的 `schedule`、`kv_cache_manager.py`、`block_pool.py`、`async_scheduler.py` 的 `_update_after_schedule`，或 `patch_balance_schedule.py` / `patch_kv_cache_coordinator.py` / `patch_mamba_manager.py` 的调度与块分配方法 | 2 | 预算、块够不够；看具体方法属于排步还是缓存协调（同目录 `patch_use_v2_model_runner.py` 属启动配置校验） |
 | `scheduler.py` 的 `update_from_output`，或 `async_scheduler.py` 的 `_update_request_with_output` | 6 | 追加、回退、停止条件 |
-| `vllm_ascend/worker/model_runner_v1.py` 的 `_update_states`、`_prepare_inputs` | 3 | 请求和批次的对应关系、块号、位置越界 |
-| `vllm_ascend/attention/`、`vllm_ascend/ops/`、`torch_npu` 或 aclnn 的调用 | 4 | 形状、数据类型、算子支持范围 |
-| `vllm_ascend/sample/`、`vllm_ascend/spec_decode/` | 5 | 采样参数、候选的接受与回退 |
+| `worker/worker.py` 的 `execute_model` 转交，及 MRV1 `model_runner_v1.py`（`_update_states`、`_prepare_inputs`）或 MRV2 `worker/v2/model_runner.py`（`_prepare_inputs`、`_update_states_after_model_execute`） | 3 | 请求和批次的对应关系、块号、位置越界 |
+| `vllm_ascend/attention/`、`vllm_ascend/ops/`、`torch_npu` 或 CANN 单算子库（`aclnn`）调用 | 4 | 形状、数据类型、算子支持范围 |
+| MRV1 `vllm_ascend/sample/`、`spec_decode/`，或 MRV2 `worker/v2/sample/`、`worker/v2/spec_decode/` | 5 | 采样参数、候选的接受与回退 |
 | `vllm/v1/engine/output_processor.py`、`detokenizer.py` | 7 | 停止条件、特殊 token |
 
 反过来不成立：栈里出现 `vllm/` 的文件不代表问题在上游，因为 vllm-ascend 的类继承上游的类，也可能把上游的函数换掉了。
@@ -438,13 +440,13 @@ file: request-call-chain-fig-log-landmarks
 
 **卡住不动怎么判断。** `execute_model` 与 `sample_tokens` 两次 RPC 各自按执行等待预算独立计时；超时只说明 worker 没在限时内回话。先查同一步各卡最后完成了什么：若仍在计算，继续查前向耗时；若部分卡已进入集合通信，另一些还未到达，就沿未到达的卡往前查。通信要组内成员到齐才结束（如双机算例中机内 TP 是 8 张，跨机 MoE 是全部 16 张）。一张卡故障会让其余卡一起等，因此要将所有 worker 的日志按时间对齐，跨节点部署还须核对机器时钟；缺少某张卡的记录时先补齐，不能把最后报超时的卡当根因。三层超时的计时作用域见页末（历史双机 `3000` 秒等环境变量配方见[双机部署怎么开](glm-5-3-flash-two-node.md#怎么开)）。
 
-**图模式下怎样定位算子。** 先看 plog（CANN 的运行日志）；若要用同步调试，让每个算子提交后立刻等待完成，就须先关闭 ACL Graph（昇腾静态计算图录制与回放模式），此时第 4 站改走 eager。开关和日志目录见页末。
+**图模式下怎样定位算子。** 先看 CANN 运行日志（plog）；若要打开算子同步下发逐个定位报错算子，应先关闭静态图录制回放（ACL Graph）让第 4 站改走 eager。历史 `db701c1f` 镜像在启动期显式拒绝两者同开，`v0.30.0` 与 `main` 虽移除了该平台报错检查，仍不建议把同步调试直接叠加在图回放上（演进详见[ACL Graph 版本差异](acl-graph.md#版本差异)）。
 
 ## 常见误解
 
 - **「一次 HTTP 请求对应一次模型执行」**——一条请求要走几十上百步，每步都是一次完整的执行；反过来，一步里的一次执行同时服务着这一步排进来的所有请求。
 - **「worker 那一站在跑模型」**——`NPUWorker.execute_model` 本身只做几件杂事就转交给 `NPUModelRunner`。这套部署没开流水线并行，它连卡间收发中间结果都不用做。
-- **「第 3 站开始就全是 vllm-ascend 的代码」**——`NPUModelRunner` 继承 vLLM 的 `GPUModelRunner`，没被重写的方法仍然执行上游的代码；反过来第 2 站虽然是上游的调度器，跑的却是被 patch 换过的类。
+- **「第 3 站开始就全是 vllm-ascend 的代码」**——MRV1 的 `NPUModelRunner` 继承上游 `GPUModelRunner`（MRV2 也复用上游组件），未重写的方法仍跑上游代码；反过来第 2 站虽是上游调度器，却可能跑着被补丁替换过的方法。
 - **「前端报出来的那一句就是根因」**——跨进程的错会被重新抛出一次，前端和 EngineCore 看到的往往是转达，根因在更靠里那个进程的日志里。
 - **「node1 没接到请求就是空闲的」**——它每一步都在陪跑一次完整的前向，MoE 的通信要 16 张卡凑齐。
 
@@ -502,7 +504,7 @@ Worker 的截止时间在发起 `collective_rpc` 时由单调时钟计算，读�
 - worker 的 `WorkerProc hit an exception.` 是原始异常；EngineCore 会转报 `Worker failed with error '...'`。进程死亡则是 `Worker proc ... died unexpectedly, shutting down executor.` [C40]。
 - EngineCore 先以 `Dumping input data for V1 LLM engine` 开头 dump 本步清单（`vllm@0fc695fc:vllm/logging_utils/dump_input.py#L56-L81`），再报 `EngineCore encountered a fatal error.`；前端的 `EngineDeadError` 用于指路。
 - RPC 等待由上表的定义默认、平台改写和显式配置共同决定；本 GLM 配方为 3000 秒。超时报 `RPC call to {method} timed out.`，例如 `RPC call to execute_model timed out.` [C12]。
-- `ASCEND_LAUNCH_BLOCKING=1` 让每个算子提交后同步等待，与 ACL Graph 互斥；同时打开会在启动时报错并提示看 plog [C42]。plog 默认目录是 `$HOME/ascend/log/debug`；使用同步调试前关闭图模式，第 4 站改走 eager。
+- `ASCEND_LAUNCH_BLOCKING=1` 让每个算子提交后同步等待。历史 `db701c1f` 镜像在平台配置检查阶段显式拒绝它与 ACL Graph 同开并提示看 plog [C42]；`v0.30.0` 与 `main` 已移除该显式报错检查（详见[ACL Graph 版本差异](acl-graph.md#版本差异)）。plog 默认目录是 `$HOME/ascend/log/debug`；做同步定位时仍应关闭图模式让第 4 站改走 eager。
 
 待核：生成内部仅收第 0 号回复的路径中，非 0 号 worker 抛异常时，EngineCore 收到超时还是转达的异常，尚缺本基线的实证。
 
@@ -525,10 +527,10 @@ Worker 超时变量为空或不是整数时，int 转换会报 ValueError。旧�
 
 | 核对项 | `v0.23.0 (2c59ff10)` / `vllm@0fc695fc` | `v0.26.0rc (2ed6cbba)` / `vllm@568afb3a` | `v0.30.0 (c09d3e20)` / `vllm@ced6857a` | `main (8d6180e2)` / `vllm@ba15685a` |
 |---|---|---|---|---|
-| 第 3–5 站执行器（MRV1 vs MRV2） | 仅 MRV1（`worker/model_runner_v1.py`） | 仅 MRV1（`worker/model_runner_v1.py`） | **MRV1 默认**，`VLLM_USE_V2_MODEL_RUNNER=1` 可选切 `worker/v2/model_runner.py` | **MRV2 唯一路径**：`model_runner_v1.py` 移除，`platform.py` 强制 V2 补丁，见 [Model Runner V2](model-runner-v2.md) |
+| 第 3–5 站执行器（MRV1 vs MRV2） | 有效执行路径为 MRV1（`worker/model_runner_v1.py`） | 有效执行路径为 MRV1（`worker/model_runner_v1.py`） | **MRV1 默认**，`VLLM_USE_V2_MODEL_RUNNER=1` 可选切 `worker/v2/model_runner.py` | **MRV2 唯一路径**：`model_runner_v1.py` 移除，`platform.py` 强制 V2 补丁，见 [Model Runner V2](model-runner-v2.md) |
 | 上游普通文本 `step` | 调度、执行；无直接结果时采样；处理取消后更新 | 保留次序，调度增加 prefill 节流输入 | 同 `v0.26.0rc`；HTTP SSE 辅助移至 `entrypoints/serve/utils` | 同 `v0.30.0`（`core.py#L709-L760`） |
 | GLM 模型与 MTP 入口 | 维护分支 `2c59ff10` 无同名模型；专用镜像 `db701c1f` 为单文件 `models/glm5_next.py` + 旧 proposer + `fused_moe_0_23_0.py` | `2ed6cbba` 无同名 GLM 模型链 | `models/glm5next/` 分模块目录；`spec_decode/__init__.py` 按白名单分派 `AscendMultiKVCacheGroupMTPProposer` | `models/glm5next/` 延续；旧 `spec_decode/` 退役，投机栈迁入 `worker/v2/spec_decode/` |
-| 离线队列与 `level=0` 暂停 | `enqueue`/`enqueue_chat`/`wait_for_completion`；默认多进程（`VLLM_ENABLE_V1_MULTIPROCESSING=1`）；`level=0` 仅停调度 | `wake_up` 额外检查执行器内存已完全唤醒；UniProc 取出 `AsyncModelRunnerOutput` | 完成暂停时另同步设备；MP 将剩余负 timeout 钳为 0；新增内部 EC 输出聚合 | 延续 `v0.30.0` 离线与公开 RPC 契约（`llm.py#L490-L618`、`envs.py#L1506-L1507`） |
+| 离线队列与 `level=0` 暂停 | `enqueue`/`enqueue_chat`/`wait_for_completion`；默认多进程（`VLLM_ENABLE_V1_MULTIPROCESSING=1`）；`level=0` 仅停调度 | `wake_up` 额外检查执行器内存已完全唤醒；UniProc 取出 `AsyncModelRunnerOutput` | 完成暂停时另同步设备；MP 将剩余负 timeout 钳为 0；新增内部 EC 输出聚合 | 延续 `v0.30.0` 离线与公开 RPC 契约（`llm.py#L490-L618, #L725-L793`、`envs.py#L1505-L1508`、`core.py#L1071-L1111`） |
 | `VLLM_EXECUTE_MODEL_TIMEOUT_SECONDS` | 上游默认 300 s；`2c59ff10` 与 `db701c1f` 将 `<1836` 改写为 3000 | 上游默认 300 s；`2ed6cbba` 无平台小值改写 | 上游默认 300 s；`c09d3e20` 平台将 `<1836` 改写为 3000 | 上游默认 300 s；`8d6180e2` 平台延续将 `<1836` 改写为 3000 |
 | HCCL 两个超时 | 由安装的 CANN 版本与硬件/展开模式决定（本页 A2 数值限 CANN 9.1.X 文档） | 同左，须独立核运行时 | 同左，须独立核运行时 | 同左，须独立核运行时 |
 
@@ -542,9 +544,9 @@ Worker 超时变量为空或不是整数时，int 转换会报 ValueError。旧�
 
 来源 89–90 对照旧两版的普通 step（包括取消处理），91–93 支持 main 的 GLM 注册、MTP 分派和草稿白名单。发布分支缺少本文同名 GLM 模型的结论，限定于固定 2c59ff10 / 2ed6cbba 的 models 目录树及文本检索，不扩张为所有外部插件都不能支持该模型。
 
-离线队列的官方入口见来源 94；95–97 对应提交、对话模板入口、逐条加入时的异常处理，以及等待全部、仅收最终结果、按编号排序。98–102 与原来源 7 对应默认多进程、立即发送及后台循环和进程内直接 step，103–105 对应暂停与唤醒。106–116、117–128、129–140 依次对照 v0.26 rc、v0.30.0rc2 与固定 main 的相同调用入口和实际消费者；128、140 是新版完成暂停时的设备同步。LLM.enqueue 注释中“不开始处理”的一句话须结合客户端模式阅读，默认后台模式的结论来自实际发送与忙循环，不能只引用这句注释。
+离线队列的官方入口见来源 94；95–97 对应提交、对话模板入口、逐条加入时的异常处理，以及等待全部、仅收最终结果、按编号排序。98–102 与原来源 7 对应默认多进程、立即发送及后台循环和进程内直接 step，103–105 对应暂停与唤醒。106–116、117–128、129–140 依次对照 `v0.26.0rc`、`v0.30.0 (ced6857a)` 与历史归档上游快照 `84030bbe` 的相同调用入口；当前 `main (ba15685a)` 的入口、默认多进程与 `level=0` 休眠见页末新增锚点（`llm.py#L490-L618, #L725-L793`、`envs.py#L1505-L1508`、`core.py#L1071-L1111`）。128、140 是新版完成暂停时的设备同步。`LLM.enqueue` 注释中“不开始处理”的一句话须结合客户端模式阅读，默认后台模式的结论来自实际发送与忙循环，不能只引用这句注释。
 
-公开 RPC：141–144 是四版 Python 签名与用途；145–148 将入口追到当前 EngineCore/执行器，149–152 是四版 UniProc，153–156 是四版 MP 的默认结果收集与截止时间。157–161 区分模型回调、Worker 包装器和方法分派；162–163 接到固定 GLM 的实际 get_model。原来源 13 与新增 164–166 对照 Worker 异常及输出处理边界。这里的两项 A/B 是控制返回示意，没有在 NPU 上执行回调。
+公开 RPC：141–144 是 `0fc695fc / 568afb3a / ced6857a` 与归档 `84030bbe` 的 Python 签名与用途（当前 `ba15685a` 见 `llm.py#L490-L618`）；145–148 将入口追到当前 EngineCore/执行器，149–152 是对应 UniProc，153–156 是对应 MP 的默认结果收集与截止时间。157–161 区分模型回调、Worker 包装器和方法分派；162–163 接到固定 GLM 的实际 `get_model`。原来源 13 与新增 164–166 对照 Worker 异常及输出处理边界，`c09d3e20` 执行转交与 V2 配置校验补丁分别见 `worker.py#L774-L845` 与 `patch_use_v2_model_runner.py#L18-L63`。这里的两项 A/B 是控制返回示意，没有在 NPU 上执行回调。
 
 **读源码的顺序。** 先确认版本，GLM 的文件名和类名变化见上表；模型文件可能仍写上游类名，运行时对象已被替换，搜索时要追到注册入口。
 

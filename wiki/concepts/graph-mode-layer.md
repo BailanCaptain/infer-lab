@@ -3,8 +3,7 @@ id: graph-mode-layer
 title: graph mode：录一次执行次序，之后整串回放
 type: feature
 summary: >-
-  从 Host 逐个提交任务讲起，说明 graph mode 录的是执行次序而不是结果；以 Qwen3-8B 默认分段/整图捕获与等宽投机解码
-  FULL_DECODE_ONLY 7 档尺寸对照，讲清编译改写、捕获、五条回放判据与缓冲原地更新。
+  从主机 CPU 逐算子提交任务讲起，说明图模式（graph mode）录下的是执行次序与地址而非计算结果；以 Qwen3-8B 分段/整图预设与等宽投机解码 7 档捕获宽度对照，拆解编译改写、图捕获、五条回放判据与持久缓冲原地刷新。
 legacyAnchors:
   复杂异构实战对照glm-双机的-7-张图五条判据与边界: 投机解码怎样选图、对齐并刷新缓冲
   官方双机上录了哪-7-张图: 固定查询长度下的 7 档捕获宽度
@@ -148,6 +147,16 @@ sources:
   - 'vllm@ced6857a:vllm/config/compilation.py#L1147-L1190'
   - 'vllm@ba15685a:vllm/config/compilation.py#L1317-L1360'
   - 'vllm@ba15685a:vllm/config/vllm.py#L2540-L2580'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/spec_decode/llm_base_proposer.py#L240-L260'
+  - 'vllm-ascend@8d6180e2:vllm_ascend/worker/v2/spec_decode/__init__.py#L29-L43'
+  - >-
+    vllm-ascend@8d6180e2:vllm_ascend/worker/v2/spec_decode/target_dependent_ar/speculator.py#L197-L210
+  - 'vllm@ced6857a:vllm/config/compilation.py#L770-L786'
+  - 'vllm@ced6857a:vllm/config/vllm.py#L2213-L2367'
+  - 'vllm@ba15685a:vllm/config/vllm.py#L2776-L2827'
+  - 'vllm-ascend@8d6180e2:vllm_ascend/platform.py#L1448-L1476'
+  - 'vllm-ascend@8d6180e2:vllm_ascend/platform.py#L1955-L1988'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/compilation/acl_graph.py#L156-L244'
 verified:
   - releases/v0.23.0
   - releases/v0.26.0rc
@@ -191,15 +200,15 @@ decode 是在已有历史上继续生成的阶段，每轮只处理少量新位�
 file: graph-mode-record-replay
 ```
 
-所以办法很直接：首次在启动期按固定尺寸跑一遍，把这一串任务的次序记下来（叫**捕获**），之后形状相同的每一轮只提交一次，让设备照记录重跑（叫**回放**）。记下来的那一串就是一张**图**。
+所以办法很直接：启动期先按固定尺寸空跑一遍，把这一串任务的次序与地址记下来（叫**捕获**）；之后运行期满足条件的一轮只提交一次，让设备照记录重跑（叫**回放**）。记下来的那一串就是一张**图**。
 
-不过，回放并不是「形状一样就自动触发」，还要跨过两道检查。先由配置与上游分派器判断当前批次符合哪一档图路径，再由外层包装器核对本轮运行模式与批次描述符。若模式为 `NONE` 或与包装器自身模式不符，就直接透传调用原函数；模式相符时才按批次描述查找已录好的图条目，找不到才进入启动期捕获。上面说的「一次提交」只覆盖已捕获的范围，范围之外的计算仍各自执行。
+不过，回放绝不是「本轮总 token 数一样就自动触发」，还要跨过两道检查。先由配置与上游分派器定下本轮运行模式与批次描述符（记录补齐 token 数、请求数、是否整齐 decode 及低秩适配器 LoRA 状态等），再交给图包装器核对：若模式为 `NONE`（不启用图）或与该包装器负责的模式不符，就直接透传调用原函数；模式匹配时才按完整描述符查找图条目，仅在启动期合法捕获窗口内才会录制新条目。上面说的「一次提交」也只覆盖被该包装器包住的范围（整图包住整段模型，分段图只包住切分后的各个非注意力子段）。
 
 ## 录下来的是执行次序，不是结果
 
 初学这一层最容易看反的一点是：图里存的不是算出来的数，而是「先做什么、后做什么、各自读写哪块地址」。所以回放时结果照样会变——本轮的输入写进那几块固定地址，设备按原次序重算一遍，得到的是本轮的结果。
 
-一张图也不对应一条请求。一条请求要走很多轮，一轮里又同时服务很多条请求；图对应的是**某一种形状的一轮**，和请求边界没有关系。
+一张图也不对应一条请求。一条请求要走很多轮，一轮里又同时服务很多条请求；图对应的是**某一组模式与批次描述符匹配的一轮**，和单条请求边界没有关系。
 
 真正落到执行上的是三个不同动作，它们常被一起叫作「图」，但处理的对象不同：
 
@@ -218,24 +227,24 @@ decode（每轮往后续写的阶段）的形状高度重复，录一次能用�
 代价有四笔，都不出现在「省了多少提交」这一侧：
 
 - **启动时间**：每个要录的尺寸都得在启动期真跑一遍空批次，尺寸越多、这一段越久。
-- **显存**：录好的图要占一块设备内存，由 KV cache 预算外预留的余量支付，具体占多少要看启动日志。
+- **显存**：录好的图要占一块设备显存，自动预算路径下由键值缓存（[KV cache](kv-cache.md)）预算外的 `1 − u` 余量支付，具体占多少看启动日志。
 - **形状要补齐**：只录了有限几个尺寸，真实批次要往上垫到最近的一档，垫出来的位置空跑一遍。
 - **约束**：图绑定固定地址，本轮数据必须写进同一批地址；做不到就用不了图。
 
-反过来也不能把 eager 说成「万能」：它同样受设备、算子实现和形状支持范围限制，只是不额外要求「和录制时一致」。至于两种方式各自多快，只能实测；本库没有 NPU 实测数据，本页不给任何加速比。
+反过来也不能把 eager 说成「万能」：它同样受设备、算子实现和形状支持范围限制，只是不额外要求「和录制时一致」。至于两种方式各自多快，只能同环境实测（`Qwen3-8B` 在 910B3 上的真机图显存与启动耗时见 [Ascend 910B3 实测基线](../sources/ascend-910b3-measured-baseline.md)；后文历史 GLM 双机配方尚无实机对比日志，本页不给该配方的加速比）。
 
 ## 录多少：NONE、PIECEWISE、FULL 和两个组合档
 
 按「一趟前向录多少」分成三档：
 
 - **NONE**：这条路径上不录也不放，全程逐个提交，也就是 eager。
-- **PIECEWISE**（分段）：把一趟前向切成若干段，各段分别录；切口之外的运算每轮照常逐个提交。切在哪里由一份「切分算子」清单决定，上游默认把清单设成各类 attention 算子，昇腾在这一档上再补进 MLA 和稀疏 attention 两个入口——所以默认切口确实落在注意力处，但这是配置决定的，不是「注意力天生不能进图」。
-- **FULL**（整趟）：整个目标范围录成一张图，要求范围内每一步都满足捕获约束。昇腾选了 FULL 时会把切分清单清空，不再分段。
+- **PIECEWISE**（分段）：把一趟前向按「切分算子」清单切成若干子段分别录，切口处的算子每轮照常逐个提交。上游默认清单包含常规注意力、Mamba 递推与短卷积等状态算子，昇腾在此基础上又补进多头潜在注意力（MLA）和稀疏注意力入口——默认切口确实落在注意力与状态层处，但这是配置清单决定的，不是「注意力天生不能进图」。
+- **FULL**（整趟）：整个目标范围录成一张图，要求范围内每一步都满足捕获约束。昇腾选了纯整图档位时会把切分清单清空，不再分段。
 
-这里需要区分**捕获范围**与**编译结构**。FX 图是 `torch.compile` 用来表示计算操作及依赖的程序结构。上游有一条使用默认切分清单的编译路径，内部保留分段的 FX 图，再在它外层捕获整图——因此「整图回放」本身不意味着所有实现都把内部程序表示展平。昇腾平台按档位走两条路线：
+这里需要区分**捕获范围**与**编译结构**。函数级计算图（FX 图）是 `torch.compile` 表示算子及依赖关系的中间结构。昇腾平台按档位走两条编译与捕获路线：
 
-- **分段分支（`PIECEWISE` / `FULL_AND_PIECEWISE`）**：按 `unified_attention_with_output`、`mla_forward` 与 `dsa_forward` 切开 FX 图（均为 `vllm::` 命名空间）。同时关闭 `npugraph_ex`，改走本地 `fusion_pass_compile`。
-- **纯整图分支（`FULL` / `FULL_DECODE_ONLY`）**：主动清空 `splitting_ops = []`，交由 `AscendCompiler` 再查 `enable_npugraph_ex`——默认 `True` 进入 `npugraph_ex_compile`，显式设为 `False` 时仍把整段 FX 图交给本地 `fusion_pass_compile`，随后统一由 `ACLGraphWrapper` 整趟捕获。
+- **分段分支（`PIECEWISE` / `FULL_AND_PIECEWISE`）**：调用上游切分配置并追加 `vllm::mla_forward`、`vllm::dsa_forward` 等（如 `unified_attention_with_output`、`mla_forward`、`dsa_forward` 三类典型注意力切点），把 FX 图切成多段。同时主动关闭扩展图编译器 `npugraph_ex`、静态核与超核，改走本地融合 pass 编译（`fusion_pass_compile`），每段子图各包一层 `ACLGraphWrapper`。
+- **纯整图分支（`FULL` / `FULL_DECODE_ONLY`）**：主动清空 `splitting_ops = []`。编译后端 `AscendCompiler` 再检查 `enable_npugraph_ex`：默认 `True` 时送入 `npugraph_ex_compile` 做整图融合，显式设 `False` 时仍交本地 `fusion_pass_compile`；最终在整段模型外包一层 `ACLGraphWrapper` 整趟捕获。
 
 下面这张对照图把编译期 FX 切分（`splitting_ops`）与运行期五档分派拆开放在一起——特别区分 `FULL`（后端支持时混合批也整图回放）与 `FULL_DECODE_ONLY`（仅此档在混入 prefill 时退回 eager）：
 
@@ -243,11 +252,11 @@ decode（每轮往后续写的阶段）的形状高度重复，录一次能用�
 file: graph-mode-layer-fig-fx-split
 ```
 
-还有两个组合档：`FULL_DECODE_ONLY` 表示整齐的 decode 轮用 `FULL`、其余轮用 `NONE`；`FULL_AND_PIECEWISE` 表示整齐的 decode 轮用 `FULL`、混合轮用 `PIECEWISE`。后者是常规默认优化档 O2 在平台和后端兼容检查前的预设。把 decode 单独拎出来，是因为它的形状更容易反复命中；其他批次能否捕获，要看所选档位与后端能力。
+还有两个组合档：`FULL_DECODE_ONLY` 表示整齐 decode 轮用 `FULL`、其余轮用 `NONE`；`FULL_AND_PIECEWISE` 表示整齐 decode 轮用 `FULL`、混合轮用 `PIECEWISE`。后者是默认优化档 `O2` 在进入平台与注意力后端兼容降级前的初始预设。
 
 ## 包装器内部：透传、回放还是现录
 
-上游分派器定下本轮模式和描述符（`BatchDescriptor`，记录本轮补齐后的 token 数、请求数及是否纯 decode 的键）后，才轮到真正管捕获和回放的包装层——昇腾上的实现叫 [ACL Graph](acl-graph.md)。它包在整个模型外面，每一轮只做三件事，自己不判断这一轮该不该用图。下图展示常规录放主路径；`v0.30.0` 与 `main` 在 ENPU（昇腾面向新一代执行栈的特定设备后端分支）、草稿合图和可更新图上的同步与更新顺序例外见[版本差异](#版本差异)。
+单卡模型运行器（Runner）与上游分派器定下本轮运行模式和批次描述符（`BatchDescriptor`）后，才轮到管捕获和回放的包装层——昇腾上的实现叫 [ACL Graph](acl-graph.md)（`ACLGraphWrapper`）。整图路径将它包在整个模型外面，分段路径则包在切分后的各个子图外面；它自己不判断这一轮该不该用图，只按收到的模式和描述符做三件事（ENPU 新执行栈、草稿合图与可更新图的顺序例外见[版本差异](#版本差异)）：
 
 ```wiki-diagram
 file: graph-mode-wrapper-flow
@@ -269,10 +278,10 @@ Runner 里有一条「在侧流上刷新整图注意力参数」的通用路径�
 
 启动的最后一段专门干这件事：先跑几遍空批次热身——热身的尺寸来自显式指定要编译的尺寸，再加上那些没有被任何捕获尺寸覆盖到的编译区间端点——然后把要录的尺寸从大到小逐个跑一遍并录下来。**等第一条请求进来时，图早就录完了。**
 
-以 `v0.30.0` 标准稠密模型 **`Qwen3-8B`**（36 层 GQA，不开投机解码，单请求 decode 步宽 $q = 1$）在默认优化档 `O2` 下启动为例：
+以 `v0.30.0` 标准稠密模型 **`Qwen3-8B`**（36 层分组查询注意力 GQA，未开投机解码与序列并行，单请求 decode 步宽 $q = 1$）在默认优化档 `O2` 下启动为例：
 
-- **默认档位**：预设为 `FULL_AND_PIECEWISE`——整齐纯 decode 批整图回放（`FULL`），混入 prefill 的批次按注意力算子切段回放（`PIECEWISE`）；若显式改为 `FULL_DECODE_ONLY`，则纯 decode 走整图并开启 `npugraph_ex` 融合，混合批直接退回 eager。
-- **自动捕获尺寸**：未手动传捕获表时，Ascend 先按并发上限（如 `max_num_seqs = 256`）注入初始上限 $\min(256 \times 1,\, 512) = 256$，自动生成 `1, 2, 4` 以及 `8, 16, ..., 248, 256` 共 35 档捕获宽度，从 `256` 倒序录到 `1`。运行期来了一批 10 条纯 decode 请求（共 10 个 token），分派器会向上垫齐到 `16` 那一档回放。
+- **默认档位（优化档预设 → 平台与后端落定）**：`O2` 初始预设为 `FULL_AND_PIECEWISE`，后续仍会经过平台与注意力后端兼容调整；在该无特殊降级配置下保持 `FULL_AND_PIECEWISE`，整齐纯 decode 批整图回放（`FULL`），混入 prefill 的批次按切分算子分段回放（`PIECEWISE`）。若显式传 `FULL_DECODE_ONLY`，则纯 decode 走整图并默认开启 `npugraph_ex` 融合，混合批直接退回 eager。
+- **自动捕获尺寸**：未手动传捕获表且未触发序列并行（SP）等整除筛选时，Ascend 先按并发上限（如 `max_num_seqs = 256`）注入初始上限 $\min(256 \times 1,\, 512) = 256$。系统据此生成 `1, 2, 4` 以及 `8, 16, ..., 248, 256` 共 35 档捕获宽度，从 `256` 倒序录到 `1`；运行期若来了 10 条纯 decode 请求（共 10 个 token），分派器会向上垫齐到 `16` 那一档回放。
 
 常被当成排查第一刀的**强制 eager**，关掉的不止录图：上游一见到它，就把编译模式和图档位一起设成 `NONE`，昇腾平台再顺手关掉自己的编译后端。也就是说，编译期的改写与录图**一起**没了。若部署未单独指定要编译的尺寸，热身那一段便没有尺寸可跑，录图也随之整体跳过。
 
@@ -282,16 +291,16 @@ Runner 里有一条「在侧流上刷新整图注意力参数」的通用路径�
 
 ## 旁边的另外两条路：一条默认开着，一条默认关着
 
-**编译期优化（`npugraph_ex`）与 `torch.compile` 分段图、`ACLGraph` 构成三层分工：**
+**编译期优化（`npugraph_ex`）与 `torch.compile` 分段图、`ACL Graph` 构成三层分工：**
 
-- **最上层（上游 `torch.compile` 分段图框架）**：在 `PIECEWISE` 档按 `splitting_ops` 切开 FX 图；在昇腾 `FULL` / `FULL_DECODE_ONLY` 档主动清空 `splitting_ops`。
-- **中间层（昇腾编译后端 `AscendCompiler`）**：开启 `enable_npugraph_ex` 时走 `npugraph_ex` 做图改写与算子融合（含静态 kernel 与跳过 Triton kernel 的图缓存）。关闭时改走昇腾 `fusion_pass_compile`；`NONE` 与 `PIECEWISE` 档会主动关闭 `npugraph_ex`。
+- **最上层（上游 `torch.compile` 分段图框架）**：在要求分段编译的模式按 `splitting_ops` 切开 FX 图；在昇腾纯整图档位（`FULL` / `FULL_DECODE_ONLY`）主动清空 `splitting_ops`。
+- **中间层（昇腾编译后端 `AscendCompiler`）**：开启 `enable_npugraph_ex` 时走 `npugraph_ex` 做图改写与算子融合（含静态核与跳过 Triton 核的图缓存）；关闭时改走本地融合 pass 管理器（pass manager）`fusion_pass_compile`；`NONE` 与分段模式会主动关闭 `npugraph_ex`。
 - **最底层（[ACL Graph](acl-graph.md)，`ACLGraphWrapper`）**：把最终定型的算子序列按固定尺寸捕获成静态图，在运行期整串回放。
 
-融合改写运算组织，回放减少重复提交，两者互不替代。`npugraph_ex` 与关闭该开关后使用的 Ascend pass manager 是两条不同路径，不能假定应用完全相同的规则或默认值；具体消费者和开关范围见 [npugraph-ex](npugraph-ex.md)，实际匹配的算子及收益要由编译记录和同负载测量确认。
+融合改写运算组织，回放减少重复提交，两者互不替代。`npugraph_ex` 与本地 pass manager 是两条独立的编译改写路径，不能假定它们启用完全相同的融合规则或默认值；具体开关见 [npugraph-ex](npugraph-ex.md)，实际收益须靠编译记录和同负载测量确认。
 
-- **torchair**（昇腾面向 PyTorch 的 **GE**［Graph Engine，昇腾图引擎］编译前端）是 `npugraph_ex` 编译路径的兼容退路：包导入、选项适配、后端构建或编译调用所在的 `try` 块抛出 `ImportError` 时进入它；其他异常不会因这条 `except` 自动回退。
-- **xlite** 才是默认关着的那条：要在额外配置里单独打开；它的执行进程和模型运行器只是在昇腾原有的两个上薄薄包一层。打开后平台会把主模型的档位降到 `FULL_DECODE_ONLY`，或者干脆关掉图。
+- **torchair**（昇腾图引擎 **GE** 的 PyTorch 编译前端）是 `npugraph_ex` 路径的兼容退路：仅当包导入、选项适配、后端构建或编译调用所在的 `try` 块抛出 `ImportError` 时才回退到它；其他运行时异常不会通过这条分支自动降级。
+- **xlite**（昇腾轻量级低时延图运行时）默认关闭，需在额外配置里单独打开；打开后平台会把主模型的原生图档位降到 `FULL_DECODE_ONLY` 或关闭原生捕获。
 
 下面这张架构与标尺图把原生三层分工与旁路 Xlite 的预算判断放在一起：
 
@@ -308,22 +317,22 @@ file: graph-mode-layer-fig-xlite-stack
 | decode-only，`full_mode=false` | `max_num_batched_tokens` 与 `max_num_seqs × (1 + num_speculative_tokens)` 取小（无投机时括号为 1） | 预算内的 decode，以及装得下的小 prefill / 混合批 |
 | full，`full_mode=true` | `max_num_batched_tokens` | 预算内的 prefill、decode 和混合批 |
 
-两种模式都把上表结果**向上补齐到 TP 整数倍**作为实际预算。例如名额 32、3 个候选、`max_num_batched_tokens ≥ 128` 且 TP=8 时，decode-only 预算为 128：两 DP rank 分别有 80、120 时按 120 判定并进入（含 prefill 也不排除）；某 rank 达 160 则超预算。又如名额 9、无投机、上限 64、TP=8，先取 9 再补齐为 16，12 位置仍在预算内。它限制的是**本步位置数**，不是上下文总长，也不是跨 DP 总和。
+两种模式都把上表结果**向上补齐到张量并行（TP）整数倍**作为实际预算。例如名额 32、3 个候选、`max_num_batched_tokens ≥ 128` 且 `TP=8` 时，decode-only 预算为 128：两个数据并行进程（DP rank）分别有 80、120 时按最大值 120 判定并进入（含 prefill 也不排除）；某 rank 达 160 则超预算。又如名额 9、无投机、上限 64、`TP=8`，先取 9 再补齐为 16，12 个位置仍在预算内。它限制的是**本步位置数**，不是上下文总长，也不是跨 DP 总和。
 
 **边界与例外**：
 - `v0.28` 前 decode-only 按 attention state 排除含 prefill 的批，旧镜像不适用新规则。
 - Full 模式工作区更大；无投机 full 示例建议关 ACL 图捕获以省显存。
-- 支持按 `architectures` 注册（Llama/Qwen dense、Qwen MoE/VL、Glm4Moe、DeepseekV3/V32、GlmMoeDsa、MiniMaxM2 等），未保证 GLM-5.3-Flash 混合 KDA。
+- 支持按模型架构名 `architectures` 注册（覆盖 Llama/Qwen 稠密与 MoE/VL、Glm4Moe、DeepseekV3/V32、GlmMoeDsa、MiniMaxM2 等），未承诺覆盖 GLM-5.3-Flash 的混合 KDA 结构。
 
 ## 投机解码怎样选图、对齐并刷新缓冲
 
-进入含投机解码与跨机专家并行的混合架构时，**编译、算子融合、图捕获与运行期回放**四件事彼此独立：模型装饰器决定哪些子模块进入编译，`npugraph_ex` 或本地 pass 在编译期做算子融合，`ACLGraphWrapper` 在启动期按固定宽度捕获设备任务序列，而每轮前向是否真正回放仍由运行期判据裁定（`xlite` 默认未启用）。下面结合历史双机 16 卡算例（[双机部署前提](glm-5-3-flash-two-node.md#部署前提)：两台 A2、每台 8 卡、TP8/DP2/EP16、MTP-3）拆解选图与缓冲刷新机制；本库无实机日志，不把 decode 轮数等同于实测回放次数，也不给收益数字。
+进入含多 token 预测（MTP）投机解码与跨机专家并行的混合架构时，**编译、算子融合、图捕获与运行期回放**四件事彼此独立：模型装饰器决定哪些子模块进入编译，`npugraph_ex` 或本地 pass 在编译期融合算子，`ACLGraphWrapper` 在启动期按固定宽度录图，每轮是否真正回放则由运行期判据裁定（`xlite` 默认未启用）。下面结合历史 GLM-5.3-Flash 双机 16 卡算例（[双机部署前提](glm-5-3-flash-two-node.md#部署前提)：两台 A2、每台 8 卡、`TP8 / DP2 / EP16`、MTP-3）拆解选图与缓冲刷新；该双机配方尚无实机运行日志，不把 decode 轮数等同于实测回放次数。
 
 ### 固定查询长度下的 7 档捕获宽度
 
-在 `FULL_DECODE_ONLY` 下，图索引只覆盖每条请求查询长度相等的纯 decode 步，混入 prefill 即整轮退回 eager（双机官方命令怎样手写 7 档尺寸与启动顺序见[启动时发生了什么](glm-5-3-flash-two-node.md#启动时发生了什么)与[双机怎么开](glm-5-3-flash-two-node.md#怎么开)；不显式传表时按并发上限自动推导，实际捕获以启动日志为准）。图显存由 KV cache 预算外留出的 9.6 GiB 余量支付（见[部署显存账](glm-5-3-flash-two-node.md#剩下的显存变成多少-kv-cache)）。
+在 `FULL_DECODE_ONLY` 下，图索引只覆盖每条请求查询长度相等的纯 decode 步，混入 prefill 即整轮退回 eager。双机官方命令手写了 7 档尺寸（见[启动时发生了什么](glm-5-3-flash-two-node.md#启动时发生了什么)与[双机怎么开](glm-5-3-flash-two-node.md#怎么开)；不传表时按并发上限自动推导，实际捕获以启动日志为准）。图显存由 KV cache 预算外留出的 9.6 GiB 余量支付（见[部署显存账](glm-5-3-flash-two-node.md#剩下的显存变成多少-kv-cache)）。
 
-以示例请求 R1（4 token 提示词）为例，连续 decode 每轮验证 4 位置，每卡仍经 45 层、218 次集合通信（张量载荷口径合计数 MiB，见[一次前向的通信账](one-request.md#一次前向的通信账)），这说明了回放动机，真实瓶颈须实测。
+以示例请求 `R1`（4 token 提示词）为例，连续 decode 每轮验证 4 个位置，主模型单次前向每卡仍要走完 45 层、发起 218 次集合通信（张量载荷合计数 MiB，见[一次前向的通信账](one-request.md#一次前向的通信账)），这直观解释了回放动机，真实瓶颈仍须实测。
 
 最大捕获尺寸 128 由并发上限与单请求位置数共同定出：
 
@@ -341,7 +350,7 @@ $$T_{\max} = N_{\text{seq}} \times (1 + k_{\text{draft}}) = 32 \times (1 + 3) = 
 |---|---|---|---|---|---|---|---|
 | 对应的 decode 请求数 | 1 | 2 | 4 | 8 | 16 | 24 | 32 |
 
-不开 MTP 时 32 条请求只需录到 32；草稿层**不进图**——vLLM Ascend 对「GLM + 投机解码」固定将草稿模型切回 eager，三遍草拟按实宽逐个提交（见[第二圈和第三圈](one-request.md)；多模态模型另行管理的 ViT 编码器图捕获与特征复用边界见[多模态视觉编码与特征缓存](multimodal-encoder-cache.md#vit-预算打包与昇腾-encoderaclgraphmanager-图捕获回放)）。
+不开 MTP 时 32 条请求只需录到 32。在这套历史双机配方（显式配 `enforce_eager: true`）及 `v0.30.0` MRV1 草稿器中，GLM 投机草稿层**不进图**（未配时 MRV1 也会把 GLM 草稿 `use_cuda_graph` 强制置假并告警；`main` 迁入 MRV2 speculator 后改为按 `speculative_config.enforce_eager` 控制图管理器），三遍草拟按实宽逐个提交（见[第二圈和第三圈](one-request.md)；多模态模型的视觉编码器图捕获另见[多模态视觉编码与特征缓存](multimodal-encoder-cache.md#vit-预算打包与昇腾-encoderaclgraphmanager-图捕获回放)）。
 
 ### 这一轮回放哪一张图：五条判据
 
@@ -419,9 +428,9 @@ file: graph-mode-layer-fig-five-gates
 
 昇腾不走上游 `torch.compile` 的默认路径：平台类里 `simple_compile_backend` 就是 `"eager"`，同行注释写明禁用 `torch.compile()`（来源 10）。图能力换成两个接入点：`get_compile_backend()` 返回自己的 `AscendCompiler`，`get_static_graph_wrapper_cls()` 返回 `ACLGraphWrapper`（来源 11、12）。
 
-档位与切分清单的对应也在平台里定：`NONE` 连编译模式一起关；需要分段时调用上游的 `set_splitting_ops_for_v1` 并追加 `vllm::mla_forward`、`vllm::dsa_forward`；不需要分段且 `has_full_cudagraphs()` 为真时才把 `splitting_ops` 清空，本部署属于后一支。[C13] 因而 FULL_AND_PIECEWISE 虽包含 FULL，仍先进入分段分支。上游那份默认清单是 `_attention_ops` 里的各类 attention 算子。三档与两个组合档的定义、`decode_mode()` / `mixed_mode()` 的取值都在上游 `CUDAGraphMode` 上，昇腾路径复用同一个枚举。上游提供分派器、补齐表和描述符；Ascend Runner 参与每轮整齐性判断、调用分派器与 DP 对齐，平台再处理自身的尺寸限制和编译接入。
+档位与切分清单的对应也在平台里定：`NONE` 连编译模式一起关；需要分段时调用上游 `set_splitting_ops_for_v1`（涵盖常规注意力、Mamba 递推、短卷积等算子），昇腾再追加 `vllm::mla_forward`、`vllm::dsa_forward`（`v0.30.0` 起还包含 `vllm::minimax_m3_fused_sparse_forward`）；不需要分段且 `has_full_cudagraphs()` 为真时才把 `splitting_ops` 清空，本部署属于后一支。[C13] 因而 `FULL_AND_PIECEWISE` 虽包含 `FULL`，仍先进入分段分支。三档与两个组合档的定义、`decode_mode()` / `mixed_mode()` 的取值都在上游 `CUDAGraphMode` 上，昇腾路径复用同一个枚举。
 
-整个模型在权重加载后被包了一层 `ACLGraphWrapper(runtime_mode=FULL)`；建索引时按 `uniform_decode_query_len`（本部署 = 1 + 3 个草稿 = 4[D]）过滤尺寸，并为每档算出 `num_reqs`。[C6] 每轮的 `uniform_decode` 判定与本地补齐在 Runner 里，补齐表与描述符构造在分派器里。[C19] GLM 系列加投机解码时把草稿模型的 `use_cuda_graph` 强制置假，并打一条 warning 说明等价于给草稿配 `enforce_eager: true`。[C23] xlite 的开关是额外配置里的 `xlite_graph_config`，`enabled` 与 `full_mode` 默认都是假。
+整图路径下模型在权重加载后被包一层 `ACLGraphWrapper(runtime_mode=FULL)`；建索引时按 `uniform_decode_query_len`（本部署 = 1 + 3 个草稿 = 4[D]）过滤尺寸，并为每档算出 `num_reqs`。[C6] 每轮的 `uniform_decode` 判定与本地补齐在 Runner 里，补齐表与描述符构造在分派器里。[C19] 在历史 `db701c1f` 与 `v0.30.0` 的 MRV1 草稿器（`llm_base_proposer.py`，来源 23、105）中，检测到 GLM 系列且未声明支持草稿图时会把草稿 `use_cuda_graph` 强制置假（仅当原本启用了图时才打 warning 说明等价于 `enforce_eager: true`）；而 `main` 已移除 MRV1 改走 MRV2 speculator，依据 `speculative_config.enforce_eager` 控制草稿编译与图管理器（来源 106、107）。`xlite` 开关位于额外配置 `xlite_graph_config`，`enabled` 与 `full_mode` 默认均为假。
 
 配置允许使用图，还要由分派器判断当前批次能否进入图路径。上游固定快照中，用于匹配图的键尚未初始化、图模式关闭、没有设置最大捕获大小、当前批次的 token 数超过上限，或调用方只允许不使用图时，都会返回不使用图的执行方式。通过前提后先匹配 FULL 描述符；允许 PIECEWISE 时再用放宽请求数和整齐标志的键匹配。均未命中时，只有允许 NONE 才返回普通执行，否则断言报错。因此通过前提不等于必然回放。
 
@@ -441,7 +450,7 @@ file: graph-mode-layer-fig-five-gates
 | 图档位拼错，或 CLI 容器传整数 | 图档位按枚举名查找失败；CLI JSON 对象验证不接受 LLM 的整数快捷形式 | 使用五个合法字符串之一与 JSON 对象；来源 39、46 |
 | 整趟 decode 的 MTP 对齐后无有效档，或 q 与 TP 的较大值不能同时整除两者 | ValueError；对齐不会自动求最小公倍数 | 调整草稿数/尺寸或关闭 sequence parallel；来源 54 |
 | 早期版本（`v0.23.0` / `v0.26.0rc`）设成 `ASCEND_LAUNCH_BLOCKING=1` 又没关图 | 平台在配置阶段抛 `ValueError`，说明两者不兼容，并建议改看 plog（`v0.30.0` 与 `main` 平台层已移除该显式拒绝） | 调试用同步执行时先关图，或改用日志 [C14] |
-| 捕获错误含 `Insufficient_Stream_Resources` 或 `Stream resources are insufficient`，或同时含 `207008` 与 `stream resource` 文本 | 包装层忽略大小写匹配这些特征并重新包装错误，提示缩小捕获尺寸表、降低最大尺寸或改用 `FULL_DECODE_ONLY`；仅有错误码不足以匹配 | 按提示减尺寸；同时确认 HDK / CANN 版本 [C15] |
+| 捕获错误含 `Insufficient_Stream_Resources` / `Stream resources are insufficient`、同时含 `207008` 与 `stream resource`（`v0.26.0rc` 起另匹配旧 HDK 的 `Alloc sq cq fail`） | 包装层忽略大小写匹配这些特征并重新包装错误，提示缩小捕获尺寸表、降低最大尺寸或改用 `FULL_DECODE_ONLY`；仅有数字码不足以匹配 | 按提示减尺寸；同时核对 HDK / CANN 版本（`2ed6cbba`、`c09d3e20`、`8d6180e2` 均含旧 HDK 签名分支，来源 15、27、113）[C15] |
 | 启动窗口之外触发捕获 | 上游的捕获合法性检查抛 `RuntimeError`，说「在不合适的时机捕获」 | 正常路径不会遇到；遇到说明分派器交出了没录过的描述符 [C8] |
 | DEBUG 级别下回放，直接位置参数中的 Tensor 地址和录制时不同 | 包装层断言失败，打印期望与实际地址；不覆盖所有输入结构 | 检查调用方是否换了这些输入缓冲 [C17] |
 
@@ -449,10 +458,10 @@ file: graph-mode-layer-fig-five-gates
 
 ### 开销和什么时候别开
 
-- **启动**：要录的每个尺寸都得跑一遍空批次；上游 `capture_model` 录完会打印耗时和占用的显存。本库缺这套部署的启动日志，7 张图具体多大、录多久，待核。
+- **启动**：要录的每个尺寸都得跑一遍空批次；上游 `capture_model` 录完会打印耗时和占用的显存（`Qwen3` 系列在 910B3 上的实测读数见 [Ascend 910B3 实测基线](../sources/ascend-910b3-measured-baseline.md)；本库缺 GLM 双机这套配方的启动日志，7 张图具体多大、录多久待核）。
 - **运行**：补齐会让一部分位置空跑，账在[多条请求](concurrent-requests.md#先补到自己这组的图尺寸)；混合轮完全用不上图，这一轮的收益为零。[D]
 - **什么时候比较 eager**：对本部署的 FULL_DECODE_ONLY，prefill 占比高会减少图命中，并发变化还影响补齐开销；实际损益需测量，不能仅凭形状不整齐断言图一定更慢。排查精度或 hang 时可用 `--enforce-eager` 做对照，但它同时改变编译与图相关路径。故障消失后仍需逐项控制变量，并核对实际算子，不能把后端切换当成只关闭同一组融合的实验。
-- 本页所有结论都来自配置与源码，没有 NPU 实测；任一档的实际快慢要用同一批次分别测启动成本、回放命中比例、补齐浪费和端到端时延。[D]
+- 本页关于 GLM 双机配方的结论来自配置与源码推导，尚无该双机部署的实机日志；任一档的实际快慢要用同一批次分别测启动成本、回放命中比例、补齐浪费和端到端时延。[D]
 
 ### 版本差异
 
@@ -460,12 +469,12 @@ file: graph-mode-layer-fig-five-gates
 
 | 核验维度 | `v0.23.0`（`2c59ff10` / `0fc695fc`） | `v0.26.0rc`（`2ed6cbba` / `568afb3a`） | `v0.30.0`（`c09d3e20` / `ced6857a`，主基线） | `main`（`8d6180e2` / `ba15685a`） |
 | --- | --- | --- | --- | --- |
-| `torch.compile` 分段图 / `ACLGraph` / `npugraph_ex` 三层 | `simple_compile_backend="eager"`；`AscendCompiler` 路由 `npugraph_ex` / `fusion_pass`；`ACLGraphWrapper` 录放；`FULL` 清空 `splitting_ops` | 同 `v0.23.0`；热身与捕获间新增 kernel warmup 与 super kernel 选项 [C27][C28] | `platform.py#L1315-L1355` 延续 `NONE`/`PIECEWISE` 关 `npugraph_ex`、`FULL` 清空 `splitting_ops`；`compiler_interface.py` 支持 Triton 图跳过缓存与静态核黑名单 | `platform.py#L1520-L1560`、`compiler_interface.py#L189-L350` 延续三层关系与 `NONE` 同步关闭 `static_kernel`/`super_kernel` |
-| `cudagraph_mode` 与可更新图 | 五档，默认 O2 填 `FULL_AND_PIECEWISE`；固定 `replay()` | 同 `v0.23.0`；捕获报错多识别旧 HDK `Alloc sq cq fail` | `acl_graph.py#L297` 在 `FULL` + `use_updatable_graph(attn_backend)` 下启用可更新图；`breakable` 路径放宽部分分段限制 | `acl_graph.py#L305` 延续可更新图（仅限 `AscendAttentionBackend` 子类，SFA/GDN 不满足）与 ENPU/EAGLE 顺序条件 |
-| `cudagraph_capture_sizes` 与上限注入 | Ascend 注入 `min(N×q, 512)`；显式表过滤排序；整趟 decode 做 MTP 对齐 | 后端解析新增非 V2 Runner 才做 MTP 对齐 | 注入 `reduced_cg_cap` 后截断补入并交上游重算；TP>1 且开 SP/共享专家 DP/DSA-CP 时筛为 TP 倍数 | `platform.py#L1505-L1515` 延续 TP 倍数筛选；上游自动上限对 Blackwell 截断 1024，Ascend 仍维持 `min(N×q, 512)` |
-| `enforce_eager` 与 GLM 草稿禁图 | `enforce_eager=True` 同时置编译与图为 `NONE` 并关 `npugraph_ex`；社区有 GLM 草稿禁图保护 | 同 `v0.23.0` | 同 `v0.23.0`；`NONE` 分支同时关闭 `npugraph_ex` / `static_kernel` / `super_kernel` | 同 `v0.30.0`；三层关闭与 GLM 草稿保护一致 |
+| `torch.compile` 分段切点 / `ACLGraph` / `npugraph_ex` | `simple_compile_backend="eager"`；分段调上游切分并加 `mla_forward` / `dsa_forward`；纯整图清空 `splitting_ops` | 同 `v0.23.0`；热身与捕获间新增 kernel warmup 与 super kernel 选项 [C27][C28] | 上游切分含注意力/Mamba/短卷积等（`compilation.py#L770-L786`，来源 108），`platform.py#L1318-L1345` 再加 `mla_forward`、`dsa_forward`、`minimax_m3_fused_sparse_forward` 并关 `npugraph_ex`/静态核/超核 | `platform.py#L1520-L1560`、`compiler_interface.py#L189-L350` 延续分段切点与纯整图清空 `splitting_ops` |
+| `cudagraph_mode` 与可更新图 | 五档，默认 O2 填 `FULL_AND_PIECEWISE`；固定 `replay()` | 同 `v0.23.0`；捕获报错多识别旧 HDK `Alloc sq cq fail` | `acl_graph.py#L297` 在 `FULL` + `use_updatable_graph(attn_backend)` 下启用可更新图；延续旧 HDK `Alloc sq cq fail` 识别 | `acl_graph.py#L305` 延续可更新图（仅限 `AscendAttentionBackend` 子类，SFA/GDN 不满足）与 ENPU/EAGLE 顺序条件 |
+| 捕获尺寸字段与上限重算 | 单一 `cudagraph_capture_sizes`；Ascend 注入 `min(N×q, 512)`，整趟 decode 做 MTP 对齐 | 后端解析新增非 V2 Runner 才做 MTP 对齐 | 延续单一捕获表；注入 `reduced_cg_cap` 后补入并交上游重算（含 Blackwell 1024、投机档与 SP/TP 倍数筛选，`vllm.py#L2213-L2367`，来源 109） | 上游拆分 `prefill_cudagraph_capture_token_sizes` 与 `decode_cudagraph_capture_request_sizes` 并在 V2 下对旧字段打弃用提示（`vllm.py#L2776-L2827`，来源 110）；Ascend `platform.py#L1448-L1476, #L1955-L1988` 按条件重算（来源 111–112） |
+| `enforce_eager` 与草稿图控制 | 主 `enforce_eager=True` 同时置编译与图为 `NONE`；MRV1 `llm_base_proposer.py` 识别到 GLM 强制关草稿图 | 同 `v0.23.0` | 主 `NONE` 分支同时关 `npugraph_ex`/静态核/超核；MRV1 `llm_base_proposer.py#L240-L260`（来源 105）仍识别 GLM（且未声明支持时）强制关草稿图 | MRV1 退役；改走 MRV2 `worker/v2/spec_decode/`，由 `speculative_config.enforce_eager` 控制草稿编译与 `init_cudagraph_manager`（不再按 `_is_glm_model` 一刀切禁图，来源 106–107） |
 
-`v0.30.0` 与 `main` 中，用户同时未指定最大档与 `cudagraph_capture_sizes` 时，Ascend 提前注入 `min(N×q, 512)`，将 `reduced_cg_cap` 截断并补入候选列表后再清临时上限交上游重算，避免漏掉非步长整倍数的上限档；因 Ascend 先行注入，上游「上限仍为 `None`」分支的额外自动补档不会直接套用到本部署。可更新图的同步与 `update`/`replay` 顺序在 ENPU / EAGLE draft 下的条件见 [ACL graph](acl-graph.md#版本差异)；固定 `use_updatable_graph` 明确要求传入后端是 `AscendAttentionBackend` 的子类，而 `AscendSFABackend` 与 `AscendGDNAttentionBackend` 继承的是上游基类，不满足该判据 [D]。
+`v0.30.0` 与 `main` 中，用户未显式给捕获上限或尺寸表（`main` 同时检查拆分后的 prefill/decode 新字段均未设置）时，Ascend 提前注入 `min(N×q, 512)`，在 `check_and_update_config` 里补入 `reduced_cg_cap`（`main` 还会清空首轮派生的 prefill/decode 拆分表以便随恢复后的上限一并重建）再调 `_set_cudagraph_sizes()` 重算。可更新图的同步与 `update`/`replay` 顺序见 [ACL Graph](acl-graph.md#版本差异)；`use_updatable_graph` 要求后端为 `AscendAttentionBackend` 子类，而 `AscendSFABackend` 与 `AscendGDNAttentionBackend` 继承上游基类，不满足该判据 [D]。
 
 ### 源码位置
 
@@ -488,9 +497,7 @@ file: graph-mode-layer-fig-five-gates
 
 **还需要的设备证据。** 7 张图的捕获耗时和显存占用需要本部署启动日志；回放与 eager 的性能比较需要相同输入负载的设备测量；后端持久缓冲的源码读写路径还应通过多轮、变并发和投机接受/拒绝用例验证。本页没有这些 NPU 实测结果。
 
-元数据与编译适配的补充来源：79 是 npugraph_ex/torchair 选项适配；80 是压缩索引器持久缓冲与原地刷新；81 是 GDN 整齐投机 decode 元数据复制与空行填充；82 是 SFA 引用公共元数据；83、84 是活跃请求块表提交。来源 85–88 依次给出 main 可更新图判据、SFA 类和 GDN 两层继承关系。它们分别支持上述具体路径，不代表所有模型、设备后端或图模式已做正确性验收。
-
-来源 89–91 补齐三个社区快照的编译配置默认与硬件限制；92 是 main 的热身到捕获顺序；93 是 main 的旧 HDK 与 stream 资源错误重包装。
+元数据与编译适配的补充来源：79 是 npugraph_ex/torchair 选项适配；80 是压缩索引器持久缓冲与原地刷新；81 是 GDN 整齐投机 decode 元数据复制与空行填充；82 是 SFA 引用公共元数据；83、84 是活跃请求块表提交。来源 85–93 为历史归档快照 `baa023ad` / `84030bbe` 的可更新图、编译配置默认、热身顺序与旧 HDK 错误匹配留档；当前 `v0.30.0`（`c09d3e20` / `ced6857a`）与 `main`（`8d6180e2` / `ba15685a`）的实际消费者统一以来源 94–113 为准。
 
 捕获范围与编译结构要分别判断。`0fc695fc` 的 `compilation.py` 1108–1130 行中，在 `VLLM_COMPILE` 模式、不走 attention 量化融合切分分支且 `splitting_ops is None` 时，默认保留分段 FX 图，在外层捕获整图（来源 2）。`db701c1f` 的 `platform.py` 593–627 行中，昇腾需要分段的路径会调用上游配置；另一条整图分支主动把 `splitting_ops` 设为空（来源 13）。这是两条具体实现路径，不能由 FULL 模式的名字统一推断切分方式。
 

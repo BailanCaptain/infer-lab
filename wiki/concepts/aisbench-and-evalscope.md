@@ -58,7 +58,7 @@ updated: '2026-11-24'
 
 把模型部署到昇腾 NPU 并跑通一条 `curl` 对话后，团队紧接着要答两道上线必考题：**「这组配置能扛多大并发、时延是否达标？」**和**「换了量化格式或升级 `v0.30.0` 后，答题准确率有没有掉点？」**。在昇腾生态里，除了 vLLM 自带的 `vllm bench serve`，最常用的两套工具是 **AISBench**（昇腾官方基准评测套件，覆盖服务压测与学术数据集精度评测）和 **EvalScope**（ModelScope 一体化评测压测工具，单条命令即可驱动 OpenAI 兼容接口做 `eval` 精度评测与 `perf` 性能压测）。
 
-然而实际项目里，两份测同一台机器的报告经常打架：客户端测出的首字时延（**TTFT**，Time to First Token，从发包到收到第一个输出词的等待）比服务端 `/metrics` 高出一截；固定并发下 P99 漂亮得反常，线上刚上量就雪崩；同一份 `Qwen3` 权重换个工具跑 `GSM8K` 分数直接腰斩。本页围绕**工具选型、负载模式、预热剔除、双端指标口径对齐与精度基线防错**五件事，给出可复现的实操准则。
+然而实际项目里，两份测同一台机器的报告经常打架：客户端测出的首字时延（**TTFT**，Time to First Token，从发包到收到第一个输出词的等待）比服务端 `/metrics` 高出一截；固定并发下 **P99**（99% 的请求不超过的尾时延）漂亮得反常，线上刚上量就雪崩；同一份 `Qwen3` 权重换个工具跑 **`GSM8K`**（小学数学推理应用题集）分数直接腰斩。本页围绕**工具选型、负载模式、预热剔除、双端指标口径对齐与精度基线防错**五件事，给出可复现的实操准则。
 
 ## AISBench、EvalScope 与 `vllm bench serve` 怎么分工？
 
@@ -74,12 +74,14 @@ updated: '2026-11-24'
 
 压测负载主要分两类发生器，二者回答的问题完全不同：
 
-1. **固定并发模式（Closed-loop，闭环压测）**：例如 AISBench 的 `batch_size`（配 `request_rate = 0`）、EvalScope 的 `--parallel N` 或 `vllm bench serve --max-concurrency N`。客户端始终维持恰好 `N` 条在途请求——完成一条再补发一条。它适合**摸清系统饱和吞吐上限**（输出 token/s 随并发从 `1 → 4 → 16 → 64 → 128` 爬升的拐点）。但闭环压测存在经典的**协调遗漏（Coordinated Omission）**：一旦某一步因长 Prefill 或抢占变慢，压测器自己会“停下来等旧请求回来再发新请求”，无意中替服务端削峰，导致报告里的 P99 时延远低于真实线上突发流量。
-2. **到达率模式（Open-loop，开环压测）**：例如 `vllm bench serve --request-rate R --burstiness B` 或在 AISBench 配置非零 `request_rate`。客户端按既定速率每秒发出 `R` 条请求，不因服务端变慢而减速。当 `burstiness = 1.0` 时请求间隔服从标准泊松过程（指数分布），`0 < burstiness < 1` 模拟更剧烈的流量尖刺，`burstiness > 1` 趋向均匀发送。它用于**测算在给定业务 SLO（例如 TTFT 首字时延 ≤ 2 s、TPOT 单输出词平均耗时 ≤ 50 ms）下的安全承载 QPS（每秒请求到达数）与 Goodput（达标请求吞吐）上限**。
+1. **固定并发模式（Closed-loop，闭环压测）**：例如 AISBench 的 `batch_size`（配 `request_rate = 0`）、EvalScope 的 `--parallel N` 或 `vllm bench serve --max-concurrency N`。客户端将同时在途的请求数限制在不超过 `N` 条，跑满后每完成一条再补发下一条。它适合**摸清系统饱和吞吐上限**（输出 token/s 随并发从 `1 → 4 → 16 → 64 → 128` 爬升的拐点）。但闭环压测存在经典的**协调遗漏（Coordinated Omission）**：一旦某一步因长 Prefill 或抢占变慢，压测器自己会“停下来等旧请求回来再发新请求”，无意中替服务端削峰，导致报告里的 P99 时延远低于真实线上突发流量。
+2. **到达率模式（Open-loop，开环压测）**：例如 `vllm bench serve --request-rate R --burstiness B` 或在 AISBench 配置非零 `request_rate`。客户端按既定速率平均每秒发出 `R` 条请求，不因服务端变慢而减速。在 `vllm/benchmarks/serve.py` 中，`burstiness = 1.0` 按指数分布抽样泊松到达间隔（有固定总时长或总条数窗口时做有限窗口重缩放），`0 < burstiness < 1` 模拟更剧烈的流量尖刺，`burstiness > 1` 趋向均匀发送。它用于**测算在给定业务 SLO（例如 TTFT 首字时延 ≤ 2 s、TPOT 单输出词平均耗时 ≤ 50 ms）下的安全承载 QPS（每秒请求到达数）与 Goodput（达标请求吞吐）上限**。
 
 ## 客户端指标 vs 服务端 `/metrics`：如何把 TTFT、TPOT 与 ITL 对齐？
 
-无论是 AISBench、EvalScope 还是 `vllm bench serve`，客户端打出的时延都覆盖了从“发包”到“收到 **SSE**（Server-Sent Events，服务端逐段推送的流式事件）流”的整条外部路径；而服务端 Prometheus `/metrics` 监控拉取接口（详见 [容量与可靠性指标](inference-capacity-and-reliability.md)）按各具体指标注册的起止事件分别记账（例如 TTFT 从 API 前端收到请求起算，而单输出词均值仅跨引擎首末次出词事件），不能笼统当成“只量引擎内部”。在核对双端报告前，先明确三个核心时延指标的含义：**TTFT** 是首字等待、**TPOT**（Time Per Output Token）是首字之后每个输出词的平均耗时、**ITL**（Inter-Token Latency）是相邻两个输出词之间的实际间隔。两套口径的覆盖区间如下图所示：
+无论是 AISBench、EvalScope 还是 `vllm bench serve`，客户端打出的时延都覆盖了从“发包”到“收到 **SSE**（Server-Sent Events，服务端逐段推送的流式事件）流”的整条外部路径。相比之下，服务端 Prometheus `/metrics` 监控拉取接口（详见 [容量与可靠性指标](inference-capacity-and-reliability.md)）按各指标注册的事件边界分别记账——例如 TTFT 从 API 前端收到请求起算，而单输出词均值仅跨引擎首末次出词事件，不能笼统当成“只量引擎内部”。
+
+核对双端报告前，先统一三个核心时延指标的定义：**TTFT** 是首字等待，**TPOT**（Time Per Output Token）是首字之后每个输出词的平均耗时，**ITL**（Inter-Token Latency）是相邻两次输出之间的间隔。两套口径的覆盖区间如下图所示：
 
 ```wiki-diagram
 file: aisbench-fig-metrics-alignment
@@ -89,14 +91,14 @@ file: aisbench-fig-metrics-alignment
 
 | 指标 | 客户端口径（以 `vllm bench serve` 为例） | 服务端 Prometheus `/metrics` 口径 | 常见偏差原因 |
 |---|---|---|---|
-| **TTFT**（首字时延） | 收到首个非空 SSE chunk 时刻减去 HTTP 请求发出时刻 | `vllm:time_to_first_token_seconds`：API 前端统计 `iteration_timestamp - arrival_time`（从 API 前端收到请求时间戳到首输出批统计时间戳，已覆盖入队、Prefill 与引擎回传前端） | 客户端多出客户端序列化、TCP/TLS、反代转发与首个 SSE 包回传；若漏加 `--stream`（非流式），客户端只能把整段 E2E（端到端耗时）记作 TTFT |
-| **TPOT**（单输出词均值） | 对输出词数 $N_{\text{out}} > 1$ 的请求：$\text{TPOT} = \frac{\text{E2E} - \text{TTFT}}{N_{\text{out}} - 1}$ | `vllm:request_time_per_output_token_seconds`：按完成请求记录 $\frac{\text{decode\_time}}{N_{\text{gen}} - 1} = \frac{\text{last\_token\_ts} - \text{first\_token\_ts}}{N_{\text{gen}} - 1}$（止于末次引擎出词事件，不含 SSE 回传） | 若客户端流式接口把多个 token 打包进同一个 SSE chunk，或按本地分词器对文本重算 $N_{\text{out}}$，会与引擎内部 `num_generation_tokens` 产生 1~数个 token 的分母偏移 |
-| **ITL**（相邻词间隔） | 流式返回相邻两个非空 SSE chunk 到达时刻的差值列表 | `vllm:inter_token_latency_seconds`：引擎每次迭代产生新 token 之间的实际间隔 | 网络抖动或代理缓冲（如 Nginx 未关闭 `proxy_buffering`）会把连续多个 token 攒在一起吐给客户端，造成客户端出现“先长停顿后 0 ms 连发”的假毛刺 |
+| **TTFT**（首字时延） | 收到首个有效流式 chunk 时刻减去 HTTP 请求发出时刻（`v0.30.0` OpenAI Chat 客户端在首个非空 `choices` 分片记首字，即使该分片仅含角色而 `content` 为空） | `vllm:time_to_first_token_seconds`：API 前端统计 `iteration_timestamp - arrival_time`（从 API 前端收到请求时间戳到首输出批统计时间戳，已覆盖入队、Prefill 与引擎回传前端） | 客户端多出客户端序列化、TCP/TLS、反代转发与首个 SSE 包回传；若漏加 `--stream`（非流式），客户端只能把整段 E2E（端到端耗时）记作 TTFT |
+| **TPOT**（单输出词均值） | 对输出词数 $N_{\text{out}} > 1$ 的请求：$\text{TPOT} = \frac{\text{E2E} - \text{TTFT}}{N_{\text{out}} - 1}$ | `vllm:request_time_per_output_token_seconds`：按完成请求记录 $\frac{\text{decode\_time}}{N_{\text{gen}} - 1} = \frac{\text{last\_token\_ts} - \text{first\_token\_ts}}{N_{\text{gen}} - 1}$（$N_{\text{gen}} \le 1$ 时记 `0`；止于末次引擎出词事件，不含 SSE 回传） | 若客户端流式接口把多个 token 打包进同一个 SSE chunk，或按本地分词器对文本重算 $N_{\text{out}}$，会与引擎内部 `num_generation_tokens` 产生 1~数个 token 的分母偏移 |
+| **ITL**（相邻输出间隔） | 流式返回后续有效 SSE chunk 相邻到达时刻的差值列表 | `vllm:inter_token_latency_seconds`：首输出之后每次引擎向前端交付输出事件的间隔（单次事件在投机解码或多步合并下可能携带 $>1$ 个 token） | 网络抖动或代理缓冲（如 Nginx 未关闭 `proxy_buffering`）会把连续多个 token 攒在一起吐给客户端，造成客户端出现“先长停顿后 0 ms 连发”的假毛刺 |
 
 **预热、缓存与冷热态隔离三条件**：
 - **热态稳态预热**：正式采样前先打一轮小批量预热请求并丢弃数据。即便启动阶段完成了图捕获与常规预热（见 [NPUWorker 启动](npu-worker-lifecycle.md)），首次真实请求仍可能触发 **ATB**（Ascend Transformer Boost，昇腾 Transformer 加速库）矩阵乘缓存写入、首轮动态形状分支或长连接建连（底层运行时下发与编译缓存机制见[昇腾运行时与调优](ascend-runtime-and-tuning.md)）。
 - **区分已有图编译缓存**：若磁盘或容器挂载目录已保留上一次运行的编译与图缓存产物，测到的是复用磁盘缓存后的启动与首轮表现，须与清空缓存的纯冷态独立测量分开记录。
-- **冷态独立测量与复用污染剔除**：若服务端开启了文本自动前缀缓存（[Prefix Caching](prefix-caching.md)）或多模态视觉编码缓存（[多模态特征缓存](multimodal-encoder-cache.md)），评测须明确区分首次编码与缓存命中；测稳态算力吞吐时使用多样化输入或显式加随机前缀，防止重复文本或重复图片 99% 命中缓存而虚高 TTFT 与吞吐。跨拓扑横向对比时，还须保持接口类型、输入长度分布与汇总统计量一致——例如 [Ascend 910B3 真机实测基线](../sources/ascend-910b3-measured-baseline.md) 明确区分了单卡 `/v1/chat/completions`（`24 ~ 40` prompt tokens，中位数）与八卡 `/v1/completions`（`262` prompt tokens，均值）的口径边界：两者可对照稳态 `TPOT`，但 `TTFT` 受输入长度影响不可混作单变量 A/B。
+- **冷态独立测量与复用污染剔除**：若服务端开启了文本自动前缀缓存（[Prefix Caching](prefix-caching.md)）或多模态视觉编码缓存（[多模态特征缓存](multimodal-encoder-cache.md)），评测须明确区分首次编码与缓存命中。测稳态算力吞吐时应使用多样化输入：文本路径可显式加随机前缀防止重复提示词高比例命中前缀缓存，而多模态路径须更换不同媒体输入（仅加随机文本前缀不会绕过按媒体哈希索引的视觉编码缓存）。跨拓扑横向对比时，还须保持接口类型、输入长度分布与汇总统计量一致——例如 [Ascend 910B3 真机实测基线](../sources/ascend-910b3-measured-baseline.md) 明确区分了单卡 `/v1/chat/completions`（`24 ~ 40` prompt tokens，中位数）与八卡 `/v1/completions`（`262` prompt tokens，均值）的口径边界：两者可对照稳态 `TPOT`，但 `TTFT` 受输入长度影响不可混作单变量 A/B。
 
 ## 数据集精度基线与四类高频掉点陷阱
 
@@ -106,9 +108,9 @@ file: aisbench-fig-metrics-alignment
 file: aisbench-fig-accuracy-pitfalls
 ```
 
-1. **上下文截断导致思维链未写完**：官方 AISBench 指南明确提示，评测服务端的 `--max-model-len` 建议大于 **`35000`**，且客户端配置的 `max_out_len`（通常 `32768`）加上输入长度必须小于 `--max-model-len`。对于 `MATH-500`、`AIME 2024`、`GPQA` 等长 CoT（思维链）推理题，一旦 `max_out_len` 给成 `1024` 或 `2048`，模型还在推导就被强行截断，永远提取不到最终答案框。
+1. **上下文截断导致思维链未写完**：官方 AISBench 指南明确提示，评测服务端的 `--max-model-len` 建议大于 **`35000`**，且客户端配置的 `max_out_len`（通常 `32768`）加上输入长度必须小于 `--max-model-len`。对于 `MATH-500`、`AIME 2024`、`GPQA` 等长 CoT（思维链）推理题，一旦 `max_out_len` 给成 `1024` 或 `2048`，模型还在推导就被强行截断（可在逐题落盘日志中核查 `finish_reason == "length"`），永远提取不到最终答案框。
 2. **未剥离推理标签导致正则判错**：像 `Qwen3` 思考模式或 `DeepSeek` 推理模型会先输出 `<think>...</think>` 再给答案。AISBench 模板里专门配置了 `pred_postprocessor=dict(type=extract_non_reasoning_content)`，一旦省略该后处理器，答题正则就会误抓思维链中间的试错数字导致判错。
-3. **采样超参未固定导致跨次波动**：跑基线对照时若保持默认高温与随机 `seed=None`，在 `AIME 2024`（仅 30 题）这类小样本集上单次波动就能达到 ±5~10 个百分点。做工程回归（如验证量化或升级）应优先锁定 `temperature=0`（贪婪解码）或固定多组 `seed` 取平均；仅在对齐模型官方论文公开榜单时再恢复模型推荐采样参数（如 `temperature=0.6, top_p=0.95`）。
+3. **采样超参未固定导致跨次波动**：跑基线对照时若保持默认高温与随机 `seed=None`，小样本评测集容易出现明显随机起伏（例如 `AIME 2024` 仅 30 道题，单题对错就会带来约 `3.33` 个百分点的分差）。做工程回归（如验证量化或升级）应优先锁定 `temperature=0`（贪婪解码）或固定多组 `seed` 取平均；仅在对齐模型官方论文公开榜单时再恢复模型推荐采样参数（如 `temperature=0.6, top_p=0.95`）。
 4. **网络镜像变量混用**：`VLLM_USE_MODELSCOPE=True` 只控制 vLLM 加载模型与分词器，**不会**把 HuggingFace 数据集下载自动转向镜像；通过 `huggingface_hub` / `datasets` 拉取评测集时需设置 `HF_ENDPOINT`，而 `wget` 静态链接则需手动替换源地址。
 
 ## 常见误解
@@ -153,7 +155,7 @@ curl -s http://localhost:8000/metrics | grep -E "time_to_first_token|inter_token
 |---|---|---|---|---|
 | AISBench 官方指南 | 已纳入 `docs/source/developer_guide/evaluation/using_ais_bench.md`[S10] | 延续并扩充多数据集与长上下文配置 | 完整覆盖 7 类数据集、`extract_non_reasoning_content` 与 `max-model-len > 35000` 提示[S1] | 延续相同接口规范并同步最新镜像标签[S12] |
 | EvalScope 官方指南 | 已纳入 `using_evalscope.md` | 覆盖 `evalscope eval` 与 `evalscope[perf]` 压测[S11] | 延续 OpenAI 兼容服务端 `eval` / `perf --stream` 流程[S2] | 延续相同接口规范 |
-| 上游 `/metrics` 与 `vllm bench serve` | 沿用 V1 指标体系 | 统一至 `vllm bench serve` CLI 子命令 | 提供 `time_to_first_token_seconds`、`inter_token_latency_seconds` 与 `request_time_per_output_token_seconds` 三项标准直方图[C8] | 延续标准 Prometheus 直方图与 Goodput 统计 |
+| 上游 `/metrics` 与 `vllm bench serve` | 已内置 `vllm bench serve` CLI 子命令与 V1 Prometheus 时延直方图 | 延续 `vllm bench serve` 与 V1 直方图统计 | 提供 `time_to_first_token_seconds`、`inter_token_latency_seconds` 与 `request_time_per_output_token_seconds` 三项标准直方图[C8] | 延续标准 Prometheus 直方图与 Goodput 统计 |
 
 ### 源码位置
 

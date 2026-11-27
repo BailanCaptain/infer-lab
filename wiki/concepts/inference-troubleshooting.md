@@ -155,7 +155,7 @@ file: inference-troubleshooting-experiment
 
 ## 现场实操：交互式排障工作台
 
-拿到第一份现场证据——例如报错日志、多卡交错刷屏的 **`EI0006`**（昇腾 HCCL 集合通信等待超时错误码）、**退出码 `137`**（常见 shell 按 `128 + SIGKILL` 折算的退出约定；是否确属主机或容器 OOM 仍需 cgroup `memory.events` 或内核 `dmesg` 记录佐证）或一份 `curl /metrics` 文本后，可以直接放进下面的交互式排障工作台。它提供两项独立视图：一是**粘贴报错日志或 `/metrics` 快照**，自动区分主故障与次生集合通信超时、定位最早异常卡并给出下一条取证命令；二是**查看 6 类典型阻塞的时序对照**，用无量纲示意相对时序快速建立读图直觉（仅用于理解阻塞机理，不替代真机 Trace）。
+拿到第一份现场证据——例如报错日志、多卡交错刷屏的 **`EI0006`**（昇腾 HCCL 集合通信等待超时错误码）、**退出码 `137`** 或一份 `curl /metrics` 文本后，可以先放进下面的交互式排障工作台。退出码 `137` 只是常见 shell 按 `128 + SIGKILL` 折算的信号编号，是否属于主机或容器内存溢出仍需结合 cgroup `memory.events` 或内核 `dmesg` 确认。工作台提供两项独立视图：一是**粘贴报错日志或 `/metrics` 快照**，区分主故障与次生集合通信超时、定位最早异常卡并给出下一条取证命令；二是**查看 6 类典型阻塞的时序对照**，用无量纲示意时序建立读图直觉（仅演示阻塞机理，不替代真机 Trace）。
 
 ```wiki-tool
 tool: troubleshoot-workbench
@@ -199,12 +199,12 @@ summary: 粘贴报错日志或 /metrics 定位最早异常卡与下一条取证�
 
 适用于首字慢、回答停顿、吞吐低、负载增加后恶化。先留下逐请求发送/输出时间、输入输出长度、到达方式、失败数和服务阶段记录，再分排队、执行、返回三段。测量口径先查[推理测量](inference-benchmarking.md)，候选包括工作量增加、主机供给不足和资源竞争。
 
-在 `v0.30.0` 下，一份简单的 `/metrics` 快照就能快速分流两类高频慢问题：
+在 `v0.30.0` 下，对比同一时间窗口内的 `/metrics` 快照与请求阶段记录，可以先分流两类高频慢问题：
 
-- **KV 块枯竭型（抢占重算风暴）**：`vllm:kv_cache_usage_perc` 持续超过 `0.95`，并伴随 `vllm:num_preemptions` 递增与 `vllm:num_requests_waiting > 0`。
-- **低 KV 高延迟型（排除排队与容量）**：KV 使用率偏低且排队为 `0`，却出现偏高的 `inter_token_latency_seconds` 或 `time_to_first_token_seconds`。
+- **KV 块枯竭型（抢占重算风暴）**：`vllm:kv_cache_usage_perc` 持续高于经验筛选阈值（如 `0.95`），同时 `vllm:num_preemptions_total`（累计抢占计数样本）持续递增并伴随 `vllm:num_requests_waiting > 0`，需结合调度器与块分配记录确认请求被暂停换出。
+- **低 KV 高延迟型（排除持续排队后追执行）**：同一观察窗口内 KV 使用率偏低且无排队积压（注意单次瞬时 `num_requests_waiting == 0` 不能排除目标请求此前曾排队，须先核对请求排队时长），却出现偏高的 `time_to_first_token_seconds` 或 `inter_token_latency_seconds`：
   - **高 TTFT**：优先查长输入、[Chunked Prefill](chunked-prefill.md) 单步预算，以及是否误留 `VLLM_LOGGING_LEVEL=DEBUG` 触发每步分配器读数日志与图回放 `data_ptr()` 遍历校验（`Ascend 910B3` 上 `Qwen3-8B` `TP=8 c=1` 单样本对照下 `TTFT` 由 `139.07 ms` 升至 `193.98 ms`，`+39.48%`）。
-  - **高 ITL / TPOT**：优先查是否误开 `--enforce-eager` 放大 Host 发射与同步开销（如 `Qwen3-30B-A3B` `4P4D` Eager 组合配置相对四卡混部 Graph `c=1` `TPOT` 从 `77.90 ms` 升至 `307.83 ms`），或核查 GQA 非连续共享 KV 池的整池连续化复制（Eager 轨迹已实测，线上 `FULL` 图待设备时间线闭合）与固定 `u` 扩 TP 下的负扩展（完整对账与边界见 [Ascend 910B3 真机实测基线](../sources/ascend-910b3-measured-baseline.md)）。
+  - **高 ITL / TPOT（单输出词平均耗时）**：优先查是否误开 `--enforce-eager` 放大主机下发与同步开销（如 `Qwen3-30B-A3B` `4P4D` 叠加 Eager 等多变量配置相对四卡混部 Graph `c=1` `TPOT` 从 `77.90 ms` 升至 `307.83 ms`），或核查 GQA 非连续共享 KV 池的整池连续化复制（Eager 轨迹已实测，线上 `FULL` 图待设备时间线闭合）与固定 `u` 扩 TP 下的负扩展（完整对账与边界见 [Ascend 910B3 真机实测基线](../sources/ascend-910b3-measured-baseline.md)）。
 
 在相同负载下，只控制已定位阶段的一个变量；比较该段等待与端到端指标是否一起变化。阶段没变而汇总指标变了，先查负载与统计差异。分支实验、代价和验收条件见[性能排障](inference-performance-troubleshooting.md)。
 
@@ -219,9 +219,9 @@ file: troubleshooting-fig-memory-triage
 ```
 
 按图中的四个出口依次核对：
-- **`init_snapshot` 预检失败**：设备初始空闲显存低于 `gpu_memory_utilization × total_memory` 时直接抛 `ValueError`，多由同卡残留进程或并发混布引起；先查 `npu-smi info`。
-- **权重加载 / `profile_run` 试跑期 OOM**：`profile_run()` 按 `max_num_batched_tokens` 批预算探测激活峰值，因此此阶段 OOM 意味着**权重 + 当前批预算激活峰值超限**，并不等同于“单条满长请求装不下”。应先核对加载日志并收紧 `max_num_batched_tokens` / `max_num_seqs` 复测；只有权重本身超限，或收紧批预算后分配出的 KV 池仍装不下 `max_model_len` 时，才是单条满长装不下，需要扩 TP、换量化或下调序列上限。
-- **KV 池建立后的图捕获期 OOM**：发生在 `compile_or_warm_up_model()` 调用 `capture_model()` 时。通常是 `--gpu-memory-utilization`（$u$）过高，吃空了留给 ACLGraph 图池与 CANN 运行时工作区的 $1 - u$ 余量，需适度下调 $u$ 或改传日志建议的 `--kv-cache-memory`。
+- **`init_snapshot` 预检失败**：设备初始空闲显存低于 `gpu_memory_utilization × total_memory` 时直接抛 `ValueError: Free memory on device ... on startup is less than desired GPU memory utilization ...`，多由同卡残留进程或并发混布引起；先查 `npu-smi info`。
+- **权重加载 / `profile_run` 试跑期 OOM**：除权重本身、同卡其他占用与算子工作区外，`profile_run()` 会按 `max_num_batched_tokens` 批预算探测激活峰值，因此此阶段 OOM **并不等同于“单条满长请求装不下”**。应先核对加载日志并收紧 `max_num_batched_tokens` / `max_num_seqs` 复测；只有权重本身超限，或收紧批预算后分配出的 KV 池仍装不下 `max_model_len` 时，才是单条满长装不下，需要扩 TP、换量化或下调序列上限。
+- **KV 池建立后的图捕获期 OOM**：发生在 `compile_or_warm_up_model()` 调用 `capture_model()` 时。通常是 `--gpu-memory-utilization`（$u$）过高，吃空了卡上留给 ACLGraph 图池与 CANN 运行时工作区的实际空闲余量；由于本次进程在 `capture_model()` 内部即崩溃，尚未走到录图完成后的 `--kv-cache-memory` 建议日志，应先适度下调 $u$ 跑通启动（或参考初始空闲显存条件一致时已记录的建议值）。
 - **运行期 KV 枯竭与抢占**：同时记录活跃请求、长度、空闲缓存块和**抢占**（先暂停请求、让出缓存，之后再恢复或重算）次数，先区分正常池复用与持续未释块增长。
 
 容量账见[显存探测](kv-cache-memory-profiling.md)与[设备内存](device-memory.md)。改了量化配方、模型长度或缓存格式后，还要重新记录每块的字节数、各层缓存布局及权重和临时工作区等非缓存开销。块数相同不代表可用容量相同，旧部署的块数也不能直接沿用；标准 `v0.30.0` 主基线以 `Qwen3-8B` / `Qwen3-30B-A3B` 算账口径核对，历史 GLM 双机预算见[固定部署的预算方法](glm-5-3-flash-two-node.md#剩下的显存变成多少-kv-cache)。
@@ -295,16 +295,16 @@ file: troubleshooting-fig-first-fault
 
 | 实机故障标本 / 现象 | 首错栈位置与关键报错特征 | 易混淆陷阱与一步排障动作 |
 | --- | --- | --- |
-| **1. `u=0.90` 捕获期 FIA OOM** | 通过 `profile_run()`（如 `Qwen3-0.6B` 划出 `53.47 GiB` KV）及 35 档 `PIECEWISE` 后，在 `FULL` `1/35` 的 `device_op.py`（FIA）内申请 `1.98 GiB` > 剩余 `1.71 GiB` 抛 `NPU out of memory` | 并非 `profile_run()` 失败；将 `--gpu-memory-utilization` 下调（如 `0.82`）或改传录图建议的 `--kv-cache-memory`（见 [ACL Graph](acl-graph.md)） |
+| **1. `u=0.90` 捕获期 FIA（融合注意力算子）OOM** | 通过 `profile_run()`（如 `Qwen3-0.6B` 划出 `53.47 GiB` KV）及 35 档 `PIECEWISE` 后，在 `FULL` `1/35` 的 `device_op.py`（`FusedInferAttentionScore`）内申请 `1.98 GiB` > 剩余 `1.71 GiB` 抛 `NPU out of memory` | 并非 `profile_run()` 失败；先将 `--gpu-memory-utilization` 下调（如 `0.82`）跑通启动，再按条件一致时打印的建议评估 `--kv-cache-memory`（见 [ACL Graph](acl-graph.md)） |
 | **2. Sleep 唤醒 `FRACTAL_NZ` 拦截** | `wake_up()` 在 `worker.py` 抛 `ValueError: FRACTAL_NZ mode is enabled...` | 普通 BF16 权重在默认 `weight_nz_mode=1` 下本不转 `NZ`，但唤醒守卫只要非零即拒；显式传 `'{"weight_nz_mode":0}'`（见 [Sleep Mode](sleep-mode.md)） |
-| **3. PD 分离 `TP_P % TP_D != 0`** | 如 `2 % 4 != 0`，`ascend_config.py` 普通 PD 校验抛 Pydantic `AssertionError: Prefill TP size must be divisible by Decode TP size.` | 对齐 `kv_transfer_config` 中两端 `tp_size` 使 `prefill_tp_size % decode_tp_size == 0`（Prefill TP 必须能被 Decode TP 整除，见 [PD 分离](pd-disaggregation.md)） |
+| **3. PD 分离 `TP_P % TP_D != 0`** | 如 `2 % 4 != 0`，`ascend_config.py` 普通 PD 校验内部 `assert` 触发 Pydantic `ValidationError`（含 `AssertionError: Prefill TP size must be divisible by Decode TP size.`） | 对齐 `kv_transfer_config` 中两端 `tp_size` 使 `prefill_tp_size % decode_tp_size == 0`（Prefill TP 必须能被 Decode TP 整除，见 [PD 分离](pd-disaggregation.md)） |
 | **4. `MooncakeConnectorV2` 配 `kv_both`** | 解析为 `MooncakePullConnector`，在 `mooncake/base_worker.py` 抛 `ValueError: Mooncake worker requires exactly one KV transfer role, got 'kv_both'` | 拆分为独立 `kv_producer` 与 `kv_consumer`；注意健康日志仅打印配置名 `MooncakeConnectorV1` 或 `HCCL operator is 1836s` 绝非报错（见 [Mooncake](mooncake-connector.md)） |
 | **5. 未量化 GQA 传 `--kv-cache-dtype int8`** | 在 `attention_v1.py` 抛 `ValueError: The current GQA‑related models adopt static quantization...`（含 `U+2011` `‑` 不换行连字符） | 这是缺少离线 C8 校准权重报错，区别于 `ascend_config.py` 针对已带 C8 权重配普通 `MooncakeConnector` 的传输拦截（见 [KV cache 量化](kv-cache-quantization.md)） |
 | **6. 误留 `VLLM_LOGGING_LEVEL=DEBUG`** | 无异常退出，但 `worker.py` 每步读分配器打印日志（`TP=8` 达 `3,312` 行）+ `acl_graph.py` 逐 Tensor 核对 `data_ptr()`，`TP=8 c=1` 单样本 `TTFT` `+39.48%` | 压测与线上服务恢复 `VLLM_LOGGING_LEVEL=INFO`；勿把该开销误写成每步 `mem_get_info` 设备同步（见 [设备内存](device-memory.md)） |
 
 ### CANN 与 AscendCL 高频数字错误码速查（507015 / 507034 / 507035 / 161002 / 107030）
 
-外层 Python 日志常只停在 `AclrtSynchronizeStreamWithTimeout` 或 `synchronize stream failed`，真正区分硬件执行异常、算子入参越界与图捕获限制的线索藏在数字 `aclError` 与 `plog` 中：
+外层 Python 日志常只停在 `AclrtSynchronizeStreamWithTimeout` 或 `synchronize stream failed`，真正区分硬件执行异常、算子入参越界与图捕获限制的线索藏在数字 `aclError` 与 `plog` 中（其中 **UB** 为核内片上统一缓冲，**GM** 为片外全局显存，**AIV** 为向量计算核，**Tiling** 为算子分块参数）：
 
 | 数字错误码与常见外层报错 | 官方返回码定义 | 现场候选诱因（待日志核实） | 首取证据与下一步分流 |
 | --- | --- | --- | --- |
@@ -348,14 +348,14 @@ file: troubleshooting-fig-myths
 # 1. 启动与显存里程碑快速核对（区分 init_snapshot / load_model / KV 池 / capture_model）
 grep -nE "Free memory on device|Model loading took|Available KV cache memory|capture_model|NPU out of memory" serve.log
 
-# 2. 多卡按时间戳倒查首错 Rank（过滤次生 EI0006 刷屏）
-grep -rnE "ERROR|EZ9999|out of memory|EI0006" ~/ascend/log/debug/plog/ | sort -k2 | head -n 40
+# 2. 多卡按时间戳倒查首错 Rank（过滤次生 EI0006 刷屏；按现场 plog 行首时间戳列调整排序键）
+grep -hE "ERROR|EZ9999|out of memory|EI0006" ~/ascend/log/debug/plog/*.log | sort | head -n 40
 
 # 3. 退出码 137 先查主机/容器 DRAM OOM，而非先砍 NPU KV
 dmesg -T | grep -iE "killed process|oom-killer" | tail -n 20
 
 # 4. 运行期采集核心 Prometheus /metrics（分流 KV 抢占风暴 vs 低 KV 高延迟）
-curl -s http://127.0.0.1:8000/metrics | grep -E "vllm:(kv_cache_usage_perc|num_requests_running|num_requests_waiting|num_preemptions|time_to_first_token_seconds|inter_token_latency_seconds)"
+curl -s http://127.0.0.1:8000/metrics | grep -E "vllm:(kv_cache_usage_perc|num_requests_running|num_requests_waiting|num_preemptions_total|time_to_first_token_seconds|inter_token_latency_seconds)"
 ```
 
 对于“请求能执行，但不知道在哪段等待”的问题，可从[贯穿样例的最小取证步骤](inference-performance-walkthrough.md#怎么开)开始；启动失败或输出分歧仍按本页相应分支取证。
@@ -366,17 +366,21 @@ curl -s http://127.0.0.1:8000/metrics | grep -E "vllm:(kv_cache_usage_perc|num_r
 
 | 报错或指标特征 | 对应代码边界 | 下一步优先核对 |
 | --- | --- | --- |
-| `Free memory on device (...) on startup is less than desired` | `worker.py` `init_snapshot` 预检失败 [C1] | `npu-smi info` 查残余进程或调低 `--gpu-memory-utilization` |
-| `NPU out of memory` 落在 `capture_model()` 之后 | KV 池建立后图捕获（如 `FULL` `1/35` `device_op.py:216` FIA）吃空 $1 - u$ 余量 [C3][M27] | 适度下调 `u`（如 `0.82`）或改用日志建议的 `--kv-cache-memory` |
+| `Free memory on device (...) on startup is less than desired GPU memory utilization` | `worker.py` `init_snapshot` 预检失败 [C1] | `npu-smi info` 查残余进程或调低 `--gpu-memory-utilization` |
+| `NPU out of memory` 落在 `capture_model()` 内部 | KV 池建立后图捕获（如 `FULL` `1/35` `device_op.py:216` FIA）吃空卡上实际空闲余量 [C3][M27] | 先适度下调 `u`（如 `0.82`）完成启动，或参考初始空闲条件一致时的 `--kv-cache-memory` 建议 |
 | `FRACTAL_NZ mode is enabled.`（`wake_up` 失败） | `worker.py:279-286` 唤醒守卫拦截非零 `weight_nz_mode` [C28][M27] | 传 `--additional-config '{"weight_nz_mode":0}'` 或开启 `rl_config.enabled` |
-| `Prefill TP size must be divisible by Decode TP size.` | `ascend_config.py:879-884` 普通 PD 分离整除断言 [C31][M27] | 对齐两端 `tp_size` 使 `prefill_tp_size % decode_tp_size == 0`（Prefill TP 能被 Decode TP 整除） |
+| `Prefill TP size must be divisible by Decode TP size.` | `ascend_config.py:879-884` 普通 PD 校验内部 `assert` 经 Pydantic 包装为 `ValidationError` [C31][M27] | 对齐两端 `tp_size` 使 `prefill_tp_size % decode_tp_size == 0`（Prefill TP 能被 Decode TP 整除） |
 | `Mooncake worker requires exactly one KV transfer role` | `mooncake/base_worker.py:116` 拒绝 `kv_both` 双角色 [C32][M27] | 将 P/D 实例分别设为 `kv_producer` 或 `kv_consumer` |
-| 多卡刷屏 `EI0006` / `HCCL_E_WAIT_TIMEOUT` | 集合通信屏障超时（RPC 超时抬高至 `3000s`）[C4] | 合并全组日志/plog 锁定最早出错的**首错 Rank**，全组干净再查网络（勿将启动自检打印 `1836s` 误当报错） |
+| 多卡刷屏 `EI0006` / `HCCL_E_WAIT_TIMEOUT` | 设备集合通信屏障超时（主机 `VLLM_EXECUTE_MODEL_TIMEOUT_SECONDS` 在低于 `1836s` 时被抬升至 `3000s`）[C4] | 合并全组日志/plog 锁定最早出错的**首错 Rank**，全组干净再查网络（勿将启动提示 `1836s` 误当报错） |
 | `EngineCoreProc` 退出码 `-9` / `137` (`SIGKILL`) | `utils.py` 回收子进程 `exitcode` [C12] | 先查宿主机 `dmesg` 与容器 `OOMKilled`，勿直接认定 NPU HBM OOM |
 | `AscendFAImpl does not support ACL graph capture` | `fa3_v1.py` 禁止 FA3 + `FULL_DECODE_ONLY` [C9] | 改用默认 FIA 后端，或为 FA3 改用 `PIECEWISE` / `--enforce-eager` |
-| `The current GQA‑related models adopt static quantization` | `attention_v1.py:583` 未量化 GQA 传 `int8` 缺少静态校准 scale（含 `U+2011` `‑`）[C8][M27] | 换带 C8 校准的 ModelSlim 权重，或移除 `--kv-cache-dtype int8`（区分 `ascend_config.py:1030-1042` 独立传输保护） |
-| `kv_cache_usage_perc > 0.95` + `num_preemptions` 递增 | `loggers.py` KV 块枯竭触发调度抢占 [C15] | 收紧 `--max-num-seqs` 或扩容 KV 池 [D] |
-| 留着 `VLLM_LOGGING_LEVEL=DEBUG` 出现首字延迟退化 | `worker.py:762-778` 每步分配器统计日志 + `acl_graph.py:275-281` `data_ptr()` 核对 [C29][M26] | 线上与基准测试恢复 `VLLM_LOGGING_LEVEL=INFO` |
+| `The current GQA‑related models adopt static quantization` | `attention_v1.py:583` 未量化 GQA 传 `int8` 缺少静态校准 scale（含 `U+2011` `‑`）[C8][M27] | 换带 C8 校准的 ModelSlim 权重，或移除 `--kv-cache-dtype int8`（区分 `ascend_config.py:1035-1045` 独立传输保护） |
+| `kv_cache_usage_perc > 0.95` + `num_preemptions_total` 递增 | `loggers.py` 发布占用与累计抢占指标，`scheduler.py` 在块不足时触发抢占 [C13][C15] | 核对同期请求块分配记录，收紧 `--max-num-seqs` 或扩容 KV 池 [D] |
+| 留着 `VLLM_LOGGING_LEVEL=DEBUG` 出现首字延迟退化 | `worker.py:762-778` 每步分配器统计日志 + `acl_graph.py:275-283` 图回放 `data_ptr()` 核对 [C29][C30][M26] | 线上与基准测试恢复 `VLLM_LOGGING_LEVEL=INFO` |
+| `EI0002`（`The wait execution of the Notify register times out.`）或 `EI0006` 建链分支（`Getting socket times out` / `[Wait][LinkEstablish]`） | 区分执行期等待超时与建链/网络初始化故障（`EI0004` / `EI0009` / `EJ0001` / `RaSocketConnect`） | `EI0002` 与 `EI0006 Notify wait` 先合并全组日志锁定首错 Rank；建链、网卡或路由故障转 [CANN 与 HCCL](cann-hccl.md) 与 [引擎进程与网卡配置](engine-processes.md) |
+| `EZ3002` / `EZ3003` / `BackendCompilerFailed` / `There was no fake impl registered` | 图编译、Dynamo `fullgraph` 中断、算子选择或自定义算子 Meta 形状推导失败 | 区分编译/tiling 失败与执行期 `507015` 硬件异常；转 [编译图融合](npugraph-ex.md) 与 [自定义算子开发](dev-new-model-and-custom-op.md) |
+| `507008`（`ACL_ERROR_RT_SOC_VERSION`）/ `107002`（`ACL_ERROR_RT_CONTEXT_NULL`）/ `drvGetDevInfo` / `/dev/davinci_manager` / `libascend_hal.so` | 容器设备挂载、驱动 HAL 或 Runtime 设备上下文初始化阻断 | 先核宿主机驱动与容器四件套挂载；转 [昇腾算子下发流水与运行时调优](ascend-runtime-and-tuning.md) |
+| `EL0004: Failed to allocate memory.` | 底层内存分配失败（须结合日志区分设备 HBM 与主机内存） | 优先排查显存/主机内存余量，单凭该码不断言驱动不兼容；转 [设备内存](device-memory.md) |
 
 只有“超时”“OOM”等摘要时，还缺阶段、对象与现场版本，先补齐再查已知修复。
 
@@ -392,7 +396,7 @@ curl -s http://127.0.0.1:8000/metrics | grep -E "vllm:(kv_cache_usage_perc|num_r
 | --- | --- | --- | --- | --- |
 | **启动显存与图捕获边界** | `init_device` / `determine_available_memory` 基础快照与探测（来源 19） | 延续六步骨架并引入基础 `kernel_warmup`（来源 20） | 区分 `init_snapshot` 预检、试跑峰值与 `capture_model()` 后的建议 `--kv-cache-memory` 打印，且 `310P` 归入 `HardwareProfile` 兼容档位（来源 1–3、10） | 延续六步探测与建议字节打印；`worker.py` 行号上移且预热转向声明式注册表（来源 21） |
 | **配置校验与静默降级** | 以手写字段校验为主，部分未知键易被静默忽略 | 逐步收紧 `additional_config` 校验 | `AscendConfig` 采用 Pydantic `extra="forbid"` 严格拒未知键，同时按硬件能力自动降级关闭 `npugraph_ex` / `static_kernel` / `super_kernel`（来源 5–6） | 延续严格未知键校验与硬件能力降级 |
-| **HCCL 超时与进程退出** | 依赖 `HCCL` 默认超时与多进程退出回收 | 延续多进程退出状态上报 | `platform.py` 将 `VLLM_EXECUTE_MODEL_TIMEOUT_SECONDS` 抬高至 `3000s` 覆盖 `1836s` 算子超时；上游 `utils.py` 汇总子进程 `exitcode`（来源 4、12） | 延续 `3000s` RPC 超时保护与子进程退出回收（来源 22–23） |
+| **HCCL 超时与进程退出** | 平台已将低于 `1836s` 的执行超时抬高至 `3000s`，并回收多进程退出状态 | 延续 `3000s` 条件抬升与多进程退出状态上报 | `platform.py` 在原值 `< 1836s` 时将 `VLLM_EXECUTE_MODEL_TIMEOUT_SECONDS` 抬高至 `3000s` 以覆盖 `1836s` 算子超时；上游 `utils.py` 汇总子进程 `exitcode`（来源 4、12） | 延续 `3000s` 条件性 RPC 超时保护与子进程退出回收（来源 22–23） |
 | **运行期指标与收尾** | 具备基础调度队列与请求结束释放入口（来源 25） | 扩展 v1 引擎指标与中断链路 | `loggers.py` 导出 `kv_cache_usage_perc`、`num_requests_waiting`、`num_preemptions` 及 TTFT/ITL 直方图；`scheduler.py` 与 `async_llm.py` 负责取消与块释放（来源 13–16） | 延续 v1 指标与取消释放链路 |
 
 具体版本行为由链接的机制页维护；本页的诊断步骤仍须在现场版本和负载下验证。

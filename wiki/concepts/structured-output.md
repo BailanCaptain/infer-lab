@@ -309,7 +309,7 @@ origin: direct
 
 模型每生成一个 token，先给词表里每个候选打一个分，这组分数叫 **logits**；**采样**再按分数挑出一个 token，可以直接取最高分，也可以按概率抽，过程见[主线第 5 站](one-request.md#第-5-站-采样与-mtp-草拟选出-y₀再猜-3-个)。
 
-**结构化输出（structured output）在打分和采样之间加一道关卡：按请求要求的格式，算出下一步哪些 token 还能让输出保持合法，把其余候选的 logits 改成 −∞，再交给采样。** 在**本行确实施加了文法约束（非未约束的思考段或终态全 1 行）且当前状态至少存在一个合法候选**的前提下，被改成 −∞ 的候选按概率算是 0，取最高分也轮不到它，因此不会被选中。
+**结构化输出（structured output）在打分和采样之间加一道关卡：按请求要求的格式，算出下一步哪些 token 还能让输出保持合法，把其余候选的 logits 改成 −∞，再交给采样。** 在**本行确实施加了文法掩码（非未约束的思考段或终态全 1 行），且经惩罚与掩码处理后至少一个合法候选仍具有有限分数**的前提下，被改成 −∞ 的候选按概率算是 0，取最高分也轮不到它，因此不会被选中。
 
 先用抽奖机建立直觉——**无遮挡盲抽甩出碎渣卡死齿轮箱 vs 在转盘前立起精密齿孔掩码挡板，只放行严丝合缝的合法拼图块**：
 
@@ -345,7 +345,7 @@ file: structured-output
 - **每步填 bitmask**：引擎进程把本步前向派发给各卡后不等结果，趁 NPU 算前向，在 CPU 上为每个受约束的请求填一行。填得比前向慢，采样就得等它。
 - **把 bitmask 作用到 logits**：bitmask 随采样调用发到每张卡。上游 GPU 实现在显卡上原地改写 logits；昇腾侧在 `v0.30.0` 主基线默认的 V1 [model runner](npu-model-runner.md)（每张卡上组织前向和采样的那部分代码）会把整张 logits 拷回 CPU 改完再拷回 NPU（显式设 `VLLM_USE_V2_MODEL_RUNNER=1` 可切到 V2 NPU 原地 Triton 核），而 `main` 已全量默认走 V2 NPU 原地快路径，下文细讲。
 - **与投机解码配合**：[投机解码](speculative-decoding.md)先快速猜出后面几个 token（叫**草稿**），再让主模型一次验证、接受猜对的那一段（如 **MTP** 多 token 预测层）。每个草稿位置要各占一行 bitmask；草稿本身不受文法约束，不合法的草稿在验证前就被截掉，失去被接受的机会。
-- **异步调度下整批采样要等上一步**：**异步调度**是上一步的结果还没处理完，就先把下一步排好发出去。开启异步调度后，批里只要有受约束的请求在 decode，整批采样都要等上一步结果处理完、bitmask 填好才发出，不能再和上一步结果的处理同时进行，见下文[异步调度](#异步调度本部署开着整批采样要等上一步)。
+- **异步调度下依赖上一步占位时会推迟整批采样**：**异步调度**是上一步的结果还没处理完，就先把下一步排好发出去。开启异步调度后，只要本步批里有受约束请求依赖尚未确认的上一步占位 token，整批采样就要等上一步结果处理完、bitmask 填好才发出，不能再与上一步结果处理重叠，见下文[异步调度](#异步调度本部署开着整批采样要等上一步)。
 
 这几处在固定部署下各慢多少，目前没有实测数，缺口列在页末。结构化输出容易和相邻的几个机制混在一起，区别在于它们作用的位置：
 
@@ -374,7 +374,12 @@ file: structured-output
 
 ## 投机验证怎样推进、回滚并应用文法
 
-下面借例外 B 的 [GLM-5.3-Flash 双机部署](glm-5-3-flash-two-node.md#部署前提)与示例请求 R1（4 个 prompt token，单请求入口与模型词表背景见[一条请求「第 1 站」](one-request.md#第-1-站-入口从-http-到-node0-的引擎)与 [GLM-5.3-Flash 模型页](glm-5-3-flash.md)），看带 **MTP** 多候选草拟的请求加上 JSON schema 后怎样走完一步。整条协作拆成四段责任：**① 请求选择**——无需服务端额外启动参数，只有携带 JSON schema 等约束的请求才进入文法路径，同批无约束请求照常从全词表采样；**② EngineCore 编译与填表**——前端定下后端后，目标 `EngineCore` 在后台编译自动机，并在每步前向派发后按候选草稿推进、回滚填写 bitmask；**③ Worker 屏蔽**——每张卡的 Worker 在主线[第 5 站](one-request.md#第-5-站-采样与-mtp-草拟选出-y₀再猜-3-个)拿到 logits 后、采样前改写受约束行；**④ 异步等待**——开启异步调度时，只要批内含上一步 token 尚未确认的受约束请求，整批采样都会一并推迟等待（见[下文](#异步调度本部署开着整批采样要等上一步)）。
+下面借例外 B 的 [GLM-5.3-Flash 双机部署](glm-5-3-flash-two-node.md#部署前提)（`node0` 上单 API Server 分发到 `node0` / `node1` 两个 `EngineCore`，详见[一条请求「第 1 站」](one-request.md#第-1-站-入口从-http-到-node0-的引擎)与 [GLM-5.3-Flash 模型页](glm-5-3-flash.md)）与示例请求 R1（4 个 prompt token），看带 **MTP** 多候选草拟的请求加上 JSON schema 后怎样走完一步。整条协作拆成四段责任：
+
+1. **请求选择**：无需服务端额外启动参数，只有携带 JSON schema 等约束的请求才进入文法路径，同批无约束请求照常从全词表采样。
+2. **EngineCore 编译与填表**：`node0` 前端定下后端后，接收请求的 `EngineCore` 在后台编译自动机，并在每步前向派发后按候选草稿推进、回滚填写 bitmask。
+3. **Worker 屏蔽**：每张卡的 Worker 在主线[第 5 站](one-request.md#第-5-站-采样与-mtp-草拟选出-y₀再猜-3-个)拿到 logits 后、采样前改写受约束行。
+4. **异步等待**：开启异步调度时，只要本步批内含依赖上一步未确认占位 token 的受约束请求，整批采样都会一并推迟等待（见[下文](#异步调度本部署开着整批采样要等上一步)）。
 
 ### 1. 入口：API server 校验请求、定下后端
 
@@ -388,11 +393,11 @@ file: structured-output
 
 ### 2. EngineCore：编译文法，编好才调度
 
-EngineCore 收到请求就开始建文法。编译交给一个线程池异步完成，线程数取 CPU 核数的一半；请求先处在"等文法"的状态，不会被调度。调度器每轮检查一次编译好了没有，这次检查最多等 100 微秒：它是单次等待的上限，不是编译总时间，也不是每轮都会花掉的时间。编好之后请求转为普通等待，才轮得到 prefill。xgrammar 自己的编译器最多再开 8 个线程，并缓存编译结果（默认上限 512 MiB），同一个 schema 再来时不必重编。
+EngineCore 收到请求就开始建文法。编译交给一个线程池异步完成，线程数按 `max(1, (cpu_count() + 1) // 2)` 取 CPU 核数向上折半（至少 1 个线程）；请求先处在"等文法"的状态，不会被调度。调度器每轮检查一次编译好了没有，这次检查最多等 100 微秒：它是单次等待的上限，不是编译总时间，也不是每轮都会花掉的时间。编好之后请求转为普通等待，才轮得到 prefill。xgrammar 自己的编译器最多再开 8 个线程，并缓存编译结果（默认上限 512 MiB），同一个 schema 再来时不必重编。
 
 有一种启动方式叫 external_launcher，每个 TP rank（[张量并行](tensor-parallel.md)组里一张卡对应的那个进程）各带一个调度器。异步编译会让各 rank 在不同时刻把请求放行，调度就对不齐了，所以这种方式下改为同步编译。官方双机命令用的是一个 EngineCore 带 8 个 worker 的多进程方式，不受影响。
 
-bitmask 的宽度按模型配置里的词表大小建，也就是 logits 的列数 154880，而不是分词器实际会产出的 154856 个编号（含 154820 个普通条目）。154880 恰好是 32 的整数倍，所以每一行正好装满，与 logits 逐列对应，不需要截断或补位（在 EngineCore 进程的宿主机 CPU 内存里首次遇到带约束请求时分配，主机侧缓冲与内存管理见[主机内存与大页](host-memory-and-hugepages.md)）：
+bitmask 的宽度按模型配置里的词表大小建，也就是 logits 的列数 154880，而不是分词器实际会产出的 154856 个编号（含 154820 个普通条目）。154880 恰好是 32 的整数倍，所以每一行正好装满，与 logits 逐列对应，不需要截断或补位（在 `EngineCore` 进程的宿主机 CPU 内存里，于首次调用 `grammar_bitmask()` 需要产出掩码行时惰性分配；主机侧缓冲与内存管理见[主机内存与大页](host-memory-and-hugepages.md)）：
 
 $$\text{Buffer}_{\text{bitmask}} = \underbrace{32 \times (1 + 3)}_{128\text{ 行}} \times \underbrace{\frac{154880}{32} \times 4\text{ B}}_{19{,}360\text{ B/行}} = 2{,}478{,}080\text{ B} \approx 2.36\text{ MiB}$$
 
@@ -497,7 +502,7 @@ GLM 的三个结束编号 154820、154827、154829 分别是什么，见 [token]
 
 另用一个允许任意字符串的 schema 作示意：已经写到 {"note":"，尚未闭合字符串。154827 的文本 `<|user|>` 可以接在字符串里面，文法因此可能允许该候选；但默认不忽略 EOS 时，引擎把 154827 也放在停止集合里，达到最少输出数后若采样选中它，请求就在 JSON 写完前结束。154829 的 `<|observation|>` 同理。这里说明源码可达的提前停止条件，没有测量模型实际选中这些编号的概率。
 
-rc2 与固定 main 会把请求的全部停止编号交给编译入口，并由 XGrammar 后端在非空时覆盖 matcher 的停止集合；旧基线和 v0.26 没有这次传递。实际部署仍须确认安装的库、分词器入口和停止集合，不能把新版传参套回旧镜像。取消、长度上限与停止字符串等外部收尾条件仍可能截断输出。
+`v0.30.0`（`ced6857a`）与 `main`（`ba15685a`）会把请求的全部停止编号交给编译入口，并由 XGrammar 后端在非空时覆盖 matcher 的停止集合；旧基线 `0fc695fc` 和 `v0.26.0rc` 没有这次传递。实际部署仍须确认安装的库、分词器入口和停止集合，不能把新版传参套回旧镜像。取消、长度上限与停止字符串等外部收尾条件仍可能截断输出。
 
 ## 常见误解
 
@@ -509,9 +514,9 @@ rc2 与固定 main 会把请求的全部停止编号交给编译入口，并由 
 - **"不同 schema 要用不同后端，auto 能自动混用。"** 同一个后端可以服务任意多个 schema；反过来，一个引擎只能有一个后端，昇腾补丁会拒绝解析出另一个后端的请求。
 - **“思考过程不受约束。”** 取决于配置。官方双机命令没有 reasoning parser，从第一个输出 token 起就受约束；配置 glm45 后，默认不约束推理区，等思考结束才开始约束。若显式打开 enable_in_reasoning，结构化输出管理器会在推理阶段也填充约束掩码，因此仅配置 glm45 不能确定约束开始的阶段。
 - **"MTP 的 3 个草稿共用一行 bitmask。"** 每个草稿位置的前缀不同，各填一行；StructuredOutputManager 临时接受草稿、逐位置填完再回滚。
-- **"异步调度遇到结构化输出就整体失效。"** 上一步 token 未确认时，本步的填表和整批采样要推迟，本部署 decode 阶段每一步都是这样；前向仍然提前派发。
-- **"只有带 schema 的请求会变慢。"** 异步调度下推迟的是整批采样，同批不带约束的请求也要跟着等。
-- **"打开 V2 就能在 NPU 上改 logits，而且 GLM 一定能用。"** V2 需要显式开启，开关只决定选哪个 runner；GLM、MTP 与图模式的组合是否兼容没有验证。
+- **"异步调度遇到结构化输出就整体失效。"** 只有当本步批内存在依赖上一步未确认占位 token 的受约束请求时，填表和整批采样才需推迟（未配解析器在 decode 连续受约束时每步如此）；本步前向仍然提前派发。
+- **"只有带 schema 的请求会变慢。"** 异步调度触发上述等待时，推迟的是整批采样，同批不带约束的请求也要跟着等。
+- **"打开 V2 就能在 NPU 上改 logits，而且 GLM 一定能用。"** `v0.30.0` 下 V2 需要显式开启（`main` 已默认锁定 V2 并对 `VLLM_USE_V2_MODEL_RUNNER=0` 抛 `ValueError`）；开关只决定选哪个 runner，GLM、MTP 与图模式的组合是否兼容仍需实测确认。
 
 ## 对照源码
 
@@ -768,7 +773,7 @@ rc2/main 还在前置校验拒绝空 JSON schema 字符串、json_object=false�
 
 按知识库四版本正式钉点核对：`v0.23.0`（`2c59ff10` / `0fc695fc`）、`v0.26.0rc`（`2ed6cbba` / `568afb3a`）、`v0.30.0` 主基线（`c09d3e20` / `ced6857a`）与 `main`（`8d6180e2` / `ba15685a`）；**本文 GLM-5.3-Flash 双机算例沿用例外 B 专用镜像钉点 `db701c1f`（配套 `vllm@0fc695fc`），与四版社区分支分别核对。**
 
-**`v0.30.0` 与 `main` 的两处关键跃迁：上游统一约束起点并传递完整停止集合，昇腾 `main` 全量切入 V2 NPU 原地 Triton 快路径。** `v0.30.0` 配套 `vllm@ced6857a` 在 `StructuredOutputManager` 中统一计算从哪个草稿 token 起施加 grammar（先去 `-1` padding、保留推理前缀、遇拒绝不再越界推进并最终 rollback），且将 `all_stop_token_ids` 传入 `xgrammar` 编译入口覆盖 matcher 停止集合；昇腾侧 `v0.30.0` 仍默认 V1 CPU 往返慢路径（`VLLM_USE_V2_MODEL_RUNNER=1` 才开 V2 Triton kernel），到 `main`（`8d6180e2`）已删除 `model_runner_v1.py` 并通过 `patch_use_v2_model_runner.py` 固定启用 V2，使 `vllm_ascend/ops/triton/apply_grammar_bitmask.py` 成为默认在 NPU 上原地施加 bitmask 的快路径，同时在 `patch_structured_output.py#L160-L202` 新增 `_patch_xgrammar_disable_any_whitespace()` 强制 `separators=None` 以规避 `xgrammar 0.2.7/0.2.8` 在 `disable_any_whitespace=True` 下的逗号循环截断问题。Recipe 段落仅核对独立库 `935817c6` 的 `OutputConstraint` 选择与调用方职责。
+**`v0.30.0` 与 `main` 的两处关键跃迁：上游统一约束起点并传递完整停止集合，昇腾 `main` 全量切入 V2 NPU 原地 Triton 快路径。** `v0.30.0` 配套 `vllm@ced6857a` 在 `StructuredOutputManager` 中统一计算从哪个草稿 token 起施加 grammar（先去 `-1` padding、保留推理前缀、遇拒绝不再越界推进并最终 rollback），且将 `all_stop_token_ids` 传入 `xgrammar` 编译入口覆盖 matcher 停止集合。昇腾侧 `v0.30.0` 仍默认 V1 CPU 往返慢路径（`VLLM_USE_V2_MODEL_RUNNER=1` 才开 V2 Triton kernel）；到 `main`（`8d6180e2`）已删除 `model_runner_v1.py` 并通过 `patch_use_v2_model_runner.py` 强制锁定 V2（显式设 `VLLM_USE_V2_MODEL_RUNNER=0` 会直接抛 `ValueError`），使 `vllm_ascend/ops/triton/apply_grammar_bitmask.py` 成为默认在 NPU 上原地施加 bitmask 的快路径。同时，`main` 在 `patch_structured_output.py#L160-L202` 新增 `_patch_xgrammar_disable_any_whitespace()`，导入 XGrammar 时为未显式指定 `separators` 的 JSON 编译调用补传 `separators=None`，规避 `xgrammar 0.2.7/0.2.8` 在 `disable_any_whitespace=True` 下的逗号循环截断问题；上游 `main` 也对显式选 `lm-format-enforcer` 打印弃用告警。Recipe 段落仅核对独立库 `935817c6` 的 `OutputConstraint` 选择与调用方职责。
 
 | 核验维度 | `v0.23.0`（`2c59ff10` / `0fc695fc`） | `v0.26.0rc`（`2ed6cbba` / `568afb3a`） | `v0.30.0`（`c09d3e20` / `ced6857a`，主基线） | `main`（`8d6180e2` / `ba15685a`） |
 | --- | --- | --- | --- | --- |

@@ -211,9 +211,12 @@ LoRA（Low-Rank Adaptation，低秩适配）换了个办法：**基座权重 W �
 - 原来那一路：输入 x 乘基座 W，和没挂之前完全一样；
 - 新挂的那一路：x 先乘 A 压窄、再乘 B 抬回来，乘一个固定比例 s 之后加上去。
 
-三个名字先说清楚：中间那个窄维度叫**秩**（rank）r，常见取 8、16、32；一次微调在所有被挑中的层上留下的那一包 A、B，合起来叫一个**适配器**（adapter）；加回去时乘的那个固定系数叫**缩放**（scaling）s。在 vLLM 的权重加载实现中，没有显式提供缩放时采用 `s = α / r`，这里的 r 是适配器的实际秩，α 是训练时定的超参，跟着适配器一起存下来；显式提供缩放时则采用给定值。一个适配器通常覆盖好几类层的多对 A、B，不是整个模型只有两个小矩阵。
+三个名字先说清楚：中间那个窄维度叫**秩**（rank）r，常见取 8、16、32；一次微调在所有被挑中的层上留下的那一包 A、B，合起来叫一个**适配器**（adapter）；加回去时乘的那个固定系数叫**缩放**（scaling）s。在 PEFT 配置加载路径中，标准 LoRA 取 `s = α / r`（开启 `use_rslora` 时取 `α / √r`），而底层权重对象未显式传入 `scaling` 时也回退为 `α / r`，加载阶段直接把 `s` 乘进 `B` 保存。一个适配器通常覆盖好几类层的多对 A、B，不是整个模型只有两个小矩阵。
 
-服务保留这条计算旁路，以便按请求选择适配器；使用适配器时，要多算“压窄、抬回”两次乘法，并为适配器权重和中间结果留出存储空间。一线在 `v0.30.0` 主基线上开 `--enable-lora` 前先记住三条硬规矩：**① 设备显存按 `--max-loras × --max-lora-rank` 预付**（不挂适配器就别开总开关）；**② `max_loras=1` 在 A2/A3 上有 Triton 融合快路，但 `max_lora_rank >= 128` 会静默退回纯 PyTorch 慢路径**；**③ MoE 模型同时开 `LoRA + EP>1` 会强制切至 `ALLTOALL` 通信**（已支持非量化与 W8A8 动态量化，不支持 Fused MC2 与动态 EPLB）。
+服务保留这条计算旁路，以便按请求选择适配器；使用适配器时，要多算“压窄、抬回”两次乘法，并为适配器权重和中间结果留出存储空间。一线在 `v0.30.0` 主基线上开 `--enable-lora` 前先记住三条硬规矩：
+1. **显存按名额预付**：设备槽位按 `--max-loras × --max-lora-rank` 预分配，不打算挂适配器就别开总开关。
+2. **单槽融合门槛与大秩退路分开看**：`max_loras=1` 在 A2/A3 未完全分片打包路径下优先走 Triton 融合快路，不满足融合门槛时先退独立 `matmul`；而在常规 SGMV/BGMV 路径下，`max_lora_rank >= 128`（或缺自定义算子能力位）会静默退回纯 PyTorch 实现。
+3. **`LoRA + EP>1` 强制切 `ALLTOALL`**：MoE 模型同时开 `LoRA + EP>1` 会强制改走 `ALLTOALL` 通信（已支持非量化与 W8A8 动态量化，不支持 Fused MC2 与动态 EPLB）。
 
 ```wiki-diagram
 file: lora
@@ -325,14 +328,14 @@ file: lora-fig-punica-paths
 沿图看清三处最容易踩坑的边界：
 
 - **MoE 模型的双层索引**：适配器索引还要和专家索引组合起来，对展开后的专家输入行算更新、再结合路由权重，比普通线性层多一层索引关系（token 怎么分派到专家见 [MoE](moe.md)）。
-- **310P 与大秩静默退回纯 PyTorch**：旧部署在 310P 上，或最大秩设到 128 及以上时，会把 SGMV/BGMV 绑定到上游的纯 PyTorch 实现。`v0.30.0` 起改为检查 `HardwareProfile`（昇腾四家族硬件能力档案，见 [v0.30.0 升级清单](v030-release-baseline.md)）的 `LORA_CUSTOM_OPS` 能力位，或判定 `max_lora_rank >= 128` 走同一退路，且该选择分支没有专门提示日志。新版单槽（`max_loras=1`）路径还会另选 Triton 融合或 matmul 实现。
+- **310P 与大秩在 SGMV/BGMV 绑定上静默退回纯 PyTorch**：旧部署在 310P 上，或 `max_lora_rank >= 128` 时，会把 SGMV/BGMV 绑定到上游纯 PyTorch 实现。`v0.30.0` 起改为检查 `HardwareProfile`（昇腾四家族硬件能力档案，见 [v0.30.0 升级清单](v030-release-baseline.md)）的 `LORA_CUSTOM_OPS` 能力位，或判定 `max_lora_rank >= 128` 走同一退路，且该绑定分支没有专门提示日志；若同时满足 A2/A3、`max_loras=1` 且未开完全分片的打包条件，`lora_ops.py` 会在进入 SGMV/BGMV 前优先选 Triton 单槽融合或独立 `matmul` 路径。
 - **ACL Graph 捕获分桶**：批描述符记录「这一批带不带 LoRA」和「这一步有几个活跃适配器」，但捕获哪些组合由配置决定。旧上游在启用 LoRA 图专化时分别准备带与不带适配器的图；进一步启用活跃数量专化后，才把适配器数映射到捕获的数量档位。未启用数量专化时，各个非零数量共用同一个数量键；找不到匹配图时，允许 `NONE` 模式才回到普通执行，否则断言报错（图模式见 [ACL Graph](acl-graph.md)）。旧昇腾指南推荐图模式，同时对应支持矩阵将 LoRA 标为 Experimental（实验性支持）。
 
 ## 低秩适配怎样改变量化专家的通信路径
 
-在带专家并行（`EP`）与量化的 MoE 部署上评估挂接 LoRA 时，需要把**旧版支持矩阵、正式版 `ep_size > 1` 通信改道规则和具体模型验收**三件事分开核对（例外 B 的 [GLM-5.3-Flash 双机部署](glm-5-3-flash-two-node.md#部署前提)官方在线命令未传 `--enable-lora`，[示例请求](one-request.md)仅走基座通路）：
+在带专家并行（`EP`）与量化的 MoE 部署上评估挂接 LoRA 时，需要把**旧版文档支持矩阵、代码层 `ep_size > 1` 通信改道规则和具体模型验收**三件事分开核对（例外 B 的 [GLM-5.3-Flash 双机部署](glm-5-3-flash-two-node.md#部署前提)官方在线命令未传 `--enable-lora`，[示例请求](one-request.md)仅走基座通路）：
 
-1. **旧版文档支持矩阵**：历史绑定镜像（及 `v0.23.0` / `v0.26.0rc`）的昇腾特性文档明确写出，当时 MoE 模型挂 LoRA 不支持 **expert parallel 与量化**，而该双机配置同时启用了 `EP16` 与 `W8A8`（见 [Expert Parallel](expert-parallel.md)、[量化](quantization.md)）。
+1. **旧版文档支持矩阵**：历史绑定镜像及 `v0.23.0` / `v0.26.0rc` 的昇腾特性文档明确写出，当时 MoE 模型挂 LoRA 在文档支持表上不支持 **expert parallel 与量化**（尽管 `v0.26.0rc` 代码已提前合入下方 `ALLTOALL` 改道逻辑），而该双机配置同时启用了 `EP16` 与 `W8A8`（见 [Expert Parallel](expert-parallel.md)、[量化](quantization.md)）。
 2. **正式版 `ep_size > 1` 的强制通信选择**：在 `v0.30.0` 与 `main` 中，支持矩阵已放开非量化及 `W8A8` 动态量化配 `AllGather / All-to-All`（Fused MC2 与动态 EPLB 仍不支持）。一旦同时启用 `LoRA` 与 `EP` 且 `ep_size > 1`，引擎会在按硬件挑路之前将 MoE 通信强制切为 **`ALLTOALL`**（`ep_size == 1` 走 `ALLGATHER`），因为融合 `MC2` 核内部无法插入低秩旁路；原本双机 `EP16` 小批 decode 依赖的 `MC2` 快路径会随之改道。
 3. **实际异构模型验收独立于通用矩阵**：通用矩阵放开 `W8A8_DYNAMIC + ALLTOALL` 不等于 `GLM-5.3-Flash` 或特定适配器已完成端到端精度与时延验收，改道后的跨机带宽与吞吐仍须实测。
 
@@ -413,11 +416,11 @@ Hub 方式有额外门槛：除非仓库列表非空，且 VLLM_PLUGINS 显式�
 
 内置 Hub resolver 明确声明不面向生产环境；正式部署可先将选定版本的适配器准备到受控本地目录，再使用固定集合注册或本地查找，避免把请求时自动远端下载当作生产部署配方。
 
-- 预付：建层时按「名额 × 最大秩」把 A、B 的位置全部开好，与实际加载数无关 [C5]；开启 `fully_sharded_loras` 时，列并行层上这一维还会按 TP 份数再切。
+- 预付：建层时按「名额 × 最大秩」把 A、B 的位置全部开好，与实际加载数无关 [C5]；开启 `fully_sharded_loras` 时，列并行层按 TP 份数再切 `A` 的秩维，行并行层按 TP 份数再切 `B` 的输出维（`A` 的输入维原本已按 TP 切分）。
 - 旧版普通线性旁路分为压、抬两步，按段（SGMV）与按行（BGMV）入口都在；上游映射恒传 `is_prefill=True` [C27]，所以普通线性层的选择器在 decode 也走 SGMV。MoE 和 logits 直接调用 BGMV，不经过这个选择器，见来源 9；新版单槽路径另见版本表。
 - 不打算挂适配器就别开总开关：层被替换、槽位被预付，都是白花。
 - MoE 模型上，钉住版本里 EP 与量化这两个组合官方明说不支持，本部署两样都占；固定 main 开着 LoRA、EP 且 EP 组大于 1 时会强制 All-to-All [C25]，而本部署在 A2 上平时只在 MC2 与 AllGather 之间二选一。
-- 缩放系数在加载阶段就被乘进 B 并把 `scaling` 置 1 [C29]，所以运行时看不到单独的乘 s；`s = α / r` 的定义也在同一处。
+- 缩放系数在加载阶段就被乘进 B 并把 `scaling` 置 1 [C29]，所以运行时看不到单独的乘 s；PEFT 加载按是否开启 `use_rslora` 取 `α / √r` 或 `α / r`，底层构造缺省同样回退为 `s = α / r`。
 - 图执行的两个描述符字段见来源 28，runner 传值见来源 11；真正的捕获组合和数量归一化分别见来源 41、42。旧版支持矩阵将特性标为 Experimental [S26]。
 
 ### 版本差异
@@ -433,7 +436,7 @@ Hub 方式有额外门槛：除非仓库列表非空，且 VLLM_PLUGINS 显式�
 | ACL Graph 参数表 | 1 份 `GraphParams` [C21] | 按 `has_lora` 拆成两份（仅 FULL 图按批描述符选） [C22] | 合并回 1 份，不再按 `has_lora` 拆分 [C23] | 同 `v0.30.0` |
 | 上游多模态/MoE 格式与 Resolver | 默认多模态按模态选 1 个（显式优先）；混合 2D/3D 默认关；内置文件/Hub resolver 与同名锁 | 公共 HTTP 入口迁至 `serve/engine`；MoE 转换改从包装对象取专家信息；新增 `shared-outer` 开关 | tower 改查模型能力声明并按模态取计数；显式目标层与默认支持层分开筛选；Resolver 规则一致 | 延续 `v0.30.0` 契约（`vllm@ba15685a:vllm/config/lora.py#L31-L55` 保持默认 `max_loras=1`、`max_lora_rank=16`） |
 
-单槽融合快路的精细门槛（如输出宽度 $\ge 8192$ 时秩 $\le 16$ 最多 32 token、较大秩最多 64 token；输出宽度 $\ge 5120$ 且秩 $\ge 16$ 时最多 64 token；以及需 Triton 可用、处于图捕获上下文、连续 BF16 张量与打包 A/B）以 `vllm_ascend/lora/lora_ops.py` 实际入口为准，不满足时按单槽/打包条件依次退回 matmul 或常规 SGMV/BGMV。历史 `v0.23.0` 维护分支 `2c59ff10` 不含 GLM 模型，本页 GLM 走读仍按 `db701c1f` 与 `vllm@0fc695fc` 核对；两份旧代码的 wrapper 与图参数文件均无上述单槽快路与按 `has_lora` 拆表。
+单槽融合快路的精细门槛以 `vllm_ascend/lora/lora_ops.py` 实际入口为准：例如输出宽度 $\ge 8192$ 时秩 $\le 16$ 最多 32 token、较大秩最多 64 token，输出宽度 $\ge 5120$ 且秩 $\ge 16$ 时最多 64 token，且要求 Triton 可用、处于图捕获上下文、连续 BF16 张量与打包 A/B；不满足时按单槽/打包条件依次退回独立 `matmul` 或常规 SGMV/BGMV。历史 `v0.23.0` 维护分支 `2c59ff10` 不含 GLM 模型，本页 GLM 走读仍按 `db701c1f` 与 `vllm@0fc695fc` 核对；两份旧代码的 wrapper 与图参数文件均无上述单槽快路与按 `has_lora` 拆表。
 
 ### 源码位置
 

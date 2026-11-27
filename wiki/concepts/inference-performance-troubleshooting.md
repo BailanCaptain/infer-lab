@@ -152,7 +152,7 @@ file: inference-performance-troubleshooting-fig-funnel
 - **适用现象与首取证据**：单步设备时间变长，或 decode 与长输入同批时出现停顿。记录该步 prefill/decode 有效位置数、补齐后的实际执行尺寸、历史长度、实际图模式、MoE 专家通信方案，以及投机解码（如 **MTP**）的候选数与实际接受数。**算子**是设备执行的一项运算；**attention** 让当前位置读取、汇合相关历史信息。长输入越过门槛时，不仅增加算量，还会连带触发图选择切换、批次补齐与专家通信路径切换（场景 M 的完整联动数字见[多请求页](concurrent-requests.md)）。
 - **区分实验**：固定输入与到达表，只控制每步预算，确认实际分块和设备步骤长度是否改变。匹配的 A/B 结果可支持“这项配置在这类负载下改善了等待”，但若要声称“收益完全来自某个算子”，仍需补对应路径的算子轨迹证据；若主要成本随历史长度增长，沿 [attention 成本](attention-cost.md)找实际读取对象，并用[性能模型](inference-performance-analysis.md)判断算力与访存谁更紧。
 - **预算与算子边界**：预算表示每轮可安排的工作量，预算翻倍不能推出服务快一倍。上游文档以吞吐为目标给出的“大 GPU 上较小模型可尝试大于 8192 预算”建议，不能直接当作跨机 NPU（如[GLM-5.3-Flash 双机部署](glm-5-3-flash-two-node.md#部署前提)，本页无该部署的实测改善比例）的推荐值，单轮耗时、输出间隔和总轮数均须实测（流水线并行动态分块另见 `v0.30.0` 的 [`profiling_chunk_config`](../params/profiling-chunk-config.md)，`main` 已移除）。**量化**改变位宽与算子路径，须同步验证质量；**speculative decoding** 的收益取决于接受率与验证成本，候选数增长不等于实际产出增长（详见[量化](quantization.md)与[投机解码](speculative-decoding.md)）。
-- **真机反直觉负扩展对照**：切勿在未取设备轨迹时盲目堆并行或拆池——例如在 [Ascend 910B3 真机实测基线](../sources/ascend-910b3-measured-baseline.md) 中，固定 `u=0.85` 将 `Qwen3-8B` 从 `TP=1` 扩至 `TP=8` 时，`c=1` `TPOT` 反而从 `78.54 ms` 升至 `94.42 ms`（每卡本地 KV 增大叠加非连续整池 `Slice` 候选机制与行并行 `AllReduce`）；而 `Qwen3-30B-A3B` 在 `4P4D` 叠加 `--enforce-eager` 等配置下 `c=1` `TPOT` 相对四卡混部图模式恶化 `3.952×`（`77.90 → 307.83 ms`）。
+- **真机反直觉负扩展对照**：切勿在未取设备轨迹时盲目堆并行或拆池——例如在 [Ascend 910B3 真机实测基线](../sources/ascend-910b3-measured-baseline.md) 中，固定 `u=0.85` 将 `Qwen3-8B` 从 `TP=1` 扩至 `TP=8` 时，`c=1` `TPOT` 反而从 `78.54 ms` 升至 `94.42 ms`（每卡本地 KV 增大叠加非连续整池 `Slice` 候选机制与行并行 `AllReduce`）；而 `Qwen3-30B-A3B` 在 `4P4D` 叠加 `--enforce-eager`、关闭前缀缓存及不同最大长度/显存比例的配置下，`c=1` `TPOT` 相对四卡混部图模式升至 `3.952×`（`77.90 → 307.83 ms`，多变量同时变化，不能单独归因于拆池本身）。
 
 ## 设备两段工作之间空着：它在等主机还是等依赖
 
@@ -160,7 +160,7 @@ file: inference-performance-troubleshooting-fig-funnel
 - **三步判别与取证点**：
   1. **先问主机有没有及时提交**：取 `prepare_inputs` 完成时刻与运行时算子下发时间戳。若空隙前主机仍在整理输入或等 Python 锁，固定设备路径检查 CPU 竞争，再比较 [CPU 绑定](cpu-binding.md)或[异步调度](async-scheduling.md)。
   2. **再看设备前序依赖与跨卡同步**：若主机早已提交而设备流仍未开跑，在 `trace_view.json` 核查跨流事件同步或集合通信对端到达时刻，不能把等依赖统称为 CPU 瓶颈。
-  3. **最后核图模式命中与回退尺寸**：确认空隙源自逐算子主机发射后，启用 **graph mode** 并从 ModelRunner 日志核实实际命中的图模式与发生回退的批尺寸，再看主机空隙与端到端指标是否同步下降（详见[图模式分层](graph-mode-layer.md)、[ACLGraph](acl-graph.md)与 [NPUGraph-ex](npugraph-ex.md)；旧脚本若残留 [`weight_prefetch_config`](../params/weight-prefetch-config.md)、[`multistream_overlap_gate`](../params/multistream-overlap-gate.md) 或 [`enable_async_exponential`](../params/enable-async-exponential.md)，先核对是否已在 `v0.26` / `v0.30.0` 移除，避免触发严格未知键拒收）。
+  3. **最后核图模式命中与回退尺寸**：确认空隙源自逐算子主机发射后，启用 **graph mode** 并从 ModelRunner 日志核实实际命中的图模式与回退批尺寸，再看主机空隙与端到端指标是否同步下降（详见[图模式分层](graph-mode-layer.md)、[ACLGraph](acl-graph.md)与 [NPUGraph-ex](npugraph-ex.md)）。若旧启动脚本残留 [`weight_prefetch_config`](../params/weight-prefetch-config.md)、[`multistream_overlap_gate`](../params/multistream-overlap-gate.md) 或 [`enable_async_exponential`](../params/enable-async-exponential.md)，先核对它们是否已在 `v0.26` / `v0.30.0` 移除，避免触发严格未知键拒收。
 - **阶段判别边界**：判断阶段要结合提示词计算进度，不能只数本轮 token——PD 交接时，一个 token 的块仍可能属于 prefill；启用投机解码时，尾部提示词块也可能恰好具有验证批次的宽度。固定镜像在投机路径中先检查全部提示词是否已算完，再判断整齐 decode；最终图模式还要经过分派与 DP 协调。
 
 ## 缓存紧张，暂停和重算越来越多
@@ -177,7 +177,7 @@ file: inference-performance-troubleshooting-fig-funnel
 
 如果其他卡一直等某一张卡，先控制这张卡之前的工作量，看等待是否随之减少；这能区分迟到与交换本身慢。若参与者都已具备条件，则固定交换规模核对拓扑、链路和并行通信。机制见[集合通信](collective-communication.md)，解释等待的方法见[关键路径](inference-performance-analysis.md)。
 
-请求偏斜去查 [DP 路由](dp-request-routing.md)，专家偏斜去查 [EPLB](eplb.md)，即调整专家放置或副本以缓解不均的机制。移动专家也有开销、支持范围和触发条件；单次短窗口偏斜不代表应立即重排。比较并行方案时，既计减少的本地计算，也计新增通信和各卡容量——例如在 [Ascend 910B3 真机实测基线](../sources/ascend-910b3-measured-baseline.md) 中，`Qwen3-30B-A3B` 在 `c ≤ 16` 负载下从 `TP=4+EP=4` 扩到 `DP=2+TP=4+EP=8` 后，单卡权重虽降 `47.32%`，但跨 DP 通信、低并发分流与前缀命中率下降使总吞吐反而从 `179.70` 降至 `149.45 tok/s`。
+请求偏斜去查 [DP 路由](dp-request-routing.md)，专家偏斜去查 [EPLB](eplb.md)，即调整专家放置或副本以缓解不均的机制。移动专家也有开销、支持范围和触发条件；单次短窗口偏斜不代表应立即重排。比较并行方案时，既计减少的本地计算，也计新增通信和各卡容量——例如在 [Ascend 910B3 真机实测基线](../sources/ascend-910b3-measured-baseline.md) 中，`Qwen3-30B-A3B` 在 `c ≤ 16` 负载下从 `TP=4+EP=4` 扩到 `DP=2+TP=4+EP=8` 后，单卡权重虽降 `47.32%`，总吞吐却从 `179.70` 降至 `149.45 tok/s`（跨 DP 通信、低并发分流与前缀命中率下降均为待逐项隔离的候选因素）。
 
 ## 设备算完了，客户端却还在等
 
@@ -199,7 +199,7 @@ file: inference-performance-troubleshooting-fig-tradeoffs
 
 | 目标 | 先量什么、怎样比较 | 必须一起验收的代价 |
 | --- | --- | --- |
-| 提高吞吐 | 固定业务输入与到达方式，逐档比较批量/预算；确认有效输出和达标请求增长 | 首字、输出间隔、失败数、峰值内存 |
+| 提高吞吐 | 固定业务输入与到达方式，逐档比较批量/预算；确认有效输出和达标请求增长 | 首字、输出间隔、失败数、峰值内存与输出正确性 |
 | 压低长尾 | 按输入/输出长度分组，定位最慢请求的阶段，再控制长短请求相互影响 | 不能靠拒绝或丢弃慢请求制造 P95 改善；统计所有结局 |
 | 节省内存 | 分清权重、历史、图与临时空间，选择可用的量化、长度限制或卸载实验 | 任务质量、传输时间、重算与峰值变化 |
 | 选择并行策略 | 固定模型与质量要求，比较每卡容量、单步关键路径、实际负载和单位资源产出 | 通信增长、放置限制、路由与故障范围 |
@@ -230,12 +230,12 @@ file: inference-performance-troubleshooting-fig-tradeoffs
 
 ### 版本差异
 
-**跨版本排查性能回归时，除遵循单项实验与六阶段取证方法外，还必须把最终配置、实际 runner（MRV1 vs MRV2，历史过渡边界见 [v0.30.0rc2 快照说明](../sources/v030rc2-baseline.md)）与 KV 显存预算后处理链路一并记入实验档案。** 在 `v0.30.0` 及 `main` 中，显式 `kv_cache_memory_bytes` 仍跑 `profile_run`，但不走按利用率自动算预算的相同分支，而是继续应用多组缩放、稀疏 KV 卸载与 [`kvpp_config`](../params/kvpp-config-0445bd352140.md)（KVPP）约束；PCP 权重分片与 SFA C8 也会同时牵动通信与显存布局，单个“可用字节数”不能直接跨版本对比请求容量；旧 GLM 的图/MTP/MC2 账单仍锚定固定镜像 `db701c1f` 不随之重算。
+**跨版本排查性能回归时，除遵循单项实验与六阶段取证方法外，还必须把最终配置、实际 runner（MRV1 vs MRV2，历史过渡边界见 [v0.30.0rc2 快照说明](../sources/v030rc2-baseline.md)）与 KV 显存预算后处理链路一并记入实验档案。** 在 `v0.30.0` 及 `main` 中，显式传入 `kv_cache_memory_bytes` 仍会执行 `profile_run`，但不走按利用率自动扣减的分支：`v0.30.0` 在显式快路继续应用稀疏 KV 卸载与 [`kvpp_config`](../params/kvpp-config-0445bd352140.md)（KVPP）约束，而 `main` 进一步将多组缩放（`_scale_kv_cache_memory_for_multi_group`）也并入该显式快路。同时，PCP 权重分片与 SFA C8 也会牵动通信与显存布局，单个“可用字节数”不能直接跨版本对比请求容量；旧 GLM 的图/MTP/MC2 账单仍锚定固定镜像 `db701c1f` 不随之重算。
 
 | 核对项 | `v0.23.0 (2c59ff10)` | `v0.26.0rc (2ed6cbba)` | `v0.30.0 (c09d3e20)` | `main (8d6180e2)` |
 |---|---|---|---|---|
-| Runner 路径与主机空隙取证 | 仅 MRV1（`model_runner_v1.py`） | 仅 MRV1（`model_runner_v1.py`） | 默认 MRV1，`use_v2_model_runner` 可选切 MRV2（`worker.py#L498-L518`） | MRV2 唯一路径（`worker.py#L589-L618`），常驻设备缓冲与异步调度路径不同 |
-| KV 显存预算计算（`determine_available_memory`） | 基础利用率扣除权重/激活/非 torch（`worker.py#L527-L565`） | 延续基础探测（`worker.py#L511-L555`） | 叠加多组缩放、KV 卸载与 KVPP 预算裁剪（`worker.py#L567-L666`） | 同 `v0.30.0`，并扩展 `_get_gpu_memory_utilization()` 与 HiSparse 显存统计（`worker.py#L664-L785`） |
+| Runner 路径与主机空隙取证 | 默认 MRV1（`model_runner_v1.py`），环境变量可选早期 MRV2 | 默认 MRV1，环境变量可选早期 MRV2 | 默认 MRV1，`use_v2_model_runner` 可选切 MRV2（`worker.py#L498-L518`） | MRV2 唯一路径（`worker.py#L589-L618`），常驻设备缓冲与异步调度路径不同 |
+| KV 显存预算计算（`determine_available_memory`） | 基础利用率扣除权重/激活/非 torch（`worker.py#L527-L565`） | 延续基础探测（`worker.py#L511-L555`） | 自动路径叠加多组缩放、KV 卸载与 KVPP；显式快路应用卸载与 KVPP（`worker.py#L567-L666`） | 显式快路同步并入多组缩放，并扩展 `_get_gpu_memory_utilization()` 与 HiSparse 统计（`worker.py#L664-L785`） |
 | 剖析器入口（`NPUWorker.profile`） | 惰性构造 `TorchNPUProfilerWrapper`（`worker.py#L940-L962`） | 同左（`worker.py#L1034-L1056`） | 同左（`worker.py#L1230-L1252`） | 同左，兼容 MRV2 调用链（`worker.py#L1317-L1348`） |
 | 现场方法复用与边界 | 六类取证方法可复用；GLM 专用分支见 `db701c1f` | 方法可复用；参数默认值与新特性查对应机制页 | 方法可复用；须同步记录最终 runner、多组/卸载/KVPP 预算 | 方法可复用；结合 MRV2 与在线采集指南核对现场包 |
 

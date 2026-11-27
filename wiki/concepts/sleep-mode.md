@@ -139,7 +139,7 @@ file: sleep-mode-intuition
 
 上线前先盯住 `v0.30.0` 主基线的两条必配门槛（漏掉任意一条都会报错）：
 
-- **检查并移除冲突的 `expandable_segments:True` 项**：睡眠专用内存池（`camem`）与可扩展分配段互斥；启动前须检查 `PYTORCH_NPU_ALLOC_CONF` 并剔除其中的 `expandable_segments:True`（若无其他自定义项可直接 `unset`，若环境同时配置了其他合法分配器键则保留其余键；分配器与运行时变量边界见[昇腾运行时与调优](ascend-runtime-and-tuning.md)），否则初始化内存池时直接触发断言失败。
+- **检查并移除冲突的 `expandable_segments:True` 项**：睡眠专用内存池（`camem`）与可扩展分配段互斥。启动前须检查 `PYTORCH_NPU_ALLOC_CONF` 并剔除其中的 `expandable_segments:True`（若无其他自定义项可直接 `unset`，若同时配置了其他合法分配器键则保留其余键；分配器与运行时变量边界见[昇腾运行时与调优](ascend-runtime-and-tuning.md)），否则初始化内存池时会直接触发断言失败。
 - **关闭 `FRACTAL_NZ` 配置守卫**：须显式传入 `--additional-config '{"weight_nz_mode": 0}'`（或开启自动将 NZ 清零的 `rl_config.enabled`），否则 `wake_up()` 唤醒时直接抛 `ValueError: FRACTAL_NZ mode is enabled`。
 
 想象同一张 NPU（昇腾计算卡）轮流做两件事：先生成一批回答，再用这些回答训练模型。生成结束后，推理进程暂时没有工作，但权重和缓存仍占显存。Sleep Mode 把可释放的那部分让给训练；训练结束、让回空间后，推理侧再唤醒。
@@ -181,7 +181,7 @@ level 1 先在宿主机内存中给权重池建立 CPU 锁页备份（主机侧 
 
 level 2 不备份权重池，适合马上要接收更新后权重的训练循环。Worker 仍单独保存模型注册的 buffers（不作为训练参数管理、但运行时要用的辅助张量），唤醒后恢复它们；因此“丢弃权重”不等于 CPU 内存占用归零。分配器中标为持久的内存也会跨睡眠保留，池外的其他常驻资源同样不因基本睡眠自动消失。
 
-**用一张卡的示意账看清空间怎样交接：数是示意，公式按分配器的行为计算。** 假设权重标签下可释放的分配为 2 GiB，其中包括 16 MiB 的模型 buffers；缓存标签下可释放的分配为 3 GiB，持久分配为 0.25 GiB，池外常驻资源为 0.75 GiB。这里按实际分配空间记账，已包含分配对齐；只算推理端这几类占用，额外清理关闭，其他占用与分配规格保持不变。训练使用借出的空间后，须先归还，才进入下面的唤醒步骤：
+**用一张卡的示意账看清空间怎样交接：数是示意，公式按 `v0.30.0` 分配器的池边界计算。** 假设权重标签下可释放的分配为 2 GiB，其中包括 16 MiB 的模型 buffers；缓存标签下可释放的分配为 3 GiB，持久分配（如 `v0.30.0` 留在可丢弃池外的持久元数据；`main` 已重构 `camem.py` 池管理）为 0.25 GiB，池外常驻资源为 0.75 GiB。这里按实际分配空间记账，已包含分配对齐；只算推理端这几类占用，额外清理关闭，其他占用与分配规格保持不变。训练使用借出的空间后，须先归还，才进入下面的唤醒步骤：
 
 $$M_{\text{before}} = 2 + 3 + 0.25 + 0.75 = 6\text{ GiB}, \qquad M_{\text{freed}} = 6 - (0.25 + 0.75) = 5\text{ GiB}$$
 
@@ -218,7 +218,7 @@ file: sleep-mode-fig-levels-and-wakeup
 1. **拆清“BF16 权重实际是否转 `NZ`”与“唤醒守卫检查什么”**：第一，看张量真实布局——在非 310P 设备上，`utils.py` 规定普通 `BF16 / FP16` 权重仅当 `weight_nz_mode == 2` 时才转为 `FRACTAL_NZ`（默认 `1` 只转量化权重），因此 `Qwen3-8B` 的 BF16 权重实际保持 `ND` 布局。第二，看唤醒守卫条件——`worker.py` 的 `wake_up()` 并不检查权重张量的真实格式，而是直接读配置值 `if nz_mode:`，只要非零即抛 `ValueError: FRACTAL_NZ mode is enabled...`（未改配置组实测 `level 1` 睡下耗时 `16.593 s`、释放 `48.37 GiB`、Worker 报剩余 `3.02 GiB`，唤醒时被该守卫拦截）。因此报错不代表 BF16 权重原本已转 `NZ`，对 BF16 模型显式传 `'{"weight_nz_mode": 0}'`（或开启 `rl_config`）不会损失在线布局优化。
 2. **显式设 `weight_nz_mode=0` 后的五阶段实测账本**：
 
-| 实测检查点（单卡 `Qwen3-8B` BF16，`weight_nz_mode=0`） | `npu-smi` 板级 HBM 占用 | 扣除初始空载后进程净占 | 主机进程树 RSS | 耗时与输出校验 |
+| 实测检查点（单卡 `Qwen3-8B` BF16，`weight_nz_mode=0`） | `npu-smi` 板级 HBM 占用 | 扣除初始空载基线差值 | 主机进程树 RSS | 耗时与输出校验 |
 | --- | ---: | ---: | ---: | --- |
 | `0_before_engine_init`（建引擎前空载基线） | `3,453 MB`（`3.372 GiB`） | `0 GiB`（基线） | `1.371 GiB` | 板级初始占用基线 |
 | `1_active_after_gen1`（首次生成后活跃态） | `55,740 MB`（`54.434 GiB`） | `51.062 GiB` | `8.189 GiB` | 完整引擎初始化 **`95.830 s`** |
@@ -226,7 +226,7 @@ file: sleep-mode-fig-levels-and-wakeup
 | `3_awake_after_gen2`（唤醒后二次生成） | `55,741 MB`（`54.435 GiB`） | `51.063 GiB` | `8.190 GiB` | `wake_up()` **`2.482 s`**，同输入生成文本逐字一致 |
 | `4_sleeping_level2_discard_all`（`level 2` 睡后） | `6,210 MB`（`6.064 GiB`） | **`2.692 GiB`**（`+2,757 MB`） | `8.200 GiB` | `sleep(level=2)` **`4.334 s`**（仅测卸载，未测重载后生成） |
 
-两处数字边界必须看清。其一，**`2.482 s` 唤醒较 `95.830 s` 初始化快 `38.61×`**，比较的是“存活引擎从 CPU 拷回权重并重映射缓存池”与“从零冷启动完整初始化（含加载、试跑、编译与录图）”两个不同阶段。其二，`npu-smi` 从 `55,740 MB` 降到 `6,211 MB`（`6.065 GiB`）是板级总读数，其中包含建引擎前已占的 `3,453 MB` 空载基线，因此该推理进程睡后净留显存为 **`2.693 GiB`（`2,758 MB`）**——不能把全部 `6.065 GiB` 认作该进程的 CANN/HCCL 上下文，也不能直接推广为多卡每卡残留。
+两处数字边界必须看清。其一，**`2.482 s` 唤醒较 `95.830 s` 初始化快 `38.61×`**，比较的是“存活引擎从 CPU 拷回权重并重映射缓存池”与“从零冷启动完整初始化（含加载、试跑、编译与录图）”两个不同阶段。其二，`npu-smi` 从 `55,740 MB` 降到 `6,211 MB`（`6.065 GiB`）是板级总读数，扣除建引擎前已占的 `3,453 MB` 板级空载基线后差值为 **`2.693 GiB`（`2,758 MB`）**（前提是同卡无其他进程中途增减分配）——不能把全部 `6.065 GiB` 认作该进程的 CANN/HCCL 上下文，也不能直接推广为多卡每卡残留。
 3. **启用 Sleep Mode 时 [RFork](rfork.md) 自动回退默认加载**：`rfork/safety.py` 中的可变权重安全检查 `mutable_weights_bypass_reason()` 只要检测到 `enable_sleep_mode` 为真便返回 `"sleep mode"`，`rfork_loader.py` 随即打印告警并回退至默认模型加载器；即便把 `weight_nz_mode` 设为 `0`，也不会恢复 `RFork` 的权重共享传输。
 
 ## 跨机专家并行怎样协调休眠与唤醒
@@ -252,7 +252,7 @@ file: sleep-mode-fig-levels-and-wakeup
 
 上述旧版本编译设置为 `COMPILE_CUSTOM_KERNELS=1`，仅适用于低于 v0.12.0rc1 的版本；其他版本的完整安装要求仍以对应安装指南为准。
 
-以下是对齐 `v0.30.0` 主基线（`c09d3e20`，与上文单卡 `Ascend 910B3` `Qwen3-8B` 实测口径一致）的 **Level 1 休眠与唤醒验证流程**，在 Linux 昇腾环境执行；它不是 GLM 双机命令。启动前先确保无在途请求、清除与睡眠内存池冲突的 `PYTORCH_NPU_ALLOC_CONF`，并通过 `weight_nz_mode=0` 关闭 `FRACTAL_NZ` 唤醒守卫（若在旧版 `v0.23.0` / `v0.26.0rc` 或 `db701c1f` 镜像上运行，唤醒守卫还读取环境变量，需额外补设 `export VLLM_ASCEND_ENABLE_NZ=0`；上游早期 `< 1 GiB` 入门冒烟文档则以 `Qwen/Qwen2.5-0.5B-Instruct` 演示同一组端点）：
+以下是对齐 `v0.30.0` 主基线（`c09d3e20`，与上文单卡 `Ascend 910B3` `Qwen3-8B` 实测口径一致）的 **Level 1 休眠与唤醒验证流程**，在 Linux 昇腾环境执行；它不是 GLM 双机命令。启动前先确保无在途请求、清除与睡眠内存池冲突的 `PYTORCH_NPU_ALLOC_CONF`，并通过 `weight_nz_mode=0` 关闭 `FRACTAL_NZ` 唤醒守卫。旧版 `v0.23.0` / `v0.26.0rc` 与 `db701c1f` 的 `wake_up()` 同样读取 `get_ascend_config().weight_nz_mode`（未显式传该键时默认从 `VLLM_ASCEND_ENABLE_NZ` 派生，而 RL 权重更新入口 `start_weight_update()` 在旧版直接检查 `VLLM_ASCEND_ENABLE_NZ=0`）；上游早期 `< 1 GiB` 入门冒烟文档则以 `Qwen/Qwen2.5-0.5B-Instruct` 演示同一组端点：
 
 ```bash
 export VLLM_WORKER_MULTIPROC_METHOD=spawn
@@ -297,12 +297,12 @@ CPU 备份按分配器记录的实际字节数申请 pinned memory（便于设�
 
 按知识库四版本正式钉点核对：`v0.23.0`（`2c59ff10` / `0fc695fc`）、`v0.26.0rc`（`2ed6cbba` / `568afb3a`）、`v0.30.0` 主基线（`c09d3e20` / `ced6857a`）与 `main`（`8d6180e2` / `ba15685a`）；**本文 GLM-5.3-Flash 双机对照沿用例外 B 专用镜像钉点 `db701c1f`（配套 `vllm@0fc695fc`），与四版社区分支分别核对。**
 
-**`v0.30.0` 与 `main` 引入并延续了 HCCL 通信锚点（`sleep_lifecycle_anchor`）与双开关额外清理门控。** 当 `rl_config.enabled` 与 `rl_config.sleep_mode_extra_cleanup` 同时为真时，多 rank 在拆业务通信组前通过 `_ensure_lifecycle_anchor` 创建锚点通信组并以 barrier 初始化；若锚点初始化或 MoE prepare 失败，本轮跳过 HCCL teardown。分阶段唤醒时，锚点保留到 `kv_cache` 阶段完成业务组、MoE runtime 与 ACL Graph 的恢复后才调用 `release_lifecycle_anchor()` 释放，避免提前销毁最后一个 HCCL 组。`wake_up` 明确拒绝非零 `weight_nz_mode`（要求设为 0 或开启会自动关 NZ 的 `rl_config`）。到 `main`（`8d6180e2`），level 2 进一步增加 `_save_sleep_parameters` / `_restore_sleep_parameters`（仅在 `weights` 阶段唤醒时恢复发送方省略的参数）以及睡眠/唤醒时对 `global_te` 缓冲区的反注册与重注册（`worker.py#L309-L382`）。
+**`v0.30.0` 与 `main` 引入并延续了 HCCL 通信锚点（`sleep_lifecycle_anchor`）与双开关额外清理门控。** 当 `rl_config.enabled` 与 `rl_config.sleep_mode_extra_cleanup` 同时为真时，多 rank 在拆业务通信组前通过 `_ensure_lifecycle_anchor` 创建锚点通信组并以 barrier 初始化；若锚点初始化或 MoE prepare 失败，本轮跳过 HCCL teardown。分阶段唤醒时，锚点保留到 `kv_cache` 阶段完成业务组、MoE runtime 与 ACL Graph 的恢复后才调用 `release_lifecycle_anchor()` 释放，避免提前销毁最后一个 HCCL 组。`wake_up` 明确拒绝非零 `weight_nz_mode`（要求设为 0 或开启会自动关 NZ 的 `rl_config`）。到 `main`（`8d6180e2`），level 2 进一步增加 `_save_sleep_parameters` / `_restore_sleep_parameters`（仅在 `weights` 阶段唤醒时恢复发送方省略的参数），并在睡眠时反注册 `global_te` 缓冲区、于 `kv_cache` 阶段唤醒时重注册（`worker.py#L309-L382`）。
 
 | 核验维度 | `v0.23.0`（`2c59ff10` / `0fc695fc`） | `v0.26.0rc`（`2ed6cbba` / `568afb3a`） | `v0.30.0`（`c09d3e20` / `ced6857a`，主基线） | `main`（`8d6180e2` / `ba15685a`） |
 | --- | --- | --- | --- | --- |
 | 开关与默认值 | 支持，默认 `False`（`model.py#L297`） | 支持，默认 `False`（`model.py#L306`） | 支持，默认 `False`（`model.py#L342-L344`） | 支持，默认 `False`（`model.py#L375-L380`） |
-| Level 1 / Level 2 内容与恢复 | level 1 备权重、level 2 丢权重并另存 `named_buffers`；非量化专家符合形状时转置 | 无旧专家转置分支；缓存恢复调恢复钩子 | level 1 显式清 `_sleep_saved_buffers`；level 2 存 `named_buffers` 并在 `wake_up` 恢复（`worker.py#L247-L306`）；拒非零 `weight_nz_mode` | 延续 `v0.30.0`；level 2 新增 `_save_sleep_parameters`/`_restore_sleep_parameters`（仅 `weights` 唤醒时恢复），睡眠/唤醒增 `global_te` 缓冲反注册与重注册（`worker.py#L309-L382`） |
+| Level 1 / Level 2 内容与恢复 | level 1 备权重、level 2 丢权重并另存 `named_buffers`；非量化专家符合形状时转置 | 无旧专家转置分支；缓存恢复调恢复钩子 | level 1 显式清 `_sleep_saved_buffers`；level 2 存 `named_buffers` 并在 `wake_up` 恢复（`worker.py#L247-L306`）；拒非零 `weight_nz_mode` | 延续 `v0.30.0`；level 2 新增 `_save_sleep_parameters`/`_restore_sleep_parameters`（仅 `weights` 唤醒恢复），睡眠反注册并于 `kv_cache` 唤醒重注册 `global_te` 缓冲（`worker.py#L309-L382`） |
 | `enable_sleep_mode_extra_cleanup` 与通信锚点 | 默认关，顶层清理键，无 `sleep_lifecycle_anchor` | 默认关，顶层清理键 | 迁入 `rl_config.sleep_mode_extra_cleanup`（须与 `rl_config.enabled` 同真，`ascend_config.py#L371`）；新增 `sleep_mem_optimized.py#L48-L298` 的 `_lifecycle_anchor_group` 通信锚点 | 同 `v0.30.0`（`ascend_config.py#L387`、`sleep_mem_optimized.py#L48-L298`） |
 | 缓存池边界与释放前同步 | 包住整个缓存初始化；分配器无新增同步 | 同 `v0.23.0` | 仅将缓存本体放入可丢弃池（持久元数据留池外）；释放映射前增设备同步 | 延续池外持久元数据，并重构 `camem.py#L159-L290` |
 | 官方在线调用示例 | JSON body 传 `level`（与实际路由查询参数不符） | 改为 URL 查询参数并补全 level 2 重载顺序 | 延续 URL 查询参数与 `weight_nz_mode` 额外配置 | 同 `v0.30.0` |

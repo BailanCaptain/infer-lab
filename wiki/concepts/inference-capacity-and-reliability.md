@@ -82,7 +82,7 @@ file: inference-capacity-intuition
 
 ## 按这个运行点，正常和容错各要几套
 
-沿用上表的工作组合，假设多套**同规格且彼此独立的完整实例**都能保持每套 5 条/秒的能力，流量可以均衡分配，共享存储和网络未成为瓶颈。外部持续到达 12 条/秒，先算正常容量，再按**单套实例同时故障**（$N+1$）规划即时热备。这是容量下界，上线还应为突发波动留余量；算式中的 $\lceil \cdot \rceil$（`ceil`）表示向上取整数，因为不能部署 2.4 套完整实例，且 `+ 1` 仅在同规格独立实例与单故障假设下成立：
+沿用上表的工作组合，假设多套**同规格且彼此独立的完整实例**都能保持每套 5 条/秒的能力，流量可以均衡分配，共享存储和网络未成为瓶颈。外部持续到达 12 条/秒，先算正常容量，再按**任意一套实例故障**（$N+1$）规划即时热备。这是容量下界，上线还应为突发波动留余量；算式中的 $\lceil \cdot \rceil$（`ceil`）表示向上取整数，因为不能部署 2.4 套完整实例，且 `+ 1` 仅在同规格独立实例与单故障假设下成立：
 
 $$N_{\text{normal}} = \lceil 12 \div 5 \rceil = 3\text{ 套}, \qquad N_{\text{HA}} = N_{\text{normal}} + 1 = 4\text{ 套}$$
 
@@ -125,11 +125,16 @@ file: inference-capacity-fig-sla-knee-metrics
 
 ## 扩容了，为什么队列暂时还没有下降
 
-一台机器空闲，与一个实例真正可接单之间隔着三个必须分开核对的阶段：第一是**冷启动完成**，即拉起进程、从磁盘或宿主机页缓存读入权重（冷盘与页缓存差异见[主机内存与大页](host-memory-and-hugepages.md)）并建立多卡通信；第二是**计算预热完成**，即跑完编译、运行时图捕获与代表性输入路径（底层录图与运行时开销见[昇腾运行时与调优](ascend-runtime-and-tuning.md)）；第三是**探针就绪与路由接入**，即 `/health` 健康检查通过并进入负载均衡可选集合（参考 [Ascend 910B3 真机实测基线](../sources/ascend-910b3-measured-baseline.md)：单卡 `Qwen3-8B` 从零冷启动需 `95.83 s`，八卡 `Qwen3-30B-A3B` 仅 `ACLGraph` 录图即耗 `83 s`；相比之下，保留进程的 [Sleep Mode](sleep-mode.md) 唤醒仅 `2.482 s`）。
+一台机器空闲，与一个实例真正可接单之间隔着三个必须分开核对的阶段：
+1. **设备初始化与权重加载完成**：拉起进程、建立多卡分布式通信环境，并从磁盘或宿主机页缓存读入权重（冷盘与页缓存差异见[主机内存与大页](host-memory-and-hugepages.md)）。
+2. **显存探测与计算预热完成**：跑完 `profile_run`、编译、运行时图捕获与代表性输入路径（底层录图与运行时开销见[昇腾运行时与调优](ascend-runtime-and-tuning.md)）。
+3. **探针就绪与路由接入**：`/health` 健康检查通过并进入负载均衡可选集合。
+
+参考 [Ascend 910B3 真机实测基线](../sources/ascend-910b3-measured-baseline.md) 可见这几段的真实量级：单卡 `Qwen3-8B` 从零完整初始化需 `95.83 s`，八卡 `Qwen3-30B-A3B` 仅 `ACLGraph` 录图即耗 `83 s`；相比之下，保留进程且配好 `weight_nz_mode=0` 的 [Sleep Mode](sleep-mode.md) Level 1 唤醒仅需 `2.482 s`。
 
 探针就绪后，新实例才会逐步承接真实负载（多实例拉起、覆盖长冷启动图捕获期的 `/health` 探针与 `--shutdown-timeout` 优雅摘流配置见[昇腾多实例集群部署与路由](cluster-serving.md)）。**业务缓存变冷**则是第四件独立的事：即便计算预热与探针就绪都已完成，常用前缀仍可能需要重新拉取或重算，多实例并发回源还会放大存储与网络压力。
 
-把前面的“120 秒后就绪”展开成一份示意记录：故障为起点，30 秒拿到机器，90 秒加载完成，100 秒通信建立，110 秒预热和代表性健康检查通过，120 秒注册生效并开始正常接单。**应该从 120 秒开始计入新增处理能力。** 若监控在 30 秒就把机器数加回来，会高估之后 90 秒的可用容量。把冷启动里程碑与下节的 P/D 对端重启交接放在同一张图里核对，能直观避开“拿到机器就算扩容完成”与“同 IP 重启就能无缝复用旧连接”两类误判：
+把前面的“120 秒后就绪”展开成一份对齐 Worker 真实启动顺序的示意记录：故障为起点（设故障瞬间初始积压为 0），30 秒拿到机器，40 秒完成设备与多卡通信初始化，95 秒权重加载完成，110 秒预热录图和代表性健康检查通过，120 秒注册生效并开始正常接单。**应该从 120 秒开始计入新增处理能力。** 若监控在 30 秒就把机器数加回来，会高估之后 90 秒的可用容量。把冷启动里程碑与下节的 P/D 对端重启交接放在同一张图里核对，能直观避开“拿到机器就算扩容完成”与“同 IP 重启就能无缝复用旧连接”两类误判：
 
 ```wiki-diagram
 file: inference-capacity-fig-readiness-timeline
@@ -211,7 +216,7 @@ DeepSeek 的大 EP 生产实践同样印证了这一边界：一个实例内的�
 
 这是一套容量与恢复分析方法，没有统一的“高可用开关”。从同口径基准开始，建立实例就绪、请求归属与完成状态的记录；启动准备可沿 [NPU worker 生命周期](npu-worker-lifecycle.md)检查，停止与资源释放可沿[请求收尾](request-teardown.md)检查，多实例拉起、`/health` 启动探针、`/load` 负载感知与 `--shutdown-timeout` 优雅摘流配置见[昇腾多实例集群部署与路由](cluster-serving.md)。上图给出服务侧应核对的分支，不能把它当作 DeepInfer 已发布的恢复控制代码。
 
-**监控指标采集入口：`/metrics` 与 `ms_service_metric`。** vLLM 在线服务通过 `mount_metrics` 挂载 `/metrics`（Prometheus ASGI 端点），暴露排队数、KV 占用、TTFT/ITL 与请求完成计数（详解见[性能分析的指标采集](inference-performance-analysis.md#先读监控面板再选择一条慢请求)）。昇腾侧另提供 `ms_service_metric` 集成（需单独安装，推理本身不强依赖）：启动前设置独立的 `PROMETHEUS_MULTIPROC_DIR` 并执行 `ms-service-metric on` 后，由 `vllm_ascend` 注册的 `MetricProvider` 按 YAML 钩子补充调度器、`execute_model` / `_prepare_inputs` 耗时以及 8 项 `engine:memory:*` 显存分项 Gauge，并汇入同一 `/metrics` 端点供 Prometheus 抓取（`ms-service-metric off` 关闭）。
+**监控指标采集入口：`/metrics` 与 `ms_service_metric`。** vLLM 在线服务通过 `attach_router`（`vllm/entrypoints/serve/instrumentator/metrics.py`）挂载 `/metrics`（Prometheus ASGI 端点），暴露排队数、KV 占用、TTFT/ITL 与请求完成计数（详解见[性能分析的指标采集](inference-performance-analysis.md#先读监控面板再选择一条慢请求)）。昇腾侧另提供 `ms_service_metric` 集成（需单独安装，推理本身不强依赖）：启动前设置独立的 `PROMETHEUS_MULTIPROC_DIR` 并执行 `ms-service-metric on` 后，由 `vllm_ascend` 注册的 `MetricProvider` 按 YAML 钩子补充调度器、`execute_model` / `_prepare_inputs` 耗时以及 8 项 `engine:memory:*` 显存分项 Gauge，并汇入同一 `/metrics` 端点供 Prometheus 抓取（`ms-service-metric off` 关闭）。
 
 ### 会报什么错
 
@@ -230,7 +235,7 @@ DeepSeek 的大 EP 生产实践同样印证了这一边界：一个实例内的�
 | 请求收尾与资源释放 | `Scheduler.finish_requests` 释放块；GLM 镜像不开 PD，不内置端到端自动迁移 | 延续同口径收尾，具体连接器按机制页核对 | `vllm/v1/core/sched/scheduler.py#L2498-L2535` 延续结束/取消释放；集群优雅摘流见[集群部署页](cluster-serving.md) | `vllm/v1/core/sched/scheduler.py#L3132-L3168` 延续同机制，须实测端到端恢复语义 |
 | `/metrics` 指标端点 | `entrypoints/serve/instrumentator/metrics.py` 挂载 `/metrics`（Prometheus） | 相同 | `vllm/entrypoints/serve/instrumentator/metrics.py#L60-L82` 保持 `/metrics` ASGI 挂载并兼容多进程目录 | `vllm/entrypoints/serve/instrumentator/metrics.py#L60-L81` 相同 |
 | 昇腾 `ms_service_metric` 钩子 | 无内置 `vllm_ascend/observability` provider | 无内置 `vllm_ascend/observability` provider | 新增 `vllm_ascend/observability/provider.py` + `config/base_metrics.yaml`（`execute_model` / `_prepare_inputs` 耗时与 `engine:memory:*` 显存分项）[S15] | 迁至 `vllm_ascend/observability/ms_metrics/provider.py` 与 `config/base_metrics.yaml`，并扩展 `runtime_guard` / `schedule_execute` 指标配置 |
-| 外部容错实践与跨重启证据 | DeepInfer `774ce244` 部署问答给出分阶段扩缩容、1 分钟宽限期、0.8 缩容保护与大 EP 故障域 [S1] | 同左；v0.25.0/v0.25.1 社区报告 NIXL P 重启后 D 崩溃（issue #49238） | 同左；PR #50047（`dfb7dd92`）在 pull 模式识别同地址换引擎标识，现场须核实镜像产物 | 仍须逐项验证就绪、交接与客户端续传语义，不把接口存在当默认保证 |
+| 外部容错实践与跨重启证据 | DeepInfer `774ce244` 部署问答给出分阶段扩缩容、1 分钟宽限期、0.8 缩容保护与大 EP 故障域 [S1] | 同左；v0.25.0/v0.25.1 社区报告 NIXL P 重启后 D 崩溃（issue #49238） | 同左；`ced6857a` 尚未合入 PR #50047，现场须核实镜像产物与对端重启行为 | 合入 PR #50047（`dfb7dd92` / merge `fff03267`），在 pull 模式识别同地址换引擎标识；仍须逐项验证就绪、交接与客户端续传语义 |
 
 ### 源码位置
 
@@ -238,7 +243,7 @@ DeepSeek 的大 EP 生产实践同样印证了这一边界：一个实例内的�
 - `/metrics` 端点挂载与请求收尾：`vllm@ced6857a:vllm/entrypoints/serve/instrumentator/metrics.py#L60-L82`、`vllm@ba15685a:vllm/entrypoints/serve/instrumentator/metrics.py#L60-L81`；`Scheduler.finish_requests` 见 `vllm@ced6857a:vllm/v1/core/sched/scheduler.py#L2498-L2535` 与 `vllm@ba15685a:vllm/v1/core/sched/scheduler.py#L3132-L3168`，完整调用链统一由[请求收尾页](request-teardown.md#源码位置)维护。
 - 昇腾 `ms_service_metric` 集成：使用说明见 `vllm-ascend@c09d3e20:docs/source/user_guide/ms_service_metric.md#L1-L67` [S15]；`v0.30.0` 注册与默认指标点见 `vllm-ascend@c09d3e20:vllm_ascend/observability/provider.py#L1-L21`、`vllm-ascend@c09d3e20:vllm_ascend/observability/config/base_metrics.yaml#L1-L45` [C16]；`main` 迁入子包后见 `vllm-ascend@8d6180e2:vllm_ascend/observability/ms_metrics/provider.py#L1-L21`、`vllm-ascend@8d6180e2:vllm_ascend/observability/ms_metrics/config/base_metrics.yaml#L1-L43` [C18]。
 - **跨重启交接的公开证据。** 来源 4 的 [issue #49238](https://github.com/vllm-project/vllm/issues/49238) 记录 H200、vLLM v0.25.0/v0.25.1、NIXL 1.3.1 的 P 重启后 D 原生崩溃，P 为 TP1、D 为 TP4；它说明单端 ready 不足以证明交接恢复，报告者提出的具体内存竞争原因仍属假设。正文的两代实例记录与三组对照是本站分析 [I]，不是本项目的设备实验。
-- **清理范围与版本边界。** 截至 2026-11-03，来源 5 的 [PR #50047](https://github.com/vllm-project/vllm/pull/50047) 已于 2026-09-27 合并，最终 head 为 `dfb7dd92a406f5dc8c963fd274e59e55ae648fc4`，merge 为 `fff03267dae61d03615225c2f48a06082d842e2d`。该 head 的补丁只在 pull 模式下识别同地址换引擎标识：新握手成功后更新地址记录，在结果处理时检查是否还存在握手或使用旧对端的请求，满足清理条件才释放旧状态；已排队请求若遇到已被释放的对端，则重新握手 [C6][C7][C8][C9]。作者的两卡实验报告新请求成功，被强制中断的请求失败且未续传。早期评论曾讨论更广的链路恢复，不能当成最终补丁范围；这也不证明原 issue 的底层原生崩溃已由该 PR 修复。现场镜像及 NIXL/UCX 依赖是否包含相应修复，需另核实际产物，不能仅看 vLLM 版本号。
+- **清理范围与版本边界。** 截至 2026-11-03，来源 5 的 [PR #50047](https://github.com/vllm-project/vllm/pull/50047) 已于 2026-09-27 合并（最终 head 为 `dfb7dd92a406f5dc8c963fd274e59e55ae648fc4`，merge 为 `fff03267dae61d03615225c2f48a06082d842e2d`），已包含在 `main`（`ba15685a`）中但尚未合入 `v0.30.0`（`ced6857a`）。该 head 的补丁只在 pull 模式下识别同地址换引擎标识：新握手成功后更新地址记录，在结果处理时检查是否还存在握手或使用旧对端的请求，满足清理条件才释放旧状态；已排队请求若遇到已被释放的对端，则重新握手 [C6][C7][C8][C9]。作者的两卡实验报告新请求成功，被强制中断的请求失败且未续传。早期评论曾讨论更广的链路恢复，不能当成最终补丁范围；这也不证明原 issue 的底层原生崩溃已由该 PR 修复。现场镜像及 NIXL/UCX 依赖是否包含相应修复，需另核实际产物，不能仅看 vLLM 版本号。
 - 逐档压测表、12 条/秒、每实例 5 条/秒、就绪时间线及流式重试记录均为教学假设 [A]；实例数量、240 条积压与 80 秒理想消退时间为推导 [D]。就绪检查、迁移确认、重试与演练步骤属于本站工程分析 [I]，不是对 DeepInfer 未公开实现的描述。
 
 **仍需现场核实。** 各阶段在目标负载与 SLO 下的能力、冷启动和缓存变冷耗时、迁移支持的状态、客户端续传语义，以及故障后实际失败与恢复时间。本页没有目标硬件的容量压测或故障注入结果。

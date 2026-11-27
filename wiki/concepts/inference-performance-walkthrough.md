@@ -338,7 +338,7 @@ file: inference-performance-walkthrough-fig-msprof-map
 
 因为调度器安排的是本步要计算多少输入，而不仅是请求条数。这个部署还使用 **MTP**：模型通过额外预测层先猜后续 token，再验证这些候选。每条 decode 请求通常安排 1 个已确定的 token 和 3 个候选 token（共 4 个位置）。
 
-于是场景 M 第 2 步里，DP0 混合步的有效输入数为 $12 \times 4 + 6000 = \mathbf{6048}$，另一组 DP1 为 $7 \times 4 = \mathbf{28}$。13 条请求并不意味着只算 13 个输入。完整计算仍见[多请求调度](concurrent-requests.md#第-2-站-调度一步-8192-个-token-怎样分给-13-条请求)。
+于是场景 M 第 2 步里，DP0 混合步需要处理的有效输入数为 **6048**，而另一组 DP1 仅有 **28**（逐项算式只在[多请求调度](concurrent-requests.md#第-2-站-调度一步-8192-个-token-怎样分给-13-条请求)推导）。13 条请求并不意味着只算 13 个输入。
 
 这个场景已经启用 chunked prefill，但 N 的 6000 个 token 能装进当前 **8192** 预算，所以仍然一次处理。这也解释了为什么排查时要看“这次实际切开了吗”，而不能只看功能开关。把两组放上同一根 `0 → 6048` 宽度尺，就能直观看出 DP0 如何把仅有 28 个真实 token 的 DP1 一并拉宽、压回 eager 并推过 **128** 的通信门槛：
 
@@ -348,7 +348,10 @@ file: inference-performance-walkthrough-fig-glm-dp-bars
 
 ### 把预算调小后，除了输入数量还变了什么
 
-首先要分三步核对执行方式（**graph mode** 先捕获后重放，**eager** 按当前步骤逐算子下发）：第一看**模式资格**，即本批请求构成是否满足整图或分段图条件；第二看**尺寸补齐**，各组先向上补到本组图档位，再跨 DP 对齐最大宽度，因此有效输入数不等于算子实际处理的宽度；第三看**设备记录**，结合 ModelRunner 日志与底层运行时轨迹确认实际命中的选图与流执行记录（主机下发、选图与通信证据见[昇腾运行时与调优](ascend-runtime-and-tuning.md)）。
+**graph mode（图模式）**预先捕获支持的执行序列后按固定形状重放，**eager（逐算子模式）**按当前步骤由主机逐个组织下发。预算调小后，首先要按三步核对执行方式是否变化：
+1. **先看模式资格**：检查本批请求构成是否满足整图或分段图条件（本例含长 prefill 的混合组先回退 eager）。
+2. **再看尺寸补齐与跨组协调**：具备图资格的组会先向上补到本组图档位，随后跨 DP 协调执行模式并对齐到最大宽度（本例两组最终均按 `6048` 宽度走 eager），因此有效输入数不等于算子实际处理的宽度。
+3. **最后核设备记录**：结合 ModelRunner 日志与底层运行时轨迹确认实际命中的选图与流执行记录（主机下发、选图与通信证据见[昇腾运行时与调优](ascend-runtime-and-tuning.md)）。
 
 其次要看具体的 MoE 专家分发／合并路径。在本例固定部署中，单步超过 **128** 个 token 的容量门槛后，专家分发与合并会从面向小批的 **MC2**（设备侧融合的专家 `Dispatch` / `Combine` 分发合并路径）切到 **AllGather**（先跨卡汇总输入分片、算完专家再归并）路径；门槛出处见[一条请求](one-request.md#moe-通信走-mc2-还是-allgather)，补齐与跨组协作过程见[多请求页](concurrent-requests.md)。DP1 即使只有 28 个真实输入，也要对齐参与这次跨机协作；它出现等待时，应先查另一组的进度，再判断是否有网络问题。
 
@@ -380,7 +383,7 @@ file: inference-performance-walkthrough-fig-glm-dp-bars
 | Ascend `ModelRunner` 准备执行 | 关联 rank、有效输入数、补齐后尺寸和实际图模式 | 固定版有 `Running batch with cudagraph_mode` 的 DEBUG 日志，能辅助核对执行形状；它不给完整请求映射或设备完成时刻 |
 | `OutputProcessor` 接到引擎结果 | `engine_core_output.request_id`、`new_token_ids` 与输出队列交接；继续关联前端发送和客户端接收 | 解码、入队、生成 SSE、客户端收到是不同事件；入队不能写成客户端收到 |
 
-3. **设备执行仍有疑点时，才采短窗口。** 若已有证据把等待定位在排队或返回，沿那一段继续查；需要补设备执行证据时，才用下面的采集入口。服务函数级路径用服务 profiler，设备算子时间用 Ascend PyTorch Profiler；两者配置不同。在 `v0.30.0` 主基线及当前官方指南中，Torch 路径在启动时传入 `--profiler-config '{"profiler": "torch", "torch_profiler_dir": "./prof_out"}'`（以隔离环境的 `vllm serve Qwen/Qwen3-8B` 为例，同时须设 `VLLM_SERVER_DEV_MODE=1` 开放管理端点），再通过下面的 HTTP 端点控制采集窗口。先在现场安装版的帮助与同版文档中确认支持，不能把这套入口直接当作固定 GLM 镜像的已验证能力。[S7]
+3. **设备执行仍有疑点时，才采短窗口。** 若已有证据把等待定位在排队或返回，沿那一段继续查；需要补设备执行证据时，才用下面的采集入口。服务函数级路径用服务 profiler，设备算子时间用 Ascend PyTorch Profiler；两者配置不同。在 `v0.30.0` 主基线及当前官方指南中，Torch 路径在启动时传入非空 `--profiler-config '{"profiler": "torch", "torch_profiler_dir": "./prof_out"}'`（以隔离环境的 `vllm serve Qwen/Qwen3-8B` 为例，普通服务路由即会挂载剖析端点，无须额外开启 `VLLM_SERVER_DEV_MODE`），再通过下面的 HTTP 端点控制采集窗口。先在现场安装版的帮助与同版文档中确认支持，历史固定 GLM 镜像是否兼容该工具链需另核。[S7]
 
 ```bash
 # 仅供已按对应版本指南启用 profiler 的隔离服务使用；替换为实际地址。
@@ -405,16 +408,16 @@ profiler、细粒度日志和数值转储都会增加工作或改变时序。先
 
 ### 版本差异
 
-按知识库四版本正式钉点核对：`v0.23.0`（`2c59ff10` / `0fc695fc`）、`v0.26.0rc`（`2ed6cbba` / `568afb3a`）、`v0.30.0` 主基线（`c09d3e20` / `ced6857a`）与 `main`（`8d6180e2` / `ba15685a`）；**本文 D/N 240 ms 与场景 M 走读沿用例外 B 专用镜像钉点 `db701c1f`（配套 `vllm@0fc695fc`），与四版社区分支分别核对。**
+按知识库四版本正式钉点核对：`v0.23.0`（`2c59ff10` / `0fc695fc`）、`v0.26.0rc`（`2ed6cbba` / `568afb3a`）、`v0.30.0` 主基线（`c09d3e20` / `ced6857a`）与 `main`（`8d6180e2` / `ba15685a`）；**前文 D/N 1200 token（240 ms）为独立于具体模型的教学示意，仅场景 M（`6048` / `28`）走读沿用例外 B 专用镜像钉点 `db701c1f`（配套 `vllm@0fc695fc`）。**
 
-**`v0.30.0` 及 `main` 的时间线分析须区分客户端计时口径与 Runner 入口变化。** 配套 ChatCompletion/audio 压测由带非空 `choices` 的块推进计时，尾部仅含 `usage` 的块不推进结束时间；`choices` 块的 `content` 仍可为空，因此该统计也不等于“有效文本消息间隔”（`endpoint_request_func.py`）。Worker 侧 profiler 须显式启用、首次 `start` 惰性创建对象并沿用首次 `trace_name`，跨 rank 的请求与批次关联仍须保留外部记录；只有消息事件时，应明确自己数的是上述 `choices` 块还是另行筛选的有效文本消息。
+**`v0.30.0` 及 `main` 的时间线分析须区分客户端计时口径与 Runner 入口变化。** `v0.30.0` 配套 ChatCompletion/audio 压测由带非空 `choices` 的块推进计时，尾部仅含 `usage` 的块不推进结束时间；`main` 的 ChatCompletion 进一步通过 `_choice_has_streamed_output(choices[0])` 过滤空增量块（但含思考或工具字段的增量仍不等于最终可见答案文本，`endpoint_request_func.py`）。Worker 侧 profiler 须显式启用、首次 `start` 惰性创建对象并沿用首次 `trace_name`，跨 rank 的请求与批次关联仍须保留外部记录；只有消息事件时，应明确自己数的是哪类流式块。
 
 | 取证与执行维度 | `v0.23.0`（`2c59ff10` / `0fc695fc`） | `v0.26.0rc`（`2ed6cbba` / `568afb3a`） | `v0.30.0`（`c09d3e20` / `ced6857a`，主基线） | `main`（`8d6180e2` / `ba15685a`） |
 | --- | --- | --- | --- | --- |
-| 调度与批次队列入口 | `scheduler.py#L340-L416`、`core.py#L484-L598`、`output_processor.py#L576-L663` | 沿用按请求/批次关联取证，具体字段按该版核对 | `scheduler.py#L561-L620`、`core.py#L630-L710`、`output_processor.py#L629-L690` | `scheduler.py#L721-L780`、`core.py#L754-L820`、`output_processor.py#L731-L790` |
-| Ascend 执行侧 Runner 定位 | `worker/model_runner_v1.py`（GLM 镜像 `db701c1f` 对应场景 M 走读） | `worker/model_runner_v1.py` 为默认 | `worker/model_runner_v1.py` 为默认，可选 `worker/v2/model_runner.py` | 移除 `model_runner_v1.py`，执行与图模式追踪统一落在 `worker/v2/model_runner.py#L144-L190` |
-| Worker 设备 Profiler 入口 | 按现场版本指南核对，不把滚动指南当旧镜像保证 | 按该版配置与采集接口核对 | `worker.py#L1230-L1260` + `TorchNPUProfilerWrapper`（`torch_npu_profiler.py#L29-L74`）惰性创建 | `worker.py#L1317-L1350` 延续同类惰性 `TorchNPUProfilerWrapper` 入口 |
-| 压测客户端流式计时口径 | 按客户端实际读取口径记录 | 同左 | `endpoint_request_func.py#L402-L434`、`#L526-L561` 按非空 `choices` 推进（忽略纯 `usage` 尾块） | `endpoint_request_func.py#L416-L460` 延续同类非空 `choices` 推进口径 |
+| 调度与批次队列入口 | `scheduler.py#L340-L416`、`core.py#L484-L598`、`output_processor.py#L576-L663` | 延续 v1 `Scheduler` 与 `EngineCore` 批次队列模型 | `scheduler.py#L561-L620`、`core.py#L630-L710`、`output_processor.py#L629-L690` | `scheduler.py#L721-L780`、`core.py#L754-L820`、`output_processor.py#L731-L790` |
+| Ascend 执行侧 Runner 定位 | `worker/model_runner_v1.py` 为默认（GLM 镜像 `db701c1f` 对应场景 M 走读） | `worker/model_runner_v1.py` 为默认 | `worker/model_runner_v1.py` 为默认，可选 `worker/v2/model_runner.py` | 移除 `model_runner_v1.py`，统一落在 `worker/v2/model_runner.py`（类初始化 `#L144-L190`） |
+| Worker 设备 Profiler 入口 | 已具备 `NPUWorker.profile` 惰性入口；固定 GLM 镜像工具兼容性另核 | 延续 `NPUWorker.profile` 惰性入口 | `worker.py#L1230-L1260` + `TorchNPUProfilerWrapper`（`torch_npu_profiler.py#L29-L74`）惰性创建 | `worker.py#L1317-L1350` 延续同类惰性 `TorchNPUProfilerWrapper` 入口 |
+| 压测客户端流式计时口径 | `choices` 非空推进计时，尾部 `usage` 也延长结束时间 | 同 `v0.23.0` | `endpoint_request_func.py#L402-L434`、`#L526-L561` 按非空 `choices` 推进（忽略纯 `usage` 尾块） | Audio 延续非空 `choices`（`endpoint_request_func.py#L416-L460`），Chat 再经 `_choice_has_streamed_output` 过滤空增量 |
 
 ### 源码位置
 

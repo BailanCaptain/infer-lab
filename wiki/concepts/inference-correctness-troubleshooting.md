@@ -200,7 +200,7 @@ A 的最高候选是 41，B 的最高候选是 52；两边领先幅度都只有 
 
 对齐首次分歧时还须守住三条跨架构边界：
 - **按最终接受的 token ID 序列比较**：启用投机解码或 **MTP**（多词预测候选草拟与验证，详见[一条请求「第 5 站 采样与 MTP 草拟」](one-request.md#第-5-站-采样与-mtp-草拟选出-y₀再猜-3-个)）时，不能按设备执行步数或客户端流式片段数比较输出；每轮接受并交回的 token 数不同，本身不构成文本错误。
-- **分开并行拓扑与量化精度两个实验变量**：在跨机专家并行部署中（如例外 B 的 [GLM-5.3-Flash 固定双机部署](glm-5-3-flash-two-node.md#部署前提)，`TP8/DP2/EP16`、`W8A8`），两台机器共同持有 `EP16` 专家；缩成单机或调整 `TP/EP` 改变了分片与跨机归约拓扑，切换 `W8A8` 与浮点则改变了数值精度，两项变量必须分开对照，且注意混合线性注意力与自定义核的[批不变覆盖缺口](batch-invariance.md#混批形状改变时哪些层仍可能产生分歧)。
+- **分开并行拓扑与量化精度两个实验变量**：在跨机专家并行部署中（如例外 B 的 [GLM-5.3-Flash 固定双机部署](glm-5-3-flash-two-node.md#部署前提)，采用 `TP8` 8 路张量并行、`DP2` 2 组数据并行、`EP16` 16 路专家并行与 `W8A8` 8 位权重激活量化），两台机器共同持有 `EP16` 专家。缩成单机或调整 `TP/EP` 会改变权重分片与跨机归约拓扑，切换 `W8A8` 与浮点则改变数值精度；两项变量必须分开对照，同时留意混合线性注意力与自定义核的[批不变覆盖缺口](batch-invariance.md#混批形状改变时哪些层仍可能产生分歧)。
 - **留齐最小复现档案**：提交排障时至少保留相同输入与模板文件标识、最终生效采样配置、A/B 最终接受的输出 token ID、首次分歧位置及共同前缀、该位置两处候选分数与实际执行路径；不要仅凭文字截图直接更换量化精度。
 
 ## 缓存、图和量化，怎样分别验证
@@ -243,7 +243,7 @@ file: inference-correctness-fig-symptom-routing
 
 例如原始流依次只发出增量“今天”“下雨”，客户端却显示“今天今天下雨”。用保存的这两个片段离线重放到客户端，仍得到重复文本；修正拼接后显示“今天下雨”，再对照整段原始流确认没有漏片段。在这个示意中，设备与生成参数都无需改变，重复发生在展示路径。若原始流里本来就有重复内容，则应继续向服务端追，不能沿用这个结论。
 
-**空输出**先保留结束原因、输出编号与原始流全部字段。模型直接选择结束编号、停止字符串截掉内容、内容进入思考或工具字段、生成过程出错，都有不同证据。启动命令传入 `--tool-call-parser`（工具调用解析器）或 `--reasoning-parser`（思考过程解析器）时，服务端会把特定标签之间的 token 拆进 `tool_calls` 或 `reasoning_content` 而令正文 `content` 看似为空；部分模型模板还自带思考开关或常驻思考（如 `v0.30.0` 及 `main` 中的 `patch_glm53_reasoning` 针对含 `Reasoning Effort:` 且不含 `enable_thinking` 的 GLM-5.3 模板做专门识别）。没有收到非空答案文本不等于设备没有执行。先按[采样的停止规则](sampling.md)与[返回处理](streaming-output.md)确认是哪一种。
+**空输出**先保留结束原因、输出编号与原始流全部字段。模型直接选择结束编号、停止字符串截掉内容、内容进入思考或工具字段、生成过程出错，都有不同证据。启动命令传入 `--tool-call-parser`（工具调用解析器）或 `--reasoning-parser`（思考过程解析器）时，服务端会把特定标签之间的 token 拆进 `tool_calls` 或 `reasoning_content`，令正文 `content` 看似为空。部分聊天模板本身不提供关闭思考的开关——例如 `v0.30.0` 与 `main` 的 `patch_glm53_reasoning.py` 会按 `[gMASK]<sop>`、`Reasoning Effort:`、`<tool_call>`、`<arg_key>`、`<arg_value>` 且不含 `enable_thinking` 的正向特征识别常驻思考模板，仅在调用方显式传 `thinking=False` 或 `enable_thinking=False` 时重置解析器副本参数，防止思考文本漏进 `content`。没有收到非空答案文本不等于设备没有执行，先按[采样的停止规则](sampling.md)与[返回处理](streaming-output.md)确认是哪一种。
 
 停止字符串也会影响可见输出的时机：配置了停止字符串且不把它包含在输出中时，实现缓冲末尾的“最长停止字符串长度减一”个字符，其他情况缓冲长度为零。客户端暂时没看到文字，可能只是这段尾部仍在缓冲。
 
@@ -261,7 +261,7 @@ file: inference-correctness-fig-symptom-routing
 离线能稳定复现与线上偶发难复现，对应两套分工明确的工具链（两者开启转储或同步检测时均会改变设备流与 D2H 搬运时序，底层运行时边界见[昇腾运行时与调优](ascend-runtime-and-tuning.md)）：
 
 - **稳定复现 → MSProbe 逐层张量对齐**：输入已经对齐时，用 **MSProbe**（昇腾 MindStudio 提供的逐层张量摘要与原始数值转储对齐工具）捕获中间张量，比较“第一次在哪一层或算子产生差异”。`statistics` 先记录最大/最小值等摘要，`tensor` 才保存具体数值；`L0` 按模块、`L1` 按算子 API、`mix` 同时保留两者。先圈定请求、共同前缀、`step` 和 `rank` 再扩大范围，避免把不同计算阶段的两个张量直接相减。完整逐层对齐、配置与图对比步骤见[msprobe 逐层精度对齐与输出异常定位](msprobe-accuracy-debug.md)，精简启动片段见下方“怎么开”。
-- **线上偶发 → Runtime Guard 在线检测与取证（`main` [MRV2](model-runner-v2.md)）**：**Runtime Guard 是运行中的异常检测与取证层**，观察 decode 信号、命中条件后写报告，并可选择保存请求相关的 KV 数据供后续检查；它只留下“哪条请求、在哪一步、什么信号异常”的记录，不会自动修正回答，也不替代输入对齐和首次分歧分析。
+- **线上偶发 → Runtime Guard 在线检测与取证（`main` [MRV2](model-runner-v2.md)）**：**Runtime Guard 是运行中的异常检测与取证层**，在解码过程中观察信号，命中条件后写报告，并可选择保存请求相关的 KV 数据供后续检查。它只留下“哪条请求、在哪一步、什么信号异常”的记录，不会自动修正回答，也不替代输入对齐和首次分歧分析。
   1. **三类检测器各盯不同对象**：重复检测（`token_repeat`）看已经采样的 token，有限性检测（`logits_finite`）看采样前的 logits 是否含 `NaN/Inf`（无效数值或无穷大），投机接受检测（`spec_acceptance`）看候选接受情况的变化。出现重复不等于已证明 KV 损坏，接受率变低也可能是负载或输入变化，先看报告指向哪个信号，再沿前文对应分支缩小范围。
   2. **先报告、再限额转储**：以“线上偶尔反复输出相同片段”为例，先只开重复检测和报告，保留请求标识、配置与触发步；若记录指向历史状态问题，再启用有限次数的 KV 转储（`dump_kv`），把同一前缀带回受控环境比较。报告里写了“尝试转储”不证明文件已保存成功，还须检查实际产物、`rank` 与波次。
   3. **转储覆盖范围与完成态边界**：该快照的报告由最后 PP 阶段的 TP0 写，KV 转储覆盖最后 PP 阶段的所有 TP rank，不能据此认为拿到了整个 PP 模型的历史。另外，请求刚结束时 KV 块可能已释放或复用，带“转储时已结束”标记的产物须先核身份与时点，不能直接当成异常前状态。
@@ -278,17 +278,17 @@ file: inference-correctness-fig-symptom-routing
 
 ### 怎么开
 
-**中间值对照：MSProbe。** 以下按 921ccc52 调试指南，需安装匹配的 mindstudio-probe。将配置合入 additional-config，先用 L1 statistics 收集算子摘要；dump_path 必须对服务可写：
+**中间值对照：MSProbe。** 以下按 `921ccc52` 调试指南，需安装匹配的 `mindstudio-probe`（`v0.30.0` 与 `main` 向 `start()` 传入 `scheduled_tokens`，要求 `msprobe >= v26.2.0`）。将配置合入 `--additional-config`，先用 `L1` `statistics` 收集算子摘要；`dump_path` 必须对服务可写，单卡调试时 `rank` 设为 `[]`：
 
 ```json
-{"dump_config":{"task":"statistics","level":"L1","dump_path":"/data/msprobe","statistics":{"list":[]}}}
+{"dump_config":{"task":"statistics","level":"L1","dump_path":"/data/msprobe","rank":[],"statistics":{"list":[]}}}
 ```
 
-也可用 dump_config_path 指向配置文件，这是指南保留的旧入口。先固定输入和采样、发送最小请求，再检查按 step/rank 分组的 dump.json、stack.json 及错误日志。对照两次运行时先确认位置、形状、dtype 与采样点相同，再看首次数值分歧；摘要不足以定位时，缩小范围改采 tensor。
+也可用 `dump_config_path` 指向配置文件，这是指南保留的旧入口。先固定输入和采样、发送最小请求，再检查按 `step`/`rank` 分组的 `dump.json`、`stack.json` 及错误日志。对照两次运行时先确认位置、形状、`dtype` 与采样点相同，再看首次数值分歧；摘要不足以定位时，缩小范围把 `task` 与对应子字典一并切到 `tensor`。
 
-Eager 支持按 step、scope、async_dump 和动态 dump_enable 控制；指南的 graph 模式不支持这四项，图转储还需从源码构建带 aclgraph_dump 的包。L0/mix 才生成可用于结构可视化的 construct.json，L1 不能直接当完整网络图。若报 start 不接受 scheduled_tokens，指南要求 MSProbe 至少 v26.2.0；若报需要 eager，应按采集路径切换并记录执行条件已改变。
+Eager 支持按 `step`、`scope`、`async_dump` 和动态 `dump_enable` 控制；指南的 graph 模式不支持这四项，图转储还需从源码构建带 `aclgraph_dump` 的包。`L0`/`mix` 才生成可用于结构可视化的 `construct.json`，`L1` 不能直接当完整网络图。若报 `start` 不接受 `scheduled_tokens`，指南要求 MSProbe 至少 `v26.2.0`；若报需要 eager，应按采集路径切换并记录执行条件已改变。
 
-需要图对照时，可执行 `msprobe graph_visualize -tp /path/to/problem -gp /path/to/baseline -o /path/to/compare`，产物用带 tb_graph_ascend 插件的 TensorBoard 查看。这里比较的是计算数据，时间与吞吐仍用未开启转储的运行验收。
+需要图对照时，可执行 `msprobe graph_visualize -tp /path/to/problem -gp /path/to/baseline -o /path/to/compare`，产物用带 `tb_graph_ascend` 插件的 TensorBoard 查看。这里比较的是计算数据，时间与吞吐仍用未开启转储的运行验收。
 
 **Runtime Guard 的以下入口来自 2026-11-02 官方快照，接线限定 Model Runner V2。** 先确认模型支持该 runner，再选择检测器；默认所有检测器和热更新都关闭。仅检测、报告的示例为：[S16]
 
@@ -327,12 +327,12 @@ Runtime Guard 报告的 `dump_attempted` 表示动作被请求，不表示异步
 
 ### 版本差异
 
-**`Runtime Guard`（`runtime_config` / `runtime_config_path` / `runtime_config_hot_reload`）仅在 `main`（`8d6180e2`）正式落地且限定 MRV2 接线；`v0.30.0`（`c09d3e20`）尚无上述键，普通 Ascend 严格解析会直接拒收（`vllm_omni` 特例也只告警过滤），不能把 `main` 的热更新配置直接复制到 `v0.30.0`。**
+**`Runtime Guard`（`runtime_config` / `runtime_config_path` / `runtime_config_hot_reload`）仅在 `main`（`8d6180e2`）正式落地且限定 MRV2 接线。** `v0.30.0`（`c09d3e20`）尚无上述配置键，普通 Ascend 严格解析会直接拒收（`vllm_omni` 特例也只告警过滤），不能把 `main` 的热更新配置直接复制到 `v0.30.0`。
 
 | 正确性取证核对项 | `v0.23.0 (2c59ff10)` / `vllm@0fc695fc` | `v0.26.0rc (2ed6cbba)` / `vllm@568afb3a` | `v0.30.0 (c09d3e20)` / `vllm@ced6857a` | `main (8d6180e2)` / `vllm@ba15685a` |
 |---|---|---|---|---|
 | `Runtime Guard` 在线监测与 KV 转储 | 无 | 无 | 无（`observability/` 仅含 metrics 基础配置，未含 `runtime_guard` 与 `runtime_config` 键） | 正式落地 `observability/runtime_guard/`（`hooks.py` 明确 MRV2-only），提供 `token_repeat`、`logits_finite`、`spec_acceptance` 三类检测器与热更新 KV 转储 |
-| Tool / Reasoning Parser 演进 | 上游 `OpenAIServingChat` 接入 `tool_parser` / `reasoning_parser`；按请求与模板分别核对 | 延续上游解析器扩展 | `vllm@ced6857a` 具备 53 个 `tool_parsers` / 34 个 `reasoning` `.py` 模块，`serving.py` 向引擎透传 `reasoning_parser_kwargs`；`vllm-ascend@c09d3e20` 已含 `patch_glm53_reasoning.py` 识别 GLM-5.3 常驻思考模板 | `vllm@ba15685a` 扩展至 63 个 `tool_parsers` / 43 个 `reasoning` `.py` 模块（目录另各含 1 份 `AGENTS.md`）；`vllm-ascend@8d6180e2` 原样保留 `patch_glm53_reasoning.py` |
+| Tool / Reasoning Parser 演进 | `vllm@0fc695fc` 具备 46 个 `tool_parsers` / 24 个 `reasoning` `.py` 模块；按请求与模板分别核对 | `vllm@568afb3a` 扩展至 46 个 `tool_parsers` / 28 个 `reasoning` `.py` 模块 | `vllm@ced6857a` 具备 53 个 `tool_parsers` / 34 个 `reasoning` `.py` 模块，`serving.py` 向引擎透传 `reasoning_parser_kwargs`；`vllm-ascend@c09d3e20` 已含 `patch_glm53_reasoning.py` 识别 GLM-5.3 常驻思考模板 | `vllm@ba15685a` 扩展至 63 个 `tool_parsers` / 43 个 `reasoning` `.py` 模块（目录另各含 1 份 `AGENTS.md`）；`vllm-ascend@8d6180e2` 原样保留 `patch_glm53_reasoning.py` |
 | 批不变性（`VLLM_BATCH_INVARIANT`） | 仅环境变量，注册依赖 Triton / AscendC；`reduce_sum` 维度过宽 | 同 `v0.23.0` | `attention_v1` FIA 无 sink/因果/非滑窗时拆分混合批；`reduce_sum` 支持 `axis`/`dtype` 保护；预编译 wheel 不含 csrc | 改用 `torch_npu.npu.set_deterministic_level(3)` 并无条件拆分 `npu_add_rms_norm`；详见 [批不变性版本表](batch-invariance.md#版本差异) |
 | MSProbe 与首次分歧排查 | 前缀对齐、贪心阈值 `1e-5`、停止串缓冲与逐层对比方法适用 | 相同 | 相同；同时记录主 KV 与 indexer 精度、MRV1/MRV2 | 相同；MSProbe 逐层对齐与图对比详见[msprobe 逐层精度对齐与输出异常定位](msprobe-accuracy-debug.md) |
 

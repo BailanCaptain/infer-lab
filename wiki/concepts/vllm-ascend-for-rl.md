@@ -159,7 +159,7 @@ rawSources:
 file: vllm-ascend-for-rl-cycle
 ```
 
-一条训练样本在生成期仍走[单请求第 2 站的调度](one-request.md#第-2-站-调度4-个-token-的预算和-15-个块号)、第 4 站前向、第 5 站采样和[第 7 站返回](one-request.md#第-7-站-返回与收尾)；RL 在两轮 rollout 之间新增的推理端协作流程是：**先暂停在途请求调度（必要时睡眠让出同卡显存），再让全部 Worker 接收并装载训练端同步的新权重，最后恢复下一轮生成**。在 **PPO**（Proximal Policy Optimization，借助价值网络与样本对数概率限制单步更新）与 **GRPO**（Group Relative Policy Optimization，同题并行采样一组回答做组内相对打分）等后训练框架（如 VERL、OpenRLHF）中，答题评分、优势计算与反向传播均留在训练端，本文聚焦推理端如何安全完成这趟样本返回与权重交接（主干按 `v0.30.0` 与 `main` 统一的 `rl_config` 讲解，`main` 稀疏更新与轨迹重放单列说明）。
+一条训练样本在生成期仍走[单请求第 2 站的调度](one-request.md#第-2-站-调度4-个-token-的预算和-15-个块号)、第 4 站前向、第 5 站采样和[第 7 站返回](one-request.md#第-7-站-返回与收尾)。RL 在两轮 rollout 之间新增的推理端协作流程是：**先暂停在途请求调度（必要时睡眠让出同卡显存），再让全部 Worker 接收并装载训练端同步的新权重，最后恢复下一轮生成**。在 **PPO**（Proximal Policy Optimization，借助独立价值网络与样本对数概率限制单步更新）与 **GRPO**（Group Relative Policy Optimization，同题并行采样一组回答做组内相对打分，省去独立的价值网络 critic）等后训练算法中，VERL、OpenRLHF 等训练框架负责答题评分、优势计算与反向传播；本文聚焦推理端如何安全完成样本返回与权重交接（主干按 `v0.30.0` 与 `main` 统一的 `rl_config` 讲解，`main` 稀疏更新单列说明）。
 
 ## 为什么 RL 需要推理端配合，代价花在哪里？
 
@@ -226,9 +226,9 @@ $$\text{world\_size} = 1_{\text{trainer}} + N_{\text{workers}} = 1 + 2 = 3$$
 | 训练信号 / 能力 | 推理端返回或执行的内容 | 关键边界与前提 |
 | --- | --- | --- |
 | `logprobs` / `prompt_logprobs` | 生成或提示词 token 的对数概率 | `prompt_logprobs` 不支持流式 completions；不等同回答评分 |
-| Router Replay（R3） | `(num_tokens - 1, num_layers, num_experts_per_tok)` 专家选择数组 | 仅非流式返回 base64 NumPy；`v0.30.0` / `main` 须配 MRV2 |
-| `tokens-only` API | 直接收发 `token_ids` 与概率/路由字段 | 省去重复分词；实验端点，不可把 `VLLM_ENABLE_SCALE_OUT_ENDPOINTS` 置 0 |
-| Trace Replay（`921ccc52`+） | 按预定 `trace_decode_token_ids` 推进并记录真实分布 logprobs | 与 R3 的“捕获专家选择”不同；仅支持 Model Runner V2 |
+| Router Replay（R3） | `(num_tokens - 1, num_layers, num_experts_per_tok)` 专家选择数组 | 仅非流式返回 base64 NumPy；要求 MRV2（`v0.30.0` 需显式设 `VLLM_USE_V2_MODEL_RUNNER=1`，`main` 默认锁定 V2） |
+| `tokens-only` / Scale-out API | 直接经 `/inference/v1/generate` 收发 `token_ids` 与概率/路由字段 | 省去重复分词；专用模式传 `--tokens-only` 直接注册，保留常规 OpenAI 接口时在 `v0.30.0` / `main` 传 `--enable-scale-out` |
+| Trace Replay（`v0.30.0` / `main`） | 按预定 `trace_decode_token_ids` 推进并记录真实分布 logprobs | 与 R3 的“捕获专家选择”不同；需 `--enable-trace-replay` 且限定 MRV2 |
 
 ## 为什么“训推一致”和“批不变”要分开选择？
 
@@ -240,18 +240,18 @@ batch invariance（批不变）则减少同一请求因批大小、批内伙伴�
 
 ## 新版怎样只更新部分权重，或重放指定 token？
 
-**下面两项属于 `v0.30.0`（`c09d3e20`）发布之后，在社区 `main`（`8d6180e2` / 官方指南 `921ccc52`）合入的新能力——`v0.30.0` 仅注册整权重的 `hccl` 与 `npu_ipc`，不含 `sparse_hccl`。** Sparse HCCL 用于跨 NPU 只广播选定的权重元素：补丁按 checkpoint 的参数名、完整形状和扁平索引描述，值是替换值，接收端再由模型加载器映射到本地 TP/EP 分片。训练端和推理端必须从同一 checkpoint 起步，否则未被替换的部分就不同。少传元素节省的是通信载荷，装载与临时空间不保证按同一比例减少。
+**Sparse HCCL 属于 `v0.30.0`（`c09d3e20`）发布之后，在社区 `main`（`8d6180e2` / 官方指南 `921ccc52`）合入的新能力——`v0.30.0` 仅注册整权重的 `hccl` 与 `npu_ipc`，不含 `sparse_hccl`。** Sparse HCCL 用于跨 NPU 只广播选定的权重元素：补丁按 checkpoint 的参数名、完整形状和扁平索引描述，值是替换值，接收端再由模型加载器映射到本地 TP/EP 分片。训练端和推理端必须从同一 checkpoint 起步，否则未被替换的部分就不同。少传元素节省的是通信载荷，装载与临时空间不保证按同一比例减少。
 
 该指南要求未量化的 **ND 权重**（普通稠密行主序内存排布，区别于昇腾分形排布 `FRACTAL_NZ`）、固定专家放置且关闭 EPLB；不支持 PP、FRACTAL_NZ、融合 MC2 专家权重列表、草稿模型和 packed sparse 更新。原地更新失败后保持生成暂停，恢复共同基线或重启引擎，不能拿只更新一部分的模型继续生成。因此这不是固定 GLM W8A8 部署的直接替换方案。
 
-**Trace Replay 则固定生成路径，用于记录这条路径上的真实概率。** 请求给出一串预定 token，执行时按它们推进，仍用模型原始 logits 分布计算这些 token 的 logprobs。它与前文 Router Replay 的“返回专家选择供训练重放”不同，也不等于模型自行采样时会生成同一串文字。指南仅支持 Model Runner V2，服务端和请求端都要配置，不能只传 token 列表。
+**Trace Replay 则固定生成路径，用于记录这条路径上的真实概率（`v0.30.0` 上游 `ced6857a` 已提供 `--enable-trace-replay` 配置字段，`921ccc52` 指南补充完整昇腾流程）。** 请求给出一串预定 token，执行时按它们推进，仍用模型原始 logits 分布计算这些 token 的 logprobs。它与前文 Router Replay 的“返回专家选择供训练重放”不同，也不等于模型自行采样时会生成同一串文字。该路径要求 Model Runner V2（`v0.30.0` 需显式开启，`main` 默认启用），服务端和请求端都要配置，不能只传 token 列表。
 
 ## 跨机量化模型换权重前要核对哪些条件
 
-即便是标准稠密模型（如 `Qwen3-8B`）接入 RL，也必须串齐**暂停在途请求、对齐 `rl_config` 与 `ND` 权重布局（`weight_nz_mode=0`）、建立权重传输组并在安全边界切换恢复**整条链路；换到同时含混合注意力、`EP16` 跨机专家与 `W8A8` 量化的部署时，还要再过四道关卡（例外 B 的[固定 GLM 双机部署](glm-5-3-flash-two-node.md#部署前提)是在线推理配方，未配置训练端或传输引擎）：
+即便是标准稠密模型（如 `Qwen3-8B`）接入 RL，也必须串齐四步：**暂停在途请求 → 对齐 `rl_config` 与 `ND` 权重布局（`weight_nz_mode=0`） → 建立权重传输组 → 在安全边界切换并恢复**。换到同时含混合注意力、`EP16` 跨机专家与 `W8A8` 量化的部署时，还要再过四道关卡（例外 B 的[固定 GLM 双机部署](glm-5-3-flash-two-node.md#部署前提)是在线推理配方，未配置训练端或传输引擎）：
 
 1. **新旧更新接口、16 Worker 协同与 `sparse_hccl` 边界**：历史绑定镜像仅含旧权重更新接口，不含 `v0.30.0` / `main` 的统一 `RlConfig`；`main` 新增的 `sparse_hccl` 又要求未量化 `ND` 权重，不适用 `W8A8`；每轮更新边界必须协调全部 **16 个跨机 Worker** 同步暂停并完成切换。
-2. **未开 PCP 时的 `FA3` 训推一致校验与真实能力区分**：在 `v0.30.0` / `main` 中，仅当**未启用 prefill context parallel（`PCP == 1`）且同开 `rl_config.enabled` 与 `enable_training_consistency=true`** 时，启动校验才会进入 `FA3` 训推一致分支并对稀疏 MLA（`SFA`）报错拒绝；即便开启 PCP 绕过了这项启动校验，也不代表该模型已具备训推注意力一致能力，仍须单独核实后端支持。
+2. **未开 PCP 时的 `FA3` 训推一致校验与真实能力区分**：在 `v0.30.0` / `main` 中，仅当**未启用 prefill context parallel（`PCP == 1`）且同开 `rl_config.enabled` 与 `enable_training_consistency=true`** 时，启动校验才会进入 `FA3` 训推一致分支并对稀疏 MLA（`SFA`）报错拒绝。即便开启 PCP 绕过了这项启动校验，也不代表该模型已具备训推注意力一致能力，仍须单独核实后端支持。
 3. **混合注意力批不变覆盖缺口**：`34` 层 KDA 线性注意力与 `mHC` 自定义算子的覆盖边界按[批不变专页](batch-invariance.md#混批形状改变时哪些层仍可能产生分歧)单独核对。
 4. **`W8A8` 量化参数与元数据同步**：跨卡更新 `W8A8` 模型时，除主权重外，`scale / offset` 量化元数据、`TP8 / EP16` 分片映射及与训练框架的端到端同步均须独立实测验证。
 
@@ -276,9 +276,9 @@ vllm serve Qwen/Qwen3-8B \
   --weight-transfer-config '{"backend": "hccl"}'
 ```
 
-`RlConfig.apply()` 只在 enabled 为真时应用三项默认行为：强制 `weight_nz_mode=0`，关闭 FRACTAL_NZ（为矩阵计算重排的权重布局）；启用开发端点；调用 `_disable_expandable_segments()` 从 NPU 分配器配置 `PYTORCH_NPU_ALLOC_CONF` 中移除 `expandable_segments:*`。**但需注意初始化先后**：如果启动命令**没有**开启 `--enable-sleep-mode`，平台随后在 `check_and_update_config` 尾段的 `_set_pytorch_npu_alloc_env()`（`c09d3e20:platform.py#L542,1445-1464`）会检测到该键缺失并重新追加 `expandable_segments:True`；只有同时开启 `--enable-sleep-mode` 时，`expandable_segments` 才会最终保持移除。三个可选字段都默认 false：sleep_mode_extra_cleanup、enable_training_consistency、enable_batch_invariant。总开关不会自行配置传输引擎，也不会隐式启用 sleep。
+`RlConfig.apply()` 只在 `enabled` 为真时应用三项默认行为：强制 `weight_nz_mode=0`，关闭 `FRACTAL_NZ`（为矩阵计算重排的权重布局）；启用开发端点；调用 `_disable_expandable_segments()` 从 NPU 分配器配置 `PYTORCH_NPU_ALLOC_CONF` 中移除 `expandable_segments:*`。**但需注意初始化先后**：如果启动命令**没有**开启 `--enable-sleep-mode` 且环境变量未保留 `max_split_size_mb` 或 `garbage_collection_threshold`，平台随后在 `check_and_update_config` 尾段的 `_set_pytorch_npu_alloc_env()`（`c09d3e20:platform.py#L542,1445-1464`）会重新追加 `expandable_segments:True`；只有同时开启 `--enable-sleep-mode`（或显式保留上述互斥键）时，`expandable_segments` 才会最终保持移除。三个可选字段都默认 `false`：`sleep_mode_extra_cleanup`、`enable_training_consistency`、`enable_batch_invariant`。总开关不会自行配置传输引擎，也不会隐式启用 sleep。
 
-同卡方案改用 `backend="npu_ipc"`；这是本页 main 与 rc2 实际注册的 Ascend 后端名，同版本指南中的 ipc 写法没有跟上注册实现。如需 sleep，再加 `--enable-sleep-mode` 并使用 `VLLM_WORKER_MULTIPROC_METHOD=spawn`。HTTP NPU IPC 示例需要 `VLLM_ALLOW_INSECURE_SERIALIZATION=1` 来序列化句柄，只适用于可信环境；开发端点也只能提供给受控的训练系统。level 2 的顺序是 sleep → wake weights → 权重更新 → wake kv_cache → resume，sleep 的 level 与 wake 的 tags 都放在查询参数里。
+同卡方案改用 `backend="npu_ipc"`；这是本页 `v0.30.0` 与 `main` 实际注册的 Ascend 后端名，早期指南中的 `ipc` 写法没有跟上注册实现。如需 sleep，再加 `--enable-sleep-mode` 并使用 `VLLM_WORKER_MULTIPROC_METHOD=spawn`。HTTP NPU IPC 示例需要 `VLLM_ALLOW_INSECURE_SERIALIZATION=1` 来序列化句柄，只适用于可信环境；开发端点也只能提供给受控的训练系统。level 2 的顺序是 `sleep → wake weights → 权重更新 → wake kv_cache → resume`，`sleep` 的 `level` 与 `wake` 的 `tags` 都放在查询参数里；注意单次 `wake_up` 调用后会恢复内部调度标记，训练控制端必须在 `wake kv_cache` 与权重装载全部完成前继续挡住外部新流量。
 
 ```wiki-diagram
 file: vllm-ascend-for-rl-update
@@ -299,19 +299,19 @@ file: vllm-ascend-for-rl-update
 |---|---|
 | 返回概率 | completions 请求中按需设 `logprobs`、`prompt_logprobs`；后者用非流式请求 |
 | 返回专家记录 | 服务端 `--enable-return-routed-experts`；非流式响应解码 `choices[].routed_experts` |
-| 直接收发编号 | `--tokens-only`，请求 `/inference/v1/generate`，提供 `token_ids` 与 `sampling_params`；显式将 `VLLM_ENABLE_SCALE_OUT_ENDPOINTS` 设为 0 会冲突。普通服务保留其他 API 时，可改设该变量为 1 来注册编号端点 |
+| 直接收发编号 | 专用模式传 `--tokens-only` 直接注册 `/inference/v1/generate`（提供 `token_ids` 与 `sampling_params`）；普通 `vllm serve` 同时保留 OpenAI 接口时，在 `v0.30.0` / `main` 传 `--enable-scale-out`（早期快照曾用 `VLLM_ENABLE_SCALE_OUT_ENDPOINTS=1`） |
 | 工具交互 | `--enable-auto-tool-choice` 与模型匹配的 `--tool-call-parser`；外部环境执行工具 |
 | 指定 DP 组 | 请求头 `X-data-parallel-rank`；配置已有 DP 服务与外部路由器，没有 `vllm serve router` 或 `--dp-routing-config` |
 | 训推 attention 一致 | RL 总开关和 `enable_training_consistency=true` 同开；未使用 prefill context parallel，安装 `flash_attn_npu_v3` 并满足 FA3 条件 |
 | 批不变 | RL 配置的 `enable_batch_invariant=true`；匹配的源码构建时设 `COMPILE_CUSTOM_KERNELS=1 VLLM_BATCH_INVARIANT=1`，安装配套算子 |
 
-批不变构建条件取专门指南：预编译 wheel 不包含算子源码，仅在安装 wheel 时设置环境变量不会重建算子。RL 指南给的运行例子采用 PIECEWISE 图模式，其他调度限制继续按批不变页核对。
+批不变构建条件取专门指南：预编译 wheel 不包含算子源码，仅在安装 wheel 时设置环境变量不会重建算子。RL 指南给的运行例子采用 `PIECEWISE` 图模式，其他调度限制继续按批不变页核对。
 
-**rc2 的 Router Replay 还要求 V2 runner。** 配置校验会拒绝 MRV1 的专家记录捕获，因此除了返回开关，还须显式设置 VLLM_USE_V2_MODEL_RUNNER=1，并满足模型与其他功能的 V2 兼容条件。开返回开关或 RL 总开关都不会自动切换 runner；这条 rc2 条件也不能倒推旧 main 的实现范围。
+**`v0.30.0` 的 Router Replay 要求显式切 V2 runner（`main` 已默认锁定 V2）。** 配置校验会拒绝 MRV1 的专家记录捕获，因此在 `v0.30.0` 中除了 `--enable-return-routed-experts`，还须显式设置 `VLLM_USE_V2_MODEL_RUNNER=1`，并满足模型与其他功能的 V2 兼容条件。开返回开关或 RL 总开关都不会自动切换 runner。
 
-**921ccc52 的两个新增入口。** Sparse HCCL 将 weight-transfer-config.backend 设为 sparse_hccl，并启用 rl_config.enabled。指南的传输组包含一个训练发送进程与 TP×DP 个推理参与者，不再额外乘 EP；发送端序列见该指南所链的 [182ea044 稀疏示例](https://github.com/vllm-project/vllm-ascend/blob/182ea0448550a970e4f0ae3624fe35e38b37bc80/examples/rl/rlhf_sparse_hccl.py)，不能直接使用普通整权重广播的数据协议。示例为 Qwen3 MoE 的首末层、两个专家交换 gate projection 的前两行；训练端须放得下完整 BF16 模型，不能把少传元素理解成训练端只需容纳这些元素。
+**Sparse HCCL（`main` 新增）与 Trace Replay（`v0.30.0` / `main`）。** Sparse HCCL 将 `weight-transfer-config.backend` 设为 `sparse_hccl`，并启用 `rl_config.enabled`。指南的传输组包含一个训练发送进程与 `TP×DP` 个推理参与者，不再额外乘 `EP`；发送端序列见该指南所链的 [182ea044 稀疏示例](https://github.com/vllm-project/vllm-ascend/blob/182ea0448550a970e4f0ae3624fe35e38b37bc80/examples/rl/rlhf_sparse_hccl.py)，不能直接使用普通整权重广播的数据协议。示例为 Qwen3 MoE 的首末层、两个专家交换 gate projection 的前两行；训练端须放得下完整 BF16 模型，不能把少传元素理解成训练端只需容纳这些元素。
 
-Trace Replay 在启动前设 VLLM_USE_V2_MODEL_RUNNER=1、VLLM_ENABLE_SCALE_OUT_ENDPOINTS=1，并给 serve 添加 enable-trace-replay。前者选择必需的 runner，后者在普通服务注册 token-in/token-out 端点。向 /inference/v1/generate 发请求，例如：
+Trace Replay 在 `v0.30.0` 启动前设 `VLLM_USE_V2_MODEL_RUNNER=1`（`main` 已默认 V2），并给 `vllm serve` 添加 `--enable-trace-replay` 与 `--enable-scale-out`（或 `--tokens-only`）以注册 `/inference/v1/generate` 端点（`921ccc52` 旧文档中的 `VLLM_ENABLE_SCALE_OUT_ENDPOINTS=1` 在 `v0.30.0` / `main` 已改为 CLI `--enable-scale-out`）。向 `/inference/v1/generate` 发请求，例如：
 
 ```json
 {"request_id":"replay-01","token_ids":[151644,8948,198],"sampling_params":{"trace_decode_token_ids":[15,284,1026,374],"logprobs":1}}

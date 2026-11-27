@@ -188,7 +188,7 @@ updated: '2026-11-24'
 
 增加时间与计数记录能帮助定位等待，也会消耗主机处理、存储和传输资源；先用汇总指标缩小范围，再为目标请求短时采集细节。
 
-在[贯穿样例](inference-performance-walkthrough.md#同一组请求比较两种设置)里，正在生成的请求 D 遇到了带长输入的新请求 N。把这轮记录拆成三层口径来看：第一，**设备单步耗时**从混合步 190 ms 缩短到每段 70 ms；第二，映射到客户端体验后，D 的**相邻输出间隔（ITL）**随之缩短，但 N 跨多轮才算完输入，**新请求首字等待（TTFT）**相应拉长（两端还隔着结果处理与流式发送）；第三，整组请求的平均后续词耗时（**TPOT**）与达标有效吞吐（**Goodput**）是否净赚，要由[测量页](inference-benchmarking.md)另行统计。本页先拆清设备算、搬、等三笔成本，再放回那份记录。
+在[贯穿样例](inference-performance-walkthrough.md#同一组请求比较两种设置)里，正在生成的请求 D 遇到了带长输入的新请求 N。把这轮记录拆成三层口径来看：第一，**设备单步耗时**从混合步 190 ms 缩短到每段 70 ms；第二，映射到客户端体验后，D 的**相邻输出间隔（ITL）**随之缩短，但 N 跨多轮才算完输入，**新请求首字等待（TTFT）**相应拉长（两端还隔着结果处理与流式发送）。第三，整组请求的平均后续词耗时（**TPOT**）与达标有效吞吐（**Goodput**）是否净赚，要由[测量页](inference-benchmarking.md)另行统计。本页先拆清设备算、搬、等三笔成本，再放回那份记录。
 
 ## 一段计算快了，为什么回答时间没有变
 
@@ -212,7 +212,7 @@ file: inference-analysis-intuition
 
 以下是**教学示意**：权重采用每个数 2 字节的 BF16 浮点格式。按一次乘法加一次加法记 2 次浮点运算，计算量约为 2×T×4096×4096。先只计权重从设备内存读取一次的字节，不计输入、输出、其他中间结果和缓存复用变化。这是简化的权重流量模型。
 
-**算术强度**表示每搬运一字节，完成多少次浮点运算，单位是 FLOP/B。这里的“搬运”指定为设备内存到计算单元这一层；换成主机到设备或卡间通信，要另列账，不能混用带宽。注意下式的分母**只算一次 BF16 权重读取**，完整算子流量还要加上输入读取、输出写回及其他中间张量读写（见表后重算）；仅计权重读取一次时，算术强度才简化为 $I = T\text{ FLOP/B}$：
+**算术强度**表示每搬运一字节，完成多少次浮点运算，单位是 FLOP/B。这里的“搬运”指定为设备片外显存（如昇腾 NPU 上的 **HBM**，高带宽内存）到计算单元这一层；换成主机到设备或卡间通信，要另列账，不能混用带宽。注意下式的分母**只算一次 BF16 权重读取**，完整算子流量还要加上输入读取、输出写回及其他中间张量读写（见表后重算）；仅计权重读取一次时，算术强度才简化为 $I = T\text{ FLOP/B}$：
 
 $$I_{\text{weight}}(T) = \frac{2 \times T \times 4096 \times 4096}{4096 \times 4096 \times 2\text{ B}} = T\text{ FLOP/B}$$
 
@@ -259,7 +259,9 @@ file: inference-analysis-critical-path
 
 如果一张卡晚到，其他卡的通信区间会包含等待它的时间。先查晚到卡此前的计算和负载；只有在参与者已具备条件后，交换阶段仍异常长，才继续核对通信体量、拓扑和链路。不同机器的绝对时间要先校时，时钟误差大于待测差异时，只比较本机时长和可确认的先后关系。
 
-这套“算子流量 + 关键路径重叠”框架可以直接用来解读真实昇腾 Profiler 账本（以下微秒耗时、算力与搬运流水线利用率均取自 [Ascend 910B3 真机实测基线](../sources/ascend-910b3-measured-baseline.md) 的同一组 `v0.30.0` Profiler 快照）：在 `Ascend 910B3` 上，`M=2048, K=4096, N=4096` 的 BF16 `MatMulV3` 耗时 `256.61 µs`（`aic_mac_ratio 95.4%` 与 `aic_mte2_ratio 82.4%` 在硬件流水线上并行重叠）；切到四卡 `TP=4` 后，`MatMulV3` 虽缩短至 `70.57 µs`（省约 `186 µs`），紧随其后的 `hcom_allReduce_` 却耗费 `522.66 ~ 525.10 µs` 且通信重叠为 `0.0 µs`，反而拉长了关键路径。同理，在同一实测的 `Qwen3-8B` Eager Decode 轨迹里，非连续共享 KV 视图触发的整池 `aclnnContiguous_SliceAiCore_Slice` 占去设备总算子时间的 `62.220%`（`46.16 ms/步`），而真正计算注意力的 `FusedInferAttentionScore` 仅占 `2.356 ms`——若不看时间线与算子流量，很难发现主要时间花在整池搬运而非矩阵算力。
+这套“算子流量 + 关键路径重叠”框架可以直接用来解读真实昇腾 Profiler 账本（以下微秒耗时、算力与搬运流水线利用率均取自 [Ascend 910B3 真机实测基线](../sources/ascend-910b3-measured-baseline.md) 的同一组 `v0.30.0` Profiler 快照）。在 `Ascend 910B3` 单算子测量中，`M=2048, K=4096, N=4096` 的 BF16 `MatMulV3` 耗时 `256.61 µs`（`aic_mac_ratio 95.4%` 与 `aic_mte2_ratio 82.4%` 在硬件流水线上并行重叠）；切到四卡 `TP=4` 后，`MatMulV3` 虽缩短至 `70.57 µs`（省约 `186 µs`），紧随其后的串行 `hcom_allReduce_` 却耗费 `522.66 ~ 525.10 µs`（通信重叠 `0.0 µs`，串行总长 `593.23 ~ 595.67 µs`），反而拉长了关键路径。
+
+同理，在同一实测的 `Qwen3-8B` Eager Decode 捕获步中，非连续共享 KV 视图触发的整池 `aclnnContiguous_SliceAiCore_Slice` 单步耗时 `46.16 ms/步`，占该捕获步设备算子总耗时的 `62.220%`；而真正计算注意力的 `FusedInferAttentionScore` 在该步共调用 `108` 次、累计仅 `2.356 ms`。若不对照时间线与算子流量，很难发现主要时间花在整池搬运而非矩阵算力。
 
 ## 把一个瓶颈判断写成可检验的假设
 
@@ -311,11 +313,11 @@ Counter 从 100 增至 140，要再知道经历了多久才能换成每秒产量
 
 ### 离线脚本怎样取得同一类统计？
 
-**离线指标快照，是 Python 脚本读取当前进程里已经登记的统计值。** 已有 LLM 对象的 get_metrics 返回带名称和标签的指标对象列表；无需启动 HTTP 服务或抓取 /metrics。统计仍由引擎输出处理更新，读取快照本身不会推进生成、等待在途请求结束或清零计数。要比较完整一轮，先让 generate 返回，或让[离线队列的等待调用](request-call-chain.md#离线脚本能先提交几组请求再一起取结果吗)结束，再取数。
+**离线指标快照，是 Python 脚本读取当前进程里已经登记的统计值。** 已有 `LLM` 对象的 `get_metrics()` 返回带名称和标签的指标对象列表；无需启动 HTTP 服务或抓取 `/metrics`。统计仍由引擎输出处理更新，读取快照本身不会推进生成、等待在途请求结束或清零计数。要比较完整一轮，先让 `generate()` 返回，或让[离线队列的等待调用](request-call-chain.md#离线脚本能先提交几组请求再一起取结果吗)结束，再取数。
 
-沿用上面的计数示意：同一组标签的 Counter 在前后快照里是 100、140，这轮增加了 40；还要记录两次取数的时间，才能算速率。它不是“这次调用生成了 140 个”。快照来自进程共用的指标登记处，同名的不同模型、引擎标签会分别保留，调用方要选择对应标签，不能认为列表自动只属于当前这个 LLM 对象。
+沿用上面的计数示意：同一组标签的 Counter 在前后快照里是 100、140，这轮增加了 40；还要记录两次取数的时间，才能算速率。它不是“这次调用生成了 140 个”。快照来自进程共用的指标登记处，同名的不同模型、引擎标签会分别保留，调用方要选择对应标签，不能认为列表自动只属于当前这个 `LLM` 对象。
 
-前三种对象仍按前面的 Gauge、Counter、Histogram 读；投机解码另有按候选位置排列的 Vector。Histogram 提供 sum、count 和累计上界桶，Vector 提供 values，不能对所有对象统一读取 value。读数要扫描并组织现有指标，统计本身也有记录成本；参数入口见[怎么开](#怎么开)。
+前三种对象仍按前面的 Gauge、Counter、Histogram 读；投机解码另有按候选位置排列的 Vector。Histogram 提供 `sum`、`count` 和累计上界桶，Vector 提供 `values`，不能对所有对象统一读取 `value`。读数要扫描并组织现有指标，统计本身也有记录成本；参数入口见[怎么开](#怎么开)。
 
 ### 缓存命中、占用与保留时间分别回答什么
 
@@ -370,7 +372,7 @@ file: inference-performance-analysis-fig-metrics-lifecycle
 
 **先选采集对象。** 2026-11-02 官方指南提供两条入口：Ascend PyTorch Profiler 记录 CPU/NPU 算子及设备任务，MS Service Profiler 记录服务函数、请求和批次事件。前者适合确认设备执行与主机下发，后者适合补调度关联；它们都不会自动证明某个慢算子属于目标请求。
 
-使用支持该 ProfilerConfig 的版本时，将下面片段合入已有启动命令。目录由服务进程写入，stack=false 减少额外堆栈采集：
+使用支持该 `ProfilerConfig` 的版本时，将下面片段合入已有启动命令。目录由服务进程写入，`stack=false` 减少额外堆栈采集：
 
 ```bash
 --profiler-config '{"profiler":"torch","torch_profiler_dir":"/data/profile","torch_profiler_with_stack":false}'
@@ -384,30 +386,30 @@ curl -X POST http://127.0.0.1:8000/start_profile
 curl -X POST http://127.0.0.1:8000/stop_profile
 ```
 
-未配置非空 profiler 字段时，这两个端点不注册，404 应先检查服务启动配置。生成的 ascend_pt 目录需要分析，可调用 torch_npu.profiler.profiler.analyse，将实际目录作为参数；随后在 ASCEND_PROFILER_OUTPUT 下查看 trace_view.json、kernel_details.csv、operator_details.csv 和 step_trace_time.csv。用 trace 看依赖与重叠，再用汇总表找占比，不能把多个并行流的耗时直接相加当请求延迟。
+未配置非空 `profiler` 字段时，这两个端点不注册，404 应先检查服务启动配置。生成的 `ascend_pt` 目录可调用 `torch_npu.profiler.profiler.analyse` 分析（将实际目录作为参数）；随后在 `ASCEND_PROFILER_OUTPUT` 下查看 `trace_view.json`、`kernel_details.csv`、`operator_details.csv` 和 `step_trace_time.csv`。用 trace 看依赖与重叠，再用汇总表找占比，不能把多个并行流的耗时直接相加当请求延迟。
 
-**PD 要分别采 P、D。** 官方普通 PD load-balance proxy 不转发 start/stop_profile，应在 P、D 各自启动时配置不同目录，直接请求各实例 HTTP 端口。EPD layerwise 示例代理支持广播这两个命令，须核对实际使用的是哪种代理。将两端 rank、请求与时钟对齐后才能分析传输等待。
+**PD 要分别采 P、D。** 官方普通 PD load-balance proxy 不转发 `/start_profile` 与 `/stop_profile`，应在 P、D 各自启动时配置不同目录，直接请求各实例 HTTP 端口。EPD layerwise 示例代理支持广播这两个命令，须核对实际使用的是哪种代理。将两端 rank、请求与时钟对齐后才能分析传输等待。
 
-需要服务函数事件时，按配套版本安装或升级 msserviceprofiler，启动前设置 SERVICE_PROF_CONFIG_PATH；自定义符号文件用 PROFILING_SYMBOLS_PATH。运行中把配置 enable 从 0 改为 1 开始采集，修改符号表则须重启服务。采集后执行 `msserviceprofiler parse --input-path=/path/to/run --output-path=/path/to/output`，检查 request.csv、batch.csv、kvcache.csv 与 chrome_tracing.json。缺域、符号版本不匹配或窗口太短会造成缺记录，不能把缺记录解释成没执行。
+需要服务函数事件时，按配套版本安装或升级 `msserviceprofiler`，启动前设置 `SERVICE_PROF_CONFIG_PATH`；自定义符号文件用 `PROFILING_SYMBOLS_PATH`。运行中把配置 `enable` 从 `0` 改为 `1` 开始采集，修改符号表则须重启服务。采集后执行 `msserviceprofiler parse --input-path=/path/to/run --output-path=/path/to/output`，检查 `request.csv`、`batch.csv`、`kvcache.csv` 与 `chrome_tracing.json`。缺域、符号版本不匹配或窗口太短会造成缺记录，不能把缺记录解释成没执行。
 
-上述操作来自 921ccc52 指南；旧环境变量 VLLM_TORCH_PROFILER_DIR 已被该指南标为弃用。运行前先核所用版本的 CLI 与采集器，不能把最新工具包直接当成旧 GLM 镜像依赖。采集结束后关闭工具，再测正式收益。
+上述操作来自 `921ccc52` 指南；旧环境变量 `VLLM_TORCH_PROFILER_DIR` 已被该指南标为弃用。运行前先核所用版本的 CLI 与采集器，不能把最新工具包直接当成旧 GLM 镜像依赖。采集结束后关闭工具，再测正式收益。
 
 **先用日志区分忙、排队与缓存占用，再决定是否采集执行轨迹。** vLLM 内部日志、HTTP 访问日志、逐请求内容、引擎周期统计是不同入口；请求内容和 Uvicorn 设置见 [API 日志参考](api-server-entry.md#怎么开)。下面六项控制内部 logger 与统计路径，都是启动配置，不是请求 JSON 字段。
 
 | 入口 | 默认 | 生效范围 |
 |---|---|---|
-| 环境 VLLM_LOGGING_LEVEL | INFO，读取后转大写 | 设置默认 vLLM logger 和 handler 级别；常用 DEBUG、INFO、WARNING、ERROR、CRITICAL。不是 CANN/HCCL 的统一日志级别 |
-| 环境 VLLM_CONFIGURE_LOGGING | 1，按 int 后转 bool | 0 表示 vLLM 不自行安装日志配置，由宿主应用负责；不是“禁止所有日志” |
-| 环境 VLLM_LOGGING_CONFIG_PATH | 未设置 / None | JSON 文件路径，内容为 Python logging.dictConfig 接受的字典；存在时替换默认配置，不是仅追加几个字段 |
-| CLI --disable-log-stats；Python disable_log_stats | 普通在线 false；离线 LLM 省略时设为 true | 是否关闭默认引擎统计路径；true 的影响不只是不打印几行文字，见下文 |
-| 环境 VLLM_LOG_STATS_INTERVAL | 10.0 秒 | API 周期任务等待多久后调用统计日志；按 float 解析，大于 0 才采用，非正数回退 10 秒 |
-| CLI --aggregate-engine-logging；Python aggregate_engine_logging | false | false 按所管理的 EngineCore 分开打印；true 使用合并统计日志，减少 DP 多引擎输出行数 |
+| 环境 `VLLM_LOGGING_LEVEL` | `INFO`，读取后转大写 | 设置默认 vLLM logger 和 handler 级别；常用 `DEBUG`、`INFO`、`WARNING`、`ERROR`、`CRITICAL`。不是 CANN/HCCL 的统一日志级别 |
+| 环境 `VLLM_CONFIGURE_LOGGING` | `1`，按 `int` 后转 `bool` | `0` 表示 vLLM 不自行安装日志配置，由宿主应用负责；不是“禁止所有日志” |
+| 环境 `VLLM_LOGGING_CONFIG_PATH` | 未设置 / `None` | JSON 文件路径，内容为 Python `logging.dictConfig` 接受的字典；存在时替换默认配置，不是仅追加几个字段 |
+| CLI `--disable-log-stats`；Python `disable_log_stats` | 普通在线 `false`；离线 `LLM` 省略时设为 `true` | 是否关闭默认引擎统计路径；`true` 的影响不只是不打印几行文字，见下文 |
+| 环境 `VLLM_LOG_STATS_INTERVAL` | `10.0` 秒 | API 周期任务等待多久后调用统计日志；按 `float` 解析，大于 `0` 才采用，非正数回退 `10` 秒 |
+| CLI `--aggregate-engine-logging`；Python `aggregate_engine_logging` | `false` | `false` 按所管理的 EngineCore 分开打印；`true` 使用合并统计日志，减少 DP 多引擎输出行数 |
 
-例如维持默认统计但每 30 秒打印一次，可在启动前设置 `export VLLM_LOG_STATS_INTERVAL=30`；短期排障再设 `export VLLM_LOGGING_LEVEL=DEBUG`。这些 export 要进入实际服务进程的环境。使用自定义 JSON 时，文件里的 logger/handler 级别决定最后配置，不能期待 VLLM_LOGGING_LEVEL 覆盖 JSON。自行配置宿主 logging 时设置 VLLM_CONFIGURE_LOGGING=0，并取消 VLLM_LOGGING_CONFIG_PATH；两者不能同时要求“不要配置”与“读配置文件”。
+例如维持默认统计但每 30 秒打印一次，可在启动前设置 `export VLLM_LOG_STATS_INTERVAL=30`；短期排障再设 `export VLLM_LOGGING_LEVEL=DEBUG`。这些 `export` 要进入实际服务进程的环境。使用自定义 JSON 时，文件里的 logger/handler 级别决定最后配置，不能期待 `VLLM_LOGGING_LEVEL` 覆盖 JSON。自行配置宿主 logging 时设置 `VLLM_CONFIGURE_LOGGING=0`，并取消 `VLLM_LOGGING_CONFIG_PATH`；两者不能同时要求“不要配置”与“读配置文件”。
 
-**统计关闭与仅隐藏 INFO 不同。** 普通在线 AsyncLLM 在 disable_log_stats=true 且没有自定义统计插件时不建立 StatLoggerManager，也就不建立其中默认 Prometheus 引擎统计收集器；/metrics 路由仍可能存在并返回其他指标，不代表引擎吞吐、排队与缓存指标还在更新。若有自定义统计插件，插件会让统计路径保持启用，但默认文字 logger 仍关闭。只想减少文字噪声且保留默认引擎指标时，应调整 logger 级别或周期，不能用 disable_log_stats 当作纯显示开关；提高级别又会隐藏其他 INFO，按取证需要选择。
+**统计关闭与仅隐藏 INFO 不同。** 普通在线 `AsyncLLM` 在 `disable_log_stats=true` 且没有自定义统计插件时不建立 `StatLoggerManager`，也就不建立其中默认 Prometheus 引擎统计收集器；`/metrics` 路由仍可能存在并返回其他指标，不代表引擎吞吐、排队与缓存指标还在更新。若有自定义统计插件，插件会让统计路径保持启用，但默认文字 logger 仍关闭。只想减少文字噪声且保留默认引擎指标时，应调整 logger 级别或周期，不能用 `disable_log_stats` 当作纯显示开关；提高级别又会隐藏其他 `INFO`，按取证需要选择。
 
-**离线读取须在创建 LLM 时启用统计。** 在原有模型、并行等构造参数中加入 `disable_log_stats=False`；它不是 get_metrics 的参数。以下沿用这样创建的 llm，并假设本轮生成或等待已经完成：
+**离线读取须在创建 LLM 时启用统计。** 在原有模型、并行等构造参数中加入 `disable_log_stats=False`；它不是 `get_metrics()` 的参数。以下沿用这样创建的 `llm`，并假设本轮生成或等待已经完成：
 
 ```python
 snapshot = llm.get_metrics()
@@ -488,13 +490,13 @@ export OTEL_EXPORTER_OTLP_TRACES_PROTOCOL=http/protobuf
 
 ### 会报什么错
 
-离线 LLM 未启用统计时调用 get_metrics，会触发 `AssertionError: Stat logging disabled`。应在创建对象时显式保留统计；仅调用 getter 或调高日志级别不会补建统计管理器。
+离线 `LLM` 未启用统计时调用 `get_metrics()`，会触发 `AssertionError: Stat logging disabled`。应在创建对象时显式保留统计；仅调用 getter 或调高日志级别不会补建统计管理器。
 
-VLLM_CONFIGURE_LOGGING=0 同时设置配置文件路径会抛 RuntimeError；路径不存在、JSON 语法错、顶层不是字典或 dictConfig 的对象/级别非法，都会在配置日志时失败。环境布尔值使用 0/1，不用 true/false 字符串；日志间隔非数字会在 float 转换失败，0 和负数会回退默认，并不表示停用。间隔使用有限正秒数，不依赖 NaN/Infinity 等特殊浮点值。若开启统计却看不到周期行，先检查默认文字 logger 是否因有效级别高于 INFO 或多前端条件而未创建。
+`VLLM_CONFIGURE_LOGGING=0` 同时设置配置文件路径会抛 `RuntimeError`；路径不存在、JSON 语法错、顶层不是字典或 `dictConfig` 的对象/级别非法，都会在配置日志时失败。环境布尔值使用 `0`/`1`，不用 `true`/`false` 字符串；日志间隔非数字会在 `float` 转换失败，`0` 和负数会回退默认，并不表示停用。间隔使用有限正秒数，不依赖 `NaN`/`Infinity` 等特殊浮点值。若开启统计却看不到周期行，先检查默认文字 logger 是否因有效级别高于 `INFO` 或多前端条件而未创建。
 
 性能差可以没有异常。若 trace 缺失某些 rank 或事件，先核对采集范围、工具支持和进程是否存活，不能把空白区域直接解释为设备停工。
 
-KV 抽样率须满足大于 0 且不超过 1；填 0 会校验失败，停用应关闭整个 kv_cache_metrics。OTLP 依赖缺失、协议值不是 grpc/http/protobuf，或只设 collect_detailed_traces 而未给 endpoint，分别有明确校验错误。普通无插件路径关闭 stats 后再开启请求 trace，会缺少请求和批次统计状态，在完成输出的 tracing 断言处失败；检查两者的实际生效组合。
+KV 抽样率须满足大于 `0` 且不超过 `1`；填 `0` 会校验失败，停用应关闭整个 `kv_cache_metrics`。OTLP 依赖缺失、协议值不是 `grpc` / `http/protobuf`，或只设 `collect_detailed_traces` 而未给 `endpoint`，分别有明确校验错误。普通无插件路径关闭 stats 后再开启请求 trace，会缺少请求和批次统计状态，在完成输出的 tracing 断言处失败；检查两者的实际生效组合。
 
 ### 开销和什么时候别开
 
@@ -515,7 +517,7 @@ DEBUG、大量请求正文及过短统计周期会增加主机格式化、汇总
 | OTLP 请求 span 与详细 trace | `endpoint=None`、协议默认 `grpc`；指定 detailed 无 endpoint 报错 | 相同 | 相同 | 相同 |
 | 离线 `LLM.get_metrics` 与每步更新 | 省略 `disable_log_stats` 默认 `true`；有 `scheduler_stats` 且产出请求输出时更新 | 相同 | 仅有 `scheduler_stats`、无请求输出的步也记录（不触发周期文字打印） | 同 `v0.30.0`（`llm.py#L897`、`llm_engine.py#L319`） |
 | 六项在线日志/统计默认 | `INFO` / `CONFIGURE=1` / `CONFIG_PATH=None` / `disable_log_stats=false` / `INTERVAL=10s` / `aggregate=false` | 相同 | 相同；非正间隔回退 10s，JSON 与 `configure=0` 冲突检查保留 | 相同（`envs.py#L900-L924`、`logger.py#L207`、`async_llm.py#L258`）；周期任务在 `launchers/utils` |
-| Ascend Worker Profiler 入口 | 依赖外部指南，GLM 镜像走旧 `model_runner_v1` 路径 | 延续旧入口，按现场版本核对 | `worker.py#L1230-L1260` + `TorchNPUProfilerWrapper`（`torch_npu_profiler.py#L29-L74`）惰性创建，须 `profiler=torch` 且互斥 `msmonitor_use_daemon` | `worker.py#L1317-L1350` 延续 `TorchNPUProfilerWrapper`，模型执行全量迁入 `worker/v2/` |
+| Ascend Worker Profiler 入口 | `worker.py#L940-L962` 惰性构造 `TorchNPUProfilerWrapper`（GLM 专用镜像走 `db701c1f` 的 `model_runner_v1` 路径） | `worker.py#L1034-L1056` 延续惰性 `TorchNPUProfilerWrapper` | `worker.py#L1230-L1260` + `TorchNPUProfilerWrapper`（`torch_npu_profiler.py#L29-L74`）惰性创建，须 `profiler=torch` 且互斥 `msmonitor_use_daemon` | `worker.py#L1317-L1350` 延续 `TorchNPUProfilerWrapper`，模型执行全量迁入 `worker/v2/` |
 
 Roofline 与关键路径分析方法在四版保持不变（基础原理回链[Roofline 模型与性能三角](roofline-and-metrics.md)），但函数定位须按实际 runner 版本核对，正式吞吐/时延验收须关闭 `stack`/`memory` 采集后重测；多前端（API server > 1）仍禁用默认文字统计汇总以避免不完整统计被误当全局量，离线关闭默认 stats 也不阻止在线自定义 logger。
 

@@ -121,7 +121,7 @@ origin: direct
 **batch invariance（批不变性）**针对的是同一输入因批大小、批内顺序而发生的数值变化，在 vLLM 与 vLLM Ascend 中通过环境变量 `VLLM_BATCH_INVARIANT=1`（或 `rl_config` 联动开关）开启。目标是在其余条件相同、受支持的执行路径上，单独跑和混批跑得到相同的结果。一线决策先看清适用边界：
 
 - **什么时候该开**：排查线上首次数值分歧、强化学习（RL）rollout 要求固定对数概率与轨迹复现、或做严格同输入 A/B 回归对照。
-- **什么时候别常开**：高吞吐在线服务不要盲目常开——开启后会经 `enable_custom_op()` 一刀切禁用 `vllm_ascend_C` 自定义融合核、把残差融合归一化拆成两步、强制 `weight_nz_mode=0` 与 `HCCL_DETERMINISTIC=strict`，且还需手动加上 `--no-enable-chunked-prefill` 与 `--no-enable-prefix-caching`。启用 `VLLM_BATCH_INVARIANT=1` 也不等于所有模型（尤其混合注意力模型）都已获得逐位一致保证；后文分别说明实现覆盖、调度限制与怎样验证。
+- **什么时候别常开**：高吞吐在线服务不要盲目常开。开启后会经 `enable_custom_op()` 禁用经过该门禁的 `vllm_ascend_C` 自定义融合核，把残差融合归一化拆成两步，强制 `weight_nz_mode=0` 与 `HCCL_DETERMINISTIC=strict`，且还需手动加上 `--no-enable-chunked-prefill` 与 `--no-enable-prefix-caching`。启用 `VLLM_BATCH_INVARIANT=1` 也不等于所有异构模型（例如含未替换 KDA 线性注意力或绕过门禁直接调用扩展核的模型）都已获得逐位一致保证；后文分别说明实现覆盖、调度限制与怎样验证。
 
 ```wiki-diagram
 file: batch-invariance
@@ -182,16 +182,16 @@ $$N_K = \frac{512}{64} = 8\text{ 段}, \qquad B_{M=1} = \lceil 1 / 128 \rceil = 
 | 只要 Triton 可用（与上两行叠加） | 再替换 `addmm` / `bmm` / `softmax` 等路径——AscendC 没做这几个，它在场也照样用 Triton 版 |
 | 两套都不可用 | 打警告并跳过该初始化，连环境覆盖也不执行；其他位置仍会读取环境开关，不能据此断言整个服务必然启动或完全不受影响 |
 
-另外，AscendC 在场时反而**不**注册 `linear`：让它内部的 `matmul` 使用 AscendC 注册入口。还有三处派发表拦不到（`torch_npu` 的融合 attention 与带残差归一化两个普通函数、Python 层的 `torch.sum`），靠直接给这三个名字赋上新实现。
+另外，AscendC 在场时反而**不**注册 `linear`：让它内部的 `matmul` 使用 AscendC 注册入口。还有几处派发表拦不到（`torch_npu` 的融合 attention 与带残差归一化两个普通函数，以及 Python 层的 `torch.sum` 和 `torch.Tensor.sum`），靠直接给这些名字赋上新实现。
 
 ## 代价：部分加速路径被限制
 
-批不变会改变可选实现。在固定基线（`db701c1f`）以及 `v0.30.0` / `main` 中，`utils.py` 的 `enable_custom_op()` 会**在进程首次调用时求值并缓存布尔结果**：只有在该进程首次求值前已设置 `VLLM_BATCH_INVARIANT=1`（或硬件缺少 `HardwareCapability.RUNTIME_CUSTOM_OPS`），门禁才会缓存 `False`，从而**禁用经过这道门禁的 `vllm_ascend_C`（昇腾自定义 AscendC 算子扩展库）懒加载与算子分派**（若进程在设置环境变量前已提前求值，缓存不会自动翻转；底层确定性环境变量与运行时消费关系见[昇腾运行时与调优](ascend-runtime-and-tuning.md)）。直接调用扩展的路径未必经过该门禁，也不保证所有模型都有完整通用回退（见[算子与核函数](ops-and-kernels.md)）。源码中可见的变化有四处：
+批不变会改变可选实现。在固定基线（`db701c1f`）以及 `v0.30.0` / `main` 中，`utils.py` 的 `enable_custom_op()` 会在进程首次调用时求值并缓存布尔结果。只有在该进程首次求值前已设置 `VLLM_BATCH_INVARIANT=1`（或硬件缺少 `HardwareCapability.RUNTIME_CUSTOM_OPS`），门禁才会缓存 `False`，从而禁用经过这道门禁的 `vllm_ascend_C`（昇腾自定义 AscendC 算子扩展库）懒加载与算子分派。若进程在设置环境变量前已提前求值，缓存不会自动翻转（底层确定性环境变量与运行时消费关系见[昇腾运行时与调优](ascend-runtime-and-tuning.md)）。直接调用扩展的路径未必经过该门禁，也不保证所有模型都有完整通用回退（见[算子与核函数](ops-and-kernels.md)）。源码中可见的变化有四处：
 
 - 矩阵乘沿 K 方向的分块被钉死，`mm` / `matmul` 那条连 M、N 方向也不再按形状调优；
-- 带残差的归一化（`torch_npu.npu_add_rms_norm`）从一个融合步拆成先加残差再 `npu_rms_norm` 两步（在 `main` 中只要进入 `enable_batch_invariant_mode()` 便无条件覆盖，不再仅限 AscendC 在场分支）；
+- 带残差的归一化（`torch_npu.npu_add_rms_norm`）从一个融合步拆成先加残差再 `npu_rms_norm` 两步（`v0.30.0` 在 AscendC 分支内替换，而 `main` 只要进入 `enable_batch_invariant_mode()` 便无条件覆盖）；
 - 采样退回上游的通用实现；
-- 初始化成功进入覆盖分支后，会设 `weight_nz_mode = 0`、`HCCL_DETERMINISTIC=strict`、`LCCL_DETERMINISTIC=1`。同时，`v0.30.0` 会启用 `torch.use_deterministic_algorithms(True, warn_only=True)`，而 `main` 改为 `torch_npu.npu.set_deterministic_level(3)`。
+- 初始化成功进入覆盖分支后，会设 `weight_nz_mode = 0`、`HCCL_DETERMINISTIC=strict`、`LCCL_DETERMINISTIC=1`。同时，`v0.30.0` 启用 `torch.use_deterministic_algorithms(True, warn_only=True)`，而 `main` 改为 `torch_npu.npu.set_deterministic_level(3)`（要求 `torch-npu >= 2.10.0.post7` 且 `CANN >= 9.2.0`）。
 
 把双供应链算子替换优先级、全局门禁与下文 GLM-5.3-Flash 的 45 层覆盖缺口合到同一张图里，就能一眼看清“开了开关到底管住哪些层、管不住哪些层”：
 
@@ -217,11 +217,11 @@ main／rc2 固定指南把 chunked prefill、prefix caching 和抢占列为不�
 
 同文件还用另一组测试比较 token ID 和已选 token 的逐步 logprob，通过 `torch.equal` 检查返回数值。这比单纯文本比较更细，但没有比较完整 logits，也没有覆盖所有中间张量。
 
-验收时要把三类证据严格分开：**官方文档的已验证模型支持清单**（四个 Qwen3 稠密与 MoE 模型，功能标 beta）、**仓内自动化测试用例**（如 `Qwen3-0.6B` 的文本与已选 token logprob 回归），以及**目标硬件与实际模型上的现场逐位（bit-exact）实测证据**。前两项都不能代替换模型或换并行拓扑后的现场逐位验证。
+验收时要把三类证据严格分开：**官方文档的已验证模型支持清单**（`v0.30.0` 与 `main` 涵盖四个 `Qwen3` 稠密/MoE 模型在 A2/A3/950 上已验证，外加混合注意力 `Qwen/Qwen3.5-35B-A3B` 在 A2/A3 上已验证、950 上暂不支持，功能整体标 beta）、**仓内自动化测试用例**（如 `Qwen3-0.6B` 的文本与已选 token logprob 回归），以及**目标硬件与实际模型上的现场逐位（bit-exact）实测证据**。前两项都不能代替换模型或换并行拓扑后的现场逐位验证。
 
 ## 混批形状改变时，哪些层仍可能产生分歧
 
-已验证清单覆盖的是标准 `Qwen3` 稠密与 MoE 模型；一旦换到同时混装线性注意力与自定义残差核的异构大模型，只开 `VLLM_BATCH_INVARIANT=1` 并不足以兜住全部层。拿例外 B 的 [GLM-5.3-Flash 双机部署](glm-5-3-flash-two-node.md#部署前提)作边界对照（官方在线启动命令默认关闭该环境变量，主线按默认实现分析，尚无该部署的数值误差实测值）：
+已验证清单虽在 A2/A3 上覆盖了 `Qwen3` 系列与 `Qwen3.5-35B-A3B`，但一旦换到搭载其他线性注意力核与自定义残差扩展的异构大模型，只开 `VLLM_BATCH_INVARIANT=1` 仍不足以兜住全部层。拿例外 B 的 [GLM-5.3-Flash 双机部署](glm-5-3-flash-two-node.md#部署前提)作边界对照（官方在线启动命令默认关闭该环境变量，主线按默认实现分析，尚无该部署的数值误差实测值）：
 
 先看这套双机部署在[并发请求示例](concurrent-requests.md)中会遇到的真实批形状跨度——在跑的请求各拿 4 个 token，剩余预算留给新请求 prefill，目标 decode 请求在相邻两步参与的总 token 数相差两个数量级：
 
@@ -232,15 +232,15 @@ main／rc2 固定指南把 chunked prefill、prefix caching 和抢占列为不�
 
 两行的假设与推导见[并发请求](concurrent-requests.md#第-2-站-调度一步-8192-个-token-怎样分给-13-条请求)与[数据并行](data-parallel.md)。同一条 decode 请求在这两步里的计算环境不同；批不变性试图避免这种变化影响它的数值结果。
 
-要在该类部署上做批不变实验，先核对调度与图前提：默认开启的 [chunked prefill](chunked-prefill.md) 须显式加 `--no-enable-chunked-prefill` 关闭；该历史双机配方默认未开自动前缀缓存（APC，见[部署前提](glm-5-3-flash-two-node.md#部署前提)，不能外推为所有混合注意力模型默认关闭）；而旧版指南对 `FULL` / `FULL_DECODE_ONLY` 整图模式的限制与演进统一归入文末[版本差异](#版本差异)矩阵核对。
+要在该类部署上做批不变实验，先核对调度与图前提：默认开启的 [chunked prefill](chunked-prefill.md) 须显式加 `--no-enable-chunked-prefill` 关闭。该历史双机配方默认未开自动前缀缓存（APC，见[部署前提](glm-5-3-flash-two-node.md#部署前提)，不能外推为所有混合注意力模型默认关闭）；而旧版指南对 `FULL` / `FULL_DECODE_ONLY` 整图模式的限制与演进统一归入文末[版本差异](#版本差异)矩阵核对。
 
 把调度前提调好之后，还有三处**模型层面的覆盖缺口**：
 
-- **34 层 KDA 线性注意力不在替换名单里。** 该模型 45 层里有 34 层采用 KDA 线性注意力（见[线性注意力](linear-attention.md)），走独立的 Triton 递推核；批不变替换表只覆盖矩阵乘、归一化、softmax、求和与标准融合注意力入口，管不到这 34 层，官方已验证清单也未包含混合注意力模型。
+- **34 层 KDA 线性注意力不在替换名单里。** 该模型 45 层里有 34 层采用 KDA 线性注意力（见[线性注意力](linear-attention.md)），走独立的 Triton 递推核；批不变替换表只覆盖矩阵乘、归一化、softmax、求和与标准融合注意力入口，管不到这 34 层，官方已验证清单也未覆盖 `GLM-5.3-Flash`。
 - **直接调扩展算子的路径绕过了门禁。** GLM 的 mHC 前后处理直接调用底层扩展，不经过 `enable_custom_op()` 检查，不能因门禁返回 `False` 就断定这些调用已被替换。
 - **门禁跳过导入与直接调用的启动序风险。** 在固定 `db701c1f` 的生产 Python 代码中，显式导入 `vllm_ascend_C` 的两条语句位于 `enable_custom_op()` 内。环境开关若在首次求值前已开启，扩展门禁会跳过导入。`mHC` 随后仍可能直接调用该扩展。排查时须在目标 Worker 进程核实实际扩展注册状态与首次前向调用结果（此处无该部署启动失败的实测记录）。
 
-所以在这套部署上，「开了开关就一定逐位可复现」是没有依据的：缺哪些证据，列在常见误解之后。
+所以在这套部署上，「开了开关就一定逐位可复现」是没有依据的；尚缺哪些现场验证证据统一归入下方[对照源码](#对照源码)核对。
 
 ## 常见误解
 
@@ -249,15 +249,15 @@ main／rc2 固定指南把 chunked prefill、prefix caching 和抢占列为不�
 - **「批次改变结果，一定是模型算错了。」** 不一定。浮点分组变化本身可以造成差异；但实际排错也不能据此排除实现错误，要定位首次分歧。
 - **「它是 Flash Attention 3 的一部分。」** 反了。v0.23 / v0.26 上是 Flash Attention 3 把批不变当作前提去校验；批不变自己不依赖它，它换 attention 的办法是把默认的融合 attention 函数整个替掉。
 
-**这套部署尚缺的验证证据：**
-
-- 这套部署上没有跑过官方那组端到端验证，也就没有数值误差的实测值；
-- 本页引用的固定指南没有该部署的开关前后吞吐、时延对照，本项目也未测量；
-- 门禁和扩展注册的相互作用只有源码分析，缺该部署的实际启动与首次前向证据。
-
 ## 对照源码
 
 现场先做[首次分歧对照](inference-correctness-troubleshooting.md#为什么只找第一次分歧)：目标请求的输入、历史与采样相同，仅改变同批请求，记录实际批形状及对应分数。若输入或模板先变了，应先修正输入条件；只有差异收敛到批次变化后，才用本页的实现边界设计确定性实验。
+
+**GLM 双机边界对照尚缺的现场验证证据：**
+
+- 这套部署上尚未跑过官方端到端批不变验证，因此没有数值误差的实测值；
+- 本页引用的固定指南没有该部署开关前后的吞吐、时延对照，本项目也未测量；
+- 门禁与扩展注册的相互作用目前来自源码分析，尚缺该部署的实际启动与首次前向记录。
 
 ### 怎么开
 
@@ -274,10 +274,10 @@ VLLM_BATCH_INVARIANT=1 vllm serve Qwen/Qwen3-8B \
 - 默认值是 `0`，由上游 `envs.py` 读取。[C25]
 - main 指南要求禁用 chunked prefill 时同时明确设置 `--block-size 128`。[S18] 这不能解释成“只有开前缀缓存或分块预填充才能得到 128”：main 的通用配置代码在块大小未指定时也填 128，还存在模型专用与 Xlite 分支。显式参数用于遵循该功能示例，不代替模型兼容性检查。
 - 安装分两层：设备端算子包与 PyTorch 扩展 wheel。源码安装时可用 `COMPILE_CUSTOM_KERNELS=1 VLLM_BATCH_INVARIANT=1` 一起构建；已有预编译 wheel，单独补设变量不会重建算子，但 main 指南允许取得**匹配版本的源码**后执行 `csrc/build_batch_invariant_ops.sh` 补装，A2／A3／950 分别传 `ascend910b`／`ascend910_93`／`ascend950`。仅 Triton 在场时还有表中部分回退，不等于完整 AscendC 覆盖。
-- 硬件：v0.23 与 v0.26 写 Atlas A2 / A3；main 加上 950PR 与 950DT。[S19] 上游 `envs.py` 那条注释里的「compute capability ≥ 9.0」是给 CUDA 侧写的，昇腾不看这一条。[C25]
-- 当 `init_batch_invariance()` 进入覆盖分支时，会设 `HCCL_DETERMINISTIC=strict`、`LCCL_DETERMINISTIC=1`、`torch.use_deterministic_algorithms(True, warn_only=True)`，并把 `weight_nz_mode` 设为 0。检查实际初始化路径，不能仅凭环境变量已设置就假定这一步执行了。
+- 硬件：v0.23 与 v0.26 写 Atlas A2 / A3；`v0.30.0` 与 `main` 均扩展支持 Atlas A2、A3 以及 950PR 与 950DT。[S19] 上游 `envs.py` 那条注释里的「compute capability ≥ 9.0」是给 CUDA 侧写的，昇腾不看这一条。[C25]
+- 当 `init_batch_invariance()` 进入覆盖分支时，会设 `HCCL_DETERMINISTIC=strict`、`LCCL_DETERMINISTIC=1` 与 `weight_nz_mode=0`（`v0.30.0` 调 `torch.use_deterministic_algorithms(True, warn_only=True)`，`main` 调 `torch_npu.npu.set_deterministic_level(3)`）。检查实际初始化路径，不能仅凭环境变量已设置就假定这一步执行了。
 - Qwen3-0.6B 的 needle 测试比较的是短提示词单独生成与混入总数默认 72～144 的请求列表后的文本，默认 5 轮；实际批形状仍由调度器决定，详见上文验证范围。[C28]
-- main 另有一条路：`rl_config.enable_batch_invariant` 为真时由 `RlConfig.apply()` 去设同一个环境变量，但要 `rl_config.enabled` 同时为真才生效。环境变量这条路 main 上照样有，`rl_config` 只是把它和别的 RL 默认值打包。[C22]
+- `v0.30.0` 与 `main` 另有一条路：`rl_config.enable_batch_invariant` 为真时由 `RlConfig.apply()` 去设同一个环境变量，但要 `rl_config.enabled` 同时为真才生效。环境变量这条路两版照样保留，`rl_config` 只是把它和别的 RL 默认值打包。[C22]
 
 ### 会报什么错
 
@@ -307,7 +307,7 @@ v0.13.0 发布说明记录了基础框架与 PR #5517 [S27]；GLM 独立快照 `
 |---|---|---|---|---|
 | `vllm_ascend_C` 自定义核门禁 | `VLLM_BATCH_INVARIANT=1` 时 `enable_custom_op()` 返回 `False` 跳过扩展加载 | 同 `v0.23.0` | `utils.py#L544-L590`：`VLLM_BATCH_INVARIANT` 或缺 `RUNTIME_CUSTOM_OPS` 时禁用 `vllm_ascend_C` | `utils.py#L574-L618`：延续禁用 `vllm_ascend_C` |
 | 确定性全局开关与通信覆盖 | `weight_nz_mode=0`、`HCCL_DETERMINISTIC=strict`、`LCCL_DETERMINISTIC=1`、`torch.use_deterministic_algorithms(True, warn_only=True)`；且置 `enable_matmul_allreduce=False` | 删除 `enable_matmul_allreduce` 赋值（旧融合已移除），其余同左 | 延续 `use_deterministic_algorithms(True, warn_only=True)` 与 HCCL/LCCL/NZ=0 覆盖（`batch_invariant.py#L102-L119`） | 改用 `torch_npu.npu.set_deterministic_level(3)`（注释明示不可在其后再调 `use_deterministic_algorithms`）（`batch_invariant.py#L102-L123`） |
-| 确定性算子覆盖范围（AscendC + Triton） | AscendC 覆 `mm/matmul/sum`、FIA、`npu_add_rms_norm`；Triton 覆 `addmm/bmm/softmax` 及无 AscendC 时的 `mm/matmul/linear` | 同 `v0.23.0` | 撤销 `aten::sum` 注册，改直接覆 `torch.sum`（AscendC 在场时覆 FIA、`npu_add_rms_norm`、`mm/matmul/sum`）；`reduce_sum` 增 `axis`/`dtype` 并仅最后一维 fp16/fp32/bf16 走批不变核 | `torch_npu.npu_add_rms_norm` 提到 `enable_batch_invariant_mode()` 顶部无条件拆开；AscendC 同时覆 `torch.sum` 与 `torch.Tensor.sum` |
+| 确定性算子覆盖范围（AscendC + Triton） | AscendC 覆 `mm/matmul/sum`、FIA、`npu_add_rms_norm`；Triton 覆 `addmm/bmm/softmax` 及无 AscendC 时的 `mm/matmul/linear` | 同 `v0.23.0` | 撤销 `aten::sum` 注册，改在 AscendC 分支直接覆 `torch.sum` 与 `torch.Tensor.sum`（同分支覆 FIA、`npu_add_rms_norm`、`mm/matmul`）；`reduce_sum` 增 `axis`/`dtype` 并仅最后一维 fp16/fp32/bf16 走批不变核 | `torch_npu.npu_add_rms_norm` 提到 `enable_batch_invariant_mode()` 顶部无条件拆开；其余 AscendC / Triton 注册与 `v0.30.0` 一致 |
 | 混合批 FIA 注意力拆分 | 无 | 无 | `attention_v1.py#L975-L1085`：无 sink、因果且非滑窗时按 prefill/decode 拆分计算 | `attention_v1.py#L1055-L1165`：同 `v0.30.0` |
 | 开关入口与调度/图限制 | 仅环境变量；指南用 `PIECEWISE`，不支持 `FULL` / `FULL_DECODE_ONLY` [S17] | 同 `v0.23.0` | 新增 `rl_config.enabled` + `enable_batch_invariant` 联动设环境变量；指南明确不支持 chunked prefill、prefix caching、抢占且不自动关闭 | 同 `v0.30.0`（删除旧整图 note，但不等于任意整图组合已验证） |
 
@@ -317,7 +317,7 @@ v0.13.0 发布说明记录了基础框架与 PR #5517 [S27]；GLM 独立快照 `
 
 - 入口与时机：固定 worker 的 `_init_worker_distributed_environment()` 先调用 `init_batch_invariance()`，再建立分布式环境。替换是进程级的，但只有注册成功且之后经过这些入口的调用才使用替换实现。[C11]
 - 环境覆盖：`override_envs_for_invariance()` 设置 `weight_nz_mode`、HCCL／LCCL 变量与 PyTorch 确定性选项。`warn_only=True` 只描述该确定性检查的处理方式，不保证其他算子或配置错误都只警告。
-- 派发表：`enable_batch_invariant_mode()` 建一个 `aten` 的实现库，往 NPU 派发键上挂实现，挂什么取决于 AscendC 的 `batch_invariant_ops` 与 Triton 两条供应链谁在场：两条都在场时 `mm` / `matmul` / `sum` 用 AscendC，`addmm` / `bmm` / `softmax` 仍用 Triton，`linear` 不挂；两套都缺席就只打一条 warning。派发表拦不到的三处靠直接赋值覆盖：`torch_npu.npu_fused_infer_attention_score`、`torch_npu.npu_add_rms_norm`，以及 Python 层的 `torch.sum`。[C1]
+- 派发表：`enable_batch_invariant_mode()` 建一个 `aten` 的实现库，往 NPU 派发键上挂实现，挂什么取决于 AscendC 的 `batch_invariant_ops` 与 Triton 两条供应链谁在场：两条都在场时 `mm` / `matmul` 用 AscendC，`addmm` / `bmm` / `softmax` 仍用 Triton，`linear` 不挂；两套都缺席就只打一条 warning。派发表拦不到的几处靠直接赋值覆盖：`torch_npu.npu_fused_infer_attention_score`、`torch_npu.npu_add_rms_norm`，以及 Python 层的 `torch.sum`（`v0.30.0` 与 `main` 同步覆盖 `torch.Tensor.sum`）。[C1]
 - Triton 回退核：四个矩阵乘包装复用固定分块核，但维度处理不同，bmm 会逐个批成员调用，matmul 仅支持源码列出的组合，不是所有形状都通用展平。该核设 `allow_tf32=False`；linear 另有实现，不能把这一设置或 64 的 K 块套过去。来源 30、36 补全实际核与包装，softmax 见来源 7。
 - 门禁与加载：固定 db 的 `enable_custom_op()` 先检查缓存结果；首次检查批不变环境时返回 False，随后两处扩展导入均不会执行。这个结论有启动顺序前提，来源 8 已包括正常导入与异常回退两处。[C8]
 - 绕过门禁的例子：`vllm_ascend/models/glm5_next.py` 里 mHC 的前后处理，以及每层前向对它的调用，都直接走扩展算子，不经过上面那道门禁。[C9][C10]

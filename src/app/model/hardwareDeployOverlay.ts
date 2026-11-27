@@ -828,6 +828,7 @@ export interface DeployModelStructuralSpec {
   readonly hasMla: boolean;
   readonly kvLoraRank?: number | undefined;
   readonly qkRopeHeadDim?: number | undefined;
+  readonly cedKvSourceCount?: number | undefined;
   readonly hasCsa2: boolean;
   readonly hasKda: boolean;
   readonly hasEngram: boolean;
@@ -964,13 +965,14 @@ export const DEPLOY_MODEL_STRUCTURAL_SPECS: Readonly<
     numKvHeads: 1,
     headDim: 192,
     isMoe: true,
-    firstKDenseLayers: 3,
+    firstKDenseLayers: 0,
     numExperts: 384,
     topK: 6,
     numSharedExperts: 1,
     hasMla: true,
     kvLoraRank: 512,
     qkRopeHeadDim: 64,
+    cedKvSourceCount: 4,
     hasCsa2: true,
     hasKda: false,
     hasEngram: true,
@@ -1162,6 +1164,7 @@ export function resolveDeployModelStructuralSpec(
         l.attention.kind === "mla" || (l.attention.kind === "dsa" && l.attention.kvLoraRank !== undefined),
     );
     const hasCsa2 = parsedSpec.layers.some((l) => l.attention.kind === "dsa");
+    const cedKvSources = parsedSpec.layers.filter((l) => l.attention.isKvSource === true).length;
     const hasKda = parsedSpec.layers.some((l) => l.attention.kind === "linear_kda");
     return {
       modelKey,
@@ -1180,6 +1183,7 @@ export function resolveDeployModelStructuralSpec(
       hasMla,
       kvLoraRank: firstFull?.kvLoraRank,
       qkRopeHeadDim: firstFull?.qkRopeHeadDim,
+      ...(cedKvSources > 0 ? { cedKvSourceCount: cedKvSources } : {}),
       hasCsa2,
       hasKda,
       hasEngram: Boolean(parsedSpec.engram?.enabled),
@@ -1420,8 +1424,19 @@ export function computeRankShardSummary(
   if (spec.hasMla) {
     const lora = spec.kvLoraRank ?? 512;
     const rope = spec.qkRopeHeadDim ?? 64;
-    const latentVec = rope > 0 ? `c_KV(${lora}) + k_R(${rope})` : `c_KV(${lora})`;
-    mlaLatentNotice = `MLA 潜向量全卡驻留：单头低秩潜向量 ${latentVec} 在 TP 各卡完整驻留，不随 TP 切头${spec.hasCsa2 ? "（含 Lightning Indexer 索引缓存全卡驻留）" : ""}${dcpSuffix}`;
+    const latentVec =
+      spec.cedKvSourceCount && spec.cedKvSourceCount > 0
+        ? `512 维（含 ${rope} 维 RoPE）`
+        : rope > 0
+          ? `c_KV(${lora}) + k_R(${rope})`
+          : `c_KV(${lora})`;
+    const csa2Note =
+      spec.cedKvSourceCount && spec.cedKvSourceCount > 0
+        ? `（CED ${spec.cedKvSourceCount} 源跨层共享长历史 KV + SWA 滑窗，含稀疏索引缓存全卡驻留）`
+        : spec.hasCsa2
+          ? "（含 Lightning Indexer 索引缓存全卡驻留）"
+          : "";
+    mlaLatentNotice = `MLA 潜向量全卡驻留：单头低秩潜向量 ${latentVec} 在 TP 各卡完整驻留，不随 TP 切头${csa2Note}${dcpSuffix}`;
     kvSummary = mlaLatentNotice;
   } else if (tp > spec.numKvHeads) {
     kvHeadReplicated = true;

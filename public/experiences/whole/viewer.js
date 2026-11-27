@@ -392,7 +392,7 @@ const DEPLOY_MODEL_SPECS={
  'qwen3-30b-a3b':{L:48,nH:32,nKv:4,moe:1,fDense:0,nExp:128,topK:8,nShared:0,mla:0,csa2:0,kda:0,engram:0,tie:0,tpl:0},
  'qwen3-235b-a22b':{L:94,nH:64,nKv:4,moe:1,fDense:0,nExp:128,topK:8,nShared:0,mla:0,csa2:0,kda:0,engram:0,tie:0,tpl:0},
  'deepseek-v3-mla':{L:61,nH:128,nKv:1,moe:1,fDense:3,nExp:256,topK:8,nShared:1,mla:1,kvLora:512,qkRope:64,csa2:0,kda:0,engram:0,tie:0,tpl:0},
- 'deepseek-v4-1-flash':{L:40,nH:64,nKv:1,moe:1,fDense:3,nExp:384,topK:6,nShared:1,mla:1,kvLora:512,qkRope:64,csa2:1,kda:0,engram:1,tie:0,tpl:0},
+ 'deepseek-v4-1-flash':{L:40,nH:64,nKv:1,moe:1,fDense:0,nExp:384,topK:6,nShared:1,mla:1,kvLora:512,qkRope:64,kvSrc:4,csa2:1,kda:0,engram:1,tie:0,tpl:0},
  'glm-5-3-flash':{L:45,nH:64,nKv:1,moe:1,fDense:3,nExp:288,topK:8,nShared:1,mla:1,kvLora:512,qkRope:0,csa2:1,kda:1,engram:0,tie:0,tpl:0},
  'hybrid-kda-gqa':{L:32,nH:32,nKv:8,moe:0,fDense:32,nExp:0,topK:0,nShared:0,mla:0,csa2:0,kda:1,engram:0,tie:0,tpl:0},
  'csa2-sparse-mla':{L:61,nH:128,nKv:1,moe:1,fDense:3,nExp:256,topK:8,nShared:1,mla:1,kvLora:512,qkRope:64,csa2:1,kda:0,engram:0,tie:0,tpl:0},
@@ -449,39 +449,74 @@ function resolveCustomSpecOverride(baseSpec){
   }
   if(!raw||raw.length>4096)return baseSpec;
   const root=JSON.parse(raw);
-  const cfg=(root&&typeof root.text_config==='object'&&root.text_config)?root.text_config:root;
-  if(!cfg||typeof cfg!=='object')return baseSpec;
+  const cfg=(root&&typeof root.text_config==='object'&&!Array.isArray(root.text_config)&&root.text_config)?root.text_config:root;
+  if(!cfg||typeof cfg!=='object'||Array.isArray(cfg))return baseSpec;
+  const optInt=(o,k,lo,hi,fb)=>{
+   const v=o[k];
+   if(v===undefined||v===null)return fb;
+   if(typeof v!=='number'||!Number.isSafeInteger(v)||v<lo||v>hi)throw new Error(k);
+   return v;
+  };
+  const optBool=(o,k,fb)=>{
+   const v=o[k];
+   if(v===undefined||v===null)return fb;
+   if(typeof v!=='boolean')throw new Error(k);
+   return v;
+  };
+  optInt(cfg,'hidden_size',1,65536,4096);
+  optInt(cfg,'vocab_size',1,2000000,32000);
+  optInt(cfg,'intermediate_size',1,262144,4096);
+  optInt(cfg,'moe_intermediate_size',1,262144,1024);
+  optInt(cfg,'head_dim',0,8192,128);
+  optInt(cfg,'max_position_embeddings',1,100000000,32768);
+  optInt(cfg,'full_attention_interval',0,512,4);
   const mType=String(cfg.model_type||root.model_type||'').trim().toLowerCase();
-  const L=Number.isInteger(cfg.num_hidden_layers)&&cfg.num_hidden_layers>0?cfg.num_hidden_layers:baseSpec.L;
+  const L=optInt(cfg,'num_hidden_layers',1,512,baseSpec.L);
   const linearMask=resolveLinearLayerMask(cfg,mType,L);
   const hasFullLayer=linearMask.some(v=>!v);
   const kda=linearMask.some(Boolean)?1:0;
-  const baseHeads=Number.isInteger(cfg.num_attention_heads)&&cfg.num_attention_heads>0?cfg.num_attention_heads:baseSpec.nH;
+  const baseHeads=optInt(cfg,'num_attention_heads',1,512,baseSpec.nH);
   const linCfg=(cfg.linear_attn_config&&typeof cfg.linear_attn_config==='object'&&!Array.isArray(cfg.linear_attn_config))?cfg.linear_attn_config:null;
-  const linCfgHeads=Number.isInteger(linCfg?.num_heads)&&linCfg.num_heads>0?linCfg.num_heads:null;
-  const linValHeads=Number.isInteger(cfg.linear_num_value_heads)&&cfg.linear_num_value_heads>0?cfg.linear_num_value_heads:(Number.isInteger(cfg.num_v_heads)&&cfg.num_v_heads>0?cfg.num_v_heads:(linCfgHeads??baseHeads));
-  const linKeyHeads=Number.isInteger(cfg.linear_num_key_heads)&&cfg.linear_num_key_heads>0?cfg.linear_num_key_heads:(Number.isInteger(cfg.num_k_heads)&&cfg.num_k_heads>0?cfg.num_k_heads:(linCfgHeads??baseHeads));
+  const linCfgHeads=linCfg?optInt(linCfg,'num_heads',1,4096,null):null;
+  const linValHeads=cfg.linear_num_value_heads!=null?optInt(cfg,'linear_num_value_heads',1,4096,baseHeads):(cfg.num_v_heads!=null?optInt(cfg,'num_v_heads',1,4096,baseHeads):(linCfgHeads??baseHeads));
+  const linKeyHeads=cfg.linear_num_key_heads!=null?optInt(cfg,'linear_num_key_heads',1,4096,baseHeads):(cfg.num_k_heads!=null?optInt(cfg,'num_k_heads',1,4096,baseHeads):(linCfgHeads??baseHeads));
   const nH=hasFullLayer?baseHeads:linValHeads;
-  const mla=(hasFullLayer&&((cfg.kv_lora_rank!==undefined&&cfg.kv_lora_rank!==null&&Number(cfg.kv_lora_rank)>0)||['deepseek_v2','deepseek_v3','deepseek_v32','deepseek_v4','deepseek_v41','glm4_moe_lite','glm5','glm5_next','glm5_next_text'].includes(mType)))?1:0;
+  const kvLoraExplicit=optInt(cfg,'kv_lora_rank',1,65536,null);
+  optInt(cfg,'q_lora_rank',1,65536,null);
+  const qkRopeExplicit=optInt(cfg,'qk_rope_head_dim',0,8192,null);
+  optInt(cfg,'qk_nope_head_dim',1,8192,null);
+  optInt(cfg,'v_head_dim',1,8192,null);
+  optInt(cfg,'index_topk',1,1048576,null);
+  optInt(cfg,'index_head_dim',1,8192,null);
+  optInt(cfg,'index_n_heads',1,4096,null);
+  optInt(cfg,'index_num_heads',1,4096,null);
+  optInt(cfg,'index_kpool',1,1024,null);
+  const mla=(hasFullLayer&&(kvLoraExplicit!==null||['deepseek_v2','deepseek_v3','deepseek_v32','deepseek_v4','deepseek_v41','glm4_moe_lite','glm5','glm5_next','glm5_next_text'].includes(mType)))?1:0;
   const csa2=(hasFullLayer&&(isTruthyHfFlag(cfg.index_topk)||isTruthyHfFlag(cfg.dsa)||isTruthyHfFlag(cfg.csa2)||isTruthyHfFlag(cfg.use_csa2)||isTruthyHfFlag(cfg.cross_stage_attention)||isTruthyHfFlag(cfg.uses_sfa_sparse)||['deepseek_v4','deepseek_v41','glm5','glm5_next','glm5_next_text'].includes(mType)||mType.includes('csa2')))?1:0;
-  const nKv=!hasFullLayer?linKeyHeads:(mla?1:(Number.isInteger(cfg.num_key_value_heads)&&cfg.num_key_value_heads>0?cfg.num_key_value_heads:nH));
-  const nExp=Number(cfg.n_routed_experts||cfg.num_experts||cfg.num_local_experts||0);
+  const rawKvHeads=optInt(cfg,'num_key_value_heads',1,512,nH);
+  if(hasFullLayer&&!mla&&nH%rawKvHeads!==0)throw new Error('num_key_value_heads');
+  const nKv=!hasFullLayer?linKeyHeads:(mla?1:rawKvHeads);
+  const rawExp=cfg.n_routed_experts!=null?optInt(cfg,'n_routed_experts',0,4096,0):(cfg.num_experts!=null?optInt(cfg,'num_experts',0,4096,0):optInt(cfg,'num_local_experts',0,4096,0));
+  if(['qwen3_moe','qwen2_moe','mixtral'].includes(mType)&&rawExp<1)throw new Error('num_experts');
+  const nExp=rawExp;
   const moe=nExp>0?1:0;
-  const topK=Number(cfg.num_experts_per_tok||cfg.num_selected_experts||8);
-  const nShared=Number(cfg.num_shared_experts??cfg.n_shared_experts??(Number(cfg.shared_expert_intermediate_size)>0?1:0));
-  const fDense=moe?Math.max(0,Number(cfg.first_k_dense_replace??0)):L;
+  const topK=moe?(cfg.num_experts_per_tok!=null?optInt(cfg,'num_experts_per_tok',1,nExp,1):optInt(cfg,'num_selected_experts',1,nExp,Math.min(8,nExp))):0;
+  const shInter=optInt(cfg,'shared_expert_intermediate_size',0,262144,0);
+  const nShared=cfg.num_shared_experts!=null?optInt(cfg,'num_shared_experts',0,1024,0):(cfg.n_shared_experts!=null?optInt(cfg,'n_shared_experts',0,1024,0):(shInter>0?1:0));
+  const fDense=moe?optInt(cfg,'first_k_dense_replace',0,512,0):L;
   const mlpOnlySet=new Set(Array.isArray(cfg.mlp_only_layers)?cfg.mlp_only_layers.map(Number).filter(Number.isInteger):[]);
-  const hasMoeFreq=typeof cfg.moe_layer_freq==='number'&&cfg.decoder_sparse_step===undefined;
-  const sparseStep=Math.max(1,Number(cfg.decoder_sparse_step??cfg.moe_layer_freq??1)||1);
+  const hasMoeFreq=cfg.moe_layer_freq!==undefined&&cfg.moe_layer_freq!==null&&cfg.decoder_sparse_step===undefined;
+  const sparseStep=cfg.decoder_sparse_step!=null?optInt(cfg,'decoder_sparse_step',1,512,1):optInt(cfg,'moe_layer_freq',1,512,1);
   const moeMask=moe?Array.from({length:L},(_,idx)=>{
    if(idx<fDense||mlpOnlySet.has(idx))return 0;
    return sparseStep>1?((hasMoeFreq?idx:idx+1)%sparseStep===0?1:0):1;
   }):null;
-  const kvLora=cfg.kv_lora_rank!==undefined&&cfg.kv_lora_rank!==null&&Number.isFinite(Number(cfg.kv_lora_rank))?Number(cfg.kv_lora_rank):(baseSpec.kvLora??512);
-  const qkRope=cfg.qk_rope_head_dim!==undefined&&cfg.qk_rope_head_dim!==null&&Number.isFinite(Number(cfg.qk_rope_head_dim))?Number(cfg.qk_rope_head_dim):(baseSpec.qkRope??64);
+  const kvLora=kvLoraExplicit??(baseSpec.kvLora??512);
+  const qkRope=qkRopeExplicit??(baseSpec.qkRope??64);
+  const kvSrc=Array.isArray(cfg.kv_source_layer_ids)&&cfg.kv_source_layer_ids.length>0?new Set(cfg.kv_source_layer_ids.map(v=>{if(typeof v!=='number'||!Number.isSafeInteger(v)||v<0||v>=L)throw new Error('kv_source_layer_ids');return v;})).size:(mType==='deepseek_v41'&&L===40?4:0);
   const engram=(isTruthyHfFlag(cfg.use_engram)||isTruthyHfFlag(cfg.engram)||isTruthyHfFlag(cfg.engram_layers)||isTruthyHfFlag(cfg.engram_layer_ids)||isTruthyHfFlag(cfg.engram_config)||isTruthyHfFlag(cfg.engram_vocab_size)||mType.includes('engram'))?1:0;
-  const tie=(typeof cfg.tie_word_embeddings==='boolean'?cfg.tie_word_embeddings:Boolean(root.tie_word_embeddings))?1:0;
-  return {...baseSpec,L,nH,nKv,moe,fDense,moeMask,linearMask,nExp,topK,nShared,mla,kvLora,qkRope,csa2,kda,engram,tie,tpl:0};
+  const tie=(cfg.tie_word_embeddings!=null?optBool(cfg,'tie_word_embeddings',false):optBool(root,'tie_word_embeddings',false))?1:0;
+  return {...baseSpec,L,nH,nKv,moe,fDense,moeMask,linearMask,nExp,topK,nShared,mla,kvLora,qkRope,kvSrc,csa2,kda,engram,tie,tpl:0};
  }catch{return baseSpec;}
 }
 function computeDeployRankShard(plan,rankIdx){
@@ -534,8 +569,9 @@ function computeDeployRankShard(plan,rankIdx){
  if(spec.mla){
   kvWarnBadge='MLA 潜向量全卡驻留';
   const kvLora=spec.kvLora??512,qkRope=spec.qkRope??64;
-  const latentVec=qkRope>0?`c_KV(${kvLora}) + k_R(${qkRope})`:`c_KV(${kvLora})`;
-  kvText=`MLA 潜向量全卡驻留：单头低秩潜向量 ${latentVec} 在 TP 各卡完整驻留，不随 TP 切头${spec.csa2?'（含 Lightning Indexer 索引缓存全卡驻留）':''}${dcpTxt}`;
+  const latentVec=spec.kvSrc>0?`512 维（含 ${qkRope} 维 RoPE）`:(qkRope>0?`c_KV(${kvLora}) + k_R(${qkRope})`:`c_KV(${kvLora})`);
+  const csa2Note=spec.kvSrc>0?`（CED ${spec.kvSrc} 源跨层共享长历史 KV + SWA 滑窗，含稀疏索引缓存全卡驻留）`:(spec.csa2?'（含 Lightning Indexer 索引缓存全卡驻留）':'');
+  kvText=`MLA 潜向量全卡驻留：单头低秩潜向量 ${latentVec} 在 TP 各卡完整驻留，不随 TP 切头${csa2Note}${dcpTxt}`;
  }else if(tp>spec.nKv){
   const rep=Math.max(1,Math.floor(tp/spec.nKv)),kvIdx=Math.min(spec.nKv-1,Math.floor(tpRank/rep));
   kvWarnBadge=`KV 头复制 (TP=${tp} > KV=${spec.nKv})`;

@@ -855,7 +855,7 @@ describe("WS2: 新增预设模型键、单卡权重/KV切分透视与单命令�
     };
     const viewer = makeViewerEnv(null);
 
-    // P1-1: DeepSeek-V4.1-Flash-1017 on a3-die64g TP8+EP -> 384 experts, top-6, 80.823 GiB, weights_exceed_budget
+    // P1-1: DeepSeek-V4.1-Flash-1017 on a3-die64g TP8+EP -> all 40 MoE layers (first_k_dense_replace=0), 384 experts, top-6, weights_exceed_budget
     const dsHref = buildHardwareDeployHrefFromCommand(
       "vllm serve deepseek-ai/DeepSeek-V4.1-Flash-1017 -tp 8 --enable-expert-parallel --max-model-len 2048",
       { cardId: "a3-die64g", allowBlocked: true },
@@ -864,10 +864,11 @@ describe("WS2: 新增预设模型键、单卡权重/KV切分透视与单命令�
     const dsDecoded = parseHardwareDeployOverlay(
       new URLSearchParams(dsHref!.slice("#/hardware?".length)).get("deploy"),
     )!;
-    expect(dsDecoded.weightGiB).toBeCloseTo(80.823, 3);
+    expect(dsDecoded.weightGiB).toBeCloseTo(87.03, 3);
     expect(dsDecoded.oomStatus).toBe("weights_exceed_budget");
     const dsRank0 = computeRankShardSummary(dsDecoded, 0);
     expect(dsRank0.moeSummary).toContain("共 384 专家每词激活 Top-6");
+    expect(dsRank0.moeSummary).not.toContain("层稠密");
 
     // P1-2: GLM-5.3-Flash on a3-die64g TP8 -> 73.539 GiB weights, 0 KV, weights_exceed_budget
     const glmHref = buildHardwareDeployHrefFromCommand(
@@ -1033,5 +1034,62 @@ describe("WS2: 新增预设模型键、单卡权重/KV切分透视与单命令�
         expect(jsR.boundaryNote).toBe(tsR.topologyBoundaryNote);
       }
     }
+
+    // Round-2 B1 (2d): 2-expert custom qwen3_moe without explicit num_experts_per_tok resolves to Top-2 (never Top-8) in both TS and viewer.js
+    const twoExpertCustomJson = JSON.stringify({
+      model_type: "qwen3_moe",
+      hidden_size: 2048,
+      intermediate_size: 6144,
+      moe_intermediate_size: 1536,
+      num_hidden_layers: 12,
+      num_attention_heads: 16,
+      num_key_value_heads: 4,
+      vocab_size: 151936,
+      num_experts: 2,
+    });
+    const customMoePayload: HardwareDeployOverlayPayload = {
+      modelKey: "custom-moe",
+      cardId: "a2-64g",
+      tp: 2,
+      pp: 1,
+      dp: 1,
+      ep: true,
+      totalRanks: 2,
+      cardGiB: 64,
+      u: 0.9,
+      weightGiB: 4,
+      kvGiB: 30,
+      runtimeGiB: 2,
+      oomStatus: "fits",
+    };
+    const tsTwoExp = computeRankShardSummary(customMoePayload, 0, twoExpertCustomJson);
+    const viewerTwoExp = makeViewerEnv(twoExpertCustomJson);
+    const jsTwoExp = viewerTwoExp.computeDeployRankShard(
+      viewerTwoExp.parseDeployParam(encodeHardwareDeployOverlay(customMoePayload))!,
+      0,
+    );
+    expect(tsTwoExp.moeSummary).toContain("共 2 专家每词激活 Top-2");
+    expect(jsTwoExp.moeText).toBe(tsTwoExp.moeSummary);
+
+    // Invalid string / negative customModel fields fall back cleanly to baseSpec identically in TS and viewer.js
+    const badCustomJson = JSON.stringify({
+      model_type: "qwen3_moe",
+      hidden_size: 2048,
+      intermediate_size: 6144,
+      moe_intermediate_size: 1536,
+      num_hidden_layers: 12,
+      num_attention_heads: 16,
+      num_key_value_heads: 4,
+      vocab_size: 151936,
+      num_experts: 2,
+      num_experts_per_tok: "8",
+    });
+    const tsBadCustom = computeRankShardSummary(customMoePayload, 0, badCustomJson);
+    const viewerBadCustom = makeViewerEnv(badCustomJson);
+    const jsBadCustom = viewerBadCustom.computeDeployRankShard(
+      viewerBadCustom.parseDeployParam(encodeHardwareDeployOverlay(customMoePayload))!,
+      0,
+    );
+    expect(jsBadCustom.moeText).toBe(tsBadCustom.moeSummary);
   });
 });

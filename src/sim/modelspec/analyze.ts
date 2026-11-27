@@ -299,18 +299,19 @@ export function indexerBytesPerTokenLayer(a: AttentionSpec): number {
     isFp8 ||
     isInt8 ||
     (a.indexerKvElemBytes !== undefined && a.indexerKvElemBytes <= 1);
+  const kpool = Math.max(1, a.indexKpool ?? 1);
   if (isQuant) {
     const scaleBytes = isFp8 ? 4 : 2;
-    return idxDim + scaleBytes;
+    return (idxDim + scaleBytes) / kpool;
   }
   const idxElem = a.indexerKvElemBytes ?? 2;
-  return idxDim * idxElem;
+  return (idxDim * idxElem) / kpool;
 }
 
 /** 单层每 token 的分页 KV 字节：
  * - MHA/GQA/MQA：2 · n_kv · d_h · bytes [D01]
  * - MLA：kv_lora_rank · bytes + qk_rope_head_dim · ropeBytes（ModelSlim C8 仅量化潜向量至 1B，RoPE 保持模型浮点 2B）
- * - DSA/CSA2：基线 KV/潜向量 + 稀疏索引器 k_cache
+ * - DSA/CSA2：基线 KV/潜向量 + 稀疏索引器 k_cache（支持 KPool 压缩及 V4.1 CED 4 源跨层共享 2:1 / 1:1 压缩）
  * - linear_kda：0（无按 token 增长的 KV Cache，改为每并发序列固定递推状态）
  */
 export function kvBytesPerTokenLayer(
@@ -319,6 +320,14 @@ export function kvBytesPerTokenLayer(
   ropeDtypeBytes = Math.max(2, kvDtypeBytes),
 ): number {
   if (a.kind === "linear_kda") return 0;
+  if (a.isKvSource !== undefined) {
+    if (!a.isKvSource) return 0;
+    const ratio = Math.max(1, a.kvCompressRatio ?? 1);
+    const kvWidth = Math.max(1, a.kvHeadDim ?? a.kvLoraRank ?? 512);
+    const mainStateBytes = kvWidth * kvDtypeBytes;
+    const idxStateBytes = a.kind === "dsa" ? Math.max(0, indexerBytesPerTokenLayer(a)) : 0;
+    return (mainStateBytes + idxStateBytes) / ratio;
+  }
   if (a.kind === "mla") {
     const kvLora = Math.max(1, a.kvLoraRank ?? 512);
     const qkRope = Math.max(0, a.qkRopeHeadDim ?? 64);
@@ -427,15 +436,30 @@ export function analyzeKvPerToken(
     } else if (a.kind === "dsa") {
       dsaCount += 1;
       const idxBytes = indexerBytesPerTokenLayer(a);
-      const baseFormula =
-        a.kvLoraRank !== undefined
-          ? `(${a.kvLoraRank} + ${a.qkRopeHeadDim ?? 64}) × ${kvDtypeBytes} B`
-          : `2 × ${a.numKvHeads} × ${a.headDim} × ${kvDtypeBytes} B`;
+      let formula: string;
+      if (a.isKvSource !== undefined) {
+        if (!a.isKvSource) {
+          formula =
+            a.kvSourceLayer !== undefined
+              ? `0 B/tok（CED 复用来源层 #${a.kvSourceLayer} 共享主 KV，本层仅滑窗状态）`
+              : "0 B/tok（前排纯 SWA 局部窗口层，不产出长历史主 KV）";
+        } else {
+          const ratio = Math.max(1, a.kvCompressRatio ?? 1);
+          const kvWidth = a.kvHeadDim ?? a.kvLoraRank ?? 512;
+          formula = `(${kvWidth} × ${kvDtypeBytes} B + 稀疏索引器 ${idxBytes} B)${ratio > 1 ? ` ÷ ${ratio} (CED ${ratio}:1 压缩)` : " (CED 1:1 来源层)"}`;
+        }
+      } else {
+        const baseFormula =
+          a.kvLoraRank !== undefined
+            ? `(${a.kvLoraRank} + ${a.qkRopeHeadDim ?? 64}) × ${kvDtypeBytes} B`
+            : `2 × ${a.numKvHeads} × ${a.headDim} × ${kvDtypeBytes} B`;
+        formula = `${baseFormula} + 稀疏索引器 ${idxBytes} B${(a.indexKpool ?? 1) > 1 ? `（KPool ${a.indexKpool}:1 压缩）` : ""}`;
+      }
       perLayer.push({
         index: l.index,
         kind: a.kind,
         bytes,
-        formula: `${baseFormula} + 稀疏索引器 ${idxBytes} B`,
+        formula,
       });
     } else if (a.kind === "linear_kda") {
       linearCount += 1;

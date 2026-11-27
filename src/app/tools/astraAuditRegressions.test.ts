@@ -1,15 +1,17 @@
+import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { parseVllmServeCommand } from "../../sim/doctor/cliParser";
 import { runPdConfigDoctor, runSingleConfigDoctor } from "../../sim/doctor/configDoctor";
 import { analyzeSingleUpgradeRadar } from "../../sim/doctor/upgradeRadar";
+import { analyzeKvPerToken } from "../../sim/modelspec/analyze";
 import {
   buildCurrentPlanCliHint,
   evaluateDeployPlan,
   WAVE4_DEMO_PRESETS,
 } from "../../sim/modelspec/deployCalculator";
-import { parseHfConfig } from "../../sim/modelspec/parseHfConfig";
+import { extractStructuralHfConfig, parseHfConfig } from "../../sim/modelspec/parseHfConfig";
 import { parseAscendStartupLog, reconcileStartupLog } from "../../sim/modelspec/startupLogParser";
 import { estimateHcclDomainMemory } from "../../sim/rules/hcclAccounting";
 import { analyzeTroubleshootInput } from "../../sim/troubleshoot/logAnalyzer";
@@ -386,5 +388,123 @@ describe("GPT-6.2-Astra Cross-Workbench Audit Regressions (P1 & P2)", () => {
     expect(html8192).toContain("4,096");
     expect(html8192).toContain("8,192");
     expect(html8192).not.toContain('data-testid="calc-open-3d-hardware"');
+  });
+
+  it("Red-Team Round-2 B1 (2a, 2b, 2c): DeepSeek-V4.1-Flash 40-MoE OOM + 4-source CED shared KV, GLM-5.3-Flash preset vs official-config.json 1:1 parity, and strict numeric string/negative rejection", () => {
+    // 2a(1): DeepSeek-V4.1-Flash constructs MoE in all 40 layers (first_k_dense_replace: 0) -> non_kv_exceeds_budget & 0 KV slots on exact reproducer
+    const dsPresetCfg = WAVE4_DEMO_PRESETS.find((p) => p.id === "deepseek-v4-1-flash")!.config;
+    const dsSpec = parseHfConfig(dsPresetCfg);
+    expect(dsSpec.layers.every((l) => l.mlp.kind === "moe")).toBe(true);
+
+    const dsTightPlan = evaluateDeployPlan({
+      model: "deepseek-v4-1-flash",
+      cardId: "a3-die64g",
+      tpSize: 4,
+      dpSize: 2,
+      enableEp: true,
+      weightPrecision: "w8a8_dynamic",
+      enforceEager: true,
+      gpuMemoryUtilization: 0.75,
+      maxModelLen: 2048,
+      maxNumSeqs: 8,
+      maxNumBatchedTokens: 512,
+    });
+    expect(dsTightPlan.fourQuestions.q2Capacity.oomStatus).toBe("non_kv_exceeds_budget");
+    expect(dsTightPlan.fourQuestions.q2Capacity.usableBlocksPoint).toBe(0);
+    expect(dsTightPlan.fourQuestions.q2Capacity.totalKvTokenSlotsPoint).toBe(0);
+
+    // 2a(2): 4 shared main-KV sources [2, 8, 14, 20] (2:1 on first 3, 1:1 on 4th) + Ascend cache_config.py physical pool stride
+    const dsKvBreakdown = analyzeKvPerToken(dsSpec);
+    expect(dsKvBreakdown.bytesPerToken).toBe(2885); // 3 * 577 + 1154 = 2,885 B/tok (NOT 40 * 1,282 = 51,280 B/tok)
+
+    const dsFitA3 = evaluateDeployPlan({
+      model: "deepseek-v4-1-flash",
+      cardId: "a3-die64g",
+      tpSize: 8,
+      dpSize: 2,
+      enableEp: true,
+      weightPrecision: "w8a8_dynamic",
+    });
+    expect(dsFitA3.fourQuestions.q2Capacity.oomStatus).toBe("fits");
+    expect(dsFitA3.fourQuestions.q2Capacity.kvBytesPerBlock).toBe(540_928); // get_deepseek_v41_pool_bytes_per_block == 3*131072 + 147712
+    expect(dsFitA3.fourQuestions.q2Capacity.perTokenPagedKvBytes).toBe(4226);
+
+    const dsFitA5 = evaluateDeployPlan({
+      model: "deepseek-v4-1-flash",
+      cardId: "950dt-128g",
+      tpSize: 8,
+      dpSize: 1,
+      enableEp: true,
+      weightPrecision: "w8a8_dynamic",
+    });
+    expect(dsFitA5.fourQuestions.q2Capacity.oomStatus).toBe("fits");
+    expect(dsFitA5.fourQuestions.q2Capacity.kvBytesPerBlock).toBe(462_848); // A5 packed cache: 3*131072 + 69632
+    expect(dsFitA5.fourQuestions.q2Capacity.perTokenPagedKvBytes).toBe(3616);
+
+    // 2b: GLM-5.3-Flash preset and bundled official-config.json upload match 100% on KV capacity & stages
+    const officialGlmRaw = JSON.parse(
+      readFileSync("public/experiences/glm-flow/reference/official-config.json", "utf8"),
+    );
+    const glmCommonInput = {
+      cardId: "a3-die64g" as const,
+      tpSize: 8,
+      dpSize: 2,
+      enableEp: true,
+      weightPrecision: "w8a8_dynamic" as const,
+    };
+    const glmFromPreset = evaluateDeployPlan({ ...glmCommonInput, model: "glm-5-3-flash" });
+    const glmFromUpload = evaluateDeployPlan({ ...glmCommonInput, model: officialGlmRaw });
+    const glmFromCompact = evaluateDeployPlan({
+      ...glmCommonInput,
+      model: extractStructuralHfConfig(officialGlmRaw),
+    });
+    expect(glmFromPreset.fourQuestions.q2Capacity.perTokenPagedKvBytes).toBe(11_968); // 11 * (1024 + 128*2/4) = 11 * 1088
+    expect(glmFromUpload.fourQuestions.q2Capacity.perTokenPagedKvBytes).toBe(
+      glmFromPreset.fourQuestions.q2Capacity.perTokenPagedKvBytes,
+    );
+    expect(glmFromUpload.fourQuestions.q2Capacity.kvBytesPerBlock).toBe(
+      glmFromPreset.fourQuestions.q2Capacity.kvBytesPerBlock,
+    );
+    expect(glmFromUpload.fourQuestions.q2Capacity.usableBlocksPoint).toBe(
+      glmFromPreset.fourQuestions.q2Capacity.usableBlocksPoint,
+    );
+    expect(glmFromUpload.fourQuestions.q2Capacity.totalKvTokenSlotsPoint).toBe(
+      glmFromPreset.fourQuestions.q2Capacity.totalKvTokenSlotsPoint,
+    );
+    expect(glmFromCompact.fourQuestions.q2Capacity.totalKvTokenSlotsPoint).toBe(
+      glmFromPreset.fourQuestions.q2Capacity.totalKvTokenSlotsPoint,
+    );
+    expect(glmFromUpload.stages.map((s) => s.pointEstimateBytes)).toEqual(
+      glmFromPreset.stages.map((s) => s.pointEstimateBytes),
+    );
+
+    // 2c: Explicit invalid string or negative dimensions throw instead of silently falling back to defaults
+    expect(() =>
+      parseHfConfig({
+        model_type: "qwen3_moe",
+        hidden_size: 2048,
+        intermediate_size: 6144,
+        moe_intermediate_size: 1536,
+        num_hidden_layers: 12,
+        num_attention_heads: 16,
+        num_key_value_heads: 4,
+        vocab_size: 151936,
+        num_experts: 2,
+        num_experts_per_tok: "8",
+      }),
+    ).toThrow(/num_experts_per_tok/);
+    expect(() =>
+      parseHfConfig({
+        model_type: "deepseek_v3",
+        hidden_size: 7168,
+        intermediate_size: 18432,
+        moe_intermediate_size: 2048,
+        num_hidden_layers: 4,
+        num_attention_heads: 128,
+        vocab_size: 129280,
+        n_routed_experts: 256,
+        kv_lora_rank: "-64",
+      }),
+    ).toThrow(/kv_lora_rank/);
   });
 });

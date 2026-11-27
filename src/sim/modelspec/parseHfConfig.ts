@@ -94,19 +94,32 @@ export function assertBoundedInt(value: number, key: string, min: number, max: n
 function num(cfg: Json, key: string, used: Set<string>, fallback?: number): number {
   used.add(key);
   const v = cfg[key];
-  if (typeof v === "number") return v;
-  if (fallback !== undefined) return fallback;
-  throw new Error(`config 缺少数值字段 ${key}`);
+  if (v === undefined || v === null) {
+    if (fallback !== undefined) return fallback;
+    throw new Error(`config 缺少数值字段 ${key}`);
+  }
+  if (typeof v !== "number" || !Number.isFinite(v)) {
+    throw new Error(`config 字段 ${key} 必须是有限数字（收到 ${typeof v}: ${String(v)}）`);
+  }
+  return v;
 }
 function bool(cfg: Json, key: string, used: Set<string>, fallback: boolean): boolean {
   used.add(key);
   const v = cfg[key];
-  return typeof v === "boolean" ? v : fallback;
+  if (v === undefined || v === null) return fallback;
+  if (typeof v !== "boolean") {
+    throw new Error(`config 字段 ${key} 必须是布尔值（收到 ${typeof v}）`);
+  }
+  return v;
 }
 function str(cfg: Json, key: string, used: Set<string>, fallback: string): string {
   used.add(key);
   const v = cfg[key];
-  return typeof v === "string" ? v : fallback;
+  if (v === undefined || v === null) return fallback;
+  if (typeof v !== "string") {
+    throw new Error(`config 字段 ${key} 必须是字符串（收到 ${typeof v}）`);
+  }
+  return v;
 }
 
 function parseDtype(s: string): Dtype {
@@ -200,13 +213,28 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
   const dtype = parseDtype(dtypeStr);
   const dtypeBytes = DTYPE_BYTES[dtype];
 
-  const hasRoutedExperts =
-    (typeof cfg.n_routed_experts === "number" && cfg.n_routed_experts > 0) ||
-    (typeof cfg.num_experts === "number" && cfg.num_experts > 0) ||
-    (typeof cfg.num_local_experts === "number" && cfg.num_local_experts > 0);
+  const rawExpertKey =
+    cfg.n_routed_experts !== undefined && cfg.n_routed_experts !== null
+      ? "n_routed_experts"
+      : cfg.num_experts !== undefined && cfg.num_experts !== null
+        ? "num_experts"
+        : cfg.num_local_experts !== undefined && cfg.num_local_experts !== null
+          ? "num_local_experts"
+          : undefined;
+  const rawExpertVal = rawExpertKey !== undefined ? num(cfg, rawExpertKey, used) : undefined;
+  if (rawExpertVal !== undefined && rawExpertKey !== undefined) {
+    assertBoundedInt(rawExpertVal, rawExpertKey, 0, HF_CONFIG_LIMITS.num_experts[1]);
+  }
+  const hasRoutedExperts = rawExpertVal !== undefined && rawExpertVal > 0;
   const isMoeType = SUPPORTED_MOE.has(modelTypeLower) || hasRoutedExperts;
   const moeIntermediateRaw =
-    typeof cfg.moe_intermediate_size === "number" ? cfg.moe_intermediate_size : undefined;
+    cfg.moe_intermediate_size !== undefined && cfg.moe_intermediate_size !== null
+      ? assertBoundedInt(
+          num(cfg, "moe_intermediate_size", used),
+          "moe_intermediate_size",
+          ...HF_CONFIG_LIMITS.moe_intermediate_size,
+        )
+      : undefined;
   const intermediateFallback =
     isMoeType && moeIntermediateRaw !== undefined
       ? moeIntermediateRaw
@@ -220,6 +248,9 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
   );
 
   const ropeTheta = num(cfg, "rope_theta", used, 10000);
+  if (ropeTheta <= 0) {
+    throw new Error(`config 字段 rope_theta 必须为正数（收到 ${String(ropeTheta)}）`);
+  }
   const attentionBias = bool(cfg, "attention_bias", used, modelTypeLower === "qwen2");
   const qkNorm = bool(
     cfg,
@@ -280,7 +311,7 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
       : undefined;
     const indexNumHeads = hasCsa2Flag
       ? assertBoundedInt(
-          typeof cfg.index_n_heads === "number"
+          cfg.index_n_heads !== undefined && cfg.index_n_heads !== null
             ? num(cfg, "index_n_heads", used)
             : num(cfg, "index_num_heads", used, 64),
           "index_n_heads",
@@ -290,6 +321,15 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
       : undefined;
     used.add("index_n_heads");
     used.add("index_num_heads");
+    used.add("index_kpool");
+    used.add("index_kpool_compress");
+    const indexKpoolRaw =
+      hasCsa2Flag && cfg.index_kpool !== undefined && cfg.index_kpool !== null
+        ? assertBoundedInt(num(cfg, "index_kpool", used), "index_kpool", 1, 1024)
+        : undefined;
+    const indexKpoolCompress =
+      indexKpoolRaw !== undefined ? bool(cfg, "index_kpool_compress", used, true) : false;
+    const indexKpool = indexKpoolRaw !== undefined && indexKpoolCompress ? indexKpoolRaw : undefined;
     used.add("indexer_kv_dtype");
     used.add("indexer_cache_dtype");
     used.add("indexer_quant");
@@ -347,6 +387,7 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
       ...(indexerKvDtype !== undefined ? { indexerKvDtype } : {}),
       ...(indexerKvElemBytes !== undefined ? { indexerKvElemBytes } : {}),
       ...(indexerQuantEnabled !== undefined ? { indexerQuantEnabled } : {}),
+      ...(indexKpool !== undefined ? { indexKpool } : {}),
     };
   } else {
     if (numHeads % numKvHeadsRaw !== 0) {
@@ -370,17 +411,22 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
   let linearAttention: AttentionSpec | null = null;
   if (hasKdaFlag) {
     const linCfgHeads =
-      typeof rawLinearAttnCfg?.num_heads === "number" ? rawLinearAttnCfg.num_heads : undefined;
+      rawLinearAttnCfg?.num_heads !== undefined && rawLinearAttnCfg?.num_heads !== null
+        ? num(rawLinearAttnCfg, "num_heads", new Set())
+        : undefined;
     const linCfgHeadDim =
-      typeof rawLinearAttnCfg?.head_dim === "number" ? rawLinearAttnCfg.head_dim : undefined;
+      rawLinearAttnCfg?.head_dim !== undefined && rawLinearAttnCfg?.head_dim !== null
+        ? num(rawLinearAttnCfg, "head_dim", new Set())
+        : undefined;
     const linCfgConv =
-      typeof rawLinearAttnCfg?.short_conv_kernel_size === "number"
-        ? rawLinearAttnCfg.short_conv_kernel_size
+      rawLinearAttnCfg?.short_conv_kernel_size !== undefined &&
+      rawLinearAttnCfg?.short_conv_kernel_size !== null
+        ? num(rawLinearAttnCfg, "short_conv_kernel_size", new Set())
         : undefined;
     const linearNumKeyHeads = assertBoundedInt(
-      typeof cfg.linear_num_key_heads === "number"
+      cfg.linear_num_key_heads !== undefined && cfg.linear_num_key_heads !== null
         ? num(cfg, "linear_num_key_heads", used)
-        : typeof cfg.num_k_heads === "number"
+        : cfg.num_k_heads !== undefined && cfg.num_k_heads !== null
           ? num(cfg, "num_k_heads", used)
           : (linCfgHeads ?? numHeads),
       "linear_num_key_heads",
@@ -388,9 +434,9 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
       4096,
     );
     const linearNumValueHeads = assertBoundedInt(
-      typeof cfg.linear_num_value_heads === "number"
+      cfg.linear_num_value_heads !== undefined && cfg.linear_num_value_heads !== null
         ? num(cfg, "linear_num_value_heads", used)
-        : typeof cfg.num_v_heads === "number"
+        : cfg.num_v_heads !== undefined && cfg.num_v_heads !== null
           ? num(cfg, "num_v_heads", used)
           : (linCfgHeads ?? numHeads),
       "linear_num_value_heads",
@@ -398,9 +444,9 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
       4096,
     );
     const linearKeyHeadDim = assertBoundedInt(
-      typeof cfg.linear_key_head_dim === "number"
+      cfg.linear_key_head_dim !== undefined && cfg.linear_key_head_dim !== null
         ? num(cfg, "linear_key_head_dim", used)
-        : typeof cfg.head_k_dim === "number"
+        : cfg.head_k_dim !== undefined && cfg.head_k_dim !== null
           ? num(cfg, "head_k_dim", used)
           : (linCfgHeadDim ?? requireGenericHeadDim()),
       "linear_key_head_dim",
@@ -408,9 +454,9 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
       8192,
     );
     const linearValueHeadDim = assertBoundedInt(
-      typeof cfg.linear_value_head_dim === "number"
+      cfg.linear_value_head_dim !== undefined && cfg.linear_value_head_dim !== null
         ? num(cfg, "linear_value_head_dim", used)
-        : typeof cfg.head_v_dim === "number"
+        : cfg.head_v_dim !== undefined && cfg.head_v_dim !== null
           ? num(cfg, "head_v_dim", used)
           : (linCfgHeadDim ?? requireGenericHeadDim()),
       "linear_value_head_dim",
@@ -418,7 +464,7 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
       8192,
     );
     const linearConvKernelDim = assertBoundedInt(
-      typeof cfg.linear_conv_kernel_dim === "number"
+      cfg.linear_conv_kernel_dim !== undefined && cfg.linear_conv_kernel_dim !== null
         ? num(cfg, "linear_conv_kernel_dim", used)
         : num(cfg, "conv_kernel_size", used, linCfgConv ?? 4),
       "linear_conv_kernel_dim",
@@ -473,7 +519,57 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
       : null;
   const isAllLinear = bool(cfg, "all_linear", used, false) || fullAttnInterval === 0;
 
-  const attentionForLayer = (layerIdx: number): AttentionSpec => {
+  // DeepSeek-V4.1 CED/YOCO cross-layer shared KV topology (kv_source_layer_ids + compress_ratios)
+  const rawKvSources = Array.isArray(cfg.kv_source_layer_ids)
+    ? (cfg.kv_source_layer_ids as unknown[])
+    : modelTypeLower === "deepseek_v41" && numLayers === 40
+      ? [2, 8, 14, 20]
+      : null;
+  const cedKvSources =
+    rawKvSources && rawKvSources.length > 0
+      ? Array.from(
+          new Set(
+            rawKvSources.map((v) => assertBoundedInt(Number(v), "kv_source_layer_ids", 0, numLayers - 1)),
+          ),
+        ).sort((a, b) => a - b)
+      : null;
+  const cedKvSourceSet = cedKvSources ? new Set(cedKvSources) : null;
+  const rawCompressRatios = Array.isArray(cfg.compress_ratios) ? (cfg.compress_ratios as unknown[]) : null;
+  const cedRatios = cedKvSources
+    ? Array.from({ length: numLayers }, (_, idx) => {
+        if (rawCompressRatios && idx < rawCompressRatios.length) {
+          return assertBoundedInt(Number(rawCompressRatios[idx]), "compress_ratios", 0, 64);
+        }
+        if (idx < cedKvSources[0]!) return 0;
+        const lastComp2 = cedKvSources.length >= 4 ? cedKvSources[cedKvSources.length - 1]! : numLayers;
+        return idx < lastComp2 ? 2 : 1;
+      })
+    : null;
+  const cedCandidateSource =
+    cedKvSources !== null
+      ? cfg.candidate_source_layer_id !== undefined && cfg.candidate_source_layer_id !== null
+        ? assertBoundedInt(
+            num(cfg, "candidate_source_layer_id", used),
+            "candidate_source_layer_id",
+            0,
+            numLayers - 1,
+          )
+        : cedKvSources[cedKvSources.length - 1]!
+      : undefined;
+  const cedSlidingWindow =
+    cedKvSources !== null
+      ? cfg.sliding_window !== undefined && cfg.sliding_window !== null
+        ? assertBoundedInt(num(cfg, "sliding_window", used), "sliding_window", 1, 1_048_576)
+        : 128
+      : undefined;
+  const cedKvHeadDim =
+    cedKvSources !== null
+      ? typeof rawHeadDimValue === "number" && rawHeadDimValue > 0
+        ? rawHeadDimValue
+        : (fullAttention.kvLoraRank ?? 512)
+      : undefined;
+
+  const baseAttentionForLayer = (layerIdx: number): AttentionSpec => {
     if (!linearAttention) return fullAttention;
     if (rawLayerTypes && rawLayerTypes.length > 0) {
       const entry = rawLayerTypes[layerIdx % rawLayerTypes.length];
@@ -485,6 +581,29 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
     }
     if (isAllLinear) return linearAttention;
     return (layerIdx + 1) % fullAttnInterval === 0 ? fullAttention : linearAttention;
+  };
+  const attentionForLayer = (layerIdx: number): AttentionSpec => {
+    const base = baseAttentionForLayer(layerIdx);
+    if (!cedKvSources || !cedKvSourceSet || !cedRatios || base.kind === "linear_kda") return base;
+    const ratio = cedRatios[layerIdx] ?? 1;
+    let srcLayer: number | undefined;
+    if (ratio > 0) {
+      for (let s = cedKvSources.length - 1; s >= 0; s -= 1) {
+        if (cedKvSources[s]! <= layerIdx) {
+          srcLayer = cedKvSources[s]!;
+          break;
+        }
+      }
+    }
+    return {
+      ...base,
+      isKvSource: cedKvSourceSet.has(layerIdx),
+      kvCompressRatio: ratio,
+      ...(srcLayer !== undefined ? { kvSourceLayer: srcLayer } : {}),
+      ...(cedCandidateSource === layerIdx ? { isCandidateSource: true } : {}),
+      ...(cedKvHeadDim !== undefined ? { kvHeadDim: cedKvHeadDim } : {}),
+      ...(cedSlidingWindow !== undefined ? { slidingWindow: cedSlidingWindow } : {}),
+    };
   };
   // If `head_dim: 0` was passed without MLA and at least one layer resolves to fullAttention, reject it
   if (rawHeadDimValue === 0 && !hasMlaFlag) {
@@ -502,9 +621,9 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
   let layers: LayerSpec[];
   if (isMoeType) {
     const expertKey =
-      typeof cfg.n_routed_experts === "number"
+      cfg.n_routed_experts !== undefined && cfg.n_routed_experts !== null
         ? "n_routed_experts"
-        : typeof cfg.num_experts === "number"
+        : cfg.num_experts !== undefined && cfg.num_experts !== null
           ? "num_experts"
           : "num_local_experts";
     const numExperts = assertBoundedInt(
@@ -515,8 +634,11 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
     used.add("n_routed_experts");
     used.add("num_experts");
     used.add("num_local_experts");
+    used.add("num_selected_experts");
     const topK = assertBoundedInt(
-      num(cfg, "num_experts_per_tok", used, Math.min(8, numExperts)),
+      cfg.num_experts_per_tok !== undefined && cfg.num_experts_per_tok !== null
+        ? num(cfg, "num_experts_per_tok", used)
+        : num(cfg, "num_selected_experts", used, Math.min(8, numExperts)),
       "num_experts_per_tok",
       1,
       numExperts,
@@ -526,15 +648,24 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
       "moe_intermediate_size",
       ...HF_CONFIG_LIMITS.moe_intermediate_size,
     );
-    const sharedIntermediateRaw = num(cfg, "shared_expert_intermediate_size", used, 0);
-    const numSharedRaw =
-      typeof cfg.num_shared_experts === "number"
+    const sharedIntermediateRaw = assertBoundedInt(
+      num(cfg, "shared_expert_intermediate_size", used, 0),
+      "shared_expert_intermediate_size",
+      0,
+      HF_CONFIG_LIMITS.intermediate_size[1],
+    );
+    const numSharedRaw = assertBoundedInt(
+      cfg.num_shared_experts !== undefined && cfg.num_shared_experts !== null
         ? num(cfg, "num_shared_experts", used)
-        : typeof cfg.n_shared_experts === "number"
+        : cfg.n_shared_experts !== undefined && cfg.n_shared_experts !== null
           ? num(cfg, "n_shared_experts", used)
           : sharedIntermediateRaw > 0
             ? 1
-            : 0;
+            : 0,
+      "num_shared_experts",
+      0,
+      1024,
+    );
     used.add("num_shared_experts");
     used.add("n_shared_experts");
     const numSharedExperts = Math.max(0, numSharedRaw);
@@ -542,12 +673,21 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
       numSharedExperts > 0 ? (sharedIntermediateRaw > 0 ? sharedIntermediateRaw : moeIntermediate) : 0;
     const normTopkProb = bool(cfg, "norm_topk_prob", used, false);
     const hasZeroBasedMoeLayerFreq =
-      typeof cfg.moe_layer_freq === "number" && cfg.decoder_sparse_step === undefined;
-    const sparseStep = Math.max(
-      1,
+      cfg.moe_layer_freq !== undefined &&
+      cfg.moe_layer_freq !== null &&
+      cfg.decoder_sparse_step === undefined;
+    const sparseStep = assertBoundedInt(
       num(cfg, "decoder_sparse_step", used, num(cfg, "moe_layer_freq", used, 1)),
+      "decoder_sparse_step",
+      1,
+      512,
     );
-    const firstKDenseReplace = Math.max(0, num(cfg, "first_k_dense_replace", used, 0));
+    const firstKDenseReplace = assertBoundedInt(
+      num(cfg, "first_k_dense_replace", used, 0),
+      "first_k_dense_replace",
+      0,
+      512,
+    );
     used.add("mlp_only_layers");
     const mlpOnly = new Set(
       Array.isArray(cfg.mlp_only_layers)
@@ -714,6 +854,18 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
     "index_share_for_mtp_iteration",
     "indexer_rope_interleave",
     "indexer_types",
+    "kv_source_layer_ids",
+    "index_source_layer_ids",
+    "candidate_source_layer_id",
+    "candidate_topk_blocks",
+    "candidate_block_size",
+    "compress_ratios",
+    "o_lora_rank",
+    "o_groups",
+    "compress_rope_theta",
+    "engram_pad_token_id",
+    "dspark_n_routed_experts",
+    "dspark_num_experts_per_tok",
   ])
     used.add(k);
 
@@ -777,6 +929,13 @@ const STRUCTURAL_SCALAR_KEYS = new Set<string>([
   "index_head_dim",
   "index_n_heads",
   "index_num_heads",
+  "index_kpool",
+  "index_kpool_compress",
+  "candidate_source_layer_id",
+  "candidate_topk_blocks",
+  "candidate_block_size",
+  "o_lora_rank",
+  "o_groups",
   "indexer_kv_dtype",
   "indexer_cache_dtype",
   "indexer_quant",
@@ -838,7 +997,14 @@ const STRUCTURAL_SCALAR_KEYS = new Set<string>([
   "max_window_layers",
 ]);
 
-const STRUCTURAL_INT_ARRAY_KEYS = new Set<string>(["mlp_only_layers", "engram_layers", "engram_layer_ids"]);
+const STRUCTURAL_INT_ARRAY_KEYS = new Set<string>([
+  "mlp_only_layers",
+  "engram_layers",
+  "engram_layer_ids",
+  "kv_source_layer_ids",
+  "index_source_layer_ids",
+  "compress_ratios",
+]);
 const ENGRAM_SUBCONFIG_KEYS = new Set<string>([
   "enabled",
   "vocab_size",

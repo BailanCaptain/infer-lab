@@ -27,6 +27,15 @@ export interface AttentionSpec {
   indexerKvDtype?: string;
   indexerKvElemBytes?: number;
   indexerQuantEnabled?: boolean;
+  /** GLM-5.3-Flash KPool 索引器压缩率（tokens_per_state，默认 1） */
+  indexKpool?: number;
+  /** DeepSeek-V4.1 CED/YOCO 跨层共享主 KV 与压缩比（vllm_ascend/models/deepseek_v41） */
+  kvSourceLayer?: number;
+  isKvSource?: boolean;
+  kvCompressRatio?: number;
+  isCandidateSource?: boolean;
+  kvHeadDim?: number;
+  slidingWindow?: number;
   /** KDA / 线性注意力递推状态专用（Wave 4 解锁） */
   linearNumKeyHeads?: number;
   linearNumValueHeads?: number;

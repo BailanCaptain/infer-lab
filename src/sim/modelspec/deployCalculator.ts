@@ -701,8 +701,8 @@ export const WAVE4_DEMO_PRESETS: readonly Wave4DemoPreset[] = [
     recommendedEnableEp: true,
     recommendedPrecision: "w8a8_dynamic",
     config: {
-      architectures: ["DeepseekV4ForCausalLM"],
-      model_type: "deepseek_v4",
+      architectures: ["DeepseekV41ForCausalLM"],
+      model_type: "deepseek_v41",
       hidden_size: 5120,
       num_hidden_layers: 40,
       num_attention_heads: 64,
@@ -711,8 +711,13 @@ export const WAVE4_DEMO_PRESETS: readonly Wave4DemoPreset[] = [
       qk_nope_head_dim: 128,
       qk_rope_head_dim: 64,
       v_head_dim: 128,
+      kv_source_layer_ids: [2, 8, 14, 20],
+      index_source_layer_ids: [2, 8, 14, 20, 24, 28, 32, 36],
+      candidate_source_layer_id: 20,
+      compress_ratios: [0, 0, ...Array.from({ length: 18 }, () => 2), ...Array.from({ length: 20 }, () => 1)],
+      sliding_window: 128,
       uses_sfa_sparse: true,
-      index_topk: 1024,
+      index_topk: 512,
       index_head_dim: 128,
       index_n_heads: 32,
       indexer_kv_dtype: "int8",
@@ -721,7 +726,7 @@ export const WAVE4_DEMO_PRESETS: readonly Wave4DemoPreset[] = [
       n_routed_experts: 384,
       num_experts_per_tok: 6,
       n_shared_experts: 1,
-      first_k_dense_replace: 3,
+      first_k_dense_replace: 0,
       use_engram: true,
       engram_vocab_size: 1292800,
       engram_hidden_size: 1280,
@@ -756,11 +761,11 @@ export const WAVE4_DEMO_PRESETS: readonly Wave4DemoPreset[] = [
       qk_nope_head_dim: 256,
       qk_rope_head_dim: 0,
       v_head_dim: 256,
-      uses_sfa_sparse: true,
       index_topk: 2048,
       index_head_dim: 128,
       index_n_heads: 32,
-      indexer_kv_dtype: "int8",
+      index_kpool: 4,
+      index_kpool_compress: true,
       linear_attn_config: {
         num_heads: 64,
         head_dim: 128,
@@ -780,8 +785,10 @@ export const WAVE4_DEMO_PRESETS: readonly Wave4DemoPreset[] = [
       n_routed_experts: 288,
       num_experts_per_tok: 8,
       n_shared_experts: 1,
+      norm_topk_prob: true,
       first_k_dense_replace: 3,
       num_nextn_predict_layers: 1,
+      rms_norm_eps: 1e-5,
       vocab_size: 154880,
       max_position_embeddings: 1048576,
       tie_word_embeddings: false,
@@ -956,6 +963,10 @@ interface PerRankKvAndStateResult {
   perTokenMainKvBytes: number;
   perTokenIndexerKvBytes: number;
   localMainKvBytesPerSlot: number;
+  explicitPoolBytesPerBlock?: number;
+  cedKvSourceCount?: number;
+  cedUnpaddedBytesPerToken?: number;
+  usesA5PackedCedCache?: boolean;
   singleBlockFixedLinearStateBytes: number;
   linearStateBlocksPerSeq: number;
   perSeqFixedLinearStateBytes: number;
@@ -1041,14 +1052,31 @@ function computePerRankKvAndState(params: {
   maxNumSeqs: number;
   numSpecTokens?: number;
   stageLayers?: readonly LayerSpec[];
+  hardwareFamily?: AscendFamily;
+  effectiveBlockSize?: number;
 }): PerRankKvAndStateResult {
-  const { spec, tpSize, ppSize, dcpSize, kvElemBytes, maxNumSeqs, numSpecTokens = 0, stageLayers } = params;
+  const {
+    spec,
+    tpSize,
+    ppSize,
+    dcpSize,
+    kvElemBytes,
+    maxNumSeqs,
+    numSpecTokens = 0,
+    stageLayers,
+    hardwareFamily,
+    effectiveBlockSize,
+  } = params;
   const safeDcp = Math.max(1, dcpSize);
   const rankLayers = stageLayers ?? getContiguousPpStages(spec, ppSize)[0]!.layers;
 
   let perTokenMainKv = 0;
   let localMainKvSlot = 0;
   let perTokenIndexerKv = 0;
+  let explicitPoolBytesPerBlock: number | undefined;
+  let cedKvSourceCount: number | undefined;
+  let cedUnpaddedBytesPerToken: number | undefined;
+  let usesA5PackedCedCache: boolean | undefined;
   let perSeqSingleBlockLinear = 0;
   let perSeqLinear = 0;
   const linearStateBlocksPerSeq = 1 + Math.max(0, Math.round(numSpecTokens));
@@ -1063,8 +1091,16 @@ function computePerRankKvAndState(params: {
   let latentBytesPerTokenPerLayer = 0;
   let indexerBytesPerTokenPerLayer = 0;
 
+  const cedLayers = rankLayers.filter((l) => l.attention.isKvSource !== undefined);
   for (const layer of rankLayers) {
     const a = layer.attention;
+    if (a.isKvSource !== undefined) {
+      localFullAttnLayerCount += 1;
+      localDsaLayerCount += 1;
+      localMlaLayerCount += 1;
+      if (!primaryFullAttn) primaryFullAttn = a;
+      continue;
+    }
     if (a.kind === "linear_kda") {
       localLinearLayerCount += 1;
       if (!firstLinearAttn) firstLinearAttn = a;
@@ -1116,6 +1152,57 @@ function computePerRankKvAndState(params: {
     }
   }
 
+  if (cedLayers.length > 0) {
+    // DeepSeek-V4.1 CED/YOCO layer-outermost pool (vllm_ascend/models/deepseek_v41/cache_config.py:get_layer_tuples)
+    const blockSize = Math.max(2, effectiveBlockSize ?? 128);
+    const virtualBlockTokens = blockSize * safeDcp;
+    const usesA5 = hardwareFamily === "A5" && kvElemBytes >= 2;
+    usesA5PackedCedCache = usesA5;
+    const sourceLayers = cedLayers.filter((l) => l.attention.isKvSource === true);
+    cedKvSourceCount = sourceLayers.length;
+    const sampleA = (sourceLayers[0] ?? cedLayers[0])!.attention;
+    const kvWidth = sampleA.kvHeadDim ?? sampleA.kvLoraRank ?? 512;
+    const mlaStateBytes = usesA5
+      ? Math.floor(kvWidth / 2) + Math.floor(kvWidth / 16) * 2
+      : kvWidth * (kvElemBytes === 1 ? 1 : 2);
+    const idxDim = sampleA.indexHeadDim ?? 128;
+    const idxStateBytes = usesA5
+      ? Math.floor(idxDim / 2) + Math.floor(idxDim / 32)
+      : Math.round(indexerBytesPerTokenLayer(sampleA));
+    const swaRowBytes = usesA5 ? kvWidth + Math.floor(kvWidth / 32) * 2 : kvWidth * 2;
+    const swaPageBytes = blockSize * swaRowBytes;
+    const stateRingBytes = 32 * (2 * kvWidth) * 4;
+    const foldedCandidateBytes = Math.floor(virtualBlockTokens / 8) * (8 * idxStateBytes);
+    latentBytesPerTokenPerLayer = mlaStateBytes;
+    indexerBytesPerTokenPerLayer = idxStateBytes;
+
+    let cedPoolBlockBytes = 0;
+    let cedUnpaddedMainBytes = 0;
+    let cedUnpaddedIdxBytes = 0;
+    if (sourceLayers.length > 0) {
+      for (let slotIdx = 0; slotIdx < sourceLayers.length; slotIdx += 1) {
+        const srcA = sourceLayers[slotIdx]!.attention;
+        const ratio = Math.max(1, srcA.kvCompressRatio ?? 1);
+        const kvBytes = Math.floor(blockSize / ratio) * mlaStateBytes;
+        const idxBytes = Math.floor(virtualBlockTokens / ratio) * idxStateBytes;
+        const foldedBytes = usesA5 && srcA.isCandidateSource ? foldedCandidateBytes : 0;
+        const hasSwaAlias = cedLayers.length > slotIdx;
+        const aliasMax = Math.max(hasSwaAlias ? swaPageBytes : 0, ratio === 2 ? stateRingBytes : 0);
+        cedUnpaddedMainBytes += kvBytes;
+        cedUnpaddedIdxBytes += idxBytes;
+        cedPoolBlockBytes += Math.max(kvBytes + idxBytes + foldedBytes, aliasMax);
+      }
+    } else {
+      cedPoolBlockBytes = Math.max(1, Math.ceil(cedLayers.length / 10)) * swaPageBytes;
+    }
+    const basePoolBytes = Math.round(localMainKvSlot * blockSize + perTokenIndexerKv * virtualBlockTokens);
+    explicitPoolBytesPerBlock = basePoolBytes + cedPoolBlockBytes;
+    cedUnpaddedBytesPerToken = Math.round((cedUnpaddedMainBytes + cedUnpaddedIdxBytes) / virtualBlockTokens);
+    perTokenMainKv += (cedPoolBlockBytes - cedUnpaddedIdxBytes) / virtualBlockTokens;
+    perTokenIndexerKv += cedUnpaddedIdxBytes / virtualBlockTokens;
+    localMainKvSlot += (cedPoolBlockBytes - cedUnpaddedIdxBytes) / blockSize;
+  }
+
   const refAttn =
     primaryFullAttn ??
     spec.layers.find((l) => l.attention.kind !== "linear_kda")?.attention ??
@@ -1135,6 +1222,10 @@ function computePerRankKvAndState(params: {
     perTokenMainKvBytes,
     perTokenIndexerKvBytes,
     localMainKvBytesPerSlot,
+    ...(explicitPoolBytesPerBlock !== undefined ? { explicitPoolBytesPerBlock } : {}),
+    ...(cedKvSourceCount !== undefined ? { cedKvSourceCount } : {}),
+    ...(cedUnpaddedBytesPerToken !== undefined ? { cedUnpaddedBytesPerToken } : {}),
+    ...(usesA5PackedCedCache !== undefined ? { usesA5PackedCedCache } : {}),
     singleBlockFixedLinearStateBytes,
     linearStateBlocksPerSeq: localLinearLayerCount > 0 ? linearStateBlocksPerSeq : 0,
     perSeqFixedLinearStateBytes,
@@ -1673,11 +1764,15 @@ function selectBottleneckPpStage(params: {
       maxNumSeqs,
       numSpecTokens,
       stageLayers: stage.layers,
+      hardwareFamily: card.family,
+      effectiveBlockSize,
     });
-    const kvBytesPerBlock = Math.round(
-      kvState.localMainKvBytesPerSlot * effectiveBlockSize +
-        kvState.perTokenIndexerKvBytes * virtualBlockTokens,
-    );
+    const kvBytesPerBlock =
+      kvState.explicitPoolBytesPerBlock ??
+      Math.round(
+        kvState.localMainKvBytesPerSlot * effectiveBlockSize +
+          kvState.perTokenIndexerKvBytes * virtualBlockTokens,
+      );
     const blocksPerMaxSeq = kvBytesPerBlock > 0 ? Math.ceil(maxModelLen / virtualBlockTokens) : 0;
     const minPagedKvBytes = blocksPerMaxSeq > 0 ? (blocksPerMaxSeq + 1) * kvBytesPerBlock : 0;
     const demandBytes = w.pointBytes + kvFactor * (kvState.totalFixedLinearStateBytes + minPagedKvBytes);
@@ -2529,10 +2624,12 @@ function recommendMinCards(params: {
       if (rawKvLow <= 0 || rawKvPoint <= 0) return false;
       const kvPoolLow = card.halvesKvForWorkspace ? Math.floor(rawKvLow / 2) : Math.floor(rawKvLow);
       const kvPoolPoint = card.halvesKvForWorkspace ? Math.floor(rawKvPoint / 2) : Math.floor(rawKvPoint);
-      const kvPerBlock = Math.round(
-        kvState.localMainKvBytesPerSlot * effectiveBlockSize +
-          kvState.perTokenIndexerKvBytes * virtualBlockTokens,
-      );
+      const kvPerBlock =
+        kvState.explicitPoolBytesPerBlock ??
+        Math.round(
+          kvState.localMainKvBytesPerSlot * effectiveBlockSize +
+            kvState.perTokenIndexerKvBytes * virtualBlockTokens,
+        );
       const blocksPerMaxSeq = kvPerBlock > 0 ? Math.ceil(maxModelLen / virtualBlockTokens) : 0;
       const minSingleSeq =
         (blocksPerMaxSeq > 0 ? (blocksPerMaxSeq + 1) * kvPerBlock : 0) +
@@ -3935,10 +4032,12 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
     const sKvPoolLow = scaleKv(sRawKvLow);
     const sKvPoolPoint = scaleKv(sRawKvPoint);
     const sKvPoolHigh = scaleKv(sRawKvHigh);
-    const sKvBytesPerBlock = Math.round(
-      stageKv.localMainKvBytesPerSlot * effectiveBlockSize +
-        stageKv.perTokenIndexerKvBytes * virtualBlockTokens,
-    );
+    const sKvBytesPerBlock =
+      stageKv.explicitPoolBytesPerBlock ??
+      Math.round(
+        stageKv.localMainKvBytesPerSlot * effectiveBlockSize +
+          stageKv.perTokenIndexerKvBytes * virtualBlockTokens,
+      );
     const sPagedLow = Math.max(0, sKvPoolLow - stageKv.totalFixedLinearStateBytes);
     const sPagedPoint = Math.max(0, sKvPoolPoint - stageKv.totalFixedLinearStateBytes);
     const sPagedHigh = Math.max(0, sKvPoolHigh - stageKv.totalFixedLinearStateBytes);
@@ -4085,7 +4184,11 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
   const v030Worker310p = `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/_310p/worker_310p.py`;
 
   const stage6Notes: string[] = [];
-  if (hasMla) {
+  if (kvState.cedKvSourceCount !== undefined) {
+    stage6Notes.push(
+      `CED/YOCO 跨层共享 KV（vllm_ascend/models/deepseek_v41/cache_config.py）：本段仅 ${kvState.cedKvSourceCount} 个全局 KV 来源层产出长历史主 KV + 稀疏索引 K（前半 2:1 压缩、后半 1:1，裸主+索引约 ${kvState.cedUnpaddedBytesPerToken ?? 0} B/tok${kvState.usesA5PackedCedCache ? "，A5 FP4+BF16 打包布局" : "，BF16 主 KV + INT8 索引"}），按 4 槽与 SWA 滑窗 / 压缩环复用对齐后单块 ${kvBytesPerBlock.toLocaleString()} B（折合 ${kvBytesPerTokenPerRank} B/tok），不再按 ${localLayersPerRank} 层独立重复乘算。`,
+    );
+  } else if (hasMla) {
     const mlaA = kvState.primaryFullAttn;
     const kvLora = mlaA.kvLoraRank ?? 512;
     const qkRope = mlaA.qkRopeHeadDim ?? 64;
@@ -4098,10 +4201,11 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
         `单潜向量头（num_kv_heads_effective=1）在 TP=${tpSize} 下每卡全量复制，${dcpSize > 1 ? `经 DCP=${dcpSize} 沿序列轴切分后单卡均摊 ${(kvBytesPerTokenPerRank / KIB).toFixed(1)} KiB/tok` : `开启 DCP>1 方可沿序列轴切分（当前单卡 ${(kvBytesPerTokenPerRank / KIB).toFixed(1)} KiB/tok）`}。`,
     );
   }
-  if (hasCsa2) {
+  if (hasCsa2 && kvState.cedKvSourceCount === undefined) {
     const dsaA = kvState.primaryFullAttn;
+    const kpoolTxt = (dsaA.indexKpool ?? 1) > 1 ? `（含 KPool ${dsaA.indexKpool}:1 池化压缩）` : "";
     stage6Notes.push(
-      `CSA2/DSA 稀疏索引器缓存：除主 KV/潜向量外，每层每 token 额外保存 ${kvState.indexerBytesPerTokenPerLayer} B 索引器 k_cache（index_head_dim=${dsaA.indexHeadDim ?? 128}, index_n_heads=${dsaA.indexNumHeads ?? 64}, top-k=${dsaA.sparseTopK ?? 2048}）。`,
+      `CSA2/DSA 稀疏索引器缓存：除主 KV/潜向量外，每层每 token 额外保存 ${kvState.indexerBytesPerTokenPerLayer} B 索引器 k_cache${kpoolTxt}（index_head_dim=${dsaA.indexHeadDim ?? 128}, index_n_heads=${dsaA.indexNumHeads ?? 64}, top-k=${dsaA.sparseTopK ?? 2048}）。`,
     );
   }
   if (hasKda) {
@@ -4570,9 +4674,11 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
       if (rawLow <= 0 || rawPt <= 0) return false;
       const poolLow = scaleKv(rawLow);
       const poolPt = scaleKv(rawPt);
-      const bBytes = Math.round(
-        sk.localMainKvBytesPerSlot * effectiveBlockSize + sk.perTokenIndexerKvBytes * recVirtTokens,
-      );
+      const bBytes =
+        sk.explicitPoolBytesPerBlock ??
+        Math.round(
+          sk.localMainKvBytesPerSlot * effectiveBlockSize + sk.perTokenIndexerKvBytes * recVirtTokens,
+        );
       const bMax = bBytes > 0 ? Math.ceil(maxModelLen / recVirtTokens) : 0;
       const minOne =
         (bMax > 0 ? (bMax + 1) * bBytes : 0) +

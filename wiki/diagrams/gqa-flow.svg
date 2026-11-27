@@ -95,17 +95,17 @@
 
 <!-- Col 2 Stage 3: Forward -->
 <rect x="321" y="404" width="258" height="86" rx="7" fill="#ddf4ef" stroke="#087f73" stroke-width="1.2"/>
-<text x="337" y="425" font-size="12.5" font-weight="700" fill="#065f56">③ 前向：吸收后在潜空间打分</text>
-<text x="337" y="446" font-size="12" fill="#17211f">权重矩阵吸收避免显式还原大张量</text>
-<text x="337" y="466" font-size="12" fill="#065f56">各头经专属投影还原各异的 K、V</text>
-<text x="337" y="483" font-size="12" fill="#66716d">表达力高于 MQA 的全头同 K、V</text>
+<text x="337" y="425" font-size="12.5" font-weight="700" fill="#065f56">③ 前向：潜空间直读与汇合后投影</text>
+<text x="337" y="446" font-size="12" fill="#17211f">查询吸收 W_UKᵀ 直读共享潜向量打分</text>
+<text x="337" y="466" font-size="12" fill="#065f56">在 512 维汇合后再乘各头专属 W_UV</text>
+<text x="337" y="483" font-size="12" fill="#4d5652">全程不还原完整 K/V（强于 MQA 同 K/V）</text>
 
 <!-- ==================== COLUMN 3: GLM LINEAR KDA ==================== -->
 <rect x="604" y="84" width="282" height="418" rx="10" fill="#fbfaf6" stroke="#4c65b6" stroke-width="1.3"/>
 <text x="745" y="107" text-anchor="middle" font-size="14" font-weight="700" fill="#3a4f93">GLM 线性 KDA（主干 34 层）</text>
-<text x="745" y="125" text-anchor="middle" font-size="12" fill="#66716d">线性注意力 · 固定大小递推状态</text>
+<text x="745" y="125" text-anchor="middle" font-size="12" fill="#66716d">线性注意力 · 递推矩阵 + 短卷积状态</text>
 
-<!-- Mini Graphic: Fixed 128x128 state tiles -->
+<!-- Mini Graphic: Fixed 128x128 state tiles + conv_state -->
 <rect x="616" y="134" width="258" height="48" rx="6" fill="#ffffff" stroke="#d8d8cf" stroke-width="1.1"/>
 <g fill="#e8edff" stroke="#4c65b6" stroke-width="1.2">
   <rect x="628" y="143" width="22" height="22" rx="3"/>
@@ -113,31 +113,31 @@
   <rect x="682" y="143" width="22" height="22" rx="3"/>
   <rect x="709" y="143" width="22" height="22" rx="3"/>
 </g>
-<text x="740" y="154" font-size="12" font-weight="700" fill="#3a4f93">每卡 8 个定长状态</text>
-<text x="740" y="172" font-size="12" fill="#065f56">8 × [128×128] 恒定</text>
+<text x="738" y="154" font-size="12" font-weight="700" fill="#3a4f93">递推 + 短卷积状态</text>
+<text x="738" y="172" font-size="12" fill="#065f56">8×[128²] + conv_state</text>
 
 <!-- Col 3 Stage 1: Load -->
 <rect x="616" y="192" width="258" height="92" rx="7" fill="#fff4cf" stroke="#c78300" stroke-width="1.2"/>
 <text x="632" y="213" font-size="12.5" font-weight="700" fill="#936300">① 加载：q / k / v 同头数等分</text>
 <text x="632" y="234" font-size="12" fill="#17211f">q、k、v 均为 64 头（头宽 128）</text>
 <text x="632" y="254" font-family="var(--font-mono)" font-size="12" fill="#936300">local_num_heads = 64 / 8 = 8</text>
-<text x="632" y="273" font-size="12" fill="#66716d">按 TP8 均匀切到各卡，无复制冗余</text>
+<text x="632" y="273" font-size="12" fill="#4d5652">按 TP8 均匀切到各卡，无复制冗余</text>
 <line x1="745" y1="284" x2="745" y2="296" stroke="#4c65b6" stroke-width="1.5" marker-end="url(#gf-indigo)"/>
 
 <!-- Col 3 Stage 2: Spec -->
 <rect x="616" y="298" width="258" height="92" rx="7" fill="#e8edff" stroke="#4c65b6" stroke-width="1.2"/>
 <text x="632" y="319" font-size="12.5" font-weight="700" fill="#3a4f93">② 建池：不存逐位置的 K、V</text>
-<text x="632" y="340" font-size="12" fill="#3a4f93">每卡仅分配 8 个头的固定状态矩阵</text>
-<text x="632" y="360" font-family="var(--font-mono)" font-size="12" fill="#17211f">单头状态形状 [128 × 128]</text>
-<text x="632" y="379" font-size="12" fill="#66716d">不随上下文 token 增长扩张槽位</text>
+<text x="632" y="340" font-size="12" fill="#17211f">每卡配 8 头递推矩阵 [128×128]</text>
+<text x="632" y="360" font-size="12" fill="#3a4f93">+ 短卷积状态 conv_state（36,864 B）</text>
+<text x="632" y="379" font-size="12" fill="#4d5652">每请求每层 561,152 B 恒定不随长涨</text>
 <line x1="745" y1="390" x2="745" y2="402" stroke="#4c65b6" stroke-width="1.5" marker-end="url(#gf-indigo)"/>
 
 <!-- Col 3 Stage 3: Forward -->
 <rect x="616" y="404" width="258" height="86" rx="7" fill="#ddf4ef" stroke="#087f73" stroke-width="1.2"/>
 <text x="632" y="425" font-size="12.5" font-weight="700" fill="#065f56">③ 前向：先改写状态再用 q 读出</text>
-<text x="632" y="446" font-size="12" fill="#17211f">当步 k、v 原地汇入 128×128 状态</text>
-<text x="632" y="466" font-size="12" fill="#065f56">随后用当步 q 乘状态读出输出</text>
-<text x="632" y="483" font-size="12" fill="#66716d">历史再长，单步状态读写量恒定</text>
+<text x="632" y="446" font-size="12" fill="#17211f">经短卷积更新 conv_state 并汇入矩阵</text>
+<text x="632" y="466" font-size="12" fill="#065f56">随后用当步 q 乘递推状态读出输出</text>
+<text x="632" y="483" font-size="12" fill="#4d5652">历史再长，单步状态读写量恒定</text>
 
 <!-- Bottom Invariant Strip -->
 <rect x="14" y="512" width="872" height="36" rx="7" fill="#ece9df" stroke="#d8d8cf" stroke-width="1.2"/>

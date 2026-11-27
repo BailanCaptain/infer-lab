@@ -28,7 +28,7 @@
 
 <!-- Panel 1: Eager Mode -->
 <rect x="14" y="64" width="874" height="176" rx="10" fill="#fbfaf6" stroke="#e85b32" stroke-width="1.3"/>
-<circle cx="36" cy="86" r="11" fill="#e85b32"/>
+<circle cx="36" cy="86" r="11" fill="#b54237"/>
 <text x="36" y="90.5" text-anchor="middle" font-size="12.5" font-weight="700" fill="#ffffff">1</text>
 <text x="54" y="91" font-size="14" font-weight="700" fill="#17211f">逐个下发（Eager）：Host 交一个（2 格）、设备算一个（1.5 格），总耗时 13.5 格</text>
 
@@ -112,12 +112,12 @@
 </g>
 
 <rect x="666" y="354" width="182" height="44" rx="5" fill="#e5f4ea" stroke="#3c7d51" stroke-width="1.4" stroke-dasharray="5 3"/>
-<text x="757" y="381" text-anchor="middle" font-size="12.5" font-weight="700" fill="#3c7d51">整步少 3.5 格（10 vs 13.5）</text>
+<text x="757" y="381" text-anchor="middle" font-size="12.5" font-weight="700" fill="#17211f">整步少 3.5 格（10 vs 13.5）</text>
 
 <text x="451" y="421" text-anchor="middle" font-size="12" fill="#065f56">T_replay = 1 + 6 × 1.5 = 10 格 ｜ 设备按录制次序与固定地址紧挨连算 9 格，中间 0 提交空泡</text>
 
 <!-- Bottom Invariant Strip -->
 <rect x="14" y="450" width="874" height="46" rx="7" fill="#ece9df" stroke="#d8d8cf" stroke-width="1.2"/>
 <text x="451" y="470" text-anchor="middle" font-size="12.5" font-weight="700" fill="#17211f">核心边界：ACL Graph 不减少设备真实计算量（T_device 均为 9 格），省掉的全是 Host 逐任务下发与中间空泡</text>
-<text x="451" y="488" text-anchor="middle" font-size="12" fill="#66716d">代价与适用性：启动需逐档捕获并常驻固定缓冲、补齐档位会多算一点；大 Prefill 设备工作已盖住下发时收益有限</text>
+<text x="451" y="488" text-anchor="middle" font-size="12" fill="#4d5652">代价与适用性：启动需逐档捕获并常驻固定缓冲、补齐档位会多算一点；大 Prefill 设备工作已盖住下发时收益有限</text>
 </svg>

@@ -42,7 +42,7 @@
 <text x="567" y="103" text-anchor="middle" font-size="12.5" font-weight="700" fill="#936300">基座输出 xWᵀ [1×3]</text>
 <g font-family="var(--font-mono)" font-size="13" font-weight="700" text-anchor="middle">
   <rect x="498" y="116" width="42" height="30" rx="4" fill="#fff4cf" stroke="#c78300"/><text x="519" y="136" fill="#936300">3</text>
-  <rect x="546" y="116" width="42" height="30" rx="4" fill="#fde598" stroke="#c78300"/><text x="567" y="136" fill="#936300">4</text>
+  <rect x="546" y="116" width="42" height="30" rx="4" fill="#fde598" stroke="#c78300"/><text x="567" y="136" fill="#17211f">4</text>
   <rect x="594" y="116" width="42" height="30" rx="4" fill="#fff4cf" stroke="#c78300"/><text x="615" y="136" fill="#936300">5</text>
 </g>
 <text x="567" y="172" text-anchor="middle" font-size="12" fill="#4d5652">第 2 维：2+1+1+0 = 4</text>
@@ -97,6 +97,6 @@
 <!-- Bottom Parameter & v0.30.0 Rule Strip -->
 <rect x="14" y="428" width="872" height="78" rx="9" fill="#ece9df" stroke="#d8d8cf" stroke-width="1.2"/>
 <text x="450" y="451" text-anchor="middle" font-size="13" font-weight="700" fill="#17211f">参数账：本例适配器 r×(d_in+d_out) = 1×(4+3) = 7 个参数 vs 完整更新 4×3 = 12（1024×1024, r=8 仅约 1.6%）</text>
-<text x="450" y="474" text-anchor="middle" font-size="12" fill="#17211f">昇腾 v0.30.0 规则：① 显存按 max_loras × max_lora_rank 预付  ② A2/A3 单槽受支持分片在 max_lora_rank&lt;128 时有 Triton 快路</text>
-<text x="450" y="494" text-anchor="middle" font-size="12" fill="#4d5652">③ max_lora_rank≥128 退回纯 PyTorch（LORA_CUSTOM_OPS 另管自定义核）；MoE 开 LoRA+EP&gt;1 切 ALLTOALL（禁 MC2 / 动态 EPLB）</text>
+<text x="450" y="474" text-anchor="middle" font-size="12" fill="#17211f">昇腾 v0.30.0 规则：① 显存按 max_loras×max_lora_rank 预付；具 LORA_CUSTOM_OPS 且 max_lora_rank&lt;128 绑 SGMV/BGMV，≥128 退 PyTorch</text>
+<text x="450" y="494" text-anchor="middle" font-size="12" fill="#4d5652">② A2/A3 单槽 max_loras=1：分片 r∈{8,16,32,64} 满足图/BF16 门槛走 Triton，未命中（如 r=1）走独立 matmul；LoRA+EP&gt;1 切 ALLTOALL</text>
 </svg>

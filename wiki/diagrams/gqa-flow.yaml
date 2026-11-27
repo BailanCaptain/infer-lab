@@ -1,7 +1,7 @@
 mode: native-svg
 id: gqa-flow
 caption: >-
-  同一套 vLLM 流程在 TP=8 下按层类型走三条截然不同的缓存与前向支路：左支标准 GQA（如 Qwen3-8B/30B-A3B）加载时按 total_num_kv_heads 切分或按 num_kv_head_replicas 保底 1 头跨卡复制，按 real_page_size_bytes 定页，前向由昇腾 FIA 原生直读双头数（HBM 零展开）；中支 GLM 稀疏 MLA（11 层+MTP）潜向量不按头切，MLAAttentionSpec 借槽记 1 个 KV 头存 512 维潜向量，吸收后还原各异 K/V；右支 GLM KDA（34 层）按 local_num_heads=8 切分定长 128×128 状态，不存逐位置 K/V。
+  同一套 vLLM 流程在 TP=8 下按层类型走三条截然不同的缓存与前向支路：左支标准 GQA（如 Qwen3-8B/30B-A3B）加载时按 total_num_kv_heads 切分或按 num_kv_head_replicas 保底 1 头跨卡复制，按 real_page_size_bytes 定页，前向由昇腾 FIA 原生直读双头数（HBM 零展开）；中支 GLM 稀疏 MLA（11 层+MTP）潜向量不按头切，MLAAttentionSpec 借槽记 1 个 KV 头存 512 维潜向量，查询吸收 W_UKᵀ 直读潜缓存打分并在潜空间汇合后乘各头 W_UV（不显式还原各头 K/V）；右支 GLM KDA（34 层）按 local_num_heads=8 切分 8×[128×128] 递推矩阵并配短卷积状态 conv_state（单请求每层每卡共 561,152 B），不存逐位置 K/V。
 size: [900, 560]
 pins:
   - source: vllm@0fc695fc:vllm/model_executor/models/llama.py#L144-L156

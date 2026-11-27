@@ -85,7 +85,7 @@ rawSources:
 
 两个投影接收同一个量化配置。这里的维度是线性层的逻辑构造维度；每卡实际保存的权重布局，还取决于是否启用 TP 及量化层的存储实现。
 
-固定快照 `baa023ad` 与 `rc2` 的稠密路径选择也已核对：当前层索引在 `config.mlp_layer_types` 范围内时取对应项，越界则沿用最后一项，列表为空时回退为 `"sparse"`。只有 `self.is_moe` 为真、`self.num_experts` 非 `None` 且所选类型为 `"sparse"` 时才构造 `Glm5NextMoE`，其余情况构造 `Glm5NextMLP`。[C2][C13] 具体模型的层分布仍须代入配置，不能仅凭这段通用分支推断。
+固定快照 `baa023ad` 与 `rc2` 的稠密路径选择也已核对：当前层索引在 `config.mlp_layer_types` 范围内时取对应项，越界则沿用最后一项，列表为空时回退为 `"sparse"`。只有 `self.is_moe` 为真、`self.num_experts` 非 `None` 且所选类型为 `"sparse"` 时才构造 `Glm5NextMoE`，其余情况构造 `Glm5NextMLP`。具体模型的层分布仍须代入配置，不能仅凭这段通用分支推断。
 
 ## 序列并行设置说明了什么通信边界？
 

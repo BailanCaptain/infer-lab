@@ -330,7 +330,7 @@ R1 是主线跟踪的[示例请求](one-request.md#示例请求-r1-与官方双�
 准备输入没有开关，每一步前向前都走。决定它怎样走的是这几样：
 
 - **走哪个 model runner。** `v0.30.0` 下昇腾补丁让 `use_v2_model_runner` 只看环境变量 `VLLM_USE_V2_MODEL_RUNNER`，不设就是假，默认走 MRV1 的 `NPUModelRunner`（`vllm_ascend/worker/model_runner_v1.py`）；`main` 已移除 MRV1 并统一走 MRV2。
-- **投机配置。** 本步有没有草稿，决定选行走 `query_start_loc[1:] - 1` 还是 `_calc_spec_decode_metadata`；`_build_attn_state` 返回局部 `attn_state` 判断是否含 prefill，并在非 `mtp` 投机时把 `self.attn_state` 改记为 `ChunkedPrefill` 交给注意力元数据；投机 token 数决定重排阈值（SFA 构建器取 `1 + spec_token_num`，上游 GDN 构建器取 `1 + num_speculative_tokens`）。
+- **投机配置。** 本步有没有草稿，决定选行走 `query_start_loc[1:] - 1` 还是 `_calc_spec_decode_metadata`；`_build_attn_state` 返回局部 `attn_state` 判断是否含 prefill，并在非 `mtp` 投机时把 `self.attn_state` 改记为 `ChunkedPrefill` 交给注意力元数据；投机 token 数决定重排阈值（SFA 构建器取 `1 + spec_token_num`；上游 GDN 构建器在未开 DCP 时对 `parallel_drafting` 取 `1 + 2 × num_speculative_tokens`，普通投机取 `1 + num_speculative_tokens`）。
 - **chunked prefill。** `enable_chunked_prefill` 决定混合批记成 `ChunkedPrefill` 还是 `PrefillCacheHit`。
 - **图模式、DP 与 FIA 补边界。** 准备输入之后，`_determine_batch_execution_and_padding` 决定补齐档位，`_pad_query_start_loc_for_fia` 在需要给融合注意力算子对齐请求数时补假请求，线性注意力组另取未补假请求的 `gdn_query_start_loc`。
 - **上下文并行（PCP / DCP）。** `v0.30.0` 的 MRV1 保留 `use_dcp` 分支（`dcp_manager.init_batch_info` / `generate_dcp_mtp_input` 与 `block_table.py` 的 `_compute_dcp_slot_mapping`），但平台入口已直接拒绝 MRV1 下 `PCP > 1`；旧 `PCP` 分支仅存在于历史 `db701c1f` 等早期镜像（GLM 双机本身也未开启）。

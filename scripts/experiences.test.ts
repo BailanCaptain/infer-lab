@@ -34,6 +34,7 @@ it("站内演示保留母版计算与几何，适配入口、布局、字体并�
     "glm-flow/master/segments-rest.js",
     "glm-flow/master/truth-spec.js",
     "glm-flow/master/truth-view.js",
+    "qwen-flow/master/index.html",
     "whole/index.html",
     "whole/viewer.js",
   ]);

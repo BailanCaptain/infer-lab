@@ -219,9 +219,9 @@
     },
     {
       "path": "glm-flow/master/chapter.html",
-      "bytes": 26315,
+      "bytes": 26523,
       "sourceSha256": "ee4c1454f71a7f2ec06e82687295dc2a51766780ae7c9bd49dc7f2baa5b2e5b5",
-      "sha256": "286cedc033c6c0c34a2fd6fbfcd92aacf7bfde70ad1eaa9677afa1c7d8b2e9fe"
+      "sha256": "892d9693b878a3cf5861c49823dfe8c63b5bce8db4a4e976cf2c3f1bb13c08a6"
     },
     {
       "path": "glm-flow/master/demo-data.js",
@@ -387,9 +387,9 @@
     },
     {
       "path": "qwen-flow/master/index.html",
-      "bytes": 24435,
+      "bytes": 24570,
       "sourceSha256": "115a9b608c0d38566f357dbe9392377680cba580e4d8d921d101f59eed641d65",
-      "sha256": "115a9b608c0d38566f357dbe9392377680cba580e4d8d921d101f59eed641d65"
+      "sha256": "c8520b171f00d2f443af2e1c87cbc4a8b8cbf0ef34c214533fe10114fcc5b770"
     },
     {
       "path": "qwen-flow/master/qwen-arch.js",
@@ -1785,9 +1785,9 @@
     },
     {
       "path": "whole/viewer.js",
-      "bytes": 117918,
+      "bytes": 121012,
       "sourceSha256": "0d42479a8c5585f7cc2b9032bd7305257f053e6ac70e293f77216a4c8e758fff",
-      "sha256": "e8be78b4dd393be14e278305f01d4f53fa29bda4c50c646d7457f834ee89f0d3"
+      "sha256": "651fe719f175f731084b054c9d6fe12d7ab79598d79ed5e637669c039150990d"
     }
   ]
 }

@@ -1,29 +1,86 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 490" width="880" height="490" role="img" aria-label="类替换先决定执行方法；进入 IR 的操作再按平台与参数选择实现。固定 GLM 的正常 RMSNorm 方法走左路。">
-  <title>类替换先决定执行方法；进入 IR 的操作再按平台与参数选择实现。固定 GLM 的正常 RMSNorm 方法走左路。</title>
-  <defs><marker id="ops-ir-selection-ah-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--color-ink, #17211f)"/></marker></defs>
-  <path d="M320 80 L320 105 L200 105 L200 135" fill="none" stroke="var(--color-ink, #17211f)" stroke-width="1.4" marker-end="url(#ops-ir-selection-ah-ink)"/>
-  <path d="M560 80 L560 105 L665 105 L665 135" fill="none" stroke="var(--color-ink, #17211f)" stroke-width="1.4" marker-end="url(#ops-ir-selection-ah-ink)"/>
-  <path d="M200 205 L200 365" fill="none" stroke="var(--color-ink, #17211f)" stroke-width="1.4" marker-end="url(#ops-ir-selection-ah-ink)"/>
-  <path d="M665 205 L665 250" fill="none" stroke="var(--color-ink, #17211f)" stroke-width="1.4" marker-end="url(#ops-ir-selection-ah-ink)"/>
-  <path d="M665 320 L665 365" fill="none" stroke="var(--color-ink, #17211f)" stroke-width="1.4" marker-end="url(#ops-ir-selection-ah-ink)"/>
-  <path d="M490 400 L365 400" fill="none" stroke="var(--color-ink, #17211f)" stroke-width="1.4" marker-end="url(#ops-ir-selection-ah-ink)"/>
-  <rect x="245" y="25" width="390" height="55" rx="8" fill="var(--color-control-soft, #f1efe8)" stroke="var(--color-control, #66716d)" stroke-width="1.4"/>
-  <text x="440" y="48.5" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="14" font-weight="700" fill="var(--color-ink, #17211f)" text-anchor="middle">模型调用归一化模块</text>
-  <text x="440" y="67.5" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13" font-weight="400" fill="var(--color-ink-muted, #66716d)" text-anchor="middle">先确认实际执行的方法</text>
-  <rect x="35" y="135" width="330" height="70" rx="8" fill="var(--color-weight-soft, #fff4cf)" stroke="var(--color-weight, #c78300)" stroke-width="1.4"/>
-  <text x="200" y="166" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="14" font-weight="700" fill="var(--color-ink, #17211f)" text-anchor="middle">昇腾方法直接调用 NPU 算子</text>
-  <text x="200" y="185" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13" font-weight="400" fill="#936300" text-anchor="middle">没有经过右侧的 IR 选择</text>
-  <rect x="490" y="135" width="350" height="70" rx="8" fill="var(--color-token-soft, #ddf4ef)" stroke="var(--color-token, #087f73)" stroke-width="1.4"/>
-  <text x="665" y="166" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="14" font-weight="700" fill="var(--color-ink, #17211f)" text-anchor="middle">方法进入 IR 归一化操作</text>
-  <text x="665" y="185" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13" font-weight="400" fill="#065f56" text-anchor="middle">保留输入输出的语义约定</text>
-  <rect x="490" y="250" width="350" height="70" rx="8" fill="var(--color-control-soft, #f1efe8)" stroke="var(--color-control, #66716d)" stroke-width="1.4"/>
-  <text x="665" y="281" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="14" font-weight="700" fill="var(--color-ink, #17211f)" text-anchor="middle">按顺序检查候选实现</text>
-  <text x="665" y="300" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13" font-weight="400" fill="var(--color-ink-muted, #66716d)" text-anchor="middle">先过滤平台，再检查实际参数</text>
-  <rect x="490" y="365" width="350" height="70" rx="8" fill="var(--color-token-soft, #ddf4ef)" stroke="var(--color-token, #087f73)" stroke-width="1.4"/>
-  <text x="665" y="396" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="14" font-weight="700" fill="var(--color-ink, #17211f)" text-anchor="middle">使用第一个适用的实现</text>
-  <text x="665" y="415" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13" font-weight="400" fill="#065f56" text-anchor="middle">编译时用形状类型，eager 用真实参数</text>
-  <rect x="35" y="365" width="330" height="70" rx="8" fill="var(--color-weight-soft, #fff4cf)" stroke="var(--color-weight, #c78300)" stroke-width="1.4"/>
-  <text x="200" y="396" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="14" font-weight="700" fill="var(--color-ink, #17211f)" text-anchor="middle">设备执行所选程序</text>
-  <text x="200" y="415" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13" font-weight="400" fill="#936300" text-anchor="middle">数值与耗时仍按实际执行验证</text>
-  <text x="440" y="470" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="14" font-weight="400" fill="var(--color-ink, #17211f)" text-anchor="middle">程序优化准备在启动期；请求到逐层前向时使用实际选定的路径</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 520" width="900" height="520" role="img" aria-label="RMSNorm 调用在 OOT 直调 npu_rms_norm 与进入 vLLM IR dispatch 优先级选路之间的分叉流程" font-family="var(--font-sans)">
+<title>类替换与 vLLM IR 优先级选路：左路 forward_oot 直调 NPU，右路 IR 按 supports_args 顺序匹配</title>
+<desc>顶部模型调用 RMSNorm 模块按构造期绑定的方法分两路：左路 AscendRMSNorm.forward_oot 直接调用 npu_rms_norm 绕过 IR；右路原生方法进入 vLLM IR，先按平台过滤候选，再由 dispatch 调用 supports_args 逐项匹配（FP16 命中专用 A，BF16 顺延通用实现），兼容编译期 fake_args 与 eager 真实张量。</desc>
+<defs>
+  <marker id="oir-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+    <path d="M1 1.5L8.5 5L1 8.5Z" fill="#c78300"/>
+  </marker>
+  <marker id="oir-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+    <path d="M1 1.5L8.5 5L1 8.5Z" fill="#087f73"/>
+  </marker>
+  <marker id="oir-indigo" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+    <path d="M1 1.5L8.5 5L1 8.5Z" fill="#4c65b6"/>
+  </marker>
+</defs>
+
+<text x="18" y="30" font-size="16" font-weight="700" fill="#17211f">类替换 vs IR 优先级：先确认走哪条方法入口，再看 IR 候选顺序</text>
+
+<!-- Top Entry Gate -->
+<rect x="210" y="44" width="480" height="64" rx="9" fill="#fbfaf6" stroke="#4c65b6" stroke-width="1.4"/>
+<text x="450" y="69" text-anchor="middle" font-size="14" font-weight="700" fill="#3a4f93">模型调用归一化模块（如 RMSNorm）</text>
+<text x="450" y="91" text-anchor="middle" font-size="12" fill="#66716d">构造期已由 OOT 替换表（AscendRMSNorm）与 custom_ops 开关绑定前向方法</text>
+
+<!-- Branch Arrows from Entry -->
+<path d="M330 108v18H184v16" fill="none" stroke="#c78300" stroke-width="1.8" marker-end="url(#oir-amber)"/>
+<path d="M570 108v18h96v16" fill="none" stroke="#087f73" stroke-width="1.8" marker-end="url(#oir-teal)"/>
+
+<!-- Left Column: Ascend OOT Direct Path -->
+<rect x="18" y="144" width="332" height="222" rx="10" fill="#fbfaf6" stroke="#c78300" stroke-width="1.4"/>
+<circle cx="40" cy="168" r="11" fill="#c78300"/>
+<text x="40" y="172.5" text-anchor="middle" font-size="12.5" font-weight="700" fill="#ffffff">L</text>
+<text x="58" y="173" font-size="13.5" font-weight="700" fill="#936300">左路：昇腾 OOT 方法直调（常态主路）</text>
+
+<rect x="34" y="188" width="300" height="82" rx="7" fill="#fff4cf" stroke="#c78300" stroke-width="1.3"/>
+<text x="184" y="212" text-anchor="middle" font-family="var(--font-mono)" font-size="12.5" font-weight="700" fill="#936300">forward_oot → npu_rms_norm</text>
+<text x="184" y="234" text-anchor="middle" font-size="12" fill="#17211f">直接下发 torch_npu / 融合算子</text>
+<text x="184" y="255" text-anchor="middle" font-size="12" font-weight="700" fill="#b54237">完全不经过右侧 vLLM IR 优先级</text>
+
+<rect x="34" y="284" width="300" height="66" rx="7" fill="#ffffff" stroke="#d8d8cf" stroke-width="1.2"/>
+<text x="184" y="309" text-anchor="middle" font-size="12" font-weight="700" fill="#17211f">排障先查实例类与绑定方法</text>
+<text x="184" y="331" text-anchor="middle" font-size="12" fill="#66716d">走左路时改 IR 优先级列表不会生效</text>
+
+<!-- Right Column: vLLM IR Priority & Dispatch -->
+<rect x="370" y="144" width="512" height="304" rx="10" fill="#fbfaf6" stroke="#087f73" stroke-width="1.4"/>
+<circle cx="392" cy="168" r="11" fill="#087f73"/>
+<text x="392" y="172.5" text-anchor="middle" font-size="12.5" font-weight="700" fill="#ffffff">R</text>
+<text x="410" y="173" font-size="13.5" font-weight="700" fill="#065f56">右路：进入 vLLM IR 操作（优先级定顺序，参数定谁入选）</text>
+
+<!-- IR Stage 1: Enter IR Op (config-time platform filter note) -->
+<rect x="386" y="188" width="480" height="54" rx="7" fill="#ddf4ef" stroke="#087f73" stroke-width="1.2"/>
+<text x="626" y="211" text-anchor="middle" font-size="12.5" font-weight="700" fill="#065f56">① 方法进入 IR 语义操作（如 rms_norm）</text>
+<text x="626" y="231" text-anchor="middle" font-size="12" fill="#17211f">保留输入输出约定（候选优先级列表在配置阶段已先过滤掉本平台不可用项）</text>
+
+<line x1="626" y1="242" x2="626" y2="256" stroke="#087f73" stroke-width="1.6" marker-end="url(#oir-teal)"/>
+
+<!-- IR Stage 2: Compile fake_args vs Eager real args feed dispatch -->
+<rect x="386" y="258" width="480" height="62" rx="7" fill="#e8edff" stroke="#4c65b6" stroke-width="1.2"/>
+<text x="626" y="282" text-anchor="middle" font-family="var(--font-mono)" font-size="12" font-weight="700" fill="#3a4f93">② 编译期 lowering_pass(fake_args) vs Eager(真实参数)</text>
+<text x="626" y="304" text-anchor="middle" font-size="12" fill="#17211f">两条路径分别提供假张量或真实张量，共同送入下游 op.dispatch(...)</text>
+
+<line x1="626" y1="320" x2="626" y2="334" stroke="#087f73" stroke-width="1.6" marker-end="url(#oir-teal)"/>
+
+<!-- IR Stage 3: dispatch + supports_args -->
+<rect x="386" y="336" width="480" height="98" rx="7" fill="#ffffff" stroke="#087f73" stroke-width="1.3"/>
+<text x="626" y="358" text-anchor="middle" font-family="var(--font-mono)" font-size="12.5" font-weight="700" fill="#065f56">③ op.dispatch(...) 顺序查 supports_args 选第一个适用项</text>
+
+<rect x="400" y="368" width="220" height="54" rx="6" fill="#ddf4ef" stroke="#087f73" stroke-width="1.2"/>
+<text x="510" y="389" text-anchor="middle" font-size="12" font-weight="700" fill="#065f56">顺位 1：专用实现 A（仅 FP16）</text>
+<text x="510" y="410" text-anchor="middle" font-size="12" fill="#17211f">FP16 → 命中！｜ BF16 → 跳过</text>
+
+<rect x="632" y="368" width="220" height="54" rx="6" fill="#e8edff" stroke="#4c65b6" stroke-width="1.2"/>
+<text x="742" y="389" text-anchor="middle" font-size="12" font-weight="700" fill="#3a4f93">顺位 2：通用实现（兜底）</text>
+<text x="742" y="410" text-anchor="middle" font-size="12" fill="#3a4f93">BF16 输入顺延落入此实现</text>
+
+<!-- Converged Device Execution Box -->
+<rect x="18" y="382" width="332" height="66" rx="9" fill="#fff4cf" stroke="#c78300" stroke-width="1.4"/>
+<text x="184" y="408" text-anchor="middle" font-size="13.5" font-weight="700" fill="#936300">设备执行所选 Kernel 程序</text>
+<text x="184" y="430" text-anchor="middle" font-size="12" fill="#17211f">真实耗时与数值容差由设备实测验证</text>
+
+<line x1="184" y1="366" x2="184" y2="380" stroke="#c78300" stroke-width="1.8" marker-end="url(#oir-amber)"/>
+<line x1="386" y1="415" x2="352" y2="415" stroke="#087f73" stroke-width="1.8" marker-end="url(#oir-teal)"/>
+
+<!-- Bottom Invariant Strip -->
+<rect x="18" y="462" width="864" height="44" rx="7" fill="#ece9df" stroke="#d8d8cf" stroke-width="1.2"/>
+<text x="450" y="481" text-anchor="middle" font-size="12" font-weight="700" fill="#17211f">启动期完成替换与编译选路准备，前向期直接走已选定路径；禁用 CustomOp 仍可能进入编译选择器，不等于必然 Eager</text>
+<text x="450" y="498" text-anchor="middle" font-size="12" fill="#66716d">注：maybe_inplace 仅表示调用方交出输入缓冲所有权，只有被选实现自身支持原地写时才会省去拷贝</text>
 </svg>

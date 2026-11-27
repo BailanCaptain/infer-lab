@@ -297,9 +297,7 @@ export function extractVisibleDevicesFromLog(input: string): number[] | null {
 }
 
 const DAY_MS = 86_400_000;
-const LATE_NIGHT_MIN_MS = 18 * 3_600_000;
-const EARLY_MORNING_MAX_MS = 6 * 3_600_000;
-const MAX_JITTER_BACKSTEP_MS = 3_600_000;
+const HALF_DAY_MS = 12 * 3_600_000;
 
 function normalizeTimeOnlyRollovers(extracted: ExtractedTimestamp[]): void {
   const timeOnlyIndices: number[] = [];
@@ -310,55 +308,20 @@ function normalizeTimeOnlyRollovers(extracted: ExtractedTimestamp[]): void {
   }
   if (timeOnlyIndices.length < 2) return;
 
-  // 1) Chronological stream rollover (23:xx -> 00:xx across one or more midnights)
+  // Midnight rollover ONLY increments dayOffset when time wraps backward > 12h (e.g. 23:59:58 -> 00:00:02).
+  // Forward jumps (e.g. 05:00:00 -> 18:00:00) and small backward inter-rank skew (<= 12h) keep the same dayOffset.
   let dayOffset = 0;
-  let monotonicWithRollover = true;
-  const offsets = new Array<number>(timeOnlyIndices.length).fill(0);
   let prevRaw = extracted[timeOnlyIndices[0]!]!.timestampMs!;
   for (let k = 1; k < timeOnlyIndices.length; k += 1) {
-    const curRaw = extracted[timeOnlyIndices[k]!]!.timestampMs!;
-    if (curRaw + MAX_JITTER_BACKSTEP_MS >= prevRaw) {
-      offsets[k] = dayOffset;
-      prevRaw = curRaw;
-    } else if (prevRaw >= LATE_NIGHT_MIN_MS && curRaw < EARLY_MORNING_MAX_MS) {
+    const entry = extracted[timeOnlyIndices[k]!]!;
+    const curRaw = entry.timestampMs!;
+    if (prevRaw - curRaw > HALF_DAY_MS) {
       dayOffset += DAY_MS;
-      offsets[k] = dayOffset;
-      prevRaw = curRaw;
-    } else {
-      monotonicWithRollover = false;
-      break;
     }
-  }
-  if (monotonicWithRollover && dayOffset > 0) {
-    for (let k = 0; k < timeOnlyIndices.length; k += 1) {
-      if (offsets[k]! > 0) {
-        const entry = extracted[timeOnlyIndices[k]!]!;
-        entry.timestampMs = entry.timestampMs! + offsets[k]!;
-      }
+    if (dayOffset > 0) {
+      entry.timestampMs = curRaw + dayOffset;
     }
-    return;
-  }
-
-  // 2) Out-of-order concatenated per-rank blocks straddling midnight (all within [18:00,24:00) U [00:00,06:00))
-  let hasLateNight = false;
-  let hasEarlyMorning = false;
-  let allNearMidnight = true;
-  for (const idx of timeOnlyIndices) {
-    const ms = extracted[idx]!.timestampMs!;
-    if (ms >= LATE_NIGHT_MIN_MS) hasLateNight = true;
-    else if (ms < EARLY_MORNING_MAX_MS) hasEarlyMorning = true;
-    else {
-      allNearMidnight = false;
-      break;
-    }
-  }
-  if (allNearMidnight && hasLateNight && hasEarlyMorning) {
-    for (const idx of timeOnlyIndices) {
-      const entry = extracted[idx]!;
-      if (entry.timestampMs! < EARLY_MORNING_MAX_MS) {
-        entry.timestampMs = entry.timestampMs! + DAY_MS;
-      }
-    }
+    prevRaw = curRaw;
   }
 }
 

@@ -802,5 +802,32 @@ describe("upgradeRadar deterministic version migration shockwave engine", () => 
     expect(
       parseVllmServeCommand(dockerNzRep.recommendedSingleCommand!, { version: "v0.30.0" }).parseDiagnostics,
     ).toEqual([]);
+
+    // R2 signoff: Container image literally named `env` (with or without `--`) is never stripped as an `env` command wrapper
+    const dockerEnvImageRep = analyzeSingleUpgradeRadar(
+      `docker run -e VLLM_ASCEND_ENABLE_NZ=0 env vllm serve Qwen/Qwen3-8B -tp 4`,
+      { fromVersion: "v0.23.0", toVersion: "v0.30.0" },
+    );
+    expect(dockerEnvImageRep.recommendedSingleCommand).toBeDefined();
+    expect(dockerEnvImageRep.recommendedSingleCommand!.startsWith("docker run env vllm serve ")).toBe(true);
+    const parsedDockerEnvImg = parseVllmServeCommand(dockerEnvImageRep.recommendedSingleCommand!, {
+      version: "v0.30.0",
+    });
+    expect(parsedDockerEnvImg.model).toBe("Qwen/Qwen3-8B");
+    expect(parsedDockerEnvImg.couplingInput.tpSize).toBe(4);
+    expect(parsedDockerEnvImg.parseDiagnostics).toEqual([]);
+    expect(
+      analyzeSingleUpgradeRadar(dockerEnvImageRep.recommendedSingleCommand!, {
+        fromVersion: "v0.23.0",
+        toVersion: "v0.30.0",
+      }).items,
+    ).toEqual([]);
+
+    // Image named `env` PLUS inner `env VLLM_ASCEND_ENABLE_NZ=0` strips only the inner `env`, preserving image `env`
+    const dockerDualEnvRep = analyzeSingleUpgradeRadar(
+      `docker run env env VLLM_ASCEND_ENABLE_NZ=0 vllm serve Qwen/Qwen3-8B -tp 4`,
+      { fromVersion: "v0.23.0", toVersion: "v0.30.0" },
+    );
+    expect(dockerDualEnvRep.recommendedSingleCommand!.startsWith("docker run env vllm serve ")).toBe(true);
   });
 });

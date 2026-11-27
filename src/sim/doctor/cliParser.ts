@@ -2416,7 +2416,9 @@ function findServeTokens(
       while (dIdx < rest.length) {
         const dw = rest[dIdx] ?? "";
         if (dw === "--") {
+          // `--` terminates Docker CLI options; the immediately following token is IMAGE / CONTAINER
           dIdx += 1;
+          if (dIdx < rest.length) dIdx += 1;
           break;
         }
         if (dw === "-e" || dw === "--env") {

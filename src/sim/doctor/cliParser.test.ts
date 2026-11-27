@@ -82,6 +82,18 @@ describe("cliParser Docker & nested shell isolation (Red-Team B2 P2-10, P2-11, P
     expect(entrypointEq.couplingInput.tpSize).toBe(4);
     expect(entrypointEq.parseDiagnostics).toEqual([]);
 
+    const entrypointDoubleDash = parseVllmServeCommand(
+      `docker run --entrypoint vllm -- ascend serve Qwen/Qwen3-8B -tp 4`,
+    );
+    expect(entrypointDoubleDash.model).toBe("Qwen/Qwen3-8B");
+    expect(entrypointDoubleDash.couplingInput.tpSize).toBe(4);
+    expect(entrypointDoubleDash.parseDiagnostics).toEqual([]);
+
+    const doubleDashImage = parseVllmServeCommand(`docker run -- ascend vllm serve Qwen/Qwen3-8B -tp 4`);
+    expect(doubleDashImage.model).toBe("Qwen/Qwen3-8B");
+    expect(doubleDashImage.couplingInput.tpSize).toBe(4);
+    expect(doubleDashImage.parseDiagnostics).toEqual([]);
+
     // Unresolvable docker run wrapper emits a clear error diagnostic instead of silent zero-error pass
     for (const badDocker of [
       `docker run ascend /workspace/start_custom.sh`,

@@ -1968,64 +1968,77 @@ function buildRecommendedCommand(
     const out: string[] = tokens.slice(0, dockerIdx + 2).map((t) => t.raw);
     let i = dockerIdx + 2;
     let inDockerFlags = true;
+    let imageSeen = false;
+    let imageOutIdx = -1;
+    let strippedInnerEnvAssign = false;
     while (i < tokens.length) {
       const cur = tokens[i]!;
       const v = cur.value;
-      if (inDockerFlags) {
-        if (v === "--") {
-          out.push(cur.raw);
-          inDockerFlags = false;
-          i += 1;
-          continue;
-        }
-        if ((v === "-e" || v === "--env") && i + 1 < tokens.length) {
-          const spec = tokens[i + 1]!.value;
-          const ident = extractEnvIdent(spec);
-          if (ident && shouldDropEnvKey(ident)) {
-            i += 2;
-            continue;
-          }
-          out.push(cur.raw, tokens[i + 1]!.raw);
-          i += 2;
-          continue;
-        }
-        if (v.startsWith("--env=") || (v.startsWith("-e") && v.length > 2 && !v.startsWith("--"))) {
-          const spec = v.startsWith("--env=") ? v.slice(6) : v[2] === "=" ? v.slice(3) : v.slice(2);
-          const ident = extractEnvIdent(spec);
-          if (ident && shouldDropEnvKey(ident)) {
+      if (!imageSeen) {
+        if (inDockerFlags) {
+          if (v === "--") {
+            out.push(cur.raw);
+            inDockerFlags = false;
             i += 1;
             continue;
           }
-          out.push(cur.raw);
-          i += 1;
-          continue;
+          if ((v === "-e" || v === "--env") && i + 1 < tokens.length) {
+            const spec = tokens[i + 1]!.value;
+            const ident = extractEnvIdent(spec);
+            if (ident && shouldDropEnvKey(ident)) {
+              i += 2;
+              continue;
+            }
+            out.push(cur.raw, tokens[i + 1]!.raw);
+            i += 2;
+            continue;
+          }
+          if (v.startsWith("--env=") || (v.startsWith("-e") && v.length > 2 && !v.startsWith("--"))) {
+            const spec = v.startsWith("--env=") ? v.slice(6) : v[2] === "=" ? v.slice(3) : v.slice(2);
+            const ident = extractEnvIdent(spec);
+            if (ident && shouldDropEnvKey(ident)) {
+              i += 1;
+              continue;
+            }
+            out.push(cur.raw);
+            i += 1;
+            continue;
+          }
+          if (dockerValFlags.has(v) && i + 1 < tokens.length) {
+            out.push(cur.raw, tokens[i + 1]!.raw);
+            i += 2;
+            continue;
+          }
+          if (v.startsWith("-")) {
+            out.push(cur.raw);
+            i += 1;
+            continue;
+          }
         }
-        if (dockerValFlags.has(v) && i + 1 < tokens.length) {
-          out.push(cur.raw, tokens[i + 1]!.raw);
-          i += 2;
-          continue;
-        }
-        if (v.startsWith("-")) {
-          out.push(cur.raw);
-          i += 1;
-          continue;
-        }
-        // Image or container positional operand ends Docker flags
+        // First positional operand (or token immediately after `--`) is ALWAYS IMAGE / CONTAINER
         out.push(cur.raw);
+        imageOutIdx = out.length - 1;
+        imageSeen = true;
         inDockerFlags = false;
         i += 1;
         continue;
       }
-      // After image/container: also strip retired `KEY=VAL` inside an inner `env` wrapper if present
+      // After image/container: strip retired `KEY=VAL` inside an inner `env` wrapper if present
       const em = /^([A-Za-z_][A-Za-z0-9_]*)=/.exec(v);
       if (em?.[1] && shouldDropEnvKey(em[1])) {
+        strippedInnerEnvAssign = true;
         i += 1;
         continue;
       }
       out.push(cur.raw);
       i += 1;
     }
-    if (out.length > 0 && out[out.length - 1] === "env") {
+    if (
+      strippedInnerEnvAssign &&
+      imageSeen &&
+      out.length - 1 > imageOutIdx &&
+      out[out.length - 1] === "env"
+    ) {
       out.pop();
     }
     return out;

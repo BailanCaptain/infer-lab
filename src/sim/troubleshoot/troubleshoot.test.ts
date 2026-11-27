@@ -596,35 +596,60 @@ describe("Panel B — Perfetto-lite Schematic Relative-Timeline Sandbox", () => 
     );
     expect(zmqReport.findings.map((f) => f.ruleId)).toContain("zmq-port-conflict");
 
-    // P2-13: Date-free HH:MM:SS midnight rollover (23:59:58 -> 00:00:02) matches consecutive ISO date order
+    // P2-13 & R2 signoff: Midnight rollover (23:59:58 -> 00:00:02) advances day, while >12h forward jump (05:00 -> 18:00) stays same-day
     const midnightTimeOnly = analyzeTroubleshootInput(
       [
-        "23:59:58 [Rank 3] RuntimeError: NPU out of memory during model load",
-        "00:00:02 [Rank 1] RuntimeError: NPU out of memory during model load",
+        "23:59:58 [Rank 2] RuntimeError: NPU out of memory during model load",
+        "00:00:02 [Rank 0] RuntimeError: NPU out of memory during model load",
       ].join("\n"),
     );
     const midnightIsoDates = analyzeTroubleshootInput(
       [
-        "2026-04-12 23:59:58 [Rank 3] RuntimeError: NPU out of memory during model load",
-        "2026-04-13 00:00:02 [Rank 1] RuntimeError: NPU out of memory during model load",
+        "2026-04-12 23:59:58 [Rank 2] RuntimeError: NPU out of memory during model load",
+        "2026-04-13 00:00:02 [Rank 0] RuntimeError: NPU out of memory during model load",
       ].join("\n"),
     );
-    expect(midnightTimeOnly.firstFaultVerdict.rank).toBe(3);
+    expect(midnightTimeOnly.firstFaultVerdict.rank).toBe(2);
     expect(midnightTimeOnly.firstFaultVerdict.rank).toBe(midnightIsoDates.firstFaultVerdict.rank);
     expect(midnightTimeOnly.firstFaultVerdict.confidence).toBe("high");
 
-    // P2-13: Out-of-order per-rank paste across midnight still identifies 23:59:58 Rank 3 before 00:00:02 Rank 1 EI0006
-    const midnightConcatBlocks = analyzeTroubleshootInput(
+    const forwardJumpSameDay = analyzeTroubleshootInput(
       [
-        "00:00:02 [Rank 1] ERROR EI0006 Notify wait execute timeout during AllReduce",
+        "05:00:00 [Rank 3] RuntimeError: NPU out of memory during model load",
+        "18:00:00 [Rank 1] RuntimeError: NPU out of memory during model load",
+      ].join("\n"),
+    );
+    const forwardJumpIsoDates = analyzeTroubleshootInput(
+      [
+        "2026-04-12 05:00:00 [Rank 3] RuntimeError: NPU out of memory during model load",
+        "2026-04-12 18:00:00 [Rank 1] RuntimeError: NPU out of memory during model load",
+      ].join("\n"),
+    );
+    expect(forwardJumpSameDay.firstFaultVerdict.rank).toBe(3);
+    expect(forwardJumpSameDay.firstFaultVerdict.rank).toBe(forwardJumpIsoDates.firstFaultVerdict.rank);
+    expect(forwardJumpSameDay.firstFaultVerdict.confidence).toBe("high");
+
+    const midnightTracebackCascade = analyzeTroubleshootInput(
+      [
         "23:59:58 [Rank 3] Traceback (most recent call last):",
         '  File "worker.py", line 510, in load_model',
         "RuntimeError: NPU out of memory during model load",
+        "00:00:02 [Rank 1] ERROR EI0006 Notify wait execute timeout during AllReduce",
       ].join("\n"),
     );
-    expect(midnightConcatBlocks.firstFaultVerdict.rank).toBe(3);
-    expect(midnightConcatBlocks.firstFaultVerdict.cascadeRanks).toEqual([1]);
-    expect(midnightConcatBlocks.firstFaultVerdict.cascadeCausalState).toBe("confirmed-after");
+    expect(midnightTracebackCascade.firstFaultVerdict.rank).toBe(3);
+    expect(midnightTracebackCascade.firstFaultVerdict.cascadeRanks).toEqual([1]);
+    expect(midnightTracebackCascade.firstFaultVerdict.cascadeCausalState).toBe("confirmed-after");
+
+    const smallInterRankSkew = analyzeTroubleshootInput(
+      [
+        "12:00:05 [Rank 1] ERROR EI0006 Notify wait execute timeout during AllReduce",
+        "12:00:01 [Rank 3] RuntimeError: NPU out of memory during model load",
+      ].join("\n"),
+    );
+    expect(smallInterRankSkew.firstFaultVerdict.rank).toBe(3);
+    expect(smallInterRankSkew.firstFaultVerdict.cascadeRanks).toEqual([1]);
+    expect(smallInterRankSkew.firstFaultVerdict.cascadeCausalState).toBe("confirmed-after");
 
     // P3-4: Prometheus metric lines with `}` and escaped `\"` inside quoted label values
     const braceInLabelMetrics = analyzeTroubleshootInput(

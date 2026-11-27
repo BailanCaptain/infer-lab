@@ -44,6 +44,7 @@ import {
   buildHardwareDeployHref,
   type DeployOverlayModelKey,
   type DeployOverlayOomStatus,
+  MAX_DEPLOY_OVERLAY_RANKS,
 } from "../model/hardwareDeployOverlay";
 import { useOptionalWikiAssistant } from "../wiki/assistant-context";
 import { ToolDeepLinkById, ToolDeepLinkChip } from "./ToolDeepLinkChip";
@@ -226,6 +227,18 @@ function resolveSafeDeepLink(
       badgeText: LEGACY_BASELINE_BADGE_TEXT,
     };
   }
+}
+
+function matchWave4ByToken(token?: string): Wave4DemoPreset | undefined {
+  if (!token) return undefined;
+  const norm = token.trim().toLowerCase();
+  const alnum = norm.replace(/[^a-z0-9]/g, "");
+  return WAVE4_DEMO_PRESETS.find(
+    (d) =>
+      d.id.toLowerCase() === norm ||
+      d.id.toLowerCase().replace(/[^a-z0-9]/g, "") === alnum ||
+      d.shortLabel.toLowerCase().replace(/[^a-z0-9]/g, "") === alnum,
+  );
 }
 
 function matchInitialPresetId(initialModel?: string): string {
@@ -1683,6 +1696,8 @@ export function selectContextualPrincipleWikiIds(plan: DeployPlanReport): string
 
 const DEMO_HUMAN_LABELS: Readonly<Record<Wave4DemoPreset["id"], string>> = {
   "deepseek-v3-mla": "DeepSeek-V3（MLA 潜向量）",
+  "deepseek-v4-1-flash": "DeepSeek-V4.1-Flash（CED+CSA2+Engram）",
+  "glm-5-3-flash": "GLM-5.3-Flash（KDA+DSA 混合）",
   "hybrid-kda-gqa": "Kimi-Linear（KDA+GQA 混合）",
   "csa2-sparse-mla": "DeepSeek-V4（CSA2 稀疏索引）",
   "engram-conditional": "Qwen3-Engram（条件记忆）",
@@ -1811,7 +1826,7 @@ function FourQuestionsGrid({
 }: {
   plan: DeployPlanReport;
   canonicalRecommendation: CanonicalRecommendedPlan | null;
-  hardware3dHref: string;
+  hardware3dHref: string | null;
   onHandoffToDoctor?: (() => void) | undefined;
 }) {
   const [copied, setCopied] = useState(false);
@@ -1901,14 +1916,26 @@ function FourQuestionsGrid({
                 送去配置体检 →
               </button>
             )}
-            <a
-              href={hardware3dHref}
-              className={currentPlanValid ? "wt-assistant-btn" : "wt-3d-overflow-link"}
-              data-testid="calc-open-3d-hardware"
-              style={{ textDecoration: "none", display: "inline-flex", alignItems: "center" }}
-            >
-              {hwLinkLabel}
-            </a>
+            {hardware3dHref ? (
+              <a
+                href={hardware3dHref}
+                className={currentPlanValid ? "wt-assistant-btn" : "wt-3d-overflow-link"}
+                data-testid="calc-open-3d-hardware"
+                style={{ textDecoration: "none", display: "inline-flex", alignItems: "center" }}
+              >
+                {hwLinkLabel}
+              </a>
+            ) : (
+              <span
+                className="wt-stat-pill is-warn"
+                data-testid="calc-open-3d-hardware-cap-notice"
+                aria-disabled="true"
+                title={`3D 整机透视最多支持 ${MAX_DEPLOY_OVERLAY_RANKS.toLocaleString()} Ranks`}
+              >
+                3D 透视上限 {MAX_DEPLOY_OVERLAY_RANKS.toLocaleString()} Ranks（当前{" "}
+                {q2Capacity.currentTotalCards.toLocaleString()} Ranks，请调低并行度）
+              </span>
+            )}
           </div>
         </div>
         <p style={{ margin: 0, fontSize: 13.5, color: "var(--color-ink)" }}>{activeRationale}</p>
@@ -2207,12 +2234,13 @@ function SevenStageSection({ plan }: { plan: DeployPlanReport }) {
       >
         <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: 8 }}>
           <strong style={{ color: "var(--color-comm)", fontSize: 14.5 }}>
-            Stage 5 · HCCL 通信域具象化清单 &amp; Workspace/HCCL 不重扣守恒
+            Stage 5 · HCCL 通信域配置 / 条件复用与不重扣守恒
           </strong>
           <span style={{ fontFamily: "var(--font-mono)", fontSize: 13.5, fontWeight: 700 }}>
-            独立具象化 {plan.hcclEstimate.uniqueMaterializedGroups.length} 组 · 合计{" "}
-            {plan.hcclEstimate.totalMaterializedMiB} MiB（按 reuse_domain 去重省下{" "}
-            {plan.hcclEstimate.deduplicatedGroupCount} 组）
+            逐组配置和 {plan.hcclEstimate.totalConfiguredMiB.toLocaleString()} MiB（
+            {plan.hcclEstimate.configuredGroupCount} 组） · 条件复用下界{" "}
+            {plan.hcclEstimate.conditionalReuseLowerBoundMiB} MiB（
+            {plan.hcclEstimate.uniqueMaterializedGroups.length} 域）
           </span>
         </div>
         <div
@@ -2275,7 +2303,7 @@ function ReconcileLogSection({
 }: {
   plan: DeployPlanReport;
   deployAnalysis?: DeployChatAnalysisPayload | undefined;
-  hardware3dHref: string;
+  hardware3dHref: string | null;
   logText: string;
   onLogTextChange: (next: string) => void;
   activeTemplateId: string | null;
@@ -2393,14 +2421,25 @@ function ReconcileLogSection({
               送入问答助手分析偏差
             </button>
           )}
-          <a
-            href={hardware3dHref}
-            className={isCurrentDeployPlanValid(plan) ? "wt-assistant-btn" : "wt-3d-overflow-link"}
-            data-testid="calc-open-3d-hardware"
-            style={{ textDecoration: "none", display: "inline-flex", alignItems: "center" }}
-          >
-            {formatHardware3dLinkLabel(plan)}
-          </a>
+          {hardware3dHref ? (
+            <a
+              href={hardware3dHref}
+              className={isCurrentDeployPlanValid(plan) ? "wt-assistant-btn" : "wt-3d-overflow-link"}
+              data-testid="calc-open-3d-hardware"
+              style={{ textDecoration: "none", display: "inline-flex", alignItems: "center" }}
+            >
+              {formatHardware3dLinkLabel(plan)}
+            </a>
+          ) : (
+            <span
+              className="wt-stat-pill is-warn"
+              data-testid="calc-open-3d-hardware-cap-notice"
+              aria-disabled="true"
+            >
+              3D 透视上限 {MAX_DEPLOY_OVERLAY_RANKS.toLocaleString()} Ranks（当前{" "}
+              {plan.fourQuestions.q2Capacity.currentTotalCards.toLocaleString()} Ranks）
+            </span>
+          )}
         </div>
       </div>
 
@@ -3019,14 +3058,18 @@ export function DeployCalculatorView({
         : undefined,
     [embedded, searchParams, isCalculatorRouteActive],
   );
+  const initialTrimmed = initialModel?.trim() ?? "";
   const initialWave4Demo = useMemo(
     () =>
-      !initialCustomModelParam && initialQuery.presetId
-        ? WAVE4_DEMO_PRESETS.find((d) => d.id === initialQuery.presetId)
+      !initialCustomModelParam
+        ? initialQuery.presetId
+          ? matchWave4ByToken(initialQuery.presetId)
+          : !initialTrimmed.startsWith("{")
+            ? matchWave4ByToken(initialTrimmed)
+            : undefined
         : undefined,
-    [initialCustomModelParam, initialQuery.presetId],
+    [initialCustomModelParam, initialQuery.presetId, initialTrimmed],
   );
-  const initialTrimmed = initialModel?.trim() ?? "";
   const startsWithJson =
     Boolean(initialCustomModelParam) || initialTrimmed.startsWith("{") || Boolean(initialWave4Demo);
   const defaultPreset =
@@ -3053,11 +3096,21 @@ export function DeployCalculatorView({
     prevInitialModelRef.current = initialModel;
     const nextTrimmed = initialModel?.trim() ?? "";
     const nextIsJson = nextTrimmed.startsWith("{");
-    setUseCustomJson(nextIsJson);
-    setCustomEditorOpen(nextIsJson);
+    const nextWave4 = !nextIsJson ? matchWave4ByToken(nextTrimmed) : undefined;
     if (nextIsJson) {
+      setUseCustomJson(true);
+      setCustomEditorOpen(true);
+      setActiveWave4DemoId(null);
       setCustomJsonText(nextTrimmed);
+    } else if (nextWave4) {
+      setUseCustomJson(true);
+      setCustomEditorOpen(false);
+      setActiveWave4DemoId(nextWave4.id);
+      setCustomJsonText(JSON.stringify(nextWave4.config, null, 2));
     } else {
+      setUseCustomJson(false);
+      setCustomEditorOpen(false);
+      setActiveWave4DemoId(null);
       setPresetId(matchInitialPresetId(initialModel));
     }
   }, [initialModel]);
@@ -3586,8 +3639,11 @@ export function DeployCalculatorView({
     });
   };
 
-  const hardware3dHref = useMemo(() => {
+  const hardware3dHref = useMemo((): string | null => {
     if (!plan) return "#/hardware?vendor=ascend&level=2";
+    if (plan.fourQuestions.q2Capacity.currentTotalCards > MAX_DEPLOY_OVERLAY_RANKS) {
+      return null;
+    }
     let modelKey: DeployOverlayModelKey;
     if (!useCustomJson) {
       modelKey = (
@@ -3601,6 +3657,8 @@ export function DeployCalculatorView({
       ) as DeployOverlayModelKey;
     } else if (
       activeWave4DemoId === "deepseek-v3-mla" ||
+      activeWave4DemoId === "deepseek-v4-1-flash" ||
+      activeWave4DemoId === "glm-5-3-flash" ||
       activeWave4DemoId === "hybrid-kda-gqa" ||
       activeWave4DemoId === "csa2-sparse-mla" ||
       activeWave4DemoId === "engram-conditional"
@@ -3973,14 +4031,25 @@ export function DeployCalculatorView({
           {mode === "minimal" && <MinimalRooflineBody plan={plan} />}
           {mode !== "full" && (
             <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 4 }}>
-              <a
-                href={hardware3dHref}
-                className={isCurrentDeployPlanValid(plan) ? "wt-assistant-btn" : "wt-3d-overflow-link"}
-                data-testid="calc-open-3d-hardware"
-                style={{ textDecoration: "none", display: "inline-flex", alignItems: "center" }}
-              >
-                {formatHardware3dLinkLabel(plan)}
-              </a>
+              {hardware3dHref ? (
+                <a
+                  href={hardware3dHref}
+                  className={isCurrentDeployPlanValid(plan) ? "wt-assistant-btn" : "wt-3d-overflow-link"}
+                  data-testid="calc-open-3d-hardware"
+                  style={{ textDecoration: "none", display: "inline-flex", alignItems: "center" }}
+                >
+                  {formatHardware3dLinkLabel(plan)}
+                </a>
+              ) : (
+                <span
+                  className="wt-stat-pill is-warn"
+                  data-testid="calc-open-3d-hardware-cap-notice"
+                  aria-disabled="true"
+                >
+                  3D 透视上限 {MAX_DEPLOY_OVERLAY_RANKS.toLocaleString()} Ranks（当前{" "}
+                  {plan.fourQuestions.q2Capacity.currentTotalCards.toLocaleString()} Ranks）
+                </span>
+              )}
             </div>
           )}
 

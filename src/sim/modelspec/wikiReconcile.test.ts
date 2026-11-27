@@ -333,16 +333,26 @@ describe("Wiki-to-Calculator Automated Parity (v0.30.0 Core Concept Pages)", () 
       2,
     );
 
-    const stage5Row = findRow(memPage.tableRows, "5. 非 Torch 增量");
+    const stage5Row = findRow(memPage.tableRows, "non_torch_increase");
     const hccl8BMatch = /world\((\d+)M\)\s*\+\s*dp\((\d+)M\)/.exec(stage5Row[1]!);
     expect(hccl8BMatch, `Expected world(<n>M) + dp(<m>M) in "${stage5Row[1]}"`).not.toBeNull();
     const worldMiB = Number.parseInt(hccl8BMatch![1]!, 10);
     const dpMiB = Number.parseInt(hccl8BMatch![2]!, 10);
     expect([worldMiB, dpMiB]).toEqual([200, 50]);
-    expect(worldMiB + dpMiB).toBe(plan8B.hcclEstimate.totalMaterializedMiB);
-    expect(extractMetricFloat(stage5Row[2]!, /(\d+)\s*MiB/)).toBe(
-      plan30BTp4.hcclEstimate.totalMaterializedMiB,
-    );
+    expect(worldMiB + dpMiB).toBe(plan8B.hcclEstimate.conditionalReuseLowerBoundMiB);
+
+    const parseThousandsInt = (cell: string, re: RegExp): number => {
+      const m = re.exec(cell);
+      expect(m, `Expected ${re} in "${cell}"`).not.toBeNull();
+      return Number.parseInt(m![1]!.replace(/,/g, ""), 10);
+    };
+    const configuredSumMiB = parseThousandsInt(stage5Row[2]!, /配置字段和\s*`([\d,]+)\s*MiB`/);
+    const reuseLowerBoundMiB = parseThousandsInt(stage5Row[2]!, /复用下界为\s*`([\d,]+)\s*MiB`/);
+    expect(plan30BTp4.hcclEstimate.configuredGroupCount).toBe(7);
+    expect(configuredSumMiB).toBe(1250);
+    expect(configuredSumMiB).toBe(plan30BTp4.hcclEstimate.totalConfiguredMiB);
+    expect(reuseLowerBoundMiB).toBe(450);
+    expect(reuseLowerBoundMiB).toBe(plan30BTp4.hcclEstimate.conditionalReuseLowerBoundMiB);
 
     const stage6Row = findRow(memPage.tableRows, "6. 可用 KV 池");
     expect(extractMetricFloat(stage6Row[1]!, /([\d.]+)\s*MiB/)).toBeCloseTo(

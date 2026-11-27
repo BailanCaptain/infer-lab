@@ -132,8 +132,8 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
   const modelTypeLower = modelType.toLowerCase();
 
   // Detect Wave 4 architecture flags (MLA / CSA2 / KDA / Engram)
-  const hasMlaFlag =
-    SUPPORTED_MLA.has(modelTypeLower) || (typeof cfg.kv_lora_rank === "number" && cfg.kv_lora_rank > 0);
+  const hasExplicitMlaRank = cfg.kv_lora_rank !== undefined && cfg.kv_lora_rank !== null;
+  const hasMlaFlag = SUPPORTED_MLA.has(modelTypeLower) || hasExplicitMlaRank;
   const hasCsa2Flag =
     isTruthyFlag(cfg.index_topk) ||
     isTruthyFlag(cfg.dsa) ||
@@ -145,8 +145,15 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
     modelTypeLower === "deepseek_v41" ||
     modelTypeLower.includes("csa2");
   const rawLayerTypes = Array.isArray(cfg.layer_types) ? (cfg.layer_types as unknown[]) : null;
+  const rawLinearAttnCfg =
+    cfg.linear_attn_config &&
+    typeof cfg.linear_attn_config === "object" &&
+    !Array.isArray(cfg.linear_attn_config)
+      ? (cfg.linear_attn_config as Json)
+      : null;
   const hasKdaFlag =
     SUPPORTED_KDA.has(modelTypeLower) ||
+    rawLinearAttnCfg !== null ||
     isTruthyFlag(cfg.kda) ||
     isTruthyFlag(cfg.linear_kda) ||
     isTruthyFlag(cfg.kimi_linear) ||
@@ -221,29 +228,65 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
     modelTypeLower === "qwen3" || modelTypeLower === "qwen3_moe" || modelTypeLower === "qwen3_next",
   );
 
-  // Build full-attention spec (standard MHA/GQA/MQA, MLA, or DSA/CSA2)
+  // Resolve architecture-specific head dimensions BEFORE validating generic `head_dim`
+  // so `head_dim: 0` sentinels (e.g. Glm5Next official config) succeed when MLA/KDA dims are explicit.
+  used.add("head_dim");
+  used.add("linear_attn_config");
+  const rawHeadDimValue = cfg.head_dim;
+  const defaultHeadDim = Math.max(1, Math.floor(hidden / numHeads));
+  const requireGenericHeadDim = (): number => {
+    if (rawHeadDimValue === undefined || rawHeadDimValue === null) {
+      return assertBoundedInt(defaultHeadDim, "head_dim", 1, 8192);
+    }
+    if (typeof rawHeadDimValue !== "number") {
+      throw new Error("config 缺少数值字段 head_dim");
+    }
+    return assertBoundedInt(rawHeadDimValue, "head_dim", 1, 8192);
+  };
+  if (rawHeadDimValue !== undefined && rawHeadDimValue !== null) {
+    if (typeof rawHeadDimValue !== "number") {
+      throw new Error("config 缺少数值字段 head_dim");
+    }
+    // Reject negative / float / >8192 immediately; allow 0 sentinel only if arch dims cover all layers
+    assertBoundedInt(rawHeadDimValue, "head_dim", 0, 8192);
+  }
+
   let fullAttention: AttentionSpec;
-  const rawHeadDim = assertBoundedInt(
-    num(cfg, "head_dim", used, Math.max(1, Math.floor(hidden / numHeads))),
-    "head_dim",
-    1,
-    8192,
-  );
   if (hasMlaFlag || hasCsa2Flag) {
-    const kvLoraRank = hasMlaFlag ? num(cfg, "kv_lora_rank", used, 512) : undefined;
+    const kvLoraRank = hasMlaFlag
+      ? assertBoundedInt(num(cfg, "kv_lora_rank", used, 512), "kv_lora_rank", 1, 65_536)
+      : undefined;
     const qLoraRankRaw = cfg.q_lora_rank;
     used.add("q_lora_rank");
-    const qLoraRank = typeof qLoraRankRaw === "number" && qLoraRankRaw > 0 ? qLoraRankRaw : undefined;
-    const qkRopeHeadDim = hasMlaFlag ? num(cfg, "qk_rope_head_dim", used, 64) : undefined;
-    const qkNopeHeadDim = hasMlaFlag ? num(cfg, "qk_nope_head_dim", used, 128) : undefined;
-    const vHeadDim = hasMlaFlag ? num(cfg, "v_head_dim", used, 128) : undefined;
+    const qLoraRank =
+      qLoraRankRaw === undefined || qLoraRankRaw === null
+        ? undefined
+        : assertBoundedInt(num(cfg, "q_lora_rank", used), "q_lora_rank", 1, 65_536);
+    const qkRopeHeadDim = hasMlaFlag
+      ? assertBoundedInt(num(cfg, "qk_rope_head_dim", used, 64), "qk_rope_head_dim", 0, 8192)
+      : undefined;
+    const qkNopeHeadDim = hasMlaFlag
+      ? assertBoundedInt(num(cfg, "qk_nope_head_dim", used, 128), "qk_nope_head_dim", 1, 8192)
+      : undefined;
+    const vHeadDim = hasMlaFlag
+      ? assertBoundedInt(num(cfg, "v_head_dim", used, 128), "v_head_dim", 1, 8192)
+      : undefined;
 
-    const sparseTopK = hasCsa2Flag ? num(cfg, "index_topk", used, 2048) : undefined;
-    const indexHeadDim = hasCsa2Flag ? num(cfg, "index_head_dim", used, 128) : undefined;
+    const sparseTopK = hasCsa2Flag
+      ? assertBoundedInt(num(cfg, "index_topk", used, 2048), "index_topk", 1, 1_048_576)
+      : undefined;
+    const indexHeadDim = hasCsa2Flag
+      ? assertBoundedInt(num(cfg, "index_head_dim", used, 128), "index_head_dim", 1, 8192)
+      : undefined;
     const indexNumHeads = hasCsa2Flag
-      ? typeof cfg.index_n_heads === "number"
-        ? num(cfg, "index_n_heads", used)
-        : num(cfg, "index_num_heads", used, 64)
+      ? assertBoundedInt(
+          typeof cfg.index_n_heads === "number"
+            ? num(cfg, "index_n_heads", used)
+            : num(cfg, "index_num_heads", used, 64),
+          "index_n_heads",
+          1,
+          4096,
+        )
       : undefined;
     used.add("index_n_heads");
     used.add("index_num_heads");
@@ -282,7 +325,7 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
         : (indexerKvElemBytes ?? defaultIndexerFloatBytes) <= 1
       : undefined;
 
-    const headDim = hasMlaFlag ? (qkNopeHeadDim ?? 128) + (qkRopeHeadDim ?? 64) : rawHeadDim;
+    const headDim = hasMlaFlag ? (qkNopeHeadDim ?? 128) + (qkRopeHeadDim ?? 64) : requireGenericHeadDim();
     const effectiveKvHeads = hasMlaFlag ? 1 : numKvHeadsRaw;
 
     fullAttention = {
@@ -311,11 +354,12 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
         `config 字段 num_attention_heads (${numHeads}) 必须能被 num_key_value_heads (${numKvHeadsRaw}) 整除`,
       );
     }
+    const nonMlaHeadDim = rawHeadDimValue === 0 && hasKdaFlag ? defaultHeadDim : requireGenericHeadDim();
     fullAttention = {
       kind: numKvHeadsRaw === numHeads ? "mha" : numKvHeadsRaw === 1 ? "mqa" : "gqa",
       numHeads,
       numKvHeads: numKvHeadsRaw,
-      headDim: rawHeadDim,
+      headDim: nonMlaHeadDim,
       qkNorm,
       bias: attentionBias,
       ropeTheta,
@@ -325,34 +369,62 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
   // Build linear/KDA attention spec when hybrid or pure linear
   let linearAttention: AttentionSpec | null = null;
   if (hasKdaFlag) {
-    const linearNumKeyHeads =
+    const linCfgHeads =
+      typeof rawLinearAttnCfg?.num_heads === "number" ? rawLinearAttnCfg.num_heads : undefined;
+    const linCfgHeadDim =
+      typeof rawLinearAttnCfg?.head_dim === "number" ? rawLinearAttnCfg.head_dim : undefined;
+    const linCfgConv =
+      typeof rawLinearAttnCfg?.short_conv_kernel_size === "number"
+        ? rawLinearAttnCfg.short_conv_kernel_size
+        : undefined;
+    const linearNumKeyHeads = assertBoundedInt(
       typeof cfg.linear_num_key_heads === "number"
         ? num(cfg, "linear_num_key_heads", used)
         : typeof cfg.num_k_heads === "number"
           ? num(cfg, "num_k_heads", used)
-          : numHeads;
-    const linearNumValueHeads =
+          : (linCfgHeads ?? numHeads),
+      "linear_num_key_heads",
+      1,
+      4096,
+    );
+    const linearNumValueHeads = assertBoundedInt(
       typeof cfg.linear_num_value_heads === "number"
         ? num(cfg, "linear_num_value_heads", used)
         : typeof cfg.num_v_heads === "number"
           ? num(cfg, "num_v_heads", used)
-          : numHeads;
-    const linearKeyHeadDim =
+          : (linCfgHeads ?? numHeads),
+      "linear_num_value_heads",
+      1,
+      4096,
+    );
+    const linearKeyHeadDim = assertBoundedInt(
       typeof cfg.linear_key_head_dim === "number"
         ? num(cfg, "linear_key_head_dim", used)
         : typeof cfg.head_k_dim === "number"
           ? num(cfg, "head_k_dim", used)
-          : rawHeadDim;
-    const linearValueHeadDim =
+          : (linCfgHeadDim ?? requireGenericHeadDim()),
+      "linear_key_head_dim",
+      1,
+      8192,
+    );
+    const linearValueHeadDim = assertBoundedInt(
       typeof cfg.linear_value_head_dim === "number"
         ? num(cfg, "linear_value_head_dim", used)
         : typeof cfg.head_v_dim === "number"
           ? num(cfg, "head_v_dim", used)
-          : rawHeadDim;
-    const linearConvKernelDim =
+          : (linCfgHeadDim ?? requireGenericHeadDim()),
+      "linear_value_head_dim",
+      1,
+      8192,
+    );
+    const linearConvKernelDim = assertBoundedInt(
       typeof cfg.linear_conv_kernel_dim === "number"
         ? num(cfg, "linear_conv_kernel_dim", used)
-        : num(cfg, "conv_kernel_size", used, 4);
+        : num(cfg, "conv_kernel_size", used, linCfgConv ?? 4),
+      "linear_conv_kernel_dim",
+      1,
+      256,
+    );
     used.add("linear_num_key_heads");
     used.add("linear_num_value_heads");
     used.add("linear_key_head_dim");
@@ -385,9 +457,21 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
     };
   }
 
-  const fullAttnInterval = num(cfg, "full_attention_interval", used, 4);
+  const hasExplicitFullAttnInterval =
+    cfg.full_attention_interval !== undefined && cfg.full_attention_interval !== null;
+  const fullAttnInterval = hasExplicitFullAttnInterval
+    ? assertBoundedInt(num(cfg, "full_attention_interval", used), "full_attention_interval", 0, 512)
+    : num(cfg, "full_attention_interval", used, 4);
   used.add("layer_types");
   used.add("hybrid_override_pattern");
+  const rawOverrideTokens =
+    typeof cfg.hybrid_override_pattern === "string" && cfg.hybrid_override_pattern.trim().length > 0
+      ? (() => {
+          const pat = cfg.hybrid_override_pattern.trim();
+          return pat.includes(",") || /\s/.test(pat) ? pat.split(/[\s,]+/).filter(Boolean) : Array.from(pat);
+        })()
+      : null;
+  const isAllLinear = bool(cfg, "all_linear", used, false) || fullAttnInterval === 0;
 
   const attentionForLayer = (layerIdx: number): AttentionSpec => {
     if (!linearAttention) return fullAttention;
@@ -395,10 +479,22 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
       const entry = rawLayerTypes[layerIdx % rawLayerTypes.length];
       return isLinearLayerTypeName(entry) ? linearAttention : fullAttention;
     }
-    if (bool(cfg, "all_linear", used, false)) return linearAttention;
-    const interval = Math.max(1, fullAttnInterval);
-    return (layerIdx + 1) % interval === 0 ? fullAttention : linearAttention;
+    if (rawOverrideTokens && rawOverrideTokens.length > 0) {
+      const tok = rawOverrideTokens[layerIdx % rawOverrideTokens.length]!.toLowerCase();
+      return tok === "m" || tok === "l" || isLinearLayerTypeName(tok) ? linearAttention : fullAttention;
+    }
+    if (isAllLinear) return linearAttention;
+    return (layerIdx + 1) % fullAttnInterval === 0 ? fullAttention : linearAttention;
   };
+  // If `head_dim: 0` was passed without MLA and at least one layer resolves to fullAttention, reject it
+  if (rawHeadDimValue === 0 && !hasMlaFlag) {
+    const anyFullAttnLayer = Array.from({ length: numLayers }, (_, i) => attentionForLayer(i)).some(
+      (a) => a.kind !== "linear_kda",
+    );
+    if (anyFullAttnLayer) {
+      requireGenericHeadDim();
+    }
+  }
 
   const act = str(cfg, "hidden_act", used, str(cfg, "hidden_activation", used, "silu"));
 
@@ -419,7 +515,12 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
     used.add("n_routed_experts");
     used.add("num_experts");
     used.add("num_local_experts");
-    const topK = num(cfg, "num_experts_per_tok", used, 8);
+    const topK = assertBoundedInt(
+      num(cfg, "num_experts_per_tok", used, Math.min(8, numExperts)),
+      "num_experts_per_tok",
+      1,
+      numExperts,
+    );
     const moeIntermediate = assertBoundedInt(
       num(cfg, "moe_intermediate_size", used, modelTypeLower === "mixtral" ? intermediate : undefined),
       "moe_intermediate_size",
@@ -598,11 +699,30 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
     "linear_kda",
     "kimi_linear",
     "use_kda",
+    "hc_eps",
+    "hc_mult",
+    "hc_sinkhorn_iters",
+    "mhc",
+    "mla_use_nope",
+    "mlp_layer_types",
+    "moe_router_dtype",
+    "qk_head_dim",
+    "swiglu_limit",
+    "index_kpool",
+    "index_kpool_always_select_tail",
+    "index_kpool_compress",
+    "index_share_for_mtp_iteration",
+    "indexer_rope_interleave",
+    "indexer_types",
   ])
     used.add(k);
 
   const hasRopeScaling =
     cfg.rope_scaling !== null && cfg.rope_scaling !== undefined && typeof cfg.rope_scaling === "object";
+  const hasExplicitMaxPos = cfg.max_position_embeddings !== undefined && cfg.max_position_embeddings !== null;
+  const maxPosition = hasExplicitMaxPos
+    ? assertBoundedInt(num(cfg, "max_position_embeddings", used), "max_position_embeddings", 1, 100_000_000)
+    : num(cfg, "max_position_embeddings", used, 32768);
 
   const spec: ModelSpec = {
     id: opts.id ?? `${modelType}-${hidden}-${numLayers}`,
@@ -623,7 +743,7 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
     dtype,
     bytesPerParam: dtypeBytes,
     initializerRange: num(cfg, "initializer_range", used, 0.02),
-    maxPosition: num(cfg, "max_position_embeddings", used, 32768),
+    maxPosition,
     layers,
     numMtpLayers,
     ...(engram ? { engram } : {}),
@@ -807,6 +927,14 @@ function pickStructuralScope(scope: Json): Json {
       } else if (isTruthyFlag(val)) {
         out[key] = key === "engram" ? true : { enabled: true };
       }
+    } else if (key === "linear_attn_config" && val && typeof val === "object" && !Array.isArray(val)) {
+      const cleanLin: Json = {};
+      for (const [lk, lv] of Object.entries(val as Json)) {
+        if (lk === "num_heads" || lk === "head_dim" || lk === "short_conv_kernel_size") {
+          if (isSafePrimitive(lv)) cleanLin[lk] = lv;
+        }
+      }
+      if (Object.keys(cleanLin).length > 0) out.linear_attn_config = cleanLin;
     } else if (key === "quantization_config" && val && typeof val === "object" && !Array.isArray(val)) {
       const cleanQuant: Json = {};
       for (const [qk, qv] of Object.entries(val as Json)) {

@@ -1,3 +1,5 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { parseVllmServeCommand } from "../../sim/doctor/cliParser";
 import { runPdConfigDoctor, runSingleConfigDoctor } from "../../sim/doctor/configDoctor";
@@ -9,6 +11,7 @@ import {
 } from "../../sim/modelspec/deployCalculator";
 import { parseHfConfig } from "../../sim/modelspec/parseHfConfig";
 import { parseAscendStartupLog, reconcileStartupLog } from "../../sim/modelspec/startupLogParser";
+import { estimateHcclDomainMemory } from "../../sim/rules/hcclAccounting";
 import { analyzeTroubleshootInput } from "../../sim/troubleshoot/logAnalyzer";
 import { judgeWarGameSubmission } from "../../sim/wargame/judge";
 import { getWarGameScenario } from "../../sim/wargame/scenarios";
@@ -19,6 +22,8 @@ import {
   computeHardwareNodeSlotLayout,
   parseHardwareDeployOverlay,
 } from "../model/hardwareDeployOverlay";
+import { DeployCalculatorView } from "./DeployCalculatorView";
+import { buildCalculatorQueryParams, parseCalculatorQueryParams } from "./workbenchHandoff";
 
 function extractDeployPayload(href: string | null) {
   expect(href).not.toBeNull();
@@ -284,5 +289,102 @@ describe("GPT-6.2-Astra Cross-Workbench Audit Regressions (P1 & P2)", () => {
       { mode: "full", hardwareFamily: "A2", version: "v0.30.0" },
     );
     expect(singleEagerOverride.effectiveInput.cudagraphMode).toBe("NONE");
+  });
+
+  it("Red-Team B1 P1-3, P2-6 & P2-9: 3D->Calculator round-trip for GLM-5.3-Flash & DeepSeek-V4.1-Flash, HCCL 1,250 vs 450 MiB, and >4096-rank share/3D cap", () => {
+    // P1-3: Doctor -> 3D -> 去部署算账台微调 -> 3D preserves glm-5-3-flash & deepseek-v4-1-flash (never resets to qwen3-8b)
+    for (const [cmd, expectedKey] of [
+      [
+        "vllm serve zai-org/GLM-5.3-Flash -tp 8 --enable-expert-parallel --quantization w8a8_dynamic",
+        "glm-5-3-flash",
+      ],
+      [
+        "vllm serve deepseek-ai/DeepSeek-V4.1-Flash-1017 -tp 4 --data-parallel-size 4 --enable-expert-parallel --quantization w8a8_dynamic",
+        "deepseek-v4-1-flash",
+      ],
+    ] as const) {
+      const href3d = buildHardwareDeployHrefFromCommand(cmd, {
+        hardwareFamily: "A3",
+        allowBlocked: true,
+      })!;
+      const payload = extractDeployPayload(href3d);
+      expect(payload.modelKey).toBe(expectedKey);
+
+      const returnTo = buildCalculatorReturnToFromDeploy(payload);
+      const calcParams = new URLSearchParams(returnTo.slice("/tools?".length));
+      expect(parseCalculatorQueryParams(calcParams).presetId).toBe(expectedKey);
+
+      const html = renderToStaticMarkup(
+        createElement(DeployCalculatorView, { mode: "full", searchParams: calcParams }),
+      );
+      const hrefMatch =
+        /data-testid="calc-open-3d-hardware"[^>]*href="([^"]+)"|href="([^"]+)"[^>]*data-testid="calc-open-3d-hardware"/.exec(
+          html,
+        );
+      expect(hrefMatch).not.toBeNull();
+      const rawHref = (hrefMatch![1] ?? hrefMatch![2] ?? "").replace(/&amp;/g, "&");
+      const roundTripPayload = extractDeployPayload(rawHref);
+      expect(roundTripPayload.modelKey).toBe(expectedKey);
+    }
+
+    // P2-6: Distinguish 7 configured groups (1,250 MiB with nested group_name) vs 450 MiB conditional reuse lower bound
+    const plan30B = evaluateDeployPlan({
+      model: "qwen3-30b-a3b",
+      cardId: "a2-64g",
+      weightPrecision: "w8a8_dynamic",
+      tpSize: 4,
+      dpSize: 1,
+      enableEp: true,
+      version: "v0.30.0",
+    });
+    expect(plan30B.hcclEstimate.configuredGroupCount).toBe(7);
+    expect(plan30B.hcclEstimate.totalConfiguredMiB).toBe(1250);
+    expect(plan30B.hcclEstimate.conditionalReuseLowerBoundMiB).toBe(450);
+    expect(plan30B.hcclEstimate.nestedGroupNamePreventsCrossNameReuse).toBe(true);
+    expect(plan30B.stages[4].notes[0]).toContain("1,250 MiB");
+    expect(plan30B.stages[4].notes[0]).toContain("450 MiB");
+    const withNestedKey = estimateHcclDomainMemory(
+      {
+        hardwareFamily: "A2",
+        tpSize: 4,
+        dpSize: 1,
+        isMoe: true,
+        enableExpertParallel: true,
+        preserveNestedGroupNameInKey: true,
+      },
+      "v0.30.0",
+    );
+    expect(withNestedKey.uniqueMaterializedGroups).toHaveLength(7);
+    expect(withNestedKey.totalMaterializedMiB).toBe(1250);
+
+    // P2-9: TP16 * PP4 * DP64 * PCP2 = 8,192 (> 4,096) preserves share URL dims & renders 3D rank cap notice instead of broken link
+    const share8192 = buildCalculatorQueryParams({
+      presetId: "qwen3-32b",
+      cardId: "a3-die64g",
+      tpSize: 16,
+      ppSize: 4,
+      dpSize: 64,
+      pcpSize: 2,
+      dcpSize: 2,
+    });
+    expect(share8192.get("tp")).toBe("16");
+    expect(share8192.get("pp")).toBe("4");
+    expect(share8192.get("dp")).toBe("64");
+    expect(share8192.get("pcp")).toBe("2");
+    expect(share8192.get("dcp")).toBe("2");
+    expect(parseCalculatorQueryParams(share8192)).toMatchObject({
+      tpSize: 16,
+      ppSize: 4,
+      dpSize: 64,
+      pcpSize: 2,
+      dcpSize: 2,
+    });
+    const html8192 = renderToStaticMarkup(
+      createElement(DeployCalculatorView, { mode: "full", searchParams: share8192 }),
+    );
+    expect(html8192).toContain('data-testid="calc-open-3d-hardware-cap-notice"');
+    expect(html8192).toContain("4,096");
+    expect(html8192).toContain("8,192");
+    expect(html8192).not.toContain('data-testid="calc-open-3d-hardware"');
   });
 });

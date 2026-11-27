@@ -73,6 +73,8 @@ const ALLOWED_PRESETS = new Set<string>([
   "qwen3-30b-a3b",
   "qwen3-32b",
   "qwen3-235b-a22b",
+  "deepseek-v4-1-flash",
+  "glm-5-3-flash",
   ...MODEL_PRESETS.map((p) => p.id),
   ...WAVE4_DEMO_PRESETS.map((d) => d.id),
 ]);
@@ -88,7 +90,9 @@ export type DoctorModelHintKey =
   | "qwen3-8b"
   | "qwen3-30b-a3b"
   | "qwen3-32b"
-  | "qwen3-235b-a22b";
+  | "qwen3-235b-a22b"
+  | "deepseek-v4-1-flash"
+  | "glm-5-3-flash";
 
 const ALLOWED_DOCTOR_HINTS = new Set<DoctorModelHintKey>([
   "auto",
@@ -97,6 +101,8 @@ const ALLOWED_DOCTOR_HINTS = new Set<DoctorModelHintKey>([
   "qwen3-30b-a3b",
   "qwen3-32b",
   "qwen3-235b-a22b",
+  "deepseek-v4-1-flash",
+  "glm-5-3-flash",
 ]);
 const ALLOWED_DOCTOR_PRESETS = new Set<string>(DOCTOR_PRESETS.map((p) => p.id));
 const ALLOWED_AICORE_ARCHS = new Set<AiCoreArch>(["910b", "950"]);
@@ -212,17 +218,15 @@ export function parseCalculatorQueryParams(params: URLSearchParams): CalculatorQ
   const dp = parseParallel("dp");
   const pcp = parseParallel("pcp");
   const dcp = parseParallel("dcp");
-  if ((tp ?? 1) * (pp ?? 1) * (dp ?? 1) * (pcp ?? 1) <= 4096) {
-    if (tp !== undefined) out.tpSize = tp;
-    if (pp !== undefined) out.ppSize = pp;
-    if (dp !== undefined) out.dpSize = dp;
-    const dpLocal = parseParallel("dpLocal");
-    if (dpLocal !== undefined && (dp === undefined || (dpLocal <= dp && dp % dpLocal === 0))) {
-      out.dpLocalSize = dpLocal;
-    }
-    if (pcp !== undefined) out.pcpSize = pcp;
-    if (dcp !== undefined) out.dcpSize = dcp;
+  if (tp !== undefined) out.tpSize = tp;
+  if (pp !== undefined) out.ppSize = pp;
+  if (dp !== undefined) out.dpSize = dp;
+  const dpLocal = parseParallel("dpLocal");
+  if (dpLocal !== undefined && (dp === undefined || (dpLocal <= dp && dp % dpLocal === 0))) {
+    out.dpLocalSize = dpLocal;
   }
+  if (pcp !== undefined) out.pcpSize = pcp;
+  if (dcp !== undefined) out.dcpSize = dcp;
 
   const ep = params.get("ep");
   if (ep === "1" || ep === "true") out.enableEp = true;
@@ -304,16 +308,14 @@ export function buildCalculatorQueryParams(
   }
   const effTp = input.tpSize !== undefined && isValidParallelSize(input.tpSize) ? input.tpSize : 1;
   const effPp = input.ppSize !== undefined && isValidParallelSize(input.ppSize) ? input.ppSize : 1;
-  const effDp = input.dpSize !== undefined && isValidParallelSize(input.dpSize) ? input.dpSize : 1;
   const effPcp = input.pcpSize !== undefined && isValidParallelSize(input.pcpSize) ? input.pcpSize : 1;
-  const withinRankCap = effTp * effPp * effDp * effPcp <= 4096;
-  if (withinRankCap && input.tpSize !== undefined && isValidParallelSize(input.tpSize)) {
+  if (input.tpSize !== undefined && isValidParallelSize(input.tpSize)) {
     next.set("tp", String(input.tpSize));
   }
-  if (withinRankCap && input.ppSize !== undefined && isValidParallelSize(input.ppSize)) {
+  if (input.ppSize !== undefined && isValidParallelSize(input.ppSize)) {
     next.set("pp", String(input.ppSize));
   }
-  if (withinRankCap && input.dpSize !== undefined && isValidParallelSize(input.dpSize)) {
+  if (input.dpSize !== undefined && isValidParallelSize(input.dpSize)) {
     next.set("dp", String(input.dpSize));
     const explicitDl = input.dpLocalSize;
     const maxNodeRanks = input.cardId === "a3-die64g" ? 16 : 8;
@@ -328,10 +330,10 @@ export function buildCalculatorQueryParams(
       next.set("dpLocal", String(explicitDl));
     }
   }
-  if (withinRankCap && input.pcpSize !== undefined && isValidParallelSize(input.pcpSize)) {
+  if (input.pcpSize !== undefined && isValidParallelSize(input.pcpSize)) {
     next.set("pcp", String(input.pcpSize));
   }
-  if (withinRankCap && input.dcpSize !== undefined && isValidParallelSize(input.dcpSize)) {
+  if (input.dcpSize !== undefined && isValidParallelSize(input.dcpSize)) {
     next.set("dcp", String(input.dcpSize));
   }
   if (input.enableEp !== undefined) next.set("ep", input.enableEp ? "1" : "0");

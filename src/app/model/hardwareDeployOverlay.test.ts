@@ -836,4 +836,202 @@ describe("WS2: 新增预设模型键、单卡权重/KV切分透视与单命令�
       { fromRank: 1, toRank: 3, kind: "pcp" },
     ]);
   });
+
+  it("Red-Team B1 P1-1, P1-2, P2-5, P2-7, P2-8, P3-2 & P3-3: DeepSeek-V4.1-Flash/GLM-5.3-Flash checkpoint weights, PP>L, visibleDevices, qwen3_next interval, strict wire schema & 100% TS/JS copy parity", () => {
+    const viewerSrc = readFileSync("public/experiences/whole/viewer.js", "utf8");
+    const specsStart = viewerSrc.indexOf("const DEPLOY_CARDS={");
+    const parseEnd = viewerSrc.indexOf("const entry=new URLSearchParams(");
+    const makeViewerEnv = new Function(
+      "customModelJson",
+      `
+      const location = { search: customModelJson ? ('?customModel=' + encodeURIComponent(customModelJson)) : '' };
+      const window = { parent: null };
+      ${viewerSrc.slice(specsStart, parseEnd)}
+      return { parseDeployParam, computeDeployRankShard };
+    `,
+    ) as (customModelJson: string | null) => {
+      parseDeployParam: (raw: string) => Record<string, unknown> | null;
+      computeDeployRankShard: (plan: Record<string, unknown>, rankIdx: number) => Record<string, unknown>;
+    };
+    const viewer = makeViewerEnv(null);
+
+    // P1-1: DeepSeek-V4.1-Flash-1017 on a3-die64g TP8+EP -> 384 experts, top-6, 80.823 GiB, weights_exceed_budget
+    const dsHref = buildHardwareDeployHrefFromCommand(
+      "vllm serve deepseek-ai/DeepSeek-V4.1-Flash-1017 -tp 8 --enable-expert-parallel --max-model-len 2048",
+      { cardId: "a3-die64g", allowBlocked: true },
+    );
+    expect(dsHref).not.toBeNull();
+    const dsDecoded = parseHardwareDeployOverlay(
+      new URLSearchParams(dsHref!.slice("#/hardware?".length)).get("deploy"),
+    )!;
+    expect(dsDecoded.weightGiB).toBeCloseTo(80.823, 3);
+    expect(dsDecoded.oomStatus).toBe("weights_exceed_budget");
+    const dsRank0 = computeRankShardSummary(dsDecoded, 0);
+    expect(dsRank0.moeSummary).toContain("共 384 专家每词激活 Top-6");
+
+    // P1-2: GLM-5.3-Flash on a3-die64g TP8 -> 73.539 GiB weights, 0 KV, weights_exceed_budget
+    const glmHref = buildHardwareDeployHrefFromCommand(
+      "vllm serve zai-org/GLM-5.3-Flash -tp 8 --max-model-len 2048 --max-num-batched-tokens 512 --max-num-seqs 8 --gpu-memory-utilization 0.99 --enforce-eager",
+      { cardId: "a3-die64g", allowBlocked: true },
+    );
+    expect(glmHref).not.toBeNull();
+    const glmDecoded = parseHardwareDeployOverlay(
+      new URLSearchParams(glmHref!.slice("#/hardware?".length)).get("deploy"),
+    )!;
+    expect(glmDecoded.weightGiB).toBeCloseTo(73.539, 3);
+    expect(glmDecoded.kvGiB).toBe(0);
+    expect(glmDecoded.oomStatus).toBe("weights_exceed_budget");
+
+    // P2-5: Qwen3-0.6B (28 layers) with PP=32 blocks Q1 and never references PP 段 #32
+    const pp32Plan = evaluateDeployPlan({ model: "qwen3-0.6b", cardId: "a2-64g", ppSize: 32 });
+    expect(pp32Plan.fourQuestions.q1Fit.verdict).toBe("blocked");
+    expect(pp32Plan.fourQuestions.q1Fit.blockers.some((b) => b.id === "calc-pp-exceeds-layers")).toBe(true);
+    const pp32Payload: HardwareDeployOverlayPayload = {
+      modelKey: "qwen3-0.6b",
+      cardId: "a2-64g",
+      tp: 1,
+      pp: 32,
+      dp: 1,
+      ep: false,
+      totalRanks: 32,
+      cardGiB: 64,
+      u: 0.92,
+      weightGiB: 0.4,
+      kvGiB: 50,
+      runtimeGiB: 2,
+      oomStatus: "fits",
+      q1Blocked: true,
+    };
+    const pp32Rank31Ts = computeRankShardSummary(pp32Payload, 31);
+    const pp32Rank31Js = viewer.computeDeployRankShard(
+      viewer.parseDeployParam(encodeHardwareDeployOverlay(pp32Payload))!,
+      31,
+    );
+    expect(pp32Rank31Ts.collectiveSummary).not.toContain("#32");
+    expect(pp32Rank31Js.commText).toBe(pp32Rank31Ts.collectiveSummary);
+
+    // P2-7: ASCEND_RT_VISIBLE_DEVICES=6,7 maps Rank 0 -> npu6 in BOTH TS and viewer.js
+    const vdHref = buildHardwareDeployHrefFromCommand(
+      "ASCEND_RT_VISIBLE_DEVICES=6,7 vllm serve Qwen/Qwen3-8B -tp 2",
+      { cardId: "a2-64g" },
+    )!;
+    const vdRaw = new URLSearchParams(vdHref.slice("#/hardware?".length)).get("deploy")!;
+    const vdPayload = parseHardwareDeployOverlay(vdRaw)!;
+    const vdTs0 = computeRankShardSummary(vdPayload, 0);
+    const vdJs0 = viewer.computeDeployRankShard(viewer.parseDeployParam(vdRaw)!, 0);
+    expect(vdTs0.hardwareSlotLabel).toContain("物理模组 npu6");
+    expect(vdJs0.slotLabel).toBe(vdTs0.hardwareSlotLabel);
+    expect(vdJs0.slotIdx).toBe(6);
+
+    // P2-8: qwen3_next interval 1 vs 0 TS/JS parity
+    for (const interval of [1, 0] as const) {
+      const nextJson = JSON.stringify({
+        model_type: "qwen3_next",
+        hidden_size: 1024,
+        intermediate_size: 2048,
+        vocab_size: 32000,
+        num_hidden_layers: 4,
+        num_attention_heads: 8,
+        num_key_value_heads: 2,
+        head_dim: 128,
+        linear_num_value_heads: 4,
+        linear_num_key_heads: 1,
+        linear_key_head_dim: 128,
+        linear_value_head_dim: 128,
+        full_attention_interval: interval,
+      });
+      const p: HardwareDeployOverlayPayload = {
+        modelKey: "custom-kda",
+        cardId: "a2-64g",
+        tp: 1,
+        pp: 1,
+        dp: 1,
+        ep: false,
+        totalRanks: 1,
+        cardGiB: 64,
+        u: 0.9,
+        weightGiB: 1,
+        kvGiB: 50,
+        runtimeGiB: 2,
+        oomStatus: "fits",
+      };
+      const tsS = computeRankShardSummary(p, 0, nextJson);
+      const vEnv = makeViewerEnv(nextJson);
+      const jsS = vEnv.computeDeployRankShard(vEnv.parseDeployParam(encodeHardwareDeployOverlay(p))!, 0);
+      expect(jsS.tpText).toBe(tsS.tpSummary);
+      expect(jsS.kvText).toBe(tsS.kvSummary);
+    }
+
+    // P3-2: Strict wire validator parity between TS and viewer.js
+    const baseValidWire = JSON.parse(
+      Buffer.from(encodeHardwareDeployOverlay(vdPayload), "base64url").toString("utf8"),
+    ) as Record<string, unknown>;
+    for (const badPatch of [
+      { qb: "0" },
+      { bs: 15 },
+      { pr: "typo" },
+      { sm: "stale" },
+      { ho: "1" },
+      { hr: "0" },
+      { nz: 3 },
+      { v2: "1" },
+    ]) {
+      const encodedBad = Buffer.from(JSON.stringify({ ...baseValidWire, ...badPatch }), "utf8").toString(
+        "base64url",
+      );
+      expect(parseHardwareDeployOverlay(encodedBad)).toBeNull();
+      expect(viewer.parseDeployParam(encodedBad)).toBeNull();
+    }
+    const explicitFalseHr = Buffer.from(
+      JSON.stringify({ ...baseValidWire, oom: "headroom_risk", hr: 0 }),
+      "utf8",
+    ).toString("base64url");
+    expect(parseHardwareDeployOverlay(explicitFalseHr)?.headroomRisk).toBeUndefined();
+    expect(viewer.parseDeployParam(explicitFalseHr)?.headroomRisk).toBe(false);
+
+    // P3-3: 100% literal rank-detail copy parity across presets, cards, and topologies
+    for (const sample of [
+      { modelKey: "qwen3-0.6b" as const, cardId: "a2-64g" as const, tp: 1, pp: 1, dp: 1, ep: false },
+      { modelKey: "qwen3-8b" as const, cardId: "310p-24g" as const, tp: 2, pp: 2, dp: 2, ep: false },
+      { modelKey: "qwen3-30b-a3b" as const, cardId: "a3-die64g" as const, tp: 8, pp: 1, dp: 2, ep: true },
+      {
+        modelKey: "deepseek-v4-1-flash" as const,
+        cardId: "a3-die64g" as const,
+        tp: 4,
+        pp: 2,
+        dp: 2,
+        ep: true,
+      },
+      { modelKey: "glm-5-3-flash" as const, cardId: "950dt-128g" as const, tp: 4, pp: 1, dp: 2, ep: true },
+      { modelKey: "hybrid-kda-gqa" as const, cardId: "a2-64g" as const, tp: 2, pp: 1, dp: 1, ep: false },
+      { modelKey: "engram-conditional" as const, cardId: "a2-64g" as const, tp: 1, pp: 1, dp: 2, ep: false },
+    ]) {
+      const totalRanks = sample.tp * sample.pp * sample.dp;
+      const cardGiB = sample.cardId === "310p-24g" ? 24 : sample.cardId === "950dt-128g" ? 144 : 64;
+      const payload: HardwareDeployOverlayPayload = {
+        ...sample,
+        totalRanks,
+        cardGiB,
+        u: 0.9,
+        weightGiB: 10,
+        kvGiB: 20,
+        runtimeGiB: 3,
+        oomStatus: "fits",
+      };
+      const vPlan = viewer.parseDeployParam(encodeHardwareDeployOverlay(payload))!;
+      for (const r of [0, Math.min(totalRanks - 1, 1), totalRanks - 1]) {
+        const tsR = computeRankShardSummary(payload, r);
+        const jsR = viewer.computeDeployRankShard(vPlan, r);
+        expect(jsR.slotLabel).toBe(tsR.hardwareSlotLabel);
+        expect(jsR.multiNodeNote).toBe(tsR.multiNodeNote);
+        expect(jsR.groupBadge).toBe(tsR.groupBadge);
+        expect(jsR.ppText).toBe(tsR.ppSummary);
+        expect(jsR.tpText).toBe(tsR.tpSummary);
+        expect(jsR.kvText).toBe(tsR.kvSummary);
+        expect(jsR.moeText).toBe(tsR.moeSummary);
+        expect(jsR.commText).toBe(tsR.collectiveSummary);
+        expect(jsR.boundaryNote).toBe(tsR.topologyBoundaryNote);
+      }
+    }
+  });
 });

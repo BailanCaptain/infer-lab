@@ -8,12 +8,14 @@ import {
   GIB,
   type KvCacheDtype,
   type KvOomStatus,
+  WAVE4_DEMO_PRESETS,
   type WeightPrecision,
 } from "../../sim/modelspec/deployCalculator";
 import { extractStructuralHfConfig, parseHfConfig } from "../../sim/modelspec/parseHfConfig";
 import type { AscendFamily, CudaGraphMode, RuleVersion } from "../../sim/rules/types";
 
 export const MAX_DEPLOY_OVERLAY_PARAM_CHARS = 1024;
+export const MAX_DEPLOY_OVERLAY_RANKS = 4096;
 
 export type DeployOverlayModelKey =
   | "qwen3-0.6b"
@@ -387,7 +389,7 @@ export function parseHardwareDeployOverlay(
   if (obj.ep !== 0 && obj.ep !== 1 && typeof obj.ep !== "boolean") return null;
   const ep = Boolean(obj.ep);
 
-  const totalRanks = parseBoundedInt(obj.r, 1, 4096);
+  const totalRanks = parseBoundedInt(obj.r, 1, MAX_DEPLOY_OVERLAY_RANKS);
   if (totalRanks === null || totalRanks !== tp * pp * dp * pcp) return null;
 
   const isLegacy950CardGiB = cardSpec.cardId === "950dt-128g" && obj.cg === 128;
@@ -963,8 +965,8 @@ export const DEPLOY_MODEL_STRUCTURAL_SPECS: Readonly<
     headDim: 192,
     isMoe: true,
     firstKDenseLayers: 3,
-    numExperts: 256,
-    topK: 8,
+    numExperts: 384,
+    topK: 6,
     numSharedExperts: 1,
     hasMla: true,
     kvLoraRank: 512,
@@ -982,7 +984,7 @@ export const DEPLOY_MODEL_STRUCTURAL_SPECS: Readonly<
     hiddenSize: 4096,
     numHeads: 64,
     numKvHeads: 1,
-    headDim: 128,
+    headDim: 256,
     isMoe: true,
     firstKDenseLayers: 3,
     numExperts: 288,
@@ -1346,8 +1348,15 @@ export function computeRankShardSummary(
   const nodeIndex = Math.floor(safeRank / effectiveRanksPerNode);
   const isLocalNodeRank = nodeIndex === 0;
   const localRank = safeRank % effectiveRanksPerNode;
-  const physicalSlotIndex = Math.floor(localRank / mapping.diesPerPhysicalSlot);
-  const dieIndexInSlot: 0 | 1 = localRank % mapping.diesPerPhysicalSlot === 1 ? 1 : 0;
+  const localActiveRanks = Math.min(payload.totalRanks, effectiveRanksPerNode);
+  const hasValidVisibleDevices =
+    Array.isArray(payload.visibleDevices) && payload.visibleDevices.length >= localActiveRanks;
+  const mappedPhysUnit =
+    hasValidVisibleDevices && localRank < payload.visibleDevices!.length
+      ? payload.visibleDevices![localRank]!
+      : localRank;
+  const physicalSlotIndex = Math.floor(mappedPhysUnit / mapping.diesPerPhysicalSlot);
+  const dieIndexInSlot: 0 | 1 = mappedPhysUnit % mapping.diesPerPhysicalSlot === 1 ? 1 : 0;
 
   const slotCode = `${mapping.partPrefix}${physicalSlotIndex}`;
   const hardwareSlotLabel =
@@ -1487,11 +1496,15 @@ export function computeRankShardSummary(
   }
   if (pp > 1) {
     const peerHint =
-      ppStage === 0
-        ? "向 PP 段 #1 点对点传激活"
-        : ppStage === ppRange.effectiveStages - 1
-          ? `接收 PP 段 #${ppStage - 1} 激活并输出 logits`
-          : `在 PP 段 #${ppStage - 1} → #${ppStage + 1} 间 P2P 接力传激活`;
+      ppStage >= ppRange.effectiveStages
+        ? `空流水段（有效层段仅 #0–#${ppRange.effectiveStages - 1}，配置阻断态无有效层间激活接力）`
+        : ppRange.effectiveStages <= 1
+          ? "单层模型占满 PP 段 #0（其余流水段为空阻断态）"
+          : ppStage === 0
+            ? "向 PP 段 #1 点对点传激活"
+            : ppStage === ppRange.effectiveStages - 1
+              ? `接收 PP 段 #${ppStage - 1} 激活并输出 logits`
+              : `在 PP 段 #${ppStage - 1} → #${ppStage + 1} 间 P2P 接力传激活`;
     commItems.push(`PP 段间 P2P（${peerHint}）`);
   }
   if (dp > 1 && !(spec.isMoe && ep && moeLayersInStage > 0)) {
@@ -1582,80 +1595,8 @@ const FALLBACK_PRESET_HF_CONFIGS: Readonly<Partial<Record<DeployOverlayModelKey,
       torch_dtype: "bfloat16",
       vocab_size: 151936,
     },
-    "deepseek-v4-1-flash": {
-      architectures: ["DeepseekV4ForCausalLM"],
-      model_type: "deepseek_v4",
-      hidden_size: 5120,
-      num_hidden_layers: 40,
-      num_attention_heads: 64,
-      kv_lora_rank: 512,
-      q_lora_rank: 1536,
-      qk_nope_head_dim: 128,
-      qk_rope_head_dim: 64,
-      v_head_dim: 128,
-      uses_sfa_sparse: true,
-      index_topk: 1024,
-      index_head_dim: 128,
-      index_n_heads: 32,
-      indexer_kv_dtype: "int8",
-      intermediate_size: 13824,
-      moe_intermediate_size: 1536,
-      n_routed_experts: 256,
-      num_experts_per_tok: 8,
-      n_shared_experts: 1,
-      first_k_dense_replace: 3,
-      use_engram: true,
-      engram_vocab_size: 1292800,
-      engram_hidden_size: 1280,
-      engram_layers: [1, 11, 21, 31],
-      engram_dp_shared_memory: true,
-      vocab_size: 129280,
-      max_position_embeddings: 163840,
-      tie_word_embeddings: false,
-      torch_dtype: "bfloat16",
-    },
-    "glm-5-3-flash": {
-      architectures: ["Glm5NextForCausalLM"],
-      model_type: "glm5_next",
-      hidden_size: 4096,
-      num_hidden_layers: 45,
-      num_attention_heads: 64,
-      kv_lora_rank: 512,
-      q_lora_rank: 1536,
-      qk_nope_head_dim: 256,
-      qk_rope_head_dim: 0,
-      v_head_dim: 256,
-      uses_sfa_sparse: true,
-      index_topk: 2048,
-      index_head_dim: 128,
-      index_n_heads: 32,
-      indexer_kv_dtype: "int8",
-      linear_kda: true,
-      linear_num_key_heads: 64,
-      linear_num_value_heads: 64,
-      linear_key_head_dim: 128,
-      linear_value_head_dim: 128,
-      linear_conv_kernel_dim: 4,
-      layer_types: [
-        ...Array.from({ length: 11 }, () => [
-          "linear_kda",
-          "linear_kda",
-          "linear_kda",
-          "full_attention",
-        ]).flat(),
-        "linear_kda",
-      ],
-      intermediate_size: 13824,
-      moe_intermediate_size: 1536,
-      n_routed_experts: 288,
-      num_experts_per_tok: 8,
-      n_shared_experts: 1,
-      first_k_dense_replace: 3,
-      vocab_size: 151552,
-      max_position_embeddings: 202752,
-      tie_word_embeddings: false,
-      torch_dtype: "bfloat16",
-    },
+    "deepseek-v4-1-flash": WAVE4_DEMO_PRESETS.find((p) => p.id === "deepseek-v4-1-flash")!.config,
+    "glm-5-3-flash": WAVE4_DEMO_PRESETS.find((p) => p.id === "glm-5-3-flash")!.config,
   };
 
 const FAMILY_DEFAULT_CARD_MAP: Readonly<Record<AscendFamily, AscendCalcCardId>> = {

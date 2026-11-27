@@ -541,7 +541,13 @@ export interface DeployPlanReport {
 // ─── Wave 4 模型准入与特征识别（MLA / CSA2 / KDA / Engram 全解锁）────────────
 
 export interface Wave4DemoPreset {
-  id: "deepseek-v3-mla" | "hybrid-kda-gqa" | "csa2-sparse-mla" | "engram-conditional";
+  id:
+    | "deepseek-v3-mla"
+    | "deepseek-v4-1-flash"
+    | "glm-5-3-flash"
+    | "hybrid-kda-gqa"
+    | "csa2-sparse-mla"
+    | "engram-conditional";
   label: string;
   shortLabel: string;
   features: readonly Wave4Feature[];
@@ -684,6 +690,104 @@ export const WAVE4_DEMO_PRESETS: readonly Wave4DemoPreset[] = [
       torch_dtype: "bfloat16",
     },
   },
+  {
+    id: "deepseek-v4-1-flash",
+    label: "DeepSeek-V4.1-Flash 官方基准",
+    shortLabel: "DeepSeek-V4.1-Flash",
+    features: ["MLA", "CSA2", "Engram"],
+    recommendedTp: 4,
+    recommendedPp: 1,
+    recommendedDp: 4,
+    recommendedEnableEp: true,
+    recommendedPrecision: "w8a8_dynamic",
+    config: {
+      architectures: ["DeepseekV4ForCausalLM"],
+      model_type: "deepseek_v4",
+      hidden_size: 5120,
+      num_hidden_layers: 40,
+      num_attention_heads: 64,
+      kv_lora_rank: 512,
+      q_lora_rank: 1536,
+      qk_nope_head_dim: 128,
+      qk_rope_head_dim: 64,
+      v_head_dim: 128,
+      uses_sfa_sparse: true,
+      index_topk: 1024,
+      index_head_dim: 128,
+      index_n_heads: 32,
+      indexer_kv_dtype: "int8",
+      intermediate_size: 13824,
+      moe_intermediate_size: 1536,
+      n_routed_experts: 384,
+      num_experts_per_tok: 6,
+      n_shared_experts: 1,
+      first_k_dense_replace: 3,
+      use_engram: true,
+      engram_vocab_size: 1292800,
+      engram_hidden_size: 1280,
+      engram_layers: [1, 11, 21, 31],
+      engram_dp_shared_memory: true,
+      vocab_size: 129280,
+      max_position_embeddings: 163840,
+      tie_word_embeddings: false,
+      torch_dtype: "bfloat16",
+    },
+  },
+  {
+    id: "glm-5-3-flash",
+    label: "GLM-5.3-Flash 官方基准",
+    shortLabel: "GLM-5.3-Flash",
+    features: ["MLA", "CSA2", "KDA"],
+    recommendedTp: 8,
+    recommendedPp: 1,
+    recommendedDp: 2,
+    recommendedEnableEp: true,
+    recommendedPrecision: "w8a8_dynamic",
+    config: {
+      architectures: ["Glm5NextForConditionalGeneration"],
+      model_type: "glm5_next_text",
+      head_dim: 0,
+      hidden_size: 4096,
+      num_hidden_layers: 45,
+      num_attention_heads: 64,
+      num_key_value_heads: 64,
+      kv_lora_rank: 512,
+      q_lora_rank: 1536,
+      qk_nope_head_dim: 256,
+      qk_rope_head_dim: 0,
+      v_head_dim: 256,
+      uses_sfa_sparse: true,
+      index_topk: 2048,
+      index_head_dim: 128,
+      index_n_heads: 32,
+      indexer_kv_dtype: "int8",
+      linear_attn_config: {
+        num_heads: 64,
+        head_dim: 128,
+        short_conv_kernel_size: 4,
+      },
+      layer_types: [
+        ...Array.from({ length: 11 }, () => [
+          "linear_attention",
+          "linear_attention",
+          "linear_attention",
+          "deepseek_sparse_attention",
+        ]).flat(),
+        "linear_attention",
+      ],
+      intermediate_size: 12288,
+      moe_intermediate_size: 2048,
+      n_routed_experts: 288,
+      num_experts_per_tok: 8,
+      n_shared_experts: 1,
+      first_k_dense_replace: 3,
+      num_nextn_predict_layers: 1,
+      vocab_size: 154880,
+      max_position_embeddings: 1048576,
+      tie_word_embeddings: false,
+      dtype: "bfloat16",
+    },
+  },
 ];
 
 function extractWave4FeaturesFromSpec(spec: ModelSpec): Wave4Feature[] {
@@ -716,9 +820,14 @@ function findPresetCaseInsensitive(token: string) {
 function findWave4DemoPreset(token: string): Wave4DemoPreset | undefined {
   const norm = token.trim().toLowerCase();
   if (!norm) return undefined;
+  const alnum = norm.replace(/[^a-z0-9]/g, "");
   return WAVE4_DEMO_PRESETS.find(
     (p) =>
-      p.id.toLowerCase() === norm || p.shortLabel.toLowerCase() === norm || p.label.toLowerCase() === norm,
+      p.id.toLowerCase() === norm ||
+      p.shortLabel.toLowerCase() === norm ||
+      p.label.toLowerCase() === norm ||
+      p.id.toLowerCase().replace(/[^a-z0-9]/g, "") === alnum ||
+      p.shortLabel.toLowerCase().replace(/[^a-z0-9]/g, "") === alnum,
   );
 }
 
@@ -1761,7 +1870,12 @@ function computeNonTorchIncrease(params: {
   notes: string[];
 } {
   const { card, hccl, isMoe, enableEp, worldSize, hcclBuffsizeMiB } = params;
-  const hcclMaterializedBytes = hccl.totalMaterializedMiB * MIB;
+  const hcclReuseFloorBytes = hccl.conditionalReuseLowerBoundMiB * MIB;
+  // Multi-rank groups whose nested `hccl_config.group_name` keeps them distinct at runtime (when not stripped)
+  const multiRankDedupMiB = hccl.logicalGroups
+    .filter((g) => g.deduplicatedInto !== undefined && (g.rankCount ?? 1) > 1)
+    .reduce((sum, g) => sum + (g.bufferSizeMiB ?? 0), 0);
+  const hcclNestedNonReuseExtraBytes = multiRankDedupMiB * MIB;
   // MC2 buffer governed by CANN HCCL_BUFFSIZE (when multi-card MoE/EP active; default 200 MiB/dir -> [100, 400] MiB)
   const mc2Active = isMoe && enableEp && worldSize > 1 && card.family !== "310P";
   const mc2BuffMiB =
@@ -1774,16 +1888,21 @@ function computeNonTorchIncrease(params: {
   const cannLowBytes = (card.family === "310P" ? 0.18 : 0.25) * GIB;
   const cannHighBytes = (card.family === "310P" ? 0.45 : 0.65) * GIB;
 
-  const lowBytes = Math.round(hcclMaterializedBytes + mc2ExtraLow + cannLowBytes);
-  const highBytes = Math.round(hcclMaterializedBytes + mc2ExtraHigh + cannHighBytes);
+  const lowBytes = Math.round(hcclReuseFloorBytes + mc2ExtraLow + cannLowBytes);
+  const highBytes = Math.round(
+    hcclReuseFloorBytes + hcclNestedNonReuseExtraBytes + mc2ExtraHigh + cannHighBytes,
+  );
   const pointBytes = Math.round(
-    hcclMaterializedBytes + (mc2ExtraLow + mc2ExtraHigh) * 0.35 + (cannLowBytes + cannHighBytes) * 0.38,
+    hcclReuseFloorBytes + (mc2ExtraLow + mc2ExtraHigh) * 0.35 + (cannLowBytes + cannHighBytes) * 0.38,
   );
 
-  const formula = `HCCL 去重具象化 ${hccl.totalMaterializedMiB} MiB (${hccl.uniqueMaterializedGroups.length} 组) + CANN 流/上下文${mc2ExtraHigh > 0 ? " + MC2(HCCL_BUFFSIZE)" : ""}`;
+  const formula =
+    `HCCL 配置字段和 ${hccl.totalConfiguredMiB.toLocaleString()} MiB (${hccl.configuredGroupCount} 组) · ` +
+    `条件复用下界 ${hccl.conditionalReuseLowerBoundMiB} MiB (${hccl.uniqueMaterializedGroups.length} 域) + CANN 流/上下文` +
+    `${mc2ExtraHigh > 0 ? " + MC2(HCCL_BUFFSIZE)" : ""}`;
   const notes = [
-    `复用 hcclAccounting 单真源：逻辑 ${hccl.logicalGroups.length} 组，经 _HCCL_PG_REGISTRY 去重后具象化 ${hccl.uniqueMaterializedGroups.length} 组共 ${hccl.totalMaterializedMiB} MiB（去重 ${hccl.deduplicatedGroupCount} 组）；mc2 组传 pg_options=None，由 CANN HCCL_BUFFSIZE 管控。`,
-    `严禁双重扣减：init_snapshot 拍在分布式建组之前，profile_run() 结束后测得的 non_torch_increase 与 non_kv_cache_memory 已包含已具象化的 HCCL/MC2 缓冲与共享工作区，Mode B 日志对账绝不能在其上再手工减一遍 HCCL（worker.py 仅额外保留 ${HCCL_PROFILE_RUN_UNDERESTIMATION_BUFFER_MIB} MiB 低估安全裕度）。`,
+    `三层口径分离（hcclAccounting 单真源）：① Python 逐组配置字段和 ${hccl.totalConfiguredMiB.toLocaleString()} MiB（共 ${hccl.configuredGroupCount} 个显式缓冲组，create_hccl_pg_options 向 Options.hccl_config 写入嵌套 group_name）；② 移除 group_name 差异的反事实复用下界 ${hccl.conditionalReuseLowerBoundMiB} MiB（合并为 ${hccl.uniqueMaterializedGroups.length} 个复用域）；③ mc2 组传 pg_options=None，由 CANN HCCL_BUFFSIZE 管控，实际设备驻留以启动试跑实测 non_torch_increase 为准。`,
+    `严禁双重扣减：init_snapshot 拍在分布式建组之前，profile_run() 结束后测得的 non_torch_increase 与 non_kv_cache_memory 已包含实际驻留的 HCCL/MC2 缓冲与共享工作区，Mode B 日志对账绝不能在其上再手工减一遍 HCCL（worker.py 仅额外保留 ${HCCL_PROFILE_RUN_UNDERESTIMATION_BUFFER_MIB} MiB 低估安全裕度）。`,
   ];
 
   return { lowBytes, pointBytes, highBytes, formula, notes };
@@ -2816,7 +2935,17 @@ function collectQ1Findings(params: {
     }
   }
 
-  // 5. TP / CP (PCP+DCP) topology legality & Wave 4 MLA/CSA2/KDA/Engram architecture checks
+  // 5. TP / PP / CP (PCP+DCP) topology legality & Wave 4 MLA/CSA2/KDA/Engram architecture checks
+  if (ppSize > spec.numLayers) {
+    blockers.push({
+      id: "calc-pp-exceeds-layers",
+      severity: "error",
+      title: "流水线并行 PP 段数超过模型总层数",
+      message: `PP=${ppSize} 超过模型总层数 num_hidden_layers=${spec.numLayers}，会产生无层驻留的空流水段，vLLM get_pp_indices 要求每个 PP 段至少分配 1 层。`,
+      remediation: `将 PP 调小至 <= ${spec.numLayers}。`,
+      sources: ["wiki:pipeline-parallel"],
+    });
+  }
   if (firstAttn.numHeads % tpSize !== 0) {
     blockers.push({
       id: "calc-tp-q-heads-indivisible",
@@ -4704,7 +4833,7 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
     workspaceHcclOverlap: {
       ...hcclEstimate.profileRunOverlap,
       explanation:
-        `已具象化 HCCL 通信域（${hcclEstimate.totalMaterializedMiB} MiB）及共享算子工作区均重叠落在 profile_run() 的 non_torch_increase / non_kv_cache_memory 内，` +
+        `HCCL 通信域（Python 逐组配置字段和 ${hcclEstimate.totalConfiguredMiB.toLocaleString()} MiB / 条件复用下界 ${hcclEstimate.conditionalReuseLowerBoundMiB} MiB）的实际设备驻留及共享算子工作区均重叠落在 profile_run() 的 non_torch_increase / non_kv_cache_memory 内，` +
         `Mode B 日志对账绝不可二次扣减 HCCL；worker.py 仅在建议值中额外留出 ${HCCL_PROFILE_RUN_UNDERESTIMATION_BUFFER_MIB} MiB 安全裕度。`,
       redundancyBufferBytes,
     },

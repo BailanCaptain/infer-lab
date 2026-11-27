@@ -18,6 +18,11 @@ export interface HcclAccountingInput extends CouplingCheckInput {
   sleepModeExtraCleanup?: boolean;
   netloaderEnabled?: boolean;
   netloaderDraftEnabled?: boolean;
+  /**
+   * `create_hccl_pg_options(group_name)` writes `hccl_config = {"group_name": group_name, ...}`,
+   * which `_hccl_pg_registry.py` freezes into `options_key` unless stripped.
+   */
+  preserveNestedGroupNameInKey?: boolean;
 }
 
 export interface HcclDomainEntry {
@@ -25,6 +30,7 @@ export interface HcclDomainEntry {
   bufferSizeMiB: number | null;
   reuseDomain: string;
   ranksSignature: string;
+  rankCount?: number;
   deduplicatedInto?: string;
   source: string;
   notes: string;
@@ -44,6 +50,15 @@ export interface HcclMemoryEstimate {
   logicalGroups: readonly HcclDomainEntry[];
   uniqueMaterializedGroups: readonly HcclDomainEntry[];
   deduplicatedGroupCount: number;
+  /** Configured explicit `hccl_buffer_size` group count (retaining nested `hccl_config.group_name`). */
+  configuredGroupCount: number;
+  /** Configured Python `hccl_buffer_size` sum across all explicit groups (e.g. 7 groups -> 1,250 MiB). */
+  totalConfiguredMiB: number;
+  /** Sum of configured `hccl_buffer_size` across multi-rank (`rankCount > 1`) groups. */
+  activeMultiRankConfiguredMiB: number;
+  /** Counterfactual lower bound when nested `hccl_config.group_name` differences are stripped. */
+  conditionalReuseLowerBoundMiB: number;
+  nestedGroupNamePreventsCrossNameReuse: boolean;
   totalMaterializedMiB: number;
   mc2GovernedByCannBuffsize: boolean;
   profileRunOverlap: ProfileRunOverlapInfo;
@@ -71,7 +86,15 @@ export function resolveReuseDomain(groupName: string): string {
   return "shared";
 }
 
-function makeKey(ranksSignature: string, bufferSizeMiB: number | null, reuseDomain: string): string {
+function makeKey(
+  ranksSignature: string,
+  bufferSizeMiB: number | null,
+  reuseDomain: string,
+  nestedGroupName?: string,
+): string {
+  if (nestedGroupName !== undefined) {
+    return `hccl|${ranksSignature}|${bufferSizeMiB ?? "none"}|${reuseDomain}|group_name=${nestedGroupName}`;
+  }
   return `hccl|${ranksSignature}|${bufferSizeMiB ?? "none"}|${reuseDomain}`;
 }
 
@@ -210,6 +233,7 @@ export function estimateHcclDomainMemory(
       bufferSizeMiB,
       reuseDomain: resolveReuseDomain(groupName),
       ranksSignature: formatRanksSignature(ranks),
+      rankCount: ranks.length,
       source,
       notes,
     });
@@ -505,17 +529,42 @@ export function estimateHcclDomainMemory(
     );
   }
 
-  // Deduplicate via _HCCL_PG_REGISTRY key: (ranks, buffer_size, reuse_domain)
+  // Deduplicate via _HCCL_PG_REGISTRY key:
+  // Note: create_hccl_pg_options(group_name) writes nested Options.hccl_config["group_name"],
+  // which _hccl_pg_registry.py freezes into options_key unless stripped.
+  const preserveGroupName = Boolean(input.preserveNestedGroupNameInKey);
   const seen = new Map<string, HcclDomainEntry>();
+  const seenConditionalReuse = new Map<string, HcclDomainEntry>();
   const logicalGroups: HcclDomainEntry[] = [];
   const uniqueMaterializedGroups: HcclDomainEntry[] = [];
+  let configuredGroupCount = 0;
+  let totalConfiguredMiB = 0;
+  let activeMultiRankConfiguredMiB = 0;
+  let conditionalReuseLowerBoundMiB = 0;
 
   for (const entry of candidateGroups) {
     if (entry.bufferSizeMiB === null) {
       logicalGroups.push(entry);
       continue;
     }
-    const key = makeKey(entry.ranksSignature, entry.bufferSizeMiB, entry.reuseDomain);
+    configuredGroupCount += 1;
+    totalConfiguredMiB += entry.bufferSizeMiB;
+    if ((entry.rankCount ?? 1) > 1) {
+      activeMultiRankConfiguredMiB += entry.bufferSizeMiB;
+    }
+
+    const condKey = makeKey(entry.ranksSignature, entry.bufferSizeMiB, entry.reuseDomain);
+    if (!seenConditionalReuse.has(condKey) || entry.groupName === "pp_broadcast") {
+      seenConditionalReuse.set(condKey, entry);
+      conditionalReuseLowerBoundMiB += entry.bufferSizeMiB;
+    }
+
+    const key = makeKey(
+      entry.ranksSignature,
+      entry.bufferSizeMiB,
+      entry.reuseDomain,
+      preserveGroupName ? entry.groupName : undefined,
+    );
     const existing = seen.get(key);
     if (existing && entry.groupName !== "pp_broadcast") {
       logicalGroups.push({
@@ -537,6 +586,11 @@ export function estimateHcclDomainMemory(
     logicalGroups,
     uniqueMaterializedGroups,
     deduplicatedGroupCount: logicalGroups.filter((g) => g.deduplicatedInto !== undefined).length,
+    configuredGroupCount,
+    totalConfiguredMiB,
+    activeMultiRankConfiguredMiB,
+    conditionalReuseLowerBoundMiB,
+    nestedGroupNamePreventsCrossNameReuse: totalConfiguredMiB > conditionalReuseLowerBoundMiB,
     totalMaterializedMiB,
     mc2GovernedByCannBuffsize: true,
     profileRunOverlap: {
@@ -544,7 +598,7 @@ export function estimateHcclDomainMemory(
       initSnapshotPrecedesDistributedInit: true,
       underestimationSafetyBufferMiB: HCCL_PROFILE_RUN_UNDERESTIMATION_BUFFER_MIB,
       nonTorchMemoryNote:
-        "NPUWorker._init_device captures init_snapshot BEFORE _init_worker_distributed_environment(), and profile_run() runs dummy forward passes (plus MC2 warmup) to materialize HCCL buffers; therefore profile_result.non_kv_cache_memory ALREADY includes materialized HCCL buffers (do not double-count in log reconciliation mode; worker.py also reserves a 150 MiB underestimation safety buffer).",
+        "NPUWorker._init_device captures init_snapshot BEFORE _init_worker_distributed_environment(), and profile_run() runs dummy forward passes (plus MC2 warmup) to materialize HCCL buffers; create_hccl_pg_options writes nested hccl_config.group_name (so Python configured fields sum higher than the conditional cross-name reuse lower bound), and measured residency ALREADY lands inside profile_result.non_kv_cache_memory (never double-count in log reconciliation; worker.py also reserves 150 MiB safety buffer).",
       anchors: getProfileRunOverlapAnchors(version),
     },
   };

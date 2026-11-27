@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { parseHfConfig } from "./parseHfConfig";
+import { kvBytesPerTokenLayer } from "./analyze";
+import { extractStructuralHfConfig, parseHfConfig } from "./parseHfConfig";
 
 const validQwen3 = {
   model_type: "qwen3",
@@ -70,5 +72,83 @@ describe("parseHfConfig dimension bounds and safe integer validation", () => {
     expect(() => parseHfConfig({ ...validMoe, num_experts: undefined, num_local_experts: 5_000 })).toThrow(
       /num_local_experts/,
     );
+  });
+
+  it("Red-Team B1 P2-1..P2-4 & P2-8: parses official GLM-5.3-Flash head_dim=0 sentinel, rejects negative MLA/MoE/pos bounds, and resolves qwen3_next interval 0/1", () => {
+    // P2-1: Bundled official GLM-5.3-Flash config with text_config.head_dim=0 parses 45 layers (34 KDA + 11 DSA)
+    const officialGlmRaw = JSON.parse(
+      readFileSync("public/experiences/glm-flow/reference/official-config.json", "utf8"),
+    ) as unknown;
+    const glmSpec = parseHfConfig(officialGlmRaw);
+    expect(glmSpec.numLayers).toBe(45);
+    expect(glmSpec.layers.filter((l) => l.attention.kind === "linear_kda")).toHaveLength(34);
+    expect(glmSpec.layers.filter((l) => l.attention.kind === "dsa")).toHaveLength(11);
+    expect(glmSpec.maxPosition).toBe(1_048_576);
+    expect(glmSpec.vocab).toBe(154_880);
+    const compactGlm = extractStructuralHfConfig(officialGlmRaw);
+    expect(parseHfConfig(compactGlm).layers.filter((l) => l.attention.kind === "linear_kda")).toHaveLength(
+      34,
+    );
+
+    // Generic GQA with head_dim=0 must still fail
+    expect(() => parseHfConfig({ ...validQwen3, head_dim: 0 })).toThrow(/head_dim/);
+
+    // P2-2: Reject nonpositive MLA kv_lora_rank / qk_nope_head_dim / v_head_dim and negative qk_rope_head_dim; preserve 0-width RoPE
+    const baseMla = {
+      model_type: "deepseek_v3",
+      hidden_size: 128,
+      num_hidden_layers: 2,
+      num_attention_heads: 4,
+      intermediate_size: 256,
+      vocab_size: 256,
+      kv_lora_rank: 64,
+      qk_nope_head_dim: 32,
+      qk_rope_head_dim: 16,
+      v_head_dim: 32,
+    };
+    expect(() => parseHfConfig({ ...baseMla, kv_lora_rank: -64 })).toThrow(/kv_lora_rank/);
+    expect(() => parseHfConfig({ ...baseMla, kv_lora_rank: 0 })).toThrow(/kv_lora_rank/);
+    expect(() => parseHfConfig({ ...baseMla, qk_nope_head_dim: 0 })).toThrow(/qk_nope_head_dim/);
+    expect(() => parseHfConfig({ ...baseMla, v_head_dim: -8 })).toThrow(/v_head_dim/);
+    expect(() => parseHfConfig({ ...baseMla, qk_rope_head_dim: -1 })).toThrow(/qk_rope_head_dim/);
+    const zeroRope = parseHfConfig({ ...baseMla, qk_rope_head_dim: 0 });
+    expect(kvBytesPerTokenLayer(zeroRope.layers[0]!.attention, 2)).toBe(128);
+
+    // P2-3: Require integer num_experts_per_tok in [1, num_experts]
+    expect(() => parseHfConfig({ ...validMoe, num_experts: 2, num_experts_per_tok: 8 })).toThrow(
+      /num_experts_per_tok/,
+    );
+    expect(() => parseHfConfig({ ...validMoe, num_experts_per_tok: 0 })).toThrow(/num_experts_per_tok/);
+    expect(() => parseHfConfig({ ...validMoe, num_experts_per_tok: 2.5 })).toThrow(/num_experts_per_tok/);
+    const twoExpDefault = parseHfConfig({ ...validMoe, num_experts: 2, num_experts_per_tok: undefined });
+    expect(twoExpDefault.layers[0]!.mlp.kind === "moe" && twoExpDefault.layers[0]!.mlp.topK).toBe(2);
+
+    // P2-4: Reject nonpositive explicit max_position_embeddings
+    expect(() => parseHfConfig({ ...validQwen3, max_position_embeddings: -7 })).toThrow(
+      /max_position_embeddings/,
+    );
+    expect(() => parseHfConfig({ ...validQwen3, max_position_embeddings: 0 })).toThrow(
+      /max_position_embeddings/,
+    );
+
+    // P2-8: qwen3_next full_attention_interval = 1 (all full) vs 0 (all linear)
+    const baseNext = {
+      model_type: "qwen3_next",
+      hidden_size: 1024,
+      num_hidden_layers: 4,
+      num_attention_heads: 8,
+      num_key_value_heads: 2,
+      head_dim: 128,
+      linear_num_value_heads: 4,
+      linear_num_key_heads: 1,
+      linear_key_head_dim: 128,
+      linear_value_head_dim: 128,
+      intermediate_size: 2048,
+      vocab_size: 32000,
+    };
+    const nextInt1 = parseHfConfig({ ...baseNext, full_attention_interval: 1 });
+    expect(nextInt1.layers.every((l) => l.attention.kind === "gqa")).toBe(true);
+    const nextInt0 = parseHfConfig({ ...baseNext, full_attention_interval: 0 });
+    expect(nextInt0.layers.every((l) => l.attention.kind === "linear_kda")).toBe(true);
   });
 });

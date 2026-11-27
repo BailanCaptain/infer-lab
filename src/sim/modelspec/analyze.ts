@@ -320,16 +320,18 @@ export function kvBytesPerTokenLayer(
 ): number {
   if (a.kind === "linear_kda") return 0;
   if (a.kind === "mla") {
-    return (a.kvLoraRank ?? 512) * kvDtypeBytes + (a.qkRopeHeadDim ?? 64) * ropeDtypeBytes;
+    const kvLora = Math.max(1, a.kvLoraRank ?? 512);
+    const qkRope = Math.max(0, a.qkRopeHeadDim ?? 64);
+    return kvLora * kvDtypeBytes + qkRope * ropeDtypeBytes;
   }
   if (a.kind === "dsa") {
     const base =
       a.kvLoraRank !== undefined
-        ? a.kvLoraRank * kvDtypeBytes + (a.qkRopeHeadDim ?? 64) * ropeDtypeBytes
-        : 2 * a.numKvHeads * a.headDim * kvDtypeBytes;
-    return base + indexerBytesPerTokenLayer(a);
+        ? Math.max(1, a.kvLoraRank) * kvDtypeBytes + Math.max(0, a.qkRopeHeadDim ?? 64) * ropeDtypeBytes
+        : 2 * Math.max(1, a.numKvHeads) * Math.max(1, a.headDim) * kvDtypeBytes;
+    return base + Math.max(0, indexerBytesPerTokenLayer(a));
   }
-  return 2 * a.numKvHeads * a.headDim * kvDtypeBytes;
+  return 2 * Math.max(1, a.numKvHeads) * Math.max(1, a.headDim) * kvDtypeBytes;
 }
 
 /**

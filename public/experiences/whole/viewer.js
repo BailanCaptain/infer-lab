@@ -392,7 +392,7 @@ const DEPLOY_MODEL_SPECS={
  'qwen3-30b-a3b':{L:48,nH:32,nKv:4,moe:1,fDense:0,nExp:128,topK:8,nShared:0,mla:0,csa2:0,kda:0,engram:0,tie:0,tpl:0},
  'qwen3-235b-a22b':{L:94,nH:64,nKv:4,moe:1,fDense:0,nExp:128,topK:8,nShared:0,mla:0,csa2:0,kda:0,engram:0,tie:0,tpl:0},
  'deepseek-v3-mla':{L:61,nH:128,nKv:1,moe:1,fDense:3,nExp:256,topK:8,nShared:1,mla:1,kvLora:512,qkRope:64,csa2:0,kda:0,engram:0,tie:0,tpl:0},
- 'deepseek-v4-1-flash':{L:40,nH:64,nKv:1,moe:1,fDense:3,nExp:256,topK:8,nShared:1,mla:1,kvLora:512,qkRope:64,csa2:1,kda:0,engram:1,tie:0,tpl:0},
+ 'deepseek-v4-1-flash':{L:40,nH:64,nKv:1,moe:1,fDense:3,nExp:384,topK:6,nShared:1,mla:1,kvLora:512,qkRope:64,csa2:1,kda:0,engram:1,tie:0,tpl:0},
  'glm-5-3-flash':{L:45,nH:64,nKv:1,moe:1,fDense:3,nExp:288,topK:8,nShared:1,mla:1,kvLora:512,qkRope:0,csa2:1,kda:1,engram:0,tie:0,tpl:0},
  'hybrid-kda-gqa':{L:32,nH:32,nKv:8,moe:0,fDense:32,nExp:0,topK:0,nShared:0,mla:0,csa2:0,kda:1,engram:0,tie:0,tpl:0},
  'csa2-sparse-mla':{L:61,nH:128,nKv:1,moe:1,fDense:3,nExp:256,topK:8,nShared:1,mla:1,kvLora:512,qkRope:64,csa2:1,kda:0,engram:0,tie:0,tpl:0},
@@ -417,7 +417,10 @@ function isLinearLayerTypeToken(t){
  return /(linear|kda|gdn|deltanet)/i.test(String(t||'').trim());
 }
 function resolveLinearLayerMask(cfg,mType,L){
+ const hasLinCfg=Boolean(cfg.linear_attn_config&&typeof cfg.linear_attn_config==='object'&&!Array.isArray(cfg.linear_attn_config));
  const explicitTypes=Array.isArray(cfg.layer_types)?cfg.layer_types:(Array.isArray(cfg.hybrid_layer_pattern)?cfg.hybrid_layer_pattern:null);
+ const kdaModel=['kimi_linear','qwen3_next','linear_kda','kda','bailing_moe_v3'].includes(mType)||hasLinCfg||isTruthyHfFlag(cfg.kda)||isTruthyHfFlag(cfg.linear_kda)||isTruthyHfFlag(cfg.kimi_linear)||isTruthyHfFlag(cfg.use_kda)||(explicitTypes?explicitTypes.some(isLinearLayerTypeToken):false)||(typeof cfg.hybrid_override_pattern==='string'&&/(linear|kda|gdn)/i.test(cfg.hybrid_override_pattern));
+ if(!kdaModel)return Array.from({length:L},()=>0);
  if(explicitTypes&&explicitTypes.length>0){
   return Array.from({length:L},(_,i)=>isLinearLayerTypeToken(explicitTypes[i%explicitTypes.length])?1:0);
  }
@@ -431,15 +434,9 @@ function resolveLinearLayerMask(cfg,mType,L){
    });
   }
  }
- if(Number.isInteger(cfg.full_attention_interval)&&cfg.full_attention_interval>1){
-  return Array.from({length:L},(_,i)=>(i+1)%cfg.full_attention_interval===0?0:1);
- }
- const kdaModel=['kimi_linear','qwen3_next','linear_kda','kda','bailing_moe_v3'].includes(mType)||isTruthyHfFlag(cfg.kda)||isTruthyHfFlag(cfg.linear_kda)||isTruthyHfFlag(cfg.kimi_linear)||isTruthyHfFlag(cfg.use_kda);
- if(kdaModel){
-  if(cfg.all_linear===true||cfg.full_attention_interval===0)return Array.from({length:L},()=>1);
-  return Array.from({length:L},(_,i)=>(i+1)%4===0?0:1);
- }
- return Array.from({length:L},()=>0);
+ if(cfg.all_linear===true||cfg.full_attention_interval===0)return Array.from({length:L},()=>1);
+ const interval=Number.isInteger(cfg.full_attention_interval)&&cfg.full_attention_interval>=1?cfg.full_attention_interval:4;
+ return Array.from({length:L},(_,i)=>(i+1)%interval===0?0:1);
 }
 function resolveCustomSpecOverride(baseSpec){
  if(!baseSpec?.tpl)return baseSpec;
@@ -460,11 +457,13 @@ function resolveCustomSpecOverride(baseSpec){
   const hasFullLayer=linearMask.some(v=>!v);
   const kda=linearMask.some(Boolean)?1:0;
   const baseHeads=Number.isInteger(cfg.num_attention_heads)&&cfg.num_attention_heads>0?cfg.num_attention_heads:baseSpec.nH;
-  const linValHeads=Number.isInteger(cfg.linear_num_value_heads)&&cfg.linear_num_value_heads>0?cfg.linear_num_value_heads:baseHeads;
-  const linKeyHeads=Number.isInteger(cfg.linear_num_key_heads)&&cfg.linear_num_key_heads>0?cfg.linear_num_key_heads:(Number.isInteger(cfg.num_key_value_heads)&&cfg.num_key_value_heads>0?cfg.num_key_value_heads:linValHeads);
+  const linCfg=(cfg.linear_attn_config&&typeof cfg.linear_attn_config==='object'&&!Array.isArray(cfg.linear_attn_config))?cfg.linear_attn_config:null;
+  const linCfgHeads=Number.isInteger(linCfg?.num_heads)&&linCfg.num_heads>0?linCfg.num_heads:null;
+  const linValHeads=Number.isInteger(cfg.linear_num_value_heads)&&cfg.linear_num_value_heads>0?cfg.linear_num_value_heads:(Number.isInteger(cfg.num_v_heads)&&cfg.num_v_heads>0?cfg.num_v_heads:(linCfgHeads??baseHeads));
+  const linKeyHeads=Number.isInteger(cfg.linear_num_key_heads)&&cfg.linear_num_key_heads>0?cfg.linear_num_key_heads:(Number.isInteger(cfg.num_k_heads)&&cfg.num_k_heads>0?cfg.num_k_heads:(linCfgHeads??baseHeads));
   const nH=hasFullLayer?baseHeads:linValHeads;
-  const mla=(hasFullLayer&&(Number(cfg.kv_lora_rank)>0||['deepseek_v2','deepseek_v3','deepseek_v32','deepseek_v4','deepseek_v41','glm4_moe_lite','glm5','glm5_next'].includes(mType)))?1:0;
-  const csa2=(hasFullLayer&&(isTruthyHfFlag(cfg.index_topk)||isTruthyHfFlag(cfg.dsa)||isTruthyHfFlag(cfg.csa2)||isTruthyHfFlag(cfg.use_csa2)||isTruthyHfFlag(cfg.cross_stage_attention)||isTruthyHfFlag(cfg.uses_sfa_sparse)||['deepseek_v4','deepseek_v41','glm5'].includes(mType)||mType.includes('csa2')))?1:0;
+  const mla=(hasFullLayer&&((cfg.kv_lora_rank!==undefined&&cfg.kv_lora_rank!==null&&Number(cfg.kv_lora_rank)>0)||['deepseek_v2','deepseek_v3','deepseek_v32','deepseek_v4','deepseek_v41','glm4_moe_lite','glm5','glm5_next','glm5_next_text'].includes(mType)))?1:0;
+  const csa2=(hasFullLayer&&(isTruthyHfFlag(cfg.index_topk)||isTruthyHfFlag(cfg.dsa)||isTruthyHfFlag(cfg.csa2)||isTruthyHfFlag(cfg.use_csa2)||isTruthyHfFlag(cfg.cross_stage_attention)||isTruthyHfFlag(cfg.uses_sfa_sparse)||['deepseek_v4','deepseek_v41','glm5','glm5_next','glm5_next_text'].includes(mType)||mType.includes('csa2')))?1:0;
   const nKv=!hasFullLayer?linKeyHeads:(mla?1:(Number.isInteger(cfg.num_key_value_heads)&&cfg.num_key_value_heads>0?cfg.num_key_value_heads:nH));
   const nExp=Number(cfg.n_routed_experts||cfg.num_experts||cfg.num_local_experts||0);
   const moe=nExp>0?1:0;
@@ -492,7 +491,10 @@ function computeDeployRankShard(plan,rankIdx){
  const isMultiNode=plan.totalRanks>plan.ranksPerNode;
  const nodeIdx=Math.floor(r/plan.ranksPerNode),isLocal=nodeIdx===0;
  const localR=r%plan.ranksPerNode;
- const slotIdx=Math.floor(localR/plan.diesPerSlot),dieIdx=localR%plan.diesPerSlot;
+ const localActiveRanks=Math.min(plan.totalRanks,plan.ranksPerNode);
+ const hasVd=Array.isArray(plan.visibleDevices)&&plan.visibleDevices.length>=localActiveRanks;
+ const physUnit=(hasVd&&localR<plan.visibleDevices.length)?plan.visibleDevices[localR]:localR;
+ const slotIdx=Math.floor(physUnit/plan.diesPerSlot),dieIdx=physUnit%plan.diesPerSlot;
  const slotCode=`${plan.partPrefix}${slotIdx}`;
  const slotLabel=plan.diesPerSlot===2
   ?(plan.partPrefix==='card'
@@ -501,8 +503,8 @@ function computeDeployRankShard(plan,rankIdx){
   :`${isMultiNode?`节点 #${nodeIdx} · `:''}物理模组 ${slotCode}（单卡 ${plan.cardGiB} GiB）`;
  const multiNodeNote=isMultiNode
   ?(isLocal
-   ?`跨 ${plan.nodeCount} 台整机共 ${plan.totalRanks} Ranks · 当前选中本机（节点 #0）槽位`
-   :`跨 ${plan.nodeCount} 台整机共 ${plan.totalRanks} Ranks · Rank ${r} 位于远端节点 #${nodeIdx}（3D 舞台展示节点 #0）`)
+   ?`跨 ${plan.nodeCount} 台整机共 ${plan.totalRanks} Ranks；当前选中本机（节点 #0）槽位`
+   :`跨 ${plan.nodeCount} 台整机共 ${plan.totalRanks} Ranks；Rank ${r} 位于远端节点 #${nodeIdx}（3D 舞台仅渲染第 0 台整机）`)
   :null;
  const inner=tp*pcp,repStride=inner*pp;
  const dpRep=Math.floor(r/repStride),ppStage=Math.floor((r%repStride)/inner),tpRank=r%tp,pcpRank=Math.floor((r%inner)/tp);
@@ -522,10 +524,10 @@ function computeDeployRankShard(plan,rankIdx){
  const tplNote=spec.tpl?`（按 ${spec.L} 层代表结构示意）`:'';
  const endp=pp<=1?(spec.tie?' + 共享词表/LM Head':' + embed_tokens + lm_head'):(ppStage===0?' + 输入词表 embed_tokens':(ppStage===effStages-1?' + final_norm / lm_head':''));
  const remTxt=pp>1&&remL>0?`；余 ${remL} 层自倒数第 2 段往前分配`:'';
- const ppText=lCount>0?`第 ${lStart}–${lEnd} 层（共 ${lCount}/${spec.L} 层${endp}${remTxt}）${tplNote}`:`空流水段（PP=${pp} 超过层数 ${spec.L}）`;
+ const ppText=lCount>0?`第 ${lStart}–${lEnd} 层（共 ${lCount}/${spec.L} 层${endp}${remTxt}）${tplNote}`:`空流水段（PP=${pp} 超过模型总层数 ${spec.L}）`;
  const qPer=Math.max(1,Math.ceil(spec.nH/tp)),q0=Math.min(spec.nH-1,tpRank*qPer),q1=Math.min(spec.nH-1,q0+qPer-1);
  const tpText=tp===1
-  ?`TP=1 整份常驻（QKV / GateUp / O / Down 不切分，Q 头 H0–H${spec.nH-1}）`
+  ?`TP=1 整份常驻（QKV / GateUp / O / Down 矩阵不切分，Q 头 H0–H${spec.nH-1}）`
   :`QKV / GateUp 按列切 1/${tp}（分片 #${tpRank}/${tp}，Q 头 H${q0}–H${q1}）；O / Down 按行切 1/${tp}`;
  const dcpTxt=dcp>1?`；DCP=${dcp} 按历史序列位置切 1/${dcp}`:'';
  let kvText='',kvWarnBadge=null;
@@ -533,16 +535,16 @@ function computeDeployRankShard(plan,rankIdx){
   kvWarnBadge='MLA 潜向量全卡驻留';
   const kvLora=spec.kvLora??512,qkRope=spec.qkRope??64;
   const latentVec=qkRope>0?`c_KV(${kvLora}) + k_R(${qkRope})`:`c_KV(${kvLora})`;
-  kvText=`单头低秩潜向量 ${latentVec} 在 TP 各卡完整驻留，不按 TP 切头${spec.csa2?'（含 Indexer 索引全卡驻留）':''}${dcpTxt}`;
+  kvText=`MLA 潜向量全卡驻留：单头低秩潜向量 ${latentVec} 在 TP 各卡完整驻留，不随 TP 切头${spec.csa2?'（含 Lightning Indexer 索引缓存全卡驻留）':''}${dcpTxt}`;
  }else if(tp>spec.nKv){
   const rep=Math.max(1,Math.floor(tp/spec.nKv)),kvIdx=Math.min(spec.nKv-1,Math.floor(tpRank/rep));
   kvWarnBadge=`KV 头复制 (TP=${tp} > KV=${spec.nKv})`;
-  kvText=`总 KV 头仅 ${spec.nKv} 个少于 TP=${tp}，本卡驻留 KV${kvIdx} 完整副本（每 ${rep} 张 TP 卡共享同一份 KV）${dcpTxt}`;
+  kvText=`KV 头复制 (TP > numKvHeads)：总 KV 头仅 ${spec.nKv} 个 < TP=${tp}，本卡驻留 KV${kvIdx} 完整副本（每 ${rep} 张 TP 卡共享同一 KV 头）${dcpTxt}`;
  }else if(tp===1){
-  kvText=`完整持有全部 ${spec.nKv} 个 KV 头（KV0–KV${spec.nKv-1}）${spec.kda?'；KDA 线性状态整份常驻':''}${dcpTxt}`;
+  kvText=`完整持有全部 ${spec.nKv} 个 KV 头（KV0–KV${spec.nKv-1}）${spec.kda?'；KDA 线性层固定状态整份常驻':''}${dcpTxt}`;
  }else{
   const kvPer=Math.max(1,Math.ceil(spec.nKv/tp)),k0=Math.min(spec.nKv-1,tpRank*kvPer),k1=Math.min(spec.nKv-1,k0+kvPer-1);
-  kvText=`持有 ${kvPer}/${spec.nKv} 个 KV 头（${k0===k1?`KV${k0}`:`KV${k0}–KV${k1}`}）${spec.kda?`；KDA 递归/卷积状态按 1/${tp} 切头`:''}${dcpTxt}`;
+  kvText=`持有 ${kvPer}/${spec.nKv} 个 KV 头（${k0===k1?`KV${k0}`:`KV${k0}–KV${k1}`}）${spec.kda?`；KDA 线性层递归/卷积状态按 1/${tp} 切头`:''}${dcpTxt}`;
  }
  let mInStage=0,dInStage=0;
  if(lCount>0&&spec.moe){
@@ -559,8 +561,8 @@ function computeDeployRankShard(plan,rankIdx){
  let moeText='';
  if(!spec.moe){
   moeText=tp===1
-   ?`稠密 FFN（无路由专家）：Gate / Up / Down 整份驻留${spec.engram?'；Engram 记忆表默认卸载主机内存':''}`
-   :`稠密 FFN（无路由专家）：Gate / Up 按列切 1/${tp}，Down 按行切 1/${tp}${spec.engram?'；Engram 记忆表默认卸载主机内存':''}`;
+   ?`稠密 FFN（无路由专家）：Gate / Up / Down 整份驻留${spec.engram?'；Engram 条件记忆表默认卸载至主机内存':''}`
+   :`稠密 FFN（无路由专家）：Gate / Up 按列切 1/${tp}，Down 按行切 1/${tp}${spec.engram?'；Engram 条件记忆表默认卸载至主机内存':''}`;
  }else if(lCount===0){
   moeText='空流水段：本卡无层驻留（不承载路由专家或共享专家）';
  }else if(mInStage===0){
@@ -588,17 +590,17 @@ function computeDeployRankShard(plan,rankIdx){
  if(dcp>1&&pcp<=1)comm.push(`DCP 解码上下文并行（KV 历史按 1/${dcp} 切分并跨卡归约注意力）`);
  if(spec.moe&&ep&&epWorld>1&&mInStage>0)comm.push(`EP 组内 All-to-All 或 MC2（${epWorld} 卡专家分发/合并）`);
  if(pp>1){
-  const pDir=ppStage===0?'向 PP 段 #1 点对点传激活':(ppStage===effStages-1?`接收 PP 段 #${ppStage-1} 激活并输出 logits`:`在 PP 段 #${ppStage-1} → #${ppStage+1} 间 P2P 传激活`);
+  const pDir=ppStage>=effStages?`空流水段（有效层段仅 #0–#${effStages-1}，配置阻断态无有效层间激活接力）`:(effStages<=1?'单层模型占满 PP 段 #0（其余流水段为空阻断态）':(ppStage===0?'向 PP 段 #1 点对点传激活':(ppStage===effStages-1?`接收 PP 段 #${ppStage-1} 激活并输出 logits`:`在 PP 段 #${ppStage-1} → #${ppStage+1} 间 P2P 接力传激活`)));
   comm.push(`PP 段间 P2P（${pDir}）`);
  }
- if(dp>1&&!(spec.moe&&ep&&mInStage>0))comm.push(`DP 副本 #${dpRep} 独立服务请求批次`);
- if(!comm.length)comm.push('单卡独立完成全部层前向，零跨卡集合通信');
+ if(dp>1&&!(spec.moe&&ep&&mInStage>0))comm.push(`DP 副本 #${dpRep} 独立承载请求批次（推理期无梯度同步）`);
+ if(!comm.length)comm.push('单卡独立完成全部层前向，无跨卡集合通信');
  return {
   rank:r,isLocal,slotIdx,dieIdx,slotLabel,multiNodeNote,
   groupBadge:gParts.join(' · '),ppText,tpText,kvText,kvWarnBadge,moeText,
   commText:comm.join(' · '),
   ppBudgetNote:pp>1?'注：PP>1 时 3D 显存柱高度统一按瓶颈 PP 段的单卡峰值预算水位绘制；本卡实际驻留层段见上方「PP 流水层区间」。':null,
-  boundaryNote:'注：3D 弧线仅表达逻辑通信分组与数据交接，不代表交换芯片真实包路由或物理线序。'
+  boundaryNote:'注：3D 连线表达逻辑并行分组与数据交接关系，不冒充交换芯片物理走线或真实包序。'
  };
 }
 function computeDeployArcs(plan){
@@ -638,39 +640,63 @@ const DEPLOY_OOM_LABELS={
  headroom_overflow:'录图穿透 1−u 裕度',
  headroom_risk:'录图逼近 1−u 余量风险'
 };
+const DEPLOY_ALLOWED_PRECISIONS=new Set(['bf16','fp16','w8a8','w8a8_dynamic','w4a8','fp8_block','w8a8sc_310p']);
+const DEPLOY_ALLOWED_KV_DTYPES=new Set(['auto','int8','mxfp8']);
+const DEPLOY_ALLOWED_CUDAGRAPH=new Set(['NONE','PIECEWISE','FULL_DECODE_ONLY','FULL','FULL_AND_PIECEWISE']);
 function parseDeployParam(raw){
- if(!raw||raw.length>1024||!/^[A-Za-z0-9_-]+$/.test(raw)||raw.length%4===1)return null;
+ const trimmed=typeof raw==='string'?raw.trim():'';
+ if(!trimmed||trimmed.length>1024||!/^[A-Za-z0-9_-]+$/.test(trimmed)||trimmed.length%4===1)return null;
  try{
-  const pad=(4-(raw.length%4))%4;
-  const bin=atob(raw.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat(pad));
+  const pad=(4-(trimmed.length%4))%4;
+  const bin=atob(trimmed.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat(pad));
   const bytes=new Uint8Array(bin.length);
   for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
   const txt=new TextDecoder('utf-8',{fatal:true}).decode(bytes);
+  if(txt.includes('\0')||!txt.trim())return null;
   const o=JSON.parse(txt);
   if(!o||typeof o!=='object'||Array.isArray(o)||o.v!==1)return null;
   const card=DEPLOY_CARDS[o.c],mName=DEPLOY_MODEL_NAMES[o.m];
-  if(!card||!mName||!DEPLOY_OOM_LABELS[o.oom])return null;
-  const okP=n=>Number.isInteger(n)&&n>=1&&n<=64;
+  if(!card||!mName||typeof o.oom!=='string'||!Object.hasOwn(DEPLOY_OOM_LABELS,o.oom))return null;
+  const okInt=(n,lo,hi)=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=lo&&n<=hi;
+  const okBoolFlag=v=>v===0||v===1||typeof v==='boolean';
+  const okP=n=>okInt(n,1,64);
   const pcp=o.pcp===undefined?1:o.pcp,dcp=o.dcp===undefined?1:o.dcp;
   if(!okP(o.tp)||!okP(o.pp)||!okP(o.dp)||!okP(pcp)||!okP(dcp))return null;
-  if(o.ep!==0&&o.ep!==1&&typeof o.ep!=='boolean')return null;
-  if(!Number.isInteger(o.r)||o.r<1||o.r>4096||o.r!==o.tp*o.pp*o.dp*pcp)return null;
+  if(!okBoolFlag(o.ep))return null;
+  if(!okInt(o.r,1,4096)||o.r!==o.tp*o.pp*o.dp*pcp)return null;
   const okCg=o.cg===card.gib||(o.c==='950dt-128g'&&o.cg===128);
   if(!okCg||typeof o.u!=='number'||!Number.isFinite(o.u)||o.u<0.1||o.u>0.99)return null;
   const okG=v=>typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<=4096;
   if(!okG(o.w)||!okG(o.kv)||!okG(o.rt))return null;
+  if(o.ho!==undefined&&!okBoolFlag(o.ho))return null;
+  if(o.hr!==undefined&&!okBoolFlag(o.hr))return null;
+  if(o.qb!==undefined&&!okBoolFlag(o.qb))return null;
   let effRanksPerNode=card.ranks;
   if(o.dl!==undefined){
-   if(!Number.isInteger(o.dl)||o.dl<1||o.dl>o.dp||o.dp%o.dl!==0||o.dl*o.tp*o.pp*pcp>card.ranks)return null;
+   if(!okInt(o.dl,1,o.dp)||o.dp%o.dl!==0||o.dl*o.tp*o.pp*pcp>card.ranks)return null;
    effRanksPerNode=o.dl*o.tp*o.pp*pcp;
   }
+  if(o.bs!==undefined&&!okInt(o.bs,16,1024))return null;
+  if(o.sm!==undefined&&o.sm!=='static'&&o.sm!=='reconcile')return null;
+  if(o.pr!==undefined&&(typeof o.pr!=='string'||!DEPLOY_ALLOWED_PRECISIONS.has(o.pr)))return null;
+  if(o.kd!==undefined&&(typeof o.kd!=='string'||!DEPLOY_ALLOWED_KV_DTYPES.has(o.kd)))return null;
+  if(o.nz!==undefined&&o.nz!==0&&o.nz!==1&&o.nz!==2)return null;
+  if(o.ml!==undefined&&!okInt(o.ml,64,1048576))return null;
+  if(o.bt!==undefined&&!okInt(o.bt,1,1048576))return null;
+  if(o.ms!==undefined&&!okInt(o.ms,1,65536))return null;
+  if(o.cm!==undefined&&(typeof o.cm!=='string'||!DEPLOY_ALLOWED_CUDAGRAPH.has(o.cm)))return null;
+  if(o.v2!==undefined&&!okBoolFlag(o.v2))return null;
+  if(o.pf!==undefined&&!okInt(o.pf,1,1048576))return null;
+  if(o.db!==undefined&&!okInt(o.db,1,65536))return null;
+  if(o.dc!==undefined&&!okInt(o.dc,1,1048576))return null;
+  if(o.vr!==undefined&&o.vr!=='v0.30.0'&&o.vr!=='main')return null;
   const localRanks=Math.min(o.r,effRanksPerNode);
   let visibleDevices=null;
   if(o.vd!==undefined){
    if(!Array.isArray(o.vd)||o.vd.length===0||o.vd.length>card.ranks)return null;
    const seenVd=new Set(),vds=[];
    for(const v of o.vd){
-    if(!Number.isInteger(v)||v<0||v>=card.ranks||seenVd.has(v))return null;
+    if(!okInt(v,0,card.ranks-1)||seenVd.has(v))return null;
     seenVd.add(v);vds.push(v);
    }
    visibleDevices=vds;
@@ -687,10 +713,12 @@ function parseDeployParam(raw){
    totalRanks:o.r,localRanks,nodeCount:Math.max(1,Math.ceil(o.r/effRanksPerNode)),
    activePhysicalSlots:activeSlotsSet.size>0?activeSlotsSet.size:Math.ceil(localRanks/card.dies),
    visibleDevices,
-   cardGiB:o.cg,u:o.u,weightGiB:o.w,kvGiB:o.kv,runtimeGiB:o.rt,oomStatus:o.oom,
-   headroomOverflow:Boolean(o.ho),
-   headroomRisk:Boolean(o.hr)||o.oom==='headroom_risk',
-   q1Blocked:Boolean(o.qb)
+   cardGiB:o.cg,u:Number(o.u.toFixed(4)),
+   weightGiB:Number(o.w.toFixed(3)),kvGiB:Number(o.kv.toFixed(3)),runtimeGiB:Number(o.rt.toFixed(3)),
+   oomStatus:o.oom,
+   headroomOverflow:o.ho!==undefined?Boolean(o.ho):false,
+   headroomRisk:o.hr!==undefined?Boolean(o.hr):o.oom==='headroom_risk',
+   q1Blocked:o.qb!==undefined?Boolean(o.qb):false
   };
  }catch{return null;}
 }

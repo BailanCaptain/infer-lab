@@ -26,6 +26,7 @@ aliases:
   - RFork 心跳
   - RFork 延期发布
   - LEASE_TTL_SEC
+  - CLEANUP_REQUIRED
 legacyAnchors:
   会话的七个状态每个只说明本机这一侧: 会话的八个状态每个只说明本机这一侧
   五个钟各管各的现在没有续租: 五个钟各管各的可选周期续租
@@ -97,7 +98,6 @@ relations:
     note: sleep mode 卸载并重映射权重物理页会破坏 seed 登记地址稳定性，因此被安全守卫直接绕过
 contradicts: []
 updated: '2026-11-19'
-rawSources: []
 ---
 
 ## B 的权重传完了，它算「起来了」吗

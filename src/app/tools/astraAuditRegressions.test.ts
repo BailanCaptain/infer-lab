@@ -1,24 +1,24 @@
 import { describe, expect, it } from "vitest";
+import { parseVllmServeCommand } from "../../sim/doctor/cliParser";
+import { runPdConfigDoctor, runSingleConfigDoctor } from "../../sim/doctor/configDoctor";
+import { analyzeSingleUpgradeRadar } from "../../sim/doctor/upgradeRadar";
+import {
+  buildCurrentPlanCliHint,
+  evaluateDeployPlan,
+  WAVE4_DEMO_PRESETS,
+} from "../../sim/modelspec/deployCalculator";
+import { parseHfConfig } from "../../sim/modelspec/parseHfConfig";
+import { parseAscendStartupLog, reconcileStartupLog } from "../../sim/modelspec/startupLogParser";
+import { analyzeTroubleshootInput } from "../../sim/troubleshoot/logAnalyzer";
+import { judgeWarGameSubmission } from "../../sim/wargame/judge";
+import { getWarGameScenario } from "../../sim/wargame/scenarios";
+import { lazyWeight, weightAt } from "../../sim/weights";
 import {
   buildCalculatorReturnToFromDeploy,
   buildHardwareDeployHrefFromCommand,
   computeHardwareNodeSlotLayout,
   parseHardwareDeployOverlay,
-} from "../../app/model/hardwareDeployOverlay";
-import {
-  buildCurrentPlanCliHint,
-  evaluateDeployPlan,
-  WAVE4_DEMO_PRESETS,
-} from "../modelspec/deployCalculator";
-import { parseHfConfig } from "../modelspec/parseHfConfig";
-import { parseAscendStartupLog, reconcileStartupLog } from "../modelspec/startupLogParser";
-import { analyzeTroubleshootInput } from "../troubleshoot/logAnalyzer";
-import { judgeWarGameSubmission } from "../wargame/judge";
-import { getWarGameScenario } from "../wargame/scenarios";
-import { lazyWeight, weightAt } from "../weights";
-import { parseVllmServeCommand } from "./cliParser";
-import { runPdConfigDoctor, runSingleConfigDoctor } from "./configDoctor";
-import { analyzeSingleUpgradeRadar } from "./upgradeRadar";
+} from "../model/hardwareDeployOverlay";
 
 function extractDeployPayload(href: string | null) {
   expect(href).not.toBeNull();

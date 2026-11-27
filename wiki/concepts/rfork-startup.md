@@ -87,7 +87,6 @@ contradicts: []
 legacyAnchors:
   放到-glm-双机一次冷启动32-个会话各走一遍: 主模型和草稿怎样各走一次加载
 updated: '2026-11-19'
-rawSources: []
 ---
 
 ## B 用 RFork 启动时，先做什么、后做什么，借不到怎么办

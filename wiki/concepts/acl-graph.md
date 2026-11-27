@@ -17,6 +17,8 @@ aliases:
   - ViT 图
   - cudagraph_mm_encoder
   - encoder_cudagraph_token_budgets
+  - ENPU
+  - enable_enpu
 chapters:
   - '16'
 order: 40

@@ -103,7 +103,6 @@ contradicts: []
 legacyAnchors:
   放到-glm-双机每张卡传两次字节和批数分开记: 独立会话怎样分批内存登记怎样延长张量寿命
 updated: '2026-11-19'
-rawSources: []
 ---
 
 ## 找到 seed 以后，B 怎样把 A 显存里的权重搬过来

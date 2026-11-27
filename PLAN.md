@@ -1,16 +1,16 @@
 # infer-lab 总体架构与演进基线（大模型推理可视化实验室 · vLLM-Ascend 主线）
 
-## 一、当前产品形态（Stage 2 正式基线）
+## 一、当前产品形态（Stage 3 正式基线）
 
 - **单入口开场首页（`/` 与 `/#/home`）**：服务器城市 3D 背景 + 「开始阅读」主入口，直达 `/#/wiki` 知识主站（`/#/archive/home` 保留历史兼容）。
-- **知识库主章节（`/#/wiki`）**：由 `src/content/wiki/toc.ts` 统一编排 `01..12` 共 12 个主题目录（193 篇正式页：144 篇概念与特性页、41 篇正式参数页、8 篇来源档案），覆盖模型结构、推理过程、KV Cache、调度、vLLM / vLLM-Ascend V1 架构、昇腾硬件、分布式并行、量化、投机解码、分离式部署与实机性能诊断。
+- **知识库主章节（`/#/wiki`）**：由 `src/content/wiki/toc.ts` 统一编排 `01..12` 共 12 个主题目录（196 篇正式页：147 篇概念与特性页、41 篇正式参数页、8 篇来源档案），覆盖模型结构、推理过程、KV Cache、调度、vLLM / vLLM-Ascend V1 架构、昇腾硬件、分布式并行、量化、投机解码、分离式部署与实机性能诊断。
 - **「部署与排障」五套交互式工程工作台（`/#/tools`）**：估算要几张卡 / 部署计算器（`DeployCalculator`）、检查启动命令 / 配置体检（`ConfigDoctor`）、分析报错日志 / 在线排障（`TroubleshootWorkbench`）、芯片算子沙盘 / AI Core 实验室（`AiCoreLab`）与生产故障通关场（`IncidentWarGame`），与知识页内嵌 `wiki-tool`（含 6 模式交互公式尺 `FormulaRuler`）及 3D 整机部署透视通过 URL 深链双向互通。
-- **双层视觉与交互 3D**：静态图采用 Edition-A 暖矿物色系（42 张透明去底 `PLATE` 立体剖面/趣味微缩场景插画 + 因景制宜 `FIG` 机制矢量图）；17 篇核心概念页通过 `wiki-scene` 内嵌交互 3D 场景，模型与硬件 3D 探索作为辅助观察入口。
+- **双层视觉与交互 2D / 3D**：静态图共 707 张，采用 Edition-A 暖矿物色系（42 张透明去底 `PLATE` 立体剖面/趣味微缩场景插画 + 因景制宜 `FIG` 机制矢量图，其中 27 张绑定 SHA-256 指纹升级为页内 2D 交互沙盘）；14 篇核心页共 16 处通过 `wiki-scene` 内嵌交互 3D 场景，模型与硬件 3D 探索作为辅助观察入口。
 
 ## 二、版本与标尺契约
 
 - **默认主基线**：`vllm-ascend v0.30.0 (c09d3e20)` + `vllm (ced6857a)`，同步对照 `releases/v0.23.0`、`releases/v0.26.0rc` 与 `main (8d6180e2)`；主线教学标尺采用 `Qwen3-8B`（Dense GQA）与 `Qwen3-30B-A3B`（MoE），第 `09` 篇承载 `GLM-5.3-Flash` 与 `DeepSeek-V4.1-Flash` 异构全案，并纳入 `Ascend 910B3` 1 卡/8 卡实机量测证据（`[M]`）。
-- **显式例外**：例外 A（RFork 10 篇）对齐上游 `main (8d6180e2)`；例外 B（第 7 章 GLM 与 17 篇 `wiki-scene` 绑定算例）保持审定历史钉点。完整规则以 [docs/wiki-writing-standard.md](docs/wiki-writing-standard.md) 为唯一真相源。
+- **显式例外**：例外 A（RFork 9 篇机制页 + 1 篇官方来源页共 10 篇）对齐上游 `main (8d6180e2)`；例外 B（GLM 4 篇案例与 14 篇共 16 处 `wiki-scene` 绑定算例）保持审定历史钉点。完整规则以 [docs/wiki-writing-standard.md](docs/wiki-writing-standard.md) 为唯一真相源。
 
 ## 三、核心技术栈与模块边界
 

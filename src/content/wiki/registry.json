@@ -113,17 +113,18 @@
       "title": "ACL Graph：捕获、批形状与重复执行",
       "type": "feature",
       "origin": "gap",
-      "summary": "昇腾上把一步前向的设备任务连同地址录成一张图、之后整串一次提交的实现。本页讲清小批 decode 为何等在 Host、图内录了什么与什么进不了图，先以 v0.30.0 标准 Qwen3-8B 默认捕获预算（封顶 512）走通，再对照等宽投机验证的整图命中、固定缓冲刷新与视觉编码器图条件。",
+      "summary": "昇腾上把一步前向的设备任务连同读写地址录成一张图、之后整串一次提交的实现。本页讲清小批生成（decode）为何等在 Host、图内录了什么与什么进不了图；先以 v0.30.0 标准 Qwen3-8B 默认捕获档位（默认并发上限 256 下共 35 档，通用公式封顶 512）走通，再对照等宽投机验证的整图命中、固定缓冲刷新与视觉编码器图条件。",
       "aliases": [
         "ACLGraph",
         "ACL 图",
         "FULL_DECODE_ONLY",
         "FULL_AND_PIECEWISE",
-        "npugraph_ex",
         "图捕获与回放",
         "ViT 图",
         "cudagraph_mm_encoder",
-        "encoder_cudagraph_token_budgets"
+        "encoder_cudagraph_token_budgets",
+        "ENPU",
+        "enable_enpu"
       ],
       "chapters": [
         "16"
@@ -273,7 +274,15 @@
         "vllm-ascend@c09d3e20:vllm_ascend/compilation/updatable_graph.py#L101-L137",
         "vllm-ascend@c09d3e20:vllm_ascend/device/device_op.py#L212-L224",
         "vllm@ced6857a:vllm/v1/worker/gpu_model_runner.py#L6888-L6932",
-        "vllm-ascend@8d6180e2:vllm_ascend/compilation/acl_graph.py#L283-L325"
+        "vllm-ascend@8d6180e2:vllm_ascend/compilation/acl_graph.py#L283-L325",
+        "vllm-ascend@c09d3e20:vllm_ascend/platform.py#L1514-L1546",
+        "vllm@ced6857a:vllm/engine/arg_utils.py#L2715-L2760",
+        "vllm@ced6857a:vllm/config/vllm.py#L2303-L2358",
+        "vllm-ascend@c09d3e20:vllm_ascend/attention/attention_v1.py#L286-L293",
+        "vllm-ascend@c09d3e20:vllm_ascend/worker/encoder_acl_graph.py#L275-L302",
+        "vllm-ascend@8d6180e2:vllm_ascend/worker/encoder_acl_graph.py#L47-L65",
+        "vllm-ascend@8d6180e2:vllm_ascend/worker/encoder_acl_graph.py#L339-L380",
+        "vllm@ba15685a:vllm/model_executor/models/qwen3_vl.py#L2126-L2148"
       ],
       "verified": [
         "releases/v0.23.0",
@@ -783,7 +792,11 @@
         "vllm@0fc695fc:vllm/v1/engine/core.py#L145-L157",
         "vllm@0fc695fc:vllm/v1/core/sched/scheduler.py#L228-L244",
         "vllm@ced6857a:vllm/v1/core/block_pool.py#L770-L800",
-        "vllm@ced6857a:vllm/v1/core/block_pool.py#L452-L561"
+        "vllm@ced6857a:vllm/v1/core/block_pool.py#L452-L561",
+        "vllm@0fc695fc:vllm/v1/core/kv_cache_manager.py#L420-L434",
+        "vllm@0fc695fc:vllm/v1/worker/gpu_input_batch.py#L377-L378",
+        "vllm@0fc695fc:vllm/v1/worker/gpu_input_batch.py#L520-L528",
+        "vllm@0fc695fc:vllm/v1/worker/gpu_model_runner.py#L1400-L1401"
       ],
       "verified": [],
       "evidence": "I",
@@ -850,7 +863,7 @@
       "title": "API server 入口：一个 HTTP 请求怎样变成引擎里的请求",
       "type": "concept",
       "origin": "direct",
-      "summary": "vLLM 前端进程从收到 HTTP 请求到交给某个 EngineCore 之间做的事：检查、套聊天模板、分词、定输出上限和采样参数、包成 EngineCoreRequest、先在本进程登记反分词器和输出槽，再选 DP 组经 ZMQ 发出。讲清每一步在哪里拒绝请求、流式与非流式的差别、独立 CPU renderer、工具解析插件，以及多 DP 部署下的单前端入口与工具选择边界。",
+      "summary": "追踪一条 HTTP 请求在 vLLM 前端进程里变成引擎请求的全过程：校验字段、套聊天模板、分词、核算长度与采样参数、先在本进程登记回程接收点，再挑一个数据并行组发往 EngineCore。同时理清流式与非流式的报错时机、独立 CPU 渲染服务，以及多组部署下的单前端与工具解析边界。",
       "aliases": [
         "API server 入口",
         "prompt_embeds",
@@ -945,7 +958,16 @@
         "vllm@ba15685a:vllm/renderers/online_renderer.py#L161-L210",
         "vllm-ascend@db701c1f:vllm_ascend/patch/platform/patch_tool_choice_none_content.py#L1-L87",
         "vllm-ascend@2ed6cbba:vllm_ascend/patch/platform/patch_recompute_chat.py#L1-L32",
-        "vllm-ascend@2c59ff10:vllm_ascend/patch/platform/__init__.py#L19-L45"
+        "vllm-ascend@2c59ff10:vllm_ascend/patch/platform/__init__.py#L19-L45",
+        "vllm@ced6857a:vllm/renderers/params.py#L217-L260",
+        "vllm@ba15685a:vllm/renderers/params.py#L225-L257",
+        "vllm@ba15685a:vllm/renderers/online_derenderer.py#L634-L698",
+        "vllm@ced6857a:vllm/renderers/online_renderer.py#L187-L233",
+        "vllm@ba15685a:vllm/v1/engine/async_llm.py#L535-L585",
+        "vllm@ced6857a:vllm/renderers/embed_utils.py#L23-L43",
+        "vllm@ced6857a:vllm/utils/sparse_utils.py#L38-L73",
+        "vllm-ascend@8d6180e2:vllm_ascend/patch/platform/__init__.py#L17-L23",
+        "vllm-ascend@8d6180e2:vllm_ascend/patch/platform/patch_glm53_reasoning.py#L36-L66"
       ],
       "verified": [
         "releases/v0.23.0",
@@ -1007,7 +1029,7 @@
       "title": "Ascend 910B3 真机实测与六大劣化来源基线（v0.30.0）",
       "type": "source",
       "origin": "drop",
-      "summary": "归档单卡与八卡 Ascend 910B3（CANN 9.1.0、vllm-ascend 0.30.0 正式版 c09d3e20）不可变实测快照、算子与 HCCL 剖析、显存对账及六类实测劣化根因；页内引用的 main（8d6180e2）仅作局部源码对照，未做同机复测。",
+      "summary": "归档单卡与八卡 Ascend 910B3（昇腾软件栈 CANN 9.1.0、vllm-ascend 0.30.0 正式版 c09d3e20）实测快照、算子与通信剖析、显存对账及六类劣化证据；main（8d6180e2）仅作局部源码对照。",
       "aliases": [
         "Ascend 910B3 实测基线",
         "910B3 真机实测",
@@ -1060,7 +1082,9 @@
         "vllm-ascend@8d6180e2:vllm_ascend/worker/v2/model_runner.py#L322-L353",
         "vllm-ascend@8d6180e2:vllm_ascend/worker/v2/attn_utils.py#L856-L888",
         "vllm@ced6857a:vllm/v1/worker/gpu_model_runner.py#L6888-L6932",
-        "vllm@ced6857a:vllm/v1/engine/core.py#L2210-L2225"
+        "vllm@ced6857a:vllm/v1/engine/core.py#L2210-L2225",
+        "vllm-ascend@8d6180e2:vllm_ascend/worker/v2/attn_utils.py#L2214-L2234",
+        "vllm-ascend@c09d3e20:examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py#L819-L836"
       ],
       "verified": [
         "releases/v0.30.0"
@@ -1689,7 +1713,7 @@
       "title": "AscendConfig 四版本来源摘要",
       "type": "source",
       "origin": "seed",
-      "summary": "归档四个历史固定快照（2c59ff10、2ed6cbba、早期开发快照 baa023ad、7d825229）中共享专家开关、动态分块设置和配置缓存的取值变化；页内“main 开发主线”专指历史 baa023ad 快照，现行 v0.30.0（c09d3e20）与 main（8d6180e2）规则见配置体系与运行时调优页。",
+      "summary": "归档四个历史固定快照（2c59ff10、2ed6cbba、baa023ad、7d825229）中共享专家开关、动态分块设置与配置缓存的取值差异。页内所称历史 main 快照专指 baa023ad，现行 v0.30.0（c09d3e20）与 main（8d6180e2）规则见配置体系与运行时调优页。",
       "aliases": [
         "AscendConfig 三版本来源摘要",
         "AscendConfig 四版本来源摘要",
@@ -2660,12 +2684,13 @@
       "id": "attention-backend-family",
       "legacyAnchors": {
         "放到-glm-双机一个-token-走过-45-层要问-45-次": "线性状态与稀疏历史怎样共用一个-runner",
-        "kda-的昇腾实现是按上游版本注册的": "算子注册表中的上游版本门控"
+        "kda-的昇腾实现是按上游版本注册的": "算子注册表中的上游版本门控",
+        "pcp-大于-1-会被当场拒绝": "上下文并行-pcp-与-dcp-的分层限制"
       },
       "title": "注意力后端：模型机制、状态布局与设备实现的连接",
       "type": "concept",
       "origin": "gap",
-      "summary": "注意力后端是模型层和设备算子之间的那层代码：层声明注意力类型，后端决定用哪份状态、怎样组织元数据、最终调用哪个设备算子。标准 Qwen3-8B 全 36 层 GQA 统一绑定 AscendAttentionBackend 并共用一份 AscendMetadata；历史 GLM 双机一次前向则同时走 KDA 与稀疏 MLA 两条分支。",
+      "summary": "注意力后端连接模型层与设备算子：每层声明注意力类型，后端决定状态布局、元数据格式与底层算子选路。标准 Qwen3-8B 全 36 层分组查询注意力统一绑定 AscendAttentionBackend 并共用一份元数据；历史 GLM 双机前向则按层分流到线性注意力与稀疏多头潜在注意力。",
       "aliases": [
         "attention backend",
         "注意力后端",
@@ -2684,7 +2709,8 @@
         "_validate_fa3_backend",
         "训推一致",
         "训练推理一致",
-        "enable_training_consistency"
+        "enable_training_consistency",
+        "pa_shape_list"
       ],
       "chapters": [
         "09",
@@ -2762,7 +2788,11 @@
         "vllm-ascend@8d6180e2:vllm_ascend/platform.py#L275-L374",
         "vllm-ascend@8d6180e2:vllm_ascend/platform.py#L1793-L1953",
         "vllm-ascend@8d6180e2:vllm_ascend/attention/fa3_v1.py#L11-L66",
-        "vllm-ascend@8d6180e2:vllm_ascend/attention/attention_v1.py#L982-L1195"
+        "vllm-ascend@8d6180e2:vllm_ascend/attention/attention_v1.py#L982-L1195",
+        "vllm-ascend@c09d3e20:vllm_ascend/attention/attention_v1.py#L1248-L1268",
+        "vllm-ascend@c09d3e20:vllm_ascend/attention/utils.py#L284-L303",
+        "vllm-ascend@c09d3e20:vllm_ascend/attention/indexer_kpool.py#L484-L502",
+        "vllm-ascend@8d6180e2:vllm_ascend/attention/indexer_kpool.py#L775-L820"
       ],
       "verified": [
         "releases/v0.23.0",
@@ -2779,7 +2809,7 @@
         {
           "to": "npu-platform",
           "kind": "builds-on",
-          "note": "通用注意力后端经 NPUPlatform.get_attn_backend_cls 三级门控与四元组查表选出"
+          "note": "通用注意力后端经 NPUPlatform.get_attn_backend_cls 三级门控与三元组键（4 项映射表）查表选出"
         },
         {
           "to": "prepare-inputs-flow",
@@ -4481,7 +4511,7 @@
       "title": "昇腾多实例集群部署与路由：DP 外部拉起、前缀感知分发与优雅摘流",
       "type": "concept",
       "origin": "direct",
-      "summary": "面向昇腾多机多卡生产在线服务，系统对比 DP 外部协同拉起与独立多实例代理两种集群架构，拆解基于 /load、动态长度分桶与 ZMQ KVEventsConfig 的 KV 感知路由，并给出覆盖长冷启动图捕获期的 /health 探针设计与 --shutdown-timeout 优雅摘流规范。",
+      "summary": "面向昇腾多机多卡在线集群，对比外部 DP 协同与独立副本代理两类拓扑，拆解基于 /load、动态长度分桶与 ZMQ KVEventsConfig 的前缀感知路由，并对齐冷启动探针时序与 --shutdown-timeout 优雅摘流。",
       "aliases": [
         "集群部署",
         "多实例路由",
@@ -4506,12 +4536,12 @@
       "prerequisites": [],
       "sources": [
         "vllm-ascend@c09d3e20:examples/external_online_dp/README.md#L1-L41",
-        "vllm-ascend@c09d3e20:examples/external_online_dp/launch_online_dp.py#L8-L55",
+        "vllm-ascend@c09d3e20:examples/external_online_dp/launch_online_dp.py#L8-L64",
         "vllm-ascend@c09d3e20:examples/external_online_dp/run_dp_template.sh#L1-L32",
         "vllm-ascend@c09d3e20:examples/dynamic_bucket_load_balancer/README.md#L1-L45",
-        "vllm@ced6857a:vllm/entrypoints/cli/serve.py#L67-L100",
+        "vllm@ced6857a:vllm/entrypoints/cli/serve.py#L67-L148",
         "vllm@ced6857a:vllm/entrypoints/cli/serve.py#L179-L240",
-        "vllm@ced6857a:vllm/entrypoints/launchers/dp_supervisor.py#L220-L240",
+        "vllm@ced6857a:vllm/entrypoints/launchers/dp_supervisor.py#L220-L329",
         "vllm@ced6857a:vllm/entrypoints/launchers/api_server/entry.py#L180-L202",
         "vllm@ced6857a:vllm/entrypoints/launchers/launcher.py#L124-L185",
         "vllm@ced6857a:vllm/config/vllm.py#L455-L460",
@@ -4523,7 +4553,9 @@
         "vllm-ascend@2ed6cbba:examples/dynamic_bucket_load_balancer/README.md#L1-L40",
         "vllm-ascend@8d6180e2:examples/external_online_dp/README.md#L1-L41",
         "vllm@ced6857a:vllm/entrypoints/launchers/api_server/entry.py#L164-L201",
-        "vllm@ced6857a:vllm/entrypoints/launchers/launcher.py#L212-L277"
+        "vllm@ced6857a:vllm/entrypoints/launchers/launcher.py#L212-L277",
+        "vllm@0fc695fc:vllm/entrypoints/openai/dp_supervisor.py#L274-L310",
+        "vllm@568afb3a:vllm/entrypoints/openai/dp_supervisor.py#L284-L323"
       ],
       "verified": [
         "releases/v0.23.0",
@@ -4566,7 +4598,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-11-24",
+      "updated": "2026-11-27",
       "file": "concepts/cluster-serving.md",
       "backlinks": []
     },
@@ -4961,7 +4993,7 @@
       "title": "多条请求：在官方双机部署上一步怎样装下它们",
       "type": "concept",
       "origin": "gap",
-      "summary": "沿场景 M（DP0 上 12 条请求在 decode 时来了一条 6000 token 的新请求，DP1 上 7 条在 decode）和 DP1 空闲的变体 M′，在官方双机部署上看多条请求时每一站多出来的事：选组、分预算、拼输入、抢占、图尺寸补齐与两组对齐、MoE 从 MC2 翻到 AllGather、空闲组陪跑。",
+      "summary": "沿混合并发场景 M（执行组 DP0 跑 12 条生成请求并新接 1 条 6000 token 请求，DP1 跑 7 条生成）与 DP1 空闲变体 M′，展示选组、分预算、抢占、图尺寸补齐与跨组对齐、专家通信切换及空闲陪跑。",
       "aliases": [
         "多请求推理",
         "并发请求",
@@ -5061,7 +5093,10 @@
         "vllm-ascend@8d6180e2:vllm_ascend/ascend_forward_context.py#L259-L320",
         "vllm@ba15685a:vllm/config/parallel.py#L171",
         "vllm@ba15685a:vllm/v1/engine/core.py#L2804",
-        "vllm@ba15685a:vllm/v1/engine/core_client.py#L1679"
+        "vllm@ba15685a:vllm/v1/engine/core_client.py#L1679",
+        "vllm-ascend@2ed6cbba:vllm_ascend/worker/worker.py#L497-L504",
+        "vllm@ba15685a:vllm/v1/engine/core_client.py#L1828-L1857",
+        "vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L851-L883"
       ],
       "verified": [
         "releases/v0.23.0",
@@ -5488,7 +5523,7 @@
       "title": "vllm serve 核心参数全分支调优指南：显存水位、批预算 6 分支与图编译联动",
       "type": "concept",
       "origin": "direct",
-      "summary": "打通 vllm serve 四大核心旋钮与单卡显存水位联动，拆解 v0.30.0 常规在线按硬件三档（<70 GiB 或未初始化置 0 从 2048、已初始化 >=70 GiB 非 A100 从 8192、>=160 GiB 从 16384 起算）与批式 DP MoE 从 256 起算的 6 分支决策树、SP+PCP 取整及图编译与 P/D 互斥红线。",
+      "summary": "串起 vllm serve 四大核心旋钮与单卡显存水位的联动关系，拆解默认批预算的三档硬件查表、批式 DP MoE 256 起点等 6 条求值分支，以及 SP+PCP 对齐取整、图编译与 P/D 分离的互斥红线。",
       "aliases": [
         "vllm serve 核心参数",
         "核心参数调优",
@@ -5617,7 +5652,7 @@
       "title": "CPU 绑核：线程亲和性与 NUMA 局部性",
       "type": "feature",
       "origin": "gap",
-      "summary": "模型在 NPU 上算，主机侧的 Worker 仍要准备张量、下发算子；绑核从这颗卡的亲和节点出发，通常再补上编号下一个 NUMA 节点里允许的核组成一个池，共用一个池的卡按卡序平分，将线程钉在分到的核上，并在启用 migrate_memory 且具备工具与权限时将已有内存页迁往目标节点。本页讲清挑核与迁页条件、默认开关、跨机本机卡号映射以及无拓扑或少核回退。",
+      "summary": "讲解 Worker 启动收尾阶段的 CPU 绑核与 NUMA 页迁移机制：从本机卡亲和节点与 cpuset 交集建池、跨单节点扩池与同池平分，到 A2/A3/950 差异化路径与 migrate_memory 边界。",
       "aliases": [
         "NUMA",
         "CPU 绑核",
@@ -6118,7 +6153,9 @@
         "推理生产架构",
         "缓存命中但首字慢",
         "3FS",
-        "DeepSeek Recipe"
+        "DeepSeek Recipe",
+        "DS",
+        "DeepSeek"
       ],
       "chapters": [
         "19"
@@ -6135,7 +6172,10 @@
         "https://github.com/deepseek-ai/DeepInfer/blob/774ce244b87cc0eb8d4b94ab9f5de2ab22049f01/deepinfer/engine/llm_engine.py",
         "https://github.com/deepseek-ai/DeepInfer/blob/774ce244b87cc0eb8d4b94ab9f5de2ab22049f01/deepinfer/worker/cache_engine.py",
         "vllm-ascend@c09d3e20:docs/source/tutorials/models/DeepSeek-V4.1-Flash.md#L1-L65",
-        "vllm-ascend@8d6180e2:docs/source/tutorials/models/DeepSeek-V4.1-Flash.md#L1-L65"
+        "vllm-ascend@8d6180e2:docs/source/tutorials/models/DeepSeek-V4.1-Flash.md#L1-L65",
+        "vllm-ascend@8d6180e2:vllm_ascend/models/deepseek_v41/decoder_replay_layers.py#L41-L77",
+        "vllm-ascend@c09d3e20:docs/source/tutorials/models/DeepSeek-V4.1-Flash.md#L1606-L1626",
+        "vllm-ascend@8d6180e2:docs/source/tutorials/models/DeepSeek-V4.1-Flash.md#L48-L76"
       ],
       "verified": [
         "releases/v0.23.0",
@@ -6211,7 +6251,7 @@
       "title": "DeepSeek-V4.1-Flash：长历史怎样少存、少重算",
       "type": "concept",
       "origin": "direct",
-      "summary": "为什么 40 层模型读长文不必把长历史算 40 遍、存 40 份？顺着 CED / YOCO 跨层 KV 共享与后半层边界压缩走一遍，分清少算、少存与少读，再核对 V4.1-Flash 的真实配置与三笔内存账。",
+      "summary": "为什么 40 层模型读长文不必把历史算 40 遍、存 40 份？顺着前半层编码、后半层共享全局键值历史与交界截断走一遍，分清少算、少存与少读，核对配置与三笔内存账。",
       "aliases": [
         "DeepSeek V4.1 Flash",
         "CED",
@@ -6225,7 +6265,8 @@
         "DeepSeek 状态布局",
         "DeepInfer 模型配置",
         "V4.1-Flash",
-        "DeepSeek-V4.1"
+        "DeepSeek-V4.1",
+        "DeepSeek-V4"
       ],
       "chapters": [
         "19"
@@ -6245,7 +6286,12 @@
         "vllm-ascend@c09d3e20:docs/source/tutorials/models/DeepSeek-V4.1-Flash.md#L1-L65",
         "vllm-ascend@c09d3e20:vllm_ascend/models/deepseek_v41/cache_config.py#L1-L50",
         "vllm-ascend@8d6180e2:docs/source/tutorials/models/DeepSeek-V4.1-Flash.md#L1-L65",
-        "vllm-ascend@8d6180e2:vllm_ascend/models/deepseek_v41/decoder_replay_layers.py#L1-L35"
+        "vllm-ascend@8d6180e2:vllm_ascend/models/deepseek_v41/decoder_replay_layers.py#L1-L35",
+        "vllm-ascend@c09d3e20:vllm_ascend/models/deepseek_v41/cache_config.py#L37-L107",
+        "vllm-ascend@8d6180e2:vllm_ascend/models/deepseek_v41/decoder_replay_layers.py#L41-L77",
+        "vllm-ascend@8d6180e2:vllm_ascend/models/deepseek_v41/decoder_replay_layers.py#L144-L217",
+        "vllm-ascend@c09d3e20:docs/source/tutorials/models/DeepSeek-V4.1-Flash.md#L1606-L1626",
+        "vllm-ascend@8d6180e2:docs/source/tutorials/models/DeepSeek-V4.1-Flash.md#L69-L76"
       ],
       "verified": [
         "releases/v0.23.0",
@@ -6301,7 +6347,7 @@
       "title": "新模型适配与自定义算子开发实战：权重映射、量化注册与三条 NPU 算子路径",
       "type": "concept",
       "origin": "direct",
-      "summary": "串通新 HuggingFace 模型接入 vLLM Ascend 的架构注册、WeightsMapper、@register_scheme 量化注册与 OOT 分发，对比 torch_npu、AscendC 与 Triton-Ascend 三条算子路径及 950/310P 能力门控。",
+      "summary": "串通新开源模型接入 vLLM Ascend 的四个核查点（架构登记、权重键映射、量化方案注册与树外算子分发），对比三条 NPU 算子开发路径与 950/310P 硬件能力门控。",
       "aliases": [
         "自定义算子开发",
         "新模型接入与算子开发",
@@ -6313,7 +6359,10 @@
         "AscendC 算子接入",
         "HardwareProfile 能力门控",
         "HAS_TRITON",
-        "RUNTIME_CUSTOM_OPS"
+        "RUNTIME_CUSTOM_OPS",
+        "fake_impl",
+        "torch_binding_meta.cpp",
+        "Meta 形状推导"
       ],
       "chapters": [
         "16",
@@ -6339,7 +6388,13 @@
         "vllm@ced6857a:vllm/model_executor/custom_op.py#L84-L105",
         "vllm-ascend@2c59ff10:vllm_ascend/quantization/methods/registry.py#L20-L50",
         "vllm-ascend@2ed6cbba:vllm_ascend/quantization/methods/registry.py#L20-L50",
-        "vllm-ascend@8d6180e2:vllm_ascend/device/hardware_profile.py#L430-L500"
+        "vllm-ascend@8d6180e2:vllm_ascend/device/hardware_profile.py#L430-L500",
+        "vllm@ced6857a:vllm/model_executor/models/utils.py#L199-L215",
+        "vllm@ced6857a:vllm/model_executor/models/registry.py#L379-L382",
+        "vllm-ascend@c09d3e20:vllm_ascend/ops/triton/triton_utils.py#L71-L122",
+        "vllm-ascend@2c59ff10:vllm_ascend/quantization/methods/registry.py#L20-L62",
+        "vllm-ascend@2ed6cbba:vllm_ascend/quantization/methods/registry.py#L20-L62",
+        "vllm-ascend@8d6180e2:vllm_ascend/quantization/methods/registry.py#L20-L62"
       ],
       "verified": [
         "releases/v0.23.0",
@@ -8505,7 +8560,7 @@
       "title": "Engram 条件记忆：N-gram 哈希查表与 Host DRAM / RDMA 共享",
       "type": "concept",
       "origin": "direct",
-      "summary": "Engram 是模型自带的只读条件记忆表：按相邻短 token 序列的 N-gram 哈希稀疏查表，反量化后经门控融入残差流。因整表体积可达数百 GiB 且每步仅随机读取命中行，昇腾推理将其卸载到 Host DRAM（经 ACL 钉页直读与 POSIX 机内共享）或跨实例 MemFabric / HIXL 共享池，把宝贵的 NPU HBM 留给权重主干与动态 KV cache。",
+      "summary": "Engram 是按紧邻词元短组合（N-gram）哈希稀疏查表的只读记忆层。因整表可达数百 GiB 且每步仅读少量命中行，昇腾支持将其卸载到主机主存或跨实例共享池，把板载高带宽显存留给主干权重与动态 KV cache。",
       "aliases": [
         "Engram",
         "Engram CPU offload",
@@ -8555,7 +8610,9 @@
         "vllm-ascend@8d6180e2:vllm_ascend/ascend_config.py#L795-L819",
         "vllm-ascend@8d6180e2:vllm_ascend/model_loader/rfork/local_weights.py#L1-L97",
         "vllm-ascend@8d6180e2:docs/source/user_guide/feature_guide/shared_engram.md#L1-L189",
-        "vllm-ascend@8d6180e2:docs/source/user_guide/feature_guide/shared_engram_rdma.md#L1-L86"
+        "vllm-ascend@8d6180e2:docs/source/user_guide/feature_guide/shared_engram_rdma.md#L1-L86",
+        "vllm-ascend@8d6180e2:vllm_ascend/models/deepseek_v41/engram/shared_rdma.py#L27-L56",
+        "vllm-ascend@8d6180e2:vllm_ascend/models/deepseek_v41/engram/shared_rdma.py#L252-L356"
       ],
       "verified": [
         "releases/v0.30.0",
@@ -9634,7 +9691,7 @@
       "title": "认识 GLM-5.3-Flash：模型长什么样，每种层从哪里来",
       "type": "concept",
       "origin": "gap",
-      "summary": "GLM-5.3-Flash 模型形状的唯一出处：45 层里 34 层 KDA、11 层稀疏 MLA，四条 residual 流，前 3 层稠密 MLP、其余 42 层 288 选 8 的 MoE，外加 1 个 MTP 层；每种层先讲它从哪个基础机制演变来，再给 GLM 的具体维度、参数量与权重精度。",
+      "summary": "GLM-5.3-Flash 模型形状的唯一出处：主干 45 层含 34 层线性注意力（KDA）与 11 层稀疏注意力（MLA），配四路残差、3 层稠密前馈与 42 层 288 选 8 混合专家（MoE），外加 1 个多 token 预测（MTP）草稿层。",
       "aliases": [
         "GLM 模型总览",
         "GLM-5.3-Flash 模型结构",
@@ -9714,7 +9771,8 @@
         "vllm-ascend@db701c1f:vllm_ascend/attention/indexer_kpool_mla_v1.py#L1065-L1104",
         "vllm-ascend@db701c1f:vllm_ascend/device/device_op.py#L719-L793",
         "vllm-ascend@db701c1f:csrc/torch_binding.cpp#L2848-L2860",
-        "vllm-ascend@db701c1f:csrc/attention/sparse_flash_attention/sparse_flash_attention_torch_adpt.h#L93-L149"
+        "vllm-ascend@db701c1f:csrc/attention/sparse_flash_attention/sparse_flash_attention_torch_adpt.h#L93-L149",
+        "vllm-ascend@c09d3e20:docs/source/tutorials/models/GLM5.3-Flash.md#L948-L952"
       ],
       "verified": [
         "releases/v0.23.0",
@@ -9751,7 +9809,7 @@
         {
           "to": "mla",
           "kind": "builds-on",
-          "note": "GLM 的 11 层稀疏 MLA 与第 45 层 MTP 沿用 MLA 潜向量压缩与矩阵吸收原理，并取消 RoPE 且前置 kpool 索引器"
+          "note": "GLM 的 11 层稀疏 MLA 与第 45 层 MTP 沿用 MLA 的潜向量压缩与矩阵吸收原理，并在此基础上关闭 RoPE、前置 kpool 索引器"
         }
       ],
       "related": [],
@@ -9966,7 +10024,8 @@
         "vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L64-L110",
         "vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L1629-L1680",
         "vllm@0fc695fc:vllm/v1/executor/multiproc_executor.py#L307-L380",
-        "vllm-ascend@db701c1f:vllm_ascend/platform.py#L1265-L1271"
+        "vllm-ascend@db701c1f:vllm_ascend/platform.py#L1265-L1271",
+        "vllm-ascend@db701c1f:vllm_ascend/spec_decode/llm_base_proposer.py#L217-L236"
       ],
       "verified": [
         "releases/v0.23.0",
@@ -10063,7 +10122,7 @@
       "title": "GLM 稠密 MLP 固定版本源码摘录",
       "type": "source",
       "origin": "seed",
-      "summary": "归档早期开发主线快照（baa023ad）与 v0.30.0rc2（7d825229）中 Glm5NextMLP 的固定源码摘录，记录激活限制和序列并行设置，并与历史 GLM 双机基线（db701c1f）区分；现行提交待补核后再登记 verified。",
+      "summary": "归档早期开发快照（baa023ad）与 v0.30.0rc2（7d825229）中 Glm5NextMLP 的固定源码摘录，记录激活限制与序列并行设置，并与历史 GLM 双机基线（db701c1f）区分。现行提交待补核后再登记 verified。",
       "aliases": [
         "Glm5NextMLP",
         "GLM MLP",
@@ -10282,7 +10341,7 @@
       "title": "graph mode：录一次执行次序，之后整串回放",
       "type": "feature",
       "origin": "gap",
-      "summary": "从 Host 逐个提交任务讲起，说明 graph mode 录的是执行次序而不是结果；以 Qwen3-8B 默认分段/整图捕获与等宽投机解码 FULL_DECODE_ONLY 7 档尺寸对照，讲清编译改写、捕获、五条回放判据与缓冲原地更新。",
+      "summary": "从主机 CPU 逐算子提交任务讲起，说明图模式（graph mode）录下的是执行次序与地址而非计算结果；以 Qwen3-8B 分段/整图预设与等宽投机解码 7 档捕获宽度对照，拆解编译改写、图捕获、五条回放判据与持久缓冲原地刷新。",
       "aliases": [
         "ACL Graph",
         "ACLGraphWrapper",
@@ -10421,7 +10480,16 @@
         "vllm-ascend@8d6180e2:vllm_ascend/compilation/compiler_interface.py#L189-L350",
         "vllm@ced6857a:vllm/config/compilation.py#L1147-L1190",
         "vllm@ba15685a:vllm/config/compilation.py#L1317-L1360",
-        "vllm@ba15685a:vllm/config/vllm.py#L2540-L2580"
+        "vllm@ba15685a:vllm/config/vllm.py#L2540-L2580",
+        "vllm-ascend@c09d3e20:vllm_ascend/spec_decode/llm_base_proposer.py#L240-L260",
+        "vllm-ascend@8d6180e2:vllm_ascend/worker/v2/spec_decode/__init__.py#L29-L43",
+        "vllm-ascend@8d6180e2:vllm_ascend/worker/v2/spec_decode/target_dependent_ar/speculator.py#L197-L210",
+        "vllm@ced6857a:vllm/config/compilation.py#L770-L786",
+        "vllm@ced6857a:vllm/config/vllm.py#L2213-L2367",
+        "vllm@ba15685a:vllm/config/vllm.py#L2776-L2827",
+        "vllm-ascend@8d6180e2:vllm_ascend/platform.py#L1448-L1476",
+        "vllm-ascend@8d6180e2:vllm_ascend/platform.py#L1955-L1988",
+        "vllm-ascend@c09d3e20:vllm_ascend/compilation/acl_graph.py#L156-L244"
       ],
       "verified": [
         "releases/v0.23.0",
@@ -12618,7 +12686,7 @@
       "title": "KV cache 显存预算：启动时怎样一项项扣出来",
       "type": "concept",
       "origin": "gap",
-      "summary": "每张 NPU 在启动期按「总显存 × 显存比例」划定实例预算，装完权重后先执行 profile run 试跑（普通路径取单步上限，满足条件的 MoE 先加跑小档）量出激活峰值与含 HCCL 缓冲的非 Torch 增量，三项扣完后将剩余预算切成物理 KV 块；ACLGraph 录图与运行期新增缓冲由预算外 1−u 余量支付。",
+      "summary": "每张 NPU 在启动期按「总显存 × 显存比例」划定自动预算，装完权重后先试跑前向（常规路径跑单步上限，满足融合通信门槛的混合专家模型先加跑小档），量出激活峰值与非 Torch 净增量，扣完三项后切成物理 KV 块；自动路径下录图与运行期新增缓冲由预算外 1−u 余量支付。",
       "aliases": [
         "KV Cache Memory Profiling",
         "memory profiling",
@@ -12704,7 +12772,12 @@
         "vllm-ascend@c09d3e20:vllm_ascend/attention/attention_v1.py#L664-L686",
         "vllm-ascend@c09d3e20:vllm_ascend/device/device_op.py#L212-L224",
         "vllm-ascend@c09d3e20:vllm_ascend/compilation/acl_graph.py#L275-L281",
-        "vllm@ced6857a:vllm/v1/worker/gpu_model_runner.py#L6888-L6932"
+        "vllm@ced6857a:vllm/v1/worker/gpu_model_runner.py#L6888-L6932",
+        "vllm-ascend@c09d3e20:vllm_ascend/patch/worker/_hccl_pg_registry.py#L28-L45",
+        "vllm-ascend@c09d3e20:vllm_ascend/patch/worker/_hccl_pg_registry.py#L161-L181",
+        "vllm-ascend@c09d3e20:vllm_ascend/ascend_forward_context.py#L297-L316",
+        "vllm@ced6857a:vllm/engine/arg_utils.py#L1262-L1278",
+        "vllm-ascend@2ed6cbba:vllm_ascend/worker/worker.py#L511-L574"
       ],
       "verified": [
         "releases/v0.23.0",
@@ -15891,7 +15964,7 @@
         {
           "from": "glm-5-3-flash",
           "kind": "enables",
-          "note": "GLM 的 11 层稀疏 MLA 与第 45 层 MTP 沿用 MLA 潜向量压缩与矩阵吸收原理，并取消 RoPE 且前置 kpool 索引器"
+          "note": "GLM 的 11 层稀疏 MLA 与第 45 层 MTP 沿用 MLA 的潜向量压缩与矩阵吸收原理，并在此基础上关闭 RoPE、前置 kpool 索引器"
         },
         {
           "from": "kv-cache-quantization",
@@ -16085,7 +16158,7 @@
       "title": "Model Runner V2：常驻设备缓冲、异步调度与从可选到统一的执行引擎演进",
       "type": "concept",
       "origin": "direct",
-      "summary": "解析 vLLM Ascend 从单文件 Model Runner V1 演进到模块化 Model Runner V2 的核心动因，拆解常驻设备侧缓冲 AscendInputBuffers、UVA 请求状态、异步调度兼容性、PCP 与 EPLB V2 集成边界，以及 v0.30.0 显式开关到 main 彻底统一的版本切换路径。",
+      "summary": "Model Runner V2 把每步状态从主机重排迁往固定请求行与常驻设备缓冲：以 AscendInputBuffers 预留步内切片空间、用 UVA 承载请求历史 token 编号并按索引异步收集，模块化承接 PCP 与上游控面 EPLB；v0.30.0 按环境变量开启，main 已统一为唯一执行路径。",
       "aliases": [
         "MRV2",
         "NPUModelRunnerV2",
@@ -16123,7 +16196,13 @@
         "vllm@ced6857a:vllm/v1/worker/gpu/states.py#L9-L51",
         "vllm-ascend@2c59ff10:vllm_ascend/worker/worker.py#L160-L164",
         "vllm-ascend@2ed6cbba:vllm_ascend/worker/worker.py#L498-L501",
-        "vllm-ascend@8d6180e2:vllm_ascend/mrv2_utils.py#L29-L89"
+        "vllm-ascend@8d6180e2:vllm_ascend/mrv2_utils.py#L29-L89",
+        "vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L371-L375",
+        "vllm-ascend@c09d3e20:vllm_ascend/worker/worker.py#L698-L735",
+        "vllm-ascend@c09d3e20:vllm_ascend/patch/platform/patch_eplb.py#L204-L239",
+        "vllm-ascend@c09d3e20:vllm_ascend/platform.py#L974-L1017",
+        "vllm-ascend@c09d3e20:vllm_ascend/platform.py#L1636-L1658",
+        "vllm-ascend@8d6180e2:vllm_ascend/worker/worker.py#L589-L618"
       ],
       "verified": [
         "releases/v0.23.0",
@@ -16202,7 +16281,7 @@
         {
           "from": "v030rc2-baseline",
           "kind": "enables",
-          "note": "rc2 的 PCP 管理器与执行器补丁（只读 VLLM_USE_V2_MODEL_RUNNER）依赖 Model Runner V2 的演进边界"
+          "note": "rc2 的 PCP 管理器与执行器补丁（只按 VLLM_USE_V2_MODEL_RUNNER 选择）依赖 Model Runner V2 的演进边界"
         }
       ]
     },
@@ -17360,7 +17439,12 @@
         "vllm-ascend@c09d3e20:vllm_ascend/model_loader/netloader/utils.py#L24-L46",
         "vllm-ascend@c09d3e20:vllm_ascend/model_loader/netloader/netloader.py#L741-L765",
         "vllm-ascend@8d6180e2:vllm_ascend/model_loader/netloader/utils.py#L24-L46",
-        "vllm-ascend@8d6180e2:vllm_ascend/model_loader/netloader/netloader.py#L741-L765"
+        "vllm-ascend@8d6180e2:vllm_ascend/model_loader/netloader/netloader.py#L741-L765",
+        "vllm-ascend@c09d3e20:docs/source/user_guide/feature_guide/netloader.md#L34-L98",
+        "vllm-ascend@c09d3e20:vllm_ascend/model_loader/netloader/netloader.py#L129-L660",
+        "vllm-ascend@c09d3e20:vllm_ascend/model_loader/netloader/interaction/elastic.py#L457-L488",
+        "vllm-ascend@c09d3e20:vllm_ascend/model_loader/netloader/executor/elastic_load.py#L171-L274",
+        "vllm-ascend@c09d3e20:vllm_ascend/model_loader/netloader/load.py#L52-L96"
       ],
       "verified": [
         "releases/v0.23.0",
@@ -17422,7 +17506,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-11-24",
+      "updated": "2026-11-27",
       "file": "concepts/netloader-guide.md",
       "backlinks": [
         {
@@ -17440,7 +17524,7 @@
       "title": "NPUModelRunner：每张卡上把一步计划跑成 token 的执行者",
       "type": "concept",
       "origin": "gap",
-      "summary": "model runner 是每张卡的 Worker 里执行一步的对象：按调度计划对账跨步保留的请求记录，拼输入、定执行方式、跑前向，只把每条请求要预测的那几行变成词表分数，暂存进执行状态；引擎第二次调用时再取出来采样、草拟候选，按请求交回 token。前向和采样拆成两次调用，中间靠执行状态交接。",
+      "summary": "model runner（昇腾 V1 为 NPUModelRunner）是每张卡 Worker 内执行一步的核心对象：先对照持久批次拼好本步输入并跑前向，只取需预测的行算出词表分数暂存进单槽位执行状态；引擎第二次调用时再取出分数完成采样与候选草拟，按请求拆回新 token。",
       "aliases": [
         "NPUModelRunner",
         "model runner",
@@ -17534,7 +17618,11 @@
         "vllm-ascend@8d6180e2:vllm_ascend/worker/worker.py#L589-L618",
         "vllm-ascend@8d6180e2:vllm_ascend/mrv2_utils.py#L29-L89",
         "vllm-ascend@8d6180e2:vllm_ascend/patch/platform/patch_use_v2_model_runner.py#L1-L7",
-        "vllm-ascend@8d6180e2:vllm_ascend/worker/v2/model_runner.py#L144-L160"
+        "vllm-ascend@8d6180e2:vllm_ascend/worker/v2/model_runner.py#L144-L160",
+        "vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L2763-L2907",
+        "vllm@ced6857a:vllm/sampling_params.py#L487-L539",
+        "vllm@ced6857a:vllm/sampling_params.py#L781-L787",
+        "vllm@0fc695fc:vllm/v1/executor/uniproc_executor.py#L46-L69"
       ],
       "verified": [
         "releases/v0.23.0",
@@ -17762,7 +17850,7 @@
         {
           "from": "attention-backend-family",
           "kind": "enables",
-          "note": "通用注意力后端经 NPUPlatform.get_attn_backend_cls 三级门控与四元组查表选出"
+          "note": "通用注意力后端经 NPUPlatform.get_attn_backend_cls 三级门控与三元组键（4 项映射表）查表选出"
         },
         {
           "from": "npu-worker-lifecycle",
@@ -18020,7 +18108,7 @@
       "title": "编译图融合：把相邻两步合成一个算子，再分档复用执行",
       "type": "feature",
       "origin": "gap",
-      "summary": "从中间张量的一写一读讲清编译期融合，列出四条本地融合规则与各自命中条件（以 Qwen3-8B / Qwen3-30B-A3B 的 QKNorm+RoPE、残差归一化量化与 异构模型投机验证边界对照），并区分 npugraph_ex 后端、static kernel、编译缓存与分档捕获的职责。",
+      "summary": "从中间张量的一写一读讲清编译期算子融合。以 v0.30.0 三类核心本地融合规则（归一化接量化、Q/K 归一化接旋转位置编码、乘系数接相加）对照 Qwen3-8B / Qwen3-30B-A3B 候选条件与历史异构部署边界，并区分 npugraph_ex 后端、static kernel、编译缓存与分档捕获的职责。",
       "aliases": [
         "编译期图融合",
         "图融合 pass",
@@ -18048,7 +18136,14 @@
         "TORCH_TRACE",
         "tlparse",
         "FX 图融合",
-        "Graph Engine"
+        "Graph Engine",
+        "npugraph_ex",
+        "torchair",
+        "TorchAir",
+        "EZ3002",
+        "EZ3003",
+        "BackendCompilerFailed",
+        "Dynamo fullgraph"
       ],
       "chapters": [
         "16"
@@ -18152,7 +18247,15 @@
         "vllm-ascend@c09d3e20:vllm_ascend/compilation/graph_fusion_pass_manager.py#L51-L73",
         "vllm-ascend@8d6180e2:vllm_ascend/ascend_config.py#L119-L177",
         "vllm-ascend@8d6180e2:vllm_ascend/platform.py#L1515-L1559",
-        "vllm-ascend@8d6180e2:vllm_ascend/compilation/graph_fusion_pass_manager.py#L52-L79"
+        "vllm-ascend@8d6180e2:vllm_ascend/compilation/graph_fusion_pass_manager.py#L52-L79",
+        "vllm-ascend@c09d3e20:vllm_ascend/compilation/compiler_interface.py#L19-L31",
+        "vllm-ascend@c09d3e20:vllm_ascend/compilation/compiler_interface.py#L72-L288",
+        "vllm-ascend@8d6180e2:vllm_ascend/compilation/compiler_interface.py#L19-L89",
+        "vllm-ascend@c09d3e20:vllm_ascend/compilation/passes/base_pattern.py#L41-L66",
+        "vllm-ascend@c09d3e20:vllm_ascend/compilation/passes/qknorm_rope_fusion_pass.py#L303-L340",
+        "vllm@ced6857a:vllm/model_executor/models/qwen3.py#L150-L167",
+        "vllm@ba15685a:vllm/model_executor/models/qwen3_vl.py#L447-L458",
+        "vllm-ascend@2c59ff10:vllm_ascend/xlite/xlite_worker.py#L22-L30"
       ],
       "verified": [
         "releases/v0.23.0",
@@ -18220,7 +18323,7 @@
       "title": "一条请求：在官方双机部署上从提示词走到回答结束",
       "type": "concept",
       "origin": "gap",
-      "summary": "沿一条 4 个 token 的示例请求 R1，在两台 Atlas 800 A2、DP2×TP8、EP16、MTP 草拟 3 个的官方部署上走完七站：入口、调度、准备输入、45 层前向、采样与草拟、结果更新、返回收尾；每站给出每张卡上的形状、次数和字节数。",
+      "summary": "沿 4 个 token 的示例请求 R1，在两台 Atlas 800 A2（双机数据并行 DP2 × 机内张量并行 TP8、16 卡专家并行 EP16、多 token 预测 MTP 草拟 3 个）部署上走完七站，给出每张卡的形状、通信次数与字节数。",
       "aliases": [
         "单请求推理",
         "单请求全过程",
@@ -18310,7 +18413,8 @@
         "vllm-ascend@c09d3e20:vllm_ascend/spec_decode/multi_kv_cache_group_proposer.py#L23-L48",
         "vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L823-L845",
         "vllm-ascend@8d6180e2:vllm_ascend/ascend_forward_context.py#L259-L320",
-        "vllm-ascend@8d6180e2:vllm_ascend/worker/v2/model_runner.py#L289-L300"
+        "vllm-ascend@8d6180e2:vllm_ascend/worker/v2/model_runner.py#L289-L300",
+        "vllm-ascend@2ed6cbba:vllm_ascend/worker/worker.py#L497-L504"
       ],
       "verified": [
         "releases/v0.23.0",
@@ -18406,7 +18510,7 @@
       "title": "从算子到 AI Core：分工、融合与分块",
       "type": "concept",
       "origin": "gap",
-      "summary": "逐层前向中，算子怎样拆成矩阵（Cube）与向量（Vector）执行段、Host 怎样做分块规划（tiling）、设备怎样搬入计算并写回；以 Qwen3-8B 标准残差融合 RMSNorm 与多路残差预先混合的单参路径对照说明。",
+      "summary": "逐层前向中，算子怎样拆成矩阵（Cube）与向量（Vector）执行段、主机侧（Host）怎样制定分块规划（tiling）、设备核怎样搬入计算并写回；以 Qwen3-8B 标准残差融合均方根归一化与多路残差预先混合的单参路径对照说明。",
       "aliases": [
         "算子链路",
         "AscendRMSNorm",
@@ -18462,7 +18566,9 @@
         "vllm-ascend@8d6180e2:vllm_ascend/ops/layernorm.py#L81-L120",
         "vllm-ascend@8d6180e2:vllm_ascend/utils.py#L574-L618",
         "vllm-ascend@8d6180e2:vllm_ascend/device/hardware_profile.py#L430-L501",
-        "vllm-ascend@8d6180e2:csrc/moe/add_rms_norm_bias/op_host/add_rms_norm_bias_tiling.cpp#L19-L108"
+        "vllm-ascend@8d6180e2:csrc/moe/add_rms_norm_bias/op_host/add_rms_norm_bias_tiling.cpp#L19-L108",
+        "vllm-ascend@c09d3e20:csrc/moe/add_rms_norm_bias/op_kernel/add_rms_norm_bias.h#L110-L208",
+        "vllm-ascend@c09d3e20:csrc/moe/add_rms_norm_bias/add_rms_norm_bias_torch_adpt.h#L21-L50"
       ],
       "verified": [
         "releases/v0.23.0",
@@ -18542,7 +18648,7 @@
       "title": "算子与 kernel：从数学语义到设备实现",
       "type": "feature",
       "origin": "gap",
-      "summary": "模型里的一次运算怎样经框架替换表、量化方法或注意力后端落到 torch_npu 与自编译扩展，再经 CANN 下发成设备 kernel。本页先以 v0.30.0 标准 Qwen3 走通 CustomOp、ACLGraph 与 npugraph_ex 执行路径选择，再解释上游 IR 优先级与原地复用，最后说明同一异构层为何会走多套算子分派。",
+      "summary": "模型里的一次运算如何经 CustomOp 方法分派、PluggableLayer 整层替换、量化方法或注意力后端落到 torch_npu 与自编译扩展，再经 CANN 下发成设备核函数。先以 v0.30.0 标准 Qwen3 走通算子选路与图模式配合，再拆解 IR 优先级与异构层多路分派。",
       "aliases": [
         "ops",
         "register_ascend_customop",
@@ -18677,7 +18783,14 @@
         "vllm@ba15685a:vllm/config/compilation.py#L1168-L1190",
         "vllm@ba15685a:vllm/config/vllm.py#L1978-L1995",
         "vllm@ba15685a:vllm/ir/op.py#L321-L360",
-        "vllm@ba15685a:vllm/config/kernel.py#L498-L523"
+        "vllm@ba15685a:vllm/config/kernel.py#L498-L523",
+        "vllm@ced6857a:vllm/model_executor/layers/linear.py#L241-L246",
+        "vllm@ced6857a:vllm/model_executor/layers/attention/attention.py#L225-L232",
+        "vllm@ced6857a:vllm/model_executor/layers/activation.py#L116-L125",
+        "vllm-ascend@c09d3e20:vllm_ascend/platform.py#L1310-L1346",
+        "vllm-ascend@c09d3e20:vllm_ascend/compilation/compiler_interface.py#L317-L337",
+        "vllm-ascend@c09d3e20:vllm_ascend/ops/layernorm.py#L104-L124",
+        "vllm-ascend@8d6180e2:vllm_ascend/ops/layernorm.py#L105-L125"
       ],
       "verified": [
         "releases/v0.23.0",
@@ -20390,7 +20503,7 @@
       "title": "准备输入：把一步的请求计划拼成模型能吃的几张表",
       "type": "concept",
       "origin": "gap",
-      "summary": "调度器每步只说「哪些请求、各算几个 token、新借了哪些块」；worker 里的 model runner 把这些 token 首尾相接排成一排，逐个 token 配上 token id、位置和 KV 槽位，再按请求记下边界、长度和选行，按缓存组组装成注意力元数据交给各层后端。批次行号、位置、槽位是三套不同的编号。",
+      "summary": "调度器每步只给「哪些请求、各算几个 token、新借了哪些块」；Worker 里的 model runner 把这些 token 首尾紧排成一维序列，逐个配上词表编号、请求内位置与 KV 写入槽位，再按请求记下边界、长度与选行并组装注意力元数据。批次行号、位置、槽位是三套不同的编号。",
       "aliases": [
         "prepare_inputs",
         "_prepare_inputs",
@@ -20468,7 +20581,13 @@
         "vllm-ascend@c09d3e20:vllm_ascend/patch/platform/patch_use_v2_model_runner.py#L18-L42",
         "vllm-ascend@8d6180e2:vllm_ascend/worker/v2/model_runner.py#L1141-L1168",
         "vllm-ascend@8d6180e2:vllm_ascend/worker/v2/input_batch.py#L29-L90",
-        "vllm-ascend@8d6180e2:vllm_ascend/mrv2_utils.py#L29-L65"
+        "vllm-ascend@8d6180e2:vllm_ascend/mrv2_utils.py#L29-L65",
+        "vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L959-L1085",
+        "vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L1341-L1632",
+        "vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L2227-L2315",
+        "vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L3452-L3520",
+        "vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L3825-L3860",
+        "vllm-ascend@c09d3e20:vllm_ascend/worker/block_table.py#L151-L194"
       ],
       "verified": [
         "releases/v0.23.0",
@@ -21356,7 +21475,7 @@
       "title": "怎样读 vllm-ascend 源码：先抓请求主线，再带着问题追到实现",
       "type": "concept",
       "origin": "gap",
-      "summary": "vllm-ascend 是装在 vLLM 上的昇腾平台插件，靠入口点、patch、custom op 等扩展点接进请求路径，所以一条请求跑的是两个仓库拼起来的代码。先沿七站读通主线，再按数据、配置、实现三条路线带着问题追；遇到异常或版本变化时先划清证据边界，区分源码推断和运行证据。",
+      "summary": "vllm-ascend 是挂载在 vLLM 上的昇腾平台插件，通过入口点、运行时补丁和可覆写算子层接进推理流程，因此一条请求跑的是两个仓库拼起来的代码。本页先沿七站抓稳请求主线，再按数据流、配置流、实现流三条路线追查源码，并区分静态读源推断与真机运行证据。",
       "aliases": [
         "源码阅读方法",
         "怎么读源码",
@@ -21425,7 +21544,14 @@
         "vllm-ascend@c09d3e20:vllm_ascend/models/glm5next/model.py#L267-L290",
         "vllm-ascend@8d6180e2:vllm_ascend/models/glm5next/model.py#L295-L320",
         "vllm-ascend@c09d3e20:vllm_ascend/utils.py#L866-L952",
-        "vllm-ascend@8d6180e2:vllm_ascend/utils.py#L893-L979"
+        "vllm-ascend@8d6180e2:vllm_ascend/utils.py#L893-L979",
+        "vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L746-L779",
+        "vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L1859-L1862",
+        "vllm-ascend@8d6180e2:vllm_ascend/ascend_config.py#L844-L871",
+        "vllm-ascend@8d6180e2:vllm_ascend/ascend_config.py#L1982-L1985",
+        "vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L2804-L2809",
+        "vllm-ascend@8d6180e2:vllm_ascend/worker/v2/model_runner.py#L1205-L1221",
+        "vllm-ascend@2c59ff10:vllm_ascend/patch/platform/patch_use_v2_model_runner.py#L5-L20"
       ],
       "verified": [
         "releases/v0.23.0",
@@ -22181,7 +22307,7 @@
       "title": "一条请求的代码路径：七站各在哪个进程、经过哪些函数",
       "type": "concept",
       "origin": "direct",
-      "summary": "把单条生成请求的七站落回真实代码：前端本地注册请求后经 ZMQ 提交给 EngineCore，EngineCore 排步并驱动各卡 Worker 准备输入、执行前向与按需采样，最后回传结果；结合日志前缀、traceback 与三层超时定位故障停在哪一站。",
+      "summary": "把单条生成请求的七站落回代码：前端注册输出队列与反分词器后经 ZMQ 提交给 EngineCore，EngineCore 排步并驱动 Worker 准备输入、跑前向、在前向返回空值时采样并回传 token；结合日志前缀、traceback 与三层超时定位故障站点。",
       "aliases": [
         "调用链",
         "call chain",
@@ -22388,7 +22514,12 @@
         "vllm-ascend@8d6180e2:vllm_ascend/worker/worker.py#L589-L618",
         "vllm@ba15685a:vllm/envs.py#L1952-L1954",
         "vllm@ba15685a:vllm/v1/engine/core.py#L709-L760",
-        "vllm@ba15685a:vllm/entrypoints/llm.py#L490-L618"
+        "vllm@ba15685a:vllm/entrypoints/llm.py#L490-L618",
+        "vllm-ascend@c09d3e20:vllm_ascend/worker/worker.py#L774-L845",
+        "vllm-ascend@c09d3e20:vllm_ascend/patch/platform/patch_use_v2_model_runner.py#L18-L63",
+        "vllm@ba15685a:vllm/entrypoints/llm.py#L725-L793",
+        "vllm@ba15685a:vllm/envs.py#L1505-L1508",
+        "vllm@ba15685a:vllm/v1/engine/core.py#L1071-L1111"
       ],
       "verified": [
         "releases/v0.23.0",
@@ -22796,7 +22927,7 @@
       "title": "RFork：权重远端复用机制与排错总览",
       "type": "feature",
       "origin": "seed",
-      "summary": "新实例启动时可按地址读取兼容来源显存中的权重；借不到或读取失败时，停止 seed 服务并安全清理登记内存后可退回默认加载。本页是社区上游 vllm-ascend main（8d6180e2）RFork 专题的入口：借的步骤、四种「成功」、GLM 双机推演和全章唯一的四版本对照。",
+      "summary": "新实例启动时可按地址读取兼容来源显存中的权重；借不到或读取失败时，停止 seed 服务并安全清理登记内存后可退回默认加载。本页是社区上游 vllm-ascend main（8d6180e2）RFork 专题的入口：借的步骤、常见「成功」假象、GLM 双机推演和全章四版本对照总表。",
       "aliases": [
         "RFork",
         "rfork",
@@ -22848,20 +22979,17 @@
         "vllm-ascend@8d6180e2:vllm_ascend/model_loader/rfork/seed_server.py#L178-L198",
         "vllm-ascend@2c59ff10:vllm_ascend/model_loader/rfork/transfer_backend.py#L298-L459",
         "vllm-ascend@2c59ff10:vllm_ascend/model_loader/rfork/transfer_backend.py#L31-L100",
-        "vllm-ascend@baa023ad:vllm_ascend/model_loader/rfork/transfer_backend.py#L529-L592"
+        "vllm-ascend@baa023ad:vllm_ascend/model_loader/rfork/transfer_backend.py#L529-L592",
+        "vllm-ascend@8d6180e2:vllm_ascend/model_loader/rfork/session.py#L615-L651",
+        "vllm-ascend@8d6180e2:vllm_ascend/ascend_config.py#L294-L343",
+        "vllm-ascend@8d6180e2:vllm_ascend/models/glm5next/mtp.py#L318-L328",
+        "vllm-ascend@c09d3e20:vllm_ascend/model_loader/rfork/seed_client.py#L73-L96",
+        "vllm-ascend@c09d3e20:vllm_ascend/model_loader/rfork/seed_server.py#L175-L193"
       ],
       "verified": [
         "main"
       ],
       "evidence": "C",
-      "rawSources": [
-        "raw/sha256-073796cbe486e20d214f38511765d39c6eeadc44ccf5568f0097b54b2d1dc28e.md",
-        "raw/sha256-280c501d0e376e2b74d0e921324d49b1ce5a99025fb3935c1e55f50fa73111da.md",
-        "raw/sha256-83e2a01865a32aa947474f37b05149cfa00df90169b1014f4d2301934a03afb6.md",
-        "raw/sha256-9b6dec7112ddc012b981abdc59dde0be677825420760e49b3762f8533a304e33.md",
-        "raw/sha256-b497eef4c4973a8d3ffb141a76c2caf3aa52fc165c864cd90016ccf7555c796c.md",
-        "raw/sha256-be7651d21c2f6c44f19cb939989ef0d4119a8cdfdaf2f59003e14ee2166cd069.md"
-      ],
       "relations": [
         {
           "to": "npu-worker-lifecycle",
@@ -22962,7 +23090,7 @@
       "title": "RFork 配置：四类端口、各项超时与可复制的启动示例",
       "type": "feature",
       "origin": "seed",
-      "summary": "想让第二个实例从已有实例借权重，启动命令里要多写什么。这页讲上游 main（8d6180e2）RFork 的十三项客户端设置和四类端口：配置错误何时中止启动、未知键为何告警；双槽固定端口与 EADDRINUSE 动态回退；单次超时、快慢重试与可选续租各管什么；GLM 双机每台开多少端口、默认租约够不够，以及怎样验收。",
+      "summary": "第二个实例想从已有实例借权重时，启动命令该多写什么。本页梳理上游 main（8d6180e2）的十三项客户端设置与四类端口：严格项中止与未知键告警、双槽端口预选与占用回退、超时与可选续租分工，以及双机端口规划和验收方法。",
       "aliases": [
         "RFork 配置",
         "rfork_scheduler_url",
@@ -23001,23 +23129,16 @@
         "vllm-ascend@c09d3e20:vllm_ascend/model_loader/rfork/planner_client.py#L117-L245",
         "vllm-ascend@c09d3e20:vllm_ascend/model_loader/rfork/session.py#L261-L364",
         "vllm-ascend@c09d3e20:vllm_ascend/model_loader/rfork/transfer_backend.py#L224-L269",
-        "vllm-ascend@8d6180e2:vllm_ascend/model_loader/rfork/session.py#L48-L53"
+        "vllm-ascend@8d6180e2:vllm_ascend/model_loader/rfork/session.py#L48-L53",
+        "vllm-ascend@8d6180e2:vllm_ascend/model_loader/rfork/identity.py#L243-L264",
+        "vllm-ascend@8d6180e2:vllm_ascend/model_loader/rfork/rfork_loader.py#L309-L420",
+        "vllm-ascend@2c59ff10:vllm_ascend/model_loader/rfork/rfork_loader.py#L140-L185",
+        "vllm-ascend@2ed6cbba:vllm_ascend/model_loader/rfork/rfork_loader.py#L135-L180"
       ],
       "verified": [
         "main"
       ],
       "evidence": "C",
-      "rawSources": [
-        "raw/sha256-073796cbe486e20d214f38511765d39c6eeadc44ccf5568f0097b54b2d1dc28e.md",
-        "raw/sha256-1ae36dd2945d6704b17e8d8c2d24f1e68a61a92f72ed3f18b9ba0c7dfcc97db3.md",
-        "raw/sha256-22f6d04426e0defa217c4f60bcb3fba3c71e2a966e4f415864440ec682d871d3.md",
-        "raw/sha256-280c501d0e376e2b74d0e921324d49b1ce5a99025fb3935c1e55f50fa73111da.md",
-        "raw/sha256-59591a4419847f7e688d941665e517ceeff58268f61c79d46d5e2398c4b5e7ce.md",
-        "raw/sha256-5bad70ef874cd30dbb1c42ecd2370b814b3bafa2c63fceb2ab55f1da7f506deb.md",
-        "raw/sha256-7c1cf46ed24557ae509144bda485106fc93a596c0e8a111ed26f83c3491c0981.md",
-        "raw/sha256-854b4facdc4efae646ebb25bcf755d84e408b6f09bfe00f179afec0a39d2d232.md",
-        "raw/sha256-be7651d21c2f6c44f19cb939989ef0d4119a8cdfdaf2f59003e14ee2166cd069.md"
-      ],
       "relations": [
         {
           "to": "rfork",
@@ -23091,7 +23212,7 @@
       "title": "RFork 身份匹配：同模型、同布局，还要同一份分片",
       "type": "feature",
       "origin": "seed",
-      "summary": "B 的每张卡凭一把 seed key 向 Planner 找 seed：先将协议、模型与策略标识、版本、量化配置摘要、架构/RoPE 和布局语义算成配置指纹，再从目的显存登记清单算出张量结构摘要，最后把两者与分片编号及主/草稿角色合成 SHA-256 键（256 bit，64 个十六进制字符）。配置与结构摘要不读权重字节，同形状不同权重内容仍需部署方核实。",
+      "summary": "B 的每张卡凭一把 64 位十六进制 SHA-256 配对键（seed_key）向 Planner 找来源：由规范化配置指纹、目的显存登记扫出的张量结构摘要，以及分片编号和主/草稿角色共同合成。配置与结构摘要都不读取权重字节，等形状却不同内容的权重仍须部署方核实。",
       "aliases": [
         "RFork fingerprint",
         "RFork seed key",
@@ -23150,19 +23271,16 @@
         "raw:sha256-79ca37c7a3b1178b525522ff58d26020480d15d150e5e780e3c5f5922ac561fa.md#L1-L865",
         "vllm-ascend@c09d3e20:vllm_ascend/model_loader/rfork/identity.py#L219-L339",
         "vllm-ascend@c09d3e20:vllm_ascend/model_loader/rfork/tensor_layout.py#L42-L61",
-        "vllm-ascend@c09d3e20:vllm_ascend/model_loader/rfork/rfork_loader.py#L498-L524"
+        "vllm-ascend@c09d3e20:vllm_ascend/model_loader/rfork/rfork_loader.py#L498-L524",
+        "vllm-ascend@8d6180e2:vllm_ascend/model_loader/rfork/session.py#L144-L202",
+        "vllm-ascend@8d6180e2:vllm_ascend/model_loader/rfork/planner_client.py#L137-L205",
+        "vllm-ascend@2c59ff10:vllm_ascend/model_loader/rfork/rfork_worker.py#L48-L65",
+        "vllm-ascend@2ed6cbba:vllm_ascend/model_loader/rfork/rfork_worker.py#L48-L65"
       ],
       "verified": [
         "main"
       ],
       "evidence": "C",
-      "rawSources": [
-        "raw/sha256-59591a4419847f7e688d941665e517ceeff58268f61c79d46d5e2398c4b5e7ce.md",
-        "raw/sha256-5bad70ef874cd30dbb1c42ecd2370b814b3bafa2c63fceb2ab55f1da7f506deb.md",
-        "raw/sha256-79ca37c7a3b1178b525522ff58d26020480d15d150e5e780e3c5f5922ac561fa.md",
-        "raw/sha256-b497eef4c4973a8d3ffb141a76c2caf3aa52fc165c864cd90016ccf7555c796c.md",
-        "raw/sha256-be7651d21c2f6c44f19cb939989ef0d4119a8cdfdaf2f59003e14ee2166cd069.md"
-      ],
       "relations": [
         {
           "to": "rfork",
@@ -23208,12 +23326,12 @@
         {
           "from": "rfork-layout",
           "kind": "enables",
-          "note": "dtype、量化与 NZ 策略先进入兼容性指纹，再对齐具体张量清单"
+          "note": "量化配置字典进兼容性指纹，而决定传输路径的三个开关靠预登记清单的结构摘要与五门核对约束"
         },
         {
           "from": "rfork-maintenance",
           "kind": "enables",
-          "note": "配置指纹不含 RFork 代码提交号，升级隔离旧 seed 池必须通过更换 model_deploy_strategy_name 实现"
+          "note": "配置指纹不含 RFork 代码提交号，升级时可在配置侧通过更换 model_deploy_strategy_name 隔离旧 seed 池"
         },
         {
           "from": "rfork-transfer",
@@ -23262,19 +23380,18 @@
         "vllm-ascend@c09d3e20:vllm_ascend/model_loader/rfork/manifest.py#L164-L214",
         "vllm-ascend@8d6180e2:vllm_ascend/ops/fused_moe/routed_experts.py#L105-L145",
         "vllm-ascend@8d6180e2:vllm_ascend/model_loader/rfork/transfer_backend.py#L780-L828",
-        "vllm-ascend@8d6180e2:vllm_ascend/model_loader/rfork/local_weights.py#L61-L97"
+        "vllm-ascend@8d6180e2:vllm_ascend/model_loader/rfork/local_weights.py#L61-L97",
+        "vllm-ascend@8d6180e2:vllm_ascend/ops/fused_moe/shared_experts.py#L143-L185",
+        "vllm-ascend@c09d3e20:vllm_ascend/model_loader/rfork/rfork_loader.py#L459-L469",
+        "vllm-ascend@c09d3e20:vllm_ascend/model_loader/rfork/transfer_backend.py#L768-L781",
+        "vllm-ascend@8d6180e2:vllm_ascend/models/glm5next/model.py#L613-L645",
+        "vllm-ascend@db701c1f:vllm_ascend/models/glm5_next.py#L2252-L2259",
+        "vllm-ascend@db701c1f:vllm_ascend/models/glm5_next_mtp.py#L64-L77"
       ],
       "verified": [
         "main"
       ],
       "evidence": "C",
-      "rawSources": [
-        "raw/sha256-1e7bc5a59579149471bf29de22fff5348fb9d62ebae4d3fe51971e2abf41bcdd.md",
-        "raw/sha256-280c501d0e376e2b74d0e921324d49b1ce5a99025fb3935c1e55f50fa73111da.md",
-        "raw/sha256-5f3e3227968d32d9fcc21a566c964c88b54df66a96481747265dad39632dbe25.md",
-        "raw/sha256-be7651d21c2f6c44f19cb939989ef0d4119a8cdfdaf2f59003e14ee2166cd069.md",
-        "raw/sha256-ced334d86bb2fbc3284d127854ea3710bee45de12d95cdd91aeb6efb5e08e13f.md"
-      ],
       "relations": [
         {
           "to": "rfork",
@@ -23289,7 +23406,7 @@
         {
           "to": "rfork-identity",
           "kind": "builds-on",
-          "note": "dtype、量化与 NZ 策略先进入兼容性指纹，再对齐具体张量清单"
+          "note": "量化配置字典进兼容性指纹，而决定传输路径的三个开关靠预登记清单的结构摘要与五门核对约束"
         },
         {
           "to": "tensor-layout",
@@ -23359,7 +23476,8 @@
         "RFork 续租",
         "RFork 心跳",
         "RFork 延期发布",
-        "LEASE_TTL_SEC"
+        "LEASE_TTL_SEC",
+        "CLEANUP_REQUIRED"
       ],
       "chapters": [],
       "order": 80,
@@ -23388,20 +23506,16 @@
         "raw:sha256-cf79cda8c5def129ae408d6c21bc35fa1f20df5d244b4aa3485fb569d08ba6ed.md#L1-L1300",
         "vllm-ascend@c09d3e20:vllm_ascend/model_loader/rfork/planner_client.py#L117-L245",
         "vllm-ascend@c09d3e20:vllm_ascend/model_loader/rfork/session.py#L149-L188",
-        "vllm-ascend@c09d3e20:vllm_ascend/model_loader/rfork/session.py#L261-L364"
+        "vllm-ascend@c09d3e20:vllm_ascend/model_loader/rfork/session.py#L261-L364",
+        "vllm-ascend@c09d3e20:vllm_ascend/model_loader/rfork/types.py#L31-L44",
+        "vllm-ascend@c09d3e20:vllm_ascend/model_loader/rfork/session.py#L560-L596",
+        "vllm-ascend@2ed6cbba:vllm_ascend/model_loader/rfork/rfork_worker.py#L102-L108",
+        "vllm-ascend@2ed6cbba:vllm_ascend/model_loader/rfork/seed_protocol.py#L157-L187"
       ],
       "verified": [
         "main"
       ],
       "evidence": "C",
-      "rawSources": [
-        "raw/sha256-280c501d0e376e2b74d0e921324d49b1ce5a99025fb3935c1e55f50fa73111da.md",
-        "raw/sha256-59591a4419847f7e688d941665e517ceeff58268f61c79d46d5e2398c4b5e7ce.md",
-        "raw/sha256-5bad70ef874cd30dbb1c42ecd2370b814b3bafa2c63fceb2ab55f1da7f506deb.md",
-        "raw/sha256-629e6f8b0215485342250f376eedf494ef1b55f5de26f189da5f5a615659eba1.md",
-        "raw/sha256-7c1cf46ed24557ae509144bda485106fc93a596c0e8a111ed26f83c3491c0981.md",
-        "raw/sha256-cf79cda8c5def129ae408d6c21bc35fa1f20df5d244b4aa3485fb569d08ba6ed.md"
-      ],
       "relations": [
         {
           "to": "rfork-transfer",
@@ -23486,19 +23600,16 @@
         "vllm-ascend@8d6180e2:vllm_ascend/model_loader/rfork/safety.py#L9-L21",
         "raw:sha256-7ddf61a5cd0186fd58b6ced0f29398dc3675db2d1ded92cc39c2b9ed331ab916.md#L1-L293",
         "vllm-ascend@8d6180e2:vllm_ascend/model_loader/rfork/local_weights.py#L61-L97",
-        "vllm-ascend@c09d3e20:vllm_ascend/model_loader/rfork/rfork_loader.py#L600-L710"
+        "vllm-ascend@c09d3e20:vllm_ascend/model_loader/rfork/rfork_loader.py#L600-L710",
+        "vllm-ascend@8d6180e2:vllm_ascend/model_loader/rfork/rfork_loader.py#L85-L404",
+        "vllm-ascend@8d6180e2:vllm_ascend/model_loader/rfork/rfork_loader.py#L729-L746",
+        "vllm-ascend@2c59ff10:vllm_ascend/model_loader/rfork/rfork_loader.py#L230-L295",
+        "vllm-ascend@2ed6cbba:vllm_ascend/model_loader/rfork/rfork_loader.py#L225-L290"
       ],
       "verified": [
         "main"
       ],
       "evidence": "C",
-      "rawSources": [
-        "raw/sha256-280c501d0e376e2b74d0e921324d49b1ce5a99025fb3935c1e55f50fa73111da.md",
-        "raw/sha256-53eef0148da8e153b65a9775a7950f4593f691b77b1f6a98c26dfa63bf9cdb3d.md",
-        "raw/sha256-7ddf61a5cd0186fd58b6ced0f29398dc3675db2d1ded92cc39c2b9ed331ab916.md",
-        "raw/sha256-be7651d21c2f6c44f19cb939989ef0d4119a8cdfdaf2f59003e14ee2166cd069.md",
-        "raw/sha256-ced334d86bb2fbc3284d127854ea3710bee45de12d95cdd91aeb6efb5e08e13f.md"
-      ],
       "relations": [
         {
           "to": "rfork",
@@ -23508,7 +23619,7 @@
         {
           "to": "rfork-identity",
           "kind": "builds-on",
-          "note": "配置指纹不含 RFork 代码提交号，升级隔离旧 seed 池必须通过更换 model_deploy_strategy_name 实现"
+          "note": "配置指纹不含 RFork 代码提交号，升级时可在配置侧通过更换 model_deploy_strategy_name 隔离旧 seed 池"
         },
         {
           "to": "rfork-layout",
@@ -23551,9 +23662,11 @@
     {
       "id": "rfork-official-guide",
       "legacyAnchors": {
-        "新官方指南补充了什么rc2-要怎样部署": "新官方指南补充了什么与-v0300-有何边界差异"
+        "新官方指南补充了什么rc2-要怎样部署": "新官方指南补充了什么与-v0300-有何边界差异",
+        "旧官网与工作版有哪些排错差异": "旧官网与上游主线有哪些排错差异",
+        "官方已测模型不等于本工作版已验收": "官方已测模型不等于当前主线已验收"
       },
-      "title": "RFork 官网核读：原图、全部章节与上游演进差异",
+      "title": "RFork 官网核读：原图、核心章节与上游演进差异",
       "type": "source",
       "origin": "seed",
       "summary": "对照社区上游 main（8d6180e2）官方指南、v0.30.0（c09d3e20）与历史旧指南快照（baa023ad），说明身份、端口、租约、绕过条件与布局协议的演进差异，避免把移动的 latest 或过时模型表当成现行验收证明。",
@@ -23590,7 +23703,9 @@
         "vllm-ascend@8d6180e2:vllm_ascend/model_loader/rfork/planner_client.py#L137-L287",
         "vllm-ascend@c09d3e20:vllm_ascend/model_loader/rfork/rfork_loader.py#L600-L710",
         "vllm-ascend@c09d3e20:vllm_ascend/model_loader/rfork/planner_client.py#L117-L245",
-        "vllm-ascend@c09d3e20:vllm_ascend/model_loader/rfork/session.py#L261-L364"
+        "vllm-ascend@c09d3e20:vllm_ascend/model_loader/rfork/session.py#L261-L364",
+        "vllm-ascend@8d6180e2:vllm_ascend/model_loader/rfork/planner_client.py#L288-L391",
+        "vllm-ascend@8d6180e2:vllm_ascend/model_loader/rfork/session.py#L660-L685"
       ],
       "verified": [
         "main"
@@ -23685,18 +23800,17 @@
         "vllm-ascend@8d6180e2:vllm_ascend/model_loader/rfork/transfer_backend.py#L227-L273",
         "raw:sha256-b55b32722cce760cf460a51943536138061f6322f2cac46d335a5c783df5da72.md#L1-L1188",
         "vllm-ascend@c09d3e20:vllm_ascend/model_loader/rfork/rfork_loader.py#L600-L710",
-        "vllm-ascend@c09d3e20:vllm_ascend/model_loader/rfork/session.py#L100-L160"
+        "vllm-ascend@c09d3e20:vllm_ascend/model_loader/rfork/session.py#L100-L160",
+        "vllm-ascend@8d6180e2:vllm_ascend/model_loader/rfork/transfer_backend.py#L208-L237",
+        "vllm-ascend@8d6180e2:vllm_ascend/model_loader/rfork/transfer_backend.py#L338-L348",
+        "vllm-ascend@8d6180e2:vllm_ascend/model_loader/rfork/planner_client.py#L157-L205",
+        "vllm-ascend@c09d3e20:vllm_ascend/model_loader/rfork/rfork_loader.py#L64-L66",
+        "vllm-ascend@baa023ad:vllm_ascend/model_loader/rfork/rfork_loader.py#L374-L442"
       ],
       "verified": [
         "main"
       ],
       "evidence": "C",
-      "rawSources": [
-        "raw/sha256-280c501d0e376e2b74d0e921324d49b1ce5a99025fb3935c1e55f50fa73111da.md",
-        "raw/sha256-629e6f8b0215485342250f376eedf494ef1b55f5de26f189da5f5a615659eba1.md",
-        "raw/sha256-b55b32722cce760cf460a51943536138061f6322f2cac46d335a5c783df5da72.md",
-        "raw/sha256-be7651d21c2f6c44f19cb939989ef0d4119a8cdfdaf2f59003e14ee2166cd069.md"
-      ],
       "relations": [
         {
           "to": "rfork",
@@ -23759,7 +23873,7 @@
       "title": "RFork 传输：登记空位、核对清单、分批读字节",
       "type": "feature",
       "origin": "seed",
-      "summary": "在向 Planner 借租约之前，B 的每个 Worker 先把放权重的空位登记给传输引擎并绑定结构摘要；借到 seed 后，再用 HTTP 向 seed 要清单、整份逐项核对，通过后由 B 按地址分批把字节读进来；任何一步失败都先注销登记、撤掉半成品再回退。也讲登记怎样保住内存，以及主模型和草稿模型共享地址时字节怎么分开算。",
+      "summary": "在向 Planner 借租约之前，B 的每个 Worker 先把空位显存登记给传输引擎并绑定结构摘要；借到 seed 后，经 HTTP 拉取清单、过五道门核对，再分批同步读回字节。可恢复阶段遇错且通过安全门清理后才回退默认加载；同时说明存储保活与主/草稿共享排除边界。",
       "aliases": [
         "RFork manifest",
         "RFork shape mismatch",
@@ -23807,21 +23921,19 @@
         "vllm-ascend@c09d3e20:vllm_ascend/model_loader/rfork/manifest.py#L64-L214",
         "vllm-ascend@c09d3e20:vllm_ascend/model_loader/rfork/tensor_layout.py#L30-L61",
         "vllm-ascend@baa023ad:vllm_ascend/model_loader/rfork/transfer_backend.py#L394-L482",
-        "vllm-ascend@8d6180e2:vllm_ascend/model_loader/rfork/types.py#L68-L81"
+        "vllm-ascend@8d6180e2:vllm_ascend/model_loader/rfork/types.py#L68-L81",
+        "vllm-ascend@8d6180e2:vllm_ascend/model_loader/rfork/rfork_loader.py#L775-L957",
+        "vllm-ascend@8d6180e2:vllm_ascend/model_loader/rfork/tensor_layout.py#L445-L458",
+        "vllm-ascend@c09d3e20:vllm_ascend/model_loader/rfork/seed_client.py#L76-L96",
+        "vllm-ascend@c09d3e20:vllm_ascend/model_loader/rfork/transfer_backend.py#L36-L42",
+        "vllm-ascend@c09d3e20:vllm_ascend/model_loader/rfork/transfer_backend.py#L768-L805",
+        "vllm-ascend@2c59ff10:vllm_ascend/model_loader/rfork/transfer_backend.py#L217-L239",
+        "vllm-ascend@2ed6cbba:vllm_ascend/model_loader/rfork/transfer_backend.py#L217-L239"
       ],
       "verified": [
         "main"
       ],
       "evidence": "C",
-      "rawSources": [
-        "raw/sha256-073796cbe486e20d214f38511765d39c6eeadc44ccf5568f0097b54b2d1dc28e.md",
-        "raw/sha256-08e247f5a691a563c2eff1e3b7b7835da4aa7a60b5f12a5627edb5077776702d.md",
-        "raw/sha256-1ae36dd2945d6704b17e8d8c2d24f1e68a61a92f72ed3f18b9ba0c7dfcc97db3.md",
-        "raw/sha256-280c501d0e376e2b74d0e921324d49b1ce5a99025fb3935c1e55f50fa73111da.md",
-        "raw/sha256-83e2a01865a32aa947474f37b05149cfa00df90169b1014f4d2301934a03afb6.md",
-        "raw/sha256-ced334d86bb2fbc3284d127854ea3710bee45de12d95cdd91aeb6efb5e08e13f.md",
-        "raw/sha256-d771f816da47b59060f7a56b0945b2a280aba7cd5e02232825b5f69b7dd9d448.md"
-      ],
       "relations": [
         {
           "to": "rfork",
@@ -23874,12 +23986,13 @@
     {
       "id": "rfork-troubleshooting",
       "legacyAnchors": {
-        "放到-glm-双机32-份租约16-个-rank-各查各的": "用-rank模型角色和租约标识串起启动日志"
+        "放到-glm-双机32-份租约16-个-rank-各查各的": "用-rank模型角色和租约标识串起启动日志",
+        "哪些结论还要到现场核": "对照源码"
       },
       "title": "RFork 排错：从第一条异常还原版本、阶段与资源状态",
       "type": "feature",
       "origin": "seed",
-      "summary": "RFork 出错时从哪查起：借租约前登记显存失败写 destination registration failed.，借到来源后的取清单、核清单、分批读三步失败共用 transfer failed.，缺必填配置抛 RForkConfigurationError 直接中止。按六类现象列出证据、候选原因与排查步骤；示例 Planner 的 400 来自请求头解析失败，到期回 404。",
+      "summary": "RFork 出错时从哪查起：借租约前登记显存失败记 destination registration failed.，借后三步失败共用 transfer failed.，缺配置或 Engram 协调失败直接中止。本页按六类现象给出首错定位、证据采集与排查步骤。",
       "aliases": [
         "RFork 排错",
         "RFork 报错",
@@ -23927,22 +24040,20 @@
         "vllm-ascend@c09d3e20:vllm_ascend/model_loader/rfork/planner_client.py#L117-L245",
         "vllm-ascend@c09d3e20:vllm_ascend/model_loader/rfork/session.py#L261-L364",
         "vllm-ascend@c09d3e20:vllm_ascend/model_loader/rfork/transfer_backend.py#L224-L269",
-        "vllm-ascend@8d6180e2:vllm_ascend/model_loader/rfork/types.py#L68-L81"
+        "vllm-ascend@8d6180e2:vllm_ascend/model_loader/rfork/types.py#L68-L81",
+        "vllm@568afb3a:vllm/envs.py#L817-L818",
+        "vllm-ascend@8d6180e2:vllm_ascend/model_loader/rfork/rfork_loader.py#L111-L130",
+        "vllm-ascend@8d6180e2:vllm_ascend/model_loader/rfork/rfork_loader.py#L641-L667",
+        "vllm-ascend@8d6180e2:tests/ut/model_loader/rfork/test_rfork_planner.py#L209-L279",
+        "vllm-ascend@c09d3e20:vllm_ascend/model_loader/rfork/rfork_loader.py#L714-L719",
+        "vllm-ascend@c09d3e20:vllm_ascend/model_loader/rfork/seed_client.py#L73-L96",
+        "vllm-ascend@2c59ff10:vllm_ascend/model_loader/rfork/rfork_loader.py#L230-L295",
+        "vllm-ascend@2ed6cbba:vllm_ascend/model_loader/rfork/rfork_loader.py#L225-L290"
       ],
       "verified": [
         "main"
       ],
       "evidence": "C",
-      "rawSources": [
-        "raw/sha256-073796cbe486e20d214f38511765d39c6eeadc44ccf5568f0097b54b2d1dc28e.md",
-        "raw/sha256-08e247f5a691a563c2eff1e3b7b7835da4aa7a60b5f12a5627edb5077776702d.md",
-        "raw/sha256-280c501d0e376e2b74d0e921324d49b1ce5a99025fb3935c1e55f50fa73111da.md",
-        "raw/sha256-3a82c2b420a34567fe8f4c358cea81e2e5df56395a32bdde4c1378a3b6729ffc.md",
-        "raw/sha256-59591a4419847f7e688d941665e517ceeff58268f61c79d46d5e2398c4b5e7ce.md",
-        "raw/sha256-83e2a01865a32aa947474f37b05149cfa00df90169b1014f4d2301934a03afb6.md",
-        "raw/sha256-be7651d21c2f6c44f19cb939989ef0d4119a8cdfdaf2f59003e14ee2166cd069.md",
-        "raw/sha256-ced334d86bb2fbc3284d127854ea3710bee45de12d95cdd91aeb6efb5e08e13f.md"
-      ],
       "relations": [
         {
           "to": "rfork-startup",
@@ -27953,7 +28064,7 @@
         {
           "to": "model-runner-v2",
           "kind": "builds-on",
-          "note": "rc2 的 PCP 管理器与执行器补丁（只读 VLLM_USE_V2_MODEL_RUNNER）依赖 Model Runner V2 的演进边界"
+          "note": "rc2 的 PCP 管理器与执行器补丁（只按 VLLM_USE_V2_MODEL_RUNNER 选择）依赖 Model Runner V2 的演进边界"
         }
       ],
       "related": [],
@@ -28354,7 +28465,14 @@
         "vllm-ascend@8d6180e2:vllm_ascend/observability/runtime_guard/__init__.py#L1-L16",
         "vllm-ascend@8d6180e2:vllm_ascend/mrv2_utils.py#L29-L89",
         "vllm-ascend@8d6180e2:vllm_ascend/worker/v2/model_runner.py#L144-L165",
-        "vllm-ascend@8d6180e2:vllm_ascend/core/kv_cache_config_builder.py#L1-L40"
+        "vllm-ascend@8d6180e2:vllm_ascend/core/kv_cache_config_builder.py#L1-L40",
+        "vllm-ascend@c09d3e20:vllm_ascend/platform.py#L247-L285",
+        "vllm-ascend@c09d3e20:vllm_ascend/worker/worker.py#L808-L835",
+        "vllm-ascend@c09d3e20:vllm_ascend/patch/platform/patch_use_v2_model_runner.py#L18-L44",
+        "vllm-ascend@c09d3e20:vllm_ascend/quantization/methods/w8a8/w8a8_dynamic.py#L80-L120",
+        "vllm-ascend@c09d3e20:vllm_ascend/ops/fused_moe/router/grouped_topk_router.py#L70-L114",
+        "vllm-ascend@8d6180e2:vllm_ascend/worker/v2/model_runner.py#L120-L137",
+        "vllm@ced6857a:vllm/v1/engine/core.py#L600-L609"
       ],
       "verified": [
         "releases/v0.23.0",
@@ -28415,7 +28533,7 @@
       "title": "EngineCore：vLLM 里一圈一圈推着请求往前走的循环",
       "type": "concept",
       "origin": "gap",
-      "summary": "EngineCore 是 vLLM 里专门跑「收消息 → 调度 → 交出执行 → 按结果更新」循环的核心，归属同一 EngineCore 的请求共用循环，转一圈叫一步；以单实例 Qwen3-8B 与跨机双调度组对照讲清一圈顺序、产出 token 数、空闲组陪跑通信与异步批次队列。",
+      "summary": "EngineCore 是 vLLM 里驱动请求不断往前推进的主循环，归属同一实例的请求共用这一个循环。本页先按同步两圈示意拆解「收消息 → 调度 → 交出执行 → 更新」的四步骨架，再对照单实例 Qwen3-8B 与跨机双组部署讲清批次队列重叠、单步产出数与空闲组陪跑通信。",
       "aliases": [
         "busy loop",
         "忙循环",
@@ -28483,7 +28601,15 @@
         "vllm@ba15685a:vllm/v1/engine/core.py#L709-L800",
         "vllm@ba15685a:vllm/v1/engine/core.py#L1764-L1785",
         "vllm@ba15685a:vllm/config/vllm.py#L616-L635",
-        "vllm-ascend@8d6180e2:vllm_ascend/patch/platform/patch_engine_core.py#L31-L68"
+        "vllm-ascend@8d6180e2:vllm_ascend/patch/platform/patch_engine_core.py#L31-L68",
+        "vllm@ced6857a:vllm/v1/engine/core.py#L630-L744",
+        "vllm@ced6857a:vllm/v1/engine/core.py#L1455-L1477",
+        "vllm@ced6857a:vllm/v1/engine/core.py#L2181-L2211",
+        "vllm@ba15685a:vllm/v1/engine/core.py#L754-L867",
+        "vllm@568afb3a:vllm/config/vllm.py#L1020-L1111",
+        "vllm@ced6857a:vllm/config/vllm.py#L1396-L1487",
+        "vllm@ba15685a:vllm/config/vllm.py#L1770-L1850",
+        "vllm-ascend@8d6180e2:vllm_ascend/mrv2_utils.py#L29-L89"
       ],
       "verified": [
         "releases/v0.23.0",
@@ -28543,7 +28669,7 @@
       "title": "KV 块分配：块从池里借出、共享、归还",
       "type": "concept",
       "origin": "gap",
-      "summary": "启动时切好的 KV 块由 BlockPool 记账：请求写新历史时从空闲队头借块（ref_cnt 0 → 1），前缀相同的请求通过 touch 共用满块，结束或被抢占时倒序归还且数据留在原地。标准 Qwen3-8B 单池单组（128 tok/块、18 MiB/块）一笔账算清；异构混合架构下 5 个缓存组共用同池，展示一起借块、滑窗途中归还与收尾释放。",
+      "summary": "启动时切好的 KV 块由 BlockPool 记账：请求需要新空间时从空闲队头借块（ref_cnt 0 → 1），前缀命中的满块通过 touch 加计数共享；归还时带哈希的缓存块排回队尾保护前缀，无哈希或未开缓存的块插回队头优先重用。先以 Qwen3-8B（TP1、BF16，128 tok/块、18 MiB/块）算清单组账，再拆解 5 个混合缓存组共用同池的借还与滑窗回收。",
       "aliases": [
         "BlockPool",
         "KVCacheManager",
@@ -28638,7 +28764,10 @@
         "vllm@ba15685a:vllm/v1/core/block_pool.py#L798-L835",
         "vllm@ba15685a:vllm/v1/core/kv_cache_coordinator.py#L390-L420",
         "vllm-ascend@8d6180e2:vllm_ascend/patch/platform/patch_mamba_manager.py#L48-L95",
-        "vllm-ascend@8d6180e2:vllm_ascend/worker/worker.py#L1305-L1320"
+        "vllm-ascend@8d6180e2:vllm_ascend/worker/worker.py#L1305-L1320",
+        "vllm@ced6857a:vllm/config/model.py#L2132-L2142",
+        "vllm@ced6857a:vllm/v1/core/kv_cache_manager.py#L499-L563",
+        "vllm@ba15685a:vllm/v1/core/block_pool.py#L798-L840"
       ],
       "verified": [
         "releases/v0.23.0",
@@ -28843,7 +28972,7 @@
       "title": "Scheduler：每一步给哪些请求算几个 token",
       "type": "concept",
       "origin": "gap",
-      "summary": "Scheduler 在 EngineCore 每步开头按位置差额统一安排请求，在 token 预算、请求数上限与空闲 KV 块之内先续 running 再用余量接 waiting，块不足时触发抢占或暂缓接纳，调度器自身不按 prefill/decode 分阶段；前半以 v0.30.0 标准单缓存组请求走读扣减与抢占主干，后半拆解混合缓存组与投机占位怎样消耗单步预算。",
+      "summary": "Scheduler 在 EngineCore 每步开头按「应算位置 − 已算位置」统一分派计算位置，自身不按 prefill/decode 切阶段：先在双预算（调度位置预算与输入容量预算）、请求数上限和空闲 KV 块之内续排 running，再用余量接纳 waiting。前半以 v0.30.0 标准单缓存组走读四关扣减与抢占边界，后半拆解多缓存组与投机占位怎样消耗预算。",
       "aliases": [
         "调度器",
         "Scheduler",
@@ -29001,7 +29130,15 @@
         "vllm@ba15685a:vllm/config/scheduler.py#L90-L115",
         "vllm-ascend@8d6180e2:vllm_ascend/patch/platform/patch_balance_schedule.py#L910-L928",
         "vllm-ascend@8d6180e2:vllm_ascend/platform.py#L1240-L1320",
-        "vllm-ascend@8d6180e2:vllm_ascend/platform.py#L1585-L1630"
+        "vllm-ascend@8d6180e2:vllm_ascend/platform.py#L1585-L1630",
+        "vllm@ced6857a:vllm/v1/core/sched/scheduler.py#L729-L799",
+        "vllm@ba15685a:vllm/v1/core/sched/scheduler.py#L770-L813",
+        "vllm@ba15685a:vllm/v1/core/sched/scheduler.py#L1071-L1119",
+        "vllm@ba15685a:vllm/config/scheduler.py#L48-L99",
+        "vllm-ascend@c09d3e20:vllm_ascend/platform.py#L232-L244",
+        "vllm-ascend@c09d3e20:vllm_ascend/platform.py#L1049-L1146",
+        "vllm-ascend@c09d3e20:vllm_ascend/platform.py#L1381-L1407",
+        "vllm-ascend@8d6180e2:vllm_ascend/platform.py#L260-L272"
       ],
       "verified": [
         "releases/v0.23.0",

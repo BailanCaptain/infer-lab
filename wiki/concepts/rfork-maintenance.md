@@ -65,7 +65,6 @@ relations:
     note: 同为昇腾跨节点权重快载方案，RFork 侧重已就绪实例显存点对点借用，NetLoader 侧重网络广播分发
 contradicts: []
 updated: '2026-11-19'
-rawSources: []
 ---
 
 ## 同事又发来一份补丁，现在跑的到底是哪版代码

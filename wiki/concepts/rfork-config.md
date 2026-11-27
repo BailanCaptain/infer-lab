@@ -90,7 +90,6 @@ relations:
     note: 配置中同时开启 sleep mode 会触发可变权重绕过守卫，RFork 自动退回默认加载
 contradicts: []
 updated: '2026-11-19'
-rawSources: []
 ---
 
 ## 第二个实例要从第一个实例借权重，启动命令里多写什么

@@ -27,6 +27,7 @@ aliases:
   - 训推一致
   - 训练推理一致
   - enable_training_consistency
+  - pa_shape_list
 chapters:
   - 09
   - '16'

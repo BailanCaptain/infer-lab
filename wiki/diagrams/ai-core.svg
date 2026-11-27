@@ -1,65 +1,138 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 580" width="860" height="580" role="img" aria-label="一张 NPU 内的典型分离架构数据流；矩阵结果经 GM 交给向量侧。图省略部分缓冲、搬运与控制部件，框数不代表核数或容量">
-  <title>一张 NPU 内的典型分离架构数据流；矩阵结果经 GM 交给向量侧。图省略部分缓冲、搬运与控制部件，框数不代表核数或容量</title>
-  <defs><marker id="ai-core-ah-token" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--color-token, #087f73)"/></marker></defs>
-  <rect x="165" y="75" width="665" height="185" rx="16" fill="none" stroke="var(--color-line-strong, #b8bcb5)" stroke-width="1.5"/>
-  <text x="181" y="63" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="15" font-weight="700" fill="var(--color-ink, #17211f)">AIC · 矩阵侧，含 Scalar 控制</text>
-  <rect x="165" y="360" width="665" height="155" rx="16" fill="none" stroke="var(--color-line-strong, #b8bcb5)" stroke-width="1.5"/>
-  <text x="181" y="348" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="15" font-weight="700" fill="var(--color-ink, #17211f)">AIV · 向量侧，含 Scalar 控制</text>
-  <g data-hardware="memory">
-  <rect x="20" y="105" width="115" height="60" rx="3" fill="var(--color-kv-soft, #e8edff)" stroke="var(--color-kv, #4c65b6)" stroke-width="1.5"/>
-  <path d="M25 157h105M25 161h105" fill="none" stroke="var(--color-kv, #4c65b6)" stroke-width="1.5"/>
-  <text x="77.5" y="139" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13" font-weight="700" fill="var(--color-ink, #17211f)" text-anchor="middle">GM 输入</text>
-  </g>
-  <g data-hardware="memory">
-  <rect x="185" y="105" width="85" height="60" rx="3" fill="var(--color-kv-soft, #e8edff)" stroke="var(--color-kv, #4c65b6)" stroke-width="1.5"/>
-  <path d="M190 157h75M190 161h75" fill="none" stroke="var(--color-kv, #4c65b6)" stroke-width="1.5"/>
-  <text x="227.5" y="139" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13" font-weight="700" fill="var(--color-ink, #17211f)" text-anchor="middle">L1</text>
-  </g>
-  <g data-hardware="memory">
-  <rect x="310" y="105" width="100" height="60" rx="3" fill="var(--color-kv-soft, #e8edff)" stroke="var(--color-kv, #4c65b6)" stroke-width="1.5"/>
-  <path d="M315 157h90M315 161h90" fill="none" stroke="var(--color-kv, #4c65b6)" stroke-width="1.5"/>
-  <text x="360" y="139" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13" font-weight="700" fill="var(--color-ink, #17211f)" text-anchor="middle">L0A/B</text>
-  </g>
-  <g data-hardware="memory">
-  <rect x="635" y="105" width="125" height="60" rx="3" fill="var(--color-kv-soft, #e8edff)" stroke="var(--color-kv, #4c65b6)" stroke-width="1.5"/>
-  <path d="M640 157h115M640 161h115" fill="none" stroke="var(--color-kv, #4c65b6)" stroke-width="1.5"/>
-  <text x="697.5" y="139" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13" font-weight="700" fill="var(--color-ink, #17211f)" text-anchor="middle">L0C</text>
-  </g>
-  <g data-hardware="memory">
-  <rect x="585" y="285" width="225" height="55" rx="3" fill="var(--color-kv-soft, #e8edff)" stroke="var(--color-kv, #4c65b6)" stroke-width="1.5"/>
-  <path d="M590 332h215M590 336h215" fill="none" stroke="var(--color-kv, #4c65b6)" stroke-width="1.5"/>
-  <text x="697.5" y="316.5" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13" font-weight="700" fill="var(--color-ink, #17211f)" text-anchor="middle">GM 中间结果</text>
-  </g>
-  <g data-hardware="memory">
-  <rect x="315" y="395" width="170" height="60" rx="3" fill="var(--color-kv-soft, #e8edff)" stroke="var(--color-kv, #4c65b6)" stroke-width="1.5"/>
-  <path d="M320 447h160M320 451h160" fill="none" stroke="var(--color-kv, #4c65b6)" stroke-width="1.5"/>
-  <text x="400" y="429" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13" font-weight="700" fill="var(--color-ink, #17211f)" text-anchor="middle">UB 片上缓冲</text>
-  </g>
-  <g data-hardware="memory">
-  <rect x="20" y="395" width="115" height="60" rx="3" fill="var(--color-kv-soft, #e8edff)" stroke="var(--color-kv, #4c65b6)" stroke-width="1.5"/>
-  <path d="M25 447h105M25 451h105" fill="none" stroke="var(--color-kv, #4c65b6)" stroke-width="1.5"/>
-  <text x="77.5" y="429" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13" font-weight="700" fill="var(--color-ink, #17211f)" text-anchor="middle">GM 输出</text>
-  </g>
-  <path d="M135 135 L185 135" fill="none" stroke="var(--color-token, #087f73)" stroke-width="1.4" marker-end="url(#ai-core-ah-token)"/>
-  <path d="M270 135 L310 135" fill="none" stroke="var(--color-token, #087f73)" stroke-width="1.4" marker-end="url(#ai-core-ah-token)"/>
-  <path d="M410 135 L450 135" fill="none" stroke="var(--color-token, #087f73)" stroke-width="1.4" marker-end="url(#ai-core-ah-token)"/>
-  <path d="M595 135 L635 135" fill="none" stroke="var(--color-token, #087f73)" stroke-width="1.4" marker-end="url(#ai-core-ah-token)"/>
-  <path d="M697 165 L697 200" fill="none" stroke="var(--color-token, #087f73)" stroke-width="1.4" marker-end="url(#ai-core-ah-token)"/>
-  <path d="M697 240 L697 285" fill="none" stroke="var(--color-token, #087f73)" stroke-width="1.4" marker-end="url(#ai-core-ah-token)"/>
-  <path d="M585 313 L400 313 L400 395" fill="none" stroke="var(--color-token, #087f73)" stroke-width="1.4" marker-end="url(#ai-core-ah-token)"/>
-  <path d="M485 425 L575 425" fill="none" stroke="var(--color-token, #087f73)" stroke-width="1.4" marker-start="url(#ai-core-ah-token)" marker-end="url(#ai-core-ah-token)"/>
-  <path d="M315 425 L135 425" fill="none" stroke="var(--color-token, #087f73)" stroke-width="1.4" marker-end="url(#ai-core-ah-token)"/>
-  <rect x="450" y="110" width="145" height="50" rx="8" fill="var(--color-weight-soft, #fff4cf)" stroke="var(--color-weight, #c78300)" stroke-width="1.4"/>
-  <text x="522.5" y="140" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="14" font-weight="700" fill="var(--color-ink, #17211f)" text-anchor="middle">Cube 矩阵乘</text>
-  <rect x="635" y="200" width="125" height="40" rx="8" fill="var(--color-control-soft, #f1efe8)" stroke="var(--color-control, #66716d)" stroke-width="1.4"/>
-  <text x="697.5" y="225" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="14" font-weight="700" fill="var(--color-ink, #17211f)" text-anchor="middle">Fixpipe</text>
-  <rect x="575" y="400" width="205" height="50" rx="8" fill="var(--color-token-soft, #ddf4ef)" stroke="var(--color-token, #087f73)" stroke-width="1.4"/>
-  <text x="677.5" y="430" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="14" font-weight="700" fill="var(--color-ink, #17211f)" text-anchor="middle">Vector 逐项计算</text>
-  <text x="20" y="30" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13.5" font-weight="700" fill="var(--color-ink, #17211f)">搬入输入和权重 → 矩阵乘 → 交接结果 → 逐项处理 → 写回</text>
-  <text x="20" y="185" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13.5" font-weight="400" fill="var(--color-ink-muted, #66716d)" font-style="italic">输入与权重</text>
-  <text x="190" y="235" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13.5" font-weight="400" fill="var(--color-ink-muted, #66716d)" font-style="italic">另一条可选路径：Fixpipe 将结果写回 L1</text>
-  <text x="425" y="302" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13.5" font-weight="400" fill="var(--color-ink-muted, #66716d)" font-style="italic">经 GM 交接</text>
-  <text x="530" y="400" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13.5" font-weight="400" fill="var(--color-ink-muted, #66716d)" text-anchor="middle" font-style="italic">读 / 写</text>
-  <text x="190" y="492" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13.5" font-weight="400" fill="var(--color-ink-muted, #66716d)" font-style="italic">搬运单元负责传数据；Scalar 负责地址、循环等控制</text>
-  <text x="20" y="550" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13.5" font-weight="400" fill="var(--color-ink-muted, #66716d)" font-style="italic">GM 是全局内存；L1、L0、UB 是片上存储。等待数据也是执行成本。</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 556" width="900" height="556" role="img" aria-label="昇腾 NPU 分离架构 AI Core 数据流：核外 GM 经 MTE 搬入 AIC 矩阵侧 L1、L0A/B、Cube、L0C、Fixpipe，写回 GM 中间区后再经 MTE2 入 AIV 向量侧 UB 与 Vector 处理并写回" font-family="var(--font-sans)">
+<title>AI Core 分离架构数据流：AIC 矩阵侧、AIV 向量侧与多级片上缓冲交接</title>
+<desc>展示单颗 NPU 内部 GM（HBM）与分离架构 AIC/AIV 的协同：GM 输入经 MTE2→L1→MTE1→L0A/L0B→Cube→L0C→Fixpipe 落回 GM 中间结果（或可选回写 L1），再经 MTE2 进入 UB 供 Vector 逐项与归约计算，最后经 MTE3 写回 GM 输出。</desc>
+<defs>
+  <marker id="aic-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+    <path d="M1 1.5L8.5 5L1 8.5Z" fill="#087f73"/>
+  </marker>
+  <marker id="aic-teal-rev" viewBox="0 0 10 10" refX="2" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+    <path d="M9 1.5L1.5 5L9 8.5Z" fill="#087f73"/>
+  </marker>
+  <marker id="aic-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+    <path d="M1 1.5L8.5 5L1 8.5Z" fill="#c78300"/>
+  </marker>
+  <marker id="aic-indigo" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+    <path d="M1 1.5L8.5 5L1 8.5Z" fill="#4c65b6"/>
+  </marker>
+  <marker id="aic-plum" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+    <path d="M1 1.5L8.5 5L1 8.5Z" fill="#9a4b86"/>
+  </marker>
+</defs>
+
+<text x="16" y="29" font-size="15.5" font-weight="700" fill="#17211f">AI Core 分离架构数据流：备料入片上缓冲 → Cube 矩阵乘 → 经 GM 交接 → Vector 逐项与归约</text>
+
+<!-- Left Off-Core Global Memory Column (GM / HBM + Shared L2) -->
+<rect x="16" y="46" width="176" height="452" rx="10" fill="#fbfaf6" stroke="#4c65b6" stroke-width="1.4"/>
+<text x="104" y="69" text-anchor="middle" font-size="13.5" font-weight="700" fill="#3a4f93">核外全局存储</text>
+<text x="104" y="87" text-anchor="middle" font-size="12" fill="#66716d">GM (HBM) + 共享 L2</text>
+
+<rect x="28" y="100" width="152" height="90" rx="7" fill="#e8edff" stroke="#4c65b6" stroke-width="1.3"/>
+<text x="104" y="124" text-anchor="middle" font-size="12.5" font-weight="700" fill="#3a4f93">GM 输入与权重</text>
+<text x="104" y="147" text-anchor="middle" font-size="12" fill="#17211f">输入激活 x</text>
+<text x="104" y="169" text-anchor="middle" font-size="12" fill="#17211f">模型权重 W · KV</text>
+
+<rect x="28" y="236" width="152" height="92" rx="7" fill="#e8edff" stroke="#4c65b6" stroke-width="1.3"/>
+<text x="104" y="260" text-anchor="middle" font-size="12.5" font-weight="700" fill="#3a4f93">GM 中间结果</text>
+<text x="104" y="283" text-anchor="middle" font-size="12" fill="#17211f">AIC→AIV 交接区</text>
+<text x="104" y="305" text-anchor="middle" font-size="12" fill="#66716d">可命中核外共享 L2</text>
+
+<rect x="28" y="376" width="152" height="104" rx="7" fill="#e8edff" stroke="#4c65b6" stroke-width="1.3"/>
+<text x="104" y="402" text-anchor="middle" font-size="12.5" font-weight="700" fill="#3a4f93">GM 算子输出</text>
+<text x="104" y="426" text-anchor="middle" font-size="12" fill="#17211f">写出激活后结果 y</text>
+<text x="104" y="449" text-anchor="middle" font-size="12" fill="#66716d">单卡内部地址空间</text>
+
+<!-- Upper Right Core: AIC (Matrix Core) -->
+<rect x="242" y="46" width="642" height="212" rx="10" fill="#fbfaf6" stroke="#c78300" stroke-width="1.4"/>
+<text x="258" y="71" font-size="14" font-weight="700" fill="#936300">AIC · 矩阵侧核心（片上 SRAM 分块流水）</text>
+<rect x="620" y="54" width="250" height="26" rx="5" fill="#ece9df" stroke="#b8bcb5" stroke-width="1.1"/>
+<text x="745" y="71.5" text-anchor="middle" font-size="12" font-weight="700" fill="#4d5652">Scalar 控制：分块地址计算与循环</text>
+
+<!-- MTE2 GM -> L1 -->
+<line x1="180" y1="145" x2="254" y2="145" stroke="#4c65b6" stroke-width="1.8" marker-end="url(#aic-indigo)"/>
+<text x="217" y="136" text-anchor="middle" font-family="var(--font-mono)" font-size="12" font-weight="700" fill="#3a4f93">MTE2</text>
+
+<!-- L1 -->
+<rect x="256" y="100" width="98" height="92" rx="7" fill="#ffffff" stroke="#4c65b6" stroke-width="1.3"/>
+<text x="305" y="124" text-anchor="middle" font-family="var(--font-mono)" font-size="13" font-weight="700" fill="#3a4f93">L1</text>
+<text x="305" y="147" text-anchor="middle" font-size="12" fill="#17211f">分块暂存</text>
+<text x="305" y="169" text-anchor="middle" font-size="12" fill="#66716d">权重复用</text>
+
+<!-- MTE1 L1 -> L0A / L0B -->
+<text x="373" y="93" text-anchor="middle" font-family="var(--font-mono)" font-size="12" font-weight="700" fill="#936300">MTE1</text>
+<path d="M354 132H373V121H388" fill="none" stroke="#087f73" stroke-width="1.6" marker-end="url(#aic-teal)"/>
+<path d="M354 158H373V171H388" fill="none" stroke="#c78300" stroke-width="1.6" marker-end="url(#aic-amber)"/>
+
+<rect x="390" y="98" width="102" height="44" rx="6" fill="#ddf4ef" stroke="#087f73" stroke-width="1.2"/>
+<text x="441" y="124.5" text-anchor="middle" font-size="12" font-weight="700" fill="#065f56">L0A 左矩阵</text>
+
+<rect x="390" y="148" width="102" height="44" rx="6" fill="#fff4cf" stroke="#c78300" stroke-width="1.2"/>
+<text x="441" y="174.5" text-anchor="middle" font-size="12" font-weight="700" fill="#936300">L0B 右矩阵</text>
+
+<!-- L0A/B -> Cube -->
+<line x1="492" y1="121" x2="514" y2="134" stroke="#c78300" stroke-width="1.6" marker-end="url(#aic-amber)"/>
+<line x1="492" y1="171" x2="514" y2="158" stroke="#c78300" stroke-width="1.6" marker-end="url(#aic-amber)"/>
+
+<rect x="516" y="100" width="118" height="92" rx="7" fill="#fff4cf" stroke="#c78300" stroke-width="1.5"/>
+<text x="575" y="125" text-anchor="middle" font-size="13" font-weight="700" fill="#936300">Cube 矩阵乘</text>
+<text x="575" y="148" text-anchor="middle" font-size="12" fill="#17211f">分块 GEMM</text>
+<text x="575" y="170" text-anchor="middle" font-size="12" fill="#936300">行列配对乘加</text>
+
+<line x1="634" y1="146" x2="654" y2="146" stroke="#c78300" stroke-width="1.7" marker-end="url(#aic-amber)"/>
+
+<!-- L0C -->
+<rect x="656" y="100" width="100" height="92" rx="7" fill="#e8edff" stroke="#4c65b6" stroke-width="1.3"/>
+<text x="706" y="124" text-anchor="middle" font-family="var(--font-mono)" font-size="13" font-weight="700" fill="#3a4f93">L0C</text>
+<text x="706" y="147" text-anchor="middle" font-family="var(--font-mono)" font-size="12" fill="#17211f">FP32/INT32</text>
+<text x="706" y="169" text-anchor="middle" font-size="12" fill="#3a4f93">高位防溢出</text>
+
+<line x1="756" y1="146" x2="774" y2="146" stroke="#9a4b86" stroke-width="1.7" marker-end="url(#aic-plum)"/>
+
+<!-- Fixpipe -->
+<rect x="776" y="100" width="94" height="92" rx="7" fill="#f7e7f2" stroke="#9a4b86" stroke-width="1.3"/>
+<text x="823" y="124" text-anchor="middle" font-family="var(--font-mono)" font-size="12.5" font-weight="700" fill="#7a3a6a">Fixpipe</text>
+<text x="823" y="147" text-anchor="middle" font-size="12" fill="#17211f">量化折算</text>
+<text x="823" y="169" text-anchor="middle" font-size="12" fill="#7a3a6a">类型与布局</text>
+
+<!-- Optional Fixpipe -> AIC L1 Return Path inside AIC -->
+<path d="M802 192V226H305V194" fill="none" stroke="#9a4b86" stroke-width="1.4" stroke-dasharray="5 3" marker-end="url(#aic-plum)"/>
+<text x="554" y="245" text-anchor="middle" font-size="12" fill="#66716d">可选路径：Fixpipe 回写 AIC L1（分离架构下 AIC L1 ≠ AIV UB）</text>
+
+<!-- Primary Cross-Core Handoff: Fixpipe -> GM Intermediate (y=278 corridor) -->
+<path d="M846 192V278H182" fill="none" stroke="#9a4b86" stroke-width="2" marker-end="url(#aic-plum)"/>
+<rect x="444" y="264" width="242" height="28" rx="6" fill="#f7e7f2" stroke="#9a4b86" stroke-width="1.2"/>
+<text x="565" y="282.5" text-anchor="middle" font-size="12" font-weight="700" fill="#7a3a6a">跨侧交接：Fixpipe 写回 GM 中间区</text>
+
+<!-- Lower Right Core: AIV (Vector Core) -->
+<rect x="242" y="306" width="642" height="192" rx="10" fill="#fbfaf6" stroke="#087f73" stroke-width="1.4"/>
+<text x="258" y="331" font-size="14" font-weight="700" fill="#065f56">AIV · 向量侧核心（逐项激活与整行归约）</text>
+<rect x="620" y="314" width="250" height="26" rx="5" fill="#ece9df" stroke="#b8bcb5" stroke-width="1.1"/>
+<text x="745" y="331.5" text-anchor="middle" font-size="12" font-weight="700" fill="#4d5652">Scalar 控制：独立指令流与地址</text>
+
+<!-- MTE2 GM Intermediate -> UB -->
+<path d="M180 302H214V396H264" fill="none" stroke="#4c65b6" stroke-width="1.8" marker-end="url(#aic-indigo)"/>
+<text x="217" y="366" text-anchor="middle" font-family="var(--font-mono)" font-size="12" font-weight="700" fill="#3a4f93">MTE2</text>
+
+<!-- UB -->
+<rect x="266" y="356" width="212" height="90" rx="7" fill="#e8edff" stroke="#4c65b6" stroke-width="1.3"/>
+<text x="372" y="381" text-anchor="middle" font-size="13" font-weight="700" fill="#3a4f93">UB（Unified Buffer）</text>
+<text x="372" y="405" text-anchor="middle" font-size="12" fill="#17211f">向量侧片上统一缓冲</text>
+<text x="372" y="428" text-anchor="middle" font-size="12" fill="#66716d">紧贴 Vector 原地读写</text>
+
+<!-- UB <-> Vector -->
+<line x1="482" y1="401" x2="562" y2="401" stroke="#087f73" stroke-width="1.8" marker-start="url(#aic-teal-rev)" marker-end="url(#aic-teal)"/>
+<text x="522" y="391" text-anchor="middle" font-size="12" font-weight="700" fill="#065f56">读 / 写</text>
+
+<!-- Vector -->
+<rect x="566" y="356" width="302" height="90" rx="7" fill="#ddf4ef" stroke="#087f73" stroke-width="1.4"/>
+<text x="717" y="381" text-anchor="middle" font-size="13" font-weight="700" fill="#065f56">Vector 向量计算单元</text>
+<text x="717" y="405" text-anchor="middle" font-size="12" fill="#17211f">逐项运算：SiLU / ReLU / 动态量化转换</text>
+<text x="717" y="428" text-anchor="middle" font-size="12" fill="#065f56">归约统计：RMSNorm 均方 · Softmax 行最大值</text>
+
+<!-- MTE3 UB -> GM Output -->
+<path d="M372 446V472H182" fill="none" stroke="#087f73" stroke-width="1.8" marker-end="url(#aic-teal)"/>
+<text x="292" y="466" text-anchor="middle" font-family="var(--font-mono)" font-size="12" font-weight="700" fill="#065f56">MTE3 写出结果</text>
+
+<!-- Bottom Invariant Strip -->
+<rect x="16" y="508" width="868" height="36" rx="7" fill="#ece9df" stroke="#d8d8cf" stroke-width="1.2"/>
+<text x="450" y="531" text-anchor="middle" font-size="12" font-weight="700" fill="#17211f">核心边界：GM 是单卡内全局显存（跨卡靠 HCCL）；L1/L0/UB 仅百 KB 级需 Tiling 分块，等待 MTE 搬运同样计入真实算子时延</text>
 </svg>

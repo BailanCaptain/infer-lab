@@ -1,39 +1,8 @@
-layout: figure
+mode: native-svg
 id: data-parallel-loop
-caption: 固定旧 GLM 部署中，一个 MoE DP 组的 EngineCore 每转一圈做什么。本地没执行请求、但本地仍有未完成请求或全局还在运行时，执行 dummy batch；本地起点为 4 个 token，是否补到其他组宽度按图模式及补齐条件决定。每 32 圈检查请求与暂停共识，都无活且没有待达成共识时结束这一波。rc2 默认间隔为 16 且第 1 步也检查，不能套用图中旧值；dummy 的 attention 等分支可能简化，非同宽真实请求的耗时承诺。
-size: [900, 790]
-items:
-  - { at: [250, 40], size: [400, 50], text: 处理输入队列, sub: 第 1 站送来的请求、唤醒消息都从这里进, style: plain }
-  - { at: [250, 120], size: [400, 50], text: 调度并执行一步（主线第 2–7 站）, sub: 有可算的请求时，第 3 站里先和对面对齐宽度, tone: weight }
-  - { at: [250, 200], size: [400, 44], text: 这一步本地执行了吗？, style: plain }
-  - { at: [250, 284], size: [400, 56], text: 本地还有请求，或全局仍在运行？, sub: 看全局运行标志, style: plain }
-  - { at: [30, 288], size: [170, 48], text: 空转，不进前向, style: plain }
-  - { at: [250, 380], size: [400, 56], text: 跑一次 dummy batch, sub: 本地准备 4 个 token，按执行条件补齐, tone: control }
-  - { at: [250, 476], size: [400, 56], text: 第 32、64、96……圈：一次 All-Reduce, sub: 两组交换「本地还有没有没做完的请求」, tone: comm }
-  - { at: [250, 572], size: [400, 44], text: 无活且无待达成的暂停共识？, style: plain }
-  - { at: [250, 656], size: [400, 56], text: 两组结束本波，wave 加 1, sub: 自然空闲可唤醒；运维暂停需显式恢复, tone: control }
-links:
-  - { from: [450, 90], to: [450, 120] }
-  - { from: [450, 170], to: [450, 200] }
-  - { from: [450, 244], to: [450, 284] }
-  - { from: [650, 222], to: [650, 504], via: [[690, 222], [690, 504]] }
-  - { from: [250, 312], to: [200, 312] }
-  - { from: [115, 288], to: [250, 74], via: [[115, 74]] }
-  - { from: [450, 340], to: [450, 380] }
-  - { from: [450, 436], to: [450, 476] }
-  - { from: [450, 532], to: [450, 572] }
-  - { from: [250, 594], to: [250, 56], via: [[16, 594], [16, 56]] }
-  - { from: [450, 616], to: [450, 656] }
-  - { from: [650, 684], to: [650, 65], via: [[880, 684], [880, 65]] }
-texts:
-  - { at: [450, 18], text: '一个 DP 组的引擎 · 每转一圈', anchor: middle, strong: true }
-  - { at: [462, 268], text: 否 }
-  - { at: [706, 214], text: 是 }
-  - { at: [212, 304], text: 否 }
-  - { at: [462, 364], text: 是 }
-  - { at: [220, 586], text: 否 }
-  - { at: [462, 642], text: 是 }
-  - { at: [450, 764], text: 非 MoE 模型的 DP 组按 DP=1 各跑各的，不陪跑。, anchor: middle, note: true }
+caption: >-
+  固定 GLM 双机快照（vllm@0fc695fc + vllm-ascend@db701c1f）中 MoE DP 组 DPEngineCoreProc 的 run_busy_loop 单圈流转：处理队列后，若本步未跑真实请求但本地仍有请求或 engines_running 为真，则调用 execute_dummy_batch（起点 4 token，按条件补齐对侧宽度并跳过状态更新）；每 32 步经 sync_dp_state 交换全局未完请求与暂停计数，均无时结束本波（wave+1）。v0.30.0 默认改为第 1 步及每 16 步检查。
+size: [900, 610]
 pins:
   - source: vllm@0fc695fc:vllm/v1/engine/core.py#L1869-L1945
     symbols: [run_busy_loop, execute_dummy_batch, engines_running, _has_global_unfinished_reqs]

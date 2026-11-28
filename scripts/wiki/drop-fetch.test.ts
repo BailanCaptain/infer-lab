@@ -149,6 +149,28 @@ it("collapses multi-paragraph HTML table cells into contiguous GFM rows with hea
   expect(
     extractHtml(compactCap8x4Html, "https://example.com/exact-181-only", { maxBytes: 181 }).text,
   ).toContain("甲乙");
+
+  // Round-11 P2-3: Wide colspan > 64 (e.g. colspan="65" + 1 trailing column) preserves exact column alignment up to HTML5 1000 limit
+  const row66Cells = Array.from({ length: 66 }, (_, idx) => `<td>${idx + 1}</td>`).join("");
+  const wide66Html = `<html><main><table><tr><th colspan="65">A</th><th>B</th></tr><tr>${row66Cells}</tr></table></main></html>`;
+  const wide66 = extractHtml(wide66Html, "https://example.com/wide-colspan-65");
+  const wideLines = wide66.text.split("\n").filter((l) => l.startsWith("|"));
+  expect(wideLines).toHaveLength(3);
+  const headerCols = wideLines[0]!
+    .split("|")
+    .slice(1, -1)
+    .map((c) => c.trim());
+  const dataCols = wideLines[2]!
+    .split("|")
+    .slice(1, -1)
+    .map((c) => c.trim());
+  expect(headerCols).toHaveLength(66);
+  expect(dataCols).toHaveLength(66);
+  expect(headerCols[0]).toBe("A");
+  expect(headerCols[64]).toBe("");
+  expect(headerCols[65]).toBe("B");
+  expect(dataCols[64]).toBe("65");
+  expect(dataCols[65]).toBe("66");
 });
 it("rejects local/private and alternative IP encodings before any request", async () => {
   for (const address of [

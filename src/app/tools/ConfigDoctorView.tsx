@@ -145,7 +145,7 @@ export function extractNormalizedCliModel(commandText: string): string | null {
   return raw ? raw.toLowerCase() : null;
 }
 
-function toCouplingTraitOverride(
+export function toCouplingTraitOverride(
   traits: DoctorModelTraitOverride | undefined,
 ): Partial<CouplingCheckInput> | undefined {
   if (!traits) return undefined;
@@ -160,6 +160,9 @@ function toCouplingTraitOverride(
   if (traits.numAttentionHeads !== undefined) out.numAttentionHeads = traits.numAttentionHeads;
   if (traits.numKvHeads !== undefined) out.numKvHeads = traits.numKvHeads;
   if (traits.headDim !== undefined) out.headDim = traits.headDim;
+  if (traits.modelType !== undefined) out.modelType = traits.modelType;
+  if (traits.hasKda !== undefined) out.hasKda = traits.hasKda;
+  if (traits.linearNumHeads !== undefined) out.linearNumHeads = traits.linearNumHeads;
   return Object.keys(out).length > 0 ? out : undefined;
 }
 

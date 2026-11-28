@@ -736,7 +736,7 @@ function evaluateCommonCliAndEnvFindings(
   }
 
   // 7. GLM-5.3-Flash (glm5_next) AscendC KDA startup constraints (BF16 activations, TP head divisibility, spec <= 7)
-  if ((input.modelType ?? "").toLowerCase().startsWith("glm5_next")) {
+  if ((input.modelType ?? "").toLowerCase().startsWith("glm5_next") && input.hasKda !== false) {
     const kdaSrc = `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/models/glm5next/kda.py#L148-L162`;
     if (input.modelDtype === "float16" || input.modelDtype === "float32" || input.hardwareFamily === "310P") {
       const { wikiRefs, deepLinks } = resolveWikiRefs("linear-attention", resolver);

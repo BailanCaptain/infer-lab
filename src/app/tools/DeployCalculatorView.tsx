@@ -73,6 +73,7 @@ const DEFAULT_DECODE_CONTEXT_LEN = 4096;
 const CALCULATOR_SHARE_QUERY_KEYS = [
   "panel",
   "preset",
+  "modelName",
   "customModel",
   "card",
   "precision",
@@ -139,7 +140,7 @@ export function hasAdvancedQueryOverrides(
       (q.pcpSize !== undefined && q.pcpSize !== 1) ||
       (q.dcpSize !== undefined && q.dcpSize !== 1) ||
       (q.kvCacheDtype !== undefined && q.kvCacheDtype !== "auto") ||
-      q.activationDtype === "float16" ||
+      q.activationDtype !== undefined ||
       (q.numSpecTokens !== undefined && q.numSpecTokens > 0) ||
       q.speculativeConfig !== undefined ||
       (q.weightNzMode !== undefined && q.weightNzMode !== 1) ||
@@ -1216,6 +1217,7 @@ function MinimalRooflineBody({ plan }: { plan: DeployPlanReport }) {
 
 export interface CalcState {
   version: RuleVersion;
+  cliModelName?: string | undefined;
   cardId: AscendCalcCardId;
   weightPrecision: WeightPrecision;
   activationDtype?: "bfloat16" | "float16" | undefined;
@@ -1327,8 +1329,11 @@ export function isCurrentDeployPlanValid(plan: DeployPlanReport): boolean {
 function extractStateFromPlan(plan: DeployPlanReport, currentState?: Partial<CalcState>): CalcState {
   const s = plan.inputSummary;
   const hasExplicitV2 = currentState !== undefined && "useV2ModelRunner" in currentState;
+  const hasExplicitCliModelName = currentState !== undefined && "cliModelName" in currentState;
+  const effCliModelName = hasExplicitCliModelName ? currentState.cliModelName : s.cliModelName;
   return {
     version: currentState?.version ?? plan.version,
+    ...(effCliModelName ? { cliModelName: effCliModelName } : {}),
     cardId: currentState?.cardId ?? plan.card.id,
     weightPrecision: currentState?.weightPrecision ?? s.weightPrecision,
     ...((currentState?.activationDtype ?? s.activationDtype)
@@ -1369,6 +1374,7 @@ function extractStateFromPlan(plan: DeployPlanReport, currentState?: Partial<Cal
 function evaluateCalcState(spec: DeployPlanInput["model"], s: CalcState): DeployPlanReport {
   return evaluateDeployPlan({
     model: spec,
+    ...(s.cliModelName ? { cliModelName: s.cliModelName } : {}),
     cardId: s.cardId,
     version: s.version,
     weightPrecision: s.weightPrecision,
@@ -2697,11 +2703,11 @@ function CalcControlsBar({
             <input
               className="wt-input"
               type="number"
-              min={512}
+              min={64}
               max={131072}
               step={1024}
               value={state.maxModelLen}
-              onChange={(e) => onPatch({ maxModelLen: Math.max(512, Number(e.target.value) || 32768) })}
+              onChange={(e) => onPatch({ maxModelLen: Math.max(64, Number(e.target.value) || 32768) })}
             />
           </label>
 
@@ -2918,14 +2924,14 @@ function AdvancedCalcControls({
               <input
                 className="wt-input"
                 type="number"
-                min={256}
+                min={1}
                 max={32768}
                 step={512}
                 value={state.maxNumBatchedTokens}
                 onChange={(e) =>
                   onPatch({
                     maxNumBatchedTokens: Math.max(
-                      256,
+                      1,
                       Number(e.target.value) || DEFAULT_MAX_NUM_BATCHED_TOKENS,
                     ),
                   })
@@ -3015,6 +3021,7 @@ function buildCalcStateFromQuery(
       : undefined;
   return {
     version: query.version ?? "v0.30.0",
+    ...(query.cliModelName ? { cliModelName: query.cliModelName } : {}),
     cardId,
     weightPrecision: query.weightPrecision ?? wave4Demo?.recommendedPrecision ?? "bf16",
     ...(query.activationDtype ? { activationDtype: query.activationDtype } : {}),
@@ -3033,10 +3040,10 @@ function buildCalcStateFromQuery(
       : {}),
     ...(query.speculativeConfig ? { speculativeConfig: query.speculativeConfig } : {}),
     gpuMemoryUtilization: query.gpuMemoryUtilization ?? DEFAULT_GPU_MEMORY_UTILIZATION,
-    maxModelLen: normalizeCalcInt(query.maxModelLen ?? DEFAULT_MAX_MODEL_LEN, 512, DEFAULT_MAX_MODEL_LEN),
+    maxModelLen: normalizeCalcInt(query.maxModelLen ?? DEFAULT_MAX_MODEL_LEN, 64, DEFAULT_MAX_MODEL_LEN),
     maxNumBatchedTokens: normalizeCalcInt(
       query.maxNumBatchedTokens ?? DEFAULT_MAX_NUM_BATCHED_TOKENS,
-      256,
+      1,
       DEFAULT_MAX_NUM_BATCHED_TOKENS,
     ),
     maxNumSeqs: normalizeCalcInt(query.maxNumSeqs ?? DEFAULT_MAX_NUM_SEQS, 1, DEFAULT_MAX_NUM_SEQS),
@@ -3301,10 +3308,10 @@ export function DeployCalculatorView({
         next.dpLocalSize = undefined;
       }
       if (patch.maxModelLen !== undefined) {
-        next.maxModelLen = normalizeCalcInt(patch.maxModelLen, 512, prev.maxModelLen);
+        next.maxModelLen = normalizeCalcInt(patch.maxModelLen, 64, prev.maxModelLen);
       }
       if (patch.maxNumBatchedTokens !== undefined) {
-        next.maxNumBatchedTokens = normalizeCalcInt(patch.maxNumBatchedTokens, 256, prev.maxNumBatchedTokens);
+        next.maxNumBatchedTokens = normalizeCalcInt(patch.maxNumBatchedTokens, 1, prev.maxNumBatchedTokens);
       }
       if (patch.maxNumSeqs !== undefined) {
         next.maxNumSeqs = normalizeCalcInt(patch.maxNumSeqs, 1, prev.maxNumSeqs);
@@ -3332,6 +3339,7 @@ export function DeployCalculatorView({
     if (!gate.ok || !gate.supportedInWave3) return null;
     const input: DeployPlanInput = {
       model: gate.spec,
+      ...(state.cliModelName ? { cliModelName: state.cliModelName } : {}),
       cardId: state.cardId,
       version: state.version,
       weightPrecision: state.weightPrecision,
@@ -3446,6 +3454,7 @@ export function DeployCalculatorView({
     setPresetId("qwen3-8b");
     setShareNotice(null);
     patchState({
+      cliModelName: undefined,
       tpSize: 1,
       ppSize: 1,
       dpSize: 1,
@@ -3466,6 +3475,7 @@ export function DeployCalculatorView({
     setActiveWave4DemoId(demo.id);
     setShareNotice(null);
     patchState({
+      cliModelName: undefined,
       tpSize: demo.recommendedTp,
       ppSize: demo.recommendedPp,
       dpSize: demo.recommendedDp,
@@ -3531,6 +3541,7 @@ export function DeployCalculatorView({
       subMode === "static" &&
       !useCustomJson &&
       presetId === "qwen3-8b" &&
+      state.cliModelName === undefined &&
       state.cardId === "a2-64g" &&
       state.weightPrecision === "bf16" &&
       state.activationDtype === undefined &&
@@ -3568,6 +3579,7 @@ export function DeployCalculatorView({
         {
           subMode,
           presetId: useCustomJson ? (activeWave4DemoId ?? undefined) : presetId,
+          ...(state.cliModelName ? { cliModelName: state.cliModelName } : {}),
           cardId: state.cardId,
           weightPrecision: state.weightPrecision,
           activationDtype: state.activationDtype,
@@ -3640,6 +3652,7 @@ export function DeployCalculatorView({
       {
         subMode,
         presetId: useCustomJson ? (activeWave4DemoId ?? undefined) : presetId,
+        ...(state.cliModelName ? { cliModelName: state.cliModelName } : {}),
         cardId: state.cardId,
         weightPrecision: state.weightPrecision,
         activationDtype: state.activationDtype,
@@ -3760,6 +3773,7 @@ export function DeployCalculatorView({
         ...(plan.fourQuestions.q1Fit.blockers.length > 0 ? { q1Blocked: true } : {}),
         calc: {
           subMode,
+          ...(state.cliModelName ? { cliModelName: state.cliModelName } : {}),
           weightPrecision: state.weightPrecision,
           ...(state.activationDtype ? { activationDtype: state.activationDtype } : {}),
           kvCacheDtype: state.kvCacheDtype,
@@ -3912,6 +3926,7 @@ export function DeployCalculatorView({
                 setShareNotice(null);
                 if (returningFromWave4Demo) {
                   patchState({
+                    cliModelName: undefined,
                     tpSize: p.id === "qwen3-30b-a3b" ? 4 : 1,
                     ppSize: 1,
                     dpSize: 1,
@@ -3922,7 +3937,9 @@ export function DeployCalculatorView({
                     weightPrecision: state.cardId === "310p-24g" ? "fp16" : "bf16",
                   });
                 } else if (p.id === "qwen3-30b-a3b" && state.tpSize === 1) {
-                  patchState({ tpSize: 4, enableEp: true });
+                  patchState({ cliModelName: undefined, tpSize: 4, enableEp: true });
+                } else if (state.cliModelName !== undefined) {
+                  patchState({ cliModelName: undefined });
                 }
               }}
             >
@@ -4024,6 +4041,9 @@ export function DeployCalculatorView({
               setActiveWave4DemoId(null);
               setShareNotice(null);
               setCustomJsonText(e.target.value);
+              if (state.cliModelName !== undefined) {
+                setState((prev) => ({ ...prev, cliModelName: undefined }));
+              }
             }}
             placeholder="粘贴 HuggingFace config.json 原文..."
           />

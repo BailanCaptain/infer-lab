@@ -13,6 +13,7 @@ import {
   extractDoctorModelTraitsFromSpec,
   type KvCacheDtype,
   resolveDoctorModelTraits,
+  sanitizeCliModelName,
   sanitizeSpeculativeConfigRecord,
   WAVE4_DEMO_PRESETS,
   type Wave3ModelGateResult,
@@ -150,6 +151,7 @@ export function applyControlledTabQueryUpdate(
 export interface CalculatorQueryOverrides {
   subMode?: "static" | "reconcile" | undefined;
   presetId?: string | undefined;
+  cliModelName?: string | undefined;
   cardId?: AscendCalcCardId | undefined;
   weightPrecision?: WeightPrecision | undefined;
   activationDtype?: "bfloat16" | "float16" | undefined;
@@ -188,6 +190,12 @@ export function parseCalculatorQueryParams(params: URLSearchParams): CalculatorQ
   const preset = params.get("preset")?.trim();
   if (preset && ALLOWED_PRESETS.has(preset)) {
     out.presetId = preset;
+  }
+
+  const rawModelName = params.get("modelName");
+  if (rawModelName !== null) {
+    const safeMn = sanitizeCliModelName(rawModelName);
+    if (safeMn) out.cliModelName = safeMn;
   }
 
   const card = params.get("card")?.trim() as AscendCalcCardId | undefined;
@@ -322,12 +330,18 @@ export function buildCalculatorQueryParams(
   preserveWikiBackParams(next, preserve);
   if (input.subMode && input.subMode !== "static") next.set("panel", input.subMode);
   if (input.presetId && ALLOWED_PRESETS.has(input.presetId)) next.set("preset", input.presetId);
+  if (input.cliModelName) {
+    const safeMn = sanitizeCliModelName(input.cliModelName);
+    if (safeMn) next.set("modelName", safeMn);
+  }
   if (input.cardId && ALLOWED_CARDS.has(input.cardId)) next.set("card", input.cardId);
   if (input.weightPrecision && ALLOWED_PRECISIONS.has(input.weightPrecision)) {
     next.set("precision", input.weightPrecision);
   }
   if (input.activationDtype === "float16") {
     next.set("actDtype", "fp16");
+  } else if (input.activationDtype === "bfloat16") {
+    next.set("actDtype", "bf16");
   }
   if (input.kvCacheDtype && ALLOWED_KV_DTYPES.has(input.kvCacheDtype)) {
     next.set("kv", input.kvCacheDtype);

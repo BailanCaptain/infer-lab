@@ -87,7 +87,7 @@ export function extractHtml(html: string, url: string, opts?: { maxTableCells?: 
         const match = raw !== undefined ? /^\s*(\d+)/.exec(raw) : null;
         if (!match) return 1;
         const parsed = Number.parseInt(match[1]!, 10);
-        return Number.isFinite(parsed) && parsed > 1 ? Math.min(64, parsed) : 1;
+        return Number.isFinite(parsed) && parsed > 1 ? Math.min(1000, parsed) : 1;
       };
       const parseRowSpan = (raw: string | undefined, rowIdx: number, groupEnd: number) => {
         const match = raw !== undefined ? /^\s*(\d+)/.exec(raw) : null;

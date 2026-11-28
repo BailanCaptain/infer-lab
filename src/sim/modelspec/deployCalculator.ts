@@ -3,6 +3,7 @@
  * 纯 TypeScript 零框架依赖；HCCL 通信域与量化规则直接复用 `src/sim/rules/` 单真源。
  */
 
+import { validateSpeculativeConfigSemantics } from "../doctor/cliParser";
 import { evaluateDomain3Rules } from "../rules/domain3Quantization";
 import { evaluateCpTopologyRules } from "../rules/domain4CpPd";
 import {
@@ -22,7 +23,14 @@ import {
 import { analyzeParams, indexerBytesPerTokenLayer, linearStateBytesPerSeqLayer } from "./analyze";
 import { parseHfConfig } from "./parseHfConfig";
 import { getPresetSpec, MODEL_PRESETS } from "./presets";
-import { type AttentionSpec, attnQDim, type LayerSpec, type MlpSpec, type ModelSpec } from "./types";
+import {
+  type AttentionSpec,
+  attnQDim,
+  type Dtype,
+  type LayerSpec,
+  type MlpSpec,
+  type ModelSpec,
+} from "./types";
 
 export const KIB = 1024;
 export const MIB = 1024 ** 2;
@@ -282,6 +290,7 @@ export type Wave3ModelGateResult =
 
 export interface DeployPlanInput {
   model: string | ModelSpec | Record<string, unknown>;
+  cliModelName?: string;
   cardId: AscendCalcCardId;
   version?: RuleVersion;
   weightPrecision?: WeightPrecision;
@@ -488,6 +497,7 @@ export interface DeployPlanReport {
   isMoe: boolean;
   wave4Arch: Wave4ArchitectureSummary;
   inputSummary: {
+    cliModelName?: string;
     weightPrecision: WeightPrecision;
     activationDtype?: "bfloat16" | "float16";
     effectiveWeightPrecision: string;
@@ -1052,6 +1062,89 @@ export function getPerRankKvHeadLayout(
   };
 }
 
+function isGlmKpoolHybridSpec(spec: ModelSpec): boolean {
+  return (
+    spec.layers.some((l) => l.attention.kind === "linear_kda") &&
+    spec.layers.some(
+      (l) =>
+        l.attention.kind === "dsa" &&
+        l.attention.kvLoraRank !== undefined &&
+        (l.attention.indexKpool ?? 1) > 1,
+    ) &&
+    spec.layers.every((l) => l.attention.kind === "linear_kda" || l.attention.kvLoraRank !== undefined)
+  );
+}
+
+function isMtpOrDsparkSpeculativeMethod(speculativeMethod?: string | undefined): boolean {
+  if (!speculativeMethod) return true;
+  const m = speculativeMethod.trim().toLowerCase();
+  return m === "mtp" || m === "deepseek_mtp" || m === "glm5_next_mtp" || m === "dspark";
+}
+
+function usesModelMtpDraftLayers(
+  spec: ModelSpec,
+  numSpecTokens: number,
+  speculativeMethod?: string | undefined,
+): boolean {
+  if (Math.round(numSpecTokens) <= 0 || spec.numMtpLayers <= 0) return false;
+  return isMtpOrDsparkSpeculativeMethod(speculativeMethod);
+}
+
+function gcdInt(a: number, b: number): number {
+  let x = Math.abs(Math.trunc(a));
+  let y = Math.abs(Math.trunc(b));
+  while (y !== 0) {
+    const t = x % y;
+    x = y;
+    y = t;
+  }
+  return Math.max(1, x);
+}
+
+function lcmInt(a: number, b: number): number {
+  return Math.round((Math.abs(Math.trunc(a)) / gcdInt(a, b)) * Math.abs(Math.trunc(b)));
+}
+
+function resolveEffectiveBlockSizeForTopology(params: {
+  spec: ModelSpec;
+  kvCacheDtype: KvCacheDtype;
+  kvElemBytes: number;
+  requestedBlockSize: number;
+  userSpecifiedBlockSize: boolean;
+  tpSize: number;
+  numSpecTokens: number;
+}): number {
+  const {
+    spec,
+    kvCacheDtype,
+    kvElemBytes,
+    requestedBlockSize,
+    userSpecifiedBlockSize,
+    tpSize,
+    numSpecTokens,
+  } = params;
+  const baseBlockSize =
+    kvCacheDtype === "mxfp8" && requestedBlockSize % 512 !== 0 && !userSpecifiedBlockSize
+      ? 512
+      : requestedBlockSize;
+  if (!isGlmKpoolHybridSpec(spec)) {
+    return baseBlockSize;
+  }
+  const globalMla = spec.layers.find((l) => l.attention.kind !== "linear_kda")!.attention;
+  const globalLin = spec.layers.find((l) => l.attention.kind === "linear_kda")!.attention;
+  const kpool = Math.max(2, globalMla.indexKpool ?? 4);
+  const minKernelAlign = kvCacheDtype === "int8" ? lcmInt(128, kpool * 16) : 128;
+  const kernelAlign = Math.max(minKernelAlign, baseBlockSize);
+  const ropeBytes = Math.max(2, kvElemBytes);
+  const mlaLatentPerTok = Math.max(
+    1,
+    (globalMla.kvLoraRank ?? 512) * kvElemBytes + (globalMla.qkRopeHeadDim ?? 0) * ropeBytes,
+  );
+  const mambaPageSize = linearStateBytesPerSeqLayer(globalLin, tpSize, numSpecTokens).singleBlockBytes;
+  const alignedHybridBlockSize = kernelAlign * Math.ceil(mambaPageSize / (kernelAlign * mlaLatentPerTok));
+  return Math.max(baseBlockSize, alignedHybridBlockSize);
+}
+
 function computePerRankKvAndState(params: {
   spec: ModelSpec;
   tpSize: number;
@@ -1060,6 +1153,7 @@ function computePerRankKvAndState(params: {
   kvElemBytes: number;
   maxNumSeqs: number;
   numSpecTokens?: number;
+  speculativeMethod?: string | undefined;
   stageLayers?: readonly LayerSpec[];
   hardwareFamily?: AscendFamily;
   effectiveBlockSize?: number;
@@ -1075,6 +1169,7 @@ function computePerRankKvAndState(params: {
     kvElemBytes,
     maxNumSeqs,
     numSpecTokens = 0,
+    speculativeMethod,
     stageLayers,
     hardwareFamily,
     effectiveBlockSize,
@@ -1192,8 +1287,9 @@ function computePerRankKvAndState(params: {
     indexerBytesPerTokenPerLayer = idxStateBytes;
 
     const isLastPpStage = ppSize <= 1 || rankLayers.some((l) => l.index === spec.numLayers - 1);
-    const draftSwaSlotCount =
-      Math.round(numSpecTokens) > 0 && isLastPpStage ? Math.max(1, spec.numMtpLayers || 3) : 0;
+    const usesCedDraftSwa =
+      Math.round(numSpecTokens) > 0 && isMtpOrDsparkSpeculativeMethod(speculativeMethod) && isLastPpStage;
+    const draftSwaSlotCount = usesCedDraftSwa ? Math.max(1, spec.numMtpLayers || 3) : 0;
     let cedPoolBlockBytes = 0;
     let cedUnpaddedMainBytes = 0;
     let cedUnpaddedIdxBytes = 0;
@@ -1270,9 +1366,15 @@ function computePerRankKvAndState(params: {
         allMambaIndices.filter((_, idx) => idx % mambaGroupCount === off).filter((i) => rankIndexSet.has(i))
           .length,
     );
+    const isLastPpStage = ppSize <= 1 || rankLayers.some((l) => l.index === spec.numLayers - 1);
+    const mtpMlaSlots =
+      usesModelMtpDraftLayers(spec, numSpecTokens, speculativeMethod) && isLastPpStage
+        ? spec.numMtpLayers
+        : 0;
     const localMlaLayers = rankLayers.filter((l) => l.attention.kind !== "linear_kda");
-    const mainSlotCount = Math.max(localMlaLayers.length, ...projectedMambaCounts);
-    const smallSlotCount = localMlaLayers.length;
+    const totalLocalMlaSlots = localMlaLayers.length + mtpMlaSlots;
+    const mainSlotCount = Math.max(totalLocalMlaSlots, ...projectedMambaCounts);
+    const smallSlotCount = totalLocalMlaSlots;
 
     const ropeBytes = Math.max(2, kvElemBytes);
     const mlaLatentPerTok =
@@ -1801,6 +1903,7 @@ function selectBottleneckPpStage(params: {
   maxNumSeqs: number;
   maxNumBatchedTokens?: number;
   numSpecTokens: number;
+  speculativeMethod?: string | undefined;
 }): {
   stage: ContiguousPpStage;
   w: WeightBreakdownResult;
@@ -1835,6 +1938,7 @@ function selectBottleneckPpStage(params: {
     maxNumSeqs,
     maxNumBatchedTokens,
     numSpecTokens,
+    speculativeMethod,
   } = params;
   const safeDcp = Math.max(1, dcpSize);
   const virtualBlockTokens = effectiveBlockSize * safeDcp;
@@ -1868,6 +1972,7 @@ function selectBottleneckPpStage(params: {
       kvElemBytes,
       maxNumSeqs,
       numSpecTokens,
+      ...(speculativeMethod !== undefined ? { speculativeMethod } : {}),
       stageLayers: stage.layers,
       hardwareFamily: card.family,
       effectiveBlockSize,
@@ -2543,12 +2648,13 @@ function recommendMinCards(params: {
   userSpecifiedBlockSize: boolean;
   weightNzMode: 0 | 1 | 2;
   kvElemBytes: number;
-  effectiveBlockSize: number;
   gpuMemoryUtilization: number;
   maxModelLen: number;
   maxNumBatchedTokens: number;
   maxNumSeqs: number;
   numSpecTokens: number;
+  speculativeConfig?: Readonly<Record<string, unknown>> | undefined;
+  speculativeMethod?: string | undefined;
   engramCpuOffload: boolean;
   useV2ModelRunner: boolean;
   cudagraphMode: CudaGraphMode;
@@ -2579,12 +2685,13 @@ function recommendMinCards(params: {
     userSpecifiedBlockSize,
     weightNzMode,
     kvElemBytes,
-    effectiveBlockSize,
     gpuMemoryUtilization,
     maxModelLen,
     maxNumBatchedTokens,
     maxNumSeqs,
     numSpecTokens,
+    speculativeConfig,
+    speculativeMethod,
     engramCpuOffload,
     useV2ModelRunner,
     cudagraphMode,
@@ -2606,7 +2713,11 @@ function recommendMinCards(params: {
   const maxLayers = Math.max(1, spec.numLayers);
   const searchUpper = currentFeasibleTopology ? Math.min(64, currentFeasibleTopology.worldSize - 1) : 64;
 
+  const isGlmNextSpec = (spec.modelType ?? "").toLowerCase().startsWith("glm5_next");
   const isValidTp = (tpCand: number): boolean => {
+    if (isGlmNextSpec && spec.numAttentionHeads !== undefined && spec.numAttentionHeads % tpCand !== 0) {
+      return false;
+    }
     if (firstAttn.numHeads % tpCand !== 0) return false;
     if (fullAttn.kind !== "linear_kda" && fullAttn.numHeads % tpCand !== 0) return false;
     if (!hasMla && fullAttn.kind !== "linear_kda") {
@@ -2643,6 +2754,16 @@ function recommendMinCards(params: {
     const candEngramDpShared = spec.engram?.enabled
       ? spec.engram.dpSharedMemory || candEngramDpSharedDerived
       : false;
+    const candEffectiveBlockSize = resolveEffectiveBlockSizeForTopology({
+      spec,
+      kvCacheDtype,
+      kvElemBytes,
+      requestedBlockSize,
+      userSpecifiedBlockSize,
+      tpSize: tp,
+      numSpecTokens,
+    });
+    const candMaxModelLen = Math.max(candEffectiveBlockSize, maxModelLen);
     const candQ1 = collectQ1Findings({
       spec,
       card,
@@ -2651,7 +2772,7 @@ function recommendMinCards(params: {
       ...(activationDtype !== undefined ? { activationDtype } : {}),
       kvCacheDtype,
       requestedBlockSize,
-      effectiveBlockSize,
+      effectiveBlockSize: candEffectiveBlockSize,
       userSpecifiedBlockSize,
       weightNzMode,
       tpSize: tp,
@@ -2673,6 +2794,7 @@ function recommendMinCards(params: {
       hasCsa2,
       hasKda,
       numSpecTokens,
+      ...(speculativeConfig ? { speculativeConfig } : {}),
     });
     if (candQ1.blockers.length > 0) return false;
 
@@ -2693,11 +2815,12 @@ function recommendMinCards(params: {
       engramDpSharedMemory: candEngramDpShared,
       useV2ModelRunner: candUseV2,
       kvElemBytes,
-      effectiveBlockSize,
-      maxModelLen,
+      effectiveBlockSize: candEffectiveBlockSize,
+      maxModelLen: candMaxModelLen,
       maxNumSeqs,
       maxNumBatchedTokens,
       numSpecTokens,
+      ...(speculativeMethod !== undefined ? { speculativeMethod } : {}),
     });
     const act = computeProfileRunTorchPeak({
       spec,
@@ -2733,7 +2856,7 @@ function recommendMinCards(params: {
       version,
     );
     const nonTorch = computeNonTorchIncrease({ card, hccl, isMoe, enableEp, worldSize: n });
-    const virtualBlockTokens = effectiveBlockSize * dcp;
+    const virtualBlockTokens = candEffectiveBlockSize * dcp;
     return stageEval.allStages.every(({ w, kvState }) => {
       if (w.lowBytes >= requestedBytes) return false;
       if (w.pointBytes + act.pointBytes >= requestedBytes) return false;
@@ -2745,12 +2868,12 @@ function recommendMinCards(params: {
       const kvPerBlock =
         kvState.explicitPoolBytesPerBlock ??
         Math.round(
-          kvState.localMainKvBytesPerSlot * effectiveBlockSize +
+          kvState.localMainKvBytesPerSlot * candEffectiveBlockSize +
             kvState.perTokenIndexerKvBytes * virtualBlockTokens,
         );
       const blocksPerMaxSeq =
         kvPerBlock > 0
-          ? Math.ceil(maxModelLen / virtualBlockTokens) + (kvState.sharedPoolExtraBlocksPerSeq ?? 0)
+          ? Math.ceil(candMaxModelLen / virtualBlockTokens) + (kvState.sharedPoolExtraBlocksPerSeq ?? 0)
           : 0;
       const unpooledLinearMin = kvState.linearStatePooledInBlocks
         ? 0
@@ -2899,6 +3022,7 @@ function collectQ1Findings(params: {
   hasCsa2: boolean;
   hasKda: boolean;
   numSpecTokens?: number;
+  speculativeConfig?: Readonly<Record<string, unknown>> | undefined;
 }): {
   blockers: DeployPlanFinding[];
   silentRewrites: SilentRewriteItem[];
@@ -2940,6 +3064,7 @@ function collectQ1Findings(params: {
     hasCsa2,
     hasKda: _hasKda,
     numSpecTokens = 0,
+    speculativeConfig,
   } = params;
 
   const blockers: DeployPlanFinding[] = [];
@@ -2957,6 +3082,31 @@ function collectQ1Findings(params: {
       message: `${invalidPlanInputReason}，vLLM 参数校验会直接拒绝启动。`,
       remediation: "请将 gpuMemoryUtilization 设为 (0, 1] 有限浮点数，并将长度与批大小设为正整数。",
       sources: [`vllm@${VERIFIED_COMMITS.vllmV030}:vllm/config/cache.py#L103-L126`],
+    });
+  }
+  if (speculativeConfig) {
+    const specConfigErr = validateSpeculativeConfigSemantics(speculativeConfig);
+    if (specConfigErr) {
+      blockers.push({
+        id: "calc-invalid-speculative-config",
+        severity: "error",
+        title: "投机解码配置 --speculative-config 参数越界或矛盾",
+        message: specConfigErr,
+        remediation:
+          "确保 num_speculative_tokens >= 1，且 n-gram 模式下 prompt_lookup_min <= prompt_lookup_max。",
+        sources: [`vllm@${VERIFIED_COMMITS.vllmV030}:vllm/config/speculative.py#L1175-L1201`],
+      });
+    }
+  }
+  if (userSpecifiedBlockSize && effectiveBlockSize > requestedBlockSize && isGlmKpoolHybridSpec(spec)) {
+    silentRewrites.push({
+      id: "calc-glm-hybrid-block-size-rewrite",
+      title: "混合 MLA + KDA 模型自动上调 block_size 以容纳单请求线性状态页",
+      param: "block_size",
+      fromValue: String(requestedBlockSize),
+      toValue: String(effectiveBlockSize),
+      message: `vLLM _align_hybrid_block_size 要求单逻辑块的注意力页容量不小于单请求 KDA 状态页，已将 block_size 从 ${requestedBlockSize} 上调至 ${effectiveBlockSize}。`,
+      sources: [`vllm@${VERIFIED_COMMITS.vllmV030}:vllm/platforms/interface.py#L920-L944`],
     });
   }
   if (spec.startupConfigErrors && spec.startupConfigErrors.length > 0) {
@@ -3086,13 +3236,15 @@ function collectQ1Findings(params: {
     });
   } else if (kpoolAttn?.indexKpool !== undefined && kpoolAttn.indexKpool > 1) {
     const kpool = kpoolAttn.indexKpool;
-    if (effectiveBlockSize % kpool !== 0) {
+    if (requestedBlockSize % kpool !== 0 || effectiveBlockSize % kpool !== 0) {
+      const failingBlockSize = requestedBlockSize % kpool !== 0 ? requestedBlockSize : effectiveBlockSize;
       blockers.push({
         id: "calc-glm-kpool-block-size-indivisible",
         severity: "error",
         title: "block_size 不能被 index_kpool 整除触发 GLM-Next ValueError",
-        message: `当前 block_size=${effectiveBlockSize} 无法被 index_kpool=${kpool} 整除，vllm_ascend/models/glm5next/kv_cache.py 启动即抛出 ValueError。`,
-        remediation: `调整 index_kpool（如 2 / 4 / 8）或 block_size，使 block_size 能被 index_kpool 整除。`,
+        message: `当前 block_size=${failingBlockSize}（初始=${requestedBlockSize}，混合对齐后=${effectiveBlockSize}）无法被 index_kpool=${kpool} 整除，vllm_ascend/models/glm5next/kv_cache.py 启动即抛出 ValueError。`,
+        remediation:
+          "调整 index_kpool（如 2 / 4 / 8）或显式指定 block_size，使模型初始化与混合对齐后的 block_size 均能被 index_kpool 整除。",
         sources: [
           `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/models/glm5next/kv_cache.py#L86-L91`,
         ],
@@ -3330,20 +3482,27 @@ function collectQ1Findings(params: {
       sources: ["wiki:pipeline-parallel"],
     });
   }
-  const badQHeadAttn =
+  const badQHeadCount =
     firstAttn.numHeads % tpSize !== 0
-      ? firstAttn
+      ? firstAttn.numHeads
       : fullAttn.kind !== "linear_kda" && fullAttn.numHeads % tpSize !== 0
-        ? fullAttn
-        : undefined;
-  if (badQHeadAttn) {
+        ? fullAttn.numHeads
+        : isGlmNextModel && spec.numAttentionHeads !== undefined && spec.numAttentionHeads % tpSize !== 0
+          ? spec.numAttentionHeads
+          : undefined;
+  if (badQHeadCount !== undefined) {
     blockers.push({
       id: "calc-tp-q-heads-indivisible",
       severity: "error",
       title: "Q 头数不能被 TP 整除",
-      message: `num_attention_heads=${badQHeadAttn.numHeads} 无法被 TP=${tpSize} 整除，ColumnParallelLinear 切分报错。`,
+      message: `num_attention_heads=${badQHeadCount} 无法被 TP=${tpSize} 整除，模型或 ColumnParallelLinear 切分断言报错。`,
       remediation: "选择能整除 num_attention_heads 的 TP 大小（如 1/2/4/8）。",
-      sources: ["wiki:tensor-parallel"],
+      sources: isGlmNextModel
+        ? [
+            `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/models/glm5next/model.py#L625-L626`,
+            "wiki:tensor-parallel",
+          ]
+        : ["wiki:tensor-parallel"],
     });
   }
   if (!hasMla && fullAttn.kind !== "linear_kda") {
@@ -3668,6 +3827,7 @@ export interface DoctorModelTraitOverride {
   numKvHeads?: number;
   headDim?: number;
   modelType?: string;
+  hasKda?: boolean;
   linearNumHeads?: number;
 }
 
@@ -3679,15 +3839,20 @@ export function extractDoctorModelTraitsFromSpec(spec: ModelSpec): DoctorModelTr
   const hasMla = spec.layers.some(
     (l) => l.attention.kind === "mla" || (l.attention.kind === "dsa" && l.attention.kvLoraRank !== undefined),
   );
+  const isGlmNext = (spec.modelType ?? "").toLowerCase().startsWith("glm5_next");
+  const resolvedNumAttnHeads = isGlmNext
+    ? (spec.numAttentionHeads ?? fullAttn?.numHeads)
+    : fullAttn?.numHeads;
   return {
     isMoe: moe.isMoe,
     useMla: hasMla,
+    hasKda: Boolean(kdaAttn),
     ...(spec.modelType ? { modelType: spec.modelType } : {}),
     ...(kdaAttn ? { linearNumHeads: kdaAttn.linearNumKeyHeads ?? kdaAttn.numHeads } : {}),
     ...(moe.isMoe ? { numExperts: moe.numExperts, numExpertsPerTok: moe.topK } : {}),
     ...(fullAttn
       ? {
-          numAttentionHeads: fullAttn.numHeads,
+          ...(resolvedNumAttnHeads !== undefined ? { numAttentionHeads: resolvedNumAttnHeads } : {}),
           numKvHeads: fullAttn.numKvHeads,
           headDim: fullAttn.headDim,
         }
@@ -3716,6 +3881,9 @@ export function resolveDoctorModelTraits(
   if (override) {
     for (const [k, v] of Object.entries(override)) {
       if (v !== undefined) merged[k] = v;
+    }
+    if (override.hasKda === false && override.linearNumHeads === undefined) {
+      delete merged.linearNumHeads;
     }
   }
   return Object.keys(merged).length > 0 ? (merged as DoctorModelTraitOverride) : undefined;
@@ -3751,6 +3919,13 @@ function selectRecommendedPrecision(params: {
 function formatUtilCliValue(u: number): string {
   const fixed2 = Number(u.toFixed(2));
   return Math.abs(u - fixed2) < 1e-9 ? u.toFixed(2) : String(Number(u.toFixed(4)));
+}
+
+export function sanitizeCliModelName(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 240 || /[\0\r\n]/.test(trimmed)) return undefined;
+  return trimmed;
 }
 
 function quoteCliModelArg(name: string): string {
@@ -3803,6 +3978,7 @@ function buildServeCliCommand(params: {
   enableEp: boolean;
   weightPrecision: WeightPrecision;
   activationDtype?: "bfloat16" | "float16" | undefined;
+  specDtype?: Dtype | undefined;
   numSpecTokens?: number | undefined;
   speculativeConfig?: Readonly<Record<string, unknown>> | undefined;
   specNumMtpLayers?: number | undefined;
@@ -3834,6 +4010,7 @@ function buildServeCliCommand(params: {
     enableEp,
     weightPrecision,
     activationDtype,
+    specDtype,
     numSpecTokens,
     speculativeConfig,
     specNumMtpLayers = 0,
@@ -3874,13 +4051,17 @@ function buildServeCliCommand(params: {
   const dtypeFlag =
     !repairForRecommendation && activationDtype === "float16"
       ? "--dtype float16"
-      : weightPrecision === "bf16"
-        ? repairForRecommendation && cardFamily === "310P"
-          ? "--dtype float16"
-          : "--dtype bfloat16"
-        : cardFamily === "310P" || weightPrecision === "fp16"
-          ? "--dtype float16"
-          : "";
+      : !repairForRecommendation && activationDtype === "bfloat16"
+        ? "--dtype bfloat16"
+        : weightPrecision === "bf16"
+          ? repairForRecommendation && cardFamily === "310P"
+            ? "--dtype float16"
+            : !repairForRecommendation && specDtype && specDtype !== "bfloat16"
+              ? ""
+              : "--dtype bfloat16"
+          : cardFamily === "310P" || weightPrecision === "fp16"
+            ? "--dtype float16"
+            : "";
   const specFlag = (() => {
     if (repairForRecommendation) return "";
     const cleanSc = sanitizeSpeculativeConfigRecord(speculativeConfig);
@@ -3946,7 +4127,7 @@ function buildServeCliCommand(params: {
 export function buildCurrentPlanCliHint(plan: DeployPlanReport): string {
   const s = plan.inputSummary;
   return buildServeCliCommand({
-    modelName: plan.spec.name,
+    modelName: s.cliModelName ?? plan.spec.name,
     cardFamily: plan.card.family,
     tpSize: s.tpSize,
     ppSize: s.ppSize,
@@ -3957,6 +4138,7 @@ export function buildCurrentPlanCliHint(plan: DeployPlanReport): string {
     enableEp: s.requestedEnableEp ?? s.enableEp,
     weightPrecision: s.weightPrecision,
     activationDtype: s.activationDtype,
+    specDtype: plan.spec.dtype,
     numSpecTokens: s.numSpecTokens,
     speculativeConfig: s.speculativeConfig,
     specNumMtpLayers: plan.spec.numMtpLayers,
@@ -3980,6 +4162,7 @@ export function buildCurrentPlanCliHint(plan: DeployPlanReport): string {
 
 function buildRecommendation(params: {
   spec: ModelSpec;
+  cliModelName?: string | undefined;
   card: AscendCalcCardSpec;
   isMoe: boolean;
   hasMla: boolean;
@@ -4012,6 +4195,7 @@ function buildRecommendation(params: {
 }): FourQuestionsReport["q4Recommendation"] {
   const {
     spec,
+    cliModelName,
     card,
     isMoe,
     hasMla,
@@ -4069,7 +4253,7 @@ function buildRecommendation(params: {
   const cliHint = isUnsolvable
     ? ""
     : buildServeCliCommand({
-        modelName: spec.name,
+        modelName: cliModelName ?? spec.name,
         cardFamily: card.family,
         tpSize: recTp!,
         ppSize: recPp!,
@@ -4152,6 +4336,7 @@ function resolveSpecOrThrow(model: DeployPlanInput["model"]): ModelSpec {
 export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
   const version: RuleVersion = input.version ?? DEFAULT_RULE_VERSION;
   const spec = resolveSpecOrThrow(input.model);
+  const safeCliModelName = sanitizeCliModelName(input.cliModelName);
   const card = getAscendCalcCard(input.cardId);
   const moe = getMoeInfo(spec);
 
@@ -4160,10 +4345,6 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
   const requestedBlockSize = Math.max(16, Math.round(input.blockSize ?? DEFAULT_BLOCK_SIZE));
   const userSpecifiedBlockSize =
     input.userSpecifiedBlockSize ?? (input.blockSize !== undefined && input.blockSize !== DEFAULT_BLOCK_SIZE);
-  const effectiveBlockSize =
-    kvCacheDtype === "mxfp8" && requestedBlockSize % 512 !== 0 && !userSpecifiedBlockSize
-      ? 512
-      : requestedBlockSize;
   const weightNzMode: 0 | 1 | 2 = input.weightNzMode ?? 1;
 
   const tpSize = Math.max(1, Math.round(input.tpSize ?? 1));
@@ -4218,6 +4399,34 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
       ? input.gpuMemoryUtilization
       : DEFAULT_GPU_MEMORY_UTILIZATION;
   const gpuMemoryUtilization = Math.min(0.99, Math.max(0.1, rawGpuUtil));
+  const cleanSpeculativeConfig = sanitizeSpeculativeConfigRecord(input.speculativeConfig);
+  const speculativeMethod =
+    typeof cleanSpeculativeConfig?.method === "string"
+      ? cleanSpeculativeConfig.method.trim().toLowerCase()
+      : undefined;
+  const rawSpecTokensFromCfg =
+    typeof cleanSpeculativeConfig?.num_speculative_tokens === "number" &&
+    Number.isFinite(cleanSpeculativeConfig.num_speculative_tokens)
+      ? cleanSpeculativeConfig.num_speculative_tokens
+      : undefined;
+  const numSpecTokens = Math.max(0, Math.round(input.numSpecTokens ?? rawSpecTokensFromCfg ?? 0));
+
+  const activeWave4Features = extractWave4FeaturesFromSpec(spec);
+  const hasMla = activeWave4Features.includes("MLA");
+  const hasCsa2 = activeWave4Features.includes("CSA2");
+  const hasKda = activeWave4Features.includes("KDA");
+  const hasEngram = activeWave4Features.includes("Engram");
+  // C8-MXFP (33/32 B/elem) is restricted to non-MLA FullAttentionSpec; MLA falls back to model dtype (2 B/elem)
+  const kvElemBytes = kvCacheDtype === "auto" ? 2 : kvCacheDtype === "int8" ? 1 : hasMla ? 2 : 33 / 32;
+  const effectiveBlockSize = resolveEffectiveBlockSizeForTopology({
+    spec,
+    kvCacheDtype,
+    kvElemBytes,
+    requestedBlockSize,
+    userSpecifiedBlockSize,
+    tpSize,
+    numSpecTokens,
+  });
   const rawMaxModelLen =
     input.maxModelLen !== undefined && Number.isFinite(input.maxModelLen)
       ? input.maxModelLen
@@ -4234,13 +4443,6 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
       : DEFAULT_MAX_NUM_SEQS;
   const maxNumSeqs = Math.max(1, Math.round(rawSeqs));
   const allowLongMaxModelLen = Boolean(input.allowLongMaxModelLen);
-  const cleanSpeculativeConfig = sanitizeSpeculativeConfigRecord(input.speculativeConfig);
-  const rawSpecTokensFromCfg =
-    typeof cleanSpeculativeConfig?.num_speculative_tokens === "number" &&
-    Number.isFinite(cleanSpeculativeConfig.num_speculative_tokens)
-      ? cleanSpeculativeConfig.num_speculative_tokens
-      : undefined;
-  const numSpecTokens = Math.max(0, Math.round(input.numSpecTokens ?? rawSpecTokensFromCfg ?? 0));
   const enforceEager = Boolean(input.enforceEager ?? false);
   const cudagraphMode: CudaGraphMode = enforceEager
     ? "NONE"
@@ -4260,11 +4462,6 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
   const prefillTokens = Math.max(1, Math.round(input.prefillTokens ?? 512));
   const decodeContextLen = Math.max(1, Math.round(input.decodeContextLen ?? Math.min(maxModelLen, 4096)));
 
-  const activeWave4Features = extractWave4FeaturesFromSpec(spec);
-  const hasMla = activeWave4Features.includes("MLA");
-  const hasCsa2 = activeWave4Features.includes("CSA2");
-  const hasKda = activeWave4Features.includes("KDA");
-  const hasEngram = activeWave4Features.includes("Engram");
   const engramCpuOffload = spec.engram?.enabled
     ? (input.engramCpuOffload ?? spec.engram.cpuOffload ?? true)
     : false;
@@ -4284,9 +4481,6 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
   const effectiveEngramDpSharedMemory = spec.engram?.enabled
     ? spec.engram.dpSharedMemory || engramDpSharedMemoryDerived
     : false;
-
-  // C8-MXFP (33/32 B/elem) is restricted to non-MLA FullAttentionSpec; MLA falls back to model dtype (2 B/elem)
-  const kvElemBytes = kvCacheDtype === "auto" ? 2 : kvCacheDtype === "int8" ? 1 : hasMla ? 2 : 33 / 32;
 
   // Stage 1 & 2
   const totalHbmBytes = card.hbmGiB * GIB;
@@ -4318,6 +4512,7 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
     maxNumSeqs,
     maxNumBatchedTokens,
     numSpecTokens,
+    ...(speculativeMethod !== undefined ? { speculativeMethod } : {}),
   });
   const w = bottleneckPp.w;
   const kvState = bottleneckPp.kvState;
@@ -4790,6 +4985,7 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
     hasCsa2,
     hasKda,
     numSpecTokens,
+    ...(cleanSpeculativeConfig ? { speculativeConfig: cleanSpeculativeConfig } : {}),
   });
 
   const q1Verdict: "pass" | "warn" | "blocked" =
@@ -4812,12 +5008,13 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
     userSpecifiedBlockSize,
     weightNzMode,
     kvElemBytes,
-    effectiveBlockSize,
     gpuMemoryUtilization,
-    maxModelLen,
+    maxModelLen: Math.max(16, Math.round(rawMaxModelLen)),
     maxNumBatchedTokens,
     maxNumSeqs,
     numSpecTokens,
+    ...(cleanSpeculativeConfig ? { speculativeConfig: cleanSpeculativeConfig } : {}),
+    ...(speculativeMethod !== undefined ? { speculativeMethod } : {}),
     engramCpuOffload,
     useV2ModelRunner: version !== "v0.30.0" ? true : useV2ModelRunner,
     cudagraphMode,
@@ -4867,12 +5064,13 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
       userSpecifiedBlockSize,
       weightNzMode,
       kvElemBytes,
-      effectiveBlockSize,
       gpuMemoryUtilization: util,
-      maxModelLen,
+      maxModelLen: Math.max(16, Math.round(rawMaxModelLen)),
       maxNumBatchedTokens,
       maxNumSeqs,
       numSpecTokens,
+      ...(cleanSpeculativeConfig ? { speculativeConfig: cleanSpeculativeConfig } : {}),
+      ...(speculativeMethod !== undefined ? { speculativeMethod } : {}),
       engramCpuOffload,
       useV2ModelRunner,
       cudagraphMode,
@@ -4960,6 +5158,16 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
       pcpSize: recPcp,
     });
     const candEngramShared = spec.engram?.enabled ? spec.engram.dpSharedMemory || candEngramDerived : false;
+    const recEffBlockSize = resolveEffectiveBlockSizeForTopology({
+      spec,
+      kvCacheDtype,
+      kvElemBytes,
+      requestedBlockSize,
+      userSpecifiedBlockSize,
+      tpSize: recTp,
+      numSpecTokens,
+    });
+    const recMaxModelLen = Math.max(recEffBlockSize, Math.round(rawMaxModelLen));
     const candQ1 = collectQ1Findings({
       spec,
       card,
@@ -4968,7 +5176,7 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
       ...(input.activationDtype !== undefined ? { activationDtype: input.activationDtype } : {}),
       kvCacheDtype,
       requestedBlockSize,
-      effectiveBlockSize,
+      effectiveBlockSize: recEffBlockSize,
       userSpecifiedBlockSize,
       weightNzMode,
       tpSize: recTp,
@@ -4989,6 +5197,8 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
       hasMla,
       hasCsa2,
       hasKda,
+      numSpecTokens,
+      ...(cleanSpeculativeConfig ? { speculativeConfig: cleanSpeculativeConfig } : {}),
     });
     if (candQ1.blockers.length > 0) return false;
     const recStages = selectBottleneckPpStage({
@@ -5008,11 +5218,12 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
       engramDpSharedMemory: candEngramShared,
       useV2ModelRunner: candUseV2,
       kvElemBytes,
-      effectiveBlockSize,
-      maxModelLen,
+      effectiveBlockSize: recEffBlockSize,
+      maxModelLen: recMaxModelLen,
       maxNumSeqs,
       maxNumBatchedTokens,
       numSpecTokens,
+      ...(speculativeMethod !== undefined ? { speculativeMethod } : {}),
     });
     const recAct = computeProfileRunTorchPeak({
       spec,
@@ -5054,7 +5265,7 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
       enableEp: recEnableEp,
       worldSize: recWorld,
     });
-    const recVirtTokens = effectiveBlockSize * recDcp;
+    const recVirtTokens = recEffBlockSize * recDcp;
     return recStages.allStages.every(({ w: sw, kvState: sk }) => {
       if (sw.lowBytes >= candRequested || sw.pointBytes + recAct.pointBytes >= candRequested) return false;
       const rawLow = candRequested - (sw.highBytes + recAct.highBytes + recNonTorch.highBytes);
@@ -5064,11 +5275,9 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
       const poolPt = scaleKv(rawPt);
       const bBytes =
         sk.explicitPoolBytesPerBlock ??
-        Math.round(
-          sk.localMainKvBytesPerSlot * effectiveBlockSize + sk.perTokenIndexerKvBytes * recVirtTokens,
-        );
+        Math.round(sk.localMainKvBytesPerSlot * recEffBlockSize + sk.perTokenIndexerKvBytes * recVirtTokens);
       const bMax =
-        bBytes > 0 ? Math.ceil(maxModelLen / recVirtTokens) + (sk.sharedPoolExtraBlocksPerSeq ?? 0) : 0;
+        bBytes > 0 ? Math.ceil(recMaxModelLen / recVirtTokens) + (sk.sharedPoolExtraBlocksPerSeq ?? 0) : 0;
       const skUnpooledLinMin = sk.linearStatePooledInBlocks
         ? 0
         : Math.max(sk.totalFixedLinearStateBytes, sk.perSeqFixedLinearStateBytes);
@@ -5090,6 +5299,7 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
 
   const q4 = buildRecommendation({
     spec,
+    cliModelName: safeCliModelName,
     card,
     isMoe: moe.isMoe,
     hasMla,
@@ -5293,6 +5503,7 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
     isMoe: moe.isMoe,
     wave4Arch,
     inputSummary: {
+      ...(safeCliModelName ? { cliModelName: safeCliModelName } : {}),
       weightPrecision,
       ...(input.activationDtype !== undefined ? { activationDtype: input.activationDtype } : {}),
       effectiveWeightPrecision: w.effectiveWeightPrecision,

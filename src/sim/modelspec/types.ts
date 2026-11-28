@@ -93,6 +93,7 @@ export interface ModelSpec {
   architectures: string[];
   hidden: number;
   numLayers: number;
+  numAttentionHeads?: number;
   vocab: number;
   tieWordEmbeddings: boolean;
   rmsNormEps: number;

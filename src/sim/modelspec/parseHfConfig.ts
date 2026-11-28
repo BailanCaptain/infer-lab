@@ -1304,24 +1304,24 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
       }
     }
     if (
-      hasGlmMlaLayer &&
       cfg.index_topk !== undefined &&
       cfg.index_topk !== null &&
-      (cfg.index_n_heads === undefined ||
-        cfg.index_n_heads === null ||
-        cfg.index_head_dim === undefined ||
-        cfg.index_head_dim === null ||
-        cfg.index_kpool === null ||
-        cfg.q_lora_rank === null)
+      (cfg.index_kpool === null ||
+        (hasGlmMlaLayer &&
+          (cfg.index_n_heads === undefined ||
+            cfg.index_n_heads === null ||
+            cfg.index_head_dim === undefined ||
+            cfg.index_head_dim === null ||
+            cfg.q_lora_rank === null)))
     ) {
       startupConfigErrors.push({
         id: "calc-glm-indexer-dims-required",
         title: "GLM-5.3 稀疏索引器要求显式非空 index_n_heads / index_head_dim / index_kpool / q_lora_rank",
         message:
-          "Glm5Next Indexer 断言失败：启用 index_topk 时，index_n_heads、index_head_dim 必须显式配置，且 index_kpool 与 q_lora_rank 不能为 null。",
+          "Glm5NextModel / Indexer 断言失败：启用 index_topk 时，模型级缓冲区要求 index_kpool 不能为 null，且存在 MLA 层时 index_n_heads、index_head_dim、q_lora_rank 不能缺失或为 null。",
         remediation:
           "为稀疏索引器补充有效的整数维度（如 index_n_heads=32, index_head_dim=128, index_kpool=4, q_lora_rank=1536）。",
-        source: "vllm-ascend@c09d3e20:vllm_ascend/models/glm5next/attention.py#L56-L62",
+        source: "vllm-ascend@c09d3e20:vllm_ascend/models/glm5next/model.py#L561-L568",
       });
     }
     if (
@@ -1411,8 +1411,85 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
     }
   }
 
+  used.add("rope_scaling");
+  used.add("rope_parameters");
+  const rawRopeParams = cfg.rope_parameters;
+  const rawRopeScaling = cfg.rope_scaling;
+  const activeGlmRopeCall =
+    isGlm5NextArch &&
+    layers.some((l) => l.attention.kind !== "linear_kda") &&
+    ((fullAttention.qkRopeHeadDim ?? 0) > 0 || (cfg.index_topk !== undefined && cfg.index_topk !== null));
+  const activeGenericRopeCall = !isGlm5NextArch && layers.some((l) => l.attention.kind !== "linear_kda");
+  const effectiveRopeDictSource = isGlm5NextArch ? rawRopeParams : (rawRopeParams ?? rawRopeScaling);
+  if (
+    (activeGlmRopeCall || activeGenericRopeCall) &&
+    effectiveRopeDictSource !== undefined &&
+    effectiveRopeDictSource !== null
+  ) {
+    if (typeof effectiveRopeDictSource !== "object" || Array.isArray(effectiveRopeDictSource)) {
+      startupConfigErrors.push({
+        id: "calc-rope-parameters-invalid",
+        title: "RoPE 参数对象类型非法",
+        message: `get_rope 校验：rope_parameters / rope_scaling 必须为 JSON 对象或 null（收到 ${Array.isArray(effectiveRopeDictSource) ? "array" : typeof effectiveRopeDictSource}）。`,
+        remediation: "将 rope_parameters / rope_scaling 恢复为合法字典对象或移除该字段。",
+        source: "vllm@ced6857a:vllm/model_executor/layers/rotary_embedding/__init__.py#L43-L72",
+      });
+    } else {
+      const ropeRec = effectiveRopeDictSource as Json;
+      const rawRopeDim = ropeRec.rope_dim;
+      const hasTruthyRopeDim =
+        rawRopeDim !== undefined &&
+        rawRopeDim !== null &&
+        rawRopeDim !== 0 &&
+        rawRopeDim !== false &&
+        rawRopeDim !== "";
+      if (
+        hasTruthyRopeDim &&
+        (typeof rawRopeDim !== "number" || !Number.isSafeInteger(rawRopeDim) || rawRopeDim < 0)
+      ) {
+        startupConfigErrors.push({
+          id: "calc-rope-dim-invalid",
+          title: "RoPE rope_dim 必须为正整数",
+          message: `get_rope 校验：rope_dim=${String(rawRopeDim)} 非法，冷启动初始化旋转位置编码将直接失败。`,
+          remediation: "将 rope_dim 设为合法正整数或移除该字段。",
+          source: "vllm@ced6857a:vllm/model_executor/layers/rotary_embedding/__init__.py#L65-L72",
+        });
+      } else if (
+        !hasTruthyRopeDim &&
+        Object.hasOwn(ropeRec, "partial_rotary_factor") &&
+        ropeRec.partial_rotary_factor !== undefined
+      ) {
+        const prf = ropeRec.partial_rotary_factor;
+        if (typeof prf !== "number" || !Number.isFinite(prf) || prf <= 0 || prf > 1) {
+          startupConfigErrors.push({
+            id: "calc-rope-partial-rotary-factor-invalid",
+            title: "RoPE partial_rotary_factor 须满足 0 < partial_rotary_factor <= 1",
+            message: `get_rope 校验：partial_rotary_factor=${String(prf)} 超出 (0.0, 1.0] 允许区间，vLLM 启动即抛出 ValueError。`,
+            remediation: "将 partial_rotary_factor 设为 (0.0, 1.0] 内的浮点数（默认 1.0），或移除该字段。",
+            source: "vllm@ced6857a:vllm/model_executor/layers/rotary_embedding/__init__.py#L68-L71",
+          });
+        }
+      }
+    }
+  }
+
+  const ropeParamsIsExtendedScaling =
+    rawRopeParams !== null &&
+    rawRopeParams !== undefined &&
+    typeof rawRopeParams === "object" &&
+    !Array.isArray(rawRopeParams) &&
+    (() => {
+      const rp = rawRopeParams as Json;
+      const rType =
+        typeof rp.rope_type === "string" ? rp.rope_type : typeof rp.type === "string" ? rp.type : "default";
+      return (rType !== "default" && rType.length > 0) || (typeof rp.factor === "number" && rp.factor > 1);
+    })();
   const hasRopeScaling =
-    cfg.rope_scaling !== null && cfg.rope_scaling !== undefined && typeof cfg.rope_scaling === "object";
+    (cfg.rope_scaling !== null &&
+      cfg.rope_scaling !== undefined &&
+      typeof cfg.rope_scaling === "object" &&
+      !Array.isArray(cfg.rope_scaling)) ||
+    ropeParamsIsExtendedScaling;
   const hasExplicitMaxPos = cfg.max_position_embeddings !== undefined && cfg.max_position_embeddings !== null;
   const maxPosition = hasExplicitMaxPos
     ? assertBoundedInt(num(cfg, "max_position_embeddings", used), "max_position_embeddings", 1, 100_000_000)
@@ -1430,6 +1507,7 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
     architectures,
     hidden,
     numLayers,
+    numAttentionHeads: numHeads,
     ...(hasRopeScaling ? { hasRopeScaling: true } : {}),
     ...(startupConfigErrors.length > 0 ? { startupConfigErrors } : {}),
     vocab,
@@ -1620,6 +1698,11 @@ const ROPE_SCALING_SUBCONFIG_KEYS = new Set<string>([
   "beta_slow",
   "mscale",
   "mscale_all_dim",
+  "rope_dim",
+  "rope_theta",
+  "partial_rotary_factor",
+  "apply_yarn_scaling",
+  "mrope_section",
 ]);
 
 function pickStructuralScope(scope: Json): Json {
@@ -1659,17 +1742,29 @@ function pickStructuralScope(scope: Json): Json {
       } else if (isTruthyFlag(val) && (key === "engram_layers" || key === "engram_layer_ids")) {
         out[key] = [1];
       }
-    } else if (key === "rope_scaling") {
+    } else if (key === "rope_scaling" || key === "rope_parameters") {
       if (val === null) {
-        out.rope_scaling = null;
+        out[key] = null;
       } else if (val && typeof val === "object" && !Array.isArray(val)) {
         const cleanRope: Json = {};
         for (const [rk, rv] of Object.entries(val as Json)) {
-          if (ROPE_SCALING_SUBCONFIG_KEYS.has(rk) && (rv === null || isSafePrimitive(rv))) {
+          if (!ROPE_SCALING_SUBCONFIG_KEYS.has(rk)) continue;
+          if (rv === null || isSafePrimitive(rv)) {
             cleanRope[rk] = rv;
+          } else if (
+            rk === "mrope_section" &&
+            Array.isArray(rv) &&
+            rv.length <= 16 &&
+            rv.every((x) => Number.isSafeInteger(x))
+          ) {
+            cleanRope[rk] = [...rv];
           }
         }
-        out.rope_scaling = Object.keys(cleanRope).length > 0 ? cleanRope : { rope_type: "custom" };
+        if (Object.keys(cleanRope).length > 0) {
+          out[key] = cleanRope;
+        } else if (key === "rope_scaling") {
+          out.rope_scaling = { rope_type: "custom" };
+        }
       }
     } else if (key === "engram_config" || key === "engram") {
       if (val === null || typeof val === "boolean") {
@@ -1769,6 +1864,7 @@ export function extractStructuralHfConfig(raw: unknown): Record<string, unknown>
     modelType: s.modelType,
     hidden: s.hidden,
     numLayers: s.numLayers,
+    numAttentionHeads: s.numAttentionHeads,
     hasRopeScaling: Boolean(s.hasRopeScaling),
     vocab: s.vocab,
     tieWordEmbeddings: s.tieWordEmbeddings,

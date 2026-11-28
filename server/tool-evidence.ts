@@ -112,6 +112,7 @@ const doctorModelTraitOverrideSchema = z
     numKvHeads: z.number().int().min(1).max(4_096).optional(),
     headDim: z.number().int().min(1).max(4_096).optional(),
     modelType: z.string().trim().min(1).max(120).optional(),
+    hasKda: z.boolean().optional(),
     linearNumHeads: z.number().int().min(1).max(65_536).optional(),
   })
   .strict();

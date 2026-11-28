@@ -9,6 +9,8 @@ import { analyzeKvPerToken } from "../../sim/modelspec/analyze";
 import {
   buildCurrentPlanCliHint,
   evaluateDeployPlan,
+  extractDoctorModelTraitsFromSpec,
+  resolveDoctorModelTraits,
   WAVE4_DEMO_PRESETS,
 } from "../../sim/modelspec/deployCalculator";
 import { extractStructuralHfConfig, parseHfConfig } from "../../sim/modelspec/parseHfConfig";
@@ -22,8 +24,10 @@ import {
   buildCalculatorReturnToFromDeploy,
   buildHardwareDeployHrefFromCommand,
   computeHardwareNodeSlotLayout,
+  matchDeployPresetModelKey,
   parseHardwareDeployOverlay,
 } from "../model/hardwareDeployOverlay";
+import { toCouplingTraitOverride } from "./ConfigDoctorView";
 import { DeployCalculatorView } from "./DeployCalculatorView";
 import {
   buildCalculatorQueryParams,
@@ -464,8 +468,9 @@ describe("GPT-6.2-Astra Cross-Workbench Audit Regressions (P1 & P2)", () => {
       model: extractStructuralHfConfig(officialGlmRaw),
     });
     expect(analyzeKvPerToken(glmFromPreset.spec).bytesPerToken).toBe(11_968); // 11 * (1024 + 128*2/4) = 11 * 1088 logical payload
-    expect(glmFromPreset.fourQuestions.q2Capacity.kvBytesPerBlock).toBe(6_602_752); // 12 * 542720 + 11 * 8192 physical page-padded BlockPool
-    expect(glmFromPreset.fourQuestions.q2Capacity.perTokenPagedKvBytes).toBe(51_584);
+    expect(glmFromPreset.fourQuestions.q2Capacity.effectiveBlockSize).toBe(640); // auto hybrid alignment: 128 * ceil(542720 / 131072) = 640
+    expect(glmFromPreset.fourQuestions.q2Capacity.kvBytesPerBlock).toBe(8_314_880); // 12 * 655360 + 11 * 40960 physical page-padded BlockPool (no MTP)
+    expect(glmFromPreset.fourQuestions.q2Capacity.perTokenPagedKvBytes).toBe(12_992);
     expect(glmFromUpload.fourQuestions.q2Capacity.perTokenPagedKvBytes).toBe(
       glmFromPreset.fourQuestions.q2Capacity.perTokenPagedKvBytes,
     );
@@ -532,7 +537,7 @@ describe("GPT-6.2-Astra Cross-Workbench Audit Regressions (P1 & P2)", () => {
     expect(dsR3Admission.fourQuestions.q2Capacity.blocksPerMaxSeq).toBe(11_275);
     expect(dsR3Admission.fourQuestions.q2Capacity.oomStatus).toBe("insufficient_for_single_max_len_seq");
 
-    // Round-3 P1-2: GLM-5.3-Flash 1M-token full history requires >= 52,277,805,056 B physical BlockPool and rejects u=0.56
+    // Round-3 P1-2: GLM-5.3-Flash 1M-token full history at 640-tok hybrid block requires >= 13,661,347,840 B physical BlockPool and rejects tight u=0.42
     const glmR3LongUpload = evaluateDeployPlan({
       model: officialGlmRaw,
       cardId: "a3-die64g",
@@ -541,7 +546,7 @@ describe("GPT-6.2-Astra Cross-Workbench Audit Regressions (P1 & P2)", () => {
       enableEp: true,
       weightPrecision: "w8a8_dynamic",
       enforceEager: true,
-      gpuMemoryUtilization: 0.56,
+      gpuMemoryUtilization: 0.42,
       maxModelLen: 1_048_576,
       maxNumBatchedTokens: 512,
       maxNumSeqs: 1,
@@ -554,7 +559,7 @@ describe("GPT-6.2-Astra Cross-Workbench Audit Regressions (P1 & P2)", () => {
       enableEp: true,
       weightPrecision: "w8a8_dynamic",
       enforceEager: true,
-      gpuMemoryUtilization: 0.56,
+      gpuMemoryUtilization: 0.42,
       maxModelLen: 1_048_576,
       maxNumBatchedTokens: 512,
       maxNumSeqs: 1,
@@ -562,7 +567,7 @@ describe("GPT-6.2-Astra Cross-Workbench Audit Regressions (P1 & P2)", () => {
     expect(
       glmR3LongUpload.fourQuestions.q2Capacity.blocksPerMaxSeq *
         glmR3LongUpload.fourQuestions.q2Capacity.kvBytesPerBlock,
-    ).toBeGreaterThanOrEqual(52_277_805_056);
+    ).toBeGreaterThanOrEqual(13_661_347_840);
     expect(glmR3LongUpload.fourQuestions.q2Capacity.oomStatus).toBe("insufficient_for_single_max_len_seq");
     expect(glmR3LongPreset.fourQuestions.q2Capacity.oomStatus).toBe("insufficient_for_single_max_len_seq");
 
@@ -722,16 +727,16 @@ describe("GPT-6.2-Astra Cross-Workbench Audit Regressions (P1 & P2)", () => {
     flatScope.linear_num_heads = 64;
     flatScope.linear_conv_kernel_dim = 4;
     const flatGlmPlan = evaluateDeployPlan({ ...glmCommonInput, model: flatGlmObj });
-    expect(flatGlmPlan.fourQuestions.q2Capacity.kvBytesPerBlock).toBe(6_602_752);
+    expect(flatGlmPlan.fourQuestions.q2Capacity.kvBytesPerBlock).toBe(8_314_880);
 
-    // Round-8 P2-5: Short GLM layer_types does NOT modulo-repeat across 45 layers (only layer 0 is KDA -> 24,240,128 B/block)
+    // Round-8 P2-5: Short GLM layer_types does NOT modulo-repeat across 45 layers (only layer 0 is KDA -> 44 * 655360 + 44 * 40960 = 30,638,080 B/block)
     const shortLtObj = applyGlmOverride({
       layer_types: ["linear_attention", "deepseek_sparse_attention"],
     });
     const shortLtSpec = parseHfConfig(shortLtObj);
     expect(shortLtSpec.layers.filter((l) => l.attention.kind === "linear_kda")).toHaveLength(1);
     const shortLtPlan = evaluateDeployPlan({ ...glmCommonInput, model: shortLtObj });
-    expect(shortLtPlan.fourQuestions.q2Capacity.kvBytesPerBlock).toBe(24_240_128);
+    expect(shortLtPlan.fourQuestions.q2Capacity.kvBytesPerBlock).toBe(30_638_080);
 
     // Round-9 P1-1: Deduplicating set-like layer arrays & full ModelSpec parity check preserves all 4 KV source layers & CED blocker across share
     const dsDupSources = {
@@ -1008,5 +1013,286 @@ describe("GPT-6.2-Astra Cross-Workbench Audit Regressions (P1 & P2)", () => {
     expect(vEmptyArrays.nExp).toBe(288);
     expect(vEmptyArrays.linearMask.filter(Boolean)).toHaveLength(0);
     expect(vEmptyArrays.moeMask?.filter(Boolean)).toHaveLength(45);
+  });
+
+  it("Round-11 P1-1..P1-9 & P2-1..P2-4: GLM-5 rejection, BF16 activation round-trip, ngram range check, Doctor trait parity, all-KDA assertions, rope_parameters, V4.1 ngram admission, GLM 640-tok + 12th MTP slot, and small-window + checkpoint path preservation", () => {
+    const officialGlmRaw = JSON.parse(
+      readFileSync("public/experiences/glm-flow/reference/official-config.json", "utf8"),
+    );
+    const glmPresetCfg = extractStructuralHfConfig(officialGlmRaw);
+    const applyGlmOverride = (override: Record<string, unknown>) =>
+      glmPresetCfg.text_config && typeof glmPresetCfg.text_config === "object"
+        ? { ...glmPresetCfg, text_config: { ...(glmPresetCfg.text_config as object), ...override } }
+        : { ...glmPresetCfg, ...override };
+
+    // P1-1: zai-org/GLM-5 (78L / 256E) must NOT match glm-5-3-flash (45L / 288E)
+    expect(matchDeployPresetModelKey("zai-org/GLM-5")).toBeNull();
+    expect(matchDeployPresetModelKey("THUDM/GLM-5-W8A8")).toBeNull();
+    expect(matchDeployPresetModelKey("zai-org/GLM-5.3-Flash")).toBe("glm-5-3-flash");
+    expect(
+      buildHardwareDeployHrefFromCommand(
+        "vllm serve zai-org/GLM-5 -tp 8 -dp 2 --enable-expert-parallel --quantization w8a8_dynamic",
+        { cardId: "a3-die64g" },
+      ),
+    ).toBeNull();
+
+    // P1-2: Checkpoint dtype="float16" + explicit activationDtype="bfloat16" emits --dtype bfloat16 & survives share/3D; BF16 weight without explicit activationDtype gives B/F/F and omits --dtype bfloat16
+    const fp16CheckpointGlm = applyGlmOverride({ dtype: "float16" });
+    const explicitBf16W8 = evaluateDeployPlan({
+      model: fp16CheckpointGlm,
+      cardId: "a3-die64g",
+      tpSize: 8,
+      dpSize: 2,
+      enableEp: true,
+      weightPrecision: "w8a8_dynamic",
+      activationDtype: "bfloat16",
+    });
+    expect(explicitBf16W8.fourQuestions.q1Fit.verdict).not.toBe("blocked");
+    expect(explicitBf16W8.fourQuestions.q2Capacity.feasible).toBe(true);
+    expect(explicitBf16W8.fourQuestions.q4Recommendation.feasible).toBe(true);
+    expect(buildCurrentPlanCliHint(explicitBf16W8)).toContain("--dtype bfloat16");
+    const sharedBf16Params = buildCalculatorQueryParams({
+      cardId: "a3-die64g",
+      weightPrecision: "w8a8_dynamic",
+      activationDtype: "bfloat16",
+      tpSize: 8,
+      dpSize: 2,
+      enableEp: true,
+    });
+    expect(sharedBf16Params.get("actDtype")).toBe("bf16");
+    expect(parseCalculatorQueryParams(sharedBf16Params).activationDtype).toBe("bfloat16");
+
+    const implicitBf16Weight = evaluateDeployPlan({
+      model: fp16CheckpointGlm,
+      cardId: "a3-die64g",
+      tpSize: 8,
+      dpSize: 2,
+      enableEp: true,
+      weightPrecision: "bf16",
+    });
+    expect(implicitBf16Weight.fourQuestions.q1Fit.verdict).toBe("blocked");
+    expect(implicitBf16Weight.fourQuestions.q2Capacity.feasible).toBe(false);
+    expect(implicitBf16Weight.fourQuestions.q4Recommendation.feasible).toBe(false);
+    expect(buildCurrentPlanCliHint(implicitBf16Weight)).not.toContain("--dtype bfloat16");
+
+    // P1-3: prompt_lookup_min=5 > prompt_lookup_max=4 rejected by Doctor, strict handoff, and Calculator
+    const badNgramCmd = `vllm serve Qwen/Qwen3-8B -tp 8 --speculative-config '{"method":"ngram","num_speculative_tokens":2,"prompt_lookup_min":5,"prompt_lookup_max":4}'`;
+    const badNgramDoc = runSingleConfigDoctor(badNgramCmd, { mode: "full", hardwareFamily: "A3" });
+    expect(badNgramDoc.hasBlockers).toBe(true);
+    expect(badNgramDoc.errors.length).toBeGreaterThan(0);
+    expect(buildHardwareDeployHrefFromCommand(badNgramCmd, { cardId: "a3-die64g" })).toBeNull();
+    const badNgramCalc = evaluateDeployPlan({
+      model: "qwen3-8b",
+      cardId: "a3-die64g",
+      tpSize: 8,
+      numSpecTokens: 2,
+      speculativeConfig: {
+        method: "ngram",
+        num_speculative_tokens: 2,
+        prompt_lookup_min: 5,
+        prompt_lookup_max: 4,
+      },
+    });
+    expect(badNgramCalc.fourQuestions.q1Fit.verdict).toBe("blocked");
+    expect(badNgramCalc.fourQuestions.q2Capacity.feasible).toBe(false);
+    expect(badNgramCalc.fourQuestions.q4Recommendation.feasible).toBe(false);
+
+    // P1-4: ConfigDoctorView handoff traits preserve hasKda=false (no false doc-glm-kda-requires-bf16) AND linearNumHeads=63 (flags TP8 indivisibility)
+    const noKdaGlmPlan = evaluateDeployPlan({
+      model: applyGlmOverride({ layer_types: [] }),
+      cardId: "a3-die64g",
+      tpSize: 8,
+      dpSize: 2,
+      enableEp: true,
+      weightPrecision: "fp16",
+      activationDtype: "float16",
+    });
+    expect(noKdaGlmPlan.fourQuestions.q1Fit.verdict).not.toBe("blocked");
+    const noKdaCouplingOverride = toCouplingTraitOverride(
+      resolveDoctorModelTraits("glm-5-3-flash", extractDoctorModelTraitsFromSpec(noKdaGlmPlan.spec)),
+    );
+    const noKdaDocReport = runSingleConfigDoctor(buildCurrentPlanCliHint(noKdaGlmPlan), {
+      mode: "full",
+      hardwareFamily: "A3",
+      ...(noKdaCouplingOverride ? { modelTraitOverride: noKdaCouplingOverride } : {}),
+    });
+    expect(noKdaDocReport.errors.map((e) => e.id)).not.toContain("doc-glm-kda-requires-bf16");
+
+    const kda63Spec = parseHfConfig(
+      applyGlmOverride({ linear_attn_config: { head_dim: 128, num_heads: 63, short_conv_kernel_size: 4 } }),
+    );
+    const kda63CouplingOverride = toCouplingTraitOverride(
+      resolveDoctorModelTraits("glm-5-3-flash", extractDoctorModelTraitsFromSpec(kda63Spec)),
+    );
+    const kda63DocReport = runSingleConfigDoctor(
+      "vllm serve zai-org/GLM-5.3-Flash -tp 8 -dp 2 --enable-expert-parallel --quantization ascend",
+      {
+        mode: "full",
+        hardwareFamily: "A3",
+        ...(kda63CouplingOverride ? { modelTraitOverride: kda63CouplingOverride } : {}),
+      },
+    );
+    expect(kda63DocReport.errors.map((e) => e.id)).toContain("doc-glm-kda-heads-tp-indivisible");
+
+    // P1-5 & P1-7: Model-level config startup errors (all-KDA index_kpool=null, rope_parameters partial_rotary_factor=0) give B/F/F direct & shared
+    const all45Kda = Array.from({ length: 45 }, () => "linear_attention");
+    for (const r11BadCfg of [
+      applyGlmOverride({ layer_types: all45Kda, index_kpool: null, index_topk: 2048 }),
+      applyGlmOverride({ rope_parameters: { rope_type: "default", partial_rotary_factor: 0 } }),
+    ]) {
+      const rawJson = JSON.stringify(r11BadCfg);
+      const direct = evaluateDeployPlan({
+        model: JSON.parse(rawJson) as Record<string, unknown>,
+        cardId: "a3-die64g",
+        tpSize: 8,
+        dpSize: 2,
+        enableEp: true,
+        weightPrecision: "w8a8_dynamic",
+        enforceEager: true,
+        gpuMemoryUtilization: 0.9,
+        maxModelLen: 8192,
+      });
+      expect(direct.fourQuestions.q1Fit.verdict).toBe("blocked");
+      expect(direct.fourQuestions.q2Capacity.feasible).toBe(false);
+      expect(direct.fourQuestions.q4Recommendation.feasible).toBe(false);
+      const shared = serializeCustomModelForShare(rawJson);
+      expect(shared.ok).toBe(true);
+      if (shared.ok) {
+        const reopenedJson = parseCustomModelParam(new URLSearchParams({ customModel: shared.compact }))!;
+        const reopened = evaluateDeployPlan({
+          model: JSON.parse(reopenedJson) as Record<string, unknown>,
+          cardId: "a3-die64g",
+          tpSize: 8,
+          dpSize: 2,
+          enableEp: true,
+          weightPrecision: "w8a8_dynamic",
+          enforceEager: true,
+          gpuMemoryUtilization: 0.9,
+          maxModelLen: 8192,
+        });
+        expect(reopened.fourQuestions.q1Fit.verdict).toBe("blocked");
+        expect(reopened.fourQuestions.q2Capacity.feasible).toBe(false);
+        expect(reopened.fourQuestions.q4Recommendation.feasible).toBe(false);
+      }
+    }
+
+    // P1-6: All-KDA num_attention_heads=63 + num_key_value_heads=null + 64 KDA heads blocks TP8 (calc-tp-q-heads-indivisible) direct & shared, and never recommends indivisible TP8
+    const allKda63AttnJson = JSON.stringify(
+      applyGlmOverride({ layer_types: all45Kda, num_attention_heads: 63, num_key_value_heads: null }),
+    );
+    const allKda63Direct = evaluateDeployPlan({
+      model: JSON.parse(allKda63AttnJson) as Record<string, unknown>,
+      cardId: "a3-die64g",
+      tpSize: 8,
+      dpSize: 2,
+      enableEp: true,
+      weightPrecision: "w8a8_dynamic",
+      enforceEager: true,
+      gpuMemoryUtilization: 0.9,
+      maxModelLen: 8192,
+    });
+    expect(allKda63Direct.fourQuestions.q1Fit.verdict).toBe("blocked");
+    expect(
+      allKda63Direct.fourQuestions.q1Fit.blockers.some((b) => b.id === "calc-tp-q-heads-indivisible"),
+    ).toBe(true);
+    expect(allKda63Direct.fourQuestions.q4Recommendation.recommendedTp).not.toBe(8);
+    const allKda63Shared = serializeCustomModelForShare(allKda63AttnJson);
+    expect(allKda63Shared.ok).toBe(true);
+    if (allKda63Shared.ok) {
+      const allKda63ReopenedJson = parseCustomModelParam(
+        new URLSearchParams({ customModel: allKda63Shared.compact }),
+      )!;
+      const allKda63Reopened = evaluateDeployPlan({
+        model: JSON.parse(allKda63ReopenedJson) as Record<string, unknown>,
+        cardId: "a3-die64g",
+        tpSize: 8,
+        dpSize: 2,
+        enableEp: true,
+        weightPrecision: "w8a8_dynamic",
+        enforceEager: true,
+        gpuMemoryUtilization: 0.9,
+        maxModelLen: 8192,
+      });
+      expect(allKda63Reopened.fourQuestions.q1Fit.verdict).toBe("blocked");
+      expect(
+        allKda63Reopened.fourQuestions.q1Fit.blockers.some((b) => b.id === "calc-tp-q-heads-indivisible"),
+      ).toBe(true);
+      expect(allKda63Reopened.fourQuestions.q4Recommendation.recommendedTp).not.toBe(8);
+    }
+
+    // P1-8: DeepSeek-V4.1 with method:"ngram" and 5 tokens does NOT allocate the .mtp. draft SWA cache group (22,539 <= 23,511 usable)
+    const dsNgramAdmission = evaluateDeployPlan({
+      model: "deepseek-v4-1-flash",
+      cardId: "a3-die64g",
+      version: "v0.30.0",
+      weightPrecision: "w8a8_dynamic",
+      tpSize: 16,
+      dpSize: 2,
+      enableEp: true,
+      enforceEager: true,
+      gpuMemoryUtilization: 0.685,
+      maxModelLen: 262144,
+      maxNumBatchedTokens: 131072,
+      maxNumSeqs: 1,
+      numSpecTokens: 5,
+      speculativeConfig: { method: "ngram", num_speculative_tokens: 5 },
+      useV2ModelRunner: true,
+      allowLongMaxModelLen: true,
+    });
+    expect(dsNgramAdmission.fourQuestions.q2Capacity.usableBlocksPoint).toBe(23511);
+    expect(dsNgramAdmission.fourQuestions.q2Capacity.blocksPerMaxSeq).toBe(22539);
+    expect(dsNgramAdmission.fourQuestions.q2Capacity.oomStatus).toBe("tight_budget_oom_risk");
+    expect(dsNgramAdmission.fourQuestions.q2Capacity.feasible).toBe(true);
+    expect(dsNgramAdmission.fourQuestions.q1Fit.verdict).toBe("warn");
+    expect(
+      dsNgramAdmission.fourQuestions.q1Fit.blockers.some((b) => b.id === "calc-oom-stage6-single-seq"),
+    ).toBe(false);
+
+    // P1-9 & P2-2: GLM-5.3-Flash TP8 with 3 MTP tokens auto-aligns blockSize=640 and counts the 12th MTP slot -> 8,355,840 B/block (13,056 B/tok)
+    const glmMtpAuto = evaluateDeployPlan({
+      model: "glm-5-3-flash",
+      cardId: "a3-die64g",
+      tpSize: 8,
+      dpSize: 2,
+      enableEp: true,
+      weightPrecision: "w8a8_dynamic",
+      numSpecTokens: 3,
+      maxModelLen: 133120,
+    });
+    expect(glmMtpAuto.fourQuestions.q2Capacity.effectiveBlockSize).toBe(640);
+    expect(glmMtpAuto.fourQuestions.q2Capacity.kvBytesPerBlock).toBe(8_355_840);
+    expect(glmMtpAuto.fourQuestions.q2Capacity.perTokenPagedKvBytes).toBe(13_056);
+
+    const glmMtpExplicit640 = evaluateDeployPlan({
+      model: "glm-5-3-flash",
+      cardId: "a3-die64g",
+      tpSize: 8,
+      dpSize: 2,
+      enableEp: true,
+      weightPrecision: "w8a8_dynamic",
+      blockSize: 640,
+      userSpecifiedBlockSize: true,
+      numSpecTokens: 3,
+    });
+    expect(glmMtpExplicit640.fourQuestions.q2Capacity.kvBytesPerBlock).toBe(8_355_840);
+
+    // P2-1 & P2-4: Strict handoff preserves max-model-len=256 / max-num-batched-tokens=128 AND checkpoint path /srv/models/Qwen3-8B in rendered Calculator CLI
+    const pathAndWindowHref = buildHardwareDeployHrefFromCommand(
+      "vllm serve /srv/models/Qwen3-8B -tp 8 --max-model-len 256 --max-num-batched-tokens 128 --max-num-seqs 16",
+      { cardId: "a2-64g" },
+    );
+    const pathPayload = extractDeployPayload(pathAndWindowHref);
+    const calcReturnHref = buildCalculatorReturnToFromDeploy(pathPayload);
+    const calcReturnParams = new URLSearchParams(calcReturnHref.slice("/tools?".length));
+    expect(calcReturnParams.get("maxLen")).toBe("256");
+    expect(calcReturnParams.get("batchTokens")).toBe("128");
+    expect(calcReturnParams.get("modelName")).toBe("/srv/models/Qwen3-8B");
+    const renderedCalcHtml = renderToStaticMarkup(
+      createElement(DeployCalculatorView, { mode: "full", searchParams: calcReturnParams }),
+    );
+    expect(renderedCalcHtml).toContain("vllm serve /srv/models/Qwen3-8B -tp 8");
+    expect(renderedCalcHtml).toContain("--max-model-len 256");
+    expect(renderedCalcHtml).toContain("--max-num-batched-tokens 128");
+    expect(renderedCalcHtml).toContain("--max-num-seqs 16");
   });
 });

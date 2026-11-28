@@ -2664,7 +2664,7 @@ describe("Wave 7 Precision & Topology Regressions (A.1–A.5)", () => {
     expect(dsDsparkAdmission.fourQuestions.q2Capacity.blocksPerMaxSeq).toBe(24588);
     expect(dsDsparkAdmission.fourQuestions.q2Capacity.oomStatus).toBe("insufficient_for_single_max_len_seq");
 
-    // 11. Round-5 P1-3: GLM-5.3-Flash startup reconciliation does NOT double-count pooled KDA state (68 req / 68 usable, 0.43 GiB -> within-interval)
+    // 11. Round-5 P1-3: GLM-5.3-Flash startup reconciliation does NOT double-count pooled KDA state (68 req / 68 usable at auto 640-tok block, 0.54 GiB -> within-interval)
     const glmTightFit = evaluateDeployPlan({
       model: "glm-5-3-flash",
       cardId: "a3-die64g",
@@ -2674,18 +2674,19 @@ describe("Wave 7 Precision & Topology Regressions (A.1–A.5)", () => {
       dpSize: 2,
       enableEp: true,
       enforceEager: true,
-      gpuMemoryUtilization: 0.35756,
-      maxModelLen: 8192,
+      gpuMemoryUtilization: 0.35928,
+      maxModelLen: 40960,
       maxNumBatchedTokens: 512,
       maxNumSeqs: 1,
     });
+    expect(glmTightFit.fourQuestions.q2Capacity.effectiveBlockSize).toBe(640);
     expect(glmTightFit.fourQuestions.q2Capacity.blocksPerMaxSeq).toBe(68);
     expect(glmTightFit.fourQuestions.q2Capacity.usableBlocksPoint).toBe(68);
-    const glmRec43 = reconcileStartupLog(
+    const glmRec54 = reconcileStartupLog(
       glmTightFit,
-      parseAscendStartupLog("INFO [worker.py:661] Available KV cache memory: 0.43 GiB"),
+      parseAscendStartupLog("INFO [worker.py:661] Available KV cache memory: 0.54 GiB"),
     );
-    expect(glmRec43.byKey.availableKv.status).toBe("within-interval");
+    expect(glmRec54.byKey.availableKv.status).toBe("within-interval");
 
     // 12. Round-5 P1-4: GLM-Next with index_kpool=3 and block_size=128 (128 % 3 !== 0) is blocked by Q1 hard blocker
     const glmPreset = WAVE4_DEMO_PRESETS.find((p) => p.id === "glm-5-3-flash")!;
@@ -2782,7 +2783,7 @@ describe("Wave 7 Precision & Topology Regressions (A.1–A.5)", () => {
       maxNumBatchedTokens: 512,
       maxNumSeqs: 1,
     });
-    expect(glmDefaultKpoolPlan.fourQuestions.q2Capacity.kvBytesPerBlock).toBe(6602752);
+    expect(glmDefaultKpoolPlan.fourQuestions.q2Capacity.kvBytesPerBlock).toBe(8314880);
     expect(glmDefaultKpoolPlan.fourQuestions.q2Capacity.feasible).toBe(true);
     expect(glmDefaultKpoolPlan.fourQuestions.q4Recommendation.feasible).toBe(true);
 

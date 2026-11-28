@@ -58,6 +58,7 @@ export interface InferredModelHints {
   usesSfaSparse?: boolean | undefined;
   hasCompressRatios?: boolean | undefined;
   indexTopk?: number | undefined;
+  hasKda?: boolean | undefined;
   linearNumHeads?: number | undefined;
   isQwen35Dense?: boolean | undefined;
   modelType?: string | undefined;
@@ -1471,6 +1472,63 @@ function normalizeCudaGraphMode(val: unknown): CudaGraphMode | undefined {
   return undefined;
 }
 
+export function validateSpeculativeConfigSemantics(
+  specConfig: Readonly<Record<string, unknown>>,
+): string | null {
+  if (
+    Object.hasOwn(specConfig, "num_speculative_tokens") &&
+    specConfig.num_speculative_tokens !== undefined &&
+    specConfig.num_speculative_tokens !== null
+  ) {
+    const rawSt = specConfig.num_speculative_tokens;
+    if (typeof rawSt !== "number" || !Number.isSafeInteger(rawSt) || rawSt < 1) {
+      return `ValidationError: --speculative-config.num_speculative_tokens 必须为 >= 1 的正整数（收到 ${JSON.stringify(rawSt)}）。`;
+    }
+  }
+  if (
+    Object.hasOwn(specConfig, "method") &&
+    specConfig.method !== undefined &&
+    specConfig.method !== null &&
+    (typeof specConfig.method !== "string" || specConfig.method.trim().length === 0)
+  ) {
+    return `ValidationError: --speculative-config.method 必须为非空字符串（收到 ${JSON.stringify(specConfig.method)}）。`;
+  }
+  for (const key of ["prompt_lookup_min", "prompt_lookup_max"] as const) {
+    if (Object.hasOwn(specConfig, key) && specConfig[key] !== undefined && specConfig[key] !== null) {
+      const val = specConfig[key];
+      if (typeof val !== "number" || !Number.isSafeInteger(val) || val < 0) {
+        return `ValidationError: --speculative-config.${key} 必须为非负整数（收到 ${JSON.stringify(val)}）。`;
+      }
+    }
+  }
+  const methodLower = typeof specConfig.method === "string" ? specConfig.method.trim().toLowerCase() : "";
+  const modelLower = typeof specConfig.model === "string" ? specConfig.model.trim().toLowerCase() : "";
+  if (
+    methodLower === "ngram" ||
+    methodLower === "[ngram]" ||
+    methodLower === "ngram_gpu" ||
+    modelLower === "ngram" ||
+    modelLower === "[ngram]" ||
+    modelLower === "ngram_gpu"
+  ) {
+    const minVal =
+      typeof specConfig.prompt_lookup_min === "number" ? specConfig.prompt_lookup_min : undefined;
+    const maxVal =
+      typeof specConfig.prompt_lookup_max === "number" ? specConfig.prompt_lookup_max : undefined;
+    const effMin = minVal ?? maxVal ?? 5;
+    const effMax = maxVal ?? minVal ?? 5;
+    if (effMin > effMax) {
+      return `ValueError: --speculative-config 校验失败：prompt_lookup_min=${effMin} 必须 <= prompt_lookup_max=${effMax}（vllm/config/speculative.py#L1197-L1201）。`;
+    }
+  } else if (
+    methodLower === "custom_class" &&
+    (typeof specConfig.model !== "string" || specConfig.model.trim().length === 0)
+  ) {
+    return "ValueError: --speculative-config method='custom_class' 要求同时提供非空 model 模块路径。";
+  }
+  return null;
+}
+
 function normalizeKvRole(val: unknown): KvRole | undefined {
   if (typeof val !== "string") return undefined;
   const lower = val.trim().toLowerCase();
@@ -1630,6 +1688,7 @@ export function inferModelHints(modelPath: string | null): InferredModelHints {
     hints.indexTopk = 2048;
     hints.numExperts = 288;
     hints.modelType = "glm5_next";
+    hints.hasKda = true;
     hints.linearNumHeads = 64;
     hints.defaultModelDtype = "bfloat16";
   } else if (/glm[-_.]?5/.test(s)) {
@@ -3686,6 +3745,7 @@ export function parseVllmServeCommand(
   if (inferredHints.hasCompressRatios !== undefined)
     couplingInput.hasCompressRatios = inferredHints.hasCompressRatios;
   if (inferredHints.indexTopk !== undefined) couplingInput.indexTopk = inferredHints.indexTopk;
+  if (inferredHints.hasKda !== undefined) couplingInput.hasKda = inferredHints.hasKda;
   if (inferredHints.linearNumHeads !== undefined) couplingInput.linearNumHeads = inferredHints.linearNumHeads;
   if (inferredHints.isQwen35Dense !== undefined) couplingInput.isQwen35Dense = inferredHints.isQwen35Dense;
   if (inferredHints.modelType !== undefined) couplingInput.modelType = inferredHints.modelType;
@@ -4725,8 +4785,19 @@ export function parseVllmServeCommand(
     }
   }
 
-  // Extract --speculative-config fields
+  // Extract --speculative-config fields & validate SpeculativeConfig range invariants
   if (speculativeConfig) {
+    const specValidationErr = validateSpeculativeConfigSemantics(speculativeConfig);
+    if (specValidationErr) {
+      diagnostics.push({
+        code: "parse-invalid-range",
+        severity: "error",
+        flag: "--speculative-config",
+        message: specValidationErr,
+        remediation:
+          "请检查 --speculative-config 的 num_speculative_tokens（正整数）以及 n-gram 的 prompt_lookup_min <= prompt_lookup_max 约束。",
+      });
+    }
     const specTokens = parseNumberLike(speculativeConfig.num_speculative_tokens);
     if (specTokens !== undefined) couplingInput.numSpecTokens = specTokens;
     if (typeof speculativeConfig.method === "string") {

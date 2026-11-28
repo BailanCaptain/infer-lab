@@ -110,6 +110,7 @@ export interface CouplingCheckInput {
   dynamicEplb?: boolean;
   numRedundantExperts?: number;
   linearNumHeads?: number;
+  hasKda?: boolean;
   mixPlacement?: boolean;
   multistreamOverlapSharedExpert?: boolean;
   mc2CommAlg?: string;

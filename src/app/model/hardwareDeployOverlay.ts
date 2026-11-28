@@ -8,6 +8,7 @@ import {
   GIB,
   type KvCacheDtype,
   type KvOomStatus,
+  sanitizeCliModelName,
   sanitizeSpeculativeConfigRecord,
   WAVE4_DEMO_PRESETS,
   type WeightPrecision,
@@ -213,6 +214,7 @@ const ALLOWED_CUDAGRAPH_MODES = new Set<CudaGraphMode>([
 
 export interface HardwareDeployCalculatorRoundTrip {
   readonly subMode?: "static" | "reconcile" | undefined;
+  readonly cliModelName?: string | undefined;
   readonly weightPrecision?: WeightPrecision | undefined;
   readonly activationDtype?: "bfloat16" | "float16" | undefined;
   readonly kvCacheDtype?: KvCacheDtype | undefined;
@@ -318,8 +320,13 @@ export function encodeHardwareDeployOverlay(payload: HardwareDeployOverlayPayloa
   };
   if (c) {
     if (c.subMode === "reconcile") wire.sm = "reconcile";
+    if (c.cliModelName) {
+      const safeMn = sanitizeCliModelName(c.cliModelName);
+      if (safeMn) wire.mn = safeMn;
+    }
     if (c.weightPrecision) wire.pr = c.weightPrecision;
     if (c.activationDtype === "float16") wire.dt = "fp16";
+    else if (c.activationDtype === "bfloat16") wire.dt = "bf16";
     if (c.kvCacheDtype && c.kvCacheDtype !== "auto") wire.kd = c.kvCacheDtype;
     if (c.weightNzMode !== undefined && c.weightNzMode !== 1) wire.nz = c.weightNzMode;
     if (c.dpLocal !== undefined) wire.dl = c.dpLocal;
@@ -474,6 +481,11 @@ export function parseHardwareDeployOverlay(
   if (obj.sm !== undefined) {
     if (obj.sm !== "static" && obj.sm !== "reconcile") return null;
     calc.subMode = obj.sm;
+  }
+  if (obj.mn !== undefined) {
+    const safeMn = sanitizeCliModelName(obj.mn);
+    if (!safeMn) return null;
+    calc.cliModelName = safeMn;
   }
   if (obj.pr !== undefined) {
     if (typeof obj.pr !== "string" || !ALLOWED_PRECISIONS.has(obj.pr as WeightPrecision)) return null;
@@ -800,13 +812,22 @@ export function buildCalculatorReturnToFromDeploy(
   if (c?.subMode === "reconcile") next.set("panel", "reconcile");
   if (PRESET_MODEL_KEYS.has(payload.modelKey)) {
     next.set("preset", payload.modelKey);
+    if (c?.cliModelName) {
+      const safeMn = sanitizeCliModelName(c.cliModelName);
+      if (safeMn) next.set("modelName", safeMn);
+    }
   } else {
     const safeCustom = sanitizeCompactCustomModelParam(preserveParams?.get("customModel"));
     if (safeCustom) next.set("customModel", safeCustom);
+    if (c?.cliModelName) {
+      const safeMn = sanitizeCliModelName(c.cliModelName);
+      if (safeMn) next.set("modelName", safeMn);
+    }
   }
   next.set("card", payload.cardId);
   if (c?.weightPrecision) next.set("precision", c.weightPrecision);
   if (c?.activationDtype === "float16") next.set("actDtype", "fp16");
+  else if (c?.activationDtype === "bfloat16") next.set("actDtype", "bf16");
   if (c?.kvCacheDtype) next.set("kv", c.kvCacheDtype);
   if (c?.weightNzMode !== undefined) next.set("nz", String(c.weightNzMode));
   if (c?.blockSize !== undefined) next.set("bs", String(c.blockSize));
@@ -1827,7 +1848,9 @@ export function matchDeployPresetModelKey(
   ) {
     return "deepseek-v3-mla";
   }
-  if (/(?:^|[^a-z0-9])glm[-_.\s]?5(?:\.\d+)?(?:[-_.\s]?flash)?(?![0-9a-z])/.test(s)) {
+  if (
+    /(?:^|[^a-z0-9])(?:glm[-_.\s]?5[-_.]3(?:[-_.\s]?flash)?|glm5[-_]?next(?:[-_]text)?)(?![0-9a-z])/.test(s)
+  ) {
     return "glm-5-3-flash";
   }
   return null;
@@ -2019,14 +2042,23 @@ export function buildHardwareDeployHrefFromCommand(
   if (parsed.speculativeConfig !== null && !cleanSpecConfig && !options?.allowBlocked) {
     return null;
   }
+  const rawDtypeLower = parsed.rawDtype?.toLowerCase();
+  const explicitActivationDtype: "float16" | "bfloat16" | undefined =
+    ci.modelDtype === "float16"
+      ? "float16"
+      : rawDtypeLower === "bfloat16" || rawDtypeLower === "bf16"
+        ? "bfloat16"
+        : undefined;
+  const safeCliModelName = sanitizeCliModelName(parsed.model);
 
   try {
     const plan = evaluateDeployPlan({
       model: modelForCalc,
+      ...(safeCliModelName ? { cliModelName: safeCliModelName } : {}),
       cardId,
       version,
       weightPrecision,
-      ...(ci.modelDtype === "float16" ? { activationDtype: "float16" as const } : {}),
+      ...(explicitActivationDtype ? { activationDtype: explicitActivationDtype } : {}),
       kvCacheDtype,
       weightNzMode,
       tpSize: tp,
@@ -2124,8 +2156,9 @@ export function buildHardwareDeployHrefFromCommand(
       ...(hasQ1Blockers ? { q1Blocked: true } : {}),
       ...(validVisibleDevices ? { visibleDevices: validVisibleDevices } : {}),
       calc: {
+        ...(safeCliModelName ? { cliModelName: safeCliModelName } : {}),
         weightPrecision,
-        ...(ci.modelDtype === "float16" ? { activationDtype: "float16" as const } : {}),
+        ...(explicitActivationDtype ? { activationDtype: explicitActivationDtype } : {}),
         kvCacheDtype,
         weightNzMode,
         ...(parsed.dataParallelSizeLocal !== undefined ? { dpLocal: parsed.dataParallelSizeLocal } : {}),

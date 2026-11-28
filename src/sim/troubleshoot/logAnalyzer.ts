@@ -312,21 +312,27 @@ interface LogRunIdentifiers {
 }
 
 const LOG_RUN_ID_FIELD_RE =
-  /(?:^|[^A-Za-z0-9_-])["']?(?:run_id|runId)["']?\s*[:=]\s*(?:"([^"\r\n]+)"|'([^'\r\n]+)'|(\[REDACTED\](?:-[A-Za-z0-9_.:-]+)?|[^\s"',;}\]\r\n]+))/i;
+  /(?:^|[^A-Za-z0-9_-])["']?(?:run_id|runId)["']?\s*[:=]\s*(?:"([^"\r\n]+)"|'([^'\r\n]+)'|(\[REDACTED\](?:-[A-Za-z0-9_.:-]+)?|[^\s"',;}\])\r\n]+))/i;
 const LOG_ENGINE_ID_FIELD_RE =
-  /(?:^|[^A-Za-z0-9_-])["']?engine_id["']?\s*[:=]\s*(?:"([^"\r\n]+)"|'([^'\r\n]+)'|(\[REDACTED\](?:-[A-Za-z0-9_.:-]+)?|[^\s"',;}\]\r\n]+))/i;
+  /(?:^|[^A-Za-z0-9_-])["']?engine_id["']?\s*[:=]\s*(?:"([^"\r\n]+)"|'([^'\r\n]+)'|(\[REDACTED\](?:-[A-Za-z0-9_.:-]+)?|[^\s"',;}\])\r\n]+))/i;
 const LOG_SESSION_ID_FIELD_RE =
-  /(?:^|[^A-Za-z0-9_-])["']?session_id["']?\s*[:=]\s*(?:"([^"\r\n]+)"|'([^'\r\n]+)'|(\[REDACTED\](?:-[A-Za-z0-9_.:-]+)?|[^\s"',;}\]\r\n]+))/i;
+  /(?:^|[^A-Za-z0-9_-])["']?session_id["']?\s*[:=]\s*(?:"([^"\r\n]+)"|'([^'\r\n]+)'|(\[REDACTED\](?:-[A-Za-z0-9_.:-]+)?|[^\s"',;}\])\r\n]+))/i;
 
 const RESTART_DISABLED_GUARD_RE =
-  /\b(?:automatic|auto)[-\s_]+restart\s+(?:is\s+)?(?:disabled|off|false|not\s+enabled)\b|\brestart\s+(?:is\s+)?(?:disabled|off|false|not\s+enabled)\b/i;
+  /\b(?:(?:automatic|auto)[-\s_]+restart\s+(?:is\s+)?(?:disabled|off|false|not\s+enabled)|restart(?:ing)?\s+(?:is\s+)?(?:disabled|off|false|not\s+enabled)|disable[sd]?[-\s_]+restart|without[-\s_]+restart)\b/i;
 
 const EXPLICIT_RESTART_BANNER_RE =
-  /\b(?:(?:server|engine|worker|process|service)\s+restarted|restarting\s+(?:vllm|engine|worker|server|process|service|from)|reboot(?:ing)?|re-?exec(?:ing|uted)?|engine\s+starting|starting\s+(?:vllm|engine|api\s*server|worker)|initializing\s+(?:engine|vllm)|api\s*server\s+starting|uvicorn\s+running|new\s+process\s+(?:started|spawned)|launching\s+worker|export\s+ASCEND_RT_VISIBLE_DEVICES)\b|(?:进程|引擎|服务)已?重启/i;
+  /\b(?:(?:server|engine|worker|process|service|instance|api\s*server)\s+restart(?:ed|ing)|restart(?:ed|ing)\s+(?:vllm|engine|worker|server|process|service|instance|api\s*server|from)|reboot(?:ing|ed)?|re-?exec(?:ing|uted)?|(?:engine|vllm|api\s*server|worker|uvicorn|server)\s+(?:starting|initializing|running)|(?:starting|initializing|launching)\s+(?:vllm|engine|api\s*server|worker|new\s+process)|new\s+process\s+(?:started|spawned)|export\s+ASCEND_RT_VISIBLE_DEVICES)\b|(?:进程|引擎|服务)已?重启/i;
 
 function isExplicitRestartBannerLine(rawLine: string): boolean {
-  if (RESTART_DISABLED_GUARD_RE.test(rawLine)) return false;
-  return EXPLICIT_RESTART_BANNER_RE.test(rawLine);
+  const cleaned = rawLine
+    .replace(
+      /\b(?:run_id|runId|engine_id|session_id)\s*[:=]\s*(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s,;}\])\r\n]+)/gi,
+      " ",
+    )
+    .trim();
+  if (RESTART_DISABLED_GUARD_RE.test(cleaned)) return false;
+  return EXPLICIT_RESTART_BANNER_RE.test(cleaned);
 }
 
 function normalizeExtractedRunIdValue(m: RegExpExecArray | null): string | null {
@@ -1130,18 +1136,47 @@ function annotateLineVisibleDevices(lines: ParsedLogLine[]): void {
       const exactRunPreceding = targetHasExplicitRunId
         ? rawPreceding.filter((d) => hasMatchingExplicitRunIdentifier(getLineRunIdentifiers(d), targetIds))
         : [];
-      const preceding =
-        exactRunPreceding.length === 0
-          ? rawPreceding
-          : (() => {
-              const exactRunPids = new Set(
-                exactRunPreceding.map((d) => d.pid).filter((p): p is number => p !== null),
-              );
-              return rawPreceding.filter((d) => {
-                if (hasMatchingExplicitRunIdentifier(getLineRunIdentifiers(d), targetIds)) return true;
-                return d.pid !== null && (d.pid === target.pid || exactRunPids.has(d.pid));
-              });
-            })();
+      let preceding = rawPreceding;
+      if (exactRunPreceding.length > 0) {
+        const exactRunPids = new Set(
+          exactRunPreceding.map((d) => d.pid).filter((p): p is number => p !== null),
+        );
+        const declChronoOrder = (a: VisibleDevicesDeclaration, b: VisibleDevicesDeclaration): number => {
+          if (haveComparableDeclTimestamps(a, b) && a.timestampMs !== b.timestampMs) {
+            return a.timestampMs! - b.timestampMs!;
+          }
+          return a.lineIdx - b.lineIdx;
+        };
+        const lastExactRun = exactRunPreceding.reduce((best, cur) =>
+          declChronoOrder(cur, best) > 0 ? cur : best,
+        );
+        preceding = rawPreceding.filter((d) => {
+          const dIds = getLineRunIdentifiers(d);
+          if (hasMatchingExplicitRunIdentifier(dIds, targetIds)) return true;
+          if (d.pid !== null) {
+            let latestPidOwner: VisibleDevicesDeclaration | null = null;
+            for (const cand of hostCompatible) {
+              if (cand.pid !== d.pid) continue;
+              const cIds = getLineRunIdentifiers(cand);
+              if (cIds.runId === null && cIds.engineId === null && cIds.sessionId === null) continue;
+              if (declChronoOrder(cand, d) >= 0) continue;
+              if (!latestPidOwner || declChronoOrder(cand, latestPidOwner) > 0) {
+                latestPidOwner = cand;
+              }
+            }
+            if (
+              latestPidOwner &&
+              hasConflictingRunIdentifiers(getLineRunIdentifiers(latestPidOwner), targetIds)
+            ) {
+              return false;
+            }
+            return d.pid === target.pid || exactRunPids.has(d.pid);
+          }
+          return (
+            isExplicitRestartBannerLine(lines[d.lineIdx]!.rawLine) && declChronoOrder(d, lastExactRun) > 0
+          );
+        });
+      }
       if (preceding.length > 0) {
         let latest = preceding[preceding.length - 1]!;
         const comparableInPreceding = preceding.filter((d) => haveComparableDeclTimestamps(d, target));
@@ -1243,7 +1278,6 @@ function annotateLineVisibleDevices(lines: ParsedLogLine[]): void {
     const baseEpoch = baseEpochByIdx[idx] ?? 0;
     const hostKey = (ln.hostTag ?? "").toLowerCase();
     const ids = getLineRunIdentifiers(ln);
-    const lnHasExplicitRun = ids.runId !== null || ids.engineId !== null || ids.sessionId !== null;
     const isBumpCompatible = (ev: {
       hostKey: string;
       ids: LogRunIdentifiers;
@@ -1253,19 +1287,16 @@ function annotateLineVisibleDevices(lines: ParsedLogLine[]): void {
       if (ev.baseEpoch !== baseEpoch) return false;
       if (hostKey !== "" && ev.hostKey !== "" && hostKey !== ev.hostKey) return false;
       if (hasConflictingRunIdentifiers(ev.ids, ids)) return false;
-      const evHasExplicitRun = ev.ids.runId !== null || ev.ids.engineId !== null || ev.ids.sessionId !== null;
       if (
-        (lnHasExplicitRun || evHasExplicitRun) &&
-        !hasMatchingExplicitRunIdentifier(ev.ids, ids) &&
-        ln.pid !== null &&
         ev.pid !== null &&
-        ln.pid !== ev.pid
+        ln.pid !== null &&
+        ev.pid !== ln.pid &&
+        !hasMatchingExplicitRunIdentifier(ev.ids, ids)
       ) {
         return false;
       }
       return true;
     };
-    bumpOffsetByIdx[idx] = restartBumpEvents.filter(isBumpCompatible).length;
     if (signalLineIdxSet.has(idx)) {
       faultBaseEpochs.push({ hostKey, ids, pid: ln.pid, baseEpoch });
     } else if (
@@ -1275,6 +1306,7 @@ function annotateLineVisibleDevices(lines: ParsedLogLine[]): void {
     ) {
       restartBumpEvents.push({ hostKey, ids, pid: ln.pid, baseEpoch });
     }
+    bumpOffsetByIdx[idx] = restartBumpEvents.filter(isBumpCompatible).length;
   }
   const hasEpochDeclsOrRestarts = rawDecls.length > 0 || restartBumpEvents.length > 0;
   if (hasEpochDeclsOrRestarts) {
@@ -1391,8 +1423,8 @@ function buildFaultTimelineEvents(
       winnerEvent = evt;
     }
 
-    // Compress repeated lines per (rank, kind) BEFORE applying the 16-event cap so early timeout spam never evicts a later root-cause
-    const roleKey = `${sig.rankSource === "worker-dp-pp" ? `coord-${sig.lineNumber}` : (sig.rank ?? `line-${sig.lineNumber}`)}:${kind}`;
+    // Compress repeated lines per (rank, kind, slotMappable) BEFORE applying the 16-event cap so early timeout spam or foreign-run faults never evict a later genuine rank fault
+    const roleKey = `${sig.rankSource === "worker-dp-pp" ? `coord-${sig.lineNumber}` : (sig.rank ?? `line-${sig.lineNumber}`)}:${kind}:${evt.slotMappable ? "mappable" : "foreign"}`;
     if (seenRankRole.has(roleKey) && !isWinnerLine) continue;
     seenRankRole.add(roleKey);
     compressed.push(evt);
@@ -1691,11 +1723,15 @@ function isContiguousStackFrameForOom(
   const idxSpan = Math.abs(candIdx - oomIdx);
   const lineSpan = Math.abs(candidate.lineNumber - oomLine.lineNumber);
   if (lineSpan !== idxSpan) return false;
+  const oomIds = getLineRunIdentifiers(oomLine);
+  const candIds = getLineRunIdentifiers(candidate);
+  const sharesExplicitRun = hasMatchingExplicitRunIdentifier(oomIds, candIds);
   const lo = Math.min(oomIdx, candIdx);
   const hi = Math.max(oomIdx, candIdx);
   for (let k = lo + 1; k < hi; k += 1) {
     const mid = lines[k]!;
-    if (hasConflictingRunIdentifiers(getLineRunIdentifiers(mid), getLineRunIdentifiers(oomLine))) {
+    if (hasConflictingRunIdentifiers(getLineRunIdentifiers(mid), oomIds)) {
+      if (sharesExplicitRun) continue;
       return false;
     }
     if (mid.pid !== null && oomLine.pid !== null && mid.pid !== oomLine.pid) return false;

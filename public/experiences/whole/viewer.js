@@ -736,7 +736,7 @@ const DEPLOY_ALLOWED_KV_DTYPES=new Set(['auto','int8','mxfp8']);
 const DEPLOY_ALLOWED_CUDAGRAPH=new Set(['NONE','PIECEWISE','FULL_DECODE_ONLY','FULL','FULL_AND_PIECEWISE']);
 function parseDeployParam(raw){
  const trimmed=typeof raw==='string'?raw.trim():'';
- if(!trimmed||trimmed.length>1024||!/^[A-Za-z0-9_-]+$/.test(trimmed)||trimmed.length%4===1)return null;
+ if(!trimmed||trimmed.length>4096||!/^[A-Za-z0-9_-]+$/.test(trimmed)||trimmed.length%4===1)return null;
  try{
   const pad=(4-(trimmed.length%4))%4;
   const bin=atob(trimmed.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat(pad));

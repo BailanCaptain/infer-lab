@@ -2522,5 +2522,102 @@ describe("GPT-6.2-Astra Cross-Workbench Audit Regressions (P1 & P2)", () => {
     expect(reservedMarkerAsk?.rawInput).toContain("[REDACTED]-id1");
     expect(reservedMarkerAsk?.rawInput).toContain("[REDACTED]-id2");
     expect(runDeterministicToolEvidence(reservedMarkerAsk!).keyMetrics.cascadeRankCount).toBe(0);
+
+    // R19-P1-2 & R19-P1-3: CI_JOB_TOKENS_PROD & DB_PASSWORD=abc]def redacted completely in Ask + MCP; (session_id=s1) intact
+    const askLeakCheck = buildTroubleshootChatAnalysis(
+      [
+        "2026-04-12 10:00:00 CI_JOB_TOKENS_PROD=ci-leak-999 DB_PASSWORD=abc]def_pw (session_id=s1-sec) [Rank 0] RuntimeError: NPU out of memory",
+        "2026-04-12 10:00:01 session_id=s1-sec [Rank 1] HCCL Error: EI0006 Notify wait execute timeout",
+      ].join("\n"),
+    );
+    expect(askLeakCheck).toBeDefined();
+    for (const secret of ["ci-leak-999", "abc]def_pw", "def_pw", "s1-sec"]) {
+      expect(askLeakCheck!.rawInput).not.toContain(secret);
+    }
+    expect(askLeakCheck!.rawInput).toContain("(session_id=[REDACTED]-id1)");
+    expect(runDeterministicToolEvidence(askLeakCheck!).keyMetrics.cascadeRankCount).toBe(1);
+
+    // R19-P1-4: Merged >2048B speculativeConfig (2025B raw -> 2052B merged) is blocked upfront instead of returning pass with dropped CLI/URL
+    const overLimitCfg = {
+      method: "eagle3",
+      model: "/mnt/checkpoints/production/drafts/experiment-set-1/Qwen3-8B-Eagle3",
+      num_speculative_tokens_per_batch_size: sched64,
+      draft_load_config: {
+        ignore_patterns: Array.from(
+          { length: 26 },
+          (_, i) => `checkpoint_shard_partition_weights_${String(i).padStart(4, "0")}*.bin`,
+        ),
+      },
+    };
+    expect(JSON.stringify(overLimitCfg).length).toBeGreaterThan(2020);
+    expect(JSON.stringify(overLimitCfg).length).toBeLessThanOrEqual(2048);
+    const overLimitPlan = evaluateDeployPlan({
+      model: "qwen3-8b",
+      cardId: "a2-64g",
+      version: "v0.30.0",
+      tpSize: 2,
+      useV2ModelRunner: false,
+      numSpecTokens: 2,
+      speculativeConfig: overLimitCfg,
+    });
+    expect(overLimitPlan.fourQuestions.q1Fit.verdict).toBe("blocked");
+    expect(buildCurrentPlanCliHint(overLimitPlan)).toContain('"method":"eagle3"');
+
+    // R19-P1-7: 82KB log keeps middle INFO engine starting boundary in Ask excerpt so cascadeRankCount stays 0
+    const noisePad = Array.from(
+      { length: 900 },
+      (_, idx) => `2026-04-12 10:00:00 INFO step=${idx} normal healthy worker heartbeat ${"x".repeat(36)}`,
+    ).join("\n");
+    const longRestartAsk = buildTroubleshootChatAnalysis(
+      [
+        "2026-04-12 09:59:59 pid=100 run_id=run-a [Rank 0] INFO warmup start",
+        noisePad,
+        "2026-04-12 10:00:01 pid=100 run_id=run-a [Rank 0] RuntimeError: NPU out of memory",
+        noisePad.slice(0, 10000),
+        "2026-04-12 10:00:02 pid=100 run_id=run-a INFO engine starting",
+        noisePad,
+        "2026-04-12 10:00:03 pid=100 run_id=run-a [Rank 1] HCCL Error: EI0006 Notify wait execute timeout",
+      ].join("\n"),
+    );
+    expect(longRestartAsk).toBeDefined();
+    expect(longRestartAsk!.rawInput).toContain("INFO engine starting");
+    expect(runDeterministicToolEvidence(longRestartAsk!).keyMetrics.cascadeRankCount).toBe(0);
+
+    // R19-P2-4: Foreign Rank-1 OOM before genuine Rank-1 OOM still paints slot 3 as root-cause
+    const slot3Report = analyzeTroubleshootInput(
+      [
+        "2026-04-12 10:00:00 run_id=a ASCEND_RT_VISIBLE_DEVICES=2,3 [Rank 0] RuntimeError: NPU out of memory",
+        "2026-04-12 10:00:01 run_id=b ASCEND_RT_VISIBLE_DEVICES=2,3 [Rank 1] RuntimeError: NPU out of memory",
+        "2026-04-12 10:00:02 run_id=a ASCEND_RT_VISIBLE_DEVICES=2,3 [Rank 1] RuntimeError: NPU out of memory",
+      ].join("\n"),
+    );
+    const slot3Frame = deriveHardwareFaultFrame(slot3Report, "a2-64g", 99);
+    expect(slot3Frame.rankUnits.find((u) => u.rank === 3)?.state).toBe("root-cause");
+
+    // R19-P1-1: Shipped viewer.js parseDeployParam decodes >1024-char strict3d64 param instead of returning null
+    const viewerSrc = readFileSync("public/experiences/whole/viewer.js", "utf8");
+    const specsStart = viewerSrc.indexOf("const DEPLOY_CARDS={");
+    const parseEnd = viewerSrc.indexOf("const entry=new URLSearchParams(");
+    expect(specsStart).toBeGreaterThan(0);
+    expect(parseEnd).toBeGreaterThan(specsStart);
+    const makeViewerEnv = new Function(
+      "customModelJson",
+      `
+      const location = { search: customModelJson ? ('?customModel=' + encodeURIComponent(customModelJson)) : '' };
+      const window = { parent: null };
+      ${viewerSrc.slice(specsStart, parseEnd)}
+      return { parseDeployParam, computeDeployRankShard };
+    `,
+    ) as (customModelJson: string | null) => {
+      parseDeployParam: (raw: string) => Record<string, unknown> | null;
+      computeDeployRankShard: (plan: Record<string, unknown>, rankIdx: number) => Record<string, unknown>;
+    };
+    const deployParam64 = new URLSearchParams(strict3d64!.split("?")[1] ?? "").get("deploy") ?? "";
+    expect(deployParam64.length).toBeGreaterThan(1024);
+    expect(deployParam64.length).toBeLessThanOrEqual(4096);
+    const viewer64 = makeViewerEnv(null);
+    const parsedViewer64 = viewer64.parseDeployParam(deployParam64);
+    expect(parsedViewer64).not.toBeNull();
+    expect(viewer64.computeDeployRankShard(parsedViewer64!, 0)).toBeDefined();
   });
 });

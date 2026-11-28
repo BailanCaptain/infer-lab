@@ -3137,11 +3137,15 @@ function collectQ1Findings(params: {
   }
   const specCfgToValidate = speculativeConfig ?? rawSpeculativeConfig;
   if (specCfgToValidate !== undefined) {
-    const specConfigErr = validateSpeculativeConfigSemantics(specCfgToValidate, {
-      targetTpSize: tpSize,
-      version,
-      draftVocabSize: spec.vocab,
-    });
+    const serializedSpecBytes = JSON.stringify(specCfgToValidate).length;
+    const specConfigErr =
+      serializedSpecBytes > 2048
+        ? `ValueError: --speculative-config 合并后的 JSON 长度 ${serializedSpecBytes} 字节超出上限 2048 字节，无法无损透传至 CLI 与分享链接。`
+        : validateSpeculativeConfigSemantics(specCfgToValidate, {
+            targetTpSize: tpSize,
+            version,
+            draftVocabSize: spec.vocab,
+          });
     if (specConfigErr) {
       blockers.push({
         id: "calc-invalid-speculative-config",
@@ -4233,7 +4237,7 @@ function buildServeCliCommand(params: {
             : "";
   const specFlag = (() => {
     if (repairForRecommendation) return "";
-    const cleanSc = sanitizeSpeculativeConfigRecord(speculativeConfig, { maxJsonChars: 2048 });
+    const cleanSc = sanitizeSpeculativeConfigRecord(speculativeConfig, { maxJsonChars: 4096 });
     if (cleanSc) {
       const scEffMethod = inferEffectiveSpeculativeMethod(cleanSc);
       const hasExplicitSt = Object.hasOwn(cleanSc, "num_speculative_tokens");

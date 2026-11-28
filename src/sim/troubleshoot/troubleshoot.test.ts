@@ -1003,5 +1003,99 @@ describe("Panel B — Perfetto-lite Schematic Relative-Timeline Sandbox", () => 
     const oomStageFinding = crossRunStackStage.findings.find((f) => f.ruleId === "oom-stage-split");
     expect(oomStageFinding).toBeDefined();
     expect(oomStageFinding?.title).toContain("冷启动权重加载");
+
+    // R19-P1-5: 'INFO engine restarting' splits epoch while 'run_id=nightly-reboot' does NOT
+    const engineRestartingReport = analyzeTroubleshootInput(
+      [
+        "2026-04-12 10:00:00 pid=100 run_id=run-a [Rank 0] RuntimeError: NPU out of memory",
+        "2026-04-12 10:00:01 pid=100 run_id=run-a INFO engine restarting",
+        "2026-04-12 10:00:02 pid=100 run_id=run-a [Rank 1] HCCL Error: EI0006 Notify wait execute timeout",
+      ].join("\n"),
+    );
+    expect(engineRestartingReport.firstFaultVerdict.cascadeRanks).toEqual([]);
+
+    const metadataRebootReport = analyzeTroubleshootInput(
+      [
+        "2026-04-12 10:00:00 pid=100 run_id=nightly-reboot ASCEND_RT_VISIBLE_DEVICES=2,3 [Rank 0] RuntimeError: NPU out of memory",
+        "2026-04-12 10:00:01 pid=100 run_id=nightly-reboot ASCEND_RT_VISIBLE_DEVICES=2,3 INFO writing diagnostics",
+        "2026-04-12 10:00:02 pid=100 run_id=nightly-reboot ASCEND_RT_VISIBLE_DEVICES=2,3 [Rank 1] HCCL Error: EI0006 Notify wait execute timeout",
+      ].join("\n"),
+    );
+    expect(metadataRebootReport.firstFaultVerdict.cascadeCausalState).toBe("confirmed-after");
+    expect(metadataRebootReport.firstFaultVerdict.cascadeRanks).toEqual([1]);
+
+    // R19-P1-6: Reassigned pid=100 -> run_id=b does NOT taint run_id=a, while PID-less restart IS honored
+    const pidReassigned = analyzeTroubleshootInput(
+      [
+        "2026-04-12 10:00:00 pid=100 run_id=a ASCEND_RT_VISIBLE_DEVICES=2,3",
+        "2026-04-12 10:01:00 pid=100 run_id=b ASCEND_RT_VISIBLE_DEVICES=6,7",
+        "2026-04-12 10:02:00 pid=100 ASCEND_RT_VISIBLE_DEVICES=6,7",
+        "2026-04-12 10:03:00 run_id=a [Rank 0] RuntimeError: NPU out of memory",
+      ].join("\n"),
+    );
+    expect(pidReassigned.visibleDevices).toEqual([2, 3]);
+
+    const pidlessRestart = analyzeTroubleshootInput(
+      [
+        "2026-04-12 10:00:00 run_id=a ASCEND_RT_VISIBLE_DEVICES=2,3 [Rank 0] RuntimeError: NPU out of memory",
+        "2026-04-12 10:01:00 INFO engine starting ASCEND_RT_VISIBLE_DEVICES=6,7",
+        "2026-04-12 10:02:00 run_id=a [Rank 1] HCCL Error: EI0006 Notify wait execute timeout",
+      ].join("\n"),
+    );
+    expect(pidlessRestart.firstFaultVerdict.cascadeRanks).toEqual([]);
+
+    // R19-P2-1: Unrelated pid=200 restart without run_id must NOT suppress pid=100 live cascade
+    const diffPidNoRunRestart = analyzeTroubleshootInput(
+      [
+        "2026-04-12 10:00:00 pid=100 [Rank 0] RuntimeError: NPU out of memory",
+        "2026-04-12 10:00:01 pid=200 INFO engine starting",
+        "2026-04-12 10:00:02 pid=100 [Rank 1] HCCL Error: EI0006 Notify wait execute timeout",
+      ].join("\n"),
+    );
+    expect(diffPidNoRunRestart.firstFaultVerdict.cascadeRanks).toEqual([1]);
+
+    // R19-P2-2: Parenthesized (run_id=a) matches run_id=a
+    const parenRunId = analyzeTroubleshootInput(
+      [
+        "2026-04-12 10:00:00 (run_id=a) [Rank 0] RuntimeError: NPU out of memory",
+        "2026-04-12 10:00:01 run_id=a [Rank 1] HCCL Error: EI0006 Notify wait execute timeout",
+      ].join("\n"),
+    );
+    expect(parenRunId.firstFaultVerdict.cascadeRanks).toEqual([1]);
+
+    // R19-P2-3: Ranked restart banner itself moves to post-restart epoch, keeping primaryEpochRanks=[0]
+    const rankedRestartBanner = analyzeTroubleshootInput(
+      [
+        "2026-04-12 10:00:00 ASCEND_RT_VISIBLE_DEVICES=2,3 [Rank 0] RuntimeError: NPU out of memory",
+        "2026-04-12 10:00:01 [Rank 2] INFO engine starting",
+        "2026-04-12 10:00:02 [Rank 1] HCCL Error: EI0006 Notify wait execute timeout",
+      ].join("\n"),
+    );
+    expect(rankedRestartBanner.primaryEpochRanks).toEqual([0]);
+
+    // R19-P2-4 & R19-P2-5: Foreign Rank-1 OOM does not evict genuine Rank-1 OOM; foreign INFO does not break matching run_id frame
+    const genuineAfterForeign = analyzeTroubleshootInput(
+      [
+        "2026-04-12 10:00:00 run_id=a ASCEND_RT_VISIBLE_DEVICES=2,3 [Rank 0] RuntimeError: NPU out of memory",
+        "2026-04-12 10:00:01 run_id=b ASCEND_RT_VISIBLE_DEVICES=2,3 [Rank 1] RuntimeError: NPU out of memory",
+        "2026-04-12 10:00:02 run_id=a ASCEND_RT_VISIBLE_DEVICES=2,3 [Rank 1] RuntimeError: NPU out of memory",
+      ].join("\n"),
+    );
+    expect(
+      genuineAfterForeign.firstFaultVerdict.timelineEvents?.some(
+        (e) => e.rank === 1 && e.slotMappable && e.lineNumber === 3,
+      ),
+    ).toBe(true);
+
+    const interleavedInfoFrame = analyzeTroubleshootInput(
+      [
+        'run_id=a File "acl_graph.py", line 88, in capture_model',
+        "run_id=b INFO checking health",
+        "run_id=a [Rank 0] RuntimeError: NPU out of memory",
+      ].join("\n"),
+    );
+    expect(interleavedInfoFrame.findings.find((f) => f.ruleId === "oom-stage-split")?.title).toContain(
+      "图捕获 / 预热期 OOM",
+    );
   });
 });

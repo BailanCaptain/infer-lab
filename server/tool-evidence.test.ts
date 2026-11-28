@@ -610,5 +610,21 @@ describe("server/tool-evidence", () => {
     expect(colRaw).not.toContain("fresh-secret-xyz");
     expect(collisionGuardEv.keyMetrics.cascadeRankCount).toBe(0);
     expect(verifyToolEvidence(collisionGuardEv).ok).toBe(true);
+
+    // R19-P1-2 & R19-P1-3: CI_JOB_TOKENS_PROD and bracketed DB_PASSWORD=abc]def redact without suffix leaks; (session_id=s1) matches session_id=s1
+    const r19SecretEv = runDeterministicToolEvidence({
+      kind: "troubleshoot",
+      rawInput: [
+        "2026-11-20 10:00:00 CI_JOB_TOKENS_PROD=tok-secret-999 DB_PASSWORD=abc]def_pw (session_id=s1-paren) [Rank 0] RuntimeError: NPU out of memory",
+        "2026-11-20 10:00:01 session_id=s1-paren [Rank 1] HCCL Error: EI0006 Notify wait execute timeout",
+      ].join("\n"),
+    });
+    const r19Prompt = formatToolEvidenceForPrompt(r19SecretEv);
+    expect(r19Prompt).not.toContain("tok-secret-999");
+    expect(r19Prompt).not.toContain("abc]def_pw");
+    expect(r19Prompt).not.toContain("def_pw");
+    expect(r19Prompt).not.toContain("s1-paren");
+    expect(r19SecretEv.keyMetrics.cascadeRankCount).toBe(1);
+    expect(verifyToolEvidence(r19SecretEv).ok).toBe(true);
   });
 });

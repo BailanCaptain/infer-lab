@@ -302,22 +302,22 @@ const STRONG_CREDENTIAL_KEY_RE =
   /api[-_]?key|apikey|access[-_]?key|private[-_]?key|secret[-_]?key|auth[-_]?key|client[-_]?key|secret|password|passwd|credentials?|cookie|session[-_]?id|(?:proxy[-_]?)?authorization|bearer|(?:auth|access|refresh|hf|huggingface)[-_]?token/i;
 const TOKEN_KEY_RE = /token/i;
 const NON_SECRET_TOKEN_KEY_RE =
-  /(?:^|[_-])tokens(?:$|[_-])|(?:token[_-]?ids?|token[_-]?len|(?:bos|eos|pad|unk|cls|sep|mask)[_-]?token)$|tokeniz/i;
+  /(?:(?:^|[_-])tokens|token[_-]?ids?|token[_-]?len|(?:bos|eos|pad|unk|cls|sep|mask)[_-]?token)$|^(?:num_speculative_tokens_per_batch_size|[A-Za-z0-9_.-]*[-_]tokens_per_(?:batch_size|step|req|request|sec|second|state|expert|iter))$|tokeniz/i;
 const STRONG_CRED_LOOKAHEAD =
   "(?:api[-_]?key|apikey|access[-_]?key|private[-_]?key|secret[-_]?key|auth[-_]?key|client[-_]?key|secret|password|passwd|credentials?|cookie|session[-_]?id|(?:proxy[-_]?)?authorization|bearer|(?:auth|access|refresh|hf|huggingface)[-_]?token)";
-const NON_SECRET_KEY_LOOKAHEAD = `(?!(?![A-Za-z0-9_.-]*${STRONG_CRED_LOOKAHEAD})(?:[A-Za-z0-9_.-]*tokeniz[A-Za-z0-9_.-]*|[A-Za-z0-9_.-]*[-_]tokens(?:[_-][A-Za-z0-9_.-]*)?|[A-Za-z0-9_.-]*token[-_]?ids?|[A-Za-z0-9_.-]*token[-_]?len|(?:bos|eos|pad|unk|cls|sep|mask)[-_]?token)(?![A-Za-z0-9_.-]))`;
+const NON_SECRET_KEY_LOOKAHEAD = `(?!(?![A-Za-z0-9_.-]*${STRONG_CRED_LOOKAHEAD})(?:[A-Za-z0-9_.-]*tokeniz[A-Za-z0-9_.-]*|num_speculative_tokens_per_batch_size|[A-Za-z0-9_.-]*[-_]tokens_per_(?:batch_size|step|req|request|sec|second|state|expert|iter)|[A-Za-z0-9_.-]*[-_]tokens|[A-Za-z0-9_.-]*token[-_]?ids?|[A-Za-z0-9_.-]*token[-_]?len|(?:bos|eos|pad|unk|cls|sep|mask)[-_]?token)(?![A-Za-z0-9_.-]))`;
 const CREDENTIAL_KEY_BODY =
   "[A-Za-z0-9_.-]*(?:api[-_]?key|apikey|access[-_]?key|private[-_]?key|secret[-_]?key|auth[-_]?key|client[-_]?key|secret|password|passwd|credentials?|cookie|session[-_]?id|(?:proxy[-_]?)?authorization|token)[A-Za-z0-9_.-]*";
 const QUOTED_KV_SECRET_RE = new RegExp(
-  `(["'])${NON_SECRET_KEY_LOOKAHEAD}(${CREDENTIAL_KEY_BODY})\\1([ \\t]*:[ \\t]*)("(?:\\\\[\\s\\S]|[^"\\\\])*"|'(?:\\\\[\\s\\S]|[^'\\\\])*'|(?!\\[REDACTED)(?![#&*|>!])[^\\s"',}\\]\\u3000-\\u303f\\uff00-\\uffef]+)`,
+  `(["'])${NON_SECRET_KEY_LOOKAHEAD}(${CREDENTIAL_KEY_BODY})\\1([ \\t]*:[ \\t]*)("(?:\\\\[\\s\\S]|[^"\\\\])*"|'(?:\\\\[\\s\\S]|[^'\\\\])*'|(?!\\[REDACTED)(?![#&*|>!])[^\\s"',}\\u3000-\\u303f\\uff00-\\uffef]+)`,
   "gi",
 );
 const UNQUOTED_EQ_SECRET_RE = new RegExp(
-  `(?<![A-Za-z0-9_-])${NON_SECRET_KEY_LOOKAHEAD}(${CREDENTIAL_KEY_BODY})([ \\t]*=[ \\t]*)("(?:\\\\[\\s\\S]|[^"\\\\])*"|'(?:\\\\[\\s\\S]|[^'\\\\])*'|(?!\\[REDACTED)[^\\s"',;}\\]\\u3000-\\u303f\\uff00-\\uffef]+)`,
+  `(?<![A-Za-z0-9_-])${NON_SECRET_KEY_LOOKAHEAD}(${CREDENTIAL_KEY_BODY})([ \\t]*=[ \\t]*)("(?:\\\\[\\s\\S]|[^"\\\\])*"|'(?:\\\\[\\s\\S]|[^'\\\\])*'|(?!\\[REDACTED)[^\\s"',;}\\u3000-\\u303f\\uff00-\\uffef]+)`,
   "gi",
 );
 const UNQUOTED_COLON_SECRET_RE = new RegExp(
-  `(?<![A-Za-z0-9_-])${NON_SECRET_KEY_LOOKAHEAD}(${CREDENTIAL_KEY_BODY})([ \\t]*:[ \\t]*)("(?:\\\\[\\s\\S]|[^"\\\\])*"|'(?:\\\\[\\s\\S]|[^'\\\\])*'|(?!\\[REDACTED)(?!(?:Bearer|Basic|Token|ApiKey|Digest)[ \\t]+\\[REDACTED)(?![#&*|>!])[^\\s"',}\\]\\u3000-\\u303f\\uff00-\\uffef]+)`,
+  `(?<![A-Za-z0-9_-])${NON_SECRET_KEY_LOOKAHEAD}(${CREDENTIAL_KEY_BODY})([ \\t]*:[ \\t]*)("(?:\\\\[\\s\\S]|[^"\\\\])*"|'(?:\\\\[\\s\\S]|[^'\\\\])*'|(?!\\[REDACTED)(?!(?:Bearer|Basic|Token|ApiKey|Digest)[ \\t]+\\[REDACTED)(?![#&*|>!])[^\\s"',}\\u3000-\\u303f\\uff00-\\uffef]+)`,
   "gi",
 );
 const IPV4_RE =
@@ -405,6 +405,23 @@ export function redactSensitiveText(raw: string): string {
     )
     .replace(URI_USERINFO_RE, "$1[REDACTED]@");
 
+  const stripEnclosingDelimiter = (
+    rawVal: string,
+    offset: number,
+    whole: string,
+  ): { core: string; suffix: string } => {
+    if (rawVal.startsWith('"') || rawVal.startsWith("'")) return { core: rawVal, suffix: "" };
+    const lineStart = whole.lastIndexOf("\n", Math.max(0, offset - 1)) + 1;
+    const beforeKey = whole.slice(lineStart, offset);
+    if (rawVal.endsWith("]") && /\[[^[\]\r\n]*$/.test(beforeKey)) {
+      return { core: rawVal.slice(0, -1), suffix: "]" };
+    }
+    if (rawVal.endsWith(")") && /\([^()\r\n]*$/.test(beforeKey)) {
+      return { core: rawVal.slice(0, -1), suffix: ")" };
+    }
+    return { core: rawVal, suffix: "" };
+  };
+
   return redactYamlCredentials(afterAuth, isYamlSecretKey, (key, rawVal) =>
     isSessionIdKey(key) ? getSessionAlias(rawVal) : "[REDACTED]",
   )
@@ -415,20 +432,28 @@ export function redactSensitiveText(raw: string): string {
       const masked = val.startsWith('"') ? `"${mask}"` : val.startsWith("'") ? `'${mask}'` : mask;
       return `${quote}${key}${quote}${sep}${masked}`;
     })
-    .replace(UNQUOTED_EQ_SECRET_RE, (full, key: string, sep: string, val: string) => {
-      if (!isCredentialKey(key)) return full;
-      if (isAlreadyRedactedValue(val)) return full;
-      const mask = isSessionIdKey(key) ? getSessionAlias(val) : "[REDACTED]";
-      const masked = val.startsWith('"') ? `"${mask}"` : val.startsWith("'") ? `'${mask}'` : mask;
-      return `${key}${sep}${masked}`;
-    })
-    .replace(UNQUOTED_COLON_SECRET_RE, (full, key: string, sep: string, val: string) => {
-      if (!isCredentialKey(key)) return full;
-      if (isAlreadyRedactedValue(val)) return full;
-      const mask = isSessionIdKey(key) ? getSessionAlias(val) : "[REDACTED]";
-      const masked = val.startsWith('"') ? `"${mask}"` : val.startsWith("'") ? `'${mask}'` : mask;
-      return `${key}${sep}${masked}`;
-    })
+    .replace(
+      UNQUOTED_EQ_SECRET_RE,
+      (full, key: string, sep: string, val: string, offset: number, whole: string) => {
+        if (!isCredentialKey(key)) return full;
+        const { core, suffix } = stripEnclosingDelimiter(val, offset, whole);
+        if (isAlreadyRedactedValue(core)) return full;
+        const mask = isSessionIdKey(key) ? getSessionAlias(core) : "[REDACTED]";
+        const masked = core.startsWith('"') ? `"${mask}"` : core.startsWith("'") ? `'${mask}'` : mask;
+        return `${key}${sep}${masked}${suffix}`;
+      },
+    )
+    .replace(
+      UNQUOTED_COLON_SECRET_RE,
+      (full, key: string, sep: string, val: string, offset: number, whole: string) => {
+        if (!isCredentialKey(key)) return full;
+        const { core, suffix } = stripEnclosingDelimiter(val, offset, whole);
+        if (isAlreadyRedactedValue(core)) return full;
+        const mask = isSessionIdKey(key) ? getSessionAlias(core) : "[REDACTED]";
+        const masked = core.startsWith('"') ? `"${mask}"` : core.startsWith("'") ? `'${mask}'` : mask;
+        return `${key}${sep}${masked}${suffix}`;
+      },
+    )
     .replace(/\b(sk-[A-Za-z0-9_-]{10,}|hf_[A-Za-z0-9]{10,}|AKIA[0-9A-Z]{16})\b/g, "[REDACTED]")
     .replace(IPV4_RE, "[REDACTED]");
 }

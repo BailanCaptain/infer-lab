@@ -575,7 +575,10 @@ export function sanitizeDiagnosticText(raw: string): { sanitized: string; redact
     if (strongCredRe.test(norm)) return false;
     return (
       norm.includes("tokeniz") ||
-      /(?:^|[_-])tokens(?:$|[_-])/.test(norm) ||
+      norm === "num_speculative_tokens_per_batch_size" ||
+      /(?:^|[_-])tokens_per_(?:batch_size|step|req|request|sec|second|state|expert|iter)$/.test(norm) ||
+      norm.endsWith("_tokens") ||
+      norm.endsWith("-tokens") ||
       norm.endsWith("_token_id") ||
       norm.endsWith("-token-id") ||
       norm.endsWith("_token_ids") ||
@@ -625,7 +628,7 @@ export function sanitizeDiagnosticText(raw: string): { sanitized: string; redact
   // 3b. Sensitive YAML 1.2 AST + key=value & key: value assignments
   const strongCredLookahead =
     "(?:password|passwd|secret|credentials?|cookie|session[-_]?id|(?:proxy[-_]?)?authorization|api[-_]?key|apikey|access[-_]?key|private[-_]?key|secret[-_]?key|auth[-_]?key|client[-_]?key|bearer|(?:auth|access|refresh|hf|huggingface)[-_]?token)";
-  const nonSecretKeyLookahead = `(?!(?![A-Za-z0-9_.-]*${strongCredLookahead})(?:[A-Za-z0-9_.-]*tokeniz[A-Za-z0-9_.-]*|[A-Za-z0-9_.-]*[-_]tokens(?:[_-][A-Za-z0-9_.-]*)?|[A-Za-z0-9_.-]*token[-_]?ids?|[A-Za-z0-9_.-]*token[-_]?len|(?:bos|eos|pad|unk|cls|sep|mask)[-_]?token)(?![A-Za-z0-9_.-]))`;
+  const nonSecretKeyLookahead = `(?!(?![A-Za-z0-9_.-]*${strongCredLookahead})(?:[A-Za-z0-9_.-]*tokeniz[A-Za-z0-9_.-]*|num_speculative_tokens_per_batch_size|[A-Za-z0-9_.-]*[-_]tokens_per_(?:batch_size|step|req|request|sec|second|state|expert|iter)|[A-Za-z0-9_.-]*[-_]tokens|[A-Za-z0-9_.-]*token[-_]?ids?|[A-Za-z0-9_.-]*token[-_]?len|(?:bos|eos|pad|unk|cls|sep|mask)[-_]?token)(?![A-Za-z0-9_.-]))`;
   const credKeyBody =
     "[A-Za-z0-9_.-]*(?:PASSWORD|PASSWD|SECRET|CREDENTIAL|CREDENTIALS|COOKIE|SESSION[-_]?ID|(?:PROXY[-_]?)?AUTHORIZATION|API[-_]?KEY|APIKEY|ACCESS[-_]?KEY|PRIVATE[-_]?KEY|SECRET[-_]?KEY|AUTH[-_]?KEY|CLIENT[-_]?KEY|TOKEN)[A-Za-z0-9_.-]*";
   const credKeyRe = new RegExp(`^${nonSecretKeyLookahead}(?:${credKeyBody})$`, "i");
@@ -638,23 +641,41 @@ export function sanitizeDiagnosticText(raw: string): { sanitized: string; redact
   text = yamlRes.text;
   redactionCount += yamlRes.count;
 
+  const stripEnclosingDelimiter = (
+    rawVal: string,
+    offset: number,
+    whole: string,
+  ): { core: string; suffix: string } => {
+    if (rawVal.startsWith('"') || rawVal.startsWith("'")) return { core: rawVal, suffix: "" };
+    const lineStart = whole.lastIndexOf("\n", Math.max(0, offset - 1)) + 1;
+    const beforeKey = whole.slice(lineStart, offset);
+    if (rawVal.endsWith("]") && /\[[^[\]\r\n]*$/.test(beforeKey)) {
+      return { core: rawVal.slice(0, -1), suffix: "]" };
+    }
+    if (rawVal.endsWith(")") && /\([^()\r\n]*$/.test(beforeKey)) {
+      return { core: rawVal.slice(0, -1), suffix: ")" };
+    }
+    return { core: rawVal, suffix: "" };
+  };
+
   const eqSecretRe = new RegExp(
-    `(?<![A-Za-z0-9_-])${nonSecretKeyLookahead}(${credKeyBody})([ \\t]*=[ \\t]*)("(?:\\\\[\\s\\S]|[^"\\\\])*"|'(?:\\\\[\\s\\S]|[^'\\\\])*'|(?!\\[REDACTED)[^\\s'";&|,}\\]\\r\\n]+)`,
+    `(?<![A-Za-z0-9_-])${nonSecretKeyLookahead}(${credKeyBody})([ \\t]*=[ \\t]*)("(?:\\\\[\\s\\S]|[^"\\\\])*"|'(?:\\\\[\\s\\S]|[^'\\\\])*'|(?!\\[REDACTED)[^\\s'";&|,}\\r\\n]+)`,
     "gi",
   );
   const colonSecretRe = new RegExp(
-    `(?<![A-Za-z0-9_-])${nonSecretKeyLookahead}(${credKeyBody})([ \\t]*:[ \\t]*)("(?:\\\\[\\s\\S]|[^"\\\\])*"|'(?:\\\\[\\s\\S]|[^'\\\\])*'|(?!\\[REDACTED)(?!(?:Bearer|Basic|Token|ApiKey|Digest)[ \\t]+\\[REDACTED)(?![#&*|>!])[^\\s'"&|,}\\]\\r\\n]+)`,
+    `(?<![A-Za-z0-9_-])${nonSecretKeyLookahead}(${credKeyBody})([ \\t]*:[ \\t]*)("(?:\\\\[\\s\\S]|[^"\\\\])*"|'(?:\\\\[\\s\\S]|[^'\\\\])*'|(?!\\[REDACTED)(?!(?:Bearer|Basic|Token|ApiKey|Digest)[ \\t]+\\[REDACTED)(?![#&*|>!])[^\\s'"&|,}\\r\\n]+)`,
     "gi",
   );
   for (const re of [eqSecretRe, colonSecretRe]) {
-    text = text.replace(re, (full, key: string, sep: string, val: string) => {
+    text = text.replace(re, (full, key: string, sep: string, val: string, offset: number, whole: string) => {
       if (isNonSecretTokenKey(key)) return full;
-      if (isAlreadyRedactedValue(val)) return full;
+      const { core, suffix } = stripEnclosingDelimiter(val, offset, whole);
+      if (isAlreadyRedactedValue(core)) return full;
       redactionCount += 1;
-      const mask = isSessionIdKey(key) ? getSessionAlias(val) : "[REDACTED_KEY]";
-      if (val.startsWith('"') && val.endsWith('"')) return `${key}${sep}"${mask}"`;
-      if (val.startsWith("'") && val.endsWith("'")) return `${key}${sep}'${mask}'`;
-      return `${key}${sep}${mask}`;
+      const mask = isSessionIdKey(key) ? getSessionAlias(core) : "[REDACTED_KEY]";
+      if (core.startsWith('"') && core.endsWith('"')) return `${key}${sep}"${mask}"${suffix}`;
+      if (core.startsWith("'") && core.endsWith("'")) return `${key}${sep}'${mask}'${suffix}`;
+      return `${key}${sep}${mask}${suffix}`;
     });
   }
   const quotedKeyColonRe = new RegExp(
@@ -1605,7 +1626,23 @@ export function truncateTroubleshootLog(rawSanitized: string, maxChars = MAX_TRO
   //        2 = generic errors/exceptions/tracebacks (RuntimeError, ValueError, Traceback, ERROR),
   //        3 = stage milestones, Prometheus metrics, WARNING,
   //        0 = normal INFO lines.
+  const RESTART_BOUNDARY_DISABLED_RE =
+    /\b(?:(?:automatic|auto)[-\s_]+restart\s+(?:is\s+)?(?:disabled|off|false|not\s+enabled)|restart(?:ing)?\s+(?:is\s+)?(?:disabled|off|false|not\s+enabled)|disable[sd]?[-\s_]+restart|without[-\s_]+restart)\b/i;
+  const RESTART_BOUNDARY_RE =
+    /\b(?:(?:server|engine|worker|process|service|instance|api\s*server)\s+restart(?:ed|ing)|restart(?:ed|ing)\s+(?:vllm|engine|worker|server|process|service|instance|api\s*server|from)|reboot(?:ing|ed)?|re-?exec(?:ing|uted)?|(?:engine|vllm|api\s*server|worker|uvicorn|server)\s+(?:starting|initializing|running)|(?:starting|initializing|launching)\s+(?:vllm|engine|api\s*server|worker|new\s+process)|new\s+process\s+(?:started|spawned)|(?:export\s+)?ASCEND_RT_VISIBLE_DEVICES\s*=)\b|(?:进程|引擎|服务)已?重启/i;
+  const isEpochBoundaryLine = (rawLine: string): boolean => {
+    const cleaned = rawLine
+      .replace(
+        /\b(?:run_id|runId|engine_id|session_id)\s*[:=]\s*(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s,;}\])\r\n]+)/gi,
+        " ",
+      )
+      .trim();
+    if (RESTART_BOUNDARY_DISABLED_RE.test(cleaned)) return false;
+    return RESTART_BOUNDARY_RE.test(cleaned);
+  };
+
   const lineTier = new Uint8Array(total);
+  const isEpochBoundary = new Uint8Array(total);
   const lines = new Array<string>(total);
   for (let i = 0; i < total; i += 1) {
     const full = rawLines[i]!;
@@ -1616,34 +1653,39 @@ export function truncateTroubleshootLog(rawSanitized: string, maxChars = MAX_TRO
     } else if (STAGE_AND_METRIC_LINE_RE.test(full)) {
       lineTier[i] = 3;
     }
+    if (isEpochBoundaryLine(full)) {
+      isEpochBoundary[i] = 1;
+    }
     lines[i] = full.length > 3600 ? compactOverlongLine(full, 3600) : full;
   }
 
-  // Pass 1: Head + Tier-1/2 (±3) + Tier-3 (±2) + Tail
+  // Pass 1: Head + Tier-1/2 (±3) + Epoch boundaries (±1) + Tier-3 (±2) + Tail
   const pass1: Array<[number, number]> = [
     [0, Math.min(total - 1, 59)],
     [Math.max(0, total - 80), total - 1],
   ];
   for (let i = 0; i < total; i += 1) {
     if (lineTier[i] === 1 || lineTier[i] === 2) pass1.push([Math.max(0, i - 3), Math.min(total - 1, i + 4)]);
+    else if (isEpochBoundary[i] === 1) pass1.push([Math.max(0, i - 1), Math.min(total - 1, i + 1)]);
     else if (lineTier[i] === 3) pass1.push([Math.max(0, i - 2), Math.min(total - 1, i + 2)]);
   }
   const assembled1 = assembleIntervals(lines, pass1);
   if (assembled1.length <= maxChars) return assembled1;
 
-  // Pass 2: Head + Tier-1 (±3) + Tier-2 (±2) + Tail (drops noisy Tier-3 flood while keeping all errors)
+  // Pass 2: Head + Tier-1 (±3) + Epoch boundaries (±0) + Tier-2 (±2) + Tail (drops noisy Tier-3 flood while preserving restart boundaries)
   const pass2: Array<[number, number]> = [
     [0, Math.min(total - 1, 35)],
     [Math.max(0, total - 55), total - 1],
   ];
   for (let i = 0; i < total; i += 1) {
     if (lineTier[i] === 1) pass2.push([Math.max(0, i - 3), Math.min(total - 1, i + 3)]);
+    else if (isEpochBoundary[i] === 1) pass2.push([i, i]);
     else if (lineTier[i] === 2) pass2.push([Math.max(0, i - 2), Math.min(total - 1, i + 3)]);
   }
   const assembled2 = assembleIntervals(lines, pass2);
   if (assembled2.length <= maxChars) return assembled2;
 
-  // Pass 3 (extreme fault storm): strictly prioritize Tier-1 decisive faults + their immediate stack frames
+  // Pass 3 (extreme fault storm): strictly prioritize Tier-1 decisive faults + their immediate stack frames + epoch boundaries
   // BEFORE allocating any middle budget to generic Tier-2 RuntimeErrors or Tier-3 stage lines.
   const headBudget = Math.floor(maxChars * 0.14);
   const tailBudget = Math.floor(maxChars * 0.28);
@@ -1694,6 +1736,17 @@ export function truncateTroubleshootLog(rawSanitized: string, maxChars = MAX_TRO
     if (tryPickMid(i)) {
       sigCounts.set(sig, seen + 1);
       pickedTier1.push(i);
+    }
+  }
+
+  // Phase A1b: Restart & ASCEND_RT_VISIBLE_DEVICES epoch boundaries (never drop causal epoch splits under heavy fault volume)
+  for (let i = headLast + 1; i < tailFirst; i += 1) {
+    if (isEpochBoundary[i] !== 1 || pickedSet.has(i)) continue;
+    const sig = `ep|${lines[i]!.replace(/\d+/g, "#").slice(0, 120)}`;
+    const seen = sigCounts.get(sig) ?? 0;
+    if (seen >= 6) continue;
+    if (tryPickMid(i)) {
+      sigCounts.set(sig, seen + 1);
     }
   }
 

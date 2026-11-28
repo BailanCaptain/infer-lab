@@ -67,7 +67,7 @@ function compressEventsByRankAndKind(events: readonly FaultTimelineEvent[]): Fau
   const seenRankKind = new Set<string>();
   for (const ev of events) {
     if (ev.rankSource === "worker-dp-pp") continue;
-    const key = `${ev.rank ?? `line-${ev.lineNumber}`}:${ev.kind}`;
+    const key = `${ev.rank ?? `line-${ev.lineNumber}`}:${ev.kind}:${ev.slotMappable ? "mappable" : "foreign"}`;
     if (seenRankKind.has(key)) continue;
     seenRankKind.add(key);
     out.push(ev);

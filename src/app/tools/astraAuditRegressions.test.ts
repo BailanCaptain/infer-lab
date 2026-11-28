@@ -25,7 +25,12 @@ import {
   parseHardwareDeployOverlay,
 } from "../model/hardwareDeployOverlay";
 import { DeployCalculatorView } from "./DeployCalculatorView";
-import { buildCalculatorQueryParams, parseCalculatorQueryParams } from "./workbenchHandoff";
+import {
+  buildCalculatorQueryParams,
+  parseCalculatorQueryParams,
+  parseCustomModelParam,
+  serializeCustomModelForShare,
+} from "./workbenchHandoff";
 
 function extractDeployPayload(href: string | null) {
   expect(href).not.toBeNull();
@@ -590,5 +595,59 @@ describe("GPT-6.2-Astra Cross-Workbench Audit Regressions (P1 & P2)", () => {
         kv_source_layer_ids: ["2", 8, 14, 20],
       }),
     ).toThrow(/kv_source_layer_ids/);
+
+    // Round-7 P1-1 & P1-2: GLM startup validation blocks explicit nulls (not just false/invalid) AND preserves all guard fields + nulls across share round-trip
+    const glmPresetCfg = extractStructuralHfConfig(officialGlmRaw);
+    const applyGlmOverride = (override: Record<string, unknown>) =>
+      glmPresetCfg.text_config && typeof glmPresetCfg.text_config === "object"
+        ? { ...glmPresetCfg, text_config: { ...(glmPresetCfg.text_config as object), ...override } }
+        : { ...glmPresetCfg, ...override };
+    const evalGlm = (modelJson: string) =>
+      evaluateDeployPlan({
+        model: JSON.parse(modelJson) as Record<string, unknown>,
+        cardId: "a3-die64g",
+        weightPrecision: "w8a8_dynamic",
+        tpSize: 8,
+        dpSize: 2,
+        enableEp: true,
+        enforceEager: true,
+        gpuMemoryUtilization: 0.9,
+        maxModelLen: 8192,
+      });
+
+    for (const override of [
+      { index_kpool_always_select_tail: false },
+      { index_kpool_always_select_tail: null },
+      { index_dsa_use_layernorm: false },
+      { index_dsa_use_layernorm: null },
+      { index_kpool_compress: false },
+      { index_kpool_compress: null },
+      { hres_vwnstyle: false },
+      { hres_vwnstyle: null },
+      { mhc_no_norm_weight: true },
+      { scoring_func: null },
+      { scoring_func: "linear" },
+      { index_kpool: null },
+    ]) {
+      const rawJson = JSON.stringify(applyGlmOverride(override));
+      const direct = evalGlm(rawJson);
+      expect(direct.fourQuestions.q1Fit.verdict).toBe("blocked");
+      expect(direct.fourQuestions.q2Capacity.feasible).toBe(false);
+      expect(direct.fourQuestions.q4Recommendation.feasible).toBe(false);
+
+      const shared = serializeCustomModelForShare(rawJson);
+      expect(shared.ok).toBe(true);
+      if (shared.ok) {
+        const reopenedJson = parseCustomModelParam(new URLSearchParams({ customModel: shared.compact }));
+        expect(reopenedJson).not.toBeNull();
+        const reopened = evalGlm(reopenedJson!);
+        expect(reopened.fourQuestions.q1Fit.verdict).toBe("blocked");
+        expect(reopened.fourQuestions.q2Capacity.feasible).toBe(false);
+        expect(reopened.fourQuestions.q4Recommendation.feasible).toBe(false);
+        expect(reopened.fourQuestions.q2Capacity.kvBytesPerBlock).toBe(
+          direct.fourQuestions.q2Capacity.kvBytesPerBlock,
+        );
+      }
+    }
   });
 });

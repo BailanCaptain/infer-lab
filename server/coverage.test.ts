@@ -43,6 +43,19 @@ it("does not infer coverage from low scores, a normal answer or code examples", 
       [],
     ),
   ).toEqual([]);
+  // Round-7 P2-3: Unused footnote nested inside blockquote under a reachable footnote must stay hidden, while a directly referenced child nested under an unused parent must emit
+  expect(
+    coverageSignals(
+      '默认值为 1，见 [A](sources/a.md)。[^a]\n\n[^a]: outer\n\n    > [^unused]: hidden <!-- wiki-coverage: {"satisfied":false,"reason":"隐藏"} -->',
+      [],
+    ),
+  ).toEqual([]);
+  expect(
+    coverageSignals(
+      '默认值为 1，见 [A](sources/a.md)。[^child]\n\n[^unused]: outer\n\n    [^child]: shown <!-- wiki-coverage: {"satisfied":false,"reason":"子注显式缺失"} -->',
+      [],
+    ).map((s) => s.kind),
+  ).toEqual(["agent-uncovered"]);
 });
 it("records model-declared absence and web attempts with distinct, conservative reasons", () => {
   const signals = coverageSignals("知识库里还没有这一条。", [

@@ -54,18 +54,33 @@ it("collapses multi-paragraph HTML table cells into contiguous GFM rows with hea
   expect(spanAndSlash.text).toContain("| A3 | A\\\\\\|B | 8 |");
   expect(spanAndSlash.text).toContain("| A3 | W8A8 | 16 |");
 
-  // Round-6 P2-6: Valid HTML rowspan="0" spans all remaining rows in its tbody group
-  const rowSpanZero = extractHtml(
+  // Round-6 P2-6 & Round-7 P2-4/P2-5: HTML rowspan="0"/"00" spans >=129 rows in tbody, and occupied empty <tr></tr> does not shift next row
+  const body129 = Array.from({ length: 128 }, (_, i) => `<tr><td>W8A8</td><td>${i + 2}</td></tr>`).join("");
+  for (const zeroAttr of ["0", "00"]) {
+    const rowSpanZero = extractHtml(
+      "<html><main><p>" +
+        "这是一段超过八十个字符的说明正文，用于验证标准零值跨行合并属性在超过一百二十八行的表格组内覆盖剩余全部行且不会丢失首列取值。" +
+        "</p><table><thead><tr><th>Card</th><th>Precision</th><th>Limit</th></tr></thead>" +
+        `<tbody><tr><td rowspan="${zeroAttr}">A3</td><td>BF16</td><td>1</td></tr>` +
+        `${body129}</tbody></table></main></html>`,
+      "https://docs.vllm.ai/projects/ascend/en/latest/matrix.html",
+    );
+    expect(rowSpanZero.text).toContain("| Card | Precision | Limit |");
+    expect(rowSpanZero.text).toContain("| A3 | BF16 | 1 |");
+    expect(rowSpanZero.text).toContain("| A3 | W8A8 | 129 |");
+  }
+
+  const occupiedEmptyTr = extractHtml(
     "<html><main><p>" +
-      "这是一段超过八十个字符的说明正文，用于验证标准零值跨行合并属性在表格组内覆盖剩余全部行且不会使后续列错位移动。" +
-      "</p><table><thead><tr><th>Card</th><th>Precision</th><th>Limit</th></tr></thead>" +
-      '<tbody><tr><td rowspan="0">A3</td><td>BF16</td><td>8</td></tr>' +
-      "<tr><td>W8A8</td><td>16</td></tr></tbody></table></main></html>",
+      "这是一段超过八十个字符的说明正文，用于验证被跨行单元格占据的空白表格行不会把下一条真实记录挤到扩展出的额外列中。" +
+      "</p><table><tr><th>Card</th><th>Precision</th><th>Limit</th></tr>" +
+      '<tr><td rowspan="2" colspan="3">A3</td></tr><tr></tr>' +
+      "<tr><td>B</td><td>FP16</td><td>20</td></tr></table></main></html>",
     "https://docs.vllm.ai/projects/ascend/en/latest/matrix.html",
   );
-  expect(rowSpanZero.text).toContain("| Card | Precision | Limit |");
-  expect(rowSpanZero.text).toContain("| A3 | BF16 | 8 |");
-  expect(rowSpanZero.text).toContain("| A3 | W8A8 | 16 |");
+  expect(occupiedEmptyTr.text).toContain(
+    ["| Card | Precision | Limit |", "| --- | --- | --- |", "| A3 |  |  |", "| B | FP16 | 20 |"].join("\n"),
+  );
 });
 it("rejects local/private and alternative IP encodings before any request", async () => {
   for (const address of [

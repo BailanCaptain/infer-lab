@@ -2,7 +2,6 @@ import { z } from "zod";
 import type { GapSignal } from "../scripts/wiki/gap-ledger";
 import {
   citationCheck,
-  citationProse,
   extractRenderedHastText,
   parseCitationMarkdownAst,
 } from "../src/content/wiki/retrieve";
@@ -15,85 +14,112 @@ const reportSchema = z
 const legacyUncertainty =
   /(?:现有|已有|当前|所给|本库|库内|这些).{0,12}(?:材料|资料|证据|信息).{0,12}(?:不足|不够|无法|不能)|(?:无法|不能).{0,10}(?:已有|现有|当前|本库).{0,10}(?:判断|确定|确认)/;
 
-function stripUnusedFootnotesForMarker(text: string): string {
+function extractReachableMarkerSource(text: string): string {
   const ast = parseCitationMarkdownAst(text);
   type AstNode = {
     type?: string;
     identifier?: string;
+    value?: string;
     children?: unknown[];
-    position?: { start?: { offset?: number }; end?: { offset?: number } };
   };
-  const rootRefs = new Set<string>();
-  const firstDefById = new Map<string, { start: number; end: number; refs: Set<string> }>();
-  const allDefs: { id: string; start: number; end: number; isDuplicate: boolean }[] = [];
-
-  const collectRefsInSubtree = (node: AstNode, target: Set<string>) => {
-    if (node.type === "footnoteReference" && typeof node.identifier === "string") {
-      target.add(node.identifier.toLowerCase());
+  const firstDefById = new Map<string, AstNode>();
+  const indexDefinitions = (node: AstNode) => {
+    if (node.type === "footnoteDefinition" && typeof node.identifier === "string") {
+      const id = node.identifier.toUpperCase();
+      if (!firstDefById.has(id)) firstDefById.set(id, node);
     }
     for (const child of (node.children as AstNode[] | undefined) ?? []) {
-      if (child.type !== "footnoteDefinition") collectRefsInSubtree(child, target);
+      indexDefinitions(child);
+    }
+  };
+  indexDefinitions(ast as unknown as AstNode);
+
+  const collectRefsOutsideDefs = (node: AstNode, target: string[]) => {
+    if (node.type === "footnoteDefinition") return;
+    if (node.type === "footnoteReference" && typeof node.identifier === "string") {
+      target.push(node.identifier.toUpperCase());
+    }
+    for (const child of (node.children as AstNode[] | undefined) ?? []) {
+      collectRefsOutsideDefs(child, target);
     }
   };
 
-  const walk = (node: AstNode, insideDef: boolean) => {
-    if (node.type === "footnoteDefinition" && typeof node.identifier === "string") {
-      const id = node.identifier.toLowerCase();
-      const start = node.position?.start?.offset;
-      const end = node.position?.end?.offset;
-      const isDuplicate = firstDefById.has(id);
-      if (typeof start === "number" && typeof end === "number" && end > start) {
-        allDefs.push({ id, start, end, isDuplicate });
-        if (!isDuplicate) {
-          const refs = new Set<string>();
-          collectRefsInSubtree(node, refs);
-          firstDefById.set(id, { start, end, refs });
-        }
+  const rootRefs: string[] = [];
+  for (const child of ((ast as unknown as AstNode).children as AstNode[] | undefined) ?? []) {
+    collectRefsOutsideDefs(child, rootRefs);
+  }
+
+  const footnoteOrder: string[] = [];
+  const queued = new Set<string>();
+  const enqueue = (id: string) => {
+    if (!queued.has(id) && firstDefById.has(id)) {
+      queued.add(id);
+      footnoteOrder.push(id);
+    }
+  };
+  for (const id of rootRefs) enqueue(id);
+  for (let i = 0; i < footnoteOrder.length; i += 1) {
+    const defNode = firstDefById.get(footnoteOrder[i]!);
+    if (!defNode) continue;
+    const childRefs: string[] = [];
+    for (const child of (defNode.children as AstNode[] | undefined) ?? []) {
+      collectRefsOutsideDefs(child, childRefs);
+    }
+    for (const cid of childRefs) enqueue(cid);
+  }
+
+  const reachableDefNodes = new Set<AstNode>();
+  for (const id of footnoteOrder) {
+    const defNode = firstDefById.get(id);
+    if (defNode) reachableDefNodes.add(defNode);
+  }
+
+  const BLOCK_NODE_TYPES = new Set([
+    "paragraph",
+    "heading",
+    "blockquote",
+    "list",
+    "listItem",
+    "table",
+    "tableRow",
+    "thematicBreak",
+  ]);
+  const chunks: string[] = [];
+  const emitNestedReachableDefsOnly = (node: AstNode) => {
+    for (const child of (node.children as AstNode[] | undefined) ?? []) {
+      if (child.type === "footnoteDefinition") {
+        emitNode(child);
+      } else {
+        emitNestedReachableDefsOnly(child);
       }
-      for (const child of (node.children as AstNode[] | undefined) ?? []) {
-        if (child.type === "footnoteDefinition") walk(child, true);
+    }
+  };
+  const emitNode = (node: AstNode) => {
+    if (node.type === "code" || node.type === "inlineCode" || node.type === "definition") return;
+    if (node.type === "footnoteDefinition") {
+      if (reachableDefNodes.has(node)) {
+        for (const child of (node.children as AstNode[] | undefined) ?? []) emitNode(child);
+        chunks.push("\n");
+      } else {
+        emitNestedReachableDefsOnly(node);
       }
       return;
     }
-    if (!insideDef && node.type === "footnoteReference" && typeof node.identifier === "string") {
-      rootRefs.add(node.identifier.toLowerCase());
+    if (node.type === "html" || node.type === "text") {
+      if (typeof node.value === "string") chunks.push(node.value);
+      return;
     }
-    for (const child of (node.children as AstNode[] | undefined) ?? []) walk(child, insideDef);
+    for (const child of (node.children as AstNode[] | undefined) ?? []) emitNode(child);
+    if (node.type && BLOCK_NODE_TYPES.has(node.type)) chunks.push("\n");
   };
-  walk(ast as unknown as AstNode, false);
-
-  if (!allDefs.length) return text;
-  const reachable = new Set<string>();
-  const queue = [...rootRefs];
-  while (queue.length > 0) {
-    const cur = queue.pop()!;
-    if (reachable.has(cur)) continue;
-    const def = firstDefById.get(cur);
-    if (!def) continue;
-    reachable.add(cur);
-    for (const childId of def.refs) {
-      if (!reachable.has(childId)) queue.push(childId);
-    }
-  }
-  const dropRanges = allDefs
-    .filter((d) => d.isDuplicate || !reachable.has(d.id))
-    .sort((a, b) => a.start - b.start);
-  if (!dropRanges.length) return text;
-  let out = "";
-  let cursor = 0;
-  for (const r of dropRanges) {
-    if (r.start < cursor) continue;
-    out += text.slice(cursor, r.start);
-    cursor = r.end;
-  }
-  out += text.slice(cursor);
-  return out;
+  emitNode(ast as unknown as AstNode);
+  return chunks.join("");
 }
 
 /** These are observations, not the budgeted satisfied/classification decision from F004 AC3. */
 export function coverageSignals(answer: string, tools: { name: string; target?: string }[]): GapSignal[] {
   const signals: GapSignal[] = [];
-  const markerSource = citationProse(stripUnusedFootnotesForMarker(answer));
+  const markerSource = extractReachableMarkerSource(answer);
   const visibleProse = extractRenderedHastText(answer);
   const marker = /<!--\s*wiki-coverage:\s*(\{[^\n]*\})\s*-->\s*$/.exec(markerSource);
   let report: z.infer<typeof reportSchema> | undefined;

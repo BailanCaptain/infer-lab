@@ -885,4 +885,161 @@ describe("drop-run v3/v4 coexistence, previousOutput repair context, and persist
     if (nameConnIdx >= 0) expect(relIdx).toBeLessThan(nameConnIdx);
     expect(seenCheckIds.some((id) => id.startsWith("name:mooncake-hybrid-pool:kv-pool"))).toBe(false);
   });
+
+  it("down-slices wikiSearch pages below 3 items in tight v4 drop-check frames and preserves full 25-hit continuation", async () => {
+    const f = createDropFixture();
+    // Configure tight ~13.3 KiB input budget so 3 search items exceed the frame limit while 1-2 items fit
+    f.write(
+      "wiki/sync.config.json",
+      JSON.stringify({
+        contextWindowTokens: 32_963,
+        outputReserveTokens: 8_192,
+      }),
+    );
+    for (let i = 1; i <= 25; i += 1) {
+      const pid = `paged-kv-node-${String(i).padStart(2, "0")}`;
+      f.write(
+        `wiki/concepts/${pid}.md`,
+        `---\nid: ${pid}\ntitle: Paged KV Node ${i} Long Diagnostic Title For Budget Boundary\ntype: concept\nsummary: 缓存节点分页测试 ${i}\nsources: [https://docs.vllm.ai/en/latest/]\nevidence: I\nupdated: '2026-11-15'\n---\n共享检索关键词 mooncake_tight_budget_token 用于压测紧凑分页游标。\n`,
+      );
+    }
+    const longSource = Array.from(
+      { length: 76 },
+      (_, idx) =>
+        `Entry-${String(idx + 1).padStart(3, "0")} Mooncake block boundary spec ${"x".repeat(30)}\n`,
+    ).join("");
+    const b = await acceptBatch(f.root, {
+      key: "v4-tight-search-pagination",
+      items: [{ name: "tight-source.md", text: longSource }],
+    });
+
+    const collectedSearchIds: string[] = [];
+    const seenPageSizes: number[] = [];
+    let paginatedTaskDone = false;
+    const agent: RunAgent = async (req) => {
+      const p = JSON.parse(req.stdin);
+      if (p.mode === "drop-extract" || p.mode === "drop-read") {
+        return {
+          id: req.id,
+          ok: true,
+          exitCode: 0,
+          stderrTail: "",
+          costUsd: 0,
+          output: JSON.stringify({
+            summary: "紧凑窗口分页摘要",
+            quotes: [p.materials[0].text],
+            conditions: [],
+            topics: [{ name: "mooncake", query: "mooncake_tight_budget_token" }],
+          }),
+        };
+      }
+      if (p.mode === "drop-discover") {
+        return {
+          id: req.id,
+          ok: true,
+          exitCode: 0,
+          stderrTail: "",
+          costUsd: 0,
+          output: JSON.stringify({
+            read: [],
+            fetch: [],
+            search: [],
+            pages: [
+              {
+                path: "sources/tight-note.md",
+                reason: "新增紧凑预算资料页",
+                toc: { part: "references", section: "测试资料" },
+                evidence: [p.notes[0].ref],
+                comparisons: [],
+              },
+            ],
+            question: "",
+            report: "新增",
+            done: true,
+            outcome: { kind: "integrate", reason: "新增", comparisons: [] },
+          }),
+        };
+      }
+      if (p.mode === "drop-generate") {
+        const paddedBody = Array.from(
+          { length: 59 },
+          (_, idx) =>
+            `Section-${String(idx + 1).padStart(3, "0")} Mooncake boundary detail ${"y".repeat(26)}`,
+        ).join("\n");
+        return {
+          id: req.id,
+          ok: true,
+          exitCode: 0,
+          stderrTail: "",
+          costUsd: 0,
+          output: JSON.stringify({
+            text: sourcePage("tight-note", p.notes[0].ref, paddedBody),
+            diagrams: [],
+            revision: null,
+          }),
+        };
+      }
+      if (p.mode === "drop-edit") {
+        return {
+          id: req.id,
+          ok: true,
+          exitCode: 0,
+          stderrTail: "",
+          costUsd: 0,
+          output: JSON.stringify({ edits: [], diagrams: [], revision: null }),
+        };
+      }
+      if (
+        p.mode === "drop-check" &&
+        !paginatedTaskDone &&
+        typeof p.task?.id === "string" &&
+        p.task.id.startsWith("page:")
+      ) {
+        const searchRes = p.navigation?.searches?.[0] as
+          | { items: { id: string }[]; next: string | null }
+          | undefined;
+        if (!searchRes) {
+          return {
+            id: req.id,
+            ok: true,
+            exitCode: 0,
+            stderrTail: "",
+            costUsd: 0,
+            output: JSON.stringify({
+              request: { wikiSearch: [{ query: "mooncake_tight_budget_token" }] },
+            }),
+          };
+        }
+        seenPageSizes.push(searchRes.items.length);
+        for (const item of searchRes.items) collectedSearchIds.push(item.id);
+        if (searchRes.next) {
+          return {
+            id: req.id,
+            ok: true,
+            exitCode: 0,
+            stderrTail: "",
+            costUsd: 0,
+            output: JSON.stringify({
+              request: { wikiSearch: [{ query: "mooncake_tight_budget_token", cursor: searchRes.next }] },
+            }),
+          };
+        }
+        paginatedTaskDone = true;
+      }
+      return {
+        id: req.id,
+        ok: true,
+        exitCode: 0,
+        stderrTail: "",
+        costUsd: 0,
+        output: JSON.stringify({ issues: [], contradictions: [], report: "ok" }),
+      };
+    };
+
+    const done = await (await startDrop(f.root, b.id, {}, { runAgent: agent, validate: () => [] })).done;
+    expect(done.state, done.error).toBe("review");
+    expect(Math.min(...seenPageSizes)).toBeLessThan(3);
+    expect(new Set(collectedSearchIds).size).toBe(25);
+    expect(collectedSearchIds).toHaveLength(25);
+  });
 });

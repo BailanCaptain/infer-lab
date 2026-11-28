@@ -963,19 +963,38 @@ class DropSession {
       current = { ...current, navigation: dedupNav };
       if (byteLen(current) <= maxBytes) return current;
     }
-    if (Array.isArray(dedupNav.searches) && dedupNav.searches.length > 0) {
+    const origSearches =
+      Array.isArray(dedupNav.searches) && dedupNav.searches.length > 0
+        ? (dedupNav.searches as Record<string, unknown>[])
+        : null;
+    const origPlans =
+      Array.isArray(dedupNav.plans) && dedupNav.plans.length > 0
+        ? (dedupNav.plans as Record<string, unknown>[])
+        : null;
+    const origPlansStart = typeof dedupNav.plansStart === "number" ? dedupNav.plansStart : 0;
+    const origPlansTotal =
+      typeof dedupNav.plansTotal === "number" ? dedupNav.plansTotal : (origPlans?.length ?? 0);
+    const origCatalog =
+      dedupNav.catalog && typeof dedupNav.catalog === "object"
+        ? (dedupNav.catalog as Record<string, unknown>)
+        : null;
+
+    const applySearchSlice = (maxHits: number, titleCap: number, keepOpt: boolean) => {
+      if (!origSearches) return;
       dedupNav = {
         ...dedupNav,
-        searches: (dedupNav.searches as Record<string, unknown>[]).map((s) => {
+        searches: origSearches.map((s) => {
           const rawItems = Array.isArray(s.items) ? (s.items as Record<string, unknown>[]) : [];
           const query = typeof s.query === "string" ? s.query : "";
           const start = typeof s.start === "number" ? s.start : 0;
           const total = typeof s.total === "number" ? s.total : rawItems.length;
-          const items = rawItems.slice(0, 3).map((it) => ({
+          const items = rawItems.slice(0, maxHits).map((it) => ({
             id: it.id,
-            ...(typeof it.title === "string" ? { title: clipText(it.title, 36) } : {}),
+            ...(keepOpt && titleCap > 0 && typeof it.title === "string"
+              ? { title: clipText(it.title, titleCap) }
+              : {}),
             ...(typeof it.how === "string" ? { how: it.how } : {}),
-            ...(typeof it.via === "string" ? { via: it.via } : {}),
+            ...(keepOpt && typeof it.via === "string" ? { via: it.via } : {}),
             score: it.score,
           }));
           const end = start + items.length;
@@ -991,44 +1010,44 @@ class DropSession {
         }),
       };
       current = { ...current, navigation: dedupNav };
-      if (byteLen(current) <= maxBytes) return current;
-    }
-    if (Array.isArray(dedupNav.plans) && dedupNav.plans.length > 0) {
-      const rawPlans = dedupNav.plans as Record<string, unknown>[];
-      const plansStart = typeof dedupNav.plansStart === "number" ? dedupNav.plansStart : 0;
-      const plansTotal = typeof dedupNav.plansTotal === "number" ? dedupNav.plansTotal : rawPlans.length;
-      const keptPlans = rawPlans.slice(0, 10).map((p) => ({
+    };
+
+    const applyPlansSlice = (maxPlans: number, reasonCap: number) => {
+      if (!origPlans) return;
+      const keptPlans = origPlans.slice(0, maxPlans).map((p) => ({
         path: p.path,
         toc: p.toc,
-        reason: typeof p.reason === "string" ? clipText(p.reason, 140) : "",
+        reason: reasonCap > 0 && typeof p.reason === "string" ? clipText(p.reason, reasonCap) : "",
       }));
-      const plansEnd = plansStart + keptPlans.length;
+      const plansEnd = origPlansStart + keptPlans.length;
       dedupNav = {
         ...dedupNav,
         plans: keptPlans,
-        plansStart,
+        plansStart: origPlansStart,
         plansEnd,
-        plansNext: plansEnd < plansTotal ? plansEnd : null,
+        plansNext: plansEnd < origPlansTotal ? plansEnd : null,
       };
       current = { ...current, navigation: dedupNav };
-      if (byteLen(current) <= maxBytes) return current;
-    }
-    if (dedupNav.catalog && typeof dedupNav.catalog === "object") {
-      const catObj = dedupNav.catalog as Record<string, unknown>;
-      const rawItems = Array.isArray(catObj.items) ? (catObj.items as Record<string, unknown>[]) : [];
-      const start = typeof catObj.start === "number" ? catObj.start : 0;
-      const total = typeof catObj.total === "number" ? catObj.total : rawItems.length;
-      const items = rawItems.slice(0, 6).map((c) => ({
+    };
+
+    const applyCatalogSlice = (maxCat: number, titleCap: number) => {
+      if (!origCatalog) return;
+      const rawItems = Array.isArray(origCatalog.items)
+        ? (origCatalog.items as Record<string, unknown>[])
+        : [];
+      const start = typeof origCatalog.start === "number" ? origCatalog.start : 0;
+      const total = typeof origCatalog.total === "number" ? origCatalog.total : rawItems.length;
+      const items = rawItems.slice(0, maxCat).map((c) => ({
         id: c.id,
         path: c.path,
-        title: typeof c.title === "string" ? clipText(c.title, 36) : "",
+        title: titleCap > 0 && typeof c.title === "string" ? clipText(c.title, titleCap) : "",
       }));
       const end = start + items.length;
       const prefix = digest(`${this.discovery.snapshot}:catalog`);
       dedupNav = {
         ...dedupNav,
         catalog: {
-          ...catObj,
+          ...origCatalog,
           total,
           start,
           end,
@@ -1037,7 +1056,54 @@ class DropSession {
         },
       };
       current = { ...current, navigation: dedupNav };
+    };
+
+    if (origSearches) {
+      applySearchSlice(3, 36, true);
       if (byteLen(current) <= maxBytes) return current;
+    }
+    if (origPlans) {
+      applyPlansSlice(10, 140);
+      if (byteLen(current) <= maxBytes) return current;
+    }
+    if (origCatalog) {
+      applyCatalogSlice(6, 36);
+      if (byteLen(current) <= maxBytes) return current;
+    }
+    if (origSearches) {
+      for (const [maxHits, titleCap, keepOpt] of [
+        [2, 36, true],
+        [1, 36, true],
+        [1, 16, false],
+        [1, 0, false],
+      ] as const) {
+        applySearchSlice(maxHits, titleCap, keepOpt);
+        if (byteLen(current) <= maxBytes) return current;
+      }
+    }
+    if (origPlans) {
+      for (const [maxPlans, reasonCap] of [
+        [5, 96],
+        [3, 64],
+        [2, 48],
+        [1, 32],
+        [1, 0],
+      ] as const) {
+        applyPlansSlice(maxPlans, reasonCap);
+        if (byteLen(current) <= maxBytes) return current;
+      }
+    }
+    if (origCatalog) {
+      for (const [maxCat, titleCap] of [
+        [4, 36],
+        [3, 36],
+        [2, 24],
+        [1, 24],
+        [1, 0],
+      ] as const) {
+        applyCatalogSlice(maxCat, titleCap);
+        if (byteLen(current) <= maxBytes) return current;
+      }
     }
     if (dedupNav.budgetRequest && Array.isArray(current.notes) && current.notes.length > 0) {
       current = {
@@ -2059,6 +2125,84 @@ class DropSession {
                 dNav.budgetRequest as Record<string, unknown>,
                 lvl,
               ),
+            };
+            cur = { ...cur, navigation: dNav };
+            if (byteLen(cur) <= maxBytes) return cur;
+          }
+        }
+        const origDiscSearches =
+          Array.isArray(dNav.searches) && dNav.searches.length > 0
+            ? (dNav.searches as Record<string, unknown>[])
+            : null;
+        if (origDiscSearches) {
+          for (const [maxHits, titleCap] of [
+            [3, 36],
+            [2, 28],
+            [1, 24],
+            [1, 0],
+          ] as const) {
+            dNav = {
+              ...dNav,
+              searches: origDiscSearches.map((s) => {
+                const rawItems = Array.isArray(s.items) ? (s.items as Record<string, unknown>[]) : [];
+                const query = typeof s.query === "string" ? s.query : "";
+                const start = typeof s.start === "number" ? s.start : 0;
+                const total = typeof s.total === "number" ? s.total : rawItems.length;
+                const items = rawItems.slice(0, maxHits).map((it) => ({
+                  id: it.id,
+                  ...(titleCap > 0 && typeof it.title === "string"
+                    ? { title: clipText(it.title, titleCap) }
+                    : {}),
+                  ...(typeof it.how === "string" ? { how: it.how } : {}),
+                  score: it.score,
+                }));
+                const end = start + items.length;
+                const prefix = digest(`${this.discovery.snapshot}:${query}`);
+                return {
+                  query,
+                  total,
+                  start,
+                  end,
+                  items,
+                  next: end < total ? `${prefix}:${end}` : null,
+                };
+              }),
+            };
+            cur = { ...cur, navigation: dNav };
+            if (byteLen(cur) <= maxBytes) return cur;
+          }
+        }
+        const origDiscCat =
+          dNav.catalog && typeof dNav.catalog === "object" ? (dNav.catalog as Record<string, unknown>) : null;
+        if (origDiscCat) {
+          const rawItems = Array.isArray(origDiscCat.items)
+            ? (origDiscCat.items as Record<string, unknown>[])
+            : [];
+          const start = typeof origDiscCat.start === "number" ? origDiscCat.start : 0;
+          const total = typeof origDiscCat.total === "number" ? origDiscCat.total : rawItems.length;
+          const prefix = digest(`${this.discovery.snapshot}:catalog`);
+          for (const [maxCat, titleCap] of [
+            [6, 36],
+            [3, 28],
+            [2, 24],
+            [1, 24],
+            [1, 0],
+          ] as const) {
+            const items = rawItems.slice(0, maxCat).map((c) => ({
+              id: c.id,
+              path: c.path,
+              title: titleCap > 0 && typeof c.title === "string" ? clipText(c.title, titleCap) : "",
+            }));
+            const end = start + items.length;
+            dNav = {
+              ...dNav,
+              catalog: {
+                total,
+                start,
+                end,
+                items,
+                next: end < total ? `${prefix}:${end}` : null,
+              },
             };
             cur = { ...cur, navigation: dNav };
             if (byteLen(cur) <= maxBytes) return cur;

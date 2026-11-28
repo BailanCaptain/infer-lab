@@ -67,32 +67,36 @@ export function extractHtml(html: string, url: string) {
         }
       };
       collectRows(n, 0);
-      const activeRows = trEntries.filter(({ tr }) =>
-        children(tr).some((c) => (tag(c) === "th" || tag(c) === "td") && !isSkippedElement(c)),
-      );
       const groupEndRow = new Map<number, number>();
-      activeRows.forEach(({ groupId }, idx) => {
+      trEntries.forEach(({ groupId }, idx) => {
         groupEndRow.set(groupId, idx + 1);
       });
       const grid: string[][] = [];
+      const rowHasExplicitCells: boolean[] = [];
       const occupied = new Set<string>();
       const parseColSpan = (raw: string | undefined) => {
-        const parsed = Number.parseInt(raw ?? "1", 10);
-        return Number.isFinite(parsed) && parsed > 1 ? Math.min(32, parsed) : 1;
+        const match = raw !== undefined ? /^\s*(\d+)/.exec(raw) : null;
+        if (!match) return 1;
+        const parsed = Number.parseInt(match[1]!, 10);
+        return Number.isFinite(parsed) && parsed > 1 ? Math.min(64, parsed) : 1;
       };
       const parseRowSpan = (raw: string | undefined, rowIdx: number, groupEnd: number) => {
-        if (raw !== undefined && raw.trim() === "0") {
-          return Math.min(128, Math.max(1, groupEnd - rowIdx));
-        }
-        const parsed = Number.parseInt(raw ?? "1", 10);
-        return Number.isFinite(parsed) && parsed > 1 ? Math.min(128, parsed) : 1;
+        const match = raw !== undefined ? /^\s*(\d+)/.exec(raw) : null;
+        if (!match) return 1;
+        const parsed = Number.parseInt(match[1]!, 10);
+        if (!Number.isFinite(parsed)) return 1;
+        const remainingInGroup = Math.max(1, groupEnd - rowIdx);
+        if (parsed === 0) return remainingInGroup;
+        return parsed > 1 ? Math.min(65534, remainingInGroup, parsed) : 1;
       };
-      for (let rowIdx = 0; rowIdx < activeRows.length; rowIdx += 1) {
-        const { tr, groupId } = activeRows[rowIdx]!;
-        const groupEnd = groupEndRow.get(groupId) ?? activeRows.length;
+      for (let rowIdx = 0; rowIdx < trEntries.length; rowIdx += 1) {
+        const { tr, groupId } = trEntries[rowIdx]!;
+        const groupEnd = groupEndRow.get(groupId) ?? trEntries.length;
         const cellNodes = children(tr).filter(
           (c) => (tag(c) === "th" || tag(c) === "td") && !isSkippedElement(c),
         );
+        rowHasExplicitCells[rowIdx] = cellNodes.length > 0;
+        if (!cellNodes.length) continue;
         if (!grid[rowIdx]) grid[rowIdx] = [];
         let col = 0;
         for (const c of cellNodes) {
@@ -116,7 +120,7 @@ export function extractHtml(html: string, url: string) {
           col += colSpan;
         }
       }
-      const rows = grid.filter((r) => Array.isArray(r) && r.length > 0);
+      const rows = grid.filter((r, idx) => rowHasExplicitCells[idx] && Array.isArray(r) && r.length > 0);
       const captionLine = captions.join(" ").trim();
       if (!rows.length) return captionLine ? `\n${captionLine}\n` : "";
       const colCount = Math.max(...rows.map((r) => r.length));

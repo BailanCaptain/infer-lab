@@ -356,8 +356,20 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
         : hasCsa2Flag && isGlm5Next && cfg.index_kpool === undefined
           ? 4
           : undefined;
+    const rawKpoolCompress = cfg.index_kpool_compress;
+    if (
+      rawKpoolCompress !== undefined &&
+      rawKpoolCompress !== null &&
+      typeof rawKpoolCompress !== "boolean"
+    ) {
+      throw new Error(`config 字段 index_kpool_compress 必须是布尔值（收到 ${typeof rawKpoolCompress}）`);
+    }
     const indexKpoolCompress =
-      indexKpoolRaw !== undefined ? bool(cfg, "index_kpool_compress", used, true) : false;
+      indexKpoolRaw !== undefined
+        ? rawKpoolCompress === undefined
+          ? true
+          : rawKpoolCompress === true
+        : false;
     const indexKpool = indexKpoolRaw !== undefined && indexKpoolCompress ? indexKpoolRaw : undefined;
     used.add("indexer_kv_dtype");
     used.add("indexer_cache_dtype");
@@ -932,7 +944,8 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
   if (modelTypeLower === "glm5_next" || modelTypeLower === "glm5_next_text") {
     const glmCfgSrc = "vllm-ascend@c09d3e20:vllm_ascend/models/glm5next/config.py#L110-L158";
     if (cfg.index_topk !== undefined && cfg.index_topk !== null) {
-      if ((cfg.index_dsa_use_layernorm ?? true) !== true) {
+      const dsaUseLayernorm = cfg.index_dsa_use_layernorm === undefined ? true : cfg.index_dsa_use_layernorm;
+      if (dsaUseLayernorm !== true) {
         startupConfigErrors.push({
           id: "calc-glm-dsa-layernorm-required",
           title: "GLM-5.3 稀疏索引器要求 index_dsa_use_layernorm=true",
@@ -942,7 +955,8 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
           source: glmCfgSrc,
         });
       }
-      if ((cfg.index_kpool_compress ?? true) !== true) {
+      const kpoolCompress = cfg.index_kpool_compress === undefined ? true : cfg.index_kpool_compress;
+      if (kpoolCompress !== true) {
         startupConfigErrors.push({
           id: "calc-glm-kpool-compress-required",
           title: "GLM-5.3 稀疏索引器要求 index_kpool_compress=true",
@@ -952,7 +966,9 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
           source: glmCfgSrc,
         });
       }
-      if ((cfg.index_kpool_always_select_tail ?? true) !== true) {
+      const kpoolSelectTail =
+        cfg.index_kpool_always_select_tail === undefined ? true : cfg.index_kpool_always_select_tail;
+      if (kpoolSelectTail !== true) {
         startupConfigErrors.push({
           id: "calc-glm-kpool-select-tail-required",
           title: "GLM-5.3 稀疏索引器要求 index_kpool_always_select_tail=true",
@@ -963,8 +979,10 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
         });
       }
     }
-    if (cfg.mhc ?? true) {
-      if ((cfg.hres_vwnstyle ?? true) !== true) {
+    const mhcEnabled = cfg.mhc === undefined ? true : Boolean(cfg.mhc);
+    if (mhcEnabled) {
+      const hresVwnstyle = cfg.hres_vwnstyle === undefined ? true : cfg.hres_vwnstyle;
+      if (hresVwnstyle !== true) {
         startupConfigErrors.push({
           id: "calc-glm-mhc-hres-vwnstyle-required",
           title: "GLM-5.3 mHC 要求 hres_vwnstyle=true",
@@ -989,7 +1007,7 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
         });
       }
     }
-    const rawScoringFunc = cfg.scoring_func ?? "sigmoid";
+    const rawScoringFunc = cfg.scoring_func === undefined ? "sigmoid" : cfg.scoring_func;
     if (rawScoringFunc !== "softmax" && rawScoringFunc !== "sigmoid") {
       startupConfigErrors.push({
         id: "calc-glm-scoring-func-invalid",
@@ -1064,6 +1082,12 @@ const STRUCTURAL_SCALAR_KEYS = new Set<string>([
   "index_num_heads",
   "index_kpool",
   "index_kpool_compress",
+  "index_kpool_always_select_tail",
+  "index_dsa_use_layernorm",
+  "mhc",
+  "hres_vwnstyle",
+  "mhc_no_norm_weight",
+  "scoring_func",
   "candidate_source_layer_id",
   "candidate_topk_blocks",
   "candidate_block_size",
@@ -1105,6 +1129,7 @@ const STRUCTURAL_SCALAR_KEYS = new Set<string>([
   "num_experts",
   "num_local_experts",
   "num_experts_per_tok",
+  "num_selected_experts",
   "shared_expert_intermediate_size",
   "num_shared_experts",
   "n_shared_experts",
@@ -1179,6 +1204,17 @@ const STRUCTURAL_TRUTHY_FLAG_KEYS = new Set<string>([
   "use_engram",
 ]);
 
+const ROPE_SCALING_SUBCONFIG_KEYS = new Set<string>([
+  "type",
+  "rope_type",
+  "factor",
+  "original_max_position_embeddings",
+  "beta_fast",
+  "beta_slow",
+  "mscale",
+  "mscale_all_dim",
+]);
+
 function pickStructuralScope(scope: Json): Json {
   const out: Json = {};
   for (const [key, val] of Object.entries(scope)) {
@@ -1188,17 +1224,25 @@ function pickStructuralScope(scope: Json): Json {
         .slice(0, 8);
       if (archs.length > 0) out.architectures = archs;
     } else if (STRUCTURAL_TRUTHY_FLAG_KEYS.has(key)) {
-      if (isSafePrimitive(val)) {
+      if (val === null || isSafePrimitive(val)) {
         out[key] = val;
-      } else if (val !== undefined && val !== null) {
+      } else if (val !== undefined) {
         out[key] = isTruthyFlag(val);
       }
-    } else if (STRUCTURAL_SCALAR_KEYS.has(key) && isSafePrimitive(val)) {
+    } else if (STRUCTURAL_SCALAR_KEYS.has(key) && (val === null || isSafePrimitive(val))) {
       out[key] = val;
-    } else if (key === "layer_types" && Array.isArray(val)) {
-      out.layer_types = val.filter((x): x is string => typeof x === "string" && x.length <= 64).slice(0, 512);
+    } else if (key === "layer_types") {
+      if (val === null) {
+        out.layer_types = null;
+      } else if (Array.isArray(val)) {
+        out.layer_types = val
+          .filter((x): x is string => typeof x === "string" && x.length <= 64)
+          .slice(0, 512);
+      }
     } else if (STRUCTURAL_INT_ARRAY_KEYS.has(key)) {
-      if (Array.isArray(val)) {
+      if (val === null) {
+        out[key] = null;
+      } else if (Array.isArray(val)) {
         const ints = val.filter((x): x is number => Number.isSafeInteger(x)).slice(0, 512);
         if (ints.length > 0) out[key] = ints;
         else if (isTruthyFlag(val) && (key === "engram_layers" || key === "engram_layer_ids")) {
@@ -1209,14 +1253,26 @@ function pickStructuralScope(scope: Json): Json {
       } else if (isTruthyFlag(val) && (key === "engram_layers" || key === "engram_layer_ids")) {
         out[key] = [1];
       }
+    } else if (key === "rope_scaling") {
+      if (val === null) {
+        out.rope_scaling = null;
+      } else if (val && typeof val === "object" && !Array.isArray(val)) {
+        const cleanRope: Json = {};
+        for (const [rk, rv] of Object.entries(val as Json)) {
+          if (ROPE_SCALING_SUBCONFIG_KEYS.has(rk) && (rv === null || isSafePrimitive(rv))) {
+            cleanRope[rk] = rv;
+          }
+        }
+        out.rope_scaling = Object.keys(cleanRope).length > 0 ? cleanRope : { rope_type: "custom" };
+      }
     } else if (key === "engram_config" || key === "engram") {
-      if (typeof val === "boolean") {
+      if (val === null || typeof val === "boolean") {
         out[key] = val;
       } else if (val && typeof val === "object" && !Array.isArray(val)) {
         const cleanSub: Json = {};
         for (const [sk, sv] of Object.entries(val as Json)) {
           if (!ENGRAM_SUBCONFIG_KEYS.has(sk)) continue;
-          if (isSafePrimitive(sv)) cleanSub[sk] = sv;
+          if (sv === null || isSafePrimitive(sv)) cleanSub[sk] = sv;
           else if (Array.isArray(sv)) {
             cleanSub[sk] = sv.filter((x): x is number => Number.isSafeInteger(x)).slice(0, 512);
           }
@@ -1226,24 +1282,32 @@ function pickStructuralScope(scope: Json): Json {
       } else if (isTruthyFlag(val)) {
         out[key] = key === "engram" ? true : { enabled: true };
       }
-    } else if (key === "linear_attn_config" && val && typeof val === "object" && !Array.isArray(val)) {
-      const cleanLin: Json = {};
-      for (const [lk, lv] of Object.entries(val as Json)) {
-        if (lk === "num_heads" || lk === "head_dim" || lk === "short_conv_kernel_size") {
-          if (isSafePrimitive(lv)) cleanLin[lk] = lv;
+    } else if (key === "linear_attn_config") {
+      if (val === null) {
+        out.linear_attn_config = null;
+      } else if (val && typeof val === "object" && !Array.isArray(val)) {
+        const cleanLin: Json = {};
+        for (const [lk, lv] of Object.entries(val as Json)) {
+          if (lk === "num_heads" || lk === "head_dim" || lk === "short_conv_kernel_size") {
+            if (lv === null || isSafePrimitive(lv)) cleanLin[lk] = lv;
+          }
         }
+        if (Object.keys(cleanLin).length > 0) out.linear_attn_config = cleanLin;
       }
-      if (Object.keys(cleanLin).length > 0) out.linear_attn_config = cleanLin;
-    } else if (key === "quantization_config" && val && typeof val === "object" && !Array.isArray(val)) {
-      const cleanQuant: Json = {};
-      for (const [qk, qv] of Object.entries(val as Json)) {
-        if (!QUANT_SUBCONFIG_KEYS.has(qk)) continue;
-        if (isSafePrimitive(qv)) cleanQuant[qk] = qv;
-        else if (Array.isArray(qv) && qv.length <= 8 && qv.every((x) => Number.isFinite(x))) {
-          cleanQuant[qk] = qv;
+    } else if (key === "quantization_config") {
+      if (val === null) {
+        out.quantization_config = null;
+      } else if (val && typeof val === "object" && !Array.isArray(val)) {
+        const cleanQuant: Json = {};
+        for (const [qk, qv] of Object.entries(val as Json)) {
+          if (!QUANT_SUBCONFIG_KEYS.has(qk)) continue;
+          if (qv === null || isSafePrimitive(qv)) cleanQuant[qk] = qv;
+          else if (Array.isArray(qv) && qv.length <= 8 && qv.every((x) => Number.isFinite(x))) {
+            cleanQuant[qk] = qv;
+          }
         }
+        if (Object.keys(cleanQuant).length > 0) out.quantization_config = cleanQuant;
       }
-      if (Object.keys(cleanQuant).length > 0) out.quantization_config = cleanQuant;
     }
   }
   return out;
@@ -1274,7 +1338,7 @@ export function extractStructuralHfConfig(raw: unknown): Record<string, unknown>
       .slice(0, 8);
     if (archs.length > 0) top.architectures = archs;
   }
-  if (typeof root.tie_word_embeddings === "boolean") {
+  if (typeof root.tie_word_embeddings === "boolean" || root.tie_word_embeddings === null) {
     top.tie_word_embeddings = root.tie_word_embeddings;
   }
   top.text_config = pickStructuralScope(cfg);

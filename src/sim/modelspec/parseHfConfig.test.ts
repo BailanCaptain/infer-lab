@@ -151,4 +151,102 @@ describe("parseHfConfig dimension bounds and safe integer validation", () => {
     const nextInt0 = parseHfConfig({ ...baseNext, full_attention_interval: 0 });
     expect(nextInt0.layers.every((l) => l.attention.kind === "linear_kda")).toBe(true);
   });
+
+  it("Round-12 Replay P1-5 & P1-7: emits calc-glm-kpool-compress-required on all-linear index_kpool=null and calc-glm-invalid-rope-params on invalid GLM rope_parameters (direct & shared)", () => {
+    const officialGlm = JSON.parse(
+      readFileSync("public/experiences/glm-flow/reference/official-config.json", "utf8"),
+    ) as { text_config: Record<string, unknown>; [k: string]: unknown };
+
+    // Replay P1-5: all 45 layers linear_attention + index_kpool=null + index_topk=2048
+    const allLinearNullKpool = {
+      ...officialGlm,
+      text_config: {
+        ...officialGlm.text_config,
+        layer_types: Array.from({ length: 45 }, () => "linear_attention"),
+        index_kpool: null,
+        index_topk: 2048,
+      },
+    };
+    const p15Direct = parseHfConfig(allLinearNullKpool);
+    expect(p15Direct.startupConfigErrors?.map((e) => e.id)).toContain("calc-glm-kpool-compress-required");
+    const p15Shared = parseHfConfig(extractStructuralHfConfig(allLinearNullKpool));
+    expect(p15Shared.startupConfigErrors?.map((e) => e.id)).toContain("calc-glm-kpool-compress-required");
+
+    // Replay P1-7: partial_rotary_factor=0 on GLM-5.3-Flash -> calc-glm-invalid-rope-params (direct & shared)
+    const glmBadRope = {
+      ...officialGlm,
+      text_config: {
+        ...officialGlm.text_config,
+        rope_parameters: { rope_type: "default", partial_rotary_factor: 0 },
+      },
+    };
+    const p17Direct = parseHfConfig(glmBadRope);
+    expect(p17Direct.startupConfigErrors?.map((e) => e.id)).toContain("calc-glm-invalid-rope-params");
+    expect(p17Direct.startupConfigErrors?.map((e) => e.id)).not.toContain(
+      "calc-rope-partial-rotary-factor-invalid",
+    );
+    const p17Shared = parseHfConfig(extractStructuralHfConfig(glmBadRope));
+    expect(p17Shared.startupConfigErrors?.map((e) => e.id)).toContain("calc-glm-invalid-rope-params");
+
+    // Non-GLM still emits calc-rope-partial-rotary-factor-invalid
+    const nonGlmBadRope = parseHfConfig({
+      ...validQwen3,
+      rope_parameters: { rope_type: "default", partial_rotary_factor: 0 },
+    });
+    expect(nonGlmBadRope.startupConfigErrors?.map((e) => e.id)).toContain(
+      "calc-rope-partial-rotary-factor-invalid",
+    );
+  });
+
+  it("Round-12 New S4: derives derivedMaxPosition and modelMaxLength per vLLM _get_and_verify_max_len (linear scaled, YaRN/LongRoPE unmultiplied, nested RoPE, round-trip)", () => {
+    const qwen3Preset = JSON.parse(
+      readFileSync("src/sim/modelspec/presets/Qwen3-8B.config.json", "utf8"),
+    ) as Record<string, unknown>;
+
+    // Exact S4 reproducer: Qwen3-8B (40960) + linear factor 2 -> derivedMaxPosition = 81920
+    const qwenLinear = {
+      ...qwen3Preset,
+      rope_parameters: { rope_type: "linear", factor: 2 },
+    };
+    const s4Direct = parseHfConfig(qwenLinear);
+    expect(s4Direct.maxPosition).toBe(40960);
+    expect(s4Direct.derivedMaxPosition).toBe(81920);
+    const s4Shared = parseHfConfig(extractStructuralHfConfig(qwenLinear));
+    expect(s4Shared.derivedMaxPosition).toBe(81920);
+
+    // YaRN / DeepSeek-YaRN / Llama3 are already scaled in max_position_embeddings -> do NOT multiply again
+    const yarnSpec = parseHfConfig({
+      ...qwen3Preset,
+      max_position_embeddings: 131072,
+      rope_scaling: { rope_type: "yarn", factor: 4, original_max_position_embeddings: 32768 },
+    });
+    expect(yarnSpec.derivedMaxPosition).toBe(131072);
+
+    // Nested per-layer-type rope_parameters with null nope layer + linear sliding_attention
+    const nestedLinear = {
+      ...qwen3Preset,
+      rope_parameters: {
+        full_attention: null,
+        sliding_attention: { rope_type: "linear", factor: 2 },
+      },
+      model_max_length: 65536,
+    };
+    const nestedDirect = parseHfConfig(nestedLinear);
+    expect(nestedDirect.derivedMaxPosition).toBe(81920);
+    expect(nestedDirect.modelMaxLength).toBe(65536);
+    const nestedShared = parseHfConfig(extractStructuralHfConfig(nestedLinear));
+    expect(nestedShared.derivedMaxPosition).toBe(81920);
+    expect(nestedShared.modelMaxLength).toBe(65536);
+
+    // LongRoPE defaults maxPosition to original_max_position_embeddings while derivedMaxPosition stays max_position_embeddings
+    const longRopeCfg = {
+      ...validQwen3,
+      max_position_embeddings: 4096,
+      original_max_position_embeddings: 2048,
+      rope_parameters: { rope_type: "longrope", factor: 2 },
+    };
+    const longRopeSpec = parseHfConfig(extractStructuralHfConfig(longRopeCfg));
+    expect(longRopeSpec.maxPosition).toBe(2048);
+    expect(longRopeSpec.derivedMaxPosition).toBe(4096);
+  });
 });

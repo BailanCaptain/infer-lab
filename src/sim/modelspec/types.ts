@@ -102,6 +102,10 @@ export interface ModelSpec {
   bytesPerParam: number;
   initializerRange: number;
   maxPosition: number;
+  /** 经 vLLM _get_and_verify_max_len 推导后的最大上下文上限（含 linear/dynamic 等未预乘 factor，YaRN/LongRoPE 不重复乘） */
+  derivedMaxPosition?: number | undefined;
+  /** config.json 顶层或 text_config 声明的 model_max_length（供 --max-model-len 校验优先级使用） */
+  modelMaxLength?: number | undefined;
   /** 是否声明了 rope_scaling（如 YaRN / Dynamic NTK）以允许超过原始 max_position_embeddings */
   hasRopeScaling?: boolean;
   /** 模型自带 config.py 在冷启动初始化时直接抛出的不合法/未实现配置项 */

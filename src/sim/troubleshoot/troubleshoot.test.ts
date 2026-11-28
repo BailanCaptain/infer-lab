@@ -726,5 +726,36 @@ describe("Panel B — Perfetto-lite Schematic Relative-Timeline Sandbox", () => 
     expect(braceInLabelMetrics.metrics.numRequestsWaiting).toBe(17);
     expect(braceInLabelMetrics.metrics.kvCacheUsageRatio).toBeCloseTo(0.98, 5);
     expect(braceInLabelMetrics.findings.map((f) => f.ruleId)).toContain("metrics-kv-preemption-storm");
+
+    // R12-T1: Per-event ASCEND_RT_VISIBLE_DEVICES resolution across restarts and post-fault env dumps
+    const r12EpochLog = [
+      "ASCEND_RT_VISIBLE_DEVICES=3",
+      "2026-04-12 10:00:00 [Rank 0] RuntimeError: NPU out of memory",
+      "2026-04-12 10:05:00 INFO Restart with ASCEND_RT_VISIBLE_DEVICES=5",
+    ].join("\n");
+    const r12EpochReport = analyzeTroubleshootInput(r12EpochLog);
+    expect(r12EpochReport.visibleDevices).toEqual([3]);
+    expect(r12EpochReport.firstFaultVerdict.slotMappable).toBe(true);
+
+    // Unanimous untimestamped env dump appended at bottom of single-run crash report still maps cleanly
+    const appendedEnvReport = analyzeTroubleshootInput(
+      [
+        "2026-04-12 10:00:00 [Rank 0] RuntimeError: NPU out of memory",
+        "export ASCEND_RT_VISIBLE_DEVICES=3",
+      ].join("\n"),
+    );
+    expect(appendedEnvReport.visibleDevices).toEqual([3]);
+    expect(appendedEnvReport.firstFaultVerdict.slotMappable).toBe(true);
+
+    // Later-timestamped post-fault declaration without preceding epoch is marked ambiguous (not retroactively applied)
+    const laterPostDeclReport = analyzeTroubleshootInput(
+      [
+        "2026-04-12 10:00:00 [Rank 0] RuntimeError: NPU out of memory",
+        "2026-04-12 10:05:00 INFO ASCEND_RT_VISIBLE_DEVICES=5",
+      ].join("\n"),
+    );
+    expect(laterPostDeclReport.visibleDevices).toBeNull();
+    expect(laterPostDeclReport.visibleDevicesAmbiguous).toBe(true);
+    expect(laterPostDeclReport.firstFaultVerdict.slotMappable).toBe(false);
   });
 });

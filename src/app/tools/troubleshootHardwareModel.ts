@@ -130,7 +130,8 @@ export function deriveHardwareFaultFrame(
   const activeStage = stages[clampedIdx]!;
 
   const verdict = report.firstFaultVerdict;
-  const maxRank = report.detectedRanks.length > 0 ? Math.max(...report.detectedRanks) : -1;
+  const rankPool = report.primaryEpochRanks ?? report.detectedRanks;
+  const maxRank = rankPool.length > 0 ? Math.max(...rankPool) : -1;
   const visDevs = report.visibleDevices ?? null;
 
   const hasValidExplicitVisMap =
@@ -145,10 +146,11 @@ export function deriveHardwareFaultFrame(
   const workerEvents = (verdict.timelineEvents ?? []).filter((e) => e.rankSource !== "worker-dp-pp");
   const hasMappableWorkerEvent = workerEvents.some((e) => e.slotMappable);
   const ambiguousProvenance =
+    report.visibleDevicesAmbiguous === true ||
     (verdict.rank !== null && verdict.slotMappable === false) ||
     (verdict.rank === null && workerEvents.length > 0 && !hasMappableWorkerEvent);
 
-  const canMap = report.detectedRanks.length > 0 && !exceedsNode && !ambiguousProvenance;
+  const canMap = rankPool.length > 0 && !exceedsNode && !ambiguousProvenance;
   const mappingMode: HardwareFaultMappingMode = !canMap
     ? "logical-only"
     : hasValidExplicitVisMap
@@ -186,10 +188,18 @@ export function deriveHardwareFaultFrame(
     }
   }
 
-  const detectedSet = new Set(report.detectedRanks);
+  const isSameVisibleMapping = (evVis: readonly number[] | null | undefined): boolean => {
+    if (evVis === undefined) return true;
+    const a = evVis ?? null;
+    const b = visDevs;
+    if (a === null || b === null) return a === b;
+    return a.length === b.length && a.every((v, idx) => v === b[idx]);
+  };
+
+  const detectedSet = new Set(rankPool);
   const latestByLogicalRank = new Map<number, FaultTimelineEvent>();
   for (const ev of activeStage.eventsUpToHere) {
-    if (ev.rank !== null) {
+    if (ev.rank !== null && isSameVisibleMapping(ev.visibleDevices)) {
       const prev = latestByLogicalRank.get(ev.rank);
       if (!prev || prev.kind !== "root-cause") {
         latestByLogicalRank.set(ev.rank, ev);
@@ -203,9 +213,13 @@ export function deriveHardwareFaultFrame(
       : null;
   const rootUnitActive = rootLogicalActive !== null ? (logicalToUnit.get(rootLogicalActive) ?? null) : null;
 
+  const activeStageTailEvent = activeStage.eventsUpToHere[activeStage.eventsUpToHere.length - 1];
+  const stageFocusInSameEpoch =
+    activeStageTailEvent === undefined ||
+    (activeStageTailEvent.slotMappable && isSameVisibleMapping(activeStageTailEvent.visibleDevices));
   const activeFocusUnit =
-    activeStage.focusRank !== null
-      ? (logicalToUnit.get(activeStage.focusRank) ?? activeStage.focusRank)
+    canMap && stageFocusInSameEpoch && activeStage.focusRank !== null
+      ? (logicalToUnit.get(activeStage.focusRank) ?? null)
       : null;
   const normalizedActiveStage: FaultReplayStage =
     activeFocusUnit !== activeStage.focusRank ? { ...activeStage, focusRank: activeFocusUnit } : activeStage;

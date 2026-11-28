@@ -83,14 +83,15 @@ export function extractHtml(html: string, url: string, opts?: { maxTableCells?: 
       );
       const rowHasExplicitCells: boolean[] = trCellNodes.map((cells) => cells.length > 0);
       const occupied = new Set<string>();
+      const HTML_NON_NEGATIVE_INT_RE = /^[\t\n\f\r ]*\+?([0-9]+)/;
       const parseColSpan = (raw: string | undefined) => {
-        const match = raw !== undefined ? /^\s*(\d+)/.exec(raw) : null;
+        const match = raw !== undefined ? HTML_NON_NEGATIVE_INT_RE.exec(raw) : null;
         if (!match) return 1;
         const parsed = Number.parseInt(match[1]!, 10);
         return Number.isFinite(parsed) && parsed > 1 ? Math.min(1000, parsed) : 1;
       };
       const parseRowSpan = (raw: string | undefined, rowIdx: number, groupEnd: number) => {
-        const match = raw !== undefined ? /^\s*(\d+)/.exec(raw) : null;
+        const match = raw !== undefined ? HTML_NON_NEGATIVE_INT_RE.exec(raw) : null;
         if (!match) return 1;
         const parsed = Number.parseInt(match[1]!, 10);
         if (!Number.isFinite(parsed)) return 1;

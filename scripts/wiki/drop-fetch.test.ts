@@ -171,6 +171,45 @@ it("collapses multi-paragraph HTML table cells into contiguous GFM rows with hea
   expect(headerCols[65]).toBe("B");
   expect(dataCols[64]).toBe("65");
   expect(dataCols[65]).toBe("66");
+
+  // Round-12 R12-T3: WHATWG HTML non-negative integer rules for colspan/rowspan (+65, +2, +0, +-2, -2)
+  const plusWide66Html = `<html><main><table><tr><th colspan="+65">A</th><th>B</th></tr><tr>${row66Cells}</tr></table></main></html>`;
+  const plusWide66 = extractHtml(plusWide66Html, "https://example.com/wide-colspan-plus65");
+  const plusWideLines = plusWide66.text.split("\n").filter((l) => l.startsWith("|"));
+  expect(plusWideLines).toHaveLength(3);
+  const plusHeaderCols = plusWideLines[0]!
+    .split("|")
+    .slice(1, -1)
+    .map((c) => c.trim());
+  const plusDataCols = plusWideLines[2]!
+    .split("|")
+    .slice(1, -1)
+    .map((c) => c.trim());
+  expect(plusHeaderCols).toHaveLength(66);
+  expect(plusHeaderCols[0]).toBe("A");
+  expect(plusHeaderCols[64]).toBe("");
+  expect(plusHeaderCols[65]).toBe("B");
+  expect(plusDataCols[65]).toBe("66");
+
+  const plus2ColRowHtml =
+    "<html><main><p>" +
+    "这是一段超过八十个字符的说明正文，用于验证带前导正号的跨列和跨行整数属性遵循标准解析规则而非法负号或双符号退回一。" +
+    '</p><table><tr><th colspan="+2">A</th><th>B</th></tr>' +
+    '<tr><td rowspan="+2">R</td><td>2</td><td>3</td></tr>' +
+    "<tr><td>4</td><td>5</td></tr></table></main></html>";
+  const plus2ColRow = extractHtml(plus2ColRowHtml, "https://example.com/plus2-span");
+  expect(plus2ColRow.text).toContain(
+    ["| A |  | B |", "| --- | --- | --- |", "| R | 2 | 3 |", "| R | 4 | 5 |"].join("\n"),
+  );
+
+  for (const fallbackSpan of ["+0", "+-2", "-2", "++2"]) {
+    const invalidSpanHtml =
+      "<html><main><p>" +
+      "这是一段超过八十个字符的说明正文，用于验证零跨列和非法符号组合在提取表格时全部按规范回退为单列宽度一而不错位。" +
+      `</p><table><tr><th colspan="${fallbackSpan}">A</th><th>B</th></tr><tr><td>1</td><td>2</td></tr></table></main></html>`;
+    const invalidSpan = extractHtml(invalidSpanHtml, "https://example.com/invalid-span");
+    expect(invalidSpan.text).toContain(["| A | B |", "| --- | --- |", "| 1 | 2 |"].join("\n"));
+  }
 });
 it("rejects local/private and alternative IP encodings before any request", async () => {
   for (const address of [

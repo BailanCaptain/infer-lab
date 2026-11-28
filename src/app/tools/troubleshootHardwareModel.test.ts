@@ -1,7 +1,10 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { getTroubleshootFixture } from "../../sim/troubleshoot/fixtures";
 import { analyzeTroubleshootInput } from "../../sim/troubleshoot/logAnalyzer";
 import { WARGAME_SCENARIOS } from "../../sim/wargame/scenarios";
+import { TroubleshootHardwareStage } from "./TroubleshootHardwareStage";
 import { deriveHardwareFaultFrame } from "./troubleshootHardwareModel";
 
 describe("troubleshootHardwareModel — 3D Ascend Fault Replay State Derivation", () => {
@@ -89,12 +92,79 @@ describe("troubleshootHardwareModel — 3D Ascend Fault Replay State Derivation"
     expect(deriveHardwareFaultFrame(ep9Report, "a3-die64g", 1).rankUnits[9]?.physicalSlot).toBe(4);
     expect(deriveHardwareFaultFrame(ep9Report, "a3-die64g", 1).rankUnits[9]?.dieIndex).toBe(1);
 
-    // Multi-host device=3 stays logical-only even on 8-rank A2
+    // Multi-host device=3 stays logical-only even on 8-rank A2, and R12-T2 never highlights physical slot 3
     const hostDev = analyzeTroubleshootInput(
       "[host b] 2026-04-12 10:05:00 ERROR device=3 RuntimeError: NPU out of memory",
     );
     const hostFrame = deriveHardwareFaultFrame(hostDev, "a2-64g", 1);
     expect(hostFrame.mappingMode).toBe("logical-only");
+    expect(hostFrame.activeStage.focusRank).toBeNull();
     expect(hostFrame.rankUnits.every((u) => u.state === "unmapped")).toBe(true);
+
+    const renderedStage = renderToStaticMarkup(
+      createElement(TroubleshootHardwareStage, {
+        report: hostDev,
+        defaultCardId: "a2-64g",
+        selectedRank: null,
+        onSelectEvidence: () => {},
+      }),
+    );
+    for (let slot = 0; slot < 8; slot += 1) {
+      expect(renderedStage).toContain(`data-testid="troubleshoot-3d-slot-${slot}"`);
+    }
+    const buttonTags = renderedStage.match(/<button[^>]*data-testid="troubleshoot-3d-slot-\d+"[^>]*>/g) ?? [];
+    expect(buttonTags).toHaveLength(8);
+    for (const tagHtml of buttonTags) {
+      expect(tagHtml).toContain("border:1px solid #c4c6bc");
+      expect(tagHtml).not.toContain("2px solid");
+    }
+  });
+
+  it("R12-T1: resolves per-epoch ASCEND_RT_VISIBLE_DEVICES so a later restart line never shifts an earlier fault's physical slot", () => {
+    const restartLog = [
+      "ASCEND_RT_VISIBLE_DEVICES=3",
+      "2026-04-12 10:00:00 ERROR [Rank 0] RuntimeError: NPU out of memory",
+      "2026-04-12 10:05:00 INFO Restarting worker with ASCEND_RT_VISIBLE_DEVICES=5",
+    ].join("\n");
+    const report = analyzeTroubleshootInput(restartLog);
+    expect(report.visibleDevices).toEqual([3]);
+    expect(report.firstFaultVerdict.rank).toBe(0);
+
+    const frame = deriveHardwareFaultFrame(report, "a2-64g", 99);
+    expect(frame.mappingMode).toBe("single-node-mapped");
+    expect(frame.activeStage.focusRank).toBe(3);
+    expect(frame.rankUnits[3]?.state).toBe("root-cause");
+    expect(frame.rankUnits[3]?.logicalRank).toBe(0);
+    expect(frame.rankUnits[5]?.state).toBe("idle");
+
+    // Later restart epoch with its own Rank-1 timeout does not corrupt Epoch-1 physical slot 3 mapping
+    const crossEpochLog = [
+      "ASCEND_RT_VISIBLE_DEVICES=3",
+      "2026-04-12 10:00:00 ERROR [Rank 0] RuntimeError: NPU out of memory",
+      "2026-04-12 10:05:00 INFO ASCEND_RT_VISIBLE_DEVICES=5,6",
+      "2026-04-12 10:06:00 ERROR [Rank 1] EI0006 Notify wait execute timeout during AllReduce",
+    ].join("\n");
+    const crossEpochReport = analyzeTroubleshootInput(crossEpochLog);
+    expect(crossEpochReport.visibleDevices).toEqual([3]);
+    expect(crossEpochReport.firstFaultVerdict.cascadeRanks).toEqual([]);
+    const crossFrame = deriveHardwareFaultFrame(crossEpochReport, "a2-64g", 99);
+    expect(crossFrame.mappingMode).toBe("single-node-mapped");
+    expect(crossFrame.rankUnits[3]?.state).toBe("root-cause");
+    expect(crossFrame.rankUnits[5]?.state).toBe("idle");
+    expect(crossFrame.rankUnits[6]?.state).toBe("idle");
+
+    // Conflicting post-fault declarations without a preceding epoch degrade to logical-only (ambiguous)
+    const ambiguousPostLog = [
+      "2026-04-12 10:00:00 ERROR [Rank 0] RuntimeError: NPU out of memory",
+      "ASCEND_RT_VISIBLE_DEVICES=3",
+      "ASCEND_RT_VISIBLE_DEVICES=5",
+    ].join("\n");
+    const ambiguousReport = analyzeTroubleshootInput(ambiguousPostLog);
+    expect(ambiguousReport.visibleDevices).toBeNull();
+    expect(ambiguousReport.visibleDevicesAmbiguous).toBe(true);
+    const ambiguousFrame = deriveHardwareFaultFrame(ambiguousReport, "a2-64g", 99);
+    expect(ambiguousFrame.mappingMode).toBe("logical-only");
+    expect(ambiguousFrame.activeStage.focusRank).toBeNull();
+    expect(ambiguousFrame.rankUnits.every((u) => u.state === "unmapped")).toBe(true);
   });
 });

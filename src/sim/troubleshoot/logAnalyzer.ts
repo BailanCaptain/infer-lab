@@ -38,6 +38,7 @@ export interface FaultTimelineEvent {
   rank: number | null;
   rankSource: RankSource | null;
   slotMappable: boolean;
+  visibleDevices?: readonly number[] | null | undefined;
   kind: FaultTimelineEventKind;
   signalTag: string;
   rawLine: string;
@@ -111,7 +112,9 @@ export interface LogAnalysisReport {
   inputKind: "empty" | "logs" | "metrics" | "mixed";
   totalLines: number;
   detectedRanks: number[];
+  primaryEpochRanks?: readonly number[] | undefined;
   visibleDevices?: readonly number[] | null | undefined;
+  visibleDevicesAmbiguous?: boolean | undefined;
   firstFaultVerdict: FirstFaultVerdict;
   metrics: ParsedMetricsSnapshot;
   findings: LogDiagnosisFinding[];
@@ -129,6 +132,9 @@ interface ParsedLogLine {
   timestamp: string | null;
   timestampMs: number | null;
   timestampDomain?: TimestampDomain | null | undefined;
+  visibleDevices?: readonly number[] | null | undefined;
+  visibleDevicesEpoch?: number | null | undefined;
+  visibleDevicesAmbiguous?: boolean | undefined;
 }
 
 interface ClassifiedSignal extends ParsedLogLine {
@@ -279,21 +285,65 @@ function extractPid(line: string): number | null {
 
 const VISIBLE_DEVICES_LOG_RE =
   /ASCEND_RT_VISIBLE_DEVICES['"\s:=]+([0-9]+(?:\s*,\s*[0-9]+)*)(?=$|['"\s;)\]}])/i;
+const VISIBLE_DEVICES_ANY_ASSIGN_RE = /ASCEND_RT_VISIBLE_DEVICES['"\s]*[:=]/i;
+
+interface VisibleDevicesDeclaration {
+  epochId: number;
+  lineIdx: number;
+  lineNumber: number;
+  hostKey: string;
+  timestampMs: number | null;
+  timestampDomain: TimestampDomain | null;
+  devices: number[] | null;
+}
+
+function sameDeviceList(a: readonly number[], b: readonly number[]): boolean {
+  return a.length === b.length && a.every((v, idx) => v === b[idx]);
+}
+
+function sameNullableDeviceList(
+  a: readonly number[] | null | undefined,
+  b: readonly number[] | null | undefined,
+): boolean {
+  const na = a ?? null;
+  const nb = b ?? null;
+  if (na === null || nb === null) return na === nb;
+  return sameDeviceList(na, nb);
+}
+
+function parseVisibleDevicesValue(rawLine: string): { matched: boolean; devices: number[] | null } {
+  const m = VISIBLE_DEVICES_LOG_RE.exec(rawLine);
+  if (m?.[1]) {
+    const parts = m[1].split(",").map((s) => s.trim());
+    const nums = parts.map((s) => Number.parseInt(s, 10));
+    const allValid =
+      nums.length === parts.length &&
+      nums.length > 0 &&
+      nums.every((n, i) => /^\d+$/.test(parts[i]!) && Number.isInteger(n) && n >= 0 && n < 4096) &&
+      new Set(nums).size === nums.length;
+    return { matched: true, devices: allValid ? nums : null };
+  }
+  if (VISIBLE_DEVICES_ANY_ASSIGN_RE.test(rawLine)) {
+    return { matched: true, devices: null };
+  }
+  return { matched: false, devices: null };
+}
 
 export function extractVisibleDevicesFromLog(input: string): number[] | null {
-  let latest: number[] | null = null;
+  let unanimous: number[] | null = null;
+  let sawAny = false;
   for (const rl of input.split(/\r?\n/)) {
-    const m = VISIBLE_DEVICES_LOG_RE.exec(rl);
-    if (!m?.[1]) continue;
-    const nums = m[1]
-      .split(",")
-      .map((s) => Number.parseInt(s.trim(), 10))
-      .filter((n) => Number.isInteger(n) && n >= 0 && n < 4096);
-    if (nums.length > 0 && new Set(nums).size === nums.length) {
-      latest = nums;
+    const parsed = parseVisibleDevicesValue(rl);
+    if (!parsed.matched) continue;
+    if (parsed.devices === null) return null;
+    if (!sawAny) {
+      unanimous = parsed.devices;
+      sawAny = true;
+    } else if (!sameDeviceList(unanimous!, parsed.devices)) {
+      return null;
     }
   }
-  return latest;
+  return unanimous;
 }
 
 const DAY_MS = 86_400_000;
@@ -552,6 +602,7 @@ function parseLogLines(input: string): ParsedLogLine[] {
     });
   }
 
+  annotateLineVisibleDevices(parsed);
   return parsed;
 }
 
@@ -792,9 +843,9 @@ function classifyLineSignal(line: ParsedLogLine): ClassifiedSignal | null {
   return null;
 }
 
-function haveComparableTimestamps(
-  a: Pick<ParsedLogLine, "timestampMs" | "timestampDomain">,
-  b: Pick<ParsedLogLine, "timestampMs" | "timestampDomain">,
+function haveComparableDeclTimestamps(
+  a: { timestampMs: number | null; timestampDomain?: TimestampDomain | null | undefined },
+  b: { timestampMs: number | null; timestampDomain?: TimestampDomain | null | undefined },
 ): boolean {
   return (
     a.timestampMs !== null &&
@@ -804,6 +855,103 @@ function haveComparableTimestamps(
     a.timestampDomain === b.timestampDomain
   );
 }
+
+function annotateLineVisibleDevices(lines: ParsedLogLine[]): void {
+  const decls: VisibleDevicesDeclaration[] = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i]!;
+    const parsedVal = parseVisibleDevicesValue(line.rawLine);
+    if (!parsedVal.matched) continue;
+    decls.push({
+      epochId: decls.length,
+      lineIdx: i,
+      lineNumber: line.lineNumber,
+      hostKey: (line.hostTag ?? "").toLowerCase(),
+      timestampMs: line.timestampMs,
+      timestampDomain: line.timestampDomain ?? null,
+      devices: parsedVal.devices,
+    });
+  }
+  if (decls.length === 0) return;
+
+  const hostScopedDecls = decls.filter((d) => d.hostKey !== "");
+  let multiHostDisagree = false;
+  if (hostScopedDecls.length > 1) {
+    const firstValid = hostScopedDecls[0]!.devices;
+    multiHostDisagree =
+      firstValid === null ||
+      hostScopedDecls.some((d) => d.devices === null || !sameDeviceList(d.devices, firstValid));
+  }
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const target = lines[i]!;
+    const hostKey = (target.hostTag ?? "").toLowerCase();
+    if (hostKey === "" && multiHostDisagree) {
+      target.visibleDevices = null;
+      target.visibleDevicesEpoch = null;
+      target.visibleDevicesAmbiguous = true;
+      continue;
+    }
+    const compatible =
+      hostKey !== "" ? decls.filter((d) => d.hostKey === hostKey || d.hostKey === "") : decls;
+    if (compatible.length === 0) {
+      target.visibleDevices = null;
+      target.visibleDevicesEpoch = null;
+      target.visibleDevicesAmbiguous = true;
+      continue;
+    }
+
+    const preceding = compatible.filter(
+      (d) =>
+        d.lineIdx <= i && !(haveComparableDeclTimestamps(d, target) && d.timestampMs! > target.timestampMs!),
+    );
+    if (preceding.length > 0) {
+      const latest = preceding[preceding.length - 1]!;
+      const latestDevices = latest.devices;
+      const concurrentConflict =
+        latestDevices === null ||
+        preceding.some(
+          (p) =>
+            p !== latest &&
+            (p.lineNumber === latest.lineNumber ||
+              (haveComparableDeclTimestamps(p, latest) && p.timestampMs === latest.timestampMs)) &&
+            (p.devices === null || !sameDeviceList(p.devices, latestDevices)),
+        );
+      if (concurrentConflict || latestDevices === null) {
+        target.visibleDevices = null;
+        target.visibleDevicesEpoch = null;
+        target.visibleDevicesAmbiguous = true;
+      } else {
+        target.visibleDevices = latestDevices;
+        target.visibleDevicesEpoch = latest.epochId;
+        target.visibleDevicesAmbiguous = false;
+      }
+      continue;
+    }
+
+    // Only post-line declarations exist: accept ONLY if unanimous across compatible declarations and not timestamped strictly later
+    const firstDevices = compatible[0]!.devices;
+    const allUnanimousAndNotLater =
+      firstDevices !== null &&
+      compatible.every(
+        (d) =>
+          d.devices !== null &&
+          sameDeviceList(d.devices, firstDevices) &&
+          !(haveComparableDeclTimestamps(d, target) && d.timestampMs! > target.timestampMs!),
+      );
+    if (allUnanimousAndNotLater) {
+      target.visibleDevices = firstDevices;
+      target.visibleDevicesEpoch = compatible[0]!.epochId;
+      target.visibleDevicesAmbiguous = false;
+    } else {
+      target.visibleDevices = null;
+      target.visibleDevicesEpoch = null;
+      target.visibleDevicesAmbiguous = true;
+    }
+  }
+}
+
+const haveComparableTimestamps = haveComparableDeclTimestamps;
 
 function compareSignalsChronologically(a: ClassifiedSignal, b: ClassifiedSignal): number {
   if (haveComparableTimestamps(a, b) && a.timestampMs !== b.timestampMs) {
@@ -822,8 +970,11 @@ function toPrimaryEvidence(sig: ClassifiedSignal): PrimaryEvidenceLine {
   };
 }
 
-function isSlotMappableSignal(sig: Pick<ParsedLogLine, "rank" | "rankSource">, anyHostTag: boolean): boolean {
-  if (sig.rank === null || anyHostTag) return false;
+function isSlotMappableSignal(
+  sig: Pick<ParsedLogLine, "rank" | "rankSource" | "visibleDevicesAmbiguous">,
+  anyHostTag: boolean,
+): boolean {
+  if (sig.rank === null || anyHostTag || sig.visibleDevicesAmbiguous) return false;
   return (
     sig.rankSource === "explicit-rank" ||
     sig.rankSource === "worker-tp" ||
@@ -832,12 +983,19 @@ function isSlotMappableSignal(sig: Pick<ParsedLogLine, "rank" | "rankSource">, a
   );
 }
 
+function hasConflictingVisibleDevices(a: ParsedLogLine, b: ParsedLogLine): boolean {
+  if (a.visibleDevicesAmbiguous || b.visibleDevicesAmbiguous) return true;
+  if (a.visibleDevices === undefined && b.visibleDevices === undefined) return false;
+  return !sameNullableDeviceList(a.visibleDevices ?? null, b.visibleDevices ?? null);
+}
+
 function classifyCascadeAgainstWinner(
   winner: ClassifiedSignal | null,
   cascade: ClassifiedSignal,
 ): "confirmed-after" | "earlier-than-primary" | "unverified-order" | "no-primary" {
   if (!winner || winner.rank === null) return "no-primary";
   if (cascade.rank === winner.rank) return "unverified-order";
+  if (hasConflictingVisibleDevices(winner, cascade)) return "unverified-order";
   if (haveComparableTimestamps(winner, cascade)) {
     return cascade.timestampMs! < winner.timestampMs! ? "earlier-than-primary" : "confirmed-after";
   }
@@ -868,6 +1026,7 @@ function buildFaultTimelineEvents(
             : "unattributed-cascade";
     }
 
+    const crossEpochFromWinner = Boolean(winner && hasConflictingVisibleDevices(winner, sig));
     const evt: FaultTimelineEvent = {
       id: `evt-L${sig.lineNumber}-R${sig.rank ?? "na"}`,
       lineNumber: sig.lineNumber,
@@ -875,7 +1034,8 @@ function buildFaultTimelineEvents(
       timestampMs: sig.timestampMs,
       rank: sig.rank,
       rankSource: sig.rankSource,
-      slotMappable: isSlotMappableSignal(sig, anyHostTag),
+      slotMappable: !crossEpochFromWinner && isSlotMappableSignal(sig, anyHostTag),
+      ...(sig.visibleDevices !== undefined ? { visibleDevices: sig.visibleDevices } : {}),
       kind,
       signalTag: sig.signalTag,
       rawLine: sig.rawLine.trim(),
@@ -1859,7 +2019,6 @@ export function analyzeTroubleshootInput(rawInput: string): LogAnalysisReport {
   }
 
   const lines = parseLogLines(rawInput);
-  const visibleDevices = extractVisibleDevicesFromLog(rawInput);
   const metrics = parsePrometheusMetrics(rawInput);
   const nonEmptyLines = lines.filter((l) => l.trimmed.length > 0);
   const nonMetricLines = nonEmptyLines.filter(
@@ -1880,6 +2039,44 @@ export function analyzeTroubleshootInput(rawInput: string): LogAnalysisReport {
 
   const anyHostTag = lines.some((l) => l.hostTag !== null);
   const firstFaultVerdict = computeFirstFaultVerdict(signals, anyHostTag);
+
+  const sortedPrimaries = signals.filter((s) => s.kind === "root-cause").sort(compareSignalsChronologically);
+  const sortedCascades = signals.filter((s) => s.kind === "cascade").sort(compareSignalsChronologically);
+  const anchorLine: ParsedLogLine | undefined =
+    sortedPrimaries.find((s) => s.rank !== null) ??
+    sortedPrimaries[0] ??
+    sortedCascades.find((s) => s.rank !== null) ??
+    sortedCascades[0] ??
+    lines.find((l) => l.rank !== null);
+
+  let visibleDevices: number[] | null = null;
+  let visibleDevicesAmbiguous = false;
+  const primaryEpochRankSet = new Set<number>();
+  if (anchorLine) {
+    visibleDevicesAmbiguous = Boolean(anchorLine.visibleDevicesAmbiguous);
+    visibleDevices = visibleDevicesAmbiguous
+      ? null
+      : anchorLine.visibleDevices
+        ? [...anchorLine.visibleDevices]
+        : null;
+    for (const line of lines) {
+      if (line.rank === null || line.visibleDevicesAmbiguous) continue;
+      if (
+        anchorLine.visibleDevices === undefined
+          ? line.visibleDevices === undefined
+          : sameNullableDeviceList(line.visibleDevices ?? null, visibleDevices)
+      ) {
+        primaryEpochRankSet.add(line.rank);
+      }
+    }
+  } else {
+    visibleDevices = extractVisibleDevicesFromLog(rawInput);
+    const hasAnyDecl = lines.some((l) => parseVisibleDevicesValue(l.rawLine).matched);
+    if (hasAnyDecl && visibleDevices === null) {
+      visibleDevicesAmbiguous = true;
+    }
+  }
+
   const findings = evaluateRules(lines, metrics, firstFaultVerdict);
 
   const matchedLineNumbers = new Set<number>();
@@ -1894,11 +2091,21 @@ export function analyzeTroubleshootInput(rawInput: string): LogAnalysisReport {
     .slice(0, 6)
     .map(toMatched);
 
+  const detectedRanks = [...detectedRankSet].sort((a, b) => a - b);
+  const primaryEpochRanks =
+    primaryEpochRankSet.size > 0
+      ? [...primaryEpochRankSet].sort((a, b) => a - b)
+      : visibleDevicesAmbiguous
+        ? []
+        : detectedRanks;
+
   return {
     inputKind,
     totalLines: nonEmptyLines.length,
-    detectedRanks: [...detectedRankSet].sort((a, b) => a - b),
+    detectedRanks,
+    primaryEpochRanks,
     visibleDevices,
+    ...(visibleDevicesAmbiguous ? { visibleDevicesAmbiguous: true } : {}),
     firstFaultVerdict,
     metrics,
     findings,

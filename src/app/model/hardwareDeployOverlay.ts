@@ -829,6 +829,7 @@ export interface DeployModelStructuralSpec {
   readonly kvLoraRank?: number | undefined;
   readonly qkRopeHeadDim?: number | undefined;
   readonly cedKvSourceCount?: number | undefined;
+  readonly cedKvHeadDim?: number | undefined;
   readonly hasCsa2: boolean;
   readonly hasKda: boolean;
   readonly hasEngram: boolean;
@@ -973,6 +974,7 @@ export const DEPLOY_MODEL_STRUCTURAL_SPECS: Readonly<
     kvLoraRank: 512,
     qkRopeHeadDim: 64,
     cedKvSourceCount: 4,
+    cedKvHeadDim: 512,
     hasCsa2: true,
     hasKda: false,
     hasEngram: true,
@@ -1183,7 +1185,12 @@ export function resolveDeployModelStructuralSpec(
       hasMla,
       kvLoraRank: firstFull?.kvLoraRank,
       qkRopeHeadDim: firstFull?.qkRopeHeadDim,
-      ...(cedKvSources > 0 ? { cedKvSourceCount: cedKvSources } : {}),
+      ...(cedKvSources > 0
+        ? {
+            cedKvSourceCount: cedKvSources,
+            cedKvHeadDim: firstFull?.kvHeadDim ?? firstFull?.kvLoraRank ?? 512,
+          }
+        : {}),
       hasCsa2,
       hasKda,
       hasEngram: Boolean(parsedSpec.engram?.enabled),
@@ -1424,9 +1431,10 @@ export function computeRankShardSummary(
   if (spec.hasMla) {
     const lora = spec.kvLoraRank ?? 512;
     const rope = spec.qkRopeHeadDim ?? 64;
+    const cedDim = spec.cedKvHeadDim ?? lora;
     const latentVec =
       spec.cedKvSourceCount && spec.cedKvSourceCount > 0
-        ? `512 维（含 ${rope} 维 RoPE）`
+        ? `${cedDim} 维（含 ${rope} 维 RoPE）`
         : rope > 0
           ? `c_KV(${lora}) + k_R(${rope})`
           : `c_KV(${lora})`;

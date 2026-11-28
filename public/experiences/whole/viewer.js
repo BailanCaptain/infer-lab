@@ -392,7 +392,7 @@ const DEPLOY_MODEL_SPECS={
  'qwen3-30b-a3b':{L:48,nH:32,nKv:4,moe:1,fDense:0,nExp:128,topK:8,nShared:0,mla:0,csa2:0,kda:0,engram:0,tie:0,tpl:0},
  'qwen3-235b-a22b':{L:94,nH:64,nKv:4,moe:1,fDense:0,nExp:128,topK:8,nShared:0,mla:0,csa2:0,kda:0,engram:0,tie:0,tpl:0},
  'deepseek-v3-mla':{L:61,nH:128,nKv:1,moe:1,fDense:3,nExp:256,topK:8,nShared:1,mla:1,kvLora:512,qkRope:64,csa2:0,kda:0,engram:0,tie:0,tpl:0},
- 'deepseek-v4-1-flash':{L:40,nH:64,nKv:1,moe:1,fDense:0,nExp:384,topK:6,nShared:1,mla:1,kvLora:512,qkRope:64,kvSrc:4,csa2:1,kda:0,engram:1,tie:0,tpl:0},
+ 'deepseek-v4-1-flash':{L:40,nH:64,nKv:1,moe:1,fDense:0,nExp:384,topK:6,nShared:1,mla:1,kvLora:512,qkRope:64,kvSrc:4,kvDim:512,csa2:1,kda:0,engram:1,tie:0,tpl:0},
  'glm-5-3-flash':{L:45,nH:64,nKv:1,moe:1,fDense:3,nExp:288,topK:8,nShared:1,mla:1,kvLora:512,qkRope:0,csa2:1,kda:1,engram:0,tie:0,tpl:0},
  'hybrid-kda-gqa':{L:32,nH:32,nKv:8,moe:0,fDense:32,nExp:0,topK:0,nShared:0,mla:0,csa2:0,kda:1,engram:0,tie:0,tpl:0},
  'csa2-sparse-mla':{L:61,nH:128,nKv:1,moe:1,fDense:3,nExp:256,topK:8,nShared:1,mla:1,kvLora:512,qkRope:64,csa2:1,kda:0,engram:0,tie:0,tpl:0},
@@ -463,15 +463,29 @@ function resolveCustomSpecOverride(baseSpec){
    if(typeof v!=='boolean')throw new Error(k);
    return v;
   };
+  const optIntArr=(o,k,lo,hi,nonEmpty)=>{
+   const v=o[k];
+   if(v===undefined||v===null)return null;
+   if(!Array.isArray(v)||(nonEmpty&&v.length===0))throw new Error(k);
+   return v.map(el=>{if(typeof el!=='number'||!Number.isSafeInteger(el)||el<lo||el>hi)throw new Error(k);return el;});
+  };
   optInt(cfg,'hidden_size',1,65536,4096);
   optInt(cfg,'vocab_size',1,2000000,32000);
   optInt(cfg,'intermediate_size',1,262144,4096);
   optInt(cfg,'moe_intermediate_size',1,262144,1024);
-  optInt(cfg,'head_dim',0,8192,128);
+  const headDimExplicit=optInt(cfg,'head_dim',0,8192,null);
   optInt(cfg,'max_position_embeddings',1,100000000,32768);
   optInt(cfg,'full_attention_interval',0,512,4);
   const mType=String(cfg.model_type||root.model_type||'').trim().toLowerCase();
   const L=optInt(cfg,'num_hidden_layers',1,512,baseSpec.L);
+  if(cfg.layer_types!==undefined&&cfg.layer_types!==null){
+   if(!Array.isArray(cfg.layer_types)||cfg.layer_types.length===0||cfg.layer_types.some(t=>typeof t!=='string'||!t.trim()))throw new Error('layer_types');
+  }
+  optIntArr(cfg,'index_source_layer_ids',0,L-1,true);
+  if(cfg.compress_ratios!==undefined&&cfg.compress_ratios!==null){
+   const cr=optIntArr(cfg,'compress_ratios',0,64,true);
+   if(cr.length<L)throw new Error('compress_ratios');
+  }
   const linearMask=resolveLinearLayerMask(cfg,mType,L);
   const hasFullLayer=linearMask.some(v=>!v);
   const kda=linearMask.some(Boolean)?1:0;
@@ -504,7 +518,8 @@ function resolveCustomSpecOverride(baseSpec){
   const shInter=optInt(cfg,'shared_expert_intermediate_size',0,262144,0);
   const nShared=cfg.num_shared_experts!=null?optInt(cfg,'num_shared_experts',0,1024,0):(cfg.n_shared_experts!=null?optInt(cfg,'n_shared_experts',0,1024,0):(shInter>0?1:0));
   const fDense=moe?optInt(cfg,'first_k_dense_replace',0,512,0):L;
-  const mlpOnlySet=new Set(Array.isArray(cfg.mlp_only_layers)?cfg.mlp_only_layers.map(Number).filter(Number.isInteger):[]);
+  const mlpOnlyArr=optIntArr(cfg,'mlp_only_layers',0,L-1,false);
+  const mlpOnlySet=new Set(mlpOnlyArr||[]);
   const hasMoeFreq=cfg.moe_layer_freq!==undefined&&cfg.moe_layer_freq!==null&&cfg.decoder_sparse_step===undefined;
   const sparseStep=cfg.decoder_sparse_step!=null?optInt(cfg,'decoder_sparse_step',1,512,1):optInt(cfg,'moe_layer_freq',1,512,1);
   const moeMask=moe?Array.from({length:L},(_,idx)=>{
@@ -513,10 +528,12 @@ function resolveCustomSpecOverride(baseSpec){
   }):null;
   const kvLora=kvLoraExplicit??(baseSpec.kvLora??512);
   const qkRope=qkRopeExplicit??(baseSpec.qkRope??64);
-  const kvSrc=Array.isArray(cfg.kv_source_layer_ids)&&cfg.kv_source_layer_ids.length>0?new Set(cfg.kv_source_layer_ids.map(v=>{if(typeof v!=='number'||!Number.isSafeInteger(v)||v<0||v>=L)throw new Error('kv_source_layer_ids');return v;})).size:(mType==='deepseek_v41'&&L===40?4:0);
+  const kvSrcArr=optIntArr(cfg,'kv_source_layer_ids',0,L-1,true);
+  const kvSrc=kvSrcArr?new Set(kvSrcArr).size:(mType==='deepseek_v41'&&L===40?4:0);
+  const kvDim=kvSrc>0?((headDimExplicit!==null&&headDimExplicit>0)?headDimExplicit:kvLora):kvLora;
   const engram=(isTruthyHfFlag(cfg.use_engram)||isTruthyHfFlag(cfg.engram)||isTruthyHfFlag(cfg.engram_layers)||isTruthyHfFlag(cfg.engram_layer_ids)||isTruthyHfFlag(cfg.engram_config)||isTruthyHfFlag(cfg.engram_vocab_size)||mType.includes('engram'))?1:0;
   const tie=(cfg.tie_word_embeddings!=null?optBool(cfg,'tie_word_embeddings',false):optBool(root,'tie_word_embeddings',false))?1:0;
-  return {...baseSpec,L,nH,nKv,moe,fDense,moeMask,linearMask,nExp,topK,nShared,mla,kvLora,qkRope,kvSrc,csa2,kda,engram,tie,tpl:0};
+  return {...baseSpec,L,nH,nKv,moe,fDense,moeMask,linearMask,nExp,topK,nShared,mla,kvLora,qkRope,kvSrc,kvDim,csa2,kda,engram,tie,tpl:0};
  }catch{return baseSpec;}
 }
 function computeDeployRankShard(plan,rankIdx){
@@ -568,8 +585,8 @@ function computeDeployRankShard(plan,rankIdx){
  let kvText='',kvWarnBadge=null;
  if(spec.mla){
   kvWarnBadge='MLA 潜向量全卡驻留';
-  const kvLora=spec.kvLora??512,qkRope=spec.qkRope??64;
-  const latentVec=spec.kvSrc>0?`512 维（含 ${qkRope} 维 RoPE）`:(qkRope>0?`c_KV(${kvLora}) + k_R(${qkRope})`:`c_KV(${kvLora})`);
+  const kvLora=spec.kvLora??512,qkRope=spec.qkRope??64,cedDim=spec.kvDim??kvLora;
+  const latentVec=spec.kvSrc>0?`${cedDim} 维（含 ${qkRope} 维 RoPE）`:(qkRope>0?`c_KV(${kvLora}) + k_R(${qkRope})`:`c_KV(${kvLora})`);
   const csa2Note=spec.kvSrc>0?`（CED ${spec.kvSrc} 源跨层共享长历史 KV + SWA 滑窗，含稀疏索引缓存全卡驻留）`:(spec.csa2?'（含 Lightning Indexer 索引缓存全卡驻留）':'');
   kvText=`MLA 潜向量全卡驻留：单头低秩潜向量 ${latentVec} 在 TP 各卡完整驻留，不随 TP 切头${csa2Note}${dcpTxt}`;
  }else if(tp>spec.nKv){

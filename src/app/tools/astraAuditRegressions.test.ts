@@ -458,7 +458,9 @@ describe("GPT-6.2-Astra Cross-Workbench Audit Regressions (P1 & P2)", () => {
       ...glmCommonInput,
       model: extractStructuralHfConfig(officialGlmRaw),
     });
-    expect(glmFromPreset.fourQuestions.q2Capacity.perTokenPagedKvBytes).toBe(11_968); // 11 * (1024 + 128*2/4) = 11 * 1088
+    expect(analyzeKvPerToken(glmFromPreset.spec).bytesPerToken).toBe(11_968); // 11 * (1024 + 128*2/4) = 11 * 1088 logical payload
+    expect(glmFromPreset.fourQuestions.q2Capacity.kvBytesPerBlock).toBe(6_602_752); // 12 * 542720 + 11 * 8192 physical page-padded BlockPool
+    expect(glmFromPreset.fourQuestions.q2Capacity.perTokenPagedKvBytes).toBe(51_584);
     expect(glmFromUpload.fourQuestions.q2Capacity.perTokenPagedKvBytes).toBe(
       glmFromPreset.fourQuestions.q2Capacity.perTokenPagedKvBytes,
     );
@@ -506,5 +508,87 @@ describe("GPT-6.2-Astra Cross-Workbench Audit Regressions (P1 & P2)", () => {
         kv_lora_rank: "-64",
       }),
     ).toThrow(/kv_lora_rank/);
+
+    // Round-3 P1-1: DeepSeek-V4.1-Flash admission includes 1 compressor block + 10 SWA groups * 1,025 blocks = 11,275 (> 11,264 usable)
+    const dsR3Admission = evaluateDeployPlan({
+      model: "deepseek-v4-1-flash",
+      cardId: "a3-die64g",
+      tpSize: 16,
+      dpSize: 2,
+      enableEp: true,
+      weightPrecision: "w8a8_dynamic",
+      enforceEager: true,
+      gpuMemoryUtilization: 0.5886,
+      maxModelLen: 131_072,
+      maxNumBatchedTokens: 131_072,
+      maxNumSeqs: 1,
+    });
+    expect(dsR3Admission.fourQuestions.q2Capacity.usableBlocksPoint).toBe(11_264);
+    expect(dsR3Admission.fourQuestions.q2Capacity.blocksPerMaxSeq).toBe(11_275);
+    expect(dsR3Admission.fourQuestions.q2Capacity.oomStatus).toBe("insufficient_for_single_max_len_seq");
+
+    // Round-3 P1-2: GLM-5.3-Flash 1M-token full history requires >= 52,277,805,056 B physical BlockPool and rejects u=0.56
+    const glmR3LongUpload = evaluateDeployPlan({
+      model: officialGlmRaw,
+      cardId: "a3-die64g",
+      tpSize: 8,
+      dpSize: 2,
+      enableEp: true,
+      weightPrecision: "w8a8_dynamic",
+      enforceEager: true,
+      gpuMemoryUtilization: 0.56,
+      maxModelLen: 1_048_576,
+      maxNumBatchedTokens: 512,
+      maxNumSeqs: 1,
+    });
+    const glmR3LongPreset = evaluateDeployPlan({
+      model: "glm-5-3-flash",
+      cardId: "a3-die64g",
+      tpSize: 8,
+      dpSize: 2,
+      enableEp: true,
+      weightPrecision: "w8a8_dynamic",
+      enforceEager: true,
+      gpuMemoryUtilization: 0.56,
+      maxModelLen: 1_048_576,
+      maxNumBatchedTokens: 512,
+      maxNumSeqs: 1,
+    });
+    expect(
+      glmR3LongUpload.fourQuestions.q2Capacity.blocksPerMaxSeq *
+        glmR3LongUpload.fourQuestions.q2Capacity.kvBytesPerBlock,
+    ).toBeGreaterThanOrEqual(52_277_805_056);
+    expect(glmR3LongUpload.fourQuestions.q2Capacity.oomStatus).toBe("insufficient_for_single_max_len_seq");
+    expect(glmR3LongPreset.fourQuestions.q2Capacity.oomStatus).toBe("insufficient_for_single_max_len_seq");
+
+    // Round-3 P2-2: Generic kvCacheDtype="int8" does NOT alter pinned CED hardware layouts (540,928 on A3; 462,848 on A5)
+    const dsInt8A3 = evaluateDeployPlan({
+      model: "deepseek-v4-1-flash",
+      cardId: "a3-die64g",
+      tpSize: 8,
+      dpSize: 2,
+      enableEp: true,
+      weightPrecision: "w8a8_dynamic",
+      kvCacheDtype: "int8",
+    });
+    const dsInt8A5 = evaluateDeployPlan({
+      model: "deepseek-v4-1-flash",
+      cardId: "950dt-128g",
+      tpSize: 8,
+      dpSize: 2,
+      enableEp: true,
+      weightPrecision: "w8a8_dynamic",
+      kvCacheDtype: "int8",
+    });
+    expect(dsInt8A3.fourQuestions.q2Capacity.kvBytesPerBlock).toBe(540_928);
+    expect(dsInt8A5.fourQuestions.q2Capacity.kvBytesPerBlock).toBe(462_848);
+
+    // Round-3 P2-3: Non-integer elements in kv_source_layer_ids (e.g. ["2", 8, 14, 20]) throw instead of mutating on round-trip
+    expect(() =>
+      parseHfConfig({
+        ...dsPresetCfg,
+        kv_source_layer_ids: ["2", 8, 14, 20],
+      }),
+    ).toThrow(/kv_source_layer_ids/);
   });
 });

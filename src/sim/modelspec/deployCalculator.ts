@@ -964,6 +964,9 @@ interface PerRankKvAndStateResult {
   perTokenIndexerKvBytes: number;
   localMainKvBytesPerSlot: number;
   explicitPoolBytesPerBlock?: number;
+  sharedPoolExtraBlocksPerSeq?: number;
+  linearStatePooledInBlocks?: boolean;
+  glmKpoolUnpaddedBytesPerToken?: number;
   cedKvSourceCount?: number;
   cedUnpaddedBytesPerToken?: number;
   usesA5PackedCedCache?: boolean;
@@ -1054,6 +1057,8 @@ function computePerRankKvAndState(params: {
   stageLayers?: readonly LayerSpec[];
   hardwareFamily?: AscendFamily;
   effectiveBlockSize?: number;
+  maxModelLen?: number;
+  maxNumBatchedTokens?: number;
 }): PerRankKvAndStateResult {
   const {
     spec,
@@ -1066,6 +1071,8 @@ function computePerRankKvAndState(params: {
     stageLayers,
     hardwareFamily,
     effectiveBlockSize,
+    maxModelLen,
+    maxNumBatchedTokens,
   } = params;
   const safeDcp = Math.max(1, dcpSize);
   const rankLayers = stageLayers ?? getContiguousPpStages(spec, ppSize)[0]!.layers;
@@ -1074,6 +1081,9 @@ function computePerRankKvAndState(params: {
   let localMainKvSlot = 0;
   let perTokenIndexerKv = 0;
   let explicitPoolBytesPerBlock: number | undefined;
+  let sharedPoolExtraBlocksPerSeq: number | undefined;
+  let linearStatePooledInBlocks: boolean | undefined;
+  let glmKpoolUnpaddedBytesPerToken: number | undefined;
   let cedKvSourceCount: number | undefined;
   let cedUnpaddedBytesPerToken: number | undefined;
   let usesA5PackedCedCache: boolean | undefined;
@@ -1154,21 +1164,18 @@ function computePerRankKvAndState(params: {
 
   if (cedLayers.length > 0) {
     // DeepSeek-V4.1 CED/YOCO layer-outermost pool (vllm_ascend/models/deepseek_v41/cache_config.py:get_layer_tuples)
+    // Hardware-selected cache ABI is fixed per hardware profile (A5 packed vs BF16+INT8), independent of generic kvCacheDtype
     const blockSize = Math.max(2, effectiveBlockSize ?? 128);
     const virtualBlockTokens = blockSize * safeDcp;
-    const usesA5 = hardwareFamily === "A5" && kvElemBytes >= 2;
+    const usesA5 = hardwareFamily === "A5";
     usesA5PackedCedCache = usesA5;
     const sourceLayers = cedLayers.filter((l) => l.attention.isKvSource === true);
     cedKvSourceCount = sourceLayers.length;
     const sampleA = (sourceLayers[0] ?? cedLayers[0])!.attention;
     const kvWidth = sampleA.kvHeadDim ?? sampleA.kvLoraRank ?? 512;
-    const mlaStateBytes = usesA5
-      ? Math.floor(kvWidth / 2) + Math.floor(kvWidth / 16) * 2
-      : kvWidth * (kvElemBytes === 1 ? 1 : 2);
+    const mlaStateBytes = usesA5 ? Math.floor(kvWidth / 2) + Math.floor(kvWidth / 16) * 2 : kvWidth * 2;
     const idxDim = sampleA.indexHeadDim ?? 128;
-    const idxStateBytes = usesA5
-      ? Math.floor(idxDim / 2) + Math.floor(idxDim / 32)
-      : Math.round(indexerBytesPerTokenLayer(sampleA));
+    const idxStateBytes = usesA5 ? Math.floor(idxDim / 2) + Math.floor(idxDim / 32) : idxDim + 2;
     const swaRowBytes = usesA5 ? kvWidth + Math.floor(kvWidth / 32) * 2 : kvWidth * 2;
     const swaPageBytes = blockSize * swaRowBytes;
     const stateRingBytes = 32 * (2 * kvWidth) * 4;
@@ -1195,12 +1202,79 @@ function computePerRankKvAndState(params: {
     } else {
       cedPoolBlockBytes = Math.max(1, Math.ceil(cedLayers.length / 10)) * swaPageBytes;
     }
+    const slidingWin = Math.max(1, sampleA.slidingWindow ?? 128);
+    const effMaxLen = Math.max(1, maxModelLen ?? 32768);
+    const effBatched = Math.max(1, maxNumBatchedTokens ?? 2048);
+    const swaTokens = Math.min(slidingWin - 1 + effBatched, effMaxLen);
+    const swaBlocksPerGroup = Math.ceil(swaTokens / blockSize) + 1;
+    const swaSlotDiv = sourceLayers.length > 0 ? sourceLayers.length : Math.min(4, cedLayers.length);
+    const swaGroupCount = Math.ceil(cedLayers.length / Math.max(1, swaSlotDiv));
+    const hasRatio2Compressor = sourceLayers.some((l) => (l.attention.kvCompressRatio ?? 1) === 2);
+    sharedPoolExtraBlocksPerSeq = (hasRatio2Compressor ? 1 : 0) + swaGroupCount * swaBlocksPerGroup;
+
     const basePoolBytes = Math.round(localMainKvSlot * blockSize + perTokenIndexerKv * virtualBlockTokens);
     explicitPoolBytesPerBlock = basePoolBytes + cedPoolBlockBytes;
     cedUnpaddedBytesPerToken = Math.round((cedUnpaddedMainBytes + cedUnpaddedIdxBytes) / virtualBlockTokens);
     perTokenMainKv += (cedPoolBlockBytes - cedUnpaddedIdxBytes) / virtualBlockTokens;
     perTokenIndexerKv += cedUnpaddedIdxBytes / virtualBlockTokens;
     localMainKvSlot += (cedPoolBlockBytes - cedUnpaddedIdxBytes) / blockSize;
+  } else if (
+    spec.layers.some((l) => l.attention.kind === "linear_kda") &&
+    spec.layers.some((l) => l.attention.kind === "dsa" && (l.attention.indexKpool ?? 1) > 1)
+  ) {
+    // GLM-5.3-Flash KPool + KDA + MLA two-class physical page layout (vllm_ascend/models/glm5next/cache_config.py)
+    const blockSize = Math.max(16, effectiveBlockSize ?? 128);
+    const virtualBlockTokens = blockSize * safeDcp;
+    const globalMla = spec.layers.find((l) => l.attention.kind !== "linear_kda")!.attention;
+    const globalLin = spec.layers.find((l) => l.attention.kind === "linear_kda")!.attention;
+    let maxRunLen = 0;
+    let curRun = 0;
+    for (const l of spec.layers) {
+      if (l.attention.kind === "linear_kda") {
+        curRun += 1;
+        if (curRun > maxRunLen) maxRunLen = curRun;
+      } else {
+        curRun = 0;
+      }
+    }
+    const mambaGroupCount = Math.max(1, maxRunLen);
+    const allMambaIndices = spec.layers.filter((l) => l.attention.kind === "linear_kda").map((l) => l.index);
+    const rankIndexSet = new Set(rankLayers.map((l) => l.index));
+    const projectedMambaCounts = Array.from(
+      { length: mambaGroupCount },
+      (_, off) =>
+        allMambaIndices.filter((_, idx) => idx % mambaGroupCount === off).filter((i) => rankIndexSet.has(i))
+          .length,
+    );
+    const localMlaLayers = rankLayers.filter((l) => l.attention.kind !== "linear_kda");
+    const mainSlotCount = Math.max(localMlaLayers.length, ...projectedMambaCounts);
+    const smallSlotCount = localMlaLayers.length;
+
+    const ropeBytes = Math.max(2, kvElemBytes);
+    const mlaLatentPerTok =
+      (globalMla.kvLoraRank ?? 512) * kvElemBytes + (globalMla.qkRopeHeadDim ?? 0) * ropeBytes;
+    const mlaUnpaddedPage = blockSize * mlaLatentPerTok;
+    const mambaUnpaddedPage = linearStateBytesPerSeqLayer(globalLin, tpSize, numSpecTokens).singleBlockBytes;
+    const mainPageSize = Math.max(mlaUnpaddedPage, mambaUnpaddedPage);
+
+    const kpool = Math.max(2, globalMla.indexKpool ?? 4);
+    const idxDim = globalMla.indexHeadDim ?? 128;
+    const idxEntryBytes = Math.round(indexerBytesPerTokenLayer({ ...globalMla, indexKpool: 1 }));
+    const idxUnpaddedPage = Math.ceil(virtualBlockTokens / kpool) * idxEntryBytes;
+    const tailRingCap = kpool + Math.max(0, Math.round(numSpecTokens));
+    const tailUnpaddedPage = 2 * tailRingCap * idxDim * 4;
+    const smallPageSize = Math.max(idxUnpaddedPage, tailUnpaddedPage);
+
+    glmKpoolUnpaddedBytesPerToken = Math.round(perTokenMainKv + perTokenIndexerKv);
+    explicitPoolBytesPerBlock = mainSlotCount * mainPageSize + smallSlotCount * smallPageSize;
+    linearStatePooledInBlocks = true;
+    const activeMambaGroups = projectedMambaCounts.filter((c) => c > 0).length;
+    sharedPoolExtraBlocksPerSeq = (smallSlotCount > 0 ? 1 : 0) + activeMambaGroups * linearStateBlocksPerSeq;
+    const smallTotalBytes = smallSlotCount * smallPageSize;
+    const mainTotalBytes = mainSlotCount * mainPageSize;
+    perTokenMainKv = mainTotalBytes / virtualBlockTokens;
+    perTokenIndexerKv = smallTotalBytes / virtualBlockTokens;
+    localMainKvSlot = mainTotalBytes / blockSize;
   }
 
   const refAttn =
@@ -1215,7 +1289,7 @@ function computePerRankKvAndState(params: {
   const localMainKvBytesPerSlot = Math.round(localMainKvSlot);
   const singleBlockFixedLinearStateBytes = Math.round(perSeqSingleBlockLinear);
   const perSeqFixedLinearStateBytes = Math.round(perSeqLinear);
-  const totalFixedLinearStateBytes = perSeqFixedLinearStateBytes * maxNumSeqs;
+  const totalFixedLinearStateBytes = linearStatePooledInBlocks ? 0 : perSeqFixedLinearStateBytes * maxNumSeqs;
 
   return {
     perTokenPagedKvBytes,
@@ -1223,6 +1297,9 @@ function computePerRankKvAndState(params: {
     perTokenIndexerKvBytes,
     localMainKvBytesPerSlot,
     ...(explicitPoolBytesPerBlock !== undefined ? { explicitPoolBytesPerBlock } : {}),
+    ...(sharedPoolExtraBlocksPerSeq !== undefined ? { sharedPoolExtraBlocksPerSeq } : {}),
+    ...(linearStatePooledInBlocks !== undefined ? { linearStatePooledInBlocks } : {}),
+    ...(glmKpoolUnpaddedBytesPerToken !== undefined ? { glmKpoolUnpaddedBytesPerToken } : {}),
     ...(cedKvSourceCount !== undefined ? { cedKvSourceCount } : {}),
     ...(cedUnpaddedBytesPerToken !== undefined ? { cedUnpaddedBytesPerToken } : {}),
     ...(usesA5PackedCedCache !== undefined ? { usesA5PackedCedCache } : {}),
@@ -1697,6 +1774,7 @@ function selectBottleneckPpStage(params: {
   effectiveBlockSize: number;
   maxModelLen: number;
   maxNumSeqs: number;
+  maxNumBatchedTokens?: number;
   numSpecTokens: number;
 }): {
   stage: ContiguousPpStage;
@@ -1729,6 +1807,7 @@ function selectBottleneckPpStage(params: {
     effectiveBlockSize,
     maxModelLen,
     maxNumSeqs,
+    maxNumBatchedTokens,
     numSpecTokens,
   } = params;
   const safeDcp = Math.max(1, dcpSize);
@@ -1766,6 +1845,8 @@ function selectBottleneckPpStage(params: {
       stageLayers: stage.layers,
       hardwareFamily: card.family,
       effectiveBlockSize,
+      maxModelLen,
+      ...(maxNumBatchedTokens !== undefined ? { maxNumBatchedTokens } : {}),
     });
     const kvBytesPerBlock =
       kvState.explicitPoolBytesPerBlock ??
@@ -1773,7 +1854,10 @@ function selectBottleneckPpStage(params: {
         kvState.localMainKvBytesPerSlot * effectiveBlockSize +
           kvState.perTokenIndexerKvBytes * virtualBlockTokens,
       );
-    const blocksPerMaxSeq = kvBytesPerBlock > 0 ? Math.ceil(maxModelLen / virtualBlockTokens) : 0;
+    const blocksPerMaxSeq =
+      kvBytesPerBlock > 0
+        ? Math.ceil(maxModelLen / virtualBlockTokens) + (kvState.sharedPoolExtraBlocksPerSeq ?? 0)
+        : 0;
     const minPagedKvBytes = blocksPerMaxSeq > 0 ? (blocksPerMaxSeq + 1) * kvBytesPerBlock : 0;
     const demandBytes = w.pointBytes + kvFactor * (kvState.totalFixedLinearStateBytes + minPagedKvBytes);
     return { stage, w, kvState, demandBytes };
@@ -2579,6 +2663,7 @@ function recommendMinCards(params: {
       effectiveBlockSize,
       maxModelLen,
       maxNumSeqs,
+      maxNumBatchedTokens,
       numSpecTokens,
     });
     const act = computeProfileRunTorchPeak({
@@ -2630,10 +2715,14 @@ function recommendMinCards(params: {
           kvState.localMainKvBytesPerSlot * effectiveBlockSize +
             kvState.perTokenIndexerKvBytes * virtualBlockTokens,
         );
-      const blocksPerMaxSeq = kvPerBlock > 0 ? Math.ceil(maxModelLen / virtualBlockTokens) : 0;
-      const minSingleSeq =
-        (blocksPerMaxSeq > 0 ? (blocksPerMaxSeq + 1) * kvPerBlock : 0) +
-        Math.max(kvState.totalFixedLinearStateBytes, kvState.perSeqFixedLinearStateBytes);
+      const blocksPerMaxSeq =
+        kvPerBlock > 0
+          ? Math.ceil(maxModelLen / virtualBlockTokens) + (kvState.sharedPoolExtraBlocksPerSeq ?? 0)
+          : 0;
+      const unpooledLinearMin = kvState.linearStatePooledInBlocks
+        ? 0
+        : Math.max(kvState.totalFixedLinearStateBytes, kvState.perSeqFixedLinearStateBytes);
+      const minSingleSeq = (blocksPerMaxSeq > 0 ? (blocksPerMaxSeq + 1) * kvPerBlock : 0) + unpooledLinearMin;
       if (kvPoolLow < minSingleSeq || kvPoolPoint < minSingleSeq) return false;
       if (blocksPerMaxSeq > 0) {
         const usableLow = Math.max(
@@ -3946,6 +4035,7 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
     effectiveBlockSize,
     maxModelLen,
     maxNumSeqs,
+    maxNumBatchedTokens,
     numSpecTokens,
   });
   const w = bottleneckPp.w;
@@ -4047,12 +4137,15 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
     const sUsableLow = sKvBytesPerBlock > 0 ? Math.max(0, sRawBlocksLow - 1) : 0;
     const sUsablePoint = sKvBytesPerBlock > 0 ? Math.max(0, sRawBlocksPoint - 1) : 0;
     const sUsableHigh = sKvBytesPerBlock > 0 ? Math.max(0, sRawBlocksHigh - 1) : 0;
-    const sBlocksPerMaxSeq = sKvBytesPerBlock > 0 ? Math.ceil(maxModelLen / virtualBlockTokens) : 0;
+    const sBlocksPerMaxSeq =
+      sKvBytesPerBlock > 0
+        ? Math.ceil(maxModelLen / virtualBlockTokens) + (stageKv.sharedPoolExtraBlocksPerSeq ?? 0)
+        : 0;
 
     const stageConc = (usableBlocks: number, poolBytes: number): number => {
       const pagedCap = sBlocksPerMaxSeq > 0 ? usableBlocks / sBlocksPerMaxSeq : Number.POSITIVE_INFINITY;
       const linearCap =
-        stageKv.perSeqFixedLinearStateBytes > 0
+        !stageKv.linearStatePooledInBlocks && stageKv.perSeqFixedLinearStateBytes > 0
           ? poolBytes / stageKv.perSeqFixedLinearStateBytes
           : Number.POSITIVE_INFINITY;
       const cap = Math.min(pagedCap, linearCap);
@@ -4062,9 +4155,11 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
     const sMaxConcPoint = stageConc(sUsablePoint, sKvPoolPoint);
     const sMaxConcHigh = stageConc(sUsableHigh, sKvPoolHigh);
 
+    const sUnpooledLinearMin = stageKv.linearStatePooledInBlocks
+      ? 0
+      : Math.max(stageKv.totalFixedLinearStateBytes, stageKv.perSeqFixedLinearStateBytes);
     const sMinSingleSeq =
-      (sBlocksPerMaxSeq > 0 ? (sBlocksPerMaxSeq + 1) * sKvBytesPerBlock : 0) +
-      Math.max(stageKv.totalFixedLinearStateBytes, stageKv.perSeqFixedLinearStateBytes);
+      (sBlocksPerMaxSeq > 0 ? (sBlocksPerMaxSeq + 1) * sKvBytesPerBlock : 0) + sUnpooledLinearMin;
     let sOom: KvOomStatus = "fits";
     if (stageW.lowBytes >= requestedBytes) {
       sOom = "weights_exceed_budget";
@@ -4186,7 +4281,11 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
   const stage6Notes: string[] = [];
   if (kvState.cedKvSourceCount !== undefined) {
     stage6Notes.push(
-      `CED/YOCO 跨层共享 KV（vllm_ascend/models/deepseek_v41/cache_config.py）：本段仅 ${kvState.cedKvSourceCount} 个全局 KV 来源层产出长历史主 KV + 稀疏索引 K（前半 2:1 压缩、后半 1:1，裸主+索引约 ${kvState.cedUnpaddedBytesPerToken ?? 0} B/tok${kvState.usesA5PackedCedCache ? "，A5 FP4+BF16 打包布局" : "，BF16 主 KV + INT8 索引"}），按 4 槽与 SWA 滑窗 / 压缩环复用对齐后单块 ${kvBytesPerBlock.toLocaleString()} B（折合 ${kvBytesPerTokenPerRank} B/tok），不再按 ${localLayersPerRank} 层独立重复乘算。`,
+      `CED/YOCO 跨层共享 KV（vllm_ascend/models/deepseek_v41/cache_config.py）：本段仅 ${kvState.cedKvSourceCount} 个全局 KV 来源层产出长历史主 KV + 稀疏索引 K（前半 2:1 压缩、后半 1:1，裸主+索引约 ${kvState.cedUnpaddedBytesPerToken ?? 0} B/tok${kvState.usesA5PackedCedCache ? "，A5 FP4+BF16 打包布局" : "，BF16 主 KV + INT8 索引"}），按 4 槽与 SWA 滑窗 / 压缩环复用对齐后单块 ${kvBytesPerBlock.toLocaleString()} B（折合 ${kvBytesPerTokenPerRank} B/tok）；单请求准入共需 ${blocksPerMaxSeq} 块（含长历史 ${Math.ceil(maxModelLen / virtualBlockTokens)} 块 + 压缩环与滑窗组 ${kvState.sharedPoolExtraBlocksPerSeq ?? 0} 块）。`,
+    );
+  } else if (kvState.linearStatePooledInBlocks) {
+    stage6Notes.push(
+      `GLM-Next KPool 双页类统一块池（vllm_ascend/models/glm5next/cache_config.py）：逻辑净载荷 ${kvState.glmKpoolUnpaddedBytesPerToken ?? 0} B/tok，经主状态槽（MLA 潜向量与 KDA 线性状态对齐）+ 小页槽（KPool 索引与尾环对齐）物理页填充后单块 ${kvBytesPerBlock.toLocaleString()} B（折合 ${kvBytesPerTokenPerRank} B/tok）；单请求准入共需 ${blocksPerMaxSeq} 块（含长历史 ${Math.ceil(maxModelLen / virtualBlockTokens)} 块 + 尾环与 KDA 状态组 ${kvState.sharedPoolExtraBlocksPerSeq ?? 0} 块）。`,
     );
   } else if (hasMla) {
     const mlaA = kvState.primaryFullAttn;
@@ -4624,6 +4723,7 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
       effectiveBlockSize,
       maxModelLen,
       maxNumSeqs,
+      maxNumBatchedTokens,
       numSpecTokens,
     });
     const recAct = computeProfileRunTorchPeak({
@@ -4679,10 +4779,12 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
         Math.round(
           sk.localMainKvBytesPerSlot * effectiveBlockSize + sk.perTokenIndexerKvBytes * recVirtTokens,
         );
-      const bMax = bBytes > 0 ? Math.ceil(maxModelLen / recVirtTokens) : 0;
-      const minOne =
-        (bMax > 0 ? (bMax + 1) * bBytes : 0) +
-        Math.max(sk.totalFixedLinearStateBytes, sk.perSeqFixedLinearStateBytes);
+      const bMax =
+        bBytes > 0 ? Math.ceil(maxModelLen / recVirtTokens) + (sk.sharedPoolExtraBlocksPerSeq ?? 0) : 0;
+      const skUnpooledLinMin = sk.linearStatePooledInBlocks
+        ? 0
+        : Math.max(sk.totalFixedLinearStateBytes, sk.perSeqFixedLinearStateBytes);
+      const minOne = (bMax > 0 ? (bMax + 1) * bBytes : 0) + skUnpooledLinMin;
       if (poolLow < minOne || poolPt < minOne) return false;
       if (bMax > 0) {
         return Math.max(0, Math.floor((poolLow - sk.totalFixedLinearStateBytes) / bBytes) - 1) >= bMax;

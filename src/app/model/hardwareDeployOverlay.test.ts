@@ -1091,5 +1091,53 @@ describe("WS2: 新增预设模型键、单卡权重/KV切分透视与单命令�
       0,
     );
     expect(jsBadCustom.moeText).toBe(tsBadCustom.moeSummary);
+
+    // Round-3 P2-4: Custom CED/MLA model with head_dim=64, kv_lora_rank=64, qk_rope_head_dim=16 displays 64 维 (not hardcoded 512 维)
+    const customCed64Json = JSON.stringify({
+      model_type: "deepseek_v41",
+      hidden_size: 512,
+      intermediate_size: 1536,
+      moe_intermediate_size: 512,
+      num_hidden_layers: 40,
+      num_attention_heads: 8,
+      head_dim: 64,
+      kv_lora_rank: 64,
+      q_lora_rank: 128,
+      qk_nope_head_dim: 48,
+      qk_rope_head_dim: 16,
+      v_head_dim: 64,
+      kv_source_layer_ids: [2, 8, 14, 20],
+      index_topk: 64,
+      index_head_dim: 64,
+      index_n_heads: 8,
+      n_routed_experts: 16,
+      num_experts_per_tok: 2,
+      n_shared_experts: 1,
+      vocab_size: 32000,
+    });
+    const customMlaPayload: HardwareDeployOverlayPayload = {
+      modelKey: "custom-mla",
+      cardId: "a3-die64g",
+      tp: 4,
+      pp: 1,
+      dp: 1,
+      ep: true,
+      totalRanks: 4,
+      cardGiB: 64,
+      u: 0.9,
+      weightGiB: 2,
+      kvGiB: 20,
+      runtimeGiB: 2,
+      oomStatus: "fits",
+    };
+    const tsCed64 = computeRankShardSummary(customMlaPayload, 0, customCed64Json);
+    const viewerCed64 = makeViewerEnv(customCed64Json);
+    const jsCed64 = viewerCed64.computeDeployRankShard(
+      viewerCed64.parseDeployParam(encodeHardwareDeployOverlay(customMlaPayload))!,
+      0,
+    );
+    expect(tsCed64.kvSummary).toContain("64 维（含 16 维 RoPE）");
+    expect(tsCed64.kvSummary).not.toContain("512 维");
+    expect(jsCed64.kvText).toBe(tsCed64.kvSummary);
   });
 });

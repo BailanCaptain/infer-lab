@@ -91,6 +91,32 @@ export function assertBoundedInt(value: number, key: string, min: number, max: n
   return value;
 }
 
+function parseStrictIntArray(
+  rawVal: unknown,
+  key: string,
+  min: number,
+  max: number,
+  opts: { nonEmpty?: boolean; minLength?: number } = {},
+): number[] {
+  if (!Array.isArray(rawVal)) {
+    throw new Error(`config 字段 ${key} 必须是整数数组（收到 ${typeof rawVal}）`);
+  }
+  if (opts.nonEmpty && rawVal.length === 0) {
+    throw new Error(`config 字段 ${key} 不能为空数组`);
+  }
+  if (opts.minLength !== undefined && rawVal.length < opts.minLength) {
+    throw new Error(`config 字段 ${key} 长度不足（至少需要 ${opts.minLength} 项，收到 ${rawVal.length} 项）`);
+  }
+  return rawVal.map((el, idx) => {
+    if (typeof el !== "number" || !Number.isSafeInteger(el) || el < min || el > max) {
+      throw new Error(
+        `config 字段 ${key}[${idx}] 必须是 [${min}, ${max}] 内的安全整数（收到 ${typeof el}: ${String(el)}）`,
+      );
+    }
+    return el;
+  });
+}
+
 function num(cfg: Json, key: string, used: Set<string>, fallback?: number): number {
   used.add(key);
   const v = cfg[key];
@@ -519,26 +545,41 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
       : null;
   const isAllLinear = bool(cfg, "all_linear", used, false) || fullAttnInterval === 0;
 
+  if (cfg.layer_types !== undefined && cfg.layer_types !== null) {
+    if (
+      !Array.isArray(cfg.layer_types) ||
+      cfg.layer_types.length === 0 ||
+      cfg.layer_types.some((t) => typeof t !== "string" || t.trim().length === 0)
+    ) {
+      throw new Error("config 字段 layer_types 必须是非空字符串数组");
+    }
+  }
+  if (cfg.index_source_layer_ids !== undefined && cfg.index_source_layer_ids !== null) {
+    parseStrictIntArray(cfg.index_source_layer_ids, "index_source_layer_ids", 0, numLayers - 1, {
+      nonEmpty: true,
+    });
+  }
+
   // DeepSeek-V4.1 CED/YOCO cross-layer shared KV topology (kv_source_layer_ids + compress_ratios)
-  const rawKvSources = Array.isArray(cfg.kv_source_layer_ids)
-    ? (cfg.kv_source_layer_ids as unknown[])
-    : modelTypeLower === "deepseek_v41" && numLayers === 40
-      ? [2, 8, 14, 20]
-      : null;
+  const rawKvSources =
+    cfg.kv_source_layer_ids !== undefined && cfg.kv_source_layer_ids !== null
+      ? parseStrictIntArray(cfg.kv_source_layer_ids, "kv_source_layer_ids", 0, numLayers - 1, {
+          nonEmpty: true,
+        })
+      : modelTypeLower === "deepseek_v41" && numLayers === 40
+        ? [2, 8, 14, 20]
+        : null;
   const cedKvSources =
-    rawKvSources && rawKvSources.length > 0
-      ? Array.from(
-          new Set(
-            rawKvSources.map((v) => assertBoundedInt(Number(v), "kv_source_layer_ids", 0, numLayers - 1)),
-          ),
-        ).sort((a, b) => a - b)
-      : null;
+    rawKvSources && rawKvSources.length > 0 ? Array.from(new Set(rawKvSources)).sort((a, b) => a - b) : null;
   const cedKvSourceSet = cedKvSources ? new Set(cedKvSources) : null;
-  const rawCompressRatios = Array.isArray(cfg.compress_ratios) ? (cfg.compress_ratios as unknown[]) : null;
+  const validatedCompressRatios =
+    cfg.compress_ratios !== undefined && cfg.compress_ratios !== null
+      ? parseStrictIntArray(cfg.compress_ratios, "compress_ratios", 0, 64, { minLength: numLayers })
+      : null;
   const cedRatios = cedKvSources
     ? Array.from({ length: numLayers }, (_, idx) => {
-        if (rawCompressRatios && idx < rawCompressRatios.length) {
-          return assertBoundedInt(Number(rawCompressRatios[idx]), "compress_ratios", 0, 64);
+        if (validatedCompressRatios && idx < validatedCompressRatios.length) {
+          return validatedCompressRatios[idx]!;
         }
         if (idx < cedKvSources[0]!) return 0;
         const lastComp2 = cedKvSources.length >= 4 ? cedKvSources[cedKvSources.length - 1]! : numLayers;
@@ -690,8 +731,8 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
     );
     used.add("mlp_only_layers");
     const mlpOnly = new Set(
-      Array.isArray(cfg.mlp_only_layers)
-        ? (cfg.mlp_only_layers as unknown[]).filter((x): x is number => typeof x === "number")
+      cfg.mlp_only_layers !== undefined && cfg.mlp_only_layers !== null
+        ? parseStrictIntArray(cfg.mlp_only_layers, "mlp_only_layers", 0, numLayers - 1)
         : [],
     );
     const moe: MlpSpec = {
@@ -761,21 +802,27 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
 
     const rawLayers = cfg.engram_layers ?? cfg.engram_layer_ids ?? ec.engram_layers ?? ec.layer_ids;
     const layerIds = Array.isArray(rawLayers)
-      ? rawLayers.filter((x): x is number => typeof x === "number")
-      : typeof rawLayers === "number" && rawLayers > 0
-        ? Array.from({ length: Math.min(rawLayers, numLayers) }, (_, idx) => idx)
+      ? parseStrictIntArray(rawLayers, "engram_layers", 0, numLayers - 1, { nonEmpty: true })
+      : rawLayers !== undefined && rawLayers !== null
+        ? (() => {
+            if (typeof rawLayers !== "number") {
+              throw new Error(`config 字段 engram_layers 必须是整数数组或正整数（收到 ${typeof rawLayers}）`);
+            }
+            const cnt = assertBoundedInt(rawLayers, "engram_layers", 1, numLayers);
+            return Array.from({ length: cnt }, (_, idx) => idx);
+          })()
         : [1, Math.min(15, Math.max(0, numLayers - 1))];
     const engramVocabSize =
-      typeof cfg.engram_vocab_size === "number"
-        ? cfg.engram_vocab_size
-        : typeof ec.vocab_size === "number"
-          ? ec.vocab_size
+      cfg.engram_vocab_size !== undefined && cfg.engram_vocab_size !== null
+        ? assertBoundedInt(num(cfg, "engram_vocab_size", used), "engram_vocab_size", 1, 100_000_000)
+        : ec.vocab_size !== undefined && ec.vocab_size !== null
+          ? assertBoundedInt(num(ec, "vocab_size", new Set()), "engram.vocab_size", 1, 100_000_000)
           : Math.max(vocab * 8, 1_000_000);
     const engramHiddenSize =
-      typeof cfg.engram_hidden_size === "number"
-        ? cfg.engram_hidden_size
-        : typeof ec.hidden_size === "number"
-          ? ec.hidden_size
+      cfg.engram_hidden_size !== undefined && cfg.engram_hidden_size !== null
+        ? assertBoundedInt(num(cfg, "engram_hidden_size", used), "engram_hidden_size", 1, 65_536)
+        : ec.hidden_size !== undefined && ec.hidden_size !== null
+          ? assertBoundedInt(num(ec, "hidden_size", new Set()), "engram.hidden_size", 1, 65_536)
           : Math.min(hidden, 1280);
     const dpSharedMemory = parseOptionalBool(cfg.engram_dp_shared_memory ?? ec.dp_shared_memory) ?? false;
     const rawCpuOffload =

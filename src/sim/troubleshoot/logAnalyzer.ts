@@ -129,6 +129,7 @@ interface ParsedLogLine {
   rankSource: RankSource | null;
   hostTag: string | null;
   pid: number | null;
+  runId?: string | null | undefined;
   timestamp: string | null;
   timestampMs: number | null;
   timestampDomain?: TimestampDomain | null | undefined;
@@ -300,7 +301,7 @@ interface VisibleDevicesDeclaration {
   devices: number[] | null;
 }
 
-const LOG_RUN_ID_RE = /\b(?:run_id|runId|engine_id|session_id)\s*[:=]\s*['"]?([A-Za-z0-9_.:-]+)['"]?/i;
+const LOG_RUN_ID_RE = /\b(?:run_id|runId)\s*[:=]\s*['"]?([A-Za-z0-9_.:-]+)['"]?/i;
 
 function extractLogRunId(rawLine: string): string | null {
   const m = LOG_RUN_ID_RE.exec(rawLine);
@@ -606,6 +607,7 @@ function parseLogLines(input: string): ParsedLogLine[] {
       rankSource,
       hostTag,
       pid,
+      runId: extractLogRunId(rawLine),
       timestamp: effectiveTimestamp,
       timestampMs: effectiveTimestampMs,
       timestampDomain: effectiveTimestampDomain,
@@ -884,7 +886,7 @@ function annotateLineVisibleDevices(lines: ParsedLogLine[]): void {
       lineNumber: line.lineNumber,
       hostKey: (line.hostTag ?? "").toLowerCase(),
       pid: line.pid,
-      runId: extractLogRunId(line.rawLine),
+      runId: line.runId ?? null,
       isSignalLine: signalLineIdxSet.has(i),
       timestampMs: line.timestampMs,
       timestampDomain: line.timestampDomain ?? null,
@@ -929,11 +931,12 @@ function annotateLineVisibleDevices(lines: ParsedLogLine[]): void {
     });
     const largeTimeJump =
       haveComparableDeclTimestamps(prev, cur) && Math.abs(cur.timestampMs! - prev.timestampMs!) > 60_000;
-    // Inline ASCEND_RT_VISIBLE_DEVICES repeated on fault/cascade lines (or sharing explicit PID / run_id) within 60s
-    // is structured logger context of the same run, not a standalone process restart.
+    // Inline ASCEND_RT_VISIBLE_DEVICES repeated on fault/cascade lines within 60s of the same run is logger context;
+    // any standalone startup/env declaration after a prior fault (including prev itself when prev is a fault line) starts a new epoch.
     const restartSplit =
       differentExplicitRun ||
       largeTimeJump ||
+      (!cur.isSignalLine && prev.isSignalLine) ||
       (!sameExplicitRun && !cur.isSignalLine && faultStrictlyBetween);
     if (!sameDevs || !sameHost || restartSplit) {
       nextEpochId += 1;
@@ -1084,6 +1087,7 @@ function isSlotMappableSignal(
 }
 
 function hasConflictingVisibleDevices(a: ParsedLogLine, b: ParsedLogLine): boolean {
+  if (a.runId && b.runId && a.runId !== b.runId) return true;
   if (a.visibleDevicesAmbiguous || b.visibleDevicesAmbiguous) return true;
   if (a.visibleDevices === undefined && b.visibleDevices === undefined) return false;
   if ((a.visibleDevicesEpoch ?? null) !== (b.visibleDevicesEpoch ?? null)) return true;
@@ -1096,6 +1100,7 @@ function classifyCascadeAgainstWinner(
 ): "confirmed-after" | "earlier-than-primary" | "unverified-order" | "no-primary" {
   if (!winner || winner.rank === null) return "no-primary";
   if (cascade.rank === winner.rank) return "unverified-order";
+  if (winner.runId && cascade.runId && winner.runId !== cascade.runId) return "unverified-order";
   if (hasConflictingVisibleDevices(winner, cascade)) return "unverified-order";
   if (haveComparableTimestamps(winner, cascade)) {
     return cascade.timestampMs! < winner.timestampMs! ? "earlier-than-primary" : "confirmed-after";

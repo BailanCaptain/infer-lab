@@ -3135,7 +3135,7 @@ function collectQ1Findings(params: {
       sources: [`vllm@${VERIFIED_COMMITS.vllmV030}:vllm/config/cache.py#L103-L126`],
     });
   }
-  const specCfgToValidate = rawSpeculativeConfig ?? speculativeConfig;
+  const specCfgToValidate = speculativeConfig ?? rawSpeculativeConfig;
   if (specCfgToValidate !== undefined) {
     const specConfigErr = validateSpeculativeConfigSemantics(specCfgToValidate, {
       targetTpSize: tpSize,
@@ -4057,6 +4057,18 @@ export function sanitizeSpeculativeConfigRecord(raw: unknown): Record<string, un
   const entries = Object.entries(raw as Record<string, unknown>);
   if (entries.length > 32) return undefined;
   if (entries.length === 0) return {};
+  const defineOwnField = (target: Record<string, unknown>, key: string, value: unknown): void => {
+    if (Object.hasOwn(target, key)) {
+      target[key] = value;
+    } else {
+      Object.defineProperty(target, key, {
+        value,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
+    }
+  };
   const isSafeStr = (v: unknown): v is string =>
     typeof v === "string" && v.length <= 160 && !/[\0\r\n]/.test(v);
   const sanitizeNestedValue = (val: unknown, depth: number): unknown => {
@@ -4064,7 +4076,7 @@ export function sanitizeSpeculativeConfigRecord(raw: unknown): Record<string, un
     if (val === null || typeof val === "boolean") return val;
     if (typeof val === "number") return Number.isFinite(val) ? val : undefined;
     if (isSafeStr(val)) return val;
-    if (Array.isArray(val) && val.length <= 16) {
+    if (Array.isArray(val) && val.length <= 64) {
       const arr: unknown[] = [];
       for (const el of val) {
         const cleanEl = sanitizeNestedValue(el, depth + 1);
@@ -4082,7 +4094,7 @@ export function sanitizeSpeculativeConfigRecord(raw: unknown): Record<string, un
         if (sv === undefined) continue;
         const cleanSv = sanitizeNestedValue(sv, depth + 1);
         if (cleanSv === undefined) return undefined;
-        subOut[sk] = cleanSv;
+        defineOwnField(subOut, sk, cleanSv);
       }
       return subOut;
     }
@@ -4096,13 +4108,13 @@ export function sanitizeSpeculativeConfigRecord(raw: unknown): Record<string, un
     if (SPECULATIVE_INT_FIELDS.has(k) && v !== null) {
       const parsedInt = parseSpeculativeIntValue(v);
       if (parsedInt !== undefined) {
-        out[k] = parsedInt;
+        defineOwnField(out, k, parsedInt);
         continue;
       }
     }
     const cleanVal = sanitizeNestedValue(v, 1);
     if (cleanVal === undefined) return undefined;
-    out[k] = cleanVal;
+    defineOwnField(out, k, cleanVal);
   }
   if (JSON.stringify(out).length > 512) return undefined;
   return out;

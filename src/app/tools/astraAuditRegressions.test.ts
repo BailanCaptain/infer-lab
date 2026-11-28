@@ -1956,4 +1956,198 @@ describe("GPT-6.2-Astra Cross-Workbench Audit Regressions (P1 & P2)", () => {
     expect(buildCurrentPlanCliHint(plan2vs4)).toContain('"num_speculative_tokens":2');
     expect(buildCurrentPlanCliHint(plan2vs4)).not.toContain('"num_speculative_tokens":4');
   });
+
+  it("Round-15 regressions: supported_options gating, FLy/synthetic cross-checks, batch schedule invariants, 17-row round-trip, short maxLen, __proto__, MTP aliases, Pydantic bool coercion, pre-parsed version parity", () => {
+    // R15-P1-1: per-speculator supported_options on main
+    for (const wrongOptCfg of [
+      { method: "eagle3", model: "Qwen/Qwen3-8B-Eagle3", num_speculative_tokens: 3, xpress_topc: 4 },
+      { method: "eagle3", model: "Qwen/Qwen3-8B-Eagle3", num_speculative_tokens: 3, speculator_options: {} },
+      { method: "ngram", num_speculative_tokens: 2, draft_lm_head_quantization: "fp8" },
+    ]) {
+      const cmd = `VLLM_USE_V2_MODEL_RUNNER=1 vllm serve Qwen/Qwen3-8B -tp 2 --speculative-config '${JSON.stringify(wrongOptCfg)}'`;
+      expect(
+        runSingleConfigDoctor(cmd, { mode: "full", hardwareFamily: "A2", version: "main" }).errors.length,
+      ).toBeGreaterThan(0);
+      expect(
+        evaluateDeployPlan({
+          model: "qwen3-8b",
+          cardId: "a2-64g",
+          version: "main",
+          tpSize: 2,
+          useV2ModelRunner: true,
+          speculativeConfig: wrongOptCfg,
+        }).fourQuestions.q1Fit.verdict,
+      ).toBe("blocked");
+      expect(buildHardwareDeployHrefFromCommand(cmd, { cardId: "a2-64g", version: "main" })).toBeNull();
+    }
+
+    // R15-P1-2: Calculator validates FLy against URL-overridden specTokens
+    const flyBlocked = evaluateDeployPlan({
+      model: "qwen3-8b",
+      cardId: "a2-64g",
+      version: "main",
+      tpSize: 2,
+      useV2ModelRunner: true,
+      numSpecTokens: 2,
+      speculativeConfig: {
+        method: "eagle3",
+        model: "Qwen/Qwen3-8B-Eagle3",
+        num_speculative_tokens: 3,
+        rejection_sample_method: "fly",
+        fly_window_size: 2,
+      },
+    });
+    expect(flyBlocked.fourQuestions.q1Fit.verdict).toBe("blocked");
+    const flyPass = evaluateDeployPlan({
+      model: "qwen3-8b",
+      cardId: "a2-64g",
+      version: "main",
+      tpSize: 2,
+      useV2ModelRunner: true,
+      numSpecTokens: 3,
+      speculativeConfig: {
+        method: "eagle3",
+        model: "Qwen/Qwen3-8B-Eagle3",
+        num_speculative_tokens: 2,
+        rejection_sample_method: "fly",
+        fly_window_size: 2,
+      },
+    });
+    expect(flyPass.fourQuestions.q1Fit.verdict).not.toBe("blocked");
+
+    // R15-P1-3: synthetic_acceptance_rates length mismatch blocked even when specTokens overrides
+    const synthMismatch = evaluateDeployPlan({
+      model: "qwen3-8b",
+      cardId: "a2-64g",
+      version: "v0.30.0",
+      tpSize: 2,
+      useV2ModelRunner: false,
+      numSpecTokens: 4,
+      speculativeConfig: {
+        method: "ngram",
+        num_speculative_tokens: 2,
+        rejection_sample_method: "synthetic",
+        synthetic_acceptance_rates: [0.9, 0.5],
+      },
+    });
+    expect(synthMismatch.fourQuestions.q1Fit.verdict).toBe("blocked");
+
+    // R15-P1-4: dynamic batch schedule reversed, overlap, missing start=1, empty list rejected
+    for (const badSched of [
+      [[4, 1, 2]],
+      [
+        [1, 3, 2],
+        [2, 4, 1],
+      ],
+      [[2, 3, 1]],
+      [],
+    ]) {
+      const cfg = {
+        method: "ngram",
+        num_speculative_tokens: 2,
+        num_speculative_tokens_per_batch_size: badSched,
+      };
+      const cmd = `VLLM_USE_V2_MODEL_RUNNER=0 vllm serve Qwen/Qwen3-8B -tp 2 --speculative-config '${JSON.stringify(cfg)}'`;
+      expect(
+        runSingleConfigDoctor(cmd, { mode: "full", hardwareFamily: "A2" }).errors.length,
+      ).toBeGreaterThan(0);
+      expect(
+        evaluateDeployPlan({
+          model: "qwen3-8b",
+          cardId: "a2-64g",
+          version: "v0.30.0",
+          tpSize: 2,
+          useV2ModelRunner: false,
+          speculativeConfig: cfg,
+        }).fourQuestions.q1Fit.verdict,
+      ).toBe("blocked");
+      expect(buildHardwareDeployHrefFromCommand(cmd, { cardId: "a2-64g" })).toBeNull();
+    }
+
+    // R15-P1-5: 17-row batch schedule survives Calculator, strict 3D handoff, and share reopen
+    const rows17 = Array.from({ length: 17 }, (_, idx) => [idx + 1, idx + 1, 2]);
+    const sched17Cfg = {
+      method: "ngram",
+      num_speculative_tokens: 2,
+      num_speculative_tokens_per_batch_size: rows17,
+    };
+    const sched17Plan = evaluateDeployPlan({
+      model: "qwen3-8b",
+      cardId: "a2-64g",
+      version: "v0.30.0",
+      tpSize: 2,
+      useV2ModelRunner: false,
+      speculativeConfig: sched17Cfg,
+    });
+    expect(sched17Plan.fourQuestions.q1Fit.verdict).not.toBe("blocked");
+    const sched17Cmd = `VLLM_USE_V2_MODEL_RUNNER=0 vllm serve Qwen/Qwen3-8B -tp 2 --speculative-config '${JSON.stringify(sched17Cfg)}'`;
+    expect(buildHardwareDeployHrefFromCommand(sched17Cmd, { cardId: "a2-64g" })).not.toBeNull();
+    const sched17Qs = buildCalculatorQueryParams({
+      presetId: "qwen3-8b",
+      cardId: "a2-64g",
+      tpSize: 2,
+      speculativeConfig: sched17Cfg,
+    });
+    const parsed17 = parseCalculatorQueryParams(sched17Qs);
+    expect(parsed17.speculativeConfig?.num_speculative_tokens_per_batch_size).toEqual(rows17);
+
+    // R15-P1-6: short maxLen=8 and maxLen=63 round-trip faithfully via Calculator query params
+    for (const shortLen of [8, 63, 64]) {
+      const qs = buildCalculatorQueryParams({
+        presetId: "qwen3-8b",
+        cardId: "a2-64g",
+        tpSize: 2,
+        maxModelLen: shortLen,
+      });
+      expect(parseCalculatorQueryParams(qs).maxModelLen).toBe(shortLen);
+    }
+
+    // R15-P1-8: __proto__ JSON key is NOT dropped during CLI normalization
+    const protoCmd = `vllm serve Qwen/Qwen3-8B -tp 2 --speculative-config '{"method":"ngram","num_speculative_tokens":2,"__proto__":1}'`;
+    expect(
+      runSingleConfigDoctor(protoCmd, { mode: "full", hardwareFamily: "A2" }).errors.length,
+    ).toBeGreaterThan(0);
+
+    // R15-P1-9: main MTP aliases step5_mtp & nemotron3_5_transcribe_mtp
+    for (const alias of ["step5_mtp", "nemotron3_5_transcribe_mtp"]) {
+      const mtpCmd = `VLLM_USE_V2_MODEL_RUNNER=1 vllm serve zai-org/GLM-5.3-Flash -tp 16 --enable-expert-parallel --quantization ascend --speculative-config '{"method":"${alias}","num_speculative_tokens":1}'`;
+      expect(
+        runSingleConfigDoctor(mtpCmd, { mode: "full", hardwareFamily: "A3", version: "main" }).errors,
+      ).toHaveLength(0);
+      expect(
+        buildHardwareDeployHrefFromCommand(mtpCmd, { cardId: "a3-die64g", version: "main" }),
+      ).not.toBeNull();
+      expect(
+        runSingleConfigDoctor(mtpCmd, { mode: "full", hardwareFamily: "A3", version: "v0.30.0" }).errors
+          .length,
+      ).toBeGreaterThan(0);
+    }
+
+    // R15-P1-10: Pydantic boolean coercion in schedule tuple and fly_entropy_threshold
+    const boolTupleCmd = `VLLM_USE_V2_MODEL_RUNNER=0 vllm serve Qwen/Qwen3-8B -tp 2 --speculative-config '{"method":"ngram","num_speculative_tokens":2,"num_speculative_tokens_per_batch_size":[[true,4,2]]}'`;
+    expect(runSingleConfigDoctor(boolTupleCmd, { mode: "full", hardwareFamily: "A2" }).errors).toHaveLength(
+      0,
+    );
+    expect(buildHardwareDeployHrefFromCommand(boolTupleCmd, { cardId: "a2-64g" })).not.toBeNull();
+    const boolFlyCmd = `VLLM_USE_V2_MODEL_RUNNER=1 vllm serve Qwen/Qwen3-8B -tp 2 --speculative-config '{"method":"eagle3","model":"Qwen/Qwen3-8B-Eagle3","num_speculative_tokens":3,"rejection_sample_method":"fly","fly_entropy_threshold":true}'`;
+    expect(
+      runSingleConfigDoctor(boolFlyCmd, { mode: "full", hardwareFamily: "A2", version: "main" }).errors,
+    ).toHaveLength(0);
+    expect(
+      buildHardwareDeployHrefFromCommand(boolFlyCmd, { cardId: "a2-64g", version: "main" }),
+    ).not.toBeNull();
+
+    // R15-P2-1: buildHardwareDeployHrefFromCommand parity between raw command string and default-parsed ParsedVllmServeCommand under version="main"
+    const eagleMainParityCmd = `VLLM_USE_V2_MODEL_RUNNER=1 vllm serve Qwen/Qwen3-8B -tp 2 --speculative-config '{"method":"eagle3","model":"Qwen/Qwen3-8B-Eagle3","num_speculative_tokens":3,"disable_lookahead_block_hashes":true}'`;
+    const mainStrHref = buildHardwareDeployHrefFromCommand(eagleMainParityCmd, {
+      cardId: "a2-64g",
+      version: "main",
+    });
+    const mainPreParsedHref = buildHardwareDeployHrefFromCommand(parseVllmServeCommand(eagleMainParityCmd), {
+      cardId: "a2-64g",
+      version: "main",
+    });
+    expect(mainStrHref).not.toBeNull();
+    expect(mainPreParsedHref).toBe(mainStrHref);
+  });
 });

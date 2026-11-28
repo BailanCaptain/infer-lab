@@ -806,5 +806,25 @@ describe("Panel B — Perfetto-lite Schematic Relative-Timeline Sandbox", () => 
     expect(inlineContextSameRun.visibleDevices).toEqual([2, 3]);
     expect(inlineContextSameRun.firstFaultVerdict.cascadeCausalState).toBe("confirmed-after");
     expect(inlineContextSameRun.firstFaultVerdict.cascadeRanks).toEqual([1]);
+
+    // R15-P1-7a: Standalone restart declaration after fault carrying inline env splits epoch (-> cascadeRanks = [])
+    const inlineFaultThenRestart = analyzeTroubleshootInput(
+      [
+        "2026-04-12 10:00:00 ASCEND_RT_VISIBLE_DEVICES=2,3 [Rank 0] RuntimeError: NPU out of memory",
+        "2026-04-12 10:00:01 INFO engine starting ASCEND_RT_VISIBLE_DEVICES=2,3",
+        "2026-04-12 10:00:02 [Rank 1] HCCL Error: EI0006 Notify wait execute timeout",
+      ].join("\n"),
+    );
+    expect(inlineFaultThenRestart.firstFaultVerdict.cascadeRanks).toEqual([]);
+
+    // R15-P1-7b: Different explicit run_id on fault lines prevents cross-run cascade even with single startup decl
+    const diffRunIdsSingleDecl = analyzeTroubleshootInput(
+      [
+        "2026-04-12 10:00:00 INFO engine starting ASCEND_RT_VISIBLE_DEVICES=2,3",
+        "2026-04-12 10:00:01 run_id=run-alpha [Rank 0] RuntimeError: NPU out of memory",
+        "2026-04-12 10:00:02 run_id=run-beta [Rank 1] HCCL Error: EI0006 Notify wait execute timeout",
+      ].join("\n"),
+    );
+    expect(diffRunIdsSingleDecl.firstFaultVerdict.cascadeRanks).toEqual([]);
   });
 });

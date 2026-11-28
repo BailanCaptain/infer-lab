@@ -301,7 +301,7 @@ export function parseCalculatorQueryParams(params: URLSearchParams): CalculatorQ
   if (rawMaxLen === "auto" || rawMaxLen === "-1") {
     out.autoMaxModelLen = rawMaxLen;
   } else {
-    const maxLen = parseBoundedInt("maxLen", 64, 1_048_576);
+    const maxLen = parseBoundedInt("maxLen", 1, 1_048_576);
     if (maxLen !== undefined) out.maxModelLen = maxLen;
   }
   const allowLong = params.get("allowLongLen")?.trim().toLowerCase();

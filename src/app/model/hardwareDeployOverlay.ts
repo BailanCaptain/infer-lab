@@ -526,7 +526,7 @@ export function parseHardwareDeployOverlay(
     calc.autoMaxModelLen = obj.aml;
   }
   if (obj.ml !== undefined) {
-    const ml = parseBoundedInt(obj.ml, 64, 1_048_576);
+    const ml = parseBoundedInt(obj.ml, 1, 1_048_576);
     if (ml === null) return null;
     if (!calc.autoMaxModelLen) calc.maxModelLen = ml;
   }
@@ -1940,7 +1940,9 @@ export function buildHardwareDeployHrefFromCommand(
   const parsed =
     typeof commandOrParsed === "string"
       ? parseVllmServeCommand(commandOrParsed, { version })
-      : commandOrParsed;
+      : commandOrParsed.version === version
+        ? commandOrParsed
+        : parseVllmServeCommand(rawSource, { version });
 
   if (parsed.parseDiagnostics.some((d) => d.severity === "error")) return null;
   if (
@@ -2123,6 +2125,9 @@ export function buildHardwareDeployHrefFromCommand(
   }
   const hcclBuffsizeMiB =
     rawHcclBuff && /^\d+$/.test(rawHcclBuff) ? Math.min(65_536, Number.parseInt(rawHcclBuff, 10)) : undefined;
+  if (effInput.maxModelLen !== undefined && effInput.maxModelLen < 64 && !options?.allowBlocked) {
+    return null;
+  }
   const autoMaxModelLen: "auto" | "-1" | undefined = parsed.autoMaxModelLen;
   const allowLongMaxModelLen = Boolean(ci.allowLongMaxModelLen);
   const cleanSpecConfig =

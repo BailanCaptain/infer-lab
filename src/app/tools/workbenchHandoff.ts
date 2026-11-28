@@ -151,6 +151,7 @@ export interface CalculatorQueryOverrides {
   presetId?: string | undefined;
   cardId?: AscendCalcCardId | undefined;
   weightPrecision?: WeightPrecision | undefined;
+  activationDtype?: "bfloat16" | "float16" | undefined;
   kvCacheDtype?: KvCacheDtype | undefined;
   weightNzMode?: 0 | 1 | 2 | undefined;
   tpSize?: number | undefined;
@@ -162,6 +163,7 @@ export interface CalculatorQueryOverrides {
   enableEp?: boolean | undefined;
   gpuMemoryUtilization?: number | undefined;
   blockSize?: number | undefined;
+  numSpecTokens?: number | undefined;
   maxModelLen?: number | undefined;
   maxNumBatchedTokens?: number | undefined;
   maxNumSeqs?: number | undefined;
@@ -194,6 +196,13 @@ export function parseCalculatorQueryParams(params: URLSearchParams): CalculatorQ
   const precision = params.get("precision")?.trim() as WeightPrecision | undefined;
   if (precision && ALLOWED_PRECISIONS.has(precision)) {
     out.weightPrecision = precision;
+  }
+
+  const actDtype = params.get("actDtype")?.trim().toLowerCase();
+  if (actDtype === "fp16" || actDtype === "float16") {
+    out.activationDtype = "float16";
+  } else if (actDtype === "bf16" || actDtype === "bfloat16") {
+    out.activationDtype = "bfloat16";
   }
 
   const kv = params.get("kv")?.trim() as KvCacheDtype | undefined;
@@ -249,6 +258,8 @@ export function parseCalculatorQueryParams(params: URLSearchParams): CalculatorQ
 
   const bs = parseBoundedInt("bs", 16, 1024);
   if (bs !== undefined) out.blockSize = bs;
+  const specTokens = parseBoundedInt("specTokens", 1, 64);
+  if (specTokens !== undefined) out.numSpecTokens = specTokens;
   const maxLen = parseBoundedInt("maxLen", 64, 1_048_576);
   if (maxLen !== undefined) out.maxModelLen = maxLen;
   const batchTokens = parseBoundedInt("batchTokens", 1, 1_048_576);
@@ -292,6 +303,9 @@ export function buildCalculatorQueryParams(
   if (input.weightPrecision && ALLOWED_PRECISIONS.has(input.weightPrecision)) {
     next.set("precision", input.weightPrecision);
   }
+  if (input.activationDtype === "float16") {
+    next.set("actDtype", "fp16");
+  }
   if (input.kvCacheDtype && ALLOWED_KV_DTYPES.has(input.kvCacheDtype)) {
     next.set("kv", input.kvCacheDtype);
   }
@@ -305,6 +319,14 @@ export function buildCalculatorQueryParams(
     input.blockSize <= 1024
   ) {
     next.set("bs", String(input.blockSize));
+  }
+  if (
+    input.numSpecTokens !== undefined &&
+    Number.isSafeInteger(input.numSpecTokens) &&
+    input.numSpecTokens >= 1 &&
+    input.numSpecTokens <= 64
+  ) {
+    next.set("specTokens", String(input.numSpecTokens));
   }
   const effTp = input.tpSize !== undefined && isValidParallelSize(input.tpSize) ? input.tpSize : 1;
   const effPp = input.ppSize !== undefined && isValidParallelSize(input.ppSize) ? input.ppSize : 1;

@@ -106,6 +106,22 @@ it("collapses multi-paragraph HTML table cells into contiguous GFM rows with hea
       "https://example.com/huge-table",
     ),
   ).toThrow("表格展开规模超过 1 MiB 安全预算");
+
+  // Round-9 P2-4: Rectangular GFM padding & separator bytes are charged against both cell and byte caps
+  expect(() =>
+    extractHtml(
+      `<html><main><p>${"正文说明段落。".repeat(20)}</p><table><tr><td colspan="4">H</td></tr><tr><td>a</td></tr><tr><td>b</td></tr><tr><td>c</td></tr></table></main></html>`,
+      "https://example.com/jagged-pad-cells",
+      { maxTableCells: 12 },
+    ),
+  ).toThrow("安全预算");
+  expect(() =>
+    extractHtml(
+      `<html><main><p>${"正文说明段落。".repeat(12)}</p><table><tr><td colspan="6">Header</td></tr><tr><td>1</td></tr><tr><td>2</td></tr></table></main></html>`,
+      "https://example.com/jagged-pad-bytes",
+      { maxBytes: 128 },
+    ),
+  ).toThrow("安全预算");
 });
 it("rejects local/private and alternative IP encodings before any request", async () => {
   for (const address of [

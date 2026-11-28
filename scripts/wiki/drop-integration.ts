@@ -793,17 +793,28 @@ class DropSession {
     nav: Record<string, unknown>,
     maxItems: number,
     invOffset = 0,
-    stripOrigins = false,
+    compactMode: boolean | "full" | "no-origins" | "minimal" = false,
   ): Record<string, unknown> {
     if (!Array.isArray(nav.inventory)) return nav;
+    const mode = compactMode === true ? "no-origins" : compactMode === false ? "full" : compactMode;
     const inv = nav.inventory as Record<string, unknown>[];
-    if (!stripOrigins && maxItems >= inv.length && invOffset === 0 && !("inventoryNext" in nav)) {
+    if (mode === "full" && maxItems >= inv.length && invOffset === 0 && !("inventoryNext" in nav)) {
       return nav;
     }
     const invTotal =
       typeof nav.inventoryTotal === "number" ? nav.inventoryTotal : this.context.resources().length;
     const rawKept = inv.slice(0, Math.max(0, maxItems));
-    const kept = stripOrigins ? rawKept.map(({ origins: _origins, ...rest }) => rest) : rawKept;
+    const kept =
+      mode === "minimal"
+        ? rawKept.map((r) => ({
+            id: r.id,
+            path: r.path,
+            kind: r.kind,
+            length: r.length,
+          }))
+        : mode === "no-origins"
+          ? rawKept.map(({ origins: _origins, ...rest }) => rest)
+          : rawKept;
     return {
       ...nav,
       inventory: kept,
@@ -901,7 +912,7 @@ class DropSession {
     const tryFitExplicitInventory = (baseCandidate: Record<string, unknown>) => {
       if (!explicitInventory || inv.length === 0) return undefined;
       const baseNav = (baseCandidate.navigation ?? {}) as Record<string, unknown>;
-      for (const stripOrigins of [false, true]) {
+      for (const mode of ["full", "no-origins", "minimal"] as const) {
         let lo = 1;
         let hi = inv.length;
         let best: Record<string, unknown> | undefined;
@@ -909,12 +920,7 @@ class DropSession {
           const mid = Math.floor((lo + hi) / 2);
           const candidate = {
             ...baseCandidate,
-            navigation: this.sliceNavigationInventory(
-              { ...baseNav, inventory: inv },
-              mid,
-              invOffset,
-              stripOrigins,
-            ),
+            navigation: this.sliceNavigationInventory({ ...baseNav, inventory: inv }, mid, invOffset, mode),
           };
           if (byteLen(candidate) <= maxBytes) {
             best = candidate;
@@ -927,6 +933,12 @@ class DropSession {
       }
       return undefined;
     };
+    const maybeReturn = (candidate: Record<string, unknown>) => {
+      const fitted = tryFitExplicitInventory(candidate);
+      if (fitted) return fitted;
+      if (!explicitInventory && byteLen(candidate) <= maxBytes) return candidate;
+      return undefined;
+    };
     const directInvFit = tryFitExplicitInventory(rawFrame);
     if (directInvFit) return directInvFit;
     const navInv0 = this.sliceNavigationInventory(navObj, 0, invOffset);
@@ -934,9 +946,8 @@ class DropSession {
     if (!explicitInventory && byteLen(current) <= maxBytes) return current;
     if (Array.isArray(current.plan) && current.plan.length > 0 && !Array.isArray(navInv0.plans)) {
       current = { ...current, plan: [] };
-      const fitted = tryFitExplicitInventory(current);
-      if (fitted) return fitted;
-      if (!explicitInventory && byteLen(current) <= maxBytes) return current;
+      const hit = maybeReturn(current);
+      if (hit) return hit;
     }
     if (
       Array.isArray(current.read) &&
@@ -944,15 +955,15 @@ class DropSession {
       (!Array.isArray(navInv0.requestedPages) || navInv0.requestedPages.length === 0)
     ) {
       current = { ...current, read: [] };
-      const fitted = tryFitExplicitInventory(current);
-      if (fitted) return fitted;
-      if (!explicitInventory && byteLen(current) <= maxBytes) return current;
+      const hit = maybeReturn(current);
+      if (hit) return hit;
     }
     let dedupNav = this.deduplicateNavigationMetadata(current.navigation as Record<string, unknown>);
     current = { ...current, navigation: dedupNav };
-    const dedupInvFit = tryFitExplicitInventory(current);
-    if (dedupInvFit) return dedupInvFit;
-    if (byteLen(current) <= maxBytes) return current;
+    {
+      const hit = maybeReturn(current);
+      if (hit) return hit;
+    }
     if (dedupNav.budgetRequest && typeof dedupNav.budgetRequest === "object") {
       for (const lvl of [1, 2] as const) {
         dedupNav = {
@@ -963,7 +974,8 @@ class DropSession {
           ),
         };
         current = { ...current, navigation: dedupNav };
-        if (byteLen(current) <= maxBytes) return current;
+        const hit = maybeReturn(current);
+        if (hit) return hit;
       }
     }
     if (Array.isArray(dedupNav.requestedPages) && dedupNav.requestedPages.length > 0) {
@@ -977,7 +989,8 @@ class DropSession {
         })),
       };
       current = { ...current, navigation: dedupNav };
-      if (byteLen(current) <= maxBytes) return current;
+      const hit = maybeReturn(current);
+      if (hit) return hit;
     }
     const origSearches =
       Array.isArray(dedupNav.searches) && dedupNav.searches.length > 0
@@ -1076,15 +1089,18 @@ class DropSession {
 
     if (origSearches) {
       applySearchSlice(3, 36, true);
-      if (byteLen(current) <= maxBytes) return current;
+      const hit = maybeReturn(current);
+      if (hit) return hit;
     }
     if (origPlans) {
       applyPlansSlice(10, 140);
-      if (byteLen(current) <= maxBytes) return current;
+      const hit = maybeReturn(current);
+      if (hit) return hit;
     }
     if (origCatalog) {
       applyCatalogSlice(6, 36);
-      if (byteLen(current) <= maxBytes) return current;
+      const hit = maybeReturn(current);
+      if (hit) return hit;
     }
     if (origSearches) {
       for (const [maxHits, titleCap, keepOpt] of [
@@ -1094,7 +1110,8 @@ class DropSession {
         [1, 0, false],
       ] as const) {
         applySearchSlice(maxHits, titleCap, keepOpt);
-        if (byteLen(current) <= maxBytes) return current;
+        const hit = maybeReturn(current);
+        if (hit) return hit;
       }
     }
     if (origPlans) {
@@ -1106,7 +1123,8 @@ class DropSession {
         [1, 0],
       ] as const) {
         applyPlansSlice(maxPlans, reasonCap);
-        if (byteLen(current) <= maxBytes) return current;
+        const hit = maybeReturn(current);
+        if (hit) return hit;
       }
     }
     if (origCatalog) {
@@ -1118,22 +1136,62 @@ class DropSession {
         [1, 0],
       ] as const) {
         applyCatalogSlice(maxCat, titleCap);
-        if (byteLen(current) <= maxBytes) return current;
+        const hit = maybeReturn(current);
+        if (hit) return hit;
       }
     }
-    if (dedupNav.budgetRequest && Array.isArray(current.notes) && current.notes.length > 0) {
+    if (Array.isArray(current.notes) && current.notes.length > 0) {
+      const origNotes = current.notes as Record<string, unknown>[];
       current = {
         ...current,
-        notes: (current.notes as Record<string, unknown>[]).map((n) => ({
-          source: n.source,
+        notes: origNotes.map((n) => ({
+          source:
+            n.source && typeof n.source === "object"
+              ? { name: (n.source as Record<string, unknown>).name }
+              : n.source,
           ref: n.ref,
           range: n.range,
-          summary: typeof n.summary === "string" ? clipText(n.summary, 160) : "",
-          conditions: Array.isArray(n.conditions) ? n.conditions.slice(0, 4) : [],
-          topics: Array.isArray(n.topics) ? n.topics.slice(0, 4) : [],
+          summary: typeof n.summary === "string" ? clipText(n.summary, 96) : "",
         })),
       };
-      if (byteLen(current) <= maxBytes) return current;
+      {
+        const hit = maybeReturn(current);
+        if (hit) return hit;
+      }
+      const activeMatIds = new Set(
+        Array.isArray(current.materials)
+          ? (current.materials as { id?: string }[]).map((m) => m.id).filter(Boolean)
+          : [],
+      );
+      const relevantNotes = origNotes
+        .filter((n) => {
+          const rid = n.range && typeof n.range === "object" ? (n.range as { id?: string }).id : undefined;
+          return rid ? activeMatIds.has(rid) : false;
+        })
+        .map((n) => ({
+          ref: n.ref,
+          range: n.range,
+          summary: typeof n.summary === "string" ? clipText(n.summary, 72) : "",
+        }));
+      current = {
+        ...current,
+        notes: relevantNotes,
+      };
+      const hit = maybeReturn(current);
+      if (hit) return hit;
+    }
+    if (Array.isArray(dedupNav.activeResources) && dedupNav.activeResources.length > 0) {
+      dedupNav = {
+        ...dedupNav,
+        activeResources: (dedupNav.activeResources as Record<string, unknown>[]).map((res) => ({
+          id: res.id,
+          length: res.length,
+          eof: res.eof,
+        })),
+      };
+      current = { ...current, navigation: dedupNav };
+      const hit = maybeReturn(current);
+      if (hit) return hit;
     }
     return current;
   }
@@ -2139,17 +2197,56 @@ class DropSession {
         const explicitInv = lastExplicitInventoryOffset !== undefined;
         const invOffset = lastExplicitInventoryOffset ?? 0;
         const origInv = Array.isArray(nav.inventory) ? (nav.inventory as unknown[]) : [];
-        let cur: Record<string, unknown> = explicitInv
-          ? { ...candidate, navigation: { ...nav } }
-          : { ...candidate, navigation: this.sliceNavigationInventory(nav, 0, invOffset) };
-        if (byteLen(cur) <= maxBytes) return cur;
+        const tryFitDiscoverExplicitInv = (baseCand: Record<string, unknown>) => {
+          if (!explicitInv || origInv.length === 0) return undefined;
+          const bNav = (baseCand.navigation ?? {}) as Record<string, unknown>;
+          for (const mode of ["full", "no-origins", "minimal"] as const) {
+            let lo = 1;
+            let hi = origInv.length;
+            let best: Record<string, unknown> | undefined;
+            while (lo <= hi) {
+              const mid = Math.floor((lo + hi) / 2);
+              const trial = {
+                ...baseCand,
+                navigation: this.sliceNavigationInventory(
+                  { ...bNav, inventory: origInv },
+                  mid,
+                  invOffset,
+                  mode,
+                ),
+              };
+              if (byteLen(trial) <= maxBytes) {
+                best = trial;
+                lo = mid + 1;
+              } else {
+                hi = mid - 1;
+              }
+            }
+            if (best) return best;
+          }
+          return undefined;
+        };
+        const maybeReturnDiscover = (cand: Record<string, unknown>) => {
+          const fitted = tryFitDiscoverExplicitInv(cand);
+          if (fitted) return fitted;
+          if (!explicitInv && byteLen(cand) <= maxBytes) return cand;
+          return undefined;
+        };
+        const directDiscInv = tryFitDiscoverExplicitInv(candidate);
+        if (directDiscInv) return directDiscInv;
+        let cur: Record<string, unknown> = {
+          ...candidate,
+          navigation: this.sliceNavigationInventory(nav, 0, invOffset),
+        };
+        if (!explicitInv && byteLen(cur) <= maxBytes) return cur;
         if (Array.isArray(cur.catalog) && cur.catalog.length > 0) {
           cur = {
             ...cur,
             catalog: [],
             catalogNext: `${digest(`${this.discovery.snapshot}:catalog`)}:0`,
           };
-          if (byteLen(cur) <= maxBytes) return cur;
+          const hit = maybeReturnDiscover(cur);
+          if (hit) return hit;
         }
         if (Array.isArray(cur.suggestions) && cur.suggestions.length > 0) {
           cur = {
@@ -2164,7 +2261,8 @@ class DropSession {
               next: s.total > 0 ? `${digest(`${this.discovery.snapshot}:${s.query}`)}:0` : null,
             })),
           };
-          if (byteLen(cur) <= maxBytes) return cur;
+          const hit = maybeReturnDiscover(cur);
+          if (hit) return hit;
         }
         if (Array.isArray(cur.otherTargets) && cur.otherTargets.length > 0) {
           cur = {
@@ -2174,36 +2272,62 @@ class DropSession {
               reason: typeof t.reason === "string" ? clipText(t.reason, 48) : "",
             })),
           };
-          if (byteLen(cur) <= maxBytes) return cur;
+          {
+            const hit = maybeReturnDiscover(cur);
+            if (hit) return hit;
+          }
           cur = { ...cur, otherTargets: [] };
-          if (byteLen(cur) <= maxBytes) return cur;
+          const hit = maybeReturnDiscover(cur);
+          if (hit) return hit;
         }
         let dNav = this.deduplicateNavigationMetadata(cur.navigation as Record<string, unknown>);
         cur = { ...cur, navigation: dNav };
-        if (byteLen(cur) <= maxBytes) return cur;
-        if (explicitInv && origInv.length > 0) {
-          for (const stripOrigins of [false, true]) {
-            let lo = 1;
-            let hi = origInv.length;
-            let best: Record<string, unknown> | undefined;
-            while (lo <= hi) {
-              const mid = Math.floor((lo + hi) / 2);
-              const trial = {
-                ...cur,
-                navigation: this.sliceNavigationInventory(dNav, mid, invOffset, stripOrigins),
-              };
-              if (byteLen(trial) <= maxBytes) {
-                best = trial;
-                lo = mid + 1;
-              } else {
-                hi = mid - 1;
-              }
-            }
-            if (best) return best;
+        {
+          const hit = maybeReturnDiscover(cur);
+          if (hit) return hit;
+        }
+        if (cur.discoveryProgress && typeof cur.discoveryProgress === "object") {
+          const dp = cur.discoveryProgress as Record<string, unknown>;
+          if (typeof dp.digestNote === "string" && dp.digestNote.length > 64) {
+            cur = {
+              ...cur,
+              discoveryProgress: {
+                ...dp,
+                digestNote: "阶段证据见 staged*；引文须在 materials 核实",
+              },
+            };
+            const hit = maybeReturnDiscover(cur);
+            if (hit) return hit;
           }
-          dNav = this.sliceNavigationInventory(dNav, 0, invOffset);
+        }
+        if (Array.isArray(cur.notes) && cur.notes.length > 0) {
+          cur = {
+            ...cur,
+            notes: (cur.notes as Record<string, unknown>[]).map((n) => ({
+              source:
+                n.source && typeof n.source === "object"
+                  ? { name: (n.source as Record<string, unknown>).name }
+                  : undefined,
+              ref: n.ref,
+              range: n.range,
+              summary: typeof n.summary === "string" ? clipText(n.summary, 64) : "",
+            })),
+          };
+          const hit = maybeReturnDiscover(cur);
+          if (hit) return hit;
+        }
+        if (Array.isArray(dNav.requestedPages) && dNav.requestedPages.length > 0) {
+          dNav = {
+            ...dNav,
+            requestedPages: (dNav.requestedPages as Record<string, unknown>[]).map((rp) => ({
+              id: rp.id,
+              material: rp.material,
+              fullLength: rp.fullLength,
+            })),
+          };
           cur = { ...cur, navigation: dNav };
-          if (byteLen(cur) <= maxBytes) return cur;
+          const hit = maybeReturnDiscover(cur);
+          if (hit) return hit;
         }
         if (dNav.budgetRequest && typeof dNav.budgetRequest === "object") {
           for (const lvl of [1, 2] as const) {
@@ -2215,7 +2339,8 @@ class DropSession {
               ),
             };
             cur = { ...cur, navigation: dNav };
-            if (byteLen(cur) <= maxBytes) return cur;
+            const hit = maybeReturnDiscover(cur);
+            if (hit) return hit;
           }
         }
         const origDiscSearches =
@@ -2257,7 +2382,8 @@ class DropSession {
               }),
             };
             cur = { ...cur, navigation: dNav };
-            if (byteLen(cur) <= maxBytes) return cur;
+            const hit = maybeReturnDiscover(cur);
+            if (hit) return hit;
           }
         }
         const origDiscPlans =
@@ -2289,7 +2415,8 @@ class DropSession {
               plansNext: plansEnd < plansTotal ? plansEnd : null,
             };
             cur = { ...cur, navigation: dNav };
-            if (byteLen(cur) <= maxBytes) return cur;
+            const hit = maybeReturnDiscover(cur);
+            if (hit) return hit;
           }
         }
         const origDiscCat =
@@ -2325,8 +2452,33 @@ class DropSession {
               },
             };
             cur = { ...cur, navigation: dNav };
-            if (byteLen(cur) <= maxBytes) return cur;
+            const hit = maybeReturnDiscover(cur);
+            if (hit) return hit;
           }
+        }
+        if (explicitInv && Array.isArray(cur.read) && cur.read.length > 0) {
+          cur = {
+            ...cur,
+            read: (cur.read as Record<string, unknown>[]).map((r) => ({
+              id: r.id,
+              material: r.material,
+            })),
+          };
+          const hit = maybeReturnDiscover(cur);
+          if (hit) return hit;
+        }
+        if (explicitInv && Array.isArray(dNav.activeResources) && dNav.activeResources.length > 0) {
+          dNav = {
+            ...dNav,
+            activeResources: (dNav.activeResources as Record<string, unknown>[]).map((res) => ({
+              id: res.id,
+              length: res.length,
+              eof: res.eof,
+            })),
+          };
+          cur = { ...cur, navigation: dNav };
+          const hit = maybeReturnDiscover(cur);
+          if (hit) return hit;
         }
         return cur;
       };
@@ -3499,9 +3651,14 @@ class DropSession {
             navigation: {
               searches: Array.isArray(nav.searches) && nav.searches.length > 0 ? nav.searches : undefined,
               catalog: nav.catalog ?? undefined,
+              catalogNext: frame.catalogNext ?? undefined,
               inventory: nav.inventory,
               inventoryTotal: nav.inventoryTotal,
+              inventoryNext: nav.inventoryNext ?? undefined,
               plans: nav.plans ?? undefined,
+              plansStart: nav.plansStart ?? undefined,
+              plansEnd: nav.plansEnd ?? undefined,
+              plansNext: nav.plansNext ?? undefined,
               requestedPages:
                 Array.isArray(nav.requestedPages) && nav.requestedPages.length > 0
                   ? nav.requestedPages
@@ -3951,7 +4108,7 @@ class DropSession {
     `${DropSession.checkRules}why 字段是用户提交批次时的原始收录意图（只读输入，规划器无法修改 why 本身）；若用户 why 提及了当前原文切片未出现的术语或假设，只要计划在 outcome.reason 或 report 中据实限定证据边界、不将未核实字面量当作确定事实写入目标页即可，严禁要求修改只读 why 字段本身。`;
   private static readonly checkRulesV4Final =
     `${DropSession.checkRulesV4}候选页 frontmatter 中的 rawSources 与 toc 由宿主程序自动注入（网页抓取资料会自动同时记录原始 HTML 快照与静态提取文本快照两项 rawSources），复核时严禁因宿主自动注入的伴生 rawSources 快照未在 sources 行号或正文中单独引用而判错。`;
-  private activeCheckRules(task?: DropCheckTask) {
+  activeCheckRules(task?: DropCheckTask) {
     if (this.protocol === 3) return DropSession.checkRules;
     const isPlanning = task ? task.kind === "coverage" || task.id.startsWith("comparison:") : false;
     return isPlanning ? DropSession.checkRulesV4 : DropSession.checkRulesV4Final;

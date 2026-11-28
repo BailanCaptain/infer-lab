@@ -285,6 +285,7 @@ export interface DeployPlanInput {
   cardId: AscendCalcCardId;
   version?: RuleVersion;
   weightPrecision?: WeightPrecision;
+  activationDtype?: "bfloat16" | "float16";
   kvCacheDtype?: KvCacheDtype;
   blockSize?: number;
   userSpecifiedBlockSize?: boolean;
@@ -487,6 +488,7 @@ export interface DeployPlanReport {
   wave4Arch: Wave4ArchitectureSummary;
   inputSummary: {
     weightPrecision: WeightPrecision;
+    activationDtype?: "bfloat16" | "float16";
     effectiveWeightPrecision: string;
     kvCacheDtype: KvCacheDtype;
     requestedBlockSize: number;
@@ -2533,6 +2535,7 @@ function recommendMinCards(params: {
   card: AscendCalcCardSpec;
   version: RuleVersion;
   weightPrecision: WeightPrecision;
+  activationDtype?: "bfloat16" | "float16";
   kvCacheDtype: KvCacheDtype;
   requestedBlockSize: number;
   userSpecifiedBlockSize: boolean;
@@ -2568,6 +2571,7 @@ function recommendMinCards(params: {
     card,
     version,
     weightPrecision,
+    activationDtype,
     kvCacheDtype,
     requestedBlockSize,
     userSpecifiedBlockSize,
@@ -2602,6 +2606,7 @@ function recommendMinCards(params: {
 
   const isValidTp = (tpCand: number): boolean => {
     if (firstAttn.numHeads % tpCand !== 0) return false;
+    if (fullAttn.kind !== "linear_kda" && fullAttn.numHeads % tpCand !== 0) return false;
     if (!hasMla && fullAttn.kind !== "linear_kda") {
       return fullAttn.numKvHeads >= tpCand
         ? fullAttn.numKvHeads % tpCand === 0
@@ -2641,6 +2646,7 @@ function recommendMinCards(params: {
       card,
       version,
       weightPrecision,
+      ...(activationDtype !== undefined ? { activationDtype } : {}),
       kvCacheDtype,
       requestedBlockSize,
       effectiveBlockSize,
@@ -2860,6 +2866,7 @@ function collectQ1Findings(params: {
   card: AscendCalcCardSpec;
   version: RuleVersion;
   weightPrecision: WeightPrecision;
+  activationDtype?: "bfloat16" | "float16";
   kvCacheDtype: KvCacheDtype;
   requestedBlockSize: number;
   effectiveBlockSize: number;
@@ -2900,6 +2907,7 @@ function collectQ1Findings(params: {
     card,
     version,
     weightPrecision,
+    activationDtype,
     kvCacheDtype,
     requestedBlockSize,
     effectiveBlockSize,
@@ -3017,7 +3025,7 @@ function collectQ1Findings(params: {
           sources: [kdaSrc],
         });
       }
-      if (weightPrecision === "fp16" || card.family === "310P") {
+      if (weightPrecision === "fp16" || activationDtype === "float16" || card.family === "310P") {
         blockers.push({
           id: "calc-glm-kda-requires-bf16",
           severity: "error",
@@ -3315,12 +3323,18 @@ function collectQ1Findings(params: {
       sources: ["wiki:pipeline-parallel"],
     });
   }
-  if (firstAttn.numHeads % tpSize !== 0) {
+  const badQHeadAttn =
+    firstAttn.numHeads % tpSize !== 0
+      ? firstAttn
+      : fullAttn.kind !== "linear_kda" && fullAttn.numHeads % tpSize !== 0
+        ? fullAttn
+        : undefined;
+  if (badQHeadAttn) {
     blockers.push({
       id: "calc-tp-q-heads-indivisible",
       severity: "error",
       title: "Q 头数不能被 TP 整除",
-      message: `num_attention_heads=${firstAttn.numHeads} 无法被 TP=${tpSize} 整除，ColumnParallelLinear 切分报错。`,
+      message: `num_attention_heads=${badQHeadAttn.numHeads} 无法被 TP=${tpSize} 整除，ColumnParallelLinear 切分报错。`,
       remediation: "选择能整除 num_attention_heads 的 TP 大小（如 1/2/4/8）。",
       sources: ["wiki:tensor-parallel"],
     });
@@ -3742,6 +3756,8 @@ function buildServeCliCommand(params: {
   dcpSize: number;
   enableEp: boolean;
   weightPrecision: WeightPrecision;
+  activationDtype?: "bfloat16" | "float16" | undefined;
+  numSpecTokens?: number | undefined;
   kvCacheDtype: KvCacheDtype;
   weightNzMode: 0 | 1 | 2;
   useV2ModelRunner: boolean;
@@ -3769,6 +3785,8 @@ function buildServeCliCommand(params: {
     dcpSize,
     enableEp,
     weightPrecision,
+    activationDtype,
+    numSpecTokens,
     kvCacheDtype,
     weightNzMode,
     useV2ModelRunner,
@@ -3804,13 +3822,19 @@ function buildServeCliCommand(params: {
         : "VLLM_USE_V2_MODEL_RUNNER=0"
       : "";
   const dtypeFlag =
-    weightPrecision === "bf16"
-      ? repairForRecommendation && cardFamily === "310P"
-        ? "--dtype float16"
-        : "--dtype bfloat16"
-      : cardFamily === "310P" || weightPrecision === "fp16"
-        ? "--dtype float16"
-        : "";
+    !repairForRecommendation && activationDtype === "float16"
+      ? "--dtype float16"
+      : weightPrecision === "bf16"
+        ? repairForRecommendation && cardFamily === "310P"
+          ? "--dtype float16"
+          : "--dtype bfloat16"
+        : cardFamily === "310P" || weightPrecision === "fp16"
+          ? "--dtype float16"
+          : "";
+  const specFlag =
+    !repairForRecommendation && numSpecTokens !== undefined && numSpecTokens > 0
+      ? `--speculative-config '{"method":"mtp","num_speculative_tokens":${numSpecTokens}}'`
+      : "";
   const nzFlag =
     weightNzMode === 0 || weightNzMode === 2
       ? `--additional-config '{"weight_nz_mode":${weightNzMode}}'`
@@ -3842,6 +3866,7 @@ function buildServeCliCommand(params: {
         : "",
     kvCacheDtype !== "auto" ? `--kv-cache-dtype ${kvCacheDtype}` : "",
     nzFlag,
+    specFlag,
     userSpecifiedBlockSize ? `--block-size ${requestedBlockSize}` : "",
     userSpecifiedMaxModelLen || maxModelLen !== specMaxPosition ? `--max-model-len ${maxModelLen}` : "",
     maxNumBatchedTokens !== DEFAULT_MAX_NUM_BATCHED_TOKENS
@@ -3869,6 +3894,8 @@ export function buildCurrentPlanCliHint(plan: DeployPlanReport): string {
     dcpSize: s.dcpSize,
     enableEp: s.requestedEnableEp ?? s.enableEp,
     weightPrecision: s.weightPrecision,
+    activationDtype: s.activationDtype,
+    numSpecTokens: s.numSpecTokens,
     kvCacheDtype: s.kvCacheDtype,
     weightNzMode: s.weightNzMode,
     useV2ModelRunner: Boolean(s.useV2ModelRunner),
@@ -4662,6 +4689,7 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
     card,
     version,
     weightPrecision,
+    ...(input.activationDtype !== undefined ? { activationDtype: input.activationDtype } : {}),
     kvCacheDtype,
     requestedBlockSize,
     effectiveBlockSize,
@@ -4708,6 +4736,7 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
     card,
     version,
     weightPrecision: baseSearchPrecision,
+    ...(input.activationDtype !== undefined ? { activationDtype: input.activationDtype } : {}),
     kvCacheDtype,
     requestedBlockSize,
     userSpecifiedBlockSize,
@@ -4762,6 +4791,7 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
       card,
       version,
       weightPrecision: prec,
+      ...(input.activationDtype !== undefined ? { activationDtype: input.activationDtype } : {}),
       kvCacheDtype,
       requestedBlockSize,
       userSpecifiedBlockSize,
@@ -4865,6 +4895,7 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
       card,
       version,
       weightPrecision: candPrec,
+      ...(input.activationDtype !== undefined ? { activationDtype: input.activationDtype } : {}),
       kvCacheDtype,
       requestedBlockSize,
       effectiveBlockSize,
@@ -5193,6 +5224,7 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
     wave4Arch,
     inputSummary: {
       weightPrecision,
+      ...(input.activationDtype !== undefined ? { activationDtype: input.activationDtype } : {}),
       effectiveWeightPrecision: w.effectiveWeightPrecision,
       kvCacheDtype,
       requestedBlockSize,

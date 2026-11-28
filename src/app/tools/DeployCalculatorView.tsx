@@ -76,6 +76,7 @@ const CALCULATOR_SHARE_QUERY_KEYS = [
   "customModel",
   "card",
   "precision",
+  "actDtype",
   "kv",
   "nz",
   "tp",
@@ -87,6 +88,7 @@ const CALCULATOR_SHARE_QUERY_KEYS = [
   "ep",
   "u",
   "bs",
+  "specTokens",
   "maxLen",
   "batchTokens",
   "maxSeqs",
@@ -136,6 +138,8 @@ export function hasAdvancedQueryOverrides(
       (q.pcpSize !== undefined && q.pcpSize !== 1) ||
       (q.dcpSize !== undefined && q.dcpSize !== 1) ||
       (q.kvCacheDtype !== undefined && q.kvCacheDtype !== "auto") ||
+      q.activationDtype === "float16" ||
+      (q.numSpecTokens !== undefined && q.numSpecTokens > 0) ||
       (q.weightNzMode !== undefined && q.weightNzMode !== 1) ||
       (q.cudagraphMode !== undefined && q.cudagraphMode !== defaultCg) ||
       (q.enforceEager === true && defaultCg !== "NONE") ||
@@ -1212,6 +1216,7 @@ export interface CalcState {
   version: RuleVersion;
   cardId: AscendCalcCardId;
   weightPrecision: WeightPrecision;
+  activationDtype?: "bfloat16" | "float16" | undefined;
   kvCacheDtype: KvCacheDtype;
   weightNzMode: 0 | 1 | 2;
   tpSize: number;
@@ -1222,6 +1227,7 @@ export interface CalcState {
   dcpSize: number;
   enableEp: boolean;
   blockSize?: number | undefined;
+  numSpecTokens?: number | undefined;
   gpuMemoryUtilization: number;
   maxModelLen: number;
   maxNumBatchedTokens: number;
@@ -1352,6 +1358,7 @@ function evaluateCalcState(spec: DeployPlanInput["model"], s: CalcState): Deploy
     cardId: s.cardId,
     version: s.version,
     weightPrecision: s.weightPrecision,
+    ...(s.activationDtype ? { activationDtype: s.activationDtype } : {}),
     kvCacheDtype: s.kvCacheDtype,
     weightNzMode: s.weightNzMode,
     tpSize: s.tpSize,
@@ -1361,6 +1368,7 @@ function evaluateCalcState(spec: DeployPlanInput["model"], s: CalcState): Deploy
     dcpSize: s.dcpSize,
     enableEp: s.enableEp,
     ...(s.useV2ModelRunner !== undefined ? { useV2ModelRunner: s.useV2ModelRunner } : {}),
+    ...(s.numSpecTokens !== undefined && s.numSpecTokens > 0 ? { numSpecTokens: s.numSpecTokens } : {}),
     gpuMemoryUtilization: s.gpuMemoryUtilization,
     maxModelLen: s.maxModelLen,
     maxNumBatchedTokens: s.maxNumBatchedTokens,
@@ -2584,7 +2592,9 @@ function CalcControlsBar({
         <select
           className="wt-select"
           value={state.weightPrecision}
-          onChange={(e) => onPatch({ weightPrecision: e.target.value as WeightPrecision })}
+          onChange={(e) =>
+            onPatch({ weightPrecision: e.target.value as WeightPrecision, activationDtype: undefined })
+          }
         >
           {PRECISION_OPTIONS.map((p) => (
             <option key={p.value} value={p.value}>
@@ -2992,6 +3002,7 @@ function buildCalcStateFromQuery(
     version: query.version ?? "v0.30.0",
     cardId,
     weightPrecision: query.weightPrecision ?? wave4Demo?.recommendedPrecision ?? "bf16",
+    ...(query.activationDtype ? { activationDtype: query.activationDtype } : {}),
     kvCacheDtype: query.kvCacheDtype ?? "auto",
     weightNzMode: query.weightNzMode ?? 1,
     tpSize,
@@ -3002,6 +3013,9 @@ function buildCalcStateFromQuery(
     dcpSize: query.dcpSize ?? 1,
     enableEp: query.enableEp ?? wave4Demo?.recommendedEnableEp ?? false,
     ...(query.blockSize !== undefined ? { blockSize: query.blockSize } : {}),
+    ...(query.numSpecTokens !== undefined && query.numSpecTokens > 0
+      ? { numSpecTokens: query.numSpecTokens }
+      : {}),
     gpuMemoryUtilization: query.gpuMemoryUtilization ?? DEFAULT_GPU_MEMORY_UTILIZATION,
     maxModelLen: normalizeCalcInt(query.maxModelLen ?? DEFAULT_MAX_MODEL_LEN, 512, DEFAULT_MAX_MODEL_LEN),
     maxNumBatchedTokens: normalizeCalcInt(
@@ -3305,6 +3319,7 @@ export function DeployCalculatorView({
       cardId: state.cardId,
       version: state.version,
       weightPrecision: state.weightPrecision,
+      ...(state.activationDtype ? { activationDtype: state.activationDtype } : {}),
       kvCacheDtype: state.kvCacheDtype,
       weightNzMode: state.weightNzMode,
       tpSize: state.tpSize,
@@ -3315,6 +3330,9 @@ export function DeployCalculatorView({
       dcpSize: state.dcpSize,
       enableEp: state.enableEp,
       ...(state.useV2ModelRunner !== undefined ? { useV2ModelRunner: state.useV2ModelRunner } : {}),
+      ...(state.numSpecTokens !== undefined && state.numSpecTokens > 0
+        ? { numSpecTokens: state.numSpecTokens }
+        : {}),
       gpuMemoryUtilization: state.gpuMemoryUtilization,
       ...(state.blockSize !== undefined ? { blockSize: state.blockSize, userSpecifiedBlockSize: true } : {}),
       maxModelLen: state.maxModelLen,
@@ -3498,6 +3516,7 @@ export function DeployCalculatorView({
       presetId === "qwen3-8b" &&
       state.cardId === "a2-64g" &&
       state.weightPrecision === "bf16" &&
+      state.activationDtype === undefined &&
       state.kvCacheDtype === "auto" &&
       state.weightNzMode === 1 &&
       state.tpSize === 1 &&
@@ -3507,6 +3526,8 @@ export function DeployCalculatorView({
       state.pcpSize === 1 &&
       state.dcpSize === 1 &&
       !state.enableEp &&
+      state.blockSize === undefined &&
+      state.numSpecTokens === undefined &&
       Math.abs(state.gpuMemoryUtilization - DEFAULT_GPU_MEMORY_UTILIZATION) < 1e-6 &&
       state.maxModelLen === DEFAULT_MAX_MODEL_LEN &&
       state.maxNumBatchedTokens === DEFAULT_MAX_NUM_BATCHED_TOKENS &&
@@ -3531,8 +3552,11 @@ export function DeployCalculatorView({
           presetId: useCustomJson ? (activeWave4DemoId ?? undefined) : presetId,
           cardId: state.cardId,
           weightPrecision: state.weightPrecision,
+          activationDtype: state.activationDtype,
           kvCacheDtype: state.kvCacheDtype,
           weightNzMode: state.weightNzMode,
+          blockSize: state.blockSize,
+          numSpecTokens: state.numSpecTokens,
           tpSize: state.tpSize,
           ppSize: state.ppSize,
           dpSize: state.dpSize,
@@ -3599,8 +3623,11 @@ export function DeployCalculatorView({
         presetId: useCustomJson ? (activeWave4DemoId ?? undefined) : presetId,
         cardId: state.cardId,
         weightPrecision: state.weightPrecision,
+        activationDtype: state.activationDtype,
         kvCacheDtype: state.kvCacheDtype,
         weightNzMode: state.weightNzMode,
+        blockSize: state.blockSize,
+        numSpecTokens: state.numSpecTokens,
         tpSize: state.tpSize,
         ppSize: state.ppSize,
         dpSize: state.dpSize,
@@ -3714,12 +3741,16 @@ export function DeployCalculatorView({
         calc: {
           subMode,
           weightPrecision: state.weightPrecision,
+          ...(state.activationDtype ? { activationDtype: state.activationDtype } : {}),
           kvCacheDtype: state.kvCacheDtype,
           weightNzMode: state.weightNzMode,
           ...(plan.inputSummary.dpLocalSize !== undefined ? { dpLocal: plan.inputSummary.dpLocalSize } : {}),
           pcp: state.pcpSize,
           dcp: state.dcpSize,
           ...(state.blockSize !== undefined ? { blockSize: state.blockSize } : {}),
+          ...(state.numSpecTokens !== undefined && state.numSpecTokens > 0
+            ? { numSpecTokens: state.numSpecTokens }
+            : {}),
           maxModelLen: state.maxModelLen,
           maxNumBatchedTokens: state.maxNumBatchedTokens,
           maxNumSeqs: state.maxNumSeqs,

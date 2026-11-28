@@ -732,5 +732,157 @@ describe("GPT-6.2-Astra Cross-Workbench Audit Regressions (P1 & P2)", () => {
     expect(shortLtSpec.layers.filter((l) => l.attention.kind === "linear_kda")).toHaveLength(1);
     const shortLtPlan = evaluateDeployPlan({ ...glmCommonInput, model: shortLtObj });
     expect(shortLtPlan.fourQuestions.q2Capacity.kvBytesPerBlock).toBe(24_240_128);
+
+    // Round-9 P1-1: Deduplicating set-like layer arrays & full ModelSpec parity check preserves all 4 KV source layers & CED blocker across share
+    const dsDupSources = {
+      ...dsPresetCfg,
+      kv_source_layer_ids: [...Array.from({ length: 512 }, () => 2), 8, 14, 20],
+      compress_ratios: Array.from({ length: 40 }, (_, i) => (i === 20 ? 3 : i < 2 ? 0 : i < 20 ? 2 : 1)),
+    };
+    const dsDupRawJson = JSON.stringify(dsDupSources);
+    const dsDupDirect = evaluateDeployPlan({
+      model: dsDupSources,
+      cardId: "a3-die64g",
+      tpSize: 8,
+      dpSize: 2,
+      enableEp: true,
+      weightPrecision: "w8a8_dynamic",
+    });
+    expect(dsDupDirect.spec.layers.filter((l) => l.attention.isKvSource)).toHaveLength(4);
+    expect(dsDupDirect.fourQuestions.q1Fit.verdict).toBe("blocked");
+    expect(
+      dsDupDirect.fourQuestions.q1Fit.blockers.some((b) => b.id === "calc-ced-block-size-indivisible"),
+    ).toBe(true);
+    const dsDupShared = serializeCustomModelForShare(dsDupRawJson);
+    expect(dsDupShared.ok).toBe(true);
+    if (dsDupShared.ok) {
+      const dsDupReopenedJson = parseCustomModelParam(
+        new URLSearchParams({ customModel: dsDupShared.compact }),
+      );
+      const dsDupReopened = evaluateDeployPlan({
+        model: JSON.parse(dsDupReopenedJson!) as Record<string, unknown>,
+        cardId: "a3-die64g",
+        tpSize: 8,
+        dpSize: 2,
+        enableEp: true,
+        weightPrecision: "w8a8_dynamic",
+      });
+      expect(dsDupReopened.spec.layers.filter((l) => l.attention.isKvSource)).toHaveLength(4);
+      expect(dsDupReopened.fourQuestions.q1Fit.verdict).toBe("blocked");
+      expect(dsDupReopened.fourQuestions.q2Capacity.feasible).toBe(false);
+      expect(dsDupReopened.fourQuestions.q4Recommendation.feasible).toBe(false);
+    }
+
+    // Round-9 P1-2, P1-3 & P2-1: Omitting GLM n_routed_experts keeps 288 experts / 42 MoE layers; generic mlp_only_layers / moe_layer_freq do not override GLM decoder; empty mlp_layer_types=[] yields 45 MoE layers
+    const glmNoExperts = JSON.parse(JSON.stringify(officialGlmRaw)) as Record<string, unknown>;
+    delete (glmNoExperts.text_config as Record<string, unknown>).n_routed_experts;
+    const glmNoExpertsSingleDie = evaluateDeployPlan({
+      model: glmNoExperts,
+      cardId: "a3-die64g",
+      weightPrecision: "w8a8_dynamic",
+      tpSize: 1,
+      dpSize: 1,
+      enableEp: false,
+      enforceEager: true,
+    });
+    expect(glmNoExpertsSingleDie.spec.layers.filter((l) => l.mlp.kind === "moe")).toHaveLength(42);
+    expect(glmNoExpertsSingleDie.fourQuestions.q2Capacity.oomStatus).toBe("weights_exceed_budget");
+
+    for (const moeIgnoreOverride of [
+      { mlp_only_layers: Array.from({ length: 42 }, (_, i) => i + 3) },
+      { mlp_layer_types: null, first_k_dense_replace: 3, moe_layer_freq: 45 },
+    ]) {
+      const glmMoeIgnorePlan = evaluateDeployPlan({
+        model: applyGlmOverride(moeIgnoreOverride),
+        cardId: "a3-die64g",
+        weightPrecision: "w8a8_dynamic",
+        tpSize: 1,
+        dpSize: 1,
+        enableEp: false,
+        enforceEager: true,
+      });
+      expect(glmMoeIgnorePlan.spec.layers.filter((l) => l.mlp.kind === "moe")).toHaveLength(42);
+      expect(glmMoeIgnorePlan.fourQuestions.q2Capacity.oomStatus).toBe("weights_exceed_budget");
+    }
+
+    const glmEmptyMlpTypes = parseHfConfig(applyGlmOverride({ mlp_layer_types: [] }));
+    expect(glmEmptyMlpTypes.layers.filter((l) => l.mlp.kind === "moe")).toHaveLength(45);
+
+    // Round-9 P1-4, P1-5 & P1-6: GLM KDA num_heads precedence & null guard, hidden_act=null guard, and omitted index_n_heads / index_head_dim guards
+    const kda63Json = JSON.stringify(
+      applyGlmOverride({
+        linear_attn_config: { head_dim: 128, num_heads: 63, short_conv_kernel_size: 4 },
+        linear_num_key_heads: 64,
+        linear_num_value_heads: 64,
+      }),
+    );
+    expect(evalGlm(kda63Json).fourQuestions.q1Fit.verdict).toBe("blocked");
+    const kda63Shared = serializeCustomModelForShare(kda63Json);
+    expect(kda63Shared.ok).toBe(true);
+    if (kda63Shared.ok) {
+      const reopened63 = evalGlm(
+        parseCustomModelParam(new URLSearchParams({ customModel: kda63Shared.compact }))!,
+      );
+      expect(reopened63.fourQuestions.q1Fit.verdict).toBe("blocked");
+    }
+
+    const buildGlmWithoutField = (fieldToDelete: string) => {
+      const cloned = JSON.parse(JSON.stringify(glmPresetCfg)) as Record<string, unknown>;
+      delete (cloned.text_config as Record<string, unknown>)[fieldToDelete];
+      return cloned;
+    };
+    for (const badGlmCfg of [
+      applyGlmOverride({ linear_attn_config: { head_dim: 128, num_heads: null, short_conv_kernel_size: 4 } }),
+      applyGlmOverride({ hidden_act: null }),
+      buildGlmWithoutField("index_n_heads"),
+      buildGlmWithoutField("index_head_dim"),
+    ]) {
+      const rawJson = JSON.stringify(badGlmCfg);
+      const direct = evalGlm(rawJson);
+      expect(direct.fourQuestions.q1Fit.verdict).toBe("blocked");
+      expect(direct.fourQuestions.q2Capacity.feasible).toBe(false);
+      expect(direct.fourQuestions.q4Recommendation.feasible).toBe(false);
+      const shared = serializeCustomModelForShare(rawJson);
+      expect(shared.ok).toBe(true);
+      if (shared.ok) {
+        const reopened = evalGlm(
+          parseCustomModelParam(new URLSearchParams({ customModel: shared.compact }))!,
+        );
+        expect(reopened.fourQuestions.q1Fit.verdict).toBe("blocked");
+        expect(reopened.fourQuestions.q2Capacity.feasible).toBe(false);
+        expect(reopened.fourQuestions.q4Recommendation.feasible).toBe(false);
+      }
+    }
+
+    // Round-9 P1-7 & P1-8: Quantized GLM + --dtype float16 AND --speculative-config num_speculative_tokens=8 preserve blockers across Doctor -> 3D -> Calculator
+    for (const blockedCmd of [
+      "vllm serve zai-org/GLM-5.3-Flash -tp 8 -dp 2 --enable-expert-parallel --quantization w8a8_dynamic --dtype float16",
+      `vllm serve zai-org/GLM-5.3-Flash -tp 8 -dp 2 --enable-expert-parallel --quantization w8a8_dynamic --speculative-config '{"method":"mtp","num_speculative_tokens":8}'`,
+    ]) {
+      expect(buildHardwareDeployHrefFromCommand(blockedCmd, { cardId: "a3-die64g" })).toBeNull();
+      const allowHref = buildHardwareDeployHrefFromCommand(blockedCmd, {
+        cardId: "a3-die64g",
+        allowBlocked: true,
+      });
+      const payload = extractDeployPayload(allowHref);
+      expect(payload.q1Blocked).toBe(true);
+      const returnTo = buildCalculatorReturnToFromDeploy(payload);
+      const calcParams = new URLSearchParams(returnTo.slice("/tools?".length));
+      const parsedCalc = parseCalculatorQueryParams(calcParams);
+      const returnedPlan = evaluateDeployPlan({
+        model: parsedCalc.presetId!,
+        cardId: parsedCalc.cardId!,
+        weightPrecision: parsedCalc.weightPrecision!,
+        ...(parsedCalc.activationDtype ? { activationDtype: parsedCalc.activationDtype } : {}),
+        ...(parsedCalc.numSpecTokens !== undefined ? { numSpecTokens: parsedCalc.numSpecTokens } : {}),
+        tpSize: parsedCalc.tpSize!,
+        ppSize: parsedCalc.ppSize ?? 1,
+        dpSize: parsedCalc.dpSize ?? 1,
+        enableEp: parsedCalc.enableEp ?? false,
+      });
+      expect(returnedPlan.fourQuestions.q1Fit.verdict).toBe("blocked");
+      expect(returnedPlan.fourQuestions.q2Capacity.feasible).toBe(false);
+      expect(returnedPlan.fourQuestions.q4Recommendation.feasible).toBe(false);
+    }
   });
 });

@@ -1282,4 +1282,321 @@ describe("drop-run v3/v4 coexistence, previousOutput repair context, and persist
     expect(seenPlanPaths).toHaveLength(25);
     expect(seenInventoryIds.length).toBeGreaterThanOrEqual(2);
   });
+
+  it("advances explicit inventory cursor in tight 13,312-byte check & discover frames and allows round-1 inventory=0 cursor bootstrap", async () => {
+    // Subcase A: 26 resources + ~12,100-byte required candidate page in drop-check at 13,312-byte stdin cap
+    const fCheck = createDropFixture();
+    fCheck.write(
+      "wiki/sync.config.json",
+      JSON.stringify({ contextWindowTokens: 32_963, outputReserveTokens: 8_192 }),
+    );
+    const bCheck = await acceptBatch(fCheck.root, {
+      key: "v4-r9-tight-check-inv-26",
+      items: [
+        { name: "main-seed.md", text: "Primary seed item for 12k candidate check." },
+        ...Array.from({ length: 24 }, (_, idx) => ({
+          name: `aux-${String(idx + 1).padStart(2, "0")}.md`,
+          text: `Aux item ${idx + 1} short body.`,
+        })),
+      ],
+    });
+    const seenCheckInv: string[] = [];
+    let checkInvOffset = 0;
+    let checkInvDone = false;
+    const checkAgent: RunAgent = async (req) => {
+      const p = JSON.parse(req.stdin);
+      if (p.mode === "drop-extract" || p.mode === "drop-read") {
+        return {
+          id: req.id,
+          ok: true,
+          exitCode: 0,
+          stderrTail: "",
+          costUsd: 0,
+          output: JSON.stringify({
+            summary: `摘要:${p.materials[0].id}`,
+            quotes: [String(p.materials[0].text).split("\n")[0]!],
+            conditions: [],
+            topics: [{ name: "r9", query: "r9" }],
+          }),
+        };
+      }
+      if (p.mode === "drop-discover") {
+        const note = (p.notes as { ref: string; source?: { name?: string } }[])[0]!;
+        const isMain = note.source?.name === "main-seed.md";
+        return {
+          id: req.id,
+          ok: true,
+          exitCode: 0,
+          stderrTail: "",
+          costUsd: 0,
+          output: JSON.stringify({
+            read: [],
+            fetch: [],
+            search: [],
+            pages: isMain
+              ? [
+                  {
+                    path: "sources/r9-inv-note.md",
+                    reason: "收录 main-seed",
+                    toc: { part: "references", section: "测试资料" },
+                    evidence: [note.ref],
+                    comparisons: [],
+                  },
+                ]
+              : [],
+            question: "",
+            report: "ok",
+            done: true,
+            outcome: isMain
+              ? { kind: "integrate", reason: "收录主条目", comparisons: [] }
+              : { kind: "out-of-scope", reason: "辅助目录背景条目", comparisons: [] },
+          }),
+        };
+      }
+      if (p.mode === "drop-generate") {
+        const pid = String(p.target.path).split("/").at(-1)!.replace(/\.md$/, "");
+        const bodyText =
+          pid === "r9-inv-note"
+            ? Array.from(
+                { length: 62 },
+                (_, idx) => `BodyLine-${String(idx + 1).padStart(3, "0")} ${"x".repeat(86)}`,
+              ).join("\n")
+            : `辅助背景页面 ${pid}。`;
+        return {
+          id: req.id,
+          ok: true,
+          exitCode: 0,
+          stderrTail: "",
+          costUsd: 0,
+          output: JSON.stringify({
+            text: sourcePage(pid, p.target.evidence.join(", "), bodyText),
+            diagrams: [],
+            revision: null,
+          }),
+        };
+      }
+      if (p.mode === "drop-edit") {
+        return {
+          id: req.id,
+          ok: true,
+          exitCode: 0,
+          stderrTail: "",
+          costUsd: 0,
+          output: JSON.stringify({ edits: [], diagrams: [], revision: null }),
+        };
+      }
+      if (
+        p.mode === "drop-check" &&
+        !checkInvDone &&
+        typeof p.task?.id === "string" &&
+        p.task.id.startsWith("page:r9-inv-note:")
+      ) {
+        if (!("inventoryNext" in (p.navigation ?? {})) || (p.navigation?.inventory ?? []).length === 0) {
+          return {
+            id: req.id,
+            ok: true,
+            exitCode: 0,
+            stderrTail: "",
+            costUsd: 0,
+            output: JSON.stringify({ request: { inventory: 0 } }),
+          };
+        }
+        const invItems = (p.navigation?.inventory ?? []) as { id: string }[];
+        expect(invItems.length).toBeGreaterThanOrEqual(1);
+        for (const it of invItems) seenCheckInv.push(it.id);
+        const next = p.navigation?.inventoryNext as number | null;
+        if (typeof next === "number" && seenCheckInv.length < 4) {
+          expect(next).toBeGreaterThan(checkInvOffset);
+          checkInvOffset = next;
+          return {
+            id: req.id,
+            ok: true,
+            exitCode: 0,
+            stderrTail: "",
+            costUsd: 0,
+            output: JSON.stringify({ request: { inventory: checkInvOffset } }),
+          };
+        }
+        checkInvDone = true;
+      }
+      return {
+        id: req.id,
+        ok: true,
+        exitCode: 0,
+        stderrTail: "",
+        costUsd: 0,
+        output: JSON.stringify({ issues: [], contradictions: [], report: "ok" }),
+      };
+    };
+    const doneCheck = await (
+      await startDrop(fCheck.root, bCheck.id, {}, { runAgent: checkAgent, validate: () => [] })
+    ).done;
+    expect(doneCheck.state, doneCheck.error).toBe("review");
+    expect(seenCheckInv.length).toBeGreaterThanOrEqual(4);
+
+    // Subcase B: drop-discover with 26 resources: Round 0 (20 items without inventoryNext) -> request {inventory:0} delivers inventoryNext=20, and tight ~11,640-byte source advances inventory
+    const fDisc = createDropFixture();
+    fDisc.write(
+      "wiki/sync.config.json",
+      JSON.stringify({ contextWindowTokens: 35_566, outputReserveTokens: 8_192 }),
+    );
+    const src11k = Array.from(
+      { length: 108 },
+      (_, idx) => `DiscLine-${String(idx + 1).padStart(3, "0")} ${"y".repeat(88)}\n`,
+    ).join("");
+    const bDisc = await acceptBatch(fDisc.root, {
+      key: "v4-r9-discover-inv-cursor-bootstrap",
+      items: [
+        {
+          name: "small-first.md",
+          text: "Short initial note so round-0 includes 20 inventory items without inventoryNext.",
+        },
+        { name: "tight-11k.md", text: src11k },
+        ...Array.from({ length: 23 }, (_, idx) => ({
+          name: `extra-${String(idx + 1).padStart(2, "0")}.md`,
+          text: `Extra item ${idx + 1} short body.`,
+        })),
+      ],
+    });
+    let smallBootstrapped20 = false;
+    let tightDiscInvSeen = 0;
+    const discAgent: RunAgent = async (req) => {
+      const p = JSON.parse(req.stdin);
+      if (p.mode === "drop-extract" || p.mode === "drop-read") {
+        return {
+          id: req.id,
+          ok: true,
+          exitCode: 0,
+          stderrTail: "",
+          costUsd: 0,
+          output: JSON.stringify({
+            summary: `摘要:${p.materials[0].id}`,
+            quotes: [String(p.materials[0].text).split("\n")[0]!],
+            conditions: [],
+            topics: [{ name: "r9", query: "r9" }],
+          }),
+        };
+      }
+      if (p.mode === "drop-discover") {
+        const srcName = p.notes?.[0]?.source?.name;
+        if (srcName === "small-first.md" && p.notes.length === 1 && !smallBootstrapped20) {
+          if (p.navigation?.inventoryNext === undefined) {
+            return {
+              id: req.id,
+              ok: true,
+              exitCode: 0,
+              stderrTail: "",
+              costUsd: 0,
+              output: JSON.stringify({ request: { inventory: 0 } }),
+            };
+          }
+          expect(p.navigation?.inventoryNext).toBe(20);
+          smallBootstrapped20 = true;
+          return {
+            id: req.id,
+            ok: true,
+            exitCode: 0,
+            stderrTail: "",
+            costUsd: 0,
+            output: JSON.stringify({ request: { inventory: 20 } }),
+          };
+        }
+        if (srcName === "tight-11k.md" && p.notes.length === 1 && tightDiscInvSeen < 2) {
+          if (p.navigation?.inventoryNext === undefined || (p.navigation?.inventory ?? []).length === 0) {
+            return {
+              id: req.id,
+              ok: true,
+              exitCode: 0,
+              stderrTail: "",
+              costUsd: 0,
+              output: JSON.stringify({ request: { inventory: 0 } }),
+            };
+          }
+          const invItems = (p.navigation?.inventory ?? []) as { id: string }[];
+          expect(invItems.length).toBeGreaterThanOrEqual(1);
+          tightDiscInvSeen += invItems.length;
+          if (tightDiscInvSeen < 2 && typeof p.navigation?.inventoryNext === "number") {
+            return {
+              id: req.id,
+              ok: true,
+              exitCode: 0,
+              stderrTail: "",
+              costUsd: 0,
+              output: JSON.stringify({ request: { inventory: p.navigation.inventoryNext } }),
+            };
+          }
+        }
+        const note = (p.notes as { ref: string; source?: { name?: string } }[])[0]!;
+        const isTight = note.source?.name === "tight-11k.md";
+        return {
+          id: req.id,
+          ok: true,
+          exitCode: 0,
+          stderrTail: "",
+          costUsd: 0,
+          output: JSON.stringify({
+            read: [],
+            fetch: [],
+            search: [],
+            pages: isTight
+              ? [
+                  {
+                    path: "sources/r9-disc-note.md",
+                    reason: "收录 tight-11k",
+                    toc: { part: "references", section: "测试资料" },
+                    evidence: [note.ref],
+                    comparisons: [],
+                  },
+                ]
+              : [],
+            question: "",
+            report: "ok",
+            done: true,
+            outcome: isTight
+              ? { kind: "integrate", reason: "收录紧预算主条目", comparisons: [] }
+              : { kind: "out-of-scope", reason: "辅助目录背景条目", comparisons: [] },
+          }),
+        };
+      }
+      if (p.mode === "drop-generate") {
+        const pid = String(p.target.path).split("/").at(-1)!.replace(/\.md$/, "");
+        return {
+          id: req.id,
+          ok: true,
+          exitCode: 0,
+          stderrTail: "",
+          costUsd: 0,
+          output: JSON.stringify({
+            text: sourcePage(pid, p.target.evidence.join(", "), `发现汇总正文 ${pid}。`),
+            diagrams: [],
+            revision: null,
+          }),
+        };
+      }
+      if (p.mode === "drop-edit") {
+        return {
+          id: req.id,
+          ok: true,
+          exitCode: 0,
+          stderrTail: "",
+          costUsd: 0,
+          output: JSON.stringify({ edits: [], diagrams: [], revision: null }),
+        };
+      }
+      return {
+        id: req.id,
+        ok: true,
+        exitCode: 0,
+        stderrTail: "",
+        costUsd: 0,
+        output: JSON.stringify({ issues: [], contradictions: [], report: "ok" }),
+      };
+    };
+    const doneDisc = await (
+      await startDrop(fDisc.root, bDisc.id, {}, { runAgent: discAgent, validate: () => [] })
+    ).done;
+    expect(doneDisc.state, doneDisc.error).toBe("review");
+    expect(smallBootstrapped20).toBe(true);
+    expect(tightDiscInvSeen).toBeGreaterThanOrEqual(2);
+  });
 });

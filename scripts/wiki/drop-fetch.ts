@@ -12,7 +12,7 @@ const attr = (n: Node, key: string) =>
   "attrs" in n ? n.attrs.find((a) => a.name === key)?.value : undefined;
 
 /** Parse HTML structurally; never execute scripts or claim to have read linked assets. */
-export function extractHtml(html: string, url: string) {
+export function extractHtml(html: string, url: string, opts?: { maxTableCells?: number; maxBytes?: number }) {
   const doc = parse(html);
   const all: Node[] = [];
   const visit = (n: Node) => {
@@ -28,7 +28,8 @@ export function extractHtml(html: string, url: string) {
   const omissions = ["仅提取静态 HTML；未执行脚本、未访问登录区域或链接附件"];
   const images = all.filter((n) => ["img", "video", "audio", "iframe", "object"].includes(tag(n))).length;
   if (images) omissions.push(`${images} 个图像/媒体/嵌入内容未解析`);
-  const MAX_EXTRACTED_TABLE_CELLS = 20_000;
+  const MAX_EXTRACTED_TABLE_CELLS = opts?.maxTableCells ?? 20_000;
+  const MAX_EXTRACTED_BYTES = opts?.maxBytes ?? DROP_BYTES;
   let totalExpandedTableCells = 0;
   let totalEstimatedTableBytes = 0;
   const isSkippedElement = (node: Node) => {
@@ -92,6 +93,8 @@ export function extractHtml(html: string, url: string) {
         if (parsed === 0) return remainingInGroup;
         return parsed > 1 ? Math.min(65534, remainingInGroup, parsed) : 1;
       };
+      let tableLoopCells = 0;
+      let tableLoopBytes = 0;
       for (let rowIdx = 0; rowIdx < trEntries.length; rowIdx += 1) {
         const { tr, groupId, hiddenRow } = trEntries[rowIdx]!;
         if (hiddenRow) {
@@ -120,13 +123,16 @@ export function extractHtml(html: string, url: string) {
           for (let dr = 0; dr < rowSpan; dr += 1) {
             const targetRow = rowIdx + dr;
             const emitsRow = !(trEntries[targetRow]?.hiddenRow ?? false);
+            tableLoopCells += colSpan;
             totalExpandedTableCells += colSpan;
             if (emitsRow) {
-              totalEstimatedTableBytes += cellBytes + colSpan * 3 + 2;
+              const estBytes = cellBytes + colSpan * 3 + 2;
+              tableLoopBytes += estBytes;
+              totalEstimatedTableBytes += estBytes;
             }
             if (
               totalExpandedTableCells > MAX_EXTRACTED_TABLE_CELLS ||
-              totalEstimatedTableBytes > DROP_BYTES
+              totalEstimatedTableBytes > MAX_EXTRACTED_BYTES
             ) {
               throw new Error("网页表格展开规模超过 1 MiB 安全预算，请缩小单份资料");
             }
@@ -141,13 +147,50 @@ export function extractHtml(html: string, url: string) {
       }
       const rows = grid.filter((r, idx) => rowHasExplicitCells[idx] && Array.isArray(r) && r.length > 0);
       const captionLine = captions.join(" ").trim();
-      if (!rows.length) return captionLine ? `\n${captionLine}\n` : "";
+      if (!rows.length) {
+        if (!captionLine) return "";
+        const capOut = `\n${captionLine}\n`;
+        totalEstimatedTableBytes += Math.max(0, Buffer.byteLength(capOut, "utf8") - tableLoopBytes);
+        if (totalEstimatedTableBytes > MAX_EXTRACTED_BYTES) {
+          throw new Error("网页表格展开规模超过 1 MiB 安全预算，请缩小单份资料");
+        }
+        return capOut;
+      }
       const colCount = Math.max(...rows.map((r) => r.length));
+      const paddedCellCount = rows.length * colCount;
+      totalExpandedTableCells += Math.max(0, paddedCellCount - tableLoopCells);
+      if (totalExpandedTableCells > MAX_EXTRACTED_TABLE_CELLS) {
+        throw new Error("网页表格展开规模超过 1 MiB 安全预算，请缩小单份资料");
+      }
+      const baseBytesBeforeTable = totalEstimatedTableBytes - tableLoopBytes;
+      let actualTableBytes = captionLine ? Buffer.byteLength(`\n\n${captionLine}\n\n`, "utf8") + 2 : 4;
+      if (baseBytesBeforeTable + actualTableBytes > MAX_EXTRACTED_BYTES) {
+        throw new Error("网页表格展开规模超过 1 MiB 安全预算，请缩小单份资料");
+      }
       const padRow = (r: string[]) =>
         `| ${Array.from({ length: colCount }, (_, idx) => r[idx] ?? "").join(" | ")} |`;
       const sep = `| ${Array.from({ length: colCount }, () => "---").join(" | ")} |`;
-      const tableMd = [padRow(rows[0]!), sep, ...rows.slice(1).map(padRow)].join("\n");
-      return captionLine ? `\n\n${captionLine}\n\n${tableMd}\n\n` : `\n\n${tableMd}\n\n`;
+      const emittedLines: string[] = [];
+      const pushEmittedLine = (line: string) => {
+        actualTableBytes += Buffer.byteLength(line, "utf8") + (emittedLines.length > 0 ? 1 : 0);
+        if (baseBytesBeforeTable + actualTableBytes > MAX_EXTRACTED_BYTES) {
+          throw new Error("网页表格展开规模超过 1 MiB 安全预算，请缩小单份资料");
+        }
+        emittedLines.push(line);
+      };
+      pushEmittedLine(padRow(rows[0]!));
+      pushEmittedLine(sep);
+      for (let i = 1; i < rows.length; i += 1) {
+        pushEmittedLine(padRow(rows[i]!));
+      }
+      const tableMd = emittedLines.join("\n");
+      const renderedTable = captionLine ? `\n\n${captionLine}\n\n${tableMd}\n\n` : `\n\n${tableMd}\n\n`;
+      const exactRenderedBytes = Buffer.byteLength(renderedTable, "utf8");
+      totalEstimatedTableBytes = baseBytesBeforeTable + Math.max(tableLoopBytes, exactRenderedBytes);
+      if (totalEstimatedTableBytes > MAX_EXTRACTED_BYTES) {
+        throw new Error("网页表格展开规模超过 1 MiB 安全预算，请缩小单份资料");
+      }
+      return renderedTable;
     }
     const body = children(n).map(text).join("");
     if (/^h[1-6]$/.test(t)) return `\n${"#".repeat(Number(t[1]))} ${body.trim()}\n`;
@@ -171,6 +214,9 @@ export function extractHtml(html: string, url: string) {
   const body = text(main)
     .replace(/\n[\t ]*\n(?:[\t ]*\n)+/g, "\n\n")
     .trim();
+  if (Buffer.byteLength(body, "utf8") > MAX_EXTRACTED_BYTES) {
+    throw new Error("网页正文或表格展开规模超过 1 MiB 安全预算，请缩小单份资料");
+  }
   if (body.length < 80) throw new Error("网页正文不足，可能是登录页或动态壳；请粘贴正文");
   return { text: body, omissions, parser: "parse5-static-v1" };
 }

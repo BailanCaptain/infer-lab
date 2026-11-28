@@ -213,12 +213,14 @@ const ALLOWED_CUDAGRAPH_MODES = new Set<CudaGraphMode>([
 export interface HardwareDeployCalculatorRoundTrip {
   readonly subMode?: "static" | "reconcile" | undefined;
   readonly weightPrecision?: WeightPrecision | undefined;
+  readonly activationDtype?: "bfloat16" | "float16" | undefined;
   readonly kvCacheDtype?: KvCacheDtype | undefined;
   readonly weightNzMode?: 0 | 1 | 2 | undefined;
   readonly dpLocal?: number | undefined;
   readonly pcp?: number | undefined;
   readonly dcp?: number | undefined;
   readonly blockSize?: number | undefined;
+  readonly numSpecTokens?: number | undefined;
   readonly maxModelLen?: number | undefined;
   readonly maxNumBatchedTokens?: number | undefined;
   readonly maxNumSeqs?: number | undefined;
@@ -315,12 +317,14 @@ export function encodeHardwareDeployOverlay(payload: HardwareDeployOverlayPayloa
   if (c) {
     if (c.subMode === "reconcile") wire.sm = "reconcile";
     if (c.weightPrecision) wire.pr = c.weightPrecision;
+    if (c.activationDtype === "float16") wire.dt = "fp16";
     if (c.kvCacheDtype && c.kvCacheDtype !== "auto") wire.kd = c.kvCacheDtype;
     if (c.weightNzMode !== undefined && c.weightNzMode !== 1) wire.nz = c.weightNzMode;
     if (c.dpLocal !== undefined) wire.dl = c.dpLocal;
     if (c.pcp !== undefined && c.pcp !== 1) wire.pcp = c.pcp;
     if (c.dcp !== undefined && c.dcp !== 1) wire.dcp = c.dcp;
     if (c.blockSize !== undefined) wire.bs = Math.trunc(c.blockSize);
+    if (c.numSpecTokens !== undefined && c.numSpecTokens > 0) wire.st = Math.trunc(c.numSpecTokens);
     if (c.maxModelLen !== undefined) wire.ml = Math.trunc(c.maxModelLen);
     if (c.maxNumBatchedTokens !== undefined && c.maxNumBatchedTokens !== 2048) {
       wire.bt = Math.trunc(c.maxNumBatchedTokens);
@@ -451,6 +455,11 @@ export function parseHardwareDeployOverlay(
     if (bs === null) return null;
     calc.blockSize = bs;
   }
+  if (obj.st !== undefined) {
+    const st = parseBoundedInt(obj.st, 1, 64);
+    if (st === null) return null;
+    calc.numSpecTokens = st;
+  }
   if (obj.sm !== undefined) {
     if (obj.sm !== "static" && obj.sm !== "reconcile") return null;
     calc.subMode = obj.sm;
@@ -458,6 +467,11 @@ export function parseHardwareDeployOverlay(
   if (obj.pr !== undefined) {
     if (typeof obj.pr !== "string" || !ALLOWED_PRECISIONS.has(obj.pr as WeightPrecision)) return null;
     calc.weightPrecision = obj.pr;
+  }
+  if (obj.dt !== undefined) {
+    if (obj.dt === "fp16" || obj.dt === "float16") calc.activationDtype = "float16";
+    else if (obj.dt === "bf16" || obj.dt === "bfloat16") calc.activationDtype = "bfloat16";
+    else return null;
   }
   if (obj.kd !== undefined) {
     if (typeof obj.kd !== "string" || !ALLOWED_KV_DTYPES.has(obj.kd as KvCacheDtype)) return null;
@@ -781,9 +795,13 @@ export function buildCalculatorReturnToFromDeploy(
   }
   next.set("card", payload.cardId);
   if (c?.weightPrecision) next.set("precision", c.weightPrecision);
+  if (c?.activationDtype === "float16") next.set("actDtype", "fp16");
   if (c?.kvCacheDtype) next.set("kv", c.kvCacheDtype);
   if (c?.weightNzMode !== undefined) next.set("nz", String(c.weightNzMode));
   if (c?.blockSize !== undefined) next.set("bs", String(c.blockSize));
+  if (c?.numSpecTokens !== undefined && c.numSpecTokens > 0) {
+    next.set("specTokens", String(c.numSpecTokens));
+  }
   next.set("tp", String(payload.tp));
   next.set("pp", String(payload.pp));
   next.set("dp", String(payload.dp));
@@ -1988,6 +2006,7 @@ export function buildHardwareDeployHrefFromCommand(
       cardId,
       version,
       weightPrecision,
+      ...(ci.modelDtype === "float16" ? { activationDtype: "float16" as const } : {}),
       kvCacheDtype,
       weightNzMode,
       tpSize: tp,
@@ -2085,12 +2104,16 @@ export function buildHardwareDeployHrefFromCommand(
       ...(validVisibleDevices ? { visibleDevices: validVisibleDevices } : {}),
       calc: {
         weightPrecision,
+        ...(ci.modelDtype === "float16" ? { activationDtype: "float16" as const } : {}),
         kvCacheDtype,
         weightNzMode,
         ...(parsed.dataParallelSizeLocal !== undefined ? { dpLocal: parsed.dataParallelSizeLocal } : {}),
         pcp,
         dcp,
         ...(ci.userSpecifiedBlockSize && ci.blockSize !== undefined ? { blockSize: ci.blockSize } : {}),
+        ...(ci.numSpecTokens !== undefined && ci.numSpecTokens > 0
+          ? { numSpecTokens: ci.numSpecTokens }
+          : {}),
         ...(!isAutoMaxModelLen && effInput.maxModelLen !== undefined
           ? { maxModelLen: effInput.maxModelLen }
           : {}),

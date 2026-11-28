@@ -1919,6 +1919,7 @@ describe("Wave 7 Precision & Topology Regressions (A.1–A.5)", () => {
       tpSize: 1,
       gpuMemoryUtilization: 0.7,
       maxModelLen: 131072,
+      allowLongMaxModelLen: true,
       maxNumBatchedTokens: 32768,
     });
     // Wait: let's also check DeepSeek-V3 MLA BF16 -> w8a8_dynamic on A2 64G (BF16 unsolvable -> w8a8_dynamic feasible 16 cards!)

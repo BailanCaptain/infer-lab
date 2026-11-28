@@ -92,6 +92,8 @@ const CALCULATOR_SHARE_QUERY_KEYS = [
   "specTokens",
   "specConfig",
   "maxLen",
+  "allowLongLen",
+  "hcclBuff",
   "batchTokens",
   "maxSeqs",
   "cudagraph",
@@ -143,6 +145,9 @@ export function hasAdvancedQueryOverrides(
       q.activationDtype !== undefined ||
       (q.numSpecTokens !== undefined && q.numSpecTokens > 0) ||
       q.speculativeConfig !== undefined ||
+      q.autoMaxModelLen !== undefined ||
+      q.allowLongMaxModelLen === true ||
+      q.hcclBuffsizeMiB !== undefined ||
       (q.weightNzMode !== undefined && q.weightNzMode !== 1) ||
       (q.cudagraphMode !== undefined && q.cudagraphMode !== defaultCg) ||
       (q.enforceEager === true && defaultCg !== "NONE") ||
@@ -1235,6 +1240,9 @@ export interface CalcState {
   speculativeConfig?: Readonly<Record<string, unknown>> | undefined;
   gpuMemoryUtilization: number;
   maxModelLen: number;
+  autoMaxModelLen?: "auto" | "-1" | undefined;
+  allowLongMaxModelLen?: boolean | undefined;
+  hcclBuffsizeMiB?: number | undefined;
   maxNumBatchedTokens: number;
   maxNumSeqs: number;
   cudagraphMode: CudaGraphMode;
@@ -1344,9 +1352,17 @@ function extractStateFromPlan(plan: DeployPlanReport, currentState?: Partial<Cal
     tpSize: currentState?.tpSize ?? s.tpSize,
     ppSize: currentState?.ppSize ?? s.ppSize,
     dpSize: currentState?.dpSize ?? s.dpSize,
+    ...((currentState?.dpLocalSize ?? s.dpLocalSize) !== undefined
+      ? { dpLocalSize: currentState?.dpLocalSize ?? s.dpLocalSize }
+      : {}),
     pcpSize: currentState?.pcpSize ?? s.pcpSize,
     dcpSize: currentState?.dcpSize ?? s.dcpSize,
     enableEp: currentState?.enableEp ?? s.requestedEnableEp ?? s.enableEp,
+    ...(currentState?.blockSize !== undefined
+      ? { blockSize: currentState.blockSize }
+      : s.userSpecifiedBlockSize
+        ? { blockSize: s.requestedBlockSize }
+        : {}),
     ...(currentState?.numSpecTokens !== undefined
       ? { numSpecTokens: currentState.numSpecTokens }
       : s.numSpecTokens > 0
@@ -1357,6 +1373,13 @@ function extractStateFromPlan(plan: DeployPlanReport, currentState?: Partial<Cal
       : {}),
     gpuMemoryUtilization: currentState?.gpuMemoryUtilization ?? s.gpuMemoryUtilization,
     maxModelLen: currentState?.maxModelLen ?? s.maxModelLen,
+    ...((currentState?.autoMaxModelLen ?? s.autoMaxModelLen)
+      ? { autoMaxModelLen: currentState?.autoMaxModelLen ?? s.autoMaxModelLen }
+      : {}),
+    ...((currentState?.allowLongMaxModelLen ?? s.allowLongMaxModelLen) ? { allowLongMaxModelLen: true } : {}),
+    ...((currentState?.hcclBuffsizeMiB ?? s.hcclBuffsizeMiB) !== undefined
+      ? { hcclBuffsizeMiB: currentState?.hcclBuffsizeMiB ?? s.hcclBuffsizeMiB }
+      : {}),
     maxNumBatchedTokens: currentState?.maxNumBatchedTokens ?? s.maxNumBatchedTokens,
     maxNumSeqs: currentState?.maxNumSeqs ?? s.maxNumSeqs,
     cudagraphMode: currentState?.cudagraphMode ?? (s.enforceEager ? "NONE" : s.cudagraphMode),
@@ -1384,14 +1407,18 @@ function evaluateCalcState(spec: DeployPlanInput["model"], s: CalcState): Deploy
     tpSize: s.tpSize,
     ppSize: s.ppSize,
     dpSize: s.dpSize,
+    ...(s.dpLocalSize !== undefined ? { dpLocalSize: s.dpLocalSize } : {}),
     pcpSize: s.pcpSize,
     dcpSize: s.dcpSize,
     enableEp: s.enableEp,
+    ...(s.hcclBuffsizeMiB !== undefined ? { hcclBuffsizeMiB: s.hcclBuffsizeMiB } : {}),
     ...(s.useV2ModelRunner !== undefined ? { useV2ModelRunner: s.useV2ModelRunner } : {}),
+    ...(s.blockSize !== undefined ? { blockSize: s.blockSize, userSpecifiedBlockSize: true } : {}),
     ...(s.numSpecTokens !== undefined && s.numSpecTokens > 0 ? { numSpecTokens: s.numSpecTokens } : {}),
     ...(s.speculativeConfig ? { speculativeConfig: s.speculativeConfig } : {}),
     gpuMemoryUtilization: s.gpuMemoryUtilization,
-    maxModelLen: s.maxModelLen,
+    ...(s.autoMaxModelLen ? { autoMaxModelLen: s.autoMaxModelLen } : { maxModelLen: s.maxModelLen }),
+    ...(s.allowLongMaxModelLen ? { allowLongMaxModelLen: true } : {}),
     maxNumBatchedTokens: s.maxNumBatchedTokens,
     maxNumSeqs: s.maxNumSeqs,
     cudagraphMode: s.cudagraphMode,
@@ -3041,6 +3068,9 @@ function buildCalcStateFromQuery(
     ...(query.speculativeConfig ? { speculativeConfig: query.speculativeConfig } : {}),
     gpuMemoryUtilization: query.gpuMemoryUtilization ?? DEFAULT_GPU_MEMORY_UTILIZATION,
     maxModelLen: normalizeCalcInt(query.maxModelLen ?? DEFAULT_MAX_MODEL_LEN, 64, DEFAULT_MAX_MODEL_LEN),
+    ...(query.autoMaxModelLen ? { autoMaxModelLen: query.autoMaxModelLen } : {}),
+    ...(query.allowLongMaxModelLen ? { allowLongMaxModelLen: true } : {}),
+    ...(query.hcclBuffsizeMiB !== undefined ? { hcclBuffsizeMiB: query.hcclBuffsizeMiB } : {}),
     maxNumBatchedTokens: normalizeCalcInt(
       query.maxNumBatchedTokens ?? DEFAULT_MAX_NUM_BATCHED_TOKENS,
       1,
@@ -3309,6 +3339,9 @@ export function DeployCalculatorView({
       }
       if (patch.maxModelLen !== undefined) {
         next.maxModelLen = normalizeCalcInt(patch.maxModelLen, 64, prev.maxModelLen);
+        if (!("autoMaxModelLen" in patch)) {
+          next.autoMaxModelLen = undefined;
+        }
       }
       if (patch.maxNumBatchedTokens !== undefined) {
         next.maxNumBatchedTokens = normalizeCalcInt(patch.maxNumBatchedTokens, 1, prev.maxNumBatchedTokens);
@@ -3353,6 +3386,7 @@ export function DeployCalculatorView({
       pcpSize: state.pcpSize,
       dcpSize: state.dcpSize,
       enableEp: state.enableEp,
+      ...(state.hcclBuffsizeMiB !== undefined ? { hcclBuffsizeMiB: state.hcclBuffsizeMiB } : {}),
       ...(state.useV2ModelRunner !== undefined ? { useV2ModelRunner: state.useV2ModelRunner } : {}),
       ...(state.numSpecTokens !== undefined && state.numSpecTokens > 0
         ? { numSpecTokens: state.numSpecTokens }
@@ -3360,7 +3394,10 @@ export function DeployCalculatorView({
       ...(state.speculativeConfig ? { speculativeConfig: state.speculativeConfig } : {}),
       gpuMemoryUtilization: state.gpuMemoryUtilization,
       ...(state.blockSize !== undefined ? { blockSize: state.blockSize, userSpecifiedBlockSize: true } : {}),
-      maxModelLen: state.maxModelLen,
+      ...(state.autoMaxModelLen
+        ? { autoMaxModelLen: state.autoMaxModelLen }
+        : { maxModelLen: state.maxModelLen }),
+      ...(state.allowLongMaxModelLen ? { allowLongMaxModelLen: true } : {}),
       maxNumBatchedTokens: state.maxNumBatchedTokens,
       maxNumSeqs: state.maxNumSeqs,
       cudagraphMode: state.cudagraphMode,
@@ -3395,16 +3432,30 @@ export function DeployCalculatorView({
       cardId: state.cardId,
       version: state.version,
       weightPrecision: state.weightPrecision,
+      ...(state.activationDtype ? { activationDtype: state.activationDtype } : {}),
       kvCacheDtype: state.kvCacheDtype,
       weightNzMode: state.weightNzMode,
       tpSize: state.tpSize,
       ppSize: state.ppSize,
       dpSize: state.dpSize,
+      ...(state.dpLocalSize !== undefined ? { dpLocalSize: state.dpLocalSize } : {}),
+      pcpSize: state.pcpSize,
       dcpSize: state.dcpSize,
       enableEp: state.enableEp,
+      ...(state.useV2ModelRunner !== undefined
+        ? { useV2ModelRunner: state.useV2ModelRunner, userSpecifiedUseV2ModelRunner: true }
+        : {}),
+      ...(state.numSpecTokens !== undefined && state.numSpecTokens > 0
+        ? { numSpecTokens: state.numSpecTokens }
+        : {}),
+      ...(state.speculativeConfig ? { speculativeConfig: state.speculativeConfig } : {}),
       gpuMemoryUtilization: state.gpuMemoryUtilization,
       ...(state.blockSize !== undefined ? { blockSize: state.blockSize, userSpecifiedBlockSize: true } : {}),
-      maxModelLen: state.maxModelLen,
+      ...(state.autoMaxModelLen
+        ? { autoMaxModelLen: state.autoMaxModelLen }
+        : { maxModelLen: state.maxModelLen }),
+      ...(state.allowLongMaxModelLen ? { allowLongMaxModelLen: true } : {}),
+      ...(state.hcclBuffsizeMiB !== undefined ? { hcclBuffsizeMiB: state.hcclBuffsizeMiB } : {}),
       maxNumBatchedTokens: state.maxNumBatchedTokens,
       maxNumSeqs: state.maxNumSeqs,
       cudagraphMode: state.cudagraphMode,
@@ -3559,6 +3610,9 @@ export function DeployCalculatorView({
       state.speculativeConfig === undefined &&
       Math.abs(state.gpuMemoryUtilization - DEFAULT_GPU_MEMORY_UTILIZATION) < 1e-6 &&
       state.maxModelLen === DEFAULT_MAX_MODEL_LEN &&
+      state.autoMaxModelLen === undefined &&
+      !state.allowLongMaxModelLen &&
+      state.hcclBuffsizeMiB === undefined &&
       state.maxNumBatchedTokens === DEFAULT_MAX_NUM_BATCHED_TOKENS &&
       state.maxNumSeqs === DEFAULT_MAX_NUM_SEQS &&
       state.cudagraphMode === "PIECEWISE" &&
@@ -3596,7 +3650,11 @@ export function DeployCalculatorView({
           dcpSize: state.dcpSize,
           enableEp: state.enableEp,
           gpuMemoryUtilization: state.gpuMemoryUtilization,
-          maxModelLen: state.maxModelLen,
+          ...(state.autoMaxModelLen
+            ? { autoMaxModelLen: state.autoMaxModelLen }
+            : { maxModelLen: state.maxModelLen }),
+          ...(state.allowLongMaxModelLen ? { allowLongMaxModelLen: true } : {}),
+          ...(state.hcclBuffsizeMiB !== undefined ? { hcclBuffsizeMiB: state.hcclBuffsizeMiB } : {}),
           maxNumBatchedTokens: state.maxNumBatchedTokens,
           maxNumSeqs: state.maxNumSeqs,
           cudagraphMode: state.cudagraphMode,
@@ -3669,7 +3727,11 @@ export function DeployCalculatorView({
         dcpSize: state.dcpSize,
         enableEp: state.enableEp,
         gpuMemoryUtilization: state.gpuMemoryUtilization,
-        maxModelLen: state.maxModelLen,
+        ...(state.autoMaxModelLen
+          ? { autoMaxModelLen: state.autoMaxModelLen }
+          : { maxModelLen: state.maxModelLen }),
+        ...(state.allowLongMaxModelLen ? { allowLongMaxModelLen: true } : {}),
+        ...(state.hcclBuffsizeMiB !== undefined ? { hcclBuffsizeMiB: state.hcclBuffsizeMiB } : {}),
         maxNumBatchedTokens: state.maxNumBatchedTokens,
         maxNumSeqs: state.maxNumSeqs,
         cudagraphMode: state.cudagraphMode,
@@ -3786,7 +3848,11 @@ export function DeployCalculatorView({
             ? { numSpecTokens: state.numSpecTokens }
             : {}),
           ...(state.speculativeConfig ? { speculativeConfig: state.speculativeConfig } : {}),
-          maxModelLen: state.maxModelLen,
+          ...(state.autoMaxModelLen
+            ? { autoMaxModelLen: state.autoMaxModelLen }
+            : { maxModelLen: state.maxModelLen }),
+          ...(state.allowLongMaxModelLen ? { allowLongMaxModelLen: true } : {}),
+          ...(state.hcclBuffsizeMiB !== undefined ? { hcclBuffsizeMiB: state.hcclBuffsizeMiB } : {}),
           maxNumBatchedTokens: state.maxNumBatchedTokens,
           maxNumSeqs: state.maxNumSeqs,
           cudagraphMode: state.cudagraphMode,

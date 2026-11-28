@@ -31,8 +31,11 @@ import { toCouplingTraitOverride } from "./ConfigDoctorView";
 import { DeployCalculatorView } from "./DeployCalculatorView";
 import {
   buildCalculatorQueryParams,
+  buildDeployChatAnalysis,
+  buildDoctorShareLink,
   parseCalculatorQueryParams,
   parseCustomModelParam,
+  parseDoctorQueryParams,
   serializeCustomModelForShare,
 } from "./workbenchHandoff";
 
@@ -1220,8 +1223,35 @@ describe("GPT-6.2-Astra Cross-Workbench Audit Regressions (P1 & P2)", () => {
       expect(allKda63Reopened.fourQuestions.q4Recommendation.recommendedTp).not.toBe(8);
     }
 
-    // P1-8: DeepSeek-V4.1 with method:"ngram" and 5 tokens does NOT allocate the .mtp. draft SWA cache group (22,539 <= 23,511 usable)
+    // P1-8 & R12-S2: DeepSeek-V4.1 with method:"ngram" and 5 tokens on MRV1 (v0.30.0) or MRV2 (main) does NOT allocate .mtp. draft SWA cache (22,539 <= 23,511 usable), while v0.30.0 + MRV2 blocks ngram
     const dsNgramAdmission = evaluateDeployPlan({
+      model: "deepseek-v4-1-flash",
+      cardId: "a3-die64g",
+      version: "v0.30.0",
+      weightPrecision: "w8a8_dynamic",
+      tpSize: 16,
+      dpSize: 2,
+      enableEp: true,
+      enforceEager: true,
+      gpuMemoryUtilization: 0.685,
+      maxModelLen: 262144,
+      maxNumBatchedTokens: 131072,
+      maxNumSeqs: 1,
+      numSpecTokens: 5,
+      speculativeConfig: { method: "ngram", num_speculative_tokens: 5 },
+      useV2ModelRunner: false,
+      allowLongMaxModelLen: true,
+    });
+    expect(dsNgramAdmission.fourQuestions.q2Capacity.usableBlocksPoint).toBe(23511);
+    expect(dsNgramAdmission.fourQuestions.q2Capacity.blocksPerMaxSeq).toBe(22539);
+    expect(dsNgramAdmission.fourQuestions.q2Capacity.oomStatus).toBe("tight_budget_oom_risk");
+    expect(dsNgramAdmission.fourQuestions.q2Capacity.feasible).toBe(true);
+    expect(dsNgramAdmission.fourQuestions.q1Fit.verdict).toBe("warn");
+    expect(
+      dsNgramAdmission.fourQuestions.q1Fit.blockers.some((b) => b.id === "calc-oom-stage6-single-seq"),
+    ).toBe(false);
+
+    const dsNgramMrv2V030 = evaluateDeployPlan({
       model: "deepseek-v4-1-flash",
       cardId: "a3-die64g",
       version: "v0.30.0",
@@ -1239,14 +1269,30 @@ describe("GPT-6.2-Astra Cross-Workbench Audit Regressions (P1 & P2)", () => {
       useV2ModelRunner: true,
       allowLongMaxModelLen: true,
     });
-    expect(dsNgramAdmission.fourQuestions.q2Capacity.usableBlocksPoint).toBe(23511);
-    expect(dsNgramAdmission.fourQuestions.q2Capacity.blocksPerMaxSeq).toBe(22539);
-    expect(dsNgramAdmission.fourQuestions.q2Capacity.oomStatus).toBe("tight_budget_oom_risk");
-    expect(dsNgramAdmission.fourQuestions.q2Capacity.feasible).toBe(true);
-    expect(dsNgramAdmission.fourQuestions.q1Fit.verdict).toBe("warn");
-    expect(
-      dsNgramAdmission.fourQuestions.q1Fit.blockers.some((b) => b.id === "calc-oom-stage6-single-seq"),
-    ).toBe(false);
+    expect(dsNgramMrv2V030.fourQuestions.q1Fit.verdict).toBe("blocked");
+    expect(dsNgramMrv2V030.fourQuestions.q2Capacity.feasible).toBe(false);
+    expect(dsNgramMrv2V030.fourQuestions.q4Recommendation.feasible).toBe(false);
+
+    const dsNgramMrv2Main = evaluateDeployPlan({
+      model: "deepseek-v4-1-flash",
+      cardId: "a3-die64g",
+      version: "main",
+      weightPrecision: "w8a8_dynamic",
+      tpSize: 16,
+      dpSize: 2,
+      enableEp: true,
+      enforceEager: true,
+      gpuMemoryUtilization: 0.685,
+      maxModelLen: 262144,
+      maxNumBatchedTokens: 131072,
+      maxNumSeqs: 1,
+      numSpecTokens: 5,
+      speculativeConfig: { method: "ngram", num_speculative_tokens: 5 },
+      useV2ModelRunner: true,
+      allowLongMaxModelLen: true,
+    });
+    expect(dsNgramMrv2Main.fourQuestions.q1Fit.verdict).toBe("warn");
+    expect(dsNgramMrv2Main.fourQuestions.q2Capacity.blocksPerMaxSeq).toBe(22539);
 
     // P1-9 & P2-2: GLM-5.3-Flash TP8 with 3 MTP tokens auto-aligns blockSize=640 and counts the 12th MTP slot -> 8,355,840 B/block (13,056 B/tok)
     const glmMtpAuto = evaluateDeployPlan({
@@ -1294,5 +1340,314 @@ describe("GPT-6.2-Astra Cross-Workbench Audit Regressions (P1 & P2)", () => {
     expect(renderedCalcHtml).toContain("--max-model-len 256");
     expect(renderedCalcHtml).toContain("--max-num-batched-tokens 128");
     expect(renderedCalcHtml).toContain("--max-num-seqs 16");
+  });
+
+  it("Round-12 P1-4, S1, S2, S3, S4-calc: Doctor KDA share round-trip, SpeculativeConfig Pydantic validation, MRV2 spec support, [ngram] inference, and derivedMaxPosition bound", () => {
+    // Replay P1-4: Doctor share serializer preserves modelType, hasKda: false, and linearNumHeads: 63
+    const emptyKdaTraits = { modelType: "glm5_next", hasKda: false, numAttentionHeads: 64 };
+    const shareNoKda = buildDoctorShareLink({
+      topology: "single",
+      hardwareFamily: "A3",
+      decodeHardwareFamily: "A3",
+      version: "v0.30.0",
+      modelHint: "auto",
+      crossNodeRoce: false,
+      sharedTraitOverride: emptyKdaTraits,
+      commandText: "vllm serve /mnt/glm5-no-kda -tp 8 --dtype float16",
+      prefillCommandText: "",
+      decodeCommandText: "",
+    });
+    expect(shareNoKda.ok).toBe(true);
+    if (shareNoKda.ok) {
+      const qs = new URLSearchParams(shareNoKda.url.slice(shareNoKda.url.indexOf("?") + 1));
+      const parsedNoKda = parseDoctorQueryParams(qs);
+      expect(parsedNoKda.sharedTraitOverride?.modelType).toBe("glm5_next");
+      expect(parsedNoKda.sharedTraitOverride?.hasKda).toBe(false);
+      const reopenedNoKdaDoc = runSingleConfigDoctor(parsedNoKda.sharedCommand!, {
+        mode: "full",
+        hardwareFamily: "A3",
+        version: "v0.30.0",
+        modelTraitOverride: toCouplingTraitOverride(
+          resolveDoctorModelTraits(undefined, parsedNoKda.sharedTraitOverride),
+        ),
+      });
+      expect(reopenedNoKdaDoc.errors.some((f) => f.id === "doc-glm-kda-requires-bf16")).toBe(false);
+    }
+
+    const share63Kda = buildDoctorShareLink({
+      topology: "single",
+      hardwareFamily: "A3",
+      decodeHardwareFamily: "A3",
+      version: "v0.30.0",
+      modelHint: "auto",
+      crossNodeRoce: false,
+      sharedTraitOverride: {
+        modelType: "glm5_next",
+        hasKda: true,
+        linearNumHeads: 63,
+        numAttentionHeads: 64,
+      },
+      commandText: "vllm serve /mnt/glm5-kda63 -tp 8 --dtype bfloat16",
+      prefillCommandText: "",
+      decodeCommandText: "",
+    });
+    expect(share63Kda.ok).toBe(true);
+    if (share63Kda.ok) {
+      const qs63 = new URLSearchParams(share63Kda.url.slice(share63Kda.url.indexOf("?") + 1));
+      const parsed63 = parseDoctorQueryParams(qs63);
+      expect(parsed63.sharedTraitOverride?.linearNumHeads).toBe(63);
+      const reopened63Doc = runSingleConfigDoctor(parsed63.sharedCommand!, {
+        mode: "full",
+        hardwareFamily: "A3",
+        version: "v0.30.0",
+        modelTraitOverride: toCouplingTraitOverride(
+          resolveDoctorModelTraits(undefined, parsed63.sharedTraitOverride),
+        ),
+      });
+      expect(reopened63Doc.errors.some((f) => f.id === "doc-glm-kda-heads-tp-indivisible")).toBe(true);
+    }
+
+    // S1: Integer string coercion ("2") passes, while prompt_lookup_min:0, uppercase "NGRAM", method:"[ngram]", omitted num_speculative_tokens, suffix_decoding_min_token_prob:1.5 fail across single + P/D + strict handoff + Calculator
+    const coercedOk = runSingleConfigDoctor(
+      'vllm serve Qwen/Qwen3-8B -tp 4 --speculative-config \'{"method":"ngram","num_speculative_tokens":"2","prompt_lookup_min":"1","prompt_lookup_max":"4"}\'',
+      { mode: "full", hardwareFamily: "A2", version: "v0.30.0" },
+    );
+    expect(coercedOk.errors.some((f) => f.id === "parse-invalid-json-flag")).toBe(false);
+
+    for (const badSpec of [
+      '{"method":"ngram","num_speculative_tokens":2,"prompt_lookup_min":0,"prompt_lookup_max":4}',
+      '{"method":"NGRAM","num_speculative_tokens":2}',
+      '{"method":"[ngram]","num_speculative_tokens":2}',
+      '{"method":"ngram","prompt_lookup_max":4}',
+      '{"method":"suffix","num_speculative_tokens":2,"suffix_decoding_min_token_prob":1.5}',
+    ]) {
+      const cmd = `vllm serve Qwen/Qwen3-8B -tp 4 --speculative-config '${badSpec}'`;
+      expect(runSingleConfigDoctor(cmd, { mode: "full", hardwareFamily: "A2" }).hasBlockers).toBe(true);
+      expect(
+        runPdConfigDoctor(cmd, "vllm serve Qwen/Qwen3-8B -tp 4", { hardwareFamily: "A2" }).hasBlockers,
+      ).toBe(true);
+      expect(buildHardwareDeployHrefFromCommand(cmd, { cardId: "a2-64g" })).toBeNull();
+      const calcBad = evaluateDeployPlan({
+        model: "Qwen3-8B",
+        cardId: "a2-64g",
+        tpSize: 4,
+        speculativeConfig: JSON.parse(badSpec) as Record<string, unknown>,
+      });
+      expect(calcBad.fourQuestions.q1Fit.verdict).toBe("blocked");
+      expect(calcBad.fourQuestions.q2Capacity.feasible).toBe(false);
+    }
+
+    // S2: MRV2 + ngram raises NotImplementedError on v0.30.0 (Doctor + P/D + strict handoff), passes on main
+    const mrv2NgramCmd =
+      'VLLM_USE_V2_MODEL_RUNNER=1 vllm serve Qwen/Qwen3-8B -tp 4 --speculative-config \'{"method":"ngram","num_speculative_tokens":3}\'';
+    expect(
+      runSingleConfigDoctor(mrv2NgramCmd, { mode: "full", hardwareFamily: "A2", version: "v0.30.0" })
+        .hasBlockers,
+    ).toBe(true);
+    expect(
+      buildHardwareDeployHrefFromCommand(mrv2NgramCmd, { cardId: "a2-64g", version: "v0.30.0" }),
+    ).toBeNull();
+    expect(
+      runSingleConfigDoctor(mrv2NgramCmd, { mode: "full", hardwareFamily: "A2", version: "main" })
+        .hasBlockers,
+    ).toBe(false);
+    expect(
+      buildHardwareDeployHrefFromCommand(mrv2NgramCmd, { cardId: "a2-64g", version: "main" }),
+    ).not.toBeNull();
+
+    // S3: model:"[ngram]" infers method="ngram" -> DeepSeek 22,539 blocks & GLM MRV1 8,314,880 B/block (not 8,355,840)
+    const dsBracketNgram = evaluateDeployPlan({
+      model: "deepseek-v4-1-flash",
+      cardId: "a3-die64g",
+      version: "v0.30.0",
+      weightPrecision: "w8a8_dynamic",
+      tpSize: 16,
+      dpSize: 2,
+      enableEp: true,
+      enforceEager: true,
+      gpuMemoryUtilization: 0.685,
+      maxModelLen: 262144,
+      maxNumBatchedTokens: 131072,
+      maxNumSeqs: 1,
+      speculativeConfig: { model: "[ngram]", num_speculative_tokens: 5 },
+      useV2ModelRunner: false,
+      allowLongMaxModelLen: true,
+    });
+    expect(dsBracketNgram.fourQuestions.q2Capacity.blocksPerMaxSeq).toBe(22539);
+
+    const glmBracketNgram = evaluateDeployPlan({
+      model: "glm-5-3-flash",
+      cardId: "a3-die64g",
+      version: "v0.30.0",
+      tpSize: 8,
+      dpSize: 2,
+      enableEp: true,
+      weightPrecision: "w8a8_dynamic",
+      speculativeConfig: { model: "[ngram]", num_speculative_tokens: 3 },
+      useV2ModelRunner: false,
+    });
+    expect(glmBracketNgram.fourQuestions.q2Capacity.kvBytesPerBlock).toBe(8_314_880);
+
+    // S4-calc: Spec with hasRopeScaling=true and derivedMaxPosition=81920 blocks maxModelLen=131072 unless allowLongMaxModelLen=true
+    const qwenBaseSpec = parseHfConfig({
+      model_type: "qwen3",
+      hidden_size: 4096,
+      intermediate_size: 12288,
+      num_hidden_layers: 36,
+      num_attention_heads: 32,
+      num_key_value_heads: 8,
+      head_dim: 128,
+      vocab_size: 151936,
+      max_position_embeddings: 40960,
+      rope_scaling: { rope_type: "linear", factor: 2 },
+    });
+    const specWithDerived = { ...qwenBaseSpec, hasRopeScaling: true, derivedMaxPosition: 81920 };
+    const overDerived = evaluateDeployPlan({
+      model: specWithDerived,
+      cardId: "a2-64g",
+      tpSize: 4,
+      maxModelLen: 131072,
+    });
+    expect(overDerived.fourQuestions.q1Fit.verdict).toBe("blocked");
+    expect(overDerived.fourQuestions.q2Capacity.feasible).toBe(false);
+    expect(overDerived.fourQuestions.q4Recommendation.feasible).toBe(false);
+  });
+
+  it("Round-12 S5, S6, H1-H6: allowLongMaxModelLen CLI & round-trip, path-segment disambiguation, overlong/unknown/glob CLI guards, auto max-model-len, and HCCL_BUFFSIZE round-trip", () => {
+    // S5: allowLongMaxModelLen emits VLLM_ALLOW_LONG_MAX_MODEL_LEN=1 and round-trips through CLI -> 3D -> Calculator
+    const longPlan = evaluateDeployPlan({
+      model: "Qwen3-8B",
+      cardId: "a2-64g",
+      tpSize: 4,
+      maxModelLen: 131072,
+      allowLongMaxModelLen: true,
+    });
+    expect(longPlan.fourQuestions.q1Fit.verdict).toBe("pass");
+    const longCli = buildCurrentPlanCliHint(longPlan);
+    expect(longCli).toContain("VLLM_ALLOW_LONG_MAX_MODEL_LEN=1");
+    expect(runSingleConfigDoctor(longCli, { mode: "full", hardwareFamily: "A2" }).hasBlockers).toBe(false);
+    const long3dHref = buildHardwareDeployHrefFromCommand(longCli, { cardId: "a2-64g" });
+    const longPayload = extractDeployPayload(long3dHref);
+    expect(longPayload.calc?.allowLongMaxModelLen).toBe(true);
+    const longReturnQs = new URLSearchParams(
+      buildCalculatorReturnToFromDeploy(longPayload).slice("/tools?".length),
+    );
+    expect(longReturnQs.get("allowLongLen")).toBe("1");
+    expect(parseCalculatorQueryParams(longReturnQs).allowLongMaxModelLen).toBe(true);
+    const longHtml = renderToStaticMarkup(
+      createElement(DeployCalculatorView, { mode: "full", searchParams: longReturnQs }),
+    );
+    expect(longHtml).toContain("VLLM_ALLOW_LONG_MAX_MODEL_LEN=1");
+
+    // S6: buildDeployChatAnalysis preserves blockSize, userSpecifiedBlockSize, activationDtype, pcpSize, dpLocalSize, hcclBuffsizeMiB
+    const chatAnalysis = buildDeployChatAnalysis({
+      model: "qwen3-8b",
+      cardId: "a2-64g",
+      tpSize: 2,
+      dpSize: 4,
+      dpLocalSize: 2,
+      pcpSize: 1,
+      blockSize: 32,
+      userSpecifiedBlockSize: true,
+      activationDtype: "bfloat16",
+      hcclBuffsizeMiB: 500,
+    });
+    expect(chatAnalysis?.blockSize).toBe(32);
+    expect(chatAnalysis?.userSpecifiedBlockSize).toBe(true);
+    expect(chatAnalysis?.activationDtype).toBe("bfloat16");
+    expect(chatAnalysis?.dpLocalSize).toBe(2);
+    expect(chatAnalysis?.hcclBuffsizeMiB).toBe(500);
+
+    // H1: Path-segment checkpoint disambiguation: /srv/Qwen3-32B/Qwen3-8B rejected in strict 3D handoff, while cliParser selects innermost Qwen3-8B
+    expect(matchDeployPresetModelKey("/srv/Qwen3-32B/Qwen3-8B")).toBeNull();
+    expect(
+      buildHardwareDeployHrefFromCommand("vllm serve /srv/Qwen3-32B/Qwen3-8B -tp 4", { cardId: "a2-64g" }),
+    ).toBeNull();
+    const segParsed = parseVllmServeCommand("vllm serve /srv/Qwen3-32B/Qwen3-8B -tp 4");
+    expect(segParsed.couplingInput.numAttentionHeads).toBe(32);
+
+    // H2: Overlong cliModelName (>240 chars) is rejected in strict handoff
+    const overlongPath = `/srv/${"a".repeat(245)}/Qwen3-8B`;
+    expect(
+      buildHardwareDeployHrefFromCommand(`vllm serve ${overlongPath} -tp 4`, { cardId: "a2-64g" }),
+    ).toBeNull();
+
+    // H3: Shell glob / metacharacters in cliModelName are POSIX single-quoted
+    const globPlan = evaluateDeployPlan({
+      model: "Qwen3-8B",
+      cliModelName: "/srv/checkpoints/[ab]/Qwen3-8B",
+      cardId: "a2-64g",
+      tpSize: 4,
+    });
+    expect(buildCurrentPlanCliHint(globPlan)).toContain("vllm serve '/srv/checkpoints/[ab]/Qwen3-8B' -tp 4");
+
+    // H4: Unknown / model-defining CLI flags (--hf-overrides, --enable-lora, --load-format dummy) rejected in strict handoff
+    expect(
+      buildHardwareDeployHrefFromCommand(
+        "vllm serve Qwen/Qwen3-8B -tp 4 --hf-overrides '{\"num_hidden_layers\":80}'",
+        { cardId: "a2-64g" },
+      ),
+    ).toBeNull();
+    expect(
+      buildHardwareDeployHrefFromCommand("vllm serve Qwen/Qwen3-8B -tp 4 --enable-lora", {
+        cardId: "a2-64g",
+      }),
+    ).toBeNull();
+    expect(
+      buildHardwareDeployHrefFromCommand("vllm serve Qwen/Qwen3-8B -tp 4 --load-format dummy", {
+        cardId: "a2-64g",
+      }),
+    ).toBeNull();
+
+    // H5 & H6: --max-model-len auto / -1 AND HCCL_BUFFSIZE=500 round-trip cleanly through 3D -> Calculator -> rendered CLI
+    const autoHcclHref = buildHardwareDeployHrefFromCommand(
+      "HCCL_BUFFSIZE=500 vllm serve Qwen/Qwen3-8B -tp 4 --max-model-len auto",
+      { cardId: "a2-64g" },
+    );
+    const autoHcclPayload = extractDeployPayload(autoHcclHref);
+    expect(autoHcclPayload.calc?.maxModelLen).toBeUndefined();
+    expect(autoHcclPayload.calc?.autoMaxModelLen).toBe("auto");
+    expect(autoHcclPayload.calc?.hcclBuffsizeMiB).toBe(500);
+    const autoHcclReturnQs = new URLSearchParams(
+      buildCalculatorReturnToFromDeploy(autoHcclPayload).slice("/tools?".length),
+    );
+    expect(autoHcclReturnQs.get("maxLen")).toBe("auto");
+    expect(autoHcclReturnQs.get("hcclBuff")).toBe("500");
+    const autoHcclHtml = renderToStaticMarkup(
+      createElement(DeployCalculatorView, { mode: "full", searchParams: autoHcclReturnQs }),
+    );
+    expect(autoHcclHtml).toContain("HCCL_BUFFSIZE=500");
+    expect(autoHcclHtml).toContain("--max-model-len auto");
+
+    const moeHccl200Href = buildHardwareDeployHrefFromCommand(
+      "HCCL_BUFFSIZE=200 vllm serve Qwen/Qwen3-30B-A3B -tp 4 --enable-expert-parallel --quantization ascend",
+      { cardId: "a2-64g" },
+    );
+    const moeHccl1024Href = buildHardwareDeployHrefFromCommand(
+      "HCCL_BUFFSIZE=1024 vllm serve Qwen/Qwen3-30B-A3B -tp 4 --enable-expert-parallel --quantization ascend",
+      { cardId: "a2-64g" },
+    );
+    const moeP200 = extractDeployPayload(moeHccl200Href);
+    const moeP1024 = extractDeployPayload(moeHccl1024Href);
+    expect(moeP200.runtimeGiB).not.toBe(moeP1024.runtimeGiB);
+    const moeRet200 = buildCalculatorReturnToFromDeploy(moeP200);
+    const moeRet1024 = buildCalculatorReturnToFromDeploy(moeP1024);
+    expect(moeRet200).not.toBe(moeRet1024);
+    expect(
+      renderToStaticMarkup(
+        createElement(DeployCalculatorView, {
+          mode: "full",
+          searchParams: new URLSearchParams(moeRet200.slice("/tools?".length)),
+        }),
+      ),
+    ).toContain("HCCL_BUFFSIZE=200");
+    expect(
+      renderToStaticMarkup(
+        createElement(DeployCalculatorView, {
+          mode: "full",
+          searchParams: new URLSearchParams(moeRet1024.slice("/tools?".length)),
+        }),
+      ),
+    ).toContain("HCCL_BUFFSIZE=1024");
   });
 });

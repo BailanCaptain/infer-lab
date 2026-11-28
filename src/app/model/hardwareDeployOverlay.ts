@@ -226,6 +226,9 @@ export interface HardwareDeployCalculatorRoundTrip {
   readonly numSpecTokens?: number | undefined;
   readonly speculativeConfig?: Readonly<Record<string, unknown>> | undefined;
   readonly maxModelLen?: number | undefined;
+  readonly autoMaxModelLen?: "auto" | "-1" | undefined;
+  readonly allowLongMaxModelLen?: boolean | undefined;
+  readonly hcclBuffsizeMiB?: number | undefined;
   readonly maxNumBatchedTokens?: number | undefined;
   readonly maxNumSeqs?: number | undefined;
   readonly cudagraphMode?: CudaGraphMode | undefined;
@@ -338,7 +341,15 @@ export function encodeHardwareDeployOverlay(payload: HardwareDeployOverlayPayloa
       const sc = sanitizeSpeculativeConfigRecord(c.speculativeConfig);
       if (sc) wire.sc = sc;
     }
-    if (c.maxModelLen !== undefined) wire.ml = Math.trunc(c.maxModelLen);
+    if (c.autoMaxModelLen === "auto" || c.autoMaxModelLen === "-1") {
+      wire.aml = c.autoMaxModelLen;
+    } else if (c.maxModelLen !== undefined) {
+      wire.ml = Math.trunc(c.maxModelLen);
+    }
+    if (c.allowLongMaxModelLen) wire.al = 1;
+    if (c.hcclBuffsizeMiB !== undefined && c.hcclBuffsizeMiB >= 1 && c.hcclBuffsizeMiB <= 65_536) {
+      wire.hb = Math.trunc(c.hcclBuffsizeMiB);
+    }
     if (c.maxNumBatchedTokens !== undefined && c.maxNumBatchedTokens !== 2048) {
       wire.bt = Math.trunc(c.maxNumBatchedTokens);
     }
@@ -504,10 +515,23 @@ export function parseHardwareDeployOverlay(
     if (obj.nz !== 0 && obj.nz !== 1 && obj.nz !== 2) return null;
     calc.weightNzMode = obj.nz;
   }
+  if (obj.aml !== undefined) {
+    if (obj.aml !== "auto" && obj.aml !== "-1") return null;
+    calc.autoMaxModelLen = obj.aml;
+  }
   if (obj.ml !== undefined) {
     const ml = parseBoundedInt(obj.ml, 64, 1_048_576);
     if (ml === null) return null;
-    calc.maxModelLen = ml;
+    if (!calc.autoMaxModelLen) calc.maxModelLen = ml;
+  }
+  if (obj.al !== undefined) {
+    if (obj.al !== 0 && obj.al !== 1 && typeof obj.al !== "boolean") return null;
+    if (obj.al) calc.allowLongMaxModelLen = true;
+  }
+  if (obj.hb !== undefined) {
+    const hb = parseBoundedInt(obj.hb, 1, 65_536);
+    if (hb === null) return null;
+    calc.hcclBuffsizeMiB = hb;
   }
   if (obj.bt !== undefined) {
     const bt = parseBoundedInt(obj.bt, 1, 1_048_576);
@@ -850,7 +874,15 @@ export function buildCalculatorReturnToFromDeploy(
     "u",
     Math.abs(payload.u - fixed2) < 1e-9 ? payload.u.toFixed(2) : String(Number(payload.u.toFixed(4))),
   );
-  if (c?.maxModelLen !== undefined) next.set("maxLen", String(c.maxModelLen));
+  if (c?.autoMaxModelLen === "auto" || c?.autoMaxModelLen === "-1") {
+    next.set("maxLen", c.autoMaxModelLen);
+  } else if (c?.maxModelLen !== undefined) {
+    next.set("maxLen", String(c.maxModelLen));
+  }
+  if (c?.allowLongMaxModelLen) next.set("allowLongLen", "1");
+  if (c?.hcclBuffsizeMiB !== undefined && c.hcclBuffsizeMiB >= 1 && c.hcclBuffsizeMiB <= 65_536) {
+    next.set("hcclBuff", String(c.hcclBuffsizeMiB));
+  }
   if (c?.maxNumBatchedTokens !== undefined) next.set("batchTokens", String(c.maxNumBatchedTokens));
   if (c?.maxNumSeqs !== undefined) next.set("maxSeqs", String(c.maxNumSeqs));
   if (c?.cudagraphMode) {
@@ -1800,9 +1832,51 @@ function hasUnsupportedShellSyntaxOrMultiCommand(rawText: string): boolean {
   return serveCount !== 1;
 }
 
+function matchSingleDeployPresetSegment(
+  segLower: string,
+  allowShortMoeAlias: boolean,
+): DeployOverlayModelKey | null {
+  if (/(?:^|[^a-z0-9])qwen3[-_.\s]?0\.6b(?![0-9a-z])/.test(segLower)) return "qwen3-0.6b";
+  if (/(?:^|[^a-z0-9])qwen3[-_.\s]?30b[-_.\s]?a3b(?![0-9a-z])/.test(segLower)) return "qwen3-30b-a3b";
+  if (allowShortMoeAlias && /(?:^|[^a-z0-9])qwen3[-_.\s]?30b(?![0-9a-z])/.test(segLower)) {
+    return "qwen3-30b-a3b";
+  }
+  if (/(?:^|[^a-z0-9])qwen3[-_.\s]?235b[-_.\s]?a22b(?![0-9a-z])/.test(segLower)) return "qwen3-235b-a22b";
+  if (allowShortMoeAlias && /(?:^|[^a-z0-9])qwen3[-_.\s]?235b(?![0-9a-z])/.test(segLower)) {
+    return "qwen3-235b-a22b";
+  }
+  if (/(?:^|[^a-z0-9])qwen3[-_.\s]?32b(?![0-9a-z])/.test(segLower)) return "qwen3-32b";
+  if (/(?:^|[^a-z0-9])qwen3[-_.\s]?8b(?![0-9a-z])/.test(segLower)) return "qwen3-8b";
+
+  if (/(?:^|[^a-z0-9])deepseek[-_.\s]?v4(?:\.\d+)?[-_.\s]?flash(?![0-9a-z])/.test(segLower)) {
+    return "deepseek-v4-1-flash";
+  }
+  if (
+    !/(?:^|[^a-z0-9])(?:qwen\d*|llama\d*)(?![0-9a-z])/.test(segLower) &&
+    /(?:^|[^a-z0-9])deepseek[-_.\s]?v4(?:\.\d+)?(?![0-9a-z])/.test(segLower)
+  ) {
+    return "csa2-sparse-mla";
+  }
+  if (
+    !/(?:^|[^a-z0-9])(?:qwen\d*|llama\d*|deepseek[-_.\s]?(?:v[24]|v3\.2))(?![0-9a-z])/.test(segLower) &&
+    /(?:^|[^a-z0-9])deepseek[-_.\s]?(?:v3(?:\.1)?|r1)(?![0-9a-z.])/.test(segLower)
+  ) {
+    return "deepseek-v3-mla";
+  }
+  if (
+    /(?:^|[^a-z0-9])(?:glm[-_.\s]?5[-_.]3(?:[-_.\s]?flash)?|glm5[-_]?next(?:[-_]text)?)(?![0-9a-z])/.test(
+      segLower,
+    )
+  ) {
+    return "glm-5-3-flash";
+  }
+  return null;
+}
+
 /**
  * 严格匹配受支持的预设模型标识（与 `QuickSearch.tsx` 及 `ConfigDoctorView.tsx` 共享同一套边界规则）：
- * 明确拒绝蒸馏版（如 `DeepSeek-R1-Distill-Qwen-32B`、`0528-Qwen3`）、多模态 VL/Audio/Omni、Lite/V2、占位符 `<model>` 与未展开变量 `$VAR`。
+ * 明确拒绝蒸馏版（如 `DeepSeek-R1-Distill-Qwen-32B`、`0528-Qwen3`）、多模态 VL/Audio/Omni、Lite/V2、占位符 `<model>`、未展开变量 `$VAR`，
+ * 以及不同路径段出现不同预设身份（如 `/srv/Qwen3-32B/Qwen3-8B`）的歧义路径。
  */
 export function matchDeployPresetModelKey(
   modelText: string | null | undefined,
@@ -1821,39 +1895,15 @@ export function matchDeployPresetModelKey(
   }
   if (/0528[-_.\s]?qwen|r1[-_.\s]?qwen|r1[-_.\s]?llama/.test(s)) return null;
 
-  if (/(?:^|[^a-z0-9])qwen3[-_.\s]?0\.6b(?![0-9a-z])/.test(s)) return "qwen3-0.6b";
-  if (/(?:^|[^a-z0-9])qwen3[-_.\s]?30b[-_.\s]?a3b(?![0-9a-z])/.test(s)) return "qwen3-30b-a3b";
-  if (options?.allowShortMoeAlias && /(?:^|[^a-z0-9])qwen3[-_.\s]?30b(?![0-9a-z])/.test(s)) {
-    return "qwen3-30b-a3b";
+  const allowShort = Boolean(options?.allowShortMoeAlias);
+  const segments = s.split(/[\\/]+/).filter((seg) => seg.length > 0);
+  const matched = new Set<DeployOverlayModelKey>();
+  for (const seg of segments) {
+    const segHit = matchSingleDeployPresetSegment(seg, allowShort);
+    if (segHit) matched.add(segHit);
   }
-  if (/(?:^|[^a-z0-9])qwen3[-_.\s]?235b[-_.\s]?a22b(?![0-9a-z])/.test(s)) return "qwen3-235b-a22b";
-  if (options?.allowShortMoeAlias && /(?:^|[^a-z0-9])qwen3[-_.\s]?235b(?![0-9a-z])/.test(s)) {
-    return "qwen3-235b-a22b";
-  }
-  if (/(?:^|[^a-z0-9])qwen3[-_.\s]?32b(?![0-9a-z])/.test(s)) return "qwen3-32b";
-  if (/(?:^|[^a-z0-9])qwen3[-_.\s]?8b(?![0-9a-z])/.test(s)) return "qwen3-8b";
-
-  if (/(?:^|[^a-z0-9])deepseek[-_.\s]?v4(?:\.\d+)?[-_.\s]?flash(?![0-9a-z])/.test(s)) {
-    return "deepseek-v4-1-flash";
-  }
-  if (
-    !/(?:^|[^a-z0-9])(?:qwen\d*|llama\d*)(?![0-9a-z])/.test(s) &&
-    /(?:^|[^a-z0-9])deepseek[-_.\s]?v4(?:\.\d+)?(?![0-9a-z])/.test(s)
-  ) {
-    return "csa2-sparse-mla";
-  }
-  if (
-    !/(?:^|[^a-z0-9])(?:qwen\d*|llama\d*|deepseek[-_.\s]?(?:v[24]|v3\.2))(?![0-9a-z])/.test(s) &&
-    /(?:^|[^a-z0-9])deepseek[-_.\s]?(?:v3(?:\.1)?|r1)(?![0-9a-z.])/.test(s)
-  ) {
-    return "deepseek-v3-mla";
-  }
-  if (
-    /(?:^|[^a-z0-9])(?:glm[-_.\s]?5[-_.]3(?:[-_.\s]?flash)?|glm5[-_]?next(?:[-_]text)?)(?![0-9a-z])/.test(s)
-  ) {
-    return "glm-5-3-flash";
-  }
-  return null;
+  if (matched.size !== 1) return null;
+  return [...matched][0] ?? null;
 }
 
 /**
@@ -1879,6 +1929,17 @@ export function buildHardwareDeployHrefFromCommand(
   }
   if (parsed.rawDtype !== undefined && !ALLOWED_RAW_DTYPES.has(parsed.rawDtype.toLowerCase())) {
     return null;
+  }
+  const SAFE_HANDOFF_LOAD_FORMATS = new Set(["auto", "safetensors", "pt", "fastsafetensors"]);
+  if (!options?.allowBlocked) {
+    if (parsed.unknownFlags.length > 0) return null;
+    if (parsed.couplingInput.isLoraEnabled) return null;
+    if (
+      parsed.loadFormat !== null &&
+      !SAFE_HANDOFF_LOAD_FORMATS.has(parsed.loadFormat.trim().toLowerCase())
+    ) {
+      return null;
+    }
   }
   const OVERRIDE_KV_FLAG_RE =
     /(?:^|\s)--(?:kv[-_]cache[-_]memory[-_]bytes|num[-_]gpu[-_]blocks[-_]override)(?:\s|=|$)/i;
@@ -2032,11 +2093,29 @@ export function buildHardwareDeployHrefFromCommand(
   const resolvedBatchedTokens = effBatch?.finalMaxNumBatchedTokens ?? effInput.maxNumBatchedTokens;
   const resolvedMaxSeqs = effBatch?.finalMaxNumSeqs ?? effInput.maxNumSeqs;
   const rawHcclBuff = parsed.envVars.HCCL_BUFFSIZE?.trim();
+  if (
+    rawHcclBuff !== undefined &&
+    rawHcclBuff !== "" &&
+    (!/^\d+$/.test(rawHcclBuff) ||
+      Number.parseInt(rawHcclBuff, 10) < 1 ||
+      Number.parseInt(rawHcclBuff, 10) > 65_536) &&
+    !options?.allowBlocked
+  ) {
+    return null;
+  }
   const hcclBuffsizeMiB =
-    rawHcclBuff && /^\d+$/.test(rawHcclBuff) ? Number.parseInt(rawHcclBuff, 10) : undefined;
+    rawHcclBuff && /^\d+$/.test(rawHcclBuff) ? Math.min(65_536, Number.parseInt(rawHcclBuff, 10)) : undefined;
   const isAutoMaxModelLen = /(?:^|\s)--max[-_]model[-_]len(?:=|\s+)(?:auto|-1)(?:\s|$)/i.test(
     parsed.normalizedCommandLine,
   );
+  const autoMaxModelLen: "auto" | "-1" | undefined =
+    parsed.autoMaxModelLen ??
+    (isAutoMaxModelLen
+      ? /(?:^|\s)--max[-_]model[-_]len(?:=|\s+)-1(?:\s|$)/.test(parsed.normalizedCommandLine)
+        ? "-1"
+        : "auto"
+      : undefined);
+  const allowLongMaxModelLen = Boolean(ci.allowLongMaxModelLen);
   const cleanSpecConfig =
     parsed.speculativeConfig !== null ? sanitizeSpeculativeConfigRecord(parsed.speculativeConfig) : undefined;
   if (parsed.speculativeConfig !== null && !cleanSpecConfig && !options?.allowBlocked) {
@@ -2050,6 +2129,9 @@ export function buildHardwareDeployHrefFromCommand(
         ? "bfloat16"
         : undefined;
   const safeCliModelName = sanitizeCliModelName(parsed.model);
+  if (parsed.model !== null && !safeCliModelName && !options?.allowBlocked) {
+    return null;
+  }
 
   try {
     const plan = evaluateDeployPlan({
@@ -2078,7 +2160,12 @@ export function buildHardwareDeployHrefFromCommand(
       ...(ci.userSpecifiedBlockSize ? { userSpecifiedBlockSize: true } : {}),
       ...(ci.numSpecTokens !== undefined ? { numSpecTokens: ci.numSpecTokens } : {}),
       ...(cleanSpecConfig ? { speculativeConfig: cleanSpecConfig } : {}),
-      ...(effInput.maxModelLen !== undefined ? { maxModelLen: effInput.maxModelLen } : {}),
+      ...(autoMaxModelLen
+        ? { autoMaxModelLen }
+        : effInput.maxModelLen !== undefined
+          ? { maxModelLen: effInput.maxModelLen }
+          : {}),
+      ...(allowLongMaxModelLen ? { allowLongMaxModelLen: true } : {}),
       ...(resolvedBatchedTokens !== undefined ? { maxNumBatchedTokens: resolvedBatchedTokens } : {}),
       ...(resolvedMaxSeqs !== undefined ? { maxNumSeqs: resolvedMaxSeqs } : {}),
       ...(effInput.cudagraphMode !== undefined ? { cudagraphMode: effInput.cudagraphMode } : {}),
@@ -2169,9 +2256,13 @@ export function buildHardwareDeployHrefFromCommand(
           ? { numSpecTokens: ci.numSpecTokens }
           : {}),
         ...(cleanSpecConfig ? { speculativeConfig: cleanSpecConfig } : {}),
-        ...(!isAutoMaxModelLen && effInput.maxModelLen !== undefined
-          ? { maxModelLen: effInput.maxModelLen }
-          : {}),
+        ...(autoMaxModelLen
+          ? { autoMaxModelLen }
+          : effInput.maxModelLen !== undefined
+            ? { maxModelLen: effInput.maxModelLen }
+            : {}),
+        ...(allowLongMaxModelLen ? { allowLongMaxModelLen: true } : {}),
+        ...(hcclBuffsizeMiB !== undefined && hcclBuffsizeMiB > 0 ? { hcclBuffsizeMiB } : {}),
         ...(resolvedBatchedTokens !== undefined ? { maxNumBatchedTokens: resolvedBatchedTokens } : {}),
         ...(resolvedMaxSeqs !== undefined ? { maxNumSeqs: resolvedMaxSeqs } : {}),
         ...(effInput.cudagraphMode !== undefined ? { cudagraphMode: effInput.cudagraphMode } : {}),

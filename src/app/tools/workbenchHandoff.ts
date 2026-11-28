@@ -169,6 +169,9 @@ export interface CalculatorQueryOverrides {
   numSpecTokens?: number | undefined;
   speculativeConfig?: Readonly<Record<string, unknown>> | undefined;
   maxModelLen?: number | undefined;
+  autoMaxModelLen?: "auto" | "-1" | undefined;
+  allowLongMaxModelLen?: boolean | undefined;
+  hcclBuffsizeMiB?: number | undefined;
   maxNumBatchedTokens?: number | undefined;
   maxNumSeqs?: number | undefined;
   cudagraphMode?: CudaGraphMode | undefined;
@@ -291,8 +294,19 @@ export function parseCalculatorQueryParams(params: URLSearchParams): CalculatorQ
       // Ignore malformed specConfig query param
     }
   }
-  const maxLen = parseBoundedInt("maxLen", 64, 1_048_576);
-  if (maxLen !== undefined) out.maxModelLen = maxLen;
+  const rawMaxLen = params.get("maxLen")?.trim().toLowerCase();
+  if (rawMaxLen === "auto" || rawMaxLen === "-1") {
+    out.autoMaxModelLen = rawMaxLen;
+  } else {
+    const maxLen = parseBoundedInt("maxLen", 64, 1_048_576);
+    if (maxLen !== undefined) out.maxModelLen = maxLen;
+  }
+  const allowLong = params.get("allowLongLen")?.trim().toLowerCase();
+  if (allowLong === "1" || allowLong === "true") {
+    out.allowLongMaxModelLen = true;
+  }
+  const hcclBuff = parseBoundedInt("hcclBuff", 1, 65_536);
+  if (hcclBuff !== undefined) out.hcclBuffsizeMiB = hcclBuff;
   const batchTokens = parseBoundedInt("batchTokens", 1, 1_048_576);
   if (batchTokens !== undefined) out.maxNumBatchedTokens = batchTokens;
   const maxSeqs = parseBoundedInt("maxSeqs", 1, 65_536);
@@ -411,7 +425,22 @@ export function buildCalculatorQueryParams(
         : String(Number(input.gpuMemoryUtilization.toFixed(4))),
     );
   }
-  if (input.maxModelLen !== undefined) next.set("maxLen", String(Math.trunc(input.maxModelLen)));
+  if (input.autoMaxModelLen === "auto" || input.autoMaxModelLen === "-1") {
+    next.set("maxLen", input.autoMaxModelLen);
+  } else if (input.maxModelLen !== undefined) {
+    next.set("maxLen", String(Math.trunc(input.maxModelLen)));
+  }
+  if (input.allowLongMaxModelLen) {
+    next.set("allowLongLen", "1");
+  }
+  if (
+    input.hcclBuffsizeMiB !== undefined &&
+    Number.isSafeInteger(input.hcclBuffsizeMiB) &&
+    input.hcclBuffsizeMiB >= 1 &&
+    input.hcclBuffsizeMiB <= 65_536
+  ) {
+    next.set("hcclBuff", String(input.hcclBuffsizeMiB));
+  }
   if (input.maxNumBatchedTokens !== undefined) {
     next.set("batchTokens", String(Math.trunc(input.maxNumBatchedTokens)));
   }
@@ -808,6 +837,17 @@ function sanitizeDoctorTraitOverride(raw: unknown): DoctorModelTraitOverride | u
   if (nkvh !== undefined) out.numKvHeads = nkvh;
   const hd = posInt(r.headDim, 4_096);
   if (hd !== undefined) out.headDim = hd;
+  if (
+    typeof r.modelType === "string" &&
+    r.modelType.trim().length > 0 &&
+    r.modelType.trim().length <= 120 &&
+    !/[\0\r\n]/.test(r.modelType)
+  ) {
+    out.modelType = r.modelType.trim();
+  }
+  if (typeof r.hasKda === "boolean") out.hasKda = r.hasKda;
+  const lnh = posInt(r.linearNumHeads, 65_536);
+  if (lnh !== undefined) out.linearNumHeads = lnh;
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
@@ -1211,7 +1251,19 @@ export function buildTroubleshootQueryParams(
   return next;
 }
 
-export type DeployChatAnalysisPayload = Extract<ChatAnalysisPayload, { kind: "deploy" }>;
+export type DeployChatAnalysisPayload = Extract<ChatAnalysisPayload, { kind: "deploy" }> & {
+  activationDtype?: "bfloat16" | "float16" | undefined;
+  userSpecifiedBlockSize?: boolean | undefined;
+  dpLocalSize?: number | undefined;
+  useV2ModelRunner?: boolean | undefined;
+  userSpecifiedUseV2ModelRunner?: boolean | undefined;
+  speculativeConfig?: Readonly<Record<string, unknown>> | undefined;
+  allowLongMaxModelLen?: boolean | undefined;
+  autoMaxModelLen?: "auto" | "-1" | undefined;
+  hcclBuffsizeMiB?: number | undefined;
+  enableEplb?: boolean | undefined;
+  engramCpuOffload?: boolean | undefined;
+};
 export type DoctorChatAnalysisPayload = Extract<ChatAnalysisPayload, { kind: "doctor" }> & {
   modelId?: string | undefined;
   modelTraitOverride?: DoctorModelTraitOverride | undefined;
@@ -1223,16 +1275,29 @@ export function buildDeployChatAnalysis(input: {
   cardId: AscendCalcCardId;
   version?: RuleVersion | undefined;
   weightPrecision?: WeightPrecision | undefined;
+  activationDtype?: "bfloat16" | "float16" | undefined;
   kvCacheDtype?: KvCacheDtype | undefined;
   weightNzMode?: 0 | 1 | 2 | undefined;
   tpSize?: number | undefined;
   ppSize?: number | undefined;
   dpSize?: number | undefined;
+  dpLocalSize?: number | undefined;
+  pcpSize?: number | undefined;
   dcpSize?: number | undefined;
   enableEp?: boolean | undefined;
+  enableEplb?: boolean | undefined;
+  engramCpuOffload?: boolean | undefined;
+  useV2ModelRunner?: boolean | undefined;
+  userSpecifiedUseV2ModelRunner?: boolean | undefined;
+  numSpecTokens?: number | undefined;
+  speculativeConfig?: Readonly<Record<string, unknown>> | undefined;
   gpuMemoryUtilization?: number | undefined;
   blockSize?: number | undefined;
+  userSpecifiedBlockSize?: boolean | undefined;
   maxModelLen?: number | undefined;
+  autoMaxModelLen?: "auto" | "-1" | undefined;
+  allowLongMaxModelLen?: boolean | undefined;
+  hcclBuffsizeMiB?: number | undefined;
   maxNumBatchedTokens?: number | undefined;
   maxNumSeqs?: number | undefined;
   cudagraphMode?: CudaGraphMode | undefined;
@@ -1258,6 +1323,9 @@ export function buildDeployChatAnalysis(input: {
     return undefined;
   }
   if (!ALLOWED_CARDS.has(input.cardId)) return undefined;
+  const cleanSpecCfg = input.speculativeConfig
+    ? sanitizeSpeculativeConfigRecord(input.speculativeConfig)
+    : undefined;
 
   return {
     kind: "deploy",
@@ -1267,19 +1335,44 @@ export function buildDeployChatAnalysis(input: {
     ...(input.weightPrecision && ALLOWED_PRECISIONS.has(input.weightPrecision)
       ? { weightPrecision: input.weightPrecision }
       : {}),
+    ...(input.activationDtype === "bfloat16" || input.activationDtype === "float16"
+      ? { activationDtype: input.activationDtype }
+      : {}),
     ...(input.kvCacheDtype && ALLOWED_KV_DTYPES.has(input.kvCacheDtype)
       ? { kvCacheDtype: input.kvCacheDtype }
       : {}),
     ...(input.weightNzMode !== undefined ? { weightNzMode: input.weightNzMode } : {}),
+    ...(input.blockSize !== undefined ? { blockSize: Math.trunc(input.blockSize) } : {}),
+    ...(input.userSpecifiedBlockSize !== undefined
+      ? { userSpecifiedBlockSize: input.userSpecifiedBlockSize }
+      : {}),
     ...(input.tpSize !== undefined ? { tpSize: Math.trunc(input.tpSize) } : {}),
     ...(input.ppSize !== undefined ? { ppSize: Math.trunc(input.ppSize) } : {}),
     ...(input.dpSize !== undefined ? { dpSize: Math.trunc(input.dpSize) } : {}),
+    ...(input.dpLocalSize !== undefined ? { dpLocalSize: Math.trunc(input.dpLocalSize) } : {}),
+    ...(input.pcpSize !== undefined ? { pcpSize: Math.trunc(input.pcpSize) } : {}),
     ...(input.dcpSize !== undefined ? { dcpSize: Math.trunc(input.dcpSize) } : {}),
     ...(input.enableEp !== undefined ? { enableEp: input.enableEp } : {}),
-    ...(input.gpuMemoryUtilization !== undefined
-      ? { gpuMemoryUtilization: Number(input.gpuMemoryUtilization.toFixed(3)) }
+    ...(input.enableEplb !== undefined ? { enableEplb: input.enableEplb } : {}),
+    ...(input.engramCpuOffload !== undefined ? { engramCpuOffload: input.engramCpuOffload } : {}),
+    ...(input.useV2ModelRunner !== undefined ? { useV2ModelRunner: input.useV2ModelRunner } : {}),
+    ...(input.userSpecifiedUseV2ModelRunner !== undefined
+      ? { userSpecifiedUseV2ModelRunner: input.userSpecifiedUseV2ModelRunner }
       : {}),
-    ...(input.maxModelLen !== undefined ? { maxModelLen: Math.trunc(input.maxModelLen) } : {}),
+    ...(input.numSpecTokens !== undefined ? { numSpecTokens: Math.trunc(input.numSpecTokens) } : {}),
+    ...(cleanSpecCfg ? { speculativeConfig: cleanSpecCfg } : {}),
+    ...(input.gpuMemoryUtilization !== undefined
+      ? { gpuMemoryUtilization: Number(input.gpuMemoryUtilization.toFixed(4)) }
+      : {}),
+    ...(input.autoMaxModelLen === "auto" || input.autoMaxModelLen === "-1"
+      ? { autoMaxModelLen: input.autoMaxModelLen }
+      : input.maxModelLen !== undefined
+        ? { maxModelLen: Math.trunc(input.maxModelLen) }
+        : {}),
+    ...(input.allowLongMaxModelLen ? { allowLongMaxModelLen: true } : {}),
+    ...(input.hcclBuffsizeMiB !== undefined && input.hcclBuffsizeMiB > 0
+      ? { hcclBuffsizeMiB: Math.trunc(input.hcclBuffsizeMiB) }
+      : {}),
     ...(input.maxNumBatchedTokens !== undefined
       ? { maxNumBatchedTokens: Math.trunc(input.maxNumBatchedTokens) }
       : {}),

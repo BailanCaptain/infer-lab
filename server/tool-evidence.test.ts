@@ -428,4 +428,75 @@ describe("server/tool-evidence", () => {
     expect(leadEv.keyMetrics.firstFaultLineNumber).toBe(255);
     expect(verifyToolEvidence(leadEv).ok).toBe(true);
   });
+
+  it("Round-12 S6 & P1-4: buildDeployChatAnalysis -> runDeterministicToolEvidence preserves activationDtype, blockSize, pcpSize, dpLocalSize, useV2ModelRunner, speculativeConfig, allowLongMaxModelLen, autoMaxModelLen, hcclBuffsizeMiB, and Doctor KDA traits", async () => {
+    const { buildDeployChatAnalysis, buildDoctorChatAnalysis } = await import(
+      "../src/app/tools/workbenchHandoff"
+    );
+
+    // 1) Explicit BF16 activation on GLM-5.3-Flash with w8a8_dynamic evaluates as warn (not blocked) in server evidence
+    const glmDeployPayload = buildDeployChatAnalysis({
+      model: "glm-5-3-flash",
+      cardId: "a3-die64g",
+      version: "v0.30.0",
+      weightPrecision: "w8a8_dynamic",
+      activationDtype: "bfloat16",
+      tpSize: 8,
+      dpSize: 2,
+      dpLocalSize: 2,
+      enableEp: true,
+      maxModelLen: 8192,
+      hcclBuffsizeMiB: 500,
+    });
+    expect(glmDeployPayload).toBeDefined();
+    const glmEv = runDeterministicToolEvidence(glmDeployPayload!);
+    expect(glmEv.keyMetrics.q1Verdict).toBe("warn");
+    expect(glmEv.keyMetrics.blockerCount).toBe(0);
+    expect(verifyToolEvidence(glmEv).ok).toBe(true);
+
+    // 2) Qwen3-8B TP=8 with explicit blockSize=32 yields kvMiBPerBlock === 0.56 (0.5625 MiB/block vs 2.25 MiB/block at 128) in server evidence
+    const qwenBsPayload = buildDeployChatAnalysis({
+      model: "qwen3-8b",
+      cardId: "a3-die64g",
+      tpSize: 8,
+      blockSize: 32,
+      userSpecifiedBlockSize: true,
+      maxModelLen: 131072,
+      allowLongMaxModelLen: true,
+    });
+    expect(qwenBsPayload).toBeDefined();
+    const qwenBsEv = runDeterministicToolEvidence(qwenBsPayload!);
+    expect(qwenBsEv.keyMetrics.kvMiBPerBlock).toBe(0.56);
+    expect(qwenBsEv.keyMetrics.blockerCount).toBe(0);
+    expect(verifyToolEvidence(qwenBsEv).ok).toBe(true);
+
+    // 3) Auto maxModelLen + speculativeConfig round-trips cleanly through chatAnalysisInputSchema
+    const autoLenPayload = buildDeployChatAnalysis({
+      model: "qwen3-8b",
+      cardId: "a2-64g",
+      version: "main",
+      tpSize: 4,
+      pcpSize: 1,
+      useV2ModelRunner: true,
+      userSpecifiedUseV2ModelRunner: true,
+      numSpecTokens: 3,
+      speculativeConfig: { method: "ngram", num_speculative_tokens: "3", prompt_lookup_max: 4 },
+      autoMaxModelLen: "auto",
+    });
+    expect(autoLenPayload).toBeDefined();
+    const autoLenEv = runDeterministicToolEvidence(autoLenPayload!);
+    expect(autoLenEv.keyMetrics.blockerCount).toBe(0);
+    expect(verifyToolEvidence(autoLenEv).ok).toBe(true);
+
+    // 4) P1-4: Doctor chat analysis preserves modelType, hasKda: false, and linearNumHeads
+    const noKdaDoc = buildDoctorChatAnalysis({
+      command: "vllm serve /mnt/glm5next-empty -tp 8 --dtype float16",
+      mode: "full",
+      hardwareFamily: "A3",
+      version: "v0.30.0",
+      modelTraitOverride: { modelType: "glm5_next", hasKda: false, numAttentionHeads: 64 },
+    });
+    const noKdaEv = runDeterministicToolEvidence(noKdaDoc!);
+    expect(String(noKdaEv.keyMetrics.topRuleIds)).not.toContain("doc-glm-kda-requires-bf16");
+  });
 });

@@ -15,6 +15,7 @@ import {
   GIB,
   MIB,
   resolveDoctorModelTraits,
+  sanitizeSpeculativeConfigRecord,
   WAVE4_DEMO_PRESETS,
 } from "../src/sim/modelspec/deployCalculator";
 import { parseHfConfig } from "../src/sim/modelspec/parseHfConfig";
@@ -74,6 +75,7 @@ export const deployAnalysisInputSchema = z
     cardId: cardIdSchema,
     version: ruleVersionSchema.optional(),
     weightPrecision: weightPrecisionSchema.optional(),
+    activationDtype: z.enum(["bfloat16", "float16"]).optional(),
     kvCacheDtype: kvCacheDtypeSchema.optional(),
     blockSize: z.number().int().min(1).max(4096).optional(),
     userSpecifiedBlockSize: z.boolean().optional(),
@@ -81,15 +83,22 @@ export const deployAnalysisInputSchema = z
     tpSize: z.number().int().min(1).max(256).optional(),
     ppSize: z.number().int().min(1).max(256).optional(),
     dpSize: z.number().int().min(1).max(256).optional(),
+    dpLocalSize: z.number().int().min(1).max(256).optional(),
     pcpSize: z.number().int().min(1).max(256).optional(),
     dcpSize: z.number().int().min(1).max(256).optional(),
     enableEp: z.boolean().optional(),
     enableEplb: z.boolean().optional(),
     dynamicEplb: z.boolean().optional(),
     engramCpuOffload: z.boolean().optional(),
-    numSpecTokens: z.number().int().min(0).max(16).optional(),
+    useV2ModelRunner: z.boolean().optional(),
+    userSpecifiedUseV2ModelRunner: z.boolean().optional(),
+    numSpecTokens: z.number().int().min(0).max(64).optional(),
+    speculativeConfig: z.record(z.string().min(1).max(64), z.unknown()).optional(),
     gpuMemoryUtilization: z.number().finite().min(0.1).max(0.99).optional(),
     maxModelLen: z.number().int().min(64).max(1_048_576).optional(),
+    autoMaxModelLen: z.enum(["auto", "-1"]).optional(),
+    allowLongMaxModelLen: z.boolean().optional(),
+    hcclBuffsizeMiB: z.number().int().min(1).max(65_536).optional(),
     maxNumBatchedTokens: z.number().int().min(1).max(1_048_576).optional(),
     maxNumSeqs: z.number().int().min(1).max(65_536).optional(),
     cudagraphMode: cudagraphModeSchema.optional(),
@@ -447,11 +456,21 @@ function runDeployEvidenceCore(input: z.infer<typeof deployAnalysisInputSchema>)
     resolvedModel = parseHfConfig(cleanConfig);
   }
 
-  const { kind: _kind, model: _model, cardId, ...rest } = input;
-  const definedRest = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined)) as Omit<
-    DeployPlanInput,
-    "model" | "cardId"
-  >;
+  const { kind: _kind, model: _model, cardId, speculativeConfig: rawSpecCfg, ...rest } = input;
+  let sanitizedSpecCfg: Record<string, unknown> | undefined;
+  if (rawSpecCfg !== undefined) {
+    const cleanRawSpec = sanitizeConfigObject(rawSpecCfg) as Record<string, unknown>;
+    if (Buffer.byteLength(JSON.stringify(cleanRawSpec), "utf8") > 2_048) {
+      throw new Error("speculativeConfig 超过体积上限（2048 字节）");
+    }
+    sanitizedSpecCfg = sanitizeSpeculativeConfigRecord(cleanRawSpec) ?? cleanRawSpec;
+  }
+  const definedRest = Object.fromEntries(
+    Object.entries({
+      ...rest,
+      ...(sanitizedSpecCfg !== undefined ? { speculativeConfig: sanitizedSpecCfg } : {}),
+    }).filter(([, v]) => v !== undefined),
+  ) as Omit<DeployPlanInput, "model" | "cardId">;
   const planInput: DeployPlanInput = { ...definedRest, cardId, model: resolvedModel };
   const report: DeployPlanReport = evaluateDeployPlan(planInput);
   const weightsStage = report.stages[2];
@@ -500,7 +519,16 @@ function runDeployEvidenceCore(input: z.infer<typeof deployAnalysisInputSchema>)
   ].join("");
 
   return {
-    evidence: buildEvidence("deploy", { ...rest, model: sanitizedModel }, summary, keyMetrics),
+    evidence: buildEvidence(
+      "deploy",
+      {
+        ...rest,
+        ...(sanitizedSpecCfg !== undefined ? { speculativeConfig: sanitizedSpecCfg } : {}),
+        model: sanitizedModel,
+      },
+      summary,
+      keyMetrics,
+    ),
     plan: report,
   };
 }

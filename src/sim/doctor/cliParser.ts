@@ -98,6 +98,7 @@ export interface ParsedVllmServeCommand {
   rawDtype: string | undefined;
   rawQuantization: string | undefined;
   rawKvCacheDtype: string | undefined;
+  autoMaxModelLen?: "auto" | "-1" | undefined;
   dataParallelSizeLocal: number | undefined;
   additionalConfig: Readonly<Record<string, unknown>> | null;
   compilationConfig: Readonly<Record<string, unknown>> | null;
@@ -1472,59 +1473,264 @@ function normalizeCudaGraphMode(val: unknown): CudaGraphMode | undefined {
   return undefined;
 }
 
+const SPECULATIVE_MTP_MODEL_TYPES: ReadonlySet<string> = new Set([
+  "deepseek_mtp",
+  "dots3_note_mtp",
+  "mimo_mtp",
+  "mimo_v2_mtp",
+  "glm4_moe_mtp",
+  "glm4_moe_lite_mtp",
+  "glm_ocr_mtp",
+  "ernie_mtp",
+  "nemotron_h_mtp",
+  "exaone_moe_mtp",
+  "exaone4_5_mtp",
+  "qwen3_next_mtp",
+  "qwen4_exp_mtp",
+  "qwen3_5_mtp",
+  "longcat_flash_mtp",
+  "bailing_hybrid_v3_mtp",
+  "minimax_m3_mtp",
+  "bailing_hybrid_mtp",
+  "mtp",
+  "kimi_k3_mtp",
+  "pangu_ultra_moe_mtp",
+  "step3p5_mtp",
+  "hy_v3_mtp",
+  "hy_v4_mtp",
+  "gemma4_mtp",
+  "inkling_mtp",
+  "glm5_next_mtp",
+]);
+
+const VALID_SPECULATIVE_METHODS: ReadonlySet<string> = new Set([
+  "ngram",
+  "medusa",
+  "mlp_speculator",
+  "draft_model",
+  "suffix",
+  "custom_class",
+  "eagle",
+  "eagle3",
+  "extract_hidden_states",
+  "dflash",
+  "ngram_gpu",
+  "dspark",
+  ...SPECULATIVE_MTP_MODEL_TYPES,
+]);
+
+export function parseSpeculativeIntValue(val: unknown): number | undefined {
+  if (typeof val === "boolean") return undefined;
+  if (typeof val === "number") {
+    return Number.isSafeInteger(val) ? val : undefined;
+  }
+  if (typeof val === "string") {
+    const trimmed = val.trim();
+    if (/^[+-]?\d+(?:_?\d)*$/.test(trimmed)) {
+      const n = Number(trimmed.replace(/_/g, ""));
+      if (Number.isSafeInteger(n)) return n;
+    }
+  }
+  return undefined;
+}
+
+export function isCustomProposerPath(model: string | null | undefined): boolean {
+  if (!model) return false;
+  if (model.startsWith("http://") || model.startsWith("https://") || model.startsWith("file://")) {
+    return false;
+  }
+  if (model.includes("/")) return false;
+  const parts = model.split(".");
+  return parts.length >= 2 && parts.every((part) => /^[\p{ID_Start}_][\p{ID_Continue}]*$/u.test(part));
+}
+
+export function inferEffectiveSpeculativeMethod(specConfig: Readonly<Record<string, unknown>>): string {
+  const rawMethod = specConfig.method;
+  if (rawMethod !== undefined && rawMethod !== null) {
+    if (typeof rawMethod === "string") {
+      return SPECULATIVE_MTP_MODEL_TYPES.has(rawMethod) ? "mtp" : rawMethod;
+    }
+    return String(rawMethod);
+  }
+  const rawModel = typeof specConfig.model === "string" ? specConfig.model : null;
+  if (isCustomProposerPath(rawModel)) return "custom_class";
+  if (rawModel === "ngram" || rawModel === "[ngram]") return "ngram";
+  return "draft_model";
+}
+
 export function validateSpeculativeConfigSemantics(
   specConfig: Readonly<Record<string, unknown>>,
+  opts?: { targetTpSize?: number | undefined },
 ): string | null {
   if (
-    Object.hasOwn(specConfig, "num_speculative_tokens") &&
-    specConfig.num_speculative_tokens !== undefined &&
-    specConfig.num_speculative_tokens !== null
+    Object.hasOwn(specConfig, "tensor_parallel_size") &&
+    specConfig.tensor_parallel_size !== undefined &&
+    specConfig.tensor_parallel_size !== null
   ) {
-    const rawSt = specConfig.num_speculative_tokens;
-    if (typeof rawSt !== "number" || !Number.isSafeInteger(rawSt) || rawSt < 1) {
-      return `ValidationError: --speculative-config.num_speculative_tokens 必须为 >= 1 的正整数（收到 ${JSON.stringify(rawSt)}）。`;
-    }
+    return "ValueError: --speculative-config 中不支持 'tensor_parallel_size'，请改传 'draft_tensor_parallel_size'（vllm/config/speculative.py#L1778-L1782）。";
   }
   if (
     Object.hasOwn(specConfig, "method") &&
     specConfig.method !== undefined &&
     specConfig.method !== null &&
-    (typeof specConfig.method !== "string" || specConfig.method.trim().length === 0)
+    (typeof specConfig.method !== "string" || !VALID_SPECULATIVE_METHODS.has(specConfig.method))
   ) {
-    return `ValidationError: --speculative-config.method 必须为非空字符串（收到 ${JSON.stringify(specConfig.method)}）。`;
+    return `ValidationError: --speculative-config.method 字面量非法（严格区分大小写，收到 ${JSON.stringify(specConfig.method)}）。`;
   }
-  for (const key of ["prompt_lookup_min", "prompt_lookup_max"] as const) {
+  if (
+    Object.hasOwn(specConfig, "model") &&
+    specConfig.model !== undefined &&
+    specConfig.model !== null &&
+    (typeof specConfig.model !== "string" || specConfig.model.trim().length === 0)
+  ) {
+    return `ValidationError: --speculative-config.model 必须为非空字符串（收到 ${JSON.stringify(specConfig.model)}）。`;
+  }
+  const effMethod = inferEffectiveSpeculativeMethod(specConfig);
+  const rawSt = Object.hasOwn(specConfig, "num_speculative_tokens")
+    ? specConfig.num_speculative_tokens
+    : undefined;
+  let specTokens: number | undefined;
+  if (rawSt !== undefined && rawSt !== null) {
+    specTokens = parseSpeculativeIntValue(rawSt);
+    if (specTokens === undefined || specTokens < 1) {
+      return `ValidationError: --speculative-config.num_speculative_tokens 必须为 >= 1 的整数（收到 ${JSON.stringify(rawSt)}）。`;
+    }
+  } else {
+    const hasDraftModel = typeof specConfig.model === "string" && specConfig.model.trim().length > 0;
+    const requiresExplicitTokens =
+      effMethod === "ngram" ||
+      effMethod === "ngram_gpu" ||
+      effMethod === "suffix" ||
+      effMethod === "extract_hidden_states" ||
+      effMethod === "custom_class" ||
+      !hasDraftModel;
+    if (requiresExplicitTokens) {
+      return `ValueError: --speculative-config 在 method='${effMethod}'（或未提供含 n_predict 的草稿模型）时必须显式指定 >= 1 的 num_speculative_tokens。`;
+    }
+  }
+  for (const key of [
+    "prompt_lookup_min",
+    "prompt_lookup_max",
+    "draft_tensor_parallel_size",
+    "max_model_len",
+    "dspark_draft_topk",
+  ] as const) {
     if (Object.hasOwn(specConfig, key) && specConfig[key] !== undefined && specConfig[key] !== null) {
-      const val = specConfig[key];
-      if (typeof val !== "number" || !Number.isSafeInteger(val) || val < 0) {
-        return `ValidationError: --speculative-config.${key} 必须为非负整数（收到 ${JSON.stringify(val)}）。`;
+      const parsed = parseSpeculativeIntValue(specConfig[key]);
+      if (parsed === undefined || parsed < 1) {
+        return `ValidationError: --speculative-config.${key} 必须为 >= 1 的整数（收到 ${JSON.stringify(specConfig[key])}）。`;
+      }
+      if (
+        key === "draft_tensor_parallel_size" &&
+        opts?.targetTpSize !== undefined &&
+        parsed !== 1 &&
+        parsed !== opts.targetTpSize
+      ) {
+        return `ValueError: --speculative-config.draft_tensor_parallel_size=${parsed} 仅允许为 1 或目标模型 TP=${opts.targetTpSize}。`;
+      }
+      if (key === "dspark_draft_topk" && effMethod !== "dspark") {
+        return "ValueError: --speculative-config.dspark_draft_topk 仅支持 method='dspark'。";
       }
     }
   }
-  const methodLower = typeof specConfig.method === "string" ? specConfig.method.trim().toLowerCase() : "";
-  const modelLower = typeof specConfig.model === "string" ? specConfig.model.trim().toLowerCase() : "";
+  for (const [key, minVal] of [
+    ["suffix_decoding_max_tree_depth", 1],
+    ["suffix_decoding_max_cached_requests", 0],
+  ] as const) {
+    if (Object.hasOwn(specConfig, key) && specConfig[key] !== undefined) {
+      const parsed = parseSpeculativeIntValue(specConfig[key]);
+      if (parsed === undefined || parsed < minVal) {
+        return `ValidationError: --speculative-config.${key} 必须为 >= ${minVal} 的整数（收到 ${JSON.stringify(specConfig[key])}）。`;
+      }
+    }
+  }
   if (
-    methodLower === "ngram" ||
-    methodLower === "[ngram]" ||
-    methodLower === "ngram_gpu" ||
-    modelLower === "ngram" ||
-    modelLower === "[ngram]" ||
-    modelLower === "ngram_gpu"
+    Object.hasOwn(specConfig, "suffix_decoding_max_spec_factor") &&
+    specConfig.suffix_decoding_max_spec_factor !== undefined
   ) {
+    const sf = parsePydanticNoBoolFloat(specConfig.suffix_decoding_max_spec_factor);
+    if (sf === undefined || !Number.isFinite(sf) || sf < 0) {
+      return `ValueError: --speculative-config.suffix_decoding_max_spec_factor 必须为 >= 0 的有限数值（收到 ${JSON.stringify(specConfig.suffix_decoding_max_spec_factor)}）。`;
+    }
+  }
+  if (
+    Object.hasOwn(specConfig, "suffix_decoding_min_token_prob") &&
+    specConfig.suffix_decoding_min_token_prob !== undefined
+  ) {
+    const prob = parsePydanticNoBoolFloat(specConfig.suffix_decoding_min_token_prob);
+    if (prob === undefined || !Number.isFinite(prob) || prob < 0 || prob > 1) {
+      return `ValueError: --speculative-config.suffix_decoding_min_token_prob 必须落在 [0, 1] 区间内（收到 ${JSON.stringify(specConfig.suffix_decoding_min_token_prob)}）。`;
+    }
+  }
+  if (effMethod === "ngram" || effMethod === "ngram_gpu") {
     const minVal =
-      typeof specConfig.prompt_lookup_min === "number" ? specConfig.prompt_lookup_min : undefined;
+      specConfig.prompt_lookup_min !== undefined && specConfig.prompt_lookup_min !== null
+        ? parseSpeculativeIntValue(specConfig.prompt_lookup_min)
+        : undefined;
     const maxVal =
-      typeof specConfig.prompt_lookup_max === "number" ? specConfig.prompt_lookup_max : undefined;
+      specConfig.prompt_lookup_max !== undefined && specConfig.prompt_lookup_max !== null
+        ? parseSpeculativeIntValue(specConfig.prompt_lookup_max)
+        : undefined;
     const effMin = minVal ?? maxVal ?? 5;
     const effMax = maxVal ?? minVal ?? 5;
     if (effMin > effMax) {
       return `ValueError: --speculative-config 校验失败：prompt_lookup_min=${effMin} 必须 <= prompt_lookup_max=${effMax}（vllm/config/speculative.py#L1197-L1201）。`;
     }
   } else if (
-    methodLower === "custom_class" &&
+    effMethod === "custom_class" &&
     (typeof specConfig.model !== "string" || specConfig.model.trim().length === 0)
   ) {
     return "ValueError: --speculative-config method='custom_class' 要求同时提供非空 model 模块路径。";
+  } else if (
+    specTokens !== undefined &&
+    (specConfig.model === undefined || specConfig.model === null) &&
+    effMethod !== "mtp" &&
+    effMethod !== "dspark" &&
+    effMethod !== "suffix" &&
+    effMethod !== "extract_hidden_states"
+  ) {
+    return `ValueError: --speculative-config 在 method='${effMethod}' 下提供了 num_speculative_tokens 但缺少草稿模型 model 参数。`;
+  }
+  return null;
+}
+
+export function checkMrv2SpeculativeSupport(params: {
+  version: RuleVersion;
+  useV2ModelRunner: boolean;
+  effectiveMethod: string | undefined;
+  rawMethod?: string | undefined;
+}): { unsupported: true; methodLabel: string } | null {
+  const { version, useV2ModelRunner, effectiveMethod, rawMethod } = params;
+  if (!useV2ModelRunner || !effectiveMethod) return null;
+  const raw = rawMethod?.trim();
+  const method = effectiveMethod.trim();
+  if (!method) return null;
+  if (raw === "step3p5_mtp") {
+    return { unsupported: true, methodLabel: raw };
+  }
+  if (version === "v0.30.0") {
+    if (raw === "gemma4_mtp") {
+      return { unsupported: true, methodLabel: raw };
+    }
+    const supportedV030 = new Set(["extract_hidden_states", "dspark", "dflash", "mtp", "eagle", "eagle3"]);
+    if (!supportedV030.has(method)) {
+      return { unsupported: true, methodLabel: raw || method };
+    }
+    return null;
+  }
+  const supportedMain = new Set([
+    "ngram",
+    "ngram_gpu",
+    "extract_hidden_states",
+    "dspark",
+    "dflash",
+    "mtp",
+    "eagle",
+    "eagle3",
+    "draft_model",
+  ]);
+  if (!supportedMain.has(method)) {
+    return { unsupported: true, methodLabel: raw || method };
   }
   return null;
 }
@@ -1538,12 +1744,8 @@ function normalizeKvRole(val: unknown): KvRole | undefined {
   return undefined;
 }
 
-export function inferModelHints(modelPath: string | null): InferredModelHints {
-  if (!modelPath) return { matchedPresetName: null };
-  const s = modelPath.toLowerCase();
-  const hints: InferredModelHints = { matchedPresetName: null };
-
-  if (/qwen3[-_.]?30b[-_.]?a3b/.test(s)) {
+function applyModelHintsFromSegment(seg: string, hints: InferredModelHints): boolean {
+  if (/qwen3[-_.]?30b[-_.]?a3b/.test(seg)) {
     hints.matchedPresetName = "Qwen3-30B-A3B";
     hints.isMoe = true;
     hints.useMla = false;
@@ -1555,7 +1757,9 @@ export function inferModelHints(modelPath: string | null): InferredModelHints {
     hints.headDim = 128;
     hints.defaultModelDtype = "bfloat16";
     hints.defaultMaxModelLen = 40960;
-  } else if (/qwen3[-_.]?235b[-_.]?a22b/.test(s)) {
+    return true;
+  }
+  if (/qwen3[-_.]?235b[-_.]?a22b/.test(seg)) {
     hints.matchedPresetName = "Qwen3-235B-A22B";
     hints.isMoe = true;
     hints.useMla = false;
@@ -1567,7 +1771,9 @@ export function inferModelHints(modelPath: string | null): InferredModelHints {
     hints.headDim = 128;
     hints.defaultModelDtype = "bfloat16";
     hints.defaultMaxModelLen = 40960;
-  } else if (/qwen3[-_.]?8b/.test(s)) {
+    return true;
+  }
+  if (/qwen3[-_.]?8b/.test(seg)) {
     hints.matchedPresetName = "Qwen3-8B";
     hints.isMoe = false;
     hints.useMla = false;
@@ -1577,7 +1783,9 @@ export function inferModelHints(modelPath: string | null): InferredModelHints {
     hints.headDim = 128;
     hints.defaultModelDtype = "bfloat16";
     hints.defaultMaxModelLen = 40960;
-  } else if (/qwen3[-_.]?14b/.test(s)) {
+    return true;
+  }
+  if (/qwen3[-_.]?14b/.test(seg)) {
     hints.matchedPresetName = "Qwen3-14B";
     hints.isMoe = false;
     hints.useMla = false;
@@ -1587,7 +1795,9 @@ export function inferModelHints(modelPath: string | null): InferredModelHints {
     hints.headDim = 128;
     hints.defaultModelDtype = "bfloat16";
     hints.defaultMaxModelLen = 40960;
-  } else if (/qwen3[-_.]?32b/.test(s)) {
+    return true;
+  }
+  if (/qwen3[-_.]?32b/.test(seg)) {
     hints.matchedPresetName = "Qwen3-32B";
     hints.isMoe = false;
     hints.useMla = false;
@@ -1597,7 +1807,9 @@ export function inferModelHints(modelPath: string | null): InferredModelHints {
     hints.headDim = 128;
     hints.defaultModelDtype = "bfloat16";
     hints.defaultMaxModelLen = 40960;
-  } else if (/qwen3[-_.]?0\.6b/.test(s)) {
+    return true;
+  }
+  if (/qwen3[-_.]?0\.6b/.test(seg)) {
     hints.matchedPresetName = "Qwen3-0.6B";
     hints.isMoe = false;
     hints.useMla = false;
@@ -1607,27 +1819,19 @@ export function inferModelHints(modelPath: string | null): InferredModelHints {
     hints.headDim = 128;
     hints.defaultModelDtype = "bfloat16";
     hints.defaultMaxModelLen = 40960;
-  } else if (/qwen3\.[568][-_.]?27b/.test(s)) {
+    return true;
+  }
+  if (/qwen3\.[568][-_.]?27b/.test(seg)) {
     hints.matchedPresetName = "Qwen3.5-27B";
     hints.isMoe = false;
     hints.useMla = false;
     hints.modelType = "qwen3_5";
     hints.isQwen35Dense = true;
     hints.defaultModelDtype = "bfloat16";
-  } else if (/deepseek[-_.]?v4(?:\.\d+)?[-_.]?(?:flash|pro)/.test(s)) {
-    const pathSegs = s.split(/[\\/]+/).filter((seg) => seg.length > 0);
-    let isV4Pro = false;
-    for (let idx = pathSegs.length - 1; idx >= 0; idx -= 1) {
-      const seg = pathSegs[idx]!;
-      if (/deepseek[-_.]?v4(?:\.\d+)?[-_.]?pro(?:$|[-_.])/.test(seg)) {
-        isV4Pro = true;
-        break;
-      }
-      if (/deepseek[-_.]?v4(?:\.\d+)?[-_.]?flash(?:$|[-_.])/.test(seg)) {
-        isV4Pro = false;
-        break;
-      }
-    }
+    return true;
+  }
+  if (/deepseek[-_.]?v4(?:\.\d+)?[-_.]?(?:flash|pro)/.test(seg)) {
+    const isV4Pro = /deepseek[-_.]?v4(?:\.\d+)?[-_.]?pro(?:$|[-_.])/.test(seg);
     hints.matchedPresetName = isV4Pro ? "DeepSeek-V4-Pro" : "DeepSeek-V4-Flash";
     hints.isMoe = true;
     hints.useMla = true;
@@ -1642,7 +1846,9 @@ export function inferModelHints(modelPath: string | null): InferredModelHints {
     hints.kvLoraRank = 512;
     hints.qkRopeHeadDim = 64;
     hints.defaultModelDtype = "bfloat16";
-  } else if (/deepseek[-_.]?v4/.test(s)) {
+    return true;
+  }
+  if (/deepseek[-_.]?v4/.test(seg)) {
     hints.matchedPresetName = "DeepSeek-V4";
     hints.isMoe = true;
     hints.useMla = true;
@@ -1656,7 +1862,9 @@ export function inferModelHints(modelPath: string | null): InferredModelHints {
     hints.kvLoraRank = 512;
     hints.qkRopeHeadDim = 64;
     hints.defaultModelDtype = "bfloat16";
-  } else if (/deepseek[-_.]?v3\.2/.test(s)) {
+    return true;
+  }
+  if (/deepseek[-_.]?v3\.2/.test(seg)) {
     hints.matchedPresetName = "DeepSeek-V3.2";
     hints.isMoe = true;
     hints.useMla = true;
@@ -1669,7 +1877,9 @@ export function inferModelHints(modelPath: string | null): InferredModelHints {
     hints.kvLoraRank = 512;
     hints.qkRopeHeadDim = 64;
     hints.defaultModelDtype = "bfloat16";
-  } else if (/deepseek[-_.]?(v3|r1)/.test(s)) {
+    return true;
+  }
+  if (/deepseek[-_.]?(v3|r1)/.test(seg)) {
     hints.matchedPresetName = "DeepSeek-V3/R1";
     hints.isMoe = true;
     hints.useMla = true;
@@ -1680,7 +1890,9 @@ export function inferModelHints(modelPath: string | null): InferredModelHints {
     hints.kvLoraRank = 512;
     hints.qkRopeHeadDim = 64;
     hints.defaultModelDtype = "bfloat16";
-  } else if (/glm[-_.\s]?5(?:[-_.]3)?[-_.\s]?flash|glm5[-_]?next/.test(s)) {
+    return true;
+  }
+  if (/glm[-_.\s]?5(?:[-_.]3)?[-_.\s]?flash|glm5[-_]?next/.test(seg)) {
     hints.matchedPresetName = "GLM-5.3-Flash";
     hints.isMoe = true;
     hints.useMla = true;
@@ -1691,7 +1903,9 @@ export function inferModelHints(modelPath: string | null): InferredModelHints {
     hints.hasKda = true;
     hints.linearNumHeads = 64;
     hints.defaultModelDtype = "bfloat16";
-  } else if (/glm[-_.]?5/.test(s)) {
+    return true;
+  }
+  if (/glm[-_.]?5/.test(seg)) {
     hints.matchedPresetName = "GLM-5-MoE";
     hints.isMoe = true;
     hints.useMla = true;
@@ -1700,43 +1914,71 @@ export function inferModelHints(modelPath: string | null): InferredModelHints {
     hints.numExperts = 256;
     hints.modelType = "glm5";
     hints.defaultModelDtype = "bfloat16";
-  } else if (/glm[-_.]?4\.7[-_.]?flash/.test(s)) {
+    return true;
+  }
+  if (/glm[-_.]?4\.7[-_.]?flash/.test(seg)) {
     hints.matchedPresetName = "GLM-4.7-Flash";
     hints.isMoe = true;
     hints.useMla = true;
     hints.modelType = "glm4_moe_lite";
     hints.defaultModelDtype = "bfloat16";
-  } else if (/glm[-_.]?(4\.5|4\.6|4\.7)/.test(s)) {
+    return true;
+  }
+  if (/glm[-_.]?(4\.5|4\.6|4\.7)/.test(seg)) {
     hints.matchedPresetName = "GLM-4.5/4.7-MoE";
     hints.isMoe = true;
     hints.useMla = false;
     hints.modelType = "glm4_moe";
     hints.defaultModelDtype = "bfloat16";
-  } else if (/kimi[-_.]?k3/.test(s)) {
+    return true;
+  }
+  if (/kimi[-_.]?k3/.test(seg)) {
     hints.matchedPresetName = "Kimi-K3-LatentMoE";
     hints.isMoe = true;
     hints.modelType = "kimi_k3";
     hints.hasRoutedExpertHiddenSize = true;
     hints.defaultModelDtype = "bfloat16";
-  } else if (/llama[-_.]?4/.test(s)) {
+    return true;
+  }
+  if (/llama[-_.]?4/.test(seg)) {
     hints.matchedPresetName = "Llama-4-MoE";
     hints.isMoe = true;
     hints.useMla = false;
     hints.modelType = "llama4";
-    if (/maverick|128e/.test(s)) hints.numExperts = 128;
-    else if (/scout|16e/.test(s)) hints.numExperts = 16;
-  } else if (/minimax[-_.]?m3/.test(s)) {
+    if (/maverick|128e/.test(seg)) hints.numExperts = 128;
+    else if (/scout|16e/.test(seg)) hints.numExperts = 16;
+    return true;
+  }
+  if (/minimax[-_.]?m3/.test(seg)) {
     hints.matchedPresetName = "MiniMax-M3";
     hints.isMoe = true;
     hints.useMla = false;
     hints.modelType = "minimax_m3";
-  } else if (/mixtral/.test(s)) {
+    return true;
+  }
+  if (/mixtral/.test(seg)) {
     hints.isMoe = true;
     hints.useMla = false;
     hints.modelType = "mixtral";
-  } else if (/(?:llama|mistral|gemma|internlm|yi)/.test(s)) {
-    hints.isMoe = /moe|-\d+e(?:$|\b|[-_.])/.test(s);
+    return true;
+  }
+  if (/(?:llama|mistral|gemma|internlm|yi)/.test(seg)) {
+    hints.isMoe = /moe|-\d+e(?:$|\b|[-_.])/.test(seg);
     hints.useMla = false;
+    return true;
+  }
+  return false;
+}
+
+export function inferModelHints(modelPath: string | null): InferredModelHints {
+  if (!modelPath) return { matchedPresetName: null };
+  const s = modelPath.toLowerCase();
+  const hints: InferredModelHints = { matchedPresetName: null };
+  const segments = s.split(/[\\/]+/).filter((seg) => seg.length > 0);
+  for (let idx = segments.length - 1; idx >= 0; idx -= 1) {
+    if (applyModelHintsFromSegment(segments[idx]!, hints)) {
+      break;
+    }
   }
 
   // Weight quantization & C8 naming hints
@@ -3291,6 +3533,7 @@ export function parseVllmServeCommand(
   let dcpSize: number | undefined;
   let enableExpertParallel: boolean | undefined;
   let maxModelLen: number | undefined;
+  let autoMaxModelLen: "auto" | "-1" | undefined;
   let maxNumBatchedTokens: number | undefined;
   let maxNumSeqs: number | undefined;
   let blockSize: number | undefined;
@@ -3430,6 +3673,9 @@ export function parseVllmServeCommand(
         const [v, ni] = readValue(flag, inlineVal, i);
         i = ni;
         if (v !== undefined) {
+          const trimmedMaxLen = v.trim();
+          autoMaxModelLen =
+            trimmedMaxLen.toLowerCase() === "auto" ? "auto" : trimmedMaxLen === "-1" ? "-1" : undefined;
           maxModelLen = parseIntegerFlag(flag, v, diagnostics, {
             min: 1,
             allowMinusOne: true,
@@ -3776,10 +4022,17 @@ export function parseVllmServeCommand(
   if (inferredHints.enableC8Quant !== undefined) couplingInput.enableC8Quant = inferredHints.enableC8Quant;
 
   if (enableExpertParallel !== undefined) couplingInput.enableExpertParallel = enableExpertParallel;
+  if (autoMaxModelLen !== undefined) {
+    couplingInput.autoMaxModelLen = autoMaxModelLen;
+  }
   if (maxModelLen !== undefined && maxModelLen > 0) {
     couplingInput.maxModelLen = maxModelLen;
   } else if (inferredHints.defaultMaxModelLen !== undefined) {
     couplingInput.maxModelLen = inferredHints.defaultMaxModelLen;
+  }
+  if (Object.hasOwn(envVars, "VLLM_ALLOW_LONG_MAX_MODEL_LEN")) {
+    const rawAllowLong = (envVars.VLLM_ALLOW_LONG_MAX_MODEL_LEN ?? "0").trim().toLowerCase();
+    couplingInput.allowLongMaxModelLen = rawAllowLong === "1" || rawAllowLong === "true";
   }
   if (maxNumBatchedTokens !== undefined) couplingInput.maxNumBatchedTokens = maxNumBatchedTokens;
   if (maxNumSeqs !== undefined) couplingInput.maxNumSeqs = maxNumSeqs;
@@ -4787,7 +5040,10 @@ export function parseVllmServeCommand(
 
   // Extract --speculative-config fields & validate SpeculativeConfig range invariants
   if (speculativeConfig) {
-    const specValidationErr = validateSpeculativeConfigSemantics(speculativeConfig);
+    couplingInput.hasSpeculativeConfig = true;
+    const specValidationErr = validateSpeculativeConfigSemantics(speculativeConfig, {
+      targetTpSize: Math.max(1, couplingInput.tpSize ?? 1),
+    });
     if (specValidationErr) {
       diagnostics.push({
         code: "parse-invalid-range",
@@ -4795,14 +5051,15 @@ export function parseVllmServeCommand(
         flag: "--speculative-config",
         message: specValidationErr,
         remediation:
-          "请检查 --speculative-config 的 num_speculative_tokens（正整数）以及 n-gram 的 prompt_lookup_min <= prompt_lookup_max 约束。",
+          "请检查 --speculative-config 的 method（严格区分大小写）、num_speculative_tokens（>= 1 整数）及 n-gram / suffix 取值范围。",
       });
     }
-    const specTokens = parseNumberLike(speculativeConfig.num_speculative_tokens);
+    const specTokens = parseSpeculativeIntValue(speculativeConfig.num_speculative_tokens);
     if (specTokens !== undefined) couplingInput.numSpecTokens = specTokens;
     if (typeof speculativeConfig.method === "string") {
-      couplingInput.speculativeMethod = speculativeConfig.method.trim().toLowerCase();
+      couplingInput.rawSpeculativeMethod = speculativeConfig.method;
     }
+    couplingInput.speculativeMethod = inferEffectiveSpeculativeMethod(speculativeConfig);
   }
 
   const tp = Math.max(1, couplingInput.tpSize ?? 1);
@@ -4831,6 +5088,7 @@ export function parseVllmServeCommand(
     rawDtype,
     rawQuantization,
     rawKvCacheDtype,
+    ...(autoMaxModelLen !== undefined ? { autoMaxModelLen } : {}),
     dataParallelSizeLocal,
     additionalConfig,
     compilationConfig,

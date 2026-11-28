@@ -3,7 +3,12 @@
  * 纯 TypeScript 零框架依赖；HCCL 通信域与量化规则直接复用 `src/sim/rules/` 单真源。
  */
 
-import { validateSpeculativeConfigSemantics } from "../doctor/cliParser";
+import {
+  checkMrv2SpeculativeSupport,
+  inferEffectiveSpeculativeMethod,
+  parseSpeculativeIntValue,
+  validateSpeculativeConfigSemantics,
+} from "../doctor/cliParser";
 import { evaluateDomain3Rules } from "../rules/domain3Quantization";
 import { evaluateCpTopologyRules } from "../rules/domain4CpPd";
 import {
@@ -319,6 +324,7 @@ export interface DeployPlanInput {
   speculativeConfig?: Readonly<Record<string, unknown>>;
   gpuMemoryUtilization?: number;
   maxModelLen?: number;
+  autoMaxModelLen?: "auto" | "-1";
   maxNumBatchedTokens?: number;
   maxNumSeqs?: number;
   cudagraphMode?: CudaGraphMode;
@@ -521,6 +527,9 @@ export interface DeployPlanReport {
     speculativeConfig?: Readonly<Record<string, unknown>>;
     gpuMemoryUtilization: number;
     maxModelLen: number;
+    autoMaxModelLen?: "auto" | "-1";
+    allowLongMaxModelLen?: boolean;
+    hcclBuffsizeMiB?: number;
     maxNumBatchedTokens: number;
     maxNumSeqs: number;
     cudagraphMode: CudaGraphMode;
@@ -2650,13 +2659,20 @@ function recommendMinCards(params: {
   kvElemBytes: number;
   gpuMemoryUtilization: number;
   maxModelLen: number;
+  isAutoMaxModelLen?: boolean | undefined;
+  allowLongMaxModelLen?: boolean | undefined;
+  invalidPlanInputReason?: string | undefined;
   maxNumBatchedTokens: number;
   maxNumSeqs: number;
   numSpecTokens: number;
   speculativeConfig?: Readonly<Record<string, unknown>> | undefined;
+  rawSpeculativeConfig?: Readonly<Record<string, unknown>> | undefined;
   speculativeMethod?: string | undefined;
+  rawSpeculativeMethod?: string | undefined;
   engramCpuOffload: boolean;
   useV2ModelRunner: boolean;
+  userSpecifiedUseV2ModelRunner?: boolean | undefined;
+  hcclBuffsizeMiB?: number | undefined;
   cudagraphMode: CudaGraphMode;
   enforceEager: boolean;
   headroomStatus: HeadroomStatus;
@@ -2687,13 +2703,20 @@ function recommendMinCards(params: {
     kvElemBytes,
     gpuMemoryUtilization,
     maxModelLen,
+    isAutoMaxModelLen,
+    allowLongMaxModelLen,
+    invalidPlanInputReason,
     maxNumBatchedTokens,
     maxNumSeqs,
     numSpecTokens,
     speculativeConfig,
+    rawSpeculativeConfig,
     speculativeMethod,
+    rawSpeculativeMethod,
     engramCpuOffload,
     useV2ModelRunner,
+    userSpecifiedUseV2ModelRunner,
+    hcclBuffsizeMiB,
     cudagraphMode,
     enforceEager,
     headroomStatus,
@@ -2763,7 +2786,9 @@ function recommendMinCards(params: {
       tpSize: tp,
       numSpecTokens,
     });
-    const candMaxModelLen = Math.max(candEffectiveBlockSize, maxModelLen);
+    const candMaxModelLen = isAutoMaxModelLen
+      ? candEffectiveBlockSize
+      : Math.max(candEffectiveBlockSize, maxModelLen);
     const candQ1 = collectQ1Findings({
       spec,
       card,
@@ -2785,7 +2810,13 @@ function recommendMinCards(params: {
       engramCpuOffload,
       engramDpSharedMemoryDerived: candEngramDpSharedDerived,
       useV2ModelRunner: candUseV2,
+      ...(userSpecifiedUseV2ModelRunner !== undefined ? { userSpecifiedUseV2ModelRunner } : {}),
       gpuMemoryUtilization,
+      ...(isAutoMaxModelLen ? { isAutoMaxModelLen: true } : { maxModelLen: candMaxModelLen }),
+      maxNumBatchedTokens,
+      maxNumSeqs,
+      allowLongMaxModelLen,
+      invalidPlanInputReason,
       cudagraphMode,
       enforceEager,
       oomStatus: "fits",
@@ -2795,6 +2826,9 @@ function recommendMinCards(params: {
       hasKda,
       numSpecTokens,
       ...(speculativeConfig ? { speculativeConfig } : {}),
+      ...(rawSpeculativeConfig ? { rawSpeculativeConfig } : {}),
+      ...(speculativeMethod !== undefined ? { speculativeMethod } : {}),
+      ...(rawSpeculativeMethod !== undefined ? { rawSpeculativeMethod } : {}),
     });
     if (candQ1.blockers.length > 0) return false;
 
@@ -2855,7 +2889,14 @@ function recommendMinCards(params: {
       },
       version,
     );
-    const nonTorch = computeNonTorchIncrease({ card, hccl, isMoe, enableEp, worldSize: n });
+    const nonTorch = computeNonTorchIncrease({
+      card,
+      hccl,
+      isMoe,
+      enableEp,
+      worldSize: n,
+      ...(hcclBuffsizeMiB !== undefined ? { hcclBuffsizeMiB } : {}),
+    });
     const virtualBlockTokens = candEffectiveBlockSize * dcp;
     return stageEval.allStages.every(({ w, kvState }) => {
       if (w.lowBytes >= requestedBytes) return false;
@@ -3010,6 +3051,7 @@ function collectQ1Findings(params: {
   userSpecifiedUseV2ModelRunner?: boolean;
   gpuMemoryUtilization: number;
   maxModelLen?: number | undefined;
+  isAutoMaxModelLen?: boolean | undefined;
   maxNumBatchedTokens?: number | undefined;
   maxNumSeqs?: number | undefined;
   allowLongMaxModelLen?: boolean | undefined;
@@ -3023,6 +3065,9 @@ function collectQ1Findings(params: {
   hasKda: boolean;
   numSpecTokens?: number;
   speculativeConfig?: Readonly<Record<string, unknown>> | undefined;
+  rawSpeculativeConfig?: Readonly<Record<string, unknown>> | undefined;
+  speculativeMethod?: string | undefined;
+  rawSpeculativeMethod?: string | undefined;
 }): {
   blockers: DeployPlanFinding[];
   silentRewrites: SilentRewriteItem[];
@@ -3052,6 +3097,7 @@ function collectQ1Findings(params: {
     userSpecifiedUseV2ModelRunner,
     gpuMemoryUtilization,
     maxModelLen,
+    isAutoMaxModelLen,
     maxNumBatchedTokens,
     maxNumSeqs,
     allowLongMaxModelLen,
@@ -3065,6 +3111,9 @@ function collectQ1Findings(params: {
     hasKda: _hasKda,
     numSpecTokens = 0,
     speculativeConfig,
+    rawSpeculativeConfig,
+    speculativeMethod,
+    rawSpeculativeMethod,
   } = params;
 
   const blockers: DeployPlanFinding[] = [];
@@ -3084,8 +3133,9 @@ function collectQ1Findings(params: {
       sources: [`vllm@${VERIFIED_COMMITS.vllmV030}:vllm/config/cache.py#L103-L126`],
     });
   }
-  if (speculativeConfig) {
-    const specConfigErr = validateSpeculativeConfigSemantics(speculativeConfig);
+  const specCfgToValidate = rawSpeculativeConfig ?? speculativeConfig;
+  if (specCfgToValidate !== undefined) {
+    const specConfigErr = validateSpeculativeConfigSemantics(specCfgToValidate, { targetTpSize: tpSize });
     if (specConfigErr) {
       blockers.push({
         id: "calc-invalid-speculative-config",
@@ -3093,8 +3143,44 @@ function collectQ1Findings(params: {
         title: "投机解码配置 --speculative-config 参数越界或矛盾",
         message: specConfigErr,
         remediation:
-          "确保 num_speculative_tokens >= 1，且 n-gram 模式下 prompt_lookup_min <= prompt_lookup_max。",
-        sources: [`vllm@${VERIFIED_COMMITS.vllmV030}:vllm/config/speculative.py#L1175-L1201`],
+          "确保 method 区分大小写合法、num_speculative_tokens >= 1，且 prompt_lookup_min/max >= 1 且 min <= max。",
+        sources: [`vllm@${VERIFIED_COMMITS.vllmV030}:vllm/config/speculative.py#L1102-L1205`],
+      });
+    } else if (rawSpeculativeConfig !== undefined && !speculativeConfig) {
+      blockers.push({
+        id: "calc-invalid-speculative-config",
+        severity: "error",
+        title: "投机解码配置 --speculative-config 结构非法或为空",
+        message: "--speculative-config 须为非空合法 JSON 键值对象且包含有效投机参数。",
+        remediation: "提供包含有效 method 与 num_speculative_tokens 的非空 JSON 对象。",
+        sources: [`vllm@${VERIFIED_COMMITS.vllmV030}:vllm/config/speculative.py#L1102-L1205`],
+      });
+    }
+  }
+  if (specCfgToValidate !== undefined || numSpecTokens > 0) {
+    const effectiveSpecMethod =
+      speculativeMethod ?? (numSpecTokens > 0 ? (spec.numMtpLayers > 0 ? "mtp" : "ngram") : undefined);
+    const mrv2SpecErr = checkMrv2SpeculativeSupport({
+      version,
+      useV2ModelRunner,
+      effectiveMethod: effectiveSpecMethod,
+      rawMethod: rawSpeculativeMethod,
+    });
+    if (mrv2SpecErr) {
+      const mrv2Anchor =
+        version === "v0.30.0"
+          ? `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/worker/v2/spec_decode/__init__.py#L25-L78`
+          : `vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/worker/v2/spec_decode/__init__.py#L25-L84`;
+      blockers.push({
+        id: "calc-mrv2-spec-method-unsupported",
+        severity: "error",
+        title: `Model Runner V2 在 ${version} 基线下暂不支持投机解码方法 ${mrv2SpecErr.methodLabel}`,
+        message: `vllm_ascend/worker/v2/spec_decode/__init__.py 在启用 MRV2 时对 method=${mrv2SpecErr.methodLabel} 直接抛出 NotImplementedError。`,
+        remediation:
+          version === "v0.30.0"
+            ? "在 v0.30.0 下关闭 VLLM_USE_V2_MODEL_RUNNER=1（回退 MRV1），或改用 mtp / eagle / eagle3 / dspark / dflash / extract_hidden_states，或升级至 main 基线。"
+            : "改用 MRV2 已支持的 mtp / eagle / eagle3 / ngram / ngram_gpu / draft_model / dspark / dflash / extract_hidden_states。",
+        sources: [mrv2Anchor, "wiki:model-runner-v2"],
       });
     }
   }
@@ -3131,20 +3217,31 @@ function collectQ1Findings(params: {
       sources: [`vllm@${VERIFIED_COMMITS.vllmV030}:vllm/config/scheduler.py#L309-L314`],
     });
   }
+  const specExt = spec as ModelSpec & {
+    derivedMaxPosition?: number | undefined;
+    modelMaxLength?: number | undefined;
+  };
+  const effectiveMaxPosBound =
+    specExt.derivedMaxPosition !== undefined
+      ? Math.max(specExt.derivedMaxPosition, specExt.modelMaxLength ?? 0)
+      : !spec.hasRopeScaling
+        ? Math.max(spec.maxPosition, specExt.modelMaxLength ?? 0)
+        : undefined;
   if (
+    !isAutoMaxModelLen &&
     maxModelLen !== undefined &&
     !allowLongMaxModelLen &&
-    !spec.hasRopeScaling &&
-    spec.maxPosition > 0 &&
-    maxModelLen > spec.maxPosition
+    effectiveMaxPosBound !== undefined &&
+    effectiveMaxPosBound > 0 &&
+    maxModelLen > effectiveMaxPosBound
   ) {
     blockers.push({
       id: "calc-max-model-len-exceeds-pos-embeddings",
       severity: "error",
-      title: "目标上下文长度超过模型 max_position_embeddings 上限",
-      message: `当前 max_model_len=${maxModelLen} 超过模型原始位置编码上限 max_position_embeddings=${spec.maxPosition}（且未声明 rope_scaling），vLLM 启动校验会直接抛 ValueError。`,
-      remediation: `将 max_model_len 调回 <= ${spec.maxPosition}，或在模型配置显式启用受支持的 RoPE 扩展方案。`,
-      sources: [`vllm@${VERIFIED_COMMITS.vllmV030}:vllm/config/model.py#L2521-L2542`],
+      title: "目标上下文长度超过模型派生位置编码上限",
+      message: `当前 max_model_len=${maxModelLen} 超过模型有效位置编码上限 derived_max_model_len=${effectiveMaxPosBound}（max_position_embeddings=${spec.maxPosition}${spec.hasRopeScaling ? "，含 rope_scaling 派生上限" : ""}），vLLM _get_and_verify_max_len 校验会直接抛 ValueError。`,
+      remediation: `将 max_model_len 调回 <= ${effectiveMaxPosBound}，或在确认风险后显式设置 VLLM_ALLOW_LONG_MAX_MODEL_LEN=1。`,
+      sources: [`vllm@${VERIFIED_COMMITS.vllmV030}:vllm/config/model.py#L2446-L2542`],
     });
   }
   const indivisibleDenseLayer = spec.layers.find(
@@ -3929,8 +4026,22 @@ export function sanitizeCliModelName(raw: unknown): string | undefined {
 }
 
 function quoteCliModelArg(name: string): string {
-  return /[\s'"()\\]/.test(name) ? `'${name.replace(/'/g, "'\\''")}'` : name;
+  if (!name || name.startsWith("-") || !/^[A-Za-z0-9_./:@+-]+$/.test(name)) {
+    return `'${name.replace(/'/g, "'\\''")}'`;
+  }
+  return name;
 }
+
+const SPECULATIVE_INT_FIELDS = new Set([
+  "num_speculative_tokens",
+  "prompt_lookup_min",
+  "prompt_lookup_max",
+  "draft_tensor_parallel_size",
+  "max_model_len",
+  "dspark_draft_topk",
+  "suffix_decoding_max_tree_depth",
+  "suffix_decoding_max_cached_requests",
+]);
 
 export function sanitizeSpeculativeConfigRecord(raw: unknown): Record<string, unknown> | undefined {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
@@ -3942,6 +4053,13 @@ export function sanitizeSpeculativeConfigRecord(raw: unknown): Record<string, un
   for (const [k, v] of entries) {
     if (!/^[A-Za-z0-9_]{1,64}$/.test(k)) return undefined;
     if (v === undefined) continue;
+    if (SPECULATIVE_INT_FIELDS.has(k) && v !== null) {
+      const parsedInt = parseSpeculativeIntValue(v);
+      if (parsedInt !== null) {
+        out[k] = parsedInt;
+        continue;
+      }
+    }
     if (v === null || typeof v === "boolean") {
       out[k] = v;
     } else if (typeof v === "number") {
@@ -3990,6 +4108,10 @@ function buildServeCliCommand(params: {
   requestedBlockSize: number;
   userSpecifiedBlockSize: boolean;
   maxModelLen: number;
+  autoMaxModelLen?: "auto" | "-1" | undefined;
+  allowLongMaxModelLen?: boolean | undefined;
+  effectiveMaxPosBound?: number | undefined;
+  hcclBuffsizeMiB?: number | undefined;
   userSpecifiedMaxModelLen: boolean;
   specMaxPosition: number;
   maxNumBatchedTokens: number;
@@ -4022,6 +4144,10 @@ function buildServeCliCommand(params: {
     requestedBlockSize,
     userSpecifiedBlockSize,
     maxModelLen,
+    autoMaxModelLen,
+    allowLongMaxModelLen,
+    effectiveMaxPosBound,
+    hcclBuffsizeMiB,
     userSpecifiedMaxModelLen,
     specMaxPosition,
     maxNumBatchedTokens,
@@ -4082,7 +4208,23 @@ function buildServeCliCommand(params: {
     weightNzMode === 0 || weightNzMode === 2
       ? `--additional-config '{"weight_nz_mode":${weightNzMode}}'`
       : "";
+  const hcclEnvFlag =
+    hcclBuffsizeMiB !== undefined && Number.isFinite(hcclBuffsizeMiB) && hcclBuffsizeMiB > 0
+      ? `HCCL_BUFFSIZE=${Math.round(hcclBuffsizeMiB)}`
+      : "";
+  const posBound = effectiveMaxPosBound ?? specMaxPosition;
+  const allowLongEnvFlag =
+    allowLongMaxModelLen && !autoMaxModelLen && posBound > 0 && maxModelLen > posBound
+      ? "VLLM_ALLOW_LONG_MAX_MODEL_LEN=1"
+      : "";
+  const maxLenFlag = autoMaxModelLen
+    ? `--max-model-len ${autoMaxModelLen}`
+    : userSpecifiedMaxModelLen || maxModelLen !== specMaxPosition
+      ? `--max-model-len ${maxModelLen}`
+      : "";
   return [
+    hcclEnvFlag,
+    allowLongEnvFlag,
     v2EnvFlag,
     `vllm serve ${quoteCliModelArg(modelName)}`,
     `-tp ${tpSize}`,
@@ -4111,7 +4253,7 @@ function buildServeCliCommand(params: {
     nzFlag,
     specFlag,
     userSpecifiedBlockSize ? `--block-size ${requestedBlockSize}` : "",
-    userSpecifiedMaxModelLen || maxModelLen !== specMaxPosition ? `--max-model-len ${maxModelLen}` : "",
+    maxLenFlag,
     maxNumBatchedTokens !== DEFAULT_MAX_NUM_BATCHED_TOKENS
       ? `--max-num-batched-tokens ${maxNumBatchedTokens}`
       : "",
@@ -4126,6 +4268,16 @@ function buildServeCliCommand(params: {
 /** Build a complete `vllm serve` CLI replaying the exact currently evaluated plan verbatim (never silently repairing user mistakes). */
 export function buildCurrentPlanCliHint(plan: DeployPlanReport): string {
   const s = plan.inputSummary;
+  const specExt = plan.spec as ModelSpec & {
+    derivedMaxPosition?: number | undefined;
+    modelMaxLength?: number | undefined;
+  };
+  const effectiveMaxPosBound =
+    specExt.derivedMaxPosition !== undefined
+      ? Math.max(specExt.derivedMaxPosition, specExt.modelMaxLength ?? 0)
+      : !plan.spec.hasRopeScaling
+        ? Math.max(plan.spec.maxPosition, specExt.modelMaxLength ?? 0)
+        : undefined;
   return buildServeCliCommand({
     modelName: s.cliModelName ?? plan.spec.name,
     cardFamily: plan.card.family,
@@ -4150,6 +4302,10 @@ export function buildCurrentPlanCliHint(plan: DeployPlanReport): string {
     requestedBlockSize: s.requestedBlockSize,
     userSpecifiedBlockSize: Boolean(s.userSpecifiedBlockSize),
     maxModelLen: s.maxModelLen,
+    autoMaxModelLen: s.autoMaxModelLen,
+    allowLongMaxModelLen: s.allowLongMaxModelLen,
+    effectiveMaxPosBound,
+    hcclBuffsizeMiB: s.hcclBuffsizeMiB,
     userSpecifiedMaxModelLen: true,
     specMaxPosition: plan.spec.maxPosition,
     maxNumBatchedTokens: s.maxNumBatchedTokens,
@@ -4179,6 +4335,10 @@ function buildRecommendation(params: {
   requestedBlockSize: number;
   userSpecifiedBlockSize: boolean;
   maxModelLen: number;
+  autoMaxModelLen?: "auto" | "-1" | undefined;
+  allowLongMaxModelLen?: boolean | undefined;
+  effectiveMaxPosBound?: number | undefined;
+  hcclBuffsizeMiB?: number | undefined;
   userSpecifiedMaxModelLen: boolean;
   maxNumBatchedTokens: number;
   maxNumSeqs: number;
@@ -4212,6 +4372,10 @@ function buildRecommendation(params: {
     requestedBlockSize,
     userSpecifiedBlockSize,
     maxModelLen,
+    autoMaxModelLen,
+    allowLongMaxModelLen,
+    effectiveMaxPosBound,
+    hcclBuffsizeMiB,
     userSpecifiedMaxModelLen,
     maxNumBatchedTokens,
     maxNumSeqs,
@@ -4272,6 +4436,10 @@ function buildRecommendation(params: {
         userSpecifiedBlockSize:
           kvCacheDtype === "mxfp8" && requestedBlockSize % 512 !== 0 ? false : userSpecifiedBlockSize,
         maxModelLen,
+        autoMaxModelLen,
+        allowLongMaxModelLen,
+        effectiveMaxPosBound,
+        hcclBuffsizeMiB,
         userSpecifiedMaxModelLen,
         specMaxPosition: spec.maxPosition,
         maxNumBatchedTokens,
@@ -4369,6 +4537,30 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
       ? rawDpLocal
       : undefined;
 
+  const autoMaxModelLen: "auto" | "-1" | undefined =
+    input.autoMaxModelLen === "auto" || input.autoMaxModelLen === "-1"
+      ? input.autoMaxModelLen
+      : input.maxModelLen === -1
+        ? "-1"
+        : undefined;
+  const isAutoMaxModelLen = autoMaxModelLen !== undefined;
+  const specExt = spec as ModelSpec & {
+    derivedMaxPosition?: number | undefined;
+    modelMaxLength?: number | undefined;
+  };
+  const effectiveMaxPosBound =
+    specExt.derivedMaxPosition !== undefined
+      ? Math.max(specExt.derivedMaxPosition, specExt.modelMaxLength ?? 0)
+      : !spec.hasRopeScaling
+        ? Math.max(spec.maxPosition, specExt.modelMaxLength ?? 0)
+        : undefined;
+  const autoFitUpperBound = Math.max(
+    1,
+    specExt.derivedMaxPosition !== undefined
+      ? Math.max(specExt.derivedMaxPosition, specExt.modelMaxLength ?? 0)
+      : Math.max(spec.maxPosition, specExt.modelMaxLength ?? 0),
+  );
+
   let invalidPlanInputReason: string | undefined;
   if (
     input.gpuMemoryUtilization !== undefined &&
@@ -4378,6 +4570,7 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
   ) {
     invalidPlanInputReason = `gpuMemoryUtilization=${String(input.gpuMemoryUtilization)} 非法（须满足 0 < u <= 1）`;
   } else if (
+    !isAutoMaxModelLen &&
     input.maxModelLen !== undefined &&
     (!Number.isFinite(input.maxModelLen) || input.maxModelLen <= 0)
   ) {
@@ -4400,10 +4593,11 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
       : DEFAULT_GPU_MEMORY_UTILIZATION;
   const gpuMemoryUtilization = Math.min(0.99, Math.max(0.1, rawGpuUtil));
   const cleanSpeculativeConfig = sanitizeSpeculativeConfigRecord(input.speculativeConfig);
-  const speculativeMethod =
-    typeof cleanSpeculativeConfig?.method === "string"
-      ? cleanSpeculativeConfig.method.trim().toLowerCase()
-      : undefined;
+  const rawSpeculativeMethod =
+    typeof input.speculativeConfig?.method === "string" ? input.speculativeConfig.method : undefined;
+  const speculativeMethod = cleanSpeculativeConfig
+    ? inferEffectiveSpeculativeMethod(cleanSpeculativeConfig)
+    : undefined;
   const rawSpecTokensFromCfg =
     typeof cleanSpeculativeConfig?.num_speculative_tokens === "number" &&
     Number.isFinite(cleanSpeculativeConfig.num_speculative_tokens)
@@ -4427,11 +4621,12 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
     tpSize,
     numSpecTokens,
   });
-  const rawMaxModelLen =
-    input.maxModelLen !== undefined && Number.isFinite(input.maxModelLen)
+  const rawMaxModelLen = isAutoMaxModelLen
+    ? autoFitUpperBound
+    : input.maxModelLen !== undefined && Number.isFinite(input.maxModelLen)
       ? input.maxModelLen
       : Math.min(spec.maxPosition, 32768);
-  const maxModelLen = Math.max(effectiveBlockSize, Math.round(rawMaxModelLen));
+  let maxModelLen = Math.max(effectiveBlockSize, Math.round(rawMaxModelLen));
   const rawBatched =
     input.maxNumBatchedTokens !== undefined && Number.isFinite(input.maxNumBatchedTokens)
       ? input.maxNumBatchedTokens
@@ -4460,7 +4655,7 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
 
   const decodeBatchSize = Math.max(1, Math.round(input.decodeBatchSize ?? 16));
   const prefillTokens = Math.max(1, Math.round(input.prefillTokens ?? 512));
-  const decodeContextLen = Math.max(1, Math.round(input.decodeContextLen ?? Math.min(maxModelLen, 4096)));
+  let decodeContextLen = Math.max(1, Math.round(input.decodeContextLen ?? Math.min(maxModelLen, 4096)));
 
   const engramCpuOffload = spec.engram?.enabled
     ? (input.engramCpuOffload ?? spec.engram.cpuOffload ?? true)
@@ -4488,36 +4683,40 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
   const unbudgetedHeadroomBytes = totalHbmBytes - requestedBytes;
 
   // Stage 3 & Stage 6 bottleneck contiguous PP stage evaluation (ensures weights & KV come from the same PP stage)
-  const bottleneckPp = selectBottleneckPpStage({
-    spec,
-    card,
-    version,
-    weightPrecision,
-    weightNzMode,
-    tpSize,
-    ppSize,
-    dpSize,
-    ...(dpLocalSize !== undefined ? { dpLocalSize } : {}),
-    pcpSize,
-    dcpSize,
-    epWorldSize,
-    enableEp,
-    ...(input.enableSharedExpertDp !== undefined ? { enableSharedExpertDp: input.enableSharedExpertDp } : {}),
-    engramCpuOffload,
-    engramDpSharedMemory: effectiveEngramDpSharedMemory,
-    useV2ModelRunner,
-    kvElemBytes,
-    effectiveBlockSize,
-    maxModelLen,
-    maxNumSeqs,
-    maxNumBatchedTokens,
-    numSpecTokens,
-    ...(speculativeMethod !== undefined ? { speculativeMethod } : {}),
-  });
-  const w = bottleneckPp.w;
-  const kvState = bottleneckPp.kvState;
-  const localLayersPerRank = bottleneckPp.stage.layers.length;
-  const localKvHeadsPerRank = kvState.localKvHeadsPerRank;
+  const evalBottleneckPp = (lenForPp: number) =>
+    selectBottleneckPpStage({
+      spec,
+      card,
+      version,
+      weightPrecision,
+      weightNzMode,
+      tpSize,
+      ppSize,
+      dpSize,
+      ...(dpLocalSize !== undefined ? { dpLocalSize } : {}),
+      pcpSize,
+      dcpSize,
+      epWorldSize,
+      enableEp,
+      ...(input.enableSharedExpertDp !== undefined
+        ? { enableSharedExpertDp: input.enableSharedExpertDp }
+        : {}),
+      engramCpuOffload,
+      engramDpSharedMemory: effectiveEngramDpSharedMemory,
+      useV2ModelRunner,
+      kvElemBytes,
+      effectiveBlockSize,
+      maxModelLen: lenForPp,
+      maxNumSeqs,
+      maxNumBatchedTokens,
+      numSpecTokens,
+      ...(speculativeMethod !== undefined ? { speculativeMethod } : {}),
+    });
+  let bottleneckPp = evalBottleneckPp(maxModelLen);
+  let w = bottleneckPp.w;
+  let kvState = bottleneckPp.kvState;
+  let localLayersPerRank = bottleneckPp.stage.layers.length;
+  let localKvHeadsPerRank = kvState.localKvHeadsPerRank;
 
   // Stage 4: profile_run torch peak
   const act = computeProfileRunTorchPeak({
@@ -4670,6 +4869,56 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
       sOom,
     };
   };
+
+  if (isAutoMaxModelLen) {
+    let lo = 1;
+    let hi = autoFitUpperBound;
+    let bestFitLen = 0;
+    while (lo <= hi) {
+      const mid = Math.floor((lo + hi) / 2);
+      const fitsAllStages = bottleneckPp.allStages.every((st) => {
+        if (st.w.lowBytes >= requestedBytes || st.w.pointBytes + act.pointBytes >= requestedBytes)
+          return false;
+        const rawPt = requestedBytes - (st.w.pointBytes + act.pointBytes + nonTorch.pointBytes);
+        if (rawPt <= 0) return false;
+        const poolPt = scaleKv(rawPt);
+        const bBytes =
+          st.kvState.explicitPoolBytesPerBlock ??
+          Math.round(
+            st.kvState.localMainKvBytesPerSlot * effectiveBlockSize +
+              st.kvState.perTokenIndexerKvBytes * virtualBlockTokens,
+          );
+        const bPerSeq =
+          bBytes > 0
+            ? Math.ceil(mid / virtualBlockTokens) + (st.kvState.sharedPoolExtraBlocksPerSeq ?? 0)
+            : 0;
+        const usablePt =
+          bBytes > 0
+            ? Math.max(0, Math.floor((poolPt - st.kvState.totalFixedLinearStateBytes) / bBytes) - 1)
+            : 0;
+        const unpooledMin = st.kvState.linearStatePooledInBlocks
+          ? 0
+          : Math.max(st.kvState.totalFixedLinearStateBytes, st.kvState.perSeqFixedLinearStateBytes);
+        const minSeqBytes = (bPerSeq > 0 ? (bPerSeq + 1) * bBytes : 0) + unpooledMin;
+        return poolPt >= minSeqBytes && (bPerSeq === 0 || usablePt >= bPerSeq);
+      });
+      if (fitsAllStages) {
+        bestFitLen = mid;
+        lo = mid + 1;
+      } else {
+        hi = mid - 1;
+      }
+    }
+    if (bestFitLen >= 1) {
+      maxModelLen = bestFitLen;
+      bottleneckPp = evalBottleneckPp(maxModelLen);
+      w = bottleneckPp.w;
+      kvState = bottleneckPp.kvState;
+      localLayersPerRank = bottleneckPp.stage.layers.length;
+      localKvHeadsPerRank = kvState.localKvHeadsPerRank;
+      decodeContextLen = Math.max(1, Math.round(input.decodeContextLen ?? Math.min(maxModelLen, 4096)));
+    }
+  }
 
   const allStageCaps = bottleneckPp.allStages.map((st) => ({
     stage: st.stage,
@@ -4973,6 +5222,7 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
     userSpecifiedUseV2ModelRunner,
     gpuMemoryUtilization,
     maxModelLen,
+    ...(isAutoMaxModelLen ? { isAutoMaxModelLen: true } : {}),
     maxNumBatchedTokens,
     maxNumSeqs,
     allowLongMaxModelLen,
@@ -4986,6 +5236,9 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
     hasKda,
     numSpecTokens,
     ...(cleanSpeculativeConfig ? { speculativeConfig: cleanSpeculativeConfig } : {}),
+    ...(input.speculativeConfig ? { rawSpeculativeConfig: input.speculativeConfig } : {}),
+    ...(speculativeMethod !== undefined ? { speculativeMethod } : {}),
+    ...(rawSpeculativeMethod !== undefined ? { rawSpeculativeMethod } : {}),
   });
 
   const q1Verdict: "pass" | "warn" | "blocked" =
@@ -5010,13 +5263,20 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
     kvElemBytes,
     gpuMemoryUtilization,
     maxModelLen: Math.max(16, Math.round(rawMaxModelLen)),
+    ...(isAutoMaxModelLen ? { isAutoMaxModelLen: true } : {}),
+    allowLongMaxModelLen,
+    invalidPlanInputReason,
     maxNumBatchedTokens,
     maxNumSeqs,
     numSpecTokens,
     ...(cleanSpeculativeConfig ? { speculativeConfig: cleanSpeculativeConfig } : {}),
+    ...(input.speculativeConfig ? { rawSpeculativeConfig: input.speculativeConfig } : {}),
     ...(speculativeMethod !== undefined ? { speculativeMethod } : {}),
+    ...(rawSpeculativeMethod !== undefined ? { rawSpeculativeMethod } : {}),
     engramCpuOffload,
     useV2ModelRunner: version !== "v0.30.0" ? true : useV2ModelRunner,
+    userSpecifiedUseV2ModelRunner,
+    ...(input.hcclBuffsizeMiB !== undefined ? { hcclBuffsizeMiB: input.hcclBuffsizeMiB } : {}),
     cudagraphMode,
     enforceEager,
     headroomStatus,
@@ -5066,13 +5326,20 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
       kvElemBytes,
       gpuMemoryUtilization: util,
       maxModelLen: Math.max(16, Math.round(rawMaxModelLen)),
+      ...(isAutoMaxModelLen ? { isAutoMaxModelLen: true } : {}),
+      allowLongMaxModelLen,
+      invalidPlanInputReason,
       maxNumBatchedTokens,
       maxNumSeqs,
       numSpecTokens,
       ...(cleanSpeculativeConfig ? { speculativeConfig: cleanSpeculativeConfig } : {}),
+      ...(input.speculativeConfig ? { rawSpeculativeConfig: input.speculativeConfig } : {}),
       ...(speculativeMethod !== undefined ? { speculativeMethod } : {}),
+      ...(rawSpeculativeMethod !== undefined ? { rawSpeculativeMethod } : {}),
       engramCpuOffload,
       useV2ModelRunner,
+      userSpecifiedUseV2ModelRunner,
+      ...(input.hcclBuffsizeMiB !== undefined ? { hcclBuffsizeMiB: input.hcclBuffsizeMiB } : {}),
       cudagraphMode,
       enforceEager,
       headroomStatus: headroomForUtil(util),
@@ -5167,7 +5434,9 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
       tpSize: recTp,
       numSpecTokens,
     });
-    const recMaxModelLen = Math.max(recEffBlockSize, Math.round(rawMaxModelLen));
+    const recMaxModelLen = isAutoMaxModelLen
+      ? recEffBlockSize
+      : Math.max(recEffBlockSize, Math.round(rawMaxModelLen));
     const candQ1 = collectQ1Findings({
       spec,
       card,
@@ -5189,7 +5458,13 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
       engramCpuOffload,
       engramDpSharedMemoryDerived: candEngramDerived,
       useV2ModelRunner: candUseV2,
+      userSpecifiedUseV2ModelRunner,
       gpuMemoryUtilization: candUtil,
+      ...(isAutoMaxModelLen ? { isAutoMaxModelLen: true } : { maxModelLen: recMaxModelLen }),
+      maxNumBatchedTokens,
+      maxNumSeqs,
+      allowLongMaxModelLen,
+      invalidPlanInputReason,
       cudagraphMode,
       enforceEager,
       oomStatus: "fits",
@@ -5199,6 +5474,9 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
       hasKda,
       numSpecTokens,
       ...(cleanSpeculativeConfig ? { speculativeConfig: cleanSpeculativeConfig } : {}),
+      ...(input.speculativeConfig ? { rawSpeculativeConfig: input.speculativeConfig } : {}),
+      ...(speculativeMethod !== undefined ? { speculativeMethod } : {}),
+      ...(rawSpeculativeMethod !== undefined ? { rawSpeculativeMethod } : {}),
     });
     if (candQ1.blockers.length > 0) return false;
     const recStages = selectBottleneckPpStage({
@@ -5264,6 +5542,7 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
       isMoe: moe.isMoe,
       enableEp: recEnableEp,
       worldSize: recWorld,
+      ...(input.hcclBuffsizeMiB !== undefined ? { hcclBuffsizeMiB: input.hcclBuffsizeMiB } : {}),
     });
     const recVirtTokens = recEffBlockSize * recDcp;
     return recStages.allStages.every(({ w: sw, kvState: sk }) => {
@@ -5316,7 +5595,11 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
     requestedBlockSize,
     userSpecifiedBlockSize,
     maxModelLen,
-    userSpecifiedMaxModelLen: input.maxModelLen !== undefined,
+    ...(autoMaxModelLen !== undefined ? { autoMaxModelLen } : {}),
+    allowLongMaxModelLen,
+    effectiveMaxPosBound,
+    ...(input.hcclBuffsizeMiB !== undefined ? { hcclBuffsizeMiB: input.hcclBuffsizeMiB } : {}),
+    userSpecifiedMaxModelLen: input.maxModelLen !== undefined || autoMaxModelLen !== undefined,
     maxNumBatchedTokens,
     maxNumSeqs,
     tpSize,
@@ -5527,6 +5810,11 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
       ...(cleanSpeculativeConfig ? { speculativeConfig: cleanSpeculativeConfig } : {}),
       gpuMemoryUtilization,
       maxModelLen,
+      ...(autoMaxModelLen !== undefined ? { autoMaxModelLen } : {}),
+      ...(allowLongMaxModelLen ? { allowLongMaxModelLen: true } : {}),
+      ...(input.hcclBuffsizeMiB !== undefined && input.hcclBuffsizeMiB > 0
+        ? { hcclBuffsizeMiB: Math.round(input.hcclBuffsizeMiB) }
+        : {}),
       maxNumBatchedTokens,
       maxNumSeqs,
       cudagraphMode,

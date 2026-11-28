@@ -131,6 +131,8 @@ export interface CouplingCheckInput {
   modelType?: string;
   modelDtype?: ModelDtype;
   maxModelLen?: number;
+  autoMaxModelLen?: "auto" | "-1";
+  allowLongMaxModelLen?: boolean;
   isMultimodalModel?: boolean;
   isMmPrefixLm?: boolean;
   minMmBatchedTokens?: number;
@@ -154,6 +156,8 @@ export interface CouplingCheckInput {
   enableChunkedPrefill?: boolean;
   numSpecTokens?: number;
   speculativeMethod?: string;
+  rawSpeculativeMethod?: string;
+  hasSpeculativeConfig?: boolean;
   useV2ModelRunner?: boolean;
   cudagraphCaptureSizes?: readonly number[];
   maxCudagraphCaptureSize?: number;

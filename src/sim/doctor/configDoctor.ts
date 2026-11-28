@@ -21,7 +21,7 @@ import {
   selectMoeCommMethod,
   VERIFIED_COMMITS,
 } from "../rules";
-import { type ParsedVllmServeCommand, parseVllmServeCommand } from "./cliParser";
+import { checkMrv2SpeculativeSupport, type ParsedVllmServeCommand, parseVllmServeCommand } from "./cliParser";
 
 export type DoctorMode = "minimal" | "full";
 export type DoctorScope = "single" | "prefill" | "decode" | "cross-instance";
@@ -171,6 +171,7 @@ export const DOCTOR_RULE_WIKI_LINKS: Readonly<Record<string, readonly DoctorWiki
     { pageId: "acl-graph" },
   ],
   "doc-310p-npugraph-ex-minimal": [{ pageId: "ascend-env-and-serve" }, { pageId: "hardware-devices" }],
+  "doc-mrv2-spec-method-unsupported": [{ pageId: "model-runner-v2" }, { pageId: "core-cli-params" }],
 
   // Domain 1: Parallelism & MoE
   "d1-tp-collective-pattern": [{ pageId: "tensor-parallel" }, { pageId: "collective-communication" }],
@@ -589,6 +590,7 @@ function evaluateCommonCliAndEnvFindings(
   input: CouplingCheckInput,
   scope: DoctorScope,
   mode: DoctorMode,
+  version: RuleVersion,
   resolver?: DoctorDeepLinkResolver,
 ): DoctorFinding[] {
   const findings: DoctorFinding[] = [];
@@ -789,6 +791,43 @@ function evaluateCommonCliAndEnvFindings(
     }
   }
 
+  // 8. Model Runner V2 speculative method dispatcher check (NotImplementedError in v0.30.0 vs main)
+  const effectiveUseV2 = input.useV2ModelRunner ?? version !== "v0.30.0";
+  const hasSpecActive =
+    Boolean(input.hasSpeculativeConfig) || (input.numSpecTokens !== undefined && input.numSpecTokens > 0);
+  const mrv2Unsupported = hasSpecActive
+    ? checkMrv2SpeculativeSupport({
+        version,
+        useV2ModelRunner: effectiveUseV2,
+        effectiveMethod: input.speculativeMethod,
+        rawMethod: input.rawSpeculativeMethod,
+      })
+    : null;
+  if (mrv2Unsupported) {
+    const { wikiRefs, deepLinks } = resolveWikiRefs("doc-mrv2-spec-method-unsupported", resolver);
+    const mrv2Src =
+      version === "v0.30.0"
+        ? `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/worker/v2/spec_decode/__init__.py#L25-L78`
+        : `vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/worker/v2/spec_decode/__init__.py#L29-L90`;
+    findings.push({
+      id: "doc-mrv2-spec-method-unsupported",
+      scope,
+      category: "graph-sched",
+      title: `Model Runner V2 尚未支持投机方法 '${mrv2Unsupported.methodLabel}'`,
+      judgment: "error",
+      evidenceLevel: "C",
+      sources: [mrv2Src],
+      message: `NotImplementedError: ${mrv2Unsupported.methodLabel} is not supported yet.（${version} 下开启 VLLM_USE_V2_MODEL_RUNNER=1 时 init_speculator 直接抛 NotImplementedError）。`,
+      remediation:
+        version === "v0.30.0" &&
+        (mrv2Unsupported.methodLabel === "ngram" || mrv2Unsupported.methodLabel === "ngram_gpu")
+          ? "在 v0.30.0 上关闭 MRV2（设 VLLM_USE_V2_MODEL_RUNNER=0），或升级至已合入 NgramGPUSpeculator 的 main 基线。"
+          : "改用 MRV2 已适配的 mtp / dspark / eagle / eagle3 / dflash 投机方法，或在 v0.30.0 下切回 V1 Model Runner。",
+      wikiRefs,
+      deepLinks,
+    });
+  }
+
   return findings;
 }
 
@@ -877,6 +916,7 @@ export function runSingleConfigDoctor(
     effectiveInput,
     "single",
     opts.mode,
+    version,
     opts.resolveDeepLink,
   );
 

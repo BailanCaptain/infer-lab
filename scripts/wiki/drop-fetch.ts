@@ -42,7 +42,7 @@ export function extractHtml(html: string, url: string) {
     if (isSkippedElement(n)) return "";
     if (t === "table") {
       const captions: string[] = [];
-      const rows: string[][] = [];
+      const trNodes: Node[] = [];
       const collectRows = (node: Node) => {
         if (isSkippedElement(node)) return;
         const nt = tag(node);
@@ -56,17 +56,7 @@ export function extractHtml(html: string, url: string) {
           return;
         }
         if (nt === "tr") {
-          const cells = children(node)
-            .filter((c) => (tag(c) === "th" || tag(c) === "td") && !isSkippedElement(c))
-            .map((c) =>
-              children(c)
-                .map(text)
-                .join("")
-                .replace(/\s*\n+\s*/g, " ")
-                .replace(/\|/g, "\\|")
-                .trim(),
-            );
-          if (cells.length) rows.push(cells);
+          trNodes.push(node);
           return;
         }
         for (const child of children(node)) {
@@ -74,6 +64,43 @@ export function extractHtml(html: string, url: string) {
         }
       };
       collectRows(n);
+      const grid: string[][] = [];
+      const occupied = new Set<string>();
+      const parseSpan = (raw: string | undefined, cap: number) => {
+        const parsed = Number.parseInt(raw ?? "1", 10);
+        return Number.isFinite(parsed) && parsed > 1 ? Math.min(cap, parsed) : 1;
+      };
+      let rowIdx = 0;
+      for (const tr of trNodes) {
+        const cellNodes = children(tr).filter(
+          (c) => (tag(c) === "th" || tag(c) === "td") && !isSkippedElement(c),
+        );
+        if (!cellNodes.length && ![...occupied].some((k) => k.startsWith(`${rowIdx},`))) continue;
+        if (!grid[rowIdx]) grid[rowIdx] = [];
+        let col = 0;
+        for (const c of cellNodes) {
+          while (occupied.has(`${rowIdx},${col}`)) col += 1;
+          const colSpan = parseSpan(attr(c, "colspan"), 32);
+          const rowSpan = parseSpan(attr(c, "rowspan"), 128);
+          const cellText = children(c)
+            .map(text)
+            .join("")
+            .replace(/\s*\n+\s*/g, " ")
+            .replace(/(\\*)\|/g, (_m, slashes: string) => `${slashes.repeat(2)}\\|`)
+            .trim();
+          for (let dr = 0; dr < rowSpan; dr += 1) {
+            const targetRow = rowIdx + dr;
+            if (!grid[targetRow]) grid[targetRow] = [];
+            for (let dc = 0; dc < colSpan; dc += 1) {
+              occupied.add(`${targetRow},${col + dc}`);
+              grid[targetRow]![col + dc] = dc === 0 ? cellText : "";
+            }
+          }
+          col += colSpan;
+        }
+        rowIdx += 1;
+      }
+      const rows = grid.filter((r) => Array.isArray(r) && r.length > 0);
       const captionLine = captions.join(" ").trim();
       if (!rows.length) return captionLine ? `\n${captionLine}\n` : "";
       const colCount = Math.max(...rows.map((r) => r.length));

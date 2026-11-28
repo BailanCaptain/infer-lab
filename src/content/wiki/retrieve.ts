@@ -1447,7 +1447,7 @@ function subtreeHasBlockHastNode(node: HastNode): boolean {
   return (node.children ?? []).some(subtreeHasBlockHastNode);
 }
 
-function extractRenderedHastText(text: string): string {
+export function extractRenderedHastText(text: string): string {
   const hast = renderCitationHast(text);
   const blocks: string[] = [];
   const walk = (node: HastNode) => {

@@ -2641,5 +2641,103 @@ describe("Wave 7 Precision & Topology Regressions (A.1–A.5)", () => {
       compress_ratios: v4CompressRatios,
     });
     expect(parsedV4.numLayers).toBe(43);
+
+    // 10. Round-5 P1-2: DeepSeek-V4.1-Flash DSpark numSpecTokens=5 adds separate draft SWA group (+2,049 -> 24,588 > 23,511 usable at u=0.685)
+    const dsDsparkAdmission = evaluateDeployPlan({
+      model: "deepseek-v4-1-flash",
+      cardId: "a3-die64g",
+      version: "v0.30.0",
+      weightPrecision: "w8a8_dynamic",
+      tpSize: 16,
+      dpSize: 2,
+      enableEp: true,
+      enforceEager: true,
+      gpuMemoryUtilization: 0.685,
+      maxModelLen: 262144,
+      maxNumBatchedTokens: 131072,
+      maxNumSeqs: 1,
+      numSpecTokens: 5,
+      useV2ModelRunner: true,
+      allowLongMaxModelLen: true,
+    });
+    expect(dsDsparkAdmission.fourQuestions.q2Capacity.usableBlocksPoint).toBe(23511);
+    expect(dsDsparkAdmission.fourQuestions.q2Capacity.blocksPerMaxSeq).toBe(24588);
+    expect(dsDsparkAdmission.fourQuestions.q2Capacity.oomStatus).toBe("insufficient_for_single_max_len_seq");
+
+    // 11. Round-5 P1-3: GLM-5.3-Flash startup reconciliation does NOT double-count pooled KDA state (68 req / 68 usable, 0.43 GiB -> within-interval)
+    const glmTightFit = evaluateDeployPlan({
+      model: "glm-5-3-flash",
+      cardId: "a3-die64g",
+      version: "v0.30.0",
+      weightPrecision: "w8a8_dynamic",
+      tpSize: 8,
+      dpSize: 2,
+      enableEp: true,
+      enforceEager: true,
+      gpuMemoryUtilization: 0.35756,
+      maxModelLen: 8192,
+      maxNumBatchedTokens: 512,
+      maxNumSeqs: 1,
+    });
+    expect(glmTightFit.fourQuestions.q2Capacity.blocksPerMaxSeq).toBe(68);
+    expect(glmTightFit.fourQuestions.q2Capacity.usableBlocksPoint).toBe(68);
+    const glmRec43 = reconcileStartupLog(
+      glmTightFit,
+      parseAscendStartupLog("INFO [worker.py:661] Available KV cache memory: 0.43 GiB"),
+    );
+    expect(glmRec43.byKey.availableKv.status).toBe("within-interval");
+
+    // 12. Round-5 P1-4: GLM-Next with index_kpool=3 and block_size=128 (128 % 3 !== 0) is blocked by Q1 hard blocker
+    const glmPreset = WAVE4_DEMO_PRESETS.find((p) => p.id === "glm-5-3-flash")!;
+    const glmBadKpoolPlan = evaluateDeployPlan({
+      model: {
+        ...glmPreset.config,
+        index_kpool: 3,
+        index_topk: 192,
+      },
+      cardId: "a3-die64g",
+      version: "v0.30.0",
+      weightPrecision: "w8a8_dynamic",
+      tpSize: 8,
+      dpSize: 2,
+      enableEp: true,
+      enforceEager: true,
+      gpuMemoryUtilization: 0.9,
+      maxModelLen: 8192,
+      maxNumBatchedTokens: 512,
+      maxNumSeqs: 1,
+    });
+    expect(glmBadKpoolPlan.fourQuestions.q1Fit.verdict).toBe("blocked");
+    expect(
+      glmBadKpoolPlan.fourQuestions.q1Fit.blockers.some(
+        (b) => b.id === "calc-glm-kpool-block-size-indivisible",
+      ),
+    ).toBe(true);
+    expect(glmBadKpoolPlan.fourQuestions.q2Capacity.feasible).toBe(false);
+
+    // 13. Round-5 P2-1: DeepSeek P1-1 at u=0.7 reconciles group-aware 295,617 tokens as within-interval (not 3,253,248 below-interval)
+    const dsU07 = evaluateDeployPlan({
+      model: "deepseek-v4-1-flash",
+      cardId: "a3-die64g",
+      version: "v0.30.0",
+      weightPrecision: "w8a8_dynamic",
+      tpSize: 16,
+      dpSize: 2,
+      enableEp: true,
+      enforceEager: true,
+      gpuMemoryUtilization: 0.7,
+      maxModelLen: 262144,
+      maxNumBatchedTokens: 131072,
+      maxNumSeqs: 1,
+      useV2ModelRunner: true,
+      allowLongMaxModelLen: true,
+    });
+    const dsRec295k = reconcileStartupLog(
+      dsU07,
+      parseAscendStartupLog(
+        "INFO [kv_cache_utils.py:2396] NPU KV cache size: 295,617 tokens, Maximum concurrency for 262,144 tokens per request: 1.13x",
+      ),
+    );
+    expect(dsRec295k.byKey.kvTokens.status).toBe("within-interval");
   });
 });

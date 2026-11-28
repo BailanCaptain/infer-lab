@@ -415,6 +415,7 @@ export interface PpStageCapacitySlice {
   kvPoolHighBytes: number;
   fixedLinearStateBytes: number;
   kvBytesPerBlock: number;
+  blocksPerMaxSeq?: number;
 }
 
 export interface FourQuestionsReport {
@@ -440,6 +441,7 @@ export interface FourQuestionsReport {
     perTokenPagedKvBytes: number;
     perSeqFixedLinearStateBytes: number;
     totalFixedLinearStateBytes: number;
+    linearStatePooledInBlocks?: boolean;
     kvBytesPerBlock: number;
     effectiveBlockSize: number;
     rawBlocksRange: readonly [number, number];
@@ -1185,6 +1187,9 @@ function computePerRankKvAndState(params: {
     latentBytesPerTokenPerLayer = mlaStateBytes;
     indexerBytesPerTokenPerLayer = idxStateBytes;
 
+    const isLastPpStage = ppSize <= 1 || rankLayers.some((l) => l.index === spec.numLayers - 1);
+    const draftSwaSlotCount =
+      Math.round(numSpecTokens) > 0 && isLastPpStage ? Math.max(1, spec.numMtpLayers || 3) : 0;
     let cedPoolBlockBytes = 0;
     let cedUnpaddedMainBytes = 0;
     let cedUnpaddedIdxBytes = 0;
@@ -1195,7 +1200,7 @@ function computePerRankKvAndState(params: {
         const kvBytes = Math.floor(blockSize / ratio) * mlaStateBytes;
         const idxBytes = Math.floor(virtualBlockTokens / ratio) * idxStateBytes;
         const foldedBytes = usesA5 && srcA.isCandidateSource ? foldedCandidateBytes : 0;
-        const hasSwaAlias = cedLayers.length > slotIdx;
+        const hasSwaAlias = cedLayers.length > slotIdx || slotIdx < draftSwaSlotCount;
         const aliasMax = Math.max(hasSwaAlias ? swaPageBytes : 0, ratio === 2 ? stateRingBytes : 0);
         cedUnpaddedMainBytes += kvBytes;
         cedUnpaddedIdxBytes += idxBytes;
@@ -1215,8 +1220,11 @@ function computePerRankKvAndState(params: {
     const swaBlocksPerGroup = Math.ceil(swaTokens / blockSize) + 1;
     const swaSlotDiv = sourceLayers.length > 0 ? sourceLayers.length : Math.min(4, cedLayers.length);
     const swaGroupCount = Math.ceil(cedLayers.length / Math.max(1, swaSlotDiv));
+    // vllm_ascend/models/deepseek_v41/cache_config.py#L220-L227: DSpark/MTP draft SWA layers form a separate group
+    const draftSwaGroupCount = draftSwaSlotCount > 0 ? 1 : 0;
     const hasRatio2Compressor = sourceLayers.some((l) => (l.attention.kvCompressRatio ?? 1) === 2);
-    sharedPoolExtraBlocksPerSeq = (hasRatio2Compressor ? 1 : 0) + swaGroupCount * swaBlocksPerGroup;
+    sharedPoolExtraBlocksPerSeq =
+      (hasRatio2Compressor ? 1 : 0) + (swaGroupCount + draftSwaGroupCount) * swaBlocksPerGroup;
 
     const basePoolBytes = Math.round(localMainKvSlot * blockSize + perTokenIndexerKv * virtualBlockTokens);
     explicitPoolBytesPerBlock = basePoolBytes + cedPoolBlockBytes;
@@ -2977,6 +2985,94 @@ function collectQ1Findings(params: {
       sources: ["wiki:tensor-parallel"],
     });
   }
+  const kpoolAttn = spec.layers.find((l) => l.attention.indexKpool !== undefined)?.attention;
+  const isGlmNextModel = (spec.modelType ?? "").toLowerCase().startsWith("glm5_next");
+  if (isGlmNextModel && (kpoolAttn?.indexKpool === undefined || kpoolAttn.indexKpool <= 1)) {
+    blockers.push({
+      id: "calc-glm-kpool-invalid-ratio",
+      severity: "error",
+      title: "GLM-Next 索引压缩比 index_kpool 必须大于 1",
+      message: `当前 index_kpool=${kpoolAttn?.indexKpool ?? "未设置"}，GLM-Next 索引缓存初始化要求 compress_ratio > 1，否则直接抛 ValueError。`,
+      remediation: "将 index_kpool 设为大于 1 且能整除 block_size 与 index_topk 的整数（如 4）。",
+      sources: [
+        `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/models/glm5next/kv_cache.py#L86-L91`,
+      ],
+    });
+  } else if (kpoolAttn?.indexKpool !== undefined && kpoolAttn.indexKpool > 1) {
+    const kpool = kpoolAttn.indexKpool;
+    if (effectiveBlockSize % kpool !== 0) {
+      blockers.push({
+        id: "calc-glm-kpool-block-size-indivisible",
+        severity: "error",
+        title: "block_size 不能被 index_kpool 整除触发 GLM-Next ValueError",
+        message: `当前 block_size=${effectiveBlockSize} 无法被 index_kpool=${kpool} 整除，vllm_ascend/models/glm5next/kv_cache.py 启动即抛出 ValueError。`,
+        remediation: `调整 index_kpool（如 2 / 4 / 8）或 block_size，使 block_size 能被 index_kpool 整除。`,
+        sources: [
+          `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/models/glm5next/kv_cache.py#L86-L91`,
+        ],
+      });
+    }
+    if (kpoolAttn.sparseTopK !== undefined && kpoolAttn.sparseTopK % kpool !== 0) {
+      blockers.push({
+        id: "calc-glm-kpool-topk-indivisible",
+        severity: "error",
+        title: "index_topk 不能被 index_kpool 整除触发稀疏索引器 ValueError",
+        message: `当前 index_topk=${kpoolAttn.sparseTopK} 无法被 index_kpool=${kpool} 整除，sparse_attn_indexer_kpool 初始化直接报错。`,
+        remediation: `调整 index_topk 使其为 index_kpool=${kpool} 的正整数倍。`,
+        sources: [
+          `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/models/glm5next/sparse_attn_indexer_kpool.py#L88-L90`,
+        ],
+      });
+    }
+  }
+  const cedSourceLayers = spec.layers.filter((l) => l.attention.isKvSource === true);
+  if (cedSourceLayers.length > 0) {
+    const badRatioLayer = cedSourceLayers.find(
+      (l) => effectiveBlockSize % Math.max(1, l.attention.kvCompressRatio ?? 1) !== 0,
+    );
+    if (badRatioLayer) {
+      const badR = Math.max(1, badRatioLayer.attention.kvCompressRatio ?? 1);
+      blockers.push({
+        id: "calc-ced-block-size-indivisible",
+        severity: "error",
+        title: "block_size 不能被 CED kvCompressRatio 整除",
+        message: `当前 block_size=${effectiveBlockSize} 无法被层 #${badRatioLayer.index} 的 compress_ratio=${badR} 整除，CED storage_block_size 对齐失败。`,
+        remediation: `将 block_size 设为 ${badR}（A5 需同时为 8）的整数倍（如 128）。`,
+        sources: [
+          `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/models/deepseek_v41/cache_config.py#L65-L116`,
+        ],
+      });
+    }
+    if (card.family === "A5") {
+      if (effectiveBlockSize % 8 !== 0) {
+        blockers.push({
+          id: "calc-ced-a5-folded-block-size",
+          severity: "error",
+          title: "Ascend 950 (A5) CED 折叠索引页要求 block_size 为 8 的倍数",
+          message: `当前 block_size=${effectiveBlockSize} 不是 8 的倍数，make_folded_index_cache_spec 会抛 ValueError: A5 folded index page must contain full 8-token groups。`,
+          remediation: "将 block_size 设为 8 的整数倍（推荐 128）。",
+          sources: [
+            `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/models/deepseek_v41/cache_config.py#L106-L116`,
+          ],
+        });
+      }
+      const sampleCed = cedSourceLayers[0]!.attention;
+      const cedHeadDim = sampleCed.kvHeadDim ?? sampleCed.kvLoraRank ?? 512;
+      const cedIdxDim = sampleCed.indexHeadDim ?? 128;
+      if (cedHeadDim !== 512 || cedIdxDim !== 128) {
+        blockers.push({
+          id: "calc-ced-a5-packed-head-dim",
+          severity: "error",
+          title: "Ascend 950 (A5) CED 打包缓存仅支持固定维度 (512 / 128)",
+          message: `当前 CED 主 KV 维度=${cedHeadDim}、索引维度=${cedIdxDim}；A5 硬件打包缓存要求 MLA_HEAD_DIM=512 且 INDEX_HEAD_DIM=128，否则抛 ValueError。`,
+          remediation: "在 A5 上保持标准 512/128 维度，或切换到 A2/A3 通用缓存布局。",
+          sources: [
+            `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/models/deepseek_v41/cache_config.py#L64-L90`,
+          ],
+        });
+      }
+    }
+  }
 
   // 1. 310P BF16 blocker & main MRV1-removed blocker
   if (version !== "v0.30.0" && userSpecifiedUseV2ModelRunner && !useV2ModelRunner) {
@@ -4229,6 +4325,7 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
     kvPoolHighBytes: entry.cap.sKvPoolHigh,
     fixedLinearStateBytes: entry.kvState.totalFixedLinearStateBytes,
     kvBytesPerBlock: entry.cap.sKvBytesPerBlock,
+    blocksPerMaxSeq: entry.cap.sBlocksPerMaxSeq,
   }));
   const primaryCap =
     allStageCaps.find((entry) => entry.stage.stageIndex === bottleneckPp.stage.stageIndex)?.cap ??
@@ -4972,6 +5069,7 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
       perTokenPagedKvBytes: kvBytesPerTokenPerRank,
       perSeqFixedLinearStateBytes,
       totalFixedLinearStateBytes,
+      ...(kvState.linearStatePooledInBlocks ? { linearStatePooledInBlocks: true } : {}),
       kvBytesPerBlock,
       effectiveBlockSize,
       rawBlocksRange: [rawBlocksLow, rawBlocksHigh],

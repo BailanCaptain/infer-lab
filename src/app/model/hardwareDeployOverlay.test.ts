@@ -1154,5 +1154,21 @@ describe("WS2: 新增预设模型键、单卡权重/KV切分透视与单命令�
     );
     expect(tsBadEngram.kvSummary).not.toContain("CED 4 源");
     expect(jsBadEngram.kvText).toBe(tsBadEngram.kvSummary);
+
+    // Round-5 P2-3: Top-level engram_vocab_size=100000 shadows engram_config={vocab_size:0} identically in TS and viewer.js (40 layers)
+    const shadowedEngramJson = JSON.stringify({
+      ...JSON.parse(customCed64Json),
+      use_engram: true,
+      engram_vocab_size: 100000,
+      engram_config: { vocab_size: 0 },
+    });
+    const tsShadowEngram = computeRankShardSummary(customMlaPayload, 0, shadowedEngramJson);
+    const viewerShadowEngram = makeViewerEnv(shadowedEngramJson);
+    const jsShadowEngram = viewerShadowEngram.computeDeployRankShard(
+      viewerShadowEngram.parseDeployParam(encodeHardwareDeployOverlay(customMlaPayload))!,
+      0,
+    );
+    expect(tsShadowEngram.ppSummary).toContain("共 40/40 层");
+    expect(jsShadowEngram.ppText).toBe(tsShadowEngram.ppSummary);
   });
 });

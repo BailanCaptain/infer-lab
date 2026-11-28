@@ -166,4 +166,25 @@ describe("review HTTP API", () => {
     expect((await fetch(`${f.url}/approve`)).status).toBe(405);
     expect(wikiContents(f.root)).toEqual(before);
   });
+
+  it("ignores path-traversal or raw-snapshot wiki-diagram references in GET /api/wiki/reviews/:id", async () => {
+    const f = await setup();
+    f.write("wiki/secret.svg", '<svg xmlns="http://www.w3.org/2000/svg"><text>secret</text></svg>');
+    const before = wikiContents(f.root);
+    const after = new Map(before);
+    after.set(
+      "wiki/sources/b.md",
+      `${before.get("wiki/sources/a.md")!.replace("id: a", "id: b").replace("title: A", "title: B")}\n\n\`\`\`wiki-diagram\nfile: ../secret\n\`\`\`\n`,
+    );
+    const rev = await createReview(f.root, before, after, {
+      promoted: ["b"],
+      merged: [],
+      rejected: [],
+      contradictions: [],
+    });
+    const detail = await fetch(`${f.base}/api/wiki/reviews/${rev.id}`);
+    expect(detail.status).toBe(200);
+    const body = (await detail.json()) as { diagrams?: Record<string, string> };
+    expect(body.diagrams ?? {}).toEqual({});
+  });
 });

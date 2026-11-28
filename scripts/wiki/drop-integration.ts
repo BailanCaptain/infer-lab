@@ -4924,45 +4924,53 @@ ${diagramOutputClause}`;
     }
   for (const [key, edge] of session.inferred)
     tasks.set(`semantic:${key}`, { id: `semantic:${key}`, kind: "relation", pages: [edge.a, edge.b].sort() });
-  for (const task of tasks.values()) {
-    const pageRanges: DropRange[][] = [];
-    for (const pid of task.pages) {
-      if (!candidates.has(pid)) await session.ensurePage(pid);
-      pageRanges.push(session.context.chunks(candidates.get(pid) ?? session.pageMaterials.get(pid)!, 12000));
-    }
-    const combinations: DropRange[][] = pageRanges.reduce<DropRange[][]>(
-      (sets, ranges) => sets.flatMap((set) => ranges.map((range) => [...set, range])),
-      [[]],
-    );
-    for (const ranges of combinations) {
-      const assetRanges = task.asset ? resolveStagedDiagramMaterials(task.asset) : [];
-      const supporting = notes.filter((note) =>
-        plans.some(
-          (plan) =>
-            task.pages.includes(plan.path.split("/").at(-1)!.slice(0, -3)) &&
-            plan.evidence.some((ref) => parseRawRef(ref)?.path === parseRawRef(note.ref)?.path),
-        ),
-      );
-      for (const note of supporting.length ? supporting : [undefined])
-        await check(
-          {
-            ...task,
-            id: `${task.id}:${ranges.map((r) => r.start).join(":")}:${note ? `${note.range.hash}:${note.range.start}` : "existing"}`,
-          },
-          [...ranges, ...assetRanges, ...(note ? note.support : [])],
-          {
-            purpose:
-              "比较版本、条件、单位、方向及引用分工。依赖关系两端或共享资产的每个使用方都必须实际核对。还需要原始依据则 request 补读。",
-          },
+  const executedTaskIds = new Set<string>();
+  const drainTasks = async () => {
+    for (const task of tasks.values()) {
+      if (executedTaskIds.has(task.id)) continue;
+      executedTaskIds.add(task.id);
+      const pageRanges: DropRange[][] = [];
+      for (const pid of task.pages) {
+        if (!candidates.has(pid)) await session.ensurePage(pid);
+        pageRanges.push(
+          session.context.chunks(candidates.get(pid) ?? session.pageMaterials.get(pid)!, 12000),
         );
+      }
+      const combinations: DropRange[][] = pageRanges.reduce<DropRange[][]>(
+        (sets, ranges) => sets.flatMap((set) => ranges.map((range) => [...set, range])),
+        [[]],
+      );
+      for (const ranges of combinations) {
+        const assetRanges = task.asset ? resolveStagedDiagramMaterials(task.asset) : [];
+        const supporting = notes.filter((note) =>
+          plans.some(
+            (plan) =>
+              task.pages.includes(plan.path.split("/").at(-1)!.slice(0, -3)) &&
+              plan.evidence.some((ref) => parseRawRef(ref)?.path === parseRawRef(note.ref)?.path),
+          ),
+        );
+        for (const note of supporting.length ? supporting : [undefined])
+          await check(
+            {
+              ...task,
+              id: `${task.id}:${ranges.map((r) => r.start).join(":")}:${note ? `${note.range.hash}:${note.range.start}` : "existing"}`,
+            },
+            [...ranges, ...assetRanges, ...(note ? note.support : [])],
+            {
+              purpose:
+                "比较版本、条件、单位、方向及引用分工。依赖关系两端或共享资产的每个使用方都必须实际核对。还需要原始依据则 request 补读。",
+            },
+          );
+      }
+      for (const [key, edge] of session.inferred)
+        tasks.set(`semantic:${key}`, {
+          id: `semantic:${key}`,
+          kind: "relation",
+          pages: [edge.a, edge.b].sort(),
+        });
     }
-    for (const [key, edge] of session.inferred)
-      tasks.set(`semantic:${key}`, {
-        id: `semantic:${key}`,
-        kind: "relation",
-        pages: [edge.a, edge.b].sort(),
-      });
-  }
+  };
+  await drainTasks();
   if (session.protocol === 4) {
     const coveredPairKeys = new Set(
       [...tasks.values()]
@@ -5000,6 +5008,16 @@ ${diagramOutputClause}`;
         }
       }
     }
+    for (const [key, edge] of session.inferred) {
+      if (!tasks.has(`semantic:${key}`)) {
+        tasks.set(`semantic:${key}`, {
+          id: `semantic:${key}`,
+          kind: "relation",
+          pages: [edge.a, edge.b].sort(),
+        });
+      }
+    }
+    await drainTasks();
   }
   checked.report = `逐页、跨页与共享资产检查 ${session.checks.length} 项；全部绑定当前候选和实际输入。`;
   if (runBuild(stage).problems) throw new Error("整合 build 未通过");

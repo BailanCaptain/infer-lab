@@ -685,6 +685,24 @@ describe("Panel B — Perfetto-lite Schematic Relative-Timeline Sandbox", () => 
       twoSequentialMidnightsDated.firstFaultVerdict.cascadeCausalState,
     );
 
+    // R5 signoff: Single-rank chronological OOM lines at 00:05:00 and 23:55:00 on the same day select line 1
+    const singleRankSameDay = analyzeTroubleshootInput(
+      [
+        "00:05:00 [Rank 3] RuntimeError: NPU out of memory during prefill",
+        "23:55:00 [Rank 3] RuntimeError: NPU out of memory during decode",
+      ].join("\n"),
+    );
+    const singleRankSameDayDated = analyzeTroubleshootInput(
+      [
+        "2026-04-12 00:05:00 [Rank 3] RuntimeError: NPU out of memory during prefill",
+        "2026-04-12 23:55:00 [Rank 3] RuntimeError: NPU out of memory during decode",
+      ].join("\n"),
+    );
+    expect(singleRankSameDay.firstFaultVerdict.primaryEvidenceLines[0]?.lineNumber).toBe(1);
+    expect(singleRankSameDay.firstFaultVerdict.primaryEvidenceLines[0]?.lineNumber).toBe(
+      singleRankSameDayDated.firstFaultVerdict.primaryEvidenceLines[0]?.lineNumber,
+    );
+
     const smallInterRankSkew = analyzeTroubleshootInput(
       [
         "12:00:05 [Rank 1] ERROR EI0006 Notify wait execute timeout during AllReduce",

@@ -321,7 +321,7 @@ export function matchQuickSearchActionItems(rawQuery: string): QuickSearchItem[]
     const isNaturalQuestionSuffix =
       !isShortTpFlag &&
       !hasBoundSep &&
-      /^(?:[?？]+|(?:是|怎么|如何|什么|为什么|作用|含义|意思|默认(?!\d)))/.test(rawToken);
+      /^(?:[?？]+$|(?:是|怎么|如何|什么|为什么|作用|含义|意思|默认(?!\d)))/.test(rawToken);
     const hasExplicitVal = hasBoundSep || (rawToken.length > 0 && !isNaturalQuestionSuffix);
     const parsedTp =
       hasExplicitVal && /^\d+$/.test(rawExplicitVal) ? Number.parseInt(rawExplicitVal, 10) : undefined;

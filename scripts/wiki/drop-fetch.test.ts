@@ -40,6 +40,19 @@ it("collapses multi-paragraph HTML table cells into contiguous GFM rows with hea
   expect(captioned.text).toContain("A3 only");
   expect(captioned.text).toContain("| Limit |\n| --- |\n| 8 |");
   expect(captioned.text).not.toContain("999");
+
+  // Round-5 P2-6: Literal A\|B keeps odd backslash count (A\\\|B) so GFM stays 2 columns, and rowspan="2" preserves column alignment
+  const spanAndSlash = extractHtml(
+    "<html><main><p>" +
+      "这是一段超过八十个字符的说明正文，用于验证包含反斜杠加竖线的单元格在生成表格后不会裂成三列，同时跨行合并单元格不会将下一行数据整体左移。" +
+      "</p><table><tr><th>Card</th><th>Pattern</th><th>Limit</th></tr>" +
+      '<tr><td rowspan="2">A3</td><td>A\\|B</td><td>8</td></tr>' +
+      "<tr><td>W8A8</td><td>16</td></tr></table></main></html>",
+    "https://docs.vllm.ai/projects/ascend/en/latest/matrix.html",
+  );
+  expect(spanAndSlash.text).toContain("| Card | Pattern | Limit |");
+  expect(spanAndSlash.text).toContain("| A3 | A\\\\\\|B | 8 |");
+  expect(spanAndSlash.text).toContain("| A3 | W8A8 | 16 |");
 });
 it("rejects local/private and alternative IP encodings before any request", async () => {
   for (const address of [

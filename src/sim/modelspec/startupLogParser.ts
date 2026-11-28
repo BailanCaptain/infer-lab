@@ -1343,7 +1343,9 @@ export function reconcileStartupLog(
   const kvLow = adjKvLowBytes / GIB;
   const kvPoint = adjKvPointBytes / GIB;
   const kvHigh = adjKvHighBytes / GIB;
-  const fixedLinearStateBytes = Math.max(q2.totalFixedLinearStateBytes, q2.perSeqFixedLinearStateBytes);
+  const fixedLinearStateBytes = q2.linearStatePooledInBlocks
+    ? 0
+    : Math.max(q2.totalFixedLinearStateBytes, q2.perSeqFixedLinearStateBytes);
   const pagedMinSingleSeqBytes = q2.blocksPerMaxSeq > 0 ? (q2.blocksPerMaxSeq + 1) * q2.kvBytesPerBlock : 0;
   const minOneSeqBytes = pagedMinSingleSeqBytes + fixedLinearStateBytes;
   const minOneSeqGiB = minOneSeqBytes / GIB;
@@ -1428,22 +1430,23 @@ export function reconcileStartupLog(
     };
   }
 
-  // 4. KV cache token slots — aligned with upstream vllm@ced6857a:kv_cache_utils.py#L2373-L2383
-  // get_kv_cache_capacity: floor((usableBlocks / ceil(maxModelLen / virtualBlockTokens)) * maxModelLen)
+  // 4. KV cache token slots — aligned with upstream vllm@ced6857a:kv_cache_utils.py#L1067-L1100 & #L2373-L2383
+  // get_kv_cache_capacity: floor((usableBlocks / blocksPerMaxSeq) * maxModelLen), where blocksPerMaxSeq sums all shared-pool groups
   const virtualBlockTokens = q2.effectiveBlockSize * Math.max(1, plan.inputSummary.dcpSize);
   const pagedBlocksPerMaxSeq =
     virtualBlockTokens > 0 ? Math.ceil(plan.inputSummary.maxModelLen / virtualBlockTokens) : 0;
-  const toEffectiveKvTokens = (rawSlots: number): number => {
-    if (rawSlots <= 0 || virtualBlockTokens <= 0 || pagedBlocksPerMaxSeq <= 0) return 0;
+  const groupBlocksPerMaxSeq = q2.blocksPerMaxSeq > 0 ? q2.blocksPerMaxSeq : pagedBlocksPerMaxSeq;
+  const toEffectiveKvTokens = (rawSlots: number, stageBlocksPerReq = groupBlocksPerMaxSeq): number => {
+    if (rawSlots <= 0 || virtualBlockTokens <= 0 || stageBlocksPerReq <= 0) return 0;
     const usablePagedBlocks = rawSlots / virtualBlockTokens;
-    return Math.floor((usablePagedBlocks / pagedBlocksPerMaxSeq) * plan.inputSummary.maxModelLen);
+    return Math.floor((usablePagedBlocks / stageBlocksPerReq) * plan.inputSummary.maxModelLen);
   };
   const pagedStageSlices = (q2.ppStageSlices ?? []).filter((s) => s.kvBytesPerBlock > 0);
-  const computeShiftedPagedStageRawSlots = (mode: "low" | "point" | "high"): number | null => {
+  const computeShiftedPagedStageEffectiveTokens = (mode: "low" | "point" | "high"): number | null => {
     if (pagedStageSlices.length === 0) return null;
     const s4 = plan.stages[3];
     const s5 = plan.stages[4];
-    const perStageUsable = pagedStageSlices.map((s) => {
+    const perStageTokens = pagedStageSlices.map((s) => {
       let sKvPool: number;
       if (mode === "low") {
         sKvPool = scaleKvBytes(targetRequestedBytes - (s.wHighBytes + s4.highBytes + s5.highBytes));
@@ -1457,48 +1460,48 @@ export function reconcileStartupLog(
       }
       const sPaged = Math.max(0, sKvPool - s.fixedLinearStateBytes);
       const sRawBlocks = Math.floor(sPaged / s.kvBytesPerBlock);
-      return Math.max(0, sRawBlocks - 1);
+      const sUsable = Math.max(0, sRawBlocks - 1);
+      const sReqBlocks =
+        s.blocksPerMaxSeq !== undefined && s.blocksPerMaxSeq > 0 ? s.blocksPerMaxSeq : groupBlocksPerMaxSeq;
+      return toEffectiveKvTokens(sUsable * virtualBlockTokens, sReqBlocks);
     });
-    return Math.min(...perStageUsable) * virtualBlockTokens;
+    return Math.min(...perStageTokens);
   };
-  const toRawSlotsFromKvBytes = (
+  const toEffectiveTokensFromKvBytes = (
     mode: "low" | "point" | "high",
     kvBytes: number,
     origKvBytes: number,
     origRawSlots: number,
   ): number => {
-    const exactStageSlots = computeShiftedPagedStageRawSlots(mode);
-    if (exactStageSlots !== null) return exactStageSlots;
+    const exactStageTokens = computeShiftedPagedStageEffectiveTokens(mode);
+    if (exactStageTokens !== null) return exactStageTokens;
     const pagedPoolBytes = Math.max(0, kvBytes - q2.totalFixedLinearStateBytes);
     if (q2.kvBytesPerBlock > 0) {
       const rawBlocks = Math.floor(pagedPoolBytes / q2.kvBytesPerBlock);
       const usableBlocks = Math.max(0, rawBlocks - 1);
-      return usableBlocks * virtualBlockTokens;
+      return toEffectiveKvTokens(usableBlocks * virtualBlockTokens);
     }
     const origPagedBytes = Math.max(0, origKvBytes - q2.totalFixedLinearStateBytes);
     if (origPagedBytes <= 0 || origRawSlots <= 0) return 0;
-    if (Math.abs(pagedPoolBytes - origPagedBytes) <= 1024 * 1024) return origRawSlots;
-    return Math.floor((origRawSlots * pagedPoolBytes) / origPagedBytes);
+    const scaledSlots =
+      Math.abs(pagedPoolBytes - origPagedBytes) <= 1024 * 1024
+        ? origRawSlots
+        : Math.floor((origRawSlots * pagedPoolBytes) / origPagedBytes);
+    return toEffectiveKvTokens(scaledSlots);
   };
   const hasMeasuredBudget = parsed.requestedMemoryGiB !== null;
-  const tokLow = toEffectiveKvTokens(
-    hasMeasuredBudget
-      ? toRawSlotsFromKvBytes("low", adjKvLowBytes, q2.kvPoolLowBytes, q2.totalKvTokenSlotsRange[0])
-      : q2.totalKvTokenSlotsRange[0],
-  );
-  const tokPoint = toEffectiveKvTokens(
-    hasMeasuredBudget
-      ? toRawSlotsFromKvBytes("point", adjKvPointBytes, q2.kvPoolPointBytes, q2.totalKvTokenSlotsPoint)
-      : q2.totalKvTokenSlotsPoint,
-  );
-  const tokHigh = toEffectiveKvTokens(
-    hasMeasuredBudget
-      ? toRawSlotsFromKvBytes("high", adjKvHighBytes, q2.kvPoolHighBytes, q2.totalKvTokenSlotsRange[1])
-      : q2.totalKvTokenSlotsRange[1],
-  );
+  const tokLow = hasMeasuredBudget
+    ? toEffectiveTokensFromKvBytes("low", adjKvLowBytes, q2.kvPoolLowBytes, q2.totalKvTokenSlotsRange[0])
+    : toEffectiveKvTokens(q2.totalKvTokenSlotsRange[0]);
+  const tokPoint = hasMeasuredBudget
+    ? toEffectiveTokensFromKvBytes("point", adjKvPointBytes, q2.kvPoolPointBytes, q2.totalKvTokenSlotsPoint)
+    : toEffectiveKvTokens(q2.totalKvTokenSlotsPoint);
+  const tokHigh = hasMeasuredBudget
+    ? toEffectiveTokensFromKvBytes("high", adjKvHighBytes, q2.kvPoolHighBytes, q2.totalKvTokenSlotsRange[1])
+    : toEffectiveKvTokens(q2.totalKvTokenSlotsRange[1]);
   const packingRatio =
-    pagedBlocksPerMaxSeq > 0 && virtualBlockTokens > 0
-      ? plan.inputSummary.maxModelLen / (pagedBlocksPerMaxSeq * virtualBlockTokens)
+    groupBlocksPerMaxSeq > 0 && virtualBlockTokens > 0
+      ? plan.inputSummary.maxModelLen / (groupBlocksPerMaxSeq * virtualBlockTokens)
       : 1;
   const expectedKvBytesPerEffectiveToken =
     packingRatio > 0 ? q2.kvBytesPerTokenPerRank / packingRatio : q2.kvBytesPerTokenPerRank;

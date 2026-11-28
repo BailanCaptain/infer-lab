@@ -540,10 +540,10 @@ function resolveCustomSpecOverride(baseSpec){
    }else if(rawEngramLayers!==undefined&&rawEngramLayers!==null){
     optInt({engram_layers:rawEngramLayers},'engram_layers',1,L,1);
    }
-   optInt(cfg,'engram_vocab_size',1,100000000,null);
-   optInt(ec,'vocab_size',1,100000000,null);
-   optInt(cfg,'engram_hidden_size',1,65536,null);
-   optInt(ec,'hidden_size',1,65536,null);
+   if(cfg.engram_vocab_size!==undefined&&cfg.engram_vocab_size!==null)optInt(cfg,'engram_vocab_size',1,100000000,null);
+   else optInt(ec,'vocab_size',1,100000000,null);
+   if(cfg.engram_hidden_size!==undefined&&cfg.engram_hidden_size!==null)optInt(cfg,'engram_hidden_size',1,65536,null);
+   else optInt(ec,'hidden_size',1,65536,null);
   }
   const tie=(cfg.tie_word_embeddings!=null?optBool(cfg,'tie_word_embeddings',false):optBool(root,'tie_word_embeddings',false))?1:0;
   return {...baseSpec,L,nH,nKv,moe,fDense,moeMask,linearMask,nExp,topK,nShared,mla,kvLora,qkRope,kvSrc,kvDim,csa2,kda,engram,tie,tpl:0};

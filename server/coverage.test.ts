@@ -17,6 +17,8 @@ it("records structured uncertainty independently of wording and recognizes ordin
 it("does not infer coverage from low scores, a normal answer or code examples", () => {
   expect(coverageSignals("默认值为 1，见 [A](sources/a.md)。", [])).toEqual([]);
   expect(coverageSignals("示例 `知识库里还没有`", [])).toEqual([]);
+  // Round-5 P2-2: Unreferenced footnote containing legacyUncertainty text must not emit agent-uncovered
+  expect(coverageSignals("默认值为 1，见 [A](sources/a.md)。\n\n[^unused]: 现有材料不足", [])).toEqual([]);
 });
 it("records model-declared absence and web attempts with distinct, conservative reasons", () => {
   const signals = coverageSignals("知识库里还没有这一条。", [

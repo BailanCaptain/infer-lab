@@ -1,8 +1,7 @@
-import { existsSync, readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
 import { z } from "zod";
-import { DIAGRAM_DIR, diagramRefs } from "../scripts/wiki/diagrams";
+import { DIAGRAM_DIR, diagramRefs, loadDiagrams } from "../scripts/wiki/diagrams";
 import { parsePage } from "../scripts/wiki/pages";
 import {
   approveReview,
@@ -12,6 +11,8 @@ import {
   rejectReview,
   reviewDiff,
 } from "../scripts/wiki/review";
+import { optionalText } from "../scripts/wiki/review-files";
+import { ID_RE } from "../src/content/wiki/schema";
 import { buildToc } from "../src/content/wiki/toc";
 
 const revision = z.string().regex(/^[a-f0-9]{64}$/);
@@ -90,15 +91,17 @@ export async function handleReview(
               .replace(/\.svg$/, ""),
           ),
       );
+      const registeredDiagrams = loadDiagrams(join(root, "wiki")).diagrams;
       const diagrams: Record<string, string> = {};
       for (const w of review.payload.writes) {
-        if (!w.path.endsWith(".md")) continue;
+        if (!/^wiki\/(concepts|sources|params)\/[a-z0-9][a-z0-9-]*\.md$/.test(w.path)) continue;
         for (const text of [w.before, w.after]) {
           if (!text) continue;
           for (const ref of diagramRefs(text)) {
+            if (!ID_RE.test(ref) || !registeredDiagrams.has(ref)) continue;
             if (stagedSvgIds.has(ref) || ref in diagrams) continue;
-            const svgPath = join(root, "wiki", DIAGRAM_DIR, `${ref}.svg`);
-            if (existsSync(svgPath)) diagrams[ref] = readFileSync(svgPath, "utf8");
+            const svg = optionalText(root, `wiki/${DIAGRAM_DIR}/${ref}.svg`);
+            if (svg) diagrams[ref] = svg;
           }
         }
       }

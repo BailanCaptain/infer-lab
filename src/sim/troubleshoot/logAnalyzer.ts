@@ -301,7 +301,10 @@ const HALF_DAY_MS = 12 * 3_600_000;
 const MIDNIGHT_LATE_MIN_MS = 21 * 3_600_000;
 const MIDNIGHT_EARLY_MAX_MS = 3 * 3_600_000;
 
-function normalizeTimeOnlyRollovers(extracted: ExtractedTimestamp[]): void {
+function normalizeTimeOnlyRollovers(
+  extracted: ExtractedTimestamp[],
+  lineRanks: readonly (number | null)[],
+): void {
   const timeOnlyIndices: number[] = [];
   for (let i = 0; i < extracted.length; i += 1) {
     if (extracted[i]?.domain === "time-only" && extracted[i]?.timestampMs !== null) {
@@ -311,29 +314,43 @@ function normalizeTimeOnlyRollovers(extracted: ExtractedTimestamp[]): void {
   if (timeOnlyIndices.length < 2) return;
 
   // 1) Cross-rank / unordered single-midnight window ([21:00:00..24:00:00) U [00:00:00..03:00:00) with no forward rollover):
-  //    when [00:00:00..03:00:00) lines were pasted ABOVE [21:00:00..24:00:00) lines (forwardRollovers === 0),
-  //    shift [00:00:00..03:00:00) by +86400s. If the log already contains >=1 forward midnight wrap (23:59 -> 00:00),
-  //    use sequential rollover below so multi-midnight chronological logs advance +86400s per midnight.
+  //    ONLY applies when distinct disjoint ranks were pasted out of order (e.g. Rank 1 00:00:02 pasted above Rank 3 23:59:58);
+  //    a single-rank or unranked stream (e.g. Rank 3 at 00:05:00 then 23:55:00 on the same day) preserves chronological order.
   let hasLateNight = false;
   let hasEarlyMorning = false;
   let allInMidnightWindow = true;
   let forwardRollovers = 0;
+  const earlyRanks = new Set<number>();
+  const lateRanks = new Set<number>();
   let prevCheckRaw = extracted[timeOnlyIndices[0]!]!.timestampMs!;
   for (let k = 0; k < timeOnlyIndices.length; k += 1) {
-    const ms = extracted[timeOnlyIndices[k]!]!.timestampMs!;
+    const lineIdx = timeOnlyIndices[k]!;
+    const ms = extracted[lineIdx]!.timestampMs!;
+    const rk = lineRanks[lineIdx] ?? null;
     if (k > 0 && prevCheckRaw - ms > HALF_DAY_MS) {
       forwardRollovers += 1;
     }
     prevCheckRaw = ms;
     if (ms >= MIDNIGHT_LATE_MIN_MS) {
       hasLateNight = true;
+      if (rk !== null) lateRanks.add(rk);
     } else if (ms < MIDNIGHT_EARLY_MAX_MS) {
       hasEarlyMorning = true;
+      if (rk !== null) earlyRanks.add(rk);
     } else {
       allInMidnightWindow = false;
     }
   }
-  if (allInMidnightWindow && hasLateNight && hasEarlyMorning && forwardRollovers === 0) {
+  let ranksDisjoint = earlyRanks.size > 0 && lateRanks.size > 0;
+  if (ranksDisjoint) {
+    for (const r of earlyRanks) {
+      if (lateRanks.has(r)) {
+        ranksDisjoint = false;
+        break;
+      }
+    }
+  }
+  if (allInMidnightWindow && hasLateNight && hasEarlyMorning && forwardRollovers === 0 && ranksDisjoint) {
     for (const idx of timeOnlyIndices) {
       const entry = extracted[idx]!;
       if (entry.timestampMs! < MIDNIGHT_EARLY_MAX_MS) {
@@ -343,7 +360,7 @@ function normalizeTimeOnlyRollovers(extracted: ExtractedTimestamp[]): void {
     return;
   }
 
-  // 2) Same-stream sequential rollover for logs with daytime timestamps:
+  // 2) Same-stream sequential rollover for logs with daytime timestamps or multi-midnight progression:
   //    advance dayOffset ONLY on >12h backward wrap; never decrement on forward jumps (e.g. 05:00:00 -> 18:00:00).
   let dayOffset = 0;
   let prevRaw = extracted[timeOnlyIndices[0]!]!.timestampMs!;
@@ -363,7 +380,6 @@ function normalizeTimeOnlyRollovers(extracted: ExtractedTimestamp[]): void {
 function parseLogLines(input: string): ParsedLogLine[] {
   const rawLines = input.split(/\r?\n/);
   const preExtractedTs = rawLines.map((rl) => extractTimestamp(rl));
-  normalizeTimeOnlyRollovers(preExtractedTs);
   const parsed: ParsedLogLine[] = [];
   const scopedPidMap = new Map<string, { rank: number; source: RankSource } | "ambiguous">();
   const barePidMap = new Map<number, { rank: number; source: RankSource; hostKey: string } | "ambiguous">();
@@ -389,6 +405,23 @@ function parseLogLines(input: string): ParsedLogLine[] {
     }
   }
   const hasMultipleHostScopes = rawLines.some((rl) => extractHostTag(rl) !== null);
+  const preResolvedRanks = rawLines.map((rl) => {
+    const direct = extractRankMatch(rl);
+    if (direct) return direct.rank;
+    const pid = extractPid(rl);
+    if (pid === null) return null;
+    const hostTag = extractHostTag(rl);
+    if (hostTag !== null) {
+      const scoped = scopedPidMap.get(`${hostTag.toLowerCase()}#${pid}`);
+      return scoped && scoped !== "ambiguous" ? scoped.rank : null;
+    }
+    if (!hasMultipleHostScopes) {
+      const bare = barePidMap.get(pid);
+      return bare && bare !== "ambiguous" ? bare.rank : null;
+    }
+    return null;
+  });
+  normalizeTimeOnlyRollovers(preExtractedTs, preResolvedRanks);
 
   let tracebackRank: number | null = null;
   let tracebackRankSource: RankSource | null = null;

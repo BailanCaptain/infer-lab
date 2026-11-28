@@ -1785,9 +1785,9 @@
     },
     {
       "path": "whole/viewer.js",
-      "bytes": 124491,
+      "bytes": 126882,
       "sourceSha256": "0d42479a8c5585f7cc2b9032bd7305257f053e6ac70e293f77216a4c8e758fff",
-      "sha256": "c346627658a78f774c57ac1a29b5c64b802db7b1b794c6984a13cb2f17532f1c"
+      "sha256": "ffe02a93e6717169c72cb7f3713c347dc30715767dd8f82cb7b5cece17ceb0ca"
     }
   ]
 }

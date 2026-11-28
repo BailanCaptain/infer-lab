@@ -1598,5 +1598,120 @@ describe("drop-run v3/v4 coexistence, previousOutput repair context, and persist
     expect(doneDisc.state, doneDisc.error).toBe("review");
     expect(smallBootstrapped20).toBe(true);
     expect(tightDiscInvSeen).toBeGreaterThanOrEqual(2);
+
+    // Subcase C (Round-10 P2-6): drop-discover with EXACTLY 20 resources delivers terminal inventoryNext=null on explicit {inventory:0}
+    const fExact20 = createDropFixture();
+    const bExact20 = await acceptBatch(fExact20.root, {
+      key: "v4-r10-discover-exact-20-null-cursor",
+      items: Array.from({ length: 20 }, (_, idx) => ({
+        name: `exact20-${String(idx + 1).padStart(2, "0")}.md`,
+        text: `Exact-20 item ${idx + 1} short body.`,
+      })),
+    });
+    let sawTerminalNullOnExact20 = false;
+    const exact20Agent: RunAgent = async (req) => {
+      const p = JSON.parse(req.stdin);
+      if (p.mode === "drop-extract" || p.mode === "drop-read") {
+        return {
+          id: req.id,
+          ok: true,
+          exitCode: 0,
+          stderrTail: "",
+          costUsd: 0,
+          output: JSON.stringify({
+            summary: `摘要:${p.materials[0].id}`,
+            quotes: [String(p.materials[0].text).split("\n")[0]!],
+            conditions: [],
+            topics: [{ name: "r10", query: "r10" }],
+          }),
+        };
+      }
+      if (p.mode === "drop-discover") {
+        const note = (p.notes as { ref: string; source?: { name?: string } }[])[0]!;
+        const isFirst = note.source?.name === "exact20-01.md";
+        if (isFirst && !sawTerminalNullOnExact20) {
+          expect(p.navigation?.inventoryTotal).toBe(20);
+          if (!("inventoryNext" in (p.navigation ?? {}))) {
+            return {
+              id: req.id,
+              ok: true,
+              exitCode: 0,
+              stderrTail: "",
+              costUsd: 0,
+              output: JSON.stringify({ request: { inventory: 0 } }),
+            };
+          }
+          expect(p.navigation?.inventoryNext).toBeNull();
+          sawTerminalNullOnExact20 = true;
+        }
+        return {
+          id: req.id,
+          ok: true,
+          exitCode: 0,
+          stderrTail: "",
+          costUsd: 0,
+          output: JSON.stringify({
+            read: [],
+            fetch: [],
+            search: [],
+            pages: isFirst
+              ? [
+                  {
+                    path: "sources/r10-exact20.md",
+                    reason: "收录 exact20-01",
+                    toc: { part: "references", section: "测试资料" },
+                    evidence: [note.ref],
+                    comparisons: [],
+                  },
+                ]
+              : [],
+            question: "",
+            report: "ok",
+            done: true,
+            outcome: isFirst
+              ? { kind: "integrate", reason: "收录首条", comparisons: [] }
+              : { kind: "out-of-scope", reason: "辅助条目", comparisons: [] },
+          }),
+        };
+      }
+      if (p.mode === "drop-generate") {
+        const pid = String(p.target.path).split("/").at(-1)!.replace(/\.md$/, "");
+        return {
+          id: req.id,
+          ok: true,
+          exitCode: 0,
+          stderrTail: "",
+          costUsd: 0,
+          output: JSON.stringify({
+            text: sourcePage(pid, p.target.evidence.join(", "), `正文 ${pid}。`),
+            diagrams: [],
+            revision: null,
+          }),
+        };
+      }
+      if (p.mode === "drop-edit") {
+        return {
+          id: req.id,
+          ok: true,
+          exitCode: 0,
+          stderrTail: "",
+          costUsd: 0,
+          output: JSON.stringify({ edits: [], diagrams: [], revision: null }),
+        };
+      }
+      return {
+        id: req.id,
+        ok: true,
+        exitCode: 0,
+        stderrTail: "",
+        costUsd: 0,
+        output: JSON.stringify({ issues: [], contradictions: [], report: "ok" }),
+      };
+    };
+    const doneExact20 = await (
+      await startDrop(fExact20.root, bExact20.id, {}, { runAgent: exact20Agent, validate: () => [] })
+    ).done;
+    expect(doneExact20.state, doneExact20.error).toBe("review");
+    expect(sawTerminalNullOnExact20).toBe(true);
   });
 });

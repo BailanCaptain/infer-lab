@@ -122,6 +122,33 @@ it("collapses multi-paragraph HTML table cells into contiguous GFM rows with hea
       { maxBytes: 128 },
     ),
   ).toThrow("安全预算");
+
+  // Round-10 P2-4: Exact GFM table byte accounting (caption `甲乙` + 8x4 `x` cells = 181 UTF-8 bytes including framing newlines)
+  const cap8x4Rows = Array.from(
+    { length: 8 },
+    () => "<tr><td>x</td><td>x</td><td>x</td><td>x</td></tr>",
+  ).join("");
+  const cap8x4Html = `<html><main><p>${"正文说明段落。".repeat(12)}</p><table><caption>甲乙</caption>${cap8x4Rows}</table></main></html>`;
+  expect(() => extractHtml(cap8x4Html, "https://example.com/exact-181", { maxBytes: 180 })).toThrow(
+    "安全预算",
+  );
+  const exact181 = extractHtml(cap8x4Html, "https://example.com/exact-181", { maxBytes: 500 });
+  expect(exact181.text).toContain("甲乙\n\n| x | x | x | x |\n| --- | --- | --- | --- |");
+  const exactPara = "一".repeat(80);
+  const exactTotalHtml = `<html><main><p>${exactPara}</p><table><caption>甲乙</caption>${cap8x4Rows}</table></main></html>`;
+  expect(() => extractHtml(exactTotalHtml, "https://example.com/exact-419", { maxBytes: 418 })).toThrow(
+    "安全预算",
+  );
+  expect(extractHtml(exactTotalHtml, "https://example.com/exact-419", { maxBytes: 419 }).text).toContain(
+    "甲乙",
+  );
+  const compactCap8x4Html = `<html><main><table><caption>甲乙</caption>${cap8x4Rows}</table></main></html>`;
+  expect(() =>
+    extractHtml(compactCap8x4Html, "https://example.com/exact-181-only", { maxBytes: 180 }),
+  ).toThrow("安全预算");
+  expect(
+    extractHtml(compactCap8x4Html, "https://example.com/exact-181-only", { maxBytes: 181 }).text,
+  ).toContain("甲乙");
 });
 it("rejects local/private and alternative IP encodings before any request", async () => {
   for (const address of [

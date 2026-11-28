@@ -89,6 +89,7 @@ const CALCULATOR_SHARE_QUERY_KEYS = [
   "u",
   "bs",
   "specTokens",
+  "specConfig",
   "maxLen",
   "batchTokens",
   "maxSeqs",
@@ -140,6 +141,7 @@ export function hasAdvancedQueryOverrides(
       (q.kvCacheDtype !== undefined && q.kvCacheDtype !== "auto") ||
       q.activationDtype === "float16" ||
       (q.numSpecTokens !== undefined && q.numSpecTokens > 0) ||
+      q.speculativeConfig !== undefined ||
       (q.weightNzMode !== undefined && q.weightNzMode !== 1) ||
       (q.cudagraphMode !== undefined && q.cudagraphMode !== defaultCg) ||
       (q.enforceEager === true && defaultCg !== "NONE") ||
@@ -1228,6 +1230,7 @@ export interface CalcState {
   enableEp: boolean;
   blockSize?: number | undefined;
   numSpecTokens?: number | undefined;
+  speculativeConfig?: Readonly<Record<string, unknown>> | undefined;
   gpuMemoryUtilization: number;
   maxModelLen: number;
   maxNumBatchedTokens: number;
@@ -1328,6 +1331,9 @@ function extractStateFromPlan(plan: DeployPlanReport, currentState?: Partial<Cal
     version: currentState?.version ?? plan.version,
     cardId: currentState?.cardId ?? plan.card.id,
     weightPrecision: currentState?.weightPrecision ?? s.weightPrecision,
+    ...((currentState?.activationDtype ?? s.activationDtype)
+      ? { activationDtype: currentState?.activationDtype ?? s.activationDtype }
+      : {}),
     kvCacheDtype: currentState?.kvCacheDtype ?? s.kvCacheDtype,
     weightNzMode: currentState?.weightNzMode ?? s.weightNzMode,
     tpSize: currentState?.tpSize ?? s.tpSize,
@@ -1336,6 +1342,14 @@ function extractStateFromPlan(plan: DeployPlanReport, currentState?: Partial<Cal
     pcpSize: currentState?.pcpSize ?? s.pcpSize,
     dcpSize: currentState?.dcpSize ?? s.dcpSize,
     enableEp: currentState?.enableEp ?? s.requestedEnableEp ?? s.enableEp,
+    ...(currentState?.numSpecTokens !== undefined
+      ? { numSpecTokens: currentState.numSpecTokens }
+      : s.numSpecTokens > 0
+        ? { numSpecTokens: s.numSpecTokens }
+        : {}),
+    ...((currentState?.speculativeConfig ?? s.speculativeConfig)
+      ? { speculativeConfig: currentState?.speculativeConfig ?? s.speculativeConfig }
+      : {}),
     gpuMemoryUtilization: currentState?.gpuMemoryUtilization ?? s.gpuMemoryUtilization,
     maxModelLen: currentState?.maxModelLen ?? s.maxModelLen,
     maxNumBatchedTokens: currentState?.maxNumBatchedTokens ?? s.maxNumBatchedTokens,
@@ -1369,6 +1383,7 @@ function evaluateCalcState(spec: DeployPlanInput["model"], s: CalcState): Deploy
     enableEp: s.enableEp,
     ...(s.useV2ModelRunner !== undefined ? { useV2ModelRunner: s.useV2ModelRunner } : {}),
     ...(s.numSpecTokens !== undefined && s.numSpecTokens > 0 ? { numSpecTokens: s.numSpecTokens } : {}),
+    ...(s.speculativeConfig ? { speculativeConfig: s.speculativeConfig } : {}),
     gpuMemoryUtilization: s.gpuMemoryUtilization,
     maxModelLen: s.maxModelLen,
     maxNumBatchedTokens: s.maxNumBatchedTokens,
@@ -3016,6 +3031,7 @@ function buildCalcStateFromQuery(
     ...(query.numSpecTokens !== undefined && query.numSpecTokens > 0
       ? { numSpecTokens: query.numSpecTokens }
       : {}),
+    ...(query.speculativeConfig ? { speculativeConfig: query.speculativeConfig } : {}),
     gpuMemoryUtilization: query.gpuMemoryUtilization ?? DEFAULT_GPU_MEMORY_UTILIZATION,
     maxModelLen: normalizeCalcInt(query.maxModelLen ?? DEFAULT_MAX_MODEL_LEN, 512, DEFAULT_MAX_MODEL_LEN),
     maxNumBatchedTokens: normalizeCalcInt(
@@ -3333,6 +3349,7 @@ export function DeployCalculatorView({
       ...(state.numSpecTokens !== undefined && state.numSpecTokens > 0
         ? { numSpecTokens: state.numSpecTokens }
         : {}),
+      ...(state.speculativeConfig ? { speculativeConfig: state.speculativeConfig } : {}),
       gpuMemoryUtilization: state.gpuMemoryUtilization,
       ...(state.blockSize !== undefined ? { blockSize: state.blockSize, userSpecifiedBlockSize: true } : {}),
       maxModelLen: state.maxModelLen,
@@ -3528,6 +3545,7 @@ export function DeployCalculatorView({
       !state.enableEp &&
       state.blockSize === undefined &&
       state.numSpecTokens === undefined &&
+      state.speculativeConfig === undefined &&
       Math.abs(state.gpuMemoryUtilization - DEFAULT_GPU_MEMORY_UTILIZATION) < 1e-6 &&
       state.maxModelLen === DEFAULT_MAX_MODEL_LEN &&
       state.maxNumBatchedTokens === DEFAULT_MAX_NUM_BATCHED_TOKENS &&
@@ -3557,6 +3575,7 @@ export function DeployCalculatorView({
           weightNzMode: state.weightNzMode,
           blockSize: state.blockSize,
           numSpecTokens: state.numSpecTokens,
+          speculativeConfig: state.speculativeConfig,
           tpSize: state.tpSize,
           ppSize: state.ppSize,
           dpSize: state.dpSize,
@@ -3628,6 +3647,7 @@ export function DeployCalculatorView({
         weightNzMode: state.weightNzMode,
         blockSize: state.blockSize,
         numSpecTokens: state.numSpecTokens,
+        speculativeConfig: state.speculativeConfig,
         tpSize: state.tpSize,
         ppSize: state.ppSize,
         dpSize: state.dpSize,
@@ -3751,6 +3771,7 @@ export function DeployCalculatorView({
           ...(state.numSpecTokens !== undefined && state.numSpecTokens > 0
             ? { numSpecTokens: state.numSpecTokens }
             : {}),
+          ...(state.speculativeConfig ? { speculativeConfig: state.speculativeConfig } : {}),
           maxModelLen: state.maxModelLen,
           maxNumBatchedTokens: state.maxNumBatchedTokens,
           maxNumSeqs: state.maxNumSeqs,

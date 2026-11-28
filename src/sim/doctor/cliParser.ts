@@ -1622,7 +1622,7 @@ export function inferModelHints(modelPath: string | null): InferredModelHints {
     hints.kvLoraRank = 512;
     hints.qkRopeHeadDim = 64;
     hints.defaultModelDtype = "bfloat16";
-  } else if (/glm[-_.]?5\.3[-_.]?flash/.test(s)) {
+  } else if (/glm[-_.\s]?5(?:[-_.]3)?[-_.\s]?flash|glm5[-_]?next/.test(s)) {
     hints.matchedPresetName = "GLM-5.3-Flash";
     hints.isMoe = true;
     hints.useMla = true;

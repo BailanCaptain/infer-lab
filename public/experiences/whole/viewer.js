@@ -417,6 +417,10 @@ function isLinearLayerTypeToken(t){
  return /(linear|kda|gdn|deltanet)/i.test(String(t||'').trim());
 }
 function resolveLinearLayerMask(cfg,mType,L){
+ if(mType==='glm5_next'||mType==='glm5_next_text'){
+  const glmTypes=Array.isArray(cfg.layer_types)?cfg.layer_types:null;
+  return Array.from({length:L},(_,i)=>glmTypes&&i<glmTypes.length&&glmTypes[i]==='linear_attention'?1:0);
+ }
  const hasLinCfg=Boolean(cfg.linear_attn_config&&typeof cfg.linear_attn_config==='object'&&!Array.isArray(cfg.linear_attn_config));
  const explicitTypes=Array.isArray(cfg.layer_types)?cfg.layer_types:(Array.isArray(cfg.hybrid_layer_pattern)?cfg.hybrid_layer_pattern:null);
  const kdaModel=['kimi_linear','qwen3_next','linear_kda','kda','bailing_moe_v3'].includes(mType)||hasLinCfg||isTruthyHfFlag(cfg.kda)||isTruthyHfFlag(cfg.linear_kda)||isTruthyHfFlag(cfg.kimi_linear)||isTruthyHfFlag(cfg.use_kda)||(explicitTypes?explicitTypes.some(isLinearLayerTypeToken):false)||(typeof cfg.hybrid_override_pattern==='string'&&/(linear|kda|gdn)/i.test(cfg.hybrid_override_pattern));
@@ -469,17 +473,21 @@ function resolveCustomSpecOverride(baseSpec){
    if(!Array.isArray(v)||(nonEmpty&&v.length===0))throw new Error(k);
    return v.map(el=>{if(typeof el!=='number'||!Number.isSafeInteger(el)||el<lo||el>hi)throw new Error(k);return el;});
   };
-  optInt(cfg,'hidden_size',1,65536,4096);
-  optInt(cfg,'vocab_size',1,2000000,32000);
-  optInt(cfg,'intermediate_size',1,262144,4096);
-  optInt(cfg,'moe_intermediate_size',1,262144,1024);
-  const headDimExplicit=optInt(cfg,'head_dim',0,8192,null);
-  optInt(cfg,'max_position_embeddings',1,100000000,32768);
-  optInt(cfg,'full_attention_interval',0,512,4);
   const mType=String(cfg.model_type||root.model_type||'').trim().toLowerCase();
-  const L=optInt(cfg,'num_hidden_layers',1,512,baseSpec.L);
+  const isGlm5Next=mType==='glm5_next'||mType==='glm5_next_text';
+  optInt(cfg,'hidden_size',1,65536,4096);
+  optInt(cfg,'vocab_size',1,2000000,isGlm5Next?154880:32000);
+  optInt(cfg,'intermediate_size',1,262144,isGlm5Next?12288:4096);
+  optInt(cfg,'moe_intermediate_size',1,262144,isGlm5Next?2048:1024);
+  const headDimExplicit=optInt(cfg,'head_dim',0,8192,null);
+  optInt(cfg,'max_position_embeddings',1,100000000,isGlm5Next?1048576:32768);
+  optInt(cfg,'full_attention_interval',0,512,4);
+  const L=optInt(cfg,'num_hidden_layers',1,512,isGlm5Next?45:baseSpec.L);
   if(cfg.layer_types!==undefined&&cfg.layer_types!==null){
-   if(!Array.isArray(cfg.layer_types)||cfg.layer_types.length===0||cfg.layer_types.some(t=>typeof t!=='string'||!t.trim()))throw new Error('layer_types');
+   if(!Array.isArray(cfg.layer_types)||(!isGlm5Next&&cfg.layer_types.length===0)||cfg.layer_types.some(t=>typeof t!=='string'||!t.trim()))throw new Error('layer_types');
+  }
+  if(cfg.mlp_layer_types!==undefined&&cfg.mlp_layer_types!==null){
+   if(!Array.isArray(cfg.mlp_layer_types)||(!isGlm5Next&&cfg.mlp_layer_types.length===0)||cfg.mlp_layer_types.some(t=>typeof t!=='string'||(!isGlm5Next&&!['dense','sparse','moe','mlp'].includes(t.trim().toLowerCase()))))throw new Error('mlp_layer_types');
   }
   optIntArr(cfg,'index_source_layer_ids',0,L-1,true);
   if(cfg.compress_ratios!==undefined&&cfg.compress_ratios!==null){
@@ -489,45 +497,62 @@ function resolveCustomSpecOverride(baseSpec){
   const linearMask=resolveLinearLayerMask(cfg,mType,L);
   const hasFullLayer=linearMask.some(v=>!v);
   const kda=linearMask.some(Boolean)?1:0;
-  const baseHeads=optInt(cfg,'num_attention_heads',1,512,baseSpec.nH);
-  const linCfg=(cfg.linear_attn_config&&typeof cfg.linear_attn_config==='object'&&!Array.isArray(cfg.linear_attn_config))?cfg.linear_attn_config:null;
-  const linCfgHeads=linCfg?optInt(linCfg,'num_heads',1,4096,null):null;
-  const linValHeads=cfg.linear_num_value_heads!=null?optInt(cfg,'linear_num_value_heads',1,4096,baseHeads):(cfg.num_v_heads!=null?optInt(cfg,'num_v_heads',1,4096,baseHeads):(linCfgHeads??baseHeads));
-  const linKeyHeads=cfg.linear_num_key_heads!=null?optInt(cfg,'linear_num_key_heads',1,4096,baseHeads):(cfg.num_k_heads!=null?optInt(cfg,'num_k_heads',1,4096,baseHeads):(linCfgHeads??baseHeads));
+  const baseHeads=optInt(cfg,'num_attention_heads',1,512,isGlm5Next?64:baseSpec.nH);
+  const linCfg=(cfg.linear_attn_config&&typeof cfg.linear_attn_config==='object'&&!Array.isArray(cfg.linear_attn_config)&&Object.keys(cfg.linear_attn_config).length>0)?cfg.linear_attn_config:null;
+  const linCfgHeads=linCfg?optInt(linCfg,'num_heads',1,65536,null):null;
+  const glmLinHeads=linCfg&&'num_heads' in linCfg&&linCfg.num_heads!==undefined?(linCfgHeads??64):(cfg.linear_num_heads!==undefined?optInt(cfg,'linear_num_heads',1,65536,64):64);
+  const linValHeads=isGlm5Next?glmLinHeads:(cfg.linear_num_value_heads!=null?optInt(cfg,'linear_num_value_heads',1,65536,baseHeads):(cfg.num_v_heads!=null?optInt(cfg,'num_v_heads',1,65536,baseHeads):(linCfgHeads??baseHeads)));
+  const linKeyHeads=isGlm5Next?glmLinHeads:(cfg.linear_num_key_heads!=null?optInt(cfg,'linear_num_key_heads',1,65536,baseHeads):(cfg.num_k_heads!=null?optInt(cfg,'num_k_heads',1,65536,baseHeads):(linCfgHeads??baseHeads)));
   const nH=hasFullLayer?baseHeads:linValHeads;
   const kvLoraExplicit=optInt(cfg,'kv_lora_rank',1,65536,null);
   optInt(cfg,'q_lora_rank',1,65536,null);
   const qkRopeExplicit=optInt(cfg,'qk_rope_head_dim',0,8192,null);
   optInt(cfg,'qk_nope_head_dim',1,8192,null);
   optInt(cfg,'v_head_dim',1,8192,null);
-  optInt(cfg,'index_topk',1,1048576,null);
+  optInt(cfg,'index_topk',isGlm5Next?0:1,1048576,null);
   optInt(cfg,'index_head_dim',1,8192,null);
   optInt(cfg,'index_n_heads',1,4096,null);
   optInt(cfg,'index_num_heads',1,4096,null);
   optInt(cfg,'index_kpool',1,1024,null);
   const mla=(hasFullLayer&&(kvLoraExplicit!==null||['deepseek_v2','deepseek_v3','deepseek_v32','deepseek_v4','deepseek_v41','glm4_moe_lite','glm5','glm5_next','glm5_next_text'].includes(mType)))?1:0;
-  const csa2=(hasFullLayer&&(isTruthyHfFlag(cfg.index_topk)||isTruthyHfFlag(cfg.dsa)||isTruthyHfFlag(cfg.csa2)||isTruthyHfFlag(cfg.use_csa2)||isTruthyHfFlag(cfg.cross_stage_attention)||isTruthyHfFlag(cfg.uses_sfa_sparse)||['deepseek_v4','deepseek_v41','glm5','glm5_next','glm5_next_text'].includes(mType)||mType.includes('csa2')))?1:0;
+  const csa2=(hasFullLayer&&(isGlm5Next?(cfg.index_topk!==undefined&&cfg.index_topk!==null):(isTruthyHfFlag(cfg.index_topk)||isTruthyHfFlag(cfg.dsa)||isTruthyHfFlag(cfg.csa2)||isTruthyHfFlag(cfg.use_csa2)||isTruthyHfFlag(cfg.cross_stage_attention)||isTruthyHfFlag(cfg.uses_sfa_sparse)||['deepseek_v4','deepseek_v41','glm5'].includes(mType)||mType.includes('csa2'))))?1:0;
   const rawKvHeads=optInt(cfg,'num_key_value_heads',1,512,nH);
   if(hasFullLayer&&!mla&&nH%rawKvHeads!==0)throw new Error('num_key_value_heads');
   const nKv=!hasFullLayer?linKeyHeads:(mla?1:rawKvHeads);
-  const rawExp=cfg.n_routed_experts!=null?optInt(cfg,'n_routed_experts',0,4096,0):(cfg.num_experts!=null?optInt(cfg,'num_experts',0,4096,0):optInt(cfg,'num_local_experts',0,4096,0));
+  const rawExp=isGlm5Next?(cfg.n_routed_experts===undefined?288:(cfg.n_routed_experts===null?0:optInt(cfg,'n_routed_experts',0,4096,0))):(cfg.n_routed_experts!=null?optInt(cfg,'n_routed_experts',0,4096,0):(cfg.num_experts!=null?optInt(cfg,'num_experts',0,4096,0):optInt(cfg,'num_local_experts',0,4096,0)));
   if(['qwen3_moe','qwen2_moe','mixtral'].includes(mType)&&rawExp<1)throw new Error('num_experts');
-  const nExp=rawExp;
-  const moe=nExp>0?1:0;
-  const topK=moe?(cfg.num_experts_per_tok!=null?optInt(cfg,'num_experts_per_tok',1,nExp,1):optInt(cfg,'num_selected_experts',1,nExp,Math.min(8,nExp))):0;
-  const shInter=optInt(cfg,'shared_expert_intermediate_size',0,262144,0);
-  const nShared=cfg.num_shared_experts!=null?optInt(cfg,'num_shared_experts',0,1024,0):(cfg.n_shared_experts!=null?optInt(cfg,'n_shared_experts',0,1024,0):(shInter>0?1:0));
-  const fDense=moe?optInt(cfg,'first_k_dense_replace',0,512,0):L;
-  const mlpOnlyArr=optIntArr(cfg,'mlp_only_layers',0,L-1,false);
+  const rawMlpTypes=Array.isArray(cfg.mlp_layer_types)?cfg.mlp_layer_types:null;
+  const fDenseRaw=optInt(cfg,'first_k_dense_replace',0,512,0);
+  const mlpOnlyArr=!isGlm5Next?optIntArr(cfg,'mlp_only_layers',0,L-1,false):null;
   const mlpOnlySet=new Set(mlpOnlyArr||[]);
-  const hasMoeFreq=cfg.moe_layer_freq!==undefined&&cfg.moe_layer_freq!==null&&cfg.decoder_sparse_step===undefined;
-  const sparseStep=cfg.decoder_sparse_step!=null?optInt(cfg,'decoder_sparse_step',1,512,1):optInt(cfg,'moe_layer_freq',1,512,1);
-  const moeMask=moe?Array.from({length:L},(_,idx)=>{
-   if(idx<fDense||mlpOnlySet.has(idx))return 0;
+  const hasMoeFreq=!isGlm5Next&&cfg.moe_layer_freq!==undefined&&cfg.moe_layer_freq!==null&&cfg.decoder_sparse_step===undefined;
+  const sparseStep=isGlm5Next?1:(cfg.decoder_sparse_step!=null?optInt(cfg,'decoder_sparse_step',1,512,1):optInt(cfg,'moe_layer_freq',1,512,1));
+  const rawMoeMask=rawExp>0?Array.from({length:L},(_,idx)=>{
+   if(isGlm5Next){
+    if(rawMlpTypes!==null){
+     const mt=idx<rawMlpTypes.length?rawMlpTypes[idx]:(rawMlpTypes.length>0?rawMlpTypes[rawMlpTypes.length-1]:'sparse');
+     return mt==='sparse'?1:0;
+    }
+    return cfg.first_k_dense_replace===null?1:(idx>=fDenseRaw?1:0);
+   }
+   if(rawMlpTypes!==null){
+    const mt=String(idx<rawMlpTypes.length?rawMlpTypes[idx]:(rawMlpTypes.length>0?rawMlpTypes[rawMlpTypes.length-1]:'sparse')).trim().toLowerCase();
+    return (!mlpOnlySet.has(idx)&&(mt==='sparse'||mt==='moe'))?1:0;
+   }
+   if(idx<fDenseRaw||mlpOnlySet.has(idx))return 0;
    return sparseStep>1?((hasMoeFreq?idx:idx+1)%sparseStep===0?1:0):1;
   }):null;
-  const kvLora=kvLoraExplicit??(baseSpec.kvLora??512);
-  const qkRope=qkRopeExplicit??(baseSpec.qkRope??64);
+  const anySparseLayer=Boolean(rawMoeMask&&rawMoeMask.some(Boolean));
+  const moe=rawExp>0&&anySparseLayer?1:0;
+  const nExp=moe?rawExp:0;
+  const moeMask=moe?rawMoeMask:null;
+  const firstMoeIdx=moeMask?moeMask.indexOf(1):-1;
+  const fDense=moe&&firstMoeIdx>=0?firstMoeIdx:L;
+  const topK=moe?(isGlm5Next?(cfg.num_experts_per_tok!=null?Math.min(nExp,optInt(cfg,'num_experts_per_tok',1,4096,7)):(cfg.num_experts_per_token!=null?Math.min(nExp,optInt(cfg,'num_experts_per_token',1,4096,7)):Math.min(7,nExp))):(cfg.num_experts_per_tok!=null?optInt(cfg,'num_experts_per_tok',1,nExp,1):optInt(cfg,'num_selected_experts',1,nExp,Math.min(8,nExp)))):0;
+  const shInter=optInt(cfg,'shared_expert_intermediate_size',0,262144,0);
+  const nShared=!isGlm5Next&&cfg.num_shared_experts!=null?optInt(cfg,'num_shared_experts',0,1024,0):(cfg.n_shared_experts!=null?optInt(cfg,'n_shared_experts',0,1024,0):(isGlm5Next&&cfg.n_shared_experts===undefined?1:(shInter>0?1:0)));
+  const kvLora=kvLoraExplicit??(isGlm5Next?512:(baseSpec.kvLora??512));
+  const qkRope=qkRopeExplicit??(isGlm5Next?0:(baseSpec.qkRope??64));
   const kvSrcArr=optIntArr(cfg,'kv_source_layer_ids',0,L-1,true);
   const kvSrc=kvSrcArr?new Set(kvSrcArr).size:(mType==='deepseek_v41'&&L===40?4:0);
   const kvDim=kvSrc>0?((headDimExplicit!==null&&headDimExplicit>0)?headDimExplicit:kvLora):kvLora;

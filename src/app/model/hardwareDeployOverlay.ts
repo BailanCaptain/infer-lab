@@ -8,6 +8,7 @@ import {
   GIB,
   type KvCacheDtype,
   type KvOomStatus,
+  sanitizeSpeculativeConfigRecord,
   WAVE4_DEMO_PRESETS,
   type WeightPrecision,
 } from "../../sim/modelspec/deployCalculator";
@@ -221,6 +222,7 @@ export interface HardwareDeployCalculatorRoundTrip {
   readonly dcp?: number | undefined;
   readonly blockSize?: number | undefined;
   readonly numSpecTokens?: number | undefined;
+  readonly speculativeConfig?: Readonly<Record<string, unknown>> | undefined;
   readonly maxModelLen?: number | undefined;
   readonly maxNumBatchedTokens?: number | undefined;
   readonly maxNumSeqs?: number | undefined;
@@ -325,6 +327,10 @@ export function encodeHardwareDeployOverlay(payload: HardwareDeployOverlayPayloa
     if (c.dcp !== undefined && c.dcp !== 1) wire.dcp = c.dcp;
     if (c.blockSize !== undefined) wire.bs = Math.trunc(c.blockSize);
     if (c.numSpecTokens !== undefined && c.numSpecTokens > 0) wire.st = Math.trunc(c.numSpecTokens);
+    if (c.speculativeConfig) {
+      const sc = sanitizeSpeculativeConfigRecord(c.speculativeConfig);
+      if (sc) wire.sc = sc;
+    }
     if (c.maxModelLen !== undefined) wire.ml = Math.trunc(c.maxModelLen);
     if (c.maxNumBatchedTokens !== undefined && c.maxNumBatchedTokens !== 2048) {
       wire.bt = Math.trunc(c.maxNumBatchedTokens);
@@ -459,6 +465,11 @@ export function parseHardwareDeployOverlay(
     const st = parseBoundedInt(obj.st, 1, 64);
     if (st === null) return null;
     calc.numSpecTokens = st;
+  }
+  if (obj.sc !== undefined) {
+    const sc = sanitizeSpeculativeConfigRecord(obj.sc);
+    if (!sc) return null;
+    calc.speculativeConfig = sc;
   }
   if (obj.sm !== undefined) {
     if (obj.sm !== "static" && obj.sm !== "reconcile") return null;
@@ -801,6 +812,10 @@ export function buildCalculatorReturnToFromDeploy(
   if (c?.blockSize !== undefined) next.set("bs", String(c.blockSize));
   if (c?.numSpecTokens !== undefined && c.numSpecTokens > 0) {
     next.set("specTokens", String(c.numSpecTokens));
+  }
+  if (c?.speculativeConfig) {
+    const sc = sanitizeSpeculativeConfigRecord(c.speculativeConfig);
+    if (sc) next.set("specConfig", JSON.stringify(sc));
   }
   next.set("tp", String(payload.tp));
   next.set("pp", String(payload.pp));
@@ -1999,6 +2014,11 @@ export function buildHardwareDeployHrefFromCommand(
   const isAutoMaxModelLen = /(?:^|\s)--max[-_]model[-_]len(?:=|\s+)(?:auto|-1)(?:\s|$)/i.test(
     parsed.normalizedCommandLine,
   );
+  const cleanSpecConfig =
+    parsed.speculativeConfig !== null ? sanitizeSpeculativeConfigRecord(parsed.speculativeConfig) : undefined;
+  if (parsed.speculativeConfig !== null && !cleanSpecConfig && !options?.allowBlocked) {
+    return null;
+  }
 
   try {
     const plan = evaluateDeployPlan({
@@ -2025,6 +2045,7 @@ export function buildHardwareDeployHrefFromCommand(
       ...(ci.blockSize !== undefined ? { blockSize: ci.blockSize } : {}),
       ...(ci.userSpecifiedBlockSize ? { userSpecifiedBlockSize: true } : {}),
       ...(ci.numSpecTokens !== undefined ? { numSpecTokens: ci.numSpecTokens } : {}),
+      ...(cleanSpecConfig ? { speculativeConfig: cleanSpecConfig } : {}),
       ...(effInput.maxModelLen !== undefined ? { maxModelLen: effInput.maxModelLen } : {}),
       ...(resolvedBatchedTokens !== undefined ? { maxNumBatchedTokens: resolvedBatchedTokens } : {}),
       ...(resolvedMaxSeqs !== undefined ? { maxNumSeqs: resolvedMaxSeqs } : {}),
@@ -2114,6 +2135,7 @@ export function buildHardwareDeployHrefFromCommand(
         ...(ci.numSpecTokens !== undefined && ci.numSpecTokens > 0
           ? { numSpecTokens: ci.numSpecTokens }
           : {}),
+        ...(cleanSpecConfig ? { speculativeConfig: cleanSpecConfig } : {}),
         ...(!isAutoMaxModelLen && effInput.maxModelLen !== undefined
           ? { maxModelLen: effInput.maxModelLen }
           : {}),

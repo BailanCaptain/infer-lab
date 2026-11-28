@@ -78,7 +78,7 @@ describe("parseHfConfig（Qwen3）", () => {
     expect(s.layers[2]?.mlp.kind).toBe("dense"); // (2+1)%2!=0
   });
   it("不支持的 model_type 抛错并携带类型名", () => {
-    expect(() => parseHfConfig({ model_type: "glm5_next", architectures: ["X"] })).toThrow(
+    expect(() => parseHfConfig({ model_type: "falcon_mamba", architectures: ["X"] })).toThrow(
       UnsupportedModelError,
     );
   });

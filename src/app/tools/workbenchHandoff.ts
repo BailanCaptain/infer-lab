@@ -13,6 +13,7 @@ import {
   extractDoctorModelTraitsFromSpec,
   type KvCacheDtype,
   resolveDoctorModelTraits,
+  sanitizeSpeculativeConfigRecord,
   WAVE4_DEMO_PRESETS,
   type Wave3ModelGateResult,
   type WeightPrecision,
@@ -164,6 +165,7 @@ export interface CalculatorQueryOverrides {
   gpuMemoryUtilization?: number | undefined;
   blockSize?: number | undefined;
   numSpecTokens?: number | undefined;
+  speculativeConfig?: Readonly<Record<string, unknown>> | undefined;
   maxModelLen?: number | undefined;
   maxNumBatchedTokens?: number | undefined;
   maxNumSeqs?: number | undefined;
@@ -260,6 +262,27 @@ export function parseCalculatorQueryParams(params: URLSearchParams): CalculatorQ
   if (bs !== undefined) out.blockSize = bs;
   const specTokens = parseBoundedInt("specTokens", 1, 64);
   if (specTokens !== undefined) out.numSpecTokens = specTokens;
+  const rawSpecCfg = params.get("specConfig")?.trim();
+  if (rawSpecCfg && rawSpecCfg.length <= 512) {
+    try {
+      const cleanSpec = sanitizeSpeculativeConfigRecord(JSON.parse(rawSpecCfg));
+      if (cleanSpec) {
+        out.speculativeConfig = cleanSpec;
+        const cfgSt = cleanSpec.num_speculative_tokens;
+        if (
+          out.numSpecTokens === undefined &&
+          typeof cfgSt === "number" &&
+          Number.isSafeInteger(cfgSt) &&
+          cfgSt >= 1 &&
+          cfgSt <= 64
+        ) {
+          out.numSpecTokens = cfgSt;
+        }
+      }
+    } catch {
+      // Ignore malformed specConfig query param
+    }
+  }
   const maxLen = parseBoundedInt("maxLen", 64, 1_048_576);
   if (maxLen !== undefined) out.maxModelLen = maxLen;
   const batchTokens = parseBoundedInt("batchTokens", 1, 1_048_576);
@@ -327,6 +350,12 @@ export function buildCalculatorQueryParams(
     input.numSpecTokens <= 64
   ) {
     next.set("specTokens", String(input.numSpecTokens));
+  }
+  if (input.speculativeConfig) {
+    const cleanSpec = sanitizeSpeculativeConfigRecord(input.speculativeConfig);
+    if (cleanSpec) {
+      next.set("specConfig", JSON.stringify(cleanSpec));
+    }
   }
   const effTp = input.tpSize !== undefined && isValidParallelSize(input.tpSize) ? input.tpSize : 1;
   const effPp = input.ppSize !== undefined && isValidParallelSize(input.ppSize) ? input.ppSize : 1;

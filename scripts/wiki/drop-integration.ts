@@ -1140,7 +1140,20 @@ class DropSession {
         if (hit) return hit;
       }
     }
-    if (Array.isArray(current.notes) && current.notes.length > 0) {
+    if (Array.isArray(dedupNav.activeResources) && dedupNav.activeResources.length > 0) {
+      dedupNav = {
+        ...dedupNav,
+        activeResources: (dedupNav.activeResources as Record<string, unknown>[]).map((res) => ({
+          id: res.id,
+          length: res.length,
+          eof: res.eof,
+        })),
+      };
+      current = { ...current, navigation: dedupNav };
+      const hit = maybeReturn(current);
+      if (hit) return hit;
+    }
+    if (explicitInventory && Array.isArray(current.notes) && current.notes.length > 0) {
       const origNotes = current.notes as Record<string, unknown>[];
       current = {
         ...current,
@@ -1177,19 +1190,6 @@ class DropSession {
         ...current,
         notes: relevantNotes,
       };
-      const hit = maybeReturn(current);
-      if (hit) return hit;
-    }
-    if (Array.isArray(dedupNav.activeResources) && dedupNav.activeResources.length > 0) {
-      dedupNav = {
-        ...dedupNav,
-        activeResources: (dedupNav.activeResources as Record<string, unknown>[]).map((res) => ({
-          id: res.id,
-          length: res.length,
-          eof: res.eof,
-        })),
-      };
-      current = { ...current, navigation: dedupNav };
       const hit = maybeReturn(current);
       if (hit) return hit;
     }
@@ -3651,14 +3651,24 @@ class DropSession {
             navigation: {
               searches: Array.isArray(nav.searches) && nav.searches.length > 0 ? nav.searches : undefined,
               catalog: nav.catalog ?? undefined,
-              catalogNext: frame.catalogNext ?? undefined,
+              hasCatalogNext: "catalogNext" in frame && frame.catalogNext !== undefined,
+              catalogNext: frame.catalogNext,
               inventory: nav.inventory,
               inventoryTotal: nav.inventoryTotal,
-              inventoryNext: nav.inventoryNext ?? undefined,
+              inventoryNext:
+                "inventoryNext" in nav && nav.inventoryNext !== undefined
+                  ? nav.inventoryNext
+                  : Array.isArray(nav.inventory) &&
+                      typeof nav.inventoryTotal === "number" &&
+                      nav.inventory.length < 20 &&
+                      nav.inventory.length === nav.inventoryTotal
+                    ? null
+                    : "unpaged-cap",
               plans: nav.plans ?? undefined,
-              plansStart: nav.plansStart ?? undefined,
-              plansEnd: nav.plansEnd ?? undefined,
-              plansNext: nav.plansNext ?? undefined,
+              plansStart: nav.plansStart,
+              plansEnd: nav.plansEnd,
+              hasPlansNext: "plansNext" in nav && nav.plansNext !== undefined,
+              plansNext: nav.plansNext,
               requestedPages:
                 Array.isArray(nav.requestedPages) && nav.requestedPages.length > 0
                   ? nav.requestedPages

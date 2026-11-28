@@ -884,5 +884,129 @@ describe("GPT-6.2-Astra Cross-Workbench Audit Regressions (P1 & P2)", () => {
       expect(returnedPlan.fourQuestions.q2Capacity.feasible).toBe(false);
       expect(returnedPlan.fourQuestions.q4Recommendation.feasible).toBe(false);
     }
+
+    // Round-10 P1-1..P1-8 & P2-1..P2-5: Doctor GLM W8A8+FP16 blocker, spec.dtype=float16, rms_norm_eps=1e-5, KDA num_heads=4097, index_topk=0+index_kpool=null, intermediate_size=null, n_routed_experts=0, n_routed_experts=4+omitted topk, literal SPARSE, moe_layer_freq=513, ngram specConfig round-trip, and shipped viewer.js parity
+    const glmFp16Doc = runSingleConfigDoctor(
+      "vllm serve zai-org/GLM-5.3-Flash -tp 8 -dp 2 --enable-expert-parallel --quantization w8a8_dynamic --dtype float16",
+      { mode: "full", hardwareFamily: "A3" },
+    );
+    expect(glmFp16Doc.hasBlockers).toBe(true);
+    expect(glmFp16Doc.errors.map((e) => e.id)).toContain("doc-glm-kda-requires-bf16");
+
+    expect(parseHfConfig(buildGlmWithoutField("rms_norm_eps")).rmsNormEps).toBe(1e-5);
+    expect(
+      parseHfConfig(applyGlmOverride({ mlp_layer_types: ["SPARSE"] })).layers.filter(
+        (l) => l.mlp.kind === "moe",
+      ),
+    ).toHaveLength(0);
+    expect(
+      parseHfConfig(
+        applyGlmOverride({ mlp_layer_types: null, first_k_dense_replace: 3, moe_layer_freq: 513 }),
+      ).layers.filter((l) => l.mlp.kind === "moe"),
+    ).toHaveLength(42);
+
+    const kda4097Json = JSON.stringify(
+      applyGlmOverride({
+        linear_attn_config: { head_dim: 128, num_heads: 4097, short_conv_kernel_size: 4 },
+      }),
+    );
+    expect(evalGlm(kda4097Json).fourQuestions.q1Fit.verdict).toBe("blocked");
+    const kda4097Shared = serializeCustomModelForShare(kda4097Json);
+    expect(kda4097Shared.ok).toBe(true);
+    if (kda4097Shared.ok) {
+      expect(
+        evalGlm(parseCustomModelParam(new URLSearchParams({ customModel: kda4097Shared.compact }))!)
+          .fourQuestions.q1Fit.verdict,
+      ).toBe("blocked");
+    }
+
+    const nExp4NoTopk = buildGlmWithoutField("num_experts_per_tok");
+    (nExp4NoTopk.text_config as Record<string, unknown>).n_routed_experts = 4;
+    for (const r10BadCfg of [
+      applyGlmOverride({ dtype: "float16" }),
+      applyGlmOverride({ index_topk: 0, index_kpool: null }),
+      applyGlmOverride({ intermediate_size: null }),
+      applyGlmOverride({ n_routed_experts: 0 }),
+      nExp4NoTopk,
+    ]) {
+      const rawJson = JSON.stringify(r10BadCfg);
+      const direct = evalGlm(rawJson);
+      expect(direct.fourQuestions.q1Fit.verdict).toBe("blocked");
+      expect(direct.fourQuestions.q2Capacity.feasible).toBe(false);
+      expect(direct.fourQuestions.q4Recommendation.feasible).toBe(false);
+      const shared = serializeCustomModelForShare(rawJson);
+      expect(shared.ok).toBe(true);
+      if (shared.ok) {
+        const reopened = evalGlm(
+          parseCustomModelParam(new URLSearchParams({ customModel: shared.compact }))!,
+        );
+        expect(reopened.fourQuestions.q1Fit.verdict).toBe("blocked");
+        expect(reopened.fourQuestions.q2Capacity.feasible).toBe(false);
+        expect(reopened.fourQuestions.q4Recommendation.feasible).toBe(false);
+      }
+    }
+
+    // Round-10 P1-8: Qwen3-8B ngram speculative_config preserves method:"ngram" and prompt_lookup_max:4 across Doctor -> 3D -> Calculator -> CLI
+    const ngramHref = buildHardwareDeployHrefFromCommand(
+      `vllm serve Qwen/Qwen3-8B -tp 8 --speculative-config '{"method":"ngram","num_speculative_tokens":2,"prompt_lookup_max":4}'`,
+      { cardId: "a3-die64g" },
+    );
+    expect(ngramHref).not.toBeNull();
+    const ngramPayload = extractDeployPayload(ngramHref);
+    const ngramReturn = buildCalculatorReturnToFromDeploy(ngramPayload);
+    const parsedNgramCalc = parseCalculatorQueryParams(
+      new URLSearchParams(ngramReturn.slice("/tools?".length)),
+    );
+    expect(parsedNgramCalc.speculativeConfig).toEqual({
+      method: "ngram",
+      num_speculative_tokens: 2,
+      prompt_lookup_max: 4,
+    });
+    const ngramPlan = evaluateDeployPlan({
+      model: parsedNgramCalc.presetId!,
+      cardId: parsedNgramCalc.cardId!,
+      tpSize: parsedNgramCalc.tpSize!,
+      ...(parsedNgramCalc.numSpecTokens !== undefined
+        ? { numSpecTokens: parsedNgramCalc.numSpecTokens }
+        : {}),
+      ...(parsedNgramCalc.speculativeConfig ? { speculativeConfig: parsedNgramCalc.speculativeConfig } : {}),
+    });
+    expect(ngramPlan.spec.numMtpLayers).toBe(0);
+    expect(ngramPlan.fourQuestions.q1Fit.verdict).toBe("pass");
+    const ngramCli = buildCurrentPlanCliHint(ngramPlan);
+    expect(ngramCli).toContain('"method":"ngram"');
+    expect(ngramCli).toContain('"prompt_lookup_max":4');
+    expect(ngramCli).not.toContain('"method":"mtp"');
+
+    // Round-10 P2-5: Shipped viewer.js rank-0 readout matches Calculator on omitted n_routed_experts (42 MoE / 288 exp) and empty layout arrays (45L / 288 exp)
+    const viewerSrc = readFileSync("public/experiences/whole/viewer.js", "utf8");
+    const startIdx = viewerSrc.indexOf("const DEPLOY_MODEL_SPECS=");
+    const endIdx = viewerSrc.indexOf("function computeDeployRankShard");
+    const resolveCode = viewerSrc.slice(startIdx, endIdx);
+    const evalViewerCustom = (customJson: string) => {
+      const fn = new Function(
+        "rawJson",
+        `const location={search:'?customModel='+encodeURIComponent(rawJson)};const window={parent:null};${resolveCode};return resolveCustomSpecOverride(DEPLOY_MODEL_SPECS['custom-mla']);`,
+      );
+      return fn(customJson) as {
+        L: number;
+        moe: number;
+        nExp: number;
+        moeMask: number[] | null;
+        linearMask: number[];
+      };
+    };
+    const vOmittedExp = evalViewerCustom(JSON.stringify(buildGlmWithoutField("n_routed_experts")));
+    expect(vOmittedExp.L).toBe(45);
+    expect(vOmittedExp.moe).toBe(1);
+    expect(vOmittedExp.nExp).toBe(288);
+    expect(vOmittedExp.moeMask?.filter(Boolean)).toHaveLength(42);
+    const vEmptyArrays = evalViewerCustom(
+      JSON.stringify(applyGlmOverride({ layer_types: [], mlp_layer_types: [] })),
+    );
+    expect(vEmptyArrays.L).toBe(45);
+    expect(vEmptyArrays.nExp).toBe(288);
+    expect(vEmptyArrays.linearMask.filter(Boolean)).toHaveLength(0);
+    expect(vEmptyArrays.moeMask?.filter(Boolean)).toHaveLength(45);
   });
 });

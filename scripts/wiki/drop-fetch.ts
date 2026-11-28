@@ -76,7 +76,12 @@ export function extractHtml(html: string, url: string, opts?: { maxTableCells?: 
         groupEndRow.set(groupId, idx + 1);
       });
       const grid: string[][] = [];
-      const rowHasExplicitCells: boolean[] = [];
+      const trCellNodes: ReturnType<typeof children>[] = trEntries.map(({ tr, hiddenRow }) =>
+        hiddenRow
+          ? []
+          : children(tr).filter((c) => (tag(c) === "th" || tag(c) === "td") && !isSkippedElement(c)),
+      );
+      const rowHasExplicitCells: boolean[] = trCellNodes.map((cells) => cells.length > 0);
       const occupied = new Set<string>();
       const parseColSpan = (raw: string | undefined) => {
         const match = raw !== undefined ? /^\s*(\d+)/.exec(raw) : null;
@@ -96,16 +101,10 @@ export function extractHtml(html: string, url: string, opts?: { maxTableCells?: 
       let tableLoopCells = 0;
       let tableLoopBytes = 0;
       for (let rowIdx = 0; rowIdx < trEntries.length; rowIdx += 1) {
-        const { tr, groupId, hiddenRow } = trEntries[rowIdx]!;
-        if (hiddenRow) {
-          rowHasExplicitCells[rowIdx] = false;
-          continue;
-        }
+        const { groupId, hiddenRow } = trEntries[rowIdx]!;
+        if (hiddenRow) continue;
         const groupEnd = groupEndRow.get(groupId) ?? trEntries.length;
-        const cellNodes = children(tr).filter(
-          (c) => (tag(c) === "th" || tag(c) === "td") && !isSkippedElement(c),
-        );
-        rowHasExplicitCells[rowIdx] = cellNodes.length > 0;
+        const cellNodes = trCellNodes[rowIdx]!;
         if (!cellNodes.length) continue;
         if (!grid[rowIdx]) grid[rowIdx] = [];
         let col = 0;
@@ -122,11 +121,11 @@ export function extractHtml(html: string, url: string, opts?: { maxTableCells?: 
           const cellBytes = Buffer.byteLength(cellText, "utf8");
           for (let dr = 0; dr < rowSpan; dr += 1) {
             const targetRow = rowIdx + dr;
-            const emitsRow = !(trEntries[targetRow]?.hiddenRow ?? false);
+            const emitsRow = Boolean(rowHasExplicitCells[targetRow]);
             tableLoopCells += colSpan;
             totalExpandedTableCells += colSpan;
             if (emitsRow) {
-              const estBytes = cellBytes + colSpan * 3 + 2;
+              const estBytes = cellBytes + colSpan * 3;
               tableLoopBytes += estBytes;
               totalEstimatedTableBytes += estBytes;
             }
@@ -150,7 +149,8 @@ export function extractHtml(html: string, url: string, opts?: { maxTableCells?: 
       if (!rows.length) {
         if (!captionLine) return "";
         const capOut = `\n${captionLine}\n`;
-        totalEstimatedTableBytes += Math.max(0, Buffer.byteLength(capOut, "utf8") - tableLoopBytes);
+        totalEstimatedTableBytes =
+          totalEstimatedTableBytes - tableLoopBytes + Buffer.byteLength(capOut, "utf8");
         if (totalEstimatedTableBytes > MAX_EXTRACTED_BYTES) {
           throw new Error("网页表格展开规模超过 1 MiB 安全预算，请缩小单份资料");
         }
@@ -186,7 +186,7 @@ export function extractHtml(html: string, url: string, opts?: { maxTableCells?: 
       const tableMd = emittedLines.join("\n");
       const renderedTable = captionLine ? `\n\n${captionLine}\n\n${tableMd}\n\n` : `\n\n${tableMd}\n\n`;
       const exactRenderedBytes = Buffer.byteLength(renderedTable, "utf8");
-      totalEstimatedTableBytes = baseBytesBeforeTable + Math.max(tableLoopBytes, exactRenderedBytes);
+      totalEstimatedTableBytes = baseBytesBeforeTable + exactRenderedBytes;
       if (totalEstimatedTableBytes > MAX_EXTRACTED_BYTES) {
         throw new Error("网页表格展开规模超过 1 MiB 安全预算，请缩小单份资料");
       }

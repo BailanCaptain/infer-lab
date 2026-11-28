@@ -307,6 +307,7 @@ export interface DeployPlanInput {
   /** Alias of `useV2ModelRunner` for CLI/UI callers. */
   enableModelRunnerV2?: boolean;
   numSpecTokens?: number;
+  speculativeConfig?: Readonly<Record<string, unknown>>;
   gpuMemoryUtilization?: number;
   maxModelLen?: number;
   maxNumBatchedTokens?: number;
@@ -507,6 +508,7 @@ export interface DeployPlanReport {
     localKvHeadsPerRank: number;
     localLayersPerRank: number;
     numSpecTokens: number;
+    speculativeConfig?: Readonly<Record<string, unknown>>;
     gpuMemoryUtilization: number;
     maxModelLen: number;
     maxNumBatchedTokens: number;
@@ -3025,7 +3027,12 @@ function collectQ1Findings(params: {
           sources: [kdaSrc],
         });
       }
-      if (weightPrecision === "fp16" || activationDtype === "float16" || card.family === "310P") {
+      if (
+        weightPrecision === "fp16" ||
+        activationDtype === "float16" ||
+        (activationDtype !== "bfloat16" && spec.dtype !== "bfloat16") ||
+        card.family === "310P"
+      ) {
         blockers.push({
           id: "calc-glm-kda-requires-bf16",
           severity: "error",
@@ -3660,18 +3667,23 @@ export interface DoctorModelTraitOverride {
   numAttentionHeads?: number;
   numKvHeads?: number;
   headDim?: number;
+  modelType?: string;
+  linearNumHeads?: number;
 }
 
 export function extractDoctorModelTraitsFromSpec(spec: ModelSpec): DoctorModelTraitOverride {
   const moe = getMoeInfo(spec);
   const fullAttn =
     spec.layers.find((l) => l.attention.kind !== "linear_kda")?.attention ?? spec.layers[0]?.attention;
+  const kdaAttn = spec.layers.find((l) => l.attention.kind === "linear_kda")?.attention;
   const hasMla = spec.layers.some(
     (l) => l.attention.kind === "mla" || (l.attention.kind === "dsa" && l.attention.kvLoraRank !== undefined),
   );
   return {
     isMoe: moe.isMoe,
     useMla: hasMla,
+    ...(spec.modelType ? { modelType: spec.modelType } : {}),
+    ...(kdaAttn ? { linearNumHeads: kdaAttn.linearNumKeyHeads ?? kdaAttn.numHeads } : {}),
     ...(moe.isMoe ? { numExperts: moe.numExperts, numExpertsPerTok: moe.topK } : {}),
     ...(fullAttn
       ? {
@@ -3745,6 +3757,40 @@ function quoteCliModelArg(name: string): string {
   return /[\s'"()\\]/.test(name) ? `'${name.replace(/'/g, "'\\''")}'` : name;
 }
 
+export function sanitizeSpeculativeConfigRecord(raw: unknown): Record<string, unknown> | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const entries = Object.entries(raw as Record<string, unknown>);
+  if (entries.length === 0 || entries.length > 16) return undefined;
+  const isSafeStr = (v: unknown): v is string =>
+    typeof v === "string" && v.length <= 160 && !/[\0\r\n]/.test(v);
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of entries) {
+    if (!/^[A-Za-z0-9_]{1,64}$/.test(k)) return undefined;
+    if (v === undefined) continue;
+    if (v === null || typeof v === "boolean") {
+      out[k] = v;
+    } else if (typeof v === "number") {
+      if (!Number.isFinite(v)) return undefined;
+      out[k] = v;
+    } else if (isSafeStr(v)) {
+      out[k] = v;
+    } else if (
+      Array.isArray(v) &&
+      v.length <= 16 &&
+      v.every(
+        (el) => (typeof el === "number" && Number.isFinite(el)) || isSafeStr(el) || typeof el === "boolean",
+      )
+    ) {
+      out[k] = [...v];
+    } else {
+      return undefined;
+    }
+  }
+  if (Object.keys(out).length === 0) return undefined;
+  if (JSON.stringify(out).length > 512) return undefined;
+  return out;
+}
+
 function buildServeCliCommand(params: {
   modelName: string;
   cardFamily: AscendFamily;
@@ -3758,6 +3804,8 @@ function buildServeCliCommand(params: {
   weightPrecision: WeightPrecision;
   activationDtype?: "bfloat16" | "float16" | undefined;
   numSpecTokens?: number | undefined;
+  speculativeConfig?: Readonly<Record<string, unknown>> | undefined;
+  specNumMtpLayers?: number | undefined;
   kvCacheDtype: KvCacheDtype;
   weightNzMode: 0 | 1 | 2;
   useV2ModelRunner: boolean;
@@ -3787,6 +3835,8 @@ function buildServeCliCommand(params: {
     weightPrecision,
     activationDtype,
     numSpecTokens,
+    speculativeConfig,
+    specNumMtpLayers = 0,
     kvCacheDtype,
     weightNzMode,
     useV2ModelRunner,
@@ -3831,10 +3881,22 @@ function buildServeCliCommand(params: {
         : cardFamily === "310P" || weightPrecision === "fp16"
           ? "--dtype float16"
           : "";
-  const specFlag =
-    !repairForRecommendation && numSpecTokens !== undefined && numSpecTokens > 0
-      ? `--speculative-config '{"method":"mtp","num_speculative_tokens":${numSpecTokens}}'`
-      : "";
+  const specFlag = (() => {
+    if (repairForRecommendation) return "";
+    const cleanSc = sanitizeSpeculativeConfigRecord(speculativeConfig);
+    if (cleanSc) {
+      const merged =
+        numSpecTokens !== undefined && numSpecTokens > 0
+          ? { ...cleanSc, num_speculative_tokens: numSpecTokens }
+          : cleanSc;
+      return `--speculative-config '${JSON.stringify(merged).replace(/'/g, "'\\''")}'`;
+    }
+    if (numSpecTokens !== undefined && numSpecTokens > 0) {
+      const defaultMethod = specNumMtpLayers > 0 ? "mtp" : "ngram";
+      return `--speculative-config '${JSON.stringify({ method: defaultMethod, num_speculative_tokens: numSpecTokens })}'`;
+    }
+    return "";
+  })();
   const nzFlag =
     weightNzMode === 0 || weightNzMode === 2
       ? `--additional-config '{"weight_nz_mode":${weightNzMode}}'`
@@ -3896,6 +3958,8 @@ export function buildCurrentPlanCliHint(plan: DeployPlanReport): string {
     weightPrecision: s.weightPrecision,
     activationDtype: s.activationDtype,
     numSpecTokens: s.numSpecTokens,
+    speculativeConfig: s.speculativeConfig,
+    specNumMtpLayers: plan.spec.numMtpLayers,
     kvCacheDtype: s.kvCacheDtype,
     weightNzMode: s.weightNzMode,
     useV2ModelRunner: Boolean(s.useV2ModelRunner),
@@ -4170,7 +4234,13 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
       : DEFAULT_MAX_NUM_SEQS;
   const maxNumSeqs = Math.max(1, Math.round(rawSeqs));
   const allowLongMaxModelLen = Boolean(input.allowLongMaxModelLen);
-  const numSpecTokens = Math.max(0, Math.round(input.numSpecTokens ?? 0));
+  const cleanSpeculativeConfig = sanitizeSpeculativeConfigRecord(input.speculativeConfig);
+  const rawSpecTokensFromCfg =
+    typeof cleanSpeculativeConfig?.num_speculative_tokens === "number" &&
+    Number.isFinite(cleanSpeculativeConfig.num_speculative_tokens)
+      ? cleanSpeculativeConfig.num_speculative_tokens
+      : undefined;
+  const numSpecTokens = Math.max(0, Math.round(input.numSpecTokens ?? rawSpecTokensFromCfg ?? 0));
   const enforceEager = Boolean(input.enforceEager ?? false);
   const cudagraphMode: CudaGraphMode = enforceEager
     ? "NONE"
@@ -5243,6 +5313,7 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
       localKvHeadsPerRank,
       localLayersPerRank,
       numSpecTokens,
+      ...(cleanSpeculativeConfig ? { speculativeConfig: cleanSpeculativeConfig } : {}),
       gpuMemoryUtilization,
       maxModelLen,
       maxNumBatchedTokens,

@@ -735,6 +735,60 @@ function evaluateCommonCliAndEnvFindings(
     });
   }
 
+  // 7. GLM-5.3-Flash (glm5_next) AscendC KDA startup constraints (BF16 activations, TP head divisibility, spec <= 7)
+  if ((input.modelType ?? "").toLowerCase().startsWith("glm5_next")) {
+    const kdaSrc = `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/models/glm5next/kda.py#L148-L162`;
+    if (input.modelDtype === "float16" || input.modelDtype === "float32" || input.hardwareFamily === "310P") {
+      const { wikiRefs, deepLinks } = resolveWikiRefs("linear-attention", resolver);
+      findings.push({
+        id: "doc-glm-kda-requires-bf16",
+        scope,
+        category: "hardware-dtype",
+        title: "GLM-5.3 AscendC KDA 算子要求 BF16 激活（禁止 --dtype float16 或 310P）",
+        judgment: "error",
+        evidenceLevel: "C",
+        sources: [kdaSrc],
+        message: `ValueError: Glm5NextLinearAttention 强制校验 vllm_config.model_config.dtype == torch.bfloat16（即便开启 W8A8 / FP8 权重量化，当前激活 dtype=${input.modelDtype ?? "float16"} 也会在启动期直接报错）。`,
+        remediation:
+          "移除 --dtype float16（保持默认或显式 --dtype bfloat16），并在支持 BF16 的 Atlas A2 / A3 / A5 设备上运行。",
+        wikiRefs,
+        deepLinks,
+      });
+    }
+    if (input.linearNumHeads !== undefined && input.linearNumHeads > 0 && input.linearNumHeads % tp !== 0) {
+      const { wikiRefs, deepLinks } = resolveWikiRefs("linear-attention", resolver);
+      findings.push({
+        id: "doc-glm-kda-heads-tp-indivisible",
+        scope,
+        category: "parallelism",
+        title: "GLM-5.3 KDA linear_num_heads 不能被 TP 整除",
+        judgment: "error",
+        evidenceLevel: "C",
+        sources: [kdaSrc],
+        message: `AssertionError: Glm5NextLinearAttention 断言 linear_num_heads (${input.linearNumHeads}) % tp_size (${tp}) == 0 失败。`,
+        remediation: `选择能整除 ${input.linearNumHeads} 的 TP 并行度。`,
+        wikiRefs,
+        deepLinks,
+      });
+    }
+    if (input.numSpecTokens !== undefined && input.numSpecTokens > 7) {
+      const { wikiRefs, deepLinks } = resolveWikiRefs("linear-attention", resolver);
+      findings.push({
+        id: "doc-glm-kda-spec-tokens-limit",
+        scope,
+        category: "graph-sched",
+        title: "GLM-5.3 AscendC KDA 投机步数上限为 7",
+        judgment: "error",
+        evidenceLevel: "C",
+        sources: [kdaSrc],
+        message: `ValueError: Glm5NextLinearAttention 校验 num_speculative_tokens (${input.numSpecTokens}) + 1 <= 8 失败（最多支持 7 个投机 token）。`,
+        remediation: "将 --speculative-config 中的 num_speculative_tokens 调低至 <= 7。",
+        wikiRefs,
+        deepLinks,
+      });
+    }
+  }
+
   return findings;
 }
 

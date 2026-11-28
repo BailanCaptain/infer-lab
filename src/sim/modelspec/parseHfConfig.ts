@@ -173,20 +173,26 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
 
   // Detect Wave 4 architecture flags (MLA / CSA2 / KDA / Engram)
   const hasExplicitMlaRank = cfg.kv_lora_rank !== undefined && cfg.kv_lora_rank !== null;
-  const hasMlaFlag =
-    SUPPORTED_MLA.has(modelTypeLower) ||
-    hasExplicitMlaRank ||
-    (isGlm5NextArch && cfg.mla !== false && cfg.kv_lora_rank !== null);
-  const hasCsa2Flag =
-    isTruthyFlag(cfg.index_topk) ||
-    isTruthyFlag(cfg.dsa) ||
-    isTruthyFlag(cfg.csa2) ||
-    isTruthyFlag(cfg.use_csa2) ||
-    isTruthyFlag(cfg.cross_stage_attention) ||
-    isTruthyFlag(cfg.uses_sfa_sparse) ||
-    modelTypeLower === "deepseek_v4" ||
-    modelTypeLower === "deepseek_v41" ||
-    modelTypeLower.includes("csa2");
+  const glmMlaNope = cfg.mla_use_nope !== undefined ? cfg.mla_use_nope : (cfg.mla_nope ?? true);
+  const hasMlaFlag = isGlm5NextArch
+    ? cfg.q_lora_rank !== null ||
+      cfg.kv_lora_rank !== null ||
+      cfg.qk_nope_head_dim !== null ||
+      cfg.qk_rope_head_dim !== null ||
+      cfg.v_head_dim !== null ||
+      glmMlaNope === true
+    : SUPPORTED_MLA.has(modelTypeLower) || hasExplicitMlaRank;
+  const hasCsa2Flag = isGlm5NextArch
+    ? cfg.index_topk !== undefined && cfg.index_topk !== null
+    : isTruthyFlag(cfg.index_topk) ||
+      isTruthyFlag(cfg.dsa) ||
+      isTruthyFlag(cfg.csa2) ||
+      isTruthyFlag(cfg.use_csa2) ||
+      isTruthyFlag(cfg.cross_stage_attention) ||
+      isTruthyFlag(cfg.uses_sfa_sparse) ||
+      modelTypeLower === "deepseek_v4" ||
+      modelTypeLower === "deepseek_v41" ||
+      modelTypeLower.includes("csa2");
   const rawLayerTypes = Array.isArray(cfg.layer_types) ? (cfg.layer_types as unknown[]) : null;
   const rawLinearAttnCfg =
     cfg.linear_attn_config &&
@@ -278,7 +284,9 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
     assertBoundedInt(rawExpertVal, rawExpertKey ?? "n_routed_experts", 0, HF_CONFIG_LIMITS.num_experts[1]);
   }
   const hasRoutedExperts = rawExpertVal !== undefined && rawExpertVal > 0;
-  const isMoeType = SUPPORTED_MOE.has(modelTypeLower) || hasRoutedExperts;
+  const isMoeType = isGlm5NextArch
+    ? cfg.n_routed_experts !== null
+    : SUPPORTED_MOE.has(modelTypeLower) || hasRoutedExperts;
   const moeIntermediateRaw =
     cfg.moe_intermediate_size !== undefined && cfg.moe_intermediate_size !== null
       ? assertBoundedInt(
@@ -289,14 +297,13 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
       : isGlm5NextArch && cfg.moe_intermediate_size === undefined
         ? 2048
         : undefined;
-  const intermediateFallback =
-    isGlm5NextArch && cfg.intermediate_size === undefined
-      ? 12288
-      : isMoeType && moeIntermediateRaw !== undefined
-        ? moeIntermediateRaw
-        : isWave4Arch
-          ? Math.round(hidden * 4)
-          : undefined;
+  const intermediateFallback = isGlm5NextArch
+    ? 12288
+    : isMoeType && moeIntermediateRaw !== undefined
+      ? moeIntermediateRaw
+      : isWave4Arch
+        ? Math.round(hidden * 4)
+        : undefined;
   const intermediate = assertBoundedInt(
     num(cfg, "intermediate_size", used, intermediateFallback),
     "intermediate_size",
@@ -374,7 +381,7 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
       : undefined;
 
     const sparseTopK = hasCsa2Flag
-      ? assertBoundedInt(num(cfg, "index_topk", used, 2048), "index_topk", 1, 1_048_576)
+      ? assertBoundedInt(num(cfg, "index_topk", used, 2048), "index_topk", isGlm5NextArch ? 0 : 1, 1_048_576)
       : undefined;
     const indexHeadDim = hasCsa2Flag
       ? assertBoundedInt(num(cfg, "index_head_dim", used, 128), "index_head_dim", 1, 8192)
@@ -534,7 +541,7 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
         typeof rawGlmLinearNumHeads === "number" &&
         Number.isSafeInteger(rawGlmLinearNumHeads) &&
         rawGlmLinearNumHeads >= 1 &&
-        rawGlmLinearNumHeads <= 4096
+        rawGlmLinearNumHeads <= 65536
           ? rawGlmLinearNumHeads
           : 64;
       const safeGlmHeadDim =
@@ -755,15 +762,20 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
       !Array.isArray(cfg.mlp_layer_types) ||
       (!isGlm5NextArch && cfg.mlp_layer_types.length === 0) ||
       cfg.mlp_layer_types.some(
-        (t) => typeof t !== "string" || !["dense", "sparse", "moe", "mlp"].includes(t.trim().toLowerCase()),
+        (t) =>
+          typeof t !== "string" ||
+          (!isGlm5NextArch && !["dense", "sparse", "moe", "mlp"].includes(t.trim().toLowerCase())),
       )
     ) {
       throw new Error('config 字段 mlp_layer_types 必须是由 "dense" / "sparse" 组成的非空字符串数组');
     }
   }
-  const rawMlpLayerTypes = Array.isArray(cfg.mlp_layer_types)
-    ? (cfg.mlp_layer_types as string[]).map((t) => t.trim().toLowerCase())
-    : null;
+  const rawGlmMlpLayerTypes =
+    isGlm5NextArch && Array.isArray(cfg.mlp_layer_types) ? (cfg.mlp_layer_types as string[]) : null;
+  const rawMlpLayerTypes =
+    !isGlm5NextArch && Array.isArray(cfg.mlp_layer_types)
+      ? (cfg.mlp_layer_types as string[]).map((t) => t.trim().toLowerCase())
+      : null;
 
   const baseAttentionForLayer = (layerIdx: number): AttentionSpec => {
     if (!linearAttention) return fullAttention;
@@ -823,6 +835,8 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
 
   // MLP：支持 qwen3_moe / qwen2_moe / mixtral / deepseek_v2/v3/v4 MoE（含 first_k_dense_replace / n_routed_experts / n_shared_experts）
   let layers: LayerSpec[];
+  let glmMoeExpertCountRaw: number | undefined;
+  let glmMoeTopKRaw: unknown;
   if (isMoeType) {
     const expertKey =
       cfg.n_routed_experts !== undefined && cfg.n_routed_experts !== null
@@ -832,36 +846,46 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
           : !isGlm5NextArch && cfg.num_local_experts !== undefined && cfg.num_local_experts !== null
             ? "num_local_experts"
             : "n_routed_experts";
-    const numExperts = assertBoundedInt(
+    const parsedExperts = assertBoundedInt(
       num(cfg, expertKey, used, isGlm5NextArch && cfg.n_routed_experts === undefined ? 288 : undefined),
       expertKey,
-      ...HF_CONFIG_LIMITS.num_experts,
+      isGlm5NextArch ? 0 : HF_CONFIG_LIMITS.num_experts[0],
+      HF_CONFIG_LIMITS.num_experts[1],
     );
+    glmMoeExpertCountRaw = parsedExperts;
+    const numExperts = isGlm5NextArch ? Math.max(1, parsedExperts) : parsedExperts;
     used.add("n_routed_experts");
     used.add("num_experts");
     used.add("num_local_experts");
     used.add("num_selected_experts");
     used.add("num_experts_per_token");
-    const topK = assertBoundedInt(
-      cfg.num_experts_per_tok !== undefined && cfg.num_experts_per_tok !== null
-        ? num(cfg, "num_experts_per_tok", used)
-        : cfg.num_experts_per_token !== undefined && cfg.num_experts_per_token !== null
-          ? num(cfg, "num_experts_per_token", used)
-          : num(cfg, "num_selected_experts", used, Math.min(isGlm5NextArch ? 7 : 8, numExperts)),
-      "num_experts_per_tok",
-      1,
-      numExperts,
-    );
+    used.add("num_experts_per_tok");
+    glmMoeTopKRaw =
+      "num_experts_per_tok" in cfg && cfg.num_experts_per_tok !== undefined
+        ? cfg.num_experts_per_tok
+        : cfg.num_experts_per_token !== undefined
+          ? cfg.num_experts_per_token
+          : 7;
+    const topK = isGlm5NextArch
+      ? typeof glmMoeTopKRaw === "number" && Number.isSafeInteger(glmMoeTopKRaw) && glmMoeTopKRaw >= 1
+        ? Math.min(numExperts, glmMoeTopKRaw)
+        : Math.min(numExperts, 7)
+      : assertBoundedInt(
+          cfg.num_experts_per_tok !== undefined && cfg.num_experts_per_tok !== null
+            ? num(cfg, "num_experts_per_tok", used)
+            : cfg.num_experts_per_token !== undefined && cfg.num_experts_per_token !== null
+              ? num(cfg, "num_experts_per_token", used)
+              : num(cfg, "num_selected_experts", used, Math.min(8, numExperts)),
+          "num_experts_per_tok",
+          1,
+          numExperts,
+        );
     const moeIntermediate = assertBoundedInt(
       num(
         cfg,
         "moe_intermediate_size",
         used,
-        modelTypeLower === "mixtral"
-          ? intermediate
-          : isGlm5NextArch && cfg.moe_intermediate_size === undefined
-            ? 2048
-            : undefined,
+        modelTypeLower === "mixtral" ? intermediate : isGlm5NextArch ? 2048 : undefined,
       ),
       "moe_intermediate_size",
       ...HF_CONFIG_LIMITS.moe_intermediate_size,
@@ -892,23 +916,26 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
     const sharedIntermediate =
       numSharedExperts > 0 ? (sharedIntermediateRaw > 0 ? sharedIntermediateRaw : moeIntermediate) : 0;
     const normTopkProb = bool(cfg, "norm_topk_prob", used, isGlm5NextArch);
+    used.add("decoder_sparse_step");
+    used.add("moe_layer_freq");
     const hasZeroBasedMoeLayerFreq =
       !isGlm5NextArch &&
       cfg.moe_layer_freq !== undefined &&
       cfg.moe_layer_freq !== null &&
       cfg.decoder_sparse_step === undefined;
-    const sparseStep = assertBoundedInt(
-      num(cfg, "decoder_sparse_step", used, num(cfg, "moe_layer_freq", used, 1)),
-      "decoder_sparse_step",
-      1,
-      512,
-    );
-    const firstKDenseReplace = assertBoundedInt(
-      num(cfg, "first_k_dense_replace", used, 0),
-      "first_k_dense_replace",
-      0,
-      512,
-    );
+    const sparseStep = isGlm5NextArch
+      ? 1
+      : assertBoundedInt(
+          num(cfg, "decoder_sparse_step", used, num(cfg, "moe_layer_freq", used, 1)),
+          "decoder_sparse_step",
+          1,
+          512,
+        );
+    used.add("first_k_dense_replace");
+    const firstKDenseReplace =
+      isGlm5NextArch && cfg.first_k_dense_replace === null
+        ? 0
+        : assertBoundedInt(num(cfg, "first_k_dense_replace", used, 0), "first_k_dense_replace", 0, 512);
     used.add("mlp_only_layers");
     const mlpOnly = new Set(
       !isGlm5NextArch && cfg.mlp_only_layers !== undefined && cfg.mlp_only_layers !== null
@@ -929,18 +956,18 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
     layers = Array.from({ length: numLayers }, (_, i) => {
       let isMoeLayer: boolean;
       if (isGlm5NextArch) {
-        if (rawMlpLayerTypes !== null) {
+        if (rawGlmMlpLayerTypes !== null) {
           const mlpType =
-            i < rawMlpLayerTypes.length
-              ? rawMlpLayerTypes[i]!
-              : rawMlpLayerTypes.length > 0
-                ? rawMlpLayerTypes[rawMlpLayerTypes.length - 1]!
+            i < rawGlmMlpLayerTypes.length
+              ? rawGlmMlpLayerTypes[i]!
+              : rawGlmMlpLayerTypes.length > 0
+                ? rawGlmMlpLayerTypes[rawGlmMlpLayerTypes.length - 1]!
                 : "sparse";
-          isMoeLayer = numExperts > 0 && mlpType === "sparse";
+          isMoeLayer = mlpType === "sparse";
         } else if (cfg.first_k_dense_replace === null) {
-          isMoeLayer = numExperts > 0;
+          isMoeLayer = true;
         } else {
-          isMoeLayer = numExperts > 0 && i >= firstKDenseReplace;
+          isMoeLayer = i >= firstKDenseReplace;
         }
       } else if (rawMlpLayerTypes !== null) {
         const mlpType =
@@ -1222,6 +1249,60 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
       });
     }
     const hasGlmMlaLayer = layers.some((l) => l.attention.kind !== "linear_kda");
+    const hasGlmDenseLayer = layers.some((l) => l.mlp.kind === "dense");
+    const hasGlmMoeLayer = layers.some((l) => l.mlp.kind === "moe");
+    if (cfg.rms_norm_eps === null) {
+      startupConfigErrors.push({
+        id: "calc-glm-rms-norm-eps-required",
+        title: "GLM-5.3 RMSNorm 要求非空 rms_norm_eps",
+        message: "Glm5NextDecoderLayer 校验：rms_norm_eps 不能为 null。",
+        remediation: "将 rms_norm_eps 恢复为正浮点数（默认 1e-5）。",
+        source: "vllm-ascend@c09d3e20:vllm_ascend/models/glm5next/model.py#L343",
+      });
+    }
+    if (hasGlmDenseLayer && cfg.intermediate_size === null) {
+      startupConfigErrors.push({
+        id: "calc-glm-dense-intermediate-required",
+        title: "GLM-5.3 稠密 MLP 层要求非空 intermediate_size",
+        message:
+          "Glm5NextMLP 校验：存在稠密 MLP 层（如前 3 层 dense）时，intermediate_size=null 会直接导致线性投影初始化失败。",
+        remediation: "将 intermediate_size 恢复为正整数（默认 12288）或移除 null 覆盖。",
+        source: "vllm-ascend@c09d3e20:vllm_ascend/models/glm5next/model.py#L335-L342",
+      });
+    }
+    if (hasGlmMoeLayer) {
+      if (glmMoeExpertCountRaw === undefined || glmMoeExpertCountRaw < 1) {
+        startupConfigErrors.push({
+          id: "calc-glm-moe-experts-invalid",
+          title: "GLM-5.3 稀疏 MoE 层要求 n_routed_experts >= 1",
+          message: `Glm5NextMoE 校验：存在 sparse 层且 n_routed_experts=${String(glmMoeExpertCountRaw ?? cfg.n_routed_experts)} <= 0，路由器与专家组无法构造。`,
+          remediation: "将 n_routed_experts 设为正整数（默认 288），或设为 null 切换为全稠密模型。",
+          source: "vllm-ascend@c09d3e20:vllm_ascend/models/glm5next/model.py#L168-L216",
+        });
+      } else if (
+        typeof glmMoeTopKRaw !== "number" ||
+        !Number.isSafeInteger(glmMoeTopKRaw) ||
+        glmMoeTopKRaw < 1 ||
+        glmMoeTopKRaw > glmMoeExpertCountRaw
+      ) {
+        startupConfigErrors.push({
+          id: "calc-glm-moe-topk-invalid",
+          title: "GLM-5.3 MoE 激活专家数 num_experts_per_tok 越界或为空",
+          message: `Glm5NextMoE 校验：num_experts_per_token=${String(glmMoeTopKRaw)} 不满足 1 <= top_k <= n_routed_experts (${glmMoeExpertCountRaw})。`,
+          remediation: `显式设置满足 1 <= num_experts_per_tok <= ${glmMoeExpertCountRaw} 的正整数。`,
+          source: "vllm-ascend@c09d3e20:vllm_ascend/models/glm5next/model.py#L196-L216",
+        });
+      }
+      if (cfg.moe_intermediate_size === null) {
+        startupConfigErrors.push({
+          id: "calc-glm-moe-intermediate-required",
+          title: "GLM-5.3 稀疏 MoE 层要求非空 moe_intermediate_size",
+          message: "Glm5NextMoE 校验：存在 sparse 层时 moe_intermediate_size 不能为 null。",
+          remediation: "将 moe_intermediate_size 恢复为正整数（默认 2048）或移除 null 覆盖。",
+          source: "vllm-ascend@c09d3e20:vllm_ascend/models/glm5next/model.py#L180-L205",
+        });
+      }
+    }
     if (
       hasGlmMlaLayer &&
       cfg.index_topk !== undefined &&
@@ -1230,16 +1311,31 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
         cfg.index_n_heads === null ||
         cfg.index_head_dim === undefined ||
         cfg.index_head_dim === null ||
+        cfg.index_kpool === null ||
         cfg.q_lora_rank === null)
     ) {
       startupConfigErrors.push({
         id: "calc-glm-indexer-dims-required",
-        title: "GLM-5.3 稀疏索引器要求显式非空 index_n_heads / index_head_dim / q_lora_rank",
+        title: "GLM-5.3 稀疏索引器要求显式非空 index_n_heads / index_head_dim / index_kpool / q_lora_rank",
         message:
-          "Glm5Next Indexer 断言失败：启用 index_topk 时，index_n_heads 与 index_head_dim 必须显式配置为正整数（默认值为 None），且 q_lora_rank 不能为 null。",
+          "Glm5Next Indexer 断言失败：启用 index_topk 时，index_n_heads、index_head_dim 必须显式配置，且 index_kpool 与 q_lora_rank 不能为 null。",
         remediation:
-          "为稀疏索引器补充有效的整数维度（如 index_n_heads=64, index_head_dim=128, q_lora_rank=1536）。",
-        source: "vllm-ascend@c09d3e20:vllm_ascend/models/glm5next/attention.py#L59-L62",
+          "为稀疏索引器补充有效的整数维度（如 index_n_heads=32, index_head_dim=128, index_kpool=4, q_lora_rank=1536）。",
+        source: "vllm-ascend@c09d3e20:vllm_ascend/models/glm5next/attention.py#L56-L62",
+      });
+    }
+    if (
+      hasGlmMlaLayer &&
+      cfg.index_topk !== undefined &&
+      cfg.index_topk !== null &&
+      (typeof cfg.index_topk !== "number" || !Number.isSafeInteger(cfg.index_topk) || cfg.index_topk < 1)
+    ) {
+      startupConfigErrors.push({
+        id: "calc-glm-indexer-topk-positive",
+        title: "GLM-5.3 稀疏索引器要求正整数 index_topk",
+        message: `Glm5Next Indexer / KPool 校验：index_topk=${String(cfg.index_topk)} 非法（非 null 时会启用稀疏索引器，要求正整数且可被 index_kpool 整除）。`,
+        remediation: "将 index_topk 设为正整数（如 2048），或设为 null 关闭稀疏索引器。",
+        source: "vllm-ascend@c09d3e20:vllm_ascend/models/glm5next/attention.py#L258",
       });
     }
     if (
@@ -1264,7 +1360,8 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
       if (
         typeof rawGlmLinearNumHeads !== "number" ||
         !Number.isSafeInteger(rawGlmLinearNumHeads) ||
-        rawGlmLinearNumHeads < 1
+        rawGlmLinearNumHeads < 1 ||
+        rawGlmLinearNumHeads > 65536
       ) {
         startupConfigErrors.push({
           id: "calc-glm-kda-num-heads-invalid",
@@ -1342,7 +1439,12 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
       used,
       bool(root, "tie_word_embeddings", new Set(), false),
     ),
-    rmsNormEps: num(cfg, "rms_norm_eps", used, 1e-6),
+    rmsNormEps: num(
+      cfg,
+      "rms_norm_eps",
+      used,
+      isGlm5NextArch && cfg.rms_norm_eps === undefined ? 1e-5 : 1e-6,
+    ),
     dtype,
     bytesPerParam: dtypeBytes,
     initializerRange: num(cfg, "initializer_range", used, 0.02),
@@ -1670,6 +1772,7 @@ export function extractStructuralHfConfig(raw: unknown): Record<string, unknown>
     hasRopeScaling: Boolean(s.hasRopeScaling),
     vocab: s.vocab,
     tieWordEmbeddings: s.tieWordEmbeddings,
+    rmsNormEps: s.rmsNormEps,
     dtype: s.dtype,
     bytesPerParam: s.bytesPerParam,
     maxPosition: s.maxPosition,

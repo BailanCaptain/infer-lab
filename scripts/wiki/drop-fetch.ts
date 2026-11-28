@@ -42,8 +42,9 @@ export function extractHtml(html: string, url: string) {
     if (isSkippedElement(n)) return "";
     if (t === "table") {
       const captions: string[] = [];
-      const trNodes: Node[] = [];
-      const collectRows = (node: Node) => {
+      const trEntries: { tr: Node; groupId: number }[] = [];
+      let nextGroupId = 1;
+      const collectRows = (node: Node, currentGroupId: number) => {
         if (isSkippedElement(node)) return;
         const nt = tag(node);
         if (nt === "caption") {
@@ -56,32 +57,48 @@ export function extractHtml(html: string, url: string) {
           return;
         }
         if (nt === "tr") {
-          trNodes.push(node);
+          trEntries.push({ tr: node, groupId: currentGroupId });
           return;
         }
+        const childGroupId =
+          nt === "thead" || nt === "tbody" || nt === "tfoot" ? nextGroupId++ : currentGroupId;
         for (const child of children(node)) {
-          if (tag(child) !== "table") collectRows(child);
+          if (tag(child) !== "table") collectRows(child, childGroupId);
         }
       };
-      collectRows(n);
+      collectRows(n, 0);
+      const activeRows = trEntries.filter(({ tr }) =>
+        children(tr).some((c) => (tag(c) === "th" || tag(c) === "td") && !isSkippedElement(c)),
+      );
+      const groupEndRow = new Map<number, number>();
+      activeRows.forEach(({ groupId }, idx) => {
+        groupEndRow.set(groupId, idx + 1);
+      });
       const grid: string[][] = [];
       const occupied = new Set<string>();
-      const parseSpan = (raw: string | undefined, cap: number) => {
+      const parseColSpan = (raw: string | undefined) => {
         const parsed = Number.parseInt(raw ?? "1", 10);
-        return Number.isFinite(parsed) && parsed > 1 ? Math.min(cap, parsed) : 1;
+        return Number.isFinite(parsed) && parsed > 1 ? Math.min(32, parsed) : 1;
       };
-      let rowIdx = 0;
-      for (const tr of trNodes) {
+      const parseRowSpan = (raw: string | undefined, rowIdx: number, groupEnd: number) => {
+        if (raw !== undefined && raw.trim() === "0") {
+          return Math.min(128, Math.max(1, groupEnd - rowIdx));
+        }
+        const parsed = Number.parseInt(raw ?? "1", 10);
+        return Number.isFinite(parsed) && parsed > 1 ? Math.min(128, parsed) : 1;
+      };
+      for (let rowIdx = 0; rowIdx < activeRows.length; rowIdx += 1) {
+        const { tr, groupId } = activeRows[rowIdx]!;
+        const groupEnd = groupEndRow.get(groupId) ?? activeRows.length;
         const cellNodes = children(tr).filter(
           (c) => (tag(c) === "th" || tag(c) === "td") && !isSkippedElement(c),
         );
-        if (!cellNodes.length && ![...occupied].some((k) => k.startsWith(`${rowIdx},`))) continue;
         if (!grid[rowIdx]) grid[rowIdx] = [];
         let col = 0;
         for (const c of cellNodes) {
           while (occupied.has(`${rowIdx},${col}`)) col += 1;
-          const colSpan = parseSpan(attr(c, "colspan"), 32);
-          const rowSpan = parseSpan(attr(c, "rowspan"), 128);
+          const colSpan = parseColSpan(attr(c, "colspan"));
+          const rowSpan = parseRowSpan(attr(c, "rowspan"), rowIdx, groupEnd);
           const cellText = children(c)
             .map(text)
             .join("")
@@ -98,7 +115,6 @@ export function extractHtml(html: string, url: string) {
           }
           col += colSpan;
         }
-        rowIdx += 1;
       }
       const rows = grid.filter((r) => Array.isArray(r) && r.length > 0);
       const captionLine = captions.join(" ").trim();

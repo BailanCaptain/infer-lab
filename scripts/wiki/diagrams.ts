@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
@@ -339,7 +339,10 @@ export function loadDiagrams(wikiRoot: string): {
   const dir = join(wikiRoot, DIAGRAM_DIR);
   const diagrams = new Map<string, LoadedDiagram>();
   const problems: DiagramProblem[] = [];
-  if (!existsSync(dir)) return { diagrams, problems };
+  const rootStat = lstatSync(wikiRoot, { throwIfNoEntry: false });
+  if (!rootStat || rootStat.isSymbolicLink()) return { diagrams, problems };
+  const dirStat = lstatSync(dir, { throwIfNoEntry: false });
+  if (!dirStat || dirStat.isSymbolicLink() || !dirStat.isDirectory()) return { diagrams, problems };
   const entries = readdirSync(dir).sort();
   const yamlIds = new Set(entries.filter((n) => n.endsWith(".yaml")).map((n) => n.slice(0, -".yaml".length)));
   for (const name of entries) {
@@ -358,7 +361,17 @@ export function loadDiagrams(wikiRoot: string): {
     const id = name.slice(0, -".yaml".length);
     const specFile = `${DIAGRAM_DIR}/${name}`;
     const svgFile = `${DIAGRAM_DIR}/${id}.svg`;
-    const parsed = diagramSpecSchema.safeParse(parseYaml(readFileSync(join(dir, name), "utf8")));
+    const specDiskPath = join(dir, name);
+    const specStat = lstatSync(specDiskPath, { throwIfNoEntry: false });
+    if (!specStat || specStat.isSymbolicLink() || !specStat.isFile()) {
+      problems.push({
+        file: specFile,
+        rule: "diagram-spec",
+        message: `不接受符号链接或非常规文件 ${specFile}`,
+      });
+      continue;
+    }
+    const parsed = diagramSpecSchema.safeParse(parseYaml(readFileSync(specDiskPath, "utf8")));
     if (!parsed.success) {
       problems.push({
         file: specFile,
@@ -377,11 +390,20 @@ export function loadDiagrams(wikiRoot: string): {
     }
     if (isNativeSvgSpec(parsed.data)) {
       const svgDiskPath = join(dir, `${id}.svg`);
-      if (!existsSync(svgDiskPath)) {
+      const svgStat = lstatSync(svgDiskPath, { throwIfNoEntry: false });
+      if (!svgStat) {
         problems.push({
           file: specFile,
           rule: "diagram-missing",
           message: `原生 SVG 图缺少同名配套文件 ${svgFile}`,
+        });
+        continue;
+      }
+      if (svgStat.isSymbolicLink() || !svgStat.isFile()) {
+        problems.push({
+          file: svgFile,
+          rule: "diagram-spec",
+          message: `原生 SVG 图不接受符号链接或非常规文件 ${svgFile}`,
         });
         continue;
       }

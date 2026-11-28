@@ -2739,5 +2739,87 @@ describe("Wave 7 Precision & Topology Regressions (A.1–A.5)", () => {
       ),
     );
     expect(dsRec295k.byKey.kvTokens.status).toBe("within-interval");
+
+    // 14. Round-6 P1-2 & P2-3: GLM-5.3-Flash blocks index_kpool_always_select_tail=false, and defaults omitted index_kpool to 4 (6,602,752 B/block)
+    const glmNoSelectTail = evaluateDeployPlan({
+      model: {
+        ...glmPreset.config,
+        index_kpool_always_select_tail: false,
+      },
+      cardId: "a3-die64g",
+      version: "v0.30.0",
+      weightPrecision: "w8a8_dynamic",
+      tpSize: 8,
+      dpSize: 2,
+      enableEp: true,
+      enforceEager: true,
+      gpuMemoryUtilization: 0.9,
+      maxModelLen: 8192,
+      maxNumBatchedTokens: 512,
+      maxNumSeqs: 1,
+    });
+    expect(glmNoSelectTail.fourQuestions.q1Fit.verdict).toBe("blocked");
+    expect(
+      glmNoSelectTail.fourQuestions.q1Fit.blockers.some(
+        (b) => b.id === "calc-glm-kpool-select-tail-required",
+      ),
+    ).toBe(true);
+    expect(glmNoSelectTail.fourQuestions.q2Capacity.feasible).toBe(false);
+    expect(glmNoSelectTail.fourQuestions.q4Recommendation.feasible).toBe(false);
+
+    const { index_kpool: _omittedKpool, ...glmWithoutKpool } = glmPreset.config;
+    const glmDefaultKpoolPlan = evaluateDeployPlan({
+      model: glmWithoutKpool,
+      cardId: "a3-die64g",
+      version: "v0.30.0",
+      weightPrecision: "w8a8_dynamic",
+      tpSize: 8,
+      dpSize: 2,
+      enableEp: true,
+      enforceEager: true,
+      gpuMemoryUtilization: 0.9,
+      maxModelLen: 8192,
+      maxNumBatchedTokens: 512,
+      maxNumSeqs: 1,
+    });
+    expect(glmDefaultKpoolPlan.fourQuestions.q2Capacity.kvBytesPerBlock).toBe(6602752);
+    expect(glmDefaultKpoolPlan.fourQuestions.q2Capacity.feasible).toBe(true);
+    expect(glmDefaultKpoolPlan.fourQuestions.q4Recommendation.feasible).toBe(true);
+
+    // 15. Round-6 P2-4: PP=2 DeepSeek DSpark token reconciliation matches with and without restated budget line (736,744 tokens)
+    const dsPp2Dspark = evaluateDeployPlan({
+      model: "deepseek-v4-1-flash",
+      cardId: "a3-die64g",
+      version: "v0.30.0",
+      weightPrecision: "w8a8_dynamic",
+      tpSize: 16,
+      ppSize: 2,
+      dpSize: 2,
+      enableEp: true,
+      enforceEager: true,
+      gpuMemoryUtilization: 0.685,
+      maxModelLen: 262144,
+      maxNumBatchedTokens: 131072,
+      maxNumSeqs: 1,
+      numSpecTokens: 5,
+      useV2ModelRunner: true,
+      allowLongMaxModelLen: true,
+    });
+    const recNoBudget = reconcileStartupLog(
+      dsPp2Dspark,
+      parseAscendStartupLog("INFO [kv_cache_utils.py:2396] NPU KV cache size: 736,744 tokens"),
+    );
+    const recSameBudget = reconcileStartupLog(
+      dsPp2Dspark,
+      parseAscendStartupLog(
+        [
+          "INFO [worker.py:950] Free memory on device (63.50/64.00 GiB) on startup. Desired GPU memory utilization is (0.685, 43.84 GiB).",
+          "INFO [kv_cache_utils.py:2396] NPU KV cache size: 736,744 tokens",
+        ].join("\n"),
+      ),
+    );
+    expect(recNoBudget.byKey.kvTokens.predictedPoint).toBe(recSameBudget.byKey.kvTokens.predictedPoint);
+    expect(recNoBudget.byKey.kvTokens.status).toBe("within-interval");
+    expect(recSameBudget.byKey.kvTokens.status).toBe("within-interval");
   });
 });

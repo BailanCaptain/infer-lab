@@ -2946,6 +2946,18 @@ function collectQ1Findings(params: {
       sources: [`vllm@${VERIFIED_COMMITS.vllmV030}:vllm/config/cache.py#L103-L126`],
     });
   }
+  if (spec.startupConfigErrors && spec.startupConfigErrors.length > 0) {
+    for (const err of spec.startupConfigErrors) {
+      blockers.push({
+        id: err.id,
+        severity: "error",
+        title: err.title,
+        message: err.message,
+        remediation: err.remediation,
+        sources: [err.source],
+      });
+    }
+  }
   if (maxNumBatchedTokens !== undefined && maxNumSeqs !== undefined && maxNumBatchedTokens < maxNumSeqs) {
     blockers.push({
       id: "calc-batched-tokens-lt-max-seqs",
@@ -2987,7 +2999,14 @@ function collectQ1Findings(params: {
   }
   const kpoolAttn = spec.layers.find((l) => l.attention.indexKpool !== undefined)?.attention;
   const isGlmNextModel = (spec.modelType ?? "").toLowerCase().startsWith("glm5_next");
-  if (isGlmNextModel && (kpoolAttn?.indexKpool === undefined || kpoolAttn.indexKpool <= 1)) {
+  const hasKpoolCompressBlocker = Boolean(
+    spec.startupConfigErrors?.some((e) => e.id === "calc-glm-kpool-compress-required"),
+  );
+  if (
+    isGlmNextModel &&
+    !hasKpoolCompressBlocker &&
+    (kpoolAttn?.indexKpool === undefined || kpoolAttn.indexKpool <= 1)
+  ) {
     blockers.push({
       id: "calc-glm-kpool-invalid-ratio",
       severity: "error",

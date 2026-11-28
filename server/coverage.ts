@@ -17,27 +17,67 @@ const legacyUncertainty =
 
 function stripUnusedFootnotesForMarker(text: string): string {
   const ast = parseCitationMarkdownAst(text);
-  const usedRefs = new Set<string>();
-  const defs: { id: string; start: number; end: number }[] = [];
-  const walk = (node: {
+  type AstNode = {
     type?: string;
     identifier?: string;
     children?: unknown[];
     position?: { start?: { offset?: number }; end?: { offset?: number } };
-  }) => {
+  };
+  const rootRefs = new Set<string>();
+  const firstDefById = new Map<string, { start: number; end: number; refs: Set<string> }>();
+  const allDefs: { id: string; start: number; end: number; isDuplicate: boolean }[] = [];
+
+  const collectRefsInSubtree = (node: AstNode, target: Set<string>) => {
     if (node.type === "footnoteReference" && typeof node.identifier === "string") {
-      usedRefs.add(node.identifier.toLowerCase());
-    } else if (node.type === "footnoteDefinition" && typeof node.identifier === "string") {
+      target.add(node.identifier.toLowerCase());
+    }
+    for (const child of (node.children as AstNode[] | undefined) ?? []) {
+      if (child.type !== "footnoteDefinition") collectRefsInSubtree(child, target);
+    }
+  };
+
+  const walk = (node: AstNode, insideDef: boolean) => {
+    if (node.type === "footnoteDefinition" && typeof node.identifier === "string") {
+      const id = node.identifier.toLowerCase();
       const start = node.position?.start?.offset;
       const end = node.position?.end?.offset;
+      const isDuplicate = firstDefById.has(id);
       if (typeof start === "number" && typeof end === "number" && end > start) {
-        defs.push({ id: node.identifier.toLowerCase(), start, end });
+        allDefs.push({ id, start, end, isDuplicate });
+        if (!isDuplicate) {
+          const refs = new Set<string>();
+          collectRefsInSubtree(node, refs);
+          firstDefById.set(id, { start, end, refs });
+        }
       }
+      for (const child of (node.children as AstNode[] | undefined) ?? []) {
+        if (child.type === "footnoteDefinition") walk(child, true);
+      }
+      return;
     }
-    for (const child of (node.children as (typeof node)[] | undefined) ?? []) walk(child);
+    if (!insideDef && node.type === "footnoteReference" && typeof node.identifier === "string") {
+      rootRefs.add(node.identifier.toLowerCase());
+    }
+    for (const child of (node.children as AstNode[] | undefined) ?? []) walk(child, insideDef);
   };
-  walk(ast as unknown as Parameters<typeof walk>[0]);
-  const dropRanges = defs.filter((d) => !usedRefs.has(d.id)).sort((a, b) => a.start - b.start);
+  walk(ast as unknown as AstNode, false);
+
+  if (!allDefs.length) return text;
+  const reachable = new Set<string>();
+  const queue = [...rootRefs];
+  while (queue.length > 0) {
+    const cur = queue.pop()!;
+    if (reachable.has(cur)) continue;
+    const def = firstDefById.get(cur);
+    if (!def) continue;
+    reachable.add(cur);
+    for (const childId of def.refs) {
+      if (!reachable.has(childId)) queue.push(childId);
+    }
+  }
+  const dropRanges = allDefs
+    .filter((d) => d.isDuplicate || !reachable.has(d.id))
+    .sort((a, b) => a.start - b.start);
   if (!dropRanges.length) return text;
   let out = "";
   let cursor = 0;

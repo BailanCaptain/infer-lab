@@ -966,45 +966,74 @@ class DropSession {
     if (Array.isArray(dedupNav.searches) && dedupNav.searches.length > 0) {
       dedupNav = {
         ...dedupNav,
-        searches: (dedupNav.searches as Record<string, unknown>[]).map((s) => ({
-          query: s.query,
-          total: s.total,
-          items: Array.isArray(s.items)
-            ? (s.items as Record<string, unknown>[]).slice(0, 3).map((it) => ({
-                id: it.id,
-                score: it.score,
-              }))
-            : [],
-        })),
+        searches: (dedupNav.searches as Record<string, unknown>[]).map((s) => {
+          const rawItems = Array.isArray(s.items) ? (s.items as Record<string, unknown>[]) : [];
+          const query = typeof s.query === "string" ? s.query : "";
+          const start = typeof s.start === "number" ? s.start : 0;
+          const total = typeof s.total === "number" ? s.total : rawItems.length;
+          const items = rawItems.slice(0, 3).map((it) => ({
+            id: it.id,
+            ...(typeof it.title === "string" ? { title: clipText(it.title, 36) } : {}),
+            ...(typeof it.how === "string" ? { how: it.how } : {}),
+            ...(typeof it.via === "string" ? { via: it.via } : {}),
+            score: it.score,
+          }));
+          const end = start + items.length;
+          const prefix = digest(`${this.discovery.snapshot}:${query}`);
+          return {
+            query,
+            total,
+            start,
+            end,
+            items,
+            next: end < total ? `${prefix}:${end}` : null,
+          };
+        }),
       };
       current = { ...current, navigation: dedupNav };
       if (byteLen(current) <= maxBytes) return current;
     }
     if (Array.isArray(dedupNav.plans) && dedupNav.plans.length > 0) {
+      const rawPlans = dedupNav.plans as Record<string, unknown>[];
+      const plansStart = typeof dedupNav.plansStart === "number" ? dedupNav.plansStart : 0;
+      const plansTotal = typeof dedupNav.plansTotal === "number" ? dedupNav.plansTotal : rawPlans.length;
+      const keptPlans = rawPlans.slice(0, 10).map((p) => ({
+        path: p.path,
+        toc: p.toc,
+        reason: typeof p.reason === "string" ? clipText(p.reason, 140) : "",
+      }));
+      const plansEnd = plansStart + keptPlans.length;
       dedupNav = {
         ...dedupNav,
-        plans: (dedupNav.plans as Record<string, unknown>[]).slice(0, 10).map((p) => ({
-          path: p.path,
-          toc: p.toc,
-          reason: typeof p.reason === "string" ? clipText(p.reason, 140) : "",
-        })),
+        plans: keptPlans,
+        plansStart,
+        plansEnd,
+        plansNext: plansEnd < plansTotal ? plansEnd : null,
       };
       current = { ...current, navigation: dedupNav };
       if (byteLen(current) <= maxBytes) return current;
     }
     if (dedupNav.catalog && typeof dedupNav.catalog === "object") {
       const catObj = dedupNav.catalog as Record<string, unknown>;
+      const rawItems = Array.isArray(catObj.items) ? (catObj.items as Record<string, unknown>[]) : [];
+      const start = typeof catObj.start === "number" ? catObj.start : 0;
+      const total = typeof catObj.total === "number" ? catObj.total : rawItems.length;
+      const items = rawItems.slice(0, 6).map((c) => ({
+        id: c.id,
+        path: c.path,
+        title: typeof c.title === "string" ? clipText(c.title, 36) : "",
+      }));
+      const end = start + items.length;
+      const prefix = digest(`${this.discovery.snapshot}:catalog`);
       dedupNav = {
         ...dedupNav,
         catalog: {
           ...catObj,
-          items: Array.isArray(catObj.items)
-            ? (catObj.items as Record<string, unknown>[]).slice(0, 6).map((c) => ({
-                id: c.id,
-                path: c.path,
-                title: typeof c.title === "string" ? clipText(c.title, 36) : "",
-              }))
-            : [],
+          total,
+          start,
+          end,
+          items,
+          next: end < total ? `${prefix}:${end}` : null,
         },
       };
       current = { ...current, navigation: dedupNav };
@@ -1863,6 +1892,12 @@ class DropSession {
         inventoryTotal: this.context.resources().length,
         inventoryNext: offset + 20 < this.context.resources().length ? offset + 20 : null,
         plans: request.plans !== undefined ? this.plans.slice(request.plans, request.plans + 20) : undefined,
+        ...(request.plans !== undefined
+          ? {
+              plansStart: request.plans,
+              plansNext: request.plans + 20 < this.plans.length ? request.plans + 20 : null,
+            }
+          : {}),
         plansTotal: this.plans.length,
         requestedPages: allRequestedPages.map((pid) => ({
           id: pid,

@@ -53,6 +53,19 @@ it("collapses multi-paragraph HTML table cells into contiguous GFM rows with hea
   expect(spanAndSlash.text).toContain("| Card | Pattern | Limit |");
   expect(spanAndSlash.text).toContain("| A3 | A\\\\\\|B | 8 |");
   expect(spanAndSlash.text).toContain("| A3 | W8A8 | 16 |");
+
+  // Round-6 P2-6: Valid HTML rowspan="0" spans all remaining rows in its tbody group
+  const rowSpanZero = extractHtml(
+    "<html><main><p>" +
+      "这是一段超过八十个字符的说明正文，用于验证标准零值跨行合并属性在表格组内覆盖剩余全部行且不会使后续列错位移动。" +
+      "</p><table><thead><tr><th>Card</th><th>Precision</th><th>Limit</th></tr></thead>" +
+      '<tbody><tr><td rowspan="0">A3</td><td>BF16</td><td>8</td></tr>' +
+      "<tr><td>W8A8</td><td>16</td></tr></tbody></table></main></html>",
+    "https://docs.vllm.ai/projects/ascend/en/latest/matrix.html",
+  );
+  expect(rowSpanZero.text).toContain("| Card | Precision | Limit |");
+  expect(rowSpanZero.text).toContain("| A3 | BF16 | 8 |");
+  expect(rowSpanZero.text).toContain("| A3 | W8A8 | 16 |");
 });
 it("rejects local/private and alternative IP encodings before any request", async () => {
   for (const address of [

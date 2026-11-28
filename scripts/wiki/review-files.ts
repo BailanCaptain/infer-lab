@@ -62,15 +62,16 @@ export function localFile(root: string, path: string): string {
   if (lstatSync(current).isSymbolicLink()) throw new Error("审阅根目录不接受符号链接");
   for (const part of path.split("/")) {
     current = join(current, part);
-    if (existsSync(current) && lstatSync(current).isSymbolicLink())
-      throw new Error(`审阅路径不接受符号链接：${path}`);
+    const st = lstatSync(current, { throwIfNoEntry: false });
+    if (st?.isSymbolicLink()) throw new Error(`审阅路径不接受符号链接：${path}`);
   }
   return current;
 }
 
 export function optionalText(root: string, path: string): string | null {
   const full = localFile(root, path);
-  return existsSync(full) ? readFileSync(full, "utf8") : null;
+  const st = lstatSync(full, { throwIfNoEntry: false });
+  return st?.isFile() ? readFileSync(full, "utf8") : null;
 }
 
 export function replaceText(root: string, path: string, text: string | null): void {

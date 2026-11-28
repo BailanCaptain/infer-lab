@@ -78,6 +78,14 @@ export interface LayerSpec {
 
 export type Dtype = "bfloat16" | "float16" | "float32" | "int8" | "fp8";
 
+export interface ModelStartupConfigError {
+  id: string;
+  title: string;
+  message: string;
+  remediation: string;
+  source: string;
+}
+
 export interface ModelSpec {
   id: string;
   name: string;
@@ -95,6 +103,8 @@ export interface ModelSpec {
   maxPosition: number;
   /** 是否声明了 rope_scaling（如 YaRN / Dynamic NTK）以允许超过原始 max_position_embeddings */
   hasRopeScaling?: boolean;
+  /** 模型自带 config.py 在冷启动初始化时直接抛出的不合法/未实现配置项 */
+  startupConfigErrors?: readonly ModelStartupConfigError[];
   /** 逐层描述，支持异构模型（不同层不同注意力/MLP 类型） */
   layers: LayerSpec[];
   /** MTP / NextN 预测层数 */

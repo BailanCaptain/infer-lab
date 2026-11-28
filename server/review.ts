@@ -1,7 +1,8 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { join } from "node:path";
+import { parse as parseYaml } from "yaml";
 import { z } from "zod";
-import { DIAGRAM_DIR, diagramRefs, loadDiagrams } from "../scripts/wiki/diagrams";
+import { DIAGRAM_DIR, diagramRefs, diagramSpecSchema, isNativeSvgSpec } from "../scripts/wiki/diagrams";
+import { validateNativeSvg } from "../scripts/wiki/native-svg";
 import { parsePage } from "../scripts/wiki/pages";
 import {
   approveReview,
@@ -91,17 +92,28 @@ export async function handleReview(
               .replace(/\.svg$/, ""),
           ),
       );
-      const registeredDiagrams = loadDiagrams(join(root, "wiki")).diagrams;
       const diagrams: Record<string, string> = {};
       for (const w of review.payload.writes) {
         if (!/^wiki\/(concepts|sources|params)\/[a-z0-9][a-z0-9-]*\.md$/.test(w.path)) continue;
         for (const text of [w.before, w.after]) {
           if (!text) continue;
           for (const ref of diagramRefs(text)) {
-            if (!ID_RE.test(ref) || !registeredDiagrams.has(ref)) continue;
-            if (stagedSvgIds.has(ref) || ref in diagrams) continue;
+            if (!ID_RE.test(ref) || stagedSvgIds.has(ref) || ref in diagrams) continue;
+            const yamlText = optionalText(root, `wiki/${DIAGRAM_DIR}/${ref}.yaml`);
+            if (!yamlText) continue;
+            let parsedSpec: ReturnType<typeof diagramSpecSchema.safeParse>;
+            try {
+              parsedSpec = diagramSpecSchema.safeParse(parseYaml(yamlText));
+            } catch {
+              continue;
+            }
+            if (!parsedSpec.success || parsedSpec.data.id !== ref) continue;
             const svg = optionalText(root, `wiki/${DIAGRAM_DIR}/${ref}.svg`);
-            if (svg) diagrams[ref] = svg;
+            if (!svg) continue;
+            if (isNativeSvgSpec(parsedSpec.data) && validateNativeSvg(svg, parsedSpec.data.size).length > 0) {
+              continue;
+            }
+            diagrams[ref] = svg;
           }
         }
       }

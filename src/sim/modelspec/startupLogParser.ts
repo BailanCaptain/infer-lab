@@ -1467,6 +1467,20 @@ export function reconcileStartupLog(
     });
     return Math.min(...perStageTokens);
   };
+  const computeStaticPagedStageEffectiveTokens = (mode: "low" | "point" | "high"): number | null => {
+    if (pagedStageSlices.length === 0) return null;
+    const perStageTokens = pagedStageSlices.map((s) => {
+      const sKvPool =
+        mode === "low" ? s.kvPoolLowBytes : mode === "point" ? s.kvPoolPointBytes : s.kvPoolHighBytes;
+      const sPaged = Math.max(0, sKvPool - s.fixedLinearStateBytes);
+      const sRawBlocks = Math.floor(sPaged / s.kvBytesPerBlock);
+      const sUsable = Math.max(0, sRawBlocks - 1);
+      const sReqBlocks =
+        s.blocksPerMaxSeq !== undefined && s.blocksPerMaxSeq > 0 ? s.blocksPerMaxSeq : groupBlocksPerMaxSeq;
+      return toEffectiveKvTokens(sUsable * virtualBlockTokens, sReqBlocks);
+    });
+    return Math.min(...perStageTokens);
+  };
   const toEffectiveTokensFromKvBytes = (
     mode: "low" | "point" | "high",
     kvBytes: number,
@@ -1492,13 +1506,13 @@ export function reconcileStartupLog(
   const hasMeasuredBudget = parsed.requestedMemoryGiB !== null;
   const tokLow = hasMeasuredBudget
     ? toEffectiveTokensFromKvBytes("low", adjKvLowBytes, q2.kvPoolLowBytes, q2.totalKvTokenSlotsRange[0])
-    : toEffectiveKvTokens(q2.totalKvTokenSlotsRange[0]);
+    : (computeStaticPagedStageEffectiveTokens("low") ?? toEffectiveKvTokens(q2.totalKvTokenSlotsRange[0]));
   const tokPoint = hasMeasuredBudget
     ? toEffectiveTokensFromKvBytes("point", adjKvPointBytes, q2.kvPoolPointBytes, q2.totalKvTokenSlotsPoint)
-    : toEffectiveKvTokens(q2.totalKvTokenSlotsPoint);
+    : (computeStaticPagedStageEffectiveTokens("point") ?? toEffectiveKvTokens(q2.totalKvTokenSlotsPoint));
   const tokHigh = hasMeasuredBudget
     ? toEffectiveTokensFromKvBytes("high", adjKvHighBytes, q2.kvPoolHighBytes, q2.totalKvTokenSlotsRange[1])
-    : toEffectiveKvTokens(q2.totalKvTokenSlotsRange[1]);
+    : (computeStaticPagedStageEffectiveTokens("high") ?? toEffectiveKvTokens(q2.totalKvTokenSlotsRange[1]));
   const packingRatio =
     groupBlocksPerMaxSeq > 0 && virtualBlockTokens > 0
       ? plan.inputSummary.maxModelLen / (groupBlocksPerMaxSeq * virtualBlockTokens)

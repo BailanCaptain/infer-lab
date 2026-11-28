@@ -167,10 +167,12 @@ describe("review HTTP API", () => {
     expect(wikiContents(f.root)).toEqual(before);
   });
 
-  it("ignores path-traversal or raw-snapshot wiki-diagram references in GET /api/wiki/reviews/:id", async () => {
+  it("ignores path-traversal, raw-snapshot, or unrelated broken diagram YAMLs in GET /api/wiki/reviews/:id", async () => {
     const f = await setup();
     f.write("wiki/secret.svg", '<svg xmlns="http://www.w3.org/2000/svg"><text>secret</text></svg>');
+    f.write("wiki/diagrams/broken-unrelated.yaml", "not: [valid: diagram");
     const before = wikiContents(f.root);
+    before.delete("wiki/diagrams/broken-unrelated.yaml");
     const after = new Map(before);
     after.set(
       "wiki/sources/b.md",

@@ -17,8 +17,32 @@ it("records structured uncertainty independently of wording and recognizes ordin
 it("does not infer coverage from low scores, a normal answer or code examples", () => {
   expect(coverageSignals("默认值为 1，见 [A](sources/a.md)。", [])).toEqual([]);
   expect(coverageSignals("示例 `知识库里还没有`", [])).toEqual([]);
-  // Round-5 P2-2: Unreferenced footnote containing legacyUncertainty text must not emit agent-uncovered
+  // Round-5 P2-2 & Round-6 P2-5: Unreachable nested footnote or shadowed duplicate footnote must not emit agent-uncovered
   expect(coverageSignals("默认值为 1，见 [A](sources/a.md)。\n\n[^unused]: 现有材料不足", [])).toEqual([]);
+  expect(
+    coverageSignals(
+      '默认值为 1，见 [A](sources/a.md)。\n\n[^unused]: 见 [^child]\n\n[^child]: 补充 <!-- wiki-coverage: {"satisfied":false,"reason":"隐藏"} -->',
+      [],
+    ),
+  ).toEqual([]);
+  expect(
+    coverageSignals(
+      '默认值为 1，见 [A](sources/a.md)。\n\n[^unused]: 见 [^child]\n\n[^child]: 补充\n    <!-- wiki-coverage: {"satisfied":false,"reason":"隐藏"} -->',
+      [],
+    ),
+  ).toEqual([]);
+  expect(
+    coverageSignals(
+      '默认值为 1，见 [A](sources/a.md)。[^a]\n\n[^a]: 第一处定义。\n\n[^a]: 被遮蔽的第二处定义 <!-- wiki-coverage: {"satisfied":false,"reason":"隐藏"} -->',
+      [],
+    ),
+  ).toEqual([]);
+  expect(
+    coverageSignals(
+      '默认值为 1，见 [A](sources/a.md)。[^a]\n\n[^a]: 第一处定义。\n\n[^a]: 被遮蔽的第二处定义\n    <!-- wiki-coverage: {"satisfied":false,"reason":"隐藏"} -->',
+      [],
+    ),
+  ).toEqual([]);
 });
 it("records model-declared absence and web attempts with distinct, conservative reasons", () => {
   const signals = coverageSignals("知识库里还没有这一条。", [

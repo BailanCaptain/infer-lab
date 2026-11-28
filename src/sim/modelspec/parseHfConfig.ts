@@ -349,10 +349,13 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
     used.add("index_num_heads");
     used.add("index_kpool");
     used.add("index_kpool_compress");
+    const isGlm5Next = modelTypeLower === "glm5_next" || modelTypeLower === "glm5_next_text";
     const indexKpoolRaw =
       hasCsa2Flag && cfg.index_kpool !== undefined && cfg.index_kpool !== null
         ? assertBoundedInt(num(cfg, "index_kpool", used), "index_kpool", 1, 1024)
-        : undefined;
+        : hasCsa2Flag && isGlm5Next && cfg.index_kpool === undefined
+          ? 4
+          : undefined;
     const indexKpoolCompress =
       indexKpoolRaw !== undefined ? bool(cfg, "index_kpool_compress", used, true) : false;
     const indexKpool = indexKpoolRaw !== undefined && indexKpoolCompress ? indexKpoolRaw : undefined;
@@ -898,9 +901,18 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
     "index_kpool",
     "index_kpool_always_select_tail",
     "index_kpool_compress",
+    "index_dsa_use_layernorm",
     "index_share_for_mtp_iteration",
     "indexer_rope_interleave",
     "indexer_types",
+    "hres_vwnstyle",
+    "mhc_no_norm_weight",
+    "mhc_num_residual_streams",
+    "mhc_tau",
+    "mhc_sinkhorn_iterations",
+    "mhc_post_mult_value",
+    "mla_nope",
+    "logit_scale",
     "kv_source_layer_ids",
     "index_source_layer_ids",
     "candidate_source_layer_id",
@@ -915,6 +927,79 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
     "dspark_num_experts_per_tok",
   ])
     used.add(k);
+
+  const startupConfigErrors: NonNullable<ModelSpec["startupConfigErrors"]>[number][] = [];
+  if (modelTypeLower === "glm5_next" || modelTypeLower === "glm5_next_text") {
+    const glmCfgSrc = "vllm-ascend@c09d3e20:vllm_ascend/models/glm5next/config.py#L110-L158";
+    if (cfg.index_topk !== undefined && cfg.index_topk !== null) {
+      if ((cfg.index_dsa_use_layernorm ?? true) !== true) {
+        startupConfigErrors.push({
+          id: "calc-glm-dsa-layernorm-required",
+          title: "GLM-5.3 稀疏索引器要求 index_dsa_use_layernorm=true",
+          message:
+            "Glm5NextTextConfig 校验：启用 index_topk 时要求 index_dsa_use_layernorm=True，否则冷启动直接抛 NotImplementedError。",
+          remediation: "将 index_dsa_use_layernorm 设为 true 或移除该覆盖项。",
+          source: glmCfgSrc,
+        });
+      }
+      if ((cfg.index_kpool_compress ?? true) !== true) {
+        startupConfigErrors.push({
+          id: "calc-glm-kpool-compress-required",
+          title: "GLM-5.3 稀疏索引器要求 index_kpool_compress=true",
+          message:
+            "Glm5NextTextConfig 校验：启用 index_topk 时要求 index_kpool_compress=True，否则冷启动直接抛 NotImplementedError。",
+          remediation: "将 index_kpool_compress 设为 true 或移除该覆盖项。",
+          source: glmCfgSrc,
+        });
+      }
+      if ((cfg.index_kpool_always_select_tail ?? true) !== true) {
+        startupConfigErrors.push({
+          id: "calc-glm-kpool-select-tail-required",
+          title: "GLM-5.3 稀疏索引器要求 index_kpool_always_select_tail=true",
+          message:
+            "Glm5NextTextConfig 校验：启用 index_topk 时要求 index_kpool_always_select_tail=True，否则冷启动直接抛 NotImplementedError。",
+          remediation: "将 index_kpool_always_select_tail 设为 true 或移除该覆盖项。",
+          source: glmCfgSrc,
+        });
+      }
+    }
+    if (cfg.mhc ?? true) {
+      if ((cfg.hres_vwnstyle ?? true) !== true) {
+        startupConfigErrors.push({
+          id: "calc-glm-mhc-hres-vwnstyle-required",
+          title: "GLM-5.3 mHC 要求 hres_vwnstyle=true",
+          message:
+            "Glm5NextTextConfig 校验：mhc 开启时要求 hres_vwnstyle=True，否则冷启动直接抛 NotImplementedError。",
+          remediation: "将 hres_vwnstyle 设为 true 或关闭 mhc。",
+          source: glmCfgSrc,
+        });
+      }
+      if (
+        cfg.mhc_no_norm_weight !== undefined &&
+        cfg.mhc_no_norm_weight !== null &&
+        cfg.mhc_no_norm_weight !== false
+      ) {
+        startupConfigErrors.push({
+          id: "calc-glm-mhc-no-norm-weight-unsupported",
+          title: "GLM-5.3 mHC 要求 mhc_no_norm_weight=false",
+          message:
+            "Glm5NextTextConfig 校验：mhc 开启时要求 mhc_no_norm_weight=False，否则冷启动直接抛 NotImplementedError。",
+          remediation: "将 mhc_no_norm_weight 设为 false 或移除该覆盖项。",
+          source: glmCfgSrc,
+        });
+      }
+    }
+    const rawScoringFunc = cfg.scoring_func ?? "sigmoid";
+    if (rawScoringFunc !== "softmax" && rawScoringFunc !== "sigmoid") {
+      startupConfigErrors.push({
+        id: "calc-glm-scoring-func-invalid",
+        title: "GLM-5.3 MoE 路由仅支持 sigmoid 或 softmax",
+        message: `Glm5NextTextConfig 断言失败：scoring_func=${String(rawScoringFunc)} 不在 ("softmax", "sigmoid") 允许集合内。`,
+        remediation: '将 scoring_func 设为 "sigmoid"（默认）或 "softmax"。',
+        source: glmCfgSrc,
+      });
+    }
+  }
 
   const hasRopeScaling =
     cfg.rope_scaling !== null && cfg.rope_scaling !== undefined && typeof cfg.rope_scaling === "object";
@@ -931,6 +1016,7 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
     hidden,
     numLayers,
     ...(hasRopeScaling ? { hasRopeScaling: true } : {}),
+    ...(startupConfigErrors.length > 0 ? { startupConfigErrors } : {}),
     vocab,
     tieWordEmbeddings: bool(
       cfg,

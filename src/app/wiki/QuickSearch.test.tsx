@@ -597,6 +597,7 @@ describe("Wiki 快捷搜索状态机与视图（Task 751 第 2 短轮）", () =>
       ["--tensor-parallel-size 2", 2],
       ["--tensor-parallel-size 16", 16],
       ["-tp 8", 8],
+      ["--tensor-parallel-size 8？", 8],
       ["--tensor-parallel-size", 4],
     ] as const) {
       const items = matchQuickSearchActionItems(query);
@@ -608,8 +609,15 @@ describe("Wiki 快捷搜索状态机与视图（Task 751 第 2 短轮）", () =>
       expect(decodeOverlay(items[1]?.route ?? "").tp, query).toBe(expectedTp);
     }
 
-    // Round-2 P2: 显式越界或非整数 TP（如 128、0、abc）绝不静默改写为 TP=4，仅保留配置体检台入口
-    for (const invalidTpQuery of ["--tensor-parallel-size 128", "-tp 0", "-tp abc", "--tp=99"]) {
+    // Round-2 & Round-3 P2-7: 显式越界或非整数 TP（如 128、0、abc、中文数字「八」）绝不静默改写为 TP=4，仅保留配置体检台入口
+    for (const invalidTpQuery of [
+      "--tensor-parallel-size 128",
+      "-tp 0",
+      "-tp abc",
+      "-tp 八",
+      "--tensor-parallel-size 八",
+      "--tp=99",
+    ]) {
       const items = matchQuickSearchActionItems(invalidTpQuery);
       expect(
         items.map((x) => x.id),

@@ -304,12 +304,18 @@ export function matchQuickSearchActionItems(rawQuery: string): QuickSearchItem[]
       ),
     ];
   }
-  if (/(?:--)?tensor[-_]parallel[-_]size\b|^(?:-tp|--tp)(?:$|\s|=|:)/i.test(q)) {
+  if (
+    /(?:--)?tensor[-_]parallel[-_]size(?:\b|(?=[？?，,；;。！!]))|^(?:-tp|--tp)(?:$|\s|=|:|[？?，,；;。！!])/i.test(
+      q,
+    )
+  ) {
+    const isShortTpFlag = /^(?:-tp|--tp)(?:$|\s|=|:|[？?，,；;。！!])/i.test(q);
     const explicitArgMatch =
       /(?:(?:--)?tensor[-_]parallel[-_]size|^(?:-tp|--tp))(?:\s*=\s*|\s*:\s*|\s+)([^\s]+)/i.exec(q);
-    const rawExplicitVal = explicitArgMatch?.[1];
-    const hasExplicitVal =
-      rawExplicitVal !== undefined && !/^[\u3400-\u9fff？?！!，,。：:；;]+$/.test(rawExplicitVal);
+    const rawExplicitVal = explicitArgMatch?.[1]?.replace(/[?,;.!？，；。！]+$/g, "") ?? "";
+    const isNaturalQuestionSuffix =
+      !isShortTpFlag && /^(?:是|怎么|如何|什么|为什么|作用|含义|意思|默认)/.test(rawExplicitVal);
+    const hasExplicitVal = rawExplicitVal.length > 0 && !isNaturalQuestionSuffix;
     const parsedTp =
       hasExplicitVal && /^\d+$/.test(rawExplicitVal) ? Number.parseInt(rawExplicitVal, 10) : undefined;
     if (

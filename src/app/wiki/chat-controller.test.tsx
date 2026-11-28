@@ -1566,5 +1566,28 @@ describe("chat-controller P2 稳定性加固与静态离线优雅降级", () => 
     await ctlBlankDone.send("测试纯空白回答 done");
     expect(ctlBlankDone.getState().msgs[1]?.status).toBe("failed");
     expect(ctlBlankDone.getState().msgs[1]?.text).toContain("问答没有返回正文");
+
+    // Round-3 P2-6: done with finalText: "" after persisted must never erase the persisted non-empty answer
+    setBackendAvailability("unknown");
+    const eraseAfterPersistedFetch: typeof fetch = async () =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          start(c) {
+            c.enqueue(
+              new TextEncoder().encode(
+                'event: text\ndata: {"text":"answer"}\n\nevent: persisted\ndata: {"sessionId":"s","finalText":"answer"}\n\nevent: done\ndata: {"sessionId":"s","finalText":""}\n\n',
+              ),
+            );
+            c.close();
+          },
+        }),
+        { status: 200, headers: { "content-type": "text/event-stream" } },
+      );
+    const ctlPersisted = createChatController({
+      storage: createMemoryStorage(),
+      fetchImpl: eraseAfterPersistedFetch,
+    });
+    await ctlPersisted.send("测试 persisted 后空 finalText");
+    expect(ctlPersisted.getState().msgs[1]).toMatchObject({ status: "complete", text: "answer" });
   });
 });

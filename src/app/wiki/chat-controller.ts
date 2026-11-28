@@ -169,6 +169,14 @@ async function streamChat(
       else if (ev === "toolEvidence") on.toolEvidence?.(data);
       else if (ev === "cite") on.cite(data as never);
       else if (ev === "persisted") {
+        if (
+          "finalText" in data &&
+          data.finalText !== undefined &&
+          (typeof data.finalText !== "string" || !data.finalText.trim())
+        ) {
+          on.error("流式响应数据格式异常，回答未能完整解析。");
+          continue;
+        }
         const payload: { sessionId?: string; revision?: string; finalText?: string } = {};
         if (typeof data.sessionId === "string") payload.sessionId = data.sessionId;
         if (typeof data.revision === "string") payload.revision = data.revision;
@@ -183,12 +191,21 @@ async function streamChat(
       else if (ev === "trace" && typeof data.status === "string") on.trace(data as TraceView);
       else if (ev === "related" && Array.isArray(data.pages))
         on.related(data.pages as NonNullable<Msg["related"]>);
-      else if (ev === "done")
+      else if (ev === "done") {
+        if (
+          "finalText" in data &&
+          data.finalText !== undefined &&
+          (typeof data.finalText !== "string" || !data.finalText.trim())
+        ) {
+          on.error("流式响应数据格式异常，回答未能完整解析。");
+          continue;
+        }
         on.done(
           data.sessionId as string | undefined,
           data.answerId as string | undefined,
           typeof data.finalText === "string" ? data.finalText : undefined,
         );
+      }
     }
   };
 
@@ -780,8 +797,23 @@ export function createChatController(deps: ChatControllerDeps = {}) {
           done: (sid, answerId, finalText) => {
             if (!isCurrentTurn() || errored) return;
             text.flush();
-            const currentText =
-              finalText !== undefined ? finalText : (msgs.find((item) => item.key === agentKey)?.text ?? "");
+            const validFinalText =
+              typeof finalText === "string" && finalText.trim().length > 0 ? finalText : undefined;
+            if (finalText !== undefined && validFinalText === undefined) {
+              if (turnState.persisted) {
+                patch((l) => ({
+                  ...l,
+                  toolNotice: l.toolNotice
+                    ? `${l.toolNotice}\n后置处理异常（回答已完整保存）：完成帧正文为空`
+                    : "后置处理异常（回答已完整保存）：完成帧正文为空",
+                }));
+              } else {
+                errored = true;
+                patch((l) => ({ ...l, text: `${l.text}\n\n**出错了**：问答没有返回正文`.trim() }));
+              }
+              return;
+            }
+            const currentText = validFinalText ?? msgs.find((item) => item.key === agentKey)?.text ?? "";
             if (!turnState.persisted && !currentText.trim()) {
               errored = true;
               patch((l) => ({ ...l, text: `${l.text}\n\n**出错了**：问答没有返回正文`.trim() }));
@@ -789,10 +821,10 @@ export function createChatController(deps: ChatControllerDeps = {}) {
             }
             doneReceived = true;
             if (sid) sessionId = sid;
-            if (answerId || finalText !== undefined) {
+            if (answerId || validFinalText !== undefined) {
               patch((l) => ({
                 ...l,
-                ...(finalText !== undefined ? { text: finalText } : {}),
+                ...(validFinalText !== undefined ? { text: validFinalText } : {}),
                 ...(answerId ? { answerId } : {}),
               }));
             } else {

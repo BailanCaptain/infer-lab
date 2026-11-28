@@ -153,4 +153,37 @@ it("P1-2, P1-3 & P2-12: rejects unpunctuated assertions and 4-space indented cod
   expect(
     checkAnswerCitations('基线说明 [C3](sources/v030rc2-baseline.md "v0.30rc2 baseline")。', [baselinePage]),
   ).toMatchObject({ cited: true, selfDeclaredUncovered: false });
+
+  // Round-3 P1-3: Definition inside unused footnote still shadows later [r] in remarkRehype -> renders example.org, zero wiki links
+  expect(
+    checkAnswerCitations(
+      "TP shards tensors. [source][r]\n\n[^unused]: Note.\n\n    [r]: https://example.org/\n\n[r]: concepts/tensor-parallel.md",
+      [tpPage],
+    ),
+  ).toMatchObject({ cited: false });
+
+  // Round-3 P1-4: Duplicate footnote definition renders only the first definition -> zero wiki links
+  expect(
+    checkAnswerCitations(
+      "TP shards tensors.[^a]\n\n[^a]: First footnote.\n\n[^a]: [TP](concepts/tensor-parallel.md)",
+      [tpPage],
+    ),
+  ).toMatchObject({ cited: false });
+
+  // Round-3 P2-5: Nested footnote definition rendered by remarkRehype -> TP wiki link is visible and passes
+  expect(
+    checkAnswerCitations(
+      "TP shards tensors.[^a]\n\n[^a]: See note.[^b]\n\n    [^b]: [TP](concepts/tensor-parallel.md)",
+      [tpPage],
+    ),
+  ).toMatchObject({ cited: true, selfDeclaredUncovered: false });
+
+  // Round-3 P1-5: Invisible link definition title or anchor title must never grant selfDeclaredUncovered abstention
+  expect(
+    checkAnswerCitations('TP shards tensors.\n\n[unused]: https://example.org "尚未收录"', []),
+  ).toMatchObject({ cited: false, selfDeclaredUncovered: false });
+  expect(checkAnswerCitations('TP shards tensors. [ext](https://example.org "尚未收录")', [])).toMatchObject({
+    cited: false,
+    selfDeclaredUncovered: false,
+  });
 });

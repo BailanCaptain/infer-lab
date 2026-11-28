@@ -81,6 +81,31 @@ it("collapses multi-paragraph HTML table cells into contiguous GFM rows with hea
   expect(occupiedEmptyTr.text).toContain(
     ["| Card | Precision | Limit |", "| --- | --- | --- |", "| A3 |  |  |", "| B | FP16 | 20 |"].join("\n"),
   );
+
+  // Round-8 P2-6 & P2-8: Hidden physical <tr aria-hidden="true"> consumes its rowspan position without shifting next visible row, and pathological table expansion fails closed before allocation blowup
+  const hiddenSpannedTr = extractHtml(
+    "<html><main><p>" +
+      "这是一段超过八十个字符的说明正文，用于验证带隐藏属性的物理表格行在跨行合并计数中消耗自身行槽，同时不会输出隐藏内容或挤宽下一行。" +
+      "</p><table><tr><th>Card</th><th>Precision</th><th>Limit</th></tr>" +
+      '<tr><td rowspan="2">A3</td><td>BF16</td><td>8</td></tr>' +
+      '<tr aria-hidden="true"><td>SECRET</td><td>999</td></tr>' +
+      "<tr><td>B</td><td>FP16</td><td>20</td></tr></table></main></html>",
+    "https://docs.vllm.ai/projects/ascend/en/latest/matrix.html",
+  );
+  expect(hiddenSpannedTr.text).not.toContain("SECRET");
+  expect(hiddenSpannedTr.text).toContain(
+    ["| Card | Precision | Limit |", "| --- | --- | --- |", "| A3 | BF16 | 8 |", "| B | FP16 | 20 |"].join(
+      "\n",
+    ),
+  );
+
+  const hugeSpanRows = Array.from({ length: 400 }, () => '<tr><td colspan="64">cell</td></tr>').join("");
+  expect(() =>
+    extractHtml(
+      `<html><main><p>${"正文说明段落。".repeat(20)}</p><table>${hugeSpanRows}</table></main></html>`,
+      "https://example.com/huge-table",
+    ),
+  ).toThrow("表格展开规模超过 1 MiB 安全预算");
 });
 it("rejects local/private and alternative IP encodings before any request", async () => {
   for (const address of [

@@ -1042,4 +1042,244 @@ describe("drop-run v3/v4 coexistence, previousOutput repair context, and persist
     expect(new Set(collectedSearchIds).size).toBe(25);
     expect(collectedSearchIds).toHaveLength(25);
   });
+
+  it("preserves suggestion cursors, explicit inventory progress, and plan pagination in tight v4 drop-discover frames", async () => {
+    const f = createDropFixture();
+    f.write(
+      "wiki/sync.config.json",
+      JSON.stringify({
+        contextWindowTokens: 35_566,
+        outputReserveTokens: 8_192,
+      }),
+    );
+    for (let i = 1; i <= 25; i += 1) {
+      const pid = `disc-node-${String(i).padStart(2, "0")}`;
+      f.write(
+        `wiki/concepts/${pid}.md`,
+        `---\nid: ${pid}\ntitle: Discovery Node ${i} Title For Cursor And Inventory Continuity\ntype: concept\nsummary: 发现阶段紧凑窗口连续游标测试 ${i}\nsources: [https://docs.vllm.ai/en/latest/]\nevidence: I\nupdated: '2026-11-15'\n---\n统一检索词 disc_tight_cursor_token 用于验证发现阶段建议游标与显式目录推进。\n`,
+      );
+    }
+    const chunkA = Array.from(
+      { length: 26 },
+      (_, idx) => `ChunkA-${String(idx + 1).padStart(2, "0")} planning seed ${"p".repeat(36)}\n`,
+    ).join("");
+    const chunkB = Array.from(
+      { length: 92 },
+      (_, idx) => `ChunkB-${String(idx + 1).padStart(2, "0")} tight discover payload ${"q".repeat(52)}\n`,
+    ).join("");
+    const b = await acceptBatch(f.root, {
+      key: "v4-tight-discover-plans-inv-sugg",
+      items: [
+        { name: "seed-plans.md", text: chunkA },
+        { name: "tight-discover.md", text: chunkB },
+      ],
+    });
+
+    const seenSuggestionIds: string[] = [];
+    const seenPlanPaths: string[] = [];
+    const seenInventoryIds: string[] = [];
+    let discoverStage1Phase: "sugg" | "inv" | "plans" | "done" = "sugg";
+    let pendingSearchCursor: string | null = null;
+    let pendingInvCursor = 0;
+    let pendingPlansCursor = 0;
+
+    const agent: RunAgent = async (req) => {
+      const p = JSON.parse(req.stdin);
+      if (p.mode === "drop-extract" || p.mode === "drop-read") {
+        return {
+          id: req.id,
+          ok: true,
+          exitCode: 0,
+          stderrTail: "",
+          costUsd: 0,
+          output: JSON.stringify({
+            summary: "发现阶段紧凑分页测试",
+            quotes: [p.materials[0].text],
+            conditions: [],
+            topics: [{ name: "disc", query: "disc_tight_cursor_token" }],
+          }),
+        };
+      }
+      if (p.mode === "drop-discover") {
+        const isFirstNote = p.notes?.[0]?.source?.name === "seed-plans.md";
+        if (isFirstNote) {
+          return {
+            id: req.id,
+            ok: true,
+            exitCode: 0,
+            stderrTail: "",
+            costUsd: 0,
+            output: JSON.stringify({
+              read: [],
+              fetch: [],
+              search: [],
+              pages: Array.from({ length: 25 }, (_, i) => ({
+                path: `sources/seed-plan-${String(i + 1).padStart(2, "0")}.md`,
+                reason: `计划条目说明 ${i + 1} ${"r".repeat(60)}`,
+                toc: { part: "references", section: "测试资料" },
+                evidence: [p.notes[0].ref],
+                comparisons: [],
+              })),
+              question: "",
+              report: "生成 25 项前置计划",
+              done: true,
+              outcome: { kind: "integrate", reason: "新增前置计划", comparisons: [] },
+            }),
+          };
+        }
+
+        if (discoverStage1Phase === "sugg") {
+          const searchBlock = p.navigation?.searches?.[0] as
+            | { items: { id: string }[]; next: string | null }
+            | undefined;
+          if (!searchBlock) {
+            const sugg = p.suggestions?.[0] as { items: { id: string }[]; next: string | null };
+            for (const it of sugg.items) seenSuggestionIds.push(it.id);
+            pendingSearchCursor = sugg.next;
+          } else {
+            for (const it of searchBlock.items) seenSuggestionIds.push(it.id);
+            pendingSearchCursor = searchBlock.next;
+          }
+          if (pendingSearchCursor) {
+            return {
+              id: req.id,
+              ok: true,
+              exitCode: 0,
+              stderrTail: "",
+              costUsd: 0,
+              output: JSON.stringify({
+                request: {
+                  wikiSearch: [{ query: "disc_tight_cursor_token", cursor: pendingSearchCursor }],
+                },
+              }),
+            };
+          }
+          discoverStage1Phase = "inv";
+          return {
+            id: req.id,
+            ok: true,
+            exitCode: 0,
+            stderrTail: "",
+            costUsd: 0,
+            output: JSON.stringify({ request: { inventory: 0 } }),
+          };
+        }
+
+        if (discoverStage1Phase === "inv") {
+          const invItems = (p.navigation?.inventory ?? []) as { id: string }[];
+          expect(invItems.length).toBeGreaterThan(0);
+          for (const it of invItems) seenInventoryIds.push(it.id);
+          const invNext = p.navigation?.inventoryNext as number | null;
+          if (typeof invNext === "number") {
+            expect(invNext).toBeGreaterThan(pendingInvCursor);
+            pendingInvCursor = invNext;
+            return {
+              id: req.id,
+              ok: true,
+              exitCode: 0,
+              stderrTail: "",
+              costUsd: 0,
+              output: JSON.stringify({ request: { inventory: pendingInvCursor } }),
+            };
+          }
+          discoverStage1Phase = "plans";
+          return {
+            id: req.id,
+            ok: true,
+            exitCode: 0,
+            stderrTail: "",
+            costUsd: 0,
+            output: JSON.stringify({ request: { plans: 0 } }),
+          };
+        }
+
+        if (discoverStage1Phase === "plans") {
+          const planItems = (p.navigation?.plans ?? []) as { path: string }[];
+          expect(planItems.length).toBeGreaterThan(0);
+          for (const pl of planItems) seenPlanPaths.push(pl.path);
+          const plansNext = p.navigation?.plansNext as number | null;
+          if (typeof plansNext === "number") {
+            expect(plansNext).toBeGreaterThan(pendingPlansCursor);
+            pendingPlansCursor = plansNext;
+            return {
+              id: req.id,
+              ok: true,
+              exitCode: 0,
+              stderrTail: "",
+              costUsd: 0,
+              output: JSON.stringify({ request: { plans: pendingPlansCursor } }),
+            };
+          }
+          discoverStage1Phase = "done";
+        }
+
+        return {
+          id: req.id,
+          ok: true,
+          exitCode: 0,
+          stderrTail: "",
+          costUsd: 0,
+          output: JSON.stringify({
+            read: [],
+            fetch: [],
+            search: [],
+            pages: [
+              {
+                path: "sources/seed-plan-01.md",
+                reason: "合并到首项计划",
+                toc: { part: "references", section: "测试资料" },
+                evidence: [p.notes[0].ref],
+                comparisons: [],
+              },
+            ],
+            question: "",
+            report: "完成第二段发现",
+            done: true,
+            outcome: { kind: "integrate", reason: "并入首项计划", comparisons: [] },
+          }),
+        };
+      }
+      if (p.mode === "drop-generate") {
+        const pid = String(p.target.path).split("/").at(-1)!.replace(/\.md$/, "");
+        return {
+          id: req.id,
+          ok: true,
+          exitCode: 0,
+          stderrTail: "",
+          costUsd: 0,
+          output: JSON.stringify({
+            text: sourcePage(pid, p.target.evidence.join(", "), `内容说明 ${pid}`),
+            diagrams: [],
+            revision: null,
+          }),
+        };
+      }
+      if (p.mode === "drop-edit") {
+        return {
+          id: req.id,
+          ok: true,
+          exitCode: 0,
+          stderrTail: "",
+          costUsd: 0,
+          output: JSON.stringify({ edits: [], diagrams: [], revision: null }),
+        };
+      }
+      return {
+        id: req.id,
+        ok: true,
+        exitCode: 0,
+        stderrTail: "",
+        costUsd: 0,
+        output: JSON.stringify({ issues: [], contradictions: [], report: "ok" }),
+      };
+    };
+
+    const done = await (await startDrop(f.root, b.id, {}, { runAgent: agent, validate: () => [] })).done;
+    expect(done.state, done.error).toBe("review");
+    expect(new Set(seenSuggestionIds).size).toBe(25);
+    expect(seenSuggestionIds).toHaveLength(25);
+    expect(new Set(seenPlanPaths).size).toBe(25);
+    expect(seenPlanPaths).toHaveLength(25);
+    expect(seenInventoryIds.length).toBeGreaterThanOrEqual(2);
+  });
 });

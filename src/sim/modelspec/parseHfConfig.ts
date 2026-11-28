@@ -169,10 +169,14 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
     : [];
   const modelType = str(cfg, "model_type", used, str(root, "model_type", new Set(), "unknown"));
   const modelTypeLower = modelType.toLowerCase();
+  const isGlm5NextArch = modelTypeLower === "glm5_next" || modelTypeLower === "glm5_next_text";
 
   // Detect Wave 4 architecture flags (MLA / CSA2 / KDA / Engram)
   const hasExplicitMlaRank = cfg.kv_lora_rank !== undefined && cfg.kv_lora_rank !== null;
-  const hasMlaFlag = SUPPORTED_MLA.has(modelTypeLower) || hasExplicitMlaRank;
+  const hasMlaFlag =
+    SUPPORTED_MLA.has(modelTypeLower) ||
+    hasExplicitMlaRank ||
+    (isGlm5NextArch && cfg.mla !== false && cfg.kv_lora_rank !== null);
   const hasCsa2Flag =
     isTruthyFlag(cfg.index_topk) ||
     isTruthyFlag(cfg.dsa) ||
@@ -190,16 +194,19 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
     !Array.isArray(cfg.linear_attn_config)
       ? (cfg.linear_attn_config as Json)
       : null;
-  const hasKdaFlag =
-    SUPPORTED_KDA.has(modelTypeLower) ||
-    rawLinearAttnCfg !== null ||
-    isTruthyFlag(cfg.kda) ||
-    isTruthyFlag(cfg.linear_kda) ||
-    isTruthyFlag(cfg.kimi_linear) ||
-    isTruthyFlag(cfg.use_kda) ||
-    rawLayerTypes?.some(isLinearLayerTypeName) ||
-    (typeof cfg.hybrid_override_pattern === "string" &&
-      /(linear|kda|gdn)/i.test(cfg.hybrid_override_pattern));
+  const hasKdaFlag = isGlm5NextArch
+    ? Boolean(rawLayerTypes?.some((t) => t === "linear_attention"))
+    : SUPPORTED_KDA.has(modelTypeLower) ||
+      rawLinearAttnCfg !== null ||
+      cfg.linear_head_dim !== undefined ||
+      cfg.linear_num_heads !== undefined ||
+      isTruthyFlag(cfg.kda) ||
+      isTruthyFlag(cfg.linear_kda) ||
+      isTruthyFlag(cfg.kimi_linear) ||
+      isTruthyFlag(cfg.use_kda) ||
+      rawLayerTypes?.some(isLinearLayerTypeName) ||
+      (typeof cfg.hybrid_override_pattern === "string" &&
+        /(linear|kda|gdn)/i.test(cfg.hybrid_override_pattern));
   const hasEngramFlag =
     isTruthyFlag(cfg.use_engram) ||
     isTruthyFlag(cfg.engram) ||
@@ -448,17 +455,49 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
     };
   }
 
+  // Resolve GLM-5.3 KDA parameters (config.py#L66-L70, L108-L114: flattened linear_* folded with non-empty linear_attn_config)
+  const hasNonEmptyLinearCfg = rawLinearAttnCfg !== null && Object.keys(rawLinearAttnCfg).length > 0;
+  const rawGlmLinearHeadDim =
+    hasNonEmptyLinearCfg && rawLinearAttnCfg.head_dim !== undefined
+      ? rawLinearAttnCfg.head_dim
+      : cfg.linear_head_dim !== undefined
+        ? cfg.linear_head_dim
+        : 128;
+  const rawGlmLinearConvDim =
+    hasNonEmptyLinearCfg && rawLinearAttnCfg.short_conv_kernel_size !== undefined
+      ? rawLinearAttnCfg.short_conv_kernel_size
+      : cfg.linear_conv_kernel_dim !== undefined
+        ? cfg.linear_conv_kernel_dim
+        : 4;
+  const rawGlmLinearLowerBound =
+    hasNonEmptyLinearCfg && rawLinearAttnCfg.gate_lower_bound !== undefined
+      ? rawLinearAttnCfg.gate_lower_bound
+      : cfg.linear_lower_bound !== undefined
+        ? cfg.linear_lower_bound
+        : -5.0;
+  used.add("linear_head_dim");
+  used.add("linear_num_heads");
+  used.add("linear_lower_bound");
+
   // Build linear/KDA attention spec when hybrid or pure linear
   let linearAttention: AttentionSpec | null = null;
   if (hasKdaFlag) {
     const linCfgHeads =
       rawLinearAttnCfg?.num_heads !== undefined && rawLinearAttnCfg?.num_heads !== null
         ? num(rawLinearAttnCfg, "num_heads", new Set())
-        : undefined;
+        : cfg.linear_num_heads !== undefined && cfg.linear_num_heads !== null
+          ? num(cfg, "linear_num_heads", used)
+          : isGlm5NextArch
+            ? 64
+            : undefined;
     const linCfgHeadDim =
       rawLinearAttnCfg?.head_dim !== undefined && rawLinearAttnCfg?.head_dim !== null
         ? num(rawLinearAttnCfg, "head_dim", new Set())
-        : undefined;
+        : cfg.linear_head_dim !== undefined && cfg.linear_head_dim !== null
+          ? num(cfg, "linear_head_dim", used)
+          : isGlm5NextArch
+            ? 128
+            : undefined;
     const linCfgConv =
       rawLinearAttnCfg?.short_conv_kernel_size !== undefined &&
       rawLinearAttnCfg?.short_conv_kernel_size !== null
@@ -505,9 +544,11 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
       8192,
     );
     const linearConvKernelDim = assertBoundedInt(
-      cfg.linear_conv_kernel_dim !== undefined && cfg.linear_conv_kernel_dim !== null
-        ? num(cfg, "linear_conv_kernel_dim", used)
-        : num(cfg, "conv_kernel_size", used, linCfgConv ?? 4),
+      linCfgConv !== undefined
+        ? linCfgConv
+        : cfg.linear_conv_kernel_dim !== undefined && cfg.linear_conv_kernel_dim !== null
+          ? num(cfg, "linear_conv_kernel_dim", used)
+          : num(cfg, "conv_kernel_size", used, 4),
       "linear_conv_kernel_dim",
       1,
       256,
@@ -625,8 +666,31 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
         : (fullAttention.kvLoraRank ?? 512)
       : undefined;
 
+  if (cfg.mlp_layer_types !== undefined && cfg.mlp_layer_types !== null) {
+    if (
+      !Array.isArray(cfg.mlp_layer_types) ||
+      cfg.mlp_layer_types.length === 0 ||
+      cfg.mlp_layer_types.some(
+        (t) => typeof t !== "string" || !["dense", "sparse", "moe", "mlp"].includes(t.trim().toLowerCase()),
+      )
+    ) {
+      throw new Error('config 字段 mlp_layer_types 必须是由 "dense" / "sparse" 组成的非空字符串数组');
+    }
+  }
+  const rawMlpLayerTypes = Array.isArray(cfg.mlp_layer_types)
+    ? (cfg.mlp_layer_types as string[]).map((t) => t.trim().toLowerCase())
+    : null;
+
   const baseAttentionForLayer = (layerIdx: number): AttentionSpec => {
     if (!linearAttention) return fullAttention;
+    if (isGlm5NextArch) {
+      // vllm_ascend/models/glm5next/config.py#L240-L245: is_kda_layer checks layer_idx < len(layer_types) without modulo wrap
+      return rawLayerTypes !== null &&
+        layerIdx < rawLayerTypes.length &&
+        rawLayerTypes[layerIdx] === "linear_attention"
+        ? linearAttention
+        : fullAttention;
+    }
     if (rawLayerTypes && rawLayerTypes.length > 0) {
       const entry = rawLayerTypes[layerIdx % rawLayerTypes.length];
       return isLinearLayerTypeName(entry) ? linearAttention : fullAttention;
@@ -691,10 +755,13 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
     used.add("num_experts");
     used.add("num_local_experts");
     used.add("num_selected_experts");
+    used.add("num_experts_per_token");
     const topK = assertBoundedInt(
       cfg.num_experts_per_tok !== undefined && cfg.num_experts_per_tok !== null
         ? num(cfg, "num_experts_per_tok", used)
-        : num(cfg, "num_selected_experts", used, Math.min(8, numExperts)),
+        : cfg.num_experts_per_token !== undefined && cfg.num_experts_per_token !== null
+          ? num(cfg, "num_experts_per_token", used)
+          : num(cfg, "num_selected_experts", used, Math.min(isGlm5NextArch ? 7 : 8, numExperts)),
       "num_experts_per_tok",
       1,
       numExperts,
@@ -761,18 +828,33 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
       act,
     };
     const dense: MlpSpec = { kind: "dense", intermediate, act };
-    layers = Array.from({ length: numLayers }, (_, i) => ({
-      index: i,
-      attention: attentionForLayer(i),
-      // DeepSeek moe_layer_freq uses 0-based i % freq == 0; Qwen decoder_sparse_step uses (i+1) % step == 0
-      mlp:
-        i >= firstKDenseReplace &&
-        !mlpOnly.has(i) &&
-        numExperts > 0 &&
-        (hasZeroBasedMoeLayerFreq ? i % sparseStep === 0 : (i + 1) % sparseStep === 0)
-          ? moe
-          : dense,
-    }));
+    layers = Array.from({ length: numLayers }, (_, i) => {
+      let isMoeLayer: boolean;
+      if (rawMlpLayerTypes !== null) {
+        const mlpType =
+          i < rawMlpLayerTypes.length
+            ? rawMlpLayerTypes[i]!
+            : rawMlpLayerTypes.length > 0
+              ? rawMlpLayerTypes[rawMlpLayerTypes.length - 1]!
+              : "sparse";
+        isMoeLayer =
+          !mlpOnly.has(i) &&
+          numExperts > 0 &&
+          (isGlm5NextArch ? mlpType === "sparse" : mlpType === "sparse" || mlpType === "moe");
+      } else {
+        // DeepSeek moe_layer_freq uses 0-based i % freq == 0; Qwen decoder_sparse_step uses (i+1) % step == 0
+        isMoeLayer =
+          i >= firstKDenseReplace &&
+          !mlpOnly.has(i) &&
+          numExperts > 0 &&
+          (hasZeroBasedMoeLayerFreq ? i % sparseStep === 0 : (i + 1) % sparseStep === 0);
+      }
+      return {
+        index: i,
+        attention: attentionForLayer(i),
+        mlp: isMoeLayer ? moe : dense,
+      };
+    });
   } else {
     const dense: MlpSpec = { kind: "dense", intermediate, act };
     layers = Array.from({ length: numLayers }, (_, i) => ({
@@ -1017,6 +1099,83 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
         source: glmCfgSrc,
       });
     }
+    if (act !== "silu") {
+      startupConfigErrors.push({
+        id: "calc-glm-hidden-act-silu-only",
+        title: "GLM-5.3 MLP / MoE 仅支持 silu 激活函数",
+        message: `Glm5NextMLP / Glm5NextMoE 校验：hidden_act=${act} 不受支持，当前仅支持 "silu"。`,
+        remediation: '将 hidden_act 恢复为 "silu"。',
+        source: "vllm-ascend@c09d3e20:vllm_ascend/models/glm5next/model.py#L125-L165",
+      });
+    }
+    if (
+      cfg.index_topk !== undefined &&
+      cfg.index_topk !== null &&
+      (cfg.index_n_heads === null || cfg.index_head_dim === null || cfg.q_lora_rank === null)
+    ) {
+      startupConfigErrors.push({
+        id: "calc-glm-indexer-dims-required",
+        title: "GLM-5.3 稀疏索引器要求非空 index_n_heads / index_head_dim / q_lora_rank",
+        message:
+          "Glm5Next Indexer 断言失败：启用 index_topk 时，index_n_heads、index_head_dim 与 q_lora_rank 均不能为 null。",
+        remediation:
+          "为稀疏索引器恢复有效的整数维度（如 index_n_heads=64, index_head_dim=128, q_lora_rank=1536）。",
+        source: "vllm-ascend@c09d3e20:vllm_ascend/models/glm5next/attention.py#L67-L70",
+      });
+    }
+    if (
+      layers.some((l) => l.attention.kind !== "linear_kda") &&
+      (cfg.v_head_dim === null || cfg.kv_lora_rank === null)
+    ) {
+      startupConfigErrors.push({
+        id: "calc-glm-mla-dims-required",
+        title: "GLM-5.3 MLA 层要求非空 v_head_dim 与 kv_lora_rank",
+        message:
+          "Glm5NextDecoderLayer 断言失败：存在 MLA 注意力层时，v_head_dim 与 kv_lora_rank 不能为 null。",
+        remediation: "为 MLA 注意力恢复有效维度（如 kv_lora_rank=512, v_head_dim=256）。",
+        source: "vllm-ascend@c09d3e20:vllm_ascend/models/glm5next/model.py#L304-L305",
+      });
+    }
+    if (layers.some((l) => l.attention.kind === "linear_kda")) {
+      const glmKdaSrc = "vllm-ascend@c09d3e20:vllm_ascend/models/glm5next/kda.py#L148-L162";
+      if (rawGlmLinearHeadDim !== 128) {
+        startupConfigErrors.push({
+          id: "calc-glm-kda-head-dim-128",
+          title: "GLM-5.3 AscendC KDA 要求 head_dim=128",
+          message: `Glm5NextLinearAttention 校验：linear_head_dim=${String(rawGlmLinearHeadDim)}，GLM AscendC KDA 算子固定要求 head_dim=128。`,
+          remediation: "将 linear_attn_config.head_dim（或 linear_head_dim）设为 128。",
+          source: glmKdaSrc,
+        });
+      }
+      if (
+        typeof rawGlmLinearConvDim !== "number" ||
+        !Number.isInteger(rawGlmLinearConvDim) ||
+        rawGlmLinearConvDim < 2 ||
+        rawGlmLinearConvDim > 4
+      ) {
+        startupConfigErrors.push({
+          id: "calc-glm-kda-conv-kernel-bounds",
+          title: "GLM-5.3 KDA 因果卷积核宽度须在 [2, 4] 范围内",
+          message: `Glm5NextLinearAttention 校验：linear_conv_kernel_dim=${String(rawGlmLinearConvDim)} 不在 [2, 4] 闭区间内，冷启动直接抛 ValueError。`,
+          remediation: "将 short_conv_kernel_size / linear_conv_kernel_dim 设为 2..4（配合 MTP 时须为 4）。",
+          source: glmKdaSrc,
+        });
+      }
+      if (
+        typeof rawGlmLinearLowerBound !== "number" ||
+        !Number.isFinite(rawGlmLinearLowerBound) ||
+        rawGlmLinearLowerBound < -5 ||
+        rawGlmLinearLowerBound >= 0
+      ) {
+        startupConfigErrors.push({
+          id: "calc-glm-kda-lower-bound",
+          title: "GLM-5.3 KDA 门控下界须在 [-5, 0) 半开区间内",
+          message: `Glm5NextLinearAttention 校验：linear_lower_bound=${String(rawGlmLinearLowerBound)} 不满足 -5 <= linear_lower_bound < 0，冷启动直接抛 ValueError。`,
+          remediation: "将 gate_lower_bound / linear_lower_bound 设为 [-5, 0) 内的负数（默认 -5.0）。",
+          source: glmKdaSrc,
+        });
+      }
+    }
   }
 
   const hasRopeScaling =
@@ -1071,6 +1230,7 @@ const STRUCTURAL_SCALAR_KEYS = new Set<string>([
   "attention_bias",
   "qk_norm",
   "head_dim",
+  "mla",
   "kv_lora_rank",
   "q_lora_rank",
   "qk_rope_head_dim",
@@ -1109,6 +1269,9 @@ const STRUCTURAL_SCALAR_KEYS = new Set<string>([
   "kimi_linear",
   "use_kda",
   "hybrid_override_pattern",
+  "linear_head_dim",
+  "linear_num_heads",
+  "linear_lower_bound",
   "linear_num_key_heads",
   "num_k_heads",
   "linear_num_value_heads",
@@ -1129,6 +1292,7 @@ const STRUCTURAL_SCALAR_KEYS = new Set<string>([
   "num_experts",
   "num_local_experts",
   "num_experts_per_tok",
+  "num_experts_per_token",
   "num_selected_experts",
   "shared_expert_intermediate_size",
   "num_shared_experts",
@@ -1231,13 +1395,11 @@ function pickStructuralScope(scope: Json): Json {
       }
     } else if (STRUCTURAL_SCALAR_KEYS.has(key) && (val === null || isSafePrimitive(val))) {
       out[key] = val;
-    } else if (key === "layer_types") {
+    } else if (key === "layer_types" || key === "mlp_layer_types") {
       if (val === null) {
-        out.layer_types = null;
+        out[key] = null;
       } else if (Array.isArray(val)) {
-        out.layer_types = val
-          .filter((x): x is string => typeof x === "string" && x.length <= 64)
-          .slice(0, 512);
+        out[key] = val.filter((x): x is string => typeof x === "string" && x.length <= 64).slice(0, 512);
       }
     } else if (STRUCTURAL_INT_ARRAY_KEYS.has(key)) {
       if (val === null) {
@@ -1288,7 +1450,12 @@ function pickStructuralScope(scope: Json): Json {
       } else if (val && typeof val === "object" && !Array.isArray(val)) {
         const cleanLin: Json = {};
         for (const [lk, lv] of Object.entries(val as Json)) {
-          if (lk === "num_heads" || lk === "head_dim" || lk === "short_conv_kernel_size") {
+          if (
+            lk === "num_heads" ||
+            lk === "head_dim" ||
+            lk === "short_conv_kernel_size" ||
+            lk === "gate_lower_bound"
+          ) {
             if (lv === null || isSafePrimitive(lv)) cleanLin[lk] = lv;
           }
         }
@@ -1322,25 +1489,44 @@ export function extractStructuralHfConfig(raw: unknown): Record<string, unknown>
     throw new Error("config 不是 JSON 对象");
   }
   // Ensure the input is a valid, supported HF config first
-  parseHfConfig(raw);
+  const origSpec = parseHfConfig(raw);
   const root = raw as Json;
   const { cfg, nested } = unwrapTextConfig(root);
-  if (!nested) {
-    return pickStructuralScope(cfg);
+  const result: Json = !nested
+    ? pickStructuralScope(cfg)
+    : (() => {
+        const top: Json = {};
+        if (typeof root.model_type === "string" && root.model_type.length <= 80) {
+          top.model_type = root.model_type;
+        }
+        if (Array.isArray(root.architectures)) {
+          const archs = root.architectures
+            .filter((x): x is string => typeof x === "string" && x.length > 0 && x.length <= 80)
+            .slice(0, 8);
+          if (archs.length > 0) top.architectures = archs;
+        }
+        if (typeof root.tie_word_embeddings === "boolean" || root.tie_word_embeddings === null) {
+          top.tie_word_embeddings = root.tie_word_embeddings;
+        }
+        top.text_config = pickStructuralScope(cfg);
+        return top;
+      })();
+  const cleanSpec = parseHfConfig(result);
+  const origErrors = (origSpec.startupConfigErrors ?? []).map((e) => e.id).join("|");
+  const cleanErrors = (cleanSpec.startupConfigErrors ?? []).map((e) => e.id).join("|");
+  if (origErrors !== cleanErrors) {
+    throw new Error("config 含非标量或超长启动校验字段，无法无损压缩进分享链接");
   }
-  const top: Json = {};
-  if (typeof root.model_type === "string" && root.model_type.length <= 80) {
-    top.model_type = root.model_type;
+  if (
+    origSpec.layers.length !== cleanSpec.layers.length ||
+    origSpec.layers.some(
+      (l, idx) =>
+        l.attention.kind !== cleanSpec.layers[idx]?.attention.kind ||
+        l.mlp.kind !== cleanSpec.layers[idx]?.mlp.kind ||
+        l.attention.indexKpool !== cleanSpec.layers[idx]?.attention.indexKpool,
+    )
+  ) {
+    throw new Error("config 层级结构超过分享链接可无损表达的范围");
   }
-  if (Array.isArray(root.architectures)) {
-    const archs = root.architectures
-      .filter((x): x is string => typeof x === "string" && x.length > 0 && x.length <= 80)
-      .slice(0, 8);
-    if (archs.length > 0) top.architectures = archs;
-  }
-  if (typeof root.tie_word_embeddings === "boolean" || root.tie_word_embeddings === null) {
-    top.tie_word_embeddings = root.tie_word_embeddings;
-  }
-  top.text_config = pickStructuralScope(cfg);
-  return top;
+  return result;
 }

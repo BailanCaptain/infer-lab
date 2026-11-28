@@ -28,6 +28,9 @@ export function extractHtml(html: string, url: string) {
   const omissions = ["仅提取静态 HTML；未执行脚本、未访问登录区域或链接附件"];
   const images = all.filter((n) => ["img", "video", "audio", "iframe", "object"].includes(tag(n))).length;
   if (images) omissions.push(`${images} 个图像/媒体/嵌入内容未解析`);
+  const MAX_EXTRACTED_TABLE_CELLS = 20_000;
+  let totalExpandedTableCells = 0;
+  let totalEstimatedTableBytes = 0;
   const isSkippedElement = (node: Node) => {
     const nt = tag(node);
     return (
@@ -42,11 +45,15 @@ export function extractHtml(html: string, url: string) {
     if (isSkippedElement(n)) return "";
     if (t === "table") {
       const captions: string[] = [];
-      const trEntries: { tr: Node; groupId: number }[] = [];
+      const trEntries: { tr: Node; groupId: number; hiddenRow: boolean }[] = [];
       let nextGroupId = 1;
       const collectRows = (node: Node, currentGroupId: number) => {
-        if (isSkippedElement(node)) return;
         const nt = tag(node);
+        if (nt === "tr") {
+          trEntries.push({ tr: node, groupId: currentGroupId, hiddenRow: isSkippedElement(node) });
+          return;
+        }
+        if (isSkippedElement(node)) return;
         if (nt === "caption") {
           const cap = children(node)
             .map(text)
@@ -54,10 +61,6 @@ export function extractHtml(html: string, url: string) {
             .replace(/\s*\n+\s*/g, " ")
             .trim();
           if (cap) captions.push(cap);
-          return;
-        }
-        if (nt === "tr") {
-          trEntries.push({ tr: node, groupId: currentGroupId });
           return;
         }
         const childGroupId =
@@ -90,7 +93,11 @@ export function extractHtml(html: string, url: string) {
         return parsed > 1 ? Math.min(65534, remainingInGroup, parsed) : 1;
       };
       for (let rowIdx = 0; rowIdx < trEntries.length; rowIdx += 1) {
-        const { tr, groupId } = trEntries[rowIdx]!;
+        const { tr, groupId, hiddenRow } = trEntries[rowIdx]!;
+        if (hiddenRow) {
+          rowHasExplicitCells[rowIdx] = false;
+          continue;
+        }
         const groupEnd = groupEndRow.get(groupId) ?? trEntries.length;
         const cellNodes = children(tr).filter(
           (c) => (tag(c) === "th" || tag(c) === "td") && !isSkippedElement(c),
@@ -109,8 +116,20 @@ export function extractHtml(html: string, url: string) {
             .replace(/\s*\n+\s*/g, " ")
             .replace(/(\\*)\|/g, (_m, slashes: string) => `${slashes.repeat(2)}\\|`)
             .trim();
+          const cellBytes = Buffer.byteLength(cellText, "utf8");
           for (let dr = 0; dr < rowSpan; dr += 1) {
             const targetRow = rowIdx + dr;
+            const emitsRow = !(trEntries[targetRow]?.hiddenRow ?? false);
+            totalExpandedTableCells += colSpan;
+            if (emitsRow) {
+              totalEstimatedTableBytes += cellBytes + colSpan * 3 + 2;
+            }
+            if (
+              totalExpandedTableCells > MAX_EXTRACTED_TABLE_CELLS ||
+              totalEstimatedTableBytes > DROP_BYTES
+            ) {
+              throw new Error("网页表格展开规模超过 1 MiB 安全预算，请缩小单份资料");
+            }
             if (!grid[targetRow]) grid[targetRow] = [];
             for (let dc = 0; dc < colSpan; dc += 1) {
               occupied.add(`${targetRow},${col + dc}`);

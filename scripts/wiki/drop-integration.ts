@@ -898,7 +898,9 @@ class DropSession {
     }
     const navObj = nav as Record<string, unknown>;
     const inv = navObj.inventory as unknown[];
-    if (explicitInventory) {
+    const tryFitExplicitInventory = (baseCandidate: Record<string, unknown>) => {
+      if (!explicitInventory || inv.length === 0) return undefined;
+      const baseNav = (baseCandidate.navigation ?? {}) as Record<string, unknown>;
       for (const stripOrigins of [false, true]) {
         let lo = 1;
         let hi = inv.length;
@@ -906,8 +908,13 @@ class DropSession {
         while (lo <= hi) {
           const mid = Math.floor((lo + hi) / 2);
           const candidate = {
-            ...rawFrame,
-            navigation: this.sliceNavigationInventory(navObj, mid, invOffset, stripOrigins),
+            ...baseCandidate,
+            navigation: this.sliceNavigationInventory(
+              { ...baseNav, inventory: inv },
+              mid,
+              invOffset,
+              stripOrigins,
+            ),
           };
           if (byteLen(candidate) <= maxBytes) {
             best = candidate;
@@ -918,13 +925,18 @@ class DropSession {
         }
         if (best) return best;
       }
-    }
+      return undefined;
+    };
+    const directInvFit = tryFitExplicitInventory(rawFrame);
+    if (directInvFit) return directInvFit;
     const navInv0 = this.sliceNavigationInventory(navObj, 0, invOffset);
     let current: Record<string, unknown> = { ...rawFrame, navigation: navInv0 };
-    if (byteLen(current) <= maxBytes) return current;
+    if (!explicitInventory && byteLen(current) <= maxBytes) return current;
     if (Array.isArray(current.plan) && current.plan.length > 0 && !Array.isArray(navInv0.plans)) {
       current = { ...current, plan: [] };
-      if (byteLen(current) <= maxBytes) return current;
+      const fitted = tryFitExplicitInventory(current);
+      if (fitted) return fitted;
+      if (!explicitInventory && byteLen(current) <= maxBytes) return current;
     }
     if (
       Array.isArray(current.read) &&
@@ -932,10 +944,14 @@ class DropSession {
       (!Array.isArray(navInv0.requestedPages) || navInv0.requestedPages.length === 0)
     ) {
       current = { ...current, read: [] };
-      if (byteLen(current) <= maxBytes) return current;
+      const fitted = tryFitExplicitInventory(current);
+      if (fitted) return fitted;
+      if (!explicitInventory && byteLen(current) <= maxBytes) return current;
     }
     let dedupNav = this.deduplicateNavigationMetadata(current.navigation as Record<string, unknown>);
     current = { ...current, navigation: dedupNav };
+    const dedupInvFit = tryFitExplicitInventory(current);
+    if (dedupInvFit) return dedupInvFit;
     if (byteLen(current) <= maxBytes) return current;
     if (dedupNav.budgetRequest && typeof dedupNav.budgetRequest === "object") {
       for (const lvl of [1, 2] as const) {
@@ -1548,9 +1564,28 @@ class DropSession {
               };
             })
           : navCompactLevel >= 1 && Array.isArray(baseObj.suggestions)
-            ? (baseObj.suggestions as { items?: unknown[] }[]).map((s) =>
-                Array.isArray(s.items) ? { ...s, items: s.items.slice(0, navCompactLevel >= 2 ? 5 : 8) } : s,
-              )
+            ? (
+                baseObj.suggestions as {
+                  topic?: string;
+                  query: string;
+                  total: number;
+                  start?: number;
+                  items?: unknown[];
+                }[]
+              ).map((s) => {
+                if (!Array.isArray(s.items)) return s;
+                const items = s.items.slice(0, navCompactLevel >= 2 ? 5 : 8);
+                const start = s.start ?? 0;
+                const end = start + items.length;
+                const prefix = digest(`${this.discovery.snapshot}:${s.query}`);
+                return {
+                  ...s,
+                  start,
+                  end,
+                  items,
+                  next: end < s.total ? `${prefix}:${end}` : null,
+                };
+              })
             : baseObj.suggestions;
       let compactCatalog = baseObj.catalog;
       let catalogNextOverride: string | null | undefined;
@@ -1733,6 +1768,21 @@ class DropSession {
           items: keptCat,
           next: end < cat.total ? `${prefix}:${end}` : null,
         };
+      }
+      if (Array.isArray(nav.plans) && nav.plans.length > 0 && lvl === 4) {
+        const rawPlans = nav.plans as { path: string; toc: unknown; reason?: string }[];
+        const plansStart = typeof nav.plansStart === "number" ? nav.plansStart : 0;
+        const plansTotal = typeof nav.plansTotal === "number" ? nav.plansTotal : rawPlans.length;
+        const keptPlans = rawPlans.slice(0, 10).map((p) => ({
+          path: p.path,
+          toc: p.toc,
+          reason: typeof p.reason === "string" ? clipText(p.reason, 140) : "",
+        }));
+        const plansEnd = plansStart + keptPlans.length;
+        nextNav.plans = keptPlans;
+        nextNav.plansStart = plansStart;
+        nextNav.plansEnd = plansEnd;
+        nextNav.plansNext = plansEnd < plansTotal ? plansEnd : null;
       }
       if (Array.isArray(nav.inventory)) {
         const inv = nav.inventory as { id: string; path: string; kind: string; length: number }[];
@@ -2086,10 +2136,12 @@ class DropSession {
         const byteLen = (d: Record<string, unknown>) => this.serializedStdinBytes(stage, d);
         if (byteLen(candidate) <= maxBytes) return candidate;
         const nav = (candidate.navigation ?? {}) as Record<string, unknown>;
-        let cur: Record<string, unknown> = {
-          ...candidate,
-          navigation: this.sliceNavigationInventory(nav, 0, lastExplicitInventoryOffset ?? 0),
-        };
+        const explicitInv = lastExplicitInventoryOffset !== undefined;
+        const invOffset = lastExplicitInventoryOffset ?? 0;
+        const origInv = Array.isArray(nav.inventory) ? (nav.inventory as unknown[]) : [];
+        let cur: Record<string, unknown> = explicitInv
+          ? { ...candidate, navigation: { ...nav } }
+          : { ...candidate, navigation: this.sliceNavigationInventory(nav, 0, invOffset) };
         if (byteLen(cur) <= maxBytes) return cur;
         if (Array.isArray(cur.catalog) && cur.catalog.length > 0) {
           cur = {
@@ -2114,9 +2166,45 @@ class DropSession {
           };
           if (byteLen(cur) <= maxBytes) return cur;
         }
+        if (Array.isArray(cur.otherTargets) && cur.otherTargets.length > 0) {
+          cur = {
+            ...cur,
+            otherTargets: (cur.otherTargets as { path: string; reason?: string }[]).slice(0, 5).map((t) => ({
+              path: t.path,
+              reason: typeof t.reason === "string" ? clipText(t.reason, 48) : "",
+            })),
+          };
+          if (byteLen(cur) <= maxBytes) return cur;
+          cur = { ...cur, otherTargets: [] };
+          if (byteLen(cur) <= maxBytes) return cur;
+        }
         let dNav = this.deduplicateNavigationMetadata(cur.navigation as Record<string, unknown>);
         cur = { ...cur, navigation: dNav };
         if (byteLen(cur) <= maxBytes) return cur;
+        if (explicitInv && origInv.length > 0) {
+          for (const stripOrigins of [false, true]) {
+            let lo = 1;
+            let hi = origInv.length;
+            let best: Record<string, unknown> | undefined;
+            while (lo <= hi) {
+              const mid = Math.floor((lo + hi) / 2);
+              const trial = {
+                ...cur,
+                navigation: this.sliceNavigationInventory(dNav, mid, invOffset, stripOrigins),
+              };
+              if (byteLen(trial) <= maxBytes) {
+                best = trial;
+                lo = mid + 1;
+              } else {
+                hi = mid - 1;
+              }
+            }
+            if (best) return best;
+          }
+          dNav = this.sliceNavigationInventory(dNav, 0, invOffset);
+          cur = { ...cur, navigation: dNav };
+          if (byteLen(cur) <= maxBytes) return cur;
+        }
         if (dNav.budgetRequest && typeof dNav.budgetRequest === "object") {
           for (const lvl of [1, 2] as const) {
             dNav = {
@@ -2167,6 +2255,38 @@ class DropSession {
                   next: end < total ? `${prefix}:${end}` : null,
                 };
               }),
+            };
+            cur = { ...cur, navigation: dNav };
+            if (byteLen(cur) <= maxBytes) return cur;
+          }
+        }
+        const origDiscPlans =
+          Array.isArray(dNav.plans) && dNav.plans.length > 0
+            ? (dNav.plans as Record<string, unknown>[])
+            : null;
+        if (origDiscPlans) {
+          const plansStart = typeof dNav.plansStart === "number" ? dNav.plansStart : 0;
+          const plansTotal = typeof dNav.plansTotal === "number" ? dNav.plansTotal : origDiscPlans.length;
+          for (const [maxPlans, reasonCap] of [
+            [10, 140],
+            [5, 96],
+            [3, 64],
+            [2, 48],
+            [1, 32],
+            [1, 0],
+          ] as const) {
+            const keptPlans = origDiscPlans.slice(0, maxPlans).map((p) => ({
+              path: p.path,
+              toc: p.toc,
+              reason: reasonCap > 0 && typeof p.reason === "string" ? clipText(p.reason, reasonCap) : "",
+            }));
+            const plansEnd = plansStart + keptPlans.length;
+            dNav = {
+              ...dNav,
+              plans: keptPlans,
+              plansStart,
+              plansEnd,
+              plansNext: plansEnd < plansTotal ? plansEnd : null,
             };
             cur = { ...cur, navigation: dNav };
             if (byteLen(cur) <= maxBytes) return cur;

@@ -1672,7 +1672,7 @@ export function serializeCustomModelForShare(
     let clean: Record<string, unknown>;
     try {
       clean = extractStructuralHfConfig(parsed);
-    } catch {
+    } catch (err) {
       const rawLen = JSON.stringify(parsed).length;
       if (rawLen > MAX_SHARE_CUSTOM_MODEL_CHARS) {
         return {
@@ -1680,7 +1680,11 @@ export function serializeCustomModelForShare(
           reason: `自定义 config.json 压缩后为 ${rawLen} 字符，超过链接上限（${MAX_SHARE_CUSTOM_MODEL_CHARS} 字符），请直接分享 config.json 原文。`,
         };
       }
-      return { ok: false, reason: "自定义 config.json 缺少必要结构维度，请修正后再复制参数链接。" };
+      const detail = err instanceof Error && err.message ? `（${err.message}）` : "";
+      return {
+        ok: false,
+        reason: `自定义 config.json 含无法安全压缩的启动校验或结构字段${detail}，请修正后再复制参数链接。`,
+      };
     }
     const compact = JSON.stringify(clean);
     if (compact.length > MAX_SHARE_CUSTOM_MODEL_CHARS) {

@@ -649,5 +649,88 @@ describe("GPT-6.2-Astra Cross-Workbench Audit Regressions (P1 & P2)", () => {
         );
       }
     }
+
+    // Round-8 P1-1: Unserializable non-scalar or over-length startup guard overrides refuse share instead of silently dropping blockers
+    for (const unshareable of [
+      { scoring_func: ["sigmoid"] },
+      { hres_vwnstyle: {} },
+      { scoring_func: "x".repeat(121) },
+    ]) {
+      const rawJson = JSON.stringify(applyGlmOverride(unshareable));
+      const direct = evalGlm(rawJson);
+      expect(direct.fourQuestions.q1Fit.verdict).toBe("blocked");
+      expect(direct.fourQuestions.q2Capacity.feasible).toBe(false);
+      expect(direct.fourQuestions.q4Recommendation.feasible).toBe(false);
+      expect(serializeCustomModelForShare(rawJson).ok).toBe(false);
+    }
+
+    // Round-8 P1-2: GLM KDA constructor checks (head_dim=128, conv_kernel in [2,4], gate_lower_bound in [-5,0)) block direct & shared plans
+    for (const kdaOverride of [
+      { linear_attn_config: { head_dim: 64, num_heads: 64, short_conv_kernel_size: 4 } },
+      { linear_attn_config: { head_dim: 128, num_heads: 64, short_conv_kernel_size: 5 } },
+      {
+        linear_attn_config: { head_dim: 128, num_heads: 64, short_conv_kernel_size: 4, gate_lower_bound: 0 },
+      },
+    ]) {
+      const rawJson = JSON.stringify(applyGlmOverride(kdaOverride));
+      const direct = evalGlm(rawJson);
+      expect(direct.fourQuestions.q1Fit.verdict).toBe("blocked");
+      expect(direct.fourQuestions.q2Capacity.feasible).toBe(false);
+      expect(direct.fourQuestions.q4Recommendation.feasible).toBe(false);
+      const shared = serializeCustomModelForShare(rawJson);
+      expect(shared.ok).toBe(true);
+      if (shared.ok) {
+        const reopenedJson = parseCustomModelParam(new URLSearchParams({ customModel: shared.compact }));
+        expect(reopenedJson).not.toBeNull();
+        const reopened = evalGlm(reopenedJson!);
+        expect(reopened.fourQuestions.q1Fit.verdict).toBe("blocked");
+        expect(reopened.fourQuestions.q2Capacity.feasible).toBe(false);
+        expect(reopened.fourQuestions.q4Recommendation.feasible).toBe(false);
+      }
+    }
+
+    // Round-8 P1-3: Explicit mlp_layer_types takes precedence over first_k_dense_replace=45 (retaining 42 sparse MoE layers -> single 64 GiB die OOMs)
+    const rawGlmObj = JSON.parse(JSON.stringify(officialGlmRaw)) as Record<string, unknown>;
+    if (rawGlmObj.text_config && typeof rawGlmObj.text_config === "object") {
+      (rawGlmObj.text_config as Record<string, unknown>).first_k_dense_replace = 45;
+    } else {
+      rawGlmObj.first_k_dense_replace = 45;
+    }
+    const mlpOverrideSpec = parseHfConfig(rawGlmObj);
+    expect(mlpOverrideSpec.layers.filter((l) => l.mlp.kind === "moe")).toHaveLength(42);
+    const singleDieGlm = evaluateDeployPlan({
+      model: rawGlmObj,
+      cardId: "a3-die64g",
+      weightPrecision: "w8a8_dynamic",
+      tpSize: 1,
+      dpSize: 1,
+      enableEp: false,
+      enforceEager: true,
+      gpuMemoryUtilization: 0.9,
+      maxModelLen: 8192,
+    });
+    expect(singleDieGlm.fourQuestions.q1Fit.verdict).toBe("blocked");
+
+    // Round-8 P2-4: Flattened top-level GLM KDA config (without linear_attn_config) imports cleanly at 128/64/4
+    const flatGlmObj = JSON.parse(JSON.stringify(officialGlmRaw)) as Record<string, unknown>;
+    const flatScope =
+      flatGlmObj.text_config && typeof flatGlmObj.text_config === "object"
+        ? (flatGlmObj.text_config as Record<string, unknown>)
+        : flatGlmObj;
+    delete flatScope.linear_attn_config;
+    flatScope.linear_head_dim = 128;
+    flatScope.linear_num_heads = 64;
+    flatScope.linear_conv_kernel_dim = 4;
+    const flatGlmPlan = evaluateDeployPlan({ ...glmCommonInput, model: flatGlmObj });
+    expect(flatGlmPlan.fourQuestions.q2Capacity.kvBytesPerBlock).toBe(6_602_752);
+
+    // Round-8 P2-5: Short GLM layer_types does NOT modulo-repeat across 45 layers (only layer 0 is KDA -> 24,240,128 B/block)
+    const shortLtObj = applyGlmOverride({
+      layer_types: ["linear_attention", "deepseek_sparse_attention"],
+    });
+    const shortLtSpec = parseHfConfig(shortLtObj);
+    expect(shortLtSpec.layers.filter((l) => l.attention.kind === "linear_kda")).toHaveLength(1);
+    const shortLtPlan = evaluateDeployPlan({ ...glmCommonInput, model: shortLtObj });
+    expect(shortLtPlan.fourQuestions.q2Capacity.kvBytesPerBlock).toBe(24_240_128);
   });
 });

@@ -2664,6 +2664,7 @@ function recommendMinCards(params: {
       hasMla,
       hasCsa2,
       hasKda,
+      numSpecTokens,
     });
     if (candQ1.blockers.length > 0) return false;
 
@@ -2888,6 +2889,7 @@ function collectQ1Findings(params: {
   hasMla: boolean;
   hasCsa2: boolean;
   hasKda: boolean;
+  numSpecTokens?: number;
 }): {
   blockers: DeployPlanFinding[];
   silentRewrites: SilentRewriteItem[];
@@ -2927,6 +2929,7 @@ function collectQ1Findings(params: {
     hasMla,
     hasCsa2,
     hasKda: _hasKda,
+    numSpecTokens = 0,
   } = params;
 
   const blockers: DeployPlanFinding[] = [];
@@ -2999,11 +3002,60 @@ function collectQ1Findings(params: {
   }
   const kpoolAttn = spec.layers.find((l) => l.attention.indexKpool !== undefined)?.attention;
   const isGlmNextModel = (spec.modelType ?? "").toLowerCase().startsWith("glm5_next");
+  if (isGlmNextModel) {
+    const glmKdaAttn = spec.layers.find((l) => l.attention.kind === "linear_kda")?.attention;
+    if (glmKdaAttn) {
+      const kdaSrc = `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/models/glm5next/kda.py#L148-L162`;
+      const kdaHeads = glmKdaAttn.linearNumKeyHeads ?? glmKdaAttn.numHeads;
+      if (kdaHeads % tpSize !== 0) {
+        blockers.push({
+          id: "calc-glm-kda-heads-tp-indivisible",
+          severity: "error",
+          title: "GLM-5.3 KDA linear_num_heads 不能被 TP 整除",
+          message: `Glm5NextLinearAttention 断言失败：linear_num_heads=${kdaHeads} 无法被 TP=${tpSize} 整除。`,
+          remediation: "选择能整除 linear_num_heads 的 TP 并行度。",
+          sources: [kdaSrc],
+        });
+      }
+      if (weightPrecision === "fp16" || card.family === "310P") {
+        blockers.push({
+          id: "calc-glm-kda-requires-bf16",
+          severity: "error",
+          title: "GLM-5.3 AscendC KDA 算子要求 BF16 激活",
+          message:
+            "Glm5NextLinearAttention 校验：GLM AscendC KDA 要求 model_config.dtype=bfloat16 且 head_dim=128，不支持 FP16 激活。",
+          remediation: "切换到支持 BF16 的 A2/A3/A5 卡型并保持 BF16 或 W8A8/FP8（BF16 激活）方案。",
+          sources: [kdaSrc],
+        });
+      }
+      if (numSpecTokens > 7) {
+        blockers.push({
+          id: "calc-glm-kda-spec-tokens-limit",
+          severity: "error",
+          title: "GLM-5.3 AscendC KDA 投机步数上限为 7",
+          message: `Glm5NextLinearAttention 校验：num_speculative_tokens=${numSpecTokens} 超过上限 7（num_spec + 1 <= 8）。`,
+          remediation: "将 num_speculative_tokens 调低至 <= 7。",
+          sources: [kdaSrc],
+        });
+      }
+      if (numSpecTokens > 0 && (glmKdaAttn.linearConvKernelDim ?? 4) !== 4) {
+        blockers.push({
+          id: "calc-glm-kda-mtp-conv4",
+          severity: "error",
+          title: "GLM-5.3 KDA 开启 MTP 投机解码时要求卷积核宽度为 4",
+          message: `Glm5NextLinearAttention 校验：开启投机解码（num_spec=${numSpecTokens}）时要求 linear_conv_kernel_dim=4，当前为 ${glmKdaAttn.linearConvKernelDim ?? 4}。`,
+          remediation: "将 linear_conv_kernel_dim 恢复为 4，或关闭投机解码。",
+          sources: [kdaSrc],
+        });
+      }
+    }
+  }
   const hasKpoolCompressBlocker = Boolean(
     spec.startupConfigErrors?.some((e) => e.id === "calc-glm-kpool-compress-required"),
   );
   if (
     isGlmNextModel &&
+    hasCsa2 &&
     !hasKpoolCompressBlocker &&
     (kpoolAttn?.indexKpool === undefined || kpoolAttn.indexKpool <= 1)
   ) {
@@ -4639,6 +4691,7 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
     hasMla,
     hasCsa2,
     hasKda,
+    numSpecTokens,
   });
 
   const q1Verdict: "pass" | "warn" | "blocked" =

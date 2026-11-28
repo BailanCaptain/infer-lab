@@ -56,6 +56,13 @@ it("does not infer coverage from low scores, a normal answer or code examples", 
       [],
     ).map((s) => s.kind),
   ).toEqual(["agent-uncovered"]);
+  // Round-8 P2-7: HTML-escaped entity example in visible prose must NOT be treated as a hidden coverage comment
+  expect(
+    coverageSignals(
+      '默认值为 1，见 [A](sources/a.md)。示例：&lt;!-- wiki-coverage: {"satisfied":false,"reason":"example"} --&gt;',
+      [],
+    ),
+  ).toEqual([]);
 });
 it("records model-declared absence and web attempts with distinct, conservative reasons", () => {
   const signals = coverageSignals("知识库里还没有这一条。", [

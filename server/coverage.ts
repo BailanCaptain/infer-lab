@@ -105,8 +105,12 @@ function extractReachableMarkerSource(text: string): string {
       }
       return;
     }
-    if (node.type === "html" || node.type === "text") {
+    if (node.type === "html") {
       if (typeof node.value === "string") chunks.push(node.value);
+      return;
+    }
+    if (node.type === "text") {
+      if (typeof node.value === "string") chunks.push(node.value.replace(/</g, "&lt;"));
       return;
     }
     for (const child of (node.children as AstNode[] | undefined) ?? []) emitNode(child);

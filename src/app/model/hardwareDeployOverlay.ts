@@ -1936,8 +1936,11 @@ export function buildHardwareDeployHrefFromCommand(
   const rawSource = typeof commandOrParsed === "string" ? commandOrParsed : commandOrParsed.rawText;
   if (hasUnsupportedShellSyntaxOrMultiCommand(rawSource)) return null;
 
+  const version: Extract<RuleVersion, "v0.30.0" | "main"> = options?.version ?? "v0.30.0";
   const parsed =
-    typeof commandOrParsed === "string" ? parseVllmServeCommand(commandOrParsed) : commandOrParsed;
+    typeof commandOrParsed === "string"
+      ? parseVllmServeCommand(commandOrParsed, { version })
+      : commandOrParsed;
 
   if (parsed.parseDiagnostics.some((d) => d.severity === "error")) return null;
   if (
@@ -2086,7 +2089,6 @@ export function buildHardwareDeployHrefFromCommand(
     }
   }
 
-  const version: Extract<RuleVersion, "v0.30.0" | "main"> = options?.version ?? "v0.30.0";
   const cardFamily = CARD_TO_FAMILY_MAP[cardId];
   const doctorReport = runSingleConfigDoctor(rawSource, {
     mode: "full",

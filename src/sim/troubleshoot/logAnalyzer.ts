@@ -292,9 +292,19 @@ interface VisibleDevicesDeclaration {
   lineIdx: number;
   lineNumber: number;
   hostKey: string;
+  pid: number | null;
+  runId: string | null;
+  isSignalLine: boolean;
   timestampMs: number | null;
   timestampDomain: TimestampDomain | null;
   devices: number[] | null;
+}
+
+const LOG_RUN_ID_RE = /\b(?:run_id|runId|engine_id|session_id)\s*[:=]\s*['"]?([A-Za-z0-9_.:-]+)['"]?/i;
+
+function extractLogRunId(rawLine: string): string | null {
+  const m = LOG_RUN_ID_RE.exec(rawLine);
+  return m?.[1]?.trim() || null;
 }
 
 function sameDeviceList(a: readonly number[], b: readonly number[]): boolean {
@@ -858,6 +868,12 @@ function haveComparableDeclTimestamps(
 
 function annotateLineVisibleDevices(lines: ParsedLogLine[]): void {
   const signalLines = lines.filter((l) => classifyLineSignal(l) !== null);
+  const signalLineIdxSet = new Set<number>();
+  for (let i = 0; i < lines.length; i += 1) {
+    if (classifyLineSignal(lines[i]!) !== null) {
+      signalLineIdxSet.add(i);
+    }
+  }
   const rawDecls: Omit<VisibleDevicesDeclaration, "epochId">[] = [];
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i]!;
@@ -867,6 +883,9 @@ function annotateLineVisibleDevices(lines: ParsedLogLine[]): void {
       lineIdx: i,
       lineNumber: line.lineNumber,
       hostKey: (line.hostTag ?? "").toLowerCase(),
+      pid: line.pid,
+      runId: extractLogRunId(line.rawLine),
+      isSignalLine: signalLineIdxSet.has(i),
       timestampMs: line.timestampMs,
       timestampDomain: line.timestampDomain ?? null,
       devices: parsedVal.devices,
@@ -893,7 +912,13 @@ function annotateLineVisibleDevices(lines: ParsedLogLine[]): void {
     const sameDevs =
       cur.devices !== null && prev.devices !== null && sameDeviceList(cur.devices, prev.devices);
     const sameHost = cur.hostKey === prev.hostKey;
-    const faultBetween = signalLines.some((sig) => {
+    const differentExplicitRun = cur.runId !== null && prev.runId !== null && cur.runId !== prev.runId;
+    const sameExplicitRun =
+      !differentExplicitRun &&
+      ((cur.pid !== null && prev.pid !== null && cur.pid === prev.pid) ||
+        (cur.runId !== null && prev.runId !== null && cur.runId === prev.runId));
+    const faultStrictlyBetween = signalLines.some((sig) => {
+      if (sig.lineNumber === prev.lineNumber || sig.lineNumber === cur.lineNumber) return false;
       if (haveComparableDeclTimestamps(sig, cur) && haveComparableDeclTimestamps(sig, prev)) {
         return sig.timestampMs! >= prev.timestampMs! && sig.timestampMs! <= cur.timestampMs!;
       }
@@ -904,7 +929,13 @@ function annotateLineVisibleDevices(lines: ParsedLogLine[]): void {
     });
     const largeTimeJump =
       haveComparableDeclTimestamps(prev, cur) && Math.abs(cur.timestampMs! - prev.timestampMs!) > 60_000;
-    if (!sameDevs || !sameHost || faultBetween || largeTimeJump) {
+    // Inline ASCEND_RT_VISIBLE_DEVICES repeated on fault/cascade lines (or sharing explicit PID / run_id) within 60s
+    // is structured logger context of the same run, not a standalone process restart.
+    const restartSplit =
+      differentExplicitRun ||
+      largeTimeJump ||
+      (!sameExplicitRun && !cur.isSignalLine && faultStrictlyBetween);
+    if (!sameDevs || !sameHost || restartSplit) {
       nextEpochId += 1;
     }
     epochMap.set(cur, nextEpochId);

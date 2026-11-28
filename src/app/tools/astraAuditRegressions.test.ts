@@ -1824,4 +1824,136 @@ describe("GPT-6.2-Astra Cross-Workbench Audit Regressions (P1 & P2)", () => {
       }).fourQuestions.q1Fit.verdict,
     ).toBe("blocked");
   });
+
+  it("Round-14 regressions: main SpeculativeConfig fields, CLI hyphen keys, 3-int batch schedule, specTokens/specConfig sync", () => {
+    // R14-P1-1: main MRV2 EAGLE-3 with disable_lookahead_block_hashes: true passes Doctor, Calculator, and strict 3D handoff
+    const eagleMainCmd = `VLLM_USE_V2_MODEL_RUNNER=1 vllm serve Qwen/Qwen3-8B -tp 2 --speculative-config '{"method":"eagle3","model":"Qwen/Qwen3-8B-Eagle3","num_speculative_tokens":3,"disable_lookahead_block_hashes":true}'`;
+    const eagleMainDoc = runSingleConfigDoctor(eagleMainCmd, {
+      mode: "full",
+      hardwareFamily: "A2",
+      version: "main",
+    });
+    expect(eagleMainDoc.errors).toHaveLength(0);
+    expect(eagleMainDoc.hasBlockers).toBe(false);
+    const eagleMainPlan = evaluateDeployPlan({
+      model: "qwen3-8b",
+      cardId: "a2-64g",
+      version: "main",
+      tpSize: 2,
+      useV2ModelRunner: true,
+      speculativeConfig: {
+        method: "eagle3",
+        model: "Qwen/Qwen3-8B-Eagle3",
+        num_speculative_tokens: 3,
+        disable_lookahead_block_hashes: true,
+      },
+    });
+    expect(eagleMainPlan.fourQuestions.q1Fit.verdict).not.toBe("blocked");
+    expect(
+      buildHardwareDeployHrefFromCommand(eagleMainCmd, {
+        cardId: "a2-64g",
+        version: "main",
+      }),
+    ).not.toBeNull();
+    // Still rejected as unknown field on v0.30.0
+    const eagleV030Doc = runSingleConfigDoctor(eagleMainCmd, {
+      mode: "full",
+      hardwareFamily: "A2",
+      version: "v0.30.0",
+    });
+    expect(eagleV030Doc.errors.length).toBeGreaterThan(0);
+
+    // R14-P1-2: CLI hyphen-to-underscore normalization in --speculative-config (vllm/engine/arg_utils.py#L1951-L1953)
+    const hyphenCmd = `VLLM_USE_V2_MODEL_RUNNER=0 vllm serve Qwen/Qwen3-8B -tp 2 --speculative-config '{"method":"ngram","num_speculative_tokens":2,"prompt-lookup-max":4}'`;
+    const hyphenDoc = runSingleConfigDoctor(hyphenCmd, {
+      mode: "full",
+      hardwareFamily: "A2",
+      version: "v0.30.0",
+    });
+    expect(hyphenDoc.errors).toHaveLength(0);
+    expect(hyphenDoc.parsed.speculativeConfig).toEqual({
+      method: "ngram",
+      num_speculative_tokens: 2,
+      prompt_lookup_max: 4,
+    });
+
+    // R14-P1-3: num_speculative_tokens_per_batch_size requires 3 integers per tuple
+    for (const badSchedule of [[[1, 4]], [[1, 4, "bad"]]]) {
+      const badSchedSpec = {
+        method: "ngram",
+        num_speculative_tokens: 2,
+        num_speculative_tokens_per_batch_size: badSchedule,
+      };
+      const badSchedPlan = evaluateDeployPlan({
+        model: "qwen3-8b",
+        cardId: "a2-64g",
+        version: "v0.30.0",
+        tpSize: 2,
+        useV2ModelRunner: false,
+        speculativeConfig: badSchedSpec,
+      });
+      expect(badSchedPlan.fourQuestions.q1Fit.verdict).toBe("blocked");
+      const badSchedCmd = `VLLM_USE_V2_MODEL_RUNNER=0 vllm serve Qwen/Qwen3-8B -tp 2 --speculative-config '${JSON.stringify(badSchedSpec)}'`;
+      expect(
+        buildHardwareDeployHrefFromCommand(badSchedCmd, {
+          cardId: "a2-64g",
+          version: "v0.30.0",
+        }),
+      ).toBeNull();
+    }
+    const validSchedSpec = {
+      method: "ngram",
+      num_speculative_tokens: 4,
+      num_speculative_tokens_per_batch_size: [
+        [1, 8, 4],
+        [9, 32, 2],
+      ],
+    };
+    const validSchedPlan = evaluateDeployPlan({
+      model: "qwen3-8b",
+      cardId: "a2-64g",
+      version: "v0.30.0",
+      tpSize: 2,
+      useV2ModelRunner: false,
+      speculativeConfig: validSchedSpec,
+    });
+    expect(validSchedPlan.fourQuestions.q1Fit.verdict).not.toBe("blocked");
+
+    // R14-P1-4: Reopening Calculator URL with specTokens=4 & specConfig num_speculative_tokens:2 (and reversed) stays consistent
+    const q4vs2 = parseCalculatorQueryParams(
+      new URLSearchParams(
+        "tab=calculator&preset=qwen3-8b&card=a2-64g&tp=2&v2=0&version=v0.30.0&specTokens=4&specConfig=%7B%22method%22%3A%22ngram%22%2C%22num_speculative_tokens%22%3A2%7D",
+      ),
+    );
+    const plan4vs2 = evaluateDeployPlan({
+      model: "qwen3-8b",
+      cardId: "a2-64g",
+      version: "v0.30.0",
+      tpSize: 2,
+      useV2ModelRunner: false,
+      numSpecTokens: q4vs2.numSpecTokens!,
+      speculativeConfig: q4vs2.speculativeConfig!,
+    });
+    expect(plan4vs2.inputSummary.numSpecTokens).toBe(4);
+    expect(buildCurrentPlanCliHint(plan4vs2)).toContain('"num_speculative_tokens":4');
+    expect(buildCurrentPlanCliHint(plan4vs2)).not.toContain('"num_speculative_tokens":2');
+
+    const q2vs4 = parseCalculatorQueryParams(
+      new URLSearchParams(
+        "tab=calculator&preset=qwen3-8b&card=a2-64g&tp=2&v2=0&version=v0.30.0&specTokens=2&specConfig=%7B%22method%22%3A%22ngram%22%2C%22num_speculative_tokens%22%3A4%7D",
+      ),
+    );
+    const plan2vs4 = evaluateDeployPlan({
+      model: "qwen3-8b",
+      cardId: "a2-64g",
+      version: "v0.30.0",
+      tpSize: 2,
+      useV2ModelRunner: false,
+      numSpecTokens: q2vs4.numSpecTokens!,
+      speculativeConfig: q2vs4.speculativeConfig!,
+    });
+    expect(plan2vs4.inputSummary.numSpecTokens).toBe(2);
+    expect(buildCurrentPlanCliHint(plan2vs4)).toContain('"num_speculative_tokens":2');
+    expect(buildCurrentPlanCliHint(plan2vs4)).not.toContain('"num_speculative_tokens":4');
+  });
 });

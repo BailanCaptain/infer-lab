@@ -2621,6 +2621,10 @@ function CalcControlsBar({
   isMoe: boolean;
   onPatch: (patch: Partial<CalcState>) => void;
 }) {
+  const externalMaxLenToken = `${state.autoMaxModelLen ?? ""}:${state.maxModelLen}`;
+  const [maxLenDraftState, setMaxLenDraftState] = useState<{ token: string; value: string } | null>(null);
+  const activeMaxLenDraft = maxLenDraftState?.token === externalMaxLenToken ? maxLenDraftState.value : null;
+
   return (
     <div className="wt-controls-bar wt-calc-controls">
       <label className="wt-field" style={{ minWidth: 220 }}>
@@ -2732,24 +2736,30 @@ function CalcControlsBar({
             <span className="wt-field-label">目标上下文长度</span>
             <input
               className="wt-input"
-              type={state.autoMaxModelLen ? "text" : "number"}
-              min={state.autoMaxModelLen ? undefined : 64}
-              max={state.autoMaxModelLen ? undefined : 131072}
-              step={state.autoMaxModelLen ? undefined : 1024}
-              value={state.autoMaxModelLen ?? state.maxModelLen}
+              type={state.autoMaxModelLen || activeMaxLenDraft !== null ? "text" : "number"}
+              min={state.autoMaxModelLen || activeMaxLenDraft !== null ? undefined : 1}
+              max={state.autoMaxModelLen || activeMaxLenDraft !== null ? undefined : 131072}
+              step={state.autoMaxModelLen || activeMaxLenDraft !== null ? undefined : 1024}
+              value={activeMaxLenDraft ?? state.autoMaxModelLen ?? state.maxModelLen}
+              onBlur={() => setMaxLenDraftState(null)}
               onChange={(e) => {
-                if (state.autoMaxModelLen) {
-                  const raw = e.target.value.trim().toLowerCase();
-                  if (raw === "auto" || raw === "-1") {
-                    onPatch({ autoMaxModelLen: raw });
-                  } else {
-                    const parsedNum = Number(raw);
-                    if (Number.isFinite(parsedNum) && parsedNum >= 64) {
-                      onPatch({ autoMaxModelLen: undefined, maxModelLen: Math.round(parsedNum) });
-                    }
+                const rawVal = e.target.value;
+                const trimmed = rawVal.trim().toLowerCase();
+                if (trimmed === "auto" || trimmed === "-1") {
+                  setMaxLenDraftState(null);
+                  onPatch({ autoMaxModelLen: trimmed });
+                } else if (/^\d+$/.test(trimmed)) {
+                  const parsedNum = Number(trimmed);
+                  if (Number.isSafeInteger(parsedNum) && parsedNum >= 1) {
+                    setMaxLenDraftState(null);
+                    onPatch(
+                      state.autoMaxModelLen
+                        ? { autoMaxModelLen: undefined, maxModelLen: parsedNum }
+                        : { maxModelLen: parsedNum },
+                    );
                   }
                 } else {
-                  onPatch({ maxModelLen: Math.max(64, Number(e.target.value) || 32768) });
+                  setMaxLenDraftState({ token: externalMaxLenToken, value: rawVal });
                 }
               }}
             />
@@ -3356,7 +3366,7 @@ export function DeployCalculatorView({
         next.dpLocalSize = undefined;
       }
       if (patch.maxModelLen !== undefined) {
-        next.maxModelLen = normalizeCalcInt(patch.maxModelLen, 64, prev.maxModelLen);
+        next.maxModelLen = normalizeCalcInt(patch.maxModelLen, 1, prev.maxModelLen);
         if (!("autoMaxModelLen" in patch)) {
           next.autoMaxModelLen = undefined;
         }

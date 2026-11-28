@@ -3137,7 +3137,10 @@ function collectQ1Findings(params: {
   }
   const specCfgToValidate = rawSpeculativeConfig ?? speculativeConfig;
   if (specCfgToValidate !== undefined) {
-    const specConfigErr = validateSpeculativeConfigSemantics(specCfgToValidate, { targetTpSize: tpSize });
+    const specConfigErr = validateSpeculativeConfigSemantics(specCfgToValidate, {
+      targetTpSize: tpSize,
+      version,
+    });
     if (specConfigErr) {
       blockers.push({
         id: "calc-invalid-speculative-config",
@@ -4043,6 +4046,10 @@ const SPECULATIVE_INT_FIELDS = new Set([
   "dspark_draft_topk",
   "suffix_decoding_max_tree_depth",
   "suffix_decoding_max_cached_requests",
+  "suffix_decoding_corpus_tokens",
+  "xpress_topc",
+  "fly_window_size",
+  "fly_entropy_top_k",
 ]);
 
 export function sanitizeSpeculativeConfigRecord(raw: unknown): Record<string, unknown> | undefined {
@@ -4082,8 +4089,9 @@ export function sanitizeSpeculativeConfigRecord(raw: unknown): Record<string, un
     return undefined;
   };
   const out: Record<string, unknown> = {};
-  for (const [k, v] of entries) {
-    if (!/^[A-Za-z0-9_]{1,64}$/.test(k)) return undefined;
+  for (const [rawKey, v] of entries) {
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(rawKey)) return undefined;
+    const k = rawKey.replace(/-/g, "_");
     if (v === undefined) continue;
     if (SPECULATIVE_INT_FIELDS.has(k) && v !== null) {
       const parsedInt = parseSpeculativeIntValue(v);
@@ -4212,10 +4220,16 @@ function buildServeCliCommand(params: {
     if (cleanSc) {
       const scEffMethod = inferEffectiveSpeculativeMethod(cleanSc);
       const hasExplicitSt = Object.hasOwn(cleanSc, "num_speculative_tokens");
-      const merged =
-        !hasExplicitSt && scEffMethod !== "suffix" && numSpecTokens !== undefined && numSpecTokens > 0
-          ? { ...cleanSc, num_speculative_tokens: numSpecTokens }
-          : cleanSc;
+      const existingValidSt = hasExplicitSt
+        ? parseSpeculativeIntValue(cleanSc.num_speculative_tokens)
+        : undefined;
+      const shouldMergeSt =
+        numSpecTokens !== undefined &&
+        numSpecTokens > 0 &&
+        (hasExplicitSt
+          ? existingValidSt !== undefined && existingValidSt >= 1
+          : scEffMethod !== "suffix" || resolveEffectiveSpeculativeTokens(cleanSc) !== numSpecTokens);
+      const merged = shouldMergeSt ? { ...cleanSc, num_speculative_tokens: numSpecTokens } : cleanSc;
       return `--speculative-config '${JSON.stringify(merged).replace(/'/g, "'\\''")}'`;
     }
     if (numSpecTokens !== undefined && numSpecTokens > 0) {
@@ -4617,16 +4631,37 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
       ? input.gpuMemoryUtilization
       : DEFAULT_GPU_MEMORY_UTILIZATION;
   const gpuMemoryUtilization = Math.min(0.99, Math.max(0.1, rawGpuUtil));
-  const cleanSpeculativeConfig = sanitizeSpeculativeConfigRecord(input.speculativeConfig);
+  const rawCleanSpeculativeConfig = sanitizeSpeculativeConfigRecord(input.speculativeConfig);
   const rawSpeculativeMethod =
     typeof input.speculativeConfig?.method === "string" ? input.speculativeConfig.method : undefined;
-  const speculativeMethod = cleanSpeculativeConfig
-    ? inferEffectiveSpeculativeMethod(cleanSpeculativeConfig)
+  const speculativeMethod = rawCleanSpeculativeConfig
+    ? inferEffectiveSpeculativeMethod(rawCleanSpeculativeConfig)
     : undefined;
-  const rawSpecTokensFromCfg = cleanSpeculativeConfig
-    ? resolveEffectiveSpeculativeTokens(cleanSpeculativeConfig)
+  const rawSpecTokensFromCfg = rawCleanSpeculativeConfig
+    ? resolveEffectiveSpeculativeTokens(rawCleanSpeculativeConfig)
     : undefined;
+  const explicitInputSpecTokens =
+    input.numSpecTokens !== undefined && Number.isFinite(input.numSpecTokens) && input.numSpecTokens >= 1
+      ? Math.round(input.numSpecTokens)
+      : undefined;
   const numSpecTokens = Math.max(0, Math.round(input.numSpecTokens ?? rawSpecTokensFromCfg ?? 0));
+  const cleanSpeculativeConfig = (() => {
+    if (!rawCleanSpeculativeConfig || explicitInputSpecTokens === undefined) {
+      return rawCleanSpeculativeConfig;
+    }
+    const hasExplicitSt = Object.hasOwn(rawCleanSpeculativeConfig, "num_speculative_tokens");
+    if (hasExplicitSt) {
+      const existingSt = parseSpeculativeIntValue(rawCleanSpeculativeConfig.num_speculative_tokens);
+      if (existingSt !== undefined && existingSt >= 1 && existingSt !== explicitInputSpecTokens) {
+        return { ...rawCleanSpeculativeConfig, num_speculative_tokens: explicitInputSpecTokens };
+      }
+      return rawCleanSpeculativeConfig;
+    }
+    if (speculativeMethod === "suffix" && rawSpecTokensFromCfg !== explicitInputSpecTokens) {
+      return { ...rawCleanSpeculativeConfig, num_speculative_tokens: explicitInputSpecTokens };
+    }
+    return rawCleanSpeculativeConfig;
+  })();
 
   const activeWave4Features = extractWave4FeaturesFromSpec(spec);
   const hasMla = activeWave4Features.includes("MLA");

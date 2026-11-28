@@ -795,5 +795,16 @@ describe("Panel B — Perfetto-lite Schematic Relative-Timeline Sandbox", () => 
       ].join("\n"),
     );
     expect(unrelatedEnv.visibleDevices).toBeNull();
+
+    // Round-14 P2 #2: Repeating ASCEND_RT_VISIBLE_DEVICES=2,3 as inline log context on Rank-0 OOM and Rank-1 timeout 1s apart
+    const inlineContextSameRun = analyzeTroubleshootInput(
+      [
+        "2026-04-12 10:00:00 pid=43210 run_id=req-99 ASCEND_RT_VISIBLE_DEVICES=2,3 [Rank 0] RuntimeError: NPU out of memory",
+        "2026-04-12 10:00:01 pid=43210 run_id=req-99 ASCEND_RT_VISIBLE_DEVICES=2,3 [Rank 1] HCCL Error: EI0006 Notify wait execute timeout",
+      ].join("\n"),
+    );
+    expect(inlineContextSameRun.visibleDevices).toEqual([2, 3]);
+    expect(inlineContextSameRun.firstFaultVerdict.cascadeCausalState).toBe("confirmed-after");
+    expect(inlineContextSameRun.firstFaultVerdict.cascadeRanks).toEqual([1]);
   });
 });

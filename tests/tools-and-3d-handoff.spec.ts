@@ -218,4 +218,21 @@ test.describe("Search S1 & Five Workbenches -> 3D Hardware Overlay E2E", () => {
       path: path.join(ARTIFACT_DIR, "s2-troubleshoot-3d-stage-390x844.png"),
     });
   });
+
+  test("(f) DeployCalculator maxLen=auto and maxLen=-1 accept digit-by-digit typing to 8192", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    for (const sentinel of ["auto", "-1"] as const) {
+      await page.goto(`/#/tools?tab=calculator&preset=qwen3-8b&card=a2-64g&tp=2&maxLen=${sentinel}`);
+      const maxLenInput = page.locator("label.wt-field", { hasText: "目标上下文长度" }).locator("input");
+      await expect(maxLenInput).toHaveValue(sentinel);
+      await maxLenInput.selectText();
+      await maxLenInput.pressSequentially("8192");
+      await expect(maxLenInput).toHaveValue("8192");
+      await expect(
+        page.locator("[data-testid='calc-cli-block'], pre, code").filter({ hasText: "vllm serve" }).first(),
+      ).toContainText("--max-model-len 8192");
+    }
+  });
 });

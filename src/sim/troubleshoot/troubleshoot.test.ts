@@ -661,6 +661,30 @@ describe("Panel B — Perfetto-lite Schematic Relative-Timeline Sandbox", () => 
       reversePastedDated.firstFaultVerdict.cascadeCausalState,
     );
 
+    // R4 signoff: Two sequential midnights (23:59:55 -> 00:00:02 -> 23:59:58 -> 00:00:01) preserve multi-day order
+    const twoSequentialMidnights = analyzeTroubleshootInput(
+      [
+        "23:59:55 [Rank 3] INFO worker ready",
+        "00:00:02 [Rank 3] RuntimeError: NPU out of memory during model load",
+        "23:59:58 [Rank 1] INFO retrying health check",
+        "00:00:01 [Rank 1] ERROR EI0006 Notify wait execute timeout during AllReduce",
+      ].join("\n"),
+    );
+    const twoSequentialMidnightsDated = analyzeTroubleshootInput(
+      [
+        "2026-04-12 23:59:55 [Rank 3] INFO worker ready",
+        "2026-04-13 00:00:02 [Rank 3] RuntimeError: NPU out of memory during model load",
+        "2026-04-13 23:59:58 [Rank 1] INFO retrying health check",
+        "2026-04-14 00:00:01 [Rank 1] ERROR EI0006 Notify wait execute timeout during AllReduce",
+      ].join("\n"),
+    );
+    expect(twoSequentialMidnights.firstFaultVerdict.rank).toBe(3);
+    expect(twoSequentialMidnights.firstFaultVerdict.cascadeRanks).toEqual([1]);
+    expect(twoSequentialMidnights.firstFaultVerdict.cascadeCausalState).toBe("confirmed-after");
+    expect(twoSequentialMidnights.firstFaultVerdict.cascadeCausalState).toBe(
+      twoSequentialMidnightsDated.firstFaultVerdict.cascadeCausalState,
+    );
+
     const smallInterRankSkew = analyzeTroubleshootInput(
       [
         "12:00:05 [Rank 1] ERROR EI0006 Notify wait execute timeout during AllReduce",

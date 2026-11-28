@@ -487,6 +487,7 @@ export const readerManifestSchema = z
     revision: z.string().regex(/^[a-f0-9]{64}$/),
     registry: readerManifestRegistrySchema,
     skipped: z.array(skippedPageSchema).default([]),
+    diagrams: z.array(z.object({ id: z.string(), svg: z.string() })).optional(),
   })
   .superRefine(({ registry, skipped }, ctx) => {
     for (const conflict of collectLegacyIdConflicts(registry.pages, skipped)) {

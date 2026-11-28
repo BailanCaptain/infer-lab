@@ -152,6 +152,7 @@ export function wikiReaderPlugin(): Plugin {
         revision: snapshot.revision,
         registry: lightRegistry,
         skipped: snapshot.skipped,
+        ...(isBuild ? {} : { diagrams: snapshot.diagrams }),
       });
       if (isBuild) {
         return `export default ${manifestJson};\nconst pages={${loaders.join(",")}};export const loadPage=id=>pages[id]();export const loadSearchIndex=${loadIndexExpr};export const loadWikiGraph=${loadGraphExpr};export const loadPageEvidence=${fetchEvidenceExpr};`;

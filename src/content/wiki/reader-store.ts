@@ -46,11 +46,12 @@ export function createReaderStore(
   loadWikiGraph?: () => Promise<unknown>,
 ) {
   const prepare = (input: unknown, mode: "build" | "local", lazy = false) => {
-    const snapshot = lazy
+    const parsedManifest = lazy ? readerManifestSchema.parse(input) : undefined;
+    const snapshot = parsedManifest
       ? {
-          ...readerManifestSchema.parse(input),
+          ...parsedManifest,
           pageTexts: [],
-          diagrams: [],
+          diagrams: parsedManifest.diagrams ?? [],
           searchIndex: undefined as ReaderSearchIndex | undefined,
         }
       : readerSnapshotSchema.parse(input);

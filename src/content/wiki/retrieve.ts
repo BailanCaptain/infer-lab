@@ -1437,22 +1437,43 @@ const HAST_BLOCK_TAGS = new Set([
   "dd",
 ]);
 
+function isBlockHastNode(node: HastNode): boolean {
+  return Boolean(node.type === "element" && node.tagName && HAST_BLOCK_TAGS.has(node.tagName));
+}
+
+function subtreeHasBlockHastNode(node: HastNode): boolean {
+  if (node.type === "comment" || isSkippedHastElement(node)) return false;
+  if (isBlockHastNode(node)) return true;
+  return (node.children ?? []).some(subtreeHasBlockHastNode);
+}
+
 function extractRenderedHastText(text: string): string {
   const hast = renderCitationHast(text);
   const blocks: string[] = [];
   const walk = (node: HastNode) => {
     if (node.type === "comment" || isSkippedHastElement(node)) return;
-    if (node.type === "element" && node.tagName && HAST_BLOCK_TAGS.has(node.tagName)) {
-      const hasNestedBlock = (node.children ?? []).some(
-        (c) => c.type === "element" && c.tagName && HAST_BLOCK_TAGS.has(c.tagName),
-      );
-      if (!hasNestedBlock) {
-        const line = flattenHastInlineText(node).trim();
-        if (line) blocks.push(line);
-        return;
+    const children = node.children ?? [];
+    if (isBlockHastNode(node) && !children.some(subtreeHasBlockHastNode)) {
+      const line = flattenHastInlineText(node).trim();
+      if (line) blocks.push(line);
+      return;
+    }
+    let inlineBuf = "";
+    const flushInline = () => {
+      const line = inlineBuf.trim();
+      if (line) blocks.push(line);
+      inlineBuf = "";
+    };
+    for (const child of children) {
+      if (child.type === "comment" || isSkippedHastElement(child)) continue;
+      if (subtreeHasBlockHastNode(child)) {
+        flushInline();
+        walk(child);
+      } else {
+        inlineBuf += flattenHastInlineText(child);
       }
     }
-    for (const child of node.children ?? []) walk(child);
+    flushInline();
   };
   walk(hast);
   return blocks.join("\n");

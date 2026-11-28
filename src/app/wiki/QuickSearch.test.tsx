@@ -617,6 +617,10 @@ describe("Wiki 快捷搜索状态机与视图（Task 751 第 2 短轮）", () =>
       "-tp 八",
       "--tensor-parallel-size 八",
       "--tp=99",
+      "--tensor-parallel-size=默认8",
+      "--tensor-parallel-size=.",
+      "--tensor-parallel-size .",
+      "--tensor-parallel-size=",
     ]) {
       const items = matchQuickSearchActionItems(invalidTpQuery);
       expect(

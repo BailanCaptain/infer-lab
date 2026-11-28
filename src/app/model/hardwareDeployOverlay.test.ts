@@ -1139,5 +1139,20 @@ describe("WS2: 新增预设模型键、单卡权重/KV切分透视与单命令�
     expect(tsCed64.kvSummary).toContain("64 维（含 16 维 RoPE）");
     expect(tsCed64.kvSummary).not.toContain("512 维");
     expect(jsCed64.kvText).toBe(tsCed64.kvSummary);
+
+    // Round-4 P2-6: Malformed engram_layers=[1,"11",21,31] rejected identically in TS and shipped viewer.js (falls back to generic custom-mla)
+    const malformedEngramJson = JSON.stringify({
+      ...JSON.parse(customCed64Json),
+      use_engram: true,
+      engram_layers: [1, "11", 21, 31],
+    });
+    const tsBadEngram = computeRankShardSummary(customMlaPayload, 0, malformedEngramJson);
+    const viewerBadEngram = makeViewerEnv(malformedEngramJson);
+    const jsBadEngram = viewerBadEngram.computeDeployRankShard(
+      viewerBadEngram.parseDeployParam(encodeHardwareDeployOverlay(customMlaPayload))!,
+      0,
+    );
+    expect(tsBadEngram.kvSummary).not.toContain("CED 4 源");
+    expect(jsBadEngram.kvText).toBe(tsBadEngram.kvSummary);
   });
 });

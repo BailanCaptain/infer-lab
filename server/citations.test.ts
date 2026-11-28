@@ -186,4 +186,34 @@ it("P1-2, P1-3 & P2-12: rejects unpunctuated assertions and 4-space indented cod
     cited: false,
     selfDeclaredUncovered: false,
   });
+
+  // Round-4 P1-3: Direct list-item assertion before nested blockquote question must require citation
+  expect(checkAnswerCitations("- TP always helps.\n  > Which version?", [])).toMatchObject({
+    cited: false,
+    selfDeclaredUncovered: false,
+  });
+
+  // Round-4 P1-4: Unused footnote on a source page must neither authorize [S1] nor appear in answerCitationGuide
+  const unusedFnSource = {
+    file: "sources/a.md",
+    text: [
+      "---",
+      "id: a",
+      "title: Source A",
+      "type: source",
+      "summary: Test source.",
+      "sources: [https://docs.vllm.ai/en/latest/]",
+      "evidence: S",
+      "updated: '2026-11-28'",
+      "---",
+      "",
+      "Visible body.",
+      "",
+      "[^unused]: Hidden [S1].",
+    ].join("\n"),
+  };
+  expect(checkAnswerCitations("Statement. [S1](sources/a.md)", [unusedFnSource])).toMatchObject({
+    cited: false,
+  });
+  expect(answerCitationGuide([unusedFnSource])[0]?.sourceLinks ?? []).toEqual([]);
 });

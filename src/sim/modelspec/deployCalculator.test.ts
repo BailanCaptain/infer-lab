@@ -10,6 +10,7 @@ import {
   MIB,
   WAVE4_DEMO_PRESETS,
 } from "./deployCalculator";
+import { parseHfConfig } from "./parseHfConfig";
 import { parseAscendStartupLog, reconcileStartupLog, SAMPLE_ASCEND_STARTUP_LOGS } from "./startupLogParser";
 
 describe("evaluateWave3ModelGate", () => {
@@ -2580,5 +2581,65 @@ describe("Wave 7 Precision & Topology Regressions (A.1–A.5)", () => {
     const recShift35 = reconcileStartupLog(clampedPlan26, parsedShift35);
     expect(recShift35.byKey.availableKv.predictedPoint).toBe(freshKvGiB);
     expect(recShift35.byKey.availableKv.status).toBe("within-interval");
+
+    // 7. Round-4 P1-1: DeepSeek-V4.1-Flash async 2-batch in-flight SWA admission (maxModelLen=262144, batched=131072, u=0.6772, MRV2=true -> 22,539 > 22,520 usable)
+    const dsAsyncAdmission = evaluateDeployPlan({
+      model: "deepseek-v4-1-flash",
+      cardId: "a3-die64g",
+      version: "v0.30.0",
+      weightPrecision: "w8a8_dynamic",
+      tpSize: 16,
+      dpSize: 2,
+      enableEp: true,
+      enforceEager: true,
+      gpuMemoryUtilization: 0.6772,
+      maxModelLen: 262144,
+      maxNumBatchedTokens: 131072,
+      maxNumSeqs: 1,
+      useV2ModelRunner: true,
+      allowLongMaxModelLen: true,
+    });
+    expect(dsAsyncAdmission.fourQuestions.q2Capacity.usableBlocksPoint).toBe(22520);
+    expect(dsAsyncAdmission.fourQuestions.q2Capacity.blocksPerMaxSeq).toBe(22539);
+    expect(dsAsyncAdmission.fourQuestions.q2Capacity.oomStatus).toBe("insufficient_for_single_max_len_seq");
+
+    // 8. Round-4 P1-2: Non-MLA hybrid-kda-gqa with index_kpool=4 keeps full GQA KV (131,584 B/token), NOT 512-wide MLA latent
+    const kdaGqaPreset = WAVE4_DEMO_PRESETS.find((p) => p.id === "hybrid-kda-gqa")!;
+    const kdaGqaKpoolCfg = {
+      ...kdaGqaPreset.config,
+      index_kpool: 4,
+      index_topk: 128,
+      num_key_value_heads: 32,
+      linear_num_key_heads: 1,
+      linear_num_value_heads: 1,
+    };
+    const kdaGqaKpoolPlan = evaluateDeployPlan({
+      model: kdaGqaKpoolCfg,
+      cardId: "a3-die64g",
+      version: "v0.30.0",
+      weightPrecision: "w8a8_dynamic",
+      tpSize: 1,
+      dpSize: 1,
+      enableEp: false,
+      enforceEager: true,
+      gpuMemoryUtilization: 0.4,
+      maxModelLen: 131072,
+      maxNumBatchedTokens: 512,
+      maxNumSeqs: 1,
+      allowLongMaxModelLen: true,
+    });
+    expect(kdaGqaKpoolPlan.fourQuestions.q2Capacity.perTokenPagedKvBytes).toBe(131584);
+    expect(kdaGqaKpoolPlan.fourQuestions.q2Capacity.oomStatus).not.toBe("fits");
+
+    // 9. Round-4 P2-1: DeepSeek-V4 43-layer compress_ratios [0,0, 4,128, ..., 4] is accepted by parseHfConfig
+    const csa2Preset = WAVE4_DEMO_PRESETS.find((p) => p.id === "csa2-sparse-mla")!;
+    const v4CompressRatios = [0, 0, ...Array.from({ length: 20 }, () => [4, 128]).flat(), 4];
+    expect(v4CompressRatios).toHaveLength(43);
+    const parsedV4 = parseHfConfig({
+      ...csa2Preset.config,
+      num_hidden_layers: 43,
+      compress_ratios: v4CompressRatios,
+    });
+    expect(parsedV4.numLayers).toBe(43);
   });
 });

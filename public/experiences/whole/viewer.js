@@ -483,7 +483,7 @@ function resolveCustomSpecOverride(baseSpec){
   }
   optIntArr(cfg,'index_source_layer_ids',0,L-1,true);
   if(cfg.compress_ratios!==undefined&&cfg.compress_ratios!==null){
-   const cr=optIntArr(cfg,'compress_ratios',0,64,true);
+   const cr=optIntArr(cfg,'compress_ratios',0,4096,true);
    if(cr.length<L)throw new Error('compress_ratios');
   }
   const linearMask=resolveLinearLayerMask(cfg,mType,L);
@@ -532,6 +532,19 @@ function resolveCustomSpecOverride(baseSpec){
   const kvSrc=kvSrcArr?new Set(kvSrcArr).size:(mType==='deepseek_v41'&&L===40?4:0);
   const kvDim=kvSrc>0?((headDimExplicit!==null&&headDimExplicit>0)?headDimExplicit:kvLora):kvLora;
   const engram=(isTruthyHfFlag(cfg.use_engram)||isTruthyHfFlag(cfg.engram)||isTruthyHfFlag(cfg.engram_layers)||isTruthyHfFlag(cfg.engram_layer_ids)||isTruthyHfFlag(cfg.engram_config)||isTruthyHfFlag(cfg.engram_vocab_size)||mType.includes('engram'))?1:0;
+  if(engram){
+   const ec=(cfg.engram_config&&typeof cfg.engram_config==='object'&&!Array.isArray(cfg.engram_config))?cfg.engram_config:((cfg.engram&&typeof cfg.engram==='object'&&!Array.isArray(cfg.engram))?cfg.engram:{});
+   const rawEngramLayers=cfg.engram_layers??cfg.engram_layer_ids??ec.engram_layers??ec.layer_ids;
+   if(Array.isArray(rawEngramLayers)){
+    optIntArr({engram_layers:rawEngramLayers},'engram_layers',0,L-1,true);
+   }else if(rawEngramLayers!==undefined&&rawEngramLayers!==null){
+    optInt({engram_layers:rawEngramLayers},'engram_layers',1,L,1);
+   }
+   optInt(cfg,'engram_vocab_size',1,100000000,null);
+   optInt(ec,'vocab_size',1,100000000,null);
+   optInt(cfg,'engram_hidden_size',1,65536,null);
+   optInt(ec,'hidden_size',1,65536,null);
+  }
   const tie=(cfg.tie_word_embeddings!=null?optBool(cfg,'tie_word_embeddings',false):optBool(root,'tie_word_embeddings',false))?1:0;
   return {...baseSpec,L,nH,nKv,moe,fDense,moeMask,linearMask,nExp,topK,nShared,mla,kvLora,qkRope,kvSrc,kvDim,csa2,kda,engram,tie,tpl:0};
  }catch{return baseSpec;}

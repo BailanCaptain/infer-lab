@@ -332,6 +332,34 @@ describe("审阅阅读模式与 Drop 审阅组件统一重写相对引用链接�
     expect(html).toContain("层 0 字节范围");
     expect(html).not.toContain("hybrid-demo-layout</code>");
 
+    // Reused repository diagram (no staged SVG write) renders from reader snapshot without wiki-diagram-failed
+    const reusedMarkdown = [
+      "---",
+      "id: reused-diagram-demo",
+      "title: 复用存量图测试",
+      "type: concept",
+      "summary: 测试审阅阅读模式复用存量 SVG",
+      "sources: [https://docs.vllm.ai/en/latest/]",
+      "evidence: I",
+      "updated: '2026-11-28'",
+      "---",
+      "",
+      "```wiki-diagram",
+      "file: kv-cache-spec-intuition",
+      "```",
+    ].join("\n");
+    const reusedDiff = [
+      "wiki/concepts/reused-diagram-demo.md (新增)",
+      `@@ -0,0 +1,${reusedMarkdown.split("\n").length} @@`,
+      ...reusedMarkdown.split("\n").map((line) => `+${line}`),
+    ].join("\n");
+    const [reusedFile] = parseReviewDiff(reusedDiff);
+    const reusedHtml = renderToStaticMarkup(
+      createElement(FileDiff, { file: reusedFile!, open: true, diagrams: new Map() }),
+    );
+    expect(reusedHtml).toContain('<figure class="wiki-diagram"');
+    expect(reusedHtml).not.toContain("wiki-diagram-failed");
+
     const parsedHash = `sha256-${"c".repeat(64)}.md`;
     const rawHash = `sha256-${"d".repeat(64)}.html`;
     const extraDigest = "e".repeat(64);

@@ -310,23 +310,30 @@ function normalizeTimeOnlyRollovers(extracted: ExtractedTimestamp[]): void {
   }
   if (timeOnlyIndices.length < 2) return;
 
-  // 1) Cross-rank / unordered midnight window ([21:00:00..24:00:00) U [00:00:00..03:00:00) with no daytime bridge):
-  //    shift [00:00:00..03:00:00) by +86400s regardless of paste order (e.g. Rank 1 00:00:02 pasted above Rank 3 23:59:58).
+  // 1) Cross-rank / unordered single-midnight window ([21:00:00..24:00:00) U [00:00:00..03:00:00) with no forward rollover):
+  //    when [00:00:00..03:00:00) lines were pasted ABOVE [21:00:00..24:00:00) lines (forwardRollovers === 0),
+  //    shift [00:00:00..03:00:00) by +86400s. If the log already contains >=1 forward midnight wrap (23:59 -> 00:00),
+  //    use sequential rollover below so multi-midnight chronological logs advance +86400s per midnight.
   let hasLateNight = false;
   let hasEarlyMorning = false;
   let allInMidnightWindow = true;
-  for (const idx of timeOnlyIndices) {
-    const ms = extracted[idx]!.timestampMs!;
+  let forwardRollovers = 0;
+  let prevCheckRaw = extracted[timeOnlyIndices[0]!]!.timestampMs!;
+  for (let k = 0; k < timeOnlyIndices.length; k += 1) {
+    const ms = extracted[timeOnlyIndices[k]!]!.timestampMs!;
+    if (k > 0 && prevCheckRaw - ms > HALF_DAY_MS) {
+      forwardRollovers += 1;
+    }
+    prevCheckRaw = ms;
     if (ms >= MIDNIGHT_LATE_MIN_MS) {
       hasLateNight = true;
     } else if (ms < MIDNIGHT_EARLY_MAX_MS) {
       hasEarlyMorning = true;
     } else {
       allInMidnightWindow = false;
-      break;
     }
   }
-  if (allInMidnightWindow && hasLateNight && hasEarlyMorning) {
+  if (allInMidnightWindow && hasLateNight && hasEarlyMorning && forwardRollovers === 0) {
     for (const idx of timeOnlyIndices) {
       const entry = extracted[idx]!;
       if (entry.timestampMs! < MIDNIGHT_EARLY_MAX_MS) {

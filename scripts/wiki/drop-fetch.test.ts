@@ -30,6 +30,16 @@ it("collapses multi-paragraph HTML table cells into contiguous GFM rows with hea
       "| use_layerwise 布尔开关 | true 需配合 A\\|B 管道转义 |",
     ].join("\n"),
   );
+
+  const captioned = extractHtml(
+    "<html><main><p>" +
+      "这是一段超过八十个字符的说明正文，用于验证表格标题在静态提取后仍然保留，同时隐藏行和隐藏单元格不会混入提取证据链条中去。" +
+      "</p><table><caption>A3 only</caption><tr><th>Limit</th></tr><tr hidden><td>999</td></tr><tr><td>8</td></tr></table></main></html>",
+    "https://docs.vllm.ai/projects/ascend/en/latest/limits.html",
+  );
+  expect(captioned.text).toContain("A3 only");
+  expect(captioned.text).toContain("| Limit |\n| --- |\n| 8 |");
+  expect(captioned.text).not.toContain("999");
 });
 it("rejects local/private and alternative IP encodings before any request", async () => {
   for (const address of [

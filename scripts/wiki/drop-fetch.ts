@@ -28,21 +28,36 @@ export function extractHtml(html: string, url: string) {
   const omissions = ["仅提取静态 HTML；未执行脚本、未访问登录区域或链接附件"];
   const images = all.filter((n) => ["img", "video", "audio", "iframe", "object"].includes(tag(n))).length;
   if (images) omissions.push(`${images} 个图像/媒体/嵌入内容未解析`);
+  const isSkippedElement = (node: Node) => {
+    const nt = tag(node);
+    return (
+      ["script", "style", "nav", "header", "footer", "noscript", "template", "form"].includes(nt) ||
+      attr(node, "hidden") !== undefined ||
+      attr(node, "aria-hidden") === "true"
+    );
+  };
   const text = (n: Node): string => {
     if ("value" in n) return n.value;
     const t = tag(n);
-    if (
-      ["script", "style", "nav", "header", "footer", "noscript", "template", "form"].includes(t) ||
-      attr(n, "hidden") !== undefined ||
-      attr(n, "aria-hidden") === "true"
-    )
-      return "";
+    if (isSkippedElement(n)) return "";
     if (t === "table") {
+      const captions: string[] = [];
       const rows: string[][] = [];
       const collectRows = (node: Node) => {
-        if (tag(node) === "tr") {
+        if (isSkippedElement(node)) return;
+        const nt = tag(node);
+        if (nt === "caption") {
+          const cap = children(node)
+            .map(text)
+            .join("")
+            .replace(/\s*\n+\s*/g, " ")
+            .trim();
+          if (cap) captions.push(cap);
+          return;
+        }
+        if (nt === "tr") {
           const cells = children(node)
-            .filter((c) => tag(c) === "th" || tag(c) === "td")
+            .filter((c) => (tag(c) === "th" || tag(c) === "td") && !isSkippedElement(c))
             .map((c) =>
               children(c)
                 .map(text)
@@ -59,12 +74,14 @@ export function extractHtml(html: string, url: string) {
         }
       };
       collectRows(n);
-      if (!rows.length) return "";
+      const captionLine = captions.join(" ").trim();
+      if (!rows.length) return captionLine ? `\n${captionLine}\n` : "";
       const colCount = Math.max(...rows.map((r) => r.length));
       const padRow = (r: string[]) =>
         `| ${Array.from({ length: colCount }, (_, idx) => r[idx] ?? "").join(" | ")} |`;
       const sep = `| ${Array.from({ length: colCount }, () => "---").join(" | ")} |`;
-      return `\n${[padRow(rows[0]!), sep, ...rows.slice(1).map(padRow)].join("\n")}\n`;
+      const tableMd = [padRow(rows[0]!), sep, ...rows.slice(1).map(padRow)].join("\n");
+      return captionLine ? `\n\n${captionLine}\n\n${tableMd}\n\n` : `\n\n${tableMd}\n\n`;
     }
     const body = children(n).map(text).join("");
     if (/^h[1-6]$/.test(t)) return `\n${"#".repeat(Number(t[1]))} ${body.trim()}\n`;

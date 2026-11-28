@@ -1,5 +1,8 @@
+import { existsSync, readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { join } from "node:path";
 import { z } from "zod";
+import { DIAGRAM_DIR, diagramRefs } from "../scripts/wiki/diagrams";
 import { parsePage } from "../scripts/wiki/pages";
 import {
   approveReview,
@@ -77,7 +80,29 @@ export async function handleReview(
               after: placement(w.path, w.after),
             }))
         : [];
-      send(res, 200, { review, diff: reviewDiff(root, id), placements });
+      const stagedSvgIds = new Set(
+        review.payload.writes
+          .filter((w) => w.path.endsWith(".svg") && w.after)
+          .map((w) =>
+            w.path
+              .split("/")
+              .at(-1)!
+              .replace(/\.svg$/, ""),
+          ),
+      );
+      const diagrams: Record<string, string> = {};
+      for (const w of review.payload.writes) {
+        if (!w.path.endsWith(".md")) continue;
+        for (const text of [w.before, w.after]) {
+          if (!text) continue;
+          for (const ref of diagramRefs(text)) {
+            if (stagedSvgIds.has(ref) || ref in diagrams) continue;
+            const svgPath = join(root, "wiki", DIAGRAM_DIR, `${ref}.svg`);
+            if (existsSync(svgPath)) diagrams[ref] = readFileSync(svgPath, "utf8");
+          }
+        }
+      }
+      send(res, 200, { review, diff: reviewDiff(root, id), placements, diagrams });
       return true;
     }
     checkWriter(req);

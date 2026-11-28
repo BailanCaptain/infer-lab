@@ -310,12 +310,19 @@ export function matchQuickSearchActionItems(rawQuery: string): QuickSearchItem[]
     )
   ) {
     const isShortTpFlag = /^(?:-tp|--tp)(?:$|\s|=|:|[？?，,；;。！!])/i.test(q);
+    const danglingBoundSep = /(?:(?:--)?tensor[-_]parallel[-_]size|^(?:-tp|--tp))\s*[=:]\s*$/i.test(q);
     const explicitArgMatch =
-      /(?:(?:--)?tensor[-_]parallel[-_]size|^(?:-tp|--tp))(?:\s*=\s*|\s*:\s*|\s+)([^\s]+)/i.exec(q);
-    const rawExplicitVal = explicitArgMatch?.[1]?.replace(/[?,;.!？，；。！]+$/g, "") ?? "";
+      /(?:(?:--)?tensor[-_]parallel[-_]size|^(?:-tp|--tp))(\s*=\s*|\s*:\s*|\s+)([^\s]+)/i.exec(q);
+    const sep = explicitArgMatch?.[1] ?? "";
+    const hasBoundSep = danglingBoundSep || /[=:]/.test(sep);
+    const rawToken = explicitArgMatch?.[2] ?? "";
+    const cleanedNumericMatch = /^(\d+)[?,;!？，；。！]*$/.exec(rawToken);
+    const rawExplicitVal = cleanedNumericMatch ? cleanedNumericMatch[1]! : rawToken;
     const isNaturalQuestionSuffix =
-      !isShortTpFlag && /^(?:是|怎么|如何|什么|为什么|作用|含义|意思|默认)/.test(rawExplicitVal);
-    const hasExplicitVal = rawExplicitVal.length > 0 && !isNaturalQuestionSuffix;
+      !isShortTpFlag &&
+      !hasBoundSep &&
+      /^(?:[?？]+|(?:是|怎么|如何|什么|为什么|作用|含义|意思|默认(?!\d)))/.test(rawToken);
+    const hasExplicitVal = hasBoundSep || (rawToken.length > 0 && !isNaturalQuestionSuffix);
     const parsedTp =
       hasExplicitVal && /^\d+$/.test(rawExplicitVal) ? Number.parseInt(rawExplicitVal, 10) : undefined;
     if (

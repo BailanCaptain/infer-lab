@@ -574,7 +574,7 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
   const cedKvSourceSet = cedKvSources ? new Set(cedKvSources) : null;
   const validatedCompressRatios =
     cfg.compress_ratios !== undefined && cfg.compress_ratios !== null
-      ? parseStrictIntArray(cfg.compress_ratios, "compress_ratios", 0, 64, { minLength: numLayers })
+      ? parseStrictIntArray(cfg.compress_ratios, "compress_ratios", 0, 4096, { minLength: numLayers })
       : null;
   const cedRatios = cedKvSources
     ? Array.from({ length: numLayers }, (_, idx) => {

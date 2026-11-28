@@ -1059,6 +1059,7 @@ function computePerRankKvAndState(params: {
   effectiveBlockSize?: number;
   maxModelLen?: number;
   maxNumBatchedTokens?: number;
+  useV2ModelRunner?: boolean;
 }): PerRankKvAndStateResult {
   const {
     spec,
@@ -1073,6 +1074,7 @@ function computePerRankKvAndState(params: {
     effectiveBlockSize,
     maxModelLen,
     maxNumBatchedTokens,
+    useV2ModelRunner = false,
   } = params;
   const safeDcp = Math.max(1, dcpSize);
   const rankLayers = stageLayers ?? getContiguousPpStages(spec, ppSize)[0]!.layers;
@@ -1205,7 +1207,11 @@ function computePerRankKvAndState(params: {
     const slidingWin = Math.max(1, sampleA.slidingWindow ?? 128);
     const effMaxLen = Math.max(1, maxModelLen ?? 32768);
     const effBatched = Math.max(1, maxNumBatchedTokens ?? 2048);
-    const swaTokens = Math.min(slidingWin - 1 + effBatched, effMaxLen);
+    // vllm/config/vllm.py#L589-L610: async scheduling holds 2 batches on PP=1 (or ppSize + 1 on MRV2 PP>1)
+    const safePp = Math.max(1, ppSize);
+    const maxConcurrentBatches = useV2ModelRunner ? safePp + 1 : safePp <= 1 ? 2 : safePp;
+    const maxInFlightTokens = maxConcurrentBatches * effBatched;
+    const swaTokens = Math.min(slidingWin - 1 + maxInFlightTokens, effMaxLen);
     const swaBlocksPerGroup = Math.ceil(swaTokens / blockSize) + 1;
     const swaSlotDiv = sourceLayers.length > 0 ? sourceLayers.length : Math.min(4, cedLayers.length);
     const swaGroupCount = Math.ceil(cedLayers.length / Math.max(1, swaSlotDiv));
@@ -1220,7 +1226,13 @@ function computePerRankKvAndState(params: {
     localMainKvSlot += (cedPoolBlockBytes - cedUnpaddedIdxBytes) / blockSize;
   } else if (
     spec.layers.some((l) => l.attention.kind === "linear_kda") &&
-    spec.layers.some((l) => l.attention.kind === "dsa" && (l.attention.indexKpool ?? 1) > 1)
+    spec.layers.some(
+      (l) =>
+        l.attention.kind === "dsa" &&
+        l.attention.kvLoraRank !== undefined &&
+        (l.attention.indexKpool ?? 1) > 1,
+    ) &&
+    spec.layers.every((l) => l.attention.kind === "linear_kda" || l.attention.kvLoraRank !== undefined)
   ) {
     // GLM-5.3-Flash KPool + KDA + MLA two-class physical page layout (vllm_ascend/models/glm5next/cache_config.py)
     const blockSize = Math.max(16, effectiveBlockSize ?? 128);
@@ -1770,6 +1782,7 @@ function selectBottleneckPpStage(params: {
   enableSharedExpertDp?: boolean;
   engramCpuOffload: boolean;
   engramDpSharedMemory?: boolean;
+  useV2ModelRunner?: boolean;
   kvElemBytes: number;
   effectiveBlockSize: number;
   maxModelLen: number;
@@ -1803,6 +1816,7 @@ function selectBottleneckPpStage(params: {
     enableSharedExpertDp,
     engramCpuOffload,
     engramDpSharedMemory,
+    useV2ModelRunner,
     kvElemBytes,
     effectiveBlockSize,
     maxModelLen,
@@ -1847,6 +1861,7 @@ function selectBottleneckPpStage(params: {
       effectiveBlockSize,
       maxModelLen,
       ...(maxNumBatchedTokens !== undefined ? { maxNumBatchedTokens } : {}),
+      ...(useV2ModelRunner !== undefined ? { useV2ModelRunner } : {}),
     });
     const kvBytesPerBlock =
       kvState.explicitPoolBytesPerBlock ??
@@ -2659,6 +2674,7 @@ function recommendMinCards(params: {
       enableEp,
       engramCpuOffload,
       engramDpSharedMemory: candEngramDpShared,
+      useV2ModelRunner: candUseV2,
       kvElemBytes,
       effectiveBlockSize,
       maxModelLen,
@@ -4031,6 +4047,7 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
     ...(input.enableSharedExpertDp !== undefined ? { enableSharedExpertDp: input.enableSharedExpertDp } : {}),
     engramCpuOffload,
     engramDpSharedMemory: effectiveEngramDpSharedMemory,
+    useV2ModelRunner,
     kvElemBytes,
     effectiveBlockSize,
     maxModelLen,
@@ -4719,6 +4736,7 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
       enableEp: recEnableEp,
       engramCpuOffload,
       engramDpSharedMemory: candEngramShared,
+      useV2ModelRunner: candUseV2,
       kvElemBytes,
       effectiveBlockSize,
       maxModelLen,

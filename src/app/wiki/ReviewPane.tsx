@@ -1,7 +1,8 @@
 import { AlertTriangle, ArrowLeft, Check, ChevronRight } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import ReactMarkdown from "react-markdown";
 import type { DropReceipt } from "../../content/wiki/drop";
+import { getReaderState, subscribeReader } from "../../content/wiki/index";
 import { WIKI_REHYPE_PLUGINS, WIKI_REMARK_PLUGINS } from "../../content/wiki/markdown";
 import { WikiDiagram } from "../../content/wiki/WikiDiagram";
 import { wikiRequest } from "./api";
@@ -37,6 +38,7 @@ interface Detail {
   };
   diff: string;
   placements?: { path: string; before: string; after: string }[];
+  diagrams?: Record<string, string>;
 }
 
 const labels: Record<ReviewState, string> = {
@@ -133,6 +135,17 @@ export function FileDiff({
   const currentId = reviewPageId(file.path);
   const [mode, setMode] = useState<"read" | "raw">(readable ? "read" : "raw");
   const page = useMemo(() => (readable ? splitFrontmatter(addedText(file)) : undefined), [file, readable]);
+  const parentDiagrams = useContext(DiagramSnapshot);
+  const readerDiagrams = useSyncExternalStore(subscribeReader, getReaderState, getReaderState).diagrams;
+  const effectiveDiagrams = useMemo(() => {
+    if (!readerDiagrams.size && !parentDiagrams.size && !diagrams?.size) return EMPTY_DIAGRAMS;
+    const merged = new Map<string, string>(readerDiagrams);
+    for (const [k, v] of parentDiagrams) merged.set(k, v);
+    if (diagrams) {
+      for (const [k, v] of diagrams) merged.set(k, v);
+    }
+    return merged;
+  }, [readerDiagrams, parentDiagrams, diagrams]);
   return (
     <details className={`wiki-diff-file is-${file.kind}`} open={open}>
       <summary>
@@ -163,7 +176,7 @@ export function FileDiff({
             </details>
           )}
           <DiagramPageContext.Provider value={currentId}>
-            <DiagramSnapshot.Provider value={diagrams ?? EMPTY_DIAGRAMS}>
+            <DiagramSnapshot.Provider value={effectiveDiagrams}>
               <ReactMarkdown
                 skipHtml
                 remarkPlugins={WIKI_REMARK_PLUGINS}
@@ -262,6 +275,9 @@ export function ReviewPane({
   const files = useMemo(() => (detail ? parseReviewDiff(detail.diff) : []), [detail]);
   const stagedDiagrams = useMemo(() => {
     const map = new Map<string, string>();
+    for (const [k, v] of Object.entries(detail?.diagrams ?? {})) {
+      if (v) map.set(k, v);
+    }
     for (const w of detail?.review.payload?.writes ?? []) {
       if (w.path.endsWith(".svg") && w.after) {
         map.set(reviewPageId(w.path).replace(/\.svg$/, ""), w.after);

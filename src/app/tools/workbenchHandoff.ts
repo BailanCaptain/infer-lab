@@ -277,7 +277,7 @@ export function parseCalculatorQueryParams(params: URLSearchParams): CalculatorQ
   const specTokens = parseBoundedInt("specTokens", 1, 64);
   if (specTokens !== undefined) out.numSpecTokens = specTokens;
   const rawSpecCfg = params.get("specConfig")?.trim();
-  if (rawSpecCfg && rawSpecCfg.length <= 768) {
+  if (rawSpecCfg && rawSpecCfg.length <= 2048) {
     try {
       const cleanSpec = sanitizeSpeculativeConfigRecord(JSON.parse(rawSpecCfg));
       if (cleanSpec) {
@@ -538,6 +538,12 @@ export function sanitizeDiagnosticText(raw: string): { sanitized: string; redact
     /password|passwd|secret|credentials?|cookie|session[-_]?id|(?:proxy[-_]?)?authorization|api[-_]?key|apikey|access[-_]?key|private[-_]?key|secret[-_]?key|auth[-_]?key|client[-_]?key|bearer|(?:auth|access|refresh|hf|huggingface)[-_]?token/i;
 
   const isSessionIdKey = (rawKey: string): boolean => /session[-_]?id/i.test(rawKey);
+  const usedSessionAliasNums = new Set<number>();
+  for (const m of raw.matchAll(/\[REDACTED\]-id(\d+)/gi)) {
+    const n = Number(m[1]);
+    if (Number.isSafeInteger(n) && n >= 1) usedSessionAliasNums.add(n);
+  }
+  let nextSessionAliasNum = 1;
   const sessionIdAliases = new Map<string, string>();
   const getSessionAlias = (rawVal: string): string => {
     const trimmedOuter = rawVal.trim();
@@ -551,7 +557,13 @@ export function sanitizeDiagnosticText(raw: string): { sanitized: string; redact
     }
     const existing = sessionIdAliases.get(unquoted);
     if (existing) return existing;
-    const alias = `[REDACTED]-id${sessionIdAliases.size + 1}`;
+    while (usedSessionAliasNums.has(nextSessionAliasNum)) {
+      nextSessionAliasNum += 1;
+    }
+    const aliasNum = nextSessionAliasNum;
+    usedSessionAliasNums.add(aliasNum);
+    nextSessionAliasNum += 1;
+    const alias = `[REDACTED]-id${aliasNum}`;
     sessionIdAliases.set(unquoted, alias);
     return alias;
   };
@@ -563,8 +575,7 @@ export function sanitizeDiagnosticText(raw: string): { sanitized: string; redact
     if (strongCredRe.test(norm)) return false;
     return (
       norm.includes("tokeniz") ||
-      norm.endsWith("_tokens") ||
-      norm.endsWith("-tokens") ||
+      /(?:^|[_-])tokens(?:$|[_-])/.test(norm) ||
       norm.endsWith("_token_id") ||
       norm.endsWith("-token-id") ||
       norm.endsWith("_token_ids") ||
@@ -614,7 +625,7 @@ export function sanitizeDiagnosticText(raw: string): { sanitized: string; redact
   // 3b. Sensitive YAML 1.2 AST + key=value & key: value assignments
   const strongCredLookahead =
     "(?:password|passwd|secret|credentials?|cookie|session[-_]?id|(?:proxy[-_]?)?authorization|api[-_]?key|apikey|access[-_]?key|private[-_]?key|secret[-_]?key|auth[-_]?key|client[-_]?key|bearer|(?:auth|access|refresh|hf|huggingface)[-_]?token)";
-  const nonSecretKeyLookahead = `(?!(?![A-Za-z0-9_.-]*${strongCredLookahead})(?:[A-Za-z0-9_.-]*tokeniz[A-Za-z0-9_.-]*|[A-Za-z0-9_.-]*[-_]tokens|[A-Za-z0-9_.-]*token[-_]?ids?|[A-Za-z0-9_.-]*token[-_]?len|(?:bos|eos|pad|unk|cls|sep|mask)[-_]?token)(?![A-Za-z0-9_.-]))`;
+  const nonSecretKeyLookahead = `(?!(?![A-Za-z0-9_.-]*${strongCredLookahead})(?:[A-Za-z0-9_.-]*tokeniz[A-Za-z0-9_.-]*|[A-Za-z0-9_.-]*[-_]tokens(?:[_-][A-Za-z0-9_.-]*)?|[A-Za-z0-9_.-]*token[-_]?ids?|[A-Za-z0-9_.-]*token[-_]?len|(?:bos|eos|pad|unk|cls|sep|mask)[-_]?token)(?![A-Za-z0-9_.-]))`;
   const credKeyBody =
     "[A-Za-z0-9_.-]*(?:PASSWORD|PASSWD|SECRET|CREDENTIAL|CREDENTIALS|COOKIE|SESSION[-_]?ID|(?:PROXY[-_]?)?AUTHORIZATION|API[-_]?KEY|APIKEY|ACCESS[-_]?KEY|PRIVATE[-_]?KEY|SECRET[-_]?KEY|AUTH[-_]?KEY|CLIENT[-_]?KEY|TOKEN)[A-Za-z0-9_.-]*";
   const credKeyRe = new RegExp(`^${nonSecretKeyLookahead}(?:${credKeyBody})$`, "i");
@@ -628,7 +639,7 @@ export function sanitizeDiagnosticText(raw: string): { sanitized: string; redact
   redactionCount += yamlRes.count;
 
   const eqSecretRe = new RegExp(
-    `(?<![A-Za-z0-9_-])${nonSecretKeyLookahead}(${credKeyBody})([ \\t]*=[ \\t]*)("(?:\\\\[\\s\\S]|[^"\\\\])*"|'(?:\\\\[\\s\\S]|[^'\\\\])*'|(?!\\[REDACTED)[^\\s'";&|,})\\r\\n]+)`,
+    `(?<![A-Za-z0-9_-])${nonSecretKeyLookahead}(${credKeyBody})([ \\t]*=[ \\t]*)("(?:\\\\[\\s\\S]|[^"\\\\])*"|'(?:\\\\[\\s\\S]|[^'\\\\])*'|(?!\\[REDACTED)[^\\s'";&|,}\\]\\r\\n]+)`,
     "gi",
   );
   const colonSecretRe = new RegExp(

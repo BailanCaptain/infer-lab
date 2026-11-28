@@ -927,5 +927,81 @@ describe("Panel B — Perfetto-lite Schematic Relative-Timeline Sandbox", () => 
       ].join("\n"),
     );
     expect(sameDevicesDiffRuns.primaryEpochRanks).toEqual([0, 1]);
+
+    // R18-P1-4: Unrelated PID unscoped decl must NOT displace explicit run match when fault line omits PID
+    const unrelatedPidAfterRun = analyzeTroubleshootInput(
+      [
+        "2026-04-12 10:00:00 pid=100 run_id=run-a ASCEND_RT_VISIBLE_DEVICES=2,3",
+        "2026-04-12 10:01:00 pid=200 INFO worker ASCEND_RT_VISIBLE_DEVICES=6,7",
+        "2026-04-12 10:02:00 run_id=run-a [Rank 0] RuntimeError: NPU out of memory",
+      ].join("\n"),
+    );
+    expect(unrelatedPidAfterRun.visibleDevices).toEqual([2, 3]);
+
+    // R18-P1-5: Explicit restart splits epoch even when log contains NO ASCEND_RT_VISIBLE_DEVICES declarations
+    const noDevicesRestart = analyzeTroubleshootInput(
+      [
+        "2026-04-12 10:00:00 pid=100 run_id=run-a [Rank 0] RuntimeError: NPU out of memory",
+        "2026-04-12 10:00:01 pid=100 run_id=run-a INFO writing diagnostics",
+        "2026-04-12 10:00:02 pid=100 run_id=run-a INFO engine starting",
+        "2026-04-12 10:00:03 pid=100 run_id=run-a [Rank 1] HCCL Error: EI0006 Notify wait execute timeout",
+      ].join("\n"),
+    );
+    expect(noDevicesRestart.firstFaultVerdict.cascadeRanks).toEqual([]);
+
+    // R18-P1-6: Multiline traceback propagates run_id/engine_id/session_id to unprefixed OOM exception
+    const tracebackRunId = analyzeTroubleshootInput(
+      [
+        "2026-04-12 10:00:00 run_id=run-a [Rank 0] Traceback (most recent call last):",
+        '  File "worker.py", line 42, in step',
+        "RuntimeError: NPU out of memory",
+        "2026-04-12 10:00:01 run_id=run-b [Rank 1] HCCL Error: EI0006 Notify wait execute timeout",
+      ].join("\n"),
+    );
+    expect(tracebackRunId.firstFaultVerdict.cascadeRanks).toEqual([]);
+
+    // R18-P2-1: 'INFO automatic restart disabled' must NOT falsely split a live run
+    const restartDisabledReport = analyzeTroubleshootInput(
+      [
+        "2026-04-12 10:00:00 pid=100 run_id=run-a ASCEND_RT_VISIBLE_DEVICES=2,3 [Rank 0] RuntimeError: NPU out of memory",
+        "2026-04-12 10:00:01 pid=100 run_id=run-a INFO automatic restart disabled",
+        "2026-04-12 10:00:02 pid=100 run_id=run-a [Rank 1] HCCL Error: EI0006 Notify wait execute timeout",
+      ].join("\n"),
+    );
+    expect(restartDisabledReport.firstFaultVerdict.cascadeCausalState).toBe("confirmed-after");
+    expect(restartDisabledReport.firstFaultVerdict.cascadeRanks).toEqual([1]);
+
+    // R18-P2-2: Post-restart healthy INFO Rank 2 must NOT leak into pre-restart primaryEpochRanks
+    const postRestartInfoRank = analyzeTroubleshootInput(
+      [
+        "2026-04-12 10:00:00 pid=100 run_id=run-a ASCEND_RT_VISIBLE_DEVICES=2,3 [Rank 0] RuntimeError: NPU out of memory",
+        "2026-04-12 10:00:01 pid=100 run_id=run-a INFO engine starting",
+        "2026-04-12 10:00:02 pid=100 run_id=run-a [Rank 2] INFO worker healthy",
+        "2026-04-12 10:00:03 pid=100 run_id=run-a [Rank 1] HCCL Error: EI0006 Notify wait execute timeout",
+      ].join("\n"),
+    );
+    expect(postRestartInfoRank.firstFaultVerdict.cascadeRanks).toEqual([]);
+    expect(postRestartInfoRank.primaryEpochRanks).toEqual([0]);
+
+    // R18-P2-4: Quoted '/' IDs ('"nightly/a"' vs '"nightly/b"') do not truncate & collide
+    const slashQuotedSessions = analyzeTroubleshootInput(
+      [
+        '2026-04-12 10:00:00 session_id="nightly/a" [Rank 0] RuntimeError: NPU out of memory',
+        '2026-04-12 10:00:01 session_id="nightly/b" [Rank 1] HCCL Error: EI0006 Notify wait execute timeout',
+      ].join("\n"),
+    );
+    expect(slashQuotedSessions.firstFaultVerdict.cascadeRanks).toEqual([]);
+
+    // R18-P2-6: Conflicting run_id stack frame does not leak into OOM remediation even without rank/pid
+    const crossRunStackStage = analyzeTroubleshootInput(
+      [
+        'run_id=a [Rank 0] File "loader.py", line 12, in load_weights',
+        'run_id=b File "graph.py", line 88, in capture_model',
+        "run_id=a [Rank 0] RuntimeError: NPU out of memory",
+      ].join("\n"),
+    );
+    const oomStageFinding = crossRunStackStage.findings.find((f) => f.ruleId === "oom-stage-split");
+    expect(oomStageFinding).toBeDefined();
+    expect(oomStageFinding?.title).toContain("冷启动权重加载");
   });
 });

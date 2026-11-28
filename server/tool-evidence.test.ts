@@ -570,5 +570,45 @@ describe("server/tool-evidence", () => {
     expect(rawText).toContain("[REDACTED]-id2");
     expect(diffSessEv.keyMetrics.cascadeRankCount).toBe(0);
     expect(verifyToolEvidence(diffSessEv).ok).toBe(true);
+
+    // R18-P1-1: 42-row eagle3 speculativeConfig preserves num_speculative_tokens_per_batch_size as array through Ask/MCP
+    const sched42 = Array.from({ length: 42 }, (_, idx) => [idx + 1, idx + 1, 2]);
+    const deploy42Ev = runDeterministicToolEvidence({
+      kind: "deploy",
+      model: "qwen3-8b",
+      cardId: "a2-64g",
+      version: "v0.30.0",
+      tpSize: 2,
+      useV2ModelRunner: false,
+      numSpecTokens: 2,
+      speculativeConfig: {
+        method: "eagle3",
+        model: "Qwen/Qwen3-8B-Eagle3",
+        num_speculative_tokens_per_batch_size: sched42,
+      },
+    });
+    expect(deploy42Ev.keyMetrics.q1Verdict).not.toBe("blocked");
+    expect(
+      Array.isArray(
+        (deploy42Ev.sanitizedInput.speculativeConfig as Record<string, unknown>)
+          .num_speculative_tokens_per_batch_size,
+      ),
+    ).toBe(true);
+    expect(verifyToolEvidence(deploy42Ev).ok).toBe(true);
+
+    // R18-P2-5: Existing [REDACTED]-id1 marker reserves its slot so fresh secrets never collide with id1
+    const collisionGuardEv = runDeterministicToolEvidence({
+      kind: "troubleshoot",
+      rawInput: [
+        "2026-11-20 10:00:00 session_id=[REDACTED]-id1 [Rank 0] RuntimeError: NPU out of memory",
+        "2026-11-20 10:00:01 session_id=fresh-secret-xyz [Rank 1] HCCL Error: EI0006 Notify wait execute timeout",
+      ].join("\n"),
+    });
+    const colRaw = String(collisionGuardEv.sanitizedInput.rawInput ?? "");
+    expect(colRaw).toContain("[REDACTED]-id1");
+    expect(colRaw).toContain("[REDACTED]-id2");
+    expect(colRaw).not.toContain("fresh-secret-xyz");
+    expect(collisionGuardEv.keyMetrics.cascadeRankCount).toBe(0);
+    expect(verifyToolEvidence(collisionGuardEv).ok).toBe(true);
   });
 });

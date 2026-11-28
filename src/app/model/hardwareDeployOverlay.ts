@@ -16,7 +16,7 @@ import {
 import { extractStructuralHfConfig, parseHfConfig } from "../../sim/modelspec/parseHfConfig";
 import type { AscendFamily, CudaGraphMode, RuleVersion } from "../../sim/rules/types";
 
-export const MAX_DEPLOY_OVERLAY_PARAM_CHARS = 1024;
+export const MAX_DEPLOY_OVERLAY_PARAM_CHARS = 4096;
 export const MAX_DEPLOY_OVERLAY_RANKS = 4096;
 
 export type DeployOverlayModelKey =

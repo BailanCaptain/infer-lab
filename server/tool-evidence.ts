@@ -302,10 +302,10 @@ const STRONG_CREDENTIAL_KEY_RE =
   /api[-_]?key|apikey|access[-_]?key|private[-_]?key|secret[-_]?key|auth[-_]?key|client[-_]?key|secret|password|passwd|credentials?|cookie|session[-_]?id|(?:proxy[-_]?)?authorization|bearer|(?:auth|access|refresh|hf|huggingface)[-_]?token/i;
 const TOKEN_KEY_RE = /token/i;
 const NON_SECRET_TOKEN_KEY_RE =
-  /(?:(?:^|[_-])tokens|token[_-]?ids?|token[_-]?len|(?:bos|eos|pad|unk|cls|sep|mask)[_-]?token)$|tokeniz/i;
+  /(?:^|[_-])tokens(?:$|[_-])|(?:token[_-]?ids?|token[_-]?len|(?:bos|eos|pad|unk|cls|sep|mask)[_-]?token)$|tokeniz/i;
 const STRONG_CRED_LOOKAHEAD =
   "(?:api[-_]?key|apikey|access[-_]?key|private[-_]?key|secret[-_]?key|auth[-_]?key|client[-_]?key|secret|password|passwd|credentials?|cookie|session[-_]?id|(?:proxy[-_]?)?authorization|bearer|(?:auth|access|refresh|hf|huggingface)[-_]?token)";
-const NON_SECRET_KEY_LOOKAHEAD = `(?!(?![A-Za-z0-9_.-]*${STRONG_CRED_LOOKAHEAD})(?:[A-Za-z0-9_.-]*tokeniz[A-Za-z0-9_.-]*|[A-Za-z0-9_.-]*[-_]tokens|[A-Za-z0-9_.-]*token[-_]?ids?|[A-Za-z0-9_.-]*token[-_]?len|(?:bos|eos|pad|unk|cls|sep|mask)[-_]?token)(?![A-Za-z0-9_.-]))`;
+const NON_SECRET_KEY_LOOKAHEAD = `(?!(?![A-Za-z0-9_.-]*${STRONG_CRED_LOOKAHEAD})(?:[A-Za-z0-9_.-]*tokeniz[A-Za-z0-9_.-]*|[A-Za-z0-9_.-]*[-_]tokens(?:[_-][A-Za-z0-9_.-]*)?|[A-Za-z0-9_.-]*token[-_]?ids?|[A-Za-z0-9_.-]*token[-_]?len|(?:bos|eos|pad|unk|cls|sep|mask)[-_]?token)(?![A-Za-z0-9_.-]))`;
 const CREDENTIAL_KEY_BODY =
   "[A-Za-z0-9_.-]*(?:api[-_]?key|apikey|access[-_]?key|private[-_]?key|secret[-_]?key|auth[-_]?key|client[-_]?key|secret|password|passwd|credentials?|cookie|session[-_]?id|(?:proxy[-_]?)?authorization|token)[A-Za-z0-9_.-]*";
 const QUOTED_KV_SECRET_RE = new RegExp(
@@ -338,6 +338,12 @@ function isYamlSecretKey(key: string): boolean {
 
 export function redactSensitiveText(raw: string): string {
   const isSessionIdKey = (rawKey: string): boolean => /session[-_]?id/i.test(rawKey);
+  const usedSessionAliasNums = new Set<number>();
+  for (const m of raw.matchAll(/\[REDACTED\]-id(\d+)/gi)) {
+    const n = Number(m[1]);
+    if (Number.isSafeInteger(n) && n >= 1) usedSessionAliasNums.add(n);
+  }
+  let nextSessionAliasNum = 1;
   const sessionIdAliases = new Map<string, string>();
   const getSessionAlias = (rawVal: string): string => {
     const trimmedOuter = rawVal.trim();
@@ -351,7 +357,13 @@ export function redactSensitiveText(raw: string): string {
     }
     const existing = sessionIdAliases.get(unquoted);
     if (existing) return existing;
-    const alias = `[REDACTED]-id${sessionIdAliases.size + 1}`;
+    while (usedSessionAliasNums.has(nextSessionAliasNum)) {
+      nextSessionAliasNum += 1;
+    }
+    const aliasNum = nextSessionAliasNum;
+    usedSessionAliasNums.add(aliasNum);
+    nextSessionAliasNum += 1;
+    const alias = `[REDACTED]-id${aliasNum}`;
     sessionIdAliases.set(unquoted, alias);
     return alias;
   };

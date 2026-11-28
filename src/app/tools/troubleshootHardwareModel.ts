@@ -199,7 +199,12 @@ export function deriveHardwareFaultFrame(
   const detectedSet = new Set(rankPool);
   const latestByLogicalRank = new Map<number, FaultTimelineEvent>();
   for (const ev of activeStage.eventsUpToHere) {
-    if (ev.rank !== null && isSameVisibleMapping(ev.visibleDevices)) {
+    if (
+      ev.rank !== null &&
+      ev.slotMappable &&
+      detectedSet.has(ev.rank) &&
+      isSameVisibleMapping(ev.visibleDevices)
+    ) {
       const prev = latestByLogicalRank.get(ev.rank);
       if (!prev || prev.kind !== "root-cause") {
         latestByLogicalRank.set(ev.rank, ev);

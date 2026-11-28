@@ -2394,4 +2394,133 @@ describe("GPT-6.2-Astra Cross-Workbench Audit Regressions (P1 & P2)", () => {
     expect(sameSessEv.keyMetrics.cascadeRankCount).toBe(1);
     expect(verifyToolEvidence(sameSessEv).ok).toBe(true);
   });
+
+  it("Round-18 regressions: 42-row Ask array preservation, 64-row Calc+3D round-trip, HF hub cache XPress blocking, 3D cross-run frame isolation, and session delimiters", async () => {
+    const { runDeterministicToolEvidence, verifyToolEvidence } = await import(
+      "../../../server/tool-evidence"
+    );
+    const { deriveHardwareFaultFrame } = await import("./troubleshootHardwareModel");
+
+    // R18-P1-1: 42-row eagle3 config via buildDeployChatAnalysis + MCP tool-evidence preserves numeric schedule array
+    const sched42 = Array.from({ length: 42 }, (_, idx) => [idx + 1, idx + 1, 2]);
+    const deployAsk42 = buildDeployChatAnalysis({
+      model: "qwen3-8b",
+      cardId: "a2-64g",
+      version: "v0.30.0",
+      tpSize: 2,
+      useV2ModelRunner: false,
+      numSpecTokens: 2,
+      speculativeConfig: {
+        method: "eagle3",
+        model: "Qwen/Qwen3-8B-Eagle3",
+        num_speculative_tokens_per_batch_size: sched42,
+      },
+    });
+    expect(deployAsk42).toBeDefined();
+    const deployEv42 = runDeterministicToolEvidence(deployAsk42!);
+    expect(deployEv42.keyMetrics.q1Verdict).not.toBe("blocked");
+    expect(
+      Array.isArray(
+        (deployEv42.sanitizedInput.speculativeConfig as Record<string, unknown>)
+          .num_speculative_tokens_per_batch_size,
+      ),
+    ).toBe(true);
+    expect(verifyToolEvidence(deployEv42).ok).toBe(true);
+
+    // R18-P1-2: 64-row (~761B raw -> ~788B merged) eagle3 survives URL round-trip, Calculator render, and strict 3D handoff
+    const sched64 = Array.from({ length: 64 }, (_, idx) => [idx + 1, idx + 1, 2]);
+    const cfg64 = {
+      method: "eagle3",
+      model: "/mnt/checkpoints/production/drafts/experiment-set-1/Qwen3-8B-Eagle3",
+      num_speculative_tokens_per_batch_size: sched64,
+    };
+    const plan64 = evaluateDeployPlan({
+      model: "qwen3-8b",
+      cardId: "a2-64g",
+      version: "v0.30.0",
+      tpSize: 2,
+      useV2ModelRunner: false,
+      numSpecTokens: 2,
+      speculativeConfig: cfg64,
+    });
+    expect(plan64.fourQuestions.q1Fit.verdict).not.toBe("blocked");
+    const qs64 = buildCalculatorQueryParams({
+      presetId: "qwen3-8b",
+      cardId: "a2-64g",
+      tpSize: 2,
+      numSpecTokens: 2,
+      speculativeConfig: plan64.inputSummary.speculativeConfig,
+    });
+    expect(parseCalculatorQueryParams(qs64).speculativeConfig?.method).toBe("eagle3");
+    const rendered64 = renderToStaticMarkup(
+      createElement(DeployCalculatorView, { mode: "full", searchParams: qs64 }),
+    )
+      .replace(/&quot;/g, '"')
+      .replace(/&#x27;/g, "'");
+    expect(rendered64).toContain('"method":"eagle3"');
+    expect(rendered64).not.toContain('"method":"ngram"');
+    const cli64 = buildCurrentPlanCliHint(plan64);
+    const strict3d64 = buildHardwareDeployHrefFromCommand(cli64, { cardId: "a2-64g", version: "v0.30.0" });
+    expect(strict3d64).not.toBeNull();
+    expect(extractDeployPayload(strict3d64).calc?.speculativeConfig?.method).toBe("eagle3");
+
+    // R18-P1-3: Hugging Face hub cache flattened `models--xpress-eval--Qwen3-8B-DFlash-b16` must NOT unlock xpress_topc
+    const hfCachePlainDflash = `VLLM_USE_V2_MODEL_RUNNER=1 vllm serve Qwen/Qwen3-8B -tp 2 --speculative-config '{"method":"dflash","model":"/root/.cache/huggingface/hub/models--xpress-eval--Qwen3-8B-DFlash-b16/snapshots/0123456789abcdef0123456789abcdef01234567","xpress_topc":4,"num_speculative_tokens":1}'`;
+    expect(
+      runSingleConfigDoctor(hfCachePlainDflash, { mode: "full", hardwareFamily: "A2", version: "main" })
+        .errors.length,
+    ).toBeGreaterThan(0);
+    expect(
+      buildHardwareDeployHrefFromCommand(hfCachePlainDflash, { cardId: "a2-64g", version: "main" }),
+    ).toBeNull();
+    expect(
+      evaluateDeployPlan({
+        model: "qwen3-8b",
+        cardId: "a2-64g",
+        version: "main",
+        tpSize: 2,
+        useV2ModelRunner: true,
+        speculativeConfig: {
+          method: "dflash",
+          model:
+            "models--xpress-eval--Qwen3-8B-DFlash-b16/snapshots/0123456789abcdef0123456789abcdef01234567",
+          xpress_topc: 4,
+          num_speculative_tokens: 1,
+        },
+      }).fourQuestions.q1Fit.verdict,
+    ).toBe("blocked");
+
+    // R18-P2-3: 3D fault frame must NOT paint unrelated run B's Rank 1 OOM on physical slot 3 when primaryEpochRanks=[0]
+    const crossRunFrameReport = analyzeTroubleshootInput(
+      [
+        "2026-04-12 10:00:00 run_id=run-a ASCEND_RT_VISIBLE_DEVICES=2,3 [Rank 0] RuntimeError: NPU out of memory",
+        "2026-04-12 10:00:01 run_id=run-b ASCEND_RT_VISIBLE_DEVICES=2,3 [Rank 1] RuntimeError: NPU out of memory",
+      ].join("\n"),
+    );
+    expect(crossRunFrameReport.primaryEpochRanks).toEqual([0]);
+    const hwFrame = deriveHardwareFaultFrame(crossRunFrameReport, "a2-64g", 99);
+    expect(hwFrame.rankUnits.find((u) => u.rank === 2)?.state).toBe("root-cause");
+    expect(hwFrame.rankUnits.find((u) => u.rank === 3)?.state).not.toBe("root-cause");
+
+    // R18-P2-4 & R18-P2-5: Bracket-delimited [session_id=s1] parity + reserved pre-existing [REDACTED]-id1 collision guard
+    const bracketAskPayload = buildTroubleshootChatAnalysis(
+      [
+        "2026-04-12 10:00:00 [session_id=s1] [Rank 0] RuntimeError: NPU out of memory",
+        "2026-04-12 10:00:01 session_id=s1 [Rank 1] HCCL Error: EI0006 Notify wait execute timeout",
+      ].join("\n"),
+    );
+    expect(bracketAskPayload?.rawInput).toContain("[session_id=[REDACTED]-id1]");
+    const bracketAskEv = runDeterministicToolEvidence(bracketAskPayload!);
+    expect(bracketAskEv.keyMetrics.cascadeRankCount).toBe(1);
+
+    const reservedMarkerAsk = buildTroubleshootChatAnalysis(
+      [
+        "2026-04-12 10:00:00 session_id=[REDACTED]-id1 [Rank 0] RuntimeError: NPU out of memory",
+        "2026-04-12 10:00:01 session_id=fresh-secret-val [Rank 1] HCCL Error: EI0006 Notify wait execute timeout",
+      ].join("\n"),
+    );
+    expect(reservedMarkerAsk?.rawInput).toContain("[REDACTED]-id1");
+    expect(reservedMarkerAsk?.rawInput).toContain("[REDACTED]-id2");
+    expect(runDeterministicToolEvidence(reservedMarkerAsk!).keyMetrics.cascadeRankCount).toBe(0);
+  });
 });

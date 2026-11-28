@@ -4058,7 +4058,7 @@ export function sanitizeSpeculativeConfigRecord(
   opts?: { maxJsonChars?: number | undefined },
 ): Record<string, unknown> | undefined {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
-  const maxJsonChars = opts?.maxJsonChars ?? 768;
+  const maxJsonChars = opts?.maxJsonChars ?? 2048;
   const entries = Object.entries(raw as Record<string, unknown>);
   if (entries.length > 32) return undefined;
   if (entries.length === 0) return {};

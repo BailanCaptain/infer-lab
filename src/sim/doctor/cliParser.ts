@@ -1686,11 +1686,16 @@ function extractCheckpointLeafSegment(modelPath: string): string {
     .split(/[\\/]+/)
     .filter((s) => s.length > 0);
   if (segments.length === 0) return "";
+  let rawLeaf = segments[segments.length - 1]!;
   for (let i = segments.length - 1; i >= 0; i -= 1) {
     const seg = segments[i]!;
-    if (!SPEC_NEUTRAL_LEAF_SEG_RE.test(seg)) return seg;
+    if (!SPEC_NEUTRAL_LEAF_SEG_RE.test(seg)) {
+      rawLeaf = seg;
+      break;
+    }
   }
-  return segments[segments.length - 1]!;
+  // Hugging Face hub cache flattens `<org>/<repo>` into `models--<org>--<repo>`; strip the org prefix so owner words never spoof leaf model traits.
+  return rawLeaf.replace(/^(?:models|hub)--[^/\\]+?--/i, "");
 }
 
 export function validateSpeculativeConfigSemantics(

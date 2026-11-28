@@ -2149,5 +2149,87 @@ describe("GPT-6.2-Astra Cross-Workbench Audit Regressions (P1 & P2)", () => {
     });
     expect(mainStrHref).not.toBeNull();
     expect(mainPreParsedHref).toBe(mainStrHref);
+
+    // R16-P1-1: Rendered Calculator URL reopen preserves maxLen=8 and maxLen=63 into CLI (no silent 32768 fallback)
+    for (const shortLen of [8, 63, 64]) {
+      const qs = buildCalculatorQueryParams({
+        presetId: "qwen3-8b",
+        cardId: "a2-64g",
+        tpSize: 2,
+        maxModelLen: shortLen,
+      });
+      const renderedHtml = renderToStaticMarkup(
+        createElement(DeployCalculatorView, { mode: "full", searchParams: qs }),
+      );
+      expect(renderedHtml).toContain(`--max-model-len ${shortLen}`);
+    }
+
+    // R16-P1-2: Omitted num_speculative_tokens with specTokens merge matches CLI behavior in both directions
+    const flyOmittedBlocked = evaluateDeployPlan({
+      model: "qwen3-8b",
+      cardId: "a2-64g",
+      version: "main",
+      tpSize: 2,
+      useV2ModelRunner: true,
+      numSpecTokens: 2,
+      speculativeConfig: {
+        method: "eagle3",
+        model: "Qwen/Qwen3-8B-Eagle3",
+        rejection_sample_method: "fly",
+        fly_window_size: 2,
+      },
+    });
+    expect(flyOmittedBlocked.fourQuestions.q1Fit.verdict).toBe("blocked");
+    const ngramOmittedPass = evaluateDeployPlan({
+      model: "qwen3-8b",
+      cardId: "a2-64g",
+      version: "v0.30.0",
+      tpSize: 2,
+      useV2ModelRunner: false,
+      numSpecTokens: 2,
+      speculativeConfig: { method: "ngram" },
+    });
+    expect(ngramOmittedPass.fourQuestions.q1Fit.verdict).not.toBe("blocked");
+
+    // R16-P1-3: Plain DFlash model rejects xpress_topc on main
+    const plainDflashXpressCmd = `VLLM_USE_V2_MODEL_RUNNER=1 vllm serve Qwen/Qwen3-8B -tp 2 --speculative-config '{"method":"dflash","model":"z-lab/Qwen3-8B-DFlash-b16","num_speculative_tokens":3,"xpress_topc":4}'`;
+    expect(
+      runSingleConfigDoctor(plainDflashXpressCmd, { mode: "full", hardwareFamily: "A2", version: "main" })
+        .errors.length,
+    ).toBeGreaterThan(0);
+    expect(
+      buildHardwareDeployHrefFromCommand(plainDflashXpressCmd, { cardId: "a2-64g", version: "main" }),
+    ).toBeNull();
+
+    // R16-P1-4: Omitting num_speculative_tokens with empty synthetic rates or length=0 is rejected
+    for (const impossibleSyn of [
+      {
+        method: "eagle3",
+        model: "Qwen/Qwen3-8B-Eagle3",
+        rejection_sample_method: "synthetic",
+        synthetic_acceptance_rates: [],
+      },
+      {
+        method: "eagle3",
+        model: "Qwen/Qwen3-8B-Eagle3",
+        rejection_sample_method: "synthetic",
+        synthetic_acceptance_length: 0,
+      },
+    ]) {
+      const impossibleCmd = `vllm serve Qwen/Qwen3-8B -tp 2 --speculative-config '${JSON.stringify(impossibleSyn)}'`;
+      expect(
+        runSingleConfigDoctor(impossibleCmd, { mode: "full", hardwareFamily: "A2" }).errors.length,
+      ).toBeGreaterThan(0);
+      expect(buildHardwareDeployHrefFromCommand(impossibleCmd, { cardId: "a2-64g" })).toBeNull();
+    }
+
+    // R16-P2-1: Pydantic scalar boolean coercion num_speculative_tokens: true -> 1
+    const boolScalarCmd = `VLLM_USE_V2_MODEL_RUNNER=0 vllm serve Qwen/Qwen3-8B -tp 2 --speculative-config '{"method":"ngram","num_speculative_tokens":true}'`;
+    expect(
+      runSingleConfigDoctor(boolScalarCmd, { mode: "full", hardwareFamily: "A2", version: "v0.30.0" }).errors,
+    ).toHaveLength(0);
+    expect(
+      buildHardwareDeployHrefFromCommand(boolScalarCmd, { cardId: "a2-64g", version: "v0.30.0" }),
+    ).not.toBeNull();
   });
 });

@@ -826,5 +826,49 @@ describe("Panel B — Perfetto-lite Schematic Relative-Timeline Sandbox", () => 
       ].join("\n"),
     );
     expect(diffRunIdsSingleDecl.firstFaultVerdict.cascadeRanks).toEqual([]);
+
+    // R16-P1-6: Different engine_id or session_id isolates cross-engine/session cascade
+    for (const idField of ["engine_id", "session_id"] as const) {
+      const diffIdReport = analyzeTroubleshootInput(
+        [
+          `2026-04-12 10:00:00 ${idField}=e1 ASCEND_RT_VISIBLE_DEVICES=2,3 [Rank 0] RuntimeError: NPU out of memory`,
+          `2026-04-12 10:00:01 ${idField}=e2 ASCEND_RT_VISIBLE_DEVICES=2,3 [Rank 1] HCCL Error: EI0006 Notify wait execute timeout`,
+        ].join("\n"),
+      );
+      expect(diffIdReport.firstFaultVerdict.cascadeRanks).toEqual([]);
+    }
+
+    // R16-P1-7: Ordinary same-run logging does NOT split epoch, while two explicit startups separated by OOM DO split epoch
+    const ordinaryDiagInRun = analyzeTroubleshootInput(
+      [
+        "2026-04-12 10:00:00 pid=43210 run_id=req-99 ASCEND_RT_VISIBLE_DEVICES=2,3 [Rank 0] RuntimeError: NPU out of memory",
+        "2026-04-12 10:00:01 pid=43210 run_id=req-99 ASCEND_RT_VISIBLE_DEVICES=2,3 INFO writing diagnostics",
+        "2026-04-12 10:00:02 pid=43210 run_id=req-99 ASCEND_RT_VISIBLE_DEVICES=2,3 [Rank 1] HCCL Error: EI0006 Notify wait execute timeout",
+      ].join("\n"),
+    );
+    expect(ordinaryDiagInRun.firstFaultVerdict.cascadeCausalState).toBe("confirmed-after");
+    expect(ordinaryDiagInRun.firstFaultVerdict.cascadeRanks).toEqual([1]);
+
+    const twoStartupsSamePid = analyzeTroubleshootInput(
+      [
+        "2026-04-12 10:00:00 pid=100 INFO engine starting ASCEND_RT_VISIBLE_DEVICES=2,3",
+        "2026-04-12 10:00:01 pid=100 [Rank 0] RuntimeError: NPU out of memory",
+        "2026-04-12 10:00:02 pid=100 INFO engine starting ASCEND_RT_VISIBLE_DEVICES=2,3",
+        "2026-04-12 10:00:03 pid=100 [Rank 1] HCCL Error: EI0006 Notify wait execute timeout",
+      ].join("\n"),
+    );
+    expect(twoStartupsSamePid.firstFaultVerdict.cascadeRanks).toEqual([]);
+
+    // R16-P1-8: Run-scoped fault maps to its own run's physical devices, not another run's devices
+    const runScopedDevices = analyzeTroubleshootInput(
+      [
+        "2026-04-12 10:00:00 run_id=run-a INFO ASCEND_RT_VISIBLE_DEVICES=2,3",
+        "2026-04-12 10:01:00 run_id=run-b INFO ASCEND_RT_VISIBLE_DEVICES=6,7",
+        "2026-04-12 10:02:00 run_id=run-a [Rank 0] RuntimeError: NPU out of memory",
+      ].join("\n"),
+    );
+    expect(runScopedDevices.visibleDevices).toEqual([2, 3]);
+    expect(runScopedDevices.firstFaultVerdict.slotMappable).toBe(true);
+    expect(runScopedDevices.firstFaultVerdict.timelineEvents?.[0]?.visibleDevices).toEqual([2, 3]);
   });
 });

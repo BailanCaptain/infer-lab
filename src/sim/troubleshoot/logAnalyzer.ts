@@ -301,7 +301,10 @@ interface VisibleDevicesDeclaration {
   devices: number[] | null;
 }
 
-const LOG_RUN_ID_RE = /\b(?:run_id|runId)\s*[:=]\s*['"]?([A-Za-z0-9_.:-]+)['"]?/i;
+const LOG_RUN_ID_RE = /\b(?:run_id|runId|engine_id|session_id)\s*[:=]\s*['"]?([A-Za-z0-9_.:-]+)['"]?/i;
+
+const EXPLICIT_RESTART_BANNER_RE =
+  /\b(?:restart(?:ed|ing)?|reboot(?:ing)?|re-?exec|engine\s+starting|starting\s+(?:vllm|engine)|initializing\s+engine|api\s*server\s+starting|uvicorn\s+running|new\s+process|launching\s+worker|export\s+ASCEND_RT_VISIBLE_DEVICES)\b|重启/i;
 
 function extractLogRunId(rawLine: string): string | null {
   const m = LOG_RUN_ID_RE.exec(rawLine);
@@ -931,13 +934,15 @@ function annotateLineVisibleDevices(lines: ParsedLogLine[]): void {
     });
     const largeTimeJump =
       haveComparableDeclTimestamps(prev, cur) && Math.abs(cur.timestampMs! - prev.timestampMs!) > 60_000;
-    // Inline ASCEND_RT_VISIBLE_DEVICES repeated on fault/cascade lines within 60s of the same run is logger context;
-    // any standalone startup/env declaration after a prior fault (including prev itself when prev is a fault line) starts a new epoch.
+    const faultPrior = prev.isSignalLine || faultStrictlyBetween;
+    const curIsRestartBanner =
+      !cur.isSignalLine && EXPLICIT_RESTART_BANNER_RE.test(lines[cur.lineIdx]!.rawLine);
+    // Inline ASCEND_RT_VISIBLE_DEVICES or ordinary same-run logging within 60s keeps the current epoch,
+    // while explicit restart/startup banners after a fault or differing-run declarations split into a new epoch.
     const restartSplit =
       differentExplicitRun ||
       largeTimeJump ||
-      (!cur.isSignalLine && prev.isSignalLine) ||
-      (!sameExplicitRun && !cur.isSignalLine && faultStrictlyBetween);
+      (faultPrior && !cur.isSignalLine && (curIsRestartBanner || !sameExplicitRun));
     if (!sameDevs || !sameHost || restartSplit) {
       nextEpochId += 1;
     }
@@ -966,8 +971,13 @@ function annotateLineVisibleDevices(lines: ParsedLogLine[]): void {
       target.visibleDevicesAmbiguous = true;
       continue;
     }
-    const compatible =
+    const hostCompatible =
       hostKey !== "" ? decls.filter((d) => d.hostKey === hostKey || d.hostKey === "") : decls;
+    const targetRunId = target.runId ?? null;
+    const compatible =
+      targetRunId !== null
+        ? hostCompatible.filter((d) => d.runId === null || d.runId === targetRunId)
+        : hostCompatible;
     if (compatible.length === 0) {
       target.visibleDevices = null;
       target.visibleDevicesEpoch = null;
@@ -975,13 +985,13 @@ function annotateLineVisibleDevices(lines: ParsedLogLine[]): void {
       continue;
     }
 
-    const tsEligible = compatible.filter(
+    const rawTsEligible = compatible.filter(
       (d) => haveComparableDeclTimestamps(d, target) && d.timestampMs! <= target.timestampMs!,
     );
-    const preceding =
-      tsEligible.length > 0
+    const rawPreceding =
+      rawTsEligible.length > 0
         ? [
-            ...tsEligible,
+            ...rawTsEligible,
             ...compatible.filter((d) => !haveComparableDeclTimestamps(d, target) && d.lineIdx <= i),
           ]
         : compatible.filter(
@@ -989,6 +999,8 @@ function annotateLineVisibleDevices(lines: ParsedLogLine[]): void {
               d.lineIdx <= i &&
               !(haveComparableDeclTimestamps(d, target) && d.timestampMs! > target.timestampMs!),
           );
+    const exactRunPreceding = targetRunId !== null ? rawPreceding.filter((d) => d.runId === targetRunId) : [];
+    const preceding = exactRunPreceding.length > 0 ? exactRunPreceding : rawPreceding;
     if (preceding.length > 0) {
       let latest = preceding[preceding.length - 1]!;
       const comparableInPreceding = preceding.filter((d) => haveComparableDeclTimestamps(d, target));

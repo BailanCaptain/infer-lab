@@ -536,5 +536,23 @@ describe("server/tool-evidence", () => {
       const badAskEv = runDeterministicToolEvidence(badAskPayload!);
       expect(badAskEv.keyMetrics.q1Verdict).toBe("blocked");
     }
+
+    // R16-P1-5: Own __proto__ key in speculativeConfig is preserved through Ask schema/sanitizer and stays blocked
+    const protoSpec = JSON.parse('{"method":"ngram","num_speculative_tokens":2,"__proto__":1}') as Record<
+      string,
+      unknown
+    >;
+    const protoPayload = buildDeployChatAnalysis({
+      model: "qwen3-8b",
+      cardId: "a2-64g",
+      tpSize: 2,
+      speculativeConfig: protoSpec,
+    });
+    expect(protoPayload?.speculativeConfig).toBeDefined();
+    expect(Object.hasOwn(protoPayload!.speculativeConfig!, "__proto__")).toBe(true);
+    const protoEv = runDeterministicToolEvidence(protoPayload!);
+    expect(protoEv.keyMetrics.q1Verdict).toBe("blocked");
+    expect(Number(protoEv.keyMetrics.blockerCount)).toBeGreaterThanOrEqual(1);
+    expect(verifyToolEvidence(protoEv).ok).toBe(true);
   });
 });

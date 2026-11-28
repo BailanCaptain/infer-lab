@@ -3095,7 +3095,7 @@ function buildCalcStateFromQuery(
       : {}),
     ...(query.speculativeConfig ? { speculativeConfig: query.speculativeConfig } : {}),
     gpuMemoryUtilization: query.gpuMemoryUtilization ?? DEFAULT_GPU_MEMORY_UTILIZATION,
-    maxModelLen: normalizeCalcInt(query.maxModelLen ?? DEFAULT_MAX_MODEL_LEN, 64, DEFAULT_MAX_MODEL_LEN),
+    maxModelLen: normalizeCalcInt(query.maxModelLen ?? DEFAULT_MAX_MODEL_LEN, 1, DEFAULT_MAX_MODEL_LEN),
     ...(query.autoMaxModelLen ? { autoMaxModelLen: query.autoMaxModelLen } : {}),
     ...(query.allowLongMaxModelLen ? { allowLongMaxModelLen: true } : {}),
     ...(query.hcclBuffsizeMiB !== undefined ? { hcclBuffsizeMiB: query.hcclBuffsizeMiB } : {}),

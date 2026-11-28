@@ -65,6 +65,50 @@ const ALLOWED_PRESET_IDS = new Set<string>([
   ...WAVE4_DEMO_PRESETS.map((p) => p.id),
 ]);
 
+function defineOwnEvidenceField(target: Record<string, unknown>, key: string, value: unknown): void {
+  if (Object.hasOwn(target, key)) {
+    target[key] = value;
+  } else {
+    Object.defineProperty(target, key, {
+      value,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
+  }
+}
+
+function isPlainRecordObject(val: unknown): val is Record<string, unknown> {
+  return val !== null && typeof val === "object" && !Array.isArray(val);
+}
+
+const ownPreservingSpecConfigSchema = z
+  .custom<Record<string, unknown>>(
+    (val) =>
+      isPlainRecordObject(val) &&
+      Object.entries(val).every(([k]) => typeof k === "string" && k.length >= 1 && k.length <= 64),
+    { message: "speculativeConfig 须为键名长度 1..64 的普通键值对象" },
+  )
+  .transform((val) => {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(val)) {
+      if (v !== undefined) defineOwnEvidenceField(out, k, v);
+    }
+    return out;
+  });
+
+const ownPreservingRecordSchema = z
+  .custom<Record<string, unknown>>((val) => isPlainRecordObject(val), {
+    message: "须为键值对象",
+  })
+  .transform((val) => {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(val)) {
+      if (v !== undefined) defineOwnEvidenceField(out, k, v);
+    }
+    return out;
+  });
+
 const deployModelInputSchema = z.union([
   z.string().trim().min(1).max(120),
   z.record(z.string().min(1).max(80), z.unknown()),
@@ -95,9 +139,9 @@ export const deployAnalysisInputSchema = z
     useV2ModelRunner: z.boolean().optional(),
     userSpecifiedUseV2ModelRunner: z.boolean().optional(),
     numSpecTokens: z.number().int().min(0).max(64).optional(),
-    speculativeConfig: z.record(z.string().min(1).max(64), z.unknown()).optional(),
+    speculativeConfig: ownPreservingSpecConfigSchema.optional(),
     gpuMemoryUtilization: z.number().finite().min(0.1).max(0.99).optional(),
-    maxModelLen: z.number().int().min(64).max(1_048_576).optional(),
+    maxModelLen: z.number().int().min(1).max(1_048_576).optional(),
     autoMaxModelLen: z.enum(["auto", "-1"]).optional(),
     allowLongMaxModelLen: z.boolean().optional(),
     hcclBuffsizeMiB: z.number().int().min(1).max(65_536).optional(),
@@ -173,7 +217,7 @@ export const toolEvidenceV1Schema = z
   .object({
     kind: z.enum(["deploy", "doctor", "troubleshoot"]),
     toolVersion: z.string().min(1).max(64),
-    sanitizedInput: z.record(z.string(), z.unknown()),
+    sanitizedInput: ownPreservingRecordSchema,
     inputSha256: z.string().regex(SHA256_RE),
     summary: z.string().min(1).max(TOOL_EVIDENCE_LIMITS.maxSummaryChars),
     keyMetrics: z.record(z.string(), toolEvidenceMetricValueSchema),
@@ -191,7 +235,7 @@ function normalizeCanonical(value: unknown): unknown {
   const out: Record<string, unknown> = {};
   for (const key of Object.keys(value as Record<string, unknown>).sort()) {
     const entry = (value as Record<string, unknown>)[key];
-    if (entry !== undefined) out[key] = normalizeCanonical(entry);
+    if (entry !== undefined) defineOwnEvidenceField(out, key, normalizeCanonical(entry));
   }
   return out;
 }
@@ -360,7 +404,12 @@ function sanitizeTextPayload(
   return redactSensitiveText(clean.text);
 }
 
-function sanitizeConfigObject(input: unknown, depth = 0, counters = { keys: 0, nodes: 0 }): unknown {
+function sanitizeConfigObject(
+  input: unknown,
+  depth = 0,
+  counters = { keys: 0, nodes: 0 },
+  preserveForbiddenKeys = false,
+): unknown {
   counters.nodes += 1;
   if (counters.nodes > TOOL_EVIDENCE_LIMITS.maxConfigTotalNodes) {
     throw new Error(`模型 config.json 节点总数超出上限（${TOOL_EVIDENCE_LIMITS.maxConfigTotalNodes}）`);
@@ -386,21 +435,21 @@ function sanitizeConfigObject(input: unknown, depth = 0, counters = { keys: 0, n
     if (input.length > TOOL_EVIDENCE_LIMITS.maxConfigArrayItems) {
       throw new Error(`模型 config.json 数组长度超出上限（${TOOL_EVIDENCE_LIMITS.maxConfigArrayItems}）`);
     }
-    return input.map((item) => sanitizeConfigObject(item, depth + 1, counters));
+    return input.map((item) => sanitizeConfigObject(item, depth + 1, counters, preserveForbiddenKeys));
   }
   if (typeof input === "object") {
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(input as Record<string, unknown>)) {
-      if (FORBIDDEN_KEYS.has(k) || k.length > 80) continue;
+      if ((!preserveForbiddenKeys && FORBIDDEN_KEYS.has(k)) || k.length > 80) continue;
       counters.keys += 1;
       if (counters.keys > TOOL_EVIDENCE_LIMITS.maxConfigKeys) {
         throw new Error(`模型 config.json 字段数量超出上限（${TOOL_EVIDENCE_LIMITS.maxConfigKeys}）`);
       }
       if (v === undefined) continue;
       if (isCredentialKey(k)) {
-        out[k] = "[REDACTED]";
+        defineOwnEvidenceField(out, k, "[REDACTED]");
       } else {
-        out[k] = sanitizeConfigObject(v, depth + 1, counters);
+        defineOwnEvidenceField(out, k, sanitizeConfigObject(v, depth + 1, counters, preserveForbiddenKeys));
       }
     }
     return out;
@@ -467,7 +516,10 @@ function runDeployEvidenceCore(input: z.infer<typeof deployAnalysisInputSchema>)
   const { kind: _kind, model: _model, cardId, speculativeConfig: rawSpecCfg, ...rest } = input;
   let sanitizedSpecCfg: Record<string, unknown> | undefined;
   if (rawSpecCfg !== undefined) {
-    const cleanRawSpec = sanitizeConfigObject(rawSpecCfg) as Record<string, unknown>;
+    const cleanRawSpec = sanitizeConfigObject(rawSpecCfg, 0, { keys: 0, nodes: 0 }, true) as Record<
+      string,
+      unknown
+    >;
     if (Buffer.byteLength(JSON.stringify(cleanRawSpec), "utf8") > 2_048) {
       throw new Error("speculativeConfig 超过体积上限（2048 字节）");
     }

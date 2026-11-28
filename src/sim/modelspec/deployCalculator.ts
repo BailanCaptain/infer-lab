@@ -6,7 +6,7 @@
 import {
   checkMrv2SpeculativeSupport,
   inferEffectiveSpeculativeMethod,
-  parseSpeculativeIntValue,
+  parseSpeculativePydanticInt,
   resolveEffectiveSpeculativeTokens,
   validateSpeculativeConfigSemantics,
 } from "../doctor/cliParser";
@@ -4106,7 +4106,7 @@ export function sanitizeSpeculativeConfigRecord(raw: unknown): Record<string, un
     const k = rawKey.replace(/-/g, "_");
     if (v === undefined) continue;
     if (SPECULATIVE_INT_FIELDS.has(k) && v !== null) {
-      const parsedInt = parseSpeculativeIntValue(v);
+      const parsedInt = parseSpeculativePydanticInt(v);
       if (parsedInt !== undefined) {
         defineOwnField(out, k, parsedInt);
         continue;
@@ -4233,7 +4233,7 @@ function buildServeCliCommand(params: {
       const scEffMethod = inferEffectiveSpeculativeMethod(cleanSc);
       const hasExplicitSt = Object.hasOwn(cleanSc, "num_speculative_tokens");
       const existingValidSt = hasExplicitSt
-        ? parseSpeculativeIntValue(cleanSc.num_speculative_tokens)
+        ? parseSpeculativePydanticInt(cleanSc.num_speculative_tokens)
         : undefined;
       const shouldMergeSt =
         numSpecTokens !== undefined &&
@@ -4663,13 +4663,13 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
     }
     const hasExplicitSt = Object.hasOwn(rawCleanSpeculativeConfig, "num_speculative_tokens");
     if (hasExplicitSt) {
-      const existingSt = parseSpeculativeIntValue(rawCleanSpeculativeConfig.num_speculative_tokens);
+      const existingSt = parseSpeculativePydanticInt(rawCleanSpeculativeConfig.num_speculative_tokens);
       if (existingSt !== undefined && existingSt >= 1 && existingSt !== explicitInputSpecTokens) {
         return { ...rawCleanSpeculativeConfig, num_speculative_tokens: explicitInputSpecTokens };
       }
       return rawCleanSpeculativeConfig;
     }
-    if (speculativeMethod === "suffix" && rawSpecTokensFromCfg !== explicitInputSpecTokens) {
+    if (speculativeMethod !== "suffix" || rawSpecTokensFromCfg !== explicitInputSpecTokens) {
       return { ...rawCleanSpeculativeConfig, num_speculative_tokens: explicitInputSpecTokens };
     }
     return rawCleanSpeculativeConfig;

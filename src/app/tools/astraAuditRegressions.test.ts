@@ -33,6 +33,7 @@ import {
   buildCalculatorQueryParams,
   buildDeployChatAnalysis,
   buildDoctorShareLink,
+  buildTroubleshootChatAnalysis,
   parseCalculatorQueryParams,
   parseCustomModelParam,
   parseDoctorQueryParams,
@@ -2231,5 +2232,166 @@ describe("GPT-6.2-Astra Cross-Workbench Audit Regressions (P1 & P2)", () => {
     expect(
       buildHardwareDeployHrefFromCommand(boolScalarCmd, { cardId: "a2-64g", version: "v0.30.0" }),
     ).not.toBeNull();
+  });
+
+  it("Round-17 regressions: 42-row eagle3 hint preservation, XPress leaf checkpoint vs vocab bound, and session_id Ask handoff isolation", async () => {
+    // R17-P1-1: 42-row schedule + model (<=512B raw -> >512B after merging specTokens) keeps eagle3 without falling back to ngram
+    const sched42 = Array.from({ length: 42 }, (_, idx) => [idx + 1, idx + 1, 2]);
+    const spec42Cfg = {
+      method: "eagle3",
+      model: "Qwen/Qwen3-8B-Eagle3",
+      num_speculative_tokens_per_batch_size: sched42,
+    };
+    expect(JSON.stringify(spec42Cfg).length).toBeLessThanOrEqual(512);
+    const plan42 = evaluateDeployPlan({
+      model: "qwen3-8b",
+      cardId: "a2-64g",
+      version: "v0.30.0",
+      tpSize: 2,
+      useV2ModelRunner: false,
+      numSpecTokens: 2,
+      speculativeConfig: spec42Cfg,
+    });
+    expect(JSON.stringify(plan42.inputSummary.speculativeConfig).length).toBeGreaterThan(512);
+    expect(plan42.fourQuestions.q1Fit.verdict).not.toBe("blocked");
+    const cli42 = buildCurrentPlanCliHint(plan42);
+    expect(cli42).toContain('"method":"eagle3"');
+    expect(cli42).toContain('"num_speculative_tokens":2');
+    expect(cli42).not.toContain('"method":"ngram"');
+    expect(
+      runSingleConfigDoctor(cli42, { mode: "full", hardwareFamily: "A2", version: "v0.30.0" }).errors,
+    ).toEqual([]);
+    const qs42 = buildCalculatorQueryParams({
+      presetId: "qwen3-8b",
+      cardId: "a2-64g",
+      tpSize: 2,
+      numSpecTokens: 2,
+      speculativeConfig: spec42Cfg,
+    });
+    expect(parseCalculatorQueryParams(qs42).speculativeConfig?.method).toBe("eagle3");
+
+    // R17-P1-2: Parent directory xpress-eval must not unlock xpress_topc on DFlash leaf, while opaque /models/drafter under dflash allows it
+    const parentSpoofCmd = `VLLM_USE_V2_MODEL_RUNNER=1 vllm serve Qwen/Qwen3-8B -tp 2 --speculative-config '{"method":"dflash","model":"/models/xpress-eval/Qwen3-8B-DFlash-b16","xpress_topc":4,"num_speculative_tokens":1}'`;
+    expect(
+      runSingleConfigDoctor(parentSpoofCmd, { mode: "full", hardwareFamily: "A2", version: "main" }).errors
+        .length,
+    ).toBeGreaterThan(0);
+    expect(
+      buildHardwareDeployHrefFromCommand(parentSpoofCmd, { cardId: "a2-64g", version: "main" }),
+    ).toBeNull();
+    expect(
+      evaluateDeployPlan({
+        model: "qwen3-8b",
+        cardId: "a2-64g",
+        version: "main",
+        tpSize: 2,
+        useV2ModelRunner: true,
+        speculativeConfig: {
+          method: "dflash",
+          model: "/models/xpress-eval/Qwen3-8B-DFlash-b16",
+          xpress_topc: 4,
+          num_speculative_tokens: 1,
+        },
+      }).fourQuestions.q1Fit.verdict,
+    ).toBe("blocked");
+
+    const opaqueDrafterCmd = `VLLM_USE_V2_MODEL_RUNNER=1 vllm serve Qwen/Qwen3-8B -tp 2 --speculative-config '{"method":"dflash","model":"/models/drafter","xpress_topc":4,"num_speculative_tokens":1}'`;
+    expect(
+      runSingleConfigDoctor(opaqueDrafterCmd, { mode: "full", hardwareFamily: "A2", version: "main" }).errors,
+    ).toHaveLength(0);
+    expect(
+      buildHardwareDeployHrefFromCommand(opaqueDrafterCmd, { cardId: "a2-64g", version: "main" }),
+    ).not.toBeNull();
+    expect(
+      evaluateDeployPlan({
+        model: "qwen3-8b",
+        cardId: "a2-64g",
+        version: "main",
+        tpSize: 2,
+        useV2ModelRunner: true,
+        speculativeConfig: {
+          method: "dflash",
+          model: "/models/drafter",
+          xpress_topc: 4,
+          num_speculative_tokens: 1,
+        },
+      }).fourQuestions.q1Fit.verdict,
+    ).not.toBe("blocked");
+
+    // R17-P2-3: xpress_topc must not exceed vocab_size / draft_vocab_size (both custom config & known preset CLI)
+    const custom32kModel = {
+      model_type: "qwen3",
+      hidden_size: 4096,
+      num_hidden_layers: 36,
+      num_attention_heads: 32,
+      num_key_value_heads: 8,
+      intermediate_size: 12288,
+      vocab_size: 32000,
+    };
+    expect(
+      evaluateDeployPlan({
+        model: custom32kModel,
+        cardId: "a2-64g",
+        version: "main",
+        tpSize: 2,
+        useV2ModelRunner: true,
+        speculativeConfig: {
+          method: "dflash",
+          model: "/models/drafter",
+          xpress_topc: 32000,
+          num_speculative_tokens: 1,
+        },
+      }).fourQuestions.q1Fit.verdict,
+    ).not.toBe("blocked");
+    expect(
+      evaluateDeployPlan({
+        model: custom32kModel,
+        cardId: "a2-64g",
+        version: "main",
+        tpSize: 2,
+        useV2ModelRunner: true,
+        speculativeConfig: {
+          method: "dflash",
+          model: "/models/drafter",
+          xpress_topc: 32001,
+          num_speculative_tokens: 1,
+        },
+      }).fourQuestions.q1Fit.verdict,
+    ).toBe("blocked");
+
+    const topcOverQwen3Cmd = `VLLM_USE_V2_MODEL_RUNNER=1 vllm serve Qwen/Qwen3-8B -tp 2 --speculative-config '{"method":"dflash","model":"/models/drafter","xpress_topc":151937,"num_speculative_tokens":1}'`;
+    expect(
+      runSingleConfigDoctor(topcOverQwen3Cmd, { mode: "full", hardwareFamily: "A2", version: "main" }).errors
+        .length,
+    ).toBeGreaterThan(0);
+
+    // R17-P1-6: Troubleshoot -> Ask redacts session_id without collapsing distinct sessions s1 vs s2
+    const diffSessPayload = buildTroubleshootChatAnalysis(
+      [
+        "2026-04-12 10:00:00 session_id=s1-alpha-secret [Rank 0] RuntimeError: NPU out of memory",
+        "2026-04-12 10:00:01 session_id=s2-beta-secret [Rank 1] HCCL Error: EI0006 Notify wait execute timeout",
+      ].join("\n"),
+    );
+    expect(diffSessPayload).toBeDefined();
+    expect(diffSessPayload!.rawInput).not.toContain("s1-alpha-secret");
+    expect(diffSessPayload!.rawInput).not.toContain("s2-beta-secret");
+    expect(diffSessPayload!.rawInput).toContain("[REDACTED]-id1");
+    expect(diffSessPayload!.rawInput).toContain("[REDACTED]-id2");
+    const { runDeterministicToolEvidence, verifyToolEvidence } = await import(
+      "../../../server/tool-evidence"
+    );
+    const diffSessEv = runDeterministicToolEvidence(diffSessPayload!);
+    expect(diffSessEv.keyMetrics.cascadeRankCount).toBe(0);
+    expect(verifyToolEvidence(diffSessEv).ok).toBe(true);
+
+    const sameSessPayload = buildTroubleshootChatAnalysis(
+      [
+        "2026-04-12 10:00:00 session_id=s1-alpha-secret [Rank 0] RuntimeError: NPU out of memory",
+        "2026-04-12 10:00:01 session_id=s1-alpha-secret [Rank 1] HCCL Error: EI0006 Notify wait execute timeout",
+      ].join("\n"),
+    );
+    const sameSessEv = runDeterministicToolEvidence(sameSessPayload!);
+    expect(sameSessEv.keyMetrics.cascadeRankCount).toBe(1);
+    expect(verifyToolEvidence(sameSessEv).ok).toBe(true);
   });
 });

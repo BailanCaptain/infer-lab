@@ -291,7 +291,7 @@ export function verifyToolEvidence(
 }
 
 const MULTI_VALUE_SECRET_FLAG_RE =
-  /(?<![A-Za-z0-9_-])(--(?:bearer|[A-Za-z0-9_-]*(?:password|passwd|secret|credential|cookie|api[-_]?key|access[-_]?key|private[-_]?key|secret[-_]?key|auth[-_]?key|client[-_]?key|token)[A-Za-z0-9_-]*))((?:[ \t]*=[ \t]*(?:"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|[^\s"'\\;|&<>(){}]+))|(?:(?:(?:[ \t]+(?:\\\r?\n[ \t]*)*|\\\r?\n[ \t]*)(?:"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|(?![-\\;|&<>(){}])[^\s"'\\;|&<>(){}]+))+))/gi;
+  /(?<![A-Za-z0-9_-])(--(?:bearer|[A-Za-z0-9_-]*(?:password|passwd|secret|credential|cookie|session[-_]?id|api[-_]?key|access[-_]?key|private[-_]?key|secret[-_]?key|auth[-_]?key|client[-_]?key|token)[A-Za-z0-9_-]*))((?:[ \t]*=[ \t]*(?:"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|[^\s"'\\;|&<>(){}]+))|(?:(?:(?:[ \t]+(?:\\\r?\n[ \t]*)*|\\\r?\n[ \t]*)(?:"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|(?![-\\;|&<>(){}])[^\s"'\\;|&<>(){}]+))+))/gi;
 const SECRET_FLAG_SEP_TOKEN_RE =
   /((?:[ \t]+(?:\\\r?\n[ \t]*)*|\\\r?\n[ \t]*))("(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|(?![-\\;|&<>(){}])[^\s"'\\;|&<>(){}]+)/g;
 
@@ -337,15 +337,50 @@ function isYamlSecretKey(key: string): boolean {
 }
 
 export function redactSensitiveText(raw: string): string {
+  const isSessionIdKey = (rawKey: string): boolean => /session[-_]?id/i.test(rawKey);
+  const sessionIdAliases = new Map<string, string>();
+  const getSessionAlias = (rawVal: string): string => {
+    const trimmedOuter = rawVal.trim();
+    const unquoted =
+      (trimmedOuter.startsWith('"') && trimmedOuter.endsWith('"')) ||
+      (trimmedOuter.startsWith("'") && trimmedOuter.endsWith("'"))
+        ? trimmedOuter.slice(1, -1).trim()
+        : trimmedOuter;
+    if (!unquoted || /^\[REDACTED\](?:-id\d+)?$/i.test(unquoted)) {
+      return /^\[REDACTED\]-id\d+$/i.test(unquoted) ? unquoted : "[REDACTED]";
+    }
+    const existing = sessionIdAliases.get(unquoted);
+    if (existing) return existing;
+    const alias = `[REDACTED]-id${sessionIdAliases.size + 1}`;
+    sessionIdAliases.set(unquoted, alias);
+    return alias;
+  };
+  const isAlreadyRedactedValue = (val: string): boolean => /^["']?\[REDACTED\](?:-id\d+)?["']?$/.test(val);
+
   const afterFlags = raw
     .replace(PEM_PRIVATE_KEY_RE, "[REDACTED]")
     .replace(MULTI_VALUE_SECRET_FLAG_RE, (full, flag: string, tail: string) => {
       if (!isCredentialKey(flag)) return full;
-      if (/^[ \t]*=/.test(tail)) return `${flag}=[REDACTED]`;
+      const isSess = isSessionIdKey(flag);
+      const eqMatch = /^[ \t]*=[ \t]*(.+)$/.exec(tail);
+      if (eqMatch) {
+        const rawEq = eqMatch[1]!;
+        if (isAlreadyRedactedValue(rawEq)) return full;
+        if (!isSess) return `${flag}=[REDACTED]`;
+        const alias = getSessionAlias(rawEq);
+        const quotedAlias =
+          rawEq.startsWith('"') && rawEq.endsWith('"')
+            ? `"${alias}"`
+            : rawEq.startsWith("'") && rawEq.endsWith("'")
+              ? `'${alias}'`
+              : alias;
+        return `${flag}=${quotedAlias}`;
+      }
       let matched = 0;
-      const replaced = tail.replace(SECRET_FLAG_SEP_TOKEN_RE, (_m, sep: string) => {
+      const replaced = tail.replace(SECRET_FLAG_SEP_TOKEN_RE, (_m, sep: string, tokVal: string) => {
+        if (isAlreadyRedactedValue(tokVal)) return `${sep}${tokVal}`;
         matched += 1;
-        return `${sep}[REDACTED]`;
+        return `${sep}${isSess ? getSessionAlias(tokVal) : "[REDACTED]"}`;
       });
       if (matched === 0) return full;
       return `${flag}${replaced}`;
@@ -358,29 +393,28 @@ export function redactSensitiveText(raw: string): string {
     )
     .replace(URI_USERINFO_RE, "$1[REDACTED]@");
 
-  return redactYamlCredentials(afterAuth, isYamlSecretKey, "[REDACTED]")
+  return redactYamlCredentials(afterAuth, isYamlSecretKey, (key, rawVal) =>
+    isSessionIdKey(key) ? getSessionAlias(rawVal) : "[REDACTED]",
+  )
     .text.replace(QUOTED_KV_SECRET_RE, (full, quote: string, key: string, sep: string, val: string) => {
       if (!isCredentialKey(key)) return full;
-      if (val === '"[REDACTED]"' || val === "'[REDACTED]'") return full;
-      const masked = val.startsWith('"')
-        ? '"[REDACTED]"'
-        : val.startsWith("'")
-          ? "'[REDACTED]'"
-          : "[REDACTED]";
+      if (isAlreadyRedactedValue(val)) return full;
+      const mask = isSessionIdKey(key) ? getSessionAlias(val) : "[REDACTED]";
+      const masked = val.startsWith('"') ? `"${mask}"` : val.startsWith("'") ? `'${mask}'` : mask;
       return `${quote}${key}${quote}${sep}${masked}`;
     })
-    .replace(UNQUOTED_EQ_SECRET_RE, (full, key: string) => {
+    .replace(UNQUOTED_EQ_SECRET_RE, (full, key: string, sep: string, val: string) => {
       if (!isCredentialKey(key)) return full;
-      return `${key}=[REDACTED]`;
+      if (isAlreadyRedactedValue(val)) return full;
+      const mask = isSessionIdKey(key) ? getSessionAlias(val) : "[REDACTED]";
+      const masked = val.startsWith('"') ? `"${mask}"` : val.startsWith("'") ? `'${mask}'` : mask;
+      return `${key}${sep}${masked}`;
     })
     .replace(UNQUOTED_COLON_SECRET_RE, (full, key: string, sep: string, val: string) => {
       if (!isCredentialKey(key)) return full;
-      if (val === '"[REDACTED]"' || val === "'[REDACTED]'") return full;
-      const masked = val.startsWith('"')
-        ? '"[REDACTED]"'
-        : val.startsWith("'")
-          ? "'[REDACTED]'"
-          : "[REDACTED]";
+      if (isAlreadyRedactedValue(val)) return full;
+      const mask = isSessionIdKey(key) ? getSessionAlias(val) : "[REDACTED]";
+      const masked = val.startsWith('"') ? `"${mask}"` : val.startsWith("'") ? `'${mask}'` : mask;
       return `${key}${sep}${masked}`;
     })
     .replace(/\b(sk-[A-Za-z0-9_-]{10,}|hf_[A-Za-z0-9]{10,}|AKIA[0-9A-Z]{16})\b/g, "[REDACTED]")

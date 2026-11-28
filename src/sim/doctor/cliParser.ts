@@ -76,6 +76,7 @@ export interface InferredModelHints {
   hasWeightBlockSize?: boolean | undefined;
   activationScheme?: ActivationScheme | undefined;
   enableC8Quant?: boolean | undefined;
+  vocabSize?: number | undefined;
 }
 
 export interface ParsedVllmServeCommand {
@@ -1675,9 +1676,30 @@ export function inferEffectiveSpeculativeMethod(specConfig: Readonly<Record<stri
   return "draft_model";
 }
 
+const SPEC_NEUTRAL_LEAF_SEG_RE =
+  /^(?:snapshots|[0-9a-f]{7,64}|main|master|latest|v\d+(?:\.\d+)*|checkpoint(?:[-_]\d+)?|step[-_]\d+|epoch[-_]\d+|weights|safetensors|pytorch|hf|model|models)$/i;
+
+function extractCheckpointLeafSegment(modelPath: string): string {
+  const segments = modelPath
+    .trim()
+    .toLowerCase()
+    .split(/[\\/]+/)
+    .filter((s) => s.length > 0);
+  if (segments.length === 0) return "";
+  for (let i = segments.length - 1; i >= 0; i -= 1) {
+    const seg = segments[i]!;
+    if (!SPEC_NEUTRAL_LEAF_SEG_RE.test(seg)) return seg;
+  }
+  return segments[segments.length - 1]!;
+}
+
 export function validateSpeculativeConfigSemantics(
   rawSpecConfig: Readonly<Record<string, unknown>>,
-  opts?: { targetTpSize?: number | undefined; version?: RuleVersion | undefined },
+  opts?: {
+    targetTpSize?: number | undefined;
+    version?: RuleVersion | undefined;
+    draftVocabSize?: number | undefined;
+  },
 ): string | null {
   const specConfig = normalizeSpeculativeConfigCliKeys(rawSpecConfig);
   const isMain = (opts?.version ?? "v0.30.0") !== "v0.30.0";
@@ -1982,7 +2004,8 @@ export function validateSpeculativeConfigSemantics(
     }
   }
   const rawSpecMethodStr = typeof specConfig.method === "string" ? specConfig.method : undefined;
-  const rawModelStr = typeof specConfig.model === "string" ? specConfig.model.toLowerCase() : "";
+  const draftLeafStr =
+    typeof specConfig.model === "string" ? extractCheckpointLeafSegment(specConfig.model) : "";
   if (
     specConfig.index_share_for_mtp_iteration !== undefined &&
     specConfig.index_share_for_mtp_iteration !== null &&
@@ -1996,11 +2019,23 @@ export function validateSpeculativeConfigSemantics(
       return `ValueError: speculator_options is not supported with speculative method '${methodLabel}'（vllm/config/speculative.py#L1388-L1396）。`;
     }
     if (specConfig.xpress_topc !== undefined && specConfig.xpress_topc !== null) {
+      const isExplicitPlainDflashLeaf = draftLeafStr.includes("dflash") && !draftLeafStr.includes("xpress");
       const supportsXpress =
-        rawModelStr.includes("xpress") &&
-        (effMethod === "dflash" || specConfig.method === undefined || specConfig.method === null);
+        (effMethod === "dflash" && !isExplicitPlainDflashLeaf) ||
+        ((effMethod === "dflash" || specConfig.method === undefined || specConfig.method === null) &&
+          draftLeafStr.includes("xpress"));
       if (!supportsXpress) {
         return `ValueError: xpress_topc is not supported with speculative method '${methodLabel}'（vllm/config/speculative.py#L1388-L1396）。`;
+      }
+      const topc = parseSpeculativePydanticInt(specConfig.xpress_topc);
+      if (
+        topc !== undefined &&
+        opts?.draftVocabSize !== undefined &&
+        Number.isFinite(opts.draftVocabSize) &&
+        opts.draftVocabSize > 0 &&
+        topc > opts.draftVocabSize
+      ) {
+        return `ValueError: --speculative-config.xpress_topc=${topc} 超出 draft_vocab_size=${opts.draftVocabSize}（vllm/v1/worker/gpu/spec_decode/xpress/config.py#L22-L28）。`;
       }
     }
     if (
@@ -2013,7 +2048,7 @@ export function validateSpeculativeConfigSemantics(
         effMethod === "dspark" ||
         (effMethod === "mtp" && rawSpecMethodStr !== "gemma4_mtp") ||
         ((specConfig.method === undefined || specConfig.method === null) &&
-          (rawModelStr.includes("eagle") || rawModelStr.includes("dspark")));
+          (draftLeafStr.includes("eagle") || draftLeafStr.includes("dspark")));
       if (!supportsDraftLmHeadQuant) {
         return `ValueError: draft_lm_head_quantization is not supported with speculative method '${methodLabel}'（vllm/config/speculative.py#L1388-L1396）。`;
       }
@@ -2185,6 +2220,7 @@ function applyModelHintsFromSegment(seg: string, hints: InferredModelHints): boo
     hints.headDim = 128;
     hints.defaultModelDtype = "bfloat16";
     hints.defaultMaxModelLen = 40960;
+    hints.vocabSize = 151936;
     return true;
   }
   if (/qwen3[-_.]?235b[-_.]?a22b/.test(seg)) {
@@ -2199,6 +2235,7 @@ function applyModelHintsFromSegment(seg: string, hints: InferredModelHints): boo
     hints.headDim = 128;
     hints.defaultModelDtype = "bfloat16";
     hints.defaultMaxModelLen = 40960;
+    hints.vocabSize = 151936;
     return true;
   }
   if (/qwen3[-_.]?8b/.test(seg)) {
@@ -2211,6 +2248,7 @@ function applyModelHintsFromSegment(seg: string, hints: InferredModelHints): boo
     hints.headDim = 128;
     hints.defaultModelDtype = "bfloat16";
     hints.defaultMaxModelLen = 40960;
+    hints.vocabSize = 151936;
     return true;
   }
   if (/qwen3[-_.]?14b/.test(seg)) {
@@ -2223,6 +2261,7 @@ function applyModelHintsFromSegment(seg: string, hints: InferredModelHints): boo
     hints.headDim = 128;
     hints.defaultModelDtype = "bfloat16";
     hints.defaultMaxModelLen = 40960;
+    hints.vocabSize = 151936;
     return true;
   }
   if (/qwen3[-_.]?32b/.test(seg)) {
@@ -2235,6 +2274,7 @@ function applyModelHintsFromSegment(seg: string, hints: InferredModelHints): boo
     hints.headDim = 128;
     hints.defaultModelDtype = "bfloat16";
     hints.defaultMaxModelLen = 40960;
+    hints.vocabSize = 151936;
     return true;
   }
   if (/qwen3[-_.]?0\.6b/.test(seg)) {
@@ -2247,6 +2287,7 @@ function applyModelHintsFromSegment(seg: string, hints: InferredModelHints): boo
     hints.headDim = 128;
     hints.defaultModelDtype = "bfloat16";
     hints.defaultMaxModelLen = 40960;
+    hints.vocabSize = 151936;
     return true;
   }
   if (/qwen3\.[568][-_.]?27b/.test(seg)) {
@@ -2274,6 +2315,7 @@ function applyModelHintsFromSegment(seg: string, hints: InferredModelHints): boo
     hints.kvLoraRank = 512;
     hints.qkRopeHeadDim = 64;
     hints.defaultModelDtype = "bfloat16";
+    hints.vocabSize = 129280;
     return true;
   }
   if (/deepseek[-_.]?v4/.test(seg)) {
@@ -2290,6 +2332,7 @@ function applyModelHintsFromSegment(seg: string, hints: InferredModelHints): boo
     hints.kvLoraRank = 512;
     hints.qkRopeHeadDim = 64;
     hints.defaultModelDtype = "bfloat16";
+    hints.vocabSize = 129280;
     return true;
   }
   if (/deepseek[-_.]?v3\.2/.test(seg)) {
@@ -2305,6 +2348,7 @@ function applyModelHintsFromSegment(seg: string, hints: InferredModelHints): boo
     hints.kvLoraRank = 512;
     hints.qkRopeHeadDim = 64;
     hints.defaultModelDtype = "bfloat16";
+    hints.vocabSize = 129280;
     return true;
   }
   if (/deepseek[-_.]?(v3|r1)/.test(seg)) {
@@ -2318,6 +2362,7 @@ function applyModelHintsFromSegment(seg: string, hints: InferredModelHints): boo
     hints.kvLoraRank = 512;
     hints.qkRopeHeadDim = 64;
     hints.defaultModelDtype = "bfloat16";
+    hints.vocabSize = 129280;
     return true;
   }
   if (/glm[-_.\s]?5(?:[-_.]3)?[-_.\s]?flash|glm5[-_]?next/.test(seg)) {
@@ -2331,6 +2376,7 @@ function applyModelHintsFromSegment(seg: string, hints: InferredModelHints): boo
     hints.hasKda = true;
     hints.linearNumHeads = 64;
     hints.defaultModelDtype = "bfloat16";
+    hints.vocabSize = 154880;
     return true;
   }
   if (/glm[-_.]?5/.test(seg)) {
@@ -5475,6 +5521,7 @@ export function parseVllmServeCommand(
     const specValidationErr = validateSpeculativeConfigSemantics(speculativeConfig, {
       targetTpSize: Math.max(1, couplingInput.tpSize ?? 1),
       version,
+      draftVocabSize: inferredHints.vocabSize,
     });
     if (specValidationErr) {
       diagnostics.push({

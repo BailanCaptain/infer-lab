@@ -277,7 +277,7 @@ export function parseCalculatorQueryParams(params: URLSearchParams): CalculatorQ
   const specTokens = parseBoundedInt("specTokens", 1, 64);
   if (specTokens !== undefined) out.numSpecTokens = specTokens;
   const rawSpecCfg = params.get("specConfig")?.trim();
-  if (rawSpecCfg && rawSpecCfg.length <= 512) {
+  if (rawSpecCfg && rawSpecCfg.length <= 768) {
     try {
       const cleanSpec = sanitizeSpeculativeConfigRecord(JSON.parse(rawSpecCfg));
       if (cleanSpec) {
@@ -537,6 +537,27 @@ export function sanitizeDiagnosticText(raw: string): { sanitized: string; redact
   const strongCredRe =
     /password|passwd|secret|credentials?|cookie|session[-_]?id|(?:proxy[-_]?)?authorization|api[-_]?key|apikey|access[-_]?key|private[-_]?key|secret[-_]?key|auth[-_]?key|client[-_]?key|bearer|(?:auth|access|refresh|hf|huggingface)[-_]?token/i;
 
+  const isSessionIdKey = (rawKey: string): boolean => /session[-_]?id/i.test(rawKey);
+  const sessionIdAliases = new Map<string, string>();
+  const getSessionAlias = (rawVal: string): string => {
+    const trimmedOuter = rawVal.trim();
+    const unquoted =
+      (trimmedOuter.startsWith('"') && trimmedOuter.endsWith('"')) ||
+      (trimmedOuter.startsWith("'") && trimmedOuter.endsWith("'"))
+        ? trimmedOuter.slice(1, -1).trim()
+        : trimmedOuter;
+    if (!unquoted || /^\[REDACTED(?:_KEY|_TOKEN)?\](?:-id\d+)?$/i.test(unquoted)) {
+      return /^\[REDACTED\]-id\d+$/i.test(unquoted) ? unquoted : "[REDACTED_KEY]";
+    }
+    const existing = sessionIdAliases.get(unquoted);
+    if (existing) return existing;
+    const alias = `[REDACTED]-id${sessionIdAliases.size + 1}`;
+    sessionIdAliases.set(unquoted, alias);
+    return alias;
+  };
+  const isAlreadyRedactedValue = (val: string): boolean =>
+    /^["']?\[REDACTED(?:_KEY|_TOKEN)?\](?:-id\d+)?["']?$/.test(val);
+
   const isNonSecretTokenKey = (rawKey: string): boolean => {
     const norm = rawKey.replace(/^--/, "").toLowerCase();
     if (strongCredRe.test(norm)) return false;
@@ -559,21 +580,34 @@ export function sanitizeDiagnosticText(raw: string): { sanitized: string; redact
     /((?:[ \t]+(?:\\\r?\n[ \t]*)*|\\\r?\n[ \t]*))("(?:\\[\s\S]|[^"\\])*"|'[^']*'|(?![-\\;|&<>(){}])[^\s"'\\;|&<>(){}]+)/g;
   const redactFlagValues = (full: string, flag: string, tail: string): string => {
     if (isNonSecretTokenKey(flag)) return full;
-    if (/^[ \t]*=/.test(tail)) {
+    const isSess = isSessionIdKey(flag);
+    const eqMatch = /^[ \t]*=[ \t]*(.+)$/.exec(tail);
+    if (eqMatch) {
+      const rawEq = eqMatch[1]!;
+      if (isAlreadyRedactedValue(rawEq)) return full;
       redactionCount += 1;
-      return `${flag}=[REDACTED]`;
+      if (!isSess) return `${flag}=[REDACTED]`;
+      const alias = getSessionAlias(rawEq);
+      const quotedAlias =
+        rawEq.startsWith('"') && rawEq.endsWith('"')
+          ? `"${alias}"`
+          : rawEq.startsWith("'") && rawEq.endsWith("'")
+            ? `'${alias}'`
+            : alias;
+      return `${flag}=${quotedAlias}`;
     }
     let matched = 0;
-    const replaced = tail.replace(sepTokenRe, (_m, sep: string) => {
+    const replaced = tail.replace(sepTokenRe, (_m, sep: string, tokVal: string) => {
+      if (isAlreadyRedactedValue(tokVal)) return `${sep}${tokVal}`;
       matched += 1;
-      return `${sep}[REDACTED]`;
+      return `${sep}${isSess ? getSessionAlias(tokVal) : "[REDACTED]"}`;
     });
     if (matched === 0) return full;
     redactionCount += matched;
     return `${flag}${replaced}`;
   };
   text = text.replace(
-    /(?<![A-Za-z0-9_-])(--(?:bearer|[A-Za-z0-9_-]*(?:password|passwd|secret|credential|cookie|api[-_]?key|access[-_]?key|private[-_]?key|secret[-_]?key|auth[-_]?key|client[-_]?key|token)[A-Za-z0-9_-]*))((?:[ \t]*=[ \t]*(?:"(?:\\[\s\S]|[^"\\])*"|'[^']*'|[^\s"'\\;|&<>(){}]+))|(?:(?:(?:[ \t]+(?:\\\r?\n[ \t]*)*|\\\r?\n[ \t]*)(?:"(?:\\[\s\S]|[^"\\])*"|'[^']*'|(?![-\\;|&<>(){}])[^\s"'\\;|&<>(){}]+))+))/gi,
+    /(?<![A-Za-z0-9_-])(--(?:bearer|[A-Za-z0-9_-]*(?:password|passwd|secret|credential|cookie|session[-_]?id|api[-_]?key|access[-_]?key|private[-_]?key|secret[-_]?key|auth[-_]?key|client[-_]?key|token)[A-Za-z0-9_-]*))((?:[ \t]*=[ \t]*(?:"(?:\\[\s\S]|[^"\\])*"|'[^']*'|[^\s"'\\;|&<>(){}]+))|(?:(?:(?:[ \t]+(?:\\\r?\n[ \t]*)*|\\\r?\n[ \t]*)(?:"(?:\\[\s\S]|[^"\\])*"|'[^']*'|(?![-\\;|&<>(){}])[^\s"'\\;|&<>(){}]+))+))/gi,
     redactFlagValues,
   );
 
@@ -587,7 +621,9 @@ export function sanitizeDiagnosticText(raw: string): { sanitized: string; redact
   const isSecretMappingKey = (rawKey: string): boolean =>
     credKeyRe.test(rawKey) && !isNonSecretTokenKey(rawKey);
 
-  const yamlRes = redactYamlCredentials(text, isSecretMappingKey, "[REDACTED_KEY]");
+  const yamlRes = redactYamlCredentials(text, isSecretMappingKey, (key, rawVal) =>
+    isSessionIdKey(key) ? getSessionAlias(rawVal) : "[REDACTED_KEY]",
+  );
   text = yamlRes.text;
   redactionCount += yamlRes.count;
 
@@ -602,18 +638,12 @@ export function sanitizeDiagnosticText(raw: string): { sanitized: string; redact
   for (const re of [eqSecretRe, colonSecretRe]) {
     text = text.replace(re, (full, key: string, sep: string, val: string) => {
       if (isNonSecretTokenKey(key)) return full;
-      if (
-        val === '"[REDACTED_KEY]"' ||
-        val === "'[REDACTED_KEY]'" ||
-        val === '"[REDACTED_TOKEN]"' ||
-        val === "'[REDACTED_TOKEN]'"
-      ) {
-        return full;
-      }
+      if (isAlreadyRedactedValue(val)) return full;
       redactionCount += 1;
-      if (val.startsWith('"') && val.endsWith('"')) return `${key}${sep}"[REDACTED_KEY]"`;
-      if (val.startsWith("'") && val.endsWith("'")) return `${key}${sep}'[REDACTED_KEY]'`;
-      return `${key}${sep}[REDACTED_KEY]`;
+      const mask = isSessionIdKey(key) ? getSessionAlias(val) : "[REDACTED_KEY]";
+      if (val.startsWith('"') && val.endsWith('"')) return `${key}${sep}"${mask}"`;
+      if (val.startsWith("'") && val.endsWith("'")) return `${key}${sep}'${mask}'`;
+      return `${key}${sep}${mask}`;
     });
   }
   const quotedKeyColonRe = new RegExp(
@@ -622,22 +652,16 @@ export function sanitizeDiagnosticText(raw: string): { sanitized: string; redact
   );
   text = text.replace(quotedKeyColonRe, (full, quote: string, innerKey: string, sep: string, val: string) => {
     if (isNonSecretTokenKey(innerKey)) return full;
-    if (
-      val === '"[REDACTED_KEY]"' ||
-      val === "'[REDACTED_KEY]'" ||
-      val === '"[REDACTED_TOKEN]"' ||
-      val === "'[REDACTED_TOKEN]'"
-    ) {
-      return full;
-    }
+    if (isAlreadyRedactedValue(val)) return full;
     redactionCount += 1;
+    const mask = isSessionIdKey(innerKey) ? getSessionAlias(val) : "[REDACTED_KEY]";
     if (val.startsWith('"') && val.endsWith('"')) {
-      return `${quote}${innerKey}${quote}${sep}"[REDACTED_KEY]"`;
+      return `${quote}${innerKey}${quote}${sep}"${mask}"`;
     }
     if (val.startsWith("'") && val.endsWith("'")) {
-      return `${quote}${innerKey}${quote}${sep}'[REDACTED_KEY]'`;
+      return `${quote}${innerKey}${quote}${sep}'${mask}'`;
     }
-    return `${quote}${innerKey}${quote}${sep}[REDACTED_KEY]`;
+    return `${quote}${innerKey}${quote}${sep}${mask}`;
   });
 
   // 4. Standalone sk- / hf_ tokens

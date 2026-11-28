@@ -870,5 +870,62 @@ describe("Panel B — Perfetto-lite Schematic Relative-Timeline Sandbox", () => 
     expect(runScopedDevices.visibleDevices).toEqual([2, 3]);
     expect(runScopedDevices.firstFaultVerdict.slotMappable).toBe(true);
     expect(runScopedDevices.firstFaultVerdict.timelineEvents?.[0]?.visibleDevices).toEqual([2, 3]);
+
+    // R17-P1-3: Order-independent multi-ID conflict (run_id matches, engine_id conflicts regardless of field order)
+    const swappedOrderMultiId = analyzeTroubleshootInput(
+      [
+        "2026-04-12 10:00:00 run_id=a engine_id=e1 [Rank 0] RuntimeError: NPU out of memory",
+        "2026-04-12 10:00:01 engine_id=e2 run_id=a [Rank 1] HCCL Error: EI0006 Notify wait execute timeout",
+      ].join("\n"),
+    );
+    expect(swappedOrderMultiId.firstFaultVerdict.cascadeRanks).toEqual([]);
+
+    // R17-P1-4: OOM -> ordinary diag line -> explicit restart banner splits epoch (both with & without inline env)
+    for (const restartLine of [
+      "2026-04-12 10:00:02 pid=100 run_id=req-99 ASCEND_RT_VISIBLE_DEVICES=2,3 INFO engine starting",
+      "2026-04-12 10:00:02 pid=100 run_id=req-99 INFO engine starting",
+    ]) {
+      const diagThenRestart = analyzeTroubleshootInput(
+        [
+          "2026-04-12 10:00:00 pid=100 run_id=req-99 ASCEND_RT_VISIBLE_DEVICES=2,3 [Rank 0] RuntimeError: NPU out of memory",
+          "2026-04-12 10:00:01 pid=100 run_id=req-99 ASCEND_RT_VISIBLE_DEVICES=2,3 INFO writing diagnostics",
+          restartLine,
+          "2026-04-12 10:00:03 pid=100 run_id=req-99 [Rank 1] HCCL Error: EI0006 Notify wait execute timeout",
+        ].join("\n"),
+      );
+      expect(diagThenRestart.firstFaultVerdict.cascadeRanks).toEqual([]);
+    }
+
+    // R17-P1-5: Same-PID restart declaration omitting run_id overrides earlier run-a devices cleanly
+    const samePidRestartDevices = analyzeTroubleshootInput(
+      [
+        "2026-04-12 10:00:00 pid=100 run_id=run-a ASCEND_RT_VISIBLE_DEVICES=2,3",
+        "2026-04-12 10:01:00 pid=100 INFO engine starting ASCEND_RT_VISIBLE_DEVICES=6,7",
+        "2026-04-12 10:02:00 pid=100 run_id=run-a [Rank 0] RuntimeError: NPU out of memory",
+      ].join("\n"),
+    );
+    expect(samePidRestartDevices.visibleDevices).toEqual([6, 7]);
+    expect(samePidRestartDevices.firstFaultVerdict.timelineEvents?.[0]?.visibleDevices).toEqual([6, 7]);
+
+    // R17-P2-1: Interleaved unrelated run_id=run-b does not falsely break run_id=run-a's fault->cascade epoch
+    const interleavedRunReport = analyzeTroubleshootInput(
+      [
+        "2026-04-12 10:00:00 run_id=run-a ASCEND_RT_VISIBLE_DEVICES=2,3 [Rank 0] RuntimeError: NPU out of memory",
+        "2026-04-12 10:00:01 run_id=run-b INFO worker ready ASCEND_RT_VISIBLE_DEVICES=6,7",
+        "2026-04-12 10:00:02 run_id=run-a ASCEND_RT_VISIBLE_DEVICES=2,3 [Rank 1] HCCL Error: EI0006 Notify wait execute timeout",
+      ].join("\n"),
+    );
+    expect(interleavedRunReport.firstFaultVerdict.cascadeCausalState).toBe("confirmed-after");
+    expect(interleavedRunReport.firstFaultVerdict.cascadeRanks).toEqual([1]);
+
+    // R17-P2-2: primaryEpochRanks excludes unrelated run/host lines even if ASCEND_RT_VISIBLE_DEVICES matches
+    const sameDevicesDiffRuns = analyzeTroubleshootInput(
+      [
+        "2026-04-12 10:00:00 run_id=run-a ASCEND_RT_VISIBLE_DEVICES=2,3 [Rank 0] RuntimeError: NPU out of memory",
+        "2026-04-12 10:00:01 run_id=run-a ASCEND_RT_VISIBLE_DEVICES=2,3 [Rank 1] HCCL Error: EI0006 Notify wait execute timeout",
+        "2026-04-12 10:00:02 run_id=run-b ASCEND_RT_VISIBLE_DEVICES=2,3 [Rank 2] INFO healthy",
+      ].join("\n"),
+    );
+    expect(sameDevicesDiffRuns.primaryEpochRanks).toEqual([0, 1]);
   });
 });

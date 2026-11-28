@@ -3140,6 +3140,7 @@ function collectQ1Findings(params: {
     const specConfigErr = validateSpeculativeConfigSemantics(specCfgToValidate, {
       targetTpSize: tpSize,
       version,
+      draftVocabSize: spec.vocab,
     });
     if (specConfigErr) {
       blockers.push({
@@ -4052,8 +4053,12 @@ const SPECULATIVE_INT_FIELDS = new Set([
   "fly_entropy_top_k",
 ]);
 
-export function sanitizeSpeculativeConfigRecord(raw: unknown): Record<string, unknown> | undefined {
+export function sanitizeSpeculativeConfigRecord(
+  raw: unknown,
+  opts?: { maxJsonChars?: number | undefined },
+): Record<string, unknown> | undefined {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const maxJsonChars = opts?.maxJsonChars ?? 768;
   const entries = Object.entries(raw as Record<string, unknown>);
   if (entries.length > 32) return undefined;
   if (entries.length === 0) return {};
@@ -4116,7 +4121,7 @@ export function sanitizeSpeculativeConfigRecord(raw: unknown): Record<string, un
     if (cleanVal === undefined) return undefined;
     defineOwnField(out, k, cleanVal);
   }
-  if (JSON.stringify(out).length > 512) return undefined;
+  if (JSON.stringify(out).length > maxJsonChars) return undefined;
   return out;
 }
 
@@ -4228,7 +4233,7 @@ function buildServeCliCommand(params: {
             : "";
   const specFlag = (() => {
     if (repairForRecommendation) return "";
-    const cleanSc = sanitizeSpeculativeConfigRecord(speculativeConfig);
+    const cleanSc = sanitizeSpeculativeConfigRecord(speculativeConfig, { maxJsonChars: 2048 });
     if (cleanSc) {
       const scEffMethod = inferEffectiveSpeculativeMethod(cleanSc);
       const hasExplicitSt = Object.hasOwn(cleanSc, "num_speculative_tokens");
@@ -4244,7 +4249,7 @@ function buildServeCliCommand(params: {
       const merged = shouldMergeSt ? { ...cleanSc, num_speculative_tokens: numSpecTokens } : cleanSc;
       return `--speculative-config '${JSON.stringify(merged).replace(/'/g, "'\\''")}'`;
     }
-    if (numSpecTokens !== undefined && numSpecTokens > 0) {
+    if (speculativeConfig === undefined && numSpecTokens !== undefined && numSpecTokens > 0) {
       const defaultMethod = specNumMtpLayers > 0 ? "mtp" : "ngram";
       return `--speculative-config '${JSON.stringify({ method: defaultMethod, num_speculative_tokens: numSpecTokens })}'`;
     }

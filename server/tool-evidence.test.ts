@@ -554,5 +554,21 @@ describe("server/tool-evidence", () => {
     expect(protoEv.keyMetrics.q1Verdict).toBe("blocked");
     expect(Number(protoEv.keyMetrics.blockerCount)).toBeGreaterThanOrEqual(1);
     expect(verifyToolEvidence(protoEv).ok).toBe(true);
+
+    // R17-P1-6: Direct server redaction preserves distinct session_id correlation tokens across Troubleshoot -> Ask
+    const diffSessEv = runDeterministicToolEvidence({
+      kind: "troubleshoot",
+      rawInput: [
+        "2026-11-20 10:00:00 session_id=s1-top-secret [Rank 0] RuntimeError: NPU out of memory",
+        "2026-11-20 10:00:01 session_id=s2-top-secret [Rank 1] HCCL Error: EI0006 Notify wait execute timeout",
+      ].join("\n"),
+    });
+    const rawText = String(diffSessEv.sanitizedInput.rawInput ?? "");
+    expect(rawText).not.toContain("s1-top-secret");
+    expect(rawText).not.toContain("s2-top-secret");
+    expect(rawText).toContain("[REDACTED]-id1");
+    expect(rawText).toContain("[REDACTED]-id2");
+    expect(diffSessEv.keyMetrics.cascadeRankCount).toBe(0);
+    expect(verifyToolEvidence(diffSessEv).ok).toBe(true);
   });
 });

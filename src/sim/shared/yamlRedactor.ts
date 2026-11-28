@@ -5,6 +5,16 @@ export interface RedactCountResult {
   readonly count: number;
 }
 
+export type YamlSecretMaskToken = string | ((key: string, rawScalarValue: string) => string);
+
+function resolveYamlMaskToken(
+  maskToken: YamlSecretMaskToken,
+  keyName: string,
+  rawScalarValue: string,
+): string {
+  return typeof maskToken === "function" ? maskToken(keyName, rawScalarValue) : maskToken;
+}
+
 /**
  * Redact HTTP Authorization / Proxy-Authorization headers across single-quoted, double-quoted,
  * RFC 7616 multi-parameter Digest (including RFC 5987 `username*=UTF-8''...`), and bare tokens.
@@ -64,7 +74,7 @@ function trimYamlRangeEnd(slice: string, start: number, rawEnd: number): number 
 function tryRedactValidYamlSlice(
   slice: string,
   isSecretKey: (key: string) => boolean,
-  maskToken: string,
+  maskToken: YamlSecretMaskToken,
   depth = 0,
   defaultQuote: '"' | "'" = '"',
 ): RedactCountResult | null {
@@ -83,23 +93,40 @@ function tryRedactValidYamlSlice(
     return null;
   }
 
-  const rawEdits: Array<[number, number]> = [];
+  interface RawYamlEdit {
+    start: number;
+    end: number;
+    keyName: string;
+    rawVal: string;
+  }
+  const rawEdits: RawYamlEdit[] = [];
   const blockReplacements: Array<{ start: number; end: number; replacement: string; count: number }> = [];
 
   for (const doc of docs) {
-    const collectAliasTargets = (root: unknown, visited = new Set<unknown>()) => {
+    const resolveTargetScalarVal = (node: unknown): string => {
+      if (isScalar(node) && node.value !== null && node.value !== undefined) return String(node.value);
+      return "";
+    };
+    const collectAliasTargets = (root: unknown, keyName: string, visited = new Set<unknown>()) => {
       if (!root || typeof root !== "object" || visited.has(root)) return;
       visited.add(root);
       visit(root as Parameters<typeof visit>[0], {
         Alias(_, aliasNode) {
           const target = (
             aliasNode as {
-              resolve?: (d: unknown) => { range?: [number, number, number] | null } | undefined;
+              resolve?: (
+                d: unknown,
+              ) => { range?: [number, number, number] | null; value?: unknown } | undefined;
             }
           ).resolve?.(doc);
           if (target?.range) {
-            rawEdits.push([target.range[0], target.range[1]]);
-            collectAliasTargets(target, visited);
+            rawEdits.push({
+              start: target.range[0],
+              end: target.range[1],
+              keyName,
+              rawVal: resolveTargetScalarVal(target),
+            });
+            collectAliasTargets(target, keyName, visited);
           }
         },
       });
@@ -122,21 +149,35 @@ function tryRedactValidYamlSlice(
         if (!valNode || !valNode.range) return;
 
         if (isAlias(valNode)) {
-          collectAliasTargets(valNode);
-          rawEdits.push([valNode.range[0], valNode.range[1]]);
+          const resolvedTarget = valNode.resolve?.(doc);
+          collectAliasTargets(valNode, keyName);
+          rawEdits.push({
+            start: valNode.range[0],
+            end: valNode.range[1],
+            keyName,
+            rawVal: resolveTargetScalarVal(resolvedTarget),
+          });
           return visit.SKIP;
         }
 
+        let rawVal = "";
         if (isScalar(valNode)) {
           if (valNode.value === null || valNode.value === undefined) return visit.SKIP;
           const strVal = String(valNode.value);
-          if (strVal === "" || strVal === maskToken || strVal.startsWith("[REDACTED")) return visit.SKIP;
+          if (
+            strVal === "" ||
+            (typeof maskToken === "string" && strVal === maskToken) ||
+            strVal.startsWith("[REDACTED")
+          ) {
+            return visit.SKIP;
+          }
+          rawVal = strVal;
         } else if (isCollection(valNode)) {
           if (valNode.items.length === 0) return visit.SKIP;
-          collectAliasTargets(valNode);
+          collectAliasTargets(valNode, keyName);
         }
 
-        rawEdits.push([valNode.range[0], valNode.range[1]]);
+        rawEdits.push({ start: valNode.range[0], end: valNode.range[1], keyName, rawVal });
         return visit.SKIP;
       },
       Scalar(key, node) {
@@ -149,7 +190,7 @@ function tryRedactValidYamlSlice(
         const nlIdx = rawBlock.indexOf("\n");
         if (nlIdx < 0) return;
         if (depth >= 256) {
-          rawEdits.push([node.range[0], end]);
+          rawEdits.push({ start: node.range[0], end, keyName: "", rawVal: "" });
           return;
         }
         if (!node.value.includes(":")) return;
@@ -189,33 +230,49 @@ function tryRedactValidYamlSlice(
   }
 
   // Deduplicate and merge any overlapping mask ranges (e.g. anchor + alias)
-  const trimmedEdits: Array<[number, number]> = rawEdits
-    .map(([s, rawEnd]): [number, number] => [s, trimYamlRangeEnd(slice, s, rawEnd)])
-    .filter(([s, e]) => e > s)
-    .sort((a, b) => a[0] - b[0] || b[1] - a[1]);
+  const trimmedEdits: RawYamlEdit[] = rawEdits
+    .map((ed) => ({
+      ...ed,
+      end: trimYamlRangeEnd(slice, ed.start, ed.end),
+    }))
+    .filter((ed) => ed.end > ed.start)
+    .sort((a, b) => a.start - b.start || b.end - a.end);
 
-  const merged: Array<[number, number]> = [];
-  for (const [s, e] of trimmedEdits) {
+  const merged: RawYamlEdit[] = [];
+  for (const ed of trimmedEdits) {
     const prev = merged[merged.length - 1];
-    if (prev && s <= prev[1]) {
-      prev[1] = Math.max(prev[1], e);
+    if (prev && ed.start <= prev.end) {
+      prev.end = Math.max(prev.end, ed.end);
+      if (!prev.keyName && ed.keyName) prev.keyName = ed.keyName;
+      if (!prev.rawVal && ed.rawVal) prev.rawVal = ed.rawVal;
     } else {
-      merged.push([s, e]);
+      merged.push({ ...ed });
     }
   }
 
-  const validBlocks = blockReplacements.filter((b) => !merged.some(([ms, me]) => b.start < me && b.end > ms));
+  const validBlocks = blockReplacements.filter(
+    (b) => !merged.some((m) => b.start < m.end && b.end > m.start),
+  );
 
   if (merged.length === 0 && validBlocks.length === 0) {
     return { text: slice, count: 0 };
   }
 
   type PatchOp =
-    | { kind: "mask"; start: number; end: number; count: number }
+    | { kind: "mask"; start: number; end: number; keyName: string; rawVal: string; count: number }
     | { kind: "block"; start: number; end: number; replacement: string; count: number };
 
   const ops: PatchOp[] = [
-    ...merged.map(([start, end]): PatchOp => ({ kind: "mask", start, end, count: 1 })),
+    ...merged.map(
+      (ed): PatchOp => ({
+        kind: "mask",
+        start: ed.start,
+        end: ed.end,
+        keyName: ed.keyName,
+        rawVal: ed.rawVal,
+        count: 1,
+      }),
+    ),
     ...validBlocks.map(
       (b): PatchOp => ({
         kind: "block",
@@ -244,7 +301,8 @@ function tryRedactValidYamlSlice(
           : body.startsWith("'") && body.endsWith("'")
             ? "'"
             : defaultQuote;
-      out = `${out.slice(0, op.start)}${anchorPrefix}${q}${maskToken}${q}${out.slice(op.end)}`;
+      const resolvedMask = resolveYamlMaskToken(maskToken, op.keyName, op.rawVal);
+      out = `${out.slice(0, op.start)}${anchorPrefix}${q}${resolvedMask}${q}${out.slice(op.end)}`;
     }
   }
   return { text: out, count: totalCount };
@@ -253,7 +311,7 @@ function tryRedactValidYamlSlice(
 function redactInlineYamlFlowObjects(
   raw: string,
   isSecretKey: (key: string) => boolean,
-  maskToken: string,
+  maskToken: YamlSecretMaskToken,
 ): RedactCountResult {
   if (!raw.includes("{") || !raw.includes(":")) return { text: raw, count: 0 };
   let count = 0;
@@ -369,7 +427,7 @@ const HEREDOC_OPENER_RE = /<<-?[ \t]*(?:'([^']+)'|"([^"]+)"|\\?([A-Za-z0-9_-]+))
 export function redactYamlCredentials(
   raw: string,
   isSecretKey: (key: string) => boolean,
-  maskToken: string,
+  maskToken: YamlSecretMaskToken,
   depth = 0,
 ): RedactCountResult {
   const lines = raw.split("\n");
@@ -459,7 +517,7 @@ export function redactYamlCredentials(
           const bodyLines = lines.slice(i + 1, closeIdx);
           if (bodyLines.length > 0) {
             if (depth >= 256) {
-              rebuiltLines.push(`"${maskToken}"`);
+              rebuiltLines.push(`"${resolveYamlMaskToken(maskToken, "", "")}"`);
               totalCount += 1;
             } else {
               let minIndent = Number.POSITIVE_INFINITY;
@@ -577,7 +635,9 @@ export function redactYamlCredentials(
       }
       if (lastContentEnd > idx + 1) {
         const normSep = colonSep.includes(" ") || colonSep.includes("\t") ? colonSep : `${colonSep} `;
-        outLines.push(`${leadIndent}${seqDash}${renderedKey}${normSep}"${maskToken}"${cr}`);
+        outLines.push(
+          `${leadIndent}${seqDash}${renderedKey}${normSep}"${resolveYamlMaskToken(maskToken, keyName, "")}"${cr}`,
+        );
         totalCount += 1;
         idx = lastContentEnd;
         continue;
@@ -603,7 +663,9 @@ export function redactYamlCredentials(
       }
       if (lastContentEnd > idx + 1) {
         const normSep = colonSep.includes(" ") || colonSep.includes("\t") ? colonSep : `${colonSep} `;
-        outLines.push(`${leadIndent}${seqDash}${renderedKey}${normSep}"${maskToken}"${cr}`);
+        outLines.push(
+          `${leadIndent}${seqDash}${renderedKey}${normSep}"${resolveYamlMaskToken(maskToken, keyName, "")}"${cr}`,
+        );
         totalCount += 1;
         idx = lastContentEnd;
         continue;
@@ -611,6 +673,7 @@ export function redactYamlCredentials(
     } else if (!rest.startsWith("[REDACTED") && !rest.startsWith("{") && !rest.startsWith("[")) {
       const inlineCommentMatch = /([ \t]+#.*)$/.exec(restRaw);
       const inlineComment = inlineCommentMatch ? inlineCommentMatch[1] : "";
+      const scalarValText = rest.replace(/[ \t]+#.*$/, "").trim();
       let j = idx + 1;
       let lastContentEnd = idx + 1;
       while (j < fallbackLines.length) {
@@ -630,7 +693,9 @@ export function redactYamlCredentials(
         break;
       }
       const normSep = colonSep.includes(" ") || colonSep.includes("\t") ? colonSep : `${colonSep} `;
-      outLines.push(`${leadIndent}${seqDash}${renderedKey}${normSep}"${maskToken}"${inlineComment}${cr}`);
+      outLines.push(
+        `${leadIndent}${seqDash}${renderedKey}${normSep}"${resolveYamlMaskToken(maskToken, keyName, scalarValText)}"${inlineComment}${cr}`,
+      );
       totalCount += 1;
       idx = lastContentEnd;
       continue;

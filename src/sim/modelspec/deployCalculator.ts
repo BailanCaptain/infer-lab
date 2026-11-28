@@ -7,6 +7,7 @@ import {
   checkMrv2SpeculativeSupport,
   inferEffectiveSpeculativeMethod,
   parseSpeculativeIntValue,
+  resolveEffectiveSpeculativeTokens,
   validateSpeculativeConfigSemantics,
 } from "../doctor/cliParser";
 import { evaluateDomain3Rules } from "../rules/domain3Quantization";
@@ -520,6 +521,7 @@ export interface DeployPlanReport {
     pcpSize: number;
     dcpSize: number;
     enableEp: boolean;
+    enableEplb?: boolean;
     epWorldSize: number;
     localKvHeadsPerRank: number;
     localLayersPerRank: number;
@@ -4046,40 +4048,54 @@ const SPECULATIVE_INT_FIELDS = new Set([
 export function sanitizeSpeculativeConfigRecord(raw: unknown): Record<string, unknown> | undefined {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
   const entries = Object.entries(raw as Record<string, unknown>);
-  if (entries.length === 0 || entries.length > 16) return undefined;
+  if (entries.length > 32) return undefined;
+  if (entries.length === 0) return {};
   const isSafeStr = (v: unknown): v is string =>
     typeof v === "string" && v.length <= 160 && !/[\0\r\n]/.test(v);
+  const sanitizeNestedValue = (val: unknown, depth: number): unknown => {
+    if (depth > 3) return undefined;
+    if (val === null || typeof val === "boolean") return val;
+    if (typeof val === "number") return Number.isFinite(val) ? val : undefined;
+    if (isSafeStr(val)) return val;
+    if (Array.isArray(val) && val.length <= 16) {
+      const arr: unknown[] = [];
+      for (const el of val) {
+        const cleanEl = sanitizeNestedValue(el, depth + 1);
+        if (cleanEl === undefined) return undefined;
+        arr.push(cleanEl);
+      }
+      return arr;
+    }
+    if (val && typeof val === "object" && !Array.isArray(val)) {
+      const subEntries = Object.entries(val as Record<string, unknown>);
+      if (subEntries.length > 16) return undefined;
+      const subOut: Record<string, unknown> = {};
+      for (const [sk, sv] of subEntries) {
+        if (!/^[A-Za-z0-9_.-]{1,64}$/.test(sk)) return undefined;
+        if (sv === undefined) continue;
+        const cleanSv = sanitizeNestedValue(sv, depth + 1);
+        if (cleanSv === undefined) return undefined;
+        subOut[sk] = cleanSv;
+      }
+      return subOut;
+    }
+    return undefined;
+  };
   const out: Record<string, unknown> = {};
   for (const [k, v] of entries) {
     if (!/^[A-Za-z0-9_]{1,64}$/.test(k)) return undefined;
     if (v === undefined) continue;
     if (SPECULATIVE_INT_FIELDS.has(k) && v !== null) {
       const parsedInt = parseSpeculativeIntValue(v);
-      if (parsedInt !== null) {
+      if (parsedInt !== undefined) {
         out[k] = parsedInt;
         continue;
       }
     }
-    if (v === null || typeof v === "boolean") {
-      out[k] = v;
-    } else if (typeof v === "number") {
-      if (!Number.isFinite(v)) return undefined;
-      out[k] = v;
-    } else if (isSafeStr(v)) {
-      out[k] = v;
-    } else if (
-      Array.isArray(v) &&
-      v.length <= 16 &&
-      v.every(
-        (el) => (typeof el === "number" && Number.isFinite(el)) || isSafeStr(el) || typeof el === "boolean",
-      )
-    ) {
-      out[k] = [...v];
-    } else {
-      return undefined;
-    }
+    const cleanVal = sanitizeNestedValue(v, 1);
+    if (cleanVal === undefined) return undefined;
+    out[k] = cleanVal;
   }
-  if (Object.keys(out).length === 0) return undefined;
   if (JSON.stringify(out).length > 512) return undefined;
   return out;
 }
@@ -4094,6 +4110,7 @@ function buildServeCliCommand(params: {
   pcpSize: number;
   dcpSize: number;
   enableEp: boolean;
+  enableEplb?: boolean | undefined;
   weightPrecision: WeightPrecision;
   activationDtype?: "bfloat16" | "float16" | undefined;
   specDtype?: Dtype | undefined;
@@ -4130,6 +4147,7 @@ function buildServeCliCommand(params: {
     pcpSize,
     dcpSize,
     enableEp,
+    enableEplb,
     weightPrecision,
     activationDtype,
     specDtype,
@@ -4192,8 +4210,10 @@ function buildServeCliCommand(params: {
     if (repairForRecommendation) return "";
     const cleanSc = sanitizeSpeculativeConfigRecord(speculativeConfig);
     if (cleanSc) {
+      const scEffMethod = inferEffectiveSpeculativeMethod(cleanSc);
+      const hasExplicitSt = Object.hasOwn(cleanSc, "num_speculative_tokens");
       const merged =
-        numSpecTokens !== undefined && numSpecTokens > 0
+        !hasExplicitSt && scEffMethod !== "suffix" && numSpecTokens !== undefined && numSpecTokens > 0
           ? { ...cleanSc, num_speculative_tokens: numSpecTokens }
           : cleanSc;
       return `--speculative-config '${JSON.stringify(merged).replace(/'/g, "'\\''")}'`;
@@ -4240,6 +4260,7 @@ function buildServeCliCommand(params: {
     pcpSize > 1 ? `--prefill-context-parallel-size ${pcpSize}` : "",
     dcpSize > 1 ? `--decode-context-parallel-size ${dcpSize}` : "",
     enableEp ? "--enable-expert-parallel" : "",
+    enableEplb ? "--enable-eplb" : "",
     dtypeFlag,
     weightPrecision === "w8a8_dynamic" ||
     weightPrecision === "w8a8" ||
@@ -4288,6 +4309,7 @@ export function buildCurrentPlanCliHint(plan: DeployPlanReport): string {
     pcpSize: s.pcpSize,
     dcpSize: s.dcpSize,
     enableEp: s.requestedEnableEp ?? s.enableEp,
+    enableEplb: s.enableEplb,
     weightPrecision: s.weightPrecision,
     activationDtype: s.activationDtype,
     specDtype: plan.spec.dtype,
@@ -4546,6 +4568,7 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
   const isAutoMaxModelLen = autoMaxModelLen !== undefined;
   const specExt = spec as ModelSpec & {
     derivedMaxPosition?: number | undefined;
+    autoDefaultMaxPosition?: number | undefined;
     modelMaxLength?: number | undefined;
   };
   const effectiveMaxPosBound =
@@ -4556,9 +4579,11 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
         : undefined;
   const autoFitUpperBound = Math.max(
     1,
-    specExt.derivedMaxPosition !== undefined
-      ? Math.max(specExt.derivedMaxPosition, specExt.modelMaxLength ?? 0)
-      : Math.max(spec.maxPosition, specExt.modelMaxLength ?? 0),
+    specExt.autoDefaultMaxPosition !== undefined
+      ? specExt.autoDefaultMaxPosition
+      : specExt.derivedMaxPosition !== undefined
+        ? Math.max(specExt.derivedMaxPosition, specExt.modelMaxLength ?? 0)
+        : Math.max(spec.maxPosition, specExt.modelMaxLength ?? 0),
   );
 
   let invalidPlanInputReason: string | undefined;
@@ -4598,11 +4623,9 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
   const speculativeMethod = cleanSpeculativeConfig
     ? inferEffectiveSpeculativeMethod(cleanSpeculativeConfig)
     : undefined;
-  const rawSpecTokensFromCfg =
-    typeof cleanSpeculativeConfig?.num_speculative_tokens === "number" &&
-    Number.isFinite(cleanSpeculativeConfig.num_speculative_tokens)
-      ? cleanSpeculativeConfig.num_speculative_tokens
-      : undefined;
+  const rawSpecTokensFromCfg = cleanSpeculativeConfig
+    ? resolveEffectiveSpeculativeTokens(cleanSpeculativeConfig)
+    : undefined;
   const numSpecTokens = Math.max(0, Math.round(input.numSpecTokens ?? rawSpecTokensFromCfg ?? 0));
 
   const activeWave4Features = extractWave4FeaturesFromSpec(spec);
@@ -4626,7 +4649,7 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
     : input.maxModelLen !== undefined && Number.isFinite(input.maxModelLen)
       ? input.maxModelLen
       : Math.min(spec.maxPosition, 32768);
-  let maxModelLen = Math.max(effectiveBlockSize, Math.round(rawMaxModelLen));
+  let maxModelLen = Math.max(1, Math.round(rawMaxModelLen));
   const rawBatched =
     input.maxNumBatchedTokens !== undefined && Number.isFinite(input.maxNumBatchedTokens)
       ? input.maxNumBatchedTokens
@@ -5262,7 +5285,7 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
     weightNzMode,
     kvElemBytes,
     gpuMemoryUtilization,
-    maxModelLen: Math.max(16, Math.round(rawMaxModelLen)),
+    maxModelLen: Math.max(1, Math.round(rawMaxModelLen)),
     ...(isAutoMaxModelLen ? { isAutoMaxModelLen: true } : {}),
     allowLongMaxModelLen,
     invalidPlanInputReason,
@@ -5325,7 +5348,7 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
       weightNzMode,
       kvElemBytes,
       gpuMemoryUtilization: util,
-      maxModelLen: Math.max(16, Math.round(rawMaxModelLen)),
+      maxModelLen: Math.max(1, Math.round(rawMaxModelLen)),
       ...(isAutoMaxModelLen ? { isAutoMaxModelLen: true } : {}),
       allowLongMaxModelLen,
       invalidPlanInputReason,
@@ -5434,9 +5457,7 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
       tpSize: recTp,
       numSpecTokens,
     });
-    const recMaxModelLen = isAutoMaxModelLen
-      ? recEffBlockSize
-      : Math.max(recEffBlockSize, Math.round(rawMaxModelLen));
+    const recMaxModelLen = isAutoMaxModelLen ? recEffBlockSize : Math.max(1, Math.round(rawMaxModelLen));
     const candQ1 = collectQ1Findings({
       spec,
       card,
@@ -5803,6 +5824,7 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
       pcpSize,
       dcpSize,
       enableEp,
+      ...(input.enableEplb ? { enableEplb: true } : {}),
       epWorldSize,
       localKvHeadsPerRank,
       localLayersPerRank,

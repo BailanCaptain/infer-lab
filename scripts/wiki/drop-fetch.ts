@@ -15,23 +15,15 @@ const attr = (n: Node, key: string) =>
 export function extractHtml(html: string, url: string, opts?: { maxTableCells?: number; maxBytes?: number }) {
   const doc = parse(html);
   const all: Node[] = [];
+  const parentMap = new Map<Node, Node>();
   const visit = (n: Node) => {
     all.push(n);
-    children(n).forEach(visit);
+    for (const c of children(n)) {
+      parentMap.set(c, n);
+      visit(c);
+    }
   };
   visit(doc);
-  const main =
-    all.find((n) => tag(n) === "main") ??
-    all.find((n) => tag(n) === "article") ??
-    all.find((n) => tag(n) === "body") ??
-    doc;
-  const omissions = ["仅提取静态 HTML；未执行脚本、未访问登录区域或链接附件"];
-  const images = all.filter((n) => ["img", "video", "audio", "iframe", "object"].includes(tag(n))).length;
-  if (images) omissions.push(`${images} 个图像/媒体/嵌入内容未解析`);
-  const MAX_EXTRACTED_TABLE_CELLS = opts?.maxTableCells ?? 20_000;
-  const MAX_EXTRACTED_BYTES = opts?.maxBytes ?? DROP_BYTES;
-  let totalExpandedTableCells = 0;
-  let totalEstimatedTableBytes = 0;
   const isSkippedElement = (node: Node) => {
     const nt = tag(node);
     return (
@@ -40,18 +32,44 @@ export function extractHtml(html: string, url: string, opts?: { maxTableCells?: 
       attr(node, "aria-hidden") === "true"
     );
   };
+  const hasSkippedAncestor = (node: Node) => {
+    let cur: Node | undefined = node;
+    while (cur) {
+      if (isSkippedElement(cur)) return true;
+      cur = parentMap.get(cur);
+    }
+    return false;
+  };
+  const main =
+    all.find((n) => tag(n) === "main" && !hasSkippedAncestor(n)) ??
+    all.find((n) => tag(n) === "article" && !hasSkippedAncestor(n)) ??
+    all.find((n) => tag(n) === "body" && !hasSkippedAncestor(n)) ??
+    doc;
+  const omissions = ["仅提取静态 HTML；未执行脚本、未访问登录区域或链接附件"];
+  const images = all.filter((n) => ["img", "video", "audio", "iframe", "object"].includes(tag(n))).length;
+  if (images) omissions.push(`${images} 个图像/媒体/嵌入内容未解析`);
+  const MAX_EXTRACTED_TABLE_CELLS = opts?.maxTableCells ?? 20_000;
+  const MAX_EXTRACTED_BYTES = opts?.maxBytes ?? DROP_BYTES;
+  let totalExpandedTableCells = 0;
+  let totalEstimatedTableBytes = 0;
   const text = (n: Node): string => {
     if ("value" in n) return n.value;
     const t = tag(n);
     if (isSkippedElement(n)) return "";
     if (t === "table") {
       const captions: string[] = [];
-      const trEntries: { tr: Node; groupId: number; hiddenRow: boolean }[] = [];
+      type SectionKind = "thead" | "tbody" | "tfoot";
+      const rawTrEntries: { tr: Node; groupId: number; section: SectionKind; hiddenRow: boolean }[] = [];
       let nextGroupId = 1;
-      const collectRows = (node: Node, currentGroupId: number) => {
+      const collectRows = (node: Node, currentGroupId: number, currentSection: SectionKind) => {
         const nt = tag(node);
         if (nt === "tr") {
-          trEntries.push({ tr: node, groupId: currentGroupId, hiddenRow: isSkippedElement(node) });
+          rawTrEntries.push({
+            tr: node,
+            groupId: currentGroupId,
+            section: currentSection,
+            hiddenRow: isSkippedElement(node),
+          });
           return;
         }
         if (isSkippedElement(node)) return;
@@ -64,13 +82,20 @@ export function extractHtml(html: string, url: string, opts?: { maxTableCells?: 
           if (cap) captions.push(cap);
           return;
         }
-        const childGroupId =
-          nt === "thead" || nt === "tbody" || nt === "tfoot" ? nextGroupId++ : currentGroupId;
+        const isRowGroup = nt === "thead" || nt === "tbody" || nt === "tfoot";
+        const childGroupId = isRowGroup ? nextGroupId++ : currentGroupId;
+        const childSection: SectionKind =
+          nt === "thead" || nt === "tbody" || nt === "tfoot" ? nt : currentSection;
         for (const child of children(node)) {
-          if (tag(child) !== "table") collectRows(child, childGroupId);
+          if (tag(child) !== "table") collectRows(child, childGroupId, childSection);
         }
       };
-      collectRows(n, 0);
+      collectRows(n, 0, "tbody");
+      const trEntries = [
+        ...rawTrEntries.filter((r) => r.section === "thead"),
+        ...rawTrEntries.filter((r) => r.section === "tbody"),
+        ...rawTrEntries.filter((r) => r.section === "tfoot"),
+      ];
       const groupEndRow = new Map<number, number>();
       trEntries.forEach(({ groupId }, idx) => {
         groupEndRow.set(groupId, idx + 1);

@@ -222,6 +222,7 @@ export interface HardwareDeployCalculatorRoundTrip {
   readonly dpLocal?: number | undefined;
   readonly pcp?: number | undefined;
   readonly dcp?: number | undefined;
+  readonly enableEplb?: boolean | undefined;
   readonly blockSize?: number | undefined;
   readonly numSpecTokens?: number | undefined;
   readonly speculativeConfig?: Readonly<Record<string, unknown>> | undefined;
@@ -335,6 +336,7 @@ export function encodeHardwareDeployOverlay(payload: HardwareDeployOverlayPayloa
     if (c.dpLocal !== undefined) wire.dl = c.dpLocal;
     if (c.pcp !== undefined && c.pcp !== 1) wire.pcp = c.pcp;
     if (c.dcp !== undefined && c.dcp !== 1) wire.dcp = c.dcp;
+    if (c.enableEplb) wire.eb = 1;
     if (c.blockSize !== undefined) wire.bs = Math.trunc(c.blockSize);
     if (c.numSpecTokens !== undefined && c.numSpecTokens > 0) wire.st = Math.trunc(c.numSpecTokens);
     if (c.speculativeConfig) {
@@ -478,6 +480,10 @@ export function parseHardwareDeployOverlay(
     const bs = parseBoundedInt(obj.bs, 16, 1024);
     if (bs === null) return null;
     calc.blockSize = bs;
+  }
+  if (obj.eb !== undefined) {
+    if (obj.eb !== 0 && obj.eb !== 1 && typeof obj.eb !== "boolean") return null;
+    if (obj.eb) calc.enableEplb = true;
   }
   if (obj.st !== undefined) {
     const st = parseBoundedInt(obj.st, 1, 64);
@@ -869,6 +875,7 @@ export function buildCalculatorReturnToFromDeploy(
   if (c?.pcp && c.pcp !== 1) next.set("pcp", String(c.pcp));
   if (c?.dcp && c.dcp !== 1) next.set("dcp", String(c.dcp));
   next.set("ep", payload.ep ? "1" : "0");
+  if (c?.enableEplb) next.set("eplb", "1");
   const fixed2 = Number(payload.u.toFixed(2));
   next.set(
     "u",
@@ -1878,6 +1885,9 @@ function matchSingleDeployPresetSegment(
  * 明确拒绝蒸馏版（如 `DeepSeek-R1-Distill-Qwen-32B`、`0528-Qwen3`）、多模态 VL/Audio/Omni、Lite/V2、占位符 `<model>`、未展开变量 `$VAR`，
  * 以及不同路径段出现不同预设身份（如 `/srv/Qwen3-32B/Qwen3-8B`）的歧义路径。
  */
+const NEUTRAL_CHECKPOINT_LEAF_SEGMENT_RE =
+  /^(?:snapshots|[0-9a-f]{7,64}|main|master|latest|v\d+(?:\.\d+)*|checkpoint(?:[-_]\d+)?|step[-_]\d+|epoch[-_]\d+|weights|safetensors|pytorch|hf|model|models)$/i;
+
 export function matchDeployPresetModelKey(
   modelText: string | null | undefined,
   options?: { readonly allowShortMoeAlias?: boolean | undefined },
@@ -1897,13 +1907,22 @@ export function matchDeployPresetModelKey(
 
   const allowShort = Boolean(options?.allowShortMoeAlias);
   const segments = s.split(/[\\/]+/).filter((seg) => seg.length > 0);
-  const matched = new Set<DeployOverlayModelKey>();
+  if (segments.length === 0) return null;
+  let effectiveCheckpointSeg = segments[segments.length - 1]!;
+  for (let i = segments.length - 1; i >= 0; i -= 1) {
+    const cand = segments[i]!;
+    if (!NEUTRAL_CHECKPOINT_LEAF_SEGMENT_RE.test(cand)) {
+      effectiveCheckpointSeg = cand;
+      break;
+    }
+  }
+  const leafHit = matchSingleDeployPresetSegment(effectiveCheckpointSeg, allowShort);
+  if (!leafHit) return null;
   for (const seg of segments) {
     const segHit = matchSingleDeployPresetSegment(seg, allowShort);
-    if (segHit) matched.add(segHit);
+    if (segHit && segHit !== leafHit) return null;
   }
-  if (matched.size !== 1) return null;
-  return [...matched][0] ?? null;
+  return leafHit;
 }
 
 /**
@@ -1930,16 +1949,13 @@ export function buildHardwareDeployHrefFromCommand(
   if (parsed.rawDtype !== undefined && !ALLOWED_RAW_DTYPES.has(parsed.rawDtype.toLowerCase())) {
     return null;
   }
-  const SAFE_HANDOFF_LOAD_FORMATS = new Set(["auto", "safetensors", "pt", "fastsafetensors"]);
-  if (!options?.allowBlocked) {
-    if (parsed.unknownFlags.length > 0) return null;
-    if (parsed.couplingInput.isLoraEnabled) return null;
-    if (
-      parsed.loadFormat !== null &&
-      !SAFE_HANDOFF_LOAD_FORMATS.has(parsed.loadFormat.trim().toLowerCase())
-    ) {
-      return null;
-    }
+  // Model-defining flags, unknown flags, and non-default serving/loader options must NEVER be silently dropped,
+  // even when `allowBlocked` is set for ConfigDoctor's 3D blocker preview.
+  if (parsed.unknownFlags.length > 0) return null;
+  if (parsed.couplingInput.isLoraEnabled) return null;
+  if (parsed.servedModelName !== null) return null;
+  if (parsed.loadFormat !== null && parsed.loadFormat.trim().toLowerCase() !== "auto") {
+    return null;
   }
   const OVERRIDE_KV_FLAG_RE =
     /(?:^|\s)--(?:kv[-_]cache[-_]memory[-_]bytes|num[-_]gpu[-_]blocks[-_]override)(?:\s|=|$)/i;
@@ -2105,20 +2121,11 @@ export function buildHardwareDeployHrefFromCommand(
   }
   const hcclBuffsizeMiB =
     rawHcclBuff && /^\d+$/.test(rawHcclBuff) ? Math.min(65_536, Number.parseInt(rawHcclBuff, 10)) : undefined;
-  const isAutoMaxModelLen = /(?:^|\s)--max[-_]model[-_]len(?:=|\s+)(?:auto|-1)(?:\s|$)/i.test(
-    parsed.normalizedCommandLine,
-  );
-  const autoMaxModelLen: "auto" | "-1" | undefined =
-    parsed.autoMaxModelLen ??
-    (isAutoMaxModelLen
-      ? /(?:^|\s)--max[-_]model[-_]len(?:=|\s+)-1(?:\s|$)/.test(parsed.normalizedCommandLine)
-        ? "-1"
-        : "auto"
-      : undefined);
+  const autoMaxModelLen: "auto" | "-1" | undefined = parsed.autoMaxModelLen;
   const allowLongMaxModelLen = Boolean(ci.allowLongMaxModelLen);
   const cleanSpecConfig =
     parsed.speculativeConfig !== null ? sanitizeSpeculativeConfigRecord(parsed.speculativeConfig) : undefined;
-  if (parsed.speculativeConfig !== null && !cleanSpecConfig && !options?.allowBlocked) {
+  if (parsed.speculativeConfig !== null && !cleanSpecConfig) {
     return null;
   }
   const rawDtypeLower = parsed.rawDtype?.toLowerCase();
@@ -2129,7 +2136,7 @@ export function buildHardwareDeployHrefFromCommand(
         ? "bfloat16"
         : undefined;
   const safeCliModelName = sanitizeCliModelName(parsed.model);
-  if (parsed.model !== null && !safeCliModelName && !options?.allowBlocked) {
+  if (parsed.model !== null && !safeCliModelName) {
     return null;
   }
 
@@ -2251,6 +2258,7 @@ export function buildHardwareDeployHrefFromCommand(
         ...(parsed.dataParallelSizeLocal !== undefined ? { dpLocal: parsed.dataParallelSizeLocal } : {}),
         pcp,
         dcp,
+        ...(enableEplb ? { enableEplb: true } : {}),
         ...(ci.userSpecifiedBlockSize && ci.blockSize !== undefined ? { blockSize: ci.blockSize } : {}),
         ...(ci.numSpecTokens !== undefined && ci.numSpecTokens > 0
           ? { numSpecTokens: ci.numSpecTokens }

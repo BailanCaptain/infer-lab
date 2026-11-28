@@ -164,6 +164,7 @@ export interface CalculatorQueryOverrides {
   pcpSize?: number | undefined;
   dcpSize?: number | undefined;
   enableEp?: boolean | undefined;
+  enableEplb?: boolean | undefined;
   gpuMemoryUtilization?: number | undefined;
   blockSize?: number | undefined;
   numSpecTokens?: number | undefined;
@@ -253,6 +254,8 @@ export function parseCalculatorQueryParams(params: URLSearchParams): CalculatorQ
   const ep = params.get("ep");
   if (ep === "1" || ep === "true") out.enableEp = true;
   else if (ep === "0" || ep === "false") out.enableEp = false;
+  const eplb = params.get("eplb")?.trim().toLowerCase();
+  if (eplb === "1" || eplb === "true") out.enableEplb = true;
 
   const uRaw = params.get("u");
   if (uRaw && /^\d*(?:\.\d+)?$/.test(uRaw)) {
@@ -416,6 +419,7 @@ export function buildCalculatorQueryParams(
     next.set("dcp", String(input.dcpSize));
   }
   if (input.enableEp !== undefined) next.set("ep", input.enableEp ? "1" : "0");
+  if (input.enableEplb) next.set("eplb", "1");
   if (input.gpuMemoryUtilization !== undefined) {
     const fixed2 = Number(input.gpuMemoryUtilization.toFixed(2));
     next.set(

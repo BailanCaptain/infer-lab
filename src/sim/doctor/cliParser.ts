@@ -1526,10 +1526,79 @@ export function parseSpeculativeIntValue(val: unknown): number | undefined {
   }
   if (typeof val === "string") {
     const trimmed = val.trim();
-    if (/^[+-]?\d+(?:_?\d)*$/.test(trimmed)) {
+    if (/^[+-]?\d+(?:_?\d)*(?:\.0+(?:_?0)*)?$/.test(trimmed)) {
       const n = Number(trimmed.replace(/_/g, ""));
       if (Number.isSafeInteger(n)) return n;
     }
+  }
+  return undefined;
+}
+
+const ALLOWED_SPECULATIVE_CONFIG_KEYS: ReadonlySet<string> = new Set([
+  "enforce_eager",
+  "num_speculative_tokens",
+  "model",
+  "method",
+  "draft_tensor_parallel_size",
+  "tensor_parallel_size",
+  "quantization",
+  "moe_backend",
+  "attention_backend",
+  "kv_cache_dtype",
+  "max_model_len",
+  "revision",
+  "code_revision",
+  "index_share_for_mtp_iteration",
+  "disable_padded_drafter_batch",
+  "disable_eagle_block_drop",
+  "use_local_argmax_reduction",
+  "use_heterogeneous_vocab",
+  "prompt_lookup_max",
+  "prompt_lookup_min",
+  "parallel_drafting",
+  "num_speculative_tokens_per_batch_size",
+  "suffix_decoding_max_tree_depth",
+  "suffix_decoding_max_cached_requests",
+  "suffix_decoding_max_spec_factor",
+  "suffix_decoding_min_token_prob",
+  "draft_load_config",
+  "rejection_sample_method",
+  "synthetic_acceptance_rates",
+  "synthetic_acceptance_length",
+  "enable_adaptive_verification",
+  "draft_sample_method",
+  "dspark_draft_topk",
+]);
+
+function parsePydanticSpecBool(val: unknown): boolean | undefined {
+  if (typeof val === "boolean") return val;
+  if (val === 1 || val === 0) return val === 1;
+  if (typeof val === "string") {
+    const s = val.trim().toLowerCase();
+    if (s === "true" || s === "1" || s === "yes" || s === "on" || s === "t" || s === "y") return true;
+    if (s === "false" || s === "0" || s === "no" || s === "off" || s === "f" || s === "n") return false;
+  }
+  return undefined;
+}
+
+export function resolveEffectiveSpeculativeTokens(
+  specConfig: Readonly<Record<string, unknown>>,
+): number | undefined {
+  if (
+    Object.hasOwn(specConfig, "num_speculative_tokens") &&
+    specConfig.num_speculative_tokens !== undefined
+  ) {
+    return parseSpeculativeIntValue(specConfig.num_speculative_tokens);
+  }
+  const effMethod = inferEffectiveSpeculativeMethod(specConfig);
+  if (effMethod === "suffix") {
+    if (
+      Object.hasOwn(specConfig, "suffix_decoding_max_tree_depth") &&
+      specConfig.suffix_decoding_max_tree_depth !== undefined
+    ) {
+      return parseSpeculativeIntValue(specConfig.suffix_decoding_max_tree_depth);
+    }
+    return 24;
   }
   return undefined;
 }
@@ -1562,6 +1631,12 @@ export function validateSpeculativeConfigSemantics(
   specConfig: Readonly<Record<string, unknown>>,
   opts?: { targetTpSize?: number | undefined },
 ): string | null {
+  const unknownSpecKeys = Object.keys(specConfig)
+    .filter((k) => !ALLOWED_SPECULATIVE_CONFIG_KEYS.has(k))
+    .sort();
+  if (unknownSpecKeys.length > 0) {
+    return `ValidationError: --speculative-config 包含未知字段（Pydantic extra="forbid" 拒收）：${unknownSpecKeys.join("、")}。`;
+  }
   if (
     Object.hasOwn(specConfig, "tensor_parallel_size") &&
     specConfig.tensor_parallel_size !== undefined &&
@@ -1585,22 +1660,64 @@ export function validateSpeculativeConfigSemantics(
   ) {
     return `ValidationError: --speculative-config.model 必须为非空字符串（收到 ${JSON.stringify(specConfig.model)}）。`;
   }
-  const effMethod = inferEffectiveSpeculativeMethod(specConfig);
-  const rawSt = Object.hasOwn(specConfig, "num_speculative_tokens")
-    ? specConfig.num_speculative_tokens
-    : undefined;
-  let specTokens: number | undefined;
-  if (rawSt !== undefined && rawSt !== null) {
-    specTokens = parseSpeculativeIntValue(rawSt);
-    if (specTokens === undefined || specTokens < 1) {
-      return `ValidationError: --speculative-config.num_speculative_tokens 必须为 >= 1 的整数（收到 ${JSON.stringify(rawSt)}）。`;
+  if (Object.hasOwn(specConfig, "draft_sample_method") && specConfig.draft_sample_method !== undefined) {
+    if (specConfig.draft_sample_method !== "greedy" && specConfig.draft_sample_method !== "probabilistic") {
+      return `ValidationError: --speculative-config.draft_sample_method 仅支持 'greedy' 或 'probabilistic'（收到 ${JSON.stringify(specConfig.draft_sample_method)}）。`;
     }
-  } else {
+  }
+  if (
+    Object.hasOwn(specConfig, "rejection_sample_method") &&
+    specConfig.rejection_sample_method !== undefined
+  ) {
+    if (
+      specConfig.rejection_sample_method !== "standard" &&
+      specConfig.rejection_sample_method !== "synthetic" &&
+      specConfig.rejection_sample_method !== "block"
+    ) {
+      return `ValidationError: --speculative-config.rejection_sample_method 仅支持 'standard'、'synthetic' 或 'block'（收到 ${JSON.stringify(specConfig.rejection_sample_method)}）。`;
+    }
+  }
+  for (const boolKey of [
+    "disable_padded_drafter_batch",
+    "disable_eagle_block_drop",
+    "use_local_argmax_reduction",
+    "use_heterogeneous_vocab",
+    "parallel_drafting",
+    "enable_adaptive_verification",
+  ] as const) {
+    if (Object.hasOwn(specConfig, boolKey) && specConfig[boolKey] !== undefined) {
+      if (parsePydanticSpecBool(specConfig[boolKey]) === undefined) {
+        return `ValidationError: --speculative-config.${boolKey} 必须为布尔值（收到 ${JSON.stringify(specConfig[boolKey])}）。`;
+      }
+    }
+  }
+  for (const optBoolKey of ["enforce_eager", "index_share_for_mtp_iteration"] as const) {
+    if (
+      Object.hasOwn(specConfig, optBoolKey) &&
+      specConfig[optBoolKey] !== undefined &&
+      specConfig[optBoolKey] !== null
+    ) {
+      if (parsePydanticSpecBool(specConfig[optBoolKey]) === undefined) {
+        return `ValidationError: --speculative-config.${optBoolKey} 必须为布尔值或 null（收到 ${JSON.stringify(specConfig[optBoolKey])}）。`;
+      }
+    }
+  }
+  const effMethod = inferEffectiveSpeculativeMethod(specConfig);
+  const hasExplicitStKey =
+    Object.hasOwn(specConfig, "num_speculative_tokens") && specConfig.num_speculative_tokens !== undefined;
+  let specTokens: number | undefined;
+  if (hasExplicitStKey) {
+    // SpeculativeConfig.num_speculative_tokens is declared as non-nullable `int = Field(default=None, gt=0)`,
+    // so an explicit `null` fails Pydantic int validation even when method='draft_model'.
+    specTokens = parseSpeculativeIntValue(specConfig.num_speculative_tokens);
+    if (specTokens === undefined || specTokens < 1) {
+      return `ValidationError: --speculative-config.num_speculative_tokens 必须为 >= 1 的整数（收到 ${JSON.stringify(specConfig.num_speculative_tokens)}）。`;
+    }
+  } else if (effMethod !== "suffix") {
     const hasDraftModel = typeof specConfig.model === "string" && specConfig.model.trim().length > 0;
     const requiresExplicitTokens =
       effMethod === "ngram" ||
       effMethod === "ngram_gpu" ||
-      effMethod === "suffix" ||
       effMethod === "extract_hidden_states" ||
       effMethod === "custom_class" ||
       !hasDraftModel;
@@ -1633,34 +1750,100 @@ export function validateSpeculativeConfigSemantics(
       }
     }
   }
-  for (const [key, minVal] of [
-    ["suffix_decoding_max_tree_depth", 1],
-    ["suffix_decoding_max_cached_requests", 0],
-  ] as const) {
-    if (Object.hasOwn(specConfig, key) && specConfig[key] !== undefined) {
-      const parsed = parseSpeculativeIntValue(specConfig[key]);
-      if (parsed === undefined || parsed < minVal) {
-        return `ValidationError: --speculative-config.${key} 必须为 >= ${minVal} 的整数（收到 ${JSON.stringify(specConfig[key])}）。`;
-      }
+  // Type-check non-nullable suffix fields on all configs; run range checks inside suffix branch only (matching _validate_suffix_decoding)
+  let parsedSuffixTreeDepth = 24;
+  if (
+    Object.hasOwn(specConfig, "suffix_decoding_max_tree_depth") &&
+    specConfig.suffix_decoding_max_tree_depth !== undefined
+  ) {
+    const parsed = parseSpeculativeIntValue(specConfig.suffix_decoding_max_tree_depth);
+    if (parsed === undefined) {
+      return `ValidationError: --speculative-config.suffix_decoding_max_tree_depth 必须为整数（收到 ${JSON.stringify(specConfig.suffix_decoding_max_tree_depth)}）。`;
     }
+    parsedSuffixTreeDepth = parsed;
   }
+  let parsedSuffixCachedReqs = 10000;
+  if (
+    Object.hasOwn(specConfig, "suffix_decoding_max_cached_requests") &&
+    specConfig.suffix_decoding_max_cached_requests !== undefined
+  ) {
+    const parsed = parseSpeculativeIntValue(specConfig.suffix_decoding_max_cached_requests);
+    if (parsed === undefined) {
+      return `ValidationError: --speculative-config.suffix_decoding_max_cached_requests 必须为整数（收到 ${JSON.stringify(specConfig.suffix_decoding_max_cached_requests)}）。`;
+    }
+    parsedSuffixCachedReqs = parsed;
+  }
+  let parsedSuffixSpecFactor = 1.0;
   if (
     Object.hasOwn(specConfig, "suffix_decoding_max_spec_factor") &&
     specConfig.suffix_decoding_max_spec_factor !== undefined
   ) {
     const sf = parsePydanticNoBoolFloat(specConfig.suffix_decoding_max_spec_factor);
-    if (sf === undefined || !Number.isFinite(sf) || sf < 0) {
-      return `ValueError: --speculative-config.suffix_decoding_max_spec_factor 必须为 >= 0 的有限数值（收到 ${JSON.stringify(specConfig.suffix_decoding_max_spec_factor)}）。`;
+    if (sf === undefined || !Number.isFinite(sf)) {
+      return `ValidationError: --speculative-config.suffix_decoding_max_spec_factor 必须为有限数值（收到 ${JSON.stringify(specConfig.suffix_decoding_max_spec_factor)}）。`;
     }
+    parsedSuffixSpecFactor = sf;
   }
+  let parsedSuffixMinProb = 0.1;
   if (
     Object.hasOwn(specConfig, "suffix_decoding_min_token_prob") &&
     specConfig.suffix_decoding_min_token_prob !== undefined
   ) {
     const prob = parsePydanticNoBoolFloat(specConfig.suffix_decoding_min_token_prob);
-    if (prob === undefined || !Number.isFinite(prob) || prob < 0 || prob > 1) {
-      return `ValueError: --speculative-config.suffix_decoding_min_token_prob 必须落在 [0, 1] 区间内（收到 ${JSON.stringify(specConfig.suffix_decoding_min_token_prob)}）。`;
+    if (prob === undefined || !Number.isFinite(prob)) {
+      return `ValidationError: --speculative-config.suffix_decoding_min_token_prob 必须为有限数值（收到 ${JSON.stringify(specConfig.suffix_decoding_min_token_prob)}）。`;
     }
+    parsedSuffixMinProb = prob;
+  }
+  if (effMethod === "suffix") {
+    if (parsedSuffixTreeDepth < 1) {
+      return `ValueError: suffix_decoding_max_tree_depth=${parsedSuffixTreeDepth} 必须 >= 1。`;
+    }
+    if (parsedSuffixCachedReqs < 0) {
+      return `ValueError: suffix_decoding_max_cached_requests=${parsedSuffixCachedReqs} 必须 >= 0。`;
+    }
+    if (parsedSuffixSpecFactor < 0) {
+      return `ValueError: suffix_decoding_max_spec_factor=${parsedSuffixSpecFactor} 必须 >= 0。`;
+    }
+    if (parsedSuffixMinProb < 0 || parsedSuffixMinProb > 1) {
+      return `ValueError: suffix_decoding_min_token_prob=${parsedSuffixMinProb} 必须落在 [0, 1] 区间内。`;
+    }
+    specTokens ??= parsedSuffixTreeDepth;
+  }
+  if (parsePydanticSpecBool(specConfig.use_heterogeneous_vocab) === true) {
+    if (effMethod !== "draft_model") {
+      return "ValueError: --speculative-config.use_heterogeneous_vocab=true 仅支持 method='draft_model'（vllm/config/speculative.py#L1819-L1822）。";
+    }
+    const sampleM = specConfig.draft_sample_method ?? "greedy";
+    if (sampleM !== "greedy") {
+      return "ValueError: --speculative-config.use_heterogeneous_vocab=true 当前仅支持 draft_sample_method='greedy'。";
+    }
+  }
+  if (
+    specConfig.index_share_for_mtp_iteration !== undefined &&
+    specConfig.index_share_for_mtp_iteration !== null &&
+    effMethod !== "mtp"
+  ) {
+    return "ValueError: --speculative-config.index_share_for_mtp_iteration 仅支持 method='mtp'。";
+  }
+  if (
+    parsePydanticSpecBool(specConfig.enable_adaptive_verification) === true &&
+    parsePydanticSpecBool(specConfig.use_local_argmax_reduction) === true &&
+    effMethod !== "dspark"
+  ) {
+    return "ValueError: enable_adaptive_verification 与 use_local_argmax_reduction 不能同时开启。";
+  }
+  const rejMethod = specConfig.rejection_sample_method ?? "standard";
+  const hasSynthRates =
+    specConfig.synthetic_acceptance_rates !== undefined && specConfig.synthetic_acceptance_rates !== null;
+  const hasSynthLen =
+    specConfig.synthetic_acceptance_length !== undefined && specConfig.synthetic_acceptance_length !== null;
+  if (rejMethod === "synthetic") {
+    if (hasSynthRates === hasSynthLen) {
+      return "ValueError: rejection_sample_method='synthetic' 必须且仅能指定 synthetic_acceptance_rates 或 synthetic_acceptance_length 之一。";
+    }
+  } else if (hasSynthRates || hasSynthLen) {
+    return "ValueError: synthetic_acceptance_rates / synthetic_acceptance_length 仅在 rejection_sample_method='synthetic' 时合法。";
   }
   if (effMethod === "ngram" || effMethod === "ngram_gpu") {
     const minVal =
@@ -5054,8 +5237,8 @@ export function parseVllmServeCommand(
           "请检查 --speculative-config 的 method（严格区分大小写）、num_speculative_tokens（>= 1 整数）及 n-gram / suffix 取值范围。",
       });
     }
-    const specTokens = parseSpeculativeIntValue(speculativeConfig.num_speculative_tokens);
-    if (specTokens !== undefined) couplingInput.numSpecTokens = specTokens;
+    const specTokens = resolveEffectiveSpeculativeTokens(speculativeConfig);
+    if (specTokens !== undefined && specTokens >= 1) couplingInput.numSpecTokens = specTokens;
     if (typeof speculativeConfig.method === "string") {
       couplingInput.rawSpeculativeMethod = speculativeConfig.method;
     }

@@ -210,6 +210,29 @@ it("collapses multi-paragraph HTML table cells into contiguous GFM rows with hea
     const invalidSpan = extractHtml(invalidSpanHtml, "https://example.com/invalid-span");
     expect(invalidSpan.text).toContain(["| A | B |", "| --- | --- |", "| 1 | 2 |"].join("\n"));
   }
+
+  // Round-13 P2 #6: tfoot placed before tbody in source order emits footer rows LAST so tbody header stays GFM header
+  const tfootBeforeTbodyHtml =
+    "<html><main><p>" +
+    "这是一段超过八十个字符的说明正文，用于验证网页表格脚注块放在表体块之前时仍按标准行顺序把页脚行排在最后。" +
+    "</p><table>" +
+    "<tfoot><tr><td>Totals</td><td>230</td></tr></tfoot>" +
+    "<tbody><tr><th>Unit</th><th>Count</th></tr><tr><td>A</td><td>100</td></tr></tbody>" +
+    "</table></main></html>";
+  const tfootExtracted = extractHtml(tfootBeforeTbodyHtml, "https://example.com/tfoot-order");
+  expect(tfootExtracted.text).toContain(
+    ["| Unit | Count |", "| --- | --- |", "| A | 100 |", "| Totals | 230 |"].join("\n"),
+  );
+
+  // Round-13 P2 #7: hidden <main> followed by visible <main> extracts the visible <main>
+  const hiddenMainFirstHtml =
+    "<html><body>" +
+    "<main hidden><p>隐藏占位壳</p></main>" +
+    "<main><p>这是一段完全可见且远超过一百个字符长度要求的正式技术文章主体内容，专门用于验证当前面存在带隐藏属性的主元素占位节点时静态网页提取器仍能准确跳过隐藏节点并选中真正可见的主元素正文内容而不是误判正文不足而报错。</p></main>" +
+    "</body></html>";
+  const visibleMain = extractHtml(hiddenMainFirstHtml, "https://example.com/hidden-main");
+  expect(visibleMain.text).toContain("正式技术文章主体内容");
+  expect(visibleMain.text).not.toContain("隐藏占位壳");
 });
 it("rejects local/private and alternative IP encodings before any request", async () => {
   for (const address of [

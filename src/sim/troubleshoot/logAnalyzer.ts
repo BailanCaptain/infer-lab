@@ -284,8 +284,8 @@ function extractPid(line: string): number | null {
 }
 
 const VISIBLE_DEVICES_LOG_RE =
-  /ASCEND_RT_VISIBLE_DEVICES['"\s:=]+([0-9]+(?:\s*,\s*[0-9]+)*)(?=$|['"\s;)\]}])/i;
-const VISIBLE_DEVICES_ANY_ASSIGN_RE = /ASCEND_RT_VISIBLE_DEVICES['"\s]*[:=]/i;
+  /(?<![A-Za-z0-9_])ASCEND_RT_VISIBLE_DEVICES['"\s:=]+([0-9]+(?:\s*,\s*[0-9]+)*)(?=$|['"\s;)\]}])/i;
+const VISIBLE_DEVICES_ANY_ASSIGN_RE = /(?<![A-Za-z0-9_])ASCEND_RT_VISIBLE_DEVICES['"\s]*[:=]/i;
 
 interface VisibleDevicesDeclaration {
   epochId: number;
@@ -857,13 +857,13 @@ function haveComparableDeclTimestamps(
 }
 
 function annotateLineVisibleDevices(lines: ParsedLogLine[]): void {
-  const decls: VisibleDevicesDeclaration[] = [];
+  const signalLines = lines.filter((l) => classifyLineSignal(l) !== null);
+  const rawDecls: Omit<VisibleDevicesDeclaration, "epochId">[] = [];
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i]!;
     const parsedVal = parseVisibleDevicesValue(line.rawLine);
     if (!parsedVal.matched) continue;
-    decls.push({
-      epochId: decls.length,
+    rawDecls.push({
       lineIdx: i,
       lineNumber: line.lineNumber,
       hostKey: (line.hostTag ?? "").toLowerCase(),
@@ -872,7 +872,47 @@ function annotateLineVisibleDevices(lines: ParsedLogLine[]): void {
       devices: parsedVal.devices,
     });
   }
-  if (decls.length === 0) return;
+  if (rawDecls.length === 0) return;
+
+  // Order declarations chronologically when comparable timestamps exist, else by lineIdx, to assign true process-restart epochs
+  const orderedForEpochs = [...rawDecls].sort((a, b) => {
+    if (haveComparableDeclTimestamps(a, b) && a.timestampMs !== b.timestampMs) {
+      return a.timestampMs! - b.timestampMs!;
+    }
+    return a.lineIdx - b.lineIdx;
+  });
+  let nextEpochId = 0;
+  const epochMap = new Map<Omit<VisibleDevicesDeclaration, "epochId">, number>();
+  for (let k = 0; k < orderedForEpochs.length; k += 1) {
+    const cur = orderedForEpochs[k]!;
+    if (k === 0) {
+      epochMap.set(cur, nextEpochId);
+      continue;
+    }
+    const prev = orderedForEpochs[k - 1]!;
+    const sameDevs =
+      cur.devices !== null && prev.devices !== null && sameDeviceList(cur.devices, prev.devices);
+    const sameHost = cur.hostKey === prev.hostKey;
+    const faultBetween = signalLines.some((sig) => {
+      if (haveComparableDeclTimestamps(sig, cur) && haveComparableDeclTimestamps(sig, prev)) {
+        return sig.timestampMs! >= prev.timestampMs! && sig.timestampMs! <= cur.timestampMs!;
+      }
+      if (haveComparableDeclTimestamps(sig, cur)) {
+        return sig.timestampMs! <= cur.timestampMs! && sig.lineNumber > prev.lineNumber;
+      }
+      return sig.lineNumber > prev.lineNumber && sig.lineNumber < cur.lineNumber;
+    });
+    const largeTimeJump =
+      haveComparableDeclTimestamps(prev, cur) && Math.abs(cur.timestampMs! - prev.timestampMs!) > 60_000;
+    if (!sameDevs || !sameHost || faultBetween || largeTimeJump) {
+      nextEpochId += 1;
+    }
+    epochMap.set(cur, nextEpochId);
+  }
+  const decls: VisibleDevicesDeclaration[] = rawDecls.map((d) => ({
+    ...d,
+    epochId: epochMap.get(d) ?? 0,
+  }));
 
   const hostScopedDecls = decls.filter((d) => d.hostKey !== "");
   let multiHostDisagree = false;
@@ -901,15 +941,44 @@ function annotateLineVisibleDevices(lines: ParsedLogLine[]): void {
       continue;
     }
 
-    const preceding = compatible.filter(
-      (d) =>
-        d.lineIdx <= i && !(haveComparableDeclTimestamps(d, target) && d.timestampMs! > target.timestampMs!),
+    const tsEligible = compatible.filter(
+      (d) => haveComparableDeclTimestamps(d, target) && d.timestampMs! <= target.timestampMs!,
     );
+    const preceding =
+      tsEligible.length > 0
+        ? [
+            ...tsEligible,
+            ...compatible.filter((d) => !haveComparableDeclTimestamps(d, target) && d.lineIdx <= i),
+          ]
+        : compatible.filter(
+            (d) =>
+              d.lineIdx <= i &&
+              !(haveComparableDeclTimestamps(d, target) && d.timestampMs! > target.timestampMs!),
+          );
     if (preceding.length > 0) {
-      const latest = preceding[preceding.length - 1]!;
+      let latest = preceding[preceding.length - 1]!;
+      const comparableInPreceding = preceding.filter((d) => haveComparableDeclTimestamps(d, target));
+      if (comparableInPreceding.length > 0) {
+        latest = comparableInPreceding.reduce((best, cur) =>
+          cur.timestampMs! > best.timestampMs! ||
+          (cur.timestampMs! === best.timestampMs! && cur.lineIdx > best.lineIdx)
+            ? cur
+            : best,
+        );
+      }
       const latestDevices = latest.devices;
+      const untimestampedOverrideConflict =
+        comparableInPreceding.length > 0 &&
+        preceding.some(
+          (p) =>
+            !haveComparableDeclTimestamps(p, target) &&
+            p.lineIdx > latest.lineIdx &&
+            p.lineIdx <= i &&
+            (latestDevices === null || p.devices === null || !sameDeviceList(p.devices, latestDevices)),
+        );
       const concurrentConflict =
         latestDevices === null ||
+        untimestampedOverrideConflict ||
         preceding.some(
           (p) =>
             p !== latest &&
@@ -986,6 +1055,7 @@ function isSlotMappableSignal(
 function hasConflictingVisibleDevices(a: ParsedLogLine, b: ParsedLogLine): boolean {
   if (a.visibleDevicesAmbiguous || b.visibleDevicesAmbiguous) return true;
   if (a.visibleDevices === undefined && b.visibleDevices === undefined) return false;
+  if ((a.visibleDevicesEpoch ?? null) !== (b.visibleDevicesEpoch ?? null)) return true;
   return !sameNullableDeviceList(a.visibleDevices ?? null, b.visibleDevices ?? null);
 }
 

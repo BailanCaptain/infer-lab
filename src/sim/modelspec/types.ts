@@ -104,6 +104,8 @@ export interface ModelSpec {
   maxPosition: number;
   /** 经 vLLM _get_and_verify_max_len 推导后的最大上下文上限（含 linear/dynamic 等未预乘 factor，YaRN/LongRoPE 不重复乘） */
   derivedMaxPosition?: number | undefined;
+  /** vLLM --max-model-len auto / -1 的默认起始上限（LongRoPE 下取 original_max_position_embeddings，其余取 derivedMaxPosition） */
+  autoDefaultMaxPosition?: number | undefined;
   /** config.json 顶层或 text_config 声明的 model_max_length（供 --max-model-len 校验优先级使用） */
   modelMaxLength?: number | undefined;
   /** 是否声明了 rope_scaling（如 YaRN / Dynamic NTK）以允许超过原始 max_position_embeddings */

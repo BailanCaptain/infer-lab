@@ -498,5 +498,43 @@ describe("server/tool-evidence", () => {
     });
     const noKdaEv = runDeterministicToolEvidence(noKdaDoc!);
     expect(String(noKdaEv.keyMetrics.topRuleIds)).not.toContain("doc-glm-kda-requires-bf16");
+
+    // 5) Round-13 P2 #1 & P1 #11: Full checked-in GLM config (with >1,500 modules_to_not_convert entries) succeeds in Ask,
+    // and invalid/empty speculativeConfig stays blocked in Ask rather than turning green
+    const { readFileSync } = await import("node:fs");
+    const fullGlmRaw = JSON.parse(
+      readFileSync("public/experiences/glm-flow/reference/official-config.json", "utf8"),
+    ) as Record<string, unknown>;
+    fullGlmRaw.dtype = "float16";
+    fullGlmRaw.torch_dtype = "float16";
+    const fullGlmPayload = buildDeployChatAnalysis({
+      model: fullGlmRaw,
+      cardId: "a3-die64g",
+      version: "v0.30.0",
+      weightPrecision: "w8a8_dynamic",
+      activationDtype: "bfloat16",
+      tpSize: 8,
+      dpSize: 2,
+      enableEp: true,
+    });
+    expect(fullGlmPayload).toBeDefined();
+    const fullGlmEv = runDeterministicToolEvidence(fullGlmPayload!);
+    expect(fullGlmEv.keyMetrics.q1Verdict).toBe("warn");
+    expect(fullGlmEv.keyMetrics.blockerCount).toBe(0);
+
+    for (const badSpec of [
+      {},
+      { method: "ngram", num_speculative_tokens: 2, prompt_lookup_min: "invalid" },
+    ]) {
+      const badAskPayload = buildDeployChatAnalysis({
+        model: "qwen3-8b",
+        cardId: "a3-die64g",
+        tpSize: 8,
+        speculativeConfig: badSpec,
+      });
+      expect(badAskPayload?.speculativeConfig).toEqual(badSpec);
+      const badAskEv = runDeterministicToolEvidence(badAskPayload!);
+      expect(badAskEv.keyMetrics.q1Verdict).toBe("blocked");
+    }
   });
 });

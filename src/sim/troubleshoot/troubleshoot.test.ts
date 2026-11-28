@@ -757,5 +757,43 @@ describe("Panel B — Perfetto-lite Schematic Relative-Timeline Sandbox", () => 
     expect(laterPostDeclReport.visibleDevices).toBeNull();
     expect(laterPostDeclReport.visibleDevicesAmbiguous).toBe(true);
     expect(laterPostDeclReport.firstFaultVerdict.slotMappable).toBe(false);
+
+    // Round-13 P2 #3: Reordering timestamped ASCEND_RT_VISIBLE_DEVICES lines still picks chronologically latest <= fault
+    const chronologicalDecls = analyzeTroubleshootInput(
+      [
+        "2026-04-12 10:00:00 INFO ASCEND_RT_VISIBLE_DEVICES=3",
+        "2026-04-12 10:04:00 INFO ASCEND_RT_VISIBLE_DEVICES=5",
+        "2026-04-12 10:05:00 [Rank 0] RuntimeError: NPU out of memory",
+      ].join("\n"),
+    );
+    const reorderedDecls = analyzeTroubleshootInput(
+      [
+        "2026-04-12 10:04:00 INFO ASCEND_RT_VISIBLE_DEVICES=5",
+        "2026-04-12 10:00:00 INFO ASCEND_RT_VISIBLE_DEVICES=3",
+        "2026-04-12 10:05:00 [Rank 0] RuntimeError: NPU out of memory",
+      ].join("\n"),
+    );
+    expect(chronologicalDecls.visibleDevices).toEqual([5]);
+    expect(reorderedDecls.visibleDevices).toEqual([5]);
+
+    // Round-13 P2 #4: Explicit restart an hour later with identical devices=2,3 does NOT create a cross-restart confirmed cascade
+    const sameDevicesRestart = analyzeTroubleshootInput(
+      [
+        "2026-04-12 10:00:00 INFO ASCEND_RT_VISIBLE_DEVICES=2,3",
+        "2026-04-12 10:01:00 [Rank 0] RuntimeError: NPU out of memory",
+        "2026-04-12 11:00:00 INFO ASCEND_RT_VISIBLE_DEVICES=2,3",
+        "2026-04-12 11:01:00 [Rank 1] HCCL Error: EI0006 Notify wait execute timeout",
+      ].join("\n"),
+    );
+    expect(sameDevicesRestart.firstFaultVerdict.cascadeRanks).toEqual([]);
+
+    // Round-13 P2 #5: Unrelated env var OLD_ASCEND_RT_VISIBLE_DEVICES=7 must NOT establish a physical slot mapping
+    const unrelatedEnv = analyzeTroubleshootInput(
+      [
+        "OLD_ASCEND_RT_VISIBLE_DEVICES=7",
+        "2026-04-12 10:00:00 [Rank 0] RuntimeError: NPU out of memory",
+      ].join("\n"),
+    );
+    expect(unrelatedEnv.visibleDevices).toBeNull();
   });
 });

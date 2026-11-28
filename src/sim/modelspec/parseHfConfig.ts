@@ -1601,10 +1601,35 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
     );
   });
   const hasRopeScaling = isPlainObj(cfg.rope_scaling) || ropeParamsIsExtendedScaling;
-  const maxLenKeyOrder = ["max_position_embeddings", "n_positions", "max_seq_len", "seq_length"] as const;
-  const explicitMaxLenKey = maxLenKeyOrder.find((k) => cfg[k] !== undefined && cfg[k] !== null);
-  const baseMaxPosition = explicitMaxLenKey
-    ? assertBoundedInt(num(cfg, explicitMaxLenKey, used), explicitMaxLenKey, 1, 100_000_000)
+  const maxLenPossibleKeys = [
+    "max_position_embeddings",
+    "n_positions",
+    "max_seq_len",
+    "seq_length",
+    "model_max_length",
+    "max_target_positions",
+    "max_sequence_length",
+    "max_seq_length",
+    "seq_len",
+  ] as const;
+  let minCandidateMaxPos = Number.POSITIVE_INFINITY;
+  for (const k of maxLenPossibleKeys) {
+    if (cfg[k] !== undefined && cfg[k] !== null) {
+      const candidate = assertBoundedInt(num(cfg, k, used), k, 1, 100_000_000);
+      if (candidate < minCandidateMaxPos) minCandidateMaxPos = candidate;
+    }
+  }
+  if (cfg.model_max_length !== undefined && cfg.model_max_length !== null) {
+    const tmpMaxLen = assertBoundedInt(
+      num(cfg, "model_max_length", used),
+      "model_max_length",
+      1,
+      100_000_000,
+    );
+    if (tmpMaxLen > 0) minCandidateMaxPos = tmpMaxLen;
+  }
+  const baseMaxPosition = Number.isFinite(minCandidateMaxPos)
+    ? minCandidateMaxPos
     : num(
         cfg,
         "max_position_embeddings",
@@ -1665,7 +1690,10 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
     if (scalingFactor === null) scalingFactor = 1.0;
   }
   const derivedMaxPosition = Math.max(1, Math.floor(baseMaxPosition * scalingFactor));
-  const maxPosition = hasLongRope ? (origMaxPosTop ?? origMaxPosSub ?? derivedMaxPosition) : baseMaxPosition;
+  const autoDefaultMaxPosition = hasLongRope
+    ? (origMaxPosTop ?? origMaxPosSub ?? derivedMaxPosition)
+    : derivedMaxPosition;
+  const maxPosition = hasLongRope ? autoDefaultMaxPosition : baseMaxPosition;
 
   const spec: ModelSpec = {
     id: opts.id ?? `${modelType}-${hidden}-${numLayers}`,
@@ -1695,6 +1723,7 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
     initializerRange: num(cfg, "initializer_range", used, 0.02),
     maxPosition,
     derivedMaxPosition,
+    autoDefaultMaxPosition,
     ...(modelMaxLength !== undefined ? { modelMaxLength } : {}),
     layers,
     numMtpLayers,
@@ -1809,6 +1838,10 @@ const STRUCTURAL_SCALAR_KEYS = new Set<string>([
   "n_positions",
   "max_seq_len",
   "seq_length",
+  "max_target_positions",
+  "max_sequence_length",
+  "max_seq_length",
+  "seq_len",
   "sliding_window",
   "use_sliding_window",
   "max_window_layers",
@@ -2096,6 +2129,7 @@ export function extractStructuralHfConfig(raw: unknown): Record<string, unknown>
     bytesPerParam: s.bytesPerParam,
     maxPosition: s.maxPosition,
     derivedMaxPosition: s.derivedMaxPosition ?? s.maxPosition,
+    autoDefaultMaxPosition: s.autoDefaultMaxPosition ?? s.derivedMaxPosition ?? s.maxPosition,
     modelMaxLength: s.modelMaxLength ?? null,
     numMtpLayers: s.numMtpLayers,
     engram: s.engram ?? null,

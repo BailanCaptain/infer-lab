@@ -35,7 +35,9 @@ export const TOOL_EVIDENCE_LIMITS = {
   maxTroubleshootChars: 64 * 1024,
   maxSummaryChars: 4_000,
   maxPromptBytes: 16_000,
-  maxConfigKeys: 200,
+  maxConfigKeys: 2_048,
+  maxConfigArrayItems: 4_096,
+  maxConfigTotalNodes: 8_192,
   maxConfigDepth: 6,
 } as const;
 
@@ -358,7 +360,11 @@ function sanitizeTextPayload(
   return redactSensitiveText(clean.text);
 }
 
-function sanitizeConfigObject(input: unknown, depth = 0, keyCounter = { count: 0 }): unknown {
+function sanitizeConfigObject(input: unknown, depth = 0, counters = { keys: 0, nodes: 0 }): unknown {
+  counters.nodes += 1;
+  if (counters.nodes > TOOL_EVIDENCE_LIMITS.maxConfigTotalNodes) {
+    throw new Error(`模型 config.json 节点总数超出上限（${TOOL_EVIDENCE_LIMITS.maxConfigTotalNodes}）`);
+  }
   if (depth > TOOL_EVIDENCE_LIMITS.maxConfigDepth) {
     throw new Error(`模型 config.json 嵌套层级超过上限（${TOOL_EVIDENCE_LIMITS.maxConfigDepth}）`);
   }
@@ -377,22 +383,24 @@ function sanitizeConfigObject(input: unknown, depth = 0, keyCounter = { count: 0
     return clean.blocked ? "" : redactSensitiveText(clean.text);
   }
   if (Array.isArray(input)) {
-    if (input.length > 256) throw new Error("模型 config.json 数组长度超出上限");
-    return input.map((item) => sanitizeConfigObject(item, depth + 1, keyCounter));
+    if (input.length > TOOL_EVIDENCE_LIMITS.maxConfigArrayItems) {
+      throw new Error(`模型 config.json 数组长度超出上限（${TOOL_EVIDENCE_LIMITS.maxConfigArrayItems}）`);
+    }
+    return input.map((item) => sanitizeConfigObject(item, depth + 1, counters));
   }
   if (typeof input === "object") {
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(input as Record<string, unknown>)) {
       if (FORBIDDEN_KEYS.has(k) || k.length > 80) continue;
-      keyCounter.count += 1;
-      if (keyCounter.count > TOOL_EVIDENCE_LIMITS.maxConfigKeys) {
+      counters.keys += 1;
+      if (counters.keys > TOOL_EVIDENCE_LIMITS.maxConfigKeys) {
         throw new Error(`模型 config.json 字段数量超出上限（${TOOL_EVIDENCE_LIMITS.maxConfigKeys}）`);
       }
       if (v === undefined) continue;
       if (isCredentialKey(k)) {
         out[k] = "[REDACTED]";
       } else {
-        out[k] = sanitizeConfigObject(v, depth + 1, keyCounter);
+        out[k] = sanitizeConfigObject(v, depth + 1, counters);
       }
     }
     return out;

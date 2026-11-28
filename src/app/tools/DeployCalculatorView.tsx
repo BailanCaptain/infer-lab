@@ -87,6 +87,7 @@ const CALCULATOR_SHARE_QUERY_KEYS = [
   "pcp",
   "dcp",
   "ep",
+  "eplb",
   "u",
   "bs",
   "specTokens",
@@ -146,6 +147,7 @@ export function hasAdvancedQueryOverrides(
       (q.numSpecTokens !== undefined && q.numSpecTokens > 0) ||
       q.speculativeConfig !== undefined ||
       q.autoMaxModelLen !== undefined ||
+      q.enableEplb === true ||
       q.allowLongMaxModelLen === true ||
       q.hcclBuffsizeMiB !== undefined ||
       (q.weightNzMode !== undefined && q.weightNzMode !== 1) ||
@@ -1235,6 +1237,7 @@ export interface CalcState {
   pcpSize: number;
   dcpSize: number;
   enableEp: boolean;
+  enableEplb?: boolean | undefined;
   blockSize?: number | undefined;
   numSpecTokens?: number | undefined;
   speculativeConfig?: Readonly<Record<string, unknown>> | undefined;
@@ -2729,12 +2732,26 @@ function CalcControlsBar({
             <span className="wt-field-label">目标上下文长度</span>
             <input
               className="wt-input"
-              type="number"
-              min={64}
-              max={131072}
-              step={1024}
-              value={state.maxModelLen}
-              onChange={(e) => onPatch({ maxModelLen: Math.max(64, Number(e.target.value) || 32768) })}
+              type={state.autoMaxModelLen ? "text" : "number"}
+              min={state.autoMaxModelLen ? undefined : 64}
+              max={state.autoMaxModelLen ? undefined : 131072}
+              step={state.autoMaxModelLen ? undefined : 1024}
+              value={state.autoMaxModelLen ?? state.maxModelLen}
+              onChange={(e) => {
+                if (state.autoMaxModelLen) {
+                  const raw = e.target.value.trim().toLowerCase();
+                  if (raw === "auto" || raw === "-1") {
+                    onPatch({ autoMaxModelLen: raw });
+                  } else {
+                    const parsedNum = Number(raw);
+                    if (Number.isFinite(parsedNum) && parsedNum >= 64) {
+                      onPatch({ autoMaxModelLen: undefined, maxModelLen: Math.round(parsedNum) });
+                    }
+                  }
+                } else {
+                  onPatch({ maxModelLen: Math.max(64, Number(e.target.value) || 32768) });
+                }
+              }}
             />
           </label>
 
@@ -3061,6 +3078,7 @@ function buildCalcStateFromQuery(
     pcpSize,
     dcpSize: query.dcpSize ?? 1,
     enableEp: query.enableEp ?? wave4Demo?.recommendedEnableEp ?? false,
+    ...(query.enableEplb ? { enableEplb: true } : {}),
     ...(query.blockSize !== undefined ? { blockSize: query.blockSize } : {}),
     ...(query.numSpecTokens !== undefined && query.numSpecTokens > 0
       ? { numSpecTokens: query.numSpecTokens }
@@ -3386,6 +3404,7 @@ export function DeployCalculatorView({
       pcpSize: state.pcpSize,
       dcpSize: state.dcpSize,
       enableEp: state.enableEp,
+      ...(state.enableEplb ? { enableEplb: true } : {}),
       ...(state.hcclBuffsizeMiB !== undefined ? { hcclBuffsizeMiB: state.hcclBuffsizeMiB } : {}),
       ...(state.useV2ModelRunner !== undefined ? { useV2ModelRunner: state.useV2ModelRunner } : {}),
       ...(state.numSpecTokens !== undefined && state.numSpecTokens > 0
@@ -3442,6 +3461,7 @@ export function DeployCalculatorView({
       pcpSize: state.pcpSize,
       dcpSize: state.dcpSize,
       enableEp: state.enableEp,
+      ...(state.enableEplb ? { enableEplb: true } : {}),
       ...(state.useV2ModelRunner !== undefined
         ? { useV2ModelRunner: state.useV2ModelRunner, userSpecifiedUseV2ModelRunner: true }
         : {}),
@@ -3605,6 +3625,7 @@ export function DeployCalculatorView({
       state.pcpSize === 1 &&
       state.dcpSize === 1 &&
       !state.enableEp &&
+      !state.enableEplb &&
       state.blockSize === undefined &&
       state.numSpecTokens === undefined &&
       state.speculativeConfig === undefined &&
@@ -3649,6 +3670,7 @@ export function DeployCalculatorView({
           pcpSize: state.pcpSize,
           dcpSize: state.dcpSize,
           enableEp: state.enableEp,
+          ...(state.enableEplb ? { enableEplb: true } : {}),
           gpuMemoryUtilization: state.gpuMemoryUtilization,
           ...(state.autoMaxModelLen
             ? { autoMaxModelLen: state.autoMaxModelLen }
@@ -3726,6 +3748,7 @@ export function DeployCalculatorView({
         pcpSize: state.pcpSize,
         dcpSize: state.dcpSize,
         enableEp: state.enableEp,
+        ...(state.enableEplb ? { enableEplb: true } : {}),
         gpuMemoryUtilization: state.gpuMemoryUtilization,
         ...(state.autoMaxModelLen
           ? { autoMaxModelLen: state.autoMaxModelLen }
@@ -3843,6 +3866,7 @@ export function DeployCalculatorView({
           ...(plan.inputSummary.dpLocalSize !== undefined ? { dpLocal: plan.inputSummary.dpLocalSize } : {}),
           pcp: state.pcpSize,
           dcp: state.dcpSize,
+          ...(state.enableEplb ? { enableEplb: true } : {}),
           ...(state.blockSize !== undefined ? { blockSize: state.blockSize } : {}),
           ...(state.numSpecTokens !== undefined && state.numSpecTokens > 0
             ? { numSpecTokens: state.numSpecTokens }

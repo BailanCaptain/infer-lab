@@ -222,14 +222,29 @@ describe("parseHfConfig dimension bounds and safe integer validation", () => {
     });
     expect(yarnSpec.derivedMaxPosition).toBe(131072);
 
-    // Nested per-layer-type rope_parameters with null nope layer + linear sliding_attention
-    const nestedLinear = {
+    // Flat config with model_max_length=65536 overrides base max_len per model_arch_config_convertor.py#L422 -> 65536 * 2 = 131072
+    const flatWithModelMaxLen = {
       ...qwen3Preset,
       rope_parameters: {
         full_attention: null,
         sliding_attention: { rope_type: "linear", factor: 2 },
       },
       model_max_length: 65536,
+    };
+    expect(parseHfConfig(flatWithModelMaxLen).derivedMaxPosition).toBe(131072);
+
+    // Nested text_config with outer hf_config.model_max_length=65536 keeps text_config base 40960 * 2 = 81920 and modelMaxLength = 65536
+    const nestedLinear = {
+      model_type: "qwen3",
+      architectures: ["Qwen3ForCausalLM"],
+      model_max_length: 65536,
+      text_config: {
+        ...qwen3Preset,
+        rope_parameters: {
+          full_attention: null,
+          sliding_attention: { rope_type: "linear", factor: 2 },
+        },
+      },
     };
     const nestedDirect = parseHfConfig(nestedLinear);
     expect(nestedDirect.derivedMaxPosition).toBe(81920);

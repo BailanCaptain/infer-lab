@@ -1649,5 +1649,179 @@ describe("GPT-6.2-Astra Cross-Workbench Audit Regressions (P1 & P2)", () => {
         }),
       ),
     ).toContain("HCCL_BUFFSIZE=1024");
+
+    // Round-13 P1 #1–#11 & P2 #2 regressions
+    // P1 #1: Doctor allowBlocked=true STILL rejects model-defining overrides (--hf-overrides, --revision, 253-char path)
+    expect(
+      buildHardwareDeployHrefFromCommand(
+        `vllm serve Qwen/Qwen3-8B -tp 8 --hf-overrides '{"num_hidden_layers":16}'`,
+        { cardId: "a3-die64g", allowBlocked: true },
+      ),
+    ).toBeNull();
+    expect(
+      buildHardwareDeployHrefFromCommand("vllm serve Qwen/Qwen3-8B -tp 8 --revision v1", {
+        cardId: "a3-die64g",
+        allowBlocked: true,
+      }),
+    ).toBeNull();
+    const overlongPath253 = `/srv/${"model-snapshots/".repeat(15)}Qwen3-8B`;
+    expect(
+      buildHardwareDeployHrefFromCommand(`vllm serve ${overlongPath253} -tp 8`, {
+        cardId: "a3-die64g",
+        allowBlocked: true,
+      }),
+    ).toBeNull();
+
+    // P1 #2: /srv/Qwen3-32B/Llama-3.1-8B declines rather than matching parent Qwen3-32B
+    expect(matchDeployPresetModelKey("/srv/Qwen3-32B/Llama-3.1-8B")).toBeNull();
+    expect(
+      buildHardwareDeployHrefFromCommand("vllm serve /srv/Qwen3-32B/Llama-3.1-8B -tp 8", {
+        cardId: "a3-die64g",
+      }),
+    ).toBeNull();
+
+    // P1 #3: --enable-eplb preserved across 3D -> Calculator -> CLI; --served-model-name and --load-format pt declined
+    const eplbHref = buildHardwareDeployHrefFromCommand(
+      "vllm serve Qwen/Qwen3-30B-A3B -tp 8 --enable-expert-parallel --quantization ascend --enable-eplb",
+      { cardId: "a2-64g" },
+    );
+    const eplbPayload = extractDeployPayload(eplbHref);
+    const eplbReturnUrl = buildCalculatorReturnToFromDeploy(eplbPayload);
+    expect(eplbReturnUrl).toContain("eplb=1");
+    const eplbCalcHtml = renderToStaticMarkup(
+      createElement(DeployCalculatorView, {
+        mode: "full",
+        searchParams: new URLSearchParams(eplbReturnUrl.slice("/tools?".length)),
+      }),
+    );
+    expect(eplbCalcHtml).toContain("--enable-eplb");
+    expect(
+      buildHardwareDeployHrefFromCommand("vllm serve Qwen/Qwen3-8B -tp 8 --served-model-name qwen-prod", {
+        cardId: "a2-64g",
+      }),
+    ).toBeNull();
+    expect(
+      buildHardwareDeployHrefFromCommand("vllm serve Qwen/Qwen3-8B -tp 8 --load-format pt", {
+        cardId: "a2-64g",
+      }),
+    ).toBeNull();
+
+    // P1 #4: --max-model-len auto --max-model-len 8192 uses final explicit 8192
+    const autoThen8192Href = buildHardwareDeployHrefFromCommand(
+      "vllm serve Qwen/Qwen3-8B -tp 8 --max-model-len auto --max-model-len 8192",
+      { cardId: "a2-64g" },
+    );
+    const autoThen8192Return = buildCalculatorReturnToFromDeploy(extractDeployPayload(autoThen8192Href));
+    expect(autoThen8192Return).toContain("maxLen=8192");
+    expect(autoThen8192Return).not.toContain("maxLen=auto");
+
+    // P1 #5 & P2 #2: --max-model-len 64 stays 64 in launch command, and maxLen=auto/-1 displays in rendered input
+    const len64Plan = evaluateDeployPlan({ model: "qwen3-8b", cardId: "a2-64g", tpSize: 8, maxModelLen: 64 });
+    expect(len64Plan.inputSummary.maxModelLen).toBe(64);
+    expect(buildCurrentPlanCliHint(len64Plan)).toContain("--max-model-len 64");
+    expect(autoHcclHtml).toContain('value="auto"');
+
+    // P1 #6: n_positions: 16384 alongside max_position_embeddings: 40960 takes minimum 16,384 (blocks 32,768)
+    const qwenCheckedIn = JSON.parse(
+      readFileSync("src/sim/modelspec/presets/Qwen3-8B.config.json", "utf8"),
+    ) as Record<string, unknown>;
+    const qwenWithNPos = {
+      ...qwenCheckedIn,
+      n_positions: 16384,
+      max_position_embeddings: 40960,
+    };
+    const nPosDirect = evaluateDeployPlan({
+      model: qwenWithNPos,
+      cardId: "a3-die64g",
+      tpSize: 8,
+      maxModelLen: 32768,
+    });
+    expect(nPosDirect.fourQuestions.q1Fit.verdict).toBe("blocked");
+    const nPosShared = serializeCustomModelForShare(JSON.stringify(qwenWithNPos));
+    expect(nPosShared.ok).toBe(true);
+    if (nPosShared.ok) {
+      const nPosReopened = evaluateDeployPlan({
+        model: JSON.parse(
+          parseCustomModelParam(new URLSearchParams({ customModel: nPosShared.compact }))!,
+        ) as Record<string, unknown>,
+        cardId: "a3-die64g",
+        tpSize: 8,
+        maxModelLen: 32768,
+      });
+      expect(nPosReopened.fourQuestions.q1Fit.verdict).toBe("blocked");
+    }
+
+    // P1 #7: LongRoPE auto-fit starts at original_max_position_embeddings=2048 (16 blocks at B=128)
+    const longRopeCfg = {
+      ...qwenCheckedIn,
+      max_position_embeddings: 8192,
+      original_max_position_embeddings: 2048,
+      rope_scaling: { rope_type: "longrope", factor: 4 },
+    };
+    const longRopeAuto = evaluateDeployPlan({
+      model: longRopeCfg,
+      cardId: "a3-die64g",
+      tpSize: 8,
+      autoMaxModelLen: "auto",
+    });
+    expect(longRopeAuto.inputSummary.maxModelLen).toBe(2048);
+    expect(longRopeAuto.fourQuestions.q2Capacity.blocksPerMaxSeq).toBe(16);
+
+    // P1 #8, #9, #10, #11: SpeculativeConfig extra="forbid", suffix tree depth, lax "2.0", and invalid field preservation
+    for (const badSpec of [
+      { method: "ngram", num_speculative_tokens: 2, prompt_lookup_mni: 4 },
+      { method: "ngram", num_speculative_tokens: 2, draft_sample_method: "banana" },
+      { method: "ngram", num_speculative_tokens: 2, use_heterogeneous_vocab: true },
+      { method: "draft_model", model: "Qwen/Qwen3-0.6B", num_speculative_tokens: null },
+    ]) {
+      expect(
+        evaluateDeployPlan({
+          model: "qwen3-8b",
+          cardId: "a3-die64g",
+          tpSize: 8,
+          speculativeConfig: badSpec,
+        }).fourQuestions.q1Fit.verdict,
+      ).toBe("blocked");
+    }
+    const suffixValid = evaluateDeployPlan({
+      model: "qwen3-8b",
+      cardId: "a3-die64g",
+      version: "v0.30.0",
+      tpSize: 8,
+      useV2ModelRunner: false,
+      speculativeConfig: { method: "suffix", suffix_decoding_max_tree_depth: 6 },
+    });
+    expect(suffixValid.fourQuestions.q1Fit.verdict).not.toBe("blocked");
+    expect(suffixValid.inputSummary.numSpecTokens).toBe(6);
+
+    const laxTwoZero = evaluateDeployPlan({
+      model: "qwen3-8b",
+      cardId: "a3-die64g",
+      version: "v0.30.0",
+      tpSize: 8,
+      useV2ModelRunner: false,
+      speculativeConfig: { method: "ngram", num_speculative_tokens: "2.0" },
+    });
+    expect(laxTwoZero.fourQuestions.q1Fit.verdict).not.toBe("blocked");
+    expect(laxTwoZero.inputSummary.numSpecTokens).toBe(2);
+
+    const badMinStr = { method: "ngram", num_speculative_tokens: 2, prompt_lookup_min: "invalid" };
+    const sharedBadSpecQs = buildCalculatorQueryParams({
+      presetId: "qwen3-8b",
+      cardId: "a3-die64g",
+      tpSize: 8,
+      speculativeConfig: badMinStr,
+    });
+    const parsedBadSpec = parseCalculatorQueryParams(sharedBadSpecQs);
+    expect(parsedBadSpec.speculativeConfig).toBeDefined();
+    expect(parsedBadSpec.speculativeConfig?.prompt_lookup_min).toBe("invalid");
+    expect(
+      evaluateDeployPlan({
+        model: "qwen3-8b",
+        cardId: "a3-die64g",
+        tpSize: 8,
+        speculativeConfig: parsedBadSpec.speculativeConfig!,
+      }).fourQuestions.q1Fit.verdict,
+    ).toBe("blocked");
   });
 });

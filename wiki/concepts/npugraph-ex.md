@@ -6,8 +6,8 @@ legacyAnchors:
   放到-glm-双机mtp-验证那一步用上了哪些: 捕获档、编译区间与融合命中怎样分别核对
   复杂异构实战对照glm-双机-mtp-验证中的融合与边界: 捕获档、编译区间与融合命中怎样分别核对
 summary: >-
-  从中间张量的一写一读讲清编译期算子融合。以 v0.30.0 三类核心本地融合规则（归一化接量化、Q/K 归一化接旋转位置编码、乘系数接相加）对照
-  Qwen3-8B / Qwen3-30B-A3B 候选条件与历史异构部署边界，并区分 npugraph_ex 后端、static kernel、编译缓存与分档捕获的职责。
+  从中间张量的一写一读讲清编译期融合，列出四条本地融合规则与各自命中条件（以 Qwen3-8B / Qwen3-30B-A3B 的 QKNorm+RoPE、残差归一化量化与
+  异构模型投机验证边界对照），并区分 npugraph_ex 后端、static kernel、编译缓存与分档捕获的职责。
 aliases:
   - 编译期图融合
   - 图融合 pass
@@ -37,7 +37,6 @@ aliases:
   - FX 图融合
   - Graph Engine
   - npugraph_ex
-  - torchair
   - TorchAir
   - EZ3002
   - EZ3003
@@ -164,14 +163,11 @@ sources:
   - 'vllm-ascend@8d6180e2:vllm_ascend/ascend_config.py#L119-L177'
   - 'vllm-ascend@8d6180e2:vllm_ascend/platform.py#L1515-L1559'
   - 'vllm-ascend@8d6180e2:vllm_ascend/compilation/graph_fusion_pass_manager.py#L52-L79'
-  - 'vllm-ascend@c09d3e20:vllm_ascend/compilation/compiler_interface.py#L19-L31'
-  - 'vllm-ascend@c09d3e20:vllm_ascend/compilation/compiler_interface.py#L72-L288'
-  - 'vllm-ascend@8d6180e2:vllm_ascend/compilation/compiler_interface.py#L19-L89'
-  - 'vllm-ascend@c09d3e20:vllm_ascend/compilation/passes/base_pattern.py#L41-L66'
-  - 'vllm-ascend@c09d3e20:vllm_ascend/compilation/passes/qknorm_rope_fusion_pass.py#L303-L340'
-  - 'vllm@ced6857a:vllm/model_executor/models/qwen3.py#L150-L167'
-  - 'vllm@ba15685a:vllm/model_executor/models/qwen3_vl.py#L447-L458'
-  - 'vllm-ascend@2c59ff10:vllm_ascend/xlite/xlite_worker.py#L22-L30'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/compilation/compiler_interface.py#L83-L101'
+  - 'vllm-ascend@2c59ff10:vllm_ascend/platform.py#L647-L657'
+  - 'vllm-ascend@2ed6cbba:vllm_ascend/platform.py#L609-L619'
+  - 'vllm-ascend@c09d3e20:tests/ut/test_ascend_config.py#L590-L597'
+  - 'vllm-ascend@db701c1f:vllm_ascend/compilation/passes/sequence_parallelism.py#L13-L234'
 verified:
   - releases/v0.23.0
   - releases/v0.26.0rc
@@ -208,13 +204,11 @@ rawSources:
 
 ## 两步计算能不能合着做，再反复用？
 
-假如乘和加作为两个独立算子顺序执行，哪怕只是算一句简单的 `z = x * s + y`，设备也要分两趟干活。第一趟把张量 `x`（多维数组）从设备显存读进计算核乘上系数 `s`，再把整块中间结果写回显存；第二趟紧接着又把刚写进去的中间结果读回来，加上 `y` 后写出。数学运算一次没多，显存带宽和算子下发却白白多跑了一轮。
+默认逐算子（Eager）执行模型时，哪怕只是算一句简单的 `z = x * s + y`，设备也要分两趟干活：第一趟把张量 `x` 从显存读进计算核乘上系数 `s`，把算出的整块中间结果写回显存；第二趟紧接着又把这块刚写进去的中间结果从显存读回来，加上 `y` 再写出。数学运算一个没多，显存带宽和算子下发却白白多跑了一轮。
 
-**编译图融合（Graph Fusion）就是在模型启动编译阶段扫描 PyTorch `FX` 计算图（以节点记录算子、以边记录输入输出依赖的程序图），把符合规则的相邻几步替换成一个融合算子。** 这样既减少分步任务下发，也有机会省掉中间张量的显存往返（中间结果能否全程留在核内片上缓冲，仍取决于具体融合实现、片上空间以及后续算子是否还要消费它）。
+**编译图融合（Graph Fusion）是在模型启动编译阶段扫描 PyTorch `FX` 计算图（以节点记录算子、以边记录输入输出依赖的程序图），把符合规则的相邻几步整段替换成一个融合算子，从而减少分步任务下发与不必要的中间张量显存折返。** 中间结果能否全程留在核内片上缓冲，取决于具体融合实现、片上空间以及后续算子是否还消费该张量。这项改写既可由昇腾本地融合管理器按规则替换，也可在纯整图条件下交由基于 **GE（Graph Engine，昇腾图编译引擎）**扩展接口的外部编译后端 `npugraph_ex` 执行（配置默认值随图模式的选路边界见下文「两条编译路径」）。
 
-在昇腾上，配置类里外部编译后端开关 `enable_npugraph_ex` 声明默认为 `True`（基于 **GE，Graph Engine 昇腾图编译引擎**扩展接口）。但它是否真在运行期保持开启，还要看最终图捕获档位：纯整图模式（如 `FULL_DECODE_ONLY`）保留外部后端；默认含分段图的混合模式（如 `FULL_AND_PIECEWISE`）则会把外部后端静默关回 `False`，改由仓库内的本地融合规则管理器完成替换。
-
-完成图融合改写后，引擎还可以视配置继续往下走两步：一是为选定输入宽度提前把算子编译成固定形状程序（`Static Kernel`）乃至合并相邻二进制大核（`Super Kernel`）；二是配合分档图捕获（[ACL Graph](acl-graph.md)）把整串任务的提交次序录下来反复回放（多请求进入前向那一站 B4 的图档位宽度补齐见[进入前向之前的图尺寸补齐](concurrent-requests.md#进入第-4-站之前宽度先按自己补再按对面补)）。编译期匹配、产物生成与浮点次序微调后的精度验收都是前置成本，后续执行的步数越多越划算。
+完成图融合改写后，引擎还可顺着编译栈往下为常用输入宽度提前把算子编成固定形状二进制（`Static Kernel`），甚至合并相邻二进制内核（`Super Kernel`）。再配合分档图捕获（`ACLGraph`），即可把整段算子的设备提交次序录下来反复回放。图中录下的是算子排班顺序而非上一轮数值，每来一批新 token 都按录好的快车道重算结果（多请求下的图档位宽度补齐见主线 B4 [进入前向之前的图尺寸补齐](concurrent-requests.md#进入第-4-站之前宽度先按自己补再按对面补)）。当然，编译期模式识别、产物生成与浮点运算顺序微调后的精度验收都是前置成本，后面跑的步数越多越划算。
 
 站在昇腾编译栈全景看，本页逐层拆解的三级递进——`npugraph_ex` 算子图融合 → `Static Kernel` 选定形状预编译 → `Super Kernel` 二进制大核合并——在执行层级与门控关系上对应下面这张立体拆解图：
 
@@ -264,20 +258,21 @@ $$\text{RMS} = \sqrt{\frac{4^2 + 6^2}{2}} = \sqrt{26} \approx 5.10, \qquad q = \
 | ③ BF16 归一化输出 | $[4, 6] / 5.10 \approx [0.78, 1.18]$ | **否（融合后省去这趟写出再读回）** |
 | ④ 静态量化输出 | $\text{round}([0.78, 1.18] / 0.1) = [8, 12]$ | 是（送往下一层整数矩阵乘） |
 
-归一化（RMSNorm，按均方根缩放向量幅度）本身怎么算见 [MLP、残差与归一化](mlp-residual-norm.md)。注意上面只是「这条规则在找什么」，图里真的出现同样的算子和连线才算命中——**配置开关打开、候选模式已注册、某一层计算图真正匹配替换，是三件逐级递进的事**。在 `v0.30.0` 标准主基线下，本地管理器 `GraphFusionPassManager` 默认开启三类核心规则：
+归一化本身怎么算见 [MLP、残差与归一化](mlp-residual-norm.md)。注意上面只是「这条规则在找什么」，图里真的出现同样算子和连接才算命中——**配置打开、候选已注册、某一层真的匹配上，是三件事**。在 `v0.30.0` 的 `GraphFusionPassManager` 中，本地融合管理器默认登记 **三类核心规则**（开关默认均为 `True`，且额外受硬件能力门控）。其中 `All-Reduce 接归一化` 与旧版两条 `SP` 规则仅属早期快照实现，已自 `v0.30.0` 移出。`main` 分支则在序列并行场景新增了 `MatmulReduceScatterFusionPass`，对应提交锚点见文末源码区：
 
-| 规则（`v0.30.0` 本地管理器） | 合的是相邻哪两步 | 登记与命中前提 |
+| 规则（`v0.30.0` 核心三类 + 历史对比） | 合的是相邻哪两步 | 额外条件与版本归属 |
 |---|---|---|
-| 归一化接量化（`fuse_norm_quant`） | 残差加（把上一步输入原样加回）+ RMSNorm，紧跟静态或动态量化 | 硬件具备 `GRAPH_NORM_QUANT_FUSION`（非 310P）；模型精度 BF16/FP16；排除含指定 W4A4 动态权重的模型；静态与带偏置候选另需自定义算子开启 |
-| Q/K 归一化接旋转位置编码（`fuse_qknorm_rope`） | 查询（Q）、键（K）向量先做逐头归一化，紧跟施加旋转位置编码（RoPE） | 基础 Q/K 候选要求 BF16、能发现上游 `Attention` 层且首层 `head_dim == 128`；新增 Gemma 式 Q/K/V 联合候选另遍历各注意力层形状，要求 Triton 可用、硬件支持且单 token 分块能放进片上 UB |
-| 乘系数接相加（`fuse_muls_add`） | 整块张量乘一个固定缩放系数，紧跟逐位置相加 | 硬件具备 `GRAPH_MULS_ADD_FUSION`（非 310P）；精度 FP16/BF16/FP32；只注册模型配置指定的路由缩放常数（缺省 `1.0`） |
+| 归一化接量化（`fuse_norm_quant`） | 残差加 + RMSNorm，紧跟静态或动态量化；上例只是静态候选 | 需 `GRAPH_NORM_QUANT_FUSION`（非 310P）；模型精度 BF16/FP16；排除含指定 W4A4 动态权重的模型；静态候选另需自定义算子 |
+| Q/K 归一化接 RoPE（`fuse_qknorm_rope`） | Q、K 向量先各自归一化，紧跟加位置信息 | 模型精度 BF16 且发现 Attention 层。标准 Q/K 模式仅取首层头长并要求为 `128`。`v0.30.0` 新增 Gemma 式 QKVNormRoPE，对各层不同头长放开 `128` 限制，另需 `HAS_TRITON`、硬件能力及单 token 进 UB |
+| 乘系数接相加（`fuse_muls_add`） | 整块乘一个系数，紧跟逐位置相加 | 需 `GRAPH_MULS_ADD_FUSION`（精度 FP16/BF16/FP32 且非 310P）；只注册模型指定的路由缩放常数，缺省为 1 |
+| *历史版本规则：All-Reduce 接归一化与旧 SP 规则* | 未量化矩阵乘后的 [All-Reduce](collective-communication.md#all-reduce) 紧跟残差加 RMSNorm 等 | 仅见于早期历史版本（`AllReduce+RMSNorm` 本地区间起点 `> 512` token；旧 `SequenceParallelismPass` 起点按 `get_sp_min_token_num()` 取值，MoE 为 `>= 1`、Dense 为 `>= 1000`）；**`v0.30.0` 已不再由 `GraphFusionPassManager` 登记**，`main` 另新增 `MatmulReduceScatterFusionPass` |
 
-**版本与并行扩展规则**：到了 `main` 分支，当开启序列并行（sequence parallel，沿序列维切分归一化与通信）且硬件支持时，管理器还会追加「矩阵乘接 Reduce-Scatter」融合；而在早期 `v0.23.0` 与历史 GLM 镜像（`db701c1f`）中，本地管理器曾包含第四条「未量化矩阵乘后 [All-Reduce](collective-communication.md#all-reduce) 接残差 RMSNorm」（`fuse_allreduce_rms`，本地要求编译区间起点 `> 512` token）及两条旧 SP 规则，`v0.26.0rc` 起已从本地清单移除。各条规则开关彼此独立。
+三类核心开关各自独立，关一条不影响其他两条。
 
-归一化里的小常数 $\varepsilon$（`rms_norm_eps`）用来防止除以零；上述归一化量化和基础 Q/K 规则只登记了 $\varepsilon \in \{10^{-5}, 10^{-6}\}$ 的候选。拿 `v0.30.0` 标准模型对照，就能看清「进入候选池」与「实际命中」的边界：
+归一化里的小常数 ε 用来避免除数为零；上述归一化量化和 Q/K 规则只登记了 ε 为十万分之一（`1e-5`）、百万分之一（`1e-6`）的候选。拿 `v0.30.0` 标准模型对照，就能看清哪些结构天生契合上表条件：
 
-- **`Qwen3-8B` 与 `Qwen3-30B-A3B` 的 Q/K 归一化接 RoPE**：两者均为 BF16、使用标准上游 `Attention` 层、每头维度 `head_dim = 128`、$\varepsilon = 10^{-6}$，且前向先做逐头 Q/K RMSNorm 再做 RoPE。这些配置与结构满足第二条规则的**候选登记条件**；具体编译区间里最终替换了几处，仍取决于追踪出的 FX 节点连线与所走编译后端。
-- **W8A8 量化下的残差加 + RMSNorm 接量化**：两款模型的解码层均采用带 `residual` 实参的 `Add + RMSNorm`（$\varepsilon = 10^{-6}$），开启 A2/A3 W8A8（权重与激活均压成 8 位整数）量化后紧接量化算子，满足第一条规则的**候选拓扑**。注意动态量化会按当前输入实时求缩放系数，不能套用上例固定的 `0.1`；代码还按是否带偏置及是否采用 MX 微缩放格式拆分为不同子模式。
+- **`Qwen3-8B` 与 `Qwen3-30B-A3B` 的 Q/K 归一化接 RoPE**：两者均为 BF16、标准上游 `Attention` 层，且 `head_dim = 128`、`rms_norm_eps = 1e-6`。每层均先对 Q、K 做逐头 RMSNorm 再做 RoPE，恰好逐项命中第二条规则的登记门槛。
+- **W8A8 量化下的残差加 + RMSNorm 接量化**：标准 `Qwen3` 解码层走带 `residual` 的 `Add + RMSNorm`（`eps = 1e-6`），开 A2/A3 W8A8 量化时紧接量化算子，直接落入第一条规则候选。注意动态量化会按当前输入求缩放系数，不能套入上例固定的 `0.1`；实现另分带偏置、无偏置及 MX 量化候选。
 
 乘加也有类似限制：若模型指定乘 2，规则登记的是乘 2 再相加，图里乘 3 的另一段不会因此自动命中。**这些开关允许编译器尝试替换，不会替模型修改计算定义。**
 
@@ -285,15 +280,11 @@ $$\text{RMS} = \sqrt{\frac{4^2 + 6^2}{2}} = \sqrt{26} \approx 5.10, \qquad q = \
 
 规则注册时做了两件事：既登记进 PyTorch 的 pattern matcher（按计算结构查找并替换的机制），也登记进外部后端自己的替换接口。所以**后面走哪条路，用的都是同一批规则**（双路消费与三级融合门控的完整路线统一见下节架构图）。
 
-默认开着外部后端时，编译交给 `npugraph_ex`，由它按登记的替换改图。把这个开关关掉，则由本地 `fusion_pass_compile` 通过 AOTAutograd 取得 FX 计算图，交给昇腾自己的 pass manager（按顺序组织改写规则的管理器）改写并返回。它借用了 Inductor 的匹配工具，实际选择的编译器仍是平台提供的 `AscendCompiler`。**所以关掉这个开关不是关掉融合，而是切换到本地改图路径。** 后端选择与本地实现的证据在页末源码索引。
+配置类 `AscendCompilationConfig` 虽将 `enable_npugraph_ex` 字段设为默认 `True`，但实际启用与图模式强绑定。`v0.30.0` 默认落到 `FULL_AND_PIECEWISE` 时，平台 `_setup_compile_backend` 会将其静默置为 `False` 并切回分段编译与本地融合。只有显式切换为纯整图模式（`FULL_DECODE_ONLY` 或 `FULL`）且硬件支持时，编译才保持开启外部后端 `npugraph_ex` 改图。关闭该开关或走分段图模式被置为 `False` 时，则由本地 `fusion_pass_compile` 经 AOTAutograd 取 FX 计算图。接着交给昇腾 pass manager 按顺序改写并返回。它借用了 Inductor 的匹配工具，实际编译器仍是平台提供的 `AscendCompiler`。**所以关掉这个开关不是关掉融合，而是切换到本地改图路径。** 后端选择与本地实现的证据在页末源码索引。
 
-两条路径共享候选定义，应用条件却不能完全等同：本地管理器调用每条规则的编译区间检查，外部注册接口收到的是另一项流作用域检查。比如 512 token 门槛写在本地区间检查里，不能直接拿来判定外部后端的结果。外部后端还有本库看不到的实现和版本条件，本地列出四条规则，不等于一共只有四项优化。
+两条路径共享候选定义，应用条件却不能完全等同：本地管理器调用每条规则的编译区间检查，外部注册接口收到的是另一项流作用域检查。比如历史 `v0.23.0` 的 AllReduce+RMSNorm 规则将 512 token 门槛写在本地区间检查里（该规则自 `v0.26.0rc` 起已移除），不能直接拿来判定外部后端的结果。外部后端还有本库看不到的实现和版本条件，本地列出上述核心规则（`v0.30.0` 三类、早期四条），不等于一共只有这些优化。
 
-在这之前，平台 `_setup_compile_backend` 会按严格顺序决定编译与三项开关的去留：
-1. 先判 `cudagraph_mode == NONE`：把编译模式同步设为 `NONE`，并将 `additional_config["ascend_compilation_config"]` 子字典里的三项开关写回 `False`；
-2. 再判需要分段编译的模式（`PIECEWISE`、`FULL_AND_PIECEWISE`）：若编译模式不是 `VLLM_COMPILE` 且未开可打断图环境变量，先抛 `AssertionError`；校验通过后填入分段切点算子，同样把子字典内三项写回 `False`；
-3. 接着判剩余支持整图的纯整图模式（如 `FULL_DECODE_ONLY`、`FULL`）：清空切分算子名单 `splitting_ops`，保留三项开关供后续 `AscendCompiler` 消费类型化配置；
-4. 其他不受支持档位则回退到 `NONE` 并将三项置 `False`。310P 设备因缺少硬件能力，也会将外部后端和 `static kernel` 直接关闭。
+在这之前，平台还先决定要不要编译：图模式关掉时，编译模式一起关掉，外部后端也随之关闭；需要分段编译的档位同样不走它；不受支持的档位会退回「不录图」。整趟 decode 图这一档相反——平台会把切分算子的名单清空，让一个编译区间编成一整张图。310P 设备上外部后端和 static kernel 都直接关掉。
 
 | 机制 | 改的是哪一层 | 生效要什么 |
 |---|---|---|
@@ -311,11 +302,11 @@ file: npugraph-ex-fig-three-tier-fusion
 
 **static kernel 是给固定形状提前编译好的算子程序，把一部分运行时准备挪到启动阶段。** 它默认关着，且受 `enable_super_kernel -> enable_static_kernel -> enable_npugraph_ex` 的三级依赖链和两道门控约束：
 
-- **支持 `npugraph_ex` 的硬件（A2 / A3 / A5 等）**：配置校验阶段强制检查依赖。若开启 `enable_static_kernel=True` 却关闭 `enable_npugraph_ex`，直接抛出 `AssertionError`。同理，单开 `enable_super_kernel=True` 而关闭 `enable_static_kernel` 也会触发断言失败。
+- **支持 `npugraph_ex` 的硬件（A2 / A3 / A5 等）**：配置校验通过 Pydantic `@model_validator` 强制检查依赖。开启 `enable_static_kernel=True` 却关闭 `enable_npugraph_ex` 时，内部断言失败。Pydantic 随即将外层包装抛出 `pydantic_core.ValidationError`（`ValueError` 族，`type=assertion_error`）。同理，单开 `enable_super_kernel=True` 而关 `enable_static_kernel` 也触发同一异常。
 - **不支持 `npugraph_ex` 的硬件（310P 等）**：硬件能力检查先于断言执行。对原本开启的项打印 warning 后，直接将三者**静默刷成 `False`**，不触发断言失败。
-- **非纯整图模式静默刷回 `False`**：即使硬件支持且合法开启了上述开关，只要最终 `cudagraph_mode` 不是 `FULL_DECODE_ONLY` 或 `FULL`，三项均失效。包括 `NONE`、`PIECEWISE`、`FULL_AND_PIECEWISE` 及不受支持档位，平台 `_setup_compile_backend` 都会把 `ascend_compilation_config` 里的三项全部**静默刷回 `False`**。
+- **非纯整图模式静默刷回 `False`**：即使硬件支持且配置合法，只要最终 `cudagraph_mode` 不是 `FULL_DECODE_ONLY` 或 `FULL`，三项均失效。遇到 `NONE`、`PIECEWISE`、`FULL_AND_PIECEWISE` 或不支持档位时，平台 `_setup_compile_backend` 会将三项**静默刷回 `False`**。
 
-打开并保留生效后，编译接口从已配置的捕获宽度表里筛出闭区间 $[1 + \text{草稿数},\; \text{max\_num\_seqs} \times (1 + \text{草稿数})]$ 内的宽度送去静态编译。在 `v0.30.0` 中，捕获表里原本没有的宽度不会凭空补出来；到了 `main` 分支，若同时启用 V2 模型运行器且图模式采用独立整图例程（`separate_routine()`），筛选器除了保留原值，还会把捕获表各项按统一查询宽度向上取整且不超过 `max_cudagraph_capture_size` 的值一并加入（例如 5 步草稿统一查询宽为 `6` 时，配置宽度 `56` 会额外补入 `60`）。
+打开并保留生效后，编译接口从捕获宽度表里筛出一段范围交给后端：下界是每条请求一步占的位置数（$1 + \text{草稿数}$），上界是最大并发请求数乘这个长度，只有落在这个闭区间里的宽度才送去静态编译，表里没有的宽度不会被补出来。
 
 **Super Kernel 合并的是已经编译好的算子二进制。** 2026-11-02 官方指南描述：在 ACL 图捕获期间识别可融合子图，把子 kernel 合成较大的 kernel，并按依赖插入同步，以减少任务下发与调度等待。它依赖 static kernel，后者又依赖 `npugraph_ex`；不兼容的算子会截断融合范围。
 
@@ -331,7 +322,7 @@ $$L_{\text{step}} = 1 + 1 = 2, \qquad U_{\text{static}} = 4 \times 2 = 8, \qquad
 | 最大并发对应位置数（上界） | $4 \times 2$ | **8** |
 | 送去静态编译的宽度 | 捕获表中满足 $2 \le x \le 8$ 的项 | **`2, 4, 8`** |
 
-草稿数改为 3，区间变为 4 到 16。它只决定「哪些形状提前编译」，与运行期实际接受几个草稿 token 无关。档位越多，启动编译耗时与产物存储越高；运行期初始化还会按节点与进程拓扑推导 `LOCAL_WORLD_SIZE`（历史版本另建节点分组协调安装产物），并刻意关闭原地改写优化以防部分算子回退 CPU 触发主机拷贝。
+草稿数改为 3，区间变为 4 到 16。它只决定「哪些形状提前编译」，与接受草稿数无关。档位越多编译与存储成本越高，还需跨节点建组、分发安装产物，且刻意关闭原地改写以防算子回退 CPU 拷贝。
 
 ## 编译过一次，下一次启动能直接用吗？
 
@@ -368,18 +359,22 @@ $$\text{原区间 } [1, 4],\;[5, 8] \;\longrightarrow\; \text{视觉编译区间
 
 ## 捕获档、编译区间与融合命中怎样分别核对
 
-排查混合架构上的图优化时，不能把“开了图模式”混成一笔账。以历史双机 A2 W8A8 绑定算例（[部署前提](glm-5-3-flash-two-node.md#部署前提)：张量并行 TP8、数据并行 DP2、专家并行 EP16，采用 `FULL_DECODE_ONLY`，外部后端默认开、`static kernel` 默认关）为例，逐项对照那套历史代码里的四条本地规则就能看清边界：
+> **历史 GLM-5.3-Flash 双机对照算例**：见[部署前提](glm-5-3-flash-two-node.md#部署前提)。
+> 该固定历史双机版本按 TP8/DP2/EP16 运行，采用 `FULL_DECODE_ONLY`，外部后端默认开、`static kernel` 默认关。
+> 本节只作历史双机 A2 W8A8 异构反例对照，不混入 `v0.30.0` 标准路径。
 
-- **归一化接量化**：该模型的超连接（mHC）主干先调 `hc_pre` 再做不带 `residual` 的纯 RMSNorm，不构成「残差加 + RMSNorm → 量化」拓扑；旧实现里的纯 RMSNorm 候选只面向 MX 微缩放量化，不适用于该 A2 W8A8 部署，其他模块与外部后端须另核。
-- **Q/K 归一化接 RoPE**：注册时先查上游标准 `Attention` 层并读首层头长，查不到则不登记。该模型主干采用多头潜在注意力（MLA）与线性注意力，是否登记要看包含视觉塔与草稿头在内的完整注册上下文。
-- **All-Reduce 接归一化（历史本地第 4 条）**：编译区间起点 `> 512` 只是本地 `GraphFusionPassManager` 规则的门槛，宽度至多 `128` 的 decode 区间不满足该本地条件（大区间还须同时匹配未量化矩阵乘 + All-Reduce + 残差 RMSNorm）。不过默认走外部后端 `npugraph_ex` 时，其闭源内部改写仍待实测与编译追踪图核定，不能仅凭 $128 < 512$ 断言外部后端绝不融合。
-- **乘系数接相加**：精度满足后，还要求图内常数恰好等于模型配置的路由缩放系数，实际命中次数看调试日志。
+排查混合架构上的图优化时，不能把“开了图模式”混成一笔账。以历史双机 A2 W8A8 部署作反例，四条本地规则各自的门槛清楚展示了为何还要逐项拆开看：
+
+- **归一化接量化**：mHC 主干先调 `hc_pre` 再做不带 residual 的纯 RMSNorm，不形成「残差加+RMSNorm→量化」拓扑。旧版纯 RMSNorm 候选只面向 MX 量化，不适用该历史 A2 W8A8 部署，其余模块须另核。
+- **Q/K 归一化接 RoPE**：先查上游 Attention 层读首层头长，无此类层即不登记。主干采用 MLA 与线性注意力时，须看最终注册上下文（含视觉塔、草稿等）定夺。
+- **All-Reduce 接归一化**：`>512` 只是本地 `GraphFusionPassManager` 规则的区间起点条件。宽至多 `128` 的 decode 区间不满足该本地条件（大区间还须匹配未量化矩阵乘+AR+残差 RMSNorm）。默认走外部后端 `npugraph_ex` 时其改写须以编译记录核定，不能单凭 $128 < 512$ 断言外部后端不融合。
+- **乘系数接相加**：精度满足后，还须图中常数等于模型路由缩放系数，命中次数看日志。
 
 因此核对现场生效范围应拆成三次独立检查：
 
-1. **查静态档位是否覆盖**：若在 `v0.30.0` 同类配置下显式打开 `static kernel`，每请求一步占 4 位、并发 32 会筛出闭区间 `4–128`，正好覆盖 7 档捕获宽度（来历见[固定查询长度下的 7 档捕获宽度](graph-mode-layer.md#固定查询长度下的-7-档捕获宽度)）。注意 `4` 是送入验证的查询长度；单步实际接受几个草稿由[投机解码](speculative-decoding.md)决定，文本如何逐段吐出见[流式输出](streaming-output.md)。
-2. **查融合规则是否匹配**：即使宽度落在 `4–128` 内，仍要结合实际编译后端（`npugraph_ex` 或本地管理器）日志与编译追踪图，确认各层算子连线和门槛是否真正匹配。
-3. **查运行时是否回放**：单步前向最终有没有走整图回放，由[五条回放判据](graph-mode-layer.md#这一轮回放哪一张图五条判据)、[跨组补齐](concurrent-requests.md#进入第-4-站之前宽度先按自己补再按对面补)与[空闲组陪跑](concurrent-requests.md#空闲的-dp-组为什么还要陪跑变体-m)独立决定，与编译期融合是否命中互不替代。视觉编译默认关闭，旧 GLM 视觉支持看 [ACL Graph 版本表](acl-graph.md#版本差异)；Ascend 编译器会把昇腾 PyTorch 适配包 `torch_npu` 的版本、外部后端开关与 `static kernel` 开关一起计入缓存哈希，产物缺失时重编译。
+1. **查静态档位是否覆盖**：若显式打开 `static kernel`，每请求 4 位、并发 32 筛出闭区间 `4–128`，正好全覆盖 7 档捕获宽度（来历见[固定查询长度下的 7 档捕获宽度](graph-mode-layer.md#固定查询长度下的-7-档捕获宽度)；4 是送验长度，实际接受几个由[投机解码](speculative-decoding.md)定、文本增量见[流式输出](streaming-output.md)）。
+2. **查融合规则是否匹配**：即使宽度落在 `4–128` 内，仍要结合实际后端（`npugraph_ex` 或本地管理器）日志与编译追踪图，确认各层拓扑和门槛（如上面的 `4–128` 对本地 `>512`）是否真正匹配。
+3. **查运行时是否回放**：单步前向最终有没有走整图回放，由[五条回放判据](graph-mode-layer.md#这一轮回放哪一张图五条判据)、[跨组补齐](concurrent-requests.md#进入第-4-站之前宽度先按自己补再按对面补)与[空闲组陪跑](concurrent-requests.md#空闲的-dp-组为什么还要陪跑变体-m)独立决定，与编译期融合是否命中互不替代。视觉编译默认关闭，旧 GLM 视觉支持看 [ACL Graph 版本表](acl-graph.md#版本差异)；Ascend 编译器将 `torch_npu` 版本、外部后端与 `static kernel` 开关计入缓存哈希，产物缺失时重编译。
 
 ## 常见误解
 
@@ -389,7 +384,7 @@ $$\text{原区间 } [1, 4],\;[5, 8] \;\longrightarrow\; \text{视觉编译区间
 - **「融合等于捕获回放。」** 融合改「算什么」，捕获改「怎么提交」，本部署两层并用。
 - **「开了 `static kernel` 整图全是静态核。」** 仅提前编译区间内形状，不保证图内全算子命中。
 - **「融合不动数值。」** 浮点顺序常改变，须按容差验收。
-- **「四条本地规则就是全部优化。」** 外部后端另有闭源改写，不能把四条当总数。
+- **「本地这几条规则就是全部优化。」** 外部后端另有闭源改写，不能把本地列出的规则（`v0.30.0` 核心三类、早期版本四条，`main` 另增 `MatmulReduceScatter`）当总数。
 
 ## 对照源码
 
@@ -397,24 +392,24 @@ $$\text{原区间 } [1, 4],\;[5, 8] \;\longrightarrow\; \text{视觉编译区间
 
 ### 怎么开
 
-**这是一组启动配置。** `ascend_compilation_config` 是 `additional_config` 内的 JSON 对象，省略或给空对象都会使用各字段默认值；它本身不是布尔总开关。上游负责传递字典，Ascend 再取子对象构造配置（来源 26），整体解析顺序见 [Ascend 配置系统](ascend-config-system.md#怎么开)。这些键不放进 Chat 请求，也不放进上游的 `compilation_config.pass_config`：上游同名 fuse_norm_quant 在三线声明默认 None，属于另一组规则，Ascend 管理器读的是本页默认 true 的子键（来源 32–34）。
+**这是一组启动配置。** `ascend_compilation_config` 是 `additional_config` 内的 JSON 对象，省略或给空对象都会使用各字段默认值；它本身不是布尔总开关。上游负责传递字典，Ascend 再取子对象构造配置（来源 26），整体解析顺序见 [Ascend 配置系统](ascend-config-system.md#怎么开)。这些键不放进 Chat 请求，也不放进上游的 `compilation_config.pass_config`：上游同名 `fuse_norm_quant` 在三线声明默认 `None`，属于另一组规则，Ascend 管理器读的是本页默认 `true` 的子键（来源 32–34）。
 
-上游[融合规则表](https://github.com/vllm-project/vllm/blob/0fc695fc/docs/design/fusions.md)主要列 CUDA/ROCm 的精度、硬件和整图条件。例如上游 All-Reduce + RMSNorm、注意力输出量化和 AsyncTP 分属不同规则，不构成本页 NPU 的支持矩阵。查看配置时先确认实际平台返回哪个管理器；上游的操作语义与实现选择见 [IR 算子入口](ops-and-kernels.md#同一个算子为什么还会出现-ir-优先级)。
+上游[融合规则表](https://github.com/vllm-project/vllm/blob/0fc695fc/docs/design/fusions.md)主要列 CUDA/ROCm 的精度、硬件和整图条件。例如上游 All-Reduce + RMSNorm、注意力输出量化和 `AsyncTP` 分属不同规则，不构成本页 NPU 的支持矩阵。查看配置时先确认实际平台返回哪个管理器；上游的操作语义与实现选择见 [IR 算子入口](ops-and-kernels.md#同一个算子为什么还会出现-ir-优先级)。
 
 | 项目 | 字段、类型与默认（后三项位于子对象内） | 打开后允许做什么 |
 |---|---|---|
-| 容器 | ascend_compilation_config：对象，缺省等效于 {} | 集中配置本页的编译后端与规则，不能写成 true/false |
-| 乘加 | fuse_muls_add：布尔值，true | 为乘路由缩放常数再相加注册候选；不是任意标量融合保证 |
-| 归一化量化 | fuse_norm_quant：布尔值，true | 为满足精度、量化类型和算子条件的归一化接量化注册候选 |
-| Q/K 位置变换 | fuse_qknorm_rope：布尔值，true | 读取 Attention 头信息，为 BF16、头长 128 的结构注册候选 |
+| 容器 | `ascend_compilation_config`：对象，缺省等效于 `{}` | 集中配置本页的编译后端与规则，不能写成 `true` / `false` |
+| 乘加 | `fuse_muls_add`：布尔值，`true` | 为乘路由缩放常数再相加注册候选；不是任意标量融合保证 |
+| 归一化量化 | `fuse_norm_quant`：布尔值，`true` | 为满足精度、量化类型和算子条件的归一化接量化注册候选 |
+| Q/K 位置变换 | `fuse_qknorm_rope`：布尔值，`true` | 读取 Attention 头信息，为 BF16、头长 `128` 登记标准 Q/K 候选。`v0.30.0` 另为过硬件与 UB 约束的各层头长登记 Gemma 式 QKVNormRoPE 候选 |
 
-**一次只关一条来定位问题。** 例如仅关闭归一化量化融合，将下列片段合入两台机器各自原有启动命令；模型、并行和图模式等参数沿用[固定部署](glm-5-3-flash-two-node.md#部署前提)。其余两条因省略而保持 true：
+**一次只关一条来定位问题。** 例如仅关闭归一化量化融合，将下列片段合入启动命令（历史 GLM 双机对照沿用[固定部署](glm-5-3-flash-two-node.md#部署前提)）。在 `v0.30.0` 下其余两条核心规则（`fuse_qknorm_rope`、`fuse_muls_add`）因省略保持 `true`；若在历史 `db701c1f` 快照下沿用同一片段，因该快照还按字典读取 `fuse_allreduce_rms`（缺省 `true`），实际会保留其余三条：
 
 ```bash
 --additional-config '{"ascend_compilation_config":{"fuse_norm_quant":false}}'
 ```
 
-若要同时关闭本页三条规则，JSON 完整层级如下。已有 additional-config 时合并到同一个对象，保留其他子配置；权重布局键放在外层，具体取值见 [ND/NZ 的配置](tensor-layout.md#怎么开)。
+若要同时关闭 `v0.30.0` 本页三条核心规则，JSON 完整层级如下（历史 `db701c1f` 快照若需一并关掉 `All-Reduce` 规则须另加 `"fuse_allreduce_rms":false`）。已有 `additional_config` 时合并到同一个对象，保留其他子配置；权重布局键放在外层，具体取值见 [ND/NZ 的配置](tensor-layout.md#怎么开)。
 
 ```json
 {
@@ -426,56 +421,56 @@ $$\text{原区间 } [1, 4],\;[5, 8] \;\longrightarrow\; \text{视觉编译区间
 }
 ```
 
-Python 的 LLM 将额外关键字传给 EngineArgs，EngineArgs 再把 additional_config 字典送入 VllmConfig；使用 Python 的 False，传入的对象层级不变（来源 35–37、50–52）。这里没有逐请求开关，也没有这三项一一对应的兼容环境变量。关闭三条仅排除这些候选，外部后端的其他改写、GLM 分支的 All-Reduce 规则及捕获回放仍各自受原配置控制。
+Python 的 `LLM` 将额外关键字传给 `EngineArgs`，`EngineArgs` 再把 `additional_config` 字典送入 `VllmConfig`；使用 Python 的 `False`，传入的对象层级不变（来源 35–37、50–52）。这里没有逐请求开关，也没有这三项一一对应的兼容环境变量。关闭这三条仅排除对应候选（历史 `db701c1f` 快照下未加 `"fuse_allreduce_rms":false` 时 `All-Reduce` 规则仍开启），外部后端的其他改写与捕获回放仍各自受原配置控制。
 
-**启用 static/Super Kernel 的片段。** 支持该能力的版本与硬件上，将以下子对象合入已有 additional-config；图档位还须允许这条编译路径。显式写出三个值，方便比较实验：
+**启用 static/Super Kernel 的片段。** 支持该能力的版本与硬件上，将以下子对象合入已有 `additional_config`；图档位还须允许这条编译路径。显式写出三个值，方便比较实验：
 
 ```json
 {"ascend_compilation_config":{"enable_npugraph_ex":true,"enable_static_kernel":true,"enable_super_kernel":true}}
 ```
 
-只评估 static kernel 时把最后一项设为 false。省略 super 的继承规则见版本表；切换它可能使静态编译缓存重建，启动时间要另计。按 921ccc52 指南，static 的启动编译提示只能证明触发过编译，缓存复用时也可能没有提示；在 op_statistic.csv 查 static_kernel 条目确认执行。Super Kernel 的启用日志只证明优化步骤被调用，应再比较 kernel_details.csv 中的任务、耗时及 Block Dim，确认融合覆盖；采集方法见[性能分析](inference-performance-analysis.md#怎么开)。
+只评估 static kernel 时把最后一项设为 `false`。省略 super 的继承规则见版本表；切换它可能使静态编译缓存重建，启动时间要另计。按 `921ccc52` 指南，static 的启动编译提示只能证明触发过编译，缓存复用时也可能没有提示；在 `op_statistic.csv` 查 `static_kernel` 条目确认执行。Super Kernel 的启用日志只证明优化步骤被调用，应再比较 `kernel_details.csv` 中的任务、耗时及 Block Dim，确认融合覆盖；采集方法见[性能分析](inference-performance-analysis.md#怎么开)。
 
 - **默认就开着。** `enable_npugraph_ex` 默认真，`enable_static_kernel` 默认假 [C7]。官方双机命令两项都没写，所以外部后端开、static kernel 关 [S23]。
-- **规则按 `pattern_key()` 去重，登记两处。** 每条 pattern 构造时既调上游 pattern matcher 的 `register_replacement`，也调外部后端的同名接口并附带流作用域检查；全局集合按 `pattern_key()`（默认包含类名与 $\varepsilon$，部分子类还会拼入形状）只注册一次 [C101]（历史对照见来源 2）。pass manager 由上游在构建编译后端时实例化并配置一遍，与最终走哪条编译路径无关（来源 14、46）。
-- **谁来应用。** `enable_npugraph_ex` 为真走 `npugraph_ex_compile`，为假走 `fusion_pass_compile`；后者才会从编译配置里取出 pass manager，并按编译区间逐条判断适用性 [C99]（来源 1）。昇腾把这个自定义 pass 的键改成了自己的名字，不是上游那个 inductor 键。
-- **历史 GLM 的四条开关。** 旧版管理器按原始子字典读，缺省均真；310P 跳过归一化量化与乘加，`enable_sp` 另加两条 sequence parallel 规则（来源 3）。其中 `fuse_allreduce_rms` 作为字段默认假、切分点处按字典缺省真，两处不一致 [C12]；`v0.30.0` 起已改为消费校验后的类型化 `AscendCompilationConfig` [C94]。
-- **平台先定要不要编译。** `_setup_compile_backend` 依次判 `NONE`、`requires_piecewise_compilation()`（先校 `CompilationMode.VLLM_COMPILE` 否则抛 `AssertionError`，再将子字典三项置 `False`）、`has_full_cudagraphs()`（清空 `splitting_ops` 并保留开关）与其余回退分支 [C93]（历史对照见来源 8）。
-- **static kernel 怎么开。** 置真后编译接口将筛出的宽度表写进后端选项；`v0.30.0` / `main` 运行时初始化按拓扑推导 `LOCAL_WORLD_SIZE` 并配置不兼容算子黑名单（来源 99；历史 `db701c1f` 还曾建节点通信组协调安装产物，来源 5）。
+- **规则注册一次，登记两处。** 每条 pattern 构造时既调上游 pattern matcher 的 `register_replacement`，也调外部后端的同名接口并带一个额外检查；同名 pattern 全局只注册一次 [C2]。pass manager 由上游在建编译后端时实例化并配置一遍，与最终走哪条编译路径无关（来源 14、46）。
+- **谁来应用。** `enable_npugraph_ex` 为真走 `npugraph_ex_compile`，为假走 `fusion_pass_compile`；后者才会从编译配置里取出 pass manager，并按编译区间逐条判断适用性 [C1]。昇腾把这个自定义 pass 的键改成了自己的名字，不是上游那个 inductor 键。
+- **固定 GLM 的四条开关。** 管理器按原始子字典读，缺省均真；310P 跳过归一化量化与乘加，`enable_sp` 另加两条 sequence parallel 规则 [C3]。其中 `fuse_allreduce_rms` 作为字段的默认值是假，编译区间切分点那段又按字典默认真，两处不一致 [C12]。
+- **平台先定要不要编译。** 图模式为 `NONE`、或档位需要分段编译、或档位不受支持时，`enable_npugraph_ex` 被置假；整趟图这一档会把 `splitting_ops` 清空，让一个区间编成整张图 [C8]。
+- **static kernel 怎么开。** 置真后编译接口把筛出的宽度表写进后端选项；它还要先推算本机进程数并建立按节点分组的通信组，用来协调编译与产物安装 [C5]。
 
 **视觉编译与编译取证的入口。** 下表是启动选项；合并到已有配置中，保留模型、并行和其他编译字段。视觉编译的开关片段是 `--compilation-config '{"compile_mm_encoder":true}'`，其中 `true` 是 JSON 布尔值。支持范围还须满足版本表中的模型入口和平台条件。
 
 | 项目 | 类型、默认与入口 | 生效位置 |
 |---|---|---|
-| `compile_mm_encoder` | `CompilationConfig` 中的 `bool`，默认 `false`；CLI 如上，Python 字典用 `True` | 带对应装饰器门控的视觉组件；`NONE`、组件忽略或未开启时直接运行 `forward`；`STOCK` 模式由上层 runner 负责 |
+| `compile_mm_encoder` | `CompilationConfig` 中的 `bool`，默认 `false`；CLI 如上，Python 字典用 `True` | 带对应装饰器门控的视觉组件；`NONE`、组件忽略或未开启时直接运行 `forward`；STOCK 模式由上层 runner 负责 |
 | `cudagraph_mm_encoder` | 同一对象中的独立 `bool`，默认 `false` | [视觉图捕获](acl-graph.md#怎么开)，不等于视觉编译开关 |
 | `VLLM_DISABLE_COMPILE_CACHE` | 环境变量，默认 `0`；诊断时设 `1` | 停用 vLLM 这一层的编译产物缓存；编译仍运行。不能据此断言 PyTorch 或外部后端的所有内部缓存均已停用，首次与复用启动耗时应分别记录 |
 | `TORCH_TRACE` / `tlparse` | 前者指定追踪目录，后者将日志解析为 HTML | 看编译图、图中断、各 rank 记录及动态维度约束；它不是设备耗时测量工具 |
 
-取证时给原启动命令加上 `TORCH_TRACE` 指定目录和 `VLLM_LOGGING_LEVEL=DEBUG`，服务退出后用 `tlparse` 解析实际生成的 rank 日志。可用 `tlparse <追踪目录> -o <输出目录> --latest` 查看目录里最新的一份，排查多 rank 差异则分别指定单个文件解析；尖括号是需要替换的路径。记录实际 backend、缓存目录和形状约束，避免只截取一条“编译完成”，仍须与设备真实耗时分开核对。官方的 [`tlparse` 用法](https://github.com/meta-pytorch/tlparse/blob/98b8782b90f076f3d77a4a414316e3c8d0d127d4/README.md)说明了两种输入方式。
+取证时给原启动命令加上 `TORCH_TRACE` 指定目录和 `VLLM_LOGGING_LEVEL=DEBUG`，服务退出后用 `tlparse` 解析实际生成的 rank 日志。可用 `tlparse <追踪目录> -o <输出目录> --latest` 查看目录里最新的一份，排查多 rank 差异则分别解析对应文件；尖括号是需要替换的路径。记录实际 `backend`、缓存目录和形状约束，避免只截取一条“编译完成”。官方的 [tlparse 用法](https://github.com/meta-pytorch/tlparse/blob/98b8782b90f076f3d77a4a414316e3c8d0d127d4/README.md)说明了两种输入方式。
 
-**开关能隔离哪一层要按平台看。** 上游诊断表的 backend=eager 跳过编译器生成优化实现，但保留前端路径；IR 包装开关的职责见算子页。Ascend 的图模式 NONE 会连 compilation.mode 一起改成 NONE；enforce_eager 也同时关闭编译和图。因而这两个操作不能证明故障只在图捕获一层。先看最终配置和实际编译器，再做一次只改变可区分路径的对照。
+**开关能隔离哪一层要按平台看。** 上游诊断表的 `backend=eager` 跳过编译器生成优化实现，但保留前端路径；IR 包装开关的职责见算子页。Ascend 的图模式 `NONE` 会连 `compilation.mode` 一起改成 `NONE`；`enforce_eager` 也同时关闭编译和图。因而这两个操作不能证明故障只在图捕获一层。先看最终配置和实际编译器，再做一次只改变可区分路径的对照。
 
 ### 会报什么错
 
 | 现象 | 看到什么 | 怎么办 |
 |---|---|---|
-| 子对象写成 null、布尔值或数组 | 固定 GLM / v0.23 / rc 在展开子对象为关键字参数时抛 TypeError；main 也要求有效子配置 | 用 {} 表示默认，用对象内的 false 关闭某项 |
-| 字段拼错或层级写错 | 旧版多数键静默忽略；三项写在外层时管理器仍按缺省 true 读取 | 对照上方 JSON；main 未知子键由配置校验拒绝 |
-| 用字符串 "false" 关规则 | 旧版原始字典中非空字符串为真，规则仍开启；null 则为假，但并非合法布尔配置约定 | 始终写 JSON 布尔 false；main 会按布尔规则转换字符串，并拒绝 null |
-| 只开 `static_kernel`（关 `npugraph_ex`）或只开 `super_kernel`（关 `static_kernel`） | A2/A3/A5 等支持 `NPUGRAPH_EX` 的硬件在配置校验阶段抛 `AssertionError`；310P 先由硬件检查静默置假、不抛断言 [C7] | 遵循 `super -> static -> npugraph_ex` 依赖链，或一并关闭 |
-| 已双开/三开 `npugraph_ex` + `static_kernel`（+ `super_kernel`），但图模式不是纯整图（如 `PIECEWISE`、`FULL_AND_PIECEWISE` 或 `NONE`） | 平台 `_setup_compile_backend` 将三项静默刷回 `False`（不抛错） | 需要 static/super kernel 时使用 `FULL_DECODE_ONLY`（或支持的纯整图档位） |
+| 子对象写成 null、布尔值或数组 | 固定 GLM / `v0.23.0` / `v0.26.0rc` 在展开子对象为关键字参数时抛 `TypeError`；`v0.30.0` 与 `main` 也要求有效子配置 | 用 `{}` 表示默认，用对象内的 `false` 关闭某项 |
+| 字段拼错或层级写错 | 旧版多数键静默忽略；三项写在外层时管理器仍按缺省 `true` 读取 | 对照上方 JSON；`v0.30.0` 与 `main` 未知子键由配置校验拒绝 |
+| 用字符串 `"false"` 关规则 | 旧版原始字典中非空字符串为真，规则仍开启；`null` 则为假，但并非合法布尔配置约定 | 始终写 JSON 布尔 `false`；`v0.30.0` 与 `main` 会按布尔规则转换字符串，并拒绝 `null` |
+| 只开 `static_kernel`（关 `npugraph_ex`）或只开 `super_kernel`（关 `static_kernel`） | A2/A3/A5 等支持 `NPUGRAPH_EX` 的硬件在 Pydantic `@model_validator` 中触发外层 `pydantic_core.ValidationError`（`ValueError` 族，`type=assertion_error`）；310P 先由硬件检查静默置假、不抛校验异常 [C92][C101] | 遵循 `super -> static -> npugraph_ex` 依赖链，或一并关闭（拦截时按 `ValueError` / `ValidationError` 捕获而非裸 `AssertionError`） |
+| 已双开/三开 `npugraph_ex` + `static_kernel`（+ `super_kernel`），但图模式不是纯整图（如 `PIECEWISE`、`FULL_AND_PIECEWISE` 或 `NONE`） | 平台 `_setup_compile_backend` 将三项静默刷回 `False`（不抛错）；仅在纯整图（`has_full_cudagraphs()` 且非分段，如 `FULL_DECODE_ONLY` 与 `FULL`）保留 | 需要 static/super kernel 时使用 `FULL_DECODE_ONLY` 或 `FULL` 等纯整图档位 |
 | 在 310P 上配了这两项/三项 | 对原本开启的项发 warning，随后自动静默置假 | 该设备上没有 `HardwareCapability.NPUGRAPH_EX` 路径 |
-| 缺失或半旧版本的 `npugraph_ex` 包 | `v0.30.0` / `main` 在 `compiler_interface.py` 顶层直接导入 `npugraph_ex._acl_concrete_graph.static_kernel` [C98]，整包未安装会在导入该模块时即报 `ModuleNotFoundError`；仅当顶层导入满足后，函数内部才保留 `ImportError -> torchair` 的旧接口兼容分支（早期历史分支无顶层强导入，来源 6、100） | 按版本配套安装匹配的 `npugraph_ex`；函数内兼容分支不是整包缺失或编译报错的通用兜底 |
-| 图里含 Triton kernel | 跳过编译缓存并打一条 info：索引是进程内的，换进程加载会断言失败（来源 6、99） | 正常现象，下次重新编译 |
-| 早期版本（`v0.23.0` / `v0.26.0rc`）设了 `ASCEND_LAUNCH_BLOCKING=1` 又没关图 | 旧平台配置检查抛 `ValueError`（来源 8；`v0.30.0` 与 `main` 平台层已移除该显式拒绝，来源 93、96） | 属于图模式层检查，见 [ACL Graph](acl-graph.md#对照源码) |
+| 没装 `npugraph_ex` 这个包 | `ImportError` 被接住，落到 torchair 兼容分支 [C6] | 它只兜导入问题，不是任意编译错误的性能兜底 |
+| 图里含 Triton kernel | 跳过编译缓存并打一条 info：索引是进程内的，换进程加载会断言失败 [C6] | 正常现象，下次重新编译 |
+| 早期版本（`v0.23.0` / `v0.26.0rc`）设了 `ASCEND_LAUNCH_BLOCKING=1` 又没关图 | 平台在配置阶段抛 `ValueError`（来源 99、100；`v0.30.0` 与 `main` 平台层已移除该显式拒绝） | 属于图那一层，见 [ACL Graph](acl-graph.md#对照源码) |
 | `torch.compile(..., fullgraph=True)` 遇到不支持的 Python 控制流或图中断 | 抛 `torch._dynamo.exc.Unsupported` 或 Dynamo `fullgraph` graph break 导致编译终止 | 先核对图中断位置与动态维度约束，可用 `TORCH_TRACE` / `tlparse` 抓取追踪图 |
-| 编译后端抛出 `BackendCompilerFailed` 或 GE 算子/核选择、host tiling 失败 | 报 `EZ3002`（算子类型不受支持）、`EZ3003`（找不到支持的 kernel/engine）、`coreNum is 0, tiling failed` 或 `EZ9999` 通用算子校验（如 `CheckMlaAttrs`） | 归属编译、算子选择或 host tiling 阶段（区别于已提交执行期 `507015` / SMMU 异常）；先用 `--enforce-eager` 对照并核对 CANN/OPP 版本配套 |
-| 静态编译 DP / 节点并行整除约束未满足 | `compiler_interface.py` 抛 `RuntimeError: External DP static compilation requires the full DP worker world` 或 `Static compilation requires worker world size divisible by node count` | 核对静态编译时的完整 DP worker world 与每节点卡数整除关系 |
+| 编译后端抛出 `BackendCompilerFailed` 或 GE 算子/核选择、host tiling 失败 | 报 `EZ3002`（算子类型不受支持）、`EZ3003`（找不到支持的 kernel/engine）、`coreNum is 0, tiling failed` 或 `EZ9999`（通用 ACLNN / CANN 内部错误码，可伴随例如 `CheckMlaAttrs` 等各类底层算子校验失败） | 归属编译、算子选择或 host tiling 阶段（区别于已提交执行期 `507015` / `CheckSmmuFault` 异常）；先用 `--enforce-eager` 对照并核对 CANN/OPP 版本配套 |
+| 静态编译 DP / 节点并行整除约束未满足 | 同时满足三项入口条件——① 进入 `static-kernel` 初始化（已启用 `enable_static_kernel`）、② 环境变量 `LOCAL_WORLD_SIZE` 未设置、③ 开启外部 DP 负载均衡（`data_parallel_external_lb`）——时，`compiler_interface.py#L83-L101`（`_initialize_static_kernel_runtime`）抛 `RuntimeError: External DP static compilation requires the full DP worker world` 或 `Static compilation requires worker world size divisible by node count` [C98] | 按三项条件分别核对：是否需要 `enable_static_kernel`、是否显式设置了 `LOCAL_WORLD_SIZE`，以及外部 DP 下的完整 DP worker world 与每节点卡数整除关系 |
 
-**没有命中不一定报错。** 本地规则会在不支持的 dtype、未发现 Attention 等分支写 debug 并返回；乘加与 QK 的匹配日志分别含 “Fused … muls_add patterns” 与 “Fused … QKNorm and Rope patterns”，归一化量化记录 “Replaced … patterns”。先确认走的是本地管理器还是外部后端，再看对应日志；外部路径不能仅以缺少本地计数判断失败。核对门控的来源分别为 10、4、27。
+**没有命中不一定报错。** 本地规则会在不支持的 `dtype`、未发现 Attention 等分支写 `debug` 日志并返回；乘加与 QK 的匹配日志分别含 `"Fused … muls_add patterns"` 与 `"Fused … QKNorm and Rope patterns"`，归一化量化记录 `"Replaced … patterns"`。先确认走的是本地管理器还是外部后端，再看对应日志；外部路径不能仅以缺少本地计数判断失败。核对门控的来源分别为 10、4、27。
 
-视觉编译没有对应装饰器入口时，给出开关也不会自动改写该组件；进入编译后出现图中断或形状约束错误，应查看对应追踪条目。把整个 mode 改为 NONE 会一起改变语言主干编译，不能当成只关闭视觉编译的实验。只有确实走 Inductor 的环境才沿官方指南检查其生成 kernel、运行时断言或 unpacked 产物；Ascend 默认后端的产物按自己的加载记录检查。
+视觉编译没有对应装饰器入口时，给出开关也不会自动改写该组件；进入编译后出现图中断或形状约束错误，应查看对应追踪条目。把整个 `mode` 改为 `NONE` 会一起改变语言主干编译，不能当成只关闭视觉编译的实验。只有确实走 Inductor 的环境才沿官方指南检查其生成 kernel、运行时断言或 `unpacked` 产物；Ascend 默认后端的产物按自己的加载记录检查。
 
 ### 开销和什么时候别开
 
@@ -488,35 +483,35 @@ Python 的 LLM 将额外关键字传给 EngineArgs，EngineArgs 再把 additiona
 ### 版本差异
 
 **`v0.30.0`（`c09d3e20`）与 `main`（`8d6180e2`）统一将 `AscendCompilationConfig` 收口为 Pydantic `@config` 校验模型，声明默认值与最终生效值须结合硬件能力与图模式分别核对：**
-- **依赖链与硬件分化**：`enable_npugraph_ex` 默认 `True`，`enable_static_kernel` / `enable_super_kernel` 默认 `False`；显式传 `enable_static_kernel` 且省略 `enable_super_kernel` 时，前置校验令后者跟随前者。随后后置校验先检查 `HardwareCapability.NPUGRAPH_EX`（310P 不支持，打 warning 后将三者静默刷回 `False`），再在 A2/A3/A5 上以 `assert` 强校验 `super -> static -> npugraph_ex`，单开即抛 `AssertionError`。
-- **非纯整图静默刷回 `False`**：`_setup_compile_backend` 在 `NONE`、`requires_piecewise_compilation()`（含 `PIECEWISE` 与 `FULL_AND_PIECEWISE`）及不受支持档位下，都会将三者全部静默写回 `False`；仅在纯整图（`has_full_cudagraphs()` 且不需要 piecewise，如 `FULL_DECODE_ONLY`）保留并清空 `splitting_ops`。
+- **依赖链与硬件分化**：`enable_npugraph_ex` 默认 `True`，`enable_static_kernel` / `enable_super_kernel` 默认 `False`；显式传 `enable_static_kernel` 且省略 `enable_super_kernel` 时，前置校验令后者跟随前者。随后后置校验先检查 `HardwareCapability.NPUGRAPH_EX`（310P 不支持，打 warning 后将三者静默刷回 `False`），再在 A2/A3/A5 上以 `assert` 强校验 `super -> static -> npugraph_ex`，单开会在 Pydantic `@model_validator` 触发外层 `pydantic_core.ValidationError`（`ValueError` 族，`type=assertion_error`）。
+- **非纯整图静默刷回 `False`**：`_setup_compile_backend` 在 `NONE`、`requires_piecewise_compilation()`（含 `PIECEWISE` 与 `FULL_AND_PIECEWISE`）及不受支持档位下，都会将三者全部静默写回 `False`；仅在纯整图（`has_full_cudagraphs()` 且不需要 piecewise，即 `FULL_DECODE_ONLY` 与 `FULL`）保留并清空 `splitting_ops`。
 - **融合规则演进**：`v0.30.0` 在 `GraphFusionPassManager` 登记 `AddRMSNormQuantFusionPass`、`QKNormRopeFusionPass`（含 Gemma 式 QKVNormRoPE 模式，另要求 `HAS_TRITON`、`GRAPH_QKV_NORM_ROPE_FUSION` 与单 token tile 进 UB）和 `MulsAddFusionPass`；`main` 在此基础上当 `enable_sp(config)` 且支持 `GRAPH_MM_REDUCE_SCATTER_FUSION` 时新增 `MatmulReduceScatterFusionPass`。
 
 | 核对项 | `v0.23.0 (2c59ff10)` | `v0.26.0rc (2ed6cbba)` | `v0.30.0 (c09d3e20)` | `main (8d6180e2)` |
 |---|---|---|---|---|
 | 配置形态与输入检查 | 普通类，未知子键忽略、字符串 `"false"` 按真处理 | 同 `v0.23.0` | Pydantic `@config`（`extra="forbid"`），`"false"` 转 `False`，拒绝 `null` 与未知子键 | 同 `v0.30.0` |
-| `npugraph_ex` / `static` / `super` 默认与联动 | `npugraph_ex=True`、`static=False`；无 `enable_super_kernel` | 新增 `enable_super_kernel`（省略或 `None` 跟随 `static`；最初 `rc1` tag 无此字段） | 声明默认 `True / False / False`；显式给 `static` 省 `super` 时跟随；A2/A3/A5 单开 `AssertionError`，310P 静默关；非纯整图（`NONE` / `PIECEWISE` / `FULL_AND_PIECEWISE` 等）刷回 `False`；静态宽度仅从捕获表闭区间筛选 | 同左；且 MRV2 独立整图例程（`separate_routine()`）在保留原宽度外，额外补入按统一查询宽度向上取整的值（如 MTP5 下 `56 -> 60`）[C100] |
+| `npugraph_ex` / `static` / `super` 默认与联动 | `npugraph_ex=True`、`static=False`；无 `enable_super_kernel` | 新增 `enable_super_kernel`（省略或 `None` 跟随 `static`；最初 `rc1` tag 无此字段） | 声明默认 `True / False / False`；显式给 `static` 省 `super` 时跟随；A2/A3/A5 单开触发 `ValidationError`（`type=assertion_error`），310P 静默关；非 `FULL_DECODE_ONLY` / `FULL` 刷回 `False` | 同 `v0.30.0` |
 | 融合 Pass 清单与开关读取 | 4 条（含 `fuse_allreduce_rms`）+ 2 条 SP 规则；读原始字典、按设备型号判 310P | 删除 `allreduce_rms`；仍读原始字典 | 3 类核心 pass（`norm_quant`、`qknorm_rope`［含 QKVNormRoPE］、`muls_add`）；读配置对象并按 `HardwareCapability` 门控 | 在 3 类之上，SP + `GRAPH_MM_REDUCE_SCATTER_FUSION` 时新增 `MatmulReduceScatterFusionPass` |
 | `fuse_muls_add` 字段 | 仅走 `**kwargs`，非正式字段 | 同 `v0.23.0` | 正式布尔字段（默认 `True`） | 同 `v0.30.0` |
-| 视觉编译入口（`compile_mm_encoder`） | `Qwen2.5-VL` 有门控；`Qwen3-VL` 尚无；图 `NONE` 同步关编译 | 同 `v0.23.0` | `Qwen2.5-VL` 保留，`Qwen3-VL VisionBlock` 新增门控；图 `NONE` 仍同步关共享编译 | 同 `v0.30.0` [C104] |
-| 捕获层实现 | `ACLGraphWrapper` 与独立 `XliteWorker` [C105] | 同 `v0.23.0` | 扩展 `BreakableACLGraphWrapper` 与 `updatable_graph`，保留 `XliteWorker` | 延续三类实现，MRV2 统一编排 |
+| 视觉编译入口（`compile_mm_encoder`） | `Qwen2.5-VL` 有门控；`Qwen3-VL` 尚无；图 `NONE` 同步关编译 | 同 `v0.23.0` | `Qwen2.5-VL` 保留，`Qwen3-VL VisionBlock` 新增门控；图 `NONE` 仍同步关共享编译 | 同 `v0.30.0` |
+| 捕获层实现 | 单一 `ACLGraphWrapper` | 同 `v0.23.0` | 扩展 `BreakableACLGraphWrapper` 与 `updatable_graph` | 延续三类实现，MRV2 统一编排 |
 
 官方文档把图模式与编译改写分两层介绍并列出昇腾支持的档位取值 [S22]。默认开关不证明当前图命中规则或获得加速；视觉编译表列的是已读组件入口，不代表所有多模态模型均已接入；固定 GLM 主线保持原配置，升级后应重新核对候选与日志。
 
 ### 源码位置
 
-- `v0.30.0 (c09d3e20)` 与 `main (8d6180e2)` 实核：`AscendCompilationConfig` 依赖链、310P 降级与 A2/A3/A5 `AssertionError` 见 `c09d3e20:ascend_config.py#L112-L170` 与 `8d6180e2:ascend_config.py#L119-L177`；非纯整图静默刷回 `False` 见 `c09d3e20:platform.py#L1310-L1354` 与 `8d6180e2:platform.py#L1515-L1559`；`GraphFusionPassManager`（含 `main` 新增 `MatmulReduceScatterFusionPass`）见 `c09d3e20:compilation/graph_fusion_pass_manager.py#L51-L73` 与 `8d6180e2:compilation/graph_fusion_pass_manager.py#L52-L79` [C92][C95]。
+- `v0.30.0 (c09d3e20)` 与 `main (8d6180e2)` 实核：`AscendCompilationConfig` 依赖链、310P 降级与 A2/A3/A5 `ValidationError` 校验测试见 `vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L112-L170`（来源 92）、`vllm-ascend@8d6180e2:vllm_ascend/ascend_config.py#L119-L177`（来源 95）与 `vllm-ascend@c09d3e20:tests/ut/test_ascend_config.py#L590-L597`（来源 101）；非纯整图静默刷回 `False` 见 `vllm-ascend@c09d3e20:vllm_ascend/platform.py#L1310-L1354`（来源 93）与 `vllm-ascend@8d6180e2:vllm_ascend/platform.py#L1515-L1559`（来源 96）；`GraphFusionPassManager`（含 `main` 新增 `MatmulReduceScatterFusionPass`）见 `vllm-ascend@c09d3e20:vllm_ascend/compilation/graph_fusion_pass_manager.py#L51-L73`（来源 94）与 `vllm-ascend@8d6180e2:vllm_ascend/compilation/graph_fusion_pass_manager.py#L52-L79`（来源 97）[C94][C97]；`static-kernel` 初始化时（`enable_static_kernel` 已入入口且 `LOCAL_WORLD_SIZE` 未设且开启外部 DP 负载均衡）的 `local_world_size` 拓扑与整除校验见 `vllm-ascend@c09d3e20:vllm_ascend/compilation/compiler_interface.py#L83-L101`（来源 98 [C98]）；`v0.23.0` 与 `v0.26.0rc` 对 `ASCEND_LAUNCH_BLOCKING=1` 撞图模式的 `ValueError` 拒绝分别见 `vllm-ascend@2c59ff10:vllm_ascend/platform.py#L647-L657`（来源 99）与 `vllm-ascend@2ed6cbba:vllm_ascend/platform.py#L609-L619`（来源 100）。
 
 - 选路与两条编译实现：`compiler_interface.py` 的 `AscendCompiler.compile`、`npugraph_ex_compile`、`fusion_pass_compile`；宽度筛选与后端选项在同一文件的 `_compute_decode_cudagraph_batch_sizes`、`_configure_backend`。
-- 规则注册：`passes/base_pattern.py` 的 `register`；pass manager 与四条开关：`graph_fusion_pass_manager.py`；上游实例化与配置它的地方：`vllm/compilation/backends.py` [C14]；自定义 pass 键：`platform.py` [C13]。
-- 四条融合规则的固定源码索引：归一化接量化的静态 pattern 见来源 9，完整候选门控见来源 27；其中 W4A4_DYNAMIC / W4A4_FLATQUANT_DYNAMIC 权重描述会跳过整条 pass，不带 bias 的动态候选不依赖 enable_custom_op，静态和带 bias 候选依赖它，MX 候选另需相应符号和 A5 条件。Q/K 注册与筛选见来源 4，All-Reduce 注册与区间见来源 11（512 常量见 25），乘加读取 hf_text_config.routed_scaling_factor、缺省 1.0 并注册常数，见来源 10。[C9]
+- 规则注册：`passes/base_pattern.py` 的 `register`；`pass manager` 与规则开关：`graph_fusion_pass_manager.py`（`v0.30.0` 核心三类与 `main` 新增 `MatmulReduceScatterFusionPass` 见来源 94、97，历史 `db701c1f` 四类开关与旧 `SequenceParallelismPass` 对 MoE 取 `>= 1`、Dense 取 `>= 1000` 见来源 3、102）；上游实例化与配置它的地方：`vllm/compilation/backends.py` [C14]；自定义 pass 键：`platform.py` [C13]。
+- 历史 `db701c1f` 四条融合规则的固定源码索引（其中 `All-Reduce` 规则已自 `v0.26.0rc` 移出，后续 `v0.30.0` 核心三类 pass 见上方来源 94）：归一化接量化的静态 pattern 见来源 9，完整候选门控见来源 27；其中 `W4A4_DYNAMIC` / `W4A4_FLATQUANT_DYNAMIC` 权重描述会跳过整条 pass，不带 bias 的动态候选不依赖 `enable_custom_op`，静态和带 bias 候选依赖它，MX 候选另需相应符号和 A5 条件。Q/K 注册与筛选见来源 4，All-Reduce 注册与区间见来源 11（512 常量见 25），乘加读取 `hf_text_config.routed_scaling_factor`、缺省 `1.0` 并注册常数，见来源 10。[C9]
 - GLM 主干的候选边界：来源 17 的昇腾归一化算子区分有无 residual，来源 49 的 mHC 前向实际传单个输入；两类注意力分支的构造见来源 16。来源 15 的上游通用 MLA 类本身也不是普通 Attention 的子类，但不能用这一类声明代替整个 GLM 服务的注册上下文检查。
 - 配置字段、310P 降级与 static kernel 断言：`ascend_config.py`；档位与平台改写：`platform.py`。
 
 - 视觉编译的默认与图捕获字段分立：来源 54–57；四版组件初始化门控：58–61；最后一个编译区间的扩展：62–65。Qwen2.5-VL VisionBlock 四版入口为 66–69，Qwen3-VL 对应为 70–73。运行时直接 forward 的退出分支见 90。
-- 真正的编译器选择：74 先取平台 backend，75 的 make_compiler 选择适配器，91 返回 AscendCompiler。平台里旧 use_inductor/oot_compiler 赋值不能替代这条消费者链。本地改图实现仍由来源 45 支持。
-- 编译缓存：默认键、组件目录与禁用入口见 76–79（其中含历史中间快照 `84030bbe`）；缓存开关消费见 80；固定 Ascend 自己的哈希与实际加载/缺失重编译见 81–82。图 `NONE` 关闭编译的正式版与 `main` 入口见来源 93、96（历史中间快照见来源 8、41、83–84），`Qwen3` Q/K 归一化候选结构与 `Qwen3-VL` `main` 视觉门控见来源 102–104。
-- 官方母文全文见 85（追踪和排查）、86（编译与缓存）、87（多模态编译）、88（上游融合矩阵）；tlparse 的目录/latest 与单日志两种输入见 89。母文中的模型收益数值不作为本页 NPU 收益；范围扩展的例子由实际源码推演，原区间与 10 个位置是教学设定。
+- 真正的编译器选择：74 先取平台 `backend`，75 的 `make_compiler` 选择适配器，91 返回 `AscendCompiler`。平台里旧 `use_inductor` / `oot_compiler` 赋值不能替代这条消费者链。本地改图实现仍由来源 45 支持。
+- 编译缓存：四版默认键、组件目录与禁用入口见 76–79；缓存开关消费见 80；固定 Ascend 自己的哈希与实际加载/缺失重编译见 81–82。新版图 NONE 关闭编译的片段补在 83–84，旧 GLM 与历史 `v0.30.0` 候选快照已分别在来源 8、41。
+- 官方母文全文见 85（追踪和排查）、86（编译与缓存）、87（多模态编译）、88（上游融合矩阵）；`tlparse` 的 `<追踪目录>` + `--latest` 与单日志两种输入见 89。母文中的模型收益数值不作为本页 NPU 收益；范围扩展的例子由实际源码推演，原区间与 10 个位置是教学设定。
 
 **运行时边界**：四条规则各自命中几处、最终上下文有没有符合条件的 Attention 层，以及外部后端自己完成了哪些改写，需要启动日志或编译图确认；static kernel 的编译和执行收益需要设备对照，本页没有这些运行期数据。
 

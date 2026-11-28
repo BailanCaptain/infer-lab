@@ -298,6 +298,8 @@ export function extractVisibleDevicesFromLog(input: string): number[] | null {
 
 const DAY_MS = 86_400_000;
 const HALF_DAY_MS = 12 * 3_600_000;
+const MIDNIGHT_LATE_MIN_MS = 21 * 3_600_000;
+const MIDNIGHT_EARLY_MAX_MS = 3 * 3_600_000;
 
 function normalizeTimeOnlyRollovers(extracted: ExtractedTimestamp[]): void {
   const timeOnlyIndices: number[] = [];
@@ -308,8 +310,34 @@ function normalizeTimeOnlyRollovers(extracted: ExtractedTimestamp[]): void {
   }
   if (timeOnlyIndices.length < 2) return;
 
-  // Midnight rollover ONLY increments dayOffset when time wraps backward > 12h (e.g. 23:59:58 -> 00:00:02).
-  // Forward jumps (e.g. 05:00:00 -> 18:00:00) and small backward inter-rank skew (<= 12h) keep the same dayOffset.
+  // 1) Cross-rank / unordered midnight window ([21:00:00..24:00:00) U [00:00:00..03:00:00) with no daytime bridge):
+  //    shift [00:00:00..03:00:00) by +86400s regardless of paste order (e.g. Rank 1 00:00:02 pasted above Rank 3 23:59:58).
+  let hasLateNight = false;
+  let hasEarlyMorning = false;
+  let allInMidnightWindow = true;
+  for (const idx of timeOnlyIndices) {
+    const ms = extracted[idx]!.timestampMs!;
+    if (ms >= MIDNIGHT_LATE_MIN_MS) {
+      hasLateNight = true;
+    } else if (ms < MIDNIGHT_EARLY_MAX_MS) {
+      hasEarlyMorning = true;
+    } else {
+      allInMidnightWindow = false;
+      break;
+    }
+  }
+  if (allInMidnightWindow && hasLateNight && hasEarlyMorning) {
+    for (const idx of timeOnlyIndices) {
+      const entry = extracted[idx]!;
+      if (entry.timestampMs! < MIDNIGHT_EARLY_MAX_MS) {
+        entry.timestampMs = entry.timestampMs! + DAY_MS;
+      }
+    }
+    return;
+  }
+
+  // 2) Same-stream sequential rollover for logs with daytime timestamps:
+  //    advance dayOffset ONLY on >12h backward wrap; never decrement on forward jumps (e.g. 05:00:00 -> 18:00:00).
   let dayOffset = 0;
   let prevRaw = extracted[timeOnlyIndices[0]!]!.timestampMs!;
   for (let k = 1; k < timeOnlyIndices.length; k += 1) {

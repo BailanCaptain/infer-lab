@@ -641,6 +641,26 @@ describe("Panel B — Perfetto-lite Schematic Relative-Timeline Sandbox", () => 
     expect(midnightTracebackCascade.firstFaultVerdict.cascadeRanks).toEqual([1]);
     expect(midnightTracebackCascade.firstFaultVerdict.cascadeCausalState).toBe("confirmed-after");
 
+    // R3 signoff: Reverse-pasted multi-rank blocks across midnight (Rank 1 00:00:02 EI0006 above Rank 3 23:59:58 OOM)
+    const reversePastedMidnight = analyzeTroubleshootInput(
+      [
+        "00:00:02 [Rank 1] ERROR EI0006 Notify wait execute timeout during AllReduce",
+        "23:59:58 [Rank 3] RuntimeError: NPU out of memory during model load",
+      ].join("\n"),
+    );
+    const reversePastedDated = analyzeTroubleshootInput(
+      [
+        "2026-04-13 00:00:02 [Rank 1] ERROR EI0006 Notify wait execute timeout during AllReduce",
+        "2026-04-12 23:59:58 [Rank 3] RuntimeError: NPU out of memory during model load",
+      ].join("\n"),
+    );
+    expect(reversePastedMidnight.firstFaultVerdict.rank).toBe(3);
+    expect(reversePastedMidnight.firstFaultVerdict.cascadeRanks).toEqual([1]);
+    expect(reversePastedMidnight.firstFaultVerdict.cascadeCausalState).toBe("confirmed-after");
+    expect(reversePastedMidnight.firstFaultVerdict.cascadeCausalState).toBe(
+      reversePastedDated.firstFaultVerdict.cascadeCausalState,
+    );
+
     const smallInterRankSkew = analyzeTroubleshootInput(
       [
         "12:00:05 [Rank 1] ERROR EI0006 Notify wait execute timeout during AllReduce",

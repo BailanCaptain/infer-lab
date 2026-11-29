@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { auditNativeSvgTextCardAdvisories } from "./wiki/diagram-audit";
 import { isNativeSvgSpec, loadDiagrams, renderDiagram } from "./wiki/diagrams";
 import { figureAdvisories, figureProblems, sketchUsage } from "./wiki/figure";
 import { sceneCollisions, sceneOverflows } from "./wiki/scene";
@@ -11,6 +12,7 @@ import { sceneCollisions, sceneOverflows } from "./wiki/scene";
 const root = process.cwd();
 const wiki = join(root, "wiki");
 const check = process.argv.includes("--check");
+const showAdvisories = process.argv.includes("--advisories");
 const { diagrams, problems } = loadDiagrams(wiki);
 
 for (const p of problems) console.error(`x ${p.file} [${p.rule}] ${p.message}`);
@@ -52,6 +54,15 @@ const advisories = [
   ...sketches.promote,
 ];
 if (sketches.total) console.log(`  自由画板 ${sketches.total} 处，分布在 ${sketches.figures} 张图`);
+const textCardAdvisories = auditNativeSvgTextCardAdvisories(diagrams, wiki);
+if (textCardAdvisories.length) {
+  console.log(
+    `  疑似高卡片/低连线文字卡 ${textCardAdvisories.length} 张（不阻塞${showAdvisories ? "" : "，加 --advisories 查看明细"}）`,
+  );
+  if (showAdvisories) {
+    for (const item of textCardAdvisories) console.log(`  ! ${item.svgFile}: ${item.reason}`);
+  }
+}
 if (advisories.length) {
   console.error(`! 待留意 ${advisories.length} 处（不阻塞）：`);
   for (const m of advisories) console.error(`  ${m}`);

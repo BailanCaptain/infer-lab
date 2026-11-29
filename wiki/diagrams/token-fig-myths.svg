@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 552" width="900" height="552" role="img" aria-label="分词双轴模型与聊天模板排雷图" font-family="var(--font-sans)">
-<title>分词双轴模型与模板、区间、流式解码排雷（2+6=8 格示意 + v0.30.0 源码边界）</title>
-<desc>展示裸输入 2 个词元经 Chat 模板插入 6 个控制标记共占 8 格上下文长度预算，旁侧独立标出词表查表行数轴 vocab_size / max_token_id，并对照 add_special_tokens、truncate_prompt_tokens、stop_terminated 与 skipped_stop_token_id。</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 322" width="900" height="322" role="img" aria-label="分词正交双轴模型：上下文长度预算与词表查表行数对照图" font-family="var(--font-sans)">
+<title>分词正交双轴模型：上下文长度预算（2+6=8 格）vs 词表查表行数（vocab_size）</title>
+<desc>展示裸输入 2 个词元经 Chat 模板插入 6 个控制标记共占 8 格上下文长度预算，旁侧独立标出词表查表行数轴 vocab_size / max_token_id，并标注 add_special_tokens=False 与 truncate_prompt_tokens 截断口径。</desc>
 <defs>
   <marker id="tk-plum" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
     <path d="M1 1.5L8.5 5L1 8.5Z" fill="#9a4b86"/>
@@ -10,11 +10,12 @@
   </marker>
 </defs>
 
-<text x="16" y="29" font-size="16" font-weight="700" fill="#17211f">分词双轴模型与模板、区间、流式解码排雷（2+6=8 格示意 + v0.30.0 源码边界）</text>
+<rect x="0" y="0" width="900" height="322" fill="#fbfaf6"/>
+<text x="16" y="29" font-size="16" font-weight="700" fill="#17211f">分词正交双轴模型：上下文长度预算（2+6=8 格）vs 词表查表行数（vocab_size）</text>
 
-<!-- ① Orthogonal Dual Axes: 2 Raw + 6 Template = 8 Context Slots vs Vocab Lookup Axis -->
-<rect x="14" y="42" width="872" height="264" rx="10" fill="#fbfaf6" stroke="#087f73" stroke-width="1.3"/>
-<text x="28" y="65" font-size="14" font-weight="700" fill="#065f56">① 正交双轴：裸输入 2 词经模板插 6 个控制标记占 8 格长度预算；词表行数单独标在旁侧查表轴</text>
+<!-- Orthogonal Dual Axes: 2 Raw + 6 Template = 8 Context Slots vs Vocab Lookup Axis -->
+<rect x="14" y="42" width="872" height="264" rx="10" fill="#ffffff" stroke="#087f73" stroke-width="1.3"/>
+<text x="28" y="65" font-size="14" font-weight="700" fill="#065f56">横轴计请求位置数（裸输入 2 词 + 模板 6 控制位 = 8 格）；旁轴独立标词表查表行数</text>
 
 <text x="28" y="104" font-size="12.5" font-weight="700" fill="#065f56">裸用户输入（2 格）：</text>
 <rect x="168" y="84" width="76" height="30" rx="5" fill="#ddf4ef" stroke="#087f73" stroke-width="1.2"/>
@@ -74,33 +75,4 @@
 <text x="752" y="250" text-anchor="middle" font-size="12" fill="#936300">决定首尾矩阵行数 (如 151,936)</text>
 <text x="752" y="272" text-anchor="middle" font-size="12" font-weight="700" fill="#b54237">≠ 认识词数，更 ≠ 输入长度上限</text>
 <path d="M607 172 L650 153" fill="none" stroke="#c78300" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#tk-amber)"/>
-
-<!-- ③ Special Token Span vs Plain User Text -->
-<rect x="14" y="318" width="428" height="220" rx="10" fill="#fbfaf6" stroke="#9a4b86" stroke-width="1.3"/>
-<text x="28" y="342" font-size="14" font-weight="700" fill="#7a3a6a">③ 控制标记区间 ≠ 用户字面文本：同字面不同编号</text>
-<rect x="28" y="356" width="400" height="66" rx="6" fill="#f7e7f2" stroke="#9a4b86" stroke-width="1.2"/>
-<text x="40" y="378" font-size="12.5" font-weight="700" fill="#7a3a6a">模板显式 special 区间：直映单个控制编号</text>
-<text x="40" y="402" font-size="12" fill="#17211f">保护对话角色边界，不受普通子词合并干扰</text>
-<rect x="28" y="432" width="400" height="92" rx="6" fill="#ffffff" stroke="#087f73" stroke-width="1.2"/>
-<text x="40" y="454" font-size="12.5" font-weight="700" fill="#065f56">普通用户内容区：按常规文本切分子词</text>
-<text x="40" y="477" font-size="12" fill="#8f3229">✗ 丢掉标记区间重分整串裸文本，正文会被误切为边界</text>
-<text x="40" y="500" font-size="12" fill="#4d5652">注：新增词元未必都是 special=true（影响自动跳过）</text>
-
-<!-- ④ Streaming Text Chunks vs Internal token_ids -->
-<rect x="458" y="318" width="428" height="220" rx="10" fill="#fbfaf6" stroke="#4c65b6" stroke-width="1.3"/>
-<text x="472" y="342" font-size="14" font-weight="700" fill="#32478c">④ 流式 K 段文字 ≠ K 个 token：精确计量读 token_ids</text>
-<rect x="472" y="358" width="126" height="58" rx="5" fill="#e8edff" stroke="#4c65b6" stroke-width="1.1"/>
-<text x="535" y="380" text-anchor="middle" font-size="12" font-weight="700" fill="#32478c">UTF-8 半字缓冲</text>
-<text x="535" y="402" text-anchor="middle" font-size="12" fill="#4d5652">多 ID 拼 1 个字</text>
-<rect x="606" y="358" width="132" height="58" rx="5" fill="#fff4cf" stroke="#c78300" stroke-width="1.1"/>
-<text x="672" y="380" text-anchor="middle" font-size="12" font-weight="700" fill="#936300">停止串候选扣留</text>
-<text x="672" y="402" text-anchor="middle" font-size="12" fill="#4d5652">check_stop_strings</text>
-<rect x="746" y="358" width="126" height="58" rx="5" fill="#f7e7f2" stroke="#9a4b86" stroke-width="1.1"/>
-<text x="809" y="380" text-anchor="middle" font-size="12" font-weight="700" fill="#7a3a6a">末尾停止符跳过</text>
-<text x="809" y="402" text-anchor="middle" font-size="12" fill="#4d5652">不输出可见文字</text>
-
-<rect x="472" y="428" width="400" height="96" rx="6" fill="#ddf4ef" stroke="#087f73" stroke-width="1.2"/>
-<text x="484" y="451" font-size="12.5" font-weight="700" fill="#065f56">✓ stop_terminated 下 skipped_stop_token_id：</text>
-<text x="484" y="475" font-size="12" fill="#17211f">流式文本跳过不发，但内部仍追加进输出 token_ids</text>
-<text x="484" y="499" font-size="12" font-weight="700" fill="#065f56">判据：计费与长度核对一律读 token_ids，勿数 SSE 包数</text>
 </svg>

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { parse, stringify } from "yaml";
 import { diagramRefs, diagramSpecSchema, isNativeSvgSpec, loadDiagrams, renderDiagram } from "./diagrams";
 import { figureProblems } from "./figure";
-import { normalizeNativeSvg, validateNativeSvg } from "./native-svg";
+import { MAX_NATIVE_SVG_WIDTH, normalizeNativeSvg, validateNativeSvg } from "./native-svg";
 import { loadPages } from "./pages";
 import { replaceText } from "./review-files";
 import { sceneCollisions, sceneOverflows } from "./scene";
@@ -34,8 +34,9 @@ export function stageDropDiagram(
   }
   if (spec.id !== id || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id))
     throw new Error("图规格校验失败：图身份不匹配");
-  if (spec.size[0] > 900 || spec.size.some((n) => n <= 0))
-    throw new Error("图规格校验失败：图画布必须为正且宽度不超过 900");
+  const maxWidth = isNativeSvgSpec(spec) ? MAX_NATIVE_SVG_WIDTH : 900;
+  if (spec.size[0] > maxWidth || spec.size.some((n) => n <= 0))
+    throw new Error(`图规格校验失败：图画布必须为正且宽度不超过 ${maxWidth}`);
   if (isNativeSvgSpec(spec)) {
     if (typeof svg !== "string" || !svg.trim())
       throw new Error("图规格校验失败：native-svg 必须同时提供同名 SVG 纯数据");
@@ -85,7 +86,8 @@ export function validateDropAssets(root: string, paths: string[], enforceTeachin
       continue;
     }
     const spec = d.spec;
-    if (spec.size[0] > 900) issues.push(`图过宽：${id}`);
+    const maxWidth = isNativeSvgSpec(spec) ? MAX_NATIVE_SVG_WIDTH : 900;
+    if (spec.size[0] > maxWidth) issues.push(`图过宽：${id}`);
     issues.push(
       ...(isNativeSvgSpec(spec)
         ? []

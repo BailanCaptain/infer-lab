@@ -1,95 +1,182 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 520" width="900" height="520" role="img" aria-label="RFork 三条独立通道：Planner 租约协调、Seed HTTP 元数据清单五门校验、以及 yr.datasystem 分批同步直读 NPU 权重字节" font-family="var(--font-sans)">
-<title>RFork 架构与三条独立通道：协调、清单、权重字节各走各路</title>
-<desc>展示来源 A（Seed）、接收 B（Receiver）与顶层 Planner 之间的三通道分离：通道 1 经 Planner 登记心跳与借还 seed_key 租约；通道 2 经 fetch_seed_transfer_info 拉取 HTTP 元数据并过五门清单校验；通道 3 经 batch_transfer_sync_read（yr.datasystem）按 ≤1 GiB / ≤512 段主动将 A 的 NPU 权重字节读入 B 本地预登记显存。</desc>
-<defs>
-  <marker id="rf-indigo" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
-    <path d="M1 1.5L8.5 5L1 8.5Z" fill="#4c65b6"/>
-  </marker>
-  <marker id="rf-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
-    <path d="M1 1.5L8.5 5L1 8.5Z" fill="#087f73"/>
-  </marker>
-  <marker id="rf-plum" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
-    <path d="M1 1.5L8.5 5L1 8.5Z" fill="#9a4b86"/>
-  </marker>
-</defs>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 648" width="1160" height="648" role="img" aria-label="RFork 跨卡权重直读系统架构蓝图：顶部为外部 Planner 协调面，左右虚线框为来源 A（Seed Worker）与接收 B（Receiver Worker）的逻辑层与 NPU 已登记权重显存 STATE 分区，中间为 Seed HTTP 清单面与 yr.datasystem 权重直读数据面" font-family="var(--font-sans)">
+  <title>RFork 跨卡权重直读架构蓝图：Planner 协调面 · Seed HTTP 清单面 · yr.datasystem 数据面</title>
+  <desc>T1 systems architecture blueprint of RFork three-channel separation: Channel 1 external Planner lease/heartbeat coordination, Channel 2 Seed HTTP metadata and 5-gate verification via fetch_seed_transfer_info, and Channel 3 NPU-to-NPU weight byte direct read via transfer_from_seed and batch_transfer_sync_read (yr.datasystem, ≤1 GiB / ≤512 segments per batch), separating stateless logic from registered NPU weight HBM STATE and independent KV cache.</desc>
+  <defs>
+    <marker id="rf-arr-i" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#4c65b6"/>
+    </marker>
+    <marker id="rf-arr-t" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#087f73"/>
+    </marker>
+    <marker id="rf-arr-p" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#9a4b86"/>
+    </marker>
+  </defs>
 
-<text x="18" y="29" font-size="15.5" font-weight="700" fill="#17211f">RFork 三条通道分离：Planner 管租约、HTTP 传清单、传输引擎直读 NPU 权重字节</text>
+  <rect x="0" y="0" width="1160" height="648" fill="#fbfaf6"/>
 
-<!-- Channel 1 (Top): Planner Coordination -->
-<rect x="296" y="44" width="308" height="86" rx="10" fill="#e8edff" stroke="#4c65b6" stroke-width="1.4"/>
-<circle cx="318" cy="66" r="10.5" fill="#4c65b6"/>
-<text x="318" y="70.5" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">1</text>
-<text x="336" y="71" font-size="13.5" font-weight="700" fill="#3a4f93">通道 ① Planner 协调面（不搬权重）</text>
-<text x="450" y="94" text-anchor="middle" font-family="var(--font-mono)" font-size="12" fill="#17211f">匹配 seed_key · 发放租约 (LEASE_TTL_SEC)</text>
-<text x="450" y="115" text-anchor="middle" font-size="12" fill="#4d5652">排错先看：seed_key 指纹、HTTP 状态码、租约记录</text>
+  <!-- Header -->
+  <text x="16" y="26" font-size="17" font-weight="700" fill="#17211f">RFork 跨卡权重直读架构蓝图：Planner 协调面 · Seed HTTP 清单面 · yr.datasystem 数据面</text>
+  <text x="16" y="45" font-size="12.5" fill="#66716d">用点对点 NPU 显存直读替代磁盘反复加载（1 卡对 1 卡，节点框仅作 Worker 角色示意）；三条通道物理与排障边界完全独立</text>
 
-<!-- Planner Left/Right Connectors -->
-<path d="M150 156V87h142" fill="none" stroke="#4c65b6" stroke-width="1.6" stroke-dasharray="5 3" marker-end="url(#rf-indigo)"/>
-<rect x="22" y="96" width="218" height="44" rx="6" fill="#fbfaf6" stroke="#4c65b6" stroke-width="1.1"/>
-<text x="131" y="115" text-anchor="middle" font-size="12" font-weight="700" fill="#3a4f93">登记 seed_key + 周期心跳</text>
-<text x="131" y="132" text-anchor="middle" font-size="12" fill="#4d5652">对外暴露可用权重来源</text>
+  <!-- Compact Top Legend Strip (y=56..82) -->
+  <rect x="14" y="56" width="1132" height="28" rx="6" fill="#ece9df" stroke="#d8d8cf" stroke-width="1"/>
+  <rect x="26" y="64" width="12" height="12" rx="2" fill="#e8edff" stroke="#4c65b6" stroke-width="1.2"/>
+  <text x="44" y="74" font-size="12" fill="#3a4f93">Planner 协调面</text>
+  <rect x="148" y="64" width="12" height="12" rx="2" fill="#ddf4ef" stroke="#087f73" stroke-width="1.2"/>
+  <text x="166" y="74" font-size="12" fill="#065f56">HTTP / 会话逻辑</text>
+  <rect x="278" y="64" width="12" height="12" rx="2" fill="#fff4cf" stroke="#c78300" stroke-width="1.2"/>
+  <text x="296" y="74" font-size="12" fill="#936300">NPU 已登记权重 STATE</text>
+  <rect x="442" y="64" width="12" height="12" rx="2" fill="#f7e7f2" stroke="#9a4b86" stroke-width="1.2"/>
+  <text x="460" y="74" font-size="12" fill="#7a3a6a">yr.datasystem 直读</text>
 
-<path d="M606 82h150v72" fill="none" stroke="#4c65b6" stroke-width="1.6" stroke-dasharray="5 3" marker-end="url(#rf-indigo)"/>
-<path d="M742 156V92H606" fill="none" stroke="#4c65b6" stroke-width="1.6" stroke-dasharray="5 3" marker-end="url(#rf-indigo)"/>
-<rect x="660" y="96" width="222" height="44" rx="6" fill="#fbfaf6" stroke="#4c65b6" stroke-width="1.1"/>
-<text x="771" y="115" text-anchor="middle" font-size="12" font-weight="700" fill="#3a4f93">预登记后借租约 · 续租 · 后台还</text>
-<text x="771" y="132" text-anchor="middle" font-size="12" fill="#4d5652">显存登记移出租约有效期</text>
-<!-- Left Host: Source A (Seed) -->
-<rect x="14" y="156" width="282" height="304" rx="10" fill="#fbfaf6" stroke="#c78300" stroke-width="1.3"/>
-<text x="155" y="181" text-anchor="middle" font-size="14" font-weight="700" fill="#17211f">来源 A：Seed 实例（示意节点）</text>
+  <line x1="598" y1="62" x2="598" y2="78" stroke="#b8bcb5" stroke-width="1"/>
+  <line x1="612" y1="70" x2="642" y2="70" stroke="#4c65b6" stroke-width="1.7" stroke-dasharray="5 3" marker-end="url(#rf-arr-i)"/>
+  <text x="648" y="74" font-size="12" fill="#3a4f93">① 租约/心跳</text>
+  <line x1="734" y1="70" x2="764" y2="70" stroke="#087f73" stroke-width="1.8" marker-end="url(#rf-arr-t)"/>
+  <text x="770" y="74" font-size="12" fill="#065f56">② HTTP 清单</text>
+  <line x1="862" y1="70" x2="894" y2="70" stroke="#9a4b86" stroke-width="2.6" marker-end="url(#rf-arr-p)"/>
+  <text x="900" y="74" font-size="12" font-weight="700" fill="#7a3a6a">③ NPU 权重字节直读（不经 HTTP）</text>
 
-<rect x="28" y="196" width="254" height="106" rx="7" fill="#ddf4ef" stroke="#087f73" stroke-width="1.2"/>
-<text x="155" y="218" text-anchor="middle" font-size="12.5" font-weight="700" fill="#065f56">Seed HTTP 元数据服务</text>
-<text x="155" y="240" text-anchor="middle" font-size="12" fill="#17211f">返回协议版本与传输端点地址</text>
-<text x="155" y="262" text-anchor="middle" font-size="12" fill="#065f56">按名给五元组 (址/数/长/形/类)</text>
-<text x="155" y="284" text-anchor="middle" font-size="12" fill="#4d5652">+ 逐张量 NPU 存储格式清单</text>
+  <!-- ==================== TOP DOMAIN: EXTERNAL PLANNER (CHANNEL 1) ==================== -->
+  <rect x="260" y="96" width="640" height="92" rx="10" fill="#e8edff" fill-opacity="0.55" stroke="#4c65b6" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <circle cx="282" cy="116" r="10" fill="#4c65b6"/>
+  <text x="282" y="120" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">1</text>
+  <text x="300" y="121" font-size="13.5" font-weight="700" fill="#3a4f93">外部协调服务：Planner（通道 ① 协调面 · 仅管租约与候选池，不搬任何权重字节）</text>
 
-<rect x="28" y="318" width="254" height="126" rx="7" fill="#fff4cf" stroke="#c78300" stroke-width="1.2"/>
-<text x="155" y="341" text-anchor="middle" font-size="12.5" font-weight="700" fill="#936300">A 侧 NPU 已登记权重显存</text>
-<text x="155" y="364" text-anchor="middle" font-family="var(--font-mono)" font-size="12" fill="#17211f">numel × element_size 字节</text>
-<text x="155" y="387" text-anchor="middle" font-size="12" fill="#936300">租约期内保持设备基址有效</text>
-<text x="155" y="409" text-anchor="middle" font-size="12" fill="#4d5652">推理 KV Cache 独立分配不外借</text>
-<text x="155" y="430" text-anchor="middle" font-size="12" fill="#66716d">（传输引擎只读暴露权重段）</text>
+  <!-- Planner Logic Box -->
+  <rect x="274" y="132" width="316" height="46" rx="6" fill="#fbfaf6" stroke="#4c65b6" stroke-width="1.2"/>
+  <text x="286" y="151" font-size="12.5" font-weight="700" fill="#3a4f93">配对与租约接口（HTTP Header 传参）</text>
+  <text x="286" y="170" font-size="12" font-family="var(--font-mono)" fill="#4d5652">/add_seed · /get_seed · /put_seed · 心跳</text>
 
-<!-- Center Bridges: Channel 2 (HTTP) & Channel 3 (Data Plane) -->
-<rect x="314" y="196" width="272" height="106" rx="8" fill="#ffffff" stroke="#087f73" stroke-width="1.3"/>
-<circle cx="335" cy="217" r="10" fill="#087f73"/>
-<text x="335" y="221" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">2</text>
-<text x="352" y="222" font-size="13" font-weight="700" fill="#065f56">通道 ② Seed HTTP 清单面</text>
-<text x="450" y="244" text-anchor="middle" font-family="var(--font-mono)" font-size="12" font-weight="700" fill="#065f56">fetch_seed_transfer_info</text>
-<text x="450" y="266" text-anchor="middle" font-size="12" fill="#17211f">只传元数据与地址，不传权重字节</text>
-<text x="450" y="287" text-anchor="middle" font-size="12" fill="#4d5652">排错查：地址可达性、五门核对项</text>
-<line x1="282" y1="249" x2="312" y2="249" stroke="#087f73" stroke-width="1.7" marker-end="url(#rf-teal)"/>
-<line x1="586" y1="249" x2="616" y2="249" stroke="#087f73" stroke-width="1.7" marker-end="url(#rf-teal)"/>
+  <!-- Planner STATE Box -->
+  <rect x="602" y="132" width="284" height="46" rx="6" fill="#e8edff" stroke="#4c65b6" stroke-width="1.3"/>
+  <rect x="830" y="137" width="48" height="16" rx="3" fill="#4c65b6"/>
+  <text x="854" y="149" text-anchor="middle" font-size="12" font-weight="700" font-family="var(--font-mono)" fill="#ffffff">STATE</text>
+  <text x="614" y="151" font-size="12.5" font-weight="700" fill="#3a4f93">Seed 候选池 &amp; 租约账本</text>
+  <text x="614" y="170" font-size="12" fill="#4d5652">按 seed_key 匹配 · 发 LEASE_TTL_SEC</text>
 
-<rect x="314" y="318" width="272" height="126" rx="8" fill="#f7e7f2" stroke="#9a4b86" stroke-width="1.4"/>
-<circle cx="335" cy="340" r="10" fill="#9a4b86"/>
-<text x="335" y="344" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">3</text>
-<text x="352" y="345" font-size="13" font-weight="700" fill="#7a3a6a">通道 ③ NPU 权重数据直读</text>
-<text x="450" y="368" text-anchor="middle" font-family="var(--font-mono)" font-size="12" font-weight="700" fill="#7a3a6a">batch_transfer_sync_read</text>
-<text x="450" y="390" text-anchor="middle" font-size="12" fill="#17211f">transfer_from_seed 调 yr.datasystem</text>
-<text x="450" y="411" text-anchor="middle" font-size="12" fill="#7a3a6a">单段 ≤1 GiB · 每批 ≤1 GiB / ≤512 段</text>
-<text x="450" y="431" text-anchor="middle" font-size="12" fill="#4d5652">排错查：显存登记、字节范围、HIXL</text>
-<line x1="282" y1="381" x2="312" y2="381" stroke="#9a4b86" stroke-width="2.2" marker-end="url(#rf-plum)"/>
-<line x1="586" y1="381" x2="616" y2="381" stroke="#9a4b86" stroke-width="2.2" marker-end="url(#rf-plum)"/>
-<!-- Right Host: Receiver B -->
-<rect x="604" y="156" width="282" height="304" rx="10" fill="#fbfaf6" stroke="#087f73" stroke-width="1.3"/>
-<text x="745" y="181" text-anchor="middle" font-size="14" font-weight="700" fill="#17211f">接收 B：Receiver 实例（示意节点）</text>
+  <!-- Channel 1 Connectors (A <-> Planner, B <-> Planner) -->
+  <path d="M 112 214 L 112 142 L 256 142" fill="none" stroke="#4c65b6" stroke-width="1.8" stroke-dasharray="5 3" marker-end="url(#rf-arr-i)"/>
+  <rect x="24" y="122" width="214" height="42" rx="6" fill="#fbfaf6" stroke="#4c65b6" stroke-width="1.2"/>
+  <text x="131" y="140" text-anchor="middle" font-size="12" font-weight="700" fill="#3a4f93">登记 seed_key + 周期心跳</text>
+  <text x="131" y="157" text-anchor="middle" font-size="12" fill="#4d5652">对外暴露可读权重来源</text>
 
-<rect x="618" y="196" width="254" height="106" rx="7" fill="#ddf4ef" stroke="#087f73" stroke-width="1.2"/>
-<text x="745" y="218" text-anchor="middle" font-size="12.5" font-weight="700" fill="#065f56">本地五门严格清单校验</text>
-<text x="745" y="240" text-anchor="middle" font-size="12" fill="#17211f">核对名字、形/numel/elem/dtype</text>
-<text x="745" y="262" text-anchor="middle" font-size="12" fill="#065f56">+ NPU 存储格式、总条数、总字节</text>
-<text x="745" y="284" text-anchor="middle" font-size="12" fill="#4d5652">五门全过才发起第 1 字节直读</text>
+  <path d="M 1038 214 L 1038 134 L 904 134" fill="none" stroke="#4c65b6" stroke-width="1.8" stroke-dasharray="5 3" marker-end="url(#rf-arr-i)"/>
+  <path d="M 902 152 L 1054 152 L 1054 210" fill="none" stroke="#4c65b6" stroke-width="1.8" stroke-dasharray="5 3" marker-end="url(#rf-arr-i)"/>
+  <rect x="920" y="122" width="222" height="42" rx="6" fill="#fbfaf6" stroke="#4c65b6" stroke-width="1.2"/>
+  <text x="1031" y="140" text-anchor="middle" font-size="12" font-weight="700" fill="#3a4f93">预登记后借租约 · 续租 · 后台还</text>
+  <text x="1031" y="157" text-anchor="middle" font-size="12" fill="#4d5652">显存登记移出租约有效期</text>
 
-<rect x="618" y="318" width="254" height="126" rx="7" fill="#ffffff" stroke="#9a4b86" stroke-width="1.2"/>
-<text x="745" y="341" text-anchor="middle" font-size="12.5" font-weight="700" fill="#7a3a6a">B 侧已预登记目标 NPU 显存</text>
-<text x="745" y="364" text-anchor="middle" font-size="12" fill="#17211f">B 主动按批拉取写入空模型参数槽</text>
-<text x="745" y="387" text-anchor="middle" font-size="12" fill="#7a3a6a">读后收尾并交回（不等后台还租约）</text>
-<text x="745" y="409" text-anchor="middle" font-size="12" fill="#4d5652">本地权重存储与推理历史分别分配</text>
-<text x="745" y="430" text-anchor="middle" font-size="12" fill="#66716d">归还确认后 B 亦可升格为新 Seed</text>
+  <!-- ==================== LEFT HOST: SOURCE A (SEED WORKER) ==================== -->
+  <rect x="14" y="214" width="402" height="358" rx="10" fill="#fbfaf6" stroke="#c78300" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <text x="28" y="236" font-size="13.5" font-weight="700" fill="#936300">来源 A：Seed Worker 进程（单卡示意 · 状态 SERVING）</text>
 
-<!-- Bottom Diagnostic Rule Strip -->
-<rect x="14" y="472" width="872" height="36" rx="7" fill="#ece9df" stroke="#d8d8cf" stroke-width="1.2"/>
-<text x="450" y="495" text-anchor="middle" font-size="12.5" font-weight="700" fill="#17211f">排障铁律：「HTTP 都通了」只证明通道 ①② 局部正常；真正搬运权重的通道 ③ 独立走 yr.datasystem 设备内存直读</text>
+  <!-- A Logic Sub-zone (y=248..392) -->
+  <rect x="26" y="248" width="166" height="64" rx="6" fill="#e8edff" stroke="#4c65b6" stroke-width="1.2"/>
+  <text x="109" y="270" text-anchor="middle" font-size="12.5" font-weight="700" fill="#3a4f93">Planner Client (A)</text>
+  <text x="109" y="290" text-anchor="middle" font-size="12" fill="#4d5652">/add_seed + 周期心跳</text>
+  <text x="109" y="305" text-anchor="middle" font-size="12" fill="#66716d">维持候选池资格</text>
+
+  <rect x="26" y="322" width="166" height="68" rx="6" fill="#ece9df" stroke="#b8bcb5" stroke-width="1.2"/>
+  <text x="109" y="344" text-anchor="middle" font-size="12.5" font-weight="700" fill="#17211f">RForkSession (A)</text>
+  <text x="109" y="364" text-anchor="middle" font-size="12" fill="#4d5652">租约期守设备基址稳定</text>
+  <text x="109" y="382" text-anchor="middle" font-size="12" fill="#66716d">退出先停服再注销显存</text>
+
+  <rect x="202" y="248" width="202" height="142" rx="7" fill="#ddf4ef" stroke="#087f73" stroke-width="1.3"/>
+  <text x="303" y="271" text-anchor="middle" font-size="13" font-weight="700" fill="#065f56">Seed HTTP 元数据服务</text>
+  <text x="214" y="295" font-size="12" fill="#17211f">• 返回协议版本与传输端点</text>
+  <text x="214" y="317" font-size="12" fill="#065f56">• 按名给张量五元组：</text>
+  <text x="224" y="336" font-size="12" font-family="var(--font-mono)" fill="#065f56">(地址/数/长/形/dtype)</text>
+  <text x="214" y="359" font-size="12" fill="#4d5652">• + 逐张量 NPU 存储格式</text>
+  <text x="214" y="380" font-size="12" fill="#66716d">（仅传元数据，不搬权重）</text>
+
+  <!-- A NPU HBM STATE Sub-zone (y=404..558) -->
+  <rect x="26" y="404" width="378" height="154" rx="8" fill="#fff4cf" stroke="#c78300" stroke-width="1.4"/>
+  <rect x="344" y="411" width="50" height="18" rx="3" fill="#c78300"/>
+  <text x="369" y="424" text-anchor="middle" font-size="12" font-weight="700" font-family="var(--font-mono)" fill="#ffffff">STATE</text>
+  <text x="38" y="426" font-size="13" font-weight="700" fill="#936300">A 侧 NPU HBM：权重与推理显存</text>
+
+  <rect x="38" y="438" width="218" height="108" rx="6" fill="#fbfaf6" stroke="#c78300" stroke-width="1.3"/>
+  <text x="147" y="460" text-anchor="middle" font-size="12.5" font-weight="700" fill="#936300">已登记权重段（只读暴露）</text>
+  <text x="147" y="482" text-anchor="middle" font-size="12" font-family="var(--font-mono)" fill="#17211f">numel × element_size</text>
+  <text x="147" y="504" text-anchor="middle" font-size="12" fill="#4d5652">含后处理派生权重 (W_UV/W_UK_T)</text>
+  <text x="147" y="526" text-anchor="middle" font-size="12" fill="#66716d">由传输引擎直读暴露</text>
+
+  <rect x="264" y="438" width="128" height="108" rx="6" fill="#ece9df" stroke="#8a928f" stroke-width="1.1" stroke-dasharray="4 3"/>
+  <text x="328" y="464" text-anchor="middle" font-size="12" font-weight="700" fill="#17211f">独立推理空间</text>
+  <text x="328" y="488" text-anchor="middle" font-size="12" fill="#4d5652">KV Cache</text>
+  <text x="328" y="508" text-anchor="middle" font-size="12" font-weight="700" fill="#8f3229">绝不外借</text>
+  <text x="328" y="530" text-anchor="middle" font-size="12" fill="#66716d">照常在线服务</text>
+
+  <!-- ==================== RIGHT HOST: RECEIVER B (RECEIVER WORKER) ==================== -->
+  <rect x="744" y="214" width="402" height="358" rx="10" fill="#fbfaf6" stroke="#087f73" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <text x="758" y="236" font-size="13.5" font-weight="700" fill="#065f56">接收 B：Receiver Worker 进程（单卡示意 · 启动加载期）</text>
+
+  <!-- B Logic Sub-zone (y=248..392) -->
+  <rect x="756" y="248" width="206" height="142" rx="7" fill="#ddf4ef" stroke="#087f73" stroke-width="1.3"/>
+  <text x="859" y="271" text-anchor="middle" font-size="13" font-weight="700" fill="#065f56">Seed Client + 五门严格校验</text>
+  <text x="768" y="295" font-size="12" fill="#17211f">① 扣共享跳过项后名字集一致</text>
+  <text x="768" y="317" font-size="12" fill="#065f56">② 核形 / numel / elem / dtype</text>
+  <text x="768" y="339" font-size="12" fill="#065f56">③ 核逐张量 NPU 存储格式</text>
+  <text x="768" y="361" font-size="12" fill="#4d5652">④⑤ 总条数与总字节全对齐</text>
+  <text x="768" y="381" font-size="12" font-weight="700" fill="#8f3229">五门全过才发起第 1 字节直读</text>
+
+  <rect x="972" y="248" width="162" height="142" rx="7" fill="#ece9df" stroke="#b8bcb5" stroke-width="1.2"/>
+  <text x="1053" y="271" text-anchor="middle" font-size="12.5" font-weight="700" fill="#17211f">RForkSession (B)</text>
+  <text x="982" y="296" font-size="12" fill="#4d5652">1. 搭空模型/转布局</text>
+  <text x="982" y="318" font-size="12" fill="#3a4f93">2. 预登记绑 seed_key</text>
+  <text x="982" y="340" font-size="12" fill="#3a4f93">3. 借租约与续租</text>
+  <text x="982" y="362" font-size="12" fill="#065f56">4. 读完立刻交模型</text>
+  <text x="982" y="382" font-size="12" fill="#7a3a6a">5. 后台异步还租约</text>
+
+  <!-- B NPU HBM STATE Sub-zone (y=404..558) -->
+  <rect x="756" y="404" width="378" height="154" rx="8" fill="#f7e7f2" fill-opacity="0.55" stroke="#9a4b86" stroke-width="1.4"/>
+  <rect x="1074" y="411" width="50" height="18" rx="3" fill="#9a4b86"/>
+  <text x="1099" y="424" text-anchor="middle" font-size="12" font-weight="700" font-family="var(--font-mono)" fill="#ffffff">STATE</text>
+  <text x="768" y="426" font-size="13" font-weight="700" fill="#7a3a6a">B 侧 NPU HBM：独立目标显存</text>
+
+  <rect x="768" y="438" width="220" height="108" rx="6" fill="#fbfaf6" stroke="#9a4b86" stroke-width="1.3"/>
+  <text x="878" y="460" text-anchor="middle" font-size="12.5" font-weight="700" fill="#7a3a6a">已预登记目标权重槽</text>
+  <text x="878" y="482" text-anchor="middle" font-size="12" fill="#17211f">B 主动按批直读写入参数槽</text>
+  <text x="878" y="504" text-anchor="middle" font-size="12" fill="#065f56">不共用 A 显存，独立推理</text>
+  <text x="878" y="526" text-anchor="middle" font-size="12" fill="#7a3a6a">还租确认后可升格新 Seed</text>
+
+  <rect x="996" y="438" width="126" height="108" rx="6" fill="#ece9df" stroke="#8a928f" stroke-width="1.1" stroke-dasharray="4 3"/>
+  <text x="1059" y="464" text-anchor="middle" font-size="12" font-weight="700" fill="#17211f">独立推理空间</text>
+  <text x="1059" y="488" text-anchor="middle" font-size="12" fill="#4d5652">加载后画像</text>
+  <text x="1059" y="508" text-anchor="middle" font-size="12" fill="#4d5652">自建 KV 池</text>
+  <text x="1059" y="530" text-anchor="middle" font-size="12" fill="#66716d">与 A 无关联</text>
+
+  <!-- ==================== CENTER CHANNEL 2 & 3 BRIDGES ==================== -->
+  <!-- Channel 2: Seed HTTP Metadata Bridge (y=260..380) -->
+  <line x1="404" y1="318" x2="432" y2="318" stroke="#087f73" stroke-width="2" marker-end="url(#rf-arr-t)"/>
+  <line x1="726" y1="318" x2="754" y2="318" stroke="#087f73" stroke-width="2" marker-end="url(#rf-arr-t)"/>
+  <rect x="434" y="256" width="292" height="126" rx="8" fill="#ffffff" stroke="#087f73" stroke-width="1.5"/>
+  <circle cx="456" cy="278" r="10" fill="#087f73"/>
+  <text x="456" y="282" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">2</text>
+  <text x="474" y="283" font-size="13.5" font-weight="700" fill="#065f56">通道 ② Seed HTTP 清单面</text>
+  <text x="580" y="309" text-anchor="middle" font-size="12.5" font-weight="700" font-family="var(--font-mono)" fill="#065f56">fetch_seed_transfer_info()</text>
+  <text x="580" y="334" text-anchor="middle" font-size="12" fill="#17211f">拉取传输端点、地址与权重清单</text>
+  <text x="580" y="357" text-anchor="middle" font-size="12" fill="#4d5652">排错查：地址可达性、五门核对项</text>
+  <text x="580" y="375" text-anchor="middle" font-size="12" fill="#66716d">（纯 HTTP 控制面，不搬权重字节）</text>
+
+  <!-- Channel 3: yr.datasystem Direct Read Data Plane Bridge (y=414..552) -->
+  <line x1="404" y1="484" x2="432" y2="484" stroke="#9a4b86" stroke-width="2.8" marker-end="url(#rf-arr-p)"/>
+  <line x1="726" y1="484" x2="754" y2="484" stroke="#9a4b86" stroke-width="2.8" marker-end="url(#rf-arr-p)"/>
+  <rect x="434" y="414" width="292" height="138" rx="8" fill="#f7e7f2" stroke="#9a4b86" stroke-width="1.7"/>
+  <circle cx="456" cy="436" r="10" fill="#9a4b86"/>
+  <text x="456" y="440" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">3</text>
+  <text x="474" y="441" font-size="13.5" font-weight="700" fill="#7a3a6a">通道 ③ NPU 权重数据直读面</text>
+  <text x="580" y="466" text-anchor="middle" font-size="12.5" font-weight="700" font-family="var(--font-mono)" fill="#7a3a6a">batch_transfer_sync_read()</text>
+  <text x="580" y="489" text-anchor="middle" font-size="12" fill="#17211f">transfer_from_seed → yr.datasystem</text>
+  <text x="580" y="511" text-anchor="middle" font-size="12" font-weight="700" fill="#7a3a6a">单段 ≤1 GiB · 每批 ≤1 GiB / ≤512 段</text>
+  <text x="580" y="534" text-anchor="middle" font-size="12" fill="#4d5652">排错查：显存登记、字节范围、HIXL</text>
+
+  <!-- ==================== BOTTOM CROSS-CUTTING SUBSTRATE & DIAGNOSTIC SEAM ==================== -->
+  <rect x="14" y="584" width="1132" height="52" rx="8" fill="#ece9df" stroke="#b8bcb5" stroke-width="1.3"/>
+  <text x="28" y="606" font-size="12.5" font-weight="700" fill="#17211f">底层软件栈基座：</text>
+  <text x="142" y="606" font-size="12" fill="#4d5652">NPU (HBM) · CANN / HIXL（机内互联 / RoCE·RDMA）· yr.datasystem（直读库）· torch_npu / PyTorch（不参与逐 token 推理）</text>
+  <text x="28" y="626" font-size="12.5" font-weight="700" fill="#8f3229">排障分界与回退门：</text>
+  <text x="154" y="626" font-size="12" fill="#17211f">「HTTP 都通了」只证通道 ①② 局部正常，通道 ③ 独立走直读；开 sleep_mode / EPLB 自动绕过，异常回退须先满足 service_stopped &amp;&amp; memory_reset</text>
 </svg>

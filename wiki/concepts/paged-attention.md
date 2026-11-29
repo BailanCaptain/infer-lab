@@ -202,7 +202,7 @@ file: paged-attention-fig-myths
 - **“上了 PagedAttention，KV 显存浪费就变成 0 了。”** 错。彻底归零的是物理块之间的**外部碎片**；每条在途请求的最后一块只要没写满，仍留有至多 `block_size - 1` 个位置的**有界内部余量**（投机解码草稿槽位与混合状态页另计）。
 - **“命令行写了 `--block-size 16`，昇腾上就一定按 16 切块。”** 错。V1 引擎默认同时开启前缀缓存与分块预填充：在常规非混合且非 MXFP8 模型上，只要其中任一项开着，`refresh_block_size` 就会打印一条 `logger.info` 提示并把非 `128` 的块长自动改回 `128`；若启用了 `--kv-cache-dtype mxfp8`，则会更早命中 `512` 对齐分支，显式传 `16` 直接抛出 `ValueError`。
 - **“算注意力前，Worker 会先把分散的物理块拼回一段连续张量。”** 错。若每步都把历史块重拷拼接一遍，分页省下的带宽和显存当场归零；真实算子直接拿整数块表在离散物理块上原地寻址。
-- **“Profiling 里只看到 `FIA` 没看到 `PagedAttention` 算子，说明分页没生效。”** 错。分页是 KV 缓存的存储与寻址机制；昇腾主力算子 `npu_fused_infer_attention_score` 原生接收 `block_table` 完成分页读取，不依赖同名算子。
+- **“Profiling 里只看到 `FIA` 没看到 `PagedAttention` 算子，说明分页没生效。”** 错。分页是 KV 缓存的存储与寻址机制；昇腾主力算子 `FIA`（`npu_fused_infer_attention_score`）与稀疏注意力算子 `SFA` 均原生接收 `block_table` 完成零拼拷原地分页读取，不依赖同名算子。
 - **“请求一结束，`free_blocks` 就会把物理块里的 K、V 清零。”** 错。归还动作只在 CPU 上递减 `ref_cnt` 并把空闲块挂回双向链表（无哈希插队头、带哈希挂队尾作 LRU 候选），HBM 里的数值原封不动留到下次被覆写或直接被后续相同前缀命中复用。
 
 ## 对照源码

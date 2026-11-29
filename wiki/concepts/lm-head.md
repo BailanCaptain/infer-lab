@@ -305,7 +305,7 @@ MTP 是 GLM 主干之外的第 45 层，用来草拟后续候选 token，见 [GL
 - **细粒度输出头 TP（`lmhead_tensor_parallel_size`）**：四版昇腾实现均保留该能力（`v0.23.0`–`v0.30.0` 默认 `0`，`main` 默认 `1` 且设 `> 1` 启用），属于[细粒度 TP](fine-grained-tp.md#不同模块需要不同通信)。开启后输出头换到独立分组切分，先收集组内隐藏向量、分段打分，再用 All-to-All 把每行分数送回所属卡；仅允许 MoE 模型使用，且规模须整除 DP 数。双机算例保持默认关闭，输出头跟随整体 `TP8`。
 - **分段采样归约（历史镜像开关 `enable_reduce_sample`）**：**仅存在于 `v0.23.0`、`v0.26.0rc` 及历史绑定镜像 `db701c1f`，`v0.30.0` 主基线与 `main` 已移除该开关**（新版接口差异见文末版本表）。在旧版镜像中开启时，各卡保留本段分数做分段采样——例如 MTP 草拟取最大时，每张卡只交出本段最大值与词编号，跨 8 卡比对即可选出全局最大。该历史双机算例未传额外 Ascend 配置，保持默认关闭（见[落到 GLM 双机的 Ascend 配置](ascend-config-system.md#落到-glm-双机一个-json-键都没传)）。
 
-下面把 `logits_indices` 精选打分行、TP8 `All-Gather`、权重共享开关 `tie_word_embeddings` 与三组高频误区收在一张总览图里，方便核对整条出口链路：
+下面把 `logits_indices` 精选打分行、TP8 列切打分与 `All-Gather` 拼回整条出口链路画成流程速查图：
 
 ```wiki-diagram
 file: lm-head-fig-gather-and-myths

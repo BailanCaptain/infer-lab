@@ -272,7 +272,7 @@ curl --fail http://localhost:8000/v1/chat/completions \
 
 ## 常见误解
 
-单机起服务最容易踩中的五个高频误区，可对照下方正误卡片逐条核查：
+先按三层取证链走通「宿主成对挂载 → 容器验活 → API 首单吐字」，再逐条核查单机起服最高发的五个误区：
 
 ```wiki-diagram
 file: env-serve-five-myths

@@ -251,7 +251,7 @@ file: prefill-flow
 
 ## 常见误解
 
-先把线上调优与阅读源码时最常混淆的五组直觉摆上对照板，再逐条核实原因：
+先用 4 行提示词张量去向图与端到端时延标尺把两个最易混淆的直觉理清，再逐条核实其余常见误解：
 
 ```wiki-diagram
 file: prefill-fig-myths
@@ -261,7 +261,7 @@ file: prefill-fig-myths
 - **「提示词有 `N` 个 token，Prefill 就要选 `N` 次词。」** 错。普通生成路径下 `logits_indices` 只切出末尾 1 行进 `lm_head` 选 1 次词；前面 `N - 1` 行的价值是留下历史缓存，只有显式请求 `prompt_logprobs` 时才会额外对它们做词表投影。
 - **「vLLM 调度器里分设了 Prefill 阶段队列和 Decode 阶段队列。」** 错。V1 调度器只按“应算位置减已算位置”的统一进度差分配预算，所谓 Prefill 与 Decode 是按本步送入位置的语义起的名字；`AscendAttentionState` 也只是昇腾 worker 为底层注意力与通信分路贴的执行侧标签。
 - **「Prefill 一定比 Decode 宽，而 Decode 永远每步只进 1 个 token。」** 未必。开启 MTP 草拟 3 个候选时，4 token 短提示词的 Prefill 与后续 Decode 每步宽度都是 `4`（产出 `1..4` 个词）；执行器判断能否回放解码整图看的不是表面宽度，而是所有请求是否已有历史且提示词已全部算完。
-- **「只要开了图模式，整条请求从头到尾都在回放整图。」** 错。在 `FULL_DECODE_ONLY` 下只有整齐的纯 Decode 批（`uniform_decode`）才回放整图，Prefill 与混合批一律退回 Eager；即便开启分段图 `FULL_AND_PIECEWISE`，超过 `max_cudagraph_capture_size` 的宽 Prefill 批同样走 Eager。
+- **「只要开了图模式，整条请求从头到尾都在回放整图。」** 错。在 `FULL_DECODE_ONLY` 下只有满足 `has_initial_state`（各请求已有历史且在 DCP / 混合模型下已算完完整提示词）的整齐纯 Decode 批（`uniform_decode`）才回放整图，Prefill 与混合批一律退回 Eager；即便开启分段图 `FULL_AND_PIECEWISE`，超过 `max_cudagraph_capture_size` 的宽 Prefill 批或受 `has_initial_state` 等分发边界约束的步骤同样走 Eager。
 - **「TTFT 就是单次 Prefill 前向的耗时。」** 错。TTFT 从请求到达算到首词返回，包含队列等待、多轮分块调度、同批 Decode 混跑开销、采样与网络返回。
 
 ## 对照源码

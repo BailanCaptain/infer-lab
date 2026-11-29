@@ -1,120 +1,283 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 520" width="900" height="520" role="img" aria-label="vLLM 与 vllm-ascend 两仓解耦插槽、状态归属边界与 HardwareProfile 路由图" font-family="var(--font-sans)">
-  <title>vLLM 与 vllm-ascend 两仓插槽咬合、状态归属与 HardwareProfile 四家族路由</title>
-  <desc>Top shows 5 upstream vLLM slots snapping into 5 vllm-ascend extension points; middle shows state ownership split; bottom shows HardwareProfile A2/A3/310P/A5 routing and v0.30.0 to main convergence.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 736" width="1160" height="736" role="img" aria-label="vLLM 与 vllm-ascend 跨进程与五扩展点全景蓝图：包含模块角色与边语义图例、API Server、EngineCore、插件路由、NPUWorker 逻辑与 HBM 状态分区及跨进程基座" font-family="var(--font-sans)">
+  <title>vLLM + vllm-ascend 跨进程与五扩展点全景蓝图（v0.30.0 主基线）</title>
+  <desc>对标微内核系统蓝图：顶部双行图例区分上游逻辑、长寿命 STATE、昇腾扩展点 ASCEND、内存补丁 PATCH 与六类语义边；中上为 API Server、EngineCore（左逻辑右状态）与插件路由；中下为 ×R NPUWorker 进程（左无状态算子与前向、右长寿命 HBM 状态）；底部为跨 spawn 进程横切基座。</desc>
   <defs>
-    <marker id="ov-arr-g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto"><path d="M0 1.5L8.5 5L0 8.5z" fill="#66716d"/></marker>
-    <marker id="ov-arr-r" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto"><path d="M0 1.5L8.5 5L0 8.5z" fill="#b54237"/></marker>
+    <marker id="bp-arr-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M0 1.5L8.5 5L0 8.5Z" fill="#4c65b6"/>
+    </marker>
+    <marker id="bp-arr-ink" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M0 1.5L8.5 5L0 8.5Z" fill="#66716d"/>
+    </marker>
+    <marker id="bp-arr-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M0 1.5L8.5 5L0 8.5Z" fill="#087f73"/>
+    </marker>
+    <marker id="bp-arr-plum" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M0 1.5L8.5 5L0 8.5Z" fill="#9a4b86"/>
+    </marker>
+    <marker id="bp-arr-red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M0 1.5L8.5 5L0 8.5Z" fill="#b54237"/>
+    </marker>
+    <marker id="bp-arr-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M0 1.5L8.5 5L0 8.5Z" fill="#c78300"/>
+    </marker>
   </defs>
 
-  <text x="16" y="26" font-size="16" font-weight="700" fill="#17211f">两仓解耦插槽全景：上游 vLLM 留出 4 个正式口 + 1 处无口补丁位</text>
-  <text x="16" y="48" font-size="13.5" fill="#66716d">独立安装发包而非 fork；装包写 entry_points（v0.30.0 / main 均 3 组 6 入口），按需接入</text>
+  <!-- Title & Two-Row Legend Bar (RSInfer fig2 blueprint syntax) -->
+  <text x="16" y="25" font-size="16" font-weight="700" fill="#17211f">vLLM + vllm-ascend 跨进程与五扩展点全景蓝图（v0.30.0 主基线）</text>
+  <text x="1144" y="25" text-anchor="end" font-size="12.5" fill="#66716d">独立插件包 · 非 fork · spawn 模式各进程独立加载</text>
 
-  <!-- Upstream vLLM Top Bar with 5 explicit slot tabs -->
-  <rect x="16" y="62" width="868" height="72" rx="8" fill="#ece9df" stroke="#66716d" stroke-width="1.4"/>
-  <text x="32" y="88" font-size="15" font-weight="700" fill="#17211f">上游 vLLM 仓库（API Server · Scheduler · BlockPool · Executor 骨架）</text>
-  <!-- 5 Slot Pills along bottom edge of Upstream -->
-  <rect x="24" y="100" width="152" height="26" rx="5" fill="#ffffff" stroke="#087f73" stroke-width="1.2"/>
-  <text x="100" y="118" text-anchor="middle" font-size="13.5" font-weight="700" fill="#065f56">Platform 契约</text>
+  <rect x="16" y="34" width="1128" height="48" rx="7" fill="#ece9df" fill-opacity="0.55" stroke="#d8d8cf" stroke-width="1"/>
+  <!-- Legend Row 1: Node Roles -->
+  <text x="28" y="53" font-size="12" font-weight="700" fill="#17211f">模块身份：</text>
+  <rect x="96" y="42" width="16" height="12" rx="3" fill="#ffffff" stroke="#b8bcb5" stroke-width="1.2"/>
+  <text x="118" y="53" font-size="12" fill="#4d5652">上游无状态逻辑</text>
+  <rect x="224" y="42" width="16" height="12" rx="3" fill="#ddf4ef" stroke="#087f73" stroke-width="1.3"/>
+  <text x="246" y="53" font-size="12" fill="#065f56">长寿命状态 STATE（进程/HBM 驻留）</text>
+  <rect x="478" y="42" width="16" height="12" rx="3" fill="#fff4cf" stroke="#c78300" stroke-width="1.3"/>
+  <text x="500" y="53" font-size="12" fill="#936300">昇腾扩展点 ASCEND</text>
+  <rect x="642" y="42" width="16" height="12" rx="3" fill="#fff0e9" stroke="#b54237" stroke-width="1.3" stroke-dasharray="3 2"/>
+  <text x="664" y="53" font-size="12" fill="#8f3229">运行期内存补丁 PATCH</text>
+  <rect x="824" y="42" width="16" height="12" rx="3" fill="#ece9df" stroke="#17211f" stroke-width="1.8"/>
+  <text x="846" y="53" font-size="12" fill="#17211f">横切基座 CORE / 归属边界 SEAM</text>
 
-  <rect x="196" y="100" width="152" height="26" rx="5" fill="#fff0e9" stroke="#b54237" stroke-width="1.2" stroke-dasharray="4 2"/>
-  <text x="272" y="118" text-anchor="middle" font-size="13.5" font-weight="700" fill="#8f3229">无正式口（内部）</text>
+  <!-- Legend Row 2: Edge Semantics -->
+  <text x="28" y="73" font-size="12" font-weight="700" fill="#17211f">连线语义：</text>
+  <line x1="96" y1="69" x2="122" y2="69" stroke="#4c65b6" stroke-width="2"/>
+  <text x="128" y="73" font-size="12" fill="#3a4f93">ZMQ / SHM 步级流</text>
+  <line x1="258" y1="69" x2="284" y2="69" stroke="#66716d" stroke-width="1.6"/>
+  <text x="290" y="73" font-size="12" fill="#4d5652">进程内同步调用</text>
+  <line x1="400" y1="69" x2="426" y2="69" stroke="#087f73" stroke-width="2"/>
+  <text x="432" y="73" font-size="12" fill="#065f56">零拷贝状态/张量视图</text>
+  <line x1="572" y1="69" x2="598" y2="69" stroke="#9a4b86" stroke-width="2"/>
+  <text x="604" y="73" font-size="12" fill="#7a3a6a">卡间 HCCL / MC2</text>
+  <line x1="726" y1="69" x2="752" y2="69" stroke="#b54237" stroke-width="1.8" stroke-dasharray="4 3"/>
+  <text x="758" y="73" font-size="12" fill="#8f3229">Patch 改绑注入</text>
+  <line x1="874" y1="69" x2="900" y2="69" stroke="#c78300" stroke-width="1.8" stroke-dasharray="2 3"/>
+  <text x="906" y="73" font-size="12" fill="#936300">entry_points 发现与分派</text>
 
-  <rect x="368" y="100" width="152" height="26" rx="5" fill="#ffffff" stroke="#c78300" stroke-width="1.2"/>
-  <text x="444" y="118" text-anchor="middle" font-size="13.5" font-weight="700" fill="#936300">ModelRegistry</text>
+  <!-- ==================== ROW A: TOP 3 DOMAINS (y=94..264) ==================== -->
 
-  <rect x="540" y="100" width="152" height="26" rx="5" fill="#ffffff" stroke="#4c65b6" stroke-width="1.2"/>
-  <text x="616" y="118" text-anchor="middle" font-size="13.5" font-weight="700" fill="#3a4f93">CustomOp / 后端</text>
+  <!-- Domain 1: API Server Process (x=16..278) -->
+  <rect x="16" y="94" width="262" height="170" rx="10" fill="#ddf4ef" fill-opacity="0.28" stroke="#087f73" stroke-width="1.4" stroke-dasharray="6 4"/>
+  <text x="28" y="114" font-size="13.5" font-weight="700" fill="#065f56">API Server 进程（前端）</text>
 
-  <rect x="712" y="100" width="164" height="26" rx="5" fill="#ffffff" stroke="#9a4b86" stroke-width="1.2"/>
-  <text x="794" y="118" text-anchor="middle" font-size="13.5" font-weight="700" fill="#7a3a6a">additional_config</text>
+  <rect x="28" y="124" width="238" height="58" rx="7" fill="#ffffff" stroke="#b8bcb5" stroke-width="1.2"/>
+  <text x="40" y="143" font-size="13.5" font-weight="700" fill="#17211f">OpenAI HTTP 与 AsyncLLM</text>
+  <text x="40" y="160" font-family="var(--font-mono)" font-size="12" fill="#66716d">api_server · async_llm</text>
+  <text x="40" y="176" font-size="12" fill="#4d5652">收发 HTTP / SSE、鉴权与 DP 选组</text>
 
-  <!-- 5 Vertical Plug-in Connectors -->
-  <line x1="100" y1="126" x2="100" y2="158" stroke="#66716d" stroke-width="1.8" marker-end="url(#ov-arr-g)"/>
-  <line x1="272" y1="126" x2="272" y2="158" stroke="#b54237" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#ov-arr-r)"/>
-  <line x1="444" y1="126" x2="444" y2="158" stroke="#66716d" stroke-width="1.8" marker-end="url(#ov-arr-g)"/>
-  <line x1="616" y1="126" x2="616" y2="158" stroke="#66716d" stroke-width="1.8" marker-end="url(#ov-arr-g)"/>
-  <line x1="794" y1="126" x2="794" y2="158" stroke="#66716d" stroke-width="1.8" marker-end="url(#ov-arr-g)"/>
+  <rect x="28" y="196" width="238" height="58" rx="7" fill="#ffffff" stroke="#b8bcb5" stroke-width="1.2"/>
+  <text x="40" y="215" font-size="13.5" font-weight="700" fill="#17211f">分词与 OutputProcessor</text>
+  <text x="40" y="232" font-family="var(--font-mono)" font-size="12" fill="#66716d">tokenizer · output_processor</text>
+  <text x="40" y="248" font-size="12" fill="#4d5652">聊天模板、增量反分词与输出槽</text>
 
-  <!-- 5 Ascend Extension Cards -->
-  <rect x="16" y="164" width="164" height="122" rx="8" fill="#ddf4ef" stroke="#087f73" stroke-width="1.4"/>
-  <text x="28" y="189" font-size="14.5" font-weight="700" fill="#065f56">① NPUPlatform</text>
-  <text x="28" y="215" font-size="13.5" fill="#4d5652">查卡型与改配置</text>
-  <text x="28" y="239" font-size="13.5" fill="#4d5652">选 Worker 与后端</text>
-  <text x="28" y="267" font-size="13.5" font-weight="700" fill="#065f56">默认 block=128</text>
+  <line x1="147" y1="182" x2="147" y2="194" stroke="#66716d" stroke-width="1.5" marker-end="url(#bp-arr-ink)"/>
 
-  <rect x="192" y="164" width="164" height="122" rx="8" fill="#fff0e9" stroke="#b54237" stroke-width="1.4"/>
-  <text x="204" y="189" font-size="14.5" font-weight="700" fill="#8f3229">② Patch 补丁</text>
-  <text x="204" y="215" font-size="13.5" fill="#4d5652">platform / worker</text>
-  <text x="204" y="239" font-size="13.5" fill="#4d5652">逐进程内存改绑定</text>
-  <text x="204" y="267" font-size="13.5" font-weight="700" fill="#8f3229">可插手调度与 KV</text>
+  <!-- Domain 2: EngineCore Process (x=324..818) -->
+  <rect x="324" y="94" width="494" height="170" rx="10" fill="#fff4cf" fill-opacity="0.32" stroke="#c78300" stroke-width="1.4" stroke-dasharray="6 4"/>
+  <text x="336" y="114" font-size="13.5" font-weight="700" fill="#936300">EngineCore 进程（调度中枢：左无状态逻辑 / 右进程内状态账本）</text>
 
-  <rect x="368" y="164" width="164" height="122" rx="8" fill="#fff4cf" stroke="#c78300" stroke-width="1.4"/>
-  <text x="380" y="189" font-size="14.5" font-weight="700" fill="#936300">③ 模型注册</text>
-  <text x="380" y="215" font-size="13.5" fill="#4d5652">Qwen3 复用上游</text>
-  <text x="380" y="239" font-size="13.5" fill="#4d5652">29 项昇腾定制类</text>
-  <text x="380" y="267" font-size="13.5" font-weight="700" fill="#936300">仅建映射不装权</text>
+  <!-- EngineCore Left: Logic -->
+  <rect x="336" y="124" width="218" height="58" rx="7" fill="#ffffff" stroke="#b8bcb5" stroke-width="1.2"/>
+  <text x="348" y="143" font-size="13.5" font-weight="700" fill="#17211f">主循环与 Scheduler</text>
+  <text x="348" y="160" font-family="var(--font-mono)" font-size="12" fill="#66716d">core.py · scheduler.py</text>
+  <text x="348" y="176" font-size="12" fill="#4d5652">排步预算、分块预填充、差量清单</text>
 
-  <rect x="544" y="164" width="164" height="122" rx="8" fill="#e8edff" stroke="#4c65b6" stroke-width="1.4"/>
-  <text x="556" y="189" font-size="14.5" font-weight="700" fill="#3a4f93">④ 算子与通信</text>
-  <text x="556" y="215" font-size="13.5" fill="#4d5652">GQA / MLA / KDA</text>
-  <text x="556" y="239" font-size="13.5" fill="#4d5652">MoE · W8A8 · 图</text>
-  <text x="556" y="267" font-size="13.5" font-weight="700" fill="#3a4f93">HCCL / MC2 通信</text>
+  <rect x="336" y="196" width="218" height="58" rx="7" fill="#ffffff" stroke="#b8bcb5" stroke-width="1.2"/>
+  <text x="348" y="215" font-size="13.5" font-weight="700" fill="#17211f">Executor 执行器</text>
+  <text x="348" y="232" font-family="var(--font-mono)" font-size="12" fill="#66716d">uni（单卡）/ mp（多卡）</text>
+  <text x="348" y="248" font-size="12" fill="#4d5652">决定 Worker 住引擎内或独立进程</text>
 
-  <rect x="720" y="164" width="164" height="122" rx="8" fill="#f7e7f2" stroke="#9a4b86" stroke-width="1.4"/>
-  <text x="732" y="189" font-size="14.5" font-weight="700" fill="#7a3a6a">⑤ AscendConfig</text>
-  <text x="732" y="215" font-size="13.5" fill="#4d5652">CLI / JSON / env</text>
-  <text x="732" y="239" font-size="13.5" fill="#4d5652">每进程独立单例</text>
-  <text x="732" y="267" font-size="13.5" font-weight="700" fill="#7a3a6a">v0.30 Pydantic 严检</text>
+  <line x1="445" y1="182" x2="445" y2="194" stroke="#66716d" stroke-width="1.5" marker-end="url(#bp-arr-ink)"/>
 
-  <!-- Middle State-Ownership Split Bar -->
-  <rect x="16" y="302" width="424" height="58" rx="7" fill="#ece9df" stroke="#b8bcb5" stroke-width="1.3"/>
-  <text x="30" y="326" font-size="14" font-weight="700" fill="#17211f">状态归上游（排不上队查这里）</text>
-  <text x="30" y="349" font-size="13.5" fill="#4d5652">等待/运行队列 · token 预算 · KV 整数块号</text>
+  <!-- EngineCore Right: State Units -->
+  <rect x="572" y="124" width="234" height="58" rx="7" fill="#ddf4ef" stroke="#087f73" stroke-width="1.3"/>
+  <rect x="748" y="130" width="50" height="17" rx="4" fill="#087f73"/>
+  <text x="773" y="142.5" text-anchor="middle" font-family="var(--font-mono)" font-size="12" font-weight="700" fill="#ffffff">STATE</text>
+  <text x="584" y="143" font-size="13.5" font-weight="700" fill="#065f56">请求队列与状态表</text>
+  <text x="584" y="160" font-family="var(--font-mono)" font-size="12" fill="#065f56">waiting / running · reqs</text>
+  <text x="584" y="176" font-size="12" fill="#4d5652">排队进度、在途占位与结束清单</text>
 
-  <rect x="460" y="302" width="424" height="58" rx="7" fill="#e8edff" stroke="#4c65b6" stroke-width="1.3"/>
-  <text x="474" y="326" font-size="14" font-weight="700" fill="#3a4f93">状态归执行侧（读错历史查这里）</text>
-  <text x="474" y="349" font-size="13.5" fill="#4d5652">HBM 权重/KV 张量 · block table · 注意力元数据</text>
+  <rect x="572" y="196" width="234" height="58" rx="7" fill="#ddf4ef" stroke="#087f73" stroke-width="1.3"/>
+  <rect x="748" y="202" width="50" height="17" rx="4" fill="#087f73"/>
+  <text x="773" y="214.5" text-anchor="middle" font-family="var(--font-mono)" font-size="12" font-weight="700" fill="#ffffff">STATE</text>
+  <text x="584" y="215" font-size="13.5" font-weight="700" fill="#065f56">KV 整数块号池</text>
+  <text x="584" y="232" font-family="var(--font-mono)" font-size="12" fill="#065f56">BlockPool · block=128</text>
+  <text x="584" y="248" font-size="12" fill="#4d5652">逻辑块分配、前缀哈希与引用计数</text>
 
-  <!-- Divider -->
-  <line x1="16" y1="376" x2="884" y2="376" stroke="#b8bcb5" stroke-width="1.4" stroke-dasharray="6 4"/>
+  <line x1="554" y1="153" x2="570" y2="153" stroke="#087f73" stroke-width="1.7" marker-end="url(#bp-arr-teal)"/>
+  <path d="M554 166 H563 V225 H570" fill="none" stroke="#087f73" stroke-width="1.7" marker-end="url(#bp-arr-teal)"/>
 
-  <!-- Bottom Left: HardwareProfile 4-Family Router -->
-  <text x="16" y="402" font-size="15" font-weight="700" fill="#065f56">v0.30.0 HardwareProfile 四家族能力路由</text>
-  <rect x="16" y="416" width="98" height="86" rx="6" fill="#ddf4ef" stroke="#087f73" stroke-width="1.3"/>
-  <text x="65" y="446" text-anchor="middle" font-size="14.5" font-weight="700" fill="#065f56">A2</text>
-  <text x="65" y="472" text-anchor="middle" font-size="13.5" fill="#4d5652">NPUWorker</text>
-  <text x="65" y="492" text-anchor="middle" font-size="13.5" fill="#4d5652">ATB 扩展</text>
+  <!-- ZMQ Bidirectional Connector: API Server <-> EngineCore -->
+  <line x1="278" y1="140" x2="322" y2="140" stroke="#4c65b6" stroke-width="2" marker-end="url(#bp-arr-blue)"/>
+  <line x1="324" y1="176" x2="280" y2="176" stroke="#4c65b6" stroke-width="2" marker-end="url(#bp-arr-blue)"/>
+  <rect x="279" y="149" width="44" height="18" rx="4" fill="#ffffff" stroke="#4c65b6" stroke-width="1"/>
+  <text x="301" y="162" text-anchor="middle" font-family="var(--font-mono)" font-size="12" font-weight="700" fill="#3a4f93">ZMQ</text>
 
-  <rect x="122" y="416" width="98" height="86" rx="6" fill="#ddf4ef" stroke="#087f73" stroke-width="1.3"/>
-  <text x="171" y="446" text-anchor="middle" font-size="14.5" font-weight="700" fill="#065f56">A3</text>
-  <text x="171" y="472" text-anchor="middle" font-size="13.5" fill="#4d5652">NPUWorker</text>
-  <text x="171" y="492" text-anchor="middle" font-size="13.5" fill="#4d5652">双裸片拓扑</text>
+  <!-- Domain 3: Plugin Discovery & Hardware Routing (x=842..1144) -->
+  <rect x="842" y="94" width="302" height="170" rx="10" fill="#e8edff" fill-opacity="0.35" stroke="#4c65b6" stroke-width="1.4" stroke-dasharray="6 4"/>
+  <text x="854" y="114" font-size="13.5" font-weight="700" fill="#3a4f93">扩展点发现与硬件能力路由</text>
 
-  <rect x="228" y="416" width="104" height="86" rx="6" fill="#fff0e9" stroke="#b54237" stroke-width="1.3"/>
-  <text x="280" y="446" text-anchor="middle" font-size="14.5" font-weight="700" fill="#8f3229">_310P</text>
-  <text x="280" y="472" text-anchor="middle" font-size="13.5" fill="#8f3229">Worker310</text>
-  <text x="280" y="492" text-anchor="middle" font-size="13.5" fill="#4d5652">FORCE_NZ</text>
+  <rect x="854" y="124" width="278" height="58" rx="7" fill="#fff4cf" stroke="#c78300" stroke-width="1.3"/>
+  <rect x="1062" y="130" width="62" height="17" rx="4" fill="#c78300"/>
+  <text x="1093" y="142.5" text-anchor="middle" font-family="var(--font-mono)" font-size="12" font-weight="700" fill="#ffffff">ASCEND</text>
+  <text x="866" y="143" font-size="13.5" font-weight="700" fill="#936300">entry_points 清单</text>
+  <text x="866" y="160" font-family="var(--font-mono)" font-size="12" fill="#936300">setup.py · 3 组 6 入口</text>
+  <text x="866" y="176" font-size="12" fill="#4d5652">platform 懒解析 + 4 通用 + 指标</text>
 
-  <rect x="340" y="416" width="98" height="86" rx="6" fill="#e8edff" stroke="#4c65b6" stroke-width="1.3"/>
-  <text x="389" y="446" text-anchor="middle" font-size="14.5" font-weight="700" fill="#3a4f93">A5 (950)</text>
-  <text x="389" y="472" text-anchor="middle" font-size="13.5" fill="#4d5652">NPUWorker</text>
-  <text x="389" y="492" text-anchor="middle" font-size="13.5" fill="#4d5652">免 ATB 预热</text>
+  <rect x="854" y="196" width="278" height="58" rx="7" fill="#fff4cf" stroke="#c78300" stroke-width="1.3"/>
+  <rect x="1062" y="202" width="62" height="17" rx="4" fill="#c78300"/>
+  <text x="1093" y="214.5" text-anchor="middle" font-family="var(--font-mono)" font-size="12" font-weight="700" fill="#ffffff">ASCEND</text>
+  <text x="866" y="215" font-size="13.5" font-weight="700" fill="#936300">HardwareProfile 四家族</text>
+  <text x="866" y="232" font-size="12" fill="#936300">A2:ATB · A3:双裸片 · _310P:FORCE_NZ</text>
+  <text x="866" y="248" font-size="12" fill="#4d5652">310P:Worker310 · A5(950):FP8/免ATB预热</text>
 
-  <!-- Bottom Right: v0.30.0 -> main Patch & Runner Bar -->
-  <text x="460" y="402" font-size="15" font-weight="700" fill="#936300">演进收敛：补丁分布与 MRV1 → MRV2</text>
+  <!-- ==================== INTER-PROCESS BRIDGE BAND (y=264..306) ==================== -->
+  <line x1="445" y1="264" x2="445" y2="304" stroke="#4c65b6" stroke-width="2" marker-end="url(#bp-arr-blue)"/>
+  <rect x="302" y="274" width="286" height="20" rx="5" fill="#ffffff" stroke="#4c65b6" stroke-width="1.1"/>
+  <text x="445" y="288" text-anchor="middle" font-family="var(--font-mono)" font-size="12" font-weight="700" fill="#3a4f93">SchedulerOutput (SHM 广播 / uni 直调)</text>
 
-  <text x="460" y="442" font-size="13.5" font-weight="700" fill="#065f56">v0.30.0</text>
-  <rect x="536" y="424" width="154" height="26" rx="4" fill="#ddf4ef" stroke="#087f73" stroke-width="1.2"/>
-  <text x="613" y="442" text-anchor="middle" font-size="13.5" fill="#065f56">platform 32</text>
-  <rect x="692" y="424" width="96" height="26" rx="4" fill="#fff4cf" stroke="#c78300" stroke-width="1.2"/>
-  <text x="740" y="442" text-anchor="middle" font-size="13.5" fill="#936300">w 19</text>
-  <rect x="790" y="424" width="94" height="26" rx="4" fill="#f7e7f2" stroke="#9a4b86" stroke-width="1.2"/>
-  <text x="837" y="442" text-anchor="middle" font-size="13.5" fill="#7a3a6a">v2 14</text>
+  <line x1="690" y1="306" x2="690" y2="266" stroke="#4c65b6" stroke-width="2" marker-end="url(#bp-arr-blue)"/>
+  <rect x="614" y="274" width="152" height="20" rx="5" fill="#ffffff" stroke="#4c65b6" stroke-width="1.1"/>
+  <text x="690" y="288" text-anchor="middle" font-family="var(--font-mono)" font-size="12" font-weight="700" fill="#3a4f93">ModelRunnerOutput</text>
 
-  <text x="460" y="486" font-size="13.5" font-weight="700" fill="#7a3a6a">main</text>
-  <rect x="536" y="468" width="140" height="26" rx="4" fill="#ddf4ef" stroke="#087f73" stroke-width="1.2"/>
-  <text x="606" y="486" text-anchor="middle" font-size="13.5" fill="#065f56">platform 29</text>
-  <rect x="678" y="468" width="154" height="26" rx="4" fill="#e8edff" stroke="#4c65b6" stroke-width="1.3"/>
-  <text x="755" y="486" text-anchor="middle" font-size="13.5" font-weight="700" fill="#3a4f93">worker 30 (全 MRV2)</text>
-  <text x="840" y="486" font-size="13.5" fill="#66716d">59</text>
+  <line x1="993" y1="264" x2="993" y2="304" stroke="#c78300" stroke-width="1.8" stroke-dasharray="2 3" marker-end="url(#bp-arr-amber)"/>
+  <rect x="886" y="274" width="214" height="20" rx="5" fill="#ffffff" stroke="#c78300" stroke-width="1.1"/>
+  <text x="993" y="288" text-anchor="middle" font-size="12" font-weight="700" fill="#936300">分派 Worker · 后端 · 通信器</text>
+
+  <!-- ==================== ROW B: NPU WORKER PROCESS (y=306..592) ==================== -->
+  <rect x="16" y="306" width="1128" height="286" rx="10" fill="#f7e7f2" fill-opacity="0.24" stroke="#9a4b86" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <text x="28" y="327" font-size="13.5" font-weight="700" fill="#7a3a6a">NPUWorker 进程（×R，每卡 1 进程；uni 单卡时驻留 EngineCore 内）— 左：执行逻辑 / 右：长寿命 NPU HBM 状态</text>
+
+  <!-- Left Logic Zone: Top Row (y=340..418) -->
+  <rect x="28" y="340" width="222" height="78" rx="7" fill="#fff4cf" stroke="#c78300" stroke-width="1.3"/>
+  <rect x="182" y="346" width="60" height="17" rx="4" fill="#c78300"/>
+  <text x="212" y="358.5" text-anchor="middle" font-family="var(--font-mono)" font-size="12" font-weight="700" fill="#ffffff">ASCEND</text>
+  <text x="40" y="360" font-size="13.5" font-weight="700" fill="#936300">Worker 壳</text>
+  <text x="40" y="381" font-family="var(--font-mono)" font-size="12" fill="#936300">NPUWorker / 310 / Xlite</text>
+  <text x="40" y="402" font-size="12" fill="#4d5652">守卡、建组、显存量测与生命周期</text>
+
+  <rect x="268" y="340" width="222" height="78" rx="7" fill="#fff4cf" stroke="#c78300" stroke-width="1.3"/>
+  <rect x="422" y="346" width="60" height="17" rx="4" fill="#c78300"/>
+  <text x="452" y="358.5" text-anchor="middle" font-family="var(--font-mono)" font-size="12" font-weight="700" fill="#ffffff">ASCEND</text>
+  <text x="280" y="360" font-size="13.5" font-weight="700" fill="#936300">模型运行器</text>
+  <text x="280" y="381" font-family="var(--font-mono)" font-size="12" fill="#936300">NPUModelRunner (V1/V2)</text>
+  <text x="280" y="402" font-size="12" fill="#4d5652">输入组装、块表展开与前向驱动</text>
+
+  <rect x="508" y="340" width="222" height="78" rx="7" fill="#fff4cf" stroke="#c78300" stroke-width="1.3"/>
+  <rect x="662" y="346" width="60" height="17" rx="4" fill="#c78300"/>
+  <text x="692" y="358.5" text-anchor="middle" font-family="var(--font-mono)" font-size="12" font-weight="700" fill="#ffffff">ASCEND</text>
+  <text x="520" y="360" font-size="13.5" font-weight="700" fill="#936300">昇腾图模式</text>
+  <text x="520" y="381" font-family="var(--font-mono)" font-size="12" fill="#936300">ACLGraphWrapper</text>
+  <text x="520" y="402" font-size="12" fill="#4d5652">固定形状图捕获与整串无泡回放</text>
+
+  <line x1="250" y1="379" x2="266" y2="379" stroke="#66716d" stroke-width="1.6" marker-end="url(#bp-arr-ink)"/>
+  <line x1="490" y1="379" x2="506" y2="379" stroke="#66716d" stroke-width="1.6" marker-end="url(#bp-arr-ink)"/>
+
+  <!-- Left Logic Zone: Bottom Row (y=444..522) -->
+  <rect x="28" y="444" width="222" height="78" rx="7" fill="#fff4cf" stroke="#c78300" stroke-width="1.3"/>
+  <rect x="182" y="450" width="60" height="17" rx="4" fill="#c78300"/>
+  <text x="212" y="462.5" text-anchor="middle" font-family="var(--font-mono)" font-size="12" font-weight="700" fill="#ffffff">ASCEND</text>
+  <text x="40" y="464" font-size="13.5" font-weight="700" fill="#936300">模型注册与前向</text>
+  <text x="40" y="485" font-family="var(--font-mono)" font-size="12" fill="#936300">ModelRegistry · 29 注册</text>
+  <text x="40" y="506" font-size="12" fill="#4d5652">仅建映射不装权 · 异构模型定制</text>
+
+  <rect x="268" y="444" width="222" height="78" rx="7" fill="#fff4cf" stroke="#c78300" stroke-width="1.3"/>
+  <rect x="422" y="450" width="60" height="17" rx="4" fill="#c78300"/>
+  <text x="452" y="462.5" text-anchor="middle" font-family="var(--font-mono)" font-size="12" font-weight="700" fill="#ffffff">ASCEND</text>
+  <text x="280" y="464" font-size="13.5" font-weight="700" fill="#936300">注意力与算子</text>
+  <text x="280" y="485" font-family="var(--font-mono)" font-size="12" fill="#936300">AscendAttentionBackend</text>
+  <text x="280" y="506" font-size="12" fill="#4d5652">FIA · MLA · KDA · MoE · W8A8</text>
+
+  <rect x="508" y="444" width="222" height="78" rx="7" fill="#fff4cf" stroke="#c78300" stroke-width="1.3"/>
+  <rect x="662" y="450" width="60" height="17" rx="4" fill="#c78300"/>
+  <text x="692" y="462.5" text-anchor="middle" font-family="var(--font-mono)" font-size="12" font-weight="700" fill="#ffffff">ASCEND</text>
+  <text x="520" y="464" font-size="13.5" font-weight="700" fill="#936300">卡间通信封装</text>
+  <text x="520" y="485" font-family="var(--font-mono)" font-size="12" fill="#936300">NPUCommunicator</text>
+  <text x="520" y="506" font-size="12" fill="#4d5652">桥接 CANN HCCL 与 MC2 集合通信</text>
+
+  <line x1="379" y1="418" x2="379" y2="442" stroke="#66716d" stroke-width="1.6" marker-end="url(#bp-arr-ink)"/>
+  <path d="M298 418 V431 H139 V442" fill="none" stroke="#66716d" stroke-width="1.5" marker-end="url(#bp-arr-ink)"/>
+  <line x1="250" y1="483" x2="266" y2="483" stroke="#66716d" stroke-width="1.6" marker-end="url(#bp-arr-ink)"/>
+  <line x1="490" y1="483" x2="506" y2="483" stroke="#9a4b86" stroke-width="2" marker-end="url(#bp-arr-plum)"/>
+
+  <!-- State Ownership Seam Bar inside Worker Left -->
+  <rect x="28" y="538" width="702" height="42" rx="7" fill="#e8edff" fill-opacity="0.65" stroke="#4c65b6" stroke-width="1.3" stroke-dasharray="5 3"/>
+  <rect x="38" y="550" width="48" height="18" rx="4" fill="#4c65b6"/>
+  <text x="62" y="563" text-anchor="middle" font-family="var(--font-mono)" font-size="12" font-weight="700" fill="#ffffff">SEAM</text>
+  <text x="96" y="563" font-size="12.5" font-weight="700" fill="#3a4f93">状态归属：排不上队查上游 EngineCore（队列/预算/块号）；读错历史查右侧 Worker（HBM 张量/块表）</text>
+
+  <!-- Right Long-Lived NPU HBM State Zone (x=754..1132, y=340..580) -->
+  <rect x="754" y="340" width="378" height="240" rx="9" fill="#ddf4ef" fill-opacity="0.48" stroke="#087f73" stroke-width="1.5"/>
+  <text x="768" y="361" font-size="13" font-weight="700" fill="#065f56">长寿命 NPU HBM 状态（Worker 侧持有）</text>
+
+  <rect x="766" y="372" width="172" height="92" rx="7" fill="#ffffff" stroke="#087f73" stroke-width="1.3"/>
+  <rect x="882" y="378" width="50" height="17" rx="4" fill="#087f73"/>
+  <text x="907" y="390.5" text-anchor="middle" font-family="var(--font-mono)" font-size="12" font-weight="700" fill="#ffffff">STATE</text>
+  <text x="776" y="392" font-size="13" font-weight="700" fill="#065f56">常驻权重张量</text>
+  <text x="776" y="416" font-family="var(--font-mono)" font-size="12" fill="#17211f">BF16 / W8A8 / NZ</text>
+  <text x="776" y="438" font-size="12" fill="#4d5652">含 scale · 全程常驻</text>
+  <text x="776" y="456" font-size="12" fill="#66716d">加载后不随请求释放</text>
+
+  <rect x="948" y="372" width="172" height="92" rx="7" fill="#ffffff" stroke="#087f73" stroke-width="1.3"/>
+  <rect x="1064" y="378" width="50" height="17" rx="4" fill="#087f73"/>
+  <text x="1089" y="390.5" text-anchor="middle" font-family="var(--font-mono)" font-size="12" font-weight="700" fill="#ffffff">STATE</text>
+  <text x="958" y="392" font-size="13" font-weight="700" fill="#065f56">物理 KV 块池</text>
+  <text x="958" y="416" font-family="var(--font-mono)" font-size="12" fill="#17211f">block_table 映射</text>
+  <text x="958" y="438" font-size="12" fill="#4d5652">分页 HBM 键值张量</text>
+  <text x="958" y="456" font-size="12" fill="#66716d">异构模型按组拆核块</text>
+
+  <rect x="766" y="476" width="172" height="92" rx="7" fill="#ffffff" stroke="#087f73" stroke-width="1.3"/>
+  <rect x="882" y="482" width="50" height="17" rx="4" fill="#087f73"/>
+  <text x="907" y="494.5" text-anchor="middle" font-family="var(--font-mono)" font-size="12" font-weight="700" fill="#ffffff">STATE</text>
+  <text x="776" y="496" font-size="13" font-weight="700" fill="#065f56">HCCL 通信域</text>
+  <text x="776" y="520" font-family="var(--font-mono)" font-size="12" fill="#17211f">TP / DP / EP / PP</text>
+  <text x="776" y="542" font-size="12" fill="#4d5652">通信缓冲与同步事件</text>
+  <text x="776" y="560" font-size="12" fill="#66716d">机内 HCCS · 跨机 RoCE</text>
+
+  <rect x="948" y="476" width="172" height="92" rx="7" fill="#ffffff" stroke="#087f73" stroke-width="1.3"/>
+  <rect x="1064" y="482" width="50" height="17" rx="4" fill="#087f73"/>
+  <text x="1089" y="494.5" text-anchor="middle" font-family="var(--font-mono)" font-size="12" font-weight="700" fill="#ffffff">STATE</text>
+  <text x="958" y="496" font-size="13" font-weight="700" fill="#065f56">图缓冲与元数据</text>
+  <text x="958" y="520" font-family="var(--font-mono)" font-size="12" fill="#17211f">ACLGraph 固定地址</text>
+  <text x="958" y="542" font-size="12" fill="#4d5652">每步注意力元数据</text>
+  <text x="958" y="560" font-size="12" fill="#66716d">由 1−u 余量承担录图</text>
+
+  <!-- Zero-Copy Connectors: Logic <-> HBM State -->
+  <line x1="730" y1="386" x2="752" y2="386" stroke="#087f73" stroke-width="2" marker-start="url(#bp-arr-teal)" marker-end="url(#bp-arr-teal)"/>
+  <line x1="730" y1="490" x2="752" y2="490" stroke="#9a4b86" stroke-width="2" marker-start="url(#bp-arr-plum)" marker-end="url(#bp-arr-plum)"/>
+
+  <!-- ==================== ROW C: CROSS-CUTTING PER-PROCESS BASE (y=612..724) ==================== -->
+  <line x1="440" y1="612" x2="440" y2="594" stroke="#b54237" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#bp-arr-red)"/>
+
+  <rect x="16" y="612" width="1128" height="112" rx="10" fill="#ece9df" stroke="#17211f" stroke-width="1.8"/>
+  <text x="28" y="633" font-size="13.5" font-weight="700" fill="#17211f">跨进程横切基座（spawn 启动全新 Python 解释器时，API Server / EngineCore / 每个 Worker 均各自初始化一份）</text>
+
+  <rect x="28" y="644" width="264" height="68" rx="7" fill="#ffffff" stroke="#c78300" stroke-width="1.4"/>
+  <rect x="224" y="650" width="60" height="17" rx="4" fill="#c78300"/>
+  <text x="254" y="662.5" text-anchor="middle" font-family="var(--font-mono)" font-size="12" font-weight="700" fill="#ffffff">ASCEND</text>
+  <text x="40" y="663" font-size="13" font-weight="700" fill="#936300">平台契约 NPUPlatform</text>
+  <text x="40" y="683" font-family="var(--font-mono)" font-size="12" fill="#17211f">OOT · PrivateUse1 · npu</text>
+  <text x="40" y="701" font-size="12" fill="#66716d">ASCEND_RT_VISIBLE_DEVICES</text>
+
+  <rect x="308" y="644" width="264" height="68" rx="7" fill="#fff0e9" stroke="#b54237" stroke-width="1.4" stroke-dasharray="4 2"/>
+  <rect x="510" y="650" width="54" height="17" rx="4" fill="#b54237"/>
+  <text x="537" y="662.5" text-anchor="middle" font-family="var(--font-mono)" font-size="12" font-weight="700" fill="#ffffff">PATCH</text>
+  <text x="320" y="663" font-size="13" font-weight="700" fill="#8f3229">运行期补丁 adapt_patch</text>
+  <text x="320" y="683" font-size="12" fill="#8f3229">无正式口 · v0.30:65 / main:59</text>
+  <text x="320" y="701" font-size="12" fill="#4d5652">改调度/KV · p32+w19+v2:14</text>
+
+  <rect x="588" y="644" width="264" height="68" rx="7" fill="#ffffff" stroke="#c78300" stroke-width="1.4"/>
+  <rect x="784" y="650" width="60" height="17" rx="4" fill="#c78300"/>
+  <text x="814" y="662.5" text-anchor="middle" font-family="var(--font-mono)" font-size="12" font-weight="700" fill="#ffffff">ASCEND</text>
+  <text x="600" y="663" font-size="13" font-weight="700" fill="#936300">配置单例 AscendConfig</text>
+  <text x="600" y="683" font-family="var(--font-mono)" font-size="12" fill="#17211f">CLI + additional_config + env</text>
+  <text x="600" y="701" font-size="12" fill="#4d5652">v0.30 Pydantic 严检 · 进程单例</text>
+
+  <rect x="868" y="644" width="264" height="68" rx="7" fill="#ffffff" stroke="#17211f" stroke-width="1.5"/>
+  <rect x="1076" y="650" width="48" height="17" rx="4" fill="#17211f"/>
+  <text x="1100" y="662.5" text-anchor="middle" font-family="var(--font-mono)" font-size="12" font-weight="700" fill="#ffffff">CORE</text>
+  <text x="880" y="663" font-size="13" font-weight="700" fill="#17211f">代际收敛 MRV1 → MRV2</text>
+  <text x="880" y="683" font-family="var(--font-mono)" font-size="12" fill="#3a4f93">v0.30 并存 · main 全走 V2</text>
+  <text x="880" y="701" font-size="12" fill="#4d5652">main 移除 MRV1 与 patch_v2/</text>
 </svg>

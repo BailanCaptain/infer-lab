@@ -231,7 +231,7 @@ file: token-fig-chat-pipeline
 
 可以看到，模型一共生成了 `3` 个输出 token，客户端流式界面上的可见文字却只更新了 `2` 次。
 
-除了多字节拼字缓冲，停止条件也会让**流式文本增量**与**内部输出编号序列**脱钩。为匹配停止字符串（`stop`），反分词器需按配置暂扣末尾待确认字符（见[流式输出](streaming-output.md)）。此外，当命中 `eos_token_id`（如 `Qwen3-8B` 的 `151645`）或 `stop_token_ids` 且 `include_stop_str_in_output` 为默认 `False` 时，`IncrementalDetokenizer.update` 会记下 `skipped_stop_token_id`：**跳过该停止符的文字解码（不把 `<|im_end|>` 打印到屏幕），但仍把该编号追加进内部 `self.token_ids`**。因此单凭前端可见文字，无法反推完整输出编号序列。
+除了多字节拼字缓冲，停止条件也会让**流式文本增量**与**内部输出编号序列**脱钩。为匹配停止字符串（`stop`，由 `check_stop_strings` 判定），反分词器需按配置暂扣末尾待确认字符（见[流式输出](streaming-output.md)）。此外，当命中 `eos_token_id`（如 `Qwen3-8B` 的 `151645`）或 `stop_token_ids` 且 `include_stop_str_in_output` 为默认 `False` 时，在 `stop_terminated` 分支下 `IncrementalDetokenizer.update` 会记下 `skipped_stop_token_id`：**跳过该停止符的文字解码（不把 `<|im_end|>` 打印到屏幕），但仍把该编号追加进内部 `self.token_ids`**。因此单凭前端可见文字，无法反推完整输出编号序列。
 
 最后把三个常混的长度口径分清：**输入长度（`prompt_len`）**是套完模板后的已有 token 数；**输出上限（`max_tokens`）**约束本次最多新生成多少个 token；**上下文容量（`max_model_len`）**约束单条请求「输入 + 输出」的总长度上限（命中结束符或停止串会提前终止）。
 
@@ -293,7 +293,7 @@ file: token-entry-flow
 
 ## 常见误解
 
-下图汇总了排查 token 计数、特殊标记与流式返回时最高发的四组认知误区：
+下图先用 `2+6=8` 格算例把「上下文长度预算」与「词表查表行数」两条正交轴拆开：
 
 ```wiki-diagram
 file: token-fig-myths
@@ -307,7 +307,7 @@ file: token-fig-myths
 - **“不同模型的分词器输出的整数可以直接互换。”** 整数编号的语义完全绑定配套词表与模型权重；跨词表混用编号会从嵌入表抽错向量行，导致输出彻底乱码。
 - **“只数最新一条用户提问，就知道请求占了多少 `prompt_len`。”** 系统提示、历史多轮消息、角色边界符和生成起始提示全部计入输入长度；线下先渲染文本再重编码若漏关 `add_special_tokens=False`，还会多塞入重复起始符。
 - **“请求只有 4 个 token，就只占几字节显存。”** 入口的 4 个整数只代表序列长度；NPU 显存还要承担常驻的模型权重、分页分配的 KV cache 块与本步前向激活，主机账与设备账不能混算。
-- **“流式接口收到 3 次推送，就代表模型生成了 3 个 token。”** 流式可见文本受多字节拼字缓冲、停止串暂扣以及默认跳过末尾停止符（`skipped_stop_token_id`）共同影响，精确输出长度一律以内部生成的 `token_ids` 计数为准。
+- **“流式接口收到 3 次推送，就代表模型生成了 3 个 token。”** 流式可见文本受多字节拼字缓冲、停止串暂扣以及默认跳过末尾停止符（`skipped_stop_token_id`）共同影响，计费与精确输出长度核对一律以内部生成的 `token_ids` 计数为准，切勿数 SSE 流式推送包数。
 
 ## 对照源码
 

@@ -312,17 +312,18 @@ $$N_{\text{blocks}} = \min_{r}\,\bigl\lfloor M_{\text{KV}}^{(r)} / B_r \bigr\rfl
 
 ## 常见误解
 
-排查冷启动报错、显存溢出或加载慢时，最常踩中的五组误判汇总在下图中（注：图内聚焦显存与设备动作的 5 个节点，省略了第①步纯 Python 构造补丁）：
+先用五步生命周期轴与双卡 `100/80 → 80` 木桶收口图把冷启动先后次序和预算边界对齐（注：图内聚焦显存与设备动作的 5 个节点，省略了第①步纯 Python 构造补丁），再逐条核清六项高频误解：
 
 ```wiki-diagram
 file: worker-life-fig-myths
 ```
 
-除图中五条核心对照外，再拆清四条高频实战易混点：
-
+- **「启动是先切好 KV 池再装权重，把 `--gpu-memory-utilization` 拉到 `0.98` 能多塞 KV 块」**：错。`determine_available_memory` 必须先走完启动快照、加载权重与 `profile_run()` 实测后再切第 4 步 KV 池；第 5 步 `capture_model()` 录图吃的是 `1 − u` 预算外余量，拉到 `0.98` 极易在录图期直接 OOM。
+- **「多卡组里只要某张卡显存富余，它多出来的 KV 块就能单独接请求」**：错。`get_kv_cache_config_from_groups` 按全组最紧木桶取 `min_num_blocks` 同步收口对齐——任一单卡被杂进程挤占几 GiB 显存，整组可调度 KV 容量都会跟着一起缩水。
+- **「权重加载只是零开销原样搬进 HBM，不会额外抬高加载峰值」**：错。昇腾加载期会根据 `weight_nz_mode` 调用 `npu_format_cast` 将权重分形重排为 `ACL_FORMAT_FRACTAL_NZ`（模式 `2` 连浮点权重一并转 NZ，`310P` 强制转），重排与对齐临时缓冲会抬高加载期显存峰值。
+- **「`--load-format dummy` 能拉起服务，就说明权重文件与模型包已经修好」**：错。`DummyModelLoader` 仅填充随机权重占位，直接跳过真实权重文件与张量名称完整性校验；它只适合吞吐或显存水位探底，严禁用于生产上线或精度验收。
 - **「手传 `--kv-cache-memory-bytes` 就能跳过第④步试跑节省启动时间」**：错。显式字节预算只跳过剩余显存扣减公式，`profile_run()` 照跑不误以完成首次图外编译；填得比物理空闲还大只会在第⑤步分配张量时直接爆显存。
-- **「录好了图线上每步都走图回放，或写了草稿 `enforce_eager` 主模型就不录图」**：两半都错。`FULL_DECODE_ONLY` 只回放纯 decode 步，混入 prefill 或 DP 任一副本失配时整步退回逐算子执行（见 [ACL Graph](acl-graph.md)）；`--speculative-config` 内的 `"enforce_eager": true` 也只管草稿层，不影响主模型录图。
-- **「`sleep_mode` 只在休眠时生效，或 `worker.py` 里的方法书写顺序就是执行顺序」**：两半都错。开启 `enable_sleep_mode` 在第③步和第⑤步就会把权重与缓存本体分流进 `CaMemAllocator` 专用池；而 `worker.py` 内方法并非按执行先后排列，真实顺序由 `WorkerProc` 与 `EngineCore` 调用链决定。
+- **「录好了图线上每步都走图回放，或写了草稿 `enforce_eager` 主模型就不录图；`sleep_mode` 只在休眠时生效」**：均错。`FULL_DECODE_ONLY` 只回放纯 decode 步，混入 prefill 或 DP 任一副本失配时整步退回逐算子执行（见 [ACL Graph](acl-graph.md)）；`--speculative-config` 内的 `"enforce_eager": true` 只管草稿层；开启 `enable_sleep_mode` 在加载权重与建 KV 池阶段就会把张量分流进 `CaMemAllocator` 专用池，且 `worker.py` 内方法书写顺序不等于真实执行顺序。
 
 ## 对照源码
 

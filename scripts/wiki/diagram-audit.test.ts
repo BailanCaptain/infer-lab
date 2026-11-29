@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { auditDiagram } from "./diagram-audit";
+import { auditDiagram, detectSuspectedTextCardSvg } from "./diagram-audit";
 import { diagramSpecSchema } from "./diagrams";
 import { parsePage } from "./pages";
 
@@ -158,4 +158,29 @@ it("allows diagram pins independent of page.sources while still enforcing missin
       message: expect.stringContaining("读不出源码 blob"),
     },
   ]);
+});
+
+it("flags suspected text-card native-svg diagrams without false positives on plates, grids, or rich blueprints", () => {
+  const makeTags = (tag: string, n: number) => Array.from({ length: n }, () => `<${tag}/>`).join("");
+  const defsWithManyPaths = `<defs>${makeTags("path", 10)}${makeTags("line", 10)}</defs>`;
+
+  // 高卡片 + 密集多行文字 + 低连线（<defs> 内的 marker path 不应稀释告警）
+  const textCardSvg = `<svg>${defsWithManyPaths}${makeTags("rect", 14)}${makeTags("text", 28)}${makeTags("path", 2)}</svg>`;
+  const hit = detectSuspectedTextCardSvg("demo-myths", "diagrams/demo-myths.svg", textCardSvg);
+  expect(hit).not.toBeNull();
+  expect(hit?.rects).toBe(14);
+  expect(hit?.edges).toBe(2);
+  expect(hit?.edgeRectRatio).toBe(0.14);
+
+  // PLATE 剖面图（含 <image>）不误报
+  const plateSvg = `<svg><image href="./a.webp"/>${makeTags("rect", 16)}${makeTags("text", 30)}</svg>`;
+  expect(detectSuspectedTextCardSvg("demo-plate", "diagrams/demo-plate.svg", plateSvg)).toBeNull();
+
+  // 矩阵分格图（文字/格子比 < 1.5）不误报
+  const matrixSvg = `<svg>${makeTags("rect", 32)}${makeTags("text", 18)}${makeTags("line", 2)}</svg>`;
+  expect(detectSuspectedTextCardSvg("demo-grid", "diagrams/demo-grid.svg", matrixSvg)).toBeNull();
+
+  // 具备足够语义连线的系统蓝图不误报
+  const blueprintSvg = `<svg>${makeTags("rect", 16)}${makeTags("text", 32)}${makeTags("path", 8)}</svg>`;
+  expect(detectSuspectedTextCardSvg("demo-arch", "diagrams/demo-arch.svg", blueprintSvg)).toBeNull();
 });

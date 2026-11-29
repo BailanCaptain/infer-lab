@@ -289,6 +289,60 @@ describe("知识页正文：KaTeX 数学公式渲染", () => {
   });
 });
 
+describe("知识页正文：常见误解列表自动增强为原生误区对照卡片", () => {
+  it("仅将 ## 常见误解 下的加粗条目列表渲染为 .wiki-myth-list，剥离冗余分隔符并保持预编译与实时渲染一致", async () => {
+    const { compileMarkdown } = await import("../../../scripts/wiki/compile-markdown");
+    const md = [
+      "## 核心机制",
+      "",
+      "- **普通章节加粗项** 不应变成误区卡片。",
+      "",
+      "## 常见误解",
+      "",
+      "- **「KV cache 是为了省显存。」**——全反了：它是**拿显存换计算**，见 `allocate_slots`。",
+      "- **「block_size 写 16 就按 16 切。」** 错。昇腾常规路径自动改回 128。",
+      "",
+      "## 对照源码",
+      "",
+      "- **源码核验项** 不应被误区规则影响。",
+      "",
+    ].join("\n");
+
+    const liveHtml = render(md);
+    expect(liveHtml).toContain('<div class="wiki-myth-board" data-testid="wiki-myth-board">');
+    expect(liveHtml).toContain('<span class="wiki-myth-head-myth">✕ 常见直觉误区</span>');
+    expect(liveHtml).toContain('<span class="wiki-myth-head-truth">✓ 源码与机制真相</span>');
+    expect(liveHtml).toContain('<ul class="wiki-myth-list" data-testid="wiki-myth-list">');
+    expect(liveHtml).toContain('<span class="wiki-myth-index" aria-hidden="true">01</span>');
+    expect(liveHtml).toContain(
+      '<span class="wiki-myth-badge wiki-myth-badge-truth" aria-hidden="true">✓</span>',
+    );
+    expect(liveHtml).toContain('<strong class="wiki-myth-claim-text">「KV cache 是为了省显存。」</strong>');
+    expect(liveHtml).toContain(
+      '<div class="wiki-myth-truth-body"><p>全反了：它是<strong>拿显存换计算</strong>',
+    );
+    expect(liveHtml).not.toContain("<p>——全反了");
+    // 普通章节与对照源码下的列表保持原生 ul，不挂 wiki-myth-list
+    expect((liveHtml.match(/wiki-myth-list/g) ?? []).length).toBe(2); // class + data-testid 各出现 1 次
+
+    const compiled = compileMarkdown(md);
+    const compiledHtml = renderToStaticMarkup(
+      createElement(
+        ReactMarkdown,
+        { remarkPlugins: [], rehypePlugins: [() => () => structuredClone(compiled) as never] },
+        md,
+      ),
+    );
+    expect(compiledHtml).toBe(liveHtml);
+  });
+
+  it("当 ## 常见误解 下存在非加粗起头的普通列表时安全降级不改写", () => {
+    const md = ["## 常见误解", "", "- 普通说明条目一", "- 普通说明条目二", ""].join("\n");
+    const html = render(md);
+    expect(html).not.toContain("wiki-myth-list");
+  });
+});
+
 describe("知识页正文：页末「对照源码」默认折叠与 raw: 内联链接管线", () => {
   it("将 ## 对照源码 及其后续小节包裹进默认收起的 details.wiki-source-check，且保持标题 id 与预编译结果一致", async () => {
     const { compileMarkdown } = await import("../../../scripts/wiki/compile-markdown");

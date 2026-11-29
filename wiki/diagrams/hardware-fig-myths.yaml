@@ -1,8 +1,8 @@
 mode: native-svg
 id: hardware-fig-myths
 caption: >-
-  昇腾硬件五组常见误解 vs v0.30.0 运行时真相：澄清逻辑 Device 与 A3 双裸片物理卡的成对映射、Host DRAM 与 NPU HBM 的独立账本边界、HCCS 多链聚合与 RoCE 端口位速率换算口径、check_ascend_device_type() 锁卡校验与 310P 的 FP16/禁 npugraph_ex 硬约束，以及 HCCL 软件库与底层物理链路的解耦。
-size: [900, 588]
+  典型 Atlas A3 双裸片物理板卡与逻辑设备映射拓扑（DUAL_CHIP_CARD：8 块物理板卡 Card 0..7 对应 16 个逻辑设备 /dev/davinci0..15），并以 davinci5 演示 set_device(5) 独立显存边界、5 // 2 = Card 2 反查、同卡配对 davinci4,5 挂载与 HCCS / RoCE #5 端口对应。
+size: [900, 326]
 pins:
   - source: vllm-ascend@c09d3e20:vllm_ascend/device/device_config.py#L65-L77
     symbols: [check_ascend_device_type, get_soc_version, device_type_from_runtime_soc]

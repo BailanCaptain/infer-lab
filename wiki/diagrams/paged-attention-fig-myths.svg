@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 568" width="900" height="568" role="img" aria-label="PagedAttention 块表映射落槽算例与五大常见误解对照图" font-family="var(--font-sans)">
-  <title>PagedAttention 五大常见误解与源码真相速查：块表 [7,3] 落槽寻址算例与排障判据。</title>
-  <desc>上半部画出 block_size=4、已用 5 个位置（首块满 4 格、末块用 1 格空 3 格），经页表 [7, 3] 将位置 4 映射到物理块 #3 偏移 0；下半部汇总内部余量、昇腾 128/512 块长、FIA 原地跨块读取与 free_blocks 不清零判据。</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 310" width="900" height="310" role="img" aria-label="PagedAttention 块表映射落槽寻址算例图（block_size=4，页表 [7, 3]）" font-family="var(--font-sans)">
+  <title>PagedAttention 块表落槽寻址算例（block_size=4 · 页表 [7, 3] · 原地跨块读取零拼拷）。</title>
+  <desc>展示 block_size=4、已用 5 个逻辑位置（0..4，首块满 4 格、末块用 1 格空 3 格），经页表 block_table=[7, 3] 将位置 4 映射到离散物理块 #3 偏移 0，算子 npu_fused_infer_attention_score 直传 block_table 原地跨块寻址。</desc>
   <defs>
     <marker id="pam-amb" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
       <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#c78300"/>
@@ -10,14 +10,15 @@
     </marker>
   </defs>
 
-  <text x="16" y="28" font-size="16" font-weight="700" fill="#17211f">PagedAttention 块表落槽寻址（block_size=4 · 页表 [7, 3] 示意）及 v0.30.0 排障判据</text>
+  <rect x="0" y="0" width="900" height="310" fill="#fbfaf6"/>
+  <text x="16" y="28" font-size="16" font-weight="700" fill="#17211f">PagedAttention 块表落槽寻址算例（block_size=4 · 页表 [7, 3] · 零拼拷跨块读取）</text>
 
   <!-- Hero Panel: Logical 5 Positions -> Page Table [7, 3] -> Physical Block #3 Offset 0 -->
-  <rect x="14" y="40" width="872" height="256" rx="10" fill="#fbfaf6" stroke="#d8d8cf" stroke-width="1.3"/>
+  <rect x="14" y="40" width="872" height="256" rx="10" fill="#ffffff" stroke="#d8d8cf" stroke-width="1.3"/>
   <text x="28" y="63" font-size="13.5" font-weight="700" fill="#17211f">寻址追踪：已用 5 个位置（0..4），位置 4 经 4//4=1 查页表得物理块 #3、经 4%4=0 落入首格，末块留 3 格内部余量</text>
 
   <!-- Stage 1: Logical Sequence (x=26..282) -->
-  <rect x="26" y="76" width="256" height="186" rx="8" fill="#ffffff" stroke="#4c65b6" stroke-width="1.3"/>
+  <rect x="26" y="76" width="256" height="186" rx="8" fill="#fbfaf6" stroke="#4c65b6" stroke-width="1.3"/>
   <text x="154" y="98" text-anchor="middle" font-size="13" font-weight="700" fill="#3a4f93">① 逻辑位置（共 5 词 · 块长 4）</text>
   <text x="38" y="120" font-size="12" fill="#4d5652">逻辑块 0（满 4 格：位置 0..3）</text>
   <g fill="#dce4fc" stroke="#4c65b6" stroke-width="1.2">
@@ -40,7 +41,7 @@
   <text x="154" y="244" text-anchor="middle" font-family="var(--font-mono)" font-size="12" fill="#936300">4 // 4 = 块[1], 4 % 4 = 偏移 0</text>
 
   <!-- Stage 2: Block Table [7, 3] (x=312..486) -->
-  <rect x="312" y="76" width="174" height="186" rx="8" fill="#ffffff" stroke="#087f73" stroke-width="1.3"/>
+  <rect x="312" y="76" width="174" height="186" rx="8" fill="#fbfaf6" stroke="#087f73" stroke-width="1.3"/>
   <text x="399" y="98" text-anchor="middle" font-size="13" font-weight="700" fill="#065f56">② 页表 block_table</text>
   <rect x="328" y="122" width="142" height="36" rx="5" fill="#e8edff" stroke="#4c65b6" stroke-width="1.2"/>
   <text x="399" y="144.5" text-anchor="middle" font-family="var(--font-mono)" font-size="12.5" font-weight="700" fill="#3a4f93">索引 [0] → 块 #7</text>
@@ -49,7 +50,7 @@
   <text x="399" y="244" text-anchor="middle" font-family="var(--font-mono)" font-size="12" fill="#065f56">slot = 3×4 + 0 = 12</text>
 
   <!-- Stage 3: Non-contiguous Physical HBM Pool (x=518..874) -->
-  <rect x="518" y="76" width="356" height="186" rx="8" fill="#ffffff" stroke="#c78300" stroke-width="1.4"/>
+  <rect x="518" y="76" width="356" height="186" rx="8" fill="#fbfaf6" stroke="#c78300" stroke-width="1.4"/>
   <text x="696" y="98" text-anchor="middle" font-size="13" font-weight="700" fill="#17211f">③ HBM 离散物理块池（免连续分配 · 零外部碎片）</text>
 
   <!-- Physical Block #3 (Top Highlighted Row!) -->
@@ -82,29 +83,4 @@
   <path d="M 470 200 C 498 200, 498 145, 528 145" fill="none" stroke="#c78300" stroke-width="2" marker-end="url(#pam-amb)"/>
 
   <text x="450" y="283" text-anchor="middle" font-size="12" fill="#065f56">主力算子 <tspan font-family="var(--font-mono)" font-weight="700">npu_fused_infer_attention_score</tspan> 直传 <tspan font-family="var(--font-mono)" font-weight="700">block_table</tspan> 原地跨 #7 → #3 寻址，零拼拷！</text>
-
-  <!-- Lower 2x2 Verified Criteria Matrix -->
-  <rect x="14" y="308" width="430" height="118" rx="9" fill="#ffffff" stroke="#c78300" stroke-width="1.3"/>
-  <text x="28" y="333" font-size="13.5" font-weight="700" fill="#8f3229">✗ 误区 1：用了分页后，KV 显存浪费彻底变成 0</text>
-  <text x="28" y="358" font-size="13.5" font-weight="700" fill="#936300">✓ 真相：消灭的是外部碎片；末块仍有有界内部余量</text>
-  <text x="28" y="384" font-size="12.5" fill="#4d5652">如上图末块空 3 格，单组按位置增长至多空 <tspan font-family="var(--font-mono)" font-size="12" font-weight="600">block_size - 1</tspan> 格</text>
-  <text x="28" y="408" font-size="12" fill="#66716d">投机解码草稿槽位预留与混合架构状态页对齐另计</text>
-
-  <rect x="456" y="308" width="430" height="118" rx="9" fill="#ffffff" stroke="#b54237" stroke-width="1.3"/>
-  <text x="470" y="333" font-size="13.5" font-weight="700" fill="#8f3229">✗ 误区 2：传 --block-size 16 在昇腾一定按 16 切块</text>
-  <text x="470" y="358" font-size="13.5" font-weight="700" fill="#065f56">✓ 真相：非 MXFP8 开 APC/分块即打 info 改回 128</text>
-  <text x="470" y="384" font-size="12.5" fill="#4d5652">V1 默认开 <tspan font-family="var(--font-mono)" font-size="12">enable_prefix_caching / enable_chunked_prefill</tspan></text>
-  <text x="470" y="408" font-size="12" fill="#8f3229">若开 <tspan font-family="var(--font-mono)" font-size="12" font-weight="700">mxfp8</tspan> KV 须 512 对齐，显式传 16 直接抛 ValueError</text>
-
-  <rect x="14" y="438" width="430" height="118" rx="9" fill="#ffffff" stroke="#087f73" stroke-width="1.3"/>
-  <text x="28" y="463" font-size="13.5" font-weight="700" fill="#8f3229">✗ 误区 3 &amp; 4：算前拼回连续张量；没调同名算子即未分页</text>
-  <text x="28" y="488" font-size="13.5" font-weight="700" fill="#065f56">✓ 真相：零拼拷原地跨块读取；FIA / SFA 原生消费块表</text>
-  <text x="28" y="514" font-size="12.5" fill="#4d5652">若每步重拷整段历史，分页省下的带宽与显存优势当场归零</text>
-  <text x="28" y="538" font-size="12" fill="#66716d">分页是存储布局，不依赖轨迹里出现同名 PagedAttention 算子</text>
-
-  <rect x="456" y="438" width="430" height="118" rx="9" fill="#ffffff" stroke="#9a4b86" stroke-width="1.3"/>
-  <text x="470" y="463" font-size="13.5" font-weight="700" fill="#8f3229">✗ 误区 5：请求结束时物理块的 KV 数据立刻清零</text>
-  <text x="470" y="488" font-size="13.5" font-weight="700" fill="#7a3a6a">✓ 真相：<tspan font-family="var(--font-mono)" font-size="12.5">free_blocks</tspan> 只减 <tspan font-family="var(--font-mono)" font-size="12.5">ref_cnt</tspan>，HBM 原地保留</text>
-  <text x="470" y="514" font-size="12.5" fill="#4d5652">CPU 侧挂回 <tspan font-family="var(--font-mono)" font-size="12" font-weight="600">free_block_queue</tspan> 队尾作 LRU 候选，免刷零开销</text>
-  <text x="470" y="538" font-size="12" fill="#66716d">带哈希物理块原地留待后续同前缀请求直接命中复用</text>
 </svg>

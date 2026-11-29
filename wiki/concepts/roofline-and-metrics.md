@@ -187,7 +187,7 @@ summary: 选择 Qwen3 预设与昇腾卡型，直观查看 Prefill / Decode 在 
 
 ## 常见误解
 
-下面把容量初筛与线上压测中最容易踩坑的五组直觉与 `v0.30.0` 源码及物理规律逐一对照：
+先用双对数示意 Roofline 把「等 HBM 忙碌」与「真算力吃满」在坐标上拉开，再逐条对照五组高频压测误区：
 
 ```wiki-diagram
 file: roofline-five-myths
@@ -197,7 +197,7 @@ file: roofline-five-myths
 - **“只要显存够，无脑调大并发 Batch 总能继续提吞吐。”** 线性层越过脊点 $I_{\text{ridge}}$ 后已撞上算力屋顶，且非共享长上下文 KV cache 的注意力读取强度恒定在低位（`4:1` GQA 约 `4 FLOP/B`），盲目堆批只会让 `TTFT` 和 `TPOT` 急剧恶化。
 - **“MoE 模型单词只激活 3.35B 参数，跑 32 并发就像稠密 3B 模型一样轻。”** 在路由近似均匀打散的典型批次下，32 路并发会覆盖绝大部分专家（独立均匀近似约 `112/128` 个），被激活专家平均仅分到约 `2.3` 行，整批却被迫搬运 `56.87 GiB` 中的绝大部分权重。
 - **“面板里的 ITL 和 TPOT 是一回事，随便挑一个设告警就行。”** 投机解码单步返回多个词时，`ITL` 量的是两次流式包间隔，而 `TPOT` 按总生成词数摊薄；且只生成 1 个词的请求在服务端 `vllm:request_time_per_output_token_seconds` 会记 `0.0`，与客户端排除口径不同。
-- **“引擎日志打印的 Prompt 吞吐应该和 `/metrics` 里的提示词计数速率相等。”** 周期日志只统计本地实际计算的 `computed` 提示词（扣除前缀缓存命中与外部 KV 传入），而 Prometheus 的 `vllm:prompt_tokens` 累加包含缓存在内的全部提示词 `total`。
+- **“引擎日志打印的 Prompt 吞吐应该和 `/metrics` 里的提示词计数速率相等。”** 周期日志（`_track_iteration_stats`）只统计本地实际计算的 `computed` 提示词（扣除前缀缓存命中与外部 KV 传入），而 Prometheus 的 `vllm:prompt_tokens`（`counter_prompt_tokens`）累加包含缓存在内的全部提示词 `total`（例如 1,000 词提示词命中 800 词前缀缓存时，周期日志仅计本地实算的 200 词，Prometheus 计满 1,000 词，并非统计丢数）。
 
 ## 对照源码
 
@@ -243,6 +243,6 @@ curl -s http://127.0.0.1:8000/metrics | grep -E \
 
 - Roofline 模型与昇腾硬件规格依据：Williams 等人的 UC Berkeley Roofline 原始技术报告定义算术强度与带宽/算力双屋顶上界 [S1]；昇腾 `950PR`（`432 TFLOPS` / `1.6 TB/s`）与 `950DT`（`486 TFLOPS` / `4 TB/s`）的仅 Cube BF16 峰值及内存带宽取自官方架构白皮书 [S2]。
 - 客户端与服务端延迟/吞吐指标定义：`vllm bench serve` 对 `TTFT`、`ITL`、`TPOT` 的公式定义及投机解码多词打包算例（`40 ms` vs `20 ms/token`）[S3]；`vllm:request_time_per_output_token_seconds` 对单输出词请求记录 `0` 及与客户端统计差异说明 [S4]；昇腾 `v0.30.0` 基于 `Qwen/Qwen3-8B` 的在线与离线基准测试流程 [S5]。
-- V1 引擎统计与 Prometheus 导出实现：`RequestStateStats` 与 `FinishedRequestStats` 字段定义 [C6]；`IterationStats` 计算首字时延、流式间隔 `inter_token_latencies_iter`、扣除首词的 `mean_time_per_output_token` 与 `e2e_latency` [C7]；`LoggingStatLogger._track_iteration_stats` 仅用本地实算 `computed` 统计日志输入吞吐 [C8]，而 `PrometheusStatLogger` 注册并累加全量计数器与延迟直方图 [C9][C10][C11]。
+- V1 引擎统计与 Prometheus 导出实现：`RequestStateStats` 与 `FinishedRequestStats` 字段定义 [C6]；`IterationStats` 计算首字时延、流式间隔 `inter_token_latencies_iter`、扣除首词的 `mean_time_per_output_token` 与 `e2e_latency` [C7]；`LoggingStatLogger._track_iteration_stats` 仅用本地实算 `computed` 统计日志输入吞吐 [C8]，而 `PrometheusStatLogger` 通过 `counter_prompt_tokens` 与 `histogram_request_time_per_output_token` 注册并累加全量计数器与延迟直方图 [C9][C10][C11]。
 - 分桶、MFU 估算、性能模式与跨版本演进：`v0.30.0` 集中式分桶表 `buckets.py` [C12]，`PerfStats` 与 `PerfMetricsProm` 估算每卡 FLOPs 与读写字节 [C13][C14]，`--performance-mode` 控制小批量细粒度图捕获与吞吐翻倍预算 [C15][C16][C17]，昇腾 `get_device_total_memory` 初始化前守卫导致在线默认批预算回落 [C21]；`v0.23.0`、`v0.26.0` 内联分桶与 `main` 自定义分桶覆写对照 [C22][C23][C24][C25]。
 - 模型结构参数与算术强度推导边界：`Qwen3-8B` 线性层（`4096 × 4096`）[C18]、`Qwen3-30B-A3B` 稀疏专家块（`128` 选 `8`）[C19] 与昇腾 `W8A8` 动态量化 1 字节权重存储 [C20]；线性层算术强度 $I(M)$、GQA 注意力约 `4 FLOP/B`、长上下文 `72.0 GiB` KV 读取量与 MoE 每专家有效行数均由张量形状严格推导 [D]；理想单次 HBM 读写（不含片上 L2 缓存命中率波动与缩放向量零头）以及主图 `320 TFLOP/s ÷ 1.6 TB/s = 200 FLOP/B` 标尺均为教学静态假设 [A]；非共享 KV cache 无法随并发数 $B$ 摊薄与跨档规格不可混配属于由访存独立性得出的工程判断 [I]。

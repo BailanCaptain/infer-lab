@@ -1,7 +1,7 @@
 mode: native-svg
 id: gqa-fig-myths
-caption: GQA 五组常见认知误区与 v0.30.0 源码真相排障对照板（覆盖打分计算量、预训练结构绑定、TP 复制保底、昇腾 FIA 与 Mooncake+C8、以及 MLA/KDA 记账边界）。
-size: [900, 580]
+caption: GQA 跨卡切分与复制保底算例（固定 8Q / 2KV：TP=1/2/4 下每卡 KV 头数 2 → 1 → 1，TP > total_num_kv_heads 时按 num_kv_head_replicas 跨卡复制保底 1 头，缓存不再缩小）。
+size: [900, 318]
 pins:
   - source: 'vllm@ced6857a:vllm/model_executor/layers/attention/attention.py#L315-L338'
     symbols: ['num_heads', 'num_kv_heads']

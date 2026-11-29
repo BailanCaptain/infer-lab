@@ -295,11 +295,14 @@ it("native-svg 共同契约：支持伴生 YAML + 同名严格 XML SVG，拒绝�
   expect(ok.problems).toEqual([]);
   expect([...ok.diagrams.keys()]).toEqual(["native-demo"]);
 
+  const okWide = checkCase({ size: [1160, 240] }, VALID_NATIVE_SVG.replaceAll("600", "1160"));
+  expect(okWide.problems).toEqual([]);
+
   const badCases: [string, Record<string, unknown>, string | null, boolean?][] = [
     ["missing-svg", {}, null],
     ["orphan-svg", {}, VALID_NATIVE_SVG, true],
     ["wrong-id", { id: "other-id" }, VALID_NATIVE_SVG],
-    ["overwide", { size: [901, 240] }, VALID_NATIVE_SVG.replaceAll("600", "901")],
+    ["overwide", { size: [1161, 240] }, VALID_NATIVE_SVG.replaceAll("600", "1161")],
     [
       "zero-canvas",
       { size: [0, 240] },

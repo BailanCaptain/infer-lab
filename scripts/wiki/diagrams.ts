@@ -4,7 +4,7 @@ import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 import { ID_RE } from "../../src/content/wiki/schema";
 import { type FigureSpec, figureSpecSchema, renderFigure } from "./figure";
-import { validateNativeSvg } from "./native-svg";
+import { MAX_NATIVE_SVG_WIDTH, validateNativeSvg } from "./native-svg";
 import { renderScene } from "./scene";
 
 /**
@@ -265,7 +265,7 @@ export const nativeSvgSpecSchema = z
     mode: z.literal("native-svg"),
     id: z.string().regex(ID_RE),
     caption: z.string().min(1),
-    size: z.tuple([z.number().positive().max(900), z.number().positive()]),
+    size: z.tuple([z.number().positive().max(MAX_NATIVE_SVG_WIDTH), z.number().positive()]),
     pins: z
       .array(z.object({ source: z.string().min(1), symbols: z.array(z.string().min(1)).min(1) }).strict())
       .default([]),

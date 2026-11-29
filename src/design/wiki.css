@@ -2587,7 +2587,7 @@ summary.wiki-toc-part-head::-webkit-details-marker {
    画布超过 900 的图要改图本身的排布，不靠加宽正文或缩小图来解决。 */
 .wiki-diagram {
   margin: 0 0 16px;
-  padding: 16px;
+  padding: 12px 14px 14px;
   border: 1px solid var(--color-line);
   border-radius: var(--radius-card);
   background: var(--color-surface);
@@ -2603,13 +2603,18 @@ summary.wiki-toc-part-head::-webkit-details-marker {
   overflow-x: auto;
 }
 
-/* 图一律 1:1，任何宽度都不缩小：缩到正文宽时图上的字只剩 8.7px，手机上更是 4.4px。
-   正文栏已经按最宽的画布定宽；比正文栏还宽的少数图，在画布里横滚（提示与渐隐见下面）。 */
+/* 窄屏与小图保持 1:1 不缩小（避免手机上把图里的字压成 4.4px），超出时在画布内横滚；
+   宽图（data-fill="true"，viewBox 宽 ≥ 760px，占全站 99.6%）在桌面宽容器里通过 min-width: 100%
+   按矢量等比撑满图框，消除早期 900px 画布在 1200px 阅读栏里缩在中央留白的历史债务。 */
 .wiki-diagram-svg svg {
   max-width: none;
   height: auto;
   /* 居中靠 flex 做，flex 子项默认会被压扁——不写这一行，max-width: none 白写 */
   flex-shrink: 0;
+}
+
+.wiki-diagram[data-fill="true"] .wiki-diagram-svg svg {
+  min-width: 100%;
 }
 
 /* 能横滚时右边缘压一道渐隐，提示右边还有内容；拖到头就隐掉，免得像图被裁了 */
@@ -2699,6 +2704,174 @@ summary.wiki-toc-part-head::-webkit-details-marker {
   font-size: var(--text-title);
   font-weight: 700;
   letter-spacing: -0.02em;
+}
+
+/* 「## 常见误解」左误区 36% / 右真相 64% 双栏对照矩阵（Split Myth-vs-Truth Matrix）：
+   与上方顶满外框的图框严格同宽、同 12px 圆角与 1px 建筑细线；左列顺着一条直线 1.5 秒扫清全部
+   误区，右列平移直读源码真相，无论奇偶条数始终绝对齐整，移动端自动退化为上下堆叠。 */
+.wiki-body > .wiki-myth-board {
+  max-width: var(--wiki-measure);
+  margin: 14px 0 24px;
+  border: 1px solid var(--color-line);
+  border-radius: 12px;
+  background: var(--color-surface-elevated);
+  overflow: hidden;
+}
+
+.wiki-myth-head {
+  display: grid;
+  grid-template-columns: minmax(220px, 36%) minmax(0, 1fr);
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-line);
+  user-select: none;
+}
+
+.wiki-myth-head-myth,
+.wiki-myth-head-truth {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1.4;
+}
+
+.wiki-myth-head-myth {
+  padding: 9px 16px;
+  border-right: 1px solid var(--color-line);
+  background: color-mix(in srgb, var(--color-danger) 5%, var(--color-surface));
+  color: color-mix(in oklab, var(--color-danger) 84%, var(--color-ink));
+}
+
+.wiki-myth-head-truth {
+  padding: 9px 18px;
+  color: color-mix(in oklab, var(--color-token) 82%, var(--color-ink));
+}
+
+.wiki-body .wiki-myth-board > ul.wiki-myth-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.wiki-body .wiki-myth-board > ul.wiki-myth-list > li.wiki-myth-item {
+  margin: 0;
+  display: grid;
+  grid-template-columns: minmax(220px, 36%) minmax(0, 1fr);
+  transition: background-color 140ms ease;
+}
+
+.wiki-body .wiki-myth-board > ul.wiki-myth-list > li.wiki-myth-item + li.wiki-myth-item {
+  border-top: 1px solid var(--color-line);
+}
+
+.wiki-myth-claim {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  align-items: start;
+  gap: 9px;
+  padding: 13px 16px;
+  border-right: 1px solid var(--color-line);
+  background: color-mix(in srgb, var(--color-danger) 2.6%, var(--color-surface));
+}
+
+.wiki-myth-truth {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+  padding: 13px 18px;
+  background: var(--color-surface-elevated);
+}
+
+.wiki-body .wiki-myth-board > ul.wiki-myth-list > li.wiki-myth-item:hover .wiki-myth-truth {
+  background: var(--color-surface);
+}
+
+.wiki-myth-index {
+  min-width: 24px;
+  height: 20px;
+  margin-top: 2px;
+  border-radius: 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  background: color-mix(in srgb, var(--color-danger) 11%, transparent);
+  color: color-mix(in oklab, var(--color-danger) 86%, var(--color-ink));
+  user-select: none;
+}
+
+.wiki-myth-badge {
+  width: 20px;
+  height: 20px;
+  margin-top: 2px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  user-select: none;
+}
+
+.wiki-myth-badge-truth {
+  background: var(--color-token-soft);
+  color: color-mix(in oklab, var(--color-token) 85%, var(--color-ink));
+}
+
+.wiki-myth-claim-text {
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.55;
+  color: var(--color-ink);
+}
+
+.wiki-myth-truth-body {
+  min-width: 0;
+  font-size: 14px;
+  line-height: 1.68;
+  color: color-mix(in oklab, var(--color-ink) 86%, var(--color-ink-muted));
+}
+
+.wiki-myth-truth-body strong {
+  color: var(--color-ink);
+  font-weight: 650;
+}
+
+.wiki-myth-truth-body > p {
+  margin: 0;
+}
+
+.wiki-myth-truth-body > p + p {
+  margin-top: 6px;
+}
+
+@media (max-width: 760px) {
+  .wiki-myth-head {
+    display: none;
+  }
+
+  .wiki-body .wiki-myth-board > ul.wiki-myth-list > li.wiki-myth-item {
+    grid-template-columns: 1fr;
+  }
+
+  .wiki-myth-claim {
+    border-right: none;
+    border-bottom: 1px dashed color-mix(in srgb, var(--color-line) 80%, transparent);
+    padding: 12px 14px 10px;
+  }
+
+  .wiki-myth-truth {
+    padding: 10px 14px 13px;
+  }
 }
 
 .wiki-source-check {
@@ -4051,9 +4224,12 @@ summary.wiki-toc-part-head::-webkit-details-marker {
 .wiki-diagram-foot {
   display: flex;
   justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
   margin-top: 8px;
 }
 
+.wiki-diagram-zoom-btn,
 .wiki-diagram-evidence-btn {
   display: inline-flex;
   align-items: center;
@@ -4069,10 +4245,109 @@ summary.wiki-toc-part-head::-webkit-details-marker {
   cursor: pointer;
 }
 
+.wiki-diagram-zoom-btn:hover,
 .wiki-diagram-evidence-btn:hover {
   border-color: var(--color-accent);
   background: var(--color-accent-soft);
   color: var(--color-accent-hover);
+}
+
+.wiki-diagram-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 950;
+  display: flex;
+  flex-direction: column;
+  background: rgba(23, 33, 31, 0.84);
+  backdrop-filter: blur(4px);
+  padding: 16px;
+}
+
+.wiki-diagram-lightbox-hud {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 16px;
+  border-radius: 10px 10px 0 0;
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-line);
+}
+
+.wiki-diagram-lightbox-title {
+  margin: 0;
+  font-size: var(--text-label);
+  font-weight: 600;
+  color: var(--color-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wiki-diagram-lightbox-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.wiki-diagram-lightbox-btn {
+  padding: 4px 10px;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 6px;
+  background: var(--color-surface-elevated);
+  color: var(--color-ink);
+  font: inherit;
+  font-size: var(--text-caption);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.wiki-diagram-lightbox-btn:hover {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+  color: var(--color-accent-hover);
+}
+
+.wiki-diagram-lightbox-close {
+  margin-left: 6px;
+}
+
+.wiki-diagram-lightbox-stage {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--color-surface);
+  border-radius: 0 0 10px 10px;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+
+.wiki-diagram-lightbox-stage[data-dragging] {
+  cursor: grabbing;
+}
+
+.wiki-diagram-lightbox-canvas {
+  transform-origin: center center;
+  will-change: transform;
+  padding: 20px;
+}
+
+.wiki-diagram-lightbox-canvas svg {
+  display: block;
+  max-width: none;
+  height: auto;
+}
+
+.wiki-diagram-lightbox-tip {
+  margin: 10px 0 0;
+  text-align: center;
+  font-size: var(--text-caption);
+  color: rgba(251, 250, 246, 0.85);
 }
 
 /* ---------- 人工注册静态白名单交互式 React 2D ---------- */

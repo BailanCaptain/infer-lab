@@ -196,7 +196,7 @@ file: continuous-batching-fig-ascend-padding
 
 ## 常见误解
 
-把初学者在调参与排障时最常踩中的四组认知偏差集中对照如下：
+下图先用 `token_budget = 8` 算例把「正常步 P+D 混排」与「抢占步阻断 `waiting` 准入」拆开，再逐条核清四组常见误解：
 
 ```wiki-diagram
 file: continuous-batching-four-myths

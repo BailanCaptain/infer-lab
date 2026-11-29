@@ -198,5 +198,5 @@
   "maxCalcPerK": 1.2,
   "maxHedgeRatio": 0.03,
   "hedgeWords": ["待核", "尚未核实", "未验证", "可能", "不确定"],
-  "maxDiagramWidth": 900
+  "maxDiagramWidth": 1160
 }

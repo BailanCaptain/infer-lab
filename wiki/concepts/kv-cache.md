@@ -322,7 +322,7 @@ file: kv-cache-fig-myths
 - **“文本已有 $N$ 个词，缓存里就一定有 $N$ 个位置的状态；模型有几层，每个词就存几层。”** 刚采样出的最新输出词要到下一步进前向才写缓存，分块预填充未算完时差额还会更大；混合模型里也只有按位置追加的注意力层随长度增长，KDA 等线性层与长度无关。
 - **“TP 卡数翻倍，每卡缓存一定减半；有了缓存就不用再读旧内容。”** 标准注意力仅当 $T \le n_{\text{kv}}$ 时按头均分，超出则跨卡复制（`GLM` 的 MLA 潜向量更在 `TP8` 内整份复制）；且缓存省的是重算，标准注意力每步仍需通读历史。
 - **“开了缓存，生成结果会和从头重算不一样。”** 数学上严格等价；工程上 prefill 与 decode 可能走分块与逐词两套算子，浮点累加顺序差异偶尔在临界处改变采样结果（原因在计算顺序而非缓存丢信息，判别与固定方法见[批不变性](batch-invariance.md#为什么末位会跟着批变同一个和分几份来加)）。
-- **“关闭 prefix caching 就没有 KV cache；文本以前出现过就必免全部计算；请求结束会清零显存池。”** 同请求跨步缓存常驻开启，`--enable-prefix-caching` 只管跨请求共享（见 [prefix caching](prefix-caching.md)）。即便前缀全命中，上限也锁在 `num_tokens - 1`，至少重算末词（按块对齐时可能重算整块）以取 `logits`；请求结束只释放块引用，HBM 数值原地留待复用或覆写（见 [block table](block-table.md) 与 [CPU 卸载](kv-cache-cpu-offload.md)）。
+- **“关闭 prefix caching 就没有 KV cache；文本以前出现过就必免全部计算；请求结束会清零显存池。”** 同请求跨步缓存常驻开启，`--enable-prefix-caching` 只管跨请求共享（见 [prefix caching](prefix-caching.md)）。即便前缀全命中，上限也锁在 `max_cache_hit_length = num_tokens - 1`，至少重算末词（按块对齐时可能重算整块）以取 `logits`；请求结束只释放块引用，HBM 数值原地留待复用或覆写（见 [block table](block-table.md) 与 [CPU 卸载](kv-cache-cpu-offload.md)）。
 
 ## 对照源码
 

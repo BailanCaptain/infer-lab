@@ -540,15 +540,15 @@ $$M_{\text{indexer,FP32}} = 12 \times (160 \times 4096 + 128 \times 4096) \times
 
 ## 常见误解
 
-核对 TP 的切分方向、通信载荷与显存峰值时，先对照下面的排障速查板厘清五组高频误区：
+先用双卡行切部分和的数值反例看清「为何必须先 All-Reduce 再过激活」，再逐条核清十项高频误区：
 
 ```wiki-diagram
 file: tp-fig-myths
 ```
 
 - **“TP 是把不同的层分给不同的卡。”** 那是 [pipeline parallel](pipeline-parallel.md)（流水线并行）的分法。TP 组共同参与各层的计算，可切分的矩阵各存一片、按算子需要合并结果；GLM 的 45 层在每张卡上都有，但每层既可能有分片，也可能有复制分量，不能说整层所有权重都只存八分之一。
-- **“TP8 会把所有权重和 cache 都除以 8。”** 稠密 MLP 和大部分头投影会切；KDA 低秩门、MLA 低秩输入与索引器仍复制。KDA 有效状态按头切，MLA KV 在未开启 `DCP` 时每卡保存完整的 512 维潜向量；[GQA](gqa.md) 模型一旦 `TP` 超过总 KV 头数，单卡 KV 头也触底在 1 个并跨卡复制。
-- **“静态权重除以 TP 就是最终显存峰值。”** 加载分片权重只是底座：昇腾在 `process_weights_after_loading` 阶段会把线性层和专家权重转为 `FRACTAL_NZ` 排布，首次前向还会创建常驻缓冲（如 GLM 索引器的 54 MiB FP32 副本），都需留出余量。
+- **“TP8 会把所有权重和 cache 都除以 8。”** 稠密 MLP 和大部分头投影会切；KDA 低秩门、MLA 低秩输入与索引器仍复制。KDA 有效状态按头切，MLA 潜向量（`kv_lora_rank = 512`）在未开启 `DCP`（`decode_context_parallel_size == 1`）时每卡保存完整一份、不按 TP 切分；[GQA](gqa.md) 模型一旦 `TP` 超过总 KV 头数，单卡 KV 头也触底在 1 个并跨卡复制。
+- **“静态权重除以 TP 就是最终显存峰值。”** 加载分片权重只是底座：昇腾在 `process_weights_after_loading` 阶段会经 `maybe_trans_nz` 将线性层和专家权重转为 `ACL_FORMAT_FRACTAL_NZ`（`FRACTAL_NZ`）排布，首次前向还会创建常驻缓冲（如 GLM 索引器的 54 MiB FP32 副本），都需留出余量。
 - **“row parallel 的输出宽度完整，就能进入下一层。”** 完整的是形状；数值只累加了本卡的输入贡献，需要求和，所以不能用本卡结果乘 8 代替求和。
 - **“column parallel 后必须 All-Gather。”** MLP 门控和 attention 头计算能消费本地分片，直到 row 投影后才归约；`lm_head` 的分片需要拼成完整词表来采样。
 - **“W8A8 下 TP 通信每数只占 1 B。”** 这里的 hidden 归约与 logits 汇总按 BF16 算，每数 2 B。专家 dispatch 的量化数据有另一套账；存储精度与通信精度分别确认。

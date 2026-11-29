@@ -1,4 +1,5 @@
-import { useId, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import { DiagramPlayer } from "./DiagramPlayer";
 import { allowedAttribute, captionOf, sanitizeDiagram } from "./diagram-sanitize";
 import { resolveInteractiveDiagram } from "./interactive-diagrams";
@@ -130,6 +131,179 @@ function useScrollHint(safe: string | null) {
   };
 }
 
+function clampScale(next: number): number {
+  return Math.min(3, Math.max(0.5, Math.round(next * 100) / 100));
+}
+
+function svgIntrinsicWidth(svg: string | undefined): number | null {
+  if (!svg) return null;
+  const openTag = svg.match(/<svg\b[^>]*>/i)?.[0];
+  if (!openTag) return null;
+  const vb = openTag.match(/\bviewBox=["']([^"']+)["']/i)?.[1];
+  if (vb) {
+    const parts = vb
+      .trim()
+      .split(/[\s,]+/)
+      .map(Number);
+    if (parts.length === 4 && Number.isFinite(parts[2]) && parts[2]! > 0) return parts[2]!;
+  }
+  const w = openTag.match(/\bwidth=["']([0-9.]+)(?:px)?["']/i)?.[1];
+  if (w) {
+    const num = Number(w);
+    if (Number.isFinite(num) && num > 0) return num;
+  }
+  return null;
+}
+
+function DiagramLightbox({
+  id,
+  caption,
+  svg,
+  scopeId,
+  onClose,
+}: {
+  id: string;
+  caption: string;
+  svg: string;
+  scopeId: string;
+  onClose: () => void;
+}) {
+  const [scale, setScale] = useState(1);
+  const [offset, setOffset] = useState({ x: 0, y: 0 });
+  const [dragging, setDragging] = useState(false);
+  const dragStartRef = useRef<{ x: number; y: number; ox: number; oy: number } | null>(null);
+  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const safeLightbox = useMemo(() => sanitizeDiagram(svg, `${id}::${scopeId}-lb`), [svg, id, scopeId]);
+  const html = useMemo(() => ({ __html: safeLightbox ?? "" }), [safeLightbox]);
+
+  useEffect(() => {
+    closeBtnRef.current?.focus();
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onClose();
+      } else if (e.key === "+" || e.key === "=") {
+        e.preventDefault();
+        setScale((s) => clampScale(s + 0.25));
+      } else if (e.key === "-") {
+        e.preventDefault();
+        setScale((s) => clampScale(s - 0.25));
+      } else if (e.key === "0") {
+        e.preventDefault();
+        setScale(1);
+        setOffset({ x: 0, y: 0 });
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [onClose]);
+
+  if (typeof document === "undefined" || !safeLightbox) return null;
+
+  return createPortal(
+    <div
+      className="wiki-diagram-lightbox"
+      role="dialog"
+      aria-modal="true"
+      aria-label={caption || id}
+      data-testid={`diagram-lightbox-${id}`}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") onClose();
+      }}
+    >
+      <div className="wiki-diagram-lightbox-hud">
+        <p className="wiki-diagram-lightbox-title">{caption || id}</p>
+        <div className="wiki-diagram-lightbox-controls">
+          <button
+            type="button"
+            className="wiki-diagram-lightbox-btn"
+            aria-label="缩小"
+            onClick={() => setScale((s) => clampScale(s - 0.25))}
+          >
+            −
+          </button>
+          <button
+            type="button"
+            className="wiki-diagram-lightbox-btn"
+            aria-label="重置为 1:1"
+            onClick={() => {
+              setScale(1);
+              setOffset({ x: 0, y: 0 });
+            }}
+          >
+            {Math.round(scale * 100)}%
+          </button>
+          <button
+            type="button"
+            className="wiki-diagram-lightbox-btn"
+            aria-label="放大"
+            onClick={() => setScale((s) => clampScale(s + 0.25))}
+          >
+            +
+          </button>
+          <button
+            ref={closeBtnRef}
+            type="button"
+            className="wiki-diagram-lightbox-btn wiki-diagram-lightbox-close"
+            aria-label="关闭大图预览"
+            onClick={onClose}
+          >
+            ✕ 关闭
+          </button>
+        </div>
+      </div>
+      <div
+        className="wiki-diagram-lightbox-stage"
+        data-dragging={dragging || undefined}
+        onWheel={(e) => {
+          e.preventDefault();
+          const delta = e.deltaY < 0 ? 0.15 : -0.15;
+          setScale((s) => clampScale(s + delta));
+        }}
+        onPointerDown={(e) => {
+          if (e.button !== 0) return;
+          e.currentTarget.setPointerCapture(e.pointerId);
+          setDragging(true);
+          dragStartRef.current = { x: e.clientX, y: e.clientY, ox: offset.x, oy: offset.y };
+        }}
+        onPointerMove={(e) => {
+          const start = dragStartRef.current;
+          if (!start) return;
+          setOffset({ x: start.ox + (e.clientX - start.x), y: start.oy + (e.clientY - start.y) });
+        }}
+        onPointerUp={(e) => {
+          if (dragStartRef.current) {
+            e.currentTarget.releasePointerCapture(e.pointerId);
+            dragStartRef.current = null;
+            setDragging(false);
+          }
+        }}
+        onPointerCancel={() => {
+          dragStartRef.current = null;
+          setDragging(false);
+        }}
+      >
+        <div
+          className="wiki-diagram-lightbox-canvas"
+          style={{ transform: `translate3d(${offset.x}px, ${offset.y}px, 0) scale(${scale})` }}
+          // biome-ignore lint/security/noDangerouslySetInnerHtml: sanitizeDiagram 按白名单重建并隔离作用域 id
+          dangerouslySetInnerHTML={html}
+        />
+      </div>
+      <p className="wiki-diagram-lightbox-tip">滚轮或 + / − 缩放 · 按住拖拽平移 · Esc 关闭</p>
+    </div>,
+    document.body,
+  );
+}
+
 export function WikiDiagram({
   id,
   svg,
@@ -144,6 +318,8 @@ export function WikiDiagram({
   onOpenEvidence?: ((diagramId: string, trigger: HTMLElement | null) => void) | undefined;
 }) {
   const instanceId = useId();
+  const [lightboxOpen, setLightboxOpen] = useState(false);
+  const zoomTriggerRef = useRef<HTMLButtonElement | null>(null);
   const safe = useMemo(
     () => (svg ? sanitizeDiagram(svg, `${id}::${instanceId}`) : null),
     [svg, id, instanceId],
@@ -155,6 +331,7 @@ export function WikiDiagram({
   // React 19 只要 {__html} 换了个对象就重写 innerHTML：滚动提示的状态一变，整张 SVG 就被重新注入，
   // 分镜播放器裁好的画布和飞到一半的块都会被冲掉。对象跟着 safe 走，图没变就不重写。
   const html = useMemo(() => ({ __html: safe ?? "" }), [safe]);
+  const intrinsicWidth = useMemo(() => svgIntrinsicWidth(svg), [svg]);
   const caption = svg ? captionOf(svg) : "";
   const hint = useScrollHint(safe);
   if (!safe) {
@@ -166,11 +343,17 @@ export function WikiDiagram({
     );
   }
   const InteractiveComponent = interactive?.Component;
+  const fillDesktop = !InteractiveComponent && intrinsicWidth !== null && intrinsicWidth >= 760;
+  const closeLightbox = () => {
+    setLightboxOpen(false);
+    zoomTriggerRef.current?.focus();
+  };
   return (
     <figure
       className="wiki-diagram"
       data-diagram={id}
       data-status="ok"
+      data-fill={fillDesktop ? "true" : undefined}
       data-interactive={InteractiveComponent ? "true" : undefined}
       data-scrollable={hint.scrollable || undefined}
       data-at-end={hint.atEnd || undefined}
@@ -209,18 +392,34 @@ export function WikiDiagram({
         </>
       )}
       {caption ? <figcaption>{caption}</figcaption> : null}
-      {onOpenEvidence && (
+      {(!InteractiveComponent || onOpenEvidence) && (
         <div className="wiki-diagram-foot">
-          <button
-            type="button"
-            className="wiki-diagram-evidence-btn"
-            data-testid={`diagram-evidence-${id}`}
-            onClick={(event) => onOpenEvidence(id, event.currentTarget)}
-          >
-            对照源码
-          </button>
+          {!InteractiveComponent && (
+            <button
+              ref={zoomTriggerRef}
+              type="button"
+              className="wiki-diagram-zoom-btn"
+              data-testid={`diagram-zoom-${id}`}
+              onClick={() => setLightboxOpen(true)}
+            >
+              <span aria-hidden="true">⤢</span> 放大看全图
+            </button>
+          )}
+          {onOpenEvidence && (
+            <button
+              type="button"
+              className="wiki-diagram-evidence-btn"
+              data-testid={`diagram-evidence-${id}`}
+              onClick={(event) => onOpenEvidence(id, event.currentTarget)}
+            >
+              对照源码
+            </button>
+          )}
         </div>
       )}
+      {lightboxOpen && svg && !InteractiveComponent ? (
+        <DiagramLightbox id={id} caption={caption} svg={svg} scopeId={instanceId} onClose={closeLightbox} />
+      ) : null}
     </figure>
   );
 }

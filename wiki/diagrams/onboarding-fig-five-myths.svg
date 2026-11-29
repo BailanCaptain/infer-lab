@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 568" width="900" height="568" role="img" aria-label="新模型上线四关分流决策树与五组常见误解对照板" font-family="var(--font-sans)">
-  <title>新模型上线五组常见误解 vs v0.30.0 源码真相排障对照板</title>
-  <desc>上半部画出卡型识别、v0.30.0 下 A2 镜像与 -a3 镜像分流、模型教程活跃与 discontinued 分叉、以及 /health=200 加首请求非空生成双证据决策树；下半部汇总五维 ABI、check_ascend_device_type、is_950/resolve_block_scales 与 ModelRegistry 判据。</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 310" width="900" height="310" role="img" aria-label="新模型上线四关分流决策树（v0.30.0）" font-family="var(--font-sans)">
+  <title>新模型上线四关分流决策树（卡型识别 → A2/-a3 镜像分流 → 活跃教程核验 → 双证据上线）</title>
+  <desc>画出卡型识别、v0.30.0 下 Atlas A2 镜像与 -a3 专属镜像分流、模型教程 25 篇活跃指南与 27 篇 discontinued 停服桩分叉、以及 /health=200 加首请求非空生成双证据决策树。</desc>
   <defs>
     <marker id="obm-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
       <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#087f73"/>
@@ -10,14 +10,15 @@
     </marker>
   </defs>
 
-  <text x="16" y="28" font-size="16" font-weight="700" fill="#17211f">新模型上线四关分流决策树（v0.30.0）与高频踩坑排障判据</text>
+  <rect x="0" y="0" width="900" height="310" fill="#fbfaf6"/>
+  <text x="16" y="28" font-size="16" font-weight="700" fill="#17211f">新模型上线四关分流决策树（v0.30.0）：卡型 → 镜像 → 教程活跃度 → 双证据</text>
 
   <!-- Hero Panel: 4-Stage Decision Funnel -->
-  <rect x="14" y="40" width="872" height="256" rx="10" fill="#fbfaf6" stroke="#d8d8cf" stroke-width="1.3"/>
+  <rect x="14" y="40" width="872" height="256" rx="10" fill="#ffffff" stroke="#d8d8cf" stroke-width="1.3"/>
   <text x="28" y="63" font-size="13.5" font-weight="700" fill="#17211f">标准准入链路：卡型识别 → 版本镜像分流（A2 vs -a3）→ 教程活跃核验 → 双证据验收就绪</text>
 
   <!-- Gate 1: Card Type -->
-  <rect x="26" y="96" width="146" height="124" rx="8" fill="#ffffff" stroke="#c78300" stroke-width="1.4"/>
+  <rect x="26" y="96" width="146" height="124" rx="8" fill="#fbfaf6" stroke="#c78300" stroke-width="1.4"/>
   <text x="99" y="120" text-anchor="middle" font-size="13" font-weight="700" fill="#936300">① 卡型识别</text>
   <text x="99" y="145" text-anchor="middle" font-family="var(--font-mono)" font-size="12" fill="#17211f">npu-smi / SoC</text>
   <text x="99" y="169" text-anchor="middle" font-size="12" fill="#4d5652">启动强校验</text>
@@ -44,7 +45,7 @@
   <path d="M 402 189 L 428 134" fill="none" stroke="#087f73" stroke-width="1.6" marker-end="url(#obm-teal)"/>
   <path d="M 402 189 L 428 206" fill="none" stroke="#b54237" stroke-width="1.5" stroke-dasharray="4 2" marker-end="url(#obm-red)"/>
 
-  <rect x="432" y="78" width="202" height="84" rx="7" fill="#ffffff" stroke="#087f73" stroke-width="1.4"/>
+  <rect x="432" y="78" width="202" height="84" rx="7" fill="#fbfaf6" stroke="#087f73" stroke-width="1.4"/>
   <text x="533" y="102" text-anchor="middle" font-size="12.5" font-weight="700" fill="#065f56">③ 活跃模型教程（25 篇）</text>
   <text x="533" y="125" text-anchor="middle" font-size="12" fill="#17211f">如 Qwen3 / GLM-5.1 活跃段</text>
   <text x="533" y="147" text-anchor="middle" font-size="12" fill="#065f56">按食谱核对 TP / 精度参数</text>
@@ -65,29 +66,4 @@
   <text x="768" y="207" text-anchor="middle" font-size="12.5" font-weight="700" fill="#065f56">证据 B: 首请求非空生成</text>
   <text x="768" y="227" text-anchor="middle" font-size="12" fill="#4d5652">验通前向算子与解码采样</text>
   <text x="768" y="261" text-anchor="middle" font-size="12" font-weight="700" fill="#065f56">✓ 两项齐备才算真正上线</text>
-
-  <!-- Lower 2x2 Verified Criteria Matrix -->
-  <rect x="14" y="308" width="430" height="118" rx="9" fill="#ffffff" stroke="#087f73" stroke-width="1.3"/>
-  <text x="28" y="333" font-size="13.5" font-weight="700" fill="#8f3229">✗ 误区 1：只装最新 vllm + vllm-ascend 不管底层栈</text>
-  <text x="28" y="358" font-size="13.5" font-weight="700" fill="#065f56">✓ 真相：五维 ABI 必须同步锁死在同一发布基线</text>
-  <text x="24" y="384" font-size="12" fill="#4d5652"><tspan font-family="var(--font-mono)" font-size="12" font-weight="600">v0.30.0</tspan> 绑 <tspan font-family="var(--font-mono)" font-size="12">ced6857a + CANN 9.2.1 + torch_npu 2.10.0.post7</tspan></text>
-  <text x="28" y="408" font-size="12" fill="#66716d">跨版本混装常见导入缺符号、算子丢失或宿主机驱动失配</text>
-
-  <rect x="456" y="308" width="430" height="118" rx="9" fill="#ffffff" stroke="#b54237" stroke-width="1.3"/>
-  <text x="470" y="333" font-size="13.5" font-weight="700" fill="#8f3229">✗ 误区 2：pip install vllm-ascend 通跑所有昇腾卡</text>
-  <text x="470" y="358" font-size="13.5" font-weight="700" fill="#065f56">✓ 真相：标准预编译 pip wheel 仅锁死 Atlas A2</text>
-  <text x="470" y="384" font-size="12.5" fill="#4d5652">非 A2 调 <tspan font-family="var(--font-mono)" font-size="12" font-weight="600">check_ascend_device_type()</tspan> 直接抛 <tspan font-family="var(--font-mono)" font-size="12" font-weight="700" fill="#b54237">RuntimeError</tspan></text>
-  <text x="470" y="408" font-size="12" fill="#66716d">A3 / 310P / 950DT 须换对应后缀镜像或按 SOC_VERSION 构建</text>
-
-  <rect x="14" y="438" width="430" height="118" rx="9" fill="#ffffff" stroke="#c78300" stroke-width="1.3"/>
-  <text x="28" y="463" font-size="13.5" font-weight="700" fill="#8f3229">✗ 误区 3：原生 FP8 在 A2 / A3 上也按 1B/参数省显存</text>
-  <text x="28" y="488" font-size="13.5" font-weight="700" fill="#936300">✓ 真相：仅 950DT (<tspan font-family="var(--font-mono)" font-size="12.5">is_950</tspan>) 调 <tspan font-family="var(--font-mono)" font-size="12.5">_mx_quantize</tspan> 保 1B/参数</text>
-  <text x="28" y="514" font-size="12.5" fill="#4d5652">A2 / A3 经 <tspan font-family="var(--font-mono)" font-size="12" font-weight="600">resolve_block_scales()</tspan> 反量化回 BF16 显存翻倍</text>
-  <text x="28" y="538" font-size="12" fill="#66716d">310P 走 COMPATIBILITY 后端不注册 FP8 且禁跑 BF16</text>
-
-  <rect x="456" y="438" width="430" height="118" rx="9" fill="#ffffff" stroke="#9a4b86" stroke-width="1.3"/>
-  <text x="470" y="463" font-size="13.5" font-weight="700" fill="#8f3229">✗ 误区 4：报架构不支持一定是驱动坏了，盲目重装</text>
-  <text x="470" y="488" font-size="13.5" font-weight="700" fill="#7a3a6a">✓ 真相：先查 ModelRegistry 解析与量化精度门槛</text>
-  <text x="470" y="514" font-size="12.5" fill="#4d5652">核对 <tspan font-family="var(--font-mono)" font-size="12">resolve_model_cls</tspan> 与回退 <tspan font-family="var(--font-mono)" font-size="12">_try_resolve_transformers</tspan></text>
-  <text x="470" y="538" font-size="12" fill="#66716d">排查 <tspan font-family="var(--font-mono)" font-size="12">--model-impl / --trust-remote-code</tspan> 及插件注册表</text>
 </svg>

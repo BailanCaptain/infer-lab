@@ -304,7 +304,7 @@ file: dp-fig-width-and-escort
 
 拿到最大宽度后，是否把本组输入补齐到最大值，由版本与运行分支决定：
 
-- **`v0.30.0` `MRV1`（`model_runner_v1.py`）补齐条件**：只要命中以下任一条件，各组统一补齐到最大宽度——同步后仍回放计算图、处于草拟模型（MTP）、MoE 通信命中 `ALLGATHER` / `MC2`、CANN MegaMoE 命中 `FUSED_MC2`，或任一跨 DP 细粒度 TP 大于 `1`（`oproj` / `lmhead` / `embedding` / `mlp`）。未命中时保留各自真实宽度向量。
+- **`v0.30.0` `MRV1`（`model_runner_v1.py`）补齐条件**：只要命中以下任一条件，各组统一补齐到最大宽度——同步后仍回放计算图、处于草拟模型（MTP）、MoE 通信经 `select_moe_comm_method` 命中 `ALLGATHER` / `MC2`、CANN MegaMoE 命中 `FUSED_MC2`，或任一跨 DP 细粒度 TP 大于 `1`（`oproj` / `lmhead` / `embedding` / `mlp`）。未命中时保留各自真实宽度向量。
 - **历史快照与 `main` 边界**：历史 GLM `db701c1f` 快照里，本地初选允许补齐或开启序列并行/细粒度投影 TP 时，即使对侧退回 eager 仍保留补齐宽度；`main` 的 `MRV2` 改由上游 `GPUModelRunnerV2` 统一协调，并补充 `requires_lmhead_dp_sync` 判定。注意 eager 不等于一定不补齐，草拟模型保留最大宽度也不推出它永不进图。
 
 何时能省掉这次每步 `All-Reduce`？`should_skip_allreduce_across_dp_group` 按固定顺序把关：
@@ -396,7 +396,7 @@ file: dp-fig-myths
 ```
 
 - **「每个 DP 组都是一份完整的模型副本。」** 稠密模型如此，MoE 模型不是：在 GLM 双机（及一般跨组 EP 部署）里，路由专家分在全部组的卡上，各组合起来才构成一份完整模型，单组算 MoE 层离不开其余组。
-- **「只有开了 `--enable-expert-parallel` 才会触发空闲组陪跑。」** 错。陪跑由 MoE 模型在 `DP > 1` 时自动走 `DPEngineCoreProc` 触发；不开 EP 时上游 `FusedMoE` 把每个专家矩阵按 $\text{DP} \times \text{TP}$ 切成片摊到全部卡上，跨组集合通信照样每层发生。
+- **「只有开了 `--enable-expert-parallel` 才会触发空闲组陪跑。」** 错。陪跑由 MoE 模型在 `DP > 1` 时自动走 `DPEngineCoreProc` 触发；不开 EP（`use_ep=False`）时上游 `FusedMoE` 把每个专家矩阵按 $\text{DP} \times \text{TP}$ 切成片摊到全部卡上，跨组集合通信照样每层发生。
 - **「跨节点 RoCE 部署 MoE 可以同时打开 `PP > 1` 和 `DP > 1`。」** 错。`MoeDistributeDispatch` 不支持跨机 RoCE 下的 `PP + DP` 组合，且无 Python 启动期拦截，误配会在运行期挂死或报错。
 - **「DP 把单条请求拆成几份并行算。」** DP 切分的是请求归属与调度队列；请求归原执行组，attention 等由组内 TP 合作，路由专家才经 EP 跨组协作。
 - **「空闲组恒跑 1 个假词、固定 32 步才停，或者空闲组完全不花算力。」** 仅本地本步未跑请求且全局仍在波次中才跑 `dummy batch`；本地起点为 `1 + 投机词数`（GLM 为 `4`），满足补齐条件时会被对侧长 prefill 拉到几千行（假词自身输出丢弃，替对侧算的专家结果是真的）；`v0.30.0` 默认第 `1` 步及每 `16` 步核对停机。

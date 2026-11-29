@@ -1,7 +1,7 @@
 mode: native-svg
 id: lm-head-fig-gather-and-myths
-caption: lm_head 运行时经 logits_indices 精选打分行（避免全序列词表投影）、TP8 列切 All-Gather 拼回流程，以及 tie_word_embeddings 共享边界与三组高频误解对照。
-size: [900, 516]
+caption: lm_head 运行时经 logits_indices 精选打分行（避免全序列词表投影）、TP8 列切打分与 All-Gather 拼回流程，以及 v0.30.0 的 skip_gather、PCP>1 两级收集与 lmhead_all_to_all 通信分支。
+size: [900, 288]
 pins:
   - source: 'vllm@ced6857a:vllm/model_executor/layers/logits_processor.py#L180-L195'
     symbols: ['_get_logits', '_apply_head', 'skip_gather', '_gather_logits']

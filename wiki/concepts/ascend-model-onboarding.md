@@ -312,7 +312,7 @@ curl --fail http://localhost:8000/v1/completions \
 
 ## 常见误解
 
-上线排查时最容易被直觉带偏的五个误区，可以按下方「错误直觉 vs 源码真相」对照板逐条排除：
+先按四关分流决策树跑通「卡型 → 镜像 → 活跃教程 → 双证据」，再逐条排除五个高频上线误区：
 
 ```wiki-diagram
 file: onboarding-fig-five-myths

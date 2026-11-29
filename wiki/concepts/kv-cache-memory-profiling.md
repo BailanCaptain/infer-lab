@@ -329,7 +329,7 @@ file: kv-cache-memory-profiling-flow
 
 ## 常见误解
 
-先把最容易踩坑的五组错误直觉与 `v0.30.0` 源码机制并排对照，再逐条核实原因：
+先用五步时间线与 `64 GiB` 预算比例尺把快照起点、HCCL 扣账与录图预算外边界对齐，再逐条核实八项常见误解：
 
 ```wiki-diagram
 file: mem-prof-fig-myths

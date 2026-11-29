@@ -1,91 +1,200 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 390" width="900" height="390" role="img" aria-label="昇腾冷启动探针护栏与四步优雅摘流时间线：对比默认 shutdown-timeout=0 直接 abort 与显式 drain 排空" font-family="var(--font-sans)">
-  <title>冷启动 /health 探针护栏与四步优雅摘流（--shutdown-timeout 0 abort vs &gt; 0 drain）</title>
-  <desc>Horizontal pod lifecycle timeline from 2-10m cold start (startupProbe protecting build_async_engine_client) through serving (/health 200) to preStop and SIGTERM fork (abort vs drain) bounded by terminationGracePeriodSeconds</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 680" width="1160" height="680" role="img" aria-label="昇腾在线 Pod 探针护栏与四步优雅摘流协议时序：左侧列出 startupProbe、shutdown-timeout、gracePeriod 与 POST /pause 四项护栏，右侧按四阶段展开 Kubelet/LB、API Server、EngineCore 与 NPUWorker 交互时序" font-family="var(--font-sans)">
+  <title>昇腾 Pod 探针护栏与优雅摘流协议时序（startupProbe → preStop → SIGTERM）</title>
+  <desc>Dual-panel T2 protocol sequence diagram: left rule ladder for startupProbe budget, shutdown_timeout abort vs drain, terminationGracePeriodSeconds inequality, and POST /pause; right 4-actor vertical lifeline sequence across cold start, serving, preStop drain window, and SIGTERM handle_shutdown fork.</desc>
   <defs>
-    <marker id="cpd-arr-t" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+    <marker id="cpd-arr-t" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
       <path d="M 0 1 L 9 5 L 0 9 z" fill="#087f73"/>
     </marker>
-    <marker id="cpd-arr-r" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
-      <path d="M 0 1 L 9 5 L 0 9 z" fill="#b54237"/>
-    </marker>
-    <marker id="cpd-arr-a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+    <marker id="cpd-arr-a" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
       <path d="M 0 1 L 9 5 L 0 9 z" fill="#c78300"/>
     </marker>
+    <marker id="cpd-arr-i" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#4c65b6"/>
+    </marker>
+    <marker id="cpd-arr-r" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#b54237"/>
+    </marker>
+    <marker id="cpd-arr-p" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#9a4b86"/>
+    </marker>
+    <marker id="cpd-arr-k" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#4d5652"/>
+    </marker>
+    <pattern id="cpd-hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <line x1="0" y1="0" x2="0" y2="8" stroke="#c78300" stroke-opacity="0.24" stroke-width="2"/>
+    </pattern>
   </defs>
 
-  <text x="14" y="26" font-size="16" font-weight="700" fill="#17211f">昇腾 Pod 全生命周期时间线：长冷启动探针防误杀 → 滚动发版四步优雅摘流</text>
+  <rect x="0" y="0" width="1160" height="680" fill="#fbfaf6"/>
 
-  <!-- Phase 1: Cold Start (2-10 min) -->
-  <rect x="14" y="48" width="234" height="96" rx="7" fill="#fff4cf" stroke="#c78300" stroke-width="1.5"/>
-  <text x="131" y="72" text-anchor="middle" font-size="14.5" font-weight="700" fill="#936300">① 冷启动与录图（2–10 min）</text>
-  <text x="131" y="96" text-anchor="middle" font-size="13.5" fill="#17211f">加载权重 → 转 NZ → profile</text>
-  <text x="131" y="116" text-anchor="middle" font-size="13.5" fill="#17211f">→ 捕获 ACL Graph 静态图</text>
-  <text x="131" y="136" text-anchor="middle" font-size="13.5" font-weight="700" fill="#8f3229">端口拒连 / DPSupervisor 503</text>
+  <!-- Header -->
+  <text x="16" y="26" font-size="17" font-weight="700" fill="#17211f">昇腾在线 Pod 探针护栏与优雅摘流协议时序（startupProbe → preStop → SIGTERM）</text>
+  <text x="16" y="46" font-size="12.5" fill="#66716d">左侧为 K8s 探针预算、宽限红线与原地维护规则梯；右侧为 4 角色按生命周期阶段推进的控制面时序（重点对比 shutdown_timeout=0 abort 与 &gt;0 drain）</text>
 
-  <!-- startupProbe bracket under Phase 1 -->
-  <path d="M 18 152 L 18 168 L 244 168 L 244 152" fill="none" stroke="#c78300" stroke-width="1.8"/>
-  <rect x="30" y="156" width="202" height="24" rx="4" fill="#fff4cf" stroke="#c78300" stroke-width="1.1"/>
-  <text x="131" y="173" text-anchor="middle" font-size="13.5" font-weight="700" fill="#936300">startupProbe 抑制其他探针</text>
+  <!-- ==================== LEFT PANEL: RULE LADDER ==================== -->
+  <rect x="14" y="60" width="368" height="608" rx="9" fill="#fbfaf6" stroke="#d8d8cf" stroke-width="1.3"/>
+  <rect x="14" y="60" width="368" height="30" rx="9" fill="#ece9df"/>
+  <rect x="14" y="78" width="368" height="12" fill="#ece9df"/>
+  <line x1="14" y1="90" x2="382" y2="90" stroke="#d8d8cf" stroke-width="1"/>
+  <text x="28" y="80" font-size="13.5" font-weight="700" fill="#17211f">(a) K8s 探针预算与编排护栏（Rule Ladder）</text>
 
-  <path d="M 248 96 L 274 96" fill="none" stroke="#087f73" stroke-width="2" marker-end="url(#cpd-arr-t)"/>
+  <!-- Rule 1: startupProbe -->
+  <rect x="26" y="102" width="344" height="114" rx="7" fill="#fff4cf" stroke="#c78300" stroke-width="1.4"/>
+  <text x="38" y="124" font-size="13.5" font-weight="700" fill="#936300">1. 冷启动窗口：独立配 startupProbe</text>
+  <text x="38" y="147" font-size="12.5" fill="#17211f">权重加载 + 转 NZ + KV profile + ACL Graph 约 2–10 min</text>
+  <text x="38" y="169" font-size="12.5" font-family="var(--font-mono)" fill="#936300">period 10s × failure 60 = 10 min 预算</text>
+  <text x="38" y="191" font-size="12.5" fill="#4d5652">通过前抑制 readiness / liveness，勿靠 initialDelay 死等</text>
 
-  <!-- Phase 2: Ready & Serving -->
-  <rect x="278" y="48" width="174" height="96" rx="7" fill="#ddf4ef" stroke="#087f73" stroke-width="1.5"/>
-  <text x="365" y="72" text-anchor="middle" font-size="14.5" font-weight="700" fill="#065f56">② 在线服务期</text>
-  <text x="365" y="96" text-anchor="middle" font-size="13.5" font-family="var(--font-mono)" fill="#065f56">serve_http() 开启</text>
-  <text x="365" y="116" text-anchor="middle" font-size="13.5" fill="#17211f">/health 返回 200</text>
-  <text x="365" y="136" text-anchor="middle" font-size="13.5" fill="#4d5652">崩核抛死返 503 摘流</text>
+  <!-- Rule 2: shutdown-timeout -->
+  <rect x="26" y="226" width="344" height="124" rx="7" fill="#e8edff" stroke="#4c65b6" stroke-width="1.4"/>
+  <text x="38" y="248" font-size="13.5" font-weight="700" fill="#3a4f93">2. 退出模式：--shutdown-timeout</text>
+  <text x="38" y="271" font-size="12.5" font-weight="700" fill="#8f3229">默认 0 → mode=&quot;abort&quot;（立刻掐断所有在途请求）</text>
+  <text x="38" y="294" font-size="12.5" font-weight="700" fill="#065f56">显式 &gt; 0（如 120s）→ mode=&quot;drain&quot; 优雅排空</text>
+  <text x="38" y="317" font-size="12.5" fill="#4d5652">按目标负载分布与客户端重试策略校准排空窗口 T</text>
+  <text x="38" y="338" font-size="12" fill="#66716d">注：仅大于 P99 仍不保极端超长尾 100% 自然吐完</text>
 
-  <rect x="288" y="156" width="154" height="24" rx="4" fill="#ddf4ef" stroke="#087f73" stroke-width="1.1"/>
-  <text x="365" y="173" text-anchor="middle" font-size="13.5" font-weight="700" fill="#065f56">readiness + liveness</text>
+  <!-- Rule 3: terminationGracePeriodSeconds -->
+  <rect x="26" y="360" width="344" height="126" rx="7" fill="#fff0e9" stroke="#b54237" stroke-width="1.4"/>
+  <text x="38" y="382" font-size="13.5" font-weight="700" fill="#8f3229">3. 强杀红线：对齐 K8s 宽限期</text>
+  <rect x="38" y="392" width="320" height="42" rx="5" fill="#fbfaf6" stroke="#b54237" stroke-width="1.2"/>
+  <text x="198" y="409" text-anchor="middle" font-size="12" font-weight="700" font-family="var(--font-mono)" fill="#8f3229">terminationGracePeriodSeconds</text>
+  <text x="198" y="427" text-anchor="middle" font-size="12" font-weight="700" font-family="var(--font-mono)" fill="#8f3229">&gt; preStop + T + 收尾余量</text>
+  <text x="38" y="454" font-size="12.5" fill="#17211f">宽限期不足时，kubelet 在 drain 完成前即直接</text>
+  <text x="38" y="474" font-size="12.5" font-weight="700" fill="#8f3229">发送 SIGKILL 强杀，优雅摘流前功尽弃</text>
 
-  <path d="M 452 96 L 478 96" fill="none" stroke="#c78300" stroke-width="2" marker-end="url(#cpd-arr-a)"/>
+  <!-- Rule 4: POST /pause -->
+  <rect x="26" y="496" width="344" height="114" rx="7" fill="#f7e7f2" stroke="#9a4b86" stroke-width="1.4"/>
+  <text x="38" y="518" font-size="13.5" font-weight="700" fill="#7a3a6a">4. 原地停流维护（不下线进程）</text>
+  <text x="38" y="542" font-size="12.5" font-weight="700" font-family="var(--font-mono)" fill="#7a3a6a">POST /pause?mode=wait</text>
+  <text x="38" y="566" font-size="12.5" fill="#17211f">已挂控制面路由时，等在途排空再原地换权重（如 RL）</text>
+  <text x="38" y="589" font-size="12.5" fill="#4d5652">区分 mode=abort（中止）与 mode=keep（冻结）</text>
 
-  <!-- Phase 3A: preStop -->
-  <rect x="482" y="48" width="126" height="96" rx="7" fill="#e8edff" stroke="#4c65b6" stroke-width="1.5"/>
-  <text x="545" y="72" text-anchor="middle" font-size="14" font-weight="700" fill="#3a4f93">③ preStop</text>
-  <text x="545" y="96" text-anchor="middle" font-size="13.5" fill="#17211f">先从 LB 摘除</text>
-  <text x="545" y="116" text-anchor="middle" font-size="13.5" fill="#17211f">sleep 10–15 s</text>
-  <text x="545" y="136" text-anchor="middle" font-size="13.5" fill="#3a4f93">停导新流量</text>
+  <!-- Left Legend -->
+  <line x1="26" y1="624" x2="370" y2="624" stroke="#d8d8cf" stroke-width="1"/>
+  <line x1="28" y1="646" x2="54" y2="646" stroke="#087f73" stroke-width="1.8" marker-end="url(#cpd-arr-t)"/>
+  <text x="60" y="650" font-size="12" fill="#4d5652">同步调用/阻塞</text>
+  <line x1="150" y1="646" x2="176" y2="646" stroke="#4c65b6" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#cpd-arr-i)"/>
+  <text x="182" y="650" font-size="12" fill="#4d5652">信号/探测/返回</text>
+  <line x1="280" y1="646" x2="306" y2="646" stroke="#b54237" stroke-width="1.8" marker-end="url(#cpd-arr-r)"/>
+  <text x="312" y="650" font-size="12" fill="#8f3229">中止/强杀</text>
 
-  <!-- SIGTERM Fork into Wrong (abort) vs Right (drain) -->
-  <path d="M 608 76 C 632 76, 634 72, 656 72" fill="none" stroke="#b54237" stroke-width="2" marker-end="url(#cpd-arr-r)"/>
-  <path d="M 608 118 C 632 118, 634 148, 656 148" fill="none" stroke="#087f73" stroke-width="2" marker-end="url(#cpd-arr-t)"/>
-  <text x="632" y="102" text-anchor="middle" font-size="13.5" font-weight="700" fill="#17211f">SIGTERM</text>
+  <!-- ==================== RIGHT PANEL: 4-ACTOR LIFELINE SEQUENCE ==================== -->
+  <rect x="396" y="60" width="750" height="608" rx="9" fill="#fbfaf6" stroke="#d8d8cf" stroke-width="1.3"/>
+  <rect x="396" y="60" width="750" height="30" rx="9" fill="#ece9df"/>
+  <rect x="396" y="78" width="750" height="12" fill="#ece9df"/>
+  <line x1="396" y1="90" x2="1146" y2="90" stroke="#d8d8cf" stroke-width="1"/>
+  <text x="410" y="80" font-size="13.5" font-weight="700" fill="#17211f">(b) 四角色生命周期与优雅摘流协议时序（Control &amp; Serving Plane）</text>
 
-  <!-- Wrong branch: default shutdown-timeout=0 -> abort -->
-  <rect x="662" y="46" width="224" height="58" rx="6" fill="#fff0e9" stroke="#b54237" stroke-width="1.5"/>
-  <text x="670" y="70" font-size="13.5" font-weight="700" fill="#8f3229">✗ 默认 --shutdown-timeout 0</text>
-  <text x="670" y="92" font-size="12.5" fill="#8f3229">走 abort：立即掐断所有在途请求！</text>
+  <!-- Actor Headers (y=102..148) -->
+  <rect x="406" y="102" width="128" height="46" rx="7" fill="#e8edff" stroke="#4c65b6" stroke-width="1.5"/>
+  <text x="470" y="122" text-anchor="middle" font-size="13.5" font-weight="700" fill="#3a4f93">Kubelet / LB</text>
+  <text x="470" y="140" text-anchor="middle" font-size="12" fill="#4d5652">探针 · EndpointSlice</text>
 
-  <!-- Right branch: shutdown-timeout=120 -> drain -->
-  <rect x="662" y="116" width="224" height="72" rx="6" fill="#ddf4ef" stroke="#087f73" stroke-width="1.6"/>
-  <text x="670" y="140" font-size="13.5" font-weight="700" fill="#065f56">✓ 显式 --shutdown-timeout T</text>
-  <text x="670" y="162" font-size="12.5" fill="#17211f">走 drain（如 T = 120 s &gt; P99）</text>
-  <text x="670" y="182" font-size="12.5" fill="#065f56">等在途流式请求自然吐完再退</text>
+  <rect x="580" y="102" width="136" height="46" rx="7" fill="#ddf4ef" stroke="#087f73" stroke-width="1.5"/>
+  <text x="648" y="122" text-anchor="middle" font-size="13.5" font-weight="700" fill="#065f56">API Server</text>
+  <text x="648" y="140" text-anchor="middle" font-size="12" font-family="var(--font-mono)" fill="#4d5652">entry · launcher</text>
 
-  <!-- Grace Period Total Bracket under Phase 3 -->
-  <path d="M 484 202 L 484 222 L 882 222 L 882 202" fill="none" stroke="#4c65b6" stroke-width="2"/>
-  <rect x="492" y="210" width="382" height="28" rx="5" fill="#e8edff" stroke="#4c65b6" stroke-width="1.3"/>
-  <text x="683" y="229" text-anchor="middle" font-size="13" font-weight="700" fill="#3a4f93">terminationGracePeriodSeconds &gt; preStop + T + 收尾</text>
+  <rect x="800" y="102" width="132" height="46" rx="7" fill="#fff4cf" stroke="#c78300" stroke-width="1.5"/>
+  <text x="866" y="122" text-anchor="middle" font-size="13.5" font-weight="700" fill="#936300">EngineCore</text>
+  <text x="866" y="140" text-anchor="middle" font-size="12" fill="#4d5652">AsyncLLM · 调度</text>
 
-  <line x1="14" y1="256" x2="886" y2="256" stroke="#b8bcb5" stroke-width="1.4" stroke-dasharray="6 5"/>
+  <rect x="998" y="102" width="136" height="46" rx="7" fill="#f7e7f2" stroke="#9a4b86" stroke-width="1.5"/>
+  <text x="1066" y="122" text-anchor="middle" font-size="13.5" font-weight="700" fill="#7a3a6a">NPUWorker ×R</text>
+  <text x="1066" y="140" text-anchor="middle" font-size="12" fill="#4d5652">权重 · NZ · 静态图</text>
 
-  <!-- Bottom: 3 K8s / Hot-Maintenance Operational Guardrails -->
-  <text x="14" y="282" font-size="15.5" font-weight="700" fill="#17211f">生产编排三条铁律与原地热维护入口</text>
+  <!-- Vertical Lifelines -->
+  <line x1="470" y1="148" x2="470" y2="658" stroke="#b8bcb5" stroke-width="1.4" stroke-dasharray="5 5"/>
+  <line x1="648" y1="148" x2="648" y2="658" stroke="#b8bcb5" stroke-width="1.4" stroke-dasharray="5 5"/>
+  <line x1="866" y1="148" x2="866" y2="658" stroke="#b8bcb5" stroke-width="1.4" stroke-dasharray="5 5"/>
+  <line x1="1066" y1="148" x2="1066" y2="658" stroke="#b8bcb5" stroke-width="1.4" stroke-dasharray="5 5"/>
 
-  <rect x="14" y="296" width="278" height="80" rx="6" fill="#fff4cf" stroke="#c78300" stroke-width="1.3"/>
-  <text x="26" y="320" font-size="14" font-weight="700" fill="#936300">1. startupProbe 独立配长窗</text>
-  <text x="26" y="344" font-size="13.5" fill="#4d5652">如 period 10s × failure 60 = 10 分钟</text>
-  <text x="26" y="366" font-size="13.5" fill="#4d5652">勿靠固定 initialDelaySeconds 死等</text>
+  <!-- PHASE 1: Cold Start -->
+  <rect x="404" y="158" width="734" height="120" rx="6" fill="#fff4cf" fill-opacity="0.45" stroke="#c78300" stroke-opacity="0.45" stroke-width="1"/>
+  <text x="414" y="177" font-size="12.5" font-weight="700" fill="#936300">① 冷启动与静态图捕获（2–10 min · 端口拒连 / DPSupervisor 503(v0.23) · startupProbe 屏蔽其余探针）</text>
 
-  <rect x="311" y="296" width="278" height="80" rx="6" fill="#e8edff" stroke="#4c65b6" stroke-width="1.3"/>
-  <text x="323" y="320" font-size="14" font-weight="700" fill="#3a4f93">2. 对齐 K8s 宽限防 SIGKILL</text>
-  <text x="323" y="344" font-size="13.5" fill="#4d5652">未给足宽限期时，kubelet 会</text>
-  <text x="323" y="366" font-size="13.5" fill="#4d5652">在 drain 完成前直接发 SIGKILL 强杀</text>
+  <!-- Phase 1 Activation Bars -->
+  <rect x="642" y="202" width="12" height="66" rx="2" fill="#fff4cf" stroke="#c78300" stroke-width="1.2"/>
+  <rect x="860" y="204" width="12" height="60" rx="2" fill="#fff4cf" stroke="#c78300" stroke-width="1.2"/>
+  <rect x="1060" y="228" width="12" height="34" rx="2" fill="url(#cpd-hatch)" stroke="#c78300" stroke-width="1.2"/>
 
-  <rect x="608" y="296" width="278" height="80" rx="6" fill="#f7e7f2" stroke="#9a4b86" stroke-width="1.3"/>
-  <text x="620" y="320" font-size="14" font-weight="700" fill="#7a3a6a">3. 原地换权重（不下线进程）</text>
-  <text x="620" y="344" font-size="13.5" font-family="var(--font-mono)" fill="#7a3a6a">POST /pause?mode=wait</text>
-  <text x="620" y="366" font-size="13.5" fill="#4d5652">等在途排空再换权（区别 abort/keep）</text>
+  <!-- Phase 1 Messages -->
+  <line x1="654" y1="208" x2="858" y2="208" stroke="#c78300" stroke-width="1.8" marker-end="url(#cpd-arr-a)"/>
+  <text x="756" y="198" text-anchor="middle" font-size="12" font-weight="700" font-family="var(--font-mono)" fill="#936300">build_async_engine_client()</text>
+  <text x="756" y="223" text-anchor="middle" font-size="12" fill="#66716d">setup_server 已 bind，未启 HTTP</text>
+
+  <line x1="872" y1="234" x2="1058" y2="234" stroke="#9a4b86" stroke-width="1.8" marker-end="url(#cpd-arr-p)"/>
+  <text x="965" y="227" text-anchor="middle" font-size="12" font-weight="700" fill="#7a3a6a">权重 → NZ → profile → 录图</text>
+
+  <line x1="476" y1="254" x2="640" y2="254" stroke="#c78300" stroke-width="1.6" stroke-dasharray="5 3" marker-end="url(#cpd-arr-a)"/>
+  <text x="558" y="247" text-anchor="middle" font-size="12" font-family="var(--font-mono)" fill="#936300">startupProbe /health</text>
+  <text x="558" y="270" text-anchor="middle" font-size="12" font-weight="700" fill="#8f3229">拒连 / 503（重试不误杀）</text>
+
+  <!-- PHASE 2: Serving -->
+  <rect x="404" y="286" width="734" height="90" rx="6" fill="#ddf4ef" fill-opacity="0.45" stroke="#087f73" stroke-opacity="0.45" stroke-width="1"/>
+  <text x="414" y="305" font-size="12.5" font-weight="700" fill="#065f56">② 在线服务期（build_and_serve() 开启 HTTP · readiness + liveness 接管）</text>
+
+  <rect x="642" y="318" width="12" height="48" rx="2" fill="#ddf4ef" stroke="#087f73" stroke-width="1.2"/>
+  <rect x="860" y="322" width="12" height="36" rx="2" fill="#ddf4ef" stroke="#087f73" stroke-width="1.2"/>
+
+  <line x1="476" y1="330" x2="640" y2="330" stroke="#087f73" stroke-width="1.8" marker-end="url(#cpd-arr-t)"/>
+  <text x="558" y="323" text-anchor="middle" font-size="12" font-weight="700" font-family="var(--font-mono)" fill="#065f56">GET /health</text>
+
+  <line x1="654" y1="330" x2="858" y2="330" stroke="#087f73" stroke-width="1.8" marker-end="url(#cpd-arr-t)"/>
+  <text x="756" y="323" text-anchor="middle" font-size="12" font-weight="700" font-family="var(--font-mono)" fill="#065f56">client.check_health()</text>
+
+  <line x1="640" y1="358" x2="476" y2="358" stroke="#087f73" stroke-width="1.6" stroke-dasharray="5 3" marker-end="url(#cpd-arr-t)"/>
+  <text x="558" y="352" text-anchor="middle" font-size="12" font-weight="700" fill="#065f56">HTTP 200 OK（放行）</text>
+
+  <!-- Fault Callout inside Phase 2 -->
+  <rect x="884" y="316" width="246" height="52" rx="6" fill="#fff0e9" stroke="#b54237" stroke-width="1.2"/>
+  <text x="894" y="336" font-size="12" font-weight="700" fill="#8f3229">异常：EngineDeadError → 503 摘流</text>
+  <text x="894" y="357" font-size="12" fill="#4d5652">watchdog_loop 每 5s 检错触发停机</text>
+
+  <!-- PHASE 3: preStop -->
+  <rect x="404" y="384" width="734" height="68" rx="6" fill="#e8edff" fill-opacity="0.5" stroke="#4c65b6" stroke-opacity="0.45" stroke-width="1"/>
+  <text x="414" y="403" font-size="12.5" font-weight="700" fill="#3a4f93">③ 滚动下线前奏：先摘流量、再发信号（lifecycle.preStop 静默传播窗）</text>
+
+  <rect x="464" y="414" width="12" height="30" rx="2" fill="#e8edff" stroke="#4c65b6" stroke-width="1.2"/>
+
+  <line x1="476" y1="432" x2="640" y2="432" stroke="#4c65b6" stroke-width="1.8" marker-end="url(#cpd-arr-i)"/>
+  <text x="558" y="425" text-anchor="middle" font-size="12" font-weight="700" fill="#3a4f93">摘除 LB · sleep 10–15s</text>
+
+  <rect x="664" y="414" width="466" height="30" rx="5" fill="#fbfaf6" stroke="#4c65b6" stroke-width="1.1"/>
+  <text x="897" y="434" text-anchor="middle" font-size="12.5" fill="#3a4f93">等待 EndpointSlice 与网关传播完成：停导新请求，已有在途流式继续吐字</text>
+
+  <!-- PHASE 4: SIGTERM Fork -->
+  <rect x="404" y="460" width="734" height="198" rx="6" fill="#ece9df" fill-opacity="0.52" stroke="#b8bcb5" stroke-width="1.1"/>
+  <text x="414" y="479" font-size="12.5" font-weight="700" fill="#17211f">④ SIGTERM 触发 handle_shutdown()：按 shutdown_timeout 走 abort 或 drain 分支</text>
+
+  <rect x="642" y="502" width="12" height="148" rx="2" fill="#ddf4ef" stroke="#087f73" stroke-width="1.2"/>
+
+  <line x1="476" y1="504" x2="640" y2="504" stroke="#4c65b6" stroke-width="1.8" stroke-dasharray="5 3" marker-end="url(#cpd-arr-i)"/>
+  <text x="554" y="497" text-anchor="middle" font-size="12" font-weight="700" font-family="var(--font-mono)" fill="#3a4f93">SIGTERM → shutdown_event</text>
+
+  <!-- Left Grace Period Kill Guard under Kubelet -->
+  <rect x="408" y="520" width="228" height="130" rx="6" fill="#fff0e9" stroke="#b54237" stroke-width="1.3"/>
+  <text x="418" y="544" font-size="13" font-weight="700" fill="#8f3229">⚠ Kubelet 宽限计时器</text>
+  <text x="418" y="568" font-size="12" fill="#17211f">从 Pod 进入 Terminating 计时：</text>
+  <text x="418" y="592" font-size="12" fill="#17211f">若在 drain 结束前耗尽</text>
+  <text x="418" y="614" font-size="12" font-weight="700" font-family="var(--font-mono)" fill="#8f3229">terminationGracePeriodSeconds</text>
+  <text x="418" y="638" font-size="12.5" font-weight="700" fill="#8f3229">→ 直接发送 SIGKILL 强杀！</text>
+
+  <!-- Branch A: Default abort -->
+  <rect x="662" y="518" width="470" height="54" rx="6" fill="#fff0e9" stroke="#b54237" stroke-width="1.4"/>
+  <text x="672" y="537" font-size="12.5" font-weight="700" fill="#8f3229">✗ 默认 --shutdown-timeout 0 → mode=&quot;abort&quot;</text>
+  <rect x="860" y="548" width="12" height="18" rx="2" fill="#fff0e9" stroke="#b54237" stroke-width="1.2"/>
+  <line x1="654" y1="558" x2="858" y2="558" stroke="#b54237" stroke-width="1.8" marker-end="url(#cpd-arr-r)"/>
+  <text x="756" y="553" text-anchor="middle" font-size="12" font-weight="700" font-family="var(--font-mono)" fill="#8f3229">shutdown(timeout=0)</text>
+  <text x="882" y="562" font-size="12.5" font-weight="700" fill="#8f3229">立即掐断全部在途请求！</text>
+
+  <!-- Branch B: Recommended drain -->
+  <rect x="662" y="580" width="470" height="72" rx="6" fill="#ddf4ef" stroke="#087f73" stroke-width="1.5"/>
+  <text x="672" y="599" font-size="12.5" font-weight="700" fill="#065f56">✓ 显式 --shutdown-timeout T (&gt; 0) → mode=&quot;drain&quot;</text>
+  <rect x="860" y="610" width="12" height="36" rx="2" fill="#ddf4ef" stroke="#087f73" stroke-width="1.2"/>
+  <line x1="654" y1="620" x2="858" y2="620" stroke="#087f73" stroke-width="1.8" marker-end="url(#cpd-arr-t)"/>
+  <text x="756" y="614" text-anchor="middle" font-size="12" font-weight="700" font-family="var(--font-mono)" fill="#065f56">shutdown(timeout=T)</text>
+  <text x="882" y="623" font-size="12" font-weight="700" fill="#065f56">停接新单，等在途自然吐完</text>
+  <line x1="858" y1="642" x2="654" y2="642" stroke="#087f73" stroke-width="1.6" stroke-dasharray="5 3" marker-end="url(#cpd-arr-t)"/>
+  <text x="756" y="636" text-anchor="middle" font-size="12" fill="#065f56">排空完成，退出引擎</text>
+  <text x="880" y="645" font-size="12" font-family="var(--font-mono)" fill="#4d5652">server.shutdown() · sock.close()</text>
 </svg>

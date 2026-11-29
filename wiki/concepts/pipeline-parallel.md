@@ -307,7 +307,7 @@ $$\text{Bytes}_{\text{GLM-PP}} = T \times 4 \times 4096 \times 2\text{ B} = T \t
 
 ## 常见误解
 
-下图汇总线上配置 PP 时最高发的四类工程误判与 `v0.30.0` 源码真相：
+先用两段双微批节拍泳道看清「为何 PP 不降单请求延迟、须靠多微批重叠填气泡」，再逐条核对高频误区：
 
 ```wiki-diagram
 file: pp-fig-myths

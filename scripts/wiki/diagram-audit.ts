@@ -1,8 +1,8 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseRepoRef } from "../../src/content/wiki/schema";
 import type { AuditDeps } from "./audit";
-import { diagramRefs, type LoadedDiagram, specPins } from "./diagrams";
+import { diagramRefs, isNativeSvgSpec, type LoadedDiagram, specPins } from "./diagrams";
 import type { PageProblem, WikiPage } from "./pages";
 import { isGitRepoRoot } from "./repo-roots";
 
@@ -167,6 +167,61 @@ export function missingDiagramProblems(
     }
   }
   return problems;
+}
+
+export interface TextCardAdvisory {
+  id: string;
+  svgFile: string;
+  rects: number;
+  edges: number;
+  texts: number;
+  edgeRectRatio: number;
+  reason: string;
+}
+
+/**
+ * 非阻塞“疑似纯文字排版卡”诊断（对应图型规范 4.3 节 Anti-Card-Soup）：
+ * 仅对 `native-svg` 在剔除 `<defs>` 后统计：忽略含 `<image>` 的 PLATE 图及每格文字稀疏的矩阵格线图，
+ * 命中 `rects >= 12`、`edges / rects < 0.35` 且 `texts >= rects * 1.5` 时给出温和告警。
+ */
+export function detectSuspectedTextCardSvg(
+  id: string,
+  svgFile: string,
+  svgMarkup: string,
+): TextCardAdvisory | null {
+  const body = svgMarkup.replace(/<defs\b[\s\S]*?<\/defs>/gi, "");
+  if (/<image\b/i.test(body)) return null;
+  const rects = (body.match(/<rect\b/gi) ?? []).length;
+  if (rects < 12) return null;
+  const texts = (body.match(/<text\b/gi) ?? []).length;
+  if (texts < rects * 1.5) return null;
+  const edges = (body.match(/<(?:path|line|polyline|polygon)\b/gi) ?? []).length;
+  const edgeRectRatio = Number((edges / rects).toFixed(2));
+  if (edgeRectRatio >= 0.35) return null;
+  return {
+    id,
+    svgFile,
+    rects,
+    edges,
+    texts,
+    edgeRectRatio,
+    reason: `rects=${rects}, texts=${texts}, edges=${edges} (edges/rects=${edgeRectRatio} < 0.35)，疑似高卡片/低连线文字卡，建议复审是否精简或改用 Markdown 表格`,
+  };
+}
+
+export function auditNativeSvgTextCardAdvisories(
+  diagrams: Map<string, LoadedDiagram>,
+  wikiRoot: string,
+): TextCardAdvisory[] {
+  const out: TextCardAdvisory[] = [];
+  for (const diagram of diagrams.values()) {
+    if (!isNativeSvgSpec(diagram.spec)) continue;
+    const svgPath = join(wikiRoot, diagram.svgFile);
+    if (!existsSync(svgPath)) continue;
+    const hit = detectSuspectedTextCardSvg(diagram.id, diagram.svgFile, readFileSync(svgPath, "utf8"));
+    if (hit) out.push(hit);
+  }
+  return out.sort((a, b) => a.edgeRectRatio - b.edgeRectRatio || b.rects - a.rects);
 }
 
 /** 批量审计页面与共用 spec 图符号，并对同一 spec 文件的重复符号报错去重 */

@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 686" width="900" height="686" role="img" aria-label="vLLM V1 跨进程通信拓扑（ZMQ / 共享内存 / HCCL）与 fork vs spawn 隔离时间轴" font-family="var(--font-sans)">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 712" width="1160" height="712" role="img" aria-label="vLLM V1 跨进程通信拓扑（ZMQ / 共享内存 / HCCL）与 fork vs spawn 地址空间隔离时间轴" font-family="var(--font-sans)">
   <title>跨进程通信拓扑（ZMQ / 共享内存 / HCCL）与 fork vs spawn 隔离时间轴</title>
-  <desc>Top shows multi-API 64B-aligned SharedAdmissionStats to ZMQ to EngineCore to Multiproc SHM broadcast and NPUWorker W0..Wk pinned 1:1 to Ascend NPU davinci 0..k linked by HCCL Ring/Mesh, plus UniProc fast path; bottom shows t0 to t3 time axis with fork Y-fork COW snapshot and divergence vs spawn fresh Python interpreter and per-process patch/config init.</desc>
+  <desc>上半绘制多 API 前端经 64B 槽位对齐的 SharedAdmissionStats 与 ZMQ IPC/TCP 接入 EngineCore，经 Multiproc SHM 广播至 1:1 绑定 Ascend NPU 的 NPUWorker 并通过 HCCL 直连（对比 UniProc 进程内直调）；下半以 t0→t3 时间轴对比 fork 的 Y 形 COW 分叉与 spawn 的空屋逐进程补丁装配。</desc>
   <defs>
     <marker id="ep-arr-t" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto"><path d="M0 1.5L8.5 5L0 8.5z" fill="#087f73"/></marker>
     <marker id="ep-arr-i" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto"><path d="M0 1.5L8.5 5L0 8.5z" fill="#4c65b6"/></marker>
@@ -10,186 +10,196 @@
     <marker id="ep-arr-r" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto"><path d="M0 1.5L8.5 5L0 8.5z" fill="#b54237"/></marker>
   </defs>
 
-  <!-- ZONE 1: True IPC + Device Topology -->
-  <text x="16" y="26" font-size="16" font-weight="700" fill="#17211f">① 跨进程通信与设备拓扑：ZMQ · SHM 广播 · NPU HCCL 直连</text>
-  <text x="884" y="26" text-anchor="end" font-size="12.5" fill="#66716d">客户端模式切前端/引擎 · Executor 切引擎/Worker</text>
+  <!-- ZONE 1: Header + Semantic Legend -->
+  <text x="16" y="27" font-size="16.5" font-weight="700" fill="#17211f">① 跨进程通信与设备拓扑：ZMQ · SHM 广播 · NPU HCCL 直连</text>
+  <text x="1144" y="27" text-anchor="end" font-size="12.5" fill="#66716d">客户端模式切前端/引擎 · Executor 切引擎/Worker</text>
 
-  <!-- Multi-API Frontend Nodes (open layout, no outer container box) -->
-  <rect x="16" y="48" width="84" height="34" rx="6" fill="#ddf4ef" stroke="#087f73" stroke-width="1.4"/>
-  <text x="58" y="70" text-anchor="middle" font-size="13.5" font-weight="700" fill="#065f56">API #0</text>
-  <text x="115" y="70" text-anchor="middle" font-size="14" font-weight="700" fill="#66716d">…</text>
-  <rect x="130" y="48" width="84" height="34" rx="6" fill="#f3fbf9" stroke="#087f73" stroke-width="1.3" stroke-dasharray="4 2"/>
-  <text x="172" y="70" text-anchor="middle" font-size="13.5" font-weight="700" fill="#4d5652">API #k</text>
+  <rect x="16" y="38" width="1128" height="28" rx="6" fill="#f7f5ee" stroke="#d8d8cf" stroke-width="1"/>
+  <line x1="28" y1="52" x2="58" y2="52" stroke="#087f73" stroke-width="2" marker-end="url(#ep-arr-t)"/>
+  <text x="66" y="56" font-size="12" fill="#065f56">ZMQ 请求/回流</text>
+  <line x1="176" y1="52" x2="206" y2="52" stroke="#4c65b6" stroke-width="2" marker-end="url(#ep-arr-i)"/>
+  <text x="214" y="56" font-size="12" fill="#3a4f93">SHM 清单广播（mp）</text>
+  <line x1="354" y1="52" x2="386" y2="52" stroke="#9a4b86" stroke-width="2" marker-start="url(#ep-arr-p-bi)" marker-end="url(#ep-arr-p-bi)"/>
+  <text x="394" y="56" font-size="12" fill="#7a3a6a">HCCL 卡间直连</text>
+  <line x1="502" y1="52" x2="532" y2="52" stroke="#66716d" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#ep-arr-g)"/>
+  <text x="540" y="56" font-size="12" fill="#4d5652">uni 进程内直调</text>
+  <line x1="654" y1="52" x2="684" y2="52" stroke="#b54237" stroke-width="2.2" marker-end="url(#ep-arr-r)"/>
+  <text x="692" y="56" font-size="12" fill="#8f3229">fork COW 写时复制分叉</text>
+  <line x1="854" y1="52" x2="884" y2="52" stroke="#9a4b86" stroke-width="2.2" marker-end="url(#ep-arr-p)"/>
+  <text x="892" y="56" font-size="12" fill="#7a3a6a">spawn 空进程逐站重装补丁</text>
 
-  <!-- Connectors from API nodes to 64B-aligned SharedAdmissionStats strip -->
-  <line x1="58" y1="82" x2="58" y2="112" stroke="#087f73" stroke-width="1.4"/>
-  <line x1="172" y1="82" x2="172" y2="112" stroke="#087f73" stroke-width="1.4" stroke-dasharray="3 2"/>
+  <!-- Left Process Domain: Multi-API Frontend -->
+  <rect x="16" y="78" width="268" height="218" rx="9" fill="#ddf4ef" fill-opacity="0.28" stroke="#087f73" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <text x="28" y="98" font-size="12.5" font-weight="700" fill="#065f56">多 API 前端进程组</text>
 
-  <!-- 64B-Aligned Shared Memory Slots Strip -->
-  <rect x="16" y="114" width="198" height="32" rx="5" fill="#ece9df" stroke="#087f73" stroke-width="1.3"/>
-  <line x1="82" y1="114" x2="82" y2="146" stroke="#087f73" stroke-width="1.1" stroke-dasharray="3 2"/>
-  <line x1="148" y1="114" x2="148" y2="146" stroke="#087f73" stroke-width="1.1" stroke-dasharray="3 2"/>
-  <text x="49" y="135" text-anchor="middle" font-size="12" font-family="var(--font-mono)" fill="#065f56">slot 0</text>
-  <text x="115" y="135" text-anchor="middle" font-size="12" font-family="var(--font-mono)" fill="#4d5652">64B</text>
-  <text x="181" y="135" text-anchor="middle" font-size="12" font-family="var(--font-mono)" fill="#065f56">slot k</text>
-  <text x="115" y="168" text-anchor="middle" font-size="13" font-weight="700" font-family="var(--font-mono)" fill="#065f56">SharedAdmissionStats</text>
-  <text x="115" y="187" text-anchor="middle" font-size="12.5" fill="#4d5652">64B 槽位对齐 · 汇总全局在途</text>
-  <text x="115" y="216" text-anchor="middle" font-size="12.5" fill="#66716d">--headless 节点不启动前端</text>
+  <rect x="28" y="108" width="102" height="36" rx="6" fill="#ddf4ef" stroke="#087f73" stroke-width="1.4"/>
+  <text x="79" y="131" text-anchor="middle" font-size="13.5" font-weight="700" fill="#065f56">API #0</text>
+  <text x="150" y="131" text-anchor="middle" font-size="14" font-weight="700" fill="#66716d">…</text>
+  <rect x="170" y="108" width="102" height="36" rx="6" fill="#ffffff" stroke="#087f73" stroke-width="1.3" stroke-dasharray="4 2"/>
+  <text x="221" y="131" text-anchor="middle" font-size="13.5" font-weight="700" fill="#4d5652">API #k</text>
+
+  <line x1="79" y1="144" x2="79" y2="174" stroke="#087f73" stroke-width="1.4"/>
+  <line x1="221" y1="144" x2="221" y2="174" stroke="#087f73" stroke-width="1.4" stroke-dasharray="3 2"/>
+
+  <rect x="28" y="176" width="244" height="34" rx="5" fill="#ece9df" stroke="#087f73" stroke-width="1.3"/>
+  <line x1="109" y1="176" x2="109" y2="210" stroke="#087f73" stroke-width="1.1" stroke-dasharray="3 2"/>
+  <line x1="191" y1="176" x2="191" y2="210" stroke="#087f73" stroke-width="1.1" stroke-dasharray="3 2"/>
+  <text x="68" y="198" text-anchor="middle" font-size="12" font-family="var(--font-mono)" fill="#065f56">slot 0</text>
+  <text x="150" y="198" text-anchor="middle" font-size="12" font-family="var(--font-mono)" fill="#4d5652">64B</text>
+  <text x="232" y="198" text-anchor="middle" font-size="12" font-family="var(--font-mono)" fill="#065f56">slot k</text>
+
+  <text x="150" y="232" text-anchor="middle" font-size="13" font-weight="700" font-family="var(--font-mono)" fill="#065f56">SharedAdmissionStats</text>
+  <text x="150" y="252" text-anchor="middle" font-size="12.5" fill="#4d5652">64B 槽位对齐 · 汇总全局在途</text>
+  <text x="150" y="279" text-anchor="middle" font-size="12.5" fill="#66716d">--headless 节点不启动前端</text>
 
   <!-- ZMQ Bidirectional IPC/TCP -->
-  <line x1="216" y1="60" x2="294" y2="60" stroke="#087f73" stroke-width="1.8" marker-end="url(#ep-arr-t)"/>
-  <line x1="298" y1="90" x2="220" y2="90" stroke="#9a4b86" stroke-width="1.8" marker-end="url(#ep-arr-p)"/>
-  <text x="257" y="51" text-anchor="middle" font-size="13" font-weight="700" fill="#17211f">ZMQ</text>
-  <text x="257" y="110" text-anchor="middle" font-size="12.5" fill="#66716d">IPC / TCP</text>
+  <line x1="286" y1="120" x2="386" y2="120" stroke="#087f73" stroke-width="2" marker-end="url(#ep-arr-t)"/>
+  <line x1="390" y1="158" x2="290" y2="158" stroke="#087f73" stroke-width="2" marker-end="url(#ep-arr-t)"/>
+  <rect x="302" y="96" width="70" height="19" rx="4" fill="#ffffff" stroke="#087f73" stroke-width="1.1"/>
+  <text x="337" y="110" text-anchor="middle" font-size="12.5" font-weight="700" fill="#17211f">ZMQ</text>
+  <rect x="298" y="166" width="78" height="19" rx="4" fill="#ffffff" stroke="#087f73" stroke-width="1.1"/>
+  <text x="337" y="180" text-anchor="middle" font-size="12" fill="#065f56">IPC / TCP</text>
 
-  <!-- EngineCore Process Hub (clean hairline sections, zero nested white cards) -->
-  <rect x="302" y="46" width="220" height="190" rx="8" fill="#fffaf0" stroke="#c78300" stroke-width="1.5"/>
-  <path d="M302 54 A8 8 0 0 1 310 46 H514 A8 8 0 0 1 522 54 V76 H302 Z" fill="#fff4cf"/>
-  <line x1="302" y1="76" x2="522" y2="76" stroke="#c78300" stroke-width="1.2"/>
-  <text x="412" y="66" text-anchor="middle" font-size="14.5" font-weight="700" fill="#936300">EngineCore 进程</text>
+  <!-- Center Process Domain: EngineCore -->
+  <rect x="394" y="78" width="276" height="202" rx="9" fill="#fffaf0" stroke="#c78300" stroke-width="1.6"/>
+  <path d="M394 87 A9 9 0 0 1 403 78 H661 A9 9 0 0 1 670 87 V110 H394 Z" fill="#fff4cf"/>
+  <line x1="394" y1="110" x2="670" y2="110" stroke="#c78300" stroke-width="1.2"/>
+  <text x="532" y="99" text-anchor="middle" font-size="14.5" font-weight="700" fill="#936300">EngineCore 进程</text>
 
-  <text x="412" y="97" text-anchor="middle" font-size="13" font-weight="700" fill="#17211f">双后台收发线程 + 主忙循环</text>
-  <text x="412" y="115" text-anchor="middle" font-size="12.5" fill="#4d5652">编解码与模型前向并行重叠</text>
-  <line x1="316" y1="126" x2="508" y2="126" stroke="#e6d3a3" stroke-width="1"/>
+  <text x="532" y="132" text-anchor="middle" font-size="13" font-weight="700" fill="#17211f">双后台收发线程 + 主忙循环</text>
+  <text x="532" y="151" text-anchor="middle" font-size="12.5" fill="#4d5652">编解码与模型前向并行重叠</text>
+  <line x1="410" y1="163" x2="654" y2="163" stroke="#e6d3a3" stroke-width="1"/>
 
-  <text x="412" y="146" text-anchor="middle" font-size="13" font-weight="700" fill="#17211f">Scheduler 账本 + KV 块号池</text>
-  <text x="412" y="164" text-anchor="middle" font-size="12.5" fill="#4d5652">每步下发差量 SchedulerOutput</text>
-  <line x1="316" y1="175" x2="508" y2="175" stroke="#e6d3a3" stroke-width="1"/>
+  <text x="532" y="184" text-anchor="middle" font-size="13" font-weight="700" fill="#17211f">Scheduler 账本 + KV 块号池</text>
+  <text x="532" y="203" text-anchor="middle" font-size="12.5" fill="#4d5652">每步下发差量 SchedulerOutput</text>
+  <line x1="410" y1="215" x2="654" y2="215" stroke="#e6d3a3" stroke-width="1"/>
 
-  <text x="412" y="195" text-anchor="middle" font-size="12.5" font-weight="700" font-family="var(--font-mono)" fill="#936300">patch_engine_core</text>
-  <text x="412" y="214" text-anchor="middle" font-size="12.5" fill="#4d5652">入口提前 init_ascend_config</text>
-  <text x="412" y="254" text-anchor="middle" font-size="12.5" font-weight="600" fill="#936300">内持 Executor 分流 mp / uni</text>
+  <text x="532" y="236" text-anchor="middle" font-size="12.5" font-weight="700" font-family="var(--font-mono)" fill="#936300">patch_engine_core</text>
+  <text x="532" y="256" text-anchor="middle" font-size="12.5" fill="#4d5652">入口提前 init_ascend_config</text>
+  <text x="532" y="298" text-anchor="middle" font-size="12.5" font-weight="700" fill="#936300">内持 Executor 分流 mp / uni</text>
 
-  <!-- Executor Branch: mp (top) vs uni (bottom fast path) -->
-  <line x1="522" y1="66" x2="588" y2="66" stroke="#4c65b6" stroke-width="2" marker-end="url(#ep-arr-i)"/>
-  <text x="556" y="56" text-anchor="middle" font-size="13" font-weight="700" fill="#3a4f93">mp</text>
-  <text x="556" y="84" text-anchor="middle" font-size="12" fill="#4d5652">&gt;1 卡</text>
+  <!-- Executor Branch: mp vs uni -->
+  <line x1="670" y1="98" x2="758" y2="98" stroke="#4c65b6" stroke-width="2.2" marker-end="url(#ep-arr-i)"/>
+  <text x="714" y="88" text-anchor="middle" font-size="13" font-weight="700" fill="#3a4f93">mp</text>
+  <text x="714" y="116" text-anchor="middle" font-size="12" fill="#4d5652">&gt;1 卡</text>
 
-  <path d="M412 262 V292 H588" fill="none" stroke="#66716d" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#ep-arr-g)"/>
-  <text x="502" y="284" text-anchor="middle" font-size="12.5" font-weight="700" fill="#4d5652">uni（单卡默认）</text>
+  <path d="M532 306 V327 H758" fill="none" stroke="#66716d" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#ep-arr-g)"/>
+  <text x="646" y="319" text-anchor="middle" font-size="12.5" font-weight="700" fill="#4d5652">uni（单卡默认）</text>
 
-  <!-- Multiproc SHM Broadcast Bus -->
-  <rect x="596" y="46" width="288" height="34" rx="6" fill="#e8edff" stroke="#4c65b6" stroke-width="1.4"/>
-  <text x="740" y="68" text-anchor="middle" font-size="13" font-weight="700" font-family="var(--font-mono)" fill="#3a4f93">rpc_broadcast_mq (SHM)</text>
+  <!-- Right Side: Multiproc SHM + Workers + Ascend NPUs -->
+  <rect x="764" y="78" width="380" height="36" rx="6" fill="#e8edff" stroke="#4c65b6" stroke-width="1.5"/>
+  <text x="954" y="101" text-anchor="middle" font-size="13.5" font-weight="700" font-family="var(--font-mono)" fill="#3a4f93">rpc_broadcast_mq (SHM)</text>
 
-  <!-- SHM Fan-out arrows to W0, W1, Wk -->
-  <line x1="638" y1="80" x2="638" y2="106" stroke="#4c65b6" stroke-width="1.6" marker-end="url(#ep-arr-i)"/>
-  <line x1="740" y1="80" x2="740" y2="106" stroke="#4c65b6" stroke-width="1.6" marker-end="url(#ep-arr-i)"/>
-  <line x1="842" y1="80" x2="842" y2="106" stroke="#4c65b6" stroke-width="1.6" marker-end="url(#ep-arr-i)"/>
+  <line x1="824" y1="114" x2="824" y2="138" stroke="#4c65b6" stroke-width="1.8" marker-end="url(#ep-arr-i)"/>
+  <line x1="954" y1="114" x2="954" y2="138" stroke="#4c65b6" stroke-width="1.8" marker-end="url(#ep-arr-i)"/>
+  <line x1="1084" y1="114" x2="1084" y2="138" stroke="#4c65b6" stroke-width="1.8" marker-end="url(#ep-arr-i)"/>
 
-  <!-- Worker Processes W0..Wk -->
-  <rect x="596" y="112" width="84" height="34" rx="5" fill="#ffffff" stroke="#4c65b6" stroke-width="1.4"/>
-  <text x="638" y="134" text-anchor="middle" font-size="13.5" font-weight="700" fill="#3a4f93">W0</text>
-  <rect x="698" y="112" width="84" height="34" rx="5" fill="#ffffff" stroke="#4c65b6" stroke-width="1.4"/>
-  <text x="740" y="134" text-anchor="middle" font-size="13.5" font-weight="700" fill="#3a4f93">W1</text>
-  <rect x="800" y="112" width="84" height="34" rx="5" fill="#ffffff" stroke="#4c65b6" stroke-width="1.3" stroke-dasharray="4 2"/>
-  <text x="842" y="134" text-anchor="middle" font-size="13.5" font-weight="700" fill="#3a4f93">Wk</text>
+  <rect x="768" y="142" width="112" height="34" rx="5" fill="#ffffff" stroke="#4c65b6" stroke-width="1.4"/>
+  <text x="824" y="164" text-anchor="middle" font-size="13.5" font-weight="700" fill="#3a4f93">W0</text>
+  <rect x="898" y="142" width="112" height="34" rx="5" fill="#ffffff" stroke="#4c65b6" stroke-width="1.4"/>
+  <text x="954" y="164" text-anchor="middle" font-size="13.5" font-weight="700" fill="#3a4f93">W1</text>
+  <rect x="1028" y="142" width="112" height="34" rx="5" fill="#ffffff" stroke="#4c65b6" stroke-width="1.3" stroke-dasharray="4 2"/>
+  <text x="1084" y="164" text-anchor="middle" font-size="13.5" font-weight="700" fill="#3a4f93">Wk</text>
 
-  <!-- 1:1 Pinning to Ascend NPU davinci 0..k -->
-  <line x1="638" y1="146" x2="638" y2="174" stroke="#087f73" stroke-width="1.5"/>
-  <line x1="740" y1="146" x2="740" y2="174" stroke="#087f73" stroke-width="1.5"/>
-  <line x1="842" y1="146" x2="842" y2="174" stroke="#087f73" stroke-width="1.5"/>
-  <text x="655" y="164" font-size="12" fill="#065f56">1:1</text>
-  <text x="757" y="164" font-size="12" fill="#065f56">1:1</text>
-  <text x="859" y="164" font-size="12" fill="#065f56">1:1</text>
+  <line x1="824" y1="176" x2="824" y2="204" stroke="#087f73" stroke-width="1.6"/>
+  <line x1="954" y1="176" x2="954" y2="204" stroke="#087f73" stroke-width="1.6"/>
+  <line x1="1084" y1="176" x2="1084" y2="204" stroke="#087f73" stroke-width="1.6"/>
+  <text x="842" y="195" font-size="12" fill="#065f56">1:1</text>
+  <text x="972" y="195" font-size="12" fill="#065f56">1:1</text>
+  <text x="1102" y="195" font-size="12" fill="#065f56">1:1</text>
 
-  <!-- Ascend NPU Devices -->
-  <rect x="596" y="174" width="84" height="42" rx="5" fill="#ddf4ef" stroke="#087f73" stroke-width="1.4"/>
-  <text x="638" y="192" text-anchor="middle" font-size="12" font-weight="700" fill="#065f56">Ascend NPU</text>
-  <text x="638" y="209" text-anchor="middle" font-size="12" font-family="var(--font-mono)" fill="#17211f">davinci 0</text>
+  <rect x="768" y="204" width="112" height="44" rx="5" fill="#ddf4ef" stroke="#087f73" stroke-width="1.4"/>
+  <text x="824" y="222" text-anchor="middle" font-size="12.5" font-weight="700" fill="#065f56">Ascend NPU</text>
+  <text x="824" y="240" text-anchor="middle" font-size="12" font-family="var(--font-mono)" fill="#17211f">davinci 0</text>
 
-  <rect x="698" y="174" width="84" height="42" rx="5" fill="#ddf4ef" stroke="#087f73" stroke-width="1.4"/>
-  <text x="740" y="192" text-anchor="middle" font-size="12" font-weight="700" fill="#065f56">Ascend NPU</text>
-  <text x="740" y="209" text-anchor="middle" font-size="12" font-family="var(--font-mono)" fill="#17211f">davinci 1</text>
+  <rect x="898" y="204" width="112" height="44" rx="5" fill="#ddf4ef" stroke="#087f73" stroke-width="1.4"/>
+  <text x="954" y="222" text-anchor="middle" font-size="12.5" font-weight="700" fill="#065f56">Ascend NPU</text>
+  <text x="954" y="240" text-anchor="middle" font-size="12" font-family="var(--font-mono)" fill="#17211f">davinci 1</text>
 
-  <rect x="800" y="174" width="84" height="42" rx="5" fill="#ddf4ef" stroke="#087f73" stroke-width="1.3" stroke-dasharray="4 2"/>
-  <text x="842" y="192" text-anchor="middle" font-size="12" font-weight="700" fill="#065f56">Ascend NPU</text>
-  <text x="842" y="209" text-anchor="middle" font-size="12" font-family="var(--font-mono)" fill="#17211f">davinci k</text>
+  <rect x="1028" y="204" width="112" height="44" rx="5" fill="#ddf4ef" stroke="#087f73" stroke-width="1.3" stroke-dasharray="4 2"/>
+  <text x="1084" y="222" text-anchor="middle" font-size="12.5" font-weight="700" fill="#065f56">Ascend NPU</text>
+  <text x="1084" y="240" text-anchor="middle" font-size="12" font-family="var(--font-mono)" fill="#17211f">davinci k</text>
 
-  <!-- HCCL Ring / Mesh Interconnect -->
-  <line x1="682" y1="195" x2="696" y2="195" stroke="#9a4b86" stroke-width="2"/>
-  <line x1="784" y1="195" x2="798" y2="195" stroke="#9a4b86" stroke-width="2"/>
-  <path d="M638 218 C638 242, 842 242, 842 218" fill="none" stroke="#9a4b86" stroke-width="2" marker-start="url(#ep-arr-p-bi)" marker-end="url(#ep-arr-p-bi)"/>
-  <text x="740" y="256" text-anchor="middle" font-size="12.5" font-weight="700" fill="#7a3a6a">HCCL Ring / Mesh（卡间张量直连）</text>
+  <!-- HCCL Ring / Mesh -->
+  <line x1="882" y1="226" x2="896" y2="226" stroke="#9a4b86" stroke-width="2.2"/>
+  <line x1="1012" y1="226" x2="1026" y2="226" stroke="#9a4b86" stroke-width="2.2"/>
+  <path d="M824 250 C824 276, 1084 276, 1084 250" fill="none" stroke="#9a4b86" stroke-width="2.2" marker-start="url(#ep-arr-p-bi)" marker-end="url(#ep-arr-p-bi)"/>
+  <text x="954" y="290" text-anchor="middle" font-size="12.5" font-weight="700" fill="#7a3a6a">HCCL Ring / Mesh（卡间张量直连）</text>
 
   <!-- Compact UniProc Fast Path -->
-  <rect x="596" y="274" width="288" height="36" rx="6" fill="#ece9df" stroke="#66716d" stroke-width="1.3" stroke-dasharray="4 3"/>
-  <text x="740" y="297" text-anchor="middle" font-size="12.5" font-weight="700" fill="#17211f">UniProc：Worker 住引擎内 · 函数直调无 SHM</text>
+  <rect x="764" y="308" width="380" height="36" rx="6" fill="#ece9df" stroke="#66716d" stroke-width="1.3" stroke-dasharray="4 3"/>
+  <text x="954" y="331" text-anchor="middle" font-size="12.5" font-weight="700" fill="#17211f">UniProc：Worker 住引擎内 · 函数直调无 SHM</text>
 
   <!-- Divider -->
-  <line x1="16" y1="328" x2="884" y2="328" stroke="#b8bcb5" stroke-width="1.4" stroke-dasharray="6 4"/>
+  <line x1="16" y1="360" x2="1144" y2="360" stroke="#b8bcb5" stroke-width="1.4" stroke-dasharray="6 4"/>
 
   <!-- ZONE 2: Horizontal Time Axis (t0 -> t3) fork Y-fork vs spawn Clean Track -->
-  <text x="16" y="356" font-size="16" font-weight="700" fill="#17211f">② 进程启动隔离时间轴（t0 → t3）：fork 写时复制分叉 vs spawn 空屋装配</text>
+  <text x="16" y="388" font-size="16.5" font-weight="700" fill="#17211f">② 进程启动隔离时间轴（t0 → t3）：fork 写时复制分叉 vs spawn 空屋装配</text>
 
   <!-- Vertical time gridlines -->
-  <line x1="150" y1="388" x2="150" y2="636" stroke="#d8d8cf" stroke-width="1" stroke-dasharray="3 3"/>
-  <line x1="336" y1="388" x2="336" y2="636" stroke="#d8d8cf" stroke-width="1" stroke-dasharray="3 3"/>
-  <line x1="548" y1="388" x2="548" y2="636" stroke="#d8d8cf" stroke-width="1" stroke-dasharray="3 3"/>
-  <line x1="772" y1="388" x2="772" y2="636" stroke="#d8d8cf" stroke-width="1" stroke-dasharray="3 3"/>
+  <line x1="196" y1="420" x2="196" y2="660" stroke="#d8d8cf" stroke-width="1" stroke-dasharray="3 3"/>
+  <line x1="434" y1="420" x2="434" y2="660" stroke="#d8d8cf" stroke-width="1" stroke-dasharray="3 3"/>
+  <line x1="712" y1="420" x2="712" y2="660" stroke="#d8d8cf" stroke-width="1" stroke-dasharray="3 3"/>
+  <line x1="992" y1="420" x2="992" y2="660" stroke="#d8d8cf" stroke-width="1" stroke-dasharray="3 3"/>
 
   <!-- Horizontal Time Axis -->
-  <line x1="116" y1="388" x2="876" y2="388" stroke="#66716d" stroke-width="1.6" marker-end="url(#ep-arr-g)"/>
-  <circle cx="150" cy="388" r="3.5" fill="#17211f"/>
-  <circle cx="336" cy="388" r="3.5" fill="#17211f"/>
-  <circle cx="548" cy="388" r="3.5" fill="#17211f"/>
-  <circle cx="772" cy="388" r="3.5" fill="#17211f"/>
-  <text x="150" y="378" text-anchor="middle" font-size="12.5" font-weight="700" fill="#17211f">t0 启动前</text>
-  <text x="336" y="378" text-anchor="middle" font-size="12.5" font-weight="700" fill="#17211f">t1 派生子进程</text>
-  <text x="548" y="378" text-anchor="middle" font-size="12.5" font-weight="700" fill="#17211f">t2 EngineCore 入口</text>
-  <text x="772" y="378" text-anchor="middle" font-size="12.5" font-weight="700" fill="#17211f">t3 Worker 构造</text>
+  <line x1="146" y1="420" x2="1136" y2="420" stroke="#66716d" stroke-width="1.6" marker-end="url(#ep-arr-g)"/>
+  <circle cx="196" cy="420" r="3.5" fill="#17211f"/>
+  <circle cx="434" cy="420" r="3.5" fill="#17211f"/>
+  <circle cx="712" cy="420" r="3.5" fill="#17211f"/>
+  <circle cx="992" cy="420" r="3.5" fill="#17211f"/>
+  <text x="196" y="409" text-anchor="middle" font-size="13" font-weight="700" fill="#17211f">t0 启动前</text>
+  <text x="434" y="409" text-anchor="middle" font-size="13" font-weight="700" fill="#17211f">t1 派生子进程</text>
+  <text x="712" y="409" text-anchor="middle" font-size="13" font-weight="700" fill="#17211f">t2 EngineCore 入口</text>
+  <text x="992" y="409" text-anchor="middle" font-size="13" font-weight="700" fill="#17211f">t3 Worker 构造</text>
 
   <!-- Track A: fork (Y-fork COW snapshot + divergence) -->
-  <text x="16" y="454" font-size="14.5" font-weight="700" fill="#8f3229">A. fork</text>
-  <text x="16" y="473" font-size="12" fill="#66716d">底层库默认</text>
+  <text x="16" y="484" font-size="15" font-weight="700" fill="#8f3229">A. fork</text>
+  <text x="16" y="504" font-size="12.5" fill="#66716d">底层库默认</text>
 
-  <line x1="150" y1="456" x2="336" y2="456" stroke="#b54237" stroke-width="2.8"/>
-  <circle cx="150" cy="456" r="5.5" fill="#b54237"/>
-  <text x="242" y="444" text-anchor="middle" font-size="12.5" font-weight="700" fill="#065f56">global patch ✓ · 配置 ✓</text>
+  <line x1="196" y1="486" x2="434" y2="486" stroke="#b54237" stroke-width="3"/>
+  <circle cx="196" cy="486" r="5.5" fill="#b54237"/>
+  <text x="315" y="473" text-anchor="middle" font-size="12.5" font-weight="700" fill="#065f56">global patch ✓ · 配置 ✓</text>
 
-  <!-- Visual Y-fork at t1 -->
-  <path d="M336 456 C380 426, 415 426, 868 426" fill="none" stroke="#66716d" stroke-width="2" stroke-dasharray="5 3" marker-end="url(#ep-arr-g)"/>
-  <path d="M336 456 C380 486, 415 486, 868 486" fill="none" stroke="#b54237" stroke-width="2.4" marker-end="url(#ep-arr-r)"/>
-  <circle cx="336" cy="456" r="6" fill="#fff0e9" stroke="#b54237" stroke-width="2.2"/>
-  <text x="424" y="460" text-anchor="middle" font-size="12.5" font-weight="700" fill="#8f3229">COW 快照分叉</text>
+  <path d="M434 486 C486 456, 526 456, 1126 456" fill="none" stroke="#66716d" stroke-width="2" stroke-dasharray="5 3" marker-end="url(#ep-arr-g)"/>
+  <path d="M434 486 C486 516, 526 516, 1126 516" fill="none" stroke="#b54237" stroke-width="2.6" marker-end="url(#ep-arr-r)"/>
+  <circle cx="434" cy="486" r="6" fill="#fff0e9" stroke="#b54237" stroke-width="2.2"/>
+  <text x="546" y="490" text-anchor="middle" font-size="12.5" font-weight="700" fill="#8f3229">COW 快照分叉</text>
 
-  <text x="640" y="418" text-anchor="middle" font-size="12.5" fill="#4d5652">父进程后续再改绑定 / 配置（子进程不可见）</text>
+  <text x="830" y="447" text-anchor="middle" font-size="12.5" fill="#4d5652">父进程后续再改绑定 / 配置（子进程不可见）</text>
 
-  <circle cx="548" cy="486" r="5" fill="#b54237"/>
-  <text x="548" y="507" text-anchor="middle" font-size="12.5" font-weight="700" fill="#8f3229">带齐快照 · 重复补丁跳过</text>
+  <circle cx="712" cy="516" r="5" fill="#b54237"/>
+  <text x="712" y="537" text-anchor="middle" font-size="12.5" font-weight="700" fill="#8f3229">带齐快照 · 重复补丁跳过</text>
 
-  <circle cx="772" cy="486" r="5" fill="#b54237"/>
-  <text x="772" y="507" text-anchor="middle" font-size="12.5" fill="#4d5652">写时复制隔离 · 内存分家</text>
+  <circle cx="992" cy="516" r="5" fill="#b54237"/>
+  <text x="992" y="537" text-anchor="middle" font-size="12.5" fill="#4d5652">写时复制隔离 · 内存分家</text>
 
   <!-- Forced spawn trigger strip -->
-  <rect x="116" y="520" width="768" height="26" rx="5" fill="#fff0e9" stroke="#d88c82" stroke-width="1.1"/>
-  <text x="128" y="538" font-size="12.5" fill="#8f3229"><tspan font-weight="700">上游强制切 spawn 条件：</tspan>CUDA / XPU 已初始化 · Ray Actor · <tspan font-family="var(--font-mono)">--numa-bind</tspan> · WSL（昇腾靠 CLI 默认置 spawn）</text>
+  <rect x="146" y="550" width="998" height="28" rx="5" fill="#fff0e9" stroke="#d88c82" stroke-width="1.1"/>
+  <text x="160" y="569" font-size="12.5" fill="#8f3229"><tspan font-weight="700">上游强制切 spawn 条件：</tspan>CUDA / XPU 已初始化 · Ray Actor · <tspan font-family="var(--font-mono)">--numa-bind</tspan> · WSL（昇腾靠 CLI 默认置 spawn）</text>
 
   <!-- Track B: spawn (fresh clean Python track) -->
-  <text x="16" y="602" font-size="14.5" font-weight="700" fill="#7a3a6a">B. spawn</text>
-  <text x="16" y="621" font-size="12" fill="#66716d">CLI 默认</text>
+  <text x="16" y="630" font-size="15" font-weight="700" fill="#7a3a6a">B. spawn</text>
+  <text x="16" y="650" font-size="12.5" fill="#66716d">CLI 默认</text>
 
-  <line x1="150" y1="604" x2="328" y2="604" stroke="#b8bcb5" stroke-width="1.6" stroke-dasharray="4 4"/>
-  <text x="242" y="594" text-anchor="middle" font-size="12.5" font-weight="700" fill="#8f3229">✕ 不继承父内存</text>
+  <line x1="196" y1="632" x2="426" y2="632" stroke="#b8bcb5" stroke-width="1.8" stroke-dasharray="4 4"/>
+  <text x="315" y="620" text-anchor="middle" font-size="12.5" font-weight="700" fill="#8f3229">✕ 不继承父内存</text>
 
-  <line x1="336" y1="604" x2="868" y2="604" stroke="#9a4b86" stroke-width="2.6" marker-end="url(#ep-arr-p)"/>
+  <line x1="434" y1="632" x2="1126" y2="632" stroke="#9a4b86" stroke-width="2.8" marker-end="url(#ep-arr-p)"/>
 
-  <!-- t1: Empty Python -->
-  <circle cx="336" cy="604" r="6" fill="#ffffff" stroke="#9a4b86" stroke-width="2.2"/>
-  <text x="336" y="586" text-anchor="middle" font-size="12.5" font-weight="700" fill="#7a3a6a">全新空 Python</text>
-  <text x="336" y="627" text-anchor="middle" font-size="12.5" fill="#8f3229">patch ∅ · 配置 ∅</text>
+  <circle cx="434" cy="632" r="6" fill="#ffffff" stroke="#9a4b86" stroke-width="2.2"/>
+  <text x="434" y="613" text-anchor="middle" font-size="12.5" font-weight="700" fill="#7a3a6a">全新空 Python</text>
+  <text x="434" y="655" text-anchor="middle" font-size="12.5" fill="#8f3229">patch ∅ · 配置 ∅</text>
 
-  <!-- t2: EngineCore plugin patch -->
-  <circle cx="548" cy="604" r="6" fill="#c78300" stroke="#ffffff" stroke-width="1.5"/>
-  <text x="548" y="586" text-anchor="middle" font-size="12.5" font-weight="700" fill="#936300">EngineCore 通用插件 + 入口补丁</text>
-  <text x="548" y="627" text-anchor="middle" font-size="12.5" fill="#4d5652">重打 global patch · 建本进程配置</text>
+  <circle cx="712" cy="632" r="6" fill="#c78300" stroke="#ffffff" stroke-width="1.5"/>
+  <text x="712" y="613" text-anchor="middle" font-size="12.5" font-weight="700" fill="#936300">EngineCore 通用插件 + 入口补丁</text>
+  <text x="712" y="655" text-anchor="middle" font-size="12.5" fill="#4d5652">重打 global patch · 建本进程配置</text>
 
-  <!-- t3: NPUWorker.__init__ -->
-  <circle cx="772" cy="604" r="6" fill="#087f73" stroke="#ffffff" stroke-width="1.5"/>
-  <text x="772" y="586" text-anchor="middle" font-size="12.5" font-weight="700" font-family="var(--font-mono)" fill="#065f56">NPUWorker.__init__</text>
-  <text x="772" y="627" text-anchor="middle" font-size="12" font-family="var(--font-mono)" fill="#065f56">adapt_patch + init_ascend_config</text>
+  <circle cx="992" cy="632" r="6" fill="#087f73" stroke="#ffffff" stroke-width="1.5"/>
+  <text x="992" y="613" text-anchor="middle" font-size="12.5" font-weight="700" font-family="var(--font-mono)" fill="#065f56">NPUWorker.__init__</text>
+  <text x="992" y="655" text-anchor="middle" font-size="12" font-family="var(--font-mono)" fill="#065f56">adapt_patch + init_ascend_config</text>
 
   <!-- Dynamic EPLB daemon=False strip -->
-  <rect x="116" y="646" width="768" height="26" rx="5" fill="#f7e7f2" stroke="#c998bd" stroke-width="1.1"/>
-  <text x="128" y="664" font-size="12" fill="#7a3a6a"><tspan font-weight="700">MRV1 动态 EPLB：</tspan>Worker 起子进程须置 <tspan font-family="var(--font-mono)" font-weight="700">daemon=False</tspan>（<tspan font-family="var(--font-mono)">DYNAMIC_EPLB</tspan>；MRV2 走 <tspan font-family="var(--font-mono)">AscendEPLBController</tspan>）</text>
+  <rect x="146" y="672" width="998" height="28" rx="5" fill="#f7e7f2" stroke="#c998bd" stroke-width="1.1"/>
+  <text x="160" y="691" font-size="12.5" fill="#7a3a6a"><tspan font-weight="700">MRV1 动态 EPLB：</tspan>Worker 起子进程须置 <tspan font-family="var(--font-mono)" font-weight="700">daemon=False</tspan>（<tspan font-family="var(--font-mono)">DYNAMIC_EPLB</tspan>；MRV2 走 <tspan font-family="var(--font-mono)">AscendEPLBController</tspan>）</text>
 </svg>

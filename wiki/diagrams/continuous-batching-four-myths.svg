@@ -1,17 +1,17 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 538" width="900" height="538" role="img" aria-label="连续批处理单步 8 格预算混排与抢占阻断 waiting 分支及源码真相对照" font-family="var(--font-sans)">
-  <title>Continuous Batching 8 格预算（2 running + 6 waiting）与抢占停收分支及 V1 源码真相</title>
-  <desc>上半区对比正常步（8 个预算格分 2 给 running、6 给 waiting 同轮混批）与抢占步（running 续块失败产生 preempted_reqs 时整步阻断 waiting 准入）；下半区说明 max_num_seqs 抖动边界与 V1 默认 RECOMPUTE 机制。</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 268" width="900" height="268" role="img" aria-label="连续批处理单步 8 格预算混排与抢占阻断 waiting 分支对照图" font-family="var(--font-sans)">
+  <title>Continuous Batching 单步调度（token_budget = 8）：正常混批 vs 抢占阻断 waiting 准入</title>
+  <desc>对比正常步（8 个预算格分 2 给 running、6 给 waiting 同轮混批，排队缺块直接 break 不抢老单）与抢占步（running 续块失败产生 preempted_reqs 时整步阻断 waiting 准入）。</desc>
   <defs>
     <marker id="cb-red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
       <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#b54237"/>
     </marker>
   </defs>
 
-  <!-- Section 1: 8-Slot Token Budget & Preemption Gate Branch -->
-  <text x="16" y="28" font-size="16" font-weight="700" fill="#17211f">1. 单步调度（schedule，token_budget = 8 示意）：正常混批 vs 抢占阻断 waiting 准入</text>
+  <rect x="0" y="0" width="900" height="268" fill="#fbfaf6"/>
+  <text x="16" y="28" font-size="16" font-weight="700" fill="#17211f">单步调度（schedule，token_budget = 8 示意）：正常混批 vs 抢占阻断 waiting 准入</text>
 
   <!-- Left Panel: Normal Step (2 running + 6 waiting) -->
-  <rect x="14" y="42" width="452" height="210" rx="10" fill="#fbfaf6" stroke="#087f73" stroke-width="1.3"/>
+  <rect x="14" y="42" width="452" height="210" rx="10" fill="#ffffff" stroke="#087f73" stroke-width="1.3"/>
   <text x="28" y="66" font-size="14" font-weight="700" fill="#065f56">① 正常步（无抢占）：8 格预算同轮混排 P + D</text>
   <text x="28" y="87" font-size="12" fill="#4d5652">V1 无阶段切挡开关：先续 running，余量直接拼入 waiting</text>
 
@@ -37,13 +37,13 @@
   <text x="76" y="151" text-anchor="middle" font-size="12" font-weight="700" fill="#065f56">2 格 running</text>
   <text x="280" y="151" text-anchor="middle" font-size="12" font-weight="700" fill="#936300">余下 6 格准入 waiting 新提示词</text>
 
-  <rect x="28" y="164" width="424" height="76" rx="7" fill="#ffffff" stroke="#087f73" stroke-width="1.1"/>
+  <rect x="28" y="164" width="424" height="76" rx="7" fill="#fbfaf6" stroke="#087f73" stroke-width="1.1"/>
   <text x="40" y="185" font-size="12" fill="#17211f">• 第一趟扫 RUNNING：allocate_slots 够块 → 占 2 格续写</text>
   <text x="40" y="206" font-size="12" fill="#4d5652">• 第二趟扫 WAITING：若遇 new_blocks=None 直接 break 等下步</text>
   <text x="40" y="227" font-size="12" font-weight="700" fill="#065f56">• 排队新单缺块绝不会反过来抢占正在跑的请求</text>
 
   <!-- Right Panel: Preemption Branch Stops Waiting Admission -->
-  <rect x="480" y="42" width="406" height="210" rx="10" fill="#fbfaf6" stroke="#b54237" stroke-width="1.3"/>
+  <rect x="480" y="42" width="406" height="210" rx="10" fill="#ffffff" stroke="#b54237" stroke-width="1.3"/>
   <text x="494" y="66" font-size="14" font-weight="700" fill="#8f3229">② 抢占分支：running 缺块 → waiting 停收</text>
 
   <rect x="494" y="80" width="378" height="52" rx="7" fill="#fff0e9" stroke="#b54237" stroke-width="1.2"/>
@@ -52,33 +52,8 @@
 
   <line x1="683" y1="133" x2="683" y2="152" stroke="#b54237" stroke-width="1.8" marker-end="url(#cb-red)"/>
 
-  <rect x="494" y="156" width="378" height="84" rx="7" fill="#ffffff" stroke="#b54237" stroke-width="1.3" stroke-dasharray="5 3"/>
+  <rect x="494" y="156" width="378" height="84" rx="7" fill="#fbfaf6" stroke="#b54237" stroke-width="1.3" stroke-dasharray="5 3"/>
   <text x="683" y="179" text-anchor="middle" font-size="12.5" font-weight="700" fill="#8f3229">if preempted_reqs: 跳过 WAITING 准入循环！</text>
   <text x="683" y="201" text-anchor="middle" font-size="12" fill="#17211f">本步 waiting 停止获准（即使预算格仍有空余）</text>
   <text x="683" y="223" text-anchor="middle" font-size="12" fill="#66716d">被抢占请求退回 WAITING 队首，待块充裕后再进场</text>
-
-  <!-- Section 2: Concurrency Thrashing & RECOMPUTE vs Offload -->
-  <text x="16" y="280" font-size="16" font-weight="700" fill="#17211f">2. 并发槽位与抢占恢复真相（vLLM V1 RequestStatus &amp; KV 块生命周期）</text>
-
-  <!-- Bottom Left: max_num_seqs vs KV Pool Thrashing -->
-  <rect x="14" y="294" width="428" height="230" rx="9" fill="#fbfaf6" stroke="#4c65b6" stroke-width="1.3"/>
-  <text x="28" y="319" font-size="14" font-weight="700" fill="#3a4f93">A. max_num_seqs 盲目调大 → 连环抢占抖动</text>
-  <text x="28" y="344" font-size="12.5" fill="#8f3229">✗ 误区：并发槽位设得越大，系统吞吐就一定越高</text>
-  <text x="28" y="369" font-size="12.5" font-weight="700" fill="#065f56">✓ 真相：RUNNING 序列每步 +1 持续吞噬物理 KV 块</text>
-  <text x="28" y="394" font-size="12" fill="#4d5652">过多请求同时跨块借槽会抽干空闲池，陷入「缺块触发</text>
-  <text x="28" y="416" font-size="12" fill="#4d5652">RequestStatus.PREEMPTED → 释块 → 重算」连环抖动</text>
-  <text x="28" y="442" font-size="12" fill="#3a4f93">• 昇腾 ACLGraph 尾部补齐仅作用于单步回放，不改动态进出</text>
-  <text x="28" y="466" font-size="12" fill="#17211f">• 排障：num_preemptions 持续上涨时先调低 max_num_seqs</text>
-  <text x="28" y="490" font-size="12" fill="#66716d">  或调高 gpu_memory_utilization 扩充 KV 块池水位</text>
-
-  <!-- Bottom Right: V1 Default RECOMPUTE vs Swap -->
-  <rect x="458" y="294" width="428" height="230" rx="9" fill="#fbfaf6" stroke="#9a4b86" stroke-width="1.3"/>
-  <text x="472" y="319" font-size="14" font-weight="700" fill="#7a3a6a">B. V1 默认抢占恢复：RECOMPUTE 而非 CPU Swap</text>
-  <text x="472" y="344" font-size="12.5" fill="#8f3229">✗ 误区：发生抢占时默认把 KV 换出（Swap）到主机内存</text>
-  <text x="472" y="369" font-size="12.5" font-weight="700" fill="#065f56">✓ 真相：V1 默认走 RECOMPUTE（清零 num_computed_tokens）</text>
-  <text x="472" y="394" font-size="12" fill="#4d5652">直接释放该请求占用的全部物理块并插回 WAITING 队首，</text>
-  <text x="472" y="416" font-size="12" fill="#4d5652">后续重新算 Prefill（旧版 V0 的默认 SWAP 分支已移除）</text>
-  <text x="472" y="442" font-size="12" fill="#7a3a6a">• 保住被抢占 KV 免重算须显式配 KVConnector 卸载路径</text>
-  <text x="472" y="466" font-size="12" fill="#66716d">• 例：P/D 分离 D 节点用 RecomputeScheduler 搭配</text>
-  <text x="472" y="490" font-size="12" fill="#66716d">  PreemptOffloadConnector 将被驱逐块暂存至主机 DRAM</text>
 </svg>

@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 576" width="900" height="576" role="img" aria-label="Prefill 四行张量去向与五项源码运行判据图" font-family="var(--font-sans)">
-<title>Prefill 四行张量去向与调度、图模式、时延口径全解（v0.30.0 源码核验）</title>
-<desc>展示 4 行提示词隐藏态全部写入 KV Cache 槽、普通生成仅末行经 logits_indices 送入 lm_head 当步采出首词 y₀、虚线标出 prompt_logprobs 全行评分支路，并对照 discard_requests_mask、token_budget、uniform_decode 与 TTFT/ITL/TPOT。</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 422" width="900" height="422" role="img" aria-label="Prefill 四行张量去向与 TTFT/ITL/TPOT 端到端时延标尺图" font-family="var(--font-sans)">
+<title>Prefill 四行张量去向（全行写 KV、末行进 lm_head）与 TTFT / ITL / TPOT 端到端时延标尺</title>
+<desc>上半部分展示 4 行提示词隐藏态全部写入 KV Cache 槽、普通生成仅末行经 logits_indices 送入 lm_head 当步采出首词 y₀、虚线标出 prompt_logprobs 全行评分支路与 discard_requests_mask 分块例外；下半部分用端到端时延标尺拆解 TTFT 与 Decode 阶段 ITL / TPOT 口径。</desc>
 <defs>
   <marker id="pf-indigo" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
     <path d="M1 1.5L8.5 5L1 8.5Z" fill="#4c65b6"/>
@@ -13,10 +13,11 @@
   </marker>
 </defs>
 
-<text x="16" y="29" font-size="16" font-weight="700" fill="#17211f">Prefill 四行张量去向与调度、图模式、时延口径全解（4 行示意 + v0.30.0 源码边界）</text>
+<rect x="0" y="0" width="900" height="422" fill="#fbfaf6"/>
+<text x="16" y="29" font-size="16" font-weight="700" fill="#17211f">Prefill 四行张量去向与 TTFT / ITL / TPOT 端到端时延标尺（4 行示意）</text>
 
 <!-- ① 4-Row Prompt Matrix -> All 4 Write KV vs Last Row -> LM Head -->
-<rect x="14" y="42" width="872" height="232" rx="10" fill="#fbfaf6" stroke="#087f73" stroke-width="1.3"/>
+<rect x="14" y="42" width="872" height="232" rx="10" fill="#ffffff" stroke="#087f73" stroke-width="1.3"/>
 <text x="28" y="65" font-size="14" font-weight="700" fill="#065f56">① 4 行提示词矩阵 [4×H] 去向：全行写 KV 槽，普通生成仅末行过 lm_head 当步采出首词 y₀</text>
 
 <text x="108" y="88" text-anchor="middle" font-size="12" font-weight="700" fill="#4d5652">提示词隐藏态 [4×H]</text>
@@ -75,40 +76,20 @@
 </g>
 <text x="28" y="257" font-size="12" fill="#4d5652">分块例外：仅未完结中间段由 discard_requests_mask 丢弃采样并回拨随机数；最末分块当步交付 y₀。</text>
 
-<!-- ② Unified V1 Token Budget Scheduling -->
-<rect x="14" y="286" width="428" height="142" rx="10" fill="#fbfaf6" stroke="#4c65b6" stroke-width="1.3"/>
-<text x="28" y="309" font-size="14" font-weight="700" fill="#32478c">② V1 统一预算池调度：无独立 Prefill / Decode 队列</text>
-<rect x="28" y="322" width="140" height="34" rx="5" fill="#ddf4ef" stroke="#087f73" stroke-width="1.2"/>
-<text x="98" y="344" text-anchor="middle" font-size="12" font-weight="700" fill="#065f56">Decode 续生 (1格)</text>
-<rect x="172" y="322" width="256" height="34" rx="5" fill="#e8edff" stroke="#4c65b6" stroke-width="1.2"/>
-<text x="300" y="344" text-anchor="middle" font-size="12" font-weight="700" fill="#32478c">Prefill 未算进度差 num_new_tokens</text>
-<text x="28" y="382" font-size="12" fill="#17211f">· 同一 token_budget 池内按 long_prefill_token_threshold 切块</text>
-<text x="28" y="406" font-size="12" fill="#4d5652">· AscendAttentionState 仅是执行侧注意力与通信分派标签</text>
+<!-- ② TTFT / ITL / TPOT End-to-End Timeline (preserved from original ④) -->
+<rect x="14" y="286" width="872" height="122" rx="10" fill="#ffffff" stroke="#b54237" stroke-width="1.3"/>
+<text x="28" y="309" font-size="14" font-weight="700" fill="#8f3229">② 端到端时延标尺：TTFT 远大于单次 Prefill 前向，Decode 须区分 ITL 与 TPOT</text>
+<rect x="28" y="326" width="132" height="32" rx="5" fill="#ece9df" stroke="#9aa39f" stroke-width="1.1"/>
+<text x="94" y="347" text-anchor="middle" font-size="12" fill="#4d5652">请求排队等待</text>
+<rect x="164" y="326" width="186" height="32" rx="5" fill="#fff4cf" stroke="#c78300" stroke-width="1.1"/>
+<text x="257" y="347" text-anchor="middle" font-size="12" fill="#936300">多轮分块 + 同批混跑</text>
+<rect x="354" y="326" width="172" height="32" rx="5" fill="#ddf4ef" stroke="#087f73" stroke-width="1.2"/>
+<text x="440" y="347" text-anchor="middle" font-size="12" font-weight="700" fill="#065f56">末块前向 + 采出 y₀</text>
+<rect x="548" y="326" width="152" height="32" rx="5" fill="#e8edff" stroke="#4c65b6" stroke-width="1.1"/>
+<text x="624" y="347" text-anchor="middle" font-size="12" fill="#32478c">Decode 步 → y₁</text>
+<rect x="704" y="326" width="168" height="32" rx="5" fill="#e8edff" stroke="#4c65b6" stroke-width="1.1"/>
+<text x="788" y="347" text-anchor="middle" font-size="12" fill="#32478c">Decode 步 → y₂</text>
 
-<!-- ③ Graph Mode Dispatch Boundary -->
-<rect x="458" y="286" width="428" height="142" rx="10" fill="#fbfaf6" stroke="#c78300" stroke-width="1.3"/>
-<text x="472" y="309" font-size="14" font-weight="700" fill="#936300">③ 图模式分派边界：开图模式 ≠ 全程回放整图</text>
-<rect x="472" y="320" width="400" height="46" rx="6" fill="#ddf4ef" stroke="#087f73" stroke-width="1.2"/>
-<text x="484" y="339" font-size="12" font-weight="700" fill="#065f56">✓ uniform_decode == True：FULL_DECODE_ONLY 回放整图</text>
-<text x="484" y="359" font-size="12" fill="#17211f">整齐单步 Decode 批次命中已捕获图档位</text>
-<rect x="472" y="372" width="400" height="46" rx="6" fill="#fff4cf" stroke="#c78300" stroke-width="1.2"/>
-<text x="484" y="391" font-size="12" font-weight="700" fill="#936300">↳ 含 Prefill 或混批步：FULL_DECODE_ONLY 退回 Eager</text>
-<text x="484" y="411" font-size="12" fill="#4d5652">分段图同样受捕获上限与 has_initial_state 边界约束</text>
-
-<!-- ④ TTFT / ITL / TPOT End-to-End Timeline -->
-<rect x="14" y="440" width="872" height="122" rx="10" fill="#fbfaf6" stroke="#b54237" stroke-width="1.3"/>
-<text x="28" y="463" font-size="14" font-weight="700" fill="#8f3229">④ 端到端时延标尺：TTFT 远大于单次 Prefill 前向，Decode 须区分 ITL 与 TPOT</text>
-<rect x="28" y="480" width="132" height="32" rx="5" fill="#ece9df" stroke="#9aa39f" stroke-width="1.1"/>
-<text x="94" y="501" text-anchor="middle" font-size="12" fill="#4d5652">请求排队等待</text>
-<rect x="164" y="480" width="186" height="32" rx="5" fill="#fff4cf" stroke="#c78300" stroke-width="1.1"/>
-<text x="257" y="501" text-anchor="middle" font-size="12" fill="#936300">多轮分块 + 同批混跑</text>
-<rect x="354" y="480" width="172" height="32" rx="5" fill="#ddf4ef" stroke="#087f73" stroke-width="1.2"/>
-<text x="440" y="501" text-anchor="middle" font-size="12" font-weight="700" fill="#065f56">末块前向 + 采出 y₀</text>
-<rect x="548" y="480" width="152" height="32" rx="5" fill="#e8edff" stroke="#4c65b6" stroke-width="1.1"/>
-<text x="624" y="501" text-anchor="middle" font-size="12" fill="#32478c">Decode 步 → y₁</text>
-<rect x="704" y="480" width="168" height="32" rx="5" fill="#e8edff" stroke="#4c65b6" stroke-width="1.1"/>
-<text x="788" y="501" text-anchor="middle" font-size="12" fill="#32478c">Decode 步 → y₂</text>
-
-<text x="277" y="544" text-anchor="middle" font-size="12.5" font-weight="700" fill="#b54237">◄──── TTFT（排队 + 多轮分块 + 混批 + 首词 y₀ 返回） ────►</text>
-<text x="710" y="544" text-anchor="middle" font-size="12.5" font-weight="700" fill="#32478c">◄── ITL（包间隔）｜ TPOT（每词均摊） ──►</text>
+<text x="277" y="390" text-anchor="middle" font-size="12.5" font-weight="700" fill="#b54237">◄──── TTFT（排队 + 多轮分块 + 混批 + 首词 y₀ 返回） ────►</text>
+<text x="710" y="390" text-anchor="middle" font-size="12.5" font-weight="700" fill="#32478c">◄── ITL（包间隔）｜ TPOT（每词均摊） ──►</text>
 </svg>

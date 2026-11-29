@@ -2,7 +2,7 @@ mode: native-svg
 id: rfork-lifecycle-threads
 caption: >-
   RFork Worker 权重传完（t=0s TRANSFERRED）后的四泳道并行时间线（示意秒数）：启动线程 0–3s 完成布局后处理，见租约未清便登记延期并立即交回模型让 vLLM 继续启动（不等待 36s 网络归还）；后台 _retry_seed_lease_release 线程在 t=2s 遇 503 后等 30s 重试，t=34s 收到 200 确认 RELEASED，随即在同一线程内执行 _promote_deferred_seed（34–36s 起 seed 服务并首次登记进入 SERVING）；_run_seed_heartbeat 启动后先等满 heartbeat_interval_sec（30s）至 t=66s 才发首次心跳。
-size: [900, 470]
+size: [900, 382]
 pins:
   - source: vllm-ascend@8d6180e2:vllm_ascend/model_loader/rfork/session.py#L310-L445
     symbols: [_retry_seed_lease_release, _promote_deferred_seed, RELEASED]

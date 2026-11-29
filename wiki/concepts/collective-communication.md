@@ -421,7 +421,7 @@ file: collective-communication-flow
 
 ## 常见误解
 
-把集合通信原语、链路字节换算与 `v0.30.0` 运行时通信域管理放在一起核对，最容易踩中的五组误区对照如下：
+先用双卡分格算例把 `All-Reduce`（求和保形）与 `All-Gather`（拼接扩容）的语义拆清，再逐条复核现场高频误区：
 
 ```wiki-diagram
 file: coll-comm-fig-myths
@@ -453,7 +453,7 @@ file: coll-comm-fig-myths
 | All-to-All | AlltoAll / `HcclAlltoAll`；变长对应 `HcclAlltoAllV` | `v0.30.0` MoE 变长交换由 `moe_utils.async_all_to_all` 调 `dist.all_to_all_single`（`v0.23.0`/`v0.26.0rc` 另有 `NPUCommunicator.all_to_all`）；A2 普通 EP 不走 `ALLTOALL` |
 | Broadcast | Broadcast / `HcclBroadcast` | 张量 `dist.broadcast`；独立 `PyHcclCommunicator.broadcast` 也有直接包装 |
 
-普通设备路径由 `torch.distributed` 经 `torch_npu` 的 HCCL 后端承接。`NPUCommunicator` 继承上游 `DeviceCommunicatorBase`；**代码库存在 `PyHcclCommunicator` 不等于主干全部经过该类**。此外，`GroupCoordinatorPatch` 在建组时通过 `create_hccl_pg_options` 按组名配置 `hccl_buffer_size`（`mc2` 组返回 `None` 并改按 `HCCL_BUFFSIZE` 切分通信空间），再经 `HcclPgRegistry`（`_acquire_hccl_group`）按复用域合并同成员与同选项的底层 HCCL 组，防止重复占用通信缓冲。
+普通设备路径由 `torch.distributed` 经 `torch_npu` 的 HCCL 后端承接。`NPUCommunicator` 继承上游 `DeviceCommunicatorBase`；**代码库存在 `PyHcclCommunicator` 不等于主干全部经过该类**。此外，`GroupCoordinatorPatch` 在建组时通过 `create_hccl_pg_options` 按组名配置 `hccl_buffer_size`（`mc2` 组返回 `None` 并改按 `HCCL_BUFFSIZE` 切分通信空间），再经 `HcclPgRegistry`（`make_hccl_pg_key` 与 `_acquire_hccl_group`）按复用域合并同成员与同选项的底层 HCCL 组，防止重复占用通信缓冲。
 
 MC2 的可追踪边界是 `MoECommType.MC2` → `token_dispatch` → 派发算子 → 专家矩阵计算 → 返回算子 → finalize。初始化检测到 `torch_npu` 提供 dispatch v2 时，派发和返回调用 `npu_moe_distribute_dispatch_v2` 与 `npu_moe_distribute_combine_v2`；否则回退无 v2 后缀接口，启用层次通信却缺少 v2 时报错。融合矩阵乘与 All-Reduce 等其他 MC2 用法不改变 All-Reduce 的输入输出语义。
 

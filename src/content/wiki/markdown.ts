@@ -380,6 +380,189 @@ export function rehypeTextGrid() {
   return walk;
 }
 
+function isWhitespaceText(node: HastNode): boolean {
+  return node.type === "text" && !(node.value ?? "").trim();
+}
+
+function stripLeadingMythSeparator(nodes: HastNode[]): HastNode[] {
+  const out = [...nodes];
+  while (out.length > 0 && isWhitespaceText(out[0]!)) {
+    out.shift();
+  }
+  const first = out[0];
+  if (first?.type === "text" && typeof first.value === "string") {
+    const cleaned = first.value.replace(/^[\s——–—:：]+/, "");
+    if (!cleaned) out.shift();
+    else out[0] = { ...first, value: cleaned };
+  }
+  return out;
+}
+
+function parseMythListItem(li: HastNode): { claim: HastNode; truthBlocks: HastNode[] } | null {
+  const rawChildren = (li.children ?? []).filter((c) => !isWhitespaceText(c));
+  if (rawChildren.length === 0) return null;
+
+  let inlineNodes: HastNode[];
+  let trailingBlocks: HastNode[];
+
+  if (rawChildren[0]?.type === "element" && rawChildren[0].tagName === "p") {
+    inlineNodes = rawChildren[0].children ?? [];
+    trailingBlocks = rawChildren.slice(1);
+  } else {
+    inlineNodes = li.children ?? [];
+    trailingBlocks = [];
+  }
+
+  const firstIdx = inlineNodes.findIndex((c) => !isWhitespaceText(c));
+  if (firstIdx < 0) return null;
+  const claim = inlineNodes[firstIdx];
+  if (!claim || claim.type !== "element" || claim.tagName !== "strong") return null;
+
+  const restInline = stripLeadingMythSeparator(inlineNodes.slice(firstIdx + 1));
+  if (restInline.length === 0 && trailingBlocks.length === 0) return null;
+
+  const truthBlocks: HastNode[] = [];
+  if (restInline.length > 0) {
+    truthBlocks.push({
+      type: "element",
+      tagName: "p",
+      properties: {},
+      children: restInline,
+    });
+  }
+  truthBlocks.push(...trailingBlocks);
+  return { claim, truthBlocks };
+}
+
+/**
+ * 「## 常见误解」下的 `- **误解陈述** 真相说明` 列表自动升级为原生 HTML/CSS 误区对照卡片：
+ * 既保留高显著性的语义色条、卡片边框与「误区 / 真相」视觉锚点，又保留原生文本可复制、
+ * 站内链接可点击、Ctrl+F 可检索、KaTeX 公式与窄屏自适应折行，零改动全站 Markdown 正文。
+ */
+export function rehypeMythCards() {
+  return (root: HastNode) => {
+    const kids = root.children;
+    if (!kids?.length) return;
+    for (let i = 0; i < kids.length; i++) {
+      const node = kids[i];
+      if (
+        !(
+          node?.type === "element" &&
+          node.tagName === "h2" &&
+          (node.properties?.id === "常见误解" || textOf(node).trim() === "常见误解")
+        )
+      ) {
+        continue;
+      }
+      for (let j = i + 1; j < kids.length; j++) {
+        const sibling = kids[j];
+        if (sibling?.type === "element" && sibling.tagName === "h2") break;
+        if (sibling?.type !== "element" || sibling.tagName !== "ul") continue;
+        const listItems = (sibling.children ?? []).filter(
+          (c): c is HastNode => c.type === "element" && c.tagName === "li",
+        );
+        if (listItems.length === 0) continue;
+        const parsed = listItems.map(parseMythListItem);
+        if (parsed.some((p) => p === null)) continue;
+
+        sibling.properties = {
+          ...(sibling.properties ?? {}),
+          className: ["wiki-myth-list"],
+          "data-testid": "wiki-myth-list",
+        };
+        for (let k = 0; k < listItems.length; k++) {
+          const li = listItems[k]!;
+          const item = parsed[k]!;
+          li.properties = {
+            ...(li.properties ?? {}),
+            className: ["wiki-myth-item"],
+          };
+          li.children = [
+            {
+              type: "element",
+              tagName: "div",
+              properties: { className: ["wiki-myth-claim"] },
+              children: [
+                {
+                  type: "element",
+                  tagName: "span",
+                  properties: {
+                    className: ["wiki-myth-index"],
+                    "aria-hidden": "true",
+                  },
+                  children: [{ type: "text", value: String(k + 1).padStart(2, "0") }],
+                },
+                {
+                  type: "element",
+                  tagName: "strong",
+                  properties: { className: ["wiki-myth-claim-text"] },
+                  children: item.claim.children ?? [],
+                },
+              ],
+            },
+            {
+              type: "element",
+              tagName: "div",
+              properties: { className: ["wiki-myth-truth"] },
+              children: [
+                {
+                  type: "element",
+                  tagName: "span",
+                  properties: {
+                    className: ["wiki-myth-badge", "wiki-myth-badge-truth"],
+                    "aria-hidden": "true",
+                  },
+                  children: [{ type: "text", value: "✓" }],
+                },
+                {
+                  type: "element",
+                  tagName: "div",
+                  properties: { className: ["wiki-myth-truth-body"] },
+                  children: item.truthBlocks,
+                },
+              ],
+            },
+          ];
+        }
+
+        kids[j] = {
+          type: "element",
+          tagName: "div",
+          properties: {
+            className: ["wiki-myth-board"],
+            "data-testid": "wiki-myth-board",
+          },
+          children: [
+            {
+              type: "element",
+              tagName: "div",
+              properties: {
+                className: ["wiki-myth-head"],
+                "aria-hidden": "true",
+              },
+              children: [
+                {
+                  type: "element",
+                  tagName: "span",
+                  properties: { className: ["wiki-myth-head-myth"] },
+                  children: [{ type: "text", value: "✕ 常见直觉误区" }],
+                },
+                {
+                  type: "element",
+                  tagName: "span",
+                  properties: { className: ["wiki-myth-head-truth"] },
+                  children: [{ type: "text", value: "✓ 源码与机制真相" }],
+                },
+              ],
+            },
+            sibling,
+          ],
+        };
+      }
+    }
+  };
+}
+
 /**
  * 页末「## 对照源码」承载源码路径、行号与版本核验细节：默认折叠让初学者顺畅读完教学主干，
  * 同时完整保留原 DOM 子树与标题 id，支持手动展开、#锚点直达自动展开与页内查找命中自动展开。
@@ -432,6 +615,7 @@ export const WIKI_REHYPE_PLUGINS: Options["rehypePlugins"] = [
   rehypeCodeBreaks,
   rehypeTableLabels,
   rehypeTextGrid,
+  rehypeMythCards,
   rehypeCollapsibleSourceSection,
 ];
 

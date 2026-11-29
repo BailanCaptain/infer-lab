@@ -1,16 +1,16 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 558" width="900" height="558" font-family="var(--font-sans)" role="img" aria-label="昇腾容器三层上线取证链与五大环境变量起服误区源码真相">
-  <title>宿主设备 → 容器可见（A3 一卡双节点）→ API 就绪与非空生成三层取证链及 v0.30.0 真相</title>
-  <desc>上半区串联宿主机物理设备（Atlas A3 双 Die 一卡两设备成对透传）、容器可见设备（ASCEND_RT_VISIBLE_DEVICES）与 API 就绪三步探针（/health=200 到首条生成非空）；下半区对照 weight_nz_mode、HCCL unknown 判读与 get_served_model_name 路径回退。</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 278" width="900" height="278" font-family="var(--font-sans)" role="img" aria-label="昇腾容器三层上线取证链：宿主设备、容器可见与 API 探针图">
+  <title>宿主设备（A3 一卡两节点）→ 容器可见设备 → API 就绪与非空生成三层取证链</title>
+  <desc>串联宿主机物理设备（Atlas A3 双 Die 一卡两设备成对透传）、容器可见设备（ASCEND_RT_VISIBLE_DEVICES）与 API 就绪三步探针（/health=200、/v1/models 与 /v1/chat/completions 非空生成）以及 SIGINT 优雅停服纪律。</desc>
   <defs>
     <marker id="es-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
       <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#087f73"/>
     </marker>
   </defs>
 
-  <!-- Section 1: 3-Layer Verification Chain (Host -> Container -> API Probe) -->
-  <text x="16" y="28" font-size="16" font-weight="700" fill="#17211f">1. 上线三层取证链：宿主设备（A3 一卡两节点）→ 容器可见设备 → API 就绪与首单吐字</text>
+  <rect x="0" y="0" width="900" height="278" fill="#fbfaf6"/>
+  <text x="16" y="28" font-size="16" font-weight="700" fill="#17211f">上线三层取证链：宿主设备（A3 一卡两节点）→ 容器可见设备 → API 就绪与首单吐字</text>
 
-  <rect x="14" y="42" width="872" height="220" rx="10" fill="#fbfaf6" stroke="#d8d8cf" stroke-width="1.3"/>
+  <rect x="14" y="42" width="872" height="220" rx="10" fill="#ffffff" stroke="#d8d8cf" stroke-width="1.3"/>
 
   <!-- Layer 1: Host Device Layer -->
   <rect x="26" y="56" width="252" height="168" rx="8" fill="#fff4cf" stroke="#c78300" stroke-width="1.2"/>
@@ -50,43 +50,4 @@
   <text x="732" y="195" text-anchor="middle" font-size="12" font-weight="700" fill="#065f56">3) /v1/chat/completions 实吐非空文本</text>
 
   <text x="26" y="247" font-size="12" fill="#17211f">优雅停服：优先发 SIGINT 释放设备句柄（严禁直接 kill -9 留僵尸 Worker 占死显存）；仅三步探针全通才切入流量。</text>
-
-  <!-- Section 2: 3 Diagnostic Domain Columns -->
-  <text x="16" y="292" font-size="16" font-weight="700" fill="#17211f">2. 祖传脚本常见踩坑 vs v0.30.0 源码核查判据</text>
-
-  <!-- Col A -->
-  <rect x="14" y="306" width="282" height="238" rx="9" fill="#fbfaf6" stroke="#b54237" stroke-width="1.3"/>
-  <text x="28" y="331" font-size="14" font-weight="700" fill="#8f3229">A. 已下线旧变量 vs 新配置键</text>
-  <text x="28" y="356" font-size="12.5" fill="#8f3229">✗ 误区：照抄旧帖在 v0.30.0 导出</text>
-  <text x="28" y="376" font-family="var(--font-mono)" font-size="12" fill="#8f3229">VLLM_ASCEND_ENABLE_NZ=0</text>
-  <text x="28" y="402" font-size="12.5" font-weight="700" fill="#065f56">✓ 真相：已从 envs.py 彻底移除</text>
-  <text x="28" y="423" font-size="12.5" font-weight="700" fill="#065f56">（仓内零读取，静默不生效）</text>
-  <text x="28" y="448" font-size="12" fill="#4d5652">关转 NZ 须改传 additional-config</text>
-  <text x="28" y="469" font-family="var(--font-mono)" font-size="12" fill="#4d5652">weight_nz_mode: 0；310P 须传</text>
-  <text x="28" y="490" font-size="12" fill="#4d5652">float16 且关 enable_npugraph_ex</text>
-  <text x="28" y="515" font-size="12" fill="#8f3229">升级务必对照当前版本 envs.py</text>
-
-  <!-- Col B -->
-  <rect x="309" y="306" width="282" height="238" rx="9" fill="#fbfaf6" stroke="#9a4b86" stroke-width="1.3"/>
-  <text x="323" y="331" font-size="14" font-weight="700" fill="#7a3a6a">B. HCCL 变量与开发版号校验</text>
-  <text x="323" y="356" font-size="12.5" fill="#8f3229">✗ 误区：无 Python 读点必为错词，</text>
-  <text x="323" y="376" font-size="12" fill="#8f3229">或单机把跨机二十个变量全抄上</text>
-  <text x="323" y="402" font-size="12.5" font-weight="700" fill="#065f56">✓ 真相：底层 libhccl.so 可消费</text>
-  <text x="323" y="423" font-size="12.5" font-weight="700" fill="#065f56">无仓内读点标 unknown 按需精简</text>
-  <text x="323" y="448" font-size="12" fill="#4d5652">单机最小起服务不堆跨机参数；</text>
-  <text x="323" y="469" font-size="12" fill="#4d5652">源码装非标准版号 vllm 时，</text>
-  <text x="323" y="490" font-family="var(--font-mono)" font-size="12" fill="#4d5652">vllm_version_is 依赖 VLLM_VERSION</text>
-  <text x="323" y="515" font-size="12" fill="#7a3a6a">覆盖，否则抛 InvalidVersion</text>
-
-  <!-- Col C -->
-  <rect x="604" y="306" width="282" height="238" rx="9" fill="#fbfaf6" stroke="#4c65b6" stroke-width="1.3"/>
-  <text x="618" y="331" font-size="14" font-weight="700" fill="#3a4f93">C. 模型注册名回退与 404 防护</text>
-  <text x="618" y="356" font-size="12.5" fill="#8f3229">✗ 误区：省略 --served-model-name</text>
-  <text x="618" y="376" font-size="12" fill="#8f3229">请求里写短名 &quot;qwen3&quot; 盼自动匹配</text>
-  <text x="618" y="402" font-size="12.5" font-weight="700" fill="#065f56">✓ 真相：get_served_model_name()</text>
-  <text x="618" y="423" font-size="12.5" font-weight="700" fill="#065f56">默认回退完整模型路径字符串</text>
-  <text x="618" y="448" font-size="12" fill="#4d5652">如注册成 /root/.cache/Qwen3-8B，</text>
-  <text x="618" y="469" font-size="12" fill="#4d5652">传不一致短名会在入口直接回 404</text>
-  <text x="618" y="490" font-size="12" fill="#4d5652">上线务必显式传 --served-model-name</text>
-  <text x="618" y="515" font-size="12" fill="#3a4f93">并用探针第 2 步 /v1/models 核验</text>
 </svg>

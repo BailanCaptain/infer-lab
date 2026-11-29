@@ -495,6 +495,8 @@ export interface ValidateNativeSvgOptions {
   publicRoot?: string;
 }
 
+export const MAX_NATIVE_SVG_WIDTH = 1160;
+
 export function validateNativeSvg(
   rawSvg: string,
   expectedSize: readonly [number, number],
@@ -513,8 +515,8 @@ export function validateNativeSvg(
   }
 
   const [expW, expH] = expectedSize;
-  if (!(expW > 0 && expH > 0 && expW <= 900)) {
-    issues.push(`原生 SVG 画布尺寸 ${expW}×${expH} 不合法（必须为正数且宽度 ≤ 900）`);
+  if (!(expW > 0 && expH > 0 && expW <= MAX_NATIVE_SVG_WIDTH)) {
+    issues.push(`原生 SVG 画布尺寸 ${expW}×${expH} 不合法（必须为正数且宽度 ≤ ${MAX_NATIVE_SVG_WIDTH}）`);
   }
   const viewBox = getAttr(root, "viewBox");
   const widthAttr = getAttr(root, "width");

@@ -333,7 +333,7 @@ file: chunked-prefill-fig-myths
 ```
 
 - **「chunked prefill 是要手动打开的优化」**——默认开着。用户未显式设置开关时，框架按模型是否支持分块来决定；生成式 encoder-decoder（编码器先处理输入、解码器再生成输出的结构）返回不支持，因此不能概括成所有生成式模型都默认开启。每步预算与单条上限管开启后怎样切分，是否开启由开关与模型支持条件共同决定。
-- **「切开以后总计算量变少了」**——没有变少。因果打分的位置对切不切都一样多，还多了重复读旧历史和每步的调度采样杂活；它换来的是单步工作量封顶。
+- **「切开以后总计算量变少了，或者块切得越碎越好」**——没有变少，也绝非越碎越好。因果打分的位置对切不切都一样多，切太碎反而会成倍放大历史 KV 重复读取带宽、每步调度与空采样过滤杂活并推高长请求 TTFT；它换来的是单步工作量封顶。
 - **「每一段都会吐出一个 token」**——只有最后一段产出首个输出 token `y₀`。中间几段虽然也会采样，但结果被直接丢弃，不追加到请求输出。
 - **「后一段要把前几段的结果拼起来」**——没有拼接这一步。后一段从下一个位置号接着算，直接读前面存下的 KV 历史或递推状态。
 - **「关掉它，正在生成的请求就不会被 prefill 拖慢」**——恰恰相反。关掉后每步预算必须开到装得下最长输入，单步涌入的位置只会更多；真正让 prefill 与 decode 不挤在同一步的做法是把两者拆到不同节点，即 [PD 分离](pd-disaggregation.md)。
@@ -362,7 +362,7 @@ file: chunked-prefill-fig-myths
 
 ### 开销和什么时候别开
 
-- **步前记账、未完采样丢弃与执行标签。** `_update_after_schedule` 在前向前先把本步数加进 `num_computed_tokens` 并按 `< num_tokens + num_output_placeholders` 置 `is_prefill_chunk` [C4]，Worker 按步前 `num_computed_tokens_cpu` 编位置号。runner 按 `optimistic_seq_lens < num_tokens` 生成 `discard_requests_mask` / `discard_request_indices`，采样后将带种子 RNG offset 回拨 `4` [C15]（同步普通采样直接清空对应行、投机拒绝采样按丢弃行过滤、异步路径先从下步输入与请求输出排除再待拷回后清空或过滤，见来源 48–51）。在 MRV1 `_build_attn_state` 中，局部状态先按全 `0`（`PrefillNoCache`）、全排 `1`（`DecodeOnly` 或 MTP 下 `SpecDecoding`）、有效 token 全 `1`（开投机为 `SpecDecoding`、未开为 `ChunkedPrefill`）、最后看分块开关（`ChunkedPrefill` / `PrefillCacheHit`）求值，再把非 MTP 的 `SpecDecoding` 后置改写为 `ChunkedPrefill` [C16]；本页 `6/6/2` 与 `8144/8144/3712` 各段均大于 `1`，单进首段为 `PrefillNoCache`、后段及混批为 `ChunkedPrefill`（若末段恰好剩 `1` 且同批全排 `1`，则会先落入 `DecodeOnly` 或 `SpecDecoding`）。
+- **步前记账、未完采样丢弃与执行标签。** `_update_after_schedule` 在前向前先把本步数加进 `num_computed_tokens` 并按 `< num_tokens + num_output_placeholders` 置 `is_prefill_chunk` [C4]，Worker 按步前 `num_computed_tokens_cpu` 编位置号。runner 按 `optimistic_seq_lens_cpu`（`optimistic_seq_lens < num_tokens`）生成 `discard_requests_mask` / `discard_request_indices`，采样后将带种子 RNG offset 回拨 `4` [C15]（同步普通采样直接清空对应行、投机拒绝采样按丢弃行过滤、异步路径先从下步输入与请求输出排除再待拷回后清空或过滤，见来源 48–51）。在 MRV1 `_build_attn_state` 中，局部状态先按全 `0`（`PrefillNoCache`）、全排 `1`（`DecodeOnly` 或 MTP 下 `SpecDecoding`）、有效 token 全 `1`（开投机为 `SpecDecoding`、未开为 `ChunkedPrefill`）、最后看分块开关（`ChunkedPrefill` / `PrefillCacheHit`）求值，再把非 MTP 的 `SpecDecoding` 后置改写为 `ChunkedPrefill` [C16]；本页 `6/6/2` 与 `8144/8144/3712` 各段均大于 `1`，单进首段为 `PrefillNoCache`、后段及混批为 `ChunkedPrefill`（若末段恰好剩 `1` 且同批全排 `1`，则会先落入 `DecodeOnly` 或 `SpecDecoding`）。
 - **跨段读历史与预算调参方向。** GLM 的 KDA 按 `has_initial_state` 接上一段状态并 `output_final_state=True` 写回（算子内部 `64` 位置分段常量见来源 39 `kimi_kda.py#L38`），稀疏 MLA 元数据取 `seq_lens` 全长、清单宽 `index_topk + index_kpool - 1`（见来源 18–19）。上游优化文档指出小预算（如 `2048`）偏 ITL、大预算偏 TTFT [S20]；昇腾流水线与 CPP 文档指出 `PP > 1` 分摊层与 KV 并省去非末级 logits 峰值，CPP 推荐把预算放宽至固定分块的 `2~4` 倍 [S70][S71]，但具体耗时受历史长度与通信制约，不能同时保证 TTFT、ITL 与吞吐最优。
 - **要求逐位确定性（batch invariance）时必须显式关闭。** `v0.30.0` 与 `main` 的昇腾 `batch_invariance.md` 写明该模式不支持 chunked prefill、prefix caching 及驱逐后重算恢复进度的抢占，须显式传 `--no-enable-chunked-prefill --no-enable-prefix-caching --block-size 128` [S69][S77]（此要求仅限 batch invariance 模式，不可推广到常规部署；双机照做还须先满足预算 `>= max_model_len`）。分块不等同于 [PD 分离](pd-disaggregation.md)。
 

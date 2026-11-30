@@ -11,7 +11,7 @@
 ### 在线直达
 
 - 🌐 **3D 城市开场首页**：https://bailancaptain.github.io/infer-lab/
-- 📖 **知识库总览（12 大主题 · 204 篇）**：https://bailancaptain.github.io/infer-lab/#/wiki
+- 📖 **知识库总览（12 大主题 · 206 篇）**：https://bailancaptain.github.io/infer-lab/#/wiki
 - 🧭 **阅读指南与起步路线**：https://bailancaptain.github.io/infer-lab/#/wiki/learning-guide
 - 🛠️ **部署与排障工作台（三站主链 + 8 关闯关）**：https://bailancaptain.github.io/infer-lab/#/tools
 - 🧊 **3D 模型探索 / 硬件探索**：[模型探索](https://bailancaptain.github.io/infer-lab/#/model) · [硬件探索](https://bailancaptain.github.io/infer-lab/#/hardware)
@@ -35,13 +35,13 @@
 
 ## 核心能力
 
-### 1. 源码钉点知识库（204 篇正式页 · 12 大主题）
+### 1. 源码钉点知识库（206 篇正式页 · 12 大主题）
 - **版本基线明确**：以 `vllm-ascend v0.30.0 (c09d3e20)` + `vllm (ced6857a)` 为全站默认主基线，文末默认折叠的「对照源码」区同步列出 `v0.23.0` / `v0.26.0rc` / `v0.30.0` / `main` 四版演进差异与精确行号锚点。
 - **双标尺讲透机制**：主线算例采用 **Qwen3-8B（Dense GQA）** 与 **Qwen3-30B-A3B（MoE）**，并在第 `09` 篇「旗舰异构模型全案」深入剖析 **GLM-5.3-Flash** 与 **DeepSeek-V4.1-Flash**，同时收录 **Ascend 910B3** 单卡/八卡真机实测基线。
 - **双路快速检索**：左栏吸顶目录搜索按概念/别名/参数瞬时过滤；顶栏「搜索全文」（`Ctrl+K` / `Cmd+K`）纯静态离线支持全库检索与跳转；支持切换「因果星图」按前置依赖漫游。
 
 ### 2. 多层视觉与可交互演算
-- **707 张高清 2D 矢量图**：采用暖矿物语义色系，包含 **43 张透明底立体剖面与微缩场景图（`PLATE`）** 与各类架构/时序/张量/量化图（`FIG`），桌面端按 `1:1` 原始画布宽自适应呈现，支持全屏灯箱缩放，并由 Chromium 实测几何门禁守护零越界、零碰撞、最小字号 `≥ 12px`。
+- **715 张高清 2D 矢量图**：采用暖矿物语义色系，包含 **47 张透明底立体剖面与微缩场景图（`PLATE`）** 与各类架构/时序/张量/量化图（`FIG`），桌面端按 `1:1` 原始画布宽自适应呈现，支持全屏灯箱缩放，并由 Chromium 实测几何门禁守护零越界、零碰撞、最小字号 `≥ 12px`。
 - **8 个精选交互 2D 沙盘 + 6 模式交互公式尺**：覆盖 BPE 分词、Chunked Prefill 预算、ACL Graph 录图余量、MoE 路由、投机解码、Roofline 算术强度、显存瀑布与 Context Parallel 交错槽位；页内嵌 6 模式 `FormulaRuler` 随手换数复算。
 - **3D 探索与内嵌场景**：14 篇核心概念页共 16 处内嵌 `wiki-scene` 交互 3D 场景，配合独立 `/#/model`（逐层计算）与 `/#/hardware`（从机柜下钻至昇腾芯片与显存部署透视）双入口。
 
@@ -99,7 +99,7 @@ infer-lab/
 │   ├── viz2d/         # 2D 交互可视化组件
 │   ├── content/       # 知识库 Schema、检索索引、2D 交互注册与安全清洗
 │   └── app/           # React 19 页面、阅读器壳层、工作台与 3D 视图
-├── wiki/              # 204 篇 Markdown 正文、707 份图 YAML/SVG、版本 seeds 与只读指南
+├── wiki/              # 206 篇 Markdown 正文、715 份图 YAML/SVG、版本 seeds 与只读指南
 ├── server/            # 可选本地问答与审阅工作流后端
 ├── scripts/           # 知识构建、图编译、SVG 几何验收、源码行号审计与 MCP 脚本
 ├── tests/             # Playwright 端到端验收套件

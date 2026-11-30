@@ -9,8 +9,8 @@ export default defineConfig({
     // Windows forks can fail at spawn (EPERM) before a test runs. Keep isolated workers,
     // but avoid a fresh OS process for each file; CLI tests still spawn the actual CLI.
     pool: process.platform === "win32" ? "threads" : "forks",
-    // Serialize filesystem/CLI fixtures on Windows; in-test concurrency checks stay intact.
-    maxWorkers: process.platform === "win32" ? 1 : 4,
+    // Serialize filesystem/CLI fixtures on Windows; cap GitHub Actions 2-vCPU Ubuntu runners at 2 workers to prevent fork CPU/RAM starvation.
+    maxWorkers: process.platform === "win32" ? 1 : process.env.CI ? 2 : 4,
     projects: [
       {
         extends: true,

@@ -14,7 +14,7 @@ let snapshot: Awaited<ReturnType<typeof readKnowledgeSnapshot>>;
 beforeAll(async () => {
   cpSync(join(process.cwd(), "wiki"), join(fixture.root, "wiki"), {
     recursive: true,
-    filter: (path) => !path.split(/[\\/]/).includes("_jobs"),
+    filter: (path) => !path.split(/[\\/]/).some((seg) => seg === "_jobs" || seg === "_drafts"),
   });
   snapshot = await readKnowledgeSnapshot(fixture.root);
 }, 30_000); // Copying and indexing the full published corpus is integration setup.

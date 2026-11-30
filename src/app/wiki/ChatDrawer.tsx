@@ -512,15 +512,10 @@ export function ChatPane({
                 {m.gapNotice}
               </p>
             )}
-            {m.quality && (
+            {m.quality && !(m.quality.status === "checked" && m.quality.decision.satisfied === true) && (
               <p
                 role="status"
-                className={
-                  m.quality.status === "unavailable" ||
-                  (m.quality.status === "checked" && m.quality.decision.satisfied !== true)
-                    ? "wiki-chat-uncited"
-                    : "wiki-chat-reading wiki-chat-quality-ok"
-                }
+                className={m.quality.status === "checking" ? "wiki-chat-reading" : "wiki-chat-uncited"}
                 data-testid="chat-quality"
               >
                 {m.quality.status === "checking"
@@ -530,28 +525,46 @@ export function ChatPane({
                     : `独立核对：${QUALITY_LABELS[m.quality.decision.classification] ?? "已完成核对"}。${m.quality.decision.reason}（模型判断，仅限所查材料）`}
               </p>
             )}
-            {m.role === "agent" && (m.status === "complete" || Boolean(m.answerId)) && (
-              <div className="wiki-chat-msg-actions" data-testid="chat-msg-actions">
-                {m.text && <CopyReplyButton text={m.text} />}
-                {!isBackendUnavailable && m.answerId && (
-                  <AnswerSave answerId={m.answerId} onReview={onReview} />
+            {((m.role === "agent" && (m.status === "complete" || Boolean(m.answerId))) ||
+              (m.quality?.status === "checked" && m.quality.decision.satisfied === true) ||
+              !!m.related?.length) && (
+              <div className="wiki-chat-card-footer">
+                {((m.role === "agent" && (m.status === "complete" || Boolean(m.answerId))) ||
+                  (m.quality?.status === "checked" && m.quality.decision.satisfied === true)) && (
+                  <div className="wiki-chat-msg-actions" data-testid="chat-msg-actions">
+                    {m.role === "agent" && (m.status === "complete" || Boolean(m.answerId)) && m.text && (
+                      <CopyReplyButton text={m.text} />
+                    )}
+                    {m.role === "agent" &&
+                      (m.status === "complete" || Boolean(m.answerId)) &&
+                      !isBackendUnavailable &&
+                      m.answerId && <AnswerSave answerId={m.answerId} onReview={onReview} />}
+                    {m.quality?.status === "checked" && m.quality.decision.satisfied === true && (
+                      <details className="wiki-chat-quality-details" data-testid="chat-quality">
+                        <summary>
+                          独立核对：{QUALITY_LABELS[m.quality.decision.classification] ?? "已完成核对"}
+                        </summary>
+                        <p role="status">{m.quality.decision.reason}（模型判断，仅限所查材料）</p>
+                      </details>
+                    )}
+                  </div>
+                )}
+                {!!m.related?.length && (
+                  <nav className="wiki-chat-related" data-testid="chat-related" aria-label="接着可以看">
+                    <strong>接着可以看</strong>
+                    <ul>
+                      {m.related.map((page) => (
+                        <li key={page.id}>
+                          <WikiContentLink href={page.href} currentId={currentId} title={page.note}>
+                            {page.title}
+                          </WikiContentLink>
+                          <span> · {page.note}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </nav>
                 )}
               </div>
-            )}
-            {!!m.related?.length && (
-              <nav data-testid="chat-related" aria-label="接着可以看">
-                <strong>接着可以看</strong>
-                <ul>
-                  {m.related.map((page) => (
-                    <li key={page.id}>
-                      <WikiContentLink href={page.href} currentId={currentId} title={page.note}>
-                        {page.title}
-                      </WikiContentLink>
-                      <span> · {page.note}</span>
-                    </li>
-                  ))}
-                </ul>
-              </nav>
             )}
           </div>
         ))}

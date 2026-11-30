@@ -474,4 +474,75 @@ describe("ChatDrawer 会话早期持久化与卸载刷盘", () => {
     );
     expect(downHtml).toMatch(/data-testid="chat-retry-failed"[^>]*disabled=""/);
   });
+
+  it("collapses satisfied quality checks into a quiet footer disclosure while keeping warnings inline and related links compact", () => {
+    const baseChat = {
+      msgs: [
+        {
+          key: "a-ok",
+          role: "agent" as const,
+          status: "complete" as const,
+          text: "KV Cache 显存按块分配。",
+          answerId: "ans-1",
+          quality: {
+            status: "checked" as const,
+            revision: "rev-1",
+            jobId: "job-1",
+            decision: {
+              satisfied: true,
+              classification: "covered" as const,
+              reason: "已对照 kv-cache 页面核实。",
+              evidence: [],
+              answerQuote: "",
+            },
+          },
+          related: [
+            {
+              id: "paged-attention",
+              title: "PagedAttention",
+              href: "#/wiki/paged-attention",
+              note: "分页映射",
+            },
+          ],
+        },
+        {
+          key: "a-warn",
+          role: "agent" as const,
+          status: "complete" as const,
+          text: "部分版本待确认。",
+          quality: {
+            status: "unavailable" as const,
+            reason: "judge timeout",
+          },
+        },
+      ],
+      input: "",
+      setInput: () => {},
+      clear: () => {},
+      busy: false,
+      send: async () => {},
+      stop: () => {},
+      storageError: "",
+    };
+
+    const html = renderToStaticMarkup(
+      createElement(ChatDrawerModule.ChatPane, {
+        id: "wiki-panel-chat",
+        chat: baseChat,
+        backendAvailable: "online" as never,
+        hidden: false,
+        onReview: () => {},
+      }),
+    );
+
+    expect(html).toContain('class="wiki-chat-card-footer"');
+    expect(html).toContain('<details class="wiki-chat-quality-details" data-testid="chat-quality">');
+    expect(html).toContain("已对照 kv-cache 页面核实。");
+    expect(html).toContain('class="wiki-chat-related" data-testid="chat-related"');
+    expect(html).toContain("存进 Wiki");
+    // Warning quality status must remain directly visible as a status paragraph (not collapsed)
+    expect(html).toContain(
+      '<p role="status" class="wiki-chat-uncited" data-testid="chat-quality">独立核对未完成',
+    );
+  });
 });

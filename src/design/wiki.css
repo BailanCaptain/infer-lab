@@ -1425,14 +1425,13 @@ summary.wiki-toc-part-head::-webkit-details-marker {
   box-shadow: 0 2px 8px color-mix(in srgb, var(--color-ink) 4%, transparent);
 }
 
-.wiki-chat-quality-ok {
-  margin-top: 8px;
-  padding: 5px 9px;
-  border-radius: 7px;
-  background: var(--color-surface);
-  font-size: var(--text-micro);
-  line-height: 1.55;
-  color: var(--color-ink-faint);
+.wiki-chat-card-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid color-mix(in srgb, var(--color-line) 75%, transparent);
 }
 
 .wiki-chat-msg-actions {
@@ -1440,9 +1439,6 @@ summary.wiki-toc-part-head::-webkit-details-marker {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  margin-top: 10px;
-  padding-top: 8px;
-  border-top: 1px solid color-mix(in srgb, var(--color-line) 75%, transparent);
 }
 
 .wiki-chat-msg-actions > button:not(.wiki-chat-copy-reply) {
@@ -1470,7 +1466,62 @@ summary.wiki-toc-part-head::-webkit-details-marker {
   color: var(--color-accent-hover);
 }
 
+.wiki-chat-quality-details {
+  margin-left: auto;
+  max-width: 100%;
+  font-size: var(--text-micro);
+  color: var(--color-ink-faint);
+}
+
+.wiki-chat-quality-details[open] {
+  flex: 1 1 100%;
+  margin-left: 0;
+  padding: 6px 10px;
+  border: 1px solid color-mix(in srgb, var(--color-line) 75%, transparent);
+  border-radius: 8px;
+  background: var(--color-surface);
+}
+
+.wiki-chat-quality-details > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-accent-soft) 55%, var(--color-surface));
+  color: var(--color-ink-muted);
+  font-size: var(--text-micro);
+  font-weight: 500;
+  line-height: 1.4;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+
+.wiki-chat-quality-details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.wiki-chat-quality-details > summary::after {
+  content: "▸";
+  font-size: 10px;
+  opacity: 0.7;
+  transition: transform 140ms ease;
+}
+
+.wiki-chat-quality-details[open] > summary::after {
+  transform: rotate(90deg);
+}
+
+.wiki-chat-quality-details > p {
+  margin: 6px 0 0 !important;
+  font-size: var(--text-micro);
+  line-height: 1.55;
+  color: var(--color-ink-muted);
+}
+
 .wiki-chat-msg-actions > .wiki-save {
+  order: 10;
   flex: 1 1 100%;
   margin-top: 4px;
   border-radius: var(--radius-field);
@@ -3153,22 +3204,41 @@ summary.wiki-toc-part-head::-webkit-details-marker {
 }
 
 [data-testid="chat-related"] {
-  margin-top: 12px;
-  padding-top: 10px;
-  border-top: 1px solid var(--border);
-  font-size: max(17px, var(--text-body));
-  line-height: 1.85;
+  margin: 0;
+  padding-top: 6px;
+  border-top: 1px dashed color-mix(in srgb, var(--color-line) 65%, transparent);
+  font-size: var(--text-caption);
+  line-height: 1.5;
+}
+
+.wiki-chat [data-testid="chat-related"] :where(strong) {
+  display: block;
+  margin-bottom: 4px;
+  font-size: var(--text-micro);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--color-ink-faint);
 }
 
 .wiki-chat [data-testid="chat-related"] ul {
-  margin: 12px 0;
-  padding-left: 22px;
+  margin: 0;
+  padding-left: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
+
 .wiki-chat [data-testid="chat-related"] li {
-  margin-bottom: 12px;
+  margin: 0;
+  color: var(--color-ink-muted);
+  font-size: var(--text-caption);
+  line-height: 1.45;
 }
-.wiki-chat [data-testid="chat-related"] :where(strong) {
-  font-size: 18px;
+
+.wiki-chat [data-testid="chat-related"] li > span {
+  font-size: var(--text-micro);
+  color: var(--color-ink-faint);
 }
 
 /* 落地页的「从这里开始」：44 页摊开时，读者第一眼要看见的是入口，不是目录 */

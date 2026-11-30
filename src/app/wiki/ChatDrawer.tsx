@@ -540,7 +540,10 @@ export function ChatPane({
                       !isBackendUnavailable &&
                       m.answerId && <AnswerSave answerId={m.answerId} onReview={onReview} />}
                     {m.quality?.status === "checked" && m.quality.decision.satisfied === true && (
-                      <details className="wiki-chat-quality-details" data-testid="chat-quality">
+                      <details
+                        className="wiki-chat-quality-details wiki-chat-quality-ok"
+                        data-testid="chat-quality"
+                      >
                         <summary>
                           独立核对：{QUALITY_LABELS[m.quality.decision.classification] ?? "已完成核对"}
                         </summary>

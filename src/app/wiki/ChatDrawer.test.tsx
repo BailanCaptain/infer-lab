@@ -536,7 +536,9 @@ describe("ChatDrawer 会话早期持久化与卸载刷盘", () => {
     );
 
     expect(html).toContain('class="wiki-chat-card-footer"');
-    expect(html).toContain('<details class="wiki-chat-quality-details" data-testid="chat-quality">');
+    expect(html).toContain(
+      '<details class="wiki-chat-quality-details wiki-chat-quality-ok" data-testid="chat-quality">',
+    );
     expect(html).toContain("已对照 kv-cache 页面核实。");
     expect(html).toContain('class="wiki-chat-related" data-testid="chat-related"');
     expect(html).toContain("存进 Wiki");

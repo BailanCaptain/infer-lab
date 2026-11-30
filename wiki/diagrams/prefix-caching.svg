@@ -53,7 +53,7 @@
   <!-- Block 1 -->
   <rect x="292" y="102" width="144" height="140" rx="8" fill="#ffffff" stroke="#4c65b6" stroke-width="1.6"/>
   <text x="364" y="124" text-anchor="middle" font-size="14" font-weight="700" fill="#3a4f93">Block 1（写满）</text>
-  <text x="364" y="142" text-anchor="middle" font-size="12" font-family="var(--font-mono)" fill="#4d5652">H₁ = hash(∅, t0..3)</text>
+  <text x="364" y="142" text-anchor="middle" font-size="12" font-family="var(--font-mono)" fill="#4d5652">H₁=hash(∅,t0..3)</text>
   <!-- 4 token slots -->
   <g font-family="var(--font-mono)" font-size="12" font-weight="700" fill="#3a4f93">
     <rect x="302" y="154" width="28" height="30" rx="4" fill="#e8edff" stroke="#4c65b6" stroke-width="1.1"/>
@@ -75,7 +75,7 @@
   <!-- Block 2 -->
   <rect x="470" y="102" width="144" height="140" rx="8" fill="#ffffff" stroke="#4c65b6" stroke-width="1.6"/>
   <text x="542" y="124" text-anchor="middle" font-size="14" font-weight="700" fill="#3a4f93">Block 2（写满）</text>
-  <text x="542" y="142" text-anchor="middle" font-size="12" font-family="var(--font-mono)" fill="#4d5652">H₂ = hash(H₁, t4..7)</text>
+  <text x="542" y="142" text-anchor="middle" font-size="12" font-family="var(--font-mono)" fill="#4d5652">H₂=hash(H₁,t4..7)</text>
   <!-- 4 token slots -->
   <g font-family="var(--font-mono)" font-size="12" font-weight="700" fill="#3a4f93">
     <rect x="480" y="154" width="28" height="30" rx="4" fill="#e8edff" stroke="#4c65b6" stroke-width="1.1"/>

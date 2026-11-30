@@ -49,7 +49,7 @@
   </g>
 
   <g font-size="12.5" fill="#4d5652">
-    <text x="566" y="71">未特判的 HCCL 组一律落此（含 v0.30.0 edp / main etp）</text>
+    <text x="566" y="71">未特判组一律落此（含 edp / main etp）</text>
     <text x="416" y="109">仅 MRv1 动态 EPLB 建组时使用</text>
     <text x="342" y="147"><tspan font-family="var(--font-mono)">max(⌈(dp+1)×4/1024²⌉, 50)</tspan>；默认走 CPU gloo</text>
     <text x="488" y="185">按需建组，不代表每次启动必占 1 MiB</text>
@@ -109,21 +109,21 @@
   <!-- Left panel: KV accounting pipeline -->
   <rect x="16" y="506" width="468" height="136" rx="8" fill="#ece9df" stroke="#b8bcb5" stroke-width="1.4"/>
   <text x="30" y="528" font-size="13.5" font-weight="700" fill="#17211f">KV 预算按「非 torch 实测增量」扣减（不按配置值累加）</text>
-  <rect x="30" y="540" width="98" height="42" rx="5" fill="#ffffff" stroke="#66716d" stroke-width="1.2"/>
-  <text x="79" y="558" text-anchor="middle" font-size="12" font-weight="700" fill="#17211f">① 拍快照</text>
-  <text x="79" y="574" text-anchor="middle" font-size="12" font-family="var(--font-mono)" fill="#4d5652">before_create</text>
-  <path d="M 128 561 L 144 561" fill="none" stroke="#17211f" stroke-width="1.5" marker-end="url(#arr-d)"/>
-  <rect x="148" y="540" width="102" height="42" rx="5" fill="#e8edff" stroke="#4c65b6" stroke-width="1.2"/>
-  <text x="199" y="558" text-anchor="middle" font-size="12" font-weight="700" fill="#3a4f93">② 建组+装权重</text>
-  <text x="199" y="574" text-anchor="middle" font-size="12" fill="#4d5652">新增通信域</text>
-  <path d="M 250 561 L 266 561" fill="none" stroke="#17211f" stroke-width="1.5" marker-end="url(#arr-d)"/>
-  <rect x="270" y="540" width="90" height="42" rx="5" fill="#fff4cf" stroke="#c78300" stroke-width="1.2"/>
-  <text x="315" y="558" text-anchor="middle" font-size="12" font-weight="700" fill="#936300">③ 跑试算</text>
-  <text x="315" y="574" text-anchor="middle" font-size="12" font-family="var(--font-mono)" fill="#4d5652">profile_run</text>
-  <path d="M 360 561 L 376 561" fill="none" stroke="#17211f" stroke-width="1.5" marker-end="url(#arr-d)"/>
-  <rect x="380" y="540" width="92" height="42" rx="5" fill="#ddf4ef" stroke="#087f73" stroke-width="1.2"/>
-  <text x="426" y="558" text-anchor="middle" font-size="12" font-weight="700" fill="#065f56">④ 算 KV 池</text>
-  <text x="426" y="574" text-anchor="middle" font-size="12" fill="#065f56">扣非 torch Δ</text>
+  <rect x="26" y="540" width="110" height="42" rx="5" fill="#ffffff" stroke="#66716d" stroke-width="1.2"/>
+  <text x="81" y="558" text-anchor="middle" font-size="12" font-weight="700" fill="#17211f">① 拍快照</text>
+  <text x="81" y="574" text-anchor="middle" font-size="12" font-family="var(--font-mono)" fill="#4d5652">before_create</text>
+  <path d="M 136 561 L 146 561" fill="none" stroke="#17211f" stroke-width="1.5" marker-end="url(#arr-d)"/>
+  <rect x="148" y="540" width="100" height="42" rx="5" fill="#e8edff" stroke="#4c65b6" stroke-width="1.2"/>
+  <text x="198" y="558" text-anchor="middle" font-size="12" font-weight="700" fill="#3a4f93">② 建组+权重</text>
+  <text x="198" y="574" text-anchor="middle" font-size="12" fill="#4d5652">新增通信域</text>
+  <path d="M 248 561 L 258 561" fill="none" stroke="#17211f" stroke-width="1.5" marker-end="url(#arr-d)"/>
+  <rect x="260" y="540" width="102" height="42" rx="5" fill="#fff4cf" stroke="#c78300" stroke-width="1.2"/>
+  <text x="311" y="558" text-anchor="middle" font-size="12" font-weight="700" fill="#936300">③ 跑试算</text>
+  <text x="311" y="574" text-anchor="middle" font-size="12" font-family="var(--font-mono)" fill="#4d5652">profile_run</text>
+  <path d="M 362 561 L 372 561" fill="none" stroke="#17211f" stroke-width="1.5" marker-end="url(#arr-d)"/>
+  <rect x="374" y="540" width="98" height="42" rx="5" fill="#ddf4ef" stroke="#087f73" stroke-width="1.2"/>
+  <text x="423" y="558" text-anchor="middle" font-size="12" font-weight="700" fill="#065f56">④ 算 KV 池</text>
+  <text x="423" y="574" text-anchor="middle" font-size="12" fill="#065f56">扣非 torch Δ</text>
   <text x="30" y="606" font-size="12.5" fill="#17211f">公式：<tspan font-family="var(--font-mono)" font-weight="700" fill="#3a4f93">可用 KV = 预算 − (权重 + 激活峰值 + 非 torch 增量)</tspan></text>
   <text x="30" y="628" font-size="12" fill="#4d5652">注：CANN 收发各配一份（如 1024 → 单域 2 GiB 预算），实际以实机增量为准</text>
 
@@ -134,5 +134,5 @@
   <text x="512" y="574" font-size="12.5" fill="#17211f">• <tspan font-family="var(--font-mono)" font-weight="700" fill="#8f3229">DispatchFFNCombine</tspan>（<tspan font-family="var(--font-mono)">fused_mc2=1</tspan>）tiling 校验：</text>
   <text x="518" y="594" font-size="12" font-family="var(--font-mono)" font-weight="700" fill="#8f3229">(m×k×topK×1B)×3 + 10 MiB ≤ HCCL_BUFFSIZE</text>
   <rect x="512" y="606" width="358" height="26" rx="5" fill="#ffffff" stroke="#b54237" stroke-width="1.2"/>
-  <text x="691" y="624" text-anchor="middle" font-size="12.5" font-weight="700" fill="#8f3229">排雷：HCCL_BUFFSIZE_EP 在 vllm_ascend/csrc 零代码读取</text>
+  <text x="691" y="624" text-anchor="middle" font-size="12.5" font-weight="700" fill="#8f3229">排雷：HCCL_BUFFSIZE_EP 在源码中零代码读取</text>
 </svg>

@@ -72,7 +72,7 @@
   <text x="246" y="313" font-size="12" fill="#4d5652">=2 有包过门控且 1&lt;EP≤64</text>
   <text x="236" y="334" font-size="12.5" font-weight="700" fill="#065f56">② 或旧融合 <tspan font-family="var(--font-mono)">=1 且 EP≤32</tspan></text>
   <rect x="236" y="344" width="192" height="28" rx="6" fill="#ffffff" stroke="#087f73" stroke-width="1.3"/>
-  <text x="332" y="363" text-anchor="middle" font-size="12.5" font-weight="700" fill="#065f56">→ FUSED_MC2 (Mega/旧融合)</text>
+  <text x="332" y="363" text-anchor="middle" font-size="12" font-weight="700" fill="#065f56">→ FUSED_MC2 (Mega/旧)</text>
   <text x="236" y="394" font-size="12.5" fill="#17211f">③ <tspan font-family="var(--font-mono)">tokens ≤ T_cap</tspan></text>
   <rect x="236" y="402" width="192" height="24" rx="5" fill="#e8edff" stroke="#4c65b6" stroke-width="1.1"/>
   <text x="332" y="419" text-anchor="middle" font-size="12.5" font-weight="700" fill="#3a4f93">→ 走 MC2</text>
@@ -88,7 +88,7 @@
   <text x="474" y="313" font-size="12" fill="#4d5652">（跳过不兼容量化草稿层）</text>
   <rect x="464" y="322" width="228" height="44" rx="6" fill="#ddf4ef" stroke="#087f73" stroke-width="1.3"/>
   <text x="578" y="340" text-anchor="middle" font-size="12.5" font-weight="700" fill="#065f56">→ FUSED_MC2</text>
-  <text x="578" y="358" text-anchor="middle" font-size="12" fill="#065f56">EP≤64 走 MegaMoe；EP&gt;64 落旧融合</text>
+  <text x="578" y="358" text-anchor="middle" font-size="12" fill="#065f56">EP≤64 走 MegaMoe；&gt;64 落旧融合</text>
   <text x="464" y="388" font-size="12.5" fill="#17211f">② <tspan font-family="var(--font-mono)">tokens ≤ T_cap 且 ws &gt; 1</tspan></text>
   <rect x="464" y="396" width="228" height="24" rx="5" fill="#ffffff" stroke="#4c65b6" stroke-width="1.1"/>
   <text x="578" y="413" text-anchor="middle" font-size="12.5" font-weight="700" fill="#3a4f93">→ 走 MC2</text>

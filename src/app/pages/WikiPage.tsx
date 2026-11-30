@@ -432,10 +432,14 @@ export function WikiPage() {
         const activeLink = nav.querySelector<HTMLElement>(".wiki-toc-group a.is-active");
         if (activeLink) {
           const navRect = nav.getBoundingClientRect();
+          const stickySearch = nav.querySelector<HTMLElement>(".wiki-toc-search");
+          const visibleTop = stickySearch
+            ? Math.max(navRect.top, stickySearch.getBoundingClientRect().bottom)
+            : navRect.top;
           const linkRect = activeLink.getBoundingClientRect();
           const nextScrollTop = computeTocScrollTopAfterActivate({
             scrollTop: nav.scrollTop,
-            navTop: navRect.top,
+            navTop: visibleTop,
             navBottom: navRect.bottom,
             itemTop: linkRect.top,
             itemBottom: linkRect.bottom,
@@ -481,7 +485,7 @@ export function WikiPage() {
                 全部主题 <span>{pages.length} 篇</span>
               </Link>
               <WikiViewSwitch
-                activeView={isGraphView ? "graph" : "directory"}
+                activeView={id ? "article" : isGraphView ? "graph" : "directory"}
                 focusId={canonicalId ?? graphFocusParam}
                 mode={graphModeParam}
                 compact
@@ -651,7 +655,10 @@ export function WikiPage() {
           {page && !pageError && (
             <>
               <nav className="reader-breadcrumb" aria-label="当前位置">
-                <Link to="/wiki">主章节</Link>
+                <Link className="reader-breadcrumb-overview" to="/wiki" data-testid="wiki-back-to-overview">
+                  <ArrowLeft size={13} aria-hidden="true" />
+                  <span>主章节总览</span>
+                </Link>
                 <span>/</span>
                 <span>{activePart?.title}</span>
                 {activeSection?.title && (
@@ -788,11 +795,12 @@ function Landing({
         </section>
       )}
 
-      <section className="wt-landing-tools" data-testid="wiki-landing-tools" aria-label="交互工程工作台">
+      <section className="wt-landing-tools" data-testid="wiki-landing-tools" aria-label="部署与排障工作台">
         <div className="wt-landing-tools-head">
-          <h2 className="wt-landing-tools-title">交互工程工作台</h2>
+          <h2 className="wt-landing-tools-title">部署与排障工作台</h2>
           <p className="wt-landing-tools-note">
-            六大源码级工程实验室与实战闯关场，不改阅读路线即可随手算账、体检、排障、对拍、演练与调参排雷
+            共享同一套机器上下文串联上线三站（算容量 → 配参与体检 → 查故障），右侧附 8
+            关真实生产故障无卡练兵场
           </p>
         </div>
         <div className="wt-landing-tools-grid">
@@ -802,20 +810,20 @@ function Landing({
             data-testid="landing-tool-calculator"
           >
             <span className="wt-landing-tool-card-top">
-              <span>① 部署算账台</span>
+              <span>① 算容量（部署算账）</span>
               <ArrowRight size={14} aria-hidden="true" />
             </span>
             <span className="wt-landing-tool-card-desc">
-              7 级冷启动显存区间、Roofline 落点与启动日志逐项对账
+              7 级冷启动显存区间、Roofline 落点、启动日志对账与 3D 硬件显存视图
             </span>
           </Link>
           <Link className="wt-landing-tool-card" to="/tools?tab=doctor" data-testid="landing-tool-doctor">
             <span className="wt-landing-tool-card-top">
-              <span>② vllm serve 配置体检器</span>
+              <span>② 配参与体检（审命令 ↔ 95 项开关）</span>
               <ArrowRight size={14} aria-hidden="true" />
             </span>
             <span className="wt-landing-tool-card-desc">
-              单机与 P/D 分离双实例规则联检、升级冲击波雷达与源码锚点
+              单机/P-D 规则联检、版本升级核查，及 95 项调优旋钮冲突模拟与复核
             </span>
           </Link>
           <Link
@@ -824,38 +832,20 @@ function Landing({
             data-testid="landing-tool-troubleshoot"
           >
             <span className="wt-landing-tool-card-top">
-              <span>③ 交互式排障工作台</span>
+              <span>③ 查故障（在线排障）</span>
               <ArrowRight size={14} aria-hidden="true" />
             </span>
             <span className="wt-landing-tool-card-desc">
-              真实日志与 /metrics 首错 Rank 定位，叠加以物理隔离的 6 故障相对时序沙箱
-            </span>
-          </Link>
-          <Link className="wt-landing-tool-card" to="/tools?tab=aicore" data-testid="landing-tool-aicore">
-            <span className="wt-landing-tool-card-top">
-              <span>④ AI Core 算子实验室</span>
-              <ArrowRight size={14} aria-hidden="true" />
-            </span>
-            <span className="wt-landing-tool-card-desc">
-              QuantMatmul + AddRMSNorm 泳道、910B vs 950 片上直通与跨组离群量化沙箱
+              粘贴报错日志、HCCL 错误码或 /metrics 定位首错 Rank 并回放 3D 故障拓扑
             </span>
           </Link>
           <Link className="wt-landing-tool-card" to="/tools?tab=wargame" data-testid="landing-tool-wargame">
             <span className="wt-landing-tool-card-top">
-              <span>⑤ 生产故障演练场</span>
+              <span>🏆 故障实战闯关（8 关无卡演练）</span>
               <ArrowRight size={14} aria-hidden="true" />
             </span>
             <span className="wt-landing-tool-card-desc">
-              多关生产故障演练（含真机实测、源码还原与社区脱敏案例）及启动命令判卷通关
-            </span>
-          </Link>
-          <Link className="wt-landing-tool-card" to="/tools?tab=knobs" data-testid="landing-tool-knobs">
-            <span className="wt-landing-tool-card-top">
-              <span>⑥ 调优旋钮雷达</span>
-              <ArrowRight size={14} aria-hidden="true" />
-            </span>
-            <span className="wt-landing-tool-card-desc">
-              反查昇腾环境变量、additional_config 与隐藏开关，排雷互斥组合与静默失效
+              8 道源码守卫、910B3 真机实测与社区工单改编故障，动手修命令过确定性判卷
             </span>
           </Link>
         </div>

@@ -442,7 +442,7 @@ export function WikiViewSwitch({
   onNavigate,
   testId = "wiki-view-switch",
 }: {
-  activeView: "directory" | "graph";
+  activeView: "directory" | "graph" | "article";
   focusId?: string | undefined;
   mode?: GraphFilterMode | undefined;
   compact?: boolean | undefined;

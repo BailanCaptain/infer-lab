@@ -275,12 +275,13 @@
   flex: 1;
   min-height: 0;
   gap: 0;
-  /* 由外层 .reader-directory-body 限高，顶栏常驻，目录区独立滚动。 */
+  /* 由外层 .reader-directory-body 限高，顶栏与目录搜索框常驻吸顶，目录列表独立滚动。 */
   height: auto;
   overscroll-behavior-y: contain;
-  /* 换页后当前项滚进来时不贴着目录边缘 */
-  scroll-padding-block: 24px;
-  padding: 6px 12px 32px;
+  /* 换页后当前项滚进来时避开顶部吸顶搜索框，不贴边缘 */
+  scroll-padding-top: 76px;
+  scroll-padding-bottom: 24px;
+  padding: 0 12px 32px;
   color: var(--color-ink);
   background: transparent;
   scrollbar-width: thin;
@@ -296,11 +297,21 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 0 8px 12px;
+  padding: 6px 8px 10px;
+  margin-bottom: 2px;
+  border-radius: 6px;
   color: var(--color-ink);
   font-size: var(--text-body);
   font-weight: 600;
   text-decoration: none;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
+}
+
+.reader-overview:hover {
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
 }
 
 .reader-overview span {
@@ -310,7 +321,13 @@
 }
 
 .knowledge-reader .wiki-toc-search {
-  margin-bottom: 20px;
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  margin: 0 0 14px;
+  padding: 8px 0 12px;
+  background: var(--color-reader-sidebar);
+  border-bottom: 1px solid color-mix(in srgb, var(--color-line) 72%, transparent);
 }
 
 .reader-search {
@@ -653,6 +670,7 @@
 .reader-breadcrumb {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
   width: 100%;
   max-width: var(--wiki-measure);
@@ -665,6 +683,27 @@
 .knowledge-reader .reader-breadcrumb a {
   color: var(--color-accent);
   text-decoration: none;
+}
+
+.knowledge-reader .reader-breadcrumb a.reader-breadcrumb-overview {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 10px 2px 8px;
+  border: 1px solid color-mix(in srgb, var(--color-accent) 34%, var(--color-line));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-accent) 6%, var(--color-surface-elevated));
+  color: var(--color-accent);
+  font-weight: 600;
+  line-height: 1.5;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease;
+}
+
+.knowledge-reader .reader-breadcrumb a.reader-breadcrumb-overview:hover {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
 }
 
 .knowledge-reader .wiki-article {
@@ -908,7 +947,7 @@
   .knowledge-reader .wiki-toc {
     height: auto;
     max-height: none;
-    padding-top: 6px;
+    padding-top: 0;
   }
 
   .knowledge-reader .wiki-main {

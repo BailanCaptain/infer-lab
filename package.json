@@ -1,6 +1,17 @@
 {
   "name": "infer-lab",
   "version": "0.1.0",
+  "description": "Interactive LLM inference handbook, 2D/3D visual lab, and deterministic vLLM/vLLM-Ascend troubleshooting workbench.",
+  "homepage": "https://bailancaptain.github.io/infer-lab/",
+  "keywords": [
+    "llm-inference",
+    "vllm",
+    "vllm-ascend",
+    "ascend-npu",
+    "kv-cache",
+    "visualization",
+    "troubleshooting"
+  ],
   "type": "module",
   "packageManager": "pnpm@10.32.1",
   "engines": {

@@ -1,70 +1,160 @@
 # infer-lab · 大模型推理可视化实验室
 
-以知识库为主章节的大模型推理学习网站（vLLM / vLLM-Ascend 主线）。首页以已有 3D 城市和一个「开始阅读」按钮作为开场，进入 `/#/wiki` 后按 12 个主题章节阅读完整正文（支持因果图谱漫游与内嵌 6 模式交互公式尺）；`/#/tools` 提供五套与知识库双向深链的交互式工程工作台（部署计算器、配置体检与升级雷达、故障排查工作台、AI Core 执行实验室与生产故障演练场）。主题目录、正文、搜索、问答与工具共用同一套知识与规则基座，模型与硬件 3D（含整机显存部署透视）作为辅助探索入口（17 篇正式概念页另通过 `wiki-scene` 内嵌交互 3D 场景；新建或修改教学 3D 遵守 `docs/3d-teaching-standard.md`）。
+> **An interactive LLM inference handbook, 2D/3D visual lab, and deterministic troubleshooting workbench for vLLM & vLLM-Ascend.**
+> 无需 NPU、无需驱动、无需模型权重——把 `vLLM / vLLM-Ascend` 的底层机制、显存账本、启动参数与真实排障，做成可交互、可演算、可对照源码的开源学习与工程工作台。
 
-2026-10-14 用户已推翻独立 22 章课程方案。当前方向见 `PLAN.md` 顶部；`/` 和 `/#/home` 为单按钮城市首页，按钮进入 `/#/wiki` 知识主站，`/#/archive/home` 是首页的兼容链接。旧课程深链接仍可读，不再是主站的编排依据。
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+[![GitHub Pages](https://img.shields.io/badge/Live_Demo-GitHub_Pages-087f73)](https://bailancaptain.github.io/infer-lab/)
+[![Baseline](https://img.shields.io/badge/vllm--ascend-v0.30.0_%7C_main-c78300)](wiki/concepts/learning-guide.md)
+[![Node](https://img.shields.io/badge/Node-22.21%2B_%7C_24.5%2B-4c65b6)](package.json)
 
-## 无设备阅读知识库
+### 在线直达
 
-知识库（Stage 2）以 **`vllm-ascend v0.30.0 (c09d3e20)`** 为默认主基线（同步对照 `releases/v0.23.0`、`releases/v0.26.0rc` 与 `main (8d6180e2)`），主线讲解采用 **Qwen3-8B（Dense）** 与 **Qwen3-30B-A3B（MoE）**，并在第 `09` 篇「旗舰异构模型全案」给出 **GLM-5.3-Flash** 与 **DeepSeek-V4.1-Flash** 的端到端剖析。12 个主题目录与学习路径见 [阅读指南](wiki/concepts/learning-guide.md)，旗舰模型固定材料见 [GLM-5.3-Flash 来源基线](wiki/sources/glm-5-3-flash-baseline.md)（全库当前共 193 篇正式页，现查命令见 `HANDOFF-LLM-WIKI.md`）。
+- 🌐 **3D 城市开场首页**：https://bailancaptain.github.io/infer-lab/
+- 📖 **知识库总览（12 大主题 · 204 篇）**：https://bailancaptain.github.io/infer-lab/#/wiki
+- 🧭 **阅读指南与起步路线**：https://bailancaptain.github.io/infer-lab/#/wiki/learning-guide
+- 🛠️ **部署与排障工作台（三站主链 + 8 关闯关）**：https://bailancaptain.github.io/infer-lab/#/tools
+- 🧊 **3D 模型探索 / 硬件探索**：[模型探索](https://bailancaptain.github.io/infer-lab/#/model) · [硬件探索](https://bailancaptain.github.io/infer-lab/#/hardware)
 
-阅读静态正文、结构图、交互工作台（`#/tools`）和通信演示不需要 NPU、驱动、模型权重、外部源码仓库或本机后端服务。问答后端与真实部署是另行配置的能力；未启动后端时，正文与工作台仍可离线使用。双机页是经过来源核读的工程参考，没有设备与性能实测。
+---
 
-需要 Node.js 22.21+（22.x）或 24.5+，以及 `package.json` 中固定的 pnpm 版本。首次安装依赖需要访问包仓库：
+## 项目预览
 
-```powershell
+| 阅读器与知识总览（12 主题 · 全文检索 · 因果星图） | 三站式部署与排障工作台 + 8 关无卡实战闯关 |
+| :---: | :---: |
+| ![阅读器与起步导览](docs/assets/preview-reader.png) | ![部署与排障工作台](docs/assets/preview-workbench.png) |
+
+<details>
+<summary>查看更多实景截图（1:1 编辑矢量图与双栏阅读体验）</summary>
+
+![MoE 机制矢量图 1:1 阅读效果](docs/assets/preview-diagram.png)
+
+</details>
+
+---
+
+## 核心能力
+
+### 1. 源码钉点知识库（204 篇正式页 · 12 大主题）
+- **版本基线明确**：以 `vllm-ascend v0.30.0 (c09d3e20)` + `vllm (ced6857a)` 为全站默认主基线，文末默认折叠的「对照源码」区同步列出 `v0.23.0` / `v0.26.0rc` / `v0.30.0` / `main` 四版演进差异与精确行号锚点。
+- **双标尺讲透机制**：主线算例采用 **Qwen3-8B（Dense GQA）** 与 **Qwen3-30B-A3B（MoE）**，并在第 `09` 篇「旗舰异构模型全案」深入剖析 **GLM-5.3-Flash** 与 **DeepSeek-V4.1-Flash**，同时收录 **Ascend 910B3** 单卡/八卡真机实测基线。
+- **双路快速检索**：左栏吸顶目录搜索按概念/别名/参数瞬时过滤；顶栏「搜索全文」（`Ctrl+K` / `Cmd+K`）纯静态离线支持全库检索与跳转；支持切换「因果星图」按前置依赖漫游。
+
+### 2. 多层视觉与可交互演算
+- **707 张高清 2D 矢量图**：采用暖矿物语义色系，包含 **43 张透明底立体剖面与微缩场景图（`PLATE`）** 与各类架构/时序/张量/量化图（`FIG`），桌面端按 `1:1` 原始画布宽自适应呈现，支持全屏灯箱缩放，并由 Chromium 实测几何门禁守护零越界、零碰撞、最小字号 `≥ 12px`。
+- **8 个精选交互 2D 沙盘 + 6 模式交互公式尺**：覆盖 BPE 分词、Chunked Prefill 预算、ACL Graph 录图余量、MoE 路由、投机解码、Roofline 算术强度、显存瀑布与 Context Parallel 交错槽位；页内嵌 6 模式 `FormulaRuler` 随手换数复算。
+- **3D 探索与内嵌场景**：14 篇核心概念页共 16 处内嵌 `wiki-scene` 交互 3D 场景，配合独立 `/#/model`（逐层计算）与 `/#/hardware`（从机柜下钻至昇腾芯片与显存部署透视）双入口。
+
+### 3. 「部署与排障」三站式工作台 + 8 关无卡练兵场（`/#/tools`）
+顶部共享一套机器上下文（版本 / 卡型 / 模型），支持一键粘贴 `config.json`、`vllm serve` 命令、报错日志或 `/metrics` 自动识别进站，也可直接载入 8 份真实生产病历体验：
+
+| 站点 | 解决的工程问题 |
+| --- | --- |
+| **① 算容量（部署算账）** | 选模型或贴 `config.json` 与昇腾卡型（A2 / A3 / 310P / 950DT），估算 7 级冷启动显存、KV 块池与最少卡数；支持粘贴启动日志反向对账并跳转 3D 硬件显存视图 |
+| **② 配参与体检（审命令 ↔ 调 95 项开关）** | 「检查我的命令」静态联检单机/P-D 命令、静默改写与版本升级核查；「按目标调优开关」零命令可查 95 项源码实读开关，有命令时自动推导并行/图模式，拼出命令实时经体检复核 |
+| **③ 查故障（在线排障）** | 粘贴报错堆栈、CANN/HCCL 错误码或 `/metrics`，自动区分主故障与次生超时、定位首错 Rank 并回放 3D 故障拓扑，一键带命令回 ② 站修复 |
+| **🏆 故障实战闯关（8 关）** | 8 道源自源码守卫、910B3 真机实测与社区工单改编的生产故障关卡，先定位首错根因再亲手修命令通过确定性判卷 |
+
+---
+
+## 本地运行（零 NPU 离线可用）
+
+阅读全部正文、2D/3D 图示、交互工作台与全文搜索**不需要 NPU、驱动、权重文件或外部源码仓库**。
+
+**环境要求**：Node.js `22.21+` 或 `24.5+`，pnpm `10.x`（参见 `package.json`）。
+
+```bash
+# 1. 安装依赖
 pnpm install --frozen-lockfile
+
+# 2. 生成知识索引并启动本地开发服务器
 pnpm wiki:build
 pnpm dev
 ```
 
-打开终端实际打印的本地地址即可进入主题目录，`/#/wiki` 仍可使用。Vite 默认端口为 5173；端口被占用时以启动输出为准。生产静态构建与本地预览：
+打开终端打印的本地地址（默认 `http://localhost:5173`）即可浏览。
 
-```powershell
+```bash
+# 生产静态构建与预览（产物位于 dist/，可直接托管至任意静态站点）
 pnpm build
 pnpm preview
 ```
 
-产物位于 `dist/`。浏览器从页面内加载仓库打包的正文与图；来源外链的访问需要网络。部署到静态主机不提供问答/更新服务。
+> **可选：本地问答与审阅后端 / CLI 检索 / MCP**
+> - 启动前后端（前端 `:5173` + 本地问答/审阅服务 `:8790`）：`pnpm dev:all`
+> - 命令行同源知识检索：`pnpm -s wiki:find "ACL Graph"`
+> - 只读 MCP 服务接入外部 Agent：`pnpm wiki:mcp`（说明见 [wiki/AGENTS-GUIDE.md](wiki/AGENTS-GUIDE.md)）
+> - Claude Code Router (CCR) 接入配置见 [docs/wiki-ccr-setup.md](docs/wiki-ccr-setup.md)
 
-阅读页内提供两类查找入口：左栏目录搜索框仅按页面名称与目录项筛选；顶栏「搜索全文」按钮（或快捷键 `Cmd+K` / `Ctrl+K`）打开全库全文搜索弹窗，支持 `↑` / `↓` 选择结果、`Enter` 跳转目标页、`Esc` 关闭弹窗。全文搜索在纯静态预览/部署下同样按需加载可用；若索引请求失败，可在弹窗内点击「重试加载」恢复。
+---
 
-## 使用 Claude Code Router（CCR）
+## 目录结构与模块边界
 
-问答与 Drop 可以通过 Claude Code 接入 CCR。项目会自行启动 Claude Code，因此要把 CCR 的连接环境变量传给**启动项目后端的终端**；单独打开一个 `ccr code` 会话，不会自动配置另一个终端中的网站服务。模型选择使用 `chatProvider: "claude"`，支持 CCR 的 `provider,model` 名称。启动步骤、Windows 配置和实测边界见 [CCR 接入与验收](docs/wiki-ccr-setup.md)。
-
-## 内容与开发验证
-
-```powershell
-pnpm wiki:diagrams         # 图 YAML → SVG，修改图后执行
-pnpm wiki:build            # 正文 → 索引与 registry
-pnpm wiki:lint             # 页面、关系和证据格式
-pnpm check                # 类型、代码、单测、依赖与内容检查
-pnpm build                # 生产构建
-pnpm test:e2e             # 需要本机浏览器依赖的完整验收
+```text
+infer-lab/
+├── src/
+│   ├── design/        # 暖纸矿物设计 token 与样式
+│   ├── sim/           # 确定性计算引擎（显存算账、CLI 体检、95 项旋钮、排障日志、闯关判卷）
+│   ├── timeline/      # 时序与事件轨迹模型
+│   ├── viz2d/         # 2D 交互可视化组件
+│   ├── content/       # 知识库 Schema、检索索引、2D 交互注册与安全清洗
+│   └── app/           # React 19 页面、阅读器壳层、工作台与 3D 视图
+├── wiki/              # 204 篇 Markdown 正文、707 份图 YAML/SVG、版本 seeds 与只读指南
+├── server/            # 可选本地问答与审阅工作流后端
+├── scripts/           # 知识构建、图编译、SVG 几何验收、源码行号审计与 MCP 脚本
+├── tests/             # Playwright 端到端验收套件
+└── docs/              # 写作/绘图/3D 标准、实测基线与特性规格
 ```
 
-`pnpm wiki:audit` 用固定源码仓库核对路径和行号，需要按 seeds 准备 `tools/repos/`；它不是普通阅读或静态构建的前提，也不证明每条结论的语义正确。RFork 的入库快照可用 `pnpm rfork:verify` 独立检查，进一步 Git 重放需要完整源码仓库。开发问答功能时使用 `pnpm dev:all`，服务设置见现有交接文档。
+代码保持严格单向依赖（由 `pnpm check:deps` 守护）：
 
-知识库与历史模拟实验分别声明模型：历史 `src/sim/` 中的 Qwen 教学配置、固定种子权重和真实 trace 保留原身份，不能当作 GLM 的执行结果。正文中的官方资料、源码、推导、假设、推断和实测分别标注，新的模型资料也不会自动改写贯穿案例。
+```text
+design ← sim ← timeline ← viz2d ← content ← app
+```
 
-目录与依赖方向：`design ← sim ← timeline ← viz2d ← content ← app`，见 `scripts/check-deps.ts`。
+---
 
-## 文档
+## 常用校验命令
 
-| 文件 | 作用 |
-|---|---|
-| `PLAN.md` | **总体方向**：知识库主章节、主题目录与验收；下方保留历史方案 |
-| `HANDOFF.md` | 主干（首页 / 教学表现层）的当前状态与下一步 |
-| `HANDOFF-LLM-WIKI.md` | 已合入 `main` 的知识库当前状态与下一步；页数、预算等会变的数字在那里给了现查命令 |
-| `DESIGN.md` | 设计真相源：配色、字阶、圆角、组件、画面纪律 |
-| `PITFALLS.md` | 踩过的坑 |
-| `CLAUDE.md` / `AGENTS.md` | 协作规则（两份内容相同，改动要同步） |
-| `docs/features/` | 单个 feature 的聚合文件（Why / What / AC / 决策 / Timeline），**验收状态的唯一真相源**就是每份里的验收表；索引见 `PLAN.md` 七 |
-| `wiki/HANDBOOK.md` | 知识库 schema 真相源（F001） |
+```bash
+pnpm wiki:diagrams --check  # 校验图 YAML 规格与原生 SVG 安全白名单
+pnpm wiki:svg-geometry      # Chromium 真实渲染几何校验（零越界 / 零碰撞 / 字号 ≥12px）
+pnpm wiki:build             # 重建 wiki/index.md 与 src/content/wiki/registry.json
+pnpm wiki:lint              # 校验 frontmatter、关系双向完整与角标边界
+pnpm wiki:gaps --check      # 扫描概念引用缺口
+pnpm check                  # 一键执行 typecheck + biome lint + vitest + deps + content + diagrams + wiki:lint
+pnpm build                  # 生产构建
+pnpm test:e2e               # Playwright 浏览器端到端验收
+```
 
-## 参考与授权
+---
 
-- 站内嵌入的 `vLLM` / `vllm-Ascend` 源码片段遵循上游 `Apache-2.0`，标注固定 commit 与行号。
-- 图形、立体剖面插画与实测基线来源说明见 [资产与署名记录](docs/wiki-assets-and-attribution.md)。
-- 本项目采用 [Apache-2.0 许可证](LICENSE)。
+## 参与贡献与文档索引
+
+欢迎提交勘误、补充新版本/新硬件规则或完善机制词条，详见 **[CONTRIBUTING.md](CONTRIBUTING.md)**。
+
+<details>
+<summary>维护者规范与内部工程文档</summary>
+
+| 文档 | 说明 |
+| --- | --- |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | 贡献流程、PR 门禁与提 Issue 规范 |
+| [docs/wiki-writing-standard.md](docs/wiki-writing-standard.md) | 知识库写作、版本基线与 2D 视觉规范（唯一真相源） |
+| [docs/3d-teaching-standard.md](docs/3d-teaching-standard.md) | 教学 3D 场景验收标准 |
+| [wiki/HANDBOOK.md](wiki/HANDBOOK.md) | 知识库 Schema 与维护工作流协议 |
+| [wiki/AGENTS-GUIDE.md](wiki/AGENTS-GUIDE.md) | 外部 Agent 只读查库指南（直接读文件 / `wiki:find` / MCP） |
+| [PLAN.md](PLAN.md) | 总体产品演进基线与历史课程编号索引 |
+| [DESIGN.md](DESIGN.md) | 视觉设计系统规范（配色、字阶、圆角、排版纪律） |
+| [HANDOFF.md](HANDOFF.md) / [HANDOFF-LLM-WIKI.md](HANDOFF-LLM-WIKI.md) | 主干与知识库运维交接速查 |
+| [docs/wiki-ccr-setup.md](docs/wiki-ccr-setup.md) | 本地问答接入 Claude Code Router (CCR) 说明 |
+| [PITFALLS.md](PITFALLS.md) | 项目踩坑记录 |
+
+</details>
+
+---
+
+## 引用、署名与开源协议
+
+- 站内引用的 `vLLM` / `vLLM-Ascend` 源码片段遵循上游 `Apache-2.0` 协议，均标注固定 commit 与行号。
+- 图形、立体剖面插画与实测基线来源说明见 [docs/wiki-assets-and-attribution.md](docs/wiki-assets-and-attribution.md)。
+- 本项目基于 **[Apache-2.0 许可证](LICENSE)** 开源。

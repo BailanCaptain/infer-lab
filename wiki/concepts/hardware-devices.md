@@ -111,7 +111,7 @@ rawSources:
 file: hardware-plate-cutaway
 ```
 
-顺着上面的立体拆解剖面，可以把**物理空间装配**与**软件绑定路径**上的三个关键边界一一对上（芯片内部的计算核分工继续看 [AI Core](ai-core.md)）：
+顺着上面的立体拆解剖面，可以把**物理空间装配**与**软件绑定路径**上的三个关键边界一一对上（同机五级存储介质与数据搬运见 [存储层级与数据搬运](memory-hierarchy-and-data-movement.md)，芯片内部的计算核分工见 [AI Core](ai-core.md)，整座机房的机柜网络与共享存储见 [大规模推理集群基础设施](cluster-infrastructure-and-storage.md)；也可以直接切入 3D 硬件舞台对照实物：[Atlas 800T A2 4U 内部拆解](#/hardware?vendor=ascend&model=atlas-800t-a2&level=2)、[Atlas 800I A3 10U 64×400GE 背板](#/hardware?vendor=ascend&model=atlas-800i-a3&level=1&rear=1) 与 [Atlas 300I Duo PCIe 标卡](#/hardware?vendor=ascend&model=atlas-800-3000&level=3)）：
 
 1. **物理板卡不一定只含 1 个逻辑 `Device`**：在 **Atlas A2** 单芯板卡上，1 张物理卡搭载 1 颗计算裸片（Die）与配套显存，对应 1 个 `/dev/davinciX` 逻辑设备；而在 **Atlas A3** 双裸片（dual-Die）板卡上，1 张物理卡封装了 **2 颗片间高速互联的计算裸片**，系统会暴露出成对的 2 个逻辑设备（如 `/dev/davinci0` 与 `/dev/davinci1`），单台 8 物理模组服务器在软件眼里就是 **16 个逻辑 NPU（`davinci0..15`）**。
 2. **程序按 `ASCEND_RT_VISIBLE_DEVICES` 认领逻辑编号**：宿主机可能有 8 个或 16 个 `/dev/davinci*`，但进程通过环境变量 `ASCEND_RT_VISIBLE_DEVICES=2,3` 过滤后，只会看见重映射为本地 `0, 1` 的两个逻辑 `Device`，并在选定设备后才分配显存、提交算子。

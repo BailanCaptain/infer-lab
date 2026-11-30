@@ -81,7 +81,7 @@ updated: '2026-11-27'
 - **盲目轮询打散缓存**：用普通随机或轮询负载均衡打散多轮对话，让块级历史缓存（KV cache）命中率骤降；
 - **探针与摘流未适配**：未给**冷启动**（从进程拉起到权重加载、可选格式转换与图捕获完成并开始接单的过程）留出启动探针窗口，导致 Pod 被反复误杀。同时忽视 `--shutdown-timeout` 默认值 `0` 的立即中止（`abort`）行为，发版做**优雅摘流**（draining，先停接新流量、等在途请求吐完再退出）时直接掐断响应。
 
-本页围绕四大工程支柱——**外部 DP 协同 vs 独立多实例代理、KV 与前缀感知路由、冷启动探针时序、优雅摘流**——给出与 `vLLM Ascend v0.30.0`（配套 `vLLM v0.30.0`）源码对齐的编排规范。
+本页围绕四大工程支柱——**外部 DP 协同 vs 独立多实例代理、KV 与前缀感知路由、冷启动探针时序、优雅摘流**——给出与 `vLLM Ascend v0.30.0`（配套 `vLLM v0.30.0`）源码对齐的编排规范。如果你想先补齐底层物理机房的 42U 机柜功耗、三平面网络隔离（Scale-up / RoCEv2 参数面 / 业务存储面）与 NAS / 并行存储惊群原理，建议先读 [大规模推理集群基础设施](cluster-infrastructure-and-storage.md)，或直接 [查看 3D 42U 机柜背面理线与光口汇聚](#/hardware?vendor=ascend&model=atlas-800t-a2&level=0&rear=1)。
 
 ```wiki-diagram
 file: cluster-fig-routing-and-probes

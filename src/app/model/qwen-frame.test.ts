@@ -882,6 +882,49 @@ describe("qwen-frame 路由与状态解析", () => {
     });
     expect(tamperedSrc).toBe("/experiences/whole/index.html?site=1&vendor=ascend&level=0");
 
+    // 背面视角深链 rear=1 仅在 level<=2 时透传，level=3/4 及非法值被过滤
+    const rearSrc = buildHardwareExperienceIframeSrc({
+      baseUrl: "/",
+      params: new URLSearchParams("vendor=ascend&model=atlas-800i-a3&level=1&rear=1"),
+    });
+    expect(rearSrc).toBe(
+      "/experiences/whole/index.html?site=1&vendor=ascend&level=1&rear=1&model=atlas-800i-a3",
+    );
+    const rearL0Src = buildHardwareExperienceIframeSrc({
+      baseUrl: "/",
+      params: new URLSearchParams("vendor=nvidia&model=h100-nvl-pcie&level=0&rear=1"),
+    });
+    expect(rearL0Src).toBe(
+      "/experiences/whole/index.html?site=1&vendor=nvidia&level=0&rear=1&model=h100-nvl-pcie",
+    );
+    const rearL2Src = buildHardwareExperienceIframeSrc({
+      baseUrl: "/",
+      params: new URLSearchParams("vendor=ascend&model=atlas-800i-a3&level=2&rear=1"),
+    });
+    expect(rearL2Src).toBe(
+      "/experiences/whole/index.html?site=1&vendor=ascend&level=2&rear=1&model=atlas-800i-a3",
+    );
+    const rearL3Src = buildHardwareExperienceIframeSrc({
+      baseUrl: "/",
+      params: new URLSearchParams("vendor=ascend&model=atlas-800i-a3&level=3&rear=1"),
+    });
+    expect(rearL3Src).toBe("/experiences/whole/index.html?site=1&vendor=ascend&level=3&model=atlas-800i-a3");
+    const rearL4Src = buildHardwareExperienceIframeSrc({
+      baseUrl: "/",
+      params: new URLSearchParams("vendor=ascend&model=atlas-800i-a3&level=4&rear=1"),
+    });
+    expect(rearL4Src).toBe("/experiences/whole/index.html?site=1&vendor=ascend&level=4&model=atlas-800i-a3");
+    const rearNpuViewSrc = buildHardwareExperienceIframeSrc({
+      baseUrl: "/",
+      params: new URLSearchParams("vendor=ascend&view=npu&rear=1"),
+    });
+    expect(rearNpuViewSrc).toBe("/experiences/whole/index.html?site=1&vendor=ascend&level=3");
+    const badRearSrc = buildHardwareExperienceIframeSrc({
+      baseUrl: "/",
+      params: new URLSearchParams("vendor=ascend&level=1&rear=bad"),
+    });
+    expect(badRearSrc).toBe("/experiences/whole/index.html?site=1&vendor=ascend&level=1");
+
     // 顶栏返回：章节优先 > deploy 跳回算账台还原全部参数（并保留旁侧 Wiki 返回入口）
     expect(resolveExperienceBackTarget(hwParams, { id: "05" })).toEqual({
       to: "/chapters/05",

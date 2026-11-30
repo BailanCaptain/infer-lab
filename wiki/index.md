@@ -1,6 +1,6 @@
 # Wiki 索引
 
-派生文件，由 `pnpm wiki:build` 生成，勿手改。共 204 页。
+派生文件，由 `pnpm wiki:build` 生成，勿手改。共 206 页。
 
 ## 概念（concept）
 - [AI Core：计算单元与数据搬运](concepts/ai-core.md) — 拆解昇腾 AI Core 内 Cube、Vector、Scalar 单元与各级片上缓冲（L1、L0A/B/C、UB）及搬运引擎（MTE、FixPipe）的分工；结合 Qwen3-8B 真机算子实测剖析流水重叠与量化开销，对比 910B 经核外 GM 交接与昇腾 950 片上直通差异。 `04`
@@ -17,6 +17,7 @@
 - [Attention 与 Q/K/V：当前位置怎样从历史里取信息](concepts/attention-qkv.md) — attention 让每个位置按相关程度从自己和前面的位置取信息。本页先用 3 位置小例手算 Q/K/V 打分、1/√d 缩放、softmax、因果掩码与多头， 再落到标准 Qwen3-8B 的 32Q:8KV GQA 与逐头 QK-Norm，最后对照稀疏 MLA 与线性 KDA 两类异构变体。 `02`
 - [Block Table：请求里的第几个位置，落在缓存池的哪一格](concepts/block-table.md) — block table（块表）是一张整数表：一行对应批次里的一条请求，第 i 格记着它的第 i 个块在缓存池里的块号；worker 每步按它把位置换算成槽位，注意力算子也按它逐块读历史。标准单组模型（如 Qwen3-8B）全层共用一张表；异构混合模型（如 GLM-5.3-Flash）则按 5 个缓存组分表，并把 full 组的 640 块号展开为 5 个 128 kernel 块号。 `11`
 - [CANN 与 HCCL：计算、通信和物理链路](concepts/cann-hccl.md) — CANN 提供昇腾计算软件能力，HCCL 负责组内集合通信；先沿单机 Qwen3-8B TP=2 的 All-Reduce 走通框架请求、通信库与物理链路四层，再对照 GLM 双机跨节点通信域、218 次调用边界与 AI QoS 适用范围。 `07 09 08`
+- [大规模推理集群基础设施：机柜、双平面网络、共享存储与权重分发](concepts/cluster-infrastructure-and-storage.md) — 补齐大模型推理集群的机房物理地基：从 42U 机柜功耗墙与机顶 ToR 讲到 Scale-up / 参数面 Rail-Optimized Clos（RoCEv2 + PFC/ECN）/ 业务存储三平面隔离，横向拆解本地 NVMe、通用 NAS、对象存储与并行文件系统（Lustre / 3FS）的惊群瓶颈，并串起 NetLoader、RFork 与拓扑感知调度闭环。 `08 13 19`
 - [昇腾多实例集群部署与路由：DP 外部拉起、前缀感知分发与优雅摘流](concepts/cluster-serving.md) — 面向昇腾多机多卡在线集群，对比外部 DP 协同与独立副本代理两类拓扑，拆解基于 /load、动态长度分桶与 ZMQ KVEventsConfig 的前缀感知路由，并对齐冷启动探针时序与 --shutdown-timeout 优雅摘流。 `13 19`
 - [通信基础：rank 之间怎样交换和归约张量](concepts/collective-communication.md) — 集合通信规定一组参与者怎样交换数据以及结束后每张卡持有什么：用 2 卡与 4 卡分格图演示八种通信操作与 ring All-Reduce，区分逻辑载荷与链路传输量、机内 HCCS/UB 与跨机 RoCE 带宽悬崖，再沿 GLM 双机解释 HCCL 与 MC2。 `04`
 - [多条请求：在官方双机部署上一步怎样装下它们](concepts/concurrent-requests.md) — 沿混合并发场景 M（执行组 DP0 跑 12 条生成请求并新接 1 条 6000 token 请求，DP1 跑 7 条生成）与 DP1 空闲变体 M′，展示选组、分预算、抢占、图尺寸补齐与跨组对齐、专家通信切换及空闲陪跑。 `00`
@@ -52,6 +53,7 @@
 - [lm_head：把最后的隐藏向量变成每个 token 的分数](concepts/lm-head.md) — lm_head 把末层隐藏向量投影到词表空间得到 logits。本页先用 4 维 6 词小例演示打分与采样，再以 Qwen3-8B 的末层 RMSNorm、独立 lm_head [4096, 151,936]、TP 词表列切与 Prefill 末位精选讲清主干，最后对照双机 TP8 分段打分与 MTP 共享输出头。 `03`
 - [BF16、INT8、FP8 与 FP4：位数一样，数值为什么不一样](concepts/low-precision-formats.md) — 从 FP32、FP16、BF16 与 INT8 出发，拆解 FP8、HiF8、NF4、MXFP8、MXFP4 与 NVFP4 的位域分配和块级缩放；区分权重文件精度、加载后 HBM 驻留格式与 Cube 实际计算类型，对照 vllm-ascend v0.30.0 下 A2/A3、310P 与 Ascend 950 的四族选路边界。 `04`
 - [矩阵乘与权重：从输入向量到输出表示](concepts/matmul-and-weights.md) — 权重是模型训练学到、推理时只读的一张数表，每一列是一个配方；矩阵乘就是照配方把一个位置的几个数重组成新的一排。模型里几乎所有计算都是这一步。先用示意数演一个输出数与一批 token 怎么算，再分清参数量、计算量、容量与访存，最后落到标准 Qwen3-8B 单层七投影与异构混合层前馈算例。 `02`
+- [存储层级与数据搬运：从 SSD、DRAM、HBM 到 L2 与片上 SRAM](concepts/memory-hierarchy-and-data-movement.md) — 从容量–带宽–延迟物理权衡出发，讲透 NVMe SSD、主机 DDR DRAM、片旁 3D 堆叠 HBM、片上共享 L2 Cache 与核内 Scratchpad SRAM 的工作原理，追踪模型冷启动（Page Cache / Pinned Memory / PCIe DMA）与单步前向（GM / L2 / MTE 双缓冲 / Cube-Vector）两条完整数据搬运链路。 `04 07`
 - [MLA：历史压成一条潜向量，用时再展开](concepts/mla.md) — MLA（Multi-head Latent Attention）把每个位置给所有头用的 K/V 压成一条共用的潜向量存进 KV cache，读取时由各头的上投影展开，或把展开吸收进查询和输出投影；GLM-5.3-Flash 的稀疏 MLA 每位置只存 512 维潜向量、不带 RoPE 段，读哪些位置由 indexer 另行决定，主缓存、indexer 缓存与计算开销分别计量。 `04`
 - [MLP、residual 与 RMSNorm：一个子层怎样更新 hidden](concepts/mlp-residual-norm.md) — 以单条 residual、Pre-RMSNorm 与 SwiGLU 为主线，讲清「旁路保留输入 + 支路计算改变量 + 两路相加」。本页先走通标准 Qwen3-8B（eps=1e-6、4096 → 12288 → 4096 无偏置 SwiGLU），再对照 LayerNorm/Post-Norm 与多流残差 mHC。 `03`
 - [Model Runner V2：常驻设备缓冲、异步调度与从可选到统一的执行引擎演进](concepts/model-runner-v2.md) — Model Runner V2 把每步状态从主机重排迁往固定请求行与常驻设备缓冲：以 AscendInputBuffers 预留步内切片空间、用 UVA 承载请求历史 token 编号并按索引异步收集，模块化承接 PCP 与上游控面 EPLB；v0.30.0 按环境变量开启，main 已统一为唯一执行路径。 `10`
@@ -272,6 +274,7 @@
 - [Scheduler：每一步给哪些请求算几个 token](concepts/vllm-scheduler.md)
 
 ### 13 并行 I：TP / PP / DP
+- [大规模推理集群基础设施：机柜、双平面网络、共享存储与权重分发](concepts/cluster-infrastructure-and-storage.md)
 - [昇腾多实例集群部署与路由：DP 外部拉起、前缀感知分发与优雅摘流](concepts/cluster-serving.md)
 - [DP 请求路由：新请求派给哪一个 DP 组](concepts/dp-request-routing.md)
 - [动态分块流水线：按预计耗时切 prefill 块](concepts/dynamic-chunked-pp.md)
@@ -332,6 +335,7 @@
 - [AISBench 与 EvalScope 实战：压测模式、指标口径对齐与精度基线评测](concepts/aisbench-and-evalscope.md)
 - [昇腾 950：一块数据怎样少绕路、少等候](concepts/ascend-950-architecture.md)
 - [昇腾算子下发流水与运行时调优：TASK_QUEUE_ENABLE、跨流显存复用与容器设备栈](concepts/ascend-runtime-and-tuning.md)
+- [大规模推理集群基础设施：机柜、双平面网络、共享存储与权重分发](concepts/cluster-infrastructure-and-storage.md)
 - [昇腾多实例集群部署与路由：DP 外部拉起、前缀感知分发与优雅摘流](concepts/cluster-serving.md)
 - [DeepSeek 生产实践：一条请求怎样走过整套服务](concepts/deepseek-serving-case.md)
 - [DeepSeek-V4.1-Flash：长历史怎样少存、少重算](concepts/deepseek-v4-1-flash.md)
@@ -405,6 +409,7 @@
 - [昇腾四族硬件体系：NPU、板卡、服务器与超节点](concepts/hardware-devices.md)
 - [线性注意力与门控增量法则：用定长矩阵状态替代逐词 KV 历史](concepts/linear-attention.md)
 - [BF16、INT8、FP8 与 FP4：位数一样，数值为什么不一样](concepts/low-precision-formats.md)
+- [存储层级与数据搬运：从 SSD、DRAM、HBM 到 L2 与片上 SRAM](concepts/memory-hierarchy-and-data-movement.md)
 - [MLA：历史压成一条潜向量，用时再展开](concepts/mla.md)
 - [流水线并行（PP）：层分段、状态交接与气泡](concepts/pipeline-parallel.md)
 - [Roofline 模型与性能三角：算力墙 vs 带宽墙与算术强度拐点](concepts/roofline-and-metrics.md)
@@ -431,10 +436,12 @@
 - [主机内存与显存：数据现在放在哪](concepts/device-memory.md)
 - [Engram 条件记忆：N-gram 哈希查表与 Host DRAM / RDMA 共享](concepts/engram-conditional-memory.md)
 - [宿主机内存底座与静态大页：从 HugeTLB 锁页、THP 抖动到分配器调优](concepts/host-memory-and-hugepages.md)
+- [存储层级与数据搬运：从 SSD、DRAM、HBM 到 L2 与片上 SRAM](concepts/memory-hierarchy-and-data-movement.md)
 - [ND 与 NZ：张量的数值没变，内存里怎样重新排列](concepts/tensor-layout.md)
 
 ### 08 服务器与机柜
 - [CANN 与 HCCL：计算、通信和物理链路](concepts/cann-hccl.md)
+- [大规模推理集群基础设施：机柜、双平面网络、共享存储与权重分发](concepts/cluster-infrastructure-and-storage.md)
 
 ### 09 一次请求的硬件旅程
 - [AI QoS：共享链路拥塞时，哪类流量先走](concepts/ai-qos.md)

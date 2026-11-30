@@ -122,7 +122,7 @@ file: learning-guide-route
 | **昇腾 950** | 新一代计算/搬运融合、任务执行卸载、超节点互联与内存池架构 | [昇腾 950：计算与数据搬运](ascend-950-architecture.md)、[昇腾 950：任务执行与互联](ascend-950-execution-interconnect.md) |
 | **Atlas 300I Duo / 310P** | 轻量推理卡族，在算子、量化与采样/Runner 侧有独立适配边界 | [昇腾硬件设备](hardware-devices.md)、[昇腾 FlashAttention](ascend-flash-attention.md)、[NPU Model Runner](npu-model-runner.md) |
 
-读新硬件架构时，建议先跟着一块数据的搬运轨迹走，不必死记核数与峰值。还不熟悉片内计算单元时先看 [AI Core](ai-core.md)，还不熟悉跨卡通信时先看[集合通信](collective-communication.md)；建立直觉后，再顺读[昇腾 950：计算与数据搬运](ascend-950-architecture.md)与[昇腾 950：任务执行与互联](ascend-950-execution-interconnect.md)。
+读新硬件架构时，建议先跟着一块数据的搬运轨迹走，不必死记核数与峰值。还不熟悉 SSD / DRAM / HBM / L2 / SRAM 存储层级与数据搬运时先看 [存储层级与数据搬运](memory-hierarchy-and-data-movement.md)，还不熟悉片内计算单元时看 [AI Core](ai-core.md)，想看懂机柜、三平面网络与 NAS/并行存储如何撑起多机推理先看 [大规模推理集群基础设施](cluster-infrastructure-and-storage.md) 与 [集合通信](collective-communication.md)；建立直觉后，再顺读 [昇腾 950：计算与数据搬运](ascend-950-architecture.md) 与 [昇腾 950：任务执行与互联](ascend-950-execution-interconnect.md)（硬件 3D 实物入口见 [硬件探索 3D 舞台](#/hardware?vendor=ascend&model=atlas-800t-a2&level=0)）。
 
 ## 回到三份参考资料，遇到陌生段落去哪查
 

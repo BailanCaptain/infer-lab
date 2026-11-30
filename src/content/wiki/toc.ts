@@ -221,6 +221,7 @@ const CURATED: Partial<Record<TocPart<never>["id"], CuratedSection[]>> = {
       pages: [
         "roofline-and-metrics",
         "hardware-devices",
+        "memory-hierarchy-and-data-movement",
         "device-memory",
         "ai-core",
         "ascend-flash-attention",
@@ -253,6 +254,7 @@ const CURATED: Partial<Record<TocPart<never>["id"], CuratedSection[]>> = {
       pages: [
         "collective-communication",
         "cann-hccl",
+        "cluster-infrastructure-and-storage",
         "tensor-parallel",
         "pipeline-parallel",
         "data-parallel",

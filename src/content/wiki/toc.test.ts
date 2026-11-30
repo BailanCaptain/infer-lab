@@ -269,7 +269,9 @@ describe("buildToc · 184 篇零倒挂知识主题目录", () => {
     }
     expect(pageTrack("learning-guide")).toBe("mainline");
     expect(pageTrack("moe")).toBe("advanced");
-    expect(CURATED_PAGE_IDS.size).toBe(195); // 204 - 9 dynamic rfork topic pages
+    expect(CURATED_PAGE_IDS.size).toBe(197); // 206 - 9 dynamic rfork topic pages
+    expect(pageTrack("memory-hierarchy-and-data-movement")).toBe("mainline");
+    expect(pageTrack("cluster-infrastructure-and-storage")).toBe("mainline");
 
     const toc = buildToc(registry.pages);
     expect(toc).toHaveLength(12);

@@ -45,6 +45,203 @@ from parts_lib import (
 ASSETS_DIR = pathlib.Path(__file__).resolve().parents[2] / "public" / "experiences" / "whole" / "assets"
 
 
+def _add_rear_bulkhead(
+    root: NodeBuilder,
+    prefix: str,
+    width: float,
+    height: float,
+    depth: float,
+    accent_mat: str,
+) -> None:
+    """Seals all non-bay rear chassis areas (-Z) with sheet-metal bulkheads, exhaust grilles, PCIe brackets, and BMC I/O."""
+    hw = width * 0.5
+    hd = depth * 0.5
+    rz = -hd + 0.05
+    inner_x = hw - 0.22  # Inner edge of left/right structural pillars (~2.185)
+    y_bot = 0.075
+    y_top = height - 0.145
+
+    def plate(x0: float, x1: float, y0: float, y1: float, mat: str = M_SILVER, thick: float = 0.046) -> None:
+        if x1 - x0 < 0.02 or y1 - y0 < 0.02:
+            return
+        root.add_box(mat, (x0 + x1) * 0.5, (y0 + y1) * 0.5, rz, x1 - x0, y1 - y0, thick)
+
+    def vent_bay(x0: float, x1: float, y0: float, y1: float, cols: int, rows: int) -> None:
+        w, h = x1 - x0, y1 - y0
+        if w < 0.14 or h < 0.10:
+            return
+        cx, cy = (x0 + x1) * 0.5, (y0 + y1) * 0.5
+        # Strictly stepped -Z layers proud of plate() rear face (rz - 0.023) for zero z-fighting
+        root.add_chamfer_box(M_CHARCOAL, cx, cy, rz - 0.024, w - 0.06, h - 0.06, 0.012, bevel=0.003)
+        gx0, gx1 = x0 + 0.08, x1 - 0.08
+        gy0, gy1 = y0 + 0.07, y1 - 0.07
+        xs = np.linspace(gx0, gx1, max(2, cols))
+        ys = np.linspace(gy0, gy1, max(2, rows))
+        cell_w = (gx1 - gx0) / max(1, cols - 1) * 0.68 if cols > 1 else (gx1 - gx0) * 0.65
+        cell_h = (gy1 - gy0) / max(1, rows - 1) * 0.58 if rows > 1 else (gy1 - gy0) * 0.55
+        pts = np.array([[x, y, rz - 0.033] for y in ys for x in xs], dtype=np.float32)
+        root.add_boxes_grid(M_RECESS, pts, min(cell_w, 0.11), min(cell_h, 0.055), 0.008)
+
+    def pcie_bank(x0: float, x1: float, y0: float, y1: float, slots: int, horizontal: bool = False) -> None:
+        w, h = x1 - x0, y1 - y0
+        cx, cy = (x0 + x1) * 0.5, (y0 + y1) * 0.5
+        root.add_box(M_CHARCOAL, cx, cy, rz - 0.023, w, h, 0.010)
+        if horizontal:
+            pitch = (h - 0.06) / max(1, slots)
+            sh = pitch * 0.78
+            for i in range(slots):
+                sy = y0 + 0.03 + (i + 0.5) * pitch
+                root.add_chamfer_box(M_SILVER, cx, sy, rz - 0.031, w - 0.06, sh, 0.012, bevel=0.003)
+                vx = np.linspace(x0 + 0.14, x1 - 0.14, 6)
+                pts = np.array([[x, sy, rz - 0.039] for x in vx], dtype=np.float32)
+                root.add_boxes_grid(M_RECESS, pts, 0.065, max(0.018, sh * 0.42), 0.006)
+        else:
+            pitch = (w - 0.06) / max(1, slots)
+            sw = pitch * 0.78
+            for i in range(slots):
+                sx = x0 + 0.03 + (i + 0.5) * pitch
+                root.add_chamfer_box(M_SILVER, sx, cy, rz - 0.031, sw, h - 0.06, 0.012, bevel=0.003)
+                vy = np.linspace(y0 + 0.09, y1 - 0.09, 5)
+                pts = np.array([[sx, y, rz - 0.039] for y in vy], dtype=np.float32)
+                root.add_boxes_grid(M_RECESS, pts, max(0.030, sw * 0.56), 0.026, 0.006)
+
+    def mgmt_io(cx: float, cy: float) -> None:
+        # Compact rear management cluster: iBMC RJ45 + VGA D-sub + dual USB + UID LED
+        root.add_chamfer_box(M_SILVER, cx, cy, rz - 0.026, 0.56, 0.24, 0.014, bevel=0.003)
+        root.add_box(M_RECESS, cx - 0.18, cy, rz - 0.036, 0.11, 0.10, 0.008)  # RJ45
+        root.add_box(M_MOSS, cx - 0.21, cy + 0.068, rz - 0.036, 0.022, 0.018, 0.008)
+        root.add_box(M_COOLANT, cx + 0.01, cy, rz - 0.036, 0.16, 0.085, 0.008)  # VGA
+        root.add_box(M_RECESS, cx + 0.18, cy + 0.04, rz - 0.036, 0.09, 0.038, 0.008)  # USB top
+        root.add_box(M_RECESS, cx + 0.18, cy - 0.04, rz - 0.036, 0.09, 0.038, 0.008)  # USB bottom
+        root.add_box(accent_mat, cx + 0.245, cy, rz - 0.036, 0.024, 0.024, 0.008)  # UID LED
+
+    def qdc_pair(cx: float, cy: float) -> None:
+        root.add_chamfer_box(M_CHARCOAL, cx, cy, rz - 0.025, 0.36, 0.22, 0.014, bevel=0.003)
+        for dx, cmat in ((-0.09, M_COOLANT), (0.09, M_VERMILION)):
+            root.add_cylinder(M_SILVER, cx + dx, cy, rz - 0.052, 0.056, 0.056, 0.056, axis="z", segs=12)
+            root.add_cylinder(cmat, cx + dx, cy, rz - 0.088, 0.042, 0.042, 0.024, axis="z", segs=12)
+
+    if prefix == "Atlas_800T_A2":
+        # Open bays: PSU x[-1.93,1.93] y[0.14,0.58], Network x[-1.93,1.93] y[0.65,0.92]
+        plate(-inner_x, -1.94, 0.14, 0.92)
+        plate(1.94, inner_x, 0.14, 0.92)
+        plate(-inner_x, inner_x, y_bot, 0.14)
+        plate(-1.94, 1.94, 0.58, 0.65, M_CHARCOAL)
+        # Upper bulkhead y[0.92, 1.605]
+        plate(-inner_x, inner_x, 0.92, y_top)
+        vent_bay(-2.06, -0.58, 0.98, 1.54, cols=10, rows=5)
+        vent_bay(-0.48, 0.88, 0.98, 1.54, cols=9, rows=5)
+        pcie_bank(0.96, 2.06, 0.98, 1.54, slots=4, horizontal=False)
+
+    elif prefix == "Ascend_950DT":
+        # Open bays: PSU x[-1.94,1.94] y[0.14,0.58], Network x[-1.97,1.97] y[0.65,1.03]
+        plate(-inner_x, -1.96, 0.14, 1.03)
+        plate(1.96, inner_x, 0.14, 1.03)
+        plate(-inner_x, inner_x, y_bot, 0.14)
+        plate(-1.96, 1.96, 0.58, 0.65, M_CHARCOAL)
+        # Upper bulkhead y[1.03, 1.605]
+        plate(-inner_x, inner_x, 1.03, y_top)
+        vent_bay(-2.06, 0.56, 1.08, 1.55, cols=14, rows=4)
+        mgmt_io(1.06, 1.31)
+        qdc_pair(1.76, 1.31)
+
+    elif prefix == "Atlas_800_3000":
+        # Open bays: OCP network x[-0.93,0.43] y[0.105,0.38], PSU x[0.85,2.18] y[0.105,0.50]
+        plate(-inner_x, inner_x, y_bot, 0.105)
+        plate(0.44, 0.85, y_bot, 0.40)
+        # Left 2U PCIe Riser slot bank
+        plate(-inner_x, -0.94, y_bot, y_top)
+        pcie_bank(-2.12, -0.98, 0.13, 0.73, slots=4, horizontal=True)
+        # Middle-upper management & exhaust above OCP
+        plate(-0.94, 0.85, 0.38, y_top)
+        mgmt_io(-0.56, 0.56)
+        vent_bay(-0.18, 0.80, 0.42, 0.72, cols=7, rows=3)
+        # Upper right exhaust above PSUs
+        plate(0.85, inner_x, 0.50, y_top)
+        vent_bay(0.90, 2.12, 0.53, 0.72, cols=8, rows=2)
+
+    elif prefix == "H100_NVL":
+        # Open bays: Network x[-1.87,-0.29] y[0.135,0.42], PSU x[0.09,2.07] y[0.135,0.58]
+        plate(-inner_x, -1.87, y_bot, 0.62)
+        plate(2.07, inner_x, y_bot, 0.62)
+        plate(-inner_x, inner_x, y_bot, 0.135)
+        plate(-0.29, 0.09, y_bot, 0.62)
+        plate(-1.87, -0.29, 0.42, 0.62)
+        mgmt_io(-1.08, 0.52)
+        # Upper 4U GPU exhaust & PCIe bulkhead y[0.62, 1.605]
+        plate(-inner_x, inner_x, 0.60, y_top)
+        vent_bay(-2.06, -0.10, 0.68, 1.54, cols=11, rows=6)
+        vent_bay(0.10, 2.06, 0.68, 1.54, cols=11, rows=6)
+
+    elif prefix == "Atlas_800I_A3":
+        # Open bays: PSU x[-1.99,1.99] y[0.16,0.68], 64-port Optical Matrix x[-2.02,2.02] y[0.93,2.08]
+        plate(-inner_x, -2.01, 0.16, 2.08)
+        plate(2.01, inner_x, 0.16, 2.08)
+        plate(-inner_x, inner_x, y_bot, 0.16)
+        # Structural exhaust deck between PSUs and 64-port optical array
+        plate(-2.01, 2.01, 0.68, 0.93)
+        vent_bay(-1.98, 1.98, 0.72, 0.89, cols=18, rows=2)
+        # Upper bulkhead y[2.08, 4.275]: Host I/O & PCIe deck + Top LAAC Condenser Exhaust Plenum
+        plate(-inner_x, inner_x, 2.08, 3.04)
+        plate(-hw + 0.23, hw - 0.23, 3.04, 3.12, M_CHARCOAL)
+        plate(-inner_x, inner_x, 3.12, y_top)
+        vent_bay(-2.04, 0.24, 2.16, 2.98, cols=12, rows=6)
+        mgmt_io(0.64, 2.34)
+        pcie_bank(1.00, 2.04, 2.16, 2.98, slots=4, horizontal=False)
+        # Top LAAC heat-exchanger condenser exhaust bays
+        vent_bay(-2.04, -0.08, 3.18, 4.20, cols=11, rows=7)
+        vent_bay(0.08, 2.04, 3.18, 4.20, cols=11, rows=7)
+
+    elif prefix == "DGX_H100":
+        # Open bays: PSU x[-1.98,1.98] y[0.16,0.64], Cedar-7 OSFP x[-1.95,1.95] y[1.15,1.46]
+        plate(-inner_x, -1.97, 0.16, 1.46)
+        plate(1.97, inner_x, 0.16, 1.46)
+        plate(-inner_x, inner_x, y_bot, 0.16)
+        # GPU heatsink rear exhaust plenum between PSU and Cedar-7
+        plate(-1.97, 1.97, 0.64, 1.15)
+        vent_bay(-2.02, -0.08, 0.70, 1.10, cols=11, rows=4)
+        vent_bay(0.08, 2.02, 0.70, 1.10, cols=11, rows=4)
+        # Upper host/PCIe/exhaust bulkhead y[1.46, 3.415]
+        plate(-inner_x, inner_x, 1.46, 2.36)
+        plate(-hw + 0.23, hw - 0.23, 2.36, 2.44, M_CHARCOAL)
+        plate(-inner_x, inner_x, 2.44, y_top)
+        vent_bay(-2.02, 0.36, 1.54, 2.30, cols=12, rows=5)
+        mgmt_io(0.76, 1.72)
+        pcie_bank(1.12, 2.04, 1.54, 2.30, slots=4, horizontal=False)
+        vent_bay(-2.02, -0.08, 2.50, 3.34, cols=11, rows=6)
+        vent_bay(0.08, 2.02, 2.50, 3.34, cols=11, rows=6)
+
+    elif prefix == "DGX_B200":
+        # Open bays: PSU x[-1.99,1.99] y[0.16,0.66], OSFP x[-1.96,1.96] y[1.25,1.56]
+        plate(-inner_x, -1.98, 0.16, 1.56)
+        plate(1.98, inner_x, 0.16, 1.56)
+        plate(-inner_x, inner_x, y_bot, 0.16)
+        # Lower GPU heatsink exhaust plenum y[0.66, 1.25]
+        plate(-1.98, 1.98, 0.66, 1.25)
+        vent_bay(-2.02, -0.08, 0.72, 1.20, cols=11, rows=4)
+        vent_bay(0.08, 2.02, 0.72, 1.20, cols=11, rows=4)
+        # Upper 10U host + dual-tier air exhaust bulkhead y[1.56, 4.275]
+        plate(-inner_x, inner_x, 1.56, 2.86)
+        plate(-hw + 0.23, hw - 0.23, 2.86, 2.94, M_CHARCOAL)
+        plate(-inner_x, inner_x, 2.94, y_top)
+        vent_bay(-2.02, 0.36, 1.64, 2.80, cols=12, rows=7)
+        mgmt_io(0.76, 1.84)
+        pcie_bank(1.12, 2.04, 1.64, 2.80, slots=4, horizontal=False)
+        vent_bay(-2.02, -0.08, 3.00, 4.20, cols=11, rows=7)
+        vent_bay(0.08, 2.02, 3.00, 4.20, cols=11, rows=7)
+
+    elif prefix == "GB200_NVL72":
+        # 1U Blind-Mate Tray: NVLink cartridge x[-1.88,0.64] y[0.09,0.35], DC Busbar x[0.83,2.01] y[0.09,0.35]
+        plate(-inner_x, -1.90, y_bot, y_top)
+        plate(0.65, 0.82, y_bot, y_top)
+        plate(2.02, inner_x, y_bot, y_top)
+        plate(-inner_x, inner_x, 0.35, y_top)
+        # Blind-mate drip-free liquid-cooling QDC bulkhead ports on rear left aligning with rack manifolds
+        for dx, cmat in ((-2.09, M_VERMILION), (-1.97, M_COOLANT)):
+            root.add_cylinder(M_SILVER, dx, 0.22, rz - 0.036, 0.044, 0.044, 0.056, axis="z", segs=10)
+            root.add_cylinder(cmat, dx, 0.22, rz - 0.070, 0.032, 0.032, 0.022, axis="z", segs=10)
+
+
 def _add_chassis_shell(
     root: NodeBuilder,
     prefix: str,
@@ -87,19 +284,12 @@ def _add_chassis_shell(
             for li, lmat in enumerate((M_MOSS, M_CHAMPAGNE, accent_mat)):
                 root.add_box(lmat, ear_x - 0.042, height * 0.5 + (li - 1) * 0.075, ear_z + 0.035, 0.028, 0.024, 0.014)
 
-    # Rear structural frame pillars & top perimeter header (leaves rear optical/PCIe/PSU bays completely open!)
+    # Rear structural frame pillars, top perimeter header & hardware-accurate sealed rear bulkhead
     rz = -hd + 0.05
     root.add_box(M_SILVER, -hw + 0.16, side_h * 0.5 + 0.02, rz, 0.14, side_h, 0.08)
     root.add_box(M_SILVER, hw - 0.16, side_h * 0.5 + 0.02, rz, 0.14, side_h, 0.08)
     root.add_box(M_SILVER, 0.0, height - 0.11, rz, width - 0.62, 0.08, 0.08)
-    # Rear upper PCIe expansion slot ventilated brackets on tall 8U/10U chassis (above I/O bay)
-    if height >= 3.0:
-        for bi in range(3):
-            bx = 1.28 + bi * 0.24
-            by = height - 0.48
-            root.add_chamfer_box(M_SILVER, bx, by, rz - 0.01, 0.18, 0.42, 0.028, bevel=0.004)
-            vents = np.array([[bx, by + (r - 2) * 0.068, rz - 0.028] for r in range(5)], dtype=np.float32)
-            root.add_boxes_grid(M_RECESS, vents, 0.12, 0.026, 0.008)
+    _add_rear_bulkhead(root, prefix, width, height, depth, accent_mat)
 
     # Front sculpted bezel (+Z)
     fz = hd

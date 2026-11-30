@@ -320,13 +320,14 @@ export function buildHardwareExperienceIframeSrc({
         : null;
   const modelParam = effectiveModel ? `&model=${effectiveModel}` : "";
   const level = parseHardwareLevel(params, hardwareModule, deployOverlay !== null);
+  const rearParam = params.get("rear") === "1" && (level ?? 0) <= 2 ? "&rear=1" : "";
   const deployParam = deployOverlay ? `&deploy=${encodeHardwareDeployOverlay(deployOverlay)}` : "";
   const safeCustomModel =
     deployOverlay && deployOverlay.modelKey.startsWith("custom-")
       ? sanitizeCompactCustomModelParam(params.get("customModel"))
       : null;
   const customModelParam = safeCustomModel ? `&customModel=${encodeURIComponent(safeCustomModel)}` : "";
-  return `${baseUrl}experiences/whole/index.html?site=1&vendor=${vendor}&level=${level}${modelParam}${deployParam}${customModelParam}`;
+  return `${baseUrl}experiences/whole/index.html?site=1&vendor=${vendor}&level=${level}${rearParam}${modelParam}${deployParam}${customModelParam}`;
 }
 
 function preserveContextParams(

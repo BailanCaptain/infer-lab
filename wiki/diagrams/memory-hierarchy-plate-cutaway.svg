@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 620" width="900" height="620" role="img" aria-label="大模型推理五级存储层级立体拆解图" font-family="var(--font-sans)">
+  <title>大模型推理五级存储层级立体拆解图</title>
+  <desc>is_pin_memory_available, load_model, AscendDeviceType</desc>
+
+  <image href="./wiki-illustrations/memory-hierarchy-cutaway.webp" x="30" y="165" width="840" height="278" preserveAspectRatio="xMidYMid meet"/>
+
+  <!-- Leader lines -->
+  <g fill="none" stroke-width="1.6">
+    <line x1="131" y1="112" x2="131" y2="275" stroke="#66716d"/>
+    <polyline points="486,112 486,294 522,294" stroke="#c78300"/>
+    <line x1="794" y1="112" x2="794" y2="290" stroke="#087f73"/>
+    <line x1="255" y1="498" x2="255" y2="395" stroke="#4c65b6"/>
+    <line x1="433" y1="498" x2="433" y2="328" stroke="#087f73"/>
+    <polyline points="690,498 690,455 616,455 616,326" stroke="#9a4b86"/>
+  </g>
+
+  <!-- Target dots -->
+  <g fill="#ffffff" stroke-width="2">
+    <circle cx="131" cy="275" r="5.5" stroke="#66716d"/>
+    <circle cx="522" cy="294" r="5.5" stroke="#c78300"/>
+    <circle cx="794" cy="290" r="5.5" stroke="#087f73"/>
+    <circle cx="255" cy="395" r="5.5" stroke="#4c65b6"/>
+    <circle cx="433" cy="328" r="5.5" stroke="#087f73"/>
+    <circle cx="616" cy="326" r="5.5" stroke="#9a4b86"/>
+  </g>
+  <circle cx="131" cy="275" r="2.5" fill="#66716d"/>
+  <circle cx="522" cy="294" r="2.5" fill="#c78300"/>
+  <circle cx="794" cy="290" r="2.5" fill="#087f73"/>
+  <circle cx="255" cy="395" r="2.5" fill="#4c65b6"/>
+  <circle cx="433" cy="328" r="2.5" fill="#087f73"/>
+  <circle cx="616" cy="326" r="2.5" fill="#9a4b86"/>
+
+  <!-- Numbered badges -->
+  <g font-size="12.5" font-weight="700" fill="#ffffff" text-anchor="middle">
+    <circle cx="24" cy="26" r="12" fill="#66716d"/><text x="24" y="30.5">1</text>
+    <circle cx="326" cy="26" r="12" fill="#c78300"/><text x="326" y="30.5">2</text>
+    <circle cx="622" cy="26" r="12" fill="#087f73"/><text x="622" y="30.5">3</text>
+    <circle cx="24" cy="520" r="12" fill="#4c65b6"/><text x="24" y="524.5">4</text>
+    <circle cx="326" cy="520" r="12" fill="#087f73"/><text x="326" y="524.5">5</text>
+    <circle cx="622" cy="520" r="12" fill="#9a4b86"/><text x="622" y="524.5">6</text>
+  </g>
+
+  <!-- Titles -->
+  <g font-size="15" font-weight="700" fill="#17211f">
+    <text x="44" y="31">持久化盘 (NVMe SSD)</text>
+    <text x="346" y="31">3D 堆叠显存 (HBM · GM)</text>
+    <text x="642" y="31">核内缓冲与计算阵 (SRAM)</text>
+    <text x="44" y="525">主机内存 (Host DDR DRAM)</text>
+    <text x="346" y="525">跨总线搬运 (PCIe DMA)</text>
+    <text x="642" y="525">片上共享缓存 (L2 Cache)</text>
+  </g>
+
+  <!-- Subtitles -->
+  <g font-size="13" fill="#4d5652">
+    <text x="44" y="55">存放 safetensors 权重冷源与日志</text>
+    <text x="44" y="77">容量 TB–PB 级，微秒级块设备 I/O</text>
+    <text x="44" y="99" fill="#66716d">启动时经 OS Page Cache 读入主机</text>
+
+    <text x="346" y="55">硅中介层 + TSV 堆叠，单栈 1024-bit</text>
+    <text x="346" y="77">单卡 64–180 GB，带宽 1.6–8 TB/s</text>
+    <text x="346" y="99" fill="#936300">Decode 读权重与 KV 的主战场</text>
+
+    <text x="642" y="55">L1 / UB / L0 紧贴 Cube 与 Vector</text>
+    <text x="642" y="77">容量数百 KB/核，延迟仅 1–数周期</text>
+    <text x="642" y="99" fill="#065f56">软件按 Tile 显式双缓冲搬入算完</text>
+
+    <text x="44" y="549">64-bit/通道，整机 512 GB–2 TB+</text>
+    <text x="44" y="571">承担权重中转、分词与 CPU KV 卸载</text>
+    <text x="44" y="593" fill="#3a4f93">跨 NUMA 访问会拉低有效带宽</text>
+
+    <text x="346" y="549">Gen4×16 ~31.5 / Gen5×16 ~63 GB/s</text>
+    <text x="346" y="571">开启 <tspan font-family="var(--font-mono)" font-weight="700">pin_memory</tspan> 省一次 CPU 拷贝</text>
+    <text x="346" y="593" fill="#065f56">比 HBM 慢 25–100×，忌热路径搬权重</text>
+
+    <text x="642" y="549">硬件自动管理的数十–百 MB SRAM</text>
+    <text x="642" y="571">昇腾 950 全芯片 128 MB，H100 50 MB</text>
+    <text x="642" y="593" fill="#7a3a6a">吸收跨核共享权重与热门块重复读</text>
+  </g>
+</svg>

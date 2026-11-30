@@ -40,7 +40,7 @@ const MODELS={
    {title:'高速板间连接器',sub:'供电输入并引出 7 路 HCCS 互联信号',pos:[.20,.11,.62],side:[1,1]}
   ],
   boundary:'主要部件类别、数量与峰值规格依据 Atlas 800T A2 官方白皮书（v16）；板内走线、鳍片片数及封装内晶粒/HBM 排布为教学示意，非工程 CAD。',
-  wiki:[['hardware-devices','NPU、板卡与机柜'],['ai-core','AI Core 计算与搬运'],['cann-hccl','CANN 与 HCCL']],
+  wiki:[['hardware-devices','NPU、板卡与机柜'],['memory-hierarchy-and-data-movement','五级存储与数据搬运'],['cluster-infrastructure-and-storage','机柜、网络与共享存储'],['ai-core','AI Core 计算与搬运']],
   url:'https://e.huawei.com/cn/documents/products/computing/b0b253c4d5da4e05ba80a39e3dc65fd2'
  },
  'atlas-800i-a3':{
@@ -76,7 +76,7 @@ const MODELS={
    {title:'灵衢 (UB) 高速通道侧',sub:'7 路灵衢 + 1 路 RoCE · 双向 784 GB/s',pos:[.20,.11,.62],side:[1,1]}
   ],
   boundary:'单机 10U 形态、8×128 GB 显存、双向 784 GB/s 灵衢互联、64×400GE QSFP-DD 接口与 LAAC 液冷辅助风冷依据华为 Atlas 800I/800T A3 公开规格；内部管路与晶粒排布为架构示意。',
-  wiki:[['hardware-devices','超节点与 MemFabric'],['ai-qos','A3 灵衢网络与 AI QoS'],['kv-cache-sparse-offload','A3 Sparse KV Offload']],
+  wiki:[['hardware-devices','超节点与 MemFabric'],['cluster-infrastructure-and-storage','机柜、网络与共享存储'],['ai-qos','A3 灵衢网络与 AI QoS']],
   url:'https://e.huawei.com/cn/products/computing/ascend'
  },
  'atlas-800-3000':{
@@ -182,7 +182,7 @@ const MODELS={
    {title:'SXM5 板间高密连接器',sub:'直通基板 4 颗第三代 NVSwitch',pos:[.25,.11,.79],side:[1,1]}
   ],
   boundary:'8U 双仓布局、8×H100 SXM5、4×NVSwitch、54V 供电母排、Cedar-7 网络与 6 电源依据 NVIDIA DGX H100 官方用户指南；内部走线与封装晶粒为风格化教学示意。',
-  wiki:[['hardware-devices','设备层级与互联对照'],['collective-communication','集合通信基础']],
+  wiki:[['hardware-devices','设备层级与互联对照'],['memory-hierarchy-and-data-movement','五级存储与数据搬运'],['cluster-infrastructure-and-storage','机柜、网络与共享存储']],
   url:'https://docs.nvidia.com/dgx/dgxh100-user-guide/introduction-to-dgxh100.html'
  },
  'dgx-b200':{
@@ -253,7 +253,7 @@ const MODELS={
    {title:'盲插 NVLink 5 引出端',sub:'汇入机柜中置 9 台 NVLink Switch 托盘',pos:[.20,.10,-.58],side:[1,1]}
   ],
   boundary:'18 台 1U 计算托盘（每台 2×Grace + 4×B200 冷板直冷，外围网卡与 NVMe 存储辅以托盘风扇风冷）、中置 9 台 NVLink Switch 托盘、前置免滴漏快换头及背部盲插依据 NVIDIA DGX GB200 用户指南示意，非机房施工图。',
-  wiki:[['hardware-devices','超节点与单机边界对照'],['expert-parallel','大规模专家并行 EP'],['collective-communication','机柜级集合通信']],
+  wiki:[['hardware-devices','超节点与单机边界对照'],['cluster-infrastructure-and-storage','机柜、网络与共享存储'],['expert-parallel','大规模专家并行 EP']],
   url:'https://www.nvidia.com/en-us/data-center/gb200-nvl72/'
  },
  'h100-nvl-pcie':{
@@ -836,6 +836,8 @@ let currentModel=ASCEND_KEYS.includes(requestedModel)||NVIDIA_KEYS.includes(requ
  :(requestedVendor==='nvidia'?lastNvidiaModel:lastAscendModel);
 let platform=MODELS[currentModel].vendor;
 let level=entry.has('level')?Math.max(0,Math.min(4,Number(entry.get('level'))||0)):(deployPlan?2:0);
+let pendingRearView=entry.get('rear')==='1';
+let isRearView=false;
 let spread=deployPlan?.78:.65,
  templates={},
  cabinet,
@@ -979,6 +981,11 @@ function frame(reset=true){
  camera.updateProjectionMatrix();
  updateShadowFrustum(target);
  if(reset){
+  isRearView=false;
+  if(level<=2){
+   const rv=$('#rearview');
+   if(rv){rv.setAttribute('aria-pressed','false');rv.classList.remove('active');}
+  }
   animation={from:camera.position.clone(),to:pos,fromT:controls.target.clone(),toT:target,start:performance.now()};
  }
 }
@@ -1005,20 +1012,35 @@ function configure(o,castMajorOnly=false){
  return o;
 }
 
-function pruneShell(o){
+const RACK_KEEP_KINDS=new Set(['lid','psu','network','drives']);
+function pruneShell(o,keepNvswitch=false){
  for(const child of [...o.children]){
-  if(child.userData.kind&&child.userData.kind!=='lid')o.remove(child);
-  else pruneShell(child);
+  const k=child.userData.kind;
+  if(k&&!RACK_KEEP_KINDS.has(k)&&!(keepNvswitch&&k==='nvswitch'))o.remove(child);
+  else pruneShell(child,keepNvswitch);
  }
  return o;
 }
 
-function disposeGroup(g){
+function disposeGroup(g,forceAll=false){
+ const seenGeo=new Set(),seenMat=new Set(),sharedTex=new Set(PROCEDURAL_TEXTURES);
  g.traverse(o=>{
-  if(o.userData?.ownGeo)o.geometry?.dispose();
-  if(o.userData?.ownMat){
-   if(Array.isArray(o.material))o.material.forEach(m=>m.dispose());
-   else o.material?.dispose();
+  if((forceAll||o.userData?.ownGeo)&&o.geometry&&!seenGeo.has(o.geometry)){
+   seenGeo.add(o.geometry);
+   o.geometry.dispose();
+  }
+  if(forceAll||o.userData?.ownMat){
+   const mats=Array.isArray(o.material)?o.material:[o.material];
+   for(const m of mats){
+    if(!m||seenMat.has(m))continue;
+    seenMat.add(m);
+    if(forceAll){
+     for(const k of ['map','bumpMap','roughnessMap','metalnessMap','normalMap','emissiveMap']){
+      if(m[k]&&!sharedTex.has(m[k]))m[k].dispose?.();
+     }
+    }
+    m.dispose();
+   }
   }
   if(o.isInstancedMesh)o.dispose?.();
  });
@@ -1116,9 +1138,116 @@ function addDisposableMesh(parent,geom,mat,pos,rot){
  return m;
 }
 
+const PROCEDURAL_TEXTURES=[];
+function createSurfaceTextures(){
+ const make=(size,drawFn,repX=1,repY=1)=>{
+  const c=document.createElement('canvas');
+  c.width=c.height=size;
+  const ctx=c.getContext('2d');
+  if(!ctx)return null;
+  drawFn(ctx,size);
+  const tex=new THREE.CanvasTexture(c);
+  tex.wrapS=tex.wrapT=THREE.RepeatWrapping;
+  tex.repeat.set(repX,repY);
+  tex.needsUpdate=true;
+  PROCEDURAL_TEXTURES.push(tex);
+  return tex;
+ };
+ const pcbBump=make(256,(ctx,s)=>{
+  ctx.fillStyle='#787878';ctx.fillRect(0,0,s,s);
+  ctx.strokeStyle='#b4b4b4';ctx.lineWidth=1.5;
+  for(let i=8;i<s;i+=12){
+   ctx.beginPath();ctx.moveTo(0,i);ctx.lineTo(s*0.42,i);ctx.lineTo(s*0.52,i+6);ctx.lineTo(s,i+6);ctx.stroke();
+  }
+  ctx.strokeStyle='#989898';ctx.lineWidth=1;
+  for(let x=14;x<s;x+=24){
+   ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,s);ctx.stroke();
+  }
+  ctx.fillStyle='#d4d4d4';
+  for(let y=12;y<s;y+=24)for(let x=14;x<s;x+=24){
+   ctx.beginPath();ctx.arc(x,y,2.2,0,Math.PI*2);ctx.fill();
+  }
+ },2.2,2.2);
+ const brushed=make(256,(ctx,s)=>{
+  ctx.fillStyle='#808080';ctx.fillRect(0,0,s,s);
+  for(let y=0;y<s;y+=2){
+   const v=116+((y*37)%28);
+   ctx.fillStyle=`rgb(${v},${v},${v})`;
+   ctx.fillRect(0,y,s,1.5);
+  }
+ },1.8,1.8);
+ const silicon=make(256,(ctx,s)=>{
+  ctx.fillStyle='#7a7a7a';ctx.fillRect(0,0,s,s);
+  ctx.strokeStyle='#adadad';ctx.lineWidth=1;
+  for(let i=0;i<s;i+=16){
+   ctx.beginPath();ctx.moveTo(i,0);ctx.lineTo(i,s);ctx.stroke();
+   ctx.beginPath();ctx.moveTo(0,i);ctx.lineTo(s,i);ctx.stroke();
+  }
+  ctx.fillStyle='#909090';
+  for(let y=4;y<s;y+=16)for(let x=4;x<s;x+=16)ctx.fillRect(x,y,8,8);
+ },3.2,3.2);
+ const powder=make(128,(ctx,s)=>{
+  ctx.fillStyle='#808080';ctx.fillRect(0,0,s,s);
+  for(let y=0;y<s;y+=2)for(let x=0;x<s;x+=2){
+   const v=120+(((x*19+y*31)^((x+y)*7))&15);
+   ctx.fillStyle=`rgb(${v},${v},${v})`;
+   ctx.fillRect(x,y,2,2);
+  }
+ },3.0,3.0);
+ return {pcbBump,brushed,silicon,powder};
+}
+const SURFACE_TEX=createSurfaceTextures();
+
+function ensureBoxUVs(geom){
+ if(!geom||geom.attributes.uv||!geom.attributes.position||!geom.attributes.normal)return;
+ const pos=geom.attributes.position,nrm=geom.attributes.normal;
+ const uv=new Float32Array(pos.count*2);
+ for(let i=0;i<pos.count;i++){
+  const x=pos.getX(i),y=pos.getY(i),z=pos.getZ(i);
+  const ax=Math.abs(nrm.getX(i)),ay=Math.abs(nrm.getY(i)),az=Math.abs(nrm.getZ(i));
+  if(ay>=ax&&ay>=az){uv[i*2]=x;uv[i*2+1]=z;}
+  else if(ax>=az){uv[i*2]=z;uv[i*2+1]=y;}
+  else{uv[i*2]=x;uv[i*2+1]=y;}
+ }
+ geom.setAttribute('uv',new THREE.BufferAttribute(uv,2));
+}
+
+function enhanceTemplateMaterials(rootObj){
+ const seenMats=new Set();
+ rootObj.traverse(o=>{
+  if(!o.isMesh)return;
+  ensureBoxUVs(o.geometry);
+  const mats=Array.isArray(o.material)?o.material:[o.material];
+  for(const m of mats){
+   if(!m||seenMats.has(m)||!m.isMeshStandardMaterial)continue;
+   seenMats.add(m);
+   const n=(m.name||'').toLowerCase();
+   if(n.includes('pcb')&&SURFACE_TEX.pcbBump){
+    m.bumpMap=SURFACE_TEX.pcbBump;m.bumpScale=0.008;
+   }else if((n.includes('silver')||n.includes('copper')||n.includes('contacts'))&&SURFACE_TEX.brushed){
+    m.bumpMap=SURFACE_TEX.brushed;m.bumpScale=0.004;
+   }else if(n.includes('silicon')&&SURFACE_TEX.silicon){
+    m.bumpMap=SURFACE_TEX.silicon;m.bumpScale=0.005;
+   }else if((n.includes('lid')||n.includes('charcoal'))&&SURFACE_TEX.powder){
+    m.bumpMap=SURFACE_TEX.powder;m.bumpScale=0.003;
+   }
+   m.needsUpdate=true;
+  }
+ });
+}
+
 function buildRackAccessories(p){
  const acc=new THREE.Group();
  const bDark=[],bSage=[],bSilver=[],bPort=[],bCopper=[],bSlate=[],bLed=[],bChamp=[];
+ const addCable=(pts,radius,mat)=>{
+  const curve=new THREE.CatmullRomCurve3(pts.map(([x,y,z])=>new THREE.Vector3(x,y,z)));
+  addDisposableMesh(acc,new THREE.TubeGeometry(curve,14,radius,7,false),mat);
+ };
+ const rearZByFile={
+  'atlas-800t-a2':-4.23,'atlas-800i-a3':-4.50,'atlas-800-3000':-4.05,'ascend-950dt':-4.28,
+  'dgx-h100':-4.60,'dgx-b200':-4.60,'gb200-nvl72':-4.26,'h100-nvl-pcie':-4.20
+ };
+ const rz=rearZByFile[p.file]||-4.30;
 
  if(p.file==='gb200-nvl72'){
   for(let j=0;j<9;j++){
@@ -1131,11 +1260,47 @@ function buildRackAccessories(p){
   bSilver.push([-0.62,8.42,-4.48,2.60,15.3,.36]);
   addDisposableMesh(acc,new THREE.CylinderGeometry(.09,.09,16.2,12),RACK_MATS.vermilion,[-2.24,8.6,-4.52]);
   addDisposableMesh(acc,new THREE.CylinderGeometry(.09,.09,16.2,12),RACK_MATS.slate,[-1.98,8.6,-4.52]);
+  // Blind-mate liquid cooling branches + rear DC busbar jumpers per 1U compute tray
+  for(let i=0;i<p.slots;i++){
+   const ty=i<10?0.75+i*0.56:11.45+(i-10)*0.56;
+   addCable([[-2.09,ty+0.22,rz],[-2.18,ty+0.22,rz-0.14],[-2.24,ty+0.22,-4.52]],0.024,RACK_MATS.vermilion);
+   addCable([[-1.97,ty+0.22,rz],[-1.98,ty+0.22,rz-0.14],[-1.98,ty+0.22,-4.52]],0.024,RACK_MATS.slate);
+   if(i%2===0){
+    addCable([[1.58,ty+0.22,rz],[2.24,ty+0.20,-4.58],[2.68,ty+0.22,-4.71]],0.026,RACK_MATS.dark);
+   }
+  }
  }else{
   const stackTop=0.75+p.slots*p.u*0.4445;
   for(let y=stackTop+0.44;y<16.85;y+=0.889){
    bDark.push([0,y,4.34,5.02,.82,.04]);
    bSilver.push([0,y,4.375,4.42,.05,.02]);
+  }
+  // Structured rear PSU -> dual vertical PDU power cords & Optical -> side fiber trunks
+  const netYOff=p.file==='atlas-800i-a3'?1.52:p.file==='dgx-h100'?1.32:p.file==='dgx-b200'?1.42:p.file==='h100-nvl-pcie'?0.29:(p.u<=2?0.26:0.79);
+  const psuYOff=p.u<=2?0.28:0.36;
+  for(let i=0;i<p.slots;i++){
+   const ty=0.75+i*p.u*0.4445;
+   const py=ty+psuYOff,ny=ty+netYOff;
+   // Dual redundant power jumper cords into left & right metered PDUs (x = ±2.72, z = -4.71)
+   const leftPsuX=p.file==='atlas-800-3000'?1.18:p.file==='h100-nvl-pcie'?0.52:-1.42;
+   const rightPsuX=p.file==='atlas-800-3000'?1.82:p.file==='h100-nvl-pcie'?1.62:1.42;
+   if(p.file!=='atlas-800-3000'){
+    addCable([[leftPsuX,py,rz-0.02],[leftPsuX-0.38,py-0.04,rz-0.34],[-2.34,py-0.06,-4.62],[-2.68,py,-4.71]],0.032,RACK_MATS.dark);
+   }
+   addCable([[rightPsuX,py,rz-0.02],[rightPsuX+0.34,py-0.04,rz-0.34],[2.34,py-0.06,-4.62],[2.68,py,-4.71]],0.032,RACK_MATS.dark);
+   // Optical / RoCE fiber patch bundles sweeping cleanly to left/right vertical fiber raceways (x = ±2.56, z = -4.46)
+   if(p.file==='h100-nvl-pcie'){
+    // ConnectX-7 4-port QSFP bank sits on left rear (x = -1.62..-0.54, y = +0.29); route both bundles into left raceway (-2.56) clear of right-hand PSUs
+    addCable([[-1.62,ny,rz-0.02],[-2.02,ny+0.04,rz-0.24],[-2.42,ny+0.18,-4.46],[-2.56,Math.min(17.1,ny+0.64),-4.46]],0.028,RACK_MATS.copper);
+    addCable([[-0.54,ny,rz-0.02],[-1.36,ny-0.05,rz-0.32],[-2.36,ny+0.08,-4.48],[-2.56,Math.min(17.1,ny+0.52),-4.46]],0.028,RACK_MATS.slate);
+   }else{
+    const fiberL=p.file==='atlas-800-3000'?-0.52:-1.24;
+    const fiberR=p.file==='atlas-800-3000'?-0.10:1.08;
+    addCable([[fiberL,ny,rz-0.04],[fiberL-0.45,ny+0.08,rz-0.30],[-2.42,ny+0.22,-4.48],[-2.56,Math.min(17.1,ny+0.68),-4.46]],0.028,RACK_MATS.copper);
+    if(p.u>=4){
+     addCable([[fiberR,ny,rz-0.04],[fiberR+0.45,ny+0.08,rz-0.30],[2.42,ny+0.22,-4.48],[2.56,Math.min(17.1,ny+0.68),-4.46]],0.028,RACK_MATS.slate);
+    }
+   }
   }
  }
 
@@ -2000,7 +2165,7 @@ function rebuild(){
  const servers=new THREE.Group();
  cabinetRoot.add(servers);
  for(let i=0;i<p.slots;i++){
-  const shell=pruneShell(templates[currentModel].clone(true));
+  const shell=pruneShell(templates[currentModel].clone(true),p.file==='gb200-nvl72');
   const trayY=p.file==='gb200-nvl72'
    ?(i<10?0.75+i*0.56:11.45+(i-10)*0.56)
    :(0.75+i*p.u*.4445);
@@ -2034,8 +2199,17 @@ function applySpread(){
   o.rotation.x=u.homeRotX||0;
   o.visible=true;
   if(level===2){
-   o.position.y+=(u.explodeZ||0)*spread;
-   o.position.z-=(u.explodeY||0)*spread;
+   const isRearBay=(u.kind==='psu'||u.kind==='network'||(u.kind==='nvswitch'&&currentModel==='gb200-nvl72'))&&(u.explodeY||0)>0;
+   if(isRearBay){
+    const p1=0.40,z1=0.72;
+    const zFrac=spread<=p1?(spread/p1)*z1:z1+(1-z1)*((spread-p1)/(1-p1));
+    const yFrac=spread<=p1?0:(spread-p1)/(1-p1);
+    o.position.y+=(u.explodeZ||0)*yFrac;
+    o.position.z-=(u.explodeY||0)*zFrac;
+   }else{
+    o.position.y+=(u.explodeZ||0)*spread;
+    o.position.z-=(u.explodeY||0)*spread;
+   }
    if(isDeployOverlayActive()&&MODELS[currentModel]?.u>=8&&(u.kind==='npu'||u.kind==='board')){
     o.position.y+=1.35*spread;
    }
@@ -2054,15 +2228,11 @@ function applySpread(){
     o.position.copy(u.home);
     if(level===3)o.position.y+=Math.min(1,spread/.62)*.92;
    }else if(u.kind==='ihs'){
-    o.visible=true;
+    o.visible=level!==4;
     o.position.copy(u.home);
     o.rotation.x=u.homeRotX||0;
     if(level===3){
      o.position.y+=Math.max(0,(spread-.48)/.52)*.42;
-    }else if(level===4){
-     // Prop the IHS lid neatly behind the exposed silicon package like a watchmaker's caseback
-     o.position.set(u.home.x,u.home.y+.24,u.home.z-.66);
-     o.rotation.x=-.42;
     }
    }
   });
@@ -2271,13 +2441,13 @@ function updateUI(){
  // Dynamic secondary view button (#rearview)
  const rv=$('#rearview');
  if(level===0){
-  rv.hidden=false;rv.textContent='背面理线';rv.setAttribute('aria-pressed','false');
+  rv.hidden=false;rv.textContent='背面理线';rv.setAttribute('aria-pressed',String(isRearView));rv.classList.toggle('active',isRearView);
  }else if(level===1||level===2){
-  rv.hidden=false;rv.textContent='背板接口';rv.setAttribute('aria-pressed','false');
+  rv.hidden=false;rv.textContent='背板接口';rv.setAttribute('aria-pressed',String(isRearView));rv.classList.toggle('active',isRearView);
  }else if(level===4){
-  rv.hidden=false;rv.textContent=showCallouts?'隐藏标注':'显示标注';rv.setAttribute('aria-pressed',String(showCallouts));
+  rv.hidden=false;rv.textContent=showCallouts?'隐藏标注':'显示标注';rv.setAttribute('aria-pressed',String(showCallouts));rv.classList.toggle('active',showCallouts);
  }else{
-  rv.hidden=true;
+  rv.hidden=true;rv.setAttribute('aria-pressed','false');rv.classList.remove('active');
  }
 
  $('#transport').hidden=level!==2&&level!==3;
@@ -2349,21 +2519,7 @@ $('#spread').oninput=e=>{
  applySpread();
 };
 
-$('#reset').onclick=()=>frame();
-$('#top').onclick=()=>{
- invalidate();
- animation=null;
- const dist=level===0?40:level===4?2.2:level===3?Math.max(4.5,new THREE.Box3().setFromObject(focused).getSize(new THREE.Vector3()).length()*2):(level===2?22+spread*3:19);
- camera.position.copy(controls.target).add(new THREE.Vector3(.01,dist,.08));
-};
-$('#rearview').onclick=()=>{
- if(level===4){
-  showCallouts=!showCallouts;
-  buildDieCallouts();
-  updateUI();
-  invalidate();
-  return;
- }
+function getRearViewPose(){
  const p=MODELS[currentModel];
  let toT,to;
  if(level===0){
@@ -2378,9 +2534,51 @@ $('#rearview').onclick=()=>{
   toT=new THREE.Vector3(0,p.height*.48+.25,-1.0);
   to=new THREE.Vector3(-9.2*s,(6.4+p.height*.45)*s,-16.6*s);
  }
+ return {to,toT};
+}
+
+function applyRearView(immediate=false){
+ if(level>2)return;
+ const {to,toT}=getRearViewPose();
+ isRearView=true;
+ const rv=$('#rearview');
+ if(rv){rv.setAttribute('aria-pressed','true');rv.classList.add('active');}
  updateShadowFrustum(toT);
- animation={from:camera.position.clone(),to,fromT:controls.target.clone(),toT,start:performance.now()};
+ if(immediate){
+  animation=null;
+  camera.position.copy(to);
+  controls.target.copy(toT);
+  controls.update();
+  renderer.render(scene,camera);
+ }else{
+  animation={from:camera.position.clone(),to,fromT:controls.target.clone(),toT,start:performance.now()};
+ }
  invalidate();
+}
+
+$('#reset').onclick=()=>frame();
+$('#top').onclick=()=>{
+ invalidate();
+ animation=null;
+ isRearView=false;
+ if(level<=2){
+  const rv=$('#rearview');
+  if(rv){rv.setAttribute('aria-pressed','false');rv.classList.remove('active');}
+ }
+ const dist=level===0?40:level===4?2.2:level===3?Math.max(4.5,new THREE.Box3().setFromObject(focused).getSize(new THREE.Vector3()).length()*2):(level===2?22+spread*3:19);
+ camera.position.copy(controls.target).add(new THREE.Vector3(.01,dist,.08));
+};
+$('#rearview').onclick=()=>{
+ if(level===4){
+  showCallouts=!showCallouts;
+  buildDieCallouts();
+  updateUI();
+  invalidate();
+  return;
+ }
+ if(level>2)return;
+ if(isRearView)frame(true);
+ else applyRearView(false);
 };
 $('#rotate').onclick=()=>{
  controls.autoRotate=!controls.autoRotate;
@@ -2524,10 +2722,11 @@ function loadTemplate(keyName){
    loader.loadAsync('./assets/'+file+'.glb').then(gltf=>{
     const mesh=gltf.scene.children[0];
     if(viewerDisposed){
-     disposeGroup(mesh);
+     disposeGroup(mesh,true);
      pendingTemplates.delete(keyName);
      return null;
     }
+    enhanceTemplateMaterials(mesh);
     templates[keyName]=mesh;
     return templates[keyName];
    }).catch(error=>{
@@ -2561,6 +2760,11 @@ async function loadModel(nextKey){
   else lastNvidiaModel=nextKey;
   platform=MODELS[nextKey].vendor;
   rebuild();
+  const useRear=pendingRearView;
+  pendingRearView=false;
+  if(useRear&&level<=2){
+   applyRearView(true);
+  }
   ready=true;
   hasLoadedOnce=true;
   delete loadingEl.dataset.mode;
@@ -2670,7 +2874,7 @@ function disposeViewer(){
  document.getElementById('deploy-shard-style')?.remove();
  selectedDeployRank=null;
  deployColEntries=[];deployArcEntries=[];activeDeployPartSet=new Set();deployPickables=[];
- for(const tpl of Object.values(templates))disposeGroup(tpl);
+ for(const tpl of Object.values(templates))disposeGroup(tpl,true);
  templates={};
  UNIT_BOX.dispose();
  GUIDE_DOT_GEO.dispose();
@@ -2679,6 +2883,8 @@ function disposeViewer(){
  DEPLOY_PORT_GEO.dispose();
  for(const mat of Object.values(RACK_MATS))mat.dispose();
  for(const mat of Object.values(DEPLOY_MATS))mat.dispose();
+ for(const tex of PROCEDURAL_TEXTURES)tex.dispose();
+ PROCEDURAL_TEXTURES.length=0;
  ground.geometry?.dispose();
  ground.material?.dispose();
  plinth.geometry?.dispose();
@@ -2691,4 +2897,4 @@ function disposeViewer(){
 addEventListener('pagehide',onPageHide);
 addEventListener('unload',disposeViewer);
 addEventListener('message',onWindowMessage);
-window.__viewer={dispose:disposeViewer,get envRT(){return envRT;},get rendererMemory(){return renderer.info.memory;}};
+window.__viewer={dispose:disposeViewer,get envRT(){return envRT;},get rendererMemory(){return renderer.info.memory;},get cameraPosition(){return camera.position.toArray();},get animationActive(){return Boolean(animation);}};

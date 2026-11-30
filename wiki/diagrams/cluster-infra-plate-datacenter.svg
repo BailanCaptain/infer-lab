@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 645" width="900" height="645" role="img" aria-label="现代大规模推理集群机房立体解剖图" font-family="var(--font-sans)">
+  <title>现代大规模推理集群机房立体解剖图</title>
+  <desc>NPUCommunicator, AscendStoreConnector</desc>
+
+  <image href="./wiki-illustrations/cluster-datacenter-cutaway.webp" x="35" y="145" width="830" height="320" preserveAspectRatio="xMidYMid meet"/>
+
+  <!-- Leader lines -->
+  <g fill="none" stroke-width="1.6">
+    <line x1="193" y1="110" x2="193" y2="232" stroke="#c78300"/>
+    <line x1="450" y1="110" x2="450" y2="215" stroke="#9a4b86"/>
+    <line x1="696" y1="110" x2="696" y2="285" stroke="#4c65b6"/>
+    <line x1="226" y1="518" x2="226" y2="380" stroke="#66716d"/>
+    <line x1="556" y1="518" x2="556" y2="275" stroke="#087f73"/>
+    <line x1="762" y1="518" x2="762" y2="365" stroke="#b54237"/>
+  </g>
+
+  <!-- Target dots -->
+  <g fill="#ffffff" stroke-width="2">
+    <circle cx="193" cy="232" r="5.5" stroke="#c78300"/>
+    <circle cx="450" cy="215" r="5.5" stroke="#9a4b86"/>
+    <circle cx="696" cy="285" r="5.5" stroke="#4c65b6"/>
+    <circle cx="226" cy="380" r="5.5" stroke="#66716d"/>
+    <circle cx="556" cy="275" r="5.5" stroke="#087f73"/>
+    <circle cx="762" cy="365" r="5.5" stroke="#b54237"/>
+  </g>
+  <circle cx="193" cy="232" r="2.5" fill="#c78300"/>
+  <circle cx="450" cy="215" r="2.5" fill="#9a4b86"/>
+  <circle cx="696" cy="285" r="2.5" fill="#4c65b6"/>
+  <circle cx="226" cy="380" r="2.5" fill="#66716d"/>
+  <circle cx="556" cy="275" r="2.5" fill="#087f73"/>
+  <circle cx="762" cy="365" r="2.5" fill="#b54237"/>
+
+  <!-- Numbered badges -->
+  <g font-size="12.5" font-weight="700" fill="#ffffff" text-anchor="middle">
+    <circle cx="24" cy="26" r="12" fill="#c78300"/><text x="24" y="30.5">1</text>
+    <circle cx="316" cy="26" r="12" fill="#9a4b86"/><text x="316" y="30.5">2</text>
+    <circle cx="614" cy="26" r="12" fill="#4c65b6"/><text x="614" y="30.5">3</text>
+    <circle cx="24" cy="540" r="12" fill="#66716d"/><text x="24" y="544.5">4</text>
+    <circle cx="316" cy="540" r="12" fill="#087f73"/><text x="316" y="544.5">5</text>
+    <circle cx="614" cy="540" r="12" fill="#b54237"/><text x="614" y="544.5">6</text>
+  </g>
+
+  <!-- Titles -->
+  <g font-size="15" font-weight="700" fill="#17211f">
+    <text x="44" y="31">42U 算力机柜与机顶 ToR</text>
+    <text x="336" y="31">参数面 Rail Leaf + Spine</text>
+    <text x="634" y="31">并行条带存储 (Lustre / 3FS)</text>
+    <text x="44" y="545">机柜供电散热与 Scale-up 域</text>
+    <text x="336" y="545">独立业务与控制面网络</text>
+    <text x="634" y="545">通用 NAS 与冷源对象存储</text>
+  </g>
+
+  <!-- Subtitles -->
+  <g font-size="13" fill="#4d5652">
+    <text x="44" y="55">每柜堆叠多台 4U/8U/10U 推理节点</text>
+    <text x="44" y="77">单柜功耗墙决定风冷与液冷装机密度</text>
+    <text x="44" y="99" fill="#936300">机顶 ToR 就近汇聚柜内服务器网口</text>
+
+    <text x="336" y="55">RoCEv2（配 PFC+ECN）或 IB 无损网</text>
+    <text x="336" y="77">按卡号分轨接入 Rail Leaf 减跨 Spine 跳</text>
+    <text x="336" y="99" fill="#7a3a6a">专跑跨机 EP、PP 与 PD KV 传输</text>
+
+    <text x="634" y="55">多存储节点 NVMe 条带聚合百 GB/s+</text>
+    <text x="634" y="77">支持 RDMA 绕过内核，抗并发读盘</text>
+    <text x="634" y="99" fill="#3a4f93">承载共享模型权重与外置 KV 落盘</text>
+
+    <text x="44" y="569">双路竖装 PDU 供电 + 前后冷热通道</text>
+    <text x="44" y="591">超节点机柜经 UB / NVLink 扩宽高速域</text>
+    <text x="44" y="613" fill="#66716d">机内高频 TP 尽量锁在 Scale-up 域</text>
+
+    <text x="336" y="569">承载 API 请求、K8s 探针与 ZMQ 信号</text>
+    <text x="336" y="591">物理隔离于参数面，不触发 PFC 反压</text>
+    <text x="336" y="613" fill="#065f56">另设带外 iBMC 专管上下电与告警</text>
+
+    <text x="634" y="569">通用 NAS 适合小规模配置与共享目录</text>
+    <text x="634" y="591">对象存储（OBS/S3）做便宜无限冷仓库</text>
+    <text x="634" y="613" fill="#8f3229">百机同时拉权重切忌直怼单网关 NAS</text>
+  </g>
+</svg>

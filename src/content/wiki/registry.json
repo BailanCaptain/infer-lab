@@ -537,6 +537,11 @@
           "note": "区分格式可存储、加载期可转换与 Cube/Vector 计算单元能直接原生执行"
         },
         {
+          "from": "memory-hierarchy-and-data-movement",
+          "kind": "enables",
+          "note": "本页对比片上 L2 与核内 Scratchpad 分工，AI Core 内部 Cube/Vector 流水与算子融合接续看该页"
+        },
+        {
           "from": "op-to-ai-core",
           "kind": "enables",
           "note": "算子执行段的分工、分块与交接建立在 AI Core 的计算单元和存储搬运机制之上。"
@@ -2026,6 +2031,11 @@
           "from": "kv-cache-quantization",
           "kind": "enables",
           "note": "C8 与 MXFP8 分页缓存读取直接受昇腾 FIA 与量化注意力算子的分块及页大小约束"
+        },
+        {
+          "from": "memory-hierarchy-and-data-movement",
+          "kind": "enables",
+          "note": "FlashAttention 之所以不把注意力得分矩阵写回 HBM，根源正是本页拆解的 HBM 与片上 SRAM 带宽差"
         }
       ]
     },
@@ -4293,6 +4303,11 @@
           "note": "承接 CANN 与 HCCL 四层通信模型，深入 HCCL_OP_EXPANSION_MODE、网卡 TC/SL 与建链/执行超时调优"
         },
         {
+          "from": "cluster-infrastructure-and-storage",
+          "kind": "enables",
+          "note": "本页讲清底层 RoCEv2、Rail-Optimized Leaf-Spine 与无损队列，集合通信库如何把算子映射到物理链路见该页"
+        },
+        {
           "from": "engram-conditional-memory",
           "kind": "enables",
           "note": "HCCL 设备通信与 Gloo 主机协调组在 ETP / EDP 分组中的职责差异"
@@ -4579,6 +4594,111 @@
       ]
     },
     {
+      "id": "cluster-infrastructure-and-storage",
+      "title": "大规模推理集群基础设施：机柜、双平面网络、共享存储与权重分发",
+      "type": "concept",
+      "origin": "direct",
+      "summary": "补齐大模型推理集群的机房物理地基：从 42U 机柜功耗墙与机顶 ToR 讲到 Scale-up / 参数面 Rail-Optimized Clos（RoCEv2 + PFC/ECN）/ 业务存储三平面隔离，横向拆解本地 NVMe、通用 NAS、对象存储与并行文件系统（Lustre / 3FS）的惊群瓶颈，并串起 NetLoader、RFork 与拓扑感知调度闭环。",
+      "aliases": [
+        "集群基础设施",
+        "机房架构",
+        "推理集群网络",
+        "ToR",
+        "Leaf-Spine",
+        "Clos 拓扑",
+        "Rail-Optimized",
+        "轨优化",
+        "RoCEv2",
+        "PFC",
+        "ECN",
+        "DCQCN",
+        "参数面网络",
+        "业务面网络",
+        "共享存储",
+        "NAS",
+        "NFS",
+        "对象存储",
+        "并行文件系统",
+        "Lustre",
+        "DeepSeek 3FS",
+        "惊群效应",
+        "Thundering Herd",
+        "拓扑感知调度"
+      ],
+      "chapters": [
+        "08",
+        "13",
+        "19"
+      ],
+      "order": 135,
+      "prerequisites": [],
+      "sources": [
+        "vllm-ascend@c09d3e20:vllm_ascend/distributed/device_communicators/npu_communicator.py#L40-L54",
+        "vllm-ascend@8d6180e2:vllm_ascend/distributed/device_communicators/npu_communicator.py#L46-L70",
+        "vllm-ascend@c09d3e20:vllm_ascend/distributed/kv_transfer/kv_p2p/mooncake/connector.py#L65-L95",
+        "vllm-ascend@c09d3e20:vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/ascend_store_connector.py#L99-L130",
+        "vllm-ascend@8d6180e2:vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/ascend_store_connector.py#L117-L148",
+        "vllm-ascend@2c59ff10:vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/ascend_store_connector.py#L76-L105",
+        "vllm-ascend@2ed6cbba:vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/ascend_store_connector.py#L80-L110",
+        "vllm-ascend@c09d3e20:vllm_ascend/model_loader/netloader/__init__.py#L18-L20",
+        "vllm-ascend@c09d3e20:vllm_ascend/model_loader/netloader/netloader.py#L432-L460",
+        "vllm-ascend@c09d3e20:vllm_ascend/model_loader/rfork/rfork_loader.py#L588-L620",
+        "vllm-ascend@c09d3e20:examples/external_online_dp/README.md#L1-L41",
+        "https://zhuanlan.zhihu.com/p/2095560295930508953",
+        "https://e.huawei.com/cn/documents/products/computing/b0b253c4d5da4e05ba80a39e3dc65fd2",
+        "https://www.hiascend.com/doc_center/source/zh/canncommercial/900/API/hcclug/hcclenvref_07_0005.html"
+      ],
+      "verified": [
+        "releases/v0.23.0",
+        "releases/v0.26.0rc",
+        "releases/v0.30.0",
+        "main"
+      ],
+      "evidence": "C",
+      "relations": [
+        {
+          "to": "hardware-devices",
+          "kind": "builds-on",
+          "note": "单卡、整机与超节点的硬件边界在该页建立，本页向上扩展到整座机房的机柜、交换网络与共享存储底座"
+        },
+        {
+          "to": "memory-hierarchy-and-data-movement",
+          "kind": "builds-on",
+          "note": "单机内部 NVMe SSD、主机 DRAM、PCIe DMA 与 HBM 的逐级搬运由该页拆解，本页将其延伸至跨机柜集群存储与多平面网络"
+        },
+        {
+          "to": "cann-hccl",
+          "kind": "builds-on",
+          "note": "本页讲清底层 RoCEv2、Rail-Optimized Leaf-Spine 与无损队列，集合通信库如何把算子映射到物理链路见该页"
+        },
+        {
+          "to": "cluster-serving",
+          "kind": "builds-on",
+          "note": "看懂本页的物理机柜、网络平面与存储底座后，再在该页学习 K8s 外部 DP 编排、前缀感知路由与优雅摘流"
+        },
+        {
+          "to": "netloader-guide",
+          "kind": "builds-on",
+          "note": "弹性扩容想绕开共享存储带宽瓶颈时，实例间经 HCCL 直传权重的细节见该页"
+        },
+        {
+          "to": "rfork",
+          "kind": "builds-on",
+          "note": "基于 Planner 与租约的跨实例零拷贝权重快载机制详见该专题"
+        },
+        {
+          "to": "kv-pool",
+          "kind": "builds-on",
+          "note": "当并行存储/NVMe 不仅存模型权重还承接跨节点外置 KV 缓存时，接续阅读该页与 UCM"
+        }
+      ],
+      "related": [],
+      "contradicts": [],
+      "updated": "2026-11-30",
+      "file": "concepts/cluster-infrastructure-and-storage.md",
+      "backlinks": []
+    },
+    {
       "id": "cluster-serving",
       "title": "昇腾多实例集群部署与路由：DP 外部拉起、前缀感知分发与优雅摘流",
       "type": "concept",
@@ -4672,7 +4792,13 @@
       "contradicts": [],
       "updated": "2026-11-27",
       "file": "concepts/cluster-serving.md",
-      "backlinks": []
+      "backlinks": [
+        {
+          "from": "cluster-infrastructure-and-storage",
+          "kind": "enables",
+          "note": "看懂本页的物理机柜、网络平面与存储底座后，再在该页学习 K8s 外部 DP 编排、前缀感知路由与优雅摘流"
+        }
+      ]
     },
     {
       "id": "collective-communication",
@@ -6740,6 +6866,11 @@
           "from": "kv-cache-sparse-offload",
           "kind": "enables",
           "note": "稀疏 KV 卸载的容量规划与搬运代价建立在主机内存、设备内存分别记账以及 H2D 传输的基础上；卸载将主 KV 放到主机，并未消除容量约束或恢复传输成本。"
+        },
+        {
+          "from": "memory-hierarchy-and-data-movement",
+          "kind": "enables",
+          "note": "本页讲清主机 DRAM、PCIe DMA 与 HBM 的物理机制，显存七段预算与 OOM 排障接续看该页"
         },
         {
           "from": "op-to-ai-core",
@@ -11183,6 +11314,11 @@
           "note": "先认识参与计算的设备与机内 HCCS、跨机 RoCE 物理链路规格"
         },
         {
+          "from": "cluster-infrastructure-and-storage",
+          "kind": "enables",
+          "note": "单卡、整机与超节点的硬件边界在该页建立，本页向上扩展到整座机房的机柜、交换网络与共享存储底座"
+        },
+        {
           "from": "collective-communication",
           "kind": "enables",
           "note": "承接逻辑 Device 与机内 HCCS/UB、跨机 RoCE 带宽边界，解释高频同步为何锁在机内通信域"
@@ -11211,6 +11347,11 @@
           "from": "low-precision-formats",
           "kind": "enables",
           "note": "先按完整产品型号分清 A2/A3、310P 与 Ascend 950，再核对量化后端与算子精度"
+        },
+        {
+          "from": "memory-hierarchy-and-data-movement",
+          "kind": "enables",
+          "note": "先认清芯片、板卡、整机与机柜的物理装配，再在本页拆解同一台机器内部五级存储介质与数据通路"
         },
         {
           "from": "moe-comm-dispatch",
@@ -11594,6 +11735,11 @@
           "from": "engram-conditional-memory",
           "kind": "enables",
           "note": "SharedUvaBuffer 借助 POSIX /dev/shm、MADV_HUGEPAGE 透明大页提示与 aclrtHostRegisterV2 锁页建立主机底座"
+        },
+        {
+          "from": "memory-hierarchy-and-data-movement",
+          "kind": "enables",
+          "note": "主机侧锁页内存、memlock 上限与静态大页的内核调优细节接续看该页"
         }
       ]
     },
@@ -14215,6 +14361,11 @@
           "note": "同经 KV connector 复用外部前缀：AscendStore KV Pool 在 vllm-ascend 仓内直接管理显存区间与键名；UCM 通过薄转发外壳对接独立三层持久存储与多后端，并支持集中式 PD 交接"
         },
         {
+          "from": "cluster-infrastructure-and-storage",
+          "kind": "enables",
+          "note": "当并行存储/NVMe 不仅存模型权重还承接跨节点外置 KV 缓存时，接续阅读该页与 UCM"
+        },
+        {
           "from": "host-memory-and-hugepages",
           "kind": "enables",
           "note": "外置 KV 缓存池（Ascend Store / MemCache / Mooncake）是宿主机百 GiB 静态大页与锁页注册的直接消费者"
@@ -16346,6 +16497,109 @@
       ]
     },
     {
+      "id": "memory-hierarchy-and-data-movement",
+      "title": "存储层级与数据搬运：从 SSD、DRAM、HBM 到 L2 与片上 SRAM",
+      "type": "concept",
+      "origin": "direct",
+      "summary": "从容量–带宽–延迟物理权衡出发，讲透 NVMe SSD、主机 DDR DRAM、片旁 3D 堆叠 HBM、片上共享 L2 Cache 与核内 Scratchpad SRAM 的工作原理，追踪模型冷启动（Page Cache / Pinned Memory / PCIe DMA）与单步前向（GM / L2 / MTE 双缓冲 / Cube-Vector）两条完整数据搬运链路。",
+      "aliases": [
+        "存储层级",
+        "内存层级",
+        "Memory Hierarchy",
+        "DRAM",
+        "DDR4",
+        "DDR5",
+        "SRAM",
+        "Scratchpad",
+        "L2 Cache",
+        "L2 缓存",
+        "HBM2e",
+        "HBM3",
+        "HBM3E",
+        "TSV",
+        "硅通孔",
+        "Interposer",
+        "硅中介层",
+        "PCIe DMA",
+        "Pinned Memory",
+        "锁页内存",
+        "pin_memory",
+        "Pageable Memory",
+        "Page Cache",
+        "数据搬运"
+      ],
+      "chapters": [
+        "04",
+        "07"
+      ],
+      "order": 105,
+      "prerequisites": [],
+      "sources": [
+        "vllm@ced6857a:vllm/utils/platform_utils.py#L44-L57",
+        "vllm@ced6857a:vllm/model_executor/model_loader/utils.py#L186-L208",
+        "vllm-ascend@c09d3e20:vllm_ascend/platform.py#L146-L150",
+        "vllm-ascend@8d6180e2:vllm_ascend/platform.py#L170-L174",
+        "vllm-ascend@2c59ff10:vllm_ascend/platform.py#L883-L887",
+        "vllm-ascend@2ed6cbba:vllm_ascend/platform.py#L884-L888",
+        "vllm-ascend@c09d3e20:vllm_ascend/worker/worker.py#L567-L598",
+        "vllm-ascend@c09d3e20:vllm_ascend/worker/worker.py#L854-L875",
+        "vllm-ascend@c09d3e20:vllm_ascend/device/hardware.py#L16-L35",
+        "https://public-download.obs.cn-east-2.myhuaweicloud.com/ascend/%E6%98%87%E8%85%BE950%20NPU%E6%9E%B6%E6%9E%84%E7%99%BD%E7%9A%AE%E4%B9%A6.pdf",
+        "https://www.hiascend.com/doc_center/source/zh/canncommercial/80RC2/developmentguide/opdevg/Ascendcopdevg/atlas_ascendc_10_0008.html",
+        "https://developer.nvidia.com/blog/nvidia-hopper-architecture-in-depth/"
+      ],
+      "verified": [
+        "releases/v0.23.0",
+        "releases/v0.26.0rc",
+        "releases/v0.30.0",
+        "main"
+      ],
+      "evidence": "C",
+      "relations": [
+        {
+          "to": "hardware-devices",
+          "kind": "builds-on",
+          "note": "先认清芯片、板卡、整机与机柜的物理装配，再在本页拆解同一台机器内部五级存储介质与数据通路"
+        },
+        {
+          "to": "device-memory",
+          "kind": "builds-on",
+          "note": "本页讲清主机 DRAM、PCIe DMA 与 HBM 的物理机制，显存七段预算与 OOM 排障接续看该页"
+        },
+        {
+          "to": "ai-core",
+          "kind": "builds-on",
+          "note": "本页对比片上 L2 与核内 Scratchpad 分工，AI Core 内部 Cube/Vector 流水与算子融合接续看该页"
+        },
+        {
+          "to": "roofline-and-metrics",
+          "kind": "builds-on",
+          "note": "本页解释为什么搬运比计算贵，算术强度与算力/带宽屋顶曲线的定量推导接续看该页"
+        },
+        {
+          "to": "ascend-flash-attention",
+          "kind": "builds-on",
+          "note": "FlashAttention 之所以不把注意力得分矩阵写回 HBM，根源正是本页拆解的 HBM 与片上 SRAM 带宽差"
+        },
+        {
+          "to": "host-memory-and-hugepages",
+          "kind": "builds-on",
+          "note": "主机侧锁页内存、memlock 上限与静态大页的内核调优细节接续看该页"
+        }
+      ],
+      "related": [],
+      "contradicts": [],
+      "updated": "2026-11-30",
+      "file": "concepts/memory-hierarchy-and-data-movement.md",
+      "backlinks": [
+        {
+          "from": "cluster-infrastructure-and-storage",
+          "kind": "enables",
+          "note": "单机内部 NVMe SSD、主机 DRAM、PCIe DMA 与 HBM 的逐级搬运由该页拆解，本页将其延伸至跨机柜集群存储与多平面网络"
+        }
+      ]
+    },
+    {
       "id": "mla",
       "legacyAnchors": {
         "放到-glm-双机一个-token-走过一层稀疏-mla": "一个-token-怎样走过一层稀疏-mla"
@@ -18172,6 +18426,11 @@
           "from": "rfork-maintenance",
           "kind": "alternative-to",
           "note": "同为昇腾跨节点权重快载方案，RFork 侧重已就绪实例显存点对点借用，NetLoader 侧重网络广播分发"
+        },
+        {
+          "from": "cluster-infrastructure-and-storage",
+          "kind": "enables",
+          "note": "弹性扩容想绕开共享存储带宽瓶颈时，实例间经 HCCL 直传权重的细节见该页"
         }
       ]
     },
@@ -23724,6 +23983,11 @@
           "note": "启用 enable_sleep_mode 时，RFork 可变权重安全检查返回 \"sleep mode\" 并自动回退默认加载器"
         },
         {
+          "from": "cluster-infrastructure-and-storage",
+          "kind": "enables",
+          "note": "基于 Planner 与租约的跨实例零拷贝权重快载机制详见该专题"
+        },
+        {
           "from": "engram-conditional-memory",
           "kind": "enables",
           "note": "main 上 RFork 快载如何单独加载、豁免并释放 Engram Host DRAM 表"
@@ -24911,6 +25175,11 @@
           "from": "inference-performance-analysis",
           "kind": "enables",
           "note": "算力墙、带宽墙、算术强度脊点与性能三角的系统推导见该基础页"
+        },
+        {
+          "from": "memory-hierarchy-and-data-movement",
+          "kind": "enables",
+          "note": "本页解释为什么搬运比计算贵，算术强度与算力/带宽屋顶曲线的定量推导接续看该页"
         },
         {
           "from": "quantization-evaluation",

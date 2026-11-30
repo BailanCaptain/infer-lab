@@ -14,7 +14,11 @@ colors:
   ink-muted: "#66716d"
   ink-faint: "#8a928f"
   rail: "#17211f"
-  accent: "#e85b32"
+  reader-accent: "#286151"
+  reader-active: "#e6eee7"
+  reader-paper: "#fcfcfa"
+  reader-sidebar: "#f4f5f1"
+  accent-playhead: "#e85b32"
   token: "#087f73"
   weight: "#c78300"
   kv: "#4c65b6"
@@ -50,7 +54,8 @@ rounded:
 ## 1. 整体气质与色彩语义（Warm-Mineral Light Mode）
 
 - **暖白纸面基座**：画布 `#f5f2ea`、阅读纸面 `#fbfaf6`、浮起卡片 `#ffffff`、下沉槽位 `#ece9df`、暖灰分隔线 `#d8d8cf`，主墨色 `#17211f`、次级文字 `#66716d`。
-- **唯一行动色**：Accent 陶橙 `#e85b32`（主按钮、播放头、焦点环、当前步骤联动高亮）。
+- **全站主界面行动色（`.knowledge-reader` / `/wiki` / `/tools` / `/model` / `/hardware`）**：墨绿 `--reader-accent: #286151`（浅选底 `#e6eee7`、纸白 `#fcfcfa`、侧栏 `#f4f5f1`，用于导航激活态、主按钮、卡片选中边框与焦点环，见 `public/experiences/reader-palette.css` 与 `src/design/knowledge-reader.css`）。
+- **交互沙盘高亮色**：陶橙 `#e85b32` 仅保留给 2D 交互沙盘与图表的播放头/当前步高亮（不作为主站导航与页面主按钮色）。
 - **对象身份色（正文、工作台、2D SVG 与 3D 统一）**：
   - Token / 激活 / 通过态：青 `#087f73`（浅底 `#ddf4ef`、深字 `#065f56`）
   - 权重 / 计算单元：琥珀 `#c78300`（浅底 `#fff4cf`、深字 `#936300`）
@@ -68,7 +73,7 @@ rounded:
 
 ## 3. 双层 2D 教学图、工程工作台与 3D 场景规范
 
-- **`PLATE` 立体拆解剖面与趣味微缩场景图（`public/wiki-illustrations/*.webp` + `native-svg`）**：现有 42 张透明去底紧裁 `.webp` 插画直接浮于 `.wiki-diagram` 暖纸面上，外层采用高清矢量圆点引线与开放式中文编号直标，位图内部禁止塞中文小字。
+- **`PLATE` 立体拆解剖面与趣味微缩场景图（`public/wiki-illustrations/*.webp` + `native-svg`）**：现有 47 张透明去底紧裁 `.webp` 插画直接浮于 `.wiki-diagram` 暖纸面上，外层采用高清矢量圆点引线与开放式中文编号直标，位图内部禁止塞中文小字。
 - **`FIG` 因景制宜机制矢量图（`layout: figure` 或 `mode: native-svg`）**：画布宽度推荐 `860–900px`（硬上限 `<= 900px`），分栏标题 `16px`、主标签 `14–15px`、辅助说明 `>=12.5px`、次要短标 `>=12px`（由 `pnpm wiki:svg-geometry` 守护）；按机制本质选用泳道时间轴、比例张量格网、真实比例瀑布条/坐标曲线、硬件端口拓扑或开放状态机，严禁外层大底框或套框卡片八股。
 - **「部署与排障」五套工程工作台（`/#/tools`，`src/design/tools.css`）**：估算要几张卡（部署计算器）、检查启动命令（配置体检）、分析报错日志（在线排障）、芯片算子沙盘（AI Core 实验室）与生产故障通关场共享统一卡片圆角（`16px`）、1px 暖色细线与轻量阴影。
 - **首页城市、27 座 2D 交互沙盘与 14 篇共 16 处 `wiki-scene` 交互 3D**：首页城市模型保持 `DPR <= 1.25`、按需绘制与悬停按钮暂停优化；27 座 SHA-256 锁定 2D 沙盘遵守 [教学 2D 交互组件标准](docs/2d-teaching-standard.md)；知识页内嵌 3D 与模型/硬件探索遵守 [教学 3D 标准](docs/3d-teaching-standard.md)。

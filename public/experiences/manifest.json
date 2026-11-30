@@ -1707,27 +1707,27 @@
     },
     {
       "path": "whole/assets/ascend-950dt.glb",
-      "bytes": 3435392,
-      "sourceSha256": "4874b1fd626f5ab6785363140a21f4623838bb3e01f8f6e40d5e31bd4cf650ae",
-      "sha256": "4874b1fd626f5ab6785363140a21f4623838bb3e01f8f6e40d5e31bd4cf650ae"
+      "bytes": 3497580,
+      "sourceSha256": "6c8f57fc5159bdcac2676e414876c167040dcc06a30ab10287782827c4b2de44",
+      "sha256": "6c8f57fc5159bdcac2676e414876c167040dcc06a30ab10287782827c4b2de44"
     },
     {
       "path": "whole/assets/atlas-800-3000.glb",
-      "bytes": 1840168,
-      "sourceSha256": "a5e2e84944f2318614620f70043b222b2b142306c34d2f50278110941c606d69",
-      "sha256": "a5e2e84944f2318614620f70043b222b2b142306c34d2f50278110941c606d69"
+      "bytes": 1911672,
+      "sourceSha256": "abad7f75520ac9995f6859a2de4d4b96d4158f74e8da970b968d9debdd63d539",
+      "sha256": "abad7f75520ac9995f6859a2de4d4b96d4158f74e8da970b968d9debdd63d539"
     },
     {
       "path": "whole/assets/atlas-800i-a3.glb",
-      "bytes": 3971952,
-      "sourceSha256": "51a3d6b38a3eb45cdf7d380ffb9545e4bb7fe696bc97b5f49fbd1c96ff6b890c",
-      "sha256": "51a3d6b38a3eb45cdf7d380ffb9545e4bb7fe696bc97b5f49fbd1c96ff6b890c"
+      "bytes": 4173548,
+      "sourceSha256": "ac9360429271ebe7435e47b31fe9ce600a60592ab7a74ce8d3c9d53192d6108f",
+      "sha256": "ac9360429271ebe7435e47b31fe9ce600a60592ab7a74ce8d3c9d53192d6108f"
     },
     {
       "path": "whole/assets/atlas-800t-a2.glb",
-      "bytes": 3202288,
-      "sourceSha256": "7b26e79701c3a989b112ab04b686a6027eb640d0c193ba89c88d9c111debd23f",
-      "sha256": "7b26e79701c3a989b112ab04b686a6027eb640d0c193ba89c88d9c111debd23f"
+      "bytes": 3300180,
+      "sourceSha256": "2afcd914ced57e36b50b39c2cb816e859497591e55f58c1ee6459efc6b0d8ac6",
+      "sha256": "2afcd914ced57e36b50b39c2cb816e859497591e55f58c1ee6459efc6b0d8ac6"
     },
     {
       "path": "whole/assets/cabinet-42u.glb",
@@ -1737,27 +1737,27 @@
     },
     {
       "path": "whole/assets/dgx-b200.glb",
-      "bytes": 3701604,
-      "sourceSha256": "41abc12b62d3d14672e4dceae2ac9e897f3c7fac3e6bf49ca8bde5a402c6ef7b",
-      "sha256": "41abc12b62d3d14672e4dceae2ac9e897f3c7fac3e6bf49ca8bde5a402c6ef7b"
+      "bytes": 3948796,
+      "sourceSha256": "cf04667e4b491476d3d08eff30b9f95b435b536fb0276a417d3dadde56b33b59",
+      "sha256": "cf04667e4b491476d3d08eff30b9f95b435b536fb0276a417d3dadde56b33b59"
     },
     {
       "path": "whole/assets/dgx-h100.glb",
-      "bytes": 3423384,
-      "sourceSha256": "ef1f69be2c8183cc9440f8ad929f2ebe1c13055c53ff068fb6715400abbb3ce4",
-      "sha256": "ef1f69be2c8183cc9440f8ad929f2ebe1c13055c53ff068fb6715400abbb3ce4"
+      "bytes": 3640764,
+      "sourceSha256": "3b51061b3b1157eb458988cbb82ecca93d96f6d1bd541f4a4bf43a7d393381fd",
+      "sha256": "3b51061b3b1157eb458988cbb82ecca93d96f6d1bd541f4a4bf43a7d393381fd"
     },
     {
       "path": "whole/assets/gb200-nvl72.glb",
-      "bytes": 1441748,
-      "sourceSha256": "6f004f14ba156deaf3122d736108323897b115feb5e7ca95a2aca222d8e6457f",
-      "sha256": "6f004f14ba156deaf3122d736108323897b115feb5e7ca95a2aca222d8e6457f"
+      "bytes": 1452720,
+      "sourceSha256": "66ca77e301b8621e33b1bd1d500770bdb67f666fdf4ad6775c94e5192bbc6dc3",
+      "sha256": "66ca77e301b8621e33b1bd1d500770bdb67f666fdf4ad6775c94e5192bbc6dc3"
     },
     {
       "path": "whole/assets/h100-nvl-pcie.glb",
-      "bytes": 2055684,
-      "sourceSha256": "39d9872773cf4c66bb8f759e876d306afa857560213e62e40f0452f1db84574f",
-      "sha256": "39d9872773cf4c66bb8f759e876d306afa857560213e62e40f0452f1db84574f"
+      "bytes": 2159620,
+      "sourceSha256": "7299ba10865db6f42e28f1b8d1cfdf38a61437a3bd2c5900e8c87ddbeeb46095",
+      "sha256": "7299ba10865db6f42e28f1b8d1cfdf38a61437a3bd2c5900e8c87ddbeeb46095"
     },
     {
       "path": "whole/explain.js",
@@ -1767,9 +1767,9 @@
     },
     {
       "path": "whole/index.html",
-      "bytes": 15778,
+      "bytes": 16277,
       "sourceSha256": "d7e2007c613e3011328823f9becf4d60909e86d78714152c30f333c57b745075",
-      "sha256": "6821397d1a0d58b8199e849de38e9fa4da6721733f82ce9338049bab0b5bdbfb"
+      "sha256": "b7c5ae7fff31ecf0caf40e0917059f5cee5a11320c3cfea1e74fdb75f2503e0f"
     },
     {
       "path": "whole/readable-diagrams.css",
@@ -1779,15 +1779,15 @@
     },
     {
       "path": "whole/README.md",
-      "bytes": 5301,
-      "sourceSha256": "b22a85bbbc1e483bd59acbe6af05813e09db856831174d0ce7a0a136b24ec8e2",
-      "sha256": "b22a85bbbc1e483bd59acbe6af05813e09db856831174d0ce7a0a136b24ec8e2"
+      "bytes": 5316,
+      "sourceSha256": "336cf94f377ce27ab0513b855a4d58acc7a851e39ce984caa7a7f721a1d39671",
+      "sha256": "336cf94f377ce27ab0513b855a4d58acc7a851e39ce984caa7a7f721a1d39671"
     },
     {
       "path": "whole/viewer.js",
-      "bytes": 126882,
+      "bytes": 135698,
       "sourceSha256": "0d42479a8c5585f7cc2b9032bd7305257f053e6ac70e293f77216a4c8e758fff",
-      "sha256": "db13f0a94251cae6e684a165d827e9700139bc439bdd99f15478825b2ee184ff"
+      "sha256": "1d9c2775c512a3421153a32e6339f308bd46768e32a7c26c96ccd3a46ce27c7b"
     }
   ]
 }

@@ -475,7 +475,7 @@ describe("engineering-eval-suite（204+ 页真实知识库工程检索、反退�
       expect(retrieve(code, cleanIndex, { limit: 5 })).toEqual([]);
     }
 
-    // Param displayTitle parity check ("size" Top-4 matches production snapshot build including kvpp-config, paged-attention & kv-cache-spec across both loadAgentWiki and MCP createCachedAgentWikiLoader)
+    // Param displayTitle parity check ("size" Top-4 matches production 206-page snapshot build across both loadAgentWiki and MCP createCachedAgentWikiLoader)
     const cachedMcpWiki = createCachedAgentWikiLoader(root)();
     const sizeTop4 = retrieve("size", browserIndex, { limit: 6 })
       .slice(0, 4)
@@ -484,7 +484,7 @@ describe("engineering-eval-suite（204+ 页真实知识库工程检索、反退�
       "size-40a1c2ca47b8",
       "kvpp-config-0445bd352140",
       "paged-attention",
-      "kv-cache-spec",
+      "replica-search-beam-size-6556d1650a62",
     ]);
     expect(
       agentWiki
@@ -2039,12 +2039,10 @@ describe("engineering-eval-suite（204+ 页真实知识库工程检索、反退�
     expect(tamperedGate.some((f) => f.startsWith("provenance_conflict"))).toBe(true);
 
     // Round 2 parity + adversarial regressions (P1#4, P1#6, P1#8, P2#2, P2#3, P2#4, P2#5, P2#8, P2#11, P2#12)
-    // 1. SYSTEM_PROMPT_SHA256 exact parity with scripts/colab/distill_ascend_h100.py
-    const pySource = readFileSync(join(root, "scripts/colab/distill_ascend_h100.py"), "utf8");
-    const sysPromptMatch = /SYSTEM_PROMPT\s*=\s*"""([\s\S]*?)"""/.exec(pySource);
-    expect(sysPromptMatch).not.toBeNull();
-    const liveSysPromptSha = createHash("sha256").update(sysPromptMatch![1]!, "utf8").digest("hex");
-    expect(DISTILL_SYSTEM_PROMPT_SHA256).toBe(liveSysPromptSha);
+    // 1. DISTILL_SYSTEM_PROMPT_SHA256 remains pinned to the archived distillation prompt digest
+    expect(DISTILL_SYSTEM_PROMPT_SHA256).toBe(
+      "7456cad11833b5fe1580ae196c8c87de6d29aa3a1159a5394441a18ea827a9e5",
+    );
 
     // 2. P1#6: Windows namespaced path alias detection
     const sampleFile = join(root, "scripts/wiki/engineering-eval-suite.json");

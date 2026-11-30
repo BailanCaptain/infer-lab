@@ -42,7 +42,7 @@
   --color-rail-text: #aab3af;
   --color-rail-muted: #82908a;
 
-  /* 唯一 accent：橙 = 当前动作 / 播放头 / 主按钮 */
+  /* 2D 交互沙盘播放头/步骤强调色（全站 .knowledge-reader 主界面在 knowledge-reader.css 中覆写为墨绿 --color-reader-accent #286151） */
   --color-accent: #e85b32;
   --color-accent-hover: #c84725;
   --color-accent-soft: #fff0e9;
@@ -189,7 +189,7 @@ body {
   letter-spacing: -0.04em;
 }
 
-/* 眉题：橙色等宽大写小字 */
+/* 眉题：强调色（主站 .knowledge-reader 下为森绿，独立沙盘为 --color-accent）等宽大写小字 */
 .eyebrow {
   color: var(--color-accent);
   font-family: var(--font-mono);

@@ -33,6 +33,23 @@ export interface ParamSyncResult {
   heldBackKeys?: string[];
 }
 
+export const MAX_PARAM_QUEUE_ENTRIES = 20;
+
+function compactQueueParam(entry: ParamEntry): Omit<ParamEntry, "occurrences"> {
+  const { occurrences: _occurrences, ...rest } = entry;
+  return rest;
+}
+
+function compactRelocatedParam(entry: ParamEntry) {
+  return {
+    name: entry.name,
+    file: entry.file,
+    line: entry.line,
+    ...(entry.class ? { class: entry.class } : {}),
+    ...(entry.json_path ? { json_path: entry.json_path } : {}),
+  };
+}
+
 /** Patrol snapshots outside teaching pins stay in the review queue, preserving published explanations and facts together. */
 export async function publishParamSync(
   root: string,
@@ -197,10 +214,16 @@ export async function publishParamSync(
       ref: input.ref,
       before: input.before.commit,
       after: input.after.commit,
-      added: diff.added,
-      removed: diff.removed,
-      changed: diff.changed,
-      relocated: diff.relocated,
+      added: diff.added.map(compactQueueParam),
+      removed: diff.removed.map(compactQueueParam),
+      changed: diff.changed.map((d) => ({
+        before: compactQueueParam(d.before),
+        after: compactQueueParam(d.after),
+      })),
+      relocated: diff.relocated.map((d) => ({
+        before: compactRelocatedParam(d.before),
+        after: compactRelocatedParam(d.after),
+      })),
       skipped,
       teachingRefs: input.teachingRefs,
       state: !updatePublished
@@ -220,6 +243,9 @@ export async function publishParamSync(
       )
     )
       pending.push(change);
+    if (pending.length > MAX_PARAM_QUEUE_ENTRIES) {
+      pending.splice(0, pending.length - MAX_PARAM_QUEUE_ENTRIES);
+    }
     atomicText(queuePath, JSON.stringify(pending, null, 2));
     if (runBuild(root).problems) throw new Error("参数派生失败，未推进同步检查点");
     appendWikiLog(

@@ -298,3 +298,82 @@ it("folds nested sub-dataclass fields ONLY when parent has a published wiki/para
     f.cleanup();
   }
 });
+
+it("keeps _param-queue.json compact by stripping verbose occurrences from relocated entries and capping history length", async () => {
+  const f = wikiFixture();
+  try {
+    const file = "vllm_ascend/config.py";
+    const oldSource = "class ExampleConfig:\n    flag: int = 1\n";
+    f.write(`repo/${file}`, oldSource);
+    const beforeCommit = f.commit("base");
+    const beforeEntries = scanSources({ [file]: oldSource }).map((entry) => ({
+      ...entry,
+      comment: "verbose comment that should not duplicate in relocated queue",
+      constraints: ["if self.flag < 0: raise ValueError()"],
+      occurrences: [
+        { file: "vllm_ascend/a.py", line: 10 },
+        { file: "vllm_ascend/b.py", line: 20 },
+      ],
+      occurrenceCount: 2,
+    }));
+
+    const shiftedSource = `\n${oldSource}`;
+    f.write(`repo/${file}`, shiftedSource);
+    const afterCommit = f.commit("shift");
+    const afterEntries = scanSources({ [file]: shiftedSource }).map((entry) => ({
+      ...entry,
+      comment: "verbose comment that should not duplicate in relocated queue",
+      constraints: ["if self.flag < 0: raise ValueError()"],
+      occurrences: [
+        { file: "vllm_ascend/a.py", line: 11 },
+        { file: "vllm_ascend/b.py", line: 21 },
+      ],
+      occurrenceCount: 2,
+    }));
+
+    // Pre-populate 22 historical queue entries to verify ring-buffer capping
+    f.write(
+      "wiki/_drafts/_param-queue.json",
+      JSON.stringify(
+        Array.from({ length: 22 }, (_, i) => ({
+          repo: "r",
+          ref: `old-ref-${i}`,
+          before: "a".repeat(40),
+          after: "b".repeat(40),
+          added: [],
+          removed: [],
+          changed: [],
+          relocated: [],
+          skipped: [],
+          state: "no-existing-page-updated",
+        })),
+      ),
+    );
+
+    await publishParamSync(f.root, {
+      repo: "r",
+      repoDir: join(f.root, "repo"),
+      ref: "main",
+      before: { commit: beforeCommit, entries: beforeEntries },
+      after: { commit: afterCommit, entries: afterEntries },
+      maxNewPages: 0,
+      teachingRefs: { main: beforeCommit },
+    });
+
+    const queue = JSON.parse(readFileSync(join(f.root, "wiki/_drafts/_param-queue.json"), "utf8"));
+    expect(queue).toHaveLength(20);
+    const latest = queue[queue.length - 1];
+    expect(latest.relocated).toMatchObject([
+      {
+        before: { name: "flag", file, line: 2 },
+        after: { name: "flag", file, line: 3 },
+      },
+    ]);
+    expect(latest.relocated[0].before.occurrences).toBeUndefined();
+    expect(latest.relocated[0].before.constraints).toBeUndefined();
+    expect(latest.relocated[0].before.comment).toBeUndefined();
+    expect(latest.relocated[0].after.occurrences).toBeUndefined();
+  } finally {
+    f.cleanup();
+  }
+});

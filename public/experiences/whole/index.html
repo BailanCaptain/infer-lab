@@ -45,12 +45,32 @@ header{position:absolute;top:24px;left:32px;right:32px;display:flex;align-items:
 .spread-presets{display:flex;gap:4px}
 .spread-presets button{padding:3px 8px;font-size:11px;border-radius:4px;border:1px solid #e0e5dc;background:#fcfcfa;color:#435348}
 .spread-presets button:hover{border-color:var(--rust);color:var(--rust);background:#e6eee7}
+.die-flow-bar{position:absolute;bottom:118px;left:calc((100vw - 416px)/2);transform:translateX(-50%);display:flex;flex-direction:column;gap:6px;align-items:center;max-width:min(680px,calc(100vw - 448px));background:#fcfcfaf5;border:1px solid #e0e5dc;padding:8px 12px;font-size:11.5px;border-radius:8px;box-shadow:0 6px 20px rgba(23,33,31,.06);z-index:4}
+.die-flow-bar[hidden]{display:none!important}
+.die-flow-row{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;justify-content:center}
+.die-flow-modes{display:flex;flex-wrap:wrap;gap:4px;justify-content:center}
+.die-flow-modes button{padding:4px 9px;font-size:11.5px;font-weight:500;border-radius:5px;border:1px solid #e0e5dc;background:#f4f5f1;color:#435348;transition:border-color .15s,background .15s,color .15s}
+.die-flow-modes button:hover:not(.active){border-color:var(--rust);color:var(--rust);background:#e6eee7}
+.die-flow-modes button.active{background:var(--rust);border-color:var(--rust);color:#fff;font-weight:600}
+.die-flow-ctrl{display:flex;align-items:center;gap:6px;padding-left:8px;border-left:1px solid #e0e5dc}
+.die-flow-ctrl[hidden]{display:none}
+.die-flow-ctrl button{padding:3px 9px;font-size:11.5px;font-weight:500;border-radius:4px;border:1px solid #d8d8cf;background:#fcfcfa;color:#242d27}
+.die-flow-ctrl button:hover{border-color:var(--rust);color:var(--rust);background:#e6eee7}
+.die-flow-ctrl input[type=range]{width:108px;accent-color:var(--rust);cursor:pointer}
+.die-flow-ctrl output{min-width:34px;text-align:right;font-family:"JetBrains Mono",Consolas,monospace;font-size:11px;color:#66716d;font-variant-numeric:tabular-nums}
+.die-flow-meta{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px 12px;font-size:11.5px;color:#435348;line-height:1.45;padding-top:4px;border-top:1px solid #ece9df;width:100%}
+.die-flow-meta[hidden]{display:none}
+.die-flow-stage{font-weight:600;color:#17211f}
+.die-flow-legend{display:inline-flex;flex-wrap:wrap;align-items:center;gap:8px;color:#66716d;font-size:11px}
+.die-flow-dot{display:inline-flex;align-items:center;gap:4px}
+.die-flow-dot i{display:inline-block;width:8px;height:8px;border-radius:50%;flex:none}
+.die-flow-note{font-size:10.5px;color:#66716d;padding:1px 6px;border-radius:999px;background:#ece9df;border:1px solid #d8d8cf}
 .footer{position:absolute;bottom:12px;left:35px;right:35px;display:flex;justify-content:space-between;color:#69766d;font-size:10.5px;letter-spacing:.5px;z-index:3}.footer a{color:inherit;text-decoration:none;margin-left:14px}
 .viewtools{position:absolute;left:32px;bottom:48px;display:flex;gap:5px;z-index:4}.viewtools button{padding:7px 11px;font-size:11.5px;background:#fcfcfaf5;border:1px solid #e0e5dc;border-radius:4px}.viewtools button[aria-pressed="true"]{background:#286151;border-color:#286151;color:#fff}
 .loading{position:absolute;inset:0;display:grid;place-content:center;background:#f4f5f1;z-index:8;gap:14px;text-align:center}.loading[hidden]{display:none}.loading b{font:600 22px var(--journey-font-sans);letter-spacing:1px;color:#17211f}.loading span{font-size:12.5px;color:#66716d}.loading button{justify-self:center;padding:8px 16px;border-radius:5px;background:var(--rust);color:#fff;font-size:12.5px}
 .stage-label{position:absolute;left:40px;top:152px;font:12.5px Georgia,serif;letter-spacing:2px;color:#808a78;z-index:2;pointer-events:none}
 .hint{position:absolute;left:40px;bottom:104px;font-size:10.5px;color:#65725f;max-width:235px;line-height:1.65;z-index:2;pointer-events:none}
-@media(max-width:900px){header{top:16px;left:16px;right:16px}.brand h1{font-size:22px}.brand small{font-size:8px;letter-spacing:1px}.seal{display:none}.vendors button{padding:8px 12px;font-size:11px}.panel{top:auto;bottom:136px;right:14px;width:246px;max-height:46svh;padding:16px}.panel h2{font-size:18px;margin:10px 0}.panel p{font-size:11.5px}.facts{margin-top:12px;padding-top:12px}.step-note{left:16px;top:82px;font-size:10.5px}.stage-label{left:16px;top:108px}.dock{bottom:38px;padding:4px}.dock button{min-width:60px;padding:7px 8px}.dock button b{letter-spacing:0;font-size:11px}.transport{bottom:102px;left:16px;transform:none;padding:6px 10px}.transport input[type=range]{width:95px}.viewtools{left:16px;bottom:154px;flex-direction:column}.hint{display:none}.footer{left:16px;right:16px;font-size:8.5px}}
+@media(max-width:900px){header{top:16px;left:16px;right:16px}.brand h1{font-size:22px}.brand small{font-size:8px;letter-spacing:1px}.seal{display:none}.vendors button{padding:8px 12px;font-size:11px}.panel{top:auto;bottom:136px;right:14px;width:246px;max-height:46svh;padding:16px}body[data-level="4"] .panel{bottom:216px;max-height:34svh}.panel h2{font-size:18px;margin:10px 0}.panel p{font-size:11.5px}.facts{margin-top:12px;padding-top:12px}.step-note{left:16px;top:82px;font-size:10.5px}.stage-label{left:16px;top:108px}.dock{bottom:38px;padding:4px}.dock button{min-width:60px;padding:7px 8px}.dock button b{letter-spacing:0;font-size:11px}.transport{bottom:102px;left:16px;transform:none;padding:6px 10px}.transport input[type=range]{width:95px}.die-flow-bar{left:14px;right:14px;bottom:102px;transform:none;max-width:none;padding:6px 8px;z-index:5}.die-flow-ctrl{padding-left:0;border-left:0}.viewtools{left:16px;bottom:154px;flex-direction:column}.hint{display:none}.footer{left:16px;right:16px;font-size:8.5px}}
 </style><link rel="stylesheet" href="../diagram-kit.css"><script type="importmap">{"imports":{"three":"../vendor/build/three.module.js","three/addons/":"../vendor/examples/jsm/"}}</script><link rel="stylesheet" href="../hardware-site.css"><script>if(new URLSearchParams(location.search).get("site")==="1")document.documentElement.dataset.site="true";</script><link rel="stylesheet" href="../typography.css"><style>
 #deploy-labels{position:absolute;inset:0;pointer-events:none;z-index:2;overflow:hidden}
 #deploy-labels[hidden],#deploy-banner[hidden]{display:none!important}
@@ -73,9 +93,10 @@ header{position:absolute;top:24px;left:32px;right:32px;display:flex;align-items:
 .deploy-action-btn{padding:4px 10px;border-radius:999px;background:var(--reader-accent,#286151);color:#fff;font-size:12px;font-weight:600;border:1px solid var(--reader-accent,#286151);cursor:pointer;transition:opacity .15s}
 .deploy-action-btn:hover{opacity:.9}
 .deploy-action-btn.is-subtle{background:#ece9df;color:#17211f;border-color:#d8d8cf}
-body[data-deploy="true"] .step-note{display:none}
+body[data-deploy="true"] .step-note,body[data-level="4"] .hint{display:none}
 html[data-site] #deploy-banner{position:static;grid-column:1;grid-row:2;align-self:start;justify-self:center;width:calc(100% - 28px);max-width:760px;margin:10px 14px 0}
-@media(max-width:900px){#deploy-banner{top:76px;left:14px;right:14px;max-width:none}}
+@media(max-width:1180px){html:not([data-site]) .die-flow-ctrl{padding-left:0;border-left:0}}
+@media(max-width:900px){#deploy-banner{top:76px;left:14px;right:14px;max-width:none}html:not([data-site]) body[data-level="4"] .viewtools{top:130px;bottom:auto;left:14px;flex-direction:row;gap:4px;z-index:5}html:not([data-site]) body[data-level="4"] .viewtools button{padding:4px 8px;font-size:11px}html:not([data-site]) body[data-level="4"] .panel:has(#diagram){top:164px;bottom:306px;max-height:none}}
 @media(max-width:850px){html[data-site] #deploy-banner{order:1;width:calc(100% - 24px);max-width:none;margin:8px 12px 0}}
 @media(max-width:560px){.deploy-rank-tag{padding:1px 4px;font-size:9.5px}}
 </style></head>
@@ -107,6 +128,21 @@ html[data-site] #deploy-banner{position:static;grid-column:1;grid-row:2;align-se
 <div class="hint">拖动环绕 · 滚轮缩放<br>内部展开后悬停或点击部件可独立拆解。</div>
 <div class="viewtools"><button id="reset">复位视角</button><button id="top">俯视</button><button id="rearview">背面细节</button><button id="rotate" aria-pressed="false">自动环绕</button></div>
 <div class="transport" id="transport" hidden><label for="spread" id="spreadlabel">展开距离</label><input id="spread" type="range" min="0" max="1" step=".01" value=".65"><output id="amount">65%</output><div class="spread-presets" id="presets"></div></div>
+<div class="die-flow-bar" id="dieflowbar" role="region" aria-label="封装晶粒空间数据流示意" hidden>
+  <div class="die-flow-row">
+    <div class="die-flow-modes" id="dieflowmodes" role="group" aria-label="晶粒搬运路径"></div>
+    <div class="die-flow-ctrl" id="dieflowctrl" hidden>
+      <button type="button" id="dieflowplay">暂停</button>
+      <input id="dieflowscrub" type="range" min="0" max="100" step="1" value="0" aria-label="数据流阶段进度">
+      <output id="dieflowpct" for="dieflowscrub">0%</output>
+    </div>
+  </div>
+  <div class="die-flow-meta" id="dieflowmeta" hidden>
+    <span class="die-flow-stage" id="dieflowstage"></span>
+    <span class="die-flow-legend" id="dieflowlegend"></span>
+    <span class="die-flow-note">空间路径示意 · 非硬件实测 Trace</span>
+  </div>
+</div>
 <nav class="dock" aria-label="观察层级"><button data-level="0" class="active"><span>▥</span><b>整座机柜</b></button><button data-level="1"><span>▱</span><b>抽出整机</b></button><button data-level="2"><span>▤</span><b>展开内部</b></button><button data-level="3"><span>◇</span><b id="modulelabel">GPU 模组</b></button><button data-level="4"><span>❖</span><b>封装晶粒</b></button></nav>
 <footer class="footer"><span id="status">正在准备模型</span><div><a id="download" href="./assets/dgx-h100.glb" download>GLB 模型</a><a href="./README.md" target="_blank">模型说明</a></div></footer>
 <div class="loading" id="loading"><b>正在布置展场</b><span>载入高精度三维硬件模型…</span></div>

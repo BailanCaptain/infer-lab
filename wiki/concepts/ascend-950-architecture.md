@@ -141,7 +141,7 @@ file: ascend-950-buffer
 
 白皮书里提到的百 GB 级“封装内高速内存（HBM）”与 AI Core 内部的 KB 级 **SRAM（静态随机存取存储器，极快但面积昂贵的片上存储介质）**隔着数量级差距，千万别把“片上/封装内”一词统统当成核内 UB。
 
-950 的 L2 cache 按 512 B 缓存行管理，每行细分为 4 个可独立操作的 128 B 子扇区（`sector`），并支持软件附带缓存驻留提示：对马上要被多轮复用的热点权重或公共前缀可提示优先保留，对只流式扫一遍的大块中间数据则提示用完即走、免得冲刷掉有用缓存。**CMO（Cache Maintenance Operation，缓存维护操作）**则提供软件显式预取（提前把后续分块拉进 L2）、写回与失效指令——它们是精细管理缓存生命周期的工具，发出了提示或预取不等于零开销百分百命中，收益仍须拿实测访存事务验证。主机与设备、权重与 KV 的容量账继续使用[设备内存](device-memory.md)的分工。
+950 的 L2 cache 按 512 B 缓存行管理，每行细分为 4 个可独立操作的 128 B 子扇区（`sector`），并支持软件附带缓存驻留提示：对马上要被多轮复用的热点权重或公共前缀可提示优先保留，对只流式扫一遍的大块中间数据则提示用完即走、免得冲刷掉有用缓存。**CMO（Cache Maintenance Operation，缓存维护操作）**则提供软件显式预取（提前把后续分块拉进 L2）、写回与失效指令——它们是精细管理缓存生命周期的工具，发出了提示或预取不等于零开销百分百命中，收益仍须拿实测访存事务验证。主机与设备、权重与 KV 的容量账继续使用[设备内存](device-memory.md)的分工；想在三维封装里对照 2×AI Die、2×IO Die 与 4 栈 UMA 内存的空间路径，可直接打开 [昇腾 950DT 封装晶粒 L2/CV 直通 3D 演示](#/hardware?vendor=ascend&model=ascend-950dt&level=4&flow=l2) 或 [IO Die 与 Unified Bus 互联 3D 演示](#/hardware?vendor=ascend&model=ascend-950dt&level=4&flow=interconnect)。
 
 ```wiki-diagram
 file: ascend-950-fig-simd-simt-memory

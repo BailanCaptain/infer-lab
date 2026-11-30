@@ -143,13 +143,27 @@ test("NVIDIA 四机型谱系按需加载并支持五层封装晶粒透视与平�
   const wikiHrefs = await hardware
     .locator("#wikilinks a")
     .evaluateAll((els) => els.map((el) => el.getAttribute("href") ?? ""));
-  expect(wikiHrefs).toEqual(["/#/wiki/hardware-devices", "/#/wiki/pipeline-parallel"]);
+  expect(wikiHrefs).toEqual([
+    "/#/wiki/hardware-devices",
+    "/#/wiki/memory-hierarchy-and-data-movement",
+    "/#/wiki/cluster-infrastructure-and-storage",
+    "/#/wiki/pipeline-parallel",
+  ]);
 
-  // Enter Level 4 (封装晶粒) on H100 NVL PCIe and verify 4 callout tags + real Wiki jump
+  // Enter Level 4 (封装晶粒) on H100 NVL PCIe and verify 4 callout tags + L4 dataflow teaching bar + real Wiki jump
   await hardware.locator('[data-level="4"]').click();
   await expect(hardware.locator("body")).toHaveAttribute("data-level", "4");
   await expect(hardware.locator("#title")).toContainText("H100 NVL PCIe");
   await expect(hardware.locator("#callouts .callout-tag")).toHaveCount(4);
+  await expect(hardware.locator("#dieflowbar")).toBeVisible();
+  await expect(hardware.locator('#dieflowmodes button[data-flow-mode="off"]')).toHaveClass(/active/);
+  await hardware.locator('#dieflowmodes button[data-flow-mode="decode"]').click();
+  await expect(hardware.locator('#dieflowmodes button[data-flow-mode="decode"]')).toHaveClass(/active/);
+  await expect(hardware.locator("#dieflowbar")).toContainText("空间路径示意 · 非硬件实测 Trace");
+  await hardware.locator("#dieflowscrub").fill("100");
+  await expect(hardware.locator("#dieflowpct")).toHaveText("100%");
+  await expect(hardware.locator("#dieflowplay")).toHaveText("播放");
+  await expect(hardware.locator("#dieflowplay")).not.toHaveAttribute("aria-pressed");
 
   await hardware.locator('#wikilinks a[href="/#/wiki/pipeline-parallel"]').click();
   await expect(page).toHaveURL(/#\/wiki\/pipeline-parallel$/);

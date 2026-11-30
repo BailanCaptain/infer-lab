@@ -925,6 +925,36 @@ describe("qwen-frame 路由与状态解析", () => {
     });
     expect(badRearSrc).toBe("/experiences/whole/index.html?site=1&vendor=ascend&level=1");
 
+    // L4 晶粒层数据流深链 flow 仅在 level=4 且命中白名单 (decode|l2|interconnect) 时透传
+    const flowL4Decode = buildHardwareExperienceIframeSrc({
+      baseUrl: "/",
+      params: new URLSearchParams("vendor=ascend&model=ascend-950dt&level=4&flow=l2"),
+    });
+    expect(flowL4Decode).toBe(
+      "/experiences/whole/index.html?site=1&vendor=ascend&level=4&flow=l2&model=ascend-950dt",
+    );
+    const flowL4Interconnect = buildHardwareExperienceIframeSrc({
+      baseUrl: "/",
+      params: new URLSearchParams("vendor=nvidia&model=dgx-b200&level=4&flow=interconnect"),
+    });
+    expect(flowL4Interconnect).toBe(
+      "/experiences/whole/index.html?site=1&vendor=nvidia&level=4&flow=interconnect&model=dgx-b200",
+    );
+    const flowL2Ignored = buildHardwareExperienceIframeSrc({
+      baseUrl: "/",
+      params: new URLSearchParams("vendor=ascend&model=atlas-800t-a2&level=2&flow=decode"),
+    });
+    expect(flowL2Ignored).toBe(
+      "/experiences/whole/index.html?site=1&vendor=ascend&level=2&model=atlas-800t-a2",
+    );
+    const flowBadIgnored = buildHardwareExperienceIframeSrc({
+      baseUrl: "/",
+      params: new URLSearchParams("vendor=ascend&model=atlas-800t-a2&level=4&flow=invalid"),
+    });
+    expect(flowBadIgnored).toBe(
+      "/experiences/whole/index.html?site=1&vendor=ascend&level=4&model=atlas-800t-a2",
+    );
+
     // 顶栏返回：章节优先 > deploy 跳回算账台还原全部参数（并保留旁侧 Wiki 返回入口）
     expect(resolveExperienceBackTarget(hwParams, { id: "05" })).toEqual({
       to: "/chapters/05",

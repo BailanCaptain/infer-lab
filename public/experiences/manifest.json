@@ -1767,9 +1767,9 @@
     },
     {
       "path": "whole/index.html",
-      "bytes": 16277,
+      "bytes": 20043,
       "sourceSha256": "d7e2007c613e3011328823f9becf4d60909e86d78714152c30f333c57b745075",
-      "sha256": "b7c5ae7fff31ecf0caf40e0917059f5cee5a11320c3cfea1e74fdb75f2503e0f"
+      "sha256": "dbbde1b049288322c8c3fbc404dc4ed59c3c12bf31ba69f20547e01581c4b4de"
     },
     {
       "path": "whole/readable-diagrams.css",
@@ -1785,9 +1785,9 @@
     },
     {
       "path": "whole/viewer.js",
-      "bytes": 135698,
+      "bytes": 158354,
       "sourceSha256": "0d42479a8c5585f7cc2b9032bd7305257f053e6ac70e293f77216a4c8e758fff",
-      "sha256": "1d9c2775c512a3421153a32e6339f308bd46768e32a7c26c96ccd3a46ce27c7b"
+      "sha256": "ff06d35d24678cdbde15886f1f53ad2e22a74db09988b162e188af18e27abd86"
     }
   ]
 }

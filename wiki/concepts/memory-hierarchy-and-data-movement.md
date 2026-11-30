@@ -129,7 +129,7 @@ $$\text{DDR4-3200 单通道} = 3200\text{ MT/s} \times 8\text{ B} = 25.6\text{ G
 
 $$\text{单栈 HBM3（6.4 Gbps/pin）} = \frac{6.4 \times 10^9\text{ bit/s} \times 1024}{8} = 819.2\text{ GB/s}$$
 
-把 4 到 8 颗这样的堆栈围在计算裸片四周，就得到了各代旗舰卡的片旁显存规格（可切到 [Atlas 800T A2 封装晶粒 3D 视角](#/hardware?vendor=ascend&model=atlas-800t-a2&level=4) 与 [昇腾 950DT 四晶粒 UMA 封装 3D 视角](#/hardware?vendor=ascend&model=ascend-950dt&level=4) 直接观察堆栈排布）：
+把 4 到 8 颗这样的堆栈围在计算裸片四周，就得到了各代旗舰卡的片旁显存规格（可切到 [Atlas 800T A2 封装晶粒 Decode 读权重 3D 演示](#/hardware?vendor=ascend&model=atlas-800t-a2&level=4&flow=decode) 与 [昇腾 950DT 四晶粒 L2/CV 直通 3D 演示](#/hardware?vendor=ascend&model=ascend-950dt&level=4&flow=l2) 直接观察堆栈排布与片内搬运路径）：
 
 | 硬件平台 / 模组 | 封装显存形态与容量 | 标称显存带宽 | 公开片上共享 L2 口径 |
 | --- | --- | --- | --- |

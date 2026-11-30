@@ -1,5 +1,6 @@
 <!doctype html><html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Qwen3 模型计算演示</title>
 <script type="importmap">{"imports":{"three":"../../vendor/build/three.module.js","three/addons/":"../../vendor/examples/jsm/"}}</script>
+<link rel="stylesheet" href="../../reader-palette.css">
 <link rel="stylesheet" href="../../typography.css">
 <link rel="stylesheet" href="../../reader-theme.css">
 <style>
@@ -75,18 +76,57 @@ p.sub{color:var(--ink2);font-size:13.5px;line-height:1.65;margin:0 0 10px}
 #webgl-lost{position:absolute;inset:0;display:grid;place-items:center;background:rgba(246,247,244,.94);z-index:20}
 #webgl-lost[hidden]{display:none}
 .lost-box{max-width:340px;background:#fff;border:1px solid #ccd6cb;border-radius:12px;padding:18px 20px;text-align:center;box-shadow:0 10px 28px rgba(21,30,28,.1)}
-.qwen-arch-shell{display:flex;flex-direction:column;height:100%;padding:12px 16px;gap:10px;overflow:auto;background:var(--page)}
-.qwen-arch-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap}
-.qwen-arch-head #title,.qwen-arch-head #views{position:static;max-width:none}
-.qwen-arch-canvas{flex:1;min-height:300px;background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px;display:flex;align-items:center;justify-content:center}
-.qwen-arch-canvas svg{width:100%;max-width:1240px;height:auto;display:block}
-.qwen-arch-canvas .box{cursor:pointer}.qwen-arch-canvas .box.sel rect{stroke:#151e1c;stroke-width:2.6}
-.arch-group-title{font:700 13px var(--journey-font-sans);fill:#24332d}
-.box-title{font:700 13px var(--journey-font-sans);fill:#17211f}
-.box-sub{font:500 11px var(--mono);fill:#35433f}
-.qwen-arch-inspect{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;background:#fff;border:1px solid var(--line);border-radius:9px;padding:10px 14px;font-size:13px}
-.ins-tag{border:1px solid;border-radius:6px;padding:2px 8px;font-weight:700}
-.ins-shape{font-family:var(--mono);font-size:12px;background:#f1f4f0;padding:2px 7px;border-radius:4px}
+/* 2D Architecture Sheet: 1:1 aligned with GLM-5.3-Flash scholarly palette (../../reader-palette.css) */
+html.arch-mode[data-site]{--arch-surface:var(--reader-paper);--arch-sunken:var(--reader-sidebar);--arch-line:var(--reader-line);--arch-line-strong:var(--line2)}
+html.arch-mode,html.arch-mode body{height:auto;min-height:100%;overflow-y:auto;overflow-x:hidden;background:var(--arch-bg);color:var(--arch-ink);-webkit-font-smoothing:antialiased}
+html.arch-mode #root{height:auto!important;min-height:100%}
+#shell{max-width:1580px;margin:0 auto;padding:16px 20px 84px}
+.arch-header{background:var(--arch-surface);border:1px solid var(--arch-line);border-radius:12px;padding:16px 20px 14px;margin-bottom:14px}
+.arch-top-row{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap}
+.arch-title-group h1{margin:0;font-size:21px;font-weight:750;letter-spacing:-.02em;color:var(--arch-ink);line-height:1.3}
+.arch-title-group p{margin:4px 0 0;font-size:13px;line-height:1.55;color:var(--arch-muted)}
+.arch-controls{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.arch-variant-group{display:inline-flex;align-items:center;gap:5px;flex-wrap:wrap}
+.arch-ctrl-sep{width:1px;height:18px;background:var(--arch-line-strong);margin:0 3px;flex:none}
+.var-btn,.zoom-btn,.jump-btn{display:inline-flex;align-items:center;gap:4px;padding:4px 10px;border:1px solid var(--arch-line-strong);border-radius:7px;background:var(--arch-surface);color:var(--arch-ink-2);font-family:var(--journey-font-sans);font-size:12.2px;font-weight:600;text-decoration:none;cursor:pointer;transition:border-color .15s,background .15s,color .15s}
+.var-btn:hover,.zoom-btn:hover,.jump-btn:hover{border-color:var(--arch-ink);background:var(--arch-header-bg);color:var(--arch-ink)}
+.var-btn.active{background:var(--arch-highlight);border-color:var(--arch-highlight);color:var(--arch-surface)}
+.zoom-btn.active,.jump-btn.active{background:var(--arch-ink);border-color:var(--arch-ink);color:var(--arch-surface)}
+.arch-metrics{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin-top:12px}
+@media(max-width:1360px){.arch-metrics{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:720px){.arch-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.metric-chip{background:var(--arch-header-bg);border:1px solid var(--arch-line);border-radius:8px;padding:7px 11px;display:flex;flex-direction:column;gap:2px}
+.metric-chip .k{font-size:11.2px;color:var(--arch-muted);font-weight:600}
+.metric-chip .v{font-family:var(--journey-font-mono);font-size:12.4px;letter-spacing:-.02em;font-weight:700;color:var(--arch-ink);font-variant-numeric:tabular-nums}
+.metric-chip .s{font-size:11.1px;color:var(--arch-ink-2);text-wrap:pretty}
+.arch-bar-row{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-top:12px;padding-top:10px;border-top:1px solid var(--arch-line)}
+.arch-legend{display:flex;align-items:center;gap:8px 13px;flex-wrap:wrap;font-size:12.1px;color:var(--arch-ink-2)}
+.lg-item{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.lg-card{width:13px;height:11px;border-radius:2.5px;border:1.1px solid var(--lg-mid);background:var(--lg-soft);flex:none}
+.lg-pill{width:14px;height:10px;border-radius:2.5px;background:var(--arch-surface);border:1.1px solid var(--arch-line-strong);flex:none}
+.lg-cache{width:14px;height:11px;border-radius:2.5px;background:var(--arch-cache-soft);border:1.1px dashed var(--arch-cache);flex:none}
+.arch-jumps{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+#page{position:relative;overflow-x:auto;border-radius:12px}
+#page svg{display:block;width:100%;max-width:1540px;height:auto;margin:0 auto}
+#page.zoom-actual svg{width:1520px;max-width:none}
+#page.zoom-large svg{width:1860px;max-width:none}
+svg .box{min-height:0!important;height:auto!important;padding:0!important;font-size:initial!important;cursor:pointer}
+svg .box:hover>rect.card-ring,svg .box:hover>circle.card-ring{stroke:var(--arch-highlight);stroke-width:1.9}
+svg .box.selected>rect.card-ring,svg .box.selected>circle.card-ring{stroke:var(--arch-highlight);stroke-width:2.2}
+svg .panel-frame{transition:stroke .2s,stroke-width .2s}
+svg .panel-frame.flash{stroke:var(--arch-highlight);stroke-width:2.2}
+svg text{font-family:var(--journey-font-sans);user-select:text}
+svg text.mono{font-family:var(--journey-font-mono);font-variant-numeric:tabular-nums}
+#inspector{position:fixed;left:20px;right:20px;bottom:12px;max-width:1540px;margin:0 auto;background:color-mix(in srgb,var(--arch-surface) 95%,transparent);backdrop-filter:blur(8px);border:1px solid var(--arch-line-strong);border-radius:10px;padding:8.5px 15px;display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;box-shadow:0 4px 16px color-mix(in srgb,var(--arch-ink) 7%,transparent);z-index:5;font-size:12.8px}
+html[data-site] #inspector{right:136px}
+#inspector .ins-main{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;min-width:0}
+#inspector .ins-badge{font-family:var(--journey-font-mono);font-size:11.3px;font-weight:700;padding:1.5px 7px;border-radius:5px;background:var(--arch-sunken);color:var(--arch-ink);border:1px solid var(--arch-line)}
+#inspector .ins-title{font-weight:750;color:var(--arch-ink)}
+#inspector .ins-shape{font-family:var(--journey-font-mono);font-size:11.8px;color:var(--arch-ink-2);font-weight:600}
+#inspector .ins-detail{color:var(--arch-ink-2);font-size:12.4px}
+#inspector .ins-src{font-family:var(--journey-font-mono);font-size:11.2px;color:var(--arch-muted);white-space:nowrap}
+@media(max-width:900px){#shell{padding:12px 10px 96px}#page svg{width:1360px;max-width:none}}
+@media(max-width:720px){#shell{padding:10px 10px 116px}.arch-header{padding:11px 12px 9px;margin-bottom:10px}.arch-top-row{gap:8px}.arch-title-group h1{font-size:17.5px;line-height:1.25}.arch-title-group p{font-size:11.8px;line-height:1.4;margin-top:3px}.arch-metrics{gap:5px;margin-top:8px}.metric-chip{padding:5px 8px;gap:1px}.metric-chip .k,.metric-chip .s{font-size:10.5px;line-height:1.25}.metric-chip .v{font-size:11.6px}.arch-bar-row{margin-top:8px;padding-top:7px;gap:6px}.arch-ctrl-sep{display:none}#inspector:not(.has-selection){display:none}#inspector,html[data-site] #inspector{left:10px;right:10px;bottom:64px;padding:8px 12px;gap:6px;font-size:12px}}
 @media(max-width:920px){
   #app:not(.solo){grid-template-columns:1fr;grid-template-rows:minmax(260px,46%) minmax(0,1fr)}
   #right{grid-row:1}#left{grid-row:2;border-right:0;border-top:1px solid var(--line)}
@@ -108,8 +148,6 @@ p.sub{color:var(--ink2);font-size:13.5px;line-height:1.65;margin:0 0 10px}
   #app:not(.solo) .tok-badge{font-size:10px;padding:1.5px 5px;flex:none}
   #dotcard{top:auto;bottom:86px;max-width:calc(100% - 20px)}
   #dotpill{display:none}
-  .qwen-arch-canvas{overflow-x:auto;justify-content:flex-start;align-items:flex-start}
-  .qwen-arch-canvas svg{min-width:860px}
 }
 @media(max-width:760px){
   html #app #bar{padding:5px 10px 44px}
@@ -196,14 +234,17 @@ window.__disposeQwenExperience = unmountStage;
 
 function bootArch() {
   unmountStage();
-  root.innerHTML = '<div id="arch-root" style="width:100%;height:100%"></div>';
-  renderQwenArch(document.getElementById('arch-root'), { variant, onVariantChange: setVariant });
-  window.__arch = { ready: true, variant };
+  document.documentElement?.classList?.add('arch-mode');
+  root.innerHTML = '<div id="arch-root"></div>';
+  const archHandle = renderQwenArch(document.getElementById('arch-root'), { variant, onVariantChange: setVariant });
+  if (archHandle && typeof archHandle.dispose === 'function') activeCleanup = archHandle.dispose;
+  window.__arch = { ready: true, variant, svg: archHandle?.svg || null, nodes: archHandle?.nodes || 0 };
   notifyParent('qwen-experience:ready', { viewId, variant });
 }
 
 function bootSolo(mode) {
   unmountStage();
+  document.documentElement?.classList?.remove('arch-mode');
   const seq = bootSeq;
   root.innerHTML = '<div id="app" class="solo"><div id="solo-stage"><div id="stage"></div></div></div>';
   window.__truth = { ready: false, variant, mode };
@@ -224,6 +265,7 @@ function bootSolo(mode) {
 
 function bootPlay() {
   unmountStage();
+  document.documentElement?.classList?.remove('arch-mode');
   const spec = QWEN_MODELS[variant];
   const P = PALETTES.user;
   root.innerHTML = `<div id="app"><div id="left"><div id="scroll"></div><div id="bar"></div></div><div id="right"><div id="stage"></div></div></div>`;

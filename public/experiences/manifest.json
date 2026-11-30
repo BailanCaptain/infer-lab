@@ -387,15 +387,15 @@
     },
     {
       "path": "qwen-flow/master/index.html",
-      "bytes": 24570,
+      "bytes": 29963,
       "sourceSha256": "115a9b608c0d38566f357dbe9392377680cba580e4d8d921d101f59eed641d65",
-      "sha256": "c8520b171f00d2f443af2e1c87cbc4a8b8cbf0ef34c214533fe10114fcc5b770"
+      "sha256": "55b8004530e3bb169b286c3da8f9255be13124bff985ca3f998d0b3dd406fe7d"
     },
     {
       "path": "qwen-flow/master/qwen-arch.js",
-      "bytes": 11870,
-      "sourceSha256": "1aeca9169765521f55a80a5486522bac3b3fa06392448de8cd162cb9f951f5c1",
-      "sha256": "1aeca9169765521f55a80a5486522bac3b3fa06392448de8cd162cb9f951f5c1"
+      "bytes": 81554,
+      "sourceSha256": "ef6215cd2d2d9ed2b07064b7896e1f2106a4ca0649498d692005163710ddb5cd",
+      "sha256": "ef6215cd2d2d9ed2b07064b7896e1f2106a4ca0649498d692005163710ddb5cd"
     },
     {
       "path": "qwen-flow/master/qwen-layout.js",

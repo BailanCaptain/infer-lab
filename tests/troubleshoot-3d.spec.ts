@@ -125,7 +125,7 @@ test.describe("Troubleshoot Workbench 3D Hardware Fault Replay", () => {
     await page.goto("/#/wiki/hardware-devices");
     const fig = page
       .locator(
-        'figure[data-diagram-id="hardware-plate-slot-die-cutaway"], svg[aria-label="三类昇腾推理服务器整机拆解与逻辑设备映射图"]',
+        'figure[data-diagram-id="hardware-plate-slot-die-cutaway"], svg[aria-label="三类昇腾服务器整机拆解与逻辑设备映射图"]',
       )
       .first();
     await expect(fig).toBeVisible({ timeout: 15_000 });

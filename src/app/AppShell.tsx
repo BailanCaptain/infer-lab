@@ -20,7 +20,6 @@ function AppShellView({ reader }: { reader: boolean }) {
     !reader &&
     pathname !== "/" &&
     pathname !== "/home" &&
-    pathname !== "/chapters" &&
     pathname !== "/archive/home" &&
     !pathname.startsWith("/wiki") &&
     !pathname.startsWith("/dev/");
@@ -28,7 +27,7 @@ function AppShellView({ reader }: { reader: boolean }) {
     reader && assistant.panel !== "closed" ? ` is-panel-open is-panel-${assistant.panel}` : "";
   return (
     <div
-      className={`min-h-full bg-canvas text-ink${reader ? ` knowledge-reader${panelClass}` : showHeader && pathname !== "/chapters/03" ? " journey-shell" : ""}`}
+      className={`min-h-full bg-canvas text-ink${reader ? ` knowledge-reader${panelClass}` : showHeader ? " journey-shell" : ""}`}
       style={{ "--journey-paper": city.palette.sky, "--journey-ink": city.palette.ink } as CSSProperties}
     >
       {/*
@@ -120,7 +119,7 @@ export function AppShell() {
   const reader =
     pathname.startsWith("/wiki") ||
     pathname.startsWith("/tools") ||
-    ["/chapters", "/model", "/hardware"].includes(pathname);
+    ["/model", "/hardware"].includes(pathname);
   return (
     <WikiAssistantProvider active={reader}>
       <AppShellView reader={reader} />

@@ -1,6 +1,7 @@
 import { lazy, Suspense } from "react";
-import { createHashRouter, RouterProvider } from "react-router";
+import { createHashRouter, Navigate, RouterProvider } from "react-router";
 import { AppShell } from "./AppShell";
+import { NotFoundPage } from "./pages/NotFoundPage";
 
 const ExperiencePage = lazy(async () => ({
   default: (await import("./pages/ExperiencePage")).ExperiencePage,
@@ -64,16 +65,6 @@ const experienceRoute = (kind: "model" | "hardware") => ({
   ),
 });
 
-// 旧链接仍可读；主阅读入口不加载历史课程及 3D。
-const legacyCourseRoute = {
-  HydrateFallback: () => (
-    <p className="reader-loading" role="status">
-      正在载入章节…
-    </p>
-  ),
-  lazy: async () => ({ Component: (await import("./pages/CoursePage")).CoursePage }),
-};
-
 const router = createHashRouter([
   {
     path: "/",
@@ -81,18 +72,15 @@ const router = createHashRouter([
     children: [
       { index: true, ...homeRoute },
       { path: "home", ...homeRoute },
-      { path: "chapters", ...wikiRoute },
-      { path: "chapters/:id", ...legacyCourseRoute },
+      { path: "chapters", element: <Navigate to="/wiki" replace /> },
+      { path: "chapters/:id", element: <Navigate to="/wiki" replace /> },
       { path: "model", ...experienceRoute("model") },
       { path: "hardware", ...experienceRoute("hardware") },
       { path: "wiki", ...wikiRoute },
       { path: "wiki/:id", ...wikiRoute },
       { path: "tools", ...toolsRoute },
       { path: "archive/home", ...homeRoute },
-      {
-        path: "*",
-        lazy: async () => ({ Component: (await import("./pages/CoursePage")).NotFoundPage }),
-      },
+      { path: "*", Component: NotFoundPage },
       // 开发试验路由与样式试样只在本地 DEV 开启：生产构建里 DEV 是 false，整段被摇掉
       ...(import.meta.env.DEV
         ? [

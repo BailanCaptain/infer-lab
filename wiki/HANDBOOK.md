@@ -4,7 +4,7 @@ updated: 2026-11-19
 ---
 # infer-lab Wiki Handbook
 
-这是 `wiki/` 的入库与阅读协议。程序按下面六个 H2 切片，把「页面格式 + 提取」给提取 agent、「页面格式 + 整合」给整合 agent、「Lint」给 lint 脚本作对照；写页角色同时收到 [正式写作标准](../docs/wiki-writing-standard.md) 全文，教学规范只在该标准维护。只读页、不写页的角色不拿整片「页面格式」，只拿其中两个 H3：问答 agent 拿「读页约定 + 可引来源 + 查询」，覆盖判定 agent 拿「读页约定 + 覆盖判定」（切法见 `scripts/wiki/handbook.ts`）。给人看的运维说明在仓库根 `HANDOFF-LLM-WIKI.md`。
+这是 `wiki/` 的入库与阅读协议。程序按下面六个 H2 切片，把「页面格式 + 提取」给提取 agent、「页面格式 + 整合」给整合 agent、「Lint」给 lint 脚本作对照；写页角色同时收到 [正式写作标准](../docs/wiki-writing-standard.md) 全文，教学规范只在该标准维护。只读页、不写页的角色不拿整片「页面格式」，只拿其中两个 H3：问答 agent 拿「读页约定 + 可引来源 + 查询」，覆盖判定 agent 拿「读页约定 + 覆盖判定」（切法见 `scripts/wiki/handbook.ts`）。给人看的运维说明在 [docs/HANDOFF-LLM-WIKI.md](../docs/HANDOFF-LLM-WIKI.md)。
 
 ## 页面格式
 

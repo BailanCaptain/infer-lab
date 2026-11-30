@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
-import type { PartBlock } from "../src/app/course/matrix-parts";
 import { ffnSpec } from "../src/app/wiki/scene-flow-graph";
 import { SCENE_LESSONS } from "../src/app/wiki/scene-lessons";
 import {
@@ -16,7 +15,7 @@ import {
 } from "../src/app/wiki/scene-playback";
 import { MATMUL_OUTPUT, modelTeaching, requestTeaching } from "../src/app/wiki/scene-teaching";
 import { modelSpec } from "../src/app/wiki/wiki-data-renderer";
-import { compactComputation, tokenFocus } from "../src/app/wiki/wiki-scene-layout";
+import { compactComputation, type PartBlock, tokenFocus } from "../src/app/wiki/wiki-scene-layout";
 
 const root = `${process.cwd()}/public/experiences/glm-flow/`;
 const moduleAt = (file: string) => import(pathToFileURL(`${root}master/${file}.js`).href);

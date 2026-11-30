@@ -143,11 +143,11 @@ pnpm test:e2e               # Playwright 浏览器端到端验收
 | [docs/3d-teaching-standard.md](docs/3d-teaching-standard.md) | 教学 3D 场景验收标准 |
 | [wiki/HANDBOOK.md](wiki/HANDBOOK.md) | 知识库 Schema 与维护工作流协议 |
 | [wiki/AGENTS-GUIDE.md](wiki/AGENTS-GUIDE.md) | 外部 Agent 只读查库指南（直接读文件 / `wiki:find` / MCP） |
-| [PLAN.md](PLAN.md) | 总体产品演进基线与历史课程编号索引 |
-| [DESIGN.md](DESIGN.md) | 视觉设计系统规范（配色、字阶、圆角、排版纪律） |
-| [HANDOFF.md](HANDOFF.md) / [HANDOFF-LLM-WIKI.md](HANDOFF-LLM-WIKI.md) | 主干与知识库运维交接速查 |
+| [docs/PLAN.md](docs/PLAN.md) | 总体产品演进基线与历史课程编号索引 |
+| [docs/DESIGN.md](docs/DESIGN.md) | 视觉设计系统规范（配色、字阶、圆角、排版纪律） |
+| [docs/HANDOFF.md](docs/HANDOFF.md) / [docs/HANDOFF-LLM-WIKI.md](docs/HANDOFF-LLM-WIKI.md) | 主干与知识库运维交接速查 |
 | [docs/wiki-ccr-setup.md](docs/wiki-ccr-setup.md) | 本地问答接入 Claude Code Router (CCR) 说明 |
-| [PITFALLS.md](PITFALLS.md) | 项目踩坑记录 |
+| [docs/PITFALLS.md](docs/PITFALLS.md) | 项目踩坑记录 |
 
 </details>
 

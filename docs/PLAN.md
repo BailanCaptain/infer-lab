@@ -10,18 +10,18 @@
 ## 二、版本与标尺契约
 
 - **默认主基线**：`vllm-ascend v0.30.0 (c09d3e20)` + `vllm (ced6857a)`，同步对照 `releases/v0.23.0`、`releases/v0.26.0rc` 与 `main (8d6180e2)`；主线教学标尺采用 `Qwen3-8B`（Dense GQA）与 `Qwen3-30B-A3B`（MoE），第 `09` 篇承载 `GLM-5.3-Flash` 与 `DeepSeek-V4.1-Flash` 异构全案，并纳入 `Ascend 910B3` 1 卡/8 卡实机量测证据（`[M]`）。
-- **显式例外**：例外 A（RFork 9 篇机制页 + 1 篇官方来源页共 10 篇）对齐上游 `main (8d6180e2)`；例外 B（GLM 4 篇案例与 14 篇共 16 处 `wiki-scene` 绑定算例）保持审定历史钉点。完整规则以 [docs/wiki-writing-standard.md](docs/wiki-writing-standard.md) 为唯一真相源。
+- **显式例外**：例外 A（RFork 9 篇机制页 + 1 篇官方来源页共 10 篇）对齐上游 `main (8d6180e2)`；例外 B（GLM 4 篇案例与 14 篇共 16 处 `wiki-scene` 绑定算例）保持审定历史钉点。完整规则以 [wiki-writing-standard.md](wiki-writing-standard.md) 为唯一真相源。
 
 ## 三、核心技术栈与模块边界
 
 - **前端与仿真**：Vite 8 + React 19 + TypeScript + Tailwind v4 + Zustand + Three.js + KaTeX；严格单向依赖 `design ← sim ← timeline ← viz2d ← content ← app`（由 `scripts/check-deps.ts` 校验）。
 - **LLM-Wiki 知识闭环**：共用 `src/content/wiki/retrieve.ts` 支撑网页问答、CLI（`pnpm wiki:find`）与只读 MCP（`pnpm wiki:mcp`），配套缺口追踪（`pnpm wiki:gaps`）、材料投喂（`Drop`）与三出口守恒审阅发布流（`server/` + `scripts/wiki/`）。
 - **核心 Feature 台账**：
-  - [F001 — LLM Wiki：知识库与右侧问答](docs/features/F001-llm-wiki.md)
-  - [F002 — 参数谱系与自动生成保护](docs/features/F002-param-lineage.md)
-  - [F003 — GitHub 社区语料与外部核验](docs/features/F003-github-corpus.md)
-  - [F004 — 知识更新与覆盖判定闭环](docs/features/F004-knowledge-loop.md)
-  - [F005 — Wiki Drop 材料投喂与整组审阅](docs/features/F005-wiki-drop.md)
+  - [F001 — LLM Wiki：知识库与右侧问答](features/F001-llm-wiki.md)
+  - [F002 — 参数谱系与自动生成保护](features/F002-param-lineage.md)
+  - [F003 — GitHub 社区语料与外部核验](features/F003-github-corpus.md)
+  - [F004 — 知识更新与覆盖判定闭环](features/F004-knowledge-loop.md)
+  - [F005 — Wiki Drop 材料投喂与整组审阅](features/F005-wiki-drop.md)
 
 ## 四、历史课程章号索引（供 frontmatter chapters 兼容映射）
 

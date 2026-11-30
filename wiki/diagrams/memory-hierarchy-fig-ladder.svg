@@ -110,6 +110,6 @@
 
   <!-- Concise reference bridge note -->
   <line x1="16" y1="430" x2="884" y2="430" stroke="#d8d8cf" stroke-width="1"/>
-  <text x="16" y="452" font-size="12.5" fill="#66716d">说明：实色段标示主流区间；主机与加速卡之间的 PCIe 4.0×16（单向约 31.5 GB/s）与 PCIe 5.0×16（单向约 63 GB/s）带宽落在 SSD 与主机 DRAM 之间。</text>
+  <text x="16" y="452" font-size="12" fill="#66716d">说明：实色段标示主流区间；主机–加速卡 PCIe 4.0×16（单向 31.5 GB/s）与 PCIe 5.0×16（单向 63 GB/s）带宽位于 SSD 与 DRAM 之间。</text>
   <text x="16" y="470" font-size="12" fill="#66716d">容量口径：A2 单卡 64 GB / 1.6 TB/s、A3 双芯模组 128 GB / 3.2 TB/s、950DT 144/96 GB / 4 TB/s、H100 SXM5 80 GB / 3.35 TB/s、B200 180 GB / 8 TB/s。</text>
 </svg>

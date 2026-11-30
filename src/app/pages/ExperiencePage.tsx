@@ -1,8 +1,6 @@
 import { ArrowLeft, BookOpen, Box, Layers, Network, Play, RotateCw } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Link, useLocation, useParams, useSearchParams } from "react-router";
-import { findChapter } from "../../content/chapters";
-import { CourseDirectory } from "../CourseDirectory";
+import { Link, useLocation, useSearchParams } from "react-router";
 import {
   buildExperienceIframeSrc,
   buildHardwareExperienceIframeSrc,
@@ -119,10 +117,8 @@ function scheduleTwoFrames(
 }
 
 export function ExperiencePage({ kind }: { kind: "model" | "hardware" }) {
-  const { id } = useParams();
   const location = useLocation();
   const [params, setSearchParams] = useSearchParams();
-  const chapter = findChapter(id ?? params.get("chapter") ?? undefined);
   const view = MODEL_VIEWS.find((item) => item.id === params.get("view")) ?? MODEL_VIEWS[0];
   const viewId: ModelViewId | "hardware" = kind === "model" ? view.id : "hardware";
 
@@ -148,8 +144,8 @@ export function ExperiencePage({ kind }: { kind: "model" | "hardware" }) {
     kind === "model" ? (edition === "glm-5-3-flash" ? "GLM 模型计算" : "Qwen3 模型计算") : "硬件 3D";
   const viewTitle = kind === "model" ? view.title : "机柜与整机";
   const frameTitle = `${title} · ${viewTitle}`;
-  const base = id ? `/chapters/${id}` : `/${kind}`;
-  const backTarget = resolveExperienceBackTarget(params, chapter);
+  const base = `/${kind}`;
+  const backTarget = resolveExperienceBackTarget(params);
   const wikiContextLink = resolveExperienceWikiContextLink({ kind, params, backTarget });
 
   const [reloadNonce, setReloadNonce] = useState(0);
@@ -427,8 +423,7 @@ export function ExperiencePage({ kind }: { kind: "model" | "hardware" }) {
   }, []);
 
   return (
-    <div className={id ? "course-layout experience-layout" : "reader-experience"}>
-      {id && chapter && <CourseDirectory current={chapter.id} />}
+    <div className="reader-experience">
       <main className={`experience-page experience-${kind}`} id="main-content" tabIndex={-1}>
         <header className="experience-toolbar">
           <div className="experience-heading">
@@ -457,7 +452,7 @@ export function ExperiencePage({ kind }: { kind: "model" | "hardware" }) {
                 </Link>
               )}
             </div>
-            <h1>{id && chapter ? chapter.title : kind === "model" ? "模型探索" : "硬件探索"}</h1>
+            <h1>{kind === "model" ? "模型探索" : "硬件探索"}</h1>
           </div>
           {kind === "hardware" && (
             <div className="experience-toolbar-controls">
@@ -499,8 +494,6 @@ export function ExperiencePage({ kind }: { kind: "model" | "hardware" }) {
                     targetEdition: "qwen3-8b",
                     viewId: view.id,
                     params,
-                    chapterId: chapter?.id,
-                    routeId: id,
                   })}
                 >
                   标准基座：Qwen3-8B
@@ -512,8 +505,6 @@ export function ExperiencePage({ kind }: { kind: "model" | "hardware" }) {
                     targetEdition: "glm-5-3-flash",
                     viewId: view.id,
                     params,
-                    chapterId: chapter?.id,
-                    routeId: id,
                   })}
                 >
                   异构旗舰：GLM-5.3-Flash
@@ -529,8 +520,6 @@ export function ExperiencePage({ kind }: { kind: "model" | "hardware" }) {
                       viewId: item.id,
                       edition,
                       params,
-                      chapterId: chapter?.id,
-                      routeId: id,
                     })}
                   >
                     <item.icon size={16} strokeWidth={1.6} aria-hidden="true" />

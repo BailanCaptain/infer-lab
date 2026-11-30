@@ -36,7 +36,7 @@ test("AppShell 提升的快捷搜索与持久化问答抽屉在非 Wiki 读者�
   await expect(page.getByTestId("chat-input")).toHaveValue("KV cache 块大小");
 });
 
-test("/#/home 仍保持单一入口按钮，/#/chapters/00 不渲染 Wiki 助手或快捷搜索", async ({ page }) => {
+test("/#/home 仍保持单一入口按钮，旧课程地址 /#/chapters/00 重定向到 /#/wiki", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/#/home");
   await expect(page.locator("a, button")).toHaveCount(1);
@@ -44,8 +44,8 @@ test("/#/home 仍保持单一入口按钮，/#/chapters/00 不渲染 Wiki 助手
   await expect(page.getByTestId("wiki-quick-search-trigger")).toHaveCount(0);
 
   await page.goto("/#/chapters/00");
-  await expect(page.getByTestId("chat-open")).toHaveCount(0);
-  await expect(page.getByTestId("wiki-quick-search-trigger")).toHaveCount(0);
+  await expect(page).toHaveURL(/#\/wiki$/);
+  await expect(page.getByTestId("knowledge-topics")).toBeVisible();
 });
 
 test("在 /#/wiki/block-table 通过证据/问答打开并关闭抽屉后，经 /#/home 回到读者路由不会重新弹出", async ({

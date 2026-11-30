@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import plan from "../../PLAN.md?raw";
+import plan from "../../docs/PLAN.md?raw";
 import { CHAPTERS, findChapter } from "./chapters";
 import { CHAPTER_IDS, CHAPTER_TITLES } from "./wiki/chapters";
 

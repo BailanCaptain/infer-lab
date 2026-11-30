@@ -3,7 +3,7 @@
 ## 1. 当前基线
 
 - **版本契约**：默认主基线为 `vllm-ascend v0.30.0 (c09d3e20)` + `vllm (ced6857a)`，同步对照 `releases/v0.23.0`、`releases/v0.26.0rc` 与 `main (8d6180e2)`；主线标尺采用 `Qwen3-8B`（Dense）与 `Qwen3-30B-A3B`（MoE），例外 A（RFork 10 篇）对齐 `main (8d6180e2)`，例外 B（第 7 章 GLM 与 14 篇共 16 处 `wiki-scene` 绑定算例）保持固定历史钉点。
-- **唯一规范出处**：教学写作与视觉标准见 [docs/wiki-writing-standard.md](docs/wiki-writing-standard.md)，入库/审阅/问答切片协议见 [wiki/HANDBOOK.md](wiki/HANDBOOK.md)，外部 Agent 只读检索入口见 [wiki/AGENTS-GUIDE.md](wiki/AGENTS-GUIDE.md)。
+- **唯一规范出处**：教学写作与视觉标准见 [wiki-writing-standard.md](wiki-writing-standard.md)，入库/审阅/问答切片协议见 [wiki/HANDBOOK.md](../wiki/HANDBOOK.md)，外部 Agent 只读检索入口见 [wiki/AGENTS-GUIDE.md](../wiki/AGENTS-GUIDE.md)。
 
 ## 2. 常用现查与校验命令（数字以命令实跑为准）
 

@@ -37,7 +37,7 @@ test.describe("证据等级要看得懂", () => {
     await page.goto("/#/wiki/tensor-parallel");
     const tpRuler = page.getByTestId("formula-ruler-view");
     await tpRuler.scrollIntoViewIfNeeded();
-    await tpRuler.getByTestId("ruler-tp-select").selectOption("8");
+    await tpRuler.getByRole("button", { name: "TP=8" }).click();
     await expect(tpRuler).toHaveAttribute("data-deviated", "true");
 
     await page.goto("/#/wiki/kv-cache");

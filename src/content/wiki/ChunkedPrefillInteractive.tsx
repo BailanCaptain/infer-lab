@@ -1,16 +1,19 @@
 import { type KeyboardEvent, useId, useMemo, useState } from "react";
-import type { InteractiveDiagramProps } from "./QuantizationIntuitionInteractive";
-import { eduBtnStyle, WikiEduSandboxShell } from "./WikiEduSandboxShell";
+import { eduBtnStyle, type InteractiveDiagramProps, WikiEduSandboxShell } from "./WikiEduSandboxShell";
 
 export const CHUNKED_BUDGET_OPTIONS = [512, 1024, 2048, 4096] as const;
 export type ChunkedBudgetOption = (typeof CHUNKED_BUDGET_OPTIONS)[number];
 
-export const DECODE_CONCURRENCY_OPTIONS = [0, 8, 32] as const;
+export const DECODE_CONCURRENCY_OPTIONS = [0, 2, 8, 32] as const;
 export type DecodeConcurrencyOption = (typeof DECODE_CONCURRENCY_OPTIONS)[number];
+
+export const SPEC_DRAFT_OPTIONS = [0, 3] as const;
+export type SpecDraftOption = (typeof SPEC_DRAFT_OPTIONS)[number];
 
 export type ChunkedDiagramMode = "svg" | "sandbox";
 
-export const NEW_PROMPT_TOKENS = 4096;
+/** 与 chunked-prefill.md「Qwen3-8B 在 2048 预算下怎样切开 6,000 词」主算例完全对齐 */
+export const NEW_PROMPT_TOKENS = 6000;
 
 export interface ChunkStepSlice {
   readonly stepIndex: number;
@@ -26,6 +29,7 @@ export interface ChunkStepSlice {
 export interface ChunkedPrefillPlan {
   readonly budget: ChunkedBudgetOption;
   readonly decodeConcurrency: DecodeConcurrencyOption;
+  readonly specDraftK: SpecDraftOption;
   readonly decodeSlotsPerStep: number;
   readonly prefillCapacityPerStep: number;
   readonly firstStepSlack: number;
@@ -39,8 +43,9 @@ export interface ChunkedPrefillPlan {
 export function computeChunkedPrefillPlan(
   budget: ChunkedBudgetOption,
   decodeConcurrency: DecodeConcurrencyOption,
+  specDraftK: SpecDraftOption = 0,
 ): ChunkedPrefillPlan {
-  const decodeSlotsPerStep = decodeConcurrency;
+  const decodeSlotsPerStep = decodeConcurrency * (1 + specDraftK);
   const prefillCapacityPerStep = Math.max(1, budget - decodeSlotsPerStep);
   const slices: ChunkStepSlice[] = [];
   let computed = 0;
@@ -50,7 +55,7 @@ export function computeChunkedPrefillPlan(
     const startPos = computed;
     const endPos = computed + prefillTokens - 1;
     const historyReadPositions = computed + prefillTokens;
-    const stepCostUnits = Math.round(120 + decodeSlotsPerStep + prefillTokens + computed * 0.15);
+    const stepCostUnits = Math.round(140 + decodeSlotsPerStep * 2 + prefillTokens + computed * 0.12);
     computed += prefillTokens;
     slices.push({
       stepIndex,
@@ -73,6 +78,7 @@ export function computeChunkedPrefillPlan(
   return {
     budget,
     decodeConcurrency,
+    specDraftK,
     decodeSlotsPerStep,
     prefillCapacityPerStep,
     firstStepSlack,
@@ -84,10 +90,14 @@ export function computeChunkedPrefillPlan(
   };
 }
 
+/** 固定共享时间轴标尺：按最薄预算 (512) + 32 并发 + K=3 的最慢 TTFT 封顶，保证调小预算时首字点真实右移 */
+const FIXED_AXIS_REF_UNITS = computeChunkedPrefillPlan(512, 32, 3).totalTtftUnits;
+
 export interface ChunkedPrefillInteractiveProps extends InteractiveDiagramProps {
   readonly initialMode?: ChunkedDiagramMode | undefined;
   readonly initialBudget?: ChunkedBudgetOption | undefined;
   readonly initialDecodeConcurrency?: DecodeConcurrencyOption | undefined;
+  readonly initialSpecDraftK?: SpecDraftOption | undefined;
 }
 
 export function ChunkedPrefillInteractive({
@@ -99,16 +109,18 @@ export function ChunkedPrefillInteractive({
   onScroll,
   initialMode = "sandbox",
   initialBudget = 2048,
-  initialDecodeConcurrency = 8,
+  initialDecodeConcurrency = 2,
+  initialSpecDraftK = 0,
 }: ChunkedPrefillInteractiveProps) {
   const [mode, setMode] = useState<ChunkedDiagramMode>(initialMode);
   const [budget, setBudget] = useState<ChunkedBudgetOption>(initialBudget);
   const [decodeConcurrency, setDecodeConcurrency] =
     useState<DecodeConcurrencyOption>(initialDecodeConcurrency);
+  const [specDraftK, setSpecDraftK] = useState<SpecDraftOption>(initialSpecDraftK);
   const sliderId = useId();
   const plan = useMemo(
-    () => computeChunkedPrefillPlan(budget, decodeConcurrency),
-    [budget, decodeConcurrency],
+    () => computeChunkedPrefillPlan(budget, decodeConcurrency, specDraftK),
+    [budget, decodeConcurrency, specDraftK],
   );
   const budgetIdx = CHUNKED_BUDGET_OPTIONS.indexOf(budget);
 
@@ -120,6 +132,11 @@ export function ChunkedPrefillInteractive({
   const applyDecode = (next: DecodeConcurrencyOption) => {
     setMode("sandbox");
     setDecodeConcurrency(next);
+  };
+
+  const applySpecK = (next: SpecDraftOption) => {
+    setMode("sandbox");
+    setSpecDraftK(next);
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
@@ -155,18 +172,19 @@ export function ChunkedPrefillInteractive({
   const sliceSeqText = `[${plan.slices.map((s) => s.prefillTokens).join(", ")}]`;
   const costSeqText = `[${plan.slices.map((s) => s.stepCostUnits).join(", ")}]`;
 
-  const colGap = 8;
+  const colGap = plan.chunkCount > 8 ? 4 : 8;
   const slotTotalW = 800;
   const colW = (slotTotalW - (plan.chunkCount - 1) * colGap) / plan.chunkCount;
   const axisX0 = 84;
-  const axisW = 668;
+  const axisW = 640;
   let accUnits = 0;
   const timeSegments = plan.slices.map((s) => {
-    const x0 = axisX0 + (accUnits / plan.totalTtftUnits) * axisW;
+    const x0 = axisX0 + (accUnits / FIXED_AXIS_REF_UNITS) * axisW;
     accUnits += s.stepCostUnits;
-    const x1 = axisX0 + (accUnits / plan.totalTtftUnits) * axisW;
+    const x1 = axisX0 + Math.min(1, accUnits / FIXED_AXIS_REF_UNITS) * axisW;
     return { slice: s, x0, x1, w: Math.max(4, x1 - x0) };
   });
+  const endX = timeSegments[timeSegments.length - 1]?.x1 ?? axisX0;
 
   return (
     <WikiEduSandboxShell
@@ -178,20 +196,21 @@ export function ChunkedPrefillInteractive({
       scrollRef={scrollRef}
       scrollable={scrollable}
       onScroll={onScroll}
-      kickerTag="母版 B · 连续调参权衡"
-      kickerTitle="Chunked Prefill（分块预填充与流式吐字跷跷板）"
-      question="一条 4096 字长提问突然插队，怎么才能不让正在聊天的老用户卡顿？"
-      toolbarLabel="Chunked Prefill 预算与并发跷跷板控制"
+      kickerTag="连续调参权衡"
+      kickerTitle="Chunked Prefill（6,000 词长提问 × 预算与投机槽位跷跷板）"
+      question="一条 6,000 字长提问插队时，把预算切薄为什么能让老用户更丝滑、却把新请求首字推晚？"
+      toolbarLabel="Chunked Prefill 预算、并发与投机槽位控制"
       onToolbarKeyDown={handleKeyDown}
       extraRootAttrs={{
         "data-budget": budget,
         "data-decode": decodeConcurrency,
+        "data-spec-k": specDraftK,
       }}
       toolbar={
         <>
           <fieldset className="wiki-edu-btn-row" aria-label="单步批预算 max_num_batched_tokens">
             <label htmlFor={sliderId} className="wiki-edu-slider-chip">
-              <span>{`单步预算 ${budget}`}</span>
+              <span>{`预算 ${budget}`}</span>
               <input
                 id={sliderId}
                 type="range"
@@ -227,7 +246,7 @@ export function ChunkedPrefillInteractive({
             })}
           </fieldset>
 
-          <fieldset className="wiki-edu-btn-row" aria-label="在聊老用户数">
+          <fieldset className="wiki-edu-btn-row" aria-label="在聊老用户数与投机草稿数">
             {DECODE_CONCURRENCY_OPTIONS.map((dec) => {
               const active = mode === "sandbox" && decodeConcurrency === dec;
               return (
@@ -241,68 +260,89 @@ export function ChunkedPrefillInteractive({
                   style={eduBtnStyle(active, "dark")}
                   onClick={() => applyDecode(dec)}
                 >
-                  {`老用户 ${dec} 人`}
+                  {`老用户 ${dec}`}
+                </button>
+              );
+            })}
+            {SPEC_DRAFT_OPTIONS.map((k) => {
+              const active = mode === "sandbox" && specDraftK === k;
+              return (
+                <button
+                  key={k}
+                  type="button"
+                  className="wiki-edu-btn"
+                  data-testid={`chunked-spec-${k}`}
+                  aria-pressed={active}
+                  style={eduBtnStyle(active, "accent")}
+                  onClick={() => applySpecK(k)}
+                >
+                  {k === 0 ? "无投机 (1槽/人)" : "投机 K=3 (4槽/人)"}
                 </button>
               );
             })}
           </fieldset>
         </>
       }
-      takeawayBadge={`${plan.chunkCount} 步算完长文`}
+      takeawayBadge={`${plan.chunkCount} 步算完 6,000 词`}
       takeawayTone={isDecodeStalled ? "danger" : isManySteps ? "warn" : "default"}
       takeaway={
         isDecodeStalled ? (
           <>
             <strong>预算开太大（{plan.budget}）</strong>：每步先扣{" "}
-            <strong>{`${plan.decodeSlotsPerStep} 个老用户槽位`}</strong>后，长文切为{" "}
-            <span className="mono">{sliceSeqText}</span>（第 {plan.chunkCount} 步才发首 token）；第 1 步塞入{" "}
-            <strong>{`${firstChunk} 字`}</strong>（模拟成本 <strong>{plan.peakStepUnits}</strong>
-            ），同车老用户明显卡顿！
+            <strong>{`${plan.decodeSlotsPerStep} 个 Decode 槽位`}</strong>后，6,000 词切为{" "}
+            <span className="mono">{sliceSeqText}</span>（仅 {plan.chunkCount}{" "}
+            步出首字，下轨橙箭头最靠左）；但第 1 步单步塞入 <strong>{`${firstChunk} 词`}</strong>（步成本{" "}
+            <strong>{plan.peakStepUnits}</strong>
+            ），老用户吐字明显停顿！
           </>
-        ) : !hasDecodeUsers && plan.chunkCount === 1 ? (
+        ) : !hasDecodeUsers && plan.chunkCount <= 2 ? (
           <>
-            <strong>零并发独占预填充（D=0）</strong>：当前无在跑老用户（老请求 ITL 无样本），4096 字新长文{" "}
-            <strong>1 步全量算完</strong>（模拟成本 <strong>{plan.totalTtftUnits}</strong>）直出首 token。
+            <strong>无老用户独占预填充（D=0）</strong>：当前无在跑 Decode（老请求 ITL 无样本），6,000 词切为{" "}
+            <span className="mono">{sliceSeqText}</span>，{plan.chunkCount} 步算完即出首字。
           </>
         ) : isManySteps ? (
           <>
             <strong>预算切很薄（{plan.budget}）</strong>：
             {hasDecodeUsers
-              ? `单步峰值成本压低至 ${plan.peakStepUnits}，老用户吐字极丝滑，但 `
-              : "当前无在跑老用户（老请求 ITL 无样本），"}
-            4096 字长文被切成 <strong>{`${plan.chunkCount} 步`}</strong>（累计等待{" "}
-            <strong>{plan.totalTtftUnits}</strong>）才发出首 token。
+              ? `单步峰值成本压低至 ${plan.peakStepUnits}（下轨绿色吐字点极密），但 `
+              : "当前无在跑 Decode（ITL 无样本），"}
+            6,000 词被迫切成 <strong>{`${plan.chunkCount} 步`}</strong>，下轨橙色首字箭头明显右移（累计成本{" "}
+            <strong>{plan.totalTtftUnits}</strong>）。
           </>
         ) : (
           <>
-            <strong>折中甜点档（{plan.budget}）</strong>：
+            <strong>平衡甜点档（{plan.budget}）</strong>：
             {hasDecodeUsers ? (
               <>
-                每步先保 <strong>{`${plan.decodeSlotsPerStep} 位老用户`}</strong>各吐 1 字（峰值步成本{" "}
-                <strong>{plan.peakStepUnits}</strong>），余下{" "}
-                <strong>{`${plan.prefillCapacityPerStep} 格`}</strong>切给长文，分 {plan.chunkCount} 步发出首
-                token。
+                每步先保{" "}
+                <strong>{`${decodeConcurrency} 位老用户 × ${1 + specDraftK} 槽 = ${plan.decodeSlotsPerStep} 槽`}</strong>
+                ，余下 <strong>{`${plan.prefillCapacityPerStep} 格`}</strong>给长文（切为{" "}
+                <span className="mono">{sliceSeqText}</span>），第 {plan.chunkCount} 步末发首字。
               </>
             ) : (
               <>
-                当前无在跑老用户（老请求 ITL 无样本），每步切{" "}
-                <strong>{`${plan.prefillCapacityPerStep} 格`}</strong>
-                ，分 {plan.chunkCount} 步（累计成本 <strong>{plan.totalTtftUnits}</strong>）发出首 token。
+                每步切 <strong>{`${plan.prefillCapacityPerStep} 格`}</strong>（
+                <span className="mono">{sliceSeqText}</span>），第 {plan.chunkCount} 步发出首字。
               </>
             )}
           </>
         )
       }
-      kpi={`切片 ${sliceSeqText} · 共 ${plan.chunkCount} 步 · TTFT ${plan.totalTtftUnits}`}
-      detailsSummary="查看工程与源码细节（max_num_batched_tokens 扣减与跨步 KV 重读）"
+      kpi={`切片 ${sliceSeqText} · 共 ${plan.chunkCount} 步 · 峰值步成本 ${plan.peakStepUnits} · 累计 TTFT ${plan.totalTtftUnits}`}
+      detailsSummary="查看 v0.30.0 昇腾耦合规则（2048 默认回落 / 1+K 投机槽 / SP+PCP 取整 / PP>1 放宽）"
       detailsContent={
         <>
           单步预算 <code>max_num_batched_tokens = {plan.budget}</code> 先扣减在跑 Decode 槽位（
-          {plan.decodeSlotsPerStep}），每步最多切 <code>{plan.prefillCapacityPerStep}</code> token
-          给新提示词：4096 token 切分序列为{" "}
-          <code>[{plan.slices.map((s) => s.prefillTokens).join(" + ")}]</code>，仅第 {plan.chunkCount}{" "}
-          步末尾产出首字，跨步累计逻辑历史读取 {plan.cumulativeHistoryPositions} 个位置（
-          {(plan.cumulativeHistoryPositions / NEW_PROMPT_TOKENS).toFixed(2)}×）。
+          <code>
+            {decodeConcurrency} × (1+{specDraftK}) = {plan.decodeSlotsPerStep}
+          </code>
+          ），每步余 <code>{plan.prefillCapacityPerStep}</code> token 切给 6,000 词新提示词（
+          <code>[{plan.slices.map((s) => s.prefillTokens).join(" + ")}]</code>），跨步累计读取历史{" "}
+          {plan.cumulativeHistoryPositions.toLocaleString()} 个位置（
+          {(plan.cumulativeHistoryPositions / NEW_PROMPT_TOKENS).toFixed(2)}×）。昇腾 <code>v0.30.0</code>{" "}
+          在线 <code>vllm serve</code> 因参数解析期尚未初始化 <code>torch_npu</code>（抛{" "}
+          <code>NotImplementedError</code>）默认落到 <code>2048</code>；开 <code>SP + PCP &gt; 1</code> 时按{" "}
+          <code>tp × pcp</code> 向上取整；开 <code>PP &gt; 1 / CPP</code> 时建议放宽至 <code>2~4×</code>。
         </>
       }
     >
@@ -378,15 +418,21 @@ export function ChunkedPrefillInteractive({
                   stroke={s.emitsFirstToken ? "#e85b32" : "#4c65b6"}
                   strokeWidth={s.emitsFirstToken ? "1.8" : "1.3"}
                 />
-                <text x={cx} y="62" textAnchor="middle" fontSize="12" fontWeight="700" fill="#17211f">
-                  {`S${s.stepIndex}`}
-                </text>
-                <text x={cx} y="83" textAnchor="middle" fontSize="12" fontWeight="700" fill="#4c65b6">
-                  {`${s.prefillTokens}`}
-                </text>
-                <text x={cx} y="112" textAnchor="middle" fontSize="12" fill="#66716d">
-                  {plan.chunkCount <= 4 ? `D${s.decodeTokens}·余${slack}` : `D${s.decodeTokens}`}
-                </text>
+                {colW >= 42 && (
+                  <>
+                    <text x={cx} y="62" textAnchor="middle" fontSize="12" fontWeight="700" fill="#17211f">
+                      {`S${s.stepIndex}`}
+                    </text>
+                    <text x={cx} y="83" textAnchor="middle" fontSize="12" fontWeight="700" fill="#4c65b6">
+                      {`${s.prefillTokens}`}
+                    </text>
+                  </>
+                )}
+                {colW >= 54 && (
+                  <text x={cx} y="112" textAnchor="middle" fontSize="12" fill="#66716d">
+                    {plan.chunkCount <= 4 ? `D${s.decodeTokens}·余${slack}` : `D${s.decodeTokens}`}
+                  </text>
+                )}
               </g>
             );
           })}
@@ -402,7 +448,7 @@ export function ChunkedPrefillInteractive({
             strokeWidth="1.3"
           />
           <text x="20" y="150" fontSize="12.5" fontWeight="700" fill="#17211f">
-            ② 下轨：模拟耗时轴（老请求吐字点 ITL vs 新请求首字 TTFT）
+            ② 下轨：统一标尺模拟耗时轴（调小预算 → 绿色步变窄更顺，橙色首字点真实右移）
           </text>
           <text
             x="820"
@@ -415,6 +461,16 @@ export function ChunkedPrefillInteractive({
             {hasDecodeUsers ? `峰值步成本 ${plan.peakStepUnits}` : "老请求 ITL 无样本"}
           </text>
 
+          <line
+            x1={axisX0}
+            y1="231"
+            x2={axisX0 + axisW}
+            y2="231"
+            stroke="#d8d8cf"
+            strokeWidth="1.2"
+            strokeDasharray="4 3"
+          />
+
           <text x="20" y="181" fontSize="12" fontWeight="700" fill="#17211f">
             老请求
           </text>
@@ -423,14 +479,20 @@ export function ChunkedPrefillInteractive({
               <rect
                 x={axisX0}
                 y="163"
-                width={axisW}
+                width={Math.max(180, endX - axisX0)}
                 height="26"
                 rx="5"
                 fill="#ece9df"
                 stroke="#d8d8cf"
                 strokeDasharray="5 3"
               />
-              <text x={axisX0 + axisW / 2} y="181" textAnchor="middle" fontSize="12" fill="#66716d">
+              <text
+                x={axisX0 + Math.max(180, endX - axisX0) / 2}
+                y="181"
+                textAnchor="middle"
+                fontSize="12"
+                fill="#66716d"
+              >
                 D = 0：无在跑老请求（ITL 无样本）
               </text>
             </g>
@@ -450,11 +512,11 @@ export function ChunkedPrefillInteractive({
                       stroke={highCost ? "#b54237" : "#087f73"}
                       strokeWidth="1.3"
                     />
-                    <circle cx={x1} cy="176" r="4.5" fill={highCost ? "#b54237" : "#087f73"} />
+                    <circle cx={x1} cy="176" r="4" fill={highCost ? "#b54237" : "#087f73"} />
                   </g>
                 );
               })}
-              <text x="760" y="181" fontSize="12" fontWeight="700" fill="#087f73">
+              <text x={Math.min(754, endX + 10)} y="181" fontSize="12" fontWeight="700" fill="#087f73">
                 吐字点
               </text>
             </g>
@@ -475,7 +537,7 @@ export function ChunkedPrefillInteractive({
                 stroke={slice.emitsFirstToken ? "#e85b32" : "#4c65b6"}
                 strokeWidth="1.4"
               />
-              {w >= 58 && (
+              {w >= 54 && (
                 <text
                   x={x0 + w / 2}
                   y="220"
@@ -490,30 +552,29 @@ export function ChunkedPrefillInteractive({
             </g>
           ))}
           <line
-            x1={axisX0 + axisW - 14}
+            x1={endX}
             y1="215"
-            x2={axisX0 + axisW + 4}
+            x2={Math.min(746, endX + 18)}
             y2="215"
             stroke="#e85b32"
             strokeWidth="1.8"
             markerEnd={`url(#${mFirstTok})`}
           />
-          <text x="762" y="220" fontSize="12" fontWeight="700" fill="#e85b32">
+          <text x={Math.min(754, endX + 24)} y="220" fontSize="12" fontWeight="700" fill="#e85b32">
             {`首字S${plan.chunkCount}`}
           </text>
         </svg>
 
         <div className="wiki-edu-dual-grid">
           <div className={`wiki-edu-note-card${isDecodeStalled ? " is-oom" : ""}`}>
-            <strong>老请求 ITL 口径</strong>：
+            <strong>老请求 ITL（步成本序列）</strong>：
             {hasDecodeUsers
-              ? `每步 ${plan.decodeSlotsPerStep} 位老用户优先占槽，各步模拟成本序列 ${costSeqText}（峰值 ${plan.peakStepUnits}）。`
-              : "D = 0 无在跑 Decode 请求，老请求 ITL 无样本，预算全部供新长文使用。"}
+              ? `每步 ${decodeConcurrency} 人 × ${1 + specDraftK} 槽 = ${plan.decodeSlotsPerStep} 槽优先，步成本 ${costSeqText}（峰值 ${plan.peakStepUnits}）。`
+              : "D = 0 无在跑 Decode 请求，预算全部供 6,000 词新长文使用。"}
           </div>
           <div className="wiki-edu-note-card">
-            <strong>新长文 TTFT 口径</strong>：4096 字切分为 <span className="mono">{sliceSeqText}</span>，第{" "}
-            <strong>{plan.chunkCount}</strong> 步末尾发出首 token（累计等待成本{" "}
-            <strong>{plan.totalTtftUnits}</strong>）。
+            <strong>v0.30.0 昇腾耦合边界</strong>：在线默认回落 <code>2048</code>；开 <code>SP+PCP</code> 按{" "}
+            <code>tp×pcp</code> 向上取整；开 <code>PP&gt;1/CPP</code> 可放宽至 <code>2~4×</code>。
           </div>
         </div>
       </div>

@@ -19,9 +19,31 @@ function attachErrorCollector(page: Page): string[] {
 }
 
 async function assertNoHorizontalOverflow(page: Page) {
+  const report = await page.evaluate(() => {
+    const vw = window.innerWidth;
+    const sw = document.documentElement.scrollWidth;
+    if (sw <= vw) return { ok: true, detail: "" };
+    const offenders = [...document.querySelectorAll("*")]
+      .filter((el) => {
+        if (el.getBoundingClientRect().right <= vw + 0.5) return false;
+        let cur = el.parentElement;
+        while (cur && cur !== document.documentElement) {
+          const ov = getComputedStyle(cur).overflowX;
+          if (ov === "auto" || ov === "scroll" || ov === "hidden" || ov === "clip") return false;
+          cur = cur.parentElement;
+        }
+        return true;
+      })
+      .slice(0, 8)
+      .map((el) => {
+        const r = el.getBoundingClientRect();
+        return `${el.tagName.toLowerCase()}.${[...el.classList].join(".")}[w=${Math.round(r.width)},r=${Math.round(r.right)}]`;
+      });
+    return { ok: false, detail: `scrollWidth=${sw} > innerWidth=${vw}; offenders: ${offenders.join(", ")}` };
+  });
   expect(
-    await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
-    `horizontal overflow at ${page.viewportSize()?.width}px on ${page.url()}`,
+    report.ok,
+    `horizontal overflow at ${page.viewportSize()?.width}px on ${page.url()} (${report.detail})`,
   ).toBe(true);
 }
 
@@ -96,7 +118,7 @@ test("2. Wiki 代码块双动作按钮（送去体检 / 看 3D 切分）与 Conf
   const errors = attachErrorCollector(page);
   await page.setViewportSize({ width: 1440, height: 900 });
 
-  await page.goto("/#/wiki/vllm-ascend-for-rl");
+  await page.goto("/#/wiki/cpu-binding");
   await assertNoHorizontalOverflow(page);
   const sourceDetails = page.getByTestId("wiki-source-check");
   if ((await sourceDetails.getAttribute("open")) === null) {
@@ -106,13 +128,14 @@ test("2. Wiki 代码块双动作按钮（送去体检 / 看 3D 切分）与 Conf
   const fenceWithServe = page
     .getByTestId("wiki-code-fence")
     .filter({ has: page.getByTestId("wiki-code-doctor-btn") })
+    .filter({ has: page.getByTestId("wiki-code-3d-btn") })
     .first();
   await fenceWithServe.scrollIntoViewIfNeeded();
   await expect(fenceWithServe.getByTestId("wiki-code-doctor-btn")).toBeVisible();
   await expect(fenceWithServe.getByTestId("wiki-code-3d-btn")).toBeVisible();
 
   await fenceWithServe.getByTestId("wiki-code-doctor-btn").click();
-  await expect(page).toHaveURL(/#\/tools\?tab=doctor&fromPage=vllm-ascend-for-rl/);
+  await expect(page).toHaveURL(/#\/tools\?tab=doctor&fromPage=cpu-binding/);
   const doctor = page.getByTestId("config-doctor-view");
   await expect(doctor.getByTestId("doctor-cmd-input")).toHaveValue(/vllm serve Qwen\/Qwen3-(?:0\.6B|8B)/);
 
@@ -146,7 +169,7 @@ test("2. Wiki 代码块双动作按钮（送去体检 / 看 3D 切分）与 Conf
   expect(errors).toEqual([]);
 });
 
-test("3. 三处新注册 2D 交互沙盒（roofline-matmul-intensity / gqa-fig-shared-kv-cost-split / rfork-troubleshooting）控件联动与原静态图切换（1440 & 375）", async ({
+test("3. 三处精选 2D 交互沙盒（roofline-matmul-intensity / acl-graph-fig-mode-budget / context-parallel-fig-interleave-slots）控件联动、原静态图切换与退役图静默回退（1440 & 375）", async ({
   page,
 }) => {
   const errors = attachErrorCollector(page);
@@ -170,38 +193,50 @@ test("3. 三处新注册 2D 交互沙盒（roofline-matmul-intensity / gqa-fig-s
   await page.setViewportSize({ width: 375, height: 812 });
   await assertNoHorizontalOverflow(page);
 
-  // (b) gqa-fig-shared-kv-cost-split on /#/wiki/gqa
+  // (b) acl-graph-fig-mode-budget on /#/wiki/acl-graph (910B3 OOM repro + one-click recovery)
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/#/wiki/gqa");
-  const gqaBox = page.locator(
-    '[data-testid="interactive-diagram-root"][data-diagram-id="gqa-fig-shared-kv-cost-split"]',
+  await page.goto("/#/wiki/acl-graph");
+  const aclBox = page.locator(
+    '[data-testid="interactive-diagram-root"][data-diagram-id="acl-graph-fig-mode-budget"]',
   );
-  await gqaBox.scrollIntoViewIfNeeded();
-  await expect(gqaBox).toHaveAttribute("data-mode", "sandbox");
-  await gqaBox.getByTestId("gqa-mode-mqa-32-1").click();
-  await expect(gqaBox).toHaveAttribute("data-ratio-mode", "mqa-32-1");
-  await gqaBox.getByTestId("diagram-mode-svg").click();
-  await expect(gqaBox).toHaveAttribute("data-mode", "svg");
-  await gqaBox.getByTestId("diagram-mode-sandbox").click();
-  await expect(gqaBox).toHaveAttribute("data-mode", "sandbox");
+  await aclBox.scrollIntoViewIfNeeded();
+  await expect(aclBox).toHaveAttribute("data-mode", "sandbox");
+  await aclBox.getByTestId("acl-u-oom").click();
+  await expect(aclBox).toHaveAttribute("data-oom", "true");
+  await aclBox.getByTestId("acl-apply-remediation").click();
+  await expect(aclBox).toHaveAttribute("data-oom", "false");
+  await aclBox.getByTestId("diagram-mode-svg").click();
+  await expect(aclBox).toHaveAttribute("data-mode", "svg");
+  await aclBox.getByTestId("diagram-mode-sandbox").click();
+  await expect(aclBox).toHaveAttribute("data-mode", "sandbox");
   await page.setViewportSize({ width: 375, height: 812 });
   await assertNoHorizontalOverflow(page);
 
-  // (c) rfork-troubleshooting on /#/wiki/rfork-troubleshooting
+  // (c) context-parallel-fig-interleave-slots on /#/wiki/context-parallel (SFA relaxed gran + PD whole-block)
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/#/wiki/rfork-troubleshooting");
-  const rforkBox = page.locator(
-    '[data-testid="interactive-diagram-root"][data-diagram-id="rfork-troubleshooting"]',
+  await page.goto("/#/wiki/context-parallel");
+  const cpBox = page.locator(
+    '[data-testid="interactive-diagram-root"][data-diagram-id="context-parallel-fig-interleave-slots"]',
   );
-  await rforkBox.scrollIntoViewIfNeeded();
-  await expect(rforkBox).toHaveAttribute("data-mode", "sandbox");
-  await expect(rforkBox).toHaveAttribute("data-step", "1");
-  await rforkBox.getByRole("button", { name: "下一类 ›" }).click();
-  await expect(rforkBox).toHaveAttribute("data-step", "2");
-  await rforkBox.getByTestId("diagram-mode-svg").click();
-  await expect(rforkBox).toHaveAttribute("data-mode", "svg");
-  await rforkBox.getByTestId("diagram-mode-sandbox").click();
-  await expect(rforkBox).toHaveAttribute("data-mode", "sandbox");
+  await cpBox.scrollIntoViewIfNeeded();
+  await expect(cpBox).toHaveAttribute("data-mode", "sandbox");
+  await cpBox.getByTestId("cp-preset-sfa-replicated-dcp4").click();
+  await expect(cpBox).toHaveAttribute("data-interleave", "1");
+  await cpBox.getByTestId("cp-toggle-whole-block").click();
+  await expect(cpBox).toHaveAttribute("data-interleave", "16");
+  await cpBox.getByTestId("diagram-mode-svg").click();
+  await expect(cpBox).toHaveAttribute("data-mode", "svg");
+  await cpBox.getByTestId("diagram-mode-sandbox").click();
+  await expect(cpBox).toHaveAttribute("data-mode", "sandbox");
+  await page.setViewportSize({ width: 375, height: 812 });
+  await assertNoHorizontalOverflow(page);
+
+  // (d) Retired gqa-fig-shared-kv-cost-split renders cleanly as pure static SVG without overflow
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/#/wiki/gqa");
+  await expect(
+    page.locator('[data-testid="interactive-diagram-root"][data-diagram-id="gqa-fig-shared-kv-cost-split"]'),
+  ).toHaveCount(0);
   await page.setViewportSize({ width: 375, height: 812 });
   await assertNoHorizontalOverflow(page);
 
@@ -227,13 +262,18 @@ test("4. Ctrl+K QuickSearch：「HCCL 超时原理」保持知识页排第一；
   await expect(items.first()).toContainText(/CANN 与 HCCL|HCCL/);
   await expect(items.first().getByTestId("wiki-quick-search-action-badge")).toHaveCount(0);
 
-  // (b) Literal vllm serve with secret key -> Doctor & 3D actions with redaction (zero raw secret leak)
+  // (b) Clean vllm serve command shows both Doctor ("工具") & 3D ("3D") actions
+  await input.fill("vllm serve Qwen/Qwen3-8B -tp 2");
+  const cleanBadges = dialog.getByTestId("wiki-quick-search-action-badge");
+  await expect(cleanBadges).toHaveCount(2);
+  await expect(cleanBadges.nth(0)).toHaveText("工具");
+  await expect(cleanBadges.nth(1)).toHaveText("3D");
+
+  // (c) Literal vllm serve with secret key -> Doctor action with strict redaction (zero raw secret leak)
   const rawSecretCmd = "vllm serve Qwen/Qwen3-8B -tp 2 --api-key sk-secret1234567890";
   await input.fill(rawSecretCmd);
   const actionBadges = dialog.getByTestId("wiki-quick-search-action-badge");
-  await expect(actionBadges).toHaveCount(2);
-  await expect(actionBadges.nth(0)).toHaveText("工具");
-  await expect(actionBadges.nth(1)).toHaveText("3D");
+  await expect(actionBadges.first()).toHaveText("工具");
   expect(await dialog.textContent()).not.toContain("sk-secret1234567890");
 
   // Press Enter on #1 Doctor action -> verify URL & ConfigDoctor command input are redacted

@@ -131,4 +131,50 @@ describe("ReaderResizeHandle 宽度调整持久化状态机", () => {
     expect(() => asst.session.doubleClick()).not.toThrow();
     expect(asst.getWidth()).toBe(547);
   });
+
+  it("拖拽预览态零同步回流：高频 pointerMove 只走 previewCandidateWidth，松手时 commitWidth 仅量一次并落盘真实钳制宽度", () => {
+    const store = new Map<string, string>();
+    const previews: number[] = [];
+    const commits: number[] = [];
+    let actualWidth = 440;
+    const session = createResizeSession({
+      side: "assistant",
+      storageKey: "infra-reader-assistant-width",
+      getStorage: () => ({
+        getItem: (k) => store.get(k) ?? null,
+        setItem: (k, v) => {
+          store.set(k, v);
+        },
+        removeItem: (k) => {
+          store.delete(k);
+        },
+      }),
+      applyCandidateWidth: () => actualWidth,
+      previewCandidateWidth(req) {
+        previews.push(req);
+      },
+      commitWidth(req) {
+        commits.push(req);
+        actualWidth = Math.round(Math.min(800, Math.max(320, req)));
+        return actualWidth;
+      },
+      resetStyleWidth() {
+        actualWidth = 440;
+      },
+    });
+
+    expect(session.pointerDown(0, 700, 440)).toBe(true);
+    session.pointerMove(680);
+    session.pointerMove(650);
+    session.pointerMove(600);
+    session.pointerMove(520);
+    expect(previews).toEqual([460, 490, 540, 620]);
+    expect(commits).toEqual([]);
+    expect(store.size).toBe(0);
+
+    session.pointerFinish();
+    expect(commits).toEqual([620]);
+    expect(actualWidth).toBe(620);
+    expect(store.get("infra-reader-assistant-width")).toBe("620");
+  });
 });

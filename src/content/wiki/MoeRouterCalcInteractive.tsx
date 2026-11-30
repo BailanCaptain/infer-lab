@@ -1,7 +1,10 @@
 import { type KeyboardEvent, useEffect, useId, useMemo, useState } from "react";
-import { shouldPassKeyToRangeInput } from "./GqaSharedKvInteractive";
-import type { InteractiveDiagramProps } from "./QuantizationIntuitionInteractive";
-import { eduBtnStyle, WikiEduSandboxShell } from "./WikiEduSandboxShell";
+import {
+  eduBtnStyle,
+  type InteractiveDiagramProps,
+  shouldPassKeyToRangeInput,
+  WikiEduSandboxShell,
+} from "./WikiEduSandboxShell";
 
 export const MOE_ROUTER_CALC_APPROVED_SHA256 =
   "8f8aff05f5d90fdc65e84edd69280d4735f52ed6b8bf8b575cf1380a824f314e";
@@ -10,77 +13,17 @@ export const MOE_ROUTER_CALC_QWEN3_APPROVED_SHA256 = MOE_ROUTER_CALC_APPROVED_SH
 export type MoeCalcStep = 1 | 2 | 3 | 4;
 export type MoeCalcMode = "sandbox" | "svg";
 
-export interface MoeExpertSlot {
-  readonly id: 1 | 2 | 3 | 4 | 5 | 6;
-  readonly logit: string;
-  readonly prob: string;
-  readonly selected: boolean;
-  readonly normWeight: string | null;
-  readonly outVec: string | null;
-}
-
-export const MOE_EXPERTS: readonly MoeExpertSlot[] = [
-  { id: 1, logit: "0", prob: "0.07", selected: false, normWeight: null, outVec: null },
-  { id: 2, logit: "2", prob: "0.55", selected: true, normWeight: "0.73", outVec: "[2, 0, 1, −1]" },
-  { id: 3, logit: "1", prob: "0.20", selected: true, normWeight: "0.27", outVec: "[0, 1, 2, 1]" },
-  { id: 4, logit: "0", prob: "0.07", selected: false, normWeight: null, outVec: null },
-  { id: 5, logit: "−1", prob: "0.03", selected: false, normWeight: null, outVec: null },
-  { id: 6, logit: "0", prob: "0.07", selected: false, normWeight: null, outVec: null },
-];
-
-export interface MoeStepSpec {
+export interface MoeStepMeta {
   readonly step: MoeCalcStep;
   readonly shortBtn: string;
   readonly badgeText: string;
-  readonly title: string;
-  readonly takeaway: string;
-  readonly kpi: string;
-  readonly detail: string;
 }
 
-export const MOE_CALC_STEPS: readonly MoeStepSpec[] = [
-  {
-    step: 1,
-    shortBtn: "① Router 打分",
-    badgeText: "步骤 1 / 4 · 门控线性点积",
-    title: "动作 ① · Router 门控层给 6 位候选专家打出原始分数 z",
-    takeaway:
-      "4 维隐藏向量先过超轻量的门控层，给 6 位专家打出原始分 z = [0, 2, 1, 0, −1, 0]，专家本体还没动。",
-    kpi: "z = [0, 2, 1, 0, −1, 0]",
-    detail:
-      "以 6 选 2 浓缩示意 Qwen3-30B-A3B 的 128 选 8 纯稀疏路由：router 只是 [H, E] 线性层（Qwen3-30B-A3B 为 [2048, 128]），在 FP32 精度下算出原始门控 logits z。",
-  },
-  {
-    step: 2,
-    shortBtn: "② Softmax 挑 Top-2",
-    badgeText: "步骤 2 / 4 · 选人并重归一",
-    title: "动作 ② · 全池 Softmax 转概率，挑出前 2 名并除以 0.75 重归一",
-    takeaway:
-      "挑出最高分专家 2 (0.55) 与专家 3 (0.20)，再除以两项之和 0.75 重归一为 [0.73, 0.27]，权重和严格等于 1.00！",
-    kpi: "组合权重 [0.73, 0.27]（和=1）",
-    detail:
-      "标准 Softmax Top-k（norm_topk_prob = true，无路由校正偏置 b、无额外缩放因子）：p ≈ [0.07, 0.55, 0.20, 0.07, 0.03, 0.07]，取 Top-2 后 [0.55, 0.20] ÷ 0.75 = [0.73, 0.27]（对比 DeepSeek/GLM 用 sigmoid + 偏置选人 + 乘缩放因子）。",
-  },
-  {
-    step: 3,
-    shortBtn: "③ 仅激活专家计算",
-    badgeText: "步骤 3 / 4 · 稀疏条件计算",
-    title: "动作 ③ · 仅专家 2、专家 3 执行前馈矩阵乘，其余 4 位休眠跳过",
-    takeaway: "6 位专家常驻显存，但本 token 只唤醒专家 2 和 3 做计算，直接省去 2/3 的前馈乘加开销！",
-    kpi: "激活 2 / 6 专家（省 67% 算力）",
-    detail:
-      "专家 2 算出 E₂(x)=[2, 0, 1, −1]，专家 3 算出 E₃(x)=[0, 1, 2, 1]。落到 Qwen3-30B-A3B：每层 128 个专家（1.125 GiB）仅激活 8 个（6.25% = 1/16），全模型 30.5B 总参每 token 仅激活约 3.3B；但未激活专家权重仍占显存。",
-  },
-  {
-    step: 4,
-    shortBtn: "④ 按权重加权合回",
-    badgeText: "步骤 4 / 4 · 加权归约输出",
-    title: "动作 ④ · 0.73 × E₂(x) + 0.27 × E₃(x) 合回 [1.46, 0.27, 1.27, −0.46]",
-    takeaway: "两份专家输出按 0.73 与 0.27 逐维相加，保持 4 维隐藏宽度原样交回主干（零共享专家分支）！",
-    kpi: "输出 [1.46, 0.27, 1.27, −0.46]",
-    detail:
-      "逐维验算：第 1 维 0.73×2+0.27×0=1.46，第 2 维 0.27，第 3 维 0.73×1+0.27×2=1.27，第 4 维 −0.73+0.27=−0.46。Qwen3-30B-A3B 设 num_shared_experts=0，路由加权和即为整层 MoE 输出。",
-  },
+export const MOE_CALC_STEPS: readonly MoeStepMeta[] = [
+  { step: 1, shortBtn: "① Router 打分 z", badgeText: "步骤 1 / 4 · 门控线性点积" },
+  { step: 2, shortBtn: "② Softmax + 重归一", badgeText: "步骤 2 / 4 · 选 Top-k 并重归一" },
+  { step: 3, shortBtn: "③ 仅激活专家计算", badgeText: "步骤 3 / 4 · 稀疏条件计算" },
+  { step: 4, shortBtn: "④ 按权重加权合回", badgeText: "步骤 4 / 4 · 加权归约输出" },
 ];
 
 export const MOE_TOPK_OPTIONS = [1, 2, 3] as const;
@@ -132,6 +75,7 @@ export interface MoeRouterComputedState {
   readonly e3Logit: number;
   readonly experts: readonly MoeComputedExpert[];
   readonly selectedOrdered: readonly MoeComputedExpert[];
+  readonly pickedProbSum: number;
   readonly outVec: readonly [number, number, number, number];
   readonly outVecDisplay: string;
   readonly outVecExact6: string;
@@ -189,6 +133,7 @@ export function computeMoeRouterCalcState(topK: MoeTopK, rawE3Logit: number): Mo
     e3Logit,
     experts,
     selectedOrdered,
+    pickedProbSum,
     outVec,
     outVecDisplay: `[${outVec.map((v) => fmtMinusNum(v)).join(", ")}]`,
     outVecExact6: `[${outVec.map((v) => fmtMinusNum(v, 6)).join(", ")}]`,
@@ -220,6 +165,7 @@ export function MoeRouterCalcInteractive({
   const [topK, setTopK] = useState<MoeTopK>(initialTopK);
   const [e3Logit, setE3Logit] = useState<number>(initialE3Logit);
   const [playing, setPlaying] = useState(false);
+
   const spec = MOE_CALC_STEPS[step - 1]!;
   const calc = useMemo(() => computeMoeRouterCalcState(topK, e3Logit), [topK, e3Logit]);
   const sliderId = useId();
@@ -236,7 +182,7 @@ export function MoeRouterCalcInteractive({
         }
         return (prev + 1) as MoeCalcStep;
       });
-    }, 1800);
+    }, 1650);
     return () => clearInterval(timer);
   }, [playing, mode]);
 
@@ -306,29 +252,40 @@ export function MoeRouterCalcInteractive({
     setE3Logit(Math.min(4, Math.max(-2, Math.round(nextZ))));
   };
 
+  const logitsListText = `[${calc.experts.map((e) => e.logitText).join(", ")}]`;
   const selNames = calc.selectedOrdered.map((e) => `专家 ${e.id}`).join("、");
-  const selWeightsText = calc.selectedOrdered.map((e) => e.normWeight.toFixed(2)).join(", ");
-  const isDefaultMoe = calc.topK === 2 && calc.e3Logit === 1;
-  const liveTakeaway = isDefaultMoe
-    ? spec.takeaway
-    : step === 1
-      ? `门控层给 6 位候选专家打出当前原始分 z = [${calc.experts.map((e) => e.logitText).join(", ")}]，专家矩阵尚未启动。`
+  const selRawProbsText = `[${calc.selectedOrdered.map((e) => e.prob.toFixed(2)).join(", ")}]`;
+  const selWeightsText = `[${calc.selectedOrdered.map((e) => e.normWeight.toFixed(2)).join(", ")}]`;
+  const pickedSumText = calc.pickedProbSum.toFixed(2);
+
+  const liveTakeaway =
+    step === 1
+      ? `门控线性层给 6 位候选专家打出原始分数 z = ${logitsListText}，专家前馈矩阵尚未启动（Softmax 与挑人见第 ② 步）。`
       : step === 2
-        ? `全池 Softmax 后按 Top-${calc.topK} 选出 ${selNames}，重归一权重 [${selWeightsText}]（权重和 = 1.00，等分按专家 ID 优先）！`
+        ? `全池 Softmax 挑出 Top-${calc.topK}（${selNames}，原概率 ${selRawProbsText}，之和 ${pickedSumText}），各自除以 ${pickedSumText} 重归一得 ${selWeightsText}（数学和 = 1，两位小数受舍入影响）。`
         : step === 3
-          ? `6 位专家常驻显存，本词仅唤醒 ${selNames}（共 ${calc.topK} 位）执行矩阵乘，跳过其余 ${6 - calc.topK} 位休眠专家！`
+          ? `6 位专家权重常驻显存，但本 token 仅唤醒 ${selNames}（${calc.topK} / 6）执行矩阵乘，跳过其余 ${6 - calc.topK} 位休眠专家！`
           : calc.topK === 1
-            ? `单选 ${selNames}（重归一权重 1.00）直接输出 ${calc.outVecDisplay} 交回主干（零共享专家分支）！`
-            : `${calc.topK} 份入选专家输出按权重 [${selWeightsText}] 逐维相加，合回 ${calc.outVecDisplay} 交回主干！`;
+            ? `单选 ${selNames}（重归一权重 1.00）直接输出 ${calc.outVecDisplay} 交回主干（Qwen3-30B-A3B 零共享专家）。`
+            : `${calc.topK} 份入选专家输出按重归一权重 ${selWeightsText} 逐维加权相加，合回 ${calc.outVecDisplay} 交回主干（零共享专家）。`;
 
   const liveKpi =
     step === 1
-      ? `z = [${calc.experts.map((e) => e.logitText).join(", ")}]`
+      ? `z = ${logitsListText}`
       : step === 2
-        ? `组合权重 [${calc.selectedOrdered.map((e) => e.normWeight.toFixed(2)).join(", ")}]（和=1）`
+        ? `÷ ${pickedSumText} → 权重 ${selWeightsText}`
         : step === 3
           ? `激活 ${calc.topK} / 6 专家（跳过 ${6 - calc.topK} 位）`
           : `输出 ${calc.outVecDisplay}`;
+
+  const dynamicDetail =
+    step === 1
+      ? `Router 是 [H, E] 轻量线性层（Qwen3-30B-A3B 为 [2048, 128]），FP32 点积得原始 logits z = ${logitsListText}；此时尚未做 Softmax，不区分激活与休眠专家。`
+      : step === 2
+        ? `标准 Softmax Top-k（norm_topk_prob = true，无路由偏置 b、无额外缩放因子）：选中 ${selNames}（等分按专家 ID 升序），原概率和 Σp = ${calc.pickedProbSum.toFixed(6)}，重归一权重精确值 ${calc.weightsExact6}（数学和严格等于 1，两位小数显示受舍入影响）。`
+        : step === 3
+          ? `仅 ${selNames} 执行 gate/up/down 投影，跳过 ${6 - calc.topK} 位。落到 Qwen3-30B-A3B：每层 128 个专家（BF16 1.125 GiB）仅激活 8 个（6.25% = 1/16），全模型 30.5B 总参单 token 激活约 3.3B；休眠专家仍占显存。`
+          : `逐维加权归约（精确 6 位小数）：Σ α_j · E_j(x) = ${calc.outVecExact6}（权重 ${calc.weightsExact6}）。Qwen3-30B-A3B 设 num_shared_experts = 0，与 DeepSeek/GLM 的 sigmoid + 偏置 + 常驻共享专家路径不同。`;
 
   return (
     <WikiEduSandboxShell
@@ -343,10 +300,10 @@ export function MoeRouterCalcInteractive({
       scrollRef={scrollRef}
       scrollable={scrollable}
       onScroll={onScroll}
-      kickerTag="母版 A · 分步机制演化"
+      kickerTag="交互沙盘 · 路由手算推演"
       kickerTitle="稀疏 MoE 路由手算（Qwen3-30B-A3B 标准 Softmax Top-k）"
       question="一层放了上百个专家权重，为什么每个词算起来却跟小模型一样快？"
-      toolbarLabel="MoE 路由打分与加权合回四步控制"
+      toolbarLabel="MoE 路由四步与 Top-k 参数控制"
       onToolbarKeyDown={handleKeyDown}
       extraRootAttrs={{
         "data-step": step,
@@ -355,7 +312,7 @@ export function MoeRouterCalcInteractive({
       }}
       toolbar={
         <>
-          <div className="wiki-edu-btn-row">
+          <fieldset className="wiki-edu-btn-row" aria-label="MoE 四步路由演化">
             <button
               type="button"
               className="wiki-edu-btn"
@@ -364,29 +321,8 @@ export function MoeRouterCalcInteractive({
               style={eduBtnStyle(playing, "accent")}
               onClick={togglePlay}
             >
-              {playing ? "⏸ 暂停演示" : "▶ 自动演示"}
+              {playing ? "暂停" : "▶ 自动演示"}
             </button>
-            <button
-              type="button"
-              className="wiki-edu-btn"
-              disabled={step <= 1}
-              style={eduBtnStyle(false)}
-              onClick={() => selectStep(Math.max(1, step - 1) as MoeCalcStep)}
-            >
-              ‹ 上一步
-            </button>
-            <button
-              type="button"
-              className="wiki-edu-btn"
-              disabled={step >= 4}
-              style={eduBtnStyle(false)}
-              onClick={() => selectStep(Math.min(4, step + 1) as MoeCalcStep)}
-            >
-              下一步 ›
-            </button>
-          </div>
-
-          <fieldset className="wiki-edu-btn-row" aria-label="MoE 四步路由演化">
             {MOE_CALC_STEPS.map((item) => {
               const active = mode === "sandbox" && step === item.step;
               return (
@@ -406,7 +342,7 @@ export function MoeRouterCalcInteractive({
             })}
           </fieldset>
 
-          <fieldset className="wiki-edu-btn-row" aria-label="Top-k 与专家 3 分数实验">
+          <fieldset className="wiki-edu-btn-row" aria-label="Top-k 与专家 3 分数调节">
             {MOE_TOPK_OPTIONS.map((k) => {
               const active = mode === "sandbox" && calc.topK === k;
               return (
@@ -424,7 +360,7 @@ export function MoeRouterCalcInteractive({
               );
             })}
             <label htmlFor={sliderId} className="wiki-edu-slider-chip">
-              <span className="mono">{`E3 分=${fmtMinusNum(calc.e3Logit)}`}</span>
+              <span className="mono">{`E3 分数 z₃ = ${fmtMinusNum(calc.e3Logit)}`}</span>
               <input
                 id={sliderId}
                 type="range"
@@ -445,160 +381,173 @@ export function MoeRouterCalcInteractive({
       takeawayTone={step >= 3 ? "accent" : "default"}
       takeaway={liveTakeaway}
       kpi={liveKpi}
-      detailsSummary="查看工程与源码细节（norm_topk_prob 重归一 / 128 选 8 参数账 / Sigmoid 变体对比）"
-      detailsContent={
-        <>
-          <strong>{spec.title}</strong>：{spec.detail} 当前实时精算（6 位小数，等分按专家 ID 升序）：选中专家{" "}
-          <code>[{calc.selectedOrdered.map((e) => `E${e.id}`).join(", ")}]</code>，重归一权重{" "}
-          <code>{calc.weightsExact6}</code>，加权输出向量 <code>{calc.outVecExact6}</code>。
-        </>
-      }
+      detailsSummary="查看精确 6 位验算、128 选 8 参数账与 Sigmoid 变体差异"
+      detailsContent={dynamicDetail}
     >
-      <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-        <svg
-          viewBox="0 0 820 242"
-          width="820"
-          height="242"
-          style={{ width: "100%", height: "auto", display: "block" }}
-          role="img"
-          aria-label={`MoE 6 专家概率条、Top-${calc.topK} 选路连线与加权汇聚`}
-        >
-          <defs>
-            <marker
-              id={mTeal}
-              viewBox="0 0 10 10"
-              refX="8"
-              refY="5"
-              markerWidth="6"
-              markerHeight="6"
-              orient="auto"
-            >
-              <path d="M0,1 L9,5 L0,9 z" fill="#087f73" />
-            </marker>
-          </defs>
+      <svg
+        viewBox="0 0 840 246"
+        width="840"
+        height="246"
+        style={{ width: "100%", height: "auto", display: "block" }}
+        role="img"
+        aria-label={`MoE 6 专家打分、Top-${calc.topK} 重归一与加权合回（步骤 ${step}）`}
+      >
+        <defs>
+          <marker
+            id={mTeal}
+            viewBox="0 0 10 10"
+            refX="8"
+            refY="5"
+            markerWidth="6"
+            markerHeight="6"
+            orient="auto"
+          >
+            <path d="M0,1 L9,5 L0,9 z" fill="#087f73" />
+          </marker>
+        </defs>
 
-          {calc.experts.map((ex, idx) => {
-            const rowY = 16 + idx * 36;
-            const cy = rowY + 14;
-            const barW = Number(Math.max(5, ex.prob * 130).toFixed(1));
-            const isPicked = step >= 2 && ex.selected;
-            const rowFill = isPicked ? "#ddf4ef" : step === 1 ? "#fbfaf6" : "#ece9df";
-            const rowStroke = isPicked ? "#087f73" : "#d8d8cf";
-            const barFill = isPicked ? "#087f73" : step === 1 ? "#4c65b6" : "#d8d8cf";
-            return (
-              <g key={ex.id}>
-                <rect
-                  x="14"
-                  y={rowY}
-                  width="302"
-                  height="28"
-                  rx="6"
-                  fill={rowFill}
-                  stroke={rowStroke}
-                  strokeWidth={isPicked ? "1.6" : "1.2"}
-                  opacity={step >= 2 && !ex.selected ? 0.65 : 1}
-                />
-                <text x="24" y={rowY + 19} fontSize="12" fontWeight="700" fill="#17211f">
-                  {`E${ex.id} z=${ex.logitText}`}
-                </text>
-                <rect x="98" y={rowY + 7} width="132" height="14" rx="4" fill="#ffffff" stroke="#d8d8cf" />
-                <rect x="98" y={rowY + 7} width={barW} height="14" rx="4" fill={barFill} />
-                <text x="306" y={rowY + 19} textAnchor="end" fontSize="12" fontWeight="700" fill="#17211f">
-                  {`p=${ex.prob.toFixed(2)}`}
-                </text>
-                {isPicked && ex.rankOrder !== null && (
-                  <path
-                    className={`wiki-edu-wire${step >= 4 ? " is-flow" : ""}`}
-                    d={`M 318 ${cy} C 374 ${cy}, 380 ${35 + ex.rankOrder * 46}, 434 ${35 + ex.rankOrder * 46}`}
-                    stroke="#087f73"
-                    strokeWidth={Number((1.6 + ex.normWeight * 3.4).toFixed(1))}
-                    markerEnd={`url(#${mTeal})`}
-                  />
-                )}
-              </g>
-            );
-          })}
-
-          {calc.selectedOrdered.map((sel, idx) => {
-            const slotY = 16 + idx * 46;
-            const slotCy = slotY + 19;
-            const wText = sel.normWeight.toFixed(2);
-            const label =
-              step === 1
-                ? `待选 Top-${idx + 1} 专家`
-                : step === 2
-                  ? `入选：专家 ${sel.id}（权 ${wText}）`
-                  : `${wText} × E${SUBSCRIPTS[sel.id]} ${sel.compactVec}`;
-            return (
-              <g key={sel.id}>
-                <rect
-                  x="438"
-                  y={slotY}
-                  width="242"
-                  height="38"
-                  rx="7"
-                  fill="#ddf4ef"
-                  stroke="#087f73"
-                  strokeWidth="1.5"
-                />
-                <text
-                  x="559"
-                  y={slotY + 24}
-                  textAnchor="middle"
-                  fontSize="12"
-                  fontWeight="700"
-                  fill="#17211f"
-                >
-                  {label}
-                </text>
+        {calc.experts.map((ex, idx) => {
+          const rowY = 14 + idx * 38;
+          const cy = rowY + 15;
+          const isPicked = step >= 2 && ex.selected;
+          const rowFill = isPicked ? "#ddf4ef" : step === 1 ? "#fbfaf6" : "#ece9df";
+          const rowStroke = isPicked ? "#087f73" : "#d8d8cf";
+          const barFill = isPicked ? "#087f73" : step === 1 ? "#4c65b6" : "#d8d8cf";
+          const barW =
+            step === 1
+              ? Number(Math.max(8, ((ex.logit + 2) / 6) * 116).toFixed(1))
+              : Number(Math.max(5, ex.prob * 116).toFixed(1));
+          const targetCy = ex.rankOrder !== null ? 52 + ex.rankOrder * 40 + 17 : cy;
+          return (
+            <g key={ex.id}>
+              <rect
+                x="12"
+                y={rowY}
+                width="284"
+                height="30"
+                rx="6"
+                fill={rowFill}
+                stroke={rowStroke}
+                strokeWidth={isPicked ? "1.6" : "1.2"}
+                opacity={step >= 2 && !ex.selected ? 0.62 : 1}
+              />
+              <text x="22" y={rowY + 20} fontSize="12" fontWeight="700" fill="#17211f">
+                {`E${ex.id} z=${ex.logitText}`}
+              </text>
+              <rect x="92" y={rowY + 8} width="118" height="14" rx="4" fill="#ffffff" stroke="#d8d8cf" />
+              <rect x="92" y={rowY + 8} width={barW} height="14" rx="4" fill={barFill} />
+              <text
+                x="286"
+                y={rowY + 20}
+                textAnchor="end"
+                fontSize="12"
+                fontWeight="700"
+                fill={step === 1 ? "#66716d" : "#17211f"}
+              >
+                {step === 1 ? "待算 p" : `p=${ex.prob.toFixed(2)}`}
+              </text>
+              {isPicked && ex.rankOrder !== null && (
                 <path
                   className={`wiki-edu-wire${step >= 4 ? " is-flow" : ""}`}
-                  d={`M 682 ${slotCy} C 734 ${slotCy}, 744 150, 744 162`}
-                  stroke={step >= 3 ? "#087f73" : "#d8d8cf"}
-                  strokeWidth={step >= 3 ? Number((1.5 + sel.normWeight * 2.8).toFixed(1)) : 1.5}
+                  d={`M 298 ${cy} C 360 ${cy}, 372 ${targetCy}, 430 ${targetCy}`}
+                  stroke="#087f73"
+                  strokeWidth={Number((1.6 + ex.normWeight * 3.2).toFixed(1))}
                   markerEnd={`url(#${mTeal})`}
                 />
-              </g>
-            );
-          })}
+              )}
+            </g>
+          );
+        })}
 
-          <rect
-            x="438"
-            y="166"
-            width="368"
-            height="60"
-            rx="8"
-            fill={step >= 4 ? "#fff4cf" : "#fbfaf6"}
-            stroke={step >= 4 ? "#c78300" : "#d8d8cf"}
-            strokeWidth="1.6"
-          />
-          <text x="622" y="191" textAnchor="middle" fontSize="12.5" fontWeight="700" fill="#17211f">
-            {step >= 4 ? calc.outVecDisplay : "等待加权相加 [1, 4]"}
-          </text>
-          <text x="622" y="213" textAnchor="middle" fontSize="12" fill="#66716d">
-            {`Top-${calc.topK} 重归一和 = 1.00 · 跳过 ${6 - calc.topK} 位休眠专家`}
-          </text>
-        </svg>
+        <rect
+          x="434"
+          y="14"
+          width="394"
+          height="30"
+          rx="6"
+          fill={step >= 2 ? "#fff4cf" : "#fbfaf6"}
+          stroke={step >= 2 ? "#c78300" : "#d8d8cf"}
+          strokeWidth="1.4"
+          strokeDasharray={step === 1 ? "4 3" : undefined}
+        />
+        <text
+          x="631"
+          y="34"
+          textAnchor="middle"
+          fontSize="12"
+          fontWeight="700"
+          fill={step >= 2 ? "#17211f" : "#66716d"}
+        >
+          {step === 1
+            ? "② 待全池 Softmax 挑出 Top-k 并做 ÷ Σp 重归一"
+            : `重归一 (norm_topk_prob)：Σp_top${calc.topK} = ${pickedSumText} → 各 ÷ ${pickedSumText}`}
+        </text>
 
-        <div className="wiki-edu-dual-grid">
-          <div className="wiki-edu-note-card">
-            <strong>实时选路结果</strong>：当前选中{" "}
-            <strong>{calc.selectedOrdered.map((e) => `专家 ${e.id}`).join("、")}</strong>，重归一权重{" "}
-            <code>[{calc.selectedOrdered.map((e) => e.normWeight.toFixed(2)).join(", ")}]</code>（等分按专家
-            ID 优先）。
-          </div>
-          <div className="wiki-edu-note-card">
-            <strong>稀疏激活收益</strong>：<strong>{6 - calc.topK}</strong> 位落选专家零矩阵乘；
-            {step >= 4 ? (
-              <>
-                加权合回主干得 <code>{calc.outVecDisplay}</code>。
-              </>
-            ) : (
-              "切换到第 ④ 步查看逐维加权合回结果。"
-            )}
-          </div>
-        </div>
-      </div>
+        {calc.selectedOrdered.map((sel, idx) => {
+          const slotY = 52 + idx * 40;
+          const slotCy = slotY + 17;
+          const wText = sel.normWeight.toFixed(2);
+          const label =
+            step === 1
+              ? `待定 Top-${idx + 1} 槽位`
+              : step === 2
+                ? `专家 ${sel.id}：p=${sel.prob.toFixed(2)} ÷ ${pickedSumText} → α=${wText}`
+                : `${wText} × E${SUBSCRIPTS[sel.id]}(x) ${sel.compactVec}`;
+          return (
+            <g key={`slot-${sel.id}`}>
+              <rect
+                x="434"
+                y={slotY}
+                width="268"
+                height="34"
+                rx="7"
+                fill={step === 1 ? "#fbfaf6" : "#ddf4ef"}
+                stroke={step === 1 ? "#d8d8cf" : "#087f73"}
+                strokeWidth={step === 1 ? "1.2" : "1.5"}
+                strokeDasharray={step === 1 ? "4 3" : undefined}
+              />
+              <text
+                x="568"
+                y={slotY + 21}
+                textAnchor="middle"
+                fontSize="12"
+                fontWeight="700"
+                fill={step === 1 ? "#66716d" : "#17211f"}
+              >
+                {label}
+              </text>
+              {step >= 2 && (
+                <path
+                  className={`wiki-edu-wire${step >= 4 ? " is-flow" : ""}`}
+                  d={`M 704 ${slotCy} C 756 ${slotCy}, 764 166, 764 176`}
+                  stroke={step >= 3 ? "#087f73" : "#d8d8cf"}
+                  strokeWidth={step >= 3 ? Number((1.5 + sel.normWeight * 2.6).toFixed(1)) : 1.4}
+                  markerEnd={`url(#${mTeal})`}
+                />
+              )}
+            </g>
+          );
+        })}
+
+        <rect
+          x="434"
+          y="180"
+          width="394"
+          height="54"
+          rx="8"
+          fill={step >= 4 ? "#fff4cf" : "#fbfaf6"}
+          stroke={step >= 4 ? "#c78300" : "#d8d8cf"}
+          strokeWidth="1.6"
+        />
+        <text x="631" y="203" textAnchor="middle" fontSize="12.5" fontWeight="700" fill="#17211f">
+          {step >= 4 ? `加权输出 y = ${calc.outVecDisplay}` : "第 ④ 步：按重归一权重逐维加权相加 [1, 4]"}
+        </text>
+        <text x="631" y="224" textAnchor="middle" fontSize="12" fill="#66716d">
+          {step === 1
+            ? "当前仅完成 Router 点积打分（零共享专家）"
+            : `Top-${calc.topK} 数学权重和 = 1（两位小数受舍入）· 跳过 ${6 - calc.topK} 位专家`}
+        </text>
+      </svg>
     </WikiEduSandboxShell>
   );
 }

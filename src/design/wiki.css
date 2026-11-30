@@ -347,6 +347,8 @@ summary.wiki-toc-part-head::-webkit-details-marker {
    以前只给文字元素限 72ch，图和表用满整幅阅读栏（980px），图比正文宽出一大截。 */
 .wiki-body {
   /* 长文使用共享 prose 字阶；不随手机布局缩小。 */
+  min-width: 0;
+  max-width: 100%;
   font-size: var(--text-prose);
   line-height: var(--text-prose--line-height);
   color: var(--color-ink);
@@ -540,9 +542,12 @@ summary.wiki-toc-part-head::-webkit-details-marker {
 /* 事实表常有三列（项 / 值 / 来源），其中「来源」是长路径加行号，撑得比正文列宽。
    不给容器就会溢出到侧栏底下把来源整列裁掉——而来源正是事实表的重点。 */
 .wiki-table-scroll {
+  display: block;
+  width: 100%;
+  max-width: 100%;
   margin: 0 0 14px;
   overflow-x: auto;
-  max-width: 100%;
+  -webkit-overflow-scrolling: touch;
 }
 
 /* 表格（2026-09-27 定稿，借鉴 Rust Book 的数据类型表、Stripe 测试卡号表）：没有竖线和外框，
@@ -685,6 +690,8 @@ summary.wiki-toc-part-head::-webkit-details-marker {
 .wiki-term-wrap {
   position: relative;
   display: inline-block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .wiki-term {
@@ -858,7 +865,7 @@ summary.wiki-toc-part-head::-webkit-details-marker {
     position: fixed;
     inset: 0 0 0 auto;
     z-index: 30;
-    width: min(640px, 100vw);
+    width: min(440px, 100vw);
     box-shadow: var(--shadow-floating);
   }
 }
@@ -885,14 +892,31 @@ summary.wiki-toc-part-head::-webkit-details-marker {
 }
 
 .wiki-panel-tabs {
-  display: inline-flex;
+  display: flex;
+  flex: 1;
+  min-width: 0;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+}
+
+.wiki-panel-tab-group {
+  display: inline-flex;
+  align-items: center;
   gap: 2px;
+}
+
+.wiki-panel-tab-group[data-group="reader"] {
   padding: 3px;
   border: 1px solid var(--color-line);
   border-radius: var(--radius-field);
   background: var(--color-surface-sunken);
+}
+
+.wiki-panel-tab-group[data-group="authoring"] {
+  gap: 2px;
+  padding: 0;
 }
 
 .wiki-panel-tabs button {
@@ -914,25 +938,15 @@ summary.wiki-toc-part-head::-webkit-details-marker {
 
 .wiki-panel-tabs button[data-tier="authoring"] {
   padding: 4px 7px;
+  border-radius: 6px;
   font-size: var(--text-micro);
   font-weight: 500;
   color: var(--color-ink-faint);
 }
 
-.wiki-panel-tabs button[data-tier="authoring"]:first-of-type {
-  position: relative;
-  margin-left: 4px;
-}
-
-.wiki-panel-tabs button[data-tier="authoring"]:first-of-type::before {
-  content: "";
-  position: absolute;
-  left: -3px;
-  top: 6px;
-  bottom: 6px;
-  width: 1px;
-  background: var(--color-line-strong);
-  pointer-events: none;
+.wiki-panel-tabs button[data-tier="authoring"]:hover {
+  background: var(--color-surface-sunken);
+  color: var(--color-ink-muted);
 }
 
 .wiki-panel-tabs button:hover {
@@ -944,6 +958,12 @@ summary.wiki-toc-part-head::-webkit-details-marker {
   color: var(--color-ink);
   font-weight: 600;
   box-shadow: 0 1px 2px color-mix(in srgb, var(--color-ink) 10%, transparent);
+}
+
+.wiki-panel-tabs button[data-tier="authoring"][aria-selected="true"] {
+  background: var(--color-surface-sunken);
+  color: var(--color-ink);
+  box-shadow: none;
 }
 
 .wiki-panel-badge {
@@ -1320,11 +1340,12 @@ summary.wiki-toc-part-head::-webkit-details-marker {
 }
 
 .wiki-chat-quality-ok {
-  margin-top: 10px;
-  padding-top: 8px;
-  border-top: 1px dashed var(--color-line);
+  margin-top: 8px;
+  padding: 5px 9px;
+  border-radius: 7px;
+  background: var(--color-surface);
   font-size: var(--text-micro);
-  line-height: 1.6;
+  line-height: 1.55;
   color: var(--color-ink-faint);
 }
 
@@ -1332,10 +1353,10 @@ summary.wiki-toc-part-head::-webkit-details-marker {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  margin-top: 12px;
-  padding-top: 10px;
-  border-top: 1px solid var(--color-line);
+  gap: 6px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid color-mix(in srgb, var(--color-line) 75%, transparent);
 }
 
 .wiki-chat-msg-actions > button:not(.wiki-chat-copy-reply) {
@@ -2878,6 +2899,11 @@ summary.wiki-toc-part-head::-webkit-details-marker {
   margin-top: 36px;
   padding-top: 20px;
   border-top: 1px solid var(--color-line);
+}
+
+.wiki-source-check + .wiki-source-check {
+  margin-top: 16px;
+  padding-top: 16px;
 }
 
 .wiki-source-summary {
@@ -6484,6 +6510,8 @@ summary.wiki-toc-part-head::-webkit-details-marker {
   justify-content: space-between;
   gap: 8px 12px;
   flex-wrap: wrap;
+  max-width: 100%;
+  min-width: 0;
 }
 
 .wiki-edu-btn-row {
@@ -6494,6 +6522,8 @@ summary.wiki-toc-part-head::-webkit-details-marker {
   margin: 0;
   padding: 0;
   border: 0;
+  min-inline-size: 0;
+  max-width: 100%;
 }
 
 .wiki-edu-btn {

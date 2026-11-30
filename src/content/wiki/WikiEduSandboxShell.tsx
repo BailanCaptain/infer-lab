@@ -4,6 +4,36 @@ import { useMemo } from "react";
 export type EduSandboxMode = "sandbox" | "svg";
 export type EduBadgeTone = "default" | "accent" | "warn" | "danger";
 
+export interface InteractiveDiagramProps {
+  readonly id: string;
+  readonly safeSvg: string;
+  readonly caption: string;
+  readonly scrollRef: Ref<HTMLDivElement>;
+  readonly scrollable: boolean;
+  readonly onScroll: () => void;
+}
+
+const RANGE_NATIVE_KEYS = new Set([
+  "ArrowLeft",
+  "ArrowRight",
+  "ArrowUp",
+  "ArrowDown",
+  "Home",
+  "End",
+  "PageUp",
+  "PageDown",
+]);
+
+export function shouldPassKeyToRangeInput(target: unknown, key: string): boolean {
+  const isInput =
+    (typeof HTMLInputElement !== "undefined" && target instanceof HTMLInputElement) ||
+    (typeof target === "object" &&
+      target !== null &&
+      "tagName" in target &&
+      (target as { tagName?: string }).tagName === "INPUT");
+  return isInput && RANGE_NATIVE_KEYS.has(key);
+}
+
 export interface WikiEduSandboxShellProps {
   readonly id: string;
   readonly caption: string;
@@ -77,6 +107,12 @@ export function isTextEntryTarget(target: unknown): boolean {
   return false;
 }
 
+/** 剥离组件内部研发编号前缀（如「母版 A · 」「母版 B · 」），对外只保留面向读者的机制分类标签。 */
+export function formatSandboxKickerTag(tag: string): string {
+  const cleaned = tag.replace(/^母版\s*[A-Za-z/]+\s*[·•]\s*/, "").trim();
+  return cleaned || tag;
+}
+
 export function WikiEduSandboxShell({
   id,
   caption,
@@ -129,7 +165,7 @@ export function WikiEduSandboxShell({
       <div className="wiki-edu-head">
         <div className="wiki-edu-head-left">
           <div className="wiki-edu-kicker">
-            <span className="wiki-edu-pill-tag">{kickerTag}</span>
+            <span className="wiki-edu-pill-tag">{formatSandboxKickerTag(kickerTag)}</span>
             <span>{kickerTitle}</span>
           </div>
           <p className="wiki-edu-question">{question}</p>

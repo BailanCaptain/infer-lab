@@ -1,9 +1,8 @@
 import { type KeyboardEvent, useId, useMemo, useState } from "react";
-import type { InteractiveDiagramProps } from "./QuantizationIntuitionInteractive";
-import { eduBtnStyle, WikiEduSandboxShell } from "./WikiEduSandboxShell";
+import { eduBtnStyle, type InteractiveDiagramProps, WikiEduSandboxShell } from "./WikiEduSandboxShell";
 
 export const MEM_PROF_QWEN3_WATERFALL_APPROVED_SHA256 =
-  "6b154bffcdccc053c5fe39aa5eb0168863fc68fcb4f582fad8f0aa4b137117c4";
+  "48da4b442cca31c419855d27452e26d584f361b26c9dae08c6b9aa7e1fd3fb3f";
 export const MEM_PROF_FIG_QWEN3_WATERFALL_APPROVED_SHA256 = MEM_PROF_QWEN3_WATERFALL_APPROVED_SHA256;
 
 export const MEM_PROF_TP_OPTIONS = [1, 2, 4, 8] as const;
@@ -46,7 +45,7 @@ const QWEN3_8B_TP_SPECS: Record<MemProfTpSize, TpProfileSpec> = {
     nonTorchGiB: 0.9,
     blockMiB: 4.5,
     graphGiB: 3.1,
-    hcclCanvasLabel: "四卡共享通信域去重含在 0.90G",
+    hcclCanvasLabel: "四卡通信组增量已含在 0.90G 内",
   },
   8: {
     weightsGiB: 1.91,
@@ -342,7 +341,7 @@ export function MemProfWaterfallInteractive({
           </>
         ) : state.isBelowRecommendMargin ? (
           <>
-            <strong>低于 150MB 建议裕度</strong>：留白 <strong>{`${state.headroomGiB.toFixed(2)}G`}</strong>{" "}
+            <strong>低于 150 MiB 建议裕度</strong>：留白 <strong>{`${state.headroomGiB.toFixed(2)}G`}</strong>{" "}
             虽高于参考图显存 <strong>{`${state.graphGiB.toFixed(2)}G`}</strong>，但不足录图后建议安全裕度（
             <strong>{`${state.recommendedHeadroomGiB.toFixed(2)}G`}</strong>），建议适度下调！
           </>
@@ -354,7 +353,7 @@ export function MemProfWaterfallInteractive({
         )
       }
       kpi={`可用 ${state.usableBlocks.toLocaleString()} 块 (${state.kvPoolGiB.toFixed(2)}G) · 留白 ${state.headroomGiB.toFixed(2)}G`}
-      detailsSummary="查看工程与源码细节（_HCCL_PG_REGISTRY 去重前提 / 150 MiB 建议单口径 / 910B3 60.96 GiB 实测对账）"
+      detailsSummary="查看工程与源码细节（_HCCL_PG_REGISTRY 口径 / 150 MiB 建议单 / 910B3 60.96 GiB 实测对账）"
       detailsContent={
         <>
           <strong>七级扣减算式</strong>：
@@ -362,10 +361,12 @@ export function MemProfWaterfallInteractive({
           <code>min(floor(M_KV / B_block))</code> 对齐并弹出 1 个永久空块。在 <code>64 GiB</code> A2
           纸面标尺默认 <code>u=0.92</code> 下：<code>Qwen3-8B (BF16, TP=1)</code> 剩{" "}
           <code>40.88 GiB → 2,325 块</code>（扣空块 <code>2,324</code> 块 = <code>297,472 tokens</code>）；
-          <code>Qwen3-30B-A3B (W8A8, TP4+EP4)</code> 在跨 <code>group_name</code> 复用前提下经{" "}
-          <code>_HCCL_PG_REGISTRY</code> 去重，剩 <code>48.28 GiB → 16,479 块</code>。图中{" "}
-          <code>2.59 ~ 3.21 GiB</code> 图显存引自 <code>Ascend 910B3</code>（OS 可见总显存{" "}
-          <code>60.96 GiB</code>，固定 <code>u=0.85</code> 扩 <code>TP=1→8</code> 逆向递增）实测参考；
+          <code>Qwen3-30B-A3B (W8A8, TP4+EP4)</code> 走 AllGather 试跑、非 Torch 增量按实测计入（注意{" "}
+          <code>v0.30.0</code> <code>hccl_config</code> 写入 <code>group_name</code> 时配置上限为{" "}
+          <code>1,250 MiB</code>，跨组名复用理论下界为 <code>450 MiB</code>），剩{" "}
+          <code>48.28 GiB → 16,479 块</code>。图中 <code>2.59 ~ 3.21 GiB</code> 图显存引自{" "}
+          <code>Ascend 910B3</code>（OS 可见总显存 <code>60.96 GiB</code>，固定 <code>u=0.85</code> 扩{" "}
+          <code>TP=1→8</code> 逆向递增）实测参考；
           <code>150 MiB</code>（<code>worker.py:908-928</code> <code>redundancy_buffer</code>）是录图后打印{" "}
           <code>--kv-cache-memory</code> 建议值的安全裕度，低于该裕度属风险预警而非必然分配失败（小模型{" "}
           <code>Qwen3-0.6B</code> 在 <code>910B3 u=0.90</code> 下因仅剩 <code>1.71G</code> 申请{" "}
@@ -702,7 +703,7 @@ export function MemProfWaterfallInteractive({
 
           <div className={`wiki-edu-panel${state.isCaptureOomRisk ? " is-oom" : ""}`}>
             <div className="wiki-edu-panel-head">
-              <span className="wiki-edu-panel-title">② 1−u 录图与 150MB 建议裕度</span>
+              <span className="wiki-edu-panel-title">② 1−u 录图与 150 MiB 建议裕度</span>
               <span
                 className={`wiki-edu-badge ${
                   state.isCaptureOomRisk ? "is-bad" : state.isBelowRecommendMargin ? "is-warn" : "is-good"
@@ -717,7 +718,7 @@ export function MemProfWaterfallInteractive({
             </div>
             <div className="wiki-edu-metrics">
               <div className="wiki-edu-metric-row">
-                <span className="wiki-edu-metric-label">参考图显存 + 150MB 建议裕度</span>
+                <span className="wiki-edu-metric-label">参考图显存 + 150 MiB 建议裕度</span>
                 <span className="wiki-edu-metric-val">{`${state.graphGiB.toFixed(2)}G + 0.15G = ${state.recommendedHeadroomGiB.toFixed(2)}G`}</span>
               </div>
               {state.isHeadroomTight && (

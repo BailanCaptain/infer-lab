@@ -972,6 +972,18 @@ export function ConfigDoctorView({
   const [secondaryOptionsOpen, setSecondaryOptionsOpen] = useState<boolean>(() =>
     Boolean(initial.fromVersion || initial.crossNodeRoce || initial.modelHint !== "auto"),
   );
+  const secondarySummaryRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (effectiveMode !== "full") return;
+    const summaryEl = secondarySummaryRef.current;
+    if (!summaryEl) return;
+    const handleSummaryClick = (event: Event) => {
+      event.preventDefault();
+      setSecondaryOptionsOpen((prev) => !prev);
+    };
+    summaryEl.addEventListener("click", handleSummaryClick);
+    return () => summaryEl.removeEventListener("click", handleSummaryClick);
+  }, [effectiveMode]);
   const [commandText, setCommandText] = useState<string>(initial.commandText);
   const [prefillCommandText, setPrefillCommandText] = useState<string>(initial.prefillCommandText);
   const [decodeCommandText, setDecodeCommandText] = useState<string>(initial.decodeCommandText);
@@ -2001,9 +2013,16 @@ export function ConfigDoctorView({
           className="wt-advanced-details"
           data-testid="doctor-secondary-options"
           open={secondaryOptionsOpen}
-          onToggle={(e) => setSecondaryOptionsOpen(e.currentTarget.open)}
+          onToggle={(e) => {
+            const next = e.currentTarget.open;
+            setSecondaryOptionsOpen((prev) => (prev === next ? prev : next));
+          }}
         >
-          <summary className="wt-advanced-summary" data-testid="doctor-secondary-summary">
+          <summary
+            ref={secondarySummaryRef}
+            className="wt-advanced-summary"
+            data-testid="doctor-secondary-summary"
+          >
             <span style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "6px 10px" }}>
               <span className="wt-advanced-summary-title">
                 进阶场景选项（从旧版升级 / 跨机 RoCE / 模型结构覆盖）

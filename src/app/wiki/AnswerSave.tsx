@@ -225,7 +225,7 @@ export function AnswerSaveView({ state, actions }: { state: AnswerSaveState; act
           ? "上次保存草稿已在审阅中退回，退回记录仍可查看；如需恢复可重新生成待审稿。"
           : state.canNewAttempt
             ? "当前保存尝试已无法在原任务继续重试（原记录已保留），可重新生成待审稿。"
-            : "使用「状态」中选择的模型编译回答和引用快照，审阅后才入库。"}
+            : "将本条回答与引用快照整理为待审草稿，确认通过后才会写入知识库。"}
       </p>
       {state.provider === "claude" && !state.canNewAttempt && (
         <label>
@@ -243,18 +243,14 @@ export function AnswerSaveView({ state, actions }: { state: AnswerSaveState; act
       )}
       <small>
         {state.canNewAttempt
-          ? state.provider === "codex"
-            ? "重新生成待审稿会消耗 Codex 的 ChatGPT 账户额度（最多尝试两次）；仅查看或刷新不会自动重跑。"
-            : state.provider && state.provider !== "claude"
-              ? `重新生成待审稿会调用当前 ${state.provider} 接口（最多尝试两次）；仅查看或刷新不会自动重跑。`
-              : state.lockedBudget !== undefined
-                ? `重新生成待审稿会沿用原总预算（${state.lockedBudget} 美元，最多尝试两次）并可能产生费用；仅查看或刷新不会自动重跑。`
-                : "重新生成待审稿会沿用原预算（最多尝试两次）并可能产生费用；仅查看或刷新不会自动重跑。"
-          : state.provider === "codex"
-            ? "使用 Codex 的 ChatGPT 账户额度，最多尝试两次；重试也会消耗额度。"
-            : state.provider && state.provider !== "claude"
-              ? `使用当前配置的 ${state.provider} 模型接口，最多尝试两次；重试也会调用模型。`
-              : "最多尝试两次，每次上限为总预算的一半；重试沿用预算，可能产生费用。"}
+          ? state.provider === "claude"
+            ? state.lockedBudget !== undefined
+              ? `重新生成待审稿会沿用原总预算（${state.lockedBudget} 美元，最多尝试两次）并可能产生费用；仅查看或刷新不会自动重跑。`
+              : "重新生成待审稿会沿用原预算（最多尝试两次）并可能产生费用；仅查看或刷新不会自动重跑。"
+            : "重新生成待审稿会调用当前已配置的模型（最多尝试两次）；仅查看或刷新不会自动重跑。"
+          : state.provider === "claude"
+            ? "最多尝试两次，每次上限为总预算的一半；重试沿用预算，可能产生费用。"
+            : "最多尝试两次；生成后需在审阅页确认才会写入知识库。"}
       </small>
       {state.error && <p role="alert">{state.error}</p>}
       <div className="wiki-save-actions">

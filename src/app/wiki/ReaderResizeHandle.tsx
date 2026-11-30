@@ -11,6 +11,9 @@ export interface ResizeSessionOptions {
   readonly storageKey: string;
   readonly getStorage?: () => StorageLike | null;
   readonly applyCandidateWidth: (requestedWidth: number) => number | null;
+  /** 拖拽过程仅写入目标 CSS 宽度，不做同步强制回流测量；松手时再由 commitWidth 统一量取真实落点。 */
+  readonly previewCandidateWidth?: (requestedWidth: number) => void;
+  readonly commitWidth?: (requestedWidth: number) => number | null;
   readonly resetStyleWidth: () => void;
   readonly setResizingClass?: (active: boolean) => void;
 }
@@ -32,6 +35,8 @@ export function createResizeSession({
   storageKey,
   getStorage = defaultStorage,
   applyCandidateWidth,
+  previewCandidateWidth,
+  commitWidth,
   resetStyleWidth,
   setResizingClass,
 }: ResizeSessionOptions) {
@@ -41,6 +46,8 @@ export function createResizeSession({
     startWidth: number;
     startRounded: number;
     latestRounded: number;
+    latestRequested: number;
+    moved: boolean;
   } | null = null;
   let keyPendingWidth: number | null = null;
 
@@ -69,21 +76,37 @@ export function createResizeSession({
         startWidth: currentWidth,
         startRounded: rounded,
         latestRounded: rounded,
+        latestRequested: currentWidth,
+        moved: false,
       };
       setResizingClass?.(true);
       return true;
     },
     pointerMove(clientX: number): number | null {
       if (!drag) return null;
-      const actual = applyCandidateWidth(drag.startWidth + (clientX - drag.startX) * direction);
+      const requested = drag.startWidth + (clientX - drag.startX) * direction;
+      drag.latestRequested = requested;
+      drag.moved = true;
+      if (previewCandidateWidth) {
+        previewCandidateWidth(requested);
+        return null;
+      }
+      const actual = applyCandidateWidth(requested);
       if (actual !== null) drag.latestRounded = actual;
       return actual;
     },
     pointerFinish(): void {
-      setResizingClass?.(false);
-      if (!drag) return;
+      if (!drag) {
+        setResizingClass?.(false);
+        return;
+      }
       const finished = drag;
       drag = null;
+      if (finished.moved && commitWidth) {
+        const committed = commitWidth(finished.latestRequested);
+        if (committed !== null) finished.latestRounded = committed;
+      }
+      setResizingClass?.(false);
       if (finished.latestRounded === finished.startRounded) return;
       persistWidth(finished.latestRounded);
     },
@@ -126,13 +149,64 @@ export function ReaderResizeHandle({ side }: { side: "directory" | "assistant" }
   const storageKey = `infra-reader-${side}-width`;
   const columnSelector = side === "directory" ? ".reader-directory" : ".wiki-panel";
 
-  const scopeSelector = side === "assistant" ? ".knowledge-reader" : ".wiki-shell";
+  // 两侧 CSS 变量 --reader-directory-size 与 --reader-assistant-size 都在 .knowledge-reader 上求值，
+  // 必须统一写到 .knowledge-reader，否则写到子级 .wiki-shell 无法驱动 --reader-directory-size。
+  const scopeSelector = ".knowledge-reader";
   const resolveContainer = () =>
     handle.current?.closest<HTMLElement>(scopeSelector) ??
     handle.current?.closest<HTMLElement>(".wiki-shell");
 
+  const rafRef = useRef<number | null>(null);
+  const pendingPreviewRef = useRef<number | null>(null);
+  const dragStartInlineRef = useRef<string>("");
+  const dragStartWidthRef = useRef<number>(0);
+  const dragBoundsRef = useRef<{ min: number; max: number }>({
+    min: side === "directory" ? 180 : 320,
+    max: side === "directory" ? 420 : 1100,
+  });
+
+  const cancelPendingPreview = () => {
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    pendingPreviewRef.current = null;
+  };
+
+  const computeDragBounds = (shell: HTMLElement): { min: number; max: number } => {
+    const vw = typeof window !== "undefined" ? window.innerWidth : shell.clientWidth || 1440;
+    if (side === "directory") {
+      return { min: 180, max: Math.max(180, Math.min(420, Math.floor(vw * 0.3))) };
+    }
+    if (vw <= 1179) {
+      return { min: 320, max: Math.max(320, vw) };
+    }
+    const dirEl = shell.querySelector<HTMLElement>(".reader-directory");
+    const dirW = dirEl ? dirEl.getBoundingClientRect().width : 240;
+    const shellW = shell.clientWidth || vw;
+    // 与 knowledge-reader.css 的 --reader-assistant-size 上限一致（保留至少 480px 正文 + 双侧 62px 留白）
+    const maxDocked = Math.max(320, Math.min(1100, Math.floor(shellW - dirW - 480 - 124)));
+    return { min: 320, max: maxDocked };
+  };
+
   const sessionRef = useRef<ReturnType<typeof createResizeSession> | null>(null);
   if (!sessionRef.current) {
+    const measureAndClamp = (value: number, prevInline: string, prevWidth: number) => {
+      const shell = resolveContainer();
+      const column = handle.current?.closest<HTMLElement>(columnSelector);
+      if (!shell || !column) return null;
+      // CSS owns the limits for docked columns versus overlay drawers.
+      shell.style.setProperty(variable, `${Math.round(value)}px`);
+      const actual = Math.round(column.getBoundingClientRect().width);
+      if (actual === prevWidth && !prevInline) {
+        shell.style.removeProperty(variable);
+      } else {
+        shell.style.setProperty(variable, `${actual}px`);
+      }
+      setWidth(actual);
+      return actual;
+    };
+
     sessionRef.current = createResizeSession({
       side,
       storageKey,
@@ -140,26 +214,51 @@ export function ReaderResizeHandle({ side }: { side: "directory" | "assistant" }
         const shell = resolveContainer();
         const column = handle.current?.closest<HTMLElement>(columnSelector);
         if (!shell || !column) return null;
-        const previousInline = shell.style.getPropertyValue(variable);
-        const before = Math.round(column.getBoundingClientRect().width);
-        // CSS owns the limits for docked columns versus overlay drawers.
-        shell.style.setProperty(variable, `${value}px`);
-        const actual = Math.round(column.getBoundingClientRect().width);
-        if (actual === before && !previousInline) {
-          shell.style.removeProperty(variable);
-        } else {
-          shell.style.setProperty(variable, `${actual}px`);
-        }
-        setWidth(actual);
-        return actual;
+        return measureAndClamp(
+          value,
+          shell.style.getPropertyValue(variable),
+          Math.round(column.getBoundingClientRect().width),
+        );
+      },
+      previewCandidateWidth(value) {
+        // 拖拽过程只更新被拖栏自身的 inline width（零整篇长文重排、零强制回流测量、零 React 重渲染），
+        // 松手时再一次性写入 .knowledge-reader 变量触发最终三栏对齐，保持 60fps+ 跟手。
+        const { min, max } = dragBoundsRef.current;
+        pendingPreviewRef.current = Math.min(max, Math.max(min, Math.round(value)));
+        if (rafRef.current !== null) return;
+        rafRef.current = requestAnimationFrame(() => {
+          rafRef.current = null;
+          const next = pendingPreviewRef.current;
+          pendingPreviewRef.current = null;
+          if (next === null) return;
+          const column = handle.current?.closest<HTMLElement>(columnSelector);
+          if (column) column.style.width = `${next}px`;
+        });
+      },
+      commitWidth(value) {
+        cancelPendingPreview();
+        const column = handle.current?.closest<HTMLElement>(columnSelector);
+        if (column) column.style.removeProperty("width");
+        return measureAndClamp(value, dragStartInlineRef.current, dragStartWidthRef.current);
       },
       resetStyleWidth() {
-        resolveContainer()?.style.removeProperty(variable);
+        cancelPendingPreview();
         const column = handle.current?.closest<HTMLElement>(columnSelector);
+        if (column) column.style.removeProperty("width");
+        resolveContainer()?.style.removeProperty(variable);
         if (column) setWidth(Math.round(column.getBoundingClientRect().width));
       },
       setResizingClass(active) {
-        resolveContainer()?.classList.toggle("is-resizing", active);
+        const shell = resolveContainer();
+        if (!shell) return;
+        if (active) {
+          dragStartInlineRef.current = shell.style.getPropertyValue(variable);
+          const col = handle.current?.closest<HTMLElement>(columnSelector);
+          dragStartWidthRef.current = col ? Math.round(col.getBoundingClientRect().width) : 0;
+          dragBoundsRef.current = computeDragBounds(shell);
+        }
+        shell.classList.toggle("is-resizing", active);
+        shell.classList.toggle(`is-resizing-${side}`, active);
       },
     });
   }
@@ -178,13 +277,22 @@ export function ReaderResizeHandle({ side }: { side: "directory" | "assistant" }
     } catch {
       /* Storage can be unavailable in private browsing. */
     }
-    const observer = new ResizeObserver(() => setWidth(Math.round(column.getBoundingClientRect().width)));
+    const observer = new ResizeObserver(() => {
+      if (shell.classList.contains("is-resizing")) return;
+      setWidth(Math.round(column.getBoundingClientRect().width));
+    });
     observer.observe(column);
     return () => {
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+      pendingPreviewRef.current = null;
+      column.style.removeProperty("width");
       observer.disconnect();
-      shell.classList.remove("is-resizing");
+      shell.classList.remove("is-resizing", `is-resizing-${side}`);
     };
-  }, [columnSelector, scopeSelector, storageKey, variable]);
+  }, [columnSelector, side, storageKey, variable]);
 
   return (
     // biome-ignore lint/a11y/useSemanticElements: an adjustable separator needs value and keyboard interaction.

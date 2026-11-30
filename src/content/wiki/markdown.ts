@@ -563,50 +563,164 @@ export function rehypeMythCards() {
   };
 }
 
+const SOURCE_CHECK_HEADING = "对照源码";
+const PARAM_AUTOGEN_HEADING = "参数定义（自动生成）";
+const PARAM_LINEAGE_HEADING = "版本谱系";
+const PARAM_VERSION_MATRIX_HEADING = "四版本演进对照";
+
+function isH2WithLabel(node: HastNode | undefined, label: string): boolean {
+  if (!node || node.type !== "element" || node.tagName !== "h2") return false;
+  return node.properties?.id === label || textOf(node).trim() === label;
+}
+
+function wrapCollapsibleSection(
+  heading: HastNode,
+  trailing: HastNode[],
+  className: string[],
+  testId: string,
+): HastNode {
+  return {
+    type: "element",
+    tagName: "details",
+    properties: {
+      className,
+      "data-testid": testId,
+    },
+    children: [
+      {
+        type: "element",
+        tagName: "summary",
+        properties: { className: ["wiki-source-summary"] },
+        children: [heading],
+      },
+      {
+        type: "element",
+        tagName: "div",
+        properties: { className: ["wiki-source-check-body"] },
+        children: trailing,
+      },
+    ],
+  };
+}
+
 /**
- * 页末「## 对照源码」承载源码路径、行号与版本核验细节：默认折叠让初学者顺畅读完教学主干，
- * 同时完整保留原 DOM 子树与标题 id，支持手动展开、#锚点直达自动展开与页内查找命中自动展开。
+ * 从参数页「## 对照源码」开头切出人工核验的完整四版本演进表（可选前导一句说明段落 + 首张 table），
+ * 剩余的 `[C#]` 源码锚点与待核说明留在折叠区内。
+ */
+function extractLeadingVersionBlock(nodes: HastNode[]): { hoisted: HastNode[]; rest: HastNode[] } | null {
+  const elementIndices: number[] = [];
+  for (let i = 0; i < nodes.length; i++) {
+    const n = nodes[i];
+    if (!n || isWhitespaceText(n)) continue;
+    elementIndices.push(i);
+    if (elementIndices.length >= 2) break;
+  }
+  if (elementIndices.length === 0) return null;
+
+  const firstIdx = elementIndices[0]!;
+  const firstNode = nodes[firstIdx];
+  let tableIdx = -1;
+  if (firstNode?.type === "element" && firstNode.tagName === "table") {
+    tableIdx = firstIdx;
+  } else if (firstNode?.type === "element" && firstNode.tagName === "p" && elementIndices.length >= 2) {
+    const secondIdx = elementIndices[1]!;
+    const secondNode = nodes[secondIdx];
+    if (secondNode?.type === "element" && secondNode.tagName === "table") {
+      tableIdx = secondIdx;
+    }
+  }
+  if (tableIdx < 0) return null;
+  return {
+    hoisted: nodes.slice(0, tableIdx + 1),
+    rest: nodes.slice(tableIdx + 1),
+  };
+}
+
+/**
+ * 页末「## 对照源码」默认折叠让读者顺畅读完教学主干；
+ * 对参数页（含「## 参数定义（自动生成）」或「## 版本谱系」）：
+ * 1. 把「## 对照源码」开头人工核验的完整四版本演进表前置为默认可见的「## 四版本演进对照」（兼容 `#版本谱系` 锚点）；
+ * 2. 页末只留 1 个默认折叠的「## 对照源码」（仅含 `[C#]` 源码锚点与待核说明）；
+ * 3. 在阅读器展示层隐藏 AST 原始校验碎代码（「参数定义（自动生成）」）与简陋重复的脚本「版本谱系」
+ *    （`.md` 源文件保持原样，供 `param-display.ts`、同步脚本与审计门禁使用）。
  */
 export function rehypeCollapsibleSourceSection() {
   return (root: HastNode) => {
     const kids = root.children;
     if (!kids?.length) return;
-    const idx = kids.findIndex(
-      (c) =>
-        c.type === "element" &&
-        c.tagName === "h2" &&
-        (c.properties?.id === "对照源码" || textOf(c).trim() === "对照源码"),
-    );
-    if (idx < 0) return;
-    let end = idx + 1;
-    while (end < kids.length && !(kids[end]?.type === "element" && kids[end]?.tagName === "h2")) {
-      end++;
+
+    const firstH2 = kids.findIndex((c) => c.type === "element" && c.tagName === "h2");
+    if (firstH2 < 0) return;
+
+    const preamble = kids.slice(0, firstH2);
+    const sections: Array<{ heading: HastNode; nodes: HastNode[] }> = [];
+    for (let i = firstH2; i < kids.length; ) {
+      const heading = kids[i]!;
+      let end = i + 1;
+      while (end < kids.length && !(kids[end]?.type === "element" && kids[end]?.tagName === "h2")) {
+        end++;
+      }
+      sections.push({ heading, nodes: kids.slice(i, end) });
+      i = end;
     }
-    const heading = kids[idx]!;
-    const trailing = kids.slice(idx + 1, end);
-    const details: HastNode = {
-      type: "element",
-      tagName: "details",
-      properties: {
-        className: ["wiki-source-check"],
-        "data-testid": "wiki-source-check",
-      },
-      children: [
-        {
-          type: "element",
-          tagName: "summary",
-          properties: { className: ["wiki-source-summary"] },
-          children: [heading],
-        },
-        {
-          type: "element",
-          tagName: "div",
-          properties: { className: ["wiki-source-check-body"] },
-          children: trailing,
-        },
-      ],
-    };
-    root.children = [...kids.slice(0, idx), details, ...kids.slice(end)];
+
+    const sourceIdx = sections.findIndex((s) => isH2WithLabel(s.heading, SOURCE_CHECK_HEADING));
+    const autogenIdx = sections.findIndex((s) => isH2WithLabel(s.heading, PARAM_AUTOGEN_HEADING));
+    const lineageIdx = sections.findIndex((s) => isH2WithLabel(s.heading, PARAM_LINEAGE_HEADING));
+    if (sourceIdx < 0 && autogenIdx < 0 && lineageIdx < 0) return;
+
+    const isParamPage = autogenIdx >= 0 || lineageIdx >= 0;
+
+    const out: HastNode[] = [...preamble];
+    for (const sec of sections) {
+      if (
+        isParamPage &&
+        (isH2WithLabel(sec.heading, PARAM_AUTOGEN_HEADING) ||
+          isH2WithLabel(sec.heading, PARAM_LINEAGE_HEADING))
+      ) {
+        continue;
+      }
+      if (isH2WithLabel(sec.heading, SOURCE_CHECK_HEADING)) {
+        const trailing = sec.nodes.slice(1);
+        if (isParamPage) {
+          const split = extractLeadingVersionBlock(trailing);
+          if (split) {
+            out.push({
+              type: "element",
+              tagName: "h2",
+              properties: {
+                id: PARAM_VERSION_MATRIX_HEADING,
+                "data-testid": "wiki-param-version-matrix",
+              },
+              children: [
+                {
+                  type: "element",
+                  tagName: "span",
+                  properties: {
+                    id: PARAM_LINEAGE_HEADING,
+                    className: ["wiki-legacy-anchor"],
+                    ariaHidden: "true",
+                  },
+                  children: [],
+                },
+                { type: "text", value: PARAM_VERSION_MATRIX_HEADING },
+              ],
+            });
+            out.push(...split.hoisted);
+            if (split.rest.some((n) => !isWhitespaceText(n))) {
+              out.push(
+                wrapCollapsibleSection(sec.heading, split.rest, ["wiki-source-check"], "wiki-source-check"),
+              );
+            }
+            continue;
+          }
+        }
+        out.push(wrapCollapsibleSection(sec.heading, trailing, ["wiki-source-check"], "wiki-source-check"));
+      } else {
+        out.push(...sec.nodes);
+      }
+    }
+    root.children = out;
   };
 }
 

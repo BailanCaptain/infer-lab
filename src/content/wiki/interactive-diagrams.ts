@@ -1,87 +1,15 @@
 import type { ComponentType } from "react";
 import { AclGraphModeInteractive } from "./AclGraphModeInteractive";
-import {
-  ASCEND_FA_HBM_VS_TILING_APPROVED_SHA256,
-  AscendFaTilingInteractive,
-} from "./AscendFaTilingInteractive";
 import { ChunkedPrefillInteractive } from "./ChunkedPrefillInteractive";
-import {
-  COLL_COMM_FIG_HCCS_VS_ROCE_APPROVED_SHA256,
-  CollCommHccsRoceInteractive,
-} from "./CollCommHccsRoceInteractive";
-import {
-  CONTINUOUS_BATCHING_TWO_QUEUES_TRACE_APPROVED_SHA256,
-  ContinuousBatchingTraceInteractive,
-} from "./ContinuousBatchingTraceInteractive";
 import {
   CONTEXT_PARALLEL_FIG_INTERLEAVE_SLOTS_APPROVED_SHA256,
   CpInterleaveSlotsInteractive,
 } from "./CpInterleaveSlotsInteractive";
 import {
-  DP_FIG_DUMMY_AND_EXCLUSION_APPROVED_SHA256,
-  DpDummyExclusionInteractive,
-} from "./DpDummyExclusionInteractive";
-import {
-  ENGRAM_FIG_LOOKUP_FLOW_APPROVED_SHA256,
-  EngramLookupFlowInteractive,
-} from "./EngramLookupFlowInteractive";
-import { EPLB_CYCLE_APPROVED_SHA256, EplbCycleInteractive } from "./EplbCycleInteractive";
-import {
-  GQA_FIG_SHARED_KV_COST_SPLIT_APPROVED_SHA256,
-  GqaSharedKvInteractive,
-} from "./GqaSharedKvInteractive";
-import {
-  HCCL_BUFFER_FIG_DOMAIN_LEDGER_APPROVED_SHA256,
-  HcclBufferLedgerInteractive,
-} from "./HcclBufferLedgerInteractive";
-import {
-  LOW_PREC_FIG_BIT_ANATOMY_APPROVED_SHA256,
-  LowPrecisionBitInteractive,
-} from "./LowPrecisionBitInteractive";
-import {
   MEM_PROF_FIG_QWEN3_WATERFALL_APPROVED_SHA256,
   MemProfWaterfallInteractive,
 } from "./MemProfWaterfallInteractive";
-import { MLA_INTUITION_APPROVED_SHA256, MlaIntuitionInteractive } from "./MlaIntuitionInteractive";
-import {
-  ModelOnboardingGatesInteractive,
-  ONBOARDING_FOUR_GATES_APPROVED_SHA256,
-} from "./ModelOnboardingGatesInteractive";
-import {
-  MOE_DISPATCH_FIG_STATE_MACHINE_APPROVED_SHA256,
-  MoeDispatchStateInteractive,
-} from "./MoeDispatchStateInteractive";
 import { MOE_ROUTER_CALC_QWEN3_APPROVED_SHA256, MoeRouterCalcInteractive } from "./MoeRouterCalcInteractive";
-import {
-  MOONCAKE_CONNECTOR_APPROVED_SHA256,
-  MooncakeConnectorInteractive,
-} from "./MooncakeConnectorInteractive";
-import {
-  PAGED_ATTENTION_FIG_WASTE_VS_PAGING_APPROVED_SHA256,
-  PagedAttentionWasteInteractive,
-} from "./PagedAttentionWasteInteractive";
-import {
-  PD_DISAGGREGATION_INTUITION_APPROVED_SHA256,
-  PdDisaggIntuitionInteractive,
-} from "./PdDisaggIntuitionInteractive";
-import {
-  PREFILL_FIG_COMPUTE_VS_BW_APPROVED_SHA256,
-  PrefillComputeBwInteractive,
-} from "./PrefillComputeBwInteractive";
-import { PrefixCachingInteractive } from "./PrefixCachingInteractive";
-import {
-  type InteractiveDiagramProps,
-  QuantizationIntuitionInteractive,
-} from "./QuantizationIntuitionInteractive";
-import {
-  REQUEST_FIG_CAUSAL_KV_MLP_APPROVED_SHA256,
-  RequestCausalKvMlpInteractive,
-} from "./RequestCausalKvMlpInteractive";
-import { RforkFallbackInteractive } from "./RforkFallbackInteractive";
-import {
-  RFORK_TROUBLESHOOTING_APPROVED_SHA256,
-  RforkTroubleshootingInteractive,
-} from "./RforkTroubleshootingInteractive";
 import {
   ROOFLINE_MATMUL_INTENSITY_APPROVED_SHA256,
   RooflineMatmulInteractive,
@@ -90,17 +18,8 @@ import {
   SPECULATIVE_DECODING_APPROVED_SHA256,
   SpeculativeDecodingInteractive,
 } from "./SpeculativeDecodingInteractive";
-import {
-  TENSOR_LAYOUT_FIG_ND_NZ_CUBE_APPROVED_SHA256,
-  TensorLayoutNdNzInteractive,
-} from "./TensorLayoutNdNzInteractive";
 import { TOKEN_BPE_APPROVED_SHA256, TokenBpeInteractive } from "./TokenBpeInteractive";
-import { TENSOR_PARALLEL_TWO_SPLITS_APPROVED_SHA256, TpTwoSplitsInteractive } from "./TpTwoSplitsInteractive";
-import {
-  V030_MIG_FIG_CHECKLIST_APPROVED_SHA256,
-  V030MigChecklistInteractive,
-} from "./V030MigChecklistInteractive";
-import { WORKER_LIFECYCLE_APPROVED_SHA256, WorkerLifecycleInteractive } from "./WorkerLifecycleInteractive";
+import type { InteractiveDiagramProps } from "./WikiEduSandboxShell";
 
 const K = new Uint32Array([
   0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98,
@@ -192,69 +111,25 @@ export interface InteractiveDiagramRegistration {
 
 const VALID_DIAGRAM_ID_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
-export const QUANTIZATION_INTUITION_APPROVED_SHA256 =
-  "babc9b8e90798f1375d7eca7410edc9d85202a0b6924928f4dd498dd48a2e0fc";
-export const PREFIX_CACHING_APPROVED_SHA256 =
-  "00c404a6eb577a9ad39e13553ff7d5ee6c902c0cbcfc623af2a98cc9b40d06bd";
 export const CHUNKED_PREFILL_BUDGET_GAME_APPROVED_SHA256 =
   "6104ef044abcbb31394d3c5d10d1c7c20788ab4c1735eb4367968573e5a6b1e7";
 export const ACL_GRAPH_MODE_BUDGET_APPROVED_SHA256 =
   "919524920ff9b4f53d4ee50cbb9cb8c96da51eefb4f2ca1cf07343004b773a77";
-export const RFORK_ROUTE_AND_FALLBACK_APPROVED_SHA256 =
-  "8a818887ca8c5672463f32616905f804ab4a8344dc016e00d03c75e51d07b73d";
 
 export {
-  ASCEND_FA_HBM_VS_TILING_APPROVED_SHA256,
-  COLL_COMM_FIG_HCCS_VS_ROCE_APPROVED_SHA256,
   CONTEXT_PARALLEL_FIG_INTERLEAVE_SLOTS_APPROVED_SHA256,
-  CONTINUOUS_BATCHING_TWO_QUEUES_TRACE_APPROVED_SHA256,
-  DP_FIG_DUMMY_AND_EXCLUSION_APPROVED_SHA256,
-  ENGRAM_FIG_LOOKUP_FLOW_APPROVED_SHA256,
-  EPLB_CYCLE_APPROVED_SHA256,
-  GQA_FIG_SHARED_KV_COST_SPLIT_APPROVED_SHA256,
-  HCCL_BUFFER_FIG_DOMAIN_LEDGER_APPROVED_SHA256,
-  LOW_PREC_FIG_BIT_ANATOMY_APPROVED_SHA256,
   MEM_PROF_FIG_QWEN3_WATERFALL_APPROVED_SHA256,
-  MLA_INTUITION_APPROVED_SHA256,
-  MOE_DISPATCH_FIG_STATE_MACHINE_APPROVED_SHA256,
   MOE_ROUTER_CALC_QWEN3_APPROVED_SHA256,
-  MOONCAKE_CONNECTOR_APPROVED_SHA256,
-  ONBOARDING_FOUR_GATES_APPROVED_SHA256,
-  PAGED_ATTENTION_FIG_WASTE_VS_PAGING_APPROVED_SHA256,
-  PD_DISAGGREGATION_INTUITION_APPROVED_SHA256,
-  PREFILL_FIG_COMPUTE_VS_BW_APPROVED_SHA256,
-  REQUEST_FIG_CAUSAL_KV_MLP_APPROVED_SHA256,
-  RFORK_TROUBLESHOOTING_APPROVED_SHA256,
   ROOFLINE_MATMUL_INTENSITY_APPROVED_SHA256,
   SPECULATIVE_DECODING_APPROVED_SHA256,
-  TENSOR_LAYOUT_FIG_ND_NZ_CUBE_APPROVED_SHA256,
-  TENSOR_PARALLEL_TWO_SPLITS_APPROVED_SHA256,
   TOKEN_BPE_APPROVED_SHA256,
-  V030_MIG_FIG_CHECKLIST_APPROVED_SHA256,
-  WORKER_LIFECYCLE_APPROVED_SHA256,
 };
 
 /**
- * 人工代码审查的编译期静态白名单注册表：
- * 仅允许显式静态 import 的组件，绝不接受外部模块路径、动态 import 或任意组件字符串。
+ * 人工代码审查的编译期静态白名单注册表（精选 8 座高直觉几何交互沙盘）：
+ * 仅保留真正具备动态图形因果且零事实偏差的交互组件；其余 25 张已退回或重绘为高清静态 SVG。
  */
 const INTERACTIVE_2D_REGISTRY: ReadonlyMap<string, InteractiveDiagramRegistration> = new Map([
-  [
-    "quantization-intuition",
-    {
-      id: "quantization-intuition",
-      approvedSvgSha256: QUANTIZATION_INTUITION_APPROVED_SHA256,
-      Component: QuantizationIntuitionInteractive,
-    },
-  ],
-  [
-    "prefix-caching",
-    {
-      id: "prefix-caching",
-      approvedSvgSha256: PREFIX_CACHING_APPROVED_SHA256,
-      Component: PrefixCachingInteractive,
-    },
-  ],
   [
     "chunked-prefill-fig-budget-game",
     {
@@ -272,22 +147,6 @@ const INTERACTIVE_2D_REGISTRY: ReadonlyMap<string, InteractiveDiagramRegistratio
     },
   ],
   [
-    "rfork-fig-route-and-fallback",
-    {
-      id: "rfork-fig-route-and-fallback",
-      approvedSvgSha256: RFORK_ROUTE_AND_FALLBACK_APPROVED_SHA256,
-      Component: RforkFallbackInteractive,
-    },
-  ],
-  [
-    "request-fig-causal-kv-mlp",
-    {
-      id: "request-fig-causal-kv-mlp",
-      approvedSvgSha256: REQUEST_FIG_CAUSAL_KV_MLP_APPROVED_SHA256,
-      Component: RequestCausalKvMlpInteractive,
-    },
-  ],
-  [
     "token-bpe",
     {
       id: "token-bpe",
@@ -296,43 +155,11 @@ const INTERACTIVE_2D_REGISTRY: ReadonlyMap<string, InteractiveDiagramRegistratio
     },
   ],
   [
-    "gqa-fig-shared-kv-cost-split",
-    {
-      id: "gqa-fig-shared-kv-cost-split",
-      approvedSvgSha256: GQA_FIG_SHARED_KV_COST_SPLIT_APPROVED_SHA256,
-      Component: GqaSharedKvInteractive,
-    },
-  ],
-  [
     "moe-router-calc-qwen3",
     {
       id: "moe-router-calc-qwen3",
       approvedSvgSha256: MOE_ROUTER_CALC_QWEN3_APPROVED_SHA256,
       Component: MoeRouterCalcInteractive,
-    },
-  ],
-  [
-    "continuous-batching-two-queues-trace",
-    {
-      id: "continuous-batching-two-queues-trace",
-      approvedSvgSha256: CONTINUOUS_BATCHING_TWO_QUEUES_TRACE_APPROVED_SHA256,
-      Component: ContinuousBatchingTraceInteractive,
-    },
-  ],
-  [
-    "paged-attention-fig-waste-vs-paging",
-    {
-      id: "paged-attention-fig-waste-vs-paging",
-      approvedSvgSha256: PAGED_ATTENTION_FIG_WASTE_VS_PAGING_APPROVED_SHA256,
-      Component: PagedAttentionWasteInteractive,
-    },
-  ],
-  [
-    "mla-intuition",
-    {
-      id: "mla-intuition",
-      approvedSvgSha256: MLA_INTUITION_APPROVED_SHA256,
-      Component: MlaIntuitionInteractive,
     },
   ],
   [
@@ -352,38 +179,6 @@ const INTERACTIVE_2D_REGISTRY: ReadonlyMap<string, InteractiveDiagramRegistratio
     },
   ],
   [
-    "ascend-fa-hbm-vs-tiling",
-    {
-      id: "ascend-fa-hbm-vs-tiling",
-      approvedSvgSha256: ASCEND_FA_HBM_VS_TILING_APPROVED_SHA256,
-      Component: AscendFaTilingInteractive,
-    },
-  ],
-  [
-    "eplb-cycle",
-    {
-      id: "eplb-cycle",
-      approvedSvgSha256: EPLB_CYCLE_APPROVED_SHA256,
-      Component: EplbCycleInteractive,
-    },
-  ],
-  [
-    "mooncake-connector",
-    {
-      id: "mooncake-connector",
-      approvedSvgSha256: MOONCAKE_CONNECTOR_APPROVED_SHA256,
-      Component: MooncakeConnectorInteractive,
-    },
-  ],
-  [
-    "worker-lifecycle",
-    {
-      id: "worker-lifecycle",
-      approvedSvgSha256: WORKER_LIFECYCLE_APPROVED_SHA256,
-      Component: WorkerLifecycleInteractive,
-    },
-  ],
-  [
     "mem-prof-fig-qwen3-waterfall",
     {
       id: "mem-prof-fig-qwen3-waterfall",
@@ -392,115 +187,11 @@ const INTERACTIVE_2D_REGISTRY: ReadonlyMap<string, InteractiveDiagramRegistratio
     },
   ],
   [
-    "v030-mig-fig-checklist",
-    {
-      id: "v030-mig-fig-checklist",
-      approvedSvgSha256: V030_MIG_FIG_CHECKLIST_APPROVED_SHA256,
-      Component: V030MigChecklistInteractive,
-    },
-  ],
-  [
-    "rfork-troubleshooting",
-    {
-      id: "rfork-troubleshooting",
-      approvedSvgSha256: RFORK_TROUBLESHOOTING_APPROVED_SHA256,
-      Component: RforkTroubleshootingInteractive,
-    },
-  ],
-  [
-    "prefill-fig-compute-vs-bw",
-    {
-      id: "prefill-fig-compute-vs-bw",
-      approvedSvgSha256: PREFILL_FIG_COMPUTE_VS_BW_APPROVED_SHA256,
-      Component: PrefillComputeBwInteractive,
-    },
-  ],
-  [
-    "low-prec-fig-bit-anatomy",
-    {
-      id: "low-prec-fig-bit-anatomy",
-      approvedSvgSha256: LOW_PREC_FIG_BIT_ANATOMY_APPROVED_SHA256,
-      Component: LowPrecisionBitInteractive,
-    },
-  ],
-  [
-    "onboarding-four-gates",
-    {
-      id: "onboarding-four-gates",
-      approvedSvgSha256: ONBOARDING_FOUR_GATES_APPROVED_SHA256,
-      Component: ModelOnboardingGatesInteractive,
-    },
-  ],
-  [
-    "tensor-layout-fig-nd-nz-cube",
-    {
-      id: "tensor-layout-fig-nd-nz-cube",
-      approvedSvgSha256: TENSOR_LAYOUT_FIG_ND_NZ_CUBE_APPROVED_SHA256,
-      Component: TensorLayoutNdNzInteractive,
-    },
-  ],
-  [
-    "engram-fig-lookup-flow",
-    {
-      id: "engram-fig-lookup-flow",
-      approvedSvgSha256: ENGRAM_FIG_LOOKUP_FLOW_APPROVED_SHA256,
-      Component: EngramLookupFlowInteractive,
-    },
-  ],
-  [
-    "pd-disaggregation-intuition",
-    {
-      id: "pd-disaggregation-intuition",
-      approvedSvgSha256: PD_DISAGGREGATION_INTUITION_APPROVED_SHA256,
-      Component: PdDisaggIntuitionInteractive,
-    },
-  ],
-  [
-    "moe-dispatch-fig-state-machine",
-    {
-      id: "moe-dispatch-fig-state-machine",
-      approvedSvgSha256: MOE_DISPATCH_FIG_STATE_MACHINE_APPROVED_SHA256,
-      Component: MoeDispatchStateInteractive,
-    },
-  ],
-  [
-    "coll-comm-fig-hccs-vs-roce",
-    {
-      id: "coll-comm-fig-hccs-vs-roce",
-      approvedSvgSha256: COLL_COMM_FIG_HCCS_VS_ROCE_APPROVED_SHA256,
-      Component: CollCommHccsRoceInteractive,
-    },
-  ],
-  [
-    "hccl-buffer-fig-domain-ledger",
-    {
-      id: "hccl-buffer-fig-domain-ledger",
-      approvedSvgSha256: HCCL_BUFFER_FIG_DOMAIN_LEDGER_APPROVED_SHA256,
-      Component: HcclBufferLedgerInteractive,
-    },
-  ],
-  [
-    "tensor-parallel-two-splits",
-    {
-      id: "tensor-parallel-two-splits",
-      approvedSvgSha256: TENSOR_PARALLEL_TWO_SPLITS_APPROVED_SHA256,
-      Component: TpTwoSplitsInteractive,
-    },
-  ],
-  [
     "context-parallel-fig-interleave-slots",
     {
       id: "context-parallel-fig-interleave-slots",
       approvedSvgSha256: CONTEXT_PARALLEL_FIG_INTERLEAVE_SLOTS_APPROVED_SHA256,
       Component: CpInterleaveSlotsInteractive,
-    },
-  ],
-  [
-    "dp-fig-dummy-and-exclusion",
-    {
-      id: "dp-fig-dummy-and-exclusion",
-      approvedSvgSha256: DP_FIG_DUMMY_AND_EXCLUSION_APPROVED_SHA256,
-      Component: DpDummyExclusionInteractive,
     },
   ],
 ]);

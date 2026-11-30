@@ -26,6 +26,7 @@ import type { AttentionSpec, MlpSpec, ModelSpec } from "../../sim/modelspec/type
 import { selectMoeCommMethod } from "../../sim/rules/moeComm";
 import { useOptionalWikiAssistant } from "../wiki/assistant-context";
 import { DiagramPageContext } from "../wiki/page-context";
+import { FormulaEquationStrip, FormulaPrimaryControls, formatFormulaRulerTitle } from "./FormulaRulerStage";
 import {
   CUSTOM_INFERENCE_BADGE_TEXT,
   getPageTargetMachineStore,
@@ -44,15 +45,6 @@ import {
   useTargetMachine,
 } from "./targetMachineStore";
 import { buildCalculatorQueryParams, serializeCustomModelForShare } from "./workbenchHandoff";
-
-const MODE_LABELS: Readonly<Record<FormulaRulerMode, string>> = {
-  "kv-token-bytes": "单词与分块 KV",
-  "gqa-ratio": "GQA 压缩与复制",
-  "mla-compression": "MLA 潜向量压缩",
-  "tp-shard-comm": "TP 分片与通信",
-  "moe-ep-dispatch": "MoE 专家与派发",
-  "cold-start-budget": "7 级冷启动预算",
-};
 
 const MODE_DEFAULT_FROM_PAGE: Readonly<Record<FormulaRulerMode, string>> = {
   "kv-token-bytes": "kv-cache",
@@ -1041,6 +1033,31 @@ function ColdStartBudgetLens({ plan }: { plan: DeployPlanReport }) {
           }}
         />
       </div>
+      <div className="fr-budget-legend">
+        <span className="fr-budget-legend-item">
+          <span className="fr-budget-swatch" style={{ background: "var(--color-weight)" }} />
+          权重 {fmtGiB(wBytes)}
+        </span>
+        <span className="fr-budget-legend-item">
+          <span className="fr-budget-swatch" style={{ background: "var(--color-accent)" }} />
+          激活峰值 {fmtGiB(actBytes)}
+        </span>
+        <span className="fr-budget-legend-item">
+          <span className="fr-budget-swatch" style={{ background: "var(--color-comm)" }} />
+          非Torch/HCCL {fmtGiB(nonTorchBytes)}
+        </span>
+        <span className="fr-budget-legend-item">
+          <span className="fr-budget-swatch" style={{ background: "var(--color-kv)" }} />
+          可用 KV 池 {fmtGiB(kvBytes)}
+        </span>
+        <span className="fr-budget-legend-item">
+          <span
+            className="fr-budget-swatch"
+            style={{ background: "var(--color-ink)", width: 2, height: 11 }}
+          />
+          竖线 = u ({inputSummary.gpuMemoryUtilization.toFixed(2)}) 预算红线
+        </span>
+      </div>
       <div style={METRIC_GRID_STYLE}>
         <RulerMetricCard
           testId="metric-budget-total"
@@ -1308,7 +1325,7 @@ export function FormulaRulerView({
     updateDrawerOpen("close");
   };
 
-  const displayTitle = title ?? KNOWN_WIKI_TOOLS["formula-ruler"].title;
+  const displayTitle = formatFormulaRulerTitle(title ?? KNOWN_WIKI_TOOLS["formula-ruler"].title);
   const selectModelValue = effective.isCustomModel
     ? "__custom__"
     : (effective.activePresetId ?? effective.baselinePresetId);
@@ -1337,20 +1354,10 @@ export function FormulaRulerView({
           : {}),
       }}
     >
-      <header
-        className="wiki-tool-head"
-        style={{
-          display: "flex",
-          flexWrap: "wrap",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: 8,
-        }}
-      >
-        <div className="wt-embedded-title-group">
+      <header className="wiki-tool-head fr-head">
+        <div className="fr-head-left">
           <strong className="wiki-tool-title">{displayTitle}</strong>
-          <span className="wiki-tool-badge">{MODE_LABELS[mode]}</span>
-          {effective.isDeviated ? (
+          {effective.isDeviated && (
             <span
               data-testid="formula-ruler-custom-badge"
               style={{
@@ -1362,158 +1369,75 @@ export function FormulaRulerView({
                 background: "var(--color-weight-soft)",
                 color: "var(--color-ink)",
                 fontSize: 12,
-                fontWeight: 700,
+                fontWeight: 600,
               }}
             >
               {CUSTOM_INFERENCE_BADGE_TEXT}
             </span>
-          ) : (
-            <span className="wt-baseline-pill" data-testid="formula-ruler-baseline-badge">
-              审定基线 · {effective.spec.name}
-            </span>
           )}
         </div>
-        <div style={{ display: "inline-flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
-          <button
-            type="button"
-            className="wt-preset-btn"
-            data-testid="ruler-toggle-custom-json"
-            aria-expanded={showCustomDrawer}
-            onClick={() => updateDrawerOpen("toggle")}
-            style={{ padding: "4px 10px", fontSize: 12.5 }}
-          >
-            {showCustomDrawer ? "收起 config.json" : "粘贴/拖入 config.json"}
-          </button>
-          <button
-            type="button"
-            className={`wt-preset-btn${effective.isDeviated ? " is-active" : ""}`}
-            data-testid="formula-ruler-reset"
-            onClick={() => {
-              cancelPendingFileLoad();
-              activeStore.resetToBaseline();
-              updateDrawerOpen("close");
-            }}
-            style={{ padding: "4px 11px", fontSize: 12.5, fontWeight: 700 }}
-          >
-            恢复审定基线
-          </button>
-        </div>
+        {effective.isDeviated && (
+          <div className="fr-head-actions">
+            <button
+              type="button"
+              className="wt-preset-btn"
+              onClick={() => {
+                cancelPendingFileLoad();
+                activeStore.resetToBaseline();
+                updateDrawerOpen("close");
+              }}
+              style={{ padding: "3px 10px", fontSize: 12.5 }}
+            >
+              恢复默认
+            </button>
+          </div>
+        )}
       </header>
-      {summary && (
-        <p className="wiki-tool-summary" style={{ margin: 0 }}>
-          {summary}
-        </p>
+
+      <FormulaPrimaryControls
+        mode={mode}
+        activePresetId={
+          effective.isCustomModel ? null : (effective.activePresetId ?? effective.baselinePresetId)
+        }
+        state={state}
+        onSelectPreset={(id) => {
+          cancelPendingFileLoad();
+          activeStore.setPreset(id);
+          updateDrawerOpen("close");
+        }}
+        onSelectTp={(tpVal) => activeStore.setTpSize(tpVal)}
+        onSelectMaxLen={(lenVal) => activeStore.setMaxModelLen(lenVal)}
+        onSelectPrecision={(precVal) => activeStore.setWeightPrecision(precVal)}
+        onSelectCard={(cardVal) => activeStore.setCardId(cardVal)}
+        onSelectU={(uVal) => activeStore.setGpuMemoryUtilization(uVal)}
+      />
+
+      <FormulaEquationStrip mode={mode} plan={plan} />
+
+      <RulerQ1BlockersBanner blockers={plan.fourQuestions.q1Fit.blockers} />
+
+      {mode === "kv-token-bytes" && <KvTokenBytesLens plan={plan} />}
+      {mode === "gqa-ratio" && <GqaRatioLens plan={plan} />}
+      {mode === "mla-compression" && (
+        <MlaCompressionLens
+          plan={plan}
+          onSelectPreset={(id) => {
+            cancelPendingFileLoad();
+            activeStore.setPreset(id);
+          }}
+        />
       )}
-
-      <div
-        className="wt-controls-bar"
-        data-testid="formula-ruler-controls"
-        style={{ padding: "10px 12px", gap: "8px 12px", background: "var(--color-surface-elevated)" }}
-      >
-        <label className="wt-field" style={{ minWidth: 210, flex: "2 1 220px" }}>
-          <span className="wt-field-label">目标模型标尺</span>
-          <select
-            className="wt-select"
-            data-testid="ruler-model-select"
-            value={selectModelValue}
-            onChange={handleModelSelectChange}
-          >
-            {RULER_MODEL_PRESETS.map((opt) => (
-              <option key={opt.id} value={opt.id}>
-                {opt.label}
-              </option>
-            ))}
-            <option value="__custom__">
-              {effective.isCustomModel ? `自定义: ${effective.spec.name}` : "自定义 HuggingFace config.json…"}
-            </option>
-          </select>
-        </label>
-
-        <label className="wt-field" style={{ minWidth: 162, flex: "1.3 1 168px" }}>
-          <span className="wt-field-label">昇腾卡型</span>
-          <select
-            className="wt-select"
-            data-testid="ruler-card-select"
-            value={state.cardId}
-            onChange={(e) => activeStore.setCardId(e.target.value as AscendCalcCardId)}
-          >
-            {ASCEND_CALC_CARDS.map((card) => (
-              <option key={card.id} value={card.id}>
-                {card.shortName}（{card.hbmGiB} GiB）
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <label className="wt-field" style={{ minWidth: 135 }}>
-          <span className="wt-field-label">权重精度</span>
-          <select
-            className="wt-select"
-            data-testid="ruler-precision-select"
-            value={state.weightPrecision}
-            onChange={(e) => activeStore.setWeightPrecision(e.target.value as RulerWeightPrecision)}
-          >
-            {RULER_PRECISION_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <label className="wt-field" style={{ minWidth: 86 }}>
-          <span className="wt-field-label">TP 并行</span>
-          <select
-            className="wt-select"
-            data-testid="ruler-tp-select"
-            value={state.tpSize}
-            onChange={(e) => activeStore.setTpSize(Number(e.target.value) as RulerTpSize)}
-          >
-            {RULER_TP_OPTIONS.map((tpVal) => (
-              <option key={tpVal} value={tpVal}>
-                TP = {tpVal}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <label className="wt-field" style={{ minWidth: 112 }}>
-          <span className="wt-field-label">上下文长</span>
-          <select
-            className="wt-select"
-            data-testid="ruler-maxlen-select"
-            value={state.maxModelLen}
-            onChange={(e) => activeStore.setMaxModelLen(Number(e.target.value) as RulerMaxModelLen)}
-          >
-            {RULER_MAX_LEN_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <label className="wt-field" style={{ minWidth: 96 }}>
-          <span className="wt-field-label">显存比 u</span>
-          <select
-            className="wt-select"
-            data-testid="ruler-u-select"
-            value={state.gpuMemoryUtilization.toFixed(2)}
-            onChange={(e) => activeStore.setGpuMemoryUtilization(Number(e.target.value))}
-          >
-            {RULER_U_OPTIONS.map((uVal) => (
-              <option key={uVal} value={uVal.toFixed(2)}>
-                u = {uVal.toFixed(2)}
-                {Math.abs(uVal - 0.92) < 1e-6
-                  ? " (源码默认)"
-                  : Math.abs(uVal - 0.9) < 1e-6
-                    ? " (稳妥推荐)"
-                    : ""}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
+      {mode === "tp-shard-comm" && <TpShardCommLens plan={plan} />}
+      {mode === "moe-ep-dispatch" && (
+        <MoeEpDispatchLens
+          plan={plan}
+          onSelectPreset={(id) => {
+            cancelPendingFileLoad();
+            activeStore.setPreset(id);
+          }}
+        />
+      )}
+      {mode === "cold-start-budget" && <ColdStartBudgetLens plan={plan} />}
 
       {showCustomDrawer && (
         <div
@@ -1586,43 +1510,159 @@ export function FormulaRulerView({
         </div>
       )}
 
-      <RulerQ1BlockersBanner blockers={plan.fourQuestions.q1Fit.blockers} />
+      <details className="fr-more-details" data-testid="formula-ruler-more-controls">
+        <summary className="fr-more-summary">
+          <span>更多机器参数（切换全部预设 / 卡型 / 精度 / 导入 config.json）▸</span>
+        </summary>
+        <div className="fr-more-body">
+          {summary && (
+            <p className="wiki-tool-summary" style={{ margin: 0 }}>
+              {summary}
+            </p>
+          )}
+          <div
+            className="wt-controls-bar"
+            data-testid="formula-ruler-controls"
+            style={{ padding: "10px 12px", gap: "8px 12px", background: "var(--color-surface-elevated)" }}
+          >
+            <label className="wt-field" style={{ minWidth: 210, flex: "2 1 220px" }}>
+              <span className="wt-field-label">全部模型预设</span>
+              <select
+                className="wt-select"
+                data-testid="ruler-model-select"
+                value={selectModelValue}
+                onChange={handleModelSelectChange}
+              >
+                {RULER_MODEL_PRESETS.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.label}
+                  </option>
+                ))}
+                <option value="__custom__">
+                  {effective.isCustomModel
+                    ? `自定义: ${effective.spec.name}`
+                    : "自定义 HuggingFace config.json…"}
+                </option>
+              </select>
+            </label>
 
-      {mode === "kv-token-bytes" && <KvTokenBytesLens plan={plan} />}
-      {mode === "gqa-ratio" && <GqaRatioLens plan={plan} />}
-      {mode === "mla-compression" && (
-        <MlaCompressionLens
-          plan={plan}
-          onSelectPreset={(id) => {
-            cancelPendingFileLoad();
-            activeStore.setPreset(id);
-          }}
-        />
-      )}
-      {mode === "tp-shard-comm" && <TpShardCommLens plan={plan} />}
-      {mode === "moe-ep-dispatch" && (
-        <MoeEpDispatchLens
-          plan={plan}
-          onSelectPreset={(id) => {
-            cancelPendingFileLoad();
-            activeStore.setPreset(id);
-          }}
-        />
-      )}
-      {mode === "cold-start-budget" && <ColdStartBudgetLens plan={plan} />}
+            <label className="wt-field" style={{ minWidth: 162, flex: "1.3 1 168px" }}>
+              <span className="wt-field-label">昇腾卡型</span>
+              <select
+                className="wt-select"
+                data-testid="ruler-card-select"
+                value={state.cardId}
+                onChange={(e) => activeStore.setCardId(e.target.value as AscendCalcCardId)}
+              >
+                {ASCEND_CALC_CARDS.map((card) => (
+                  <option key={card.id} value={card.id}>
+                    {card.shortName}（{card.hbmGiB} GiB）
+                  </option>
+                ))}
+              </select>
+            </label>
 
-      <footer
-        style={{
-          display: "flex",
-          flexWrap: "wrap",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: 8,
-          paddingTop: 2,
-        }}
-      >
-        <span style={{ ...NUM_STYLE, fontSize: 12, color: "var(--color-ink-muted)" }}>
-          单真源：{plan.spec.name} · {plan.card.shortName} · TP={plan.inputSummary.tpSize} · u=
+            <label className="wt-field" style={{ minWidth: 135 }}>
+              <span className="wt-field-label">权重精度</span>
+              <select
+                className="wt-select"
+                data-testid="ruler-precision-select"
+                value={state.weightPrecision}
+                onChange={(e) => activeStore.setWeightPrecision(e.target.value as RulerWeightPrecision)}
+              >
+                {RULER_PRECISION_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="wt-field" style={{ minWidth: 86 }}>
+              <span className="wt-field-label">TP 并行</span>
+              <select
+                className="wt-select"
+                data-testid="ruler-tp-select"
+                value={state.tpSize}
+                onChange={(e) => activeStore.setTpSize(Number(e.target.value) as RulerTpSize)}
+              >
+                {RULER_TP_OPTIONS.map((tpVal) => (
+                  <option key={tpVal} value={tpVal}>
+                    TP = {tpVal}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="wt-field" style={{ minWidth: 112 }}>
+              <span className="wt-field-label">上下文长</span>
+              <select
+                className="wt-select"
+                data-testid="ruler-maxlen-select"
+                value={state.maxModelLen}
+                onChange={(e) => activeStore.setMaxModelLen(Number(e.target.value) as RulerMaxModelLen)}
+              >
+                {RULER_MAX_LEN_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="wt-field" style={{ minWidth: 96 }}>
+              <span className="wt-field-label">显存比 u</span>
+              <select
+                className="wt-select"
+                data-testid="ruler-u-select"
+                value={state.gpuMemoryUtilization.toFixed(2)}
+                onChange={(e) => activeStore.setGpuMemoryUtilization(Number(e.target.value))}
+              >
+                {RULER_U_OPTIONS.map((uVal) => (
+                  <option key={uVal} value={uVal.toFixed(2)}>
+                    u = {uVal.toFixed(2)}
+                    {Math.abs(uVal - 0.92) < 1e-6
+                      ? " (源码默认)"
+                      : Math.abs(uVal - 0.9) < 1e-6
+                        ? " (稳妥推荐)"
+                        : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <div className="fr-more-actions">
+            <button
+              type="button"
+              className="wt-preset-btn"
+              data-testid="ruler-toggle-custom-json"
+              aria-expanded={showCustomDrawer}
+              onClick={() => updateDrawerOpen("toggle")}
+              style={{ padding: "4px 10px", fontSize: 12.5 }}
+            >
+              {showCustomDrawer ? "收起 config.json" : "粘贴/拖入 config.json"}
+            </button>
+            <button
+              type="button"
+              className={`wt-preset-btn${effective.isDeviated ? " is-active" : ""}`}
+              data-testid="formula-ruler-reset"
+              onClick={() => {
+                cancelPendingFileLoad();
+                activeStore.resetToBaseline();
+                updateDrawerOpen("close");
+              }}
+              style={{ padding: "4px 11px", fontSize: 12.5, fontWeight: 600 }}
+            >
+              恢复审定基线
+            </button>
+          </div>
+        </div>
+      </details>
+
+      <footer className="fr-footer">
+        <span className="fr-footer-meta">
+          当前配置：{plan.spec.name} · {plan.card.shortName} ·{" "}
+          {plan.inputSummary.effectiveWeightPrecision.toUpperCase()} · TP={plan.inputSummary.tpSize} · u=
           {plan.inputSummary.gpuMemoryUtilization.toFixed(2)}
         </span>
         {calculatorLink.href !== null ? (

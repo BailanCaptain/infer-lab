@@ -786,6 +786,17 @@
   .knowledge-reader .wiki-shell:not(.is-panel-closed) .wiki-pagetoc-float {
     display: none;
   }
+  /* 761px..1179px 平板与中屏桌面：抽屉从全局页头下沿开始停靠，绝不遮挡顶部搜索与导航栏 */
+  .knowledge-reader .wiki-panel {
+    z-index: 34;
+    top: var(--reader-header-height);
+    height: calc(100dvh - var(--reader-header-height));
+    box-shadow: var(--shadow-floating);
+  }
+}
+
+@media (max-width: 760px) {
+  /* 手机窄屏页头为双行 128px 且抽屉全宽，覆盖全屏更利阅读 */
   .knowledge-reader .wiki-panel {
     z-index: 45;
     top: 0;
@@ -982,6 +993,28 @@
   user-select: none;
   cursor: col-resize;
 }
+/* 拖拽调宽期间暂停多趟断行平衡（pretty/balance）与过渡动画，松手后立即恢复排版精度 */
+.knowledge-reader.is-resizing .wiki-body :is(td, p),
+.wiki-shell.is-resizing .wiki-body :is(td, p) {
+  text-wrap: wrap;
+  text-wrap-style: auto;
+}
+.knowledge-reader.is-resizing .wiki-panel,
+.knowledge-reader.is-resizing .reader-directory,
+.wiki-shell.is-resizing .reader-directory {
+  contain: layout style;
+  will-change: width;
+  transition: none !important;
+}
+/* 拖拽预览期间给正在拖动的栏加一层柔和阴影，表明松手后正文立即对齐，同时绝不触发长文实时重排 */
+.knowledge-reader.is-resizing-assistant .wiki-panel {
+  box-shadow: var(--shadow-floating);
+}
+.knowledge-reader.is-resizing-directory .reader-directory {
+  position: sticky;
+  z-index: 34;
+  box-shadow: var(--shadow-floating);
+}
 .knowledge-reader.is-resizing iframe {
   pointer-events: none;
 }
@@ -992,7 +1025,7 @@
 }
 @media (max-width: 1179px) {
   .knowledge-reader .wiki-panel {
-    width: min(100%, max(320px, var(--reader-assistant-width, 640px)));
+    width: min(100%, max(320px, var(--reader-assistant-width, 440px)));
   }
   .reader-resize-handle.is-assistant {
     left: 0;

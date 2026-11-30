@@ -851,4 +851,54 @@ describe("FormulaRulerView & targetMachineStore", () => {
       process.off("unhandledRejection", onUnhandled);
     }
   });
+
+  it("renders redesigned formula-first UX: human-friendly title, mode-focused primary controls, live formula strip, takeaway, and collapsed advanced drawer", () => {
+    const modes: readonly { mode: FormulaRulerMode; title: string; expectedEqToken: string }[] = [
+      { mode: "kv-token-bytes", title: "随文活体算例标尺 · 单词与分块 KV 容量", expectedEqToken: "4,096 B" },
+      { mode: "gqa-ratio", title: "随文活体算例标尺 · GQA 压缩比与 TP 复制拐点", expectedEqToken: "4.0×" },
+      {
+        mode: "mla-compression",
+        title: "随文活体算例标尺 · 标准 KV 与 MLA 潜向量压缩对照",
+        expectedEqToken: "1,152 B",
+      },
+      {
+        mode: "tp-shard-comm",
+        title: "随文活体算例标尺 · TP 权重分片与归约通信载荷",
+        expectedEqToken: "15.26 GiB",
+      },
+      {
+        mode: "moe-ep-dispatch",
+        title: "随文活体算例标尺 · MoE 专家切分与 Dispatch+Combine 通信",
+        expectedEqToken: "128",
+      },
+      {
+        mode: "cold-start-budget",
+        title: "随文活体算例标尺 · 7 级冷启动显存扣减与 1−u 余量",
+        expectedEqToken: "57.60 GiB",
+      },
+    ];
+
+    for (const item of modes) {
+      const store = createTargetMachineStore(null);
+      if (item.mode === "moe-ep-dispatch") store.setPreset("qwen3-30b-a3b");
+      const html = renderToStaticMarkup(
+        createElement(FormulaRulerView, {
+          mode: item.mode,
+          title: item.title,
+          store,
+          embedded: true,
+        }),
+      );
+      expect(html, item.mode).not.toContain("随文活体算例标尺");
+      expect(html, item.mode).toContain("动手代入算一算");
+      expect(html, item.mode).toContain('data-testid="formula-ruler-primary-controls"');
+      expect(html, item.mode).toContain('data-testid="formula-ruler-equation"');
+      expect(html, item.mode).toContain('data-testid="formula-ruler-takeaway"');
+      expect(html, item.mode).toContain(item.expectedEqToken);
+      expect(html, item.mode).toContain('data-testid="formula-ruler-more-controls"');
+      expect(html, item.mode).not.toMatch(
+        /<details[^>]*data-testid="formula-ruler-more-controls"[^>]*\bopen\b/,
+      );
+    }
+  });
 });

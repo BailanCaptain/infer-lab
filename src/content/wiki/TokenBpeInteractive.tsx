@@ -1,152 +1,33 @@
-import { type KeyboardEvent, useEffect, useId, useState } from "react";
-import type { InteractiveDiagramProps } from "./QuantizationIntuitionInteractive";
-import { eduBtnStyle, WikiEduSandboxShell } from "./WikiEduSandboxShell";
+import { type KeyboardEvent, useEffect, useId, useMemo, useState } from "react";
+import { eduBtnStyle, type InteractiveDiagramProps, WikiEduSandboxShell } from "./WikiEduSandboxShell";
 
 export const TOKEN_BPE_APPROVED_SHA256 = "c3dfda826ef7b7a9ec021d106223506425efe346bd020a5f2553a7f25388a964";
 
-export type TokenBpeStep = 1 | 2 | 3 | 4 | 5;
 export type TokenBpeMode = "sandbox" | "svg";
-
-export interface BpePiece {
-  readonly label: string;
-  readonly sub?: string | undefined;
-  readonly fresh?: boolean | undefined;
-}
-
-export interface TokenBpeStepSpec {
-  readonly step: TokenBpeStep;
-  readonly shortBtn: string;
-  readonly badgeText: string;
-  readonly title: string;
-  readonly takeaway: string;
-  readonly kpi: string;
-  readonly detail: string;
-  readonly activeRules: readonly number[];
-  readonly doneRules: readonly number[];
-  readonly pieces: readonly BpePiece[];
-  readonly tokenId: number | null;
-}
-
-export const BPE_MERGE_RULES = [
-  { id: 1, pair: "E6 + 8E", merged: "E6 8E", note: "「推」前两字节" },
-  { id: 2, pair: "E7 + 90", merged: "E7 90", note: "「理」前两字节" },
-  { id: 3, pair: "E6 8E + A8", merged: "推", note: "凑齐 3 字节「推」" },
-  { id: 4, pair: "E7 90 + 86", merged: "理", note: "凑齐 3 字节「理」" },
-  { id: 5, pair: "推 + 理", merged: "推理", note: "高频双字词成块" },
-] as const;
-
-export const TOKEN_BPE_STEPS: readonly TokenBpeStepSpec[] = [
-  {
-    step: 1,
-    shortBtn: "① 原始 UTF-8 字节",
-    badgeText: "步骤 1 / 5 · 底层单字节",
-    title: "动作 ① · 把「推理」拆成 6 个真实 UTF-8 单字节块",
-    takeaway:
-      "常用汉字在 UTF-8 下各占 3 字节：「推」是 E6 8E A8，「理」是 E7 90 86，256 种单字节兜底零未知词。",
-    kpi: "6 个单字节块 · 0 次合并",
-    detail:
-      "字节级 BPE 将全部 256 个单字节收入基础词表：预切分围栏内「推理」转为 E6 8E A8 E7 90 86 共 6 块，哪怕生僻字或 emoji 最差也可退回单字节表示，无需 <unk>。",
-    activeRules: [],
-    doneRules: [],
-    pieces: [
-      { label: "E6", sub: "推[0]", fresh: true },
-      { label: "8E", sub: "推[1]", fresh: true },
-      { label: "A8", sub: "推[2]", fresh: true },
-      { label: "E7", sub: "理[0]", fresh: true },
-      { label: "90", sub: "理[1]", fresh: true },
-      { label: "86", sub: "理[2]", fresh: true },
-    ],
-    tokenId: null,
-  },
-  {
-    step: 2,
-    shortBtn: "② 合并高频双字节",
-    badgeText: "步骤 2 / 5 · 规则 1 & 2",
-    title: "动作 ② · 按合并表优先级依次并出 E6 8E 与 E7 90",
-    takeaway:
-      "谁在合并表排最前就先并谁：规则 1 并出 E6 8E，规则 2 抢在规则 3 前并出 E7 90，每并 1 次少 1 块。",
-    kpi: "剩 4 块 · 已合并 2 次",
-    detail:
-      "tokenizer.json 保存按共现频次排好序的合并规则表：第 1 轮 E6+8E（规则 1）→ 剩 5 块；第 2 轮 E7+90（规则 2）排名高于 E6 8E+A8（规则 3），先并出 E7 90 → 剩 4 块。",
-    activeRules: [1, 2],
-    doneRules: [1, 2],
-    pieces: [
-      { label: "E6 8E", sub: "规则 1", fresh: true },
-      { label: "A8", sub: "待并" },
-      { label: "E7 90", sub: "规则 2", fresh: true },
-      { label: "86", sub: "待并" },
-    ],
-    tokenId: null,
-  },
-  {
-    step: 3,
-    shortBtn: "③ 凑齐单字「推」「理」",
-    badgeText: "步骤 3 / 5 · 规则 3 & 4",
-    title: "动作 ③ · 规则 3 与规则 4 分别凑齐完整汉字「推」「理」",
-    takeaway:
-      "E6 8E + A8 拼回完整汉字「推」，E7 90 + 86 拼回「理」；若生僻字缺规则（如「犇」），就会停在半字字节块。",
-    kpi: "剩 2 块 · 已合并 4 次",
-    detail:
-      "第 3、4 轮分别合出单字「推」(E6 8E A8) 与「理」(E7 90 86)。对比生僻字「犇」(E7 8A 87)：若合并表只有 E7+8A，就会停在 [E7 8A, 87] 两个半字 token，流式输出需靠 IncrementalDetokenizer 攒齐 3 字节再吐字。",
-    activeRules: [3, 4],
-    doneRules: [1, 2, 3, 4],
-    pieces: [
-      { label: "推", sub: "E6 8E A8", fresh: true },
-      { label: "理", sub: "E7 90 86", fresh: true },
-    ],
-    tokenId: null,
-  },
-  {
-    step: 4,
-    shortBtn: "④ 并成双字词「推理」",
-    badgeText: "步骤 4 / 5 · 规则 5",
-    title: "动作 ④ · 命中规则 5：相邻单字「推 + 理」合为 1 个子词块",
-    takeaway:
-      "「推理」在语料中高频共现，继续合并成单个子词块！6 个字节经 5 次合并浓缩成 1 块，序列长度立减 6 倍。",
-    kpi: "剩 1 块 · 共合并 5 次",
-    detail:
-      "单步块数守恒：N_tok = N_byte - 合并次数 = 6 - 5 = 1。推广到全句「推理引擎怎么工作」8 字（24 字节）：N_tok = 24 - 16（字内合并）- 4（双字成词）= 4 个 token。",
-    activeRules: [5],
-    doneRules: [1, 2, 3, 4, 5],
-    pieces: [{ label: "推理", sub: "6 字节合 1 块", fresh: true }],
-    tokenId: null,
-  },
-  {
-    step: 5,
-    shortBtn: "⑤ 查词表得示意编号",
-    badgeText: "步骤 5 / 5 · 字典映射",
-    title: "动作 ⑤ · 对照配套词表查出示意编号 9123",
-    takeaway: "最终子词块「推理」在词表里查出示意座位号 9123，经上下界安全校验后交由嵌入表抽出浮点数向量。",
-    kpi: "「推理」→ 示意编号 9123",
-    detail:
-      "整句查表得教学示意序列 [9123, 40517, 2256, 1180]（合并表与编号均为示意）。真实 Qwen3-8B 标准词表 vocab_size = 151,936（eos=151645），InputProcessor._validate_model_input 严格拦截 < 0 或超出上界的越界编号。",
-    activeRules: [],
-    doneRules: [1, 2, 3, 4, 5],
-    pieces: [{ label: "推理", sub: "词表条目" }],
-    tokenId: 9123,
-  },
-];
-
 export const TOKEN_BPE_PRESETS = ["tuili", "ben"] as const;
 export type TokenBpePresetId = (typeof TOKEN_BPE_PRESETS)[number];
 
-interface SimRule {
+export interface BpeRuleEntry {
   readonly id: number;
-  readonly rank: number;
   readonly left: string;
   readonly right: string;
   readonly merged: string;
-  readonly stepGroup: 2 | 3 | 4;
+  readonly note: string;
   readonly isCompound?: boolean;
+  readonly isMissing?: boolean;
 }
 
-const SIM_MERGE_TABLE: readonly SimRule[] = [
-  { id: 1, rank: 1, left: "E6", right: "8E", merged: "E6 8E", stepGroup: 2 },
-  { id: 2, rank: 2, left: "E7", right: "90", merged: "E7 90", stepGroup: 2 },
-  { id: 6, rank: 3, left: "E7", right: "8A", merged: "E7 8A", stepGroup: 2 },
-  { id: 3, rank: 4, left: "E6 8E", right: "A8", merged: "推", stepGroup: 3 },
-  { id: 4, rank: 5, left: "E7 90", right: "86", merged: "理", stepGroup: 3 },
-  { id: 5, rank: 6, left: "推", right: "理", merged: "推理", stepGroup: 4, isCompound: true },
+export const BPE_MERGE_RULES: readonly BpeRuleEntry[] = [
+  { id: 1, left: "E6", right: "8E", merged: "E6 8E", note: "「推」前两字节" },
+  { id: 2, left: "E7", right: "90", merged: "E7 90", note: "「理」前两字节" },
+  { id: 3, left: "E6 8E", right: "A8", merged: "推", note: "凑齐 3 字节「推」" },
+  { id: 4, left: "E7 90", right: "86", merged: "理", note: "凑齐 3 字节「理」" },
+  { id: 5, left: "推", right: "理", merged: "推理", note: "高频双字词成块", isCompound: true },
+];
+
+const BEN_MERGE_RULES: readonly BpeRuleEntry[] = [
+  { id: 1, left: "E7", right: "8A", merged: "E7 8A", note: "「犇」前两字节" },
+  { id: 2, left: "E7 8A", right: "87", merged: "缺此规则", note: "词表未收录 · 停在 2 块", isMissing: true },
 ];
 
 const DEMO_VOCAB_IDS: Readonly<Record<string, number>> = {
@@ -168,7 +49,7 @@ export interface BpeTreeNode {
   readonly endByte: number;
   readonly tier: 0 | 1 | 2 | 3;
   readonly ruleId: number | null;
-  readonly createdAtStep: 1 | 2 | 3 | 4;
+  readonly createdAtMerge: number;
   readonly leftChildId: string | null;
   readonly rightChildId: string | null;
 }
@@ -176,22 +57,42 @@ export interface BpeTreeNode {
 export interface BpeSimulationResult {
   readonly preset: TokenBpePresetId;
   readonly word: string;
+  readonly step: number;
+  readonly maxStep: number;
+  readonly isLookupStep: boolean;
   readonly rawHexBytes: readonly string[];
+  readonly rules: readonly BpeRuleEntry[];
   readonly allNodes: readonly BpeTreeNode[];
   readonly activeRootNodes: readonly BpeTreeNode[];
   readonly mergesApplied: number;
-  readonly activeRuleIds: readonly number[];
+  readonly activeRuleId: number | null;
   readonly doneRuleIds: readonly number[];
   readonly tokenIds: readonly number[];
   readonly stoppedEarlyReason: string | null;
+  readonly stepBadge: string;
+  readonly stepSummary: string;
+  readonly kpiText: string;
+  readonly detailTitle: string;
+  readonly detailText: string;
+}
+
+export function getTokenBpeMaxStep(preset: TokenBpePresetId, enableCompoundMerge: boolean): number {
+  if (preset === "ben") return 2; // 0: 3 bytes, 1: E7+8A (stops at 2), 2: vocab lookup
+  return enableCompoundMerge ? 6 : 5; // 0: 6 bytes, 1..5(or 4): 1 merge per step, last: lookup
 }
 
 export function runBpeSimulation(
   preset: TokenBpePresetId,
   enableCompoundMerge: boolean,
-  step: TokenBpeStep,
+  rawStep: number,
 ): BpeSimulationResult {
   const word = preset === "tuili" ? "推理" : "犇";
+  const maxStep = getTokenBpeMaxStep(preset, enableCompoundMerge);
+  const step = Math.min(maxStep, Math.max(0, Math.round(rawStep)));
+  const isLookupStep = step === maxStep;
+  const targetMerges = isLookupStep ? maxStep - 1 : step;
+  const rules = preset === "tuili" ? BPE_MERGE_RULES : BEN_MERGE_RULES;
+
   const encoded = new TextEncoder().encode(word);
   const rawHexBytes = Array.from(encoded, (b) => b.toString(16).toUpperCase().padStart(2, "0"));
 
@@ -202,28 +103,27 @@ export function runBpeSimulation(
     endByte: idx,
     tier: 0,
     ruleId: null,
-    createdAtStep: 1,
+    createdAtMerge: 0,
     leftChildId: null,
     rightChildId: null,
   }));
 
   let working: BpeTreeNode[] = [...allNodes];
   const doneRuleIds: number[] = [];
-  const activeRuleIds: number[] = [];
-  const maxAllowedStepGroup = step === 1 ? 1 : step >= 5 ? 4 : step;
+  let activeRuleId: number | null = null;
+  let lastAppliedRule: BpeRuleEntry | null = null;
 
-  let mergeSeq = 0;
-  while (working.length > 1) {
+  for (let round = 1; round <= targetMerges && working.length > 1; round++) {
     let bestIdx = -1;
-    let bestRule: SimRule | null = null;
+    let bestRule: BpeRuleEntry | null = null;
     for (let i = 0; i < working.length - 1; i++) {
       const a = working[i]!;
       const b = working[i + 1]!;
-      for (const r of SIM_MERGE_TABLE) {
+      for (const r of rules) {
+        if (r.isMissing) continue;
         if (r.isCompound && !enableCompoundMerge) continue;
-        if (r.stepGroup > maxAllowedStepGroup) continue;
         if (r.left === a.label && r.right === b.label) {
-          if (!bestRule || r.rank < bestRule.rank) {
+          if (!bestRule || r.id < bestRule.id) {
             bestRule = r;
             bestIdx = i;
           }
@@ -235,50 +135,101 @@ export function runBpeSimulation(
     const rightNode = working[bestIdx + 1]!;
     const nextTier = Math.min(3, Math.max(leftNode.tier, rightNode.tier) + 1) as 1 | 2 | 3;
     const mergedNode: BpeTreeNode = {
-      nodeId: `m-${mergeSeq++}`,
+      nodeId: `m-${round}`,
       label: bestRule.merged,
       startByte: leftNode.startByte,
       endByte: rightNode.endByte,
       tier: nextTier,
       ruleId: bestRule.id,
-      createdAtStep: bestRule.stepGroup,
+      createdAtMerge: round,
       leftChildId: leftNode.nodeId,
       rightChildId: rightNode.nodeId,
     };
     allNodes.push(mergedNode);
     working = [...working.slice(0, bestIdx), mergedNode, ...working.slice(bestIdx + 2)];
     doneRuleIds.push(bestRule.id);
-    if (bestRule.stepGroup === step) activeRuleIds.push(bestRule.id);
+    if (!isLookupStep && round === step) {
+      activeRuleId = bestRule.id;
+      lastAppliedRule = bestRule;
+    }
   }
 
   let stoppedEarlyReason: string | null = null;
-  if (preset === "ben" && step >= 3) {
-    stoppedEarlyReason = "词表缺 E7 8A + 87 尾规则，停在 2 个半字字节片段";
+  if (preset === "ben" && step >= 1) {
+    stoppedEarlyReason = "词表缺 E7 8A + 87 规则，停在 [E7 8A, 87] 两半字节";
   } else if (preset === "tuili" && !enableCompoundMerge && step >= 4) {
-    stoppedEarlyReason = "末轮双字合并已关闭，停在「推」「理」2 个单字片段";
+    stoppedEarlyReason = "已关闭末轮双字合并，停在「推」「理」2 个单字";
   }
 
   const tokenIds = working.map(
     (node) => DEMO_VOCAB_IDS[node.label] ?? Number.parseInt(node.label.slice(0, 2), 16),
   );
+  const byteCount = rawHexBytes.length;
+  const mergeCount = doneRuleIds.length;
+  const remainCount = working.length;
+  const idListText = tokenIds.join(", ");
+
+  let stepBadge: string;
+  let stepSummary: string;
+  let kpiText: string;
+  if (step === 0) {
+    stepBadge = `第 0 / ${maxStep} 步 · UTF-8 原始字节`;
+    stepSummary = `先将「${word}」按 UTF-8 拆为 ${byteCount} 个原始单字节 [${rawHexBytes.join(" ")}]。256 种单字节全部在基础词表中兜底，绝不产生未知词 <unk>。`;
+    kpiText = `${byteCount} 字节 · 0 次合并`;
+  } else if (isLookupStep) {
+    stepBadge = `第 ${maxStep} / ${maxStep} 步 · 查词表得编号`;
+    stepSummary =
+      preset === "ben"
+        ? `生僻字「犇」无法继续合并，直接把 2 个半字块 [E7 8A, 87] 查表映射为示意编号 [${idListText}]；流式输出时由 IncrementalDetokenizer 攒齐 3 字节再吐出「犇」。`
+        : enableCompoundMerge
+          ? `6 个字节经 5 次逐对合并压成 1 块「推理」，对照词表查出示意编号 [${idListText}]（序列长度较单字节缩小 6 倍）。`
+          : `关闭双字合并后停在「推」「理」2 块，查表得到 2 个示意编号 [${idListText}]。`;
+    kpiText = `「${word}」→ 示意编号 [${idListText}]`;
+  } else {
+    stepBadge = `第 ${step} / ${maxStep} 步 · 规则 ${activeRuleId ?? mergeCount}`;
+    const ruleDesc = lastAppliedRule
+      ? `命中优先级最高的规则 ${lastAppliedRule.id}（${lastAppliedRule.left} + ${lastAppliedRule.right} → ${lastAppliedRule.merged}）`
+      : `已完成 ${mergeCount} 次合并`;
+    const extraStop = stoppedEarlyReason ? `；随后${stoppedEarlyReason}` : "";
+    stepSummary = `每轮只合并排名最前的 1 对相邻块：本轮${ruleDesc}，总块数 −1，剩 ${remainCount} 块${extraStop}。`;
+    kpiText = `${byteCount} 字节 − ${mergeCount} 次合并 = 剩 ${remainCount} 块`;
+  }
+
+  const detailTitle =
+    preset === "ben"
+      ? "生僻字「犇」(E7 8A 87) 与流式反分词缓冲"
+      : "「推理」(E6 8E A8 E7 90 86) 单步块数守恒与词表规模";
+  const detailText =
+    preset === "ben"
+      ? "常用汉字 UTF-8 占 3 字节。当合并表只收录 E7+8A 而缺少 E7 8A+87 时，「犇」停在 [E7 8A, 87] 两个半字 token；流式生成吐出第一个半字编号时，主机端 IncrementalDetokenizer 会暂存字节缓冲，待下一编号 87 凑齐完整 3 字节后再吐出「犇」避免乱码。"
+      : "每次合并严格消耗 1 对相邻块，满足 N_tok = N_byte − 合并次数（全句「推理引擎怎么工作」8 字 24 字节 = 24 − 16 字内 − 4 双字 = 4 token）。图中合并表与编号为教学示意；真实 Qwen3-8B 标准词表 vocab_size = 151,936（eos = 151645）。";
 
   return {
     preset,
     word,
+    step,
+    maxStep,
+    isLookupStep,
     rawHexBytes,
+    rules,
     allNodes,
     activeRootNodes: working,
-    mergesApplied: doneRuleIds.length,
-    activeRuleIds,
+    mergesApplied: mergeCount,
+    activeRuleId,
     doneRuleIds,
     tokenIds,
     stoppedEarlyReason,
+    stepBadge,
+    stepSummary,
+    kpiText,
+    detailTitle,
+    detailText,
   };
 }
 
 export interface TokenBpeInteractiveProps extends InteractiveDiagramProps {
   readonly initialMode?: TokenBpeMode | undefined;
-  readonly initialStep?: TokenBpeStep | undefined;
+  readonly initialStep?: number | undefined;
   readonly initialPreset?: TokenBpePresetId | undefined;
   readonly initialCompoundMerge?: boolean | undefined;
 }
@@ -296,35 +247,55 @@ export function TokenBpeInteractive({
   initialCompoundMerge = true,
 }: TokenBpeInteractiveProps) {
   const [mode, setMode] = useState<TokenBpeMode>(initialMode);
-  const [step, setStep] = useState<TokenBpeStep>(initialStep);
   const [preset, setPreset] = useState<TokenBpePresetId>(initialPreset);
   const [compoundMerge, setCompoundMerge] = useState<boolean>(initialCompoundMerge);
+  const [step, setStep] = useState<number>(() =>
+    Math.min(getTokenBpeMaxStep(initialPreset, initialCompoundMerge), Math.max(0, initialStep)),
+  );
   const [playing, setPlaying] = useState(false);
 
-  const spec = TOKEN_BPE_STEPS[step - 1]!;
-  const sim = runBpeSimulation(preset, compoundMerge, step);
+  const sim = useMemo(() => runBpeSimulation(preset, compoundMerge, step), [preset, compoundMerge, step]);
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const mTeal = `${id}-${uid}-bpe-teal`;
   const mAmber = `${id}-${uid}-bpe-amber`;
 
   useEffect(() => {
     if (!playing || mode !== "sandbox") return;
+    const maxS = getTokenBpeMaxStep(preset, compoundMerge);
     const timer = setInterval(() => {
       setStep((prev) => {
-        if (prev >= 5) {
+        if (prev >= maxS) {
           setPlaying(false);
-          return 5;
+          return maxS;
         }
-        return (prev + 1) as TokenBpeStep;
+        return prev + 1;
       });
-    }, 1800);
+    }, 1450);
     return () => clearInterval(timer);
-  }, [playing, mode]);
+  }, [playing, mode, preset, compoundMerge]);
 
-  const selectStep = (next: TokenBpeStep) => {
+  const selectStep = (next: number) => {
     setPlaying(false);
     setMode("sandbox");
-    setStep(next);
+    setStep(Math.min(sim.maxStep, Math.max(0, next)));
+  };
+
+  const switchPreset = (nextPreset: TokenBpePresetId) => {
+    setPlaying(false);
+    setMode("sandbox");
+    setPreset(nextPreset);
+    setStep(1);
+  };
+
+  const toggleCompound = () => {
+    setPlaying(false);
+    setMode("sandbox");
+    setCompoundMerge((prev) => {
+      const next = !prev;
+      const nextMax = getTokenBpeMaxStep(preset, next);
+      setStep((s) => Math.min(s, nextMax));
+      return next;
+    });
   };
 
   const togglePlay = () => {
@@ -333,7 +304,7 @@ export function TokenBpeInteractive({
       setPlaying(false);
       return;
     }
-    if (step >= 5) setStep(1);
+    if (sim.step >= sim.maxStep) setStep(0);
     setPlaying(true);
   };
 
@@ -351,21 +322,12 @@ export function TokenBpeInteractive({
     switch (event.key) {
       case "ArrowRight":
         event.preventDefault();
-        selectStep(Math.min(5, step + 1) as TokenBpeStep);
+        selectStep(sim.step + 1);
         break;
       case "ArrowLeft":
         event.preventDefault();
-        selectStep(Math.max(1, step - 1) as TokenBpeStep);
+        selectStep(sim.step - 1);
         break;
-      case "1":
-      case "2":
-      case "3":
-      case "4":
-      case "5":
-        event.preventDefault();
-        selectStep(Number(event.key) as TokenBpeStep);
-        break;
-      case "0":
       case "Escape":
         event.preventDefault();
         setPlaying(false);
@@ -374,24 +336,15 @@ export function TokenBpeInteractive({
     }
   };
 
-  const mergeCount = sim.mergesApplied;
-  const remainCount = sim.activeRootNodes.length;
   const byteCount = sim.rawHexBytes.length;
-  const idListText = sim.tokenIds.join(", ");
-
-  const dynamicKpi =
-    preset === "tuili" && compoundMerge
-      ? spec.kpi
-      : step === 5
-        ? `「${sim.word}」→ 示意编号 [${idListText}]`
-        : `${byteCount} 字节 − ${mergeCount} 次合并 = 剩 ${remainCount} 块`;
-
-  const dynamicTakeaway =
-    preset === "tuili" && compoundMerge
-      ? spec.takeaway
-      : sim.stoppedEarlyReason
-        ? `「${sim.word}」(${byteCount} 字节)：${sim.stoppedEarlyReason}；${step === 5 ? `最终查出 ${remainCount} 个示意编号 [${idListText}]，256 单字节兜底永不报未知词！` : `当前经 ${mergeCount} 次合并剩 ${remainCount} 个片段。`}`
-        : `「${sim.word}」先由 UTF-8 拆出 ${byteCount} 个原始字节 [${sim.rawHexBytes.join(" ")}]，本步累计合并 ${mergeCount} 次，剩余 ${remainCount} 个片段。`;
+  const remainCount = sim.activeRootNodes.length;
+  const leafSpan = byteCount === 6 ? 88 : 156;
+  const leafStartX = byteCount === 6 ? 24 : 68;
+  const leafW = byteCount === 6 ? 76 : 118;
+  const nodeMap = new Map(sim.allNodes.map((n) => [n.nodeId, n]));
+  const rootIds = new Set(sim.activeRootNodes.map((n) => n.nodeId));
+  const cxOf = (n: BpeTreeNode) => leafStartX + ((n.startByte + n.endByte) / 2) * leafSpan + leafW / 2;
+  const yOf = (tier: BpeTreeNode["tier"]) => 22 + tier * 56;
 
   return (
     <WikiEduSandboxShell
@@ -406,13 +359,14 @@ export function TokenBpeInteractive({
       scrollRef={scrollRef}
       scrollable={scrollable}
       onScroll={onScroll}
-      kickerTag="母版 A · 分步机制演化"
-      kickerTitle="字节级 BPE 分词（UTF-8 字节 → 逐轮合并 → Token ID）"
-      question="为什么常见词变成 1 个编号，生僻字却会被拆成两半字节且从不报未知词？"
-      toolbarLabel="字节级 BPE 五步合并演化控制"
+      kickerTag="交互沙盘 · 逐对归并演化"
+      kickerTitle="字节级 BPE 分词（每步仅合并排名最前的 1 对）"
+      question="为什么常见词能合并成 1 个编号，生僻字却会停在半字字节且永不报未知词？"
+      toolbarLabel="字节级 BPE 逐轮合并控制"
       onToolbarKeyDown={handleKeyDown}
       extraRootAttrs={{
-        "data-step": step,
+        "data-step": sim.step,
+        "data-max-step": sim.maxStep,
         "data-preset": preset,
         "data-compound": compoundMerge ? "true" : "false",
       }}
@@ -427,59 +381,50 @@ export function TokenBpeInteractive({
               style={eduBtnStyle(playing, "dark")}
               onClick={togglePlay}
             >
-              {playing ? "⏸ 暂停演示" : "▶ 自动演示"}
+              {playing ? "暂停" : "▶ 自动单步"}
             </button>
             <button
               type="button"
               className="wiki-edu-btn"
-              disabled={step <= 1}
+              data-testid="token-bpe-prev"
+              disabled={sim.step <= 0}
               style={eduBtnStyle(false)}
-              onClick={() => selectStep(Math.max(1, step - 1) as TokenBpeStep)}
+              onClick={() => selectStep(sim.step - 1)}
             >
-              ‹ 上一步
+              ‹ 上一轮
             </button>
             <button
               type="button"
               className="wiki-edu-btn"
-              disabled={step >= 5}
-              style={eduBtnStyle(false)}
-              onClick={() => selectStep(Math.min(5, step + 1) as TokenBpeStep)}
+              data-testid="token-bpe-next"
+              disabled={sim.step >= sim.maxStep}
+              style={eduBtnStyle(sim.step < sim.maxStep, "teal")}
+              onClick={() => selectStep(sim.step + 1)}
             >
-              下一步 ›
+              下一轮 ›
             </button>
-            {TOKEN_BPE_STEPS.map((item) => {
-              const active = mode === "sandbox" && step === item.step;
-              return (
-                <button
-                  key={item.step}
-                  type="button"
-                  className="wiki-edu-btn"
-                  data-testid={`token-bpe-step-${item.step}`}
-                  aria-pressed={active}
-                  aria-current={active ? "step" : undefined}
-                  style={eduBtnStyle(active, "teal")}
-                  onClick={() => selectStep(item.step)}
-                >
-                  {item.shortBtn}
-                </button>
-              );
-            })}
+            <button
+              type="button"
+              className="wiki-edu-btn"
+              data-testid="token-bpe-lookup"
+              aria-pressed={mode === "sandbox" && sim.isLookupStep}
+              style={eduBtnStyle(mode === "sandbox" && sim.isLookupStep, "accent")}
+              onClick={() => selectStep(sim.maxStep)}
+            >
+              {`直达查词表 (${sim.maxStep}/${sim.maxStep})`}
+            </button>
           </div>
 
-          <fieldset className="wiki-edu-btn-row" aria-label="输入词预设与双字合并开关">
+          <fieldset className="wiki-edu-btn-row" aria-label="输入词与双字合并开关">
             <button
               type="button"
               className="wiki-edu-btn"
               data-testid="token-bpe-preset-tuili"
               aria-pressed={mode === "sandbox" && preset === "tuili"}
               style={eduBtnStyle(mode === "sandbox" && preset === "tuili", "dark")}
-              onClick={() => {
-                setPlaying(false);
-                setMode("sandbox");
-                setPreset("tuili");
-              }}
+              onClick={() => switchPreset("tuili")}
             >
-              预设：「推理」(6字节)
+              常见词「推理」(6 字节)
             </button>
             <button
               type="button"
@@ -487,50 +432,44 @@ export function TokenBpeInteractive({
               data-testid="token-bpe-preset-ben"
               aria-pressed={mode === "sandbox" && preset === "ben"}
               style={eduBtnStyle(mode === "sandbox" && preset === "ben", "dark")}
-              onClick={() => {
-                setPlaying(false);
-                setMode("sandbox");
-                setPreset("ben");
-              }}
+              onClick={() => switchPreset("ben")}
             >
-              生僻字：「犇」(3字节停2块)
+              生僻字「犇」(3 字节停 2 块)
             </button>
-            <button
-              type="button"
-              className="wiki-edu-btn"
-              data-testid="token-bpe-toggle-compound"
-              aria-pressed={mode === "sandbox" && compoundMerge}
-              style={eduBtnStyle(mode === "sandbox" && compoundMerge, "teal")}
-              onClick={() => {
-                setPlaying(false);
-                setMode("sandbox");
-                setCompoundMerge((v) => !v);
-              }}
-            >
-              {compoundMerge ? "末轮双字合并：开" : "末轮双字合并：关"}
-            </button>
+            {preset === "tuili" && (
+              <button
+                type="button"
+                className="wiki-edu-btn"
+                data-testid="token-bpe-toggle-compound"
+                aria-pressed={mode === "sandbox" && compoundMerge}
+                style={eduBtnStyle(mode === "sandbox" && compoundMerge, "teal")}
+                onClick={toggleCompound}
+              >
+                {compoundMerge ? "末轮双字合并：开" : "末轮双字合并：关"}
+              </button>
+            )}
           </fieldset>
         </>
       }
-      takeawayBadge={spec.badgeText}
-      takeawayTone={sim.stoppedEarlyReason ? "warn" : step === 4 || step === 5 ? "accent" : "default"}
-      takeaway={dynamicTakeaway}
-      kpi={dynamicKpi}
-      detailsSummary="查看工程与源码细节（块数守恒公式 / 半字流式反分词 / 151936 词表校验）"
+      takeawayBadge={sim.stepBadge}
+      takeawayTone={sim.stoppedEarlyReason ? "warn" : sim.isLookupStep ? "accent" : "default"}
+      takeaway={sim.stepSummary}
+      kpi={sim.kpiText}
+      detailsSummary="查看块数守恒公式、半字流式反分词与 151,936 词表说明"
       detailsContent={
         <>
-          <strong>{spec.title}</strong>：{spec.detail}
+          <strong>{sim.detailTitle}</strong>：{sim.detailText}
         </>
       }
     >
-      <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
         <div className="wiki-edu-panel">
           <div className="wiki-edu-panel-head">
             <span className="wiki-edu-panel-title">
-              {`UTF-8 原始字节块 → 逐轮最高优合并树 → 最终序列（原文：「${sim.word}」）`}
+              {`UTF-8 原始字节 → 逐轮归并树 → 词表映射（原文：「${sim.word}」）`}
             </span>
             <span className={`wiki-edu-badge ${sim.stoppedEarlyReason ? "is-warn" : "is-good"}`}>
-              {`${byteCount} 字节 − ${mergeCount} 次合并 = ${remainCount} 块`}
+              {`${byteCount} 字节 − ${sim.mergesApplied} 次合并 = ${remainCount} 块`}
             </span>
           </div>
 
@@ -540,7 +479,7 @@ export function TokenBpeInteractive({
             height="244"
             style={{ width: "100%", height: "auto", display: "block" }}
             role="img"
-            aria-label={`BPE 合并演化树：「${sim.word}」步骤 ${step}`}
+            aria-label={`BPE 逐轮归并树：「${sim.word}」第 ${sim.step} / ${sim.maxStep} 步`}
           >
             <defs>
               <marker
@@ -567,105 +506,83 @@ export function TokenBpeInteractive({
               </marker>
             </defs>
 
-            {(() => {
-              const leafSpan = byteCount === 6 ? 88 : 156;
-              const leafStartX = byteCount === 6 ? 24 : 68;
-              const leafW = byteCount === 6 ? 76 : 118;
-              const nodeMap = new Map(sim.allNodes.map((n) => [n.nodeId, n]));
-              const rootIds = new Set(sim.activeRootNodes.map((n) => n.nodeId));
-              const cxOf = (n: BpeTreeNode) =>
-                leafStartX + ((n.startByte + n.endByte) / 2) * leafSpan + leafW / 2;
-              const yOf = (tier: BpeTreeNode["tier"]) => 22 + tier * 56;
+            {sim.allNodes
+              .filter((n) => n.leftChildId && n.rightChildId)
+              .map((parent) => {
+                const left = nodeMap.get(parent.leftChildId!)!;
+                const right = nodeMap.get(parent.rightChildId!)!;
+                const px = cxOf(parent);
+                const py = yOf(parent.tier);
+                const isFresh = !sim.isLookupStep && parent.createdAtMerge === sim.step;
+                const stroke = isFresh ? "#087f73" : "#4c65b6";
+                return (
+                  <g key={`wire-${parent.nodeId}`}>
+                    <path
+                      d={`M ${cxOf(left)} ${yOf(left.tier) + 34} L ${px - 10} ${py}`}
+                      fill="none"
+                      stroke={stroke}
+                      strokeWidth={isFresh ? "2.2" : "1.5"}
+                    />
+                    <path
+                      d={`M ${cxOf(right)} ${yOf(right.tier) + 34} L ${px + 10} ${py}`}
+                      fill="none"
+                      stroke={stroke}
+                      strokeWidth={isFresh ? "2.2" : "1.5"}
+                    />
+                  </g>
+                );
+              })}
 
+            {sim.allNodes.map((node) => {
+              const cx = cxOf(node);
+              const ny = yOf(node.tier);
+              const boxW = node.tier === 0 ? leafW : Math.min(168, leafW + node.tier * 22);
+              const isRoot = rootIds.has(node.nodeId);
+              const isFresh = !sim.isLookupStep && node.createdAtMerge === sim.step && sim.step > 0;
+              const fill = isFresh ? "#ddf4ef" : isRoot ? "#fff4cf" : "#fbfaf6";
+              const stroke = isFresh ? "#087f73" : isRoot ? "#c78300" : "#d8d8cf";
               return (
-                <>
-                  {sim.allNodes
-                    .filter((n) => n.leftChildId && n.rightChildId)
-                    .map((parent) => {
-                      const left = nodeMap.get(parent.leftChildId!)!;
-                      const right = nodeMap.get(parent.rightChildId!)!;
-                      const px = cxOf(parent);
-                      const py = yOf(parent.tier);
-                      const isFresh = parent.createdAtStep === step;
-                      const stroke = isFresh ? "#087f73" : "#4c65b6";
-                      return (
-                        <g key={`wire-${parent.nodeId}`}>
-                          <path
-                            d={`M ${cxOf(left)} ${yOf(left.tier) + 34} L ${px - 10} ${py}`}
-                            fill="none"
-                            stroke={stroke}
-                            strokeWidth={isFresh ? "2" : "1.5"}
-                          />
-                          <path
-                            d={`M ${cxOf(right)} ${yOf(right.tier) + 34} L ${px + 10} ${py}`}
-                            fill="none"
-                            stroke={stroke}
-                            strokeWidth={isFresh ? "2" : "1.5"}
-                          />
-                        </g>
-                      );
-                    })}
-
-                  {sim.allNodes.map((node) => {
-                    const cx = cxOf(node);
-                    const ny = yOf(node.tier);
-                    const boxW = node.tier === 0 ? leafW : Math.min(168, leafW + node.tier * 22);
-                    const isRoot = rootIds.has(node.nodeId);
-                    const isFresh = node.createdAtStep === step && step > 1;
-                    const fill = isFresh ? "#ddf4ef" : isRoot ? "#fff4cf" : "#fbfaf6";
-                    const stroke = isFresh ? "#087f73" : isRoot ? "#c78300" : "#d8d8cf";
-                    return (
-                      <g key={node.nodeId}>
-                        <rect
-                          x={cx - boxW / 2}
-                          y={ny}
-                          width={boxW}
-                          height="34"
-                          rx="7"
-                          fill={fill}
-                          stroke={stroke}
-                          strokeWidth={isRoot || isFresh ? "1.8" : "1.3"}
-                        />
-                        <text
-                          x={cx}
-                          y={ny + 22}
-                          textAnchor="middle"
-                          fontSize="12"
-                          fontWeight="700"
-                          fill="#17211f"
-                        >
-                          {node.ruleId ? `R${node.ruleId}:${node.label}` : `0x${node.label}`}
-                        </text>
-                      </g>
-                    );
-                  })}
-
-                  {sim.stoppedEarlyReason && (
-                    <g>
-                      <rect
-                        x="44"
-                        y="190"
-                        width="472"
-                        height="34"
-                        rx="7"
-                        fill="#fff0e9"
-                        stroke="#b54237"
-                        strokeDasharray="4 3"
-                      />
-                      <text x="280" y="212" textAnchor="middle" fontSize="12" fontWeight="700" fill="#b54237">
-                        {`⏸ ${sim.stoppedEarlyReason}`}
-                      </text>
-                    </g>
-                  )}
-                </>
+                <g key={node.nodeId}>
+                  <rect
+                    x={cx - boxW / 2}
+                    y={ny}
+                    width={boxW}
+                    height="34"
+                    rx="7"
+                    fill={fill}
+                    stroke={stroke}
+                    strokeWidth={isRoot || isFresh ? "1.8" : "1.3"}
+                  />
+                  <text x={cx} y={ny + 22} textAnchor="middle" fontSize="12" fontWeight="700" fill="#17211f">
+                    {node.ruleId ? `R${node.ruleId}:${node.label}` : `0x${node.label}`}
+                  </text>
+                </g>
               );
-            })()}
+            })}
+
+            {sim.stoppedEarlyReason && (
+              <g>
+                <rect
+                  x="40"
+                  y="192"
+                  width="490"
+                  height="34"
+                  rx="7"
+                  fill="#fff0e9"
+                  stroke="#b54237"
+                  strokeDasharray="4 3"
+                />
+                <text x="285" y="214" textAnchor="middle" fontSize="12" fontWeight="700" fill="#b54237">
+                  {`停止合并：${sim.stoppedEarlyReason}`}
+                </text>
+              </g>
+            )}
 
             <path
-              className={`wiki-edu-wire${step === 5 ? " is-flow" : ""}`}
+              className={`wiki-edu-wire${sim.isLookupStep ? " is-flow" : ""}`}
               d="M 556 122 L 592 122"
-              stroke={step === 5 ? "#c78300" : "#087f73"}
-              markerEnd={`url(#${step === 5 ? mAmber : mTeal})`}
+              stroke={sim.isLookupStep ? "#c78300" : "#087f73"}
+              markerEnd={`url(#${sim.isLookupStep ? mAmber : mTeal})`}
             />
 
             <rect
@@ -674,24 +591,24 @@ export function TokenBpeInteractive({
               width="226"
               height="202"
               rx="10"
-              fill={step === 5 ? "#fff4cf" : "#fbfaf6"}
-              stroke={step === 5 ? "#c78300" : "#d8d8cf"}
+              fill={sim.isLookupStep ? "#fff4cf" : "#fbfaf6"}
+              stroke={sim.isLookupStep ? "#c78300" : "#d8d8cf"}
               strokeWidth="1.6"
             />
             <text x="711" y="48" textAnchor="middle" fontSize="13" fontWeight="700" fill="#17211f">
-              {step === 5 ? "词表映射结果" : "待查表序列出口"}
+              {sim.isLookupStep ? "词表映射结果" : "当前序列片段"}
             </text>
-            <text x="711" y="72" textAnchor="middle" fontSize="12" fill="#66716d">
-              {`当前剩 ${remainCount} 个根片段`}
+            <text x="711" y="70" textAnchor="middle" fontSize="12" fill="#66716d">
+              {`剩余 ${remainCount} 块（${sim.rawHexBytes.join(" ")}）`}
             </text>
-            {step === 5 ? (
+            {sim.isLookupStep ? (
               sim.activeRootNodes.map((rn, idx) => (
                 <g key={`out-${rn.nodeId}`}>
                   <rect
                     x="614"
-                    y={90 + idx * 54}
+                    y={88 + idx * 52}
                     width="194"
-                    height="42"
+                    height="40"
                     rx="7"
                     fill="#ffffff"
                     stroke="#c78300"
@@ -699,26 +616,24 @@ export function TokenBpeInteractive({
                   />
                   <text
                     x="711"
-                    y={116 + idx * 54}
+                    y={113 + idx * 52}
                     textAnchor="middle"
                     fontSize="12"
                     fontWeight="700"
                     fill="#17211f"
                   >
-                    {remainCount === 1
-                      ? `示意编号 ${sim.tokenIds[idx]}`
-                      : `「${rn.label}」→ 示意编号 ${sim.tokenIds[idx]}`}
+                    {`「${rn.label}」→ 示意编号 ${sim.tokenIds[idx]}`}
                   </text>
                 </g>
               ))
             ) : (
               <g>
-                <rect x="614" y="96" width="194" height="58" rx="7" fill="#ddf4ef" stroke="#087f73" />
-                <text x="711" y="122" textAnchor="middle" fontSize="12" fontWeight="700" fill="#087f73">
-                  {sim.activeRootNodes.map((n) => n.label).join(" · ")}
+                <rect x="614" y="92" width="194" height="62" rx="7" fill="#ddf4ef" stroke="#087f73" />
+                <text x="711" y="118" textAnchor="middle" fontSize="12" fontWeight="700" fill="#087f73">
+                  {sim.activeRootNodes.map((n) => n.label).join(" ")}
                 </text>
-                <text x="711" y="142" textAnchor="middle" fontSize="12" fill="#66716d">
-                  待第 ⑤ 步查词表编号
+                <text x="711" y="140" textAnchor="middle" fontSize="12" fill="#66716d">
+                  {`第 ${sim.maxStep} 步查词表映射编号`}
                 </text>
               </g>
             )}
@@ -728,78 +643,45 @@ export function TokenBpeInteractive({
           </svg>
         </div>
 
-        <div className="wiki-edu-dual-grid">
-          <div className="wiki-edu-panel">
-            <div className="wiki-edu-panel-head">
-              <span className="wiki-edu-panel-title">{`当前切块序列（原文：「${sim.word}」）`}</span>
-              <span className="wiki-edu-badge is-good">{`UTF-8: ${sim.rawHexBytes.join(" ")}`}</span>
-            </div>
-            <div className="wiki-edu-chunks-wrap">
-              {sim.activeRootNodes.map((node, idx) => (
-                <div
-                  key={node.nodeId}
-                  className={`wiki-edu-chunk-pill${node.createdAtStep === step && step > 1 ? " is-last" : ""}`}
-                >
-                  <strong>{node.label}</strong>
+        <div className="wiki-edu-panel">
+          <div className="wiki-edu-panel-head">
+            <span className="wiki-edu-panel-title">合并优先级表（排位越靠前越先合并）</span>
+            <span className="wiki-edu-badge is-mid">{`已应用 ${sim.mergesApplied} 次合并`}</span>
+          </div>
+          <div className="wiki-edu-tok-list">
+            {sim.rules.map((rule) => {
+              const isDisabledCompound = Boolean(rule.isCompound && !compoundMerge);
+              const isActive = sim.activeRuleId === rule.id;
+              const isDone = sim.doneRuleIds.includes(rule.id);
+              const tone =
+                rule.isMissing || isDisabledCompound
+                  ? "is-cow"
+                  : isActive
+                    ? "is-sys is-hit"
+                    : isDone
+                      ? "is-priv"
+                      : "is-empty";
+              return (
+                <div key={`${preset}-${rule.id}`} className={`wiki-edu-tok-pill ${tone}`}>
                   <span>
-                    {step === 5
-                      ? `示意 ID ${sim.tokenIds[idx]}`
-                      : node.ruleId
-                        ? `规则 ${node.ruleId}`
-                        : "单字节"}
+                    {rule.isMissing
+                      ? `缺项：${rule.left} + ${rule.right} → 无法合并`
+                      : `规则 ${rule.id}：${rule.left} + ${rule.right} → ${rule.merged}`}
+                  </span>
+                  <span className="wiki-edu-ptr-tag">
+                    {rule.isMissing
+                      ? "无此规则 · 停驻"
+                      : isDisabledCompound
+                        ? "开关已关"
+                        : isActive
+                          ? "本轮命中"
+                          : isDone
+                            ? "已合并"
+                            : rule.note}
                   </span>
                 </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="wiki-edu-panel">
-            <div className="wiki-edu-panel-head">
-              <span className="wiki-edu-panel-title">合并优先级表（越靠上越先用）</span>
-              <span className="wiki-edu-badge is-mid">{`已触发 ${mergeCount} 次合并`}</span>
-            </div>
-            <div className="wiki-edu-tok-list">
-              {(preset === "ben"
-                ? [
-                    { id: 6, pair: "E7 + 8A", merged: "E7 8A", note: "「犇」前两字节" },
-                    { id: 99, pair: "E7 8A + 87", merged: "缺失规则", note: "词表未收录 · 停在2块" },
-                  ]
-                : BPE_MERGE_RULES
-              ).map((rule) => {
-                const isMissing = rule.id === 99;
-                const isDisabledCompound = rule.id === 5 && !compoundMerge;
-                const isActive = sim.activeRuleIds.includes(rule.id);
-                const isDone = sim.doneRuleIds.includes(rule.id);
-                const tone =
-                  isMissing || isDisabledCompound
-                    ? "is-cow"
-                    : isActive
-                      ? "is-sys is-hit"
-                      : isDone
-                        ? "is-priv"
-                        : "is-empty";
-                return (
-                  <div key={rule.id} className={`wiki-edu-tok-pill ${tone}`}>
-                    <span>
-                      {isMissing
-                        ? `缺项：${rule.pair} → 停驻`
-                        : `规则 ${rule.id}：${rule.pair} → ${rule.merged}`}
-                    </span>
-                    <span className="wiki-edu-ptr-tag">
-                      {isMissing
-                        ? "✗ 无此规则"
-                        : isDisabledCompound
-                          ? "⏸ 开关已关"
-                          : isActive
-                            ? "⚡ 本步合并"
-                            : isDone
-                              ? "✓ 已并"
-                              : rule.note}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
+              );
+            })}
           </div>
         </div>
       </div>

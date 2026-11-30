@@ -316,25 +316,53 @@ function WikiPanelView({
       <ReaderResizeHandle side="assistant" />
       <header className="wiki-panel-head">
         <div className="wiki-panel-tabs" role="tablist" aria-label="知识库助手" onKeyDown={onTabKey}>
-          {visibleTabs.map((t) => (
-            <button
-              key={t.id}
-              ref={(el) => {
-                tabRefs.current[t.id] = el;
-              }}
-              type="button"
-              role="tab"
-              id={tabIdOf(t.id)}
-              data-tier={t.authoring ? "authoring" : "reader"}
-              aria-controls={panelIdOf(t.id)}
-              aria-selected={tab === t.id}
-              tabIndex={tab === t.id ? 0 : -1}
-              onClick={() => openPanel(t.id)}
-            >
-              {t.label}
-              {t.id === "review" && pending > 0 && <span className="wiki-panel-badge">{pending}</span>}
-            </button>
-          ))}
+          <div className="wiki-panel-tab-group" data-group="reader">
+            {visibleTabs
+              .filter((t) => !t.authoring)
+              .map((t) => (
+                <button
+                  key={t.id}
+                  ref={(el) => {
+                    tabRefs.current[t.id] = el;
+                  }}
+                  type="button"
+                  role="tab"
+                  id={tabIdOf(t.id)}
+                  data-tier="reader"
+                  aria-controls={panelIdOf(t.id)}
+                  aria-selected={tab === t.id}
+                  tabIndex={tab === t.id ? 0 : -1}
+                  onClick={() => openPanel(t.id)}
+                >
+                  {t.label}
+                </button>
+              ))}
+          </div>
+          {visibleTabs.some((t) => t.authoring) && (
+            <div className="wiki-panel-tab-group" data-group="authoring">
+              {visibleTabs
+                .filter((t) => t.authoring)
+                .map((t) => (
+                  <button
+                    key={t.id}
+                    ref={(el) => {
+                      tabRefs.current[t.id] = el;
+                    }}
+                    type="button"
+                    role="tab"
+                    id={tabIdOf(t.id)}
+                    data-tier="authoring"
+                    aria-controls={panelIdOf(t.id)}
+                    aria-selected={tab === t.id}
+                    tabIndex={tab === t.id ? 0 : -1}
+                    onClick={() => openPanel(t.id)}
+                  >
+                    {t.label}
+                    {t.id === "review" && pending > 0 && <span className="wiki-panel-badge">{pending}</span>}
+                  </button>
+                ))}
+            </div>
+          )}
         </div>
         <div className="wiki-panel-head-actions">
           {!isBackendUnavailable && (

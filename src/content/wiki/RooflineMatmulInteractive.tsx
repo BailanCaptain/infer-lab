@@ -1,6 +1,5 @@
 import { type KeyboardEvent, useId, useMemo, useState } from "react";
-import type { InteractiveDiagramProps } from "./QuantizationIntuitionInteractive";
-import { eduBtnStyle, WikiEduSandboxShell } from "./WikiEduSandboxShell";
+import { eduBtnStyle, type InteractiveDiagramProps, WikiEduSandboxShell } from "./WikiEduSandboxShell";
 
 export const ROOFLINE_MATMUL_INTENSITY_APPROVED_SHA256 =
   "63d36b197ada3c087177a84eb7636481c3ae2abe53d18edb817de46360ef903e";
@@ -223,8 +222,9 @@ export function RooflineMatmulInteractive({
   const calloutX = Math.min(296, Math.max(108, dotX));
   const calloutY = dotY > 112 ? dotY - 14 : Math.min(168, dotY + 22);
 
+  const ridgeM = state.precision === "W8A8" ? 235 : 222;
   const isSinglePreset = mode === "sandbox" && state.mRows === 1 && state.precision === "BF16";
-  const isWatershedPreset = mode === "sandbox" && state.mRows >= 222 && state.mRows <= 234;
+  const isWatershedPreset = mode === "sandbox" && state.mRows === ridgeM;
   const isPrefillPreset = mode === "sandbox" && state.mRows === 512;
 
   return (
@@ -303,9 +303,9 @@ export function RooflineMatmulInteractive({
               data-testid="roofline-preset-watershed"
               aria-pressed={isWatershedPreset}
               style={eduBtnStyle(isWatershedPreset, "teal")}
-              onClick={() => applyM(228)}
+              onClick={() => applyM(ridgeM)}
             >
-              试试 M=228 分水岭
+              {`试试 M=${ridgeM} 脊点`}
             </button>
             <button
               type="button"
@@ -370,17 +370,23 @@ export function RooflineMatmulInteractive({
             <div className="wiki-edu-track">
               <div
                 className="wiki-edu-op is-piece"
-                style={{ flex: Math.max(0.22, state.weightMiB / state.totalMiB) }}
+                style={{ flex: Math.max(0.06, state.weightMiB / state.totalMiB) }}
               >
                 {`权重 ${state.weightMiB.toFixed(0)}M`}
               </div>
               <div
                 className="wiki-edu-op is-full"
-                style={{ flex: Math.max(0.18, state.actMiB / state.totalMiB) }}
+                style={{ flex: Math.max(0.03, state.actMiB / state.totalMiB) }}
               >
-                {`激活 ${state.actMiB.toFixed(2)}M`}
+                {state.actMiB / state.totalMiB >= 0.14 ? `激活 ${state.actMiB.toFixed(2)}M` : ""}
               </div>
             </div>
+            {state.actMiB / state.totalMiB < 0.14 && (
+              <div className="wiki-edu-lane-label" style={{ marginTop: 2 }}>
+                <span>激活读写仅占极窄比例（几乎全在搬权重）</span>
+                <span className="mono">{`激活 ${state.actMiB.toFixed(2)} MiB (${(100 - state.weightSharePct).toFixed(2)}%)`}</span>
+              </div>
+            )}
           </div>
 
           <div className="wiki-edu-metrics">

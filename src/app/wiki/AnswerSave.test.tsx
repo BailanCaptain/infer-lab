@@ -64,7 +64,8 @@ describe("AnswerSave 退回审阅与失败耗尽恢复入口", () => {
     );
     expect(html).toContain("查看保存结果");
     expect(html).toContain("重新生成待审稿");
-    expect(html).toContain("消耗 Codex 的 ChatGPT 账户额度");
+    expect(html).toContain("调用当前已配置的模型");
+    expect(html).not.toContain("ChatGPT 账户额度");
     expect(html).toContain("不会自动重跑");
 
     // 点击「查看保存结果」看退回记录：只打开旧审阅单，绝不自动重跑或发 newAttempt

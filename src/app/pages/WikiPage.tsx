@@ -995,15 +995,23 @@ export const Article = memo(function Article({
       alignCalcLabels(el);
     };
     align();
-    // 只跟宽度走：对齐本身会改变正文高度，按高度触发会自己追自己
+    // 只跟宽度走：对齐本身会改变正文高度，按高度触发会自己追自己；
+    // 拖拽调宽期间防抖，避免每像素触发整页算式标签强制回流导致卡顿
+    let resizeTimer: ReturnType<typeof setTimeout> | undefined;
     const observer = new ResizeObserver(() => {
-      if (el.clientWidth !== width) align();
+      if (el.clientWidth === width) return;
+      if (resizeTimer !== undefined) clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => {
+        resizeTimer = undefined;
+        if (live && el.clientWidth !== width) align();
+      }, 120);
     });
     observer.observe(el);
     let live = true;
     if (document.fonts?.status === "loading") void document.fonts.ready.then(() => live && align());
     return () => {
       live = false;
+      if (resizeTimer !== undefined) clearTimeout(resizeTimer);
       observer.disconnect();
     };
   }, [body, compiled, hasContent, fallbackCommitSeq]);

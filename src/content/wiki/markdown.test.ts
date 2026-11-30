@@ -377,6 +377,121 @@ describe("知识页正文：页末「对照源码」默认折叠与 raw: 内联�
     expect(compiledHtml).toBe(liveHtml);
   });
 
+  it("参数页（A1）：从「对照源码」前置完整四版本演进表，仅折叠源码锚点，并隐藏自动生成的原始扫描代码与重复谱系", async () => {
+    const { compileMarkdown } = await import("../../../scripts/wiki/compile-markdown");
+    const md = [
+      "## 事实表",
+      "",
+      "参数要点说明。",
+      "",
+      "## 对照源码",
+      "",
+      "| 版本 | 配置来源 | 旧环境变量 | 演进 |",
+      "| --- | --- | --- | --- |",
+      "| `releases/v0.23.0` | `_get_config_value` | 存在，默认 `1` | 早期分支 |",
+      "| `releases/v0.30.0` | `AscendConfig.enable_mlapo` | 已移除 | 新字段校验 |",
+      "",
+      "- `vllm_ascend/ascend_config.py#L606` [C1]",
+      "",
+      "## 参数定义（自动生成）",
+      "",
+      "> 此节由参数扫描结果生成。",
+      "",
+      "```python",
+      "if self.enable_mlapo == 1:",
+      "    raise ValueError('raw ast snippet')",
+      "```",
+      "",
+      "## 版本谱系",
+      "",
+      "| 版本 | 定义是否存在 | 固定提交 |",
+      "| --- | --- | --- |",
+      "| main | 有 | `8d6180e2` |",
+      "| releases/v0.23.0 | 无 | `2c59ff10` |",
+      "",
+    ].join("\n");
+
+    const liveHtml = render(md);
+    const versionHeadingPos = liveHtml.indexOf(
+      '<h2 id="四版本演进对照" data-testid="wiki-param-version-matrix"><span id="版本谱系" class="wiki-legacy-anchor" aria-hidden="true"></span>四版本演进对照</h2>',
+    );
+    const versionTablePos = liveHtml.indexOf('<td>存在，默认 <code class="wiki-nobr">1</code></td>');
+    const sourcePos = liveHtml.indexOf('data-testid="wiki-source-check"');
+    const sourceBulletPos = liveHtml.indexOf("vllm_ascend/ascend_config.py#L606");
+    expect(versionHeadingPos).toBeGreaterThan(-1);
+    expect(versionTablePos).toBeGreaterThan(versionHeadingPos);
+    expect(sourcePos).toBeGreaterThan(versionTablePos);
+    expect(sourceBulletPos).toBeGreaterThan(sourcePos);
+
+    expect(liveHtml).not.toContain("参数定义（自动生成）");
+    expect(liveHtml).not.toContain("raw ast snippet");
+    expect(liveHtml).not.toContain("定义是否存在");
+    expect(liveHtml).not.toContain('data-testid="wiki-param-autogen"');
+    expect(liveHtml).not.toMatch(/<details[^>]*\bopen\b/);
+
+    const compiled = compileMarkdown(md);
+    const compiledHtml = renderToStaticMarkup(
+      createElement(
+        ReactMarkdown,
+        { remarkPlugins: [], rehypePlugins: [() => () => structuredClone(compiled) as never] },
+        md,
+      ),
+    );
+    expect(compiledHtml).toBe(liveHtml);
+  });
+
+  it("参数页（A1）：「对照源码」以导语段落加四版本表开头时一并提前展示，普通概念页的对照源码仍整节折叠", () => {
+    const paramMd = [
+      "## 事实表",
+      "",
+      "要点。",
+      "",
+      "## 对照源码",
+      "",
+      "下表对照四个固定版本快照：",
+      "",
+      "| 项 | v0.23.0 | v0.30.0 |",
+      "| --- | --- | --- |",
+      "| 字段 | 无 | 有 |",
+      "",
+      "- **源码位置**：`stair.py#L348` [C1]",
+      "",
+      "## 版本谱系",
+      "",
+      "- **引入**：`origin/dependabot/foo`",
+      "",
+    ].join("\n");
+
+    const paramHtml = render(paramMd);
+    const versionPos = paramHtml.indexOf('data-testid="wiki-param-version-matrix"');
+    const introPos = paramHtml.indexOf("下表对照四个固定版本快照：");
+    const sourcePos = paramHtml.indexOf('data-testid="wiki-source-check"');
+    expect(versionPos).toBeGreaterThan(-1);
+    expect(introPos).toBeGreaterThan(versionPos);
+    expect(sourcePos).toBeGreaterThan(introPos);
+    expect(paramHtml).not.toContain("origin/dependabot/foo");
+
+    const conceptMd = [
+      "## 核心机制",
+      "",
+      "正文。",
+      "",
+      "## 对照源码",
+      "",
+      "| 项 | v0.23.0 | v0.30.0 |",
+      "| --- | --- | --- |",
+      "| 行为 | 旧 | 新 |",
+      "",
+      "- 源码 [C1]",
+      "",
+    ].join("\n");
+    const conceptHtml = render(conceptMd);
+    expect(conceptHtml).not.toContain('data-testid="wiki-param-version-matrix"');
+    expect(conceptHtml.indexOf("<table>")).toBeGreaterThan(
+      conceptHtml.indexOf('data-testid="wiki-source-check"'),
+    );
+  });
+
   it("在 ReactMarkdown 默认 urlTransform 之前将合法 raw: 链接改写为 ./wiki-raw/，同时阻断越界路径与危险协议", async () => {
     const { compileMarkdown } = await import("../../../scripts/wiki/compile-markdown");
     const validHash = "a".repeat(64);

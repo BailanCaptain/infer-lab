@@ -380,7 +380,7 @@ export function IncidentWarGameView({
         </div>
       )}
 
-      {/* 6 关切换栏 */}
+      {/* 8 关切换栏 */}
       <div className="wt-presets" role="tablist" aria-label="选择生产故障关卡">
         {WARGAME_SCENARIOS.map((item, idx) => {
           const selected = item.id === scenario.id;

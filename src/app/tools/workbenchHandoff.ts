@@ -560,6 +560,9 @@ export function sanitizeDiagnosticText(raw: string): { sanitized: string; redact
 export interface DoctorHandoffPayload {
   readonly seq: number;
   readonly commandText: string;
+  readonly topology?: "single" | "pd" | undefined;
+  readonly decodeCommandText?: string | undefined;
+  readonly decodeHardwareFamily?: AscendFamily | undefined;
   readonly hardwareFamily: AscendFamily;
   readonly cardId?: AscendCalcCardId | undefined;
   readonly weightPrecision?: WeightPrecision | undefined;
@@ -575,11 +578,39 @@ export interface ReconcileHandoffPayload {
   readonly sourceLabel: string;
 }
 
+export interface TroubleshootHandoffPayload {
+  readonly seq: number;
+  readonly logText: string;
+  readonly attachedCommand?: string | undefined;
+  readonly sourceLabel: string;
+}
+
+export interface KnobsHandoffPayload {
+  readonly seq: number;
+  readonly commandText?: string | undefined;
+  readonly searchQuery?: string | undefined;
+  readonly hardwareFamily?: AscendFamily | undefined;
+  readonly version?: Extract<RuleVersion, "v0.30.0" | "main"> | undefined;
+  readonly sourceLabel: string;
+}
+
+export interface CalculatorConfigHandoffPayload {
+  readonly seq: number;
+  readonly configJsonText: string;
+  readonly sourceLabel: string;
+}
+
 export function createWorkbenchHandoffStore() {
   let doctorSeq = 0;
   let reconcileSeq = 0;
+  let troubleshootSeq = 0;
+  let knobsSeq = 0;
+  let calculatorConfigSeq = 0;
   let doctorPayload: DoctorHandoffPayload | null = null;
   let reconcilePayload: ReconcileHandoffPayload | null = null;
+  let troubleshootPayload: TroubleshootHandoffPayload | null = null;
+  let knobsPayload: KnobsHandoffPayload | null = null;
+  let calculatorConfigPayload: CalculatorConfigHandoffPayload | null = null;
   const listeners = new Set<() => void>();
 
   const notify = () => {
@@ -587,7 +618,13 @@ export function createWorkbenchHandoffStore() {
   };
 
   return {
-    getState: () => ({ doctorPayload, reconcilePayload }),
+    getState: () => ({
+      doctorPayload,
+      reconcilePayload,
+      troubleshootPayload,
+      knobsPayload,
+      calculatorConfigPayload,
+    }),
     subscribe: (listener: () => void) => {
       listeners.add(listener);
       return () => {
@@ -616,6 +653,44 @@ export function createWorkbenchHandoffStore() {
       if (!reconcilePayload || reconcilePayload.seq <= lastConsumedSeq) return null;
       const next = reconcilePayload;
       reconcilePayload = null;
+      return next;
+    },
+    sendToTroubleshoot(input: Omit<TroubleshootHandoffPayload, "seq">): TroubleshootHandoffPayload {
+      troubleshootSeq += 1;
+      troubleshootPayload = { ...input, seq: troubleshootSeq };
+      notify();
+      return troubleshootPayload;
+    },
+    consumeTroubleshoot(lastConsumedSeq = 0): TroubleshootHandoffPayload | null {
+      if (!troubleshootPayload || troubleshootPayload.seq <= lastConsumedSeq) return null;
+      const next = troubleshootPayload;
+      troubleshootPayload = null;
+      return next;
+    },
+    sendToKnobs(input: Omit<KnobsHandoffPayload, "seq">): KnobsHandoffPayload {
+      knobsSeq += 1;
+      knobsPayload = { ...input, seq: knobsSeq };
+      notify();
+      return knobsPayload;
+    },
+    consumeKnobs(lastConsumedSeq = 0): KnobsHandoffPayload | null {
+      if (!knobsPayload || knobsPayload.seq <= lastConsumedSeq) return null;
+      const next = knobsPayload;
+      knobsPayload = null;
+      return next;
+    },
+    sendToCalculatorConfig(
+      input: Omit<CalculatorConfigHandoffPayload, "seq">,
+    ): CalculatorConfigHandoffPayload {
+      calculatorConfigSeq += 1;
+      calculatorConfigPayload = { ...input, seq: calculatorConfigSeq };
+      notify();
+      return calculatorConfigPayload;
+    },
+    consumeCalculatorConfig(lastConsumedSeq = 0): CalculatorConfigHandoffPayload | null {
+      if (!calculatorConfigPayload || calculatorConfigPayload.seq <= lastConsumedSeq) return null;
+      const next = calculatorConfigPayload;
+      calculatorConfigPayload = null;
       return next;
     },
   };

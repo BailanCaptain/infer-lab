@@ -75,7 +75,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 24px;
-  height: var(--reader-header-height);
+  min-height: var(--reader-header-height);
+  height: auto;
   padding-inline: 28px;
   border-bottom: 1px solid var(--color-line);
   background: var(--color-reader-paper);
@@ -129,12 +130,35 @@
   justify-content: center;
   gap: 8px;
   min-height: 44px;
-  padding: 10px 16px;
+  padding: 9px 14px;
   border: 1px solid transparent;
-  border-radius: 5px;
+  border-radius: 6px;
   background: transparent;
   color: var(--color-ink);
   box-shadow: none;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease;
+}
+
+.reader-header .site-nav a.is-nav-home:not(.active) {
+  color: var(--color-ink-muted);
+}
+
+.reader-header .site-nav a.is-nav-3d:not(.active) {
+  background: var(--color-surface-elevated);
+  border-color: color-mix(in srgb, var(--color-line) 85%, transparent);
+}
+
+.reader-header .site-nav a.is-nav-workbench:not(.active) {
+  background: color-mix(in srgb, var(--color-reader-accent) 7%, var(--color-surface-elevated));
+  border-color: color-mix(in srgb, var(--color-reader-accent) 42%, var(--color-line));
+  color: var(--color-ink);
+}
+
+.reader-header .site-nav a.is-nav-workbench:not(.active) svg {
+  color: var(--color-reader-accent);
 }
 
 .reader-header .site-nav a:hover {
@@ -150,10 +174,34 @@
 }
 
 .reader-header .site-nav strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   font-size: var(--text-body);
   font-weight: 600;
   line-height: 20px;
   white-space: nowrap;
+}
+
+.site-nav-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid var(--color-line);
+  background: var(--color-surface-sunken);
+  color: var(--color-ink-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 14px;
+  letter-spacing: 0.02em;
+}
+
+.reader-header .site-nav a.active .site-nav-tag {
+  border-color: rgba(255, 255, 255, 0.35);
+  background: rgba(255, 255, 255, 0.18);
+  color: #ffffff;
 }
 
 .reader-header .site-nav svg {
@@ -666,6 +714,10 @@
   color: var(--color-ink-muted);
 }
 
+.knowledge-reader .wiki-landing-strip {
+  order: 4;
+}
+
 .knowledge-reader .wiki-body {
   font-size: var(--text-prose);
   line-height: 1.95;
@@ -895,14 +947,25 @@
 
   .reader-header .site-nav {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 4px;
   }
 
   .reader-header .site-nav a {
     flex-direction: column;
-    gap: 4px;
-    min-height: 58px;
-    padding: 6px 4px;
+    gap: 3px;
+    min-height: 52px;
+    padding: 6px 2px;
+  }
+
+  .reader-header .site-nav strong {
+    font-size: 11.5px;
+    line-height: 1.25;
+    text-align: center;
+  }
+
+  .site-nav-tag {
+    display: none;
   }
 }
 

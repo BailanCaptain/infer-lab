@@ -38,6 +38,7 @@ import type {
 import { buildHardwareDeployHrefFromCommand } from "../model/hardwareDeployOverlay";
 import { useOptionalWikiAssistant } from "../wiki/assistant-context";
 import { ToolDeepLinkById, ToolDeepLinkChip } from "./ToolDeepLinkChip";
+import { sharedWorkbenchEnvStore } from "./workbenchContext";
 import {
   buildDoctorChatAnalysis,
   buildDoctorQueryParams,
@@ -426,9 +427,9 @@ function UpgradeRadarPanel({
     >
       <div className="wt-section-head">
         <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
-          <span className="wt-demo-badge">迁移雷达</span>
+          <span className="wt-demo-badge">版本升级核查</span>
           <h3 className="wt-section-title">
-            版本迁移冲击波对照：{fromVersion} ({fromCommit}) → {toVersion} ({toCommit})
+            版本升级兼容核查：{fromVersion} ({fromCommit}) → {toVersion} ({toCommit})
           </h3>
         </div>
         <button
@@ -925,6 +926,7 @@ export interface ConfigDoctorViewProps {
   searchParams?: URLSearchParams | undefined;
   locationKey?: string | undefined;
   onUpdateSearchParams?: ((nextParams: URLSearchParams, opts?: { replace?: boolean }) => void) | undefined;
+  onNavigateToKnobs?: (() => void) | undefined;
 }
 
 export function ConfigDoctorView({
@@ -937,6 +939,7 @@ export function ConfigDoctorView({
   searchParams,
   locationKey,
   onUpdateSearchParams,
+  onNavigateToKnobs,
 }: ConfigDoctorViewProps) {
   const effectiveMode: DoctorMode = mode === "minimal" ? "minimal" : "full";
   const assistant = useOptionalWikiAssistant();
@@ -1095,12 +1098,19 @@ export function ConfigDoctorView({
       skipNextUrlRestoreRef.current = true;
       const cliModel = extractNormalizedCliModel(payload.commandText);
       handoffCliModelRef.current = cliModel;
-      setTopology("single");
+      const nextTopology: DoctorTopology = payload.topology === "pd" ? "pd" : "single";
+      setTopology(nextTopology);
       setActivePresetId("");
       setHardwareFamily(payload.hardwareFamily);
+      if (nextTopology === "pd") {
+        setDecodeHardwareFamily(payload.decodeHardwareFamily ?? payload.hardwareFamily);
+        setPrefillCommandText(payload.commandText);
+        setDecodeCommandText(payload.decodeCommandText ?? "");
+      } else {
+        setCommandText(payload.commandText);
+      }
       setVersion(payload.version);
       setFromVersion(undefined);
-      setCommandText(payload.commandText);
       setIsSharedCommandFromUrl(false);
       setShareNotice(null);
       setFindingFilter("all");
@@ -1110,7 +1120,9 @@ export function ConfigDoctorView({
         payload.modelId === "qwen3-8b" ||
         payload.modelId === "qwen3-30b-a3b" ||
         payload.modelId === "qwen3-32b" ||
-        payload.modelId === "qwen3-235b-a22b"
+        payload.modelId === "qwen3-235b-a22b" ||
+        payload.modelId === "deepseek-v4-1-flash" ||
+        payload.modelId === "glm-5-3-flash"
           ? payload.modelId
           : "auto";
       setModelHint(nextHint);
@@ -1134,6 +1146,64 @@ export function ConfigDoctorView({
       unsub();
     };
   }, [embedded]);
+
+  const lastSharedEnvSeqRef = useRef<number>(0);
+  const prevDoctorEnvRef = useRef<{
+    hardwareFamily: AscendFamily;
+    version: Extract<RuleVersion, "v0.30.0" | "main">;
+  }>({
+    hardwareFamily,
+    version: version === "main" ? "main" : "v0.30.0",
+  });
+
+  useEffect(() => {
+    if (embedded) return;
+    const applyEnvPatch = (isInitialMount: boolean) => {
+      const latest = sharedWorkbenchEnvStore.getLastUserPatch();
+      if (latest.seq <= lastSharedEnvSeqRef.current) return;
+      lastSharedEnvSeqRef.current = latest.seq;
+      if (!isInitialMount && latest.source === "doctor") return;
+      if (isInitialMount && searchParams && hasExplicitDoctorQueryParams(searchParams)) return;
+      const env = sharedWorkbenchEnvStore.getState();
+      const applyHw = isInitialMount
+        ? latest.touchedKeys.has("hardwareFamily") || latest.touchedKeys.has("cardId")
+        : Boolean(latest.patch.hardwareFamily || latest.patch.cardId);
+      const applyVer = isInitialMount ? latest.touchedKeys.has("version") : Boolean(latest.patch.version);
+      if (!applyHw && !applyVer) return;
+      prevDoctorEnvRef.current = {
+        ...prevDoctorEnvRef.current,
+        ...(applyHw ? { hardwareFamily: env.hardwareFamily } : {}),
+        ...(applyVer ? { version: env.version } : {}),
+      };
+      if (applyHw) setHardwareFamily(env.hardwareFamily);
+      if (applyVer) setVersion(env.version);
+    };
+    applyEnvPatch(true);
+    return sharedWorkbenchEnvStore.subscribe(() => applyEnvPatch(false));
+  }, [embedded, searchParams]);
+
+  useEffect(() => {
+    if (embedded || !isDoctorRouteActive) return;
+    const curVer: Extract<RuleVersion, "v0.30.0" | "main"> = version === "main" ? "main" : "v0.30.0";
+    const prev = prevDoctorEnvRef.current;
+    const envChanged = prev.hardwareFamily !== hardwareFamily || prev.version !== curVer;
+    if (envChanged) {
+      prevDoctorEnvRef.current = { hardwareFamily, version: curVer };
+      sharedWorkbenchEnvStore.applyUserEnvChange(
+        {
+          ...(prev.hardwareFamily !== hardwareFamily ? { hardwareFamily } : {}),
+          ...(prev.version !== curVer ? { version: curVer } : {}),
+        },
+        "doctor",
+      );
+    }
+    if (topology === "single" && commandText.trim()) {
+      sharedWorkbenchEnvStore.update({
+        lastCommandText: commandText,
+        lastCommandSource: "检查命令",
+      });
+    }
+  }, [embedded, isDoctorRouteActive, topology, commandText, hardwareFamily, version]);
 
   // URL -> State restoration on deep link / Back / Forward (strictly gated by isDoctorRouteActive)
   useEffect(() => {
@@ -2221,6 +2291,34 @@ export function ConfigDoctorView({
             >
               在 3D 整机看权重切分 →
             </a>
+          )}
+          {!embedded && effectiveTopology === "single" && (
+            <button
+              type="button"
+              className="wt-preset-btn"
+              data-testid="doctor-send-to-knobs"
+              onClick={() => {
+                sharedWorkbenchEnvStore.update({
+                  hardwareFamily,
+                  version: effectiveVersion === "main" ? "main" : "v0.30.0",
+                  lastCommandText: commandText,
+                  lastCommandSource: "检查命令",
+                });
+                workbenchHandoffStore.sendToKnobs({
+                  commandText,
+                  hardwareFamily,
+                  version: effectiveVersion === "main" ? "main" : "v0.30.0",
+                  sourceLabel: "检查命令",
+                });
+                if (onNavigateToKnobs) {
+                  onNavigateToKnobs();
+                } else if (typeof window !== "undefined") {
+                  window.location.hash = "#/tools?tab=knobs";
+                }
+              }}
+            >
+              给这条命令加调优开关 →
+            </button>
           )}
           {doctorPrefillHardwareHref && (
             <a

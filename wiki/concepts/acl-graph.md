@@ -394,6 +394,8 @@ file: acl-graph-fig-910b3-u090-oom-and-tp-growth
 - **「包装器自己决定用不用图。」**——它只读运行器给的模式与描述符，对不上就原样透传。
 - **「开了图一定更快。」**——省的只是 Host 下发；批次不整齐时，补齐空跑与退回会吃掉收益。
 
+想亲手演练一道 ACL Graph 录图期 OOM 故障定位与参数修复题，可前往 [故障实战闯关 · CASE-02（910B3 KV 划完后 FULL_AND_PIECEWISE 录图期 OOM）](#/tools?tab=wargame&case=910b3-u090-aclgraph-oom&fromPage=acl-graph)。
+
 ## 对照源码
 
 钉点：`v0.23.0` 为 vLLM `0fc695fc` + Ascend `2c59ff10`（维护分支，没有 GLM 代码；**正文 GLM 绑定算例按专用镜像 Ascend `db701c1f`**）；`v0.26.0rc` 为 Ascend `2ed6cbba`（配套 vLLM `568afb3a`）；`v0.30.0` 为 Ascend `c09d3e20`（配套 vLLM `ced6857a`）；`main` 为 Ascend `8d6180e2`（配套 vLLM `ba15685a`）。

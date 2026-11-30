@@ -159,15 +159,7 @@ source /usr/local/Ascend/nnal/atb/set_env.sh
 1. **不武断判为语法错，诚实归为待核底层消费（`unknown`）**：两仓代码没读，不排除底层闭源 `libhccl.so` 或 CANN 运行时在 C 层直接通过 `getenv` 消费；在缺少固定版本 CANN 文档佐证前，本站配置体检器将其标为 `unknown` 提示核查，而非直接判错。
 2. **单机最小起服务绝不盲抄全家桶**：单机卡间通信走片间高速互联，不需要跨机网卡选路或超大规模通信调优变量；先把无额外环境变量的干净基线跑通，只有当目标模型部署指南明确点名某项变量时再按需加入。
 
-拿不准手头脚本里的 `HCCL_*`、`VLLM_ASCEND_*` 或 `--additional-config` 开关在 `v0.30.0` 与 `main` 中是否仍被读取时，可在下方调优旋钮雷达中按目标反查并一键排雷：
-
-```wiki-tool
-tool: knob-radar
-mode: minimal
-preset: preset-910b3-w8a8-low-latency
-title: 昇腾环境变量与调优旋钮速查雷达
-summary: 检索 95 项源码实读环境变量、additional_config、compilation_config 与核心 CLI 旋钮，甄别已下线旧开关并生成干净启动命令
-```
+拿不准手头脚本里的 `HCCL_*`、`VLLM_ASCEND_*` 或 `--additional-config` 开关在 `v0.30.0` 与 `main` 中是否仍被读取时，可直接前往 [工作台「② 配参与体检 → 按目标调优开关（95 项）」](#/tools?tab=knobs&fromPage=ascend-env-and-serve) 按目标反查、排雷并生成干净启动命令。
 
 ## 第三步：单机 `vllm serve` 最小起服务清单与三步冒烟测试
 
@@ -283,6 +275,8 @@ file: env-serve-five-myths
 - **「代码里搜不到的 `HCCL_*` 变量一定是错词，或者反过来把跨机脚本里的二十个变量全抄上更稳」**：错。两仓无读取点的 `HCCL_*` / `ASCEND_*` 变量可能由底层闭源 `libhccl.so` 在 C 层直接消费，应诚实归为 `unknown` 待核；单机最小起服务无需堆砌跨机通信调优项。
 - **「不传 `--served-model-name`，客户端请求写 `"model": "qwen3"` 也能自动匹配」**：错。未传该参数时，服务端默认把传入的完整权重路径（如 `/root/.cache/Qwen3-8B`）注册为模型 ID，请求名不一致会直接收到 `404`。
 - **「看到容器里 `vllm` 进程没退出就算起服成功，不必再跑 `/v1/chat/completions`」**：错。权重加载与图捕获耗时较长，进程存活不代表就绪；必须等 `/health` 返回 `200` 并通过 `/v1/chat/completions` 拿到非空文本，才算证明分词模板、KV 缓存与底层算子全链路闭环。
+
+想无卡实战演练本页常见的旧开关退化与容器切卡/强杀故障，可前往 [故障实战闯关 · CASE-04（升级 v0.30.0 静默退化）](#/tools?tab=wargame&case=legacy-v030-silent-degrade&fromPage=ascend-env-and-serve) 或 [CASE-05（exit 137 强杀与错写 CUDA 切卡变量）](#/tools?tab=wargame&case=exit-137-cgroup-sigkill&fromPage=ascend-env-and-serve)。
 
 ## 对照源码
 

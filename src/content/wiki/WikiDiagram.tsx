@@ -1,4 +1,13 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import {
+  type CSSProperties,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { createPortal } from "react-dom";
 import { DiagramPlayer } from "./DiagramPlayer";
 import { allowedAttribute, captionOf, sanitizeDiagram } from "./diagram-sanitize";
@@ -343,7 +352,13 @@ export function WikiDiagram({
     );
   }
   const InteractiveComponent = interactive?.Component;
-  const fillDesktop = !InteractiveComponent && intrinsicWidth !== null && intrinsicWidth >= 760;
+  const figureStyle =
+    !InteractiveComponent && intrinsicWidth !== null && intrinsicWidth > 0
+      ? ({
+          "--diagram-svg-width": `${Math.ceil(intrinsicWidth)}px`,
+          "--diagram-frame-width": `${Math.max(680, Math.ceil(intrinsicWidth))}px`,
+        } as CSSProperties)
+      : undefined;
   const closeLightbox = () => {
     setLightboxOpen(false);
     zoomTriggerRef.current?.focus();
@@ -351,9 +366,9 @@ export function WikiDiagram({
   return (
     <figure
       className="wiki-diagram"
+      style={figureStyle}
       data-diagram={id}
       data-status="ok"
-      data-fill={fillDesktop ? "true" : undefined}
       data-interactive={InteractiveComponent ? "true" : undefined}
       data-scrollable={hint.scrollable || undefined}
       data-at-end={hint.atEnd || undefined}

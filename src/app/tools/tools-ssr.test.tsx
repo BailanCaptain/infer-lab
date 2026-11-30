@@ -299,7 +299,10 @@ describe("Wave 3/4 interactive tools SSR & honest deep-link gate", () => {
     expect(calcHtml).toContain('data-mode="full"');
     expect(calcHtml).toContain('data-testid="handoff-to-doctor"');
     expect(calcHtml).toContain('data-testid="tools-tab-troubleshoot"');
-    expect(calcHtml).toContain('data-testid="tools-tab-aicore"');
+    expect(calcHtml).toContain('data-testid="tools-station-command"');
+    expect(calcHtml).toContain('data-testid="workbench-shared-env-bar"');
+    expect(calcHtml).toContain('data-testid="workbench-intake-strip"');
+    expect(calcHtml).not.toContain('data-testid="tools-tab-aicore"');
     expect(calcHtml).not.toContain('data-testid="tools-tab-troubleshoot-preview"');
     expect(calcHtml).not.toContain('data-testid="tools-tab-aicore-preview"');
     expect(calcHtml).toContain("返回主章节");
@@ -338,6 +341,7 @@ describe("Wave 3/4 interactive tools SSR & honest deep-link gate", () => {
 
     const aicoreHtml = await renderTab("aicore");
     expect(aicoreHtml).toContain('data-testid="tools-workbench"');
+    expect(aicoreHtml).toContain('data-testid="aicore-relocated-banner"');
     expect(aicoreHtml).toContain('data-testid="aicore-lab-view"');
     expect(aicoreHtml).toContain('data-mode="full"');
     expect(aicoreHtml).toContain('data-testid="aicore-schematic-badge"');
@@ -362,12 +366,15 @@ describe("Wave 3/4 interactive tools SSR & honest deep-link gate", () => {
       return renderToStaticMarkup(createElement(StaticRouterProvider, { router, context: ctx }));
     };
 
-    // 1. Calculator default view: 3+1 scenario tabs, top-line verdict strip, collapsed advanced details, human submode tabs
+    // 1. Calculator default view: 3-station chain + independent WarGame, shared env bar, universal paste & real-case triggers
     const calcHtml = await renderUrl("http://localhost/tools?tab=calculator");
-    expect(calcHtml).toContain("估算要几张卡");
-    expect(calcHtml).toContain("检查启动命令");
-    expect(calcHtml).toContain("分析报错日志");
-    expect(calcHtml).toContain("微观原理演示");
+    expect(calcHtml).toContain("算容量");
+    expect(calcHtml).toContain("配参与体检");
+    expect(calcHtml).toContain("查故障");
+    expect(calcHtml).toContain("故障实战闯关");
+    expect(calcHtml).toContain('data-testid="workbench-shared-env-bar"');
+    expect(calcHtml).toContain('data-testid="workbench-intake-toggle"');
+    expect(calcHtml).toContain('data-testid="workbench-case-picker-toggle"');
     expect(calcHtml).toContain('data-testid="calc-verdict-strip"');
     expect(calcHtml).toContain('data-testid="calc-advanced-controls"');
     expect(calcHtml).toContain("上线前估算（算卡数）");
@@ -375,6 +382,19 @@ describe("Wave 3/4 interactive tools SSR & honest deep-link gate", () => {
     expect(calcHtml).not.toContain("Mode A · 7 级静态估算");
     expect(calcHtml).not.toContain("Mode B · 真机日志对账");
     expect(calcHtml).not.toContain("Mode A 用 7 级");
+
+    // 1b. Station ② dual-mode sub-bar & KnobRadar collapsible context + live Doctor recheck badge
+    const doctorTabHtml = await renderUrl("http://localhost/tools?tab=doctor&fromVer=v0.26.0rc&ver=v0.30.0");
+    expect(doctorTabHtml).toContain('data-testid="tools-tab-doctor"');
+    expect(doctorTabHtml).toContain('data-testid="tools-tab-knobs"');
+    expect(doctorTabHtml).toContain("检查我的命令");
+    expect(doctorTabHtml).toContain("按目标调优开关（95 项）");
+    expect(doctorTabHtml).toContain('data-testid="doctor-send-to-knobs"');
+    expect(doctorTabHtml).toContain("版本升级核查");
+    const knobsTabHtml = await renderUrl("http://localhost/tools?tab=knobs");
+    expect(knobsTabHtml).toContain('data-testid="knob-context-details"');
+    expect(knobsTabHtml).toContain('data-testid="knob-doctor-recheck-badge"');
+    expect(knobsTabHtml).toContain('data-testid="knob-send-to-doctor"');
 
     // 2. Full share-URL parameter restoration (including nz, pcp, batchTokens, maxSeqs, cudagraph, pp=1, dp=1)
     const sharedCalcHtml = await renderUrl(
@@ -664,7 +684,7 @@ describe("Wave 3/4 interactive tools SSR & honest deep-link gate", () => {
     // 1. Default tab=wargame SSR: 5th scenario tab active, progress 0 / 8, hints & debrief locked (no spoilers)
     const defaultHtml = await renderUrl("http://localhost/tools?tab=wargame");
     expect(defaultHtml).toContain('data-testid="tools-tab-wargame"');
-    expect(defaultHtml).toContain("⑤ 实战闯关演练");
+    expect(defaultHtml).toContain("故障实战闯关");
     expect(defaultHtml).toContain("生产故障通关场");
     expect(defaultHtml).toContain('data-testid="wargame-view"');
     expect(defaultHtml).toContain('data-active-case="rank3-oom-ei0006"');

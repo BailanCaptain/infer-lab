@@ -5,13 +5,13 @@ import { sourceUrl } from "../../content/wiki/index";
 import { parseRepoRef } from "../../content/wiki/schema";
 import { resolveToolDeepLink } from "../../content/wiki/toolDeeplinks";
 import type { WikiToolSpec } from "../../content/wiki/toolFence";
+import { runSingleConfigDoctor } from "../../sim/doctor/configDoctor";
 import {
   type ActiveKnobEntry,
   ASCEND_KNOB_CATALOG,
   type AscendKnobSpec,
   applyKnobFixAction,
   createRawJsonLiteral,
-  DEFAULT_SANDBOX_CONTEXT,
   evaluateKnobRecipe,
   getKnobById,
   KNOB_GOAL_LABELS,
@@ -36,7 +36,18 @@ import {
 import { useOptionalWikiAssistant } from "../wiki/assistant-context";
 import { DiagramPageContext } from "../wiki/page-context";
 import { ToolDeepLinkChip } from "./ToolDeepLinkChip";
-import { copyTextToClipboard, preserveWikiBackParams, sanitizeDiagnosticText } from "./workbenchHandoff";
+import {
+  BASELINE_KNOB_CONTEXT,
+  deriveKnobContextFromCommand,
+  inferKnobModelKindFromPreset,
+  sharedWorkbenchEnvStore,
+} from "./workbenchContext";
+import {
+  copyTextToClipboard,
+  preserveWikiBackParams,
+  sanitizeDiagnosticText,
+  workbenchHandoffStore,
+} from "./workbenchHandoff";
 
 export interface AscendKnobRadarViewProps {
   mode?: "minimal" | "full" | undefined;
@@ -48,6 +59,7 @@ export interface AscendKnobRadarViewProps {
   searchParams?: URLSearchParams | undefined;
   locationKey?: string | undefined;
   onUpdateSearchParams?: ((nextParams: URLSearchParams, opts?: { replace?: boolean }) => void) | undefined;
+  onNavigateToDoctor?: (() => void) | undefined;
 }
 
 type GoalFilter = "all" | KnobTuningGoal;
@@ -476,7 +488,7 @@ export function resolveInitialRadarState(
 
   let context: KnobSandboxContext = matchedPreset
     ? { ...matchedPreset.context, ppSize: matchedPreset.context.ppSize ?? 1 }
-    : { ...DEFAULT_SANDBOX_CONTEXT, ppSize: DEFAULT_SANDBOX_CONTEXT.ppSize ?? 1 };
+    : { ...BASELINE_KNOB_CONTEXT, ppSize: BASELINE_KNOB_CONTEXT.ppSize ?? 1 };
   let selections: Record<string, string | number | boolean> = matchedPreset
     ? { ...matchedPreset.selections }
     : {};
@@ -731,6 +743,7 @@ export function AscendKnobRadarView({
   searchParams,
   locationKey: _locationKey,
   onUpdateSearchParams,
+  onNavigateToDoctor,
 }: AscendKnobRadarViewProps) {
   const idPrefix = useId();
   const assistant = useOptionalWikiAssistant();
@@ -752,15 +765,165 @@ export function AscendKnobRadarView({
   const [minimalExpanded, setMinimalExpanded] = useState<boolean>(false);
   const [cmdCopied, setCmdCopied] = useState<boolean>(false);
   const [jsonCopied, setJsonCopied] = useState<boolean>(false);
+  const [derivedNotice, setDerivedNotice] = useState<{
+    sourceLabel: string;
+    derivedLabels: readonly string[];
+    unmappedNotes: readonly string[];
+  } | null>(null);
+  const lastKnobHandoffSeqRef = useRef<number>(0);
+  const strictPendingKnobHandoffRef = useRef<ReturnType<typeof workbenchHandoffStore.consumeKnobs>>(null);
+  const lastSharedEnvSeqRef = useRef<number>(0);
+  const contextRef = useRef<KnobSandboxContext>(context);
+  contextRef.current = context;
+  const prevKnobEnvRef = useRef<{
+    soc: KnobSandboxContext["soc"];
+    version: KnobSandboxContext["version"];
+    tpSize: KnobSandboxContext["tpSize"];
+  }>({
+    soc: context.soc,
+    version: context.version,
+    tpSize: context.tpSize,
+  });
 
+  const wasActiveRef = useRef<boolean>(isActive);
+  const skipNextUrlRestoreRef = useRef<boolean>(false);
   const lastSyncedQueryRef = useRef<string>(searchParams?.toString() ?? "");
   const skipWriteBackForQueryRef = useRef<string | null>(null);
 
+  // Consume cross-station handoff (Doctor command / Universal paste) & auto-derive KnobSandboxContext
+  useEffect(() => {
+    if (embedded) return;
+    const applyPending = (fromStrictRemount = false) => {
+      const fresh = workbenchHandoffStore.consumeKnobs(lastKnobHandoffSeqRef.current);
+      const payload = fresh ?? (fromStrictRemount ? strictPendingKnobHandoffRef.current : null);
+      if (!payload) return;
+      if (fresh) {
+        lastKnobHandoffSeqRef.current = fresh.seq;
+        strictPendingKnobHandoffRef.current = fresh;
+      }
+      skipNextUrlRestoreRef.current = true;
+      if (payload.searchQuery) {
+        setSearchQuery(payload.searchQuery);
+      }
+      if (payload.commandText?.trim()) {
+        setPreferredPresetId("");
+        const base: KnobSandboxContext = {
+          ...contextRef.current,
+          ...(payload.hardwareFamily ? { soc: payload.hardwareFamily } : {}),
+          ...(payload.version ? { version: payload.version } : {}),
+        };
+        const derived = deriveKnobContextFromCommand(payload.commandText, base);
+        prevKnobEnvRef.current = {
+          soc: derived.context.soc,
+          version: derived.context.version,
+          tpSize: derived.context.tpSize,
+        };
+        setContext(derived.context);
+        setDerivedNotice({
+          sourceLabel: payload.sourceLabel,
+          derivedLabels: derived.derivedLabels,
+          unmappedNotes: derived.unmappedNotes,
+        });
+      } else if (payload.hardwareFamily || payload.version) {
+        setPreferredPresetId("");
+        const nextSoc = payload.hardwareFamily ?? contextRef.current.soc;
+        const nextVer = payload.version ?? contextRef.current.version;
+        prevKnobEnvRef.current = { ...prevKnobEnvRef.current, soc: nextSoc, version: nextVer };
+        setContext((prev) => ({
+          ...prev,
+          soc: nextSoc,
+          version: nextVer,
+        }));
+      }
+    };
+    applyPending(true);
+    return workbenchHandoffStore.subscribe(() => applyPending(false));
+  }, [embedded]);
+
+  // Subscribe to explicit user changes from the top Shared Environment Bar or other stations without wiping selections
+  useEffect(() => {
+    if (embedded) return;
+    const hasExplicitUrlEnv = Boolean(
+      searchParams && (searchParams.has("soc") || searchParams.has("ver") || searchParams.has("preset")),
+    );
+    const applyEnvPatch = (isInitialMount: boolean) => {
+      const latest = sharedWorkbenchEnvStore.getLastUserPatch();
+      if (latest.seq <= lastSharedEnvSeqRef.current) return;
+      lastSharedEnvSeqRef.current = latest.seq;
+      if (!isInitialMount && latest.source === "knobs") return;
+      if (isInitialMount && hasExplicitUrlEnv) return;
+      const env = sharedWorkbenchEnvStore.getState();
+      const applySoc = isInitialMount
+        ? latest.touchedKeys.has("hardwareFamily") || latest.touchedKeys.has("cardId")
+        : Boolean(latest.patch.hardwareFamily || latest.patch.cardId);
+      const applyVer = isInitialMount ? latest.touchedKeys.has("version") : Boolean(latest.patch.version);
+      const applyModel = isInitialMount
+        ? latest.touchedKeys.has("modelPresetId")
+        : Boolean(latest.patch.modelPresetId);
+      if (!applySoc && !applyVer && !applyModel) return;
+      prevKnobEnvRef.current = {
+        ...prevKnobEnvRef.current,
+        ...(applySoc ? { soc: env.hardwareFamily } : {}),
+        ...(applyVer ? { version: env.version } : {}),
+      };
+      setPreferredPresetId("");
+      setContext((prev) => ({
+        ...prev,
+        ...(applySoc ? { soc: env.hardwareFamily } : {}),
+        ...(applyVer ? { version: env.version } : {}),
+        ...(applyModel ? { modelKind: inferKnobModelKindFromPreset(env.modelPresetId) } : {}),
+      }));
+    };
+    applyEnvPatch(true);
+    return sharedWorkbenchEnvStore.subscribe(() => applyEnvPatch(false));
+  }, [embedded, searchParams]);
+
+  // Propagate actual user edits inside KnobRadar back to shared env without clobbering on initial mount
+  useEffect(() => {
+    if (embedded || !isActive) return;
+    const prev = prevKnobEnvRef.current;
+    const envChanged = prev.soc !== context.soc || prev.version !== context.version;
+    const tpChanged = prev.tpSize !== context.tpSize;
+    if (!envChanged && !tpChanged) return;
+    prevKnobEnvRef.current = { soc: context.soc, version: context.version, tpSize: context.tpSize };
+    if (envChanged) {
+      sharedWorkbenchEnvStore.applyUserEnvChange(
+        {
+          ...(prev.soc !== context.soc ? { hardwareFamily: context.soc } : {}),
+          ...(prev.version !== context.version ? { version: context.version } : {}),
+          tpSize: context.tpSize,
+        },
+        "knobs",
+      );
+    } else {
+      sharedWorkbenchEnvStore.update({ tpSize: context.tpSize });
+    }
+  }, [embedded, isActive, context.soc, context.version, context.tpSize]);
+
   // External browser back/forward URL sync on standalone ToolsPage
   useEffect(() => {
+    const wasActive = wasActiveRef.current;
+    wasActiveRef.current = isActive;
     if (embedded || !isActive || !searchParams) return;
     const rawStr = searchParams.toString();
+    if (skipNextUrlRestoreRef.current) {
+      skipNextUrlRestoreRef.current = false;
+      lastSyncedQueryRef.current = rawStr;
+      return;
+    }
     if (rawStr === lastSyncedQueryRef.current) return;
+    const hasExplicitKnobQuery =
+      searchParams.has("preset") ||
+      searchParams.has("sel") ||
+      searchParams.has("q") ||
+      searchParams.has("goal") ||
+      searchParams.has("kind") ||
+      CUSTOM_CONTEXT_URL_KEYS.some((k) => searchParams.has(k));
+    if (!wasActive && !hasExplicitKnobQuery) {
+      // Keep-alive tab reactivation via plain ?tab=knobs preserves in-memory draft & command derivation
+      lastSyncedQueryRef.current = rawStr;
+      return;
+    }
     lastSyncedQueryRef.current = rawStr;
     skipWriteBackForQueryRef.current = rawStr;
     const next = resolveInitialRadarState(initialPresetId, searchParams);
@@ -819,6 +982,49 @@ export function AscendKnobRadarView({
   ]);
 
   const result = useMemo(() => evaluateKnobRecipe(context, selections), [context, selections]);
+
+  const knobModelTraits = useMemo(
+    () =>
+      context.modelKind === "mla_moe" || context.modelKind === "engram_moe"
+        ? { isMoe: true, useMla: true }
+        : context.modelKind === "moe"
+          ? { isMoe: true, useMla: false }
+          : { isMoe: false, useMla: false },
+    [context.modelKind],
+  );
+
+  // Live Doctor cross-check so KnobRadar never emits a command that contradicts ConfigDoctor
+  const doctorCrossCheck = useMemo(() => {
+    if (result.blockers.length > 0) return null;
+    return runSingleConfigDoctor(result.shellCommand, {
+      mode: "full",
+      hardwareFamily: context.soc,
+      version: context.version,
+      modelTraitOverride: knobModelTraits,
+    });
+  }, [result.blockers.length, result.shellCommand, context.soc, context.version, knobModelTraits]);
+
+  const handleSendToDoctor = () => {
+    sharedWorkbenchEnvStore.update({
+      hardwareFamily: context.soc,
+      version: context.version,
+      tpSize: context.tpSize,
+      lastCommandText: result.shellCommand,
+      lastCommandSource: "调优开关配方",
+    });
+    workbenchHandoffStore.sendToDoctor({
+      commandText: result.shellCommand,
+      hardwareFamily: context.soc,
+      version: context.version,
+      modelTraitOverride: knobModelTraits,
+      sourceLabel: `调优开关配方（${context.version} · ${context.soc} · 已选 ${result.activeKnobs.length} 项）`,
+    });
+    if (onNavigateToDoctor) {
+      onNavigateToDoctor();
+    } else if (typeof window !== "undefined") {
+      window.location.hash = "#/tools?tab=doctor";
+    }
+  };
 
   const filteredKnobs = useMemo(
     () => ASCEND_KNOB_CATALOG.filter((spec) => matchesKnobFilter(spec, goalFilter, kindFilter, searchQuery)),
@@ -1067,213 +1273,250 @@ export function AscendKnobRadarView({
         </div>
       </section>
 
-      {/* Row 2: Runtime Sandbox Context Bar */}
-      <section className="wt-kr-context-bar" data-testid="knob-context-bar" aria-label="运行拓扑沙盘上下文">
-        <div className="wt-kr-context-grid">
-          <label className="wt-kr-context-field" htmlFor={`${idPrefix}-ver`}>
-            <span className="wt-field-label">目标版本</span>
-            <select
-              id={`${idPrefix}-ver`}
-              className="wt-select"
-              data-testid="knob-ctx-version"
-              value={context.version}
-              onChange={(e) => {
-                setPreferredPresetId("");
-                setContext((prev) => ({ ...prev, version: e.target.value as KnobVersionTarget }));
-              }}
-            >
-              {VERSION_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label className="wt-kr-context-field" htmlFor={`${idPrefix}-soc`}>
-            <span className="wt-field-label">昇腾芯片</span>
-            <select
-              id={`${idPrefix}-soc`}
-              className="wt-select"
-              data-testid="knob-ctx-soc"
-              value={context.soc}
-              onChange={(e) => {
-                setPreferredPresetId("");
-                setContext((prev) => ({ ...prev, soc: e.target.value as KnobSandboxContext["soc"] }));
-              }}
-            >
-              {SOC_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label className="wt-kr-context-field" htmlFor={`${idPrefix}-mk`}>
-            <span className="wt-field-label">模型形态</span>
-            <select
-              id={`${idPrefix}-mk`}
-              className="wt-select"
-              data-testid="knob-ctx-model-kind"
-              value={context.modelKind}
-              onChange={(e) => {
-                setPreferredPresetId("");
-                setContext((prev) => ({
-                  ...prev,
-                  modelKind: e.target.value as KnobSandboxContext["modelKind"],
-                }));
-              }}
-            >
-              {MODEL_KIND_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label className="wt-kr-context-field" htmlFor={`${idPrefix}-gm`}>
-            <span className="wt-field-label">图模式</span>
-            <select
-              id={`${idPrefix}-gm`}
-              className="wt-select"
-              data-testid="knob-ctx-graph-mode"
-              value={context.graphMode}
-              onChange={(e) => {
-                setPreferredPresetId("");
-                setContext((prev) => ({
-                  ...prev,
-                  graphMode: e.target.value as KnobSandboxContext["graphMode"],
-                }));
-              }}
-            >
-              {GRAPH_MODE_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label className="wt-kr-context-field" htmlFor={`${idPrefix}-tp`}>
-            <span className="wt-field-label">TP 并行</span>
-            <select
-              id={`${idPrefix}-tp`}
-              className="wt-select"
-              data-testid="knob-ctx-tp"
-              value={context.tpSize}
-              onChange={(e) => {
-                setPreferredPresetId("");
-                setContext((prev) => ({
-                  ...prev,
-                  tpSize: Number(e.target.value) as KnobSandboxContext["tpSize"],
-                }));
-              }}
-            >
-              {TP_OPTIONS.map((n) => (
-                <option key={n} value={n}>
-                  TP = {n}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label className="wt-kr-context-field" htmlFor={`${idPrefix}-dp`}>
-            <span className="wt-field-label">DP 并行</span>
-            <select
-              id={`${idPrefix}-dp`}
-              className="wt-select"
-              data-testid="knob-ctx-dp"
-              value={context.dpSize}
-              onChange={(e) => {
-                setPreferredPresetId("");
-                setContext((prev) => ({
-                  ...prev,
-                  dpSize: Number(e.target.value) as KnobSandboxContext["dpSize"],
-                }));
-              }}
-            >
-              {DP_OPTIONS.map((n) => (
-                <option key={n} value={n}>
-                  DP = {n}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label className="wt-kr-context-field" htmlFor={`${idPrefix}-pp`}>
-            <span className="wt-field-label">PP 流水线</span>
-            <select
-              id={`${idPrefix}-pp`}
-              className="wt-select"
-              data-testid="knob-ctx-pp"
-              value={context.ppSize ?? 1}
-              onChange={(e) => {
-                setPreferredPresetId("");
-                setContext((prev) => ({
-                  ...prev,
-                  ppSize: Number(e.target.value) as 1 | 2 | 4,
-                }));
-              }}
-            >
-              {PP_OPTIONS.map((n) => (
-                <option key={n} value={n}>
-                  PP = {n}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label className="wt-kr-context-field" htmlFor={`${idPrefix}-pd`}>
-            <span className="wt-field-label">PD 角色</span>
-            <select
-              id={`${idPrefix}-pd`}
-              className="wt-select"
-              data-testid="knob-ctx-pd-role"
-              value={context.pdRole}
-              onChange={(e) => {
-                setPreferredPresetId("");
-                setContext((prev) => ({ ...prev, pdRole: e.target.value as KnobSandboxContext["pdRole"] }));
-              }}
-            >
-              {PD_ROLE_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </label>
+      {derivedNotice && (
+        <div className="wt-handoff-banner" data-testid="knob-derived-banner" role="status">
+          <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+            <span>
+              已从「<strong>{derivedNotice.sourceLabel}</strong>」自动推导运行环境：
+              {derivedNotice.derivedLabels.length > 0
+                ? derivedNotice.derivedLabels.join(" · ")
+                : "沿用当前共享卡型与版本"}
+            </span>
+            {derivedNotice.unmappedNotes.length > 0 && (
+              <span style={{ color: "var(--color-warning)", fontSize: 12.5 }}>
+                未能映射项（未静默改写）：{derivedNotice.unmappedNotes.join("；")}
+              </span>
+            )}
+          </div>
+          <button type="button" className="wt-preset-btn" onClick={() => setDerivedNotice(null)}>
+            知道了
+          </button>
         </div>
+      )}
 
-        <div className="wt-kr-context-flags">
-          {(
-            [
-              { key: "epEnabled", label: "EP 专家并行", testId: "knob-ctx-ep" },
-              { key: "sleepMode", label: "Sleep Mode", testId: "knob-ctx-sleep" },
-              { key: "rforkEnabled", label: "RFork 极速拉起", testId: "knob-ctx-rfork" },
-              { key: "loraEnabled", label: "LoRA 适配器", testId: "knob-ctx-lora" },
-            ] as const
-          ).map((item) => {
-            const checked = context[item.key];
-            return (
-              <label key={item.key} className={`wt-kr-flag-chip${checked ? " is-checked" : ""}`}>
-                <input
-                  type="checkbox"
-                  checked={checked}
-                  data-testid={item.testId}
-                  onChange={(e) => {
-                    const nextChecked = e.target.checked;
-                    setPreferredPresetId("");
-                    setContext((prev) => ({ ...prev, [item.key]: nextChecked }));
-                  }}
-                />
-                <span>{item.label}</span>
-              </label>
-            );
-          })}
-        </div>
-      </section>
+      {/* Row 2: Collapsible Runtime Sandbox Context Bar */}
+      <details className="wt-kr-context-details" data-testid="knob-context-details">
+        <summary className="wt-kr-context-summary" data-testid="knob-context-summary">
+          <span className="wt-kr-context-summary-pills">
+            <span>当前环境：</span>
+            <span>{context.version}</span>
+            <span>· {context.soc}</span>
+            <span>· {context.modelKind}</span>
+            <span>· TP={context.tpSize}</span>
+            {context.dpSize > 1 && <span>· DP={context.dpSize}</span>}
+            {(context.ppSize ?? 1) > 1 && <span>· PP={context.ppSize}</span>}
+            <span>· {context.graphMode}</span>
+            {context.epEnabled && <span>· EP</span>}
+          </span>
+          <span className="wt-kr-context-summary-hint">展开修改 11 项详细环境 ▾</span>
+        </summary>
+        <section className="wt-kr-context-bar" data-testid="knob-context-bar" aria-label="运行拓扑沙盘上下文">
+          <div className="wt-kr-context-grid">
+            <label className="wt-kr-context-field" htmlFor={`${idPrefix}-ver`}>
+              <span className="wt-field-label">目标版本</span>
+              <select
+                id={`${idPrefix}-ver`}
+                className="wt-select"
+                data-testid="knob-ctx-version"
+                value={context.version}
+                onChange={(e) => {
+                  setPreferredPresetId("");
+                  setContext((prev) => ({ ...prev, version: e.target.value as KnobVersionTarget }));
+                }}
+              >
+                {VERSION_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="wt-kr-context-field" htmlFor={`${idPrefix}-soc`}>
+              <span className="wt-field-label">昇腾芯片</span>
+              <select
+                id={`${idPrefix}-soc`}
+                className="wt-select"
+                data-testid="knob-ctx-soc"
+                value={context.soc}
+                onChange={(e) => {
+                  setPreferredPresetId("");
+                  setContext((prev) => ({ ...prev, soc: e.target.value as KnobSandboxContext["soc"] }));
+                }}
+              >
+                {SOC_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="wt-kr-context-field" htmlFor={`${idPrefix}-mk`}>
+              <span className="wt-field-label">模型形态</span>
+              <select
+                id={`${idPrefix}-mk`}
+                className="wt-select"
+                data-testid="knob-ctx-model-kind"
+                value={context.modelKind}
+                onChange={(e) => {
+                  setPreferredPresetId("");
+                  setContext((prev) => ({
+                    ...prev,
+                    modelKind: e.target.value as KnobSandboxContext["modelKind"],
+                  }));
+                }}
+              >
+                {MODEL_KIND_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="wt-kr-context-field" htmlFor={`${idPrefix}-gm`}>
+              <span className="wt-field-label">图模式</span>
+              <select
+                id={`${idPrefix}-gm`}
+                className="wt-select"
+                data-testid="knob-ctx-graph-mode"
+                value={context.graphMode}
+                onChange={(e) => {
+                  setPreferredPresetId("");
+                  setContext((prev) => ({
+                    ...prev,
+                    graphMode: e.target.value as KnobSandboxContext["graphMode"],
+                  }));
+                }}
+              >
+                {GRAPH_MODE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="wt-kr-context-field" htmlFor={`${idPrefix}-tp`}>
+              <span className="wt-field-label">TP 并行</span>
+              <select
+                id={`${idPrefix}-tp`}
+                className="wt-select"
+                data-testid="knob-ctx-tp"
+                value={context.tpSize}
+                onChange={(e) => {
+                  setPreferredPresetId("");
+                  setContext((prev) => ({
+                    ...prev,
+                    tpSize: Number(e.target.value) as KnobSandboxContext["tpSize"],
+                  }));
+                }}
+              >
+                {TP_OPTIONS.map((n) => (
+                  <option key={n} value={n}>
+                    TP = {n}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="wt-kr-context-field" htmlFor={`${idPrefix}-dp`}>
+              <span className="wt-field-label">DP 并行</span>
+              <select
+                id={`${idPrefix}-dp`}
+                className="wt-select"
+                data-testid="knob-ctx-dp"
+                value={context.dpSize}
+                onChange={(e) => {
+                  setPreferredPresetId("");
+                  setContext((prev) => ({
+                    ...prev,
+                    dpSize: Number(e.target.value) as KnobSandboxContext["dpSize"],
+                  }));
+                }}
+              >
+                {DP_OPTIONS.map((n) => (
+                  <option key={n} value={n}>
+                    DP = {n}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="wt-kr-context-field" htmlFor={`${idPrefix}-pp`}>
+              <span className="wt-field-label">PP 流水线</span>
+              <select
+                id={`${idPrefix}-pp`}
+                className="wt-select"
+                data-testid="knob-ctx-pp"
+                value={context.ppSize ?? 1}
+                onChange={(e) => {
+                  setPreferredPresetId("");
+                  setContext((prev) => ({
+                    ...prev,
+                    ppSize: Number(e.target.value) as 1 | 2 | 4,
+                  }));
+                }}
+              >
+                {PP_OPTIONS.map((n) => (
+                  <option key={n} value={n}>
+                    PP = {n}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="wt-kr-context-field" htmlFor={`${idPrefix}-pd`}>
+              <span className="wt-field-label">PD 角色</span>
+              <select
+                id={`${idPrefix}-pd`}
+                className="wt-select"
+                data-testid="knob-ctx-pd-role"
+                value={context.pdRole}
+                onChange={(e) => {
+                  setPreferredPresetId("");
+                  setContext((prev) => ({ ...prev, pdRole: e.target.value as KnobSandboxContext["pdRole"] }));
+                }}
+              >
+                {PD_ROLE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          <div className="wt-kr-context-flags">
+            {(
+              [
+                { key: "epEnabled", label: "EP 专家并行", testId: "knob-ctx-ep" },
+                { key: "sleepMode", label: "Sleep Mode", testId: "knob-ctx-sleep" },
+                { key: "rforkEnabled", label: "RFork 极速拉起", testId: "knob-ctx-rfork" },
+                { key: "loraEnabled", label: "LoRA 适配器", testId: "knob-ctx-lora" },
+              ] as const
+            ).map((item) => {
+              const checked = context[item.key];
+              return (
+                <label key={item.key} className={`wt-kr-flag-chip${checked ? " is-checked" : ""}`}>
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    data-testid={item.testId}
+                    onChange={(e) => {
+                      const nextChecked = e.target.checked;
+                      setPreferredPresetId("");
+                      setContext((prev) => ({ ...prev, [item.key]: nextChecked }));
+                    }}
+                  />
+                  <span>{item.label}</span>
+                </label>
+              );
+            })}
+          </div>
+        </section>
+      </details>
       {/* Row 3: Two-Column Responsive Workspace */}
       <div className="wt-kr-workspace" data-testid="knob-workspace">
         {/* Left Column: Knob Catalog Explorer */}
@@ -1489,7 +1732,27 @@ export function AscendKnobRadarView({
 
           <div className="wt-kr-output-card" data-testid="knob-output-box">
             <div className="wt-section-head">
-              <h3 className="wt-section-title">④ 干净启动命令与 JSON 配方预览</h3>
+              <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+                <h3 className="wt-section-title">④ 干净启动命令与 JSON 配方预览</h3>
+                {doctorCrossCheck && (
+                  <span
+                    className={`wt-stat-pill ${
+                      doctorCrossCheck.errors.length > 0
+                        ? "is-error"
+                        : doctorCrossCheck.silentRewrites.length > 0
+                          ? "is-warn"
+                          : "is-pass"
+                    }`}
+                    data-testid="knob-doctor-recheck-badge"
+                  >
+                    {doctorCrossCheck.errors.length > 0
+                      ? `⚠ 体检复核检出 ${doctorCrossCheck.errors.length} 项冲突`
+                      : doctorCrossCheck.silentRewrites.length > 0
+                        ? `✓ 体检 0 阻断（含 ${doctorCrossCheck.silentRewrites.length} 项静默改写）`
+                        : "✓ 体检复核通过（0 阻断）"}
+                  </span>
+                )}
+              </div>
               <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
                 <button
                   type="button"
@@ -1504,6 +1767,16 @@ export function AscendKnobRadarView({
                       ? "已复制启动命令 ✓"
                       : "复制启动命令"}
                 </button>
+                {!embedded && (
+                  <button
+                    type="button"
+                    className="wt-preset-btn"
+                    data-testid="knob-send-to-doctor"
+                    onClick={handleSendToDoctor}
+                  >
+                    送去「检查命令」完整体检 →
+                  </button>
+                )}
                 {additionalConfigJson && (
                   <button
                     type="button"

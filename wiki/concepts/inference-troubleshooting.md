@@ -175,13 +175,13 @@ file: inference-troubleshooting-experiment
 
 ## 现场实操：交互式排障工作台
 
-拿到第一份现场证据——例如报错日志、多卡交错刷屏的 **`EI0002`**（昇腾 HCCL 通信算子执行期 Notify 等待超时）或 **`EI0006`**（HCCL 通信域建链阶段 Socket 超时，对端提前退出时也会表现为次生建链超时）、**退出码 `137`**（常见 shell 按 `128 + SIGKILL` 折算的退出约定；是否确属主机或容器 OOM 仍需 cgroup `memory.events` 或内核 `dmesg` 记录佐证）或一份 `curl /metrics` 文本后，可以直接放进下面的交互式排障工作台。它提供两项独立视图：一是**粘贴报错日志或 `/metrics` 快照**，自动区分主故障与次生集合通信超时、定位最早异常卡并给出下一条取证命令；二是**查看 6 类典型阻塞的时序对照**，用无量纲示意相对时序快速建立读图直觉（仅用于理解阻塞机理，不替代真机 Trace）。
+拿到第一份现场证据——例如报错日志、多卡交错刷屏的 **`EI0002`**（昇腾 HCCL 通信算子执行期 Notify 等待超时）或 **`EI0006`**（HCCL 通信域建链阶段 Socket 超时，对端提前退出时也会表现为次生建链超时）、**退出码 `137`**（常见 shell 按 `128 + SIGKILL` 折算的退出约定；是否确属主机或容器 OOM 仍需 cgroup `memory.events` 或内核 `dmesg` 记录佐证）或一份 `curl /metrics` 文本后，可以直接粘贴到下方速查面板，自动区分主故障与次生集合通信超时、定位最早异常卡并给出下一条取证命令。如需对比 6 类阻塞教学时序或联动 3D 硬件回放，可点击右上角进入完整 [排障工作台](#/tools?tab=troubleshoot&fromPage=inference-troubleshooting)。
 
 ```wiki-tool
 tool: troubleshoot-workbench
-mode: full
-title: 交互式排障工作台
-summary: 粘贴报错日志或 /metrics 定位最早异常卡与下一条取证命令，或查看 6 类典型阻塞的时序对照。
+mode: logs
+title: 报错日志与 /metrics 速查面板
+summary: 粘贴报错日志、HCCL 错误码或 /metrics 快照，即时定位最早异常卡与下一条取证命令。
 ```
 
 ## 按已经确认的阶段继续查
@@ -360,6 +360,8 @@ file: troubleshooting-fig-myths
 - **“日志里没打出来就等于没执行；输出乱码就一定是量化坏了。”** 两半都错。先核对多卡/多节点 `plog` 与日志级别采集覆盖面，再查实际执行的 `token_ids`、聊天模板、采样参数与流式解码链，勿凭表象归因。
 - **“知识库必须直接报出唯一根因才有用。”** 缺现场证据时，能排除不适用分支、给出可区分原因的下一步命令，就是可验证的帮助。
 - **“拿到一份带 ms 数字的示意图就能直接反推真机耗时。”** 教学时序沙箱只用来理清阶段边界与阻塞机理；真机定量验收必须回到实机日志、`/metrics` 与短窗口 profiling。
+
+想无卡实战演练多卡首错定位与指标分诊，可前往 [故障实战闯关 · CASE-01（多卡 EI0006 假象与首错 Rank 3）](#/tools?tab=wargame&case=rank3-oom-ei0006&fromPage=inference-troubleshooting) 或 [CASE-03（高并发 /metrics 抢占雪崩）](#/tools?tab=wargame&case=metrics-preemption-avalanche&fromPage=inference-troubleshooting)。
 
 ## 对照源码
 

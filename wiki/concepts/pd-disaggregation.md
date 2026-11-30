@@ -555,6 +555,8 @@ D 端在同一个函数里先做一道整除检查：P 报来的块大小必须�
 - **「P 算 N 个位置，D 总要再多算 1 个。」** 那是这里的纯注意力路径。GLM 这类混合模型在提示词多于 1 个 token、走截断路径时，由 P 少算最后 1 个位置，没有哪一格算两次；单 token 的状态恢复另需验证。
 - **「拆开以后一定更快。」** 错。在 `Ascend 910B3`（`v0.30.0`）同机实测中，均匀 `262`-token 短输入下 `Qwen3-8B` `2P2D` 与 `Qwen3-30B-A3B` `4P4D`（同时改变拆池拓扑、双端 `--enforce-eager`、关 prefix cache、`max_model_len=16384` 及 30B `u=0.88→0.85` 的组合对照）的 `c=1` 首 token 延迟分别达混部的 `6.07×` 与 `2.20×`，`c=16` 吞吐较同卡数混部下降 `47.08% ~ 69.50%`；而在历史 GLM 双机上直接拆成一 P 一 D，每个实例还会失去 MC2、块数不到原来的一半（GLM 双机仍无 PD 实测）。
 
+想无卡实战演练 P/D 分离的跨实例参数纠错，可前往 [故障实战闯关 · CASE-06（Mooncake P/D TP/角色与 C8 失配）](#/tools?tab=wargame&case=pd-mooncake-kv-mismatch&fromPage=pd-disaggregation) 或 [CASE-08（双机 Atlas A3 MC2 窗口与通信错绑）](#/tools?tab=wargame&case=a3-pd-mc2-buffsize-ifname-trap&fromPage=pd-disaggregation)。
+
 ## 对照源码
 
 ### 怎么开

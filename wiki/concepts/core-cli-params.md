@@ -211,13 +211,13 @@ file: core-cli-graph-sched-matrix
 | **`PCP` / `DCP` 与 `MRV2`（[Model Runner V2](model-runner-v2.md)，新一代常驻缓冲模型执行器）门禁** | `PCP > 1` 必须显式设置环境变量 `VLLM_USE_V2_MODEL_RUNNER=1`（不会静默自动开启，漏设直接抛 `ValueError`）；`PCP=1` 时须 `TP % DCP == 0`，`PCP > 1` 时 `DCP` 只能取 `{1, PCP, TP*PCP}`；对 GQA 模型，只要 `DCP > 1` 即要求 `TP > num_kv_heads`，叠开 `PCP > 1` 且 `DCP > 1` 时还须满足 `PCP == DCP` | 开启上下文并行前先导出 `VLLM_USE_V2_MODEL_RUNNER=1`，并核对 KV 头整除关系（Ulysses / Ring 仅为架构对照路线，仓内零启动开关） |
 | **跨机 RoCE MoE 与原生 `FP8`** | 跨机 RoCE 部署 **MoE**（带 **EP** 专家并行）严禁同时开 **`PP > 1` 与 `DP > 1`**（`MoeDistributeDispatch` 不支持，且**无 Python 启动期断言拦截**，会在运行时卡死或报错）；原生分块 `FP8` 在 `950DT` 重排为 `MXFP8`（约 `1 B`/参数），在 `A2/A3` 静默反量化回 `BF16`（翻倍至约 `2 B`/参数），`310P` 不支持 | 跨机 RoCE MoE 固定 `PP=1` 或 `DP=1`；A2/A3 优先选用 ModelSlim `W8A8` / `W4A8`（`--quantization ascend`） |
 
-准备上线命令或双实例脚本时，可直接将参数粘入下方联检工作台，对照 `v0.30.0` 同源规则库一键核出静默改写项、硬报错与待核环境变量：
+准备上线命令前，可先把单机命令粘入下方轻量体检器快速核查静默改写项与硬冲突；如需做 **P/D 双实例联检** 或 **跨版本升级核查**，点击右上角进入完整工作台：
 
 ```wiki-tool
 tool: config-doctor
-mode: full
-title: vllm serve 全参数与 P/D 联检工作台
-summary: 对照 v0.30.0 源码规则核验单实例或 P/D 双实例启动参数、静默改写与互斥冲突
+mode: minimal
+title: vllm serve 启动参数速检器
+summary: 对照 v0.30.0 源码规则快速核验单实例启动参数、静默改写与互斥冲突（完整 P/D 联检与版本升级核查见工作台 ②）
 ```
 
 ## 常见误解

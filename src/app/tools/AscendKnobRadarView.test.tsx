@@ -106,10 +106,11 @@ describe("Direction 3A · AscendKnobRadarView & dual-habitat integration", () =>
 
     const defaultKnobsHtml = await renderUrl("http://localhost/tools?tab=knobs");
     expect(defaultKnobsHtml).toContain('data-testid="tools-tab-knobs"');
-    expect(defaultKnobsHtml).toContain("⑥ 调参查字典");
-    expect(defaultKnobsHtml).toContain("调优旋钮雷达");
-    expect(defaultKnobsHtml).toContain("后三个提供芯片算子微观沙盘");
-    expect(defaultKnobsHtml).toContain(`反查 ${ASCEND_KNOB_CATALOG.length} 个环境变量与隐藏开关`);
+    expect(defaultKnobsHtml).toContain('data-testid="tools-station-command"');
+    expect(defaultKnobsHtml).toContain("按目标调优开关");
+    expect(defaultKnobsHtml).toContain('data-testid="knob-context-details"');
+    expect(defaultKnobsHtml).toContain('data-testid="knob-doctor-recheck-badge"');
+    expect(defaultKnobsHtml).toContain('data-testid="knob-send-to-doctor"');
     expect(defaultKnobsHtml).toContain('data-testid="ascend-knob-radar-view"');
     expect(defaultKnobsHtml).toContain('data-testid="knob-ctx-pp"');
     expect(defaultKnobsHtml).toContain('data-testid="knob-shell-preview"');

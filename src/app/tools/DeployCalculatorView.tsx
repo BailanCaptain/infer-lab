@@ -48,6 +48,7 @@ import {
 } from "../model/hardwareDeployOverlay";
 import { useOptionalWikiAssistant } from "../wiki/assistant-context";
 import { ToolDeepLinkById, ToolDeepLinkChip } from "./ToolDeepLinkChip";
+import { sharedWorkbenchEnvStore } from "./workbenchContext";
 import {
   buildCalculatorQueryParams,
   buildDeployViewChatAnalysis,
@@ -3423,19 +3424,144 @@ export function DeployCalculatorView({
     setShareNotice(null);
   }, [embedded, isCalculatorRouteActive, activeTabParam, searchParams, calcQuerySig, locationKey]);
 
+  const lastReconcileSeqRef = useRef<number>(0);
+  const lastCalcCfgSeqRef = useRef<number>(0);
+  const strictReconcileRef = useRef<ReturnType<typeof workbenchHandoffStore.consumeReconcile>>(null);
+  const strictCalcCfgRef = useRef<ReturnType<typeof workbenchHandoffStore.consumeCalculatorConfig>>(null);
+
   useEffect(() => {
     if (embedded) return;
-    const applyPending = () => {
-      const payload = workbenchHandoffStore.consumeReconcile();
-      if (!payload) return;
-      setSubMode("reconcile");
-      setLogText(payload.logText);
-      setActiveTemplateId(null);
-      setReconcileHandoffSource(payload.sourceLabel);
+    const applyPending = (fromStrictRemount = false) => {
+      const freshRecon = workbenchHandoffStore.consumeReconcile(lastReconcileSeqRef.current);
+      const payload = freshRecon ?? (fromStrictRemount ? strictReconcileRef.current : null);
+      if (payload) {
+        if (freshRecon) {
+          lastReconcileSeqRef.current = freshRecon.seq;
+          strictReconcileRef.current = freshRecon;
+        }
+        hasLocalEditsRef.current = true;
+        setSubMode("reconcile");
+        setLogText(payload.logText);
+        setActiveTemplateId(null);
+        setReconcileHandoffSource(payload.sourceLabel);
+      }
+      const freshCfg = workbenchHandoffStore.consumeCalculatorConfig(lastCalcCfgSeqRef.current);
+      const cfgPayload = freshCfg ?? (fromStrictRemount ? strictCalcCfgRef.current : null);
+      if (cfgPayload) {
+        if (freshCfg) {
+          lastCalcCfgSeqRef.current = freshCfg.seq;
+          strictCalcCfgRef.current = freshCfg;
+        }
+        hasLocalEditsRef.current = true;
+        setSubMode("static");
+        setUseCustomJson(true);
+        setCustomEditorOpen(true);
+        setActiveWave4DemoId(null);
+        setCustomJsonText(cfgPayload.configJsonText);
+      }
     };
-    applyPending();
-    return workbenchHandoffStore.subscribe(applyPending);
+    applyPending(true);
+    return workbenchHandoffStore.subscribe(() => applyPending(false));
   }, [embedded]);
+
+  const lastSharedEnvSeqRef = useRef<number>(0);
+  const prevCalcEnvRef = useRef<{
+    cardId: AscendCalcCardId;
+    version: Extract<RuleVersion, "v0.30.0" | "main">;
+    modelPresetId: string;
+    tpSize: number;
+  }>({
+    cardId: state.cardId,
+    version: state.version === "main" ? "main" : "v0.30.0",
+    modelPresetId: activeWave4DemoId ?? presetId,
+    tpSize: state.tpSize,
+  });
+
+  useEffect(() => {
+    if (embedded) return;
+    const applyEnvPatch = (isInitialMount: boolean) => {
+      const latest = sharedWorkbenchEnvStore.getLastUserPatch();
+      if (latest.seq <= lastSharedEnvSeqRef.current) return;
+      lastSharedEnvSeqRef.current = latest.seq;
+      if (!isInitialMount && latest.source === "calculator") return;
+      if (isInitialMount && calcQuerySig) return;
+      const env = sharedWorkbenchEnvStore.getState();
+      const applyCard = isInitialMount ? latest.touchedKeys.has("cardId") : Boolean(latest.patch.cardId);
+      const applyVer = isInitialMount ? latest.touchedKeys.has("version") : Boolean(latest.patch.version);
+      const applyModel = isInitialMount
+        ? latest.touchedKeys.has("modelPresetId")
+        : Boolean(latest.patch.modelPresetId);
+      if (!applyCard && !applyVer && !applyModel) return;
+      prevCalcEnvRef.current = {
+        ...prevCalcEnvRef.current,
+        ...(applyCard ? { cardId: env.cardId } : {}),
+        ...(applyVer ? { version: env.version } : {}),
+        ...(applyModel ? { modelPresetId: env.modelPresetId } : {}),
+      };
+      if (applyCard || applyVer) {
+        setState((prev) => ({
+          ...prev,
+          ...(applyCard ? { cardId: env.cardId } : {}),
+          ...(applyCard && env.cardId === "310p-24g" ? { weightPrecision: "fp16" as const } : {}),
+          ...(applyVer ? { version: env.version } : {}),
+        }));
+      }
+      if (applyModel && env.modelPresetId) {
+        const wave4 = WAVE4_DEMO_PRESETS.find((d) => d.id === env.modelPresetId);
+        if (wave4) {
+          setUseCustomJson(true);
+          setCustomEditorOpen(false);
+          setActiveWave4DemoId(wave4.id);
+          setCustomJsonText(JSON.stringify(wave4.config, null, 2));
+        } else if (MODEL_PRESETS.some((p) => p.id === env.modelPresetId)) {
+          setUseCustomJson(false);
+          setCustomEditorOpen(false);
+          setActiveWave4DemoId(null);
+          setPresetId(env.modelPresetId);
+        }
+      }
+    };
+    applyEnvPatch(true);
+    return sharedWorkbenchEnvStore.subscribe(() => applyEnvPatch(false));
+  }, [embedded, calcQuerySig]);
+
+  useEffect(() => {
+    if (embedded || !isCalculatorRouteActive) return;
+    const curVer: Extract<RuleVersion, "v0.30.0" | "main"> = state.version === "main" ? "main" : "v0.30.0";
+    const curModel = activeWave4DemoId ?? presetId;
+    const prev = prevCalcEnvRef.current;
+    const envChanged =
+      prev.cardId !== state.cardId || prev.version !== curVer || prev.modelPresetId !== curModel;
+    const tpChanged = prev.tpSize !== state.tpSize;
+    if (!envChanged && !tpChanged) return;
+    prevCalcEnvRef.current = {
+      cardId: state.cardId,
+      version: curVer,
+      modelPresetId: curModel,
+      tpSize: state.tpSize,
+    };
+    if (envChanged) {
+      sharedWorkbenchEnvStore.applyUserEnvChange(
+        {
+          ...(prev.cardId !== state.cardId ? { cardId: state.cardId } : {}),
+          ...(prev.version !== curVer ? { version: curVer } : {}),
+          ...(prev.modelPresetId !== curModel ? { modelPresetId: curModel } : {}),
+          tpSize: state.tpSize,
+        },
+        "calculator",
+      );
+    } else {
+      sharedWorkbenchEnvStore.update({ tpSize: state.tpSize });
+    }
+  }, [
+    embedded,
+    isCalculatorRouteActive,
+    state.cardId,
+    state.version,
+    state.tpSize,
+    activeWave4DemoId,
+    presetId,
+  ]);
 
   const markLocalEdit = (nextSubMode: "static" | "reconcile" = subMode, pushHistory = false) => {
     hasLocalEditsRef.current = true;
@@ -3651,6 +3777,14 @@ export function DeployCalculatorView({
     const safeSourceLabel = stripAndSanitize(
       `${safeSourceSpecName} · ${safeSourceCardShort} · ${topoSummary}`,
     );
+    sharedWorkbenchEnvStore.update({
+      cardId: effectivePlan.card.id,
+      hardwareFamily: cardIdToHardwareFamily(effectivePlan.card.id),
+      version: state.version === "main" ? "main" : "v0.30.0",
+      tpSize: state.tpSize,
+      lastCommandText: safeCommandText,
+      lastCommandSource: safeSourceLabel,
+    });
     workbenchHandoffStore.sendToDoctor({
       commandText: safeCommandText,
       hardwareFamily: cardIdToHardwareFamily(effectivePlan.card.id),

@@ -3,6 +3,7 @@ import { type CSSProperties, type MouseEvent, useEffect, useId, useMemo, useRef,
 import { sourceUrl } from "../../content/wiki/index";
 import { parseRepoRef } from "../../content/wiki/schema";
 import type { WikiToolSpec } from "../../content/wiki/toolFence";
+import { guardMalformedMetricLinesForAnalyzer } from "../../sim/troubleshoot/evidenceLineMatcher";
 import { getTroubleshootFixture, TROUBLESHOOT_FIXTURES } from "../../sim/troubleshoot/fixtures";
 import {
   analyzeTroubleshootInput,
@@ -21,9 +22,11 @@ import {
   type TimelineSnapshot,
   type TimelineSpan,
 } from "../../sim/troubleshoot/timelineSandbox";
+import { WARGAME_SCENARIOS, type WarGameScenario } from "../../sim/wargame/scenarios";
 import { useOptionalWikiAssistant } from "../wiki/assistant-context";
 import { ToolDeepLinkById } from "./ToolDeepLinkChip";
 import { TroubleshootHardwareStage } from "./TroubleshootHardwareStage";
+import { sharedWorkbenchEnvStore } from "./workbenchContext";
 import {
   buildTroubleshootChatAnalysis,
   buildTroubleshootQueryParams,
@@ -1162,6 +1165,23 @@ function SchematicTimelinePanel({
   );
 }
 
+function matchSuggestedWarGameCase(report: LogAnalysisReport, rawInput: string): WarGameScenario | null {
+  const combined = `${rawInput}\n${report.findings.map((f) => `${f.ruleId} ${f.title}`).join("\n")}`;
+  const hasEi0006 = /\bEI0006\b|HCCL_E_WAIT_TIMEOUT/i.test(combined);
+  const hasOom = /\b(out of memory|ACL_ERROR_RT_MEMORY_ALLOCATION|EZ9999|capture_model)\b/i.test(combined);
+  let targetId: WarGameScenario["id"] | null = null;
+  if (hasEi0006 && hasOom) targetId = "rank3-oom-ei0006";
+  else if (/\b(exitcode:\s*-9|SIGKILL|137|CUDA_VISIBLE_DEVICES)\b/i.test(combined))
+    targetId = "exit-137-cgroup-sigkill";
+  else if (/Mooncake|kv_transfer|TP_P|kv_producer/i.test(combined)) targetId = "pd-mooncake-kv-mismatch";
+  else if (/static_kernel|910C|A3|dual.?die/i.test(combined)) targetId = "a3-dual-die-static-kernel-trap";
+  else if (/preemption|kv_cache_usage_perc|num_preemptions/i.test(combined))
+    targetId = "metrics-preemption-avalanche";
+  else if (/capture_model|aclgraph|out of memory/i.test(combined)) targetId = "910b3-u090-aclgraph-oom";
+  if (!targetId) return null;
+  return WARGAME_SCENARIOS.find((s) => s.id === targetId) ?? null;
+}
+
 export interface TroubleshootWorkbenchViewProps {
   mode?: TroubleshootMode | undefined;
   title?: string | undefined;
@@ -1170,6 +1190,8 @@ export interface TroubleshootWorkbenchViewProps {
   initialPresetId?: string | undefined;
   initialTab?: ActiveWorkbenchPanel | undefined;
   onNavigateToReconcile?: (() => void) | undefined;
+  onNavigateToDoctor?: (() => void) | undefined;
+  onNavigateToWarGame?: ((caseId: string) => void) | undefined;
   isActive?: boolean | undefined;
   searchParams?: URLSearchParams | undefined;
   locationKey?: string | undefined;
@@ -1184,6 +1206,8 @@ export function TroubleshootWorkbenchView({
   initialPresetId,
   initialTab,
   onNavigateToReconcile,
+  onNavigateToDoctor,
+  onNavigateToWarGame,
   isActive,
   searchParams,
   locationKey,
@@ -1222,17 +1246,45 @@ export function TroubleshootWorkbenchView({
   );
 
   const [rawInput, setRawInput] = useState<string>(initialFixture.content);
+  const [attachedCommand, setAttachedCommand] = useState<string>("");
+  const [handoffSourceLabel, setHandoffSourceLabel] = useState<string | null>(null);
+  const lastTroubleshootHandoffSeqRef = useRef<number>(0);
+  const strictModePendingHandoffRef =
+    useRef<ReturnType<typeof workbenchHandoffStore.consumeTroubleshoot>>(null);
+  const skipNextUrlRestoreRef = useRef<boolean>(false);
   const [activePanel, setActivePanel] = useState<ActiveWorkbenchPanel>(initialQuery?.panel ?? defaultPanel);
   const [scenarioId, setScenarioId] = useState<TimelineScenarioId>(initialScenario.id);
   const [timelineStep, setTimelineStep] = useState<number>(initialQuery?.step ?? 0);
   const [linkCopied, setLinkCopied] = useState<boolean>(false);
   const [shareNotice, setShareNotice] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (embedded) return;
+    const applyPending = (fromStrictRemount = false) => {
+      const fresh = workbenchHandoffStore.consumeTroubleshoot(lastTroubleshootHandoffSeqRef.current);
+      const payload = fresh ?? (fromStrictRemount ? strictModePendingHandoffRef.current : null);
+      if (!payload) return;
+      if (fresh) {
+        lastTroubleshootHandoffSeqRef.current = fresh.seq;
+        strictModePendingHandoffRef.current = fresh;
+      }
+      skipNextUrlRestoreRef.current = true;
+      setActivePanel("logs");
+      setRawInput(payload.logText);
+      setAttachedCommand(payload.attachedCommand ?? "");
+      setHandoffSourceLabel(payload.sourceLabel);
+      setShareNotice(null);
+    };
+    applyPending(true);
+    return workbenchHandoffStore.subscribe(() => applyPending(false));
+  }, [embedded]);
+
   const exactFixtureId = useMemo(() => matchExactTroubleshootFixtureId(rawInput), [rawInput]);
   const currentPanel: ActiveWorkbenchPanel = effectiveMode === "full" ? activePanel : effectiveMode;
 
   const wasActiveRef = useRef<boolean>(isTroubleshootRouteActive);
   const prevLocationKeyRef = useRef<string | undefined>(locationKey);
+  const prevSerializedQueryRef = useRef<string>(searchParams?.toString() ?? "");
   const lastSelfSyncedQueryRef = useRef<string | null>(null);
   const restoringFromUrlInCommitRef = useRef<boolean>(false);
   restoringFromUrlInCommitRef.current = false;
@@ -1240,17 +1292,23 @@ export function TroubleshootWorkbenchView({
   useEffect(() => {
     const wasActive = wasActiveRef.current;
     const prevKey = prevLocationKeyRef.current;
+    const prevSerialized = prevSerializedQueryRef.current;
     wasActiveRef.current = isTroubleshootRouteActive;
     prevLocationKeyRef.current = locationKey;
+    const serialized = searchParams?.toString() ?? "";
+    prevSerializedQueryRef.current = serialized;
     if (!isTroubleshootRouteActive || !searchParams) return;
-    const serialized = searchParams.toString();
+    if (skipNextUrlRestoreRef.current) {
+      skipNextUrlRestoreRef.current = false;
+      return;
+    }
     if (serialized === lastSelfSyncedQueryRef.current) {
       lastSelfSyncedQueryRef.current = null;
       return;
     }
     const hasExplicit = hasExplicitTroubleshootQueryParams(searchParams);
     if (!wasActive && !hasExplicit) return;
-    if (wasActive && prevKey === locationKey && serialized === "") return;
+    if (wasActive && prevKey === locationKey && (serialized === prevSerialized || !hasExplicit)) return;
     restoringFromUrlInCommitRef.current = true;
     const parsed = parseTroubleshootQueryParams(searchParams);
     setActivePanel(parsed.panel ?? defaultPanel);
@@ -1418,6 +1476,41 @@ export function TroubleshootWorkbenchView({
     }
   };
 
+  const liveLogReport = useMemo(
+    () => analyzeTroubleshootInput(guardMalformedMetricLinesForAnalyzer(rawInput)),
+    [rawInput],
+  );
+  const suggestedWarGame = useMemo(
+    () => (!embedded ? matchSuggestedWarGameCase(liveLogReport, rawInput) : null),
+    [embedded, liveLogReport, rawInput],
+  );
+
+  const handleSendCommandToDoctor = () => {
+    const cmd = (attachedCommand.trim() || sharedWorkbenchEnvStore.getState().lastCommandText).trim();
+    if (!cmd) return;
+    const env = sharedWorkbenchEnvStore.getState();
+    sharedWorkbenchEnvStore.update({ lastCommandText: cmd, lastCommandSource: "查故障附带命令" });
+    workbenchHandoffStore.sendToDoctor({
+      commandText: cmd,
+      hardwareFamily: env.hardwareFamily,
+      version: env.version,
+      sourceLabel: handoffSourceLabel ? `查故障（${handoffSourceLabel}）` : "查故障附带启动命令",
+    });
+    if (onNavigateToDoctor) {
+      onNavigateToDoctor();
+    } else if (typeof window !== "undefined") {
+      window.location.hash = "#/tools?tab=doctor";
+    }
+  };
+
+  const handleOpenSuggestedWarGame = (caseId: string) => {
+    if (onNavigateToWarGame) {
+      onNavigateToWarGame(caseId);
+    } else if (typeof window !== "undefined") {
+      window.location.hash = `#/tools?tab=wargame&case=${encodeURIComponent(caseId)}`;
+    }
+  };
+
   return (
     <div
       className={`wt-root ${embedded ? "wt-root-embedded" : "wt-root-full"}`}
@@ -1476,10 +1569,21 @@ export function TroubleshootWorkbenchView({
             )}
             <p className="wt-subtitle">
               {summary ??
-                "粘贴真实报错日志或 /metrics 指标，自动定位最早出错的卡（首错 Rank）与下一步取证命令；也可切到右侧查看 6 类典型阻塞的时序演示。"}
+                "粘贴真实报错日志或 /metrics 指标，自动定位最早出错的卡（首错 Rank）与下一步取证命令；也可按需展开教学参考查看 6 类典型阻塞演示。"}
             </p>
           </div>
         </header>
+      )}
+
+      {handoffSourceLabel && !embedded && (
+        <div className="wt-handoff-banner" data-testid="troubleshoot-handoff-banner" role="status">
+          <span>
+            已从「<strong>{handoffSourceLabel}</strong>」载入现场日志，可直接在下方查看首错判定与 3D 回放。
+          </span>
+          <button type="button" className="wt-preset-btn" onClick={() => setHandoffSourceLabel(null)}>
+            知道了
+          </button>
+        </div>
       )}
 
       {effectiveMode === "full" && (
@@ -1504,28 +1608,78 @@ export function TroubleshootWorkbenchView({
               aria-selected={currentPanel === "timeline"}
               className={`wt-seg-btn ${currentPanel === "timeline" ? "is-active" : ""}`}
               data-testid="troubleshoot-tab-timeline"
+              style={{ opacity: currentPanel === "timeline" ? 1 : 0.82 }}
               onClick={() => {
                 setActivePanel("timeline");
                 setShareNotice(null);
               }}
             >
-              查看 6 类典型阻塞时序演示
+              教学参考：6 类阻塞时序演示
             </button>
           </div>
         </div>
       )}
 
       {currentPanel === "logs" ? (
-        <RealLogAnalyzerPanel
-          activeFixtureId={exactFixtureId ?? ""}
-          rawInput={rawInput}
-          onSelectFixture={handleSelectFixture}
-          onClear={handleClearLog}
-          onRawInputChange={handleRawInputChange}
-          onAskAssistant={handleAskAssistant}
-          onHandoffToReconcile={handleHandoffToReconcile}
-          hasAssistant={assistant !== null}
-        />
+        <>
+          <RealLogAnalyzerPanel
+            activeFixtureId={exactFixtureId ?? ""}
+            rawInput={rawInput}
+            onSelectFixture={handleSelectFixture}
+            onClear={handleClearLog}
+            onRawInputChange={handleRawInputChange}
+            onAskAssistant={handleAskAssistant}
+            onHandoffToReconcile={handleHandoffToReconcile}
+            hasAssistant={assistant !== null}
+          />
+          {!embedded && (
+            <section className="wt-section wt-ts-followup" data-testid="troubleshoot-followup-bridge">
+              <div className="wt-section-head">
+                <h3 className="wt-section-title">下一步接力：改启动命令或刷同款实战题</h3>
+                <span className="wt-section-meta">把排障结论带回 ② 配参与体检，或去闯关亲手修复</span>
+              </div>
+              <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
+                <details style={{ flex: "1 1 320px" }}>
+                  <summary className="wt-preset-btn" style={{ display: "inline-flex", cursor: "pointer" }}>
+                    {attachedCommand.trim()
+                      ? "已附带启动命令（点开查看/编辑）"
+                      : "附带启动命令 → 送回 ② 检查与修复"}
+                  </summary>
+                  <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 8 }}>
+                    <textarea
+                      className="wt-textarea wt-textarea-compact"
+                      data-testid="troubleshoot-attached-cmd-input"
+                      placeholder="粘贴出事那次使用的 vllm serve 命令，点击下方按钮带回「② 配参与体检」逐项排雷…"
+                      value={attachedCommand}
+                      onChange={(e) => setAttachedCommand(e.target.value)}
+                    />
+                  </div>
+                </details>
+                <button
+                  type="button"
+                  className="wt-assistant-btn"
+                  data-testid="troubleshoot-send-to-doctor"
+                  disabled={
+                    !attachedCommand.trim() && !sharedWorkbenchEnvStore.getState().lastCommandText.trim()
+                  }
+                  onClick={handleSendCommandToDoctor}
+                >
+                  带启动命令回 ② 修复参数 →
+                </button>
+                {suggestedWarGame && (
+                  <button
+                    type="button"
+                    className="wt-preset-btn"
+                    data-testid="troubleshoot-open-wargame"
+                    onClick={() => handleOpenSuggestedWarGame(suggestedWarGame.id)}
+                  >
+                    🏆 练一道同款实战题：{suggestedWarGame.code} →
+                  </button>
+                )}
+              </div>
+            </section>
+          )}
+        </>
       ) : (
         <SchematicTimelinePanel
           scenarioId={scenarioId}

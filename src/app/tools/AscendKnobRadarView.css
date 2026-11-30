@@ -679,3 +679,53 @@
     padding: 10px 12px;
   }
 }
+
+/* Collapsible 11-control runtime environment details strip */
+.wt-kr-context-details {
+  border-radius: var(--radius-card);
+  border: 1px solid var(--color-line);
+  background: var(--color-surface);
+}
+
+.wt-kr-context-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 10px 14px;
+  cursor: pointer;
+  list-style: none;
+  font-size: 13px;
+  color: var(--color-ink);
+}
+
+.wt-kr-context-summary::-webkit-details-marker {
+  display: none;
+}
+
+.wt-kr-context-summary-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.wt-kr-context-summary-hint {
+  color: var(--color-accent-hover);
+  font-weight: 600;
+  font-size: 12.5px;
+}
+
+.wt-kr-context-details[open] .wt-kr-context-summary {
+  border-bottom: 1px solid var(--color-line);
+}
+
+.wt-kr-context-details .wt-kr-context-bar {
+  border: none;
+  border-radius: 0 0 var(--radius-card) var(--radius-card);
+  background: transparent;
+}

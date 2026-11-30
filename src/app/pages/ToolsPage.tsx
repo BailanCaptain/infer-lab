@@ -16,6 +16,7 @@ import {
 } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { ASCEND_KNOB_CATALOG } from "../../sim/knobs";
+import type { WarGameScenario } from "../../sim/wargame/scenarios";
 import { WARGAME_SCENARIOS } from "../../sim/wargame/scenarios";
 import type { AiCoreLabViewProps } from "../tools/AiCoreLabView";
 import type { AscendKnobRadarViewProps } from "../tools/AscendKnobRadarView";
@@ -23,11 +24,21 @@ import type { ConfigDoctorViewProps } from "../tools/ConfigDoctorView";
 import type { DeployCalculatorViewProps } from "../tools/DeployCalculatorView";
 import type { IncidentWarGameViewProps } from "../tools/IncidentWarGameView";
 import type { TroubleshootWorkbenchViewProps } from "../tools/TroubleshootWorkbenchView";
+import { WorkbenchTopShell } from "../tools/WorkbenchTopShell";
+import {
+  buildSharedTabParams,
+  classifyUniversalWorkbenchInput,
+  normalizeUniversalServeCommand,
+  type SharedWorkbenchEnv,
+  sharedWorkbenchEnvStore,
+  useSharedWorkbenchEnv,
+} from "../tools/workbenchContext";
 import {
   applyControlledTabQueryUpdate,
   preserveWikiBackParams,
   resolveToolsBackTarget,
   type WorkbenchTabId,
+  workbenchHandoffStore,
 } from "../tools/workbenchHandoff";
 
 type ActiveToolTab = WorkbenchTabId | "knobs";
@@ -196,56 +207,6 @@ export class ToolTabErrorBoundary extends Component<ToolTabErrorBoundaryProps, T
   }
 }
 
-interface ScenarioTabMeta {
-  id: ActiveToolTab;
-  tag: string;
-  title: string;
-  desc: string;
-  teaching?: boolean;
-}
-
-const SCENARIO_TABS: readonly ScenarioTabMeta[] = [
-  {
-    id: "calculator",
-    tag: "① 上线前算账",
-    title: "估算要几张卡",
-    desc: "选模型与昇腾卡型，3 秒算出最少卡数与 KV 显存余量；有日志也可核对偏差。",
-  },
-  {
-    id: "doctor",
-    tag: "② 启动前体检",
-    title: "检查启动命令",
-    desc: "贴入 vllm serve 命令，提前揪出参数冲突与会被昇腾悄悄改写的配置。",
-  },
-  {
-    id: "troubleshoot",
-    tag: "③ 报错后定位",
-    title: "分析报错日志",
-    desc: "起不来、多卡 EI0006 超时或变慢时，贴日志定位最早出错的卡（首错 Rank）。",
-  },
-  {
-    id: "aicore",
-    tag: "④ 微观原理演示",
-    title: "芯片算子沙盘",
-    desc: "配合硬件章节直观理解 AI Core 双缓冲与算子融合如何省显存带宽。",
-    teaching: true,
-  },
-  {
-    id: "wargame",
-    tag: "⑤ 实战闯关演练",
-    title: "生产故障通关场",
-    desc: `${WARGAME_SCENARIOS.length} 道真实生产故障演练：看日志判首错、改对启动命令并通过防逃课判卷。`,
-    teaching: true,
-  },
-  {
-    id: "knobs",
-    tag: "⑥ 调参查字典",
-    title: "调优旋钮雷达",
-    desc: `按压首字、降解码、抠显存、稳通信反查 ${ASCEND_KNOB_CATALOG.length} 个环境变量与隐藏开关，实时排雷互斥与静默失效。`,
-    teaching: true,
-  },
-];
-
 function resolveToolTab(raw: string | null): ActiveToolTab {
   if (
     raw === "doctor" ||
@@ -267,6 +228,11 @@ export function ToolsPage() {
   const searchParamsRef = useRef<URLSearchParams>(searchParams);
   activeTabRef.current = activeTab;
   searchParamsRef.current = searchParams;
+  const sharedEnv = useSharedWorkbenchEnv();
+  const [lastCommandSubTab, setLastCommandSubTab] = useState<"doctor" | "knobs">(
+    activeTab === "knobs" ? "knobs" : "doctor",
+  );
+  const [unmappedNote, setUnmappedNote] = useState<string | null>(null);
   const [visitedTabs, setVisitedTabs] = useState<ReadonlySet<ActiveToolTab>>(() => new Set([activeTab]));
   const [retryNonce, setRetryNonce] = useState<Record<ActiveToolTab, number>>({
     calculator: 0,
@@ -316,7 +282,58 @@ export function ToolsPage() {
       next.add(activeTab);
       return next;
     });
+    if (activeTab === "doctor" || activeTab === "knobs") {
+      setLastCommandSubTab(activeTab);
+    }
   }, [activeTab]);
+
+  const lastSyncedKnobsCommandRef = useRef<string>("");
+
+  // Keep shared workbench env mirrored from active tab URL params when user edits inside a view
+  useEffect(() => {
+    const patch: Partial<SharedWorkbenchEnv> = {};
+    const card = searchParams.get("card");
+    const hw = searchParams.get("hw") ?? searchParams.get("soc");
+    const ver = searchParams.get("ver") ?? searchParams.get("version");
+    const preset = searchParams.get("preset");
+    const tpRaw = searchParams.get("tp");
+    if (
+      card === "a2-64g" ||
+      card === "a2-32g" ||
+      card === "a3-die64g" ||
+      card === "310p-24g" ||
+      card === "950dt-128g"
+    ) {
+      patch.cardId = card;
+    } else if (hw === "A2" || hw === "A3" || hw === "310P" || hw === "A5") {
+      patch.hardwareFamily = hw;
+    }
+    if (ver === "v0.30.0" || ver === "main") {
+      patch.version = ver;
+    }
+    if (
+      activeTab === "calculator" &&
+      preset &&
+      (preset === "qwen3-0.6b" ||
+        preset === "qwen3-8b" ||
+        preset === "qwen3-30b-a3b" ||
+        preset === "qwen3-32b" ||
+        preset === "qwen3-235b-a22b" ||
+        preset === "deepseek-v4-1-flash" ||
+        preset === "glm-5-3-flash")
+    ) {
+      patch.modelPresetId = preset;
+    }
+    if (tpRaw) {
+      const tpNum = Number(tpRaw);
+      if (Number.isSafeInteger(tpNum) && tpNum >= 1 && tpNum <= 64) {
+        patch.tpSize = tpNum;
+      }
+    }
+    if (Object.keys(patch).length > 0) {
+      sharedWorkbenchEnvStore.update(patch);
+    }
+  }, [activeTab, searchParams]);
 
   const navigateToTab = useCallback(
     (next: ActiveToolTab, extra?: Record<string, string>, replace = true) => {
@@ -331,6 +348,141 @@ export function ToolsPage() {
       setSearchParams(nextParams, { replace });
     },
     [setSearchParams],
+  );
+
+  const handleSelectNavTab = useCallback(
+    (next: ActiveToolTab) => {
+      if (next === activeTabRef.current) return;
+      const env = sharedWorkbenchEnvStore.getState();
+      const mapped = buildSharedTabParams(next, env);
+      setUnmappedNote(mapped.unmappedNote);
+      if (next === "knobs") {
+        const trimmedCmd = env.lastCommandText.trim();
+        const syncSig = `${env.version}::${env.hardwareFamily}::${trimmedCmd}`;
+        if (trimmedCmd && syncSig !== lastSyncedKnobsCommandRef.current) {
+          lastSyncedKnobsCommandRef.current = syncSig;
+          workbenchHandoffStore.sendToKnobs({
+            commandText: trimmedCmd,
+            hardwareFamily: env.hardwareFamily,
+            version: env.version,
+            sourceLabel: env.lastCommandSource || "当前启动命令",
+          });
+        }
+      }
+      navigateToTab(next, undefined, true);
+    },
+    [navigateToTab],
+  );
+
+  const handleUpdateSharedEnv = useCallback((patch: Partial<SharedWorkbenchEnv>) => {
+    const nextEnv = sharedWorkbenchEnvStore.applyUserEnvChange(patch, "topbar");
+    const mapped = buildSharedTabParams(activeTabRef.current, nextEnv);
+    setUnmappedNote(mapped.unmappedNote);
+  }, []);
+
+  const handleDispatchUniversalInput = useCallback(
+    (rawText: string, target: "calculator" | "doctor" | "troubleshoot" | "knobs") => {
+      const env = sharedWorkbenchEnvStore.getState();
+      setUnmappedNote(null);
+      if (target === "calculator") {
+        workbenchHandoffStore.sendToCalculatorConfig({
+          configJsonText: rawText,
+          sourceLabel: "首屏万能粘贴",
+        });
+        navigateToTab("calculator", undefined, true);
+        return;
+      }
+      if (target === "doctor") {
+        const cleanedCmd = normalizeUniversalServeCommand(rawText);
+        sharedWorkbenchEnvStore.update({ lastCommandText: cleanedCmd, lastCommandSource: "首屏万能粘贴" });
+        workbenchHandoffStore.sendToDoctor({
+          commandText: cleanedCmd,
+          hardwareFamily: env.hardwareFamily,
+          version: env.version,
+          sourceLabel: "首屏万能粘贴",
+        });
+        navigateToTab("doctor", undefined, true);
+        return;
+      }
+      if (target === "knobs") {
+        const classified = classifyUniversalWorkbenchInput(rawText);
+        if (classified?.kind === "serve-command") {
+          const cleanedCmd = normalizeUniversalServeCommand(rawText);
+          lastSyncedKnobsCommandRef.current = `${env.version}::${env.hardwareFamily}::${cleanedCmd}`;
+          sharedWorkbenchEnvStore.update({ lastCommandText: cleanedCmd, lastCommandSource: "首屏万能粘贴" });
+          workbenchHandoffStore.sendToKnobs({
+            commandText: cleanedCmd,
+            hardwareFamily: env.hardwareFamily,
+            version: env.version,
+            sourceLabel: "首屏万能粘贴",
+          });
+        } else {
+          const cleanQuery =
+            rawText
+              .replace(/^export\s+/i, "")
+              .split(/[=\s]/)[0]
+              ?.trim() ?? rawText.trim();
+          workbenchHandoffStore.sendToKnobs({
+            searchQuery: cleanQuery,
+            hardwareFamily: env.hardwareFamily,
+            version: env.version,
+            sourceLabel: "首屏万能粘贴",
+          });
+        }
+        navigateToTab("knobs", undefined, true);
+        return;
+      }
+      workbenchHandoffStore.sendToTroubleshoot({
+        logText: rawText,
+        sourceLabel: "首屏万能粘贴",
+      });
+      navigateToTab("troubleshoot", undefined, true);
+    },
+    [navigateToTab],
+  );
+
+  const handleLoadRealCase = useCallback(
+    (scenario: WarGameScenario, mode: "logs" | "command" | "wargame") => {
+      setUnmappedNote(null);
+      const targetVer = scenario.version === "main" ? "main" : "v0.30.0";
+      sharedWorkbenchEnvStore.applyUserEnvChange(
+        {
+          cardId: scenario.cardId,
+          hardwareFamily: scenario.hardwareFamily,
+          version: targetVer,
+          modelPresetId: scenario.mustKeep.targetModelPresetId,
+          tpSize: scenario.mustKeep.tpSize,
+          lastCommandText: scenario.initialCommand,
+          lastCommandSource: `真实病历 ${scenario.code}`,
+        },
+        "topbar",
+      );
+      if (mode === "wargame") {
+        navigateToTab("wargame", { case: scenario.id }, true);
+        return;
+      }
+      if (mode === "command") {
+        workbenchHandoffStore.sendToDoctor({
+          commandText: scenario.initialCommand,
+          topology: scenario.topology === "pd" ? "pd" : "single",
+          decodeCommandText: scenario.initialDecodeCommand,
+          decodeHardwareFamily: scenario.decodeHardwareFamily,
+          hardwareFamily: scenario.hardwareFamily,
+          version: targetVer,
+          modelId: scenario.mustKeep.targetModelPresetId,
+          sourceLabel: `真实病历 ${scenario.code} · ${scenario.title}`,
+        });
+        navigateToTab("doctor", undefined, true);
+        return;
+      }
+      workbenchHandoffStore.sendToTroubleshoot({
+        logText: scenario.telemetryText,
+        attachedCommand: scenario.initialCommand,
+        sourceLabel: `真实病历 ${scenario.code} · ${scenario.title}`,
+      });
+      navigateToTab("troubleshoot", undefined, true);
+    },
+    [navigateToTab],
   );
 
   const handleUpdateTabSearchParams = useCallback(
@@ -372,11 +524,11 @@ export function ToolsPage() {
     <main id="main-content" className="wt-workbench" data-testid="tools-workbench" tabIndex={-1}>
       <header className="wt-workbench-head">
         <div className="wt-workbench-heading">
-          <span className="wt-workbench-eyebrow">昇腾部署与排障 · VLLM-ASCEND V0.30.0 / MAIN</span>
+          <span className="wt-workbench-eyebrow">昇腾确定性验证工作台 · VLLM-ASCEND V0.30.0 / MAIN</span>
           <h1 className="wt-workbench-title">部署与排障工作台</h1>
           <p className="wt-workbench-desc">
-            前三个工具按真实上线顺序排好：先算卡数、再查启动命令、报错后查日志；后三个提供芯片算子微观沙盘、
-            {WARGAME_SCENARIOS.length} 关真实生产故障实战闯关与昇腾调优旋钮雷达。
+            一套共享机器上下文串联上线三站（算容量 → 配参与体检 → 查故障），右侧附 {WARGAME_SCENARIOS.length}{" "}
+            关真实生产故障无卡练兵场。
           </p>
         </div>
         <Link className="wt-workbench-back" to={backTo} data-testid="tools-back-to-wiki">
@@ -385,30 +537,17 @@ export function ToolsPage() {
         </Link>
       </header>
 
-      <div className="wt-scenario-tabs is-six-tabs" role="tablist" aria-label="按当前任务选择工具">
-        {SCENARIO_TABS.map((tab) => {
-          const isActive = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={isActive}
-              className={`wt-scenario-tab${isActive ? " is-active" : ""}${tab.teaching ? " is-teaching" : ""}`}
-              data-testid={`tools-tab-${tab.id}`}
-              onClick={() => {
-                if (!isActive) navigateToTab(tab.id);
-              }}
-            >
-              <span className="wt-scenario-tab-top">
-                <span className="wt-scenario-tag">{tab.tag}</span>
-              </span>
-              <span className="wt-scenario-tab-title">{tab.title}</span>
-              <span className="wt-scenario-tab-desc">{tab.desc}</span>
-            </button>
-          );
-        })}
-      </div>
+      <WorkbenchTopShell
+        activeTab={activeTab}
+        lastCommandSubTab={lastCommandSubTab}
+        sharedEnv={sharedEnv}
+        unmappedNote={unmappedNote}
+        onUpdateEnv={handleUpdateSharedEnv}
+        onSelectTab={handleSelectNavTab}
+        onDispatchUniversalInput={handleDispatchUniversalInput}
+        onLoadRealCase={handleLoadRealCase}
+        onDismissUnmappedNote={() => setUnmappedNote(null)}
+      />
 
       {isTabMounted("calculator") && (
         <div className="wt-workbench-pane" hidden={activeTab !== "calculator"}>
@@ -472,8 +611,9 @@ export function ToolsPage() {
                 searchParams={searchParams}
                 locationKey={location.key}
                 onUpdateSearchParams={(params, opts) => handleUpdateTabSearchParams("doctor", params, opts)}
-                title="检查启动命令（配置体检）"
-                summary="粘贴单机或 P/D 分离的 vllm serve 命令，按 vllm-ascend 源码规则提前揪出参数冲突、会被悄悄改写的选项与实际生效值。"
+                onNavigateToKnobs={() => navigateToTab("knobs")}
+                title="检查启动命令（审处方 · 配置体检）"
+                summary="粘贴单机或 P/D 分离的 vllm serve 命令，按 vllm-ascend 源码规则提前揪出参数冲突、会被悄悄改写的选项与版本升级兼容坑。"
               />
             </Suspense>
           </ToolTabErrorBoundary>
@@ -505,8 +645,10 @@ export function ToolsPage() {
                   handleUpdateTabSearchParams("troubleshoot", params, opts)
                 }
                 title="分析报错日志（在线排障）"
-                summary="粘贴真实报错日志、CANN/HCCL 错误码或 /metrics 指标，自动定位最早出错的卡（首错 Rank）；也可切到右侧查看 6 类典型阻塞的时序演示。"
+                summary="粘贴真实报错日志、CANN/HCCL 错误码或 /metrics 指标，自动定位最早出错的卡（首错 Rank）；也可按需展开教学参考查看 6 类典型阻塞演示。"
                 onNavigateToReconcile={() => navigateToTab("calculator", { panel: "reconcile" })}
+                onNavigateToDoctor={() => navigateToTab("doctor")}
+                onNavigateToWarGame={(caseId) => navigateToTab("wargame", { case: caseId }, true)}
               />
             </Suspense>
           </ToolTabErrorBoundary>
@@ -594,8 +736,9 @@ export function ToolsPage() {
                 searchParams={searchParams}
                 locationKey={location.key}
                 onUpdateSearchParams={(params, opts) => handleUpdateTabSearchParams("knobs", params, opts)}
-                title="昇腾调优旋钮雷达与冲突模拟器"
-                summary={`按压首字 TTFT、降解码 TPOT、抠显存容量、稳 HCCL 通信、图编译融合与避坑排雷反查 ${ASCEND_KNOB_CATALOG.length} 项源码钉点开关，实时模拟互斥阻断、静默重置并一键生成干净启动命令。`}
+                onNavigateToDoctor={() => navigateToTab("doctor")}
+                title="按目标调优开关与冲突模拟（95 项）"
+                summary={`零命令可直接按 6 大目标检索 ${ASCEND_KNOB_CATALOG.length} 项环境变量、additional_config 与核心 CLI 开关；刚贴过命令时自动推导并行与图模式，拼出命令自动经体检规则复核。`}
               />
             </Suspense>
           </ToolTabErrorBoundary>

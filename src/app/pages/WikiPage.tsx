@@ -1,4 +1,15 @@
-import { ArrowLeft, ArrowRight, BookOpen, ChevronDown, ListTree, Network, Search } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  BookOpen,
+  Box,
+  ChevronDown,
+  Cpu,
+  ListTree,
+  Network,
+  Search,
+  Wrench,
+} from "lucide-react";
 import {
   type JSX,
   lazy,
@@ -1118,6 +1129,44 @@ export const Article = memo(function Article({
           {pageDisplayTitle(page)}
         </h1>
         <p className="wiki-summary">{page.summary}</p>
+        {page.id === "learning-guide" && (
+          <nav
+            className="wiki-landing-strip"
+            data-testid="wiki-landing-strip"
+            aria-label="交互式 3D 与部署排障工作台快捷入口"
+          >
+            <Link className="wiki-landing-card" to="/model" data-testid="landing-card-model">
+              <span className="wiki-landing-card-head">
+                <span className="wiki-landing-card-title">
+                  <Box size={16} aria-hidden="true" />
+                  <span>模型探索</span>
+                </span>
+                <span className="wiki-landing-badge">3D</span>
+              </span>
+              <span className="wiki-landing-card-desc">走进 Qwen3 与 GLM 逐层计算过程</span>
+            </Link>
+            <Link className="wiki-landing-card" to="/hardware" data-testid="landing-card-hardware">
+              <span className="wiki-landing-card-head">
+                <span className="wiki-landing-card-title">
+                  <Cpu size={16} aria-hidden="true" />
+                  <span>硬件探索</span>
+                </span>
+                <span className="wiki-landing-badge">3D</span>
+              </span>
+              <span className="wiki-landing-card-desc">从整机机柜一路下钻到昇腾芯片</span>
+            </Link>
+            <Link className="wiki-landing-card is-accent" to="/tools" data-testid="landing-card-tools">
+              <span className="wiki-landing-card-head">
+                <span className="wiki-landing-card-title">
+                  <Wrench size={16} aria-hidden="true" />
+                  <span>部署与排障工作台</span>
+                </span>
+                <ArrowRight size={15} aria-hidden="true" />
+              </span>
+              <span className="wiki-landing-card-desc">算卡数 · 配参体检 · 查报错 · 8 关闯关</span>
+            </Link>
+          </nav>
+        )}
         {page.aliases.length > 0 && (
           <details className="wiki-aliases" key={page.id}>
             <summary>别名与参数名（{page.aliases.length}）</summary>

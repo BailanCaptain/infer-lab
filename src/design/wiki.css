@@ -335,6 +335,92 @@ summary.wiki-toc-part-head::-webkit-details-marker {
   max-width: 68ch;
 }
 
+.wiki-landing-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+  max-width: var(--wiki-measure);
+}
+
+.wiki-landing-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-elevated);
+  color: var(--color-ink);
+  text-decoration: none;
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease,
+    transform 140ms ease;
+}
+
+.wiki-landing-card:hover {
+  border-color: var(--color-line-strong);
+  background: var(--color-surface);
+  transform: translateY(-1px);
+}
+
+.wiki-landing-card.is-accent {
+  border-color: color-mix(in srgb, var(--color-accent) 45%, var(--color-line));
+  background: color-mix(in srgb, var(--color-accent) 5%, var(--color-surface-elevated));
+}
+
+.wiki-landing-card.is-accent:hover {
+  border-color: var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent) 9%, var(--color-surface-elevated));
+}
+
+.wiki-landing-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wiki-landing-card-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--color-ink);
+}
+
+.wiki-landing-card.is-accent .wiki-landing-card-title svg,
+.wiki-landing-card.is-accent .wiki-landing-card-head > svg {
+  color: var(--color-accent);
+}
+
+.wiki-landing-badge {
+  padding: 1px 6px;
+  border-radius: 5px;
+  border: 1px solid var(--color-line);
+  background: var(--color-surface-sunken);
+  color: var(--color-ink-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 16px;
+}
+
+.wiki-landing-card-desc {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--color-ink-muted);
+}
+
+@media (max-width: 720px) {
+  .wiki-landing-strip {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .wiki-aliases {
   margin: 8px 0 0;
   font-size: var(--text-label);
@@ -2604,14 +2690,19 @@ summary.wiki-toc-part-head::-webkit-details-marker {
 }
 
 /* ---------- 正文里的图 ---------- */
-/* 图框和正文同宽（上面的 --wiki-measure），画布最宽 900，在框里 1:1 显示、不缩放（见下面 svg 的规则）。
-   画布超过 900 的图要改图本身的排布，不靠加宽正文或缩小图来解决。 */
+/* 所有静态 SVG 保持严格 1:1 原始像素渲染（不拉伸放大导致图内 14-16px 字号反超 18px 正文）；
+   外框通过 --diagram-natural-width 自适应紧贴画布（常规 860–900px 框宽约 930px，T1/T2 宽图 1160px 框宽 1190px 完整显示，
+   消除 1200px 栏宽内 900px 图的左右死白又不裁切 1160px 宽架构图）；窄屏与手机在画布内横滚保字号清晰，支持全屏灯箱缩放。 */
 .wiki-diagram {
   margin: 0 0 16px;
   padding: 12px 14px 14px;
   border: 1px solid var(--color-line);
   border-radius: var(--radius-card);
   background: var(--color-surface);
+  max-width: min(100%, calc(var(--diagram-frame-width, 1160px) + 30px));
+}
+
+.wiki-diagram[data-interactive="true"] {
   max-width: 100%;
 }
 
@@ -2624,18 +2715,14 @@ summary.wiki-toc-part-head::-webkit-details-marker {
   overflow-x: auto;
 }
 
-/* 窄屏与小图保持 1:1 不缩小（避免手机上把图里的字压成 4.4px），超出时在画布内横滚；
-   宽图（data-fill="true"，viewBox 宽 ≥ 760px，占全站 99.6%）在桌面宽容器里通过 min-width: 100%
-   按矢量等比撑满图框，消除早期 900px 画布在 1200px 阅读栏里缩在中央留白的历史债务。 */
+/* 所有静态 SVG 保持 1:1 原始像素尺寸不缩放：桌面不被 1200px 撑大（防图内字比正文大），
+   无显式 width 属性的 viewBox SVG 由 --diagram-svg-width 锚定原始画布宽，手机不被压成蚂蚁字（超出时在画布内横滚）。 */
 .wiki-diagram-svg svg {
+  width: var(--diagram-svg-width, auto);
   max-width: none;
   height: auto;
   /* 居中靠 flex 做，flex 子项默认会被压扁——不写这一行，max-width: none 白写 */
   flex-shrink: 0;
-}
-
-.wiki-diagram[data-fill="true"] .wiki-diagram-svg svg {
-  min-width: 100%;
 }
 
 /* 能横滚时右边缘压一道渐隐，提示右边还有内容；拖到头就隐掉，免得像图被裁了 */
@@ -3089,8 +3176,8 @@ summary.wiki-toc-part-head::-webkit-details-marker {
   margin: 2rem 0 2.5rem;
   padding: 1.5rem 1.75rem;
   border-radius: 14px;
-  background: var(--color-accent-soft, #fff0e9);
-  border: 1px solid var(--color-accent, #e85b32);
+  background: var(--color-accent-soft, #e6eee7);
+  border: 1px solid var(--color-accent, #286151);
 }
 
 .wiki-start h2 {
@@ -3109,7 +3196,7 @@ summary.wiki-toc-part-head::-webkit-details-marker {
   gap: 0.45rem;
   padding: 0.55rem 1.1rem;
   border-radius: 999px;
-  background: var(--color-accent, #e85b32);
+  background: var(--color-accent, #286151);
   color: var(--color-ink-inverse, #fff);
   font-weight: 700;
   text-decoration: none;

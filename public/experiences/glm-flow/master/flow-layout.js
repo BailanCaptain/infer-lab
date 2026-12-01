@@ -85,7 +85,7 @@ export function shapeOf(t, o, HX = 'z', gap = 0) {
 // each other's plates; bands facing the reader need only the ordinary gap
 export function layoutFlow(spec, { heads: HX = 'z', gap = HEAD_GAP } = {}) {
   // (with room between heads the plates run deeper and rise higher on the screen: the rows stand that much further apart)
-  const ROW_GAP = HX === 'z' ? 15 + .32 * 64 * HEAD_THICK * gap : GAP_V;
+  const ROW_GAP = HX === 'z' ? 15 + .38 * 64 * HEAD_THICK * gap : GAP_V;
   const T = spec.dims.T, Tw = T * ROW, byId = new Map(spec.tensors.map(t => [t.id, t])), blocks = [], arrows = [], B = {};
   const XS = X_OUT + CH, XR = X_OUT - Tw, XM = XR - GAP_W - Tw;   // the spine, the output line, the middle column
 
@@ -188,7 +188,7 @@ export function layoutFlow(spec, { heads: HX = 'z', gap = HEAD_GAP } = {}) {
   // attention output, W_o. Lanes, inner to outer: pool → scores, iw → sum, K|V and the mask → weights, K|V → output
   function mla(xA) {
     const XC2 = XR - GAP_W - w('W_q_b', 'wl') - .8 - Tw, XC1 = XC2 - 3 - GAP_W - Tw;   // second, first middle column
-    let y = xA.y1 + STAGE;
+    let y = xA.y1 + ROW_GAP;
     const row = (wid, mid, x, extra = {}) => { const m = put(mid, 'col', x, y, { line: 'mid', grp: true, ...extra }), wb = put(wid, 'wl', XC1 - GAP_W - w(wid, 'wl'), y, { grp: true }); across(wb, m); return m };
     const into = (m, r, pids) => { const ps = against(r, pids); arrow(m.id, ps[0].id, [[m.x1 + PAD, cy(m)], [ps[0].x0 - PAD, cy(m)]], { into: r.id }) };
     const next = bs => { y = bottom(bs) + ROW_GAP };
@@ -304,8 +304,8 @@ export function layoutFlow(spec, { heads: HX = 'z', gap = HEAD_GAP } = {}) {
   });
   const aout = spec.attnKind === 'kda' ? kda(xA) : mla(xA);
   const rmid = writeBack(aout, rin, 'residual_mid');
-  const split = rmid.x0 + 3;
-  const xF = spec.mhc === false ? plainHead('ffn', rmid, aout.y1 + STAGE) : mhcHead('ffn', rmid, aout.y1 + STAGE, (coef, col) => {
+  const split = rmid.x0 + 3, ffnY0 = aout.y1 + (spec.mhc === false ? STAGE + 16 : STAGE + 10);
+  const xF = spec.mhc === false ? plainHead('ffn', rmid, ffnY0) : mhcHead('ffn', rmid, ffnY0, (coef, col) => {
     arrow('residual_mid', col.id, [[split, rmid.y1 + PAD], [split, cy(col)], [col.x1 + PAD, cy(col)]], { lane: 3, w: 2 });
     arrow('residual_mid', coef.id, [[split, cy(coef)], [coef.x1 + PAD, cy(coef)]], { lane: 3, w: 1.2 });   // a branch off the split
   });

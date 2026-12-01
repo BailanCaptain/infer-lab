@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { getPresetSpec } from "../modelspec/presets";
 import { fromArray } from "../tensor/tensor";
-import { QWEN3_TEACHING_SEGMENTS, QWEN3_VARIANTS, verifyQwen3ForwardContract } from "./qwen-teaching";
+import {
+  QWEN3_TEACHING_SEGMENTS,
+  QWEN3_VARIANTS,
+  resolveQwenSegmentComp,
+  verifyQwen3ForwardContract,
+} from "./qwen-teaching";
 import { buildQwenMoeHandCalcExample, extractQwenMoeOptions, forwardQwenMoeBlock } from "./qwenMoeExample";
 
 describe("Qwen3-8B 与 Qwen3-30B-A3B 教学算子与形状契约", () => {
@@ -156,5 +161,11 @@ describe("Qwen3-8B 与 Qwen3-30B-A3B 教学算子与形状契约", () => {
       expect(seg.flow30b.length).toBeGreaterThanOrEqual(2);
       expect(seg.beats.length).toBeGreaterThanOrEqual(2);
     });
+    const seg12 = QWEN3_TEACHING_SEGMENTS[11]!;
+    expect(resolveQwenSegmentComp(seg12, "8b")).toBe("dense");
+    expect(resolveQwenSegmentComp(seg12, "30b-a3b")).toBe("expert");
+    const seg15 = QWEN3_TEACHING_SEGMENTS[14]!;
+    expect(seg15.flow8b[0]).toContain("X_norm");
+    expect(seg15.flow30b[0]).toContain("X_norm");
   });
 });

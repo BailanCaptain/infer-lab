@@ -100,7 +100,7 @@ body[data-inline] #left{grid-row:2;border-right:0}
 body[data-inline] #scroll{display:none}
 </style><link rel="stylesheet" href="../../typography.css"><link rel="stylesheet" href="../../reader-theme.css"><script>if(new URLSearchParams(location.search).get("site")==="1"||window.frameElement?.classList.contains("experience-frame"))document.documentElement.dataset.site="true";</script></head><body><div id="app"><div id="left"><div id="scroll"></div><div id="bar"></div></div><div id="right"><iframe id="stage" title="GLM-5.3-Flash 整个模型"></iframe></div></div>
 <script type="module">
-// The chapter's page (A1): the text of chapter 02 on the left — a map of the model that is also the contents, the 38
+// The chapter's page (A1): the text of chapter 02 on the left — a map of the model that is also the contents, the 40
 // segments (the built ones with their text, their part's 2D panel and a play button) — and the whole model on the right
 // (model.html ?embed=1, played by play.js through postMessage: the chapter says where to go and what to play, A8 口 2).
 // The left column's scrolling does not move the camera (still to be decided: MASTER-DESIGN 第五节第 2 条); choosing a
@@ -122,7 +122,7 @@ const pair=(a,b)=>`<div class="pair">${a}<span class="or">或</span>${b}</div>`,
 const mrow=(lab,...bs)=>`<div class="mrow"><span class="mlab">${lab}</span>${bs.join(arr)}</div>`;
 const MAP=`<div id="map"><div class="mh"><b>本章地图</b><span>40 段 · 点方框跳到对应讲解</span></div>`
  +mrow('输入',box('词 → 编号','col:text',3,'embed'),box('查词表','col:embed',4,'embed'),box('复制成 4 路','col:expand',5,'resid'))
- +`<div class="mlayer"><div class="top"><b>每一层 × ${cfg.num_hidden_layers}</b>三种层：${[[8,'KDA + 稠密 ×3'],[20,'KDA + MoE ×31'],[26,'MLA + MoE ×11']].map(([n,t])=>`<span class="kind" data-n="${n}">${t}</span>`).join('')}</div>`
+ +`<div class="mlayer"><div class="top"><b>每一层 × ${cfg.num_hidden_layers}</b>三种层：${[[8,'KDA + 稠密 ×3'],[26,'MLA + MoE ×11'],[20,'KDA + MoE ×31']].map(([n,t])=>`<span class="kind" data-n="${n}">${t}</span>`).join('')}</div>`
  +mrow('上半层',box('合成 1 路','mhc',9,'resid'),box('RMSNorm','norm',10,'norm'),pair(box('KDA','attn-kda',11,'kda'),box('MLA','attn-attn',28,'attn')),box('写回 4 路','write',16,'resid'))
  +mrow('下半层',box('合成 1 路','mhc2',17,'resid'),box('RMSNorm','norm2',17,'norm'),pair(box('稠密','ffn-dense',18,'dense'),box('MoE','ffn-expert',22,'expert')),box('写回 4 路','write2',19,'resid'))
  +`</div>`
@@ -185,7 +185,14 @@ function select(n,{play=false,scrollTo=true}={}){
  for(const el of document.querySelectorAll('#map .box'))el.classList.toggle('cur',built.get(n).rows.includes(el.dataset.row));
  for(const el of document.querySelectorAll('#map .kind'))el.classList.toggle('cur',+el.dataset.n===n);
  fillPanel(n);
- if(scrollTo){const s0=document.getElementById('s'+n);if(s0)scroll.scrollTo({top:Math.max(0,s0.offsetTop-10),behavior:'smooth'})}
+ const s0=document.getElementById('s'+n);
+ if(s0){
+  if(scrollTo)scroll.scrollTo({top:Math.max(0,s0.offsetTop-10),behavior:'smooth'});
+  else{
+   const vTop=scroll.scrollTop,vBot=vTop+scroll.clientHeight,cTop=s0.offsetTop,cBot=cTop+s0.offsetHeight;
+   if(cTop<vTop+8||cBot>vBot-14)scroll.scrollTo({top:Math.max(0,cBot-cTop>scroll.clientHeight-24?cTop-10:Math.min(cTop-10,cBot-scroll.clientHeight+18)),behavior:'smooth'});
+  }
+ }
  if(!ready){queued={n,play,restart:play};paint();return}
  send({cmd:play?'play':'go',n,restart:play});paint();
 }
@@ -247,12 +254,20 @@ scroll.addEventListener('click',e=>{
  if(b.dataset.play)return select(+b.dataset.play,{play:true,scrollTo:false});
  if(b.dataset.show)return select(+b.dataset.show,{scrollTo:false});
  if(b.matches('.beats li')){const n=+b.closest('.seg').dataset.n,s=built.get(n);if(cur!==n)select(n,{scrollTo:false});const t=s.beats.slice(0,+b.dataset.i).reduce((a,x)=>a+x.dur,0);seekOrQueue(n,t);return}
- if(b.matches('#map .box,#map .kind,.row'))return select(+b.dataset.n);
- select(+b.closest('.seg').dataset.n,{scrollTo:false});
+ if(b.matches('#map .box,#map .kind'))return select(+b.dataset.n,{play:true});
+ if(b.matches('.row'))return select(+b.dataset.n);
+ select(+b.closest('.seg').dataset.n,{play:true,scrollTo:false});
 });
 playBtn.onclick=()=>{if(!cur)return select(order[0],{play:true});if(!ready){state.playing=!state.playing;queued={n:cur,play:state.playing,t:state.t};paint();return}if(state.playing)send({cmd:'pause'});else send({cmd:'play',n:cur})};
 $('#again').onclick=()=>{if(!cur)return;seekOrQueue(cur,0,{play:true})};
-progEl.onclick=e=>{if(!cur)return;const r=e.currentTarget.getBoundingClientRect();seekOrQueue(cur,(e.clientX-r.left)/Math.max(1,r.width)*state.dur)};
+const seekAtClientX=(clientX,opts)=>{if(!cur)return;const r=progEl.getBoundingClientRect();seekOrQueue(cur,Math.max(0,Math.min(1,(clientX-r.left)/Math.max(1,r.width)))*state.dur,opts)};
+let scrubbing=false,scrubWasPlaying=false,suppressProgClick=false;
+progEl.onclick=e=>{if(suppressProgClick){suppressProgClick=false;return}seekAtClientX(e.clientX)};
+progEl.addEventListener?.('pointerdown',e=>{if(!cur)return;scrubbing=true;scrubWasPlaying=state.playing;suppressProgClick=true;progEl.setPointerCapture?.(e.pointerId);seekAtClientX(e.clientX)});
+progEl.addEventListener?.('pointermove',e=>{if(scrubbing)seekAtClientX(e.clientX)});
+const endScrub=e=>{if(!scrubbing)return;scrubbing=false;seekAtClientX(e.clientX,{play:scrubWasPlaying});setTimeout(()=>{suppressProgClick=false},0)};
+progEl.addEventListener?.('pointerup',endScrub);
+progEl.addEventListener?.('pointercancel',()=>{scrubbing=false;suppressProgClick=false});
 for(const b of bar.querySelectorAll('.speed'))b.onclick=()=>{curSpeed=+b.dataset.v;for(const x of bar.querySelectorAll('.speed'))x.classList.toggle('on',x===b);if(ready)send({cmd:'speed',v:curSpeed})};
 followBtn.onclick=e=>{const on=!e.currentTarget.classList.contains('on');e.currentTarget.classList.toggle('on',on);if(ready)send({cmd:'follow',on})};
 $('#whole').onclick=()=>{cur=null;queued=null;state={t:0,dur:1,beat:0,playing:false};for(const el of document.querySelectorAll('.seg.cur,#map .cur'))el.classList.remove('cur');fillPanel(-1);if(ready)send({cmd:'whole'});paint()};

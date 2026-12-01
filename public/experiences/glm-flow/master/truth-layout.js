@@ -109,6 +109,7 @@ export function layoutLayer(spec, { experts = EXPERT_TIERS } = {}) {   // expert
   const placeLine = (name, y0) => {
     let x = 0;
     for (const id of lines[name]) {
+      if (!byId.has(id)) continue;
       if (x > 0) x += GAP;
       const n0 = blocks.length, b = put(byId.get(id), x, y0, { line: name }); above(b, name);
       const deep = Math.max(...blocks.slice(n0).map(depthOf));

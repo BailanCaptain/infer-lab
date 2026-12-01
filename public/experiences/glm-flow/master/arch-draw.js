@@ -157,8 +157,8 @@ export function makeArch(cfg, P, skin = {}) {
     mhc: () => [0, 'mHC：4 路残差的合成与写回（每层 2 次）',`每个词算 ${num(24)} 个系数：pre ${num(4)} 个合成 1 路，post ${num(4)} + comb ${num('4×4')} 个写回`],
     kda: () => [0, `KDA 线性注意力（${M.counts.kda} 层）`,`${num(64)} 个头，每头 ${num(128)} 维 · 短卷积 ${num(4)} 个抽头 · 每个头一个 ${num('128×128')} 的记忆 S，逐词更新（不存每个词的 K V，只存 S 和最近几个词的卷积窗口）`],
     mla: () => [3, `MLA + 索引器（${M.counts.mla} 层：L03、L07 … L43）`,`${num(64)} 个头 · Q 先压到 ${num(1536)}、K V 先压到 ${num(512)} · 索引器 ${num(32)} 个头，每 ${num(4)} 个词压成 1 个 K，最多挑 ${num(2048)} + ${num(3)} 个词来看（+3 是最后不满一组的尾巴）`],
-    dense: () => [0, `稠密前馈（前 ${M.counts.dense} 层）`,`隐藏层 ${num(fmt(cfg.intermediate_size))}`],
-    moe: () => [4, `MoE 前馈（${M.counts.moe} 层）`,`${num(288)} 个专家挑 ${num(8)} 个 + ${num(1)} 个共享专家，每个隐藏层 ${num(fmt(cfg.moe_intermediate_size))}`],
+    dense: () => [0, `稠密前馈（前 ${M.counts.dense} 层）`,`隐藏层 ${num(fmt(cfg.intermediate_size))} · 限幅 SiLU(gate≤${num(cfg.swiglu_limit)}) × up±${num(cfg.swiglu_limit)}`],
+    moe: () => [4, `MoE 前馈（${M.counts.moe} 层）`,`${num(288)} 个专家挑 ${num(8)} 个 + ${num(1)} 个共享专家，每个隐藏层 ${num(fmt(cfg.moe_intermediate_size))} · 归一权重 ×${num(cfg.routed_scaling_factor)}`],
   };
   const titled = (key, ox, oy) => { const [li, t, f] = PANELS[key](); return panel(key, li, ox, oy, t, f) };
 

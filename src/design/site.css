@@ -976,12 +976,12 @@
   }
   .experience-model-switch {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     width: 100%;
   }
   .experience-model-switch a {
     min-width: 0;
-    padding: 6px 6px;
+    padding: 6px 8px;
     font-size: var(--text-label);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -992,5 +992,14 @@
   }
   .experience-tabs a {
     padding-inline: 8px;
+  }
+}
+@media (max-width: 680px) {
+  .experience-model-switch {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .experience-model-switch a {
+    flex: 1 1 auto;
   }
 }

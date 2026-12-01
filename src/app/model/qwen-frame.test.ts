@@ -172,6 +172,29 @@ describe("qwen-frame 路由与状态解析", () => {
     expect(switchToGlm).toContain("view=layer");
     expect(switchToGlm).toContain("fromPage=attention-qkv");
     expect(switchToGlm).toContain("fromAnchor=gqa");
+
+    // 显式指定 targetVariant 时精确切换 8b 与 30b-a3b，不再把 30B-A3B 误标为 8B
+    const switchExplicit8b = buildModelSwitchTo({
+      base: "/model",
+      targetEdition: "qwen3-8b",
+      targetVariant: "8b",
+      viewId: "layer",
+      params,
+    });
+    expect(switchExplicit8b).not.toContain("variant=30b-a3b");
+    expect(switchExplicit8b).toContain("view=layer");
+    expect(switchExplicit8b).toContain("fromPage=attention-qkv");
+
+    const switchExplicit30b = buildModelSwitchTo({
+      base: "/model",
+      targetEdition: "qwen3-8b",
+      targetVariant: "30b-a3b",
+      viewId: "layer",
+      params: new URLSearchParams("view=play&fromPage=moe"),
+    });
+    expect(switchExplicit30b).toContain("variant=30b-a3b");
+    expect(switchExplicit30b).toContain("view=layer");
+    expect(switchExplicit30b).toContain("fromPage=moe");
   });
 
   it("isExperienceFrameReady 与 safeCheckExperienceFrameReady 杜绝缺失 #loading 或异常 iframe 污染 readyKeys", () => {

@@ -401,6 +401,7 @@ export function buildModelTabTo({
 export function buildModelSwitchTo({
   base,
   targetEdition,
+  targetVariant,
   viewId,
   params,
   chapterId,
@@ -408,6 +409,7 @@ export function buildModelSwitchTo({
 }: {
   base: string;
   targetEdition: ModelEdition;
+  targetVariant?: QwenVariant | undefined;
   viewId: ModelViewId;
   params: URLSearchParams;
   chapterId?: string | undefined;
@@ -421,7 +423,7 @@ export function buildModelSwitchTo({
     if (seg !== null) next.set("segment", String(seg));
   } else {
     if (routeId || params.get("experience") === "1") next.set("model", "qwen3-8b");
-    const variant = resolveQwenVariant(params);
+    const variant = targetVariant ?? resolveQwenVariant(params);
     if (variant !== "8b") next.set("variant", variant);
   }
   preserveContextParams(next, params, chapterId, routeId);

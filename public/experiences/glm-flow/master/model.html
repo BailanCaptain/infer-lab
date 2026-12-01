@@ -71,16 +71,28 @@ canvas{position:absolute;inset:0}
 #stage.far .l.out-head{transform:translate(-100%,3px)}
 #stage.far .l.vocab-head br,#stage.far .l.mtp-head br{display:none}
 #stage.far .l.card{font-size:10px;padding:0 4px;border-color:#dce2d8;background:rgba(252,252,250,.86);box-shadow:none}
-#legend{position:absolute;left:0;right:0;bottom:0;font-size:12.5px;line-height:1.65;background:rgba(252,252,250,.93);backdrop-filter:blur(6px);padding:7px 20px 8px;border-top:1px solid #dce2d8;color:#35433f}
+#legend{position:absolute;left:0;right:0;bottom:0;font-size:12.5px;line-height:1.65;background:rgba(252,252,250,.93);backdrop-filter:blur(6px);padding:7px 20px 8px;border-top:1px solid #dce2d8;color:#35433f;z-index:2}
 #legend h1{display:inline;font-size:13px;margin:0 8px 0 0}
 #legend .k{display:inline-block;width:12px;height:12px;border-radius:3px;border:1px solid rgba(21,30,28,.22);box-sizing:border-box;margin:0 5px -1.5px 10px}
+.l.elided-gap{line-height:1}
 #views{position:absolute;right:16px;top:12px;font-size:13px;text-align:right;z-index:2}
 #views div{margin-bottom:6px}
+html[data-site] #views .cross-views{display:none}
 #title{position:absolute;left:14px;top:10px;font-size:19px;font-weight:700;letter-spacing:-.01em;max-width:calc(100% - 560px);background:rgba(252,252,250,.93);border:1px solid #dce2d8;border-left:3.5px solid #286151;box-shadow:0 6px 20px rgba(23,33,31,.06);padding:7px 12px 8px;border-radius:8px;z-index:2}#title i{display:block;font-style:normal;font-size:13px;line-height:1.45;font-weight:400;color:#4a5852;margin-top:3px;white-space:normal}
 #views a{display:inline-block;margin-left:5px;padding:3px 10px;border:1px solid #cbd4c9;border-radius:999px;color:#2f3d37;font-weight:500;text-decoration:none;background:rgba(252,252,250,.94);box-shadow:0 2px 6px rgba(23,33,31,.04);transition:border-color .15s,background .15s,color .15s}
 #views a:hover{border-color:#286151;color:#286151;background:#eef4ef}
 #views a.on{background:#286151;color:#ffffff;border-color:#286151}
-@media(max-width:920px){#stage>#title{position:relative;left:auto;top:auto;max-width:none;margin:8px 10px 0;padding:5px 10px 6px;font-size:15.5px;line-height:1.3}#stage>#title i{font-size:12px;line-height:1.35;margin-top:2px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}#stage>#views{position:relative;right:auto;top:auto;margin:6px 10px 0;text-align:left;font-size:12px}#stage>#views div{margin-bottom:4px}#stage>#views a{margin:0 4px 3px 0;padding:2px 8px}#legend{padding:5px 12px 7px;font-size:11px;line-height:1.45}}
+#tensor-tip{position:absolute;left:16px;bottom:58px;max-width:min(440px,calc(100% - 32px));background:rgba(252,252,250,.97);border:1px solid #c8d3c8;border-left:3.5px solid #286151;border-radius:9px;padding:8px 12px;box-shadow:0 8px 24px rgba(21,30,28,.10);font-size:12.2px;line-height:1.45;color:#1e2824;z-index:3;pointer-events:none}
+#tensor-tip[hidden]{display:none}
+#tensor-tip .tt-hd{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:3px}
+#tensor-tip .tt-role{font:700 10.5px/1.35 var(--journey-font-sans);padding:1px 6px;border-radius:4px;background:#eaf1ec;color:#1f5143;border:1px solid #c3d6cb}
+#tensor-tip .tt-role.wt{background:#f3efe6;color:#665233;border-color:#dfd3bc}
+#tensor-tip .tt-role.cache{background:#eef1f8;color:#394f73;border-color:#c6d1e6}
+#tensor-tip .tt-name{font-weight:700;font-size:13px;color:#151e1c}
+#tensor-tip .tt-code{font:500 11px var(--journey-font-mono);color:#52605a}
+#tensor-tip .tt-dim{font:600 11.4px var(--journey-font-mono);color:#22312b;margin-bottom:2px}
+#tensor-tip .tt-note{color:#46544e;font-size:11.8px}
+@media(max-width:920px){#stage>#title{position:relative;left:auto;top:auto;max-width:none;margin:8px 10px 0;padding:5px 10px 6px;font-size:15.5px;line-height:1.3}#stage>#title i{font-size:12px;line-height:1.35;margin-top:2px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}#stage>#views{position:relative;right:auto;top:auto;margin:6px 10px 0;text-align:left;font-size:12px}#stage>#views div{margin-bottom:4px}#stage>#views a{margin:0 4px 3px 0;padding:2px 8px}#legend{padding:5px 12px 7px;font-size:11px;line-height:1.45}#tensor-tip{left:10px;right:10px;bottom:52px;max-width:none;padding:6px 10px;font-size:11.5px}}
 @media(max-width:560px){#stage:not(.inseg) .l{font-size:10.5px}#stage:not(.inseg) .l i{font-size:9.8px}#stage:not(.inseg) .l.strip{gap:2px}#stage:not(.inseg) .l.strip span{font-size:10px;padding:1px 3px}#stage:not(.inseg) .l.strip i{font-size:8.8px}}
 </style><link rel="stylesheet" href="../../typography.css"><link rel="stylesheet" href="../../reader-theme.css"><script>if(new URLSearchParams(location.search).get("site")==="1"||window.frameElement?.classList.contains("experience-frame"))document.documentElement.dataset.site="true";</script></head><body><div id="stage"></div>
 <script type="module">
@@ -180,12 +192,12 @@ if(showWhole){
 
 fit(fbox,dir,.9,[0,0]);
 const present=[...new Set(WB.map(b=>b.comp))];
-if(LEGEND){const lg=document.createElement('div');lg.id='legend';lg.innerHTML=`一个词一列 · 张量按真实尺寸绘制 · 同组深浅双阶区分结果与权重<br>${present.map(k=>`<span class="k" style="background:linear-gradient(135deg,${look.palette[k][0]} 52%,${look.palette[k][1]} 52%);border-color:${mix(look.palette[k][0],ACCENTS[k]||'#4a5852',.42)}"></span>${NAMES[k]||k}`).join('')}`;host.append(lg)}
+if(LEGEND){const lg=document.createElement('div');lg.id='legend';lg.innerHTML=`一个词一列（6 词示例）· 张量按真实比例绘制 · 同组深色为激活结果、浅色为常驻权重 · 悬停或点击张量看规格<br>${present.map(k=>`<span class="k" style="background:linear-gradient(135deg,${look.palette[k][0]} 52%,${look.palette[k][1]} 52%);border-color:${mix(look.palette[k][0],ACCENTS[k]||'#4a5852',.42)}"></span>${NAMES[k]||k}`).join('')}`;host.append(lg)}
 if(!EMBED){const v=document.createElement('div');v.id='views';const q=o=>'?'+new URLSearchParams({...Object.fromEntries(Q),...o});
  v.innerHTML=`<div>${[['whole','整个'],['in','开头'],['out','结尾 · MTP'],['layer','一层']].map(([k,n])=>`<a class="${VIEW===k?'on':''}" href="${q({view:k})}">${n}</a>`).join('')}</div>`
   +`<div>词表、输出头：${[['elide','省略画法'],['full','真实长度']].map(([k,n])=>`<a class="${(Q.get('vocab')||'elide')===k?'on':''}" href="${q({vocab:k})}">${n}</a>`).join('')}</div>`
   +(VIEW==='layer'?`<div>${[0,3,4,44,45].map(k=>`<a class="${LI===k?'on':''}" href="${q({layer:k})}">${lid(k)}</a>`).join('')}</div>`:'')
-  +`<div><a href="flow.html">单层页</a><a href="arch.html">2D 架构图</a></div>`;host.append(v)}
+  +`<div class="cross-views"><a href="flow.html">单层页</a><a href="arch.html">2D 架构图</a></div>`;host.append(v)}
 
 let onAfterRender=null,onResize=null;
 function syncOverview(){
@@ -258,9 +270,53 @@ function cull(){
  }
 }
 
+let tipCleanup=null;
+if(!EMBED){
+ const tipEl=document.createElement('div');tipEl.id='tensor-tip';tipEl.hidden=true;host.append(tipEl);
+ const endSteps=new Map();for(const s of M.ends.steps)for(const id of [...s.writes,...s.params])if(!endSteps.has(id))endSteps.set(id,s);
+ const layerSteps=M.layers.map(ls=>{const m=new Map();for(const s of ls.steps)for(const id of [...s.writes,...s.params])if(!m.has(id))m.set(id,s);return m});
+ const raycaster=new THREE.Raycaster(),ndc=new THREE.Vector2(),hitBox=new THREE.Box3(),hitSph=new THREE.Sphere(),hitPt=new THREE.Vector3();
+ let activeHover=null,lockedId=null,downXY=null;
+ const focusPair=(b,on)=>{if(!b)return;const base=b.tensor||b.id;for(const k of [base,base+'/0'])if(B[k])look.focus(k,on?[[0,0,0],B[k].div]:null,0)};
+ function pickBlock(ev){
+  const r=renderer.domElement.getBoundingClientRect();if(!(r.width>0&&r.height>0))return null;
+  ndc.set(((ev.clientX-r.left)/r.width)*2-1,-((ev.clientY-r.top)/r.height)*2+1);
+  camera.updateMatrixWorld();raycaster.setFromCamera(ndc,camera);
+  let best=null,bestDist=Infinity;
+  const testItem=c=>{if(!c[0].visible)return;const b=c[0].userData.block;hitBox.min.set(b.x0,b.y0,b.z0);hitBox.max.set(b.x1,b.y1,b.z1);if(raycaster.ray.intersectBox(hitBox,hitPt)){const d=raycaster.ray.origin.distanceToSquared(hitPt);if(d<bestDist){bestDist=d;best=b}}};
+  for(const g of LAYER_GROUPS.values()){hitSph.center.copy(g.center);hitSph.radius=g.radius+4;if(raycaster.ray.intersectsSphere(hitSph))for(let i=0;i<g.items.length;i++)testItem(g.items[i])}
+  for(let i=0;i<END_CULL.length;i++)testItem(END_CULL[i]);
+  return best;
+ }
+ function showBlockTip(b){
+  const prev=activeHover;activeHover=b;
+  if(prev&&prev!==b)focusPair(prev,false);
+  if(!b){tipEl.hidden=true;if(prev)frame();return}
+  focusPair(b,true);
+  const t=b.t,locId=b.local||b.tensor||b.id,st=b.layer!==undefined?layerSteps[b.layer]?.get(locId):endSteps.get(locId);
+  const isCache=b.kind==='state'||locId==='c_kv'||locId==='pool_k';
+  const role=t.routed?['路由专家权重池 (288 选 8)','wt']:isCache?['推理跨步缓存','cache']:b.kind==='weight'?['常驻权重','wt']:['流动激活',''];
+  const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;');
+  const layerTag=b.layer!==undefined?(b.layer>=N?`L${b.layer} MTP`:lid(b.layer))+' · ':'';
+  const axisDesc=t.deck?({head:`${t.deck.n} 头`,expert:`${t.deck.n} 路由专家`,stream:`${t.deck.n} 路残差`,pick:`每词挑 ${t.deck.n} 专家`}[t.deck.kind]||''):'';
+  const note=[t.note,st?.title,st?.merged].filter(Boolean).join(' · ');
+  tipEl.style.borderLeftColor=ACCENTS[b.comp]||'#286151';
+  tipEl.innerHTML=`<div class="tt-hd"><span class="tt-role ${role[1]}">${role[0]}</span><span class="tt-name">${esc(layerTag+t.name)}</span>${t.code?`<span class="tt-code">${esc(t.code)}</span>`:''}</div>`
+   +`<div class="tt-dim">形状 [${t.shape.join(', ')}]${axisDesc?' · '+axisDesc:''}</div>`
+   +(note?`<div class="tt-note">${esc(note)}</div>`:'');
+  tipEl.hidden=false;frame();
+ }
+ const onMove=ev=>{if(lockedId||ev.buttons)return;const b=pickBlock(ev);if((b?.id||null)!==(activeHover?.id||null))showBlockTip(b)};
+ const onDown=ev=>{downXY=[ev.clientX,ev.clientY]};
+ const onUp=ev=>{if(!downXY||Math.hypot(ev.clientX-downXY[0],ev.clientY-downXY[1])>5)return;const b=pickBlock(ev);if(b&&lockedId!==b.id){lockedId=b.id;showBlockTip(b)}else{lockedId=null;showBlockTip(null)}};
+ const onLeave=()=>{if(!lockedId&&activeHover)showBlockTip(null)};
+ renderer.domElement.addEventListener('pointermove',onMove);renderer.domElement.addEventListener('pointerdown',onDown);renderer.domElement.addEventListener('pointerup',onUp);renderer.domElement.addEventListener('pointerleave',onLeave);
+ tipCleanup=()=>{renderer.domElement.removeEventListener('pointermove',onMove);renderer.domElement.removeEventListener('pointerdown',onDown);renderer.domElement.removeEventListener('pointerup',onUp);renderer.domElement.removeEventListener('pointerleave',onLeave)};
+}
+
 let frameRequest=0,disposed=false;
 function frame(){if(!disposed&&!frameRequest&&!document.hidden)frameRequest=requestAnimationFrame(()=>{frameRequest=0;if(!disposed)renderFrame()})}
-function renderFrame(){cull();renderer.render(scene,camera);lod();place();clampVocab();hideUnderUI();if(onAfterRender)onAfterRender()}
+function renderFrame(){cull();renderer.render(scene,camera);lod();place();clampVocab();hideUnderUI(['title','legend','views','hint','dotcard','dotpill','dotsentence','tensor-tip']);if(onAfterRender)onAfterRender()}
 const onVisibility=()=>{if(document.hidden&&frameRequest){cancelAnimationFrame(frameRequest);frameRequest=0}else if(!document.hidden)frame()};
 controls.addEventListener('change',frame);
 document.addEventListener('visibilitychange',onVisibility);
@@ -286,6 +342,7 @@ function dispose(){
  if(disposed)return;
  disposed=true;
  if(frameRequest){cancelAnimationFrame(frameRequest);frameRequest=0}
+ tipCleanup?.();
  document.removeEventListener('visibilitychange',onVisibility);
  if(onWinResize)removeEventListener('resize',onWinResize);
  removeEventListener('message',onDisposeMsg);

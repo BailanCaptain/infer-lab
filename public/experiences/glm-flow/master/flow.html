@@ -10,16 +10,27 @@ canvas{position:absolute;inset:0}
 #stage.far .l.inner{display:none!important}
 .l b{font-weight:700;color:#151e1c}.l i{font-style:normal;color:#52605a;font-size:11.5px;font-family:var(--journey-font-mono);font-variant-numeric:tabular-nums}
 .l.big{font-size:16.5px;font-weight:800}
-#legend{position:absolute;left:0;right:0;bottom:0;font-size:12.5px;line-height:1.65;background:rgba(252,252,250,.93);backdrop-filter:blur(6px);padding:7px 20px 8px;border-top:1px solid #dce2d8;color:#35433f}
+#legend{position:absolute;left:0;right:0;bottom:0;font-size:12.5px;line-height:1.65;background:rgba(252,252,250,.93);backdrop-filter:blur(6px);padding:7px 20px 8px;border-top:1px solid #dce2d8;color:#35433f;z-index:2}
 #legend h1{display:inline;font-size:13px;margin:0 8px 0 0}
 #legend .k{display:inline-block;width:12px;height:12px;border-radius:3px;border:1px solid rgba(21,30,28,.22);box-sizing:border-box;margin:0 5px -1.5px 10px}
 #views{position:absolute;right:16px;top:12px;font-size:13px;text-align:right;z-index:2}
 #views div{margin-bottom:6px}
-#title{position:absolute;left:14px;top:10px;font-size:19px;font-weight:700;letter-spacing:-.01em;max-width:calc(100% - 590px);background:rgba(252,252,250,.93);border:1px solid #dce2d8;border-left:3.5px solid #286151;box-shadow:0 6px 20px rgba(23,33,31,.06);padding:7px 12px 8px;border-radius:8px;z-index:2}#title i{display:block;font-style:normal;font-size:13px;line-height:1.45;font-weight:400;color:#4a5852;margin-top:3px;white-space:normal}
+html[data-site] #views .cross-views{display:none}
+#title{position:absolute;left:14px;top:10px;font-size:19px;font-weight:700;letter-spacing:-.01em;max-width:calc(100% - 650px);background:rgba(252,252,250,.93);border:1px solid #dce2d8;border-left:3.5px solid #286151;box-shadow:0 6px 20px rgba(23,33,31,.06);padding:7px 12px 8px;border-radius:8px;z-index:2}#title i{display:block;font-style:normal;font-size:13px;line-height:1.45;font-weight:400;color:#4a5852;margin-top:3px;white-space:normal}
 #views a{display:inline-block;margin-left:5px;padding:3px 10px;border:1px solid #cbd4c9;border-radius:999px;color:#2f3d37;font-weight:500;text-decoration:none;background:rgba(252,252,250,.94);box-shadow:0 2px 6px rgba(23,33,31,.04);transition:border-color .15s,background .15s,color .15s}
 #views a:hover{border-color:#286151;color:#286151;background:#eef4ef}
 #views a.on{background:#286151;color:#ffffff;border-color:#286151}
-@media(max-width:920px){#stage>#title{position:relative;left:auto;top:auto;max-width:none;margin:8px 10px 0;padding:5px 10px 6px;font-size:15.5px;line-height:1.3}#stage>#title i{font-size:12px;line-height:1.35;margin-top:2px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}#stage>#views{position:relative;right:auto;top:auto;margin:6px 10px 0;text-align:left;font-size:12px}#stage>#views div{margin-bottom:4px}#stage>#views a{margin:0 4px 3px 0;padding:2px 8px}#legend{padding:5px 12px 7px;font-size:11px;line-height:1.45}#stage.far .l{font-size:10.5px}#stage.far .l i,#stage.far .l br{display:none}}
+#tensor-tip{position:absolute;left:16px;bottom:58px;max-width:min(430px,calc(100% - 32px));background:rgba(252,252,250,.97);border:1px solid #c8d3c8;border-left:3.5px solid #286151;border-radius:9px;padding:8px 12px;box-shadow:0 8px 24px rgba(21,30,28,.10);font-size:12.2px;line-height:1.45;color:#1e2824;z-index:3;pointer-events:none}
+#tensor-tip[hidden]{display:none}
+#tensor-tip .tt-hd{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:3px}
+#tensor-tip .tt-role{font:700 10.5px/1.35 var(--journey-font-sans);padding:1px 6px;border-radius:4px;background:#eaf1ec;color:#1f5143;border:1px solid #c3d6cb}
+#tensor-tip .tt-role.wt{background:#f3efe6;color:#665233;border-color:#dfd3bc}
+#tensor-tip .tt-role.cache{background:#eef1f8;color:#394f73;border-color:#c6d1e6}
+#tensor-tip .tt-name{font-weight:700;font-size:13px;color:#151e1c}
+#tensor-tip .tt-code{font:500 11px var(--journey-font-mono);color:#52605a}
+#tensor-tip .tt-dim{font:600 11.4px var(--journey-font-mono);color:#22312b;margin-bottom:2px}
+#tensor-tip .tt-note{color:#46544e;font-size:11.8px}
+@media(max-width:920px){#stage>#title{position:relative;left:auto;top:auto;max-width:none;margin:8px 10px 0;padding:5px 10px 6px;font-size:15.5px;line-height:1.3}#stage>#title i{font-size:12px;line-height:1.35;margin-top:2px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}#stage>#views{position:relative;right:auto;top:auto;margin:6px 10px 0;text-align:left;font-size:12px}#stage>#views div{margin-bottom:4px}#stage>#views a{margin:0 4px 3px 0;padding:2px 8px}#legend{padding:5px 12px 7px;font-size:11px;line-height:1.45}#tensor-tip{left:10px;right:10px;bottom:52px;max-width:none;padding:6px 10px;font-size:11.5px}#stage.far .l{font-size:10.5px}#stage.far .l i,#stage.far .l br{display:none}}
 </style><link rel="stylesheet" href="../../typography.css"><link rel="stylesheet" href="../../reader-theme.css"><script>if(new URLSearchParams(location.search).get("site")==="1"||window.frameElement?.classList.contains("experience-frame"))document.documentElement.dataset.site="true";</script></head><body><div id="stage"></div>
 <script type="module">
 import * as THREE from 'three';
@@ -36,8 +47,8 @@ const host=document.getElementById('stage');host.style.width=W+'px';host.style.h
 const cfg=(await (await fetch('../reference/official-config.json')).json()).text_config;
 const LI=+(Q.get('layer')||0),T=6,spec=layerSpec(cfg,T,LI),HEADS='z',SLABS='gap',GAP=SLABS==='gap'?HEAD_GAP:0,L=layoutFlow(spec,{heads:HEADS,gap:GAP});
 const WB=L.blocks.map(toWorld),B=Object.fromEntries(WB.map(b=>[b.id,b])),LN='L'+String(LI).padStart(2,'0');
-const KIND={kda:'KDA 线性注意力',mla:'稀疏注意力（MLA + 索引器）'}[spec.attnKind]+' + '+{dense:'稠密前馈',moe:'MoE 前馈'}[spec.ffnKind];
-const SAME=cfg.layer_types.map((t,i)=>[t,cfg.mlp_layer_types[i],i]).filter(([t,m])=>t===cfg.layer_types[LI]&&m===cfg.mlp_layer_types[LI]).map(([,,i])=>i);
+const KIND=spec.mtp?'MTP 投机草拟层（稀疏 MLA + MoE，单路残差）':{kda:'KDA 线性注意力',mla:'稀疏注意力（MLA + 索引器）'}[spec.attnKind]+' + '+{dense:'稠密前馈',moe:'MoE 前馈'}[spec.ffnKind];
+const SAME=spec.mtp?[LI]:cfg.layer_types.map((t,i)=>[t,cfg.mlp_layer_types[i],i]).filter(([t,m])=>t===cfg.layer_types[LI]&&m===cfg.mlp_layer_types[LI]).map(([,,i])=>i);
 
 const pixelRatioFor=(w,h)=>Math.min(Math.max(devicePixelRatio||1,2),2.5,Math.sqrt(8500000/Math.max(1,w*h)));
 const renderer=new THREE.WebGLRenderer({antialias:true,alpha:true,preserveDrawingBuffer:false,powerPreference:'high-performance'});
@@ -57,9 +68,9 @@ const dir=V(.5,.42,1);
 const SUB={
  kda:'x_attn 同时进 6 个投影（一组）：每一行 权重 → 结果 → 自己的小步 → 线上的结果；KDA 从里侧那条道收 Q K V g β 五样；输出门走外侧那条道，到门控归一化',
  mla:'x_attn 同时进 5 个投影（一组）：K V、Q 各先压小（512 / 1536）再归一化，再展开到 64 个头；索引器给前面的词打分、挑词，做成遮罩；Q·K → 注意力权重 → 乘 V → W_o。右边四条道从里到外：压缩 K → 打分、每头权重 → 总分、K|V 和遮罩 → 注意力权重、K|V → 注意力输出',
- dense:'和 bbycroft 的 MLP 一样：隐藏层 12288 横着放在权重下面；W_gate / W_up 和 RMSNorm 的输出一样高（4096）、都读它（一根箭头代表这一排），W_down 和隐藏层一样宽、和输出一样高',
+ dense:'隐藏层 12288 横着放在权重下面：W_gate / W_up 和 RMSNorm 的输出一样高（4096）、都读它（一根箭头代表这一排），经限幅 SiLU(gate≤10) × up±10 后，W_down 和隐藏层一样宽、和输出一样高',
  moe:'读 RMSNorm 输出的四个权重排一排、和它一样高、都读它（一根箭头代表这一排）：共享专家的 up、gate，288 个专家的 gate|up（往后叠成一摞），路由。路由打分 → 加偏置挑 8 个专家；8 个权重用不加偏置的分数算 → 每个词只进它挑中的 8 个专家（8 份往后叠）→ down → 乘权重、8 份相加 → 加上共享专家'};
-const VIEWS={layer:[all,`${LN} 一整层 · ${KIND}`,`右边一根竖的是 4 路残差（主干）：上半层从它出来、往左、往下算，结果回到它上面；下半层一样。结果都在主干左边那一条竖线上；权重在结果左边、一样高，箭头从左往右。分头的块每个头是一片横着的板，往后叠。和这层一样的有 ${SAME.length} 层`],
+const VIEWS={layer:[all,`${LN} 一整层 · ${KIND}`,spec.mtp?'右边一根竖的是单路残差（第 45 层 MTP 无 mHC）：上半层经 RMSNorm、稀疏 MLA + 索引器算完直接加回残差；下半层经 RMSNorm、MoE 算完加回残差。权重在结果左边、一样高，分头的块每个头是一片横着的板往后叠':`右边一根竖的是 4 路残差（主干）：上半层从它出来、往左、往下算，结果回到它上面；下半层一样。结果都在主干左边那一条竖线上；权重在结果左边、一样高，箭头从左往右。分头的块每个头是一片横着的板，往后叠。和这层一样的有 ${SAME.length} 层`],
  attn:[box(ATTN),'注意力这一半',SUB[spec.attnKind]],
  group:[box(GROUP),'投影这一组 · 头往后叠','每个头一片横着的板，往后叠；权重的第 h 片正对结果的第 h 片（一样高、一样深）'],
  ffn:[box(FFN),'前馈这一半',SUB[spec.ffnKind]]};
@@ -75,12 +86,14 @@ const sp=B.residual_out||B.residual_in,spineX=(sp?.x1??L.XS)+2.2,spineZ=sp?.z0??
 const right=(id,html,dx=2.2)=>{if(!named(id))return;const b=B[id];return label(html,V(b.x1+dx,(b.y0+b.y1)/2,b.z0),'r',true)};
 const spineRight=(id,html,dx=0,cls='r')=>{if(!named(id))return;const b=B[id];return label(html,V(Math.max(b.x1+2.2,spineX)+dx,(b.y0+b.y1)/2,spineZ),cls,true)};
 const leftT=(id,html,dx=3.2)=>{if(!named(id))return;const b=B[id];return label(html,V(b.x0-dx,(b.y0+b.y1)/2,0),'rr',true)};
-right('residual_in','<b>本层输入</b><br><i>[6, 4 路, 4096]</i>');right('residual_mid','<b>写回 4 路</b><br><i>也读混合系数里的 post、comb</i>');right('residual_out','<b>本层输出 · 写回 4 路</b><br><i>[6, 4 路, 4096] · 也读 post、comb</i>');
+if(spec.mtp){right('residual_in','<b>MTP 层输入</b><br><i>[6 词, 4096] 单路</i>');right('residual_mid','<b>注意力输出 → 加回残差</b><br><i>[6, 4096] 单路相加（无 mHC）</i>');right('residual_out','<b>MTP 层输出 · 加回残差</b><br><i>[6 词, 4096] 单路</i>')}
+else{right('residual_in','<b>本层输入</b><br><i>[6 词, 4 路, 4096]</i>');right('residual_mid','<b>注意力输出 → 写回 4 路</b><br><i>[6, 4096] 经 post、comb 合入</i>');right('residual_out','<b>本层输出 · 写回 4 路</b><br><i>[6 词, 4 路, 4096] · 读 post、comb</i>')}
 const mlaPad=spec.attnKind==='mla'?14:0;
 for(const [id,n,dx,cls] of [['collapsed_attn','合成 1 路',mlaPad,'r'],['x_attn','RMSNorm',mlaPad,'r'],['coef_ffn','<i>fn：4 路 → 24 个混合系数</i>',0,'r inner'],['collapsed_ffn','合成 1 路',0,'r inner'],['x_ffn','RMSNorm',0,'r']])spineRight(id,n,dx,cls);
-spineRight('attn_out','<b>注意力输出</b> <i>[6, 4096]</i>');spineRight('ffn_out','<b>前馈输出</b> <i>[6, 4096]</i>');
+if(VIEW==='attn'&&named('attn_out')){const b=B.attn_out;label('<b>注意力输出</b> <i>[6, 4096]</i>',V((b.x0+b.x1)/2,b.y0-2.4,0),'b',true)}
+if(named('ffn_out')){const b=B.ffn_out;label('<b>前馈输出</b> <i>[6, 4096]</i>',V((b.x0+b.x1)/2,b.y0-2.6,0),'b',true)}
 leftT('base_attn','<i>fn：4 路 → 24 个混合系数</i>',2.6);
-for(const [id,n] of [['W_g_a','<b>输出门</b> <i>W_g_a → 128 → W_g_b →</i>'],['W_q','<b>Q</b> <i>W_q → Q → 短卷积 →</i>'],['W_k','<b>K</b> <i>W_k → K → 短卷积 →</i>'],['W_v','<b>V</b> <i>W_v → V → 短卷积 →</i>'],['W_f_a','<b>衰减门</b> <i>W_f_a → 128 → W_f_b →</i>'],['W_b','<b>β</b> <i>W_b →</i>']])leftT(id,n);
+for(const [id,n] of [['W_g_a','<b>输出门</b> <i>W_g_a → 128 → W_g_b →</i>'],['W_q','<b>Q</b> <i>W_q → Q → 短卷积 →</i>'],['W_k','<b>K</b> <i>W_k → K → 短卷积 →</i>'],['W_v','<b>V</b> <i>V_v → V → 短卷积 →</i>'.replace('V_v','W_v')],['W_f_a','<b>衰减门</b> <i>W_f_a → 128 → W_f_b →</i>'],['W_b','<b>β</b> <i>W_b →</i>']])leftT(id,n);
 for(const [id,n] of [['core_out','<b>KDA 输出</b>'],['o_normed','门控归一化']])spineRight(id,n);
 leftT('state','<i>记忆 S：K V g β 逐词写进去，读出时乘 q</i>',3.8);if(named('Q_conv'))spineRight('Q_conv',HEADS==='z'?(SLABS==='elide'?'<i>64 个头：画了第 1、2、3 和第 64 个，中间 60 个省略</i>':'<i>64 个头，每头一片，往后叠</i>'):'<i>64 个头，每头一条</i>');
 for(const g of look.elided)if(named(g.b.id)&&/^(Q|K|V|Q_conv|K_conv|V_conv|KV|g|gate)$/.test(g.b.id))label('⋯',V((g.b.x0+g.b.x1)/2,g.b.y1+.6,(g.from+g.to)/2),'c');
@@ -94,24 +107,24 @@ let gateEntry=null;
 if(VIEW==='layer'){leftT('W_up','<b>W_up | W_gate</b><br><i>各 [12288, 4096]</i>');leftT('up_ffn','<b>up | gate</b><br><i>各 [6, 12288]</i>')}
 else{leftT('W_up','<b>W_up</b><br><i>[12288, 4096]</i>');if(named('W_gate')){const b=B.W_gate;label('<b>W_gate</b> <i>[12288, 4096]</i>',V(b.x0,b.y1+2.6,b.z0),'tl',true)}
  leftT('up_ffn','<b>up</b> <i>[6, 12288]</i>');if(named('gate_ffn')){const b=B.gate_ffn;label('<b>gate</b> <i>[6, 12288]</i>',V(b.x1+2.6,b.y0+.6,0),'bl',true);gateEntry=labels.at(-1)}}
-leftT('h_ffn','<b>SiLU(gate) × up</b>');leftT('W_down','<b>W_down</b><br><i>[4096, 12288]</i>');
-if(VIEW==='layer')leftT('W_s_up','<b>共享专家 · 288 路由专家</b><br><i>共享 up | gate 各 [2048, 4096] · 路由融合 gate|up [4096, 4096]（各 [2048, 4096]）</i>');
+leftT('h_ffn','<b>限幅 SiLU(gate≤10) × up±10</b>');leftT('W_down','<b>W_down</b><br><i>[4096, 12288]</i>');
+if(VIEW==='layer')leftT('W_s_up','<b>共享专家 · 288 路由专家</b><br><i>共享 up|gate 各 [2048, 4096]<br>路由 gate|up [288, 4096, 4096]</i>');
 else{leftT('W_s_up','<b>共享专家</b><br><i>up | gate 各 [2048, 4096]</i>');if(named('W_gu')){const b=B.W_gu;label('<b>288 个专家 gate | up</b><br><i>各 [4096, 4096]</i>',V(b.x0-12,b.y1+3.5,b.z0),'t',true)}}
 if(named('s_up'))label('<b>每词挑中的 8 份 gate | up</b><br><i>左二块：共享 up | gate</i>',V(B.s_up.x0-3.2,(B.s_up.y0+B.s_up.y1)/2,0),'rr inner',true);
 if(named('W_dn')){const b=B.W_dn;label('<b>288 个专家 down</b><br><i>各 [4096, 2048]</i>',V(B.s_h.x1+.6,(b.y0+b.y1)/2,0),'rr',true)}
 leftT('W_s_down','<b>共享专家 down</b><br><i>[4096, 2048]</i>');
-if(named('s_h'))label(VIEW==='layer'?'<b>共享 SiLU × up</b>':'<b>SiLU(gate) × up</b><br><i>左：共享 · 右：每词 8 份</i>',V(B.s_h.x0-3.6,(B.s_h.y0+B.s_h.y1)/2,0),'rr',true);
+if(named('s_h'))label(VIEW==='layer'?'<b>共享 限幅 SiLU × up</b><br><i>gate≤10, up±10</i>':'<b>限幅 SiLU(gate≤10) × up±10</b><br><i>左：共享 · 右：每词 8 份</i>',V(B.s_h.x0-3.6,(B.s_h.y0+B.s_h.y1)/2,0),'rr',true);
 spineRight('e_out','<b>× 8 个路由权重</b>');spineRight('routed','<b>8 份相加</b>');
 if(named('s_out')){const b=B.s_out;label('<b>共享专家输出</b>',V(b.x0-1,b.y0-2.2,0),'br',true)}
 spineRight('logits','<b>路由</b> <i>288 分数 → 挑 8 个</i>');
 
 const [fbox,tt,sub]=VIEWS[VIEW]||VIEWS.layer;title(tt,sub);fit(fbox,dir,.86,[0,0]);
 const present=[...new Set(WB.map(b=>b.comp))];
-if(LEGEND){const lg=document.createElement('div');lg.id='legend';lg.innerHTML=`一个词一列 · 张量按真实尺寸绘制 · 同组深浅双阶区分结果与权重<br>${present.map(k=>`<span class="k" style="background:linear-gradient(135deg,${look.palette[k][0]} 52%,${look.palette[k][1]} 52%);border-color:${mix(look.palette[k][0],ACCENTS[k]||'#4a5852',.42)}"></span>${NAMES[k]||k}`).join('')}`;host.append(lg)}
+if(LEGEND){const lg=document.createElement('div');lg.id='legend';lg.innerHTML=`一个词一列（6 词示例）· 张量按真实比例绘制 · 同组深色为激活结果、浅色为常驻权重 · 悬停或点击张量看规格<br>${present.map(k=>`<span class="k" style="background:linear-gradient(135deg,${look.palette[k][0]} 52%,${look.palette[k][1]} 52%);border-color:${mix(look.palette[k][0],ACCENTS[k]||'#4a5852',.42)}"></span>${NAMES[k]||k}`).join('')}`;host.append(lg)}
 {const v=document.createElement('div');v.id='views';const q=o=>'?'+new URLSearchParams({...Object.fromEntries(Q),...o});
- v.innerHTML=`<div>层：${[[0,'L00 KDA + 稠密'],[4,'L04 KDA + MoE'],[3,'L03 MLA + MoE']].map(([k,n])=>`<a class="${LI===k?'on':''}" href="${q({layer:k,view:'layer'})}">${n}</a>`).join('')}</div>`
+ v.innerHTML=`<div>层：${[[0,'L00 KDA + 稠密'],[3,'L03 MLA + MoE'],[4,'L04 KDA + MoE'],[45,'L45 MTP（单路）']].map(([k,n])=>`<a class="${LI===k?'on':''}" href="${q({layer:k,view:'layer'})}">${n}</a>`).join('')}</div>`
   +`<div>${[['layer','整层'],['attn','注意力'],['group','投影一组'],['ffn','前馈']].map(([k,n])=>`<a class="${VIEW===k?'on':''}" href="${q({view:k})}">${n}</a>`).join('')}</div>`
-  +`<div><a href="arch.html">2D 架构图</a><a href="model.html">整个模型</a></div>`;host.append(v)}
+  +`<div class="cross-views"><a href="arch.html">2D 架构图</a><a href="model.html">整个模型</a></div>`;host.append(v)}
 
 const _lodA=new THREE.Vector3(),_lodC=new THREE.Vector3();
 function lod(){const t=controls.target;_lodA.copy(t).project(camera);_lodC.copy(t);_lodC.x+=100;_lodC.project(camera);const ppu=(_lodC.x-_lodA.x)/2*W/100;host.classList.toggle('far',ppu<1.05)}
@@ -125,9 +138,49 @@ function syncDynamic(){
  }
 }
 lod();syncDynamic();settle(()=>true,()=>{lod();syncDynamic()});
+const tipEl=document.createElement('div');tipEl.id='tensor-tip';tipEl.hidden=true;host.append(tipEl);
+const stepByTensor=new Map();for(const s of spec.steps)for(const id of [...s.writes,...s.params])if(!stepByTensor.has(id))stepByTensor.set(id,s);
+const raycaster=new THREE.Raycaster(),ndc=new THREE.Vector2(),hitBox=new THREE.Box3(),hitPt=new THREE.Vector3();
+let activeHoverId=null,lockedId=null,downXY=null;
+function pickBlock(ev){
+ const r=renderer.domElement.getBoundingClientRect();if(!(r.width>0&&r.height>0))return null;
+ ndc.set(((ev.clientX-r.left)/r.width)*2-1,-((ev.clientY-r.top)/r.height)*2+1);
+ camera.updateMatrixWorld();raycaster.setFromCamera(ndc,camera);
+ let best=null,bestDist=Infinity;
+ for(let i=0;i<WB.length;i++){
+  const b=WB[i];if(SHOWN&&!SHOWN.has(b.id))continue;
+  hitBox.min.set(b.x0,b.y0,b.z0);hitBox.max.set(b.x1,b.y1,b.z1);
+  if(raycaster.ray.intersectBox(hitBox,hitPt)){const d=raycaster.ray.origin.distanceToSquared(hitPt);if(d<bestDist){bestDist=d;best=b}}
+ }
+ return best;
+}
+function showBlockTip(b){
+ const prev=activeHoverId;activeHoverId=b?b.id:null;
+ if(prev&&prev!==activeHoverId)look.focus(prev,null,0);
+ if(!b){tipEl.hidden=true;if(prev)frame();return}
+ look.focus(b.id,[[0,0,0],b.div],0);
+ const t=b.t,st=stepByTensor.get(b.id),isCache=b.kind==='state'||b.id==='c_kv'||b.id==='pool_k';
+ const role=t.routed?['路由专家权重池 (288 选 8)','wt']:isCache?['推理跨步缓存','cache']:b.kind==='weight'?['常驻权重','wt']:['流动激活',''];
+ const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;');
+ const axisDesc=t.deck?({head:`${t.deck.n} 头`,expert:`${t.deck.n} 路由专家`,stream:`${t.deck.n} 路残差`,pick:`每词挑 ${t.deck.n} 专家`}[t.deck.kind]||''):'';
+ const note=[t.note,st?.title,st?.merged].filter(Boolean).join(' · ');
+ tipEl.style.borderLeftColor=ACCENTS[b.comp]||'#286151';
+ tipEl.innerHTML=`<div class="tt-hd"><span class="tt-role ${role[1]}">${role[0]}</span><span class="tt-name">${esc(t.name)}</span>${t.code?`<span class="tt-code">${esc(t.code)}</span>`:''}</div>`
+  +`<div class="tt-dim">形状 [${t.shape.join(', ')}]${axisDesc?' · '+axisDesc:''}${t.rows?.unit==='token'?' · 6 词示例':''}</div>`
+  +(note?`<div class="tt-note">${esc(note)}</div>`:'');
+ tipEl.hidden=false;frame();
+}
+const onPointerMove=ev=>{if(lockedId||ev.buttons)return;const b=pickBlock(ev);if((b?.id||null)!==activeHoverId)showBlockTip(b)};
+const onPointerDown=ev=>{downXY=[ev.clientX,ev.clientY]};
+const onPointerUp=ev=>{if(!downXY||Math.hypot(ev.clientX-downXY[0],ev.clientY-downXY[1])>5)return;const b=pickBlock(ev);if(b&&lockedId!==b.id){lockedId=b.id;showBlockTip(b)}else{lockedId=null;showBlockTip(null)}};
+const onPointerLeave=()=>{if(!lockedId&&activeHoverId)showBlockTip(null)};
+renderer.domElement.addEventListener('pointermove',onPointerMove);
+renderer.domElement.addEventListener('pointerdown',onPointerDown);
+renderer.domElement.addEventListener('pointerup',onPointerUp);
+renderer.domElement.addEventListener('pointerleave',onPointerLeave);
 let frameRequest=0,disposed=false;
 function frame(){if(!disposed&&!frameRequest&&!document.hidden)frameRequest=requestAnimationFrame(()=>{frameRequest=0;if(!disposed)renderFrame()})}
-function renderFrame(){renderer.render(scene,camera);lod();syncDynamic();place();hideUnderUI()}
+function renderFrame(){renderer.render(scene,camera);lod();syncDynamic();place();hideUnderUI(['title','legend','views','tensor-tip'])}
 const onVisibility=()=>{if(document.hidden&&frameRequest){cancelAnimationFrame(frameRequest);frameRequest=0}else if(!document.hidden)frame()};
 controls.addEventListener('change',frame);
 document.addEventListener('visibilitychange',onVisibility);
@@ -143,6 +196,10 @@ function dispose(){
  if(disposed)return;
  disposed=true;
  if(frameRequest){cancelAnimationFrame(frameRequest);frameRequest=0}
+ renderer.domElement.removeEventListener('pointermove',onPointerMove);
+ renderer.domElement.removeEventListener('pointerdown',onPointerDown);
+ renderer.domElement.removeEventListener('pointerup',onPointerUp);
+ renderer.domElement.removeEventListener('pointerleave',onPointerLeave);
  document.removeEventListener('visibilitychange',onVisibility);
  removeEventListener('resize',onWinResize);
  removeEventListener('message',onDisposeMsg);

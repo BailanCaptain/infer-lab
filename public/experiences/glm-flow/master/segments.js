@@ -83,7 +83,7 @@ export const IO = {
   23: "每个词进自己的 8 个专家 + 1 个共享专家：[6, 4096] → [6, 8, 2048] → [6, 8, 4096]",
   24: "[6, 8, 4096] + 共享 [6, 4096] → [6, 4096]",
   25: "[6, 4096] → [6, 4, 4096]（与 19 后半相同，停一拍）",
-  26: "和KDA + MoE 层相比，只有注意力那半层换了",
+  26: "和 KDA + MoE 层相比，只有注意力那半层换了",
   27: "[6, 4, 4096] → [6, 4096]",
   28: "[6, 4096] → q [6, 1536]、kv [6, 512]",
   29: "q → Q [6, 64, 256]；kv → K、V [6, 64, 256]",
@@ -112,7 +112,7 @@ export const SEGMENTS = [
       'L00、L01、L02 三层都长这样。按 ▶ 从上往下走一遍：每一步算出来的块，按官方代码的顺序依次长出来。',
     ],
     more: '顺序取自官方 <code>modeling_glm5_next.py</code> 的解码层（1282–1331 行）：attn_hc → input_layernorm → self_attn → 写回；ffn_hc → post_attention_layernorm → mlp → 写回。',
-    poses: { layer: { all: true, dir: FAR, pad: 4 } },
+    poses: { layer: { all: true, dir: FAR, pad: 4, sideCard: true } },
     labels: [
       { id: 'residual_in', html: '<b>本层输入</b> <i>[6, 4 路, 4096]</i>', at: 'r' },
       { id: 'residual_mid', html: '<b>写回 4 路</b> <i>注意力半层的结果</i>', at: 'r' },
@@ -121,10 +121,10 @@ export const SEGMENTS = [
       { id: 'W_up', html: '<b>前馈半层</b> <i>稠密</i>', at: 'l' },
     ],
     beats: [
-      { say: '输入：6 个词 × 4 路 × 4096 个数', dur: 2.2, cam: 'layer', op: { show: ['residual_in'] } },
-      { say: '上半层：合成 1 路 → RMSNorm → KDA 线性注意力 → 写回 4 路', dur: 11, cam: 'layer', op: { tour: 'attn' } },
-      { say: '下半层：合成 1 路 → RMSNorm → 稠密前馈 → 写回 4 路', dur: 6, cam: 'layer', op: { tour: 'ffn' } },
-      { say: '输出：形状和输入一样，[6, 4 路, 4096]，交给第 1 层', dur: 2.2, cam: 'layer', op: { show: ['residual_out'] } },
+      { say: '输入：6 个词 × 4 路 × 4096 个数', dur: 2.6, cam: 'layer', op: { show: ['residual_in', 'collapsed_attn'], recv: 'collapsed_attn' } },
+      { say: '上半层：合成 1 路 → RMSNorm → KDA 线性注意力 → 写回 4 路', dur: 9.5, cam: 'layer', op: { tour: 'attn' } },
+      { say: '下半层：合成 1 路 → RMSNorm → 稠密前馈 → 写回 4 路', dur: 6.5, cam: 'layer', op: { tour: 'ffn' } },
+      { say: '输出：形状和输入一样，[6, 4 路, 4096]，交给第 1 层', dur: 2.6, cam: 'layer', op: { show: ['residual_mid', 'residual_out'] } },
     ],
   },
   {
@@ -238,8 +238,8 @@ export const SEGMENTS = [
       { say: '放回 Q 里它自己的位置', dur: 2, cam: 'dot', op: { dot: 'place' } },
       { say: '其余的数一样：W_q 的每一行，和每个词的那一列做点积。一个词一列，8192 个数从上往下', dur: 9, cam: 'dot', op: { words: 'Q', ins: [['x_attn', 'col'], ['W_q', 'all']], trace: ['W_q', 'x_attn', 'Q', 'Q'] } },
       { say: 'K、V 一样算：各乘自己的权重', dur: 5, cam: 'qkv', op: { words: ['K', 'V'], ins: [['x_attn', 'col'], ['W_k', 'all'], ['W_v', 'all']], trace: ['W_k', 'x_attn', 'K', 'K'] } },
-      { say: '回头看形状：输入每个词 4096 个数，画成竖着的一列，6 个词横着排；Q 也是每个词一列，8192 个数。所以 Q 写作 [6, 8192]：先写有几个词，再写每个词有几个数', dur: 7, cam: 'shape', op: { show: ['x_attn', 'W_q', 'Q'], shape: true } },
-      { say: '同一个输入还要乘第 4 组权重，算输出门：先乘 W_g_a，压到 128 个数', dur: 3.5, cam: 'gate', op: { words: 'g_a', ins: [['x_attn', 'col'], ['W_g_a', 'all']] } },
+      { say: '回头看形状：输入每个词 4096 个数，画成竖着的一列，6 个词横着排；Q 也是每个词一列，8192 个数。所以 Q 写作 [6, 8192]：先写有几个词，再写每个词有几个数', dur: 3.8, cam: 'shape', op: { show: ['x_attn', 'W_q', 'Q'], shape: true } },
+      { say: '同一个输入还要乘第 4 组权重，算输出门：先乘 W_g_a，压到 128 个数', dur: 3.5, cam: 'gate', op: { words: 'g_a', ins: [['x_attn', 'col'], ['W_g_a', 'all']], trace: ['W_g_a', 'x_attn', 'g_a', '输出门低秩'] } },
       { say: '再乘 W_g_b 展开到 64 个头 × 128，每个数也是一次点积。先放着，注意力读出之后才用（第 15 段）', dur: 6, cam: 'gate', op: { words: 'gate', ins: [['g_a', 'col'], ['W_g_b', 'all']], trace: ['W_g_b', 'g_a', 'gate', '输出门'] } },
     ],
   },
@@ -303,7 +303,7 @@ export const SEGMENTS = [
     beta: { w: 'W_b', x: 'x_attn', out: 'beta', R: 0, word: 0, tag: 'β · 第 1 个头 · 春天' },
     fg: { w: 'W_f_b', x: 'f_a', out: 'g', bias: 'dt_bias', rate: 'A_log', lb: -5, R: 85, word: 0, tag: '衰减门 g · 第 1 个头 · 春天 · 第 86 个数' },
     beats: [
-      { say: '衰减门：先乘 W_f_a，压到 128 个数', dur: 3.5, cam: 'fgate', op: { words: 'f_a', ins: [['x_attn', 'col'], ['W_f_a', 'all']] } },
+      { say: '衰减门：先乘 W_f_a，压到 128 个数', dur: 3.5, cam: 'fgate', op: { words: 'f_a', ins: [['x_attn', 'col'], ['W_f_a', 'all']], trace: ['W_f_a', 'x_attn', 'f_a', '衰减门低秩'] } },
       { say: '再展开到 64 个头。挑一个数：「春天」第 1 个头的第 86 个数。它用到春天压好的 128 个数、W_f_b 的第 86 行，和 dt_bias、A_log 各一个数', dur: 5, cam: 'fg', op: { fg: 'pick' } },
       { say: '把 128 个数和 W_f_b 第 86 行的 128 个数一对一对排好', dur: 4, cam: 'fg', op: { fg: 'pull' } },
       { say: '每一对相乘', dur: 2.5, cam: 'fg', op: { fg: 'mul' } },
@@ -457,7 +457,7 @@ export const SEGMENTS = [
     ],
     dot: { w: 'W_gate', x: 'x_ffn', out: 'gate_ffn', R: 0, word: 0, tag: 'gate · 春天 · 第 1 个数' },
     beats: [
-      { say: '接上一步归一化输入，先认 gate、up 两组权重；它们各把一个词升到 12288 维', dur: 5, cam: 'up', op: { show: ['x_ffn','W_gate','W_up'] } },
+      { say: '接上一步归一化输入，先认 gate、up 两组权重；它们各把一个词升到 12288 维', dur: 3.2, cam: 'up', op: { show: ['x_ffn','W_gate','W_up'], recv: 'gate_ffn' } },
       { say: '拿 gate 的一个数看怎么算：W_gate 的第 1 行（图上是竖着的一列）和「春天」的 4096 个数，一对一对相乘再加起来', dur: 7, cam: 'up', op: { dot: 'all' } },
       { say: 'gate 其余的数一样：每个词乘 W_gate → 一行 12288 个数', dur: 3.5, cam: 'up', op: { words: 'gate_ffn', ins: [['x_ffn', 'col'], ['W_gate', 'all']], trace: ['W_gate', 'x_ffn', 'gate_ffn', 'gate'] } },
       { say: 'up 一样：每个词乘 W_up → 一行 12288 个数', dur: 3.5, cam: 'up', op: { words: 'up_ffn', ins: [['x_ffn', 'col'], ['W_up', 'all']], trace: ['W_up', 'x_ffn', 'up_ffn', 'up'] } },
@@ -507,7 +507,7 @@ export const SEGMENTS = [
     incoming: ['residual_in'],
     flow: ['L03 送来的 4 路 [6, 4, 4096]', 'fn [24, 16384] → 24 个系数', 'pre 加权合成 [6, 4096]', '第 21 段继续'],
     text: [
-      '这一段先把KDA + MoE 层的入口讲明白：注意力一次只接收一路，所以先用 mHC 把 4 路合成 1 路。<b>fn [24, 16384]</b> 读取一个词四路拼起来的 16384 个数，产生 pre、post、comb 共 24 个系数，再用 pre 合成一路。这里直接接收上一段 L03 算出的四路，不另造输入。',
+      '这一段先把 KDA + MoE 层的入口讲明白：注意力一次只接收一路，所以先用 mHC 把 4 路合成 1 路。<b>fn [24, 16384]</b> 读取一个词四路拼起来的 16384 个数，产生 pre、post、comb 共 24 个系数，再用 pre 合成一路。这里直接接收上一段 L03 算出的四路，不另造输入。',
       '前面已依次算完 L00–L03，现在沿主干进入 <b>L04</b>。它直接读取 L03 输出的每词四路；注意力使用已讲过的 KDA，前馈使用刚讲过的 MoE。',
       '这是第 4 层（L04）。上半层和 L00 一模一样：合成 1 路 → RMSNorm → KDA 线性注意力 → 写回 4 路。变的只有下半层：稠密前馈换成了 <b>MoE</b>（Mixture of Experts，混合专家）。',
       'L00 的稠密前馈只有一套权重，每个词都过它。MoE 准备了 <b>288 个专家</b>（expert），每个专家都是一个小前馈；每个词只挑其中 <b>8 个</b>来算，另外还有 <b>1 个共享专家</b>（shared expert），所有词都过。所以权重总量大得多，但每个词实际只用到一小部分。',
@@ -527,8 +527,8 @@ export const SEGMENTS = [
       { id: 'collapsed_attn', html: '<b>合成 1 路</b> <i>[6, 4096]</i>', at: 'r' },
     ],
     beats: [
-      { say: '先认输入：L03 送来 6 个词，每词 4 路、每路 4096 个数。上一层的块在画面外，算例中的数从上沿送入', dur: 5, cam: 'entry', op: { show: ['fn_attn'] } },
-      { say: 'fn 的一行读取一个词的四路；24 行算出 24 个系数，决定怎样读出和写回', dur: 6, cam: 'entry', op: { show: ['fn_attn', 'scale_attn', 'base_attn'] } },
+      { say: '先认输入：L03 送来 6 个词，每词 4 路、每路 4096 个数。上一层的块在画面外，算例中的数从上沿送入', dur: 3.2, cam: 'entry', op: { show: ['fn_attn'], recv: 'coef_attn' } },
+      { say: 'fn 的一行读取一个词的四路；24 行算出 24 个系数，决定怎样读出和写回', dur: 3.2, cam: 'entry', op: { show: ['fn_attn', 'scale_attn', 'base_attn'], recv: 'coef_attn' } },
       { say: '先算 24 个系数。挑一个：「春天」的 pre₁。它用到春天 4 路的全部 16384 个数、fn 的第 1 行，和 scale、base 各一个数', dur: 5, cam: 'entry', op: { coef: 'pick' } },
       { say: '春天的 4 路连成 16384 个数，先除以它们的均方根；再和 fn 第 1 行的 16384 个数一对一对排好', dur: 5, cam: 'entry', op: { coef: 'pull' } },
       { say: '每一对相乘', dur: 3, cam: 'entry', op: { coef: 'mul' } },
@@ -541,7 +541,7 @@ export const SEGMENTS = [
       { say: '4 个乘积加起来，就是这个数', dur: 3, cam: 'mix', op: { mix: 'sum' } },
       { say: '放回合成 1 路里它自己的位置', dur: 2, cam: 'mix', op: { mix: 'place' } },
       { say: '其余的数一样：每个词、每个位置，4 路的数各乘这个词的 pre，再相加', dur: 7, cam: 'mix', op: { words: 'collapsed_attn', ins: [['residual_in', 'col'], ['coef_attn', 'col']], trace: ['coef_attn', 'residual_in', 'collapsed_attn', '合成 1 路'], by: 'mix' } },
-      { say: '一路输入已就位。第 21 段接着算注意力，第 22 段再进入 MoE 前馈', dur: 5, cam: 'mix', op: { show: ['collapsed_attn'] } },
+      { say: '一路输入已就位。第 21 段接着算注意力，第 22 段再进入 MoE 前馈', dur: 3.2, cam: 'mix', op: { show: ['coef_attn', 'collapsed_attn'] } },
     ],
   },
   {
@@ -630,7 +630,7 @@ export const SEGMENTS = [
       {"say": "Q 卷积：逐通道完成；前面缺词补 0，再按 128 个数分为 64 头", "dur": 4, "cam": "conv", "op": {"words": "Q_conv", "ins": [["Q", "win", 4], ["conv_q", "all"]], "trace": ["conv_q", "Q", "Q_conv", "Q 卷积"], "by": "conv"}},
       {"say": "K 卷积：逐通道完成；前面缺词补 0，再按 128 个数分为 64 头", "dur": 4, "cam": "conv", "op": {"words": "K_conv", "ins": [["K", "win", 4], ["conv_k", "all"]], "trace": ["conv_k", "K", "K_conv", "K 卷积"], "by": "conv"}},
       {"say": "V 卷积：逐通道完成；前面缺词补 0，再按 128 个数分为 64 头", "dur": 4, "cam": "conv", "op": {"words": "V_conv", "ins": [["V", "win", 4], ["conv_v", "all"]], "trace": ["conv_v", "V", "V_conv", "V 卷积"], "by": "conv"}},
-      {"say": "现在从同一份输入算衰减门 g，决定每个头、每个通道保留多少旧记忆", "dur": 5, "cam": "fgate", "op": {"show": ["W_f_a", "W_f_b", "dt_bias", "A_log"]}},
+      {"say": "现在从同一份输入算衰减门 g，决定每个头、每个通道保留多少旧记忆", "dur": 3.2, "cam": "fgate", "op": {"show": ["W_f_a", "W_f_b", "dt_bias", "A_log"], "recv": "f_a"}},
       {"say": "衰减门低秩：从上方取本词输入，与 W_f_a 点积", "dur": 4, "cam": "fgate", "op": {"words": "f_a", "ins": [["x_attn", "col"], ["W_f_a", "all"]], "trace": ["W_f_a", "x_attn", "f_a", "衰减门低秩"]}},
       {"say": "演示一个 g：128 对相乘求和，再做偏置和门控变换，沿线写回", "dur": 10, "cam": "fgate", "op": {"fg": "all"}},
       {"say": "衰减门 g：每个词、每个头的其他通道也这样计算", "dur": 4, "cam": "fgate", "op": {"words": "g", "ins": [["f_a", "col"], ["W_f_b", "all"], ["dt_bias", "all"], ["A_log", "all"]], "trace": ["W_f_b", "f_a", "g", "衰减门 g"], "by": "fg"}},
@@ -643,7 +643,7 @@ export const SEGMENTS = [
       {"say": "修正写入：这一列每个数加上 k × δ。再读出：改好的这一列和 q 一对一对相乘、相加，就是这个数", "dur": 10, "cam": "kda", "op": {"kda": "read"}},
       {"say": "放回读出里它的位置", "dur": 2.5, "cam": "kda", "op": {"kda": "place"}},
       {"say": "其余的数一样：一个头一个头往下，每个头里一个词一个词地先改 S、再用 q 读", "dur": 9, "cam": "kda", "op": {"words": "core_out", "ins": [["Q_conv", "col"], ["K_conv", "col"], ["V_conv", "col"], ["g", "col"], ["beta", "col"]], "trace": ["state", "Q_conv", "core_out", "读出"], "by": "kda"}},
-      {"say": "门控归一化：读出除以本头 rms、乘 γ，再乘 sigmoid(输出门)", "dur": 5, "cam": "gnorm", "op": {"show": ["core_out", "gamma_o", "gate"]}},
+      {"say": "门控归一化：读出除以本头 rms、乘 γ，再乘 sigmoid(输出门)", "dur": 3.2, "cam": "gnorm", "op": {"show": ["core_out", "gamma_o", "gate"], "recv": "o_normed"}},
       {"say": "门控归一化，挑「春天」的第 1 个头。它要用到输出门同一位置的数（本段前面算好的，在上面）：先把这个头的 128 个取下来，每个过 sigmoid", "dur": 6, "cam": "gnorm", "op": {"gn": "gate"}},
       {"say": "这个头读出的 128 个数，每个平方", "dur": 4, "cam": "gnorm", "op": {"gn": "square"}},
       {"say": "求平均，加 ε 开根号：这个头的 rms", "dur": 3.5, "cam": "gnorm", "op": {"gn": "mean"}},
@@ -706,14 +706,14 @@ export const SEGMENTS = [
       { id: 'topk_w', html: '<b>合并权重</b> <i>[6, 8]</i>', at: 'r' },
     ],
     beats: [
-      { say: '先认输入：把注意力写回的 4 路合成并归一化，再由路由决定每词交给哪 8 个专家', dur: 5, cam: 'entry', op: { show: ['residual_mid'] } },
+      { say: '先认输入：把注意力写回的 4 路合成并归一化，再由路由决定每词交给哪 8 个专家', dur: 3.2, cam: 'entry', op: { show: ['residual_mid', 'fn_ffn'], recv: 'coef_ffn' } },
       { say: '接注意力写回的四路，用前馈自己的 fn、scale、base 算 pre；先看春天这一项', dur: 7, cam: 'coef2', op: { coef: 'all' } },
       { say: '其余的系数一样', dur: 4, cam: 'coef2', op: { words: 'coef_ffn', ins: [['residual_mid', 'col'], ['fn_ffn', 'all'], ['scale_ffn', 'all'], ['base_ffn', 'all']], trace: ['fn_ffn', 'residual_mid', 'coef_ffn', '24 个系数'], by: 'coef' } },
       { say: '按 pre 合成 1 路：「春天」第 1 个数 = 4 路各自的第 1 个数 × 各自的 pre，再相加', dur: 6, cam: 'mix2', op: { mix: 'all' } },
       { say: '其余的数一样', dur: 4, cam: 'mix2', op: { words: 'collapsed_ffn', ins: [['residual_mid', 'col'], ['coef_ffn', 'col']], trace: ['coef_ffn', 'residual_mid', 'collapsed_ffn', '合成 1 路'], by: 'mix' } },
       { say: 'RMSNorm：「春天」的 4096 个数平方、平均、开根号得 rms；每个数 ÷ rms × γ', dur: 7, cam: 'norm2', op: { norm: 'all' } },
       { say: '其余 5 个词一样，各用自己的 rms', dur: 4, cam: 'norm2', op: { words: 'x_ffn', w0: 1, ins: [['collapsed_ffn', 'col'], ['gamma_ffn', 'all']], trace: ['gamma_ffn', 'collapsed_ffn', 'x_ffn', 'RMSNorm 后'], by: 'norm' } },
-      { say: '每行代表一个专家；每词与 288 行各做点积得到打分，再选 8 个。接下来推近看一个数怎么算', dur: 5, cam: 'dot', op: { show: ['x_ffn', 'W_router'], shape: true } },
+      { say: '每行代表一个专家；每词与 288 行各做点积得到打分，再选 8 个。接下来推近看一个数怎么算', dur: 3.6, cam: 'dot', op: { show: ['x_ffn', 'W_router'], shape: true, recv: 'logits' } },
       { say: '挑一个分数：「春天」与 W_router 的第 1 行，给专家 #0 打分', dur: 3, cam: 'dot', op: { dot: 'pick' } },
       { say: '取这个词的 4096 个数，和权重行一对一对排好', dur: 4, cam: 'dot', op: { dot: 'pull' } },
       { say: '每对相乘', dur: 2.5, cam: 'dot', op: { dot: 'mul' } },
@@ -729,7 +729,7 @@ export const SEGMENTS = [
   },
   {
     n:23,id:'s23',panel:'moe',rows:['ffn-expert'],title:'专家前馈',layer:4,
-    flow:['接 22：每词的 8 个编号及权重','Gate / Up 各 [6, 8, 2048]','SiLU × Up [6, 8, 2048]','Down × 路由权重 [6, 8, 4096]','另有共享输出 [6, 4096]'],
+    flow:['接第 22 段：每词的 8 个编号及权重','Gate / Up 各 [6, 8, 2048]','SiLU × Up [6, 8, 2048]','Down × 路由权重 [6, 8, 4096]','另有共享输出 [6, 4096]'],
     text:[
       '第 22 段已经决定了<b>交给哪 8 个专家、各占多少</b>。现在继续使用同一份输入、同一组编号和权重：每个词把 RMSNorm 后的 4096 个数交给它选中的专家。每个专家是一套前馈权重，算法和第 18、19 段相同，内部宽度从 12288 换成 <b>2048</b>。',
       '先认权重：W_gu 是 <b>[288, 4096, 4096]</b>，每一片属于一个专家。这一片的前 2048 行算 gate、后 2048 行算 up；它们读同一个词的 4096 个输入。编号决定从 288 片里用哪一片，不能把“第 1 个选中项”当成“专家 #0”。播放先逐一指出春天选出的 8 个，再演第一个专家的一个 gate 数。',
@@ -772,7 +772,7 @@ export const SEGMENTS = [
       {id:'s_out',html:'<b>共享输出</b> <i>[6, 4096]</i>',at:'r'},
     ],
     beats:[
-      {say:'接第 22 段：输入仍是每词 4096 个数，编号决定交给哪 8 套专家权重',dur:5,cam:'entry',op:{show:['x_ffn','topk_i','W_gu']}},
+      {say:'接第 22 段：输入仍是每词 4096 个数，编号决定交给哪 8 套专家权重',dur:3.2,cam:'entry',op:{show:['x_ffn','topk_i','W_gu'],recv:'e_gu'}},
       {say:'逐个指出春天选中的专家；每个编号对应权重堆里自己的那一片',dur:5,cam:'gu',op:{expert:'select'}},
       {say:'挑第 1 个选中专家的第 1 个 gate 数：输入 4096 个数与该专家的第一行点积',dur:3,cam:'gu',op:{expert:'gu',phase:'pick'}},
       {say:'沿线取出输入和这一行权重，一对一对排好',dur:4,cam:'gu',op:{expert:'gu',phase:'pull'}},
@@ -816,19 +816,19 @@ export const SEGMENTS = [
       {id:'ffn_out',html:'<b>前馈输出</b><br><i>[6, 4096]</i>',at:'b'},
     ],
     beats:[
-      {say:'接第 23 段：8 份专家输出已各自乘过路由权重。先看它们在模型里的位置，再合成一份',dur:4,cam:'gather',op:{show:['e_out']}},
-      {say:'挑「春天」第 1 个数：8 份都取这个词、这个通道；下方标记是合计要写入的位置',dur:4,cam:'gather',op:{merge:'routed',phase:'pick'}},
+      {say:'接第 23 段：8 份专家输出已各自乘过路由权重。先看它们在模型里的位置，再合成一份',dur:3.2,cam:'gather',op:{show:['e_out'],recv:'routed'}},
+      {say:'挑「春天」第 1 个数：8 份都取这个词、这个通道；下方标记是合计要写入的位置',dur:3.0,cam:'gather',op:{merge:'routed',phase:'pick'}},
       {say:'沿线依次取出 8 个数；切片按选中位置移动，旁边标出对应的实际专家编号',dur:12,cam:'gather',op:{merge:'routed',phase:'pull'}},
       {say:'这 8 个已加权数直接相加。没有第二次乘路由权重，也不取平均',dur:4,cam:'gather',op:{merge:'routed',phase:'sum'}},
       {say:'合计沿箭头写入「春天」第 1 个位置',dur:3,cam:'gather',op:{merge:'routed',phase:'place'}},
       {say:'其余通道和其余词一样；逐位置写完 6 × 4096 个路由合计',dur:7,cam:'gather',op:{merge:'routed',phase:'trace'}},
-      {say:'往下接共享分支：8 份合计已经就位，共享输出来自第 23 段。现在只把这两份相加',dur:4,cam:'shared',op:{show:['routed','s_out']}},
-      {say:'仍看「春天」第 1 个位置：两条输入线分别连到路由合计和共享输出',dur:4,cam:'shared',op:{merge:'shared',phase:'pick'}},
+      {say:'往下接共享分支：8 份合计已经就位，共享输出来自第 23 段。现在只把这两份相加',dur:3.2,cam:'shared',op:{show:['routed','s_out'],recv:'ffn_out'}},
+      {say:'仍看「春天」第 1 个位置：两条输入线分别连到路由合计和共享输出',dur:3.0,cam:'shared',op:{merge:'shared',phase:'pick'}},
       {say:'分别取出两个同位置的数；共享分支不乘路由权重',dur:4,cam:'shared',op:{merge:'shared',phase:'pull'}},
       {say:'路由合计 + 共享输出，得到前馈输出的这一个数',dur:3,cam:'shared',op:{merge:'shared',phase:'sum'}},
       {say:'沿箭头写入前馈输出的对应格子',dur:3,cam:'shared',op:{merge:'shared',phase:'place'}},
       {say:'依次完成 6 个词、每词 4096 个数；每次都读取两份结果的同一位置',dur:7,cam:'shared',op:{merge:'shared',phase:'trace'}},
-      {say:'前馈输出 [6, 4096] 已合成；下一段再把它写回四路残差，完成 L04',dur:4,cam:'shared',op:{show:['routed','s_out','ffn_out']}},
+      {say:'前馈输出 [6, 4096] 已合成；下一段再把它写回四路残差，完成 L04',dur:3.0,cam:'shared',op:{show:['routed','s_out','ffn_out']}},
     ],
   },
   {
@@ -848,14 +848,14 @@ export const SEGMENTS = [
       {id:'residual_out',html:'<b>L04 新四路 → L05</b><br><i>[6, 4 路, 4096]</i>',at:'b'},
     ],
     beats:[
-      {say:'接第 24 段：前馈输出已经合成一份，现在把它写回四路；下方是 L04 出层的位置',dur:4,cam:'write',op:{show:['ffn_out']}},
+      {say:'接第 24 段：前馈输出已经合成一份，现在把它写回四路；下方是 L04 出层的位置',dur:3.0,cam:'write',op:{show:['ffn_out'],recv:'residual_out'}},
       {say:'旧四路来自第 21 段，post / comb 来自第 22 段，都在上方。取新第 1 路「春天」第 1 个数所需的 5 对',dur:5,cam:'write',op:{write:'pick'}},
       {say:'沿线取下 5 对数：post₁ 配前馈输出；comb 第 1 列的 4 个系数分别配旧 4 路的同一位置',dur:7,cam:'write',op:{write:'pull'}},
       {say:'每对相乘：前馈贡献 1 项，旧四路贡献 4 项',dur:4,cam:'write',op:{write:'mul'}},
       {say:'5 个乘积相加，就是新第 1 路的这一个数',dur:4,cam:'write',op:{write:'sum'}},
       {say:'跟着箭头，写到第 1 路、「春天」、第 1 个数；写入位置始终标在目标格子上',dur:3,cam:'write',op:{write:'place'}},
       {say:'逐词、逐路、逐位置写完；换到第 s 路就读 post_s 和 comb 第 s 列，前馈输出取同一词的同一位置',dur:12,cam:'write',op:{words:'residual_out',ins:[['ffn_out','col'],['residual_mid','col'],['coef_ffn','col']],trace:['coef_ffn','residual_mid','residual_out','L04 新四路'],by:'write'}},
-      {say:'L04 完成：6 个词 × 4 路 × 4096 个数，交给 L05；接下来继续逐层经过 L05–L44',dur:4,cam:'write',op:{show:['ffn_out','residual_out']}},
+      {say:'L04 完成：6 个词 × 4 路 × 4096 个数，交给 L05；接下来继续逐层经过 L05–L44',dur:3.0,cam:'write',op:{show:['ffn_out','residual_out']}},
     ],
   },
 ];
@@ -872,7 +872,7 @@ const bridge=(n,first,last)=>{
   const entry=`${tag(l)}:x_attn`;
   s.poses[cam]={ids:[entry,out],dir:[.32,.3,1],pad:8,topReserve:180};
   s.labels.push({id:entry,html:'<b>经本层 mHC 合为一路</b><br><i>[6, 4096]</i>',at:'b'},{id:out,html:`<b>${tag(l)} 输出 → ${l===44?'最终归一化':tag(l+1)}</b><br><i>[6, 4, 4096]</i>`,at:'b'});
-  s.beats.push({say:`${tag(l)}：接上一层四路，按本层权重计算，再写回四路。`,dur:4,cam,op:{transit:l,show:[source,out]}});
+  s.beats.push({say:`${tag(l)}：接上一层四路，按本层权重计算，再写回四路。`,dur:2.8,cam,op:{transit:l,show:[source,out]}});
  }
  return s;
 };
@@ -885,7 +885,8 @@ const kda=PARTS[4],mla=PARTS[5];
 PARTS[4]=['四','继续 L01–L02，进入稀疏注意力 + MoE（L03）',[[39,'继续经过 L01–L02'],...mla[2]]];
 PARTS[5]=['五','接着进入 KDA + MoE（L04）',kda[2]];
 PARTS[6][2].unshift([40,'继续经过 L05–L44']);
-const renumber=text=>text.replace(/第\s*(\d+)、(\d+)\s*段/g,(_,a,b)=>`第 ${rank(+a)}、${rank(+b)} 段`).replace(/第\s*(\d+)\s*段/g,(_,n)=>`第 ${rank(+n)} 段`).replace(/(\d+)[–—](\d+)(\s*段| 是同一份)/g,(_,a,b,end)=>`${rank(+a)}–${rank(+b)}${end}`);
+const renumber=text=>text.replace(/第\s*(\d+)、(\d+)\s*段/g,(_,a,b)=>`第 ${rank(+a)}、${rank(+b)} 段`).replace(/第\s*(\d+)\s*段/g,(_,n)=>`第 ${rank(+n)} 段`).replace(/接\s*(\d+)(?=[：:])/g,(_,n)=>`接第 ${rank(+n)} 段`).replace(/(\d+)[–—](\d+)(\s*段| 是同一份)/g,(_,a,b,end)=>`${rank(+a)}–${rank(+b)}${end}`);
+for(const k of Object.keys(IO))IO[k]=renumber(IO[k]);
 for(const s of SEGMENTS){
  s.displayNumber=rank(s.n);
  s.text=s.text.map(renumber);s.flow=s.flow.map(renumber);s.more=renumber(s.more||'');

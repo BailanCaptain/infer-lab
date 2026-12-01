@@ -22,7 +22,7 @@ const INTRO={
  idx_k_norm:'对索引 K 逐词减均值、除标准差，再乘 γ 加 β，得到归一化后的 K。',
  idx_pool:'用压缩分数和组内位置偏置，把四个词的索引 K 合成一个组 K。',
  idx_q:'读取前面归一化的低秩 Q，展开为 32 个索引头，每头 128 个查询数。',
- idx_score:'每个索引头用 Q 对照组 K，点积缩放后取非负部分，得到该头的组分数。',
+ idx_score:'每个索引头用 Q 对照组 K，按 HF 参考算例对缩放点积取非负部分（ReLU），得到该头的组分数（vllm-ascend 部署融合头权重且不经 ReLU）。',
  idx_sum:'把各头给同一组的分数乘各自头权重，再相加，得到这个组的总分。',
  idx_topk:'按总分挑完整可见组，再补可见尾词；本例只有六词，保留全部历史词。',
  mask:'把选中的词编号变成可见标记，供主注意力使用；未来词始终不可见。',
@@ -117,51 +117,79 @@ function steps(s,ids,camOverride=null){
   s.flow.push(`${st.title} → ${shape(t)}`);
   if(!INTRO[key])throw Error('Missing introduction: '+key);
   const sample=key==='attn_w'?18:key==='attn_v'?3*64*256:key==='idx_topk'?4:key==='mask'?18:0;
-  show(s,INTRO[key],reads,cam,4.5,{recv:dst,lesson:st,phase:'intro',sample});
+  show(s,INTRO[key],reads,cam,3.2,{recv:dst,lesson:st,phase:'intro',sample});
   if(st.merged)s.more+=`<p><b>${st.title}</b>：${st.merged}</p>`;
   if(key==='idx_pool'){
-   show(s,'ape 是可学的组内位置偏置；四行对应四个词的位置，每个通道各有一个数。',['ape','cg'],cam,5,{recv:dst,lesson:st,phase:'intro',steady:true,sample});
-   show(s,'压缩分数加 ape 后，在四个词之间减最大值、取指数、除总和，得到压缩权重。',['ape','cg','ik'],cam,6,{recv:dst,lesson:st,phase:'intro',steady:true,sample});
+   show(s,'ape 是可学的组内位置偏置；四行对应四个词的位置，每个通道各有一个数。',['ape','cg'],cam,3.6,{recv:dst,lesson:st,phase:'intro',steady:true,sample});
+   show(s,'压缩分数加 ape 后，在四个词之间减最大值、取指数、除总和，得到压缩权重。',['ape','cg','ik'],cam,3.8,{recv:dst,lesson:st,phase:'intro',steady:true,sample});
   }
-  if(key==='attn_w')show(s,'同一查询的可见分数减最大值、取指数，再除指数总和：权重和为一，未来词为零。',reads,cam,6,{recv:dst,lesson:st,phase:'intro',steady:true,sample});
-  for(const [phase,dur,say]of [['pull',5,`沿线取数：先算 ${t.name} 的一个位置`],['sum',4,`${st.title}：按公式计算这一个位置`],['place',3,`沿箭头写入 ${t.name} 的标记位置`],['trace',5,`沿相同规则计算其余位置，写满 ${shape(t)}`]])s.beats.push({say,dur,cam,op:{lesson:st,phase,sample}});
+  if(key==='attn_w')show(s,'同一查询的可见分数减最大值、取指数，再除指数总和：权重和为一，未来词为零。',reads,cam,3.8,{recv:dst,lesson:st,phase:'intro',steady:true,sample});
+  const totalCount=t.shape.reduce((a,b)=>a*b,1);
+  const phases=[['pull',4.5,`沿线取数：先算 ${t.name} 的一个位置`],['sum',3.6,`${st.title}：按公式计算这一个位置`],['place',2.8,`沿箭头写入 ${t.name} 的标记位置`]];
+  if(totalCount>1)phases.push(['trace',4.8,`沿相同规则计算其余位置，写满 ${shape(t)}`]);
+  for(const [phase,dur,say]of phases)s.beats.push({say,dur,cam,op:{lesson:st,phase,sample}});
  }
 }
 const ss=[];
 for(let n=1;n<=7;n++){
  const s=base(n);s.flow=n===3?WORDS.map((w,i)=>`${w} → ${IDS[i]}`):[n<6?'句子 → 编号 → 词向量 → 四路':'45 层 → 隐藏状态 → 下一个词'];
  if(n===1){
-  s.labels.push({id:'L00:residual_in',html:'<b>主干入口 (L00)</b><br><i>[6, 4, 4096]</i>',at:'r'},{id:'L44:residual_out',html:'<b>45 层末端 (L44)</b><br><i>[6, 4, 4096]</i>',at:'r'});
-  view(s,'whole',['ids','L00:residual_in','L44:residual_out','next_id'],{dir:FAR,sideCard:false,poseShowLabels:['ids','L00:residual_in','L44:residual_out','next_id']});
-  show(s,'先看整个模型：顶部输入，45 层主干，底部输出',['ids','W_embed','x0','L00:residual_in','L44:residual_out','W_head','next_id'],'whole',7,{overview:true});
-  show(s,'这句话切成六个词；下一步把编号放进模型',['ids','W_embed','x0'],null,6);
+  s.labels.push({id:'L00:residual_in',html:'<b>主干入口 (L00)</b><br><i>[6 词, 4 路, 4096]</i>',at:'r'},{id:'L44:residual_out',html:'<b>45 层末端 (L44)</b><br><i>[6 词, 4 路, 4096]</i>',at:'r'});
+  view(s,'sweep',['ids','L00:residual_in','L44:residual_out','next_id'],{dir:[.44,.31,.90],pad:12,margin:.84,sideCard:false,poseShowLabels:['ids','L00:residual_in','L44:residual_out','next_id']});
+  view(s,'entry',['ids','W_embed','x0','L00:residual_in'],{dir:[.30,.28,1],pad:11,sideCard:true,topReserve:148});
+  view(s,'exit',['L44:residual_out','h_mean','h_final','W_head','logits','probs','next_id'],{dir:[.36,.28,1],pad:9,sideCard:true,poseShowLabels:['L44:residual_out','W_head','next_id']});
+  show(s,'先看整个模型：6 个词从顶部进入，穿过 45 层主干，在底部选出下一个词',['ids','W_embed','x0','L00:residual_in','L44:residual_out','W_head','next_id'],'sweep',3.6,{overview:true,guide:{tag:'01 · 全局数据流：6 个词穿过 45 层生成下一个词',where:'整个模型（45 层主干，每列 4 层 × 12 列）',inn:'输入句子「春天来了，花儿都开了」→ 6 个词位置 [6]',how:'查词表 → 展成 4 路残差 → 逐层经过 L00–L44（第 0–44 层）',out:'末端归一化 + 输出头打 154,880 分 → 选出下一个词',chain:['ids','L00:residual_in','L44:residual_out','next_id'],sweepSpine:true}});
+  show(s,'推近看模型入口：6 个词编号查词表，复制成 4 路残差送入 L00',['ids','W_embed','x0','L00:residual_in'],'entry',3.6,{recv:'L00:residual_in',guide:{tag:'01 · 模型入口：词编号 → 词向量 → 四路残差',where:'模型顶部入口（第 0 列上方）',inn:'6 个词编号 [6]（春天 105087 … 开了 103349）',how:'在词表 [154880 行, 4096 维] 各取一行 → 词向量 [6 词, 4096 维]',out:'复制 4 份成 [6, 4 路, 4096]，进入 L00',chain:['ids','x0','L00:residual_in'],aux:['W_embed','x0'],showTokens:true}});
+  show(s,'再看模型底部出口：L44 输出经归一化与输出头打分，选出下一个词',['L44:residual_out','h_mean','h_final','W_head','logits','probs','next_id'],'exit',3.6,{recv:'next_id',guide:{tag:'01 · 模型出口：45 层后给全词表打分选词',where:'第 44 层末端（L44 下方输出区）',inn:'L44 四路输出 [6 词, 4 路, 4096 维]',how:'4 路取平均 + RMSNorm → 末词「开了」乘输出头 [154880, 4096]',out:'154,880 个候选分数 → softmax → 选出下一个词 ID',chain:['L44:residual_out','h_final','logits','next_id'],aux:['W_head','logits']}});
  }
  if(n===2){
-  show(s,'一个词一列，权重在结果旁边，线连到读写处',['L00:x_attn','L00:W_q','L00:Q'],null,7);
-  show(s,'64 个头真实分开，各头读取不同的权重行',['L00:Q','L00:conv_q','L00:Q_conv'],null,6);
-  show(s,'词表中间省略，实际有 154880 × 4096 个数',['ids','W_embed','x0'],null,6);
+  s.words='L00:x_attn';
+  s.labels.push(
+   {id:'L00:x_attn',html:'<b>RMSNorm 后</b> <i>[6 词, 4096 维]</i>',at:'r'},
+   {id:'L00:W_q',html:'<b>权重 W_q</b> <i>[8192, 4096]</i>',at:'tl'},
+   {id:'L00:Q',html:'<b>结果 Q</b> <i>[6 词, 8192 维]</i>',at:'t'},
+   {id:'L00:conv_q',html:'<b>短卷积核</b> <i>每通道 4 抽头</i>',at:'t'},
+   {id:'L00:Q_conv',html:'<b>切成 64 头</b> <i>[6, 64 头, 128]</i>',at:'r'},
+   {id:'ids',html:'<b>6 个词编号</b> <i>[6]</i>',at:'r'},
+   {id:'W_embed',html:'<b>词表（首尾真比例 + ⋯）</b> <i>[154880, 4096]</i>',at:'t'},
+   {id:'x0',html:'<b>词向量</b> <i>[6, 4096]</i>',at:'r'}
+  );
+  view(s,'rule1',['L00:x_attn','L00:W_q','L00:Q'],{dir:[-.18,.26,1],pad:3,sideCard:true});
+  view(s,'rule2',['L00:Q','L00:conv_q','L00:Q_conv'],{dir:[-.18,.26,1],pad:3,sideCard:true});
+  view(s,'rule3',['ids','W_embed','x0'],{dir:[.24,.28,1],pad:6,sideCard:true});
+  show(s,'一个词一列，权重在结果旁边，箭头连到读写位置',['L00:x_attn','L00:W_q','L00:Q'],'rule1',3.8,{recv:'L00:Q',guide:{tag:'02 · 读图法则 ①：一词一列，左权重、右结果',where:'第 0 层 Q 投影局部',inn:'窄块是激活 [6, 4096]（6 个词各占 1 竖列，每列 4096 个数）',how:'大块是权重 W_q [8192 行, 4096 列]；取权重行与词列点积',out:'沿箭头写入右侧结果 Q [6 词, 8192 维]',chain:['L00:x_attn','L00:Q'],aux:['L00:W_q','L00:Q'],sweepWords:'L00:x_attn',dimsPair:['L00:W_q','L00:x_attn','L00:Q']}});
+  show(s,'切分线只画真实分组：64 个头独立分开，亮算淡藏',['L00:Q','L00:conv_q','L00:Q_conv'],'rule2',3.6,{recv:'L00:Q_conv',guide:{tag:'02 · 读图法则 ②：切分线表示真实分头，亮算淡藏',where:'第 0 层短卷积与 64 头切分',inn:'Q [6, 8192] 整列进入因果短卷积核 [8192, 4]',how:'每 128 维画一道真实切分线，分成 64 个独立注意力头',out:'产出 [6 词, 64 头, 128 维]；正在算的块亮，其余淡化保留',chain:['L00:Q','L00:Q_conv'],aux:['L00:conv_q','L00:Q_conv'],sweepHeads:'L00:Q_conv'}});
+  show(s,'超长词表中间标「⋯」省略画法，仍按完整 154,880 行计算',['ids','W_embed','x0'],'rule3',3.6,{recv:'x0',guide:{tag:'02 · 读图法则 ③：超长词表标「⋯」省略，按真值计算',where:'顶部词嵌入表 W_embed',inn:'词表真实形状 [154880, 4096]（154,880 个候选词行 × 4096 维）',how:'完整画约 6 层宽；保留首尾真实格阵，中间以「⋯」标明省略',out:'查表与打分仍覆盖完整 154,880 行 → 写出词向量 [6, 4096]',chain:['ids','x0'],aux:['W_embed','x0']}});
  }
  if(n===3){
   s.words='ids';
   label(s,'ids','r');
-  view(s,'tokens',['ids','x0'],{pad:7,dir:[.22,.26,1],sideCard:false,topReserve:104});
+  view(s,'tokens',['ids','x0'],{pad:7,dir:[.22,.26,1],sideCard:false,topReserve:186});
   for(let j=0;j<6;j++)s.beats.push({say:`${WORDS[j]} → ID ${IDS[j]}，写入编号序列第 ${j+1} 位`,dur:3,cam:'tokens',op:{token:j,show:['ids']}});
  }
  if(n===4){s.words='ids';steps(s,['embed'])}
  if(n===5){s.words='x0';steps(s,['expand'])}
  if(n===6){
-  for(const[l,title]of [[0,'KDA + 稠密，共 3 层（L00–L02）'],[4,'KDA + MoE，共 31 层（L04 等）'],[3,'稀疏注意力 + MoE，共 11 层（L03、L07 … L43）']]){
+  for(const[l,title,how,out]of [
+   [0,'KDA + 稠密，共 3 层（L00–L02）','上半 KDA 线性注意力（64×128 状态）+ 下半 12288 维稠密 SwiGLU','写回四路残差 [6, 4, 4096]，交给下一层'],
+   [3,'稀疏注意力 + MoE，共 11 层（L03、L07 … L43）','上半低秩 MLA + 32 头索引器粗筛 + 下半 288 选 8 专家与共享专家','每隔 4 层直接回看历史位置，写回四路残差'],
+   [4,'KDA + MoE，共 31 层（L04 等其余层）','上半固定状态 KDA 线性注意力 + 下半 288 选 8 混合专家 MoE','主干数量最多的层型，写回四路残差']
+  ]){
    const tag='L'+String(l).padStart(2,'0');
-   const cam=view(s,'kind'+l,[`${tag}:residual_in`,`${tag}:residual_out`],{allLayer:l,dir:FAR,sideCard:false});
-   show(s,title,[`${tag}:residual_in`,`${tag}:x_attn`,`${tag}:attn_out`,`${tag}:ffn_out`,`${tag}:residual_out`],cam,7,{layerWhole:l});
+   const cam=view(s,'kind'+l,[`${tag}:x_attn`,`${tag}:residual_out`],{allLayer:l,dir:FAR,sideCard:true});
+   show(s,title,[`${tag}:residual_in`,`${tag}:x_attn`,`${tag}:attn_out`,`${tag}:ffn_out`,`${tag}:residual_out`],cam,4.0,{layerWhole:l,guide:{tag:`06 · 三种层型：${title}`,where:`${tag} 全层结构`,inn:'上一层交来的四路残差 [6 词, 4 路, 4096 维]',how,out,chain:[`${tag}:x_attn`,`${tag}:attn_out`,`${tag}:residual_mid`,`${tag}:ffn_out`,`${tag}:residual_out`],sweepLayer:l}});
   }
  }
- if(n===7){show(s,'输入复制成四路，第一层从这里开始',['x0','L00:residual_in'],null,5);show(s,'每半层读出、计算、写回；下一层接同一根主干',['L00:residual_in','L00:residual_mid','L00:residual_out'],null,7);show(s,'停在 L00 入口，下一段正式开始计算',['L00:residual_in','L00:coef_attn'],null,5)}
+ if(n===7){
+  show(s,'输入复制成四路，第一层从这里开始',['x0','L00:residual_in'],null,3.6,{recv:'L00:residual_in',guide:{tag:'07 · 四路残差起点：词向量复制成 4 路',where:'模型入口 → L00 主干顶端',inn:'词向量 [6 词, 4096 维]',how:'不加权直接复制 4 份，叠成 4 条并行残差流',out:'L00 主干入口 [6, 4 路, 4096]',chain:['x0','L00:residual_in']}});
+  show(s,'每半层读出一路、计算、再写回四路；下一层直接接同一根主干',['L00:residual_in','L00:collapsed_attn','L00:attn_out','L00:residual_mid','L00:residual_out'],null,4.0,{recv:'L00:residual_out',guide:{tag:'07 · 贯穿机制：合成 1 路计算，post/comb 写回 4 路',where:'L00 右侧紫色四路主干',inn:'本层四路输入 [6, 4, 4096]',how:'注意力半层读 1 路 → 写回中间 4 路；前馈半层再读 1 路 → 写回出口 4 路',out:'本层输出直接作为 L01 输入，45 层一脉相承',chain:['L00:residual_in','L00:residual_mid','L00:residual_out'],aux:['L00:attn_out','L00:residual_mid']}});
+  show(s,'停在 L00 入口：算 24 个 mHC 系数，下一段正式开始逐数计算',['L00:residual_in','L00:fn_attn','L00:coef_attn'],null,3.4,{recv:'L00:coef_attn',guide:{tag:'07 · 准备就绪：进入 L00 注意力入口 mHC',where:'L00 顶部 mHC 混合区',inn:'L00 四路输入 [6, 4, 4096]',how:'经权重 fn [24, 16384] 算出每词 24 个混合系数（pre/post/comb）',out:'写入系数槽 [6, 24]，下一段展开点积细节',chain:['L00:residual_in','L00:coef_attn'],aux:['L00:fn_attn','L00:coef_attn']}});
+ }
  ss.push(s);
 }
 for(let n=26;n<=38;n++){
  const s=base(n);
- if(n===26){view(s,'layer',['residual_in','residual_out'],{dir:FAR,sideCard:false});show(s,'接 L02 算出的四路，进入 L03：先认低秩注意力与 MoE 的来源和去向',['residual_in','x_attn','attn_out','residual_mid','ffn_out','residual_out'],'layer',6);s.beats.push({say:'沿官方顺序经过注意力半层：输入 → 运算 → 写回',dur:14,cam:'layer',op:{tour:'attn'}},{say:'再经过同样的 MoE 半层，输出仍是四路',dur:10,cam:'layer',op:{tour:'ffn'}})}
+ if(n===26){view(s,'layer',['x_attn','residual_out'],{allLayer:3,dir:FAR,sideCard:true});show(s,'接 L02 算出的四路，进入 L03：先认低秩注意力与 MoE 的来源和去向',['residual_in','x_attn','attn_out','residual_mid','ffn_out','residual_out'],'layer',3.6,{recv:'residual_out',guide:{tag:'21 · L03 层全景：稀疏 MLA 注意力 + MoE',where:'第 3 层（L03，首个稀疏 MLA 层）',inn:'L02 输出的四路残差 [6, 4, 4096]',how:'上半低秩压缩 + 索引器粗筛 + 64 头注意力；下半 288 选 8 MoE',out:'写回 L03 四路输出 [6, 4, 4096]，交给 L04',chain:['x_attn','attn_out','residual_mid','ffn_out','residual_out']}});s.beats.push({say:'沿官方顺序经过注意力半层：输入 → 压缩展开 → 索引粗筛 → 注意力写回',dur:12,cam:'layer',op:{tour:'attn'}},{say:'再经过 MoE 前馈半层：路由挑 8 个专家 + 共享专家 → 写回四路',dur:9,cam:'layer',op:{tour:'ffn'}})}
  if(n===27)steps(s,['mix_attn','collapse_attn','norm_attn']);
  if([28,29,30].includes(n))view(s,'group',['W_kv_a','W_q_a','KV','Q'],{pad:8,dir:[.15,.18,1],autoCard:true});
  if(n===28)steps(s,['proj_kv_a','norm_kv_a','proj_q_a','norm_q_a'],'group');
@@ -169,10 +197,10 @@ for(let n=26;n<=38;n++){
  if(n===30)steps(s,['idx_w','idx_gate','idx_k','idx_k_norm','idx_pool','idx_q','idx_score','idx_sum','idx_topk','mask'],'group');
  if(n===31)steps(s,['attn_w']);if(n===32)steps(s,['attn_v','proj_o','write_attn']);
  if(n===33){steps(s,['mix_ffn','collapse_ffn','norm_ffn']);view(s,'experts',['W_router','logits','topk_i','e_gu','e_h','s_gate','s_h'],{dir:[.15,.2,1],autoCard:true});steps(s,['router','route','expert_gu','s_gate','s_up','expert_swiglu','s_swiglu'],'experts');steps(s,['expert_down','s_down','combine','moe_sum','write_ffn'])}
- if(n===34){show(s,'45 层已按顺序算完；现在直接读取 L44 的四路输出，交给末端归一化。',['L44:residual_out'],view(s,'arrival',['L44:residual_out','h_mean']),6,{recv:'h_mean'});steps(s,['hc_head','norm_final'])}
- if(n===35){s.words='h_final';view(s,'last',['h_final'],{pad:9,sideCard:false,topReserve:96});show(s,'先认全部 6 个词的隐藏状态，每词 4096 个数',['h_final'],'last',4);s.beats.push({say:'只取最后位置「开了」，输出头使用这 4096 个数',dur:7,cam:'last',op:{last:true}})}
+ if(n===34){show(s,'45 层已按顺序算完；现在直接读取 L44 的四路输出，交给末端归一化。',['L44:residual_out','h_mean'],view(s,'arrival',['L44:residual_out','h_mean']),3.4,{recv:'h_mean',guide:{tag:'36 · 抵达主干末端：读取 L44 四路输出',where:'第 44 层下方末端汇合处',inn:'L44 四路残差输出 [6, 4, 4096]',how:'无额外权重，直接把同一词的 4 路逐通道相加除以 4',out:'写入 4 路取平均槽 [6, 4096]',chain:['L44:residual_out','h_mean']}});steps(s,['hc_head','norm_final'])}
+ if(n===35){s.words='h_final';view(s,'last',['h_final'],{pad:9,sideCard:false,topReserve:96});show(s,'先认全部 6 个词的隐藏状态，每词 4096 个数',['h_final'],'last',3.2,{guide:{tag:'37 · 最终隐藏状态：6 列对应 6 个词位置',where:'末端 RMSNorm 输出 h_final',inn:'6 个词各自的 4096 维隐藏向量 [6, 4096]',how:'前 5 个词的信息已在注意力层汇入第 6 列「开了」',out:'生成下一个词只需读取最后第 6 列 [1, 4096]',chain:['h_final'],sweepWords:'h_final'}});s.beats.push({say:'只取最后位置「开了」，输出头使用这 4096 个数',dur:4.6,cam:'last',op:{last:true}})}
  if(n===36)steps(s,['head']);if(n===37)steps(s,['softmax','sample']);
- if(n===38){s.labels.push({id:'L00:residual_in',html:'<b>主干入口 (L00)</b><br><i>[6, 4, 4096]</i>',at:'r'},{id:'L44:residual_out',html:'<b>45 层末端 (L44)</b><br><i>[6, 4, 4096]</i>',at:'r'});view(s,'out',['next_id','probs'],{pad:7});view(s,'in',['ids','x0'],{pad:12,sideCard:false,topReserve:108});view(s,'cycle',['ids','L00:residual_in','L44:residual_out','next_id'],{dir:FAR,sideCard:false,poseShowLabels:['ids','L00:residual_in','L44:residual_out','next_id']});show(s,'选出的示例 ID 已经就位，接回句尾后长度成为 7',['next_id','probs'],'out',4);s.beats.push({say:'把新的 token ID 沿线接回六个编号后，长度 6 → 7',dur:6,cam:'in',op:{append:true,show:['ids','x0']}},{say:'快进一轮 · 结构回顾：查表 → 45 层 → 输出头 → 选词，不生成虚假第二轮数值',dur:12,cam:'cycle',op:{cycle:true}})}
+ if(n===38){s.labels.push({id:'L00:residual_in',html:'<b>主干入口 (L00)</b><br><i>[6, 4, 4096]</i>',at:'r'},{id:'L44:residual_out',html:'<b>45 层末端 (L44)</b><br><i>[6, 4, 4096]</i>',at:'r'});view(s,'out',['next_id','probs'],{pad:7});view(s,'in',['ids','x0'],{pad:12,sideCard:false,topReserve:108});view(s,'cycle',['ids','L00:residual_in','L44:residual_out','next_id'],{dir:FAR,sideCard:false,poseShowLabels:['ids','L00:residual_in','L44:residual_out','next_id']});show(s,'选出的示例 ID 已经就位，准备接回句尾开启下一轮',['probs','next_id'],'out',3.2,{guide:{tag:'40 · 采样完成：新 token ID 已选出',where:'模型底部选词出口 next_id',inn:'全词表概率 probs [1, 154880]',how:'经 top_p = 0.95 核采样选出本轮新 token 编号',out:'把 next_id [1] 送到顶部输入序列末尾（6 → 7）',chain:['probs','next_id']}});s.beats.push({say:'把新的 token ID 沿线接回六个编号后，长度 6 → 7',dur:5,cam:'in',op:{append:true,show:['ids','x0']}},{say:'快进一轮 · 结构回顾：查表 → 45 层 → 输出头 → 选词，不生成虚假第二轮数值',dur:10,cam:'cycle',op:{cycle:true}})}
  if(!s.flow.length)s.flow=[n<34?'四路 → 注意力 → 写回 → MoE → 四路':'完整词表 → 选词 → 追加到序列'];
  ss.push(s);
 }

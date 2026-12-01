@@ -280,7 +280,7 @@ svg text.mono {
   font-size: 12.8px;
 }
 html[data-site] #inspector {
-  right: 136px;
+  right: 76px;
 }
 #inspector .ins-main {
   display: flex;
@@ -319,9 +319,12 @@ html[data-site] #inspector {
   color: var(--arch-muted);
   white-space: nowrap;
 }
-@media (max-width: 900px) {
-  #shell { padding: 12px 10px 96px; }
+@media (max-width: 960px) {
+  #shell { padding: 12px 12px 96px; }
   #page svg { width: 1360px; max-width: none; }
+  #inspector:not(.has-selection) { display: none; }
+  #inspector { left: 12px; right: 12px; bottom: 12px; padding: 8px 12px; gap: 6px; font-size: 12.2px; }
+  html[data-site] #inspector { right: 72px; }
 }
 @media (max-width: 720px) {
   #shell { padding: 10px 10px 116px; }
@@ -334,8 +337,7 @@ html[data-site] #inspector {
   .metric-chip .k, .metric-chip .s { font-size: 10.5px; line-height: 1.25; }
   .metric-chip .v { font-size: 11.6px; }
   .arch-bar-row { margin-top: 8px; padding-top: 7px; gap: 6px; }
-  #inspector:not(.has-selection) { display: none; }
-  #inspector, html[data-site] #inspector { left: 10px; right: 10px; bottom: 64px; padding: 8px 12px; gap: 6px; font-size: 12px; }
+  #inspector { left: 10px; right: 10px; bottom: 12px; font-size: 12px; }
 }
 </style>
 </head>

@@ -934,18 +934,18 @@ function buildPanelC(ox, oy, spec, acc, T, ARCH, ctx) {
   const attY = oy + 468, attH = 56;
   const kvMidX = (kcx + vcx) / 2;
   g.push(drawArrow([[z1cx, r3y + bh], [z1cx, attY]], { label: `Q' [T,${nH},${dH}]`, lx: z1cx, ly: oy + 402 }));
-  g.push(drawArrow([[kvMidX, r4y + 62], [kvMidX, attY]], { label: `K', V 广播 ${spec.gqaRatio}×`, lx: kvMidX, ly: oy + 455 }));
+  g.push(drawArrow([[kvMidX, r4y + 62], [kvMidX, attY]], { label: `${spec.gqaRatio}Q:1KV 分组共读 (g=⌊h/${spec.gqaRatio}⌋)`, lx: kvMidX, ly: oy + 455 }));
 
   g.push(drawBox({
     x: inX, y: attY, w: inW, h: attH,
     title: `GQA ${spec.gqaRatio}:1 分组缩放点积注意力：Softmax(Q' · K'ᵀ / √${dH} + CausalMask) · V`,
-    sub: `每 ${spec.gqaRatio} 个 Q 头共享 1 组 K'/V 头 · 上三角置 −∞ → attn_o [T, ${nH}, ${dH}] → 拼接 [T, ${qDim}]`,
+    sub: `每 ${spec.gqaRatio} 个 Q 头共读 1 组 K'/V 头 · 上三角置 −∞ → attn_o [T, ${nH}, ${dH}] → 拼接 [T, ${qDim}]`,
     comp: 'attn', kind: 'kernel',
     meta: {
       panel: '(c)',
       title: 'Grouped-Query Scaled Dot-Product Attention 核心',
       shape: `[T, ${nH}, ${dH}] → Concat [T, ${qDim}]`,
-      detail: `缩放因子 1/√128，因果掩码屏蔽 j > i 未来位置，逐行 Softmax 后按权重聚合对应组 V 头并拼接 32 头（FlashAttention / FlashMLA 融合执行）`,
+      detail: `缩放因子 1/√128，因果掩码屏蔽 j > i 未来位置，逐行 Softmax 后按权重聚合对应组 V 头并拼接 32 头（FlashAttention / 昇腾 FIA / PagedAttention 融合执行，不在 HBM 中复制展开 KV）`,
       src: `${srcMod}:sdpa_attention_forward`,
     },
   }));
@@ -1137,7 +1137,7 @@ function buildPanelDDense(ox, oy, spec, acc, T, ARCH, ctx) {
 
   const rf = py + 444;
   g.push(`<rect x="${dx + 16}" y="${rf}" width="${dw - 32}" height="56" rx="7" fill="${T.surface}" stroke="${T.line}" stroke-width="1"/>`);
-  g.push(`<text x="${dx + 28}" y="${rf + 22}" font-size="10.2" font-weight="700" fill="${T.ink}" class="mono">FFN(x) = (SiLU(x · W_gate) ⊙ (x · W_up)) · W_down</text>`);
+  g.push(`<text x="${dx + 28}" y="${rf + 22}" font-size="10.2" font-weight="700" fill="${T.ink}" class="mono">FFN(x) = (SiLU(x · W_gateᵀ) ⊙ (x · W_upᵀ)) · W_downᵀ</text>`);
   g.push(`<text x="${dx + 28}" y="${rf + 42}" font-size="9.9" font-weight="500" fill="${T.ink2}">单层前馈权重 = 3 × ${fmt(H)} × ${fmt(I)} = <tspan class="mono" font-weight="700" fill="${ARCH.dense.ink}">${(ffnPerLayerTotal / 1e6).toFixed(1)}M</tspan>（占单层 ${acc.ffnShareLayerPct}%）</text>`);
 
   // Right Sub-Plate (d-2): Ledger & Dense vs MoE Engineering Notes
@@ -1161,7 +1161,7 @@ function buildPanelDDense(ox, oy, spec, acc, T, ARCH, ctx) {
   g.push(`<rect x="${rx + 12}" y="${c2y}" width="${rw - 24}" height="148" rx="8" fill="${T.surface}" stroke="${T.line}" stroke-width="1.1"/>`);
   g.push(`<text x="${rx + 26}" y="${c2y + 24}" font-size="11.1" font-weight="750" fill="${T.ink}">Decode 显存带宽与 Roofline 特性</text>`);
   g.push(`<line x1="${rx + 26}" y1="${c2y + 34}" x2="${rx + rw - 26}" y2="${c2y + 34}" stroke="${T.line}" stroke-width="1"/>`);
-  g.push(`<text x="${rx + 26}" y="${c2y + 56}" font-size="10.0" font-weight="650" fill="${T.ink}">· BF16 权重体积 ≈ 16.4 GB</text>`);
+  g.push(`<text x="${rx + 26}" y="${c2y + 56}" font-size="10.0" font-weight="650" fill="${T.ink}">· BF16 权重体积 ≈ 15.3 GiB (16.4 GB)</text>`);
   g.push(`<text x="${rx + 34}" y="${c2y + 73}" font-size="9.7" font-weight="500" fill="${T.ink2}">Batch=1 每生成一个 token 需全量扫一遍权重</text>`);
   g.push(`<text x="${rx + 26}" y="${c2y + 98}" font-size="10.0" font-weight="650" fill="${T.ink}">· FFN 主导 78% 单层矩阵搬运</text>`);
   g.push(`<text x="${rx + 34}" y="${c2y + 115}" font-size="9.7" font-weight="500" fill="${T.ink2}">增大并发 Batch 或采用 W8A8/INT4 可显著提效</text>`);
@@ -1490,8 +1490,8 @@ export function renderQwenArch(host, { variant: rawVariant = '8b', onVariantChan
   const W = 1520, H = 1392;
   const srcAnchor = isMoe ? 'modeling_qwen3_moe.py · vLLM Qwen3MoE' : 'modeling_qwen3.py · vLLM Qwen3';
   const subText = isMoe
-    ? `源自官方 config.json 与 modeling_qwen3_moe.py · 数据自上而下流动（与 3D 一致）· ${N} 层全稀疏 MoE`
-    : `源自官方 config.json 与 modeling_qwen3.py · 数据自上而下流动（与 3D 一致）· ${N} 层全同构稠密`;
+    ? `源自官方 config.json 与 modeling_qwen3_moe.py · 权重标 PyTorch [out, in]（算式 x·Wᵀ 对应 3D 右乘 [in, out]）· ${N} 层全稀疏 MoE`
+    : `源自官方 config.json 与 modeling_qwen3.py · 权重标 PyTorch [out, in]（算式 x·Wᵀ 对应 3D 右乘 [in, out]）· ${N} 层全同构稠密`;
 
   host.innerHTML = `
 <div id="shell">

@@ -141,7 +141,13 @@ export function ExperiencePage({ kind }: { kind: "model" | "hardware" }) {
         });
 
   const title =
-    kind === "model" ? (edition === "glm-5-3-flash" ? "GLM 模型计算" : "Qwen3 模型计算") : "硬件 3D";
+    kind === "model"
+      ? edition === "glm-5-3-flash"
+        ? "GLM-5.3-Flash 模型计算"
+        : qwenVariant === "30b-a3b"
+          ? "Qwen3-30B-A3B 模型计算"
+          : "Qwen3-8B 模型计算"
+      : "硬件 3D";
   const viewTitle = kind === "model" ? view.title : "机柜与整机";
   const frameTitle = `${title} · ${viewTitle}`;
   const base = `/${kind}`;
@@ -488,15 +494,28 @@ export function ExperiencePage({ kind }: { kind: "model" | "hardware" }) {
             <div className="experience-toolbar-controls">
               <nav className="experience-model-switch" aria-label="模型架构切换">
                 <Link
-                  aria-current={edition === "qwen3-8b" ? "page" : undefined}
+                  aria-current={edition === "qwen3-8b" && qwenVariant === "8b" ? "page" : undefined}
                   to={buildModelSwitchTo({
                     base,
                     targetEdition: "qwen3-8b",
+                    targetVariant: "8b",
                     viewId: view.id,
                     params,
                   })}
                 >
                   标准基座：Qwen3-8B
+                </Link>
+                <Link
+                  aria-current={edition === "qwen3-8b" && qwenVariant === "30b-a3b" ? "page" : undefined}
+                  to={buildModelSwitchTo({
+                    base,
+                    targetEdition: "qwen3-8b",
+                    targetVariant: "30b-a3b",
+                    viewId: view.id,
+                    params,
+                  })}
+                >
+                  MoE 对照：Qwen3-30B-A3B
                 </Link>
                 <Link
                   aria-current={edition === "glm-5-3-flash" ? "page" : undefined}
@@ -557,7 +576,6 @@ export function ExperiencePage({ kind }: { kind: "model" | "hardware" }) {
                 tabIndex={isActive ? undefined : -1}
                 onLoad={isActive ? () => handleActiveLoad(entry) : undefined}
                 allow={isActive ? "fullscreen" : undefined}
-                allowFullScreen={isActive || undefined}
               />
             );
           })}

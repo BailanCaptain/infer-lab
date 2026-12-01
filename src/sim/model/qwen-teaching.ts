@@ -48,11 +48,15 @@ export interface QwenVariantSummary {
   kvBytesPerTokenTotal: number;
 }
 
+export type QwenSegmentCompId = "embed" | "norm" | "attn" | "resid" | "dense" | "router" | "expert";
+
 export interface QwenTeachingSegmentSpec {
   n: number;
   part: "input" | "attn" | "ffn" | "stack" | "output";
   title: string;
-  comp: "embed" | "norm" | "attn" | "resid" | "dense" | "router" | "expert";
+  comp: QwenSegmentCompId;
+  /** 30B-A3B 变体下的组件色系覆盖（例如第 12 段从稠密 `dense` 切换为稀疏专家 `expert`） */
+  comp30b?: QwenSegmentCompId | undefined;
   /** 对应 `forwardLayer` 录制出的 step id（跨层/输出段可为空） */
   forwardStepIds: string[];
   /** 8B 稠密模式的张量形状流 */
@@ -61,6 +65,13 @@ export interface QwenTeachingSegmentSpec {
   flow30b: string[];
   summary: string;
   beats: string[];
+}
+
+export function resolveQwenSegmentComp(
+  seg: QwenTeachingSegmentSpec,
+  variant: QwenTeachingVariantId = "8b",
+): QwenSegmentCompId {
+  return variant === "30b-a3b" && seg.comp30b ? seg.comp30b : seg.comp;
 }
 
 export interface QwenForwardContractReport {
@@ -250,6 +261,7 @@ export const QWEN3_TEACHING_SEGMENTS: readonly QwenTeachingSegmentSpec[] = [
     part: "ffn",
     title: "前馈网络：SwiGLU 稠密 vs 128选8 稀疏 MoE",
     comp: "dense",
+    comp30b: "expert",
     forwardStepIds: ["L0.mlp.gate", "L0.mlp.up", "L0.mlp.act", "L0.mlp.down"],
     flow8b: ["X_ffn [6, 4096]", "gate/up [6, 12288]", "SiLU⊙up → W_down [6, 4096]"],
     flow30b: [
@@ -294,8 +306,16 @@ export const QWEN3_TEACHING_SEGMENTS: readonly QwenTeachingSegmentSpec[] = [
     title: "末层 RMSNorm 与独立 LM Head",
     comp: "embed",
     forwardStepIds: [],
-    flow8b: ["X₃₆ [6, 4096] → RMSNorm", "W_head [4096, 151936] (非绑定)", "logits [151936]"],
-    flow30b: ["X₄₈ [6, 2048] → RMSNorm", "W_head [2048, 151936] (非绑定)", "logits [151936]"],
+    flow8b: [
+      "X₃₆ → X_norm [6, 4096]",
+      "末词 [1, 4096] · W_head [4096, 151936] (非绑定)",
+      "logits [1, 151936]",
+    ],
+    flow30b: [
+      "X₄₈ → X_norm [6, 2048]",
+      "末词 [1, 2048] · W_head [2048, 151936] (非绑定)",
+      "logits [1, 151936]",
+    ],
     summary:
       "末层归一化后只取最后一个词的隐藏向量，乘以独立输出头 W_head（tie_word_embeddings=false），给全部 151,936 个词打分。",
     beats: ["末层 RMSNorm 统一最终表示尺度", "独立 LM Head 投向 151,936 词表维度"],

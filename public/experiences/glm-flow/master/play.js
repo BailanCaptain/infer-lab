@@ -123,8 +123,9 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
   function syncWordClasses() {
     const m = cur && WORDLS.get(cur.n);
     if (!m) return;
-    // Segment 3 draws its own rich word + token-ID badges above B.ids
-    if (cur.n === 3) { m.ws.forEach(e => e.classList.add('narrow')); return }
+    // Segment 3 draws its own rich word + token-ID badges above B.ids; Segment 2 shows word headers only during sweepWords
+    if (cur.n === 2) m.ws.forEach(e => e.classList.toggle('off', word < 0));
+    if (cur.n === 3 || (cur.n === 2 && word < 0)) { m.ws.forEach(e => e.classList.add('narrow')); return }
     const { b, ws } = m;
     _mA.set(b.x0, b.y1, 0).project(camera);
     _mC.set(b.x1, b.y1, 0).project(camera);
@@ -291,11 +292,34 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
     const op = beat.op, T = words.length;
     if (op.show) for (const x of op.show) lit(id(s, x));
     if (op.layerWhole !== undefined) {
-      for (const b of WB) if (b.layer === op.layerWhole) lit(b.id);
+      const stepsL = M.layers[op.layerWhole]?.steps || [];
+      if (!rest && op.guide?.sweepLayer !== undefined && stepsL.length) {
+        const kL = Math.min(stepsL.length - 1, Math.floor(u * stepsL.length));
+        for (let i = 0; i <= kL; i++) for (const x of [...stepsL[i].reads, ...stepsL[i].params, ...stepsL[i].writes]) lit(lid(op.layerWhole) + ':' + x);
+      } else {
+        for (const b of WB) if (b.layer === op.layerWhole) lit(b.id);
+      }
     }
     if (op.overview) {
-      for (const b of WB) if (b.t?.id === 'residual_out' || b.t?.id === 'residual_in') lit(b.id);
-      for (const eid of ['h_mean', 'h_final', 'logits', 'probs']) lit(eid);
+      const maxL = !rest && op.guide?.sweepSpine ? Math.min(44, Math.floor(u * 46)) : 44;
+      for (const b of WB) if ((b.t?.id === 'residual_out' || b.t?.id === 'residual_in') && (b.layer === undefined || b.layer <= maxL)) lit(b.id);
+      if (rest || !op.guide?.sweepSpine || u > .82) for (const eid of ['h_mean', 'h_final', 'logits', 'probs']) lit(eid);
+    }
+    if (op.guide && !rest) {
+      if (op.guide.sweepWords) {
+        const swBid = id(s, op.guide.sweepWords), swB = B[swBid];
+        const jw = Math.min(T - 1, Math.floor(u * T));
+        if (swB) { lit(swBid, wordBox(swB, jw)); word = jw }
+      }
+      if (op.guide.sweepHeads) {
+        const shBid = id(s, op.guide.sweepHeads), shB = B[shBid], Hn = shB?.t?.deck?.n || 64;
+        const hh = Math.min(Hn - 1, Math.floor(u * Hn));
+        if (shB) lit(shBid, shB.alt === 'y' ? [[0, hh, 0], [1e9, hh + 1, 1e9]] : sliceBox(hh));
+      }
+    }
+    if (op.shape && !rest && s.dot) {
+      const jS = Math.min(T - 1, Math.floor(u * T)), xBid = id(s, s.dot.x);
+      if (B[xBid]) { lit(xBid, wordBox(B[xBid], jS)); word = jS }
     }
     if (op.token !== undefined) {
       const bid = id(s, 'ids');
@@ -317,9 +341,11 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
       const st = op.lesson;
       for (const x of [...st.reads, ...st.params]) lit(id(s, x));
       for (const x of st.writes) {
-        const bid = id(s, x), b = B[bid], shape = demo.get(x).shape, v = rest ? 1 : op.phase === 'trace' ? u : op.phase === 'place' ? 1 / demo.get(x).a.length : 0;
+        const bid = id(s, x), b = B[bid], shape = demo.get(x).shape;
+        const placeLanded = op.phase !== 'place' || rest || u >= .76;
+        const v = rest ? 1 : op.phase === 'trace' ? u : (op.phase === 'place' && placeLanded) ? 1 / demo.get(x).a.length : 0;
         growTo(bid, v);
-        if (['trace', 'place'].includes(op.phase) && !rest && u < 1) {
+        if ((op.phase === 'trace' || (op.phase === 'place' && placeLanded)) && !rest && u < 1) {
           const per = shape.slice(1).reduce((a, b1) => a * b1, 1), i = Math.min(op.sample, demo.get(x).a.length - 1);
           const q = op.phase === 'trace' ? lessonProgress(b, shape, Math.min(.999999, Math.floor(u * 48) / 48)) : x === 'attn_w' ? { index: i, j: Math.floor(i % 36 / 6), R: Math.floor(i / 36) * 6 + i % 6 } : { index: i, j: Math.floor(i / per), R: i % per };
           if (b.elided) {
@@ -471,7 +497,11 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
       if (rest) { growTo(I, 1); growTo(W, 1) }
       else {
         if (ph !== 'sigmoid') fillTo(I, j, ph === 'choose' || ph === 'rest' ? k : d.k - 1, 'words');
-        if (ph === 'place' || ph === 'rest') fillTo(W, j, k, 'words');
+        if (ph === 'rest') fillTo(W, j, k, 'words');
+        else if (ph === 'place') {
+          const landedK = ((u * d.k) % 1) >= .72 ? k : k - 1;
+          if (landedK >= 0) fillTo(W, j, landedK, 'words');
+        }
         word = j;
       }
     }
@@ -511,6 +541,9 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
   const OUTS = new Map(SEGMENTS.map(s => [s.n, outsOf(s)]));
 
   // ---- Computation Lens DOM & Haloed SVG Connector Engine (zero getTotalLength / getPointAtLength DOM syncs!)
+  const playStyle = document.createElement('style');
+  playStyle.textContent = '.dotlines path.dl{stroke-width:2.25}.dotlines path.dl.o{stroke-width:2.7}.dotlines path.dl.dim{stroke-width:1.5}.dotlines path.dl-halo{stroke-width:5}.dotlines path.dl-halo.o{stroke-width:5.6}';
+  document.head.append(playStyle);
   const layer = document.createElement('div'); layer.className = 'dotlayer'; host.append(layer);
   const el = (cls, html = '') => { const e = document.createElement('div'); e.className = cls; e.innerHTML = html; layer.append(e); return e };
   const card = el('dot-card', '<div class="dot-tag"></div><div class="dot-shape all"></div><div class="dot-shape one"></div>'); card.id = 'dotcard';
@@ -582,7 +615,7 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
     }
   }
   function hideLine(e) {
-    e.style.display = 'none'; e._len = 0;
+    e.style.display = 'none'; e._len = 0; e.style.markerEnd = '';
     if (e._halo) e._halo.style.display = 'none';
   }
   function pointAtLen(e, s) {
@@ -888,11 +921,23 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
         }
       }
     }
-    const adj = [px0, py0];
     const boxes = [cardState, pillState].filter(Boolean);
-    if (boxes.some(([l, t0, r0, b0]) => adj[0] > l - 5 && adj[0] < r0 + 5 && adj[1] > t0 - 5 && adj[1] < b0 + 5)) {
+    if (boxes.some(([l, t0, r0, b0]) => px0 > l - 5 && px0 < r0 + 5 && py0 > t0 - 5 && py0 < b0 + 5)) {
       targetCell.style.display = 'none'; targetState = null; return null;
     }
+    const lblBoxes = activeSegLabelBoxes(2, 2, true);
+    const hitsLbl = (x, y) => lblBoxes.some(([l, t0, r0, b0]) => x + 13 > l && x - 13 < r0 && y + 13 > t0 && y - 13 < b0)
+      || boxes.some(([l, t0, r0, b0]) => x > l - 6 && x < r0 + 6 && y > t0 - 6 && y < b0 + 6);
+    if (hitsLbl(px0, py0)) {
+      let movedPt = null;
+      for (const [dx, dy] of [[0, -16], [0, 16], [-16, 0], [16, 0], [0, -24], [0, 24], [-24, 0], [24, 0]]) {
+        const cx = px0 + dx, cy = py0 + dy;
+        if (cx > 10 && cx < stageW - 10 && cy > 10 && cy < stageH - 10 && !hitsLbl(cx, cy)) { movedPt = [cx, cy]; break }
+      }
+      if (!movedPt) { targetCell.style.display = 'none'; targetState = null; return [px0, py0] }
+      [px0, py0] = movedPt;
+    }
+    const adj = [px0, py0];
     const dc = deep(color);
     targetCell.style.color = dc;
     targetCell.style.borderColor = dc;
@@ -911,32 +956,52 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
     runner.style.borderColor = deep(bg);
     runner.style.display = 'block';
     const dw = (runner._cw || (runner._cw = runner.offsetWidth || 44)) / 2 + 4, dh = 13;
-    const L = line._len, avoid = [pillState, cardState].filter(Boolean);
+    const L = line._len, avoid = [pillState, cardState, ...sourceBoxes.values(), ...activeSegLabelBoxes(3, 2, true)].filter(Boolean);
     const hits = p0 => p0.x - dw < 5 || p0.x + dw > stageW - 5 || p0.y - dh < 5 || p0.y + dh > stageH - 5
       || avoid.some(([l, t0, r0, b0]) => p0.x + dw > l && p0.x - dw < r0 && p0.y + dh > t0 && p0.y - dh < b0);
     let sDock = Math.min(L * .4, Math.max(dw, dh) + 4);
     for (; sDock < L * .85; sDock += 6) if (!hits(pointAtLen(line, sDock))) break;
     let sStart = L;
     for (; sStart > sDock + 6; sStart -= 6) if (!hits(pointAtLen(line, sStart))) break;
-    const pt = pointAtLen(line, Math.min(L, Math.max(sDock, sDock + (sStart - sDock) * (1 - prog))));
+    const sEval = Math.min(L, Math.max(sDock, sDock + (sStart - sDock) * (1 - prog)));
+    let pt = pointAtLen(line, sEval);
+    if (hits(pt)) {
+      let clearPt = null;
+      for (const ds of [-14, 14, -26, 26]) {
+        const cand = pointAtLen(line, Math.min(sStart, Math.max(sDock, sEval + ds)));
+        if (!hits(cand)) { clearPt = cand; break }
+      }
+      if (!clearPt) { runner.style.display = 'none'; return }
+      pt = clearPt;
+    }
     const op = prog < .12 ? prog / .12 : prog > .84 ? (.96 - prog) / .12 : 1;
     put(runner, [Math.max(dw + 5, Math.min(stageW - dw - 5, pt.x)), Math.max(dh + 5, Math.min(stageH - dh - 5, pt.y))], op);
   }
   function dropAlongArrow(element, v, from, to) {
-    let q;
-    if (lo.style.display === 'block' && lo._len > 4) {
-      const L = lo._len;
-      element.style.display = 'block';
-      const dw = (element._cw || (element._cw = element.offsetWidth || 28)) / 2 + 4, dh = 14;
-      const avoid = [pillState, cardState].filter(Boolean);
-      let sDock = Math.min(L * .42, Math.max(dw, dh) + 2);
-      for (; sDock < L * .75; sDock += 6) {
-        const p0 = pointAtLen(lo, sDock);
-        if (!avoid.some(([l, t0, r0, b0]) => p0.x + dw > l && p0.x - dw < r0 && p0.y + dh > t0 && p0.y - dh < b0)) break;
+    if (lo.style.display !== 'block' || lo._len <= 10) {
+      element.style.display = 'none';
+      return;
+    }
+    const L = lo._len;
+    element.style.display = 'block';
+    const dw = (element._cw || (element._cw = element.offsetWidth || 28)) / 2 + 4, dh = 14;
+    const avoid = [pillState, cardState, ...sourceBoxes.values(), ...activeSegLabelBoxes(3, 2, true)].filter(Boolean);
+    const hits = p0 => p0.x - dw < 5 || p0.x + dw > stageW - 5 || p0.y - dh < 5 || p0.y + dh > stageH - 5
+      || avoid.some(([l, t0, r0, b0]) => p0.x + dw > l && p0.x - dw < r0 && p0.y + dh > t0 && p0.y - dh < b0);
+    let sDock = Math.min(L * .42, Math.max(dw, dh) + 2);
+    for (; sDock < L * .78; sDock += 6) if (!hits(pointAtLen(lo, sDock))) break;
+    let sEnd = L;
+    for (; sEnd > sDock + 6; sEnd -= 6) if (!hits(pointAtLen(lo, sEnd))) break;
+    const sEval = Math.min(L, sDock + (sEnd - sDock) * v);
+    let q = pointAtLen(lo, sEval);
+    if (hits(q)) {
+      let clearQ = null;
+      for (const ds of [14, -14, 26, -26]) {
+        const cand = pointAtLen(lo, Math.min(sEnd, Math.max(sDock, sEval + ds)));
+        if (!hits(cand)) { clearQ = cand; break }
       }
-      q = pointAtLen(lo, Math.min(L, sDock + (L - sDock) * v));
-    } else {
-      q = { x: from[0] + (to[0] - from[0]) * v, y: from[1] + (to[1] - from[1]) * v };
+      if (!clearQ) { element.style.display = 'none'; return }
+      q = clearQ;
     }
     if (v > .52) targetFade = Math.min(targetFade, clamp((.74 - v) / .22));
     if (v > .72 && targetCell.style.display === 'block') targetCell.style.opacity = String(clamp((.96 - v) / .24));
@@ -1037,6 +1102,7 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
       at.push({ names, a: anchor(), pts: points(), bls: blocks(), cl: clear ? clear().filter(inPic) : [] });
     }
     if (!at.length) return 'TL';
+    const fab = (document.documentElement?.dataset?.site === 'true' || parent !== window) ? [stageW - 74, stageH - 64, stageW, stageH] : null;
     const across = (cl, y) => cl.filter(p => p[1] > y - 24 && p[1] < y + h + 24).length + (cl.some(p => p[1] <= y - 24) && cl.some(p => p[1] >= y + h + 24) ? 1 : 0);
     const scoreAt = ({ names, a, pts, bls, cl }, x, y, moved) => {
       const box = [x - 10, y - 10, x + CW + 10, y + h + 10];
@@ -1053,7 +1119,8 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
       }
       return names.reduce((v, n) => v + overArea(box, n), 0) * 50 + bls.reduce((v, n) => v + overArea(box, n), 0) * 10
         + pts.filter(([u, v]) => u > pins[0] && u < pins[2] && v > pins[1] && v < pins[3]).length * 1e7
-        + moved * 5 + Math.hypot(cc[0] - (a[0] + a[2]) / 2, cc[1] - (a[1] + a[3]) / 2) + across(cl, y) * 4e3 + wireCross;
+        + moved * 5 + Math.hypot(cc[0] - (a[0] + a[2]) / 2, cc[1] - (a[1] + a[3]) / 2) + across(cl, y) * 4e3 + wireCross
+        + (fab ? overArea(box, fab) * 1e6 : 0);
     };
     const a = at[0].a;
     let best = null;
@@ -1121,14 +1188,19 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
     const vert = s => [cl(tx - pw / 2, x, x + CW - pw), s > 0 ? y + h + tb : y - tb - ph];
     const side = s => [s > 0 ? x + CW + tb : x - tb - pw, cl(ty - ph / 2, y, y + h - ph)];
     const sx = dx > 0 ? 1 : -1, sy = dy > 0 ? 1 : -1;
-    const ways = upright ? [vert(sy), vert(-sy), side(sx), side(-sx)] : Math.abs(dy) > Math.abs(dx) ? [vert(sy), side(sx), vert(-sy), side(-sx)] : [side(sx), vert(sy), vert(-sy), side(-sx)];
+    const baseWays = upright ? [vert(sy), vert(-sy), side(sx), side(-sx)] : Math.abs(dy) > Math.abs(dx) ? [vert(sy), side(sx), vert(-sy), side(-sx)] : [side(sx), vert(sy), vert(-sy), side(-sx)];
+    const ways = [...baseWays, [x, y + h + tb], [x, y - tb - ph], [x + CW - pw, y + h + tb], [x + CW - pw, y - tb - ph]];
+    const fab = (document.documentElement?.dataset?.site === 'true' || parent !== window) ? [W - 74, H0 - 64, W, H0] : null;
+    const cardPad = Math.max(8, tb - 2);
     let best = null;
     for (const [px0, py0] of ways) {
       const X0 = cl(px0, 4, W - 4 - pw), Y0 = cl(py0, 4, H0 - 4 - ph), box = [X0, Y0, X0 + pw, Y0 + ph];
-      const hitCard = overArea(box, [x - 4, y - 4, x + CW + 4, y + h + 4]);
+      const hitCard = overArea(box, [x - cardPad, y - cardPad, x + CW + cardPad, y + h + cardPad]);
+      const hitFab = fab ? overArea(box, fab) : 0;
       const on = pins.filter(inPic).filter(([a, b]) => a > box[0] - 8 && a < box[2] + 8 && b > box[1] - 8 && b < box[3] + 8).length * 1e7
         + names.reduce((v, b) => v + overArea(box, b), 0) * 1e5
         + avoid.reduce((v, b) => v + overArea(box, b), 0) + (hitCard > 0 ? 1e9 : 0) + hitCard * 1e6
+        + (hitFab > 0 ? 5e8 + hitFab * 1e6 : 0)
         + (crosses([(box[0] + box[2]) / 2, (box[1] + box[3]) / 2], toward, [x + 8, y + 8, x + CW - 8, y + h - 8]) ? 3e4 : 0);
       if (!best || on < best.on) best = { box, on };
       if (!on) break;
@@ -1688,8 +1760,8 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
     const ty = (tab[1] + tab[3]) / 2, [wE, xE] = P.ends ? P.ends() : [];
     const [ex, ey] = lines(pr, wE ? nearer(wE, ty) : px(P.wLine), xE ? nearer(xE, ty) : px(xLine), [ox, oy], tab, drawn, 1 - placed * .7, showOutArrow, phase === 'place' ? 1 : .75, more, P.upright);
     if (showOutArrow <= 0 && inPic([ox, oy])) markTarget([ox, oy], pr.co, pr.O);
-    if (phase === 'pull') {
-      const kIdx = Math.min(P.wv.length - 1, Math.floor(u * 2 * P.wv.length) % P.wv.length), prog = ease((u * 2) % 1);
+    if (phase === 'pull' || phase === 'mul') {
+      const kIdx = Math.min(P.wv.length - 1, Math.floor(u * (phase === 'mul' ? 1 : 2) * P.wv.length) % P.wv.length), prog = phase === 'mul' ? ease((u * P.wv.length) % 1) : ease((u * 2) % 1);
       glideOnLine(runW, P.stackOf ? lxs[P.more().length - 1] : lw, fmt(P.wv[kIdx], 3), pr.cw, prog);
       glideOnLine(runX, P.stackOf ? lxs[0] : lx, fmt(P.xv[kIdx], 3), P.xcol ? P.xcol(kIdx) : pr.cx, prog);
     }
@@ -1713,7 +1785,8 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
       put(r.w, toS(tw), (1 - out) * Math.min(1, v * 2.6), .72 + .28 * v);
       if (vx > 0) put(r.x, toS(tx), (1 - out) * Math.min(1, vx * 2.6), .72 + .28 * vx);
       if (Math.min(v, vx) > .85) put(r.times, [colX + (sh ? 13 : 17), at + (sumDest[1] - at) * out], (1 - out) * clamp((Math.min(v, vx) - .85) / .15));
-      const m = phase === 'mul' ? ease((u - stag) / .55) : ['sum', 'place'].includes(phase) ? 1 : 0;
+      const mulStag = vi / Math.max(1, visIdx.length) * .68;
+      const m = phase === 'mul' ? ease((u - mulStag) / .30) : ['sum', 'place'].includes(phase) ? 1 : 0;
       const compact = (CW < 360 || sh) && P.rowNote;
       r.txt.style.lineHeight = compact ? '11px' : '';
       const note = P.rowNote ? ` <span style="color:#5c6963;${compact ? 'display:block;font-size:9px' : ''}">${P.rowNote(k)}</span>` : '';
@@ -1731,7 +1804,7 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
   const gammaAt = (b, i) => V((b.x0 + b.x1) / 2, along(b, i, b.t.cols, 'y'), b.z1);
   const rmsMemo = new Map();
   function rmsOf(x, j, n, eps) {
-    const k = cur.layer + ':' + x + ':' + j; if (rmsMemo.has(k)) return rmsMemo.get(k);
+    const k = (cur?.layer ?? 0) + ':' + x + ':' + j; if (rmsMemo.has(k)) return rmsMemo.get(k);
     let q = 0; for (let c = 0; c < n; c++) { const v = demo.at(x, j, c); q += v * v }
     const r = { ms: q / n, rms: Math.sqrt(q / n + eps) }; rmsMemo.set(k, r); return r;
   }
@@ -2061,7 +2134,7 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
     return [Math.floor(i / (p.K * p.N)), Math.floor(i / p.N) % p.K, i % p.N];
   }
   function fillExpert(pr, j, k, R) {
-    const bid = id(cur, pr.out);
+    const bid = pr.O.id;
     if (!pr.routed) return fillTo(bid, j, R, 'words');
     growB(bid, null); frontB(bid, pr.O.orient === 'row' ? 4 : 5, j, k, (R + 1) / pr.N, 0);
   }
@@ -2141,10 +2214,12 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
     if (py >= bottom + 12 && py + geo.ph <= top - 12 && py + geo.ph < stageH - 4) {
       tab = [px0, py, px0 + geo.pw, py + geo.ph]; pillState = tab; put(pill, [px0, py]); pill.style.transform = 'none';
     }
+    const drawnM = op.phase === 'pick' ? ease(u * 1.6) : 1;
     const showOut = ['place', 'trace'].includes(op.phase) ? 1 : op.phase === 'sum' ? ease((u - .45) / .5) : 0;
-    const from = lines(pr, w, x, oAt, tab, 1, 1, showOut, op.phase === 'place' ? 1 : .75, [], true);
+    const from = lines(pr, w, x, oAt, tab, drawnM, 1, showOut, op.phase === 'place' ? 1 : .75, [], true);
     if (showOut <= 0 && inPic(oAt)) markTarget(oAt, pr.co, O);
     if (many && pulling) showExpertPlane(W, k, pr.cw);
+    if (op.phase === 'pick') glideOnLine(mergeRead, lw, fmt(values[0], 3), pr.cw, ease((u - .18) / .78));
     if (op.phase === 'pull') {
       const v = ease((u * K - k) * 1.4), mc = k === 0 || many ? pr.cw : pr.cx;
       glideOnLine(mergeRead, many || k === 0 ? lw : lx, fmt(values[k], 3), mc, v);
@@ -2165,7 +2240,8 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
     const E = X.t.cols, K = d.k, key = `${s.layer}:${j}`;
     if (!routeRanks.has(key)) routeRanks.set(key, Array.from({ length: E }, (_, e) => e).sort((a, b) => demo.at('choice', j, b) - demo.at('choice', j, a) || a - b));
     const ranked = routeRanks.get(key), picks = Array.from({ length: K }, (_, n) => demo.at(d.indices, j, n));
-    const sum = picks.reduce((a, e) => a + demo.at('scores', j, e), 0), e = phase === 'sigmoid' ? s.dot.R : picks[k];
+    const sigList = [s.dot.R, ...ranked.slice(0, 7).filter(x => x !== s.dot.R)];
+    const sum = picks.reduce((a, e) => a + demo.at('scores', j, e), 0), e = phase === 'sigmoid' ? sigList[Math.min(sigList.length - 1, Math.floor(u * sigList.length))] : picks[k];
     const cx = onCard(look.palette[X.comp][0]), cw = onCard(look.palette[W.comp][1]);
     const sw = (cls, c) => `<i class="sw ${cls}" style="background:${c}"></i>`;
     const sh = shortStage(), ed = edgeOf(), tb = tabGap();
@@ -2193,7 +2269,7 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
     form = phase === 'sigmoid' ? grid([`<span>sigmoid(logit) = ${fmt(demo.at('scores', j, e), 4)}</span>${sw('col', cx)}`])
       : phase === 'choose' ? grid([source, `<span>偏置 = ${fmt(demo.weight(d.bias, e), 4)}</span>${sw('row', cw)}`, `<b>s + 偏置 → top ${K} → #${e}</b>${sw('ex', cx)}`])
       : grid([source, `<b>s ÷ Σ选中 s × ${d.scale} = ${fmt(demo.at(d.weights, j, k), 4)}</b>${sw('ex', cx)}`]);
-    let h = setCard(name, `<i>整块</i>[${words.length}, ${E}] → 编号、权重各 [${words.length}, ${K}]`, body, form, `route:${phase}:${j}:${k}:${CW}`);
+    let h = setCard(name, `<i>整块</i>[${words.length}, ${E}] → 编号、权重各 [${words.length}, ${K}]`, body, form, `route:${phase}:${j}:${k}:${e}:${CW}`);
     h = Math.min(h, Math.max(60, stageH - 2 * ed));
     const output = phase === 'choose' ? I : O, pos = px(dataAt(output, j, k));
     const xp = px(dataAt(X, j, e)), wp = px(V(along(W, e, E, 'x'), W.y1, W.z1));
@@ -2241,6 +2317,10 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
     if (putting && startPt && inPic(pos)) {
       const tgtPt = markTarget(pos, cx, O) || pos;
       connect(lo, startPt, tgtPt, true);
+    }
+    if (phase === 'sigmoid' || phase === 'weights') {
+      const stepsR = phase === 'sigmoid' ? sigList.length : K;
+      glideOnLine(runX, lx, fmt(demo.at(phase === 'sigmoid' ? 'logits' : 'scores', j, e), 3), cx, ease((u * stepsR) % 1));
     }
     if (phase === 'place' || phase === 'rest') {
       const steps = K * (phase === 'rest' ? words.length - 1 : 1), v = ease((u * steps) % 1);
@@ -2414,6 +2494,13 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
         }
         put(lessonDrop, posDrop, v > .88 ? (.95 - v) / .07 : 1);
       } else lessonDrop.style.display = 'none';
+    } else if (op.phase === 'intro') {
+      const srcVal = term?.a ? term.a.value : e.sources[0]?.value;
+      if (srcVal !== undefined && lw.style.display === 'block') glideOnLine(runW, lw, value(srcVal), pr.cw, ease((u * 1.8) % 1));
+      if (points[1] && lx.style.display === 'block') {
+        const secVal = term?.b ? term.b.value : e.sources[1]?.value;
+        if (secVal !== undefined) glideOnLine(runX, lx, value(secVal), pr.cx, ease((u * 1.8 + .25) % 1));
+      }
     }
     if (op.phase === 'place' && from) {
       lessonDrop.textContent = value(e.result);
@@ -2436,11 +2523,27 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
     incomingPort.innerHTML = `${lid(l - 1)} 输出 → ${lid(l)}<br><b>[6, 4, 4096] · 来源入口</b>`;
     const port = [94, Math.min(stageH - 40, cardState[3] + 28)], entry = px(dataAt(B[lid(l) + ':x_attn'], 0, 0));
     put(incomingPort, port);
-    lw.style.stroke = deep(onCard(look.palette.resid[0]));
+    const resCol = onCard(look.palette.resid[0]);
+    lw.style.stroke = deep(resCol);
     if (inPic(entry)) curve(lw, [port[0] + 78, port[1]], entry, 1, 'h');
     const target = B[lid(l) + ':residual_out'];
-    markTarget(px(dataAt(target, 0, 0)), onCard(look.palette.resid[0]), target);
+    const tgtPt = markTarget(px(dataAt(target, 0, 0)), resCol, target);
     targetName.textContent = '写入位置';
+    if (inPic(entry) && tgtPt) {
+      lo.style.stroke = deep(resCol);
+      const ahd = svg.querySelector('#dotarrow-path'); if (ahd) ahd.setAttribute('fill', deep(resCol));
+      curve(lo, entry, tgtPt, u >= 1 ? 1 : Math.max(.25, ease(u)), .16, .92);
+    }
+    if (u < 1) {
+      glideOnLine(runW, lw, fmt(record.inputSample, 3), resCol, 1 - ease((u * 2.2) % 1));
+      if (inPic(entry) && tgtPt) {
+        lessonDrop.textContent = fmt(record.outputSample, 3);
+        lessonDrop._cw = 58;
+        lessonDrop.style.background = resCol;
+        lessonDrop.style.borderColor = deep(resCol);
+        dropAlongArrow(lessonDrop, ease((u * 1.7) % 1), entry, tgtPt);
+      }
+    }
   }
 
   function sequenceScene(s, op, u, isDone = false) {
@@ -2463,9 +2566,17 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
       const adjRead = markTarget(readPt, nmCol, B.h_final) || readPt;
       targetName.textContent = '读取位置 · 开了';
       const headPt = px(V((B.h_final.x0 + B.h_final.x1) / 2, B.h_final.y0 - 18, 0));
-      if (inPic(adjRead) && inPic(headPt)) {
+      if (inPic(adjRead)) {
+        const endHeadPt = [Math.max(40, Math.min(stageW - 40, headPt[0])), Math.min(stageH - 28, Math.max(adjRead[1] + 54, headPt[1]))];
         lo.style.stroke = deep(nmCol);
-        curve(lo, [adjRead[0], adjRead[1] + 8], [Math.max(40, Math.min(stageW - 40, headPt[0])), Math.min(stageH - 28, Math.max(adjRead[1] + 54, headPt[1]))], isDone ? 1 : ease(u * 1.4), .12, 1);
+        curve(lo, [adjRead[0], adjRead[1] + 8], endHeadPt, isDone ? 1 : ease(Math.min(1, u * 2.4)), .12, 1);
+        if (!isDone) {
+          lessonDrop.textContent = '开了 · [4096]';
+          lessonDrop._cw = 86;
+          lessonDrop.style.background = nmCol;
+          lessonDrop.style.borderColor = deep(nmCol);
+          dropAlongArrow(lessonDrop, ease((u * 1.6) % 1), [adjRead[0], adjRead[1] + 8], endHeadPt);
+        }
       }
       return;
     }
@@ -2574,6 +2685,268 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
     }
   }
 
+  // ---- Stage Overview, Layer Tour, Shape & Handoff Scenes (ensures 0 silent/arrowless beats across all 40 segments)
+  const spanBlock = b => b && b.elided && B[b.id + '/0'] ? { ...b, x0: B[b.id + '/0'].x0 } : b;
+  function blockPorts(b0) {
+    const sb = spanBlock(b0), mx = (sb.x0 + sb.x1) / 2, my = (sb.y0 + sb.y1) / 2;
+    return { c: px(V(mx, my, sb.z1)), t: px(V(mx, sb.y1, sb.z1)), b: px(V(mx, sb.y0, sb.z1)), l: px(V(sb.x0, my, sb.z1)), r: px(V(sb.x1, my, sb.z1)) };
+  }
+  function portPair(bA, bB) {
+    const fA = blockPorts(bA), fB = blockPorts(bB), dx = fB.c[0] - fA.c[0], dy = fB.c[1] - fA.c[1];
+    return Math.abs(dy) >= Math.abs(dx) * .68
+      ? [dy >= 0 ? fA.b : fA.t, dy >= 0 ? fB.t : fB.b, Math.abs(dx) > 26 ? 'v' : .10]
+      : [dx >= 0 ? fA.r : fA.l, dx >= 0 ? fB.l : fB.r, Math.abs(dy) > 20 ? 'h' : .12];
+  }
+  const tensorLabelStr = (s, rawId) => {
+    const b = B[id(s, rawId)];
+    return b ? `${b.t?.name || rawId} <b>[${(b.t?.shape || []).join(', ')}]</b>` : rawId;
+  };
+  function beatNextTarget(s, bi) {
+    const curOp = s.beats[bi]?.op || {};
+    if (curOp.recv) return curOp.recv;
+    const nx = s.beats[bi + 1]; if (!nx) return null;
+    const nop = nx.op || {};
+    return nop.recv || (nop.dot ? (nx.dot || s.dot)?.out : nop.coef ? s.coef?.out : nop.mix ? s.mix?.out
+      : nop.norm ? s.norm?.out : nop.conv ? s.conv?.out : nop.fg ? s.fg?.out : nop.beta ? s.beta?.out
+      : nop.kda ? s.kda?.out : nop.gn ? s.gn?.out : nop.ew ? s.ew?.out : nop.write ? s.write?.out
+      : nop.route ? s.route?.indices : nop.expert ? (nop.expert === 'select' ? 'e_gu' : s.expert?.stages[nop.expert]?.out)
+      : nop.merge ? s.merge?.[nop.merge]?.out : nop.words ? [nop.words].flat()[0]
+      : nop.heads ? nop.heads[0]?.[1] : nop.lesson ? nop.lesson.writes[0]
+      : nop.tour === 'attn' ? 'attn_out' : nop.tour === 'ffn' ? 'residual_out' : null);
+  }
+  function placeStageCard(s, bi, tagTxt, allH, oneH, formH, anchorBs, key, cardOp = 1) {
+    const wrappedForm = `<div style="max-width:${Math.max(180, CW - 26)}px;white-space:normal;line-height:1.45">${formH}</div>`;
+    const h = setCard(tagTxt, allH, oneH, wrappedForm, key);
+    const pose = s.poses[s.beats[bi]?.cam] || {};
+    const validBs = anchorBs.map(spanBlock).filter(Boolean), primaryB = validBs.at(-1) || WB[0];
+    const avoidBs = (pose.all || pose.allLayer !== undefined)
+      ? [boxOf(WB.filter(b => b.layer === (pose.allLayer ?? s.layer)))]
+      : validBs;
+    const fullSpan = h + geo.ph + tabGap(), ptsFn = () => validBs.map(b0 => blockPorts(b0).c);
+    const sp = chooseSpot(s, bi, () => screenBox(primaryB), fullSpan, ptsFn, () => avoidBs.map(screenBox), null, h);
+    const pos = spotAt(sp, screenBox(primaryB), fullSpan), pts = ptsFn();
+    const ed = edgeOf(), tb = tabGap(), ch = Math.min(h, Math.max(60, stageH - 2 * ed));
+    put(card, [pos.x, pos.y], cardOp); card.style.transform = 'none'; card.style.height = ch + 'px';
+    cardState = [pos.x, pos.y, pos.x + CW, pos.y + ch];
+    const fab = (document.documentElement?.dataset?.site === 'true' || parent !== window) ? [stageW - 74, stageH - 64, stageW, stageH] : null;
+    const px0 = Math.max(4, Math.min(stageW - 4 - geo.pw, pos.x));
+    const belowY = pos.y + ch + tb, aboveY = pos.y - tb - geo.ph;
+    const belowBox = [px0, belowY, px0 + geo.pw, belowY + geo.ph];
+    const useAbove = (belowY + geo.ph > stageH - ed || (fab && overArea(belowBox, fab) > 0)) && aboveY >= ed;
+    const py0 = useAbove ? aboveY : Math.max(4, Math.min(stageH - 4 - geo.ph, belowY));
+    put(pill, [px0, py0], cardOp); pill.style.transform = 'none';
+    pillState = [px0, py0, px0 + geo.pw, py0 + geo.ph];
+    return pillState;
+  }
+  function drawStageFlowLinks(s, chainIds, auxPair, recvId, u, isDone = false, pillBox = pillState, runnerTxt = '') {
+    const chainBs = chainIds.map(x => B[id(s, x)]).filter(Boolean);
+    const minBoxes = [cardState, pillBox].filter(Boolean).map(([l, t0, r0, b0]) => [l - 3, t0 - 3, r0 + 3, b0 + 3]);
+    const segBoxes = activeSegLabelBoxes(2, 2, true);
+    let pIdx = 0;
+    const dockOutside = (pt, refPt, bxs) => {
+      let [px0, py0] = pt;
+      for (let pass = 0; pass < 3; pass++) {
+        const hit = bxs.find(bx => ptInBox([px0, py0], bx));
+        if (!hit) break;
+        const [l, t0, r, d] = hit, m = 6;
+        const cands = [[l - m, py0], [r + m, py0], [px0, t0 - m], [px0, d + m]]
+          .filter(([cx, cy]) => cx >= 6 && cx <= stageW - 6 && cy >= 6 && cy <= stageH - 6 && !bxs.some(bx => ptInBox([cx, cy], bx)));
+        if (!cands.length) break;
+        cands.sort((a, b0) => Math.hypot(a[0] - refPt[0], a[1] - refPt[1]) - Math.hypot(b0[0] - refPt[0], b0[1] - refPt[1]));
+        [px0, py0] = cands[0];
+      }
+      return [px0, py0];
+    };
+    const ensureSrc = (pt, refPt, bSrc, col, lineEl) => {
+      if (inPic(pt)) return pt;
+      if (cur?.incoming?.length && bSrc?.t?.id === 'residual_in') return incomingPoint();
+      const e0 = sourcePorts[pIdx];
+      if (!e0) return [Math.max(24, Math.min(stageW - 24, pt[0])), Math.max(20, Math.min(stageH - 20, pt[1]))];
+      const dir = pt[1] < 0 ? '上方' : pt[1] > stageH ? '下方' : pt[0] < 0 ? '左侧' : '右侧';
+      e0.textContent = `${bSrc?.t?.name || '输入'} · ${dir}`;
+      e0.style.borderColor = deep(col); e0.style.display = 'block';
+      const hw = Math.max(58, (e0.offsetWidth || 120) / 2 + 4), hh = 13;
+      const taken = [...minBoxes, ...sourceBoxes.values(), ...segBoxes];
+      const free = (cx, cy) => cx - hw >= 6 && cx + hw <= stageW - 6 && cy - hh >= 6 && cy + hh <= stageH - 6
+        && !taken.some(([l, t0, r0, b0]) => cx - hw < r0 + 5 && cx + hw > l - 5 && cy - hh < b0 + 5 && cy + hh > t0 - 5);
+      const baseX = Math.max(hw + 10, Math.min(stageW - hw - 10, inPic(refPt) ? refPt[0] : (cardState && cardState[0] < stageW / 2 ? stageW - hw - 14 : hw + 14)));
+      const xCands = [baseX, stageW - hw - 12, hw + 12, stageW * .52, stageW * .32, stageW * .72].map(x0 => Math.max(hw + 8, Math.min(stageW - hw - 8, x0)));
+      let sx = xCands[0], sy = pt[1] < 0 ? hh + 8 : pt[1] > stageH ? stageH - hh - 8 : Math.max(hh + 8, Math.min(stageH - hh - 8, refPt[1]));
+      let found = false;
+      for (let row = 0; row < 5 && !found; row++) {
+        const ry = pt[1] < 0 ? hh + 8 + row * 28 : pt[1] > stageH ? stageH - hh - 8 - row * 28 : sy + (row % 2 ? 1 : -1) * Math.ceil(row / 2) * 28;
+        for (const rx of xCands) {
+          if (free(rx, ry)) { sx = rx; sy = ry; found = true; break }
+        }
+      }
+      if (!found) {
+        e0.style.display = 'none';
+        return [Math.max(24, Math.min(stageW - 24, inPic(refPt) ? refPt[0] : stageW / 2)), pt[1] < 0 ? 10 : pt[1] > stageH ? stageH - 10 : Math.max(20, Math.min(stageH - 20, refPt[1]))];
+      }
+      pIdx++;
+      put(e0, [sx, sy]);
+      const sBox = [sx - hw, sy - hh, sx + hw, sy + hh];
+      sourceBoxes.set(lineEl, sBox);
+      minBoxes.push([sBox[0] - 2, sBox[1] - 2, sBox[2] + 2, sBox[3] + 2]);
+      return pt[0] < 0 ? [sx + hw - 1, sy] : pt[0] > stageW ? [sx - hw + 1, sy] : [sx, pt[1] < 0 ? sy + hh - 1 : sy - hh + 1];
+    };
+    const routeArrow = (lineEl, pA, tgt, f, bow, opacity = 1) => {
+      const otherSrc = [...sourceBoxes.entries()].filter(([ln]) => ln !== lineEl).map(([, sbx]) => sbx);
+      const coreObs = minBoxes.filter(bx => !otherSrc.length || bx).concat(otherSrc).filter(bx => !(sourceBoxes.get(lineEl) && Math.abs(bx[0] - sourceBoxes.get(lineEl)[0]) < 4 && Math.abs(bx[1] - sourceBoxes.get(lineEl)[1]) < 4));
+      const dA = dockOutside(pA, tgt, coreObs), dB = dockOutside(tgt, dA, coreObs);
+      const fullObs = coreObs.concat(segBoxes.filter(lb => !ptInBox(dA, lb) && !ptInBox(dB, lb)));
+      routeClean(lineEl, dA, dA, dB, f, bow, opacity, fullObs, coreObs);
+      return [dA, dB];
+    };
+    const clampDst = pt => inPic(pt) ? pt : [Math.max(28, Math.min(stageW - 28, pt[0])), Math.max(24, Math.min(stageH - 24, pt[1]))];
+    const compCol = (b, k = 0) => onCard((look.palette[b?.comp] || look.palette.resid)[k]);
+    const linePool = [...lxs, lx];
+    if (chainBs.length >= 2) {
+      const hops = Math.min(chainBs.length - 1, linePool.length + 1);
+      let activeLine = lo, activeCol = '#286151', activeFrom = null, activeTo = null;
+      for (let i = 0; i < hops; i++) {
+        const bA = chainBs[i], bB = chainBs[i === hops - 1 ? chainBs.length - 1 : i + 1];
+        const lineEl = i === hops - 1 ? lo : linePool[i];
+        const col = compCol(bB, 0), stroke = deep(col);
+        const [rawA, rawB, bow] = portPair(bA, bB);
+        const pB = clampDst(rawB), pA = ensureSrc(rawA, pB, bA, col, lineEl);
+        const f = isDone ? 1 : Math.max(i === 0 ? .24 : 0, ease(u * Math.max(1.4, hops * .85) - i * .50));
+        lineEl.style.stroke = stroke; lineEl.style.markerEnd = 'url(#dotarrow)';
+        if (lineEl === lo) { const ahd = svg.querySelector('#dotarrow-path'); if (ahd) ahd.setAttribute('fill', stroke) }
+        let tgt = pB;
+        if (i === hops - 1 && inPic(rawB)) {
+          tgt = markTarget(rawB, col, bB) || rawB;
+          targetName.textContent = recvId ? '接收位置' : isDone ? '已完成' : '流向终点';
+        }
+        const [dA, dB] = routeArrow(lineEl, pA, tgt, f, bow, 1);
+        if (f > .08 && lineEl.style.display === 'block') { activeLine = lineEl; activeCol = col; activeFrom = dA; activeTo = dB }
+      }
+      if (!isDone && activeFrom && activeTo) {
+        const txt = runnerTxt || `[${(chainBs.at(-1).t?.shape || []).join(', ')}]`;
+        if (activeLine === lo) {
+          lessonDrop.textContent = txt; lessonDrop._cw = Math.max(54, txt.length * 7 + 14);
+          lessonDrop.style.background = activeCol; lessonDrop.style.borderColor = deep(activeCol);
+          dropAlongArrow(lessonDrop, ease((u * Math.max(1.3, hops * .8)) % 1), activeFrom, activeTo);
+        } else glideOnLine(runX, activeLine, txt, activeCol, 1 - ease((u * Math.max(1.3, hops * .8)) % 1));
+      }
+    } else if (chainBs.length === 1) {
+      const b0 = chainBs[0], col = compCol(b0, b0.t?.kind === 'weight' ? 1 : 0), stroke = deep(col);
+      const rawDst = word >= 0 && b0.t?.rows?.n === words.length ? px(dataAt(b0, word, 0)) : blockPorts(b0).c;
+      const dst = inPic(rawDst) ? (markTarget(rawDst, col, b0) || rawDst) : clampDst(rawDst);
+      targetName.textContent = recvId ? '接收位置' : '当前焦点';
+      const pb = pillBox || cardState || [16, 16, 220, 64];
+      const src = [Math.max(pb[0] + 8, Math.min(pb[2] - 8, dst[0])), dst[1] >= (pb[1] + pb[3]) / 2 ? pb[3] + 5 : pb[1] - 5];
+      lo.style.stroke = stroke;
+      const ahd = svg.querySelector('#dotarrow-path'); if (ahd) ahd.setAttribute('fill', stroke);
+      const [dA, dB] = routeArrow(lo, src, dst, isDone ? 1 : Math.max(.28, ease(u * 2.0)), 'v', .92);
+      if (!isDone) {
+        const txt = runnerTxt || (word >= 0 ? wordOf(word) : `[${(b0.t?.shape || []).join(', ')}]`);
+        lessonDrop.textContent = txt; lessonDrop._cw = Math.max(52, txt.length * 7 + 14);
+        lessonDrop.style.background = col; lessonDrop.style.borderColor = stroke;
+        dropAlongArrow(lessonDrop, ease((u * 1.6) % 1), dA, dB);
+      }
+    }
+    if (auxPair?.length === 2) {
+      const bW = B[id(s, auxPair[0])], bO = B[id(s, auxPair[1])];
+      if (bW && bO) {
+        const wCol = compCol(bW, bW.t?.kind === 'weight' ? 1 : 0);
+        const [rawW, rawO, bowW] = portPair(bW, bO);
+        const pO = clampDst(rawO), pW = ensureSrc(rawW, pO, bW, wCol, lw);
+        lw.style.stroke = deep(wCol); lw.style.markerEnd = 'url(#dotarrow)';
+        routeArrow(lw, pW, pO, isDone ? 1 : Math.max(.24, ease(u * 1.9)), bowW, .9);
+        if (!isDone && lw.style.display === 'block') glideOnLine(runW, lw, bW.t?.name || auxPair[0], wCol, 1 - ease((u * 1.5) % 1));
+      }
+    }
+  }
+
+  function guideScene(s, bi, op, u, isDone = false) {
+    camera.updateMatrixWorld(); hideDots();
+    const g = op.guide, chain = g.chain || op.show || [];
+    let liveSub = '', liveKey = 'steady', runnerTxt = '';
+    if (!isDone) {
+      if (g.sweepSpine) {
+        const curL = Math.min(44, Math.floor(u * 45));
+        liveSub = `<span style="color:#286151">正在扫过主干：<b>${lid(curL)} / L44</b></span>`;
+        liveKey = 'sp' + curL; runnerTxt = lid(curL);
+      } else if (g.sweepWords) {
+        const jw = Math.min(words.length - 1, Math.floor(u * words.length));
+        liveSub = `<span style="color:#286151">当前高亮词列：<b>第 ${jw + 1}/6 列 · ${wordOf(jw)}</b></span>`;
+        liveKey = 'wd' + jw; runnerTxt = `${wordOf(jw)} · [4096]`;
+      } else if (g.sweepHeads) {
+        const hh = Math.min(63, Math.floor(u * 64));
+        liveSub = `<span style="color:#286151">当前高亮切分头：<b>第 ${hh + 1}/64 头 · [128 维]</b></span>`;
+        liveKey = 'hd' + hh; runnerTxt = `头 #${hh + 1}`;
+      } else if (g.sweepLayer !== undefined) {
+        const stepsL = M.layers[g.sweepLayer]?.steps || [], kL = Math.min(stepsL.length - 1, Math.floor(u * stepsL.length));
+        if (stepsL[kL]) { liveSub = `<span style="color:#286151">层内推进（${kL + 1}/${stepsL.length}）：<b>${stepsL[kL].title}</b></span>`; liveKey = 'ly' + kL; runnerTxt = stepsL[kL].title }
+      }
+    }
+    const anchorBs = [...new Set([...chain, ...(g.aux || [])])].map(x => B[id(s, x)]).filter(Boolean);
+    const tab = placeStageCard(s, bi, g.tag, `<i>位置</i><b>${g.where}</b><br><i>输入</i>${g.inn}`, `<i>机制</i>${g.how}${liveSub ? '<br>' + liveSub : ''}`, `<span style="color:#4e5c56">输出 →</span> <b>${g.out}</b>`, anchorBs, `guide:${s.n}:${bi}:${liveKey}`);
+    if (g.showTokens && B.ids && !microStage()) {
+      const pL = px(dataAt(B.ids, 0, 0)), pR = px(dataAt(B.ids, 5, 0)), stagger = Math.abs(pR[0] - pL[0]) / 5 < 82;
+      for (let k = 0; k < words.length; k++) {
+        const slotPt = px(dataAt(B.ids, k, 0));
+        if (!inPic(slotPt)) continue;
+        const by = Math.max(20, slotPt[1] - (stagger && k % 2 === 1 ? 56 : 26));
+        if (cardState && slotPt[0] > cardState[0] - 28 && slotPt[0] < cardState[2] + 28 && by > cardState[1] - 16 && by < cardState[3] + 16) continue;
+        tokBadges[k].classList.toggle('active', !isDone && Math.floor(u * 6) === k);
+        put(tokBadges[k], [slotPt[0], by]);
+      }
+    }
+    drawStageFlowLinks(s, chain, g.aux, op.recv, u, isDone, tab, runnerTxt);
+    if (g.dimsPair?.length === 3 && !microStage()) {
+      const [wId, xId, oId] = g.dimsPair, bW = B[id(s, wId)], bX = B[id(s, xId)], bO = B[id(s, oId)];
+      if (bW && bX && bO) later = () => dims({ W: bW, X: bX, O: bO, out: bO.id, n: bX.t.cols, N: bO.t.cols }, 1, true);
+    }
+  }
+
+  function tourScene(s, bi, op, u, isDone = false) {
+    camera.updateMatrixWorld(); hideDots();
+    const steps = layerOf(s).steps.filter(st => st.half === op.tour);
+    const k = isDone ? steps.length - 1 : Math.min(steps.length - 1, Math.floor(u * steps.length)), subU = isDone ? 1 : u * steps.length - k, st = steps[k];
+    const halfLabel = op.tour === 'attn' ? '注意力半层' : '前馈半层';
+    const readStr = st.reads.map(r => tensorLabelStr(s, r)).join(' + ');
+    const paramStr = st.params.length ? `<br><i>权重</i>${st.params.slice(0, 2).map(p => tensorLabelStr(s, p)).join('、')}` : '';
+    const writeStr = st.writes.map(w => tensorLabelStr(s, w)).join('、');
+    const anchorBs = [...st.reads, ...st.params.slice(0, 1), ...st.writes].map(x => B[id(s, x)]).filter(Boolean);
+    const tab = placeStageCard(s, bi, `${lid(s.layer)} · ${halfLabel}巡览（${k + 1}/${steps.length}）`, `<i>读取</i>${readStr}${paramStr}`, `<i>当前步骤</i><b>${st.title}</b> — 按官方解码层顺序写回结果`, `<span style="color:#4e5c56">写出 →</span> <b>${writeStr}</b>`, anchorBs, `tour:${s.n}:${op.tour}:${k}`);
+    const chain = st.reads.length && st.writes.length ? [st.reads[0], st.writes[0]] : st.writes;
+    const aux = st.params.length && st.writes.length ? [st.params[0], st.writes[0]] : st.reads.length > 1 && st.writes.length ? [st.reads[1], st.writes[0]] : null;
+    drawStageFlowLinks(s, chain, aux, st.writes[0], subU, isDone, tab, st.writes[0]);
+  }
+
+  function shapeScene(s, bi, op, u) {
+    camera.updateMatrixWorld(); hideDots();
+    const pr = dotParts(s).pr, jS = Math.min(words.length - 1, Math.floor(u * words.length));
+    const anchorBs = [pr.X, pr.W, pr.O].filter(Boolean);
+    const tab = placeStageCard(s, bi, `${String(s.displayNumber).padStart(2, '0')} · 形状对照：词列 × 通道维`, `<i>输入</i>${pr.X.t.name} <b>[6, ${pr.n}]</b>（6 竖列对应 6 个词，每列 ${pr.n} 个数）<br><i>权重</i>${pr.w} <b>[${pr.N}, ${pr.n}]</b>（共 ${pr.N} 行，每行点积产 1 个数）`, `<i>当前扫过</i>第 <b>${jS + 1}/6</b> 列 <b>${wordOf(jS)}</b>：每词独立乘同一组权重`, `<span style="color:#4e5c56">输出形状 →</span> <b>[6 词, ${pr.N}]</b>`, anchorBs, `shape:${s.n}:${jS}`);
+    drawStageFlowLinks(s, [pr.x, pr.out], [pr.w, pr.out], op.recv || pr.out, u, false, tab, `${wordOf(jS)} · [${pr.N}]`);
+    if (!microStage()) later = () => dims(pr, 1, !op.recv);
+  }
+
+  function showScene(s, bi, beat, u, isDone = false) {
+    camera.updateMatrixWorld(); hideDots();
+    const op = beat.op, shown = op.show || [], nextId = beatNextTarget(s, bi), isEnd = bi === s.beats.length - 1 && !nextId;
+    const acts = shown.filter(x => B[id(s, x)]?.t?.kind !== 'weight'), wts = shown.filter(x => B[id(s, x)]?.t?.kind === 'weight');
+    let chain, aux = null;
+    if (nextId && !shown.includes(nextId)) {
+      chain = acts.length ? [acts.at(-1), nextId] : wts.length ? [wts[0], nextId] : [nextId];
+      aux = wts.length && acts.length ? [wts[0], nextId] : acts.length > 1 ? [acts[0], nextId] : null;
+    } else if (acts.length >= 2) {
+      chain = acts; aux = wts.length ? [wts[0], acts.at(-1)] : null;
+    } else {
+      chain = shown.length >= 2 ? [shown[0], shown.at(-1)] : shown;
+      aux = shown.length >= 3 ? [shown[1], shown.at(-1)] : null;
+    }
+    const dstLabel = nextId ? tensorLabelStr(s, nextId) : shown.length ? tensorLabelStr(s, shown.at(-1)) : lid(s.layer);
+    const srcLabel = shown.map(x => tensorLabelStr(s, x)).join('、');
+    const anchorBs = [...new Set([...shown, ...(nextId ? [nextId] : [])])].map(x => B[id(s, x)]).filter(Boolean);
+    const roleTag = isEnd ? '本段完成 · 交接下一段' : '结构定位 · 准备计算';
+    const tab = placeStageCard(s, bi, `${String(s.displayNumber).padStart(2, '0')} · ${s.title}（${roleTag}）`, `<i>所在位置</i><b>${s.global ? '模型全局' : lid(s.layer)}</b> · 涉及张量：${srcLabel}`, `<i>本拍要点</i>${beat.say}`, `<span style="color:#4e5c56">${isEnd ? '交接结果 →' : '接收位置 →'}</span> <b>${dstLabel}</b>`, anchorBs, `show:${s.n}:${bi}`);
+    drawStageFlowLinks(s, chain, aux, op.recv || (!isEnd ? nextId : null), u, isDone, tab);
+  }
+
   // ---- Pure function apply(s, t)
   const PAGE_COLOR = new THREE.Color(PAGE);
   let prevLitKey = '', word = -1, dotNow = null, later = null, appliedThisFrame = false;
@@ -2660,7 +3033,10 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
       if (now && beat.op.lesson) dotNow = () => lessonScene(s, i, beat.op, u);
       if (now && (beat.op.token !== undefined || beat.op.last || beat.op.append || beat.op.cycle)) dotNow = () => sequenceScene(s, beat.op, u, false);
       if (now && beat.op.transit !== undefined) dotNow = () => transitScene(beat.op, u);
-      if (now && beat.op.shape) dotNow = () => { hideDots(); later = () => dims(dotParts(s).pr, 1) };
+      if (now && beat.op.shape) dotNow = () => shapeScene(s, i, beat.op, u);
+      if (now && beat.op.guide) dotNow = () => guideScene(s, i, beat.op, u, false);
+      if (now && beat.op.tour) dotNow = () => tourScene(s, i, beat.op, u, false);
+      if (now && !dotNow && beat.op.show) dotNow = () => showScene(s, i, beat, u, false);
       acc += beat.dur;
     }
 
@@ -2675,7 +3051,7 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
     lastParts = done ? 0 : part.size;
 
     const beatObj = s.beats[done ? s.beats.length - 1 : bi] || {}, bNow = beatObj.op || {};
-    const outId = bNow.token !== undefined ? 'ids'
+    const directOutId = bNow.token !== undefined ? 'ids'
       : bNow.lesson ? bNow.lesson.writes[0] : bNow.trace ? bNow.trace[2] : bNow.dot ? (beatObj.dot || s.dot).out
       : bNow.mix ? s.mix.out : bNow.coef ? s.coef.out : bNow.write ? s.write.out : bNow.norm ? s.norm.out
       : bNow.conv ? s.conv.out : bNow.fg ? s.fg.out : bNow.beta ? s.beta.out : bNow.kda ? s.kda.out
@@ -2683,6 +3059,8 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
       : bNow.expert ? (bNow.expert === 'select' ? 'W_gu' : s.expert.stages[bNow.expert].out)
       : bNow.merge ? s.merge[bNow.merge].out
       : bNow.words ? [bNow.words].flat()[0] : null;
+    const autoRecv = bNow.recv || (!done && bNow.show && !bNow.guide && !bNow.lesson && !bNow.shape ? beatNextTarget(s, bi) : null);
+    const outId = directOutId || bNow.recv || bNow.guide?.chain?.at(-1) || (bNow.tour === 'attn' ? 'attn_out' : bNow.tour === 'ffn' ? 'residual_out' : null) || autoRecv || bNow.show?.at(-1);
     activeComp = outId ? B[id(s, outId)]?.comp : null;
 
     // In Seg 3 (分词), x0 (词向量) is not yet computed — render it as an uncomputed 6-column blueprint slot waiting for Seg 4
@@ -2690,16 +3068,16 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
       growTo('x0', 0); recvB('x0', 1); dimOneB('x0', .18);
       lit.add('x0');
     }
-    if (bNow.recv) {
-      const rid = id(s, bNow.recv);
+    if (autoRecv) {
+      const rid = id(s, autoRecv);
       light(rid); dimOneB(rid, 0);
       if (B[rid + '/0']) dimOneB(rid + '/0', 0);
-      if (!done) recvB(rid, 1);
+      if (!done && (bNow.recv || !bNow.show?.includes(autoRecv))) recvB(rid, 1);
     }
 
     // Highlight only the active beat's receiving tensor(s) as blueprint slots (docs/3d-teaching-standard.md)
     if (!done) {
-      if (outId && bNow.expert !== 'select') recvB(id(s, outId), 1);
+      if (directOutId && bNow.expert !== 'select') recvB(id(s, directOutId), 1);
       if (bNow.words) for (const w of [bNow.words].flat()) recvB(id(s, w), 1);
       if (bNow.route) { recvB(id(s, s.route.indices), 1); recvB(id(s, s.route.weights), 1) }
       if (bNow.lesson) for (const w of bNow.lesson.writes) recvB(id(s, w), 1);
@@ -2716,18 +3094,29 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
     }
 
     if (cam && follow) camAt(s, done ? dur : tVal);
-    if (done && s.beats.at(-1).op.transit !== undefined) dotNow = () => transitScene(s.beats.at(-1).op, 1);
-    if (done && [3, 35, 38].includes(s.n)) dotNow = () => sequenceScene(s, s.beats.at(-1).op, 1, true);
+    const lastBeat = s.beats.at(-1);
+    if (done && lastBeat.op.transit !== undefined) dotNow = () => transitScene(lastBeat.op, 1);
+    else if (done && [3, 35, 38].includes(s.n)) dotNow = () => sequenceScene(s, lastBeat.op, 1, true);
+    else if (done && lastBeat.op.guide) dotNow = () => guideScene(s, s.beats.length - 1, lastBeat.op, 1, true);
+    else if (done && lastBeat.op.tour) dotNow = () => tourScene(s, s.beats.length - 1, lastBeat.op, 1, true);
+    else if (done && lastBeat.op.show && !lastBeat.op.lesson && !lastBeat.op.shape) dotNow = () => showScene(s, s.beats.length - 1, lastBeat, 1, true);
 
     if (s.focusLabels) {
-      const beat = s.beats[done ? s.beats.length - 1 : bi], pose = s.poses[beat.cam];
-      const visIds = beat.op.lesson
-        ? [...beat.op.lesson.writes, ...beat.op.lesson.reads, ...beat.op.lesson.params]
-        : pose.poseShowLabels
-          ? pose.poseShowLabels
-          : s.lessonData && beat.op.show
-            ? [...beat.op.show, ...(beat.op.recv ? [beat.op.recv] : [])]
-            : [...(pose.ids || []), ...(pose.labels || [])];
+      const idsForBeat = beat => {
+        const p0 = s.poses[beat.cam];
+        return beat.op.lesson
+          ? [...beat.op.lesson.writes, ...beat.op.lesson.reads, ...beat.op.lesson.params]
+          : p0.poseShowLabels
+            ? p0.poseShowLabels
+            : s.lessonData && beat.op.show
+              ? [...beat.op.show, ...(beat.op.recv ? [beat.op.recv] : [])]
+              : [...(p0.ids || []), ...(p0.labels || [])];
+      };
+      const curIdx = done ? s.beats.length - 1 : bi, curBeat = s.beats[curIdx];
+      const visIds = [...idsForBeat(curBeat)];
+      if (!done && curIdx > 0 && s.beats[curIdx - 1].cam !== curBeat.cam && (tVal - acc0) < (curBeat.camT || CAM_T) * .85) {
+        visIds.push(...idsForBeat(s.beats[curIdx - 1]));
+      }
       segLabels.get(s.n).forEach((e, i) => {
         if (e.classList.contains('word')) return;
         e.classList.toggle('off', !visIds.includes(s.labels[i]?.id));
@@ -2824,7 +3213,8 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
     cur = s; goAnim = null; showLabels(n);
     if (switched || restart || t >= durationOf(s)) t = 0;
     if (fresh) {
-      entry = switched ? snap() : (entry || getPose(s, s.beats[0].cam));
+      const curSnap = snap(), b0 = getPose(s, s.beats[0].cam);
+      entry = curSnap.p.distanceTo(b0.p) > 2 ? curSnap : (n === 1 ? start : b0);
       follow = true; post({ ev: 'follow', on: true });
     } else if (!entry) {
       entry = getPose(s, s.beats[0].cam);

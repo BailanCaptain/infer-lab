@@ -2745,7 +2745,7 @@ summary.wiki-toc-part-head::-webkit-details-marker {
    外框通过 --diagram-natural-width 自适应紧贴画布（常规 860–900px 框宽约 930px，T1/T2 宽图 1160px 框宽 1190px 完整显示，
    消除 1200px 栏宽内 900px 图的左右死白又不裁切 1160px 宽架构图）；窄屏与手机在画布内横滚保字号清晰，支持全屏灯箱缩放。 */
 .wiki-diagram {
-  margin: 0 0 16px;
+  margin: 0 auto 16px;
   padding: 12px 14px 14px;
   border: 1px solid var(--color-line);
   border-radius: var(--radius-card);

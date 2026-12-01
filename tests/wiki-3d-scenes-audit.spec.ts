@@ -1,4 +1,4 @@
-import { expect, type Locator, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { COLLECTIVES } from "../src/app/wiki/scene-collective";
 
 test.use({
@@ -35,8 +35,7 @@ async function seekFraction(figure: Locator, fraction: number) {
   }, fraction);
 }
 
-test("14 个宿主页面的 16 个内联 wiki-scene 在首帧、中段与末帧无报错且手机端不撑破卡片", async ({ page }) => {
-  test.setTimeout(180_000);
+async function auditDesktopWikiScenes(page: Page, scenes: readonly (typeof WIKI_SCENES)[number][]) {
   const errors: string[] = [];
   page.on("pageerror", (err) => errors.push(`pageerror: ${err.message}`));
   page.on("console", (msg) => {
@@ -47,7 +46,7 @@ test("14 个宿主页面的 16 个内联 wiki-scene 在首帧、中段与末帧�
   });
 
   await page.setViewportSize({ width: 1440, height: 900 });
-  for (const item of WIKI_SCENES) {
+  for (const item of scenes) {
     await page.goto(`/#/wiki/${item.page}#${item.sceneId}`);
     const fig = page.getByTestId(item.sceneId);
     await fig.scrollIntoViewIfNeeded();
@@ -96,6 +95,30 @@ test("14 个宿主页面的 16 个内联 wiki-scene 在首帧、中段与末帧�
       expect(pdOverlaps).toEqual([]);
     }
   }
+
+  expect(errors).toEqual([]);
+}
+
+test("内联 wiki-scene（1–8）在首帧、中段与末帧无报错且无标签遮挡", async ({ page }) => {
+  test.setTimeout(180_000);
+  await auditDesktopWikiScenes(page, WIKI_SCENES.slice(0, 8));
+});
+
+test("内联 wiki-scene（9–16）在首帧、中段与末帧无报错且无标签遮挡", async ({ page }) => {
+  test.setTimeout(180_000);
+  await auditDesktopWikiScenes(page, WIKI_SCENES.slice(8));
+});
+
+test("6 类典型内联 wiki-scene 在手机端（390×844）不撑破卡片与页面", async ({ page }) => {
+  test.setTimeout(180_000);
+  const errors: string[] = [];
+  page.on("pageerror", (err) => errors.push(`pageerror: ${err.message}`));
+  page.on("console", (msg) => {
+    const txt = msg.text();
+    if (msg.type() === "error" || /THREE\..*warn|buffer.*small|NaN/i.test(txt)) {
+      errors.push(`console.${msg.type()}: ${txt}`);
+    }
+  });
 
   // Representative mobile (390×844) layout & label containment check across scene families
   await page.setViewportSize({ width: 390, height: 844 });

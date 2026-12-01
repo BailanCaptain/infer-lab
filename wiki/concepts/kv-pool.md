@@ -219,6 +219,9 @@ relations:
   - to: mooncake-connector
     kind: builds-on
     note: AscendStore 的 Mooncake 后端在 A2 上复用底层 TransferEngine，但改按内容指纹存取而非 P/D 点对点配对
+  - to: cluster-infrastructure-and-storage
+    kind: builds-on
+    note: 跨节点 KV 缓存池依赖无损参数面网络、集群存储分层（NVMe / 并行文件系统）与业务存储面隔离底座
   - to: recompute-cpu-offload
     kind: alternative-to
     note: 换出保存的是某条被抢占请求的状态，只有它恢复时取回；池按内容指纹存前缀段，谁的开头对上谁能取
@@ -240,7 +243,7 @@ origin: direct
 
 **KV Pool（外部 KV 池）是放在显存之外、多个推理实例都能访问的一块存储：实例把算完的整段 KV 存进去，之后开头相同的请求——哪怕落在另一个实例上——把这些段搬回自己的显存，就不用再算一遍。**
 
-先认两个前置词。[KV cache](kv-cache.md) 是每一层为已经处理过的位置留下的历史（普通 attention 是 k、v，混合模型还有线性 attention 的状态），后面每一步都要回头读它。[prefix caching](prefix-caching.md) 在同一个实例的显存里复用相同开头的 KV cache：开头一样的请求直接指向已经算好的块。KV Pool 把这种复用搬到显存之外：池可以由主机内存、SSD 或别的节点的内存拼成。具体放在哪、能不能跨机器、重启后还在不在，取决于选用的存储后端和部署方式，不由「KV Pool」这个名字决定。
+先认两个前置词。[KV cache](kv-cache.md) 是每一层为已经处理过的位置留下的历史（普通 attention 是 k、v，混合模型还有线性 attention 的状态），后面每一步都要回头读它。[prefix caching](prefix-caching.md) 在同一个实例的显存里复用相同开头的 KV cache：开头一样的请求直接指向已经算好的块。KV Pool 把这种复用搬到显存之外：池可以由主机内存、SSD 或别的节点的内存拼成（跨节点网络平面与本地 NVMe / 共享并行存储的底层选型见 [大规模推理集群基础设施](cluster-infrastructure-and-storage.md)）。具体放在哪、能不能跨机器、重启后还在不在，取决于选用的存储后端和部署方式，不由「KV Pool」这个名字决定。
 
 实例和池之间隔着一个 **KV connector**：vLLM 留给外部存储的插口。调度时它回答「池里还能多提供几个位置」，执行时它把数据搬进搬出。Ascend 上的实现叫 AscendStore，本页主线以它为准；后文另列上游 MooncakeStoreConnector，配置与默认值分别说明。
 

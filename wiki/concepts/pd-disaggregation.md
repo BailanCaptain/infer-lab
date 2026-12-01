@@ -240,6 +240,9 @@ relations:
   - to: cann-hccl
     kind: builds-on
     note: 跨实例 KV 传输依赖设备网络预检、HIXL/RDMA 链路与端口规划
+  - to: cluster-infrastructure-and-storage
+    kind: builds-on
+    note: 跨节点 PD 池的高并发 KV 交接需要独立的无损参数面网络（RoCEv2 + PFC/ECN）与 Rail-Optimized 拓扑支撑
   - to: tensor-parallel
     kind: builds-on
     note: P 与 D 可配置非对称 TP 切分，需理解注意力头分片与重排约束
@@ -266,7 +269,7 @@ origin: direct
 - **调度器。** 每一步决定哪些请求各算几个 token，并从本地块池借块、还块。
 - **实例。** 一套独立启动的 vLLM 服务，有自己的入口、调度器和块池。P、D 是职责名：一个实例可跨多台机器，一台机器也可起多个实例。
 
-先从物理集群视角看清两套独立实例怎样靠连接器接力——左侧 P 实例集中算力并行消化提示词，经中央 Mooncake RDMA 跨实例通道把 KV blocks 搬进右侧 D 实例的本地块池，D 再专注逐词吐出：
+先从物理集群视角看清两套独立实例怎样靠连接器接力——左侧 P 实例集中算力并行消化提示词，经中央 Mooncake RDMA 跨实例通道把 KV blocks 搬进右侧 D 实例的本地块池，D 再专注逐词吐出（机房级三平面网络隔离与 RoCEv2 无损交换底座见 [大规模推理集群基础设施](cluster-infrastructure-and-storage.md)）：
 
 ```wiki-diagram
 file: pd-plate-mooncake-cutaway

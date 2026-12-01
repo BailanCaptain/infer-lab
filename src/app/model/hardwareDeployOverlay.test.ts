@@ -248,6 +248,19 @@ describe("WS2: 新增预设模型键、单卡权重/KV切分透视与单命令�
     expect(resolveExperienceWikiContextLink({ kind: "hardware", params: hwTpParams })?.pageId).toBe(
       "tensor-parallel",
     );
+    // L4 晶粒数据流视角 -> memory-hierarchy-and-data-movement；L0 机柜背面视角 -> cluster-infrastructure-and-storage
+    expect(
+      resolveExperienceWikiContextLink({
+        kind: "hardware",
+        params: new URLSearchParams("vendor=ascend&model=atlas-800t-a2&level=4&flow=decode"),
+      })?.pageId,
+    ).toBe("memory-hierarchy-and-data-movement");
+    expect(
+      resolveExperienceWikiContextLink({
+        kind: "hardware",
+        params: new URLSearchParams("vendor=ascend&model=atlas-800t-a2&level=0&rear=1"),
+      })?.pageId,
+    ).toBe("cluster-infrastructure-and-storage");
   });
 
   it("Red-Team #2–#5: 严格校验全局 DP、阻断拓扑、Shell 拼接/$VAR/非法 dtype/未声明量化/自定义 PP 分段与往返边界", () => {

@@ -117,6 +117,9 @@
 | 昇腾 310P 系列 | 310P、DUO、310P Duo、Atlas 300I DUO | 面向推理部署的昇腾 310P 设备族（框架设备族 `_310P`，常见并列产品型号包括 `Atlas 300I DUO` 与 `Atlas 200I Pro`，二者并非同义词），走专用 `NPUWorker310` 与兼容算子栈。 | hardware-devices | 不支持 `BF16` 与 `npugraph_ex`，须显式指定 `--dtype float16` 并配合专用镜像或量化权重；`Atlas 200I Pro` 的容器设备挂载见 `ascend-env-and-serve`。 |
 | 显存 | 设备内存、HBM | NPU 侧供计算使用的内存，常存权重、KV Cache 和临时结果。 | device-memory | HBM 是内存技术名，不是所有设备内存的同义词；实际预算见 kv-cache-memory-profiling。 |
 | 主机内存 | host memory、CPU 内存 | CPU 一侧的内存，和设备显存分别计算容量。 | device-memory | 不假定容量或速度关系；卸载过程见 kv-cache-cpu-offload。 |
+| DRAM / DDR | 主机内存、DDR4、DDR5 | 采用 1T1C 电容单元、需周期刷新的动态随机存储器；主机侧通过多通道 DIMM 提供大容量中转与调度内存。 | memory-hierarchy-and-data-movement | HBM 底层同样是 DRAM，靠 2.5D 中介层与 3D TSV 超宽总线换取 TB/s 带宽。 |
+| SRAM / Scratchpad | 片上 SRAM、暂存区、L1、UB、Shared Memory | 采用 6T 锁存电路的高速静态存储器；核内 Scratchpad 由算子显式 Tiling 与双缓冲管理，区别于硬件自动换入换出的共享 L2 Cache。 | memory-hierarchy-and-data-movement | 面积昂贵但延迟仅 1 至数周期，是算子融合与 FlashAttention 分块的物理基础。 |
+| Pinned Memory | 锁页内存、pin_memory | 锁定在宿主机物理页框中、不被操作系统换出的主机内存区域，使 PCIe DMA 引擎可跨总线一次直传设备显存。 | memory-hierarchy-and-data-movement | 避免普通 Pageable 内存的 CPU 二次拷贝；大配额须注意宿主机 memlock 限制。 |
 | 静态大页（HugeTLB） | 静态大页、大页内存、HugePages、Static HugePages、vm.nr_hugepages | 启动前在宿主机操作系统预留连续 `2 MiB` 或 `1 GiB` 物理内存页且常驻不换出的专用页池机制。 | host-memory-and-hugepages | 支撑大规模外置 KV 缓存池与 RDMA 锁页传输，大幅减少页表项与 TLB 未命中；容量核对查 `/proc/meminfo` 与 NUMA `sysfs`。 |
 | THP | 透明大页、Transparent HugePages、MADV_HUGEPAGE | 内核在运行期自动或按 `madvise` 提示把普通 `4 KiB` 页合并为 `2 MiB` 大页的动态机制。 | host-memory-and-hugepages | 无需改用专用分配接口（如 Engram 共享表局部启用），但全局开启在内存碎片化时易引发后台拼页停顿抖动。 |
 | TCMalloc / jemalloc | 内存分配器、主机内存分配器、ptmalloc、LD_PRELOAD | 带线程本地缓存的用户态高性能内存分配库，通过 `LD_PRELOAD` 替换默认 `ptmalloc` 以降低多线程锁争用与内存碎片。 | host-memory-and-hugepages | 通用调优推荐 `TCMalloc`；`Atlas A3` 与 `950DT` 的 `Kimi-K3` 等食谱明确禁配 `jemalloc`。 |
@@ -159,13 +162,11 @@
 | Reduce | 归约 | 对组成员输入执行指定操作，仅目标成员得到结果。 | collective-communication | 区别于所有成员都得到结果的 All-Reduce。 |
 | Gather / Scatter | 收集 / 分发 | 分别把各成员分片集中到目标，或从来源分发不同分片。 | collective-communication | 区分集合操作与本地索引。 |
 | Send / Recv | 发送 / 接收 | 两个通信成员之间的点对点数据传输。 | collective-communication | 消息与接收需要匹配。 |
-| DRAM / DDR | 主机内存、DDR4、DDR5 | 采用 1T1C 电容单元、需周期刷新的动态随机存储器；主机侧通过多通道 DIMM 提供大容量中转与调度内存。 | memory-hierarchy-and-data-movement | HBM 底层同样是 DRAM，靠 2.5D 中介层与 3D TSV 超宽总线换取 TB/s 带宽。 |
-| SRAM / Scratchpad | 片上 SRAM、暂存区、L1、UB、Shared Memory | 采用 6T 锁存电路的高速静态存储器；核内 Scratchpad 由算子显式 Tiling 与双缓冲管理，区别于硬件自动换入换出的共享 L2 Cache。 | memory-hierarchy-and-data-movement | 面积昂贵但延迟仅 1 至数周期，是算子融合与 FlashAttention 分块的物理基础。 |
-| Pinned Memory | 锁页内存、pin_memory | 锁定在宿主机物理页框中、不被操作系统换出的主机内存区域，使 PCIe DMA 引擎可跨总线一次直传设备显存。 | memory-hierarchy-and-data-movement | 避免普通 Pageable 内存的 CPU 二次拷贝；大配额须注意宿主机 memlock 限制。 |
 | ToR / Leaf-Spine Clos | 机顶交换机、叶脊网络、Clos 拓扑 | 机柜顶部汇聚交换机（ToR）与两层叶脊全互联无阻塞交换架构，构成 AI 集群跨机柜互联骨架。 | cluster-infrastructure-and-storage | 与轨优化（Rail-Optimized）布线结合可减少同号卡跨 Spine 跳数。 |
 | Rail-Optimized | 轨优化 | 把每台多卡服务器的第 k 号加速卡网口连入同一组第 k 轨叶交换机，使跨机同号卡通信一跳直达的 AI 集群布线拓扑。 | cluster-infrastructure-and-storage | 常配合自适应路由缓解跨轨 All-to-All 时的静态 ECMP 哈希极化。 |
 | PFC / ECN / DCQCN | 优先级流量控制、显式拥塞通知、无损以太网 | RoCEv2 无损以太网协同防丢包机制：ECN + DCQCN 在拥塞初现时端到端温柔降速，PFC 作为链路级暂停帧防丢包兜底。 | cluster-infrastructure-and-storage | 须配置独立无损队列与 PFC 死锁检测，防止反压扩散成暂停风暴。 |
 | 并行文件系统 / 3FS | Lustre、OceanStor Pacific、DeepSeek 3FS、共享存储 | 将单个大文件切块条带分布到多台存储节点、经 RDMA 聚合百 GB/s 至 TB/s 并发吞吐的分布式存储底座。 | cluster-infrastructure-and-storage | 解决数十上百推理节点同时冷启动拉取大权重时打爆单出口通用 NAS 的惊群效应。 |
+
 ### 五、RFork 权重快载
 
 RFork 是社区上游 `vllm-ascend main` 中的实验性跨实例权重快载机制；下面只收 RFork 特有的词，和前四节重复的（TP / PP / EP / DP、rank、world size、MoE、expert、MTP、MLA、quantization、shape、dtype 等）不再重列。

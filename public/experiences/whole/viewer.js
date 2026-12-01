@@ -76,7 +76,7 @@ const MODELS={
    {title:'灵衢 (UB) 高速通道侧',sub:'7 路灵衢 + 1 路 RoCE · 双向 784 GB/s',pos:[.20,.11,.62],side:[1,1]}
   ],
   boundary:'单机 10U 形态、8×128 GB 显存、双向 784 GB/s 灵衢互联、64×400GE QSFP-DD 接口与 LAAC 液冷辅助风冷依据华为 Atlas 800I/800T A3 公开规格；内部管路与晶粒排布为架构示意。',
-  wiki:[['hardware-devices','超节点与 MemFabric'],['cluster-infrastructure-and-storage','机柜、网络与共享存储'],['ai-qos','A3 灵衢网络与 AI QoS']],
+  wiki:[['hardware-devices','超节点与 MemFabric'],['memory-hierarchy-and-data-movement','五级存储与数据搬运'],['cluster-infrastructure-and-storage','机柜、网络与共享存储'],['ai-qos','A3 灵衢网络与 AI QoS']],
   url:'https://e.huawei.com/cn/products/computing/ascend'
  },
  'atlas-800-3000':{
@@ -253,7 +253,7 @@ const MODELS={
    {title:'盲插 NVLink 5 引出端',sub:'汇入机柜中置 9 台 NVLink Switch 托盘',pos:[.20,.10,-.58],side:[1,1]}
   ],
   boundary:'18 台 1U 计算托盘（每台 2×Grace + 4×B200 冷板直冷，外围网卡与 NVMe 存储辅以托盘风扇风冷）、中置 9 台 NVLink Switch 托盘、前置免滴漏快换头及背部盲插依据 NVIDIA DGX GB200 用户指南示意，非机房施工图。',
-  wiki:[['hardware-devices','超节点与单机边界对照'],['cluster-infrastructure-and-storage','机柜、网络与共享存储'],['expert-parallel','大规模专家并行 EP']],
+  wiki:[['hardware-devices','超节点与单机边界对照'],['memory-hierarchy-and-data-movement','五级存储与数据搬运'],['cluster-infrastructure-and-storage','机柜、网络与共享存储'],['expert-parallel','大规模专家并行 EP']],
   url:'https://www.nvidia.com/en-us/data-center/gb200-nvl72/'
  },
  'h100-nvl-pcie':{

@@ -77,6 +77,9 @@ verified:
   - main
 evidence: S
 relations:
+  - to: memory-hierarchy-and-data-movement
+    kind: builds-on
+    note: 承接主机 DDR DRAM、Page Cache、Pinned Memory 与 PCIe DMA 搬运原理，进一步深入宿主机大页页表与锁页注册调优
   - to: device-memory
     kind: builds-on
     note: 先分清主机 DRAM 与设备 HBM 两本独立内存账，再深入主机侧的页表粒度、锁页注册与分配器
@@ -96,7 +99,7 @@ contradicts: []
 updated: '2026-11-27'
 ---
 
-**静态大页（Static HugePages，Linux 内核机制名为 HugeTLB）是指在服务启动前，由操作系统预先从物理内存中划出一批连续的 `2 MiB` 或 `1 GiB` 大尺寸内存页组成专用池，且常驻内存永不换出到磁盘交换区（Swap）。** 在纯单卡小模型推理中，主机内存（DRAM）只负责暂存权重文件与 Python 对象，默认 `4 KiB` 小页足以应付；但一旦请求走到[外置 KV 缓存池](kv-pool.md)、[PD 分离跨机 KV 传输](mooncake-connector.md)、[本机 DRAM 卸载](kv-cache-cpu-offload.md)或 [Engram 主机条件记忆表](engram-conditional-memory.md)，主机侧要维护数十乃至数百 GiB 的高速张量池并交给网卡或 NPU 直接读写，宿主机内存底座的页粒度、锁页额度与分配器就成了决定吞吐和尾时延的关键地基。
+**静态大页（Static HugePages，Linux 内核机制名为 HugeTLB）是指在服务启动前，由操作系统预先从物理内存中划出一批连续的 `2 MiB` 或 `1 GiB` 大尺寸内存页组成专用池，且常驻内存永不换出到磁盘交换区（Swap）。** 在纯单卡小模型推理中，主机内存（DRAM，其与 SSD / HBM 的五级存储边界见 [存储层级与数据搬运](memory-hierarchy-and-data-movement.md)）只负责暂存权重文件与 Python 对象，默认 `4 KiB` 小页足以应付；但一旦请求走到[外置 KV 缓存池](kv-pool.md)、[PD 分离跨机 KV 传输](mooncake-connector.md)、[本机 DRAM 卸载](kv-cache-cpu-offload.md)或 [Engram 主机条件记忆表](engram-conditional-memory.md)，主机侧要维护数十乃至数百 GiB 的高速张量池并交给网卡或 NPU 直接读写，宿主机内存底座的页粒度、锁页额度与分配器就成了决定吞吐和尾时延的关键地基。
 
 ```wiki-diagram
 file: host-hugepages-vs-thp

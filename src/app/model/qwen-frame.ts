@@ -218,9 +218,23 @@ export function resolveExperienceWikiContextLink({
           { pageId: "hardware-devices", shortTitle: "NPU、板卡与机柜" },
         );
       }
+    } else if (
+      params.get("level") === "4" &&
+      ["decode", "l2", "interconnect"].includes((params.get("flow") ?? "").trim().toLowerCase())
+    ) {
+      candidates.push(
+        { pageId: "memory-hierarchy-and-data-movement", shortTitle: "五级存储与数据搬运" },
+        { pageId: "ai-core", shortTitle: "AI Core 计算与搬运" },
+      );
     } else if (params.get("view") === "npu" || params.get("level") === "4") {
       candidates.push(
         { pageId: "ai-core", shortTitle: "AI Core 计算与搬运" },
+        { pageId: "memory-hierarchy-and-data-movement", shortTitle: "五级存储与数据搬运" },
+        { pageId: "hardware-devices", shortTitle: "NPU、板卡与机柜" },
+      );
+    } else if (params.get("rear") === "1" && (!params.get("level") || params.get("level") === "0")) {
+      candidates.push(
+        { pageId: "cluster-infrastructure-and-storage", shortTitle: "机柜、网络与共享存储" },
         { pageId: "hardware-devices", shortTitle: "NPU、板卡与机柜" },
       );
     } else if (params.get("model") === "ascend-950dt") {

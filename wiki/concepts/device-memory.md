@@ -128,6 +128,9 @@ relations:
   - to: hardware-devices
     kind: builds-on
     note: 先明确设备边界，才能回答某段内存归哪个设备使用
+  - to: memory-hierarchy-and-data-movement
+    kind: builds-on
+    note: 先理解主机 DDR DRAM、PCIe DMA 锁页搬运与 3D 堆叠 HBM 的物理介质与带宽差距，再核对主机与设备两本内存账
   - to: matmul-and-weights
     kind: builds-on
     note: 权重矩阵作为推理期最大静态常驻项，决定了单卡显存预算的起点

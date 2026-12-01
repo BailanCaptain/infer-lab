@@ -113,6 +113,9 @@ relations:
   - to: kv-cache
     kind: builds-on
     note: 备份和搬回的对象
+  - to: memory-hierarchy-and-data-movement
+    kind: builds-on
+    note: 理解主机 DDR DRAM、锁页内存（Pinned Memory）与 PCIe DMA 搬运带宽上限，才能判断从主机搬回 KV 是否比重算更快
   - to: recompute-cpu-offload
     kind: alternative-to
     note: 同样把 KV 存到主机，但在抢占那一刻只存被抢占的那条请求
@@ -151,7 +154,7 @@ file: kv-cache-cpu-offload
 - **前缀被挤掉。** [Prefix caching](prefix-caching.md) 让开头相同的请求共用已经算好的块，前提是这些块还在显存里。缓存池满了，暂时没人用的旧块会被新请求拿走，下一条同开头的请求只好重算。
 - **请求被抢占。** 调度器收回请求的块、清零已算位置；重新排入时还会查询可复用前缀。若本地和外部都没有可用副本，才从头重算（混合五组缓存模型的抢占容量与恢复范围见后文[异构五组缓存的主机卸载块数与多组限制](#异构五组缓存的主机卸载块数与多组限制)）。
 
-主机内存和显存是两块分开记账的内存（见[主机内存与显存](device-memory.md)）。把显存留不住的那部分放到主机，相当于给 KV cache 多加了一层存储。**这一层有用的前提是：从主机搬回来比重算快。**
+主机内存和显存是两块分开记账的内存（见[主机内存与显存](device-memory.md)，主机 DDR DRAM 经锁页内存与 PCIe DMA 搬入 HBM 的物理带宽差距见[存储层级与数据搬运](memory-hierarchy-and-data-movement.md)）。把显存留不住的那部分放到主机，相当于给 KV cache 多加了一层存储。**这一层有用的前提是：从主机搬回来比重算快。**
 
 它也有代价：
 

@@ -93,6 +93,9 @@ relations:
     note: >-
       与推理期通过 HCCL 做集合通信不同，RFork 启动期借 YuanRong
       传输引擎（HIXL/RDMA）完成点对点权重直读，两者共用底层昇腾互联与网卡拓扑
+  - to: cluster-infrastructure-and-storage
+    kind: builds-on
+    note: 承接集群共享存储惊群瓶颈与参数面 RDMA 网络底座，说明 RFork 为何在弹性扩容时以跨卡直读绕开磁盘与 NAS 出口
   - to: ascend-model-onboarding
     kind: builds-on
     note: 新模型上线默认走磁盘加载并经受昇腾量化与权重排布约束，RFork 在同构扩容时替换其中的权重读取阶段
@@ -104,7 +107,7 @@ updated: '2026-11-19'
 
 ## 已经有实例在跑同一个模型，新实例还要从存储再读一遍权重吗
 
-设想实例 A 已经起好、正在服务请求。流量涨了，要再起一个一模一样的实例 B。B 开始算之前，得先把模型权重放进自己的 NPU 显存。默认做法是把 A 当初走过的路再走一遍：从磁盘或共享存储读 checkpoint（模型权重检查点）文件，挑出本卡那一份拷进显存，再做一遍昇腾的后处理（标准上线流程见[新模型上线速查](ascend-model-onboarding.md)，启动步骤见 [Worker 生命周期](npu-worker-lifecycle.md)）。
+设想实例 A 已经起好、正在服务请求。流量涨了，要再起一个一模一样的实例 B。B 开始算之前，得先把模型权重放进自己的 NPU 显存。默认做法是把 A 当初走过的路再走一遍：从磁盘或共享存储读 checkpoint（模型权重检查点）文件，挑出本卡那一份拷进显存，再做一遍昇腾的后处理（多机并发读盘的存储惊群瓶颈见 [大规模推理集群基础设施](cluster-infrastructure-and-storage.md)，标准上线流程见[新模型上线速查](ascend-model-onboarding.md)，启动步骤见 [Worker 生命周期](npu-worker-lifecycle.md)）。
 
 可这份权重 A 的显存里本来就有，而且已经是处理好的样子。**RFork（Tensor Remote Fork）用点对点显存直读替代从存储反复读取权重。** 来源实例（seed，即 A）对外公布可读的权重显存地址范围；新启动的接收方实例（consumer / receiver，即 B）先在本卡搭好空模型、开好空位，再经点对点高速传输通道把对应字节直接读进自己的显存。读取完成后，B 用本地显存里的权重独立推理；借不到或读取失败时，安全清理后退回默认路径从存储加载。
 

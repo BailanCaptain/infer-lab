@@ -77,6 +77,9 @@ verified:
   - main
 evidence: C
 relations:
+  - to: cluster-infrastructure-and-storage
+    kind: builds-on
+    note: 理解多节点并发扩容从通用 NAS 拉取大权重时的惊群带宽瓶颈，才能看清用卡间网络点对点传权重的工程价值
   - to: glm-5-3-flash-two-node
     kind: builds-on
     note: 挂靠启动时加载权重这一站，固定双机部署仍走存储加载
@@ -122,7 +125,7 @@ rawSources:
 
 ## 已有一张卡装好了模型，新实例还要从文件重读吗？
 
-**NetLoader 是启动阶段的 P2P（Peer-to-Peer，点对点）卡间权重加载器：当一台机器或集群里已有一份 `Qwen3-8B` 实例装好了模型权重（计算所用参数），扩容拉起的新实例可以直接向旧实例请求同一分片，通过卡间网络把参数复制到新 NPU 的模型空位里，省去重复读盘。** 这里供权重的旧实例称为 server（供方），取权重的新实例称为 client（接收方），两者都可以对外提供推理服务。
+**NetLoader 是启动阶段的 P2P（Peer-to-Peer，点对点）卡间权重加载器：当一台机器或集群里已有一份 `Qwen3-8B` 实例装好了模型权重（计算所用参数），扩容拉起的新实例可以直接向旧实例请求同一分片，通过卡间网络把参数复制到新 NPU 的模型空位里，省去重复读盘（多机并发从共享存储读盘的惊群瓶颈与存储底座选型见 [大规模推理集群基础设施](cluster-infrastructure-and-storage.md)）。** 这里供权重的旧实例称为 server（供方），取权重的新实例称为 client（接收方），两者都可以对外提供推理服务。
 
 ```wiki-diagram
 file: netloader-guide-intuition

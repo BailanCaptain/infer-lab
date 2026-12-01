@@ -53,6 +53,9 @@ verified:
   - main
 evidence: C
 relations:
+  - to: cluster-infrastructure-and-storage
+    kind: builds-on
+    note: 先建立物理机房 42U 机柜功耗、三平面网络隔离与共享存储惊群瓶颈的底层认知，再在本页编排多实例 K8s 代理与冷启动探针
   - to: data-parallel
     kind: builds-on
     note: 先理解 DP 组内通信与 MoE 跨 DP 共享 EP 的基本机制，再在本页决策采用外部 DP 还是独立副本

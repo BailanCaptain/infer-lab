@@ -88,6 +88,9 @@ relations:
   - to: ai-core
     kind: builds-on
     note: 分清设备侧 HBM（GM）与片上高速缓冲（L1/L0 与 UB）及 Cube/Vector 分工，才能理解片上分块为何省带宽
+  - to: memory-hierarchy-and-data-movement
+    kind: builds-on
+    note: 理解 HBM 与核内片上 SRAM 之间数量级的带宽与延迟落差，才能看清不落盘写回中间分数矩阵的物理动因
 contradicts: []
 updated: '2026-11-23'
 ---
@@ -98,7 +101,7 @@ updated: '2026-11-23'
 
 ## 朴素注意力为什么会把显存与 HBM 带宽同时撑爆？
 
-按教科书的三步写法，设备要先算完整张打分表 $S = QK^\top / \sqrt{d}$ 写回设备内存 **HBM**（高带宽显存，昇腾文档中也称全局内存 GM，见 [AI Core](ai-core.md)）。第二步把 $S$ 重新读出来按行做 Softmax 得到权重表 $P$ 再写回 HBM，第三步再把 $P$ 读出来乘 $V$ 写出最终输出 $O$。
+按教科书的三步写法，设备要先算完整张打分表 $S = QK^\top / \sqrt{d}$ 写回设备内存 **HBM**（高带宽显存，昇腾文档中也称全局内存 GM；HBM 与核内片上 SRAM 的物理带宽差距见 [存储层级与数据搬运](memory-hierarchy-and-data-movement.md) 与 [AI Core](ai-core.md)）。第二步把 $S$ 重新读出来按行做 Softmax 得到权重表 $P$ 再写回 HBM，第三步再把 $P$ 读出来乘 $V$ 写出最终输出 $O$。
 
 拿本站标准标尺 **`Qwen3-8B`** 算一笔实账就能看清灾难出在哪里。`Qwen3-8B` 每层有 `32` 个查询头（`num_attention_heads = 32`）、`8` 个键值头（`num_key_value_heads = 8`），头维度 $d = 128$，采用 `BF16`（每元素 `2 B`）。当单条长上下文来到 $N = 32768$（`32K` token）时，输入 $Q$ 本身只有 $32768 \times 32 \times 128 \times 2\text{ B} = 256\text{ MiB}$，本层 $K$ 或 $V$ 更是只有 `64 MiB`。可一旦把 `[32, 32768, 32768]` 的打分矩阵 $S$ 实体化写进 HBM，仅**单层**一张 `BF16` 分数表的体积就高达：
 

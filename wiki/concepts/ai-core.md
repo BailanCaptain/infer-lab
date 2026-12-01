@@ -94,6 +94,9 @@ relations:
   - to: hardware-devices
     kind: builds-on
     note: 先分清 NPU 裸片、板卡、服务器与四族硬件档案（A2/A3/310P/A5），再进入核内单元
+  - to: memory-hierarchy-and-data-movement
+    kind: builds-on
+    note: 承接 HBM、片上共享 L2 与核内 Scratchpad SRAM 的物理权衡，解释 AI Core 为何必须靠 MTE 分块双缓冲掩盖访存延迟
   - to: device-memory
     kind: builds-on
     note: 区分主机内存与设备侧 HBM（GM）的容量及带宽边界

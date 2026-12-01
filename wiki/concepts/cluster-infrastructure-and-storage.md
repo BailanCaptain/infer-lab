@@ -65,19 +65,7 @@ relations:
     note: 单机内部 NVMe SSD、主机 DRAM、PCIe DMA 与 HBM 的逐级搬运由该页拆解，本页将其延伸至跨机柜集群存储与多平面网络
   - to: cann-hccl
     kind: builds-on
-    note: 本页讲清底层 RoCEv2、Rail-Optimized Leaf-Spine 与无损队列，集合通信库如何把算子映射到物理链路见该页
-  - to: cluster-serving
-    kind: builds-on
-    note: 看懂本页的物理机柜、网络平面与存储底座后，再在该页学习 K8s 外部 DP 编排、前缀感知路由与优雅摘流
-  - to: netloader-guide
-    kind: builds-on
-    note: 弹性扩容想绕开共享存储带宽瓶颈时，实例间经 HCCL 直传权重的细节见该页
-  - to: rfork
-    kind: builds-on
-    note: 基于 Planner 与租约的跨实例零拷贝权重快载机制详见该专题
-  - to: kv-pool
-    kind: builds-on
-    note: 当并行存储/NVMe 不仅存模型权重还承接跨节点外置 KV 缓存时，接续阅读该页与 UCM
+    note: 承接 CANN/HCCL 的机内与跨机通信语义，本页向下补齐 RoCEv2 无损以太网、Rail-Optimized Leaf-Spine 与物理机房布线底座
 contradicts: []
 updated: '2026-11-30'
 ---

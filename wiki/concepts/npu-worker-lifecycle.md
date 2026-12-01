@@ -121,6 +121,9 @@ relations:
   - to: hardware-devices
     kind: builds-on
     note: 先明确物理板卡、A3 双裸片与软件可见 NPU 的对应关系，才能看懂单卡 Worker 绑卡与 SoC 校验
+  - to: memory-hierarchy-and-data-movement
+    kind: builds-on
+    note: 第③步权重冷启动涉及本地 SSD → 主机 Page Cache / Pinned Memory → PCIe DMA → HBM 逐级搬运，物理链路见该页
   - to: cann-hccl
     kind: builds-on
     note: 第②步建立 TP/PP/DP/EP 通信域依赖 HCCL 与底层 CANN 运行时
@@ -167,7 +170,7 @@ rawSources:
 - **录图（ACL Graph）**：把单步神经网络计算（前向）的设备算子序列预先捕获下来，在逐词生成（decode）阶段按固定档位直接回放（见[图执行](graph-mode-layer.md)与 [ACL Graph](acl-graph.md)）。
 - **EngineCore**：负责统一调度请求、裁定并管理 KV 块编号的引擎核心进程。
 
-每张 NPU 上的 `NPUWorker` 沿着同一条六步流水线就位：先打补丁注算子、绑卡拍快照并建通信组、装入本卡权重并做分形转换，再试跑量出可用 KV 预算并回报缓存规格。等 `EngineCore` 收齐各卡数字、统一块数并发回配置后，每张卡一次切出物理缓存池，最后按开关与图配置完成预热及 ACL Graph 录图：
+每张 NPU 上的 `NPUWorker` 沿着同一条六步流水线就位：先打补丁注算子、绑卡拍快照并建通信组、装入本卡权重并做分形转换（磁盘权重经主机 Page Cache、锁页内存与 PCIe DMA 搬入 HBM 的物理路径见 [存储层级与数据搬运](memory-hierarchy-and-data-movement.md)），再试跑量出可用 KV 预算并回报缓存规格。等 `EngineCore` 收齐各卡数字、统一块数并发回配置后，每张卡一次切出物理缓存池，最后按开关与图配置完成预热及 ACL Graph 录图：
 
 ```wiki-diagram
 file: worker-lifecycle

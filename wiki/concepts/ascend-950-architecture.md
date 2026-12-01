@@ -24,6 +24,7 @@ sources:
   - 'vllm-ascend@c09d3e20:vllm_ascend/device/hardware_profile.py#L35-L215'
 relations:
   - { to: ai-core, kind: builds-on, note: Cube、Vector、Scalar 与矩阵乘算例由原页解释，本页聚焦 950 的新增通路 }
+  - { to: memory-hierarchy-and-data-movement, kind: builds-on, note: 先建立 HBM、片上共享 L2 与核内 Scratchpad SRAM 的带宽–延迟直觉，再看 950 如何用 128 MB L2 与 L0C→UB 直通省去绕路 }
   - { to: device-memory, kind: builds-on, note: 主机与设备、容量与带宽、权重和 KV 的基本记账继续复用原页 }
   - { to: low-precision-formats, kind: builds-on, note: 元素编码、分组、缩放和文件精度的唯一解释出处 }
   - { to: hardware-devices, kind: builds-on, note: 部署前确认完整产品型号，不把芯片、卡和服务器当成同一层 }
@@ -48,7 +49,7 @@ file: ascend-950-plate-cutaway
 大模型里几乎每层都在重复“先做矩阵乘、紧接着逐项加工结果”的组合——比如线性层算完乘加立刻做反量化与激活函数，或者注意力里算完 $QK^\top$ 矩阵乘立刻做 `Softmax` 指数归一化。芯片里干这两类活的是两种专门硬件：**Cube 核**（矩阵计算单元，一次吞吐一整块矩阵乘加）和 **Vector 核**（向量计算单元，负责逐元素加减、激活与规约求和）。
 
 先把这趟接力沿途经过的存储站点认清：
-- **GM（Global Memory，设备全局主存）**：整颗芯片共享的几十到上百 GB 高带宽显存空间（HBM），长期存放模型权重、KV cache 和完整张量，容量大但离计算核最远；
+- **GM（Global Memory，设备全局主存）**：整颗芯片共享的几十到上百 GB 高带宽显存空间（HBM），长期存放模型权重、KV cache 和完整张量，容量大但离计算核最远（完整五级存储介质与带宽落差见 [存储层级与数据搬运](memory-hierarchy-and-data-movement.md)）；
 - **L1（一级片上缓冲，512 KB）与 L0A / L0B / L0C（矩阵输入缓冲各 64 KB、累加结果缓冲 256 KB）**：紧贴着 Cube 核的片上高速暂存区，相当于矩阵乘法器手边的备料台与出菜台；
 - **UB（Unified Buffer，向量核统一片上缓冲，每个 Vector 核 256 KB）**：紧贴着 Vector 核的片上工作台（注意不要与后文跨卡互联协议 `Unified Bus` 混淆，两者缩写都是 UB）。
 

@@ -59,21 +59,9 @@ relations:
   - to: hardware-devices
     kind: builds-on
     note: 先认清芯片、板卡、整机与机柜的物理装配，再在本页拆解同一台机器内部五级存储介质与数据通路
-  - to: device-memory
-    kind: builds-on
-    note: 本页讲清主机 DRAM、PCIe DMA 与 HBM 的物理机制，显存七段预算与 OOM 排障接续看该页
-  - to: ai-core
-    kind: builds-on
-    note: 本页对比片上 L2 与核内 Scratchpad 分工，AI Core 内部 Cube/Vector 流水与算子融合接续看该页
   - to: roofline-and-metrics
     kind: builds-on
-    note: 本页解释为什么搬运比计算贵，算术强度与算力/带宽屋顶曲线的定量推导接续看该页
-  - to: ascend-flash-attention
-    kind: builds-on
-    note: FlashAttention 之所以不把注意力得分矩阵写回 HBM，根源正是本页拆解的 HBM 与片上 SRAM 带宽差
-  - to: host-memory-and-hugepages
-    kind: builds-on
-    note: 主机侧锁页内存、memlock 上限与静态大页的内核调优细节接续看该页
+    note: 承接算力屋顶与带宽斜坡，从五级存储的物理容量–带宽–延迟权衡解释搬运墙的根源
 contradicts: []
 updated: '2026-11-30'
 ---

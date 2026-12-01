@@ -174,6 +174,9 @@ relations:
   - to: mooncake-connector
     kind: builds-on
     note: P2P 模式由 Mooncake 承担 P 到 D 的传输
+  - to: cluster-infrastructure-and-storage
+    kind: builds-on
+    note: UCM 第三层持久化依赖共享文件或并行文件系统（NFS / 3FS）与集群存储网络，存储选型边界见该页
   - to: kv-pool
     kind: alternative-to
     note: 同经 KV connector 复用外部前缀：AscendStore KV Pool 在 vllm-ascend 仓内直接管理显存区间与键名；UCM 通过薄转发外壳对接独立三层持久存储与多后端，并支持集中式 PD 交接
@@ -190,7 +193,7 @@ origin: direct
 
 ## UCM 是什么？
 
-单靠计算卡显存里的内置 [前缀缓存（prefix caching）](prefix-caching.md)，算好的长提示词既跨不出单个实例，引擎一重启也会清零；纯内存池虽然能跨实例共享，容量仍受集群 DRAM 上限约束。**UCM（Unified Cache Manager，统一缓存管理器）是通过 vLLM `KV connector` 接口接入的三层外部缓存系统。它把算好的前缀 [KV cache](kv-cache.md) 从显存延伸到本机内存快取，再异步写入共享文件或分布式存储（如 NFS、3FS），让挂载同一后端的兼容实例及重启后的新进程都能取回历史前缀、跳过重复 Prefill。**
+单靠计算卡显存里的内置 [前缀缓存（prefix caching）](prefix-caching.md)，算好的长提示词既跨不出单个实例，引擎一重启也会清零；纯内存池虽然能跨实例共享，容量仍受集群 DRAM 上限约束。**UCM（Unified Cache Manager，统一缓存管理器）是通过 vLLM `KV connector` 接口接入的三层外部缓存系统。它把算好的前缀 [KV cache](kv-cache.md) 从显存延伸到本机内存快取，再异步写入共享文件或分布式存储（如 NFS、3FS；各类共享与并行存储底座的吞吐与适用边界见 [大规模推理集群基础设施](cluster-infrastructure-and-storage.md)），让挂载同一后端的兼容实例及重启后的新进程都能取回历史前缀、跳过重复 Prefill。**
 
 它与 [AscendStore KV Pool](kv-pool.md#kv-pool-是什么)、[LMCache](lmcache.md) 插在同一个 vLLM `KV connector` 接口上：调度阶段回答“在本地显存命中之外，外部还能接着补多少个位置”，执行阶段通过 `UCMConnector` 把外部数据搬进引擎刚分好的显存块，并将新算出的完整块异步写出。模型前向与显存块分配依然完全归 vLLM 掌管，UCM 专注管理显存之外的多级缓存编排、持久化与淘汰——当然，跨介质读取耗时、主机内存与存储写带宽都得算进成本账，只有“取回时间 < 重算时间”的长前缀场景才真正划算。
 

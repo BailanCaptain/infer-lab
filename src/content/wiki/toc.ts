@@ -93,12 +93,12 @@ const PARTS: Pick<TocPart<never>, "id" | "title" | "blurb">[] = [
   {
     id: "hardware",
     title: "昇腾硬件体系、注意力分块与现代量化",
-    blurb: "四族昇腾硬件、FlashAttention 算子族与低比特量化双路径",
+    blurb: "四族昇腾硬件、五级存储与数据搬运、FlashAttention 算子族与低比特量化双路径",
   },
   {
     id: "distributed",
     title: "集合通信原语、分布式并行与负载均衡",
-    blurb: "HCCL 原语、四维基础并行、高阶耦合链与 DP/EP 动态负载均衡",
+    blurb: "HCCL 原语、机柜网络与共享存储底座、四维基础并行、高阶耦合链与 DP/EP 负载均衡",
   },
   {
     id: "disaggregation",

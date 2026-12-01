@@ -242,7 +242,7 @@ file: cann-hccl
 
 HCCS 是昇腾设备互联，RoCE 是基于以太网的远程内存访问通信，PCIe 连接主机与设备等部件，Unified Bus 是统一互联总线。具体可用路径取决于产品、拓扑与软件配套。All-Gather、All-to-All 等操作的输入输出与传输量统一见[通信基础](collective-communication.md)，网线或总线的名称无法决定应该拼接还是求和。在 `Ascend 910B3`（`CANN 9.1.0`）的独立 `TP=4` HCCS `All-Reduce` 微基准中，单次 `16 MiB` 归约实测按**累计 HCCS 传输时间**折算的吞吐为 `17.71 ~ 17.74 GB/s`（`25.165824 MB / 1.4208 ms` 累计 HCCS Transit Time），而算子单次 `Elapse Time` 为 `0.5251 ms` / `522.66 µs`（该吞吐分母是累计传输时长，不可与每处理器 7 条 HCCS 链并行理论峰值 `392 GB/s` 直接相除对比利用率），完整链路数据见[通信基础 910B3 真机标尺](collective-communication.md#ascend-910b3-真机标尺tp4-hccs-all-reduce-微基准与理论峰值落差)与 [Ascend 910B3 实测基线](../sources/ascend-910b3-measured-baseline.md)。
 
-放大到双机 16 卡部署时，机内高速总线与跨机网络构成两级物理通路——下图用双节点立体剖面直标机内 `HCCS`、跨机 `RoCE` 网口与中央交换机，并与逻辑上的 TP、DP、EP 通信域一一对应（也可直接切到 [Atlas 800T A2 机内 HCCS 3D 拆机视角](#/hardware?vendor=ascend&model=atlas-800t-a2&level=2) 或 [42U 机柜背面 RoCE 光纤理线 3D 视角](#/hardware?vendor=ascend&model=atlas-800t-a2&level=0&rear=1) 观察实体接口与走线）：
+放大到双机 16 卡部署时，机内高速总线与跨机网络构成两级物理通路——下图用双节点立体剖面直标机内 `HCCS`、跨机 `RoCE` 网口与中央交换机，并与逻辑上的 TP、DP、EP 通信域一一对应（整座机房的三平面网络隔离、Rail-Optimized Leaf-Spine 拓扑与 RoCEv2 无损 PFC/ECN 机制详见 [大规模推理集群基础设施](cluster-infrastructure-and-storage.md)；也可直接切到 [Atlas 800T A2 机内 HCCS 3D 拆机视角](#/hardware?vendor=ascend&model=atlas-800t-a2&level=2) 或 [42U 机柜背面 RoCE 光纤理线 3D 视角](#/hardware?vendor=ascend&model=atlas-800t-a2&level=0&rear=1) 观察实体接口与走线）：
 
 ```wiki-diagram
 file: cann-hccl-plate-two-node

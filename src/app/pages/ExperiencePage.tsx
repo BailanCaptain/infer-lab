@@ -503,7 +503,9 @@ export function ExperiencePage({ kind }: { kind: "model" | "hardware" }) {
                     params,
                   })}
                 >
-                  标准基座：Qwen3-8B
+                  <span>
+                    <span className="experience-model-role">标准基座：</span>Qwen3-8B
+                  </span>
                 </Link>
                 <Link
                   aria-current={edition === "qwen3-8b" && qwenVariant === "30b-a3b" ? "page" : undefined}
@@ -515,7 +517,9 @@ export function ExperiencePage({ kind }: { kind: "model" | "hardware" }) {
                     params,
                   })}
                 >
-                  MoE 对照：Qwen3-30B-A3B
+                  <span>
+                    <span className="experience-model-role">MoE 对照：</span>Qwen3-30B-A3B
+                  </span>
                 </Link>
                 <Link
                   aria-current={edition === "glm-5-3-flash" ? "page" : undefined}
@@ -526,7 +530,9 @@ export function ExperiencePage({ kind }: { kind: "model" | "hardware" }) {
                     params,
                   })}
                 >
-                  异构旗舰：GLM-5.3-Flash
+                  <span>
+                    <span className="experience-model-role">异构旗舰：</span>GLM-5.3-Flash
+                  </span>
                 </Link>
               </nav>
               <nav className="experience-tabs" aria-label="演示视图">

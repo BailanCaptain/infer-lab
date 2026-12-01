@@ -995,11 +995,11 @@
   }
 }
 @media (max-width: 680px) {
-  .experience-model-switch {
-    display: flex;
-    flex-wrap: wrap;
+  .experience-model-role {
+    display: none;
   }
   .experience-model-switch a {
-    flex: 1 1 auto;
+    padding: 5px 4px;
+    font-size: 12px;
   }
 }

@@ -6,7 +6,7 @@ origin: direct
 legacyAnchors:
   放回-glm-双机哪些分析能用哪些事实要重查: 跨代硬件迁移对照从-atlas-a2-到昇腾-950-哪些能复用哪些要重查
 summary: 从 Atlas A2/A3 分离核绕行主存、离散切片搬运与 FP8 反量化的痛点出发，顺着矩阵结果交给向量计算的小例，讲清昇腾 950 的 CV 片上直通、NDDMA 多维搬运、Buffer ID 同步、SIMD+SIMT 与原生 MXFP8/MXFP4。
-aliases: [Ascend 950, Ascend950, 昇腾950, 950PR, 950DT, A5, DaVinciCore, CV融合, Cube Vector融合, NDDMA, BufferID, Buffer ID, SIMD, SIMT, 950 Unified Buffer, 950 L0C, UMA, DVPP, CMO, AI CPU, Vector Function]
+aliases: [Ascend 950, Ascend950, 昇腾950, 950PR, 950DT, A5, DaVinciCore, CV, CV融合, Cube Vector融合, NDDMA, BufferID, Buffer ID, SIMD, SIMT, 950 Unified Buffer, 950 L0C, UMA, DVPP, CMO, AI CPU, Vector Function]
 chapters: ["07", "19"]
 order: 125
 sources:

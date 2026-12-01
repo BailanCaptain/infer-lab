@@ -10,6 +10,7 @@ aliases:
   - 内存层级
   - Memory Hierarchy
   - DRAM
+  - DDR
   - DDR4
   - DDR5
   - SRAM
@@ -23,6 +24,7 @@ aliases:
   - 硅通孔
   - Interposer
   - 硅中介层
+  - DMA
   - PCIe DMA
   - Pinned Memory
   - 锁页内存

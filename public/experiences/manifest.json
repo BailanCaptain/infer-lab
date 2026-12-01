@@ -345,15 +345,15 @@
     },
     {
       "path": "glm-flow/master/play.js",
-      "bytes": 229663,
+      "bytes": 240925,
       "sourceSha256": "a40be50fdc984e7289820e82fc63750db8baa451365da63ac112760d2f31de9e",
-      "sha256": "5518f7d289e3d39a962f116c5b2845ba86c1463fd6114daf3736b65aabf09ff7"
+      "sha256": "8270e80f33af8951aa9ad2cc2b0c7668ebb509c0e527a490e2364da4cd9811a1"
     },
     {
       "path": "glm-flow/master/segments-rest.js",
-      "bytes": 31205,
+      "bytes": 31234,
       "sourceSha256": "1fc35275dd9498ca065adeae0729f61c350fc2ccf12fe66ada9f1b1cc6d6db2a",
-      "sha256": "1fb4dfadf617147017b92addaff85e8d9333ddbccd52dae5462cc9373fe2d1f8"
+      "sha256": "e30e6b35e2939b2d2c3cd84f5e37495738796f672c6daca9999aad43e51ecdd6"
     },
     {
       "path": "glm-flow/master/segments.js",
@@ -387,9 +387,9 @@
     },
     {
       "path": "qwen-flow/master/index.html",
-      "bytes": 34856,
+      "bytes": 37204,
       "sourceSha256": "115a9b608c0d38566f357dbe9392377680cba580e4d8d921d101f59eed641d65",
-      "sha256": "f422452fe0ecbedf6142e6aafb48b43ec7da0c496eb8da4432e8094dc736fd0b"
+      "sha256": "615fa1f5c8b6f63da18b2e3626a823df955928dc84f00ea85522d8c4020cb422"
     },
     {
       "path": "qwen-flow/master/qwen-arch.js",
@@ -405,21 +405,21 @@
     },
     {
       "path": "qwen-flow/master/qwen-spec.js",
-      "bytes": 20460,
+      "bytes": 20547,
       "sourceSha256": "d9c558679158f1dbeda294d8435ddd27fa88054f19e4a937826bc946144450c8",
-      "sha256": "52df2b0d70273712d79fa68dec90f7fb03ba99f1823d7194360d61403a558a5e"
+      "sha256": "10f76f08e0edc27f6b17b06a72b3a15605ead5da5a829581ec7460146eeecb4d"
     },
     {
       "path": "qwen-flow/master/qwen-stage.js",
-      "bytes": 42990,
+      "bytes": 63297,
       "sourceSha256": "1821f615d9cf936a283bd1d81e467f33782ad165794a34ac2ee4343b2ba7fd86",
-      "sha256": "0ac4e0e5162c1238f351499c01e1d04a8d4293fd46471b04a45d676b20a6138a"
+      "sha256": "02143fd81681721589e26ea64cb26dced02a51a7bfe5b56cd68257e99cb08ba3"
     },
     {
       "path": "qwen-flow/master/qwen-trace.js",
-      "bytes": 24123,
-      "sourceSha256": "66c003b0dcfa2ceace3582a056e574f0bcd169a55bcb88784167f4485dca54b2",
-      "sha256": "66c003b0dcfa2ceace3582a056e574f0bcd169a55bcb88784167f4485dca54b2"
+      "bytes": 42439,
+      "sourceSha256": "5d57d58952808da566f9660ca833de239e3447092c319dcb899cabbfb733ff50",
+      "sha256": "5d57d58952808da566f9660ca833de239e3447092c319dcb899cabbfb733ff50"
     },
     {
       "path": "vendor/THREE-LICENSE.txt",

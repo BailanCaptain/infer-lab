@@ -135,7 +135,7 @@ for(let n=1;n<=7;n++){
  const s=base(n);s.flow=n===3?WORDS.map((w,i)=>`${w} → ${IDS[i]}`):[n<6?'句子 → 编号 → 词向量 → 四路':'45 层 → 隐藏状态 → 下一个词'];
  if(n===1){
   s.labels.push({id:'L00:residual_in',html:'<b>主干入口 (L00)</b><br><i>[6 词, 4 路, 4096]</i>',at:'r'},{id:'L44:residual_out',html:'<b>45 层末端 (L44)</b><br><i>[6 词, 4 路, 4096]</i>',at:'r'});
-  view(s,'sweep',['ids','L00:residual_in','L44:residual_out','next_id'],{dir:[.44,.31,.90],pad:12,margin:.84,sideCard:false,poseShowLabels:['ids','L00:residual_in','L44:residual_out','next_id']});
+  view(s,'sweep',['ids','L00:residual_in','L44:residual_out','next_id'],{dir:[.44,.31,.90],pad:12,margin:.84,shift:[-.15,0],sideCard:false,poseShowLabels:['ids','L00:residual_in','L44:residual_out','next_id']});
   view(s,'entry',['ids','W_embed','x0','L00:residual_in'],{dir:[.30,.28,1],pad:11,sideCard:true,topReserve:148});
   view(s,'exit',['L44:residual_out','h_mean','h_final','W_head','logits','probs','next_id'],{dir:[.36,.28,1],pad:9,sideCard:true,poseShowLabels:['L44:residual_out','W_head','next_id']});
   show(s,'先看整个模型：6 个词从顶部进入，穿过 45 层主干，在底部选出下一个词',['ids','W_embed','x0','L00:residual_in','L44:residual_out','W_head','next_id'],'sweep',3.6,{overview:true,guide:{tag:'01 · 全局数据流：6 个词穿过 45 层生成下一个词',where:'整个模型（45 层主干，每列 4 层 × 12 列）',inn:'输入句子「春天来了，花儿都开了」→ 6 个词位置 [6]',how:'查词表 → 展成 4 路残差 → 逐层经过 L00–L44（第 0–44 层）',out:'末端归一化 + 输出头打 154,880 分 → 选出下一个词',chain:['ids','L00:residual_in','L44:residual_out','next_id'],sweepSpine:true}});
@@ -155,7 +155,7 @@ for(let n=1;n<=7;n++){
    {id:'x0',html:'<b>词向量</b> <i>[6, 4096]</i>',at:'r'}
   );
   view(s,'rule1',['L00:x_attn','L00:W_q','L00:Q'],{dir:[-.18,.26,1],pad:3,sideCard:true});
-  view(s,'rule2',['L00:Q','L00:conv_q','L00:Q_conv'],{dir:[-.18,.26,1],pad:3,sideCard:true});
+  view(s,'rule2',['L00:Q','L00:conv_q','L00:Q_conv'],{dir:[-.18,.26,1],pad:7,shift:[.17,0],sideCard:true});
   view(s,'rule3',['ids','W_embed','x0'],{dir:[.24,.28,1],pad:6,sideCard:true});
   show(s,'一个词一列，权重在结果旁边，箭头连到读写位置',['L00:x_attn','L00:W_q','L00:Q'],'rule1',3.8,{recv:'L00:Q',guide:{tag:'02 · 读图法则 ①：一词一列，左权重、右结果',where:'第 0 层 Q 投影局部',inn:'窄块是激活 [6, 4096]（6 个词各占 1 竖列，每列 4096 个数）',how:'大块是权重 W_q [8192 行, 4096 列]；取权重行与词列点积',out:'沿箭头写入右侧结果 Q [6 词, 8192 维]',chain:['L00:x_attn','L00:Q'],aux:['L00:W_q','L00:Q'],sweepWords:'L00:x_attn',dimsPair:['L00:W_q','L00:x_attn','L00:Q']}});
   show(s,'切分线只画真实分组：64 个头独立分开，亮算淡藏',['L00:Q','L00:conv_q','L00:Q_conv'],'rule2',3.6,{recv:'L00:Q_conv',guide:{tag:'02 · 读图法则 ②：切分线表示真实分头，亮算淡藏',where:'第 0 层短卷积与 64 头切分',inn:'Q [6, 8192] 整列进入因果短卷积核 [8192, 4]',how:'每 128 维画一道真实切分线，分成 64 个独立注意力头',out:'产出 [6 词, 64 头, 128 维]；正在算的块亮，其余淡化保留',chain:['L00:Q','L00:Q_conv'],aux:['L00:conv_q','L00:Q_conv'],sweepHeads:'L00:Q_conv'}});

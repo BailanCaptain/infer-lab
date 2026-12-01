@@ -172,18 +172,20 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
         const bx = boxOf(bs, p.pad || 0, p.z);
         if (p.top) bx.y1 = B[id(s, p.top[0])].y0 + p.top[1];
         if (p.band) { const b = B[id(s, p.band[0])], h = b.y1 - b.y0; bx.y0 = b.y0 + p.band[1] * h; bx.y1 = b.y0 + p.band[2] * h }
-        const micro = microStage();
+        const micro = microStage(), wholeLayer = p.all || p.allLayer !== undefined;
         const narrowCard = !micro && stageW < 700 && COMPACT_OLD.has(s.n);
         const m = micro ? Math.min(.92, p.margin || .92) : p.margin || (p.sideCard || narrowCard ? .95 : .86);
-        const shift = micro && !p.all && p.allLayer === undefined
+        const shift = micro && !wholeLayer
           ? [0, -.26]
           : p.topReserve
             ? [0, -Math.min(.62, p.topReserve / stageH)]
-            : narrowCard
-              ? p.narrowShift || [.5, p.shift?.[1] || 0]
-              : p.sideCard && stageW < 700
-                ? p.narrowShift || [.5, 0]
-                : p.shift || [0, 0];
+            : wholeLayer && p.sideCard
+              ? (stageW < 700 ? (p.narrowShift || [.38, 0]) : (p.shift || [.16, 0]))
+              : narrowCard
+                ? p.narrowShift || [.44, p.shift?.[1] || 0]
+                : p.sideCard && stageW < 700
+                  ? p.narrowShift || [.44, 0]
+                  : p.shift || [0, 0];
         const sh = [...shift];
         let zoom = 1;
         const poseLabels = segLabels.get(s.n).filter((e, i) => {
@@ -1051,16 +1053,46 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
   }
 
   let CW = 360;
-  const DY = 22, PAIRS = (SHOW.length + 2) * DY + 28, GAP = 56, EDGE = 12;
-  const shortStage = () => stageH < 500, dyOf = () => shortStage() ? 15 : DY, tabGap = () => shortStage() ? 8 : 14, edgeOf = () => shortStage() ? 6 : EDGE, pairsOf = () => shortStage() ? 5 * 15 + 16 : PAIRS;
-  const SPOTS = ['r', 'l', 'ru', 'lu', 'rd', 'ld', 'u', 'd', 'TL', 'TR', 'BL', 'BR'];
+  const DY = 22, PAIRS = (SHOW.length + 2) * DY + 28, GAP = 22, EDGE = 12;
+  const shortStage = () => stageH < 500, dyOf = () => shortStage() ? 15 : DY, tabGap = () => shortStage() ? 6 : 10, edgeOf = () => shortStage() ? 6 : EDGE, pairsOf = () => shortStage() ? 5 * 15 + 16 : PAIRS;
+  const SPOTS = ['r', 'l', 'rt', 'lt', 'rb', 'lb', 'u', 'd', 'ru', 'lu', 'rd', 'ld'];
+  const rectGap = (a, b) => Math.hypot(Math.max(0, a[0] - b[2], b[0] - a[2]), Math.max(0, a[1] - b[3], b[1] - a[3]));
+  const clipScreen = b => [Math.max(0, b[0]), Math.max(0, b[1]), Math.min(stageW, b[2]), Math.min(stageH, b[3])];
+  const visBoxes = bs => bs.filter(b => b && b[2] > 1 && b[0] < stageW - 1 && b[3] > 1 && b[1] < stageH - 1).map(clipScreen);
+  const unionBoxes = bs => [Math.min(...bs.map(b => b[0])), Math.min(...bs.map(b => b[1])), Math.max(...bs.map(b => b[2])), Math.max(...bs.map(b => b[3]))];
+  const hugShortY = (x, y, h, fullH, rawBls) => {
+    const vb = visBoxes(rawBls);
+    if (!vb.length) return y;
+    const origBox = [x - 2, y - 2, x + CW + 2, y + h + 2];
+    const noWorse = candY => {
+      const nb = [x - 2, candY - 2, x + CW + 2, candY + h + 2];
+      return vb.every(b => overArea(nb, b) <= overArea(origBox, b) + 1);
+    };
+    const curGap = Math.min(...vb.map(b => rectGap([x, y, x + CW, y + h], b)));
+    if (curGap <= 42) return y;
+    const below = vb.filter(b => b[1] > y + h * .75);
+    if (below.length) {
+      const reserve = Math.min(34, (geo?.ph || 26) + tabGap() + 2);
+      const topB = Math.min(...below.map(b => b[1]));
+      for (const candY of [Math.min(stageH - edgeOf() - h - reserve, topB - reserve - h), Math.min(stageH - edgeOf() - h - reserve, y + Math.max(0, fullH - h))]) {
+        if (candY > y && noWorse(candY)) return candY;
+      }
+    }
+    const above = vb.filter(b => b[3] < y);
+    if (above.length) {
+      const candY = Math.max(edgeOf(), Math.max(...above.map(b => b[3])) + GAP);
+      if (candY < y && noWorse(candY)) return candY;
+    }
+    return y;
+  };
   function spotAt(spot, [x0, y0, x1, y1], h) {
-    const cy = (y0 + y1) / 2, cx = (x0 + x1) / 2, W = stageW, H0 = stageH, ed = edgeOf();
+    const cy = (y0 + y1) / 2, cx = (x0 + x1) / 2, W = stageW, H0 = stageH, ed = edgeOf(), dg = 14, ug = 6;
     const within = (x, y) => { const X = Math.max(ed, Math.min(W - ed - CW, x)), Y = Math.max(ed, Math.min(H0 - ed - h, y)); return { x: X, y: Y, moved: Math.hypot(X - x, Y - y) } };
-    if (typeof spot === 'object') return within(cx + spot.dx, cy + spot.dy);
+    if (typeof spot === 'object') return spot.abs ? within(spot.x, spot.y) : within(cx + spot.dx, cy + spot.dy);
     if (spot.length === 2 && spot === spot.toUpperCase()) return { x: spot[1] === 'L' ? ed : Math.max(ed, W - ed - CW), y: spot[0] === 'T' ? ed : Math.max(ed, H0 - ed - h), moved: 0 };
-    const [x, y] = { r: [x1 + GAP, cy - h * .35], l: [x0 - GAP - CW, cy - h * .35], ru: [x1 + GAP, y0 - GAP - h], lu: [x0 - GAP - CW, y0 - GAP - h],
-      rd: [x1 + GAP, y1 + GAP], ld: [x0 - GAP - CW, y1 + GAP], u: [cx - CW / 2, y0 - GAP - h], d: [cx - CW / 2, y1 + GAP] }[spot];
+    const [x, y] = { r: [x1 + GAP, cy - h * .35], l: [x0 - GAP - CW, cy - h * .35], rt: [x1 + GAP, y0], lt: [x0 - GAP - CW, y0],
+      rb: [x1 + GAP, y1 - h], lb: [x0 - GAP - CW, y1 - h], u: [cx - CW / 2, y0 - ug - h], d: [cx - CW / 2, y1 + GAP],
+      ru: [x1 + dg, y0 - ug - h], lu: [x0 - dg - CW, y0 - ug - h], rd: [x1 + dg, y1 + dg], ld: [x0 - dg - CW, y1 + dg] }[spot];
     return within(x, y);
   }
   const screenBox = b => {
@@ -1088,51 +1120,63 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
 
   function chooseSpot(s, bi, anchor, h, points, blocks = () => [], clear = null, cardHeight = h) {
     if (microStage()) return 'TL';
-    const autoCard = s.poses[s.beats[[bi].flat()[0]].cam]?.autoCard;
-    const coversInput = s.lessonData && points().filter(inPic).some(([x, y]) => x > EDGE && x < EDGE + CW && y > EDGE && y < EDGE + cardHeight);
-    if (!autoCard && !coversInput && (s.incoming?.length || s.expert || s.focusLabels) && stageW < 700) return 'TL';
-    const bis = [bi].flat(), key = `${s.n}:${bis.join('+')}:${stageW}x${stageH}`;
+    const bis = [bi].flat(), key = `${s.n}:${bis.join('+')}:${CW}:${stageW}x${stageH}`;
     if (SPOT.has(key)) return SPOT.get(key);
     const keep = snap(), at = [];
     for (const b of bis) {
       const P = getPose(s, s.beats[b].cam);
       if (!P) continue;
       camera.position.copy(P.p); controls.target.copy(P.t); camera.lookAt(P.t); camera.updateMatrixWorld(); marks();
-      const names = activeSegLabelBoxes(6, 6, true);
-      at.push({ names, a: anchor(), pts: points(), bls: blocks(), cl: clear ? clear().filter(inPic) : [] });
+      const names = activeSegLabelBoxes(5, 4, true), a = anchor();
+      const visBls = visBoxes(blocks());
+      const subj = visBls.length ? unionBoxes(visBls) : clipScreen(a);
+      at.push({ names, a, subj, visBls, pts: points(), cl: clear ? clear().filter(inPic) : [] });
     }
     if (!at.length) return 'TL';
     const fab = (document.documentElement?.dataset?.site === 'true' || parent !== window) ? [stageW - 74, stageH - 64, stageW, stageH] : null;
-    const across = (cl, y) => cl.filter(p => p[1] > y - 24 && p[1] < y + h + 24).length + (cl.some(p => p[1] <= y - 24) && cl.some(p => p[1] >= y + h + 24) ? 1 : 0);
-    const scoreAt = ({ names, a, pts, bls, cl }, x, y, moved) => {
-      const box = [x - 10, y - 10, x + CW + 10, y + h + 10];
-      const pins = s.lessonData ? [x, y, x + CW, y + cardHeight] : box;
-      const cc = [x + CW / 2, y + h / 2];
+    const across = (cl, x, y) => {
+      const hitX = cl.filter(p => p[0] > x - 14 && p[0] < x + CW + 14);
+      if (!hitX.length) return 0;
+      return hitX.filter(p => p[1] > y - 20 && p[1] < y + h + 20).length + (hitX.some(p => p[1] <= y - 20) && hitX.some(p => p[1] >= y + h + 20) ? 1 : 0);
+    };
+    const scoreAt = ({ names, a, subj, visBls, pts, cl }, x, y, moved) => {
+      const cardBody = [x, y, x + CW, y + cardHeight], fullBox = [x - 6, y - 6, x + CW + 6, y + h + 6];
+      const cc = [x + CW / 2, y + cardHeight / 2];
       let wireCross = 0;
       for (const p0 of pts) {
         if (!inPic(p0)) continue;
-        for (const bl of bls) {
+        for (const bl of visBls) {
           if (p0[0] >= bl[0] - 8 && p0[0] <= bl[2] + 8 && p0[1] >= bl[1] - 8 && p0[1] <= bl[3] + 8) continue;
           const shrink = [bl[0] + 6, bl[1] + 6, bl[2] - 6, bl[3] - 6];
-          if (shrink[2] > shrink[0] && shrink[3] > shrink[1] && segHitsBox(cc, p0, shrink)) wireCross += 950;
+          if (shrink[2] > shrink[0] && shrink[3] > shrink[1] && segHitsBox(cc, p0, shrink)) wireCross += 650;
         }
       }
-      return names.reduce((v, n) => v + overArea(box, n), 0) * 50 + bls.reduce((v, n) => v + overArea(box, n), 0) * 10
-        + pts.filter(([u, v]) => u > pins[0] && u < pins[2] && v > pins[1] && v < pins[3]).length * 1e7
-        + moved * 5 + Math.hypot(cc[0] - (a[0] + a[2]) / 2, cc[1] - (a[1] + a[3]) / 2) + across(cl, y) * 4e3 + wireCross
-        + (fab ? overArea(box, fab) * 1e6 : 0);
+      const gapTargets = visBls.length ? visBls : [subj];
+      const gap = Math.min(...gapTargets.map(b => rectGap(cardBody, b)));
+      const gapPen = gap > 32 ? (gap - 32) * 520 : gap < 10 ? (10 - gap) * 90 : Math.abs(gap - 22) * 8;
+      const anchorDist = Math.hypot(cc[0] - (a[0] + a[2]) / 2, cc[1] - (a[1] + a[3]) / 2) * .35;
+      return names.reduce((v, n) => v + overArea(fullBox, n), 0) * 1.5
+        + visBls.reduce((v, n) => v + overArea(fullBox, n), 0) * 28
+        + pts.filter(([u, v]) => u > cardBody[0] - 4 && u < cardBody[2] + 4 && v > cardBody[1] - 4 && v < cardBody[3] + 4).length * 1e7
+        + moved * 3 + gapPen + anchorDist + across(cl, x, y) * 2500 + wireCross
+        + (fab ? overArea(fullBox, fab) * 1e6 : 0);
     };
-    const a = at[0].a;
+    const a0 = at[0].a, acx = (a0[0] + a0[2]) / 2, acy = (a0[1] + a0[3]) / 2;
+    const unionSubj = unionBoxes(at.map(e => e.subj)), multi = bis.length > 1;
     let best = null;
-    for (const sp of bis.length > 1 ? ['TL', 'TR', 'BL', 'BR'] : SPOTS) {
-      const score = at.reduce((v, e) => { const { x, y, moved } = spotAt(sp, e.a, h); return v + scoreAt(e, x, y, moved) }, 0);
-      if (!best || score < best.score) best = { sp, score };
+    for (const sp of SPOTS) {
+      const sA = at.reduce((v, e) => { const { x, y, moved } = spotAt(sp, e.a, h); return v + scoreAt(e, x, y, moved) }, 0);
+      if (!best || sA < best.score) best = { sp, score: sA };
+      const pU = spotAt(sp, unionSubj, h), spObj = multi ? { abs: true, x: pU.x, y: pU.y } : { dx: pU.x - acx, dy: pU.y - acy };
+      const sU = at.reduce((v, e) => { const { x, y, moved } = spotAt(spObj, e.a, h); return v + scoreAt(e, x, y, moved) }, 0);
+      if (sU < best.score) best = { sp: spObj, score: sU };
     }
-    if (best.score >= 3e3 && bis.length === 1) {
-      const cx = (a[0] + a[2]) / 2, cy = (a[1] + a[3]) / 2;
-      for (let x = EDGE; x <= stageW - EDGE - CW; x += 20) for (let y = EDGE; y <= stageH - EDGE - h; y += 20) {
-        const score = scoreAt(at[0], x, y, 0);
-        if (score < best.score) best = { sp: { dx: x - cx, dy: y - cy }, score };
+    if (best.score >= 800) {
+      const ed = edgeOf();
+      for (let x = ed; x <= stageW - ed - CW; x += 18) for (let y = ed; y <= stageH - ed - h; y += 18) {
+        const spObj = multi ? { abs: true, x, y } : { dx: x - acx, dy: y - acy };
+        const score = at.reduce((v, e) => v + scoreAt(e, x, y, 0), 0);
+        if (score < best.score) best = { sp: spObj, score };
       }
     }
     camera.position.copy(keep.p); controls.target.copy(keep.t); camera.lookAt(keep.t); camera.updateMatrixWorld();
@@ -1191,7 +1235,7 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
     const baseWays = upright ? [vert(sy), vert(-sy), side(sx), side(-sx)] : Math.abs(dy) > Math.abs(dx) ? [vert(sy), side(sx), vert(-sy), side(-sx)] : [side(sx), vert(sy), vert(-sy), side(-sx)];
     const ways = [...baseWays, [x, y + h + tb], [x, y - tb - ph], [x + CW - pw, y + h + tb], [x + CW - pw, y - tb - ph]];
     const fab = (document.documentElement?.dataset?.site === 'true' || parent !== window) ? [W - 74, H0 - 64, W, H0] : null;
-    const cardPad = Math.max(8, tb - 2);
+    const cardPad = Math.max(3, tb - 2);
     let best = null;
     for (const [px0, py0] of ways) {
       const X0 = cl(px0, 4, W - 4 - pw), Y0 = cl(py0, 4, H0 - 4 - ph), box = [X0, Y0, X0 + pw, Y0 + ph];
@@ -1462,7 +1506,7 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
     if (p2.spec) return p2.spec;
     if (fallbackBoxes) return solveRoute(start, exit, b, bow, fallbackBoxes, null, hintMode);
     const bestRaw = p1.clearWays[0] || p2.clearWays[0];
-    return bestRaw ? roundedPolySpec(bestRaw[1], 14) : null;
+    return bestRaw ? roundedPolySpec(bestRaw[1], 14) : (hasStem ? buildStemBezierSpec(start, exit, b, 's', 32) : buildBezierSpec(exit, b, bow || .18, 32));
   }
 
   // Adaptive smooth Bezier routing first (avoids stiff 90-degree stair-steps through blocks!), with wide-radius rounded fallback
@@ -1740,22 +1784,24 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
     const HEAD = P.fill(phase === 'sum' && u > .7 || phase === 'place' ? fmt(P.total) : '?'), FULL = micro ? HEAD : HEAD + (visIdx.length + gap) * dy + (sh ? 16 : 28) + Math.round((P.extra || 0) * (sh ? .68 : 1)), ROW0 = HEAD + (sh ? 4 : 6);
     const seq = P.carry ? s.beats.map((b, i) => b.op[P.carry] ? i : -1).filter(i => i >= 0) : bi;
     const later2 = ['fetch', 'mul', 'sum', 'place'].includes(phase), xLine = later2 && P.xLate ? P.xLate : P.xLine;
+    const activeBls = phase === 'place' && pr.K ? [pr.W, pr.O].filter(Boolean) : [pr.W, pr.X, pr.O, pr.Y, pr.K, pr.Vv, pr.G, pr.Be, pr.Bi, pr.Ra, pr.Sc, pr.Ba].filter(Boolean);
     const sp = chooseSpot(s, seq, () => { const [a, b] = px(aAt); return [a, b, a, b] }, FULL + geo.ph + tb,
       () => [px(oAt), px(P.wLine), px(P.xLine), ...P.cs.slice(0, 2).map(c => px(P.wAt(c)))],
-      () => [pr.W, pr.X, pr.O].map(screenBox), P.upright ? () => [px(oAt), px(P.wLine), px(xLine), ...(P.more ? P.more().map(([p]) => px(p)) : [])] : null);
-    const [ax, ay] = px(aAt), { x, y } = spotAt(sp, [ax, ay, ax, ay], FULL + geo.ph + tb);
+      () => activeBls.map(screenBox), P.upright ? () => [px(oAt), px(P.wLine), px(xLine), ...(P.more ? P.more().map(([p]) => px(p)) : [])] : null, FULL);
+    const [ax, ay] = px(aAt), { x, y: rawY } = spotAt(sp, [ax, ay, ax, ay], FULL + geo.ph + tb);
     const sumHtml = P.sumSay ? P.sumSay : P.post ? `这 ${P.cs.length} 个乘积加起来 = <b>${fmt(P.post.sum)}</b>，再过 ${P.post.name} = <b>${fmt(P.total)}</b>`
       : `这 ${P.cs.length} 个乘积${gap ? ` + 其余 ${P.n - P.cs.length} 个` : ''}，加起来 = <b>${fmt(P.total)}</b>`;
     const sumLineCount = (sumHtml.match(/<br>/g) || []).length + 1;
     const sumH = sumLineCount * (sh ? 15 : 21) + 4;
     const collapse = phase === 'sum' ? ease((u - .58) / .38) : 0, sumCardH = micro ? HEAD : HEAD + sumH + (sh ? 10 : 14);
     const h = micro || phase === 'pick' ? HEAD : phase === 'pull' ? HEAD + (FULL - HEAD) * ease(u * 2) : phase === 'sum' ? FULL + (sumCardH - FULL) * collapse : phase === 'place' ? HEAD + (sumCardH - HEAD) * (1 - ease(u * 2)) : FULL;
-    const first = phase === 'pick' ? ease(u * 2) : 1, placed = phase === 'place' ? ease(u) : 0;
+    const y = hugShortY(x, rawY, h, FULL, activeBls.map(screenBox));
+    const first = phase === 'pick' ? Math.max(.35, ease(u * 2)) : 1, placed = phase === 'place' ? ease(u) : 0;
     const more = P.more ? P.more().map(([p, c, nm]) => [px(p), c, nm]) : [];
-    let tab = placeCard(x, y, h, first, towardOf([px(aAt), px(P.wLine), px(xLine)]), [pr.W, pr.X, pr.O].map(faceBox), P.upright, [px(oAt), px(P.wLine), px(xLine), ...more.map(([p]) => p)]);
+    let tab = placeCard(x, y, h, first, towardOf([px(aAt), px(P.wLine), px(xLine)]), activeBls.map(faceBox), P.upright, [px(oAt), px(P.wLine), px(xLine), ...more.map(([p]) => p)]);
     if (P.stackOf && !s.focusLabels && stageW >= 700 && !sh) tab = tabLeftOf(P.stackOf, more.map(m => m[0]), first);
     later = P.dimensions === false || micro ? null : () => dims(pr, first, false);
-    const drawn = phase === 'pick' ? ease(u * 1.6 - .3) : 1;
+    const drawn = phase === 'pick' ? Math.max(.35, ease(u * 2)) : 1;
     const showOutArrow = phase === 'place' ? 1 : phase === 'sum' ? ease((u - .45) / .5) : 0;
     const ty = (tab[1] + tab[3]) / 2, [wE, xE] = P.ends ? P.ends() : [];
     const [ex, ey] = lines(pr, wE ? nearer(wE, ty) : px(P.wLine), xE ? nearer(xE, ty) : px(xLine), [ox, oy], tab, drawn, 1 - placed * .7, showOutArrow, phase === 'place' ? 1 : .75, more, P.upright);
@@ -1832,12 +1878,13 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
     const sh = shortStage(), micro = microStage(), dy = dyOf(), tb = tabGap(), visIdx = micro ? [] : sh && E.rows.length > 5 ? [0, 1, 2, E.rows.length - 1] : E.rows.map((_, i) => i), gapPos = sh && E.rows.length > 5 ? 3 : SHOW.length;
     const HEAD = setCard(E.tag, E.whole, E.one(R), E.form(phase === 'place' ? fmt(E.value(R)) : phase === 'pair' && u > .75 ? fmt(E.value(0)) : '?'), E.key), FULL = micro ? HEAD : HEAD + pairsOf(), ROW0 = HEAD + (sh ? 4 : 6);
     const cell0 = () => px(dataAt(pr.O, j, 0));
-    const sp = chooseSpot(s, bi, () => { const [a, b] = cell0(); return [a, b, a, b] }, FULL + geo.ph + tb, () => [cell0(), ...E.points()], () => [pr.W, pr.X, pr.O].map(screenBox));
-    const [ax, ay] = cell0(), { x, y } = spotAt(sp, [ax, ay, ax, ay], FULL + geo.ph + tb);
+    const sp = chooseSpot(s, bi, () => { const [a, b] = cell0(); return [a, b, a, b] }, FULL + geo.ph + tb, () => [cell0(), ...E.points()], () => [pr.W, pr.X, pr.O].map(screenBox), null, FULL);
+    const [ax, ay] = cell0(), { x, y: rawY } = spotAt(sp, [ax, ay, ax, ay], FULL + geo.ph + tb);
     const grown = micro || phase === 'pick' ? 0 : phase === 'place' ? 1 - ease(u * 3) : phase === 'pair' && E.grow ? ease(u * 2) : 1, h = HEAD + (FULL - HEAD) * grown;
-    const vis = phase === 'pick' ? ease(u * 2) : 1;
+    const y = hugShortY(x, rawY, h, FULL, [pr.W, pr.X, pr.O].map(screenBox));
+    const vis = phase === 'pick' ? Math.max(.35, ease(u * 2)) : 1;
     const tab = placeCard(x, y, h, vis, towardOf([cell0(), ...E.points()]), [pr.W, pr.X, pr.O].map(faceBox), false, [cell0(), ...E.points()]);
-    const fresh = phase === 'pick' ? ease(u * 1.6 - .3) : phase === 'pair' ? ease(u * 2.5) : 1;
+    const fresh = phase === 'pick' ? Math.max(.35, ease(u * 2)) : phase === 'pair' ? ease(u * 2.5) : 1;
     const showOut = phase === 'place' ? 1 : phase === 'pair' ? ease((u - .65) / .35) : 0;
     const [ex, ey] = lines(pr, px(E.wAt(R)), px(E.xAt(R)), [ox, oy], tab, fresh, 1, showOut, phase === 'place' ? 1 : .75);
     if (showOut <= 0 && inPic([ox, oy])) markTarget([ox, oy], pr.co, pr.O);
@@ -1942,7 +1989,7 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
   function gnScene(s, bi, phase, u) {
     camera.updateMatrixWorld(); hideDots();
     const sh = shortStage(), micro = microStage(), dy = dyOf(), tb = tabGap();
-    CW = micro ? Math.min(232, stageW - 20) : stageW < 700 || sh ? 300 : 360;
+    CW = micro ? Math.min(232, stageW - 20) : stageW < 440 ? Math.min(256, stageW - 24) : stageW < 720 || sh ? 284 : 360;
     const P = gnParts(s), { pr, j, off, per } = P, n = per, at = (b, c) => dataAt(b, j, off + c), sw = gnSw(pr);
     const visIdx = micro ? [] : sh && P.rows.length > 5 ? [0, 1, 2, P.rows.length - 1] : P.rows.map((_, i) => i), gapPos = sh && P.rows.length > 5 ? 3 : SHOW.length;
     const gateP = phase === 'gate' || phase === 'carry', rmsP = phase === 'square' || phase === 'mean';
@@ -1955,11 +2002,13 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
       : `<i>最后</i>第 ${R + 1} 个数 ÷ rms × γ 第 ${R + 1} 个 × sigmoid(输出门第 ${R + 1} 个) → <b>1</b> 个数；这个头的 ${n} 个数共用一个 rms`;
     const HEAD = setCard(P.d.tag, gnWhole(pr), oneH, form, `gn:${s.n}:${gateP ? 'g' : rmsP ? 'r' : 's'}`), FULL = micro ? HEAD : HEAD + pairsOf() + (sh ? 14 : 22), ROW0 = HEAD + (sh ? 4 : 6);
     const seq = s.beats.map((b, i) => b.op.gn ? i : -1).filter(i => i >= 0);
-    const reserved = FULL + geo.ph + tb;
-    const sp = stageW < 700 ? 'TL' : chooseSpot(s, seq, () => { const [a, b] = px(at(pr.O, 0)); return [a, b, a, b] }, reserved, () => [px(at(pr.O, 0)), px(at(pr.X, 0)), px(at(pr.Q, 0)), px(gammaAt(pr.W, 0))], () => [pr.W, pr.X, pr.O, pr.Q].map(screenBox));
-    const { x, y } = spotAt(sp, [0, 0, 0, 0], reserved);
+    const reserved = FULL + geo.ph + tb, gnAnchor = () => screenBox(pr.O);
+    const sp = micro ? 'TL' : chooseSpot(s, seq, gnAnchor, reserved, () => [px(at(pr.O, 0)), px(at(pr.X, 0)), px(at(pr.Q, 0)), px(gammaAt(pr.W, 0))], () => [pr.W, pr.X, pr.O, pr.Q].map(screenBox), null, FULL);
+    const { x, y: rawY } = spotAt(sp, gnAnchor(), reserved);
     const grown = micro ? 0 : phase === 'gate' ? ease((u - .2) * 3) : phase === 'place' ? 1 - ease(u * 3) : 1, h = HEAD + (FULL - HEAD) * grown;
-    const vis = phase === 'gate' ? ease(u * 5) : 1, drawn = phase === 'gate' ? ease(u * 4 - .3) : 1;
+    const gnLitBls = [gateP ? pr.Q : null, !gateP ? pr.X : null, phase === 'scale' || phase === 'place' ? pr.W : null, pr.O].filter(Boolean);
+    const y = hugShortY(x, rawY, h, FULL, gnLitBls.map(screenBox));
+    const vis = phase === 'gate' ? Math.max(.35, ease(u * 5)) : 1, drawn = phase === 'gate' ? Math.max(.35, ease(u * 4)) : 1;
     const pts = gateP ? [px(at(pr.Q, n / 2))] : rmsP ? [px(at(pr.X, n / 2))] : [px(at(pr.X, R)), px(gammaAt(pr.W, R)), [ox, oy]];
     const tab = placeCard(x, y, h, vis, towardOf(pts), [pr.W, pr.X, pr.O, pr.Q].map(faceBox), false, pts);
     if (gateP) lines(pr, null, null, [null], tab, drawn, 1, 0, 0, [[px(at(pr.Q, n / 2)), pr.cq, '输出门']]);
@@ -2026,12 +2075,12 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
     const form = `rms(<i class="sw col" style="background:${pr.cx}"></i>) = <b>${phase === 'mean' && u > .7 ? fmt(P.rms) : '?'}</b>`;
     const HEAD = setCard(s.norm.tag, normWhole(pr), oneH, form, `norm:${s.n}:true`), FULL = micro ? HEAD : HEAD + pairsOf(), ROW0 = HEAD + (sh ? 4 : 6);
     const cell0 = () => px(dataAt(pr.O, j, 0)), col = () => px(dataAt(pr.X, j, n * .85));
-    const sp = chooseSpot(s, bi, () => { const [a, b] = cell0(); return [a, b, a, b] }, FULL + geo.ph + tb, () => [cell0(), ...E.points()], () => [pr.W, pr.X, pr.O].map(screenBox));
+    const sp = chooseSpot(s, bi, () => { const [a, b] = cell0(); return [a, b, a, b] }, FULL + geo.ph + tb, () => [cell0(), ...E.points()], () => [pr.W, pr.X, pr.O].map(screenBox), null, FULL);
     const [ax, ay] = cell0(), { x, y } = spotAt(sp, [ax, ay, ax, ay], FULL + geo.ph + tb);
     const grown = micro || phase === 'pick' ? 0 : phase === 'square' ? ease(u * 2) : 1, h = HEAD + (FULL - HEAD) * grown;
-    const vis = phase === 'pick' ? ease(u * 2) : 1;
+    const vis = phase === 'pick' ? Math.max(.35, ease(u * 2)) : 1;
     const tab = placeCard(x, y, h, vis, towardOf([cell0(), ...E.points()]), [pr.W, pr.X, pr.O].map(faceBox), false, [cell0(), ...E.points()]);
-    const fresh = phase === 'pick' ? ease(u * 1.6 - .3) : 1;
+    const fresh = phase === 'pick' ? Math.max(.35, ease(u * 2)) : 1;
     lines(pr, null, col(), [null], tab, fresh, 1);
     if (phase === 'pick') { later = micro ? null : () => dims(pr, vis, false); return }
     if (phase === 'square') glideOnLine(runX, lx, fmt(P.xv[Math.min(P.xv.length - 1, Math.floor(u * P.xv.length))], 3), pr.cx, ease((u * 1.8) % 1));
@@ -2103,16 +2152,17 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
 
     const tracePins = () => [wAt(), xAt(), ...(mix ? words.map((_, wd) => px(dataAt(pr.W, wd, (pr.k - 1) / 2))) : []),
       ...(mix || norm ? [0, words.length - 1].flatMap(wd => [0, .5, 1].map(f0 => px(dataAt(pr.O, wd, (pr.N - 1) * f0)))) : [])];
-    const sp = chooseSpot(s, bi, () => screenBox(pr.O), HEAD + geo.ph + tabGap(), tracePins, () => [pr.W, pr.X, pr.O].map(screenBox),
-      fg || beta ? () => [pr.W, pr.X, pr.O].flatMap(b => { const [a, c, d, e] = screenBox(b); return [[(a + d) / 2, c], [(a + d) / 2, e]] }) : null);
+    const traceBls = [pr.W, pr.X, pr.O, pr.Y, pr.K, pr.Vv, pr.G, pr.Be].filter(Boolean);
+    const sp = chooseSpot(s, bi, () => screenBox(pr.O), HEAD + geo.ph + tabGap(), tracePins, () => traceBls.map(screenBox),
+      fg || beta ? () => [pr.W, pr.X, pr.O].flatMap(b => { const [a, c, d, e] = screenBox(b); return [[(a + d) / 2, c], [(a + d) / 2, e]] }) : null, HEAD);
     const { x, y } = spotAt(sp, screenBox(pr.O), HEAD + geo.ph + tabGap());
-    const boxes = [pr.W, pr.X, pr.O, pr.Y].filter(Boolean).map(screenBox);
+    const boxes = traceBls.map(screenBox);
     const hm = Math.floor(R / per) * per + per / 2;
     const more = kda ? [pr.X, pr.K, pr.Vv, pr.G].map((b, idx) => [px(dataAt(b, j, hm)), pr.cx, ['q', 'k', 'v', 'g'][idx]]).concat([[px(dataAt(pr.Be, j, Math.floor(R / per))), pr.cx, 'β'], [px(weightAt(pr.W, hm, R % per)), pr.cw, '记忆 S']])
       : gn ? [[px(dataAt(pr.Q, j, R)), pr.cq, '输出门']] : coef ? coefMore(pr, R).map(([p, c, nm]) => [px(p), c, nm]) : fg ? fgMore(pr, R).map(([p, c, nm]) => [px(p), c, nm]) : [];
-    const tab = placeCard(x, y, HEAD, 1, towardOf(boxes.map(([a, c, d, e]) => [(a + d) / 2, (c + e) / 2])), [pr.W, pr.X, pr.O].map(faceBox), coef || fg || beta, [[ox, oy], wAt(), xAt(), ...more.map(([p]) => p)]);
+    const tab = placeCard(x, y, HEAD, 1, towardOf(boxes.map(([a, c, d, e]) => [(a + d) / 2, (c + e) / 2])), traceBls.map(faceBox), coef || fg || beta, [[ox, oy], wAt(), xAt(), ...more.map(([p]) => p)]);
     const ends = coef && coefEnds(pr, j, R), ty = (tab[1] + tab[3]) / 2;
-    lines(pr, coef ? nearer(ends[0], ty) : wAt(), coef ? nearer(ends[1], ty) : xAt(), [ox, oy], kda && !s.focusLabels && stageW >= 700 && !shortStage() ? tabLeftOf([pr.X, pr.K, pr.Vv, pr.G, pr.Be, pr.W, pr.O], more.map(m => m[0]), 1) : tab, 1, 1 - close, 1, 1 - close, more, coef || fg || beta);
+    lines(pr, coef ? nearer(ends[0], ty) : wAt(), coef ? nearer(ends[1], ty) : xAt(), [ox, oy], tab, 1, 1 - close, 1, 1 - close, more, coef || fg || beta);
   }
 
   // ---- MoE Experts & Merge & Routing
@@ -2167,8 +2217,9 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
         `<i>现在</i>第 ${k + 1} 份，读取专家 #${e}。288 套权重中只用这 8 套；输入仍是春天的 4096 个数。`,
         `<i class="sw col" style="background:${cx}"></i> 编号 ${e} → <i class="sw row" style="background:${cw}"></i> 第 ${e + 1} 片`, `expert:select:${k}`);
       const a = weightAt(W, 0, W.t.rows.n / 2); a.z = slabZ(W, e); const wp = px(a), xp = px(dataAt(X, 0, k));
-      const spot = chooseSpot(s, bi, () => screenBox(W), H0 + geo.ph + tabGap(), () => [wp, xp], () => [screenBox(W)]), { x, y } = spotAt(spot, screenBox(W), H0 + geo.ph + tabGap());
-      const tab = placeCard(x, y, H0, 1, towardOf([wp, xp]), [faceBox(W)]);
+      const selBs = [W, X, B[id(s, 'x_ffn')]].filter(Boolean);
+      const spot = chooseSpot(s, bi, () => screenBox(W), H0 + geo.ph + tabGap(), () => [wp, xp], () => selBs.map(screenBox), null, H0), { x, y } = spotAt(spot, screenBox(W), H0 + geo.ph + tabGap());
+      const tab = placeCard(x, y, H0, 1, towardOf([wp, xp]), selBs.map(faceBox));
       lines(pr, wp, xp, [null, null], tab, 1, 1, 0, 0); showExpertPlane(W, e, cw); return;
     }
     if (op.phase !== 'trace') { const P = sumParts(s, 'expert:' + op.expert); dotScene(s, bi, P, ...(op.phase === 'all' ? allPhase(u) : [op.phase, u])); if (P.pr.W.t.deck?.kind === 'expert') showExpertPlane(P.pr.W, P.pr.e, P.pr.cw); return }
@@ -2206,8 +2257,9 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
       `<i>整块</i>${many ? '[6, 8, 4096] 沿 8 份求和' : '[6, 4096] + [6, 4096]'} → <b>[6, 4096]</b>`,
       `<i>这一个</i>${many ? '每份已经乘过路由权重；同一词、同一位置相加。' : '路由合计与共享输出，同一词、同一位置相加。'}${many ? (pulling ? `<br>连线指向第 ${k + 1}/8 份 · 专家 #${demo.at('topk_i', j, k)}` : '<br>已收齐全部 8 份加权专家输出，沿深度轴整列相加') : ''}${rows}`,
       form, `merge:${s.n}:${op.merge}:${op.phase}:${j}:${R}:${k}`);
-    const spot = chooseSpot(s, bi, () => screenBox(O), H0 + geo.ph + tabGap(), () => points, () => boxes.map(screenBox));
-    const pos = spotAt(spot, screenBox(O), H0 + geo.ph + tabGap());
+    const spot = chooseSpot(s, bi, () => screenBox(O), H0 + geo.ph + tabGap(), () => points, () => boxes.map(screenBox), null, H0);
+    const pos0 = spotAt(spot, screenBox(O), H0 + geo.ph + tabGap());
+    const pos = { x: pos0.x, y: hugShortY(pos0.x, pos0.y, H0, H0, boxes.map(screenBox)) };
     let tab = placeCard(pos.x, pos.y, H0, 1, towardOf(points), boxes.map(faceBox), true, points);
     const bottom = Math.max(...[...new Set([W, X])].map(screenBox).map(b => b[3])), top = screenBox(O)[1];
     const py = Math.max(pos.y + H0 + tabGap(), (bottom + top - geo.ph) / 2), px0 = pos.x + CW - geo.pw;
@@ -2273,17 +2325,22 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
     h = Math.min(h, Math.max(60, stageH - 2 * ed));
     const output = phase === 'choose' ? I : O, pos = px(dataAt(output, j, k));
     const xp = px(dataAt(X, j, e)), wp = px(V(along(W, e, E, 'x'), W.y1, W.z1));
-    const left = Math.min(...[X, W, I, O].map(b => screenBox(b)[0]));
-    const x = Math.max(ed, Math.min(stageW - ed - CW, left - CW - 60));
+    const rBoxes3D = visBoxes([X, W, I, O].map(screenBox));
+    const [bx0, by0, bx1, by1] = rBoxes3D.length ? unionBoxes(rBoxes3D) : screenBox(O);
+    const actRBox = clipScreen(screenBox(phase === 'sigmoid' ? X : output));
+    const xL = bx0 - CW - 24, xR = bx1 + 24;
+    const x = xL >= ed ? xL : xR + CW <= stageW - ed ? xR : Math.max(ed, Math.min(stageW - ed - CW, xL));
     const sidePill = y0 => y0 + h + tb + geo.ph > stageH - ed && x + CW + tb + geo.pw <= stageW - ed;
-    const y = Math.max(ed, Math.min(stageH * .1, stageH - h - (sidePill(ed) ? 0 : geo.ph + tb) - ed));
+    const maxY = Math.max(ed, stageH - h - (sidePill(ed) ? 0 : geo.ph + tb) - ed);
+    const y = Math.max(ed, Math.min(maxY, (actRBox[1] + actRBox[3] - h) / 2));
     put(card, [x, y], 1); card.style.transform = 'none'; card.style.height = h + 'px'; cardState = [x, y, x + CW, y + h];
-    const tx = Math.max(4, Math.min(stageW - 4 - geo.pw, sidePill(y) ? x + CW + tb : x + CW - geo.pw));
+    const toRight = (bx0 + bx1) / 2 >= x + CW / 2;
+    const tx = Math.max(4, Math.min(stageW - 4 - geo.pw, sidePill(y) ? x + CW + tb : toRight ? x + CW - geo.pw : x));
     const ty = Math.max(4, Math.min(stageH - 4 - geo.ph, sidePill(y) ? Math.max(ed, Math.min(stageH - ed - geo.ph, y + h - geo.ph)) : y + h + tb));
     put(pill, [tx, ty], 1); pill.style.transform = 'none'; pillState = [tx, ty, tx + geo.pw, ty + geo.ph];
     const baseBoxes = [[x - 2, y - 2, x + CW + 2, y + h + 2], [tx - 2, ty - 2, tx + geo.pw + 2, ty + geo.ph + 2]];
     const segBoxes = activeSegLabelBoxes(3, 2, true);
-    const port = sw0 => [tx + geo.pw, ty + sw0[1]];
+    const port = sw0 => [toRight ? tx + geo.pw : tx, ty + sw0[1]];
     let rPortIdx = 0;
     const resolvePt = (p, name, col, line) => {
       if (inPic(p)) return p;
@@ -2302,7 +2359,7 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
     };
     const connect = (line, a, b, isOut = false) => {
       if (!b) return;
-      const exit = [Math.min(stageW - 3, Math.max(a[0] + 6, x + CW + 10)), a[1]];
+      const exit = toRight ? [Math.min(stageW - 3, Math.max(a[0] + 6, x + CW + 10)), a[1]] : [Math.max(3, Math.min(a[0] - 6, x - 10)), a[1]];
       const otherSrc = [...sourceBoxes.entries()].filter(([ln]) => ln !== line).map(([, sbx]) => sbx);
       const minB = otherSrc.length ? baseBoxes.concat(otherSrc) : baseBoxes;
       const rBoxes = minB.concat(segBoxes.filter(lb => !ptInBox(b, lb) && !ptInBox(exit, lb)));
@@ -2413,13 +2470,15 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
       `<i>算式</i><b style="white-space:normal;overflow-wrap:anywhere">${e.formula}</b>${micro ? '' : `<br>${e.detail}`}${rows ? `<div style="text-indent:0;margin-top:3px">${rows}</div>` : ''}${e.total > e.terms.length && op.phase === 'pull' && !micro ? `<div style="text-indent:0;color:#5c6963">共 ${e.total} 项；中间 ${e.total - e.terms.length} 项省略显示，仍参加计算。</div>` : ''}`,
       form, `lesson:${key}:${op.phase}:${term?.c}`);
     const pts = [target.point, ...points.map(p => p.point)], boxes = pool ? [...points.map(p => p.b), target.b] : [W, X, target.b];
+    const allLessonBs = [...new Set([...st.reads, ...st.params, ...st.writes])].map(x => B[id(s, x)]).filter(Boolean).flatMap(b => b.elided && B[b.id + '/0'] ? [B[b.id + '/0'], b] : [b]);
     const sampled = pool ? e.sources : op.phase === 'pull' && picked.length ? picked.flatMap(t0 => [t0.a, t0.b].filter(Boolean)) : refs;
     const pins = () => [lessonPoint(s, { id: st.writes[0], index, weight: false }).point, ...sampled.map(r0 => lessonPoint(s, r0).point)];
     const pullBi = s.beats.findIndex(b0 => b0.op.lesson?.id === st.id && b0.op.phase === 'pull');
     const rowLines = pool ? e.terms.length * 2 : (e.terms.length || e.sources.length);
     const rowExtra = op.phase === 'pull' || micro ? 0 : rowLines * (shortStage() ? 15 : 21) + (e.total > e.terms.length ? (shortStage() ? 16 : 22) : 6);
-    const fullH = h + rowExtra, fullSpan = fullH + geo.ph + tabGap();
-    const spot = chooseSpot(s, pullBi >= 0 ? pullBi : bi, () => screenBox(target.b), fullSpan, pins, () => boxes.map(screenBox), null, fullH), pos = spotAt(spot, screenBox(target.b), fullSpan);
+    const fullH = h + rowExtra, fullSpan = fullH + geo.ph + tabGap(), tgtSpan = spanBlock(target.b);
+    const spot = chooseSpot(s, pullBi >= 0 ? pullBi : bi, () => screenBox(tgtSpan), fullSpan, pins, () => allLessonBs.map(screenBox), null, fullH), pos0 = spotAt(spot, screenBox(tgtSpan), fullSpan);
+    const pos = { x: pos0.x, y: hugShortY(pos0.x, pos0.y, h, fullH, allLessonBs.map(screenBox)) };
     const names = activeSegLabelBoxes(2, 2, true);
     const cardOp = intro ? (op.steady ? 1 : ease(Math.min(1, u * 2.4))) : 1;
     const tab = placeCard(pos.x, pos.y, h, cardOp, towardOf(pts), boxes.map(faceBox), true, pts, names);
@@ -2513,19 +2572,33 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
 
   function transitScene(op, u = 1) {
     hideDots();
+    syncHostMetrics();
     const l = op.transit, record = initialDemo.chain.layers[l], steps = M.layers[l].steps, st = steps[Math.min(steps.length - 1, Math.floor(u * steps.length))];
     if (!record || record.layer !== l) throw Error('Missing layer boundary ' + l);
-    const padS = microStage() ? '6px 10px' : '10px 15px', fsS = microStage() ? '11px' : '13px';
-    sentence.style.cssText = 'display:block;position:absolute;box-sizing:border-box;transform:none;left:12px;top:10px;max-width:min(540px,calc(100% - 24px));white-space:normal;padding:' + padS + ';background:rgba(255,255,254,.97);border:1px solid #cbd4c9;border-top:3px solid ' + (ACCENTS.resid || '#6f5e76') + ';border-radius:10px;box-shadow:0 8px 22px rgba(21,30,28,.09);font-size:' + fsS + ';line-height:1.65;z-index:9';
-    sentence.innerHTML = `<b>${lid(l)} · 连续前向计算</b>　<span style="color:#52605a">春天 · 第 1 路 · 第 1 个数</span><br>层输入 <b style="font-family:var(--journey-font-mono)">${fmt(record.inputSample, 4)}</b> → 本层输出 <b style="font-family:var(--journey-font-mono)">${fmt(record.outputSample, 4)}</b>　·　<span style="color:#286151;font-weight:600">${u >= 1 ? '本层已完成' : st.title}</span><br><span style="font-size:12px;color:#52605a">直接读取 ${lid(l - 1)} 输出，写回后交给 ${l === 44 ? '最终归一化' : lid(l + 1)}。</span>`;
-    const sr = sentence.getBoundingClientRect();
-    cardState = [sr.left - hostLeft, sr.top - hostTop, sr.right - hostLeft, sr.bottom - hostTop];
+    const padS = microStage() ? '6px 10px' : '9px 13px', fsS = microStage() ? '11px' : '12.5px';
+    sentence.style.cssText = 'display:block;position:absolute;box-sizing:border-box;transform:none;left:10px;top:10px;max-width:min(350px,calc(100% - 20px));white-space:normal;padding:' + padS + ';background:rgba(255,255,254,.97);border:1px solid #cbd4c9;border-top:3px solid ' + (ACCENTS.resid || '#6f5e76') + ';border-radius:10px;box-shadow:0 8px 22px rgba(21,30,28,.09);font-size:' + fsS + ';line-height:1.58;z-index:9';
+    sentence.innerHTML = `<b>${lid(l)} · 连续前向计算</b>　<span style="color:#52605a">春天 · 第 1 路 · 第 1 个数</span><br>层输入 <b style="font-family:var(--journey-font-mono)">${fmt(record.inputSample, 4)}</b> → 本层输出 <b style="font-family:var(--journey-font-mono)">${fmt(record.outputSample, 4)}</b>　·　<span style="color:#286151;font-weight:600">${u >= 1 ? '本层已完成' : st.title}</span><br><span style="font-size:11.5px;color:#52605a">直接读取 ${lid(l - 1)} 输出，写回后交给 ${l === 44 ? '最终归一化' : lid(l + 1)}。</span>`;
+    const sr = sentence.getBoundingClientRect(), sw = sr.width || 320, sh0 = sr.height || 86;
+    const litCol = [B[lid(l) + ':residual_in'], B[lid(l) + ':residual_out']].filter(Boolean).map(screenBox).map(clipScreen).filter(q => q[2] > q[0] + 1 && q[3] > q[1] + 1);
+    const lbx = litCol.length ? unionBoxes(litCol) : [stageW * .4, stageH * .2, stageW * .6, stageH * .8];
+    const sx = lbx[2] + 24 + sw <= stageW - 10 ? lbx[2] + 24 : lbx[0] - 24 - sw >= 10 ? lbx[0] - 24 - sw : Math.max(10, Math.min(stageW - 10 - sw, lbx[2] + 24));
+    const sy = (sx + sw <= lbx[0] || sx >= lbx[2])
+      ? Math.max(10, Math.min(stageH - 10 - sh0, Math.max(lbx[1], (lbx[1] + lbx[3] - sh0) * .35)))
+      : Math.max(10, Math.min(stageH - 10 - sh0, lbx[1] - 22 - sh0));
+    sentence.style.left = sx + 'px'; sentence.style.top = sy + 'px';
+    cardState = [sx, sy, sx + sw, sy + sh0];
     incomingPort.innerHTML = `${lid(l - 1)} 输出 → ${lid(l)}<br><b>[6, 4, 4096] · 来源入口</b>`;
-    const port = [94, Math.min(stageH - 40, cardState[3] + 28)], entry = px(dataAt(B[lid(l) + ':x_attn'], 0, 0));
+    const entry = px(dataAt(B[lid(l) + ':x_attn'], 0, 0)), onLeft = sx + sw / 2 <= (lbx[0] + lbx[2]) / 2;
+    const portAbove = entry[1] < sy + sh0 / 2 && sy - 30 >= 24;
+    const port = [Math.max(84, Math.min(stageW - 84, onLeft ? sx + sw - 78 : sx + 78)), portAbove ? sy - 28 : Math.min(stageH - 28, cardState[3] + 28)];
     put(incomingPort, port);
     const resCol = onCard(look.palette.resid[0]);
     lw.style.stroke = deep(resCol);
-    if (inPic(entry)) curve(lw, [port[0] + 78, port[1]], entry, 1, 'h');
+    if (inPic(entry)) {
+      const pAttach = [onLeft ? port[0] + 78 : port[0] - 78, port[1]];
+      const pExit = [onLeft ? pAttach[0] + 8 : pAttach[0] - 8, port[1]];
+      routeClean(lw, pAttach, pExit, entry, 1, 'h', 1, [[sx - 4, sy - 4, sx + sw + 4, sy + sh0 + 4]]);
+    }
     const target = B[lid(l) + ':residual_out'];
     const tgtPt = markTarget(px(dataAt(target, 0, 0)), resCol, target);
     targetName.textContent = '写入位置';
@@ -2554,14 +2627,26 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
     layer.style.setProperty('--dot-out', deep(accent));
     const arrowHead = svg.querySelector('#dotarrow-path'); if (arrowHead) arrowHead.setAttribute('fill', deep(accent));
 
-    const padQ = microStage() ? '6px 10px' : '10px 16px', fsQ = microStage() ? '11px' : '13px';
-    sentence.style.cssText = 'display:block;position:absolute;box-sizing:border-box;left:50%;top:10px;transform:translateX(-50%);width:max-content;max-width:calc(100% - 20px);white-space:normal;padding:' + padQ + ';background:rgba(255,255,254,.97);border:1px solid #cbd4c9;border-top:3px solid ' + accent + ';border-radius:10px;box-shadow:0 8px 24px rgba(21,30,28,.09);font-size:' + fsQ + ';line-height:1.58;z-index:9';
+    const padQ = microStage() ? '6px 10px' : '9px 14px', fsQ = microStage() ? '11px' : '12.5px';
+    const maxWQ = op.cycle ? 'min(380px,calc(100% - 20px))' : 'calc(100% - 20px)';
+    sentence.style.cssText = 'display:block;position:absolute;box-sizing:border-box;left:10px;top:10px;transform:none;width:max-content;max-width:' + maxWQ + ';white-space:normal;padding:' + padQ + ';background:rgba(255,255,254,.97);border:1px solid #cbd4c9;border-top:3px solid ' + accent + ';border-radius:10px;box-shadow:0 8px 24px rgba(21,30,28,.09);font-size:' + fsQ + ';line-height:1.54;z-index:9';
     const ids = initialDemo.ids, next = initialDemo.ends.at('next_id', 0);
+    const placeSentenceNear = (anchorBox, gapY = 22, allowSide = false) => {
+      const sr0 = sentence.getBoundingClientRect(), sw = sr0.width || 320, sh0 = sr0.height || 68;
+      let sx = Math.max(10, Math.min(stageW - 10 - sw, (anchorBox[0] + anchorBox[2] - sw) / 2));
+      let sy = anchorBox[1] - gapY - sh0;
+      if (allowSide && (sy < 10 || anchorBox[1] > stageH * .45)) {
+        if (anchorBox[0] - 22 - sw >= 10) { sx = anchorBox[0] - 22 - sw; sy = Math.max(10, Math.min(stageH - 10 - sh0, anchorBox[1])) }
+        else if (anchorBox[2] + 22 + sw <= stageW - 10) { sx = anchorBox[2] + 22; sy = Math.max(10, Math.min(stageH - 10 - sh0, anchorBox[1])) }
+      }
+      sy = Math.max(10, Math.min(stageH - 10 - sh0, sy));
+      sentence.style.left = sx + 'px'; sentence.style.top = sy + 'px';
+      cardState = [sx, sy, sx + sw, sy + sh0];
+    };
 
     if (op.last) {
       sentence.innerHTML = `<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><b>只取最后一个位置：开了 · [1, 4096]</b><span style="font-size:12px;color:#52605a">前 5 个词的上下文已通过注意力汇入第 6 列，输出头只对这一列打分</span></div>`;
-      const sr = sentence.getBoundingClientRect();
-      cardState = [sr.left - hostLeft, sr.top - hostTop, sr.right - hostLeft, sr.bottom - hostTop];
+      placeSentenceNear(clipScreen(screenBox(B.h_final)), 22, true);
       const readPt = px(dataAt(B.h_final, 5, 0));
       const adjRead = markTarget(readPt, nmCol, B.h_final) || readPt;
       targetName.textContent = '读取位置 · 开了';
@@ -2596,10 +2681,18 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
       + `<div style="font-size:12px;color:#4e5c56;margin-top:5px">${op.append || op.cycle ? `序列长度 <b>${op.append && u < .78 ? '6 → 7' : '7'}</b>；教学示例 ID，非模型真实预测。` : isDone ? '6 个词已全部转为词表编号 [6]，与下方 6 列一一对齐，下一步进入词表查表。' : `正在分词第 <b>${op.token + 1}/6</b> 位：<b>${wordOf(op.token)} → ID ${ids[op.token]}</b>，沿线落入编号张量第 ${op.token + 1} 格。`}</div>`;
     if (op.cycle) {
       sentence.innerHTML += `<div style="font-size:12px;margin-top:3px;color:#286151"><b>快进一轮 · 结构回顾 ${Math.min(5, Math.floor(u * 5) + 1)}/5</b>：${['新编号入列', '查同一张词表', '依次穿过 45 层', '输出头打分', '再次采样选词'][Math.min(4, Math.floor(u * 5))]}</div>`;
+      const ck0 = Math.min(4, Math.floor(u * 5)), cl0 = Math.max(0, Math.min(44, Math.floor((u * 5 - 2) * 45)));
+      const cycIds = [['ids'], ['W_embed', 'x0'], ['L00:residual_out', lid(cl0) + ':residual_out'], ['h_final', 'W_head', 'logits'], ['probs', 'next_id']][ck0];
+      const cycBs = visBoxes(cycIds.map(x => B[x]).filter(Boolean).map(spanBlock).map(screenBox));
+      const abx = cycBs.length ? unionBoxes(cycBs) : clipScreen(screenBox(B.ids));
+      const sr0 = sentence.getBoundingClientRect(), sw0 = sr0.width || 320, sh00 = sr0.height || 76;
+      const sx0 = abx[0] - 22 - sw0 >= 10 ? abx[0] - 22 - sw0 : abx[2] + 22 + sw0 <= stageW - 10 ? abx[2] + 22 : Math.max(10, Math.min(stageW - 10 - sw0, (abx[0] + abx[2] - sw0) / 2));
+      const sy0 = (sx0 + sw0 <= abx[0] || sx0 >= abx[2]) ? Math.max(10, Math.min(stageH - 10 - sh00, (abx[1] + abx[3] - sh00) / 2)) : Math.max(10, Math.min(stageH - 10 - sh00, abx[1] - 22 - sh00));
+      sentence.style.left = sx0 + 'px'; sentence.style.top = sy0 + 'px';
+      cardState = [sx0, sy0, sx0 + sw0, sy0 + sh00];
+    } else {
+      placeSentenceNear(clipScreen(screenBox(B.ids)), op.token !== undefined ? 38 : 22, false);
     }
-
-    const sr = sentence.getBoundingClientRect();
-    cardState = [sr.left - hostLeft, sr.top - hostTop, sr.right - hostLeft, sr.bottom - hostTop];
 
     // Segment 3 (分词): per-column word + ID badges above B.ids + smooth curved arrow + flying token ID pill!
     if (op.token !== undefined) {
@@ -2673,11 +2766,14 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
       if (fb) {
         const dst = px(V((fb.x0 + fb.x1) / 2, (fb.y0 + fb.y1) / 2, fb.z1));
         if (inPic(dst)) {
-          const src = [Math.max(40, Math.min(stageW - 40, (cardState[0] + cardState[2]) / 2)), cardState[3] + 3];
+          const toR = dst[0] > cardState[2] + 12, toL = dst[0] < cardState[0] - 12;
+          const src = toR ? [cardState[2] + 3, Math.max(cardState[1] + 10, Math.min(cardState[3] - 10, dst[1]))]
+            : toL ? [cardState[0] - 3, Math.max(cardState[1] + 10, Math.min(cardState[3] - 10, dst[1]))]
+            : [Math.max(40, Math.min(stageW - 40, (cardState[0] + cardState[2]) / 2)), dst[1] < cardState[1] ? cardState[1] - 3 : cardState[3] + 3];
           const cycCol = onCard(look.palette[fb.comp][0]);
           lo.style.stroke = deep(cycCol);
           const ahd = svg.querySelector('#dotarrow-path'); if (ahd) ahd.setAttribute('fill', deep(cycCol));
-          curve(lo, src, dst, 1, 'v', .88);
+          curve(lo, src, dst, 1, toR || toL ? 'h' : 'v', .88);
           markTarget(dst, cycCol);
           targetName.textContent = ['① 新编号入列', '② 查词表', `③ 经 ${lid(clayer)}`, '④ 输出头打分', '⑤ 选出新词'][ck];
         }
@@ -2715,24 +2811,56 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
       : nop.tour === 'attn' ? 'attn_out' : nop.tour === 'ffn' ? 'residual_out' : null);
   }
   function placeStageCard(s, bi, tagTxt, allH, oneH, formH, anchorBs, key, cardOp = 1) {
-    const wrappedForm = `<div style="max-width:${Math.max(180, CW - 26)}px;white-space:normal;line-height:1.45">${formH}</div>`;
+    const wrappedForm = `<div style="max-width:${Math.max(180, CW - 26)}px;white-space:normal;line-height:1.4">${formH}</div>`;
     const h = setCard(tagTxt, allH, oneH, wrappedForm, key);
     const pose = s.poses[s.beats[bi]?.cam] || {};
-    const validBs = anchorBs.map(spanBlock).filter(Boolean), primaryB = validBs.at(-1) || WB[0];
-    const avoidBs = (pose.all || pose.allLayer !== undefined)
-      ? [boxOf(WB.filter(b => b.layer === (pose.allLayer ?? s.layer)))]
-      : validBs;
-    const fullSpan = h + geo.ph + tabGap(), ptsFn = () => validBs.map(b0 => blockPorts(b0).c);
-    const sp = chooseSpot(s, bi, () => screenBox(primaryB), fullSpan, ptsFn, () => avoidBs.map(screenBox), null, h);
-    const pos = spotAt(sp, screenBox(primaryB), fullSpan), pts = ptsFn();
-    const ed = edgeOf(), tb = tabGap(), ch = Math.min(h, Math.max(60, stageH - 2 * ed));
+    const ed = edgeOf(), tb = tabGap(), ch = Math.min(h, Math.max(54, stageH - 2 * ed));
+    const fullSpan = Math.min(stageH - 2 * ed, ch + geo.ph + tb);
+    const validBs = anchorBs.filter(Boolean).flatMap(b => b.elided && B[b.id + '/0'] ? [B[b.id + '/0'], b] : [b]), primaryB = validBs.at(-1) || WB[0];
+    const actVis = visBoxes(validBs.map(screenBox));
+    const focusBox = actVis.length ? unionBoxes(actVis) : clipScreen(screenBox(primaryB));
+    const curOp = s.beats[bi]?.op || {};
+    const layerBs = curOp.overview ? [boxOf(WB)]
+      : (pose.all || pose.allLayer !== undefined) ? WB.filter(b => b.layer === (pose.allLayer ?? s.layer))
+      : [...validBs, ...(pose.ids || []).map(x => B[id(s, x)]).filter(Boolean).flatMap(b => b.elided && B[b.id + '/0'] ? [B[b.id + '/0'], b] : [b])];
+    const avoidVis = visBoxes(layerBs.map(screenBox));
+    const bandVis = avoidVis.filter(q => q[3] > focusBox[1] - 48 && q[1] < focusBox[3] + 48);
+    const bandBox = bandVis.length ? unionBoxes(bandVis) : focusBox;
+    const fab = (document.documentElement?.dataset?.site === 'true' || parent !== window) ? [stageW - 74, stageH - 64, stageW, stageH] : null;
+    const names = activeSegLabelBoxes(4, 3, true);
+    const clX = x0 => Math.max(ed, Math.min(stageW - ed - CW, x0)), clY = y0 => Math.max(ed, Math.min(stageH - ed - fullSpan, y0));
+    const midY = (focusBox[1] + focusBox[3] - fullSpan) / 2, midX = (focusBox[0] + focusBox[2] - CW) / 2;
+    const gapVis = curOp.overview && avoidVis.length ? avoidVis : actVis;
+    const cands = [
+      ...(curOp.overview && avoidVis.length ? [[avoidVis[0][2] + 22, ed + 24], [avoidVis[0][0] - 22 - CW, ed + 24]] : []),
+      [focusBox[0] - 22 - CW, midY], [focusBox[2] + 22, midY],
+      [focusBox[0] - 22 - CW, focusBox[1]], [focusBox[2] + 22, focusBox[1]],
+      [bandBox[0] - 22 - CW, midY], [bandBox[2] + 22, midY],
+      [midX, focusBox[1] - 22 - ch], [midX, focusBox[3] + 22],
+    ];
+    for (let gx = ed; gx <= stageW - ed - CW; gx += 22) for (let gy = ed; gy <= stageH - ed - ch; gy += 22) cands.push([gx, gy]);
+    let best = null;
+    for (const [rx, ry] of cands) {
+      const X = clX(rx), Y = Math.max(ed, Math.min(stageH - ed - ch, ry)), cBox = [X, Y, X + CW, Y + ch];
+      const pillTop = (Y + ch + tb + geo.ph > stageH - ed || (Y + ch < focusBox[1] && Y - tb - geo.ph >= ed)) ? Y - tb - geo.ph : Y + ch + tb;
+      const fBox = [X - 4, Math.min(Y, pillTop) - 4, X + CW + 4, Math.max(Y + ch, pillTop + geo.ph) + 4];
+      const gapAct = gapVis.length ? Math.min(...gapVis.map(b => rectGap(cBox, b))) : rectGap(cBox, focusBox);
+      const gapPen = gapAct > 32 ? (gapAct - 32) * 520 : gapAct < 12 ? (12 - gapAct) * 110 : Math.abs(gapAct - 22) * 10;
+      const cornerPen = stageW >= 700 && ((X <= ed + 2 && Y <= ed + 2) || (X >= stageW - ed - CW - 2 && Y <= ed + 2)) ? 600 : 0;
+      const sc = gapPen + cornerPen + actVis.reduce((v, b) => v + overArea(fBox, b), 0) * 95
+        + avoidVis.reduce((v, b) => v + overArea(fBox, b), 0) * 32
+        + names.reduce((v, b) => v + overArea(fBox, b), 0) * 6
+        + Math.hypot(X - rx, Y - ry) * 2 + (fab ? overArea(fBox, fab) * 1e6 : 0);
+      if (!best || sc < best.sc) best = { x: X, y: Y, sc };
+    }
+    const pos = microStage() ? { x: ed, y: ed } : best;
     put(card, [pos.x, pos.y], cardOp); card.style.transform = 'none'; card.style.height = ch + 'px';
     cardState = [pos.x, pos.y, pos.x + CW, pos.y + ch];
-    const fab = (document.documentElement?.dataset?.site === 'true' || parent !== window) ? [stageW - 74, stageH - 64, stageW, stageH] : null;
-    const px0 = Math.max(4, Math.min(stageW - 4 - geo.pw, pos.x));
+    const toFocusRight = (focusBox[0] + focusBox[2]) / 2 >= pos.x + CW / 2;
+    const px0 = Math.max(4, Math.min(stageW - 4 - geo.pw, toFocusRight ? pos.x + CW - geo.pw : pos.x));
     const belowY = pos.y + ch + tb, aboveY = pos.y - tb - geo.ph;
     const belowBox = [px0, belowY, px0 + geo.pw, belowY + geo.ph];
-    const useAbove = (belowY + geo.ph > stageH - ed || (fab && overArea(belowBox, fab) > 0)) && aboveY >= ed;
+    const useAbove = !microStage() && ((belowY + geo.ph > stageH - ed || (fab && overArea(belowBox, fab) > 0) || pos.y + ch <= focusBox[1] + 2) && aboveY >= ed);
     const py0 = useAbove ? aboveY : Math.max(4, Math.min(stageH - 4 - geo.ph, belowY));
     put(pill, [px0, py0], cardOp); pill.style.transform = 'none';
     pillState = [px0, py0, px0 + geo.pw, py0 + geo.ph];
@@ -2882,7 +3010,9 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
       }
     }
     const anchorBs = [...new Set([...chain, ...(g.aux || [])])].map(x => B[id(s, x)]).filter(Boolean);
-    const tab = placeStageCard(s, bi, g.tag, `<i>位置</i><b>${g.where}</b><br><i>输入</i>${g.inn}`, `<i>机制</i>${g.how}${liveSub ? '<br>' + liveSub : ''}`, `<span style="color:#4e5c56">输出 →</span> <b>${g.out}</b>`, anchorBs, `guide:${s.n}:${bi}:${liveKey}`);
+    const inSw = onCard((look.palette[anchorBs[0]?.comp] || look.palette.resid)[0]);
+    const outSw = onCard((look.palette[anchorBs.at(-1)?.comp] || look.palette.resid)[0]);
+    const tab = placeStageCard(s, bi, g.tag, `<i>整块</i><b>${g.where}</b> · ${g.inn}`, `<i>当前</i>${g.how}${liveSub ? ' · ' + liveSub : ''}`, `<i class="sw col" style="background:${inSw}"></i> → <i class="sw row" style="background:${outSw}"></i> <b>${g.out}</b>`, anchorBs, `guide:${s.n}:${bi}:${liveKey}`);
     if (g.showTokens && B.ids && !microStage()) {
       const pL = px(dataAt(B.ids, 0, 0)), pR = px(dataAt(B.ids, 5, 0)), stagger = Math.abs(pR[0] - pL[0]) / 5 < 82;
       for (let k = 0; k < words.length; k++) {
@@ -2907,10 +3037,12 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
     const k = isDone ? steps.length - 1 : Math.min(steps.length - 1, Math.floor(u * steps.length)), subU = isDone ? 1 : u * steps.length - k, st = steps[k];
     const halfLabel = op.tour === 'attn' ? '注意力半层' : '前馈半层';
     const readStr = st.reads.map(r => tensorLabelStr(s, r)).join(' + ');
-    const paramStr = st.params.length ? `<br><i>权重</i>${st.params.slice(0, 2).map(p => tensorLabelStr(s, p)).join('、')}` : '';
+    const paramStr = st.params.length ? ` · 权重 ${st.params.slice(0, 2).map(p => tensorLabelStr(s, p)).join('、')}` : '';
     const writeStr = st.writes.map(w => tensorLabelStr(s, w)).join('、');
     const anchorBs = [...st.reads, ...st.params.slice(0, 1), ...st.writes].map(x => B[id(s, x)]).filter(Boolean);
-    const tab = placeStageCard(s, bi, `${lid(s.layer)} · ${halfLabel}巡览（${k + 1}/${steps.length}）`, `<i>读取</i>${readStr}${paramStr}`, `<i>当前步骤</i><b>${st.title}</b> — 按官方解码层顺序写回结果`, `<span style="color:#4e5c56">写出 →</span> <b>${writeStr}</b>`, anchorBs, `tour:${s.n}:${op.tour}:${k}`);
+    const inSw = onCard((look.palette[anchorBs[0]?.comp] || look.palette.resid)[0]);
+    const outSw = onCard((look.palette[anchorBs.at(-1)?.comp] || look.palette.resid)[0]);
+    const tab = placeStageCard(s, bi, `${lid(s.layer)} · ${halfLabel}（${k + 1}/${steps.length}）`, `<i>整块</i>${readStr}${paramStr}`, `<i>当前</i><b>${st.title}</b>`, `<i class="sw col" style="background:${inSw}"></i> → <i class="sw row" style="background:${outSw}"></i> <b>${writeStr}</b>`, anchorBs, `tour:${s.n}:${op.tour}:${k}`);
     const chain = st.reads.length && st.writes.length ? [st.reads[0], st.writes[0]] : st.writes;
     const aux = st.params.length && st.writes.length ? [st.params[0], st.writes[0]] : st.reads.length > 1 && st.writes.length ? [st.reads[1], st.writes[0]] : null;
     drawStageFlowLinks(s, chain, aux, st.writes[0], subU, isDone, tab, st.writes[0]);
@@ -2920,7 +3052,7 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
     camera.updateMatrixWorld(); hideDots();
     const pr = dotParts(s).pr, jS = Math.min(words.length - 1, Math.floor(u * words.length));
     const anchorBs = [pr.X, pr.W, pr.O].filter(Boolean);
-    const tab = placeStageCard(s, bi, `${String(s.displayNumber).padStart(2, '0')} · 形状对照：词列 × 通道维`, `<i>输入</i>${pr.X.t.name} <b>[6, ${pr.n}]</b>（6 竖列对应 6 个词，每列 ${pr.n} 个数）<br><i>权重</i>${pr.w} <b>[${pr.N}, ${pr.n}]</b>（共 ${pr.N} 行，每行点积产 1 个数）`, `<i>当前扫过</i>第 <b>${jS + 1}/6</b> 列 <b>${wordOf(jS)}</b>：每词独立乘同一组权重`, `<span style="color:#4e5c56">输出形状 →</span> <b>[6 词, ${pr.N}]</b>`, anchorBs, `shape:${s.n}:${jS}`);
+    const tab = placeStageCard(s, bi, `${String(s.displayNumber).padStart(2, '0')} · 形状对照：词列 × 通道维`, `<i>整块</i>${pr.X.t.name} <b>[6, ${pr.n}]</b> × ${pr.w} <b>[${pr.N}, ${pr.n}]</b>`, `<i>当前</i>第 <b>${jS + 1}/6</b> 列 <b>${wordOf(jS)}</b>：每词独立乘同一组权重`, `<i class="sw col" style="background:${pr.cx}"></i> × <i class="sw row" style="background:${pr.cw}"></i> → <b>[6, ${pr.N}]</b>`, anchorBs, `shape:${s.n}:${jS}`);
     drawStageFlowLinks(s, [pr.x, pr.out], [pr.w, pr.out], op.recv || pr.out, u, false, tab, `${wordOf(jS)} · [${pr.N}]`);
     if (!microStage()) later = () => dims(pr, 1, !op.recv);
   }
@@ -2942,8 +3074,9 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
     const dstLabel = nextId ? tensorLabelStr(s, nextId) : shown.length ? tensorLabelStr(s, shown.at(-1)) : lid(s.layer);
     const srcLabel = shown.map(x => tensorLabelStr(s, x)).join('、');
     const anchorBs = [...new Set([...shown, ...(nextId ? [nextId] : [])])].map(x => B[id(s, x)]).filter(Boolean);
-    const roleTag = isEnd ? '本段完成 · 交接下一段' : '结构定位 · 准备计算';
-    const tab = placeStageCard(s, bi, `${String(s.displayNumber).padStart(2, '0')} · ${s.title}（${roleTag}）`, `<i>所在位置</i><b>${s.global ? '模型全局' : lid(s.layer)}</b> · 涉及张量：${srcLabel}`, `<i>本拍要点</i>${beat.say}`, `<span style="color:#4e5c56">${isEnd ? '交接结果 →' : '接收位置 →'}</span> <b>${dstLabel}</b>`, anchorBs, `show:${s.n}:${bi}`);
+    const outSw = onCard((look.palette[anchorBs.at(-1)?.comp] || look.palette.resid)[0]);
+    const roleTag = isEnd ? '交接下一段' : '准备计算';
+    const tab = placeStageCard(s, bi, `${String(s.displayNumber).padStart(2, '0')} · ${s.title}（${roleTag}）`, `<i>整块</i><b>${s.global ? '模型全局' : lid(s.layer)}</b> · ${srcLabel}`, `<i>当前</i>${beat.say}`, `<i class="sw row" style="background:${outSw}"></i> <b>${dstLabel}</b>`, anchorBs, `show:${s.n}:${bi}`);
     drawStageFlowLinks(s, chain, aux, op.recv || (!isEnd ? nextId : null), u, isDone, tab);
   }
 
@@ -2960,6 +3093,21 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
     else { hideDots(); if (cur.incoming?.length && t < durationOf(cur)) incomingPoint() }
     if (later) later();
     if (hideUnderUI) hideUnderUI();
+    const uiBoxes = [cardState, pillState].filter(Boolean);
+    if (sentence.style.display === 'block') {
+      const sr = sentence.getBoundingClientRect();
+      if (sr.width > 1) uiBoxes.push([sr.left - hostLeft, sr.top - hostTop, sr.right - hostLeft, sr.bottom - hostTop]);
+    }
+    if (uiBoxes.length) {
+      for (const e of segLabels.get(cur.n) || []) {
+        const r = rectOfLabel(e);
+        if (!r) continue;
+        if (uiBoxes.some(u0 => overArea([r.left, r.top, r.right, r.bottom], u0) > 2)) {
+          e.style.display = 'none';
+          const ent = entryByEl.get(e); if (ent) ent.vis = false;
+        }
+      }
+    }
     const actPts = ALL_LINES.filter(p => p.style.display === 'block' && p._pts?.length >= 2 && +(p.style.opacity || 1) >= .15).map(p => p._pts);
     if (actPts.length) {
       for (const e of segLabels.get(cur.n) || []) {
@@ -2989,7 +3137,7 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
     sentence.style.display = 'none'; targetName.textContent = '写入位置';
     host.classList.toggle('short', shortStage());
     host.classList.toggle('micro', microStage());
-    CW = microStage() ? Math.min(232, stageW - 20) : shortStage() || (stageW < 700 && (s.n >= 20 || s.lessonData || COMPACT_OLD.has(s.n))) ? 300 : 360;
+    CW = microStage() ? Math.min(232, stageW - 20) : stageW < 440 ? Math.min(256, stageW - 24) : shortStage() || stageW < 720 ? 284 : 360;
     word = -1; dotNow = null;
     const dur = durationOf(s), done = tVal >= dur;
 

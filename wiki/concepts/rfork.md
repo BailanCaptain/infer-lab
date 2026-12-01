@@ -7,7 +7,6 @@ summary: >-
   vllm-ascend main（8d6180e2）RFork 专题的入口：借的步骤、常见「成功」假象、GLM 双机推演和全章四版本对照总表。
 aliases:
   - RFork
-  - rfork
   - R-Fork
   - Tensor Remote Fork
   - Tensor R-Fork

@@ -11,7 +11,6 @@ aliases:
   - 推理缓存
   - 历史状态
   - 键值缓存
-  - kv cache
   - KV 显存
 chapters:
   - '03'

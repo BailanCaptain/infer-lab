@@ -12,7 +12,6 @@ summary: >-
   分段打分与 MTP 共享输出头。
 aliases:
   - lm_head
-  - lm head
   - LM head
   - 输出头
   - 语言模型头

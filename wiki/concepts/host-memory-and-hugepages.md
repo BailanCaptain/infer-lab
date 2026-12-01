@@ -83,9 +83,6 @@ relations:
   - to: device-memory
     kind: builds-on
     note: 先分清主机 DRAM 与设备 HBM 两本独立内存账，再深入主机侧的页表粒度、锁页注册与分配器
-  - to: kv-pool
-    kind: builds-on
-    note: 外置 KV 缓存池（Ascend Store / MemCache / Mooncake）是宿主机百 GiB 静态大页与锁页注册的直接消费者
   - to: cpu-binding
     kind: builds-on
     note: 理解 NUMA 节点局部性与线程绑核后，才能配置按 NUMA 节点预留大页与关闭自动 NUMA 均衡

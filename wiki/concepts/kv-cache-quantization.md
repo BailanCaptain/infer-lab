@@ -9,7 +9,6 @@ summary: >-
   KV cache 量化降低历史 k、v（或 MLA 潜向量）的存储位宽；本页以 INT8 C8 为例演示写入压缩与读取缩放，区分元素载荷与整卡容量、decode 与 prefill 分路，并对照昇腾 C8 / MXFP8 / FA 量化 / TurboQuant 路径及混合缓存定块对齐边界。
 aliases:
   - KV Cache Quantization
-  - KV cache quantization
   - C8
   - KV Cache 量化
   - KV 缓存量化

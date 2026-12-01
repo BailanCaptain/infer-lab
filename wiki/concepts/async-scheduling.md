@@ -13,7 +13,6 @@ summary: >-
 aliases:
   - 异步调度
   - Async Scheduling
-  - async scheduling
   - AsyncScheduler
   - num_output_placeholders
   - async_scheduling

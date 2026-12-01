@@ -8,7 +8,6 @@ summary: >-
   双机上 MTP 每步猜 3 个的做法与版本差异。
 aliases:
   - Speculative Decoding
-  - speculative decoding
   - 投机解码
   - 推测解码
   - MTP

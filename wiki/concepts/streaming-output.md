@@ -196,6 +196,9 @@ verified:
   - main
 evidence: C
 relations:
+  - to: api-server-entry
+    kind: builds-on
+    note: 请求先经 API server 入口建好单槽输出队列与 SSE 200 状态码边界，再由本页的增量反分词与流式推送把结果逐段送回客户端
   - to: token
     kind: builds-on
     note: 字节级 BPE 和「推理」「犇」两个例子在那一页；本页讲增量反分词怎样一步步还原并推送

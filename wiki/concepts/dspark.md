@@ -11,7 +11,7 @@ legacyAnchors:
   放回-glm-双机能借用什么: 常规自回归-mtp-能直接借用哪部分思路
   放回固定-glm-双机与常规-mtp-能借用什么: 常规自回归-mtp-能直接借用哪部分思路
 summary: DFlash 靠块扩散一次前向并行吐出整块 K 个候选词，但词间缺乏自回归依赖导致尾部接受率陡降；DSpark 在块并行主干上叠轻量马尔可夫头恢复局部连贯性，并用置信度驱动动态验证预算砍掉低收益尾部批改。
-aliases: [DSpark, DFlash, dflash, 块扩散草稿, DFlash2, Confidence Scheduled Verification, 置信度调度, 变长验证, 可变验证长度, MTP varlen, confidence head]
+aliases: [DSpark, DFlash, 块扩散草稿, DFlash2, Confidence Scheduled Verification, 置信度调度, 变长验证, 可变验证长度, MTP varlen, confidence head]
 chapters: ["19"]
 order: 3
 sources:

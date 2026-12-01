@@ -991,11 +991,6 @@
           "note": "Generate、Pooling 与 Encoder-Decoder 三条执行主线，以及 /embeddings、/score、/generative_scoring、语音上传与实时转写入口"
         },
         {
-          "to": "streaming-output",
-          "kind": "builds-on",
-          "note": "入口登记的单槽输出队列与 SSE 200 状态码边界，直接连着后续流式增量反分词与推送机制"
-        },
-        {
           "to": "engine-processes",
           "kind": "builds-on",
           "note": "API server 是哪个进程、和 EngineCore 与 worker 怎样分工、各自跨步留着什么"
@@ -1030,7 +1025,13 @@
       "contradicts": [],
       "updated": "2026-11-19",
       "file": "concepts/api-server-entry.md",
-      "backlinks": []
+      "backlinks": [
+        {
+          "from": "streaming-output",
+          "kind": "enables",
+          "note": "请求先经 API server 入口建好单槽输出队列与 SSE 200 状态码边界，再由本页的增量反分词与流式推送把结果逐段送回客户端"
+        }
+      ]
     },
     {
       "id": "ascend-910b3-measured-baseline",
@@ -2527,7 +2528,6 @@
       "aliases": [
         "异步调度",
         "Async Scheduling",
-        "async scheduling",
         "AsyncScheduler",
         "num_output_placeholders",
         "async_scheduling",
@@ -4801,8 +4801,8 @@
         },
         {
           "to": "pd-disaggregation",
-          "kind": "builds-on",
-          "note": "超大规模集群进一步把 Prefill 与 Decode 拆池路由时，接续阅读该页与 Mooncake 连接器"
+          "kind": "alternative-to",
+          "note": "本页采用同质多副本或外部 DP 集群编排；超大规模长上下文场景将 Prefill 与 Decode 拆池部署并经 Mooncake 传输 KV 是另一种集群架构解法"
         },
         {
           "to": "inference-capacity-and-reliability",
@@ -6806,11 +6806,6 @@
           "to": "kv-cache",
           "kind": "builds-on",
           "note": "物理 KV 缓存池占满权重与激活峰值之外的剩余显存预算"
-        },
-        {
-          "to": "kv-cache-cpu-offload",
-          "kind": "builds-on",
-          "note": "本页的卸载边界对照主机与设备间的实际换出与恢复路径"
         }
       ],
       "related": [],
@@ -6877,6 +6872,11 @@
           "from": "inference-performance-analysis",
           "kind": "enables",
           "note": "分清数据放在哪里、占多少空间和沿什么路径读取"
+        },
+        {
+          "from": "kv-cache-cpu-offload",
+          "kind": "enables",
+          "note": "主机内存与设备显存分属两本独立容量账，本页的主机卸载以该页划清的主机/设备内存边界为前提"
         },
         {
           "from": "kv-cache-memory-profiling",
@@ -7094,7 +7094,6 @@
       "aliases": [
         "DSpark",
         "DFlash",
-        "dflash",
         "块扩散草稿",
         "DFlash2",
         "Confidence Scheduled Verification",
@@ -9374,7 +9373,6 @@
         "在线重均衡",
         "热专家",
         "dynamic_eplb",
-        "DYNAMIC_EPLB",
         "STAIR EPLB",
         "阶梯式重均衡",
         "SwiftBalanceEplb",
@@ -11727,11 +11725,6 @@
           "note": "先分清主机 DRAM 与设备 HBM 两本独立内存账，再深入主机侧的页表粒度、锁页注册与分配器"
         },
         {
-          "to": "kv-pool",
-          "kind": "builds-on",
-          "note": "外置 KV 缓存池（Ascend Store / MemCache / Mooncake）是宿主机百 GiB 静态大页与锁页注册的直接消费者"
-        },
-        {
           "to": "cpu-binding",
           "kind": "builds-on",
           "note": "理解 NUMA 节点局部性与线程绑核后，才能配置按 NUMA 节点预留大页与关闭自动 NUMA 均衡"
@@ -11756,6 +11749,11 @@
           "from": "engram-conditional-memory",
           "kind": "enables",
           "note": "SharedUvaBuffer 借助 POSIX /dev/shm、MADV_HUGEPAGE 透明大页提示与 aclrtHostRegisterV2 锁页建立主机底座"
+        },
+        {
+          "from": "kv-pool",
+          "kind": "enables",
+          "note": "外置 KV 缓存池（Ascend Store / MemCache / Mooncake）常需宿主机百 GiB 静态大页与锁页内存注册，内核配置与诊断见该页"
         }
       ]
     },
@@ -12769,7 +12767,6 @@
         "推理缓存",
         "历史状态",
         "键值缓存",
-        "kv cache",
         "KV 显存"
       ],
       "chapters": [
@@ -13134,6 +13131,11 @@
           "note": "理解主机 DDR DRAM、锁页内存（Pinned Memory）与 PCIe DMA 搬运带宽上限，才能判断从主机搬回 KV 是否比重算更快"
         },
         {
+          "to": "device-memory",
+          "kind": "builds-on",
+          "note": "主机内存与设备显存分属两本独立容量账，本页的主机卸载以该页划清的主机/设备内存边界为前提"
+        },
+        {
           "to": "recompute-cpu-offload",
           "kind": "alternative-to",
           "note": "同样把 KV 存到主机，但在抢占那一刻只存被抢占的那条请求"
@@ -13178,11 +13180,6 @@
           "from": "ai-qos",
           "kind": "enables",
           "note": "主机侧 KV 换出与预取正是共享链路上与关键计算通信争用出口的后台流量来源"
-        },
-        {
-          "from": "device-memory",
-          "kind": "enables",
-          "note": "本页的卸载边界对照主机与设备间的实际换出与恢复路径"
         },
         {
           "from": "kv-cache-layerwise-offload",
@@ -13560,7 +13557,6 @@
       "summary": "KV cache 量化降低历史 k、v（或 MLA 潜向量）的存储位宽；本页以 INT8 C8 为例演示写入压缩与读取缩放，区分元素载荷与整卡容量、decode 与 prefill 分路，并对照昇腾 C8 / MXFP8 / FA 量化 / TurboQuant 路径及混合缓存定块对齐边界。",
       "aliases": [
         "KV Cache Quantization",
-        "KV cache quantization",
         "C8",
         "KV Cache 量化",
         "KV 缓存量化",
@@ -14341,6 +14337,11 @@
           "note": "跨节点 KV 缓存池依赖无损参数面网络、集群存储分层（NVMe / 并行文件系统）与业务存储面隔离底座"
         },
         {
+          "to": "host-memory-and-hugepages",
+          "kind": "builds-on",
+          "note": "外置 KV 缓存池（Ascend Store / MemCache / Mooncake）常需宿主机百 GiB 静态大页与锁页内存注册，内核配置与诊断见该页"
+        },
+        {
           "to": "recompute-cpu-offload",
           "kind": "alternative-to",
           "note": "换出保存的是某条被抢占请求的状态，只有它恢复时取回；池按内容指纹存前缀段，谁的开头对上谁能取"
@@ -14385,11 +14386,6 @@
           "from": "ucm",
           "kind": "alternative-to",
           "note": "同经 KV connector 复用外部前缀：AscendStore KV Pool 在 vllm-ascend 仓内直接管理显存区间与键名；UCM 通过薄转发外壳对接独立三层持久存储与多后端，并支持集中式 PD 交接"
-        },
-        {
-          "from": "host-memory-and-hugepages",
-          "kind": "enables",
-          "note": "外置 KV 缓存池（Ascend Store / MemCache / Mooncake）是宿主机百 GiB 静态大页与锁页注册的直接消费者"
         },
         {
           "from": "lmcache",
@@ -14489,7 +14485,6 @@
       "aliases": [
         "KVPP",
         "KV Pipeline Parallelism",
-        "KV pipeline parallelism",
         "KV 流水并行",
         "KV 层并行",
         "KV 按层并行",
@@ -15450,7 +15445,6 @@
       "summary": "lm_head 把末层隐藏向量投影到词表空间得到 logits。本页先用 4 维 6 词小例演示打分与采样，再以 Qwen3-8B 的末层 RMSNorm、独立 lm_head [4096, 151,936]、TP 词表列切与 Prefill 末位精选讲清主干，最后对照双机 TP8 分段打分与 MTP 共享输出头。",
       "aliases": [
         "lm_head",
-        "lm head",
         "LM head",
         "输出头",
         "语言模型头",
@@ -16843,7 +16837,6 @@
         "LayerNorm",
         "RMSNorm",
         "均方根归一化",
-        "pre-norm",
         "Pre-Norm",
         "post-norm",
         "SwiGLU",
@@ -20243,6 +20236,11 @@
           "note": "分块把混进同一步的 prefill 压在预算内；PD 分离让 prefill 与 decode 不在同一步执行"
         },
         {
+          "from": "cluster-serving",
+          "kind": "alternative-to",
+          "note": "本页采用同质多副本或外部 DP 集群编排；超大规模长上下文场景将 Prefill 与 Decode 拆池部署并经 Mooncake 传输 KV 是另一种集群架构解法"
+        },
+        {
           "from": "ascend-910b3-measured-baseline",
           "kind": "enables",
           "note": "提供 MooncakeConnectorV1 ADXL 同机 1P1D/2P2D/4P4D 闭环与短输入劣化实测"
@@ -20251,11 +20249,6 @@
           "from": "c8-enable-reshape-optim-8bd7e5f82c6c",
           "kind": "enables",
           "note": "过渡版 v0.30.0rc2 将该优化硬性限定为 PD 分离的 P 节点（is_prefill_node），混部部署恒为关闭"
-        },
-        {
-          "from": "cluster-serving",
-          "kind": "enables",
-          "note": "超大规模集群进一步把 Prefill 与 Decode 拆池路由时，接续阅读该页与 Mooncake 连接器"
         },
         {
           "from": "core-cli-params",
@@ -23933,7 +23926,6 @@
       "summary": "新实例启动时可按地址读取兼容来源显存中的权重；借不到或读取失败时，停止 seed 服务并安全清理登记内存后可退回默认加载。本页是社区上游 vllm-ascend main（8d6180e2）RFork 专题的入口：借的步骤、常见「成功」假象、GLM 双机推演和全章四版本对照总表。",
       "aliases": [
         "RFork",
-        "rfork",
         "R-Fork",
         "Tensor Remote Fork",
         "Tensor R-Fork",
@@ -26757,7 +26749,6 @@
       "summary": "Speculative decoding（投机解码）先用便宜的办法猜出后面几个 token，再让主模型一次前向验证：猜对几个就多出几个，第一个猜错处换成主模型自己的答案。讲清接受规则、被拒位置的收场、为什么也可能变慢，以及 GLM 双机上 MTP 每步猜 3 个的做法与版本差异。",
       "aliases": [
         "Speculative Decoding",
-        "speculative decoding",
         "投机解码",
         "推测解码",
         "MTP",
@@ -27431,6 +27422,11 @@
       "evidence": "C",
       "relations": [
         {
+          "to": "api-server-entry",
+          "kind": "builds-on",
+          "note": "请求先经 API server 入口建好单槽输出队列与 SSE 200 状态码边界，再由本页的增量反分词与流式推送把结果逐段送回客户端"
+        },
+        {
           "to": "token",
           "kind": "builds-on",
           "note": "字节级 BPE 和「推理」「犇」两个例子在那一页；本页讲增量反分词怎样一步步还原并推送"
@@ -27446,11 +27442,6 @@
       "updated": "2026-11-27",
       "file": "concepts/streaming-output.md",
       "backlinks": [
-        {
-          "from": "api-server-entry",
-          "kind": "enables",
-          "note": "入口登记的单槽输出队列与 SSE 200 状态码边界，直接连着后续流式增量反分词与推送机制"
-        },
         {
           "from": "inference-benchmarking",
           "kind": "enables",
@@ -27795,7 +27786,6 @@
         "有界回放",
         "滑窗重算",
         "滑动窗口回放",
-        "YoCo",
         "YOCO",
         "Zero SWA Caching",
         "compact",

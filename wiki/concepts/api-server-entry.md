@@ -127,9 +127,6 @@ relations:
   - to: pooling-and-non-ar
     kind: builds-on
     note: Generate、Pooling 与 Encoder-Decoder 三条执行主线，以及 /embeddings、/score、/generative_scoring、语音上传与实时转写入口
-  - to: streaming-output
-    kind: builds-on
-    note: 入口登记的单槽输出队列与 SSE 200 状态码边界，直接连着后续流式增量反分词与推送机制
   - to: engine-processes
     kind: builds-on
     note: API server 是哪个进程、和 EngineCore 与 worker 怎样分工、各自跨步留着什么

@@ -17,7 +17,6 @@ aliases:
   - 在线重均衡
   - 热专家
   - dynamic_eplb
-  - DYNAMIC_EPLB
   - STAIR EPLB
   - 阶梯式重均衡
   - SwiftBalanceEplb

@@ -116,6 +116,9 @@ relations:
   - to: memory-hierarchy-and-data-movement
     kind: builds-on
     note: 理解主机 DDR DRAM、锁页内存（Pinned Memory）与 PCIe DMA 搬运带宽上限，才能判断从主机搬回 KV 是否比重算更快
+  - to: device-memory
+    kind: builds-on
+    note: 主机内存与设备显存分属两本独立容量账，本页的主机卸载以该页划清的主机/设备内存边界为前提
   - to: recompute-cpu-offload
     kind: alternative-to
     note: 同样把 KV 存到主机，但在抢占那一刻只存被抢占的那条请求

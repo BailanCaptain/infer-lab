@@ -137,9 +137,6 @@ relations:
   - to: kv-cache
     kind: builds-on
     note: 物理 KV 缓存池占满权重与激活峰值之外的剩余显存预算
-  - to: kv-cache-cpu-offload
-    kind: builds-on
-    note: 本页的卸载边界对照主机与设备间的实际换出与恢复路径
 contradicts: []
 updated: '2026-11-26'
 origin: direct

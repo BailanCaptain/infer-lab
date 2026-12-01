@@ -6,7 +6,7 @@ origin: direct
 legacyAnchors:
   放回-glm-双机不能直接套哪一步: 常见误解
 summary: 用窗口为三个位置的小例子推演回放为何近似，分清 encoder 缺失恢复与 decoder 窗口准备、128/134/140 的不同口径，以及 mask/compact 一致不能证明与完整重算一致。
-aliases: [SWA, Sliding Window Attention, SWA Bounded Replay, 有界回放, 滑窗重算, 滑动窗口回放, YoCo, YOCO, Zero SWA Caching, compact, mask compact 等价, 128 134 140]
+aliases: [SWA, Sliding Window Attention, SWA Bounded Replay, 有界回放, 滑窗重算, 滑动窗口回放, YOCO, Zero SWA Caching, compact, mask compact 等价, 128 134 140]
 chapters: ["19"]
 order: 2
 sources:

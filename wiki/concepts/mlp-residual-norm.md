@@ -20,7 +20,6 @@ aliases:
   - LayerNorm
   - RMSNorm
   - 均方根归一化
-  - pre-norm
   - Pre-Norm
   - post-norm
   - SwiGLU

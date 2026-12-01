@@ -222,6 +222,9 @@ relations:
   - to: cluster-infrastructure-and-storage
     kind: builds-on
     note: 跨节点 KV 缓存池依赖无损参数面网络、集群存储分层（NVMe / 并行文件系统）与业务存储面隔离底座
+  - to: host-memory-and-hugepages
+    kind: builds-on
+    note: 外置 KV 缓存池（Ascend Store / MemCache / Mooncake）常需宿主机百 GiB 静态大页与锁页内存注册，内核配置与诊断见该页
   - to: recompute-cpu-offload
     kind: alternative-to
     note: 换出保存的是某条被抢占请求的状态，只有它恢复时取回；池按内容指纹存前缀段，谁的开头对上谁能取

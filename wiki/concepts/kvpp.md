@@ -11,7 +11,6 @@ summary: >-
 aliases:
   - KVPP
   - KV Pipeline Parallelism
-  - KV pipeline parallelism
   - KV 流水并行
   - KV 层并行
   - KV 按层并行

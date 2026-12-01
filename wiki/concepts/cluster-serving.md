@@ -69,8 +69,8 @@ relations:
     kind: builds-on
     note: 了解昇腾权重转 NZ 与 ACL Graph 录图耗时来源，才能合理设置 K8s startupProbe 宽限窗口
   - to: pd-disaggregation
-    kind: builds-on
-    note: 超大规模集群进一步把 Prefill 与 Decode 拆池路由时，接续阅读该页与 Mooncake 连接器
+    kind: alternative-to
+    note: 本页采用同质多副本或外部 DP 集群编排；超大规模长上下文场景将 Prefill 与 Decode 拆池部署并经 Mooncake 传输 KV 是另一种集群架构解法
   - to: inference-capacity-and-reliability
     kind: builds-on
     note: 结合该页的 SLA 与监控指标字典，建立集群级扩缩容与告警联动

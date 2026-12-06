@@ -30,7 +30,25 @@ import {
   type Wave4DemoPreset,
   type WeightPrecision,
 } from "../../sim/modelspec/deployCalculator";
+import {
+  EXTENDED_MODEL_PRESETS,
+  type QuickModelSkeletonInput,
+  type ResolvedModelSource,
+  resolveModelFromHfConfigJson,
+  resolveModelFromPreset,
+  resolveModelFromQuickSkeleton,
+} from "../../sim/modelspec/modelResolution";
+import {
+  buildPdServeCliCommands,
+  evaluatePdDeployPlan,
+  type PoolDeployInput,
+} from "../../sim/modelspec/pdDeployCalculator";
 import { MODEL_PRESETS } from "../../sim/modelspec/presets";
+import {
+  type ImportedSingleScript,
+  importDeployScripts,
+  type SupportedPdConnector,
+} from "../../sim/modelspec/scriptImporter";
 import {
   type LogReconciliationReport,
   parseAscendStartupLog,
@@ -47,12 +65,21 @@ import {
   type RuleVersion,
 } from "../../sim/rules/types";
 import {
-  buildHardwareDeployHref,
+  buildHardwareDeployHrefV2,
+  buildOverlayV2FromPdReport,
+  buildOverlayV2FromSinglePlan,
   type DeployOverlayModelKey,
-  type DeployOverlayOomStatus,
   MAX_DEPLOY_OVERLAY_RANKS,
 } from "../model/hardwareDeployOverlay";
 import { useOptionalWikiAssistant } from "../wiki/assistant-context";
+import { PdDeployPanel } from "./calc/PdDeployPanel";
+import {
+  SAMPLE_DEPLOY_SCRIPTS,
+  ScriptImportPanel,
+  type ScriptSampleKind,
+  type WeightTierMode,
+} from "./calc/ScriptImportPanel";
+import { WeightAnatomyCard } from "./calc/WeightAnatomyCard";
 import { ToolDeepLinkById, ToolDeepLinkChip } from "./ToolDeepLinkChip";
 import { sharedWorkbenchEnvStore } from "./workbenchContext";
 import {
@@ -89,6 +116,7 @@ const DEFAULT_DECODE_BATCH_SIZE = 16;
 const DEFAULT_DECODE_CONTEXT_LEN = 4096;
 
 const CALCULATOR_SHARE_QUERY_KEYS = [
+  "topology",
   "panel",
   "preset",
   "modelName",
@@ -105,7 +133,9 @@ const CALCULATOR_SHARE_QUERY_KEYS = [
   "pcp",
   "dcp",
   "ep",
+  "sharedEpDp",
   "eplb",
+  "eplbRedundant",
   "u",
   "bs",
   "specTokens",
@@ -165,7 +195,9 @@ export function hasAdvancedQueryOverrides(
       (q.numSpecTokens !== undefined && q.numSpecTokens > 0) ||
       q.speculativeConfig !== undefined ||
       q.autoMaxModelLen !== undefined ||
+      q.enableSharedExpertDp === true ||
       q.enableEplb === true ||
+      (q.numRedundantExperts !== undefined && q.numRedundantExperts > 0) ||
       q.allowLongMaxModelLen === true ||
       q.hcclBuffsizeMiB !== undefined ||
       (q.weightNzMode !== undefined && q.weightNzMode !== 1) ||
@@ -187,7 +219,9 @@ function hasNonPanelCalculatorParams(
   useV2ModelRunner?: boolean | undefined,
 ): boolean {
   if (customModel !== null || useV2ModelRunner !== undefined) return true;
-  return Object.entries(q).some(([key, value]) => key !== "subMode" && value !== undefined);
+  return Object.entries(q).some(
+    ([key, value]) => key !== "subMode" && key !== "topology" && value !== undefined,
+  );
 }
 
 export interface DeployCalculatorViewProps {
@@ -200,7 +234,7 @@ export interface DeployCalculatorViewProps {
   locationKey?: string | undefined;
   onUpdateSearchParams?: ((params: URLSearchParams, options?: { replace?: boolean }) => void) | undefined;
   onClearCalculatorShareParams?:
-    | ((subMode: "static" | "reconcile", pushHistory?: boolean) => void)
+    | ((subMode: "static" | "script" | "reconcile", pushHistory?: boolean) => void)
     | undefined;
   onNavigateToDoctor?: (() => void) | undefined;
 }
@@ -1255,7 +1289,9 @@ export interface CalcState {
   pcpSize: number;
   dcpSize: number;
   enableEp: boolean;
+  enableSharedExpertDp?: boolean | undefined;
   enableEplb?: boolean | undefined;
+  numRedundantExperts?: number | undefined;
   blockSize?: number | undefined;
   numSpecTokens?: number | undefined;
   speculativeConfig?: Readonly<Record<string, unknown>> | undefined;
@@ -1379,6 +1415,12 @@ function extractStateFromPlan(plan: DeployPlanReport, currentState?: Partial<Cal
     pcpSize: currentState?.pcpSize ?? s.pcpSize,
     dcpSize: currentState?.dcpSize ?? s.dcpSize,
     enableEp: currentState?.enableEp ?? s.requestedEnableEp ?? s.enableEp,
+    ...((currentState?.enableSharedExpertDp ?? s.enableSharedExpertDp) ? { enableSharedExpertDp: true } : {}),
+    ...((currentState?.enableEplb ?? s.enableEplb) ? { enableEplb: true } : {}),
+    ...((currentState?.numRedundantExperts ?? s.numRedundantExperts) !== undefined &&
+    (currentState?.numRedundantExperts ?? s.numRedundantExperts ?? 0) > 0
+      ? { numRedundantExperts: currentState?.numRedundantExperts ?? s.numRedundantExperts }
+      : {}),
     ...(currentState?.blockSize !== undefined
       ? { blockSize: currentState.blockSize }
       : s.userSpecifiedBlockSize
@@ -1432,6 +1474,11 @@ function evaluateCalcState(spec: DeployPlanInput["model"], s: CalcState): Deploy
     pcpSize: s.pcpSize,
     dcpSize: s.dcpSize,
     enableEp: s.enableEp,
+    ...(s.enableSharedExpertDp ? { enableSharedExpertDp: true } : {}),
+    ...(s.enableEplb ? { enableEplb: true } : {}),
+    ...(s.numRedundantExperts !== undefined && s.numRedundantExperts > 0
+      ? { numRedundantExperts: s.numRedundantExperts }
+      : {}),
     ...(s.hcclBuffsizeMiB !== undefined ? { hcclBuffsizeMiB: s.hcclBuffsizeMiB } : {}),
     ...(s.useV2ModelRunner !== undefined ? { useV2ModelRunner: s.useV2ModelRunner } : {}),
     ...(s.blockSize !== undefined ? { blockSize: s.blockSize, userSpecifiedBlockSize: true } : {}),
@@ -1733,17 +1780,26 @@ export function formatHardware3dLinkLabel(plan: DeployPlanReport): string {
     plan.inputSummary.ppSize > 1
       ? `TP=${plan.inputSummary.tpSize}·PP=${plan.inputSummary.ppSize}`
       : `TP=${plan.inputSummary.tpSize}`;
+  const maxPerNode = getCardMaxRanksPerNode(plan.card.id);
+  const nodeCount = Math.max(1, Math.ceil(plan.fourQuestions.q2Capacity.currentTotalCards / maxPerNode));
+  const multiPrefix = nodeCount > 1 ? `${nodeCount}机·` : "";
   const oom = plan.fourQuestions.q2Capacity.oomStatus;
   if ((oom !== "fits" && oom !== "tight_budget_oom_risk") || plan.headroomStatus === "overflow") {
-    return `去 3D 查看当前 ${curTopo} 溢出态`;
+    return nodeCount > 1
+      ? `去 3D 多机查看当前 ${multiPrefix}${curTopo} 溢出态`
+      : `去 3D 查看当前 ${curTopo} 溢出态`;
   }
   if (plan.fourQuestions.q1Fit.verdict === "blocked") {
-    return `去 3D 查看当前 ${curTopo} 阻断态`;
+    return `去 3D 查看当前 ${multiPrefix}${curTopo} 阻断态`;
   }
   if (oom === "tight_budget_oom_risk") {
-    return `在 3D 整机中透视此方案 (${curTopo} · 显存偏紧) →`;
+    return nodeCount > 1
+      ? `在 3D 多机机柜中透视此方案 (${multiPrefix}${curTopo} · 显存偏紧) →`
+      : `在 3D 整机中透视此方案 (${curTopo} · 显存偏紧) →`;
   }
-  return `在 3D 整机中透视此方案 (${curTopo}) →`;
+  return nodeCount > 1
+    ? `在 3D 多机机柜中透视此方案 (${multiPrefix}${curTopo}) →`
+    : `在 3D 整机中透视此方案 (${curTopo}) →`;
 }
 
 export function selectContextualPrincipleWikiIds(plan: DeployPlanReport): string[] {
@@ -2868,11 +2924,13 @@ function CalcControlsBar({
 
 function AdvancedCalcControls({
   state,
+  isMoe,
   open,
   onOpenChange,
   onPatch,
 }: {
   state: CalcState;
+  isMoe: boolean;
   open: boolean;
   onOpenChange: (next: boolean) => void;
   onPatch: (patch: Partial<CalcState>) => void;
@@ -2973,6 +3031,57 @@ function AdvancedCalcControls({
                   ))}
               </select>
             </label>
+
+            {isMoe && state.enableEp && (
+              <>
+                <label
+                  className="wt-checkbox-label"
+                  title={state.tpSize <= 1 ? "仅在 EP=开 且 TP>1 时生效" : "每卡全量复制共享专家以省 TP 归约"}
+                >
+                  <input
+                    type="checkbox"
+                    data-testid="calc-shared-expert-dp"
+                    disabled={state.tpSize <= 1}
+                    checked={state.tpSize > 1 && Boolean(state.enableSharedExpertDp)}
+                    onChange={(e) => onPatch({ enableSharedExpertDp: e.target.checked || undefined })}
+                  />
+                  <span>enable_shared_expert_dp{state.tpSize <= 1 ? " (需TP>1)" : ""}</span>
+                </label>
+
+                <label className="wt-checkbox-label">
+                  <input
+                    type="checkbox"
+                    data-testid="calc-eplb-toggle"
+                    checked={Boolean(state.enableEplb)}
+                    onChange={(e) =>
+                      onPatch({
+                        enableEplb: e.target.checked || undefined,
+                        ...(!e.target.checked ? { numRedundantExperts: undefined } : {}),
+                      })
+                    }
+                  />
+                  <span>开启 EPLB</span>
+                </label>
+
+                {state.enableEplb && (
+                  <label className="wt-field" style={{ minWidth: 120 }}>
+                    <span className="wt-field-label">EPLB 冗余专家数</span>
+                    <input
+                      className="wt-input"
+                      data-testid="calc-eplb-redundant"
+                      type="number"
+                      min={0}
+                      max={512}
+                      value={state.numRedundantExperts ?? 0}
+                      onChange={(e) => {
+                        const n = Math.max(0, Math.min(512, Math.trunc(Number(e.target.value) || 0)));
+                        onPatch({ numRedundantExperts: n > 0 ? n : undefined });
+                      }}
+                    />
+                  </label>
+                )}
+              </>
+            )}
           </div>
         </div>
 
@@ -3181,7 +3290,11 @@ function buildCalcStateFromQuery(
     pcpSize,
     dcpSize: query.dcpSize ?? 1,
     enableEp: query.enableEp ?? wave4Demo?.recommendedEnableEp ?? false,
+    ...(query.enableSharedExpertDp ? { enableSharedExpertDp: true } : {}),
     ...(query.enableEplb ? { enableEplb: true } : {}),
+    ...(query.numRedundantExperts !== undefined && query.numRedundantExperts > 0
+      ? { numRedundantExperts: query.numRedundantExperts }
+      : {}),
     ...(query.blockSize !== undefined ? { blockSize: query.blockSize } : {}),
     ...(query.numSpecTokens !== undefined && query.numSpecTokens > 0
       ? { numSpecTokens: query.numSpecTokens }
@@ -3227,6 +3340,186 @@ function buildCalcStateFromQuery(
       normalizeCalcInt(query.decodeContextLen ?? DEFAULT_DECODE_CONTEXT_LEN, 1, DEFAULT_DECODE_CONTEXT_LEN),
     ),
   };
+}
+
+const DEFAULT_SKELETON_INPUT: QuickModelSkeletonInput = {
+  displayName: "自定义 72B 骨架",
+  totalParamsB: 72,
+  numLayers: 80,
+  hiddenSize: 8192,
+  numAttentionHeads: 64,
+  numKvHeads: 8,
+  headDim: 128,
+  archKind: "dense",
+  numExperts: 128,
+  numExpertsPerTok: 8,
+  kvLoraRank: 512,
+  qkRopeHeadDim: 64,
+  vocabSize: 152064,
+};
+
+function createDefaultPdPools(baseCardId: AscendCalcCardId): {
+  prefill: PoolDeployInput;
+  decode: PoolDeployInput;
+} {
+  const is310p = baseCardId === "310p-24g";
+  const prec: WeightPrecision = is310p ? "fp16" : "bf16";
+  const cg: CudaGraphMode = is310p ? "NONE" : "PIECEWISE";
+  return {
+    prefill: {
+      cardId: baseCardId,
+      instanceCount: 1,
+      weightPrecision: prec,
+      kvCacheDtype: "auto",
+      weightNzMode: 1,
+      tpSize: 4,
+      ppSize: 1,
+      dpSize: 1,
+      pcpSize: 1,
+      dcpSize: 1,
+      enableEp: false,
+      gpuMemoryUtilization: 0.9,
+      maxModelLen: DEFAULT_MAX_MODEL_LEN,
+      maxNumBatchedTokens: 4096,
+      maxNumSeqs: 128,
+      cudagraphMode: cg,
+    },
+    decode: {
+      cardId: baseCardId === "a3-die64g" ? "a2-64g" : baseCardId,
+      instanceCount: 2,
+      weightPrecision: prec,
+      kvCacheDtype: "auto",
+      weightNzMode: 1,
+      tpSize: 2,
+      ppSize: 1,
+      dpSize: 1,
+      pcpSize: 1,
+      dcpSize: 1,
+      enableEp: false,
+      gpuMemoryUtilization: DEFAULT_GPU_MEMORY_UTILIZATION,
+      maxModelLen: DEFAULT_MAX_MODEL_LEN,
+      maxNumBatchedTokens: DEFAULT_MAX_NUM_BATCHED_TOKENS,
+      maxNumSeqs: DEFAULT_MAX_NUM_SEQS,
+      cudagraphMode: cg,
+    },
+  };
+}
+
+function mergeImportedScriptIntoCalcState(
+  prev: CalcState,
+  script: ImportedSingleScript,
+  cardOverride?: AscendCalcCardId,
+): CalcState {
+  const p = script.extractedParams;
+  const nextCard = cardOverride ?? p.suggestedCardId ?? prev.cardId;
+  return {
+    ...prev,
+    cardId: nextCard,
+    cliModelName: p.cliModelName ?? prev.cliModelName,
+    ...(p.weightPrecision ? { weightPrecision: p.weightPrecision } : {}),
+    ...(p.activationDtype ? { activationDtype: p.activationDtype } : {}),
+    ...(p.kvCacheDtype ? { kvCacheDtype: p.kvCacheDtype } : {}),
+    ...(p.weightNzMode !== undefined ? { weightNzMode: p.weightNzMode } : {}),
+    ...(p.tpSize !== undefined ? { tpSize: p.tpSize } : {}),
+    ...(p.ppSize !== undefined ? { ppSize: p.ppSize } : {}),
+    ...(p.dpSize !== undefined ? { dpSize: p.dpSize } : {}),
+    dpLocalSize: p.dpLocalSize,
+    ...(p.pcpSize !== undefined ? { pcpSize: p.pcpSize } : {}),
+    ...(p.dcpSize !== undefined ? { dcpSize: p.dcpSize } : {}),
+    ...(p.enableEp !== undefined ? { enableEp: p.enableEp } : {}),
+    enableSharedExpertDp: p.enableSharedExpertDp || undefined,
+    enableEplb: p.enableEplb || undefined,
+    numRedundantExperts: p.numRedundantExperts,
+    ...(p.gpuMemoryUtilization !== undefined ? { gpuMemoryUtilization: p.gpuMemoryUtilization } : {}),
+    ...(p.blockSize !== undefined ? { blockSize: p.blockSize } : {}),
+    ...(p.autoMaxModelLen
+      ? { autoMaxModelLen: p.autoMaxModelLen }
+      : p.maxModelLen !== undefined
+        ? { autoMaxModelLen: undefined, maxModelLen: p.maxModelLen }
+        : {}),
+    allowLongMaxModelLen: p.allowLongMaxModelLen || undefined,
+    hcclBuffsizeMiB: p.hcclBuffsizeMiB,
+    ...(p.maxNumBatchedTokens !== undefined ? { maxNumBatchedTokens: p.maxNumBatchedTokens } : {}),
+    ...(p.maxNumSeqs !== undefined ? { maxNumSeqs: p.maxNumSeqs } : {}),
+    ...(p.enforceEager
+      ? { cudagraphMode: "NONE" as const }
+      : p.cudagraphMode
+        ? { cudagraphMode: p.cudagraphMode }
+        : {}),
+    ...(p.useV2ModelRunner !== undefined ? { useV2ModelRunner: p.useV2ModelRunner } : {}),
+    ...(p.numSpecTokens !== undefined ? { numSpecTokens: p.numSpecTokens } : {}),
+    ...(p.speculativeConfig ? { speculativeConfig: p.speculativeConfig } : {}),
+  };
+}
+
+function mergeImportedScriptIntoPool(
+  prev: PoolDeployInput,
+  script: ImportedSingleScript,
+  cardOverride?: AscendCalcCardId,
+): PoolDeployInput {
+  const p = script.extractedParams;
+  const nextCard = cardOverride ?? p.suggestedCardId ?? prev.cardId;
+  return {
+    ...prev,
+    cardId: nextCard,
+    ...(p.weightPrecision ? { weightPrecision: p.weightPrecision } : {}),
+    ...(p.activationDtype ? { activationDtype: p.activationDtype } : {}),
+    ...(p.kvCacheDtype ? { kvCacheDtype: p.kvCacheDtype } : {}),
+    ...(p.weightNzMode !== undefined ? { weightNzMode: p.weightNzMode } : {}),
+    ...(p.tpSize !== undefined ? { tpSize: p.tpSize } : {}),
+    ...(p.ppSize !== undefined ? { ppSize: p.ppSize } : {}),
+    ...(p.dpSize !== undefined ? { dpSize: p.dpSize } : {}),
+    dpLocalSize: p.dpLocalSize,
+    ...(p.pcpSize !== undefined ? { pcpSize: p.pcpSize } : {}),
+    ...(p.dcpSize !== undefined ? { dcpSize: p.dcpSize } : {}),
+    ...(p.enableEp !== undefined ? { enableEp: p.enableEp } : {}),
+    enableSharedExpertDp: p.enableSharedExpertDp || undefined,
+    enableEplb: p.enableEplb || undefined,
+    numRedundantExperts: p.numRedundantExperts,
+    ...(p.gpuMemoryUtilization !== undefined ? { gpuMemoryUtilization: p.gpuMemoryUtilization } : {}),
+    ...(p.maxModelLen !== undefined ? { maxModelLen: p.maxModelLen } : {}),
+    ...(p.maxNumBatchedTokens !== undefined ? { maxNumBatchedTokens: p.maxNumBatchedTokens } : {}),
+    ...(p.maxNumSeqs !== undefined ? { maxNumSeqs: p.maxNumSeqs } : {}),
+    ...(p.enforceEager
+      ? { cudagraphMode: "NONE" as const, enforceEager: true }
+      : p.cudagraphMode
+        ? { cudagraphMode: p.cudagraphMode, enforceEager: false }
+        : {}),
+    ...(p.useV2ModelRunner !== undefined ? { useV2ModelRunner: p.useV2ModelRunner } : {}),
+    hcclBuffsizeMiB: p.hcclBuffsizeMiB,
+    ...(p.blockSize !== undefined ? { blockSize: p.blockSize, userSpecifiedBlockSize: true } : {}),
+    visibleDevices: p.visibleDevices,
+  };
+}
+
+function resolveOverlayModelKeyForPlan(
+  plan: DeployPlanReport,
+  presetId: string,
+  useCustomJson: boolean,
+  activeWave4DemoId: string | null,
+  resolvedPresetId?: string | undefined,
+): DeployOverlayModelKey {
+  if (resolvedPresetId) {
+    const ext = EXTENDED_MODEL_PRESETS.find((item) => item.id === resolvedPresetId);
+    if (ext) return ext.overlayModelKey;
+  }
+  if (!useCustomJson) {
+    const ext = EXTENDED_MODEL_PRESETS.find((item) => item.id === presetId);
+    if (ext) return ext.overlayModelKey;
+  } else if (
+    activeWave4DemoId === "deepseek-v3-mla" ||
+    activeWave4DemoId === "deepseek-v4-1-flash" ||
+    activeWave4DemoId === "glm-5-3-flash" ||
+    activeWave4DemoId === "hybrid-kda-gqa" ||
+    activeWave4DemoId === "csa2-sparse-mla" ||
+    activeWave4DemoId === "engram-conditional"
+  ) {
+    return activeWave4DemoId;
+  }
+  if (plan.wave4Arch.hasMla) return "custom-mla";
+  if (plan.wave4Arch.hasKda) return "custom-kda";
+  if (plan.isMoe) return "custom-moe";
+  return "custom-dense";
 }
 
 export function DeployCalculatorView({
@@ -3315,12 +3608,35 @@ export function DeployCalculatorView({
       setPresetId(matchInitialPresetId(initialModel));
     }
   }, [initialModel]);
-  const [subMode, setSubMode] = useState<"static" | "reconcile">(initialQuery.subMode ?? "static");
+  const [topology, setTopology] = useState<"colocated" | "pd">(initialQuery.topology ?? "colocated");
+  const [subMode, setSubMode] = useState<"static" | "script" | "reconcile">(initialQuery.subMode ?? "static");
   const [logText, setLogText] = useState<string>(SAMPLE_ASCEND_STARTUP_LOGS[0]?.logText ?? "");
   const [activeTemplateId, setActiveTemplateId] = useState<string | null>(
     SAMPLE_ASCEND_STARTUP_LOGS[0]?.id ?? null,
   );
   const [reconcileHandoffSource, setReconcileHandoffSource] = useState<string | null>(null);
+  const [scriptHandoffSource, setScriptHandoffSource] = useState<string | null>(null);
+  const [singleScriptText, setSingleScriptText] = useState<string>(
+    SAMPLE_DEPLOY_SCRIPTS["single-ds-v3"].single ?? "",
+  );
+  const [prefillScriptText, setPrefillScriptText] = useState<string>(
+    SAMPLE_DEPLOY_SCRIPTS["pd-hetero"].prefill ?? "",
+  );
+  const [decodeScriptText, setDecodeScriptText] = useState<string>(
+    SAMPLE_DEPLOY_SCRIPTS["pd-hetero"].decode ?? "",
+  );
+  const [weightTierMode, setWeightTierMode] = useState<WeightTierMode>("auto");
+  const [extendedPresetId, setExtendedPresetId] = useState<string>(defaultPreset);
+  const [quantDescJson, setQuantDescJson] = useState<string>("");
+  const [skeleton, setSkeleton] = useState<QuickModelSkeletonInput>(DEFAULT_SKELETON_INPUT);
+  const [pdConnector, setPdConnector] = useState<SupportedPdConnector>("MooncakeConnectorV1");
+  const [pdPrefillInflightTokens, setPdPrefillInflightTokens] = useState<number>(4096);
+  const [pdPrefill, setPdPrefill] = useState<PoolDeployInput>(
+    () => createDefaultPdPools(initialQuery.cardId ?? "a3-die64g").prefill,
+  );
+  const [pdDecode, setPdDecode] = useState<PoolDeployInput>(
+    () => createDefaultPdPools(initialQuery.cardId ?? "a3-die64g").decode,
+  );
   const [linkCopied, setLinkCopied] = useState(false);
   const [shareNotice, setShareNotice] = useState<string | null>(null);
 
@@ -3401,7 +3717,10 @@ export function DeployCalculatorView({
     const hasCalcOverrides = hasNonPanelCalculatorParams(parsed, customModel, parsedV2);
 
     if (!hasCalcOverrides) {
-      if (parsed.subMode === "reconcile" || parsed.subMode === "static") {
+      if (parsed.topology === "pd" || parsed.topology === "colocated") {
+        setTopology(parsed.topology);
+      }
+      if (parsed.subMode === "reconcile" || parsed.subMode === "static" || parsed.subMode === "script") {
         setSubMode(parsed.subMode);
       }
       return;
@@ -3410,6 +3729,9 @@ export function DeployCalculatorView({
     const matchedWave4 =
       !customModel && parsed.presetId ? WAVE4_DEMO_PRESETS.find((d) => d.id === parsed.presetId) : undefined;
 
+    if (parsed.topology === "pd" || parsed.topology === "colocated") {
+      setTopology(parsed.topology);
+    }
     setSubMode(parsed.subMode ?? "static");
     if (customModel) {
       setUseCustomJson(true);
@@ -3434,8 +3756,10 @@ export function DeployCalculatorView({
 
   const lastReconcileSeqRef = useRef<number>(0);
   const lastCalcCfgSeqRef = useRef<number>(0);
+  const lastCalcScriptSeqRef = useRef<number>(0);
   const strictReconcileRef = useRef<ReturnType<typeof workbenchHandoffStore.consumeReconcile>>(null);
   const strictCalcCfgRef = useRef<ReturnType<typeof workbenchHandoffStore.consumeCalculatorConfig>>(null);
+  const strictCalcScriptRef = useRef<ReturnType<typeof workbenchHandoffStore.consumeCalculatorScript>>(null);
 
   useEffect(() => {
     if (embedded) return;
@@ -3466,6 +3790,77 @@ export function DeployCalculatorView({
         setCustomEditorOpen(true);
         setActiveWave4DemoId(null);
         setCustomJsonText(cfgPayload.configJsonText);
+      }
+      const freshScript = workbenchHandoffStore.consumeCalculatorScript(lastCalcScriptSeqRef.current);
+      const scriptPayload = freshScript ?? (fromStrictRemount ? strictCalcScriptRef.current : null);
+      if (scriptPayload) {
+        if (freshScript) {
+          lastCalcScriptSeqRef.current = freshScript.seq;
+          strictCalcScriptRef.current = freshScript;
+        }
+        hasLocalEditsRef.current = true;
+        setSubMode("script");
+        setTopology(scriptPayload.topology);
+        setScriptHandoffSource(scriptPayload.sourceLabel);
+        if (scriptPayload.configJsonText) {
+          setCustomJsonText(scriptPayload.configJsonText);
+          setWeightTierMode("hf-config-json");
+        } else {
+          setWeightTierMode("auto");
+        }
+        const ver = scriptPayload.version ?? "v0.30.0";
+        if (scriptPayload.topology === "pd") {
+          const pText = scriptPayload.prefillScriptText ?? scriptPayload.scriptText ?? "";
+          const dText = scriptPayload.decodeScriptText ?? "";
+          setPrefillScriptText(pText);
+          setDecodeScriptText(dText);
+          const bundle = importDeployScripts({
+            mode: "pd",
+            prefillText: pText,
+            decodeText: dText,
+            version: ver,
+          });
+          if (bundle.detectedConnector) setPdConnector(bundle.detectedConnector);
+          if (bundle.prefill) {
+            setPdPrefill((prev) => mergeImportedScriptIntoPool(prev, bundle.prefill!, scriptPayload.cardId));
+            if (bundle.prefill.matchedPresetId) setExtendedPresetId(bundle.prefill.matchedPresetId);
+          }
+          if (bundle.decode) {
+            setPdDecode((prev) =>
+              mergeImportedScriptIntoPool(
+                prev,
+                bundle.decode!,
+                scriptPayload.decodeCardId ?? scriptPayload.cardId,
+              ),
+            );
+          }
+          setState((prev) => ({ ...prev, version: ver }));
+        } else {
+          const sText = scriptPayload.scriptText ?? "";
+          setSingleScriptText(sText);
+          const bundle = importDeployScripts({ mode: "single", scriptText: sText, version: ver });
+          if (bundle.topology === "pd" && bundle.prefill && bundle.decode) {
+            setTopology("pd");
+            setPrefillScriptText(bundle.prefill.rawText);
+            setDecodeScriptText(bundle.decode.rawText);
+            if (bundle.detectedConnector) setPdConnector(bundle.detectedConnector);
+            setPdPrefill((prev) => mergeImportedScriptIntoPool(prev, bundle.prefill!, scriptPayload.cardId));
+            setPdDecode((prev) =>
+              mergeImportedScriptIntoPool(
+                prev,
+                bundle.decode!,
+                scriptPayload.decodeCardId ?? scriptPayload.cardId,
+              ),
+            );
+            if (bundle.prefill.matchedPresetId) setExtendedPresetId(bundle.prefill.matchedPresetId);
+          } else if (bundle.single) {
+            setState((prev) => ({
+              ...mergeImportedScriptIntoCalcState(prev, bundle.single!, scriptPayload.cardId),
+              version: ver,
+            }));
+            if (bundle.single.matchedPresetId) setExtendedPresetId(bundle.single.matchedPresetId);
+          }
+        }
       }
     };
     applyPending(true);
@@ -3571,10 +3966,10 @@ export function DeployCalculatorView({
     presetId,
   ]);
 
-  const markLocalEdit = (nextSubMode: "static" | "reconcile" = subMode, pushHistory = false) => {
+  const markLocalEdit = (nextSubMode: "static" | "script" | "reconcile" = subMode, pushHistory = false) => {
     hasLocalEditsRef.current = true;
     if (!embedded && isCalculatorRouteActive && !onUpdateSearchParams && onClearCalculatorShareParams) {
-      const targetSig = nextSubMode === "reconcile" ? "panel=reconcile" : "";
+      const targetSig = nextSubMode === "static" ? "" : `panel=${nextSubMode}`;
       if (calcQuerySig !== targetSig) {
         pendingSelfUrlClearSigRef.current = targetSig;
         lastAppliedQuerySigRef.current = targetSig;
@@ -3587,6 +3982,14 @@ export function DeployCalculatorView({
     markLocalEdit();
     setState((prev) => {
       const next: CalcState = { ...prev, ...patch };
+      if (patch.enableEp === false) {
+        next.enableSharedExpertDp = undefined;
+        next.enableEplb = undefined;
+        next.numRedundantExperts = undefined;
+      }
+      if (next.tpSize <= 1) {
+        next.enableSharedExpertDp = undefined;
+      }
       if (
         next.dpLocalSize !== undefined &&
         (next.dpLocalSize < 1 ||
@@ -3642,14 +4045,132 @@ export function DeployCalculatorView({
     [modelInput, useCustomJson],
   );
 
-  const plan = useMemo(() => {
+  const importedBundle = useMemo(() => {
+    if (mode !== "full" || subMode !== "script") return null;
+    const ver = isAscendTargetVersion(state.version) ? state.version : "v0.30.0";
+    if (topology === "pd") {
+      return importDeployScripts({
+        mode: "pd",
+        prefillText: prefillScriptText,
+        decodeText: decodeScriptText,
+        version: ver,
+      });
+    }
+    return importDeployScripts({
+      mode: "single",
+      scriptText: singleScriptText,
+      version: ver,
+    });
+  }, [mode, subMode, topology, prefillScriptText, decodeScriptText, singleScriptText, state.version]);
+
+  const scriptModelResolution = useMemo((): {
+    resolved: ResolvedModelSource | null;
+    error: string | null;
+  } => {
+    if (mode !== "full" || subMode !== "script") return { resolved: null, error: null };
+    const primaryScript =
+      topology === "pd"
+        ? (importedBundle?.prefill ?? importedBundle?.decode)
+        : (importedBundle?.single ?? importedBundle?.prefill);
+    const rawModelArg = primaryScript?.rawModelArg ?? undefined;
+    const effectiveTier: "preset" | "hf-config-json" | "quick-skeleton" =
+      weightTierMode !== "auto"
+        ? weightTierMode
+        : primaryScript?.matchedPresetId
+          ? "preset"
+          : rawModelArg
+            ? "hf-config-json"
+            : "preset";
+
+    if (effectiveTier === "preset") {
+      const targetId =
+        weightTierMode === "auto" && primaryScript?.matchedPresetId
+          ? primaryScript.matchedPresetId
+          : extendedPresetId;
+      try {
+        return { resolved: resolveModelFromPreset(targetId, rawModelArg), error: null };
+      } catch {
+        return { resolved: resolveModelFromPreset("qwen3-8b", rawModelArg), error: null };
+      }
+    }
+    if (effectiveTier === "hf-config-json") {
+      const res = resolveModelFromHfConfigJson(customJsonText, {
+        cliModelHint: rawModelArg,
+        quantDescriptionJson: quantDescJson.trim() ? quantDescJson : undefined,
+      });
+      return res.ok ? { resolved: res.resolved, error: null } : { resolved: null, error: res.error };
+    }
+    return {
+      resolved: resolveModelFromQuickSkeleton(skeleton, rawModelArg),
+      error: null,
+    };
+  }, [
+    mode,
+    subMode,
+    topology,
+    importedBundle,
+    weightTierMode,
+    extendedPresetId,
+    customJsonText,
+    quantDescJson,
+    skeleton,
+  ]);
+
+  const activeResolvedModel = useMemo((): ResolvedModelSource | null => {
+    if (mode === "full" && subMode === "script") {
+      return scriptModelResolution.resolved;
+    }
     if (!gate.ok || !gate.supportedInWave3) return null;
+    const displayName = gate.spec.name || (useCustomJson ? "自定义模型" : presetId);
+    return {
+      tier: useCustomJson && !activeWave4DemoId ? "hf-config-json" : "preset",
+      spec: gate.spec,
+      displayName,
+      confidence: useCustomJson && !activeWave4DemoId ? "exact-config" : "matched-preset",
+      presetId: useCustomJson ? (activeWave4DemoId ?? undefined) : presetId,
+      needsWeightConfirmation: false,
+    };
+  }, [mode, subMode, scriptModelResolution.resolved, gate, useCustomJson, activeWave4DemoId, presetId]);
+
+  const plan = useMemo(() => {
+    const activeSpec =
+      mode === "full" && subMode === "script"
+        ? scriptModelResolution.resolved?.spec
+        : gate.ok && gate.supportedInWave3
+          ? gate.spec
+          : null;
+    if (!activeSpec) return null;
     const input: DeployPlanInput = {
-      model: gate.spec,
+      model: activeSpec,
       ...buildDeployViewSharedParams(state),
     };
     return evaluateDeployPlan(input);
-  }, [gate, state]);
+  }, [mode, subMode, scriptModelResolution.resolved, gate, state]);
+
+  const pdReport = useMemo(() => {
+    if (mode !== "full" || topology !== "pd" || subMode === "reconcile" || !activeResolvedModel) {
+      return null;
+    }
+    const ver = isAscendTargetVersion(state.version) ? state.version : "v0.30.0";
+    return evaluatePdDeployPlan({
+      model: activeResolvedModel,
+      version: ver,
+      connector: pdConnector,
+      prefill: pdPrefill,
+      decode: pdDecode,
+      prefillInflightTokensPerInstance: pdPrefillInflightTokens,
+    });
+  }, [
+    mode,
+    topology,
+    subMode,
+    activeResolvedModel,
+    state.version,
+    pdConnector,
+    pdPrefill,
+    pdDecode,
+    pdPrefillInflightTokens,
+  ]);
 
   const deployAnalysis = useMemo(() => {
     if (!plan) return undefined;
@@ -3719,6 +4240,9 @@ export function DeployCalculatorView({
       pcpSize: 1,
       dcpSize: 1,
       enableEp: false,
+      enableSharedExpertDp: undefined,
+      enableEplb: undefined,
+      numRedundantExperts: undefined,
       useV2ModelRunner: undefined,
       weightPrecision: state.cardId === "310p-24g" ? "fp16" : "bf16",
     });
@@ -3740,6 +4264,9 @@ export function DeployCalculatorView({
       pcpSize: 1,
       dcpSize: 1,
       enableEp: demo.recommendedEnableEp,
+      enableSharedExpertDp: undefined,
+      enableEplb: undefined,
+      numRedundantExperts: undefined,
       useV2ModelRunner: undefined,
       weightPrecision: demo.recommendedPrecision,
     });
@@ -3747,15 +4274,163 @@ export function DeployCalculatorView({
 
   const canonicalRecommendation = useMemo(
     () =>
-      plan && mode === "full" && subMode === "static" && !isCurrentDeployPlanValid(plan)
+      plan &&
+      mode === "full" &&
+      topology === "colocated" &&
+      subMode !== "reconcile" &&
+      !isCurrentDeployPlanValid(plan)
         ? resolveCanonicalRecommendedPlan(plan, state)
         : null,
-    [plan, mode, subMode, state],
+    [plan, mode, topology, subMode, state],
   );
 
   const handleApplyRecommendedPlan = () => {
     if (!plan || !canonicalRecommendation) return;
     patchState(canonicalRecommendation.nextState);
+  };
+
+  const applySingleScriptToState = (text: string) => {
+    const ver = isAscendTargetVersion(state.version) ? state.version : "v0.30.0";
+    const bundle = importDeployScripts({ mode: "single", scriptText: text, version: ver });
+    const targetScript = bundle.single ?? bundle.prefill;
+    if (targetScript) {
+      setState((prev) => mergeImportedScriptIntoCalcState(prev, targetScript));
+      if (targetScript.matchedPresetId) {
+        setExtendedPresetId(targetScript.matchedPresetId);
+      }
+    }
+  };
+
+  const handleSingleScriptEdit = (text: string) => {
+    markLocalEdit("script");
+    setSingleScriptText(text);
+    setWeightTierMode("auto");
+    applySingleScriptToState(text);
+  };
+
+  const handlePrefillScriptEdit = (text: string) => {
+    markLocalEdit("script");
+    setPrefillScriptText(text);
+    const ver = isAscendTargetVersion(state.version) ? state.version : "v0.30.0";
+    const bundle = importDeployScripts({
+      mode: "pd",
+      prefillText: text,
+      decodeText: decodeScriptText,
+      version: ver,
+    });
+    if (bundle.detectedConnector) setPdConnector(bundle.detectedConnector);
+    if (bundle.prefill) {
+      setPdPrefill((prev) => mergeImportedScriptIntoPool(prev, bundle.prefill!));
+      if (bundle.prefill.matchedPresetId) setExtendedPresetId(bundle.prefill.matchedPresetId);
+    }
+  };
+
+  const handleDecodeScriptEdit = (text: string) => {
+    markLocalEdit("script");
+    setDecodeScriptText(text);
+    const ver = isAscendTargetVersion(state.version) ? state.version : "v0.30.0";
+    const bundle = importDeployScripts({
+      mode: "pd",
+      prefillText: prefillScriptText,
+      decodeText: text,
+      version: ver,
+    });
+    if (bundle.detectedConnector) setPdConnector(bundle.detectedConnector);
+    if (bundle.decode) {
+      setPdDecode((prev) => mergeImportedScriptIntoPool(prev, bundle.decode!));
+      if (!bundle.prefill?.matchedPresetId && bundle.decode.matchedPresetId) {
+        setExtendedPresetId(bundle.decode.matchedPresetId);
+      }
+    }
+  };
+
+  const handleSwitchToPdFromAutoSplit = () => {
+    if (!importedBundle?.prefill || !importedBundle?.decode) return;
+    markLocalEdit("script");
+    setTopology("pd");
+    setPrefillScriptText(importedBundle.prefill.rawText);
+    setDecodeScriptText(importedBundle.decode.rawText);
+    if (importedBundle.detectedConnector) setPdConnector(importedBundle.detectedConnector);
+    setPdPrefill((prev) => mergeImportedScriptIntoPool(prev, importedBundle.prefill!));
+    setPdDecode((prev) => mergeImportedScriptIntoPool(prev, importedBundle.decode!));
+    if (importedBundle.prefill.matchedPresetId) {
+      setExtendedPresetId(importedBundle.prefill.matchedPresetId);
+    }
+  };
+
+  const handleLoadSampleScript = (kind: ScriptSampleKind) => {
+    const sample = SAMPLE_DEPLOY_SCRIPTS[kind];
+    markLocalEdit("script");
+    setWeightTierMode("auto");
+    setScriptHandoffSource(null);
+    if (kind === "pd-hetero" && sample.prefill && sample.decode) {
+      setTopology("pd");
+      setPrefillScriptText(sample.prefill);
+      setDecodeScriptText(sample.decode);
+      const ver = isAscendTargetVersion(state.version) ? state.version : "v0.30.0";
+      const bundle = importDeployScripts({
+        mode: "pd",
+        prefillText: sample.prefill,
+        decodeText: sample.decode,
+        version: ver,
+      });
+      if (bundle.detectedConnector) setPdConnector(bundle.detectedConnector);
+      if (bundle.prefill) {
+        setPdPrefill((prev) => ({
+          ...mergeImportedScriptIntoPool(prev, bundle.prefill!, "a3-die64g"),
+          instanceCount: 1,
+        }));
+        if (bundle.prefill.matchedPresetId) setExtendedPresetId(bundle.prefill.matchedPresetId);
+      }
+      if (bundle.decode) {
+        setPdDecode((prev) => ({
+          ...mergeImportedScriptIntoPool(prev, bundle.decode!, "a2-64g"),
+          instanceCount: 2,
+        }));
+      }
+    } else if (sample.single) {
+      setTopology("colocated");
+      setSingleScriptText(sample.single);
+      applySingleScriptToState(sample.single);
+      if (kind === "single-unknown") {
+        setCustomJsonText("");
+      }
+    }
+  };
+
+  const handleHandoffPdToDoctor = () => {
+    if (!pdReport) return;
+    const cmds = buildPdServeCliCommands(pdReport);
+    const ver: AscendTargetVersion = isAscendTargetVersion(state.version) ? state.version : "v0.30.0";
+    const pFamily = cardIdToHardwareFamily(pdReport.prefillPlan.card.id);
+    const dFamily = cardIdToHardwareFamily(pdReport.decodePlan.card.id);
+    const label = `${pdReport.model.displayName} · ${pdReport.clusterTotals.prefillInstances}P(${pdReport.prefillPlan.card.shortName}) → ${pdReport.clusterTotals.decodeInstances}D(${pdReport.decodePlan.card.shortName})`;
+    sharedWorkbenchEnvStore.update({
+      cardId: pdReport.prefillPlan.card.id,
+      hardwareFamily: pFamily,
+      version: ver,
+      tpSize: pdReport.prefillPlan.inputSummary.tpSize,
+      lastCommandText: cmds.prefillCommand,
+      lastCommandSource: label,
+    });
+    workbenchHandoffStore.sendToDoctor({
+      topology: "pd",
+      commandText: cmds.prefillCommand,
+      decodeCommandText: cmds.decodeCommand,
+      hardwareFamily: pFamily,
+      decodeHardwareFamily: dFamily,
+      cardId: pdReport.prefillPlan.card.id,
+      weightPrecision: pdReport.prefillPlan.inputSummary.weightPrecision,
+      version: ver,
+      sourceLabel: label,
+      ...(pdReport.model.presetId ? { modelId: pdReport.model.presetId } : {}),
+      modelTraitOverride: extractDoctorModelTraitsFromSpec(pdReport.prefillPlan.spec),
+    });
+    if (onNavigateToDoctor) {
+      onNavigateToDoctor();
+    } else if (typeof window !== "undefined") {
+      window.location.hash = "#/tools?tab=doctor";
+    }
   };
 
   const handleHandoffToDoctor = () => {
@@ -3815,11 +4490,56 @@ export function DeployCalculatorView({
     [useCustomJson, activeWave4DemoId, customJsonText],
   );
 
+  const currentQueryOverrides = useMemo(
+    (): CalculatorQueryOverrides => ({
+      topology,
+      subMode,
+      presetId: useCustomJson ? (activeWave4DemoId ?? undefined) : presetId,
+      ...(state.cliModelName ? { cliModelName: state.cliModelName } : {}),
+      cardId: state.cardId,
+      weightPrecision: state.weightPrecision,
+      activationDtype: state.activationDtype,
+      kvCacheDtype: state.kvCacheDtype,
+      weightNzMode: state.weightNzMode,
+      blockSize: state.blockSize,
+      numSpecTokens: state.numSpecTokens,
+      speculativeConfig: state.speculativeConfig,
+      tpSize: state.tpSize,
+      ppSize: state.ppSize,
+      dpSize: state.dpSize,
+      dpLocalSize: state.dpLocalSize,
+      pcpSize: state.pcpSize,
+      dcpSize: state.dcpSize,
+      enableEp: state.enableEp,
+      ...(state.enableSharedExpertDp ? { enableSharedExpertDp: true } : {}),
+      ...(state.enableEplb ? { enableEplb: true } : {}),
+      ...(state.numRedundantExperts !== undefined && state.numRedundantExperts > 0
+        ? { numRedundantExperts: state.numRedundantExperts }
+        : {}),
+      gpuMemoryUtilization: state.gpuMemoryUtilization,
+      ...(state.autoMaxModelLen
+        ? { autoMaxModelLen: state.autoMaxModelLen }
+        : { maxModelLen: state.maxModelLen }),
+      ...(state.allowLongMaxModelLen ? { allowLongMaxModelLen: true } : {}),
+      ...(state.hcclBuffsizeMiB !== undefined ? { hcclBuffsizeMiB: state.hcclBuffsizeMiB } : {}),
+      maxNumBatchedTokens: state.maxNumBatchedTokens,
+      maxNumSeqs: state.maxNumSeqs,
+      cudagraphMode: state.cudagraphMode,
+      enforceEager: state.cudagraphMode === "NONE",
+      prefillTokens: state.prefillTokens,
+      decodeBatchSize: state.decodeBatchSize,
+      decodeContextLen: state.decodeContextLen,
+      version: isAscendTargetVersion(state.version) ? state.version : "v0.30.0",
+    }),
+    [topology, subMode, useCustomJson, activeWave4DemoId, presetId, state],
+  );
+
   // Live URL sync in replace mode so refreshing after editing TP / card / precision preserves current plan
   useEffect(() => {
     if (embedded || !isCalculatorRouteActive || !searchParams || !onUpdateSearchParams) return;
 
     const isAtDefault =
+      topology === "colocated" &&
       subMode === "static" &&
       !useCustomJson &&
       presetId === "qwen3-8b" &&
@@ -3836,7 +4556,9 @@ export function DeployCalculatorView({
       state.pcpSize === 1 &&
       state.dcpSize === 1 &&
       !state.enableEp &&
+      !state.enableSharedExpertDp &&
       !state.enableEplb &&
+      !state.numRedundantExperts &&
       state.blockSize === undefined &&
       state.numSpecTokens === undefined &&
       state.speculativeConfig === undefined &&
@@ -3861,44 +4583,7 @@ export function DeployCalculatorView({
       nextParams = new URLSearchParams(searchParams);
       for (const k of CALCULATOR_SHARE_QUERY_KEYS) nextParams.delete(k);
     } else {
-      nextParams = buildCalculatorQueryParams(
-        {
-          subMode,
-          presetId: useCustomJson ? (activeWave4DemoId ?? undefined) : presetId,
-          ...(state.cliModelName ? { cliModelName: state.cliModelName } : {}),
-          cardId: state.cardId,
-          weightPrecision: state.weightPrecision,
-          activationDtype: state.activationDtype,
-          kvCacheDtype: state.kvCacheDtype,
-          weightNzMode: state.weightNzMode,
-          blockSize: state.blockSize,
-          numSpecTokens: state.numSpecTokens,
-          speculativeConfig: state.speculativeConfig,
-          tpSize: state.tpSize,
-          ppSize: state.ppSize,
-          dpSize: state.dpSize,
-          dpLocalSize: state.dpLocalSize,
-          pcpSize: state.pcpSize,
-          dcpSize: state.dcpSize,
-          enableEp: state.enableEp,
-          ...(state.enableEplb ? { enableEplb: true } : {}),
-          gpuMemoryUtilization: state.gpuMemoryUtilization,
-          ...(state.autoMaxModelLen
-            ? { autoMaxModelLen: state.autoMaxModelLen }
-            : { maxModelLen: state.maxModelLen }),
-          ...(state.allowLongMaxModelLen ? { allowLongMaxModelLen: true } : {}),
-          ...(state.hcclBuffsizeMiB !== undefined ? { hcclBuffsizeMiB: state.hcclBuffsizeMiB } : {}),
-          maxNumBatchedTokens: state.maxNumBatchedTokens,
-          maxNumSeqs: state.maxNumSeqs,
-          cudagraphMode: state.cudagraphMode,
-          enforceEager: state.cudagraphMode === "NONE",
-          prefillTokens: state.prefillTokens,
-          decodeBatchSize: state.decodeBatchSize,
-          decodeContextLen: state.decodeContextLen,
-          version: isAscendTargetVersion(state.version) ? state.version : "v0.30.0",
-        },
-        searchParams,
-      );
+      nextParams = buildCalculatorQueryParams(currentQueryOverrides, searchParams);
       if (state.useV2ModelRunner !== undefined) {
         nextParams.set("v2", state.useV2ModelRunner ? "1" : "0");
       } else {
@@ -3924,12 +4609,14 @@ export function DeployCalculatorView({
     searchParams,
     onUpdateSearchParams,
     calcQuerySig,
+    topology,
     subMode,
     useCustomJson,
     activeWave4DemoId,
     presetId,
     state,
     customShareGuard,
+    currentQueryOverrides,
   ]);
 
   const handleCopyShareLink = () => {
@@ -3939,44 +4626,7 @@ export function DeployCalculatorView({
     }
     setShareNotice(null);
     if (typeof window === "undefined") return;
-    const shareParams = buildCalculatorQueryParams(
-      {
-        subMode,
-        presetId: useCustomJson ? (activeWave4DemoId ?? undefined) : presetId,
-        ...(state.cliModelName ? { cliModelName: state.cliModelName } : {}),
-        cardId: state.cardId,
-        weightPrecision: state.weightPrecision,
-        activationDtype: state.activationDtype,
-        kvCacheDtype: state.kvCacheDtype,
-        weightNzMode: state.weightNzMode,
-        blockSize: state.blockSize,
-        numSpecTokens: state.numSpecTokens,
-        speculativeConfig: state.speculativeConfig,
-        tpSize: state.tpSize,
-        ppSize: state.ppSize,
-        dpSize: state.dpSize,
-        dpLocalSize: state.dpLocalSize,
-        pcpSize: state.pcpSize,
-        dcpSize: state.dcpSize,
-        enableEp: state.enableEp,
-        ...(state.enableEplb ? { enableEplb: true } : {}),
-        gpuMemoryUtilization: state.gpuMemoryUtilization,
-        ...(state.autoMaxModelLen
-          ? { autoMaxModelLen: state.autoMaxModelLen }
-          : { maxModelLen: state.maxModelLen }),
-        ...(state.allowLongMaxModelLen ? { allowLongMaxModelLen: true } : {}),
-        ...(state.hcclBuffsizeMiB !== undefined ? { hcclBuffsizeMiB: state.hcclBuffsizeMiB } : {}),
-        maxNumBatchedTokens: state.maxNumBatchedTokens,
-        maxNumSeqs: state.maxNumSeqs,
-        cudagraphMode: state.cudagraphMode,
-        enforceEager: state.cudagraphMode === "NONE",
-        prefillTokens: state.prefillTokens,
-        decodeBatchSize: state.decodeBatchSize,
-        decodeContextLen: state.decodeContextLen,
-        version: isAscendTargetVersion(state.version) ? state.version : "v0.30.0",
-      },
-      searchParams,
-    );
+    const shareParams = buildCalculatorQueryParams(currentQueryOverrides, searchParams);
     if (state.useV2ModelRunner !== undefined) {
       shareParams.set("v2", state.useV2ModelRunner ? "1" : "0");
     }
@@ -4000,108 +4650,105 @@ export function DeployCalculatorView({
     if (plan.fourQuestions.q2Capacity.currentTotalCards > MAX_DEPLOY_OVERLAY_RANKS) {
       return null;
     }
-    let modelKey: DeployOverlayModelKey;
-    if (!useCustomJson) {
-      modelKey = (
-        presetId === "qwen3-0.6b" ||
-        presetId === "qwen3-8b" ||
-        presetId === "qwen3-30b-a3b" ||
-        presetId === "qwen3-32b" ||
-        presetId === "qwen3-235b-a22b"
-          ? presetId
-          : "qwen3-8b"
-      ) as DeployOverlayModelKey;
-    } else if (
-      activeWave4DemoId === "deepseek-v3-mla" ||
-      activeWave4DemoId === "deepseek-v4-1-flash" ||
-      activeWave4DemoId === "glm-5-3-flash" ||
-      activeWave4DemoId === "hybrid-kda-gqa" ||
-      activeWave4DemoId === "csa2-sparse-mla" ||
-      activeWave4DemoId === "engram-conditional"
-    ) {
-      modelKey = activeWave4DemoId;
-    } else if (plan.wave4Arch.hasMla) {
-      modelKey = "custom-mla";
-    } else if (plan.wave4Arch.hasKda) {
-      modelKey = "custom-kda";
-    } else if (plan.isMoe) {
-      modelKey = "custom-moe";
-    } else {
-      modelKey = "custom-dense";
-    }
-
-    const wBytes = plan.stages[2].pointEstimateBytes;
-    const actBytes = plan.stages[3].pointEstimateBytes;
-    const nonTorchBytes = plan.stages[4].pointEstimateBytes;
-    const kvBytes = plan.stages[5].pointEstimateBytes;
-    const aclBytes = plan.stages[6].pointEstimateBytes;
-    const workspace310pBytes = plan.card.halvesKvForWorkspace
-      ? Math.max(0, plan.requestedBytes - (wBytes + actBytes + nonTorchBytes + kvBytes))
-      : 0;
-
-    const rawOom = plan.fourQuestions.q2Capacity.oomStatus;
-    const oomStatus: DeployOverlayOomStatus =
-      rawOom !== "fits"
-        ? rawOom
-        : plan.headroomStatus === "overflow"
-          ? "headroom_overflow"
-          : plan.headroomStatus === "risk"
-            ? "headroom_risk"
-            : "fits";
-
-    return buildHardwareDeployHref(
-      {
-        modelKey,
-        cardId: plan.card.id,
-        tp: state.tpSize,
-        pp: state.ppSize,
-        dp: state.dpSize,
-        ep: state.enableEp,
-        totalRanks: plan.fourQuestions.q2Capacity.currentTotalCards,
-        cardGiB: plan.card.hbmGiB,
-        u: state.gpuMemoryUtilization,
-        weightGiB: wBytes / GIB,
-        kvGiB: kvBytes / GIB,
-        runtimeGiB: (actBytes + nonTorchBytes + workspace310pBytes + aclBytes) / GIB,
-        oomStatus,
-        headroomOverflow: plan.headroomStatus === "overflow",
-        headroomRisk: plan.headroomStatus === "risk",
-        ...(plan.fourQuestions.q1Fit.blockers.length > 0 ? { q1Blocked: true } : {}),
-        calc: {
-          subMode,
-          ...(state.cliModelName ? { cliModelName: state.cliModelName } : {}),
-          weightPrecision: state.weightPrecision,
-          ...(state.activationDtype ? { activationDtype: state.activationDtype } : {}),
-          kvCacheDtype: state.kvCacheDtype,
-          weightNzMode: state.weightNzMode,
-          ...(plan.inputSummary.dpLocalSize !== undefined ? { dpLocal: plan.inputSummary.dpLocalSize } : {}),
-          pcp: state.pcpSize,
-          dcp: state.dcpSize,
-          ...(state.enableEplb ? { enableEplb: true } : {}),
-          ...(state.blockSize !== undefined ? { blockSize: state.blockSize } : {}),
-          ...(state.numSpecTokens !== undefined && state.numSpecTokens > 0
-            ? { numSpecTokens: state.numSpecTokens }
-            : {}),
-          ...(state.speculativeConfig ? { speculativeConfig: state.speculativeConfig } : {}),
-          ...(state.autoMaxModelLen
-            ? { autoMaxModelLen: state.autoMaxModelLen }
-            : { maxModelLen: state.maxModelLen }),
-          ...(state.allowLongMaxModelLen ? { allowLongMaxModelLen: true } : {}),
-          ...(state.hcclBuffsizeMiB !== undefined ? { hcclBuffsizeMiB: state.hcclBuffsizeMiB } : {}),
-          maxNumBatchedTokens: state.maxNumBatchedTokens,
-          maxNumSeqs: state.maxNumSeqs,
-          cudagraphMode: state.cudagraphMode,
-          useV2ModelRunner: state.useV2ModelRunner,
-          prefillTokens: state.prefillTokens,
-          decodeBatchSize: state.decodeBatchSize,
-          decodeContextLen: state.decodeContextLen,
-          version: isAscendTargetVersion(state.version) ? state.version : "v0.30.0",
-        },
-      },
-      searchParams,
-      customShareGuard?.ok ? customShareGuard.compact : null,
+    const modelKey = resolveOverlayModelKeyForPlan(
+      plan,
+      presetId,
+      useCustomJson,
+      activeWave4DemoId,
+      subMode === "script" ? activeResolvedModel?.presetId : undefined,
     );
-  }, [plan, useCustomJson, presetId, activeWave4DemoId, state, subMode, searchParams, customShareGuard]);
+    const v2 = buildOverlayV2FromSinglePlan(plan, {
+      modelKey,
+      modelDisplayName: plan.spec.name,
+      ...(subMode === "script" && importedBundle?.single?.extractedParams.visibleDevices
+        ? { visibleDevices: importedBundle.single.extractedParams.visibleDevices }
+        : {}),
+      calc: {
+        subMode: subMode === "reconcile" ? "reconcile" : "static",
+        ...(state.cliModelName ? { cliModelName: state.cliModelName } : {}),
+        weightPrecision: state.weightPrecision,
+        ...(state.activationDtype ? { activationDtype: state.activationDtype } : {}),
+        kvCacheDtype: state.kvCacheDtype,
+        weightNzMode: state.weightNzMode,
+        ...(plan.inputSummary.dpLocalSize !== undefined ? { dpLocal: plan.inputSummary.dpLocalSize } : {}),
+        pcp: state.pcpSize,
+        dcp: state.dcpSize,
+        ...(state.enableSharedExpertDp ? { enableSharedExpertDp: true } : {}),
+        ...(state.enableEplb ? { enableEplb: true } : {}),
+        ...(state.numRedundantExperts !== undefined && state.numRedundantExperts > 0
+          ? { numRedundantExperts: state.numRedundantExperts }
+          : {}),
+        ...(state.blockSize !== undefined ? { blockSize: state.blockSize } : {}),
+        ...(state.numSpecTokens !== undefined && state.numSpecTokens > 0
+          ? { numSpecTokens: state.numSpecTokens }
+          : {}),
+        ...(state.speculativeConfig ? { speculativeConfig: state.speculativeConfig } : {}),
+        ...(state.autoMaxModelLen
+          ? { autoMaxModelLen: state.autoMaxModelLen }
+          : { maxModelLen: state.maxModelLen }),
+        ...(state.allowLongMaxModelLen ? { allowLongMaxModelLen: true } : {}),
+        ...(state.hcclBuffsizeMiB !== undefined ? { hcclBuffsizeMiB: state.hcclBuffsizeMiB } : {}),
+        maxNumBatchedTokens: state.maxNumBatchedTokens,
+        maxNumSeqs: state.maxNumSeqs,
+        cudagraphMode: state.cudagraphMode,
+        useV2ModelRunner: state.useV2ModelRunner,
+        prefillTokens: state.prefillTokens,
+        decodeBatchSize: state.decodeBatchSize,
+        decodeContextLen: state.decodeContextLen,
+        version: isAscendTargetVersion(state.version) ? state.version : "v0.30.0",
+      },
+    });
+    const customCompact =
+      subMode === "script"
+        ? (activeResolvedModel?.compactConfigJson ?? null)
+        : customShareGuard?.ok
+          ? customShareGuard.compact
+          : null;
+    return buildHardwareDeployHrefV2(v2, searchParams, customCompact);
+  }, [
+    plan,
+    useCustomJson,
+    presetId,
+    activeWave4DemoId,
+    state,
+    subMode,
+    searchParams,
+    customShareGuard,
+    activeResolvedModel,
+    importedBundle,
+  ]);
+
+  const hardware3dPdHref = useMemo((): string | null => {
+    if (!pdReport) return null;
+    const pRanks = pdReport.clusterTotals.prefillRanksPerInstance;
+    const dRanks = pdReport.clusterTotals.decodeRanksPerInstance;
+    if (pRanks > MAX_DEPLOY_OVERLAY_RANKS || dRanks > MAX_DEPLOY_OVERLAY_RANKS) return null;
+    const modelKey = resolveOverlayModelKeyForPlan(
+      pdReport.prefillPlan,
+      presetId,
+      useCustomJson,
+      activeWave4DemoId,
+      pdReport.model.presetId,
+    );
+    const v2 = buildOverlayV2FromPdReport(pdReport, {
+      modelKey,
+      modelDisplayName: pdReport.model.displayName,
+      prefillVisibleDevices: pdPrefill.visibleDevices,
+      decodeVisibleDevices: pdDecode.visibleDevices,
+    });
+    const customCompact =
+      pdReport.model.compactConfigJson ?? (customShareGuard?.ok ? customShareGuard.compact : null);
+    return buildHardwareDeployHrefV2(v2, searchParams, customCompact);
+  }, [
+    pdReport,
+    presetId,
+    useCustomJson,
+    activeWave4DemoId,
+    pdPrefill.visibleDevices,
+    pdDecode.visibleDevices,
+    customShareGuard,
+    searchParams,
+  ]);
 
   const displayTitle = title ?? "估算要几张卡（部署算账）";
 
@@ -4167,148 +4814,275 @@ export function DeployCalculatorView({
             </p>
           </div>
           {mode === "full" && (
-            <div className="wt-segmented" role="tablist" aria-label="算账模式切换">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={subMode === "static"}
-                data-testid="calc-submode-static"
-                className={`wt-seg-btn${subMode === "static" ? " is-active" : ""}`}
-                onClick={() => {
-                  if (subMode === "static") return;
-                  markLocalEdit("static", true);
-                  setSubMode("static");
-                }}
-              >
-                上线前估算（算卡数）
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={subMode === "reconcile"}
-                data-testid="calc-submode-reconcile"
-                className={`wt-seg-btn${subMode === "reconcile" ? " is-active" : ""}`}
-                onClick={() => {
-                  if (subMode === "reconcile") return;
-                  markLocalEdit("reconcile", true);
-                  setSubMode("reconcile");
-                }}
-              >
-                已有日志对账（查偏差）
-              </button>
+            <div className="wt-calc-mode-deck" data-testid="calc-mode-deck">
+              <div className="wt-segmented" role="tablist" aria-label="部署拓扑模式">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={topology === "colocated"}
+                  data-testid="calc-topology-colocated"
+                  className={`wt-seg-btn${topology === "colocated" ? " is-active" : ""}`}
+                  onClick={() => {
+                    if (topology === "colocated") return;
+                    markLocalEdit();
+                    setTopology("colocated");
+                  }}
+                >
+                  混部单池
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={topology === "pd"}
+                  data-testid="calc-topology-pd"
+                  className={`wt-seg-btn${topology === "pd" ? " is-active" : ""}`}
+                  onClick={() => {
+                    if (topology === "pd") return;
+                    markLocalEdit();
+                    setTopology("pd");
+                  }}
+                >
+                  PD 分离双池
+                </button>
+              </div>
+              <div className="wt-segmented" role="tablist" aria-label="算账模式切换">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={subMode === "static"}
+                  data-testid="calc-submode-static"
+                  className={`wt-seg-btn${subMode === "static" ? " is-active" : ""}`}
+                  onClick={() => {
+                    if (subMode === "static") return;
+                    markLocalEdit("static", true);
+                    setSubMode("static");
+                  }}
+                >
+                  上线前估算（算卡数）
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={subMode === "script"}
+                  data-testid="calc-submode-script"
+                  className={`wt-seg-btn${subMode === "script" ? " is-active" : ""}`}
+                  onClick={() => {
+                    if (subMode === "script") return;
+                    markLocalEdit("script", true);
+                    setSubMode("script");
+                  }}
+                >
+                  贴部署脚本反算
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={subMode === "reconcile"}
+                  data-testid="calc-submode-reconcile"
+                  className={`wt-seg-btn${subMode === "reconcile" ? " is-active" : ""}`}
+                  onClick={() => {
+                    if (subMode === "reconcile") return;
+                    markLocalEdit("reconcile", true);
+                    setSubMode("reconcile");
+                  }}
+                >
+                  已有日志对账（查偏差）
+                </button>
+              </div>
             </div>
           )}
         </header>
       )}
 
-      <div className="wt-step-block">
-        {mode === "full" && subMode === "static" && (
-          <div className="wt-step-head">
-            <span className="wt-step-badge">
-              <span className="wt-step-num">① 选模型</span>
-              <span>选择官方主线模型或异构架构代表模型</span>
-            </span>
-          </div>
-        )}
-        <div className="wt-presets">
-          <span className="wt-presets-label">标准主线模型：</span>
-          {MODEL_PRESETS.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              className={`wt-preset-btn${!useCustomJson && presetId === p.id ? " is-active" : ""}`}
-              onClick={() => {
-                const returningFromWave4Demo = useCustomJson && activeWave4DemoId !== null;
-                markLocalEdit();
-                setUseCustomJson(false);
-                setCustomEditorOpen(false);
-                setActiveWave4DemoId(null);
-                setPresetId(p.id);
-                setShareNotice(null);
-                if (returningFromWave4Demo) {
-                  patchState({
-                    cliModelName: undefined,
-                    tpSize: p.id === "qwen3-30b-a3b" ? 4 : 1,
-                    ppSize: 1,
-                    dpSize: 1,
-                    pcpSize: 1,
-                    dcpSize: 1,
-                    enableEp: p.id === "qwen3-30b-a3b",
-                    useV2ModelRunner: undefined,
-                    weightPrecision: state.cardId === "310p-24g" ? "fp16" : "bf16",
-                  });
-                } else if (p.id === "qwen3-30b-a3b" && state.tpSize === 1) {
-                  patchState({ cliModelName: undefined, tpSize: 4, enableEp: true });
-                } else if (state.cliModelName !== undefined) {
-                  patchState({ cliModelName: undefined });
-                }
-              }}
-            >
-              <span>{p.name}</span>
-            </button>
-          ))}
-          <button
-            type="button"
-            data-testid="calc-toggle-custom-json"
-            className={`wt-preset-btn${useCustomJson && activeWave4DemoId === null ? " is-active" : ""}`}
-            onClick={() => {
-              markLocalEdit();
-              if (useCustomJson && activeWave4DemoId === null && customEditorOpen) {
-                setCustomEditorOpen(false);
-                return;
-              }
-              setActiveWave4DemoId(null);
-              setUseCustomJson(true);
-              setCustomEditorOpen(true);
-              setShareNotice(null);
+      {mode === "full" && subMode === "script" && (
+        <div className="wt-step-block">
+          {scriptHandoffSource && (
+            <div className="wt-handoff-banner" data-testid="calc-script-handoff-banner" role="status">
+              <span>
+                已从「<strong>{scriptHandoffSource}</strong>」带入启动脚本与机型参数，已自动解析并反算显存。
+              </span>
+              <button type="button" className="wt-preset-btn" onClick={() => setScriptHandoffSource(null)}>
+                知道了
+              </button>
+            </div>
+          )}
+          <ScriptImportPanel
+            topology={topology}
+            singleScriptText={singleScriptText}
+            prefillScriptText={prefillScriptText}
+            decodeScriptText={decodeScriptText}
+            onSingleScriptChange={handleSingleScriptEdit}
+            onPrefillScriptChange={handlePrefillScriptEdit}
+            onDecodeScriptChange={handleDecodeScriptEdit}
+            importedBundle={importedBundle}
+            onSwitchToPdFromAutoSplit={handleSwitchToPdFromAutoSplit}
+            resolvedModel={scriptModelResolution.resolved}
+            weightTierMode={weightTierMode}
+            onWeightTierModeChange={setWeightTierMode}
+            selectedPresetId={
+              weightTierMode === "auto" &&
+              (topology === "pd"
+                ? importedBundle?.prefill?.matchedPresetId
+                : importedBundle?.single?.matchedPresetId)
+                ? ((topology === "pd"
+                    ? importedBundle?.prefill?.matchedPresetId
+                    : importedBundle?.single?.matchedPresetId) ?? extendedPresetId)
+                : extendedPresetId
+            }
+            onSelectExtendedPreset={(nextId) => {
+              markLocalEdit("script");
+              setWeightTierMode("preset");
+              setExtendedPresetId(nextId);
             }}
-          >
-            自定义粘贴 config.json
-          </button>
+            customConfigJson={customJsonText}
+            onCustomConfigJsonChange={(json) => {
+              markLocalEdit("script");
+              setCustomJsonText(json);
+            }}
+            quantDescJson={quantDescJson}
+            onQuantDescJsonChange={(json) => {
+              markLocalEdit("script");
+              setQuantDescJson(json);
+            }}
+            customConfigError={scriptModelResolution.error}
+            skeleton={skeleton}
+            onSkeletonChange={(nextSkel) => {
+              markLocalEdit("script");
+              setSkeleton(nextSkel);
+            }}
+            onLoadSampleScript={handleLoadSampleScript}
+          />
         </div>
+      )}
 
-        {mode === "full" && (
-          <div className="wt-preset-subrow">
-            <span className="wt-presets-label" style={{ fontSize: 12.5 }}>
-              异构架构代表模型：
-            </span>
-            {WAVE4_DEMO_PRESETS.map((demo) => (
+      {(mode !== "full" || subMode !== "script") && (
+        <div className="wt-step-block">
+          {mode === "full" && subMode === "static" && (
+            <div className="wt-step-head">
+              <span className="wt-step-badge">
+                <span className="wt-step-num">① 选模型</span>
+                <span>选择官方主线模型或异构架构代表模型</span>
+              </span>
+            </div>
+          )}
+          <div className="wt-presets">
+            <span className="wt-presets-label">标准主线模型：</span>
+            {MODEL_PRESETS.map((p) => (
               <button
-                key={demo.id}
+                key={p.id}
                 type="button"
-                data-testid={`wave4-demo-${demo.id}`}
-                className={`wt-preset-btn${useCustomJson && activeWave4DemoId === demo.id ? " is-active" : ""}`}
-                style={{ padding: "4px 10px", fontSize: 12.5 }}
-                onClick={() => applyWave4Demo(demo)}
+                className={`wt-preset-btn${!useCustomJson && presetId === p.id ? " is-active" : ""}`}
+                onClick={() => {
+                  const returningFromWave4Demo = useCustomJson && activeWave4DemoId !== null;
+                  const nextIsMoe = p.id === "qwen3-30b-a3b" || p.id === "qwen3-235b-a22b";
+                  markLocalEdit();
+                  setUseCustomJson(false);
+                  setCustomEditorOpen(false);
+                  setActiveWave4DemoId(null);
+                  setPresetId(p.id);
+                  setShareNotice(null);
+                  if (returningFromWave4Demo) {
+                    patchState({
+                      cliModelName: undefined,
+                      tpSize: p.id === "qwen3-30b-a3b" ? 4 : 1,
+                      ppSize: 1,
+                      dpSize: 1,
+                      pcpSize: 1,
+                      dcpSize: 1,
+                      enableEp: p.id === "qwen3-30b-a3b",
+                      enableSharedExpertDp: undefined,
+                      enableEplb: undefined,
+                      numRedundantExperts: undefined,
+                      useV2ModelRunner: undefined,
+                      weightPrecision: state.cardId === "310p-24g" ? "fp16" : "bf16",
+                    });
+                  } else if (p.id === "qwen3-30b-a3b" && state.tpSize === 1) {
+                    patchState({ cliModelName: undefined, tpSize: 4, enableEp: true });
+                  } else if (
+                    !nextIsMoe &&
+                    (state.enableEp ||
+                      state.enableSharedExpertDp ||
+                      state.enableEplb ||
+                      state.numRedundantExperts)
+                  ) {
+                    patchState({
+                      cliModelName: undefined,
+                      enableEp: false,
+                      enableSharedExpertDp: undefined,
+                      enableEplb: undefined,
+                      numRedundantExperts: undefined,
+                    });
+                  } else if (state.cliModelName !== undefined) {
+                    patchState({ cliModelName: undefined });
+                  }
+                }}
               >
-                {DEMO_HUMAN_LABELS[demo.id]}
+                <span>{p.name}</span>
               </button>
             ))}
-            {useCustomJson && !customEditorOpen && (
-              <>
-                <button
-                  type="button"
-                  className="wt-preset-btn"
-                  style={{ padding: "4px 10px", fontSize: 12.5 }}
-                  onClick={() => setCustomEditorOpen(true)}
-                >
-                  查看/编辑 config.json
-                </button>
-                <button
-                  type="button"
-                  className="wt-preset-btn"
-                  style={{ padding: "4px 10px", fontSize: 12.5 }}
-                  onClick={resetToStandard}
-                >
-                  恢复内置预设
-                </button>
-              </>
-            )}
+            <button
+              type="button"
+              data-testid="calc-toggle-custom-json"
+              className={`wt-preset-btn${useCustomJson && activeWave4DemoId === null ? " is-active" : ""}`}
+              onClick={() => {
+                markLocalEdit();
+                if (useCustomJson && activeWave4DemoId === null && customEditorOpen) {
+                  setCustomEditorOpen(false);
+                  return;
+                }
+                setActiveWave4DemoId(null);
+                setUseCustomJson(true);
+                setCustomEditorOpen(true);
+                setShareNotice(null);
+              }}
+            >
+              自定义粘贴 config.json
+            </button>
           </div>
-        )}
-      </div>
 
-      {useCustomJson && customEditorOpen && (
+          {mode === "full" && (
+            <div className="wt-preset-subrow">
+              <span className="wt-presets-label" style={{ fontSize: 12.5 }}>
+                异构架构代表模型：
+              </span>
+              {WAVE4_DEMO_PRESETS.map((demo) => (
+                <button
+                  key={demo.id}
+                  type="button"
+                  data-testid={`wave4-demo-${demo.id}`}
+                  className={`wt-preset-btn${useCustomJson && activeWave4DemoId === demo.id ? " is-active" : ""}`}
+                  style={{ padding: "4px 10px", fontSize: 12.5 }}
+                  onClick={() => applyWave4Demo(demo)}
+                >
+                  {DEMO_HUMAN_LABELS[demo.id]}
+                </button>
+              ))}
+              {useCustomJson && !customEditorOpen && (
+                <>
+                  <button
+                    type="button"
+                    className="wt-preset-btn"
+                    style={{ padding: "4px 10px", fontSize: 12.5 }}
+                    onClick={() => setCustomEditorOpen(true)}
+                  >
+                    查看/编辑 config.json
+                  </button>
+                  <button
+                    type="button"
+                    className="wt-preset-btn"
+                    style={{ padding: "4px 10px", fontSize: 12.5 }}
+                    onClick={resetToStandard}
+                  >
+                    恢复内置预设
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {(mode !== "full" || subMode !== "script") && useCustomJson && customEditorOpen && (
         <div className="wt-editor-card">
           <div className="wt-editor-head">
             <span className="wt-editor-title">
@@ -4351,7 +5125,7 @@ export function DeployCalculatorView({
         </div>
       )}
 
-      {!gate.ok && (
+      {(mode !== "full" || subMode !== "script") && !gate.ok && (
         <div
           className="wt-card"
           data-testid="calc-gate-error"
@@ -4374,9 +5148,41 @@ export function DeployCalculatorView({
         </div>
       )}
 
-      {gate.ok && !gate.supportedInWave3 && <Wave3InterceptCard gate={gate} onReset={resetToStandard} />}
+      {(mode !== "full" || subMode !== "script") && gate.ok && !gate.supportedInWave3 && (
+        <Wave3InterceptCard gate={gate} onReset={resetToStandard} />
+      )}
 
-      {plan && (
+      {mode === "full" && topology === "pd" && subMode !== "reconcile" && pdReport && (
+        <PdDeployPanel
+          prefill={pdPrefill}
+          decode={pdDecode}
+          connector={pdConnector}
+          prefillInflightTokens={pdPrefillInflightTokens}
+          version={isAscendTargetVersion(state.version) ? state.version : "v0.30.0"}
+          report={pdReport}
+          hardware3dPdHref={hardware3dPdHref}
+          onPrefillPatch={(patch) => {
+            markLocalEdit();
+            setPdPrefill((prev) => ({ ...prev, ...patch }));
+          }}
+          onDecodePatch={(patch) => {
+            markLocalEdit();
+            setPdDecode((prev) => ({ ...prev, ...patch }));
+          }}
+          onConnectorChange={(c) => {
+            markLocalEdit();
+            setPdConnector(c);
+          }}
+          onPrefillInflightTokensChange={(toks) => {
+            markLocalEdit();
+            setPdPrefillInflightTokens(toks);
+          }}
+          onVersionChange={(v) => patchState({ version: v })}
+          onHandoffPdToDoctor={handleHandoffPdToDoctor}
+        />
+      )}
+
+      {plan && (mode !== "full" || topology === "colocated" || subMode === "reconcile") && (
         <>
           {plan.wave4Arch.activeFeatures.length > 0 && (
             <Wave4ArchActiveBanner
@@ -4386,7 +5192,7 @@ export function DeployCalculatorView({
             />
           )}
 
-          {(mode !== "full" || subMode === "static") && (
+          {(mode !== "full" || subMode !== "reconcile") && (
             <div className="wt-step-block">
               {mode === "full" && subMode === "static" && (
                 <div className="wt-step-head">
@@ -4426,7 +5232,7 @@ export function DeployCalculatorView({
             </div>
           )}
 
-          {mode === "full" && subMode === "static" && (
+          {mode === "full" && subMode !== "reconcile" && (
             <>
               <div className="wt-step-block">
                 <div className="wt-step-head">
@@ -4440,6 +5246,7 @@ export function DeployCalculatorView({
                   canonicalRecommendation={canonicalRecommendation}
                   onApplyRecommended={handleApplyRecommendedPlan}
                 />
+                <WeightAnatomyCard plan={plan} />
                 <FourQuestionsGrid
                   plan={plan}
                   canonicalRecommendation={canonicalRecommendation}
@@ -4449,6 +5256,7 @@ export function DeployCalculatorView({
               </div>
               <AdvancedCalcControls
                 state={state}
+                isMoe={plan.isMoe}
                 open={advancedOpen}
                 onOpenChange={setAdvancedOpen}
                 onPatch={patchState}

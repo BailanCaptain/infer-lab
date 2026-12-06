@@ -16,6 +16,7 @@ import {
 } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { ASCEND_KNOB_CATALOG } from "../../sim/knobs";
+import { importDeployScripts } from "../../sim/modelspec/scriptImporter";
 import { isAscendTargetVersion } from "../../sim/rules";
 import type { WarGameScenario } from "../../sim/wargame/scenarios";
 import { WARGAME_SCENARIOS } from "../../sim/wargame/scenarios";
@@ -36,6 +37,7 @@ import {
 } from "../tools/workbenchContext";
 import {
   applyControlledTabQueryUpdate,
+  cardIdToHardwareFamily,
   preserveWikiBackParams,
   resolveToolsBackTarget,
   type WorkbenchTabId,
@@ -386,22 +388,70 @@ export function ToolsPage() {
       const env = sharedWorkbenchEnvStore.getState();
       setUnmappedNote(null);
       if (target === "calculator") {
-        workbenchHandoffStore.sendToCalculatorConfig({
-          configJsonText: rawText,
-          sourceLabel: "首屏万能粘贴",
-        });
+        const classified = classifyUniversalWorkbenchInput(rawText);
+        if (classified?.kind === "serve-command") {
+          const cleanedCmd = normalizeUniversalServeCommand(rawText);
+          const bundle = importDeployScripts({
+            mode: "single",
+            scriptText: cleanedCmd,
+            version: env.version,
+          });
+          sharedWorkbenchEnvStore.update({ lastCommandText: cleanedCmd, lastCommandSource: "首屏万能粘贴" });
+          workbenchHandoffStore.sendToCalculatorScript({
+            topology: bundle.topology,
+            ...(bundle.topology === "pd"
+              ? {
+                  prefillScriptText: bundle.prefill?.rawText ?? cleanedCmd,
+                  decodeScriptText: bundle.decode?.rawText ?? "",
+                }
+              : { scriptText: cleanedCmd }),
+            cardId:
+              bundle.single?.extractedParams.suggestedCardId ??
+              bundle.prefill?.extractedParams.suggestedCardId ??
+              env.cardId,
+            ...(bundle.decode?.extractedParams.suggestedCardId
+              ? { decodeCardId: bundle.decode.extractedParams.suggestedCardId }
+              : {}),
+            version: env.version,
+            sourceLabel: "首屏万能粘贴",
+          });
+        } else {
+          workbenchHandoffStore.sendToCalculatorConfig({
+            configJsonText: rawText,
+            sourceLabel: "首屏万能粘贴",
+          });
+        }
         navigateToTab("calculator", undefined, true);
         return;
       }
       if (target === "doctor") {
         const cleanedCmd = normalizeUniversalServeCommand(rawText);
+        const bundle = importDeployScripts({ mode: "single", scriptText: cleanedCmd, version: env.version });
         sharedWorkbenchEnvStore.update({ lastCommandText: cleanedCmd, lastCommandSource: "首屏万能粘贴" });
-        workbenchHandoffStore.sendToDoctor({
-          commandText: cleanedCmd,
-          hardwareFamily: env.hardwareFamily,
-          version: env.version,
-          sourceLabel: "首屏万能粘贴",
-        });
+        if (bundle.topology === "pd" && bundle.prefill && bundle.decode) {
+          const pFamily = bundle.prefill.extractedParams.suggestedCardId
+            ? cardIdToHardwareFamily(bundle.prefill.extractedParams.suggestedCardId)
+            : env.hardwareFamily;
+          const dFamily = bundle.decode.extractedParams.suggestedCardId
+            ? cardIdToHardwareFamily(bundle.decode.extractedParams.suggestedCardId)
+            : env.hardwareFamily;
+          workbenchHandoffStore.sendToDoctor({
+            topology: "pd",
+            commandText: bundle.prefill.rawText,
+            decodeCommandText: bundle.decode.rawText,
+            hardwareFamily: pFamily,
+            decodeHardwareFamily: dFamily,
+            version: env.version,
+            sourceLabel: "首屏万能粘贴（P+D 双脚本）",
+          });
+        } else {
+          workbenchHandoffStore.sendToDoctor({
+            commandText: cleanedCmd,
+            hardwareFamily: env.hardwareFamily,
+            version: env.version,
+            sourceLabel: "首屏万能粘贴",
+          });
+        }
         navigateToTab("doctor", undefined, true);
         return;
       }
@@ -579,7 +629,7 @@ export function ToolsPage() {
                   if (activeTabRef.current !== "calculator") return;
                   navigateToTab(
                     "calculator",
-                    nextSubMode === "reconcile" ? { panel: "reconcile" } : undefined,
+                    nextSubMode === "static" ? undefined : { panel: nextSubMode },
                     !pushHistory,
                   );
                 }}
@@ -613,6 +663,7 @@ export function ToolsPage() {
                 locationKey={location.key}
                 onUpdateSearchParams={(params, opts) => handleUpdateTabSearchParams("doctor", params, opts)}
                 onNavigateToKnobs={() => navigateToTab("knobs")}
+                onNavigateToCalculator={() => navigateToTab("calculator")}
                 title="检查启动命令（审处方 · 配置体检）"
                 summary="粘贴单机或 P/D 分离的 vllm serve 命令，按 vllm-ascend 源码规则提前揪出参数冲突、会被悄悄改写的选项与版本升级兼容坑。"
               />

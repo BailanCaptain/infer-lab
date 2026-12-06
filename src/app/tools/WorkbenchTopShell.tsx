@@ -266,9 +266,10 @@ export function WorkbenchTopShell({
                   <button
                     type="button"
                     className="wt-preset-btn"
+                    data-testid="workbench-intake-to-calculator"
                     onClick={() => handleDispatch("calculator")}
                   >
-                    去 ① 算容量
+                    去 ① 算显存
                   </button>
                   <button type="button" className="wt-preset-btn" onClick={() => handleDispatch("doctor")}>
                     去 ② 检命令

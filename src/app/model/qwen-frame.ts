@@ -1,11 +1,14 @@
 import { findByAlias, resolvePageId } from "../../content/wiki/index";
 import { pageDisplayTitle } from "../../content/wiki/param-display";
 import {
-  buildCalculatorReturnToFromDeploy,
+  buildCalculatorReturnToFromDeployAny,
   canRestoreDeployModelOnReturn,
-  encodeHardwareDeployOverlay,
+  encodeHardwareDeployOverlayAny,
+  extractPrimaryOverlayPayload,
   getHardwareModelMapping,
-  parseHardwareDeployOverlay,
+  type HardwareDeployOverlayAny,
+  isHardwareDeployOverlayV2,
+  parseHardwareDeployOverlayAny,
   sanitizeCompactCustomModelParam,
 } from "./hardwareDeployOverlay";
 
@@ -57,22 +60,56 @@ export function resolveQwenVariant(params: URLSearchParams): QwenVariant {
   return params.get("variant") === "30b-a3b" ? "30b-a3b" : "8b";
 }
 
+export type HardwareLevelParam = 0 | 1 | 2 | 3 | 4 | "cluster" | "pd-overview";
+
+function computeSinglePoolNodeCount(overlay: HardwareDeployOverlayAny): number {
+  const primary = extractPrimaryOverlayPayload(overlay);
+  const mapping = getHardwareModelMapping(primary.cardId);
+  const pcp = primary.calc?.pcp ?? 1;
+  const ranksPerNode =
+    primary.calc?.dpLocal !== undefined
+      ? Math.min(mapping.ranksPerNode, primary.calc.dpLocal * primary.tp * primary.pp * pcp)
+      : mapping.ranksPerNode;
+  return Math.max(1, Math.ceil(primary.totalRanks / ranksPerNode));
+}
+
 /**
- * 严格整数校验硬件 3D 的 `level` 参数（0..4）：
- * 若传入小数、负数、越界或 NaN 一律回退 0，杜绝脏参数穿透进 `whole/index.html`；
- * 未显式指定 `level` 且携带经校验的合法 `deploy` 时默认 `2`（展开内部机箱）。
+ * 严格校验硬件 3D 的 `level` 参数（0..4，以及配合合法部署透视的 `cluster` / `pd-overview`）：
+ * 若传入小数、负数、越界、NaN 或与当前部署模式不匹配的宏层级，一律回退 0，杜绝脏参数穿透进 `whole/index.html`；
+ * 未显式指定 `level` 时：合法 PD v2 默认 `"pd-overview"`、多机单池 v2 默认 `"cluster"`、其余合法 `deploy` 默认 `2`。
  */
 export function parseHardwareLevel(
   params: URLSearchParams,
   hardwareModule: boolean,
   hasValidDeploy?: boolean,
-): number {
-  const validDeploy = hasValidDeploy ?? parseHardwareDeployOverlay(params.get("deploy")) !== null;
-  if (!params.has("level")) return hardwareModule ? 3 : validDeploy ? 2 : 0;
+  parsedOverlay?: HardwareDeployOverlayAny | null,
+): HardwareLevelParam {
+  const overlay =
+    parsedOverlay !== undefined ? parsedOverlay : parseHardwareDeployOverlayAny(params.get("deploy"));
+  const validDeploy = hasValidDeploy ?? overlay !== null;
+  if (!params.has("level")) {
+    if (hardwareModule) return 3;
+    if (overlay && isHardwareDeployOverlayV2(overlay)) {
+      if (overlay.mode === "pd") return "pd-overview";
+      if (computeSinglePoolNodeCount(overlay) > 1) return "cluster";
+      return 2;
+    }
+    return validDeploy ? 2 : 0;
+  }
   const raw = params.get("level")?.trim();
   if (!raw) return 0;
+  if (raw === "pd-overview") {
+    return overlay && isHardwareDeployOverlayV2(overlay) && overlay.mode === "pd" ? "pd-overview" : 0;
+  }
+  if (raw === "cluster") {
+    return overlay &&
+      (!isHardwareDeployOverlayV2(overlay) || overlay.mode === "single") &&
+      computeSinglePoolNodeCount(overlay) > 1
+      ? "cluster"
+      : 0;
+  }
   const n = Number(raw);
-  return Number.isInteger(n) && n >= 0 && n <= 4 ? n : 0;
+  return Number.isInteger(n) && n >= 0 && n <= 4 ? (n as 0 | 1 | 2 | 3 | 4) : 0;
 }
 
 /** 清洗锚点字符串：剥离首部 `#` 与 ASCII 控制字符 */
@@ -122,10 +159,11 @@ export function resolveExperienceBackTarget(
       };
     }
   }
-  const deployOverlay = parseHardwareDeployOverlay(params.get("deploy"));
+  const deployOverlay = parseHardwareDeployOverlayAny(params.get("deploy"));
   if (deployOverlay) {
-    const exactModelRestored = canRestoreDeployModelOnReturn(deployOverlay, params);
-    const calcReturnTo = buildCalculatorReturnToFromDeploy(deployOverlay, params);
+    const primaryOverlay = extractPrimaryOverlayPayload(deployOverlay);
+    const exactModelRestored = canRestoreDeployModelOnReturn(primaryOverlay, params);
+    const calcReturnTo = buildCalculatorReturnToFromDeployAny(deployOverlay, params);
     if (params.get("fromTools") === "doctor") {
       const doctorQuery = new URLSearchParams();
       doctorQuery.set("tab", "doctor");
@@ -258,19 +296,25 @@ export function resolveExperienceWikiContextLink({
       }
     }
   } else {
-    const deployOverlay = parseHardwareDeployOverlay(params.get("deploy"));
+    const deployOverlay = parseHardwareDeployOverlayAny(params.get("deploy"));
     if (deployOverlay) {
-      if (deployOverlay.ep && deployOverlay.tp * deployOverlay.dp > 1) {
+      const primaryOverlay = extractPrimaryOverlayPayload(deployOverlay);
+      if (isHardwareDeployOverlayV2(deployOverlay) && deployOverlay.mode === "pd") {
+        candidates.push(
+          { pageId: "pd-disaggregation", shortTitle: "PD 分离" },
+          { pageId: "tensor-parallel", shortTitle: "张量并行 TP" },
+        );
+      } else if (primaryOverlay.ep && primaryOverlay.tp * primaryOverlay.dp > 1) {
         candidates.push(
           { pageId: "expert-parallel", shortTitle: "专家并行 EP" },
           { pageId: "tensor-parallel", shortTitle: "张量并行 TP" },
         );
-      } else if (deployOverlay.pp > 1) {
+      } else if (primaryOverlay.pp > 1) {
         candidates.push(
           { pageId: "pipeline-parallel", shortTitle: "流水线并行 PP" },
           { pageId: "tensor-parallel", shortTitle: "张量并行 TP" },
         );
-      } else if (deployOverlay.tp > 1) {
+      } else if (primaryOverlay.tp > 1) {
         candidates.push(
           { pageId: "tensor-parallel", shortTitle: "张量并行 TP" },
           { pageId: "hardware-devices", shortTitle: "NPU、板卡与机柜" },
@@ -391,31 +435,55 @@ export function buildHardwareExperienceIframeSrc({
   baseUrl: string;
   params: URLSearchParams;
 }): string {
-  const deployOverlay = parseHardwareDeployOverlay(params.get("deploy"));
+  const deployOverlay = parseHardwareDeployOverlayAny(params.get("deploy"));
+  const primaryOverlay = deployOverlay ? extractPrimaryOverlayPayload(deployOverlay) : null;
   const hardwareModule = params.get("view") === "npu";
   const vendor = params.get("vendor") === "nvidia" ? "nvidia" : "ascend";
+  const rawPool = params.get("pool");
+  const isPdDecodePool =
+    Boolean(deployOverlay && isHardwareDeployOverlayV2(deployOverlay) && deployOverlay.mode === "pd") &&
+    rawPool === "decode";
+  const selectedCardId =
+    isPdDecodePool && deployOverlay && isHardwareDeployOverlayV2(deployOverlay) && deployOverlay.decode
+      ? deployOverlay.decode.cardId
+      : primaryOverlay?.cardId;
   const rawModel = params.get("model");
   const effectiveModel =
     rawModel && /^[a-z0-9-]+$/.test(rawModel)
       ? rawModel
-      : deployOverlay && vendor === "ascend"
-        ? getHardwareModelMapping(deployOverlay.cardId).hardwareModel
+      : selectedCardId && vendor === "ascend"
+        ? getHardwareModelMapping(selectedCardId).hardwareModel
         : null;
   const modelParam = effectiveModel ? `&model=${effectiveModel}` : "";
-  const level = parseHardwareLevel(params, hardwareModule, deployOverlay !== null);
-  const rearParam = params.get("rear") === "1" && (level ?? 0) <= 2 ? "&rear=1" : "";
+  const level = parseHardwareLevel(params, hardwareModule, deployOverlay !== null, deployOverlay);
+  const rearAllowed =
+    level === "cluster" || level === "pd-overview" || (typeof level === "number" && level <= 2);
+  const rearParam = params.get("rear") === "1" && rearAllowed ? "&rear=1" : "";
   const rawFlow = params.get("flow");
   const flowParam =
     level === 4 && (rawFlow === "decode" || rawFlow === "l2" || rawFlow === "interconnect")
       ? `&flow=${rawFlow}`
       : "";
-  const deployParam = deployOverlay ? `&deploy=${encodeHardwareDeployOverlay(deployOverlay)}` : "";
+  const poolParam =
+    deployOverlay &&
+    isHardwareDeployOverlayV2(deployOverlay) &&
+    deployOverlay.mode === "pd" &&
+    (rawPool === "prefill" || rawPool === "decode")
+      ? `&pool=${rawPool}`
+      : "";
+  const rawNode = params.get("node")?.trim();
+  const parsedNode = rawNode && /^\d+$/.test(rawNode) ? Number(rawNode) : -1;
+  const nodeParam =
+    deployOverlay && Number.isSafeInteger(parsedNode) && parsedNode >= 0 && parsedNode <= 511
+      ? `&node=${parsedNode}`
+      : "";
+  const deployParam = deployOverlay ? `&deploy=${encodeHardwareDeployOverlayAny(deployOverlay)}` : "";
   const safeCustomModel =
-    deployOverlay && deployOverlay.modelKey.startsWith("custom-")
+    primaryOverlay && primaryOverlay.modelKey.startsWith("custom-")
       ? sanitizeCompactCustomModelParam(params.get("customModel"))
       : null;
   const customModelParam = safeCustomModel ? `&customModel=${encodeURIComponent(safeCustomModel)}` : "";
-  return `${baseUrl}experiences/whole/index.html?site=1&vendor=${vendor}&level=${level}${rearParam}${flowParam}${modelParam}${deployParam}${customModelParam}`;
+  return `${baseUrl}experiences/whole/index.html?site=1&vendor=${vendor}&level=${level}${rearParam}${flowParam}${modelParam}${poolParam}${nodeParam}${deployParam}${customModelParam}`;
 }
 
 function preserveContextParams(

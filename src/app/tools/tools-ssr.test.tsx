@@ -747,8 +747,10 @@ describe("Wave 3/4 interactive tools SSR & honest deep-link gate", () => {
       }
     }
 
-    // 6. Wave 1 P1-1: DeployCalculator 3D hardware link preserves headroomStatus === "risk" instead of flattening to "fits"
-    const { parseHardwareDeployOverlay } = await import("../model/hardwareDeployOverlay");
+    // 6. Wave 1 P1-1: DeployCalculator 3D hardware link (Overlay v2) preserves headroomStatus === "risk" instead of flattening to "fits"
+    const { extractPrimaryOverlayPayload, parseHardwareDeployOverlayAny } = await import(
+      "../model/hardwareDeployOverlay"
+    );
     const riskHtml = await renderUrl(
       "http://localhost/tools?tab=calculator&preset=qwen3-8b&card=a2-64g&tp=1&precision=bf16&maxLen=8192&cudagraph=FULL_AND_PIECEWISE&u=0.95",
     );
@@ -759,10 +761,11 @@ describe("Wave 3/4 interactive tools SSR & honest deep-link gate", () => {
     const rawHwHref = (hwHrefMatch?.[1] ?? hwHrefMatch?.[2] ?? "").replaceAll("&amp;", "&");
     expect(rawHwHref.startsWith("#/hardware?")).toBe(true);
     const hwQuery = new URLSearchParams(rawHwHref.slice("#/hardware?".length));
-    const riskOverlay = parseHardwareDeployOverlay(hwQuery.get("deploy"));
-    expect(riskOverlay).not.toBeNull();
-    expect(riskOverlay?.oomStatus).toBe("headroom_risk");
-    expect(riskOverlay?.headroomRisk).toBe(true);
+    const parsedRiskAny = parseHardwareDeployOverlayAny(hwQuery.get("deploy"));
+    expect(parsedRiskAny).not.toBeNull();
+    const riskOverlay = extractPrimaryOverlayPayload(parsedRiskAny!);
+    expect(riskOverlay.oomStatus).toBe("headroom_risk");
+    expect(riskOverlay.headroomRisk).toBe(true);
 
     // 7. Wave 1 Engram conflict UI: v0.30.0 + MRV2 + DP=2 + cpu_offload=false renders conflict warning rather than claiming 0 B HBM
     const { WAVE4_DEMO_PRESETS } = await import("../../sim/modelspec/deployCalculator");
@@ -930,15 +933,21 @@ describe("Wave 3/4 interactive tools SSR & honest deep-link gate", () => {
     const paddedB64 = `${deployToken.replace(/-/g, "+").replace(/_/g, "/")}${"=".repeat((4 - (deployToken.length % 4)) % 4)}`;
     const wire235 = JSON.parse(Buffer.from(paddedB64, "base64").toString("utf-8")) as Record<string, unknown>;
     expect(wire235).toMatchObject({
+      v: 2,
+      md: "s",
       m: "qwen3-235b-a22b",
-      c: "a2-64g",
-      tp: 8,
-      pp: 1,
-      dp: 1,
-      ep: 1,
-      r: 8,
-      oom: "headroom_risk",
-      pr: "w8a8_dynamic",
+      pl: {
+        c: "a2-64g",
+        tp: 8,
+        pp: 1,
+        dp: 1,
+        ep: 1,
+        r: 8,
+        oom: "headroom_risk",
+      },
+      cc: {
+        pr: "w8a8_dynamic",
+      },
     });
 
     //    (b) Single canonical patch on `version=main&v2=0` & `u=0.98&cudagraph=FULL` (pre-apply CLI === post-apply CLI)

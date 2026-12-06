@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -8,7 +9,9 @@ import {
   CARD_TO_3D_HARDWARE_MAP,
   computeHardwareNodeSlotLayout,
   encodeHardwareDeployOverlay,
+  encodeHardwareDeployOverlayV2,
   type HardwareDeployOverlayPayload,
+  type HardwareDeployOverlayPayloadV2,
   parseHardwareDeployOverlay,
 } from "./hardwareDeployOverlay";
 import {
@@ -1235,5 +1238,249 @@ describe("qwen-frame 路由与状态解析", () => {
         params: new URLSearchParams("variant=30b-a3b&view=play&step=12"),
       })?.pageId,
     ).toBe("moe");
+  });
+
+  it("Overlay v2 与 level=cluster / pd-overview 透传、自动默认层级与 viewer.js v2/多机解析一致", () => {
+    const clusterV2: HardwareDeployOverlayPayloadV2 = {
+      v: 2,
+      mode: "single",
+      modelKey: "deepseek-v3-mla",
+      modelDisplayName: "DeepSeek-V3",
+      pool: {
+        cardId: "a2-64g",
+        tp: 8,
+        pp: 2,
+        dp: 1,
+        pcp: 1,
+        dcp: 1,
+        ep: true,
+        enableSharedExpertDp: true,
+        totalRanks: 16,
+        instanceCount: 1,
+        cardGiB: 64,
+        u: 0.9,
+        weightGiB: 22.5,
+        kvGiB: 30.1,
+        runtimeGiB: 4.2,
+        oomStatus: "fits",
+        ppStageBars: [
+          {
+            stage: 0,
+            wGiB: 22.5,
+            kvGiB: 30.1,
+            anatomy: {
+              attn: 3.1,
+              dense: 1.8,
+              routed: 14.2,
+              eplb: 0,
+              shared: 0.8,
+              embed: 1.6,
+              norm: 0.2,
+              scale: 0.5,
+              nz: 0.3,
+              engram: 0,
+            },
+          },
+          {
+            stage: 1,
+            wGiB: 20.1,
+            kvGiB: 32.5,
+            anatomy: {
+              attn: 3.0,
+              dense: 0,
+              routed: 14.2,
+              eplb: 0,
+              shared: 0.8,
+              embed: 1.1,
+              norm: 0.2,
+              scale: 0.5,
+              nz: 0.3,
+              engram: 0,
+            },
+          },
+        ],
+      },
+    };
+    const encodedCluster = encodeHardwareDeployOverlayV2(clusterV2);
+    const clusterParams = new URLSearchParams(`deploy=${encodedCluster}`);
+    expect(parseHardwareLevel(clusterParams, false)).toBe("cluster");
+    expect(parseHardwareLevel(new URLSearchParams(`level=cluster&deploy=${encodedCluster}`), false)).toBe(
+      "cluster",
+    );
+    // Reject mismatched pd-overview on single-pool overlay
+    expect(parseHardwareLevel(new URLSearchParams(`level=pd-overview&deploy=${encodedCluster}`), false)).toBe(
+      0,
+    );
+    const clusterSrc = buildHardwareExperienceIframeSrc({
+      baseUrl: "/",
+      params: new URLSearchParams(`deploy=${encodedCluster}&rear=1&node=1`),
+    });
+    expect(clusterSrc).toContain("level=cluster");
+    expect(clusterSrc).toContain("rear=1");
+    expect(clusterSrc).toContain("node=1");
+    expect(clusterSrc).toContain(`deploy=${encodedCluster}`);
+
+    const pdV2: HardwareDeployOverlayPayloadV2 = {
+      v: 2,
+      mode: "pd",
+      modelKey: "deepseek-v3-mla",
+      connector: "MooncakeConnectorV1",
+      transferDirection: "d-pull",
+      kvHeadMergeRatio: 1,
+      singleReqTransferMiB: 256.5,
+      pdCrossBlocked: true,
+      prefill: {
+        cardId: "a3-die64g",
+        tp: 4,
+        pp: 1,
+        dp: 2,
+        pcp: 1,
+        dcp: 1,
+        ep: true,
+        totalRanks: 8,
+        instanceCount: 2,
+        cardGiB: 64,
+        u: 0.9,
+        weightGiB: 18.4,
+        kvGiB: 34.0,
+        runtimeGiB: 4.1,
+        oomStatus: "fits",
+      },
+      decode: {
+        cardId: "a2-64g",
+        tp: 8,
+        pp: 2,
+        dp: 1,
+        pcp: 1,
+        dcp: 1,
+        ep: true,
+        totalRanks: 16,
+        instanceCount: 4,
+        cardGiB: 64,
+        u: 0.92,
+        weightGiB: 18.4,
+        kvGiB: 36.8,
+        runtimeGiB: 3.4,
+        oomStatus: "fits",
+      },
+    };
+    const encodedPd = encodeHardwareDeployOverlayV2(pdV2);
+    expect(parseHardwareLevel(new URLSearchParams(`deploy=${encodedPd}`), false)).toBe("pd-overview");
+    expect(parseHardwareLevel(new URLSearchParams(`level=pd-overview&deploy=${encodedPd}`), false)).toBe(
+      "pd-overview",
+    );
+    expect(parseHardwareLevel(new URLSearchParams(`level=cluster&deploy=${encodedPd}`), false)).toBe(0);
+    const pdSrc = buildHardwareExperienceIframeSrc({
+      baseUrl: "/",
+      params: new URLSearchParams(`deploy=${encodedPd}&pool=decode`),
+    });
+    expect(pdSrc).toContain("level=pd-overview");
+    expect(pdSrc).toContain("pool=decode");
+    expect(pdSrc).toContain("model=atlas-800t-a2");
+    expect(pdSrc).toContain(`deploy=${encodedPd}`);
+    const pdPrefillSrc = buildHardwareExperienceIframeSrc({
+      baseUrl: "/",
+      params: new URLSearchParams(`deploy=${encodedPd}&pool=prefill`),
+    });
+    expect(pdPrefillSrc).toContain("model=atlas-800i-a3");
+    expect(
+      resolveExperienceWikiContextLink({
+        kind: "hardware",
+        params: new URLSearchParams(`deploy=${encodedPd}`),
+      })?.pageId,
+    ).toBe("pd-disaggregation");
+    expect(resolveExperienceBackTarget(new URLSearchParams(`deploy=${encodedPd}`), null).to).toContain(
+      "topology=pd",
+    );
+
+    // Verify viewer.js parses v2 single + PD, builds per-node arcs for Node #1 (R8..R15), and computes rear RoCE exits
+    const viewerSrc = readFileSync("public/experiences/whole/viewer.js", "utf8");
+    const specsStart = viewerSrc.indexOf("const DEPLOY_CARDS={");
+    const parseEnd = viewerSrc.indexOf("const entry=new URLSearchParams(");
+    const viewerEnv = new Function(
+      `
+      const location = { search: '' };
+      const window = { parent: null };
+      ${viewerSrc.slice(specsStart, parseEnd)}
+      return { parseDeployParam, computeDeployRankShard, computeDeployArcsForNode, computeRearCrossNodeExits };
+    `,
+    )() as {
+      parseDeployParam: (raw: string) => Record<string, unknown> | null;
+      computeDeployRankShard: (
+        plan: Record<string, unknown>,
+        rankIdx: number,
+        activeNodeIdx?: number,
+      ) => Record<string, unknown>;
+      computeDeployArcsForNode: (
+        plan: Record<string, unknown>,
+        nodeStart: number,
+        nodeEnd: number,
+      ) => Array<{ fromRank: number; toRank: number; kind: string }>;
+      computeRearCrossNodeExits: (
+        plan: Record<string, unknown>,
+        nodeIdx: number,
+        session: Record<string, unknown> | null,
+      ) => Array<{ kind: string; dir: string; label: string }>;
+    };
+
+    const parsedClusterJs = viewerEnv.parseDeployParam(encodedCluster);
+    expect(parsedClusterJs).not.toBeNull();
+    expect(parsedClusterJs?.version).toBe(2);
+    expect(parsedClusterJs?.mode).toBe("single");
+    const poolJs = parsedClusterJs?.pool as Record<string, unknown>;
+    expect(poolJs.nodeCount).toBe(2);
+    expect((poolJs.ppStageBars as unknown[]).length).toBe(2);
+    const node1Arcs = viewerEnv.computeDeployArcsForNode(poolJs, 8, 16);
+    expect(node1Arcs[0]).toEqual({ fromRank: 8, toRank: 9, kind: "tp" });
+    expect(node1Arcs[node1Arcs.length - 1]).toEqual({ fromRank: 14, toRank: 15, kind: "tp" });
+    const node1Exits = viewerEnv.computeRearCrossNodeExits(poolJs, 1, parsedClusterJs);
+    expect(node1Exits.some((x) => x.kind === "pp" && x.label.includes("Node #0"))).toBe(true);
+    const r8Shard = viewerEnv.computeDeployRankShard(poolJs, 8, 1);
+    expect(String(r8Shard.multiNodeNote)).toContain("3D 舞台当前渲染节点 #1（R8–R15）");
+    expect((r8Shard.anatomy as Record<string, number>).routed).toBe(14.2);
+
+    const parsedPdJs = viewerEnv.parseDeployParam(encodedPd);
+    expect(parsedPdJs).not.toBeNull();
+    expect(parsedPdJs?.version).toBe(2);
+    expect(parsedPdJs?.mode).toBe("pd");
+    expect(parsedPdJs?.pdCrossBlocked).toBe(true);
+    expect(parsedPdJs?.connector).toBe("MooncakeConnectorV1");
+    const prefillJs = (parsedPdJs as Record<string, unknown>).prefill as Record<string, unknown>;
+    const decodeJs = (parsedPdJs as Record<string, unknown>).decode as Record<string, unknown>;
+    expect(prefillJs.targetModel).toBe("atlas-800i-a3");
+    expect(decodeJs.targetModel).toBe("atlas-800t-a2");
+    const pdExits = viewerEnv.computeRearCrossNodeExits(prefillJs, 0, parsedPdJs);
+    expect(pdExits.some((x) => x.kind === "oom" && x.label.includes("跨池阻断"))).toBe(true);
+
+    // MoE EP=off + DP=2 cross-node emits active MoE cross-DP comm exit (not passive DP)
+    const moeEpOffDp2: HardwareDeployOverlayPayloadV2 = {
+      v: 2,
+      mode: "single",
+      modelKey: "deepseek-v3-mla",
+      pool: {
+        cardId: "a2-64g",
+        tp: 8,
+        pp: 1,
+        dp: 2,
+        pcp: 1,
+        dcp: 1,
+        ep: false,
+        totalRanks: 16,
+        instanceCount: 1,
+        cardGiB: 64,
+        u: 0.9,
+        weightGiB: 20,
+        kvGiB: 30,
+        runtimeGiB: 4,
+        oomStatus: "fits",
+      },
+    };
+    const parsedMoeEpOff = viewerEnv.parseDeployParam(encodeHardwareDeployOverlayV2(moeEpOffDp2));
+    const moeExits = viewerEnv.computeRearCrossNodeExits(
+      (parsedMoeEpOff as Record<string, unknown>).pool as Record<string, unknown>,
+      0,
+      parsedMoeEpOff,
+    );
+    expect(moeExits.some((x) => x.kind === "ep" && x.label.includes("MoE DP"))).toBe(true);
   });
 });

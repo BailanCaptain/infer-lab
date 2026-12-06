@@ -28,6 +28,13 @@ import {
   VERIFIED_COMMITS,
 } from "../rules/types";
 import { analyzeParams, indexerBytesPerTokenLayer, linearStateBytesPerSeqLayer } from "./analyze";
+import {
+  ASCEND_CALC_CARDS,
+  type AscendCalcCardId,
+  type AscendCalcCardSpec,
+  getAscendCalcCard,
+  getCardMaxRanksPerNode,
+} from "./deployCards";
 import { parseHfConfig } from "./parseHfConfig";
 import { getPresetSpec, MODEL_PRESETS } from "./presets";
 import {
@@ -48,7 +55,13 @@ export const DEFAULT_MAX_NUM_BATCHED_TOKENS = 2048;
 export const DEFAULT_MAX_NUM_SEQS = 256;
 
 export type CalcEvidenceLevel = "C" | "D" | "I";
-export type AscendCalcCardId = "a2-64g" | "a2-32g" | "a3-die64g" | "310p-24g" | "950dt-128g";
+export {
+  ASCEND_CALC_CARDS,
+  type AscendCalcCardId,
+  type AscendCalcCardSpec,
+  getAscendCalcCard,
+  getCardMaxRanksPerNode,
+};
 export type WeightPrecision =
   | "bf16"
   | "fp16"
@@ -119,156 +132,45 @@ export interface Wave4ArchitectureSummary {
   };
 }
 
-export interface AscendCalcCardSpec {
-  id: AscendCalcCardId;
-  name: string;
-  shortName: string;
-  family: AscendFamily;
-  hbmGiB: number;
-  diesPerPhysicalCard: number;
-  physicalCardHbmGiB: number;
-  peakBf16Tflops: number | null;
-  peakFp16Tflops: number;
-  peakInt8Tops: number;
-  peakFp8Tflops: number | null;
-  hbmBandwidthGBs: number;
-  supportsBf16: boolean;
-  supportsNativeFp8: boolean;
-  supportsNpugraphEx: boolean;
-  forceWeightNz: boolean;
-  halvesKvForWorkspace: boolean;
-  interconnectNote: string;
-  specNote: string;
-  sources: readonly string[];
-}
-
-export const ASCEND_CALC_CARDS: readonly AscendCalcCardSpec[] = [
-  {
-    id: "a2-64g",
-    name: "Atlas 800I/T A2 (910B · 64 GiB)",
-    shortName: "Atlas A2 64G",
-    family: "A2",
-    hbmGiB: 64,
-    diesPerPhysicalCard: 1,
-    physicalCardHbmGiB: 64,
-    peakBf16Tflops: 320,
-    peakFp16Tflops: 320,
-    peakInt8Tops: 640,
-    peakFp8Tflops: null,
-    hbmBandwidthGBs: 1600,
-    supportsBf16: true,
-    supportsNativeFp8: false,
-    supportsNpugraphEx: true,
-    forceWeightNz: false,
-    halvesKvForWorkspace: false,
-    interconnectNote: "机内 HCCS（800T A2 7 链路聚合标称 392 GB/s）；跨机 RoCE",
-    specNote: "Roofline 采用 320 TFLOP/s ÷ 1.6 TB/s = 200 FLOP/B 教学标尺（910B 子型号以手册为准）",
-    sources: ["wiki:roofline-and-metrics", "wiki:hardware-devices"],
-  },
-  {
-    id: "a2-32g",
-    name: "Atlas 800I A2 (910B4 · 32 GiB)",
-    shortName: "Atlas A2 32G",
-    family: "A2",
-    hbmGiB: 32,
-    diesPerPhysicalCard: 1,
-    physicalCardHbmGiB: 32,
-    peakBf16Tflops: 280,
-    peakFp16Tflops: 280,
-    peakInt8Tops: 560,
-    peakFp8Tflops: null,
-    hbmBandwidthGBs: 1200,
-    supportsBf16: true,
-    supportsNativeFp8: false,
-    supportsNpugraphEx: true,
-    forceWeightNz: false,
-    halvesKvForWorkspace: false,
-    interconnectNote: "机内 HCCS；单卡 32 GiB HBM（910B4 档位）",
-    specNote: "910B4 32 GiB 参考档位（峰值算力与带宽为区间标尺，实机以设备手册为准）",
-    sources: ["wiki:hardware-devices", "wiki:roofline-and-metrics"],
-  },
-  {
-    id: "a3-die64g",
-    name: "Atlas 800I/T A3 (单逻辑 Die 64 GiB / 双 Die 卡 128 GiB)",
-    shortName: "Atlas A3 64G/Die",
-    family: "A3",
-    hbmGiB: 64,
-    diesPerPhysicalCard: 2,
-    physicalCardHbmGiB: 128,
-    peakBf16Tflops: 376,
-    peakFp16Tflops: 376,
-    peakInt8Tops: 752,
-    peakFp8Tflops: null,
-    hbmBandwidthGBs: 1600,
-    supportsBf16: true,
-    supportsNativeFp8: false,
-    supportsNpugraphEx: true,
-    forceWeightNz: false,
-    halvesKvForWorkspace: false,
-    interconnectNote: "单物理卡含 2 逻辑 Die（须成对挂载 davinci0,1）；机内高速直连，支持 CANN_MEGAMOE",
-    specNote: "按单逻辑 Die 64 GiB 记账（1 张双 Die 物理卡可提供 2 个逻辑设备共 128 GiB）",
-    sources: ["wiki:hardware-devices"],
-  },
-  {
-    id: "310p-24g",
-    name: "Atlas 300I DUO (310P · 单芯 24 GiB / 双芯卡 48 GiB)",
-    shortName: "Atlas 310P 24G",
-    family: "310P",
-    hbmGiB: 24,
-    diesPerPhysicalCard: 2,
-    physicalCardHbmGiB: 48,
-    peakBf16Tflops: null,
-    peakFp16Tflops: 70,
-    peakInt8Tops: 140,
-    peakFp8Tflops: null,
-    hbmBandwidthGBs: 204,
-    supportsBf16: false,
-    supportsNativeFp8: false,
-    supportsNpugraphEx: false,
-    forceWeightNz: true,
-    halvesKvForWorkspace: true,
-    interconnectNote: "单物理卡含 2 逻辑芯（48 GiB）；走 NPUWorker310、FORCE_NZ，无 NPUGRAPH_EX",
-    specNote:
-      "仅支持 FP16 / W8A8SC（不支持 BF16 与原生 FP8）；worker_310p 启动期将可用 KV 预算减半留作工作区",
-    sources: [
-      `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/_310p/worker_310p.py#L140-L153`,
-      "wiki:hardware-devices",
-    ],
-  },
-  {
-    id: "950dt-128g",
-    name: "Ascend 950DT (A5 · 白皮书 144 GB 高配模拟档)",
-    shortName: "Ascend 950DT 144G",
-    family: "A5",
-    hbmGiB: 144,
-    diesPerPhysicalCard: 1,
-    physicalCardHbmGiB: 144,
-    peakBf16Tflops: 486,
-    peakFp16Tflops: 486,
-    peakInt8Tops: 972,
-    peakFp8Tflops: 972,
-    hbmBandwidthGBs: 4000,
-    supportsBf16: true,
-    supportsNativeFp8: true,
-    supportsNpugraphEx: true,
-    forceWeightNz: false,
-    halvesKvForWorkspace: false,
-    interconnectNote: "Unified Bus 高速互联；原生支持 FP8 / MXFP8 / MXFP4 与 L0C→UB CV 融合",
-    specNote:
-      "Cube BF16 峰值 486 TFLOPS、带宽 4.0 TB/s（脊点 121.5 FLOP/B）；《昇腾 950 NPU 架构白皮书》表 3-1 标称 950DT 高速内存 144 / 96 GB（4 栈，区别于 950PR 128 / 112 GB），此处按 144 GiB 容量作架构推演假设（若按十进制 GB 折算约为 134.11 GiB，实机以 OS 可见为准）",
-    sources: ["wiki:ascend-950-architecture", "wiki:roofline-and-metrics"],
-  },
-];
-
-export function getAscendCalcCard(cardId: AscendCalcCardId): AscendCalcCardSpec {
-  const card = ASCEND_CALC_CARDS.find((c) => c.id === cardId);
-  if (!card) throw new Error(`未知昇腾卡型：${cardId}`);
-  return card;
-}
-
-/** 单物理节点最大逻辑 NPU Rank 数（Atlas 800I A3 为 8 卡 × 2 Die = 16，其余机型均为 8）。 */
-export function getCardMaxRanksPerNode(cardId: AscendCalcCardId): number {
-  return cardId === "a3-die64g" ? 16 : 8;
+export interface WeightAnatomyBreakdown {
+  /** 注意力投影（QKV/O、MLA q_a/q_b/kv_a/kv_b/o、KDA 投影+短卷积、DSA Indexer）[C] */
+  attentionBytes: number;
+  /** 稠密 FFN 层（Gate/Up/Down；纯 MoE 为 0，DeepSeek/GLM 首 k 稠密层非 0）[C] */
+  denseMlpBytes: number;
+  /** 基础 MoE 路由专家权重 [C] */
+  routedExpertBytes: number;
+  /** EPLB 冗余专家副本常驻权重 [C/D] */
+  eplbRedundantBytes: number;
+  /** MoE 共享专家权重（支持 enable_shared_expert_dp 全量复制 vs 1/TP 切分）[C] */
+  sharedExpertBytes: number;
+  /** embed_tokens（首段）+ lm_head（末段，遵循 tie_word_embeddings）[C] */
+  embedLmHeadBytes: number;
+  /** RMSNorm / QK-Norm / MLA LayerNorm / MoE Router Gate / final_norm [C] */
+  normRouterBytes: number;
+  /** 量化 Scale & Offset 元数据 [C] */
+  quantScaleBytes: number;
+  /** FRACTAL_NZ 对齐填充点估（1.4%，区间 [0%, 3%]）[D] */
+  nzPaddingBytes: number;
+  /** Engram NPU HBM 常驻权重（cpu_offload=false 时非 0）[C] */
+  engramNpuBytes: number;
+  /** Engram 卸载至 Host DRAM（每节点，不计入 HBM totalPointBytes）[C] */
+  engramHostDramBytes: number;
+  /** 单卡 HBM 权重总点估（严格等于上述 10 项 HBM 桶之和）[C/D] */
+  totalPointBytes: number;
+  /** 各桶证据等级标注 */
+  evidenceTags: Readonly<{
+    attentionBytes: CalcEvidenceLevel;
+    denseMlpBytes: CalcEvidenceLevel;
+    routedExpertBytes: CalcEvidenceLevel;
+    eplbRedundantBytes: CalcEvidenceLevel;
+    sharedExpertBytes: CalcEvidenceLevel;
+    embedLmHeadBytes: CalcEvidenceLevel;
+    normRouterBytes: CalcEvidenceLevel;
+    quantScaleBytes: CalcEvidenceLevel;
+    nzPaddingBytes: CalcEvidenceLevel;
+    engramNpuBytes: CalcEvidenceLevel;
+    engramHostDramBytes: CalcEvidenceLevel;
+  }>;
 }
 
 export type Wave3ModelGateResult =
@@ -316,6 +218,8 @@ export interface DeployPlanInput {
   enableSharedExpertDp?: boolean;
   enableEplb?: boolean;
   dynamicEplb?: boolean;
+  /** EPLB 冗余专家副本数（总物理槽 = num_experts + num_redundant_experts；须满足整除 EP 且仅 A3/950 支持） */
+  numRedundantExperts?: number;
   hcclBuffsizeMiB?: number;
   allowLongMaxModelLen?: boolean;
   engramCpuOffload?: boolean;
@@ -426,9 +330,15 @@ export interface RooflineAnalysis {
 export interface PpStageCapacitySlice {
   stageIndex: number;
   isBottleneck: boolean;
+  layerStart: number;
+  layerEnd: number;
+  layerCount: number;
+  hasEmbedding: boolean;
+  hasLmHead: boolean;
   wLowBytes: number;
   wPointBytes: number;
   wHighBytes: number;
+  weightAnatomy: WeightAnatomyBreakdown;
   kvPoolLowBytes: number;
   kvPoolPointBytes: number;
   kvPoolHighBytes: number;
@@ -522,7 +432,9 @@ export interface DeployPlanReport {
     pcpSize: number;
     dcpSize: number;
     enableEp: boolean;
+    enableSharedExpertDp?: boolean;
     enableEplb?: boolean;
+    numRedundantExperts?: number;
     epWorldSize: number;
     localKvHeadsPerRank: number;
     localLayersPerRank: number;
@@ -563,6 +475,8 @@ export interface DeployPlanReport {
   aclGraphPointBytes: number;
   redundancyBufferBytes: number;
   roofline: RooflineAnalysis;
+  /** 瓶颈 PP 段单卡模块级权重解剖（含 [C]/[D]/[I] 证据级别） */
+  weightAnatomy: WeightAnatomyBreakdown;
   fourQuestions: FourQuestionsReport;
 }
 
@@ -1472,6 +1386,7 @@ interface WeightBreakdownResult {
   engramNpuWeightBytesPerRank: number;
   engramHostDramBytesPerNode: number;
   engramEtpSize: number;
+  anatomy: WeightAnatomyBreakdown;
   formula: string;
   notes: string[];
 }
@@ -1490,6 +1405,9 @@ function computeWeightsPerRank(params: {
   epWorldSize: number;
   enableEp: boolean;
   enableSharedExpertDp?: boolean;
+  enableEplb?: boolean;
+  dynamicEplb?: boolean;
+  numRedundantExperts?: number;
   engramCpuOffload?: boolean;
   engramDpSharedMemory?: boolean;
   stage?: ContiguousPpStage;
@@ -1508,12 +1426,18 @@ function computeWeightsPerRank(params: {
     epWorldSize,
     enableEp,
     enableSharedExpertDp = false,
+    enableEplb = false,
+    dynamicEplb = false,
+    numRedundantExperts = 0,
     engramCpuOffload,
     engramDpSharedMemory,
     stage,
   } = params;
   const safeDp = Math.max(1, dpSize);
   const safePcp = Math.max(1, pcpSize);
+  const safeRedundantExperts = Math.max(0, Math.trunc(numRedundantExperts));
+  // Per domain4CpPd.ts#L768-L770 & sequence-parallel.md#L219: enable_shared_expert_dp only takes effect when EP is enabled and TP > 1
+  const effectiveSharedExpertDp = Boolean(enableSharedExpertDp && enableEp && tpSize > 1);
 
   const isFp8SilentBf16 =
     weightPrecision === "fp8_block" &&
@@ -1554,6 +1478,10 @@ function computeWeightsPerRank(params: {
 
   // Layer cost for contiguous PP stage
   const activeStage = stage ?? getContiguousPpStages(spec, ppSize)[0]!;
+  // For MXFP8 (33/32 B/elem), split pure weight bytes (1 B/elem) vs E8M0 scale bytes (1/32 B/elem) in anatomy so there is zero double-counting
+  const anatomyQuantWeightElemBytes = isFp8Mxfp8 ? 1 : quantElemBytes;
+  const mxfp8ScaleElemBytes = isFp8Mxfp8 ? 1 / 32 : 0;
+
   const perLayerCost = (
     layer: LayerSpec,
   ): {
@@ -1564,11 +1492,19 @@ function computeWeightsPerRank(params: {
     activeScaleBytes: number;
     activeQuantWeightBytes: number;
     unquantMoeNzBytes: number;
+    attentionBytes: number;
+    denseMlpBytes: number;
+    routedExpertBytes: number;
+    eplbRedundantBytes: number;
+    sharedExpertBytes: number;
+    normRouterBytes: number;
+    mxfp8ExtraScaleBytes: number;
   } => {
     const H = spec.hidden;
     const a = layer.attention;
 
-    let nonQuantParams = 2 * H;
+    let normRouterParams = 2 * H;
+    let attnNonQuantParams = 0;
     let activeNonQuantParams = 2 * H;
     let attnLinearParams = 0;
     let attnOutChannels = 0;
@@ -1581,7 +1517,7 @@ function computeWeightsPerRank(params: {
       const localHeads = a.numHeads / tpSize;
       const qkHead = qkNope + qkRope;
 
-      nonQuantParams += kvLora + (a.qLoraRank ? a.qLoraRank : 0);
+      normRouterParams += kvLora + (a.qLoraRank ? a.qLoraRank : 0);
       activeNonQuantParams += kvLora + (a.qLoraRank ? a.qLoraRank : 0);
 
       // q_a_proj & kv_a_proj_with_mqa are replicated across TP; q_b_proj, kv_b_proj & o_proj are TP-sharded
@@ -1604,7 +1540,7 @@ function computeWeightsPerRank(params: {
       const localVDim = localVHeads * dV;
       const convK = Math.max(2, a.linearConvKernelDim ?? 4);
       const convParams = (localVDim + 2 * localKDim) * convK;
-      nonQuantParams += convParams;
+      attnNonQuantParams += convParams;
       activeNonQuantParams += convParams;
       // q_proj, k_proj, v_proj, gate+beta proj, o_proj
       attnLinearParams += H * (2 * localKDim + localVDim + localVDim + localVHeads) + localVDim * H;
@@ -1613,11 +1549,11 @@ function computeWeightsPerRank(params: {
       const localQDim = attnQDim(a) / tpSize;
       const { localKvDim } = getPerRankKvHeadLayout(a, tpSize);
       if (a.qkNorm) {
-        nonQuantParams += 2 * a.headDim;
+        normRouterParams += 2 * a.headDim;
         activeNonQuantParams += 2 * a.headDim;
       }
       if (a.bias) {
-        nonQuantParams += localQDim + 2 * localKvDim;
+        attnNonQuantParams += localQDim + 2 * localKvDim;
         activeNonQuantParams += localQDim + 2 * localKvDim;
       }
       attnLinearParams = H * localQDim + 2 * H * localKvDim + localQDim * H;
@@ -1633,7 +1569,7 @@ function computeWeightsPerRank(params: {
       attnOutChannels += idxHeads * idxDim;
       // wk_weights_proj kept in BF16 (quant_config=None in deepseek_v2.py#L703)
       const wkParams = H * (idxDim + idxHeads) + idxDim;
-      nonQuantParams += wkParams;
+      attnNonQuantParams += wkParams;
       activeNonQuantParams += wkParams;
     }
 
@@ -1642,6 +1578,12 @@ function computeWeightsPerRank(params: {
     let residentScaleBytes = 0;
     let activeScaleBytes = 0;
     let unquantMoeParams = 0;
+    const attentionBytes =
+      attnLinearParams * anatomyQuantWeightElemBytes + attnNonQuantParams * floatElemBytes;
+    let denseMlpBytes = 0;
+    let routedExpertBytes = 0;
+    let eplbRedundantBytes = 0;
+    let sharedExpertBytes = 0;
 
     if (isInt8Quant) {
       // attention projections out channels, 8 B/out-ch (BF16 scale+offset + FP32 scale copy)
@@ -1654,11 +1596,13 @@ function computeWeightsPerRank(params: {
       activeScaleBytes += attnScale;
     }
 
+    let extraNonQuantMoeParams = 0;
     if (layer.mlp.kind === "dense") {
       const localI = layer.mlp.intermediate / tpSize;
       const mlpParams = 3 * H * localI;
       quantParams += mlpParams;
       activeQuantParams += mlpParams;
+      denseMlpBytes += mlpParams * anatomyQuantWeightElemBytes;
       if (isInt8Quant) {
         const mlpScale = (2 * localI + H) * 8;
         residentScaleBytes += mlpScale;
@@ -1671,48 +1615,62 @@ function computeWeightsPerRank(params: {
     } else {
       const m = layer.mlp;
       // Router gate replicated in FP16/BF16
-      nonQuantParams += H * m.numExperts;
+      normRouterParams += H * m.numExperts;
       activeNonQuantParams += H * m.numExperts;
-      const localExperts = enableEp ? Math.ceil(m.numExperts / epWorldSize) : m.numExperts;
+      const baseLocalExperts = enableEp ? Math.ceil(m.numExperts / epWorldSize) : m.numExperts;
+      const totalLocalSlots =
+        enableEp && safeRedundantExperts > 0
+          ? Math.ceil((m.numExperts + safeRedundantExperts) / epWorldSize)
+          : baseLocalExperts;
+      const redundantLocalExperts = Math.max(0, totalLocalSlots - baseLocalExperts);
       // Upstream FusedMoE flattens TP × DP × PCP when enable_expert_parallel is false
       const expertSliceDiv = enableEp ? 1 : tpSize * safeDp * safePcp;
       const localMoeI = m.moeIntermediate / expertSliceDiv;
       const perExpertParams = 3 * H * localMoeI;
-      const routedParams = localExperts * perExpertParams;
-      const activeLocalExperts = Math.min(localExperts, m.topK);
+      const baseRoutedParams = baseLocalExperts * perExpertParams;
+      const eplbRedundantParams = redundantLocalExperts * perExpertParams;
+      const routedParams = baseRoutedParams + eplbRedundantParams;
+      // Redundant copies add resident HBM + scale + NZ, not per-token active FLOPs/reads (router still selects topK logical experts)
+      const activeLocalExperts = Math.min(baseLocalExperts, m.topK);
       const activeRoutedParams = activeLocalExperts * perExpertParams;
 
       if (isStaticW8a8NoMoe) {
         // Static W8A8 only covers linear layers; MoE routed & shared experts remain unquantized (2 B/elem, no MoE INT8 scale)
-        nonQuantParams += routedParams;
+        extraNonQuantMoeParams += routedParams;
         activeNonQuantParams += activeRoutedParams;
         unquantMoeParams += routedParams;
+        routedExpertBytes += baseRoutedParams * floatElemBytes;
+        eplbRedundantBytes += eplbRedundantParams * floatElemBytes;
       } else {
         quantParams += routedParams;
         activeQuantParams += activeRoutedParams;
+        routedExpertBytes += baseRoutedParams * anatomyQuantWeightElemBytes;
+        eplbRedundantBytes += eplbRedundantParams * anatomyQuantWeightElemBytes;
         if (isInt8Quant) {
           // quantization.md#L313-L316: w13 (BF16 scale+offset + FP32 copy = 8B/out), w2 (BF16 scale+offset = 4B/out)
           const perExpertScale = 2 * localMoeI * 8 + H * 4;
-          residentScaleBytes += localExperts * perExpertScale;
+          residentScaleBytes += totalLocalSlots * perExpertScale;
           activeScaleBytes += activeLocalExperts * perExpertScale;
         } else if (isW4a8) {
           const perExpertChannelScale = (2 * localMoeI + H) * 4;
-          residentScaleBytes += Math.ceil(routedParams / 128) * 4 + localExperts * perExpertChannelScale;
+          residentScaleBytes += Math.ceil(routedParams / 128) * 4 + totalLocalSlots * perExpertChannelScale;
           activeScaleBytes +=
             Math.ceil(activeRoutedParams / 128) * 4 + activeLocalExperts * perExpertChannelScale;
         }
       }
 
       if (m.numSharedExperts > 0) {
-        const localSharedI = enableSharedExpertDp ? m.sharedIntermediate : m.sharedIntermediate / tpSize;
+        const localSharedI = effectiveSharedExpertDp ? m.sharedIntermediate : m.sharedIntermediate / tpSize;
         const sharedParams = m.numSharedExperts * 3 * H * localSharedI;
         if (isStaticW8a8NoMoe) {
-          nonQuantParams += sharedParams;
+          extraNonQuantMoeParams += sharedParams;
           activeNonQuantParams += sharedParams;
           unquantMoeParams += sharedParams;
+          sharedExpertBytes += sharedParams * floatElemBytes;
         } else {
           quantParams += sharedParams;
           activeQuantParams += sharedParams;
+          sharedExpertBytes += sharedParams * anatomyQuantWeightElemBytes;
           if (isInt8Quant) {
             const sharedScale = m.numSharedExperts * (2 * localSharedI + H) * 8;
             residentScaleBytes += sharedScale;
@@ -1727,6 +1685,7 @@ function computeWeightsPerRank(params: {
       }
     }
 
+    const nonQuantParams = normRouterParams + attnNonQuantParams + extraNonQuantMoeParams;
     return {
       nonQuantBytes: nonQuantParams * floatElemBytes,
       activeNonQuantBytes: activeNonQuantParams * floatElemBytes,
@@ -1735,6 +1694,13 @@ function computeWeightsPerRank(params: {
       activeScaleBytes,
       activeQuantWeightBytes: activeQuantParams * quantElemBytes,
       unquantMoeNzBytes: unquantMoeParams * floatElemBytes,
+      attentionBytes,
+      denseMlpBytes,
+      routedExpertBytes,
+      eplbRedundantBytes,
+      sharedExpertBytes,
+      normRouterBytes: normRouterParams * floatElemBytes,
+      mxfp8ExtraScaleBytes: quantParams * mxfp8ScaleElemBytes,
     };
   };
 
@@ -1747,6 +1713,13 @@ function computeWeightsPerRank(params: {
   let activeScaleBytes = 0;
   let activeQuantWeightBytes = 0;
   let unquantMoeNzBytes = 0;
+  let anatomyAttentionRaw = 0;
+  let anatomyDenseMlpRaw = 0;
+  let anatomyRoutedRaw = 0;
+  let anatomyEplbRaw = 0;
+  let anatomySharedRaw = 0;
+  let anatomyNormRouterRaw = 0;
+  let anatomyMxfp8ScaleRaw = 0;
   for (const c of rankLayers) {
     nonQuantBytes += c.nonQuantBytes;
     activeNonQuantBytes += c.activeNonQuantBytes;
@@ -1755,22 +1728,35 @@ function computeWeightsPerRank(params: {
     activeScaleBytes += c.activeScaleBytes;
     activeQuantWeightBytes += c.activeQuantWeightBytes;
     unquantMoeNzBytes += c.unquantMoeNzBytes;
+    anatomyAttentionRaw += c.attentionBytes;
+    anatomyDenseMlpRaw += c.denseMlpBytes;
+    anatomyRoutedRaw += c.routedExpertBytes;
+    anatomyEplbRaw += c.eplbRedundantBytes;
+    anatomySharedRaw += c.sharedExpertBytes;
+    anatomyNormRouterRaw += c.normRouterBytes;
+    anatomyMxfp8ScaleRaw += c.mxfp8ExtraScaleBytes;
   }
 
   // Embeddings, final norm & lm_head (kept in floatElemBytes)
   const embedPerRankBytes = ((spec.vocab * spec.hidden) / tpSize) * floatElemBytes;
   const lmHeadPerRankBytes = spec.tieWordEmbeddings ? 0 : embedPerRankBytes;
   const finalNormBytes = spec.hidden * floatElemBytes;
+  let embedLmHeadRaw = 0;
+  let stageFinalNormRaw = 0;
   let vocabAndNormBytes: number;
   if (activeStage.stageCount <= 1) {
-    vocabAndNormBytes = embedPerRankBytes + lmHeadPerRankBytes + finalNormBytes;
+    embedLmHeadRaw = embedPerRankBytes + lmHeadPerRankBytes;
+    stageFinalNormRaw = finalNormBytes;
+    vocabAndNormBytes = embedLmHeadRaw + stageFinalNormRaw;
   } else {
     const isFirstStage = activeStage.stageIndex === 0;
     const isLastStage = activeStage.stageIndex === activeStage.stageCount - 1;
     const lastStageLmHead = spec.tieWordEmbeddings ? embedPerRankBytes : lmHeadPerRankBytes;
-    vocabAndNormBytes =
-      (isFirstStage ? embedPerRankBytes : 0) + (isLastStage ? lastStageLmHead + finalNormBytes : 0);
+    embedLmHeadRaw = (isFirstStage ? embedPerRankBytes : 0) + (isLastStage ? lastStageLmHead : 0);
+    stageFinalNormRaw = isLastStage ? finalNormBytes : 0;
+    vocabAndNormBytes = embedLmHeadRaw + stageFinalNormRaw;
   }
+  anatomyNormRouterRaw += stageFinalNormRaw;
   nonQuantBytes += vocabAndNormBytes;
   activeNonQuantBytes += vocabAndNormBytes;
 
@@ -1833,6 +1819,73 @@ function computeWeightsPerRank(params: {
     activeNonQuantBytes + activeQuantWeightBytes + activeScaleBytes,
   );
 
+  // Build exact 10-bucket HBM WeightAnatomyBreakdown reconciling any sub-byte rounding delta to pointBytes
+  const roundedBuckets = {
+    attentionBytes: Math.round(anatomyAttentionRaw),
+    denseMlpBytes: Math.round(anatomyDenseMlpRaw),
+    routedExpertBytes: Math.round(anatomyRoutedRaw),
+    eplbRedundantBytes: Math.round(anatomyEplbRaw),
+    sharedExpertBytes: Math.round(anatomySharedRaw),
+    embedLmHeadBytes: Math.round(embedLmHeadRaw),
+    normRouterBytes: Math.round(anatomyNormRouterRaw),
+    quantScaleBytes: Math.round(residentScaleBytes + anatomyMxfp8ScaleRaw),
+    nzPaddingBytes: nzPoint,
+    engramNpuBytes: engramNpuWeightBytesPerRank,
+  };
+  const hbmBucketSum =
+    roundedBuckets.attentionBytes +
+    roundedBuckets.denseMlpBytes +
+    roundedBuckets.routedExpertBytes +
+    roundedBuckets.eplbRedundantBytes +
+    roundedBuckets.sharedExpertBytes +
+    roundedBuckets.embedLmHeadBytes +
+    roundedBuckets.normRouterBytes +
+    roundedBuckets.quantScaleBytes +
+    roundedBuckets.nzPaddingBytes +
+    roundedBuckets.engramNpuBytes;
+  const roundingDelta = pointBytes - hbmBucketSum;
+  if (roundingDelta !== 0) {
+    const bucketKeys = [
+      "routedExpertBytes",
+      "denseMlpBytes",
+      "attentionBytes",
+      "embedLmHeadBytes",
+      "sharedExpertBytes",
+      "eplbRedundantBytes",
+      "quantScaleBytes",
+      "normRouterBytes",
+      "engramNpuBytes",
+      "nzPaddingBytes",
+    ] as const;
+    let largestKey: (typeof bucketKeys)[number] = "attentionBytes";
+    let largestVal = -1;
+    for (const k of bucketKeys) {
+      if (roundedBuckets[k] > largestVal) {
+        largestVal = roundedBuckets[k];
+        largestKey = k;
+      }
+    }
+    roundedBuckets[largestKey] = Math.max(0, roundedBuckets[largestKey] + roundingDelta);
+  }
+  const anatomy: WeightAnatomyBreakdown = {
+    ...roundedBuckets,
+    engramHostDramBytes: engramHostDramBytesPerNode,
+    totalPointBytes: pointBytes,
+    evidenceTags: {
+      attentionBytes: "C",
+      denseMlpBytes: "C",
+      routedExpertBytes: "C",
+      eplbRedundantBytes: safeRedundantExperts > 0 ? "D" : "C",
+      sharedExpertBytes: "C",
+      embedLmHeadBytes: "C",
+      normRouterBytes: "C",
+      quantScaleBytes: "C",
+      nzPaddingBytes: "D",
+      engramNpuBytes: "C",
+      engramHostDramBytes: "C",
+    },
+  };
+
   const notes: string[] = [];
   if (isFp8SilentBf16) {
     notes.push("v0.30.0 在 A2/A3 上加载原生分块 FP8 时静默反量化回 BF16（2 B/elem），权重显存未减半。");
@@ -1847,6 +1900,20 @@ function computeWeightsPerRank(params: {
   } else if (isInt8Quant || isW4a8) {
     notes.push(
       "线性投影与专家权重按量化位宽计（含逐通道/分组 scale）；embed_tokens、lm_head、norm 与 MoE router 保持 FP16/BF16。",
+    );
+  }
+  if (moeInfo.isMoe && enableEp && safeRedundantExperts > 0 && anatomy.eplbRedundantBytes > 0) {
+    notes.push(
+      `EPLB 冗余专家（num_redundant_experts=${safeRedundantExperts}）：每卡额外常驻 ${(anatomy.eplbRedundantBytes / GIB).toFixed(2)} GiB 副本权重（不含动态搬运单层接收区）；单步激活权重仍按逻辑 top-k 计算。`,
+    );
+  } else if (moeInfo.isMoe && enableEp && (enableEplb || dynamicEplb)) {
+    notes.push(
+      "EPLB 已启用（num_redundant_experts=0，仅做专家换位均衡，无常驻冗余副本权重；MRV1 一代动态轨另需 1 层接收区缓冲）。",
+    );
+  }
+  if (moeInfo.isMoe && effectiveSharedExpertDp) {
+    notes.push(
+      "enable_shared_expert_dp=true（EP+TP>1 生效）：共享专家权重按每卡全量复制（不按 TP 切分），免去共享分支跨 TP 规约通信。",
     );
   }
   if (spec.engram?.enabled) {
@@ -1886,6 +1953,7 @@ function computeWeightsPerRank(params: {
     engramNpuWeightBytesPerRank,
     engramHostDramBytesPerNode,
     engramEtpSize,
+    anatomy,
     formula,
     notes,
   };
@@ -1906,6 +1974,9 @@ function selectBottleneckPpStage(params: {
   epWorldSize: number;
   enableEp: boolean;
   enableSharedExpertDp?: boolean;
+  enableEplb?: boolean;
+  dynamicEplb?: boolean;
+  numRedundantExperts?: number;
   engramCpuOffload: boolean;
   engramDpSharedMemory?: boolean;
   useV2ModelRunner?: boolean;
@@ -1941,6 +2012,9 @@ function selectBottleneckPpStage(params: {
     epWorldSize,
     enableEp,
     enableSharedExpertDp,
+    enableEplb,
+    dynamicEplb,
+    numRedundantExperts,
     engramCpuOffload,
     engramDpSharedMemory,
     useV2ModelRunner,
@@ -1972,6 +2046,9 @@ function selectBottleneckPpStage(params: {
       epWorldSize,
       enableEp,
       ...(enableSharedExpertDp !== undefined ? { enableSharedExpertDp } : {}),
+      ...(enableEplb !== undefined ? { enableEplb } : {}),
+      ...(dynamicEplb !== undefined ? { dynamicEplb } : {}),
+      ...(numRedundantExperts !== undefined ? { numRedundantExperts } : {}),
       engramCpuOffload,
       ...(engramDpSharedMemory !== undefined ? { engramDpSharedMemory } : {}),
       stage,
@@ -3048,6 +3125,9 @@ function collectQ1Findings(params: {
   dcpSize: number;
   epWorldSize: number;
   enableEp: boolean;
+  enableEplb?: boolean;
+  dynamicEplb?: boolean;
+  numRedundantExperts?: number;
   engramCpuOffload: boolean;
   engramDpSharedMemoryDerived: boolean;
   useV2ModelRunner: boolean;
@@ -3094,6 +3174,9 @@ function collectQ1Findings(params: {
     dcpSize,
     epWorldSize,
     enableEp,
+    enableEplb = false,
+    dynamicEplb = false,
+    numRedundantExperts = 0,
     engramCpuOffload,
     engramDpSharedMemoryDerived,
     useV2ModelRunner,
@@ -3796,6 +3879,55 @@ function collectQ1Findings(params: {
       sources: ["wiki:expert-parallel"],
     });
   }
+  const safeRedundant = Math.max(0, Math.trunc(numRedundantExperts));
+  if (moe.isMoe && safeRedundant > 0) {
+    if (!enableEplb && !dynamicEplb) {
+      blockers.push({
+        id: "calc-eplb-redundant-without-eplb",
+        severity: "error",
+        title: "配置了冗余专家数但未开启 EPLB",
+        message: `num_redundant_experts=${safeRedundant} > 0，但未开启 --enable-eplb（或 dynamic_eplb），上游启动校验直接报错。`,
+        remediation: "添加 --enable-eplb，或将 num_redundant_experts 设为 0。",
+        sources: ["wiki:eplb", `vllm@${VERIFIED_COMMITS.vllmV030}:vllm/config/parallel.py#L525-L565`],
+      });
+    }
+    if (!enableEp) {
+      blockers.push({
+        id: "calc-eplb-redundant-without-ep",
+        severity: "error",
+        title: "EPLB 冗余专家要求开启专家并行（EP）",
+        message: `num_redundant_experts=${safeRedundant} > 0 时必须启用 --enable-expert-parallel。`,
+        remediation: "添加 --enable-expert-parallel，或将 num_redundant_experts 设为 0。",
+        sources: ["wiki:eplb"],
+      });
+    }
+    if (card.family === "A2" || card.family === "310P") {
+      blockers.push({
+        id: "calc-eplb-redundant-unsupported-hardware",
+        severity: "error",
+        title: `${card.shortName} 不支持 EPLB 冗余专家副本`,
+        message: `官方文档明确规定 Atlas A2 与 310P 不支持冗余专家（num_redundant_experts=${safeRedundant} 仅 Atlas A3 / 昇腾 950 支持）。`,
+        remediation: "将 num_redundant_experts 改为 0（仅做专家换位均衡），或切换至 Atlas A3 / Ascend 950。",
+        sources: [
+          "wiki:eplb",
+          `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:docs/source/user_guide/feature_guide/expert_parallelism_load_balancer.md#L24-L90`,
+        ],
+      });
+    }
+    if (enableEp && (moe.numExperts + safeRedundant) % epWorldSize !== 0) {
+      blockers.push({
+        id: "calc-eplb-redundant-indivisible",
+        severity: "error",
+        title: "EPLB 总物理专家槽位无法被 EP 整除",
+        message: `(num_experts=${moe.numExperts} + num_redundant_experts=${safeRedundant}) = ${moe.numExperts + safeRedundant} 无法被 EP=${epWorldSize} 整除，启动期断言 (n_expert + n_redundant) % ep_size == 0 失败。`,
+        remediation: `将 num_redundant_experts 调整为满足 (${moe.numExperts} + n) % ${epWorldSize} == 0 的值。`,
+        sources: [
+          "wiki:eplb",
+          `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/eplb/core/eplb_utils.py#L50-L162`,
+        ],
+      });
+    }
+  }
   if (moe.isMoe && weightPrecision === "w8a8") {
     warnings.push({
       id: "calc-static-w8a8-linear-only",
@@ -4139,7 +4271,9 @@ function buildServeCliCommand(params: {
   pcpSize: number;
   dcpSize: number;
   enableEp: boolean;
+  enableSharedExpertDp?: boolean | undefined;
   enableEplb?: boolean | undefined;
+  numRedundantExperts?: number | undefined;
   weightPrecision: WeightPrecision;
   activationDtype?: "bfloat16" | "float16" | undefined;
   specDtype?: Dtype | undefined;
@@ -4176,7 +4310,9 @@ function buildServeCliCommand(params: {
     pcpSize,
     dcpSize,
     enableEp,
+    enableSharedExpertDp,
     enableEplb,
+    numRedundantExperts,
     weightPrecision,
     activationDtype,
     specDtype,
@@ -4259,9 +4395,20 @@ function buildServeCliCommand(params: {
     }
     return "";
   })();
+  const additionalConfigObj: Record<string, unknown> = {};
+  if (weightNzMode === 0 || weightNzMode === 2) {
+    additionalConfigObj.weight_nz_mode = weightNzMode;
+  }
+  if (!repairForRecommendation && enableSharedExpertDp) {
+    additionalConfigObj.enable_shared_expert_dp = true;
+  }
   const nzFlag =
-    weightNzMode === 0 || weightNzMode === 2
-      ? `--additional-config '{"weight_nz_mode":${weightNzMode}}'`
+    Object.keys(additionalConfigObj).length > 0
+      ? `--additional-config '${JSON.stringify(additionalConfigObj)}'`
+      : "";
+  const eplbConfigFlag =
+    !repairForRecommendation && numRedundantExperts !== undefined && numRedundantExperts > 0
+      ? `--eplb-config '{"num_redundant_experts":${Math.trunc(numRedundantExperts)}}'`
       : "";
   const hcclEnvFlag =
     hcclBuffsizeMiB !== undefined && Number.isFinite(hcclBuffsizeMiB) && hcclBuffsizeMiB > 0
@@ -4296,6 +4443,7 @@ function buildServeCliCommand(params: {
     dcpSize > 1 ? `--decode-context-parallel-size ${dcpSize}` : "",
     enableEp ? "--enable-expert-parallel" : "",
     enableEplb ? "--enable-eplb" : "",
+    eplbConfigFlag,
     dtypeFlag,
     weightPrecision === "w8a8_dynamic" ||
     weightPrecision === "w8a8" ||
@@ -4344,7 +4492,9 @@ export function buildCurrentPlanCliHint(plan: DeployPlanReport): string {
     pcpSize: s.pcpSize,
     dcpSize: s.dcpSize,
     enableEp: s.requestedEnableEp ?? s.enableEp,
+    enableSharedExpertDp: s.enableSharedExpertDp,
     enableEplb: s.enableEplb,
+    numRedundantExperts: s.numRedundantExperts,
     weightPrecision: s.weightPrecision,
     activationDtype: s.activationDtype,
     specDtype: plan.spec.dtype,
@@ -4780,6 +4930,11 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
       ...(input.enableSharedExpertDp !== undefined
         ? { enableSharedExpertDp: input.enableSharedExpertDp }
         : {}),
+      ...(input.enableEplb !== undefined ? { enableEplb: input.enableEplb } : {}),
+      ...(input.dynamicEplb !== undefined ? { dynamicEplb: input.dynamicEplb } : {}),
+      ...(input.numRedundantExperts !== undefined && input.numRedundantExperts > 0
+        ? { numRedundantExperts: Math.trunc(input.numRedundantExperts) }
+        : {}),
       engramCpuOffload,
       engramDpSharedMemory: effectiveEngramDpSharedMemory,
       useV2ModelRunner,
@@ -5005,19 +5160,30 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
     kvState: st.kvState,
     cap: evaluateStageCapacity(st.w, st.kvState),
   }));
-  const ppStageSlices: PpStageCapacitySlice[] = allStageCaps.map((entry) => ({
-    stageIndex: entry.stage.stageIndex,
-    isBottleneck: entry.stage.stageIndex === bottleneckPp.stage.stageIndex,
-    wLowBytes: entry.w.lowBytes,
-    wPointBytes: entry.w.pointBytes,
-    wHighBytes: entry.w.highBytes,
-    kvPoolLowBytes: entry.cap.sKvPoolLow,
-    kvPoolPointBytes: entry.cap.sKvPoolPoint,
-    kvPoolHighBytes: entry.cap.sKvPoolHigh,
-    fixedLinearStateBytes: entry.kvState.totalFixedLinearStateBytes,
-    kvBytesPerBlock: entry.cap.sKvBytesPerBlock,
-    blocksPerMaxSeq: entry.cap.sBlocksPerMaxSeq,
-  }));
+  const ppStageSlices: PpStageCapacitySlice[] = allStageCaps.map((entry) => {
+    const layerCount = entry.stage.layers.length;
+    const layerStart = layerCount > 0 ? entry.stage.layers[0]!.index : spec.numLayers;
+    const layerEnd = layerCount > 0 ? entry.stage.layers[layerCount - 1]!.index : spec.numLayers - 1;
+    return {
+      stageIndex: entry.stage.stageIndex,
+      isBottleneck: entry.stage.stageIndex === bottleneckPp.stage.stageIndex,
+      layerStart,
+      layerEnd,
+      layerCount,
+      hasEmbedding: entry.stage.stageIndex === 0 && layerCount > 0,
+      hasLmHead: entry.stage.stageIndex === entry.stage.stageCount - 1 && layerCount > 0,
+      wLowBytes: entry.w.lowBytes,
+      wPointBytes: entry.w.pointBytes,
+      wHighBytes: entry.w.highBytes,
+      weightAnatomy: entry.w.anatomy,
+      kvPoolLowBytes: entry.cap.sKvPoolLow,
+      kvPoolPointBytes: entry.cap.sKvPoolPoint,
+      kvPoolHighBytes: entry.cap.sKvPoolHigh,
+      fixedLinearStateBytes: entry.kvState.totalFixedLinearStateBytes,
+      kvBytesPerBlock: entry.cap.sKvBytesPerBlock,
+      blocksPerMaxSeq: entry.cap.sBlocksPerMaxSeq,
+    };
+  });
   const primaryCap =
     allStageCaps.find((entry) => entry.stage.stageIndex === bottleneckPp.stage.stageIndex)?.cap ??
     allStageCaps[0]!.cap;
@@ -5295,6 +5461,11 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
     dcpSize,
     epWorldSize,
     enableEp,
+    ...(input.enableEplb !== undefined ? { enableEplb: input.enableEplb } : {}),
+    ...(input.dynamicEplb !== undefined ? { dynamicEplb: input.dynamicEplb } : {}),
+    ...(input.numRedundantExperts !== undefined && input.numRedundantExperts > 0
+      ? { numRedundantExperts: Math.trunc(input.numRedundantExperts) }
+      : {}),
     engramCpuOffload,
     engramDpSharedMemoryDerived,
     useV2ModelRunner,
@@ -5880,7 +6051,11 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
       pcpSize,
       dcpSize,
       enableEp,
+      ...(input.enableSharedExpertDp ? { enableSharedExpertDp: true } : {}),
       ...(input.enableEplb ? { enableEplb: true } : {}),
+      ...(input.numRedundantExperts !== undefined && input.numRedundantExperts > 0
+        ? { numRedundantExperts: Math.trunc(input.numRedundantExperts) }
+        : {}),
       epWorldSize,
       localKvHeadsPerRank,
       localLayersPerRank,
@@ -5918,6 +6093,7 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
     aclGraphPointBytes: acl.pointBytes,
     redundancyBufferBytes,
     roofline,
+    weightAnatomy: w.anatomy,
     fourQuestions,
   };
 }

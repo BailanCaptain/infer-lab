@@ -96,9 +96,9 @@ header{position:absolute;top:24px;left:32px;right:32px;display:flex;align-items:
 body[data-deploy="true"] .step-note,body[data-level="4"] .hint{display:none}
 html[data-site] #deploy-banner{position:static;grid-column:1;grid-row:2;align-self:start;justify-self:center;width:calc(100% - 28px);max-width:760px;margin:10px 14px 0}
 @media(max-width:1180px){html:not([data-site]) .die-flow-ctrl{padding-left:0;border-left:0}}
-@media(max-width:900px){#deploy-banner{top:76px;left:14px;right:14px;max-width:none}html:not([data-site]) body[data-level="4"] .viewtools{top:130px;bottom:auto;left:14px;flex-direction:row;gap:4px;z-index:5}html:not([data-site]) body[data-level="4"] .viewtools button{padding:4px 8px;font-size:11px}html:not([data-site]) body[data-level="4"] .panel:has(#diagram){top:164px;bottom:306px;max-height:none}}
+@media(max-width:900px){#deploy-banner{top:76px;left:14px;right:14px;max-width:none}.deploy-macro-tag.is-pool-card{max-width:min(176px,45vw);font-size:10px;padding:4px 7px}.deploy-macro-corridor{max-width:min(240px,84vw);font-size:10px;padding:4px 8px}.deploy-macro-badge{font-size:9.5px;padding:3px 6px}html:not([data-site]) body[data-level="4"] .viewtools{top:130px;bottom:auto;left:14px;flex-direction:row;gap:4px;z-index:5}html:not([data-site]) body[data-level="4"] .viewtools button{padding:4px 8px;font-size:11px}html:not([data-site]) body[data-level="4"] .panel:has(#diagram){top:164px;bottom:306px;max-height:none}}
 @media(max-width:850px){html[data-site] #deploy-banner{order:1;width:calc(100% - 24px);max-width:none;margin:8px 12px 0}}
-@media(max-width:560px){.deploy-rank-tag{padding:1px 4px;font-size:9.5px}}
+@media(max-width:560px){.deploy-rank-tag{padding:1px 4px;font-size:9.5px}.deploy-macro-tag{padding:3px 6px;font-size:10px}.deploy-macro-corridor{padding:4px 8px;font-size:10px}.deploy-roce-tag{font-size:9.5px;padding:1px 6px}}
 </style></head>
 <body>
 <div id="deploy-banner" role="region" aria-label="部署方案 3D 显存与并行透视" hidden></div>

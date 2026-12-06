@@ -19,6 +19,7 @@ import {
   type Wave3ModelGateResult,
   type WeightPrecision,
 } from "../../sim/modelspec/deployCalculator";
+import { EXTENDED_MODEL_PRESETS } from "../../sim/modelspec/modelResolution";
 import { extractStructuralHfConfig } from "../../sim/modelspec/parseHfConfig";
 import { MODEL_PRESETS } from "../../sim/modelspec/presets";
 import { parseAscendStartupLog } from "../../sim/modelspec/startupLogParser";
@@ -117,6 +118,7 @@ const ALLOWED_PRESETS = new Set<string>([
   "glm-5-3-flash",
   ...MODEL_PRESETS.map((p) => p.id),
   ...WAVE4_DEMO_PRESETS.map((d) => d.id),
+  ...EXTENDED_MODEL_PRESETS.map((e) => e.id),
 ]);
 export type LegacyUpgradeFromVersion = "v0.23.0" | "v0.26.0rc" | "v0.30.0" | "v0.32.0rc";
 
@@ -199,7 +201,8 @@ export function applyControlledTabQueryUpdate(
 }
 
 export interface CalculatorQueryOverrides {
-  subMode?: "static" | "reconcile" | undefined;
+  topology?: "colocated" | "pd" | undefined;
+  subMode?: "static" | "script" | "reconcile" | undefined;
   presetId?: string | undefined;
   cliModelName?: string | undefined;
   cardId?: AscendCalcCardId | undefined;
@@ -214,7 +217,9 @@ export interface CalculatorQueryOverrides {
   pcpSize?: number | undefined;
   dcpSize?: number | undefined;
   enableEp?: boolean | undefined;
+  enableSharedExpertDp?: boolean | undefined;
   enableEplb?: boolean | undefined;
+  numRedundantExperts?: number | undefined;
   gpuMemoryUtilization?: number | undefined;
   blockSize?: number | undefined;
   numSpecTokens?: number | undefined;
@@ -236,8 +241,13 @@ export interface CalculatorQueryOverrides {
 export function parseCalculatorQueryParams(params: URLSearchParams): CalculatorQueryOverrides {
   const out: CalculatorQueryOverrides = {};
 
+  const topo = params.get("topology")?.trim();
+  if (topo === "pd" || topo === "colocated") {
+    out.topology = topo;
+  }
+
   const panel = params.get("panel");
-  if (panel === "static" || panel === "reconcile") {
+  if (panel === "static" || panel === "script" || panel === "reconcile") {
     out.subMode = panel;
   }
 
@@ -304,8 +314,15 @@ export function parseCalculatorQueryParams(params: URLSearchParams): CalculatorQ
   const ep = params.get("ep");
   if (ep === "1" || ep === "true") out.enableEp = true;
   else if (ep === "0" || ep === "false") out.enableEp = false;
+  const sharedEpDp = params.get("sharedEpDp")?.trim().toLowerCase();
+  if (sharedEpDp === "1" || sharedEpDp === "true") out.enableSharedExpertDp = true;
   const eplb = params.get("eplb")?.trim().toLowerCase();
   if (eplb === "1" || eplb === "true") out.enableEplb = true;
+  const eplbRedRaw = params.get("eplbRedundant")?.trim();
+  if (eplbRedRaw && /^\d+$/.test(eplbRedRaw)) {
+    const red = Number(eplbRedRaw);
+    if (Number.isSafeInteger(red) && red >= 1 && red <= 4096) out.numRedundantExperts = red;
+  }
 
   const uRaw = params.get("u");
   if (uRaw && /^\d*(?:\.\d+)?$/.test(uRaw)) {
@@ -395,6 +412,7 @@ export function buildCalculatorQueryParams(
   const next = new URLSearchParams();
   next.set("tab", "calculator");
   preserveWikiBackParams(next, preserve);
+  if (input.topology === "pd") next.set("topology", "pd");
   if (input.subMode && input.subMode !== "static") next.set("panel", input.subMode);
   if (input.presetId && ALLOWED_PRESETS.has(input.presetId)) next.set("preset", input.presetId);
   if (input.cliModelName) {
@@ -469,7 +487,16 @@ export function buildCalculatorQueryParams(
     next.set("dcp", String(input.dcpSize));
   }
   if (input.enableEp !== undefined) next.set("ep", input.enableEp ? "1" : "0");
+  if (input.enableSharedExpertDp) next.set("sharedEpDp", "1");
   if (input.enableEplb) next.set("eplb", "1");
+  if (
+    input.numRedundantExperts !== undefined &&
+    Number.isSafeInteger(input.numRedundantExperts) &&
+    input.numRedundantExperts >= 1 &&
+    input.numRedundantExperts <= 4096
+  ) {
+    next.set("eplbRedundant", String(input.numRedundantExperts));
+  }
   if (input.gpuMemoryUtilization !== undefined) {
     const fixed2 = Number(input.gpuMemoryUtilization.toFixed(2));
     next.set(
@@ -611,17 +638,32 @@ export interface CalculatorConfigHandoffPayload {
   readonly sourceLabel: string;
 }
 
+export interface CalculatorScriptHandoffPayload {
+  readonly seq: number;
+  readonly topology: "colocated" | "pd";
+  readonly scriptText?: string | undefined;
+  readonly prefillScriptText?: string | undefined;
+  readonly decodeScriptText?: string | undefined;
+  readonly cardId?: AscendCalcCardId | undefined;
+  readonly decodeCardId?: AscendCalcCardId | undefined;
+  readonly version?: AscendTargetVersion | undefined;
+  readonly configJsonText?: string | undefined;
+  readonly sourceLabel: string;
+}
+
 export function createWorkbenchHandoffStore() {
   let doctorSeq = 0;
   let reconcileSeq = 0;
   let troubleshootSeq = 0;
   let knobsSeq = 0;
   let calculatorConfigSeq = 0;
+  let calculatorScriptSeq = 0;
   let doctorPayload: DoctorHandoffPayload | null = null;
   let reconcilePayload: ReconcileHandoffPayload | null = null;
   let troubleshootPayload: TroubleshootHandoffPayload | null = null;
   let knobsPayload: KnobsHandoffPayload | null = null;
   let calculatorConfigPayload: CalculatorConfigHandoffPayload | null = null;
+  let calculatorScriptPayload: CalculatorScriptHandoffPayload | null = null;
   const listeners = new Set<() => void>();
 
   const notify = () => {
@@ -635,6 +677,7 @@ export function createWorkbenchHandoffStore() {
       troubleshootPayload,
       knobsPayload,
       calculatorConfigPayload,
+      calculatorScriptPayload,
     }),
     subscribe: (listener: () => void) => {
       listeners.add(listener);
@@ -702,6 +745,20 @@ export function createWorkbenchHandoffStore() {
       if (!calculatorConfigPayload || calculatorConfigPayload.seq <= lastConsumedSeq) return null;
       const next = calculatorConfigPayload;
       calculatorConfigPayload = null;
+      return next;
+    },
+    sendToCalculatorScript(
+      input: Omit<CalculatorScriptHandoffPayload, "seq">,
+    ): CalculatorScriptHandoffPayload {
+      calculatorScriptSeq += 1;
+      calculatorScriptPayload = { ...input, seq: calculatorScriptSeq };
+      notify();
+      return calculatorScriptPayload;
+    },
+    consumeCalculatorScript(lastConsumedSeq = 0): CalculatorScriptHandoffPayload | null {
+      if (!calculatorScriptPayload || calculatorScriptPayload.seq <= lastConsumedSeq) return null;
+      const next = calculatorScriptPayload;
+      calculatorScriptPayload = null;
       return next;
     },
   };
@@ -1492,7 +1549,9 @@ export interface DeployCalculatorHandoffState {
   pcpSize: number;
   dcpSize: number;
   enableEp: boolean;
+  enableSharedExpertDp?: boolean | undefined;
   enableEplb?: boolean | undefined;
+  numRedundantExperts?: number | undefined;
   hcclBuffsizeMiB?: number | undefined;
   useV2ModelRunner?: boolean | undefined;
   numSpecTokens?: number | undefined;
@@ -1526,7 +1585,11 @@ export function buildDeployViewSharedParams(state: DeployCalculatorHandoffState)
     pcpSize: state.pcpSize,
     dcpSize: state.dcpSize,
     enableEp: state.enableEp,
+    ...(state.enableSharedExpertDp ? { enableSharedExpertDp: true } : {}),
     ...(state.enableEplb ? { enableEplb: true } : {}),
+    ...(state.numRedundantExperts !== undefined && state.numRedundantExperts > 0
+      ? { numRedundantExperts: state.numRedundantExperts }
+      : {}),
     ...(state.hcclBuffsizeMiB !== undefined ? { hcclBuffsizeMiB: state.hcclBuffsizeMiB } : {}),
     ...(state.useV2ModelRunner !== undefined ? { useV2ModelRunner: state.useV2ModelRunner } : {}),
     ...(state.numSpecTokens !== undefined && state.numSpecTokens > 0

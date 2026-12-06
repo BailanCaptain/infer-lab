@@ -1,0 +1,152 @@
+import { describe, expect, it } from "vitest";
+import { analyzeParams } from "./analyze";
+import {
+  EXTENDED_MODEL_PRESETS,
+  matchExtendedPresetId,
+  parseQuantModelDescription,
+  resolveModelFromHfConfigJson,
+  resolveModelFromPreset,
+  resolveModelFromQuickSkeleton,
+  tryResolveModelFromHint,
+} from "./modelResolution";
+
+describe("modelResolution: 三阶模型权重解析 (L1 / L2 / L3)", () => {
+  it("L1 扩展预设覆盖 Qwen / DeepSeek / GLM / Llama 常见模型并拒绝占位符与多模态路径", () => {
+    expect(EXTENDED_MODEL_PRESETS.length).toBeGreaterThanOrEqual(16);
+
+    expect(matchExtendedPresetId("Qwen/Qwen3-14B")).toBe("qwen3-14b");
+    expect(matchExtendedPresetId("/data/weights/Qwen2.5-72B-Instruct-W8A8")).toBe("qwen2.5-72b");
+    expect(matchExtendedPresetId("/models/Qwen2.5-32B-Instruct/snapshots/abcdef1234")).toBe("qwen2.5-32b");
+    expect(matchExtendedPresetId("deepseek-ai/DeepSeek-R1-Distill-Qwen-32B")).toBe(
+      "deepseek-r1-distill-qwen-32b",
+    );
+    expect(matchExtendedPresetId("deepseek-ai/DeepSeek-V3")).toBe("deepseek-v3-mla");
+    expect(matchExtendedPresetId("deepseek-ai/DeepSeek-R1")).toBe("deepseek-v3-mla");
+    expect(matchExtendedPresetId("meta-llama/Llama-3.1-70B-Instruct")).toBe("llama3.1-70b");
+    expect(matchExtendedPresetId("meta-llama/Llama-3.1-8B-Instruct")).toBe("llama3.1-8b");
+    expect(matchExtendedPresetId("/srv/models/GLM-5.3-Flash")).toBe("glm-5-3-flash");
+    expect(matchExtendedPresetId("DeepseekV3ForCausalLM")).toBe("deepseek-v3-mla");
+    expect(matchExtendedPresetId("DeepseekV41ForCausalLM")).toBe("deepseek-v4-1-flash");
+    expect(matchExtendedPresetId("Glm5NextForConditionalGeneration")).toBe("glm-5-3-flash");
+
+    // Reject placeholders, env vars, and multimodal VL/Omni models
+    expect(matchExtendedPresetId("$MODEL_PATH")).toBeNull();
+    expect(matchExtendedPresetId("<model-path>")).toBeNull();
+    expect(matchExtendedPresetId("Qwen/Qwen2.5-VL-72B-Instruct")).toBeNull();
+    expect(matchExtendedPresetId("Qwen/Qwen2.5-Omni-7B")).toBeNull();
+    expect(matchExtendedPresetId("/internal/my-custom-ckpt-v2")).toBeNull();
+
+    const r72 = resolveModelFromPreset("qwen2.5-72b");
+    expect(r72.tier).toBe("preset");
+    expect(r72.confidence).toBe("matched-preset");
+    expect(r72.needsWeightConfirmation).toBe(false);
+    expect(analyzeParams(r72.spec).total / 1e9).toBeCloseTo(72.7, 0);
+
+    const rDistill = tryResolveModelFromHint("deepseek-ai/DeepSeek-R1-Distill-Qwen-32B");
+    expect(rDistill?.presetId).toBe("deepseek-r1-distill-qwen-32b");
+    expect(rDistill?.spec.maxPosition).toBe(131072);
+  });
+
+  it("L2 解析 HF config.json 与可选 quant_model_description.json 混合精度提示", () => {
+    const cfg = JSON.stringify({
+      model_type: "llama",
+      hidden_size: 4096,
+      num_hidden_layers: 32,
+      num_attention_heads: 32,
+      num_key_value_heads: 8,
+      intermediate_size: 14336,
+      vocab_size: 128256,
+      max_position_embeddings: 65536,
+      torch_dtype: "bfloat16",
+    });
+    const quantDesc = JSON.stringify({
+      model_quant_type: "W8A8_DYNAMIC",
+      "model.layers.0.self_attn.q_proj": "W8A8_DYNAMIC",
+      "model.layers.0.mlp.gate_proj": "W8A8_DYNAMIC",
+      lm_head: "FLOAT",
+    });
+
+    const res = resolveModelFromHfConfigJson(cfg, {
+      cliModelHint: "/internal/company-8b",
+      quantDescriptionJson: quantDesc,
+    });
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.resolved.tier).toBe("hf-config-json");
+      expect(res.resolved.confidence).toBe("exact-config");
+      expect(res.resolved.needsWeightConfirmation).toBe(false);
+      expect(res.resolved.quantHint?.suggestedPrecision).toBe("w8a8_dynamic");
+      expect(res.resolved.quantHint?.floatModuleCount).toBe(1);
+      expect(res.resolved.quantHint?.quantizedModuleCount).toBe(2);
+      expect(res.resolved.quantHint?.mixedPrecisionNote).toContain("混合精度");
+    }
+
+    expect(parseQuantModelDescription("not-json")).toBeNull();
+    const bad = resolveModelFromHfConfigJson("{bad");
+    expect(bad.ok).toBe(false);
+  });
+
+  it("L3 最小骨架估算器覆盖 dense / moe / mla-moe / hybrid-kda 并诚实标记 skeleton-estimate", () => {
+    const dense = resolveModelFromQuickSkeleton({
+      displayName: "Internal-70B",
+      totalParamsB: 70,
+      numLayers: 80,
+      hiddenSize: 8192,
+      numAttentionHeads: 64,
+      numKvHeads: 8,
+      archKind: "dense",
+    });
+    expect(dense.tier).toBe("quick-skeleton");
+    expect(dense.confidence).toBe("skeleton-estimate");
+    expect(dense.needsWeightConfirmation).toBe(true);
+    const denseParamsB = analyzeParams(dense.spec).total / 1e9;
+    expect(denseParamsB).toBeGreaterThan(65);
+    expect(denseParamsB).toBeLessThan(76);
+
+    const mlaMoe = resolveModelFromQuickSkeleton({
+      totalParamsB: 671,
+      numLayers: 61,
+      hiddenSize: 7168,
+      numAttentionHeads: 128,
+      numKvHeads: 128,
+      archKind: "mla-moe",
+      numExperts: 256,
+      numExpertsPerTok: 8,
+      numSharedExperts: 1,
+      kvLoraRank: 512,
+      qkRopeHeadDim: 64,
+    });
+    expect(mlaMoe.spec.layers[0]?.attention.kind).toBe("mla");
+    expect(mlaMoe.spec.layers[0]?.mlp.kind).toBe("moe");
+    expect(analyzeParams(mlaMoe.spec).total / 1e9).toBeGreaterThan(600);
+
+    const kda = resolveModelFromQuickSkeleton({
+      totalParamsB: 16,
+      numLayers: 32,
+      hiddenSize: 4096,
+      numAttentionHeads: 32,
+      numKvHeads: 8,
+      archKind: "hybrid-kda",
+    });
+    expect(kda.spec.layers.some((l) => l.attention.kind === "linear_kda")).toBe(true);
+    expect(kda.spec.layers.some((l) => l.attention.kind === "gqa")).toBe(true);
+
+    // P3 regression: activeParamsB drives derived numExperts when numExperts is omitted
+    const moeDerivedExperts = resolveModelFromQuickSkeleton({
+      totalParamsB: 235,
+      activeParamsB: 22,
+      numLayers: 94,
+      hiddenSize: 4096,
+      numAttentionHeads: 64,
+      numKvHeads: 4,
+      archKind: "moe",
+      numExpertsPerTok: 8,
+    });
+    const firstMlp = moeDerivedExperts.spec.layers[0]?.mlp;
+    expect(firstMlp?.kind).toBe("moe");
+    if (firstMlp?.kind === "moe") {
+      expect(firstMlp.numExperts).toBeGreaterThanOrEqual(64);
+      expect(firstMlp.numExperts).toBeLessThanOrEqual(256);
+    }
+  });
+});

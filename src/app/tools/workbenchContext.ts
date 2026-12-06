@@ -286,11 +286,16 @@ export function classifyUniversalWorkbenchInput(rawText: string): UniversalInput
     (/^\s*export\s+[A-Z0-9_]+=/m.test(text) && text.includes("\n"));
 
   if (looksLikeServeCmd) {
+    const serveMatches = text.match(/\bvllm\s+serve\b|\bpython3?\s+-m\s+vllm\.entrypoints\b/gi);
+    const isPdPair =
+      (serveMatches?.length ?? 0) >= 2 || (/kv_producer/i.test(text) && /kv_consumer/i.test(text));
     return {
       kind: "serve-command",
       targetTab: "doctor",
-      badge: "vllm serve 启动命令",
-      summary: "已识别为启动命令 → 自动带入「② 配参与体检」核验冲突与静默改写",
+      badge: isPdPair ? "vllm serve P+D 双脚本" : "vllm serve 启动命令",
+      summary: isPdPair
+        ? "已识别为 P+D 双启动脚本 → 可直接进「② 配参与体检」联检，或点右侧「去 ① 算显存」做 PD 双池算账"
+        : "已识别为启动命令 → 默认进「② 配参与体检」核验冲突，也可点右侧「去 ① 算显存」反算卡数",
     };
   }
 

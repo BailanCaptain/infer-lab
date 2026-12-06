@@ -29,6 +29,20 @@ import {
   V030_TO_V034_MIGRATION_SAMPLE_CMD,
 } from "../../sim/doctor/upgradeRadar";
 import {
+  type AscendCalcCardId,
+  DEFAULT_GPU_MEMORY_UTILIZATION,
+  DEFAULT_MAX_NUM_BATCHED_TOKENS,
+  DEFAULT_MAX_NUM_SEQS,
+  type WeightPrecision,
+} from "../../sim/modelspec/deployCalculator";
+import {
+  EXTENDED_MODEL_PRESETS,
+  resolveModelFromPreset,
+  tryResolveModelFromHint,
+} from "../../sim/modelspec/modelResolution";
+import { evaluatePdDeployPlan, type PoolDeployInput } from "../../sim/modelspec/pdDeployCalculator";
+import { type ImportedSingleScript, importDeployScripts } from "../../sim/modelspec/scriptImporter";
+import {
   type AscendFamily,
   type AscendTargetVersion,
   type CouplingCheckInput,
@@ -37,10 +51,16 @@ import {
   type RuleJudgment,
   type RuleVersion,
 } from "../../sim/rules";
-import { buildHardwareDeployHrefFromCommand } from "../model/hardwareDeployOverlay";
+import {
+  buildHardwareDeployHrefFromCommand,
+  buildHardwareDeployHrefV2,
+  buildOverlayV2FromPdReport,
+  type DeployOverlayModelKey,
+  MAX_DEPLOY_OVERLAY_RANKS,
+} from "../model/hardwareDeployOverlay";
 import { useOptionalWikiAssistant } from "../wiki/assistant-context";
 import { ToolDeepLinkById, ToolDeepLinkChip } from "./ToolDeepLinkChip";
-import { sharedWorkbenchEnvStore } from "./workbenchContext";
+import { familyToDefaultCardId, sharedWorkbenchEnvStore } from "./workbenchContext";
 import {
   buildDoctorChatAnalysis,
   buildDoctorQueryParams,
@@ -933,6 +953,7 @@ export interface ConfigDoctorViewProps {
   locationKey?: string | undefined;
   onUpdateSearchParams?: ((nextParams: URLSearchParams, opts?: { replace?: boolean }) => void) | undefined;
   onNavigateToKnobs?: (() => void) | undefined;
+  onNavigateToCalculator?: (() => void) | undefined;
 }
 
 export function ConfigDoctorView({
@@ -946,6 +967,7 @@ export function ConfigDoctorView({
   locationKey,
   onUpdateSearchParams,
   onNavigateToKnobs,
+  onNavigateToCalculator,
 }: ConfigDoctorViewProps) {
   const effectiveMode: DoctorMode = mode === "minimal" ? "minimal" : "full";
   const assistant = useOptionalWikiAssistant();
@@ -1518,6 +1540,174 @@ export function ConfigDoctorView({
     if (!baseHref) return null;
     return `${baseHref}&fromTools=doctor`;
   }, [effectiveTopology, effectiveVersion, decodeCommandText, decodeHardwareFamily, searchParams]);
+
+  const doctorPdOverviewHardwareHref = useMemo(() => {
+    if (effectiveTopology !== "pd") return null;
+    const ver: AscendTargetVersion = isAscendTargetVersion(effectiveVersion) ? effectiveVersion : "v0.30.0";
+    const bundle = importDeployScripts({
+      mode: "pd",
+      prefillText: prefillCommandText,
+      decodeText: decodeCommandText,
+      version: ver,
+    });
+    if (!bundle.prefill || !bundle.decode) return null;
+    const resolvedModel =
+      modelHint !== "auto"
+        ? resolveModelFromPreset(modelHint)
+        : (tryResolveModelFromHint(bundle.prefill.rawModelArg ?? bundle.decode.rawModelArg) ??
+          (handoffModelCtx?.modelId &&
+          EXTENDED_MODEL_PRESETS.some((item) => item.id === handoffModelCtx.modelId)
+            ? resolveModelFromPreset(handoffModelCtx.modelId)
+            : null));
+    if (!resolvedModel) return null;
+
+    const toPool = (script: ImportedSingleScript, family: AscendFamily): PoolDeployInput => {
+      const p = script.extractedParams;
+      const cardId: AscendCalcCardId = familyToDefaultCardId(family);
+      const defaultPrec: WeightPrecision = cardId === "310p-24g" ? "fp16" : "bf16";
+      return {
+        cardId,
+        instanceCount: 1,
+        weightPrecision: p.weightPrecision ?? defaultPrec,
+        ...(p.activationDtype ? { activationDtype: p.activationDtype } : {}),
+        kvCacheDtype: p.kvCacheDtype ?? "auto",
+        ...(p.weightNzMode !== undefined ? { weightNzMode: p.weightNzMode } : {}),
+        tpSize: p.tpSize ?? 1,
+        ppSize: p.ppSize ?? 1,
+        dpSize: p.dpSize ?? 1,
+        ...(p.dpLocalSize !== undefined ? { dpLocalSize: p.dpLocalSize } : {}),
+        pcpSize: p.pcpSize ?? 1,
+        dcpSize: p.dcpSize ?? 1,
+        enableEp: Boolean(p.enableEp),
+        ...(p.enableSharedExpertDp ? { enableSharedExpertDp: true } : {}),
+        ...(p.enableEplb ? { enableEplb: true } : {}),
+        ...(p.numRedundantExperts !== undefined && p.numRedundantExperts > 0
+          ? { numRedundantExperts: p.numRedundantExperts }
+          : {}),
+        gpuMemoryUtilization: p.gpuMemoryUtilization ?? DEFAULT_GPU_MEMORY_UTILIZATION,
+        maxModelLen: p.maxModelLen ?? 32768,
+        maxNumBatchedTokens: p.maxNumBatchedTokens ?? DEFAULT_MAX_NUM_BATCHED_TOKENS,
+        maxNumSeqs: p.maxNumSeqs ?? DEFAULT_MAX_NUM_SEQS,
+        cudagraphMode: p.enforceEager
+          ? "NONE"
+          : (p.cudagraphMode ?? (cardId === "310p-24g" ? "NONE" : "PIECEWISE")),
+        ...(p.enforceEager ? { enforceEager: true } : {}),
+        ...(p.useV2ModelRunner !== undefined ? { useV2ModelRunner: p.useV2ModelRunner } : {}),
+        ...(p.hcclBuffsizeMiB !== undefined ? { hcclBuffsizeMiB: p.hcclBuffsizeMiB } : {}),
+        ...(p.blockSize !== undefined ? { blockSize: p.blockSize, userSpecifiedBlockSize: true } : {}),
+        ...(p.visibleDevices ? { visibleDevices: p.visibleDevices } : {}),
+      };
+    };
+
+    const prefillPool = toPool(bundle.prefill, hardwareFamily);
+    const decodePool = toPool(bundle.decode, decodeHardwareFamily);
+    const pRanks = prefillPool.tpSize * prefillPool.ppSize * prefillPool.dpSize * prefillPool.pcpSize;
+    const dRanks = decodePool.tpSize * decodePool.ppSize * decodePool.dpSize * decodePool.pcpSize;
+    if (pRanks > MAX_DEPLOY_OVERLAY_RANKS || dRanks > MAX_DEPLOY_OVERLAY_RANKS) return null;
+
+    try {
+      const report = evaluatePdDeployPlan({
+        model: resolvedModel,
+        version: ver,
+        connector: bundle.detectedConnector ?? "MooncakeConnectorV1",
+        prefill: prefillPool,
+        decode: decodePool,
+      });
+      const presetItem = resolvedModel.presetId
+        ? EXTENDED_MODEL_PRESETS.find((item) => item.id === resolvedModel.presetId)
+        : undefined;
+      const modelKey: DeployOverlayModelKey =
+        presetItem?.overlayModelKey ??
+        (report.prefillPlan.wave4Arch.hasMla
+          ? "custom-mla"
+          : report.prefillPlan.wave4Arch.hasKda
+            ? "custom-kda"
+            : report.prefillPlan.isMoe
+              ? "custom-moe"
+              : "custom-dense");
+      const v2 = buildOverlayV2FromPdReport(report, {
+        modelKey,
+        modelDisplayName: resolvedModel.displayName,
+        prefillVisibleDevices: prefillPool.visibleDevices,
+        decodeVisibleDevices: decodePool.visibleDevices,
+      });
+      return `${buildHardwareDeployHrefV2(v2, searchParams)}&fromTools=doctor`;
+    } catch {
+      return null;
+    }
+  }, [
+    effectiveTopology,
+    effectiveVersion,
+    prefillCommandText,
+    decodeCommandText,
+    hardwareFamily,
+    decodeHardwareFamily,
+    modelHint,
+    handoffModelCtx?.modelId,
+    searchParams,
+  ]);
+
+  const record3dReturnSnapshot = (topo: DoctorTopology) => {
+    pendingDoctor3dReturnSeq += 1;
+    savePendingDoctor3dReturn({
+      seq: pendingDoctor3dReturnSeq,
+      topology: topo,
+      commandText,
+      prefillCommandText,
+      decodeCommandText,
+      hardwareFamily,
+      decodeHardwareFamily,
+      version: isAscendTargetVersion(effectiveVersion) ? effectiveVersion : "v0.30.0",
+      ...(effectiveMode === "full"
+        ? {
+            fromVersion,
+            crossNodeRoce,
+            modelHint,
+            modelHintFromHandoff,
+            handoffSourceLabel,
+            handoffCliModel: handoffCliModelRef.current,
+            handoffModelCtx,
+          }
+        : {
+            crossNodeRoce: false,
+            modelHint: "auto",
+            modelHintFromHandoff: false,
+            handoffSourceLabel: null,
+            handoffCliModel: null,
+            handoffModelCtx: null,
+          }),
+    });
+  };
+
+  const handleSendToCalculator = () => {
+    const ver: AscendTargetVersion = isAscendTargetVersion(effectiveVersion) ? effectiveVersion : "v0.30.0";
+    const primaryCardId = activeHandoffCtx?.cardId ?? familyToDefaultCardId(hardwareFamily);
+    const decodeCardId = familyToDefaultCardId(decodeHardwareFamily);
+    if (effectiveTopology === "pd") {
+      workbenchHandoffStore.sendToCalculatorScript({
+        topology: "pd",
+        prefillScriptText: prefillCommandText,
+        decodeScriptText: decodeCommandText,
+        cardId: primaryCardId,
+        decodeCardId,
+        version: ver,
+        sourceLabel: `配置体检 · P/D 双实例 (${hardwareFamily} → ${decodeHardwareFamily})`,
+      });
+    } else {
+      workbenchHandoffStore.sendToCalculatorScript({
+        topology: "colocated",
+        scriptText: commandText,
+        cardId: primaryCardId,
+        version: ver,
+        sourceLabel: `配置体检 · 单实例 (${hardwareFamily})`,
+      });
+    }
+    if (onNavigateToCalculator) {
+      onNavigateToCalculator();
+    } else if (typeof window !== "undefined") {
+      window.location.hash = "#/tools?tab=calculator";
+    }
+  };
 
   const visibleFindings = useMemo(() => {
     if (findingFilter === "all") return allFindings;
@@ -2269,40 +2459,30 @@ export function ConfigDoctorView({
               className="wt-assistant-btn"
               data-testid="doctor-open-3d-sharding"
               href={doctorHardwareHref}
-              onClick={() => {
-                pendingDoctor3dReturnSeq += 1;
-                savePendingDoctor3dReturn({
-                  seq: pendingDoctor3dReturnSeq,
-                  topology: effectiveTopology,
-                  commandText,
-                  prefillCommandText,
-                  decodeCommandText,
-                  hardwareFamily,
-                  decodeHardwareFamily,
-                  version: isAscendTargetVersion(effectiveVersion) ? effectiveVersion : "v0.30.0",
-                  ...(effectiveMode === "full"
-                    ? {
-                        fromVersion,
-                        crossNodeRoce,
-                        modelHint,
-                        modelHintFromHandoff,
-                        handoffSourceLabel,
-                        handoffCliModel: handoffCliModelRef.current,
-                        handoffModelCtx,
-                      }
-                    : {
-                        crossNodeRoce: false,
-                        modelHint: "auto",
-                        modelHintFromHandoff: false,
-                        handoffSourceLabel: null,
-                        handoffCliModel: null,
-                        handoffModelCtx: null,
-                      }),
-                });
-              }}
+              onClick={() => record3dReturnSnapshot(effectiveTopology)}
             >
               在 3D 整机看权重切分 →
             </a>
+          )}
+          {doctorPdOverviewHardwareHref && (
+            <a
+              className="wt-assistant-btn"
+              data-testid="doctor-open-3d-pd-overview"
+              href={doctorPdOverviewHardwareHref}
+              onClick={() => record3dReturnSnapshot("pd")}
+            >
+              在 3D 看 PD 双池全景 →
+            </a>
+          )}
+          {!embedded && (
+            <button
+              type="button"
+              className="wt-preset-btn"
+              data-testid="doctor-send-to-calculator"
+              onClick={handleSendToCalculator}
+            >
+              {effectiveTopology === "pd" ? "送去 ① 算容量（PD 双池算账）→" : "送去 ① 算容量反算显存 →"}
+            </button>
           )}
           {!embedded && effectiveTopology === "single" && (
             <button
@@ -2334,60 +2514,24 @@ export function ConfigDoctorView({
           )}
           {doctorPrefillHardwareHref && (
             <a
-              className="wt-assistant-btn"
+              className={doctorPdOverviewHardwareHref ? "wt-preset-btn" : "wt-assistant-btn"}
               data-testid="doctor-open-3d-prefill"
               href={doctorPrefillHardwareHref}
-              onClick={() => {
-                pendingDoctor3dReturnSeq += 1;
-                savePendingDoctor3dReturn({
-                  seq: pendingDoctor3dReturnSeq,
-                  topology: "pd",
-                  commandText,
-                  prefillCommandText,
-                  decodeCommandText,
-                  hardwareFamily,
-                  decodeHardwareFamily,
-                  version: isAscendTargetVersion(effectiveVersion) ? effectiveVersion : "v0.30.0",
-                  fromVersion,
-                  crossNodeRoce,
-                  modelHint,
-                  modelHintFromHandoff,
-                  handoffSourceLabel,
-                  handoffCliModel: handoffCliModelRef.current,
-                  handoffModelCtx,
-                });
-              }}
+              style={{ textDecoration: "none" }}
+              onClick={() => record3dReturnSnapshot("pd")}
             >
-              在 3D 看 P 池切分 →
+              P 池单机 3D →
             </a>
           )}
           {doctorDecodeHardwareHref && (
             <a
-              className="wt-assistant-btn"
+              className={doctorPdOverviewHardwareHref ? "wt-preset-btn" : "wt-assistant-btn"}
               data-testid="doctor-open-3d-decode"
               href={doctorDecodeHardwareHref}
-              onClick={() => {
-                pendingDoctor3dReturnSeq += 1;
-                savePendingDoctor3dReturn({
-                  seq: pendingDoctor3dReturnSeq,
-                  topology: "pd",
-                  commandText,
-                  prefillCommandText,
-                  decodeCommandText,
-                  hardwareFamily,
-                  decodeHardwareFamily,
-                  version: isAscendTargetVersion(effectiveVersion) ? effectiveVersion : "v0.30.0",
-                  fromVersion,
-                  crossNodeRoce,
-                  modelHint,
-                  modelHintFromHandoff,
-                  handoffSourceLabel,
-                  handoffCliModel: handoffCliModelRef.current,
-                  handoffModelCtx,
-                });
-              }}
+              style={{ textDecoration: "none" }}
+              onClick={() => record3dReturnSnapshot("pd")}
             >
-              在 3D 看 D 池切分 →
+              D 池单机 3D →
             </a>
           )}
           {embedded && assistant && (

@@ -1,4 +1,10 @@
 import {hardwareDiagram} from './explain.js';
+import {
+ createDeployMacroController,
+ describePdConnector,
+ evaluateStageOomState,
+ getStageBarForPpStage,
+} from './deploy-cluster.js';
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
@@ -577,13 +583,16 @@ function resolveCustomSpecOverride(baseSpec){
   return {...baseSpec,L,nH,nKv,moe,fDense,moeMask,linearMask,nExp,topK,nShared,mla,kvLora,qkRope,kvSrc,kvDim,csa2,kda,engram,tie,tpl:0};
  }catch{return baseSpec;}
 }
-function computeDeployRankShard(plan,rankIdx){
+function computeDeployRankShard(plan,rankIdx,activeNodeIdx){
  const spec=resolveCustomSpecOverride(DEPLOY_MODEL_SPECS[plan.modelKey]||DEPLOY_MODEL_SPECS['qwen3-8b']);
  const r=Math.max(0,Math.min(plan.totalRanks-1,Math.trunc(rankIdx)));
  const {tp,pp,dp,pcp,dcp,ep}=plan;
  const isMultiNode=plan.totalRanks>plan.ranksPerNode;
- const nodeIdx=Math.floor(r/plan.ranksPerNode),isLocal=nodeIdx===0;
+ const nodeIdx=Math.floor(r/plan.ranksPerNode);
+ const isLocal=activeNodeIdx!==undefined?nodeIdx===activeNodeIdx:nodeIdx===0;
  const localR=r%plan.ranksPerNode;
+ const nodeStart=nodeIdx*plan.ranksPerNode;
+ const nodeLocalRanks=Math.max(1,Math.min(plan.totalRanks-nodeStart,plan.ranksPerNode));
  const localActiveRanks=Math.min(plan.totalRanks,plan.ranksPerNode);
  const hasVd=Array.isArray(plan.visibleDevices)&&plan.visibleDevices.length>=localActiveRanks;
  const physUnit=(hasVd&&localR<plan.visibleDevices.length)?plan.visibleDevices[localR]:localR;
@@ -595,9 +604,11 @@ function computeDeployRankShard(plan,rankIdx){
    :`${isMultiNode?`节点 #${nodeIdx} · `:''}双芯模组 ${slotCode} · Die ${dieIdx}（共封装 128 GiB，本 Die 64 GiB）`)
   :`${isMultiNode?`节点 #${nodeIdx} · `:''}物理模组 ${slotCode}（单卡 ${plan.cardGiB} GiB）`;
  const multiNodeNote=isMultiNode
-  ?(isLocal
-   ?`跨 ${plan.nodeCount} 台整机共 ${plan.totalRanks} Ranks；当前选中本机（节点 #0）槽位`
-   :`跨 ${plan.nodeCount} 台整机共 ${plan.totalRanks} Ranks；Rank ${r} 位于远端节点 #${nodeIdx}（3D 舞台仅渲染第 0 台整机）`)
+  ?(activeNodeIdx!==undefined
+   ?`跨 ${plan.nodeCount} 台整机共 ${plan.totalRanks} Ranks；3D 舞台当前渲染节点 #${nodeIdx}（R${nodeStart}–R${nodeStart+nodeLocalRanks-1}）`
+   :(isLocal
+    ?`跨 ${plan.nodeCount} 台整机共 ${plan.totalRanks} Ranks；当前选中本机（节点 #0）槽位`
+    :`跨 ${plan.nodeCount} 台整机共 ${plan.totalRanks} Ranks；Rank ${r} 位于远端节点 #${nodeIdx}（3D 舞台仅渲染第 0 台整机）`))
   :null;
  const inner=tp*pcp,repStride=inner*pp;
  const dpRep=Math.floor(r/repStride),ppStage=Math.floor((r%repStride)/inner),tpRank=r%tp,pcpRank=Math.floor((r%inner)/tp);
@@ -653,6 +664,8 @@ function computeDeployRankShard(plan,rankIdx){
   dInStage=Math.max(0,lCount);
  }
  let moeText='';
+ const sharedDpEffective=Boolean(plan.enableSharedExpertDp&&ep&&tp>1);
+ const redExp=Math.max(0,Math.trunc(plan.numRedundantExperts||0));
  if(!spec.moe){
   moeText=tp===1
    ?`稠密 FFN（无路由专家）：Gate / Up / Down 整份驻留${spec.engram?'；Engram 条件记忆表默认卸载至主机内存':''}`
@@ -664,7 +677,11 @@ function computeDeployRankShard(plan,rankIdx){
   moeText=`本流水段（第 ${lStart}–${lEnd} 层）全为稠密 FFN 层：本卡不驻留 MoE 路由专家或共享专家（${denseSlice}）`;
  }else{
   const dHint=dInStage>0?`（本段含 ${dInStage} 层稠密 + ${mInStage} 层 MoE）`:'';
-  const shTxt=spec.nShared>0?`；${spec.nShared} 个共享专家各卡常驻、内部矩阵按 1/${tp} 切分`:'；无独立共享专家，Router 门控各卡完整常驻';
+  const shTxt=spec.nShared>0
+   ?(sharedDpEffective
+    ?`；${spec.nShared} 个共享专家开启 enable_shared_expert_dp，按 DP 各卡完整复制（不按 TP 切分，免共享分支跨 TP 规约）`
+    :`；${spec.nShared} 个共享专家各卡常驻、内部矩阵按 1/${tp} 切分`)
+   :'；无独立共享专家，Router 门控各卡完整常驻';
   if(ep){
    const cap=Math.ceil(spec.nExp/epWorld);
    const baseE=Math.floor(spec.nExp/epWorld),remE=spec.nExp%epWorld;
@@ -673,7 +690,10 @@ function computeDeployRankShard(plan,rankIdx){
    const e1=e0+cnt-1;
    const eRange=cnt>0?(e0===e1?`E${e0}`:`E${e0}–E${e1}`):'无分配槽';
    const capTxt=cnt!==cap?`本卡 ${cnt} 个、容量上限 ${cap} 个/卡`:`容量 ${cap} 个/卡`;
-   moeText=`EP 开启（EP 域=${epWorld}）：本卡承载 ${eRange}（${capTxt}，共 ${spec.nExp} 专家每词激活 Top-${spec.topK}）${shTxt}${dHint}`;
+   const eplbRedundantNote=redExp>0
+    ?`；EPLB 另增 ${redExp} 个冗余副本（总物理槽 ${Math.ceil((spec.nExp+redExp)/epWorld)} 个/卡）`
+    :'';
+   moeText=`EP 开启（EP 域=${epWorld}）：本卡承载 ${eRange}（${capTxt}，共 ${spec.nExp} 专家每词激活 Top-${spec.topK}）${eplbRedundantNote}${shTxt}${dHint}`;
   }else{
    moeText=`EP 关闭：全部 ${spec.nExp} 个路由专家均驻留本卡，专家内部 GateUp/Down 按 1/${tp*dp*pcp} 张量切分${shTxt}${dHint}`;
   }
@@ -687,43 +707,130 @@ function computeDeployRankShard(plan,rankIdx){
   const pDir=ppStage>=effStages?`空流水段（有效层段仅 #0–#${effStages-1}，配置阻断态无有效层间激活接力）`:(effStages<=1?'单层模型占满 PP 段 #0（其余流水段为空阻断态）':(ppStage===0?'向 PP 段 #1 点对点传激活':(ppStage===effStages-1?`接收 PP 段 #${ppStage-1} 激活并输出 logits`:`在 PP 段 #${ppStage-1} → #${ppStage+1} 间 P2P 接力传激活`)));
   comm.push(`PP 段间 P2P（${pDir}）`);
  }
- if(dp>1&&!(spec.moe&&ep&&mInStage>0))comm.push(`DP 副本 #${dpRep} 独立承载请求批次（推理期无梯度同步）`);
+ if(dp>1&&spec.moe&&!ep&&mInStage>0){
+  const flatDiv=tp*dp*pcp;
+  comm.push(`EP=off + DP=${dp} 跨 DP 展平 MoE（TP×DP${pcp>1?'×PCP':''}=${flatDiv} 卡 All-Gather / Reduce-Scatter 协同算专家；注意力层各 DP 独立，空闲组须 dummy batch 同步）`);
+ }else if(dp>1&&!(spec.moe&&ep&&mInStage>0)){
+  comm.push(`DP 副本 #${dpRep} 独立承载请求批次（推理期无梯度同步）`);
+ }
  if(!comm.length)comm.push('单卡独立完成全部层前向，无跨卡集合通信');
+ const stageBar=Array.isArray(plan.ppStageBars)&&plan.ppStageBars.length
+  ?(plan.ppStageBars.find(b=>b.stage===ppStage)||(ppStage>=0&&ppStage<plan.ppStageBars.length?plan.ppStageBars[ppStage]:null))
+  :null;
+ const hasRealStageBars=Boolean(stageBar);
+ const stageW=stageBar?stageBar.wGiB:plan.weightGiB;
+ const stageKv=stageBar?stageBar.kvGiB:plan.kvGiB;
  return {
-  rank:r,isLocal,slotIdx,dieIdx,slotLabel,multiNodeNote,
+  rank:r,nodeIdx,isLocal,slotIdx,dieIdx,slotLabel,multiNodeNote,ppStage,
+  stageBar,anatomy:stageBar?.anatomy||plan.weightAnatomy||null,
   groupBadge:gParts.join(' · '),ppText,tpText,kvText,kvWarnBadge,moeText,
   commText:comm.join(' · '),
-  ppBudgetNote:pp>1?'注：PP>1 时 3D 显存柱高度统一按瓶颈 PP 段的单卡峰值预算水位绘制；本卡实际驻留层段见上方「PP 流水层区间」。':null,
+  ppBudgetNote:pp>1
+   ?(hasRealStageBars
+    ?`本卡为 PP 段 #${ppStage}：3D 柱高按该段真实预算绘制（权重 ${stageW.toFixed(2)} GiB · KV ${stageKv.toFixed(2)} GiB / ${plan.cardGiB} GiB）。`
+    :'注：旧版 v1 链接未含分 PP 段柱高，3D 显存柱按瓶颈 PP 段的单卡峰值预算水位绘制；本卡实际驻留层段见上方「PP 流水层区间」。')
+   :null,
   boundaryNote:'注：3D 连线表达逻辑并行分组与数据交接关系，不冒充交换芯片物理走线或真实包序。'
  };
 }
-function computeDeployArcs(plan){
- const localActiveRanks=plan.localRanks??plan.localActiveRanks??0;
+function computeDeployArcsForNode(plan,nodeStart,nodeEnd){
  const tp=plan.tp??1,pcp=plan.pcp??1,pp=plan.pp??1,dp=plan.dp??1,ep=Boolean(plan.ep);
  const innerGroup=tp*pcp,repStride=innerGroup*pp;
  const arcs=[];
+ const inNode=r=>r>=nodeStart&&r<nodeEnd;
  if(tp>1){
-  for(let r=0;r+1<localActiveRanks;r++){
+  for(let r=nodeStart;r+1<nodeEnd;r++){
    if(Math.floor(r/tp)===Math.floor((r+1)/tp))arcs.push({fromRank:r,toRank:r+1,kind:'tp'});
   }
  }
  if(pcp>1){
-  for(let r=0;r+tp<localActiveRanks;r++){
+  for(let r=nodeStart;r+tp<nodeEnd;r++){
    if(Math.floor(r/innerGroup)===Math.floor((r+tp)/innerGroup))arcs.push({fromRank:r,toRank:r+tp,kind:'pcp'});
   }
  }
  if(pp>1){
-  for(let r=0;r+innerGroup<localActiveRanks;r+=innerGroup){
-   if(r%innerGroup===0&&Math.floor(r/repStride)===Math.floor((r+innerGroup)/repStride))arcs.push({fromRank:r,toRank:r+innerGroup,kind:'pp'});
+  for(let r=nodeStart;r<nodeEnd;r++){
+   const nxt=r+innerGroup;
+   if(r%innerGroup===0&&inNode(nxt)&&Math.floor(r/repStride)===Math.floor(nxt/repStride)){
+    arcs.push({fromRank:r,toRank:nxt,kind:'pp'});
+   }
   }
  }
  if(dp>1){
   const dpKind=ep?'ep':'dp';
-  for(let r=0;r+repStride<localActiveRanks;r+=repStride){
-   if(r%repStride===0)arcs.push({fromRank:r,toRank:r+repStride,kind:dpKind});
+  for(let r=nodeStart;r<nodeEnd;r++){
+   const nxt=r+repStride;
+   if(r%repStride===0&&inNode(nxt))arcs.push({fromRank:r,toRank:nxt,kind:dpKind});
   }
  }
  return arcs;
+}
+function computeDeployArcs(plan){
+ return computeDeployArcsForNode(plan,0,plan.localRanks??plan.localActiveRanks??0);
+}
+function computeRearCrossNodeExits(plan,nodeIdx,session){
+ const exits=[];
+ const spec=resolveCustomSpecOverride(DEPLOY_MODEL_SPECS[plan.modelKey]||DEPLOY_MODEL_SPECS['qwen3-8b']);
+ const rpn=Math.max(1,plan.ranksPerNode);
+ const nStart=nodeIdx*rpn,nEnd=Math.min(plan.totalRanks,nStart+rpn);
+ const tp=plan.tp??1,pcp=plan.pcp??1,pp=plan.pp??1,dp=plan.dp??1,ep=Boolean(plan.ep);
+ const inner=tp*pcp,repStride=inner*pp;
+ const ppOutTargets=new Set(),ppInSources=new Set();
+ let hasOffNodeTp=false,hasOffNodeEp=false,hasOffNodeDp=false;
+ for(let r=nStart;r<nEnd;r++){
+  if(tp>1){
+   const tpBase=Math.floor(r/tp)*tp,tpEnd=Math.min(plan.totalRanks,tpBase+tp);
+   if(tpBase<nStart||tpEnd>nEnd)hasOffNodeTp=true;
+  }
+  if(pcp>1){
+   const igBase=Math.floor(r/inner)*inner,igEnd=Math.min(plan.totalRanks,igBase+inner);
+   if(igBase<nStart||igEnd>nEnd)hasOffNodeTp=true;
+  }
+  if(pp>1){
+   const dpRep=Math.floor(r/repStride),ppSt=Math.floor((r%repStride)/inner);
+   const nxt=r+inner,prv=r-inner;
+   if(nxt<plan.totalRanks&&Math.floor(nxt/repStride)===dpRep&&Math.floor(nxt/rpn)!==nodeIdx){
+    ppOutTargets.add(`Node #${Math.floor(nxt/rpn)} (PP#${ppSt+1})`);
+   }
+   if(prv>=0&&Math.floor(prv/repStride)===dpRep&&Math.floor(prv/rpn)!==nodeIdx){
+    ppInSources.add(`Node #${Math.floor(prv/rpn)} (PP#${ppSt-1})`);
+   }
+  }
+  if(dp>1){
+   const peerUp=r+repStride,peerDn=r-repStride;
+   if((peerUp<plan.totalRanks&&Math.floor(peerUp/rpn)!==nodeIdx)||(peerDn>=0&&Math.floor(peerDn/rpn)!==nodeIdx)){
+    if(ep)hasOffNodeEp=true;else hasOffNodeDp=true;
+   }
+  }
+ }
+ if(ppInSources.size)exits.push({kind:'pp',dir:'in',label:`← RoCE 自 ${[...ppInSources][0]}`});
+ if(ppOutTargets.size)exits.push({kind:'pp',dir:'out',label:`→ RoCE 至 ${[...ppOutTargets][0]}`});
+ if(hasOffNodeTp)exits.push({kind:'tp',dir:'bi',label:`⇄ RoCE 跨机 TP/PCP 域`});
+ if(hasOffNodeEp)exits.push({kind:'ep',dir:'bi',label:`⇄ RoCE 跨机 EP (${tp*dp*pcp} 卡)`});
+ if(hasOffNodeDp){
+  exits.push(spec.moe
+   ?{kind:'ep',dir:'bi',label:`⇄ RoCE 跨机 MoE DP 展平通信 (${tp*dp*pcp} 卡)`}
+   :{kind:'dp',dir:'bi',label:`⇄ RoCE 跨机 DP (${dp} 副本)`});
+ }
+ if(session?.mode==='pd'){
+  const conn=session.connector||'MooncakeConnectorV1';
+  const isPush=conn==='MooncakeLayerwiseConnector';
+  const blocked=Boolean(session.pdCrossBlocked);
+  if(plan.role==='prefill'){
+   exits.push({
+    kind:blocked?'oom':'pd',
+    dir:'out',
+    label:blocked?`⛔ ${conn} 跨池阻断`:(isPush?`→ ${conn} 推送 KV 至 D 池`:`→ ${conn} 供 D 池拉取 KV`)
+   });
+  }else if(plan.role==='decode'){
+   exits.push({
+    kind:blocked?'oom':'pd',
+    dir:'in',
+    label:blocked?`⛔ ${conn} 跨池阻断`:(isPush?`← ${conn} 接收 P 池逐层 KV`:`← ${conn} 自 P 池 RDMA 拉取 KV`)
+   });
+  }
+ }
+ return exits.slice(0,4);
 }
 const DEPLOY_OOM_LABELS={
  fits:'装得下',tight_budget_oom_risk:'预算紧绷风险',
@@ -737,6 +844,123 @@ const DEPLOY_OOM_LABELS={
 const DEPLOY_ALLOWED_PRECISIONS=new Set(['bf16','fp16','w8a8','w8a8_dynamic','w4a8','fp8_block','w8a8sc_310p']);
 const DEPLOY_ALLOWED_KV_DTYPES=new Set(['auto','int8','mxfp8']);
 const DEPLOY_ALLOWED_CUDAGRAPH=new Set(['NONE','PIECEWISE','FULL_DECODE_ONLY','FULL','FULL_AND_PIECEWISE']);
+const DEPLOY_WIRE_TO_CONNECTOR={
+ mc1:'MooncakeConnectorV1',
+ mcl:'MooncakeLayerwiseConnector',
+ nx:'NixlConnector',
+ MooncakeConnectorV1:'MooncakeConnectorV1',
+ MooncakeLayerwiseConnector:'MooncakeLayerwiseConnector',
+ NixlConnector:'NixlConnector'
+};
+function parseWeightAnatomyWire(raw){
+ const okG=v=>typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<=4096;
+ if(Array.isArray(raw)&&raw.length===10&&raw.every(okG)){
+  return {
+   attn:Number(raw[0].toFixed(3)),
+   dense:Number(raw[1].toFixed(3)),
+   routed:Number(raw[2].toFixed(3)),
+   eplb:Number(raw[3].toFixed(3)),
+   shared:Number(raw[4].toFixed(3)),
+   embed:Number(raw[5].toFixed(3)),
+   norm:Number(raw[6].toFixed(3)),
+   scale:Number(raw[7].toFixed(3)),
+   nz:Number(raw[8].toFixed(3)),
+   engram:Number(raw[9].toFixed(3))
+  };
+ }
+ return null;
+}
+function parsePoolSlice(o,modelKey,modelName,role){
+ if(!o||typeof o!=='object'||Array.isArray(o))return null;
+ const cardId=o.c;
+ const card=DEPLOY_CARDS[cardId];
+ const oom=o.oom;
+ if(!card||typeof oom!=='string'||!Object.hasOwn(DEPLOY_OOM_LABELS,oom))return null;
+ const okInt=(n,lo,hi)=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=lo&&n<=hi;
+ const okBoolFlag=v=>v===0||v===1||typeof v==='boolean';
+ const okP=n=>okInt(n,1,64);
+ const okG=v=>typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<=4096;
+ const tp=o.tp,pp=o.pp,dp=o.dp;
+ const pcp=o.pcp===undefined?1:o.pcp,dcp=o.dcp===undefined?1:o.dcp;
+ if(!okP(tp)||!okP(pp)||!okP(dp)||!okP(pcp)||!okP(dcp))return null;
+ if(!okBoolFlag(o.ep))return null;
+ const totalRanks=o.r;
+ if(!okInt(totalRanks,1,4096)||totalRanks!==tp*pp*dp*pcp)return null;
+ const cg=o.cg;
+ const okCg=cg===card.gib||(cardId==='950dt-128g'&&cg===128);
+ if(!okCg||typeof o.u!=='number'||!Number.isFinite(o.u)||o.u<0.1||o.u>0.99)return null;
+ if(!okG(o.w)||!okG(o.kv)||!okG(o.rt))return null;
+ if(o.ho!==undefined&&!okBoolFlag(o.ho))return null;
+ if(o.hr!==undefined&&!okBoolFlag(o.hr))return null;
+ if(o.qb!==undefined&&!okBoolFlag(o.qb))return null;
+ let effRanksPerNode=card.ranks;
+ if(o.dl!==undefined){
+  if(!okInt(o.dl,1,dp)||dp%o.dl!==0||o.dl*tp*pp*pcp>card.ranks)return null;
+  effRanksPerNode=o.dl*tp*pp*pcp;
+ }
+ if(o.sd!==undefined&&!okBoolFlag(o.sd))return null;
+ if(o.eb!==undefined&&!okBoolFlag(o.eb))return null;
+ if(o.re!==undefined&&!okInt(o.re,0,4096))return null;
+ const ic=o.ic??1;
+ if(!okInt(ic,1,256))return null;
+ const localRanks=Math.min(totalRanks,effRanksPerNode);
+ let visibleDevices=null;
+ if(o.vd!==undefined){
+  if(!Array.isArray(o.vd)||o.vd.length===0||o.vd.length>card.ranks)return null;
+  const seenVd=new Set(),vds=[];
+  for(const v of o.vd){
+   if(!okInt(v,0,card.ranks-1)||seenVd.has(v))return null;
+   seenVd.add(v);vds.push(v);
+  }
+  visibleDevices=vds;
+ }
+ const activeSlotsSet=new Set();
+ if(visibleDevices&&visibleDevices.length>=localRanks){
+  for(let r=0;r<localRanks;r++)activeSlotsSet.add(Math.floor(visibleDevices[r]/card.dies));
+ }
+ let ppStageBars=null;
+ if(o.sb!==undefined){
+  if(!Array.isArray(o.sb)||o.sb.length===0||o.sb.length>64)return null;
+  const bars=[];
+  for(const b of o.sb){
+   if(!b||typeof b!=='object'||Array.isArray(b))return null;
+   if(!okInt(b.s,0,63)||!okG(b.w)||!okG(b.kv))return null;
+   let anatomy=null;
+   if(b.an!==undefined){
+    anatomy=parseWeightAnatomyWire(b.an);
+    if(!anatomy)return null;
+   }
+   bars.push({
+    stage:b.s,
+    wGiB:Number(b.w.toFixed(3)),
+    kvGiB:Number(b.kv.toFixed(3)),
+    anatomy
+   });
+  }
+  ppStageBars=bars;
+ }
+ return {
+  role,
+  modelKey,modelName,cardId,targetModel:card.model,
+  physicalSlots:card.slots,diesPerSlot:card.dies,ranksPerNode:effRanksPerNode,
+  partPrefix:card.prefix,dieWord:card.dieWord,displaced:card.displaced,
+  tp,pp,dp,pcp,dcp,ep:Boolean(o.ep),
+  enableSharedExpertDp:Boolean(o.sd),
+  enableEplb:Boolean(o.eb),
+  numRedundantExperts:o.re??0,
+  totalRanks,localRanks,nodeCount:Math.max(1,Math.ceil(totalRanks/effRanksPerNode)),
+  instanceCount:ic,
+  activePhysicalSlots:activeSlotsSet.size>0?activeSlotsSet.size:Math.ceil(localRanks/card.dies),
+  visibleDevices,
+  cardGiB:cg,u:Number(o.u.toFixed(4)),
+  weightGiB:Number(o.w.toFixed(3)),kvGiB:Number(o.kv.toFixed(3)),runtimeGiB:Number(o.rt.toFixed(3)),
+  ppStageBars,weightAnatomy:ppStageBars?.[0]?.anatomy??null,
+  oomStatus:oom,
+  headroomOverflow:o.ho!==undefined?Boolean(o.ho):false,
+  headroomRisk:o.hr!==undefined?Boolean(o.hr):oom==='headroom_risk',
+  q1Blocked:o.qb!==undefined?Boolean(o.qb):false
+ };
+}
 function parseDeployParam(raw){
  const trimmed=typeof raw==='string'?raw.trim():'';
  if(!trimmed||trimmed.length>4096||!/^[A-Za-z0-9_-]+$/.test(trimmed)||trimmed.length%4===1)return null;
@@ -748,72 +972,67 @@ function parseDeployParam(raw){
   const txt=new TextDecoder('utf-8',{fatal:true}).decode(bytes);
   if(txt.includes('\0')||!txt.trim())return null;
   const o=JSON.parse(txt);
-  if(!o||typeof o!=='object'||Array.isArray(o)||o.v!==1)return null;
-  const card=DEPLOY_CARDS[o.c],mName=DEPLOY_MODEL_NAMES[o.m];
-  if(!card||!mName||typeof o.oom!=='string'||!Object.hasOwn(DEPLOY_OOM_LABELS,o.oom))return null;
+  if(!o||typeof o!=='object'||Array.isArray(o))return null;
   const okInt=(n,lo,hi)=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=lo&&n<=hi;
   const okBoolFlag=v=>v===0||v===1||typeof v==='boolean';
-  const okP=n=>okInt(n,1,64);
-  const pcp=o.pcp===undefined?1:o.pcp,dcp=o.dcp===undefined?1:o.dcp;
-  if(!okP(o.tp)||!okP(o.pp)||!okP(o.dp)||!okP(pcp)||!okP(dcp))return null;
-  if(!okBoolFlag(o.ep))return null;
-  if(!okInt(o.r,1,4096)||o.r!==o.tp*o.pp*o.dp*pcp)return null;
-  const okCg=o.cg===card.gib||(o.c==='950dt-128g'&&o.cg===128);
-  if(!okCg||typeof o.u!=='number'||!Number.isFinite(o.u)||o.u<0.1||o.u>0.99)return null;
-  const okG=v=>typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<=4096;
-  if(!okG(o.w)||!okG(o.kv)||!okG(o.rt))return null;
-  if(o.ho!==undefined&&!okBoolFlag(o.ho))return null;
-  if(o.hr!==undefined&&!okBoolFlag(o.hr))return null;
-  if(o.qb!==undefined&&!okBoolFlag(o.qb))return null;
-  let effRanksPerNode=card.ranks;
-  if(o.dl!==undefined){
-   if(!okInt(o.dl,1,o.dp)||o.dp%o.dl!==0||o.dl*o.tp*o.pp*pcp>card.ranks)return null;
-   effRanksPerNode=o.dl*o.tp*o.pp*pcp;
+  if(o.v===1){
+   const mName=DEPLOY_MODEL_NAMES[o.m];
+   if(!mName)return null;
+   if(o.bs!==undefined&&!okInt(o.bs,16,1024))return null;
+   if(o.sm!==undefined&&o.sm!=='static'&&o.sm!=='reconcile')return null;
+   if(o.pr!==undefined&&(typeof o.pr!=='string'||!DEPLOY_ALLOWED_PRECISIONS.has(o.pr)))return null;
+   if(o.kd!==undefined&&(typeof o.kd!=='string'||!DEPLOY_ALLOWED_KV_DTYPES.has(o.kd)))return null;
+   if(o.nz!==undefined&&o.nz!==0&&o.nz!==1&&o.nz!==2)return null;
+   if(o.ml!==undefined&&!okInt(o.ml,64,1048576))return null;
+   if(o.bt!==undefined&&!okInt(o.bt,1,1048576))return null;
+   if(o.ms!==undefined&&!okInt(o.ms,1,65536))return null;
+   if(o.cm!==undefined&&(typeof o.cm!=='string'||!DEPLOY_ALLOWED_CUDAGRAPH.has(o.cm)))return null;
+   if(o.v2!==undefined&&!okBoolFlag(o.v2))return null;
+   if(o.pf!==undefined&&!okInt(o.pf,1,1048576))return null;
+   if(o.db!==undefined&&!okInt(o.db,1,65536))return null;
+   if(o.dc!==undefined&&!okInt(o.dc,1,1048576))return null;
+   if(o.vr!==undefined&&o.vr!=='v0.30.0'&&o.vr!=='v0.32.0rc'&&o.vr!=='v0.34.0'&&o.vr!=='main')return null;
+   const pool=parsePoolSlice(o,o.m,mName,'single');
+   if(!pool)return null;
+   return {
+    ...pool,
+    version:1,mode:'single',
+    pool,prefill:null,decode:null,
+    connector:null,transferDirection:null,pdCrossBlocked:false,kvHeadMergeRatio:null,singleReqTransferMiB:null
+   };
   }
-  if(o.bs!==undefined&&!okInt(o.bs,16,1024))return null;
-  if(o.sm!==undefined&&o.sm!=='static'&&o.sm!=='reconcile')return null;
-  if(o.pr!==undefined&&(typeof o.pr!=='string'||!DEPLOY_ALLOWED_PRECISIONS.has(o.pr)))return null;
-  if(o.kd!==undefined&&(typeof o.kd!=='string'||!DEPLOY_ALLOWED_KV_DTYPES.has(o.kd)))return null;
-  if(o.nz!==undefined&&o.nz!==0&&o.nz!==1&&o.nz!==2)return null;
-  if(o.ml!==undefined&&!okInt(o.ml,64,1048576))return null;
-  if(o.bt!==undefined&&!okInt(o.bt,1,1048576))return null;
-  if(o.ms!==undefined&&!okInt(o.ms,1,65536))return null;
-  if(o.cm!==undefined&&(typeof o.cm!=='string'||!DEPLOY_ALLOWED_CUDAGRAPH.has(o.cm)))return null;
-  if(o.v2!==undefined&&!okBoolFlag(o.v2))return null;
-  if(o.pf!==undefined&&!okInt(o.pf,1,1048576))return null;
-  if(o.db!==undefined&&!okInt(o.db,1,65536))return null;
-  if(o.dc!==undefined&&!okInt(o.dc,1,1048576))return null;
-  if(o.vr!==undefined&&o.vr!=='v0.30.0'&&o.vr!=='v0.32.0rc'&&o.vr!=='v0.34.0'&&o.vr!=='main')return null;
-  const localRanks=Math.min(o.r,effRanksPerNode);
-  let visibleDevices=null;
-  if(o.vd!==undefined){
-   if(!Array.isArray(o.vd)||o.vd.length===0||o.vd.length>card.ranks)return null;
-   const seenVd=new Set(),vds=[];
-   for(const v of o.vd){
-    if(!okInt(v,0,card.ranks-1)||seenVd.has(v))return null;
-    seenVd.add(v);vds.push(v);
+  if(o.v===2){
+   const mode=o.md==='pd'?'pd':(o.md==='s'?'single':null);
+   const baseName=DEPLOY_MODEL_NAMES[o.m];
+   if(!baseName||!mode)return null;
+   const modelName=(typeof o.dn==='string'&&o.dn.trim().length>0&&o.dn.trim().length<=96)?o.dn.trim():baseName;
+   if(mode==='single'){
+    const pool=parsePoolSlice(o.pl,o.m,modelName,'single');
+    if(!pool)return null;
+    return {
+     ...pool,
+     version:2,mode:'single',
+     pool,prefill:null,decode:null,
+     connector:null,transferDirection:null,pdCrossBlocked:false,kvHeadMergeRatio:null,singleReqTransferMiB:null
+    };
    }
-   visibleDevices=vds;
+   const prefill=parsePoolSlice(o.pf,o.m,modelName,'prefill');
+   const decode=parsePoolSlice(o.dc,o.m,modelName,'decode');
+   if(!prefill||!decode)return null;
+   const connector=o.cn!==undefined?DEPLOY_WIRE_TO_CONNECTOR[o.cn]:'MooncakeConnectorV1';
+   if(!connector)return null;
+   if(o.xb!==undefined&&!okBoolFlag(o.xb))return null;
+   const transferDirection=o.td==='push'?'p-push':(o.td==='pull'?'d-pull':(connector==='MooncakeLayerwiseConnector'?'p-push':'d-pull'));
+   const kvHeadMergeRatio=(typeof o.mr==='number'&&Number.isFinite(o.mr)&&o.mr>0&&o.mr<=64)?o.mr:null;
+   const singleReqTransferMiB=(typeof o.xm==='number'&&Number.isFinite(o.xm)&&o.xm>=0&&o.xm<=1048576)?o.xm:null;
+   return {
+    ...prefill,
+    version:2,mode:'pd',
+    pool:null,prefill,decode,
+    connector,transferDirection,pdCrossBlocked:Boolean(o.xb),kvHeadMergeRatio,singleReqTransferMiB
+   };
   }
-  const activeSlotsSet=new Set();
-  if(visibleDevices&&visibleDevices.length>=localRanks){
-   for(let r=0;r<localRanks;r++)activeSlotsSet.add(Math.floor(visibleDevices[r]/card.dies));
-  }
-  return {
-   modelKey:o.m,modelName:mName,cardId:o.c,targetModel:card.model,
-   physicalSlots:card.slots,diesPerSlot:card.dies,ranksPerNode:effRanksPerNode,
-   partPrefix:card.prefix,dieWord:card.dieWord,displaced:card.displaced,
-   tp:o.tp,pp:o.pp,dp:o.dp,pcp,dcp,ep:Boolean(o.ep),
-   totalRanks:o.r,localRanks,nodeCount:Math.max(1,Math.ceil(o.r/effRanksPerNode)),
-   activePhysicalSlots:activeSlotsSet.size>0?activeSlotsSet.size:Math.ceil(localRanks/card.dies),
-   visibleDevices,
-   cardGiB:o.cg,u:Number(o.u.toFixed(4)),
-   weightGiB:Number(o.w.toFixed(3)),kvGiB:Number(o.kv.toFixed(3)),runtimeGiB:Number(o.rt.toFixed(3)),
-   oomStatus:o.oom,
-   headroomOverflow:o.ho!==undefined?Boolean(o.ho):false,
-   headroomRisk:o.hr!==undefined?Boolean(o.hr):o.oom==='headroom_risk',
-   q1Blocked:o.qb!==undefined?Boolean(o.qb):false
-  };
+  return null;
  }catch{return null;}
 }
 
@@ -829,16 +1048,38 @@ if(SITE){
  plinth.visible=false;
 }
 
-const deployPlan=parseDeployParam(entry.get('deploy'));
-const requestedVendor=entry.get('vendor')==='ascend'?'ascend':entry.get('vendor')==='nvidia'?'nvidia':(deployPlan||SITE?'ascend':'nvidia');
-const requestedModel=entry.get('model')||(deployPlan&&requestedVendor!=='nvidia'?deployPlan.targetModel:null);
-let lastAscendModel=ASCEND_KEYS.includes(requestedModel)?requestedModel:(deployPlan?deployPlan.targetModel:'atlas-800t-a2');
+const deploySession=parseDeployParam(entry.get('deploy'));
+let activeDeployPoolRole=deploySession?.mode==='pd'?(entry.get('pool')==='decode'?'decode':'prefill'):'single';
+function getActiveDeployPlan(){
+ if(!deploySession)return null;
+ if(deploySession.mode==='pd')return activeDeployPoolRole==='decode'?deploySession.decode:deploySession.prefill;
+ return deploySession.pool;
+}
+function isMacroLevel(){
+ return level==='cluster'||level==='pd-overview';
+}
+const initialPlan=getActiveDeployPlan();
+const requestedVendor=entry.get('vendor')==='ascend'?'ascend':entry.get('vendor')==='nvidia'?'nvidia':(initialPlan||SITE?'ascend':'nvidia');
+const requestedModel=entry.get('model')||(initialPlan&&requestedVendor!=='nvidia'?initialPlan.targetModel:null);
+let lastAscendModel=ASCEND_KEYS.includes(requestedModel)?requestedModel:(initialPlan?initialPlan.targetModel:'atlas-800t-a2');
 let lastNvidiaModel=NVIDIA_KEYS.includes(requestedModel)?requestedModel:'dgx-h100';
 let currentModel=ASCEND_KEYS.includes(requestedModel)||NVIDIA_KEYS.includes(requestedModel)
  ?requestedModel
  :(requestedVendor==='nvidia'?lastNvidiaModel:lastAscendModel);
 let platform=MODELS[currentModel].vendor;
-let level=entry.has('level')?Math.max(0,Math.min(4,Number(entry.get('level'))||0)):(deployPlan?2:0);
+function resolveInitialLevel(){
+ const rawLvl=entry.get('level')?.trim();
+ if(rawLvl==='pd-overview'&&deploySession?.mode==='pd')return 'pd-overview';
+ if(rawLvl==='cluster'&&deploySession?.mode==='single'&&deploySession.pool.nodeCount>1)return 'cluster';
+ if(entry.has('level')&&rawLvl!==''&&rawLvl!=='cluster'&&rawLvl!=='pd-overview'){
+  const n=Number(rawLvl);
+  return Number.isInteger(n)&&n>=0&&n<=4?n:0;
+ }
+ if(deploySession?.mode==='pd')return 'pd-overview';
+ if(deploySession?.mode==='single'&&deploySession.pool.nodeCount>1)return 'cluster';
+ return initialPlan?2:0;
+}
+let level=resolveInitialLevel();
 let pendingRearView=entry.get('rear')==='1';
 let isRearView=false;
 const DIE_FLOW_MODES=['off','decode','l2','interconnect'];
@@ -856,7 +1097,7 @@ DIE_FLOW_RING_GEO.rotateX(-Math.PI/2);
 const DIE_FLOW_COLORS={weight:0xc78300,kv:0x4c65b6,act:0x087f73,comm:0x9a4b86};
 const DIE_FLOW_CSS={weight:'#c78300',kv:'#4c65b6',act:'#087f73',comm:'#9a4b86'};
 const DIE_FLOW_LABELS={weight:'权重',kv:'KV 状态',act:'激活 / 核内计算',comm:'片间 / 互联'};
-let spread=deployPlan?.78:.65,
+let spread=initialPlan?.78:.65,
  templates={},
  cabinet,
  server,
@@ -873,7 +1114,7 @@ let spread=deployPlan?.78:.65,
  cabinetDoor=null,
  showCallouts=true,
  activeCallouts=[];
-if(deployPlan){
+if(initialPlan){
  $('#spread').value='0.78';
  $('#amount').textContent='78%';
 }
@@ -886,7 +1127,7 @@ function invalidate(shadows=false){
 }
 const onControlsChange=()=>invalidate();
 const onVisibilityChange=()=>{
- if(document.hidden){dieFlowLastTs=0;cancelAnimationFrame(renderRequest);renderRequest=0;}
+ if(document.hidden){dieFlowLastTs=0;macroAnimLastTs=0;cancelAnimationFrame(renderRequest);renderRequest=0;}
  else invalidate();
 };
 controls.addEventListener('change',onControlsChange);
@@ -909,7 +1150,7 @@ function renderModelGrid(vendorKey){
   btn.type='button';
   btn.dataset.modelKey=keyName;
   btn.innerHTML=`<b>${m.short}</b><small>${m.tag}</small>`;
-  btn.onclick=()=>loadModel(keyName);
+  btn.onclick=()=>{if(isMacroLevel())level=2;loadModel(keyName);};
   modelGrid.append(btn);
  }
 }
@@ -936,7 +1177,7 @@ const fit={
 };
 
 function updateShadowFrustum(target){
- const span=[19,6.8,8.5,2.1,1.15][level]||8;
+ const span=isMacroLevel()?(deployMacro?.cameraPose?.shadowSpan||22):([19,6.8,8.5,2.1,1.15][level]||8);
  key.target.position.copy(target);
  key.target.updateMatrixWorld();
  key.position.set(target.x-span*.55,target.y+span*1.35,target.z+span*.82);
@@ -955,52 +1196,62 @@ function updateShadowFrustum(target){
 function frame(reset=true){
  invalidate(true);
  const p=MODELS[currentModel];
- const f=fit[level];
- const target=new THREE.Vector3(...f.target),
+ let target,pos,nearPlane=0.45,farPlane=120;
+ if(isMacroLevel()&&deployMacro?.cameraPose){
+  const mp=deployMacro.cameraPose;
+  target=mp.target.clone();
+  pos=mp.pos.clone();
+  nearPlane=mp.near||0.6;
+  farPlane=mp.far||165;
+  if(!SITE&&innerWidth>900)target.x+=level==='pd-overview'?1.8:2.4;
+ }else{
+  const f=fit[level]||fit[0];
+  target=new THREE.Vector3(...f.target);
   pos=new THREE.Vector3(...f.pos);
- if(level===1){
-  target.y=p.height*.5+.2;
-  if(p.u>=8)pos.multiplyScalar(1.16);
-  else if(p.u<=1)pos.multiplyScalar(.92);
- }else if(level===2){
-  target.y=Math.max(1.5,p.height*.62+.9);
-  if(p.u>=8)pos.multiplyScalar(1.18);
-  else if(p.u<=1)pos.multiplyScalar(.94);
-  if(isDeployOverlayActive()){
-   pos.y+=2.8;
-   if(innerWidth>850){
-    const liftY=p.u>=8?2.55:1.35;
-    target.y+=liftY;
-    pos.y+=liftY;
+  if(level===1){
+   target.y=p.height*.5+.2;
+   if(p.u>=8)pos.multiplyScalar(1.16);
+   else if(p.u<=1)pos.multiplyScalar(.92);
+  }else if(level===2){
+   target.y=Math.max(1.5,p.height*.62+.9);
+   if(p.u>=8)pos.multiplyScalar(1.18);
+   else if(p.u<=1)pos.multiplyScalar(.94);
+   if(isDeployOverlayActive()){
+    pos.y+=2.8;
+    if(innerWidth>850){
+     const liftY=p.u>=8?2.55:1.35;
+     target.y+=liftY;
+     pos.y+=liftY;
+    }
    }
+  }else if((level===3||level===4)&&focused){
+   const bounds=new THREE.Box3().setFromObject(focused),
+    size=bounds.getSize(new THREE.Vector3()),
+    extent=Math.max(size.x,size.y,size.z);
+   bounds.getCenter(target);
+   if(level===4){
+    const isPcie=p.file==='atlas-800-3000'||p.file==='h100-nvl-pcie';
+    const isSxm=p.file==='dgx-h100'||p.file==='dgx-b200';
+    target.set(0,.33,isPcie?-.08:isSxm?.04:-.02);
+    const dist=isPcie?2.58:isSxm?2.28:1.95;
+    pos.copy(target).add(new THREE.Vector3(.72,1.08,1.22).normalize().multiplyScalar(dist));
+   }else{
+    pos.copy(target).add(new THREE.Vector3(1,1.08,1.48).normalize().multiplyScalar(Math.max(2.6,extent*2.85)));
+   }
+   if(!SITE&&level===3)target.x+=extent*.24;
+  }else if(!SITE&&innerWidth>900){
+   target.x+=level===0?2.6:1.5;
   }
- }else if((level===3||level===4)&&focused){
-  const bounds=new THREE.Box3().setFromObject(focused),
-   size=bounds.getSize(new THREE.Vector3()),
-   extent=Math.max(size.x,size.y,size.z);
-  bounds.getCenter(target);
-  if(level===4){
-   const isPcie=p.file==='atlas-800-3000'||p.file==='h100-nvl-pcie';
-   const isSxm=p.file==='dgx-h100'||p.file==='dgx-b200';
-   target.set(0,.33,isPcie?-.08:isSxm?.04:-.02);
-   const dist=isPcie?2.58:isSxm?2.28:1.95;
-   pos.copy(target).add(new THREE.Vector3(.72,1.08,1.22).normalize().multiplyScalar(dist));
-  }else{
-   pos.copy(target).add(new THREE.Vector3(1,1.08,1.48).normalize().multiplyScalar(Math.max(2.6,extent*2.85)));
-  }
-  if(!SITE&&level===3)target.x+=extent*.24;
- }else if(!SITE&&innerWidth>900){
-  target.x+=level===0?2.6:1.5;
+  [nearPlane,farPlane]=[[0.8,130],[0.45,75],[0.45,85],[0.12,28],[0.05,15]][level]||[0.3,120];
  }
  if(innerWidth<900)pos.multiplyScalar(1.16);
- const [nearPlane,farPlane]=[[0.8,130],[0.45,75],[0.45,85],[0.12,28],[0.05,15]][level]||[0.3,120];
  camera.near=nearPlane;
  camera.far=farPlane;
  camera.updateProjectionMatrix();
  updateShadowFrustum(target);
  if(reset){
   isRearView=false;
-  if(level<=2){
+  if(isMacroLevel()||level<=2){
    const rv=$('#rearview');
    if(rv){rv.setAttribute('aria-pressed','false');rv.classList.remove('active');}
   }
@@ -1456,7 +1707,29 @@ function rebuildGuides(){
  }
 }
 
-let deployColEntries=[],deployArcEntries=[],activeDeployPartSet=new Set(),deployPickables=[],selectedDeployRank=null,selectedDeployNode=0;
+let deployColEntries=[],deployArcEntries=[],deployRearExits=[],activeDeployPartSet=new Set(),deployPickables=[],selectedDeployRank=null;
+let selectedDeployNode=(()=>{
+ const p=getActiveDeployPlan();
+ if(!p)return 0;
+ const n=Number(entry.get('node'));
+ return Number.isInteger(n)&&n>=0&&n<p.nodeCount?n:0;
+})();
+const deployMacro=createDeployMacroController({
+ scene,
+ camera,
+ MODELS,
+ pruneShell,
+ configure,
+ disposeGroup,
+ onDrillNode:n=>enterDeployClusterNode(n),
+ onDrillPool:role=>enterDeployPoolSingleNode(role,0),
+ getStageEl:()=>$('#stage'),
+ getBannerEl:()=>$('#deploy-banner'),
+ getLabelsRoot:()=>$('#deploy-labels'),
+ getLabelsTags:()=>$('#deploy-label-tags'),
+ getLabelsLines:()=>$('#deploy-label-lines'),
+});
+let macroAnimLastTs=0;
 function ensureDeployShardStyles(){
  if(document.getElementById('deploy-shard-style'))return;
  const st=document.createElement('style');
@@ -1465,6 +1738,40 @@ function ensureDeployShardStyles(){
 .deploy-rank-tag{pointer-events:auto;cursor:pointer}
 .deploy-rank-tag:hover{border-color:#e85b32;transform:translate(-50%,-105%)}
 .deploy-rank-tag.is-selected{background:#e85b32!important;border-color:#e85b32!important;color:#fff!important;z-index:4;box-shadow:0 4px 12px rgba(232,91,50,.32)}
+.deploy-roce-tag{position:absolute;padding:2px 8px;border-radius:999px;background:rgba(251,250,246,.94);border:1px dashed #6b7b72;color:#1f2e28;font:600 10.5px/1.35 var(--journey-font-sans);white-space:nowrap;transform:translate(-50%,-100%);box-shadow:0 2px 8px rgba(23,33,31,.10);pointer-events:none}
+.deploy-roce-tag.is-pp{border-color:#9a4b86;color:#722e61;background:rgba(252,245,250,.95)}
+.deploy-roce-tag.is-ep,.deploy-roce-tag.is-tp,.deploy-roce-tag.is-pd{border-color:#087f73;color:#065f56;background:rgba(235,249,246,.95)}
+.deploy-roce-tag.is-dp{border-color:#5b75a6;color:#2b416b;background:rgba(241,245,253,.95)}
+.deploy-roce-tag.is-oom{border-color:#b54237;color:#8f3229;background:#fff0e9;border-style:solid}
+.deploy-macro-tag{position:absolute;display:inline-flex;align-items:center;gap:5px;padding:4px 9px;border-radius:8px;background:rgba(251,250,246,.94);border:1px solid #cfd4cb;color:#17211f;font:500 11px/1.35 var(--journey-font-sans);white-space:nowrap;transform:translate(-50%,-100%);box-shadow:0 4px 14px rgba(23,33,31,.12);pointer-events:auto;cursor:pointer;transition:border-color .14s,transform .14s,box-shadow .14s}
+.deploy-macro-tag:hover,.deploy-macro-tag.is-hover{border-color:#e85b32;transform:translate(-50%,-106%);box-shadow:0 6px 18px rgba(232,91,50,.22);z-index:5}
+.deploy-macro-tag b{font-weight:700;color:#17211f}
+.deploy-macro-tag span{color:#435348}
+.deploy-macro-tag small{font-family:"JetBrains Mono",Consolas,monospace;font-size:10.5px;color:#286151;font-weight:600}
+.deploy-macro-tag.is-oom{border-color:#b54237;background:#fff2ec}
+.deploy-macro-tag.is-oom small{color:#8f3229}
+.deploy-macro-tag.is-warn{border-color:#c78300;background:#fff9e6}
+.deploy-macro-tag.is-pool-card{flex-direction:column;align-items:flex-start;gap:2px;max-width:min(215px,44vw);white-space:normal;padding:5px 9px}
+.macro-pool-line{display:inline-flex;align-items:center;gap:5px}
+.deploy-macro-tag.is-pool-prefill{border-left:3px solid #286151}
+.deploy-macro-tag.is-pool-decode{border-left:3px solid #4c65b6}
+.macro-dot{display:inline-block;width:7px;height:7px;border-radius:50%;flex:none}
+.macro-dot.is-ok{background:#0e9c8c}
+.macro-dot.is-warn{background:#d99316}
+.macro-dot.is-oom{background:#b54237}
+.deploy-macro-badge{position:absolute;display:flex;flex-direction:column;gap:1px;padding:4px 8px;border-radius:7px;background:rgba(251,250,246,.94);border:1px solid #d8d8cf;color:#17211f;font:500 10.5px/1.35 var(--journey-font-sans);white-space:nowrap;transform:translate(-50%,-100%);box-shadow:0 3px 10px rgba(23,33,31,.09);pointer-events:none}
+.deploy-macro-badge b{font-weight:700;font-size:11px;color:#17211f}
+.deploy-macro-badge span{color:#5a6760;font-family:"JetBrains Mono",Consolas,monospace;font-size:10px}
+.deploy-macro-badge.is-oom{border-color:#b54237;background:#fff0e9}
+.deploy-macro-corridor{position:absolute;display:flex;flex-direction:column;align-items:center;text-align:center;gap:2px;max-width:min(286px,82vw);padding:5px 11px;border-radius:10px;background:rgba(241,251,248,.96);border:1.5px solid #087f73;color:#065f56;font:500 11px/1.35 var(--journey-font-sans);white-space:normal;transform:translate(-50%,-100%);box-shadow:0 6px 18px rgba(8,127,115,.16);pointer-events:none}
+.deploy-macro-corridor b{font-weight:700;font-size:11.5px}
+.deploy-macro-corridor small{font-family:"JetBrains Mono",Consolas,monospace;font-size:10.5px;color:#17211f}
+.deploy-macro-corridor.is-blocked{background:#fff0e9;border-color:#b54237;color:#8f3229;box-shadow:0 6px 18px rgba(181,66,55,.20)}
+.deploy-breadcrumbs{display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin-bottom:7px;padding-bottom:7px;border-bottom:1px solid #ece9df}
+.deploy-crumb-btn{padding:3px 10px;border-radius:999px;font:600 11.5px/1.4 var(--journey-font-sans);background:#f3f0e7;color:#35443c;border:1px solid #d8d8cf;cursor:pointer;transition:border-color .14s,background .14s,color .14s}
+.deploy-crumb-btn:hover:not(.is-active){border-color:#286151;color:#286151;background:#e8f2ee}
+.deploy-crumb-btn.is-active{background:#286151;color:#fff;border-color:#286151}
+.deploy-crumb-sep{color:#a4aca5;font-size:11px;user-select:none}
 .deploy-rank-bar{display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin-top:7px;padding-top:7px;border-top:1px solid #ece9df}
 .deploy-rank-bar-label{font-size:11.5px;color:#66716d;font-weight:600;margin-right:2px}
 .deploy-node-switcher{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px;margin-right:4px;padding-right:6px;border-right:1px solid #d8d8cf}
@@ -1474,7 +1781,6 @@ function ensureDeployShardStyles(){
 .deploy-node-select{padding:2px 6px;border-radius:6px;font:600 11px/1.4 var(--journey-font-sans);background:#f3f0e7;color:#17211f;border:1px solid #d8d8cf}
 .deploy-rank-pill{padding:2px 8px;border-radius:999px;font:600 11px/1.45 "JetBrains Mono",Consolas,monospace;font-variant-numeric:tabular-nums;background:#ece9df;color:#17211f;border:1px solid #d8d8cf;cursor:pointer}
 .deploy-rank-pill:hover{border-color:#e85b32;color:#e85b32;background:#fbfaf6}
-.deploy-rank-pill.is-remote{background:#fff4cf;color:#936300;border-style:dashed;border-color:rgba(199,131,0,.45)}
 .deploy-rank-pill.is-active{background:#e85b32;color:#fff;border-color:#e85b32;border-style:solid}
 .deploy-rank-bar-hint{font-size:11px;color:#66716d;margin-left:auto}
 #deploy-shard-card{order:-1;margin:0 0 14px;padding:12px 13px;border-radius:10px;background:#fbfaf6;border:1.5px solid #e85b32;box-shadow:0 6px 18px rgba(23,33,31,.07);color:#17211f}
@@ -1487,6 +1793,14 @@ function ensureDeployShardStyles(){
 .deploy-shard-badge{display:inline-block;padding:2px 7px;border-radius:999px;font:600 11px/1.35 "JetBrains Mono",Consolas,monospace;background:#ece9df;color:#17211f;border:1px solid #d8d8cf}
 .deploy-shard-badge.is-slot{background:#ddf4ef;color:#065f56;border-color:rgba(8,127,115,.32);font-family:var(--journey-font-sans)}
 .deploy-shard-badge.is-warn{background:#fff4cf;color:#936300;border-color:rgba(199,131,0,.42);font-family:var(--journey-font-sans)}
+.deploy-anatomy-box{margin:0 0 8px;padding:8px 9px;border-radius:7px;background:#fff;border:1px solid #e5e2d8}
+.deploy-anatomy-head{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px;font-size:11px;color:#5a6760}
+.deploy-anatomy-head b{color:#17211f;font-size:11.5px}
+.deploy-anatomy-bar{display:flex;height:10px;border-radius:999px;overflow:hidden;background:#ece9df;gap:1px}
+.deploy-anatomy-seg{height:100%;min-width:2px}
+.deploy-anatomy-legend{display:flex;flex-wrap:wrap;gap:4px 9px;margin-top:6px;font-size:10.5px;color:#4a5851;font-variant-numeric:tabular-nums}
+.deploy-anatomy-item{display:inline-flex;align-items:center;gap:4px}
+.deploy-anatomy-item i{display:inline-block;width:8px;height:8px;border-radius:2px;flex:none}
 .deploy-shard-rows{display:grid;gap:6px}
 .deploy-shard-row{padding:6px 8px;border-radius:7px;background:#fff;border:1px solid #e5e2d8;border-left:3px solid #c78300}
 .deploy-shard-row.is-kv{border-left-color:#4c65b6}
@@ -1514,19 +1828,102 @@ function syncDeploySelectionVisuals(){
  }
  syncDeployServerMaterials(isDeployOverlayActive());
 }
+async function enterMacroOverview(){
+ if(!deploySession)return;
+ selectedDeployRank=null;
+ if(deploySession.mode==='pd'){
+  level='pd-overview';
+  const needed=[loadTemplate('cabinet'),loadTemplate(deploySession.prefill.targetModel),loadTemplate(deploySession.decode.targetModel)];
+  await Promise.all(needed);
+  if(viewerDisposed)return;
+ }else if(deploySession.pool.nodeCount>1){
+  level='cluster';
+  await Promise.all([loadTemplate('cabinet'),loadTemplate(deploySession.pool.targetModel)]);
+  if(viewerDisposed)return;
+ }else{
+  level=2;
+ }
+ applyLevel();
+}
+async function enterDeployClusterNode(nodeIdx){
+ const plan=getActiveDeployPlan();
+ if(!plan)return;
+ const maxNode=Math.max(0,plan.nodeCount-1);
+ selectedDeployNode=Math.max(0,Math.min(maxNode,Math.trunc(nodeIdx)||0));
+ selectedDeployRank=null;
+ level=2;
+ if(currentModel!==plan.targetModel){
+  await loadModel(plan.targetModel);
+ }else{
+  buildDeployOverlay();
+  applyLevel();
+ }
+}
+async function enterDeployPoolSingleNode(role,nodeIdx=0){
+ if(!deploySession||deploySession.mode!=='pd')return;
+ activeDeployPoolRole=role==='decode'?'decode':'prefill';
+ const plan=getActiveDeployPlan();
+ const maxNode=Math.max(0,plan.nodeCount-1);
+ selectedDeployNode=Math.max(0,Math.min(maxNode,Math.trunc(nodeIdx)||0));
+ selectedDeployRank=null;
+ level=2;
+ if(currentModel!==plan.targetModel){
+  await loadModel(plan.targetModel);
+ }else{
+  buildDeployOverlay();
+  applyLevel();
+ }
+}
 function selectDeployNode(nextNode){
- if(!deployPlan)return;
- const maxNode=Math.max(0,deployPlan.nodeCount-1);
- selectedDeployNode=Math.max(0,Math.min(maxNode,Math.trunc(nextNode)||0));
+ const plan=getActiveDeployPlan();
+ if(!plan)return;
+ const maxNode=Math.max(0,plan.nodeCount-1);
+ const clamped=Math.max(0,Math.min(maxNode,Math.trunc(nextNode)||0));
+ const changed=selectedDeployNode!==clamped;
+ selectedDeployNode=clamped;
+ const nStart=selectedDeployNode*plan.ranksPerNode;
+ const nEnd=Math.min(plan.totalRanks,nStart+plan.ranksPerNode);
+ if(selectedDeployRank!==null&&(selectedDeployRank<nStart||selectedDeployRank>=nEnd)){
+  selectedDeployRank=null;
+ }
+ if(level===2&&currentModel===plan.targetModel){
+  buildDeployOverlay();
+  updateDeployOverlayPositions();
+ }else if(changed&&level==='cluster'){
+  enterDeployClusterNode(clamped);
+  return;
+ }
  updateDeployBanner();
+ updateDeployShardCard();
+ invalidate(true);
 }
 function selectDeployRank(nextRank){
- if(!deployPlan||nextRank===null||nextRank===undefined||nextRank<0||nextRank>=deployPlan.totalRanks){
+ const plan=getActiveDeployPlan();
+ if(!plan||nextRank===null||nextRank===undefined||nextRank<0||nextRank>=plan.totalRanks){
   selectedDeployRank=null;
  }else{
   selectedDeployRank=Math.trunc(nextRank);
-  selectedDeployNode=Math.floor(selectedDeployRank/deployPlan.ranksPerNode);
-  if(level!==2)setLevel(2);
+  const targetNode=Math.floor(selectedDeployRank/plan.ranksPerNode);
+  const nodeChanged=targetNode!==selectedDeployNode;
+  selectedDeployNode=targetNode;
+  if(level!==2){
+   level=2;
+   if(currentModel!==plan.targetModel){
+    loadModel(plan.targetModel);
+    return;
+   }
+   buildDeployOverlay();
+   applyLevel();
+   syncDeploySelectionVisuals();
+   updateDeployBanner();
+   updateDeployShardCard();
+   invalidate(true);
+   return;
+  }
+  if(nodeChanged&&currentModel===plan.targetModel){
+   buildDeployOverlay();
+   updateDeployOverlayPositions();
+  }
  }
  syncDeploySelectionVisuals();
  updateDeployBanner();
@@ -1534,7 +1931,8 @@ function selectDeployRank(nextRank){
  invalidate();
 }
 function isDeployOverlayActive(){
- return Boolean(deployPlan&&level===2&&currentModel===deployPlan.targetModel&&server);
+ const plan=getActiveDeployPlan();
+ return Boolean(plan&&level===2&&currentModel===plan.targetModel&&server);
 }
 function clearDeployLabels(){
  const host=$('#deploy-labels'),tags=$('#deploy-label-tags'),lines=$('#deploy-label-lines');
@@ -1635,45 +2033,44 @@ function addOverlayEdges(parent,w,h,d,mat,yc,dashed){
 function buildDeployOverlay(){
  disposeGroup(overlayRoot);
  clearDeployLabels();
- deployColEntries=[];deployArcEntries=[];activeDeployPartSet=new Set();deployPickables=[];
- if(!deployPlan||currentModel!==deployPlan.targetModel||!server)return;
+ deployColEntries=[];deployArcEntries=[];deployRearExits=[];activeDeployPartSet=new Set();deployPickables=[];
+ const plan=getActiveDeployPlan();
+ if(!plan||currentModel!==plan.targetModel||!server)return;
  ensureDeployShardStyles();
+ const safeNode=Math.max(0,Math.min(plan.nodeCount-1,selectedDeployNode));
+ if(safeNode!==selectedDeployNode)selectedDeployNode=safeNode;
+ const nodeStart=safeNode*plan.ranksPerNode;
+ const nodeEnd=Math.min(plan.totalRanks,nodeStart+plan.ranksPerNode);
+ const nodeLocalRanks=Math.max(0,nodeEnd-nodeStart);
  const npuParts=parts.filter(o=>o.userData.kind==='npu').map(o=>{
   const m=o.name.match(/(?:npu|card)(\d+)$/i);
   return {part:o,idx:m?Number(m[1]):999};
  }).sort((a,b)=>a.idx-b.idx);
  const labelsHost=$('#deploy-label-tags')||$('#deploy-labels'),linesSvg=$('#deploy-label-lines');
- const C=deployPlan.cardGiB,u=deployPlan.u,budgetGiB=u*C;
- const usedGiB=deployPlan.weightGiB+deployPlan.kvGiB+deployPlan.runtimeGiB;
- const explicitHeadroomRisk=(deployPlan.oomStatus==='headroom_risk'||Boolean(deployPlan.headroomRisk))&&!deployPlan.headroomOverflow&&deployPlan.oomStatus!=='headroom_overflow';
- const physOverflow=!explicitHeadroomRisk&&usedGiB>C+.005;
- const hardBudgetOom=['weights_exceed_budget','weights_plus_activation_exceed_budget','non_kv_exceeds_budget','headroom_overflow'].includes(deployPlan.oomStatus);
- const budgetOverflow=!physOverflow&&(hardBudgetOom||Boolean(deployPlan.headroomOverflow)||deployPlan.weightGiB+deployPlan.kvGiB>budgetGiB+.02);
- const isOom=physOverflow||budgetOverflow;
- const isWarn=!isOom&&(deployPlan.oomStatus!=='fits'||explicitHeadroomRisk);
- const innerGroup=deployPlan.tp*deployPlan.pcp,repStride=innerGroup*deployPlan.pp;
- const devToRank=new Map();
- if(Array.isArray(deployPlan.visibleDevices)&&deployPlan.visibleDevices.length>=deployPlan.localRanks){
-  for(let r=0;r<deployPlan.localRanks;r++)devToRank.set(deployPlan.visibleDevices[r],r);
+ const innerGroup=plan.tp*plan.pcp,repStride=innerGroup*plan.pp;
+ const devToLocal=new Map();
+ if(Array.isArray(plan.visibleDevices)&&plan.visibleDevices.length>=nodeLocalRanks){
+  for(let r=0;r<nodeLocalRanks;r++)devToLocal.set(plan.visibleDevices[r],r);
  }
- for(let slot=0;slot<deployPlan.physicalSlots;slot++){
+ for(let slot=0;slot<plan.physicalSlots;slot++){
   const entryItem=npuParts[slot];
   if(!entryItem)continue;
   const part=entryItem.part,topY=computePartLocalTopY(part);
-  const displacedDir=deployPlan.displaced.includes(slot)?(slot===0?-1:1):0;
+  const displacedDir=plan.displaced.includes(slot)?(slot===0?-1:1):0;
   let slotHasActive=false;
-  for(let d=0;d<deployPlan.diesPerSlot;d++){
-   const physUnit=slot*deployPlan.diesPerSlot+d;
-   if(devToRank.size>0?devToRank.has(physUnit):physUnit<deployPlan.localRanks)slotHasActive=true;
+  for(let d=0;d<plan.diesPerSlot;d++){
+   const physUnit=slot*plan.diesPerSlot+d;
+   if(devToLocal.size>0?devToLocal.has(physUnit):physUnit<nodeLocalRanks)slotHasActive=true;
   }
   if(slotHasActive)activeDeployPartSet.add(part);
-  for(let d=0;d<deployPlan.diesPerSlot;d++){
-   const physUnit=slot*deployPlan.diesPerSlot+d;
-   const mappedRank=devToRank.size>0?devToRank.get(physUnit):undefined;
-   const active=devToRank.size>0?mappedRank!==undefined:physUnit<deployPlan.localRanks;
-   const rank=mappedRank??physUnit;
+  for(let d=0;d<plan.diesPerSlot;d++){
+   const physUnit=slot*plan.diesPerSlot+d;
+   const mappedLocal=devToLocal.size>0?devToLocal.get(physUnit):undefined;
+   const active=devToLocal.size>0?mappedLocal!==undefined:physUnit<nodeLocalRanks;
+   const localR=mappedLocal??physUnit;
+   const rank=nodeStart+localR;
    if(!active&&!slotHasActive)continue;
-   const isPcie=deployPlan.partPrefix==='card',isDualNpu=deployPlan.diesPerSlot===2&&!isPcie;
+   const isPcie=plan.partPrefix==='card',isDualNpu=plan.diesPerSlot===2&&!isPcie;
    const lx=isDualNpu?(d===0?-.19:.19):(isPcie?.06:0),lz=isPcie?(d===0?-.48:.36):.02;
    const colW=isDualNpu?.23:(isPcie?.25:.34),colD=isDualNpu?.27:(isPcie?.30:.34),fullH=isPcie?.88:(isDualNpu?.92:.96);
    const colGroup=new THREE.Group();
@@ -1684,14 +2081,18 @@ function buildDeployOverlay(){
     deployColEntries.push({rank,active:false,part,slot,isPcie,localAnchor:new THREE.Vector3(lx,topY+.045,lz),displacedDir,colGroup,portDot:null,leaderLine:null,cardPortDot:null,tagEl:null,capTopY:.25});
     continue;
    }
+   const ppStage=Math.floor((rank%repStride)/innerGroup);
+   const stageBar=getStageBarForPpStage(plan,ppStage);
+   const st=evaluateStageOomState(plan,stageBar);
+   const {C,u,budgetGiB,wGiB,kvGiB,rtGiB,usedGiB,physOverflow,isOom,isWarn}=st;
    const pedestalMesh=addOverlayMesh(colGroup,new THREE.BoxGeometry(colW+.06,.032,colD+.06),DEPLOY_MATS.pedestal,0,.016,0);
-   const portDot=new THREE.Mesh(DEPLOY_PORT_GEO,(deployPlan.tp>1||deployPlan.pcp>1)?DEPLOY_MATS.tpPort:DEPLOY_MATS.uCollar);
+   const portDot=new THREE.Mesh(DEPLOY_PORT_GEO,(plan.tp>1||plan.pcp>1)?DEPLOY_MATS.tpPort:DEPLOY_MATS.uCollar);
    portDot.position.set(0,.034,isPcie?0:(slot<4?.14:-.14));
    portDot.userData.ownGeo=false;portDot.userData.ownMat=false;
    colGroup.add(portDot);
    const yBase=.040;
    let curGiB=0;
-   for(const [gib,mat] of [[deployPlan.weightGiB,DEPLOY_MATS.weight],[deployPlan.kvGiB,DEPLOY_MATS.kv],[deployPlan.runtimeGiB,DEPLOY_MATS.runtime]]){
+   for(const [gib,mat] of [[wGiB,DEPLOY_MATS.weight],[kvGiB,DEPLOY_MATS.kv],[rtGiB,DEPLOY_MATS.runtime]]){
     const lo=Math.min(curGiB,C),hi=Math.min(curGiB+gib,C);
     curGiB+=gib;
     if(hi-lo>.004*C){
@@ -1730,7 +2131,6 @@ function buildDeployOverlay(){
     cardPortDot.userData.ownGeo=false;cardPortDot.userData.ownMat=false;
     overlayRoot.add(cardPortDot);
    }
-   const ppStage=Math.floor((rank%repStride)/innerGroup);
    const tag=document.createElement('div');
    tag.className='deploy-rank-tag'+(isOom?' is-oom':'')+(selectedDeployRank===rank?' is-selected':'');
    tag.dataset.rank=String(rank);
@@ -1738,8 +2138,8 @@ function buildDeployOverlay(){
    tag.setAttribute('role','button');
    tag.tabIndex=0;
    tag.setAttribute('aria-pressed',String(selectedDeployRank===rank));
-   const dieTag=deployPlan.diesPerSlot>1?(isPcie?`·C${d}`:`·D${d}`):'';
-   const ppTag=deployPlan.pp>1?`·P${ppStage}`:'';
+   const dieTag=plan.diesPerSlot>1?(isPcie?`·C${d}`:`·D${d}`):'';
+   const ppTag=plan.pp>1?`·P${ppStage}`:'';
    const tagFull=`R${rank}${dieTag}${ppTag}${isOom?' !':(isWarn?' ?':'')}`;
    const tagCompact=`R${rank}${isOom?'!':(isWarn?'?':'')}`;
    tag.textContent=tagFull;
@@ -1769,8 +2169,46 @@ function buildDeployOverlay(){
   overlayRoot.add(mesh);
   deployArcEntries.push({fromRank,toRank,kind,radius,mesh});
  };
- for(const arc of computeDeployArcs(deployPlan)){
+ for(const arc of computeDeployArcsForNode(plan,nodeStart,nodeEnd)){
   addArc(arc.fromRank,arc.toRank,arc.kind);
+ }
+ // Clean rear RoCE cross-node / cross-pool exit indicators
+ const rearExits=computeRearCrossNodeExits(plan,safeNode,deploySession);
+ if(rearExits.length){
+  const netPart=parts.find(o=>o.userData.kind==='network')||server;
+  const nCount=rearExits.length;
+  rearExits.forEach((ex,idx)=>{
+   const mat=ex.kind==='oom'?DEPLOY_MATS.oom:(ex.kind==='pp'?DEPLOY_MATS.ppArc:(ex.kind==='dp'?DEPLOY_MATS.dpArc:DEPLOY_MATS.tpArc));
+   const exitGroup=new THREE.Group();
+   const stubGeo=new THREE.CylinderGeometry(.024,.024,.88,8);
+   stubGeo.rotateX(Math.PI/2);
+   addOverlayMesh(exitGroup,stubGeo,mat,0,0,-.46);
+   const coneGeo=new THREE.ConeGeometry(.062,.19,10);
+   coneGeo.rotateX(ex.dir==='in'?Math.PI/2:-Math.PI/2);
+   addOverlayMesh(exitGroup,coneGeo,mat,0,0,ex.dir==='in'?-.06:-.94);
+   const dot=new THREE.Mesh(DEPLOY_PORT_GEO,mat);
+   dot.userData.ownGeo=false;dot.userData.ownMat=false;
+   exitGroup.add(dot);
+   overlayRoot.add(exitGroup);
+   let tagEl=null,tickEl=null;
+   if(labelsHost){
+    tagEl=document.createElement('div');
+    tagEl.className=`deploy-roce-tag is-${ex.kind}`;
+    tagEl.dataset.testid=`deploy-roce-exit-${idx}`;
+    tagEl.textContent=ex.label;
+    labelsHost.append(tagEl);
+    if(linesSvg){
+     tickEl=document.createElementNS(NS,'path');
+     tickEl.setAttribute('fill','none');
+     tickEl.setAttribute('stroke',ex.kind==='oom'?'#b54237':(ex.kind==='pp'?'#9a4b86':'#087f73'));
+     tickEl.setAttribute('stroke-width','1.2');
+     tickEl.setAttribute('stroke-dasharray','3 2');
+     linesSvg.append(tickEl);
+    }
+   }
+   const xSpread=(idx-(nCount-1)*0.5)*1.15;
+   deployRearExits.push({ex,netPart,xSpread,exitGroup,tagEl,tickEl,anchorWorld:new THREE.Vector3()});
+  });
  }
 }
 
@@ -1834,11 +2272,31 @@ function updateDeployOverlayPositions(){
   const curve=new THREE.CatmullRomCurve3([pA,cMid,pB]);
   updateTubeGeoInPlace(arc.mesh.geometry,curve,arc.radius);
  }
+ if(deployRearExits.length){
+  const rearZByFile={
+   'atlas-800t-a2':-4.23,'atlas-800i-a3':-4.50,'atlas-800-3000':-4.05,'ascend-950dt':-4.28,
+   'dgx-h100':-4.60,'dgx-b200':-4.60,'gb200-nvl72':-4.26,'h100-nvl-pcie':-4.20
+  };
+  const baseRearZ=rearZByFile[MODELS[currentModel]?.file]||-4.25;
+  const netBox=new THREE.Box3();
+  for(const rx of deployRearExits){
+   let anchorZ=baseRearZ,anchorY=server.position.y+Math.min(1.4,(MODELS[currentModel]?.height||1.75)*.55);
+   if(rx.netPart&&rx.netPart!==server){
+    netBox.setFromObject(rx.netPart);
+    if(Number.isFinite(netBox.min.z)){
+     anchorZ=netBox.min.z-.04;
+     anchorY=(netBox.min.y+netBox.max.y)*.5;
+    }
+   }
+   rx.exitGroup.position.set(rx.xSpread,anchorY,anchorZ);
+   rx.anchorWorld.set(rx.xSpread,anchorY+.20,anchorZ-.92);
+  }
+ }
  projectDeployLabels();
 }
 
 function projectDeployLabels(){
- if(!isDeployOverlayActive()||!deployColEntries.length)return;
+ if(!isDeployOverlayActive()||(!deployColEntries.length&&!deployRearExits.length))return;
  const rect=$('#stage').getBoundingClientRect();
  const w=rect.width||1,h=rect.height||1,compact=w<540;
  const linesSvg=$('#deploy-label-lines');
@@ -1860,6 +2318,19 @@ function projectDeployLabels(){
   const ax=(ndc.x*.5+.5)*w,ay=(-ndc.y*.5+.5)*h;
   const halfW=Math.max(18,txt.length*4.3+(compact?6:10));
   vis.push({item,ax,ay,tx:ax,ty:ay-(item.rank%2===0?14:3),halfW});
+ }
+ for(const rx of deployRearExits){
+  if(!rx.tagEl)continue;
+  const ndc=rx.anchorWorld.clone().project(camera);
+  if(ndc.z>1){
+   rx.tagEl.style.display='none';
+   if(rx.tickEl)rx.tickEl.setAttribute('d','');
+   continue;
+  }
+  rx.tagEl.style.display='';
+  const ax=(ndc.x*.5+.5)*w,ay=(-ndc.y*.5+.5)*h;
+  const halfW=Math.max(46,(rx.tagEl.offsetWidth||110)*.5);
+  vis.push({item:{rank:0,tagEl:rx.tagEl,tickEl:rx.tickEl},ax,ay,tx:ax,ty:ay-10,halfW});
  }
  const tagH=compact?19:24;
  const bannerEl=$('#deploy-banner');
@@ -1911,10 +2382,54 @@ function projectDeployLabels(){
  }
 }
 
+function appendDeployBreadcrumbs(banner,plan){
+ if(!deploySession)return;
+ const isPd=deploySession.mode==='pd';
+ const isMulti=deploySession.mode==='single'&&plan&&plan.nodeCount>1;
+ if(!isPd&&!isMulti)return;
+ ensureDeployShardStyles();
+ const nav=document.createElement('nav');
+ nav.className='deploy-breadcrumbs';
+ nav.dataset.testid='deploy-breadcrumbs';
+ nav.setAttribute('aria-label','3D 集群与双池导航');
+ const addCrumb=(label,active,testId,onClick)=>{
+  const b=document.createElement('button');
+  b.type='button';
+  b.className='deploy-crumb-btn'+(active?' is-active':'');
+  b.dataset.testid=testId;
+  b.setAttribute('aria-pressed',String(active));
+  b.textContent=label;
+  b.onclick=onClick;
+  nav.append(b);
+ };
+ const addSep=()=>{
+  const s=document.createElement('span');
+  s.className='deploy-crumb-sep';
+  s.textContent='|';
+  nav.append(s);
+ };
+ if(isPd){
+  const pSpec=MODELS[deploySession.prefill.targetModel];
+  const dSpec=MODELS[deploySession.decode.targetModel];
+  addCrumb('返回 PD 全景',level==='pd-overview','crumb-pd-overview',()=>enterMacroOverview());
+  addSep();
+  addCrumb(`P 池单机 (${pSpec?.short||deploySession.prefill.cardId})`,level===2&&activeDeployPoolRole==='prefill','crumb-pd-prefill',()=>enterDeployPoolSingleNode('prefill',0));
+  addSep();
+  addCrumb(`D 池单机 (${dSpec?.short||deploySession.decode.cardId})`,level===2&&activeDeployPoolRole==='decode','crumb-pd-decode',()=>enterDeployPoolSingleNode('decode',0));
+ }else if(isMulti){
+  const safeNode=Math.max(0,Math.min(plan.nodeCount-1,selectedDeployNode));
+  addCrumb(`返回集群全景 (${plan.nodeCount} 节点)`,level==='cluster','crumb-cluster-overview',()=>enterMacroOverview());
+  addSep();
+  addCrumb(`单机拆解 · Node #${safeNode}`,level===2,'crumb-cluster-node',()=>enterDeployClusterNode(safeNode));
+ }
+ banner.append(nav);
+}
+
 function updateDeployBanner(){
  const banner=$('#deploy-banner');
  if(!banner)return;
- if(!deployPlan){
+ const plan=getActiveDeployPlan();
+ if(!deploySession||!plan){
   banner.hidden=true;
   delete document.body.dataset.deploy;
   return;
@@ -1922,13 +2437,48 @@ function updateDeployBanner(){
  document.body.dataset.deploy='true';
  banner.hidden=false;
  banner.replaceChildren();
- const targetInfo=MODELS[deployPlan.targetModel];
- if(currentModel!==deployPlan.targetModel){
+ ensureDeployShardStyles();
+ appendDeployBreadcrumbs(banner,plan);
+
+ if(level==='pd-overview'&&deploySession.mode==='pd'){
+  const pPool=deploySession.prefill,dPool=deploySession.decode;
+  const spec=resolveCustomSpecOverride(DEPLOY_MODEL_SPECS[deploySession.modelKey]||DEPLOY_MODEL_SPECS['qwen3-8b']);
+  const conn=describePdConnector(deploySession.connector,deploySession.pdCrossBlocked,pPool,dPool,spec,deploySession.kvHeadMergeRatio);
+  const pShort=MODELS[pPool.targetModel]?.short||pPool.cardId;
+  const dShort=MODELS[dPool.targetModel]?.short||dPool.cardId;
+  const head=document.createElement('div');head.className='deploy-banner-head';
+  const title=document.createElement('div');title.className='deploy-banner-title';
+  const pModel=document.createElement('span');pModel.className='deploy-pill';pModel.textContent=`${deploySession.modelName} · PD 分离双池全景`;
+  const pTopo=document.createElement('span');pTopo.className='deploy-pill is-tp';pTopo.textContent=`${pPool.instanceCount}P (${pShort} TP${pPool.tp}) ⇄ ${dPool.instanceCount}D (${dShort} TP${dPool.tp})`;
+  title.append(pModel,pTopo);
+  if(deploySession.pdCrossBlocked){
+   const pBlk=document.createElement('span');pBlk.className='deploy-pill is-oom';
+   pBlk.textContent=`跨池阻断：${conn.blockReason}`;
+   title.append(pBlk);
+  }
+  head.append(title);
+  const metrics=document.createElement('div');metrics.className='deploy-banner-metrics';
+  const xfer=Number.isFinite(deploySession.singleReqTransferMiB)&&deploySession.singleReqTransferMiB>0?`<span>单请求 KV 传输 <b>${deploySession.singleReqTransferMiB.toFixed(1)} MiB</b></span>`:'';
+  metrics.innerHTML=`<span>连接器 <b>${conn.connName}</b></span><span>映射 <b>${conn.tpMap}</b></span><span>P 单卡权重/KV <b>${pPool.weightGiB.toFixed(1)}/${pPool.kvGiB.toFixed(1)}G</b></span><span>D 单卡权重/KV <b>${dPool.weightGiB.toFixed(1)}/${dPool.kvGiB.toFixed(1)}G</b></span>${xfer}`;
+  const legend=document.createElement('div');legend.className='deploy-legend';
+  const items=[['#c78300','权重','box'],['#4c65b6','KV Cache','box'],['#9a4b86','运行态/图/HCCL','box'],[deploySession.pdCrossBlocked?'#b54237':'#087f73',deploySession.pdCrossBlocked?'RDMA 阻断通道':'RDMA KV 走廊 (点击左/右池钻入单机)','arc']];
+  for(const [col,lbl,shape] of items){
+   const sw=document.createElement('span');sw.className='deploy-swatch';
+   const ic=document.createElement('i');
+   if(shape==='arc'){ic.className='is-arc';ic.style.background=col;}else ic.style.background=col;
+   sw.append(ic,document.createTextNode(lbl));legend.append(sw);
+  }
+  banner.append(head,metrics,legend);
+  return;
+ }
+
+ const targetInfo=MODELS[plan.targetModel];
+ if(level!=='cluster'&&currentModel!==plan.targetModel){
   const head=document.createElement('div');
   head.className='deploy-banner-head';
   const title=document.createElement('div');
   title.className='deploy-banner-title';
-  const mp=document.createElement('span');mp.className='deploy-pill';mp.textContent=deployPlan.modelName;
+  const mp=document.createElement('span');mp.className='deploy-pill';mp.textContent=plan.modelName;
   const txt=document.createElement('span');
   txt.textContent=`当前浏览 ${MODELS[currentModel].name}（原部署方案对应 ${targetInfo.name}，已自动隐藏显存染色柱）`;
   title.append(mp,txt);
@@ -1937,48 +2487,55 @@ function updateDeployBanner(){
   btn.textContent='已切换硬件视图 · 点击切回原部署机型';
   btn.onclick=async()=>{
    if(level!==2)level=2;
-   await loadModel(deployPlan.targetModel);
+   await loadModel(plan.targetModel);
   };
   head.append(title,btn);
   banner.append(head);
   return;
  }
- const topoParts=[`TP=${deployPlan.tp}`];
- if(deployPlan.pp>1)topoParts.push(`PP=${deployPlan.pp}`);
- if(deployPlan.dp>1)topoParts.push(`DP=${deployPlan.dp}`);
- if(deployPlan.pcp>1)topoParts.push(`PCP=${deployPlan.pcp}`);
- if(deployPlan.dcp>1)topoParts.push(`DCP=${deployPlan.dcp}`);
- if(deployPlan.ep)topoParts.push('EP=开');
- const used=deployPlan.weightGiB+deployPlan.kvGiB+deployPlan.runtimeGiB;
- const headroom=Math.max(0,deployPlan.cardGiB-used);
- const explicitHeadroomRisk=(deployPlan.oomStatus==='headroom_risk'||Boolean(deployPlan.headroomRisk))&&!deployPlan.headroomOverflow&&deployPlan.oomStatus!=='headroom_overflow';
- const physOver=!explicitHeadroomRisk&&used>deployPlan.cardGiB+.005;
- const hardBudgetOom=['weights_exceed_budget','weights_plus_activation_exceed_budget','non_kv_exceeds_budget','headroom_overflow'].includes(deployPlan.oomStatus);
- const isOom=physOver||hardBudgetOom||Boolean(deployPlan.headroomOverflow)||deployPlan.weightGiB+deployPlan.kvGiB>deployPlan.u*deployPlan.cardGiB+.02;
- const hasAdmissionOrTightWarn=['insufficient_for_single_max_len_seq','tight_budget_oom_risk'].includes(deployPlan.oomStatus);
+ const topoParts=[`TP=${plan.tp}`];
+ if(plan.pp>1)topoParts.push(`PP=${plan.pp}`);
+ if(plan.dp>1)topoParts.push(`DP=${plan.dp}`);
+ if(plan.pcp>1)topoParts.push(`PCP=${plan.pcp}`);
+ if(plan.dcp>1)topoParts.push(`DCP=${plan.dcp}`);
+ if(plan.ep)topoParts.push('EP=开');
+ const safeNode=Math.max(0,Math.min(plan.nodeCount-1,selectedDeployNode));
+ if(safeNode!==selectedDeployNode)selectedDeployNode=safeNode;
+ const nStart=safeNode*plan.ranksPerNode;
+ const nEnd=Math.min(plan.totalRanks,nStart+plan.ranksPerNode);
+ const used=plan.weightGiB+plan.kvGiB+plan.runtimeGiB;
+ const headroom=Math.max(0,plan.cardGiB-used);
+ const explicitHeadroomRisk=(plan.oomStatus==='headroom_risk'||Boolean(plan.headroomRisk))&&!plan.headroomOverflow&&plan.oomStatus!=='headroom_overflow';
+ const physOver=!explicitHeadroomRisk&&used>plan.cardGiB+.005;
+ const hardBudgetOom=['weights_exceed_budget','weights_plus_activation_exceed_budget','non_kv_exceeds_budget','headroom_overflow'].includes(plan.oomStatus);
+ const isOom=physOver||hardBudgetOom||Boolean(plan.headroomOverflow)||plan.weightGiB+plan.kvGiB>plan.u*plan.cardGiB+.02;
+ const hasAdmissionOrTightWarn=['insufficient_for_single_max_len_seq','tight_budget_oom_risk'].includes(plan.oomStatus);
  const hasHeadroomRisk=!isOom&&explicitHeadroomRisk;
  const head=document.createElement('div');head.className='deploy-banner-head';
  const title=document.createElement('div');title.className='deploy-banner-title';
- const pModel=document.createElement('span');pModel.className='deploy-pill';pModel.textContent=`${deployPlan.modelName} · ${topoParts.join(' · ')}`;
+ const poolPrefix=deploySession.mode==='pd'?(activeDeployPoolRole==='decode'?'[D 池] ':'[P 池] '):'';
+ const pModel=document.createElement('span');pModel.className='deploy-pill';pModel.textContent=`${poolPrefix}${plan.modelName} · ${topoParts.join(' · ')}`;
  const pNode=document.createElement('span');
- if(deployPlan.totalRanks>deployPlan.ranksPerNode){
+ if(plan.totalRanks>plan.ranksPerNode){
   pNode.className='deploy-pill is-multinode';
-  pNode.textContent=`共 ${deployPlan.totalRanks} Ranks（跨 ${deployPlan.nodeCount} 台整机 · 当前展示第 1 节点本机槽位）`;
+  pNode.textContent=level==='cluster'
+   ?`共 ${plan.totalRanks} Ranks · ${plan.nodeCount} 台整机（点击任意机箱钻入单机内部）`
+   :`共 ${plan.totalRanks} Ranks（${plan.nodeCount} 台整机 · 当前 3D 展示节点 #${safeNode}：R${nStart}–R${nEnd-1}）`;
  }else{
   pNode.className='deploy-pill is-tp';
-  const dualTxt=deployPlan.diesPerSlot>1?` · 单槽双${deployPlan.dieWord}`:'';
-  pNode.textContent=`本机 ${deployPlan.totalRanks}/${deployPlan.ranksPerNode} 逻辑 Ranks（激活 ${deployPlan.activePhysicalSlots}/${deployPlan.physicalSlots} 物理槽${dualTxt}）`;
+  const dualTxt=plan.diesPerSlot>1?` · 单槽双${plan.dieWord}`:'';
+  pNode.textContent=`本机 ${plan.totalRanks}/${plan.ranksPerNode} 逻辑 Ranks（激活 ${plan.activePhysicalSlots}/${plan.physicalSlots} 物理槽${dualTxt}）`;
  }
  title.append(pModel,pNode);
  if(isOom){
   const pOom=document.createElement('span');pOom.className='deploy-pill is-oom';
-  const oomLabel=hardBudgetOom?DEPLOY_OOM_LABELS[deployPlan.oomStatus]:(deployPlan.headroomOverflow||physOver?DEPLOY_OOM_LABELS.headroom_overflow:'超出 u 预算上限');
+  const oomLabel=hardBudgetOom?DEPLOY_OOM_LABELS[plan.oomStatus]:(plan.headroomOverflow||physOver?DEPLOY_OOM_LABELS.headroom_overflow:'超出 u 预算上限');
   pOom.textContent=`OOM 超支：${oomLabel}`;
   title.append(pOom);
  }
  if(hasAdmissionOrTightWarn){
   const pWarn=document.createElement('span');pWarn.className='deploy-pill is-multinode';
-  pWarn.textContent=`容量/准入告警：${DEPLOY_OOM_LABELS[deployPlan.oomStatus]}`;
+  pWarn.textContent=`容量/准入告警：${DEPLOY_OOM_LABELS[plan.oomStatus]}`;
   title.append(pWarn);
  }
  if(hasHeadroomRisk){
@@ -1986,13 +2543,13 @@ function updateDeployBanner(){
   pRisk.textContent=`录图告警：${DEPLOY_OOM_LABELS.headroom_risk}`;
   title.append(pRisk);
  }
- if(deployPlan.q1Blocked){
+ if(plan.q1Blocked){
   const pBlk=document.createElement('span');pBlk.className='deploy-pill is-oom';
   pBlk.textContent='配置阻断：存在硬件/精度/拓扑不兼容项';
   title.append(pBlk);
  }
  head.append(title);
- if(level!==2){
+ if(level!==2&&level!=='cluster'){
   const lBtn=document.createElement('button');
   lBtn.type='button';lBtn.className='deploy-action-btn';
   lBtn.textContent='切至「展开内部」查看 3D 显存柱 →';
@@ -2000,14 +2557,22 @@ function updateDeployBanner(){
   head.append(lBtn);
  }
  const metrics=document.createElement('div');metrics.className='deploy-banner-metrics';
- metrics.innerHTML=`<span>单 Rank 容量 <b>${deployPlan.cardGiB} GiB</b> (u=${deployPlan.u.toFixed(2)})</span><span>常驻权重 <b>${deployPlan.weightGiB.toFixed(2)} GiB</b></span><span>可用 KV <b>${deployPlan.kvGiB.toFixed(2)} GiB</b></span><span>运行态/图/HCCL <b>${deployPlan.runtimeGiB.toFixed(2)} GiB</b></span><span>物理余量 <b>${headroom.toFixed(2)} GiB</b></span>`;
+ metrics.innerHTML=`<span>单 Rank 容量 <b>${plan.cardGiB} GiB</b> (u=${plan.u.toFixed(2)})</span><span>常驻权重 <b>${plan.weightGiB.toFixed(2)} GiB</b></span><span>可用 KV <b>${plan.kvGiB.toFixed(2)} GiB</b></span><span>运行态/图/HCCL <b>${plan.runtimeGiB.toFixed(2)} GiB</b></span><span>物理余量 <b>${headroom.toFixed(2)} GiB</b></span>`;
  const legend=document.createElement('div');legend.className='deploy-legend';
  const items=[['#c78300','权重','box'],['#4c65b6','KV Cache','box'],['#9a4b86','运行态/录图/HCCL','box'],['','1−u 预留虚框','u']];
- if(deployPlan.tp>1)items.push(['#087f73',deployPlan.pcp>1?'TP/PCP 组内通信':'TP 组内通信','arc']);
- else if(deployPlan.pcp>1)items.push(['#087f73','PCP 上下文组通信','arc']);
- if(deployPlan.pp>1||(deployPlan.dp>1&&deployPlan.ep))items.push(['#9a4b86','PP/EP 跨组互联','arc']);
- if(deployPlan.dp>1&&!deployPlan.ep)items.push(['#5b75a6','DP 副本分组','arc']);
- if(deployPlan.pp>1)items.push(['#c78300','PP>1 柱高=瓶颈段峰值','box']);
+ if(level==='cluster'){
+  const cSpec=resolveCustomSpecOverride(DEPLOY_MODEL_SPECS[plan.modelKey]||DEPLOY_MODEL_SPECS['qwen3-8b']);
+  const isMoeFlatDp=Boolean(cSpec.moe&&plan.dp>1&&!plan.ep);
+  if(plan.pp>1)items.push(['#9a4b86','跨机 PP 紫线','arc']);
+  if(plan.ep||isMoeFlatDp||plan.tp*plan.pcp>plan.ranksPerNode)items.push(['#087f73',isMoeFlatDp?'跨机 MoE DP/TP 青线':'跨机 EP/TP 青线','arc']);
+  if(plan.dp>1&&!plan.ep&&!isMoeFlatDp)items.push(['#5b75a6','跨机 DP 蓝虚线','arc']);
+ }else{
+  if(plan.tp>1)items.push(['#087f73',plan.pcp>1?'TP/PCP 组内通信':'TP 组内通信','arc']);
+  else if(plan.pcp>1)items.push(['#087f73','PCP 上下文组通信','arc']);
+  if(plan.pp>1||(plan.dp>1&&plan.ep))items.push(['#9a4b86','PP/EP 跨组互联','arc']);
+  if(plan.dp>1&&!plan.ep)items.push(['#5b75a6','DP 副本分组','arc']);
+  if(plan.pp>1)items.push(['#c78300',plan.ppStageBars?.length?'PP>1 柱高=各段真实水位':'PP>1 柱高=瓶颈段峰值','box']);
+ }
  if(isOom)items.push(['#b54237',physOver?'超出物理显存 OOM':'越过 u 预算上限警示','box']);
  for(const [col,lbl,shape] of items){
   const sw=document.createElement('span');sw.className='deploy-swatch';
@@ -2018,30 +2583,27 @@ function updateDeployBanner(){
   sw.append(ic,document.createTextNode(lbl));
   legend.append(sw);
  }
- ensureDeployShardStyles();
  const rankBar=document.createElement('div');
  rankBar.className='deploy-rank-bar';
  rankBar.dataset.testid='deploy-rank-selector';
  const rLabel=document.createElement('span');
  rLabel.className='deploy-rank-bar-label';
- rLabel.textContent='单卡切分透视：';
+ rLabel.textContent=level==='cluster'?'直跳单机节点：':'单卡切分透视：';
  rankBar.append(rLabel);
- const safeNode=Math.max(0,Math.min(deployPlan.nodeCount-1,selectedDeployNode));
- if(safeNode!==selectedDeployNode)selectedDeployNode=safeNode;
- if(deployPlan.nodeCount>1){
+ if(plan.nodeCount>1){
   const nSwitch=document.createElement('span');
   nSwitch.className='deploy-node-switcher';
   nSwitch.dataset.testid='deploy-node-selector';
-  if(deployPlan.nodeCount<=8){
-   for(let n=0;n<deployPlan.nodeCount;n++){
+  if(plan.nodeCount<=8){
+   for(let n=0;n<plan.nodeCount;n++){
     const nb=document.createElement('button');
     nb.type='button';
-    nb.className='deploy-node-pill'+(safeNode===n?' is-active':'');
+    nb.className='deploy-node-pill'+(level===2&&safeNode===n?' is-active':'');
     nb.dataset.testid=`deploy-node-pill-${n}`;
     nb.dataset.node=String(n);
-    nb.setAttribute('aria-pressed',String(safeNode===n));
-    nb.textContent=n===0?'节点 #0 (本机)':`节点 #${n}`;
-    nb.onclick=()=>selectDeployNode(n);
+    nb.setAttribute('aria-pressed',String(level===2&&safeNode===n));
+    nb.textContent=`Node #${n}`;
+    nb.onclick=()=>level==='cluster'?enterDeployClusterNode(n):selectDeployNode(n);
     nSwitch.append(nb);
    }
   }else{
@@ -2049,49 +2611,94 @@ function updateDeployBanner(){
    sel.className='deploy-node-select';
    sel.dataset.testid='deploy-node-select';
    sel.setAttribute('aria-label','选择节点查看对应 Ranks');
-   for(let n=0;n<deployPlan.nodeCount;n++){
+   for(let n=0;n<plan.nodeCount;n++){
     const opt=document.createElement('option');
     opt.value=String(n);
-    opt.textContent=n===0?`节点 #0 (本机 · R0–R${deployPlan.ranksPerNode-1})`:`节点 #${n} (R${n*deployPlan.ranksPerNode}–R${Math.min(deployPlan.totalRanks,(n+1)*deployPlan.ranksPerNode)-1})`;
+    opt.textContent=`Node #${n} (R${n*plan.ranksPerNode}–R${Math.min(plan.totalRanks,(n+1)*plan.ranksPerNode)-1})`;
     if(n===safeNode)opt.selected=true;
     sel.append(opt);
    }
-   sel.onchange=()=>selectDeployNode(Number(sel.value));
+   sel.onchange=()=>level==='cluster'?enterDeployClusterNode(Number(sel.value)):selectDeployNode(Number(sel.value));
    nSwitch.append(sel);
   }
   rankBar.append(nSwitch);
  }
- const rankIds=[];
- const nStart=safeNode*deployPlan.ranksPerNode;
- const nEnd=Math.min(deployPlan.totalRanks,nStart+deployPlan.ranksPerNode);
- for(let r=nStart;r<nEnd;r++)rankIds.push(r);
- const useShortPill=rankIds.length>8||deployPlan.nodeCount>1;
- for(const r of rankIds){
-  const rb=document.createElement('button');
-  rb.type='button';
-  const isRemote=r>=deployPlan.ranksPerNode;
-  rb.className='deploy-rank-pill'+(isRemote?' is-remote':'')+(selectedDeployRank===r?' is-active':'');
-  rb.dataset.testid=`deploy-rank-pill-${r}`;
-  rb.dataset.rank=String(r);
-  rb.setAttribute('aria-label',`Rank ${r}`);
-  rb.setAttribute('aria-pressed',String(selectedDeployRank===r));
-  rb.textContent=isRemote?`R${r}·N${Math.floor(r/deployPlan.ranksPerNode)}`:(useShortPill?`R${r}`:`Rank ${r}`);
-  rb.onclick=()=>selectDeployRank(selectedDeployRank===r?null:r);
-  rankBar.append(rb);
+ if(level!=='cluster'){
+  const rankIds=[];
+  for(let r=nStart;r<nEnd;r++)rankIds.push(r);
+  const useShortPill=rankIds.length>8||plan.nodeCount>1;
+  for(const r of rankIds){
+   const rb=document.createElement('button');
+   rb.type='button';
+   rb.className='deploy-rank-pill'+(selectedDeployRank===r?' is-active':'');
+   rb.dataset.testid=`deploy-rank-pill-${r}`;
+   rb.dataset.rank=String(r);
+   rb.setAttribute('aria-label',`Rank ${r}`);
+   rb.setAttribute('aria-pressed',String(selectedDeployRank===r));
+   rb.textContent=useShortPill?`R${r}`:`Rank ${r}`;
+   rb.onclick=()=>selectDeployRank(selectedDeployRank===r?null:r);
+   rankBar.append(rb);
+  }
  }
  const rHint=document.createElement('span');
  rHint.className='deploy-rank-bar-hint';
  const panelDir=innerWidth<=850?'下方':'右侧';
- rHint.textContent=selectedDeployRank===null?'点选 Rank 或 3D 模组查看该卡权重与 KV 切分':`已在${panelDir}展开「单卡权重与缓存切分卡」`;
+ rHint.textContent=level==='cluster'
+  ?'点击机柜内任意实机或上方节点按钮钻入单机拆解'
+  :(selectedDeployRank===null?'点选 Rank 或 3D 模组查看该卡权重解剖与切分':`已在${panelDir}展开「单卡权重与缓存切分卡」`);
  rankBar.append(rHint);
  banner.append(head,metrics,legend,rankBar);
 }
 
+const WEIGHT_ANATOMY_BUCKETS=[
+ ['attn','Attention','#286151'],
+ ['dense','稠密 FFN','#4a7c6f'],
+ ['routed','路由专家','#c78300'],
+ ['eplb','EPLB 冗余','#d95f02'],
+ ['shared','共享专家','#8c6d1f'],
+ ['embed','词表/LM Head','#4c65b6'],
+ ['norm','Norm/Router','#7a8580'],
+ ['scale','量化 Scale','#9a4b86'],
+ ['nz','NZ 对齐','#b54237'],
+ ['engram','Engram HBM','#5b75a6']
+];
+function buildWeightAnatomyEl(anatomy,stageW){
+ if(!anatomy)return null;
+ const nonZero=WEIGHT_ANATOMY_BUCKETS.map(([k,lbl,col])=>({k,lbl,col,val:anatomy[k]||0})).filter(x=>x.val>0.0005);
+ const sum=nonZero.reduce((acc,x)=>acc+x.val,0);
+ if(!nonZero.length||sum<=0)return null;
+ const box=document.createElement('div');
+ box.className='deploy-anatomy-box';
+ box.dataset.testid='deploy-weight-anatomy';
+ const hd=document.createElement('div');
+ hd.className='deploy-anatomy-head';
+ hd.innerHTML=`<b>单卡权重解剖 (GiB)</b><span>合计 ${(stageW??sum).toFixed(2)} GiB</span>`;
+ const bar=document.createElement('div');
+ bar.className='deploy-anatomy-bar';
+ const leg=document.createElement('div');
+ leg.className='deploy-anatomy-legend';
+ for(const item of nonZero){
+  const pct=Math.max(1,(item.val/sum)*100);
+  const seg=document.createElement('span');
+  seg.className='deploy-anatomy-seg';
+  seg.style.width=`${pct.toFixed(2)}%`;
+  seg.style.background=item.col;
+  seg.title=`${item.lbl}: ${item.val.toFixed(3)} GiB`;
+  bar.append(seg);
+  const li=document.createElement('span');
+  li.className='deploy-anatomy-item';
+  li.innerHTML=`<i style="background:${item.col}"></i>${item.lbl} ${item.val.toFixed(2)}G`;
+  leg.append(li);
+ }
+ box.append(hd,bar,leg);
+ return box;
+}
 function updateDeployShardCard(){
  const panelEl=$('.panel');
  if(!panelEl)return;
  let card=document.getElementById('deploy-shard-card');
- if(!deployPlan||currentModel!==deployPlan.targetModel||level!==2||selectedDeployRank===null){
+ const plan=getActiveDeployPlan();
+ if(!plan||currentModel!==plan.targetModel||level!==2||selectedDeployRank===null){
   if(card){card.hidden=true;card.replaceChildren();}
   return;
  }
@@ -2103,7 +2710,7 @@ function updateDeployShardCard(){
   card.setAttribute('aria-label','单卡权重与缓存切分卡');
   panelEl.prepend(card);
  }
- const info=computeDeployRankShard(deployPlan,selectedDeployRank);
+ const info=computeDeployRankShard(plan,selectedDeployRank,selectedDeployNode);
  card.hidden=false;
  card.replaceChildren();
  const head=document.createElement('div');head.className='deploy-shard-head';
@@ -2126,6 +2733,8 @@ function updateDeployShardCard(){
   const bNode=document.createElement('span');bNode.className='deploy-shard-badge is-warn';bNode.textContent=info.multiNodeNote;
   badges.append(bNode);
  }
+
+ const anatomyEl=buildWeightAnatomyEl(info.anatomy,info.stageBar?info.stageBar.wGiB:plan.weightGiB);
 
  const rows=document.createElement('div');rows.className='deploy-shard-rows';
  const addRow=(cls,lbl,val)=>{
@@ -2156,12 +2765,14 @@ function updateDeployShardCard(){
   };
   foot.append(tdBtn);
  }
- card.append(head,badges,rows,foot);
+ if(anatomyEl)card.append(head,badges,anatomyEl,rows,foot);
+ else card.append(head,badges,rows,foot);
  panelEl.scrollTop=0;
 }
 
 function rebuild(){
  clearHover();
+ deployMacro.clear();
  hasSyncedDeployMats=false;
  disposeGroup(cabinetRoot);
  disposeGroup(serverRoot);
@@ -2174,7 +2785,7 @@ function rebuild(){
  dieFlowLastTs=0;
  dieFlowPlaying=dieFlowMode!=='off'&&!DIE_FLOW_REDUCE_MOTION;
  clearDeployLabels();
- deployColEntries=[];deployArcEntries=[];activeDeployPartSet=new Set();deployPickables=[];
+ deployColEntries=[];deployArcEntries=[];deployRearExits=[];activeDeployPartSet=new Set();deployPickables=[];
  if(guideDotsMesh)guideDotsMesh.visible=false;
  if(guideLinesObj)guideLinesObj.visible=false;
  const p=MODELS[currentModel];
@@ -2810,10 +3421,39 @@ function updatePresets(){
 
 function applyLevel(){
  clearHover();
- const p=MODELS[currentModel];
+ deployMacro.clearHover();
  if(level===4&&!['npu','gpu'].includes(selection?.userData.kind)){
   defaultModule();
  }
+ if(isMacroLevel()){
+  cabinetRoot.visible=false;
+  serverRoot.visible=false;
+  guideRoot.visible=false;
+  focusRoot.visible=false;
+  overlayRoot.visible=false;
+  dieFlowRoot.visible=false;
+  doorButton.hidden=true;
+  plinth.visible=false;
+  syncDeployServerMaterials(false);
+  const spec=deploySession?resolveCustomSpecOverride(DEPLOY_MODEL_SPECS[deploySession.modelKey]||DEPLOY_MODEL_SPECS['qwen3-8b']):null;
+  if(level==='cluster'&&deploySession?.mode==='single'){
+   deployMacro.buildCluster(deploySession.pool,templates,spec);
+   deployMacro.tick(0,DIE_FLOW_REDUCE_MOTION);
+   macroAnimLastTs=0;
+  }else if(level==='pd-overview'&&deploySession?.mode==='pd'){
+   deployMacro.buildPdOverview(deploySession,templates,spec);
+   deployMacro.tick(0,DIE_FLOW_REDUCE_MOTION);
+   macroAnimLastTs=0;
+  }
+  buildDieCallouts();
+  rebuildDieFlow();
+  frame();
+  updateUI();
+  deployMacro.projectLabels();
+  return;
+ }
+ deployMacro.clear();
+ if(!SITE)plinth.visible=true;
  cabinetRoot.visible=level===0;
  serverRoot.visible=level===1||level===2;
  guideRoot.visible=level===2;
@@ -2821,6 +3461,7 @@ function applyLevel(){
  doorButton.hidden=level!==0;
  plinth.scale.setScalar(level===0?.7:level>=3?.22:1);
  if(level!==2)syncDeployServerMaterials(false);
+ if(level===2&&isDeployOverlayActive())buildDeployOverlay();
  if((level===3||level===4)&&selection)setFocus(selection);
  applySpread();
  buildDieCallouts();
@@ -2830,15 +3471,22 @@ function applyLevel(){
 }
 
 function setLevel(n){
- level=Math.max(0,Math.min(4,n));
+ if(n==='cluster'||n==='pd-overview'){
+  level=n;
+ }else{
+  level=Math.max(0,Math.min(4,Number(n)||0));
+ }
  applyLevel();
 }
 
 function updateUI(){
  const p=MODELS[currentModel];
+ const activePlan=getActiveDeployPlan();
+ const macro=isMacroLevel();
+ const numLvl=macro?0:level;
  platform=p.vendor;
  $$('[data-level]').forEach(b=>{
-  const on=+b.dataset.level===level;
+  const on=!macro&&+b.dataset.level===level;
   b.classList.toggle('active',on);
   b.setAttribute('aria-current',on?'step':'false');
  });
@@ -2856,57 +3504,84 @@ function updateUI(){
  });
 
  $('#modulelabel').textContent=p.moduleNav;
- $('#formfactor').textContent=p.badge;
+ $('#formfactor').textContent=level==='pd-overview'?'PD 分离双池全景':(level==='cluster'?'多机集群全景':p.badge);
  $('#source').href=p.url;
  $('#download').href='./assets/'+p.file+'.glb';
- $('#previous').disabled=level===0;
- $('#next').disabled=level===4;
- $('#next').textContent=[
-  '抽出服务器 →',
-  '打开机箱 →',
-  '查看'+p.chip+' →',
-  '透视封装晶粒 →',
-  '已至晶粒层'
- ][level];
+ $('#previous').disabled=!macro&&level===0;
+ $('#next').disabled=!macro&&level===4;
+ $('#next').textContent=level==='pd-overview'
+  ?'钻入 P 池单机 →'
+  :(level==='cluster'
+   ?'钻入 Node #0 →'
+   :['抽出服务器 →','打开机箱 →','查看'+p.chip+' →','透视封装晶粒 →','已至晶粒层'][numLvl]);
 
  $('#title').textContent=
+  level==='pd-overview'?`${deploySession?.modelName||p.name} · PD 双池协同`:
+  level==='cluster'?`${activePlan?.modelName||p.name} · ${activePlan?.nodeCount||2} 节点集群`:
   level===0?p.name:
   level===1?p.name:
   level===2?'整机内部结构':
   level===3?(selection?.userData.label||p.moduleNav):
   p.dieTitle;
 
- $('#description').textContent=[
-  `通用 42U 标准机柜示意（含打孔网门、EIA 立柱、竖装双路 PDU、ToR 交换机与光纤理线）。当前编排 ${p.slots} 台 ${p.u}U 整机，可抽出单台逐级拆解。`,
-  `保留 ${p.u}U 整机外形比例、前面板进风导流格栅与背部高速光口/冗余电源细节。点击“背板接口”可环绕查看机箱尾部端口阵列。`,
-  'CPU 主板、加速载板/Riser、散热系统、内存、风扇与电源分层展开，虚线标示部件原位归属。悬停或点击任意部件可独立观察。',
-  selection?.userData.description||'独立观察部件；拖动下方滑杆可分段抬起散热器与金属封装顶盖。',
-  p.dieDesc
- ][level];
+ $('#description').textContent=level==='pd-overview'
+  ?`左侧为 Prefill 池（kv_producer，${MODELS[deploySession.prefill.targetModel]?.short||''}），右侧为 Decode 池（kv_consumer，${MODELS[deploySession.decode.targetModel]?.short||''}），中间经 ${deploySession.connector||'MooncakeConnectorV1'} RDMA 通道搬运 KV 块。点击任意一侧机箱即可钻入对应单机 8/16 卡内部拆解。`
+  :(level==='cluster'
+   ?`在标准 42U 机柜中真实堆叠 ${activePlan?.nodeCount||2} 台 ${p.short} 整机，每台机前缘挂载 HBM 状态条，后部经 RoCE 光口拉出跨机 PP/EP/DP 管线。点击任意机箱即可钻入该节点查看其真实全局 Rank 与每卡显存分布。`
+   :[
+    `通用 42U 标准机柜示意（含打孔网门、EIA 立柱、竖装双路 PDU、ToR 交换机与光纤理线）。当前编排 ${p.slots} 台 ${p.u}U 整机，可抽出单台逐级拆解。`,
+    `保留 ${p.u}U 整机外形比例、前面板进风导流格栅与背部高速光口/冗余电源细节。点击“背板接口”可环绕查看机箱尾部端口阵列。`,
+    'CPU 主板、加速载板/Riser、散热系统、内存、风扇与电源分层展开，虚线标示部件原位归属。悬停或点击任意部件可独立观察。',
+    selection?.userData.description||'独立观察部件；拖动下方滑杆可分段抬起散热器与金属封装顶盖。',
+    p.dieDesc
+   ][numLvl]);
 
- const factRows=(level===0?p.rackFacts:p.serverFacts).map(([k,v])=>
-  deployPlan&&deployPlan.targetModel===currentModel&&deployPlan.cardId==='a2-32g'&&k==='单卡显存'
+ const connShortMap={MooncakeConnectorV1:'Mooncake V1',MooncakeLayerwiseConnector:'Mooncake LW',NixlConnector:'NIXL'};
+ const factRows=(level==='pd-overview'&&deploySession?.mode==='pd'
+  ?[
+   ['P 池规格',`${deploySession.prefill.instanceCount}P · TP${deploySession.prefill.tp}`],
+   ['D 池规格',`${deploySession.decode.instanceCount}D · TP${deploySession.decode.tp}`],
+   ['连接器',connShortMap[deploySession.connector]||'Mooncake V1']
+  ]
+  :(level==='cluster'&&activePlan
+   ?[
+    ['集群节点',`${activePlan.nodeCount} 台整机`],
+    ['逻辑 Ranks',`${activePlan.totalRanks} Ranks`],
+    ['单卡显存',`${activePlan.cardGiB} GiB HBM`]
+   ]
+   :(level===0?p.rackFacts:p.serverFacts))).map(([k,v])=>
+  activePlan&&activePlan.targetModel===currentModel&&activePlan.cardId==='a2-32g'&&k==='单卡显存'
    ?[k,'32 GB HBM (910B4 档)']
    :[k,v]
  );
  $('#facts').innerHTML=factRows.map(([k,v])=>`<div><small>${k}</small><b>${v}</b></div>`).join('');
 
- $('#boundary').textContent=level===0
-  ?'机柜装机台数、顶部交换机与线束为空间尺度示意，不代表厂商整柜交付、供电密度或认证液冷机房方案。'
-  :p.boundary;
+ $('#boundary').textContent=macro
+  ?'集群与 PD 双池布局复用实机 3D 外壳（pruneShell）表达节点数量、异构机型、HBM 状态与逻辑通信通道，不代表实际机房布线图或交换机物理端口编号。'
+  :(level===0
+   ?'机柜装机台数、顶部交换机与线束为空间尺度示意，不代表厂商整柜交付、供电密度或认证液冷机房方案。'
+   :p.boundary);
 
- $('#stagecode').textContent=['01 / CABINET','02 / SERVER','03 / SUBASSEMBLIES','04 / MODULE','05 / SILICON'][level];
- $('#stepnote').textContent=[
-  '从一座机柜，走进计算发生的地方。',
-  '观察前后面板与端口细节，再打开机箱上盖。',
-  '调节展开距离，悬停或点击部件进入独立拆解。',
-  '分段抬起散热器与顶盖，或继续进入封装晶粒透视。',
-  '微距观察封装基板上的计算晶粒、片上分区与高速显存堆栈。'
- ][level];
+ $('#stagecode').textContent=level==='pd-overview'?'00 / PD DUAL-POOL':(level==='cluster'?'00 / CLUSTER':['01 / CABINET','02 / SERVER','03 / SUBASSEMBLIES','04 / MODULE','05 / SILICON'][numLvl]);
+ $('#stepnote').textContent=level==='pd-overview'
+  ?'点击左侧 P 池或右侧 D 池实机，钻入对应单机主板拆解。'
+  :(level==='cluster'
+   ?'点击机柜内任意实机钻入单机主板；点击“背面 RoCE”观察跨机互联管线。'
+   :[
+    '从一座机柜，走进计算发生的地方。',
+    '观察前后面板与端口细节，再打开机箱上盖。',
+    '调节展开距离，悬停或点击部件进入独立拆解。',
+    '分段抬起散热器与顶盖，或继续进入封装晶粒透视。',
+    '微距观察封装基板上的计算晶粒、片上分区与高速显存堆栈。'
+   ][numLvl]);
 
  // Dynamic secondary view button (#rearview)
  const rv=$('#rearview');
- if(level===0){
+ if(level==='cluster'){
+  rv.hidden=false;rv.textContent='背面 RoCE';rv.setAttribute('aria-pressed',String(isRearView));rv.classList.toggle('active',isRearView);
+ }else if(level==='pd-overview'){
+  rv.hidden=false;rv.textContent='背面走廊';rv.setAttribute('aria-pressed',String(isRearView));rv.classList.toggle('active',isRearView);
+ }else if(level===0){
   rv.hidden=false;rv.textContent='背面理线';rv.setAttribute('aria-pressed',String(isRearView));rv.classList.toggle('active',isRearView);
  }else if(level===1||level===2){
   rv.hidden=false;rv.textContent='背板接口';rv.setAttribute('aria-pressed',String(isRearView));rv.classList.toggle('active',isRearView);
@@ -2921,7 +3596,7 @@ function updateUI(){
  updatePresets();
 
  $('#components').replaceChildren();
- if(level>=2){
+ if(!macro&&level>=2){
   const choices=parts.filter(o=>['board','gpu','npu','cooling','nvswitch','bus','host','cpu','fans','drives','network','psu'].includes(o.userData.kind));
   for(const o of choices){
    const b=document.createElement('button');
@@ -2952,7 +3627,11 @@ function updateUI(){
   wikiHost.append(a);
  }
 
- $('#status').textContent=`${p.name} · ${['整柜','整机','内部','部件','晶粒'][level]}`;
+ $('#status').textContent=level==='pd-overview'
+  ?`${deploySession?.modelName||p.name} · PD 双池全景`
+  :(level==='cluster'
+   ?`${activePlan?.modelName||p.name} · ${activePlan?.nodeCount||2} 机集群全景`
+   :`${p.name} · ${['整柜','整机','内部','部件','晶粒'][numLvl]}`);
  document.body.dataset.level=String(level);
  document.body.dataset.platform=platform;
  document.body.dataset.model=currentModel;
@@ -2963,11 +3642,20 @@ function updateUI(){
 }
 
 $('#next').onclick=()=>{
+ if(level==='pd-overview'){enterDeployPoolSingleNode('prefill',0);return;}
+ if(level==='cluster'){enterDeployClusterNode(selectedDeployNode);return;}
  if(level===2)defaultModule();
  if(level===3&&!['npu','gpu'].includes(selection?.userData.kind))defaultModule();
  setLevel(Math.min(level+1,4));
 };
-$('#previous').onclick=()=>setLevel(Math.max(level-1,0));
+$('#previous').onclick=()=>{
+ if(isMacroLevel())return;
+ if(level===2&&deploySession&&(deploySession.mode==='pd'||deploySession.pool.nodeCount>1)){
+  enterMacroOverview();
+  return;
+ }
+ setLevel(Math.max(level-1,0));
+};
 
 $$('[data-level]').forEach(b=>b.onclick=()=>{
  const targetLevel=+b.dataset.level;
@@ -2977,6 +3665,7 @@ $$('[data-level]').forEach(b=>b.onclick=()=>{
 
 $$('[data-vendor]').forEach(b=>b.onclick=()=>{
  const v=b.dataset.vendor;
+ if(isMacroLevel())level=0;
  loadModel(v==='nvidia'?lastNvidiaModel:lastAscendModel);
 });
 
@@ -2989,6 +3678,9 @@ $('#spread').oninput=e=>{
 function getRearViewPose(){
  const p=MODELS[currentModel];
  let toT,to;
+ if(isMacroLevel()&&deployMacro?.cameraPose){
+  return {to:deployMacro.cameraPose.rearPos.clone(),toT:deployMacro.cameraPose.rearTarget.clone()};
+ }
  if(level===0){
   toT=new THREE.Vector3(0,9.2,-1.0);
   to=new THREE.Vector3(-15.5,15.8,-33.5);
@@ -3005,7 +3697,7 @@ function getRearViewPose(){
 }
 
 function applyRearView(immediate=false){
- if(level>2)return;
+ if(!isMacroLevel()&&level>2)return;
  const {to,toT}=getRearViewPose();
  isRearView=true;
  const rv=$('#rearview');
@@ -3028,11 +3720,11 @@ $('#top').onclick=()=>{
  invalidate();
  animation=null;
  isRearView=false;
- if(level<=2){
+ if(isMacroLevel()||level<=2){
   const rv=$('#rearview');
   if(rv){rv.setAttribute('aria-pressed','false');rv.classList.remove('active');}
  }
- const dist=level===0?40:level===4?2.2:level===3?Math.max(4.5,new THREE.Box3().setFromObject(focused).getSize(new THREE.Vector3()).length()*2):(level===2?22+spread*3:19);
+ const dist=isMacroLevel()?36:(level===0?40:level===4?2.2:level===3?Math.max(4.5,new THREE.Box3().setFromObject(focused).getSize(new THREE.Vector3()).length()*2):(level===2?22+spread*3:19));
  camera.position.copy(controls.target).add(new THREE.Vector3(.01,dist,.08));
 };
 $('#rearview').onclick=()=>{
@@ -3043,7 +3735,7 @@ $('#rearview').onclick=()=>{
   invalidate();
   return;
  }
- if(level>2)return;
+ if(!isMacroLevel()&&level>2)return;
  if(isRearView)frame(true);
  else applyRearView(false);
 };
@@ -3111,15 +3803,49 @@ function raycastDeployRank(e){
  return null;
 }
 
+function raycastMacroAt(e){
+ const rect=renderer.domElement.getBoundingClientRect();
+ ray.setFromCamera(
+  new THREE.Vector2(
+   ((e.clientX-rect.left)/rect.width)*2-1,
+   -((e.clientY-rect.top)/rect.height)*2+1
+  ),
+  camera
+ );
+ return deployMacro.raycastMacro(ray);
+}
+
 const onPointerDown=e=>{down=[e.clientX,e.clientY];};
 const onPointerMove=e=>{
- if(viewerDisposed||!ready||level!==2||down)return;
+ if(viewerDisposed||!ready||down)return;
+ if(isMacroLevel()){
+  const hit=raycastMacroAt(e);
+  const changed=deployMacro.setHoverEntry(hit);
+  const pill=$('#hover-pill');
+  if(hit){
+   renderer.domElement.style.cursor='pointer';
+   if(pill){
+    const rect=$('#stage').getBoundingClientRect();
+    pill.textContent=hit.hoverText;
+    pill.style.left=`${e.clientX-rect.left}px`;
+    pill.style.top=`${e.clientY-rect.top}px`;
+    pill.hidden=false;
+   }
+  }else{
+   renderer.domElement.style.cursor='';
+   if(pill)pill.hidden=true;
+  }
+  if(changed)invalidate();
+  return;
+ }
+ if(level!==2)return;
  const dr=raycastDeployRank(e);
+ const activePlan=getActiveDeployPlan();
  if(dr){
   setHover(dr.part,e.clientX,e.clientY);
   const pill=$('#hover-pill');
-  if(pill&&deployPlan){
-   const sub=deployPlan.diesPerSlot>1?` · ${deployPlan.dieWord} ${dr.rank%2}`:'';
+  if(pill&&activePlan){
+   const sub=activePlan.diesPerSlot>1?` · ${activePlan.dieWord} ${dr.rank%2}`:'';
    pill.textContent=`Rank ${dr.rank} (${dr.part?.userData.label||'NPU'}${sub}) · 点击查看单卡切分`;
    pill.hidden=false;
   }
@@ -3127,11 +3853,20 @@ const onPointerMove=e=>{
  }
  setHover(raycastPart(e),e.clientX,e.clientY);
 };
-const onPointerLeave=()=>clearHover();
+const onPointerLeave=()=>{clearHover();deployMacro.clearHover();};
 const onPointerUp=e=>{
  const start=down;
  down=null;
- if(viewerDisposed||!ready||level!==2||!start||Math.hypot(e.clientX-start[0],e.clientY-start[1])>5)return;
+ if(viewerDisposed||!ready||!start||Math.hypot(e.clientX-start[0],e.clientY-start[1])>5)return;
+ if(isMacroLevel()){
+  const hit=raycastMacroAt(e);
+  if(hit){
+   if(hit.kind==='node')enterDeployClusterNode(hit.nodeIdx);
+   else if(hit.kind==='pool')enterDeployPoolSingleNode(hit.poolRole,0);
+  }
+  return;
+ }
+ if(level!==2)return;
  const dr=raycastDeployRank(e);
  if(dr){
   selectDeployRank(selectedDeployRank===dr.rank?null:dr.rank);
@@ -3159,7 +3894,8 @@ function resize(){
  camera.aspect=w/h;
  camera.updateProjectionMatrix();
  projectCallouts();
- projectDeployLabels();
+ if(isMacroLevel())deployMacro.projectLabels();
+ else projectDeployLabels();
  invalidate();
 }
 let stageResizeObserver=null;
@@ -3207,10 +3943,15 @@ function loadTemplate(keyName){
 
 async function loadModel(nextKey){
  if(viewerDisposed||!MODELS[nextKey])return;
- if(ready&&nextKey===currentModel)return;
+ const needed=new Set(['cabinet',nextKey]);
+ if(deploySession?.mode==='pd'&&level==='pd-overview'){
+  if(MODELS[deploySession.prefill.targetModel])needed.add(deploySession.prefill.targetModel);
+  if(MODELS[deploySession.decode.targetModel])needed.add(deploySession.decode.targetModel);
+ }
+ const cached=[...needed].every(k=>Boolean(templates[k]));
+ if(ready&&nextKey===currentModel&&cached)return;
  const request=++modelLoadSeq;
  const loadingEl=$('#loading');
- const cached=Boolean(templates.cabinet&&templates[nextKey]);
  ready=false;
  if(!cached){
   loadingEl.dataset.mode=hasLoadedOnce?'switching':'initial';
@@ -3220,7 +3961,7 @@ async function loadModel(nextKey){
   retryLoad.hidden=true;
  }
  try{
-  if(!cached)await Promise.all([loadTemplate('cabinet'),loadTemplate(nextKey)]);
+  if(!cached)await Promise.all([...needed].map(k=>loadTemplate(k)));
   if(viewerDisposed||request!==modelLoadSeq)return;
   currentModel=nextKey;
   if(MODELS[nextKey].vendor==='ascend')lastAscendModel=nextKey;
@@ -3229,7 +3970,7 @@ async function loadModel(nextKey){
   rebuild();
   const useRear=pendingRearView;
   pendingRearView=false;
-  if(useRear&&level<=2){
+  if(useRear&&(isMacroLevel()||level<=2)){
    applyRearView(true);
   }
   ready=true;
@@ -3278,17 +4019,26 @@ function draw(now){
  }else{
   dieFlowLastTs=0;
  }
+ const macroAnimating=isMacroLevel()&&deployMacro.hasAnimation&&!DIE_FLOW_REDUCE_MOTION&&!document.hidden;
+ if(macroAnimating){
+  const dtSec=macroAnimLastTs?Math.min(0.08,Math.max(0,(now-macroAnimLastTs)/1000)):0;
+  macroAnimLastTs=now;
+  deployMacro.tick(dtSec,false);
+ }else{
+  macroAnimLastTs=0;
+ }
  if(level===4&&showCallouts)projectCallouts();
- if(level===2)projectDeployLabels();
+ if(isMacroLevel())deployMacro.projectLabels();
+ else if(level===2)projectDeployLabels();
  renderer.render(scene,camera);
- if(animation||doorMotion||controls.autoRotate||changed||(flowActive&&dieFlowPlaying&&!document.hidden))invalidate();
+ if(animation||doorMotion||controls.autoRotate||changed||macroAnimating||(flowActive&&dieFlowPlaying&&!document.hidden))invalidate();
 }
 
 function updateDiagram(){
  const p=MODELS[currentModel];
  hardwareDiagram(
   document.getElementById('diagram'),
-  {platform,model:currentModel,level,spec:p,selected:selection?.userData},
+  {platform,model:currentModel,level:isMacroLevel()?0:level,spec:p,selected:selection?.userData},
   id=>{
    if(id.startsWith('level:')){
     const n=Number(id.split(':')[1]);
@@ -3340,6 +4090,7 @@ function disposeViewer(){
  renderer.domElement.removeEventListener('pointerleave',onPointerLeave);
  renderer.domElement.removeEventListener('pointerup',onPointerUp);
  controls.dispose();
+ deployMacro.dispose();
  disposeGroup(cabinetRoot);
  disposeGroup(serverRoot);
  disposeGroup(guideRoot);
@@ -3354,7 +4105,7 @@ function disposeViewer(){
  document.getElementById('deploy-shard-card')?.remove();
  document.getElementById('deploy-shard-style')?.remove();
  selectedDeployRank=null;
- deployColEntries=[];deployArcEntries=[];activeDeployPartSet=new Set();deployPickables=[];
+ deployColEntries=[];deployArcEntries=[];deployRearExits=[];activeDeployPartSet=new Set();deployPickables=[];
  for(const tpl of Object.values(templates))disposeGroup(tpl,true);
  templates={};
  UNIT_BOX.dispose();
@@ -3389,6 +4140,13 @@ window.__viewer={
  get dieFlowMode(){return dieFlowMode;},
  get dieFlowPhase(){return dieFlowPhase;},
  get dieFlowPlaying(){return dieFlowPlaying;},
+ get level(){return level;},
+ get selectedDeployNode(){return selectedDeployNode;},
+ get activeDeployPoolRole(){return activeDeployPoolRole;},
+ selectDeployNode,
+ enterMacroOverview,
+ enterDeployClusterNode,
+ enterDeployPoolSingleNode,
  setDieFlow(mode,phase,playing){
   if(mode!==undefined&&DIE_FLOW_MODES.includes(mode)){dieFlowMode=mode;rebuildDieFlow();}
   if(typeof playing==='boolean'){dieFlowPlaying=playing;dieFlowLastTs=0;}

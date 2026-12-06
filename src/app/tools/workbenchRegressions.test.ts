@@ -24,8 +24,9 @@ import {
   buildCalculatorReturnToFromDeploy,
   buildHardwareDeployHrefFromCommand,
   computeHardwareNodeSlotLayout,
+  extractPrimaryOverlayPayload,
   matchDeployPresetModelKey,
-  parseHardwareDeployOverlay,
+  parseHardwareDeployOverlayAny,
 } from "../model/hardwareDeployOverlay";
 import { toCouplingTraitOverride } from "./ConfigDoctorView";
 import { DeployCalculatorView } from "./DeployCalculatorView";
@@ -44,9 +45,9 @@ function extractDeployPayload(href: string | null) {
   expect(href).not.toBeNull();
   const qs = href!.slice(href!.indexOf("?") + 1);
   const params = new URLSearchParams(qs);
-  const parsed = parseHardwareDeployOverlay(params.get("deploy"));
+  const parsed = parseHardwareDeployOverlayAny(params.get("deploy"));
   expect(parsed).not.toBeNull();
-  return parsed!;
+  return extractPrimaryOverlayPayload(parsed!);
 }
 
 describe("GPT-6.2-Astra Cross-Workbench Audit Regressions (P1 & P2)", () => {

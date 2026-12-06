@@ -1892,17 +1892,17 @@
   }
 }
 
-@media (max-width: 760px) {
+@media (max-width: 960px) {
   .knowledge-reader {
-    --reader-header-height: 128px;
+    --reader-header-height: 98px;
   }
 
   .reader-header {
     flex-direction: column;
     align-items: stretch;
     justify-content: center;
-    gap: 8px;
-    padding: 12px;
+    gap: 6px;
+    padding: 8px 14px;
   }
 
   .reader-brand {
@@ -1917,6 +1917,68 @@
     width: 18px;
   }
 
+  .reader-header-end {
+    width: 100%;
+    gap: 8px;
+  }
+
+  .reader-quick-search-slot {
+    flex-shrink: 0;
+  }
+
+  .reader-quick-search-trigger {
+    min-height: 36px;
+    padding: 6px 10px;
+  }
+
+  .reader-quick-search-trigger kbd {
+    display: none;
+  }
+
+  .reader-header .site-nav {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    justify-content: space-between;
+    gap: 4px;
+    padding: 3px;
+  }
+
+  .reader-header .site-nav a {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 36px;
+    padding: 6px;
+    gap: 5px;
+  }
+
+  .reader-header .site-nav strong {
+    font-size: 13px;
+    line-height: 18px;
+  }
+
+  .reader-header .site-nav svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .site-nav-tag {
+    padding: 0 4px;
+    font-size: 10px;
+    line-height: 14px;
+  }
+}
+
+@media (max-width: 680px) {
+  .knowledge-reader {
+    --reader-header-height: 112px;
+  }
+
+  .reader-header {
+    gap: 8px;
+    padding: 10px 12px;
+  }
+
   .reader-header .site-nav {
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -1926,7 +1988,7 @@
   .reader-header .site-nav a {
     flex-direction: column;
     gap: 3px;
-    min-height: 52px;
+    min-height: 50px;
     padding: 6px 2px;
   }
 

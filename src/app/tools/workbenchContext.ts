@@ -1,13 +1,8 @@
 import { useSyncExternalStore } from "react";
 import { parseVllmServeCommand } from "../../sim/doctor/cliParser";
-import { ASCEND_KNOB_CATALOG, type KnobSandboxContext, type KnobVersionTarget } from "../../sim/knobs";
+import { ASCEND_KNOB_CATALOG, type KnobSandboxContext } from "../../sim/knobs";
 import type { AscendCalcCardId } from "../../sim/modelspec/deployCalculator";
-import {
-  type AscendFamily,
-  type AscendTargetVersion,
-  isAscendTargetVersion,
-  type RuleVersion,
-} from "../../sim/rules";
+import type { AscendFamily, AscendTargetVersion } from "../../sim/rules";
 import { cardIdToHardwareFamily } from "./workbenchHandoff";
 
 export type WorkbenchRouteTab = "calculator" | "doctor" | "knobs" | "troubleshoot" | "wargame" | "aicore";
@@ -387,7 +382,7 @@ export function buildSharedTabParams(
   return { params: {}, unmappedNote: null };
 }
 
-export type SharedEnvChangeSource = "topbar" | "calculator" | "doctor" | "knobs";
+export type SharedEnvChangeSource = "topbar" | "calculator" | "doctor" | "knobs" | "troubleshoot";
 
 export interface SharedWorkbenchUserPatch {
   readonly seq: number;
@@ -500,8 +495,4 @@ export function useSharedWorkbenchEnv(): SharedWorkbenchEnv {
     sharedWorkbenchEnvStore.getState,
     sharedWorkbenchEnvStore.getState,
   );
-}
-
-export function toKnobVersion(ver: RuleVersion): KnobVersionTarget {
-  return isAscendTargetVersion(ver) ? ver : "v0.30.0";
 }

@@ -19,9 +19,12 @@ import { WikiToolBlock } from "../wiki/WikiToolBlock";
 import {
   AscendKnobRadarView,
   appendKnobRadarStateParams,
+  buildFixActionPreviewLines,
   matchesKnobFilter,
   resolveInitialRadarState,
+  resolveKnobCalculatorCardId,
 } from "./AscendKnobRadarView";
+import { workbenchHandoffStore } from "./workbenchHandoff";
 
 describe("Direction 3A · AscendKnobRadarView & dual-habitat integration", () => {
   it("parses knob-radar wiki-tool fence in minimal and full modes", () => {
@@ -815,6 +818,77 @@ describe("Direction 3A · AscendKnobRadarView & dual-habitat integration", () =>
       const inf1e309Eval = evaluateKnobRecipe(inf1e309Init.context, inf1e309Init.selections);
       expect(inf1e309Eval.blockers).toHaveLength(1);
       expect(inf1e309Eval.blockers[0]?.title).toContain("IEEE-754");
+
+      // Phase 2 Wave 2: Doctor -> Knobs handoff extracts selections, pins focusKnobIds, and defaults to lossless merge mode
+      await act(async () => {
+        root?.unmount();
+      });
+      const doctorBaseCmd = [
+        "export ASCEND_RT_VISIBLE_DEVICES=0,1,2,3",
+        "export HCCL_BUFFSIZE=200",
+        "vllm serve /models/DeepSeek-V3 --served-model-name ds-prod --port 8088 --tensor-parallel-size 4 --gpu-memory-utilization 0.9",
+      ].join("\n");
+      workbenchHandoffStore.sendToKnobs({
+        baseCommandText: doctorBaseCmd,
+        initialSelections: { cfg_enable_cpu_binding: true },
+        focusKnobIds: ["env_hccl_buffsize"],
+        hardwareFamily: "A3",
+        version: "v0.34.0",
+        sourceLabel: "配置体检命令",
+      });
+      await act(async () => {
+        root = createRoot(container as unknown as Element);
+        root.render(
+          createElement(AscendKnobRadarView, {
+            mode: "full",
+            isActive: true,
+            searchParams: new URLSearchParams("tab=knobs"),
+            locationKey: "handoff-merge-1",
+            onUpdateSearchParams,
+          }),
+        );
+      });
+      expect(findByTestId(container, "knob-derived-banner")?.textContent).toContain("配置体检命令");
+      expect(findByTestId(container, "knob-focus-banner")?.textContent).toContain(
+        "已置顶关联的 1 项聚焦旋钮",
+      );
+      expect(findByTestId(container, "knob-export-mode-bar")).not.toBeNull();
+      expect(findByTestId(container, "knob-export-mode-merge")?.getAttribute("aria-pressed")).toBe("true");
+      expect(findByTestId(container, "knob-merge-fallback-notice")).toBeNull();
+      const mergedShellText = findByTestId(container, "knob-shell-preview")?.textContent ?? "";
+      expect(mergedShellText).toContain("export ASCEND_RT_VISIBLE_DEVICES=0,1,2,3");
+      expect(mergedShellText).toContain("--served-model-name ds-prod");
+      expect(mergedShellText).toContain("--port 8088");
+      expect(mergedShellText).toContain('"enable_cpu_binding":true');
+
+      // P2-1: Troubleshoot -> Knobs handoff with narrow searchQuery ("cudagraph_mode") never hides pinned focusKnobIds
+      await act(async () => {
+        workbenchHandoffStore.sendToKnobs({
+          searchQuery: "cudagraph_mode",
+          focusKnobIds: ["cfg_enable_cpu_binding", "env_task_queue_enable", "cfg_enable_npugraph_ex"],
+          hardwareFamily: "A2",
+          version: "v0.30.0",
+          sourceLabel: "日志排障",
+        });
+      });
+      expect(findByTestId(container, "knob-empty-catalog")).toBeNull();
+      expect(findByTestId(container, "knob-focus-banner")?.textContent).toContain(
+        "已置顶关联的 3 项聚焦旋钮",
+      );
+      expect(findByTestId(container, "knob-card-cfg_enable_cpu_binding")).not.toBeNull();
+      expect(findByTestId(container, "knob-card-env_task_queue_enable")).not.toBeNull();
+      expect(findByTestId(container, "knob-card-cfg_enable_npugraph_ex")).not.toBeNull();
+
+      // P1-4: Unrecognized baseCommandText surfaces explicit fallback warning notice instead of silent template wipe
+      await act(async () => {
+        workbenchHandoffStore.sendToKnobs({
+          baseCommandText: "echo not-a-vllm-command",
+          sourceLabel: "配置体检",
+        });
+      });
+      expect(findByTestId(container, "knob-merge-fallback-notice")?.textContent).toContain(
+        "未识别到可增量合并",
+      );
     } finally {
       await act(async () => {
         root?.unmount();
@@ -826,5 +900,62 @@ describe("Direction 3A · AscendKnobRadarView & dual-habitat integration", () =>
       g.HTMLElement = saved.HTMLElement;
       g.IS_REACT_ACT_ENVIRONMENT = saved.IS_REACT_ACT_ENVIRONMENT;
     }
+  });
+
+  it("Phase 2 Wave 2: renders honest 4-version badges, slim standalone chrome, mobile dock, inline patch preview, and tabbed export", () => {
+    const standaloneHtml = renderToStaticMarkup(
+      createElement(AscendKnobRadarView, {
+        mode: "full",
+        initialPresetId: "preset-legacy-docs-minefield",
+      }),
+    );
+
+    // Slim standalone header drops duplicated 4-commit baseline pill (kept only in embedded)
+    expect(standaloneHtml).not.toContain('data-testid="knob-baseline-badge"');
+    // Compact single-line preset strip & highlighted minefield pill
+    expect(standaloneHtml).toContain('data-testid="knob-preset-select"');
+    expect(standaloneHtml).toContain('data-testid="knob-preset-preset-legacy-docs-minefield"');
+    // Mobile sticky dock & compact filter controls
+    expect(standaloneHtml).toContain('data-testid="knob-mobile-dock"');
+    expect(standaloneHtml).toContain('data-testid="knob-mobile-tab-catalog"');
+    expect(standaloneHtml).toContain('data-testid="knob-mobile-tab-bag"');
+    expect(standaloneHtml).toContain('data-testid="knob-only-selected-toggle"');
+    // Evidence legend trigger & inline fix preview diff before applying
+    expect(standaloneHtml).toContain('data-testid="knob-evidence-legend-toggle"');
+    expect(standaloneHtml).toContain('data-testid="knob-fix-preview-');
+    // Tabbed export card + send to Calculator button
+    expect(standaloneHtml).toContain('data-testid="knob-export-tab-shell"');
+    expect(standaloneHtml).toContain('data-testid="knob-export-tab-json"');
+    expect(standaloneHtml).toContain('data-testid="knob-send-to-calculator"');
+    // Honest 4-version range labels (never legacy hardcoded "v0.30.0+main")
+    expect(standaloneHtml).toContain("四版通用");
+    expect(standaloneHtml).not.toContain("v0.30.0+main");
+
+    // Inline patch preview helper generates concise before/after diffs
+    const minefield = KNOB_RECIPE_PRESETS.find((p) => p.id === "preset-legacy-docs-minefield")!;
+    const previewLines = buildFixActionPreviewLines(
+      {
+        label: "切换图模式并修正 NZ",
+        nextContextPatch: { graphMode: "FULL_DECODE_ONLY", sleepMode: false },
+        nextSelections: {
+          env_retired_enable_nz: null,
+          cfg_weight_nz_mode: 0,
+          cfg_enable_cpu_binding: true,
+        },
+      },
+      minefield.context,
+      minefield.selections,
+    );
+    expect(previewLines.some((l) => l.text.includes("PIECEWISE → FULL_DECODE_ONLY"))).toBe(true);
+    expect(previewLines.some((l) => l.text.includes("Sleep: 开 → 关"))).toBe(true);
+    expect(previewLines.some((l) => l.text.includes("- VLLM_ASCEND_ENABLE_NZ = 0"))).toBe(true);
+    expect(previewLines.some((l) => l.text.includes("weight_nz_mode: 1 → 0"))).toBe(true);
+    expect(previewLines.some((l) => l.text.includes("+ enable_cpu_binding = true"))).toBe(true);
+
+    // P2-3: Preserves a2-32g when context.soc matches A2, falls back to family default when SoC diverges
+    expect(resolveKnobCalculatorCardId("A2", "a2-32g")).toBe("a2-32g");
+    expect(resolveKnobCalculatorCardId("A2", "a2-64g")).toBe("a2-64g");
+    expect(resolveKnobCalculatorCardId("A3", "a2-32g")).toBe("a3-die64g");
+    expect(resolveKnobCalculatorCardId("310P", "a2-32g")).toBe("310p-24g");
   });
 });

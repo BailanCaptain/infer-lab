@@ -10,6 +10,7 @@ import {
   type DerivedLinkFaultMark,
   type DerivedRankUnitState,
   deriveHardwareFaultFrame,
+  normalizeTroubleshoot3dCardId,
   type SlotDieVisualState,
   TROUBLESHOOT_3D_CARD_OPTIONS,
 } from "./troubleshootHardwareModel";
@@ -62,7 +63,7 @@ const STATE_PALETTE: Readonly<Record<SlotDieVisualState, StagePaletteEntry>> = {
     height: 0.05,
     badgeBg: "#ece9df",
     badgeBorder: "#c4c6bc",
-    badgeText: "#66716d",
+    badgeText: "#4e5955",
   },
   unmapped: {
     fill: 0xd4d5cb,
@@ -70,7 +71,7 @@ const STATE_PALETTE: Readonly<Record<SlotDieVisualState, StagePaletteEntry>> = {
     height: 0.05,
     badgeBg: "#ece9df",
     badgeBorder: "#c4c6bc",
-    badgeText: "#66716d",
+    badgeText: "#4e5955",
   },
 };
 
@@ -409,7 +410,9 @@ export function optimizeStaticChassisTree(root: T.Object3D): T.Group {
 
 export interface TroubleshootHardwareStageProps {
   readonly report: LogAnalysisReport;
+  readonly cardId?: AscendCalcCardId | undefined;
   readonly defaultCardId?: AscendCalcCardId | undefined;
+  readonly onCardIdChange?: ((cardId: AscendCalcCardId) => void) | undefined;
   readonly selectedRank: number | null;
   readonly onSelectEvidence: (rank: number, lineNumber: number | null) => void;
 }
@@ -683,6 +686,102 @@ function addBrokenLinkMarker(
   parent.add(markerGroup);
 }
 
+function addSlotCollarGeometry(
+  parent: T.Group,
+  colW: number,
+  height: number,
+  colD: number,
+  color: number,
+  isSelected: boolean,
+  pickMeta: Record<string, unknown>,
+): void {
+  const pad = isSelected ? 0.036 : 0.01;
+  const w = colW + pad * 2;
+  const d = colD + pad * 2;
+  const h = height + (isSelected ? 0.028 : 0.008);
+  const beam = isSelected ? 0.024 : 0.01;
+  const parts: T.BufferGeometry[] = [];
+
+  const pushBox = (sx: number, sy: number, sz: number, tx: number, ty: number, tz: number) => {
+    const g = new T.BoxGeometry(sx, sy, sz);
+    g.translate(tx, ty, tz);
+    parts.push(g);
+  };
+
+  // Base collar ring (4 horizontal beams)
+  const baseY = beam * 0.5;
+  pushBox(w, beam, beam, 0, baseY, d * 0.5 - beam * 0.5);
+  pushBox(w, beam, beam, 0, baseY, -d * 0.5 + beam * 0.5);
+  pushBox(beam, beam, d, w * 0.5 - beam * 0.5, baseY, 0);
+  pushBox(beam, beam, d, -w * 0.5 + beam * 0.5, baseY, 0);
+
+  // Top frame ring (4 horizontal beams)
+  const topY = Math.max(baseY + beam, h - beam * 0.5);
+  pushBox(w, beam, beam, 0, topY, d * 0.5 - beam * 0.5);
+  pushBox(w, beam, beam, 0, topY, -d * 0.5 + beam * 0.5);
+  pushBox(beam, beam, d, w * 0.5 - beam * 0.5, topY, 0);
+  pushBox(beam, beam, d, -w * 0.5 + beam * 0.5, topY, 0);
+
+  if (isSelected) {
+    // 4 vertical corner pillars for unmistakable 3D selection framing (never 1px WebGL lines)
+    const pillarH = Math.max(beam, topY - baseY);
+    const pillarY = baseY + pillarH * 0.5;
+    for (const sx of [-1, 1] as const) {
+      for (const sz of [-1, 1] as const) {
+        pushBox(beam, pillarH, beam, sx * (w * 0.5 - beam * 0.5), pillarY, sz * (d * 0.5 - beam * 0.5));
+      }
+    }
+  }
+
+  const merged = mergeGeometries(parts, false);
+  for (const g of parts) g.dispose();
+  if (!merged) return;
+
+  const mat = new T.MeshStandardMaterial({
+    color,
+    emissive: isSelected ? 0x17211f : 0x000000,
+    emissiveIntensity: isSelected ? 0.22 : 0,
+    roughness: isSelected ? 0.28 : 0.52,
+    metalness: 0.1,
+  });
+  const collarMesh = new T.Mesh(merged, mat);
+  collarMesh.userData = pickMeta;
+  parent.add(collarMesh);
+
+  if (isSelected) {
+    // Secondary crisp warm-paper inner accent band on base collar for dark/light separation
+    const accentParts: T.BufferGeometry[] = [];
+    const aw = w + 0.022;
+    const ad = d + 0.022;
+    const ah = 0.014;
+    const ay = ah * 0.5;
+    const pushAccent = (sx: number, sy: number, sz: number, tx: number, ty: number, tz: number) => {
+      const g = new T.BoxGeometry(sx, sy, sz);
+      g.translate(tx, ty, tz);
+      accentParts.push(g);
+    };
+    pushAccent(aw, ah, ah, 0, ay, ad * 0.5 - ah * 0.5);
+    pushAccent(aw, ah, ah, 0, ay, -ad * 0.5 + ah * 0.5);
+    pushAccent(ah, ah, ad, aw * 0.5 - ah * 0.5, ay, 0);
+    pushAccent(ah, ah, ad, -aw * 0.5 + ah * 0.5, ay, 0);
+    const mergedAccent = mergeGeometries(accentParts, false);
+    for (const g of accentParts) g.dispose();
+    if (mergedAccent) {
+      const accentMesh = new T.Mesh(
+        mergedAccent,
+        new T.MeshStandardMaterial({
+          color: 0xf7f4ec,
+          emissive: 0x286151,
+          emissiveIntensity: 0.35,
+          roughness: 0.25,
+        }),
+      );
+      accentMesh.userData = pickMeta;
+      parent.add(accentMesh);
+    }
+  }
+}
+
 function syncOverlayGeometry(
   handles: SceneHandles,
   frame: DerivedHardwareFaultFrame,
@@ -735,19 +834,17 @@ function syncOverlayGeometry(
       !isLogicalOnly &&
       ((pickLogicalRank !== null && selectedRank === pickLogicalRank) ||
         frame.activeStage.focusRank === unit.rank);
-    const boxEdgeSource = new T.BoxGeometry(
-      colW + (isSelected ? 0.05 : 0.014),
-      pal.height + (isSelected ? 0.04 : 0.01),
-      colD + (isSelected ? 0.05 : 0.014),
-    );
-    const edgeGeo = new T.EdgesGeometry(boxEdgeSource);
-    boxEdgeSource.dispose();
-    const edgeMat = new T.LineBasicMaterial({
-      color: isSelected ? 0x17211f : pal.edge,
-    });
-    const edges = new T.LineSegments(edgeGeo, edgeMat);
-    edges.position.y = pal.height * 0.5;
-    group.add(edges);
+    if (isSelected || (unit.state !== "idle" && unit.state !== "unmapped")) {
+      addSlotCollarGeometry(
+        group,
+        colW,
+        pal.height,
+        colD,
+        isSelected ? 0x17211f : pal.edge,
+        isSelected,
+        body.userData,
+      );
+    }
 
     handles.overlayGroup.add(group);
     worldAnchors.set(unit.rank, worldBase.clone().add(new T.Vector3(0, pal.height + 0.04, 0)));
@@ -816,13 +913,23 @@ export function syncAndFitStageOverlay(
 
 export function TroubleshootHardwareStage({
   report,
+  cardId: controlledCardId,
   defaultCardId = "a2-64g",
+  onCardIdChange,
   selectedRank,
   onSelectEvidence,
 }: TroubleshootHardwareStageProps) {
-  const [cardId, setCardId] = useState<AscendCalcCardId>(defaultCardId);
+  const resolvedDefaultCardId = normalizeTroubleshoot3dCardId(controlledCardId ?? defaultCardId);
+  const [localCardId, setLocalCardId] = useState<AscendCalcCardId>(resolvedDefaultCardId);
+  const cardId =
+    controlledCardId !== undefined ? normalizeTroubleshoot3dCardId(controlledCardId) : localCardId;
+  const handleSelectCardId = (nextCardId: AscendCalcCardId) => {
+    const normalized = normalizeTroubleshoot3dCardId(nextCardId);
+    setLocalCardId(normalized);
+    onCardIdChange?.(normalized);
+  };
   const [stepIndex, setStepIndex] = useState<number>(() => {
-    const init = deriveHardwareFaultFrame(report, defaultCardId, 999);
+    const init = deriveHardwareFaultFrame(report, cardId, 999);
     return init.stages.length - 1;
   });
   const [playing, setPlaying] = useState(false);
@@ -1258,7 +1365,7 @@ export function TroubleshootHardwareStage({
               type="button"
               className={`wt-preset-btn ${cardId === opt.cardId ? "is-active" : ""}`}
               data-testid={`troubleshoot-3d-model-${opt.cardId}`}
-              onClick={() => setCardId(opt.cardId)}
+              onClick={() => handleSelectCardId(opt.cardId)}
             >
               {opt.shortLabel}
             </button>
@@ -1494,41 +1601,48 @@ export function TroubleshootHardwareStage({
             <div
               style={{
                 display: "flex",
-                flexWrap: "wrap",
-                gap: "6px 12px",
+                flexDirection: "column",
+                gap: 4,
+                padding: "7px 9px",
+                borderRadius: "var(--radius-field)",
+                border: "1px solid var(--color-line)",
+                background: "var(--color-canvas)",
                 fontSize: "12px",
-                color: "var(--color-ink-muted)",
+                color: "#46514d",
               }}
             >
-              <span>
-                <strong style={{ color: "#b54237" }}>■</strong> 首错真凶卡
-              </span>
-              <span>
-                <strong style={{ color: "#8f291f" }}>✕</strong> RoCE 物理端口断链（端口/光模块实证）
-              </span>
-              <span>
-                <strong style={{ color: "#d9483b" }}>◎</strong> 网卡绑定 / 路由异常（RaSocketBind / IP /
-                路由）
-              </span>
-              <span>
-                <strong style={{ color: "#d97706" }}>◆</strong> 传输/Ranktable 初始化异常（EI0004 / EI0009 /
-                EJ0001）
-              </span>
-              <span>
-                <strong style={{ color: "#9a4b86" }}>■</strong> 次生等待超时
-              </span>
-              <span>
-                <strong style={{ color: "#9a4b86" }}>⌒</strong> 示意等待依赖（非物理网线包序）
-              </span>
-              <span>
-                <strong style={{ color: "#c78300" }}>■</strong> 待核超时 / 建链拒连
-              </span>
-              <span>
-                <strong style={{ color: "#087f73" }}>■</strong> 参与运行
-              </span>
-              <span>
-                <strong style={{ color: "#8f968e" }}>□</strong> 未参与 / 可见待命
-              </span>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "4px 10px" }}>
+                <span>
+                  <strong style={{ color: "#9b2c23" }}>■</strong> 首错真凶卡
+                </span>
+                <span>
+                  <strong style={{ color: "#7d356b" }}>■</strong> 次生等待超时
+                </span>
+                <span>
+                  <strong style={{ color: "#8c5b00" }}>■</strong> 待核超时 / 建链拒连
+                </span>
+                <span>
+                  <strong style={{ color: "#066157" }}>■</strong> 参与运行
+                </span>
+                <span>
+                  <strong style={{ color: "#525e59" }}>□</strong> 未参与 / 可见待命
+                </span>
+              </div>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "4px 10px" }}>
+                <span>
+                  <strong style={{ color: "#8f291f" }}>✕</strong> RoCE 物理端口断链
+                </span>
+                <span>
+                  <strong style={{ color: "#b53328" }}>◎</strong> 网卡绑定 / 路由异常
+                </span>
+                <span>
+                  <strong style={{ color: "#92400e" }}>◆</strong> 传输/Ranktable 初始化异常（EI0004 / EI0009 /
+                  EJ0001）
+                </span>
+                <span>
+                  <strong style={{ color: "#7d356b" }}>⌒</strong> 示意等待依赖
+                </span>
+              </div>
             </div>
           </div>
         </div>

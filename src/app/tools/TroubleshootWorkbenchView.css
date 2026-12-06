@@ -1,0 +1,758 @@
+/* ==========================================================================
+   Troubleshoot Workbench View — Dedicated Layout & Visual Hierarchy
+   Modes:
+     - Mode A (Log Triage): 38% sticky left rail + 62% primary right canvas (>=1100px full)
+       Collapses strictly to 1-col <1100px and inside Wiki embedded containers.
+     - Mode B (Timeline Sandbox): 100% full-width single-column SVG stage + 2-col below-chart strip
+   ========================================================================== */
+
+.wt-ts-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding-bottom: 10px;
+}
+
+.wt-ts-mode-deck {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
+.wt-ts-version-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--color-accent) 32%, var(--color-line));
+  background: var(--color-surface);
+  color: #204d40;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.wt-ts-share-notice {
+  margin: 4px 0 0;
+  color: #46514d;
+  font-size: 12.5px;
+}
+
+/* ---------- Mode A: Asymmetric 38% / 62% Log Triage Workspace ---------- */
+
+.wt-ts-triage-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.wt-root-full .wt-ts-triage-split {
+  grid-template-columns: minmax(0, 38%) minmax(0, 62%);
+  gap: 16px;
+}
+
+.wt-ts-left-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.wt-root-full .wt-ts-left-rail {
+  position: sticky;
+  top: 16px;
+  align-self: start;
+}
+
+.wt-ts-right-canvas {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+/* Slim demo banner inside left rail */
+.wt-ts-demo-banner {
+  padding: 8px 10px;
+  gap: 8px;
+}
+
+.wt-ts-demo-banner-text {
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.wt-ts-demo-clear-btn {
+  padding: 4px 10px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+/* Compact log editor & live parse status strip */
+.wt-ts-editor-card {
+  gap: 8px;
+  padding: 10px 12px;
+}
+
+.wt-ts-textarea {
+  min-height: 148px;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.wt-ts-parse-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.wt-ts-parse-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--color-line);
+  background: var(--color-surface);
+  color: #3a4642;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.wt-ts-parse-pill.is-accent {
+  border-color: color-mix(in srgb, var(--color-accent) 36%, var(--color-line));
+  background: var(--color-token-soft);
+  color: #065a52;
+}
+
+.wt-ts-parse-pill.is-warn {
+  border-color: color-mix(in srgb, var(--color-weight) 50%, var(--color-line));
+  background: var(--color-weight-soft);
+  color: #6b4500;
+}
+
+.wt-ts-degradation-notice {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 10px;
+  border-radius: var(--radius-field);
+  border: 1px solid color-mix(in srgb, var(--color-weight) 52%, var(--color-line));
+  background: var(--color-weight-soft);
+  color: #5c3c00;
+  font-size: 12px;
+  line-height: 1.48;
+}
+
+/* 5 Primary Starter Chips + Collapsible 20-Fixture Drawer */
+.wt-ts-starter-box {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px 12px;
+  border-radius: var(--radius-card);
+  border: 1px solid var(--color-line);
+  background: var(--color-surface-elevated);
+}
+
+.wt-ts-starter-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.wt-ts-eyebrow {
+  font-size: 12px;
+  font-weight: 700;
+  color: #46514d;
+  letter-spacing: 0.01em;
+}
+
+.wt-ts-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.wt-ts-chip {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--color-line-strong);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+  cursor: pointer;
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease,
+    color 140ms ease;
+}
+
+.wt-ts-chip:hover {
+  border-color: var(--color-accent);
+  background: var(--color-surface-elevated);
+}
+
+.wt-ts-chip.is-active {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: #ffffff;
+}
+
+.wt-ts-chip.is-compact {
+  padding: 3px 8px;
+  font-size: 11.5px;
+}
+
+.wt-ts-drawer {
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-field);
+  background: var(--color-canvas);
+  padding: 6px 9px;
+}
+
+.wt-ts-drawer-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--color-ink);
+  cursor: pointer;
+  list-style: none;
+}
+
+.wt-ts-drawer-summary::-webkit-details-marker {
+  display: none;
+}
+
+.wt-ts-drawer-body {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  margin-top: 9px;
+  padding-top: 8px;
+  border-top: 1px solid var(--color-line);
+}
+
+.wt-ts-drawer-group-title {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #46514d;
+  margin-bottom: 5px;
+}
+
+.wt-ts-fixture-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.48;
+  color: #46514d;
+}
+
+/* Compact Cross-Station Handoff & Attached-Command Card in Left Rail */
+.wt-ts-handoff-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-card);
+  border: 1px solid var(--color-line);
+  background: var(--color-surface-elevated);
+}
+
+.wt-ts-handoff-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.wt-ts-handoff-btn {
+  padding: 5px 10px;
+  font-size: 12.5px;
+}
+
+.wt-ts-attached-cmd-details {
+  border: 1px dashed var(--color-line-strong);
+  border-radius: var(--radius-field);
+  padding: 6px 8px;
+  background: var(--color-canvas);
+}
+
+.wt-ts-attached-cmd-summary {
+  font-size: 12px;
+  font-weight: 600;
+  color: #36423e;
+  cursor: pointer;
+}
+
+.wt-ts-attached-cmd-body {
+  margin-top: 7px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* ---------- Right Primary Canvas: Status Bar, Verdict, Provenance, Evidence ---------- */
+
+.wt-ts-status-bar {
+  padding: 9px 12px;
+  gap: 8px 12px;
+}
+
+.wt-ts-status-headline {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--color-ink);
+}
+
+.wt-ts-status-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Confidence badges cleanly separated from Severity palette (WCAG AA >= 4.5:1) */
+.wt-ts-conf-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  border: 1px solid transparent;
+}
+
+.wt-ts-conf-badge.is-high {
+  background: #d7efe8;
+  border-color: #7ab8a7;
+  color: #16493c;
+}
+
+.wt-ts-conf-badge.is-medium {
+  background: #e3ecf7;
+  border-color: #93b0d4;
+  color: #234267;
+}
+
+.wt-ts-conf-badge.is-low {
+  background: #ece9df;
+  border-color: #b7bab0;
+  color: #414c48;
+}
+
+/* Provenance strip inside FirstFaultVerdictCard */
+.wt-ts-provenance-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.wt-ts-prov-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--color-line);
+  background: var(--color-canvas);
+  color: #36423e;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.wt-ts-prov-pill.is-mapped {
+  border-color: #7ab8a7;
+  background: #e5f5f0;
+  color: #16493c;
+}
+
+.wt-ts-prov-pill.is-caution {
+  border-color: #d6aa55;
+  background: #fdf2d6;
+  color: #664200;
+}
+
+/* Evidence rows */
+.wt-ts-evidence-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.wt-ts-evidence-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 8px;
+  padding: 6px 10px;
+  border-radius: var(--radius-field);
+  border: 1px solid var(--color-line);
+  background: var(--color-surface);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.wt-ts-evidence-row.is-highlighted-root {
+  outline: 2px solid #b54237;
+  background: var(--color-accent-soft);
+}
+
+.wt-ts-evidence-row.is-highlighted-cascade {
+  outline: 2px solid #9a4b86;
+  background: var(--color-comm-soft);
+}
+
+.wt-ts-evidence-code {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  word-break: break-all;
+}
+
+/* Fallback toast when clicked 3D evidence line is outside primaryEvidenceLines */
+.wt-ts-stage-toast {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 10px;
+  padding: 8px 11px;
+  border-radius: var(--radius-field);
+  border: 1px solid color-mix(in srgb, var(--color-accent) 42%, var(--color-line));
+  background: #edf6f3;
+  color: #173a30;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+/* Honest Unknown-Crash Fallback Card (unmatchedErrorLines) */
+.wt-ts-unknown-card {
+  border-left: 4px solid #596560;
+  background: var(--color-surface-elevated);
+}
+
+.wt-ts-unknown-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+/* Finding command block & contextual knob links */
+.wt-ts-cmd-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wt-ts-cmd-copy-btn {
+  padding: 2px 9px;
+  font-size: 12px;
+}
+
+.wt-ts-cmd-block {
+  display: block;
+  margin-top: 4px;
+  padding: 7px 10px;
+  border-radius: var(--radius-field);
+  border: 1px solid var(--color-line);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-x: auto;
+  word-break: break-word;
+}
+
+.wt-ts-experiment-row {
+  margin-top: 8px;
+}
+
+.wt-ts-knob-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.wt-ts-knob-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--color-accent) 42%, var(--color-line));
+  background: #edf6f3;
+  color: #184b3e;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease;
+}
+
+.wt-ts-knob-btn:hover {
+  background: #d8eee7;
+  border-color: var(--color-accent);
+}
+
+/* ---------- Mode B: Full-Width Timeline Sandbox ---------- */
+
+.wt-ts-tl-root {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.wt-ts-tl-top-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-card);
+  border: 1px solid var(--color-line);
+  background: var(--color-surface-elevated);
+}
+
+.wt-ts-tl-scenarios {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.wt-ts-tl-cf-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1.5px solid var(--color-line-strong);
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease;
+}
+
+.wt-ts-tl-cf-switch.is-on {
+  border-color: var(--color-token);
+  background: var(--color-token-soft);
+  color: #06554d;
+}
+
+.wt-ts-tl-cf-switch input[type="checkbox"] {
+  accent-color: var(--color-accent);
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  cursor: pointer;
+}
+
+.wt-ts-tl-stage-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--radius-card);
+  border: 1px solid var(--color-line);
+  background: var(--color-surface-elevated);
+}
+
+.wt-ts-tl-stage-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.wt-ts-tl-stage-title-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.wt-ts-tl-state-title {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--color-ink);
+}
+
+.wt-ts-schematic-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: var(--radius-field);
+  border: 1px solid color-mix(in srgb, var(--color-weight) 52%, var(--color-line));
+  background: var(--color-weight-soft);
+  color: #6b4500;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.wt-ts-tl-svg-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.wt-ts-tl-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  min-width: 0;
+}
+
+.wt-ts-tl-span {
+  cursor: pointer;
+  outline: none;
+}
+
+.wt-ts-tl-span rect {
+  transition: filter 120ms ease;
+}
+
+.wt-ts-tl-span:hover rect,
+.wt-ts-tl-span:focus-visible rect,
+.wt-ts-tl-span.is-selected rect {
+  filter: brightness(0.95);
+}
+
+.wt-ts-tl-span text {
+  stroke: none;
+  pointer-events: none;
+}
+
+.wt-ts-tl-inspector {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding: 8px 12px;
+  border-radius: var(--radius-field);
+  background: #17211f;
+  color: #edf3f0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.wt-ts-tl-inspector-meta {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: #b7d7cc;
+  white-space: nowrap;
+}
+
+.wt-ts-tl-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  font-size: 12.5px;
+  color: #46514d;
+}
+
+.wt-ts-tl-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.wt-ts-tl-legend-swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  display: inline-block;
+}
+
+/* Below-chart 2-column evidence + command/wiki strip */
+.wt-ts-tl-details-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.wt-root-embedded .wt-ts-tl-details-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.wt-ts-tl-card {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.wt-ts-tl-evidence-list {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 13.5px;
+  line-height: 1.62;
+  color: var(--color-ink);
+}
+
+.wt-ts-tl-callout {
+  margin: 0;
+}
+
+/* ---------- Responsive Breakpoints ---------- */
+
+@media (max-width: 1099px) {
+  .wt-root-full .wt-ts-triage-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .wt-root-full .wt-ts-left-rail {
+    position: static;
+  }
+
+  .wt-ts-mode-deck {
+    justify-content: flex-start;
+  }
+}
+
+@media (max-width: 899px) {
+  .wt-ts-tl-details-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

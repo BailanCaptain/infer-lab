@@ -123,6 +123,10 @@ interface RawJsonNumberMeta {
 
 const RAW_JSON_NUMBERS = new WeakMap<object, RawJsonNumberMeta>();
 
+export function isRawJsonLiteral(val: unknown): boolean {
+  return Boolean(val && typeof val === "object" && RAW_JSON_NUMBERS.has(val));
+}
+
 export function createRawJsonLiteral(
   source: string,
   meta?: { isIntToken?: boolean; floatVal?: number },

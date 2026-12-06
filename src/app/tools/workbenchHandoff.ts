@@ -614,6 +614,9 @@ export interface ReconcileHandoffPayload {
   readonly seq: number;
   readonly logText: string;
   readonly sourceLabel: string;
+  readonly cardId?: AscendCalcCardId | undefined;
+  readonly tpSize?: number | undefined;
+  readonly hasStartupLines?: boolean | undefined;
 }
 
 export interface TroubleshootHandoffPayload {
@@ -626,6 +629,9 @@ export interface TroubleshootHandoffPayload {
 export interface KnobsHandoffPayload {
   readonly seq: number;
   readonly commandText?: string | undefined;
+  readonly baseCommandText?: string | undefined;
+  readonly initialSelections?: Readonly<Record<string, string | number | boolean>> | undefined;
+  readonly focusKnobIds?: readonly string[] | undefined;
   readonly searchQuery?: string | undefined;
   readonly hardwareFamily?: AscendFamily | undefined;
   readonly version?: AscendTargetVersion | undefined;

@@ -13,7 +13,10 @@ import {
   applyKnobFixAction,
   createRawJsonLiteral,
   evaluateKnobRecipe,
+  extractKnobSelectionsFromCommand,
+  formatKnobVersionRangeLabel,
   getKnobById,
+  getKnobDisplayName,
   KNOB_GOAL_LABELS,
   KNOB_RECIPE_PRESETS,
   type KnobConflictFinding,
@@ -27,6 +30,7 @@ import {
   type KnobSelectionMap,
   type KnobTuningGoal,
   type KnobVersionTarget,
+  mergeKnobsIntoBaseCommand,
   parseLosslessJson,
   resolveKnobLifecycle,
   stringifyLosslessJson,
@@ -39,10 +43,12 @@ import { ToolDeepLinkChip } from "./ToolDeepLinkChip";
 import {
   BASELINE_KNOB_CONTEXT,
   deriveKnobContextFromCommand,
+  familyToDefaultCardId,
   inferKnobModelKindFromPreset,
   sharedWorkbenchEnvStore,
 } from "./workbenchContext";
 import {
+  cardIdToHardwareFamily,
   copyTextToClipboard,
   preserveWikiBackParams,
   sanitizeDiagnosticText,
@@ -60,6 +66,7 @@ export interface AscendKnobRadarViewProps {
   locationKey?: string | undefined;
   onUpdateSearchParams?: ((nextParams: URLSearchParams, opts?: { replace?: boolean }) => void) | undefined;
   onNavigateToDoctor?: (() => void) | undefined;
+  onNavigateToCalculator?: (() => void) | undefined;
 }
 
 type GoalFilter = "all" | KnobTuningGoal;
@@ -110,10 +117,10 @@ const PD_ROLE_OPTIONS: ReadonlyArray<{ value: KnobSandboxContext["pdRole"]; labe
 const GOAL_KEYS: readonly KnobTuningGoal[] = ["ttft", "tpot", "memory", "comm", "graph", "pitfall"];
 
 const ENTRY_KIND_OPTIONS: ReadonlyArray<{ value: EntryKindFilter; label: string }> = [
-  { value: "all", label: "全部入口" },
-  { value: "env", label: "环境变量" },
-  { value: "additional_config", label: "additional_config" },
-  { value: "cli_core", label: "核心 CLI" },
+  { value: "all", label: "全部" },
+  { value: "env", label: "ENV" },
+  { value: "additional_config", label: "JSON" },
+  { value: "cli_core", label: "CLI" },
 ];
 
 const ENTRY_BADGE_META: Readonly<Record<KnobEntryKind, { label: string; cls: string }>> = {
@@ -122,12 +129,47 @@ const ENTRY_BADGE_META: Readonly<Record<KnobEntryKind, { label: string; cls: str
   cli_core: { label: "CLI", cls: "is-entry-cli" },
 };
 
-const LIFECYCLE_BADGE_META: Readonly<Record<KnobLifecycleStatus, { label: string; cls: string }>> = {
-  active: { label: "v0.30.0+main", cls: "is-life-active" },
-  "main-only": { label: "仅 main", cls: "is-life-main" },
-  "v030-only": { label: "仅 v0.30.0", cls: "is-life-v030" },
-  "retired-trap": { label: "⚠ 已废弃陷阱", cls: "is-life-trap" },
+const LIFECYCLE_BADGE_CLS: Readonly<Record<KnobLifecycleStatus, string>> = {
+  active: "is-life-active",
+  "main-only": "is-life-main",
+  "v030-only": "is-life-v030",
+  "retired-trap": "is-life-trap",
 };
+
+const MODEL_KIND_TO_DEFAULT_PRESET: Readonly<Record<KnobSandboxContext["modelKind"], string>> = {
+  dense: "qwen3-8b",
+  moe: "qwen3-235b-a22b",
+  mla_moe: "glm-5-3-flash",
+  engram_moe: "deepseek-v4-1-flash",
+};
+
+const CONTEXT_FIELD_LABELS: Readonly<Record<keyof KnobSandboxContext, string>> = {
+  version: "目标版本",
+  soc: "芯片",
+  modelKind: "模型形态",
+  graphMode: "图模式",
+  tpSize: "TP",
+  dpSize: "DP",
+  ppSize: "PP",
+  epEnabled: "EP",
+  sleepMode: "Sleep",
+  rforkEnabled: "RFork",
+  loraEnabled: "LoRA",
+  pdRole: "PD角色",
+};
+
+interface FixPreviewLine {
+  readonly kind: "add" | "del" | "ctx";
+  readonly text: string;
+}
+
+interface KnobUndoSnapshot {
+  readonly context: KnobSandboxContext;
+  readonly selections: Record<string, string | number | boolean>;
+  readonly label: string;
+}
+
+const EMPTY_STRING_SET: ReadonlySet<string> = new Set();
 
 const SEVERITY_META: Readonly<
   Record<KnobFindingSeverity, { badge: string; cardCls: string; badgeCls: string }>
@@ -157,6 +199,13 @@ const SEVERITY_META: Readonly<
 function formatKnobValue(val: string | number | boolean): string {
   if (typeof val === "boolean") return val ? "true" : "false";
   return String(val);
+}
+
+export function resolveKnobCalculatorCardId(
+  soc: KnobSandboxContext["soc"],
+  sharedCardId: ReturnType<typeof sharedWorkbenchEnvStore.getState>["cardId"],
+): ReturnType<typeof sharedWorkbenchEnvStore.getState>["cardId"] {
+  return cardIdToHardwareFamily(sharedCardId) === soc ? sharedCardId : familyToDefaultCardId(soc);
 }
 
 function resolveEmbeddedFromPage(pageCtxSlug: string, assistantCurrentId: string | undefined): string {
@@ -266,7 +315,11 @@ function SourceRefLink({ rawRef }: { rawRef: string }) {
   return <code className="wt-source-link wt-source-link-plain">{rawRef}</code>;
 }
 
-function buildKnobAssistantPrompt(context: KnobSandboxContext, result: KnobEvaluationResult): string {
+function buildKnobAssistantPrompt(
+  context: KnobSandboxContext,
+  result: KnobEvaluationResult,
+  shellCommand: string,
+): string {
   const knobLines =
     result.activeKnobs.length > 0
       ? result.activeKnobs.map((entry) => {
@@ -294,10 +347,61 @@ function buildKnobAssistantPrompt(context: KnobSandboxContext, result: KnobEvalu
     "- 雷达诊断结论：",
     ...findingLines,
     "- 生成启动命令：",
-    result.shellCommand,
+    shellCommand,
     "",
     "请结合本仓库知识库与 vllm-ascend 源码，帮我核查这套调优配方的生效链路、潜在性能权衡及最小上线验证建议。",
   ].join("\n");
+}
+
+function formatContextFieldValue(val: unknown): string {
+  if (typeof val === "boolean") return val ? "开" : "关";
+  return String(val);
+}
+
+export function buildFixActionPreviewLines(
+  fix: KnobFixAction,
+  context: KnobSandboxContext,
+  selections: KnobSelectionMap,
+): readonly FixPreviewLine[] {
+  const lines: FixPreviewLine[] = [];
+  if (fix.nextContextPatch) {
+    for (const [key, nextVal] of Object.entries(fix.nextContextPatch) as Array<
+      [keyof KnobSandboxContext, KnobSandboxContext[keyof KnobSandboxContext]]
+    >) {
+      if (nextVal === undefined) continue;
+      const prevVal = key === "ppSize" ? (context.ppSize ?? 1) : context[key];
+      if (prevVal === nextVal) continue;
+      const label = CONTEXT_FIELD_LABELS[key] ?? String(key);
+      lines.push({
+        kind: "ctx",
+        text: `${label}: ${formatContextFieldValue(prevVal)} → ${formatContextFieldValue(nextVal)}`,
+      });
+    }
+  }
+  if (fix.nextSelections) {
+    for (const [knobId, nextVal] of Object.entries(fix.nextSelections)) {
+      const name = getKnobDisplayName(knobId);
+      const hasPrev = Object.hasOwn(selections, knobId);
+      const prevVal = hasPrev ? selections[knobId] : undefined;
+      if (nextVal === null) {
+        if (hasPrev && prevVal !== undefined) {
+          lines.push({ kind: "del", text: `- ${name} = ${formatKnobValue(prevVal)}` });
+        } else {
+          lines.push({ kind: "del", text: `- 移除 ${name}` });
+        }
+      } else if (hasPrev && prevVal !== undefined) {
+        if (prevVal !== nextVal) {
+          lines.push({
+            kind: "add",
+            text: `${name}: ${formatKnobValue(prevVal)} → ${formatKnobValue(nextVal)}`,
+          });
+        }
+      } else {
+        lines.push({ kind: "add", text: `+ ${name} = ${formatKnobValue(nextVal)}` });
+      }
+    }
+  }
+  return lines;
 }
 
 interface ParsedRadarInit {
@@ -583,16 +687,19 @@ function KnobCatalogCard({
   spec,
   version,
   selectedValue,
+  isFocused = false,
   onToggleValue,
 }: {
   spec: AscendKnobSpec;
   version: KnobVersionTarget;
   selectedValue: string | number | boolean | undefined;
+  isFocused?: boolean | undefined;
   onToggleValue: (knobId: string, value: string | number | boolean) => void;
 }) {
   const lifecycle = resolveKnobLifecycle(spec, version);
   const entryMeta = ENTRY_BADGE_META[spec.entryKind];
-  const lifeMeta = LIFECYCLE_BADGE_META[lifecycle];
+  const lifeCls = LIFECYCLE_BADGE_CLS[lifecycle];
+  const versionRangeLabel = formatKnobVersionRangeLabel(spec, version);
   const isSelected = selectedValue !== undefined;
   const isTrap = lifecycle === "retired-trap";
   const subpath =
@@ -607,7 +714,7 @@ function KnobCatalogCard({
 
   return (
     <article
-      className={`wt-kr-knob-card${isSelected ? " is-selected" : ""}${isTrap ? " is-trap" : ""}`}
+      className={`wt-kr-knob-card${isSelected ? " is-selected" : ""}${isTrap ? " is-trap" : ""}${isFocused ? " is-focused" : ""}`}
       data-testid={`knob-card-${spec.id}`}
       data-entry-kind={spec.entryKind}
       data-lifecycle={lifecycle}
@@ -618,8 +725,11 @@ function KnobCatalogCard({
           {subpath && <code className="wt-kr-knob-subpath">{subpath}</code>}
         </div>
         <div className="wt-kr-badges">
+          {isFocused && <span className="wt-kr-badge is-life-v030">关联聚焦</span>}
           <span className={`wt-kr-badge is-mono ${entryMeta.cls}`}>{entryMeta.label}</span>
-          <span className={`wt-kr-badge ${lifeMeta.cls}`}>{lifeMeta.label}</span>
+          <span className={`wt-kr-badge ${lifeCls}`} data-testid={`knob-ver-badge-${spec.id}`}>
+            {versionRangeLabel}
+          </span>
           <span className="wt-kr-badge is-mono">[{spec.evidenceLevel}]</span>
         </div>
       </div>
@@ -699,12 +809,19 @@ function KnobCatalogCard({
 
 function KnobFindingCard({
   finding,
+  context,
+  selections,
   onApplyFix,
 }: {
   finding: KnobConflictFinding;
+  context: KnobSandboxContext;
+  selections: KnobSelectionMap;
   onApplyFix: (fix: KnobFixAction) => void;
 }) {
   const meta = SEVERITY_META[finding.severity];
+  const previewLines = finding.fixAction
+    ? buildFixActionPreviewLines(finding.fixAction, context, selections)
+    : [];
   return (
     <article
       className={`wt-kr-finding-card ${meta.cardCls}`}
@@ -718,14 +835,30 @@ function KnobFindingCard({
       </div>
       <p className="wt-finding-msg">{finding.detail}</p>
       {finding.fixAction && (
-        <button
-          type="button"
-          className="wt-kr-fix-btn"
-          data-testid={`knob-fix-${finding.id}`}
-          onClick={() => onApplyFix(finding.fixAction!)}
-        >
-          一键修复：{finding.fixAction.label}
-        </button>
+        <div className="wt-kr-fix-preview">
+          {previewLines.length > 0 && (
+            <div className="wt-diff-box" data-testid={`knob-fix-preview-${finding.id}`}>
+              {previewLines.map((line) => (
+                <span
+                  key={`${finding.id}-prev-${line.text}`}
+                  className={`wt-diff-line ${
+                    line.kind === "del" ? "wt-diff-del" : line.kind === "add" ? "wt-diff-add" : "wt-diff-ctx"
+                  }`}
+                >
+                  {line.text}
+                </span>
+              ))}
+            </div>
+          )}
+          <button
+            type="button"
+            className="wt-kr-fix-btn"
+            data-testid={`knob-fix-${finding.id}`}
+            onClick={() => onApplyFix(finding.fixAction!)}
+          >
+            一键修复：{finding.fixAction.label}
+          </button>
+        </div>
       )}
       {finding.sources.length > 0 && (
         <div className="wt-source-links">
@@ -748,6 +881,7 @@ export function AscendKnobRadarView({
   locationKey: _locationKey,
   onUpdateSearchParams,
   onNavigateToDoctor,
+  onNavigateToCalculator,
 }: AscendKnobRadarViewProps) {
   const idPrefix = useId();
   const assistant = useOptionalWikiAssistant();
@@ -766,13 +900,23 @@ export function AscendKnobRadarView({
   const [goalFilter, setGoalFilter] = useState<GoalFilter>(initState.goalFilter);
   const [kindFilter, setKindFilter] = useState<EntryKindFilter>(initState.kindFilter);
   const [searchQuery, setSearchQuery] = useState<string>(initState.searchQuery);
+  const [onlySelected, setOnlySelected] = useState<boolean>(false);
   const [minimalExpanded, setMinimalExpanded] = useState<boolean>(false);
+  const [exportTab, setExportTab] = useState<"shell" | "json">("shell");
+  const [mobileTab, setMobileTab] = useState<"catalog" | "bag">("catalog");
+  const [showEvidenceLegend, setShowEvidenceLegend] = useState<boolean>(false);
+  const [baseCommandText, setBaseCommandText] = useState<string | null>(null);
+  const [baseExtractedKnobIds, setBaseExtractedKnobIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [exportMode, setExportMode] = useState<"merge" | "template">("merge");
+  const [focusedKnobIds, setFocusedKnobIds] = useState<readonly string[]>([]);
+  const [undoStack, setUndoStack] = useState<readonly KnobUndoSnapshot[]>([]);
   const [cmdCopied, setCmdCopied] = useState<boolean>(false);
   const [jsonCopied, setJsonCopied] = useState<boolean>(false);
   const [derivedNotice, setDerivedNotice] = useState<{
     sourceLabel: string;
     derivedLabels: readonly string[];
     unmappedNotes: readonly string[];
+    extractedCount: number;
   } | null>(null);
   const lastKnobHandoffSeqRef = useRef<number>(0);
   const strictPendingKnobHandoffRef = useRef<ReturnType<typeof workbenchHandoffStore.consumeKnobs>>(null);
@@ -783,10 +927,12 @@ export function AscendKnobRadarView({
     soc: KnobSandboxContext["soc"];
     version: KnobSandboxContext["version"];
     tpSize: KnobSandboxContext["tpSize"];
+    modelKind: KnobSandboxContext["modelKind"];
   }>({
     soc: context.soc,
     version: context.version,
     tpSize: context.tpSize,
+    modelKind: context.modelKind,
   });
 
   const wasActiveRef = useRef<boolean>(isActive);
@@ -794,7 +940,7 @@ export function AscendKnobRadarView({
   const lastSyncedQueryRef = useRef<string>(searchParams?.toString() ?? "");
   const skipWriteBackForQueryRef = useRef<string | null>(null);
 
-  // Consume cross-station handoff (Doctor command / Universal paste) & auto-derive KnobSandboxContext
+  // Consume cross-station handoff (Doctor command / Universal paste) & auto-derive context + selections
   useEffect(() => {
     if (embedded) return;
     const applyPending = (fromStrictRemount = false) => {
@@ -809,35 +955,63 @@ export function AscendKnobRadarView({
       if (payload.searchQuery) {
         setSearchQuery(payload.searchQuery);
       }
-      if (payload.commandText?.trim()) {
+      if (payload.focusKnobIds && payload.focusKnobIds.length > 0) {
+        const validFocus = Array.from(new Set(payload.focusKnobIds.filter((id) => CATALOG_ID_SET.has(id))));
+        setFocusedKnobIds(validFocus);
+        setOnlySelected(false);
+        setGoalFilter("all");
+        setKindFilter("all");
+      } else {
+        setFocusedKnobIds([]);
+      }
+      const incomingCommand = (payload.baseCommandText ?? payload.commandText)?.trim() ?? "";
+      if (incomingCommand) {
         setPreferredPresetId("");
         const base: KnobSandboxContext = {
           ...contextRef.current,
           ...(payload.hardwareFamily ? { soc: payload.hardwareFamily } : {}),
           ...(payload.version ? { version: payload.version } : {}),
         };
-        const derived = deriveKnobContextFromCommand(payload.commandText, base);
+        const derived = deriveKnobContextFromCommand(incomingCommand, base);
+        const extracted = extractKnobSelectionsFromCommand(incomingCommand, derived.context.version);
+        const mergedSelections: Record<string, string | number | boolean> = {
+          ...extracted.selections,
+          ...(payload.initialSelections ?? {}),
+        };
         prevKnobEnvRef.current = {
           soc: derived.context.soc,
           version: derived.context.version,
           tpSize: derived.context.tpSize,
+          modelKind: derived.context.modelKind,
         };
         setContext(derived.context);
+        setSelections(mergedSelections);
+        setBaseCommandText(incomingCommand);
+        setBaseExtractedKnobIds(new Set(extracted.matchedKnobIds));
+        setExportMode("merge");
+        setUndoStack([]);
         setDerivedNotice({
           sourceLabel: payload.sourceLabel,
           derivedLabels: derived.derivedLabels,
           unmappedNotes: derived.unmappedNotes,
+          extractedCount: extracted.matchedKnobIds.length,
         });
-      } else if (payload.hardwareFamily || payload.version) {
-        setPreferredPresetId("");
-        const nextSoc = payload.hardwareFamily ?? contextRef.current.soc;
-        const nextVer = payload.version ?? contextRef.current.version;
-        prevKnobEnvRef.current = { ...prevKnobEnvRef.current, soc: nextSoc, version: nextVer };
-        setContext((prev) => ({
-          ...prev,
-          soc: nextSoc,
-          version: nextVer,
-        }));
+      } else {
+        if (payload.initialSelections && Object.keys(payload.initialSelections).length > 0) {
+          setPreferredPresetId("");
+          setSelections((prev) => ({ ...prev, ...payload.initialSelections }));
+        }
+        if (payload.hardwareFamily || payload.version) {
+          setPreferredPresetId("");
+          const nextSoc = payload.hardwareFamily ?? contextRef.current.soc;
+          const nextVer = payload.version ?? contextRef.current.version;
+          prevKnobEnvRef.current = { ...prevKnobEnvRef.current, soc: nextSoc, version: nextVer };
+          setContext((prev) => ({
+            ...prev,
+            soc: nextSoc,
+            version: nextVer,
+          }));
+        }
       }
     };
     applyPending(true);
@@ -865,17 +1039,21 @@ export function AscendKnobRadarView({
         ? latest.touchedKeys.has("modelPresetId")
         : Boolean(latest.patch.modelPresetId);
       if (!applySoc && !applyVer && !applyModel) return;
+      const nextModelKind = applyModel
+        ? inferKnobModelKindFromPreset(env.modelPresetId)
+        : prevKnobEnvRef.current.modelKind;
       prevKnobEnvRef.current = {
         ...prevKnobEnvRef.current,
         ...(applySoc ? { soc: env.hardwareFamily } : {}),
         ...(applyVer ? { version: env.version } : {}),
+        ...(applyModel ? { modelKind: nextModelKind } : {}),
       };
       setPreferredPresetId("");
       setContext((prev) => ({
         ...prev,
         ...(applySoc ? { soc: env.hardwareFamily } : {}),
         ...(applyVer ? { version: env.version } : {}),
-        ...(applyModel ? { modelKind: inferKnobModelKindFromPreset(env.modelPresetId) } : {}),
+        ...(applyModel ? { modelKind: nextModelKind } : {}),
       }));
     };
     applyEnvPatch(true);
@@ -886,15 +1064,26 @@ export function AscendKnobRadarView({
   useEffect(() => {
     if (embedded || !isActive) return;
     const prev = prevKnobEnvRef.current;
-    const envChanged = prev.soc !== context.soc || prev.version !== context.version;
+    const socChanged = prev.soc !== context.soc;
+    const verChanged = prev.version !== context.version;
+    const modelChanged = prev.modelKind !== context.modelKind;
     const tpChanged = prev.tpSize !== context.tpSize;
-    if (!envChanged && !tpChanged) return;
-    prevKnobEnvRef.current = { soc: context.soc, version: context.version, tpSize: context.tpSize };
-    if (envChanged) {
+    if (!socChanged && !verChanged && !modelChanged && !tpChanged) return;
+    prevKnobEnvRef.current = {
+      soc: context.soc,
+      version: context.version,
+      tpSize: context.tpSize,
+      modelKind: context.modelKind,
+    };
+    const sharedModelNeedsSync =
+      modelChanged &&
+      inferKnobModelKindFromPreset(sharedWorkbenchEnvStore.getState().modelPresetId) !== context.modelKind;
+    if (socChanged || verChanged || sharedModelNeedsSync) {
       sharedWorkbenchEnvStore.applyUserEnvChange(
         {
-          ...(prev.soc !== context.soc ? { hardwareFamily: context.soc } : {}),
-          ...(prev.version !== context.version ? { version: context.version } : {}),
+          ...(socChanged ? { hardwareFamily: context.soc } : {}),
+          ...(verChanged ? { version: context.version } : {}),
+          ...(sharedModelNeedsSync ? { modelPresetId: MODEL_KIND_TO_DEFAULT_PRESET[context.modelKind] } : {}),
           tpSize: context.tpSize,
         },
         "knobs",
@@ -902,7 +1091,7 @@ export function AscendKnobRadarView({
     } else {
       sharedWorkbenchEnvStore.update({ tpSize: context.tpSize });
     }
-  }, [embedded, isActive, context.soc, context.version, context.tpSize]);
+  }, [embedded, isActive, context.soc, context.version, context.tpSize, context.modelKind]);
 
   // External browser back/forward URL sync on standalone ToolsPage
   useEffect(() => {
@@ -987,6 +1176,36 @@ export function AscendKnobRadarView({
 
   const result = useMemo(() => evaluateKnobRecipe(context, selections), [context, selections]);
 
+  const removedBaseKnobIds = useMemo<ReadonlySet<string>>(() => {
+    if (baseExtractedKnobIds.size === 0) return EMPTY_STRING_SET;
+    const next = new Set<string>();
+    for (const id of baseExtractedKnobIds) {
+      if (!Object.hasOwn(selections, id)) next.add(id);
+    }
+    return next;
+  }, [baseExtractedKnobIds, selections]);
+
+  const mergedCommandResult = useMemo(() => {
+    if (!baseCommandText || exportMode !== "merge") return null;
+    return mergeKnobsIntoBaseCommand(baseCommandText, selections, context, {
+      removedKnobIds: removedBaseKnobIds,
+    });
+  }, [baseCommandText, exportMode, selections, context, removedBaseKnobIds]);
+
+  const effectiveShellCommand = mergedCommandResult ? mergedCommandResult.commandText : result.shellCommand;
+
+  const effectiveAdditionalConfigObj = mergedCommandResult
+    ? mergedCommandResult.additionalConfigObj
+    : result.additionalConfigObj;
+
+  const additionalConfigJson = useMemo(
+    () =>
+      Object.keys(effectiveAdditionalConfigObj).length > 0
+        ? stringifyLosslessJson(effectiveAdditionalConfigObj, 2)
+        : "",
+    [effectiveAdditionalConfigObj],
+  );
+
   const knobModelTraits = useMemo(
     () =>
       context.modelKind === "mla_moe" || context.modelKind === "engram_moe"
@@ -1000,24 +1219,24 @@ export function AscendKnobRadarView({
   // Live Doctor cross-check so KnobRadar never emits a command that contradicts ConfigDoctor
   const doctorCrossCheck = useMemo(() => {
     if (result.blockers.length > 0) return null;
-    return runSingleConfigDoctor(result.shellCommand, {
+    return runSingleConfigDoctor(effectiveShellCommand, {
       mode: "full",
       hardwareFamily: context.soc,
       version: context.version,
       modelTraitOverride: knobModelTraits,
     });
-  }, [result.blockers.length, result.shellCommand, context.soc, context.version, knobModelTraits]);
+  }, [result.blockers.length, effectiveShellCommand, context.soc, context.version, knobModelTraits]);
 
   const handleSendToDoctor = () => {
     sharedWorkbenchEnvStore.update({
       hardwareFamily: context.soc,
       version: context.version,
       tpSize: context.tpSize,
-      lastCommandText: result.shellCommand,
+      lastCommandText: effectiveShellCommand,
       lastCommandSource: "调优开关配方",
     });
     workbenchHandoffStore.sendToDoctor({
-      commandText: result.shellCommand,
+      commandText: effectiveShellCommand,
       hardwareFamily: context.soc,
       version: context.version,
       modelTraitOverride: knobModelTraits,
@@ -1030,10 +1249,54 @@ export function AscendKnobRadarView({
     }
   };
 
-  const filteredKnobs = useMemo(
-    () => ASCEND_KNOB_CATALOG.filter((spec) => matchesKnobFilter(spec, goalFilter, kindFilter, searchQuery)),
-    [goalFilter, kindFilter, searchQuery],
-  );
+  const handleSendToCalculator = () => {
+    const preservedCardId = resolveKnobCalculatorCardId(
+      context.soc,
+      sharedWorkbenchEnvStore.getState().cardId,
+    );
+    sharedWorkbenchEnvStore.update({
+      cardId: preservedCardId,
+      hardwareFamily: context.soc,
+      version: context.version,
+      tpSize: context.tpSize,
+      lastCommandText: effectiveShellCommand,
+      lastCommandSource: "调优开关配方",
+    });
+    workbenchHandoffStore.sendToCalculatorScript({
+      topology: "colocated",
+      scriptText: effectiveShellCommand,
+      cardId: preservedCardId,
+      version: context.version,
+      sourceLabel: `调优开关配方（${context.version} · ${context.soc} · 已选 ${result.activeKnobs.length} 项）`,
+    });
+    if (onNavigateToCalculator) {
+      onNavigateToCalculator();
+    } else if (typeof window !== "undefined") {
+      window.location.hash = "#/tools?tab=calculator&panel=script";
+    }
+  };
+
+  const focusedKnobIdSet = useMemo(() => new Set(focusedKnobIds), [focusedKnobIds]);
+
+  const { filteredKnobs, pinnedFocusedCount } = useMemo(() => {
+    const pinned: AscendKnobSpec[] = [];
+    const rest: AscendKnobSpec[] = [];
+    for (const spec of ASCEND_KNOB_CATALOG) {
+      if (onlySelected && !Object.hasOwn(selections, spec.id)) continue;
+      const isFocused = focusedKnobIdSet.has(spec.id);
+      if (isFocused && !onlySelected) {
+        if (matchesKnobFilter(spec, goalFilter, kindFilter, "")) {
+          pinned.push(spec);
+        }
+        continue;
+      }
+      if (matchesKnobFilter(spec, goalFilter, kindFilter, searchQuery)) {
+        if (isFocused) pinned.push(spec);
+        else rest.push(spec);
+      }
+    }
+    return { filteredKnobs: [...pinned, ...rest], pinnedFocusedCount: pinned.length };
+  }, [goalFilter, kindFilter, searchQuery, onlySelected, selections, focusedKnobIdSet]);
 
   const visibleKnobs = useMemo(() => {
     if (effectiveMode === "minimal" && !minimalExpanded) {
@@ -1052,13 +1315,30 @@ export function AscendKnobRadarView({
     [orderedFindings],
   );
 
+  const pushUndoSnapshot = (label: string) => {
+    setUndoStack((prev) => [
+      ...prev.slice(-19),
+      {
+        context: { ...context, ppSize: context.ppSize ?? 1 },
+        selections: { ...selections },
+        label,
+      },
+    ]);
+  };
+
   const handleSelectPreset = (preset: KnobRecipePreset) => {
     setPreferredPresetId(preset.id);
+    setBaseCommandText(null);
+    setBaseExtractedKnobIds(new Set());
+    setUndoStack([]);
     setContext({ ...preset.context, ppSize: preset.context.ppSize ?? 1 });
     setSelections({ ...preset.selections });
   };
 
   const handleClearSelections = () => {
+    if (Object.keys(selections).length > 0) {
+      pushUndoSnapshot("清空已选旋钮");
+    }
     setPreferredPresetId("");
     setSelections({});
   };
@@ -1087,6 +1367,7 @@ export function AscendKnobRadarView({
   };
 
   const handleApplyFix = (fix: KnobFixAction) => {
+    pushUndoSnapshot(fix.label);
     setPreferredPresetId("");
     const updated = applyKnobFixAction(context, selections, fix);
     setContext({ ...updated.context, ppSize: updated.context.ppSize ?? 1 });
@@ -1094,6 +1375,7 @@ export function AscendKnobRadarView({
   };
 
   const handleApplyAllFixes = () => {
+    pushUndoSnapshot(`一键收敛 ${fixableIssueCount} 项冲突`);
     setPreferredPresetId("");
     let curCtx: KnobSandboxContext = { ...context, ppSize: context.ppSize ?? 1 };
     let curSel: Record<string, string | number | boolean> = { ...selections };
@@ -1116,23 +1398,24 @@ export function AscendKnobRadarView({
     setSelections(curSel);
   };
 
+  const handleUndoLastFix = () => {
+    if (undoStack.length === 0) return;
+    const latest = undoStack[undoStack.length - 1]!;
+    setUndoStack((prev) => prev.slice(0, -1));
+    setPreferredPresetId("");
+    setContext({ ...latest.context, ppSize: latest.context.ppSize ?? 1 });
+    setSelections({ ...latest.selections });
+  };
+
   const handleCopyCommand = () => {
     if (result.blockers.length > 0) return;
-    void copyTextToClipboard(result.shellCommand).then((ok) => {
+    void copyTextToClipboard(effectiveShellCommand).then((ok) => {
       if (ok) {
         setCmdCopied(true);
         setTimeout(() => setCmdCopied(false), 1800);
       }
     });
   };
-
-  const additionalConfigJson = useMemo(
-    () =>
-      Object.keys(result.additionalConfigObj).length > 0
-        ? stringifyLosslessJson(result.additionalConfigObj, 2)
-        : "",
-    [result.additionalConfigObj],
-  );
 
   const handleCopyJson = () => {
     if (!additionalConfigJson || result.blockers.length > 0) return;
@@ -1145,7 +1428,7 @@ export function AscendKnobRadarView({
   };
   const handleAskAssistant = (event: MouseEvent<HTMLButtonElement>) => {
     if (!assistant) return;
-    const rawPrompt = buildKnobAssistantPrompt(context, result);
+    const rawPrompt = buildKnobAssistantPrompt(context, result, effectiveShellCommand);
     const { sanitized, redactionCount } = sanitizeDiagnosticText(rawPrompt);
     assistant.openChat({
       pendingAttachment: {
@@ -1177,10 +1460,11 @@ export function AscendKnobRadarView({
   }, [fromPageSlug, context, selections, matchedPresetId, goalFilter, kindFilter, searchQuery]);
 
   const displayTitle = title ?? "昇腾调优旋钮雷达与冲突模拟器";
-  const displaySummary =
-    summary ??
-    `按 6 大调优目标反查 ${ASCEND_KNOB_CATALOG.length} 项环境变量、additional_config 与核心 CLI 旋钮，实时模拟跨开关互斥、静默覆写并生成干净启动命令。`;
   const baselineText = `v0.30.0 c09d3e20 · v0.32.0rc 8b228fa5 · v0.34.0 7f89bbb5 · main 9228f19e · ${ASCEND_KNOB_CATALOG.length} 项源码钉点开关`;
+  const minefieldPreset = useMemo(
+    () => KNOB_RECIPE_PRESETS.find((p) => p.id === "preset-legacy-docs-minefield"),
+    [],
+  );
 
   const radarSummaryCls =
     result.blockers.length > 0
@@ -1188,6 +1472,16 @@ export function AscendKnobRadarView({
       : result.silentResets.length > 0 || result.perfTraps.length > 0
         ? "has-warn"
         : "is-clean";
+
+  const hasActiveFilter =
+    goalFilter !== "all" || kindFilter !== "all" || searchQuery.trim().length > 0 || onlySelected;
+
+  const mobileBagIssueSuffix =
+    result.blockers.length > 0
+      ? ` · 🔴${result.blockers.length}`
+      : result.silentResets.length + result.perfTraps.length > 0
+        ? ` · ⚠${result.silentResets.length + result.perfTraps.length}`
+        : "";
 
   return (
     <div
@@ -1213,16 +1507,8 @@ export function AscendKnobRadarView({
           {summary && <p className="wiki-tool-summary">{summary}</p>}
         </>
       ) : (
-        <header className="wt-header">
-          <div className="wt-header-main">
-            <div className="wt-title-row">
-              <h2 className="wt-title">{displayTitle}</h2>
-              <span className="wt-baseline-pill" data-testid="knob-baseline-badge">
-                {baselineText}
-              </span>
-            </div>
-            <p className="wt-subtitle">{displaySummary}</p>
-          </div>
+        <header className="wt-kr-slim-header">
+          <h2 className="wt-title">{displayTitle}</h2>
           {assistant && (
             <div className="wt-header-actions">
               <button
@@ -1238,42 +1524,48 @@ export function AscendKnobRadarView({
         </header>
       )}
 
-      {/* Row 1: 1-Click Scenario Recipe Presets */}
-      <section className="wt-kr-presets-section" aria-label="场景配方预设">
-        <div className="wt-kr-presets-head">
-          <span className="wt-presets-label">① 一键载入典型配方或排雷靶场</span>
-          <button
-            type="button"
-            className="wt-preset-btn"
-            data-testid="knob-clear-selections"
-            onClick={handleClearSelections}
+      {/* Row 1: Single-Line Compact Recipe Preset Strip */}
+      <section className="wt-kr-preset-strip" aria-label="场景配方预设">
+        <div className="wt-kr-preset-select-group">
+          <label className="wt-kr-preset-select-label" htmlFor={`${idPrefix}-preset-select`}>
+            典型配方
+          </label>
+          <select
+            id={`${idPrefix}-preset-select`}
+            className="wt-select wt-kr-preset-select"
+            data-testid="knob-preset-select"
+            value={matchedPresetId ?? "__custom__"}
+            onChange={(e) => {
+              const target = KNOB_RECIPE_PRESETS.find((p) => p.id === e.target.value);
+              if (target) handleSelectPreset(target);
+            }}
           >
-            清空已选旋钮（当前 {result.activeKnobs.length} 项）
-          </button>
+            {!matchedPresetId && (
+              <option value="__custom__" disabled>
+                {baseCommandText
+                  ? `自定义（基于导入命令 · 已选 ${result.activeKnobs.length} 项）`
+                  : `自定义组合（已选 ${result.activeKnobs.length} 项）`}
+              </option>
+            )}
+            {KNOB_RECIPE_PRESETS.map((preset) => (
+              <option key={preset.id} value={preset.id}>
+                [{preset.tagZh}] {preset.titleZh}
+              </option>
+            ))}
+          </select>
         </div>
-        <div className="wt-kr-presets-grid">
-          {KNOB_RECIPE_PRESETS.map((preset) => {
-            const active = matchedPresetId === preset.id;
-            const isMinefield = preset.id === "preset-legacy-docs-minefield";
-            return (
-              <button
-                key={preset.id}
-                type="button"
-                aria-pressed={active}
-                className={`wt-kr-preset-card${active ? " is-active" : ""}${isMinefield ? " is-minefield" : ""}`}
-                data-testid={`knob-preset-${preset.id}`}
-                onClick={() => handleSelectPreset(preset)}
-              >
-                <span className="wt-kr-preset-top">
-                  <span className="wt-kr-preset-title">{preset.titleZh}</span>
-                  <span className="wt-kr-preset-tag">{preset.tagZh}</span>
-                </span>
-                {(effectiveMode === "full" || active) && (
-                  <span className="wt-kr-preset-sub">{preset.subtitleZh}</span>
-                )}
-              </button>
-            );
-          })}
+        <div className="wt-kr-preset-strip-actions">
+          {minefieldPreset && (
+            <button
+              type="button"
+              aria-pressed={matchedPresetId === minefieldPreset.id}
+              className={`wt-kr-minefield-btn${matchedPresetId === minefieldPreset.id ? " is-active" : ""}`}
+              data-testid={`knob-preset-${minefieldPreset.id}`}
+              onClick={() => handleSelectPreset(minefieldPreset)}
+            >
+              排雷靶场
+            </button>
+          )}
         </div>
       </section>
 
@@ -1281,7 +1573,8 @@ export function AscendKnobRadarView({
         <div className="wt-handoff-banner" data-testid="knob-derived-banner" role="status">
           <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
             <span>
-              已从「<strong>{derivedNotice.sourceLabel}</strong>」自动推导运行环境：
+              已从「<strong>{derivedNotice.sourceLabel}</strong>」自动推导环境并识别{" "}
+              <strong>{derivedNotice.extractedCount}</strong> 项旋钮：
               {derivedNotice.derivedLabels.length > 0
                 ? derivedNotice.derivedLabels.join(" · ")
                 : "沿用当前共享卡型与版本"}
@@ -1521,46 +1814,55 @@ export function AscendKnobRadarView({
           </div>
         </section>
       </details>
-      {/* Row 3: Two-Column Responsive Workspace */}
-      <div className="wt-kr-workspace" data-testid="knob-workspace">
-        {/* Left Column: Knob Catalog Explorer */}
-        <section className="wt-kr-col" data-testid="knob-explorer-col" aria-label="旋钮探索目录">
+      {/* Sticky Compact Mobile View Switcher (< 1100px standalone only) */}
+      {!embedded && (
+        <nav className="wt-kr-mobile-dock" data-testid="knob-mobile-dock" aria-label="移动端视图切换">
+          <button
+            type="button"
+            aria-pressed={mobileTab === "catalog"}
+            className={`wt-kr-mobile-tab${mobileTab === "catalog" ? " is-active" : ""}`}
+            data-testid="knob-mobile-tab-catalog"
+            onClick={() => setMobileTab("catalog")}
+          >
+            旋钮目录 ({filteredKnobs.length})
+          </button>
+          <button
+            type="button"
+            aria-pressed={mobileTab === "bag"}
+            className={`wt-kr-mobile-tab${mobileTab === "bag" ? " is-active" : ""}`}
+            data-testid="knob-mobile-tab-bag"
+            onClick={() => setMobileTab("bag")}
+          >
+            已选配方与冲突 ({result.activeKnobs.length}
+            {mobileBagIssueSuffix})
+          </button>
+        </nav>
+      )}
+
+      {/* Row 3: Wide Catalog (62%) + Sticky Recipe Bag (38%) */}
+      <div
+        className="wt-kr-workspace"
+        data-testid="knob-workspace"
+        data-mobile-tab={embedded ? undefined : mobileTab}
+      >
+        {/* Left Column: Wide Knob Catalog Explorer */}
+        <section
+          className="wt-kr-col wt-kr-explorer-col"
+          data-testid="knob-explorer-col"
+          aria-label="旋钮探索目录"
+        >
           <div className="wt-kr-filter-panel">
-            <div className="wt-section-head">
-              <h3 className="wt-section-title">② 按调优目标与入口反查旋钮</h3>
-              <span className="wt-section-meta" data-testid="knob-match-count">
-                匹配 {filteredKnobs.length} / {ASCEND_KNOB_CATALOG.length} 项
-              </span>
-            </div>
-
-            <div className="wt-filter-row">
-              <button
-                type="button"
-                aria-pressed={goalFilter === "all"}
-                className={`wt-filter-btn${goalFilter === "all" ? " is-active" : ""}`}
-                data-testid="knob-goal-all"
-                onClick={() => setGoalFilter("all")}
-              >
-                全部
-              </button>
-              {GOAL_KEYS.map((g) => {
-                const active = goalFilter === g;
-                return (
-                  <button
-                    key={g}
-                    type="button"
-                    aria-pressed={active}
-                    className={`wt-filter-btn${active ? " is-active" : ""}`}
-                    data-testid={`knob-goal-${g}`}
-                    onClick={() => setGoalFilter(active ? "all" : g)}
-                  >
-                    {KNOB_GOAL_LABELS[g]}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="wt-toolbar-row">
+            {/* Row 1: Search + EntryKind segmented + 仅看已选 + matched count */}
+            <div className="wt-kr-filter-row1">
+              <input
+                type="search"
+                aria-label="检索调优开关名称、JSON 路径或排障现象"
+                className="wt-input wt-kr-search-input"
+                data-testid="knob-search-input"
+                placeholder="搜 HCCL_BUFFSIZE、weight_nz_mode、睡眠、static_kernel…"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+              />
               <div className="wt-segmented">
                 {ENTRY_KIND_OPTIONS.map((opt) => {
                   const active = kindFilter === opt.value;
@@ -1578,19 +1880,19 @@ export function AscendKnobRadarView({
                   );
                 })}
               </div>
-            </div>
-
-            <div className="wt-kr-search-row">
-              <input
-                type="search"
-                aria-label="检索调优开关名称、JSON 路径或排障现象"
-                className="wt-input wt-kr-search-input"
-                data-testid="knob-search-input"
-                placeholder="搜索如 HCCL_BUFFSIZE、weight_nz_mode、NZ、睡眠、static_kernel…"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-              />
-              {(goalFilter !== "all" || kindFilter !== "all" || searchQuery.trim().length > 0) && (
+              <button
+                type="button"
+                aria-pressed={onlySelected}
+                className={`wt-kr-only-selected-btn${onlySelected ? " is-active" : ""}`}
+                data-testid="knob-only-selected-toggle"
+                onClick={() => setOnlySelected((prev) => !prev)}
+              >
+                仅看已选 ({result.activeKnobs.length})
+              </button>
+              <span className="wt-kr-match-pill" data-testid="knob-match-count">
+                {filteredKnobs.length} / {ASCEND_KNOB_CATALOG.length}
+              </span>
+              {hasActiveFilter && (
                 <button
                   type="button"
                   className="wt-preset-btn"
@@ -1599,13 +1901,56 @@ export function AscendKnobRadarView({
                     setGoalFilter("all");
                     setKindFilter("all");
                     setSearchQuery("");
+                    setOnlySelected(false);
                   }}
                 >
                   清除筛选
                 </button>
               )}
             </div>
+
+            {/* Row 2: 6 tuning-goal chips */}
+            <div className="wt-filter-row">
+              <button
+                type="button"
+                aria-pressed={goalFilter === "all"}
+                className={`wt-filter-btn${goalFilter === "all" ? " is-active" : ""}`}
+                data-testid="knob-goal-all"
+                onClick={() => setGoalFilter("all")}
+              >
+                全部目标
+              </button>
+              {GOAL_KEYS.map((g) => {
+                const active = goalFilter === g;
+                return (
+                  <button
+                    key={g}
+                    type="button"
+                    aria-pressed={active}
+                    className={`wt-filter-btn${active ? " is-active" : ""}`}
+                    data-testid={`knob-goal-${g}`}
+                    onClick={() => setGoalFilter(active ? "all" : g)}
+                  >
+                    {KNOB_GOAL_LABELS[g]}
+                  </button>
+                );
+              })}
+            </div>
           </div>
+
+          {focusedKnobIds.length > 0 && pinnedFocusedCount > 0 && (
+            <div className="wt-kr-focus-banner" data-testid="knob-focus-banner">
+              <span>已置顶关联的 {pinnedFocusedCount} 项聚焦旋钮</span>
+              <button
+                type="button"
+                className="wt-preset-btn"
+                data-testid="knob-clear-focus"
+                onClick={() => setFocusedKnobIds([])}
+              >
+                清除置顶
+              </button>
+            </div>
+          )}
 
           {visibleKnobs.length === 0 ? (
             <div className="wt-empty-state" data-testid="knob-empty-catalog">
@@ -1620,6 +1965,7 @@ export function AscendKnobRadarView({
                   spec={spec}
                   version={context.version}
                   selectedValue={Object.hasOwn(selections, spec.id) ? selections[spec.id] : undefined}
+                  isFocused={focusedKnobIdSet.has(spec.id)}
                   onToggleValue={handleToggleKnobValue}
                 />
               ))}
@@ -1640,43 +1986,67 @@ export function AscendKnobRadarView({
           )}
         </section>
 
-        {/* Right Column: Live Conflict Radar & Clean Recipe Output */}
-        <section className="wt-kr-col" data-testid="knob-radar-col" aria-label="实时冲突雷达与启动命令生成">
+        {/* Right Sticky Recipe Bag: Verdict, Active Pills, Live Findings & Tabbed Export */}
+        <section
+          className="wt-kr-col wt-kr-radar-col"
+          data-testid="knob-radar-col"
+          aria-label="实时冲突雷达与启动命令生成"
+        >
           <div className={`wt-kr-radar-summary ${radarSummaryCls}`} data-testid="knob-radar-summary">
             <div className="wt-kr-stat-pills">
               <span className="wt-stat-pill is-error" data-testid="knob-count-blocker">
-                🔴 启动阻断 {result.blockers.length}
+                🔴 阻断 {result.blockers.length}
               </span>
               <span className="wt-stat-pill is-rewrite" data-testid="knob-count-silent-reset">
                 🟠 静默重置 {result.silentResets.length}
               </span>
               <span className="wt-stat-pill is-warn" data-testid="knob-count-perf-trap">
-                🟡 性能陷阱 {result.perfTraps.length}
+                🟡 陷阱 {result.perfTraps.length}
               </span>
               <span className="wt-stat-pill" data-testid="knob-count-synergy">
-                🟢 协同增益 {result.synergies.length}
+                🟢 协同 {result.synergies.length}
               </span>
             </div>
-            {fixableIssueCount >= 2 && (
+            <div className="wt-kr-verdict-actions">
+              {fixableIssueCount >= 2 && (
+                <button
+                  type="button"
+                  className="wt-kr-fix-btn"
+                  data-testid="knob-fix-all"
+                  onClick={handleApplyAllFixes}
+                >
+                  一键收敛全部 {fixableIssueCount} 项冲突
+                </button>
+              )}
+              {undoStack.length > 0 && (
+                <button
+                  type="button"
+                  className="wt-undo-btn"
+                  data-testid="knob-undo-fix"
+                  onClick={handleUndoLastFix}
+                >
+                  撤销上次修复
+                </button>
+              )}
               <button
                 type="button"
-                className="wt-kr-fix-btn"
-                data-testid="knob-fix-all"
-                onClick={handleApplyAllFixes}
+                className="wt-preset-btn"
+                data-testid="knob-clear-selections"
+                onClick={handleClearSelections}
               >
-                一键收敛全部 {fixableIssueCount} 项冲突
+                清空
               </button>
-            )}
+            </div>
           </div>
 
           <div className="wt-kr-active-box" data-testid="knob-active-box">
             <div className="wt-section-head">
-              <h3 className="wt-section-title">当前配方已选旋钮（{result.activeKnobs.length}）</h3>
-              <span className="wt-section-meta">点击左侧候选值可切换，被规则覆写项将标出实际生效值</span>
+              <h3 className="wt-section-title">已选旋钮配方（{result.activeKnobs.length}）</h3>
+              <span className="wt-section-meta">被规则静默覆写项会标出实际生效值</span>
             </div>
             {result.activeKnobs.length === 0 ? (
               <div className="wt-empty-state">
-                当前未叠加额外旋钮，下方仅输出基础并行与图模式命令；可从左侧点选候选值或上方载入预设。
+                当前未叠加额外旋钮；可从左侧点选候选值、顶部载入典型配方，或从配置体检带入原命令。
               </div>
             ) : (
               <div className="wt-kr-active-pills" data-testid="knob-active-pills">
@@ -1719,8 +2089,33 @@ export function AscendKnobRadarView({
 
           <div className="wt-section" data-testid="knob-findings-section">
             <div className="wt-section-head">
-              <h3 className="wt-section-title">③ 实时互斥排雷与协同评估（{orderedFindings.length}）</h3>
+              <h3 className="wt-section-title">实时互斥排雷与协同（{orderedFindings.length}）</h3>
+              <button
+                type="button"
+                className="wt-ev-legend-trigger"
+                aria-expanded={showEvidenceLegend}
+                data-testid="knob-evidence-legend-toggle"
+                onClick={() => setShowEvidenceLegend((prev) => !prev)}
+              >
+                [C/M/S/I] 证据等级 {showEvidenceLegend ? "▴" : "▾"}
+              </button>
             </div>
+            {showEvidenceLegend && (
+              <div className="wt-ev-legend-bar" data-testid="knob-evidence-legend-bar" role="note">
+                <span>
+                  <strong>[C]</strong> 源码直读
+                </span>
+                <span>
+                  <strong>[M]</strong> 真机实测
+                </span>
+                <span>
+                  <strong>[S]</strong> 派生推算
+                </span>
+                <span>
+                  <strong>[I]</strong> 证据不足待核
+                </span>
+              </div>
+            )}
             {orderedFindings.length === 0 ? (
               <div className="wt-empty-state" data-testid="knob-findings-clean">
                 当前拓扑与旋钮组合未触发已知启动阻断、静默重置或性能反噬陷阱。
@@ -1728,36 +2123,125 @@ export function AscendKnobRadarView({
             ) : (
               <div className="wt-findings-list" data-testid="knob-findings-list">
                 {orderedFindings.map((finding) => (
-                  <KnobFindingCard key={finding.id} finding={finding} onApplyFix={handleApplyFix} />
+                  <KnobFindingCard
+                    key={finding.id}
+                    finding={finding}
+                    context={context}
+                    selections={selections}
+                    onApplyFix={handleApplyFix}
+                  />
                 ))}
               </div>
             )}
           </div>
 
           <div className="wt-kr-output-card" data-testid="knob-output-box">
-            <div className="wt-section-head">
-              <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
-                <h3 className="wt-section-title">④ 干净启动命令与 JSON 配方预览</h3>
-                {doctorCrossCheck && (
-                  <span
-                    className={`wt-stat-pill ${
-                      doctorCrossCheck.errors.length > 0
-                        ? "is-error"
-                        : doctorCrossCheck.silentRewrites.length > 0
-                          ? "is-warn"
-                          : "is-pass"
-                    }`}
-                    data-testid="knob-doctor-recheck-badge"
+            {baseCommandText && (
+              <div className="wt-kr-export-mode-row" data-testid="knob-export-mode-bar">
+                <div className="wt-segmented">
+                  <button
+                    type="button"
+                    aria-pressed={exportMode === "merge"}
+                    className={`wt-seg-btn${exportMode === "merge" ? " is-active" : ""}`}
+                    data-testid="knob-export-mode-merge"
+                    onClick={() => setExportMode("merge")}
                   >
-                    {doctorCrossCheck.errors.length > 0
-                      ? `⚠ 体检复核检出 ${doctorCrossCheck.errors.length} 项冲突`
-                      : doctorCrossCheck.silentRewrites.length > 0
-                        ? `✓ 体检 0 阻断（含 ${doctorCrossCheck.silentRewrites.length} 项静默改写）`
-                        : "✓ 体检复核通过（0 阻断）"}
-                  </span>
-                )}
+                    基于原命令增量合并
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={exportMode === "template"}
+                    className={`wt-seg-btn${exportMode === "template" ? " is-active" : ""}`}
+                    data-testid="knob-export-mode-template"
+                    onClick={() => setExportMode("template")}
+                  >
+                    独立标准模板
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  className="wt-preset-btn"
+                  data-testid="knob-detach-base-cmd"
+                  onClick={() => {
+                    setBaseCommandText(null);
+                    setBaseExtractedKnobIds(new Set());
+                  }}
+                >
+                  脱离原命令
+                </button>
               </div>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+            )}
+
+            {mergedCommandResult?.usedFallbackTemplate && (
+              <p className="wt-kr-replacement-hint" data-testid="knob-merge-fallback-notice" role="status">
+                <strong>未识别到可增量合并的 vllm serve 语句：</strong>
+                当前预览已退回独立标准模板，未保留原命令中的自定义参数，请核对原命令或切回配置体检。
+              </p>
+            )}
+
+            <div className="wt-kr-export-head">
+              <div className="wt-segmented" role="tablist" aria-label="导出预览格式切换">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={exportTab === "shell"}
+                  className={`wt-seg-btn${exportTab === "shell" ? " is-active" : ""}`}
+                  data-testid="knob-export-tab-shell"
+                  onClick={() => setExportTab("shell")}
+                >
+                  启动命令
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={exportTab === "json"}
+                  className={`wt-seg-btn${exportTab === "json" ? " is-active" : ""}`}
+                  data-testid="knob-export-tab-json"
+                  onClick={() => setExportTab("json")}
+                >
+                  additional_config JSON
+                </button>
+              </div>
+              {doctorCrossCheck && (
+                <span
+                  className={`wt-stat-pill ${
+                    doctorCrossCheck.errors.length > 0
+                      ? "is-error"
+                      : doctorCrossCheck.silentRewrites.length > 0
+                        ? "is-warn"
+                        : "is-pass"
+                  }`}
+                  data-testid="knob-doctor-recheck-badge"
+                >
+                  {doctorCrossCheck.errors.length > 0
+                    ? `⚠ 体检复核 ${doctorCrossCheck.errors.length} 冲突`
+                    : doctorCrossCheck.silentRewrites.length > 0
+                      ? `✓ 0 阻断（${doctorCrossCheck.silentRewrites.length} 静默改写）`
+                      : "✓ 体检复核通过（0 阻断）"}
+                </span>
+              )}
+            </div>
+
+            <div role="tabpanel" hidden={exportTab !== "shell"}>
+              <pre className="wt-kr-code-pre" data-testid="knob-shell-preview">
+                {effectiveShellCommand}
+              </pre>
+            </div>
+
+            <div role="tabpanel" hidden={exportTab !== "json"}>
+              {additionalConfigJson ? (
+                <pre className="wt-kr-code-pre" data-testid="knob-json-preview">
+                  {additionalConfigJson}
+                </pre>
+              ) : (
+                <div className="wt-empty-state" data-testid="knob-json-empty">
+                  当前配方未包含 additional_config JSON 键。
+                </div>
+              )}
+            </div>
+
+            <div className="wt-kr-export-footer">
+              <div className="wt-kr-export-actions">
                 <button
                   type="button"
                   className="wt-assistant-btn"
@@ -1766,21 +2250,11 @@ export function AscendKnobRadarView({
                   onClick={handleCopyCommand}
                 >
                   {result.blockers.length > 0
-                    ? `存在 ${result.blockers.length} 项启动阻断 · 请先修复`
+                    ? `存在 ${result.blockers.length} 项阻断 · 请先修复`
                     : cmdCopied
-                      ? "已复制启动命令 ✓"
-                      : "复制启动命令"}
+                      ? "已复制 ✓"
+                      : "复制命令"}
                 </button>
-                {!embedded && (
-                  <button
-                    type="button"
-                    className="wt-preset-btn"
-                    data-testid="knob-send-to-doctor"
-                    onClick={handleSendToDoctor}
-                  >
-                    送去「检查命令」完整体检 →
-                  </button>
-                )}
                 {additionalConfigJson && (
                   <button
                     type="button"
@@ -1793,8 +2267,28 @@ export function AscendKnobRadarView({
                       ? "修复阻断后可复制 JSON"
                       : jsonCopied
                         ? "已复制 JSON ✓"
-                        : "复制 additional_config"}
+                        : "复制 JSON"}
                   </button>
+                )}
+                {!embedded && (
+                  <>
+                    <button
+                      type="button"
+                      className="wt-preset-btn"
+                      data-testid="knob-send-to-doctor"
+                      onClick={handleSendToDoctor}
+                    >
+                      送去检查命令 →
+                    </button>
+                    <button
+                      type="button"
+                      className="wt-preset-btn"
+                      data-testid="knob-send-to-calculator"
+                      onClick={handleSendToCalculator}
+                    >
+                      送去 ① 算容量 →
+                    </button>
+                  </>
                 )}
                 {embedded && assistant && (
                   <button
@@ -1808,17 +2302,6 @@ export function AscendKnobRadarView({
                 )}
               </div>
             </div>
-            <pre className="wt-kr-code-pre" data-testid="knob-shell-preview">
-              {result.shellCommand}
-            </pre>
-            {additionalConfigJson && (
-              <>
-                <span className="wt-field-label">格式化 --additional-config JSON 展开预览</span>
-                <pre className="wt-kr-code-pre" data-testid="knob-json-preview">
-                  {additionalConfigJson}
-                </pre>
-              </>
-            )}
           </div>
         </section>
       </div>

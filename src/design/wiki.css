@@ -4848,29 +4848,32 @@ summary.wiki-toc-part-head::-webkit-details-marker {
 
 /* ---------- 五入口顶栏自适应与静态离线/脱敏诊断卡片 ---------- */
 
-@media (min-width: 761px) and (max-width: 1160px) {
+@media (min-width: 961px) and (max-width: 1180px) {
   .knowledge-reader .reader-header {
     gap: 12px;
     padding-inline: 18px;
   }
 
   .knowledge-reader .reader-header .site-nav a {
-    padding: 8px 11px;
+    padding: 8px 10px;
     gap: 6px;
+  }
+
+  .knowledge-reader .reader-header .site-nav strong {
+    font-size: 14.5px;
   }
 }
 
-@media (max-width: 760px) {
+@media (max-width: 680px) {
   .knowledge-reader .reader-header .site-nav {
-    display: flex;
-    justify-content: space-between;
-    gap: 2px;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 3px;
   }
 
   .knowledge-reader .reader-header .site-nav a {
-    flex: 1 0 auto;
     min-width: 0;
-    padding: 6px 3px;
+    padding: 6px 2px;
   }
 }
 

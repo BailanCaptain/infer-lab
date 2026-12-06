@@ -86,6 +86,19 @@ export const TROUBLESHOOT_3D_CARD_OPTIONS: readonly {
   { cardId: "950dt-128g", shortLabel: "Ascend 950DT (8槽示意)" },
 ];
 
+export function normalizeTroubleshoot3dCardId(cardId: AscendCalcCardId | undefined): AscendCalcCardId {
+  if (!cardId) return "a2-64g";
+  if (TROUBLESHOOT_3D_CARD_OPTIONS.some((opt) => opt.cardId === cardId)) {
+    return cardId;
+  }
+  if (cardId === "a2-32g") return "a2-64g";
+  const lower = cardId.toLowerCase();
+  if (lower.startsWith("a3")) return "a3-die64g";
+  if (lower.startsWith("310p")) return "310p-24g";
+  if (lower.startsWith("950") || lower.startsWith("a5")) return "950dt-128g";
+  return "a2-64g";
+}
+
 const ROCE_PORT_DOWN_RE =
   /\bRoCE\b[^\r\n]*(?:link|port)[^\r\n]*\bdown\b|\b(?:link|port)\s*[:=#]?\s*\d*\s*(?:is\s+)?down\b[^\r\n]*\bRoCE\b/i;
 

@@ -4077,6 +4077,9 @@ export function DeployCalculatorView({
     SAMPLE_ASCEND_STARTUP_LOGS[0]?.id ?? null,
   );
   const [reconcileHandoffSource, setReconcileHandoffSource] = useState<string | null>(null);
+  const [reconcileHandoffHasStartupLines, setReconcileHandoffHasStartupLines] = useState<boolean | null>(
+    null,
+  );
   const [scriptHandoffSource, setScriptHandoffSource] = useState<string | null>(null);
   const [singleScriptText, setSingleScriptText] = useState<string>(
     SAMPLE_DEPLOY_SCRIPTS["single-ds-v3"].single ?? "",
@@ -4263,6 +4266,21 @@ export function DeployCalculatorView({
         setLogText(payload.logText);
         setActiveTemplateId(null);
         setReconcileHandoffSource(payload.sourceLabel);
+        setReconcileHandoffHasStartupLines(payload.hasStartupLines ?? null);
+        const validReconTp =
+          payload.tpSize !== undefined &&
+          Number.isSafeInteger(payload.tpSize) &&
+          payload.tpSize >= 1 &&
+          payload.tpSize <= 64
+            ? payload.tpSize
+            : undefined;
+        if (payload.cardId || validReconTp !== undefined) {
+          setState((prev) => ({
+            ...prev,
+            ...(payload.cardId ? { cardId: payload.cardId } : {}),
+            ...(validReconTp !== undefined ? { tpSize: validReconTp } : {}),
+          }));
+        }
       }
       const freshCfg = workbenchHandoffStore.consumeCalculatorConfig(lastCalcCfgSeqRef.current);
       const cfgPayload = freshCfg ?? (fromStrictRemount ? strictCalcCfgRef.current : null);
@@ -5979,16 +5997,47 @@ export function DeployCalculatorView({
                   {reconcileHandoffSource && (
                     <div className="wt-handoff-banner" data-testid="reconcile-handoff-banner" role="status">
                       <span>
-                        已从「<strong>{reconcileHandoffSource}</strong>
-                        」带入启动日志与显存快照，可结合上方模型/卡型逐项对账。
+                        {reconcileHandoffHasStartupLines === false ? (
+                          <>
+                            已从「<strong>{reconcileHandoffSource}</strong>
+                            」带入排障现场文本（未检测到{" "}
+                            <code>Model loading took / Available KV cache memory</code> 启动日志行，仅保留 OOM
+                            或 <code>/metrics</code>{" "}
+                            线索；补贴启动阶段日志即可逐项对账，或切回静态算账按已带入的卡型与 TP 核验余量）。
+                          </>
+                        ) : (
+                          <>
+                            已从「<strong>{reconcileHandoffSource}</strong>
+                            」带入启动日志与显存快照，可结合上方模型/卡型逐项对账。
+                          </>
+                        )}
                       </span>
-                      <button
-                        type="button"
-                        className="wt-preset-btn"
-                        onClick={() => setReconcileHandoffSource(null)}
-                      >
-                        知道了
-                      </button>
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                        {reconcileHandoffHasStartupLines === false && (
+                          <button
+                            type="button"
+                            className="wt-assistant-btn"
+                            data-testid="reconcile-fallback-to-static"
+                            onClick={() => {
+                              setSubMode("static");
+                              setReconcileHandoffSource(null);
+                              setReconcileHandoffHasStartupLines(null);
+                            }}
+                          >
+                            切回静态算账核验余量
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="wt-preset-btn"
+                          onClick={() => {
+                            setReconcileHandoffSource(null);
+                            setReconcileHandoffHasStartupLines(null);
+                          }}
+                        >
+                          知道了
+                        </button>
+                      </div>
                     </div>
                   )}
                   <ReconcileLogSection

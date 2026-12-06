@@ -65,6 +65,28 @@ export function WorkbenchTopShell({
   );
 
   const isCommandStation = activeTab === "doctor" || activeTab === "knobs";
+  const streamlinedEnvHint: { testId: string; text: string } | null =
+    activeTab === "calculator"
+      ? {
+          testId: "shared-env-calc-streamlined",
+          text: "模型与昇腾卡型已在下方算容量工作台统一收口",
+        }
+      : activeTab === "doctor"
+        ? {
+            testId: "shared-env-doctor-streamlined",
+            text: "硬件族与实例拓扑由下方控制",
+          }
+        : activeTab === "knobs"
+          ? {
+              testId: "shared-env-knobs-streamlined",
+              text: "拓扑与芯片档位在下方配置",
+            }
+          : activeTab === "troubleshoot"
+            ? {
+                testId: "shared-env-troubleshoot-streamlined",
+                text: "卡型与 3D 槽位双向同步",
+              }
+            : null;
 
   const handleDispatch = (overrideTab?: "calculator" | "doctor" | "troubleshoot" | "knobs") => {
     const trimmed = intakeText.trim();
@@ -154,7 +176,7 @@ export function WorkbenchTopShell({
         <div className="wt-shared-env" data-testid="workbench-shared-env-bar">
           <span className="wt-shared-env-label">
             <Cpu size={14} aria-hidden="true" />
-            <span>{activeTab === "calculator" ? "规则基线" : "共享环境"}</span>
+            <span>{streamlinedEnvHint ? "规则基线" : "共享环境"}</span>
           </span>
           <label className="wt-shared-env-select-wrap" aria-label="共享版本基线">
             <select
@@ -169,9 +191,9 @@ export function WorkbenchTopShell({
               <option value="main">main</option>
             </select>
           </label>
-          {activeTab === "calculator" ? (
-            <span className="wt-shared-env-hint" data-testid="shared-env-calc-streamlined">
-              模型与昇腾卡型已在下方算容量工作台统一收口
+          {streamlinedEnvHint ? (
+            <span className="wt-shared-env-hint" data-testid={streamlinedEnvHint.testId}>
+              {streamlinedEnvHint.text}
             </span>
           ) : (
             <>
@@ -373,7 +395,7 @@ export function WorkbenchTopShell({
         </div>
       )}
 
-      {/* 3. Station ② Dual-Mode Switcher (Check Command <-> Tune 95 Knobs) */}
+      {/* 3. Station ② Dual-Mode Switcher (Check Command <-> Tune Knobs) */}
       {isCommandStation && (
         <nav className="wt-cmd-mode-bar" aria-label="配参与体检双模式切换">
           <button
@@ -384,8 +406,8 @@ export function WorkbenchTopShell({
             onClick={() => onSelectTab("doctor")}
           >
             <ShieldCheck size={15} aria-hidden="true" />
-            <span>检查我的命令</span>
-            <small>贴命令查冲突、静默改写与版本升级坑</small>
+            <span className="wt-cmd-mode-label">检查我的命令</span>
+            <small className="wt-cmd-mode-sub">审冲突 · 静默改写 · 升级坑</small>
           </button>
           <button
             type="button"
@@ -395,8 +417,8 @@ export function WorkbenchTopShell({
             onClick={() => onSelectTab("knobs")}
           >
             <SlidersHorizontal size={15} aria-hidden="true" />
-            <span>按目标调优开关（{ASCEND_KNOB_CATALOG.length} 项）</span>
-            <small>零命令可直查；有命令自动继承并行与图模式</small>
+            <span className="wt-cmd-mode-label">按目标调优开关（{ASCEND_KNOB_CATALOG.length} 项）</span>
+            <small className="wt-cmd-mode-sub">零命令直查 · 自动继承并行</small>
           </button>
         </nav>
       )}

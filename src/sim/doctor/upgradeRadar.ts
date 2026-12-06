@@ -475,7 +475,7 @@ const RETIRED_ENV_RADAR_SPECS: Readonly<Record<string, RetiredEnvRadarSpec>> = {
       `${toVer} (${UPGRADE_RADAR_COMMITS[toVer]}) 已移除该环境变量（0 读取），导出 VLLM_ASCEND_ENABLE_FUSED_MC2=${raw} 静默失效（默认退回 enable_fused_mc2=0）。`,
     remediation: (raw, toVer) => {
       const n = Number.parseInt(raw.trim(), 10);
-      const maxAllowed = toVer === "main" ? 3 : 2;
+      const maxAllowed = isV034OrMain(toVer) ? 3 : 2;
       const mode = Number.isInteger(n) && n >= 0 && n <= maxAllowed ? n : 1;
       return `删除 export VLLM_ASCEND_ENABLE_FUSED_MC2，改传 --additional-config '{"enable_fused_mc2": ${mode}}'。`;
     },
@@ -1335,12 +1335,12 @@ function evaluateParsedCommandItems(
   return out;
 }
 
-interface RawShellToken {
+export interface RawShellToken {
   readonly value: string;
   readonly raw: string;
 }
 
-function quoteShellArg(arg: string): string {
+export function quoteShellArg(arg: string): string {
   if (arg.length === 0) return "''";
   if (/^[A-Za-z0-9_./:=,@+-]+$/.test(arg)) return arg;
   if (/\$[A-Za-z_{]/.test(arg) && !/[`\r\n]|\$\(/.test(arg) && !/[;|&<>()]/.test(arg)) {
@@ -1349,7 +1349,7 @@ function quoteShellArg(arg: string): string {
   return `'${arg.replace(/'/g, `'\\''`)}'`;
 }
 
-interface PreambleStatement {
+export interface PreambleStatement {
   readonly leadingConj: "" | "&&" | "||";
   readonly terminator: "" | "\n" | ";" | "&";
   readonly kind: "export" | "assign" | "other";
@@ -1357,7 +1357,7 @@ interface PreambleStatement {
   readonly tokens: readonly RawShellToken[];
 }
 
-function tokenizeFirstServeCommand(
+export function tokenizeFirstServeCommand(
   rawText: string,
   preferredStmtIdx?: number | undefined,
 ): {

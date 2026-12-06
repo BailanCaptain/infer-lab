@@ -1,9 +1,9 @@
 import "../../design/tools.css";
+import "./ConfigDoctorView.css";
 import { type MouseEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import { sourceUrl } from "../../content/wiki/index";
 import { parseRepoRef } from "../../content/wiki/schema";
 import { runPdConfigDoctorWithLinks, runSingleConfigDoctorWithLinks } from "../../content/wiki/toolDeeplinks";
-import type { WikiToolSpec } from "../../content/wiki/toolFence";
 import { parseVllmServeCommand } from "../../sim/doctor/cliParser";
 import type {
   DoctorFinding,
@@ -21,8 +21,17 @@ import {
   type SingleDoctorPreset,
 } from "../../sim/doctor/presets";
 import {
+  type CommandDiffLine,
+  computeCommandDiff,
+  planSafePdDoctorFix,
+  planSafeSingleDoctorFix,
+  type SafePdFixPlan,
+  type SafeSingleFixPlan,
+} from "../../sim/doctor/safeDoctorFix";
+import {
   analyzePdUpgradeRadar,
   analyzeSingleUpgradeRadar,
+  LEGACY_V023_MIGRATION_SAMPLE_CMD,
   type UpgradeImpactSeverity,
   type UpgradeRadarReport,
   type UpgradeTargetVersion,
@@ -60,11 +69,16 @@ import {
 } from "../model/hardwareDeployOverlay";
 import { useOptionalWikiAssistant } from "../wiki/assistant-context";
 import { ToolDeepLinkById, ToolDeepLinkChip } from "./ToolDeepLinkChip";
-import { familyToDefaultCardId, sharedWorkbenchEnvStore } from "./workbenchContext";
+import {
+  familyToDefaultCardId,
+  normalizeUniversalServeCommand,
+  sharedWorkbenchEnvStore,
+} from "./workbenchContext";
 import {
   buildDoctorChatAnalysis,
   buildDoctorQueryParams,
   buildDoctorShareLink,
+  cardIdToHardwareFamily,
   copyTextToClipboard,
   type DoctorModelHintKey,
   type DoctorModelTraitOverride,
@@ -81,6 +95,16 @@ import {
 type DoctorTopology = "single" | "pd";
 type ModelHintKey = DoctorModelHintKey;
 type FindingFilter = "all" | RuleJudgment;
+
+interface DoctorUndoSnapshot {
+  readonly topology: DoctorTopology;
+  readonly commandText: string;
+  readonly prefillCommandText: string;
+  readonly decodeCommandText: string;
+  readonly label: string;
+}
+
+const MAX_DOCTOR_UNDO_STACK = 15;
 
 interface PendingDoctor3dReturn {
   readonly seq: number;
@@ -204,11 +228,11 @@ const VERSION_OPTIONS: ReadonlyArray<{ value: AscendTargetVersion; label: string
 ];
 
 const UPGRADE_FROM_OPTIONS: ReadonlyArray<{ value: "" | LegacyUpgradeFromVersion; label: string }> = [
-  { value: "", label: "关闭" },
-  { value: "v0.30.0", label: "从 v0.30.0 (c09d3e20) 升级" },
-  { value: "v0.32.0rc", label: "从 v0.32.0rc (8b228fa5) 升级" },
-  { value: "v0.26.0rc", label: "从 v0.26.0rc (2ed6cbba) 升级" },
-  { value: "v0.23.0", label: "从 v0.23.0 (2c59ff10) 升级" },
+  { value: "", label: "升级核查: 关闭" },
+  { value: "v0.30.0", label: "从 v0.30.0 升级" },
+  { value: "v0.32.0rc", label: "从 v0.32.0rc 升级" },
+  { value: "v0.26.0rc", label: "从 v0.26.0rc 升级" },
+  { value: "v0.23.0", label: "从 v0.23.0 升级" },
 ];
 
 const UPGRADE_SEVERITY_META: Readonly<
@@ -254,7 +278,147 @@ const MODEL_HINT_OPTIONS: ReadonlyArray<{ value: ModelHintKey; label: string }> 
   { value: "qwen3-32b", label: "Qwen3-32B (Dense GQA)" },
   { value: "qwen3-30b-a3b", label: "Qwen3-30B-A3B (MoE)" },
   { value: "qwen3-235b-a22b", label: "Qwen3-235B-A22B (MoE)" },
+  { value: "deepseek-v4-1-flash", label: "DeepSeek-V4.1-Flash (MLA+MoE+Engram)" },
+  { value: "glm-5-3-flash", label: "GLM-5.3-Flash (KDA+MoE)" },
 ];
+
+const JUDGMENT_SORT_ORDER: Readonly<Record<RuleJudgment, number>> = {
+  error: 0,
+  "silent-rewrite": 1,
+  warn: 2,
+  unknown: 3,
+};
+
+function sortFindingsBySeverity(findings: readonly DoctorFinding[]): DoctorFinding[] {
+  return [...findings].sort((a, b) => JUDGMENT_SORT_ORDER[a.judgment] - JUDGMENT_SORT_ORDER[b.judgment]);
+}
+
+function isConcreteModelHintKey(val: string | undefined): val is Exclude<ModelHintKey, "auto"> {
+  return (
+    val === "qwen3-0.6b" ||
+    val === "qwen3-8b" ||
+    val === "qwen3-32b" ||
+    val === "qwen3-30b-a3b" ||
+    val === "qwen3-235b-a22b" ||
+    val === "deepseek-v4-1-flash" ||
+    val === "glm-5-3-flash"
+  );
+}
+
+function CommandDiffPreview({
+  lines,
+  testId,
+}: {
+  lines: readonly CommandDiffLine[];
+  testId?: string | undefined;
+}) {
+  if (lines.length === 0) return null;
+  const seenCounts = new Map<string, number>();
+  return (
+    <pre className="wt-diff-box" data-testid={testId}>
+      {lines.map((line) => {
+        const prefix = line.kind === "del" ? "- " : line.kind === "add" ? "+ " : "  ";
+        const cls = line.kind === "del" ? "wt-diff-del" : line.kind === "add" ? "wt-diff-add" : "wt-diff-ctx";
+        const baseKey = `${line.kind}:${line.text}`;
+        const occ = seenCounts.get(baseKey) ?? 0;
+        seenCounts.set(baseKey, occ + 1);
+        return (
+          <span key={`${baseKey}#${occ}`} className={`wt-diff-line ${cls}`}>
+            {prefix}
+            {line.text}
+          </span>
+        );
+      })}
+    </pre>
+  );
+}
+
+function SafeAutofixDiffCard({
+  singlePlan,
+  pdPlan,
+  onApplySingle,
+  onApplyPd,
+}: {
+  singlePlan: SafeSingleFixPlan | null;
+  pdPlan: SafePdFixPlan | null;
+  onApplySingle?: ((fixedCmd: string, count: number) => void) | undefined;
+  onApplyPd?: ((fixedPrefill: string, fixedDecode: string, count: number) => void) | undefined;
+}) {
+  if (singlePlan?.hasChanges && onApplySingle) {
+    return (
+      <section className="wt-doc-diff-card" data-testid="doctor-safe-autofix-card">
+        <div className="wt-doc-diff-head">
+          <h3 className="wt-doc-diff-title">确定性安全修复预览 [C]（{singlePlan.changes.length} 项）</h3>
+          <button
+            type="button"
+            className="wt-doc-compact-btn is-primary"
+            data-testid="doctor-apply-safe-fix"
+            onClick={() => onApplySingle(singlePlan.fixedCommand, singlePlan.changes.length)}
+          >
+            应用安全修复并重检
+          </button>
+        </div>
+        <ul className="wt-doc-diff-changes">
+          {singlePlan.changes.map((c) => (
+            <li key={`${c.scope}-${c.id}`}>
+              <strong>{c.title}</strong>：{c.detail}
+            </li>
+          ))}
+        </ul>
+        <CommandDiffPreview lines={singlePlan.diffLines} testId="doctor-safe-autofix-diff" />
+        <p className="wt-doc-diff-note">
+          仅修改上述确定性 [C] 冲突项，保留健康参数、Docker 包装、&amp;&amp;
+          链、注释及未知参数；套用后支持一键撤销。
+        </p>
+      </section>
+    );
+  }
+
+  if (pdPlan?.hasChanges && onApplyPd) {
+    return (
+      <section className="wt-doc-diff-card" data-testid="doctor-safe-autofix-card">
+        <div className="wt-doc-diff-head">
+          <h3 className="wt-doc-diff-title">P/D 确定性安全修复预览 [C]（{pdPlan.changes.length} 项）</h3>
+          <button
+            type="button"
+            className="wt-doc-compact-btn is-primary"
+            data-testid="doctor-apply-safe-fix"
+            onClick={() =>
+              onApplyPd(pdPlan.prefill.fixedCommand, pdPlan.decode.fixedCommand, pdPlan.changes.length)
+            }
+          >
+            应用 P/D 安全修复并重检
+          </button>
+        </div>
+        <ul className="wt-doc-diff-changes">
+          {pdPlan.changes.map((c) => (
+            <li key={`${c.scope}-${c.id}`}>
+              <span className="wt-badge-scope">{SCOPE_LABELS[c.scope]}</span> <strong>{c.title}</strong>：
+              {c.detail}
+            </li>
+          ))}
+        </ul>
+        {pdPlan.prefill.hasChanges && (
+          <>
+            <div className="wt-doc-diff-scope-label">Prefill Diff</div>
+            <CommandDiffPreview lines={pdPlan.prefill.diffLines} testId="doctor-safe-autofix-diff-prefill" />
+          </>
+        )}
+        {pdPlan.decode.hasChanges && (
+          <>
+            <div className="wt-doc-diff-scope-label">Decode Diff</div>
+            <CommandDiffPreview lines={pdPlan.decode.diffLines} testId="doctor-safe-autofix-diff-decode" />
+          </>
+        )}
+        <p className="wt-doc-diff-note">
+          仅清理确定性 [C] 规则冲突（架构并行配比冲突需人工确认）；套用后支持一键撤销。
+        </p>
+      </section>
+    );
+  }
+
+  return null;
+}
 
 const JUDGMENT_META: Readonly<Record<RuleJudgment, { label: string; short: string; cls: string }>> = {
   error: { label: "硬报错 error", short: "硬报错", cls: "is-error" },
@@ -425,27 +589,57 @@ function UpgradeRadarItemCard({
   );
 }
 
+type UpgradeSampleKind = "v030-to-v034" | "v023-to-v030";
+
 function UpgradeRadarPanel({
   report,
   showScope,
+  currentSingleCommand,
+  currentPrefillCommand,
+  currentDecodeCommand,
   onLoadSample,
   onApplyRecommendedSingle,
   onApplyRecommendedPd,
 }: {
   report: UpgradeRadarReport;
   showScope: boolean;
-  onLoadSample: () => void;
+  currentSingleCommand: string;
+  currentPrefillCommand: string;
+  currentDecodeCommand: string;
+  onLoadSample: (kind: UpgradeSampleKind) => void;
   onApplyRecommendedSingle?: ((cmd: string) => void) | undefined;
   onApplyRecommendedPd?: ((prefillCmd: string, decodeCmd: string) => void) | undefined;
 }) {
   const { counts, fromVersion, fromCommit, toVersion, toCommit } = report;
   const hasRecommended = Boolean(report.recommendedSingleCommand || report.recommendedPdCommands);
+  const singleDiff = useMemo(
+    () =>
+      report.recommendedSingleCommand
+        ? computeCommandDiff(currentSingleCommand, report.recommendedSingleCommand)
+        : [],
+    [currentSingleCommand, report.recommendedSingleCommand],
+  );
+  const prefillDiff = useMemo(
+    () =>
+      report.recommendedPdCommands
+        ? computeCommandDiff(currentPrefillCommand, report.recommendedPdCommands.prefillCommand)
+        : [],
+    [currentPrefillCommand, report.recommendedPdCommands],
+  );
+  const decodeDiff = useMemo(
+    () =>
+      report.recommendedPdCommands
+        ? computeCommandDiff(currentDecodeCommand, report.recommendedPdCommands.decodeCommand)
+        : [],
+    [currentDecodeCommand, report.recommendedPdCommands],
+  );
+
   return (
     <section
       className="wt-section"
       data-testid="doctor-upgrade-radar"
       style={{
-        padding: "14px 16px",
+        padding: "12px 14px",
         borderRadius: "var(--radius-card)",
         border: "1px solid color-mix(in srgb, var(--color-weight) 45%, var(--color-line))",
         background: "color-mix(in srgb, var(--color-weight-soft) 38%, var(--color-surface))",
@@ -458,15 +652,24 @@ function UpgradeRadarPanel({
             版本升级兼容核查：{fromVersion} ({fromCommit}) → {toVersion} ({toCommit})
           </h3>
         </div>
-        <button
-          type="button"
-          className="wt-preset-btn"
-          data-testid="doctor-upgrade-load-sample"
-          onClick={onLoadSample}
-        >
-          <span className="wt-preset-dot is-pitfall" />
-          <span>加载 v0.23 老脚本迁移示例</span>
-        </button>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+          <button
+            type="button"
+            className="wt-doc-compact-btn"
+            data-testid="doctor-upgrade-load-sample-v030"
+            onClick={() => onLoadSample("v030-to-v034")}
+          >
+            v0.30→v0.34 示例
+          </button>
+          <button
+            type="button"
+            className="wt-doc-compact-btn"
+            data-testid="doctor-upgrade-load-sample"
+            onClick={() => onLoadSample("v023-to-v030")}
+          >
+            v0.23→v0.30 示例
+          </button>
+        </div>
       </div>
 
       <div className="wt-summary-left">
@@ -480,7 +683,7 @@ function UpgradeRadarPanel({
         <div className="wt-empty-state" data-testid="doctor-upgrade-clean-state">
           <strong>当前命令未命中四类已知静态迁移冲突</strong>（未检出已删 JSON 键、已退役环境变量、FlashComm1
           优先级反转或 Eager 绕过开关）。
-          <div style={{ marginTop: 6, fontSize: 13.5 }}>{report.honestBoundaryNote}</div>
+          <div style={{ marginTop: 6, fontSize: 13 }}>{report.honestBoundaryNote}</div>
         </div>
       ) : (
         <>
@@ -518,7 +721,7 @@ function UpgradeRadarPanel({
                 }}
               >
                 <strong style={{ fontSize: 13.5, color: "var(--color-ink)" }}>
-                  升级至 {toVersion} 推荐命令草稿（已自动清理退役项与风险绕过）
+                  升级至 {toVersion} 改写 Diff 预览（已清理退役项与风险绕过）
                 </strong>
                 {report.recommendedSingleCommand && onApplyRecommendedSingle && (
                   <button
@@ -527,7 +730,7 @@ function UpgradeRadarPanel({
                     data-testid="doctor-upgrade-apply-recommended"
                     onClick={() => onApplyRecommendedSingle(report.recommendedSingleCommand!)}
                   >
-                    一键套用至上方命令框重检
+                    套用改写并重检（可撤销）
                   </button>
                 )}
                 {report.recommendedPdCommands && onApplyRecommendedPd && (
@@ -542,44 +745,69 @@ function UpgradeRadarPanel({
                       )
                     }
                   >
-                    一键套用至 Prefill / Decode 命令框重检
+                    套用 P/D 改写并重检（可撤销）
                   </button>
                 )}
               </div>
               {report.recommendedSingleCommand && (
-                <pre
-                  data-testid="doctor-upgrade-recommended-cmd"
-                  style={{
-                    margin: 0,
-                    padding: "8px 10px",
-                    borderRadius: "var(--radius-field)",
-                    background: "var(--color-surface-sunken)",
-                    fontFamily: "var(--font-mono)",
-                    fontSize: 12.5,
-                    whiteSpace: "pre-wrap",
-                    overflowWrap: "anywhere",
-                  }}
-                >
-                  {report.recommendedSingleCommand}
-                </pre>
+                <>
+                  <CommandDiffPreview lines={singleDiff} testId="doctor-upgrade-diff-single" />
+                  <details className="wt-doc-collapsible">
+                    <summary className="wt-doc-collapsible-summary">
+                      <span className="wt-doc-collapsible-summary-meta">展开查看完整目标命令草稿</span>
+                    </summary>
+                    <pre
+                      data-testid="doctor-upgrade-recommended-cmd"
+                      style={{
+                        margin: "8px 0 0",
+                        padding: "8px 10px",
+                        borderRadius: "var(--radius-field)",
+                        background: "var(--color-surface-sunken)",
+                        fontFamily: "var(--font-mono)",
+                        fontSize: 12.5,
+                        whiteSpace: "pre-wrap",
+                        overflowWrap: "anywhere",
+                      }}
+                    >
+                      {report.recommendedSingleCommand}
+                    </pre>
+                  </details>
+                </>
               )}
               {report.recommendedPdCommands && (
                 <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                  <pre
-                    data-testid="doctor-upgrade-recommended-prefill-cmd"
-                    style={{
-                      margin: 0,
-                      padding: "8px 10px",
-                      borderRadius: "var(--radius-field)",
-                      background: "var(--color-surface-sunken)",
-                      fontFamily: "var(--font-mono)",
-                      fontSize: 12.5,
-                      whiteSpace: "pre-wrap",
-                      overflowWrap: "anywhere",
-                    }}
-                  >
-                    {`# Prefill\n${report.recommendedPdCommands.prefillCommand}\n\n# Decode\n${report.recommendedPdCommands.decodeCommand}`}
-                  </pre>
+                  {prefillDiff.length > 0 && (
+                    <>
+                      <div className="wt-doc-diff-scope-label">Prefill 升级 Diff</div>
+                      <CommandDiffPreview lines={prefillDiff} testId="doctor-upgrade-diff-prefill" />
+                    </>
+                  )}
+                  {decodeDiff.length > 0 && (
+                    <>
+                      <div className="wt-doc-diff-scope-label">Decode 升级 Diff</div>
+                      <CommandDiffPreview lines={decodeDiff} testId="doctor-upgrade-diff-decode" />
+                    </>
+                  )}
+                  <details className="wt-doc-collapsible">
+                    <summary className="wt-doc-collapsible-summary">
+                      <span className="wt-doc-collapsible-summary-meta">展开查看完整 P/D 目标命令草稿</span>
+                    </summary>
+                    <pre
+                      data-testid="doctor-upgrade-recommended-prefill-cmd"
+                      style={{
+                        margin: "8px 0 0",
+                        padding: "8px 10px",
+                        borderRadius: "var(--radius-field)",
+                        background: "var(--color-surface-sunken)",
+                        fontFamily: "var(--font-mono)",
+                        fontSize: 12.5,
+                        whiteSpace: "pre-wrap",
+                        overflowWrap: "anywhere",
+                      }}
+                    >
+                      {`# Prefill\n${report.recommendedPdCommands.prefillCommand}\n\n# Decode\n${report.recommendedPdCommands.decodeCommand}`}
+                    </pre>
+                  </details>
                 </div>
               )}
             </div>
@@ -600,14 +828,37 @@ interface ScopedRewriteRow {
 }
 
 function EffectiveRewritesTable({ rows }: { rows: readonly ScopedRewriteRow[] }) {
+  const silentCount = rows.filter((item) => item.row.kind === "silent-rewrite").length;
+  const [isOpen, setIsOpen] = useState<boolean>(silentCount > 0);
+  const prevSilentCountRef = useRef<number>(silentCount);
+
+  useEffect(() => {
+    if (silentCount > 0 && prevSilentCountRef.current === 0) {
+      setIsOpen(true);
+    } else if (silentCount === 0 && prevSilentCountRef.current > 0) {
+      setIsOpen(false);
+    }
+    prevSilentCountRef.current = silentCount;
+  }, [silentCount]);
+
   if (rows.length === 0) return null;
   return (
-    <section className="wt-section" data-testid="doctor-rewrites-section">
-      <div className="wt-section-head">
-        <h3 className="wt-section-title">会被自动补齐或悄悄改写的参数</h3>
-        <span className="wt-section-meta">共 {rows.length} 项默认补齐 / 静默改写</span>
-      </div>
-      <div className="wt-table-wrap">
+    <details
+      className="wt-section wt-doc-collapsible"
+      data-testid="doctor-rewrites-section"
+      open={isOpen}
+      onToggle={(e) => {
+        const next = e.currentTarget.open;
+        setIsOpen((prev) => (prev === next ? prev : next));
+      }}
+    >
+      <summary className="wt-doc-collapsible-summary">
+        <span className="wt-doc-collapsible-title">会被自动补齐或悄悄改写的参数</span>
+        <span className="wt-doc-collapsible-summary-meta">
+          共 {rows.length} 项{silentCount > 0 ? ` · 含 ${silentCount} 项静默改写` : " · 仅源码默认补齐"}
+        </span>
+      </summary>
+      <div className="wt-table-wrap wt-doc-collapsible-body">
         <table className="wt-table">
           <thead>
             <tr>
@@ -648,8 +899,23 @@ function EffectiveRewritesTable({ rows }: { rows: readonly ScopedRewriteRow[] })
           </tbody>
         </table>
       </div>
-    </section>
+    </details>
   );
+}
+
+function summarizeInstanceInsights(report: SingleConfigDoctorReport): string {
+  const parts: string[] = [
+    `batched_tokens=${report.batchTokensResolution.finalMaxNumBatchedTokens}`,
+    `seqs=${report.batchTokensResolution.finalMaxNumSeqs}`,
+  ];
+  if (report.moeCommSelection) {
+    parts.push(`MoE=${report.moeCommSelection.method ?? "未启用EP"}`);
+  }
+  if (report.hcclEstimate) {
+    parts.push(`HCCL≈${report.hcclEstimate.totalMaterializedMiB}MiB`);
+  }
+  parts.push(`ENV ${report.envClassifications.length}项`);
+  return parts.join(" · ");
 }
 
 function InstanceInsightsCards({
@@ -1001,9 +1267,11 @@ export function ConfigDoctorView({
   const [crossNodeRoce, setCrossNodeRoce] = useState<boolean>(initial.crossNodeRoce);
   const [modelHint, setModelHint] = useState<ModelHintKey>(initial.modelHint);
   const [secondaryOptionsOpen, setSecondaryOptionsOpen] = useState<boolean>(() =>
-    Boolean(initial.fromVersion || initial.crossNodeRoce || initial.modelHint !== "auto"),
+    Boolean(initial.crossNodeRoce || initial.modelHint !== "auto"),
   );
   const secondarySummaryRef = useRef<HTMLElement | null>(null);
+  const singleEditorRef = useRef<HTMLTextAreaElement | null>(null);
+  const prefillEditorRef = useRef<HTMLTextAreaElement | null>(null);
   useEffect(() => {
     if (effectiveMode !== "full") return;
     const summaryEl = secondarySummaryRef.current;
@@ -1021,6 +1289,13 @@ export function ConfigDoctorView({
   const [isSharedCommandFromUrl, setIsSharedCommandFromUrl] = useState<boolean>(
     initial.isSharedCommandFromUrl,
   );
+  const [hasIncomingUrlShareParams, setHasIncomingUrlShareParams] = useState<boolean>(() =>
+    Boolean(isDoctorRouteActive && hasExplicitDoctorQueryParams(searchParams)),
+  );
+  const [evidenceLegendOpen, setEvidenceLegendOpen] = useState<boolean>(false);
+  const [undoStack, setUndoStack] = useState<readonly DoctorUndoSnapshot[]>([]);
+  const latestUndo = undoStack.length > 0 ? (undoStack[undoStack.length - 1] ?? null) : null;
+  const hasDoctorCommandInteractionRef = useRef<boolean>(false);
   const [linkCopied, setLinkCopied] = useState<boolean>(false);
   const [shareNotice, setShareNotice] = useState<{
     tone: "warn" | "redacted" | "ok";
@@ -1097,7 +1372,7 @@ export function ConfigDoctorView({
     setModelHintFromHandoff(ret3d.modelHintFromHandoff);
     setHandoffSourceLabel(ret3d.handoffSourceLabel);
     setHandoffModelCtx(ret3d.handoffModelCtx);
-    if (ret3d.fromVersion || ret3d.crossNodeRoce || ret3d.modelHint !== "auto") {
+    if (ret3d.crossNodeRoce || ret3d.modelHint !== "auto") {
       setSecondaryOptionsOpen(true);
     }
     setCommandText(ret3d.commandText);
@@ -1135,24 +1410,18 @@ export function ConfigDoctorView({
         setPrefillCommandText(payload.commandText);
         setDecodeCommandText(payload.decodeCommandText ?? "");
       } else {
+        hasDoctorCommandInteractionRef.current = true;
         setCommandText(payload.commandText);
       }
       setVersion(payload.version);
       setFromVersion(undefined);
       setIsSharedCommandFromUrl(false);
+      setHasIncomingUrlShareParams(false);
+      setUndoStack([]);
       setShareNotice(null);
       setFindingFilter("all");
       setHandoffSourceLabel(payload.sourceLabel);
-      const nextHint: ModelHintKey =
-        payload.modelId === "qwen3-0.6b" ||
-        payload.modelId === "qwen3-8b" ||
-        payload.modelId === "qwen3-30b-a3b" ||
-        payload.modelId === "qwen3-32b" ||
-        payload.modelId === "qwen3-235b-a22b" ||
-        payload.modelId === "deepseek-v4-1-flash" ||
-        payload.modelId === "glm-5-3-flash"
-          ? payload.modelId
-          : "auto";
+      const nextHint: ModelHintKey = isConcreteModelHintKey(payload.modelId) ? payload.modelId : "auto";
       setModelHint(nextHint);
       setModelHintFromHandoff(nextHint !== "auto");
       if (nextHint !== "auto") setSecondaryOptionsOpen(true);
@@ -1197,7 +1466,11 @@ export function ConfigDoctorView({
         ? latest.touchedKeys.has("hardwareFamily") || latest.touchedKeys.has("cardId")
         : Boolean(latest.patch.hardwareFamily || latest.patch.cardId);
       const applyVer = isInitialMount ? latest.touchedKeys.has("version") : Boolean(latest.patch.version);
-      if (!applyHw && !applyVer) return;
+      const applyModel =
+        !isInitialMount &&
+        Boolean(latest.patch.modelPresetId) &&
+        isConcreteModelHintKey(latest.patch.modelPresetId);
+      if (!applyHw && !applyVer && !applyModel) return;
       prevDoctorEnvRef.current = {
         ...prevDoctorEnvRef.current,
         ...(applyHw ? { hardwareFamily: env.hardwareFamily } : {}),
@@ -1205,6 +1478,11 @@ export function ConfigDoctorView({
       };
       if (applyHw) setHardwareFamily(env.hardwareFamily);
       if (applyVer) setVersion(env.version);
+      if (applyModel && isConcreteModelHintKey(env.modelPresetId)) {
+        setModelHint(env.modelPresetId);
+        setModelHintFromHandoff(false);
+        setHandoffModelCtx(null);
+      }
     };
     applyEnvPatch(true);
     return sharedWorkbenchEnvStore.subscribe(() => applyEnvPatch(false));
@@ -1225,11 +1503,14 @@ export function ConfigDoctorView({
         "doctor",
       );
     }
-    if (topology === "single" && commandText.trim()) {
-      sharedWorkbenchEnvStore.update({
-        lastCommandText: commandText,
-        lastCommandSource: "检查命令",
-      });
+    if (hasDoctorCommandInteractionRef.current && topology === "single") {
+      const normalizedForStore = normalizeUniversalServeCommand(commandText);
+      if (normalizedForStore.trim()) {
+        sharedWorkbenchEnvStore.update({
+          lastCommandText: normalizedForStore,
+          lastCommandSource: "检查命令",
+        });
+      }
     }
   }, [embedded, isDoctorRouteActive, topology, commandText, hardwareFamily, version]);
 
@@ -1282,13 +1563,15 @@ export function ConfigDoctorView({
     setFromVersion(next.fromVersion);
     setCrossNodeRoce(next.crossNodeRoce);
     setModelHint(next.modelHint);
-    if (next.fromVersion || next.crossNodeRoce || next.modelHint !== "auto") {
+    if (next.crossNodeRoce || next.modelHint !== "auto") {
       setSecondaryOptionsOpen(true);
     }
     setCommandText(next.commandText);
     setPrefillCommandText(next.prefillCommandText);
     setDecodeCommandText(next.decodeCommandText);
     setIsSharedCommandFromUrl(next.isSharedCommandFromUrl);
+    setHasIncomingUrlShareParams(hasExplicit);
+    setUndoStack([]);
     setShareNotice(null);
   }, [isDoctorRouteActive, searchParams, locationKey, effectiveMode, initialPresetId]);
 
@@ -1416,9 +1699,23 @@ export function ConfigDoctorView({
     [modelTraitOverride],
   );
 
+  const normalizedSingleCommand = useMemo(() => normalizeUniversalServeCommand(commandText), [commandText]);
+  const normalizedPrefillCommand = useMemo(
+    () => normalizeUniversalServeCommand(prefillCommandText),
+    [prefillCommandText],
+  );
+  const normalizedDecodeCommand = useMemo(
+    () => normalizeUniversalServeCommand(decodeCommandText),
+    [decodeCommandText],
+  );
+  const singleHasLogPrefix = commandText.trim().length > 0 && normalizedSingleCommand !== commandText.trim();
+  const pdHasLogPrefix =
+    (prefillCommandText.trim().length > 0 && normalizedPrefillCommand !== prefillCommandText.trim()) ||
+    (decodeCommandText.trim().length > 0 && normalizedDecodeCommand !== decodeCommandText.trim());
+
   const singleReport: SingleConfigDoctorReport | null = useMemo(() => {
     if (effectiveTopology !== "single") return null;
-    return runSingleConfigDoctorWithLinks(commandText, {
+    return runSingleConfigDoctorWithLinks(normalizedSingleCommand, {
       mode: effectiveMode,
       hardwareFamily,
       version: effectiveVersion,
@@ -1427,7 +1724,7 @@ export function ConfigDoctorView({
     });
   }, [
     effectiveTopology,
-    commandText,
+    normalizedSingleCommand,
     effectiveMode,
     hardwareFamily,
     effectiveVersion,
@@ -1437,7 +1734,7 @@ export function ConfigDoctorView({
 
   const pdReport: PdConfigDoctorReport | null = useMemo(() => {
     if (effectiveTopology !== "pd") return null;
-    return runPdConfigDoctorWithLinks(prefillCommandText, decodeCommandText, {
+    return runPdConfigDoctorWithLinks(normalizedPrefillCommand, normalizedDecodeCommand, {
       hardwareFamily,
       decodeHardwareFamily,
       version: effectiveVersion,
@@ -1446,8 +1743,8 @@ export function ConfigDoctorView({
     });
   }, [
     effectiveTopology,
-    prefillCommandText,
-    decodeCommandText,
+    normalizedPrefillCommand,
+    normalizedDecodeCommand,
     hardwareFamily,
     decodeHardwareFamily,
     effectiveVersion,
@@ -1455,17 +1752,51 @@ export function ConfigDoctorView({
     couplingTraitOverride,
   ]);
 
+  const liveImportBundle = useMemo(() => {
+    if (effectiveTopology === "pd") {
+      if (!normalizedPrefillCommand && !normalizedDecodeCommand) return null;
+      return importDeployScripts({
+        mode: "pd",
+        prefillText: normalizedPrefillCommand,
+        decodeText: normalizedDecodeCommand,
+        version: effectiveVersion,
+      });
+    }
+    if (!normalizedSingleCommand) return null;
+    return importDeployScripts({
+      mode: "single",
+      scriptText: normalizedSingleCommand,
+      version: effectiveVersion,
+    });
+  }, [
+    effectiveTopology,
+    normalizedSingleCommand,
+    normalizedPrefillCommand,
+    normalizedDecodeCommand,
+    effectiveVersion,
+  ]);
+
+  const safeSingleFixPlan: SafeSingleFixPlan | null = useMemo(() => {
+    if (effectiveTopology !== "single" || !singleReport) return null;
+    return planSafeSingleDoctorFix(singleReport, "single");
+  }, [effectiveTopology, singleReport]);
+
+  const safePdFixPlan: SafePdFixPlan | null = useMemo(() => {
+    if (effectiveTopology !== "pd" || !pdReport) return null;
+    return planSafePdDoctorFix(pdReport);
+  }, [effectiveTopology, pdReport]);
+
   const upgradeRadarReport: UpgradeRadarReport | null = useMemo(() => {
     if (effectiveMode !== "full" || !fromVersion) return null;
     const targetVer: UpgradeTargetVersion = isAscendTargetVersion(version) ? version : "v0.30.0";
     if (effectiveTopology === "pd") {
       return analyzePdUpgradeRadar(
-        pdReport?.prefill.parsed ?? prefillCommandText,
-        pdReport?.decode.parsed ?? decodeCommandText,
+        pdReport?.prefill.parsed ?? normalizedPrefillCommand,
+        pdReport?.decode.parsed ?? normalizedDecodeCommand,
         { fromVersion, toVersion: targetVer },
       );
     }
-    return analyzeSingleUpgradeRadar(singleReport?.parsed ?? commandText, {
+    return analyzeSingleUpgradeRadar(singleReport?.parsed ?? normalizedSingleCommand, {
       fromVersion,
       toVersion: targetVer,
     });
@@ -1476,13 +1807,18 @@ export function ConfigDoctorView({
     effectiveTopology,
     pdReport,
     singleReport,
-    prefillCommandText,
-    decodeCommandText,
-    commandText,
+    normalizedPrefillCommand,
+    normalizedDecodeCommand,
+    normalizedSingleCommand,
   ]);
 
-  const allFindings =
-    effectiveTopology === "pd" ? (pdReport?.allFindings ?? []) : (singleReport?.findings ?? []);
+  const allFindings = useMemo(
+    () =>
+      sortFindingsBySeverity(
+        effectiveTopology === "pd" ? (pdReport?.allFindings ?? []) : (singleReport?.findings ?? []),
+      ),
+    [effectiveTopology, pdReport, singleReport],
+  );
   const errors = effectiveTopology === "pd" ? (pdReport?.errors ?? []) : (singleReport?.errors ?? []);
   const silentRewrites =
     effectiveTopology === "pd" ? (pdReport?.silentRewrites ?? []) : (singleReport?.silentRewrites ?? []);
@@ -1681,13 +2017,19 @@ export function ConfigDoctorView({
 
   const handleSendToCalculator = () => {
     const ver: AscendTargetVersion = isAscendTargetVersion(effectiveVersion) ? effectiveVersion : "v0.30.0";
-    const primaryCardId = activeHandoffCtx?.cardId ?? familyToDefaultCardId(hardwareFamily);
-    const decodeCardId = familyToDefaultCardId(decodeHardwareFamily);
+    const sharedEnv = sharedWorkbenchEnvStore.getState();
+    const resolveCardForFamily = (family: AscendFamily, handoffCard?: AscendCalcCardId): AscendCalcCardId => {
+      if (handoffCard && cardIdToHardwareFamily(handoffCard) === family) return handoffCard;
+      if (cardIdToHardwareFamily(sharedEnv.cardId) === family) return sharedEnv.cardId;
+      return familyToDefaultCardId(family);
+    };
+    const primaryCardId = resolveCardForFamily(hardwareFamily, activeHandoffCtx?.cardId);
+    const decodeCardId = resolveCardForFamily(decodeHardwareFamily);
     if (effectiveTopology === "pd") {
       workbenchHandoffStore.sendToCalculatorScript({
         topology: "pd",
-        prefillScriptText: prefillCommandText,
-        decodeScriptText: decodeCommandText,
+        prefillScriptText: normalizedPrefillCommand,
+        decodeScriptText: normalizedDecodeCommand,
         cardId: primaryCardId,
         decodeCardId,
         version: ver,
@@ -1696,7 +2038,7 @@ export function ConfigDoctorView({
     } else {
       workbenchHandoffStore.sendToCalculatorScript({
         topology: "colocated",
-        scriptText: commandText,
+        scriptText: normalizedSingleCommand,
         cardId: primaryCardId,
         version: ver,
         sourceLabel: `配置体检 · 单实例 (${hardwareFamily})`,
@@ -1706,6 +2048,37 @@ export function ConfigDoctorView({
       onNavigateToCalculator();
     } else if (typeof window !== "undefined") {
       window.location.hash = "#/tools?tab=calculator";
+    }
+  };
+
+  const handleSendToKnobs = (target: "single" | "prefill" | "decode") => {
+    const ver: AscendTargetVersion = isAscendTargetVersion(effectiveVersion) ? effectiveVersion : "v0.30.0";
+    const targetCmd =
+      target === "prefill"
+        ? normalizedPrefillCommand
+        : target === "decode"
+          ? normalizedDecodeCommand
+          : normalizedSingleCommand;
+    const targetFamily = target === "decode" ? decodeHardwareFamily : hardwareFamily;
+    const sourceLabel =
+      target === "prefill" ? "检查命令 · Prefill" : target === "decode" ? "检查命令 · Decode" : "检查命令";
+    sharedWorkbenchEnvStore.update({
+      hardwareFamily: targetFamily,
+      version: ver,
+      lastCommandText: targetCmd,
+      lastCommandSource: sourceLabel,
+    });
+    workbenchHandoffStore.sendToKnobs({
+      commandText: targetCmd,
+      baseCommandText: targetCmd,
+      hardwareFamily: targetFamily,
+      version: ver,
+      sourceLabel,
+    });
+    if (onNavigateToKnobs) {
+      onNavigateToKnobs();
+    } else if (typeof window !== "undefined") {
+      window.location.hash = "#/tools?tab=knobs";
     }
   };
 
@@ -1742,8 +2115,6 @@ export function ConfigDoctorView({
       }),
     [effectiveTopology, commandText, prefillCommandText, decodeCommandText, activePresetId],
   );
-  const activePreset = matchedPresetId ? currentPresets.find((p) => p.id === matchedPresetId) : undefined;
-  const hasDoctorUrlShareParams = isDoctorRouteActive && hasExplicitDoctorQueryParams(searchParams);
 
   const clearInheritedHandoffTraits = () => {
     handoffCliModelRef.current = null;
@@ -1756,6 +2127,7 @@ export function ConfigDoctorView({
   };
 
   const handleSingleCommandChange = (nextCommand: string) => {
+    hasDoctorCommandInteractionRef.current = true;
     strictModePending3dReturnRef.current = null;
     setCommandText(nextCommand);
     setIsSharedCommandFromUrl(false);
@@ -1806,6 +2178,7 @@ export function ConfigDoctorView({
   };
 
   const handleSelectSinglePreset = (preset: SingleDoctorPreset) => {
+    hasDoctorCommandInteractionRef.current = true;
     strictModePending3dReturnRef.current = null;
     pendingDoctor3dReturn = null;
     handoffCliModelRef.current = null;
@@ -1813,6 +2186,8 @@ export function ConfigDoctorView({
     setHardwareFamily(preset.hardwareFamily);
     setCommandText(preset.command);
     setIsSharedCommandFromUrl(false);
+    setHasIncomingUrlShareParams(false);
+    setUndoStack([]);
     setShareNotice(null);
     setFindingFilter("all");
     setModelHint("auto");
@@ -1835,6 +2210,8 @@ export function ConfigDoctorView({
     setPrefillCommandText(preset.prefillCommand);
     setDecodeCommandText(preset.decodeCommand);
     setIsSharedCommandFromUrl(false);
+    setHasIncomingUrlShareParams(false);
+    setUndoStack([]);
     setShareNotice(null);
     setFindingFilter("all");
     setModelHint("auto");
@@ -1850,6 +2227,8 @@ export function ConfigDoctorView({
     handoffCliModelRef.current = null;
     setTopology(next);
     setIsSharedCommandFromUrl(false);
+    setHasIncomingUrlShareParams(false);
+    setUndoStack([]);
     setShareNotice(null);
     setFindingFilter("all");
     setModelHint("auto");
@@ -1867,6 +2246,120 @@ export function ConfigDoctorView({
         setActivePresetId(FULL_SINGLE_DOCTOR_PRESETS[0].id);
       }
     }
+  };
+
+  const pushUndoSnapshot = (snap: DoctorUndoSnapshot) => {
+    setUndoStack((prev) => [...prev.slice(-(MAX_DOCTOR_UNDO_STACK - 1)), snap]);
+  };
+
+  const handleClearCommand = () => {
+    hasDoctorCommandInteractionRef.current = true;
+    strictModePending3dReturnRef.current = null;
+    pendingDoctor3dReturn = null;
+    clearInheritedHandoffTraits();
+    setActivePresetId("");
+    setIsSharedCommandFromUrl(false);
+    setHasIncomingUrlShareParams(false);
+    setUndoStack([]);
+    setShareNotice(null);
+    setFindingFilter("all");
+    if (!embedded) {
+      sharedWorkbenchEnvStore.update({
+        lastCommandText: "",
+        lastCommandSource: "检查命令",
+      });
+    }
+    if (effectiveTopology === "pd") {
+      setPrefillCommandText("");
+      setDecodeCommandText("");
+      prefillEditorRef.current?.focus();
+    } else {
+      setCommandText("");
+      singleEditorRef.current?.focus();
+    }
+  };
+
+  const handleSwapPdCommands = () => {
+    const prevP = prefillCommandText;
+    const prevD = decodeCommandText;
+    const prevPHw = hardwareFamily;
+    const prevDHw = decodeHardwareFamily;
+    setPrefillCommandText(prevD);
+    setDecodeCommandText(prevP);
+    setHardwareFamily(prevDHw);
+    setDecodeHardwareFamily(prevPHw);
+    setActivePresetId("");
+    setIsSharedCommandFromUrl(false);
+    setShareNotice(null);
+  };
+
+  const handleAutoSplitPd = () => {
+    if (
+      !liveImportBundle?.autoSplitFromSinglePaste ||
+      !liveImportBundle.prefill ||
+      !liveImportBundle.decode
+    ) {
+      return;
+    }
+    pushUndoSnapshot({
+      topology: "single",
+      commandText,
+      prefillCommandText,
+      decodeCommandText,
+      label: "自动拆分 P/D 双实例",
+    });
+    setTopology("pd");
+    setActivePresetId("");
+    setPrefillCommandText(liveImportBundle.prefill.rawText);
+    setDecodeCommandText(liveImportBundle.decode.rawText);
+    setDecodeHardwareFamily(hardwareFamily);
+    setIsSharedCommandFromUrl(false);
+    setHasIncomingUrlShareParams(false);
+    setShareNotice(null);
+    setFindingFilter("all");
+  };
+
+  const handleApplySingleAutofix = (nextCmd: string, label: string) => {
+    pushUndoSnapshot({
+      topology: "single",
+      commandText,
+      prefillCommandText,
+      decodeCommandText,
+      label,
+    });
+    handleSingleCommandChange(nextCmd);
+  };
+
+  const handleApplyPdAutofix = (nextPrefill: string, nextDecode: string, label: string) => {
+    pushUndoSnapshot({
+      topology: "pd",
+      commandText,
+      prefillCommandText,
+      decodeCommandText,
+      label,
+    });
+    handlePrefillCommandChange(nextPrefill);
+    handleDecodeCommandChange(nextDecode);
+  };
+
+  const handleUndoAutofix = () => {
+    if (!latestUndo) return;
+    if (latestUndo.topology === "single") {
+      hasDoctorCommandInteractionRef.current = true;
+    }
+    setTopology(latestUndo.topology);
+    setCommandText(latestUndo.commandText);
+    setPrefillCommandText(latestUndo.prefillCommandText);
+    setDecodeCommandText(latestUndo.decodeCommandText);
+    const restoredMatched = matchExactDoctorPresetId({
+      topology: latestUndo.topology,
+      commandText: latestUndo.commandText,
+      prefillCommandText: latestUndo.prefillCommandText,
+      decodeCommandText: latestUndo.decodeCommandText,
+      preferredPresetId: activePresetId,
+    });
+    setActivePresetId(restoredMatched ?? "");
+    setUndoStack((prev) => prev.slice(0, -1));
   };
 
   const handleCopyShareLink = () => {
@@ -1936,6 +2429,8 @@ export function ConfigDoctorView({
     setPrefillCommandText(defaultState.prefillCommandText);
     setDecodeCommandText(defaultState.decodeCommandText);
     setIsSharedCommandFromUrl(false);
+    setHasIncomingUrlShareParams(false);
+    setUndoStack([]);
     setShareNotice(null);
     if (isDoctorRouteActive && searchParams && onUpdateSearchParams) {
       const cleanParams = buildDoctorQueryParams({}, searchParams);
@@ -1944,18 +2439,26 @@ export function ConfigDoctorView({
     }
   };
 
-  const handleLoadUpgradeSample = () => {
+  const handleLoadUpgradeSample = (kind: UpgradeSampleKind) => {
+    hasDoctorCommandInteractionRef.current = true;
     strictModePending3dReturnRef.current = null;
     pendingDoctor3dReturn = null;
     clearInheritedHandoffTraits();
     setTopology("single");
     setActivePresetId("");
     setHardwareFamily("A2");
-    if (!fromVersion) setFromVersion("v0.30.0");
-    if (version === "v0.30.0") setVersion("v0.34.0");
-    setSecondaryOptionsOpen(true);
-    setCommandText(V030_TO_V034_MIGRATION_SAMPLE_CMD);
+    setUndoStack([]);
+    if (kind === "v023-to-v030") {
+      setFromVersion("v0.23.0");
+      setVersion("v0.30.0");
+      setCommandText(LEGACY_V023_MIGRATION_SAMPLE_CMD);
+    } else {
+      setFromVersion("v0.30.0");
+      setVersion(version === "main" ? "main" : "v0.34.0");
+      setCommandText(V030_TO_V034_MIGRATION_SAMPLE_CMD);
+    }
     setIsSharedCommandFromUrl(false);
+    setHasIncomingUrlShareParams(false);
     setShareNotice(null);
     setFindingFilter("all");
   };
@@ -2002,6 +2505,45 @@ export function ConfigDoctorView({
 
   const displayTitle =
     title ?? (effectiveMode === "minimal" ? "vllm serve 最小起服务体检" : "vllm serve 配置体检器");
+  const activeVersionLabel =
+    VERSION_OPTIONS.find((opt) => opt.value === effectiveVersion)?.label ?? "v0.30.0 (c09d3e20)";
+  const activeAdvancedCount = (crossNodeRoce ? 1 : 0) + (modelHint !== "auto" ? 1 : 0);
+
+  const liveUnknownFlags = useMemo(() => {
+    if (effectiveTopology === "pd") {
+      return Array.from(
+        new Set([
+          ...(pdReport?.prefill.parsed.unknownFlags ?? []),
+          ...(pdReport?.decode.parsed.unknownFlags ?? []),
+        ]),
+      );
+    }
+    return singleReport?.parsed.unknownFlags ?? [];
+  }, [effectiveTopology, pdReport, singleReport]);
+
+  const liveUnresolvedEnvVars = useMemo(() => {
+    if (effectiveTopology === "pd") {
+      return Array.from(
+        new Set([
+          ...(liveImportBundle?.prefill?.unresolvedEnvVars ?? []),
+          ...(liveImportBundle?.decode?.unresolvedEnvVars ?? []),
+        ]),
+      );
+    }
+    return liveImportBundle?.single?.unresolvedEnvVars ?? [];
+  }, [effectiveTopology, liveImportBundle]);
+
+  const liveHasLogPrefix = effectiveTopology === "pd" ? pdHasLogPrefix : singleHasLogPrefix;
+
+  const insightsSummaryLine = useMemo(() => {
+    if (effectiveTopology === "pd" && pdReport) {
+      return `P: ${summarizeInstanceInsights(pdReport.prefill)} ｜ D: ${summarizeInstanceInsights(pdReport.decode)}`;
+    }
+    if (singleReport) {
+      return summarizeInstanceInsights(singleReport);
+    }
+    return "批处理预算 · MoE 通信 · HCCL 显存 · ENV 核验";
+  }, [effectiveTopology, pdReport, singleReport]);
 
   return (
     <div
@@ -2026,70 +2568,43 @@ export function ConfigDoctorView({
           {summary && <p className="wiki-tool-summary">{summary}</p>}
         </>
       ) : (
-        <header className="wt-header">
-          <div className="wt-header-main">
-            <div className="wt-title-row">
-              <h2 className="wt-title">{displayTitle}</h2>
-              <span className="wt-baseline-pill">
-                基线:{" "}
-                {VERSION_OPTIONS.find((opt) => opt.value === effectiveVersion)?.label ?? "v0.30.0 (c09d3e20)"}
-              </span>
-              {effectiveMode === "full" && (
-                <button
-                  type="button"
-                  className="wt-preset-btn"
-                  style={{ padding: "2px 10px", fontSize: 12.5 }}
-                  data-testid="doctor-copy-share-link"
-                  onClick={handleCopyShareLink}
-                >
-                  {linkCopied ? "已复制体检分享链接" : "复制体检分享链接"}
-                </button>
-              )}
-              {hasDoctorUrlShareParams && !isSharedCommandFromUrl && (
-                <button
-                  type="button"
-                  className="wt-preset-btn"
-                  style={{ padding: "2px 10px", fontSize: 12.5 }}
-                  data-testid="doctor-clear-share-params"
-                  onClick={handleClearShareParams}
-                >
-                  清除分享参数
-                </button>
-              )}
-            </div>
-            {shareNotice && (
-              <p
-                className="wt-subtitle"
-                data-testid="doctor-share-notice"
-                role="status"
-                style={{
-                  color:
-                    shareNotice.tone === "warn"
-                      ? "var(--color-danger)"
-                      : shareNotice.tone === "redacted"
-                        ? "var(--color-warning)"
-                        : "var(--color-token)",
-                  fontSize: 13,
-                }}
-              >
-                {shareNotice.text}
-              </p>
-            )}
-            {summary && <p className="wt-subtitle">{summary}</p>}
+        <header className="wt-doc-header">
+          <div className="wt-doc-header-title-group">
+            <h2 className="wt-title">{displayTitle}</h2>
+            {summary && <span className="wt-doc-inline-label">{summary}</span>}
           </div>
-          {assistant && (
-            <div className="wt-header-actions">
+          <div className="wt-doc-header-actions">
+            {hasIncomingUrlShareParams && !isSharedCommandFromUrl && (
               <button
                 type="button"
-                className="wt-assistant-btn"
-                data-testid="doctor-ask-assistant"
-                onClick={handleAskAssistant}
+                className="wt-doc-compact-btn"
+                data-testid="doctor-clear-share-params"
+                onClick={handleClearShareParams}
               >
-                送入问答助手深究
+                清除分享参数
               </button>
-            </div>
-          )}
+            )}
+          </div>
         </header>
+      )}
+
+      {shareNotice && (
+        <p
+          className="wt-subtitle"
+          data-testid="doctor-share-notice"
+          role="status"
+          style={{
+            color:
+              shareNotice.tone === "warn"
+                ? "var(--color-danger)"
+                : shareNotice.tone === "redacted"
+                  ? "var(--color-warning)"
+                  : "var(--color-token)",
+            fontSize: 13,
+          }}
+        >
+          {shareNotice.text}
+        </p>
       )}
 
       {isSharedCommandFromUrl && (
@@ -2097,7 +2612,7 @@ export function ConfigDoctorView({
           <span>当前正在检视分享链接带入的启动命令（凭据与 IP 在生成分享链接时已执行脱敏）。</span>
           <button
             type="button"
-            className="wt-preset-btn"
+            className="wt-doc-compact-btn"
             data-testid="doctor-clear-share-params"
             onClick={handleClearShareParams}
           >
@@ -2126,7 +2641,7 @@ export function ConfigDoctorView({
             {(activeHandoffCtx || modelHintFromHandoff) && (
               <button
                 type="button"
-                className="wt-preset-btn"
+                className="wt-doc-compact-btn"
                 data-testid="doctor-clear-handoff-traits"
                 onClick={clearInheritedHandoffTraits}
               >
@@ -2135,7 +2650,7 @@ export function ConfigDoctorView({
             )}
             <button
               type="button"
-              className="wt-preset-btn"
+              className="wt-doc-compact-btn"
               onClick={() => {
                 handoffCliModelRef.current = null;
                 setHandoffSourceLabel(null);
@@ -2147,168 +2662,108 @@ export function ConfigDoctorView({
         </div>
       )}
 
-      {effectiveMode === "full" && (
-        <div className="wt-toolbar-row">
-          <div className="wt-segmented" role="tablist" aria-label="部署拓扑模式">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={effectiveTopology === "single"}
-              className={`wt-seg-btn ${effectiveTopology === "single" ? "is-active" : ""}`}
-              data-testid="doctor-topology-single"
-              onClick={() => handleSwitchTopology("single")}
+      <div className="wt-doc-deck" data-testid="doctor-command-deck">
+        <div className="wt-doc-deck-left">
+          {effectiveMode === "full" && (
+            <div className="wt-segmented" role="tablist" aria-label="部署拓扑模式">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={effectiveTopology === "single"}
+                className={`wt-seg-btn ${effectiveTopology === "single" ? "is-active" : ""}`}
+                data-testid="doctor-topology-single"
+                onClick={() => handleSwitchTopology("single")}
+              >
+                单实例
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={effectiveTopology === "pd"}
+                className={`wt-seg-btn ${effectiveTopology === "pd" ? "is-active" : ""}`}
+                data-testid="doctor-topology-pd"
+                onClick={() => handleSwitchTopology("pd")}
+              >
+                P/D 联检
+              </button>
+            </div>
+          )}
+
+          <label className="wt-doc-inline-field" htmlFor={`${idPrefix}-hw`}>
+            <span className="wt-doc-inline-label">{effectiveTopology === "pd" ? "P 硬件" : "硬件族"}</span>
+            <select
+              id={`${idPrefix}-hw`}
+              className="wt-doc-select"
+              data-testid="doctor-hardware-select"
+              value={hardwareFamily}
+              onChange={(e) => {
+                setHardwareFamily(e.target.value as AscendFamily);
+                setShareNotice(null);
+              }}
             >
-              单实例体检
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={effectiveTopology === "pd"}
-              className={`wt-seg-btn ${effectiveTopology === "pd" ? "is-active" : ""}`}
-              data-testid="doctor-topology-pd"
-              onClick={() => handleSwitchTopology("pd")}
-            >
-              P/D 分离双实例联检
-            </button>
-          </div>
-        </div>
-      )}
+              {HARDWARE_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </label>
 
-      <div className="wt-presets">
-        <span className="wt-presets-label">示例命令（点击切换体验）：</span>
-        {currentPresets.map((preset) => {
-          const isPresetActive = preset.id === matchedPresetId;
-          return (
-            <button
-              key={preset.id}
-              type="button"
-              className={`wt-preset-btn ${isPresetActive ? "is-active" : ""}`}
-              data-testid={`doctor-preset-${preset.id}`}
-              onClick={() =>
-                preset.kind === "pd" ? handleSelectPdPreset(preset) : handleSelectSinglePreset(preset)
-              }
-            >
-              <span
-                className={`wt-preset-dot ${preset.health === "healthy" ? "is-healthy" : "is-pitfall"}`}
-              />
-              <span>{preset.label}</span>
-            </button>
-          );
-        })}
-      </div>
-
-      {activePreset && <p className="wt-preset-summary">{activePreset.summary}</p>}
-
-      <div className="wt-controls-bar">
-        <label className="wt-field" htmlFor={`${idPrefix}-hw`}>
-          <span className="wt-field-label">
-            {effectiveTopology === "pd" ? "Prefill 硬件族" : "昇腾硬件族"}
-          </span>
-          <select
-            id={`${idPrefix}-hw`}
-            className="wt-select"
-            data-testid="doctor-hardware-select"
-            value={hardwareFamily}
-            onChange={(e) => {
-              setHardwareFamily(e.target.value as AscendFamily);
-              setShareNotice(null);
-            }}
-          >
-            {HARDWARE_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        {effectiveMode === "minimal" ? (
-          <div className="wt-field">
-            <span className="wt-field-label">核验基线</span>
+          {effectiveMode === "minimal" ? (
             <span className="wt-baseline-pill" data-testid="doctor-minimal-baseline">
               基线: v0.30.0 (c09d3e20)
             </span>
-          </div>
-        ) : (
-          <>
-            {effectiveTopology === "pd" && (
-              <label className="wt-field" htmlFor={`${idPrefix}-decode-hw`}>
-                <span className="wt-field-label">Decode 硬件族</span>
-                <select
-                  id={`${idPrefix}-decode-hw`}
-                  className="wt-select"
-                  data-testid="doctor-decode-hardware-select"
-                  value={decodeHardwareFamily}
-                  onChange={(e) => {
-                    setDecodeHardwareFamily(e.target.value as AscendFamily);
-                    setShareNotice(null);
-                  }}
-                >
-                  {HARDWARE_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
+          ) : (
+            <>
+              {effectiveTopology === "pd" && (
+                <label className="wt-doc-inline-field" htmlFor={`${idPrefix}-decode-hw`}>
+                  <span className="wt-doc-inline-label">D 硬件</span>
+                  <select
+                    id={`${idPrefix}-decode-hw`}
+                    className="wt-doc-select"
+                    data-testid="doctor-decode-hardware-select"
+                    value={decodeHardwareFamily}
+                    onChange={(e) => {
+                      setDecodeHardwareFamily(e.target.value as AscendFamily);
+                      setShareNotice(null);
+                    }}
+                  >
+                    {HARDWARE_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
 
-            <label className="wt-field" htmlFor={`${idPrefix}-ver`}>
-              <span className="wt-field-label">规则版本基线</span>
-              <select
-                id={`${idPrefix}-ver`}
-                className="wt-select"
-                data-testid="doctor-version-select"
-                value={version}
-                onChange={(e) => {
-                  setVersion(e.target.value as AscendTargetVersion);
-                  setShareNotice(null);
-                }}
-              >
-                {VERSION_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </>
-        )}
-      </div>
+              {embedded && (
+                <label className="wt-doc-inline-field" htmlFor={`${idPrefix}-ver`}>
+                  <span className="wt-doc-inline-label">基线</span>
+                  <select
+                    id={`${idPrefix}-ver`}
+                    className="wt-doc-select"
+                    data-testid="doctor-version-select"
+                    value={version}
+                    onChange={(e) => {
+                      setVersion(e.target.value as AscendTargetVersion);
+                      setShareNotice(null);
+                    }}
+                  >
+                    {VERSION_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
 
-      {effectiveMode === "full" && (
-        <details
-          className="wt-advanced-details"
-          data-testid="doctor-secondary-options"
-          open={secondaryOptionsOpen}
-          onToggle={(e) => {
-            const next = e.currentTarget.open;
-            setSecondaryOptionsOpen((prev) => (prev === next ? prev : next));
-          }}
-        >
-          <summary
-            ref={secondarySummaryRef}
-            className="wt-advanced-summary"
-            data-testid="doctor-secondary-summary"
-          >
-            <span style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "6px 10px" }}>
-              <span className="wt-advanced-summary-title">
-                进阶场景选项（从旧版升级 / 跨机 RoCE / 模型结构覆盖）
-              </span>
-              <span className="wt-advanced-summary-meta">
-                从旧版升级={fromVersion ?? "关"} · 跨机 RoCE={crossNodeRoce ? "开" : "关"} · 模型结构=
-                {modelHint === "auto" ? (activeHandoffCtx ? "已继承算账台" : "自动识别") : modelHint}
-              </span>
-            </span>
-            <span className="wt-advanced-summary-cta">{secondaryOptionsOpen ? "收起选项" : "展开设置"}</span>
-          </summary>
-          <div className="wt-advanced-body">
-            <div className="wt-advanced-row">
-              <label className="wt-field" htmlFor={`${idPrefix}-from-ver`}>
-                <span className="wt-field-label">从旧版升级对比基线</span>
+              <label className="wt-doc-inline-field" htmlFor={`${idPrefix}-from-ver`}>
+                <span className="wt-doc-inline-label">从旧版升级</span>
                 <select
                   id={`${idPrefix}-from-ver`}
-                  className="wt-select"
+                  className="wt-doc-select"
                   data-testid="doctor-upgrade-from-select"
                   value={fromVersion ?? ""}
                   onChange={(e) => {
@@ -2329,337 +2784,589 @@ export function ConfigDoctorView({
                 </select>
               </label>
 
-              <label className="wt-field" htmlFor={`${idPrefix}-model-hint`}>
-                <span className="wt-field-label">
-                  模型结构覆盖
-                  {activeHandoffCtx && modelHint === "auto" ? "（已继承算账台）" : ""}
-                </span>
-                <select
-                  id={`${idPrefix}-model-hint`}
-                  className="wt-select"
-                  data-testid="doctor-model-hint-select"
-                  value={modelHint}
-                  onChange={(e) => {
-                    setModelHint(e.target.value as ModelHintKey);
-                    setModelHintFromHandoff(false);
-                    setHandoffModelCtx(null);
-                    setShareNotice(null);
-                  }}
+              <details
+                className="wt-doc-adv-popover"
+                data-testid="doctor-secondary-options"
+                open={secondaryOptionsOpen}
+                onToggle={(e) => {
+                  const next = e.currentTarget.open;
+                  setSecondaryOptionsOpen((prev) => (prev === next ? prev : next));
+                }}
+              >
+                <summary
+                  ref={secondarySummaryRef}
+                  className="wt-doc-adv-summary"
+                  data-testid="doctor-secondary-summary"
                 >
-                  {MODEL_HINT_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <label className="wt-checkbox-label" htmlFor={`${idPrefix}-roce`}>
-                <input
-                  id={`${idPrefix}-roce`}
-                  type="checkbox"
-                  data-testid="doctor-roce-checkbox"
-                  checked={crossNodeRoce}
-                  onChange={(e) => {
-                    setCrossNodeRoce(e.target.checked);
-                    setShareNotice(null);
-                  }}
-                />
-                <span>跨机 RoCE 网络</span>
-              </label>
-            </div>
-          </div>
-        </details>
-      )}
-
-      {effectiveTopology === "pd" ? (
-        <div className="wt-editor-grid wt-editor-grid-pd">
-          <div className="wt-editor-card">
-            <div className="wt-editor-head">
-              <label className="wt-editor-title" htmlFor={`${idPrefix}-prefill-cmd`}>
-                Prefill 实例命令
-              </label>
-              <span className="wt-editor-role is-prefill">kv_producer</span>
-            </div>
-            <textarea
-              id={`${idPrefix}-prefill-cmd`}
-              className="wt-textarea"
-              data-testid="doctor-prefill-input"
-              spellCheck={false}
-              value={prefillCommandText}
-              onChange={(e) => handlePrefillCommandChange(e.target.value)}
-            />
-          </div>
-          <div className="wt-editor-card">
-            <div className="wt-editor-head">
-              <label className="wt-editor-title" htmlFor={`${idPrefix}-decode-cmd`}>
-                Decode 实例命令
-              </label>
-              <span className="wt-editor-role is-decode">kv_consumer</span>
-            </div>
-            <textarea
-              id={`${idPrefix}-decode-cmd`}
-              className="wt-textarea"
-              data-testid="doctor-decode-input"
-              spellCheck={false}
-              value={decodeCommandText}
-              onChange={(e) => handleDecodeCommandChange(e.target.value)}
-            />
-          </div>
-        </div>
-      ) : (
-        <div className="wt-editor-grid">
-          <div className="wt-editor-card">
-            <div className="wt-editor-head">
-              <label className="wt-editor-title" htmlFor={`${idPrefix}-single-cmd`}>
-                粘贴你的 vllm serve 启动命令与环境变量
-              </label>
-              <span className="wt-editor-role">
-                {modelTraitOverride?.numKvHeads !== undefined && activeHandoffCtx && modelHint === "auto"
-                  ? `继承结构：Q=${modelTraitOverride.numAttentionHeads ?? "?"} / KV=${modelTraitOverride.numKvHeads}${modelTraitOverride.useMla ? " · MLA" : modelTraitOverride.isMoe ? " · MoE" : ""}`
-                  : singleReport?.parsed.inferredHints.matchedPresetName
-                    ? `识别模型：${singleReport.parsed.inferredHints.matchedPresetName}`
-                    : "实时解析"}
-              </span>
-            </div>
-            <textarea
-              id={`${idPrefix}-single-cmd`}
-              className={`wt-textarea ${effectiveMode === "minimal" ? "wt-textarea-compact" : ""}`}
-              data-testid="doctor-cmd-input"
-              spellCheck={false}
-              value={commandText}
-              onChange={(e) => handleSingleCommandChange(e.target.value)}
-            />
-          </div>
-        </div>
-      )}
-
-      <div
-        className={`wt-summary-bar ${errors.length === 0 ? "is-pass" : "is-blocked"}`}
-        data-testid="doctor-summary-bar"
-      >
-        <div className="wt-summary-left">
-          {errors.length === 0 ? (
-            <span className="wt-pass-banner" data-testid="doctor-pass-banner">
-              ✓ 当前规则未发现冲突阻断
-            </span>
-          ) : (
-            <span className="wt-blocked-banner" data-testid="doctor-blocked-banner">
-              ✕ 检出 {errors.length} 项硬阻断
-            </span>
+                  <span>RoCE / 模型覆写</span>
+                  {activeAdvancedCount > 0 && <span className="wt-doc-adv-badge">{activeAdvancedCount}</span>}
+                </summary>
+                <div className="wt-doc-adv-panel">
+                  <label className="wt-doc-inline-field" htmlFor={`${idPrefix}-model-hint`}>
+                    <span className="wt-doc-inline-label">
+                      模型覆写{activeHandoffCtx && modelHint === "auto" ? "（已继承）" : ""}
+                    </span>
+                    <select
+                      id={`${idPrefix}-model-hint`}
+                      className="wt-doc-select"
+                      data-testid="doctor-model-hint-select"
+                      value={modelHint}
+                      onChange={(e) => {
+                        setModelHint(e.target.value as ModelHintKey);
+                        setModelHintFromHandoff(false);
+                        setHandoffModelCtx(null);
+                        setShareNotice(null);
+                      }}
+                    >
+                      {MODEL_HINT_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="wt-checkbox-label" htmlFor={`${idPrefix}-roce`}>
+                    <input
+                      id={`${idPrefix}-roce`}
+                      type="checkbox"
+                      data-testid="doctor-roce-checkbox"
+                      checked={crossNodeRoce}
+                      onChange={(e) => {
+                        setCrossNodeRoce(e.target.checked);
+                        setShareNotice(null);
+                      }}
+                    />
+                    <span>跨机 RoCE 网络</span>
+                  </label>
+                </div>
+              </details>
+            </>
           )}
-          <span className="wt-stat-pill is-error">硬阻断 {errors.length}</span>
-          <span className="wt-stat-pill is-rewrite">静默改写 {silentRewrites.length}</span>
-          <span className="wt-stat-pill is-warn">风险提示 {warnings.length}</span>
-          <span className="wt-stat-pill is-unknown">待核变量 [I] {unknowns.length}</span>
         </div>
-        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
-          {doctorHardwareHref && (
-            <a
-              className="wt-assistant-btn"
-              data-testid="doctor-open-3d-sharding"
-              href={doctorHardwareHref}
-              onClick={() => record3dReturnSnapshot(effectiveTopology)}
-            >
-              在 3D 整机看权重切分 →
-            </a>
-          )}
-          {doctorPdOverviewHardwareHref && (
-            <a
-              className="wt-assistant-btn"
-              data-testid="doctor-open-3d-pd-overview"
-              href={doctorPdOverviewHardwareHref}
-              onClick={() => record3dReturnSnapshot("pd")}
-            >
-              在 3D 看 PD 双池全景 →
-            </a>
-          )}
-          {!embedded && (
+
+        <div className="wt-doc-deck-right">
+          <select
+            className="wt-doc-select wt-doc-preset-select"
+            aria-label="载入示例命令"
+            data-testid="doctor-preset-select"
+            value={matchedPresetId ?? ""}
+            onChange={(e) => {
+              const chosenId = e.target.value;
+              const chosen = currentPresets.find((p) => p.id === chosenId);
+              if (!chosen) return;
+              if (chosen.kind === "pd") {
+                handleSelectPdPreset(chosen);
+              } else {
+                handleSelectSinglePreset(chosen);
+              }
+            }}
+          >
+            <option value="">自定义命令 / 载入示例…</option>
+            {currentPresets.map((preset) => (
+              <option key={preset.id} value={preset.id}>
+                {preset.health === "healthy" ? "[健康] " : "[踩坑] "}
+                {preset.label}
+              </option>
+            ))}
+          </select>
+
+          <button
+            type="button"
+            className="wt-doc-compact-btn"
+            data-testid="doctor-clear-cmd"
+            onClick={handleClearCommand}
+          >
+            清空贴真实命令
+          </button>
+
+          {!embedded && effectiveMode === "full" && (
             <button
               type="button"
-              className="wt-preset-btn"
-              data-testid="doctor-send-to-calculator"
-              onClick={handleSendToCalculator}
+              className="wt-doc-compact-btn"
+              data-testid="doctor-copy-share-link"
+              onClick={handleCopyShareLink}
             >
-              {effectiveTopology === "pd" ? "送去 ① 算容量（PD 双池算账）→" : "送去 ① 算容量反算显存 →"}
+              {linkCopied ? "已复制链接" : "分享链接"}
             </button>
           )}
-          {!embedded && effectiveTopology === "single" && (
+
+          {assistant && (
             <button
               type="button"
-              className="wt-preset-btn"
-              data-testid="doctor-send-to-knobs"
-              onClick={() => {
-                sharedWorkbenchEnvStore.update({
-                  hardwareFamily,
-                  version: isAscendTargetVersion(effectiveVersion) ? effectiveVersion : "v0.30.0",
-                  lastCommandText: commandText,
-                  lastCommandSource: "检查命令",
-                });
-                workbenchHandoffStore.sendToKnobs({
-                  commandText,
-                  hardwareFamily,
-                  version: isAscendTargetVersion(effectiveVersion) ? effectiveVersion : "v0.30.0",
-                  sourceLabel: "检查命令",
-                });
-                if (onNavigateToKnobs) {
-                  onNavigateToKnobs();
-                } else if (typeof window !== "undefined") {
-                  window.location.hash = "#/tools?tab=knobs";
-                }
-              }}
-            >
-              给这条命令加调优开关 →
-            </button>
-          )}
-          {doctorPrefillHardwareHref && (
-            <a
-              className={doctorPdOverviewHardwareHref ? "wt-preset-btn" : "wt-assistant-btn"}
-              data-testid="doctor-open-3d-prefill"
-              href={doctorPrefillHardwareHref}
-              style={{ textDecoration: "none" }}
-              onClick={() => record3dReturnSnapshot("pd")}
-            >
-              P 池单机 3D →
-            </a>
-          )}
-          {doctorDecodeHardwareHref && (
-            <a
-              className={doctorPdOverviewHardwareHref ? "wt-preset-btn" : "wt-assistant-btn"}
-              data-testid="doctor-open-3d-decode"
-              href={doctorDecodeHardwareHref}
-              style={{ textDecoration: "none" }}
-              onClick={() => record3dReturnSnapshot("pd")}
-            >
-              D 池单机 3D →
-            </a>
-          )}
-          {embedded && assistant && (
-            <button
-              type="button"
-              className="wt-assistant-btn"
+              className="wt-doc-compact-btn is-primary"
               data-testid="doctor-ask-assistant"
               onClick={handleAskAssistant}
             >
-              送入问答助手深究
+              问答助手
             </button>
           )}
         </div>
       </div>
 
-      {effectiveMode === "minimal" &&
-        singleReport?.deferredAdvancedPrompt &&
-        singleReport.deferredAdvancedFeatures.length > 0 && (
-          <div className="wt-notice-deferred" data-testid="doctor-deferred-notice" role="note">
-            <div className="wt-notice-deferred-head">
-              <span className="wt-notice-deferred-title">{singleReport.deferredAdvancedPrompt}</span>
-              <a className="wt-open-workbench" href="#/tools?tab=doctor">
-                前往完整配置体检台展开 P/D 分离与图融合联检 →
-              </a>
-            </div>
-            <div className="wt-deferred-tags">
-              {singleReport.deferredAdvancedFeatures.map((feat) => (
-                <span key={feat} className="wt-deferred-tag">
-                  {feat}
+      <div className="wt-doc-split">
+        <div className="wt-doc-workbench">
+          {effectiveMode === "full" &&
+            effectiveTopology === "single" &&
+            liveImportBundle?.autoSplitFromSinglePaste &&
+            liveImportBundle.prefill &&
+            liveImportBundle.decode && (
+              <div className="wt-doc-autosplit-banner" data-testid="doctor-autosplit-banner" role="status">
+                <span>
+                  检测到单框中包含 Prefill + Decode 两条 vllm serve 命令
+                  {liveImportBundle.detectedConnector ? `（${liveImportBundle.detectedConnector}）` : ""}
                 </span>
-              ))}
+                <button
+                  type="button"
+                  className="wt-doc-compact-btn is-primary"
+                  data-testid="doctor-autosplit-pd"
+                  onClick={handleAutoSplitPd}
+                >
+                  自动拆分到 P/D 双实例联检
+                </button>
+              </div>
+            )}
+
+          {effectiveTopology === "pd" ? (
+            <div className="wt-doc-editor-stack">
+              <div className="wt-editor-card">
+                <div className="wt-editor-head">
+                  <label className="wt-editor-title" htmlFor={`${idPrefix}-prefill-cmd`}>
+                    Prefill 实例命令
+                  </label>
+                  <div className="wt-doc-editor-actions">
+                    <span className="wt-editor-role is-prefill">kv_producer</span>
+                    <button
+                      type="button"
+                      className="wt-doc-compact-btn"
+                      data-testid="doctor-swap-pd"
+                      onClick={handleSwapPdCommands}
+                    >
+                      P ↔ D 互换
+                    </button>
+                  </div>
+                </div>
+                <textarea
+                  ref={prefillEditorRef}
+                  id={`${idPrefix}-prefill-cmd`}
+                  className="wt-textarea wt-doc-textarea-pd"
+                  data-testid="doctor-prefill-input"
+                  spellCheck={false}
+                  value={prefillCommandText}
+                  onChange={(e) => handlePrefillCommandChange(e.target.value)}
+                />
+              </div>
+              <div className="wt-editor-card">
+                <div className="wt-editor-head">
+                  <label className="wt-editor-title" htmlFor={`${idPrefix}-decode-cmd`}>
+                    Decode 实例命令
+                  </label>
+                  <div className="wt-doc-editor-actions">
+                    <span className="wt-editor-role is-decode">kv_consumer</span>
+                  </div>
+                </div>
+                <textarea
+                  id={`${idPrefix}-decode-cmd`}
+                  className="wt-textarea wt-doc-textarea-pd"
+                  data-testid="doctor-decode-input"
+                  spellCheck={false}
+                  value={decodeCommandText}
+                  onChange={(e) => handleDecodeCommandChange(e.target.value)}
+                />
+              </div>
+            </div>
+          ) : (
+            <div className="wt-doc-editor-stack">
+              <div className="wt-editor-card">
+                <div className="wt-editor-head">
+                  <label className="wt-editor-title" htmlFor={`${idPrefix}-single-cmd`}>
+                    粘贴你的 vllm serve 启动命令与环境变量
+                  </label>
+                  <span className="wt-editor-role">
+                    {modelTraitOverride?.numKvHeads !== undefined && activeHandoffCtx && modelHint === "auto"
+                      ? `继承结构：Q=${modelTraitOverride.numAttentionHeads ?? "?"} / KV=${modelTraitOverride.numKvHeads}${modelTraitOverride.useMla ? " · MLA" : modelTraitOverride.isMoe ? " · MoE" : ""}`
+                      : singleReport?.parsed.inferredHints.matchedPresetName
+                        ? `识别模型：${singleReport.parsed.inferredHints.matchedPresetName}`
+                        : "实时解析"}
+                  </span>
+                </div>
+                <textarea
+                  ref={singleEditorRef}
+                  id={`${idPrefix}-single-cmd`}
+                  className={`wt-textarea ${effectiveMode === "minimal" ? "wt-textarea-compact" : "wt-doc-textarea"}`}
+                  data-testid="doctor-cmd-input"
+                  spellCheck={false}
+                  value={commandText}
+                  onChange={(e) => handleSingleCommandChange(e.target.value)}
+                />
+              </div>
+            </div>
+          )}
+
+          <div className="wt-doc-parse-strip" data-testid="doctor-parse-strip">
+            <div className="wt-doc-parse-chips">
+              {effectiveTopology === "pd" ? (
+                <>
+                  <span className="wt-doc-parse-chip">
+                    P: TP={liveImportBundle?.prefill?.extractedParams.tpSize ?? 1}
+                    {(liveImportBundle?.prefill?.extractedParams.ppSize ?? 1) > 1
+                      ? `·PP=${liveImportBundle?.prefill?.extractedParams.ppSize}`
+                      : ""}
+                    {(liveImportBundle?.prefill?.extractedParams.dpSize ?? 1) > 1
+                      ? `·DP=${liveImportBundle?.prefill?.extractedParams.dpSize}`
+                      : ""}
+                  </span>
+                  <span className="wt-doc-parse-chip">
+                    D: TP={liveImportBundle?.decode?.extractedParams.tpSize ?? 1}
+                    {(liveImportBundle?.decode?.extractedParams.ppSize ?? 1) > 1
+                      ? `·PP=${liveImportBundle?.decode?.extractedParams.ppSize}`
+                      : ""}
+                    {(liveImportBundle?.decode?.extractedParams.dpSize ?? 1) > 1
+                      ? `·DP=${liveImportBundle?.decode?.extractedParams.dpSize}`
+                      : ""}
+                  </span>
+                  {liveImportBundle?.detectedConnector && (
+                    <span className="wt-doc-parse-chip is-info">{liveImportBundle.detectedConnector}</span>
+                  )}
+                </>
+              ) : (
+                <>
+                  <span className="wt-doc-parse-chip">
+                    TP={liveImportBundle?.single?.extractedParams.tpSize ?? 1}
+                    {(liveImportBundle?.single?.extractedParams.ppSize ?? 1) > 1
+                      ? ` · PP=${liveImportBundle?.single?.extractedParams.ppSize}`
+                      : ""}
+                    {(liveImportBundle?.single?.extractedParams.dpSize ?? 1) > 1
+                      ? ` · DP=${liveImportBundle?.single?.extractedParams.dpSize}`
+                      : ""}
+                    {liveImportBundle?.single?.extractedParams.enableEp ? " · EP" : ""}
+                  </span>
+                  {singleReport?.parsed.visibleDevices && singleReport.parsed.visibleDevices.length > 0 && (
+                    <span className="wt-doc-parse-chip">
+                      NPU={singleReport.parsed.visibleDevices.join(",")}
+                    </span>
+                  )}
+                  <span className="wt-doc-parse-chip">
+                    ENV {Object.keys(singleReport?.parsed.envVars ?? {}).length} 项
+                  </span>
+                </>
+              )}
+              {liveHasLogPrefix && (
+                <span className="wt-doc-parse-chip is-info" data-testid="doctor-log-prefix-chip">
+                  已自动剥离日志时间戳前缀
+                </span>
+              )}
+              {liveUnknownFlags.length > 0 && (
+                <span className="wt-doc-parse-chip is-warn" data-testid="doctor-unknown-flags-chip">
+                  未识别参数 {liveUnknownFlags.length} 项
+                </span>
+              )}
+              {liveUnresolvedEnvVars.length > 0 && (
+                <span className="wt-doc-parse-chip is-warn" data-testid="doctor-unresolved-vars-chip">
+                  未展开变量 {liveUnresolvedEnvVars.length} 项
+                </span>
+              )}
+            </div>
+
+            {(liveUnknownFlags.length > 0 || liveUnresolvedEnvVars.length > 0) && (
+              <div className="wt-doc-parse-degrade-row" data-testid="doctor-parse-degradation">
+                {liveUnknownFlags.length > 0 && (
+                  <span>
+                    未映射参数（原样保留不阻断）：<code>{liveUnknownFlags.join(", ")}</code>
+                  </span>
+                )}
+                {liveUnresolvedEnvVars.length > 0 && (
+                  <span>
+                    未定义变量（按字面量降级）：<code>{liveUnresolvedEnvVars.join(", ")}</code>
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="wt-doc-rail">
+          <div
+            className={`wt-doc-verdict-card ${errors.length === 0 ? "is-pass" : "is-blocked"}`}
+            data-testid="doctor-summary-bar"
+          >
+            <div className="wt-doc-verdict-top">
+              {errors.length === 0 ? (
+                <span className="wt-pass-banner" data-testid="doctor-pass-banner">
+                  ✓ 当前规则未发现冲突阻断
+                </span>
+              ) : (
+                <span className="wt-blocked-banner" data-testid="doctor-blocked-banner">
+                  ✕ 检出 {errors.length} 项硬阻断
+                </span>
+              )}
+              <div className="wt-doc-verdict-tools">
+                {latestUndo && (
+                  <button
+                    type="button"
+                    className="wt-undo-btn"
+                    data-testid="doctor-undo-autofix"
+                    onClick={handleUndoAutofix}
+                  >
+                    ↩ 撤销上次自动修复（{latestUndo.label}
+                    {undoStack.length > 1 ? ` · 剩 ${undoStack.length} 步` : ""}）
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="wt-ev-legend-trigger"
+                  data-testid="doctor-evidence-legend-toggle"
+                  aria-expanded={evidenceLegendOpen}
+                  onClick={() => setEvidenceLegendOpen((prev) => !prev)}
+                >
+                  [C/M/S/I] 证据口径
+                </button>
+              </div>
+            </div>
+
+            <p className="wt-doc-boundary-line">
+              核验基线：{activeVersionLabel} · 静态源码规则校验（上线前仍需真机实测显存与依赖版本）
+            </p>
+
+            {evidenceLegendOpen && (
+              <div className="wt-ev-legend-bar" data-testid="doctor-evidence-legend" role="note">
+                <span>
+                  <strong>[C]</strong> 源码确定性约束（含文件/行号）
+                </span>
+                <span>
+                  <strong>[M]</strong> 硬件/实测规格约束
+                </span>
+                <span>
+                  <strong>[S]</strong> 静态推导与工程经验
+                </span>
+                <span>
+                  <strong>[I]</strong> 待核项（未命中白名单，需结合业务确认）
+                </span>
+              </div>
+            )}
+
+            <div className="wt-doc-filter-pills">
+              {effectiveMode === "full" ? (
+                (
+                  [
+                    { id: "all", label: `全部 ${allFindings.length}`, cls: "" },
+                    { id: "error", label: `硬报错 ${errors.length}`, cls: "is-error" },
+                    { id: "silent-rewrite", label: `静默改写 ${silentRewrites.length}`, cls: "is-rewrite" },
+                    { id: "warn", label: `告警 ${warnings.length}`, cls: "is-warn" },
+                    { id: "unknown", label: `待核 [I] ${unknowns.length}`, cls: "is-unknown" },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    className={`wt-doc-filter-pill ${tab.cls} ${findingFilter === tab.id ? "is-active" : ""}`}
+                    data-testid={`doctor-filter-${tab.id}`}
+                    onClick={() => setFindingFilter(tab.id)}
+                  >
+                    {tab.label}
+                  </button>
+                ))
+              ) : (
+                <>
+                  <span className="wt-doc-filter-pill is-error">硬报错 {errors.length}</span>
+                  <span className="wt-doc-filter-pill is-rewrite">静默改写 {silentRewrites.length}</span>
+                  <span className="wt-doc-filter-pill is-warn">告警 {warnings.length}</span>
+                  <span className="wt-doc-filter-pill is-unknown">待核 [I] {unknowns.length}</span>
+                </>
+              )}
             </div>
           </div>
-        )}
 
-      {effectiveMode === "full" && upgradeRadarReport && (
-        <UpgradeRadarPanel
-          report={upgradeRadarReport}
-          showScope={effectiveTopology === "pd"}
-          onLoadSample={handleLoadUpgradeSample}
-          onApplyRecommendedSingle={(cmd) => handleSingleCommandChange(cmd)}
-          onApplyRecommendedPd={(pre, dec) => {
-            handlePrefillCommandChange(pre);
-            handleDecodeCommandChange(dec);
-          }}
-        />
-      )}
+          {effectiveMode === "minimal" &&
+            singleReport?.deferredAdvancedPrompt &&
+            singleReport.deferredAdvancedFeatures.length > 0 && (
+              <div className="wt-notice-deferred" data-testid="doctor-deferred-notice" role="note">
+                <div className="wt-notice-deferred-head">
+                  <span className="wt-notice-deferred-title">{singleReport.deferredAdvancedPrompt}</span>
+                  <a className="wt-open-workbench" href="#/tools?tab=doctor">
+                    前往完整配置体检台展开 P/D 分离与图融合联检 →
+                  </a>
+                </div>
+                <div className="wt-deferred-tags">
+                  {singleReport.deferredAdvancedFeatures.map((feat) => (
+                    <span key={feat} className="wt-deferred-tag">
+                      {feat}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
 
-      <section className="wt-section" data-testid="doctor-findings-section">
-        <div className="wt-section-head">
-          <h3 className="wt-section-title">诊断详情与修改建议（{allFindings.length}）</h3>
-          {effectiveMode === "full" && (
-            <div className="wt-filter-row">
-              {(
-                [
-                  { id: "all", label: `全部 (${allFindings.length})` },
-                  { id: "error", label: `硬报错 (${errors.length})` },
-                  { id: "silent-rewrite", label: `静默改写 (${silentRewrites.length})` },
-                  { id: "warn", label: `告警 (${warnings.length})` },
-                  { id: "unknown", label: `待核 [I] (${unknowns.length})` },
-                ] as const
-              ).map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  className={`wt-filter-btn ${findingFilter === tab.id ? "is-active" : ""}`}
-                  data-testid={`doctor-filter-${tab.id}`}
-                  onClick={() => setFindingFilter(tab.id)}
-                >
-                  {tab.label}
-                </button>
-              ))}
+          <SafeAutofixDiffCard
+            singlePlan={safeSingleFixPlan}
+            pdPlan={safePdFixPlan}
+            onApplySingle={(cmd, count) => handleApplySingleAutofix(cmd, `安全修复 ${count} 项`)}
+            onApplyPd={(pre, dec, count) => handleApplyPdAutofix(pre, dec, `P/D 安全修复 ${count} 项`)}
+          />
+
+          {effectiveMode === "full" && upgradeRadarReport && (
+            <UpgradeRadarPanel
+              report={upgradeRadarReport}
+              showScope={effectiveTopology === "pd"}
+              currentSingleCommand={commandText}
+              currentPrefillCommand={prefillCommandText}
+              currentDecodeCommand={decodeCommandText}
+              onLoadSample={handleLoadUpgradeSample}
+              onApplyRecommendedSingle={(cmd) =>
+                handleApplySingleAutofix(cmd, `升级改写 → ${upgradeRadarReport.toVersion}`)
+              }
+              onApplyRecommendedPd={(pre, dec) =>
+                handleApplyPdAutofix(pre, dec, `P/D 升级改写 → ${upgradeRadarReport.toVersion}`)
+              }
+            />
+          )}
+
+          <section className="wt-section" data-testid="doctor-findings-section">
+            {visibleFindings.length === 0 ? (
+              <div className="wt-empty-state">
+                {allFindings.length === 0
+                  ? "当前配置未命中任何硬报错、静默改写或告警规则（仍建议上线前实机核对显存与依赖版本）。"
+                  : "当前筛选条件下暂无诊断条目，可切换「全部」查看。"}
+              </div>
+            ) : (
+              <div className="wt-doc-findings-scroll">
+                {visibleFindings.map((finding) => (
+                  <FindingCard
+                    key={`${finding.scope}-${finding.id}-${finding.title}-${finding.message.slice(0, 24)}`}
+                    finding={finding}
+                    showScope={effectiveTopology === "pd"}
+                  />
+                ))}
+              </div>
+            )}
+          </section>
+
+          {(!embedded ||
+            doctorHardwareHref ||
+            doctorPdOverviewHardwareHref ||
+            doctorPrefillHardwareHref ||
+            doctorDecodeHardwareHref) && (
+            <div className="wt-doc-actions-footer" data-testid="doctor-actions-footer">
+              {!embedded && (
+                <div className="wt-doc-actions-primary">
+                  <span className="wt-doc-actions-label">工作台流转</span>
+                  <button
+                    type="button"
+                    className="wt-doc-compact-btn is-primary"
+                    data-testid="doctor-send-to-calculator"
+                    onClick={handleSendToCalculator}
+                  >
+                    {effectiveTopology === "pd" ? "送去 ① 算容量（PD 双池算账）→" : "送去 ① 算容量反算显存 →"}
+                  </button>
+                  {effectiveTopology === "pd" ? (
+                    <>
+                      <button
+                        type="button"
+                        className="wt-doc-compact-btn"
+                        data-testid="doctor-send-to-knobs"
+                        onClick={() => handleSendToKnobs("prefill")}
+                      >
+                        带入 Prefill 调优开关 →
+                      </button>
+                      <button
+                        type="button"
+                        className="wt-doc-compact-btn"
+                        data-testid="doctor-send-to-knobs-decode"
+                        onClick={() => handleSendToKnobs("decode")}
+                      >
+                        带入 Decode 调优开关 →
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      className="wt-doc-compact-btn"
+                      data-testid="doctor-send-to-knobs"
+                      onClick={() => handleSendToKnobs("single")}
+                    >
+                      带入调优开关 →
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {(doctorHardwareHref ||
+                doctorPdOverviewHardwareHref ||
+                doctorPrefillHardwareHref ||
+                doctorDecodeHardwareHref) && (
+                <div className="wt-doc-actions-secondary">
+                  <span className="wt-doc-actions-label">3D 硬件透视</span>
+                  {doctorHardwareHref && (
+                    <a
+                      className="wt-doc-compact-btn"
+                      data-testid="doctor-open-3d-sharding"
+                      href={doctorHardwareHref}
+                      style={{ textDecoration: "none" }}
+                      onClick={() => record3dReturnSnapshot(effectiveTopology)}
+                    >
+                      在 3D 整机看权重切分 →
+                    </a>
+                  )}
+                  {doctorPdOverviewHardwareHref && (
+                    <a
+                      className="wt-doc-compact-btn"
+                      data-testid="doctor-open-3d-pd-overview"
+                      href={doctorPdOverviewHardwareHref}
+                      style={{ textDecoration: "none" }}
+                      onClick={() => record3dReturnSnapshot("pd")}
+                    >
+                      在 3D 看 PD 双池全景 →
+                    </a>
+                  )}
+                  {doctorPrefillHardwareHref && (
+                    <a
+                      className="wt-doc-compact-btn"
+                      data-testid="doctor-open-3d-prefill"
+                      href={doctorPrefillHardwareHref}
+                      style={{ textDecoration: "none" }}
+                      onClick={() => record3dReturnSnapshot("pd")}
+                    >
+                      P 池单机 3D →
+                    </a>
+                  )}
+                  {doctorDecodeHardwareHref && (
+                    <a
+                      className="wt-doc-compact-btn"
+                      data-testid="doctor-open-3d-decode"
+                      href={doctorDecodeHardwareHref}
+                      style={{ textDecoration: "none" }}
+                      onClick={() => record3dReturnSnapshot("pd")}
+                    >
+                      D 池单机 3D →
+                    </a>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </div>
-
-        {visibleFindings.length === 0 ? (
-          <div className="wt-empty-state">
-            {allFindings.length === 0
-              ? "当前配置未命中任何硬报错、静默改写或告警规则（仍建议上线前实机核对显存与依赖版本）。"
-              : "当前筛选条件下暂无诊断条目，可切换「全部」查看。"}
-          </div>
-        ) : (
-          <div className="wt-findings-list">
-            {visibleFindings.map((finding) => (
-              <FindingCard
-                key={`${finding.scope}-${finding.id}-${finding.title}-${finding.message.slice(0, 24)}`}
-                finding={finding}
-                showScope={effectiveTopology === "pd"}
-              />
-            ))}
-          </div>
-        )}
-      </section>
+      </div>
 
       {effectiveMode === "full" && (
         <>
           <EffectiveRewritesTable rows={scopedRewrites} />
-          <section className="wt-section" data-testid="doctor-insights-section">
-            <div className="wt-section-head">
-              <h3 className="wt-section-title">生效配置拆解</h3>
-              <span className="wt-section-meta">
-                批处理预算 · MoE 通信策略 · HCCL 常驻显存 · 环境变量核验
-              </span>
+          <details className="wt-section wt-doc-collapsible" data-testid="doctor-insights-section">
+            <summary className="wt-doc-collapsible-summary">
+              <span className="wt-doc-collapsible-title">生效配置拆解</span>
+              <span className="wt-doc-collapsible-summary-meta">{insightsSummaryLine}</span>
+            </summary>
+            <div className="wt-doc-collapsible-body">
+              {effectiveTopology === "pd" && pdReport ? (
+                <>
+                  <InstanceInsightsCards report={pdReport.prefill} scopeTitle="Prefill" />
+                  <InstanceInsightsCards report={pdReport.decode} scopeTitle="Decode" />
+                </>
+              ) : (
+                singleReport && <InstanceInsightsCards report={singleReport} />
+              )}
             </div>
-            {effectiveTopology === "pd" && pdReport ? (
-              <>
-                <InstanceInsightsCards report={pdReport.prefill} scopeTitle="Prefill" />
-                <InstanceInsightsCards report={pdReport.decode} scopeTitle="Decode" />
-              </>
-            ) : (
-              singleReport && <InstanceInsightsCards report={singleReport} />
-            )}
-          </section>
+          </details>
         </>
       )}
     </div>
-  );
-}
-
-export function WikiConfigDoctorBlock({ spec }: { spec: WikiToolSpec }) {
-  return (
-    <ConfigDoctorView
-      mode={spec.mode === "minimal" ? "minimal" : "full"}
-      title={spec.title}
-      summary={spec.summary}
-      initialPresetId={spec.preset}
-      embedded
-    />
   );
 }

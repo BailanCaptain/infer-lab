@@ -6,10 +6,19 @@ export {
   KNOB_RECIPE_PRESETS,
 } from "./ascendKnobCatalog";
 export {
+  type ExtractedCommandKnobs,
+  extractKnobSelectionsFromCommand,
+  getKnobDisplayName,
+  type MergedCommandResult,
+  type MergeKnobsOptions,
+  mergeKnobsIntoBaseCommand,
+} from "./commandSync";
+export {
   applyKnobFixAction,
   createRawJsonLiteral,
   evaluateKnobRecipe,
   isAllowedEnumValue,
+  isRawJsonLiteral,
   parseLosslessJson,
   stringifyLosslessJson,
   UPSTREAM_KV_CACHE_DTYPES_BY_VERSION,

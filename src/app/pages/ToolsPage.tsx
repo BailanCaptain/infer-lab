@@ -211,6 +211,7 @@ export class ToolTabErrorBoundary extends Component<ToolTabErrorBoundaryProps, T
 }
 
 function resolveToolTab(raw: string | null): ActiveToolTab {
+  if (raw === "radar") return "knobs";
   if (
     raw === "doctor" ||
     raw === "troubleshoot" ||
@@ -700,6 +701,7 @@ export function ToolsPage() {
                 summary="粘贴真实报错日志、CANN/HCCL 错误码或 /metrics 指标，自动定位最早出错的卡（首错 Rank）；也可按需展开教学参考查看 6 类典型阻塞演示。"
                 onNavigateToReconcile={() => navigateToTab("calculator", { panel: "reconcile" })}
                 onNavigateToDoctor={() => navigateToTab("doctor")}
+                onNavigateToKnobs={() => navigateToTab("knobs")}
                 onNavigateToWarGame={(caseId) => navigateToTab("wargame", { case: caseId }, true)}
               />
             </Suspense>
@@ -789,6 +791,7 @@ export function ToolsPage() {
                 locationKey={location.key}
                 onUpdateSearchParams={(params, opts) => handleUpdateTabSearchParams("knobs", params, opts)}
                 onNavigateToDoctor={() => navigateToTab("doctor")}
+                onNavigateToCalculator={() => navigateToTab("calculator")}
                 title={`按目标调优开关与冲突模拟（${ASCEND_KNOB_CATALOG.length} 项）`}
                 summary={`零命令可直接按 6 大目标检索 ${ASCEND_KNOB_CATALOG.length} 项环境变量、additional_config 与核心 CLI 开关；刚贴过命令时自动推导并行与图模式，拼出命令自动经体检规则复核。`}
               />

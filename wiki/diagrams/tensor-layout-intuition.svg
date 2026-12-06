@@ -69,8 +69,8 @@
   <text x="743" y="240.7" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13" font-weight="700" fill="var(--color-ink, #17211f)" text-anchor="middle">16</text>
   <path d="M623 68v192M671 68v192M719 68v192M575 116h192M575 164h192M575 212h192" stroke="var(--color-weight, #c78300)" stroke-opacity="0.3" stroke-width="1" fill="none"/>
   <rect x="575" y="68" width="192" height="192" fill="none" stroke="var(--color-weight, #c78300)" stroke-width="1.4"/>
-  <text x="85" y="40" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13.5" font-weight="700" fill="var(--color-ink, #17211f)">逻辑矩阵：ND 逐行存</text>
-  <text x="575" y="40" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13.5" font-weight="700" fill="var(--color-ink, #17211f)">NZ：每行画一个连续块</text>
+  <text x="85" y="40" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13.5" font-weight="700" fill="var(--color-ink, #17211f)">逻辑矩阵：通用行存 ND</text>
+  <text x="575" y="40" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13.5" font-weight="700" fill="var(--color-ink, #17211f)">分形排布 NZ：每行存一个块</text>
   <text x="352" y="90" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13.5" font-weight="700" fill="var(--color-ink, #17211f)">块间：大 N</text>
   <text x="352" y="122" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13.5" font-weight="400" fill="var(--color-ink, #17211f)">左上 → 左下 →</text>
   <text x="352" y="154" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13.5" font-weight="400" fill="var(--color-ink, #17211f)">右上 → 右下</text>

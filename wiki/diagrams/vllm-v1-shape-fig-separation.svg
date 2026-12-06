@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 560" width="900" height="560" role="img" aria-label="vLLM V1 两道边界紧凑消息载荷与单卡、多卡、DP 空闲陪跑拓扑对照" font-family="var(--font-sans)">
   <title>vLLM V1 两道边界消息契约（首步/续步/结束）与三种执行拓扑对照</title>
-  <desc>Zone 1 details wire-level payloads across Boundary 1 (ZMQ EngineCoreRequest/Outputs) and Boundary 2 (SchedulerOutput new_reqs, cached_reqs, finished_req_ids plus ModelRunnerOutput); Zone 2 contrasts TP=1 in-process UniprocExecutor, multi-rank broadcast, and GLM DP1 dummy EP participation.</desc>
+  <desc>Zone 1 details wire-level payloads across Boundary 1 (ZMQ EngineCoreRequest/Outputs) and Boundary 2 (SchedulerOutput new_reqs, cached_reqs, finished_req_ids plus ModelRunnerOutput; v0.30.0 default MRV1, v0.34.0+ unified MRV2); Zone 2 contrasts TP=1 in-process UniprocExecutor, multi-rank SHM broadcast, and MoE DP+EP idle dummy_batch participation.</desc>
   <defs>
     <marker id="v1-arr-t" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto"><path d="M0 1.5L8.5 5L0 8.5z" fill="#087f73"/></marker>
     <marker id="v1-arr-a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto"><path d="M0 1.5L8.5 5L0 8.5z" fill="#c78300"/></marker>
@@ -36,8 +36,10 @@
   <text x="818" y="132" text-anchor="middle" font-size="13.5" font-weight="700" fill="#3a4f93">HBM 常驻不动</text>
   <text x="818" y="156" text-anchor="middle" font-size="13.5" fill="#4d5652">权重 + KV 张量</text>
   <text x="818" y="180" text-anchor="middle" font-size="13.5" fill="#4d5652">本地请求缓存</text>
-  <text x="818" y="236" text-anchor="middle" font-size="13.5" fill="#4d5652">v0.30 默 MRV1</text>
-  <text x="818" y="262" text-anchor="middle" font-size="13.5" fill="#7a3a6a" font-weight="600">main 全 MRV2</text>
+  <text x="818" y="218" text-anchor="middle" font-size="13" fill="#4d5652">v0.30.0</text>
+  <text x="818" y="236" text-anchor="middle" font-size="13" fill="#4d5652">默认一代运行器</text>
+  <text x="818" y="268" text-anchor="middle" font-size="13" fill="#7a3a6a" font-weight="600">v0.34.0+</text>
+  <text x="818" y="286" text-anchor="middle" font-size="13" fill="#7a3a6a" font-weight="600">全面二代运行器</text>
 
   <!-- Boundary 1: ZMQ Packets (x=144..336) -->
   <text x="240" y="58" text-anchor="middle" font-size="13.5" font-weight="700" fill="#66716d">边界 1 · ZMQ（不传文字）</text>
@@ -90,7 +92,7 @@
   <line x1="16" y1="334" x2="884" y2="334" stroke="#b8bcb5" stroke-width="1.4" stroke-dasharray="6 4"/>
 
   <!-- ZONE 2: Three Execution Topology Contrasts -->
-  <text x="16" y="362" font-size="16" font-weight="700" fill="#17211f">② Executor 三种落地拓扑：单卡进程内直调 vs 多卡广播 vs GLM 空闲组陪跑</text>
+  <text x="16" y="362" font-size="16" font-weight="700" fill="#17211f">② Executor 三种落地拓扑：单卡进程内直调 vs 多卡广播 vs MoE 空闲组陪跑</text>
 
   <!-- Card A: TP=1 Uniproc -->
   <rect x="16" y="378" width="276" height="168" rx="8" fill="#ece9df" stroke="#66716d" stroke-width="1.4"/>
@@ -105,24 +107,24 @@
   <!-- Card B: Multi-rank Multiproc -->
   <rect x="312" y="378" width="276" height="168" rx="8" fill="#e8edff" stroke="#4c65b6" stroke-width="1.4"/>
   <text x="326" y="404" font-size="14.5" font-weight="700" fill="#3a4f93">B. 多卡（Multiproc 广播）</text>
-  <text x="326" y="428" font-size="13.5" fill="#4d5652">如 Qwen3 TP4 / GLM TP8</text>
+  <text x="326" y="428" font-size="13.5" fill="#4d5652">如 Qwen3-8B TP4 / TP8</text>
   <rect x="326" y="440" width="248" height="46" rx="6" fill="#ffffff" stroke="#4c65b6" stroke-width="1.2"/>
-  <text x="450" y="460" text-anchor="middle" font-size="13.5" font-weight="700" fill="#3a4f93">SHM 写 1 次 → N 卡同读 1 份</text>
+  <text x="450" y="460" text-anchor="middle" font-size="13.5" font-weight="700" fill="#3a4f93">共享内存写 1 次 → N 卡同读 1 份</text>
   <text x="450" y="479" text-anchor="middle" font-size="13.5" fill="#4d5652">仅 TP0 回传结果，卡间走 HCCL</text>
   <text x="326" y="512" font-size="13.5" fill="#4d5652">两次调用：execute + sample</text>
   <text x="326" y="534" font-size="13.5" fill="#66716d">TP 切头与矩阵，不切请求列表</text>
 
-  <!-- Card C: GLM DP1 Dummy EP Participation -->
+  <!-- Card C: MoE DP1 Dummy EP Participation -->
   <rect x="608" y="378" width="276" height="168" rx="8" fill="#f7e7f2" stroke="#9a4b86" stroke-width="1.4"/>
-  <text x="622" y="404" font-size="14.5" font-weight="700" fill="#7a3a6a">C. GLM 双机 DP1 空闲陪跑</text>
-  <text x="622" y="428" font-size="13.5" fill="#4d5652">DP0 跑 R1，DP1 零请求时</text>
+  <text x="622" y="404" font-size="14.5" font-weight="700" fill="#7a3a6a">C. MoE 跨组 DP+EP 陪跑</text>
+  <text x="622" y="428" font-size="13.5" fill="#4d5652">如 Qwen3-30B-A3B DP2×TP4</text>
   <rect x="622" y="440" width="104" height="46" rx="6" fill="#ddf4ef" stroke="#087f73" stroke-width="1.2"/>
-  <text x="674" y="460" text-anchor="middle" font-size="13.5" font-weight="700" fill="#065f56">DP0 (8卡)</text>
-  <text x="674" y="479" text-anchor="middle" font-size="13.5" fill="#065f56">算 R1</text>
+  <text x="674" y="460" text-anchor="middle" font-size="13.5" font-weight="700" fill="#065f56">DP0 (4卡)</text>
+  <text x="674" y="479" text-anchor="middle" font-size="13.5" fill="#065f56">算请求</text>
   <line x1="726" y1="463" x2="758" y2="463" stroke="#9a4b86" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#v1-arr-p)"/>
   <rect x="764" y="440" width="106" height="46" rx="6" fill="#ffffff" stroke="#9a4b86" stroke-width="1.3"/>
-  <text x="817" y="460" text-anchor="middle" font-size="13.5" font-weight="700" fill="#7a3a6a">DP1 (8卡)</text>
+  <text x="817" y="460" text-anchor="middle" font-size="13.5" font-weight="700" fill="#7a3a6a">DP1 (4卡)</text>
   <text x="817" y="479" text-anchor="middle" font-size="13.5" fill="#7a3a6a">dummy_batch</text>
-  <text x="622" y="512" font-size="13.5" fill="#7a3a6a" font-weight="600">一起进出 16 卡 EP 专家通信</text>
-  <text x="622" y="534" font-size="13.5" fill="#4d5652">防跨机 MoE 集合通信挂死</text>
+  <text x="622" y="512" font-size="13.5" fill="#7a3a6a" font-weight="600">一起进出 8 卡 EP 专家通信</text>
+  <text x="622" y="534" font-size="13.5" fill="#4d5652">防跨组 MoE 集合通信挂死</text>
 </svg>

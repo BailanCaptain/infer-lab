@@ -1,7 +1,7 @@
 mode: native-svg
 id: ops-and-kernels-fig-dispatch-gate
 caption: >-
-  三道独立算子关卡（OOT 换类 → CustomOp 绑方法［PluggableLayer 绕过］→ 运行期 enable_custom_op 扩展门控）与 v0.30.0 / main 在 Ascend 950（A5）及 AscendRMSNorm 残差回退上的版本反转对照。
+  三道独立算子关卡（OOT 换类 → CustomOp 绑方法［PluggableLayer 绕过］→ 运行期 enable_custom_op 扩展门控）与 v0.30.0 / v0.32.0rc 对照 v0.34.0 / main 在 Ascend 950（A5）及 AscendRMSNorm 残差回退上的版本反转。
 size: [900, 540]
 pins:
   - source: vllm@ced6857a:vllm/model_executor/custom_op.py#L32-L178
@@ -12,5 +12,5 @@ pins:
     symbols: [register_ascend_customop, COMPATIBILITY_OP_IMPLEMENTATIONS]
   - source: vllm-ascend@c09d3e20:vllm_ascend/ops/layernorm.py#L81-L102
     symbols: [forward_oot, npu_add_rms_norm_bias, npu_rms_norm]
-  - source: vllm-ascend@8d6180e2:vllm_ascend/ops/layernorm.py#L81-L102
+  - source: vllm-ascend@9228f19e:vllm_ascend/ops/layernorm.py#L88-L110
     symbols: [forward_oot, enable_custom_op, npu_add_rms_norm_bias]

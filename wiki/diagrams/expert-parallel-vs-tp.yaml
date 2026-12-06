@@ -53,9 +53,9 @@ matrices:
   - { at: [682, 258], w: 48, h: 48, rows: 4, cols: 4, label: E6, style: faded }
   - { at: [760, 258], w: 48, h: 48, rows: 4, cols: 4, label: E7, style: faded }
 texts:
-  - { at: [10, 20], text: TP4：每张卡放每个专家的 1/4, strong: true }
+  - { at: [10, 20], text: 张量并行 TP4：每张卡放每个专家的 1/4, strong: true }
   - { at: [10, 174], text: 实色 E3、E4 被选中 → 4 张卡都算 → 部分和相加, size: 13 }
-  - { at: [10, 208], text: EP4：每张卡放 2 个完整专家, strong: true }
+  - { at: [10, 208], text: 专家并行 EP4：每张卡放 2 个完整专家, strong: true }
   - { at: [10, 368], text: 实色 E3、E4 被选中 → 只有卡 1、卡 2 算, size: 13 }
 pins:
   - source: vllm-ascend@c09d3e20:vllm_ascend/ops/fused_moe/token_dispatcher.py#L227-L335

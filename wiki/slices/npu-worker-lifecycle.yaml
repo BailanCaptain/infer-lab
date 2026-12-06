@@ -1,0 +1,53 @@
+pageId: npu-worker-lifecycle
+baseline: releases/v0.30.0
+versions:
+  - releases/v0.30.0
+  - releases/v0.32.0rc
+  - releases/v0.34.0
+  - main
+updated: "2026-12-03"
+summary: >-
+  四版本严格维持 NPUWorker 六步冷启动先后链、两道跨卡栅栏与睡眠池外置清零元数据契约；核心演进在于 v0.32.0rc 将预热体系重构为声明式 JitWarmupRegistry（移除 early_kernel_warmup.py 并将 nz_warmup 迁入二代运行器 MRV2），v0.34.0 / main 进一步扩展至 Ascend Triton + TileLang 双核预热并将上游块数收敛迁至 kv_cache_planning.py。
+matrix:
+  - aspect: worker.py 六步方法行号锚点
+    cells:
+      releases/v0.30.0: "`__init__` L124 · `init_device` L498 · `load_model` L854 · `determine_available_memory` L567 · `initialize_from_config` L1185 · `compile_or_warm_up_model` L879 [C1]"
+      releases/v0.32.0rc: "`__init__` L162 · `init_device` L582 · `load_model` L954 · `determine_available_memory` L661 · `initialize_from_config` L1315 · `compile_or_warm_up_model` L991 [C3]"
+      releases/v0.34.0: "`__init__` L187 · `init_device` L647 · `load_model` L1023 · `determine_available_memory` L744 · `initialize_from_config` L1266 · `compile_or_warm_up_model` L1071 [C5]"
+      main: "同 `v0.34.0` 六步骨架与行号分布 [C7]"
+  - aspect: 预热体系（7 类模块 vs 声明式注册表）
+    cells:
+      releases/v0.30.0: "**7 类预热**：`kernel_warmup`（4 项 Triton）+ `early_kernel_warmup.py` / `nz_warmup.py`（挂 V1 runner 后台重叠线程）+ 尺寸假前向 + ATB 收尾 [C2]"
+      releases/v0.32.0rc: "**重构为声明式 `JitWarmupRegistry`**（`AscendTritonJitKernel`）；移除 `early_kernel_warmup.py`；保留 `nz_warmup.py` 并迁至 `worker/v2/model_runner.py` [C4]"
+      releases/v0.34.0: "延续 `JitWarmupRegistry`，扩展支持 **Ascend Triton 与 TileLang（面向块级张量核编程的高层领域特定语言，`HAS_TILELANG`）**双类 JIT 核预热；`nz_warmup` 维持在 V2 runner [C6]"
+      main: "同 `v0.34.0`，声明式 Triton + TileLang JIT 预热与 V2 `nz_warmup` [C8]"
+  - aspect: 默认运行器与睡眠池边界
+    cells:
+      releases/v0.30.0: "MRV1 与 MRV2 并存（默认 MRV1）；`tag=\"kv_cache\"` 仅包缓存本体，回收块清零元数据 `_init_kv_zero_meta` 置于睡眠池外"
+      releases/v0.32.0rc: "默认切至 MRV2（`v1/model_runner` 仅保留显式回退）；延续睡眠池外置清零元数据与分组缩放"
+      releases/v0.34.0: "物理移除 MRV1 全面收敛至 `worker/v2/model_runner.py`；延续睡眠池外置清零元数据"
+      main: "同 `v0.34.0`，全面原生 MRV2"
+  - aspect: 上游全局最小块数收口位置
+    cells:
+      releases/v0.30.0: "`vllm/v1/core/kv_cache_utils.py` 中 `get_kv_cache_configs` 取 `min_num_blocks` 并收缩富余卡"
+      releases/v0.32.0rc: "同 `v0.30.0`，位于 `vllm/v1/core/kv_cache_utils.py`"
+      releases/v0.34.0: "规划逻辑独立迁入 `vllm/v1/core/kv_cache_planning.py`（`get_kv_cache_configs` 延续 `min_num_blocks` 收缩）"
+      main: "同 `v0.34.0`，位于 `vllm/v1/core/kv_cache_planning.py`"
+notes: |
+  ### 升级关注点
+  - 从 `v0.30.0` 升级至 `v0.32.0rc+` 时，`early_kernel_warmup.py` 已被声明式 `JitWarmupRegistry` 替代，`nz_warmup` 也从 `model_runner_v1.py` 迁移到了 `worker/v2/model_runner.py`。
+  - 升级至 `v0.34.0` / `main` 后，上游块数对齐函数从 `kv_cache_utils.py` 迁入 `kv_cache_planning.py`，排查跨卡木桶收缩日志时需对应更新源码定位。
+sources:
+  - "vllm-ascend@c09d3e20:vllm_ascend/worker/worker.py#L123-L992"
+  - "vllm-ascend@c09d3e20:vllm_ascend/model_executor/warmup/kernel_warmup.py#L1-L53"
+  - "vllm-ascend@8b228fa5:vllm_ascend/worker/worker.py#L162-L1060"
+  - "vllm-ascend@8b228fa5:vllm_ascend/model_executor/warmup/kernel_warmup.py#L1-L55"
+  - "vllm-ascend@7f89bbb5:vllm_ascend/worker/worker.py#L187-L1140"
+  - "vllm-ascend@7f89bbb5:vllm_ascend/model_executor/warmup/kernel_warmup.py#L1-L55"
+  - "vllm-ascend@9228f19e:vllm_ascend/worker/worker.py#L187-L1140"
+  - "vllm-ascend@9228f19e:vllm_ascend/model_executor/warmup/kernel_warmup.py#L1-L55"
+verified:
+  - releases/v0.30.0
+  - releases/v0.32.0rc
+  - releases/v0.34.0
+  - main

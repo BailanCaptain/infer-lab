@@ -15,9 +15,9 @@
 <path d="M260 296v16H214v16m-4-5l4 5 4-5" fill="none" stroke="#b54237" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M600 296v16h46v16m-4-5l4 5 4-5" fill="none" stroke="#087f73" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
 <g font-weight="700">
-<text x="16" y="26" font-size="16" fill="#17211f">昇腾 950 第 4 站取证漏斗：把白皮书规格变成可验证证据</text>
+<text x="16" y="26" font-size="16" fill="#17211f">昇腾 950 算子取证漏斗：把白皮书规格变成可验证证据</text>
 <text x="34" y="91" font-size="14" fill="#17211f">① 固定软硬件基线：具体 950PR/DT 档位 · 驱动与 CANN · 框架提交 · 输入形状与精度</text>
-<text x="34" y="178" font-size="14" fill="#936300">② 第 4 站算子与 Kernel 轨迹对照：确认真实通路、访存事务与单段耗时</text>
+<text x="34" y="178" font-size="14" fill="#936300">② 逐层前向算子与核函数轨迹对照：确认真实通路、访存事务与耗时</text>
 <text x="50" y="218" font-size="13.5" fill="#936300">核内通路与事务核查</text>
 <text x="436" y="218" font-size="13.5" fill="#3a4f93">同输入教学观测：12 μs → 9 μs</text>
 <text x="34" y="356" font-size="14" fill="#8f3229">分支 A · 结果数值不同 → 正确性定位</text>
@@ -34,11 +34,11 @@
 <text x="34" y="380">• 填坐标特征值，核对 NDDMA 源/目标步长</text>
 <text x="34" y="402">• 对照串行与重叠，查 Buffer ID 取得/释放次序</text>
 <text x="466" y="380">• 检查该段耗时在 Trace 中是否挡住后续计算</text>
-<text x="466" y="402">• 若请求 TTFT / TPOT 未变，继续查排队与通信</text>
+<text x="466" y="402">• 若首字与逐词时延未变，继续查排队与通信</text>
 </g>
 <g font-size="12.5" fill="#4d5652">
 <text x="16" y="47">先确认算子实际走了哪条通路，再看同一分块的数值与关键路径等待，不拿核内缩短直接当服务提速</text>
-<text x="34" y="424" fill="#8f3229">• 核对随路转换的元素位域、scale 与首次分歧</text>
+<text x="34" y="424" fill="#8f3229">• 核对随路转换的数据位宽、缩放因子与首次分歧</text>
 <text x="466" y="424" fill="#065f56" font-weight="600">✓ 只有缩短请求关键路径才构成端到端收益</text>
 </g>
 </svg>

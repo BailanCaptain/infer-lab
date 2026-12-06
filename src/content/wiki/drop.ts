@@ -34,7 +34,7 @@ export const factDispositionEntrySchema = z
     candidateHash: sha,
     fact: z.string().min(1),
     context: z.string().min(1).optional(),
-    outlet: z.enum(["retained", "superseded", "migrated"]),
+    outlet: z.enum(["retained", "superseded", "migrated", "moved-to-slice", "retired-window"]),
     verification: z.enum(["verbatim", "supersede-claim", "semantic-check"]),
     targetQuote: z.string().min(1).optional(),
     targetContext: z.string().min(1).optional(),

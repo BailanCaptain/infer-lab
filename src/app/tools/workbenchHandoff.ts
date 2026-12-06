@@ -22,7 +22,13 @@ import {
 import { extractStructuralHfConfig } from "../../sim/modelspec/parseHfConfig";
 import { MODEL_PRESETS } from "../../sim/modelspec/presets";
 import { parseAscendStartupLog } from "../../sim/modelspec/startupLogParser";
-import type { AscendFamily, CudaGraphMode, RuleVersion } from "../../sim/rules";
+import {
+  type AscendFamily,
+  type AscendTargetVersion,
+  type CudaGraphMode,
+  isAscendTargetVersion,
+  type RuleVersion,
+} from "../../sim/rules";
 import {
   type DiagnosticRedactionMasks,
   redactDiagnosticCredentials,
@@ -112,11 +118,16 @@ const ALLOWED_PRESETS = new Set<string>([
   ...MODEL_PRESETS.map((p) => p.id),
   ...WAVE4_DEMO_PRESETS.map((d) => d.id),
 ]);
-export type LegacyUpgradeFromVersion = "v0.23.0" | "v0.26.0rc";
+export type LegacyUpgradeFromVersion = "v0.23.0" | "v0.26.0rc" | "v0.30.0" | "v0.32.0rc";
 
 const ALLOWED_HARDWARE_FAMILIES = new Set<AscendFamily>(["A2", "A3", "310P", "A5"]);
-const ALLOWED_RULE_VERSIONS = new Set<Extract<RuleVersion, "v0.30.0" | "main">>(["v0.30.0", "main"]);
-const ALLOWED_UPGRADE_FROM_VERSIONS = new Set<LegacyUpgradeFromVersion>(["v0.23.0", "v0.26.0rc"]);
+const ALLOWED_RULE_VERSIONS = new Set<AscendTargetVersion>(["v0.30.0", "v0.32.0rc", "v0.34.0", "main"]);
+const ALLOWED_UPGRADE_FROM_VERSIONS = new Set<LegacyUpgradeFromVersion>([
+  "v0.23.0",
+  "v0.26.0rc",
+  "v0.30.0",
+  "v0.32.0rc",
+]);
 const ALLOWED_DOCTOR_TOPOLOGIES = new Set<"single" | "pd">(["single", "pd"]);
 export type DoctorModelHintKey =
   | "auto"
@@ -219,7 +230,7 @@ export interface CalculatorQueryOverrides {
   prefillTokens?: number | undefined;
   decodeBatchSize?: number | undefined;
   decodeContextLen?: number | undefined;
-  version?: Extract<RuleVersion, "v0.30.0" | "main"> | undefined;
+  version?: AscendTargetVersion | undefined;
 }
 
 export function parseCalculatorQueryParams(params: URLSearchParams): CalculatorQueryOverrides {
@@ -370,7 +381,7 @@ export function parseCalculatorQueryParams(params: URLSearchParams): CalculatorQ
   else if (eager === "0" || eager === "false") out.enforceEager = false;
 
   const version = params.get("version");
-  if (version === "v0.30.0" || version === "main") {
+  if (isAscendTargetVersion(version)) {
     out.version = version;
   }
 
@@ -495,7 +506,7 @@ export function buildCalculatorQueryParams(
   if (input.prefillTokens !== undefined) next.set("prefill", String(Math.trunc(input.prefillTokens)));
   if (input.decodeBatchSize !== undefined) next.set("decodeBatch", String(Math.trunc(input.decodeBatchSize)));
   if (input.decodeContextLen !== undefined) next.set("decodeCtx", String(Math.trunc(input.decodeContextLen)));
-  if (input.version === "v0.30.0" || input.version === "main") next.set("version", input.version);
+  if (isAscendTargetVersion(input.version)) next.set("version", input.version);
   return next;
 }
 
@@ -566,7 +577,7 @@ export interface DoctorHandoffPayload {
   readonly hardwareFamily: AscendFamily;
   readonly cardId?: AscendCalcCardId | undefined;
   readonly weightPrecision?: WeightPrecision | undefined;
-  readonly version: Extract<RuleVersion, "v0.30.0" | "main">;
+  readonly version: AscendTargetVersion;
   readonly sourceLabel: string;
   readonly modelId?: string | undefined;
   readonly modelTraitOverride?: DoctorModelTraitOverride | undefined;
@@ -590,7 +601,7 @@ export interface KnobsHandoffPayload {
   readonly commandText?: string | undefined;
   readonly searchQuery?: string | undefined;
   readonly hardwareFamily?: AscendFamily | undefined;
-  readonly version?: Extract<RuleVersion, "v0.30.0" | "main"> | undefined;
+  readonly version?: AscendTargetVersion | undefined;
   readonly sourceLabel: string;
 }
 
@@ -840,7 +851,7 @@ export interface DoctorQueryOverrides {
   presetId?: string | undefined;
   hardwareFamily?: AscendFamily | undefined;
   decodeHardwareFamily?: AscendFamily | undefined;
-  version?: Extract<RuleVersion, "v0.30.0" | "main"> | undefined;
+  version?: AscendTargetVersion | undefined;
   fromVersion?: LegacyUpgradeFromVersion | undefined;
   modelHint?: DoctorModelHintKey | undefined;
   crossNodeRoce?: boolean | undefined;
@@ -933,7 +944,7 @@ export function parseDoctorQueryParams(
   const dhw = params.get("dhw")?.trim() as AscendFamily | undefined;
   if (dhw && ALLOWED_HARDWARE_FAMILIES.has(dhw)) out.decodeHardwareFamily = dhw;
 
-  const ver = params.get("ver")?.trim() as Extract<RuleVersion, "v0.30.0" | "main"> | undefined;
+  const ver = params.get("ver")?.trim() as AscendTargetVersion | undefined;
   if (ver && ALLOWED_RULE_VERSIONS.has(ver)) out.version = ver;
 
   const fromVer = params.get("fromVer")?.trim() as LegacyUpgradeFromVersion | undefined;
@@ -1049,7 +1060,7 @@ export function buildDoctorShareLink(
     topology: "single" | "pd";
     hardwareFamily: AscendFamily;
     decodeHardwareFamily?: AscendFamily | undefined;
-    version: Extract<RuleVersion, "v0.30.0" | "main">;
+    version: AscendTargetVersion;
     fromVersion?: LegacyUpgradeFromVersion | undefined;
     modelHint: DoctorModelHintKey;
     crossNodeRoce?: boolean | undefined;

@@ -131,3 +131,66 @@ export function pageDisplayTitle(entry: {
 }): string {
   return entry.displayTitle ?? entry.title;
 }
+
+export interface SplitPageTitle {
+  readonly lead: string;
+  readonly hook: string | undefined;
+}
+
+/**
+ * 将完整标题拆成「主语 lead」与「导语问题 hook」：
+ * - 参数页保持受保护参数身份完整不拆；
+ * - 概念/特性/来源页按首个全角冒号 `：` 或 `": "` 拆开，用于首页目录与左栏分级排版（不丢弃副标题灵魂）。
+ */
+export function splitPageTitle(entry: {
+  readonly title: string;
+  readonly displayTitle?: string | undefined;
+  readonly type?: string | undefined;
+}): SplitPageTitle {
+  const full = pageDisplayTitle(entry);
+  if (entry.type === "param") return { lead: full, hook: undefined };
+  const colonIdx = full.search(/：|:\s/);
+  if (colonIdx > 0) {
+    const lead = full.slice(0, colonIdx).trim();
+    const hook = full.slice(colonIdx + 1).trim();
+    if (lead.length > 0 && hook.length > 0) {
+      return { lead, hook };
+    }
+  }
+  return { lead: full, hook: undefined };
+}
+
+/** 冒号前过泛、去掉副标题会撞名或失义的前缀，保留完整标题交由 CSS 省略或 frontmatter `shortTitle` 指定 */
+const GENERIC_SHORT_TITLE_PREFIXES: ReadonlySet<string> = new Set([
+  "问答记录",
+  "昇腾 950",
+  "PR 记录",
+  "来源记录",
+]);
+
+/**
+ * 供左侧目录、面包屑与首页书架卡片使用的单行短标题（正文 H1 继续用 `pageDisplayTitle` 保留完整表达）：
+ * 1. 优先使用 frontmatter 显式声明的 `shortTitle`（去首尾空白）；
+ * 2. 参数页沿用受保护身份派生的 `pageDisplayTitle`（如 `KVPPConfig.size`）；
+ * 3. 非参数页若含全角冒号 `：` 或 `": "`（`主语：副标题`）且主语不是泛前缀，取冒号前主语；
+ * 4. 其余情况原样返回 `pageDisplayTitle`。
+ */
+export function pageShortTitle(entry: {
+  readonly title: string;
+  readonly displayTitle?: string | undefined;
+  readonly shortTitle?: string | undefined;
+  readonly type?: string | undefined;
+}): string {
+  const explicit = entry.shortTitle?.trim();
+  if (explicit) return explicit;
+  const full = pageDisplayTitle(entry);
+  if (entry.type === "param") return full;
+  const colonIdx = full.search(/：|:\s/);
+  if (colonIdx > 0) {
+    const head = full.slice(0, colonIdx).trim();
+    if (head.length >= 2 && !GENERIC_SHORT_TITLE_PREFIXES.has(head)) {
+      return head;
+    }
+  }
+  return full;
+}

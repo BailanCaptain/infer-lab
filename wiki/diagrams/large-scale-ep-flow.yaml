@@ -6,13 +6,13 @@ frames:
   - { at: [18, 44], size: [416, 564], label: 启动：一个 vllm serve 进程成为一个 rank }
   - { at: [466, 44], size: [416, 564], label: 一条请求：proxy 先挑 P，再挑 D }
 items:
-  - { at: [38, 72], size: [376, 58], text: DP>1，给出自己的 DP rank 编号, sub: 同时给主节点地址和 RPC 端口, style: plain }
-  - { at: [38, 164], size: [250, 58], text: 模型是 MoE 吗？, sub: 外置分派只对 MoE 开放, tone: control }
+  - { at: [38, 72], size: [376, 58], text: 数据并行 DP>1，指定本机编号, sub: 同时给主节点地址与通信端口, style: plain }
+  - { at: [38, 164], size: [250, 58], text: 模型是混合专家 (MoE) 吗？, sub: 外置分派只对 MoE 开放, tone: control }
   - { at: [306, 164], size: [108, 58], text: 不是：报错, sub: 改起独立实例, tone: danger }
-  - { at: [38, 256], size: [376, 58], text: 本机只管这 1 个 rank, sub: 本地 DP 个数只能是 1 或不写, tone: control }
-  - { at: [38, 348], size: [376, 58], text: 默认起 1 个 API server, sub: 分派交给外部路由, tone: control }
-  - { at: [38, 440], size: [376, 58], text: 客户端只连本机的 EngineCore, sub: 不再替其他 rank 排队、打分, tone: control }
-  - { at: [38, 532], size: [376, 58], text: 到 DP 主节点握手，加入 EP 组, sub: 每层 MoE 仍和全组一起 dispatch、combine, tone: comm }
+  - { at: [38, 256], size: [376, 58], text: 本机只管这 1 个副本, sub: 本地 DP 个数只能是 1 或不写, tone: control }
+  - { at: [38, 348], size: [376, 58], text: 默认起 1 个 HTTP 前端服务, sub: 请求分派交给外部路由代理, tone: control }
+  - { at: [38, 440], size: [376, 58], text: 前端只连本机核心调度引擎, sub: 不再替其他副本排队与打分, tone: control }
+  - { at: [38, 532], size: [376, 58], text: 到主节点握手，加入专家并行组, sub: 每层 MoE 仍和全组一起派发与收回, tone: comm }
   - { at: [486, 72], size: [376, 58], text: proxy 收到请求, sub: 按请求体长度给 P、D 各记一笔估算, tone: control }
   - { at: [486, 164], size: [376, 58], text: 挑估分之和最小的 P rank, sub: 只做 prefill，最多生成 1 个 token, tone: control }
   - { at: [486, 256], size: [376, 58], text: P 算完 prefill，返回 KV 传输参数, sub: 说明 D 该去哪里取哪些 KV 块, tone: kv }
@@ -34,13 +34,13 @@ links:
 texts:
   - { at: [172, 244], text: 是 }
 pins:
-  - source: vllm@0fc695fc:vllm/engine/arg_utils.py#L1859-L1882
+  - source: vllm@ced6857a:vllm/engine/arg_utils.py#L2215-L2260
     symbols: [data_parallel_external_lb, data_parallel_size_local]
-  - source: vllm@0fc695fc:vllm/entrypoints/cli/serve.py#L71-L148
+  - source: vllm@ced6857a:vllm/entrypoints/cli/serve.py#L80-L155
     symbols: [is_external_lb, api_server_count, run_server]
-  - source: vllm@0fc695fc:vllm/config/parallel.py#L514-L520
+  - source: vllm@ced6857a:vllm/config/parallel.py#L604-L612
     symbols: [local_engines_only]
-  - source: vllm-ascend@db701c1f:examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py#L789-L806
+  - source: vllm-ascend@c09d3e20:examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py#L819-L838
     symbols: [build_prefill_request, do_remote_decode]
-  - source: vllm-ascend@db701c1f:examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py#L895-L945
+  - source: vllm-ascend@c09d3e20:examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py#L943-L985
     symbols: [assign_instances, kv_transfer_params]

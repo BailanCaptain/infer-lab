@@ -1,0 +1,51 @@
+pageId: ascend-runtime-and-tuning
+baseline: releases/v0.30.0
+versions:
+  - releases/v0.30.0
+  - releases/v0.32.0rc
+  - releases/v0.34.0
+  - main
+updated: "2026-12-03"
+summary: >-
+  四版本均在官方 Dockerfile 默认写入 TASK_QUEUE_ENABLE=1 与 OMP_NUM_THREADS=1，并延续非睡眠自动注入 expandable_segments:True、RL 路径剥离与 device_op.py 的 HCCL_OP_EXPANSION_MODE=CCU_SCHED 分支；主要变化在于 envs.py 从 14 条收口至 11 条（底层运行时变量继续由 torch_npu/CANN 直读），且自 v0.34.0 起调优指南明确记录 TASK_QUEUE_ENABLE=2 与 NPU 图捕获（ACL Graph）的 RuntimeError 硬冲突。
+matrix:
+  - aspect: 镜像默认任务队列与插件 envs.py 数量
+    cells:
+      releases/v0.30.0: "`Dockerfile` 默认 `TASK_QUEUE_ENABLE=1`、`OMP_NUM_THREADS=1`；`envs.py` 含 `14` 条插件变量，底层下发/分配/HCCL 变量均由 `torch_npu`/CANN 直读"
+      releases/v0.32.0rc: "`Dockerfile` 延续默认 `1`；`envs.py` 收敛为 `12` 条 [C1]"
+      releases/v0.34.0: "`Dockerfile` 延续默认 `1`；`envs.py` 收敛为 `11` 条 [C3]"
+      main: "同 `v0.34.0`，`Dockerfile` 默认 `1`、`envs.py` 维持 `11` 条 [C5]"
+  - aspect: TASK_QUEUE_ENABLE=2 调优文档与图捕获互斥说明
+    cells:
+      releases/v0.30.0: "调优指南记录 `=2` 会影响显存峰值、显存吃紧时性能可能退化"
+      releases/v0.32.0rc: "延续 `v0.30.0` 调优指南显存峰值提示"
+      releases/v0.34.0: "调优指南明确增补硬限制：开启 NPU 图捕获遇 `TASK_QUEUE_ENABLE=2` 直接抛 `RuntimeError`，须改回 `1` 或 `0` [S4]"
+      main: "延续 `v0.34.0` 图捕获硬冲突说明 [S6]"
+  - aspect: PYTORCH_NPU_ALLOC_CONF 自动注入与睡眠剥离
+    cells:
+      releases/v0.30.0: "非睡眠模式自动注入/追加 `expandable_segments:True`（避开互斥项）；单开睡眠仅跳过注入，启用 `rl_config` 时调 `_disable_expandable_segments()` 主动剥离"
+      releases/v0.32.0rc: "延续自动注入、互斥避让与 RL 路径主动剥离 [C2]"
+      releases/v0.34.0: "延续自动注入、互斥避让与 RL 路径主动剥离"
+      main: "延续自动注入、互斥避让与 RL 路径主动剥离"
+  - aspect: HCCL 展开模式代码分支与分机型食谱
+    cells:
+      releases/v0.30.0: "`device_op.py` 读取 `HCCL_OP_EXPANSION_MODE==\"CCU_SCHED\"` 切 `comm_mode=\"ccu\"`；食谱区分 A3 P 侧留空 / D 侧 `AIV` 与 950DT 分离式 `CCU_SCHED`"
+      releases/v0.32.0rc: "延续 `CCU_SCHED` 分支与分机型 P/D 差异化配置"
+      releases/v0.34.0: "延续 `CCU_SCHED` 分支与分机型 P/D 差异化配置"
+      main: "延续 `CCU_SCHED` 分支与分机型 P/D 差异化配置"
+notes: |
+  ### 升级关注点
+  - 从 `v0.30.0` / `v0.32.0rc` 升级至 `v0.34.0` / `main` 时，若旧启动脚本在开启 ACL Graph 静态图录播的同时导出 `TASK_QUEUE_ENABLE=2`，会直接触发 `RuntimeError`；生产开启图模式时请统一保持默认 `TASK_QUEUE_ENABLE=1`。
+  - 跨版本升级若同时使用 `--enable-sleep-mode` 与手动导出的 `PYTORCH_NPU_ALLOC_CONF`，请先通过[配置体检器](#/tools?tab=doctor)核对是否残留 `expandable_segments:True`，切勿在单开睡眠（未开 `rl_config`）时指望框架自动剔除。
+sources:
+  - "vllm-ascend@8b228fa5:vllm_ascend/envs.py#L31-L80"
+  - "vllm-ascend@8b228fa5:vllm_ascend/platform.py#L1665-L1701"
+  - "vllm-ascend@7f89bbb5:vllm_ascend/envs.py#L51-L95"
+  - "vllm-ascend@7f89bbb5:docs/source/developer_guide/performance_and_debug/optimization_and_tuning.md#L90-L130"
+  - "vllm-ascend@9228f19e:vllm_ascend/envs.py#L51-L95"
+  - "vllm-ascend@9228f19e:docs/source/developer_guide/performance_and_debug/optimization_and_tuning.md#L90-L130"
+verified:
+  - releases/v0.30.0
+  - releases/v0.32.0rc
+  - releases/v0.34.0
+  - main

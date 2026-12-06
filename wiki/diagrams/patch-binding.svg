@@ -8,13 +8,13 @@
     <marker id="pb-arr-r" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto"><path d="M0 1.5L8.5 5L0 8.5z" fill="#b54237"/></marker>
   </defs>
 
-  <text x="16" y="26" font-size="16" font-weight="700" fill="#17211f">进程内 Monkey Patch：改「模块符号表」指向，与 from-import 副本陷阱</text>
+  <text x="16" y="26" font-size="16" font-weight="700" fill="#17211f">运行时补丁（Monkey Patch）：改「模块符号表」指向，与 from-import 副本陷阱</text>
   <text x="16" y="48" font-size="13.5" fill="#66716d">只改当前 Python 进程内存中的「名字 → 对象」映射，不碰磁盘上的上游源码；各进程彼此隔离</text>
 
   <text x="16" y="80" font-size="15" font-weight="700" fill="#17211f">左：按「模块.名字」现场查表（两类补丁改不同阶段的名字）</text>
 
   <rect x="16" y="94" width="430" height="162" rx="8" fill="#ddf4ef" stroke="#087f73" stroke-width="1.4"/>
-  <text x="30" y="118" font-size="14.5" font-weight="700" fill="#065f56">① global patch（patch/platform · Worker 出生前）</text>
+  <text x="30" y="118" font-size="14" font-weight="700" fill="#065f56">① 全局补丁 global patch（平台目录 · 工作进程前）</text>
   <rect x="30" y="132" width="176" height="44" rx="6" fill="#ffffff" stroke="#087f73" stroke-width="1.2"/>
   <text x="118" y="152" text-anchor="middle" font-size="13.5" font-weight="700" fill="#17211f" font-family="var(--font-mono)">scheduler.Scheduler</text>
   <text x="118" y="170" text-anchor="middle" font-size="13.5" fill="#66716d">上游模块符号槽</text>
@@ -28,10 +28,10 @@
   <rect x="260" y="176" width="172" height="44" rx="6" fill="#ffffff" stroke="#087f73" stroke-width="1.4"/>
   <text x="346" y="196" text-anchor="middle" font-size="13.5" font-weight="700" fill="#065f56" font-family="var(--font-mono)">BalanceScheduler</text>
   <text x="346" y="214" text-anchor="middle" font-size="13.5" fill="#4d5652">开关关闭则转调父类</text>
-  <text x="30" y="244" font-size="13.5" fill="#4d5652">生效进程：API Server · EngineCore · Worker</text>
+  <text x="30" y="244" font-size="13.5" fill="#4d5652">生效进程：前端服务 · 引擎核心 · 工作进程</text>
 
   <rect x="16" y="272" width="430" height="166" rx="8" fill="#fff4cf" stroke="#c78300" stroke-width="1.4"/>
-  <text x="30" y="296" font-size="14.5" font-weight="700" fill="#936300">② worker patch（patch/worker · Worker 构造开头）</text>
+  <text x="30" y="296" font-size="14" font-weight="700" fill="#936300">② 工作进程补丁 worker patch（构造开头注入）</text>
   <rect x="30" y="310" width="176" height="44" rx="6" fill="#ffffff" stroke="#c78300" stroke-width="1.2"/>
   <text x="118" y="330" text-anchor="middle" font-size="13.5" font-weight="700" fill="#17211f" font-family="var(--font-mono)">GroupCoordinator</text>
   <text x="118" y="348" text-anchor="middle" font-size="13.5" fill="#66716d">通信模块符号槽</text>
@@ -44,8 +44,8 @@
   <path d="M206 342 C228 342, 232 376, 254 376" fill="none" stroke="#c78300" stroke-width="2" marker-end="url(#pb-arr-a)"/>
   <rect x="260" y="354" width="172" height="44" rx="6" fill="#ffffff" stroke="#c78300" stroke-width="1.4"/>
   <text x="346" y="374" text-anchor="middle" font-size="13.5" font-weight="700" fill="#936300" font-family="var(--font-mono)">GroupCoordPatch</text>
-  <text x="346" y="392" text-anchor="middle" font-size="13.5" fill="#4d5652">补齐 all_to_all 通信</text>
-  <text x="30" y="424" font-size="13.5" fill="#4d5652">生效进程：各 Worker（uni 下落在 EngineCore 内）</text>
+  <text x="346" y="392" text-anchor="middle" font-size="12.5" fill="#4d5652">补齐全对全 all_to_all 通信</text>
+  <text x="30" y="424" font-size="13.5" fill="#4d5652">生效进程：各工作进程（单卡落在引擎核心内）</text>
 
   <line x1="464" y1="68" x2="464" y2="442" stroke="#b8bcb5" stroke-width="1.4" stroke-dasharray="6 4"/>
 

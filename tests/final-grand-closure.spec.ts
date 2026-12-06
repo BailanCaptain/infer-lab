@@ -208,9 +208,9 @@ async function expandAndVerifySourceMatrix(page: Page, pageId: string) {
     await summary.click();
   }
   await expect(details, `${pageId}: 对照源码 expanded`).toHaveAttribute("open", "");
-  await expect(details, `${pageId}: contains v0.23.0`).toContainText("v0.23.0");
-  await expect(details, `${pageId}: contains v0.26.0rc`).toContainText("v0.26.0rc");
   await expect(details, `${pageId}: contains v0.30.0`).toContainText("v0.30.0");
+  await expect(details, `${pageId}: contains v0.32.0rc`).toContainText("v0.32.0rc");
+  await expect(details, `${pageId}: contains v0.34.0`).toContainText("v0.34.0");
   await expect(details, `${pageId}: contains main`).toContainText("main");
   const versionMatrixCount = await details.locator("table").filter({ hasText: "v0.30.0" }).count();
   expect(versionMatrixCount, `${pageId}: expected 4-column version matrix table`).toBeGreaterThan(0);
@@ -381,22 +381,34 @@ test("终极收口 4/5：v0.30.0 升级参数页零 rc2 劫持、对照源码与
     await expect(page.locator("h1, h2, h3, summary").filter({ hasText: "v0.30.0rc2" })).toHaveCount(0);
     await expect(page.getByTestId("wiki-versions")).toContainText("v0.30.0");
 
-    // Expand 对照源码
-    const sourceDetails = await expandAndVerifySourceMatrix(page, pageId);
-    const lineageHeading = page.locator("h2", { hasText: "版本谱系" }).first();
-    const paramDefHeading = page.locator("h2", { hasText: "参数定义（自动生成）" }).first();
+    // Verify hoisted V2 4-version matrix above collapsed 对照源码 (and raw autogen/lineage sections hidden)
+    const hoistedHeading = page.getByTestId("wiki-param-version-matrix");
+    await expect(hoistedHeading).toBeVisible();
+    const hoistedTable = page
+      .locator("article table")
+      .filter({ has: page.locator("th", { hasText: "v0.32.0rc" }) })
+      .first();
+    await expect(hoistedTable).toBeVisible();
+    await expect(hoistedTable).toContainText("v0.30.0");
+    await expect(hoistedTable).toContainText("v0.32.0rc");
+    await expect(hoistedTable).toContainText("v0.34.0");
+    await expect(hoistedTable).toContainText("main");
 
-    await expect(lineageHeading).toBeVisible();
-    await expect(paramDefHeading).toBeVisible();
+    const sourceDetails = page.getByTestId("wiki-source-check");
+    const summary = sourceDetails.locator("summary").first();
+    await expect(summary).toBeVisible();
+    await summary.scrollIntoViewIfNeeded();
+    if ((await sourceDetails.getAttribute("open")) === null) {
+      await summary.click();
+    }
+    await expect(sourceDetails).toHaveAttribute("open", "");
+    await expect(page.locator("h2", { hasText: "参数定义（自动生成）" })).toHaveCount(0);
 
-    const sourceBox = await sourceDetails.locator("summary").first().boundingBox();
-    const lineageBox = await lineageHeading.boundingBox();
-    const paramDefBox = await paramDefHeading.boundingBox();
+    const hoistedBox = await hoistedHeading.boundingBox();
+    const sourceBox = await summary.boundingBox();
+    expect(hoistedBox).not.toBeNull();
     expect(sourceBox).not.toBeNull();
-    expect(lineageBox).not.toBeNull();
-    expect(paramDefBox).not.toBeNull();
-    expect(lineageBox!.y, `${pageId}: 版本谱系 below 对照源码`).toBeGreaterThan(sourceBox!.y);
-    expect(paramDefBox!.y, `${pageId}: 参数定义（自动生成） below 版本谱系`).toBeGreaterThan(lineageBox!.y);
+    expect(sourceBox!.y, `${pageId}: 对照源码 below 四版本演进对照`).toBeGreaterThan(hoistedBox!.y);
 
     if (pageId === "enable-super-kernel-ce990e186bfa") {
       await sourceDetails.locator("summary").first().scrollIntoViewIfNeeded();

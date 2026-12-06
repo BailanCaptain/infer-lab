@@ -16,10 +16,10 @@
 <g font-size="14.5" font-weight="700">
 <text x="26" y="76" fill="#065f56">① 本机链路与健康</text>
 <text x="249" y="76" fill="#3a4f93">② 设备 IP 与路由</text>
-<text x="472" y="76" fill="#936300">③ 跨机双向 Ping</text>
-<text x="696" y="76" fill="#7a3a6a">④ 进程与 HIXL 端点</text>
+<text x="472" y="76" fill="#936300">③ 跨机双向探测</text>
+<text x="696" y="76" fill="#7a3a6a">④ 进程与直连端点</text>
 </g>
-<g font-size="13.5" fill="#17211f">
+<g font-size="13" fill="#17211f">
 <text x="26" y="104">hccn_tool -link -g</text>
 <text x="26" y="126">→ link status: UP</text>
 <text x="26" y="152">-net_health -g</text>
@@ -35,29 +35,29 @@
 <text x="472" y="152">收发等包、0 丢包</text>
 <text x="472" y="174">覆盖所有卡对与反向</text>
 <text x="472" y="198" fill="#66716d">单对通过 ≠ 全互联通</text>
-<text x="696" y="104">API/DP RPC/HCCL</text>
-<text x="696" y="126">与 Mooncake 端口</text>
-<text x="696" y="152">rank/shape 次序对齐</text>
-<text x="696" y="174">HIXL 核 LocalCommRes</text>
-<text x="696" y="198" fill="#66716d">9.1 vs 9.2 端点不同</text>
+<text x="696" y="104">服务 API / 协调端口</text>
+<text x="696" y="126">HCCL 与 Mooncake</text>
+<text x="696" y="152">rank 与形状次序对齐</text>
+<text x="696" y="174">直连库 HIXL 端点文件</text>
+<text x="696" y="198" fill="#66716d">CANN 9.1 与 9.2 不同</text>
 </g>
 <text x="16" y="252" font-size="16" font-weight="700" fill="#17211f">2. 两套容易混淆的 QoS：整机交换机 AI QoS vs 引擎内 KV 传输 qos_priority</text>
 <rect x="14" y="266" width="424" height="206" rx="10" fill="#fff4cf" stroke="#c78300" stroke-width="1.5"/>
 <rect x="462" y="266" width="424" height="206" rx="10" fill="#e8edff" stroke="#4c65b6" stroke-width="1.5"/>
-<text x="28" y="294" font-size="15" font-weight="700" fill="#936300">整机交换机 AI QoS（tools/ai_qos.py）</text>
-<text x="476" y="294" font-size="15" font-weight="700" fill="#3a4f93">引擎内 KV 传输 qos_priority（v0.30 / main）</text>
-<g font-size="13.5" fill="#17211f">
-<text x="28" y="324">• 适用：Atlas 800T/900 A3 SuperPoD（UB VL 调度）</text>
-<text x="28" y="349">• 键位：v0.23/v0.26 五键 → v0.30/main 收敛三键</text>
-<text x="28" y="374">  AIV(high) / SDMA(low) / PCIEDMA(high)</text>
-<text x="28" y="399">• 边界：脚本写端点并打印 hccs qos remap 命令，</text>
+<text x="28" y="294" font-size="15" font-weight="700" fill="#936300">整机交换机 AI QoS（python -m tools.ai_qos）</text>
+<text x="476" y="294" font-size="15" font-weight="700" fill="#3a4f93">引擎内 KV 传输 qos_priority（v0.30.0 基线）</text>
+<g font-size="13" fill="#17211f">
+<text x="28" y="324">• 适用：Atlas A3 超节点（统一总线 UB 虚拟通道调度）</text>
+<text x="28" y="349">• 键位：向量核 AIV / 系统搬运 SDMA / 主机搬运 PCIEDMA</text>
+<text x="28" y="374">  默认等级 high / low / high（支持 high/middle/low）</text>
+<text x="28" y="399">• 边界：脚本写端点并打印交换机 remap 重映射命令，</text>
 <text x="28" y="423">  须手动登交换机执行；退出后仍生效，需 unset+undo</text>
-<text x="28" y="451" fill="#8f3229" font-weight="600">• 注意：A2 双机未启用；AIV 受驱动限制当前不生效</text>
-<text x="476" y="324">• 适用：PD 三套 Mooncake 连接器与 KV 池后端</text>
+<text x="28" y="451" fill="#8f3229" font-weight="600">• 注意：仅限 A3 超节点；AIV 项受驱动限制当前未生效</text>
+<text x="476" y="324">• 适用：预填充/解码 PD 分离 Mooncake 连接器与 KV 池</text>
 <text x="476" y="349">• 键位：kv_connector_extra_config.qos_priority</text>
-<text x="476" y="374">  严格接受整数 0–4（布尔亦报错），PD 默认 1</text>
+<text x="476" y="374">  v0.30.0 严限整数 0–4（布尔报错），PD 默认 1</text>
 <text x="476" y="399">• 写入：inject_qos 合并顶层键 comm_resource_config.qos</text>
 <text x="476" y="423">  至 ASCEND_GLOBAL_RESOURCE_CONFIG（不覆其余）</text>
-<text x="476" y="451" fill="#3a4f93" font-weight="600">• 规则：HIXL C/S 按发起端取值（pull 用 D，push 用 P）</text>
+<text x="476" y="451" fill="#3a4f93" font-weight="600">• 规则：直连库 HIXL 客户端/服务端按发起端取值</text>
 </g>
 </svg>

@@ -21,7 +21,7 @@ pins:
     symbols:
       - super_kernel_scope
       - super_kernel_optimize
-  - source: 'vllm-ascend@8d6180e2:vllm_ascend/compilation/acl_graph.py#L218-L260'
+  - source: 'vllm-ascend@9228f19e:vllm_ascend/compilation/acl_graph.py#L215-L260'
     symbols:
       - super_kernel_scope
       - super_kernel_optimize

@@ -420,6 +420,15 @@ export function formatSeedVersionLabel(repo: string, ref: string): string {
   return ref.replace(/^releases\//, "");
 }
 
+/** 命名 pin → 可读基线标签；用于活跃 refs 之外的历史/案例固定提交（如例外 B GLM-5.3-Flash）。 */
+export function formatSeedPinLabel(_repo: string, pin: string): string {
+  if (pin === "glm-5-3-flash" || pin === "glm-5-3-flash-vllm") return "GLM-5.3-Flash 历史基线";
+  const verMatch = pin.match(/^v(\d+)-(\d+)-(\d+)(rc\d*)?-(?:tag|tip|main2main)$/);
+  if (verMatch) return `v${verMatch[1]}.${verMatch[2]}.${verMatch[3]}${verMatch[4] ?? ""} (历史基线)`;
+  if (pin === "main-v1-archive" || pin === "main-phase1-archive") return "历史 main 基线";
+  return `历史/案例基线 (${pin})`;
+}
+
 export function sortVersionLabels(refs: string[]): string[] {
   return [...new Set(refs)].sort(
     (a, b) => Number(a === "main") - Number(b === "main") || a.localeCompare(b, "en", { numeric: true }),

@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 610" width="860" height="610" role="img" aria-label="单路径视觉编码的容量示意。已录128、256、512三档，每个子批最多两项；先按输出位置数分组，再选能容纳该组的最小档。输出复制后恢复原输入顺序，排序不改变图片与文字的对应关系。数值不是GLM实测。">
-  <title>单路径视觉编码的容量示意。已录128、256、512三档，每个子批最多两项；先按输出位置数分组，再选能容纳该组的最小档。输出复制后恢复原输入顺序，排序不改变图片与文字的对应关系。数值不是GLM实测。</title>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 610" width="860" height="610" role="img" aria-label="单路径视觉编码的容量示意。已录128、256、512三档，每个子批最多两项；先按输出位置数分组，再选能容纳该组的最小档。输出复制后恢复原输入顺序，排序不改变图片与文字的对应关系。以上数值均为教学示意。">
+  <title>单路径视觉编码的容量示意。已录128、256、512三档，每个子批最多两项；先按输出位置数分组，再选能容纳该组的最小档。输出复制后恢复原输入顺序，排序不改变图片与文字的对应关系。以上数值均为教学示意。</title>
   <defs><marker id="vit-graph-packing-ah-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--color-ink, #17211f)"/></marker></defs>
   <path d="M155 115 L155 138 L300 138 L300 160" fill="none" stroke="var(--color-ink, #17211f)" stroke-width="1.4" marker-end="url(#vit-graph-packing-ah-ink)"/>
   <path d="M430 115 L430 160" fill="none" stroke="var(--color-ink, #17211f)" stroke-width="1.4" marker-end="url(#vit-graph-packing-ah-ink)"/>

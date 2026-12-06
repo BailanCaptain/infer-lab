@@ -48,7 +48,7 @@
 <!-- Step L3: Worker Step 3 Parameter Construction -->
 <rect x="14" y="328" width="544" height="68" rx="8" fill="#ffffff" stroke="#c78300" stroke-width="1.2"/>
 <text x="34" y="353" font-size="13" font-weight="700" fill="#936300">Worker 第③步前半 · 按配置与模型类构造本卡参数空壳</text>
-<text x="34" y="376" font-size="12" fill="#17211f">形状由配置类 + 执行实现 + TP/EP 并行切分共同敲定（--hf-overrides 不改权重结构）</text>
+<text x="34" y="376" font-size="12" fill="#17211f">形状由配置类 + 执行实现 + 张量 TP / 专家 EP 切分共同敲定（--hf-overrides 不改权重）</text>
 
 <line x1="286" y1="396" x2="286" y2="414" stroke="#c78300" stroke-width="1.7" marker-end="url(#mrf-amber)"/>
 
@@ -58,7 +58,7 @@
 <text x="36" y="444.5" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">3</text>
 <text x="54" y="444.5" font-size="13" font-weight="700" fill="#936300">选择权重分片并做布局后处理 · load_model</text>
 <text x="54" y="466" font-size="12" fill="#17211f">按 --load-format 读 safetensors/bin/pt，张量名与形状须同加载器一一对应</text>
-<text x="54" y="482" font-size="12" fill="#4d5652">process_weights_after_loading 按条件后处理（如默认仅量化权重转 FRACTAL_NZ）</text>
+<text x="54" y="482" font-size="12" fill="#4d5652">后处理按条件重排布局（如默认仅量化权重转分形排布 FRACTAL_NZ）</text>
 
 <!-- Right Track: Host Entry Tokenizer -->
 <rect x="582" y="126" width="304" height="362" rx="9" fill="#fbfaf6" stroke="#087f73" stroke-width="1.3"/>
@@ -82,7 +82,7 @@
 <rect x="596" y="368" width="276" height="106" rx="7" fill="#fff0e9" stroke="#b54237" stroke-width="1.2"/>
 <text x="734" y="392" text-anchor="middle" font-size="12.5" font-weight="700" fill="#b54237">错配硬边界警示</text>
 <text x="734" y="415" text-anchor="middle" font-size="12" fill="#17211f">若误换分词器把「猫」编成 id = 12</text>
-<text x="734" y="437" text-anchor="middle" font-size="12" fill="#b54237">即使 vocab_size 相同也会抽错第 12 行</text>
+<text x="734" y="437" text-anchor="middle" font-size="12" fill="#b54237">即使词表行数（vocab_size）相同也抽错行</text>
 <text x="734" y="459" text-anchor="middle" font-size="12" fill="#66716d">导致词义彻底错乱且无尺寸报错</text>
 
 <!-- Converging Arrows into Bottom Embedding Lookup -->

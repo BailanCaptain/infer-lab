@@ -5,9 +5,10 @@ type: concept
 origin: direct
 legacyAnchors:
   从方法到-glm-双机中间还差哪些环节: 从方法到算子执行，中间还差哪些环节？
+  复杂异构实战对照glm-双机-w8a8-包的落地边界: 从方法到算子执行，中间还差哪些环节？
 summary: >-
-  从权重、激活、缓存分别量化出发，解释 W4A16、W8A8、分组粒度和校准，再比较 PTQ、QAT、RTN、AWQ、GPTQ、SmoothQuant
-  的目标与代价；用等价缩放的手算例连接方法、量化产物和昇腾加载器，并区分加载时量化、工具导出格式与 GGUF 插件。
+  从权重、激活、键值缓存分别量化出发，解释 W4A16、W8A8、分组粒度和校准，再比较 PTQ、QAT、RTN、AWQ、GPTQ、SmoothQuant
+  的目标与代价；用等价缩放手算例串联算法、ModelSlim 离线制包与 v0.30.0 昇腾加载契约，并厘清加载时量化、工具导出格式与 GGUF/bitsandbytes 插件边界。
 aliases:
   - PTQ
   - Post-Training Quantization
@@ -52,8 +53,7 @@ aliases:
   - GPTQModel
   - MindIE
 chapters:
-  - '11'
-  - '19'
+  - '04'
 order: 20
 sources:
   - 'https://pytorch.org/blog/quantization-in-practice/'
@@ -62,87 +62,19 @@ sources:
   - 'https://arxiv.org/html/2306.00978v4'
   - 'https://arxiv.org/html/2210.17323v2'
   - 'https://arxiv.org/html/2305.14314v1'
-  - >-
-    vllm-ascend@db701c1f:docs/source/user_guide/feature_guide/quantization.md#L13-L19
-  - >-
-    vllm-ascend@db701c1f:docs/source/user_guide/feature_guide/quantization.md#L34-L107
-  - >-
-    https://docs.vllm.ai/projects/ascend/en/v0.23.0/user_guide/feature_guide/quantization.html
-  - >-
-    vllm-ascend@baa023ad:docs/source/user_guide/feature_guide/quantization.md#L105-L125
-  - >-
-    vllm-ascend@7d825229:docs/source/user_guide/feature_guide/quantization.md#L105-L125
-  - 'vllm-ascend@7d825229:vllm_ascend/quantization/configs/fp8_config.py#L26-L111'
-  - >-
-    vllm-ascend@7d825229:vllm_ascend/quantization/methods/w8a8/fp8_block.py#L124-L239
-  - >-
-    vllm-ascend@7d825229:vllm_ascend/quantization/configs/modelslim_config.py#L801-L835
-  - >-
-    https://github.com/vllm-project/vllm-ascend/blob/7d825229/docs/source/user_guide/feature_guide/quantization.md#L105-L125
-  - 'vllm@0fc695fc:docs/features/quantization/online.md#L1-L139'
-  - 'vllm@0fc695fc:docs/features/quantization/llm_compressor/fp8.md#L1-L139'
-  - 'vllm@0fc695fc:docs/features/quantization/llm_compressor/int4.md#L83-L173'
-  - 'vllm@0fc695fc:docs/features/quantization/llm_compressor/int8_w4a8.md#L75-L173'
-  - 'vllm@0fc695fc:docs/features/quantization/llm_compressor/int8_w8a8.md#L86-L148'
-  - 'vllm@0fc695fc:docs/features/quantization/auto_awq.md#L1-L82'
-  - 'vllm@0fc695fc:docs/features/quantization/gptqmodel.md#L1-L99'
-  - 'vllm@0fc695fc:docs/features/quantization/bnb.md#L1-L56'
-  - 'vllm@0fc695fc:docs/features/quantization/inc.md#L1-L89'
-  - 'vllm@0fc695fc:docs/features/quantization/modelopt.md#L1-L114'
-  - 'vllm@0fc695fc:docs/features/quantization/quark.md#L1-L316'
-  - 'vllm@0fc695fc:docs/features/quantization/torchao.md#L1-L43'
-  - 'vllm@0fc695fc:vllm/config/quantization.py#L77-L175'
-  - 'vllm@568afb3a:vllm/config/quantization.py#L1-L189'
-  - 'vllm@ced6857a:vllm/config/quantization.py#L71-L278'
-  - 'vllm@84030bbe:vllm/config/quantization.py#L71-L278'
-  - 'vllm@0fc695fc:vllm/model_executor/layers/quantization/online/base.py#L1-L165'
-  - 'vllm@ced6857a:vllm/model_executor/layers/quantization/online/base.py#L1-L393'
-  - 'vllm@0fc695fc:vllm/model_executor/model_loader/weight_utils.py#L263-L421'
-  - 'vllm@ced6857a:vllm/model_executor/model_loader/weight_utils.py#L240-L422'
-  - 'vllm@0fc695fc:vllm/model_executor/layers/quantization/online/fp8.py#L58-L190'
-  - 'vllm@0fc695fc:vllm/model_executor/model_loader/bitsandbytes_loader.py#L521-L556'
-  - 'vllm@0fc695fc:vllm/model_executor/layers/quantization/torchao.py#L172-L211'
-  - 'vllm@0fc695fc:vllm/model_executor/layers/quantization/torchao.py#L369-L399'
-  - 'vllm@0fc695fc:docs/features/quantization/gguf.md#L1-L87'
-  - 'vllm@568afb3a:docs/features/quantization/gguf.md#L1-L93'
-  - >-
-    https://github.com/vllm-project/vllm-gguf-plugin/blob/e454affe0ca23c9dc8754ec3033270cb30622ed5/README.md#L1-L103
-  - >-
-    https://github.com/vllm-project/vllm-gguf-plugin/blob/e454affe0ca23c9dc8754ec3033270cb30622ed5/vllm_gguf_plugin/plugin.py#L1-L148
-  - >-
-    https://github.com/huggingface/transformers/blob/6488cabb56d4bffe6d19ece65e8bd794c642ef93/docs/source/en/quantization/torchao.md#L540-L646
-  - >-
-    https://github.com/intel/auto-round/blob/a85997e19d97762172155c93c4dfc3fcc3976e71/docs/step_by_step.md#L492-L495
-  - >-
-    https://github.com/ModelCloud/GPTQModel/blob/be3852bf9871785f5fb8f01f359105590a5928b2/README.md#L1132-L1186
-  - 'vllm-ascend@7d825229:vllm_ascend/quantization/configs/modelopt_mxfp8_config.py#L1-L88'
-  - 'vllm-ascend@baa023ad:vllm_ascend/quantization/configs/modelopt_mxfp8_config.py#L1-L88'
-  - 'vllm@0fc695fc:vllm/config/vllm.py#L606-L647'
-  - 'vllm@0fc695fc:vllm/config/model.py#L996-L1096'
-  - 'vllm@0fc695fc:vllm/model_executor/layers/quantization/quark/quark.py#L145-L220'
-  - 'vllm@0fc695fc:vllm/model_executor/layers/quantization/modelopt.py#L276-L361'
-  - >-
-    https://github.com/vllm-project/llm-compressor/blob/5dea0c4431bdc7e15d8d802edb250ea50ec2e78c/README.md#L185-L252
-  - 'vllm@0fc695fc:vllm/model_executor/layers/quantization/__init__.py#L69-L192'
-  - 'https://github.com/Ascend/msmodelslim/blob/3b3f5151521f0b2a0c1f29937fc735ba4938db43/example/Qwen3-MOE/README.md#L1-L115'
+  - 'vllm-ascend@c09d3e20:docs/source/user_guide/feature_guide/quantization.md#L1-L123'
   - 'https://github.com/Ascend/msmodelslim/blob/3b3f5151521f0b2a0c1f29937fc735ba4938db43/example/Qwen3-MOE/quant_qwen_moe_w8a8.py#L47-L195'
-  - 'vllm-ascend@2c59ff10:docs/source/user_guide/feature_guide/quantization.md#L13-L59'
-  - 'vllm-ascend@2ed6cbba:docs/source/user_guide/feature_guide/quantization.md#L13-L59'
-  - 'vllm-ascend@7d825229:docs/source/user_guide/feature_guide/quantization.md#L13-L59'
-  - 'vllm-ascend@baa023ad:docs/source/user_guide/feature_guide/quantization.md#L13-L59'
-  - 'vllm-ascend@2c59ff10:vllm_ascend/quantization/methods/w8a8_pdmix.py#L36-L89'
-  - 'vllm-ascend@2ed6cbba:vllm_ascend/quantization/methods/w8a8_pdmix.py#L37-L95'
+  - 'vllm@ced6857a:docs/features/quantization/README.md#L1-L100'
+  - 'vllm@ced6857a:docs/features/quantization/online.md#L1-L164'
+  - 'vllm@ced6857a:docs/features/quantization/gguf.md#L1-L73'
+  - 'vllm@ced6857a:docs/features/quantization/bnb.md#L1-L44'
+  - 'vllm@ced6857a:vllm/config/quantization.py#L71-L239'
+  - 'vllm@ced6857a:vllm/model_executor/layers/quantization/online/fp8.py#L115-L170'
   - 'vllm-ascend@c09d3e20:vllm_ascend/quantization/methods/w8a8/w8a8_pdmix.py#L36-L56'
   - 'vllm-ascend@c09d3e20:vllm_ascend/quantization/methods/w8a8/w8a8_static.py#L33-L43'
   - 'vllm-ascend@c09d3e20:vllm_ascend/quantization/methods/w8a8/w8a8_dynamic.py#L60-L150'
-  - 'vllm-ascend@c09d3e20:vllm_ascend/quantization/methods/w8a8/fp8_block.py#L178-L260'
-  - 'vllm-ascend@c09d3e20:vllm_ascend/quantization/configs/fp8_config.py#L26-L80'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/quantization/methods/w8a8/fp8_block.py#L178-L245'
   - 'vllm-ascend@c09d3e20:vllm_ascend/quantization/configs/modelslim_config.py#L798-L840'
-  - 'vllm-ascend@8d6180e2:vllm_ascend/quantization/methods/w8a8/w8a8_pdmix.py#L36-L56'
-  - 'vllm-ascend@8d6180e2:vllm_ascend/quantization/methods/w8a8/fp8_block.py#L114-L128'
-  - 'vllm-ascend@8d6180e2:vllm_ascend/quantization/methods/w8a8/fp8_block.py#L207-L345'
-  - 'vllm-ascend@8d6180e2:vllm_ascend/quantization/configs/fp8_config.py#L93-L115'
-  - 'vllm@ba15685a:vllm/config/quantization.py#L70-L115'
 relations:
   - to: quantization
     kind: builds-on
@@ -154,36 +86,33 @@ relations:
     kind: builds-on
     note: 离线方法产出的打包权重在加载后还须按算子要求转置与转换 ND/NZ 分块排布
 verified:
-  - releases/v0.23.0
-  - releases/v0.26.0rc
   - releases/v0.30.0
-  - main
 evidence: S
 contradicts: []
-updated: '2026-11-19'
+updated: '2026-12-03'
 ---
 
 ## 一份量化方案究竟决定哪些事？
 
-**量化方案决定压哪些张量、用什么编码、怎样确定缩放，以及推理时如何计算。** 权重是训练后的模型参数，激活是本次输入在层间产生的中间值，KV cache 是留给后续生成使用的历史状态；三个对象可以分别选择精度。
+**量化方案决定压哪些张量、用什么编码、怎样确定缩放，以及推理时如何计算。** 大模型推理里有三种彼此独立的张量对象：权重（Weight）是训练完成后常驻高带宽显存（HBM）的模型参数；激活（Activation）是当前请求穿过各层时瞬时算出的中间向量；键值缓存（KV cache）是留给后续生成步骤反复回读的历史注意力状态。这三个对象可以分别选择精度，互不绑死。
 
 ```wiki-diagram
 file: quantization-methods-intuition
 ```
 
-上图中的 scale 是缩放系数，负责把低位编码解释回近似数值；基本舍入过程见 [W8A8 量化](quantization.md)。方法的工作是让这些近似对模型更合适，而最终速度还取决于算子能否直接使用生成的产物。
+上图中的缩放系数（`scale`）负责把压缩后的低位编码还原回接近原来的数值幅度，基本舍入与整数乘加过程见 [W8A8 与 Ascend 量化](quantization.md)。各种量化方法真正操心的事，就是挑出最合适的缩放尺与预处理变换，尽量把低位近似带来的回答掉点压到最低；而部署后能不能真正提速，还要看昇腾神经网络处理器（NPU）上的底层算子能否直接吃下这套产物。
 
-**W 表示 Weight，A 表示 Activation，后面的数字表示位数。** W4A16 表示权重 4 位、激活 16 位，常见于 weight-only（只量化权重）方案；W8A8 则将两边都压到 8 位。W8A16、W4A8 按同样规则读。位数标签尚未说明是整数还是浮点、怎样分组，也没有规定累加和输出类型；例如同样标作 W8A8，既可能是 INT8 路径也可能是 FP8 路径，必须查权重包自己的元数据。
+行业里常用简写标明各对象的位数：**`W` 代表权重（Weight），`A` 代表激活（Activation），后面的数字就是位宽。** 例如 `W4A16` 表示权重压成 4 位、激活保持 16 位浮点（常见于只量化权重的 `weight-only` 方案）；`W8A8` 则把权重和激活两边都压到 8 位；`W8A16`、`W4A8` 同理。注意，位宽标签并没有说清底层到底是整数（如 8 位整数 `INT8`、4 位整数 `INT4`）还是浮点（如 8 位浮点 `FP8`），也没有交代怎样分组或内部累加器用什么精度——同样写着 `W8A8`，既可能是昇腾主力 `INT8` 路径，也可能是 `FP8` 路径，拿到模型包后必须核对配套元数据。
 
-有些部署名追加 C8，C 指 Cache，表示缓存也采用 8 位。权重包写着 W8A8 并不会自动把 KV cache 变成 C8；具体缓存路径见 [KV cache 量化](kv-cache-quantization.md)。
+有些部署名还会追加 `C8`，这里的 `C` 指缓存（Cache），表示把 KV cache 也压到 8 位。**模型目录名里写着 `W8A8` 绝不会自动把 KV cache 变成 `C8`**；缓存量化需要独立开关与算子支持，详见 [KV cache 量化](kv-cache-quantization.md)。
 
 ## 为什么同样四位，有的模型误差更大？
 
-**一个张量里数值范围不同，输入对不同权重误差的敏感程度也不同。** 将每个权重独立舍入到最近编码，是 RTN（Round-to-nearest，最近舍入）的基本想法。它容易实施，但只看单个数离格点多远，没有充分利用这个数怎样参与模型计算。
+**同一个张量里不同元素的幅度悬殊，输入激活对不同权重误差的敏感度也天差地别。** 最朴素的做法叫最近舍入（`RTN`，Round-to-nearest）：完全不看模型实际跑什么数据，只把每个权重就近四舍五入到离它最近的离散格点。实现最省事，但它只盯着“单个权重差了多少”，完全忽略了这个权重在乘加里会被多大的输入放大。
 
-举一个示意：同样 0.01 的权重误差，若对应输入是 100，给点积带来的变化是 1；若输入是 0.1，变化只有 0.001。真实模型中还有正负抵消和通道相关性，所以只比较权重的平均误差，可能错过真正影响输出的部分。
+举一个直观的教学示意：两个权重同样产生了 `0.01` 的舍入误差，如果第一个权重碰上的输入激活是 `100`，它会给点积结果砸出 `1.0` 的大偏差；而第二个权重碰上的输入只有 `0.1`，引起的偏差仅仅是 `0.001`。真实大模型里还存在正负误差抵消与通道相关性，所以光看权重本身的平均误差，很容易漏掉真正毁掉输出的“关键通道”。
 
-减少误差可以从几处入手：缩小共享系数的分组、调整量化前的数值分布、量化一个权重时补偿其他权重，或者让模型在训练中适应这种误差。它们有不同成本，也能在满足实现条件时组合。直观来看，整组共用一把缩放尺时，单个离群大值就会把格距拉粗、让多数常规值挤进少数整数格；先平滑异常幅度并按更细粒度分组配尺，才能保住局部有效分辨率：
+想把低位误差压下来，工程上有四条核心思路：缩小共用一把缩放尺的分组大小、量化前先做等价变换压平异常尖刺、量化前面权重时顺手补偿后面的权重，或者干脆在训练里提前模拟量化误差让模型自己适应。下面这幅微缩场景图把最痛的“离群值撑废缩放尺”画得很直观：整张张量共用一把粗刻度尺时，只要冒出一根百倍高的异常尖刺，尺子的上限就被迫拉到顶，绝大多数普通小数值只能挤在最底下一两格里糊成一团；先压平尖刺再配更细的分组卡尺，才能保住有效刻度：
 
 ```wiki-diagram
 file: quantization-methods-plate-outlier-ruler
@@ -191,17 +120,17 @@ file: quantization-methods-plate-outlier-ruler
 
 ## per-tensor、per-channel、per-token、per-group 差在哪？
 
-这些名称说的是**哪些元素共用一套量化参数**。最容易混淆的是把权重矩阵的数学方向、磁盘转置存储和激活矩阵的维度搅在一起——先看下面的坐标轴对照与同比例字节账：
+这四个词回答的都是同一件事：**到底哪些元素共用同一把缩放尺（一套量化参数）。** 新手最容易栽跟头的地方，是把数学公式里权重矩阵的方向、磁盘权重检查点（checkpoint）转置存储的方向，以及激活矩阵的行列搅在一起——先对照下图把坐标轴立住：
 
 ```wiki-diagram
 file: quantization-methods-fig-granularity-and-bytes
 ```
 
-对照上图上半部，只需守住两条读轴规矩：
-- **权重矩阵 $W[\text{in}, \text{out}]$（整张 / 按列 / 组内）**：`per-tensor` 整张共用一把尺；`per-output-channel` 沿数学列（输出通道）各配一把尺；`per-group` 再把一列沿归约轴（`in` 维）切成短组。**若 checkpoint 以转置方向 `[out, in]` 存盘，文件中的「每行」正对应数学上的「每列」**，因此记录 `group_size = 128` 时必须同时写清逻辑轴、实际 `shape` 与分组方向。
-- **激活矩阵 $X[\text{token}, \text{hidden}]$（按行）**：`per-token` 给每个 token 向量单独配一套系数，常用于动态激活方案。
+看懂上面这张图，只需牢记两条读轴规矩：
+- **权重矩阵 $W[\text{in}, \text{out}]$（整张 / 按列 / 组内）**：`per-tensor` 整张矩阵共用 1 把尺；`per-output-channel`（常简称 `per-channel`）给每个输出通道（数学上的每一列）各配 1 把尺；`per-group` 再把一列沿归约轴（输入维 `in`）切成更短的小组（如 `group_size = 128` 或 `32`），每组独立配尺。**千万留神：磁盘检查点通常按转置形状 `[out, in]` 保存，因此文件里的「每一行」对应的恰恰是数学上的「每一列」**，记录分组大小时必须同时写明逻辑轴、存储形状与切分方向。
+- **激活矩阵 $X[\text{token}, \text{hidden}]$（按行）**：`per-token` 给每个词元（token）的整条隐藏向量单独配 1 套缩放系数。不同词元的激活幅度起伏很大，因此动态激活量化通常按行现算。
 
-粒度越细，越能隔离不同通道的幅度差异，但也意味着要多存系数并依赖算子支持。取上图下半部同一列 `256` 个 INT4 权重（每组配 1 个 FP16 `2 B` scale，未计 zero-point 与补齐）核对公式：
+分组越细，离群大值就越难祸害隔壁通道，但付出的代价是额外存储更多缩放系数，而且硬件算子必须原生支持这种分组读取。取上图下半部同一列 `256` 个 `INT4` 权重（教学示意：每组配 1 个 16 位半精度浮点 `FP16` 缩放系数占 `2 B`，未计零点 `zero-point` 与布局补齐）核对总字节账：
 
 $$B_{\text{total}}(g) = \frac{256 \times 4}{8} + \frac{256}{g} \times 2\text{ B}, \qquad b_{\text{avg}}(32) = \frac{144 \times 8}{256} = 4.5\text{ bit}$$
 
@@ -211,37 +140,35 @@ $$B_{\text{total}}(g) = \frac{256 \times 4}{8} + \frac{256}{g} \times 2\text{ B}
 | 每 128 项一组（$g = 128$） | $128\text{ B} + (256 \div 128) \times 2\text{ B}$ | **132 B** | $4.125\text{ bit}$ |
 | 每 32 项一组（$g = 32$） | $128\text{ B} + (256 \div 32) \times 2\text{ B}$ | **144 B** | **4.5 bit** |
 
-这就是「4 位模型」实际每权重平均占用始终大于 4 位的原因。若真实产物还包含 zero-point、保留高精度的层、打包对齐或 [NZ 补齐](tensor-layout.md)，须把这些开销逐项叠加。
+这就是所谓的“4 位模型”实际平均每权重一定大于 4 位的原因。如果真实权重包还带有非对称零点（`zero-point`，标定实数零落在哪个整数格上）、保留 16 位脑浮点（`BF16`）的敏感层、打包对齐，或昇腾片上矩阵计算单元（Cube）所需的分形块排布（[ND/NZ 布局](tensor-layout.md)）补齐，这些开销都要逐项叠加。
 
 ## 校准是在做什么，动态量化还需要吗？
 
-**校准（calibration）是用样本观察数值分布，为量化确定参数或变换。** 方法不同，观测的用途也不同：确定数值范围、选择截断阈值、搜索缩放，或估计层输出对量化误差的敏感性。简单 min-max 保留观测到的最大范围；百分位或误差目标允许舍弃少量极端值，给大多数值留下更细的格点。是否值得截断由评估决定。
+**校准（calibration）是用一批有代表性的样本让模型跑前向，提前摸清各层数值的分布规律，再据此确定缩放系数或预处理变换。** 不同算法拿观测数据做的事并不一样：有的用来量出最大最小范围，有的用来决定该不该截掉最极端的少数尖刺，有的用来搜索最佳通道缩放因子，还有的用来估计哪些层对量化误差最敏感。最简单的最大最小法（min-max）把所有观测值全包进来；百分位法或误差最小化则愿意牺牲极少数极端尖刺，换取绝大多数普通数值拿到更细密的刻度——截不截、截多少，最终要由独立业务评估拍板。
 
-校准数据应覆盖准备服务的语言、任务、长度和输入形式。比如只校准短英文问句，很难据此判断长中文材料或多模态输入的数值分布。MoE 是按 token 选择部分专家的结构；样本若没有激活某些专家，就没有为它们提供同等充分的输入证据。另留验证样本检查质量，避免只对校准集作结论。
+校准样本必须贴近上线后真正要服务的语言、任务、长度与输入形态。如果只拿几十条短英文问答去校准，很难摸准长中文文档、代码推理或多模态输入里的激活尖刺。对于混合专家模型（`MoE`，Mixture of Experts——每个词元只动态路由到少数专家子网计算），校准样本要是根本没把某些冷门专家激活过，这些专家就拿不到充分的统计证据。另外，务必把校准集与验收测试集彻底隔离，绝不能拿校准集上的分数当上线保证。
 
-静态激活量化将系数在部署前定好；动态激活量化在运行时依据当前输入计算系数。**动态只解决“本次激活系数何时产生”，不意味着整个量化流程无须校准。** 动态 W8A8 的离群值处理、AWQ 的权重缩放或 GPTQ 的误差补偿仍可能使用离线样本。
+静态激活量化在部署前就把激活缩放系数定死；动态激活量化则是在推理运行时根据当前这批输入现场算出缩放系数。**务必分清：「动态」只回答“本次激活缩放系数何时产生”，绝不等于整个量化流程不需要校准。** 比如动态 `W8A8` 离线压平离群值、`AWQ` 搜索通道保护系数，或 `GPTQ` 做逐块误差补偿，依然往往需要离线校准样本。
 
-记录一次校准至少要保留数据版本、抽样方式、模板和分词器、样本数与长度分布、量化工具和配方，以及量化后各层的实际精度。不存在不看模型与任务就通用的“足够样本数”。
+每次做完校准，至少要随包留存数据版本、抽样方式、对话模板与分词器（`tokenizer`）、样本数与长度分布、量化工具版本与配方参数，以及各层量化后的实际精度。不存在不看具体模型和任务就能通吃的“万能样本数”。
 
 ## PTQ 和 QAT 怎样得到可部署的模型？
 
-**PTQ 是 Post-Training Quantization，训练后量化。** 从已有模型出发，通过统计、搜索或层级重构得到量化参数，不要求完整重跑原模型训练。RTN、AWQ、GPTQ、SmoothQuant 都可出现在训练后量化流程中；“训练后”也不等于没有计算成本。
+**训练后量化（`PTQ`，Post-Training Quantization）直接从已经训练好的浮点模型出发**，通过统计分布、搜索缩放系数或逐层重构算出量化参数，不需要把原模型重新训练一遍。后面要讲的 `RTN`、`AWQ`、`GPTQ`、`SmoothQuant` 都属于训练后量化家族；不过“不用重训”不等于零成本，大参数模型做逐层重构和离群值搜索同样消耗可观的显存与机时。
 
-**QAT 是 Quantization-Aware Training，量化感知训练。** 训练或微调时模拟“量化再还原”的数值误差，让优化过程适应它；这种 fake quantization（伪量化）常仍用浮点张量承载舍入后的值。结束后还需转换、导出成目标算子能读的真正低位产物。
+**量化感知训练（`QAT`，Quantization-Aware Training）则把量化误差提前放进训练或微调过程。** 训练期间在前向里插入“先量化再还原”的伪量化（`fake quantization`）步骤，让反向传播的梯度能感知舍入误差并自行调整权重去适应它；注意伪量化阶段张量通常仍用浮点承载舍入后的近似值，训练结束后必须再经过转换与导出，生成目标推理算子真正认得的低位权重包。
 
-QAT 会增加训练资源和时间，数据与目标格式也必须匹配。它描述训练过程；静态、动态描述推理时激活系数的产生时机，两组分类可以交叉。QLoRA 则是另一项训练技术：冻结量化基座，通过它把梯度传给可训练的低秩适配器；不能仅凭名称中的“量化”把它等同于所有权重都参与更新的 QAT。
+`QAT` 需要额外投入训练算力与语料，而且训练时模拟的位宽和分组必须与最终部署格式严丝合缝。同时记住两组正交分类：`PTQ` / `QAT` 区分的是“怎么得到量化参数”，静态 / 动态区分的是“推理时激活系数何时计算”，两者可以自由组合。另一个常被混为一谈的名字是 **`QLoRA`**：它的本质是冻结已经量化的基座权重，只把梯度传给旁路可训练的低秩适配器来省显存微调，不能因为名字里带“Q”就把它等同于全量权重参与适应的 `QAT`。
 
 ## AWQ、GPTQ、SmoothQuant 分别改变什么？
 
-**AWQ（Activation-aware Weight Quantization，激活感知的权重量化）**利用离线激活统计，寻找重要的输入通道，通过通道缩放降低权重量化对输出的影响。它主要面向低位 weight-only；“activation-aware”说的是参考激活分布，不是宣称激活也被压成四位。原方法用缩放保护重要通道，不能简化成“把重要的 1% 权重永远保留 FP16”。
+**激活感知权重量化（`AWQ`，Activation-aware Weight Quantization）**借助离线激活统计找出对输出影响最大的关键输入通道，在量化前用通道缩放把这些关键权重按比例放大，使它们在低位整数格里分到更高的有效精度。它主要面向低位仅权重量化（如 `W4A16`）——名字里的“activation-aware”指的是“参考了激活幅度分布”，**并不是把激活也压成了 4 位**；而且原方法靠等价通道缩放保护重点，不能错解成“永远把最重要的 1% 权重硬留成 16 位浮点”。
 
-**GPTQ** 是论文《GPTQ: Accurate Post-Training Quantization for Generative Pre-trained Transformers》的方法名。它使用校准输入得到近似二阶信息，逐步量化权重并调整尚未量化的部分，减小层输出的重构误差；工程上采用分块更新等办法控制成本。这里的二阶信息衡量误差对输出损失的影响，不意味着重新训练整个语言模型。原论文聚焦权重量化，没有同时承诺激活量化。
+**`GPTQ`**（源于论文 *GPTQ: Accurate Post-Training Quantization for Generative Pre-trained Transformers*）利用校准输入算出近似二阶误差信息（衡量改动某个权重会对层输出损失造成多大冲击），按列分块逐步量化权重：每量化完一块，就顺手微调后面还没量化的权重，把前面刚产生的舍入误差尽量抵消掉，从而压低整层输出的重构误差。工程上通过分块批量更新控制计算开销；它只做逐层权重重构、不会重新训练整个语言模型，且原论文聚焦权重量化，本身不承诺同时量化激活。
 
-**SmoothQuant** 为 W8A8 路径处理激活离群值：在量化前将部分数值范围从激活转移到权重。它不是增加一个新的数值编码，而是先做保持线性层数学结果不变的变换，再量化。平滑强度过大又会使权重更难量化，需要两边一起权衡。
+**`SmoothQuant`** 专门为 `W8A8`（权重和激活双 8 位）解决“激活离群尖刺太难量化、而权重分布相对平滑”的矛盾：它在量化之前做一次数学结果完全不变的等价变换，把激活里极难压扁的尖峰按通道分摊一部分到权重身上，让两边一起变得好量化。它没有发明新的底层数值编码；如果平滑转移的力度拉得太猛，又会把权重撑出尖刺，因此需要在激活与权重之间找到平衡点。
 
-这些方法解决的重点不同，原论文报告的硬件、模型和速度也不同。选择时看目标层、目标算子与本任务的精度预算，不能将论文速度直接写成本地 NPU 部署的预期收益。
-
-下图先用几何示意图把 SmoothQuant（峰值迁移）、AWQ（通道保护）和 GPTQ（逐块误差补偿）的动作拆开，再并排核对 `v0.30.0` 昇腾注册表覆盖范围与原生 `FP8_BLOCK` 硬件分流：
+这三种方法主攻的痛点各不相同，原论文测试的模型、硬件和加速比也不能直接照搬到昇腾 NPU 上。下图上半部把三者的几何动作拆开对照，下半部则并排列出 `v0.30.0` `vLLM Ascend` 注册表的层覆盖范围与原生分块 8 位浮点（`FP8_BLOCK`）硬件分流：
 
 ```wiki-diagram
 file: quantization-methods-fig-family-map
@@ -249,7 +176,7 @@ file: quantization-methods-fig-family-map
 
 ## 等价缩放为什么能改变量化难度？
 
-用同一个点积演示 SmoothQuant 所用变换的数学基础。激活 $x = (20, 1)$，权重 $w = (0.1, 1)$，将第一个输入通道除以 $10$，同时将对应权重乘以 $10$。下例只演示变换，取 $10$ 是教学假设，不是校准所得最优值：
+拿一个最精简的点积算例，就能亲眼看懂 `SmoothQuant` 背后的数学魔法。设输入激活向量 $x = (20, 1)$，权重向量 $w = (0.1, 1)$。把第 0 个输入通道的激活除以 $10$，同时把对应的权重乘以 $10$（这里取 $10$ 仅作教学示意，并非真实校准所得的最优迁移系数）：
 
 $$x \cdot w = (x D^{-1}) \cdot (D w) = 20 \times 0.1 + 1 \times 1 = 2 \times 1 + 1 \times 1 = 3$$
 
@@ -258,104 +185,106 @@ $$x \cdot w = (x D^{-1}) \cdot (D w) = 20 \times 0.1 + 1 \times 1 = 2 \times 1 +
 | 变换前 | $(20,\; 1)$ | $(0.1,\; 1)$ | $20 \times 0.1 + 1 \times 1 = \mathbf{3}$ | **20** |
 | 变换后（$x_0 \div 10,\; w_0 \times 10$） | $(2,\; 1)$ | $(1,\; 1)$ | $2 \times 1 + 1 \times 1 = \mathbf{3}$ | **2** |
 
-若用对称 INT8 的最大值定系数，激活步长由 20/127 变为 2/127；权重第一项同时变大，所以要检查权重侧能否承担这个变化。一般矩阵形式是 XW=(XD⁻¹)(DW)，D 是对角线上放通道缩放的矩阵。数学等价只对量化前的精确计算成立；两侧分别舍入后，最终误差要重新评估。
+如果用对称 `INT8`（范围 `-127..127`）的最大绝对值定缩放尺，变换前激活步长高达 `20 / 127`，小数 `1` 几乎被粗刻度吞掉；变换后激活步长瞬间缩细 10 倍变成 `2 / 127`，而权重这边恰好从 `(0.1, 1)` 变成 `(1, 1)` 反而更均匀了。写成一般矩阵形式就是 $X W = (X D^{-1})(D W)$，其中 $D$ 是对角线上摆着各通道缩放因子的对角矩阵。不过务必记住：**数学等价只在量化前的精确计算里成立**；一旦两边各自四舍五入，最终精度有没有变好仍须实测，而且不能把权重侧撑爆。
 
-AWQ 也使用通道缩放，但选择尺度的目标和量化对象不同。共同的代数形式并不使两个算法成为同一个方法；GPTQ 的核心则是逐步补偿误差。
+`AWQ` 同样借助了通道缩放的代数外壳，但它的目标是在仅量化权重的前提下护住关键通道，和 `SmoothQuant` 解决的问题与量化对象不同；不能看到同样的乘除形式就把两者混成同一算法，至于 `GPTQ` 的核心则是逐块误差补偿。
 
 ## 文件已经量化、加载时量化、每步量化，各发生在什么时候？
 
-**先看权重何时转换，再看激活何时转换。** 官方材料里的 `online quantization` 指在引擎加载原精度权重时现场转换权重，不是“只有 HTTP 在线服务才能量化”——Python 离线引擎同样走同一路径；它与每次前向实时计算激活系数是两件独立的事。
+**判断一份部署到底在干什么，必须把“权重何时转换”与“激活何时转换”彻底拆开。** 社区文档里常见的 `online quantization`（加载时在线转权），指的是推理引擎启动读取原精度浮点模型时当场把权重压缩成低位格式，**并不是“只有启动 HTTP 在线服务才能量化”**——用 Python 离线批处理引擎跑推理同样会走同一条加载路径；它和每次前向实时计算激活缩放系数也是两件完全独立的事。
 
 ```wiki-diagram
 file: quantization-methods-fig-three-timings
 ```
 
-| 环节 | 输入和工作 | 下一步交出去什么 |
+| 环节 | 输入与核心工作 | 向下一步交付什么 |
 | --- | --- | --- |
-| 部署前制作量化包 | 工具读取原模型，按配方校准或直接舍入，选择保留高精度的层 | 量化权重、系数、量化配置、模型配置和分词器文件 |
-| 引擎加载 | 读取已量化包；或在支持的 `online` 路径把原精度权重转换，再按算子要求整理布局 | 模型各层实际驻留的权重与量化方法 |
-| 每次前向 | 动态激活方案根据本次输入产生系数和低位激活；静态方案使用事先确定的系数 | 本层输出，交给后续层继续算 |
+| 部署前制作量化包 | 离线工具读取浮点模型，按配方校准或直接舍入，决定哪些敏感层留作浮点 | 低位权重、缩放系数、量化配置、模型配置与分词器文件 |
+| 引擎启动加载 | 读取已量化模型包，或在支持的加载期在线路径把浮点权重当场压缩，并按算子要求重排布局 | 模型各层实际驻留在显存中的低位权重与执行方法 |
+| 每次前向计算 | 动态激活方案按当前输入词元实时算缩放系数；静态方案直接套用离线固定的激活系数 | 当前层计算结果，交给下一层继续前向 |
 
-拿两个典型配方核对就能避开命名陷阱：LLM-Compressor 的 `FP8_DYNAMIC` 配方用离线 RTN 转换权重（不需要校准数据），只在推理前向按 token 动态量化激活；而另一份 W8A8 教程先用校准样本做 SmoothQuant 再做 GPTQ 处理权重，激活同样是动态方案，导出的则是 `compressed-tensors` 产物。**不能仅凭文件名中的 Dynamic 判断有没有校准，也不能因为调用了 GPTQ 就把产物认作 GPTQ 文件格式。**
+看两个真实配方就能避开命名陷阱：在 `vLLM` 社区的 `LLM-Compressor` 工具里，`FP8_DYNAMIC` 配方对权重只做离线最近舍入（完全不需要校准数据），只在推理前向按词元动态量化激活；而另一份 `INT8 W8A8` 配方先拿校准样本做 `SmoothQuant` 压刺、再跑 `GPTQ` 补偿权重，激活同样是动态逐词元量化，但最终导出的产物格式叫做 `compressed-tensors`（压缩张量统一格式）。**因此，看到文件名带 `Dynamic` 绝不能断定它没用校准集，看到脚本调了 `GPTQ` 也绝不能把导出包错认成旧版 GPTQ 文件格式。**
 
-加载时量化还会占用启动时间与临时内存。以所列上游 FP8 线性层实现为例，它先接收原精度权重，再生成低位权重和 scale，之后前向调用选中的量化算子。最终文件大小、加载峰值和运行时驻留量是三笔独立账目，不能把“权重每元素从两字节降为一字节”直接当成进程峰值减半。
+还要留意启动期的显存峰值：加载时在线量化除了拉长启动耗时，还会带来额外的临时内存波动。以上游 `vLLM` 的加载期 `FP8` 线性层（`OnlineLinearBase`）为例，它先在元设备（`meta`）占位、读取浮点权重时分块做缩放与低位转换，生成 `FP8` 权重和缩放系数后再释放临时浮点缓冲。因此**磁盘文件大小、加载瞬间峰值与稳态显存驻留是三笔独立账目**，绝不能把“权重从 2 字节压成 1 字节”直接当成启动峰值减半。
 
 ## 官方列了这么多工具，怎样辨认它们产生的模型？
 
-先把**算法、导出格式和推理实现**分开。工具可能实现多种算法，同一种算法也可能导出不同格式。下面列的是上游教程的承接关系；最后一列是拿到模型包时需要检查的内容，不是昇腾兼容矩阵。
+想不被五花八门的社区模型包绕晕，先把**算法方法、工具链、导出格式和运行时加载器**四层分开。同一套工具往往内置多种算法，而同一种算法也能导出成不同格式。下表梳理主流上游量化工具的职责与核对重点（最后一列是拿到模型包时的验货清单，不代表昇腾直接兼容）：
 
-| 工具或入口 | 教程中承担的工作 | 模型包与部署时要核对什么 |
+| 工具或入口 | 常见承担的工作 | 拿到模型包与部署时必须核对什么 |
 | --- | --- | --- |
-| LLM-Compressor | 用 RTN、GPTQ、SmoothQuant 等配方制作 FP8、W4A16、W4A8、W8A8 模型 | compressed-tensors 配置的目标层、位宽、分组、激活方案和忽略层；同为八位仍要区分 INT8 与 FP8 |
-| AutoAWQ、GPTQModel | 制作或读取 AWQ/GPTQ 系列量化模型 | 量化配置、权重打包、group size、零点和层级覆盖；仅凭算法名称不保证融合后的层能加载 |
-| AutoRound / Intel Neural Compressor | 搜索或调整量化方案，并选择导出格式 | `scheme` 选数值方案，`format` 选产物格式；例如选择 AutoAWQ 格式不等于执行了 AWQ 缩放算法 |
-| NVIDIA Model Optimizer | 校准、量化并导出模型 | `hf_quant_config.json` 或模型配置里的量化信息、`quant_algo`、忽略层；FP8、NVFP4、MXFP8 不能只按文件扩展名识别 |
-| AMD Quark | 配置权重、激活和可选 KV 方案，校准、冻结并导出 | 导出的量化配置、权重/scale/zero-point 和 export 信息；KV 方案还要与运行时缓存配置相接 |
-| TorchAO | 按 PyTorch 量化配置制作张量，或在加载后转换权重 | 量化配置的序列化结构、TorchAO 版本和张量布局；导出环境与加载环境都要匹配 |
-| bitsandbytes | 读取预量化模型，或在专用加载路径转换原精度权重 | 两条加载路径的条件不同；固定上游实现拒绝预量化 bitsandbytes 包配 TP>1，不能把加载时转换路径的并行能力套过去 |
+| `LLM-Compressor` | 用 `RTN`、`GPTQ`、`SmoothQuant`、`AWQ` 等配方制作 `FP8`、`W4A16`、`W4A8`、`W8A8` 模型 | `compressed-tensors` 配置里的目标层、位宽、分组、激活方案与忽略层；同为 8 位仍须区分 `INT8` 与 `FP8` |
+| `AutoAWQ`、`GPTQModel` | 制作或读取 `AWQ` / `GPTQ` 系列低位权重量化模型 | 量化配置、权重打包顺序、分组大小（`group_size`）、零点与逐层覆盖；仅看算法名不保证融合层能正常加载 |
+| `AutoRound` / Intel Neural Compressor | 搜索并优化量化参数，再按需选择导出格式 | `scheme` 决定数值方案，`format` 决定产物格式；例如导出成 AutoAWQ 格式并不等于执行了 `AWQ` 缩放算法 |
+| NVIDIA Model Optimizer（`ModelOpt`） | 校准、量化并导出微缩放或浮点模型 | `hf_quant_config.json` 或模型配置里的 `quant_algo` 与忽略层；`FP8`、英伟达 4 位微缩放浮点（`NVFP4`）与微缩放 8 位浮点（`MXFP8`）不能靠文件后缀区分 |
+| AMD `Quark` | 配置权重、激活及可选键值缓存方案，校准冻结后导出 | 导出配置里的权重/缩放/零点与 `export` 信息；键值缓存方案须与运行时 `--kv-cache-dtype` 对接 |
+| `TorchAO` | 按 PyTorch 量化配置导出低位张量，或在加载后转换权重 | 序列化配置结构、`TorchAO` 版本与底层张量排布；导出环境与推理加载环境必须版本对齐 |
+| `bitsandbytes` | 经独立外部插件读取预量化包，或在加载期现场把浮点模型压成 4 位 | 在 `v0.30.0` 上游已迁出为独立插件 `vllm-bnb-plugin`，预量化与加载期转权两条路径的并行与硬件条件各不相同 |
 
-固定 AutoAWQ 指南已提示该工具库弃用，新制作 AWQ 模型转向 LLM-Compressor；工具库停止维护不等于 AWQ 方法失效。
+需要留意：`AutoAWQ` 工具库已被上游官方标记弃用，新制作 `AWQ` 模型已统一转向 `LLM-Compressor`；工具库停更不代表 `AWQ` 算法失效。
 
-工具名称后面的支持列表有自己的硬件范围。例如上游 W4A8 教程明确介绍 Arm CPU 的 KleidiAI 路径，ModelOpt 与 Quark 的示例分别有 NVIDIA、AMD 的部署条件。这些材料说明“另一条路径怎样工作”；本站 NPU 部署仍以 [Ascend 的逐层配置与算子选择](quantization.md#怎么开)为准。
+此外，每份上游工具教程背后都有各自的硬件前提。例如上游 `W4A8` 教程面向 Arm CPU 的 KleidiAI（Arm 端侧低比特矩阵加速库）路径，`ModelOpt` 与 `Quark` 分别主要对应 NVIDIA 与 AMD GPU。这些资料帮助你辨认“社区包是怎么来的”；落到昇腾 NPU 上实际能跑哪些层与算子，一律以 [W8A8 与 Ascend 量化](quantization.md#怎么开)为准。
 
-拿到包后可先做一次不加载权重的检查：核对 `config.json` 量化信息、`quant_model_description.json` / `hf_quant_config.json`、张量名称与形状，以及工具版本和配方。vLLM 会据此选择方法，再检查平台、层类型、激活 dtype 等条件；**`--dtype bfloat16` 管普通浮点部分，不会把不兼容的四位文件变成另一种量化包。**
+拿到陌生量化包时，可以先做一次“不加载权重”的静态体检：逐项核对 `config.json` 中的量化字段、`quant_model_description.json` / `hf_quant_config.json`、权重张量名与形状，以及制包工具版本。引擎会据此挑选量化方法并复核平台与层类型；**`--dtype bfloat16` 只管普通浮点层，绝不会把不兼容的 4 位文件自动转换成另一种量化包。**
 
-混合精度还要对齐推理时的融合边界。假设源模型把 Q、K、V 写成三个模块，加载器将它们拼成一个 QKV 层，那么只让 Q 保持浮点、K/V 使用另一种打包，并不保证这个融合层有对应实现。GPTQModel 的逐模块覆盖说明专门提醒了这一点；它那里叫 `dynamic` 的配置指按模块覆盖精度，与每个 token 动态计算激活系数也不是同一含义。
+混合精度还要小心**推理层的权重融合边界**。原模型源码里往往把注意力里的 `Q`、`K`、`V` 投影写成三个独立模块，而推理加载器会把它们拼成一个融合的 `QKV` 线性层；如果离线配方只把 `Q` 留成浮点、却把 `K/V` 压成 4 位，融合层很可能直接拒绝加载。`GPTQModel` 的逐模块覆盖文档专门提醒了这一限制；顺带一提，它配置里的 `dynamic` 指的是“按模块覆写不同精度”，和推理时逐词元动态算激活系数完全不是一回事。
 
 ## 用 ModelSlim 制作模型时，哪些材料要一起交给推理端？
 
-**先选择模型专用配方，再把权重、量化描述与原模型的配置一起交付。** ModelSlim 负责制作量化产物，vLLM Ascend 负责读取并执行；二者的环境和版本分别核对。制作阶段还要加载原模型、处理校准样本并保存结果，需要主机内存、设备内存与磁盘空间。
+**面向昇腾部署，推荐先选对应模型的 `ModelSlim`（昇腾离线模型压缩工具）专用配方，再把量化权重、逐层描述与原模型配置整套交付。** `ModelSlim` 负责离线产出模型包，`vLLM Ascend` 负责上线加载执行，两边的环境与版本要分开核对。离线制包阶段必须完整读入原版浮点模型并跑校准样本，因此对主机内存、NPU 显存与磁盘剩余空间都有硬要求。
 
-以官方量化指南链接的 Qwen3-MoE 配方为例，流程是：读取浮点模型和 tokenizer，用一组样本做反异常值处理，调整不利于量化的数值分布，再用校准样本确定量化参数，最后保存权重与描述文件并复制模型配置。这两组数据各有用途；只看到最后的动态 MoE 精度，不能省去前面的样本处理。
+以 `v0.30.0` 官方量化指南给出的 `Qwen3-MoE`（如 `Qwen3-30B-A3B`）`W8A8` 混合精度配方为例，离线流程分成清晰的三步：先加载浮点权重与分词器，用第一组反离群样本（`anti_dataset`）做平滑预处理把难压的尖刺压平，再用第二组校准样本（`calib_dataset`）算出量化参数，最后写出低位权重、逐层量化描述并复制原模型配置与分词器。这两组数据各有分工，看到结果里 MoE 是动态量化也绝对不能省掉前面的样本预处理。
 
-该配方还有一个具体的混合精度例子：attention 使用 W8A8，MoE 使用动态 W8A8，负责选择专家的 gate 保留高精度。同一个模型包里已经有不同的处理规则，所以推理端要读逐层描述，而不能把文件名里的 W8A8 当作每层唯一格式。配方的设备可见性和多卡设置用于制作阶段，服务部署的 TP / DP 则要另按模型大小、硬件和执行支持选择。
+这份配方还给出了一个典型的混合精度样本：注意力线性层采用静态 `W8A8`，混合专家层采用动态 `W8A8`，而负责给词元挑选专家的路由门控（`gate`）则保留高精度浮点。**同一个目录里就已经同时装着多种精度规则**，因此推理端必须读取逐层描述文件，不能把目录名里的 `W8A8` 当作全模型统一格式。另外，制包脚本里的卡号与多卡设置只服务于离线压缩过程，真正上线服务的张量并行（`TP`）与数据并行（`DP`）拓扑要按模型显存、芯片型号与吞吐目标另行规划。
 
-交付时保留原模型版本、工具提交、配方、两组样本及 tokenizer，检查输出目录中的权重分片、量化描述、模型配置和分词器文件是否齐全。先验证目标运行时能识别并加载，再用独立样本比较质量、容量和稳态速度，验收方法统一见[量化验收](quantization-evaluation.md)。Qwen3 配方只说明该示例如何制作；其他模型的离线校准过程须查各自交付记录。
+交付给推理团队时，请把原模型版本、`ModelSlim` 提交号、配方脚本、两组样本及分词器一并归档，并检查输出目录中的权重分片、`quant_model_description.json`、`config.json` 与分词器文件是否齐全。上线前先验加载与逐层算子命中，再在独立评测集上对照精度、显存与稳态速度，完整验收步骤见 [量化验收](quantization-evaluation.md)。
 
 ## GGUF 为什么还要配置分词器或安装插件？
 
-**GGUF 是模型容器格式，里面可以承载不同量化类型。** 它没有自动解决模型结构识别、tokenizer 转换和设备算子的兼容问题。上游示例既支持本地 `.gguf` 文件，也支持 `仓库名:量化类型` 的选择方式；建议使用原模型的 tokenizer，避免大型词表的转换耗时与兼容问题。若 GGUF 元数据不能被转换成模型配置，还需要匹配的 `--hf-config-path`。
+**`GGUF` 本质上是一种面向本地推理的模型容器文件格式，里面可以封装不同位宽的量化权重**，但它并不会自动替你解决模型架构映射、大词表分词器转换或目标硬件算子兼容问题。上游 `vLLM` 既支持本地 `.gguf` 文件，也支持按 `仓库名:量化类型` 直接拉取；官方建议显式传入原模型的 `--tokenizer`（避开从 GGUF 转换超大词表时的耗时与兼容隐患），若元数据无法自动还原模型配置，还须补充 `--hf-config-path`。
 
-四个教学版本也有差别：`v0.23.0` 上游快照保留内置 GGUF 路径，只接受单个 GGUF 文件，多分片要先合并。自 `v0.26.0rc` 起（含 `v0.30.0` 与 `main`）改为独立的 `vllm-gguf-plugin`，旧单文件限制不能直接套给插件。插件负责注册量化方法、模型加载器和配置解析器，安装与正常加载须逐一接上（机制见[插件入口](platform-plugin-registration.md)）。固定插件 README 的设备前提是 CUDA 或 ROCm，不能直接替换 Ascend NPU 部署命令。
+在 `v0.30.0` 主基线中，`GGUF` 与 `bitsandbytes` 都已从 `vLLM` 主仓库迁出为独立按需安装的树外插件（`OOT` 插件：`vllm-gguf-plugin` 与 `vllm-bnb-plugin`），安装后由插件负责向引擎注册量化方法、加载器与配置解析（注册机制见 [平台与插件注册入口](platform-plugin-registration.md)）。**务必注意：这些上游插件面向英伟达 `CUDA` 或 AMD `ROCm` 等 GPU 平台，不能直接用来替代昇腾 NPU 上的 `--quantization ascend` 部署命令。**
 
-TorchAO 也有类似的“能保存不等于任意环境能重载”问题。所列 Transformers 文档区分 TorchAO 0.15 前后的序列化方式，并提示 INT4 布局与设备有关；这是该工具链的条件，不应照抄旧教程里的保存参数后就认定所有版本兼容。应同时检查本次 vLLM 的 TorchAO 读取结构与实际重打包分支。
+`TorchAO` 同样存在“能保存不代表任意环境能重读”的边界：PyTorch 社区不同版本的 `TorchAO` 序列化结构与设备相关 `INT4` 排布存在演进差异，复用旧教程参数前必须同步核对目标 `vLLM` 版本实际支持的反序列化与重打包分支。
 
 ## 从方法到算子执行，中间还差哪些环节？
 
-**方法产出的是量化模型；加载器必须读懂它，后端算子必须能执行它。** ModelSlim 是面向昇腾的模型压缩工具；LLM-Compressor 是另一个量化工具链；它们与 AWQ、GPTQ 这类算法名称、W8A8 这类精度标签属于不同层次。
+**量化算法只负责产出低位模型包；真正跑起来之前，加载器必须读懂元数据，底层 NPU 算子也必须原生支持这套编码与排布。** `ModelSlim` 和 `LLM-Compressor` 是离线压缩工具链，`AWQ` / `GPTQ` / `SmoothQuant` 是压缩算法，`W8A8` 是位宽标签，三者分属不同层次，不能混为一谈。
 
 ```wiki-diagram
 file: quantization-methods-flow
 ```
 
-模型产物至少要把低位权重、系数、零点或其他元数据，以及哪些层保留浮点说明清楚。若文件方向或打包方式与算子要求不同，加载后还要转置、[打包或转 NZ](tensor-layout.md)。仅修改模型配置中的精度名字不会产生相应权重数据，也不能把任意算法产物变成另一个加载器接受的格式。
+一份合格的量化模型包至少要交代清楚：低位权重本身、缩放系数与零点等元数据，以及哪些敏感层保持浮点。若文件里的维度方向或打包顺序与算子要求不一致，加载器还需在启动期完成转置、重打包或转换成昇腾分形块排布（[ND/NZ 布局](tensor-layout.md)）。**只改配置文件里的精度标签既不会凭空生成量化数据，也无法把已舍入丢失的精度“变回”浮点**——想要把敏感层回退到高精度，必须重新导出或换回真实的高精度权重文件。同样，逐层描述文件（如 `quant_model_description.json`）只记录每层最终采用的精度标签，无法反推出离线制包时究竟用了哪种校准集或平滑算法（历史双机异构模型的两版描述快照对照见 [GLM 昇腾运行器与量化分册](glm-5-3-flash-ascend-runtime.md#双机-w8a8-逐层量化范围与-2058-vs-2081-gib-配方对照)）。
 
-**边界与例外：`v0.30.0` / `main` 的层类型注册与硬件分流。**
-
-- **静态与混合 W8A8 仅注册线性层**：在 `v0.30.0` 与 `main` 主基线上，静态 `W8A8` 与 PD 混合 `W8A8_MIX` 均只注册线性层（`linear`），`W8A8_MIX` 已移除旧版 `MoE` 注册。只有 `W8A8_DYNAMIC` 同时覆盖线性层与 MoE 专家。
-- **原生 `FP8_BLOCK` 按硬件分流**：在昇腾 950（A5）上，原生 `FP8_BLOCK` 会重组为 `MXFP8` 执行。在 A2/A3 上，`v0.30.0` 会反量化为 BF16 走非量化矩阵乘，`main` 则直接抛出 `NotImplementedError` 拒绝加载。
-
-## 复杂异构实战对照：GLM 双机 W8A8 包的落地边界
-
-历史 [GLM-5.3-Flash 双机部署算例](glm-5-3-flash-two-node.md#部署前提)（钉住 `vllm-ascend@db701c1f`）使用配套 INT8 W8A8 权重包，主线位置是加载阶段准备权重、[第 4 站](one-request.md#第-4-站-逐层前向每张卡上的形状通信和字节)使用量化算子。实际每层方案由描述文件决定。已取得并核对两份固定快照的逐层描述，二者的 MLA 投影精度存在差异，详见 [GLM 的逐层量化范围](quantization.md#哪些矩阵是-8-位哪些保持-bf16)。这些文件说明每层采用的精度，尚不能还原离线校准数据与工具配方，因此不能从“W8A8”推断它采用了 AWQ、GPTQ 或某一种平滑算法。
-
-混合精度允许敏感层保留更高精度，以较小容量代价换取质量。这里的“回退”是重新生成或加载具有相应高精度权重的层；已经舍入丢失的信息不会因改回浮点 dtype 自动恢复。选好候选后，还需做[精度、容量与性能验收](quantization-evaluation.md)。
+在 `v0.30.0` `vLLM Ascend` 主基线上，从方法名落到昇腾算子还有两条必须核对的硬边界：
+- **静态与 PD 混合 `W8A8` 仅覆盖普通线性层**：静态 `W8A8` 与面向预填充/解码（`PD`）分离的 `W8A8_MIX` 都只注册了普通线性层（`linear`），不覆盖混合专家层；同时支持线性层与混合专家层（`moe`）的昇腾主力方案是 `W8A8_DYNAMIC`（四版本窗口内的 `W4A8_DYNAMIC` 等演进见文末版本对照）。
+- **原生分块 `FP8_BLOCK` 按芯片代际分流**：在支持微缩放浮点的昇腾 950（A5）上，原生分块 `FP8` 会重组为 `MXFP8` 执行（`kv_b_proj` 或归约维非 32 倍数退回浮点）；在缺少原生 `FP8` 矩阵核的 Atlas A2/A3 上，`v0.30.0` 会静默反量化回 `model_dtype`（通常 `BF16`）走非量化矩阵乘，既不省显存也无 `FP8` 加速（从 `v0.34.0` 起已改为启动直接抛 `NotImplementedError` 拦截）。
 
 ## 常见误解
 
-- **动态量化等于 PTQ，静态量化等于 QAT？** 一个区分运行时系数，一个区分训练流程。
-- **AWQ 参考激活，就一定量化激活？** 原方法重点是低位权重，激活用于选择缩放。
-- **group size 越小一定越好？** 系数成本、算子支持和实际质量都需要一起比较。
-- **支持 INT4 的芯片能直接跑任意四位模型？** 元素编码、分组、打包、加载器和算子接口仍要一致。
-- **同属 W8A8，换个包就等价？** 这个标签没有描述分组、校准、保留浮点的层及量化元数据，换包时要逐项核对。
+- **「动态量化等于 PTQ，静态量化等于 QAT？」** 前一组区分推理时激活系数何时产生，后一组区分是否参与训练过程，两者互相正交。
+- **「AWQ 名字里带 Activation-aware，就说明它把激活也压成 4 位？」** 原方法面向仅权重量化（如 `W4A16`），参考激活只是为了找到重要通道并放大保护。
+- **「分组大小 `group_size` 越小一定越好？」** 组越小缩放系数开销越高，还受限于目标硬件算子是否原生支持，必须结合显存与实测速度综合权衡。
+- **「硬件支持 INT4，就能直接跑网上任意 4 位模型？」** 编码方式、分组方向、打包格式、加载器契约与算子接口必须全部严丝合缝。
+- **「都是 `W8A8` 模型包，随便换一个结果都一样？」** 这个标签既没说清 `INT8` 还是 `FP8`，也没交代分组、校准集和保留浮点的层，换包前必须逐项验货与重跑[量化验收](quantization-evaluation.md)。
+
+## 生产边界与防坑速查表
+
+| 边界项 / 常见踩坑 | 触发条件与精确约束（`v0.30.0` 主基线） | 失败表现与工程处置 |
+| --- | --- | --- |
+| **把 `W8A8` 静态或 `W8A8_MIX` 标给 MoE 层** | `v0.30.0` 中 `W8A8` 与 `W8A8_MIX` 仅注册 `linear`，未注册 `moe` | 加载直接抛 `NotImplementedError`；混合专家层须改用 `W8A8_DYNAMIC` 或保持 `"FLOAT"` |
+| **在 Atlas A2/A3 上加载原生分块 `FP8` 包** | A2/A3 无硬件 `FP8` 矩阵乘；`v0.30.0` 静默反量化回 `BF16`，`v0.34.0+` 直接抛错阻断 | 磁盘小了一半但显存弹回 2× 甚至溢出；A2/A3 生产部署请改用 ModelSlim `INT8 W8A8` 量化包 |
+| **融合层分片在描述文件里精度不一致** | 离线配方只给 `q_proj` 留浮点，但推理器把 `q/k/v` 融合成单个 `qkv_proj` | 加载期直接报分片精度不一致错误；同组融合投影必须保持一致的精度策略 |
+| **拿校准集充当验收集或省去反离群样本** | 看到动态 `W8A8` 就跳过 `anti_dataset`，或用同一批校准 prompt 报评测分 | 离群尖刺未压平导致严重掉点，或验收虚高掩盖线上退化；坚持双集隔离与独立业务评测 |
+| **把上游 `online` / `GGUF` / `bnb` 命令套到昇腾** | `vllm-gguf-plugin`、`vllm-bnb-plugin` 与上游 `online` 主要面向 GPU 生态 | 昇腾加载失败或落入不支持路径；昇腾优先以 ModelSlim 导出 `ascendV1` 配 `--quantization ascend` |
+| **误用 `mindie_format` 或只导出前几层调试包** | ModelSlim 脚本默认导出 `ascendV1`，设 `mindie_format` 会切换描述文件名；`layer_count=0` 才处理全部层 | 文件后缀虽同为 `safetensors` 却无法按常规加载或半截未量化；交付前核对全层导出与描述文件 |
 
 ## 对照源码
 
 ### 怎么开
 
-固定文档将 ModelSlim 产物通过 `--quantization ascend` 接入；LLM-Compressor 产物使用自身的配置识别。实际格式仍由加载器校验，完整逐层选择见 [W8A8 源码区](quantization.md#怎么开)。可阅读对应的[官方量化指南](https://docs.vllm.ai/projects/ascend/en/v0.23.0/user_guide/feature_guide/quantization.html)。
-
-该指南使用 ModelSlim 26.0.0。其 Qwen3-MoE 示例要求制作环境的 Transformers 4.51.0；这是该工具配方的要求，推理环境仍按[Ascend 软件配套](cann-hccl.md#装了-cann为什么还不能直接运行模型)准备。以下片段对应 **Qwen3-30B-A3B 的 W8A8 混合量化**，在配方的 `example/Qwen3-MOE` 目录运行，两个模型路径换成实际输入与输出目录，校准 JSON 使用配方自带文件或经验证的对应数据；自定义模型代码需要可信来源：
+昇腾官方量化指南推荐将 `ModelSlim`（指南对应 `26.0.0`）产物通过 `--quantization ascend` 接入，`LLM-Compressor` 产物通过自带 `compressed-tensors` 配置识别；逐层选路细节见 [W8A8 与 Ascend 量化源码区](quantization.md#怎么开)。以 `Qwen3-30B-A3B` 的 `W8A8` 混合精度配方为例，在 `example/Qwen3-MOE` 目录执行离线制包（默认导出 `ascendV1` 与 `quant_model_description.json`，`layer_count=0` 处理全部层；若切到 `Qwen3-235B-A22B` 需按指南另加 `--rot` 开启旋转预处理，切到 `mindie_format` 会生成面向旧版昇腾 MindIE 推理引擎的描述文件名）：
 
 ```bash
 python3 quant_qwen_moe_w8a8.py \
@@ -366,47 +295,26 @@ python3 quant_qwen_moe_w8a8.py \
   --trust_remote_code True
 ```
 
-同一指南为 Qwen3-235B-A22B 的 W8A8 配方另加 `--rot`，开启基于旋转矩阵的预处理；模型换了，应使用对应配方。在本文固定配方中，`layer_count=0` 才处理全部层；调试时仅选前几层的结果不能当作完整模型。默认导出 `ascendV1` 格式和 `quant_model_description.json`；`mindie_format` 切换为面向旧 MindIE 的保存方式及另一描述文件名，不能仅因后缀仍是 safetensors 就认作同一加载格式。进入推理阶段后指向输出目录；`--quantization ascend` 选择的是加载方法，不会替你执行这段离线校准脚本。
-
-若研究的是**上游支持设备上的加载时量化**，`--quantization` 选择方法，`--quantization-config` 描述该方法要处理哪些层。下面是固定上游四版都能表达的参数结构片段，模型与设备还须支持所选方法；它不用于替换上面的 Ascend 双机配置：
+若在上游支持的 GPU 平台上使用**加载时在线量化**，`--quantization` 选预设（如 `fp8_per_tensor`、`fp8_per_block`、`mxfp8`、`mxfp4` 或 `online`），`--quantization-config` 按 `linear`、`moe`、`ignore`（支持精确名、`re:` 正则与 `fnmatch` 通配）或逐层 `targets`（与 `linear`/`moe` 互斥）精细指定：
 
 ```bash
 --quantization online \
 --quantization-config '{"linear":{"weight":"fp8_per_tensor_static"},"ignore":["lm_head"]}'
 ```
 
-Python 对应 `quantization="online"` 与 `quantization_config={...}`。此例只给 `linear`，没有给 `moe`，所以不能理解成全模型所有权重都会变成 FP8。默认 `linear=None`、`moe=None`、`ignore=[]`；`online` 本身没有替你选择数值格式。只传配置而不选方法，也不能保证一个普通浮点模型会走 online 路径。
-
-`--quantization fp8_per_tensor` 之类简写会展开为预设。显式配置覆盖的是整份 linear 或 moe 规格，不是替预设逐个补字段。例如仅填写 `linear.activation`，不会自动保留预设的 `linear.weight`。所列纯 online 消费者在 weight 未设时不启动该层的在线权重量化；选好已实现的 weight 方案后，再显式填写 activation 会被拒绝。已有量化 checkpoint 的激活覆盖另由相应配置类决定，不能从字段存在推断任意组合都可用。
+在 `v0.30.0` 上游中，只传预设简写时未显式覆盖的字段继承预设默认值；已量化检查点也可叠加 `--quantization-config` 为未量化层补做加载期压缩或覆盖激活格式。注意上游与昇腾插件允许按同名覆盖配置类（如 `mxfp8` / `modelopt_mxfp8`），且 `C8-MXFP` 仅适用于标准全注意力层并须显式传 `--kv-cache-dtype mxfp8`，不可仅凭参数字符串套用跨平台假设。
 
 ### 会报什么错
 
-缺层描述、融合分片的精度不一致、方法与层类型组合未注册，都可能在加载时失败。能够加载也只证明通过了这部分契约，质量与执行收益继续由验收页判断。
-
-上游还会拒绝显式方法与识别到的 checkpoint 方法冲突、不支持的设备能力或激活 dtype，以及缺少所需量化配置的情况。按“模型包 → 方法识别 → 配置解析 → 层与融合分片 → 算子”的顺序定位，能区分文件格式问题和执行支持问题；改一个方法名无法补出缺失的权重或 scale。
+缺逐层描述键、融合分片精度不一致、`(quant_type, layer_type)` 组合未注册（如把 `W8A8`/`W8A8_MIX` 标到 `moe`），以及 `targets` 与 `linear`/`moe` 同时传参，都会在加载期直接报错；排查按“模型包元数据 → 方法识别 → 配置解析 → 层与融合分片 → 目标芯片算子”五步顺序定位最快。
 
 ### 开销和什么时候别开
 
-PTQ 要承担校准、搜索或重构成本，QAT 还需要训练；推理阶段有系数、动态量化、反量化和布局成本。缺少目标算子、校准覆盖或质量余量时，先保留已验证的高精度方案，缩小候选到某些层再比较。
-
-### 版本差异
-
-按知识库四版本正式钉点核对：`v0.23.0`（`2c59ff10` / `0fc695fc`）、`v0.26.0rc`（`2ed6cbba` / `568afb3a`）、`v0.30.0` 主基线（`c09d3e20` / `ced6857a`）与 `main`（`8d6180e2` / `ba15685a`）；ModelSlim 26.0.0 与 Qwen3-MoE 制作示例另核对 `msmodelslim@3b3f5151`，不据此反推 GLM 未公开配方。下表覆盖 Ascend 注册表、原生 `FP8_BLOCK` 分流与上游加载时量化接口：
-
-| 核对维度 | `v0.23.0`（`2c59ff10` / `0fc695fc`） | `v0.26.0rc`（`2ed6cbba` / `568afb3a`） | `v0.30.0`（`c09d3e20` / `ced6857a`，主基线） | `main`（`8d6180e2` / `ba15685a`） |
-| --- | --- | --- | --- | --- |
-| `W8A8_MIX` 注册范围 | 同时注册 `linear` 与 `moe`（`w8a8_pdmix.py#L36,#L88`） | 同时注册 `linear` 与 `moe`，但对 `moe` 发出弃用告警（`w8a8_pdmix.py#L37,#L89-L95`） | **仅注册 `linear`**（`w8a8/w8a8_pdmix.py#L36-L56`），移除旧 `moe` 注册（P 侧动态、D 侧静态均只用于线性层） | 同 `v0.30.0`（`w8a8/w8a8_pdmix.py#L36-L56`），仅注册 `linear` |
-| `W8A8` 静态 vs `W8A8_DYNAMIC` 覆盖 | `W8A8` 静态面向线性层，`W8A8_DYNAMIC` 覆盖线性层与 MoE 专家 | 同左 | 明确拆分：`W8A8`（`w8a8_static.py#L33`）**仅注册 `linear`**；`W8A8_DYNAMIC`（`w8a8_dynamic.py#L60,#L146`）同时注册 `linear` 与 `moe` 专家 | 同 `v0.30.0`（另扩展 `W4A8_DYNAMIC` 同时覆盖 `linear` 与 `moe`） |
-| 原生 `FP8_BLOCK` 硬件分流 | 无原生 block-wise FP8 重组路径 | 无该原生路径 | 校验 block-wise + dynamic（`fp8_config.py#L26-L80`）；**A5（950）转为 `MXFP8` 执行**（`kv_b_proj` 或未对齐归约维回退 `model_dtype`）；**A2/A3 反量化为 `model_dtype`（如 BF16）后走 `unquantized_gemm`**（`fp8_block.py#L178-L260`） | A5 延续转 `MXFP8`（`fp8_block.py#L207-L345`）；**A2/A3 在 `_require_fp8_weight_matmul()` 直接抛 `NotImplementedError`**（`#L114-L128`），不再静默反量化为双倍显存的 BF16 |
-| 上游 online 量化与 ModelOpt MXFP8 | `linear` / `moe` / `ignore` + 基础 FP8 预设；显式预量化方法拒绝叠加 `quantization-config` | 新增 per-channel FP8 与仅 MoE 的 `nvfp4_per_token` 预设（限 Blackwell/FlashInfer） | 新增按层 `targets` 与预量化组合，支持 MXFP4/MXFP8 延迟识别；Ascend 注册自有 `modelopt_mxfp8` 配置类并新增 `C8-MXFP`（需显式 `--kv-cache-dtype mxfp8`，限标准 full Attention，`modelslim_config.py#L798-L840`） | 上游 `QuantKey` / `QuantSpec` 延续 `targets` 与 `activation: null` 显式校验（`quantization.py#L70-L115`）；Ascend 延续同名 MXFP8 注册与 `C8-MXFP` |
-
-上游注册表允许插件覆盖同名配置类，因此看到 `mxfp8` / `modelopt_mxfp8` 字符串不能直接推断走上游在线转换；同样，`C8-MXFP` 面向标准 full Attention，不适用于 GDN/Mamba/encoder 状态（详情见 [量化版本对照](quantization.md#版本差异)）。
+`PTQ` 要承担离线校准、平滑搜索或逐块重构成本，`QAT` 还需完整微调资源；推理期有系数存储、动态量化、反量化与 `FRACTAL_NZ` 布局转换开销。缺少目标硬件算子支持、代表性校准覆盖或精度预算余量时，应先保留高精度基线，再按敏感度逐层缩小量化范围。
 
 ### 源码位置
 
-- 校准和量化粒度的基础见 PyTorch 实践说明 [S1]；QAT 的伪量化、导出与训练成本见 PyTorch QAT 说明 [S2]。
-- SmoothQuant 的等价缩放见论文 §4 [S3]；AWQ 的激活统计、通道缩放和 weight-only 范围见 §3 [S4]；GPTQ 的目标与分块补偿见 §3–4 [S5]；QLoRA 的冻结基座和适配器训练见原论文 [S6]。
-- 四版 ModelSlim 指南与 Qwen3-MoE 配方脚本见来源 7–10 与 55–60（未执行 NPU 量化，不据此反推 GLM 未公开校准数据）。
-- 四版 `W8A8_MIX`（移除 `moe`）、`W8A8` 静态 vs `W8A8_DYNAMIC`、原生 `FP8_BLOCK`（A5 转 MXFP8 vs A2/A3 `v0.30.0` 反量化 BF16 / `main` `NotImplementedError`）与 `C8-MXFP` 分别见来源 61–72（`2c59ff10`/`2ed6cbba` `w8a8_pdmix.py`、`c09d3e20` `w8a8_pdmix.py#L36-L56`、`w8a8_static.py#L33-L43`、`w8a8_dynamic.py#L60-L150`、`fp8_block.py#L178-L260`、`fp8_config.py#L26-L80`、`modelslim_config.py#L798-L840`，以及 `8d6180e2` `fp8_block.py#L114-L128`、`#L207-L345`）[C63][C64][C65][C66][C70]。
-- 制作模型包、加载转换、工具产物（LLM-Compressor、AutoAWQ、GPTQModel、AutoRound、ModelOpt、Quark、TorchAO、bitsandbytes、GGUF 插件）及上游四版 `quantization.py` 配置定义见来源 16–54 与 73（`ba15685a:vllm/config/quantization.py#L70-L115`）[C73]；逐层精度以 [GLM 的量化描述](quantization.md#哪些矩阵是-8-位哪些保持-bf16)所列固定文件为准。
-- 0.01 的误差传播、256 项分组账和通道缩放小例子采用教学数据 [A]，相应算术为推导 [D]；此处未执行量化工具或 NPU/GPU 推理实测，工具支持与运行效果仍须按目标环境验收。
+- **通用量化、校准与算法论文**：校准流程与粒度定义见 PyTorch 量化实践指南 [S1]，`QAT` 伪量化与导出成本见 PyTorch QAT 说明 [S2]；`SmoothQuant` 等价缩放见论文 §4 [S3]，`AWQ` 通道保护与仅权重量化边界见论文 §3 [S4]，`GPTQ` 近似二阶信息与分块补偿见论文 §3–4 [S5]，`QLoRA` 冻结量化基座与低秩适配器见原论文 [S6]。
+- **昇腾离线制包与注册实现（`v0.30.0`）**：`ModelSlim 26.0.0` 与 `LLM-Compressor` 官方指南见 `quantization.md` [S7]，`Qwen3-MoE` 双样本混合精度脚本见 `quant_qwen_moe_w8a8.py` [S8]；昇腾 `W8A8_MIX` 与静态 `W8A8` 仅注册 `linear` 见 `w8a8_pdmix.py` [C15] 与 `w8a8_static.py` [C16]，`W8A8_DYNAMIC` 覆盖 `linear` 与 `moe` 见 `w8a8_dynamic.py` [C17]，原生 `FP8_BLOCK` 在 950 重组 `MXFP8` 而 A2/A3 反量化回 `model_dtype` 见 `fp8_block.py` [C18]，`C8-MXFP` 仅限标准全注意力层与 `--kv-cache-dtype mxfp8` 开关见 `modelslim_config.py` [C19]。
+- **上游工具生态、加载期量化与独立插件（`v0.30.0`）**：上游量化工具与硬件兼容矩阵总览见 `docs/features/quantization/README.md` [S9]，加载期 `online` 量化配置、`targets`/`ignore` 与已量化包组合见 `online.md` [S10] 及 `vllm/config/quantization.py` [C13]，加载期 `meta` 设备占位与分块转权见 `online/fp8.py` [C14]；独立外部插件 `vllm-gguf-plugin` 与 `vllm-bnb-plugin` 入口见 `gguf.md` [S11] 与 `bnb.md` [S12]。
+- **教学设定与推导边界**：`0.01` 误差传播、`256` 项 `INT4` 分组账与 $x=(20,1)$ 通道缩放例采用教学示意数据 [A]，相应字节与步长算术为静态推导 [D]；实际部署收益与质量掉点须按目标 NPU 与业务集实测确认。

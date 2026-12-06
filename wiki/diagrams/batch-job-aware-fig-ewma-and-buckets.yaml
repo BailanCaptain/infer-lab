@@ -6,5 +6,5 @@ size: [900, 440]
 pins:
   - source: 'vllm-ascend@c09d3e20:vllm_ascend/core/batch_job_aware_scheduler.py#L57-L175'
     symbols: ['JobNameParser', 'JobDecodeEstimator', 'predict', 'observe']
-  - source: 'vllm-ascend@2ed6cbba:vllm_ascend/core/batch_job_aware_scheduler.py#L315-L333'
+  - source: 'vllm-ascend@c09d3e20:vllm_ascend/core/batch_job_aware_scheduler.py#L315-L333'
     symbols: ['peek_best_fit_request']

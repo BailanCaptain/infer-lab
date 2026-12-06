@@ -31,8 +31,8 @@
     <text x="36" y="95" font-size="13.5" fill="#4d5652">架构 · 尺寸 · text_config</text>
     <line x1="282" y1="78" x2="302" y2="78" stroke="#4d5652" stroke-width="1.5" marker-end="url(#ahInk)"/>
     <rect x="306" y="46" width="304" height="64" rx="8" fill="#e8edff" stroke="#4c65b6" stroke-width="1.4"/>
-    <text x="318" y="71" font-family="var(--font-mono)" font-size="14.5" font-weight="700" fill="#17211f">get_config</text>
-    <text x="318" y="95" font-family="var(--font-mono)" font-size="13.5" fill="#4c65b6">ModelArchitectureConfig</text>
+    <text x="318" y="71" font-size="14.5" font-weight="700" fill="#17211f">读取配置与解析架构尺寸</text>
+    <text x="318" y="95" font-size="13.5" fill="#4c65b6">确定层数、隐藏维与单头维度</text>
     <line x1="610" y1="78" x2="630" y2="78" stroke="#b54237" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#ahDanger)"/>
     <rect x="634" y="46" width="254" height="64" rx="8" fill="#fff0e9" stroke="#b54237" stroke-width="1.4"/>
     <text x="646" y="71" font-size="14.5" font-weight="700" fill="#b54237">坑 1：head_dim != H/n_q</text>
@@ -45,8 +45,8 @@
     <text x="36" y="171" font-size="13.5" fill="#4d5652">切词 · chat_template.jinja</text>
     <line x1="282" y1="154" x2="302" y2="154" stroke="#4d5652" stroke-width="1.5" marker-end="url(#ahInk)"/>
     <rect x="306" y="122" width="304" height="64" rx="8" fill="#ddf4ef" stroke="#087f73" stroke-width="1.4"/>
-    <text x="318" y="147" font-family="var(--font-mono)" font-size="14.5" font-weight="700" fill="#17211f">resolve_chat_template</text>
-    <text x="318" y="171" font-family="var(--font-mono)" font-size="13.5" fill="#087f73">_get_and_verify_max_len</text>
+    <text x="318" y="147" font-size="14.5" font-weight="700" fill="#17211f">解析对话模板与核对长度上限</text>
+    <text x="318" y="171" font-size="13.5" fill="#087f73">回落查找模板并校验上下文上限</text>
     <line x1="610" y1="154" x2="630" y2="154" stroke="#b54237" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#ahDanger)"/>
     <rect x="634" y="122" width="254" height="64" rx="8" fill="#fff0e9" stroke="#b54237" stroke-width="1.4"/>
     <text x="646" y="147" font-size="14.5" font-weight="700" fill="#b54237">坑 2：最大长度静音截断</text>
@@ -59,8 +59,8 @@
     <text x="36" y="247" font-size="13.5" fill="#4d5652">几十 GiB 分片与 weight_map</text>
     <line x1="282" y1="230" x2="302" y2="230" stroke="#4d5652" stroke-width="1.5" marker-end="url(#ahInk)"/>
     <rect x="306" y="198" width="304" height="64" rx="8" fill="#fff4cf" stroke="#c78300" stroke-width="1.4"/>
-    <text x="316" y="223" font-family="var(--font-mono)" font-size="14.5" font-weight="700" fill="#17211f">DefaultModelLoader</text>
-    <text x="316" y="247" font-family="var(--font-mono)" font-size="13.5" fill="#936300">filter_duplicate_safetensors_files</text>
+    <text x="318" y="223" font-size="14.5" font-weight="700" fill="#17211f">按分片映射装载并剔除重复权重</text>
+    <text x="318" y="247" font-size="13.5" fill="#936300">核对缺片并滤掉重复合并权重</text>
     <line x1="610" y1="230" x2="630" y2="230" stroke="#c78300" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#ahWeight)"/>
     <rect x="634" y="198" width="254" height="64" rx="8" fill="#fff4cf" stroke="#c78300" stroke-width="1.4"/>
     <text x="646" y="223" font-size="14.5" font-weight="700" fill="#936300">坑 3：分片索引防重校验</text>
@@ -73,7 +73,7 @@
     <text x="36" y="323" font-size="13.5" fill="#4d5652">出厂 temperature / top_p</text>
     <line x1="282" y1="306" x2="302" y2="306" stroke="#4d5652" stroke-width="1.5" marker-end="url(#ahInk)"/>
     <rect x="306" y="274" width="304" height="64" rx="8" fill="#ece9df" stroke="#66716d" stroke-width="1.4"/>
-    <text x="318" y="299" font-family="var(--font-mono)" font-size="14.5" font-weight="700" fill="#17211f">try_get_generation_config</text>
+    <text x="318" y="299" font-size="14.5" font-weight="700" fill="#17211f">读取出厂采样与停词预设</text>
     <text x="318" y="323" font-size="13.5" fill="#4d5652">缺失时从 config.json 提取</text>
     <line x1="610" y1="306" x2="630" y2="306" stroke="#c78300" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#ahWeight)"/>
     <rect x="634" y="274" width="254" height="64" rx="8" fill="#fff4cf" stroke="#c78300" stroke-width="1.4"/>
@@ -87,8 +87,8 @@
     <text x="36" y="399" font-size="13.5" fill="#4d5652">或内嵌 quantization_config</text>
     <line x1="282" y1="382" x2="302" y2="382" stroke="#4d5652" stroke-width="1.5" marker-end="url(#ahInk)"/>
     <rect x="306" y="350" width="304" height="64" rx="8" fill="#f7e7f2" stroke="#9a4b86" stroke-width="1.4"/>
-    <text x="316" y="375" font-family="var(--font-mono)" font-size="14.5" font-weight="700" fill="#17211f">maybe_auto_detect_quantization</text>
-    <text x="316" y="399" font-family="var(--font-mono)" font-size="13.5" fill="#9a4b86">detect_quantization_method</text>
+    <text x="318" y="375" font-size="14.5" font-weight="700" fill="#17211f">自动识别量化格式与校验门禁</text>
+    <text x="318" y="399" font-size="13.5" fill="#9a4b86">探测昇腾描述文件或通用量化配置</text>
     <line x1="610" y1="382" x2="630" y2="382" stroke="#9a4b86" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#ahComm)"/>
     <rect x="634" y="350" width="254" height="64" rx="8" fill="#f7e7f2" stroke="#9a4b86" stroke-width="1.4"/>
     <text x="646" y="375" font-size="14.5" font-weight="700" fill="#9a4b86">量化门禁：自动转 ascend</text>

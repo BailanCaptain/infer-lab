@@ -406,3 +406,45 @@ class FirstPosOnlyChildConfig:
     ["FirstPosOnlyChildConfig", "second", "int", "7", 'additional_config["first_posonly"]["second"]'],
   ]);
 });
+
+it("resolves ast.Starred *_RUNTIME_CONFIG_STRIP_KEYS imports and excludes internal non-user megamoe_shared_expert_fusion", () => {
+  const rows = scanSources({
+    "vllm_ascend/observability/runtime_config/__init__.py": `type Alias[T] = list[T]
+ADDITIONAL_CONFIG_STRIP_KEYS: frozenset[str] = frozenset({
+    "runtime_config",
+    "runtime_config_hot_reload",
+    "internal_runtime_only",
+})
+def build_runtime_config_from_additional(additional_config):
+    a = additional_config.get("runtime_config")
+    b = additional_config.get("runtime_config_hot_reload")
+    return a, b
+`,
+    "vllm_ascend/ascend_config.py": `@config
+class AscendConfig:
+    runtime_config: Any = None
+    runtime_config_hot_reload: bool = False
+    internal_runtime_only: bool = False
+    # Derived from enable_fused_mc2=3. Internal flag, not user-settable.
+    megamoe_shared_expert_fusion: bool = False
+    enable_fused_mc2: int = 0
+
+def init_ascend_config(vllm_config):
+    from vllm_ascend.observability.runtime_config import (
+        ADDITIONAL_CONFIG_STRIP_KEYS as _RUNTIME_CONFIG_STRIP_KEYS,
+    )
+    _NON_USER_INPUT_KEYS = {
+        *_RUNTIME_CONFIG_STRIP_KEYS,
+    }
+    return AscendConfig()
+`,
+  }).filter((p) => p.form === "field");
+  const confidence = Object.fromEntries(rows.map((p) => [p.name, p.confidence]));
+  expect(confidence).toEqual({
+    runtime_config: "certain",
+    runtime_config_hot_reload: "certain",
+    internal_runtime_only: "suspect",
+    megamoe_shared_expert_fusion: "suspect",
+    enable_fused_mc2: "certain",
+  });
+});

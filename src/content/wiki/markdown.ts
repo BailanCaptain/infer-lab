@@ -603,36 +603,57 @@ function wrapCollapsibleSection(
   };
 }
 
+const SLICE_DIFF_HEADING = "版本差异";
+
 /**
- * 从参数页「## 对照源码」开头切出人工核验的完整四版本演进表（可选前导一句说明段落 + 首张 table），
+ * 从参数页「## 对照源码」开头切出人工核验或切片合成的完整四版本演进表
+ * （支持可选前导 `### 版本差异` 标题 + 可选说明段落 + 首张 table），
  * 剩余的 `[C#]` 源码锚点与待核说明留在折叠区内。
  */
-function extractLeadingVersionBlock(nodes: HastNode[]): { hoisted: HastNode[]; rest: HastNode[] } | null {
+function extractLeadingVersionBlock(
+  nodes: HastNode[],
+): { hoisted: HastNode[]; rest: HastNode[]; strippedHeadingId?: string } | null {
   const elementIndices: number[] = [];
   for (let i = 0; i < nodes.length; i++) {
     const n = nodes[i];
     if (!n || isWhitespaceText(n)) continue;
     elementIndices.push(i);
-    if (elementIndices.length >= 2) break;
+    if (elementIndices.length >= 3) break;
   }
   if (elementIndices.length === 0) return null;
 
-  const firstIdx = elementIndices[0]!;
-  const firstNode = nodes[firstIdx];
+  let cursor = 0;
+  let strippedHeadingId: string | undefined;
+  const firstNode = nodes[elementIndices[0]!];
+  if (
+    firstNode?.type === "element" &&
+    firstNode.tagName === "h3" &&
+    (textOf(firstNode).trim() === SLICE_DIFF_HEADING ||
+      textOf(firstNode).trim() === PARAM_VERSION_MATRIX_HEADING)
+  ) {
+    strippedHeadingId =
+      typeof firstNode.properties?.id === "string" ? firstNode.properties.id : SLICE_DIFF_HEADING;
+    cursor = 1;
+  }
+  if (cursor >= elementIndices.length) return null;
+
+  const startIdx = elementIndices[cursor]!;
+  const headNode = nodes[startIdx];
   let tableIdx = -1;
-  if (firstNode?.type === "element" && firstNode.tagName === "table") {
-    tableIdx = firstIdx;
-  } else if (firstNode?.type === "element" && firstNode.tagName === "p" && elementIndices.length >= 2) {
-    const secondIdx = elementIndices[1]!;
-    const secondNode = nodes[secondIdx];
-    if (secondNode?.type === "element" && secondNode.tagName === "table") {
-      tableIdx = secondIdx;
+  if (headNode?.type === "element" && headNode.tagName === "table") {
+    tableIdx = startIdx;
+  } else if (headNode?.type === "element" && headNode.tagName === "p" && cursor + 1 < elementIndices.length) {
+    const nextIdx = elementIndices[cursor + 1]!;
+    const nextNode = nodes[nextIdx];
+    if (nextNode?.type === "element" && nextNode.tagName === "table") {
+      tableIdx = nextIdx;
     }
   }
   if (tableIdx < 0) return null;
   return {
-    hoisted: nodes.slice(0, tableIdx + 1),
+    hoisted: nodes.slice(startIdx, tableIdx + 1),
     rest: nodes.slice(tableIdx + 1),
+    ...(strippedHeadingId ? { strippedHeadingId } : {}),
   };
 }
 
@@ -703,6 +724,20 @@ export function rehypeCollapsibleSourceSection() {
                   },
                   children: [],
                 },
+                ...(split.strippedHeadingId && split.strippedHeadingId !== PARAM_VERSION_MATRIX_HEADING
+                  ? [
+                      {
+                        type: "element" as const,
+                        tagName: "span",
+                        properties: {
+                          id: split.strippedHeadingId,
+                          className: ["wiki-legacy-anchor"],
+                          ariaHidden: "true",
+                        },
+                        children: [],
+                      },
+                    ]
+                  : []),
                 { type: "text", value: PARAM_VERSION_MATRIX_HEADING },
               ],
             });

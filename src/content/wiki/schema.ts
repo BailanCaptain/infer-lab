@@ -120,22 +120,25 @@ export function parseRepoRef(ref: string): RepoRef | null {
 }
 
 const idField = z.string().regex(ID_RE, "id 必须是 kebab-case");
+export const TOC_PART_IDS = [
+  "models",
+  "inference",
+  "execution",
+  "hardware",
+  "distributed",
+  "disaggregation",
+  "onboarding",
+  "performance",
+  "cases",
+  "rfork",
+  "params",
+  "references",
+] as const;
+export type TocPartId = (typeof TOC_PART_IDS)[number];
+
 export const tocPlacementSchema = z
   .object({
-    part: z.enum([
-      "guide",
-      "models",
-      "inference",
-      "hardware",
-      "distributed",
-      "disaggregation",
-      "architecture",
-      "performance",
-      "cases",
-      "references",
-      "rfork",
-      "params",
-    ]),
+    part: z.enum(TOC_PART_IDS),
     section: z.string().trim().min(1).max(80),
   })
   .strict();
@@ -196,6 +199,8 @@ const pageFrontmatterObjectSchema = z.object({
   /** 旧标题锚点映射：改名 H2/H3 时将旧锚点映射到新标题文本或锚点 slug，由 rehype 注入兼容定位点 */
   legacyAnchors: legacyAnchorsSchema.optional(),
   title: z.string().min(1),
+  /** 目录/面包屑使用的精炼单行短标题；文章正文 H1 始终保留完整 title */
+  shortTitle: z.string().trim().min(1).max(60).optional(),
   type: z.enum(PAGE_TYPES),
   origin: z.enum(PAGE_ORIGINS).default("seed"),
   summary: z.string().min(1).max(200, "summary 是一句话，不超过 200 字"),
@@ -586,6 +591,7 @@ export const readerSearchIndexPageSchema = z.object({
   file: z.string().optional(),
   legacyIds: z.array(idField).optional(),
   title: z.string().min(1),
+  shortTitle: z.string().min(1).optional(),
   displayTitle: z.string().min(1).optional(),
   aliases: z.array(z.string().min(1)).default([]),
   summary: z.string(),

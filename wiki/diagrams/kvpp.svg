@@ -154,6 +154,6 @@
   <text x="30" y="53" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13.5" font-weight="400" fill="var(--color-ink-muted, #66716d)" font-style="italic">层号</text>
   <text x="476" y="53" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13.5" font-weight="400" fill="var(--color-ink-muted, #66716d)" font-style="italic">层号</text>
   <text x="24" y="244" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13.5" font-weight="700" fill="var(--color-ink, #17211f)">新 token 逐层往下算：每层的历史由这层的常驻卡发来</text>
-  <text x="24" y="418" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13.5" font-weight="400" fill="var(--color-ink-muted, #66716d)" font-style="italic">以第 2 层为例：卡 1 常驻这一层，把它整层发给卡 0、2、3 的暂存区；随后 4 张卡照旧各算自己那几个头，TP 分工不变。</text>
+  <text x="24" y="418" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13.5" font-weight="400" fill="var(--color-ink-muted, #66716d)" font-style="italic">以第 2 层为例：卡 1 常驻这一层，把它整层发给卡 0、2、3 的暂存区；随后 4 张卡照旧各算自己那几个头，张量并行 TP 分工不变。</text>
   <text x="24" y="446" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13.5" font-weight="400" fill="var(--color-ink-muted, #66716d)" font-style="italic">暂存区里的副本用完就让给后面的层；只有常驻卡上的那份一直保留。</text>
 </svg>

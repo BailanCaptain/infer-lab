@@ -1,0 +1,61 @@
+pageId: kv-cache-quantization
+baseline: releases/v0.30.0
+versions:
+  - releases/v0.30.0
+  - releases/v0.32.0rc
+  - releases/v0.34.0
+  - main
+updated: "2026-12-03"
+summary: >-
+  GQA INT8 C8 静态校准门槛、32 倍数页长与 MooncakeConnector 拦截在四版本间保持稳定；主要演进集中在 v0.34.0 起 MXFP8 PD 传输新增支持 AscendStoreConnector（Memcache）、TurboQuant 随一代运行器退役移除 VLLM_USE_V2_MODEL_RUNNER 显式断言，以及 FA 量化支持投机草稿量化配置透传。
+matrix:
+  - aspect: GQA INT8 C8 与页长/PD 守卫
+    cells:
+      releases/v0.30.0: "需 ModelSlim 静态 `kv_cache_type: C8` 与 scale，`block_size % 32 == 0`，未校准传 `int8` 抛 `ValueError`，禁普通 `MooncakeConnector`"
+      releases/v0.32.0rc: "延续同等静态校准、`block_size % 32 == 0` 与连接器拦截 [C4]"
+      releases/v0.34.0: "延续同等规则与断言"
+      main: "延续同等规则与断言"
+  - aspect: MXFP8 C8 页大小与 PD 传输连接器
+    cells:
+      releases/v0.30.0: "强制 `512` 词核块页，不支持上下文并行（PCP/DCP）；PD 传输仅允许 `MooncakeConnectorV1` 搬运四份张量（K/V + 双尺度）[C2]"
+      releases/v0.32.0rc: "`get_supported_kernel_block_sizes` 增选参 `kv_cache_spec`，仍返 `[512]` 且仅允许 `MooncakeConnectorV1` [C5]"
+      releases/v0.34.0: "PD 传输扩展支持 `MooncakeConnectorV1` 或 `AscendStoreConnector`（Memcache 后端）搬运四份缓存张量 [C9]"
+      main: "延续 `MooncakeConnectorV1` 与 `AscendStoreConnector`（Memcache）双传输支持"
+  - aspect: FA 量化（MLA）门控与草稿配置
+    cells:
+      releases/v0.30.0: "须配 `--kv-cache-dtype fp8/int8` 且权重包带 `fa_quant_type`；按 `FP8_ATTENTION`（硬件原生 FP8 注意力能力标志）区分全生效（昇腾 950/A5）与仅 PD 解码端（Atlas A2/A3）"
+      releases/v0.32.0rc: "延续相同 `FP8_ATTENTION` 硬件与角色门控"
+      releases/v0.34.0: "`enable_fa_quant` 新增 `draft_quant_config` 参数以适配投机草稿模型缓存精度 [C11]"
+      main: "延续 `draft_quant_config` 投机草稿适配"
+  - aspect: TurboQuant 4-bit 运行器门槛与按层跳过
+    cells:
+      releases/v0.30.0: "仅 A2/A3；DeepSeek V4 路要求 `VLLM_USE_V2_MODEL_RUNNER=1` 与 `indexer_kv_dtype='int8'`；支持 `--kv-cache-dtype-skip-layers`（A5 自动跳过 MiniMax-M3 GQA 层）"
+      releases/v0.32.0rc: "延续 DeepSeek V4 `use_v2_model_runner` 检查与 `--kv-cache-dtype-skip-layers`"
+      releases/v0.34.0: "因全面切换二代运行器移除 `use_v2_model_runner` 显式断言 [C10]；延续 `--kv-cache-dtype-skip-layers`"
+      main: "延续无一代运行器断言的 `TurboQuant` 校验与按层跳过机制 [C15]"
+notes: |
+  ### 升级关注点
+  - 从 `v0.30.0` 升级至 `v0.34.0+` 后，若使用 `MXFP8` 做 PD 分离传输，除 `MooncakeConnectorV1` 外现已可选 `AscendStoreConnector`（Memcache 后端）完整同步 K/V 及双 E8M0 缩放张量。
+  - `GLM-5.3-Flash` 历史绑定镜像（`db701c1f`）主缓存锁定 `BF16`、稀疏 C8 强制关闭及 1 字节假设重定块至 `1,152` token 的完整账本已独立归档至 [GLM 双池状态与 MTP 分册](glm-5-3-flash-kv-and-mtp.md#混合模型批调度偏差与-kv-量化重定块推演)。
+sources:
+  - "vllm-ascend@c09d3e20:vllm_ascend/attention/attention_c8_mxfp.py#L380-L410"
+  - "vllm-ascend@c09d3e20:vllm_ascend/attention/attention_c8_mxfp.py#L868-L895"
+  - "vllm-ascend@c09d3e20:vllm_ascend/quantization/methods/kv_cache/turboquant/config.py#L56-L78"
+  - "vllm-ascend@8b228fa5:vllm_ascend/attention/attention_v1.py#L1593-L1655"
+  - "vllm-ascend@8b228fa5:vllm_ascend/attention/attention_c8_mxfp.py#L384-L412"
+  - "vllm-ascend@8b228fa5:vllm_ascend/platform.py#L840-L855"
+  - "vllm@5df63a72:vllm/config/cache.py#L164-L169"
+  - "vllm-ascend@7f89bbb5:vllm_ascend/attention/attention_v1.py#L1680-L1742"
+  - "vllm-ascend@7f89bbb5:vllm_ascend/attention/attention_c8_mxfp.py#L868-L886"
+  - "vllm-ascend@7f89bbb5:vllm_ascend/quantization/methods/kv_cache/turboquant/config.py#L56-L76"
+  - "vllm-ascend@7f89bbb5:vllm_ascend/quantization/utils.py#L262-L315"
+  - "vllm@62d4bc3c:vllm/config/cache.py#L290-L296"
+  - "vllm-ascend@9228f19e:vllm_ascend/attention/attention_c8_mxfp.py#L868-L886"
+  - "vllm-ascend@9228f19e:vllm_ascend/quantization/methods/kv_cache/turboquant/config.py#L56-L76"
+  - "vllm-ascend@9228f19e:vllm_ascend/platform.py#L1005-L1020"
+  - "vllm@c410543d:vllm/config/cache.py#L291-L297"
+verified:
+  - releases/v0.30.0
+  - releases/v0.32.0rc
+  - releases/v0.34.0
+  - main

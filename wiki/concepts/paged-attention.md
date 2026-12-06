@@ -1,6 +1,6 @@
 ---
 id: paged-attention
-title: PagedAttention（分页注意力）
+title: PagedAttention：把 KV 显存切成等长物理块，告别碎片与重复拷贝
 type: concept
 origin: direct
 summary: >-
@@ -23,7 +23,7 @@ aliases:
   - page_size_bytes
   - '--block-size'
 chapters:
-  - '03'
+  - '02'
 sources:
   - 'https://arxiv.org/abs/2309.06180'
   - 'vllm@ced6857a:docs/design/paged_attention.md#L1-L80'
@@ -43,15 +43,8 @@ sources:
   - 'vllm-ascend@c09d3e20:vllm_ascend/attention/attention_v1.py#L897-L954'
   - 'vllm-ascend@c09d3e20:vllm_ascend/attention/attention_v1.py#L1558-L1612'
   - 'vllm-ascend@c09d3e20:vllm_ascend/attention/utils.py#L284-L318'
-  - 'vllm-ascend@2c59ff10:vllm_ascend/utils.py#L1369-L1420'
-  - 'vllm-ascend@2ed6cbba:vllm_ascend/utils.py#L1240-L1291'
-  - 'vllm@ba15685a:vllm/config/cache.py#L185-L195'
-  - 'vllm-ascend@8d6180e2:vllm_ascend/utils.py#L1460-L1547'
 verified:
-  - releases/v0.23.0
-  - releases/v0.26.0rc
   - releases/v0.30.0
-  - main
 evidence: C
 relations:
   - to: kv-cache
@@ -61,12 +54,12 @@ relations:
     kind: builds-on
     note: 请求随时进场、长短交错退场的连续批处理调度，正是传统连续预留产生外部碎片与并发瓶颈的直接诱因
 contradicts: []
-updated: '2026-11-27'
+updated: '2026-12-03'
 ---
 
-**PagedAttention（分页注意力）是 vLLM 管理 [KV cache](kv-cache.md) 显存并直接跨块计算注意力的机制：它把设备显存池事先切成大小相同的等长物理块（每块容纳 `block_size` 个 token），让请求按需借还，再靠整数[块表（Block Table）](block-table.md)把连续逻辑位置映射到离散物理块，引导注意力算子原地跨块读取历史，不再要求一条请求的缓存连续存放。** 这一做法借鉴自操作系统的虚拟内存分页——程序自己看到连续的逻辑页，底层物理内存切成等长页框并由页表翻译地址。
+**PagedAttention（分页注意力）是 vLLM 管理 [KV cache](kv-cache.md) 显存并直接跨块计算注意力的机制：它把设备显存池（HBM，高带宽显存）事先切成大小相同的等长物理块（每块容纳 `block_size` 个 token），让请求按需借还，再靠整数[块表（Block Table）](block-table.md)把连续逻辑位置映射到离散物理块，引导注意力算子原地跨块读取历史，不再要求一条请求的缓存连续存放。** 这一做法借鉴自操作系统的虚拟内存分页——程序自己看到连续的逻辑页，底层物理内存切成等长页框并由页表翻译地址。
 
-在[一次请求全景鸟瞰](request-overview.md)与[连续批处理](continuous-batching.md)的主线中，每当新请求进场或在线请求每轮往前生成 1 个新词，调度器都要先确认“它的历史 K、V 往哪儿放”。一旦这笔空间账管不好，NPU 的算力还没跑满，HBM 显存就会先一步见底，把原本能接纳几十条并发请求的批次硬生生卡死在几条。
+在[敲下回车之后](request-journey.md)与[连续批处理](continuous-batching.md)的主线中，每当新请求进场或在线请求每轮往前生成 1 个新词，调度器都要先确认“它的历史 K、V 往哪儿放”。一旦这笔空间账管不好，NPU 的算力还没跑满，HBM 显存就会先一步见底，把原本能接纳几十条并发请求的批次硬生生卡死在几条。
 
 ## 为什么连续预留 KV cache 会提前卡死并发？
 
@@ -120,14 +113,14 @@ $$N_{\text{blocks}}(L_{\text{seq}}) = \left\lceil \frac{L_{\text{seq}}}{B} \righ
 
 主机侧的 `KVCacheManager` 与 `BlockPool` 只通过双向链表 `free_block_queue`（`FreeKVCacheBlockQueue`）流转轻量级 `KVCacheBlock` 元数据对象；多组协调与抢占细节见 [KV 块分配](vllm-kv-block-allocation.md)。
 
-一个物理块号从启动到复用，在 `BlockPool` 里只走四步确定性状态流转：
+一个物理块号从启动到复用，在 `BlockPool` 里只走五步确定性状态流转：
 
 | 生命周期动作 | 核心入口函数 | `ref_cnt` 变化 | 空闲队列 `free_block_queue` 与 HBM 显存行为 |
 | --- | --- | --- | --- |
 | **启动预留 0 号块** | `BlockPool.__init__` | 不维护（`is_null = True`） | 从队头永久弹出 `block_id = 0` 作为 `null_block`（供填零占位或滑窗外淘汰位置使用），剩余 `num_gpu_blocks - 1` 块留在空闲队列 |
 | **按需借出新块** | `allocate_slots` → `get_new_blocks` | `0 → 1` | 请求写满上一块越界时，从队头 `popleft_n` 取出所需块数；若原块带有旧前缀哈希，当场注销旧哈希并覆写新计算的 K、V |
-| **命中前缀共享** | `get_computed_blocks` + `allocate_slots` → `touch` | `0 → 1` 或 `k → k + 1` | [前缀缓存](prefix-caching.md)先由 `get_computed_blocks` 匹配到已写满的哈希块，再在 `allocate_slots` 实际分配时调 `touch`（若 `ref_cnt == 0` 先从空闲队列摘出，再累加引用计数），HBM 零拷贝 |
-| **归还未哈希块** | `free` → `free_blocks`（无哈希） | `1 → 0` | 未写满的尾块或关闭前缀缓存时的块归零后，用 `prepend_n` 插回**队头（LIFO）**优先复用，HBM 旧数据原地保留不擦除 |
+| **命中前缀共享** | `get_computed_blocks` + `allocate_slots` → `touch` | `0 → 1` 或 `k → k + 1` | [前缀缓存](prefix-caching.md)（自动前缀缓存，简称 **APC**）先由 `get_computed_blocks` 匹配到已写满的哈希块，再在 `allocate_slots` 实际分配时调 `touch`（若 `ref_cnt == 0` 先从空闲队列摘出，再累加引用计数），HBM 零拷贝 |
+| **归还未哈希块** | `free` → `free_blocks`（无哈希） | `1 → 0` | 未写满的尾块或关闭前缀缓存时的块归零后，用 `prepend_n` 插回**队头（后进先出 LIFO）**优先复用，HBM 旧数据原地保留不擦除 |
 | **归还已哈希满块** | `free` → `free_blocks`（带哈希） | `k → k - 1`（至 `0` 入队） | 仍有其他请求共指（`ref_cnt > 0`）时仅减计数；减至 `0` 后用 `append_n` 挂入**队尾（按先进先出 FIFO / 最近最少使用 LRU 顺序等待复用或淘汰）**保留哈希，等后续请求命中或队头耗尽时再淘汰 |
 
 理解这张状态表能打通两个关键工程细节：
@@ -143,11 +136,11 @@ $$N_{\text{blocks}}(L_{\text{seq}}) = \left\lceil \frac{L_{\text{seq}}}{B} \righ
 file: paged-attention-fig-qwen3-block-bytes
 ```
 
-承接 [HF 模型目录解剖](hf-model-anatomy.md) 与 [GQA](gqa.md) 的单 token 推导，记块长为 $B$、单卡本地 KV 头数为 $n_{\text{kv,local}}$、每头维度为 $d_h$、单元素字节数为 $b_{\text{dtype}}$（BF16 为 `2 B`）、总层数为 $L$。单层单块页字节数（`AttentionSpec.page_size_bytes`）与全模型跨 $L$ 层的单块显存如下：
+承接 [HF 模型目录解剖](hf-model-anatomy.md)与 [GQA](gqa.md) 的单 token 推导，记块长为 $B$、单卡本地 KV 头数为 $n_{\text{kv,local}}$、每头维度为 $d_h$、单元素字节数为 $b_{\text{dtype}}$（BF16 为 `2 B`）、总层数为 $L$。单层单块页字节数（`AttentionSpec.page_size_bytes`）与全模型跨 $L$ 层的单块显存如下：
 
 $$n_{\text{kv,local}} = \max\!\left(1,\, \frac{n_{\text{kv}}}{T}\right), \qquad \text{Bytes}_{\text{layer-page}} = 2 \times B \times n_{\text{kv,local}} \times d_h \times b_{\text{dtype}}, \qquad \text{Bytes}_{\text{block}} = L \times \text{Bytes}_{\text{layer-page}}$$
 
-> **边界与例外（张量并行度 $T$ 与 KV 头复制）**
+> **边界与例外（张量并行度 $T$（TP）与 KV 头复制）**
 > - **均分切头（$T \le n_{\text{kv}}$ 且 $n_{\text{kv}}$ 被 $T$ 整除）**：每卡分得 $n_{\text{kv,local}} = n_{\text{kv}} / T$ 个不重叠 KV 头，加卡可等比例缩小单卡单块显存。
 > - **跨卡复制（$T > n_{\text{kv}}$ 且 $T$ 被 $n_{\text{kv}}$ 整除）**：每卡保底复制 `1` 个完整 KV 头（$n_{\text{kv,local}} = 1$），单块显存不再减半。例如 `Qwen3-30B-A3B`（$n_{\text{kv}} = 4$）扩到 `TP = 8` 时，每卡仍按 `1` 个头计 **`3 MiB/块`**，绝不能套用 `n_kv / T = 0.5` 错算成 `1.5 MiB/块`（规则见 [GQA 张量并行](gqa.md#张量并行时kv-头不够分就要复制)）。
 
@@ -176,9 +169,9 @@ $$n_{\text{kv,local}} = \max\!\left(1,\, \frac{n_{\text{kv}}}{T}\right), \qquad 
 
 ## 昇腾 v0.30.0 的块长对齐：为什么默认 128，何时变成 512？
 
-上游 GPU 版 `CacheConfig` 长期把默认块长定为 `16`（上游 `main` 调至 `64`），而 `vllm-ascend` 默认采用 **`block_size = 128`**。
+上游 GPU 版 `CacheConfig` 在 `v0.30.0` 把基准默认块长定为 `16`（更高版本演进见文末版本切片），而 `vllm-ascend` 始终默认采用 **`block_size = 128`**。
 
-根源在于硬件访存与算子对齐：昇腾 AI Core 的突发 DMA、`NZ` 分形排布，以及主力后端 `AscendAttentionBackend`（底层调用 `torch_npu.npu_fused_infer_attention_score`，简称 FIA），均以 `128` 个位置为标准内核页。取 `128` 既满足 `C8 INT8` 缓存量化的 `32` 倍数断言，又把块表列宽压到 `16` 时的 `1/8`，避免小页拖垮 HBM 带宽利用率。
+根源在于硬件访存与算子对齐：昇腾 AI Core 的突发 **DMA**（直接内存访问搬运）、**NZ** 分形排布（昇腾高维分形块存储格式），以及主力后端 `AscendAttentionBackend`（底层调用 `torch_npu.npu_fused_infer_attention_score`，简称 **FIA** 融合推理注意力），均以 `128` 个位置为标准内核页。取 `128` 既满足 `C8 INT8` 缓存量化的 `32` 倍数断言，又把块表列宽压到 `16` 时的 `1/8`，避免小页拖垮 HBM 带宽利用率。
 
 在 `v0.30.0` 主基线下，`NPUPlatform` 通过 `refresh_block_size` 与 `update_block_size_for_backend` 两道关口协同拍板最终生效的 `block_size`：
 
@@ -186,7 +179,7 @@ $$n_{\text{kv,local}} = \max\!\left(1,\, \frac{n_{\text{kv}}}{T}\right), \qquad 
 | --- | --- | --- |
 | **默认不传 `--block-size`**（BF16 / FP16 / C8 INT8） | **`128`** | `refresh_block_size` 与 `AscendAttentionBackend` 首选块长一致落定 `128`；若启用 `C8 INT8` 还会额外校验 `block_size % 32 == 0` |
 | **显式传 `--block-size 16 / 32 / 64`**（常规模型） | **默认打印 info 日志并改回 `128`** | 只要 `enable_prefix_caching` 或 `enable_chunked_prefill` 任一开启（V1 默认双开），即打印 `logger.info` 提示并强制重置为 `128`；开启 `xlite`（轻量融合图加速模式）且 `> 128` 时也会钳回 `128` |
-| **开启 `--kv-cache-dtype mxfp8`**（`C8_MXFP`） | **`512`（或其整数倍）** | 昇腾量化融合注意力内核 QFA（Quantized FlashAttention）要求整 `512`-token 块（`A5_C8_MXFP_KV_CACHE_BLOCK_SIZE = 512`）：未传 `--block-size` 时自动抬升为 `512`；显式错传非 `512` 倍数直接抛 `ValueError` |
+| **开启 `--kv-cache-dtype mxfp8`**（`C8_MXFP`，微缩放 8 位块浮点缓存量化） | **`512`（或其整数倍）** | 昇腾量化融合注意力内核 **QFA**（Quantized FlashAttention）要求整 `512`-token 块（`A5_C8_MXFP_KV_CACHE_BLOCK_SIZE = 512`）：未传 `--block-size` 时自动抬升为 `512`；显式错传非 `512` 倍数直接抛 `ValueError` |
 | **特殊模型与混合架构**（`deepseek_v4` / Attention+Mamba） | **按模型规则对齐** | `deepseek_v4` 限定 `{32, 64, 128}`（越界告警改回 `32`）；Attention+Mamba 混合模型跳过通用 `128` 覆盖，交由多缓存组对齐逻辑处理 |
 
 块池分配好整数块号后，每层 HBM 缓存张量默认按 `(2, num_blocks, block_size, num_kv_heads, head_size)` 排布。将环境变量 `VLLM_KV_CACHE_LAYOUT` 设为 `LBHNC` 或 `HND` 时，轴顺序切为 `(2, num_blocks, num_kv_heads, block_size, head_size)`。
@@ -194,6 +187,8 @@ $$n_{\text{kv,local}} = \max\!\left(1,\, \frac{n_{\text{kv}}}{T}\right), \qquad 
 前向计算时，昇腾常规路径直接把 `block_table` 和 `block_size` 传给融合算子 `npu_fused_infer_attention_score` 原地跨块读取。同名独立算子分支 `PagedAttention`（`using_paged_attention`）仅在特定条件启用：未开投机解码、`FULL_DECODE_ONLY` 图模式，且本步 token 数命中 `additional_config.pa_shape_list`（或特定大头维回退）。至于混合模型里“调度分配块长、内核 `128` 块长、压缩索引与线性状态页”四套尺寸如何在块表中对齐并换算成 `slot_mapping`，紧接着由下一站 [Block Table](block-table.md) 拆解。
 
 ## 常见误解
+
+先用块长 `block_size = 4`、`block_table = [7, 3]` 的示意（位置 `pos = 4` 落入块 `#3` 偏移 `0`，得 `slot = 12`、末块余 `3` 格）对照排雷，再逐条澄清五类常见误解：
 
 ```wiki-diagram
 file: paged-attention-fig-myths
@@ -205,30 +200,25 @@ file: paged-attention-fig-myths
 - **“Profiling 里只看到 `FIA` 没看到 `PagedAttention` 算子，说明分页没生效。”** 错。分页是 KV 缓存的存储与寻址机制；昇腾主力算子 `FIA`（`npu_fused_infer_attention_score`）与稀疏注意力算子 `SFA` 均原生接收 `block_table` 完成零拼拷原地分页读取，不依赖同名算子。
 - **“请求一结束，`free_blocks` 就会把物理块里的 K、V 清零。”** 错。归还动作只在 CPU 上递减 `ref_cnt` 并把空闲块挂回双向链表（无哈希插队头、带哈希挂队尾作 LRU 候选），HBM 里的数值原封不动留到下次被覆写或直接被后续相同前缀命中复用。
 
+## 生产边界与防坑速查表
+
+| 边界项 / 常见踩坑 | 触发条件与精确约束（`v0.30.0` 主基线） | 失败表现与工程处置 |
+| --- | --- | --- |
+| **手传 `--block-size 16/32/64` 未生效** | 常规非混合模型开启前缀缓存或分块预填充（V1 默认双开）时，`refresh_block_size` 统一重置为 `128` | 打印 `Block size is set to 128 if prefix cache or chunked prefill is enabled.`；常规部署省略 `--block-size` 即可 |
+| **`--kv-cache-dtype mxfp8` 叠加 `--block-size 128`** | Ascend 950（`A5`）`C8_MXFP` 要求块长为 `512` 整数倍 | 启动直接抛 `ValueError: C8_MXFP requires --block-size to be a multiple of 512.`；省略 `--block-size` 自动对齐 `512` |
+| **`C8 INT8` 关闭重写后传非 `32` 倍数块长** | 需满足 `block_size % 32 == 0` | 触发 `AssertionError: C8 INT8 KV cache requires block_size to be a multiple of 32`；保持默认 `128` |
+| **`TP > n_kv` 误算单卡单块显存减半** | 如 `Qwen3-30B-A3B`（`n_kv = 4`）扩至 `TP = 8` 时每卡保底复制 `1` 头 | 每卡单块仍为 `3 MiB`（而非 `1.5 MiB`）；扩容并发容量应改用 DP 或 KV 量化 |
+| **块池余量耗尽触发 `get_new_blocks` 防线** | `allocate_slots` 返回 `None` 时由调度器排队或抢占；绕过余量检查直接向空队列要块 | 抛 `ValueError: Cannot get ... free blocks from the pool`；线上重点监控 `num_preemptions` 与显存水位 |
+
 ## 对照源码
 
-### 怎么配与会报什么错
+### 怎么配与核心报错
 
-PagedAttention 在 vLLM V1 中常驻生效，无需手动开启。常用控制参数与典型报错/日志如下：
-
-- `--block-size`（`CacheConfig.block_size`）：控制单个块容纳的 token 数；未显式传入时 `user_specified_block_size` 为 `False`[C10]，昇腾标准路径自动落定 `128`。
-- `Block size is set to 128 if prefix cache or chunked prefill is enabled.`：常规模型传了非 `128` 的 `--block-size`，但未同时传 `--no-enable-prefix-caching` 与 `--no-enable-chunked-prefill` 时打印的重写日志。
-- `ValueError: C8_MXFP requires --block-size to be a multiple of 512.`：开启 `--kv-cache-dtype mxfp8` 的同时手动指定了非 `512` 整数倍的 `--block-size`[C14]。
-- `AssertionError: C8 INT8 KV cache requires block_size to be a multiple of 32`：在关闭自动重写分支后，为 `C8 INT8` 传入了非 `32` 倍数的块长[C17]。
-- `ValueError: Cannot get ... free blocks from the pool`：单次 `get_new_blocks` 请求数超出 `free_block_queue` 剩余空闲块（正常调度由 `allocate_slots` 先检查余量并返回 `None` 触发排队或抢占）。
-
-### 版本差异
-
-| 核对维度 | `v0.23.0` (`0fc695fc` / `2c59ff10`) | `v0.26.0rc` (`568afb3a` / `2ed6cbba`) | `v0.30.0` (`ced6857a` / `c09d3e20`) | `main` (`ba15685a` / `8d6180e2`) | 对使用者的实际影响 |
-| --- | --- | --- | --- | --- | --- |
-| 上游 `CacheConfig` 基准默认值 | `DEFAULT_BLOCK_SIZE = 16` | `DEFAULT_BLOCK_SIZE = 16` | `DEFAULT_BLOCK_SIZE = 16`，记录 `user_specified_block_size` | 上游基准提升为 `DEFAULT_BLOCK_SIZE = 64`[C21] | 昇腾未传参时均由平台与后端接管为 `128`，不受上游 `16→64` 变更影响 |
-| 昇腾 `refresh_block_size` 与 `mxfp8` 规则 | 无 `C8_MXFP` `512` 分支；APC/分块预填充强制 `128`、`xlite` 钳制 `<= 128`[C19] | 同 `v0.23.0`（行号移至 `#L1240-L1291`）[C20] | 新增 `A5_C8_MXFP_KV_CACHE_BLOCK_SIZE = 512` 自动抬升与显式传参 `ValueError` 护栏，以及独立草稿模型早退保护 | 延续 `v0.30.0` 全部 `512` / `128` / `deepseek_v4` / `xlite` 护栏[C22] | `v0.30.0+` 开 `mxfp8` 切忌手写 `--block-size 128`，省略该参数即可自动对齐 `512` |
-| `BlockPool` 借还与队列管理 | `null_block` 占 0 号块（已含 `metrics_collector` 回调），`get_new_blocks`、`touch`、`free_blocks` 按有无哈希分头尾入队 | 新增 `emit_cached_block_events`、`cache_partial_block`、`move_block_hashes`，并在 `free_blocks` 内部显式按 `block_hash is None` 拆分头尾入队 | 新增 `unpin_blocks` 延迟复用观察者与跨池转发释放 | 延续同一双端队列 LIFO/FIFO 语义与跨池释放 | 四版均保持“归还不清零 HBM、带哈希挂队尾保留复用” |
-| 昇腾缓存张量形状与内核块长 | `get_supported_kernel_block_sizes` 返回 `[128]` | 同左 | 支持 `VLLM_KV_CACHE_LAYOUT` 切换 `LBHNC`/`HND` 轴序；MiniMax M3 FP8 返回 `[64, 128]`，常规 `[128]`[C15] | 签名接收可选 `kv_cache_spec`，标准路径仍为 `[128]` | 读取底层缓存视图时须认准当前布局轴序 |
+PagedAttention 在 vLLM V1 中常驻生效，无需手动开启：`--block-size`（`CacheConfig.block_size`）未显式传入时由 `user_specified_block_size = False` 交由平台自动落定 `128`[C10][C14]；`mxfp8` 错传非 `512` 倍数抛 `ValueError`[C14]，`C8 INT8` 错传非 `32` 倍数触发 `AssertionError`[C17]。
 
 ### 源码位置
 
-- **分页原理与官方设计文档**：Kwon 等人 SOSP'23 原始论文给出虚拟内存分页类比、末块内部碎片上界与前缀共享模型[S1]；上游 `paged_attention.md` 区分 KV 逻辑/物理块与硬件线程块[S2]；昇腾设计文档定义块表逻辑到物理地址翻译、槽位映射[S3]以及逻辑块与对齐物理页的分离视图[S4]。
-- **块元数据结构与 `BlockPool` 核心账本**：`KVCacheBlock` 定义 `block_id`、`ref_cnt`、双向链表指针与 `is_null`[C5]；`BlockPool.__init__` 初始化 `free_block_queue` 并弹出 0 号 `null_block`[C6]；`get_new_blocks`、`touch`、`is_block_writable` 与 `free_blocks` 实现按需借块、引用计数共享及 LIFO/LRU 双端归还[C7]；`KVCacheManager.get_computed_blocks` 与 `allocate_slots` 驱动每步块分配[C8]。
-- **单块字节数、块长重写与注意力算子接入**：`AttentionSpec.page_size_bytes` 定义单层页字节计算[C9]；`Platform.update_block_size_for_backend`[C11] 与 `NPUPlatform` 混合块长对齐及 `refresh_block_size` 检查入口串联后端首选块长[C12][C13]；`AscendAttentionBackend` 将 `block_table` 直传 FIA[C16]，并由 `using_paged_attention` 门控独立同名算子[C18]。
-- **数值算例与边界口径**：正文 8 块教学池（A `218` 词、B `198` 词共享 `128` 词前缀）为便于手算对照的教学设定[A]，每卡 `10 GiB` 静态预算同样是不含激活工作区与图内存扣减的静态教学设定[A]；`Qwen3-8B`（`144 KiB/tok`、`18 MiB/块`、`10 GiB` 切 `568` 块）[D] 与 `Qwen3-30B-A3B`（整模 `96 KiB/tok`、`12 MiB/块`、`10 GiB` 切 `853` 块及 `TP = 4` 每卡 `3 MiB/块`）[D]，以及单序列末块浪费上界 $\le B - 1$[D] 均按 `config.json` 形状与源码页公式精确推出；块长 `128` 对 DMA 带宽与块表宽度的权衡由硬件分形与内核页规格归纳得出[I]。
+- **分页原理与官方设计文档**：SOSP'23 原始论文给出虚拟内存分页类比、末块内部碎片上界与前缀共享模型[S1]；上游 `paged_attention.md` 区分 KV 逻辑/物理块与硬件线程块[S2]；昇腾设计文档定义块表逻辑到物理地址翻译、槽位映射与非连续分页视图[S3][S4]。
+- **块元数据结构与 `BlockPool` 核心账本**：`KVCacheBlock` 定义 `block_id`、`ref_cnt` 与 `is_null`[C5]；`BlockPool.__init__` 永久弹出 0 号 `null_block`，`get_new_blocks`、`touch`、`is_block_writable` 与 `free_blocks` 实现借块、共享及 LIFO/LRU 双端归还[C6][C7]；`KVCacheManager` 驱动每步匹配与分配[C8]。
+- **单块字节数、块长对齐与算子接入**：`AttentionSpec.page_size_bytes` 定义单层页字节[C9]；`Platform.update_block_size_for_backend` 与 `NPUPlatform` / `refresh_block_size` 完成块长校准[C11][C12]；`AscendAttentionBackend` 将 `block_table` 直传 FIA 并由 `using_paged_attention` 门控同名独立算子[C16][C18]。
+- **算例口径**：8 块教学池与每卡 `10 GiB` 静态预算为教学对照设定[A]；`Qwen3-8B`（`18 MiB/块`）与 `Qwen3-30B-A3B`（`12 MiB/块`、`TP=4` 每卡 `3 MiB/块`）及末块浪费上界 $\le B - 1$ 均由配置与页公式推出[D]；`128` 块长对 DMA 与块表宽度的权衡由硬件规格归纳[I]。

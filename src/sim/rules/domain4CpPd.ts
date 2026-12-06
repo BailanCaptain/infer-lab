@@ -2,6 +2,7 @@ import {
   type CouplingCheckInput,
   type CouplingRule,
   DEFAULT_RULE_VERSION,
+  isV034OrMain,
   isVersionSupported,
   type RuleMatch,
   type RuleVersion,
@@ -26,7 +27,7 @@ export const domain4Rules: readonly CouplingRule[] = [
     title: "Ulysses / Ring CP 在 vllm / vllm-ascend 中无对应运行时参数",
     judgment: "warn",
     evidenceLevel: "C",
-    versions: ["v0.30.0", "main", "rfork"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main", "rfork"],
     sources: [
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:docs/source/user_guide/feature_guide/context_parallel.md#L18-L61`,
     ],
@@ -54,7 +55,7 @@ export const domain4Rules: readonly CouplingRule[] = [
     title: "PCP > 1 未启用 ModelRunner V2 会直接抛 ValueError（不会静默强制开启）",
     judgment: "error",
     evidenceLevel: "C",
-    versions: ["v0.30.0", "main", "rfork"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main", "rfork"],
     sources: [
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/platform.py#L1650-L1657`,
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/platform.py#L2105-L2112`,
@@ -86,7 +87,7 @@ export const domain4Rules: readonly CouplingRule[] = [
     title: "PCP > 1 不支持 FULL CUDAGraph 模式",
     judgment: "error",
     evidenceLevel: "C",
-    versions: ["v0.30.0", "main", "rfork"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main", "rfork"],
     sources: [
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:docs/source/user_guide/feature_guide/context_parallel.md#L22-L26`,
     ],
@@ -170,7 +171,7 @@ export const domain4Rules: readonly CouplingRule[] = [
     title: "PCP + DCP 分组尺寸与 GQA/SFA 整除约束",
     judgment: "error",
     evidenceLevel: "C",
-    versions: ["v0.30.0", "main", "rfork"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main", "rfork"],
     sources: [
       `vllm@${VERIFIED_COMMITS.vllmV030}:vllm/config/parallel.py#L558-L571`,
       `vllm@${VERIFIED_COMMITS.vllmV030}:vllm/config/model.py#L1445-L1474`,
@@ -283,7 +284,7 @@ export const domain4Rules: readonly CouplingRule[] = [
     title: "配置 kv_connector 时缺少或传入非法 kv_role",
     judgment: "error",
     evidenceLevel: "C",
-    versions: ["v0.30.0", "main", "rfork"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main", "rfork"],
     sources: [`vllm@${VERIFIED_COMMITS.vllmV030}:vllm/config/kv_transfer.py#L130-L140`],
     description:
       'vLLM KVTransferConfig 使用严格区分大小写的 Literal["kv_producer", "kv_consumer", "kv_both"]（L130-L134 非法值校验），且在设置 kv_connector 而 kv_role 为 None 时抛 ValueError（L136-L140）。',
@@ -329,7 +330,7 @@ export const domain4Rules: readonly CouplingRule[] = [
     title: "MooncakeConnector 要求 D 节点 PP == 1",
     judgment: "error",
     evidenceLevel: "C",
-    versions: ["v0.30.0", "main", "rfork"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main", "rfork"],
     sources: [
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/distributed/kv_transfer/kv_p2p/mooncake_connector.py#L2240-L2241`,
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:docs/source/user_guide/feature_guide/pipeline_parallel.md#L437`,
@@ -360,7 +361,7 @@ export const domain4Rules: readonly CouplingRule[] = [
     title: "MooncakeConnector 要求 D 节点 PCP == 1",
     judgment: "error",
     evidenceLevel: "C",
-    versions: ["v0.30.0", "main", "rfork"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main", "rfork"],
     sources: [
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/distributed/kv_transfer/kv_p2p/mooncake_connector.py#L2153-L2157`,
     ],
@@ -389,7 +390,7 @@ export const domain4Rules: readonly CouplingRule[] = [
     title: "MooncakeConnector 禁止同时开启 PP > 1 与 PCP > 1",
     judgment: "error",
     evidenceLevel: "C",
-    versions: ["v0.30.0", "main", "rfork"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main", "rfork"],
     sources: [
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/distributed/kv_transfer/kv_p2p/mooncake_connector.py#L2146`,
     ],
@@ -419,7 +420,7 @@ export const domain4Rules: readonly CouplingRule[] = [
     title: "MooncakeConnector 要求 TP_P % TP_D == 0",
     judgment: "error",
     evidenceLevel: "C",
-    versions: ["v0.30.0", "main", "rfork"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main", "rfork"],
     sources: [
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/distributed/kv_transfer/kv_p2p/mooncake_connector.py#L1212-L1213`,
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/distributed/kv_transfer/kv_p2p/mooncake_connector.py#L3612-L3615`,
@@ -452,7 +453,7 @@ export const domain4Rules: readonly CouplingRule[] = [
     title: "MooncakeConnector + GQA 禁止直接开 C8 KV 量化（请改用 MooncakeLayerwiseConnector）",
     judgment: "error",
     evidenceLevel: "C",
-    versions: ["v0.30.0", "main", "rfork"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main", "rfork"],
     sources: [
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/ascend_config.py#L1019-L1043`,
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/utils.py#L1629`,
@@ -488,7 +489,7 @@ export const domain4Rules: readonly CouplingRule[] = [
     title: "P 节点上 recompute_scheduler_enable 会被静默关闭",
     judgment: "silent-rewrite",
     evidenceLevel: "C",
-    versions: ["v0.30.0", "main", "rfork"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main", "rfork"],
     sources: [
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/platform.py#L1120-L1133`,
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/platform.py#L1288-L1305`,
@@ -518,7 +519,7 @@ export const domain4Rules: readonly CouplingRule[] = [
     title: "非 PD 分离或 kv_both 实例禁止开启 recompute_scheduler_enable",
     judgment: "error",
     evidenceLevel: "C",
-    versions: ["v0.30.0", "main", "rfork"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main", "rfork"],
     sources: [
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/platform.py#L1134-L1146`,
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/platform.py#L1306-L1318`,
@@ -548,7 +549,7 @@ export const domain4Rules: readonly CouplingRule[] = [
     title: "finegrained_tp_config 要求开启 recompute_scheduler_enable=True",
     judgment: "error",
     evidenceLevel: "C",
-    versions: ["v0.30.0", "main", "rfork"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main", "rfork"],
     sources: [
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/ascend_config.py#L830-L838`,
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/ascend_config.py#L899-L906`,
@@ -565,7 +566,7 @@ export const domain4Rules: readonly CouplingRule[] = [
       const triggered =
         version === "rfork"
           ? oproj > 0 || embed > 0
-          : version === "main"
+          : isV034OrMain(version)
             ? oproj > 1 || mlp > 1
             : oproj > 0 || mlp > 0;
       if (!triggered) return null;
@@ -573,7 +574,7 @@ export const domain4Rules: readonly CouplingRule[] = [
       const versionSource =
         version === "rfork"
           ? [`rfork@${VERIFIED_COMMITS.rforkMain}:vllm_ascend/ascend_config.py#L164-L173`]
-          : version === "main"
+          : isV034OrMain(version)
             ? [`vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/ascend_config.py#L899-L906`]
             : [`vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/ascend_config.py#L830-L838`];
       return {
@@ -598,7 +599,7 @@ export const domain4Rules: readonly CouplingRule[] = [
     title: "sparse_kv_offload_config 的 D 节点与拓扑互斥约束",
     judgment: "error",
     evidenceLevel: "C",
-    versions: ["v0.30.0", "main", "rfork"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main", "rfork"],
     sources: [
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/ascend_config.py#L1012-L1017`,
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/ascend_config.py#L1724-L1772`,
@@ -667,7 +668,7 @@ export const domain4Rules: readonly CouplingRule[] = [
     title: "AscendConfig 与细粒度 TP 的 MLA / PD Decode 节点及互斥前置约束",
     judgment: "error",
     evidenceLevel: "C",
-    versions: ["v0.30.0", "main", "rfork"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main", "rfork"],
     sources: [
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/ascend_config.py#L721-L768`,
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/ascend_config.py#L707-L802`,
@@ -703,8 +704,8 @@ export const domain4Rules: readonly CouplingRule[] = [
         }
       }
 
-      const fgThreshold = version === "main" ? 1 : 0;
-      const qkvTp = version === "main" ? (input.qkvIprojTensorParallelSize ?? 0) : 0;
+      const fgThreshold = isV034OrMain(version) ? 1 : 0;
+      const qkvTp = isV034OrMain(version) ? (input.qkvIprojTensorParallelSize ?? 0) : 0;
       if (qkvTp > 1) {
         if ((input.tpSize ?? 1) !== 1 || (input.pcpSize ?? 1) !== 1 || (input.ppSize ?? 1) !== 1) {
           errors.push("ValueError: qkv_iproj_tensor_parallel_size > 1 要求 TP=1、PCP=1 且 PP=1");

@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 506" width="900" height="506" role="img" aria-label="KPool 四合一压池挑 Top-512 补尾示意图、稀疏重归一化比例条与 IndexCache 复用对照图" font-family="var(--font-sans)">
-  <title>GLM KPool 每 4 位置压池与 Top-512 补尾清单、稀疏集合重归一化比例条对比，以及主干 F/S 跨层复用与 MTP 步间复用对照。</title>
-  <desc>上半部分用可视位置格展示每 4 个历史位置压成 1 条池 Key、仅对因果完整池打分选出 Top-512 池展开为 2048 格再直补 0-3 个未满池尾部（宽 2051，空位填 -1），交给 SFA 按 block_table 直读潜向量；左下部分用比例概率条对比 4 位置分数 [ln2, 0, 0, 0] 在密集（0.4/0.2/0.2/0.2）、错误删项（0.4+0.2=0.6）与稀疏重归一化（0.667+0.333=1.0）下的差异；右下部分用 5 层 F→S→S→F→S 色带对照主干跨层 IndexCache 与 MTP 步间复用。</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 506" width="900" height="506" role="img" aria-label="DSA 内容稀疏选位、稀疏重归一化比例条与 IndexCache 复用对照图" font-family="var(--font-sans)">
+  <title>DSA 轻量索引器选位与按池变体、稀疏集合重归一化比例条对比，以及主干 F/S 跨层复用与 MTP 步间复用对照。</title>
+  <desc>上半部分展示轻量索引器对因果历史粗打分（逐位置选 Top-2048，或按池变体每 4 位置压池选 Top-512 并补尾）产出位置清单，交昇腾 SFA 按 block_table 直读选中潜向量；左下部分用比例概率条对比 4 位置分数 [ln2, 0, 0, 0] 在密集（0.4/0.2/0.2/0.2）、错误删项（0.4+0.2=0.6）与稀疏重归一化（0.667+0.333=1.0）下的差异；右下部分用 5 层 F→S→S→F→S 色带对照主干跨层 IndexCache 与 MTP 步间复用。</desc>
   <defs>
     <marker id="saf-arr-t" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
       <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#087f73"/>
@@ -13,68 +13,64 @@
     </marker>
   </defs>
 
-  <text x="14" y="24" font-size="16" font-weight="700" fill="#17211f">一、GLM KPool 选池机制：4 格压 1 池 → 选 Top-512 池 + 补 0–3 尾 → 宽 2051 清单</text>
+  <text x="14" y="24" font-size="16" font-weight="700" fill="#17211f">一、按内容稀疏选位流水线：轻量索引器粗打分 → Top-k 位置清单 → 稀疏注意力按表直读</text>
 
   <!-- Top visual pipeline container -->
   <rect x="14" y="38" width="872" height="172" rx="10" fill="#ece9df" stroke="#b8bcb5" stroke-width="1.3"/>
 
-  <!-- Left: 4->1 Pool compression strip -->
+  <!-- Left: Indexer scoring (token-wise vs pooled variant) -->
   <rect x="28" y="52" width="330" height="144" rx="8" fill="#ffffff" stroke="#087f73" stroke-width="1.4"/>
-  <text x="40" y="74" font-size="14" font-weight="700" fill="#065f56">1. 因果历史每 4 位压 1 条池 Key（256 B）</text>
+  <text x="40" y="74" font-size="14" font-weight="700" fill="#065f56">1. 轻量索引器扫描因果历史粗打分</text>
 
-  <!-- Pool 0 (4 tokens -> P0 selected) -->
+  <!-- Token slots -->
   <rect x="40" y="84" width="22" height="22" rx="3" fill="#ddf4ef" stroke="#087f73" stroke-width="1"/>
   <rect x="64" y="84" width="22" height="22" rx="3" fill="#ddf4ef" stroke="#087f73" stroke-width="1"/>
   <rect x="88" y="84" width="22" height="22" rx="3" fill="#ddf4ef" stroke="#087f73" stroke-width="1"/>
   <rect x="112" y="84" width="22" height="22" rx="3" fill="#ddf4ef" stroke="#087f73" stroke-width="1"/>
   <text x="87" y="100" text-anchor="middle" font-size="13" font-family="var(--font-mono)" fill="#065f56">0..3</text>
 
-  <!-- Pool 1 (4 tokens -> P1 dropped) -->
   <rect x="142" y="84" width="22" height="22" rx="3" fill="#ece9df" stroke="#b8bcb5" stroke-width="1"/>
   <rect x="166" y="84" width="22" height="22" rx="3" fill="#ece9df" stroke="#b8bcb5" stroke-width="1"/>
   <rect x="190" y="84" width="22" height="22" rx="3" fill="#ece9df" stroke="#b8bcb5" stroke-width="1"/>
   <rect x="214" y="84" width="22" height="22" rx="3" fill="#ece9df" stroke="#b8bcb5" stroke-width="1"/>
   <text x="189" y="100" text-anchor="middle" font-size="13" font-family="var(--font-mono)" fill="#66716d">4..7</text>
 
-  <!-- Tail (2 tokens unpooled) -->
   <rect x="252" y="84" width="26" height="22" rx="3" fill="#fff4cf" stroke="#c78300" stroke-width="1.2"/>
   <rect x="282" y="84" width="26" height="22" rx="3" fill="#fff4cf" stroke="#c78300" stroke-width="1.2"/>
   <text x="280" y="100" text-anchor="middle" font-size="13" font-weight="700" fill="#936300">尾</text>
 
-  <!-- Compressed pool cells below -->
-  <rect x="40" y="122" width="94" height="28" rx="5" fill="#087f73"/>
-  <text x="87" y="141" text-anchor="middle" font-size="13" font-weight="700" fill="#ffffff">池 P₀ ★选中</text>
-  <rect x="142" y="122" width="94" height="28" rx="5" fill="#ffffff" stroke="#b8bcb5" stroke-width="1" stroke-dasharray="3 2"/>
-  <text x="189" y="141" text-anchor="middle" font-size="13" fill="#66716d">池 P₁ (留存)</text>
-  <rect x="246" y="122" width="100" height="28" rx="5" fill="#fff4cf" stroke="#c78300" stroke-width="1.2"/>
-  <text x="296" y="141" text-anchor="middle" font-size="13" font-weight="700" fill="#936300">未满池直补</text>
+  <!-- Scoring variants below -->
+  <rect x="40" y="122" width="144" height="28" rx="5" fill="#087f73"/>
+  <text x="112" y="141" text-anchor="middle" font-size="13" font-weight="700" fill="#ffffff">DSA：逐位置 ReLU 选</text>
+  <rect x="192" y="122" width="154" height="28" rx="5" fill="#fff4cf" stroke="#c78300" stroke-width="1.2"/>
+  <text x="269" y="141" text-anchor="middle" font-size="13" font-weight="700" fill="#936300">压池变体：4 合 1+补尾</text>
 
-  <text x="40" y="176" font-size="13" fill="#4d5652">仅完整池打分（无 ReLU）；未来与未满池置 −∞</text>
+  <text x="40" y="176" font-size="13" fill="#4d5652">未来位置置 −∞ 严守因果；头少维窄开销远低</text>
 
   <line x1="358" y1="124" x2="380" y2="124" stroke="#087f73" stroke-width="2" marker-end="url(#saf-arr-t)"/>
 
-  <!-- Middle: 2051 index buffer -->
+  <!-- Middle: Top-k index buffer -->
   <rect x="384" y="52" width="264" height="144" rx="8" fill="#ffffff" stroke="#c78300" stroke-width="1.4"/>
-  <text x="396" y="74" font-size="14" font-weight="700" fill="#936300">2. 位置清单（宽 2,051 格/查询）</text>
+  <text x="396" y="74" font-size="14" font-weight="700" fill="#936300">2. 位置清单（典型预算 k = 2,048）</text>
 
-  <!-- Visual bar of [2048 pool slots | 0-3 tail | -1 empty] -->
+  <!-- Visual bar of [Top-k slots | optional tail | -1 empty] -->
   <rect x="396" y="92" width="144" height="34" rx="5" fill="#ddf4ef" stroke="#087f73" stroke-width="1.3"/>
-  <text x="468" y="114" text-anchor="middle" font-size="13" font-weight="700" fill="#065f56">≤512 池×4 = 2048</text>
+  <text x="468" y="114" text-anchor="middle" font-size="13" font-weight="700" fill="#065f56">入围位置 ≤ 2,048</text>
   <rect x="544" y="92" width="44" height="34" rx="5" fill="#fff4cf" stroke="#c78300" stroke-width="1.3"/>
-  <text x="566" y="114" text-anchor="middle" font-size="13" font-weight="700" fill="#936300">+0..3</text>
+  <text x="566" y="114" text-anchor="middle" font-size="13" font-weight="700" fill="#936300">+尾</text>
   <rect x="592" y="92" width="44" height="34" rx="5" fill="#ece9df" stroke="#b8bcb5" stroke-width="1"/>
   <text x="614" y="114" text-anchor="middle" font-size="13" font-family="var(--font-mono)" fill="#66716d">−1</text>
 
-  <text x="396" y="152" font-size="13.5" fill="#17211f">• 历史 ≤ 2,051 时全读（退化密集）</text>
-  <text x="396" y="176" font-size="13.5" fill="#4d5652">• 满长 133K 时只读 <tspan font-weight="700" fill="#936300">1/65</tspan> 历史</text>
+  <text x="396" y="152" font-size="13.5" fill="#17211f">• 历史 ≤ k 时全选（等价密集因果）</text>
+  <text x="396" y="176" font-size="13.5" fill="#4d5652">• 长上下文（如 128K）仅读 <tspan font-weight="700" fill="#936300">1/64</tspan></text>
 
   <line x1="648" y1="124" x2="670" y2="124" stroke="#c78300" stroke-width="2" marker-end="url(#saf-arr-a)"/>
 
   <!-- Right: SFA gather + renorm -->
   <rect x="674" y="52" width="198" height="144" rx="8" fill="#e8edff" stroke="#4c65b6" stroke-width="1.4"/>
   <text x="688" y="74" font-size="14" font-weight="700" fill="#3a4f93">3. 主注意力按表直读</text>
-  <text x="688" y="102" font-size="13.5" fill="#17211f">SFA 经 <tspan font-family="var(--font-mono)" font-weight="700">block_table</tspan></text>
-  <text x="688" y="124" font-size="13.5" fill="#17211f">只取选中潜向量（512d）</text>
+  <text x="688" y="102" font-size="13.5" fill="#17211f">稀疏注意力经块表</text>
+  <text x="688" y="124" font-size="13.5" fill="#17211f">只取选中历史潜向量</text>
   <text x="688" y="150" font-size="13.5" font-family="var(--font-mono)" fill="#3a4f93">sparse_mode = 3</text>
   <text x="688" y="176" font-size="13" fill="#4d5652">未选中历史仍须全留缓存</text>
 
@@ -118,7 +114,7 @@
 
   <!-- Bottom right: IndexCache F->S->S->F->S strip vs MTP step reuse -->
   <rect x="460" y="256" width="426" height="238" rx="10" fill="#ffffff" stroke="#4c65b6" stroke-width="1.4"/>
-  <text x="474" y="280" font-size="14.5" font-weight="700" fill="#3a4f93">B. 位置清单复用的两条独立轴（仍维护池 Key）</text>
+  <text x="474" y="280" font-size="14.5" font-weight="700" fill="#3a4f93">B. 位置清单复用的两条独立轴（仍维护索引 Key）</text>
 
   <!-- Track 1: Backbone F->S->S->F->S -->
   <text x="474" y="306" font-size="13.5" font-weight="700" fill="#3a4f93">轴 1 · 主干跨层复用（IndexCache，如 DeepSeek DSA）</text>
@@ -145,7 +141,7 @@
   <text x="474" y="378" font-size="13" fill="#4d5652">S 层省 top-k，仍拿本层 Q/K/V 跑完整主 attention</text>
 
   <!-- Track 2: MTP draft step reuse -->
-  <text x="474" y="408" font-size="13.5" font-weight="700" fill="#936300">轴 2 · MTP 草稿步间复用（新版 GLM set_skip_topk）</text>
+  <text x="474" y="408" font-size="13.5" font-weight="700" fill="#936300">轴 2 · MTP 草稿步间复用（set_skip_topk）</text>
   <rect x="474" y="418" width="122" height="36" rx="5" fill="#c78300"/>
   <text x="535" y="441" text-anchor="middle" font-size="13.5" font-weight="700" fill="#ffffff">草稿步 0：选清单</text>
   <line x1="596" y1="436" x2="616" y2="436" stroke="#c78300" stroke-width="1.8" marker-end="url(#saf-arr-a)"/>
@@ -154,5 +150,5 @@
   <line x1="738" y1="436" x2="758" y2="436" stroke="#c78300" stroke-width="1.8" marker-end="url(#saf-arr-a)"/>
   <rect x="762" y="418" width="106" height="36" rx="5" fill="#fff4cf" stroke="#c78300" stroke-width="1.3"/>
   <text x="815" y="441" text-anchor="middle" font-size="13.5" font-weight="700" fill="#936300">步 2：沿用</text>
-  <text x="474" y="476" font-size="13" fill="#4d5652">后几步跳过重选，但照常更新池 Key 与尾状态供下轮用</text>
+  <text x="474" y="476" font-size="13" fill="#4d5652">后几步跳过重选，但照常更新索引 Key 与尾状态供下轮用</text>
 </svg>

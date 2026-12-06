@@ -28,6 +28,14 @@ export function parseLegacyGlmSegment(params: URLSearchParams): number | null {
   return Number.isInteger(n) && n >= 1 && n <= 40 ? n : null;
 }
 
+/** 合法的 Qwen3 计算演示步骤号（1..16 整数，对应 qwen-spec.js QWEN_SEGMENTS[].n；0 为默认整模型总览不透传） */
+export function parseQwenStep(params: URLSearchParams): number | null {
+  const raw = params.get("step")?.trim();
+  if (!raw || !/^\d+$/.test(raw)) return null;
+  const n = Number(raw);
+  return Number.isInteger(n) && n >= 1 && n <= 16 ? n : null;
+}
+
 /**
  * 解析当前 `/model` 或历史课程 `/chapters/:id?experience=1` 路由的模型版本：
  * 1. 显式 `model=glm-5-3-flash` / `model=qwen3-8b` → 按显式参数
@@ -151,6 +159,56 @@ export interface ExperienceWikiContextLink {
   label: string;
 }
 
+function resolveQwenStepWikiCandidates(
+  step: number,
+  variant: QwenVariant,
+): Array<{ pageId: string; shortTitle: string }> {
+  switch (step) {
+    case 1:
+      return [{ pageId: "token", shortTitle: "Token 与分词" }];
+    case 2:
+      return [{ pageId: "embedding", shortTitle: "词嵌入 Embedding" }];
+    case 3:
+      return [{ pageId: "mlp-residual-norm", shortTitle: "Pre-RMSNorm 与残差" }];
+    case 4:
+      return [
+        { pageId: "gqa", shortTitle: "GQA 分组投影" },
+        { pageId: "attention-qkv", shortTitle: "Attention 与 QKV" },
+      ];
+    case 5:
+      return [{ pageId: "attention-qkv", shortTitle: "逐头 QK-Norm 与注意力" }];
+    case 6:
+      return [{ pageId: "rope", shortTitle: "RoPE 旋转位置编码" }];
+    case 7:
+      return [{ pageId: "kv-cache", shortTitle: "KV Cache 显存账" }];
+    case 8:
+      return [
+        { pageId: "attention-qkv", shortTitle: "注意力打分与因果掩码" },
+        { pageId: "gqa", shortTitle: "GQA 分组查询注意力" },
+      ];
+    case 9:
+      return [{ pageId: "attention-qkv", shortTitle: "Softmax 与加权合头" }];
+    case 10:
+      return [{ pageId: "matmul-and-weights", shortTitle: "输出投影与矩阵乘" }];
+    case 11:
+      return [{ pageId: "mlp-residual-norm", shortTitle: "前馈前 RMSNorm" }];
+    case 12:
+      return variant === "30b-a3b"
+        ? [{ pageId: "moe", shortTitle: "MoE 混合专家" }]
+        : [{ pageId: "mlp-residual-norm", shortTitle: "SwiGLU 稠密前馈" }];
+    case 13:
+      return [{ pageId: "mlp-residual-norm", shortTitle: "残差连接与单层输出" }];
+    case 14:
+      return [{ pageId: "layers-and-hidden", shortTitle: "层与隐藏表示" }];
+    case 15:
+      return [{ pageId: "lm-head", shortTitle: "独立输出头 lm_head" }];
+    case 16:
+      return [{ pageId: "sampling", shortTitle: "Sampling 采样选词" }];
+    default:
+      return [];
+  }
+}
+
 /**
  * 解析 `/model` 与 `/hardware` 顶栏对应的核心 Wiki 原理页快捷入口：
  * - 不改变 `resolveExperienceBackTarget` 原路返回契约；
@@ -177,6 +235,11 @@ export function resolveExperienceWikiContextLink({
     } else {
       const variant = resolveQwenVariant(params);
       const view = params.get("view");
+      const step = parseQwenStep(params);
+      if (step !== null && (!view || view === "play")) {
+        const stepCandidates = resolveQwenStepWikiCandidates(step, variant);
+        candidates.push(...stepCandidates);
+      }
       if (variant === "30b-a3b") {
         candidates.push(
           { pageId: "moe", shortTitle: "MoE 混合专家" },
@@ -300,19 +363,25 @@ export function buildExperienceIframeSrc({
   variant,
   viewId,
   segment,
+  step,
 }: {
   baseUrl: string;
   edition: ModelEdition;
   variant: QwenVariant;
   viewId: ModelViewId;
   segment?: number | null;
+  step?: number | null;
 }): string {
   if (edition === "glm-5-3-flash") {
     const file = GLM_VIEW_PATHS[viewId];
     const segQuery = viewId === "play" && segment ? `&segment=${segment}` : "";
     return `${baseUrl}experiences/glm-flow/master/${file}?site=1${segQuery}`;
   }
-  return `${baseUrl}experiences/qwen-flow/master/index.html?view=${viewId}&site=1&variant=${variant}`;
+  const stepQuery =
+    viewId === "play" && typeof step === "number" && Number.isInteger(step) && step >= 1 && step <= 16
+      ? `&step=${step}`
+      : "";
+  return `${baseUrl}experiences/qwen-flow/master/index.html?view=${viewId}&site=1&variant=${variant}${stepQuery}`;
 }
 
 export function buildHardwareExperienceIframeSrc({
@@ -392,6 +461,8 @@ export function buildModelTabTo({
     if (params.get("model") === "qwen3-8b") next.set("model", "qwen3-8b");
     const variant = resolveQwenVariant(params);
     if (variant !== "8b" || params.has("variant")) next.set("variant", variant);
+    const step = parseQwenStep(params);
+    if (step !== null) next.set("step", String(step));
   }
   preserveContextParams(next, params, chapterId, routeId);
   return `${base}?${next.toString()}`;
@@ -425,6 +496,8 @@ export function buildModelSwitchTo({
     if (routeId || params.get("experience") === "1") next.set("model", "qwen3-8b");
     const variant = targetVariant ?? resolveQwenVariant(params);
     if (variant !== "8b") next.set("variant", variant);
+    const step = parseQwenStep(params);
+    if (step !== null) next.set("step", String(step));
   }
   preserveContextParams(next, params, chapterId, routeId);
   return `${base}?${next.toString()}`;

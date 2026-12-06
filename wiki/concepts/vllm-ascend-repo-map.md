@@ -2,7 +2,7 @@
 id: vllm-ascend-repo-map
 title: 源码目录地图：把文件放回推理架构
 type: concept
-summary: 用启动、调度、执行、模型、状态与通信职责定位目录，沿 Qwen3-8B / Qwen3-30B-A3B 标准路径与异构自研模型入口选择阅读起点，区分上游框架和 Ascend 适配。
+summary: 按“想查什么问题”带你认识 vllm 与 vllm-ascend 的两仓目录分工：为什么插件要镜像上游目录结构、读 Qwen3-8B / Qwen3-30B-A3B 应该从哪四个文件起步，以及遇到异构自研模型时如何跨目录定位。
 legacyAnchors:
   沿-glm-执行路径读一组文件: 遇到异构自研模型时怎样跨目录定位
 aliases:
@@ -15,57 +15,26 @@ aliases:
   - 子系统地图
   - csrc 目录
 chapters:
-  - '20'
+  - '07'
 order: 10
 sources:
-  - 'vllm-ascend@db701c1f:vllm_ascend/__init__.py#L38-L77'
-  - 'vllm-ascend@db701c1f:vllm_ascend/platform.py#L450-L475'
-  - 'vllm-ascend@db701c1f:vllm_ascend/worker/worker.py#L599-L666'
-  - 'vllm-ascend@db701c1f:vllm_ascend/worker/model_runner_v1.py#L2287-L2427'
-  - 'vllm-ascend@db701c1f:vllm_ascend/models/glm5_next.py#L2212-L2235'
-  - 'vllm-ascend@db701c1f:vllm_ascend/worker/worker.py#L975-L988'
-  - 'vllm-ascend@db701c1f:vllm_ascend/utils.py#L735-L820'
-  - 'vllm@0fc695fc:vllm/v1/engine/core.py#L443-L482'
-  - 'vllm-ascend@db701c1f:vllm_ascend/models/glm5_next.py#L2075-L2105'
-  - 'vllm-ascend@db701c1f:vllm_ascend/ops/indexer_kpool_mla.py#L78-L84'
-  - 'vllm-ascend@db701c1f:vllm_ascend/attention/indexer_kpool_mla_v1.py#L521-L545'
-  - 'vllm-ascend@db701c1f:vllm_ascend/worker/model_runner_v1.py#L2585-L2607'
-  - 'vllm-ascend@db701c1f:vllm_ascend/spec_decode/draft_proposer.py#L1-L16'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/__init__.py#L72-L110'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/platform.py#L247-L285'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/platform.py#L478-L530'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/worker/worker.py#L774-L840'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/worker/worker.py#L1283-L1315'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L1279-L1330'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/worker/v2/model_runner.py#L135-L180'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/device/hardware_profile.py#L218-L382'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/models/__init__.py#L70-L100'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/utils.py#L815-L955'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/ec_manager/score_ec_manager.py#L1-L45'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/patch/platform/patch_use_v2_model_runner.py#L18-L44'
+  - 'vllm@ced6857a:vllm/v1/engine/core.py#L589-L635'
   - >-
     raw:sha256-10dbcc4643349133e9f0120ad2262ba67af079e40d1a3f711e124b76e0a52434.md#L1-L579
-  - 'vllm@0fc695fc:vllm/v1/outputs.py#L298-L307'
-  - >-
-    raw:sha256-c4d240be638906b9d141ca9d17810839ab8ea41079c8e044744bded5188845ab.md#L1-L592
-  - >-
-    vllm@0fc695fc6d1d82e9a5ac6835ac8e4e1c83703665:vllm/v1/engine/core.py#L450-L463
-  - 'vllm-ascend@7d825229:vllm_ascend/models/__init__.py#L78-L88'
-  - >-
-    vllm-ascend@7d825229:vllm_ascend/quantization/methods/w8a8/w8a8_dynamic.py#L94-L134
-  - >-
-    vllm-ascend@7d825229:vllm_ascend/ops/fused_moe/router/grouped_topk_router.py#L80-L128
-  - 'vllm-ascend@7d825229:vllm_ascend/worker/v2/eplb.py#L37-L83'
-  - >-
-    vllm-ascend@7d825229:vllm_ascend/patch/platform/patch_use_v2_model_runner.py#L18-L42
-  - 'vllm-ascend@c09d3e20:vllm_ascend/ec_manager/score_ec_manager.py#L1-L40'
-  - 'vllm-ascend@c09d3e20:vllm_ascend/device/hardware_profile.py#L250-L382'
-  - 'vllm-ascend@c09d3e20:vllm_ascend/worker/v2/model_runner.py#L1-L40'
-  - 'vllm-ascend@c09d3e20:vllm_ascend/models/__init__.py#L70-L100'
-  - 'vllm-ascend@8d6180e2:vllm_ascend/observability/runtime_guard/__init__.py#L1-L16'
-  - 'vllm-ascend@8d6180e2:vllm_ascend/mrv2_utils.py#L29-L89'
-  - 'vllm-ascend@8d6180e2:vllm_ascend/worker/v2/model_runner.py#L144-L165'
-  - 'vllm-ascend@8d6180e2:vllm_ascend/core/kv_cache_config_builder.py#L1-L40'
-  - 'vllm-ascend@c09d3e20:vllm_ascend/platform.py#L247-L285'
-  - 'vllm-ascend@c09d3e20:vllm_ascend/worker/worker.py#L808-L835'
-  - 'vllm-ascend@c09d3e20:vllm_ascend/patch/platform/patch_use_v2_model_runner.py#L18-L44'
-  - 'vllm-ascend@c09d3e20:vllm_ascend/quantization/methods/w8a8/w8a8_dynamic.py#L80-L120'
-  - 'vllm-ascend@c09d3e20:vllm_ascend/ops/fused_moe/router/grouped_topk_router.py#L70-L114'
-  - 'vllm-ascend@8d6180e2:vllm_ascend/worker/v2/model_runner.py#L120-L137'
-  - 'vllm@ced6857a:vllm/v1/engine/core.py#L600-L609'
 verified:
-  - releases/v0.23.0
-  - releases/v0.26.0rc
   - releases/v0.30.0
-  - main
 evidence: C
 relations:
   - to: vllm-v1-shape
@@ -73,152 +42,119 @@ relations:
     note: 先认识 EngineCore、Executor、Worker 与 Runner 的运行时协作，再按职责映射仓库目录
   - to: vllm-ascend-overview
     kind: builds-on
-    note: 先认识上游框架和设备适配的协作
+    note: 先认识上游框架和昇腾设备适配的整体边界
   - to: platform-plugin-registration
     kind: builds-on
     note: 入口文件 __init__.py 与 platform.py 的执行时机依赖插件发现与激活机制
   - to: request-call-chain
     kind: builds-on
-    note: 用实际数据交接定位源文件
+    note: 用一条请求的实际交接顺序定位对应源文件
   - to: ascend-patch-system
     kind: builds-on
-    note: >-
-      目录地图将 patch/ 定位为适配已加载行为或登记表的目录，并以平台与 Worker
-      导入路径作为阅读入口；补丁机制页解释这两条入口如何在运行时完成替换。
+    note: 目录地图把 patch/ 标为运行时替换入口，补丁机制页展开它如何生效
 contradicts: []
-updated: '2026-11-26'
+updated: '2026-12-02'
 origin: gap
 rawSources:
   - >-
     raw/sha256-10dbcc4643349133e9f0120ad2262ba67af079e40d1a3f711e124b76e0a52434.md
-  - >-
-    raw/sha256-5ace96083c87b9f40f2b3889e57d367dada6771eaf2fa6ce0f34adf72aeaeb77.md
 ---
 
-## 想找一段推理逻辑，先打开哪个目录？
+刚克隆下 `vllm-ascend` 仓库时，面对 `vllm_ascend/` 底下三十多个子目录和文件，新手最常犯的错就是**按字母顺序从头往下翻**——结果在 `models/` 里啃了几千行特定模型代码，还没搞明白一条普通请求是怎么送进昇腾 NPU 的。源码目录不是按执行顺序排的，而是按“谁管哪块摊子”分的；只有先把文件放回推理架构的对应位置，你才不会在永远不会被调用的分支里打转。
 
-源码目录地图把启动、调度、模型计算、状态管理和通信这些职责对应到具体文件。例如要查「调度计划怎样变成模型输入张量」，应该先打开 `worker/` 目录里的模型运行器（Runner），而不是一上来扎进几千行的模型结构文件。
+## 先问自己要查什么，再决定打开哪个目录
 
-运行时主线串联四个核心角色：**EngineCore**（在 CPU 上组织每步调度与结果更新）、**Executor**（把执行任务分发给各张卡上的 **Worker** 进程）、Worker 内部的 **Runner**（准备输入并驱动模型前向），最后由模型调用注意力后端与底层设备算子。启动配置与插件注册只在启动期为它们选定具体实现；跨卡通信和图捕获回放则按需接入对应路径，并非每次请求额外串联的独立站点（五层子系统全景地图见下文）。
+想象一个运转中的推理工厂，线上只有四个核心工位在接力干活：**EngineCore（引擎核心）**坐在 CPU 上排班记账，决定这一步算哪些请求、借哪些显存块；**Executor（执行器）**充当传令官，把排班表派发给每张 NPU 卡上的 **Worker（单卡工作进程）**；Worker 里的 **Model Runner（模型运行器）**把排班表组装成规整的张量送进网络，最后由模型层调用注意力后端和昇腾算子把矩阵乘完。至于插件注册、配置解析和硬件档案，只在启动开服那一刻决定“今天派哪几位师傅上岗”，线上每步推理并不会重复经过它们。
 
-## 为什么需要这张地图，阅读的代价在哪？
+所以找代码时，**先认清你的问题卡在哪两个工位的交接处**：
+- 想查「排班计划是怎么变成模型输入张量和块表的」，直奔 `worker/` 目录里的模型运行器，不要一上来扎进 `models/`——因为等你看到模型前向函数时，输入张量早就拼好了；
+- 想查「为什么某条命令开了某个开关却没生效」，先去 `ascend_config.py` 和 `platform.py` 找配置校验与改写；
+- 想查「某层归一化或专家路由最后调到哪条昇腾核函数」，从 `utils.py` 的算子登记表顺藤摸瓜到 `ops/`、`attention/` 或仓库根目录的 `csrc/`。
 
-同一个推理问题往往跨越多个目录。沿用开篇的例子：要查调度结果如何变成输入，先在 worker/ 找 Runner 的输入准备，再沿它接收的数据回查上游调度；若直接从 models/ 开始读，看到的是输入已经备好后的计算，仍需返回去找准备过程。按职责选入口，能先把问题缩小到负责这次交接的文件。
+确定起点之后，如果想顺着时间线看清每一步谁调用了谁，可以配合[请求调用链「七站逐站」](request-call-chain.md#七站逐站从哪个函数进往下调谁)一起对照着读；整套框架的组件分工概览见[框架总览](vllm-v1-shape.md)。
 
-代价是要继续跨文件、跨仓库核对构造和调用关系；找到目录只是确定起点。查清完整先后顺序时，沿[请求调用链「七站逐站」](request-call-chain.md#七站逐站从哪个函数进往下调谁)继续走，本图是它的全线源码附录；职责概览见[框架总览](vllm-v1-shape.md)。
+## 为什么 `vllm-ascend` 要镜像上游 `vllm` 的目录结构？
 
-## 上游保留哪些职责
+很多初学者打开 `vllm-ascend` 时会困惑：为什么上游 `vllm` 里有 `worker/`、`attention/`、`models/`、`core/`，`vllm-ascend` 里又有一套几乎同名的目录？这并不是把上游代码抄了一遍，而是为了**降低跨仓定位的心智负担**——上游保留通用推理骨架，插件在对应同名目录里只放“昇腾 NPU 需要接管或扩展的那一块”。
 
-vLLM 的 v1/engine 组织引擎迭代，v1/core 中有调度与缓存管理，v1/executor 封装执行方式。一次迭代由 EngineCore 调度、提交执行并更新结果。这些共同框架与 Ascend 插件协作；找完整调用链时需要同时打开两个仓库。
+具体来看，上游 `vllm`（`v0.30.0` 配套提交 `ced6857a`）牢牢掌握着三个与芯片无关的控制底座：`v1/engine/` 负责引擎主循环，`v1/core/` 负责请求排班与 KV 缓存（键值缓存）块池管理，`v1/executor/` 负责把每步任务发给多卡进程。沿着普通同步的 `EngineCore.step()` 往里看，能一眼摸清两仓是如何接力的：调度器排好本轮计划后，`EngineCore` 先非阻塞地把 `execute_model` 扔给执行器，趁着卡上开始干活的空档在 CPU 上准备结构化输出所需的语法允许位掩码（`grammar_bitmask`），接着再阻塞等待前向结果返回（开启异步批次队列 `step_with_batch_queue()` 时，相邻两圈的提交与回收会错峰重叠，详见 [EngineCore](vllm-engine-core.md#批次队列下一圈的调度和这一圈的计算叠起来)）。这里有个极易误判的细节：**非阻塞的只是“发出指令”那一瞬间，后面拿结果依然要等设备算完。**
 
-沿普通同步 `step()` 阅读时，要区分「发出调用」与「拿到结果」：调度器生成本轮计划后，`EngineCore` 先非阻塞提交 `execute_model`，顺手准备结构化输出所需的语法允许位掩码（`grammar_bitmask`），随后阻塞等待前向结果（启用异步批次队列 `step_with_batch_queue()` 时，提交与回收在相邻圈之间另有排队规则，见 [EngineCore](vllm-engine-core.md#批次队列下一圈的调度和这一圈的计算叠起来)）。非阻塞的只是提交动作，不代表后续取结果无需等待。
+正因为目录名刻意镜像，读代码时一定要提防“同名不同责”的陷阱——最典型的是 **`vllm_ascend/core/` 绝不是完整的 `EngineCore` 或主调度器**。它里面只装着昇腾侧的调度器扩展插件（比如重算调度、短请求优先、动态负载调度等），真正驱动整台引擎运转的主循环仍然在上游 `vllm/v1/engine/`。拿不准某个同名目录干什么时，看类的继承关系和是谁导入了它，比猜目录名靠谱得多。
 
+## 按职责找文件：`vllm_ascend/` 五层子系统地图
 
-Ascend 的 core/ 提供部分调度或资源机制适配，不能因名称相同就把它当成整个 EngineCore，也不能断言它完全没有运行时推理逻辑。阅读时以实际类、派生关系和调用点确定职责。
-
-## Ascend 目录与学习问题
-
-进入 `vllm_ascend/` 之前，先用下面这张按 `v0.30.0`（直接树项 36 项，含 24 个子目录）到 `main`（直接树项 39 项，含 24 个子目录）整理的五层子系统地图建立全局心智，把各代目录与仓库根 `csrc/` 的位置一次看清：
+把 `vllm_ascend/`（`v0.30.0` 基线下直接树项共 36 项，含 24 个子目录）与仓库根目录的 `csrc/` 摊平放进架构图里，正好分成上游底座加上插件五层：
 
 ```wiki-diagram
 file: vllm-ascend-repo-map-fig-v030-subsystems
 ```
 
-下表以 `v0.30.0` 为基准列出 `vllm_ascend/` 各路径（凡在四版间有增删迁徙的目录均直接标明版本与后继入口，仓库根 `csrc/` 另行标出）：
+遇到具体问题时，直接拿下面这张“问题 → 目录”速查表挑入口（以 `v0.30.0` 为基准，跨版本目录迁徙一并收进文末四版本切片对照）：
 
-| 路径 | 主要阅读问题 | 从哪里接入（含版本迁徙） |
+| 你此刻想查的问题 | 先打开哪个路径 | 它是从哪里接进系统的 |
 |---|---|---|
-| `__init__.py`、`platform.py`、`ascend_config.py` | 实现怎样注册，配置怎样检查和解析 | 插件发现与启动配置 |
-| `worker/` | 设备如何初始化，调度结果怎样变成输入张量 | `NPUWorker`；`v0.23.0`–`v0.30.0` 默认 `model_runner_v1.py`（均提供按环境变量启用的 `worker/v2/`），`main` 删除 MRV1、唯一保留 `worker/v2/model_runner.py` |
-| `models/`（及仅 `v0.26.0rc` 存在的 `transformers_utils/`） | 特定模型的结构与配置类型如何表达 | `models/__init__.py` 架构登记，如 `v0.30.0` / `main` 的 `models/glm5next/`（历史 `db701c1f` 为单文件 `models/glm5_next.py`；`v0.30.0` 已移出 `transformers_utils/`） |
-| `attention/`、`ops/` | 各层怎样解释状态并执行设备计算 | 层的后端绑定、算子分派或直接调用 |
-| `distributed/` | 参与者编号（rank）与通信组怎样组织，数据怎样传递 | Worker 通信初始化、并行层与连接器 |
-| `compilation/`、`xlite/` | 如何进行图变换与执行结构复用 | 配置选择、Runner 与图包装 |
-| `patch/` | 哪些已加载的行为或登记表被适配 | 平台与 Worker 导入路径 |
-| `model_loader/`、`quantization/` | 前者选择权重加载方式；后者解释量化权重的精度与布局 | 实际加载器与量化方案实现 |
-| `spec_decode/`、`sample/`（`v0.23.0`–`v0.30.0` 顶层；`main` 迁入 `worker/v2/`） | 前者生成供后续验证的草稿候选；后者实现采样与候选验证 | `v0.30.0` 顶层目录；`main` 已移出顶层，改读 `worker/v2/spec_decode/` 与 `worker/v2/sample/` |
-| `kv_offload/`、`simple_kv_offload/`（仅 `v0.23.0`–`v0.26.0rc`） | 早期版本中状态在设备内外怎样搬运 | `v0.30.0` 起顶层已移出这两项，KV 远端交互改走 `distributed/kv_transfer/` 等连接器（`main` 另增 `hisparse/` 与 `kv_trace/`） |
-| `_310p/`、`device/`、`device_allocator/` | 310P 兼容实现、硬件能力档案（`hardware_profile.py`）与显存分配 | 硬件条件、能力门控与分配器选择 |
-| `ec_manager/`、`observability/`（`v0.30.0` 起） | 编码器特征缓存管理（`score_ec_manager.py`）与指标/运行时守护（`main` 在 `observability/` 内扩出 `runtime_guard/`、`ms_metrics/`、`runtime_config/`） | 多模态编码缓存与运行期观测钩子 |
-| 仓库根 `csrc/` | C++ / AscendC（昇腾 AI Core 核函数语言）原生自定义算子源码（`main` 移除 `csrc/attention/sparse_attention_score/` 与 `msa_index_score/`，新增 `csrc/engram_hixl/`） | `torch.ops._C_ascend` 扩展调用 |
+| 插件怎么被 vLLM 发现、配置怎么校验改写 | `__init__.py`、`platform.py`、`ascend_config.py`、`config_utils.py` | 安装包声明的插件入口点与启动期配置校验 |
+| 怎么区分 Atlas A2/A3、950（A5）与 310P 的硬件能力 | `device/hardware_profile.py`、`_310p/`、`device_allocator/` | 不可变硬件能力档案与显存分配器选择 |
+| 哪些上游函数在内存里被偷偷换掉了 | `patch/`（下分 `platform/` 与 `worker/`） | 平台导入与单卡工作进程初始化时按条件加载 |
+| 排班计划怎么拼成输入张量、块表与图回放 | `worker/worker.py`、`worker/model_runner_v1.py`、`worker/v2/` | 上游执行器调用 `NPUWorker`；`v0.30.0` 默认一代运行器，`v0.32.0rc` 起默认二代并在 `v0.34.0` 彻底移除一代 |
+| 投机解码草拟与最终采样选词在哪跑 | `spec_decode/`、`sample/` | `v0.30.0` 位于顶层目录；后续演进中逐步收拢进 `worker/v2/` |
+| 特定模型结构、权重加载与量化精度怎么接 | `models/`、`model_loader/`、`quantization/`、`eplb/` | 架构注册表、权重加载器与量化方案注册表（顶层 `eplb/` 专家负载均衡于 `v0.34.0` 随一代运行器一并清理，相关状态保留在 `worker/v2/eplb.py`） |
+| 每一层注意力、归一化和专家路由怎么算 | `attention/`、`ops/` | 平台选定的注意力后端与树外算子（`CustomOp`）拦截表 |
+| 多卡通信、整图捕获与运行期观测怎么接 | `distributed/`、`compilation/`、轻量推理加速后端 `xlite/`、`ec_manager/`、`observability/` | 多卡通信组初始化、图编译包装、多模态特征缓存与运行期监控钩子 |
+| 为什么有个算子在 Python 里找不到实现 | 仓库根目录 `csrc/` | C++ 与昇腾核函数（AscendC）源码，编译后暴露给 `torch.ops._C_ascend` |
 
-同一目录常含互斥实现，须按当前配置分支继续追。`main` 分支已物理删除 `worker/model_runner_v1.py`（MRV1，第一代模型运行器），并由 `mrv2_utils.py` 收敛至 `worker/v2/model_runner.py`（MRV2，第二代模型运行器），详见[版本差异](#版本差异)。
+注意：**同一个目录里经常同时躺着多份互斥的实现**（例如 `attention/` 里既有标准注意力也有稀疏或线性注意力后端，`worker/` 里在 `v0.30.0` 同时放着一代和二代两套运行器）。找到目录只是拿到了楼层号，具体进了哪间房，还得跟着当前部署配置往下追。
 
-## 沿标准模型（Qwen3-8B / Qwen3-30B-A3B）追读主线目录
+## 跟着 `Qwen3-8B` 与 `Qwen3-30B-A3B` 走一趟标准主线
 
-初次顺读 `v0.30.0`（或 `main`）源码时，先拿结构规整的 `Qwen3-8B`（稠密分组查询注意力 GQA）与 `Qwen3-30B-A3B`（混合专家 MoE：每层 128 个可路由专家集合、单 token 选 8 个）走通四步，最不容易迷路：
+如果你是第一次完整通读 `vllm-ascend`，最省心的练手对象是结构干净的 **`Qwen3-8B`（标准稠密分组查询注意力 GQA 模型）** 和 **`Qwen3-30B-A3B`（标准混合专家 MoE 模型：每层 128 个可路由专家，每个词元选中 8 个计算）**。按下面四步顺序打开文件，半小时就能把主干串起来：
 
-- **① 启动注册与硬件档案**：从 `vllm_ascend/__init__.py` 看插件入口，进 `platform.py` 与 `device/hardware_profile.py` 看平台怎样识别设备能力、初始化 `ascend_config.py` 并选定 `NPUWorker`。
-- **② Worker 与输入准备**：打开 `worker/worker.py`，再进入模型运行器（`v0.30.0` 默认 `worker/model_runner_v1.py`，`main` 统一为 `worker/v2/model_runner.py`），看调度器下发的计划结构体 `SchedulerOutput` 怎样拼成输入编号 `input_ids`、位置 `positions` 与块表（记录 KV 物理块映射的表）。
-- **③ 模型层、注意力与专家算子（分三处定位）**：
-  - **网络结构**：两款 `Qwen3` 直接复用上游 `vllm/model_executor/models/`（`qwen3.py` 与 `qwen3_moe.py`），不在 `vllm_ascend/models/` 另写副本；
-  - **注意力与逐层 CustomOp**：标准非 310P 默认配置下，`platform.py` 将 GQA 层选向 `attention/attention_v1.py`（`AscendAttentionBackend`；310P 或显式后端配置会走对应分支），并通过上游可覆写基类 `CustomOp` 把归一化与旋转编码分派到 `ops/layernorm.py`、`ops/rotary_embedding.py`；
-  - **专家计算**：`Qwen3-30B-A3B` 的 MoE 路由与分发汇聚落进 `ops/fused_moe/`（`moe_comm_method.py`、`token_dispatcher.py`、`moe_mlp.py`）。
-- **④ 编译融合与图捕获**：最后进 `compilation/compiler_interface.py`、`compilation/passes/`（如 `head_dim=128` 满足候选登记条件的 `qknorm_rope_fusion_pass.py`，实际替换还看编译图与门控）与 `compilation/acl_graph.py`，核对编译改写与图回放。
+1. **第一站 · 启动认卡与选工位**：先看 `vllm_ascend/__init__.py` 确认插件向 vLLM 交出了什么，再打开 `platform.py` 与 `device/hardware_profile.py`，看平台怎样查表识别当前昇腾芯片能力、初始化 `ascend_config.py`，并把单卡执行类指定为 `NPUWorker`。
+2. **第二站 · 单卡接活与拼输入**：打开 `worker/worker.py` 看它怎么接住上游派发下来的调度计划 `SchedulerOutput`，再跳进模型运行器（`v0.30.0` 默认看 `worker/model_runner_v1.py`，开启 V2 或升级到新版则看 `worker/v2/model_runner.py`），看懂排班表怎样变成输入词元编号 `input_ids`、位置索引 `positions` 和物理块表（记录逻辑块映射到哪块显存的表）。
+3. **第三站 · 模型前向与三处算子落点**：这里最容易让新手绕晕，记住口诀“**骨架留上游，算子换昇腾**”——
+   - `Qwen3-8B` 和 `Qwen3-30B-A3B` 的网络结构直接复用上游 `vllm/model_executor/models/` 里的 `qwen3.py` 与 `qwen3_moe.py`，**你在 `vllm_ascend/models/` 里根本找不到它们**；
+   - 真正跑起来时，标准配置下 `platform.py` 会把注意力层导向 `attention/attention_v1.py`（`AscendAttentionBackend`），而均方根归一化、旋转位置编码等基础层经 `utils.py` 的可覆写算子拦截表自动切进 `ops/layernorm.py` 与 `ops/rotary_embedding.py`；
+   - 遇到 `Qwen3-30B-A3B` 的混合专家层，路由选专家、跨卡分发与汇聚则全部落进 `ops/fused_moe/`（核心文件是 `moe_comm_method.py`、`token_dispatcher.py` 与 `moe_mlp.py`）。
+4. **第四站 · 编译融合与整图回放**：最后顺手看一眼 `compilation/compiler_interface.py`、`compilation/passes/`（例如满足头维度 128 等条件时把归一化与旋转编码融成一步的 `qknorm_rope_fusion_pass.py`）和 `compilation/acl_graph.py`，就知道为什么线上推理不是逐条把小算子零散喂给 NPU 了。
 
 ## 遇到异构自研模型时怎样跨目录定位
 
-当模型不在上游 `vllm/model_executor/models/` 内，而是由昇腾插件自带异构层与私有算子时，先找 `Worker / Runner` 调用方核准输入与返回契约，再进 `models/` 追层绑定与算子实现：
+当你要排查的不是标准 `Qwen3`，而是上游仓库里压根没有、或者带着私有混合注意力与特殊残差结构的自研模型（例如双机 16 卡的异构模型 `GLM-5.3-Flash`）时，阅读顺序要倒过来：**先在 `Worker / Runner` 核实调用方和返回值约定，再去 `vllm_ascend/models/` 追模型私有层和算子绑定**。
 
-- **调用方入口与跨代返回协议**：先看 `worker/worker.py` 怎样接收调度计划，再按所读快照打开对应运行器（历史镜像 `db701c1f` 与 `v0.30.0` 默认读 `worker/model_runner_v1.py`；显式开启 V2 或在 `main` 下读 `worker/v2/model_runner.py`）核对[准备输入](prepare-inputs-flow.md)。前向执行后，Runner 可能返回普通输出、需等待 `get_output()` 就绪的异步输出对象、`None` 或流水线并行（PP）中间张量：当处于非末段 PP rank 且由内部执行器接力时，Worker 先把中间张量异步发往下一段——随后 **MRV2 直接返回 `None`**，而 **MRV1 会检查 `kv_connector_output`**（无连接器信息返回 `None`，有则返回携带连接器完成集合的空结果对象）。回到上游普通同步 `step()`，只有 `execute_model` 返回 `None` 时才会继续发起第二次 `sample_tokens` 采样调用（带批次队列的 `step_with_batch_queue()` 另有入队与延迟采样判定）。
-- **模型文件迁徙、层绑定与平台早退守卫**：确认调用方后再进 `vllm_ascend/models/` 查架构注册。例如 GLM-5.3-Flash 在 `v0.30.0` 与 `main` 中已拆分为 `models/glm5next/` 目录，而在历史镜像 `db701c1f` 中则是单文件 `models/glm5_next.py`；其超连接（mHC）残差、核化线性注意力（KDA）与动态稀疏注意力（DSA）怎样绑定 `ops/`、`attention/` 与草稿生成入口（`v0.30.0` 的 `spec_decode/` 或 `main` 的 `worker/v2/spec_decode/`），统一见[接下来把模型放进推理引擎](glm-5-3-flash.md#接下来把模型放进推理引擎)。排查跨卡通信与 CANN（昇腾异构计算架构）下发流水时结合 `distributed/`、`utils.py` 与[昇腾算子下发流水与运行时调优](ascend-runtime-and-tuning.md)；读 `platform.py` 配置更新函数时，还要先看顶部早退守卫（遇到非 NPU 设备或尚无 `model_config` 会直接返回）。
+之所以先看调用方，是因为多机流水线并行（PP）和异步调度下，运行器返回给上游的东西并不总是“已经算好的新词元”——它可能是普通结果、需要等 `get_output()` 就绪的异步对象、`None`，或者是传给下一段流水线的中间张量。在 `v0.30.0` 的 `worker/worker.py` 里，非末段流水线工作进程把中间张量异步发往下一段后，两代运行器的收尾约定就有细微差别：**二代运行器直接返回 `None`**，而**一代运行器还要检查是否存在 KV 传输连接器输出**（没有连接器信息才返回 `None`，有的话会返回一个携带完成记录的空结果对象）。回到上游普通同步的 `EngineCore.step()`，只有 `execute_model` 返回 `None` 时才会接着补发第二次 `sample_tokens` 采样调用。
+
+核准调用契约后，再进 `vllm_ascend/models/__init__.py` 查架构名被注册到了哪里。以 `GLM-5.3-Flash` 为例，`v0.30.0` 起已按模块拆进 `models/glm5next/` 子目录（其超连接残差、线性注意力、稀疏注意力与多步投机草拟怎样在历史双机算例里串联执行，已完整收拢在 [GLM-5.3-Flash 昇腾平台接线与运行器实录](glm-5-3-flash-ascend-runtime.md)）。另外，排查多卡通信建链或昇腾软件栈（CANN）下发流水时，请结合 `distributed/`、`utils.py` 以及[昇腾算子下发流水与运行时调优](ascend-runtime-and-tuning.md)；读 `platform.py` 里的 `check_and_update_config` 配置更新函数时，别忘了先看函数开头的两道早退守卫——一旦发现设备不是 NPU 或还没拿到 `model_config`，后面的配置改写压根不会执行。
 
 ## 常见误解
 
-- **目录越大、文件越长就越重要？** 组件职责看它接什么、改什么、交什么，不看目录或行数大小。
-- **目录表列出了整个仓库？** 它只是按职责挑的入口；路径跨目录或涉及表外文件时仍要沿调用追。
-- **目录名就是完整调用链？** 目录只标代码位置，先后顺序由构造和调用决定；同名 `core` 在双仓职责不同。
-- **注册是每轮计算的一站？** 插件与平台注册在启动期完成，在线推理只用选好的实现，两段应分开追。
+- **“目录越大、代码越长就越重要。”** 判断一个模块重不重要，看它在请求链路上接手了什么数据、改写了什么状态，不看目录文件数。
+- **“目录名同名，功能就一样。”** `vllm/v1/core/` 是主调度与显存块池，`vllm_ascend/core/` 只放昇腾调度策略扩展与缓存构建辅助，两个 `core/` 不能混为一谈。
+- **“找不到某个模型文件，说明昇腾不支持它。”** 恰恰相反，像 `Qwen3-8B` / `Qwen3-30B-A3B` 这类标准模型零侵入复用上游 `vllm/model_executor/models/`，压根不需要在 `vllm_ascend/models/` 留副本。
+- **“插件注册是每条请求都要走一遍的步骤。”** 注册与平台配置只在服务冷启动时做一次，线上每步前向直接复用选好的实现，排查线上请求时不要把启动期代码混进单步耗时里。
+
+## 生产边界与防坑速查表
+
+| 读码 / 排查踩坑现象 | 真实根因与边界条件（`v0.30.0` 主基线） | 正确定位路径 |
+|---|---|---|
+| **在 `vllm_ascend/models/` 里搜不到 `Qwen3` 或 `Llama`** | 标准模型直接复用上游 `vllm/model_executor/models/`，插件只通过 `CustomOp` 替换底层算子 | 上游看网络结构，插件看 `attention/`、`ops/` 与 `utils.py` 算子表 |
+| **改了 `vllm_ascend/worker/model_runner_v1.py` 升级后找不到文件** | `v0.30.0` 默认走 `model_runner_v1.py`；`v0.32.0rc` 移入 `worker/v1/` 回退并默认二代运行器；`v0.34.0` 与 `main` 已物理删除 `worker/v1/` 与顶层 `eplb/` | 先确认本地分支/镜像版本，新版统一看 `worker/v2/model_runner.py` |
+| **以为 `vllm_ascend/core/` 就是引擎主调度循环** | 引擎主循环与默认块池在上游 `vllm/v1/engine/` 与 `vllm/v1/core/`，插件 `core/` 仅含扩展调度器 | 同开双仓，先看 `vllm/v1/engine/core.py` 再追插件扩展 |
+| **看到 `EngineCore.step()` 非阻塞提交，误以为整步推理异步不等待** | 只有发出 `execute_model` 调用时非阻塞（顺手算语法掩码），紧接着仍会阻塞等待本步结果 | 区分普通同步 `step()` 与异步重叠的 `step_with_batch_queue()` |
+| **对着 `platform.py` 读了半天改写逻辑，却发现启动时没生效** | `check_and_update_config` 顶部有非 NPU 设备与 `model_config is None` 两道早退守卫 | 先确认调用时机已传入有效 `model_config` 且平台已激活为 NPU |
+
+需要核对不同版本目录变迁对启动参数或配置文件的升级冲击时，可直接打开 [配置体检与升级冲击波雷达](#/tools?tab=doctor) 快速检查。
 
 ## 对照源码
 
-### 怎么开
+### 怎么开与阅读起点
 
-先在[请求调用链](request-call-chain.md#七站逐站从哪个函数进往下调谁)确定站点，再按上表打开对应文件；目录地图本身无需运行开关。
-
-### 会报什么错
-
-找不到文件或同名类时，先按下面的版本表核对提交。实际推理异常则用[日志与 traceback 定位](request-call-chain.md#出问题时判断它停在哪一站)，沿最内层调用找原始报错。
-
-### 开销和什么时候别开
-
-阅读地图不改变推理开销。需要分析时延或显存时，应进入该站的机制页和实际执行路径，目录大小不能代替性能证据。
-
-### 版本差异
-
-按知识库四版本正式钉点核对 `vllm_ascend/` 直接树项（含子目录数）与 `csrc/` 结构：`v0.23.0`（`2c59ff10` / 配套 `vllm@0fc695fc`）、`v0.26.0rc`（`2ed6cbba` / `vllm@568afb3a`）、`v0.30.0` 主基线（`c09d3e20` / `vllm@ced6857a`）与 `main`（`8d6180e2` / `vllm@ba15685a`）。**本页 GLM-5.3-Flash 绑定算例读的是专用镜像 `db701c1f`（单文件 `models/glm5_next.py`），与社区四版目录化演进分别核对**，完整钉点见 [GLM 固定来源基线](../sources/glm-5-3-flash-baseline.md)。
-
-| 目录与演进维度 | `v0.23.0`（`2c59ff10` / `0fc695fc`） | `v0.26.0rc`（`2ed6cbba` / `568afb3a`） | `v0.30.0`（`c09d3e20` / `ced6857a`） | `main`（`8d6180e2` / `ba15685a`） |
-| --- | --- | --- | --- | --- |
-| `vllm_ascend/` 直接树项与子目录 | 直接树项 **36 项**（含 **23 个目录**）：含 `_310p/`、`device/`、`kv_offload/`、`simple_kv_offload/`、`sample/`、`spec_decode/`、`flash_common3_context.py` | 直接树项 **36 项**（含 **24 个目录**）：新增 `transformers_utils/`，移除 `flash_common3_context.py` | 直接树项 **36 项**（含 **24 个目录**）：**新增 `ec_manager/`、`observability/`、`weight_switch/`、`config_utils.py`**；移出 `transformers_utils/`、`kv_offload/`、`simple_kv_offload/`、`memcache_comm_fence.py` | 直接树项 **39 项**（含 **24 个目录**）：**顶层新增 `hisparse/`、`kv_trace/`、`mrv2_utils.py`、`shared_engram.py`、`shared_engram_rdma.py`（5 项），移出顶层 `sample/`、`spec_decode/`（2 项，后继迁入 `worker/v2/`）[C36]**；`observability/` 内部扩出 `runtime_guard/`、`ms_metrics/`、`runtime_config/`（来源 27） |
-| `worker/` 与 Model Runner | 默认 `worker/model_runner_v1.py`（MRV1）；已有按环境变量选择的 `worker/v2/` 补丁 | 默认 MRV1；保留按显式环境变量选择的 `worker/v2/` 补丁 | **`worker/v2/` 扩展完善**（与 `model_runner_v1.py` 并存，由 `patch_use_v2_model_runner.py` 按 `VLLM_USE_V2_MODEL_RUNNER` 控制，未设默认走 MRV1，来源 33；PP 非末段 MRV2 直回 `None` [C32]） | **物理删除 `worker/model_runner_v1.py`**，由 `mrv2_utils.py` 升格 `worker/v2/model_runner.py` 为唯一执行器 [C28] |
-| `device/`、`ec_manager/` 与 `core/` | `device/device_op.py`；无 `ec_manager/`；`core/` 含 `scheduler_dynamic_batch.py` / `scheduler_profiling_chunk.py` | `core/` 删 `scheduler_dynamic_batch.py`，增 `batch_job_aware_scheduler.py` / `short_request_first_scheduler.py` | `device/hardware_profile.py` 硬件能力档案（来源 24）；`ec_manager/score_ec_manager.py`（来源 23）；`core/` 含 `dyntra_lb_scheduler.py` 与 `scheduler_profiling_chunk.py` | `core/` **删除 `scheduler_profiling_chunk.py` 与 `profiling_chunk_predictor.py`**，新增 `kv_cache_config_builder.py`、`kv_cache_dtype_handlers.py`（来源 30） |
-| `models/`、`quantization/` 与 `ops/` | 维护分支无 GLM（镜像 `db701c1f` 为 `models/glm5_next.py`）；W8A8 在 `quantization/methods/w8a8_dynamic.py` | 无 GLM（有 Kimi K3） | 目录化拆出 `models/glm5next/`（来源 26）、`quantization/methods/w8a8/`（来源 34）、`ops/fused_moe/router/`（来源 35） | 延续目录化拆分与 `models/glm5next/`、`quantization/methods/w8a8/` 结构 |
-| 根目录 `csrc/` 扩展 | 含 `batch_matmul_transpose/`、`moe/`、`attention/` 等 | 删 `batch_matmul_transpose/`，增 `attention/sparse_attention_score/` CPP | 含 `attention/sparse_attention_score/` 与 `attention/msa_index_score/` CPP | **删除 `csrc/attention/sparse_attention_score/` 与 `msa_index_score/` 目录**，新增 `csrc/engram_hixl/` |
-
-表中对比的是逐提交源码树变化；目录导航本身没有运行开关或默认值。读代码时先确认所读快照，再按职责、符号与调用关系定位；插件注册和执行行为的版本对照见 [Ascend 总览](vllm-ascend-overview.md#版本差异)，下一页给出 [问题驱动的阅读方法](reading-vllm-ascend.md)。
+目录地图本身没有运行开关；排查线上问题时，先用[一条请求的代码路径](request-call-chain.md#七站逐站从哪个函数进往下调谁)确认停在哪一站，再按上文五层地图打开对应文件。若需核实本地镜像与社区提交是否一致，务必核对安装包实际 git commit（本页仅依据固定源码快照核验，不代表任意现场镜像未被二次修改）[!]。
 
 ### 源码位置
 
-除上游条目与新补正式版/`main` 锚点外，下表行号属于 GLM 专用提交 `db701c1f`，对应页首 `sources` 列表。固定源码证据按职责分三组：启动配置与资源接入（来源 1、2、6、7）[C1]；执行调度与采样交接（来源 3、4、8、12、13、32、37）[C37]；模型层与注意力后端（来源 5、9、10、11、31）[C31]。
+以下全部锚定在 `v0.30.0` 主基线（`vllm-ascend@c09d3e20` + `vllm@ced6857a`），按阅读顺序分为三组（四版本完整目录与运行器演进矩阵见文末折叠切片）：
 
-正文按职责选择阅读入口的建议，是把来源 8 的调度提交、来源 3 的 Worker 接收与委派、来源 4 的 Runner 前向、来源 5 的模型层计算放在一起比较后，组织出的阅读顺序 [I]。它用于缩小查找范围；具体执行仍沿当前配置的构造、调用和分支逐步核对，不把这张目录地图当作一次现场请求的调用记录。
-
-| 本页结论 | 文件与定位 |
-|---|---|
-| 插件登记、权重加载器登记与平台配置 | \_\_init\_\_.py 第 38–77 行；platform.py 第 450–475 行（来源 1、2） |
-| Worker 接收执行任务，Runner 做前向并交接采样 | worker/worker.py 第 599–666 行；worker/model_runner_v1.py 第 2287–2427 行（来源 3、4） |
-| 混合层选择，以及 mHC、注意力和前馈的连接 | models/glm5_next.py 第 2075–2105、2212–2235 行（来源 9、5） |
-| Worker 初始化通信组；按条件登记 CustomOp | worker/worker.py 第 975–988 行；utils.py 第 735–820 行，包含登记表、310P 与版本条件，以及最终注册调用（来源 6、7） |
-| 上游组织调度、提交执行与更新结果 | vllm@0fc695fc 的 vllm/v1/engine/core.py 第 443–482 行（来源 8） |
-| ops 层绑定 attention 后端 | ops/indexer_kpool_mla.py 第 78–84 行；attention/indexer_kpool_mla_v1.py 第 521–545 行（来源 10、11） |
-| 草稿候选生成与采样、验证的分工 | spec_decode/draft_proposer.py 第 1–16 行；worker/model_runner_v1.py 第 2585–2607 行按是否有草稿元数据选择 sampler 或 rejection_sampler（来源 13、12） |
-
-待核：实际部署环境中安装包是否与这些 Git 快照一致，仍需镜像内的提交和文件证据；本页只核对源码快照，不提供硬件运行结果 [!]。
-
-固定 GLM Worker 会直接返回普通输出、异步输出或 None（见来源 3、15）；中间张量则要求不是 external_launcher 且不是最后一个 PP rank，再发给下一段。没有连接器输出时返回 None；连接器的两种完成集合均空时返回共享空输出，否则复制空输出并携带连接器信息。异步输出的 get_output 会等待就绪且只能调用一次，不能把“拿到异步对象”当成“设备已完成”。
-
-固定 GLM 的平台配置更新遇到已指定其他设备，或尚无 model_config 时会提前返回（见来源 2）。阅读该函数时，应先判断是否经过这两道条件，不能把函数里所有改写都当作每次启动必然发生。
-
-- 来源 17：`vllm@0fc695fc:vllm/v1/engine/core.py#L450-L463`；来源 18–22 为历史候选快照 `7d825229` 对照记录。
-- `v0.30.0`（`c09d3e20` / `ced6857a`）与 `main`（`8d6180e2`）正式钉点的目录化拆分、注意力选路、PP 返回分支与 `worker/v2/` 迁徙见页首 `sources` 第 23–37 条。
+- **启动注册、硬件档案与平台早退**：插件注册入口 `register()` 与 `register_model()` 见 `vllm_ascend/__init__.py`[C1]；硬件能力档案 `HardwareProfile` 见 `vllm_ascend/device/hardware_profile.py`[C8]；平台注意力后端选路与 `check_and_update_config` 顶部两道早退守卫见 `vllm_ascend/platform.py`[C2][C3]；`v0.30.0` 通过环境变量切二代运行器的补丁入口见 `vllm_ascend/patch/platform/patch_use_v2_model_runner.py`[C12]。
+- **上游主循环与单卡执行中枢**：上游 `EngineCore.step()` 非阻塞提交、准备 `grammar_bitmask`、阻塞取结果以及 `step_with_batch_queue()` 见 `vllm/v1/engine/core.py`[C13]；单卡进程 `NPUWorker.execute_model()` 及流水线非末段一代/二代运行器返回分流见 `vllm_ascend/worker/worker.py`[C4]，多卡通信初始化见同文件 `_init_worker_distributed_environment`[C5]；一代运行器输入准备见 `vllm_ascend/worker/model_runner_v1.py`[C6]，二代运行器主类见 `vllm_ascend/worker/v2/model_runner.py`[C7]；多模态视觉特征缓存管理见 `vllm_ascend/ec_manager/score_ec_manager.py`[C11]。
+- **模型注册与算子拦截**：昇腾定制与覆写模型架构登记（含 `models/glm5next/`）见 `vllm_ascend/models/__init__.py`[C9]；树外算子（`CustomOp`）登记表与注册循环见 `vllm_ascend/utils.py`[C10]；两仓架构对照参考快照见[S14]。
+- **口径说明**：`v0.30.0` 下 `vllm_ascend/` 直接树项 `36` 项（含 `24` 个子目录）为对提交 `c09d3e20` 目录树实点[D]；正文“五层子系统地图”与“四步入门走读”均为便于初学者的阅读划分[A]，实际调用路径仍以当前部署配置分支为准[I]。下一页可继续阅读[怎样读 vllm-ascend 源码](reading-vllm-ascend.md)。

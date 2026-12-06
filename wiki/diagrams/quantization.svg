@@ -13,7 +13,7 @@
   </marker>
 </defs>
 
-<text x="16" y="30" font-size="15.5" font-weight="700" fill="#17211f">对称量化逐格算账（共用 scale s = 0.1）：半格舍入误差 vs 离群值 127 截断误差</text>
+<text x="16" y="30" font-size="15.5" font-weight="700" fill="#17211f">对称量化逐格算账（共用缩放尺 s = 0.1）：半格舍入误差 vs 离群值 127 截断误差</text>
 
 <!-- Left Stage Labels Column -->
 <rect x="14" y="50" width="184" height="68" rx="8" fill="#fbfaf6" stroke="#b8bcb5" stroke-width="1.2"/>
@@ -22,7 +22,7 @@
 
 <rect x="14" y="146" width="184" height="58" rx="8" fill="#ece9df" stroke="#d8d8cf" stroke-width="1.2"/>
 <text x="106" y="171" text-anchor="middle" font-family="var(--font-mono)" font-size="12" font-weight="700" fill="#936300">x / s (s = 0.1)</text>
-<text x="106" y="192" text-anchor="middle" font-size="12" fill="#4d5652">round() 之后再 clamp</text>
+<text x="106" y="192" text-anchor="middle" font-size="12" fill="#4d5652">四舍五入后再截断</text>
 
 <rect x="14" y="232" width="184" height="72" rx="8" fill="#fff4cf" stroke="#c78300" stroke-width="1.3"/>
 <text x="106" y="260" text-anchor="middle" font-size="13" font-weight="700" fill="#936300">② 量化整数 q (INT8)</text>
@@ -62,19 +62,19 @@
 <g font-family="var(--font-mono)" font-size="12" text-anchor="middle">
   <rect x="212" y="146" width="158" height="58" rx="7" fill="#fbfaf6" stroke="#d8d8cf" stroke-width="1.2"/>
   <text x="291" y="171" fill="#17211f">÷0.1 = 2.6</text>
-  <text x="291" y="192" font-weight="700" fill="#936300">round → 3</text>
+  <text x="291" y="192" font-weight="700" fill="#936300">舍入 → 3</text>
 
   <rect x="382" y="146" width="158" height="58" rx="7" fill="#fbfaf6" stroke="#d8d8cf" stroke-width="1.2"/>
   <text x="461" y="171" fill="#17211f">÷0.1 = 10.4</text>
-  <text x="461" y="192" font-weight="700" fill="#936300">round → 10</text>
+  <text x="461" y="192" font-weight="700" fill="#936300">舍入 → 10</text>
 
   <rect x="552" y="146" width="158" height="58" rx="7" fill="#fbfaf6" stroke="#d8d8cf" stroke-width="1.2"/>
   <text x="631" y="171" fill="#17211f">÷0.1 = -1.8</text>
-  <text x="631" y="192" font-weight="700" fill="#936300">round → -2</text>
+  <text x="631" y="192" font-weight="700" fill="#936300">舍入 → -2</text>
 
   <rect x="722" y="146" width="164" height="58" rx="7" fill="#fff0e9" stroke="#b54237" stroke-width="1.3"/>
   <text x="804" y="171" fill="#b54237">÷0.1 = 130 (&gt;127)</text>
-  <text x="804" y="192" font-weight="700" fill="#b54237">clamp → 127 CLIP</text>
+  <text x="804" y="192" font-weight="700" fill="#b54237">超界截断 → 127</text>
 </g>
 
 <!-- Arrows Row 2 -> Row 3 -->
@@ -87,15 +87,15 @@
 <g font-family="var(--font-mono)" text-anchor="middle">
   <rect x="212" y="232" width="158" height="72" rx="8" fill="#fff4cf" stroke="#c78300" stroke-width="1.3"/>
   <text x="291" y="261" font-size="15.5" font-weight="700" fill="#936300">q = 3</text>
-  <text x="291" y="286" font-family="var(--font-sans)" font-size="12" fill="#4d5652">INT8 (1 Byte) 正常格</text>
+  <text x="291" y="286" font-family="var(--font-sans)" font-size="12" fill="#4d5652">INT8 (1 字节) 正常格</text>
 
   <rect x="382" y="232" width="158" height="72" rx="8" fill="#fff4cf" stroke="#c78300" stroke-width="1.3"/>
   <text x="461" y="261" font-size="15.5" font-weight="700" fill="#936300">q = 10</text>
-  <text x="461" y="286" font-family="var(--font-sans)" font-size="12" fill="#4d5652">INT8 (1 Byte) 正常格</text>
+  <text x="461" y="286" font-family="var(--font-sans)" font-size="12" fill="#4d5652">INT8 (1 字节) 正常格</text>
 
   <rect x="552" y="232" width="158" height="72" rx="8" fill="#fff4cf" stroke="#c78300" stroke-width="1.3"/>
   <text x="631" y="261" font-size="15.5" font-weight="700" fill="#936300">q = -2</text>
-  <text x="631" y="286" font-family="var(--font-sans)" font-size="12" fill="#4d5652">INT8 (1 Byte) 正常格</text>
+  <text x="631" y="286" font-family="var(--font-sans)" font-size="12" fill="#4d5652">INT8 (1 字节) 正常格</text>
 
   <rect x="722" y="232" width="164" height="72" rx="8" fill="#fff0e9" stroke="#b54237" stroke-width="1.4"/>
   <text x="804" y="261" font-size="15.5" font-weight="700" fill="#b54237">q = 127</text>

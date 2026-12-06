@@ -5,7 +5,7 @@ size: [880, 650]
 frames:
   - { at: [24, 76], size: [578, 486], label: 卡 0：设备执行 }
   - { at: [642, 244], size: [214, 216], label: 卡 1：远端贡献 }
-  - { at: [60, 280], size: [504, 228], label: CCU：执行软件给定的通信程序 }
+  - { at: [60, 280], size: [504, 228], label: 通信单元 CCU：执行软件给定的通信程序 }
 grids:
   - { at: [369, 182], rows: 1, cols: 2, cell: [48, 36], tone: token, style: faded, cells: [{ at: [0, 0], text: '1' }, { at: [0, 1], text: '2' }] }
   - { at: [700, 286], rows: 1, cols: 2, cell: [48, 36], tone: token, style: faded, cells: [{ at: [0, 0], text: '10' }, { at: [0, 1], text: '20' }] }
@@ -14,9 +14,9 @@ items:
   - { at: [188, 18], size: [248, 34], text: 主机提交任务与依赖, tone: control, style: plain }
   - { at: [68, 114], size: [484, 38], text: STARS 2.0：按条件安排设备任务, tone: control, style: solid }
   - { at: [68, 180], size: [204, 40], text: 本地计算产出部分结果, tone: weight, style: faded }
-  - { at: [88, 316], size: [446, 36], text: CCUM：解释 Mission 中的通信指令, tone: control, style: plain }
-  - { at: [88, 394], size: [210, 62], text: CCUA：暂存数据, sub: Reduce Unit 求和, tone: comm, style: solid }
-  - { at: [356, 394], size: [178, 62], text: URMA, sub: 发起数据搬运, tone: comm, style: faded }
+  - { at: [88, 316], size: [446, 36], text: 通信前端 CCUM：解析任务包指令, tone: control, style: plain }
+  - { at: [88, 394], size: [210, 62], text: 通信后端 CCUA：暂存数据, sub: 硬件归约单元求和, tone: comm, style: solid }
+  - { at: [356, 394], size: [178, 62], text: 远程访存 URMA, sub: 发起数据搬运, tone: comm, style: faded }
   - { at: [680, 394], size: [138, 42], text: 端口与内存, tone: comm, style: faded }
   - { at: [410, 594], size: [192, 36], text: 下一段使用完整结果, tone: weight, style: solid }
 links:

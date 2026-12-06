@@ -6,8 +6,10 @@ import { findPageByName } from "./page-names";
 import {
   deriveParamDisplayTitle,
   pageDisplayTitle,
+  pageShortTitle,
   parsePinnedParamIdentity,
   protectedParamSection,
+  splitPageTitle,
 } from "./param-display";
 import { createReaderStore } from "./reader-store";
 import { buildIndex, deserializeSearchIndex, retrieve, serializeSearchIndex } from "./retrieve";
@@ -28,8 +30,8 @@ const SIZE_BODY = `## 一句话
 | 所属类 | \`KVPPConfig\` |
 | 类型 | \`int\` |
 | 默认表达式 | \`1\` |
-| 定义 | \`vllm_ascend/ascend_config.py:66\` [C19] |
-| 版本 | releases/v0.30.0rc2 · 7d825229c77025cfb185a010c25819c1214b9450 |
+| 定义 | \`vllm_ascend/ascend_config.py:68\` [C1] |
+| 版本 | releases/v0.30.0 · c09d3e20b9c45c80b34ae3781440d90904a44023 |
 `;
 
 const SUPER_KERNEL_BODY = `## 一句话
@@ -44,8 +46,8 @@ const SUPER_KERNEL_BODY = `## 一句话
 | 所属类 | \`AscendCompilationConfig\` |
 | 类型 | \`bool\` |
 | 默认表达式 | \`False\` |
-| 定义 | \`vllm_ascend/ascend_config.py:126\` [C30] |
-| 版本 | releases/v0.30.0rc2 · 7d825229c77025cfb185a010c25819c1214b9450 |
+| 定义 | \`vllm_ascend/ascend_config.py:124\` [C1] |
+| 版本 | releases/v0.30.0 · c09d3e20b9c45c80b34ae3781440d90904a44023 |
 `;
 
 const STAIR_BODY = `## 参数定义（自动生成）
@@ -54,8 +56,20 @@ const STAIR_BODY = `## 参数定义（自动生成）
 | --- | --- |
 | 标识 | \`additional_config["eplb_config"]["stair_config"]["absolute_balance_threshold"]\` |
 | 所属类 | \`StairConfig\` |
-| 定义 | \`vllm_ascend/ascend_config.py:221\` [C24] |
-| 版本 | releases/v0.30.0rc2 · 7d825229c77025cfb185a010c25819c1214b9450 |
+| 定义 | \`vllm_ascend/ascend_config.py:219\` [C1] |
+| 版本 | releases/v0.30.0 · c09d3e20b9c45c80b34ae3781440d90904a44023 |
+`;
+
+const MEGAMOE_BODY = `## 参数定义（自动生成）
+
+| 项 | 静态记录 |
+| --- | --- |
+| 字段身份（不代表用户输入入口） | \`AscendConfig.megamoe_shared_expert_fusion\` |
+| 所属类 | \`AscendConfig\` |
+| 类型 | \`bool\` |
+| 默认表达式 | \`False\` |
+| 定义 | \`vllm_ascend/ascend_config.py:719\` [C1] |
+| 版本 | main · 9228f19e678b3a1a8e6a399641f87fd638901419 |
 `;
 
 const HANDWRITTEN_BODY = `## 一句话
@@ -78,11 +92,14 @@ describe("param-display · 浏览器安全的受保护参数展示名派生", ()
       "stair_config.absolute_balance_threshold",
     );
     expect(
+      deriveParamDisplayTitle({ type: "param", title: "megamoe_shared_expert_fusion" }, MEGAMOE_BODY),
+    ).toBe("AscendConfig.megamoe_shared_expert_fusion");
+    expect(
       deriveParamDisplayTitle(
-        { type: "param", title: "动态切块配置（profiling_chunk_config）" },
+        { type: "param", title: "动态切块配置（profiling_chunk_config）[v0.34+ 已移除]" },
         HANDWRITTEN_BODY,
       ),
-    ).toBe("动态切块配置（profiling_chunk_config）");
+    ).toBe("动态切块配置（profiling_chunk_config）[v0.34+ 已移除]");
     expect(protectedParamSection(HANDWRITTEN_BODY)).toBeUndefined();
     expect(parsePinnedParamIdentity(HANDWRITTEN_BODY)).toBeUndefined();
 
@@ -250,5 +267,103 @@ describe("param-display · 浏览器安全的受保护参数展示名派生", ()
     expect(readerLikeIndex.exact.has("concepts/chunked-prefill.md")).toBe(true);
     expect(readerLikeIndex.squashed.has("chunkedprefillmd")).toBe(false);
     expect(readerLikeIndex.squashed.has("conceptschunkedprefillmd")).toBe(false);
+  });
+
+  it("pageShortTitle 优先取 frontmatter shortTitle，其次去副标题保单行，同时保护参数身份与泛前缀不重名", () => {
+    expect(
+      pageShortTitle({
+        type: "concept",
+        title: "KV Cache：把算过的上文留下，下一步只算新 token",
+        shortTitle: "  KV Cache 基础  ",
+      }),
+    ).toBe("KV Cache 基础");
+
+    expect(
+      pageShortTitle({
+        type: "concept",
+        title: "Attention 与 Q/K/V：当前位置怎样从历史里取信息",
+      }),
+    ).toBe("Attention 与 Q/K/V");
+
+    expect(
+      pageShortTitle({
+        type: "feature",
+        title: "ACL Graph: capture and replay on NPU",
+      }),
+    ).toBe("ACL Graph");
+
+    // 参数页保留受保护派生名，不截断
+    expect(
+      pageShortTitle({
+        type: "param",
+        title: "size",
+        displayTitle: "KVPPConfig.size",
+      }),
+    ).toBe("KVPPConfig.size");
+
+    // 泛前缀（如「昇腾 950」「问答记录」）不截成重名空壳，仍保留完整标题
+    expect(
+      pageShortTitle({
+        type: "concept",
+        title: "昇腾 950：一块数据怎样少绕路、少等候",
+      }),
+    ).toBe("昇腾 950：一块数据怎样少绕路、少等候");
+    expect(
+      pageShortTitle({
+        type: "source",
+        title: "问答记录：Block Table 里的块什么时候分配、什么时候回收",
+      }),
+    ).toBe("问答记录：Block Table 里的块什么时候分配、什么时候回收");
+
+    // 不误切非空白英文冒号（如 rfork:main）
+    expect(
+      pageShortTitle({
+        type: "concept",
+        title: "rfork:main 快载机制",
+      }),
+    ).toBe("rfork:main 快载机制");
+  });
+
+  it("splitPageTitle 保留完整主语与副标题导语，参数页与无冒号标题原样不拆", () => {
+    expect(
+      splitPageTitle({
+        type: "concept",
+        title: "KV Cache：把算过的上文留下，下一步只算新 token",
+      }),
+    ).toEqual({
+      lead: "KV Cache",
+      hook: "把算过的上文留下，下一步只算新 token",
+    });
+
+    expect(
+      splitPageTitle({
+        type: "feature",
+        title: "ACL Graph: capture and replay on NPU",
+      }),
+    ).toEqual({
+      lead: "ACL Graph",
+      hook: "capture and replay on NPU",
+    });
+
+    expect(
+      splitPageTitle({
+        type: "param",
+        title: "size",
+        displayTitle: "KVPPConfig.size",
+      }),
+    ).toEqual({
+      lead: "KVPPConfig.size",
+      hook: undefined,
+    });
+
+    expect(
+      splitPageTitle({
+        type: "concept",
+        title: "rfork:main 快载机制",
+      }),
+    ).toEqual({
+      lead: "rfork:main 快载机制",
+      hook: undefined,
+    });
   });
 });

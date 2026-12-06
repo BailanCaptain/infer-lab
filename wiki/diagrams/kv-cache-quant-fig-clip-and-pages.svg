@@ -40,7 +40,7 @@
   <path d="M 750 102 Q 710 76 670 102" fill="none" stroke="#b54237" stroke-width="2.2" marker-end="url(#kcp-arr-r)"/>
   <text x="758" y="138" text-anchor="middle" font-family="var(--font-mono)" font-size="13.5" font-weight="700" fill="#8f3229">位置 2：1.7 (136)</text>
   <text x="758" y="160" text-anchor="middle" font-size="13.5" font-weight="700" fill="#8f3229">截断至 127 → 差 0.1125！</text>
-  <text x="80" y="166" font-size="13.5" fill="#66716d">调大 s 可消截断，但全格变粗会抬高舍入误差；每维独立 scale 让各维各取合适量程。</text>
+  <text x="80" y="166" font-size="13.5" fill="#66716d">调大 s 可消截断，但全格变粗会抬高舍入误差；每维独立缩放系数让各维各取合适量程。</text>
 
   <!-- Divider -->
   <line x1="14" y1="186" x2="886" y2="186" stroke="#b8bcb5" stroke-width="1.4" stroke-dasharray="6 4"/>
@@ -82,5 +82,5 @@
   <text x="392" y="323" font-family="var(--font-mono)" font-size="13.5" font-weight="700" fill="#065f56">有效 25 KiB / 按页分配 32 KiB（精准减半！）</text>
   <text x="392" y="344" font-size="13.5" fill="#4d5652">前提：每页保持 32 槽不变；每层 512 个系数与历史长度无关</text>
 
-  <text x="16" y="392" font-size="13.5" fill="#66716d">提示：只要每页槽数因对齐要求或混合状态（如后文 GLM 640→1,152 块）发生变动，按页分配就不再简单减半。</text>
+  <text x="16" y="392" font-size="13.5" fill="#66716d">提示：只要每页槽数因对齐要求（如微缩浮点 MXFP8 强制 512 词页）或混合状态发生变动，按页分配就不再简单减半。</text>
 </svg>

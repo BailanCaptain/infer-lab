@@ -1,8 +1,8 @@
 mode: native-svg
 id: core-cli-myths-vs-truth
 caption: >-
-  vllm serve 参数求值三阶段流水线（代码默认值 → 用户显式值 → 昇腾平台覆写）与 64 GiB 显存水位出口对照（默认 0.92 对应 58.88 GiB 预算内 + 5.12 GiB 余量 vs 显式 0.90 对应 57.60 GiB + 6.40 GiB 防录图 OOM）。
-size: [900, 284]
+  vllm serve 参数求值三阶段流水线（代码默认值 → 用户显式值 → 昇腾平台覆写）与 Ascend 910B3（进程可见 60.96 GiB）显存水位出口对照（默认 0.92 对应 56.08 GiB 预算内 + 4.88 GiB 余量 vs 显式 0.90 对应 54.86 GiB + 6.10 GiB 防录图 OOM）。
+size: [900, 268]
 pins:
   - source: "vllm-ascend@c09d3e20:vllm_ascend/platform.py#L232-L244"
     symbols:

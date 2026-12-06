@@ -76,7 +76,7 @@
   <path d="M 117 260 L 117 290" fill="none" stroke="#b54237" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#sk-arr-r)"/>
   <rect x="16" y="294" width="202" height="50" rx="6" fill="#fff0e9" stroke="#b54237" stroke-width="1.3"/>
   <text x="117" y="315" text-anchor="middle" font-size="13.5" font-weight="700" fill="#8f3229">未知键 / null 直接报错</text>
-  <text x="117" y="335" text-anchor="middle" font-size="13.5" fill="#4d5652">v0.23 与 GLM 镜像静默吞</text>
+  <text x="117" y="335" text-anchor="middle" font-size="13.5" fill="#4d5652">拼错键或传 null 立即拒收</text>
 
   <path d="M 343 260 L 343 290" fill="none" stroke="#b54237" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#sk-arr-r)"/>
   <rect x="242" y="294" width="202" height="50" rx="6" fill="#fff0e9" stroke="#b54237" stroke-width="1.3"/>

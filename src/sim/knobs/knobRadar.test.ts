@@ -85,6 +85,8 @@ describe("Ascend Knob Catalog Integrity", () => {
     expect(sharedEngram).not.toBeNull();
     if (sharedEngram) {
       expect(resolveKnobLifecycle(sharedEngram, "v0.30.0")).toBe("main-only");
+      expect(resolveKnobLifecycle(sharedEngram, "v0.32.0rc")).toBe("main-only");
+      expect(resolveKnobLifecycle(sharedEngram, "v0.34.0")).toBe("main-only");
       expect(resolveKnobLifecycle(sharedEngram, "main")).toBe("main-only");
     }
 
@@ -92,13 +94,26 @@ describe("Ascend Knob Catalog Integrity", () => {
     expect(kvRangeEnv).not.toBeNull();
     if (kvRangeEnv) {
       expect(resolveKnobLifecycle(kvRangeEnv, "v0.30.0")).toBe("v030-only");
+      expect(resolveKnobLifecycle(kvRangeEnv, "v0.32.0rc")).toBe("retired-trap");
+      expect(resolveKnobLifecycle(kvRangeEnv, "v0.34.0")).toBe("retired-trap");
       expect(resolveKnobLifecycle(kvRangeEnv, "main")).toBe("retired-trap");
+    }
+
+    const profChunk = getKnobById("cfg_profiling_chunk");
+    expect(profChunk).not.toBeNull();
+    if (profChunk) {
+      expect(resolveKnobLifecycle(profChunk, "v0.30.0")).toBe("v030-only");
+      expect(resolveKnobLifecycle(profChunk, "v0.32.0rc")).toBe("v030-only");
+      expect(resolveKnobLifecycle(profChunk, "v0.34.0")).toBe("retired-trap");
+      expect(resolveKnobLifecycle(profChunk, "main")).toBe("retired-trap");
     }
 
     const retiredNz = getKnobById("env_retired_enable_nz");
     expect(retiredNz).not.toBeNull();
     if (retiredNz) {
       expect(resolveKnobLifecycle(retiredNz, "v0.30.0")).toBe("retired-trap");
+      expect(resolveKnobLifecycle(retiredNz, "v0.32.0rc")).toBe("retired-trap");
+      expect(resolveKnobLifecycle(retiredNz, "v0.34.0")).toBe("retired-trap");
       expect(resolveKnobLifecycle(retiredNz, "main")).toBe("retired-trap");
     }
 

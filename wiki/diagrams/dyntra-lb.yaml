@@ -16,7 +16,7 @@ grids:
     gap: 6
     tone: token
     style: solid
-    label: running · 合计 131 块
+    label: 运行队列 · 合计 131 块
     cells:
       - { at: [0, 0], text: '128' }
       - { at: [0, 1], text: '1' }
@@ -38,7 +38,7 @@ grids:
     gap: 6
     tone: token
     style: solid
-    label: running · 合计 4 块
+    label: 运行队列 · 合计 4 块
     cells:
       - { at: [0, 0], text: '1' }
       - { at: [0, 1], text: '1' }
@@ -50,7 +50,7 @@ grids:
     cell: [46, 30]
     tone: control
     style: faded
-    label: 候选 · KV 已从 P 拉到
+    label: 候选 · 缓存已从预填充拉到
     cells:
       - { at: [0, 0], text: '64' }
   # ---- ③ 下一步
@@ -95,7 +95,7 @@ grids:
     cell: [46, 30]
     tone: danger
     style: faded
-    label: 暂停 · KV 块留在本组
+    label: 暂停 · 缓存块留在本组
     cells:
       - { at: [0, 0], text: '1' }
 bars:
@@ -104,7 +104,7 @@ bars:
   - { at: [618, 250], h: 14, scale: 1.4, segments: [{ value: 131, tone: kv }] }
   - { at: [618, 472], h: 14, scale: 1.4, segments: [{ value: 67, tone: kv }] }
 items:
-  - { at: [350, 150], size: [210, 56], text: All-Gather 互报块数, sub: 每组交一串整数, tone: comm }
+  - { at: [350, 150], size: [210, 56], text: 全收集 All-Gather 互报块数, sub: 每组交一串整数, tone: comm }
   - { at: [350, 246], size: [210, 56], text: '合计 [131, 4]', sub: 平均 67.5 · 最重多出 63.5, style: plain }
   - { at: [350, 342], size: [210, 64], text: 同一套算法出计划, sub: DP1 换人 · DP0 冻结, tone: control }
 fans:

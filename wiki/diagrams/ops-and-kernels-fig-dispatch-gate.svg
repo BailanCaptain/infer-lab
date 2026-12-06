@@ -62,7 +62,7 @@
   <rect x="556" y="258" width="328" height="80" rx="6" fill="#fff0e9" stroke="#b54237" stroke-width="1.3"/>
   <text x="720" y="282" text-anchor="middle" font-size="14" font-weight="700" fill="#8f3229">扩展不可用时的两条后果（因层而异）</text>
   <text x="720" y="305" text-anchor="middle" font-size="13.5" fill="#4d5652">部分算子退 torch_npu；</text>
-  <text x="720" y="326" text-anchor="middle" font-size="13.5" fill="#4d5652">KDA prefill 无回退直接抛错</text>
+  <text x="720" y="326" text-anchor="middle" font-size="13.5" fill="#4d5652">线性注意力 prefill 等无回退直接抛错</text>
 
   <!-- Note on left below PluggableLayer -->
   <rect x="16" y="258" width="522" height="80" rx="6" fill="#ece9df" stroke="#b8bcb5" stroke-width="1.2"/>
@@ -80,15 +80,15 @@
   <!-- Comparison Table Cards -->
   <rect x="16" y="384" width="424" height="120" rx="7" fill="#fff0e9" stroke="#b54237" stroke-width="1.4"/>
   <rect x="28" y="396" width="184" height="28" rx="4" fill="#b54237"/>
-  <text x="120" y="415" text-anchor="middle" font-size="13.5" font-weight="700" fill="#ffffff">v0.30.0 (c09d3e20)</text>
+  <text x="120" y="415" text-anchor="middle" font-size="13.5" font-weight="700" fill="#ffffff">v0.30.0 / v0.32.0rc</text>
   <text x="224" y="415" font-size="13.5" font-weight="700" fill="#8f3229">A5 扩展关闭 · 无残差回退</text>
   <text x="28" y="448" font-size="13.5" fill="#17211f"><tspan font-weight="700">A5 档案：</tspan>不含 RUNTIME_CUSTOM_OPS → 返回 False</text>
   <text x="28" y="472" font-size="13.5" fill="#17211f"><tspan font-weight="700">残差 RMSNorm：</tspan>直调 npu_add_rms_norm_bias</text>
-  <text x="28" y="494" font-size="13.5" fill="#8f3229">（该版本移除了 torch_npu.npu_add_rms_norm 回退）</text>
+  <text x="28" y="494" font-size="13.5" fill="#8f3229">（此两版未保留 torch_npu.npu_add_rms_norm 回退）</text>
 
   <rect x="460" y="384" width="424" height="120" rx="7" fill="#ddf4ef" stroke="#087f73" stroke-width="1.4"/>
   <rect x="472" y="396" width="166" height="28" rx="4" fill="#087f73"/>
-  <text x="555" y="415" text-anchor="middle" font-size="13.5" font-weight="700" fill="#ffffff">main (8d6180e2)</text>
+  <text x="555" y="415" text-anchor="middle" font-size="13.5" font-weight="700" fill="#ffffff">v0.34.0 / main</text>
   <text x="650" y="415" font-size="13.5" font-weight="700" fill="#065f56">A5 恢复能力 · 回退恢复</text>
   <text x="472" y="448" font-size="13.5" fill="#17211f"><tspan font-weight="700">A5 档案：</tspan>hardware_profile 补回 RUNTIME_CUSTOM_OPS</text>
   <text x="472" y="472" font-size="13.5" fill="#17211f"><tspan font-weight="700">残差 RMSNorm：</tspan>恢复 if enable_custom_op() 分支</text>

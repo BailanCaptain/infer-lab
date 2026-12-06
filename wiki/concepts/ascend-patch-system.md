@@ -5,9 +5,11 @@ type: feature
 legacyAnchors:
   落到-glm-双机哪些-patch-真的起作用: 补丁已导入为什么请求仍可能走原路径
   复杂异构实战对照glm-双机上哪些-patch-真的起作用: 补丁已导入为什么请求仍可能走原路径
+  为什么非打-patch-不可代价在哪: 为什么不能全靠正式插件接口patch-的分工与四项代价
+  两类-patch-各在什么时候哪个进程里生效: 导入时机为什么关乎生死platform-与-worker-两类补丁何时生效
+  会报什么错: 生产边界与防坑速查表
 summary: >-
-  patch 是 vllm-ascend 在进程内把上游模块中的名字改指向昇腾实现的机制。本页先按 v0.30.0 主基线讲清
-  platform/worker 两类补丁的注入时机、去重与边界条件，再以 GLM 双机案例对照导入与实际调用，并汇总四版本入口与清单演进。
+  当上游 vLLM 的正式插件口子还覆盖不到内部函数时，vllm-ascend 会在进程启动期修改内存里的模块符号表，把上游名字改指向昇腾实现。本页以 v0.30.0 为主基线，讲清运行时函数替换的原理、platform 与 worker 两类注入时机的生死界限、三层去重护栏，以及从 v0.30.0 到 v0.34.0/main 补丁数量持续瘦身的演进脉络。
 aliases:
   - patch
   - adapt_patch
@@ -27,143 +29,21 @@ aliases:
   - 运行时适配：补丁、模型注册与算子替换
   - 补丁幂等
 chapters:
-  - '10'
+  - '07'
 order: 90
 sources:
-  - 'vllm-ascend@db701c1f:vllm_ascend/utils.py#L563-L567'
-  - 'vllm-ascend@db701c1f:vllm_ascend/__init__.py#L18-L69'
-  - 'vllm-ascend@db701c1f:vllm_ascend/platform.py#L184-L189'
-  - 'vllm-ascend@db701c1f:vllm_ascend/worker/worker.py#L107-L130'
-  - 'vllm-ascend@db701c1f:vllm_ascend/patch/platform/__init__.py#L16-L57'
-  - 'vllm-ascend@db701c1f:vllm_ascend/patch/worker/__init__.py#L16-L89'
-  - >-
-    vllm-ascend@db701c1f:vllm_ascend/patch/platform/patch_glm5_next_config.py#L14-L30
-  - 'vllm-ascend@db701c1f:vllm_ascend/models/__init__.py#L4-L24'
-  - 'vllm-ascend@db701c1f:vllm_ascend/utils.py#L763-L768'
-  - 'vllm-ascend@db701c1f:vllm_ascend/patch/__init__.py#L17-L27'
-  - >-
-    vllm-ascend@db701c1f:docs/source/developer_guide/Design_Documents/patch.md#L7-L70
-  - >-
-    vllm-ascend@db701c1f:docs/source/developer_guide/Design_Documents/patch.md#L72-L75
-  - 'vllm@0fc695fc:vllm/engine/arg_utils.py#L2580-L2598'
-  - 'vllm@0fc695fc:vllm/plugins/__init__.py#L69-L82'
-  - 'vllm@0fc695fc:vllm/v1/engine/core.py#L106-L109'
-  - 'vllm@0fc695fc:vllm/v1/worker/worker_base.py#L230-L253'
-  - 'vllm@0fc695fc:vllm/v1/engine/core.py#L45-L52'
-  - >-
-    vllm-ascend@db701c1f:vllm_ascend/patch/platform/patch_kv_cache_utils.py#L811-L831
-  - >-
-    vllm-ascend@db701c1f:vllm_ascend/patch/worker/patch_process_weights_after_loading.py#L18-L64
-  - >-
-    vllm-ascend@db701c1f:vllm_ascend/patch/platform/patch_mamba_config.py#L60-L228
-  - >-
-    vllm-ascend@db701c1f:vllm_ascend/patch/platform/patch_speculative_config.py#L120-L154
-  - >-
-    vllm-ascend@db701c1f:vllm_ascend/patch/platform/patch_use_v2_model_runner.py#L1-L20
-  - >-
-    vllm-ascend@db701c1f:vllm_ascend/patch/platform/patch_kv_cache_coordinator.py#L37-L37
-  - >-
-    vllm-ascend@db701c1f:vllm_ascend/patch/platform/patch_kv_cache_coordinator.py#L461-L531
-  - >-
-    vllm-ascend@db701c1f:vllm_ascend/patch/platform/patch_mamba_manager.py#L18-L84
-  - >-
-    vllm-ascend@db701c1f:vllm_ascend/patch/platform/patch_glm5_next_mamba_scheduler.py#L7-L60
-  - 'vllm@0fc695fc:vllm/v1/core/sched/scheduler.py#L259-L263'
-  - >-
-    vllm-ascend@db701c1f:vllm_ascend/patch/platform/patch_balance_schedule.py#L34-L88
-  - >-
-    vllm-ascend@db701c1f:vllm_ascend/patch/platform/patch_balance_schedule.py#L661-L718
-  - 'vllm-ascend@db701c1f:vllm_ascend/patch/worker/patch_distributed.py#L79-L98'
-  - 'vllm-ascend@db701c1f:vllm_ascend/patch/worker/patch_distributed.py#L100-L268'
-  - 'vllm-ascend@db701c1f:vllm_ascend/patch/worker/patch_cudagraph.py#L6-L38'
-  - 'vllm-ascend@db701c1f:vllm_ascend/patch/__init__.py#L756-L769'
-  - >-
-    vllm-ascend@db701c1f:vllm_ascend/patch/worker/patch_rejection_sampler.py#L1-L9
-  - 'vllm-ascend@db701c1f:vllm_ascend/sample/rejection_sampler.py#L36-L246'
-  - 'vllm-ascend@db701c1f:vllm_ascend/worker/model_runner_v1.py#L2127-L2136'
-  - 'vllm-ascend@db701c1f:vllm_ascend/platform.py#L710-L715'
-  - 'vllm-ascend@db701c1f:vllm_ascend/worker/model_runner_v1.py#L3750-L3787'
-  - 'vllm-ascend@db701c1f:vllm_ascend/patch/platform/patch_pp_mtp.py#L35-L84'
-  - 'vllm-ascend@db701c1f:vllm_ascend/patch/platform/patch_distributed.py#L88-L89'
-  - 'vllm-ascend@db701c1f:vllm_ascend/utils.py#L610-L625'
-  - >-
-    https://github.com/vllm-project/vllm-ascend/blob/0576b6471c7a35707920a665352391d33c77451c/docs/source/tutorials/models/GLM5.3-Flash.md
-  - 'vllm-ascend@2c59ff10:vllm_ascend/patch/platform/__init__.py#L16-L57'
-  - 'vllm-ascend@2c59ff10:vllm_ascend/patch/worker/__init__.py#L16-L89'
-  - 'vllm-ascend@2ed6cbba:vllm_ascend/patch/platform/__init__.py#L16-L60'
-  - 'vllm-ascend@2ed6cbba:vllm_ascend/patch/worker/__init__.py#L16-L76'
-  - >-
-    vllm-ascend@2ed6cbba:vllm_ascend/patch/platform/patch_balance_schedule.py#L165-L178
-  - 'vllm-ascend@baa023ad:vllm_ascend/patch/platform/__init__.py#L16-L55'
-  - 'vllm-ascend@baa023ad:vllm_ascend/patch/worker/__init__.py#L16-L83'
-  - 'vllm-ascend@baa023ad:vllm_ascend/patch/platform/patch_engine_core.py#L27-L74'
-  - 'vllm-ascend@baa023ad:vllm_ascend/__init__.py#L52-L99'
-  - >-
-    vllm-ascend@db701c1f:vllm_ascend/patch/platform/patch_torch_accelerator.py#L1-L16
-  - 'vllm-ascend@db701c1f:vllm_ascend/patch/worker/patch_mamba_utils.py#L185-L191'
-  - 'vllm-ascend@db701c1f:vllm_ascend/patch/worker/patch_triton.py#L1-L19'
-  - 'vllm-ascend@db701c1f:vllm_ascend/ops/kimi_kda.py#L18-L31'
-  - 'vllm-ascend@db701c1f:vllm_ascend/patch/worker/patch_qwen3_next_mtp.py#L9-L50'
-  - 'vllm-ascend@db701c1f:vllm_ascend/worker/model_runner_v1.py#L3936-L3952'
-  - 'vllm@0fc695fc:vllm/v1/worker/utils.py#L494-L512'
-  - >-
-    vllm-ascend@db701c1f:vllm_ascend/patch/platform/patch_tool_choice_none_content.py#L30-L87
-  - >-
-    vllm-ascend@db701c1f:vllm_ascend/patch/platform/patch_glm_tool_call_streaming.py#L76-L145
-  - >-
-    vllm-ascend@db701c1f:vllm_ascend/patch/platform/patch_structured_output.py#L19-L134
+  - 'vllm-ascend@c09d3e20:vllm_ascend/__init__.py#L55-L109'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/utils.py#L683-L689'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/platform.py#L307-L320'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/worker/worker.py#L124-L165'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/patch/platform/patch_kv_cache_utils.py#L655-L675'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/patch/worker/patch_distributed.py#L95-L145'
+  - 'vllm@ced6857a:vllm/plugins/__init__.py#L77-L95'
+  - 'vllm-ascend@c09d3e20:docs/source/developer_guide/Design_Documents/patch.md#L1-L55'
   - >-
     raw:sha256-1f3467f2513e9cc3286abe050d640e58125672d8f76ff1949f3c248ef4196fb9.md#L1-L1773
-  - 'vllm-ascend@7d825229:vllm_ascend/patch/platform/__init__.py#L19-L59'
-  - 'vllm-ascend@7d825229:vllm_ascend/patch/worker/__init__.py#L18-L84'
-  - >-
-    vllm-ascend@7d825229:vllm_ascend/patch/platform/patch_use_v2_model_runner.py#L18-L52
-  - 'vllm-ascend@7d825229:vllm_ascend/__init__.py#L52-L103'
-  - 'vllm-ascend@7d825229:vllm_ascend/patch/platform/__init__.py#L30-L41'
-  - 'vllm-ascend@db701c1f:vllm_ascend/patch/platform/patch_kv_cache_coordinator.py#L40-L57'
-  - 'vllm@0fc695fc:vllm/v1/core/kv_cache_coordinator.py#L689-L714'
-  - 'vllm@0fc695fc:vllm/config/model.py#L1814-L1857'
-  - 'vllm@0fc695fc:vllm/engine/arg_utils.py#L2372-L2410'
-  - 'vllm-ascend@db701c1f:vllm_ascend/patch/platform/patch_kv_cache_utils.py#L332-L396'
-  - 'vllm@0fc695fc:vllm/config/scheduler.py#L168-L188'
-  - 'vllm@0fc695fc:vllm/v1/core/sched/async_scheduler.py#L1-L37'
-  - 'vllm@0fc695fc:vllm/v1/engine/core.py#L131-L150'
-  - 'vllm@0fc695fc:vllm/distributed/parallel_state.py#L1252-L1279'
-  - 'vllm-ascend@db701c1f:vllm_ascend/worker/model_runner_v1.py#L652-L665'
-  - 'vllm-ascend@2c59ff10:vllm_ascend/patch/platform/patch_balance_schedule.py#L49-L114'
-  - 'vllm-ascend@2c59ff10:vllm_ascend/patch/platform/patch_balance_schedule.py#L217-L231'
-  - 'vllm-ascend@2ed6cbba:vllm_ascend/patch/platform/patch_balance_schedule.py#L88-L108'
-  - 'vllm-ascend@2ed6cbba:vllm_ascend/patch/platform/patch_kv_delivery_preemption.py#L58-L93'
-  - 'vllm-ascend@2ed6cbba:vllm_ascend/patch/platform/patch_kv_delivery_preemption.py#L1244-L1253'
-  - 'vllm-ascend@db701c1f:vllm_ascend/patch/worker/patch_v2/patch_use_v2_model_runner.py#L1-L3'
-  - 'vllm-ascend@db701c1f:vllm_ascend/ops/kimi_kda.py#L244-L291'
-  - 'vllm-ascend@db701c1f:vllm_ascend/patch/platform/patch_mla_prefill_backend.py#L20-L48'
-  - 'vllm-ascend@db701c1f:vllm_ascend/patch/worker/patch_npugraph_ex_triton.py#L18-L129'
-  - 'vllm-ascend@db701c1f:vllm_ascend/ops/indexer_kpool_mla.py#L121-L134'
-  - 'vllm@0fc695fc:vllm/v1/sample/rejection_sampler.py#L199-L246'
-  - 'vllm@0fc695fc:vllm/v1/core/sched/scheduler.py#L436-L439'
-  - 'vllm-ascend@baa023ad:vllm_ascend/patch/platform/patch_balance_schedule.py#L72-L104'
-  - 'vllm-ascend@baa023ad:vllm_ascend/patch/platform/patch_balance_schedule.py#L906-L911'
-  - 'vllm-ascend@db701c1f:vllm_ascend/worker/model_runner_v1.py#L672-L683'
-  - 'vllm-ascend@c09d3e20:vllm_ascend/patch/platform/__init__.py#L17-L62'
-  - 'vllm-ascend@c09d3e20:vllm_ascend/patch/worker/__init__.py#L18-L85'
-  - 'vllm-ascend@c09d3e20:vllm_ascend/patch/platform/patch_use_v2_model_runner.py#L18-L42'
-  - 'vllm-ascend@8d6180e2:vllm_ascend/patch/platform/__init__.py#L17-L55'
-  - 'vllm-ascend@8d6180e2:vllm_ascend/patch/worker/__init__.py#L18-L75'
-  - 'vllm-ascend@8d6180e2:vllm_ascend/patch/platform/patch_use_v2_model_runner.py#L1-L7'
-  - 'vllm-ascend@8d6180e2:vllm_ascend/mrv2_utils.py#L29-L65'
-  - 'vllm-ascend@c09d3e20:vllm_ascend/patch/platform/__init__.py#L55-L60'
-  - 'vllm-ascend@c09d3e20:vllm_ascend/patch/platform/patch_glm5next_config.py#L18-L34'
-  - 'vllm-ascend@c09d3e20:vllm_ascend/patch/platform/patch_engine_core.py#L45-L56'
-  - 'vllm-ascend@c09d3e20:vllm_ascend/__init__.py#L55-L109'
-  - 'vllm-ascend@8d6180e2:vllm_ascend/patch/worker/__init__.py#L72-L92'
-  - 'vllm-ascend@8d6180e2:vllm_ascend/patch/platform/patch_balance_schedule.py#L83-L165'
-  - 'vllm-ascend@8d6180e2:vllm_ascend/patch/platform/patch_balance_schedule.py#L922-L928'
 verified:
-  - releases/v0.23.0
-  - releases/v0.26.0rc
   - releases/v0.30.0
-  - main
 evidence: C
 relations:
   - to: engine-processes
@@ -177,12 +57,12 @@ relations:
     note: 平台准备钩子 pre_register_and_update 属于 NPUPlatform
   - to: balance-scheduling
     kind: builds-on
-    note: 被 patch 换上的 BalanceScheduler 在本部署关着时做什么
+    note: 被 patch 换上的 BalanceScheduler 在开关关闭时怎样转回上游
   - to: linear-attention
     kind: builds-on
-    note: KDA 的数学机制；设备实现走 CustomOp 登记，不走 patch
+    note: 线性注意力设备实现走 CustomOp 正式登记，不走 patch
 contradicts: []
-updated: '2026-11-19'
+updated: '2026-12-03'
 origin: gap
 rawSources:
   - >-
@@ -191,202 +71,147 @@ rawSources:
     raw/sha256-2f89614e55d0d2d94170fe47e9c2c22535a57d440e5f6fb7151824286b8f03ff.md
 ---
 
+安装好官方 vLLM 和 `vllm-ascend` 插件后，大部分硬件差异都能通过上游预留的正式插件接口搞定。可推理引擎内部总有一些深水区——比如怎样给键值缓存（KV cache）按昇腾块长分组、怎样给通信组类补上全对全交换能力——上游压根没留插件挂钩。如果为了这几十处改动直接克隆维护一套魔改版 vLLM，每隔几天就要追着上游合并冲突，工程成本会彻底失控。
+
+于是 `vllm-ascend` 采用了一种轻量级办法：**打运行时补丁（monkey patch）**——磁盘上的上游 vLLM 源码一字不改，只在服务启动时把 Python 内存里少数几个函数和类的指向偷偷换成昇腾版本。
+
 ## 昇腾怎样把 vLLM 里的函数换成自己的？
 
-先看 Python 怎样找到一个函数。一个模块（`.py` 文件导入后的对象）内部维护一张「名字 → 对象」的表；代码执行 `模块.名字` 时，每次都会现场查表。在程序启动后把表里某个名字改指向另一个函数或类，就叫 **monkey patch**——它只改当前进程内存里的表，磁盘上的上游源码一字未动。
+要看懂运行时补丁，先回想一下 Python 在内存里是怎么找函数的。当你导入一个模块（比如 `scheduler.py`），Python 会在当前进程的内存里建一张字典，专门登记「名字 → 函数/类对象」的对应关系。后续代码只要写 `scheduler.Scheduler(...)`，Python 每次都会现场去这张字典里查一遍 `Scheduler` 指向谁。
 
-这就像在不拆改原有车站建筑的前提下，在道岔口挂一把扳道器：只需一次改绑符号，后续按名查表的列车就会切入昇腾轨道：
+打运行时补丁，就是在程序刚启动、别人还没来得及调用它之前，直接执行一句赋值语句，把字典里某个名字的箭头掰向昇腾写好的新实现。这就像不拆改原有车站的墙体，只在铁轨分岔口外挂一把黄铜扳道器：拨一下道岔，后面顺着名字开过来的列车就自然切上了昇腾铁轨：
 
 ```wiki-diagram
 file: ascend-patch-system-plate-rail-switch
 ```
 
-**patch（补丁）就是 `vllm-ascend` 在进程内把上游 vLLM 模块中的某个名字改指向昇腾实现；此后凡按这个名字查表的代码，都会执行昇腾版本。**
+这套机制只在当前进程的内存里生效，有两个初学者最容易忽略的物理规律：
 
 ```wiki-diagram
 file: patch-binding
 ```
 
-在 `v0.30.0` 主基线下，补丁按注入时机与进程落点分为两组（图左），并须提防 `from ... import ...` 引用副本滞留（图右）：
+1. **只管当前进程的内存，不管兄弟进程。** API 服务前端、调度核心 EngineCore 和每张 NPU 卡上的 Worker 都是独立的 Python 进程，内存里的符号表互不相通。你在前端进程里拨好了道岔，用 `spawn` 新拉起的 Worker 解释器根本不知道，必须自己再拨一遍；即便用 `fork` 复制进程，子进程也只继承分叉那一瞬间的指针快照（详见[引擎有哪几个进程](engine-processes.md#补丁和配置为什么要每个进程各做一遍)与[宿主机内存底座与静态大页](host-memory-and-hugepages.md)）。
+2. **怕别人提前把函数地址抄走了（`from ... import ...` 陷阱）。** 如果另一个模块在打补丁之前，就已经写了 `from kv_cache_utils import resolve_kv_cache_block_sizes`，它手里存下的就是老函数地址的私人复印件。这时候只改原模块字典里的名字，那个消费方还是会傻傻调用老函数。正因如此，像 `patch_kv_cache_utils` 这样的补丁在末尾必须做**双处改写**：既改源模块 `kv_cache_utils`，也顺手把 `vllm.v1.engine.core` 里的那份复印件一并覆写掉。同理，如果某个子类在补丁前就已经定义完毕，改掉父类模块里的名字也不会改变这个子类已经锁定的父类。
 
-- **① global patch（`patch/platform`）**：在前端与 EngineCore（引擎核心）较早阶段生效，替换配置校验、键值缓存（KV）分组、调度器与引擎入口。例如把上游调度器 `Scheduler` 改指向均衡调度器 `BalanceScheduler`；均衡开关关闭时，它的 `schedule` 首行直接转调父类，排程主体仍走上游。
-- **② worker patch（`patch/worker`）**：每个 Worker（卡上执行者）实例化时在构造函数开头导入，替换通信组类、权重后处理、图尺寸判断与采样函数。例如把上游通信组类 `GroupCoordinator` 换成补上 `all_to_all`（全对全分片交换，见 [All-to-All](collective-communication.md#all-to-all)）的 `GroupCoordinatorPatch`（图中简记为 `GroupCoordPatch`）。
+## 为什么不能全靠正式插件接口？patch 的分工与四项代价
 
-模块符号表按进程隔离，前端后续改名不会自动同步到 EngineCore 或 Worker。`spawn` 启动的新解释器会重新加载补丁，`fork` 仅继承分叉瞬间的绑定与导入缓存（父子起初共享原物理页，写入时才按页复制，见[宿主机内存底座与静态大页](host-memory-and-hugepages.md)）；排查时须逐进程核对，入口传播见[引擎有哪几个进程](engine-processes.md#补丁和配置为什么要每个进程各做一遍)。
+上游 vLLM 其实已经为外部硬件留好了三扇正门，绝不是什么都靠打补丁硬撬。在 `v0.30.0` 主基线下跑标准模型（如 `Qwen3-8B` / `Qwen3-30B-A3B`）时，四套接入方式各司其职：
 
-## 为什么非打 patch 不可，代价在哪
-
-vLLM 留了三类正式扩展口：平台插件接管硬件探测与后端选择；自定义算子机制 `CustomOp`（见[自定义模型与算子](dev-new-model-and-custom-op.md)）允许按同名算子挂接昇腾实现；模型注册表把架构名映射到昇腾模型类（发现与激活见[平台注册](platform-plugin-registration.md#发现过滤激活)）。
-
-当上游尚未留出扩展口、却需要拦截内部工厂函数或扩展配置识别时，`vllm-ascend` 就通过 patch 介入。以 `v0.30.0` 运行常见模型（如 `Qwen3-8B` / `Qwen3-30B-A3B`）为例，四类机制分工如下：
-
-| 机制 | 上游是否留口子 | 典型用途 |
+| 接入方式 | 上游有没有留正门 | 现实里负责什么 |
 |---|---|---|
-| 平台插件 | 留了（安装元数据平台入口） | vLLM 选中 `NPUPlatform` |
-| `CustomOp` 登记 | 留了（插件登记同名算子） | 将标准/线性注意力或融合算子切到昇腾实现 |
-| 模型注册 | 留了（模型注册表） | 将模型架构名映射到昇腾模型类 |
-| patch | 没留（改上游模块符号或向内部表塞条目） | KV 分组与协调器、调度器入口、通信组类、特定模型配置转换 |
+| **平台插件** | 有（安装包平台发现入口） | 让 vLLM 一启动就认出昇腾硬件，选中 `NPUPlatform`（见[平台注册](platform-plugin-registration.md#发现过滤激活)） |
+| **自定义算子 `CustomOp`** | 有（同名算子注册表） | 把归一化、旋转位置编码、融合注意力或线性注意力算子无缝切到昇腾实现（见[自定义模型与算子](dev-new-model-and-custom-op.md)） |
+| **模型注册表** | 有（模型架构映射表） | 把特定模型架构名直接指向 `vllm-ascend` 里的昇腾模型类 |
+| **运行时补丁（patch）** | 没留（直接改上游符号或向内部表塞条目） | 接管还没开放扩展口的内部路径：KV 块长与分组协调、调度器入口、通信组类扩展、特定模型配置转换等 |
 
-patch 的动作分两类：多数是**改指向**（替换函数、类或方法），少数是**塞条目**（向 Hugging Face `transformers` 配置类型表或 vLLM 架构转换器表追加新模型类型），都在模块导入时执行。`CustomOp` 登记与模型注册分别发生在 Worker 构造和通用插件入口，属于正式扩展而非 patch。
+从动作上看，大部分补丁做的是**改指向**（替换上游的函数、类或方法），少数补丁做的是**塞条目**（向 Hugging Face `transformers` 配置类型表或 vLLM 架构映射表里追加新模型），动作都在模块导入时触发。但走这条捷径要付四笔实打实的工程代价：
 
-「只改一个进程里的一个名字」会带来四项工程代价：
+1. **进程边界容易漏打**：前端生效不等于 EngineCore 和 Worker 生效，必须确保每个进程在合适时机都跑过对应入口。
+2. **必须防备副本滞留**：只要上游某个文件提前 `from ... import ...` 了目标函数，补丁少改一处就会静默失效。
+3. **强绑定上游内部实现**：一旦上游升级改了函数名、参数列表或内部字段，旧补丁轻则改了个没人调用的空名字，重则导入瞬间直接报 `AttributeError` 崩掉。
+4. **报错调用栈不留作案现场**：Python 抛出的调用栈（traceback）只告诉你崩溃那一刻停在哪个函数，完全不记录是谁在启动初期偷偷把名字换掉的。
 
-1. **进程隔离**：前端、EngineCore 与 Worker 各自的绑定须分别确认；`fork` 仅继承分叉前状态，`spawn` 从头加载，前端生效不等于 Worker 生效。
-2. **`from-import` 副本滞留**：只改原模块表里的名字，不会更新早先通过 `from ... import ...` 复制走的引用，也不会改变已定义子类的父类。例如上游 EngineCore 提前导入了块长计算函数，因此 `patch_kv_cache_utils` 必须在末尾同步覆写 EngineCore 模块里的那份副本；权重后处理补丁也同样双处改名。
-3. **强绑定上游版本**：patch 依赖上游的函数名、签名与对象结构；一旦上游重构，旧 patch 要么改了没人调的名字，要么导入即报错。为此入口文件会按硬件能力表与版本条件筛选导入项。
-4. **调用栈隐藏赋值现场**：报错调用栈（`traceback`）只展示出错那一刻的函数位置，不记录此前何时改过名。排查时先认出进程，再追调用方手里的引用是现查模块表还是早先复制的副本；搜不到补丁时继续核查模型注册表、子类继承与 `CustomOp`，完整路线见[怎么读这个仓库](reading-vllm-ascend.md)。
+因此，`vllm-ascend` 官方设计文档明确把 patch 定位为**临时过渡脚手架**，而非长期归宿：遵循“能不打就不打、新增必写移除计划、上游合入就立刻拆掉”三条铁律，每条补丁都要在文件头写明 **Why / How / Related PR / Future Plan**。衡量一个版本的补丁健康度，要看它们是否随着上游版本推进不断回归正门，而不是单凭某一天文件数的多少下结论。
 
-`vllm-ascend` 官方设计文档将 patch 定位于临时过渡方案，长期目标是合入上游代码合入请求（PR）：遵循能不打就不打（Less is more）、新增必写移除计划、随时清理三条原则，要求每条补丁注明 **Why / How / Related PR / Future Plan**。评估补丁健康度时，应结合上游关联与移除条件，而非单数文件个数。
+## 导入时机为什么关乎生死：platform 与 worker 两类补丁何时生效
 
-## 两类 patch 各在什么时候、哪个进程里生效
+打补丁最致命的问题从来不是“怎么写”，而是**什么时候打**。想象一下：如果调度器已经实例化完毕、或者 `EngineCore` 已经把旧版块长函数拷贝进自己模块里了，你再慢悠悠把补丁导进来，就像火车已经开过道岔才去扳动扳手——一切都已经晚了。反过来，如果在刚解析命令行参数、连卡都没选好的主进程里就急着导入一堆依赖 NPU 设备库的重型 Worker 补丁，又会在无卡前端节点上直接拉起 NPU 上下文甚至导入报错。
 
-patch 没有总开关或逐条启停接口，主要在模块导入时改写绑定或调用安装函数。分流函数 `adapt_patch(is_global_patch=...)` 逻辑直接：参数为真导入 `patch/platform`，为假导入 `patch/worker`。下面用四层漏斗与三层去重护栏，把「文件存在 → 条件导入 → 双处改写 → 实际调用」和入口去重一次画清：
+正因为这两类代码**出生时间不同、所在进程不同**，`vllm-ascend` 把补丁硬切成了 `patch/platform`（全局早打）和 `patch/worker`（卡上晚打）两拨，由分流函数 `adapt_patch(is_global_patch=...)` 负责派发：参数为真走平台目录，为假走 Worker 目录。下面这张四层漏斗与三层去重护栏图，把两类补丁从落盘到真正被调用的全流程摊开：
 
 ```wiki-diagram
 file: ascend-patch-system-fig-lifecycle
 ```
 
-两类入口的核心区别在于**注入时机与所在进程**，而不是修改的对象类型（两个目录都有同名 `patch_distributed.py`，分别改芯片集合通信钩子与通信组类）：
+这两类补丁的本质区别在于**注入时机与进程归属**，而不是改的对象种类——事实上两个目录里甚至都有同名文件 `patch_distributed.py`，一个负责早期的芯片集合通信钩子，一个负责 Worker 建组时的通信组类 `GroupCoordinatorPatch`（补上全对全分片交换 `all_to_all`，见 [All-to-All](collective-communication.md#all-to-all)）。整个冷启动链路上共有四处真实注入点：
 
-| 入口 | 所在进程 | 执行时机与主要替换 |
+| 注入入口 | 触发进程 | 为什么必须在这一刻打 |
 |---|---|---|
-| **平台准备钩子** `NPUPlatform.pre_register_and_update` | API server（网络前端）、`--headless` 无前端启动进程、离线脚本 | 解析命令行（CLI）参数与建配置前首行调 `adapt_patch(is_global_patch=True)`；覆盖配置校验、KV 分组、调度与引擎入口 |
-| **三个通用插件入口**（连接器、加载器、采集） | API server、每个 EngineCore、每个 Worker | 各进程加载通用插件时依次触发，首行调 `_ensure_global_patch()`（模型入口不调，见[平台注册页](platform-plugin-registration.md#三个通用入口先补一次全局补丁)），补齐不经过 CLI 解析的 EngineCore 全局补丁 |
-| **Worker 构造开头** `NPUWorker.__init__` | 每个 Worker 进程（`uni` 时落 EngineCore 内） | 检查编译告警后立刻调 `adapt_patch()`，随后登记 `CustomOp`、初始化 `AscendConfig`（昇腾配置缓存）并调基类 |
-| **按需延迟入口**（目录外） | 配置校验进程、EngineCore 子进程入口、Worker `model_runner` | `profiling_chunk`（预填充分块探针）在平台校验及 `v0.30.0` `patch_engine_core` 子进程入口按开关安装；`EAGLE-3` 草稿头叠加流水线并行（`PP > 1`）补丁在加载草稿时调用 |
+| **平台准备钩子** `NPUPlatform.pre_register_and_update` | API 前端、`--headless` 无前端启动器、离线脚本 | 解析命令行参数与构建配置前第一时间执行 `adapt_patch(is_global_patch=True)`，赶在配置校验和调度器导入前换掉符号 |
+| **三个通用插件入口**（连接器、模型加载器、服务采集） | API 前端、每个 EngineCore、每个 Worker | 子进程启动不走命令行解析，靠这三个入口首行调用 `_ensure_global_patch()` 帮 EngineCore 补齐全局补丁（模型入口不调，见[平台注册页](platform-plugin-registration.md#三个通用入口先补一次全局补丁)） |
+| **Worker 构造开头** `NPUWorker.__init__` | 每个 Worker 进程（单卡 `uni` 时在 EngineCore 内） | 检查完编译告警后立刻调 `adapt_patch()` 换掉通信组、图尺寸和运行器补丁，紧接着再注册 `CustomOp`、建 `AscendConfig` 并调基类 |
+| **目录外按需延迟入口** | 配置校验进程、EngineCore 子进程入口、Worker 运行器 | 只在特定功能开启时才动手：如 `v0.30.0` 下的 `profiling_chunk`（预填充分块探针）和 `EAGLE-3`（特征层投机解码轻量草稿头）叠加流水线并行（`PP > 1`）补丁 |
 
-目录规模按代际演进：`v0.30.0` 下 `patch/platform` 有 32 个 `patch_*.py`（按硬件画像 `HardwareProfile` 能力表门控），`patch/worker` 有 19 个加第二代运行器子目录 `patch_v2/` 14 个；`main` 退役 `patch_v2/` 并合并为 30 个。跨进程传播与动态专家负载均衡（EPLB）为何必须在 global patch 阶段改执行器，见[引擎有哪几个进程](engine-processes.md#补丁和配置为什么要每个进程各做一遍)与[进程怎么摆直接决定要打哪些补丁](engine-processes.md#进程怎么摆直接决定要打哪些补丁)。
+把视线拉长到 `v0.30.0 → v0.34.0 / main` 的演进周期，能清楚看到这套脚手架是如何一步步**先收拢、再瘦身**的：
+
+- **`v0.30.0`（65 个 `patch_*.py`）**：第一代与第二代模型运行器（MRV1 与 MRV2）并存，目录分三层——`patch/platform` 占 **32** 个、`patch/worker` 占 **19** 个、`patch/worker/patch_v2` 占 **14** 个；芯片差异收敛到硬件画像（`HardwareProfile`）能力表门控，默认仍走 MRV1。
+- **`v0.32.0rc`（68 个 `patch_*.py`）**：默认切换到 MRV2，`patch_v2/` 子目录整体退役并扁平合入 `patch/worker/`（`35` 平台 + `33` Worker），`_ensure_global_patch` 在打全局补丁前会先锁定 V2 运行器配置。
+- **`v0.34.0` 与 `main`（瘦身至 53 个 `patch_*.py`）**：随着上游正式吸收了 KV 缓存分组工具、数据类型注册、MRV2 切换逻辑与部分模型解析，平台目录从 32/35 个大幅削减到 **24** 个，Worker 目录收束为 **29** 个，跨进程协调与调度补丁逐步回归上游正门（详细四版本对比与源码锚点见文末自动合并的四版本演进矩阵）。
 
 ## 同一个进程里，global patch 为什么只打一遍
 
-新解释器启用通用插件时，连接器、加载器与采集三个入口会被顺序调用，每个入口都先调 `_ensure_global_patch()`，随后的平台准备钩子又直接调 `adapt_patch`。如上图下半所示，链路靠三层进程内护栏去重：
+细心的读者可能会发现一个看似危险的现象：同一个进程刚启动时，连接器、加载器、服务采集三个通用插件入口都会各自调用一次 `_ensure_global_patch()`，紧接着平台准备钩子 `pre_register_and_update` 又会直接调一次 `adapt_patch(is_global_patch=True)`。连打四遍不会乱套吗？
 
-1. **vLLM 插件加载器标记（`plugins_loaded`）**：**调用前置真**，再顺序执行已放行的通用入口；若中途抛错，后续同进程调用直接返回且不重试（见[平台注册](platform-plugin-registration.md#发现过滤激活)）。
-2. **`_ensure_global_patch` 模块标记（`_GLOBAL_PATCH_APPLIED`）**：首个执行的通用入口**成功打完补丁后置真**，后两个通用入口进门即返回；若白名单只滤掉了其中一个通用入口，剩下的两个仍会正常装上全局补丁。
-3. **Python 模块导入缓存（`sys.modules`）**：导入成功后后续 `import` 直接复用缓存。平台准备钩子不经过 `_ensure_global_patch`，靠这一层与 `worker patch` 一样避免重跑（全部三个通用入口都被滤掉时，平台准备钩子成为首次触发点）。
+不会——因为同一个进程内部有三道逐级兜底的去重护栏（对照上图下半部分）：
 
-**入口去重不等于补丁本身幂等。** 许多补丁采用「先保存原函数 → 再改写符号 → 非目标场景回落原函数」的包装写法（例如 KV 协调器工厂补丁）。若强行在同进程重跑第二遍，存下的「原函数」会变成昇腾版本自己，兜底回落将陷入自调用。为此部分补丁另加防重入保护：PP+MTP 用模块级标记，Worker 通信补丁给包装函数打记号，投机解码配置补丁先确认 `glm5_next_mtp` 不在类型表中再追加。
+1. **vLLM 插件加载标记（`plugins_loaded`）**：上游加载通用插件前先把标记置真，再顺序执行放行的入口；若中途抛错，同进程后续再调也不会重试（见[平台注册](platform-plugin-registration.md#发现过滤激活)）。
+2. **模块级已打标记（`_GLOBAL_PATCH_APPLIED`）**：三个通用入口里排最先的那一个成功打完全局补丁后把标记置真，后两个入口一进门看到标记就直接返回；哪怕白名单滤掉了一个入口，剩下的两个依然能保底装上补丁。
+3. **Python 导入缓存（`sys.modules`）**：只要模块导入成功，Python 就会把模块对象缓存起来，后续再 `import` 同一路径直接返回缓存，不会重跑模块顶层代码。平台准备钩子绕开了前两层标记，正是靠这第三道缓存和 `worker patch` 一样避免重复执行。
 
-三层标记都是进程内变量：`spawn` 从初始状态重跑；`fork` 继承分叉瞬间的标记、符号绑定与 `sys.modules`（若分叉前插件标记已置真，子进程再调加载器直接返回）。
+**但千万别把“入口去重”当成“补丁本身可以随便重跑”（幂等）。** 很多补丁写成包装器：先用变量记下原函数，再把模块里的名字换成新函数，遇到非目标场景时转调记下来的原函数（例如 `patch_kv_cache_coordinator`）。一旦有人强行清掉缓存让它重跑第二遍，它记下的“原函数”就会变成昇腾包装函数自己，下次一触发回退立刻陷入死循环。因此涉及包装的补丁往往还要自带防重入记号，比如 `PP + MTP` 用模块开关标记、Worker 通信补丁给函数打标签。
+
+这三道护栏全是进程内变量：`spawn` 出来的子进程全部清零重跑，`fork` 出来的子进程则继承分叉瞬间的标记与导入缓存。跨进程传播与动态专家负载均衡（EPLB）为何必须在全局补丁阶段替换执行器，见[引擎有哪几个进程](engine-processes.md#补丁和配置为什么要每个进程各做一遍)。
 
 ## 补丁已导入，为什么请求仍可能走原路径
 
-目录里有 `patch_*.py` 文件，绝不等于线上请求真的执行了昇腾替换逻辑——与前面的四层漏斗图一致，必须连续走通**「① 文件存在 → ② 入口导入 → ③ 符号替换 → ④ 路径调用且未回退」**四关。下面套入历史 **GLM-5.3-Flash** 双机快照（例外 B：`vLLM 0.23.0 + vllm-ascend@db701c1f`，固定前提见[双机部署前提](glm-5-3-flash-two-node.md#部署前提)：线性状态缓存模式 `mamba_cache_mode="none"`、单流水线段 `PP=1`、未开动态 EPLB 与 V2 runner、`spawn` 启动且 Triton 编译器可用）逐关核对。
+排查线上问题时，最容易踩的思维坑就是“在仓库里搜到了某个 `patch_*.py`，就以为线上一定跑的是它”。对照前面的四层漏斗，一条补丁从躺在硬盘上到真正改变请求行为，必须连过四道关卡：
 
-按核心角色计，共 **`1 + 2 + 16 = 19` 个进程入口**加载 global patch（1 前端 + 2 EngineCore + 16 Worker；`node1` 的 `--headless` 启动器在解析 CLI 时另行加载一次，辅助进程不计入），16 个 Worker 构造时各触发一次 `patch/worker`：
+**① 文件存在 → ② 入口条件放行并导入 → ③ 模块符号实际替换（含副本） → ④ 请求走到调用点且未回退原版。**
 
-| 目录（`db701c1f`） | ① 文件数 | ② 直接导入 | 未在入口直接导入的条目（直接导入口径） |
-|---|---|---|---|
-| `patch/platform` | 28 | **23** | $28 - 5 = 23$：跳过 310P 块长（`mamba_config_310`）、EPLB 环境门控执行器（`multiproc_executor`）、2 个非 `0.23.0` 分支（`fused_moe`、`dp_device_ids`），以及由 `platform.py` 延迟导入的 `profiling_chunk` |
-| `patch/worker` | 24 | **19**（可选 **+1**） | $24 - 4 - 1 = 19$：可选 `patch_npugraph_ex_triton` 捕获导入异常；跳过 310P（`idex_310`）、非 `0.23.0` `fused_moe`、V2 专家捕获，以及草稿加载按需调用的 `eagle3_pp_aux` |
-| `patch/worker/patch_v2` | 7 | **1** | $7 - 6 = 1$：仅导入复用全局开关判定的 `patch_use_v2_model_runner`；其余 6 项因该快照将 V2 兼容标记置假而跳过（仅说明未导入，不代表强开 V2 后其余功能完备） |
+在 `v0.30.0` Atlas A2 标准部署下，每一关都可能把补丁分流掉：
 
-跨过第②关「入口导入」之后，第③关「替换方式」与第④关「触发条件」还会把已导入的补丁分流成四种结果（该历史部署中 GLM 配置注册、多词元预测草稿头 MTP 转换、640 块长推导与多头潜在注意力 MLA 权重后处理已归入[双机启动时发生了什么](glm-5-3-flash-two-node.md#启动时发生了什么)与[第 2 站调度](one-request.md#第-2-站-调度4-个-token-的预算和-15-个块号)，线性注意力 KDA 走 `CustomOp` 见[线性注意力](linear-attention.md)）：
+| 关卡与分流类型 | 典型代表 | 为什么没走昇腾新逻辑 |
+|---|---|---|
+| **第②关未导入** | `patch_mamba_config_310`、`patch_idex_310`、EPLB 执行器补丁 | `HardwareProfile` 能力表识别当前为 A2 而非 310P，或未设 `DYNAMIC_EPLB` / `EXPERT_MAP_RECORD` 环境变量，入口直接跳过 |
+| **第③关导入但不替换** | `patch/platform/patch_distributed`、`patch_pp_mtp`（`PP=1` 时） | 模块被导入执行，但内部判断当前卡型为 A2 或单流水线段，直接早退不改上游符号 |
+| **第④关开关关闭回退父类** | `BalanceScheduler`（均衡调度）、`patch_kv_cache_coordinator` | 符号虽已换成昇腾类，但方法首行检查均衡开关为关后直接转调上游父类 `super()`（见 [Balance Scheduling](balance-scheduling.md)） |
+| **第④关被子类绕过或未触发** | 上游拒绝采样函数、特定模型对齐切分 | 昇腾运行器直接实例化自有子类 `AscendRejectionSampler`，或当前模型没开对齐分块模式，压根不走被换掉的上游调用点 |
 
-| 分流类型 | 代表补丁 | 触发条件 | 调用后结果 |
-|---|---|---|---|
-| **双处替换且实际命中** | `kv_cache_utils`、`process_weights_after_loading`、`distributed`、`qwen3_next_mtp`、`cudagraph` | 常规前向、HCCL 建组、多注意力层 KV 绑定（`bind_kv_cache`）与整图（`FULL`）均匀解码判定 | 连同 EngineCore 等 `from-import` 副本一并覆写，请求真实走昇腾实现 |
-| **开关关闭即回退原版** | `balance_schedule`、`kv_cache_coordinator` | 均衡调度关闭（`AsyncScheduler` 异步调度父类取决于导入先后，实机须查方法解析顺序 MRO）；非 DeepSeek V4 且关闭前缀缓存 | 进门判断开关为假后首行直调上游原实现（见 [Balance Scheduling](balance-scheduling.md)，`kv_producer` 预填充节点差异见[版本差异](#版本差异)） |
-| **调用点不触发或被子类绕过** | `glm5_next_mamba_scheduler`、`rejection_sampler`、`patch_triton` | `mamba_cache_mode="none"`；投机拒绝采样走 `AscendRejectionSampler`；KDA 直走自有算子 | 上游符号虽被换掉，但调度器不调对齐切分、子类不调那三个上游采样函数、KDA 不经门控增量网（GDN）补丁 |
-| **按输出内容或芯片分流** | API 输出 3 项补丁、[RL 权重同步](vllm-ascend-for-rl.md#训练端和推理端怎样交接显存与权重)、`torch.accelerator`、`patch_pp_mtp` | 单候选非空工具调用、`torch.accelerator` 显存查询、310P 卡或 `PP > 1` | API 侧仅在命中工具参数时拆块；`patch/platform/patch_distributed` 在 A2 上无操作，`patch_pp_mtp` 在 `PP=1` 时直接返回原方法 |
+如果是跨双机 16 卡的复杂异构模型，哪些进程各自装了哪几组补丁需要逐进程清点——历史双机 19 进程 Patch 装载账与 `db701c1f` 目录计数已完整归档在 [GLM-5.3-Flash 分册六：冷启动插件接线与 19 进程 Patch 装载账](glm-5-3-flash-ascend-runtime.md#冷启动插件接线关键-patch-与三项显存扣减)。
 
 ## 排查时，怎样确认跑的是哪一份代码
 
-读到一个上游函数，想知道昇腾上执行的是不是它，按三步核：
+读到一段上游 vLLM 源码，不确定昇腾上实际执行的到底是不是它，按三步查最稳：
 
-1. **先认进程。** 出问题的那一帧在前端、EngineCore 还是 Worker 里，决定了该看 global patch 还是 worker patch 有没有生效；前端里换好了，不能推断 Worker 里也换好了。按调用栈认进程的办法见[引擎有哪几个进程](engine-processes.md#排查时先认是哪个进程)。
-2. **再看调用方怎样拿到这个实现。** 按「模块.名字」现查的，看当前绑定；from-import 复制走的，看那一份有没有一起改；注册表、派生类和 CustomOp 则沿登记与继承继续追。同样需要检查 patch 是否改动了这些入口，不能预先划成互不相干的路径。
-3. **最后核安装与执行条件。** 搜到名字后，检查入口是否导入、内部是否替换、后来是否再被覆盖，以及调用时是否回退原实现。搜不到只是下一步调查的起点，不能以文本缺失证明行为一定是上游原样。
-
-运行时先沿 traceback 找实际执行帧，再查看该进程里的绑定、方法解析顺序（MRO）与函数代码位置。Python 函数的内省属性（如模块名 `__module__` 与源文件路径 `__code__.co_filename`）要合起来看：流式聊天包装函数会把 `__module__` 改写回上游模块名，单看 `__module__` 容易误判；[调用链页](request-call-chain.md#出问题时判断它停在哪一站)说明怎样把执行帧映射回请求阶段。
+1. **先认出报错发生在哪个进程。** 调用栈在 API 前端、EngineCore 还是 Worker 里，直接决定了该去查 `patch/platform` 还是 `patch/worker`；前端进程里补丁打上了，绝不代表 Worker 里也打上了（认进程方法见[引擎有哪几个进程](engine-processes.md#排查时先认是哪个进程)）。
+2. **再看调用方怎么拿到这个函数。** 写 `模块.函数()` 现查的看源模块当前绑定；文件顶部写了 `from ... import ...` 的，要看消费方模块里那份副本有没有一起被覆写；如果搜不到补丁，继续顺着模型注册表、子类继承与 `CustomOp` 查（完整读码路线见[怎么读这个仓库](reading-vllm-ascend.md)）。
+3. **最后同时核对代码路径与方法解析顺序（MRO）。** 运行期顺着 traceback 找实际执行帧，别只看函数的 `__module__` 属性（某些包装器会刻意把 `__module__` 伪装回上游模块名），要结合源文件路径 `__code__.co_filename` 与类的 MRO 一起确认，必要时对照[调用链页](request-call-chain.md#出问题时判断它停在哪一站)定位请求停在哪一站。
 
 ## 常见误解
 
-- **「patch 目录里的文件都生效了」**——两个入口按条件直接导入，别处还可以按需调用。固定假设下 platform 的 28 个文件直接导入 23 个，worker 的 24 个直接导入 19 个，另有一个可选成功导入；还要再查内部替换和执行条件。
-- **「导入了，请求就一定走新实现」**——不一定。例如 `mamba_cache_mode="none"` 时对齐切分不被调用，均衡调度关闭时首行直调父类，拒绝采样子类也绕开了被换掉的上游函数。
-- **「global patch 和 worker patch 改的是不同种类的东西」**——区别在时机和进程，不在对象种类。两个目录都有同名的 patch_distributed 和 patch_fused_moe 文件，改的东西各不相同。
-- **「_ensure_global_patch 保证全局只打一次」**——它只管同一个进程，标记是进程里的一个变量，每个进程各有一份；而且平台准备钩子不经过它，那一路不重打靠的是 Python 的导入缓存。
+- **“patch 目录里有多少文件，启动就生效了多少条。”** 错。入口按硬件能力表、Triton（基于 Python 编写芯片自定义核的即时编译器）可用性与环境变量筛选导入，导入后还要过内部早退与运行时开关两道门，目录文件数绝不等于热路径执行数。
+- **“global patch 和 worker patch 是按修改对象类型分的。”** 错。它们是按**注入时机和所在进程**分的；两个目录里甚至都有同名 `patch_distributed.py`，改的分别是早期通信钩子和 Worker 通信组类。
+- **“`_ensure_global_patch` 保证整个集群只打一遍补丁。”** 错。`_GLOBAL_PATCH_APPLIED` 只是单个进程里的普通布尔变量，每个进程各管各的；而且平台准备钩子不经过它，靠的是 Python 自身的 `sys.modules` 缓存防重跑。
+- **“改了原模块里的函数名，所有调用方都会自动切过来。”** 错。早先通过 `from ... import ...` 复制走的函数引用、以及早先已定义子类的父类，都不会自动跟着变，必须在补丁里同步覆写消费方副本。
+- **“早期设计文档说 EngineCore 默认打不了 patch，所以 EngineCore 里不生效。”** 过时说法。早期文档限制一节确实这么写，但实际代码早已通过三个通用插件入口（及 `patch_engine_core`）在 EngineCore 子进程里装上了全局补丁，判断一律以源码为准。
 
-- **「patch 只在两个时间点发生」**——两个目录只是主入口。`profiling_chunk` 在平台校验与 `v0.30.0` EngineCore 子进程入口按开关安装，`EAGLE-3 + PP > 1` 补丁则在加载草稿模型时按需调用。
-- **「改了模块里的名字，所有调用都跟着变」**——早先用 from-import 复制走的引用、早先定义好的子类的父类，都不跟着变；所以有的 patch 要同时改好几个模块里的同名引用。
-- **「补丁越多，说明代码越差」**——规范要求每条登记上游关联和移除计划，例如图尺寸判断条目写明计划在上游合入关联修复后移除。它说明该快照的维护计划，不证明关联 PR 的当前状态；判断应结合具体作用与移除条件，而非只看数量。
-- **「官方设计文档说 EngineCore 进程默认打不了 patch」**——早期设计文档的限制一节确实这么写，但实际代码已通过通用插件入口（及 `patch_engine_core`）在 EngineCore 进程装上全局补丁，应以源码为准。
+## 生产边界与防坑速查表
+
+| 症状 / 高频踩坑 | 真实根因与边界条件（`v0.30.0` 主基线） | 排查顺序与处置方式 |
+|---|---|---|
+| **启动直接报 `AttributeError` 或导入中断** | 上游 vLLM 与 `vllm-ascend` 版本不匹配，上游重命名或删除了被补丁引用的符号；通用插件入口外无异常兜底，异常直接中止进程初始化 | 先核对已装 `vllm` 与 `vllm-ascend` 版本配套；若运行自改带后缀版本导致版本分支判错，显式设置 `VLLM_VERSION` |
+| **Worker 报 `NotImplementedError`（多注意力层 KV 绑定）** | 该 Worker 进程内 `patch/worker`（如 `patch_bind_kv_cache`）未成功生效，落回了上游仅支持 CUDA/XPU/CPU 的原实现 | 先确认进程归属，再检查该 Worker 的 `sys.modules` 与 `NPUWorker.__init__` 是否正常走过 `adapt_patch()` |
+| **改了补丁或加了环境变量，但线上仍跑旧逻辑** | `from ... import ...` 消费方副本未同步覆写，或补丁内部开关为关已首行回退父类，或只检查了前端进程未查 EngineCore/Worker | 在目标进程内同时打印源模块与消费方模块的函数 `__code__.co_filename` 及类的 MRO |
+| **升级 `v0.30.0 → v0.34.0 / main` 后找不到 `patch_v2/` 或旧补丁文件** | `v0.32.0rc` 起退役 `patch_v2/` 并合入 `patch/worker/`；`v0.34.0` 起随着上游合入，文件总数从 65 精简至 53（`patch_kv_cache_utils`、`patch_use_v2_model_runner` 等已移除） | 对照文末四版本演进矩阵确认新位置，勿按旧路径排查或强行恢复退役环境变量 `VLLM_USE_V2_MODEL_RUNNER=0` |
+| **手工重载（reload）补丁模块导致递归爆栈** | 包装型补丁先保存原函数再改绑符号，入口去重不等于补丁本身幂等，重跑会把包装器自身存成“原函数” | 严禁在同进程内对已导入的补丁模块调用 `importlib.reload`，修改配置或代码必须重启进程 |
 
 ## 对照源码
 
 ### 怎么开
 
-patch 没有统一的总开关；下面列的是本页主要入口和消费者的条件，不是所有补丁内部条件的全集。取值采用本节固定教学前提。
+patch 没有全局总开关；在 `v0.30.0` 主基线下，主要入口条件如下：
 
-| 条件 | 影响什么 | 本部署 |
+| 条件 / 开关 | 影响哪些补丁 | 标准 Atlas A2 典型状态 |
 |---|---|---|
-| `is_310p()` | 块大小 patch 用哪一版；Qwen 系列 patch 与 310P 索引 patch 二选一；platform 下 patch_distributed 是否真替换 | 否（A2） |
-| `vllm_version_is("0.23.0")` | GLM-4.7 与 MiniMax-M2 工具调用解析、MiniMax 用量统计三个 patch 导入；FusedMoE、DP 设备号两个 patch 反过来不导入；patch_v2 中受兼容标记控制的一组跳过，仍导入 use_v2_model_runner 兼容模块 | 是 |
-| Triton 可用（`HAS_TRITON`） | worker 下 patch_triton 是否导入 | 是 |
-| 环境变量 `DYNAMIC_EPLB` / `EXPERT_MAP_RECORD` | 多进程执行器 patch 是否导入 | 未设 |
-| 环境变量 `VLLM_USE_V2_MODEL_RUNNER` | 被 patch 过的 use_v2_model_runner 直接返回它；未设返回 False | 未设 |
-| `enable_balance_scheduling` | BalanceScheduler 和引擎入口是走均衡逻辑还是转回原实现；依次读 Ascend 配置、additional_config、环境变量 `VLLM_ASCEND_BALANCE_SCHEDULING` | 关 |
-| `profiling_chunk_config.enabled` | 检查配置时是否导入 profiling 分块 patch，并换调度器类 | 关 |
+| `HardwareProfile` 能力表（`STANDARD_MAMBA_PATCH` / `STANDARD_WORKER_PATCHES`） | 区分 A2/A3/A5 标准路径与 310P 专属补丁（`mamba_config_310`、`idex_310`、`spec_decode_310`） | 标准能力位为真（走常规路径） |
+| `HAS_TRITON`（Triton 编译器可用） | 决定 `patch/worker` 中 `patch_triton` 及 `patch_v2/patch_triton` 是否导入 | A2/A3 可用；310P 不可用 |
+| `DYNAMIC_EPLB` / `EXPERT_MAP_RECORD` 环境变量 | 决定平台侧多进程执行器补丁是否在解析早期导入 | 默认未设（不导入） |
+| `VLLM_USE_V2_MODEL_RUNNER` 环境变量 | `v0.30.0` 下 `patch_use_v2_model_runner` 仅在显式开启时启用 V2 运行器（默认 `False` 走 MRV1） | 默认未设（MRV1）；`v0.32.0rc+` 切至 MRV2 |
+| `enable_balance_scheduling` / `profiling_chunk_config.enabled` | 决定 `BalanceScheduler` 是否接管排程，以及子进程入口是否安装分块探针补丁 | 默认关闭（首行转调父类） |
 
-版本判断先取环境变量 `VLLM_VERSION`，为 None 才取已安装 vLLM 的版本号，再用 `packaging.version.Version` 比较；无法解析的版本字符串会报错。排查补丁时，可先查 `sys.modules` 是否有对应模块，再查目标绑定、代码位置与 MRO；模块已在缓存、或某个对象的 `__module__` 指向昇腾，都不能证明整套 global patch 已完整成功执行。
+### 源码位置与证据索引
 
-### 会报什么错
-
-- **未被捕获的 patch 导入异常会中止当前初始化。** vLLM 调用已加载的通用插件入口函数时，不在调用外包 try；入口内的补丁导入若抛出未处理异常，就会从当时初始化的进程（API server、EngineCore 或 Worker）向外传播。入口自己处理的异常另算，例如 Worker 入口会捕获可选 `patch_npugraph_ex_triton` 导入的 `ImportError`。一类未处理错误是上游改了被换的名字，patch 在替换前读取原对象时报 AttributeError。KV 分组 patch 为此对两个名字先用 hasattr 判断再替换，因为 vLLM 的不同发布版用过这两个名字。
-- **vLLM 版本识别错，导入了错的一边。** 设计文档的限制一节提醒：运行改过的 vLLM 时版本号可能被自动改成带后缀的形式，`vllm_version_is` 判断失败，按版本二选一的 patch 就会导入错的一边；此时设环境变量 `VLLM_VERSION` 指定版本。
-- **某个 worker patch 没打上。** 例如绑定 KV 张量的函数，上游版本在非 CUDA、XPU、CPU 平台上遇到同一层号挂多个注意力层名时抛 `NotImplementedError`；Worker 进程里看到这个错，先查 worker patch 是否在本进程生效。
-- **设计文档与代码不一致。** 设计文档限制一节仍写着默认只能 patch 主进程和 Worker 进程，要改 EngineCore 需整体覆写；固定版本的代码已经通过 `_ensure_global_patch` 在 EngineCore 进程打 global patch，以代码为准。
-
-### 开销和什么时候别开
-
-替换绑定主要发生在导入或安装时；直接改名本身不要求每次推理重做替换。但包装型 patch 可增加调用、判断乃至实质工作，导入也可触发依赖初始化，不能仅凭“改了几个名字”估计总体开销。以均衡关闭的 BalanceScheduler.schedule 为例，它多做条件判断后转调父类；实际耗时仍需测量。
-
-维护和排查也有代价：升级 vLLM 时要按新名字、参数和对象结构重核；请求栈通常只显示当前函数，看不到早先的赋值。是否能关闭某条适配，要看该补丁是否提供条件入口以及关闭后的上游行为。GLM 配置登记、权重后处理、KV 绑定等承担具体适配，不能靠删导入判断功能仍正确。换版本、芯片或 EPLB/V2 等配置后，本页清单应按新条件重算。
-
-### 版本差异
-
-按知识库四版本正式钉点核对：`v0.23.0`（`vllm-ascend@2c59ff10`，GLM 双机专用镜像 `db701c1f` 同属此分支期并含 GLM5Next 专用补丁）、`v0.26.0rc`（`vllm-ascend@2ed6cbba`）、`v0.30.0` 主基线（`vllm-ascend@c09d3e20`）与 `main`（`vllm-ascend@8d6180e2`）。**`v0.30.0` 仍保持 `patch/platform` + `patch/worker` + `patch/worker/patch_v2` 三层并存（`patch_use_v2_model_runner` 未设环境变量默认 `False` 走 MRV1）；`main` 退役 MRV1 后，将 `patch_v2/` 全部并入 `patch/worker/`，并把 `patch_use_v2_model_runner.py` 缩为 7 行薄封装，统一委托 `vllm_ascend.mrv2_utils.apply_v2_model_runner_config_patch()` 锁定 MRV2。**
-
-| 核验维度 | `v0.23.0`（`2c59ff10`） | `v0.26.0rc`（`2ed6cbba`） | `v0.30.0`（`c09d3e20`，主基线） | `main`（`8d6180e2`） |
-|---|---|---|---|---|
-| 入口机制 | `adapt_patch` 分流、平台准备钩子、三通用入口经 `_ensure_global_patch`、`NPUWorker` 构造开头 | 相同 | 相同（`__init__.py#L55-L109`）；`patch_engine_core.py#L45-L56` 还在子进程入口按开关调 `_apply_profiling_patches()` | 相同；`_ensure_global_patch` 先调 `apply_v2_model_runner_config_patch()` 再打全局 patch |
-| `patch_*.py` 文件分布（`platform / worker / patch_v2`） | 28 / 24 / 7（共 59；GLM `db701c1f` 同数异项） | 31 / 24 / 9（共 64） | **32 / 19 / 14**（共 **65**；`#L17-L62`、`#L18-L85`） | **29 / 30 / 0**（共 **59**；`patch_v2/` 退役并扁平合入 `patch/worker/`，`#L17-L55`、`#L18-L75`） |
-| 入口条件与版本门控 | 310P、`vllm_version_is("0.23.0")`、Triton、EPLB 环境变量 | 去除了 vLLM 版本分支；留 310P、Triton、EPLB；`patch_v2` 不再跳过 | 310P 改由 `HardwareProfile` 能力表门控（`STANDARD_MAMBA_PATCH`、`STANDARD_WORKER_PATCHES`）；留 Triton 与 EPLB | 延续能力表 + Triton + EPLB；`patch/worker/__init__.py#L72-L92` 在 `#L73` 用 `vllm_version_is("0.33.0")` 门控 `patch_adaptive_verification`，并在 `#L86` 对 310P 草稿图管理器带 `not vllm_version_is("0.33.0")` 反向版本分支 |
-| MRV1 / MRV2 补丁入口 | `patch_use_v2_model_runner` 未设环境变量默认 `False`（MRV1） | 相同 | `patch/platform/patch_use_v2_model_runner.py#L18-L42` 仍默认 `False`（MRV1），另增支持特性白名单与投机 PP 校验 | 缩为 7 行调用 `mrv2_utils.apply_v2_model_runner_config_patch()`（`mrv2_utils.py#L29-L65` 恒返 `True`，显式 `=0` 报错）；移除 MRV1 专属 `patch_rejection_sampler`、`patch_cudagraph`，新增 `patch_ascend_ops`、`patch_staged_writes` |
-| GLM 专用与调度器补丁 | 维护分支无 GLM 模型补丁（镜像 `db701c1f` 含 `glm5_next_config`/`mamba_scheduler`）；`BalanceScheduler` 在 `kv_producer` 走禁抢占 | 调度器两层继承：`KVDeliveryScheduler` → `BalanceScheduler` | 入口直接导入 `patch_glm5next_config.py`（`#L55-L60`、`patch_glm5next_config.py#L18-L34`）与 `patch_mamba_block_aligned_split`；EngineCore 入口包装独立到 `patch_engine_core.py` | **已移除 `patch_glm5next_config.py`**（保留 `models/glm5next/`、`patch_glm53_reasoning`、`patch_mamba_block_aligned_split` 与 `patch_engine_core`）；新增 `patch_kv_cache_admission`、`patch_swa_bounded_replay` |
-
-文件清单按各固定提交的 `patch/platform`、`patch/worker`、`patch/worker/patch_v2` 三个直接目录统计 `patch_*.py`（不含 `__init__.py` 及非 `patch_` 辅助模块），目录文件数不等于单次启动实际执行次数。
-
-- **GLM 镜像 `db701c1f` vs `v0.23.0`（`2c59ff10`）**：文件数同为 59 但内容有别：镜像多出两个 GLM 专用 patch、少 `patch_async_swa_kv_lifetime` 与 `patch_shm_broadcast`；且 `2c59ff10` 的 `patch_balance_schedule` 在 `kv_producer` 角色下即使均衡开关关闭也不交回上游，而镜像 `db701c1f` 开关关闭即直通上游。
-- **`v0.23.0` → `v0.26.0rc` → `v0.30.0` → `main` 演进主线**：`v0.26.0rc` 删除了 `platform/` 下 7 个 `patch_*.py`（6 个工具调用/用量统计/choice 补丁及 `patch_async_swa_kv_lifetime.py`）并新增 `patch_kv_delivery_preemption`、Kimi-K3 解析与媒体连接器等补丁；`v0.30.0` 将芯片判断收敛至 `HardwareProfile` 能力表、由 `patch_glm5next_config` 注册下游 GLM5Next 配置类、把 EngineCore 入口包装拆到 `patch_engine_core.py` 并并存 14 个 `patch_v2` 文件；`main` 移除 `patch_glm5next_config.py`、退役 MRV1 后彻底移除 `patch_v2/` 子目录，并将 V2 补丁直接扁平化进 `patch/worker/`。
-
-本页 GLM 清单是 `db701c1f` 在所列条件下的静态路径判断；`v0.26.0rc`、`v0.30.0` 与 `main` 的入口和文件均已演进，需按对应版本重核，不能视作目标环境的执行日志。
-
-### 源码位置
-
-| 看什么 | 固定源码位置 |
-|---|---|
-| 两个目录的分工说明 | `vllm-ascend@db701c1f:vllm_ascend/patch/__init__.py#L17-L27`；登记格式见来源 11 的设计文档 |
-| 分流函数 | `vllm-ascend@db701c1f:vllm_ascend/utils.py#L563-L567` |
-| global patch 入口 | `vllm-ascend@db701c1f:vllm_ascend/platform.py#L184-L189`；`vllm-ascend@db701c1f:vllm_ascend/__init__.py#L18-L69` |
-| vLLM 调平台钩子与加载通用插件的位置 | `vllm@0fc695fc:vllm/engine/arg_utils.py#L2580-L2598`；`vllm@0fc695fc:vllm/v1/engine/core.py#L106-L109`；`vllm@0fc695fc:vllm/v1/worker/worker_base.py#L230-L253` |
-| worker patch 入口与之后的初始化顺序 | `vllm-ascend@db701c1f:vllm_ascend/worker/worker.py#L107-L130` |
-| 两个入口文件 | `vllm-ascend@db701c1f:vllm_ascend/patch/platform/__init__.py#L16-L57`；`vllm-ascend@db701c1f:vllm_ascend/patch/worker/__init__.py#L16-L89` |
-| 目录之外的零散入口 | `vllm-ascend@db701c1f:vllm_ascend/platform.py#L710-L715`；`vllm-ascend@db701c1f:vllm_ascend/worker/model_runner_v1.py#L3783-L3787` |
-| 官方设计文档 | `vllm-ascend@db701c1f:docs/source/developer_guide/Design_Documents/patch.md` |
-| 对照：不属于 patch 的两种扩展点 | 模型注册 `vllm-ascend@db701c1f:vllm_ascend/models/__init__.py#L4-L24`（Glm5NextForCausalLM、Glm5NextForConditionalGeneration、Glm5NextMTP 等）；KDA 的 CustomOp 登记 `vllm-ascend@db701c1f:vllm_ascend/utils.py#L763-L768`，只在 vLLM 0.23.0 时登记，键名沿用上游接口名 KimiGatedDeltaNetAttention，数学机制按 GLM 层的实际计算核对，见[线性注意力](linear-attention.md) |
-| GLM 配置登记与 MLA 判定 | `vllm-ascend@db701c1f:vllm_ascend/patch/platform/patch_glm5_next_config.py#L14-L30` |
-
-patch 目录说明用于解释维护目的；判断是否安装和被调用，仍要以入口、实际赋值和消费者为准。设计文档本身也可能落后于入口实现，本页 EngineCore 的例子已展示这种差异。
-
-**正文证据索引。** 分流函数、三个通用入口与进程标记、平台准备钩子、NPUWorker 构造顺序见 [来源 1](https://github.com/vllm-project/vllm-ascend/blob/db701c1f/vllm_ascend/utils.py#L563-L567)、[来源 2](https://github.com/vllm-project/vllm-ascend/blob/db701c1f/vllm_ascend/__init__.py#L18-L69)、[来源 3](https://github.com/vllm-project/vllm-ascend/blob/db701c1f/vllm_ascend/platform.py#L184-L189)、[来源 4](https://github.com/vllm-project/vllm-ascend/blob/db701c1f/vllm_ascend/worker/worker.py#L107-L130)；vLLM 在解析参数时先加载通用插件再调平台钩子、插件加载的进程级标记见 [来源 13](https://github.com/vllm-project/vllm/blob/0fc695fc/vllm/engine/arg_utils.py#L2580-L2598)、[来源 14](https://github.com/vllm-project/vllm/blob/0fc695fc/vllm/plugins/__init__.py#L69-L82)；两个入口文件的条件分支见 [来源 5](https://github.com/vllm-project/vllm-ascend/blob/db701c1f/vllm_ascend/patch/platform/__init__.py#L16-L57)、[来源 6](https://github.com/vllm-project/vllm-ascend/blob/db701c1f/vllm_ascend/patch/worker/__init__.py#L16-L89)，目录之外的零散入口见 [来源 37](https://github.com/vllm-project/vllm-ascend/blob/db701c1f/vllm_ascend/platform.py#L710-L715)。from-import 复制引用、patch 要连那一份一起改的例子见 [来源 17](https://github.com/vllm-project/vllm/blob/0fc695fc/vllm/v1/engine/core.py#L45-L52)、[来源 18](https://github.com/vllm-project/vllm-ascend/blob/db701c1f/vllm_ascend/patch/platform/patch_kv_cache_utils.py#L811-L831)。对齐切分只在 align 模式被调用见 [来源 27](https://github.com/vllm-project/vllm/blob/0fc695fc/vllm/v1/core/sched/scheduler.py#L259-L263)，BalanceScheduler 开关关着时交回上游见 [来源 28](https://github.com/vllm-project/vllm-ascend/blob/db701c1f/vllm_ascend/patch/platform/patch_balance_schedule.py#L34-L88)；先存原函数再替换的写法见 [来源 23](https://github.com/vllm-project/vllm-ascend/blob/db701c1f/vllm_ascend/patch/platform/patch_kv_cache_coordinator.py#L37-L37)。官方原则与限制见 [S11][S12]，工具调用解析器只在教程 FAQ 出现见 [S42]。三版导入条件的差异见 [来源 43](https://github.com/vllm-project/vllm-ascend/blob/2c59ff10/vllm_ascend/patch/platform/__init__.py#L16-L57)、[来源 45](https://github.com/vllm-project/vllm-ascend/blob/2ed6cbba/vllm_ascend/patch/platform/__init__.py#L16-L60)、[来源 48](https://github.com/vllm-project/vllm-ascend/blob/baa023ad/vllm_ascend/patch/platform/__init__.py#L16-L55)。
-
-历史 `db701c1f` 各代表补丁在 `sources` 中的索引：global 侧配置、MTP、块长、V2 开关、KV 分组、协调器、Mamba 管理器、对齐切分与均衡调度分别见第 7、21、20、22、18、24、25、26、29 条；worker 侧权重后处理、通信组、多注意力层 KV 绑定、图尺寸与拒绝采样分别见第 19、31、56（调用点第 57 条、上游抛错处第 58 条）、32、35 条；API 侧三项输出补丁依次见第 59、60、61 条。
-
-正文的调用数按条件推导：全新解释器、三个通用入口都启用且成功执行时，API 解析路径三次调用确保补丁的函数，再一次调用平台钩子里的分流函数；16 个新 Worker 各构造一次，则有 16 次 worker 目录加载调用 [D]。文件与直接导入数分别来自固定 git 目录和入口分支，不等于运行时新执行的模块数。
-
-**条件与运行时核对。** 入口去重不能证明所有补丁幂等；保存原函数、替换绑定或包一层调用的实现要各自检查。[C1][C2][C23][C24] 本页已列出 KV 协调器在前缀缓存关闭时的回退链，以及异步调度继承取决于导入先后的条件。目标进程的实际类型、导入历史和完整调用次数仍没有运行记录；torch.accelerator、MLA prefill 后端与 npugraph_ex 的路径，应在实际进程里结合代码绑定、调用栈或计数确认。本页不把静态入口判断当作设备运行验证。
-
-精确调用链：协调器规格判定与上游回退见来源 68–69，前缀缓存默认链见 70–71，调度器块长解析见 72；调度器选择、类定义和 EngineCore 消费点见 73–75；通信组构造、拒绝采样器实例化见 76–77。v0.23 producer 禁抢占的条件和循环见 78–79，v0.26 rc 的继承链与类替换见 80–82。V2 兼容模块仅复用 global patch 见 83，KDA 前向入口见 84；MLA 占位后端和 npugraph_ex/torchair 两路安装见 85–86；GLM MLA 规格标识见 87。拒绝采样的自有前向见来源 35，继承的 logprobs 方法另见 88，不能把派生类解释成全部方法都已重写。
-
-对齐切分的实际调用见来源 89；归档过渡快照（`baa023ad`）调度器的父类与模块绑定见 90–91，正式 `v0.30.0`（`c09d3e20`）与 `main`（`8d6180e2`）的入口、配置补丁、版本分支与调度器绑定见 **93–106**；EAGLE-3 辅助状态开关的判断见 92，并与来源 38 的 PP 条件共同决定是否安装相应补丁。
+- **分流函数与进程入口（`v0.30.0` `c09d3e20`）**：`_ensure_global_patch`、三个通用插件入口（连接器、加载器、采集器）与模型注册入口见 `vllm_ascend/__init__.py#L55-L109` [C1]；分流函数 `adapt_patch` 见 `vllm_ascend/utils.py#L683-L689` [C2]；平台准备钩子 `pre_register_and_update` 见 `vllm_ascend/platform.py#L307-L320` [C3]；`NPUWorker.__init__` 构造开头调用 `adapt_patch()` 见 `vllm_ascend/worker/worker.py#L124-L165` [C4]。
+- **上游去重、双处改写与设计文档**：`from-import` 双处改写范例见 `patch_kv_cache_utils.py#L655-L675`（同步覆写 `vllm.v1.engine.core.resolve_kv_cache_block_sizes`）[C5]；Worker 通信组扩展 `GroupCoordinatorPatch` 见 `patch/worker/patch_distributed.py#L95-L145` [C6]；上游插件加载前置标记 `plugins_loaded` 见 `vllm/plugins/__init__.py#L77-L95` [C7]；官方 `Less is more` 规范见设计文档 `docs/source/developer_guide/Design_Documents/patch.md#L1-L55` [S8]（其中早期“EngineCore 默认无法打 patch”的限制描述已落后于当前 `_ensure_global_patch` 代码实现）；离线全量清单与注释归档见快照 [S9]。
+- **口径与推导边界**：目录文件计数（`v0.30.0`: `32+19+14=65`；`v0.32.0rc`: `35+33=68`；`v0.34.0 / main`: `24+29=53`）按各固定 commit 下 `patch_*.py` 实点得出 [D]；实际运行进程中每条补丁是否命中热路径仍须结合目标进程的 `sys.modules`、函数代码路径与调用栈确认，不能仅靠静态文件清单推断 [I]。

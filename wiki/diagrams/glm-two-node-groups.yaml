@@ -3,8 +3,8 @@ id: glm-two-node-groups
 caption: 同一批卡同时属于三个 process group：机内 8 张卡一个 TP 组，跨机同号卡两两一个 DP 组，16 张卡一个 EP / MC2 组。线只表示成员对应关系，不表示物理布线，也不表示正在传输的数据。
 size: [900, 560]
 frames:
-  - { at: [16, 60], size: [868, 452], label: "EP / MC2 组：全局 rank 0–15（MoE 的 dispatch 与 combine）" }
-  - { at: [44, 116], size: [812, 124], label: "机器 0 · TP 组 rank 0–7 · DP 执行组 0" }
+  - { at: [16, 60], size: [868, 452], label: "专家并行 EP / 算通融合 MC2 组：全局卡号 0–15（MoE 专家分发与回收）" }
+  - { at: [44, 116], size: [812, 124], label: "机器 0 · 机内张量并行 TP 组（卡 0–7）· 数据并行执行组 0" }
   - { at: [36, 356], size: [820, 140], label: 机器 1 }
 hardware:
   - { kind: chip, at: [72, 152], size: [68, 57], label: "0" }
@@ -41,7 +41,7 @@ links:
   - { from: [785, 209], to: [785, 268], tone: comm, ends: none }
   - { from: [785, 300], to: [785, 392], tone: comm, ends: none }
 texts:
-  - { at: [450, 28], text: 三个 process group 同时罩住这 16 张卡, anchor: middle, strong: true }
+  - { at: [450, 28], text: 三类通信组同时覆盖这 16 张卡, anchor: middle, strong: true }
   - { at: [106, 289], text: "{0,8}", anchor: middle, size: 12, tone: comm }
   - { at: [203, 289], text: "{1,9}", anchor: middle, size: 12, tone: comm }
   - { at: [300, 289], text: "{2,10}", anchor: middle, size: 12, tone: comm }
@@ -50,5 +50,5 @@ texts:
   - { at: [591, 289], text: "{5,13}", anchor: middle, size: 12, tone: comm }
   - { at: [688, 289], text: "{6,14}", anchor: middle, size: 12, tone: comm }
   - { at: [785, 289], text: "{7,15}", anchor: middle, size: 12, tone: comm }
-  - { at: [450, 476], text: 机器 1 · TP 组 rank 8–15 · DP 执行组 1, anchor: middle, strong: true }
-  - { at: [450, 540], text: 竖线是 DP 组；方块里的数字是全局 rank, anchor: middle, note: true }
+  - { at: [450, 476], text: 机器 1 · 机内张量并行 TP 组（卡 8–15）· 数据并行执行组 1, anchor: middle, strong: true }
+  - { at: [450, 540], text: 竖线是跨机数据并行通信组（DP）；方块里的数字是全局卡号, anchor: middle, note: true }

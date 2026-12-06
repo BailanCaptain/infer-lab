@@ -338,7 +338,7 @@ describe("page list", () => {
   it("loads the committed page list and advisory rule set", () => {
     const real = loadStandardConfig();
     expect(real.pages).toContain("tensor-parallel");
-    expect(real.skip["learning-guide"]).toContain("source-sections");
+    expect(real.pages).not.toContain("learning-guide");
     expect(real.advisoryRules).toEqual(["calc-density", "stacked-blocks", "diagram-first", "hedge-ratio"]);
 
     // GPT-Signoff-15 P3-2: protected parameter trailing H2s are allowed ONLY on param pages, rejected on feature/concept pages

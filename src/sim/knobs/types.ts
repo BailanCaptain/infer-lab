@@ -6,7 +6,14 @@ export type KnobLifecycleStatus = "active" | "main-only" | "v030-only" | "retire
 
 export type KnobVersionSupport = "supported" | "retired" | "absent";
 
-export type KnobVersionTarget = "v0.30.0" | "main";
+export type KnobVersionTarget = "v0.30.0" | "v0.32.0rc" | "v0.34.0" | "main";
+
+export const KNOB_VERSION_TARGETS: readonly KnobVersionTarget[] = [
+  "v0.30.0",
+  "v0.32.0rc",
+  "v0.34.0",
+  "main",
+] as const;
 
 export interface KnobRecommendedValue {
   readonly label: string;
@@ -126,7 +133,8 @@ export const DEFAULT_SANDBOX_CONTEXT: KnobSandboxContext = {
 };
 
 /**
- * Resolves the lifecycle badge of a knob for the selected target version.
+ * Resolves the lifecycle badge of a knob for the selected target version across
+ * the 4-version window (`v0.30.0 | v0.32.0rc | v0.34.0 | main`).
  */
 export function resolveKnobLifecycle(
   spec: Pick<AscendKnobSpec, "statusByVersion">,
@@ -134,14 +142,51 @@ export function resolveKnobLifecycle(
 ): KnobLifecycleStatus {
   const current = spec.statusByVersion[version];
   if (current === "retired") return "retired-trap";
-  if (spec.statusByVersion["v0.30.0"] === "absent" && spec.statusByVersion.main === "absent") {
+
+  const supportedVersions = KNOB_VERSION_TARGETS.filter((v) => spec.statusByVersion[v] === "supported");
+  if (supportedVersions.length === 0) {
     return "retired-trap";
   }
-  if (spec.statusByVersion["v0.30.0"] === "absent" && spec.statusByVersion.main === "supported") {
+
+  const targetIdx = KNOB_VERSION_TARGETS.indexOf(version);
+  const firstSupportedIdx = KNOB_VERSION_TARGETS.indexOf(supportedVersions[0]!);
+  const lastSupportedIdx = KNOB_VERSION_TARGETS.indexOf(supportedVersions[supportedVersions.length - 1]!);
+
+  if (current === "absent") {
+    // Already removed before or at the selected target version
+    if (targetIdx > lastSupportedIdx) return "retired-trap";
+    // Not yet introduced in the selected version (exists in newer versions)
     return "main-only";
   }
-  if (spec.statusByVersion["v0.30.0"] === "supported" && spec.statusByVersion.main !== "supported") {
+
+  // current === "supported"
+  if (firstSupportedIdx > 0) {
+    return "main-only";
+  }
+  if (lastSupportedIdx < KNOB_VERSION_TARGETS.length - 1) {
     return "v030-only";
   }
   return "active";
+}
+
+export function formatKnobVersionRangeLabel(
+  spec: Pick<AscendKnobSpec, "statusByVersion">,
+  version: KnobVersionTarget = "v0.30.0",
+): string {
+  const current = spec.statusByVersion[version];
+  const supported = KNOB_VERSION_TARGETS.filter((v) => spec.statusByVersion[v] === "supported");
+  if (current === "retired" || supported.length === 0) return `${version} 已移除/静默失效`;
+  if (supported.length === KNOB_VERSION_TARGETS.length) return "四版通用";
+  if (current === "absent") {
+    const first = supported[0]!;
+    return KNOB_VERSION_TARGETS.indexOf(version) >
+      KNOB_VERSION_TARGETS.indexOf(supported[supported.length - 1]!)
+      ? `${version} 已移除`
+      : `仅 ${first}+ 支持`;
+  }
+  const first = supported[0]!;
+  const last = supported[supported.length - 1]!;
+  if (first === last) return `仅 ${first}`;
+  if (last === "main") return `${first}+ / main`;
+  return `${first}–${last}（后续已移除）`;
 }

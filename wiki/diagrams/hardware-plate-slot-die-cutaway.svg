@@ -41,14 +41,14 @@
     <text x="44" y="33">Atlas 800T A2 (4U 训推 · 8 槽)</text>
     <text x="338" y="33">Atlas 800I A3 (10U 推理 · 8 槽)</text>
     <text x="628" y="33">Atlas 800 3000 (2U 推理主板)</text>
-    <text x="44" y="553">单芯 OAM 剖面 (DIRECT 直通)</text>
+    <text x="44" y="553">单芯模组剖面 (DIRECT 直通)</text>
     <text x="338" y="553">液冷双 Die (DUAL_CHIP_CARD)</text>
-    <text x="628" y="553">PCIe Riser 双 310P 卡 (_310P)</text>
+    <text x="628" y="553">PCIe 转接双 310P 卡 (_310P)</text>
   </g>
 
   <g font-size="13" fill="#4d5652">
     <text x="44" y="57">上层 4 路鲲鹏 920 + 32 个 DDR4 插槽</text>
-    <text x="44" y="80">下仓 8 块单 Die OAM：1 槽 = 1 逻辑卡</text>
+    <text x="44" y="80">下仓 8 块单芯模组：1 槽 = 1 逻辑卡</text>
     <text x="44" y="103" fill="#087f73">整机暴露 <tspan font-family="var(--font-mono)" font-weight="700">davinci0..7</tspan> 共 8 卡</text>
 
     <text x="338" y="57">10U 超节点机箱 + 灵衢/RoCE 高密光口</text>
@@ -56,15 +56,15 @@
     <text x="338" y="103" fill="#7a3a6a">整机暴露 <tspan font-family="var(--font-mono)" font-weight="700">davinci0..15</tspan> 共 16 卡</text>
 
     <text x="628" y="57">中前仓 2 路鲲鹏 920 + 32 个 DDR4 插槽</text>
-    <text x="628" y="80">后置 Riser 示意横插 4 张 300I Duo 卡</text>
+    <text x="628" y="80">后置转接卡 Riser 横插 4 张 300I Duo</text>
     <text x="628" y="103" fill="#3a4f93">该示意配置 4 张卡暴露 8 个逻辑设备</text>
 
     <text x="44" y="577">前排掀盖露出单颗 910B Die 与 4 栈 HBM</text>
     <text x="44" y="600">全卡未重排时 <tspan font-family="var(--font-mono)" font-weight="700">Rank 0..7</tspan> 对应 8 槽</text>
-    <text x="44" y="623" fill="#936300">支持 <tspan font-family="var(--font-mono)">BF16</tspan> 与 <tspan font-family="var(--font-mono)">NPUGRAPH_EX</tspan></text>
+    <text x="44" y="623" fill="#936300">支持 16 位浮点 BF16 与扩展图编译</text>
 
     <text x="338" y="577">后排微通道液冷冷板带走同卡双 Die 热量</text>
-    <text x="338" y="600">IRQ 绑核查卡 <tspan font-family="var(--font-mono)" font-weight="700">card=npu//2, chip=npu%2</tspan></text>
+    <text x="338" y="600">中断绑核查卡 <tspan font-family="var(--font-mono)" font-weight="700">card=npu//2, chip=npu%2</tspan></text>
     <text x="338" y="623" fill="#66716d">容器须成对挂同卡双号（如 <tspan font-family="var(--font-mono)">0,1</tspan>）</text>
 
     <text x="628" y="577">掀罩可见每张卡含 2 颗 310P SoC</text>

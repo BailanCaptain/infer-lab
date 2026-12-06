@@ -79,12 +79,17 @@ export async function auditPageFactDispositionsWithAgent(
   const sealed: FactDispositionEntry[] = [];
   for (const pending of plan.pendingUnits) {
     const v = decision.value.verdicts.find((item) => item.index === pending.index);
-    if (!v?.preserved || !v.outlet || !v.targetQuote) {
+    const needsQuote = v?.outlet !== "retired-window";
+    if (!v?.preserved || !v.outlet || (needsQuote && !v.targetQuote)) {
       failures.push(`${pending.fact}（${v?.reason ?? "未提供复核结论"}）`);
       continue;
     }
     const targetHash =
-      v.outlet === "migrated" && v.targetPage ? plan.siblings.get(v.targetPage)?.hash : undefined;
+      v.outlet === "migrated" && v.targetPage
+        ? plan.siblings.get(v.targetPage)?.hash
+        : v.outlet === "moved-to-slice"
+          ? plan.siblingSlices.get(plan.pageId)?.hash
+          : undefined;
     sealed.push({
       pageId: plan.pageId,
       baseHash: plan.baseHash,
@@ -93,7 +98,7 @@ export async function auditPageFactDispositionsWithAgent(
       ...(pending.context ? { context: pending.context } : {}),
       outlet: v.outlet,
       verification: "semantic-check",
-      targetQuote: v.targetQuote,
+      ...(v.targetQuote ? { targetQuote: v.targetQuote } : {}),
       ...(v.targetPage ? { targetPage: v.targetPage } : {}),
       ...(v.targetAnchor ? { targetAnchor: v.targetAnchor } : {}),
       ...(targetHash ? { targetCandidateHash: targetHash } : {}),

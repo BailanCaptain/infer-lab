@@ -26,6 +26,8 @@ import {
   Article,
   canonicalWikiRedirectTarget,
   computeTocScrollTopAfterActivate,
+  HOME_PANORAMA_NODES,
+  Landing,
   MissingPage,
   PrerequisiteBar,
   resolveDirectoryDrawerState,
@@ -190,13 +192,13 @@ describe("a route whose page is not in the reader snapshot", () => {
       html.indexOf("/wiki/low-precision-formats"),
     );
 
-    await ensurePage("learning-guide");
-    const guide = getPage("learning-guide")!.fm;
+    await ensurePage("request-overview");
+    const entry = getPage("request-overview")!.fm;
     const emptyHtml = renderToStaticMarkup(
       createElement(
         MemoryRouter,
         null,
-        createElement(PrerequisiteBar, { page: { ...guide, relations: [] } }),
+        createElement(PrerequisiteBar, { page: { ...entry, relations: [] } }),
       ),
     );
     expect(emptyHtml).toBe("");
@@ -544,7 +546,17 @@ describe("resolvePageKnobRadarTarget：正式参数页 → 调优旋钮雷达反
     ).toEqual({
       cfg_quantized_all_reduce_config: '{"enable":true,"min_numel":16777216}',
     });
-    expect(decodedSel(resolvePageKnobRadarTarget(registryPage("layer-sharding"))!.to)).toEqual({
+    expect(
+      decodedSel(
+        resolvePageKnobRadarTarget({
+          id: "synthetic-layer-sharding",
+          type: "param",
+          title: "layer_sharding",
+          aliases: [],
+          verified: ["releases/v0.30.0"],
+        })!.to,
+      ),
+    ).toEqual({
       cfg_retired_layer_sharding: "{}",
     });
   });
@@ -640,5 +652,84 @@ describe("resolvePageKnobRadarTarget：正式参数页 → 调优旋钮雷达反
     );
     expect(conceptHtml).toContain('data-testid="article-open-graph"');
     expect(conceptHtml).not.toContain('data-testid="article-open-knob-radar"');
+  });
+});
+
+describe("V2 /#/wiki 全景首页与内页降噪", () => {
+  it("Landing SSR 渲染 Hero、13 节点可点击全景图、双轨起步条、CORE_26 开关、四幕两馆分体书架与页脚阅读约定，书架用短标题且内页 H1 保留全标题", async () => {
+    const pages = getReaderState().pages;
+    const toc = buildToc(pages);
+
+    const fullHtml = renderToStaticMarkup(
+      createElement(MemoryRouter, null, createElement(Landing, { count: pages.length, toc })),
+    );
+    expect(fullHtml).toContain('<h1 class="display">大模型推理</h1>');
+    expect(fullHtml).toContain("wiki-masthead-cta wiki-start-link");
+    expect(fullHtml).toContain('data-testid="wiki-start-link"');
+    expect(fullHtml).toContain('href="/wiki/request-overview"');
+    expect(fullHtml).toContain('data-testid="wiki-home-panorama"');
+    expect(fullHtml).toContain('data-testid="wiki-onboarding-strip"');
+    expect(fullHtml).toContain('data-testid="wiki-footer-colophon"');
+    expect(fullHtml).toContain('class="wiki-chapter-link-lead"');
+    expect(fullHtml).toContain('class="wiki-chapter-link-hook"');
+    expect(fullHtml).toContain('class="wiki-ledger-act"');
+    expect(fullHtml).toContain('class="wiki-folio-grid"');
+    expect(fullHtml).toContain('class="wiki-param-dict-grid"');
+    expect(fullHtml).toContain('data-testid="wiki-core-toggle"');
+    expect(fullHtml).toContain('data-testid="knowledge-topics"');
+    expect(fullHtml).toContain("如何理解内容的证据等级");
+
+    // 全部 13 个全景节点均输出精确热点链接
+    expect(HOME_PANORAMA_NODES).toHaveLength(13);
+    for (const node of HOME_PANORAMA_NODES) {
+      expect(fullHtml).toContain(`data-testid="panorama-node-${node.id}"`);
+      expect(fullHtml).toContain(`href="/wiki/${node.id}"`);
+    }
+
+    // 四幕 + 两馆完整分段呈现（共 12 章，原独立序幕 learning-guide 已融合进首页并退役）
+    expect(fullHtml).not.toContain('data-testid="act-prologue"');
+    for (const actId of [
+      "act-1-model",
+      "act-2-inference",
+      "act-3-scale",
+      "act-4-production",
+      "pavilion-cases",
+      "pavilion-reference",
+    ]) {
+      expect(fullHtml).toContain(`data-testid="act-${actId}"`);
+    }
+
+    // CORE_26 切换态只保留含必读页的幕，并隐藏无必读页的两个沉底馆
+    const coreHtml = renderToStaticMarkup(
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(Landing, { count: pages.length, toc, initialCoreOnly: true }),
+      ),
+    );
+    expect(coreHtml).toContain('data-testid="wiki-toggle-core26"');
+    expect(coreHtml).toContain('aria-pressed="true"');
+    expect(coreHtml).toContain('data-testid="act-act-1-model"');
+    expect(coreHtml).not.toContain('data-testid="act-pavilion-cases"');
+    expect(coreHtml).not.toContain('data-testid="act-pavilion-reference"');
+
+    // 内页 H1 保持完整标题（含冒号副标题），不被 shortTitle 截断
+    await ensurePage("kv-cache");
+    const kvPage = getPage("kv-cache")!;
+    const articleHtml = renderToStaticMarkup(
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(Article, {
+          page: kvPage.fm,
+          body: "",
+          compiled: kvPage.compiled,
+          diagrams: getReaderState().diagrams,
+        }),
+      ),
+    );
+    expect(articleHtml).toContain(pageDisplayTitle(kvPage.fm));
+    expect(articleHtml).toContain('class="wiki-article-meta-facts"');
+    expect(articleHtml).toContain('class="wiki-article-meta-actions"');
   });
 });

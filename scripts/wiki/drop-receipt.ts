@@ -301,6 +301,10 @@ export function validateDropReceipt(
   }
   if (receipt.protocol === 4) {
     const sortedChanged = [...changed].sort((a, b) => a.path.localeCompare(b.path));
+    const sliceWrites = writes
+      .filter((w) => /^wiki\/slices\/[a-z0-9]+(?:-[a-z0-9]+)*\.yaml$/.test(w.path))
+      .sort((a, b) => a.path.localeCompare(b.path));
+    const siblingWritesForAudit = [...sortedChanged, ...sliceWrites];
     const expected: FactDispositionEntry[] = [];
     for (const w of sortedChanged) {
       const prior = base.get(w.path);
@@ -310,7 +314,14 @@ export function validateDropReceipt(
       const pageSealed = receipt.factDispositions.filter((e) => e.pageId === pid);
       try {
         expected.push(
-          ...collectPageFactDispositions(w.path.slice(5), prior, w.after, rev, sortedChanged, pageSealed),
+          ...collectPageFactDispositions(
+            w.path.slice(5),
+            prior,
+            w.after,
+            rev,
+            siblingWritesForAudit,
+            pageSealed,
+          ),
         );
       } catch (error) {
         fail(String(error));

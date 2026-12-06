@@ -5,7 +5,7 @@ type: concept
 origin: direct
 legacyAnchors:
   放到-glm-双机模型的简化边界在哪里: 量化、专家分布和批次补齐怎样改变算账
-summary: 接着 D/N 的分块实验，解释少算一些输入为什么能缩短一步、为什么切得更小也会有成本；通过矩阵流量与关键路径推演，区分算得慢、数据搬得慢和等其他卡。
+summary: 从关键路径与屋顶线（Roofline）算术强度出发，用 msprof、torch_npu.profiler 与 MindStudio Insight 时间轴解剖主机下发、算力、显存带宽与跨卡通信四类气泡，对齐 TTFT/TTFB/TTFC 边界与 Prometheus/OTLP 监控口径。
 aliases:
   - 性能模型
   - 计算瓶颈
@@ -16,6 +16,9 @@ aliases:
   - 主机空隙
   - 通信重叠
   - 算力利用率低
+  - msprof
+  - MindStudio Insight
+  - torch_npu.profiler
   - VLLM_LOGGING_LEVEL
   - VLLM_CONFIGURE_LOGGING
   - VLLM_LOGGING_CONFIG_PATH
@@ -38,126 +41,25 @@ aliases:
   - trace_view.json
   - kernel_details.csv
 chapters:
-  - '19'
+  - '08'
 order: 3
 sources:
-  - >-
-    https://amcr.lbl.gov/departments/computer-science-department/ppan/roofline-performance-model/
-  - 'vllm@0fc695fc:vllm/v1/engine/core.py#L484-L598'
-  - 'vllm-ascend@db701c1f:vllm_ascend/worker/model_runner_v1.py#L2898-L2996'
-  - >-
-    https://docs.vllm.ai/projects/ascend/en/latest/developer_guide/performance_and_debug/service_profiling_guide.html
-  - >-
-    raw:sha256-8fbd62f4df5b3f95ec4c4edef230f7e4721c11aa3d0e2efbf6765fb1d1883647.md#L1-L219
-  - >-
-    vllm@0fc695fc6d1d82e9a5ac6835ac8e4e1c83703665:vllm/v1/engine/core.py#L538-L546
-  - >-
-    vllm@0fc695fc6d1d82e9a5ac6835ac8e4e1c83703665:vllm/v1/engine/core.py#L574-L577
-  - >-
-    vllm-ascend@db701c1fd31de40ab028628ee2580ae68c7fd3c0:vllm_ascend/worker/model_runner_v1.py#L2914-L2940
-  - 'vllm@0fc695fc:vllm/envs.py#L787-L812'
-  - 'vllm@568afb3a:vllm/envs.py#L808-L833'
-  - 'vllm@84030bbe:vllm/envs.py#L838-L863'
-  - 'vllm@0fc695fc:vllm/logger.py#L156-L201'
-  - 'vllm@568afb3a:vllm/logger.py#L156-L201'
-  - 'vllm@84030bbe:vllm/logger.py#L156-L201'
-  - 'vllm@0fc695fc:vllm/engine/arg_utils.py#L525-L531'
-  - 'vllm@568afb3a:vllm/engine/arg_utils.py#L534-L540'
-  - 'vllm@84030bbe:vllm/engine/arg_utils.py#L554-L560'
-  - 'vllm@0fc695fc:vllm/v1/engine/async_llm.py#L120-L166'
-  - 'vllm@568afb3a:vllm/v1/engine/async_llm.py#L120-L166'
-  - 'vllm@84030bbe:vllm/v1/engine/async_llm.py#L130-L181'
-  - 'vllm@0fc695fc:vllm/v1/metrics/loggers.py#L293-L365'
-  - 'vllm@0fc695fc:vllm/v1/metrics/loggers.py#L1269-L1360'
-  - 'vllm@568afb3a:vllm/v1/metrics/loggers.py#L1311-L1402'
-  - 'vllm@84030bbe:vllm/v1/metrics/loggers.py#L1324-L1415'
-  - 'vllm@0fc695fc:vllm/entrypoints/serve/utils/server_utils.py#L453-L479'
-  - 'vllm@568afb3a:vllm/entrypoints/serve/utils/server_utils.py#L538-L571'
-  - 'vllm@84030bbe:vllm/entrypoints/launchers/utils/server_utils.py#L68-L101'
-  - 'vllm@ced6857a:vllm/envs.py#L828-L850'
-  - 'vllm@ced6857a:vllm/logger.py#L175-L218'
-  - 'vllm@ced6857a:vllm/engine/arg_utils.py#L566-L567'
-  - 'vllm@ced6857a:vllm/v1/engine/async_llm.py#L131-L141'
-  - 'vllm@ced6857a:vllm/v1/metrics/loggers.py#L1228-L1243'
-  - 'vllm-ascend@7d825229:vllm_ascend/worker/worker.py#L1223-L1251'
-  - 'vllm-ascend@7d825229:vllm_ascend/profiler/torch_npu_profiler.py#L29-L77'
-  - >-
-    https://github.com/vllm-project/vllm-ascend/blob/921ccc52c6d8c9864190b981792318a489aeadf4/docs/source/developer_guide/performance_and_debug/service_profiling_guide.md
-  - 'vllm@0fc695fc:vllm/entrypoints/serve/profile/api_router.py#L16-L46'
-  - 'vllm@0fc695fc:vllm/v1/engine/async_llm.py#L215-L253'
-  - 'vllm@0fc695fc:vllm/v1/metrics/loggers.py#L412-L618'
-  - 'vllm@0fc695fc:vllm/v1/metrics/loggers.py#L620-L753'
-  - 'vllm@0fc695fc:vllm/v1/metrics/loggers.py#L754-L1006'
-  - 'vllm@0fc695fc:vllm/v1/metrics/loggers.py#L1058-L1217'
-  - 'vllm@568afb3a:vllm/v1/metrics/loggers.py#L1100-L1259'
-  - 'vllm@ced6857a:vllm/v1/metrics/loggers.py#L1017-L1179'
-  - 'vllm@84030bbe:vllm/v1/metrics/loggers.py#L1110-L1272'
-  - 'vllm@0fc695fc:vllm/config/observability.py#L36-L55'
-  - 'vllm@568afb3a:vllm/config/observability.py#L36-L55'
-  - 'vllm@ced6857a:vllm/config/observability.py#L36-L67'
-  - 'vllm@84030bbe:vllm/config/observability.py#L36-L67'
-  - 'vllm@0fc695fc:vllm/config/observability.py#L113-L152'
-  - 'vllm@0fc695fc:vllm/v1/core/kv_cache_metrics.py#L16-L96'
-  - 'vllm@0fc695fc:vllm/v1/core/block_pool.py#L333-L400'
-  - 'vllm@568afb3a:vllm/v1/core/block_pool.py#L647-L700'
-  - 'vllm@ced6857a:vllm/v1/core/block_pool.py#L664-L747'
-  - 'vllm@84030bbe:vllm/v1/core/block_pool.py#L658-L711'
-  - 'vllm@0fc695fc:vllm/v1/core/block_pool.py#L402-L441'
-  - 'vllm@568afb3a:vllm/v1/core/block_pool.py#L702-L740'
-  - 'vllm@ced6857a:vllm/v1/core/block_pool.py#L749-L800'
-  - 'vllm@84030bbe:vllm/v1/core/block_pool.py#L713-L758'
-  - 'vllm@0fc695fc:vllm/v1/core/block_pool.py#L505-L517'
-  - 'vllm@0fc695fc:vllm/v1/core/sched/scheduler.py#L83-L91'
-  - 'vllm@0fc695fc:vllm/v1/core/sched/scheduler.py#L232-L244'
-  - 'vllm@0fc695fc:vllm/v1/core/sched/scheduler.py#L2013-L2098'
-  - 'vllm@0fc695fc:vllm/v1/metrics/stats.py#L19-L144'
-  - 'vllm@0fc695fc:vllm/v1/core/kv_cache_manager.py#L181-L248'
-  - 'vllm@0fc695fc:vllm/v1/engine/__init__.py#L42-L64'
-  - 'vllm@0fc695fc:vllm/entrypoints/serve/instrumentator/metrics.py#L1-L45'
-  - 'vllm@0fc695fc:vllm/v1/metrics/prometheus.py#L1-L82'
-  - 'vllm@0fc695fc:vllm/entrypoints/cli/serve.py#L246-L280'
-  - 'vllm@0fc695fc:vllm/tracing/otel.py#L58-L141'
-  - 'vllm@0fc695fc:vllm/v1/engine/output_processor.py#L712-L772'
-  - 'vllm@568afb3a:vllm/v1/engine/output_processor.py#L727-L787'
-  - 'vllm@ced6857a:vllm/v1/engine/output_processor.py#L782-L842'
-  - 'vllm@84030bbe:vllm/v1/engine/output_processor.py#L770-L830'
-  - 'vllm@0fc695fc:vllm/v1/engine/async_llm.py#L110-L154'
-  - 'vllm@0fc695fc:vllm/engine/arg_utils.py#L1310-L1340'
-  - 'vllm@0fc695fc:vllm/v1/engine/output_processor.py#L668-L688'
-  - 'https://github.com/vllm-project/vllm/blob/0fc695fc6d1d82e9a5ac6835ac8e4e1c83703665/examples/observability/prometheus_grafana/README.md'
-  - 'https://github.com/vllm-project/vllm/blob/0fc695fc6d1d82e9a5ac6835ac8e4e1c83703665/examples/observability/prometheus_grafana/prometheus.yaml'
-  - 'https://github.com/vllm-project/vllm/blob/0fc695fc6d1d82e9a5ac6835ac8e4e1c83703665/examples/observability/prometheus_grafana/grafana.json'
-  - 'https://github.com/vllm-project/vllm/blob/0fc695fc6d1d82e9a5ac6835ac8e4e1c83703665/examples/observability/opentelemetry/README.md'
-  - 'https://github.com/prometheus/prometheus/blob/997549d4479dbc52382c83679dd998cd1c8eff27/docs/querying/functions.md'
-  - 'https://github.com/prometheus/client_python/blob/e2f2bf9dcb49b8e8c0bc7fc089ff550edd9d286d/docs/content/multiprocess/_index.md'
+  - 'https://amcr.lbl.gov/departments/computer-science-department/ppan/roofline-performance-model/'
+  - 'https://docs.vllm.ai/projects/ascend/en/latest/developer_guide/performance_and_debug/service_profiling_guide.html'
+  - 'https://docs.vllm.ai/en/latest/usage/metrics/'
   - 'https://github.com/prometheus/docs/blob/cc0672badce86173b9afaa95a59904576bcd6d6a/docs/practices/histograms.md'
-  - 'vllm@0fc695fc:vllm/entrypoints/llm.py#L235-L236'
-  - 'vllm@0fc695fc:vllm/entrypoints/llm.py#L847-L857'
-  - 'vllm@0fc695fc:vllm/v1/engine/llm_engine.py#L112-L120'
-  - 'vllm@0fc695fc:vllm/v1/engine/llm_engine.py#L152-L177'
-  - 'vllm@0fc695fc:vllm/v1/engine/llm_engine.py#L287-L325'
-  - 'vllm@0fc695fc:vllm/v1/engine/llm_engine.py#L369-L371'
-  - 'vllm@0fc695fc:vllm/v1/metrics/reader.py#L1-L257'
-  - 'vllm@568afb3a:vllm/entrypoints/llm.py#L224-L225'
-  - 'vllm@568afb3a:vllm/entrypoints/llm.py#L836-L846'
-  - 'vllm@568afb3a:vllm/v1/engine/llm_engine.py#L296-L334'
-  - 'vllm@ced6857a:vllm/entrypoints/llm.py#L228-L229'
-  - 'vllm@ced6857a:vllm/entrypoints/llm.py#L843-L853'
-  - 'vllm@ced6857a:vllm/v1/engine/llm_engine.py#L304-L342'
-  - 'vllm@84030bbe:vllm/entrypoints/llm.py#L228-L229'
-  - 'vllm@84030bbe:vllm/entrypoints/llm.py#L843-L853'
-  - 'vllm@84030bbe:vllm/v1/engine/llm_engine.py#L304-L342'
-  - 'vllm@ba15685a:vllm/envs.py#L900-L924'
-  - 'vllm@ba15685a:vllm/logger.py#L207-L240'
-  - 'vllm@ba15685a:vllm/v1/engine/async_llm.py#L258-L300'
-  - 'vllm@ba15685a:vllm/v1/metrics/loggers.py#L473-L520'
-  - 'vllm@ba15685a:vllm/config/observability.py#L20-L72'
-  - 'vllm@ba15685a:vllm/entrypoints/llm.py#L897-L915'
-  - 'vllm@ba15685a:vllm/v1/engine/llm_engine.py#L319-L360'
+  - 'https://github.com/prometheus/client_python/blob/e2f2bf9dcb49b8e8c0bc7fc089ff550edd9d286d/docs/content/multiprocess/_index.md'
+  - 'raw:sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md#L294-L703'
+  - 'vllm@ced6857a:vllm/v1/engine/core.py#L630-L715'
   - 'vllm-ascend@c09d3e20:vllm_ascend/worker/worker.py#L1230-L1260'
   - 'vllm-ascend@c09d3e20:vllm_ascend/profiler/torch_npu_profiler.py#L29-L74'
-  - 'vllm-ascend@8d6180e2:vllm_ascend/worker/worker.py#L1317-L1350'
-  - 'vllm-ascend@8d6180e2:vllm_ascend/profiler/torch_npu_profiler.py#L29-L74'
+  - 'vllm@ced6857a:vllm/entrypoints/serve/profile/api_router.py#L16-L46'
+  - 'vllm@ced6857a:vllm/envs.py#L828-L855'
+  - 'vllm@ced6857a:vllm/logger.py#L175-L218'
+  - 'vllm@ced6857a:vllm/v1/metrics/loggers.py#L805-L905'
+  - 'vllm@ced6857a:vllm/v1/core/kv_cache_metrics.py#L16-L96'
+  - 'vllm@ced6857a:vllm/config/observability.py#L18-L70'
+  - 'vllm@ced6857a:vllm/entrypoints/llm.py#L843-L855'
 relations:
   - to: roofline-and-metrics
     kind: builds-on
@@ -175,356 +77,271 @@ relations:
     kind: builds-on
     note: 核对多卡交换的具体操作和依赖
 verified:
-  - releases/v0.23.0
-  - releases/v0.26.0rc
   - releases/v0.30.0
-  - main
 evidence: I
 contradicts: []
-updated: '2026-11-24'
+updated: '2026-12-03'
 ---
 
-**性能分析要找的是：下一步为什么还不能开始，以及哪一段工作真正决定了完成时间。** 计算更快、搬运更快和请求更快，之间要靠执行依赖联系起来。
+**性能分析要回答的其实只有一个朴素问题：此时此刻，计算卡到底在埋头算数，还是在干等别人把活递过来？** 很多团队看到接口慢，第一反应就是换更快的算子、加更多计算卡，结果折腾完一整周，用户体感耗时纹丝不动——原因往往是真正拖住整条流水线的那道关卡，压根不在算力上。
 
-增加时间与计数记录能帮助定位等待，也会消耗主机处理、存储和传输资源；先用汇总指标缩小范围，再为目标请求短时采集细节。
+动笔拆解设备算、搬、等三笔账之前，先把客户端体感和引擎内部时间对齐到同一把尺子上。在[停顿贯穿样例](inference-performance-walkthrough.md#同一组请求比较两种设置)里，正在流式吐字的请求 D 撞上了带着长提示词闯入的新请求 N。把长提示词切块以后，单步设备耗时从混合步的 `190 ms` 缩到了每段 `70 ms`，但映射到三层指标口径时，含义完全不同（严格边界与[敲下回车之后](request-journey.md#第一程敲下回车到首字上屏ttfb--ttft--ttfc--ttfa-各量哪一段)及[推理测量](inference-benchmarking.md)完全一致）：
 
-在[贯穿样例](inference-performance-walkthrough.md#同一组请求比较两种设置)里，正在生成的请求 D 遇到了带长输入的新请求 N。把这轮记录拆成三层口径来看：第一，**设备单步耗时**从混合步 190 ms 缩短到每段 70 ms；第二，映射到客户端体验后，D 的**相邻输出间隔（ITL）**随之缩短，但 N 跨多轮才算完输入，**新请求首字等待（TTFT）**相应拉长（两端还隔着结果处理与流式发送）。第三，整组请求的平均后续词耗时（**TPOT**）与达标有效吞吐（**Goodput**）是否净赚，要由[测量页](inference-benchmarking.md)另行统计。本页先拆清设备算、搬、等三笔成本，再放回那份记录。
+- **引擎内部与压测端的 `TTFT`（首词元时延）**：标准推理引擎 `TTFT` 指请求进入 API Server 到引擎前端 `OutputProcessor` 收到第 1 个输出 token 并记账的时长，**停表早于反分词、流式打包与网络回传**；压测端（如 `vllm bench serve`）测得的客户端 `TTFT` 会在此基础上叠加机房内网收发与 SSE 打包耗时。
+- **绝不能和 `TTFT` 混用的三把客户端尺子**：刚收到 HTTP 响应头或保活帧就停表的 **`TTFB`（首字节时延，此时模型往往还没算完预填充）**、跳过空角色包并凑齐完整汉字上屏的 **`TTFC / TTFVT`（首可见字符时延）**，以及思考模型结束 `<think>` 才冒出正文的 **`TTFA`（首答案时延）**。
+- **后续吐字与整机收益**：切块缩短了 D 的相邻词间间隔 **`ITL`**，却让 N 跨多轮才算完提示词、拉长了 N 的 `TTFT`；整组请求的平均后续词耗时 **`TPOT`** 与达标有效吞吐 **`Goodput`** 到底划不划算，需要同负载压测裁决。
+
+记住一条工程铁律：增加时间与计数埋点虽然能帮我们看清卡在哪，但它自己也会吃 CPU、磁盘与带宽。正确姿势永远是**先看轻量级监控面板缩小范围，再瞄准目标慢请求做短窗口深度剖析**。
 
 ## 一段计算快了，为什么回答时间没有变
 
-假设下一步要把本卡的结果与另一张卡送来的结果相加。本卡已经算完，另一份数据却还没到，这次加法就不能开始。此时再把本卡计算加快，也不会让用户更早收到答案：决定完成时间的，是那份仍在路上的数据。
+想象厨房里做一道双拼菜：炒锅师傅 2 分钟就炒好了配菜，可主食米饭还要再焖 6 分钟才能出锅。这时候你把炒锅升级成猛火灶，炒菜缩短到 1 分钟，整盘菜依然要等第 6 分钟才能端上桌。多卡并行推理里每天都在上演一模一样的事情：本卡把自己的矩阵乘算完了，下一步需要和隔壁卡传过来的结果相加，可隔壁卡的数据还在路上，本卡只能原地干等。
 
-先看图中的小例子，所有数值都是教学示意。本卡把输入 [1, 2] 乘以权重，得到 [5, 2]；另一张卡要送来 [3, 1]。下一步按位置相加，才能得到 [8, 3]。**权重**是训练后保留的一组数，本次输入变了，这组数仍可复用。计算前要把输入和权重读到计算单元；需要其他卡的结果时，还要等传输完成。
+看下面这个极简教学示意（数值均为示意）：本卡把输入 `[1, 2]` 乘以权重（训练完成后固定下来、每次请求都会反复读取的那组参数矩阵），得到 `[5, 2]`；另一张卡同时在独立准备 `[3, 1]` 并通过互联传过来。只有两份结果都齐备，下一步才能按位置相加得到 `[8, 3]`：
 
 ```wiki-diagram
 file: inference-analysis-intuition
 ```
 
-图里有两条准备路径：本卡做乘法，另一张卡传数据。只要各自的输入已经准备好，这两件事就可以同时推进；最后的相加必须等两份结果都齐备。沿这些依赖走到最终结果、决定最早完成时间的路径，叫**关键路径**。缩短另一条路径仍可能释放设备资源，让其他工作使用；是否提高整体吞吐，要另做同负载测量。我们先拆开计算和读取的成本，后面再用时间线找出该先缩短哪条路径。
+图里有两条并行的准备路线：一条是本卡读权重做乘法，另一条是隔壁卡准备并传数据。只要两边的输入早已备妥，这两件事就能同时往前推；最后的相加就像一道汇合闸门，必须等最晚到达的那一路就位才能开闸。**从起点顺着依赖走到终点、决定整件事最早何时完成的那条最长路线，就是关键路径（Critical Path）。** 如果你费劲缩短的不是关键路径，单次请求的延迟几乎不会变——虽然它可能腾出一点设备资源给其他请求，但整体吞吐有没有净赚，必须重新跑同负载测量确认。
 
 ## 先估一笔账：算得动，还是喂不饱
 
-为什么减少输入能让一步变短，却又可能降低整机效率？沿用图里的权重：第一列是 [1, 2]，第二列是 [0, 1]。输入 [1, 2] 分别与两列相乘相加，就得到图中的 [5, 2]。现在多放一行输入 [3, 4]，仍乘这四个权重，得到 [11, 4]。新增输入要再做乘加，但不需要另一套权重。
+刚才我们提到把 N 的长提示词切小能缩短单步耗时，但为什么不能无限切碎？这要从芯片最底层的“算账方式”说起。沿用上面那组 2×2 权重：第一列 `[1, 2]`、第二列 `[0, 1]`。输入 `[1, 2]` 乘完它得到 `[5, 2]`。现在如果我们把第二行输入 `[3, 4]` 也拉进同一轮一起乘这四个权重，算出 `[11, 4]`——**乘加运算量翻了一倍，但权重只需要从显存里搬出来一次，两行输入直接共用！** 反过来，如果硬把两行拆成两轮分别算，每轮工作量减半，却可能被迫把同一套权重从片外显存反复搬两遍（具体是否重复搬运还取决于片上缓存命中与算子实现）。
 
-这就有了两笔不同的账：处理两行输入，运算量大约是处理一行的两倍；如果同一次执行能复用已经读入的权重，权重读取量却不必翻倍。反过来，把两行拆成两次执行，每次工作更少，但可能各读一次权重。是否真的发生重复读取，取决于缓存和算子实现，不能只按批量推定。
+把这笔账放大到真实模型维度，差距就会瞬间拉大。**token（词元）**是分词后送进模型的整数基本单位。设本轮送进矩阵乘法的输入有 $T$ 行（代表 $T$ 个待算 token 位置），每行有 `4096` 个数，权重矩阵为 `4096 × 4096`，全部采用每个数占 `2` 字节的 **BF16** 浮点格式（矩阵乘细则见[矩阵乘法](matmul-and-weights.md)）。
 
-把同一个过程放大，才能估计设备上的成本。**token（词元）**是分词后用整数编号表示的文本单位。令输入矩阵有 T 行，每行代表本次送进乘法的一个 token 位置；现在将每行扩为 4096 个数，权重相应扩为 4096×4096，输出仍有 T 行、每行 4096 个数。行数变多对应“多处理一些输入”，权重大小在这次比较中保持不变。矩阵的基本计算只在[矩阵乘法](matmul-and-weights.md)展开。
-
-以下是**教学示意**：权重采用每个数 2 字节的 BF16 浮点格式。按一次乘法加一次加法记 2 次浮点运算，计算量约为 2×T×4096×4096。先只计权重从设备内存读取一次的字节，不计输入、输出、其他中间结果和缓存复用变化。这是简化的权重流量模型。
-
-**算术强度**表示每搬运一字节，完成多少次浮点运算，单位是 FLOP/B。这里的“搬运”指定为设备片外显存（如昇腾 NPU 上的 **HBM**，高带宽内存）到计算单元这一层；换成主机到设备或卡间通信，要另列账，不能混用带宽。注意下式的分母**只算一次 BF16 权重读取**，完整算子流量还要加上输入读取、输出写回及其他中间张量读写（见表后重算）；仅计权重读取一次时，算术强度才简化为 $I = T\text{ FLOP/B}$：
+以下是**简化教学算例**：按一次乘加记 `2` 次浮点运算，总计算量为 $2 \times T \times 4096 \times 4096$；先只计把整份权重从片外高带宽显存（昇腾 NPU 上的 **HBM**）读到计算单元一次的字节数，暂不计输入、输出与缓存复用变化。我们把“每从显存搬运 1 字节，能完成多少次浮点运算”叫做**算术强度（Arithmetic Intensity）**，单位是 `FLOP/B`（注意口径必须锁定在同一存储层——HBM 到计算单元的账不能和主机 PCIe 或跨卡通信带宽混算）：
 
 $$I_{\text{weight}}(T) = \frac{2 \times T \times 4096 \times 4096}{4096 \times 4096 \times 2\text{ B}} = T\text{ FLOP/B}$$
 
-| 输入规模（BF16，权重 `4096×4096` 示意） | 权重读取量 | 乘加运算量 | 仅权重流量算术强度 |
+| 输入规模（BF16，权重 `4096×4096` 教学示意） | 仅权重读取量（HBM 读一次） | 乘加运算量 | 仅权重算术强度 |
 | --- | --- | --- | --- |
-| $T = 1$ 行 | $4096 \times 4096 \times 2\text{ B} = 33{,}554{,}432\text{ B}$ | $2 \times 1 \times 4096^2 = 33{,}554{,}432\text{ FLOP}$ | **1 FLOP/B** |
-| $T = 2048$ 行 | $33{,}554{,}432\text{ B}$（32 MiB，同份权重复用） | $2 \times 2048 \times 4096^2 = 68{,}719{,}476{,}736\text{ FLOP}$ | **2048 FLOP/B** |
+| $T = 1$ 行（单条逐词解码典型规模） | $4096 \times 4096 \times 2\text{ B} = 33{,}554{,}432\text{ B}$（`32 MiB`） | $33{,}554{,}432\text{ FLOP}$ | **1 FLOP/B** |
+| $T = 2048$ 行（长提示词预填充典型规模） | `32 MiB`（同份权重被 2048 行共用） | $68{,}719{,}476{,}736\text{ FLOP}$ | **2048 FLOP/B** |
 
-权重读入后能供更多行使用，才有上面的摊薄效果。若输入和输出也按 BF16、每个数 2 字节，2048 行时两者各占 16 MiB（1 MiB 为 2²⁰ 字节），已经不能忽略；再计输入读一次、输出写一次，总流量约 64 MiB，强度就降到约 1024 FLOP/B。缓存、分块和实际实现还会改变流量。**算子**是设备执行的一项运算；比较真实算子时，应使用同一存储层的实测字节数，或明确的流量估算。
+你会发现算术强度整整差了 **2048 倍**！当然，当输入增至 `2048` 行时，输入与输出张量本身各占 `16 MiB`（`1 MiB` = $2^{20}$ 字节），已经不能忽略；把读输入、写输出都计进来，总流量约 `64 MiB`，真实算术强度落到约 **`1024 FLOP/B`**。比较真实设备算子时，必须用同一存储层的实测字节数或完整流量估算，不能拿简化公式当精确预测。
 
 ## Roofline 给的是哪一种上限
 
-**Roofline** 把算力和内存带宽放在一起，估计这段工作最高能跑多快；关于算力墙、带宽墙、算术强度拐点（脊点）与性能三角的系统推导，可直接回看[Roofline 模型与性能三角](roofline-and-metrics.md)。计算吞吐的上界取两者较小值：设备算力，以及内存带宽乘以算术强度。等价地，执行时间至少要容纳计算量除以算力、数据量除以带宽这两个时间中的较大值。
+算术强度之所以好用，是因为只要把它放进 **Roofline（屋顶线）模型**，就能立刻看出硬件的理论上限卡在“算力屋顶”还是“带宽吸管”（完整数学推导与性能三角见[Roofline 模型与性能三角](roofline-and-metrics.md)）。一台芯片的实测算力上限，不可能高过它的**峰值算力**，也不可能高过**显存带宽 × 算术强度**；换算成耗时，一次执行至少要撑过“纯计算时间”和“纯搬数据时间”里较长的那一道关。
 
-仍用上述简化模型，再假设设备在该精度下能提供 100 TFLOP/s 算力、1 TB/s 内存带宽；1 TFLOP/s 为每秒 10¹² 次浮点运算，1 TB/s 为每秒 10¹² 字节。这组能力是教学假设，**不是 A2 或昇腾 950 的规格**。算力与带宽的比值为 100 FLOP/B：低于它时，简化模型的带宽约束更紧；高于它时，计算约束更紧。
+我们给出一组纯教学假设（**并非 Ascend A2 或 950 的真机规格**）：假设一块芯片在该精度下峰值算力为 `100 TFLOP/s`（每秒 $10^{12}$ 次浮点运算）、HBM 带宽为 `1 TB/s`（每秒 $10^{12}$ 字节）。两者的比值 **`100 FLOP/B`** 就是拐点（脊点）：低于它时搬数据拖后腿，高于它时算力单元吃满。
 
-| 输入规模 | 计算所需时间下界 | 只读一次权重所需时间下界 | 简化模型里更紧的约束 |
+| 输入规模（延续上表简化模型） | 纯计算所需时间下界 | 仅读一次权重所需时间下界 | 这组假设下更紧的约束 |
 | --- | --- | --- | --- |
-| 1 行 | 约 0.000336 ms | 约 0.0336 ms | 权重读取 |
-| 2048 行 | 约 0.687 ms | 约 0.0336 ms | 计算 |
+| $T = 1$ 行 | 约 `0.000336 ms` | 约 `0.0336 ms` | **显存读取带宽**（搬运耗时是计算的 100 倍） |
+| $T = 2048$ 行 | 约 `0.687 ms` | 约 `0.0336 ms` | **矩阵计算算力**（计算耗时是搬运的 20 倍） |
 
-读第一行时，可以把两项理解为两道必须过的关：乘加最快约 0.000336 ms，单是把权重搬过来就至少约 0.0336 ms。即使乘法再快，也得等读取，所以这组假设下先值得研究减少读取或增加复用。第二行则相反：计算下界已经达到约 0.687 ms，比权重读取下界长得多，继续提高带宽未必能明显缩短它。
-
-这些下界来自上一节的运算量、字节数分别除以假设的每秒能力，再换成毫秒。真实执行还包含设备调度、算子启动和布局转换，不能把表中数值当作耗时预测；若命中更近的缓存、改变了设备内存读取量，也要先重算流量再比较。
-
-因此，“decode 通常更容易受访存影响”只能作为提出假设的起点。**decode** 是利用历史继续生成；历史变长会改变读取成本，批量、量化和专家分配又会改变每次乘法的工作量。实际读哪些历史，回到 [attention 成本](attention-cost.md)；不要把整个模型都归为一种固定瓶颈。
+你看第一行（$T=1$）：计算单元只花 `0.000336 ms` 就能算完，却要等 `0.0336 ms` 才把权重从 HBM 搬进片上缓存——就算把计算单元再提速十倍，这步几乎一微秒都省不下来！想亲眼看看昇腾芯片内部片外 HBM、二级缓存（L2）、片上统一缓冲区（UB）以及搬运单元（MTE）怎样喂给矩阵计算核（Cube），可以直接打开[3D 硬件孪生 AI Core 译码流水线](#/hardware?level=4&flow=decode)对照观察。不过也要牢记：真实耗时还包含主机调度、算子启动与数据排布转换，“Decode 偏访存、Prefill 偏算力”只是建立假设的起点，历史上下文长度（见[Attention 成本](attention-cost.md)）、批宽、量化精度与 MoE 专家分布都会随时把工作点推过脊点。
 
 ## 时间线怎样告诉你，应该先优化哪一段
 
-现在把单个算子放回执行过程。**主机**是运行 Python 调度和准备输入的 CPU 一侧；**设备**是执行模型计算的 NPU 一侧。主机把任务放进运行时下发队列，并不意味着设备已经开始执行：设备流前面可能还排着算子，或仍在等待跨流事件依赖（Host 队列提交与流依赖机制见[昇腾运行时与调优](ascend-runtime-and-tuning.md)）。
+把单个算子放回真实在线服务，光看算子耗时排行榜会骗人。想要一眼看清“谁在干活、谁在干等”，我们必须把执行过程铺成一张**多轨时间轴（Trace Timeline）**。在昇腾推理栈上，三件剖析工具分工明确，先搞懂各自看哪一层，再去记文末的启动参数：
 
+- **看算子与片上流水线用 `torch_npu.profiler`（Ascend PyTorch 剖析器）**：它把 CPU 下发任务和 NPU 上每个算子的起止时间成对录下来，顺带采集昇腾芯片内部流水线利用率（例如矩阵乘加核的忙碌比例 `aic_mac_ratio`、从 HBM 往片上缓存搬数据的忙碌比例 `aic_mte2_ratio`），导出后可直接看明细 CSV 与时间轴文件。
+- **量单算子极限与底层硬件事件用 `msprof`**：这是昇腾 CANN 软件栈自带的底层剖析命令（比如用 `msprof op` 给自定义或单算子体检），绕开 Python 侧墙钟误差，直接给出设备真实微秒耗时。
+- **补请求、批次与 KV 缓存对应关系用 `msserviceprofiler`**：设备时间轴里只有一排排算子块，并不会自动写上“这是请求 D 的第 3 步”；`msserviceprofiler` 专门录制推理框架层的函数、请求排队、拼批与缓存事件，把业务请求和芯片时间轴钉到一起。
+- **把多轨时间轴可视化打开用 MindStudio Insight**：这是昇腾官方图形化性能分析工具。把 `trace_view.json` 或 `chrome_tracing.json` 拖进去，主机 CPU 轨、NPU 计算流轨、HCCL 集合通信流轨上下对齐铺开，设备上的空白气泡和跨卡等待立刻原形毕露。
 
-主机侧的一次引擎调用返回，也不一定表示批次结果已就绪。在批次队列路径中，没有延迟采样、批次已入队但队列尚未满，且本轮执行了模型或调度器仍有请求时，调用可以提前返回。测量时应分开记录调用返回、批次结果就绪和请求完成这三个时刻。
+看时间轴时，有两个**新手最容易踩的同步错觉**：第一，**主机（运行 Python 调度与输入准备的 CPU）把算子放进任务下发队列并立刻返回，绝不等于计算卡（NPU）已经开始算了**——卡上的执行流前面可能还排着上一批算子，或者正等着跨流事件解锁（队列与流依赖机制见[昇腾运行时与调优](ascend-runtime-and-tuning.md)）。第二，在异步批次队列（`step_with_batch_queue`）路径下，只要队列还没满、没有阻塞等待采样，引擎调用本身就会提前返回去准备下一批——因此测量时必须把**调用返回时刻、批次结果就绪时刻、请求交付完成时刻**分开记账。
 
-以下仍是教学示意。一次矩阵计算在 0–6 ms 执行；独立通信任务在 3–8 ms 执行，它传输的是之前已经准备好的数据，不依赖这次矩阵乘法的最终输出。下一段计算要同时等这两项完成，所以最早在 8 ms 开始。
+看下面这张教学示意时间线：一次矩阵计算从 `0 ms` 跑到 `6 ms`，另一条通信流在 `3–8 ms` 搬运之前早已备好的独立数据，不依赖本次矩阵乘的输出。下一段计算必须等两者都结束，所以最早在 `8 ms` 开工：
 
 ```wiki-diagram
 file: inference-analysis-critical-path
 ```
 
-计算耗时 6 ms、通信耗时 5 ms，直接相加成 11 ms 会重复计算重叠区间。若矩阵乘法缩短到 4 ms，通信仍到 8 ms 才结束，下一段仍在 8 ms 开始。相反，如果通信必须等矩阵乘法结束才能启动，就要沿串行依赖重新计算。这就是为什么需要看时间线和依赖，而不是只把算子耗时排序。
+注意这里两个反直觉的教训：第一，**不能把 `6 ms + 5 ms = 11 ms` 简单相加**，因为 `3–6 ms` 它们是在并行重叠干活；第二，如果你辛辛苦苦把矩阵计算从 `6 ms` 压到 `4 ms`，通信依然 `8 ms` 才结束，下一段开工时间纹丝不动。相反，如果通信必须等矩阵算完才能发车，整条路径就会变成串行。
 
-实际查一条慢请求时，先用请求编号找到它所在的计算步骤，再把这一步的输入准备、设备执行、通信和结果处理接起来。**rank** 是分布式进程的编号；同一步涉及多个 rank，要比较同一次通信的设备侧到达与完成，以及各自前面的依赖。
+这套“算子流量 + 关键路径重叠”视角，能直接照出真实真机上的隐蔽坑点。取自[Ascend 910B3 真机实测基线](../sources/ascend-910b3-measured-baseline.md)的同一组 `v0.30.0` Profiler 快照里，就有两个极具教学价值的真实标本：
 
-如果一张卡晚到，其他卡的通信区间会包含等待它的时间。先查晚到卡此前的计算和负载；只有在参与者已具备条件后，交换阶段仍异常长，才继续核对通信体量、拓扑和链路。不同机器的绝对时间要先校时，时钟误差大于待测差异时，只比较本机时长和可确认的先后关系。
+- **切卡反而变慢的通信反噬**：单卡执行 `M=2048, K=4096, N=4096` 的 BF16 `MatMulV3` 耗时 **`256.61 µs`**，此时片上矩阵算力利用率 `aic_mac_ratio` 高达 `95.4%`、HBM 搬运流水线 `aic_mte2_ratio` 达 `82.4%`，算和搬高度重叠。切到四卡张量并行（`TP=4`）后，单卡矩阵计算确实缩到 **`70.57 µs`**（省了约 `186 µs`），可紧随其后的串行跨卡归约 `hcom_allReduce_` 吃掉了 **`522.66 ~ 525.10 µs`**（零重叠，串行总长 **`593.23 ~ 595.67 µs`**），关键路径反而拉长了一倍多。
+- **被整池拷贝吞掉的 Decode 时间**：在同机 `Qwen3-8B` Eager Decode 捕获步中，非连续共享 KV 视图触发了一次整池切片搬运 `aclnnContiguous_SliceAiCore_Slice`，单步耗掉 **`46.16 ms`**，占整步设备算子总耗时的 **`62.220%`**；而真正算注意力的 `FusedInferAttentionScore` 全步跑了 `108` 次，累计却只有 **`2.356 ms`**。不翻时间线和算子明细，很容易白费力气去折腾注意力算子。
 
-这套“算子流量 + 关键路径重叠”框架可以直接用来解读真实昇腾 Profiler 账本（以下微秒耗时、算力与搬运流水线利用率均取自 [Ascend 910B3 真机实测基线](../sources/ascend-910b3-measured-baseline.md) 的同一组 `v0.30.0` Profiler 快照）。在 `Ascend 910B3` 单算子测量中，`M=2048, K=4096, N=4096` 的 BF16 `MatMulV3` 耗时 `256.61 µs`（`aic_mac_ratio 95.4%` 与 `aic_mte2_ratio 82.4%` 在硬件流水线上并行重叠）；切到四卡 `TP=4` 后，`MatMulV3` 虽缩短至 `70.57 µs`（省约 `186 µs`），紧随其后的串行 `hcom_allReduce_` 却耗费 `522.66 ~ 525.10 µs`（通信重叠 `0.0 µs`，串行总长 `593.23 ~ 595.67 µs`），反而拉长了关键路径。
+多卡排查还有一条铁规矩：**rank** 是分布式进程编号，同一步跨越多个 rank 时，如果某一张卡迟到，其他所有早到的卡在时间线上都会显示出一段很长的“通信耗时”——那其实是在原地干等迟到者！先比对各卡进入通信前的本地负载与就绪时刻；只有确认全员同时到达后交换依然慢，再去查网络拓扑与链路。跨机比对前务必先校时，时钟误差大于待测差异时只比本机时长与因果先后。
 
-同理，在同一实测的 `Qwen3-8B` Eager Decode 捕获步中，非连续共享 KV 视图触发的整池 `aclnnContiguous_SliceAiCore_Slice` 单步耗时 `46.16 ms/步`，占该捕获步设备算子总耗时的 `62.220%`；而真正计算注意力的 `FusedInferAttentionScore` 在该步共调用 `108` 次、累计仅 `2.356 ms`。若不对照时间线与算子流量，很难发现主要时间花在整池搬运而非矩阵算力。
+## 四类瓶颈气泡解剖：把判断写成可证伪实验
 
-## 把一个瓶颈判断写成可检验的假设
+把上面的屋顶线算术强度、MindStudio Insight 多轨时间轴与跨卡依赖合在一起，线上几乎所有“计算卡没跑满”的慢步，都可以按几何特征直接落进四个象限：
 
-现在回到 D/N。A 的混合步花了 190 ms，B 的每个混合步花了 70 ms。结合[样例的客户端记录](inference-performance-walkthrough.md#同一组请求比较两种设置)，可以判断 D 的输出停顿缩短了，代价是 N 的首字更晚。还不能仅凭混合步变短，就断言“计算量是唯一瓶颈”；要继续用下面的证据区分。
-
-假设 A 同一步的设备执行记录（trace）又提供了这些**示意时刻**：rank 0 的本地工作在 450 ms 完成，rank 1 在 600 ms 才具备交换条件，双方交换到 620 ms 结束。rank 0 上看到的长通信区间包含了等 rank 1 的时间。先到的卡即使更早算完，也无法独自交付这一步结果。
-
-| 对同一慢步补到的证据 | 应先分析哪一项 | 为什么 |
-| --- | --- | --- |
-| 各卡都持续计算到接近结束，矩阵的有效输入很多 | 计算量、实际算力与算子实现 | 减少工作可能直接缩短决定完成时间的计算 |
-| 本地工作已结束，某个参与者很晚才就绪 | 迟到者的输入量、专家分配和前置依赖 | 当前卡显示在“通信”，时间却可能耗在等人 |
-| 设备步已结束，客户端仍迟迟没收到 | 结果处理与发送 | 再优化这一步，未必能消除主要等待 |
-
-这也解释了分块为什么不能无限缩小：较短的步让 D 更早交回结果，但单次权重复用变少、调度次数变多，N 要跨更多步骤才能完成输入处理。Roofline 帮你估计局部效率，关键路径帮你判断是否影响请求，[测量页](inference-benchmarking.md#吞吐提高了多少要先说清数了什么)再用达标吞吐判断整体是否值得。三者必须接起来。
-
-把上面的 Roofline 算术强度与时间线依赖合到一起，就能先将任意慢步落入四个瓶颈象限（Host / Compute / HBM / Comm），再挑出首取证据与可证伪实验：
+1. **主机喂活慢（Host-bound / 下发气泡）**：NPU 时间轴上隔三差五裂开一段段刺眼的空白缝隙，而同一时刻 CPU 轨上正忙着整理张量、做 Python 调度或等锁。就像流水线工人干 2 秒停 5 秒，锅在供料不在干活（需再核对是 CPU 迟交，还是已提交队列但在等卡上前序事件）。
+2. **算力撞顶（Compute-bound）**：NPU 算子块首尾紧贴、几乎没有缝隙，矩阵计算流水线利用率接近饱和，输入总词数高过屋顶线脊点。此时要立刻核对其中有多少是真实请求 token、多少是静态图补齐的空行，再决定用预填充切块、低精度量化还是 PD 分离分摊算力。
+3. **显存搬运慢（Memory-bound / HBM-bound）**：单步算子看似连着跑，但算力核每算几微秒就要停下来等权重或历史 KV 从片外 HBM 搬进来，算术强度远低于脊点。切记：**显存容量还剩一半，完全不妨碍显存搬运带宽已经堵死**。
+4. **跨卡通信与慢卡拖累（Comm / Straggler-bound）**：通信轨拉得很长、把下游计算死死卡住。比如教学示意中 0 号卡 `450 ms` 就完成了本地计算，1 号卡却拖到 `600 ms` 才准备好，双方实际数据交换只花了 `20 ms`（到 `620 ms` 结束）——0 号卡账面上多出来的 `150 ms` “通信耗时”，本质是 1 号卡的负载偏斜或延迟。
 
 ```wiki-diagram
 file: inference-performance-analysis-fig-four-quadrants
 ```
 
-一份有用的判断应当能说明：看到什么，预计改变什么后哪一段会变，结果不符合时转去哪条路。
+回到最初的请求 D 与 N：切块后混合步从 `190 ms` 缩到 `70 ms`，D 的卡顿确实减轻，但绝不能就此断言“算力是唯一瓶颈”，也不能把块无限切小——切太碎会摊薄权重复用、加重 CPU 下发次数，还会把 N 的首字拖得更久。把判断写成**“看到什么证据 → 只改哪一个变量 → 预期哪一段变短 → 不符时转向哪条路”**的可证伪实验：
 
-| 看到的记录 | 下一次只检验什么 | 怎样解释结果 |
+| 时间线或统计里看到的证据 | 下一次只检验什么 | 怎样解释实验结果 |
 | --- | --- | --- |
-| 设备任务之间有空隙，主机仍在准备输入 | 固定设备路径，比较输入准备耗时及任务就绪时间 | 空隙随主机准备缩短而消失，支持供给不足；任务已就绪却仍空闲，则继续查依赖与同步 |
-| 小批矩阵读取量大，运算量少 | 在可接受延迟内增加复用同一权重的工作量 | 单位输出成本下降且带宽记录相符，支持摊薄读取；同步增加的排队和缓存压力仍要计入 |
-| 多卡通信区间长，一张卡明显迟到 | 保持交换规模，控制该卡之前的负载 | 迟到与等待同步减少，支持负载或依赖问题；不能仅据通信区间名称归因网络 |
+| NPU 任务块间有明显空白气泡，同时 CPU 仍在准备输入 | 固定设备执行路径，对比输入准备耗时与任务入队时刻 | 气泡随主机准备缩短而收敛，坐实主机喂活不足；若早已提交却仍空等，转向查跨流依赖与同步锁 |
+| 小批矩阵算子耗时主要由权重/KV 读取主导，计算占比极低 | 在可接受延迟红线内适度提高并发合批或切换低比特权重 | 单位 token 耗时下降且搬运带宽特征相符，支持带宽瓶颈；同时须把新增排队与显存压力计入总账 |
+| 多卡通信区间很长，且有一张卡明显晚于其他卡进入通信 | 保持通信消息规模不变，单变量控制迟到卡的前置负载或专家分布 | 迟到与早到卡的等待同步消失，坐实慢卡拖累而非网络慢；切忌仅凭算子名称里带通信就换网线 |
+| 设备步早已结束，但客户端屏幕或压测端依然迟迟未收到字 | 分段比对设备完成时刻、前端记账时刻与客户端首字节/首字时刻 | 大头落在设备之后时，转查反分词、SSE 代理缓冲与网络回传，不必再折腾算子 |
 
-采集工具能告诉你某一段在何时执行，却不自动说明它属于哪条请求。缺 request、step、rank 的关联时，先补映射；具体采集字段与位置在[贯穿样例](inference-performance-walkthrough.md#现场怎样拿到这些记录)。证据齐后再沿[性能排障](inference-performance-troubleshooting.md)选择动作。
-
-沿学习路径往下，接着读 [DeepSeek 生产实践](deepseek-serving-case.md)：如果把长输入处理与持续生成放到不同实例，还能减少多少相互等待，又会增加哪些状态交接？本页的依赖和耗时分析仍然适用，只是要追踪的数据开始跨实例移动。
+如果现场已经出现了报错日志、某张卡率先挂起或跨卡超时，可以直接把日志拖进[报错与排障工作台](#/tools?tab=troubleshoot)先做首错 Rank 溯源与 3D 拓扑标红定位；确认无异常后，再结合[贯穿样例的字段关联步骤](inference-performance-walkthrough.md#现场怎样拿到这些记录)补齐 `request / step / rank` 映射，顺着[性能排障](inference-performance-troubleshooting.md)挑选优化杠杆，或延伸阅读[DeepSeek 生产实践](deepseek-serving-case.md)看跨实例 PD 分离如何改写关键路径。
 
 ## 先读监控面板，再选择一条慢请求
 
-**Prometheus** 定期从服务的 HTTP 接口取走数值，保存成随时间变化的记录；**Grafana** 把这些记录画成面板。它们适合发现“哪一段时间开始积压、哪个执行组更紧张”，再据此选择要追踪的请求。服务发布的是统计结果，不是一条请求逐步运行的录像；内部 TTFT、排队和生成阶段的起止，统一见[服务内部计时](inference-benchmarking.md#服务里的同名指标和客户端在量同一段吗)。
+生产集群同时跑着几十台机器，不可能一开始就全量开着 Profiler 录几百 GB 的轨迹文件。正确顺序是先看轻量级监控面板找出“几点几分开始积压、哪一个执行组最先吃紧”，再锁定那几秒钟和那条慢请求精准下刀。
 
-这条记录链从请求主线开始：EngineCore 把调度事件、缓存统计和输出批次时间送给前端；前端处理输出时更新请求统计，再由统计 logger 更新计数与桶。HTTP 指标端点展示这些当前值，Prometheus 按自己的周期抓取。因而“每十秒打印一次日志”“每五秒抓取一次指标”和“每次输出更新统计”是三个不同的节奏，缩短抓取间隔也不会增加单个输出内部的计时精度。
+**Prometheus** 负责定期向服务的 HTTP `/metrics` 接口拉取指标快照并存成时间序列，**Grafana** 把这些序列画成曲线面板。它们的底层数据流从请求主线流出：后端 `EngineCore` 每步把调度事件、缓存统计和输出批时间传给前端；前端处理输出时更新请求统计，再交给统计记录器（StatLogger）刷新计数器和直方图桶；Prometheus 按自己独立的抓取周期来 `/metrics` 取数。因此，**“默认每 10 秒打印一次日志”、“每 5 秒抓一次指标”与“每步输出刷新一次内部统计”是三条互不绑定的节奏**——把 Prometheus 抓取间隔压到 1 秒，并不会让单次模型输出的内部计时精度凭空变高。关于引擎内部 TTFT、排队与生成阶段的确切边界，统一回看[服务内部计时](inference-benchmarking.md#服务里的同名指标和客户端在量同一段吗)。
 
 ### 同样是一条曲线，数值的含义不同
 
-先认三种类型。**Gauge** 保存最近的状态，例如当前等待请求数；**Counter** 累计发生过的数量，例如已生成 token 数；**Histogram** 把多次观测放入不同范围的桶，同时保存观测次数和数值总和，例如请求排队时长。
+看监控曲线前必须先认准三种指标类型，否则极易把总和增速错读成平均耗时：
 
-Counter 从 100 增至 140，要再知道经历了多久才能换成每秒产量；它在进程重启后会重置。Histogram 的“时长总和”也不是平均时长。示意两条请求分别排队 0.1 秒、0.3 秒，总和是 0.4 秒、次数是 2，所以平均每条 0.2 秒。若这两条在一个 10 秒窗口内结束，只看时长总和的增长率会得到每秒累计 0.04 个“请求等待秒”，不能把 0.04 秒当作请求均值。
+- **Gauge（瞬时水位）**：记录此刻最新状态，比如当前排队请求数或 KV 缓存占用率，可升可降。
+- **Counter（单调累计数）**：只增不减，比如服务启动至今总共生成了多少 token。看到它从 `100` 涨到 `140`，只说明这期间多了 `40` 个，必须除以流逝的秒数才能换算成每秒吞吐；进程一重启，Counter 就会从零重新数起。
+- **Histogram（嵌套累积直方图）**：把每次请求的耗时放进不同上界的桶里，同时顺带记录总耗时（`sum`）和总次数（`count`）。**千万不要直接把 `sum` 的增长率当请求平均耗时！** 举例来说：两条请求分别排队 `0.1 秒` 和 `0.3 秒`，总和 `0.4 秒`、次数 `2`，平均每条 `0.2 秒`；如果它们落在一个 `10 秒` 统计窗口里，只看 `sum` 的增长率得到的是每秒 `0.04` 个“请求等待秒”，和真实平均耗时 `0.2 秒` 完全两码事。同样，直方图桶是**嵌套累积**的：`≤ 0.1 秒` 桶里有 `6` 条、`≤ 0.5 秒` 桶里有 `10` 条，后者已经把前 `6` 条包进去了，绝不能相加成 `16` 条。算多实例整体 P95 时，必须先把相同上界边界的桶相加合并，再插值算分位数——直接把两个引擎各自的 P95 加起来除以二在数学上不成立，且桶内插值与拿全部原始样本排序得到的精确分位数也会略有差异。
 
-分位数还需要桶。假设截至 0.1 秒的桶有 6 条，截至 0.5 秒的桶有 10 条，后者已经包含前 6 条，不能相加成 16 条。要估计整体 P95，先合并同一边界的桶，再计算分位数；直接平均两个引擎各自的 P95 没有这种含义。桶内怎样分布没有被保留，插值结果也不同于拿全部原始请求排序得到的精确分位数。
-
-看面板时还要保留**标签**，也就是用于区分同名记录的字段。vLLM 的基础引擎指标带模型名和 engine 编号，后者区分被管理的 EngineCore。先按引擎看等待、输出和 KV 占用，再看总量，才不会把一个组的拥塞平均掉。单个引擎编号也不等于 TP 或 EP 的每张物理卡编号。
+看面板时务必保留**标签（Label）**——vLLM 基础引擎指标自带 `model_name` 与 `engine`（被管理的 EngineCore 编号）。排查拥塞要先按 `engine` 分开看，再看总量，避免某一组爆满被空闲组平均掩盖；同时注意 `engine` 编号区分的是独立引擎实例，不等于张量并行（TP）或专家并行（EP）里的物理计算卡编号。
 
 ### 离线脚本怎样取得同一类统计？
 
-**离线指标快照，是 Python 脚本读取当前进程里已经登记的统计值。** 已有 `LLM` 对象的 `get_metrics()` 返回带名称和标签的指标对象列表；无需启动 HTTP 服务或抓取 `/metrics`。统计仍由引擎输出处理更新，读取快照本身不会推进生成、等待在途请求结束或清零计数。要比较完整一轮，先让 `generate()` 返回，或让[离线队列的等待调用](request-call-chain.md#离线脚本能先提交几组请求再一起取结果吗)结束，再取数。
+如果不启动在线 HTTP 服务，而是在 Python 脚本里用离线 `LLM` 对象跑批量推理，也能拿到同一套底层指标——调用 `llm.get_metrics()` 会返回当前进程指标登记处里所有带名称与标签的指标对象列表，叫做**离线指标快照**。
 
-沿用上面的计数示意：同一组标签的 Counter 在前后快照里是 100、140，这轮增加了 40；还要记录两次取数的时间，才能算速率。它不是“这次调用生成了 140 个”。快照来自进程共用的指标登记处，同名的不同模型、引擎标签会分别保留，调用方要选择对应标签，不能认为列表自动只属于当前这个 `LLM` 对象。
-
-前三种对象仍按前面的 Gauge、Counter、Histogram 读；投机解码另有按候选位置排列的 Vector。Histogram 提供 `sum`、`count` 和累计上界桶，Vector 提供 `values`，不能对所有对象统一读取 `value`。读数要扫描并组织现有指标，统计本身也有记录成本；参数入口见[怎么开](#怎么开)。
+有三条边界要记牢：第一，离线 `LLM` 默认把统计开关关掉了，必须在**构造 `LLM(...)` 时显式传入 `disable_log_stats=False`**（调用 `get_metrics()` 本身不会推进生成、等待在途请求结束，也不会清零计数器）。第二，要统计完整一轮，须等 `generate()` 或[离线队列等待调用](request-call-chain.md#离线脚本能先提交几组请求再一起取结果吗)结束后再前后两次取快照做差分并除以耗时（比如 `100 → 140` 净增 `40`，绝不是“这一轮一共生成了 `140` 个”）。第三，快照读的是进程共享登记处，同一进程若有多个模型或引擎标签会一起返回，必须按标签筛选；此外投机解码还会返回按候选位置排列的 `Vector`（读 `values`），Histogram 读 `sum / count / buckets`，不能对所有对象一律盲读 `value`。
 
 ### 缓存命中、占用与保留时间分别回答什么
 
-三组缓存指标口径不同，排查前先拆清各回答什么问题：
+排查 KV 缓存效率时，三组指标各回答一个完全不同的问题，最忌混为一谈：
 
-- **KV 占用比例（`kv_cache_usage_perc`）**：表示当前不在空闲队列里的块占可用池容量的比例，1 表示 100%（容量扣除保留作空占位的 null 块）。已经释放引用、仍留着可命中历史的块可以在空闲队列里，因此它既不是所有历史数据的物理存储比例，也不是整卡显存使用比例。
-- **Prefix caching 命中率**：回答查询的历史位置里多少能复用。默认 Prometheus 的本地查询与命中计数单位是 token，抢占重算的查询另存、不加入这对普通累计计数；外部 KV connector 与多模态视觉特征缓存（按媒体条目独立记账，详见[多模态特征缓存](multimodal-encoder-cache.md)）各有独立计数，不能合进文本 token 命中率。另外，周期文字日志打印的命中率基于最近一批批请求统计组成的窗口按查询 token 数加权，超过目标请求数时丢弃旧批（最新整批仍保留）——它既不是固定最近 1000 个块，也不等于监控系统任选五分钟的累计值之差；两条曲线不同时，先核窗口、单位和是否为本地缓存，再查实现。
-- **块的保留时间（`--kv-cache-metrics`，默认关闭）**：占用高不说明保留的历史很快会再次使用。需要进一步研究时，可按默认 1% 分配抽样记录块从分配到淘汰的生命周期。固定实现的“访问”在块池 touch 路径记录（例如把命中的块用于请求），不是每次 attention 读取设备内存。
+- **KV 占用比例（`kv_cache_usage_perc`）**：当前“不在空闲队列里”的物理块占可用池总容量（扣除保留占位 null 块）的比例，`1` 表示 `100%`。已经归还引用、但仍留着可复用历史的块呆在空闲队列里，所以这个比例**既不等于物理缓存里存了多少历史，也不等于整张卡的显存使用率**。
+- **Prefix Caching（自动前缀缓存）命中率**：回答查询的历史 token 里有多少能直接复用。Prometheus 默认的本地查询与命中计数按 token 累计，被显存抢占后重算的查询单独记账、不混入普通累计；外部 KV 连接器与多模态视觉特征缓存（按媒体条目记账，见[多模态特征缓存](multimodal-encoder-cache.md)）也各有独立指标。另外，引擎周期文字日志里打印的命中率，是按最近一批批请求组成的滚动窗口按查询 token 数加权得出的（超过窗口目标数时丢弃旧批、最新整批保留），与 Prometheus 任选五分钟差分曲线口径不同——两条曲线对不上时，先核对窗口、单位和是否只算本地缓存。
+- **块的保留时间（`--kv-cache-metrics`，默认关闭）**：高占用不代表历史块真的被反复命中。打开该开关后，系统默认按 **`1%`** 的比例在分配新块时抽样，记录这个块从出生、每次被命中复用（块池 `touch` 路径，而非每次 Attention 读显存）到最终被淘汰驱逐的完整生命周期。
 
-用启用 prefix caching 的普通块池举例：一个被抽中的块在 $t_0 = 0\text{ s}$ 分配，在 $t_1 = 2\text{ s}$ 与 $t_2 = 5\text{ s}$ 被 touch，于 $t_{\text{evict}} = 9\text{ s}$ 淘汰。请求释放引用、把块放回可复用队列时，历史仍能保留；真正淘汰时才发布这笔事件：
+看一个被抽中的普通 KV 块示例：在 $t_0 = 0\text{ s}$ 分配抽中，分别在 $t_1 = 2\text{ s}$ 与 $t_2 = 5\text{ s}$ 被新请求命中复用，最后在 $t_{\text{evict}} = 9\text{ s}$ 被淘汰出空闲队列并上报这一条事件：
 
-| 被抽中块的生命周期指标（示意） | 算式 | 数值结果 |
+| 被抽中 KV 块的生命周期指标（教学示意） | 算式 | 数值结果 |
 | --- | --- | --- |
-| 保留时间（Lifetime） | $t_{\text{evict}} - t_0 = 9 - 0$ | **9 秒** |
-| 淘汰前空闲时间（Idle） | $t_{\text{evict}} - t_2 = 9 - 5$ | **4 秒** |
-| 两次已记录访问的间隔（Interval） | $t_2 - t_1 = 5 - 2$ | **3 秒** |
+| 总保留时长（Lifetime） | $t_{\text{evict}} - t_0 = 9 - 0$ | **9 秒** |
+| 淘汰前空闲时长（Idle） | $t_{\text{evict}} - t_2 = 9 - 5$ | **4 秒** |
+| 两次已记录命中的复用间隔（Interval） | $t_2 - t_1 = 5 - 2$ | **3 秒** |
 
-把前面三种 Prometheus 指标形态与这条 `0 → 2 → 5 → 9 秒` 的块生命周期画在一起，读面板和排查缓存保留时间时的常见误读就能一次避开：
+把三种 Prometheus 指标形态与这条 `0 → 2 → 5 → 9 秒` 的块生命周期合在一张图里，所有读图避坑点一目了然：
 
 ```wiki-diagram
 file: inference-performance-analysis-fig-metrics-lifecycle
 ```
 
-没有被淘汰的块尚未成为保留时间样本，所以面板暂时没有新观测，不能解释为所有块的保留时间都是零。每个样本只保存最近 4 次访问，最多报告其中 3 个间隔；重置缓存会清空未发布的状态。采样与淘汰时点决定了这个分布的适用范围，不能拿它代替整卡内存带宽测量。块何时可复用见[块的释放与回收](vllm-kv-block-allocation.md)。
+注意两条容易误判的边界：第一，**还在缓存里没有被淘汰的块不会上报事件**，所以面板暂时没有新样本绝不代表所有块的保留时间都是 `0`；第二，每个被抽中的块最多只保存最近 `4` 次命中时刻（最多报告 `3` 个复用间隔），且一旦重置前缀缓存，尚未淘汰上报的在途记录会被一并清空（块的释放与复用机制见[块的释放与回收](vllm-kv-block-allocation.md)）。
 
 ### 从整体分布追到一条请求
 
-**OpenTelemetry trace** 用带起止时间戳的 **span**（单次操作追踪跨度）记录一次执行步骤，并通过上下文把相关操作连成调用链；**OTLP**（OpenTelemetry Protocol）是把这些记录发给采集服务的传输协议。它与定期拉取累计指标是两条链。固定生成路径在请求结束时生成 `llm_request` span，附上请求编号、输入输出数量和前述阶段时间，因而可以把“这一段时间的排队变长”追到具体请求。
+监控曲线只能告诉你“下午三点排队突然飙高”，却说不出是哪条请求惹的祸。**OpenTelemetry（分布式追踪标准）**用带起止时间戳的 **span（单次操作追踪跨度）**记录单条请求的执行旅程，再通过 **OTLP（OpenTelemetry 传输协议）**发给追踪后端。它在请求结束时生成 `llm_request` span，挂上请求编号、输入输出词数和排队/预填充/解码分段时长，帮你从宏观毛刺一键落到具体请求。
 
-这些属性来自请求事件统计，仍不是逐个 NPU kernel 的计时。若要判断设备算、搬、等的先后，继续使用前面的 profiler 与 request、step、rank 关联。调用方传播 trace 上下文，才能将客户端、入口与引擎 span 连起来；只有服务端开启上报，不会自动补齐所有客户端和代理事件。
-
-官方示例提供 Prometheus/Grafana 与 OpenTelemetry 两套入口。前者需要核对抓取地址、端口、模型与引擎标签，后者需要配套依赖、协议和采集器。具体参数与可直接核对的查询放在[怎么开](#怎么开)；采集成本要与正式基准分开记录。
+但要认清边界：`llm_request` span 记录的是框架层请求统计，**不是逐个 NPU 算子核函数的耗时**——要看芯片里到底在算、在搬还是在等，仍需回到前面的 `torch_npu.profiler` / `msprof` + `request / step / rank` 对齐。另外，只有调用方在 HTTP 请求头里透传 Trace 上下文，才能把客户端、业务网关和 vLLM 引擎的 span 串成一条完整链条；单靠服务端开启上报，不会自动补出网关和客户端的耗时。
 
 ## 量化、专家分布和批次补齐怎样改变算账
 
-前文的 BF16 `4096×4096` 矩阵乘流量与四象限归因适用于标准浮点稠密层；遇到量化、MoE 路由和投机解码（如 `v0.30.0` 下的 `Qwen3-30B-A3B` W8A8，或例外 B 的[GLM-5.3-Flash 固定双机部署](glm-5-3-flash-two-node.md#部署前提)）时，算账还要修正三处简化边界。首先是**量化**：W8A8 将部分权重与计算中间值（**激活**）压成 8 位整数，除主矩阵字节减半外，还会引入缩放因子（scale/offset）读取及量化／反量化转换开销，不能直接套用上面的 BF16 字节数，须沿[量化](quantization.md)逐层核对。
+前面用 BF16 `4096 × 4096` 稠密矩阵乘讲透了算术强度与四象限归因；但在 `v0.30.0` 生产部署（例如 `Qwen3-30B-A3B` W8A8 混合专家模型开启图模式与投机解码）里，下笔算账前还要额外修正三处现实边界：
 
-其次是**专家触达行数**：MoE 模型每个 token 只激活少数专家，整批总 token 数不等于单个专家矩阵实际收到的行数；热点与冷门专家分配不均，会同时制造局部小矩阵低算术强度与跨卡慢卡迟到。请求分给哪个执行组、token 落到哪个专家是两层独立负载，分别见 [DP 路由](dp-request-routing.md)和[专家负载均衡](eplb.md)。
+1. **低比特量化不是简单“字节减半”**：W8A8 把权重和激活压成 8 位整数后，主矩阵从 HBM 搬运的字节数确实减半，但同时会引入缩放因子（scale/offset）读取以及动态量化、反量化算子开销；不同层哪些量化、哪些留浮点必须按[量化总览](quantization.md)逐层核账。
+2. **MoE 专家触达行数不等于整批总 token 数**：混合专家模型每个 token 只激活少数几个专家，整批虽然塞进了 `512` 个 token，单个冷门专家实际只分到几个 token（瞬间跌回访存受限），而热门专家所在卡则可能严重超时变成拖慢全组的慢卡。请求分流与专家负载是两层独立问题，分别查[DP 请求路由](dp-request-routing.md)与[专家负载均衡 EPLB](eplb.md)。
+3. **静态图补齐与多词投机验证必须分账**：昇腾图模式（ACLGraph）为了命中预捕获档位会把输入向上补齐空行，多词元预测（MTP）每步会同时送验多个候选 token。对账时必须分开记录**真实有效 token 数、补齐后执行尺寸、本步送验候选数与实际接受数**；此外单步只算 `1` 个位置也未必是 Decode（例如 PD 分离交接时的单 token 提示词块），须结合提示词进度判别阶段。关于跨 DP 组对齐、7 档整图选档与异构双机实录，可回看[多请求协同](concurrent-requests.md)与[GLM 昇腾执行层分册](glm-5-3-flash-ascend-runtime.md)。
 
-最后是**批次补齐与多候选验证**：**graph mode** 为命中预捕获档位会把输入向上补齐，**MTP** 一步会草拟并验证多个候选 token。对账时须分开记录有效输入数、补齐后执行尺寸、本步送验候选数与实际接受数量；跨组对齐、选图与通信方案切换的具体数字仍以[多请求页](concurrent-requests.md)为唯一推导。单次只处理 1 个位置也可能仍处于 prefill（如 PD 交接时的单 token 提示词块），须结合提示词进度判别阶段。
+## 生产边界与防坑速查表
 
-## 常见误解
-
-- **“利用率很高，说明已经接近最优。”** 利用率只能说明某种忙碌程度；等待数据、冗余补齐和有效计算要分开看。
-- **“显存没满就不是内存问题。”** 容量回答放不放得下，带宽回答搬得够不够快。
-- **“通信区间长就该换网络。”** 先排除参与者迟到和依赖未满足，再查交换本身。
-- **“某个算子快了一倍，服务也能快一倍。”** 需要确认它占关键路径多少，以及新瓶颈是否已经出现。
+| 现场常见误解或踩坑现象 | 真实根因与代码边界 | 正确排查与处置动作 |
+| --- | --- | --- |
+| **“单卡利用率很高，说明已经逼近极限”** | 利用率只反映忙碌表象，可能大量消耗在等数据、静态图补齐空行或整池非连续拷贝上 | 用 `torch_npu.profiler` 对照 `aic_mac_ratio`、`aic_mte2_ratio` 与算子明细，拆分有效算力与无效搬运 |
+| **“显存还剩一半，肯定不是内存瓶颈”** | 显存容量回答“放不放得下”，HBM 带宽回答“搬得够不够快”，二者独立 | 小批 Decode 核查算术强度、有效并发宽度、历史 KV 长度与量化位宽 |
+| **“通信区间很长，该换更快的网卡”** | 多卡集合通信里包含早到卡干等迟到卡（Straggler）的时间，并非一定是网络慢 | 在 MindStudio Insight 对比全部 rank 进入通信的到达时刻，先排除 DP 偏斜、MoE 热点或 CPU 抖动 |
+| **“某个核心算子提速一倍，服务就会快一倍”** | 只有落在关键路径上的阶段才会直接缩短端到端等待，且原瓶颈消除后常出现新瓶颈 | 先在时间轴确认该算子占关键路径的比例，改完后必须关掉采集做同口径压测验收 |
+| **调 `/start_profile` 返回 `404 Not Found`** | 启动服务时未配置非空的 `--profiler-config`（旧环境变量 `VLLM_TORCH_PROFILER_DIR` 已弃用），路由根本未注册 | 启动命令补齐 `--profiler-config`，确认与 `additional_config.msmonitor_use_daemon` 不同时开启 |
+| **开启 `torch_profiler_with_stack=true` 后延迟畸高** | 昇腾 `TorchNPUProfilerWrapper` 将该选项映射为 `with_modules`（显式关闭 `with_stack`），仍会带来明显采集开销 | 日常定位保持 `"torch_profiler_with_stack": false`，且正式基准测试前务必彻底关闭采集 |
+| **PD 分离集群只向代理发了一次 `/start_profile`** | 普通 PD 负载均衡代理不会转发剖析端点（仅 EPD layerwise 示例代理支持广播） | 在 Prefill 与 Decode 实例各自配置独立输出目录，分别直连两端的 HTTP 端口启停采集并对齐时钟 |
+| **为了清日志噪声加了 `--disable-log-stats`，结果 Prometheus 引擎指标全停更** | 无自定义统计插件时，`disable_log_stats=true` 会跳过构造 `StatLoggerManager`，连带停掉默认 Prometheus 引擎收集器；且开启 OTLP 请求 span 时会在输出统计断言处失败 | 想降日志噪声请调 `VLLM_LOGGING_LEVEL` 或拉长 `VLLM_LOG_STATS_INTERVAL`，不要滥用 `--disable-log-stats` |
+| **离线调用 `llm.get_metrics()` 报 `AssertionError: Stat logging disabled`** | 离线 `LLM` 省略参数时默认将 `disable_log_stats` 设为 `true` | 必须在构造 `LLM(..., disable_log_stats=False)` 时显式开启，仅调高日志级别无效 |
+| **同时设 `VLLM_CONFIGURE_LOGGING=0` 与 `VLLM_LOGGING_CONFIG_PATH` 启动报错** | 两者语义矛盾，日志初始化直接抛出 `RuntimeError`；环境布尔值须填 `0`/`1`，非正间隔回退 `10s` | 宿主管日志时只设 `VLLM_CONFIGURE_LOGGING=0` 并取消配置文件路径；JSON 自定义时以文件内级别为准 |
+| **`--kv-cache-metrics-sample 0` 启动校验失败，或高抽样拖慢服务** | 抽样率硬校验为 `(0, 1]` 区间，停用应关闭整个 `--kv-cache-metrics`；过高抽样与 `DEBUG` 日志会加重主机负担 | 保持默认 `0.01`（1% 分配抽样），切勿为每条请求创建长期 Prometheus 标签（请求 ID 留给 OTLP span） |
+| **多 API Server 重启后 `/metrics` 计数混入脏数据，或合并日志掩盖单组拥塞** | 多前端依赖 `PROMETHEUS_MULTIPROC_DIR` 聚合；`--aggregate-engine-logging` 会把多引擎 KV 占用做算术平均（如 `80%` 与 `20%` 均成 `50%`），且多 API Server 会禁用默认周期文字统计 | 自指定多进程目录须在重启前清空，避免重复抓取同一聚合副本；查 DP 倾斜优先看分 `engine` 指标 |
 
 ## 对照源码
 
 ### 怎么开
 
-**先选采集对象。** 2026-11-02 官方指南提供两条入口：Ascend PyTorch Profiler 记录 CPU/NPU 算子及设备任务，MS Service Profiler 记录服务函数、请求和批次事件。前者适合确认设备执行与主机下发，后者适合补调度关联；它们都不会自动证明某个慢算子属于目标请求。
-
-使用支持该 `ProfilerConfig` 的版本时，将下面片段合入已有启动命令。目录由服务进程写入，`stack=false` 减少额外堆栈采集：
+**1. 设备算子与多轨时间轴采集（`torch_npu.profiler` / `msprof` / `msserviceprofiler`）。** 先按问题选工具：查设备算子、片上流水线占比与 CPU/NPU 气泡用内置 Ascend PyTorch Profiler（`torch_npu.profiler`）；单算子底层微秒体检用 CANN 自带的 `msprof op`；补齐服务框架请求/批次/KV 缓存关联用 `msserviceprofiler`。在 `v0.30.0` 下，将以下参数合入 `vllm serve` 启动命令（关闭 `torch_profiler_with_stack` 以压低采集扰动）[S2][C9]：
 
 ```bash
 --profiler-config '{"profiler":"torch","torch_profiler_dir":"/data/profile","torch_profiler_with_stack":false}'
 ```
 
-服务稳定后，依次开始采集、发送目标负载、停止采集；地址与端口换成实际实例。停止后检查各 rank 的产物，不能只看到 HTTP 成功就认为 trace 完整：
+服务稳定后按短窗口触发启停（地址与端口替换为实际实例；PD 分离需分别请求 P 与 D 各自端口并配置不同目录，停止后逐一核对每个 rank 产物完整）[S2][C10]：
 
 ```bash
 curl -X POST http://127.0.0.1:8000/start_profile
-# 在这一窗口发送需要分析的请求。
+# 在此短窗口内发送目标慢请求或稳定负载
 curl -X POST http://127.0.0.1:8000/stop_profile
 ```
 
-未配置非空 `profiler` 字段时，这两个端点不注册，404 应先检查服务启动配置。生成的 `ascend_pt` 目录可调用 `torch_npu.profiler.profiler.analyse` 分析（将实际目录作为参数）；随后在 `ASCEND_PROFILER_OUTPUT` 下查看 `trace_view.json`、`kernel_details.csv`、`operator_details.csv` 和 `step_trace_time.csv`。用 trace 看依赖与重叠，再用汇总表找占比，不能把多个并行流的耗时直接相加当请求延迟。
+随后对生成的 `*ascend_pt` 目录调用 `torch_npu.profiler.profiler.analyse("<dir>")` 解析，在 `ASCEND_PROFILER_OUTPUT/` 下得到 `trace_view.json`（拖入 **MindStudio Insight** 查看多轨时间轴与气泡）、`kernel_details.csv`、`operator_details.csv`、`op_statistic.csv` 与 `step_trace_time.csv` [S2]。若需服务框架函数事件，安装配套 `msserviceprofiler` 后设置 `SERVICE_PROF_CONFIG_PATH`（自定义符号用 `PROFILING_SYMBOLS_PATH`，改符号表须重启，运行中改配置 `enable` 为 `1` 即开采），结束后执行 `msserviceprofiler parse --input-path=/path/to/run --output-path=/path/to/output` 查看 `request.csv`、`batch.csv`、`kvcache.csv` 与 `chrome_tracing.json`（缺域或符号不匹配会丢记录，切勿把空白当设备停工）[S2]。
 
-**PD 要分别采 P、D。** 官方普通 PD load-balance proxy 不转发 `/start_profile` 与 `/stop_profile`，应在 P、D 各自启动时配置不同目录，直接请求各实例 HTTP 端口。EPD layerwise 示例代理支持广播这两个命令，须核对实际使用的是哪种代理。将两端 rank、请求与时钟对齐后才能分析传输等待。
+**2. 在线六项日志与统计开关。** 以下六项均为启动配置而非请求 JSON 字段（请求正文与 Uvicorn 设置另见[API Server 入口](api-server-entry.md#怎么开)）[C11][C12]：
 
-需要服务函数事件时，按配套版本安装或升级 `msserviceprofiler`，启动前设置 `SERVICE_PROF_CONFIG_PATH`；自定义符号文件用 `PROFILING_SYMBOLS_PATH`。运行中把配置 `enable` 从 `0` 改为 `1` 开始采集，修改符号表则须重启服务。采集后执行 `msserviceprofiler parse --input-path=/path/to/run --output-path=/path/to/output`，检查 `request.csv`、`batch.csv`、`kvcache.csv` 与 `chrome_tracing.json`。缺域、符号版本不匹配或窗口太短会造成缺记录，不能把缺记录解释成没执行。
+| 入口 | 默认值 | 生效范围与关键边界 |
+| --- | --- | --- |
+| `VLLM_LOGGING_LEVEL`（环境变量） | `INFO`（转大写） | 控制默认 vLLM logger/handler 级别（`DEBUG` / `INFO` / `WARNING` / `ERROR` / `CRITICAL`），不管 CANN/HCCL 日志 |
+| `VLLM_CONFIGURE_LOGGING`（环境变量） | `1`（`int` 转 `bool`） | `0` 表示由宿主自行配置日志，不是静音；与 `VLLM_LOGGING_CONFIG_PATH` 同时设会抛 `RuntimeError` |
+| `VLLM_LOGGING_CONFIG_PATH`（环境变量） | `None` | Python `logging.dictConfig` JSON 路径，存在时完整替换默认配置，此时 `VLLM_LOGGING_LEVEL` 不再覆盖文件内级别 |
+| `--disable-log-stats` / `disable_log_stats` | 在线 `false`；离线 `LLM` 为 `true` | 关闭默认引擎统计路径；无自定义插件时会连带停掉默认 Prometheus 引擎统计管理器 |
+| `VLLM_LOG_STATS_INTERVAL`（环境变量） | `10.0` 秒 | 周期打印间隔（`float`，须为有限正数，非正数回退 `10.0` 秒），不控制 Prometheus 抓取周期 |
+| `--aggregate-engine-logging` | `false` | `false` 按所管 `EngineCore` 分开打印；`true` 合并显示（请求数相加、KV 占用算术平均），不改变路由与 Prometheus 标签 |
 
-上述操作来自 `921ccc52` 指南；旧环境变量 `VLLM_TORCH_PROFILER_DIR` 已被该指南标为弃用。运行前先核所用版本的 CLI 与采集器，不能把最新工具包直接当成旧 GLM 镜像依赖。采集结束后关闭工具，再测正式收益。
-
-**先用日志区分忙、排队与缓存占用，再决定是否采集执行轨迹。** vLLM 内部日志、HTTP 访问日志、逐请求内容、引擎周期统计是不同入口；请求内容和 Uvicorn 设置见 [API 日志参考](api-server-entry.md#怎么开)。下面六项控制内部 logger 与统计路径，都是启动配置，不是请求 JSON 字段。
-
-| 入口 | 默认 | 生效范围 |
-|---|---|---|
-| 环境 `VLLM_LOGGING_LEVEL` | `INFO`，读取后转大写 | 设置默认 vLLM logger 和 handler 级别；常用 `DEBUG`、`INFO`、`WARNING`、`ERROR`、`CRITICAL`。不是 CANN/HCCL 的统一日志级别 |
-| 环境 `VLLM_CONFIGURE_LOGGING` | `1`，按 `int` 后转 `bool` | `0` 表示 vLLM 不自行安装日志配置，由宿主应用负责；不是“禁止所有日志” |
-| 环境 `VLLM_LOGGING_CONFIG_PATH` | 未设置 / `None` | JSON 文件路径，内容为 Python `logging.dictConfig` 接受的字典；存在时替换默认配置，不是仅追加几个字段 |
-| CLI `--disable-log-stats`；Python `disable_log_stats` | 普通在线 `false`；离线 `LLM` 省略时设为 `true` | 是否关闭默认引擎统计路径；`true` 的影响不只是不打印几行文字，见下文 |
-| 环境 `VLLM_LOG_STATS_INTERVAL` | `10.0` 秒 | API 周期任务等待多久后调用统计日志；按 `float` 解析，大于 `0` 才采用，非正数回退 `10` 秒 |
-| CLI `--aggregate-engine-logging`；Python `aggregate_engine_logging` | `false` | `false` 按所管理的 EngineCore 分开打印；`true` 使用合并统计日志，减少 DP 多引擎输出行数 |
-
-例如维持默认统计但每 30 秒打印一次，可在启动前设置 `export VLLM_LOG_STATS_INTERVAL=30`；短期排障再设 `export VLLM_LOGGING_LEVEL=DEBUG`。这些 `export` 要进入实际服务进程的环境。使用自定义 JSON 时，文件里的 logger/handler 级别决定最后配置，不能期待 `VLLM_LOGGING_LEVEL` 覆盖 JSON。自行配置宿主 logging 时设置 `VLLM_CONFIGURE_LOGGING=0`，并取消 `VLLM_LOGGING_CONFIG_PATH`；两者不能同时要求“不要配置”与“读配置文件”。
-
-**统计关闭与仅隐藏 INFO 不同。** 普通在线 `AsyncLLM` 在 `disable_log_stats=true` 且没有自定义统计插件时不建立 `StatLoggerManager`，也就不建立其中默认 Prometheus 引擎统计收集器；`/metrics` 路由仍可能存在并返回其他指标，不代表引擎吞吐、排队与缓存指标还在更新。若有自定义统计插件，插件会让统计路径保持启用，但默认文字 logger 仍关闭。只想减少文字噪声且保留默认引擎指标时，应调整 logger 级别或周期，不能用 `disable_log_stats` 当作纯显示开关；提高级别又会隐藏其他 `INFO`，按取证需要选择。
-
-**离线读取须在创建 LLM 时启用统计。** 在原有模型、并行等构造参数中加入 `disable_log_stats=False`；它不是 `get_metrics()` 的参数。以下沿用这样创建的 `llm`，并假设本轮生成或等待已经完成：
+**3. 离线 `LLM.get_metrics()` 快照。** 必须在创建离线 `LLM` 时传入 `disable_log_stats=False`，待本轮 `generate()` 返回后从当前进程 Prometheus 注册表取快照并自行计算两次差分与时间窗[C16]：
 
 ```python
 snapshot = llm.get_metrics()
 for metric in snapshot:
-    print(metric)  # 保留对象类型、名称、标签及对应读数。
+    print(metric)  # 按类型读取 Gauge/Counter 的 value、Histogram 的 sum/count/buckets 或 Vector 的 values
 ```
 
-这份列表是当前值；两次快照的差分和时间窗口由调用方保存。它直接读取当前 Python 进程的 Prometheus REGISTRY，不替代在线多前端的 /metrics 聚合，也不从别的服务进程远程取数。
+**4. Prometheus `/metrics` 常用指标与 PromQL 查询。** 先用 `curl http://127.0.0.1:8000/metrics` 核对实际 `HELP`、`TYPE` 与标签（默认抓取配置与 Grafana 模板见官方文档；注意示例里 `scrape_interval=5s` 非 vLLM 打印间隔，且官方模板部分面板直接对 `sum` 求 `rate`，不能误读为请求均值）[S3][C13]：
 
-本部署 node0 一个 API server 管理 DP2。默认可按两个引擎分别看运行与等待请求数、吞吐和 KV 占用；打开 aggregate_engine_logging 后，请求数相加，KV 使用比例取两个引擎的算术平均，吞吐按合并窗口的 token 数统计。示意两组运行请求分别 3、1，KV 使用率 80%、20%，合并显示运行数 4、KV 50%；这个平均数会掩盖第一组更紧张的情况。合并不改变路由，不把各引擎的 Prometheus 标签也合成一组。API server 数大于 1 时，为避免不完整统计，默认文字统计另有禁用分支；当前配方显式为 1，不触发该分支。
-
-VLLM_LOG_STATS_INTERVAL 控制报告节奏，不是 Prometheus 抓取间隔，也不是每一步采样器的执行间隔。窗口平均可能掩盖短尖峰，空闲时日志级别也可能变化；没有看到新行时，先核统计开关、有效 logger 级别、进程状态与负载，再沿下面的链路定位。
-
-**核对实际指标，再写查询。** 普通在线服务的 `/metrics` 发布 Prometheus 文本。先向实际 API 地址请求，查看 HELP、TYPE、标签与数值；地址示意如下：
-
-```bash
-curl http://127.0.0.1:8000/metrics
-```
-
-官方 Prometheus 示例设 scrape_interval=5s，这是示例抓取周期，不是 vLLM 的统计打印默认值。容器里的 host.docker.internal:8000 也须按服务所在网络替换。Grafana 导入 JSON 以后仍要核对查询：固定示例的 Queue Time 只对 queue 的 sum 求增长率，Prefill/Decode 面板也有同类口径；它们不能直接读成请求平均时长。
-
-| 常用指标名（省略 vllm: 前缀） | 类型与单位 | 读数边界 |
-|---|---|---|
-| num_requests_running / num_requests_waiting | Gauge，请求数 | waiting 包含普通等待与暂缓等待；waiting_by_reason 可分 capacity/deferred |
-| kv_cache_usage_perc | Gauge，0–1 比例 | 设备 KV 块池占用；按 engine 看，不是整卡显存 |
-| prompt_tokens_total / generation_tokens_total | Counter，token | prompt 含缓存命中部分；按 prompt_tokens_by_source_total 的来源分计算、本地缓存与外部传入 |
-| prefix_cache_queries_total / prefix_cache_hits_total | Counter，token | 本地普通查询与命中；先分别求窗口增长，再相除 |
-| request_success_total | Counter，引擎请求结束数 | 带 finished_reason；枚举包括 stop、length、abort、error、repetition，不能把全部标签之和当业务成功率 |
-| time_to_first_token_seconds / inter_token_latency_seconds | Histogram，秒 | 前者首个引擎输出批次，后者后续输出事件间隔，见计时页 |
-| request_queue_time_seconds / request_prefill_time_seconds / request_decode_time_seconds / request_inference_time_seconds | Histogram，秒 | 请求结束时观测，按首次调度与首末输出事件分段 |
-| request_time_per_output_token_seconds | Histogram，秒 | 每条请求一个平均值；短输出记 0，样本权重不同于输出事件间隔 |
-| iteration_tokens_total | Histogram，token | 名字虽有 total，仍是每次统计输出的分布；计 computed prompt 与生成 token，不计图补齐尺寸 |
-
-请求进入引擎之前就被拒绝的 HTTP 错误，不会凭空变成引擎完成样本；HTTP 请求数、引擎请求数、客户端成功数分别保留。MTP 的候选提议、接受与最终输出也分账，指标解释回到[投机解码](speculative-decoding.md)，不能把候选数作为交付吞吐。
-
-下面使用 **PromQL**，即 Prometheus 查询表达式。示例约定抓取 job 名为 vllm，并保留 instance、model_name、engine，按实例和引擎诊断；现场替换 job 筛选。rate 先计算各计数序列的每秒增长并处理重置，再汇总；5m 是查询窗口，不是抓取间隔。
+| 指标名（省略 `vllm:` 前缀） | 类型与单位 | 读数边界 |
+| --- | --- | --- |
+| `num_requests_running` / `num_requests_waiting` | Gauge，请求数 | `waiting` 含容量与暂缓等待，按 `engine` 分看 |
+| `kv_cache_usage_perc` | Gauge，`0–1` 比例 | 非空闲 KV 块池占比，不是整卡显存使用率 |
+| `prompt_tokens_total` / `generation_tokens_total` | Counter，token | `prompt` 含缓存命中部分，分来源另见 `prompt_tokens_by_source_total` |
+| `prefix_cache_queries_total` / `prefix_cache_hits_total` | Counter，token | 本地普通查询与命中，先分别求窗口增量再相除 |
+| `request_success_total` | Counter，请求数 | 带 `finished_reason`（`stop`/`length`/`abort`/`error`/`repetition`），不可直接求和当业务成功率 |
+| `time_to_first_token_seconds` / `inter_token_latency_seconds` | Histogram，秒 | 引擎内部首输出与后续输出间隔（早于反分词与网络回传） |
+| `request_queue_time_seconds` / `request_prefill_time_seconds` / `request_decode_time_seconds` | Histogram，秒 | 请求结束时观测，按首次调度与首末输出单调时钟分段 |
+| `request_time_per_output_token_seconds` / `iteration_tokens_total` | Histogram，秒 / token | 前者单词输出记 `0`；后者虽含 `total` 仍为单步分布且不含静态图补齐空行 |
 
 ```promql
-# 每秒生成 token；不同引擎分开看。
-sum by (instance, model_name, engine) (
-  rate(vllm:generation_tokens_total{job="vllm"}[5m])
-)
+# 按实例与引擎分别计算每秒生成 token 吞吐
+sum by (instance, model_name, engine) (rate(vllm:generation_tokens_total{job="vllm"}[5m]))
 
-# 已结束请求的平均首次排队秒数：时间总和增长率 / 样本数增长率。
-sum by (instance, model_name, engine) (
-  rate(vllm:request_queue_time_seconds_sum{job="vllm"}[5m])
-) / sum by (instance, model_name, engine) (
-  rate(vllm:request_queue_time_seconds_count{job="vllm"}[5m])
-)
+# 已结束请求的平均首次排队秒数（须用 sum 速率除以 count 速率，无样本时保留 NaN）
+sum by (instance, model_name, engine) (rate(vllm:request_queue_time_seconds_sum{job="vllm"}[5m]))
+/ sum by (instance, model_name, engine) (rate(vllm:request_queue_time_seconds_count{job="vllm"}[5m]))
 
-# 各引擎内部 TTFT 的 P95；le 是累积桶的上界，必须保留。
-histogram_quantile(0.95, sum by (instance, model_name, engine, le) (
-  rate(vllm:time_to_first_token_seconds_bucket{job="vllm"}[5m])
-))
+# 各引擎内部 TTFT 的 P95（必须保留 le 桶上界标签；跨实例合并须确保桶边界一致）
+histogram_quantile(0.95, sum by (instance, model_name, engine, le) (rate(vllm:time_to_first_token_seconds_bucket{job="vllm"}[5m])))
 ```
 
-没有新观测时，平均值的分母为零，分位数也会得到 NaN；保留“无样本”状态，不填成零延迟。要看跨实例总分布，可在桶聚合时去掉 instance/engine，但先确认没有重复抓取同一组多进程聚合数据，并保证桶边界相同。总分布与每个引擎的诊断图同时保留。
+多 API Server 启动时通过 `PROMETHEUS_MULTIPROC_DIR` 聚合多前端统计（与 TP/EP 卡数无关）；若自行指定该目录，须在下次启动前清空，并避免多个前端暴露同一聚合目录时重复累加[S5]。
 
-API server 数大于 1 时，固定启动器使用 Prometheus 多进程目录，/metrics 的收集器读取该目录聚合；这与 TP/EP 有多少卡是两回事。未指定目录时启动器创建临时目录；自己指定 PROMETHEUS_MULTIPROC_DIR 时要在下一次服务启动前准备干净目录，不能混入上一轮进程的计数。多个前端暴露同一聚合内容时，抓取设计需避免再把副本相加。
-
-**块保留时间和请求 trace 都是额外采集。** 将下列 KV 选项合入已有启动命令，仍须保留统计路径。0.01 表示按分配抽样 1%，不是每隔 100 次 attention 才读取一次：
+**5. KV 块保留时间抽样与 OpenTelemetry 请求追踪。** 以下选项均要求保持默认统计开启（不可配 `--disable-log-stats`）；OTLP 默认协议为 `grpc`（`4317`），切 HTTP 须显式设 `http/protobuf`（`4318`），仅设 `--collect-detailed-traces` 而漏配 `--otlp-traces-endpoint` 会触发启动校验报错（且基础请求 span 不覆盖 NPU 逐算子耗时）[S3][C15]：
 
 ```bash
+# KV 块按 1% 分配抽样记录保留时间（抽样率须落在 (0, 1]）
 --kv-cache-metrics --kv-cache-metrics-sample 0.01
-```
 
-OpenTelemetry 先确认镜像已具备 API、SDK、OTLP exporter 和 AI 语义约定这几项基础依赖。固定官方示例说明它们随 vLLM 提供，无须重复安装；仅在镜像缺失时按配套版本补齐，再启动采集器。官方示例以 gRPC 4317 或 HTTP 4318 接收；下面是 HTTP/protobuf 的启动环境与选项片段，端点换成实际采集器：
-
-```bash
+# OpenTelemetry HTTP/protobuf 请求 span 上报
 export OTEL_EXPORTER_OTLP_TRACES_PROTOCOL=http/protobuf
-# 合入已有 vllm serve 命令：
 --otlp-traces-endpoint http://127.0.0.1:4318/v1/traces
 ```
 
-保持默认 log stats 启用：固定请求 span 读取其时间状态，普通无插件环境不要同时设置 disable_log_stats=true。协议未设置时固定实现选 grpc，支持的另一个值是 http/protobuf。collect_detailed_traces 默认未设；它的 model/worker/all 选择是另一组详细采集配置，本节核对的基础请求 span 不据此保证 NPU 的逐算子覆盖。要追设备执行仍使用本页开头的 Ascend profiler 入口。
+### 源码位置与口径核验
 
-按问题选短窗口采集主机函数与设备执行轨迹，再沿[请求调用链](request-call-chain.md)补上请求和批次关联。只有默认日志时，按[贯穿样例的最小取证步骤](inference-performance-walkthrough.md#怎么开)选择边界字段与采集入口；具体 profiler 配置使用现场版本对应的指南，保持窗口足以覆盖目标事件。
-
-### 会报什么错
-
-离线 `LLM` 未启用统计时调用 `get_metrics()`，会触发 `AssertionError: Stat logging disabled`。应在创建对象时显式保留统计；仅调用 getter 或调高日志级别不会补建统计管理器。
-
-`VLLM_CONFIGURE_LOGGING=0` 同时设置配置文件路径会抛 `RuntimeError`；路径不存在、JSON 语法错、顶层不是字典或 `dictConfig` 的对象/级别非法，都会在配置日志时失败。环境布尔值使用 `0`/`1`，不用 `true`/`false` 字符串；日志间隔非数字会在 `float` 转换失败，`0` 和负数会回退默认，并不表示停用。间隔使用有限正秒数，不依赖 `NaN`/`Infinity` 等特殊浮点值。若开启统计却看不到周期行，先检查默认文字 logger 是否因有效级别高于 `INFO` 或多前端条件而未创建。
-
-性能差可以没有异常。若 trace 缺失某些 rank 或事件，先核对采集范围、工具支持和进程是否存活，不能把空白区域直接解释为设备停工。
-
-KV 抽样率须满足大于 `0` 且不超过 `1`；填 `0` 会校验失败，停用应关闭整个 `kv_cache_metrics`。OTLP 依赖缺失、协议值不是 `grpc` / `http/protobuf`，或只设 `collect_detailed_traces` 而未给 `endpoint`，分别有明确校验错误。普通无插件路径关闭 stats 后再开启请求 trace，会缺少请求和批次统计状态，在完成输出的 tracing 断言处失败；检查两者的实际生效组合。
-
-### 开销和什么时候别开
-
-DEBUG、大量请求正文及过短统计周期会增加主机格式化、汇总与输出成本；日志阻塞还可能干扰所测时延。GLM 双机排查 DP 倾斜时优先保留分引擎统计；合并适合总览，不适合证明两个 DP 执行组一样忙。日志能提供排查线索，逐层设备耗时仍需执行轨迹与同口径实测。
-
-指标按每组标签和每个桶保存序列，额外维度会增加存储与抓取量；请求编号适合留在 trace 中，不要为每个请求新造一组长期指标标签。提高 KV 抽样比例会增加块状态与事件记录，详细 trace 还会增加上报和同步成本，先限定窗口再评估开销。
-
-数值转储用于追计算结果差异，profiler 用于追时间与依赖；两者都会改变运行开销。定位实验结束后关闭采集，回到[同口径基准](inference-benchmarking.md)验收。Roofline 也不能代替真实测量：精度、流量层级与带宽口径不一致时，估算本身就不成立。
-
-### 版本差异
-
-按知识库四版本正式钉点核对：`v0.23.0`（`2c59ff10` / `0fc695fc`）、`v0.26.0rc`（`2ed6cbba` / `568afb3a`）、`v0.30.0` 主基线（`c09d3e20` / `ced6857a`）与 `main`（`8d6180e2` / `ba15685a`）；**本文 GLM 双机执行图与批次队列对照沿用例外 B 专用镜像钉点 `db701c1f`（配套 `vllm@0fc695fc`），与四版社区分支分别核对。**
-
-| 监控与性能采集项 | `v0.23.0`（`2c59ff10` / `0fc695fc`） | `v0.26.0rc`（`2ed6cbba` / `568afb3a`） | `v0.30.0`（`c09d3e20` / `ced6857a`，主基线） | `main`（`8d6180e2` / `ba15685a`） |
-| --- | --- | --- | --- | --- |
-| 基础标签与统计口径 | `model_name`/`engine`；Gauge / Counter / Histogram | 相同 | 相同；新增每请求抢占次数分布 | 与 `v0.30.0` 相同（`loggers.py#L473-L520`） |
-| KV 保留采样与发布 | 默认 `false`、采样 0.01、范围 `(0, 1]`；分配抽样、touch 更新、淘汰发事件（近 4 次访问） | 相同；块池哈希管理变化 | 同一采样契约；块池增跨池释放与复用通知 | 同一采样契约（`observability.py#L20-L72`），不套用旧跨池细节 |
-| OTLP 请求 span 与详细 trace | `endpoint=None`、协议默认 `grpc`；指定 detailed 无 endpoint 报错 | 相同 | 相同 | 相同 |
-| 离线 `LLM.get_metrics` 与每步更新 | 省略 `disable_log_stats` 默认 `true`；有 `scheduler_stats` 且产出请求输出时更新 | 相同 | 仅有 `scheduler_stats`、无请求输出的步也记录（不触发周期文字打印） | 同 `v0.30.0`（`llm.py#L897`、`llm_engine.py#L319`） |
-| 六项在线日志/统计默认 | `INFO` / `CONFIGURE=1` / `CONFIG_PATH=None` / `disable_log_stats=false` / `INTERVAL=10s` / `aggregate=false` | 相同 | 相同；非正间隔回退 10s，JSON 与 `configure=0` 冲突检查保留 | 相同（`envs.py#L900-L924`、`logger.py#L207`、`async_llm.py#L258`）；周期任务在 `launchers/utils` |
-| Ascend Worker Profiler 入口 | `worker.py#L940-L962` 惰性构造 `TorchNPUProfilerWrapper`（GLM 专用镜像走 `db701c1f` 的 `model_runner_v1` 路径） | `worker.py#L1034-L1056` 延续惰性 `TorchNPUProfilerWrapper` | `worker.py#L1230-L1260` + `TorchNPUProfilerWrapper`（`torch_npu_profiler.py#L29-L74`）惰性创建，须 `profiler=torch` 且互斥 `msmonitor_use_daemon` | `worker.py#L1317-L1350` 延续 `TorchNPUProfilerWrapper`，模型执行全量迁入 `worker/v2/` |
-
-Roofline 与关键路径分析方法在四版保持不变（基础原理回链[Roofline 模型与性能三角](roofline-and-metrics.md)），但函数定位须按实际 runner 版本核对，正式吞吐/时延验收须关闭 `stack`/`memory` 采集后重测；多前端（API server > 1）仍禁用默认文字统计汇总以避免不完整统计被误当全局量，离线关闭默认 stats 也不阻止在线自定义 logger。
-
-### 源码位置
-
-- 离线快照与四版对照：来源 84–99 核对 `v0.23.0`、`v0.26.0rc`、`v0.30.0`（`ced6857a`）与早期快照的构造默认、`get_metrics`、统计更新与读取器；`main`（`ba15685a`）最新入口见 `vllm@ba15685a:vllm/entrypoints/llm.py#L897-L915` 与 `vllm@ba15685a:vllm/v1/engine/llm_engine.py#L319-L360`。前后 100→140 是累计量差分示意，不是设备采集结果。
-- 基础指标、KV 保留采样与 OTLP：来源 38–83 覆盖四版指标定义、发布消费者、块池采样与 Prometheus/Grafana/OTLP 规则；`main`（`ba15685a`）对应见 `vllm@ba15685a:vllm/v1/metrics/loggers.py#L473-L520` 与 `vllm@ba15685a:vllm/config/observability.py#L20-L72`。9/4/3 秒是本页示意事件的推导。
-- 在线六项日志参数与 Ascend Profiler：来源 9–37 覆盖 `v0.23.0` / `v0.26.0rc` / `v0.30.0`（`ced6857a`）；`v0.30.0` 主基线与 `main` 的 Ascend Profiler 入口见 `vllm-ascend@c09d3e20:vllm_ascend/worker/worker.py#L1230-L1260`、`vllm-ascend@8d6180e2:vllm_ascend/worker/worker.py#L1317-L1350` 与两版 `vllm_ascend/profiler/torch_npu_profiler.py#L29-L74`，`main` 日志/统计见 `vllm@ba15685a:vllm/envs.py#L900-L924`、`vllm@ba15685a:vllm/logger.py#L207-L240` 与 `vllm@ba15685a:vllm/v1/engine/async_llm.py#L258-L300`。
-- Roofline 理论、引擎批次队列与采集指南：参见 [Berkeley Lab 原作者团队说明](https://amcr.lbl.gov/departments/computer-science-department/ppan/roofline-performance-model/) [S1]、`EngineCore`（`vllm@0fc695fc:vllm/v1/engine/core.py#L538-L546`、`#L574-L577`）[C2]、GLM runner（`vllm-ascend@db701c1f:vllm_ascend/worker/model_runner_v1.py#L2914-L2940`）[C3] 与[官方服务 Profiling 指南](https://docs.vllm.ai/projects/ascend/en/latest/developer_guide/performance_and_debug/service_profiling_guide.html) [S4]。
-- 矩阵尺寸、设备能力和重叠时间均为教学假设 [A]，相应流量与时间为推导 [D]；现场假设的组织方法为本站编排 [I]。当前没有目标设备计数器与 A/B 实测。
+- **Roofline 模型与实测基线**：Roofline 算力/带宽上限模型见 Berkeley Lab 原作者说明[S1]；`Ascend 910B3` 单卡 `MatMulV3`（`256.61 µs`，`aic_mac_ratio 95.4%`、`aic_mte2_ratio 82.4%`）、`TP=4` 串行 `hcom_allReduce_`（`522.66 ~ 525.10 µs`）及 `Qwen3-8B` Eager Decode 整池 `aclnnContiguous_SliceAiCore_Slice`（`46.16 ms`，`62.220%`）与 `FusedInferAttentionScore`（`108` 次、`2.356 ms`）取自本地固化实测快照[S6]。
+- **批次队列与昇腾剖析器**：`EngineCore.step_with_batch_queue` 异步批次队列提前返回路径见 `core.py`[C7]；`v0.30.0` 主基线昇腾 `NPUWorker.profile` 惰性初始化与 `TorchNPUProfilerWrapper`（`ProfilerLevel.Level1`、`AiCMetrics.PipeUtilization`、`with_modules` 映射与 `msmonitor_use_daemon` 互斥校验）见 `worker.py` 与 `torch_npu_profiler.py`[C8]（四版本演进由文末版本切片补充）。
+- **监控直方图与 KV 块生命周期**：累积桶聚合与分位数插值规范见 Prometheus 官方直方图实践[S4]；被抽中 KV 块的 `BlockMetricsState`（`deque(maxlen=4)`、淘汰时发布 `Lifetime / Idle / ReuseGaps`）与 `KVCacheMetricsCollector` 实现见 `kv_cache_metrics.py`[C14]。
+- **口径说明**：文中 `4096×4096` 矩阵、教学芯片 `100 TFLOP/s` 与 `1 TB/s`、`0–6 ms / 3–8 ms` 重叠、Rank 0/1 `450/600/620 ms`、Counter `100→140` 与 KV 块 `0→2→5→9 s` 为教学假设[A]，对应算术强度、时间下界与生命周期时长为静态推导[D]；四象限归因流程与可证伪实验表为本站教学编排[I]。

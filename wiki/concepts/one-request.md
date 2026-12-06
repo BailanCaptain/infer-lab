@@ -25,93 +25,49 @@ aliases:
   - worked example
   - 例子设定
 chapters:
-  - '00'
+  - '09'
 order: 10
 sources:
   - >-
     https://huggingface.co/zai-org/GLM-5.3-Flash/blob/eb9eb208eb0d988989d07a6a12d0fdeb5f52574a/config.json
   - >-
     https://github.com/vllm-project/vllm-ascend/blob/0576b6471c7a35707920a665352391d33c77451c/docs/source/tutorials/models/GLM5.3-Flash.md
+  - >-
+    https://huggingface.co/zai-org/GLM-5.3-Flash/blob/690b705278a3a58e538fcb37c2ca8b5f9511213c/chat_template.jinja
   - 'vllm@0fc695fc:vllm/v1/engine/core_client.py#L1398-L1426'
   - 'vllm@0fc695fc:vllm/v1/engine/core.py#L1869-L1945'
   - 'vllm@0fc695fc:vllm/v1/core/sched/scheduler.py#L734-L772'
   - 'vllm@0fc695fc:vllm/v1/core/single_type_kv_cache_manager.py#L1054-L1120'
   - >-
-    vllm-ascend@db701c1f:vllm_ascend/patch/platform/patch_mamba_config.py#L92-L228
-  - >-
     vllm-ascend@db701c1f:vllm_ascend/patch/platform/patch_kv_cache_utils.py#L517-L548
-  - >-
-    vllm-ascend@db701c1f:vllm_ascend/patch/platform/patch_kv_cache_utils.py#L660-L698
-  - 'vllm@0fc695fc:vllm/config/model.py#L1851-L1857'
   - 'vllm-ascend@db701c1f:vllm_ascend/worker/model_runner_v1.py#L692-L740'
   - 'vllm-ascend@db701c1f:vllm_ascend/models/glm5_next.py#L2053-L2323'
-  - 'vllm-ascend@db701c1f:vllm_ascend/ops/kimi_kda.py#L500-L560'
-  - >-
-    vllm-ascend@db701c1f:vllm_ascend/ops/triton/glm5_next_lightning_indexer.py#L131-L237
   - 'vllm-ascend@db701c1f:vllm_ascend/ascend_forward_context.py#L202-L252'
-  - 'vllm-ascend@db701c1f:vllm_ascend/spec_decode/llm_base_proposer.py#L141-L236'
-  - >-
-    vllm-ascend@db701c1f:vllm_ascend/spec_decode/llm_base_proposer.py#L1173-L1454
+  - 'vllm-ascend@db701c1f:vllm_ascend/spec_decode/llm_base_proposer.py#L1173-L1454'
   - 'vllm-ascend@db701c1f:vllm_ascend/sample/rejection_sampler.py#L449-L470'
-  - 'vllm@0fc695fc:vllm/v1/core/sched/scheduler.py#L1414-L1436'
-  - 'vllm@0fc695fc:vllm/entrypoints/openai/chat_completion/serving.py#L219-L356'
-  - 'vllm@0fc695fc:vllm/v1/engine/async_llm.py#L280-L415'
-  - 'vllm@0fc695fc:vllm/v1/executor/multiproc_executor.py#L307-L380'
-  - 'vllm-ascend@db701c1f:vllm_ascend/worker/model_runner_v1.py#L814-L975'
-  - 'vllm-ascend@db701c1f:vllm_ascend/ops/vocab_parallel_embedding.py#L229-L250'
-  - 'vllm-ascend@db701c1f:vllm_ascend/attention/sfa_v1.py#L1994-L2028'
-  - 'vllm-ascend@db701c1f:vllm_ascend/ops/fused_moe/fused_moe_0_23_0.py#L479-L557'
-  - 'vllm-ascend@db701c1f:vllm_ascend/models/glm5_next.py#L2436-L2517'
-  - 'vllm-ascend@db701c1f:vllm_ascend/worker/model_runner_v1.py#L2373-L2509'
-  - 'vllm-ascend@db701c1f:vllm_ascend/models/glm5_next_mtp.py#L94-L142'
-  - >-
-    vllm-ascend@db701c1f:vllm_ascend/spec_decode/llm_base_proposer.py#L1456-L1519
-  - 'vllm-ascend@db701c1f:vllm_ascend/compilation/acl_graph.py#L138-L259'
-  - 'vllm@0fc695fc:vllm/v1/core/sched/scheduler.py#L1694-L1910'
-  - 'vllm@0fc695fc:vllm/v1/core/sched/utils.py#L94-L130'
   - 'vllm@0fc695fc:vllm/v1/engine/output_processor.py#L576-L681'
-  - 'vllm@0fc695fc:vllm/v1/engine/async_llm.py#L637-L695'
-  - 'vllm@0fc695fc:vllm/v1/core/sched/async_scheduler.py#L12-L67'
-  - >-
-    https://huggingface.co/zai-org/GLM-5.3-Flash/blob/690b705278a3a58e538fcb37c2ca8b5f9511213c/chat_template.jinja
-  - 'vllm@0fc695fc:vllm/entrypoints/openai/chat_completion/serving.py#L470-L936'
-  - 'vllm@0fc695fc:vllm/v1/core/sched/scheduler.py#L1390-L1585'
-  - >-
-    raw:sha256-9c6bc15dd45b552c48bb6ec0caaaee6fc9a95a9ac58bb5e2b076e52f9003f27a.md#L1-L3498
-  - 'vllm@ced6857a:vllm/v1/engine/core.py#L589-L619'
-  - 'vllm-ascend@7d825229:vllm_ascend/spec_decode/__init__.py#L52-L60'
-  - >-
-    vllm-ascend@7d825229:vllm_ascend/spec_decode/multi_kv_cache_group_proposer.py#L18-L49
-  - 'vllm-ascend@7d825229:vllm_ascend/spec_decode/llm_base_proposer.py#L239-L258'
-  - 'vllm-ascend@db701c1f:vllm_ascend/patch/platform/patch_kv_cache_utils.py#L445-L515'
-  - 'vllm-ascend@db701c1f:vllm_ascend/patch/platform/patch_kv_cache_utils.py#L136-L228'
-  - 'vllm-ascend@db701c1f:vllm_ascend/ops/triton/reject_sample.py#L69-L120'
-  - 'vllm-ascend@db701c1f:vllm_ascend/ops/register_custom_ops.py#L84-L102'
-  - 'vllm-ascend@db701c1f:vllm_ascend/spec_decode/llm_base_proposer.py#L489-L596'
-  - 'vllm-ascend@db701c1f:vllm_ascend/worker/model_runner_v1.py#L3332-L3371'
-  - 'vllm-ascend@db701c1f:vllm_ascend/ops/kimi_kda.py#L477-L494'
-  - 'vllm-ascend@db701c1f:vllm_ascend/ops/fused_moe/prepare_finalize.py#L193-L314'
-  - 'vllm-ascend@db701c1f:vllm_ascend/ops/fused_moe/token_dispatcher.py#L150-L339'
-  - 'vllm@0fc695fc:vllm/v1/executor/multiproc_executor.py#L495-L509'
-  - 'vllm-ascend@db701c1f:vllm_ascend/worker/model_runner_v1.py#L2738-L2742'
-  - 'vllm@0fc695fc:vllm/v1/worker/gpu_model_runner.py#L5399-L5501'
-  - 'vllm-ascend@baa023ad:vllm_ascend/models/glm5next/mtp.py#L80-L104'
-  - 'vllm-ascend@baa023ad:vllm_ascend/spec_decode/llm_base_proposer.py#L241-L260'
-  - 'vllm@0fc695fc:vllm/v1/executor/multiproc_executor.py#L131-L157'
-  - 'vllm-ascend@db701c1f:vllm_ascend/ops/fused_moe/prepare_finalize.py#L440-L495'
-  - 'vllm-ascend@c09d3e20:vllm_ascend/ascend_forward_context.py#L243-L278'
-  - 'vllm-ascend@c09d3e20:vllm_ascend/spec_decode/multi_kv_cache_group_proposer.py#L23-L48'
-  - 'vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L823-L845'
-  - 'vllm-ascend@8d6180e2:vllm_ascend/ascend_forward_context.py#L259-L320'
-  - 'vllm-ascend@8d6180e2:vllm_ascend/worker/v2/model_runner.py#L289-L300'
-  - 'vllm-ascend@2ed6cbba:vllm_ascend/worker/worker.py#L497-L504'
 relations:
-  - to: learning-guide
+  - to: request-journey
     kind: builds-on
-    note: 阅读指南固定模型、部署与主线顺序，本页沿请求逐站计算
+    note: 先在单卡在线旅程里建立五站流程与 TTFB/TTFT/TTFC/TTFA 指标口径，再看双机 16 卡 GLM-5.3-Flash 异构全案的七站逐卡账
   - to: glm-5-3-flash
     kind: builds-on
     note: 先知道 GLM 的模型输入、45 层计算与词表输出，再看引擎怎样组织每轮执行
+  - to: glm-5-3-flash-two-node
+    kind: builds-on
+    note: 沿用官方双机 16 卡（TP8/DP2/EP16）部署前提、权重子账与 3,855/3,908 块池预算
+  - to: glm-5-3-flash-attention-and-dsa
+    kind: builds-on
+    note: 第 4 站 34 层 KDA 与 11 层稀疏 MLA 的逐头状态与 Lightning Indexer 选块细节展开在该分册
+  - to: glm-5-3-flash-mhc-and-moe
+    kind: builds-on
+    note: 第 4 站 mHC 四路残差、288 选 8 专家与 W8A8 量化账本展开在该分册
+  - to: glm-5-3-flash-parallel-comm
+    kind: builds-on
+    note: 第 4 站的 218 次通信边界、128 门槛 MC2 切换与 EP16 跨卡拓扑展开在该分册
+  - to: glm-5-3-flash-ascend-runtime
+    kind: builds-on
+    note: 第 3、4 站的 NPUModelRunner 步进、补丁接线与 7 档 ACLGraph 实录展开在该分册
   - to: vllm-scheduler
     kind: builds-on
     note: 第 2 站只走了 R1 一条请求；预算、等待队列和抢占的完整规则在调度器那一页
@@ -128,13 +84,10 @@ relations:
     kind: builds-on
     note: '640 个 token 一块、5 个缓存组、每块号 8,355,840 B 的规格来源在那一页'
 verified:
-  - releases/v0.23.0
-  - releases/v0.26.0rc
   - releases/v0.30.0
-  - main
 evidence: C
 contradicts: []
-updated: '2026-11-03'
+updated: '2026-12-03'
 rawSources:
   - >-
     raw/sha256-733f71dd7d1dd1a301bfaf1f59040a866c26548025fe7c6b36cc6cb3c01dd135.md
@@ -144,11 +97,11 @@ rawSources:
 
 ## 一条请求要走过七站
 
-你向一套部署在两台服务器、16 个 NPU 上的 GLM-5.3-Flash 服务发了一句话。这句话被切成 4 个 token：token 是分词器（把文字切成小段的程序）得到的处理单位，用整数编号表示，一个 token 不一定正好是一个字。4 是本页为演示取的长度，真实请求还会加上对话格式，说明见[示例请求 R1](#示例请求-r1-与官方双机部署)。首批文字回到屏幕上，随后一段一段地流出来，直到回答结束。这段时间里，16 个 NPU 各自算了什么形状的张量，互相传递哪些数据，最后又怎样把占用的显存还回去？本页跟着这一条请求走一遍。NPU 是昇腾（华为的 AI 芯片及配套软件）的 AI 计算芯片；这套部署用的 Atlas 800 A2 上一张卡就是一个 NPU，下文说「卡」和「NPU」指同一个东西。
+在[敲下回车之后](request-journey.md)里，你已经看过一条在线聊天请求怎样在单卡服务中穿过 `API Server`、排班队列、分页显存池与流式回传。现在我们把镜头放大到旗舰双机全案：你向一套部署在两台服务器、16 个 NPU 上的 GLM-5.3-Flash 服务发了一句话。这句话被切成 4 个 token：token 是分词器（把文字切成小段的程序）得到的处理单位，用整数编号表示，一个 token 不一定正好是一个字。4 是本页为演示取的长度，真实请求还会加上对话格式，说明见[示例请求 R1](#示例请求-r1-与官方双机部署)。首批文字回到屏幕上，随后一段一段地流出来，直到回答结束。这段时间里，16 个 NPU 各自算了什么形状的张量，互相传递哪些数据，最后又怎样把占用的高带宽显存（HBM）还回去？本页跟着这一条请求走一遍，你也可以随时打开[硬件 3D 孪生（8 卡服务器与双机互联视角）](#/hardware?level=2)对照两台 Atlas 800 A2 的物理槽位。NPU 是昇腾（华为的 AI 芯片及配套软件）的 AI 计算芯片；这套部署用的 Atlas 800 A2 上一张卡就是一个 NPU，下文说「卡」和「NPU」指同一个东西。
 
-先分清两个角色。**模型**负责算：GLM-5.3-Flash 每次读入一串 token，算出下一个 token 最可能是什么，结构见[认识 GLM-5.3-Flash](glm-5-3-flash.md)。**推理引擎**负责组织：vLLM 是开源的推理框架，负责接收请求、决定每一步算谁、管理已经算过的历史；vllm-ascend 是 vLLM 的昇腾插件，负责把这些决定变成 NPU 上的计算。
+先分清两个角色。**模型**负责算：GLM-5.3-Flash 每次读入一串 token，算出下一个 token 最可能是什么，结构见[认识 GLM-5.3-Flash](glm-5-3-flash.md)。**推理引擎**负责组织：vLLM 是开源的推理框架，负责接收请求、决定每一步算谁、管理已经算过的历史；vllm-ascend 是 vLLM 的昇腾插件，负责把这些决定变成 NPU 上的计算。本页严格沿用例外 B 双机历史绑定案例（`vllm@0fc695fc` + `vllm-ascend@db701c1f`），各模块的深层原理与社区四版本演进分别展开在全案的六个专册中（[注意力与索引](glm-5-3-flash-attention-and-dsa.md)、[四流残差与专家](glm-5-3-flash-mhc-and-moe.md)、[双池状态与 MTP](glm-5-3-flash-kv-and-mtp.md)、[并行通信](glm-5-3-flash-parallel-comm.md)、[PD 与卸载](glm-5-3-flash-pd-and-offload.md)、[昇腾运行时](glm-5-3-flash-ascend-runtime.md)）。
 
-追踪请求时，还需要区分一次外部服务调用和引擎内部的子请求。如果一次调用要求多个生成结果，所示入口会为各个子请求取得编号与采样配置，再逐个加入引擎。因此，一次外部调用可能对应多个引擎子请求，不能仅凭 HTTP 调用次数确定引擎请求数。固定源码存在这一分支，仍需请求参数和运行记录确认其在本页双机部署中的实际启用情况。
+追踪请求时，还需要区分一次外部服务调用和引擎内部的子请求。如果一次调用要求多个生成结果（例如一次让模型并列写 `n` 份草稿），前端入口会为每个子请求分别发放独立编号与采样配置，再逐个送进引擎。因此，一次 HTTP 调用可能拆成多条引擎子请求，排查排队和显存占用时不能仅凭外部 HTTP 次数直接估算引擎请求数。
 
 生成回答要一个 token 一个 token 地往后接，分两个阶段：
 
@@ -187,7 +140,7 @@ file: one-request-system
 
 ## 第 1 站 入口：从 HTTP 到 node0 的引擎
 
-**发生在哪里**：node0 的唯一前端进程 API server（`--api-server-count 1`，监听 `8000` 端口；node1 以 `--headless` 启动，只起本机引擎进程 EngineCore），以及前端与两个 EngineCore 之间的消息通道。教程未改渲染工作线程数 `--renderer-num-workers`，两组请求的模板渲染与分词都排在 node0 的 `1` 个工作线程上；`vllm-ascend` 只在输出侧修正流式工具调用分段，未改动入口。
+**发生在哪里**：node0 的唯一前端进程 API server（接收 HTTP、做模板与分词的前端入口进程，`--api-server-count 1`，监听 `8000` 端口；node1 以 `--headless` 无前端端口模式启动，只起本机引擎进程 EngineCore），以及前端与两个 EngineCore 之间的消息通道。教程未改渲染工作线程数 `--renderer-num-workers`，两组请求的模板渲染与分词都排在 node0 的 `1` 个工作线程上；`vllm-ascend` 只在输出侧修正流式工具调用分段，未改动入口。
 
 **为什么这样做**：套模板、分词和把 token 还原成文字都是纯 CPU 的字符串工作，放在单独的前端进程里，引擎进程就能一直忙于调度和驱动 NPU。两台机器各有一个引擎，前端要决定这条请求交给谁。
 
@@ -506,7 +459,7 @@ MTP 要接着刚选出的 token 再往后猜。因此，它既需要主模型对
 file: one-request-fig-mtp-shift-cascade
 ```
 
-proposer 在后两遍仍保留第 1 遍的 4 行输入缓冲，但元数据里的实际查询数 `num_actual_tokens` 收缩为请求数 `1`；支持按元数据裁剪的算子只处理 R1 那 1 行有效查询，最后也只取这 1 行算分数。三遍复用同一层权重，每遍都取分数最大的词，与请求温度无关。采用 3121f187 配方时，MTP 主要语言权重子账每卡约 540.75 MiB（其中 432 MiB 为 18 个路由专家，旋转矩阵另计）。在本页 `PP=1`、无压缩标记的分支下，MTP 与主模型共享嵌入表和 `lm_head`（边界见[模型页](glm-5-3-flash.md)），它的稀疏 MLA 构成块号里的第 12 层。
+草稿提议器（`proposer`，负责运行 MTP 草稿层的组件）在后两遍仍保留第 1 遍的 4 行输入缓冲，但元数据里的实际查询数 `num_actual_tokens` 收缩为请求数 `1`；支持按元数据裁剪的算子只处理 R1 那 1 行有效查询，最后也只取这 1 行算分数。三遍复用同一层权重，每遍都取分数最大的词，与请求温度无关。采用 3121f187 配方时，MTP 主要语言权重子账每卡约 540.75 MiB（其中 432 MiB 为 18 个路由专家，旋转矩阵另计）。在本页 `PP=1`、无压缩标记的分支下，MTP 与主模型共享嵌入表和 `lm_head`（边界见[模型页](glm-5-3-flash.md)），它的稀疏 MLA 构成块号里的第 12 层。
 
 草拟不走图模式：vllm-ascend 对「GLM 系列加投机解码」组合将草稿层强制切回 eager mode，逐算子下发（首遍 4 行，后两遍保留 4 行缓冲、1 行有效查询）。三遍各自执行 MLA 和 MoE 通信，并在两台机器之间对齐宽度，node1 的草稿层同样陪跑。
 
@@ -618,7 +571,14 @@ stop string 可以横跨多个 token，所以匹配放在持有增量反分词�
 
 聊天流式返回还会为每个输出选择维护结束标记。一旦某个选择的结束原因已经发送，所示处理路径就会跳过它的后续处理；仅凭这个标记，不能判断整个外部调用是否结束，也不能判断设备资源是否已经回收。设备资源的实际回收时序仍需运行记录核实。
 
-**把客户端也接上。** [连续图解的文字流与收尾段](#scene-token-flow-3)接着此前已返回的首批文字，展示第二、三圈确认的 2、4 个输出怎样经 API 反分词、封装成 SSE，再追加到客户端。句子、编号与回答是教学示例，不是实际分词或运行记录。这套部署默认未启用 reasoning parser（把 `<think>...</think>` 思考过程与最终答案拆成不同响应字段的解析器），思考文字、思考结束标记和答案都出现在原始 content 中。最后假设遇到 **EOS**（End of Sequence，模型输出表示回答结束的终止 token）：引擎先结束请求并归还缓存，API 再发送停止原因与流结束标记；下方另外走一次长度到限的分支。
+**把客户端也接上，分清首响指标的四把尺子。** [连续图解的文字流与收尾段](#scene-token-flow-3)接着此前已返回的首批文字，展示第二、三圈确认的 2、4 个输出怎样经 API 反分词、封装成 SSE，再追加到客户端。句子、编号与回答是教学示例，不是实际分词或运行记录。观测 R1 从发出到见字耗时，必须严格对齐[敲下回车之后的首响口径](request-journey.md#第一程敲下回车到首字上屏ttfb--ttft--ttfc--ttfa-各量哪一段)：
+
+- **推理服务端 `TTFT`**（Time To First Token，推理引擎内部首词元时延）：从 API server 收到请求到前端 `OutputProcessor` 收到 R1 的首个确认 token `y₀` 并记账即停表，早于反分词与 SSE 网络发送；
+- **客户端 `TTFB`**（Time To First Byte，首字节时延）：浏览器或网关收到首个 HTTP 响应头或保活帧即触发，不代表模型已算完 Prefill；
+- **客户端 `TTFC` / `TTFVT`**（首可见字符时延）：需在服务端 `TTFT` 之上再等增量反分词攒齐多字节汉字、SSE 封装回传与前端渲染；
+- **首答案时延 `TTFA`**（Time To First Answer）：这套部署默认未启用 reasoning parser（把 `<think>...</think>` 思考过程与最终答案拆成不同响应字段的解析器），思考文字、思考结束标记和答案都出现在原始 content 中；即便 `TTFT` 与 `TTFC` 很快停表，用户真正看到正式正文仍要等到思考结束后的 `TTFA`。
+
+最后假设遇到 **EOS**（End of Sequence，模型输出表示回答结束的终止 token）：引擎先结束请求并归还缓存，API 再发送停止原因与流结束标记；下方另外走一次长度到限的分支。
 
 **沿图走一次长度到限的分支。** 设 R1 的 `max_tokens = 200`，本圈前已有 197 个输出，验证又产出 4 个。追加到第 200 个时命中长度条件，本圈只返回前 3 个。结束 token（GLM 配置为 154820、154827、154829）和请求指定的停止 token 也在引擎侧判断；stop string 走图中前端终止的分支，客户端取消同样需要通知引擎释放请求。
 
@@ -653,6 +613,19 @@ R1 是一条短请求，服务上也只有它一条，所以下面几件事在�
 
 - **「开了图模式，整条请求都在回放图。」** 本部署只给整齐的 decode 批次录了图。R1 的 prefill 那一圈、MTP 的三遍草拟、以及任何混进 prefill 的圈都是 eager mode。
 
+## 生产边界与防坑速查表
+
+把 R1 的单请求推演落到双机 16 卡线上服务时，最容易踩中的六类工程边界如下（测算不同并发与长度下的显存水位可直接使用[部署显存算账台](#/tools?tab=calculator)，对照物理拓扑可打开[硬件 3D 孪生 8 卡服务器视角](#/hardware?level=2)，线上遇报错优先用[报错与排障工作台](#/tools?tab=troubleshoot)定位首错卡）：
+
+| 高频踩坑现象 | 真实根因与边界条件 | 处置方向与深入专册 |
+| --- | --- | --- |
+| **短请求很少，KV 显存池却很快告急** | 每条请求无论多短，起步都要为 3 组 KDA 固定借 12 个块号（含 3 格 MTP 候选页），再加 full 组与尾状态组共 15 块（约 119.5 MiB/卡），块利用率低 | 按每请求定长状态 + 按位置历史两笔账预算并发，详见[分册三：双池状态与 MTP](glm-5-3-flash-kv-and-mtp.md) |
+| **单请求或低流量时，另一台机器卡温与通信一样高** | EP16 把 288 个专家分在 16 卡，任何一边算 MoE 都必须让空闲 DP1 每步陪跑 dummy batch，且末条请求结束后仍最多空跑至下一共识步 | 属双机 EP16 硬约束；多请求不均与陪跑代价详见[多条请求](concurrent-requests.md)与[分册四：并行通信](glm-5-3-flash-parallel-comm.md) |
+| **监控里服务端 `TTFT` 很快，用户仍抱怨出字慢或久不出答案** | 服务端 `TTFT` 在前端记账即停表，不含多字节反分词、SSE 网络传输与渲染（`TTFC`）；未拆 `<think>` 时思考过程全在正文前，拉长正式答案 `TTFA` | 按 `TTFB` → `TTFT` → `TTFC` → `TTFA` 分段核查，口径对齐[敲下回车之后](request-journey.md) |
+| **调用返回 `404` 或输出只吐 16 个 token 就截断** | `--served-model-name glm` 要求请求体模型名写 `"glm"`（写目录名报 `404`）；老式 `/v1/completions` 会忽略 `max_completion_tokens` 退回默认 `16` | 统一使用 `/v1/chat/completions` 并传 `max_tokens` 或匹配服务注册名 |
+| **开了 `FULL_DECODE_ONLY` 图模式，首步与草稿仍走逐算子执行** | Prefill、混合步与历史镜像下的 GLM MTP 草拟均强制退回 eager mode；只有纯 decode 对齐档位才回放捕获图 | 检查批次是否混入 prefill；新版草稿图与 MRV2 演进见[分册六：昇腾运行时](glm-5-3-flash-ascend-runtime.md) |
+| **跨机单请求报错只看 API 日志找不到根因** | 第 1、7 站在 `node0` 前端，第 4、5 站在 16 张卡的 worker；跨机 MoE 异常常由远端卡先报错并经通信域传播 | 先按[请求调用链](request-call-chain.md)或[报错与排障工作台](#/tools?tab=troubleshoot)查首错 Rank，再按分册排查（[分册一](glm-5-3-flash-attention-and-dsa.md) / [分册二](glm-5-3-flash-mhc-and-moe.md) / [分册五](glm-5-3-flash-pd-and-offload.md)） |
+
 ## 对照源码
 
 ### 怎么开
@@ -661,49 +634,31 @@ R1 是一条短请求，服务上也只有它一条，所以下面几件事在�
 
 ### 会报什么错
 
-遇到 traceback 时，先按[请求调用链](request-call-chain.md)的进程与最内层文件定位七站，再查[源码位置](#源码位置)中的对应实现；不要仅凭 HTTP 接口所在的第 1 站判断故障位置。本页跟踪正常请求，没有单独收录报错字符串。
+遇到 traceback 时，先按[请求调用链](request-call-chain.md)的进程与最内层文件定位七站，或通过[报错与排障工作台](#/tools?tab=troubleshoot)定位首错卡，再查下方[源码位置](#源码位置)中的对应实现；不要仅凭 HTTP 接口所在的第 1 站判断故障位置。本页跟踪正常请求，没有单独收录报错字符串。
 
 ### 开销和什么时候别开
 
 MTP 每步增加 3 遍草拟，收益取决于候选接受数；本页 218 次通信只计主干。接受率低时应结合实测耗时评估，不能把示例的平均每圈 3 个 token 当作收益保证。
 
-**静态算例与运行边界。** 本页的形状、次数和字节数按所列配置与源码演算，没有设备实测。两个固定 W8A8 revision 的逐层量化描述已经取得，20.58 与约 20.81 GiB 对应不同配方下的主要语言权重子账；完整权重预算与块数条件见[部署账](glm-5-3-flash-two-node.md#两种块数各在什么时候用)。实际部署还应从日志确认可用显存、加载占用、KV 块数和异步调度状态，并记录候选接受率、三套 slot 映射、图回放元数据更新及每步耗时。MC2 的逻辑副本账也不能替代传输实现的合并策略或链路测量。GLM 的主要 EOS 与附加停止编号的合并规则已见 [Token 页](token.md)：主要 EOS 单独保存，其余进入 `stop_token_ids`，实际停止仍受 `min_tokens`、`ignore_eos` 等条件约束。
-
-### 版本差异
-
-**`v0.30.0` 与 `main` 延续了“排计划 → 执行 → 必要时采样 → 更新请求”的七站主循环，但 GLM 模型代码、MTP proposer 与 Model Runner 已完成架构升级。** 本文 R1 的 15 块、218 次通信与逐层形状仍严格钉在例外 B 镜像 `vllm-ascend@db701c1f` + `vllm@0fc695fc`，与社区四版分别核对如下：
-
-| 核验维度 | `v0.23.0`（`2c59ff10` / `0fc695fc`） | `v0.26.0rc`（`2ed6cbba` / `568afb3a`） | `v0.30.0`（`c09d3e20` / `ced6857a`，主基线） | `main`（`8d6180e2` / `ba15685a`） |
-| --- | --- | --- | --- | --- |
-| GLM 模型与 MTP 实现 | 维护分支未含 GLM-5.3-Flash（绑定算例在镜像 `db701c1f`：`glm5_next.py` + `glm5_next_mtp.py`） | 维护分支未含 GLM-5.3-Flash 实现与专用教程 | 重构至 `models/glm5next/`；MTP 由 `multi_kv_cache_group_proposer.py` 分派（来源 62），支持草稿图并尊重显式 `enforce_eager` [C62] | 延续 `models/glm5next/`，V1 `spec_decode/` 整体迁入 `worker/v2/spec_decode/`（`mtp/`、`multi_module_mtp/`） |
-| Model Runner 与 DP 对齐 | 仅 V1 `worker/model_runner_v1.py` | V1/V2 可选（V2 处于实验开发期，无此 GLM 专用链路）[C66] | V1（`model_runner_v1.py#L823-L845`）与 V2 并存；GLM 教程默认 V1（`VLLM_USE_V2_MODEL_RUNNER=0`） | **移除 V1 Runner**，统一收敛到 `worker/v2/model_runner.py`（L289–L300），GLM 教程切至 `VLLM_USE_V2_MODEL_RUNNER=1` [C65] |
-| MC2 容量门槛 | 镜像 `db701c1f` 由 `ascend_forward_context.py`（L202–L252）决定 128 门槛 | 沿用 `ascend_forward_context.py` 分支 | `set_mc2_tokens_capacity` 显式按 `max_num_reqs` 与 `uniform_decode_query_len` 初始化全局门槛（`ascend_forward_context.py#L243-L278`）[C61] | 同 `v0.30.0`（`ascend_forward_context.py#L259-L320`），由 MRV2 在初始化时设置 |
-| 与 R1 绑定算例的关系 | 仅镜像 `db701c1f`（需 `vllm_version_is("0.23.0")` 替换 `FusedMoE` 与 `KimiGatedDeltaNetAttention`）适用本文精确账单 | 本文固定部署数字不适用（逐版对照见 [KV cache 版本差异](kv-cache.md#版本差异)） | 缓存组与投影已融合，吞吐与显存须按 `v0.30.0` 实测重算 | 同 `v0.30.0`，且 MRV2 改变持久输入与图缓冲路径 |
-
-- `v0.30.0` 与 `main` 的 `models/glm5next/mtp.py` 把位置 0 的嵌入清零、嵌入与隐藏向量各自归一化及拼接交给 `fused_eh_norm` 再做投影；这保留上述数学步骤，不据此保证浮点结果逐位一致。
+**静态算例与运行边界。** 本页的形状、次数和字节数按例外 B 固定配置与源码演算（`R1` 的 4 token 长度与接受 1 个 / 全部接受均为教学设定 [A]），没有设备实测。两个固定 W8A8 revision 的逐层量化描述已经取得，20.58 与约 20.81 GiB 对应不同配方下的主要语言权重子账；完整权重预算与块数条件见[部署账](glm-5-3-flash-two-node.md#两种块数各在什么时候用)。实际部署还应从日志确认可用显存、加载占用、KV 块数和异步调度状态，并记录候选接受率、三套 slot 映射、图回放元数据更新及每步耗时；设备执行与客户端收包时差须靠运行日志测量 [I]。
 
 ### 源码位置
 
-**实现细节。** `index_share_for_mtp_iteration=true` 要求草稿模型暴露 `set_skip_topk` 才能复用索引；`db701c1f` 的 GLM 草稿层无此接口，proposer 经 `hasattr` 检查后让三遍都跑完整索引器。进入草稿层时，`positions == 0` 的嵌入会被清零（按 token 位置而非 batch 行号判断），R1 取末行生候选不受影响（来源 29，`glm5_next_mtp.py#L94-L142`）。稀疏 MLA 形状表里的压缩投影、query 展开和输出投影分别对应 `fused_qkv_a_proj`、`q_b_proj`、`o_proj`，压缩 query 记作 `q_c`，压缩历史记作 `kv`。
-
-**部署数据的出处。** 并行分工、官方参数、20 个核心功能角色的进程示意账（不含启动器与运行时辅助进程）、权重明细与 KV 容量统一见[部署前提](glm-5-3-flash-two-node.md#部署前提)、[每张卡上放了什么](glm-5-3-flash-two-node.md#每张卡上放了什么)、[KV 预算](glm-5-3-flash-two-node.md#剩下的显存变成多少-kv-cache)和[启动顺序](glm-5-3-flash-two-node.md#启动时发生了什么)。图捕获尺寸 4/8/16/32/64/96/128 对应每请求 4 个 token 时的 1、2、4、8、16、24、32 条请求；如何补齐见[多请求页](concurrent-requests.md#进入第-4-站之前宽度先按自己补再按对面补)。
+**实现细节。** `index_share_for_mtp_iteration=true` 要求草稿模型暴露 `set_skip_topk` 才能复用索引；`db701c1f` 的 GLM 草稿层无此接口，proposer 经 `hasattr` 检查后让三遍都跑完整索引器。进入草稿层时，`positions == 0` 的嵌入会被清零（按 token 位置而非 batch 行号判断），R1 取末行生候选不受影响。稀疏 MLA 形状表里的压缩投影、query 展开和输出投影分别对应 `fused_qkv_a_proj`、`q_b_proj`、`o_proj`，压缩 query 记作 `q_c`，压缩历史记作 `kv`。完整四版本演进（`v0.30.0` → `v0.32.0rc` → `v0.34.0` → `main`）见上方版本切片矩阵。
 
 | 站 | 想核对的事 | 阅读位置 |
 |---|---|---|
 | 0 部署 | 45 层、4096、154880 词表、288 选 8、KDA 与 MLA 的层号 | GLM-5.3-Flash 的 `config.json` [S1] |
 | 0 部署 | DP2、TP8、EP16、MTP 3、图尺寸、8192 / 32 / 133120 | 官方 GLM-5.3-Flash 双机教程 [S2] |
-| 1 入口 | 按 `waiting × 4 + running` 选 DP 组；聊天模板与分词 | `DPLBAsyncMPClient.get_core_engine_for_request`（来源 3）[C3]；`OpenAIServingChat.create_chat_completion`、`AsyncLLM.add_request` |
-| 2 调度 | waiting 请求带 `num_lookahead_tokens = 3` 要块；KDA 组每请求 1 + 3 块 | `Scheduler.schedule`（来源 5）、`MambaManager.get_num_blocks_to_allocate`（来源 6）[C5] |
-| 2 调度 | 640 的由来、GLM 5 个缓存组与每块号 `8,355,840 B` | `verify_and_update_config` 替换版、`get_kv_cache_groups`（来源 7–9）[C7]；R1 首步 15 块由三行算式相加 [D] |
-| 2 调度 | 混合模型默认不开前缀缓存 | `is_prefix_caching_supported`（来源 10） |
-| 3 准备 | 广播队列、`output_rank` 回收、两机对齐与陪跑 | `MultiprocExecutor.execute_model`（来源 22、54、59）；`_sync_metadata_across_dp`、`run_busy_loop`（来源 4、11）[C11] |
-| 4 前向 | mHC 展开与四路求均值；KDA 候选状态格；512 个 kpool 与尾部 3 | `AscendGlm5NextDecoderLayer`、`AscendKimiGatedDeltaNetAttention._forward`、`glm5_next_lightning_indexer_triton`（来源 12–14）[C12] |
-| 4 前向 | A2 上 MC2 与 AllGather 的门槛 128；218 次集合通信 | `mc2_tokens_capacity`、`_select_a2_moe_comm_method`（来源 15）[C15]；218 = 91 + 42 × 3 + 1 由各段相加 [D] |
-| 5 采样 | GLM 加投机解码草稿强制 eager；同一层跑 3 遍与 `set_skip_topk` 检查 | `_is_glm_model`、`_run_merged_draft`（来源 16–17）[C16]；采样与左移一格见[投机解码](speculative-decoding.md) |
-| 6 更新 | 贪心逐位比较与回退 `num_computed_tokens -= num_rejected` | `rejection_sample`（来源 18）、`Scheduler.update_from_output`（来源 19）[C18] |
-| 6/7 收尾 | 异步调度占位、增量反分词、stop string 与释放块号 | `AsyncScheduler._update_after_schedule`（来源 36）、`OutputProcessor`（来源 34–35）、`update_from_output`（来源 39）[C35] |
-| `v0.30.0` / `main` | MC2 容量设置、多组 MTP proposer 与 V2 Runner | `c09d3e20`：`ascend_forward_context.py`、`multi_kv_cache_group_proposer.py`；`8d6180e2`：`worker/v2/model_runner.py`（来源 61–65） |
+| 1 入口 | GLM 默认对话模板（6 边界标记与 `<think>`） | 官方 `chat_template.jinja` [S3] |
+| 1 入口 | 按 `waiting × 4 + running` 选 DP 组；显式 `data_parallel_rank` 优先 | `DPLBAsyncMPClient.get_core_engine_for_request` [C4] |
+| 2 调度 | waiting 请求带 `num_lookahead_tokens = 3` 要块；KDA 组每请求 1 + 3 块 | `Scheduler.schedule` [C6]、`MambaManager.get_num_blocks_to_allocate` [C7] |
+| 2 调度 | 640 的由来、GLM 5 个缓存组与每块号 `8,355,840 B` | `patch_kv_cache_utils.py` [C8]；R1 首步 15 块由三行算式相加 [D] |
+| 3 准备 | 两机元数据对齐、空闲组 `dummy batch` 与每 32 步结束共识 | `DPEngineCoreProc.run_busy_loop` [C5]、`_sync_metadata_across_dp` [C9] |
+| 4 前向 | mHC 展开与四路求均值；KDA 状态与稀疏 MLA 层内计算 | `AscendGlm5NextDecoderLayer`（`glm5_next.py`）[C10] |
+| 4 前向 | A2 上 MC2 与 AllGather 的门槛 128；218 次集合通信 | `mc2_tokens_capacity`、`_select_a2_moe_comm_method` [C11]；218 = 91 + 42 × 3 + 1 由各段相加 [D] |
+| 5 采样 | 同一草稿层连跑 3 遍、`set_skip_topk` 检查与强制 eager | `llm_base_proposer.py`（`_run_merged_draft`）[C12] |
+| 6 更新 | 贪心逐位比较与拒绝采样回退 | `rejection_sample`（`rejection_sampler.py`）[C13] |
+| 6/7 收尾 | 增量反分词、stop string、前端记账与流式输出收尾 | `OutputProcessor`（`output_processor.py`）[C14] |
 
-补充来源定位：来源 45–46 为 KDA 步长分组与缓存组配对；47–49 为贪心停止内核、嵌入归约条件与 MTP 权重共享；50–51 为 dummy 元数据与 KDA 早退。来源 52–54、59 为 MC2 切片派发、响应 rank 与广播队列；55–58、60 为提示词 logprobs 投影、新版 MTP 预处理及关闭 SP 时的 AllGather 路径。
-
-固定入口中，`ParentRequest` 按 `parent_params.n` 拆分引擎子请求。选组优先读显式 `data_parallel_rank`，其次查 `get_late_interaction_engine_index`，最后才进负载评分并记入 `reqs_in_flight`。流式返回用 `finish_reason_sent[i]` 防重发结束标记；设备执行与客户端收包时差须靠运行日志测量 [I]。
+固定入口中，`ParentRequest` 按 `parent_params.n` 拆分引擎子请求；选组优先读显式 `data_parallel_rank`，其次查 `get_late_interaction_engine_index`，最后才进负载评分并记入 `reqs_in_flight`；流式返回用 `finish_reason_sent[i]` 防重发结束标记。

@@ -1535,3 +1535,151 @@ vllm-ascend@releases/v0.30.0 c09d3e20b9c45c80b34ae3781440d90904a44023 → 07fab1
 ## [2026-11-24] review | 周期维护
 
 本轮维护失败，检查点已保留；独立步骤继续执行，模型连接检查失败时暂缓依赖它的任务。详见 wiki/_jobs/sync/last-run.json 和同目录逐次运行记录；失败项下轮可续跑。
+
+## [2026-11-27] ingest | 参数增量
+
+vllm-ascend@main 9b8c54e0d189f34259ab5112f2378ccf558a4e18 → 2b05dcb303ff8086d7f871745d5d78299f69000a；新增 28 / 删除 14 / 变更 21。
+
+- enable_npugraph_ex: 默认表达式 "True" → "True"
+- enable_static_kernel: 默认表达式 "False" → "False"
+- enable_super_kernel: 默认表达式 "False" → "False"
+- min_numel: 默认表达式 "16777216" → "None"
+- quant_dtype: 默认表达式 "dataclasses.field(default_factory=lambda: 'mxfp8' if is_950() else 'int8')" → "dataclasses.field(default_factory=lambda: 'mxfp8' if is_950() else 'int8')"
+- shared_engram: 默认表达式 "None" → "None"
+- enable_force_eplb: 默认表达式 "False" → "False"
+- mc2_comm_alg: 默认表达式 "''" → "''"
+- ascend_compilation_config: 默认表达式 "dataclasses.field(default_factory=AscendCompilationConfig)" → "dataclasses.field(default_factory=AscendCompilationConfig)"
+- eplb_config: 默认表达式 "dataclasses.field(default_factory=EplbConfig)" → "dataclasses.field(default_factory=EplbConfig)"
+- scheduler_config: 默认表达式 "dataclasses.field(default_factory=lambda: SchedulerConfig())" → "dataclasses.field(default_factory=lambda: SchedulerConfig())"
+- sparse_kv_offload_config: 默认表达式 "dataclasses.field(kw_only=True)" → "dataclasses.field(kw_only=True)"
+- oproj_tensor_parallel_size: 默认表达式 "1" → "1"
+- mlp_tensor_parallel_size: 默认表达式 "1" → "1"
+- qkv_iproj_tensor_parallel_size: 默认表达式 "1" → "1"
+- enable_fa_quant: 默认表达式 "<required>" → "<required>"
+- kvcache_quant_layers: 默认表达式 "<required>" → "<required>"
+- enable_indexer_quant: 默认表达式 "<required>" → "<required>"
+- indexer_quant_layers: 默认表达式 "<required>" → "<required>"
+- enable_c8_quant: 默认表达式 "<required>" → "<required>"
+- c8_quant_layers: 默认表达式 "<required>" → "<required>"
+
+## [2026-11-27] review | 周期维护
+
+本轮维护失败，检查点已保留；独立步骤继续执行，模型连接检查失败时暂缓依赖它的任务。详见 wiki/_jobs/sync/last-run.json 和同目录逐次运行记录；失败项下轮可续跑。
+
+## [2026-11-28] ingest | 参数增量
+
+vllm-ascend@main 2b05dcb303ff8086d7f871745d5d78299f69000a → f6be13ce9748d13c8dcccd70b64f23b2893e3af7；新增 1 / 删除 0 / 变更 1。
+
+- load_collection_phase: 默认表达式 "'all'" → "'all'"
+
+## [2026-11-28] ingest | 参数增量
+
+vllm-ascend@releases/v0.30.0 6cbe76554e6f9dd4c487a3c46a15613684f7147e → 98ab8db0b531dcdefdac62b80779a6de6446296c；新增 0 / 删除 0 / 变更 0。
+
+## [2026-11-28] review | 周期维护
+
+本轮维护失败，检查点已保留；独立步骤继续执行，模型连接检查失败时暂缓依赖它的任务。详见 wiki/_jobs/sync/last-run.json 和同目录逐次运行记录；失败项下轮可续跑。
+
+## [2026-11-29] ingest | 参数增量
+
+vllm-ascend@main f6be13ce9748d13c8dcccd70b64f23b2893e3af7 → 50d1866ba73db908cdfee2f3c43d3e4e0e453865；新增 1 / 删除 0 / 变更 1。
+
+- expert_placement_path: 默认表达式 "None" → "None"
+
+## [2026-11-29] ingest | 参数增量
+
+vllm-ascend@releases/v0.30.0 98ab8db0b531dcdefdac62b80779a6de6446296c → 0be225bd2170bbe288bf96a94facfad9d201c679；新增 0 / 删除 0 / 变更 0。
+
+## [2026-11-29] review | 周期维护
+
+本轮维护失败，检查点已保留；独立步骤继续执行，模型连接检查失败时暂缓依赖它的任务。详见 wiki/_jobs/sync/last-run.json 和同目录逐次运行记录；失败项下轮可续跑。
+
+## [2026-12-01] ingest | 参数增量
+
+vllm-ascend@main 50d1866ba73db908cdfee2f3c43d3e4e0e453865 → 28f3077e97c5974fccb2135f599cfdc03116fe89；新增 9 / 删除 4 / 变更 1。
+
+- mc2_comm_alg: 默认表达式 "''" → "''"
+
+## [2026-12-01] ingest | 参数增量
+
+vllm-ascend@releases/v0.30.0 0be225bd2170bbe288bf96a94facfad9d201c679 → a02a95ca44fb6eb98ba41caa70a78f930005ffd0；新增 0 / 删除 0 / 变更 0。
+
+## [2026-12-01] review | 周期维护
+
+本轮维护失败，检查点已保留；独立步骤继续执行，模型连接检查失败时暂缓依赖它的任务。详见 wiki/_jobs/sync/last-run.json 和同目录逐次运行记录；失败项下轮可续跑。
+
+## [2026-12-01] ingest | 参数增量
+
+vllm-ascend@main 28f3077e97c5974fccb2135f599cfdc03116fe89 → 6432389a67705e42d0d71f4018240719f1547383；新增 1 / 删除 0 / 变更 0。
+
+## [2026-12-01] ingest | 参数增量
+
+vllm-ascend@releases/v0.30.0 a02a95ca44fb6eb98ba41caa70a78f930005ffd0 → c85f2c0d2b6d0a75d818dfc88a3fa776198fa265；新增 0 / 删除 0 / 变更 0。
+
+## [2026-12-01] review | 周期维护
+
+本轮维护失败，检查点已保留；独立步骤继续执行，模型连接检查失败时暂缓依赖它的任务。详见 wiki/_jobs/sync/last-run.json 和同目录逐次运行记录；失败项下轮可续跑。
+
+## [2026-12-02] ingest | 参数增量
+
+vllm-ascend@main 6432389a67705e42d0d71f4018240719f1547383 → 235cbb71af8b235a80798494d118dafb88253ac6；新增 14 / 删除 10 / 变更 1。
+
+- megamoe_shared_expert_fusion: 默认表达式 "False" → "False"
+
+## [2026-12-02] ingest | 参数增量
+
+vllm-ascend@releases/v0.34.0 7f89bbb5a2f434c7f2b04587386fde0062ae2bd2 → c8832bffa5e3276067f00523c68520e3468e1a8e；新增 5 / 删除 5 / 变更 0。
+
+## [2026-12-02] review | 周期维护
+
+本轮维护执行结束，具体发现见 warnings 和各任务回执；不表示所有语义检查通过。
+
+## [2026-12-03] ingest | 参数增量
+
+vllm-ascend@main 235cbb71af8b235a80798494d118dafb88253ac6 → e4580829dd97eaa587af00172a367cec52e00606；新增 0 / 删除 0 / 变更 0。
+
+## [2026-12-03] ingest | 参数增量
+
+vllm-ascend@releases/v0.30.0 c85f2c0d2b6d0a75d818dfc88a3fa776198fa265 → f793d48211053565d11589a31c7b04ae65fa5885；新增 0 / 删除 0 / 变更 0。
+
+## [2026-12-03] ingest | 参数增量
+
+vllm-ascend@releases/v0.34.0 c8832bffa5e3276067f00523c68520e3468e1a8e → f76408ca5744871adfe43a15a31a458d973b45fd；新增 0 / 删除 0 / 变更 0。
+
+## [2026-12-03] review | 周期维护
+
+本轮维护失败，检查点已保留；独立步骤继续执行，模型连接检查失败时暂缓依赖它的任务。详见 wiki/_jobs/sync/last-run.json 和同目录逐次运行记录；失败项下轮可续跑。
+
+## [2026-12-05] ingest | 参数增量
+
+vllm-ascend@main e4580829dd97eaa587af00172a367cec52e00606 → 2ce33d0e080b6791f8a004abc584fb532e2d2927；新增 1 / 删除 5 / 变更 5。
+
+- backend: 默认表达式 "<required>" → "<required>"
+- capacity: 默认表达式 "65536" → "65536"
+- library_path: 默认表达式 "None" → "None"
+- listen_port: 默认表达式 "None" → "None"
+- local_comm_res: 默认表达式 "None" → "None"
+
+## [2026-12-05] ingest | 参数增量
+
+vllm-ascend@releases/v0.30.0 f793d48211053565d11589a31c7b04ae65fa5885 → 49c0070015176faef1eecba6b192b472f181a9d7；新增 0 / 删除 0 / 变更 0。
+
+## [2026-12-05] ingest | 参数增量
+
+vllm-ascend@releases/v0.34.0 f76408ca5744871adfe43a15a31a458d973b45fd → 3e9703661a490979ab930e86df6b62a7bd09345f；新增 0 / 删除 0 / 变更 0。
+
+## [2026-12-05] review | 周期维护
+
+本轮维护失败，检查点已保留；独立步骤继续执行，模型连接检查失败时暂缓依赖它的任务。详见 wiki/_jobs/sync/last-run.json 和同目录逐次运行记录；失败项下轮可续跑。
+
+## [2026-12-06] ingest | 参数增量
+
+vllm-ascend@main 2ce33d0e080b6791f8a004abc584fb532e2d2927 → cf6f2502e26b05193af3e09ba563420dd2a50447；新增 0 / 删除 0 / 变更 0。
+
+## [2026-12-06] ingest | 参数增量
+
+vllm-ascend@releases/v0.34.0 3e9703661a490979ab930e86df6b62a7bd09345f → e13a7c6ef57a3401c49523ee4991915e4b788a54；新增 0 / 删除 0 / 变更 0。
+
+## [2026-12-06] review | 周期维护
+
+本轮维护失败，检查点已保留；独立步骤继续执行，模型连接检查失败时暂缓依赖它的任务。详见 wiki/_jobs/sync/last-run.json 和同目录逐次运行记录；失败项下轮可续跑。

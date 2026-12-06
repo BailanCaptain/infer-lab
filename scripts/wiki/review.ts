@@ -84,6 +84,7 @@ const LOG = "wiki/log.md";
 function allowed(write: Write): boolean {
   const { path, before, after } = write;
   if (/^wiki\/diagrams\/[a-z0-9]+(?:-[a-z0-9]+)*\.(yaml|svg)$/.test(path)) return after !== null;
+  if (/^wiki\/slices\/[a-z0-9]+(?:-[a-z0-9]+)*\.yaml$/.test(path)) return after !== null;
   if (path === REGISTRY || path === "wiki/index.md" || path === "wiki/log.md") return after !== null;
   if (/^wiki\/(concepts|params|sources)\/[a-z0-9][a-z0-9-]*\.md$/.test(path)) return after !== null;
   if (/^wiki\/_drafts\/[a-z0-9][a-z0-9-]*\.md$/.test(path)) return before !== null && after === null;

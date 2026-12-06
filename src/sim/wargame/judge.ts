@@ -7094,7 +7094,10 @@ export function judgeWarGameSubmission(submission: WarGameSubmission): WarGameJu
   };
 
   // ② CLI 非空、Shell 可执行语句（heredoc/exit/包装器/Docker边界）、合法语法与零 unknownFlags 校验
-  const targetVer: UpgradeTargetVersion = scenario.version === "main" ? "main" : "v0.30.0";
+  const targetVer: UpgradeTargetVersion =
+    scenario.version === "main" || scenario.version === "v0.34.0" || scenario.version === "v0.32.0rc"
+      ? scenario.version
+      : "v0.30.0";
   const canonP = inspectAndCanonicalizeSubmission(
     submission.commandText,
     targetVer,

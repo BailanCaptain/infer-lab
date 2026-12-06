@@ -323,6 +323,33 @@ const NAMED_PAINT_MAP: Record<string, string> = {
   transparent: "none",
 };
 
+export const CANONICAL_SANS_FONT =
+  "'Inter Variable','Noto Sans SC','PingFang SC','Microsoft YaHei',system-ui,sans-serif";
+export const CANONICAL_MONO_FONT =
+  "'JetBrains Mono',Consolas,Menlo,'Noto Sans SC','PingFang SC','Microsoft YaHei',monospace";
+
+const FONT_VAR_RE = /^var\(--font-(?:sans|mono|display)\)$/;
+const MONO_FONT_TOKEN_RE =
+  /^(?:monospace|ui-monospace|sfmono-regular|jetbrains mono|consolas|menlo|monaco|courier|courier new|fira code|source code pro|liberation mono|dejavu sans mono)$/i;
+const SANS_FONT_TOKEN_RE =
+  /^(?:sans-serif|system-ui|-apple-system|blinkmacsystemfont|inter|inter variable|pingfang sc|microsoft yahei|segoe ui|helvetica|helvetica neue|arial|roboto)$/i;
+
+export function hasSvgCjkFontFallback(value: string): boolean {
+  const trimmed = value.trim();
+  if (FONT_VAR_RE.test(trimmed)) return true;
+  return trimmed
+    .split(",")
+    .map((part) => part.trim())
+    .includes("'Noto Sans SC'");
+}
+
+function canonicalizeFontFamily(parts: readonly string[]): string | null {
+  const stripped = parts.map((p) => p.replace(/^'|'$/g, ""));
+  if (stripped.some((t) => MONO_FONT_TOKEN_RE.test(t))) return CANONICAL_MONO_FONT;
+  if (stripped.some((t) => SANS_FONT_TOKEN_RE.test(t))) return CANONICAL_SANS_FONT;
+  return null;
+}
+
 function normalizeAttrValue(name: string, rawValue: string): string {
   const trimmed = rawValue.trim();
   if (NONNEG_PX_ATTRS.has(name)) {
@@ -341,23 +368,23 @@ function normalizeAttrValue(name: string, rawValue: string): string {
     return rawValue;
   }
   if (name === "font-family") {
-    // Already valid as-is: keep exact bytes untouched.
-    if (allowedAttribute("font-family", rawValue)) return rawValue;
+    // Already valid AND has CJK sans fallback (or var(--font-*)): keep exact bytes untouched.
+    if (allowedAttribute("font-family", rawValue) && hasSvgCjkFontFallback(rawValue)) return rawValue;
     const unquoted = trimmed.replace(/&quot;/g, "'").replace(/"/g, "'");
-    const parts = unquoted
-      .split(",")
-      .map((part) => {
-        const p = part.trim();
-        if (/^'[A-Za-z0-9 _-]+'$/.test(p) || /^[A-Za-z0-9_-]+$/.test(p) || /^var\(--font-/.test(p)) {
-          return p;
-        }
-        if (/^[A-Za-z0-9_-]+(?: [A-Za-z0-9_-]+)+$/.test(p)) {
-          return `'${p}'`;
-        }
+    const parts = unquoted.split(",").map((part) => {
+      const p = part.trim();
+      if (/^'[A-Za-z0-9 _-]+'$/.test(p) || /^[A-Za-z0-9_-]+$/.test(p) || /^var\(--font-/.test(p)) {
         return p;
-      })
-      .join(", ");
-    return allowedAttribute("font-family", parts) ? parts : unquoted;
+      }
+      if (/^[A-Za-z0-9_-]+(?: [A-Za-z0-9_-]+)+$/.test(p)) {
+        return `'${p}'`;
+      }
+      return p;
+    });
+    const joined = parts.join(", ");
+    if (!allowedAttribute("font-family", joined)) return unquoted;
+    if (hasSvgCjkFontFallback(joined)) return joined;
+    return canonicalizeFontFamily(parts) ?? joined;
   }
   return rawValue;
 }
@@ -556,6 +583,12 @@ export function validateNativeSvg(
       if (isRoot && attr.name === "xmlns") continue;
       if (!allowedAttribute(attr.name, attr.value, el.tagName)) {
         issues.push(`不允许的 SVG 属性或值 <${el.tagName} ${attr.name}>`);
+        continue;
+      }
+      if (attr.name === "font-family" && !hasSvgCjkFontFallback(attr.value)) {
+        issues.push(
+          `原生 SVG <${el.tagName} font-family="${attr.value}"> 缺少 'Noto Sans SC' 中文字体兜底（Windows 下会回退新宋体），请改用 var(--font-sans) / var(--font-mono) 或包含 'Noto Sans SC' 的规范字体栈`,
+        );
         continue;
       }
       if (

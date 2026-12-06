@@ -13,8 +13,8 @@ pins:
       - WeightSwitchConfig
       - WeightLoadPartition
       - prepare_layer_for_parallel_weight_load
-  - source: 'vllm-ascend@8d6180e2:vllm_ascend/attention/sfa_v1.py#L912-L936'
+  - source: 'vllm-ascend@9228f19e:vllm_ascend/attention/sfa_v1.py#L1018-L1045'
     symbols:
       - ParallelOProjection
       - o_proj_full_pools
-      - prepare_weight_load
+      - enable_pcp_o_proj_weight_sharding

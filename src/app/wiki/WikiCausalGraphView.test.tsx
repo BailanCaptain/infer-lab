@@ -218,7 +218,7 @@ describe("WikiCausalGraphView 有向因果三栏、Core-26 进度与参数爆炸
     expect(throwingStore.isRead("mla", pages)).toBe(true);
   });
 
-  it("渲染 12 章分区地图、参数爆炸半径筛选、互斥警示框与切换聚焦及文章页头星图入口", async () => {
+  it("渲染 13 章分区地图、参数爆炸半径筛选、互斥警示框与切换聚焦及文章页头星图入口", async () => {
     const rev = "3".repeat(64);
     const aligned = resolveAlignedGraphEdges({
       revision: rev,
@@ -280,7 +280,7 @@ describe("WikiCausalGraphView 有向因果三栏、Core-26 进度与参数爆炸
     expect(paramHtml).toContain('data-testid="graph-node-enable-super-kernel-ce990e186bfa"');
     expect(paramHtml).not.toContain('data-testid="graph-node-matmul-and-weights"');
 
-    // 校验真实生产快照：12 章完整分区、调参枢纽命中与单篇文章页头星图入口
+    // 校验真实生产快照：13 章完整分区、调参枢纽命中与单篇文章页头星图入口
     const realState = getReaderState();
     const realToc = buildToc(realState.pages);
     expect(realToc).toHaveLength(12);

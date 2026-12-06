@@ -37,16 +37,16 @@
     <circle cx="612" cy="28" r="12" fill="#087f73"/>
     <text x="612" y="32.5" text-anchor="middle" font-size="12.5" font-weight="700" fill="#ffffff">3</text>
     <text x="632" y="33" font-size="14.5" font-weight="700" fill="#17211f">宽槽合批摊薄搬运（提升复用）</text>
-    <text x="632" y="57" font-size="13" fill="#4d5652">Prefill 整段并算或扩大并发合批规模</text>
+    <text x="632" y="57" font-size="13" fill="#4d5652">预填充 Prefill 整段并算或扩大并发合批</text>
     <text x="632" y="79" font-size="13" fill="#4d5652">搬一次权重同时喂饱成百上千个位置</text>
     <text x="632" y="101" font-size="13" fill="#66716d">把运行点从左坡带宽区推向右顶算力区</text>
   </g>
   <g id="callout-4">
     <circle cx="24" cy="565" r="12" fill="#c95b3c"/>
     <text x="24" y="569.5" text-anchor="middle" font-size="12.5" font-weight="700" fill="#ffffff">4</text>
-    <text x="44" y="570" font-size="14.5" font-weight="700" fill="#17211f">Decode 典型落点：大石磨等细粮</text>
+    <text x="44" y="570" font-size="14.5" font-weight="700" fill="#17211f">解码 Decode 落点：大石磨等细粮</text>
     <text x="44" y="594" font-size="13" fill="#4d5652">单调抬高芯片峰值算力救不了细吸管</text>
-    <text x="44" y="617" font-size="13" fill="#4d5652">需靠量化缩体积、MLA/GQA 减读量破局</text>
+    <text x="44" y="617" font-size="13" fill="#4d5652">需靠量化压缩与减少 KV 缓存读量破局</text>
   </g>
   <g id="callout-5">
     <circle cx="468" cy="565" r="12" fill="#087f73"/>

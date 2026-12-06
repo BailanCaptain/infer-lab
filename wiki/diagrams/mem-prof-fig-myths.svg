@@ -44,7 +44,7 @@
   <text x="736" y="163" text-anchor="middle" font-size="12" font-weight="700" fill="#8f3229">↑ 晚于第④步切池，全靠预算外买单！</text>
 
   <!-- 64 GiB Exact Proportional Ruler -->
-  <text x="36" y="194" font-size="12.5" font-weight="700" fill="#065f56">预算内 92% = 58.88 GiB（权重 + 试跑 Torch 峰值 + non_torch_increase 联合扣账）</text>
+  <text x="36" y="194" font-size="12.5" font-weight="700" fill="#065f56">预算内 92% = 58.88 GiB（权重 + 试跑激活峰值 + 非 Torch 增量联合扣账）</text>
   <text x="864" y="194" text-anchor="end" font-size="12.5" font-weight="700" fill="#8f3229">预算外 8% = 5.12 GiB</text>
 
   <rect x="36" y="204" width="210" height="20" rx="3" fill="#c78300"/>
@@ -55,7 +55,7 @@
   <text x="141" y="244" text-anchor="middle" font-size="12" font-weight="700" fill="#936300">静态权重</text>
   <text x="329" y="244" text-anchor="middle" font-size="12" font-weight="700" fill="#7a3a6a">试跑峰值 + HCCL 缓冲</text>
   <text x="592" y="244" text-anchor="middle" font-size="12" font-weight="700" fill="#3a4f93">可用 KV cache 块池尾款</text>
-  <text x="804" y="244" text-anchor="middle" font-size="12" font-weight="700" fill="#8f3229">ACLGraph 等</text>
+  <text x="804" y="244" text-anchor="middle" font-size="12" font-weight="700" fill="#8f3229">静态图等</text>
 
   <text x="450" y="276" text-anchor="middle" font-size="12" fill="#4d5652">总尺 64.00 GiB（示意标尺）：录图后日志另按 <tspan font-family="var(--font-mono)" font-weight="600">redundancy_buffer = 150 MiB</tspan> 给出显式 <tspan font-family="var(--font-mono)" font-weight="600">--kv-cache-memory</tspan> 建议值</text>
 </svg>

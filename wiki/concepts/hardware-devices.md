@@ -50,40 +50,20 @@ sources:
   - >-
     https://e.huawei.com/cn/documents/products/computing/b0b253c4d5da4e05ba80a39e3dc65fd2
   - 'https://e.huawei.com/cn/products/computing/ascend/atlas-800t-a2'
-  - >-
-    https://github.com/vllm-project/vllm-ascend/blob/0576b6471c7a35707920a665352391d33c77451c/docs/source/tutorials/models/GLM5.3-Flash.md
   - 'vllm-ascend@c09d3e20:docs/source/getting_started/installation/supported_hardware.inc.md#L1-L6'
   - 'vllm-ascend@c09d3e20:docs/source/getting_started/quick_start/ascend_image/atlas-a3.inc.md#L26-L55'
   - 'vllm-ascend@c09d3e20:docs/source/getting_started/quick_start/online/qwen3-0.6b-310p.inc.md#L1-L18'
-  - 'vllm-ascend@c09d3e20:docs/source/user_guide/support_matrix/supported_models.md#L40-L69'
   - >-
     raw:sha256-9a71c5e275ab2ca3591da54fcaba5bb8a352680d097760b4adf5f7e8a6d65d13.md#L1-L366
   - 'vllm-ascend@c09d3e20:vllm_ascend/device/hardware.py#L16-L76'
-  - 'vllm-ascend@c09d3e20:vllm_ascend/device/device_config.py#L23-L77'
   - 'vllm-ascend@c09d3e20:vllm_ascend/device/hardware_profile.py#L42-L249'
-  - 'vllm-ascend@c09d3e20:vllm_ascend/device/hardware_profile.py#L284-L401'
-  - 'vllm-ascend@c09d3e20:vllm_ascend/platform.py#L89-L99'
-  - 'vllm-ascend@c09d3e20:vllm_ascend/platform.py#L171-L173'
   - 'vllm-ascend@c09d3e20:vllm_ascend/platform.py#L231-L244'
   - 'vllm-ascend@c09d3e20:vllm_ascend/cpu_binding.py#L736-L744'
   - 'vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L145-L170'
   - 'vllm-ascend@c09d3e20:vllm_ascend/worker/worker.py#L391-L525'
-  - 'vllm-ascend@c09d3e20:vllm_ascend/worker/worker.py#L578-L610'
   - 'vllm@ced6857a:vllm/distributed/parallel_state.py#L1772-L2240'
-  - 'vllm-ascend@2c59ff10:vllm_ascend/utils.py#L824-L872'
-  - 'vllm-ascend@2c59ff10:vllm_ascend/platform.py#L275-L281'
-  - 'vllm-ascend@2ed6cbba:vllm_ascend/utils.py#L786-L834'
-  - 'vllm-ascend@2ed6cbba:vllm_ascend/platform.py#L274-L280'
-  - 'vllm-ascend@8d6180e2:vllm_ascend/device/hardware_profile.py#L272-L509'
-  - 'vllm-ascend@8d6180e2:vllm_ascend/platform.py#L260-L273'
-  - 'vllm-ascend@db701c1f:vllm_ascend/worker/worker.py#L395-L597'
-  - 'vllm-ascend@db701c1f:vllm_ascend/utils.py#L905-L931'
-  - 'vllm@0fc695fc:vllm/distributed/parallel_state.py#L1535-L1875'
 verified:
-  - releases/v0.23.0
-  - releases/v0.26.0rc
   - releases/v0.30.0
-  - main
 evidence: C
 relations:
   - to: roofline-and-metrics
@@ -93,7 +73,7 @@ relations:
     kind: builds-on
     note: 复用 Qwen3-8B 与 Qwen3-30B-A3B 的总参数、激活参数与精度口径，核算各族硬件的选卡边界
 contradicts: []
-updated: '2026-11-18'
+updated: '2026-12-03'
 rawSources:
   - >-
     raw/sha256-4ad0a826ee278a8aae4b53a6b9dd14ca60685672bead700eda86212d11dd24a5.md
@@ -111,7 +91,7 @@ rawSources:
 file: hardware-plate-cutaway
 ```
 
-顺着上面的立体拆解剖面，可以把**物理空间装配**与**软件绑定路径**上的三个关键边界一一对上（同机五级存储介质与数据搬运见 [存储层级与数据搬运](memory-hierarchy-and-data-movement.md)，芯片内部的计算核分工见 [AI Core](ai-core.md)，整座机房的机柜网络与共享存储见 [大规模推理集群基础设施](cluster-infrastructure-and-storage.md)；也可以直接切入 3D 硬件舞台对照实物：[Atlas 800T A2 4U 内部拆解](#/hardware?vendor=ascend&model=atlas-800t-a2&level=2)、[Atlas 800I A3 10U 64×400GE 背板](#/hardware?vendor=ascend&model=atlas-800i-a3&level=1&rear=1) 与 [Atlas 300I Duo PCIe 标卡](#/hardware?vendor=ascend&model=atlas-800-3000&level=3)）：
+顺着上面的立体拆解剖面，可以把**物理空间装配**与**软件绑定路径**上的三个关键边界一一对上（同机五级存储介质与数据搬运见 [存储层级与数据搬运](memory-hierarchy-and-data-movement.md)，芯片内部的计算核分工见 [AI Core](ai-core.md)，整座机房的机柜网络与共享存储见 [大规模推理集群基础设施](cluster-infrastructure-and-storage.md)；也可以直接切入 3D 五级硬件孪生舞台逐层下钻：[42U 整柜视角](#/hardware?level=0)、[8 卡服务器主板拆解](#/hardware?level=2)、[单张 NPU 模组与标卡](#/hardware?level=3) 以及 [Atlas 800I A3 10U 背板](#/hardware?vendor=ascend&model=atlas-800i-a3&level=1&rear=1)）：
 
 1. **物理板卡不一定只含 1 个逻辑 `Device`**：在 **Atlas A2** 单芯板卡上，1 张物理卡搭载 1 颗计算裸片（Die）与配套显存，对应 1 个 `/dev/davinciX` 逻辑设备；而在 **Atlas A3** 双裸片（dual-Die）板卡上，1 张物理卡封装了 **2 颗片间高速互联的计算裸片**，系统会暴露出成对的 2 个逻辑设备（如 `/dev/davinci0` 与 `/dev/davinci1`），单台 8 物理模组服务器在软件眼里就是 **16 个逻辑 NPU（`davinci0..15`）**。
 2. **程序按 `ASCEND_RT_VISIBLE_DEVICES` 认领逻辑编号**：宿主机可能有 8 个或 16 个 `/dev/davinci*`，但进程通过环境变量 `ASCEND_RT_VISIBLE_DEVICES=2,3` 过滤后，只会看见重映射为本地 `0, 1` 的两个逻辑 `Device`，并在选定设备后才分配显存、提交算子。
@@ -136,10 +116,10 @@ $$W_{\text{GiB}} = \frac{N_{\text{params}} \times b_{\text{elem}}}{2^{30}}, \qqu
 
 | 硬件家族（`AscendDeviceType`） | 代表产品型号 | `Qwen3-8B`（`8.19B` 稠密）部署形态 | `Qwen3-30B-A3B`（`30.53B` MoE）部署形态 | 关键硬件与软件契约边界 |
 | --- | --- | --- | --- | --- |
-| **Atlas A2**（`A2`） | `Atlas 800T/I A2`、`900 A2 PoD`、`300T A2`（典型 `64 GB/卡`） | 单卡 `TP1` 直接跑 `BF16`（权重约 `15.26 GiB`）或 `W8A8` | `BF16` 权重达 `56.87 GiB`，单卡扣预算后装不下足够 KV，推荐 `2~4` 卡（如 `TP2` 每卡约 `28.44 GiB`）或 `W8A8` | 标准 `NPUWorker`；原生分块 `FP8` 权重加载时回退反量化为 `BF16` |
-| **Atlas A3**（`A3`） | `Atlas 800T/I A3`、`900/9000 A3 SuperPoD`（每逻辑核 `64 GB`） | 单逻辑设备即可放下，但容器挂载须成对挂 `davinci0,1` | 官方推荐 `1~2` 张物理卡（1 张双裸片物理卡即提供 `2` 个 `64 GB` 逻辑设备跑 `TP2`） | `DUAL_CHIP_CARD` 按 `card_id = npu // 2`、`chip_id = npu % 2` 寻址；支持 `CANN_MEGAMOE` |
-| **Atlas 300I DUO**（`_310P`） | `Atlas 300I DUO`、`Atlas 200I Pro` | **不支持 `BF16`**；单芯 `TP1` 跑专用 `Qwen3-8B-W8A8SC`（或小模型 `FP16`）并显式传 `--dtype float16` | **不支持 `BF16`**；采用 `Qwen3-30B-A3B-w8a8-QuaRot-310` 量化权重跑 `TP2` 并显式传 `--dtype float16`（上限 `16k` 上下文） | 走 `NPUWorker310` 与 `FORCE_NZ`；无 `NPUGRAPH_EX`（自动禁用 `npugraph_ex`、`static/super_kernel`），禁装 `triton` |
-| **昇腾 950PR / 950DT**（`A5`） | `950DT`、`950PR`（`96 / 112 / 128 / 144 GB` 档位） | 单设备轻松跑 `BF16` 或原生 `FP8 / MXFP8` | `96 GB / 144 GB` 大显存档可单卡容纳，或启用硬件原生 `MXFP8` 压缩至约一半字节 | `FP8_OPTIMIZED` 适配族；支持 L0C→UB **CV 融合**、原生 `FP8/MXFP8/MXFP4` 与 **Unified Bus** 高速互联（见[昇腾 950 架构](ascend-950-architecture.md)） |
+| **Atlas A2**（`A2`） | `Atlas 800T/I A2`、`900 A2 PoD`、`300T A2`（典型 `64 GB/卡`） | 单卡 `TP1`（张量并行数 1）直接跑 `BF16`（16 位脑浮点，权重约 `15.26 GiB`）或 `W8A8`（权重与激活 8 位量化） | `BF16` 权重达 `56.87 GiB`，单卡扣预算后装不下足够 KV，推荐 `2~4` 卡（如 `TP2` 每卡约 `28.44 GiB`）或 `W8A8` | 标准 `NPUWorker`；原生分块 `FP8`（8 位浮点）权重加载时回退反量化为 `BF16` |
+| **Atlas A3**（`A3`） | `Atlas 800T/I A3`、`900/9000 A3 SuperPoD`（每逻辑核 `64 GB`） | 单逻辑设备即可放下，但容器挂载须成对挂 `davinci0,1` | 官方推荐 `1~2` 张物理卡（1 张双裸片物理卡即提供 `2` 个 `64 GB` 逻辑设备跑 `TP2`） | `DUAL_CHIP_CARD` 按 `card_id = npu // 2`、`chip_id = npu % 2` 寻址；支持 `CANN_MEGAMOE`（CANN 融合大专家算子） |
+| **Atlas 300I DUO**（`_310P`） | `Atlas 300I DUO`、`Atlas 200I Pro` | **不支持 `BF16`**；单芯 `TP1` 跑专用 `Qwen3-8B-W8A8SC`（8 位稀疏压缩量化）或小模型 `FP16` 并显式传 `--dtype float16` | **不支持 `BF16`**；采用 `Qwen3-30B-A3B-w8a8-QuaRot-310`（旋转平滑 8 位量化）权重跑 `TP2` 并显式传 `--dtype float16`（上限 `16k` 上下文） | 走 `NPUWorker310` 与 `FORCE_NZ`（强制昇腾分形块排布）；无 `NPUGRAPH_EX`（自动禁用扩展图编译后端、`static/super_kernel`），禁装 `triton` |
+| **昇腾 950PR / 950DT**（`A5`） | `950DT`、`950PR`（`96 / 112 / 128 / 144 GB` 档位） | 单设备轻松跑 `BF16` 或原生 `FP8 / MXFP8` | `96 GB / 144 GB` 大显存档可单卡容纳，或启用硬件原生 `MXFP8`（微缩放 8 位块浮点）压缩至约一半字节 | `FP8_OPTIMIZED` 适配族；支持 `L0C→UB`（矩阵累加区直通向量缓冲）**CV 融合**（矩阵核与向量核片上直通）、原生 `FP8/MXFP8/MXFP4`（微缩放 4 位块浮点）与 **Unified Bus** 高速互联（见[昇腾 950 架构](ascend-950-architecture.md)） |
 
 把上表落到真实机房常见的三款整机形态上，单看“服务器插了几张物理模组”仍不够，还要核对每块物理模组或 PCIe 板卡向驱动暴露出几个逻辑 `davinci` 设备：
 
@@ -165,7 +145,7 @@ file: hardware-plate-slot-die-cutaway
 | 裸片、板卡、服务器、机柜 | 硅片、显存与网口物理装在哪里 | 硬件包含关系；双裸片或直出网口形态按具体产品手册核对 |
 | 逻辑 `Device` | 进程在哪分配显存、向谁提交算子 | 运行时枚举后经 `ASCEND_RT_VISIBLE_DEVICES` 过滤重编号 |
 | `rank` 与通信组 | 哪些分布式工作进程按约定协同 | 本地设备号加节点偏移组成全局 `rank`，由 **HCCL** 建组 |
-| `TP`、`EP`、`DP`、`PP` | 模型矩阵、专家与请求怎样切分 | **TP** 切同层矩阵、**EP** 分散完整专家，结果靠物理链路收发 |
+| `TP`、`EP`、`DP`、`PP` | 模型矩阵、专家与请求怎样切分 | **TP**（张量并行）切同层矩阵、**EP**（专家并行）分散完整专家、**DP**（数据并行）分摊并发请求、**PP**（流水线并行）按层分段，结果靠物理链路收发 |
 
 理解多卡等待，核心是分清三类硬件互联与一层通信软件（集合通信原语与通信库分层详见[集合通信原语](collective-communication.md)与 [CANN 与 HCCL](cann-hccl.md)）：
 
@@ -180,7 +160,7 @@ file: hardware-plate-slot-die-cutaway
 | 互联对象 | 官方标称理论峰值 | 统计口径与换算说明 | 推理部署切分启示 |
 | --- | --- | --- | --- |
 | **机内 HCCS** | **392 GB/s** | 每路 AI 处理器的 **7 条 HCCS 链路聚合值**，8 路处理器组成两两直连的 Full Mesh（白皮书表 5-2 未标明单向/双向口径，不可当成任意两卡间单条链路速率） | 承接每层反复同步的 `TP All-Reduce` 或高带宽机内 `EP` |
-| **跨机 RoCE 端口** | **200 Gbit/s / 端口**（整机提供 **8 个 200GE QSFP 口**） | 单网络接口线速（小写 `b` 为 bit，大写 `B` 为 Byte）；NPU 可直出网口，未扣除以太网与 RDMA 协议头开销 | 带宽比机内聚合低一个数量级，适合放 `DP`、`PP` 或跨机 `EP` 激活派发，忌跨机切细粒度 `TP` |
+| **跨机 RoCE 端口** | **200 Gbit/s / 端口**（整机提供 **8 个 200GE QSFP** 高速光模块网口） | 单网络接口线速（小写 `b` 为 bit，大写 `B` 为 Byte）；NPU 可直出网口，未扣除以太网与 RDMA 协议头开销 | 带宽比机内聚合低一个数量级，适合放 `DP`、`PP` 或跨机 `EP` 激活派发，忌跨机切细粒度 `TP` |
 
 把单个 `200 Gbit/s` RoCE 端口的位速率按十进制换算为字节速率（示意换算，不代表应用层有效吞吐）：
 
@@ -192,12 +172,12 @@ $$\text{Rate}_{\text{RoCE, port}} = \frac{200\text{ Gbit/s}}{8\text{ bit/B}} = 2
 file: hardware-fig-tp-hccs-vs-ep-roce
 ```
 
-按历史 GLM-5.3-Flash 双机部署算例（钉住 `vllm@0fc695fc + vllm-ascend@db701c1f`）核对上图中的四笔关键账：
+按上图这套典型的双机 16 卡 MoE 拓扑（`2 × Atlas 800 A2`、`TP8 / DP2 / EP16`）核对四条跨卡分工铁律：
 
-- **节点与角色分工**：每台机器本地看见设备 `0..7`，全局 `rank` 分别为 `0..7` 与 `8..15`。启动期 A0 核心功能角色示意共 `20` 个（含 16 个每卡 Worker 与前端/协调/引擎角色，详见[双机部署启动与权重子账](glm-5-3-flash-two-node.md#启动时发生了什么)），所列语言权重子账约 `20.58 GiB/卡`（已含主干与 MTP 主要语言层权重；MTP 旋转矩阵缓冲、视觉塔权重与量化辅助张量如 scale/offset 等另计）。
-- **高频 TP 全留机内 HCCS**：在关闭序列并行 `SP`、共享专家按 `TP` 切分的前提下，主干 45 层（前 3 层稠密前馈 + 后 42 层 MoE）每层 2 次加词嵌入后 1 次、整趟共 **91 次 `All-Reduce`** 全部留在各自机器内部走 `HCCS`（详见 [TP 通信账](tensor-parallel.md#从一层走到整次前向r1-的通信账)与 [EP](expert-parallel.md)）。
-- **跨机 RoCE 仅传远端专家激活**：只有进入 42 个 MoE 层、命中落在另一台机器上的路由专家时，才经 `RoCE` 跨机发送本次 token 的激活向量并收回结果；专家权重始终常驻持有卡。因此机器 1 即使当前没有收到本地客户端请求，也会协助处理机器 0 上[示例请求 R1 的跨机专家计算](one-request.md#第-4-站-逐层前向每张卡上的形状通信和字节)。
-- **`v0.30.0` 单节点免跨跳演进**：新版食谱把同一模型放到单台 16 逻辑设备的 **Atlas A3** 或 8 卡 `96 GB` 的 **950DT**（`MXFP8`）上时，单节点即可装下全部专家，从而省去跨机 RoCE 跳数（现场对比带宽时仍须区分 **800T A2** 与 **800I A2** 等具体子型号）。
+- **节点与逻辑编号分工**：两台机器各自在本地看见设备 `0..7`，全局 `rank` 分别为 `0..7` 与 `8..15`。每张卡由 1 个 Worker 进程绑定，配合前端 API 与引擎核心进程组成整套服务。
+- **高频 TP 全留机内 HCCS**：每层的注意力输出投影与前馈降维投影后都要执行逐元素求和的 `All-Reduce`，通信频次极高，因此机内 8 卡组成独立的 `TP8` 通信组，全部留在 `HCCS Full Mesh` 高速域内完成，不出机箱（详见[张量并行](tensor-parallel.md)与[专家并行](expert-parallel.md)）。
+- **跨机 RoCE 仅传远端专家激活**：路由专家权重按 `EP16` 分散常驻各卡，绝不跨机搬运权重；只有当 MoE 层的 token 路由命中落在另一台机器上的专家时，才经 `RoCE` 外发激活向量并收回结果。因此两台 `DP` 机器合起来才持有完整专家集合，任一节点即便此刻没有本地请求，也会协助处理对端发来的远端专家计算。
+- **`v0.30.0` 单节点免跨跳演进**：若把大模型部署到单台 16 逻辑设备的 **Atlas A3** 或 8 卡大显存的 **昇腾 950DT**（原生 `MXFP8`）上，单节点即可容纳全部专家，从而消除跨机 RoCE 跳数（现场对比带宽时仍须区分 **800T A2** 与 **800I A2** 等具体子型号）。想查看历史双机 16 卡异构 MoE 全案（`20` 角色启动账、`20.58 GiB/卡` 语言子账与 `91` 次机内 TP 归约），见独立分册[GLM-5.3-Flash 双机并行与通信](glm-5-3-flash-parallel-comm.md#双机-16-卡通信域218-个同步边界与-hccl-缓冲账)。
 
 ## 超节点与内存池化会改变这些边界吗？
 
@@ -223,11 +203,22 @@ file: hardware-fig-myths
 - **「默认 wheel 包和 `BF16` 精度可以通跑 Atlas 300I DUO（`310P`）。」** 错。运行期由 `check_ascend_device_type()` 比对 `get_soc_version()`，跨卡族混跑直接抛 `RuntimeError`；`310P` 必须换专属镜像、显式传 `--dtype float16` 且关闭 `npugraph_ex`。
 - **「HCCL 就是 HCCS、RoCE 必须经过主机网卡、两台 DP 机器各自存完整模型。」** 三半都错。HCCL 是统一编排集合通信与点对点收发的软件通信库，底层可走 HCCS / UB / RoCE（且部分机型 RoCE 由 NPU 裸片直出）；在跨机 `EP16` 部署中，两台 DP 机器合起来才持有一份完整的路由专家集合。
 
+## 生产边界与防坑速查表
+
+| 边界项 / 常见踩坑 | 触发条件与精确约束（`v0.30.0` 主基线） | 失败表现与工程处置 |
+| --- | --- | --- |
+| **安装包与物理硅片家族失配** | 默认 `pip install vllm-ascend` wheel 面向 `A2`；启动时 `check_ascend_device_type()` 校验 `get_soc_version()` | 误跑在 `A3 / 310P / A5` 上立即抛 `RuntimeError`；换对应硬件镜像或按 `SOC_VERSION` 重编 |
+| **Atlas A3 双裸片容器挂载漏配对** | `DUAL_CHIP_CARD` 按 `card_id = npu // 2`、`chip_id = npu % 2` 寻址，同张物理卡暴露成对 `davinci` 节点 | 须成对挂载同卡节点（如 `/dev/davinci0,1`），单挂奇数节点会破坏拓扑与绑核 |
+| **Atlas 300I DUO（`310P`）精度与图边界** | `310P` 不支持 `BF16`，走 `NPUWorker310` 与 `FORCE_NZ`，无 `NPUGRAPH_EX` | 即使加载 `310P` 专用量化权重也须显式传 `--dtype float16`，关闭 `npugraph_ex` 且勿装 `triton` |
+| **标称 `64 GB` vs OS 可见总量 `60.96 GiB`** | `aclrtGetMemInfo` / `mem_get_info` 返回值已扣除系统底层预留（`910B3` 真机差额约 `3.04 GiB`） | 预算估算须以运行时可见总量为准，绝不可拿宣传 `64 GB` 硬减权重 |
+| **显式 `kv_cache_memory_bytes` 仍受启动门禁约束** | `_init_device()` 空闲显存检查早于预算分配，且显式字节下仍须跑 `profile_run()` 触发编译 | 报 `Free memory on device ... is less than desired` 时先清同卡残留进程或下调 `u` |
+| **机内 HCCS 与跨机 RoCE 带宽混算** | `800T A2` `392 GB/s` 为 7 链聚合理论值；单口 `200GE RoCE` 线速折合 `25 GB/s`（未扣协议头） | 高频逐层 `TP` 锁在机内 `HCCS / UB`，跨机 `RoCE` 仅承载 `DP / PP` 或远端 `EP` 激活 |
+
 ## 对照源码
 
 ### 怎么开
 
-启动前按目标卡型选择对应镜像并配置设备可见性与网络接口（单机挂载细节见[容器与起服务清单](ascend-env-and-serve.md)，双机网络示例见[双机部署怎么开](glm-5-3-flash-two-node.md#怎么开)）：
+启动前按目标卡型选择对应镜像并配置设备可见性与网络接口（单机挂载细节见[容器与起服务清单](ascend-env-and-serve.md)）：
 
 - **设备选择与拓扑约束**：`ASCEND_RT_VISIBLE_DEVICES=0,1,2,3,4,5,6,7` 限定当前进程可见设备并将其按顺序重映射为本地 `0..N-1`；Atlas A3 容器至少成对挂载 `/dev/davinci0` 与 `/dev/davinci1`；Atlas 300I DUO（`310P`）即使加载 `310P` 专用量化权重（如 `W8A8SC` / `QuaRot-310`）也须显式传 `--dtype float16`，并配合 `FULL_DECODE_ONLY`、关闭 `enable_npugraph_ex`。跨机通信按现场网卡填写 `HCCL_IF_IP` 与 `HCCL_SOCKET_IFNAME`。
 - **运行时与框架初始化链**：CANN 层通过 `aclrtGetDeviceCount()` 枚举可见设备数，选定 `Device` 后用 `aclrtGetMemInfo` 查询已扣除系统预留的设备内存。在 `vllm-ascend` 中，`NPUPlatform` 声明 `device_type = "npu"`、可见变量与 `get_device_name()`（平台契约详见 [NPUPlatform](npu-platform.md)）；随后 `NPUWorker.init_device()` 调用 `_init_device()` 完成 DP 本地偏移、`torch.npu.set_device()` 绑定、空闲显存快照校验与 HCCL 分布式建组，再创建 `ModelRunner`（完整冷启动时序见 [Worker 生命周期](npu-worker-lifecycle.md)）：
@@ -238,39 +229,18 @@ file: hardware-device-startup
 
 ### 会报什么错
 
-- **`Current device type: ... does not match the installed version's device type`（`RuntimeError`）**：`NPUWorker.__init__` 调用 `check_ascend_device_type()` 发现运行期 `get_soc_version()` 与当前安装包编译期家族不一致（如拿默认 `A2` wheel 在 `A3 / 310P / 950` 上运行），须切换对应硬件后缀镜像或按 `SOC_VERSION` 重装。
+- **`Current device type: ... does not match the installed version's device type`（`RuntimeError`）**：`NPUWorker.__init__` 调用 `check_ascend_device_type()` 发现运行期 `get_soc_version()` 与当前安装包编译期家族不一致，须切换对应硬件后缀镜像或按 `SOC_VERSION` 重装。
 - **`DP adjusted local rank ... is out of bounds for ... devices`**：DP 本地偏移后的 `local_rank` 超出当前 `torch.npu.device_count()`，先核对容器挂载的 `/dev/davinci*`、`ASCEND_RT_VISIBLE_DEVICES` 与本机 DP/TP 乘积。
-- **`Free memory on device ... is less than desired GPU memory utilization`**：`_init_device()` 中 `MemorySnapshot` 检测到启动空闲显存低于 `total_memory * gpu_memory_utilization`。注意即使显式指定 `kv_cache_memory_bytes` 跳过自动内存测量计算，源码仍会调用 `profile_run()` 触发模型编译，且不会绕过更早执行的 `_init_device()` 启动空闲显存检查。
+- **`Free memory on device ... is less than desired GPU memory utilization`**：`_init_device()` 中 `MemorySnapshot` 检测到启动空闲显存低于 `total_memory * gpu_memory_utilization`。
 - **跨机分布式初始化卡住**：能枚举本机设备只证明本地运行时就绪；卡在建组时须逐端核对两端 `HCCL_IF_IP`、`HCCL_SOCKET_IFNAME`、防火墙端口、全局 `rank` 与总 `world_size`。
 
 ### 开销和什么时候别开
 
 多卡并行能分摊静态权重与激活开销，但每扩一档都会增加集合同步、通信缓冲和跨机传输成本；高频逐层同步的 `TP` 应留在机内 `HCCS / UB` 域，跨机网络优先承载 `DP`、`PP` 或专家容量受限时的 `EP`。`MemFabric / MemCache` 仅在确有跨节点历史状态复用需求、软硬件配套齐备且缓存命中收益足以覆盖远端传输与布局恢复开销时引入。
 
-### 版本差异
-
-硬件物理规格不随框架分支改变，跨版本演进集中在**硬件家族抽象方式**与**平台总显存查询守卫**两处（历史 GLM 双机算例固定在 `db701c1f`，不套用新分支实现）：
-
-| 核对维度 | `v0.23.0` (`2c59ff10`) | `v0.26.0rc` (`2ed6cbba`) | `v0.30.0` (`c09d3e20`) | `main` (`8d6180e2`) |
-| --- | --- | --- | --- | --- |
-| 平台身份与可见变量 | `device_type = "npu"`，`ASCEND_RT_VISIBLE_DEVICES` | 同左 | 同左 | 同左 |
-| 四族识别与能力分流 | `utils.py` 内置 `AscendDeviceType` 与 `assert` 校验（`A3` 运行码 `250..255`），业务侧散落判断 [C25] | 同 `v0.23.0`（位于 `utils.py:786–834`）[C27] | 拆出 `vllm_ascend/device/` 三模块：`hardware.py`（`A3` 扩至 `250..256`）[C13]、`device_config.py`（改抛 `RuntimeError`）[C14] 与不可变 `HardwareProfile` 语义契约 [C15][C16] | 沿用三模块 `HardwareProfile` 架构并继续扩充新算子与缓存能力契约 [C29] |
-| `get_device_total_memory(0)` | 默认参数 `device_id=0`（非卡数），直接抛 `NotImplementedError` 防过早初始化 | 同左 | 未初始化 `torch.npu` 时仍抛异常；已初始化后调 `mem_get_info(device_id)` 返回总量 [C19] | 同 `v0.30.0`（位于 `platform.py:260–273`） |
-
 ### 源码位置
 
-**来源索引（编号对应 frontmatter `sources`）**
-
-- 主机、NPU 与 CANN 软件栈分工：昇腾官方 CANN 架构说明 [S1]；设备枚举 `aclrtGetDeviceCount` 与 HCCL 参与者文档 [S2]；选卡后 `aclrtGetMemInfo` 查询及系统预留边界 [S3]。
-- Atlas A3 内存池化 `MemFabric / MemCache` 分层实践：昇腾官方技术文章 [S4]。
-- **HCCS 与 RoCE 官方峰值出处**：华为《Atlas 800T A2 训练服务器 技术白皮书》第 16 版（2026-05-12）§5.1 表 5-1/5-2（印刷页 36–37、PDF 第 45–46 页：每处理器 `64 GB`、7 条 HCCS 最大理论带宽 `392 GB/s`、200GE RoCE）[S5]；Atlas 800T A2 产品页网络规格（整机 8 个 200GE QSFP 口）[S6]；`Qwen3` 静态权重 `GiB` 与 `25 GB/s` 端口字节速率由参数量及十进制位宽公式推导 [D]。
-- `v0.30.0` 四大家族支持列表 [S8]、Atlas A3 双裸片成对挂载 `/dev/davinci0,1` 要求 [S9]、`310P` 必传 `--dtype float16` 与禁 `enable_npugraph_ex` 快速开始 [S10] 及 `Qwen3-Dense / Qwen3-30B-A3B` 支持矩阵 [S11]。
-- `v0.30.0` 核心源码：`NPUPlatform` 声明与 `get_device_name` [C17][C18]；`DUAL_CHIP_CARD` 按 `npu // 2` 寻址 [C20]；无 `NPUGRAPH_EX` 自动降级 `enable_npugraph_ex / static / super_kernel` [C21]；Worker 选卡、显存快照与 `kv_cache_memory_bytes` 下仍跑 `profile_run()` [C22][C23]；上游分布式与 TP/DP 建组 [C24]。
-- 例外 B 历史双机归档对照：钉住双机教程 [S7]、历史镜像 Worker 选卡与量测及上游 TP/DP/EP 建组（`sources` 第 31、33 项）与 SP 共享专家 DP 条件 [C32]（`v0.23.0` / `v0.26.0rc` / `main` 总显存接口另见 `sources` 第 26、28、30 项，原始摘录留存 `rawSources`）。
-
-**待核**
-
-- 现场 Atlas 800 A2 机器的完整子型号、固件版本、运行时 `mem_get_info` 实测总量及系统预留差额（白皮书对应 800T A2 训练服务器，不能替代现场推理机型实测）。
-- 白皮书表 5-2 未注明 `392 GB/s` 的单向/双向统计口径，且本库尚缺同口径机内 HCCS 与跨机 RoCE `All-Reduce` / `All-to-All` 实测有效带宽与时延曲线。
-- 例外 B 历史教程概览曾写“`2 Atlas 800 A2 (64GB × 16)`”而双机操作节写每机暴露 `0..7` 共 8 卡，本库按操作节固定 `2×8`，原文差异留存[来源基线](../sources/glm-5-3-flash-baseline.md)。
-- `MemFabric / MemCache` 官方文章测试基于其特定节点规模与块大小，本站未做超节点池化实测，接入前须按目标软件版本与硬件配套独立验收。
+- **主机、CANN 与超节点官方说明**：CANN 架构说明 [S1]、`aclrtGetDeviceCount` 与 HCCL 参与者文档 [S2]、`aclrtGetMemInfo` 查询与系统预留边界 [S3]、Atlas A3 内存池化 `MemFabric / MemCache` 实践 [S4]。
+- **HCCS 与 RoCE 官方峰值出处**：华为《Atlas 800T A2 训练服务器 技术白皮书》第 16 版 §5.1 表 5-1/5-2（每处理器 `64 GB`、7 条 HCCS 聚合理论峰值 `392 GB/s`、200GE RoCE）[S5] 与 Atlas 800T A2 产品页网络规格（8 个 200GE QSFP 口）[S6]；`Qwen3` 静态权重 `GiB` 与 `25 GB/s` 端口字节速率由参数量及位宽公式推导 [D]。
+- **`v0.30.0` 文档与四族能力档案源码**：四大家族支持列表 [S7]、Atlas A3 双裸片成对挂载 `/dev/davinci0,1` [S8]、`310P` 必传 `--dtype float16` 快速开始 [S9] 及 `Qwen3` 支持矩阵（离线原文摘录见 [S10]）；`device/hardware.py` 家族识别 [C11]、`HardwareProfile` 四族语义能力契约 [C12]、`NPUPlatform` 总显存守卫 [C13]、`DUAL_CHIP_CARD` `npu // 2` 寻址 [C14]、无 `NPUGRAPH_EX` 自动降级 [C15]、Worker 选卡与显存快照 [C16] 及上游分布式建组 [C17]。
+- **待核**：现场推理机型完整子型号、固件版本与 `mem_get_info` 实测预留差额（白皮书对应 800T A2 训练服务器）；`392 GB/s` 未标注单向/双向统计口径，且尚缺同口径机内 HCCS 与跨机 RoCE 实测有效带宽曲线；`MemFabric / MemCache` 跨机复用收益须按目标软件版本与硬件配套独立验收 [I]。

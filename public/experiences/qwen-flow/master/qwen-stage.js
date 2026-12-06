@@ -114,7 +114,14 @@ function labelSpecFor(b, mode) {
   return { x: b.x0 - 3.2, y: cy, z: 0.4, cls: 'rr' };
 }
 
-export function mountQwenStage({ host, mode = 'model', variant: rawVariant = '8b', onVariantChange, onFirstFrame }) {
+export function parseQwenStageStep(raw) {
+  const text = typeof raw === 'number' ? String(raw) : String(raw ?? '').trim();
+  if (!text || !/^\d+$/.test(text)) return 0;
+  const n = Number(text);
+  return Number.isInteger(n) && n >= 1 && n <= QWEN_SEGMENTS.length ? n : 0;
+}
+
+export function mountQwenStage({ host, mode = 'model', variant: rawVariant = '8b', initialStep, onVariantChange, onFirstFrame }) {
   const variant = getQwenVariant(rawVariant);
   const spec = QWEN_MODELS[variant];
   const data = buildSceneData(mode, variant);
@@ -1412,6 +1419,19 @@ export function mountQwenStage({ host, mode = 'model', variant: rawVariant = '8b
   ro.observe(host);
 
   setCamPreset('whole');
+
+  const resolvedInitialStep =
+    initialStep !== undefined
+      ? parseQwenStageStep(initialStep)
+      : mode === 'play' && typeof location !== 'undefined'
+        ? parseQwenStageStep(new URLSearchParams(location.search).get('step'))
+        : 0;
+  if (mode === 'play' && resolvedInitialStep > 0) {
+    const initSeg = QWEN_SEGMENTS[resolvedInitialStep - 1];
+    if (initSeg) {
+      focusSegment(initSeg, Math.max(0, initSeg.beats.length - 1), 1);
+    }
+  }
 
   function frame() {
     rafId = 0;

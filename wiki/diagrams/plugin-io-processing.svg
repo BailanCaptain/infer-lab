@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 660" width="860" height="660" role="img" aria-label="IO 插件可以把一份应用数据展开成多个模型输入。在线服务按输入编号收齐结果后调用插件合并；图以方形影像切片示意，不表示四片必须同时计算，也不表示 GLM 使用此插件。">
-  <title>IO 插件可以把一份应用数据展开成多个模型输入。在线服务按输入编号收齐结果后调用插件合并；图以方形影像切片示意，不表示四片必须同时计算，也不表示 GLM 使用此插件。</title>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 660" width="860" height="660" role="img" aria-label="输入输出（IO）插件可以把一份应用数据展开成多个模型子输入。在线服务按输入编号收齐结果后再交给插件拼回完整输出；图以方形影像切片示意，不表示四片必须同时计算，常规对话生成模型（如 Qwen3）也不走此入口。">
+  <title>输入输出（IO）插件可以把一份应用数据展开成多个模型子输入。在线服务按输入编号收齐结果后再交给插件拼回完整输出；图以方形影像切片示意，不表示四片必须同时计算，常规对话生成模型（如 Qwen3）也不走此入口。</title>
   <defs><marker id="plugin-io-processing-ah-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--color-ink, #17211f)"/></marker></defs>
   <path d="M430 80 L430 110 L130 110 L130 140" fill="none" stroke="var(--color-ink, #17211f)" stroke-width="1.4" marker-end="url(#plugin-io-processing-ah-ink)"/>
   <path d="M430 110 L330 110 L330 140" fill="none" stroke="var(--color-ink, #17211f)" stroke-width="1.4" marker-end="url(#plugin-io-processing-ah-ink)"/>

@@ -9,16 +9,16 @@
   <path d="M810 238 L810 296" fill="none" stroke="var(--color-kv, #4c65b6)" stroke-width="1.4" marker-end="url(#concurrent-request-inputs-ah-kv)"/>
   <rect x="95" y="343" width="120" height="48" fill="var(--color-kv-soft, #e8edff)" stroke="var(--color-kv, #4c65b6)" stroke-width="1.4"/>
   <path d="M119 343v48M143 343v48M167 343v48M191 343v48M95 359h120M95 375h120" stroke="var(--color-kv, #4c65b6)" stroke-opacity="0.35" stroke-width="1" fill="none"/>
-  <text x="155" y="411" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13" font-weight="400" fill="#3a4f93" text-anchor="middle">KDA 状态</text>
+  <text x="155" y="411" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13" font-weight="400" fill="#3a4f93" text-anchor="middle">线性注意力状态</text>
   <rect x="275" y="343" width="120" height="48" fill="var(--color-kv-soft, #e8edff)" stroke="var(--color-kv, #4c65b6)" stroke-width="1.4"/>
   <path d="M299 343v48M323 343v48M347 343v48M371 343v48M275 359h120M275 375h120" stroke="var(--color-kv, #4c65b6)" stroke-opacity="0.35" stroke-width="1" fill="none"/>
-  <text x="335" y="411" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13" font-weight="400" fill="#3a4f93" text-anchor="middle">MLA 历史约 2 万位置</text>
+  <text x="335" y="411" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13" font-weight="400" fill="#3a4f93" text-anchor="middle">潜向量历史约 2 万位置</text>
   <rect x="515" y="343" width="120" height="48" fill="var(--color-surface, #fbfaf6)" stroke="var(--color-kv, #4c65b6)" stroke-opacity="0.45" stroke-width="1.3"/>
   <path d="M539 343v48M563 343v48M587 343v48M611 343v48M515 359h120M515 375h120" stroke="var(--color-kv, #4c65b6)" stroke-opacity="0.28" stroke-width="1" fill="none"/>
-  <text x="575" y="411" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13" font-weight="400" fill="#3a4f93" text-anchor="middle">KDA 状态清零</text>
+  <text x="575" y="411" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13" font-weight="400" fill="#3a4f93" text-anchor="middle">线性注意力状态清零</text>
   <rect x="695" y="343" width="120" height="48" fill="var(--color-surface, #fbfaf6)" stroke="var(--color-kv, #4c65b6)" stroke-opacity="0.45" stroke-width="1.3"/>
   <path d="M719 343v48M743 343v48M767 343v48M791 343v48M695 359h120M695 375h120" stroke="var(--color-kv, #4c65b6)" stroke-opacity="0.28" stroke-width="1" fill="none"/>
-  <text x="755" y="411" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13" font-weight="400" fill="#3a4f93" text-anchor="middle">MLA 新写 6000 位置</text>
+  <text x="755" y="411" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13" font-weight="400" fill="#3a4f93" text-anchor="middle">潜向量新写 6000 位置</text>
   <rect x="150" y="76" width="50" height="40" rx="4" fill="var(--color-token-soft, #ddf4ef)" stroke="var(--color-token, #087f73)" stroke-width="1.4"/>
   <text x="175" y="100.7" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13" font-weight="700" fill="var(--color-ink, #17211f)" text-anchor="middle">y</text>
   <rect x="206" y="76" width="50" height="40" rx="4" fill="var(--color-surface, #fbfaf6)" stroke="var(--color-token, #087f73)" stroke-opacity="0.45" stroke-width="1.3" stroke-dasharray="4 3"/>
@@ -78,7 +78,7 @@
   <path d="M654 196 v8 h218 v-8" fill="none" stroke="var(--color-ink, #17211f)" stroke-width="1.5"/>
   <text x="763" y="226" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="14" font-weight="700" fill="var(--color-ink, #17211f)" text-anchor="middle">N：[48, 6048)</text>
   <text x="24" y="36" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13.5" font-weight="700" fill="var(--color-ink, #17211f)">第 2 步 · DP0 的 13 条请求拼成 6048 行</text>
-  <text x="24" y="101" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13.5" font-weight="700" fill="var(--color-ink, #17211f)">输入 token</text>
+  <text x="24" y="101" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13.5" font-weight="700" fill="var(--color-ink, #17211f)">输入词元</text>
   <text x="24" y="167" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13.5" font-weight="700" fill="var(--color-ink, #17211f)">请求内位置</text>
   <text x="82" y="492" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13.5" font-weight="400" fill="#3a4f93">本步：Dₖ 的位置数 Lₖ → Lₖ + 4</text>
   <text x="502" y="492" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13.5" font-weight="400" fill="#3a4f93">本步：N 的位置数 0 → 6000</text>

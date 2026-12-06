@@ -10,6 +10,7 @@
 import { readFileSync } from "node:fs";
 import { z } from "zod";
 import { EVIDENCE_MARK_RE } from "../../src/content/wiki/evidenceMarks";
+import { composePageWithVersionSlice, type VersionSlice } from "../../src/content/wiki/slices";
 import { diagramRefs, type LoadedDiagram } from "./diagrams";
 import type { PageProblem } from "./pages";
 
@@ -320,12 +321,16 @@ export function checkStandard(
   page: StandardPage,
   cfg: StandardConfig,
   diagrams?: Map<string, LoadedDiagram>,
+  slice?: VersionSlice | null,
 ) {
+  const body = slice
+    ? composePageWithVersionSlice({ id: page.fm.id, body: page.body, sources: [] }, slice).body
+    : page.body;
   const isParamPage =
     page.fm.type === "param" ||
     page.file === "params" ||
     /^(?:wiki\/)?params\//.test(page.file.replace(/\\/g, "/"));
-  const measure = measureStandard(page.body, cfg, diagrams, page.lineOffset, isParamPage);
+  const measure = measureStandard(body, cfg, diagrams, page.lineOffset, isParamPage);
   const skip = cfg.skip[page.fm.id] ?? [];
   return {
     measure,

@@ -1,0 +1,56 @@
+pageId: npugraph-ex
+baseline: releases/v0.30.0
+versions:
+  - releases/v0.30.0
+  - releases/v0.32.0rc
+  - releases/v0.34.0
+  - main
+updated: "2026-12-02"
+summary: >-
+  四版本统一以 Pydantic @config（extra="forbid"）校验 AscendCompilationConfig 三级开关（npugraph_ex / static_kernel / super_kernel），310P 静默刷 False、非纯整图档位静默刷 False；v0.32.0rc 起 GraphFusionPassManager 在核心三类规则之上为序列并行新增 MatmulReduceScatterFusionPass。
+matrix:
+  - aspect: AscendCompilationConfig 校验与三级联动
+    cells:
+      releases/v0.30.0: "Pydantic `@config`（`extra=\"forbid\"`）；默认 `True / False / False`；显式传 `static` 省 `super` 时自动跟随；A2/A3/A5 违依赖抛 `ValidationError`（`type=assertion_error`），310P 告警后静默刷 `False` [C1]"
+      releases/v0.32.0rc: "延续 Pydantic 校验与三级依赖联动 [C4]"
+      releases/v0.34.0: "延续同一校验与三级联动 [C7]"
+      main: "同 `v0.34.0` [C10]"
+  - aspect: 非纯整图模式静默刷回 False
+    cells:
+      releases/v0.30.0: "`_setup_compile_backend` 在 `NONE`、`PIECEWISE`、`FULL_AND_PIECEWISE` 等非纯整图档位将三者静默置 `False`；仅 `FULL` / `FULL_DECODE_ONLY` 保留并清空 `splitting_ops` [C2]"
+      releases/v0.32.0rc: "延续非纯整图静默置 `False` 策略 [C5]"
+      releases/v0.34.0: "延续同一纯整图门控策略 [C8]"
+      main: "同 `v0.34.0`"
+  - aspect: GraphFusionPassManager 注册规则清单
+    cells:
+      releases/v0.30.0: "登记三类核心 pass：`AddRMSNormQuantFusionPass`、`QKNormRopeFusionPass`（含 Gemma QKVNormRoPE）与 `MulsAddFusionPass` [C3]"
+      releases/v0.32.0rc: "在三类核心 pass 之上，序列并行 + `GRAPH_MM_REDUCE_SCATTER_FUSION` 时**新增 `MatmulReduceScatterFusionPass`** [C6]"
+      releases/v0.34.0: "延续四类融合 pass（含 `MatmulReduceScatterFusionPass`）[C9]"
+      main: "同 `v0.34.0` [C11]"
+  - aspect: 视觉编码器编译入口（compile_mm_encoder）
+    cells:
+      releases/v0.30.0: "`Qwen2.5-VL` 与 `Qwen3-VL VisionBlock` 均具门控；仅放宽末段编译区间上界至 `2^31 - 1`；图模式 `NONE` 同步关闭共享编译"
+      releases/v0.32.0rc: "延续视觉编译门控与末段区间放宽"
+      releases/v0.34.0: "延续同一视觉编译契约"
+      main: "同 `v0.34.0`"
+notes: |
+  ### 升级关注点
+  - 从 `v0.30.0` 升级至 `v0.32.0rc+` 后，序列并行场景会自动新增 `MatmulReduceScatterFusionPass` 融合规则；排查通信算子差异时需注意该变化。
+  - 双机 16 卡 `GLM-5.3-Flash` 在 `FULL_DECODE_ONLY` 下对四条本地规则门槛与 `4–128` 静态档位的核对案例已归档至 [GLM 昇腾运行时分册](glm-5-3-flash-ascend-runtime.md#持久缓冲刷新aclgraph-分档捕获与-npugraph_ex-图融合)。
+sources:
+  - "vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L112-L170"
+  - "vllm-ascend@c09d3e20:vllm_ascend/platform.py#L1310-L1354"
+  - "vllm-ascend@c09d3e20:vllm_ascend/compilation/graph_fusion_pass_manager.py#L51-L73"
+  - "vllm-ascend@8b228fa5:vllm_ascend/ascend_config.py#L116-L175"
+  - "vllm-ascend@8b228fa5:vllm_ascend/platform.py#L1460-L1515"
+  - "vllm-ascend@8b228fa5:vllm_ascend/compilation/graph_fusion_pass_manager.py#L52-L79"
+  - "vllm-ascend@7f89bbb5:vllm_ascend/ascend_config.py#L121-L180"
+  - "vllm-ascend@7f89bbb5:vllm_ascend/platform.py#L1680-L1735"
+  - "vllm-ascend@7f89bbb5:vllm_ascend/compilation/graph_fusion_pass_manager.py#L52-L79"
+  - "vllm-ascend@9228f19e:vllm_ascend/ascend_config.py#L121-L180"
+  - "vllm-ascend@9228f19e:vllm_ascend/compilation/graph_fusion_pass_manager.py#L52-L79"
+verified:
+  - releases/v0.30.0
+  - releases/v0.32.0rc
+  - releases/v0.34.0
+  - main

@@ -1167,17 +1167,30 @@ vllm serve /models/Qwen3-8B --additional-config '{"runtime_config_hot_reload":1.
       ).hasBlockers,
     ).toBe(true);
 
-    // 3. dynamic_eplb requires DYNAMIC_EPLB=true/1 or EXPERT_MAP_RECORD=true
+    // 3. dynamic_eplb (EPLB V1 in v0.30.0 / v0.32.0rc) requires DYNAMIC_EPLB=true/1 or EXPERT_MAP_RECORD=true;
+    //    v0.34.0 / main switched to EPLB V2 and reject legacy dynamic_eplb sub-key
     expect(
       runSingleConfigDoctor(
         `DYNAMIC_EPLB=0 EXPERT_MAP_RECORD=false vllm serve Qwen/Qwen3-8B --additional-config '{"eplb_config":{"dynamic_eplb":true}}'`,
-        { mode: "full", hardwareFamily: "A2", version: "main" },
+        { mode: "full", hardwareFamily: "A2", version: "v0.32.0rc" },
       ).hasBlockers,
     ).toBe(true);
     expect(
       runSingleConfigDoctor(
         `DYNAMIC_EPLB=1 vllm serve Qwen/Qwen3-8B --additional-config '{"eplb_config":{"dynamic_eplb":true}}'`,
-        { mode: "full", hardwareFamily: "A2", version: "main" },
+        { mode: "full", hardwareFamily: "A2", version: "v0.32.0rc" },
+      ).hasBlockers,
+    ).toBe(false);
+    expect(
+      runSingleConfigDoctor(
+        `vllm serve Qwen/Qwen3-8B --additional-config '{"eplb_config":{"dynamic_eplb":true}}'`,
+        { mode: "full", hardwareFamily: "A2", version: "v0.34.0" },
+      ).hasBlockers,
+    ).toBe(true);
+    expect(
+      runSingleConfigDoctor(
+        `vllm serve Qwen/Qwen3-8B --additional-config '{"eplb_config":{"mode":"dynamic"}}'`,
+        { mode: "full", hardwareFamily: "A2", version: "v0.34.0" },
       ).hasBlockers,
     ).toBe(false);
 
@@ -1383,17 +1396,17 @@ vllm serve /models/Qwen3-8B --additional-config '{"runtime_config_hot_reload":1.
       ).hasBlockers,
     ).toBe(false);
 
-    // 6. enable_force_eplb + dynamic_eplb: ignored on dense Llama-3.1-8B, rejected on MoE
+    // 6. enable_force_eplb + dynamic_eplb (EPLB V1 on v0.30.0 / v0.32.0rc): ignored on dense Llama-3.1-8B, rejected on MoE
     expect(
       runSingleConfigDoctor(
         `DYNAMIC_EPLB=1 vllm serve meta-llama/Llama-3.1-8B --additional-config '{"enable_force_eplb":true,"eplb_config":{"dynamic_eplb":true}}'`,
-        { mode: "full", hardwareFamily: "A2", version: "main" },
+        { mode: "full", hardwareFamily: "A2", version: "v0.30.0" },
       ).hasBlockers,
     ).toBe(false);
     expect(
       runSingleConfigDoctor(
         `DYNAMIC_EPLB=1 vllm serve Qwen/Qwen3-30B-A3B --additional-config '{"enable_force_eplb":true,"eplb_config":{"dynamic_eplb":true}}'`,
-        { mode: "full", hardwareFamily: "A2", version: "main" },
+        { mode: "full", hardwareFamily: "A2", version: "v0.30.0" },
       ).hasBlockers,
     ).toBe(true);
 
@@ -1699,7 +1712,7 @@ vllm serve /models/Qwen3-8B --additional-config '{"runtime_config_hot_reload":1.
     // Parent directory name containing `-pro` must not misclassify DeepSeek-V4-Flash as 384-expert Pro
     const flashUnderProDir = runSingleConfigDoctor(
       `DYNAMIC_EPLB=1 vllm serve /models/npu-pro/DeepSeek-V4-Flash -tp 4 --enable-expert-parallel --additional-config '{"mc2_comm_alg":"hierarchy","eplb_config":{"dynamic_eplb":true,"num_redundant_experts":256}}'`,
-      { mode: "full", hardwareFamily: "A3", version: "main" },
+      { mode: "full", hardwareFamily: "A3", version: "v0.30.0" },
     );
     expect(flashUnderProDir.effectiveInput.numExperts).toBe(256);
     expect(flashUnderProDir.hasBlockers).toBe(false);

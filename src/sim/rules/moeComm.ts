@@ -1,4 +1,10 @@
-import { type CouplingCheckInput, DEFAULT_RULE_VERSION, type RuleVersion, VERIFIED_COMMITS } from "./types";
+import {
+  type CouplingCheckInput,
+  DEFAULT_RULE_VERSION,
+  isV034OrMain,
+  type RuleVersion,
+  VERIFIED_COMMITS,
+} from "./types";
 
 export type MoeCommMethod = "ALLGATHER" | "MC2" | "FUSED_MC2" | "ALLTOALL";
 
@@ -30,13 +36,13 @@ const MC2_TOKENS_PER_RANK_LIMIT = 512;
 
 function isMegaMoeRequested(val: CouplingCheckInput["enableFusedMc2"], version: RuleVersion): boolean {
   if (version === "rfork") return false;
-  if (version === "main") return val === 2 || val === 3;
+  if (isV034OrMain(version)) return val === 2 || val === 3;
   return val === 2;
 }
 
 function isFusedMc2Requested(val: CouplingCheckInput["enableFusedMc2"], version: RuleVersion): boolean {
   if (version === "rfork") return val === 1;
-  if (version === "main") return val === 1 || val === 2 || val === 3;
+  if (isV034OrMain(version)) return val === 1 || val === 2 || val === 3;
   return val === 1 || val === 2;
 }
 
@@ -97,7 +103,7 @@ export function calculateMc2TokensCapacity(
   if (input.enablePrefillMc2 || (useMegaMoe && !input.isDecodeOnlyNode)) {
     maxNumTokens = maxBatched;
   } else if (
-    version === "main" &&
+    isV034OrMain(version) &&
     cudagraphCaptureEnabled &&
     input.decodeCudagraphCaptureRequestSizes &&
     input.decodeCudagraphCaptureRequestSizes.length > 0
@@ -144,18 +150,17 @@ export function calculateMc2TokensCapacity(
     dispatchV2TokensCapacity = dispatchV2PerRank * tp;
   }
 
-  const sources =
-    version === "main"
-      ? [
-          `vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/ascend_forward_context.py#L259-L315`,
-          `vllm@${VERIFIED_COMMITS.vllmMainVerified}:vllm/config/compilation.py#L55-L69`,
-        ]
-      : version === "rfork"
-        ? [`rfork@${VERIFIED_COMMITS.rforkMain}:vllm_ascend/ascend_forward_context.py#L253-L296`]
-        : [
-            `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/ascend_forward_context.py#L37-L39`,
-            `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/ascend_forward_context.py#L243-L274`,
-          ];
+  const sources = isV034OrMain(version)
+    ? [
+        `vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/ascend_forward_context.py#L259-L315`,
+        `vllm@${VERIFIED_COMMITS.vllmMainVerified}:vllm/config/compilation.py#L55-L69`,
+      ]
+    : version === "rfork"
+      ? [`rfork@${VERIFIED_COMMITS.rforkMain}:vllm_ascend/ascend_forward_context.py#L253-L296`]
+      : [
+          `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/ascend_forward_context.py#L37-L39`,
+          `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/ascend_forward_context.py#L243-L274`,
+        ];
 
   const result: Mc2CapacityResult = {
     version,
@@ -186,14 +191,11 @@ export function selectMoeCommMethod(
   const worldSizeAcrossDp = epWorldSize * pp;
 
   if (!input.isMoe) {
-    const sources =
-      version === "main"
-        ? [`vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/ascend_forward_context.py#L420-L439`]
-        : version === "rfork"
-          ? [`rfork@${VERIFIED_COMMITS.rforkMain}:vllm_ascend/ascend_forward_context.py#L449-L481`]
-          : [
-              `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/ascend_forward_context.py#L373-L392`,
-            ];
+    const sources = isV034OrMain(version)
+      ? [`vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/ascend_forward_context.py#L420-L439`]
+      : version === "rfork"
+        ? [`rfork@${VERIFIED_COMMITS.rforkMain}:vllm_ascend/ascend_forward_context.py#L449-L481`]
+        : [`vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/ascend_forward_context.py#L373-L392`];
     return {
       version,
       method: null,
@@ -206,14 +208,11 @@ export function selectMoeCommMethod(
   }
 
   if (!input.enableExpertParallel || epWorldSize === 1) {
-    const sources =
-      version === "main"
-        ? [`vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/ascend_forward_context.py#L444-L445`]
-        : version === "rfork"
-          ? [`rfork@${VERIFIED_COMMITS.rforkMain}:vllm_ascend/ascend_forward_context.py#L486-L487`]
-          : [
-              `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/ascend_forward_context.py#L397-L398`,
-            ];
+    const sources = isV034OrMain(version)
+      ? [`vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/ascend_forward_context.py#L444-L445`]
+      : version === "rfork"
+        ? [`rfork@${VERIFIED_COMMITS.rforkMain}:vllm_ascend/ascend_forward_context.py#L486-L487`]
+        : [`vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/ascend_forward_context.py#L397-L398`];
     return {
       version,
       method: "ALLGATHER",
@@ -226,14 +225,11 @@ export function selectMoeCommMethod(
   }
 
   if (input.isLoraEnabled) {
-    const sources =
-      version === "main"
-        ? [`vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/ascend_forward_context.py#L446-L451`]
-        : version === "rfork"
-          ? [`rfork@${VERIFIED_COMMITS.rforkMain}:vllm_ascend/ascend_forward_context.py#L488-L493`]
-          : [
-              `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/ascend_forward_context.py#L399-L404`,
-            ];
+    const sources = isV034OrMain(version)
+      ? [`vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/ascend_forward_context.py#L446-L451`]
+      : version === "rfork"
+        ? [`rfork@${VERIFIED_COMMITS.rforkMain}:vllm_ascend/ascend_forward_context.py#L488-L493`]
+        : [`vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/ascend_forward_context.py#L399-L404`];
     return {
       version,
       method: "ALLTOALL",
@@ -246,18 +242,17 @@ export function selectMoeCommMethod(
   }
 
   if (family === "310P") {
-    const sources =
-      version === "main"
-        ? [
-            `vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/device/hardware_profile.py#L425`,
-            `vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/ascend_forward_context.py#L452-L453`,
-          ]
-        : version === "rfork"
-          ? [`rfork@${VERIFIED_COMMITS.rforkMain}:vllm_ascend/ascend_forward_context.py#L505-L506`]
-          : [
-              `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/device/hardware_profile.py#L318`,
-              `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/ascend_forward_context.py#L405-L406`,
-            ];
+    const sources = isV034OrMain(version)
+      ? [
+          `vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/device/hardware_profile.py#L425`,
+          `vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/ascend_forward_context.py#L452-L453`,
+        ]
+      : version === "rfork"
+        ? [`rfork@${VERIFIED_COMMITS.rforkMain}:vllm_ascend/ascend_forward_context.py#L505-L506`]
+        : [
+            `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/device/hardware_profile.py#L318`,
+            `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/ascend_forward_context.py#L405-L406`,
+          ];
     return {
       version,
       method: "ALLGATHER",
@@ -292,18 +287,17 @@ export function selectMoeCommMethod(
     const expertsPerDevice = Math.floor(numExperts / epWorldSize);
     const method: MoeCommMethod =
       expertsPerDevice <= 24 && epWorldSize >= 16 && withinCapacity ? "MC2" : "ALLGATHER";
-    const sources =
-      version === "main"
-        ? [
-            `vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/device/hardware_profile.py#L388`,
-            `vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/ascend_forward_context.py#L339-L357`,
-          ]
-        : version === "rfork"
-          ? [`rfork@${VERIFIED_COMMITS.rforkMain}:vllm_ascend/ascend_forward_context.py#L322-L340`]
-          : [
-              `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/device/hardware_profile.py#L289`,
-              `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/ascend_forward_context.py#L297-L315`,
-            ];
+    const sources = isV034OrMain(version)
+      ? [
+          `vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/device/hardware_profile.py#L388`,
+          `vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/ascend_forward_context.py#L339-L357`,
+        ]
+      : version === "rfork"
+        ? [`rfork@${VERIFIED_COMMITS.rforkMain}:vllm_ascend/ascend_forward_context.py#L322-L340`]
+        : [
+            `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/device/hardware_profile.py#L289`,
+            `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/ascend_forward_context.py#L297-L315`,
+          ];
     return {
       version,
       method,
@@ -340,24 +334,23 @@ export function selectMoeCommMethod(
       method = "ALLTOALL";
       reason = `A3 超过 mc2_tokens_capacity (${numTokens} > ${effectiveA3Capacity})，回退 ALLTOALL。`;
     }
-    const sources =
-      version === "main"
+    const sources = isV034OrMain(version)
+      ? [
+          `vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/device/hardware_profile.py#L406`,
+          `vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/ascend_forward_context.py#L102-L112`,
+          `vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/ascend_forward_context.py#L360-L375`,
+        ]
+      : version === "rfork"
         ? [
-            `vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/device/hardware_profile.py#L406`,
-            `vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/ascend_forward_context.py#L102-L112`,
-            `vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/ascend_forward_context.py#L360-L375`,
+            `rfork@${VERIFIED_COMMITS.rforkMain}:vllm_ascend/ascend_forward_context.py#L84-L86`,
+            `rfork@${VERIFIED_COMMITS.rforkMain}:vllm_ascend/ascend_forward_context.py#L273-L290`,
+            `rfork@${VERIFIED_COMMITS.rforkMain}:vllm_ascend/ascend_forward_context.py#L412-L428`,
           ]
-        : version === "rfork"
-          ? [
-              `rfork@${VERIFIED_COMMITS.rforkMain}:vllm_ascend/ascend_forward_context.py#L84-L86`,
-              `rfork@${VERIFIED_COMMITS.rforkMain}:vllm_ascend/ascend_forward_context.py#L273-L290`,
-              `rfork@${VERIFIED_COMMITS.rforkMain}:vllm_ascend/ascend_forward_context.py#L412-L428`,
-            ]
-          : [
-              `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/device/hardware_profile.py#L301`,
-              `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/ascend_forward_context.py#L87-L97`,
-              `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/ascend_forward_context.py#L318-L333`,
-            ];
+        : [
+            `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/device/hardware_profile.py#L301`,
+            `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/ascend_forward_context.py#L87-L97`,
+            `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/ascend_forward_context.py#L318-L333`,
+          ];
     return {
       version,
       method,
@@ -382,16 +375,15 @@ export function selectMoeCommMethod(
       !new Set(["w8a8", "w8a8_dynamic", "w4a8_dynamic", "mxfp8"]).has(input.draftMoeQuantType)
     );
   if (a5MegaAllowed && version !== "rfork") {
-    const sources =
-      version === "main"
-        ? [
-            `vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/device/hardware_profile.py#L451`,
-            `vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/ascend_forward_context.py#L378-L396`,
-          ]
-        : [
-            `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/device/hardware_profile.py#L341`,
-            `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/ascend_forward_context.py#L336-L357`,
-          ];
+    const sources = isV034OrMain(version)
+      ? [
+          `vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/device/hardware_profile.py#L451`,
+          `vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/ascend_forward_context.py#L378-L396`,
+        ]
+      : [
+          `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/device/hardware_profile.py#L341`,
+          `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/ascend_forward_context.py#L336-L357`,
+        ];
     return {
       version,
       method: "FUSED_MC2",
@@ -403,8 +395,8 @@ export function selectMoeCommMethod(
     };
   }
 
-  const effectiveWorld = version === "main" ? epWorldSize : worldSizeAcrossDp;
-  const usedWorldSizeAcrossDpBug = version !== "main" && pp > 1;
+  const effectiveWorld = isV034OrMain(version) ? epWorldSize : worldSizeAcrossDp;
+  const usedWorldSizeAcrossDpBug = !isV034OrMain(version) && pp > 1;
   const topK = input.numExpertsPerTok ?? 8;
 
   let method: MoeCommMethod;
@@ -420,18 +412,17 @@ export function selectMoeCommMethod(
     reason = `A5/950 超过容量上限 (${capacity}) 且 world=${effectiveWorld} > top_k=${topK}，选择 ALLTOALL。`;
   }
 
-  const sources =
-    version === "main"
-      ? [
-          `vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/device/hardware_profile.py#L451`,
-          `vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/ascend_forward_context.py#L378-L410`,
-        ]
-      : version === "rfork"
-        ? [`rfork@${VERIFIED_COMMITS.rforkMain}:vllm_ascend/ascend_forward_context.py#L431-L446`]
-        : [
-            `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/device/hardware_profile.py#L341`,
-            `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/ascend_forward_context.py#L336-L363`,
-          ];
+  const sources = isV034OrMain(version)
+    ? [
+        `vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/device/hardware_profile.py#L451`,
+        `vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/ascend_forward_context.py#L378-L410`,
+      ]
+    : version === "rfork"
+      ? [`rfork@${VERIFIED_COMMITS.rforkMain}:vllm_ascend/ascend_forward_context.py#L431-L446`]
+      : [
+          `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/device/hardware_profile.py#L341`,
+          `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/ascend_forward_context.py#L336-L363`,
+        ];
 
   return {
     version,

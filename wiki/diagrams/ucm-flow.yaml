@@ -4,16 +4,16 @@ caption: 主线调度与模型执行中的 UCM。上半保留 vLLM 接口的未�
 size: [900, 746]
 frames:
   - { label: 排队时 · 调度器, at: [20, 40], size: [600, 270] }
-  - { label: 模型执行 · 每张卡的 worker, at: [20, 342], size: [600, 374] }
+  - { label: 模型执行 · 每张卡的工作进程, at: [20, 342], size: [600, 374] }
   - { label: UCM 外部包, at: [650, 40], size: [230, 676] }
 items:
-  - { at: [40, 72], size: [260, 56], text: 数本地命中, sub: prefix caching 查本机显存, tone: kv }
+  - { at: [40, 72], size: [260, 56], text: 数本地命中, sub: 本地前缀缓存查本机显存, tone: kv }
   - { at: [40, 160], size: [260, 56], text: 问 UCM 还能再供几个, sub: 只问还没开始算的请求, tone: control }
   - { at: [340, 160], size: [260, 56], text: 接口允许暂不回答, sub: 这一步跳过，下一步再问, tone: control, style: faded }
   - { at: [40, 240], size: [260, 56], text: 借块，生成搬运映射, sub: 已算 = 本地 + 外部可供, tone: kv }
   - { at: [340, 240], size: [260, 56], text: 请求级异步分支, sub: 普通整块需显式开启, tone: control, style: faded }
   - { at: [40, 362], size: [260, 56], text: 前向开始前：发起加载, tone: kv }
-  - { at: [40, 446], size: [260, 56], text: 每层 attention 前, sub: 等这一层到齐, tone: kv }
+  - { at: [40, 446], size: [260, 56], text: 每层注意力前, sub: 等这一层到齐, tone: kv }
   - { at: [340, 446], size: [260, 56], text: 这一层算完, sub: 交出去存，接着算下一层, tone: kv }
   - { at: [40, 530], size: [260, 56], text: 前向收尾：轮询保存, sub: 普通路径允许任务继续在途, tone: control }
   - { at: [40, 630], size: [260, 56], text: 请求结束或将被抢占, sub: 等相关保存任务结束, tone: control }
@@ -48,7 +48,7 @@ pins:
   # 以下 pins 核包装层接口名；图中等待/回收语义来自 ucm 页来源 41–43 的外部实现。
   # https://github.com/ModelEngine-Group/unified-cache-management/blob/4b9acbc8dede919ae17b14c3a23903e89623d5e8/ucm/integration/vllm/ucm_connector.py#L2472-L2745
   # 同文件 L2804-L2883（结束）、L3029-L3198（逐层）。当前 pin 审计仅支持已登记的本地 repo 引用。
-  - source: vllm-ascend@db701c1f:vllm_ascend/distributed/kv_transfer/kv_pool/ucm_connector.py#L194-L218
+  - source: vllm-ascend@c09d3e20:vllm_ascend/distributed/kv_transfer/kv_pool/ucm_connector/connector.py#L194-L218
     symbols: [get_num_new_matched_tokens, update_state_after_alloc]
-  - source: vllm-ascend@db701c1f:vllm_ascend/distributed/kv_transfer/kv_pool/ucm_connector.py#L100-L159
+  - source: vllm-ascend@c09d3e20:vllm_ascend/distributed/kv_transfer/kv_pool/ucm_connector/connector.py#L100-L159
     symbols: [start_load_kv, wait_for_layer_load, save_kv_layer, wait_for_save]

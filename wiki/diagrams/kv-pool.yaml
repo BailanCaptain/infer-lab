@@ -44,5 +44,5 @@ texts:
   - {at: [289, 272], text: 前 2 段本地已有，不搬, anchor: middle, note: true}
   - {at: [30, 330], text: "每格一段 = 4 个位置（示意）", note: true}
 pins:
-  - source: vllm-ascend@db701c1f:vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/pool_scheduler.py#L491-L591
+  - source: vllm-ascend@c09d3e20:vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/pool_scheduler.py#L596-L670
     symbols: [get_num_new_matched_tokens]

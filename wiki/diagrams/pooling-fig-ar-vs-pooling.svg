@@ -42,7 +42,7 @@
 <text x="451" y="135" text-anchor="middle">每步吐 1 个 token</text>
 <text x="624" y="135" text-anchor="middle">[B, V] 词表分数</text>
 <text x="794" y="135" text-anchor="middle">支持全图捕获</text>
-<text x="30" y="242">一次前向直接结束</text>
+<text x="30" y="242">一次逻辑前向结束</text>
 <text x="30" y="264">无 Decode 迭代</text>
 <text x="293" y="266" text-anchor="middle">双向模型免写历史 KV</text>
 <text x="522" y="266" text-anchor="middle">model_runner 直调 _pool()</text>

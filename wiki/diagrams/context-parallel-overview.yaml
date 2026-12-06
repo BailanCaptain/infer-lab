@@ -25,8 +25,8 @@ grids:
   - { at: [525, 253], rows: 4, cols: 3, cell: [26, 22], tone: token, rowLabels: ['4', '5', '6', '7'], label: '本卡 Q' }
   - { at: [710, 253], rows: 4, cols: 3, cell: [26, 22], tone: kv, label: '本卡 K/V' }
 items:
-  - { at: [65, 468], size: [280, 58], text: '输出位置 0～3', sub: '继续这些位置的投影与 MLP', tone: token }
-  - { at: [525, 468], size: [280, 58], text: '输出位置 4～7', sub: '继续这些位置的投影与 MLP', tone: token }
+  - { at: [65, 468], size: [280, 58], text: '输出位置 0～3', sub: '继续投影与前馈网络 MLP', tone: token }
+  - { at: [525, 468], size: [280, 58], text: '输出位置 4～7', sub: '继续投影与前馈网络 MLP', tone: token }
 links:
   - { from: [280, 104], to: [280, 168], tone: token }
   - { from: [560, 104], to: [700, 168], via: [[560, 124], [700, 124]], tone: token }

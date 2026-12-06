@@ -1,15 +1,15 @@
 layout: figure
 id: dp-request-routing
-caption: 数为示意，采用 v0.23 的单前端普通文本生成路径。上面一条路：请求 A 的请求头写了组号 0，前端不打分，直接派给 DP0。下面一条路：请求 B 没写组号，前端拿手里的计数表给每组打分（waiting × 4 + running），派给分数小的 DP1，再在本地给 DP1 的 waiting 记一笔。右边两组里，实心格是正在算的请求（running），淡格表示请求最终进入引擎 waiting 后的状态；派出与实际入队之间还有消息传递和引擎收队列。计数表括号里的两个数，先 waiting 后 running。
+caption: 数为示意（单前端、KV 缓存占用率 ≤ 50%）。上面一条路：请求 A 的请求头指定组号 0，前端跳过打分与本地排队补记，直接派给 DP0，但仍把本地在途计数 engine_inflight 加 1。下面一条路：请求 B 未写组号，前端综合在途数与快照队列打分，派给分数更小的 DP1，同时在本地记排队 +1、在途 +1。右边两组中，实心格表示正在算的请求（running），淡格表示入队后的等待请求（waiting）。
 size: [900, 476]
 frames:
-  - { at: [650, 56], size: [232, 176], label: DP0, inside: true }
-  - { at: [650, 262], size: [232, 176], label: DP1, inside: true }
+  - { at: [650, 56], size: [232, 176], label: DP0 · 数据并行组 0, inside: true }
+  - { at: [650, 262], size: [232, 176], label: DP1 · 数据并行组 1, inside: true }
 items:
-  - { at: [20, 90], size: [170, 56], text: 请求 A, sub: 请求头写了组号 0, tone: token }
-  - { at: [20, 272], size: [170, 56], text: 请求 B, sub: 没写组号, tone: token }
-  - { at: [230, 268], size: [180, 64], text: 前端手里的计数表, sub: 'DP0 (0, 6) · DP1 (0, 3)', tone: control, style: plain }
-  - { at: [424, 268], size: [214, 64], text: 分数 = waiting × 4 + running, sub: DP0 得 6 · DP1 得 3, tone: control }
+  - { at: [20, 90], size: [170, 56], text: 请求 A, sub: 请求头写明组号 0, tone: token }
+  - { at: [20, 272], size: [170, 56], text: 请求 B, sub: 未指定组号, tone: token }
+  - { at: [216, 268], size: [192, 64], text: 前端负载计数表, sub: 'DP0 在算6 · DP1 在算3', tone: control, style: plain }
+  - { at: [422, 268], size: [216, 64], text: 在途兜底 + 缓存压力打分, sub: DP0 得 6 分 · DP1 得 3 分, tone: control }
 grids:
   # ---- DP0：6 条在算，A 刚到
   - at: [666, 100]
@@ -19,7 +19,7 @@ grids:
     gap: 3
     tone: token
     style: empty
-    label: running · 6 条在算
+    label: 在算 running · 6 条
     cells:
       - { at: [0, 0], style: solid }
       - { at: [0, 1], style: solid }
@@ -34,7 +34,7 @@ grids:
     gap: 3
     tone: control
     style: empty
-    label: waiting · A 刚派进来
+    label: 排队 waiting · A 刚派进
     cells:
       - { at: [0, 0], text: A, style: faded }
   # ---- DP1：3 条在算，B 刚到
@@ -45,7 +45,7 @@ grids:
     gap: 3
     tone: token
     style: empty
-    label: running · 3 条在算
+    label: 在算 running · 3 条
     cells:
       - { at: [0, 0], style: solid }
       - { at: [0, 1], style: solid }
@@ -57,18 +57,18 @@ grids:
     gap: 3
     tone: control
     style: empty
-    label: waiting · B 刚派进来
+    label: 排队 waiting · B 刚派进
     cells:
       - { at: [0, 0], text: B, style: faded }
 links:
   - { from: [190, 118], to: [648, 118], tone: token }
-  - { from: [190, 300], to: [228, 300], tone: token }
-  - { from: [410, 300], to: [422, 300] }
+  - { from: [190, 300], to: [214, 300], tone: token }
+  - { from: [408, 300], to: [420, 300] }
   - { from: [638, 300], to: [648, 300], tone: token }
 texts:
-  - { at: [450, 26], text: 新请求派给哪一组：写了组号就直接去，没写就按队列长度打分, anchor: middle, strong: true }
-  - { at: [420, 104], text: ① 显式指定：直接去 DP0, anchor: middle, strong: true }
-  - { at: [420, 142], text: 不打分，也不改前端的计数表, anchor: middle, note: true }
-  - { at: [420, 250], text: ② 没写组号：按计数表打分，取最小, anchor: middle, strong: true }
-  - { at: [420, 356], text: 3 < 6 → 派给 DP1，本地记它排队 1 条, anchor: middle, note: true }
-  - { at: [450, 460], text: 派定以后不换组：KV cache 留在那组的池子里, anchor: middle, note: true }
+  - { at: [450, 26], text: 新请求派给哪一组：写明组号直接去，没写按负载分数挑最小, anchor: middle, strong: true }
+  - { at: [420, 104], text: ① 请求头显式指定：直接派往 DP0, anchor: middle, strong: true }
+  - { at: [420, 142], text: 跳过打分与排队补记，但仍将本地在途数加 1, anchor: middle, note: true }
+  - { at: [420, 250], text: ② 没写组号：按在途兜底与缓存压力打分，取最小, anchor: middle, strong: true }
+  - { at: [420, 356], text: 3 < 6 → 派给 DP1，本地记排队 +1、在途 +1, anchor: middle, note: true }
+  - { at: [450, 460], text: 派定后终生不换组：键值缓存（KV cache）留在该组显存池, anchor: middle, note: true }

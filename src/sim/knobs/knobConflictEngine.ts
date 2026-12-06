@@ -1,4 +1,11 @@
-import { classifyEnvVar, type MoeCommMethod, selectMoeCommMethod, VERIFIED_COMMITS } from "../rules";
+import {
+  classifyEnvVar,
+  isV032OrLater,
+  isV034OrMain,
+  type MoeCommMethod,
+  selectMoeCommMethod,
+  VERIFIED_COMMITS,
+} from "../rules";
 import { ASCEND_KNOB_CATALOG, getKnobById } from "./ascendKnobCatalog";
 import {
   type ActiveKnobEntry,
@@ -713,17 +720,21 @@ const BASE_KV_CACHE_DTYPES = [
   "nvfp4_4over6",
 ] as const;
 
+const V034_MAIN_KV_CACHE_DTYPES: ReadonlySet<string> = new Set([
+  ...BASE_KV_CACHE_DTYPES,
+  "octave_k3v4",
+  "octave_k3v3",
+  "octave_k3v3_compact",
+  "ultraquant_4bit",
+]);
+
 export const UPSTREAM_KV_CACHE_DTYPES_BY_VERSION: Readonly<
   Record<KnobSandboxContext["version"], ReadonlySet<string>>
 > = {
   "v0.30.0": new Set(BASE_KV_CACHE_DTYPES),
-  main: new Set([
-    ...BASE_KV_CACHE_DTYPES,
-    "octave_k3v4",
-    "octave_k3v3",
-    "octave_k3v3_compact",
-    "ultraquant_4bit",
-  ]),
+  "v0.32.0rc": new Set(BASE_KV_CACHE_DTYPES),
+  "v0.34.0": V034_MAIN_KV_CACHE_DTYPES,
+  main: V034_MAIN_KV_CACHE_DTYPES,
 };
 
 export function isAllowedEnumValue(
@@ -797,7 +808,11 @@ function isStrippedInCommandOutput(
   ) {
     return true;
   }
-  if (spec.id === "env_vllm_use_v2_model_runner" && version === "main" && parseBoolLike(rawVal) === false) {
+  if (
+    spec.id === "env_vllm_use_v2_model_runner" &&
+    isV034OrMain(version) &&
+    parseBoolLike(rawVal) === false
+  ) {
     return true;
   }
   if (spec.id === "cli_quantization" && String(rawVal).trim().toLowerCase() === "modelslim") {
@@ -977,7 +992,7 @@ function buildShellOutputs(
   }
 
   const engramValid =
-    context.version === "main" &&
+    isV034OrMain(context.version) &&
     isValidJsonKnobPayload({ id: "cfg_shared_engram" }, selections.cfg_shared_engram);
   const engramObj = engramValid ? parseJsonObject(selections.cfg_shared_engram) : undefined;
   const engramActive = engramValid && engramObj !== undefined;
@@ -996,7 +1011,7 @@ function buildShellOutputs(
           spec.statusByVersion[context.version] === "absent" ||
           resolveKnobLifecycle(spec, context.version) === "retired-trap" ||
           (spec.id === "env_vllm_use_v2_model_runner" &&
-            context.version === "main" &&
+            isV034OrMain(context.version) &&
             parseBoolLike(rawVal) === false))
       ) {
         retiredEnvNames.push(spec.name);
@@ -1236,13 +1251,13 @@ function evaluateRetiredAndVersionRules(state: EngineEvalState): void {
     }
   }
 
-  if (context.version === "main" && Object.hasOwn(selections, "env_kvpool_range_debug")) {
+  if (isV032OrLater(context.version) && Object.hasOwn(selections, "env_kvpool_range_debug")) {
     const raw = selections.env_kvpool_range_debug;
-    const classified = classifyEnvVar("VLLM_ASCEND_KVPOOL_RANGE_DEBUG", "main");
+    const classified = classifyEnvVar("VLLM_ASCEND_KVPOOL_RANGE_DEBUG", context.version);
     recordSilentOverride(
       silentOverrides,
       "env_kvpool_range_debug",
-      "main 已移除",
+      `${context.version} 已移除`,
       "rule-retired-env-VLLM_ASCEND_KVPOOL_RANGE_DEBUG",
     );
     const nextSelections: Record<string, string | number | boolean | null> = {
@@ -1254,7 +1269,7 @@ function evaluateRetiredAndVersionRules(state: EngineEvalState): void {
     findings.push({
       id: "rule-retired-env-VLLM_ASCEND_KVPOOL_RANGE_DEBUG",
       severity: "silent-reset",
-      title: "main 分支已移除 VLLM_ASCEND_KVPOOL_RANGE_DEBUG（已迁移至 kv_pool_range_debug）",
+      title: `${context.version} 已移除 VLLM_ASCEND_KVPOOL_RANGE_DEBUG（已迁移至 kv_pool_range_debug）`,
       detail: classified.reason,
       affectedKnobIds: ["env_kvpool_range_debug", "cfg_kv_pool_range_debug"],
       sources: classified.sources,
@@ -1266,19 +1281,19 @@ function evaluateRetiredAndVersionRules(state: EngineEvalState): void {
     });
   }
 
-  if (context.version === "main" && Object.hasOwn(selections, "env_rope_ub_size_kb")) {
+  if (isV032OrLater(context.version) && Object.hasOwn(selections, "env_rope_ub_size_kb")) {
     recordSilentOverride(
       silentOverrides,
       "env_rope_ub_size_kb",
-      "main 已移除(0处读取)",
+      `${context.version} 已移除(0处读取)`,
       "rule-retired-env-VLLM_ASCEND_ROPE_UB_SIZE_KB",
     );
     findings.push({
       id: "rule-retired-env-VLLM_ASCEND_ROPE_UB_SIZE_KB",
       severity: "silent-reset",
-      title: "main 分支已移除 VLLM_ASCEND_ROPE_UB_SIZE_KB（已改用纯自动 UB 探测）",
+      title: `${context.version} 已移除 VLLM_ASCEND_ROPE_UB_SIZE_KB（已改用纯自动 UB 探测）`,
       detail:
-        "v0.30.0 在 envs.py#L89 与 triton_utils.py#L95-L97 读取 VLLM_ASCEND_ROPE_UB_SIZE_KB；main (8d6180e2) 已移除该环境变量并改为全自动 UB 容量推导，继续导出无任何作用。",
+        "v0.30.0 在 envs.py#L89 与 triton_utils.py#L95-L97 读取 VLLM_ASCEND_ROPE_UB_SIZE_KB；v0.32.0rc / v0.34.0 / main 已移除该环境变量并改为全自动 UB 容量推导，继续导出无任何作用。",
       affectedKnobIds: ["env_rope_ub_size_kb"],
       sources: [
         `vllm-ascend@${VA030}:vllm_ascend/envs.py#L89`,
@@ -1362,7 +1377,7 @@ function evaluateRetiredAndVersionRules(state: EngineEvalState): void {
   }
 
   if (
-    context.version === "main" &&
+    isV034OrMain(context.version) &&
     Object.hasOwn(selections, "env_vllm_use_v2_model_runner") &&
     parseBoolLike(selections.env_vllm_use_v2_model_runner) === false
   ) {
@@ -1371,7 +1386,7 @@ function evaluateRetiredAndVersionRules(state: EngineEvalState): void {
       severity: "blocker",
       title: "main 分支已物理移除 Model Runner V1，设 VLLM_USE_V2_MODEL_RUNNER=0 启动必抛 ValueError",
       detail:
-        "main@8d6180e2 mrv2_utils.py#L29-L86 检测到 VLLM_USE_V2_MODEL_RUNNER=0 时直接抛 ValueError: Model Runner V1 has been removed from vllm-ascend, so VLLM_USE_V2_MODEL_RUNNER=0 cannot be honored. Unset it to run Model Runner V2.",
+        "v0.34.0 / main 已物理移除 Model Runner V1，检测到 VLLM_USE_V2_MODEL_RUNNER=0 时无法回退 V1（过渡提交直接抛 ValueError: Model Runner V1 has been removed from vllm-ascend, so VLLM_USE_V2_MODEL_RUNNER=0 cannot be honored. Unset it to run Model Runner V2.）。",
       affectedKnobIds: ["env_vllm_use_v2_model_runner"],
       sources: [`vllm-ascend@${VAMAIN}:vllm_ascend/mrv2_utils.py#L29-L86`],
       evidenceLevel: "C",
@@ -1443,7 +1458,7 @@ function evaluateRetiredAndVersionRules(state: EngineEvalState): void {
       severity: "blocker",
       title: "main 分支启用 ASCEND_BUFFER_POOL 必须同时开启 ASCEND_ENABLE_USE_FABRIC_MEM=1",
       detail:
-        "main@8d6180e2 Mooncake EC StoreBackend 在检测到设置 ASCEND_BUFFER_POOL 且未开启 FabricMem 时直接抛 ValueError，必须先设置 ASCEND_ENABLE_USE_FABRIC_MEM=1。",
+        "v0.34.0 / main Mooncake EC StoreBackend 在检测到设置 ASCEND_BUFFER_POOL 且未开启 FabricMem 时直接抛 ValueError，必须先设置 ASCEND_ENABLE_USE_FABRIC_MEM=1。",
       affectedKnobIds: ["env_ascend_buffer_pool", "env_ascend_enable_use_fabric_mem"],
       sources: [
         `vllm-ascend@${VAMAIN}:vllm_ascend/distributed/ec_transfer/ec_connector/mooncake/store_backend.py#L122-L125`,
@@ -1457,7 +1472,7 @@ function evaluateRetiredAndVersionRules(state: EngineEvalState): void {
   }
 
   if (Object.hasOwn(selections, "cfg_profiling_chunk")) {
-    if (context.version === "main") {
+    if (isV034OrMain(context.version)) {
       findings.push({
         id: "rule-version-mismatch-v030-only",
         severity: "blocker",
@@ -2263,7 +2278,7 @@ function evaluateFusedMc2AndCommRules(state: EngineEvalState): void {
   // 9b. enable_fused_mc2 vs multistream_overlap_shared_expert
   const overlapShared = parseBoolLike(selections.cfg_multistream_overlap_shared_expert) === true;
   const fusedClearsOverlap =
-    fusedLevel === 1 || fusedLevel === 2 || (context.version === "main" && fusedLevel > 0);
+    fusedLevel === 1 || fusedLevel === 2 || (isV034OrMain(context.version) && fusedLevel > 0);
   if (overlapShared && fusedClearsOverlap) {
     recordSilentOverride(
       silentOverrides,
@@ -2357,8 +2372,9 @@ function evaluateFusedMc2AndCommRules(state: EngineEvalState): void {
   const isBuffOverflow = explicitBuff !== undefined && explicitBuff > 65535;
   const effectiveBuff = explicitBuff === undefined ? 200 : isBuffOverflow ? 200 : explicitBuff;
   const requiredWindowMiB = computeRequiredMc2BuffSizeMiB(context, selections, fusedLevel);
-  const megaMoeRequested =
-    context.version === "main" ? fusedLevel === 2 || fusedLevel === 3 : fusedLevel === 2;
+  const megaMoeRequested = isV034OrMain(context.version)
+    ? fusedLevel === 2 || fusedLevel === 3
+    : fusedLevel === 2;
   const megaMoeActive =
     megaMoeRequested &&
     isMoeModel &&
@@ -2603,8 +2619,8 @@ function evaluateFinegrainedTpAndOffloadRules(
   const oprojTp = parseStrictIntLike(selections.cfg_finegrained_tp_oproj);
   const mlpTp = parseStrictIntLike(selections.cfg_finegrained_tp_mlp);
   const qkvIprojTp = parseStrictIntLike(selections.cfg_finegrained_tp_qkv_iproj);
-  const disabledTpVal = context.version === "main" ? 1 : 0;
-  const activeThreshold = context.version === "main" ? 1 : 0;
+  const disabledTpVal = isV034OrMain(context.version) ? 1 : 0;
+  const activeThreshold = isV034OrMain(context.version) ? 1 : 0;
   const oprojValidInt = oprojTp !== undefined;
   const mlpValidInt = mlpTp !== undefined;
   const oprojActive = oprojValidInt && oprojTp > activeThreshold;
@@ -2710,7 +2726,7 @@ function evaluateFinegrainedTpAndOffloadRules(
     }
   }
 
-  if (context.version === "main" && qkvIprojTp !== undefined && qkvIprojTp > 1) {
+  if (isV034OrMain(context.version) && qkvIprojTp !== undefined && qkvIprojTp > 1) {
     const qkvProblems: string[] = [
       "仅支持 model_type in ('glm5_next', 'glm5_next_text') 且 linear_num_heads 整除路数（当前 4 类沙盘模型均非 GLM5-Next）",
     ];
@@ -2980,7 +2996,7 @@ function evaluateConfigPreconditionsAndSynergies(state: EngineEvalState): void {
   const explicitV2Runner = Object.hasOwn(selections, "env_vllm_use_v2_model_runner")
     ? parseBoolLike(selections.env_vllm_use_v2_model_runner)
     : undefined;
-  const isMrv2 = context.version === "main" || explicitV2Runner === true;
+  const isMrv2 = isV034OrMain(context.version) || explicitV2Runner === true;
   const isV030Mrv1 = context.version === "v0.30.0" && !isMrv2;
   const isV030ExplicitMrv2 = context.version === "v0.30.0" && explicitV2Runner === true;
 
@@ -3054,7 +3070,7 @@ function evaluateConfigPreconditionsAndSynergies(state: EngineEvalState): void {
         ...(canMigrateToUpstreamEplb && !context.epEnabled ? { nextContextPatch: { epEnabled: true } } : {}),
       },
     });
-  } else if (context.version === "main" && hasAnyLegacyEplbControl) {
+  } else if (isV034OrMain(context.version) && hasAnyLegacyEplbControl) {
     const affected: string[] = [];
     const nextSelections: Record<string, string | number | boolean | null> = {};
     if (hasDynamicEplbKey) {
@@ -3105,7 +3121,7 @@ function evaluateConfigPreconditionsAndSynergies(state: EngineEvalState): void {
       severity: "silent-reset",
       title: "main 分支 MRv2 会自动过滤旧 eplb_config 字段并告警忽略 DYNAMIC_EPLB / EXPERT_MAP_RECORD",
       detail:
-        "main@8d6180e2 platform.py#L1129-L1165 在 MRv2 下仅保留 load_collection_phase 与 stair_config，直接过滤 dynamic_eplb / expert_map_record_path 并打印警告忽略旧版环境变量（应改用 --enable-eplb）。",
+        "v0.34.0 / main platform.py#L1129-L1165 在 MRv2 下仅保留 load_collection_phase 与 stair_config，直接过滤 dynamic_eplb / expert_map_record_path 并打印警告忽略旧版环境变量（应改用 --enable-eplb）。",
       affectedKnobIds: affected,
       sources: [`vllm-ascend@${VAMAIN}:vllm_ascend/platform.py#L1129-L1165`],
       evidenceLevel: "C",
@@ -3768,7 +3784,7 @@ function evaluateConfigPreconditionsAndSynergies(state: EngineEvalState): void {
 
   // 15g. main shared_engram & quantized_all_reduce preconditions
   if (
-    context.version === "main" &&
+    isV034OrMain(context.version) &&
     Object.hasOwn(selections, "cfg_shared_engram") &&
     isValidJsonKnobPayload({ id: "cfg_shared_engram" }, selections.cfg_shared_engram)
   ) {
@@ -3874,7 +3890,7 @@ function evaluateConfigPreconditionsAndSynergies(state: EngineEvalState): void {
     });
   }
 
-  if (context.version === "main" && Object.hasOwn(selections, "cfg_quantized_all_reduce_config")) {
+  if (isV034OrMain(context.version) && Object.hasOwn(selections, "cfg_quantized_all_reduce_config")) {
     const qObj = parseJsonObject(selections.cfg_quantized_all_reduce_config);
     const qEnabled =
       qObj !== undefined
@@ -3931,7 +3947,7 @@ function evaluateConfigPreconditionsAndSynergies(state: EngineEvalState): void {
         severity: "blocker",
         title: `quantized_all_reduce_config 仅支持 main 分支 Ascend A2 且 TP<=8（当前 ${context.soc} / TP=${context.tpSize}）`,
         detail:
-          "main@8d6180e2 quantized_all_reduce.py#L75-L95 仅放行 AscendDeviceType.A2，且 ascend_config.py#L446-L452 在 TP>8 时直接抛 ValueError。",
+          "v0.34.0 / main quantized_all_reduce.py#L75-L95 仅放行 AscendDeviceType.A2，且 ascend_config.py#L446-L452 在 TP>8 时直接抛 ValueError。",
         affectedKnobIds: ["cfg_quantized_all_reduce_config"],
         sources: [
           `vllm-ascend@${VAMAIN}:vllm_ascend/distributed/device_communicators/quantized_all_reduce.py#L75-L95`,

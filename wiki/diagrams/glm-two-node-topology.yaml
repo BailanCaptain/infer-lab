@@ -6,7 +6,7 @@ frames:
   - { at: [20, 92], size: [860, 330], label: "EP 组：16 张卡合起来放下 288 个路由专家" }
 hardware:
   - { kind: server, at: [44, 128], size: [376, 268], label: 机器 0 }
-  - { kind: server, at: [480, 128], size: [376, 268], label: 机器 1（headless） }
+  - { kind: server, at: [480, 128], size: [376, 268], label: 机器 1（无前端模式） }
   - { kind: chip, at: [68, 190], size: [64, 60], label: 卡 0 }
   - { kind: chip, at: [152, 190], size: [64, 60], label: 卡 1 }
   - { kind: chip, at: [236, 190], size: [64, 60], label: 卡 2 }
@@ -25,9 +25,9 @@ hardware:
   - { kind: chip, at: [756, 290], size: [64, 60], label: 卡 15 }
 items:
   - { at: [26, 474], size: [200, 52], text: 18 个路由专家, sub: 288 ÷ 16, tone: weight, style: solid }
-  - { at: [238, 474], size: [200, 52], text: attention 的大投影, sub: 按 TP 切 8 份，其余整份, tone: weight, style: faded }
-  - { at: [450, 474], size: [200, 52], text: 1/8 份 MLP, sub: 稠密层与共享专家, tone: weight, style: faded }
-  - { at: [662, 474], size: [200, 52], text: MTP 第 45 层, sub: 所列模块 540.75 MiB, tone: token, style: solid }
+  - { at: [238, 474], size: [200, 52], text: 注意力的大投影, sub: 机内按 TP 切 8 份，其余整份, tone: weight, style: faded }
+  - { at: [450, 474], size: [200, 52], text: 1/8 份前馈层, sub: 稠密层与共享专家, tone: weight, style: faded }
+  - { at: [662, 474], size: [200, 52], text: 草稿层 MTP 第 45 层, sub: 所列模块 540.75 MiB, tone: token, style: solid }
 links:
   - { from: [420, 262], to: [480, 262], tone: comm, ends: both }
 texts:

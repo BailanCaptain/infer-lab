@@ -20,8 +20,8 @@
 
   <!-- Scheduler Process Box -->
   <rect x="16" y="52" width="444" height="140" rx="9" fill="#e8edff" fill-opacity="0.6" stroke="#4c65b6" stroke-width="1.6" stroke-dasharray="6 4"/>
-  <rect x="380" y="61" width="68" height="17" rx="4" fill="#4c65b6"/>
-  <text x="414" y="73.5" text-anchor="middle" font-family="var(--font-mono)" font-size="12" font-weight="700" fill="#ffffff">CONTROL</text>
+  <rect x="392" y="61" width="56" height="17" rx="4" fill="#4c65b6"/>
+  <text x="420" y="73.5" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">控制面</text>
   <text x="32" y="77" font-size="14.5" font-weight="700" fill="#3a4f93">ECConnectorRole.SCHEDULER（无显存）</text>
   <rect x="32" y="92" width="412" height="38" rx="6" fill="#ffffff" stroke="#4c65b6" stroke-width="1.3"/>
   <text x="238" y="116" text-anchor="middle" font-size="13.5" fill="#17211f">① check_caches_exist(mm_hash) 查命中</text>
@@ -39,13 +39,13 @@
 
   <!-- Worker Process Box -->
   <rect x="680" y="52" width="464" height="140" rx="9" fill="#ddf4ef" fill-opacity="0.6" stroke="#087f73" stroke-width="1.6" stroke-dasharray="6 4"/>
-  <rect x="1080" y="61" width="52" height="17" rx="4" fill="#087f73"/>
-  <text x="1106" y="73.5" text-anchor="middle" font-family="var(--font-mono)" font-size="12" font-weight="700" fill="#ffffff">DATA</text>
+  <rect x="1076" y="61" width="56" height="17" rx="4" fill="#087f73"/>
+  <text x="1104" y="73.5" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">数据面</text>
   <text x="696" y="77" font-size="14.5" font-weight="700" fill="#065f56">ECConnectorRole.WORKER（NPU 数据面）</text>
   <rect x="696" y="92" width="432" height="38" rx="6" fill="#ffffff" stroke="#087f73" stroke-width="1.3"/>
   <text x="912" y="116" text-anchor="middle" font-size="13.5" fill="#17211f">P/PD：start_load_ec() → encoder_cache</text>
   <rect x="696" y="140" width="432" height="38" rx="6" fill="#ffffff" stroke="#c78300" stroke-width="1.3"/>
-  <text x="912" y="164" text-anchor="middle" font-size="13.5" fill="#936300">E：算完 ViT → save + wait_for_save()</text>
+  <text x="912" y="164" text-anchor="middle" font-size="13.5" fill="#936300">E：算完视觉编码 → save + wait_for_save()</text>
 
   <!-- recv_buffer_tokens valid range ruler -->
   <text x="16" y="222" font-size="14" font-weight="700" fill="#17211f">ECMemcacheConnector 的 NPU 预注册接收缓冲标尺（_get_recv_buffer_tokens 硬检）：</text>
@@ -75,10 +75,10 @@
 
   <!-- Gen 1 -->
   <rect x="32" y="352" width="88" height="22" rx="4" fill="#66716d"/>
-  <text x="76" y="368" text-anchor="middle" font-size="13" font-weight="700" fill="#ffffff">v0.23.0+</text>
+  <text x="76" y="368" text-anchor="middle" font-size="13" font-weight="700" fill="#ffffff">上游内置</text>
   <text x="32" y="399" font-size="15" font-weight="700" fill="#17211f">ECExampleConnector</text>
   <text x="32" y="424" font-size="13.5" fill="#4d5652">介质：共享盘 safetensors</text>
-  <text x="32" y="448" font-size="13.5" fill="#4d5652">角色：producer / consumer</text>
+  <text x="32" y="448" font-size="13.5" fill="#4d5652">角色：生产 / 消费配对</text>
   <text x="32" y="472" font-size="13.5" fill="#66716d">定位：功能验证与小集群</text>
 
   <!-- Gen 2 -->
@@ -87,11 +87,11 @@
   <text x="420" y="399" font-size="15" font-weight="700" fill="#936300">ECMemcacheConnector</text>
   <text x="420" y="424" font-size="13.5" fill="#17211f">介质：MemcacheBackend</text>
   <text x="420" y="448" font-size="13.5" fill="#4d5652">预注册 NPU _recv_buffer</text>
-  <text x="420" y="472" font-size="13.5" font-weight="700" fill="#936300">支持 ec_both 命中跳 ViT</text>
+  <text x="420" y="472" font-size="13.5" font-weight="700" fill="#936300">支持 ec_both 命中跳编码</text>
 
   <!-- Gen 3 -->
-  <rect x="808" y="352" width="76" height="22" rx="4" fill="#9a4b86"/>
-  <text x="846" y="368" text-anchor="middle" font-size="13" font-weight="700" fill="#ffffff">main</text>
+  <rect x="808" y="352" width="142" height="22" rx="4" fill="#9a4b86"/>
+  <text x="879" y="368" text-anchor="middle" font-size="13" font-weight="700" fill="#ffffff">v0.32.0rc+ / main</text>
   <text x="808" y="399" font-size="15" font-weight="700" fill="#7a3a6a">AscendECMooncake</text>
   <text x="808" y="424" font-size="13.5" fill="#17211f">介质：Mooncake 异步拉取</text>
   <text x="808" y="448" font-size="13.5" fill="#4d5652">复用上游调度 + 昇腾 Worker</text>

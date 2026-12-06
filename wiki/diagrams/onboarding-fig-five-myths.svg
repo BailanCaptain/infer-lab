@@ -20,10 +20,10 @@
   <!-- Gate 1: Card Type -->
   <rect x="26" y="96" width="146" height="124" rx="8" fill="#fbfaf6" stroke="#c78300" stroke-width="1.4"/>
   <text x="99" y="120" text-anchor="middle" font-size="13" font-weight="700" fill="#936300">① 卡型识别</text>
-  <text x="99" y="145" text-anchor="middle" font-family="var(--font-mono)" font-size="12" fill="#17211f">npu-smi / SoC</text>
+  <text x="99" y="145" text-anchor="middle" font-size="12" fill="#17211f">npu-smi 查卡型</text>
   <text x="99" y="169" text-anchor="middle" font-size="12" fill="#4d5652">启动强校验</text>
-  <text x="99" y="191" text-anchor="middle" font-family="var(--font-mono)" font-size="12" fill="#8f3229">device_type</text>
-  <text x="99" y="210" text-anchor="middle" font-size="12" fill="#66716d">错配抛异常</text>
+  <text x="99" y="191" text-anchor="middle" font-size="12" fill="#8f3229">安装包与卡型比对</text>
+  <text x="99" y="210" text-anchor="middle" font-size="12" fill="#66716d">错配直接抛异常</text>
 
   <!-- Gate 2: Version & Image Split (A2 vs -a3) -->
   <path d="M 172 138 L 194 110" fill="none" stroke="#087f73" stroke-width="1.6" marker-end="url(#obm-teal)"/>
@@ -46,12 +46,12 @@
   <path d="M 402 189 L 428 206" fill="none" stroke="#b54237" stroke-width="1.5" stroke-dasharray="4 2" marker-end="url(#obm-red)"/>
 
   <rect x="432" y="78" width="202" height="84" rx="7" fill="#fbfaf6" stroke="#087f73" stroke-width="1.4"/>
-  <text x="533" y="102" text-anchor="middle" font-size="12.5" font-weight="700" fill="#065f56">③ 活跃模型教程（25 篇）</text>
-  <text x="533" y="125" text-anchor="middle" font-size="12" fill="#17211f">如 Qwen3 / GLM-5.1 活跃段</text>
-  <text x="533" y="147" text-anchor="middle" font-size="12" fill="#065f56">按食谱核对 TP / 精度参数</text>
+  <text x="533" y="102" text-anchor="middle" font-size="12.5" font-weight="700" fill="#065f56">③ 仍维护部署指南（25 篇）</text>
+  <text x="533" y="125" text-anchor="middle" font-size="12" fill="#17211f">如 Qwen3 / GLM-5.1 在护段</text>
+  <text x="533" y="147" text-anchor="middle" font-size="12" fill="#065f56">按指南核对并行与精度参数</text>
 
   <rect x="432" y="174" width="202" height="84" rx="7" fill="#fff0e9" stroke="#b54237" stroke-width="1.3"/>
-  <text x="533" y="198" text-anchor="middle" font-size="12.5" font-weight="700" fill="#8f3229">✗ 停服桩（27 篇 discontinued）</text>
+  <text x="533" y="198" text-anchor="middle" font-size="12.5" font-weight="700" fill="#8f3229">✗ 停止维护公告（27 篇）</text>
   <text x="533" y="221" text-anchor="middle" font-size="12" fill="#8f3229">如 GLM5.md L11 初代 GLM-5</text>
   <text x="533" y="243" text-anchor="middle" font-size="12" fill="#4d5652">共 52 文件 ≠ 支持 52 模型</text>
 

@@ -39,7 +39,13 @@ import {
   SAMPLE_ASCEND_STARTUP_LOGS,
   type SampleStartupLogTemplate,
 } from "../../sim/modelspec/startupLogParser";
-import type { CudaGraphMode, RuleVersion } from "../../sim/rules/types";
+import {
+  type AscendTargetVersion,
+  type CudaGraphMode,
+  isAscendTargetVersion,
+  isV034OrMain,
+  type RuleVersion,
+} from "../../sim/rules/types";
 import {
   buildHardwareDeployHref,
   type DeployOverlayModelKey,
@@ -1466,7 +1472,7 @@ export function resolveCanonicalRecommendedPlan(
 
   const normalizeCandidate = (cand: CalcState): CalcState => {
     let useV2 = cand.useV2ModelRunner;
-    if (cand.version === "main" && useV2 === false) {
+    if (isV034OrMain(cand.version) && useV2 === false) {
       useV2 = undefined;
     }
     if (cand.pcpSize > 1 && cand.version === "v0.30.0") {
@@ -3022,6 +3028,8 @@ function AdvancedCalcControls({
                 onChange={(e) => onPatch({ version: e.target.value as RuleVersion })}
               >
                 <option value="v0.30.0">v0.30.0（推荐）</option>
+                <option value="v0.32.0rc">v0.32.0rc（预览）</option>
+                <option value="v0.34.0">v0.34.0（预览）</option>
                 <option value="main">main（最新）</option>
               </select>
             </label>
@@ -3467,12 +3475,12 @@ export function DeployCalculatorView({
   const lastSharedEnvSeqRef = useRef<number>(0);
   const prevCalcEnvRef = useRef<{
     cardId: AscendCalcCardId;
-    version: Extract<RuleVersion, "v0.30.0" | "main">;
+    version: AscendTargetVersion;
     modelPresetId: string;
     tpSize: number;
   }>({
     cardId: state.cardId,
-    version: state.version === "main" ? "main" : "v0.30.0",
+    version: isAscendTargetVersion(state.version) ? state.version : "v0.30.0",
     modelPresetId: activeWave4DemoId ?? presetId,
     tpSize: state.tpSize,
   });
@@ -3527,7 +3535,7 @@ export function DeployCalculatorView({
 
   useEffect(() => {
     if (embedded || !isCalculatorRouteActive) return;
-    const curVer: Extract<RuleVersion, "v0.30.0" | "main"> = state.version === "main" ? "main" : "v0.30.0";
+    const curVer: AscendTargetVersion = isAscendTargetVersion(state.version) ? state.version : "v0.30.0";
     const curModel = activeWave4DemoId ?? presetId;
     const prev = prevCalcEnvRef.current;
     const envChanged =
@@ -3780,7 +3788,7 @@ export function DeployCalculatorView({
     sharedWorkbenchEnvStore.update({
       cardId: effectivePlan.card.id,
       hardwareFamily: cardIdToHardwareFamily(effectivePlan.card.id),
-      version: state.version === "main" ? "main" : "v0.30.0",
+      version: isAscendTargetVersion(state.version) ? state.version : "v0.30.0",
       tpSize: state.tpSize,
       lastCommandText: safeCommandText,
       lastCommandSource: safeSourceLabel,
@@ -3790,7 +3798,7 @@ export function DeployCalculatorView({
       hardwareFamily: cardIdToHardwareFamily(effectivePlan.card.id),
       cardId: effectivePlan.card.id,
       weightPrecision: effectivePlan.inputSummary.weightPrecision,
-      version: state.version === "main" ? "main" : "v0.30.0",
+      version: isAscendTargetVersion(state.version) ? state.version : "v0.30.0",
       sourceLabel: safeSourceLabel,
       ...(safeModelId ? { modelId: safeModelId } : {}),
       modelTraitOverride: extractDoctorModelTraitsFromSpec(effectivePlan.spec),
@@ -3887,7 +3895,7 @@ export function DeployCalculatorView({
           prefillTokens: state.prefillTokens,
           decodeBatchSize: state.decodeBatchSize,
           decodeContextLen: state.decodeContextLen,
-          version: state.version === "main" ? "main" : "v0.30.0",
+          version: isAscendTargetVersion(state.version) ? state.version : "v0.30.0",
         },
         searchParams,
       );
@@ -3965,7 +3973,7 @@ export function DeployCalculatorView({
         prefillTokens: state.prefillTokens,
         decodeBatchSize: state.decodeBatchSize,
         decodeContextLen: state.decodeContextLen,
-        version: state.version === "main" ? "main" : "v0.30.0",
+        version: isAscendTargetVersion(state.version) ? state.version : "v0.30.0",
       },
       searchParams,
     );
@@ -4087,7 +4095,7 @@ export function DeployCalculatorView({
           prefillTokens: state.prefillTokens,
           decodeBatchSize: state.decodeBatchSize,
           decodeContextLen: state.decodeContextLen,
-          version: state.version === "main" ? "main" : "v0.30.0",
+          version: isAscendTargetVersion(state.version) ? state.version : "v0.30.0",
         },
       },
       searchParams,

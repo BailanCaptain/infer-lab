@@ -1,11 +1,14 @@
 ---
 id: request-overview
-title: 一次请求全景鸟瞰：从输入文字到逐词生成
+legacyAnchors:
+  接下来怎么读按目录分组从单卡积木走到双机实战: 接下来怎么读按四幕主线从单层积木走到生产全案
+title: 穿过模型全景：一句文字怎样在模型内部算完两轮、选出下一个词
 type: concept
 origin: direct
 summary: >-
   不引入多机并行与混合模型术语，用一个 6 词教学小词表从头到尾跟完一条请求「我喜欢 → 猫。」的两轮（Prefill 与 Decode）、四件事，以及「Host CPU — HBM 显存 — AI Core」三块硬件地盘的配合。
 aliases:
+  - 一次请求全景鸟瞰：从输入文字到逐词生成
   - 一次请求全景鸟瞰
   - 请求鸟瞰
   - 推理全流程鸟瞰
@@ -32,35 +35,22 @@ sources:
   - 'vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L1638-L1680'
   - 'vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L2633-L2646'
   - 'vllm-ascend@c09d3e20:vllm_ascend/ops/vocab_parallel_embedding.py#L542-L631'
-  - 'vllm@0fc695fc:vllm/v1/core/sched/scheduler.py#L340-L351'
-  - 'vllm@568afb3a:vllm/v1/core/sched/scheduler.py#L425-L436'
-  - 'vllm@ba15685a:vllm/v1/core/sched/scheduler.py#L721-L733'
-  - 'vllm-ascend@2c59ff10:vllm_ascend/ops/vocab_parallel_embedding.py#L285-L341'
-  - 'vllm-ascend@2ed6cbba:vllm_ascend/ops/vocab_parallel_embedding.py#L285-L349'
-  - 'vllm-ascend@8d6180e2:vllm_ascend/ops/vocab_parallel_embedding.py#L503-L592'
-  - 'vllm-ascend@8d6180e2:vllm_ascend/worker/v2/model_runner.py#L1185-L1202'
-  - 'vllm@0fc695fc:vllm/v1/core/sched/utils.py#L94-L130'
-  - 'vllm@568afb3a:vllm/v1/core/sched/utils.py#L94-L130'
-  - 'vllm@ba15685a:vllm/v1/core/sched/utils.py#L98-L140'
 verified:
-  - releases/v0.23.0
-  - releases/v0.26.0rc
   - releases/v0.30.0
-  - main
 evidence: C
 relations: []
 contradicts: []
-updated: '2026-11-26'
+updated: '2026-12-02'
 ---
 
 ## 一条请求进出模型，总共走哪两轮、四件事
 
 **在普通自回归（causal decoder）大语言模型中，处理一条请求从头到尾只是反复做同一套四步循环。四步依次是：切词查出向量、逐层结合前文加工向量、拿末行向量给词表打分选号、判断继续或停止并还原成文字。**
 
-你向推理服务发送一句提示词（prompt），模型不会一口气“变”出整段回答，而是一次选出一个词（token），再接在后面作为下一轮新输入。本库后续以 `vllm-ascend` `v0.30.0`（配套上游 `vllm`）为主基线；真实模型常有十几万词表条目和数千维向量。为看清主线，本页与第 2、3 章的 [embedding](embedding.md)、[lm_head](lm-head.md)、[sampling](sampling.md) 共用一套缩到最小的**教学人为设定**（1 字/词切分、6 词词表与 4 维向量仅作示意，不代表真实分词器或权重）：
+你向推理服务发送一句提示词（prompt），模型不会一口气“变”出整段回答，而是一次选出一个词（token），再接在后面作为下一轮新输入。本库后续以 `vllm-ascend` `v0.30.0`（配套上游 `vllm`）为主基线；真实模型常有十几万词表条目和数千维向量。为看清主线，本页与后续[嵌入](embedding.md)、[输出头 lm_head](lm-head.md)、[采样](sampling.md)共用一套缩到最小的**教学人为设定**（1 字/词切分、6 词词表与 4 维向量仅作示意，不代表真实分词器或权重）；想在三维空间里逐步观察张量穿过整座模型，也可以随时配合 [模型探索 3D 场景](#/model?view=play) 联动观看：
 
 - **教学小词表（共 6 个词）**：0 号「我」、1 号「你」、2 号「喜欢」、3 号「猫」、4 号「看」、5 号「。」（5 号「。」在本例中只是普通句号标点词；真实模型词表里还会单独设专门的结束符 `eos_token_id`）。
-- **教学张量规格**：每个词查表后对应一排 4 个浮点数（隐藏维度宽度为 `4`），模型只看 1 层；至于每一排 4 个小数具体怎样相乘相加，留到第 2 章单块积木页再展开手算，本页只盯住编号、张量行数和词表分数怎样一步步流转。
+- **教学张量规格**：每个词查表后对应一排 4 个浮点数（隐藏维度宽度为 `4`），模型只看 1 层；至于每一排 4 个小数具体怎样相乘相加，留到后续单块积木页再展开手算，本页只盯住编号、张量行数和词表分数怎样一步步流转。
 - **教学请求设置**：用户输入提示词 `"我喜欢"`，采用**贪心采样**（`temperature = 0`，每轮固定选得分最高的那一项），并设置最多生成 2 个词（`max_tokens = 2`）。
 
 在这套设定下，`"我喜欢"` 进来、`"猫。"` 出去，一共走**两轮前向计算**，每轮内部都按顺序做完**四件事**。下面的立体拆解剖面把两轮传送带、跨轮 `KV cache` 槽位与首尾输出头放进同一张视图：
@@ -169,22 +159,22 @@ file: request-overview-three-terrains
 | **HBM 显存** | NPU 上的高速仓库 | 常驻存放嵌入表 `E`、各层注意力与 MLP 权重、输出头 `W_head`；第 2 件事按层追加写入 `KV cache`，第 2 轮从中读出历史 `k₀, k₁, v₀, v₁` | 容量直接卡死能同时服务多少条请求；Decode 每轮只算 1 个新位置，却要把整份层权重和历史 KV 从 HBM 搬进车间，极易卡在 HBM 带宽上 |
 | **AI Core** | NPU 计算车间 | 执行第 2 件事的注意力点积、Softmax、MLP 矩阵乘与向量归约，以及第 3 件事的 `lm_head` 词表打分和采样选号 | Prefill 一次算整段提示词，乘加单元容易吃满（算力受限）；Decode 每次只算 1 个新位置，算得飞快但常在等 HBM 把权重和 KV 搬进来（带宽受限） |
 
-带着这张三地盘分工图，你就能立刻听懂后面 `03`、`04` 组反复出现的一个核心判断：**Prefill 和 Decode 跑的是同一套权重，但 Prefill 一次算整段输入、重点拼 AI Core 算力，Decode 每轮只算 1 个新位置却要搬整套权重和全部历史 `KV cache`、重点卡在 HBM 显存带宽。**
+带着这张三地盘分工图，你就能立刻听懂后面反复出现的一个核心判断：**Prefill 和 Decode 跑的是同一套权重，但 Prefill 一次算整段输入、重点拼 AI Core 算力，Decode 每轮只算 1 个新位置却要搬整套权重和全部历史 `KV cache`、重点卡在 HBM 显存带宽。**
 
-## 接下来怎么读：按目录分组从单卡积木走到双机实战
+## 接下来怎么读：按四幕主线从单层积木走到生产全案
 
-**看懂了“两轮与四件事”的数据流闭环和三块硬件地盘的分工，你就拿到了整座知识库的地图。概念初学者可直接跳进 `02` 组拆单层积木，急需部署模型可先看 `01` 组的上线速查，学完基础后再进入 `09` 组旗舰全案。**
+**看懂了“两轮与四件事”的数据流闭环和三块硬件地盘的分工，你就拿到了整座知识库的地图。顺着四幕主线读，就能从单个 token 一路走通并发服务、多卡昇腾集群与真实生产落地。**
 
-为了避免还没认全基础积木就被多机并行和混合模型术语淹没，建议按下面四步循序阅读：
+为了避免还没认全基础积木就被多机并行和混合模型术语淹没，建议按下面四幕循序阅读：
 
-| 阅读阶段 | 对应目录分组与页面 | 你在这一步要解决的核心问题 |
+| 阅读阶段 | 对应分幕与核心主线页 | 你在这一步要解决的核心问题 |
 |---|---|---|
-| 1. 拆解单层与首尾基础积木（概念主线） | `02 标准模型单层计算与多模态输入`：[token](token.md) → [embedding](embedding.md) → [layers-and-hidden](layers-and-hidden.md) → [attention-qkv](attention-qkv.md) → [mlp-residual-norm](mlp-residual-norm.md) → [lm_head](lm-head.md) | 真实分词器怎样切词？一层的 Attention、GQA、MLP 和 `lm_head` 在标准模型上具体怎样算、占多少显存？ |
-| 2. 拆解两轮循环、缓存与采样 | `03 单实例调度、分页 KV 缓存与注意力状态变体`：[Prefill 与 Decode](prefill.md) → [kv-cache](kv-cache.md) → [sampling](sampling.md) | 为什么 Prefill 算得快却费算力、Decode 算得少却卡在 HBM 带宽？`KV cache` 怎样分页分配、分数怎样变成概率并抽签？ |
-| 3. 工程上线速查（随时切入） | `01 全景入门与新模型上线（上线速查）`：[读懂 HF 模型目录](hf-model-anatomy.md) → [昇腾新模型上线总览](ascend-model-onboarding.md) → [环境准备与服务启动](ascend-env-and-serve.md) | 下载权重前怎样从 `config.json` 算出总参数、激活参数和 KV 显存？一个新模型在昇腾上怎样选镜、检查支持并拉起服务？ |
-| 4. 进阶双机真实全案 | `09 旗舰异构模型全案`：[双机 16 卡部署](glm-5-3-flash-two-node.md) → [一条请求走完七站](one-request.md#一条请求要走过七站) → [多条请求同时跑](concurrent-requests.md) | 当词表放大到十几万、层数增加到几十层并切到 16 张卡上时，同一条历史绑定算例 `R1` 请求在每一站占多少字节、通多少信？ |
+| 1. 第一幕 · 穿过模型 | [token](token.md) → [embedding](embedding.md) → [矩阵乘](matmul-and-weights.md) → [attention-qkv](attention-qkv.md) → [RoPE](rope.md) → [GQA](gqa.md) → [MLP 与归一化](mlp-residual-norm.md) → [层与隐藏表示](layers-and-hidden.md) → [lm_head](lm-head.md) → [sampling](sampling.md)（配合 [模型探索 3D 第 1 步起播](#/model?view=play&step=1)） | 真实分词器怎样切词？一层的 Attention、GQA、MLP 和 `lm_head` 在标准模型上具体怎样算、占多少显存？ |
+| 2. 第二幕 · 穿过推理系统 | [敲下回车之后](request-journey.md) → [Prefill 与 Decode](prefill.md) → [kv-cache](kv-cache.md) → [PagedAttention](paged-attention.md) → [Continuous Batching](continuous-batching.md) → [流式输出](streaming-output.md) | 多用户并发进来后，网关怎样排队、KV 块怎样分页借还、引擎内部三进程与 NPU 编译图如何协作？ |
+| 3. 第三幕 · 突破单卡极限 | [Roofline 与指标](roofline-and-metrics.md) → [AI Core](ai-core.md) → [量化](quantization.md) → [张量并行](tensor-parallel.md) → [专家并行](expert-parallel.md) → [PD 分离](pd-disaggregation.md) | 单卡装不下或算得慢时，怎样借低比特量化、多卡多机并行与分级卸载突破硬件天花板？ |
+| 4. 第四幕与独立全案馆 | 上线与排障：[读懂 HF 模型目录](hf-model-anatomy.md) → [昇腾新模型上线](ascend-model-onboarding.md) → [环境与启动](ascend-env-and-serve.md)；旗舰异构全案：[GLM-5.3-Flash 双机部署](glm-5-3-flash-two-node.md) → [一条请求走完七站](one-request.md#一条请求要走过七站) | 下载权重前如何从 `config.json` 算清显存账、拉起 `vllm serve`，以及如何在旗舰异构双机全案里核对每站字节与通信？ |
 
-等你用 **`Qwen3-8B`** 与 **`Qwen3-30B-A3B`** 走通 `01–08` 组的 `v0.30.0` 标准主基线后，再去翻 `09 旗舰异构模型全案` 的 [一条请求走完七站](one-request.md#一条请求要走过七站)，就会发现那里的“七站”和“三圈”并不是另一套陌生机制。它只是把本页的“两轮与四件事”放进了真实的双机进程、缓存块表和投机解码里（两套标尺各算各的账，互不混套）。
+等你用 **`Qwen3-8B`** 与 **`Qwen3-30B-A3B`** 走通四幕的 `v0.30.0` 标准主基线后，再去翻独立全案馆的 [一条请求走完七站](one-request.md#一条请求要走过七站)，就会发现那里的“七站”和“三圈”并不是另一套陌生机制。它只是把本页的“两轮与四件事”放进了真实的双机进程、缓存块表和投机解码里（两套标尺各算各的账，互不混套）。
 
 ## 常见误解
 
@@ -193,6 +183,18 @@ file: request-overview-three-terrains
 - **“既然每轮都要看完整句前文，第 2 轮就得把『我喜欢猫』3 个词一起重新送进模型。”** 错。因为前面的位置看不见后面的新词，位置 0「我」和位置 1「喜欢」在每一层的 `k` 和 `v` 跟第 1 轮完全一样，早就存进了 `KV cache`。第 2 轮只需送进新词「猫」1 个位置，直接从 `KV cache` 读出前文历史即可。
 - **“采样就是挑 `lm_head` 分数最高的那一个词。”** 不一定。走贪心采样（`temperature = 0`），或者开启随机采样但把候选集收窄到 1 项（如 `top_k = 1`）时，才会落到最高分那一词；而在一般随机采样（`temperature > 0` 且保留多个候选）下，模型会把分数转成概率分布后按概率抽签，因此同一句提示词发两次能写出不同的回答（详见 [sampling](sampling.md)）。
 - **“请求结束时，文本总共有几个 token，`KV cache` 里就存了几份历史状态。”** 在普通逐词生成里，触发停止条件的最后一个输出词（如本例的 5 号「。」）刚被采样出来就结束了，不再进入下一轮前向计算，因此缓存里有历史状态的位置数通常比最终文本总词数少 `1` 个（详见 [kv-cache](kv-cache.md#已生成的-token为何还可能没有自己的缓存)）。
+
+## 生产边界与防坑速查表
+
+把两轮四件事放进真实在线服务时，以下五处主机校验、停止符与带宽边界最易踩坑：
+
+| 边界项 / 常见踩坑 | 触发条件与精确约束（`v0.30.0` 主基线） | 失败表现与工程处置 |
+|---|---|---|
+| **模板渲染后长度超限或无模板** | `/v1/chat/completions` 计入系统提示、历史对话与控制符后的总 `prompt_len` 不可达到或超过 `max_model_len`；裸基座无默认模板 | 进调度前在 Host CPU 直接拒绝（超长报长度校验错误、缺模板抛 `ChatTemplateResolutionError`）；不可只按用户最后一句裸文本估算长度 |
+| **词表编号越界与负数拦截** | `InputProcessor` 在进 NPU 前拦截 `< 0` 或大于 `max(tokenizer.max_token_id, model_vocab_size - 1)` 的编号 | 报 `Token id … is out of vocabulary`；切勿误判为 NPU 算子故障，需核对分词器与权重目录是否配套 |
+| **停止符被隐去导致肉眼计数偏少** | 命中 `eos_token_id` 或 `stop_token_ids` 且 `include_stop_str_in_output=False`（默认）时跳过末词文字解码 | 屏幕文字少 1 个控制符，但内部 `token_ids` 仍记录该编号；计费与排障以 `usage.completion_tokens` 与内部编号为准 |
+| **首词就停 vs KV 缓存位置差 1** | 触发停止的最后一个输出词不再进入下一轮前向计算 | 满长核算中真正写入 KV cache 的位置数为 `prompt_len + completion_tokens - 1`；若设置 `max_tokens = 1` 则整个请求只跑 1 轮 Prefill、0 轮 Decode |
+| **Prefill 与 Decode 性能瓶颈反转** | Prefill 吃 AI Core 矩阵算力，Decode 每步只算 1 词却搬整套权重与历史 KV、吃 HBM 带宽 | 推理侧首 Token 时延（TTFT，推理服务收到请求到产出第 1 个输出 token 的耗时；客户端含网络与可见字符还原的等待另计为 TTFB / TTFC，详见[敲下回车之后](request-journey.md)）慢优先查长提示词计算与 Host CPU 排队；词间时延（ITL，相邻两输出 token 的生成间隔）或每输出词平均耗时（TPOT）慢优先查 HBM 带宽、并发拼批与 KV 长度 |
 
 ## 对照源码
 
@@ -204,24 +206,13 @@ file: request-overview-three-terrains
 - `temperature` / `top_k` / `top_p`：控制第 3 件事从词表分数里选 token 编号时走贪心（`temperature = 0`）还是按概率抽签。
 - `stop` / `stop_token_ids` / `ignore_eos`：控制第 4 件事遇到哪些词或结束符时停止循环。
 
-### 版本差异
-
-下表对照四套固定源码快照（`v0.23.0`、`v0.26.0rc`、`v0.30.0` 全站默认主基线、`main` 社区最新快照）在两轮四件事主循环上的真实对应与演进：
-
-| 环节 | `v0.23.0` (`0fc695fc` / `2c59ff10`) | `v0.26.0rc` (`568afb3a` / `2ed6cbba`) | `v0.30.0` (`ced6857a` / `c09d3e20`) | `main` (`ba15685a` / `8d6180e2`) | 对使用者意味着什么 |
-|---|---|---|---|---|---|
-| 1. 模板分词与词表上界校验 | `renderers/hf.py` 的 `safe_apply_chat_template` 将消息转为编号列表，`tokenizers/hf.py` 算 `max_token_id`，`InputProcessor._validate_model_input` 检查非空与越界 | `safe_apply_chat_template` 新增可选参数 `return_assistant_tokens_mask=False` | 保留 `return_assistant_tokens_mask: bool = False`[C2]，`tokenizers/hf.py` 仍以 `max(max_token_id, vocab_size)` 取上界[C3]，`input_processor.py` 在 `#L440-L545` 校验长度与编号上界[C4] | `renderers/hf.py` 已移除 `return_assistant_tokens_mask` 参数；`tokenizers/hf.py` 将上界修正为 `vocab_size - 1`（`vocab_size` 是计数而非最大编号），`input_processor.py` 行号移至 `#L573`/`#L620` | 进入调度器前文本已转为整数编号并完成越界拦截；`main` 修复了 `vocab_size` 差 1 的上界判定 |
-| 2. 统一调度与 `KV cache` 复用 | `scheduler.py` 在 `L340-L351` 说明不设独立 Prefill/Decode 阶段切换，统一按 `num_computed_tokens` 追赶总长度 | 同一进度说明位于 `scheduler.py#L425-L436` | 同一进度说明位于 `scheduler.py#L561-L573`，统一按 `num_computed_tokens` 分配每轮新增 token[C7] | 同一进度说明位于 `scheduler.py#L721-L733` | 四版都按已算位置数复用历史 `KV cache`，Decode 每轮只算新增位置 |
-| 3. 末位 `logits_indices` 与 `AscendLogitsProcessor` | `AscendLogitsProcessor` 在 `2c59ff10#L285-L341` 分出 `_get_logits` / `_get_logits_lmheadtp` / `_get_logits_normal` | `2ed6cbba#L285-L349` 拆出 `_apply_head` 钩子，默认打分与拼接路径相同 | `model_runner_v1.py#L1638-L1680` 以 `query_start_loc.gpu[1:num_reqs+1] - 1` 选末位行[C15]，`AscendLogitsProcessor._get_logits` 新增 `skip_gather` 与 `VocabParallelMode`（`PCP_X_TP`/`FINE_GRAINED`/`STANDARD`）分路[C17] | 原 `model_runner_v1.py` 已移除，改由 MRV2 `vllm_ascend/worker/v2/model_runner.py#L1185-L1202`（`lmhead-TP` 覆写分支；未启用时直接回落 `super().sample()`）按 `input_batch.logits_indices` 对齐填充后驱动 `compute_logits`[C24]；`vocab_parallel_embedding.py` 同逻辑移至 `#L503-L592` | 普通生成在 Prefill 完结当步直接由最后一行产出第 1 个输出 token；`main` 切到 MRV2 执行器路径 |
-| 4. 停止检查与增量反分词 | `utils.py#L94-L130` 的 `check_stop` 检查 `min_tokens`、`eos_token_id`、`stop_token_ids`、`max_model_len`、`max_tokens` 与 `repetition_detection`[C25]；`Detokenizer` 在 `stop_terminated` 且 `include_stop_str_in_output=False` 时跳过末个停止 token 文本 | `utils.py#L94-L130` 延续同一停止检查（含 `min_tokens` 前置与 `repetition_detection`）[C26] 与增量反分词逻辑 | `utils.py#L94-L136` 执行 `check_stop`（四版均含 `repetition_detection`，`v0.30.0` 将 `min_tokens` 顺序移至 `eos_token_id`/`stop_token_ids`/长度上限之后）[C8]；`detokenizer.py#L96-L135` 执行 `BaseIncrementalDetokenizer.update`[C5] | 同 `v0.30.0` 顺序与检查项（四版均含 `repetition_detection`），`utils.py` 移至 `#L98-L140`[C27]、`detokenizer.py` 为 `#L98-L135` | 命中停止符或 `max_tokens` 的最后一个 token 当场停机，不再送入下一轮前向计算 |
-
 ### 源码位置
 
 以 `v0.30.0`（`vllm@ced6857a` + `vllm-ascend@c09d3e20`）为基线按“两轮与四件事”顺序定位：
 
-- **第 1 件事（模板分词、输入校验与查嵌入表）**：`vllm/renderers/hf.py` 的 `safe_apply_chat_template`（见上表）与 `vllm/tokenizers/hf.py`、`vllm/v1/engine/input_processor.py` 的 `_validate_prompt_len` / `_validate_model_input` 在进调度器前完成分词与长度/词表边界校验；模型入口调用 `VocabParallelEmbedding.forward`（`vllm/model_executor/layers/vocab_parallel_embedding.py#L510-L575`）按编号查出初始向量[C9]。
-- **第 2 件事（逐层 Attention / MLP 与写入读取 `KV cache`）**：`vllm/v1/engine/core.py` 的 `EngineCore.step`（`#L589-L620`）驱动每轮“调度 → 前向 → 采样 → 结果更新”[C6]；`Scheduler.schedule`（见上表）推进 `num_computed_tokens`；每层注意力通过 `vllm/model_executor/layers/attention/attention.py#L485-L530` 写入并读取 `KV cache`[C11]，配合 `layernorm.py`（`RMSNorm`）与 `activation.py`（`SiluAndMul`）完成归一化、MLP 激活与残差更新。
-- **第 3 件事（取最后一行打分与采样）**：`vllm_ascend/worker/model_runner_v1.py`（`#L1638-L1680` 与 `#L2633-L2646`）在普通生成路径下用 `logits_indices` 只挑出每个完结提示词的最后一行隐藏向量（`sample_hidden_states = hidden_states[logits_indices]`），经 `ParallelLMHead`、`LogitsProcessor` 与 `AscendLogitsProcessor`（见上表）算出词表分数，再由 `Sampler.sample`（`vllm/v1/sample/sampler.py#L244-L304`）执行贪心或温度概率采样[C14]。
-- **第 4 件事（停止条件检查与反分词还原）**：`vllm/v1/core/sched/utils.py` 的 `check_stop`（见上表）依次检查 `eos_token_id`、`stop_token_ids`、`max_model_len`、`max_tokens`、`min_tokens` 与 `repetition_detection`；输出侧 `BaseIncrementalDetokenizer.update`（见上表）将新生成的编号增量还原为文本。
+- **第 1 件事（模板分词、输入校验与查嵌入表）**：`vllm/renderers/hf.py` 的 `safe_apply_chat_template`、`vllm/tokenizers/hf.py` 与 `vllm/v1/engine/input_processor.py` 的 `_validate_prompt_len` / `_validate_model_input`（来源 2–4）[C4] 在进调度器前完成分词与长度/词表边界校验；模型入口调用 `VocabParallelEmbedding.forward`（`vllm/model_executor/layers/vocab_parallel_embedding.py#L510-L575`）按编号查出初始向量[C9]。
+- **第 2 件事（逐层 Attention / MLP 与写入读取 `KV cache`）**：`vllm/v1/engine/core.py` 的 `EngineCore.step`（`#L589-L620`）与 `Scheduler.schedule`（`scheduler.py#L561-L573`，来源 6–7）按 `num_computed_tokens` 驱动统一预算循环[C6]；每层注意力通过 `vllm/model_executor/layers/attention/attention.py#L485-L530` 写入并读取 `KV cache`[C11]，配合 `layernorm.py`（`RMSNorm`）与 `activation.py`（`SiluAndMul`，来源 12–13）完成归一化、MLP 激活与残差更新。
+- **第 3 件事（取最后一行打分与采样）**：`vllm_ascend/worker/model_runner_v1.py`（`#L1638-L1680` 与 `#L2633-L2646`，来源 15–16）在普通生成路径下用 `logits_indices`（`query_start_loc.gpu[1:num_reqs+1] - 1`）只挑出每个完结提示词的最后一行隐藏向量[C15]，经 `LogitsProcessor`（来源 10）与 `AscendLogitsProcessor`（`vllm_ascend/ops/vocab_parallel_embedding.py#L542-L631`）算出词表分数[C17]，再由 `Sampler.sample`（`vllm/v1/sample/sampler.py#L244-L304`，来源 14）执行贪心或温度概率采样。
+- **第 4 件事（停止条件检查与反分词还原）**：`vllm/v1/core/sched/utils.py` 的 `check_stop`（`#L94-L136`）依次检查 `eos_token_id`、`stop_token_ids`、`max_model_len`、`max_tokens`、`min_tokens` 与 `repetition_detection`[C8]；输出侧 `BaseIncrementalDetokenizer.update`（`vllm/v1/engine/detokenizer.py#L96-L135`）将新生成的编号增量还原为文本[C5]。
 
-数值出处与核验范围：正文的 6 词教学小词表 `E`、1 字/词切分、隐藏维度宽度 `4`、1 层教学结构，以及提示词 `"我喜欢"`、`temperature = 0`、`max_tokens = 2` 均为方便入门理解的教学人为设定（与 `embedding.md`、`lm-head.md` 共用同一教学词表与首轮分数设定）[A]；Host CPU / HBM 显存 / AI Core 的工厂比喻与三地盘概括由前述执行与存储边界归纳得出[I]；两轮词表分数 `logits₁ = [-0.4, -0.5, 0.2, 2.1, 0.8, 1.0]`、`logits₂ = [-0.8, -1.3, 0.0, 1.0, -0.4, 1.6]` 与 `T = 1` 下 `52.3% / 17.4% / 14.3%` 概率与 `lm-head.md` 教学设定权重及 `softmax` 算式严格一致[D]，贪心选出 `3` 号「猫」与 `5` 号「。」由取最大值规则直接得出[D]，请求完结时 `KV cache` 存有 `3` 个历史位置（比整段文本 `4` 个词少 `1` 个）由末个输出词当场触发停止不再进入下一轮前向推导得出[D]；`v0.23.0` / `v0.26.0rc` / `v0.30.0` / `main` 四版行号与行为差异均已对照本地钉住 commit 源码仓静态核实，不代表实机 NPU 时延实测[A]。
+数值出处与核验范围：正文的 6 词教学小词表 `E`、1 字/词切分、隐藏维度宽度 `4`、1 层教学结构，以及提示词 `"我喜欢"`、`temperature = 0`、`max_tokens = 2` 均为方便入门理解的教学人为设定（与 `embedding.md`、`lm-head.md` 共用同一教学词表与首轮分数设定）[A]；Host CPU / HBM 显存 / AI Core 的工厂比喻与三地盘概括由前述执行与存储边界归纳得出[I]；两轮词表分数 `logits₁ = [-0.4, -0.5, 0.2, 2.1, 0.8, 1.0]`、`logits₂ = [-0.8, -1.3, 0.0, 1.0, -0.4, 1.6]` 与 `T = 1` 下 `52.3% / 17.4% / 14.3%` 概率与 `lm-head.md` 教学设定权重及 `softmax` 算式严格一致[D]，贪心选出 `3` 号「猫」与 `5` 号「。」由取最大值规则直接得出[D]，请求完结时 `KV cache` 存有 `3` 个历史位置（比整段文本 `4` 个词少 `1` 个）由末个输出词当场触发停止不再进入下一轮前向推导得出[D]；四版本行号与行为差异见下方合成切片，均已对照本地钉住 commit 源码仓静态核实，不代表实机 NPU 时延实测[A]。

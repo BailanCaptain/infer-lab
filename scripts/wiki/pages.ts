@@ -6,6 +6,13 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import matter from "gray-matter";
 import { type PageFrontmatter, pageFrontmatterSchema } from "../../src/content/wiki/schema";
+import {
+  composePageWithVersionSlice,
+  parseVersionSlice,
+  SLICE_DIR,
+  sliceRelPath,
+  type VersionSlice,
+} from "../../src/content/wiki/slices";
 import { readByStamp } from "./review-files";
 
 /** 参数页单独一个目录：它的「版本谱系」由脚本生成，与手写页的处理不同 */
@@ -18,6 +25,15 @@ export interface WikiPage {
   body: string;
   /** 正文第一行在文件里是第几行（1 起）；lint 报行号时换算成文件行号。手工拼的页不给就按正文算 */
   bodyLine?: number;
+  /** 若绑定了 `wiki/slices/<id>.yaml`，记录切片相对路径与原始 `.md` 的 sources 数量 */
+  sliceFile?: string;
+  baseSourcesCount?: number;
+}
+
+export interface LoadedVersionSlice {
+  file: string;
+  raw: string;
+  slice: VersionSlice;
 }
 
 export interface PageProblem {
@@ -58,8 +74,88 @@ export function parsePage(file: string, text: string): { page?: WikiPage; proble
   return { page: { file, fm: r.data, body, bodyLine }, problems };
 }
 
+/** 把单页与可选外部版本切片按唯一纯函数 `composePageWithVersionSlice` 合成。 */
+export function composeWikiPage(page: WikiPage, slice?: VersionSlice | null): WikiPage {
+  if (!slice) return page;
+  const composed = composePageWithVersionSlice(
+    { id: page.fm.id, body: page.body, sources: page.fm.sources, verified: page.fm.verified },
+    slice,
+  );
+  return {
+    ...page,
+    fm: { ...page.fm, sources: composed.sources, verified: composed.verified },
+    body: composed.body,
+    sliceFile: sliceRelPath(page.fm.id),
+    baseSourcesCount: composed.sliceSourceOffset,
+  };
+}
+
+/** 保持磁盘 frontmatter 原文不动，仅将正文部分合成为含外部切片的完整有效文本（用于问答评判/MCP 读取，不污染 `pageTexts`）。 */
+export function composeRawMarkdownWithSlice(
+  file: string,
+  rawText: string,
+  slice?: VersionSlice | null,
+): string {
+  if (!slice) return rawText;
+  const parsed = parsePage(file, rawText);
+  if (!parsed.page || parsed.problems.length) return rawText;
+  const composed = composePageWithVersionSlice(
+    {
+      id: parsed.page.fm.id,
+      body: parsed.page.body,
+      sources: parsed.page.fm.sources,
+      verified: parsed.page.fm.verified,
+    },
+    slice,
+  );
+  if (!composed.hasSlice) return rawText;
+  const prefix = rawText.endsWith(parsed.page.body)
+    ? rawText.slice(0, rawText.length - parsed.page.body.length)
+    : "";
+  const refTag = (src: string) => (/^https?:\/\//.test(src) ? "S" : "C");
+  const sliceSourcesBlock = slice.sources.length
+    ? `\n\n#### 版本切片来源索引\n\n${slice.sources
+        .map((src, i) => `- [${refTag(src)}${composed.sliceSourceOffset + i + 1}] ${src}`)
+        .join("\n")}\n`
+    : "";
+  return `${prefix}${composed.body.trimEnd()}${sliceSourcesBlock}`;
+}
+
+export function loadVersionSlices(wikiRoot: string): {
+  slices: Map<string, LoadedVersionSlice>;
+  problems: PageProblem[];
+} {
+  const slices = new Map<string, LoadedVersionSlice>();
+  const problems: PageProblem[] = [];
+  const abs = join(wikiRoot, SLICE_DIR);
+  if (!existsSync(abs)) return { slices, problems };
+  const names = readdirSync(abs)
+    .filter((n) => n.endsWith(".yaml"))
+    .sort();
+  for (const r of readByStamp("slices", abs, names, (name) => {
+    const file = `${SLICE_DIR}/${name}`;
+    const raw = readFileSync(join(abs, name), "utf8");
+    const stem = basename(name, ".yaml");
+    try {
+      const slice = parseVersionSlice(raw, stem);
+      return { entry: { file, raw, slice } as LoadedVersionSlice, problems: [] as PageProblem[] };
+    } catch (e) {
+      return {
+        problems: [{ file, rule: "slice-schema", message: (e as Error).message }],
+      };
+    }
+  })) {
+    if (r.entry) slices.set(r.entry.slice.pageId, r.entry);
+    problems.push(...r.problems);
+  }
+  return structuredClone({ slices, problems });
+}
+
 /** Unchanged page files are not reparsed; every caller gets its own copies. */
-export function loadPages(wikiRoot: string): { pages: WikiPage[]; problems: PageProblem[] } {
+export function loadPages(
+  wikiRoot: string,
+  opts: { includeSlices?: boolean } = {},
+): { pages: WikiPage[]; problems: PageProblem[] } {
   const pages: WikiPage[] = [];
   const problems: PageProblem[] = [];
   for (const dir of PAGE_DIRS) {
@@ -73,6 +169,28 @@ export function loadPages(wikiRoot: string): { pages: WikiPage[]; problems: Page
     )) {
       if (r.page) pages.push(r.page);
       problems.push(...r.problems);
+    }
+  }
+  if (opts.includeSlices !== false) {
+    const { slices, problems: sliceProblems } = loadVersionSlices(wikiRoot);
+    problems.push(...sliceProblems);
+    const matched = new Set<string>();
+    for (let i = 0; i < pages.length; i++) {
+      const page = pages[i]!;
+      const entry = slices.get(page.fm.id);
+      if (entry) {
+        matched.add(page.fm.id);
+        pages[i] = composeWikiPage(page, entry.slice);
+      }
+    }
+    for (const [id, entry] of slices) {
+      if (!matched.has(id)) {
+        problems.push({
+          file: entry.file,
+          rule: "orphan-slice",
+          message: `版本切片 ${entry.file} 对应的页面 id「${id}」不存在`,
+        });
+      }
     }
   }
   return structuredClone({ pages, problems });

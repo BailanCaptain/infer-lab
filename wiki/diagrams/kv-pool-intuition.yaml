@@ -44,8 +44,8 @@ grids:
       - { at: [0, 2], text: 段3 }
       - { at: [0, 3], text: 尾b, tone: token, style: solid }
 items:
-  - { at: [36, 220], size: [188, 40], text: KV connector, tone: control, style: plain }
-  - { at: [676, 220], size: [188, 40], text: KV connector, tone: control, style: plain }
+  - { at: [36, 220], size: [188, 40], text: KV 连接器（Connector）, tone: control, style: plain }
+  - { at: [676, 220], size: [188, 40], text: KV 连接器（Connector）, tone: control, style: plain }
 fans:
   - { from: [[58, 150], [106, 150], [154, 150]], to: [130, 218], tone: kv }
   - { from: [226, 240], to: [[343, 104], [343, 152], [343, 200]], tone: kv }
@@ -63,7 +63,7 @@ texts:
   - { at: [615, 118], text: ③ 搬回, anchor: middle }
   - { at: [450, 290], text: 主机内存 / SSD / 别的节点, anchor: middle, note: true }
 pins:
-  - source: vllm-ascend@db701c1f:vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/pool_scheduler.py#L491-L591
+  - source: vllm-ascend@c09d3e20:vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/pool_scheduler.py#L596-L670
     symbols: [get_num_new_matched_tokens]
-  - source: vllm-ascend@db701c1f:vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/pool_worker.py#L1432-L1450
+  - source: vllm-ascend@c09d3e20:vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/pool_worker.py#L3281-L3310
     symbols: [wait_for_save]

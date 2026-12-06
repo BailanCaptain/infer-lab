@@ -10,5 +10,5 @@ pins:
     symbols: [AscendRequestState, num_computed_tokens_cpu]
   - source: vllm-ascend@c09d3e20:vllm_ascend/worker/v2/model_runner.py#L135-L170
     symbols: [NPUModelRunner, GPUModelRunner, supports_standardized_shared_kv_backing]
-  - source: vllm-ascend@8d6180e2:vllm_ascend/mrv2_utils.py#L29-L89
+  - source: vllm-ascend@8b228fa5:vllm_ascend/mrv2_utils.py#L99-L149
     symbols: [use_v2_model_runner, apply_v2_model_runner_config_patch]

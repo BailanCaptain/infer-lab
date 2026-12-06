@@ -10,9 +10,10 @@ import {
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
+import { ASCEND_KNOB_CATALOG } from "../../sim/knobs";
 import { ASCEND_CALC_CARDS, type AscendCalcCardId } from "../../sim/modelspec/deployCalculator";
 import { MODEL_PRESETS } from "../../sim/modelspec/presets";
-import type { RuleVersion } from "../../sim/rules";
+import type { AscendTargetVersion } from "../../sim/rules";
 import { WARGAME_SCENARIOS, type WarGameScenario } from "../../sim/wargame/scenarios";
 import {
   classifyUniversalWorkbenchInput,
@@ -112,7 +113,7 @@ export function WorkbenchTopShell({
             <span className="wt-station-step">②</span>
             <span className="wt-station-copy">
               <strong>配参与体检</strong>
-              <small>审命令 · 调 95 项开关</small>
+              <small>审命令 · 调 {ASCEND_KNOB_CATALOG.length} 项开关</small>
             </span>
           </button>
 
@@ -160,11 +161,11 @@ export function WorkbenchTopShell({
               className="wt-shared-select"
               data-testid="shared-env-version"
               value={sharedEnv.version}
-              onChange={(e) =>
-                onUpdateEnv({ version: e.target.value as Extract<RuleVersion, "v0.30.0" | "main"> })
-              }
+              onChange={(e) => onUpdateEnv({ version: e.target.value as AscendTargetVersion })}
             >
               <option value="v0.30.0">v0.30.0</option>
+              <option value="v0.32.0rc">v0.32.0rc</option>
+              <option value="v0.34.0">v0.34.0</option>
               <option value="main">main</option>
             </select>
           </label>
@@ -385,7 +386,7 @@ export function WorkbenchTopShell({
             onClick={() => onSelectTab("knobs")}
           >
             <SlidersHorizontal size={15} aria-hidden="true" />
-            <span>按目标调优开关（95 项）</span>
+            <span>按目标调优开关（{ASCEND_KNOB_CATALOG.length} 项）</span>
             <small>零命令可直查；有命令自动继承并行与图模式</small>
           </button>
         </nav>

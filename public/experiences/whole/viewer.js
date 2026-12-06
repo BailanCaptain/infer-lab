@@ -783,7 +783,7 @@ function parseDeployParam(raw){
   if(o.pf!==undefined&&!okInt(o.pf,1,1048576))return null;
   if(o.db!==undefined&&!okInt(o.db,1,65536))return null;
   if(o.dc!==undefined&&!okInt(o.dc,1,1048576))return null;
-  if(o.vr!==undefined&&o.vr!=='v0.30.0'&&o.vr!=='main')return null;
+  if(o.vr!==undefined&&o.vr!=='v0.30.0'&&o.vr!=='v0.32.0rc'&&o.vr!=='v0.34.0'&&o.vr!=='main')return null;
   const localRanks=Math.min(o.r,effRanksPerNode);
   let visibleDevices=null;
   if(o.vd!==undefined){

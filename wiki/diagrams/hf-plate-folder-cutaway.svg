@@ -46,7 +46,7 @@
     <circle cx="26" cy="26" r="12" fill="#4c65b6"/>
     <text x="26" y="30.5" text-anchor="middle" font-size="12.5" font-weight="700" fill="#ffffff">1</text>
     <text x="44" y="31" font-size="15" font-weight="700" fill="#17211f">核心蓝图 config.json</text>
-    <text x="14" y="56" font-size="13.5" fill="#4d5652">get_config 读架构与层数</text>
+    <text x="14" y="56" font-size="13.5" fill="#4d5652">启动先读取架构与层数</text>
     <text x="14" y="78" font-size="13.5" fill="#4d5652">定 head_dim 与 torch_dtype</text>
   </g>
 
@@ -79,15 +79,15 @@
     <circle cx="26" cy="584" r="12" fill="#4c65b6"/>
     <text x="26" y="588.5" text-anchor="middle" font-size="12.5" font-weight="700" fill="#ffffff">5</text>
     <text x="44" y="589" font-size="15" font-weight="700" fill="#17211f">多模态剥壳与尺寸转换</text>
-    <text x="14" y="614" font-size="13.5" fill="#4d5652">get_hf_text_config 剥取子配置</text>
-    <text x="14" y="636" font-size="13.5" fill="#4d5652">ModelArchitectureConfig 算头维</text>
+    <text x="14" y="614" font-size="13.5" fill="#4d5652">自动剥出语言主干子配置</text>
+    <text x="14" y="636" font-size="13.5" fill="#4d5652">优先换算显式注意力头维度</text>
   </g>
 
   <g>
     <circle cx="320" cy="584" r="12" fill="#c78300"/>
     <text x="320" y="588.5" text-anchor="middle" font-size="12.5" font-weight="700" fill="#ffffff">6</text>
     <text x="338" y="589" font-size="15" font-weight="700" fill="#17211f">权重金库 *.safetensors</text>
-    <text x="308" y="614" font-size="13.5" fill="#4d5652">DefaultModelLoader 按映射装载</text>
+    <text x="308" y="614" font-size="13.5" fill="#4d5652">按分片映射装载权重张量</text>
     <text x="308" y="636" font-size="13.5" fill="#4d5652">漏写精度时扫文件头推断 dtype</text>
   </g>
 

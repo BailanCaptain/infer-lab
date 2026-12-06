@@ -1,0 +1,6 @@
+mode: native-svg
+id: wiki-home-panorama
+caption: >-
+  大模型与昇腾推理全链路可点击全景图：上行展示冷启动上线四步（模型结构、7 级显存算账、Ascend 配置优先级、ACLGraph 捕获），中行展示单次在线请求五步（敲下回车入队、Prefill、分页 KV 块表、连续批 Decode、采样流式吐字），下行展示硬件量化、多卡并行、分级卸载/PD 分离与调参排障四块底座。
+size: [1120, 412]
+pins: []

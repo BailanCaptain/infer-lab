@@ -1,0 +1,134 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 412" width="1120" height="412" role="img" aria-label="大模型与昇腾推理全链路全景架构图：冷启动线、请求执行线与硬件并行排障底座" font-family="var(--font-sans)">
+<title>大模型与昇腾推理全链路全景架构图</title>
+<desc>上行冷启动线串联读懂模型权重、7 级显存算账、Ascend 配置生效与 ACLGraph 录图就绪；中行请求执行线串联敲下回车入队、Prefill 预填充、分页 KV 与块表、连续批处理 Decode 与采样流式吐字；下行突破单卡极限与生产底座串联昇腾硬件量化、多卡并行 TP/EP、分级卸载与 PD 分离、压测调参与排障。</desc>
+<defs>
+  <marker id="hp-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+    <path d="M1 1.5L8.5 5L1 8.5Z" fill="#b47400"/>
+  </marker>
+  <marker id="hp-forest" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+    <path d="M1 1.5L8.5 5L1 8.5Z" fill="#286151"/>
+  </marker>
+  <marker id="hp-indigo" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+    <path d="M1 1.5L8.5 5L1 8.5Z" fill="#4c65b6"/>
+  </marker>
+</defs>
+
+<!-- Header row -->
+<text x="22" y="29" font-size="14.5" font-weight="700" fill="#17211f">两根主线 + 四块底座：一张图看懂推理全链路（点击节点直达核心页）</text>
+<text x="1098" y="29" text-anchor="end" font-family="var(--font-mono)" font-size="12" fill="#286151">主基线 v0.30.0 · 核验 v0.32.0rc / v0.34.0 / main</text>
+
+<!-- Track 1: Cold Start Line -->
+<rect x="16" y="44" width="1088" height="114" rx="11" fill="#faf5e6" stroke="#e4d4ad" stroke-width="1.2"/>
+<rect x="28" y="70" width="90" height="62" rx="8" fill="#fff0c2" stroke="#c78300" stroke-width="1.2"/>
+<text x="73" y="96" text-anchor="middle" font-size="13" font-weight="700" fill="#7c4f00">冷启动线</text>
+<text x="73" y="117" text-anchor="middle" font-size="12" fill="#8f6000">07 上线</text>
+
+<g id="pano-node-hf-model-anatomy">
+  <rect x="136" y="64" width="212" height="74" rx="9" fill="#ffffff" stroke="#d9c48c" stroke-width="1.3"/>
+  <text x="242" y="94" text-anchor="middle" font-size="13.5" font-weight="700" fill="#17211f">① 读懂模型与权重</text>
+  <text x="242" y="120" text-anchor="middle" font-size="12" fill="#5b6763">config.json · 架构与显存</text>
+</g>
+<line x1="350" y1="101" x2="380" y2="101" stroke="#b47400" stroke-width="1.7" marker-end="url(#hp-amber)"/>
+
+<g id="pano-node-kv-cache-memory-profiling">
+  <rect x="384" y="64" width="212" height="74" rx="9" fill="#ffffff" stroke="#d9c48c" stroke-width="1.3"/>
+  <text x="490" y="94" text-anchor="middle" font-size="13.5" font-weight="700" fill="#17211f">② 7 级显存算账</text>
+  <text x="490" y="120" text-anchor="middle" font-size="12" fill="#5b6763">冷启动峰值与 KV 池预算</text>
+</g>
+<line x1="598" y1="101" x2="628" y2="101" stroke="#b47400" stroke-width="1.7" marker-end="url(#hp-amber)"/>
+
+<g id="pano-node-ascend-config-system">
+  <rect x="632" y="64" width="212" height="74" rx="9" fill="#ffffff" stroke="#d9c48c" stroke-width="1.3"/>
+  <text x="738" y="94" text-anchor="middle" font-size="13.5" font-weight="700" fill="#17211f">③ Ascend 配置生效</text>
+  <text x="738" y="120" text-anchor="middle" font-size="12" fill="#5b6763">CLI / JSON / 环境变量</text>
+</g>
+<line x1="846" y1="101" x2="876" y2="101" stroke="#b47400" stroke-width="1.7" marker-end="url(#hp-amber)"/>
+
+<g id="pano-node-acl-graph">
+  <rect x="880" y="64" width="212" height="74" rx="9" fill="#ffffff" stroke="#d9c48c" stroke-width="1.3"/>
+  <text x="986" y="94" text-anchor="middle" font-size="13.5" font-weight="700" fill="#17211f">④ ACLGraph 录图就绪</text>
+  <text x="986" y="120" text-anchor="middle" font-size="12" fill="#5b6763">按批分档捕获 · 零空泡回放</text>
+</g>
+
+<!-- Track 2: Request Execution Line -->
+<rect x="16" y="176" width="1088" height="116" rx="11" fill="#edf6f3" stroke="#bdd9ce" stroke-width="1.2"/>
+<rect x="28" y="203" width="90" height="62" rx="8" fill="#d2ede4" stroke="#286151" stroke-width="1.2"/>
+<text x="73" y="229" text-anchor="middle" font-size="13" font-weight="700" fill="#1b4d3f">请求执行</text>
+<text x="73" y="250" text-anchor="middle" font-size="12" fill="#286151">01–03 章</text>
+
+<g id="pano-node-request-journey">
+  <rect x="136" y="197" width="166" height="74" rx="9" fill="#ffffff" stroke="#9ec7b8" stroke-width="1.3"/>
+  <text x="219" y="227" text-anchor="middle" font-size="13.5" font-weight="700" fill="#17211f">① 敲下回车入队</text>
+  <text x="219" y="253" text-anchor="middle" font-size="12" fill="#5b6763">HTTP / 分词 / 入队</text>
+</g>
+<line x1="304" y1="234" x2="324" y2="234" stroke="#286151" stroke-width="1.8" marker-end="url(#hp-forest)"/>
+
+<g id="pano-node-prefill">
+  <rect x="328" y="197" width="166" height="74" rx="9" fill="#ffffff" stroke="#9ec7b8" stroke-width="1.3"/>
+  <text x="411" y="227" text-anchor="middle" font-size="13.5" font-weight="700" fill="#17211f">② Prefill 预填充</text>
+  <text x="411" y="253" text-anchor="middle" font-size="12" fill="#5b6763">整段并行算 QKV</text>
+</g>
+<line x1="496" y1="234" x2="516" y2="234" stroke="#286151" stroke-width="1.8" marker-end="url(#hp-forest)"/>
+
+<g id="pano-node-kv-cache">
+  <rect x="520" y="197" width="178" height="74" rx="9" fill="#ffffff" stroke="#286151" stroke-width="2"/>
+  <text x="609" y="227" text-anchor="middle" font-size="13.5" font-weight="700" fill="#1b4d3f">③ 分页 KV 与块表</text>
+  <text x="609" y="253" text-anchor="middle" font-size="12" fill="#286151">PagedAttention 借块</text>
+</g>
+<line x1="700" y1="234" x2="720" y2="234" stroke="#286151" stroke-width="1.8" marker-end="url(#hp-forest)"/>
+
+<g id="pano-node-continuous-batching">
+  <rect x="724" y="197" width="176" height="74" rx="9" fill="#ffffff" stroke="#9ec7b8" stroke-width="1.3"/>
+  <text x="812" y="227" text-anchor="middle" font-size="13.5" font-weight="700" fill="#17211f">④ 连续批 Decode</text>
+  <text x="812" y="253" text-anchor="middle" font-size="12" fill="#5b6763">新旧同车 · 逐词生成</text>
+</g>
+<line x1="902" y1="234" x2="922" y2="234" stroke="#286151" stroke-width="1.8" marker-end="url(#hp-forest)"/>
+
+<g id="pano-node-streaming-output">
+  <rect x="926" y="197" width="166" height="74" rx="9" fill="#ffffff" stroke="#9ec7b8" stroke-width="1.3"/>
+  <text x="1009" y="227" text-anchor="middle" font-size="13.5" font-weight="700" fill="#17211f">⑤ 采样流式吐字</text>
+  <text x="1009" y="253" text-anchor="middle" font-size="12" fill="#5b6763">Logits → SSE 回屏</text>
+</g>
+
+<!-- Cross-track feed arrows (Track 1 -> Track 2) -->
+<path d="M558 138 L558 193" fill="none" stroke="#b47400" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#hp-amber)"/>
+<path d="M890 138 L890 193" fill="none" stroke="#b47400" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#hp-amber)"/>
+
+<!-- Track 3: Scale, Hardware & Operations Foundation -->
+<rect x="16" y="310" width="1088" height="86" rx="11" fill="#f3f5fb" stroke="#cbd2e8" stroke-width="1.2"/>
+<rect x="28" y="324" width="90" height="58" rx="8" fill="#e5e9fa" stroke="#4c65b6" stroke-width="1.2"/>
+<text x="73" y="349" text-anchor="middle" font-size="13" font-weight="700" fill="#32468a">突破极限</text>
+<text x="73" y="370" text-anchor="middle" font-size="12" fill="#4c65b6">04–08 章</text>
+
+<g id="pano-node-hardware-devices">
+  <rect x="136" y="323" width="212" height="60" rx="9" fill="#ffffff" stroke="#bac3e3" stroke-width="1.3"/>
+  <text x="242" y="348" text-anchor="middle" font-size="13.5" font-weight="700" fill="#17211f">昇腾硬件与量化</text>
+  <text x="242" y="371" text-anchor="middle" font-size="12" fill="#5b6763">A2 / A3 / 950 · W8A8</text>
+</g>
+<line x1="350" y1="353" x2="380" y2="353" stroke="#4c65b6" stroke-width="1.6" marker-end="url(#hp-indigo)"/>
+
+<g id="pano-node-tensor-parallel">
+  <rect x="384" y="323" width="212" height="60" rx="9" fill="#ffffff" stroke="#bac3e3" stroke-width="1.3"/>
+  <text x="490" y="348" text-anchor="middle" font-size="13.5" font-weight="700" fill="#17211f">多卡并行 TP / EP</text>
+  <text x="490" y="371" text-anchor="middle" font-size="12" fill="#5b6763">HCCL 通信 · 7 处 3D</text>
+</g>
+<line x1="598" y1="353" x2="628" y2="353" stroke="#4c65b6" stroke-width="1.6" marker-end="url(#hp-indigo)"/>
+
+<g id="pano-node-pd-disaggregation">
+  <rect x="632" y="323" width="212" height="60" rx="9" fill="#ffffff" stroke="#bac3e3" stroke-width="1.3"/>
+  <text x="738" y="348" text-anchor="middle" font-size="13.5" font-weight="700" fill="#17211f">分级卸载与 PD 分离</text>
+  <text x="738" y="371" text-anchor="middle" font-size="12" fill="#5b6763">DRAM · Mooncake · 缓存池</text>
+</g>
+<line x1="846" y1="353" x2="876" y2="353" stroke="#4c65b6" stroke-width="1.6" marker-end="url(#hp-indigo)"/>
+
+<g id="pano-node-inference-troubleshooting">
+  <rect x="880" y="323" width="212" height="60" rx="9" fill="#ffffff" stroke="#bac3e3" stroke-width="1.3"/>
+  <text x="986" y="348" text-anchor="middle" font-size="13.5" font-weight="700" fill="#17211f">压测调参与排障</text>
+  <text x="986" y="371" text-anchor="middle" font-size="12" fill="#5b6763">核心旋钮 · 升级 · 救火专道</text>
+</g>
+
+<!-- Upward support arrows (Track 3 -> Track 2) -->
+<path d="M411 323 L411 275" fill="none" stroke="#4c65b6" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#hp-indigo)"/>
+<path d="M668 323 L668 275" fill="none" stroke="#4c65b6" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#hp-indigo)"/>
+<path d="M812 323 L812 275" fill="none" stroke="#4c65b6" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#hp-indigo)"/>
+</svg>

@@ -1,8 +1,8 @@
 mode: native-svg
 id: aisbench-fig-metrics-alignment
 caption: >-
-  客户端压测（AISBench / EvalScope / vllm bench serve）与服务端 Prometheus /metrics 的精确区间对齐：（一）客户端 TTFT 横跨网络/反代、API 到达、Prefill 与首块 SSE 回传，而服务端 TTFT 从 API 前端请求到达时间戳计至首输出批统计时间戳，服务端 decode_time 止于末次引擎出词事件（不含 SSE 网络回传）；代理缓冲合包会在客户端制造假 ITL 毛刺；（二）开环 burstiness 三种脉冲形态与预热/前缀缓存去污染红线。
-size: [900, 468]
+  一条流式请求从发包到落屏的全程分段对照：（一）理清首字节 TTFB、推理引擎 TTFT（API 到达至引擎首词记账）、压测客户端 TTFT（含内网、反分词与首包回传）、屏幕首可见字 TTFC/TTFVT 与思考模型正文 TTFA 的五层边界，以及引擎解码段与客户端 TPOT/ITL 的代理攒包偏差；（二）开环突发度 burstiness 三种脉冲形态与预热、前缀缓存防污染红线。
+size: [900, 504]
 pins:
   - source: vllm@ced6857a:vllm/benchmarks/serve.py#L568-L635
     symbols: [calculate_metrics, ttfts, tpots, itls]

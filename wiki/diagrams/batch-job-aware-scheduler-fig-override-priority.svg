@@ -60,7 +60,7 @@
   <rect x="458" y="236" width="194" height="82" rx="7" fill="#fff4cf" stroke="#c78300" stroke-width="1.4"/>
   <text x="555" y="262" text-anchor="middle" font-size="14" font-weight="700" fill="#936300">3. profiling_chunk</text>
   <text x="555" y="286" text-anchor="middle" font-size="13.5" fill="#4d5652">无条件覆写 scheduler_cls</text>
-  <text x="555" y="308" text-anchor="middle" font-size="13.5" fill="#936300">main 分支已移除此项</text>
+  <text x="555" y="308" text-anchor="middle" font-size="13.5" fill="#936300">v0.34.0+ 已移除此项</text>
 
   <line x1="654" y1="277" x2="682" y2="277" stroke="#b54237" stroke-width="1.7" marker-end="url(#bj-arr-red)"/>
 

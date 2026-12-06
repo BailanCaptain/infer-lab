@@ -10,7 +10,7 @@ grids:
     gap: 10
     tone: kv
     style: empty
-    rowLabels: [full 组 · 1 块, KDA 组 0 · 4 块, KDA 组 1 · 4 块, KDA 组 2 · 4 块, indexer-state 组 · 2 块]
+    rowLabels: [全序列历史组 · 1 块, 线性状态组 0 · 4 块, 线性状态组 1 · 4 块, 线性状态组 2 · 4 块, 索引器尾状态组 · 2 块]
     cells:
       - { at: [0, 0], text: 历史 4/640, style: solid }
       - { at: [0, 1], style: ghost }

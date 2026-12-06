@@ -14,6 +14,11 @@ import { checkAnswerCitations } from "../server/citations";
 test.describe("知识库阅读页", () => {
   test("目录列出页面，点开能读正文", async ({ page }) => {
     await page.goto("/#/wiki");
+    await expect(page.getByTestId("wiki-home-panorama")).toBeVisible();
+    await expect(page.getByTestId("knowledge-topics")).toBeVisible();
+    await expect(page.getByTestId("wiki-toc")).toBeHidden();
+
+    await page.goto("/#/wiki/request-overview");
     const nav = page.getByTestId("wiki-toc");
     await expect(nav).toBeVisible();
     const items = nav.locator("a"); // 主题可折叠，完整目录仍在同一份导航里。
@@ -47,47 +52,49 @@ test.describe("知识库阅读页", () => {
     expect(h2s.at(-1)).toBe("对照源码");
   });
 
-  // 首页的入口文案曾在代码里写死，阅读指南改写之后两边对不上
-  test("首页「从这里开始」用阅读指南自己的标题与导语，不写死在代码里", async ({ page }) => {
-    await page.goto("/#/wiki/learning-guide");
-    const title = await page.getByRole("heading", { level: 1 }).innerText();
-    const summary = await page.locator(".wiki-summary").innerText();
-
+  test("首页主入口直达第 01 篇，已退役的 learning-guide 旧链接自动重定向回首页", async ({ page }) => {
     await page.goto("/#/wiki");
-    const start = page.getByTestId("wiki-start");
-    await expect(start.getByRole("link")).toHaveText(
-      new RegExp(`^${title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`),
-    );
-    await expect(start).toContainText(summary);
-    await start.getByRole("link").click();
-    await expect(page).toHaveURL(/#\/wiki\/learning-guide$/);
+    const startLink = page.getByTestId("wiki-start-link");
+    await expect(startLink).toBeVisible();
+    await startLink.click();
+    await expect(page).toHaveURL(/#\/wiki\/request-overview$/);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await expect(page.locator(".wiki-summary")).toBeVisible();
+
+    await page.goto("/#/wiki/learning-guide");
+    await expect(page).toHaveURL(/#\/wiki$/);
+    await expect(page.getByTestId("wiki-home-panorama")).toBeVisible();
   });
 
-  test("页头写明这页对过哪几个版本：v0.23 与 v0.26 并存，没列出的就是还没人对过", async ({ page }) => {
+  test("页头写明这页对过哪几个版本：V2 四版窗口并存，没列出的就是还没人对过", async ({ page }) => {
     await page.goto("/#/wiki/block-table");
     const versions = page.getByTestId("wiki-versions");
     await expect(versions).toContainText("已核对");
-    await expect(versions).toContainText("v0.23.0");
+    await expect(versions).toContainText("v0.30.0");
+    await expect(versions).toContainText("v0.32.0rc");
+    await expect(versions).toContainText("v0.34.0");
+    await expect(versions).toContainText("main");
     // 分支名里的 releases/ 是 git 的事，不给读者看
     await expect(versions).not.toContainText("releases/");
   });
 
   test("RFork 与参数独立成章；参数默认收起，读参数页时展开", async ({ page }) => {
-    await page.goto("/#/wiki");
+    await page.goto("/#/wiki/request-overview");
     const toc = page.getByTestId("wiki-toc");
+    await expect(toc).toBeVisible();
     await expect(toc.locator(".wiki-toc-part-head")).toContainText([
-      "全景入门与新模型上线",
-      "标准模型单层计算与多模态输入",
-      "单实例调度、分页 KV 缓存与注意力状态变体",
-      "昇腾硬件体系、注意力分块与现代量化",
-      "集合通信原语、分布式并行与负载均衡",
-      "PD / EPD 分离架构与跨实例外置 KV 体系",
-      "vllm-ascend 两仓架构、冷启动与图编译引擎",
-      "测量基准、核心调参、版本迁移、服务特性与排障手册",
+      "穿过模型：分词嵌入、层内前向与采样选词",
+      "穿过推理服务（机制篇）：敲下回车、分页借块、同车排班与流式吐字",
+      "走入引擎内部（链路篇）：从 API Server 进门到 NPU 编译图回放",
+      "昇腾单卡硬件、存储搬运与低比特量化",
+      "多卡集合通信与分布式并行策略",
+      "分级 KV 卸载、PD 分离与跨实例缓存池",
+      "新模型上线、vllm serve 冷启动与二次开发",
+      "核心调参、基准压测、在线运维与救火排障手册",
       "旗舰异构模型端到端全案解剖",
-      "历史版本来源快照与开发档案",
-      "RFork 权重快载专题",
-      "additional_config 参数字典",
+      "RFork 跨实例零拷贝权重快载专题",
+      "additional_config 现役参数字典",
+      "实测基线、PR 演进与问答沉淀档案",
     ]);
     await expect(toc).not.toContainText("未归章");
     await page.getByTestId("toc-models").locator("summary").click();
@@ -97,8 +104,10 @@ test.describe("知识库阅读页", () => {
     await expect(page.getByTestId("toc-inference").getByRole("link", { name: /^MLA/ })).toBeVisible();
     await expect(page.getByTestId("toc-hardware").getByRole("link", { name: /^(GQA|MLA)/ })).toHaveCount(0);
     await expect(page.getByTestId("toc-params").getByRole("link").first()).toBeHidden();
-    await page.goto("/#/wiki/layer-sharding");
-    await expect(page.getByTestId("toc-params").getByRole("link", { name: "layer_sharding" })).toBeVisible();
+    await page.goto("/#/wiki/enable-super-kernel-ce990e186bfa");
+    await expect(
+      page.getByTestId("toc-params").getByRole("link", { name: /enable_super_kernel/ }),
+    ).toBeVisible();
   });
 
   test("两层结构：上半讲给初学者、不挂证据角标；下半以「对照源码」收束核验信息且其后不再起 H2", async ({
@@ -593,7 +602,7 @@ function sse(frames: [string, unknown][]): string {
 }
 
 test.describe("问答抽屉", () => {
-  test("Codex 显示账户额度与请求模型，不伪造实际模型回执", async ({ page }) => {
+  test("Codex 显示请求模型，不伪造实际模型回执或硬编码账户额度文案", async ({ page }) => {
     await page.route("**/api/wiki/chat", (route) => {
       expect(route.request().headers()["x-wiki-review"]).toBe("1");
       return route.fulfill({
@@ -615,11 +624,11 @@ test.describe("问答抽屉", () => {
     await page.getByTestId("chat-input").fill("Sleep Mode？");
     await page.getByTestId("chat-send").click();
     await expect(page.getByTestId("chat-model")).toContainText("请求模型 gpt-6.1-sol");
-    await expect(page.getByTestId("chat-model")).toContainText("Codex 账户额度");
-    await expect(page.getByTestId("chat-model")).toContainText("未返回实际模型回执");
+    await expect(page.getByTestId("chat-model")).not.toContainText("Codex 账户额度");
+    await expect(page.getByTestId("chat-model")).toContainText("CLI 未返回实际模型回执");
     await page.getByRole("button", { name: "存进 Wiki", exact: true }).click();
-    await expect(page.getByText(/使用「状态」中选择的模型编译/)).toBeVisible();
-    await expect(page.getByText(/使用 Codex 的 ChatGPT 账户额度，最多尝试两次/)).toBeVisible();
+    await expect(page.getByText(/将本条回答与引用快照整理为待审草稿/)).toBeVisible();
+    await expect(page.getByText(/最多尝试两次；生成后需在审阅页确认才会写入知识库/)).toBeVisible();
     await expect(page.getByRole("spinbutton")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "生成待审草稿" })).toBeEnabled();
   });
@@ -782,7 +791,7 @@ test.describe("问答抽屉", () => {
 
     await expect(firstCard.getByRole("button", { name: "查看保存结果", exact: true })).toBeVisible();
     await expect(firstCard.getByRole("button", { name: "重新生成待审稿", exact: true })).toBeVisible();
-    await expect(firstCard).toContainText("消耗 Codex 的 ChatGPT 账户额度");
+    await expect(firstCard).toContainText("调用当前已配置的模型（最多尝试两次）");
 
     // 点击「查看保存结果」查看退回原因，绝不自动重跑
     await firstCard.getByRole("button", { name: "查看保存结果", exact: true }).click();
@@ -805,7 +814,7 @@ test.describe("问答抽屉", () => {
     await expect(secondCard.getByRole("button", { name: "查看状态 / 重试", exact: true })).toBeVisible();
     await secondCard.getByRole("button", { name: "查看状态 / 重试", exact: true }).click();
     await expect(secondCard.getByRole("button", { name: "重新生成待审稿", exact: true })).toBeVisible();
-    await expect(secondCard).toContainText("消耗 Codex 的 ChatGPT 账户额度");
+    await expect(secondCard).toContainText("调用当前已配置的模型（最多尝试两次）");
     await secondCard.getByRole("button", { name: "重新生成待审稿", exact: true }).click();
     expect(exhaustedSaveCalls).toEqual([{ retry: false }, { retry: true }, { newAttempt: true }]);
   });
@@ -1077,7 +1086,7 @@ test.describe("问答抽屉", () => {
 
     await page.goto("/#/wiki");
     await page.getByTestId("chat-open").click();
-    await page.getByTestId("chat-input").fill("layer_sharding 默认开吗");
+    await page.getByTestId("chat-input").fill("enable_super_kernel 默认开吗");
     await page.getByTestId("chat-send").click();
 
     await expect(page.getByTestId("chat-uncited")).toBeVisible();
@@ -1272,11 +1281,11 @@ test.describe("P3 最终验收：桌面", () => {
 
   test("「接着看」里的链接落到新页面顶部，和正文链接一样", async ({ page }) => {
     await open(page, "glm-5-3-flash");
-    const link = page.getByTestId("wiki-next").locator('a[href="#/wiki/learning-guide"]').first();
+    const link = page.getByTestId("wiki-next").locator('a[href="#/wiki/token"]').first();
     await link.scrollIntoViewIfNeeded();
     expect(await page.evaluate(() => Math.round(window.scrollY))).toBeGreaterThan(500);
     await link.click();
-    await expect(page).toHaveURL(/#\/wiki\/learning-guide$/);
+    await expect(page).toHaveURL(/#\/wiki\/token$/);
     await page.waitForTimeout(400);
     expect(await page.evaluate(() => Math.round(window.scrollY))).toBeLessThanOrEqual(2);
     // 后退仍回到离开时的位置（ScrollRestoration 的 POP）
@@ -1344,11 +1353,6 @@ test.describe("P3 最终验收：桌面", () => {
     expect(Object.keys(short).length).toBe(5);
     for (const [t, h] of Object.entries(short)) expect(h, t).toBeLessThan(30);
 
-    await open(page, "learning-guide");
-    const groups = await heightOf(["昇腾 950", "① 部署算账台", "③ 交互式排障工作台"]);
-    expect(Object.keys(groups).length).toBe(3);
-    for (const [t, h] of Object.entries(groups)) expect(h, t).toBeLessThan(30);
-
     await open(page, "glm-5-3-flash-two-node");
     const long = await heightOf(["TP（tensor parallel）", "PP（pipeline parallel，流水线并行）"]);
     expect(Object.keys(long).length).toBe(2);
@@ -1374,7 +1378,7 @@ test.describe("P3 最终验收：桌面", () => {
   });
 
   test("短的算式形行内代码整段不断行", async ({ page }) => {
-    for (const id of ["one-request", "concurrent-requests", "learning-guide", "glm-5-3-flash"]) {
+    for (const id of ["one-request", "concurrent-requests", "request-overview", "glm-5-3-flash"]) {
       await open(page, id);
       const split = await page
         .locator("[data-testid=wiki-body] :not(pre) > code")
@@ -1390,7 +1394,7 @@ test.describe("P3 最终验收：桌面", () => {
 
 test.describe("P4 最终验收：桌面", () => {
   const PAGES = [
-    "learning-guide",
+    "request-overview",
     "glm-5-3-flash",
     "glm-5-3-flash-two-node",
     "one-request",

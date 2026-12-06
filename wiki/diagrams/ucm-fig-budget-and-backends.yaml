@@ -6,5 +6,5 @@ size: [900, 492]
 pins:
   - source: vllm-ascend@c09d3e20:vllm_ascend/distributed/kv_transfer/kv_pool/ucm_connector/connector.py#L37-L70
     symbols: [UCMConnectorV1, SupportsHMA]
-  - source: vllm-ascend@8d6180e2:vllm_ascend/distributed/kv_transfer/kv_pool/ucm_connector/connector.py#L290-L297
+  - source: vllm-ascend@8b228fa5:vllm_ascend/distributed/kv_transfer/kv_pool/ucm_connector/connector.py#L290-L297
     symbols: [get_loaded_kv_cache_group_ids]

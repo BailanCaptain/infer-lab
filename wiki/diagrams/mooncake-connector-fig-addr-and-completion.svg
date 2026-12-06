@@ -46,7 +46,7 @@
   <text x="591" y="95" text-anchor="middle" font-size="13.5" fill="#66716d">补齐</text>
   <rect x="614" y="74" width="128" height="32" rx="4" fill="#ddf4ef" stroke="#087f73" stroke-width="1.4"/>
   <text x="678" y="95" text-anchor="middle" font-size="13.5" font-weight="700" fill="#065f56">D#4</text>
-  <text x="754" y="95" font-size="13.5" fill="#4d5652">仅搬有效 bytes</text>
+  <text x="754" y="95" font-size="13.5" fill="#4d5652">仅搬有效字节</text>
 
   <!-- Case B: stride == bytes (contiguous merge) -->
   <text x="16" y="138" font-size="14" font-weight="700" fill="#065f56">紧邻无补齐（stride == bytes 且块号连续）：P#7–8 → D#3–4 并成 1 段</text>
@@ -74,13 +74,13 @@
 
   <!-- Swimlane 1: D workers read attempts -->
   <rect x="16" y="248" width="158" height="58" rx="6" fill="#e8edff" stroke="#4c65b6" stroke-width="1.4"/>
-  <text x="95" y="272" text-anchor="middle" font-size="14" font-weight="700" fill="#3a4f93">线 1 · D workers</text>
+  <text x="95" y="272" text-anchor="middle" font-size="13.5" font-weight="700" fill="#3a4f93">线 1 · D 各卡执行器</text>
   <text x="95" y="294" text-anchor="middle" font-size="13.5" fill="#4d5652">读尝试结束</text>
 
   <rect x="200" y="248" width="176" height="26" rx="4" fill="#ddf4ef" stroke="#087f73" stroke-width="1.3"/>
-  <text x="288" y="266" text-anchor="middle" font-size="13.5" fill="#065f56">Worker 0：读成功 ✓</text>
+  <text x="288" y="266" text-anchor="middle" font-size="13.5" fill="#065f56">0 号卡：读成功 ✓</text>
   <rect x="200" y="280" width="176" height="26" rx="4" fill="#fff0e9" stroke="#b54237" stroke-width="1.3"/>
-  <text x="288" y="298" text-anchor="middle" font-size="13.5" fill="#8f3229">Worker 1：某组读失败 ✗</text>
+  <text x="288" y="298" text-anchor="middle" font-size="13.5" fill="#8f3229">1 号卡：某组读失败 ✗</text>
 
   <path d="M376 261 H404 V277 H430 M376 293 H404 V277" fill="none" stroke="#4c65b6" stroke-width="1.6" marker-end="url(#mc2-arr-blue)"/>
   <rect x="436" y="252" width="218" height="50" rx="6" fill="#ece9df" stroke="#b8bcb5" stroke-width="1.3"/>
@@ -109,7 +109,7 @@
   <rect x="532" y="326" width="352" height="68" rx="6" fill="#ece9df" stroke="#b8bcb5" stroke-width="1.3"/>
   <text x="708" y="346" text-anchor="middle" font-size="13.5" font-weight="700" fill="#17211f">通知丢失兜底（按版本分叉）</text>
   <text x="708" y="366" text-anchor="middle" font-size="13.5" fill="#4d5652">v0.30.0：沿用 480 s 超时强放</text>
-  <text x="708" y="385" text-anchor="middle" font-size="13.5" font-weight="700" fill="#3a4f93">main：kv_lease_duration(默认 120 s)+D 心跳</text>
+  <text x="708" y="385" text-anchor="middle" font-size="13" font-weight="700" fill="#3a4f93">v0.34.0+：kv_lease_duration(120 s)+心跳</text>
 
   <!-- Swimlane 3: D failure aggregation & decision -->
   <rect x="16" y="414" width="158" height="58" rx="6" fill="#f7e7f2" stroke="#9a4b86" stroke-width="1.4"/>
@@ -130,14 +130,14 @@
   <!-- Zone 3: Compact D2RH Two-Hop Inset -->
   <circle cx="24" cy="516" r="12" fill="#087f73"/>
   <text x="24" y="520.5" text-anchor="middle" font-size="12.5" font-weight="700" fill="#ffffff">3</text>
-  <text x="44" y="522" font-size="16" font-weight="700" fill="#17211f">D2RH 两跳变体（MooncakeD2RHConnectorV1）：先落 D 主机，解耦 P 源块等待</text>
+  <text x="44" y="522" font-size="15.5" font-weight="700" fill="#17211f">设备到远端主机（D2RH）两跳变体：先落 D 主机内存，解耦 P 源块等待</text>
 
   <rect x="16" y="538" width="166" height="66" rx="8" fill="#fff4cf" stroke="#c78300" stroke-width="1.5"/>
   <text x="99" y="565" text-anchor="middle" font-size="14.5" font-weight="700" fill="#936300">P 显存 HBM</text>
   <text x="99" y="588" text-anchor="middle" font-size="13.5" fill="#4d5652">源块待释放</text>
 
   <line x1="184" y1="571" x2="346" y2="571" stroke="#9a4b86" stroke-width="2.2" marker-end="url(#mc2-arr-plum)"/>
-  <text x="265" y="560" text-anchor="middle" font-size="13.5" font-weight="700" fill="#7a3a6a">跳 1：D2RH 网络拉</text>
+  <text x="265" y="560" text-anchor="middle" font-size="13.5" font-weight="700" fill="#7a3a6a">跳 1：跨机拉入主机</text>
   <text x="265" y="592" text-anchor="middle" font-size="13.5" font-weight="700" fill="#065f56">完成即放 P 源块 ✓</text>
 
   <rect x="352" y="538" width="196" height="66" rx="8" fill="#e8edff" stroke="#4c65b6" stroke-width="1.5"/>
@@ -145,7 +145,7 @@
   <text x="450" y="588" text-anchor="middle" font-size="13.5" fill="#4d5652">主机命中 ≠ 设备可算</text>
 
   <line x1="550" y1="571" x2="712" y2="571" stroke="#087f73" stroke-width="2.2" marker-end="url(#mc2-arr-teal)"/>
-  <text x="631" y="560" text-anchor="middle" font-size="13.5" font-weight="700" fill="#065f56">跳 2：本机 H2D 搬入</text>
+  <text x="631" y="560" text-anchor="middle" font-size="13.5" font-weight="700" fill="#065f56">跳 2：本机搬入显存</text>
   <text x="631" y="592" text-anchor="middle" font-size="13.5" fill="#4d5652">完后再开算 &amp; 释 DRAM</text>
 
   <rect x="718" y="538" width="166" height="66" rx="8" fill="#ddf4ef" stroke="#087f73" stroke-width="1.5"/>

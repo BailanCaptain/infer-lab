@@ -4,7 +4,7 @@
   <rect x="20" y="80" width="240" height="205" rx="16" fill="none" stroke="var(--color-line-strong, #b8bcb5)" stroke-width="1.5"/>
   <text x="36" y="68" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="15" font-weight="700" fill="var(--color-ink, #17211f)">1 · 搬运段取得使用权</text>
   <rect x="310" y="80" width="240" height="205" rx="16" fill="none" stroke="var(--color-line-strong, #b8bcb5)" stroke-width="1.5"/>
-  <text x="326" y="68" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="15" font-weight="700" fill="var(--color-ink, #17211f)">2 · Vector 取得使用权</text>
+  <text x="326" y="68" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="15" font-weight="700" fill="var(--color-ink, #17211f)">2 · 向量核 Vector 取得使用权</text>
   <rect x="600" y="80" width="240" height="205" rx="16" fill="none" stroke="var(--color-line-strong, #b8bcb5)" stroke-width="1.5"/>
   <text x="616" y="68" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="15" font-weight="700" fill="var(--color-ink, #17211f)">3 · 下一轮按约定复用</text>
   <path d="M264 176 L306 176" fill="none" stroke="var(--color-control, #66716d)" stroke-width="1.4" marker-end="url(#ascend-950-buffer-ah-control)"/>
@@ -19,7 +19,7 @@
   <text x="155" y="198.7" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13" font-weight="700" fill="var(--color-ink, #17211f)" text-anchor="middle">21</text>
   <path d="M130 140v72M80 176h100" stroke="var(--color-token, #087f73)" stroke-opacity="0.3" stroke-width="1" fill="none"/>
   <rect x="80" y="140" width="100" height="72" fill="none" stroke="var(--color-token, #087f73)" stroke-width="1.4"/>
-  <text x="130" y="234" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13" font-weight="400" fill="#065f56" text-anchor="middle">把当前块搬入 UB</text>
+  <text x="130" y="234" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13" font-weight="400" fill="#065f56" text-anchor="middle">把当前块搬入向量缓冲 UB</text>
   <rect x="370" y="140" width="50" height="36" fill="var(--color-token-soft, #ddf4ef)"/>
   <text x="395" y="162.7" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13" font-weight="700" fill="var(--color-ink, #17211f)" text-anchor="middle">10</text>
   <rect x="420" y="140" width="50" height="36" fill="var(--color-token-soft, #ddf4ef)"/>
@@ -42,7 +42,7 @@
   <path d="M710 140v72M660 176h100" stroke="var(--color-token, #087f73)" stroke-opacity="0.3" stroke-width="1" fill="none"/>
   <rect x="660" y="140" width="100" height="72" fill="none" stroke="var(--color-token, #087f73)" stroke-width="1.4"/>
   <text x="710" y="234" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13" font-weight="400" fill="#065f56" text-anchor="middle">搬入下一块</text>
-  <text x="20" y="28" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13.5" font-weight="700" fill="var(--color-ink, #17211f)">Buffer ID：把同一缓冲的占用与释放串成正确次序</text>
+  <text x="20" y="28" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13.5" font-weight="700" fill="var(--color-ink, #17211f)">缓冲号牌 Buffer ID：把同一缓冲的占用与释放串成正确次序</text>
   <text x="45" y="261" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="14" font-weight="400" fill="var(--color-ink, #17211f)">搬运完成后释放</text>
   <text x="335" y="261" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="14" font-weight="400" fill="var(--color-ink, #17211f)">使用完成后释放</text>
   <text x="625" y="261" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="14" font-weight="400" fill="var(--color-ink, #17211f)">不能提前覆盖旧块</text>

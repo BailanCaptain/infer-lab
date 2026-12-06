@@ -19,7 +19,7 @@ function tokenBtnStyle(active: boolean, kind: "dark" | "teal" | "accent" = "teal
 }
 
 export const CP_INTERLEAVE_SLOTS_APPROVED_SHA256 =
-  "75cc08c3fe6f937ae7f7ce0a56e492b890063dd9a2a27f516e24793f47af4cd7";
+  "748f7cbae6a21fc71e3fe2d2102587d0c967e4916495376ef7e4ea7dfc4e6564";
 export const CONTEXT_PARALLEL_FIG_INTERLEAVE_SLOTS_APPROVED_SHA256 = CP_INTERLEAVE_SLOTS_APPROVED_SHA256;
 
 export const CP_DCP_SIZES = [1, 2, 4] as const;

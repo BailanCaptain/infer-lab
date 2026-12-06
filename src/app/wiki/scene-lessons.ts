@@ -83,8 +83,8 @@ export const SCENE_LESSONS: Record<
       {
         label: "前馈变换",
         title: "SwiGLU：门控怎样改变六个通道，再合成四个输出",
-        text: "注意力结果写回四路后，前馈入口再次合并、归一化。gate 和 up 两个投影把它展开到 12288 维；限幅后，SiLU(gate) 与 up 逐元素相乘，再由 down 投影收回 4096 维。",
-        shape: "本图：4 → 6 → 4；GLM 稠密前馈：4096 → 12288 → 4096",
+        text: "前馈入口先归一化输入向量，再由 gate 和 up 两个投影把 4096 维展开到 12288 维；SiLU(gate) 与 up 逐元素相乘完成门控筛选，最后由 down 投影收回 4096 维。",
+        shape: "本图：4 → 6 → 4；Qwen3-8B 稠密前馈：4096 → 12288 → 4096",
         blocks: ["x_ffn", "W_gate", "W_up", "gate_ffn", "up_ffn", "h_ffn", "W_down", "ffn_out"],
         labels: ["x_ffn", "W_gate", "W_up", "h_ffn", "ffn_out"],
       },
@@ -135,7 +135,7 @@ export const SCENE_LESSONS: Record<
     title: "并行计算：数据由谁接收、在哪里计算",
     page: "pipeline-parallel",
     intro: "保留各卡的完整结构，展开当前分工和输入输出。",
-    note: "通用机制与正文缩小算例。固定 GLM 双机的 PP=1、FlashComm1 关闭、PCP=DCP=1；不代表该部署已经启用这些并行，也不代表当前 GLM 已支持 CP。",
+    note: "通用机制与正文缩小算例；各并行维度按实际集群规模与长上下文需求按需开启，图示不暗示单套部署同时启用全部策略。",
     steps: [
       {
         label: "PP · 分层",
@@ -184,7 +184,7 @@ export const SCENE_LESSONS: Record<
         shape: "X [4,8] × W [8,4] → 每卡 [4,2] × [2,4] → [4,4] 部分和 → All-Reduce",
         blocks: [],
         labels: [],
-        note: "示意 TP4 与整数算例；GLM 双机每台机器 TP8，down 投影每卡持有 1536 个输入通道。权重片常驻，推理时不随请求搬动。",
+        note: "示意 TP4 与整数算例；实际 8 卡机内 TP8 时，每卡沿输入维均分权重片。权重片常驻各卡显存，推理时不随请求搬动。",
       },
       {
         label: "DP · 分请求",
@@ -193,7 +193,7 @@ export const SCENE_LESSONS: Record<
         shape: "2 个 DP 组 · 每组 8 卡 TP8 · 请求 A、B 各 4 个 token",
         blocks: [],
         labels: [],
-        note: "GLM 官方双机 DP2：两台机器各一个执行组。矩阵数值与回复 token 为示意；专家分布按部署的连续编号。",
+        note: "双机 16 卡（2×8 Atlas A2）跨机 DP2×TP8 并行示意算例：两台机器各一个执行组，按 waiting×4+running 路由整条请求；矩阵数值与回复 token 为教学示意。",
       },
       {
         label: "EP · 分专家",
@@ -202,7 +202,7 @@ export const SCENE_LESSONS: Record<
         shape: "EP16 · 每卡 18 位路由专家 · top-8 · 组合权重和 2.5 · 1 位共享专家",
         blocks: [],
         labels: [],
-        note: "GLM 官方双机 EP16 的 MC2 路径示意：每行 4 个通道代替 4096；分数与专家输出为示意，专家编号与所在卡按部署的连续编号。",
+        note: "双机 16 卡（2×8 Atlas A2）跨机 EP16 + 共享专家 Dispatch/Combine（MC2）并行示意算例：每卡 18 位路由专家、top-8 激活、组合权重和 2.5；每行 4 个通道代替完整隐藏维，分数与专家输出为教学示意。",
       },
     ],
   },

@@ -29,10 +29,14 @@ import {
   selectMoeCommMethod,
 } from "./moeComm";
 import {
+  ASCEND_TARGET_VERSIONS,
   type CouplingCheckInput,
   type CouplingEvaluationReport,
   type CouplingRule,
   DEFAULT_RULE_VERSION,
+  isAscendTargetVersion,
+  isV032OrLater,
+  isV034OrMain,
   parseSourceRef,
   type RuleDomain,
   type RuleMatch,
@@ -100,6 +104,7 @@ export type { Mc2CapacityResult, MoeCommMethod, MoeCommSelectionResult } from ".
 export type * from "./types";
 export {
   ALL_COUPLING_RULES as COUPLING_RULES_REGISTRY,
+  ASCEND_TARGET_VERSIONS,
   calculateDpBufferSizeMiB,
   calculateMc2TokensCapacity,
   classifyEnvVar,
@@ -124,8 +129,11 @@ export {
   HCCL_MIN_DP_BUFFER_SIZE_MIB,
   HCCL_PROFILE_RUN_UNDERESTIMATION_BUFFER_MIB,
   HCCL_SLEEP_LIFECYCLE_ANCHOR_BUFFER_SIZE_MIB,
+  isAscendTargetVersion,
   isFusedMc2SilentlyReset,
   isMegaMoeActive,
+  isV032OrLater,
+  isV034OrMain,
   KNOWN_READ_ENV_SPECS,
   parseSourceRef,
   RETIRED_ENV_SPECS,

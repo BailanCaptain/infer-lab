@@ -1,6 +1,6 @@
 layout: figure
 id: block-table
-caption: 示意（一块 4 个位置，不是 GLM 的数）：请求的位置 0–11 按 4 个一块分成逻辑块 0、1、2；block table 里这条请求的一行记着它们分别落在缓存池的块 7、2、9。位置 6 在逻辑块 1、块内偏移 2，查表得块号 2，槽位 = 2 × 4 + 2 = 10。池里的块不必相邻，中间夹着别的请求在用的块；块号 0 空着不发，留作占位。
+caption: 示意（一块 4 个位置，用于手算对照）：请求的位置 0–11 按 4 个一块分成逻辑块 0、1、2；block table 里这条请求的一行记着它们分别落在缓存池的块 7、2、9。位置 6 在逻辑块 1、块内偏移 2，查表得块号 2，槽位 = 2 × 4 + 2 = 10。池里的块不必相邻，中间夹着别的请求在用的块；块号 0 空着不发，留作占位。
 size: [900, 430]
 grids:
   - at: [120, 84]
@@ -89,5 +89,5 @@ texts:
   - { at: [600, 36], text: 缓存池：所有请求共用, strong: true }
   - { at: [24, 240], text: 青绿：这条请求 · 灰：别的请求 · 虚框：占位块, note: true }
 pins:
-  - source: vllm@0fc695fc:vllm/v1/worker/block_table.py#L325-L380
+  - source: vllm@ced6857a:vllm/v1/worker/block_table.py#L450-L485
     symbols: [block_indices, block_numbers, slot_ids]

@@ -53,7 +53,7 @@ export const OPTIMIZATION_LESSONS = [
     label: "KV CPU offload",
     title: "主机多存一份，显存回收后怎样接回来？",
     seconds: 64,
-    note: "可选 offload 机制，本站固定 GLM 双机主线未启用。普通完整段示意：2 页×每页 2 个位置，K/V 各 2 通道；本图代表单卡的一份传输，执行组恢复还须汇总参与 worker 的完成通知。",
+    note: "可选 CPU offload 机制，按实际显存压力按需启用。普通完整段示意：2 页×每页 2 个位置，K/V 各 2 通道；本图代表单卡的一份传输，执行组恢复还须汇总参与 worker 的完成通知。",
     stages: [
       "源数据已写好",
       "保存第一页",

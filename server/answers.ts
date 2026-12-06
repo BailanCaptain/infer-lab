@@ -233,7 +233,7 @@ export async function captureAnswer(
   model?: ModelUse,
   toolEvidence?: ToolEvidenceV1[],
 ): Promise<string | undefined> {
-  if (!checkAnswerCitations(answer, pages).cited) return undefined;
+  if (!checkAnswerCitations(answer, pages, { wikiRoot: join(root, "wiki") }).cited) return undefined;
   const links = citedPageLinks(answer);
   const selected = pages.filter((p) => links.some((href) => pageMatchesCitedHref(href, p)));
   if (!selected.length || Buffer.byteLength(answer) > 128 * 1024) return undefined;
@@ -295,7 +295,7 @@ export async function saveAnswer(
   )
     throw new Error("Claude 编译需要本次美元预算");
   const receipt = verifyAnswerReceipt(id, JSON.parse(readFileSync(localFile(root, recordPath(id)), "utf8")));
-  const citations = checkAnswerCitations(receipt.answer, receipt.pages);
+  const citations = checkAnswerCitations(receipt.answer, receipt.pages, { wikiRoot: join(root, "wiki") });
   if (!citations.cited) throw new Error(`回答引用检查未通过：${citations.reason}`);
   const store = new WorkflowStore(root);
   const answerPages = receipt.pages.map((p) => p.file.split("/").at(-1)!.slice(0, -3)).sort();

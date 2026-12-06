@@ -11,7 +11,7 @@
   </defs>
 
   <!-- Title Header -->
-  <text x="16" y="26" font-size="16" font-weight="700" fill="#17211f">Ascend 910B3 真机实测（v0.30.0）：短输入 PD 首词放大与 Eager 组合劣化</text>
+  <text x="16" y="26" font-size="15" font-weight="700" fill="#17211f">Ascend 910B3 真机实测（v0.30.0）：短输入 PD 首词放大与逐算子即时执行 Eager 组合劣化</text>
   <line x1="16" y1="38" x2="844" y2="38" stroke="#b8bcb5" stroke-width="1.4"/>
 
   <!-- ================= UPPER TIER: Short-Prompt TTFT Amplification ================= -->
@@ -24,7 +24,7 @@
   <text x="105" y="104" text-anchor="middle" font-size="13.5" font-weight="700" fill="#17211f">① 两跳代理串行</text>
   <text x="26" y="128" font-size="13" fill="#17211f">P: do_remote_decode</text>
   <text x="26" y="149" font-size="13" fill="#4d5652">设 max_tokens=1 交棒</text>
-  <text x="26" y="172" font-size="13" fill="#4d5652">取块号后再建 D HTTP 流</text>
+  <text x="26" y="172" font-size="13" fill="#4d5652">取块号后再建 D 流式连接</text>
 
   <path d="M 194 137 L 208 137" fill="none" stroke="#9a4b86" stroke-width="2" marker-end="url(#pd910-plum)"/>
 
@@ -37,7 +37,7 @@
   <path d="M 394 137 L 408 137" fill="none" stroke="#9a4b86" stroke-width="2" marker-end="url(#pd910-plum)"/>
 
   <rect x="412" y="82" width="206" height="110" rx="8" fill="#f7e7f2" stroke="#9a4b86" stroke-width="1.4"/>
-  <text x="515" y="104" text-anchor="middle" font-size="13.5" font-weight="700" fill="#7a3a6a">③ ADXL 离散块读取</text>
+  <text x="515" y="104" text-anchor="middle" font-size="12.5" font-weight="700" fill="#7a3a6a">③ 昇腾直连 ADXL 离散块读取</text>
   <text x="424" y="128" font-size="13" fill="#17211f">8B: 216 段 (27 MiB/卡)</text>
   <text x="424" y="149" font-size="13" fill="#4d5652">c=1 读 207.5 / 346.7 ms</text>
   <text x="424" y="172" font-size="13" font-weight="700" fill="#7a3a6a">30B: 最慢 rank 16.64 ms</text>
@@ -45,14 +45,14 @@
   <path d="M 618 137 L 632 137" fill="none" stroke="#b54237" stroke-width="2" marker-end="url(#pd910-danger)"/>
 
   <rect x="636" y="82" width="208" height="110" rx="8" fill="#fff0e9" stroke="#b54237" stroke-width="1.4"/>
-  <text x="740" y="104" text-anchor="middle" font-size="13.5" font-weight="700" fill="#8f3229">④ Endpoint 回退告警</text>
+  <text x="740" y="104" text-anchor="middle" font-size="12" font-weight="700" fill="#8f3229">④ 通信端点（Endpoint）回退告警</text>
   <text x="648" y="128" font-size="13" fill="#17211f">device_id&gt;=endpoint</text>
   <text x="648" y="149" font-size="13" fill="#8f3229">回退日志：8B 4,991 行</text>
   <text x="648" y="172" font-size="13" font-weight="700" fill="#8f3229">30B 刷屏 19,941 行</text>
 
   <!-- Two Side-by-Side TTFT Comparison Cards (y=204..310) -->
   <rect x="16" y="204" width="406" height="106" rx="8" fill="#ffffff" stroke="#d8d8cf" stroke-width="1.3"/>
-  <text x="30" y="226" font-size="13.5" font-weight="700" fill="#17211f">Qwen3-8B · c=1 TTFT（TP2 → 2P2D）</text>
+  <text x="30" y="226" font-size="12.5" font-weight="700" fill="#17211f">Qwen3-8B · c=1 首词延迟 TTFT（TP2→2P2D）</text>
   <rect x="334" y="210" width="76" height="22" rx="4" fill="#fff0e9" stroke="#b54237" stroke-width="1"/>
   <text x="372" y="226" text-anchor="middle" font-size="13" font-weight="700" fill="#8f3229">6.07×</text>
 
@@ -66,7 +66,7 @@
   <text x="30" y="298" font-size="13" fill="#4d5652">c=1 净增 +637.58 ms；c=16 达 2,343.86 ms (5.02×)</text>
 
   <rect x="438" y="204" width="406" height="106" rx="8" fill="#ffffff" stroke="#d8d8cf" stroke-width="1.3"/>
-  <text x="452" y="226" font-size="13.5" font-weight="700" fill="#17211f">Qwen3-30B-A3B · c=1 TTFT（4 卡 → 4P4D）</text>
+  <text x="452" y="226" font-size="12.5" font-weight="700" fill="#17211f">Qwen3-30B-A3B · c=1 首词延迟 TTFT（4P4D）</text>
   <rect x="756" y="210" width="76" height="22" rx="4" fill="#fff0e9" stroke="#b54237" stroke-width="1"/>
   <text x="794" y="226" text-anchor="middle" font-size="13" font-weight="700" fill="#8f3229">2.20×</text>
 
@@ -89,11 +89,11 @@
 
   <!-- Lower Left: Proportional c=1 TPOT Chart (x=16..444, y=370..576) -->
   <rect x="16" y="370" width="428" height="206" rx="8" fill="#ffffff" stroke="#d8d8cf" stroke-width="1.3"/>
-  <text x="30" y="392" font-size="14" font-weight="700" fill="#17211f">c=1 稳态 TPOT 对比（同线性刻度，ms/步）</text>
+  <text x="30" y="392" font-size="13.5" font-weight="700" fill="#17211f">c=1 稳态字间延迟 TPOT 对比（线性刻度，ms/步）</text>
 
   <text x="30" y="416" font-size="13" font-weight="700" fill="#936300">Qwen3-8B 稠密（36 层 · 1.729×，+63.47 ms/步）</text>
   <rect x="30" y="424" width="70" height="15" rx="3" fill="#087f73"/>
-  <text x="108" y="436" font-family="var(--font-mono)" font-size="13" fill="#065f56">87.12 ms（TP2 混部 Graph）</text>
+  <text x="108" y="436" font-family="var(--font-mono)" font-size="12.5" fill="#065f56">87.12 ms（TP2 混部静态图 Graph）</text>
   <rect x="30" y="446" width="120" height="15" rx="3" fill="#c78300"/>
   <text x="158" y="458" font-family="var(--font-mono)" font-size="13" font-weight="700" fill="#936300">150.59 ms（2P2D + Eager）</text>
 
@@ -101,7 +101,7 @@
 
   <text x="30" y="494" font-size="13" font-weight="700" fill="#8f3229">Qwen3-30B-A3B MoE（48 层 · 3.952×，+229.93 ms/步）</text>
   <rect x="30" y="502" width="62" height="15" rx="3" fill="#087f73"/>
-  <text x="100" y="514" font-family="var(--font-mono)" font-size="13" fill="#065f56">77.90 ms（TP4+EP4 Graph）</text>
+  <text x="100" y="514" font-family="var(--font-mono)" font-size="12.5" fill="#065f56">77.90 ms（TP4+EP4 静态图 Graph）</text>
   <rect x="30" y="524" width="246" height="15" rx="3" fill="#b54237"/>
   <text x="284" y="536" font-family="var(--font-mono)" font-size="13" font-weight="700" fill="#8f3229">307.83 ms · 3.952×</text>
 
@@ -118,7 +118,7 @@
   <text x="480" y="495" font-family="var(--font-mono)" font-size="13" fill="#936300">GatingTopK → InitRoutingV3 → GMM×2</text>
   <text x="480" y="514" font-family="var(--font-mono)" font-size="13" fill="#936300">→ SwiGlu → TokenUnpermute + 跨卡通信</text>
 
-  <text x="470" y="544" font-size="13" fill="#17211f">• 失去 ACLGraph 在 2.4 GHz Host 暴露发射/同步</text>
+  <text x="470" y="544" font-size="12.5" fill="#17211f">• 失去昇腾静态图 ACLGraph 在宿主机暴露发射开销</text>
   <text x="470" y="565" font-size="13" font-weight="700" fill="#8f3229">（属组合对照，纯 Eager 与纯 PD 份额待拆分）</text>
 
   <!-- Honest Attribution Footer Banner (y=588..642) -->

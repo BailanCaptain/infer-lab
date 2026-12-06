@@ -23,9 +23,9 @@ links:
   - { from: [274, 388], to: [274, 440] }
   - { from: [274, 512], to: [274, 556] }
 pins:
-  - source: 'vllm-ascend@db701c1f:vllm_ascend/compilation/acl_graph.py#L138-L170'
+  - source: 'vllm-ascend@c09d3e20:vllm_ascend/compilation/acl_graph.py#L156-L250'
     symbols: [ACLGraphWrapper, ACLGraphEntry]
-  - source: 'vllm-ascend@db701c1f:vllm_ascend/compilation/acl_graph.py#L216-L259'
+  - source: 'vllm-ascend@c09d3e20:vllm_ascend/compilation/acl_graph.py#L275-L319'
     symbols: [replay]
-  - source: 'vllm@0fc695fc:vllm/compilation/monitor.py#L88-L100'
+  - source: 'vllm@ced6857a:vllm/compilation/monitor.py#L85-L104'
     symbols: [validate_cudagraph_capturing_enabled]

@@ -2,7 +2,12 @@ import { useSyncExternalStore } from "react";
 import { parseVllmServeCommand } from "../../sim/doctor/cliParser";
 import { ASCEND_KNOB_CATALOG, type KnobSandboxContext, type KnobVersionTarget } from "../../sim/knobs";
 import type { AscendCalcCardId } from "../../sim/modelspec/deployCalculator";
-import type { AscendFamily, RuleVersion } from "../../sim/rules";
+import {
+  type AscendFamily,
+  type AscendTargetVersion,
+  isAscendTargetVersion,
+  type RuleVersion,
+} from "../../sim/rules";
 import { cardIdToHardwareFamily } from "./workbenchHandoff";
 
 export type WorkbenchRouteTab = "calculator" | "doctor" | "knobs" | "troubleshoot" | "wargame" | "aicore";
@@ -26,7 +31,7 @@ export const BASELINE_KNOB_CONTEXT: KnobSandboxContext = {
 export interface SharedWorkbenchEnv {
   cardId: AscendCalcCardId;
   hardwareFamily: AscendFamily;
-  version: Extract<RuleVersion, "v0.30.0" | "main">;
+  version: AscendTargetVersion;
   modelPresetId: string;
   tpSize: number;
   lastCommandText: string;
@@ -325,7 +330,7 @@ export function classifyUniversalWorkbenchInput(rawText: string): UniversalInput
       kind: "knob-query",
       targetTab: "knobs",
       badge: "调优关键词",
-      summary: "按关键词检索 95 项调优开关与环境变量（可随时切到其他站）",
+      summary: `按关键词检索 ${ASCEND_KNOB_CATALOG.length} 项调优开关与环境变量（可随时切到其他站）`,
     };
   }
   return {
@@ -493,5 +498,5 @@ export function useSharedWorkbenchEnv(): SharedWorkbenchEnv {
 }
 
 export function toKnobVersion(ver: RuleVersion): KnobVersionTarget {
-  return ver === "main" ? "main" : "v0.30.0";
+  return isAscendTargetVersion(ver) ? ver : "v0.30.0";
 }

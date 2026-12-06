@@ -1,15 +1,9 @@
 id: linear-attention-flow
 mode: native-svg
 size: [900, 442]
-caption: 有 attention 元数据时，一层 KDA 在 GLM 专用实现里的逻辑流程：各类位置都要经过投影和短卷积，再按位置种类分流进入分段 64 prefill、单步 decode 递推与 4 页投机验证三条路径，算完经 index_copy_ 拼回原行序，经过输出门控与投影，最后在 TP 组内 All-Reduce 一次；无元数据的陪跑或试跑跳过短卷积与递推，继续执行外层投影与门控。
+caption: v0.30.0 昇腾线性注意力层（以 Qwen3-Next GDN 为主线，KDA 同构）在混合批次中的前向执行流：共享输入投影与短卷积后，按行类型分流进入 Prefill 分段并行、Decode 逐词递推与投机 1+K 验证三路，算完拼回原行序并做输出门控与单次 TP All-Reduce；无元数据试跑或空闲陪跑则跳过短卷积与递推。
 pins:
-  - source: vllm-ascend@db701c1f:vllm_ascend/ops/kimi_kda.py#L244-L291
-    symbols: [forward, q_proj, b_proj, f_b_proj, o_proj]
-  - source: vllm-ascend@db701c1f:vllm_ascend/ops/kimi_kda.py#L294-L331
-    symbols: [_run_causal_conv1d, npu_causal_conv1d_custom]
-  - source: vllm-ascend@db701c1f:vllm_ascend/ops/kimi_kda.py#L343-L388
-    symbols: [_recurrent_gate, _run_recurrent, recurrent_kda]
-  - source: vllm-ascend@db701c1f:vllm_ascend/ops/kimi_kda.py#L390-L474
-    symbols: [_run_prefill, l2norm_fwd, kda_gate_cumsum, chunk_kda_fwd]
-  - source: vllm-ascend@db701c1f:vllm_ascend/ops/kimi_kda.py#L586-L659
-    symbols: [split_non_spec, index_copy_]
+  - source: vllm-ascend@c09d3e20:vllm_ascend/ops/gdn.py#L220-L290
+    symbols: [AscendGatedDeltaNetAttention, npu_chunk_gated_delta_rule]
+  - source: vllm-ascend@c09d3e20:vllm_ascend/ops/gdn.py#L706-L875
+    symbols: [recurrent_gated_delta_rule, l2norm_fwd, split_non_spec]

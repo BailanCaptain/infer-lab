@@ -48,7 +48,7 @@ texts:
   - { at: [340, 326], text: 够才整套借出，不借一半, note: true }
   - { at: [24, 388], text: 块不够时, strong: true }
 pins:
-  - source: vllm@0fc695fc:vllm/v1/core/sched/scheduler.py#L340-L351
+  - source: vllm@ced6857a:vllm/v1/core/sched/scheduler.py#L561-L595
     symbols: [num_computed_tokens, num_tokens_with_spec]
-  - source: vllm@0fc695fc:vllm/v1/core/sched/scheduler.py#L445-L516
+  - source: vllm@ced6857a:vllm/v1/core/sched/scheduler.py#L690-L760
     symbols: [allocate_slots, token_budget]

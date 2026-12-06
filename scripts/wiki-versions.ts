@@ -1,12 +1,13 @@
 /**
- * pnpm wiki:versions [--from <ref>] [--to <ref>] [--with <repo>:<from>:<to>]... [--mark <id,id>] [--init] [--out <file>]
+ * pnpm wiki:versions [--from <ref>] [--to <ref>] [--with <repo>:<from>:<to>]... [--ignore-verified] [--mark <id,id>] [--init] [--out <file>]
  *
  * 跨版本核对：钉在 --from 上的每条来源，所引的那几行在 --to 上还是不是原样。
  *   - 全部原样（位置没变，或整段挪了行号）→ 低风险，但仍要人扫一眼（数出来的 [D] 结论不在所引行里）；
  *   - 有一条变了或文件没了 → 列进清单，要人对着新版本的源码看。
  * 看完、该写的版本差异写进正文之后，用 `--mark <id,id>` 把 --to 记进这些页的 `verified`，页头才显示这个版本。
- * 默认比的是 vllm-ascend 的 releases/v0.23.0 → releases/v0.26.0rc，以及与之配套的上游
- * vLLM：seeds 里叫 main 的那个提交其实是 v0.23.0 tag（见 seeds 注释）→ releases/v0.26.0。
+ * 默认比的是 vllm-ascend 的 releases/v0.30.0 → releases/v0.32.0rc，以及与之配套的上游
+ * vLLM releases/v0.30.0 → releases/v0.32.0。
+ * `--ignore-verified`：忽略 frontmatter `verified` 跳过列表（例如升级 `main` 钉点后重检全库已标 `main` 的页面）。
  * `--init`：把每页来源里已经引用到的版本记进 `verified`（一页引了哪个版本的源码，就是对过哪个版本）。
  * 它只看所引的源码行：新版本**新增**的行为它看不见，文档 URL 也不比。
  */
@@ -27,8 +28,8 @@ const root = process.cwd();
 const roots = configuredRepoRoots(root);
 const refs = configuredRefs(root);
 const specs = [
-  `${PRIMARY_REPO}:${one("--from") ?? "releases/v0.23.0"}:${one("--to") ?? "releases/v0.26.0rc"}`,
-  ...(many("--with").length ? many("--with") : ["vllm:releases/v0.23.0:releases/v0.26.0"]),
+  `${PRIMARY_REPO}:${one("--from") ?? "releases/v0.30.0"}:${one("--to") ?? "releases/v0.32.0rc"}`,
+  ...(many("--with").length ? many("--with") : ["vllm:releases/v0.30.0:releases/v0.32.0"]),
 ];
 const pairs: VersionPair[] = specs.map((spec) => {
   const [repo = "", from = "", to = ""] = spec.split(":");
@@ -86,9 +87,11 @@ if (argv.includes("--init")) {
   process.exit(0);
 }
 const toRefName = pairs[0]?.toRef ?? "";
-// 已经有人对过目标版本的页不再列出来：它们的 v0.23 来源在目标版本上变了是意料之中的，
-// 差异已经写进正文（三版本写法的新页一出生就是这样）。
-const done = new Set(pages.filter((p) => p.fm.verified.includes(toRefName)).map((p) => p.fm.id));
+const ignoreVerified = argv.includes("--ignore-verified");
+// 已经有人对过目标版本的页默认不再列出来；传入 `--ignore-verified` 时强制重检（例如升级 `main` 钉点后）。
+const done = ignoreVerified
+  ? new Set<string>()
+  : new Set(pages.filter((p) => p.fm.verified.includes(toRefName)).map((p) => p.fm.id));
 const results = crossCheck(pages, pairs, read).filter((r) => !done.has(r.id));
 const toRef = pairs[0]?.toRef ?? "";
 const holds = results.filter((r) => r.holds);

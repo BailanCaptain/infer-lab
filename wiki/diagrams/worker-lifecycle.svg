@@ -23,7 +23,7 @@
   <circle cx="170" cy="88" r="12" fill="#66716d"/>
   <text x="170" y="93" text-anchor="middle" font-size="13.5" font-weight="700" fill="#ffffff">1</text>
   <text x="190" y="93" font-size="15" font-weight="700" fill="#17211f" font-family="var(--font-mono)">__init__</text>
-  <text x="162" y="122" font-size="13.5" fill="#4d5652">打 worker 补丁 + CustomOp</text>
+  <text x="162" y="122" font-size="13.5" fill="#4d5652">打 Worker 补丁 + 注自定义算子</text>
   <text x="162" y="148" font-size="13.5" fill="#8f3229" font-weight="600">AscendConfig + 卡型门禁</text>
 
   <line x1="382" y1="114" x2="404" y2="114" stroke="#66716d" stroke-width="1.8" marker-end="url(#wl-arr-g)"/>
@@ -40,7 +40,7 @@
   <line x1="608" y1="129" x2="628" y2="129" stroke="#9a4b86" stroke-width="1.6" marker-end="url(#wl-arr-g)"/>
   <rect x="634" y="106" width="236" height="46" rx="6" fill="#fff0e9" stroke="#b54237" stroke-width="1.3" stroke-dasharray="5 3"/>
   <text x="752" y="127" text-anchor="middle" font-size="13.5" font-weight="700" fill="#8f3229">栅栏 1：HCCL 建组握手</text>
-  <text x="752" y="146" text-anchor="middle" font-size="13.5" fill="#4d5652">TP/PP/DP/EP/MC2 → Runner</text>
+  <text x="752" y="146" text-anchor="middle" font-size="13" fill="#4d5652">并行与融合通信域 → 模型运行器</text>
 
   <!-- Connector 2 -> 3 -->
   <path d="M516 164 V174 H354 V180" fill="none" stroke="#c78300" stroke-width="1.8" marker-end="url(#wl-arr-a)"/>
@@ -51,7 +51,7 @@
   <text x="170" y="215" text-anchor="middle" font-size="13.5" font-weight="700" fill="#ffffff">3</text>
   <text x="190" y="215" font-size="15" font-weight="700" fill="#936300" font-family="var(--font-mono)">load_model</text>
   <text x="302" y="215" font-size="13.5" fill="#4d5652">CaMemAllocator(weights)</text>
-  <text x="162" y="244" font-size="13.5" fill="#17211f">开空参 → 扫 safetensors 分片 → ND→NZ 后处理</text>
+  <text x="162" y="244" font-size="13.5" fill="#17211f">建空参 → 扫权重分片 → 转分形布局 NZ</text>
   <text x="162" y="269" font-size="13.5" fill="#4d5652">记录 model_memory_usage（主模型 + 可选草稿）</text>
 
   <!-- Parallel Early Warmup Fork & Join -->
@@ -59,8 +59,8 @@
   <path d="M604 260 H578" fill="none" stroke="#087f73" stroke-width="1.6" stroke-dasharray="5 3" marker-end="url(#wl-arr-t)"/>
   <rect x="604" y="186" width="280" height="98" rx="8" fill="#ddf4ef" stroke="#087f73" stroke-width="1.3" stroke-dasharray="5 3"/>
   <text x="618" y="212" font-size="14" font-weight="700" fill="#065f56">可选后台重叠线程（与读盘并行）</text>
-  <text x="618" y="238" font-size="13.5" fill="#4d5652">• early_nz：隐去 15–19s 首次 NZ</text>
-  <text x="618" y="264" font-size="13.5" fill="#065f56" font-weight="600">• early_kernel：预编 Triton → join</text>
+  <text x="618" y="238" font-size="13" fill="#4d5652">• 早期分形 NZ：掩盖首次转布局耗时</text>
+  <text x="618" y="264" font-size="13.5" fill="#065f56" font-weight="600">• 早期核预热：后台编 Triton → 汇合</text>
 
   <!-- Divider between WorkerProc and EngineCore -->
   <line x1="16" y1="298" x2="884" y2="298" stroke="#b8bcb5" stroke-width="1.5" stroke-dasharray="6 4"/>
@@ -80,15 +80,15 @@
   <text x="456" y="341" font-size="13.5" fill="#4d5652">最大批 profile_run()（手设字节也必跑首次编译）</text>
 
   <!-- Multi-rank bar comparison -->
-  <text x="162" y="370" font-size="13.5" fill="#4d5652">Rank 0</text>
+  <text x="162" y="370" font-size="13.5" fill="#4d5652">0 号卡</text>
   <rect x="218" y="357" width="132" height="15" rx="3" fill="#4c65b6"/>
   <text x="358" y="370" font-size="13.5" fill="#3a4f93">富余</text>
 
-  <text x="162" y="393" font-size="13.5" font-weight="700" fill="#8f3229">Rank 1</text>
+  <text x="162" y="393" font-size="13.5" font-weight="700" fill="#8f3229">1 号卡</text>
   <rect x="218" y="380" width="110" height="15" rx="3" fill="#b54237"/>
   <text x="336" y="393" font-size="13.5" font-weight="700" fill="#8f3229">最紧卡</text>
 
-  <text x="162" y="416" font-size="13.5" fill="#4d5652">Rank k</text>
+  <text x="162" y="416" font-size="13.5" fill="#4d5652">k 号卡</text>
   <rect x="218" y="403" width="140" height="15" rx="3" fill="#4c65b6"/>
   <text x="366" y="416" font-size="13.5" fill="#3a4f93">富余</text>
 
@@ -130,10 +130,10 @@
   <text x="616" y="504" text-anchor="middle" font-size="13.5" fill="#3a4f93">u 预算（权重+激活+KV）</text>
   <rect x="724" y="484" width="148" height="30" rx="4" fill="#fff4cf" stroke="#c78300" stroke-width="1.3"/>
   <text x="798" y="504" text-anchor="middle" font-size="13.5" font-weight="700" fill="#936300">1−u 录图余量</text>
-  <text x="510" y="538" font-size="13.5" fill="#065f56" font-weight="600">预热 → capture_model → ATB 收尾 → CPU 绑核</text>
+  <text x="510" y="538" font-size="13.5" fill="#065f56" font-weight="600">预热 → 录图 → 加速库 ATB 收尾 → 绑核</text>
 
   <!-- Bottom 310P Delta Strip -->
   <rect x="16" y="566" width="868" height="58" rx="8" fill="#fff0e9" stroke="#b54237" stroke-width="1.3"/>
   <text x="30" y="590" font-size="14" font-weight="700" fill="#8f3229">NPUWorker310（Atlas 300I DUO / 200I Pro）五处专属定制（不改变 ①–⑥ 顺序）：</text>
-  <text x="30" y="614" font-size="13.5" fill="#4d5652">② RC 用 psutil 且 jit_compile=False ｜ ③ FORCE_NZ 禁 BF16 ｜ ④ KV 显存 // 2 ｜ ⑥ 无 Triton、关 npugraph_ex、跳过 ATB</text>
+  <text x="30" y="614" font-size="13" fill="#4d5652">② 共享内存改读主机 ｜ ③ 强制分形 NZ 且禁 16 位脑浮点 BF16 ｜ ④ KV 折半 ｜ ⑥ 无 Triton、关外部图、跳加速库 ATB</text>
 </svg>

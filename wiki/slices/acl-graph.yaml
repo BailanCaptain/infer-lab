@@ -1,0 +1,55 @@
+pageId: acl-graph
+baseline: releases/v0.30.0
+versions:
+  - releases/v0.30.0
+  - releases/v0.32.0rc
+  - releases/v0.34.0
+  - main
+updated: "2026-12-02"
+summary: >-
+  v0.30.0 已齐备 ACLGraphWrapper、BreakableACLGraphWrapper、updatable_graph 与 XliteWorker 四类组件并在录图后输出扣除 150 MiB 余量的推荐 KV 字节预算；v0.32.0rc 默认切至 MRV2 的 ModelAclGraphManager（保留 worker/v1/ 兜底），v0.34.0 与 main 物理删除 worker/v1/ 并支持拆分后的 prefill/decode 捕获尺寸字段。
+matrix:
+  - aspect: 图捕获执行器与三大图路径
+    cells:
+      releases/v0.30.0: "齐备 `ACLGraphWrapper`、`updatable_graph`、`BreakableACLGraphWrapper` 与 `XliteWorker`；默认走 MRV1，MRV2 可选 [C1][C2]"
+      releases/v0.32.0rc: "默认切换 MRV2 `ModelAclGraphManager`（`worker/v2/aclgraph_utils.py`）统一管理整图与可更新图，MRV1 退至 `worker/v1/` 兜底 [C5]"
+      releases/v0.34.0: "`worker/v1/` 物理删除，全面收敛至 MRV2 `ModelAclGraphManager` 与三大图路径 [C8]"
+      main: "同 `v0.34.0` [C10]"
+  - aspect: 可更新图（updatable_graph）与回放前流同步
+    cells:
+      releases/v0.30.0: "非 `enable_enpu`、非 eagle 合图的 `FULL` 路径先 `current_stream().synchronize()` 再进 `_updatable_graph_replay`（先 replay 后 update）；保留旧 HDK `Alloc sq cq fail` 诊断 [C1]"
+      releases/v0.32.0rc: "延续先流同步再回放与旧 HDK 诊断 [C4]"
+      releases/v0.34.0: "延续同一同步与可更新图时序 [C7]"
+      main: "同 `v0.34.0` [C9]"
+  - aspect: 录图显存余量与 150 MiB 推荐预算日志
+    cells:
+      releases/v0.30.0: "捕获显存来自 $F - u \\times T$ 余量；未在 `capture_model()` 抛异常时汇总 `non_kv_memory` 扣 `150 MiB` 冗余打印建议值（日志误印 `--kv-cache-memory=`，正式 CLI 为 `--kv-cache-memory-bytes`）[C3]"
+      releases/v0.32.0rc: "延续 `non_kv_memory` 扣 `150 MiB` 推荐预算输出 [C6]"
+      releases/v0.34.0: "延续推荐预算公式，并纳入拆分捕获尺寸重算"
+      main: "同 `v0.34.0`"
+  - aspect: 视觉编码器图（cudagraph_mm_encoder）
+    cells:
+      releases/v0.30.0: "通用多路径预算；NPU V1 使用 `EncoderAclGraphManager`，拒绝非空 `capture axes` 抛 `NotImplementedError`；MRV2 分开判断视觉与语言图入口"
+      releases/v0.32.0rc: "默认切入 MRV2 后视觉与语言图捕获入口独立判断"
+      releases/v0.34.0: "延续 MRV2 视觉图独立捕获入口，Qwen3-VL 裁剪仍置空图模态"
+      main: "同 `v0.34.0`"
+notes: |
+  ### 升级关注点
+  - 从 `v0.30.0` 升至 `v0.32.0rc+` 后，图捕获管理器默认切至 `worker/v2/aclgraph_utils.py` 的 `ModelAclGraphManager`（`v0.34.0` 起 `worker/v1/` 已物理删除）。
+  - 历史双机 16 卡 `GLM-5.3-Flash` 的 `FULL_DECODE_ONLY` 7 档宽度、历史回放前同步与未实现视觉图协议边界已独立归档至 [GLM 昇腾运行时分册](glm-5-3-flash-ascend-runtime.md#持久缓冲刷新aclgraph-分档捕获与-npugraph_ex-图融合)。
+sources:
+  - "vllm-ascend@c09d3e20:vllm_ascend/compilation/acl_graph.py#L66-L319"
+  - "vllm-ascend@c09d3e20:vllm_ascend/compilation/breakable_aclgraph.py#L38-L90"
+  - "vllm-ascend@c09d3e20:vllm_ascend/worker/worker.py#L905-L955"
+  - "vllm-ascend@8b228fa5:vllm_ascend/compilation/acl_graph.py#L225-L319"
+  - "vllm-ascend@8b228fa5:vllm_ascend/worker/v2/aclgraph_utils.py#L1-L140"
+  - "vllm-ascend@8b228fa5:vllm_ascend/worker/worker.py#L990-L1060"
+  - "vllm-ascend@7f89bbb5:vllm_ascend/compilation/acl_graph.py#L230-L320"
+  - "vllm-ascend@7f89bbb5:vllm_ascend/worker/v2/aclgraph_utils.py#L1-L140"
+  - "vllm-ascend@9228f19e:vllm_ascend/compilation/acl_graph.py#L230-L320"
+  - "vllm-ascend@9228f19e:vllm_ascend/worker/v2/aclgraph_utils.py#L1-L140"
+verified:
+  - releases/v0.30.0
+  - releases/v0.32.0rc
+  - releases/v0.34.0
+  - main

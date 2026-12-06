@@ -1,6 +1,6 @@
-import type { RuleVersion } from "../rules/types";
+import type { AscendTargetVersion } from "../rules/types";
 
-export type UpgradeTargetVersion = Extract<RuleVersion, "v0.30.0" | "main">;
+export type UpgradeTargetVersion = AscendTargetVersion;
 
 const COMMON_VALID_TOP_LEVEL_KEYS: readonly string[] = [
   // Factory _NON_USER_INPUT_KEYS & upstream-injected selectors
@@ -25,7 +25,7 @@ const COMMON_VALID_TOP_LEVEL_KEYS: readonly string[] = [
   "_sparse_li_c4_layer_ids",
   "_sparse_li_c4_layer_names",
   "_sparse_li_layer_filter_enabled",
-  // Legacy top-level scheduler keys stripped by factory in both v0.30.0 & main
+  // Legacy top-level scheduler keys stripped by factory across all 4 versions
   "enable_balance_scheduling",
   "recompute_scheduler_enable",
   "short_request_first_config",
@@ -37,7 +37,6 @@ const COMMON_VALID_TOP_LEVEL_KEYS: readonly string[] = [
   "enable_prefill_mc2",
   "multistream_overlap_shared_expert",
   "enable_kv_nz",
-  "enable_mc2_hierarchy_comm",
   "sfa_dcp_force_tmajor_restore",
   "enable_force_eplb",
   "enable_pcp_o_proj_weight_sharding",
@@ -72,24 +71,51 @@ export const V030_ONLY_TOP_LEVEL_KEYS: readonly string[] = [
   "profiling_chunk_config",
   "enable_dsa_cp",
   "draft_window_size",
+  "enable_mc2_hierarchy_comm",
 ];
 
-export const MAIN_ONLY_TOP_LEVEL_KEYS: readonly string[] = [
-  "shared_engram",
-  "kv_trace",
+export const V032_ONLY_TOP_LEVEL_KEYS: readonly string[] = ["b1_paged_verify_config"];
+
+export const V032_PLUS_TOP_LEVEL_KEYS: readonly string[] = [
   "kv_pool_range_debug",
   "runtime_config",
   "runtime_config_path",
   "runtime_config_hot_reload",
   "runtime_report_dir",
   "runtime_dump_dir",
+];
+
+export const V034_MAIN_ONLY_TOP_LEVEL_KEYS: readonly string[] = [
+  "shared_engram",
+  "kv_trace",
   "megamoe_shared_expert_fusion",
   "quantized_all_reduce_config",
   "gdn_internal_prefill_checkpoints",
+  "fp8_mode",
+  "expert_offload_config",
+];
+
+export const MAIN_ONLY_TOP_LEVEL_KEYS: readonly string[] = [
+  ...V032_PLUS_TOP_LEVEL_KEYS,
+  ...V034_MAIN_ONLY_TOP_LEVEL_KEYS,
+];
+
+const V030_V032_SHARED_LEGACY_KEYS: readonly string[] = [
+  "dynamic_spec_config",
+  "profiling_chunk_config",
+  "draft_window_size",
+  "enable_mc2_hierarchy_comm",
 ];
 
 export const VALID_TOP_LEVEL_KEYS_BY_TARGET: Readonly<Record<UpgradeTargetVersion, ReadonlySet<string>>> = {
   "v0.30.0": new Set([...COMMON_VALID_TOP_LEVEL_KEYS, ...V030_ONLY_TOP_LEVEL_KEYS]),
+  "v0.32.0rc": new Set([
+    ...COMMON_VALID_TOP_LEVEL_KEYS,
+    ...V030_V032_SHARED_LEGACY_KEYS,
+    ...V032_PLUS_TOP_LEVEL_KEYS,
+    ...V032_ONLY_TOP_LEVEL_KEYS,
+  ]),
+  "v0.34.0": new Set([...COMMON_VALID_TOP_LEVEL_KEYS, ...MAIN_ONLY_TOP_LEVEL_KEYS]),
   main: new Set([...COMMON_VALID_TOP_LEVEL_KEYS, ...MAIN_ONLY_TOP_LEVEL_KEYS]),
 };
 
@@ -135,6 +161,29 @@ export const VALID_EPLB_KEYS: ReadonlySet<string> = new Set([
   "stair_config",
 ]);
 
+export const VALID_EPLB_V2_KEYS: ReadonlySet<string> = new Set([
+  "load_collection_phase",
+  "mode",
+  "stair_config",
+  "expert_placement_path",
+]);
+
+export const VALID_EPLB_KEYS_BY_TARGET: Readonly<Record<UpgradeTargetVersion, ReadonlySet<string>>> = {
+  "v0.30.0": VALID_EPLB_KEYS,
+  "v0.32.0rc": VALID_EPLB_KEYS,
+  "v0.34.0": VALID_EPLB_V2_KEYS,
+  main: VALID_EPLB_V2_KEYS,
+};
+
+export const VALID_B1_PAGED_VERIFY_KEYS: ReadonlySet<string> = new Set(["enabled"]);
+
+export const VALID_EXPERT_OFFLOAD_KEYS: ReadonlySet<string> = new Set([
+  "enabled",
+  "num_device_experts",
+  "protected_positions",
+  "suffix_experts",
+]);
+
 export const VALID_RFORK_EPLB_KEYS: ReadonlySet<string> = new Set([
   "dynamic_eplb",
   "expert_map_path",
@@ -162,42 +211,56 @@ export const VALID_RL_KEYS: ReadonlySet<string> = new Set([
 
 export const VALID_XLITE_GRAPH_KEYS: ReadonlySet<string> = new Set(["enabled", "full_mode"]);
 
+const FINEGRAINED_TP_V030_KEYS = new Set([
+  "oproj_tensor_parallel_size",
+  "lmhead_tensor_parallel_size",
+  "embedding_tensor_parallel_size",
+  "mlp_tensor_parallel_size",
+]);
+
+const FINEGRAINED_TP_V034_KEYS = new Set([
+  "oproj_tensor_parallel_size",
+  "lmhead_tensor_parallel_size",
+  "embedding_tensor_parallel_size",
+  "mlp_tensor_parallel_size",
+  "shared_expert_tensor_parallel_size",
+  "qkv_iproj_tensor_parallel_size",
+  "gproj_tensor_parallel_size",
+]);
+
 export const VALID_FINEGRAINED_TP_KEYS_BY_TARGET: Readonly<
   Record<UpgradeTargetVersion, ReadonlySet<string>>
 > = {
-  "v0.30.0": new Set([
-    "oproj_tensor_parallel_size",
-    "lmhead_tensor_parallel_size",
-    "embedding_tensor_parallel_size",
-    "mlp_tensor_parallel_size",
-  ]),
-  main: new Set([
-    "oproj_tensor_parallel_size",
-    "lmhead_tensor_parallel_size",
-    "embedding_tensor_parallel_size",
-    "mlp_tensor_parallel_size",
-    "qkv_iproj_tensor_parallel_size",
-  ]),
+  "v0.30.0": FINEGRAINED_TP_V030_KEYS,
+  "v0.32.0rc": FINEGRAINED_TP_V030_KEYS,
+  "v0.34.0": FINEGRAINED_TP_V034_KEYS,
+  main: FINEGRAINED_TP_V034_KEYS,
 };
+
+const SPARSE_KV_OFFLOAD_V030_KEYS = new Set([
+  "enabled",
+  "topk_buffer_size",
+  "dram_size_per_dp_GB",
+  "keep_device_kv_cache",
+  "use_fused_overlap",
+]);
+
+const SPARSE_KV_OFFLOAD_V034_KEYS = new Set([
+  "enabled",
+  "topk_buffer_size",
+  "dram_size_per_dp_GB",
+  "keep_device_kv_cache",
+  "store_port_base",
+  "use_fused_overlap",
+]);
 
 export const VALID_SPARSE_KV_OFFLOAD_KEYS_BY_TARGET: Readonly<
   Record<UpgradeTargetVersion, ReadonlySet<string>>
 > = {
-  "v0.30.0": new Set([
-    "enabled",
-    "topk_buffer_size",
-    "dram_size_per_dp_GB",
-    "keep_device_kv_cache",
-    "use_fused_overlap",
-  ]),
-  main: new Set([
-    "enabled",
-    "topk_buffer_size",
-    "dram_size_per_dp_GB",
-    "keep_device_kv_cache",
-    "store_port_base",
-    "use_fused_overlap",
-  ]),
+  "v0.30.0": SPARSE_KV_OFFLOAD_V030_KEYS,
+  "v0.32.0rc": SPARSE_KV_OFFLOAD_V030_KEYS,
+  "v0.34.0": SPARSE_KV_OFFLOAD_V034_KEYS,
+  main: SPARSE_KV_OFFLOAD_V034_KEYS,
 };
 
 export const VALID_SHORT_REQUEST_FIRST_KEYS: ReadonlySet<string> = new Set([
@@ -236,7 +299,11 @@ export const VALID_DYNTRA_LB_KEYS: ReadonlySet<string> = new Set([
 
 export const VALID_DYNAMIC_SPEC_KEYS: ReadonlySet<string> = new Set(["method", "method_params"]);
 export const VALID_KVPP_KEYS: ReadonlySet<string> = new Set(["size"]);
-export const VALID_QUANTIZED_ALL_REDUCE_KEYS: ReadonlySet<string> = new Set(["enable", "min_numel"]);
+export const VALID_QUANTIZED_ALL_REDUCE_KEYS: ReadonlySet<string> = new Set([
+  "enable",
+  "min_numel",
+  "quant_dtype",
+]);
 export const VALID_SHARED_ENGRAM_KEYS: ReadonlySet<string> = new Set([
   "backend",
   "endpoint",
@@ -247,22 +314,28 @@ export const VALID_SHARED_ENGRAM_KEYS: ReadonlySet<string> = new Set([
 ]);
 export const VALID_KV_TRACE_KEYS: ReadonlySet<string> = new Set(["enabled", "action"]);
 
+const SCHEDULER_V030_KEYS = new Set([
+  "enable_balance_scheduling",
+  "recompute_scheduler_enable",
+  "short_request_first_config",
+  "profiling_chunk_config",
+  "batch_job_sched_config",
+  "dyntra_lb_config",
+]);
+
+const SCHEDULER_V034_KEYS = new Set([
+  "enable_balance_scheduling",
+  "recompute_scheduler_enable",
+  "short_request_first_config",
+  "batch_job_sched_config",
+  "dyntra_lb_config",
+]);
+
 export const VALID_SCHEDULER_KEYS_BY_TARGET: Readonly<Record<UpgradeTargetVersion, ReadonlySet<string>>> = {
-  "v0.30.0": new Set([
-    "enable_balance_scheduling",
-    "recompute_scheduler_enable",
-    "short_request_first_config",
-    "profiling_chunk_config",
-    "batch_job_sched_config",
-    "dyntra_lb_config",
-  ]),
-  main: new Set([
-    "enable_balance_scheduling",
-    "recompute_scheduler_enable",
-    "short_request_first_config",
-    "batch_job_sched_config",
-    "dyntra_lb_config",
-  ]),
+  "v0.30.0": SCHEDULER_V030_KEYS,
+  "v0.32.0rc": SCHEDULER_V030_KEYS,
+  "v0.34.0": SCHEDULER_V034_KEYS,
+  main: SCHEDULER_V034_KEYS,
 };
 
 export type AscendFieldPrimitiveSpec =
@@ -321,6 +394,7 @@ export const ASCEND_TOP_LEVEL_FIELD_TYPES: Readonly<Record<string, AscendFieldPr
   msmonitor_use_daemon: "bool",
   enable_transpose_kv_cache_by_block: "bool",
   weight_nz_mode: { intEnum: [0, 1, 2] },
+  fp8_mode: "optStr",
   enable_shared_expert_dp: "bool",
   enable_sparse_sfa_c8: "bool",
   enable_sparse_li_c8: "bool",
@@ -361,6 +435,17 @@ export const ASCEND_SUBCONFIG_FIELD_TYPES: Readonly<
     eplb_policy_type: { intEnum: [0, 1, 2, 3] },
     eplb_heat_collection_stage: ["all", "prefill", "decode"],
     load_collection_phase: ["all", "prefill", "decode"],
+    mode: ["dynamic", "static"],
+    expert_placement_path: "optStr",
+  },
+  b1_paged_verify_config: {
+    enabled: "bool",
+  },
+  expert_offload_config: {
+    enabled: "bool",
+    num_device_experts: "optInt",
+    protected_positions: "optInt",
+    suffix_experts: "optInt",
   },
   stair_config: {
     load_window_bins: "noBoolInt",
@@ -395,7 +480,9 @@ export const ASCEND_SUBCONFIG_FIELD_TYPES: Readonly<
     lmhead_tensor_parallel_size: "int",
     embedding_tensor_parallel_size: "int",
     mlp_tensor_parallel_size: "int",
+    shared_expert_tensor_parallel_size: "int",
     qkv_iproj_tensor_parallel_size: "int",
+    gproj_tensor_parallel_size: "int",
   },
   dynamic_spec_config: {
     method: { optStrEnum: ["dspark", "dflash"] },

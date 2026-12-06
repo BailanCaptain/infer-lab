@@ -1,9 +1,9 @@
 mode: native-svg
 id: dp-request-routing-fig-score-sync
-caption: DP 请求路由优先级链、打分公式演进（v0.23/v0.26 的 4W+R 对照 v0.30.0/main 的在途兜底与 KV 压力斜坡罚分），以及 100 ms 协调器推送滞后在 MoE 步宽对齐与空闲陪跑上的代价。
+caption: DP 请求路由四级优先级链、v0.30.0 主基线打分公式（在途请求兜底与键值缓存占比超过 50% 后的线性斜坡罚分，对照历史固定 4 倍等待权重），以及计数推送滞后与路由挑偏的四项代价。
 size: [900, 520]
 pins:
-  - source: 'vllm@ced6857a:vllm/v1/engine/core_client.py#L1546-L1596'
+  - source: 'vllm@ced6857a:vllm/v1/engine/core_client.py#L1546-L1597'
     symbols: ['get_core_engine_for_request', 'engine_inflight', 'eng_start_index', 'lb_engines']
-  - source: 'vllm@ba15685a:vllm/v1/engine/core_client.py#L1811-L1835'
+  - source: 'vllm@62d4bc3c:vllm/v1/engine/core_client.py#L1818-L1855'
     symbols: ['get_core_engine_for_request', 'streaming_reqs', 'reqs_in_flight']

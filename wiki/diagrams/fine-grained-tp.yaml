@@ -86,9 +86,9 @@ links:
   - { from: [794, 340], to: [865, 252], via: [[889, 340], [889, 252]], tone: comm }
   - { from: [794, 370], to: [830, 585], tone: comm }
 texts:
-  - { at: [185, 355], text: All-Gather, tone: comm, anchor: end }
-  - { at: [710, 355], text: Reduce-Scatter, tone: comm, anchor: end }
+  - { at: [185, 355], text: 收集 All-Gather, tone: comm, anchor: end }
+  - { at: [710, 355], text: 归约分片 Reduce-Scatter, tone: comm, anchor: end }
   - { at: [450, 700], text: 收集的是整数编号，归约的是向量, anchor: middle, note: true }
 pins:
-  - source: vllm-ascend@db701c1f:vllm_ascend/ops/vocab_parallel_embedding.py#L164-L227
-    symbols: [_forward_embed_tp, all_gather_into_tensor, reduce_scatter_tensor]
+  - source: vllm-ascend@c09d3e20:vllm_ascend/ops/vocab_parallel_embedding.py#L306-L425
+    symbols: [_forward_with_token_exchange, all_gather_into_tensor, reduce_scatter_tensor]

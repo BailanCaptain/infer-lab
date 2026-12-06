@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 480" width="900" height="480" font-family="var(--font-sans)" font-size="13.5" role="img" aria-label="Online Softmax 两分块重标定示意图">
-  <title>Online Softmax 两分块重标定演算与跨卡归约同构</title>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 480" width="900" height="480" font-family="var(--font-sans)" font-size="13.5" role="img" aria-label="在线 Softmax 两分块重标定示意图">
+  <title>在线 Softmax 两分块重标定演算与跨卡归约同构</title>
   <desc>关联符号：merge_prefill_chunks, npu_attention_update, out_list, lse_list</desc>
   <defs>
     <marker id="arr-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
@@ -9,7 +9,7 @@
       <path d="M 0 1 L 9 5 L 0 9 z" fill="#087f73"/>
     </marker>
   </defs>
-  <text x="12" y="28" font-size="16" font-weight="700" fill="#17211f">Online Softmax 两分块重标定演算（示意：<tspan font-family="var(--font-mono)" font-size="14.5" fill="#4c65b6">s=[1,2]+[4,1], V=[10,20]+[30,40]</tspan>）</text>
+  <text x="12" y="28" font-size="16" font-weight="700" fill="#17211f">在线 Softmax 两分块重标定演算（示意：<tspan font-family="var(--font-mono)" font-size="14.5" fill="#4c65b6">s=[1,2]+[4,1], V=[10,20]+[30,40]</tspan>）</text>
   <g role="group" aria-label="第 1 块局部统计">
     <rect x="12" y="46" width="264" height="292" rx="12" fill="#ffffff" stroke="#4c65b6" stroke-width="1.6"/>
     <g>
@@ -70,8 +70,8 @@
   </g>
   <g role="group" aria-label="从单卡分块到跨卡上下文并行的代数同构">
     <rect x="12" y="354" width="876" height="112" rx="12" fill="#f7e7f2" stroke="#9a4b86" stroke-width="1.5"/>
-    <text x="28" y="382" font-size="15" font-weight="700" fill="#7a3a6a">代数同构延伸：单卡时间流式分块 = 多卡空间上下文并行（PCP / DCP）</text>
-    <text x="28" y="412" fill="#17211f">K/V 分块在同一张卡上顺次流过片上缓冲是 FlashAttention；分在不同 NPU 上各算局部输出再跨卡归约就是 Context Parallel。</text>
-    <text x="28" y="442" fill="#4d5652">昇腾 <tspan font-family="var(--font-mono)" font-weight="600" fill="#7a3a6a">merge_prefill_chunks</tspan> 调用 <tspan font-family="var(--font-mono)" font-weight="600" fill="#7a3a6a">npu_attention_update(lse_list, out_list)</tspan>，用的正是同一套重标定公式。</text>
+    <text x="28" y="382" font-size="15" font-weight="700" fill="#7a3a6a">代数同构延伸：单卡流式分块 = 多卡上下文并行（预填充 PCP / 解码 DCP）</text>
+    <text x="28" y="412" fill="#17211f">K/V 分块在单卡顺次流过片上缓冲是 FlashAttention；分到多张 NPU 各算局部结果再跨卡归约即上下文并行。</text>
+    <text x="28" y="442" fill="#4d5652">昇腾 <tspan font-family="var(--font-mono)" font-weight="600" fill="#7a3a6a">npu_attention_update</tspan> 合并各块输出与对数指数和（LSE），底层正是同一套重标定公式。</text>
   </g>
 </svg>

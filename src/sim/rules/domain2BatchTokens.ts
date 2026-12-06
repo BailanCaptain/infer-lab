@@ -2,6 +2,7 @@ import {
   type CouplingCheckInput,
   type CouplingRule,
   DEFAULT_RULE_VERSION,
+  isV034OrMain,
   isVersionSupported,
   type RuleMatch,
   type RuleVersion,
@@ -53,7 +54,7 @@ function isSpActiveForBatchTokens(input: CouplingCheckInput, version: RuleVersio
 }
 
 function getBatchTokenSources(version: RuleVersion): readonly string[] {
-  if (version === "main") {
+  if (isV034OrMain(version)) {
     return [
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/platform.py#L260-L272`,
       `vllm@${VERIFIED_COMMITS.vllmMainVerified}:vllm/engine/arg_utils.py#L2971-L3075`,
@@ -204,7 +205,7 @@ export const domain2Rules: readonly CouplingRule[] = [
     title: "昇腾 max_num_batched_tokens 启动早期探测回落 2048/8192 基线",
     judgment: "warn",
     evidenceLevel: "I",
-    versions: ["v0.30.0", "main", "rfork"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main", "rfork"],
     sources: [
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/platform.py#L231-L244`,
       `vllm@${VERIFIED_COMMITS.vllmV030}:vllm/engine/arg_utils.py#L2715-L2759`,
@@ -241,7 +242,7 @@ export const domain2Rules: readonly CouplingRule[] = [
     title: "SP + PCP 静默将 max_num_batched_tokens 向上取整至 tp * pcp 整数倍",
     judgment: "silent-rewrite",
     evidenceLevel: "C",
-    versions: ["v0.30.0", "main", "rfork"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main", "rfork"],
     sources: [
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/ascend_config.py#L756-L771`,
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/ascend_config.py#L816-L828`,
@@ -266,28 +267,27 @@ export const domain2Rules: readonly CouplingRule[] = [
       if (pcp <= 1 || !isSpActiveForBatchTokens(input, version)) return null;
       const resolved = resolveDefaultBatchTokens(input, version);
       if (!resolved.spPcpRounded || resolved.spPcpDivisor === null) return null;
-      const versionSource =
-        version === "main"
+      const versionSource = isV034OrMain(version)
+        ? [
+            `vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/ascend_config.py#L856-L897`,
+            `vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/utils.py#L1050-L1080`,
+            `vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/patch/platform/patch_parallel_config.py#L7-L28`,
+            `vllm@${VERIFIED_COMMITS.vllmMainVerified}:vllm/config/parallel.py#L229`,
+            `vllm@${VERIFIED_COMMITS.vllmMainFetched}:vllm/config/parallel.py#L128-L146`,
+            `vllm@${VERIFIED_COMMITS.vllmMainFetched}:vllm/config/parallel.py#L332`,
+          ]
+        : version === "rfork"
           ? [
-              `vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/ascend_config.py#L856-L897`,
-              `vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/utils.py#L1050-L1080`,
-              `vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/patch/platform/patch_parallel_config.py#L7-L28`,
-              `vllm@${VERIFIED_COMMITS.vllmMainVerified}:vllm/config/parallel.py#L229`,
-              `vllm@${VERIFIED_COMMITS.vllmMainFetched}:vllm/config/parallel.py#L128-L146`,
-              `vllm@${VERIFIED_COMMITS.vllmMainFetched}:vllm/config/parallel.py#L332`,
+              `rfork@${VERIFIED_COMMITS.rforkMain}:vllm_ascend/ascend_config.py#L138-L152`,
+              `rfork@${VERIFIED_COMMITS.rforkMain}:vllm_ascend/utils.py#L861-L889`,
             ]
-          : version === "rfork"
-            ? [
-                `rfork@${VERIFIED_COMMITS.rforkMain}:vllm_ascend/ascend_config.py#L138-L152`,
-                `rfork@${VERIFIED_COMMITS.rforkMain}:vllm_ascend/utils.py#L861-L889`,
-              ]
-            : [
-                `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/ascend_config.py#L756-L771`,
-                `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/ascend_config.py#L816-L828`,
-                `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/utils.py#L1071-L1083`,
-                `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/patch/platform/patch_parallel_config.py#L7-L28`,
-                `vllm@${VERIFIED_COMMITS.vllmV030}:vllm/config/parallel.py#L197`,
-              ];
+          : [
+              `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/ascend_config.py#L756-L771`,
+              `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/ascend_config.py#L816-L828`,
+              `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/utils.py#L1071-L1083`,
+              `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/patch/platform/patch_parallel_config.py#L7-L28`,
+              `vllm@${VERIFIED_COMMITS.vllmV030}:vllm/config/parallel.py#L197`,
+            ];
       return {
         ruleId: this.id,
         domain: this.domain,
@@ -309,7 +309,7 @@ export const domain2Rules: readonly CouplingRule[] = [
     title: "Chunked Prefill 每步先扣除在跑 Decode 请求的 Token 预算",
     judgment: "warn",
     evidenceLevel: "C",
-    versions: ["v0.30.0", "main", "rfork"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main", "rfork"],
     sources: [
       `vllm@${VERIFIED_COMMITS.vllmV030}:vllm/v1/core/sched/scheduler.py#L581-L584`,
       `vllm@${VERIFIED_COMMITS.vllmV030}:vllm/v1/core/sched/scheduler.py#L656-L665`,
@@ -345,7 +345,7 @@ export const domain2Rules: readonly CouplingRule[] = [
     title: "PP>1 切分层与 KV，且非末段免除 lm_head / logits 峰值显存",
     judgment: "warn",
     evidenceLevel: "C",
-    versions: ["v0.30.0", "main", "rfork"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main", "rfork"],
     sources: [
       `vllm@${VERIFIED_COMMITS.vllmV030}:vllm/distributed/utils.py#L127-L160`,
       `vllm@${VERIFIED_COMMITS.vllmV030}:vllm/model_executor/models/qwen3.py#L297-L307`,
@@ -377,7 +377,7 @@ export const domain2Rules: readonly CouplingRule[] = [
     title: "动态分块流水线 CPP（profiling_chunk_config）要求 PP > 1（v0.30.0）",
     judgment: "error",
     evidenceLevel: "C",
-    versions: ["v0.30.0", "rfork"],
+    versions: ["v0.30.0", "v0.32.0rc", "rfork"],
     sources: [`vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/ascend_config.py#L724-L729`],
     description:
       "在 v0.30.0 中，pipeline_parallel_size <= 1 时开启 profiling_chunk_config 启动即抛 ValueError。",
@@ -405,7 +405,7 @@ export const domain2Rules: readonly CouplingRule[] = [
     title: "CPP 与 enable_balance_scheduling 互斥（v0.30.0）",
     judgment: "error",
     evidenceLevel: "C",
-    versions: ["v0.30.0", "rfork"],
+    versions: ["v0.30.0", "v0.32.0rc", "rfork"],
     sources: [`vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/ascend_config.py#L731-L736`],
     description: "v0.30.0 同时开启 profiling_chunk_config 与 enable_balance_scheduling 抛 ValueError。",
     rationale: "两套策略独立改写分块与调度逻辑，存在冲突。",
@@ -431,7 +431,7 @@ export const domain2Rules: readonly CouplingRule[] = [
     title: "CPP min_chunk 超过 max_num_batched_tokens 时静默截断（v0.30.0）",
     judgment: "silent-rewrite",
     evidenceLevel: "C",
-    versions: ["v0.30.0", "rfork"],
+    versions: ["v0.30.0", "v0.32.0rc", "rfork"],
     sources: [
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/ascend_config.py#L712-L723`,
       `rfork@${VERIFIED_COMMITS.rforkMain}:vllm_ascend/ascend_config.py#L87-L98`,
@@ -468,7 +468,7 @@ export const domain2Rules: readonly CouplingRule[] = [
     title: "CPP 二次等时首块建议将 max_num_batched_tokens 调高 2~4×（v0.30.0）",
     judgment: "warn",
     evidenceLevel: "C",
-    versions: ["v0.30.0", "rfork"],
+    versions: ["v0.30.0", "v0.32.0rc", "rfork"],
     sources: [
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/core/scheduler_profiling_chunk.py#L107-L115`,
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:docs/source/developer_guide/Design_Documents/dynamic_chunked_pipeline_parallel.md#L42-L84`,
@@ -500,7 +500,7 @@ export const domain2Rules: readonly CouplingRule[] = [
     title: "CPP（profiling_chunk_config）已在 main 分支移除（PR #21310）",
     judgment: "error",
     evidenceLevel: "C",
-    versions: ["main"],
+    versions: ["v0.34.0", "main"],
     sources: [`vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/platform.py#L1585-L1601`],
     description: "profiling_chunk_config 与动态分块流水线并行已在 vllm-ascend main (PR #21310) 彻底移除。",
     rationale: "在 main 上继续配置 profiling_chunk_config 会因字段与调度器类已删除而报错。",
@@ -526,7 +526,7 @@ export const domain2Rules: readonly CouplingRule[] = [
     title: "max_num_batched_tokens 小于 max_num_seqs 触发 SchedulerConfig 校验报错",
     judgment: "error",
     evidenceLevel: "C",
-    versions: ["v0.30.0", "main", "rfork"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main", "rfork"],
     sources: [`vllm@${VERIFIED_COMMITS.vllmV030}:vllm/config/scheduler.py#L309-L314`],
     description:
       "vLLM SchedulerConfig 要求单步有效 max_num_batched_tokens >= max_num_seqs，否则无法为全部在途序列每步至少调度 1 个 decode token。",

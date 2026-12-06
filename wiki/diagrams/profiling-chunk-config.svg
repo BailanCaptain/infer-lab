@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 616" width="900" height="616" role="img" aria-label="v0.30.0 profiling_chunk_config（CPP）固定切块气泡 vs 动态缩块直观对比、五步求根流水与在线校准停止双条件，以及 main PR #21310 移除" font-family="var(--font-sans)">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 616" width="900" height="616" role="img" aria-label="v0.30.0–v0.32.0rc profiling_chunk_config（CPP）固定切块气泡 vs 动态缩块直观对比、五步求根流水与在线校准停止双条件，以及 v0.34.0+ PR #21310 移除" font-family="var(--font-sans)">
   <title>profiling_chunk_config（CPP）：等长块耗时膨胀 vs 动态缩块流水、五步反解与在线校准</title>
-  <desc>Geometric contrast between fixed chunked prefill latency growth (T1 &lt; T2 &lt; T3 causing PP bubbles) and CPP dynamic shrinking chunks targeting constant latency T, followed by the 5-step runtime formula pipeline with concrete numeric example (8192 to 5632), online calibration dual stop condition, and PR #21310 removal on main.</desc>
+  <desc>Geometric contrast between fixed chunked prefill latency growth (T1 &lt; T2 &lt; T3 causing PP bubbles) and CPP dynamic shrinking chunks targeting constant latency T, followed by the 5-step runtime formula pipeline with concrete numeric example (8192 to 5632), online calibration dual stop condition, and PR #21310 removal in v0.34.0+.</desc>
   <defs>
     <marker id="pcc-arr-t" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
       <path d="M 0 1 L 9 5 L 0 9 z" fill="#087f73"/>
@@ -104,22 +104,22 @@
 
   <line x1="16" y1="390" x2="884" y2="390" stroke="#d8d8cf" stroke-width="1.3" stroke-dasharray="6 4"/>
 
-  <!-- Band 3: Online Calibration Switch + v0.30.0 vs main Removal -->
-  <text x="16" y="416" font-size="16" font-weight="700" fill="#17211f">③ 在线校准切换双条件与 v0.30.0 / main 存续边界</text>
+  <!-- Band 3: Online Calibration Switch + v0.30–v0.32.0rc vs v0.34.0+ Removal -->
+  <text x="16" y="416" font-size="16" font-weight="700" fill="#17211f">③ 在线校准切换双条件与 v0.30–v0.32.0rc 生效 / v0.34.0+ 移除边界</text>
 
   <!-- Calibration dual-condition bar -->
   <rect x="16" y="432" width="868" height="64" rx="8" fill="#f7e7f2" stroke="#9a4b86" stroke-width="1.4"/>
   <text x="32" y="456" font-size="14" font-weight="700" fill="#7a3a6a">在线校准：首次成功拟合（最早第 5 点）即置 with_history_ready 切至 NNLS 历史模型 a·C(C+H)+b·C+c</text>
   <text x="32" y="481" font-size="13.5" fill="#17211f">停止计时另须双条件：① 3 次零历史有效批  AND  ② 历史样本严格 &gt; max_fit_chunk（默认 30 即第 31 点后停）</text>
 
-  <!-- v0.30.0 vs main split -->
+  <!-- v0.30–v0.32.0rc vs v0.34.0+ split -->
   <rect x="16" y="510" width="424" height="90" rx="8" fill="#ddf4ef" stroke="#087f73" stroke-width="1.4"/>
-  <text x="32" y="534" font-size="14.5" font-weight="700" fill="#065f56">v0.30.0 (c09d3e20) 生效硬前提</text>
-  <text x="32" y="559" font-size="13.5" fill="#17211f">必开 PP &gt; 1（GLM 双机 PP=1 报错）+ chunked prefill</text>
+  <text x="32" y="534" font-size="14.5" font-weight="700" fill="#065f56">v0.30.0 / v0.32.0rc 生效硬前提</text>
+  <text x="32" y="559" font-size="13.5" fill="#17211f">必开 PP &gt; 1（单级 PP=1 启动报错）+ chunked prefill</text>
   <text x="32" y="584" font-size="13.5" fill="#4d5652">互斥 balance / DyntraLB；可开 SRF；异步须 MRv2</text>
 
   <rect x="460" y="510" width="424" height="90" rx="8" fill="#fff0e9" stroke="#b54237" stroke-width="1.5"/>
-  <text x="476" y="534" font-size="14.5" font-weight="700" fill="#8f3229">main (8d6180e2) 已整体移除（PR #21310）</text>
+  <text x="476" y="534" font-size="14.5" font-weight="700" fill="#8f3229">v0.34.0 / main 已整体移除（PR #21310）</text>
   <text x="476" y="559" font-size="13.5" fill="#17211f">提交 839f53831 删除整套 CPP 功能、配置与文档</text>
-  <text x="476" y="584" font-size="13.5" fill="#8f3229">升级 main 须删此键，否则按 extra=forbid 拒收</text>
+  <text x="476" y="584" font-size="13.5" fill="#8f3229">升级 v0.34.0+ 须删此键，否则按 extra=forbid 拒收</text>
 </svg>

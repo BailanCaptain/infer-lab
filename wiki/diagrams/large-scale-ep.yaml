@@ -76,10 +76,10 @@ links:
   - { from: [300, 545], to: [340, 545], tone: comm }
   - { from: [520, 545], to: [560, 545], tone: danger }
 texts:
-  - { at: [24, 20], text: EP4：一台机器，4 张卡，每卡 2 个专家, strong: true }
+  - { at: [24, 20], text: 专家并行 EP4：一台机器，4 张卡，每卡 2 个专家, strong: true }
   - { at: [876, 20], text: 最忙的卡 4 份 · 平均 2 份 · 跨机 0 份, anchor: end }
-  - { at: [24, 290], text: EP8：两台机器，8 张卡，每卡 1 个专家, strong: true }
+  - { at: [24, 290], text: 专家并行 EP8：两台机器，8 张卡，每卡 1 个专家, strong: true }
   - { at: [876, 290], text: 最忙的卡 3 份 · 平均 1 份 · 跨机 3 份, anchor: end, tone: danger }
   - { at: [44, 550], text: 一份工作：一个 token 交给一个专家 }
-  - { at: [348, 550], text: dispatch · 同一台机器内 }
-  - { at: [568, 550], text: dispatch · 跨机器 }
+  - { at: [348, 550], text: 派发 · 同一台机器内 }
+  - { at: [568, 550], text: 派发 · 跨机器 }

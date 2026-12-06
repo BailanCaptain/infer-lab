@@ -1,7 +1,7 @@
 mode: native-svg
 id: msprobe-fig-layer-isolation
 caption: >-
-  msprobe 逐层二分定位与三工具协同图：（一）沿 Emb → L0 → … → Lk → Logits 绘出余弦相似度断崖曲线，第 1 轮用 statistics 定位首错层 Lk，第 2 轮仅对 Lk 的单步切 tensor 锁定「输入 cos≈1.0 → 输出骤降」的根因算子；（二）展示 Runtime Guard → batch_invariant → msprobe 三级收敛及 Eager（PrecisionDebugger）与图模式（AclGraphDumper）接入边界。
+  msprobe 逐层定位与三工具协同图：（一）沿词嵌入 → 第 0 层 → … → 第 k 层 → 词表打分绘出余弦相似度断崖曲线，第 1 轮用 statistics 摘要锁定首错层，第 2 轮仅对该层单步切 tensor 锁定「输入余弦≈1.0 → 输出骤降」的源头算子；（二）展示 Runtime Guard（v0.32.0rc+）→ batch_invariant → msprobe 三级收敛，以及逐算子模式（PrecisionDebugger）与图模式（AclGraphDumper）接入边界。
 size: [900, 486]
 pins:
   - source: vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L1163-L1190

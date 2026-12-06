@@ -3,6 +3,8 @@ import {
   type CouplingRule,
   DEFAULT_RULE_VERSION,
   type EvidenceLevel,
+  isV032OrLater,
+  isV034OrMain,
   isVersionSupported,
   type RuleJudgment,
   type RuleMatch,
@@ -43,7 +45,7 @@ export interface DeprecatedFallbackEnvSpec {
 
 export const KNOWN_READ_ENV_SPECS: Readonly<Record<string, KnownEnvSpec>> = {
   HCCL_SO_PATH: {
-    versions: ["v0.30.0", "main", "rfork"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main", "rfork"],
     sources: [
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/envs.py#L69`,
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/utils.py#L613`,
@@ -51,7 +53,7 @@ export const KNOWN_READ_ENV_SPECS: Readonly<Record<string, KnownEnvSpec>> = {
     note: "定义于 vllm_ascend/envs.py，在 utils.py 中读取。",
   },
   HCCL_BUFFSIZE: {
-    versions: ["v0.30.0", "main", "rfork"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main", "rfork"],
     sources: [
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:csrc/mc2/dispatch_ffn_combine/op_host/dispatch_ffn_combine_tiling.cpp#L28-L66`,
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/utils.py#L1259-L1264`,
@@ -59,7 +61,7 @@ export const KNOWN_READ_ENV_SPECS: Readonly<Record<string, KnownEnvSpec>> = {
     note: "在 MC2 C++ tiling 中读取，控制 MC2 通信域缓冲区大小。",
   },
   HCCL_OP_EXPANSION_MODE: {
-    versions: ["v0.30.0", "main", "rfork"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main", "rfork"],
     sources: [
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/device/device_op.py#L1257`,
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/patch/platform/patch_minimax_m2_config.py#L118-L120`,
@@ -67,26 +69,26 @@ export const KNOWN_READ_ENV_SPECS: Readonly<Record<string, KnownEnvSpec>> = {
     note: "在 device_op.py 与 patch_minimax_m2_config.py 中读写。",
   },
   HCCL_DETERMINISTIC: {
-    versions: ["v0.30.0", "main", "rfork"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main", "rfork"],
     sources: [`vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/batch_invariant.py#L108`],
     note: "在 batch_invariant 确定性模式下会被设为 'strict'。",
   },
   HCCL_RDMA_TIMEOUT: {
-    versions: ["v0.30.0", "main", "rfork"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main", "rfork"],
     sources: [
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/distributed/kv_transfer/utils/utils.py#L91`,
     ],
     note: "由 KV 传输工具模块读取。",
   },
   HCCL_RDMA_RETRY_CNT: {
-    versions: ["v0.30.0", "main", "rfork"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main", "rfork"],
     sources: [
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/distributed/kv_transfer/utils/utils.py#L92`,
     ],
     note: "由 KV 传输工具模块读取。",
   },
   ASCEND_HOME_PATH: {
-    versions: ["v0.30.0", "main", "rfork"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main", "rfork"],
     sources: [
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/envs.py#L66`,
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/worker/worker.py#L220`,
@@ -94,7 +96,7 @@ export const KNOWN_READ_ENV_SPECS: Readonly<Record<string, KnownEnvSpec>> = {
     note: "定义于 envs.py，在 worker.py / hixl_compat.py 中读取。",
   },
   ASCEND_RT_VISIBLE_DEVICES: {
-    versions: ["v0.30.0", "main", "rfork"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main", "rfork"],
     sources: [
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/cpu_binding.py#L25`,
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/distributed/weight_transfer/npu_ipc_engine.py#L85`,
@@ -102,100 +104,100 @@ export const KNOWN_READ_ENV_SPECS: Readonly<Record<string, KnownEnvSpec>> = {
     note: "由 vllm 与 vllm-ascend 读取，用于设备可见性与 CPU 绑核。",
   },
   ASCEND_CUSTOM_OPP_PATH: {
-    versions: ["v0.30.0", "main", "rfork"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main", "rfork"],
     sources: [`vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:csrc/aclnn_torch_adapter/op_api_common.h#L194`],
     note: "由 C++ 自定义算子加载器读取。",
   },
   ASCEND_OPP_PATH: {
-    versions: ["v0.30.0", "main", "rfork"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main", "rfork"],
     sources: [`vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:csrc/aclnn_torch_adapter/op_api_common.h#L216`],
     note: "由 C++ op_api_common.h 读取。",
   },
   ASCEND_GLOBAL_RESOURCE_CONFIG: {
-    versions: ["v0.30.0", "main"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main"],
     sources: [
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/distributed/kv_transfer/utils/utils.py#L27`,
     ],
     note: "由 Mooncake / KV 传输工具模块读取。",
   },
   ASCEND_ENABLE_USE_FABRIC_MEM: {
-    versions: ["v0.30.0", "main", "rfork"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main", "rfork"],
     sources: [
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/backend/mooncake_backend.py#L202`,
     ],
     note: "由 Mooncake 后端读取，用于开启 Fabric 内存。",
   },
   ASCEND_TRANSFER_TIMEOUT: {
-    versions: ["v0.30.0", "main", "rfork"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main", "rfork"],
     sources: [
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/distributed/kv_transfer/utils/utils.py#L88`,
     ],
     note: "在 Mooncake 与 SFA PD Worker 中读写。",
   },
   ASCEND_LOCAL_COMM_RES: {
-    versions: ["v0.30.0", "main", "rfork"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main", "rfork"],
     sources: [`vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/utils.py#L721`],
     note: "在 vllm_ascend/utils.py 中写入。",
   },
   ASCEND_BUFFER_POOL: {
-    versions: ["main"],
+    versions: ["v0.34.0", "main"],
     sources: [
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/distributed/ec_transfer/ec_connector/mooncake/store_backend.py#L124-L125`,
     ],
     note: "v0.30.0 下仅见于文档（归类为 unknown）；main 在 ec_transfer store_backend.py 中显式读取。",
   },
   PYTORCH_NPU_ALLOC_CONF: {
-    versions: ["v0.30.0", "main", "rfork"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main", "rfork"],
     sources: [`vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/platform.py#L1445-L1481`],
     note: "由 NPUPlatform._set_pytorch_npu_alloc_env() 读写（未开启 sleep mode 且无冲突选项时自动追加 expandable_segments:True）。",
   },
   VLLM_USE_MODELSCOPE: {
-    versions: ["v0.30.0", "main", "rfork"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main", "rfork"],
     sources: [`vllm@${VERIFIED_COMMITS.vllmV030}:vllm/envs.py#L717-L719`],
     note: "由 vllm/envs.py 读取，改从 ModelScope 而非 Hugging Face Hub 拉取权重。",
   },
   VLLM_WORKER_MULTIPROC_METHOD: {
-    versions: ["v0.30.0", "main", "rfork"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main", "rfork"],
     sources: [`vllm@${VERIFIED_COMMITS.vllmV030}:vllm/envs.py#L930-L932`],
     note: "由 vllm/envs.py 读取（'spawn' 或 'fork'），控制 MultiprocExecutor 启动方式。",
   },
   VLLM_HOST_IP: {
-    versions: ["v0.30.0", "main", "rfork"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main", "rfork"],
     sources: [`vllm@${VERIFIED_COMMITS.vllmV030}:vllm/envs.py#L705`],
     note: "由 vllm/envs.py 读取，用于分布式主机 IP 绑定。",
   },
   VLLM_PORT: {
-    versions: ["v0.30.0", "main", "rfork"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main", "rfork"],
     sources: [`vllm@${VERIFIED_COMMITS.vllmV030}:vllm/envs.py#L710`],
     note: "由 vllm/envs.py 读取（须为整数端口；Kubernetes 注入 tcp:// URI 会抛 ValueError）。",
   },
   VLLM_USE_V2_MODEL_RUNNER: {
-    versions: ["v0.30.0", "main", "rfork"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main", "rfork"],
     sources: [`vllm@${VERIFIED_COMMITS.vllmV030}:vllm/envs.py#L2037-L2038`],
     note: "由 vllm/envs.py 读取以启用 Model Runner V2（v0.30.0 下 PCP > 1 与 TurboQuant Route B 必需）。",
   },
   VLLM_LOGGING_LEVEL: {
-    versions: ["v0.30.0", "main", "rfork"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main", "rfork"],
     sources: [`vllm@${VERIFIED_COMMITS.vllmV030}:vllm/envs.py#L834`],
     note: "由 vllm/envs.py 读取，控制 vLLM 日志级别（如 DEBUG）。",
   },
   VLLM_ALLOW_LONG_MAX_MODEL_LEN: {
-    versions: ["v0.30.0", "main", "rfork"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main", "rfork"],
     sources: [`vllm@${VERIFIED_COMMITS.vllmV030}:vllm/envs.py#L1097-L1098`],
     note: "由 vllm/envs.py 读取，允许 --max-model-len 超出 config.json 原生上限。",
   },
   VLLM_PP_LAYER_PARTITION: {
-    versions: ["v0.30.0", "main", "rfork"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main", "rfork"],
     sources: [`vllm@${VERIFIED_COMMITS.vllmV030}:vllm/envs.py#L864`],
     note: "由 vllm/envs.py 读取，自定义各 PP 阶段分配的模型层数。",
   },
   VLLM_BATCH_INVARIANT: {
-    versions: ["v0.30.0", "main", "rfork"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main", "rfork"],
     sources: [`vllm@${VERIFIED_COMMITS.vllmV030}:vllm/envs.py#L619`],
     note: "由 vllm/envs.py 与 vllm_ascend/batch_invariant.py 读取，开启批不变确定性推理。",
   },
   VLLM_VERSION: {
-    versions: ["v0.30.0", "main", "rfork"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main", "rfork"],
     sources: [
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/envs.py#L76`,
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/utils.py#L726-L746`,
@@ -203,9 +205,9 @@ export const KNOWN_READ_ENV_SPECS: Readonly<Record<string, KnownEnvSpec>> = {
     note: "定义于 vllm_ascend/envs.py，由 vllm_version_is() 读取以覆写非标准源码构建版本号。",
   },
   DYNAMIC_EPLB: {
-    versions: ["v0.30.0", "main", "rfork"],
+    versions: ["v0.30.0", "v0.32.0rc", "rfork"],
     sources: [`vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/envs.py#L78`],
-    note: "定义于 vllm_ascend/envs.py，用于开启动态专家负载均衡（EPLB）。",
+    note: "定义于 v0.30.0 / v0.32.0rc 的 vllm_ascend/envs.py，用于开启动态专家负载均衡（EPLB V1）；v0.34.0 / main 已迁移至 EPLB V2 并移除该环境变量。",
   },
   VLLM_ASCEND_KVPOOL_RANGE_DEBUG: {
     versions: ["v0.30.0"],
@@ -213,15 +215,20 @@ export const KNOWN_READ_ENV_SPECS: Readonly<Record<string, KnownEnvSpec>> = {
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/envs.py#L84`,
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/backend/mooncake_backend.py#L48-L55`,
     ],
-    note: "v0.30.0 下定义于 vllm_ascend/envs.py（严格 0/1），输出 [KVPOOL_RANGE_DEBUG] JSON 审计日志；main 已迁移至 additional_config.kv_pool_range_debug。",
+    note: "v0.30.0 下定义于 vllm_ascend/envs.py（严格 0/1），输出 [KVPOOL_RANGE_DEBUG] JSON 审计日志；v0.32.0rc / v0.34.0 / main 已迁移至 additional_config.kv_pool_range_debug。",
+  },
+  VLLM_ASCEND_ROPE_UB_SIZE_KB: {
+    versions: ["v0.30.0"],
+    sources: [`vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/envs.py#L85-L89`],
+    note: "v0.30.0 下定义于 vllm_ascend/envs.py，控制 RoPE UB 分块大小；v0.32.0rc / v0.34.0 / main 已移除该环境变量。",
   },
   TASK_QUEUE_ENABLE: {
-    versions: ["v0.30.0", "main", "rfork"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main", "rfork"],
     sources: [`vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:Dockerfile#L55-L57`],
     note: "官方 vllm-ascend Dockerfile 默认设为 1，开启 torch_npu 异步下发队列。",
   },
   OMP_NUM_THREADS: {
-    versions: ["v0.30.0", "main", "rfork"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main", "rfork"],
     sources: [`vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:Dockerfile#L55-L57`],
     note: "官方 vllm-ascend Dockerfile 默认设为 1，避免多 Worker 间 OpenMP 线程争抢。",
   },
@@ -229,7 +236,7 @@ export const KNOWN_READ_ENV_SPECS: Readonly<Record<string, KnownEnvSpec>> = {
 
 export const RETIRED_ENV_SPECS: Readonly<Record<string, RetiredEnvSpec>> = {
   VLLM_ASCEND_ENABLE_NZ: {
-    versions: ["v0.30.0", "main"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main"],
     sourcesByVersion: {
       "v0.30.0": [
         `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:docs/source/user_guide/configuration/additional_config.md#L60`,
@@ -244,7 +251,7 @@ export const RETIRED_ENV_SPECS: Readonly<Record<string, RetiredEnvSpec>> = {
     note: "VLLM_ASCEND_ENABLE_NZ 已在 v0.30.0 移除（源码 0 处读取），继续导出会静默无效；请迁移到 additional_config.weight_nz_mode。",
   },
   VLLM_ASCEND_ENABLE_MLAPO: {
-    versions: ["v0.30.0", "main"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main"],
     sourcesByVersion: {
       "v0.30.0": [
         `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:docs/source/user_guide/configuration/additional_config.md#L58`,
@@ -259,7 +266,7 @@ export const RETIRED_ENV_SPECS: Readonly<Record<string, RetiredEnvSpec>> = {
     note: "VLLM_ASCEND_ENABLE_MLAPO 已在 v0.30.0 移除（源码 0 处读取），继续导出会静默无效；请迁移到 additional_config.enable_mlapo。",
   },
   VLLM_ASCEND_ENABLE_FUSED_MC2: {
-    versions: ["v0.30.0", "main"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main"],
     sourcesByVersion: {
       "v0.30.0": [
         `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:docs/source/user_guide/configuration/additional_config.md#L61`,
@@ -274,7 +281,7 @@ export const RETIRED_ENV_SPECS: Readonly<Record<string, RetiredEnvSpec>> = {
     note: "VLLM_ASCEND_ENABLE_FUSED_MC2 已在 v0.30.0 移除（源码 0 处读取），继续导出会静默无效；请迁移到 additional_config.enable_fused_mc2。",
   },
   MSMONITOR_USE_DAEMON: {
-    versions: ["v0.30.0", "main"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main"],
     sourcesByVersion: {
       "v0.30.0": [
         `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:docs/source/user_guide/configuration/additional_config.md#L57`,
@@ -289,7 +296,7 @@ export const RETIRED_ENV_SPECS: Readonly<Record<string, RetiredEnvSpec>> = {
     note: "MSMONITOR_USE_DAEMON 已在 v0.30.0 移除（源码 0 处读取），继续导出会静默无效；请迁移到 additional_config.msmonitor_use_daemon。",
   },
   VLLM_ASCEND_FUSION_OP_TRANSPOSE_KV_CACHE_BY_BLOCK: {
-    versions: ["v0.30.0", "main"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main"],
     sourcesByVersion: {
       "v0.30.0": [
         `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:docs/source/user_guide/configuration/additional_config.md#L62`,
@@ -304,21 +311,54 @@ export const RETIRED_ENV_SPECS: Readonly<Record<string, RetiredEnvSpec>> = {
     note: "VLLM_ASCEND_FUSION_OP_TRANSPOSE_KV_CACHE_BY_BLOCK 已在 v0.30.0 移除（源码 0 处读取）；请迁移到 additional_config.enable_transpose_kv_cache_by_block。",
   },
   VLLM_ASCEND_KVPOOL_RANGE_DEBUG: {
-    versions: ["main"],
+    versions: ["v0.32.0rc", "v0.34.0", "main"],
     sourcesByVersion: {
+      "v0.32.0rc": [
+        `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV032}:vllm_ascend/envs.py#L31-L75`,
+        `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV032}:vllm_ascend/ascend_config.py#L585`,
+      ],
+      "v0.34.0": [
+        `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV034}:vllm_ascend/envs.py#L51-L93`,
+        `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV034}:vllm_ascend/ascend_config.py#L664`,
+      ],
       main: [
         `vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:docs/source/user_guide/configuration/additional_config.md#L60`,
         `vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/ascend_config.py#L670`,
       ],
     },
     replacement: `--additional-config '{"kv_pool_range_debug": true}'`,
-    note: "VLLM_ASCEND_KVPOOL_RANGE_DEBUG 已在 main 移除（源码 0 处读取），继续导出将静默失效；请迁移到 additional_config.kv_pool_range_debug。",
+    note: "VLLM_ASCEND_KVPOOL_RANGE_DEBUG 已在 v0.32.0rc / v0.34.0 / main 移除（源码 0 处读取），继续导出将静默失效；请迁移到 additional_config.kv_pool_range_debug。",
+  },
+  VLLM_ASCEND_ROPE_UB_SIZE_KB: {
+    versions: ["v0.32.0rc", "v0.34.0", "main"],
+    sourcesByVersion: {
+      "v0.32.0rc": [`vllm-ascend@${VERIFIED_COMMITS.vllmAscendV032}:vllm_ascend/envs.py#L31-L75`],
+      "v0.34.0": [`vllm-ascend@${VERIFIED_COMMITS.vllmAscendV034}:vllm_ascend/envs.py#L51-L93`],
+      main: [`vllm-ascend@${VERIFIED_COMMITS.vllmAscendMainLatest}:vllm_ascend/envs.py#L51-L93`],
+    },
+    replacement: "从启动脚本中删除 export VLLM_ASCEND_ROPE_UB_SIZE_KB（自 v0.32.0rc 起已下线，0 处读取）",
+    note: "VLLM_ASCEND_ROPE_UB_SIZE_KB 已在 v0.32.0rc / v0.34.0 / main 从 vllm_ascend/envs.py 移除（0 处读取），继续导出静默无效。",
+  },
+  DYNAMIC_EPLB: {
+    versions: ["v0.34.0", "main"],
+    sourcesByVersion: {
+      "v0.34.0": [
+        `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV034}:vllm_ascend/envs.py#L51-L93`,
+        `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV034}:vllm_ascend/ascend_config.py#L291-L309`,
+      ],
+      main: [
+        `vllm-ascend@${VERIFIED_COMMITS.vllmAscendMainLatest}:vllm_ascend/envs.py#L51-L93`,
+        `vllm-ascend@${VERIFIED_COMMITS.vllmAscendMainLatest}:vllm_ascend/ascend_config.py#L291-L309`,
+      ],
+    },
+    replacement: `--enable-eplb --additional-config '{"eplb_config":{"mode":"dynamic"}}'`,
+    note: "DYNAMIC_EPLB 环境变量已随 EPLB V2 在 v0.34.0 / main 移除（0 处读取）；请改用上游 --enable-eplb 与 eplb_config.mode。",
   },
 };
 
 export const DEPRECATED_FALLBACK_ENV_SPECS: Readonly<Record<string, DeprecatedFallbackEnvSpec>> = {
   VLLM_ASCEND_ENABLE_FLASHCOMM1: {
-    versions: ["v0.30.0", "main"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main"],
     sourcesByVersion: {
       "v0.30.0": [
         `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/ascend_config.py#L747-L750`,
@@ -426,7 +466,11 @@ export function classifyEnvVar(
   if (Object.hasOwn(RETIRED_ENV_SPECS, name)) {
     const spec = RETIRED_ENV_SPECS[name];
     if (spec?.versions.includes(version)) {
-      const sources = spec.sourcesByVersion[version] ?? spec.sourcesByVersion["v0.30.0"] ?? [];
+      const sources =
+        spec.sourcesByVersion[version] ??
+        (isV034OrMain(version) ? spec.sourcesByVersion.main : undefined) ??
+        spec.sourcesByVersion["v0.30.0"] ??
+        [];
       return {
         name,
         version,
@@ -443,7 +487,11 @@ export function classifyEnvVar(
   if (Object.hasOwn(DEPRECATED_FALLBACK_ENV_SPECS, name)) {
     const spec = DEPRECATED_FALLBACK_ENV_SPECS[name];
     if (spec?.versions.includes(version)) {
-      const sources = spec.sourcesByVersion[version] ?? spec.sourcesByVersion["v0.30.0"] ?? [];
+      const sources =
+        spec.sourcesByVersion[version] ??
+        (isV034OrMain(version) ? spec.sourcesByVersion.main : undefined) ??
+        spec.sourcesByVersion["v0.30.0"] ??
+        [];
       return {
         name,
         version,
@@ -465,7 +513,7 @@ export function classifyEnvVar(
             `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:docs/source/tutorials/models/Qwen3.8-2.4T-A95B.md#L205-L428`,
           ]
         : [
-            `vllm-ascend@${version === "main" ? VERIFIED_COMMITS.vllmAscendMain : VERIFIED_COMMITS.vllmAscendV030}:docs/source/tutorials/models/Qwen3.8-2.4T-A95B.md#L205-L428`,
+            `vllm-ascend@${isV034OrMain(version) ? VERIFIED_COMMITS.vllmAscendMain : VERIFIED_COMMITS.vllmAscendV030}:docs/source/tutorials/models/Qwen3.8-2.4T-A95B.md#L205-L428`,
           ];
     return {
       name,
@@ -482,7 +530,7 @@ export function classifyEnvVar(
   const unknownSource =
     version === "rfork"
       ? `rfork@${VERIFIED_COMMITS.rforkMain}:vllm_ascend/envs.py#L1-L120`
-      : `vllm-ascend@${version === "main" ? VERIFIED_COMMITS.vllmAscendMain : VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/envs.py#L1-L100`;
+      : `vllm-ascend@${isV034OrMain(version) ? VERIFIED_COMMITS.vllmAscendMain : VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/envs.py#L1-L100`;
   return {
     name,
     version,
@@ -501,7 +549,7 @@ export const domain5Rules: readonly CouplingRule[] = [
     title: "enable_fused_mc2=1 时静默关闭 multistream_overlap_shared_expert",
     judgment: "silent-rewrite",
     evidenceLevel: "C",
-    versions: ["v0.30.0", "main", "rfork"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main", "rfork"],
     sources: [
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/ascend_config.py#L850-L854`,
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/ascend_config.py#L919-L923`,
@@ -539,7 +587,7 @@ export const domain5Rules: readonly CouplingRule[] = [
     title: "FA3 拒绝 FULL_DECODE_ONLY（要求 PIECEWISE）",
     judgment: "error",
     evidenceLevel: "C",
-    versions: ["v0.30.0", "main", "rfork"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main", "rfork"],
     sources: [
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/attention/fa3_v1.py#L45-L59`,
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/platform.py#L1484-L1509`,
@@ -573,7 +621,7 @@ export const domain5Rules: readonly CouplingRule[] = [
     title: "Ascend 950 静默关闭 vllm_ascend_C 自定义算子（v0.30.0 / rfork）",
     judgment: "silent-rewrite",
     evidenceLevel: "C",
-    versions: ["v0.30.0", "rfork"],
+    versions: ["v0.30.0", "v0.32.0rc", "rfork"],
     sources: [
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/utils.py#L558-L563`,
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/device/hardware_profile.py#L333-L380`,
@@ -614,7 +662,7 @@ export const domain5Rules: readonly CouplingRule[] = [
     title: "Ascend 950 已启用 vllm_ascend_C 自定义算子（main）",
     judgment: "warn",
     evidenceLevel: "C",
-    versions: ["main"],
+    versions: ["v0.34.0", "main"],
     sources: [
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/device/hardware_profile.py#L490`,
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/utils.py#L583-L590`,
@@ -647,7 +695,7 @@ export const domain5Rules: readonly CouplingRule[] = [
     title: "开启 enable_static_kernel=True 且省略 enable_super_kernel 时会静默默认开启后者",
     judgment: "silent-rewrite",
     evidenceLevel: "C",
-    versions: ["v0.30.0", "main"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main"],
     sources: [
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/ascend_config.py#L131-L143`,
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/ascend_config.py#L138-L150`,
@@ -681,7 +729,7 @@ export const domain5Rules: readonly CouplingRule[] = [
     title: "Ascend 310P 静默关闭 npugraph_ex、static_kernel 与 super_kernel",
     judgment: "silent-rewrite",
     evidenceLevel: "C",
-    versions: ["v0.30.0", "main", "rfork"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main", "rfork"],
     sources: [
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/ascend_config.py#L145-L165`,
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/ascend_config.py#L156-L171`,
@@ -711,10 +759,9 @@ export const domain5Rules: readonly CouplingRule[] = [
         };
       }
       if (!input.enableNpugraphEx && !input.enableStaticKernel && !input.enableSuperKernel) return null;
-      const versionSource =
-        version === "main"
-          ? [`vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/ascend_config.py#L156-L171`]
-          : [`vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/ascend_config.py#L145-L165`];
+      const versionSource = isV034OrMain(version)
+        ? [`vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/ascend_config.py#L156-L171`]
+        : [`vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/ascend_config.py#L145-L165`];
       return {
         ruleId: this.id,
         domain: this.domain,
@@ -739,7 +786,7 @@ export const domain5Rules: readonly CouplingRule[] = [
     title: "缺少前置依赖单独开启 super_kernel 或 static_kernel 会抛 AssertionError",
     judgment: "error",
     evidenceLevel: "C",
-    versions: ["v0.30.0", "main"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main"],
     sources: [
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/ascend_config.py#L166-L169`,
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/ascend_config.py#L172-L176`,
@@ -779,7 +826,7 @@ export const domain5Rules: readonly CouplingRule[] = [
     title: "NONE / PIECEWISE / FULL_AND_PIECEWISE 会静默重置 npugraph_ex / static_kernel / super_kernel",
     judgment: "silent-rewrite",
     evidenceLevel: "C",
-    versions: ["v0.30.0", "main", "rfork"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main", "rfork"],
     sources: [
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/platform.py#L1313-L1352`,
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/platform.py#L1518-L1558`,
@@ -818,16 +865,15 @@ export const domain5Rules: readonly CouplingRule[] = [
         input.enableNpugraphEx || input.enableStaticKernel || input.enableSuperKernel,
       );
       if (!anyEnabled) return null;
-      const versionSources =
-        version === "main"
-          ? [
-              `vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/platform.py#L1518-L1558`,
-              `vllm@${VERIFIED_COMMITS.vllmV030}:vllm/config/compilation.py#L77-L91`,
-            ]
-          : [
-              `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/platform.py#L1313-L1352`,
-              `vllm@${VERIFIED_COMMITS.vllmV030}:vllm/config/compilation.py#L77-L91`,
-            ];
+      const versionSources = isV034OrMain(version)
+        ? [
+            `vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/platform.py#L1518-L1558`,
+            `vllm@${VERIFIED_COMMITS.vllmV030}:vllm/config/compilation.py#L77-L91`,
+          ]
+        : [
+            `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/platform.py#L1313-L1352`,
+            `vllm@${VERIFIED_COMMITS.vllmV030}:vllm/config/compilation.py#L77-L91`,
+          ];
       return {
         ruleId: this.id,
         domain: this.domain,
@@ -852,7 +898,7 @@ export const domain5Rules: readonly CouplingRule[] = [
       "short_request_first_config 与 batch_job_sched、D 节点（kv_consumer）及 rfork profiling_chunk 互斥",
     judgment: "error",
     evidenceLevel: "C",
-    versions: ["v0.30.0", "main", "rfork"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main", "rfork"],
     sources: [
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/platform.py#L1052-L1069`,
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/platform.py#L1237-L1254`,
@@ -869,12 +915,11 @@ export const domain5Rules: readonly CouplingRule[] = [
       if (version === "rfork" && input.profilingChunkEnabled) conflicts.push("profiling_chunk_config");
       if (input.kvRole === "kv_consumer") conflicts.push("kv_role='kv_consumer'");
       if (conflicts.length === 0) return null;
-      const sources =
-        version === "main"
-          ? [`vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/platform.py#L1237-L1254`]
-          : version === "rfork"
-            ? [`rfork@${VERIFIED_COMMITS.rforkMain}:vllm_ascend/platform.py#L648-L670`]
-            : [`vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/platform.py#L1052-L1069`];
+      const sources = isV034OrMain(version)
+        ? [`vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/platform.py#L1237-L1254`]
+        : version === "rfork"
+          ? [`rfork@${VERIFIED_COMMITS.rforkMain}:vllm_ascend/platform.py#L648-L670`]
+          : [`vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/platform.py#L1052-L1069`];
       return {
         ruleId: this.id,
         domain: this.domain,
@@ -891,10 +936,10 @@ export const domain5Rules: readonly CouplingRule[] = [
   {
     id: "d5-dyntra-lb-profiling-chunk-mutex",
     domain: "graph-sched-env",
-    title: "dyntra_lb_config 与 profiling_chunk_config 互斥（v0.30.0）",
+    title: "dyntra_lb_config 与 profiling_chunk_config 互斥（v0.30.0 / v0.32.0rc）",
     judgment: "error",
     evidenceLevel: "C",
-    versions: ["v0.30.0"],
+    versions: ["v0.30.0", "v0.32.0rc"],
     sources: [`vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/platform.py#L1086-L1114`],
     description:
       "v0.30.0 的 check_and_update_config 会在进入 _setup_worker_and_scheduler 前拦截同时启用的 dyntra_lb_config 与 profiling_chunk_config，并抛 ValueError。",
@@ -921,7 +966,7 @@ export const domain5Rules: readonly CouplingRule[] = [
     title: "调度器覆写链：profiling_chunk 与 batch_job_sched 静默覆盖前置调度器（v0.30.0）",
     judgment: "silent-rewrite",
     evidenceLevel: "C",
-    versions: ["v0.30.0", "rfork"],
+    versions: ["v0.30.0", "v0.32.0rc", "rfork"],
     sources: [
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/platform.py#L1070-L1147`,
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/platform.py#L1379-L1407`,
@@ -982,7 +1027,7 @@ export const domain5Rules: readonly CouplingRule[] = [
     title: "调度器覆写链：batch_job_sched 静默覆盖前置调度器（main）",
     judgment: "silent-rewrite",
     evidenceLevel: "C",
-    versions: ["main"],
+    versions: ["v0.34.0", "main"],
     sources: [`vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/platform.py#L1586-L1601`],
     description:
       "main 分支（已移除 profiling_chunk_config）下，batch_job_sched_config 仍会作为最后写入者无条件覆盖 recompute_scheduler / dyntra_lb（与 short_request_first 同开则抛 ValueError）。",
@@ -1015,7 +1060,7 @@ export const domain5Rules: readonly CouplingRule[] = [
     title: "RLConfig 强制 weight_nz_mode=0 并受 Step 10 expandable_segments 回写影响",
     judgment: "silent-rewrite",
     evidenceLevel: "C",
-    versions: ["v0.30.0", "main"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main"],
     sources: [
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/ascend_config.py#L375-L394`,
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/platform.py#L541-L542`,
@@ -1077,7 +1122,7 @@ export const domain5Rules: readonly CouplingRule[] = [
     title: "HCCL_* / ASCEND_* 环境变量读取点与未证实分类",
     judgment: "unknown",
     evidenceLevel: "I",
-    versions: ["v0.30.0", "main", "rfork"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main", "rfork"],
     sources: [
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:docs/source/tutorials/models/Qwen3.8-2.4T-A95B.md#L205-L428`,
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/envs.py#L66-L69`,
@@ -1123,7 +1168,7 @@ export const domain5Rules: readonly CouplingRule[] = [
     title: "已退役的 vllm-ascend 环境变量在 v0.30.0+ 无读取点（已迁移至 --additional-config）",
     judgment: "warn",
     evidenceLevel: "C",
-    versions: ["v0.30.0", "main"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main"],
     sources: [
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:docs/source/user_guide/configuration/additional_config.md#L57-L62`,
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/envs.py#L38-L93`,
@@ -1167,7 +1212,7 @@ export const domain5Rules: readonly CouplingRule[] = [
     title: "VLLM_ASCEND_ENABLE_FLASHCOMM1 已弃用并走 os.getenv 兼容兜底（建议迁移至 additional_config）",
     judgment: "warn",
     evidenceLevel: "C",
-    versions: ["v0.30.0", "main"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main"],
     sources: [
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/ascend_config.py#L747-L750`,
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/utils.py#L1016-L1022`,
@@ -1203,7 +1248,7 @@ export const domain5Rules: readonly CouplingRule[] = [
     title: "main 分支专属 additional_config 顶层键在旧版本下的拒收或过滤行为",
     judgment: "error",
     evidenceLevel: "C",
-    versions: ["v0.30.0", "rfork"],
+    versions: ["v0.30.0", "v0.32.0rc", "rfork"],
     sources: [
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/ascend_config.py#L397-L410`,
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/ascend_config.py#L1895-L1914`,
@@ -1224,20 +1269,22 @@ export const domain5Rules: readonly CouplingRule[] = [
       ) {
         keys.add("quantized_all_reduce_config");
       }
-      if (input.runtimeConfigConfigured || input.runtimeConfigInvalidType !== undefined) {
-        keys.add("runtime_config");
-      }
-      if (
-        input.runtimeConfigHotReload !== undefined ||
-        input.runtimeConfigHotReloadInvalidValue !== undefined
-      ) {
-        keys.add("runtime_config_hot_reload");
-      }
-      if (input.runtimeConfigPathConfigured || input.runtimeConfigPathInvalidType !== undefined) {
-        keys.add("runtime_config_path");
+      if (!isV032OrLater(version)) {
+        if (input.runtimeConfigConfigured || input.runtimeConfigInvalidType !== undefined) {
+          keys.add("runtime_config");
+        }
+        if (
+          input.runtimeConfigHotReload !== undefined ||
+          input.runtimeConfigHotReloadInvalidValue !== undefined
+        ) {
+          keys.add("runtime_config_hot_reload");
+        }
+        if (input.runtimeConfigPathConfigured || input.runtimeConfigPathInvalidType !== undefined) {
+          keys.add("runtime_config_path");
+        }
+        if (input.kvPoolRangeDebug !== undefined) keys.add("kv_pool_range_debug");
       }
       if (input.gdnInternalPrefillCheckpoints !== undefined) keys.add("gdn_internal_prefill_checkpoints");
-      if (input.kvPoolRangeDebug !== undefined) keys.add("kv_pool_range_debug");
       if (input.megamoeSharedExpertFusion !== undefined) keys.add("megamoe_shared_expert_fusion");
       if (keys.size === 0) return null;
       const list = [...keys].sort();
@@ -1302,7 +1349,7 @@ export const domain5Rules: readonly CouplingRule[] = [
     title: "shared_engram 子键范围、并行拓扑、A3/A2/A5 后端边界与进程停机租约校验（main）",
     judgment: "error",
     evidenceLevel: "C",
-    versions: ["main"],
+    versions: ["v0.34.0", "main"],
     sources: [
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/ascend_config.py#L457-L491`,
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/ascend_config.py#L797-L809`,
@@ -1413,7 +1460,7 @@ export const domain5Rules: readonly CouplingRule[] = [
     title: "multistream_engram_overlap 在 PIECEWISE 分段图步进下自动回退主流串行",
     judgment: "warn",
     evidenceLevel: "C",
-    versions: ["v0.30.0", "main"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main"],
     sources: [
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/ascend_config.py#L567-L575`,
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/models/deepseek_v41/model.py#L1433`,
@@ -1451,7 +1498,7 @@ export const domain5Rules: readonly CouplingRule[] = [
       "gdn_internal_prefill_checkpoints 依赖 mamba_cache_mode='align'、BF16、PCP=1、未开 DBO 且无 KV 传输（main）",
     judgment: "warn",
     evidenceLevel: "C",
-    versions: ["main"],
+    versions: ["v0.34.0", "main"],
     sources: [
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/ascend_config.py#L741`,
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/ops/gdn_checkpoint.py#L24-L53`,
@@ -1506,10 +1553,10 @@ export const domain5Rules: readonly CouplingRule[] = [
   {
     id: "d5-runtime-config-constraints",
     domain: "graph-sched-env",
-    title: "Runtime Guard 启动参数类型校验与热重载前置检查（main）",
+    title: "Runtime Guard 启动参数类型校验与热重载前置检查（v0.32.0rc+ / main）",
     judgment: "error",
     evidenceLevel: "C",
-    versions: ["main"],
+    versions: ["v0.32.0rc", "v0.34.0", "main"],
     sources: [
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/ascend_config.py#L697-L701`,
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/observability/runtime_config/__init__.py#L46-L82`,
@@ -1582,7 +1629,7 @@ export const domain5Rules: readonly CouplingRule[] = [
     title: "--enable-sleep-mode 唤醒要求生效 weight_nz_mode=0（关闭 FRACTAL_NZ）",
     judgment: "error",
     evidenceLevel: "C",
-    versions: ["v0.30.0", "main", "rfork"],
+    versions: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main", "rfork"],
     sources: [
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/worker/worker.py#L279-L299`,
       `vllm-ascend@${VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/ascend_config.py#L645-L660`,

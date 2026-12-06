@@ -2,7 +2,7 @@ mode: native-svg
 id: kv-cache-quantization-fig-c8-mxfp8-turboquant
 caption: >-
   v0.30.0 昇腾四条 KV cache 量化路径的页对齐与压缩几何（INT8 C8 32 倍数页、MXFP8 C8 强制 512 核块页、FA 量化仅压 MLA 潜向量保 RoPE、TurboQuant 4-bit 打包双路），以及下方 PD 分离两端格式不一致时的连接器拦截与按层跳过机制。
-size: [900, 524]
+size: [900, 540]
 pins:
   - source: 'vllm-ascend@c09d3e20:vllm_ascend/attention/attention_c8_mxfp.py#L380-L410'
     symbols:

@@ -8,7 +8,12 @@ test("刷新保留回答、草稿及会话，继续提问沿用 sessionId", asyn
       contentType: "text/event-stream",
       body: [
         ["knowledge", { sessionId: "test-session", revision: "a".repeat(64), online: true }],
-        ["text", { text: "权重按层分散存放，见 [参数页](params/layer-sharding.md)。" }],
+        [
+          "text",
+          {
+            text: "启用 Super Kernel 可在静态图捕获期合并子算子，见 [参数页](params/enable-super-kernel-ce990e186bfa.md)。",
+          },
+        ],
         ["cite", { cited: true, selfDeclaredUncovered: false }],
         ["done", { sessionId: "test-session" }],
       ]
@@ -18,14 +23,14 @@ test("刷新保留回答、草稿及会话，继续提问沿用 sessionId", asyn
   });
   await page.goto("/#/wiki/sequence-parallel");
   await page.getByTestId("chat-open").click();
-  await page.getByTestId("chat-input").fill("layer_sharding 是什么");
+  await page.getByTestId("chat-input").fill("enable_super_kernel 是什么");
   await page.getByTestId("chat-send").click();
-  await expect(page.getByTestId("chat-log")).toContainText("权重按层分散存放");
-  await page.getByTestId("chat-input").fill("那它如何广播？");
+  await expect(page.getByTestId("chat-log")).toContainText("启用 Super Kernel");
+  await page.getByTestId("chat-input").fill("那它和 static kernel 什么关系？");
   await page.reload();
   await page.getByTestId("chat-open").click();
-  await expect(page.getByTestId("chat-log")).toContainText("权重按层分散存放");
-  await expect(page.getByTestId("chat-input")).toHaveValue("那它如何广播？");
+  await expect(page.getByTestId("chat-log")).toContainText("启用 Super Kernel");
+  await expect(page.getByTestId("chat-input")).toHaveValue("那它和 static kernel 什么关系？");
   await page.getByTestId("chat-send").click();
   await expect.poll(() => requests.length).toBe(2);
   expect(requests[1]?.sessionId).toBe("test-session");

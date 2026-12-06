@@ -12,21 +12,30 @@ import {
 } from "./pages";
 import { parameterKey } from "./sync";
 
+const bindingSchema = z
+  .object({
+    repo: z.string().min(1),
+    file: z.string().min(1),
+    class: z.string(),
+    json_path: z.string().min(1),
+    pageId: z.string().regex(ID_RE).optional(),
+    role: z.enum(["definition", "reference", "not-param"]).optional(),
+  })
+  .strict()
+  .superRefine((b, ctx) => {
+    if (b.role !== "not-param" && !b.pageId) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["pageId"],
+        message: "非 not-param 绑定必须提供 pageId",
+      });
+    }
+  });
+
 const schema = z
   .object({
     schemaVersion: z.literal(1),
-    bindings: z.array(
-      z
-        .object({
-          repo: z.string().min(1),
-          file: z.string().min(1),
-          class: z.string(),
-          json_path: z.string().min(1),
-          pageId: z.string().regex(ID_RE),
-          role: z.enum(["definition", "reference"]).optional(),
-        })
-        .strict(),
-    ),
+    bindings: z.array(bindingSchema),
   })
   .strict();
 
@@ -35,7 +44,9 @@ export function parameterBindings(root: string) {
   const bindings = existsSync(path) ? schema.parse(JSON.parse(readFileSync(path, "utf8"))).bindings : [];
   const keys = bindings.map((b) => `${b.repo}:${parameterKey(b)}`);
   if (new Set(keys).size !== keys.length) throw new Error("参数身份映射重复");
-  const definitions = bindings.filter((b) => b.role !== "reference").map((b) => `${b.repo}:${b.pageId}`);
+  const definitions = bindings
+    .filter((b) => b.role !== "reference" && b.role !== "not-param")
+    .map((b) => `${b.repo}:${b.pageId}`);
   if (new Set(definitions).size !== definitions.length) throw new Error("同一参数页只能绑定一个定义身份");
   return bindings;
 }
@@ -106,6 +117,7 @@ export function parameterPageId(
 ) {
   const bindings = parameterBindings(root);
   const binding = bindings.find((b) => b.repo === repo && parameterKey(b) === parameterKey(entry));
+  if (binding?.role === "not-param") return undefined;
   const id = binding?.pageId ?? paramId(entry);
   const page = pages.find((p) => p.fm.id === id);
   if (binding && !matchesBoundParamTarget(repo, repoDir, page, entry, binding.role, pages))

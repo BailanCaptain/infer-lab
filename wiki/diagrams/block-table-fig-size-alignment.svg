@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 546" width="900" height="546" role="img" aria-label="昇腾 v0.30.0 四路 block_size 对齐漏斗与 640 拆 5x128 映射边界图" font-family="var(--font-sans)">
-  <title>昇腾 v0.30.0 平台 refresh_block_size 四路对齐漏斗、GLM 640 分配块到 5×128 内核块的零搬运展开，以及块表占位 0 与槽位填充 -1 的区分对照。</title>
+  <title>昇腾 v0.30.0 平台 refresh_block_size 四路对齐漏斗、混合模型大分配块（如 640）到 5×128 内核块的零搬运展开，以及块表占位 0 与槽位填充 -1 的区分对照。</title>
   <desc>上半部分按源码先后展示 v0.30.0 refresh_block_size 的四路对齐逻辑（C8_MXFP 512、deepseek_v4 32/64/128、is_hybrid 交给平台钩子、非混合模型开启前缀缓存/分块预填充或 xlite 时回落 128）；下半部分左侧用 5 格连续块带画出 640 物理块零搬运拆成 5 个 128 内核块以及 indexer K 每隔 5 格除以 5 折回 b 的路径，右侧区分块表占位 0 与槽位填充 -1。</desc>
   <defs>
     <marker id="bt-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
@@ -62,7 +62,7 @@
 
   <!-- Bottom left: visual 5-cell block strip + indexer /5 fold-back -->
   <rect x="14" y="340" width="466" height="194" rx="10" fill="#e8edff" stroke="#4c65b6" stroke-width="1.5"/>
-  <text x="28" y="365" font-size="14.5" font-weight="700" fill="#3a4f93">GLM full 组：1 个 640 物理块号 b = 5 格连续 128 内核块</text>
+  <text x="28" y="365" font-size="14.5" font-weight="700" fill="#3a4f93">混合模型示例：1 个 640 物理块号 b = 5 格连续 128 内核块</text>
 
   <!-- Top physical block b bar -->
   <rect x="28" y="378" width="438" height="28" rx="5" fill="#ffffff" stroke="#4c65b6" stroke-width="1.3"/>

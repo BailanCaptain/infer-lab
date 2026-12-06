@@ -6,10 +6,11 @@ for (const viewport of [
 ]) {
   test(`${viewport.width}px 主题目录独立滚动到底，滚轮不带动正文`, async ({ page }) => {
     await page.setViewportSize(viewport);
-    await page.goto("/#/wiki");
-    await expect(page.getByTestId("knowledge-topics")).toBeVisible();
+    await page.goto("/#/wiki/request-overview");
+    await expect(page.getByTestId("wiki-body")).toBeVisible();
     if (viewport.width <= 1024) await page.getByText("主题目录", { exact: true }).click();
     const directory = page.getByTestId("wiki-toc");
+    await expect(directory).toBeVisible();
     await directory.getByTestId("toc-models").locator("summary").click();
     const bounds = (await directory.boundingBox())!;
     expect(bounds.y + bounds.height).toBeLessThanOrEqual(viewport.height);
@@ -25,7 +26,7 @@ for (const viewport of [
       .toBeLessThanOrEqual(1);
     // At the lower boundary another wheel gesture must not spill into the article.
     await page.mouse.wheel(0, 600);
-    await expect(page.getByTestId("knowledge-topics")).toBeVisible();
+    await expect(page.getByTestId("wiki-body")).toBeVisible();
     expect(await page.evaluate(() => window.scrollY)).toBe(pageTop);
     await page.screenshot({ path: `test-results/directory-scroll-${viewport.width}.png` });
   });
@@ -64,7 +65,7 @@ for (const width of [1440, 344, 359]) {
     await expect(page).toHaveURL(/\/wiki$/);
     await expect(page.getByTestId("knowledge-topics")).toBeVisible();
     await page.locator(".wiki-start-link").click();
-    await expect(page).toHaveURL(/\/wiki\/learning-guide$/);
+    await expect(page).toHaveURL(/\/wiki\/request-overview$/);
     await expect(page.getByTestId("wiki-body")).toBeVisible();
     await expect(page.getByTestId("city-scene")).toHaveCount(0);
     await page.locator(".reader-breadcrumb").getByRole("link", { name: "主章节", exact: true }).click();
@@ -90,8 +91,13 @@ test("主章节入口呈现主题目录，全文与章节翻页使用知识库",
     page.getByRole("navigation", { name: "全站导航" }).getByRole("link", { name: "主章节", exact: true }),
   ).toHaveAttribute("aria-current", "page");
   await expect(page.getByTestId("knowledge-topics")).toBeVisible();
+  await expect(page.getByTestId("wiki-home-panorama")).toBeVisible();
+  await expect(page.getByTestId("wiki-toc")).toBeHidden();
   await page.screenshot({ path: "test-results/knowledge-home-desktop.png" });
+  await page.locator(".wiki-start-link").click();
+  await expect(page).toHaveURL(/\/wiki\/request-overview$/);
   const directory = page.getByTestId("wiki-toc");
+  await expect(directory).toBeVisible();
   await directory.getByRole("searchbox").fill("embedding");
   expect(await directory.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   await directory.getByRole("link", { name: /^Embedding/ }).click();

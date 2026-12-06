@@ -44,7 +44,7 @@
   <g id="callout-mooncake">
     <circle cx="326" cy="28" r="12" fill="#9a4b86"/>
     <text x="326" y="32.5" text-anchor="middle" font-size="12.5" font-weight="700" fill="#ffffff">2</text>
-    <text x="344" y="33" font-size="15" font-weight="700" fill="#17211f">Mooncake RDMA 跨实例交棒</text>
+    <text x="344" y="33" font-size="14.5" font-weight="700" fill="#17211f">Mooncake 远程直连（RDMA）交棒</text>
     <text x="344" y="58" font-size="13.5" fill="#4d5652"><tspan font-family="var(--font-mono)" font-weight="700">V1</tspan> 整批拉：P 算完押块等 D 拉取</text>
     <text x="344" y="81" font-size="13.5" fill="#4d5652"><tspan font-family="var(--font-mono)" font-weight="700">Layerwise</tspan> 逐层推：D 先分块 P 推层</text>
     <text x="344" y="104" font-size="13.5" fill="#7a3a6a">代价：搬运完前请求在 D 只能等待</text>
@@ -64,9 +64,9 @@
     <circle cx="28" cy="484" r="12" fill="#c78300"/>
     <text x="28" y="488.5" text-anchor="middle" font-size="12.5" font-weight="700" fill="#ffffff">4</text>
     <text x="48" y="489" font-size="15" font-weight="700" fill="#17211f">解耦并行配比与分协议押块边界</text>
-    <text x="48" y="515" font-size="14" fill="#4d5652">P 与 D 各自独立选择 TP / DP 并行度与机器数量</text>
+    <text x="48" y="515" font-size="13.5" fill="#4d5652">P 与 D 各自选张量 / 数据并行（TP / DP）与机数</text>
     <text x="48" y="540" font-size="13.5" fill="#4d5652"><tspan font-family="var(--font-mono)" font-weight="700">V1</tspan> 押 P 块等 D 拉完；<tspan font-family="var(--font-mono)" font-weight="700">Layerwise</tspan> 逐层推不走请求级押块</text>
-    <text x="48" y="565" font-size="13.5" fill="#936300">GLM 等含 KDA 混合模型须特殊对齐末位历史状态</text>
+    <text x="48" y="565" font-size="13.5" fill="#936300">含线性递推（如 KDA）状态的混合模型须对齐末位</text>
   </g>
 
   <g id="callout-decode">

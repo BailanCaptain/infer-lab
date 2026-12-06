@@ -19,7 +19,9 @@ import {
   buildModelTabTo,
   isExperienceFrameReady,
   parseHardwareLevel,
+  parseQwenStep,
   resolveExperienceBackTarget,
+  resolveExperienceWikiContextLink,
   resolveModelEdition,
   resolveQwenVariant,
   safeCheckExperienceFrameReady,
@@ -1113,5 +1115,125 @@ describe("qwen-frame 路由与状态解析", () => {
     expect(parsedOverlay!.headroomOverflow).toBe(true);
     const dpLayout = computeHardwareNodeSlotLayout(parsedOverlay!);
     expect(dpLayout.arcs).toEqual([{ fromRank: 0, toRank: 1, kind: "dp" }]);
+  });
+
+  it("parseQwenStep 严格校验 1..16 整数步骤号，透传至 play 子帧并驱动步骤级双向原理跳转", () => {
+    expect(parseQwenStep(new URLSearchParams("step=1"))).toBe(1);
+    expect(parseQwenStep(new URLSearchParams("step=6"))).toBe(6);
+    expect(parseQwenStep(new URLSearchParams("step=12"))).toBe(12);
+    expect(parseQwenStep(new URLSearchParams("step=16"))).toBe(16);
+
+    // 拦截 0（默认整模型总览不透传）、越界、小数、负数与非数字
+    expect(parseQwenStep(new URLSearchParams(""))).toBeNull();
+    expect(parseQwenStep(new URLSearchParams("step=0"))).toBeNull();
+    expect(parseQwenStep(new URLSearchParams("step=17"))).toBeNull();
+    expect(parseQwenStep(new URLSearchParams("step=-1"))).toBeNull();
+    expect(parseQwenStep(new URLSearchParams("step=6.5"))).toBeNull();
+    expect(parseQwenStep(new URLSearchParams("step=abc"))).toBeNull();
+
+    // 仅在 Qwen play 视图透传合法 &step=，layer/model/arch 与 GLM 不透传
+    expect(
+      buildExperienceIframeSrc({
+        baseUrl: "/",
+        edition: "qwen3-8b",
+        variant: "8b",
+        viewId: "play",
+        step: 6,
+      }),
+    ).toBe("/experiences/qwen-flow/master/index.html?view=play&site=1&variant=8b&step=6");
+    expect(
+      buildExperienceIframeSrc({
+        baseUrl: "/",
+        edition: "qwen3-8b",
+        variant: "30b-a3b",
+        viewId: "play",
+        step: 12,
+      }),
+    ).toBe("/experiences/qwen-flow/master/index.html?view=play&site=1&variant=30b-a3b&step=12");
+    expect(
+      buildExperienceIframeSrc({
+        baseUrl: "/",
+        edition: "qwen3-8b",
+        variant: "8b",
+        viewId: "layer",
+        step: 6,
+      }),
+    ).toBe("/experiences/qwen-flow/master/index.html?view=layer&site=1&variant=8b");
+    expect(
+      buildExperienceIframeSrc({
+        baseUrl: "/",
+        edition: "qwen3-8b",
+        variant: "8b",
+        viewId: "play",
+        step: 0,
+      }),
+    ).toBe("/experiences/qwen-flow/master/index.html?view=play&site=1&variant=8b");
+
+    // 顶栏视图切换与 Qwen 8B <-> 30B-A3B 架构切换保留 step，切至 GLM 不透传 Qwen step
+    const stepParams = new URLSearchParams("view=play&step=12&fromPage=mlp-residual-norm");
+    expect(
+      buildModelTabTo({
+        base: "/model",
+        viewId: "layer",
+        edition: "qwen3-8b",
+        params: stepParams,
+      }),
+    ).toContain("step=12");
+    const switchTo30b = buildModelSwitchTo({
+      base: "/model",
+      targetEdition: "qwen3-8b",
+      targetVariant: "30b-a3b",
+      viewId: "play",
+      params: stepParams,
+    });
+    expect(switchTo30b).toContain("variant=30b-a3b");
+    expect(switchTo30b).toContain("step=12");
+    expect(switchTo30b).toContain("fromPage=mlp-residual-norm");
+
+    const switchToGlm = buildModelSwitchTo({
+      base: "/model",
+      targetEdition: "glm-5-3-flash",
+      viewId: "play",
+      params: stepParams,
+    });
+    expect(switchToGlm).not.toContain("step=");
+
+    // Wiki 正文深链自动附加 fromPage 并保留 step 与 variant
+    expect(appendFromPageToExperienceRoute("/model?view=play&step=6", "rope")).toBe(
+      "/model?view=play&step=6&fromPage=rope",
+    );
+    expect(appendFromPageToExperienceRoute("/model?variant=30b-a3b&view=play&step=12", "moe")).toBe(
+      "/model?variant=30b-a3b&view=play&step=12&fromPage=moe",
+    );
+
+    // 步骤感知反向原理链接：直接打开 step=6 指向 rope，若已来自 fromPage=rope 则自动去重切至互补页
+    const ropeDirect = resolveExperienceWikiContextLink({
+      kind: "model",
+      params: new URLSearchParams("view=play&step=6"),
+      backTarget: resolveExperienceBackTarget(new URLSearchParams("view=play&step=6"), null),
+    });
+    expect(ropeDirect?.pageId).toBe("rope");
+
+    const ropeWithBack = resolveExperienceWikiContextLink({
+      kind: "model",
+      params: new URLSearchParams("view=play&step=6&fromPage=rope"),
+      backTarget: resolveExperienceBackTarget(new URLSearchParams("view=play&step=6&fromPage=rope"), null),
+    });
+    expect(ropeWithBack?.pageId).not.toBe("rope");
+    expect(ropeWithBack?.pageId).toBe("request-overview");
+
+    // Step 12 区分 8B (mlp-residual-norm) 与 30B-A3B (moe)
+    expect(
+      resolveExperienceWikiContextLink({
+        kind: "model",
+        params: new URLSearchParams("view=play&step=12"),
+      })?.pageId,
+    ).toBe("mlp-residual-norm");
+    expect(
+      resolveExperienceWikiContextLink({
+        kind: "model",
+        params: new URLSearchParams("variant=30b-a3b&view=play&step=12"),
+      })?.pageId,
+    ).toBe("moe");
   });
 });

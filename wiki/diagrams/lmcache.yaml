@@ -53,7 +53,7 @@ texts:
   - { at: [392, 174], text: 往外问, anchor: end, tone: control }
   - { at: [486, 174], text: 搬回, tone: kv }
 pins:
-  - source: vllm@0fc695fc:vllm/distributed/kv_transfer/kv_connector/v1/lmcache_integration/vllm_v1_adapter.py#L1140-L1225
+  - source: vllm@ced6857a:vllm/distributed/kv_transfer/kv_connector/v1/lmcache_integration/vllm_v1_adapter.py#L1148-L1225
     symbols: [get_num_new_matched_tokens]
-  - source: vllm@0fc695fc:vllm/distributed/kv_transfer/kv_connector/v1/lmcache_connector.py#L120-L198
+  - source: vllm@ced6857a:vllm/distributed/kv_transfer/kv_connector/v1/lmcache_connector.py#L150-L220
     symbols: [start_load_kv, wait_for_save]

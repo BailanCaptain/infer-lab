@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 412" width="900" height="412" role="img" aria-label="RoPE 阻断 MLA 权重吸收的矩阵结合律障碍、DeepSeek-V2 Decoupled RoPE 双支路与 512:64 比例槽位及 GLM NoPE 对比图" font-family="var(--font-sans)">
-  <title>为什么直接对展开 K 施加 RoPE 会因 R(t-s) 夹在中间而阻断 MLA 权重吸收、DeepSeek-V2 如何通过 Decoupled RoPE 双支路（512+64=576 维比例槽位）绕开，以及 GLM-5.3-Flash（qk_rope_head_dim=0, mla_use_nope=true）为何省去 64 维只存 512 维纯潜向量。</title>
-  <desc>三行对比：第一行用受阻的矩阵结合弧线画出 R(t-s) 挡在 q_i 与 W_UK_i^T 之间使吸收失效；第二行左侧用双支路汇合图画出 DeepSeek-V2 的 512 维 NoPE 吸收支路与 64 维已旋转 RoPE 支路在 + 号处求和，右侧按真实 512:64（8:1）宽度比画出 576 维 KV 槽位；第三行在同比例标尺下展示 GLM-5.3-Flash 消除 64 维 RoPE 通道后仅存 512 维（1,024 B BF16）纯潜向量。关联符号：qk_rope_head_dim, rotary_emb, _exec_kv_no_rope, _exec_kv_mla_nope。</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 412" width="900" height="412" role="img" aria-label="RoPE 阻断 MLA 权重吸收的矩阵结合律障碍、DeepSeek-V2 Decoupled RoPE 双支路与 512:64 比例槽位及混合架构零维 NoPE 对比图" font-family="var(--font-sans)">
+  <title>为什么直接对展开 K 施加 RoPE 会因 R(t-s) 夹在中间而阻断 MLA 权重吸收、DeepSeek-V2 如何通过 Decoupled RoPE 双支路（512+64=576 维比例槽位）绕开，以及混合架构零维 NoPE 变体（qk_rope_head_dim=0）为何省去 64 维只存 512 维纯潜向量。</title>
+  <desc>三行对比：第一行用受阻的矩阵结合弧线画出 R(t-s) 挡在 q_i 与 W_UK_i^T 之间使吸收失效；第二行左侧用双支路汇合图画出 DeepSeek-V2 的 512 维 NoPE 吸收支路与 64 维已旋转 RoPE 支路在 + 号处求和，右侧按真实 512:64（8:1）宽度比画出 576 维 KV 槽位；第三行在同比例标尺下展示混合架构零维 NoPE 变体消除 64 维 RoPE 通道后仅存 512 维（1,024 B BF16）纯潜向量。关联符号：qk_rope_head_dim, qk_nope_head_dim, _exec_kv_no_rope, _exec_kv_mla_nope。</desc>
   <defs>
     <marker id="mla-arr-t" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
       <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#087f73"/>
@@ -13,7 +13,7 @@
     </marker>
   </defs>
 
-  <text x="14" y="26" font-size="16" font-weight="700" fill="#17211f">RoPE 如何阻断 MLA 权重吸收，以及两条工程解法（DeepSeek-V2 vs GLM-5.3-Flash）</text>
+  <text x="14" y="26" font-size="16" font-weight="700" fill="#17211f">RoPE 如何阻断 MLA 权重吸收，以及两条工程解法（Decoupled RoPE vs 零维 NoPE）</text>
 
   <!-- Row 1: Blocked matrix-associativity visual -->
   <rect x="14" y="40" width="872" height="108" rx="9" fill="#fff0e9" fill-opacity="0.65" stroke="#b54237" stroke-width="1.5"/>
@@ -80,12 +80,12 @@
   <text x="842" y="243" text-anchor="middle" font-size="12.5" font-family="var(--font-mono)" font-weight="700" fill="#ffffff">64</text>
   <text x="544" y="278" font-size="12.5" fill="#4d5652">合计 <tspan font-family="var(--font-mono)" font-weight="700" fill="#3a4f93">576</tspan> 维 · 注意力缩放分母 √(128 + 64)</text>
 
-  <!-- Row 3: GLM-5.3-Flash NoPE (aligned on exact same 512+0 slot scale!) -->
+  <!-- Row 3: Zero-dim NoPE variant (aligned on exact same 512+0 slot scale!) -->
   <rect x="14" y="308" width="872" height="92" rx="9" fill="#ddf4ef" fill-opacity="0.55" stroke="#087f73" stroke-width="1.5"/>
-  <text x="28" y="331" font-size="14.5" font-weight="700" fill="#065f56">✓ GLM-5.3-Flash 配置：qk_rope_head_dim = 0, mla_use_nope = true（省去 RoPE 旁路）</text>
+  <text x="28" y="331" font-size="14.5" font-weight="700" fill="#065f56">✓ 混合架构零维 NoPE 变体：qk_rope_head_dim = 0（省去 RoPE 旁路）</text>
 
-  <text x="28" y="358" font-size="13.5" fill="#17211f">• 跳过全部旋转，权重吸收零阻碍（缩放 ÷√256）</text>
-  <text x="28" y="382" font-size="13" fill="#4d5652">• 位置顺序改由 34 层 KDA 递推 + indexer 池偏置 + 因果掩码提供</text>
+  <text x="28" y="358" font-size="13.5" fill="#17211f">• 跳过全部旋转，权重吸收零阻碍（缩放按 ÷√d_nope）</text>
+  <text x="28" y="382" font-size="13" fill="#4d5652">• 位置顺序改由混合主干的线性注意力递推、局部短卷积与因果掩码提供</text>
 
   <line x1="528" y1="338" x2="528" y2="390" stroke="#b8bcb5" stroke-width="1.3" stroke-dasharray="4 3"/>
   <!-- Aligned 512-dim bar (277px) + dashed 0-dim ghost slot (36px) directly below Row 2 -->

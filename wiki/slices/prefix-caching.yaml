@@ -1,0 +1,56 @@
+pageId: prefix-caching
+baseline: releases/v0.30.0
+versions:
+  - releases/v0.30.0
+  - releases/v0.32.0rc
+  - releases/v0.34.0
+  - main
+updated: "2026-12-03"
+summary: >-
+  四版本均默认对生成式单组与混合模型按支持判定开启 APC，延续链式块哈希与 HybridKVCacheCoordinator 逐组缩短交集逻辑；
+  主要演进集中在 v0.32.0rc 起昇腾新增 patch_kv_cache_coordinator.py 统一筛选可缓存组，以及 v0.34.0 起上游收口全命中上限判定与移除旧 patch_kv_cache_utils.py。
+matrix:
+  - aspect: 生成式与混合模型 APC 默认开关
+    cells:
+      releases/v0.30.0: "未显式传参时取模型 `is_prefix_caching_supported`，生成式单组与混合模型均默认开启 [C1]"
+      releases/v0.32.0rc: "延续按 `is_prefix_caching_supported` 取默认，生成式混合模型默认开启"
+      releases/v0.34.0: "延续默认开启逻辑"
+      main: "延续默认开启逻辑"
+  - aspect: 全命中上限与末词重算边界
+    cells:
+      releases/v0.30.0: "`KVCacheManager.get_computed_blocks` 直接按 `request.num_tokens - 1` 封顶，保证末词产出 `logits` [C2]"
+      releases/v0.32.0rc: "延续 `request.num_tokens - 1` 封顶逻辑"
+      releases/v0.34.0: "抽离为 `request.get_max_cache_hit_length(...)`，默认仍留末词重算 [C6]"
+      main: "延续 `request.get_max_cache_hit_length(...)` 封顶逻辑 [C9]"
+  - aspect: 昇腾混合模型可缓存组过滤与补丁入口
+    cells:
+      releases/v0.30.0: "`patch_kv_cache_utils.py` 按 `is_prefix_cacheable` 过滤私有尾状态组，`patch_mamba_config.py` 对齐 `align` 块长 [C3]"
+      releases/v0.32.0rc: "新增 `patch_kv_cache_coordinator.py` 与 `patch_kv_cache_utils.py` 并存，统一在协调器侧筛可缓存组 [C4][C5]"
+      releases/v0.34.0: "移除 `patch_kv_cache_utils.py`，收口至 `patch_kv_cache_coordinator.py` 与 `patch_mamba_config.py`（纯 PD 分离不再强切 `align`）[C7][C8]"
+      main: "延续 `patch_kv_cache_coordinator.py` 与 `patch_mamba_config.py` 收口实现 [C10]"
+  - aspect: 细粒度匹配入口与哈希算法
+    cells:
+      releases/v0.30.0: "支持 `--prefix-match-unit` 整除校验；哈希默认 `sha256`，可选 `sha256_cbor`、`xxhash`、`xxhash_cbor`"
+      releases/v0.32.0rc: "延续 `--prefix-match-unit` 与四类哈希算法"
+      releases/v0.34.0: "延续 `--prefix-match-unit` 与四类哈希算法"
+      main: "延续 `--prefix-match-unit` 与四类哈希算法"
+notes: |
+  ### 升级关注点
+  - 从 `v0.30.0` 升级至 `v0.34.0+` 后，昇腾已移除 `patch_kv_cache_utils.py`，多组混合模型的可缓存组过滤与公共命中边界协同全部收口在 `patch_kv_cache_coordinator.py`。
+  - 历史 `GLM-5.3-Flash` 双机特例（五组缓存、`align` 对齐与 `640` 公共边界）归档于 [GLM 双池状态与 MTP 分册](glm-5-3-flash-kv-and-mtp.md#5-缓存组规格协商块表写入与前缀复用边界)。
+sources:
+  - "vllm@ced6857a:vllm/engine/arg_utils.py#L2794-L2834"
+  - "vllm@ced6857a:vllm/v1/core/kv_cache_manager.py#L265-L310"
+  - "vllm-ascend@c09d3e20:vllm_ascend/patch/platform/patch_kv_cache_utils.py#L84-L140"
+  - "vllm-ascend@8b228fa5:vllm_ascend/patch/platform/patch_kv_cache_coordinator.py#L205-L290"
+  - "vllm-ascend@8b228fa5:vllm_ascend/patch/platform/patch_kv_cache_utils.py#L115-L145"
+  - "vllm@62d4bc3c:vllm/v1/core/kv_cache_manager.py#L288-L335"
+  - "vllm-ascend@7f89bbb5:vllm_ascend/patch/platform/patch_kv_cache_coordinator.py#L200-L305"
+  - "vllm-ascend@7f89bbb5:vllm_ascend/patch/platform/patch_mamba_config.py#L140-L176"
+  - "vllm@c410543d:vllm/v1/core/kv_cache_manager.py#L288-L335"
+  - "vllm-ascend@9228f19e:vllm_ascend/patch/platform/patch_kv_cache_coordinator.py#L200-L305"
+verified:
+  - releases/v0.30.0
+  - releases/v0.32.0rc
+  - releases/v0.34.0
+  - main

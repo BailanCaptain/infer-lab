@@ -54,15 +54,15 @@
   <g font-size="13" fill="#4d5652">
     <text x="44" y="55">存放 safetensors 权重冷源与日志</text>
     <text x="44" y="77">容量 TB–PB 级，微秒级块设备 I/O</text>
-    <text x="44" y="99" fill="#66716d">启动时经 OS Page Cache 读入主机</text>
+    <text x="44" y="99" fill="#66716d">启动时经系统页缓存读入主机内存</text>
 
-    <text x="346" y="55">硅中介层 + TSV 堆叠，单栈 1024-bit</text>
+    <text x="346" y="55">硅中介层 + 硅通孔堆叠，1024-bit</text>
     <text x="346" y="77">单卡 64–180 GB，带宽 1.6–8 TB/s</text>
-    <text x="346" y="99" fill="#936300">Decode 读权重与 KV 的主战场</text>
+    <text x="346" y="99" fill="#936300">解码读权重与 KV 缓存的主战场</text>
 
-    <text x="642" y="55">L1 / UB / L0 紧贴 Cube 与 Vector</text>
+    <text x="642" y="55">核内 L1/UB 紧贴矩阵与向量核</text>
     <text x="642" y="77">容量数百 KB/核，延迟仅 1–数周期</text>
-    <text x="642" y="99" fill="#065f56">软件按 Tile 显式双缓冲搬入算完</text>
+    <text x="642" y="99" fill="#065f56">软件按分块(Tile)显式双缓冲搬运</text>
 
     <text x="44" y="549">64-bit/通道，整机 512 GB–2 TB+</text>
     <text x="44" y="571">承担权重中转、分词与 CPU KV 卸载</text>

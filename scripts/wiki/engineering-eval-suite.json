@@ -175,11 +175,11 @@
       "expectedAnyTop3": ["sfa-dcp-force-tmajor-restore-6d9c266d3ece"]
     },
     {
-      "id": "param-weight-prefetch",
+      "id": "param-enable-mlapo",
       "category": "exact-param",
-      "query": "weight_prefetch_config",
-      "expectedTop1": "weight-prefetch-config",
-      "expectedAnyTop3": ["weight-prefetch-config"]
+      "query": "enable_mlapo",
+      "expectedTop1": "enable-mlapo-e6204d2b22cd",
+      "expectedAnyTop3": ["enable-mlapo-e6204d2b22cd"]
     },
     {
       "id": "param-ascend-store-connector",
@@ -189,11 +189,11 @@
       "expectedAnyTop3": ["kv-pool"]
     },
     {
-      "id": "param-c8-reshape-optim",
+      "id": "param-fuse-norm-quant",
       "category": "exact-param",
-      "query": "c8_enable_reshape_optim",
-      "expectedTop1": "c8-enable-reshape-optim-8bd7e5f82c6c",
-      "expectedAnyTop3": ["c8-enable-reshape-optim-8bd7e5f82c6c"]
+      "query": "fuse_norm_quant",
+      "expectedTop1": "fuse-norm-quant-65db0ee6a4f3",
+      "expectedAnyTop3": ["fuse-norm-quant-65db0ee6a4f3"]
     },
     {
       "id": "param-enable-super-kernel",
@@ -254,8 +254,8 @@
     {
       "id": "arch-qwen3-235b-a22b",
       "category": "arch-deploy",
-      "query": "Qwen3-235B-A22B 权重预取与量化部署",
-      "expectedAnyTop3": ["prefetch-ratio", "rfork-official-guide", "weight-prefetch-config"]
+      "query": "Qwen3-235B-A22B 量化与专家并行部署",
+      "expectedAnyTop3": ["rfork-official-guide", "quantization", "expert-parallel"]
     },
     {
       "id": "arch-mla-ckv-kr",

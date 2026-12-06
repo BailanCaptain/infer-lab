@@ -29,7 +29,7 @@ aliases:
   - Glm5NextForConditionalGeneration
   - Glm5NextMTP
 chapters:
-  - '00'
+  - '09'
 order: 5
 sources:
   - >-
@@ -69,15 +69,6 @@ sources:
     vllm-ascend@db701c1f:vllm_ascend/ops/glm5_next_lightning_indexer.py#L166-L504
   - >-
     raw:sha256-a8adad8cb834fac4c89fe9f8175c501254f418b7a8fe8975ca54df642b753303.md#L1-L2798
-  - 'vllm-ascend@7d825229:vllm_ascend/models/glm5next/kda.py#L108-L187'
-  - 'vllm-ascend@7d825229:vllm_ascend/models/glm5next/attention.py#L96-L137'
-  - 'vllm-ascend@7d825229:docs/source/tutorials/models/GLM5.3-Flash.md#L17-L43'
-  - 'vllm-ascend@7d825229:docs/source/tutorials/models/GLM5.3-Flash.md#L1-L9'
-  - 'vllm-ascend@7d825229:vllm_ascend/attention/indexer_kpool.py#L437-L476'
-  - >-
-    https://github.com/vllm-project/vllm-ascend/blob/7d825229/docs/source/tutorials/models/GLM5.3-Flash.md#L17-L43
-  - >-
-    https://github.com/vllm-project/vllm-ascend/blob/7d825229/docs/source/tutorials/models/GLM5.3-Flash.md#L1-L9
   - >-
     https://www.modelscope.cn/models/Eco-Tech/GLM-5.3-Flash-w8a8/resolve/9e55cbc8e2b19e20c63b08b916d2582f25a22504/quant_model_description.json
   - >-
@@ -88,9 +79,6 @@ sources:
   - 'vllm-ascend@c09d3e20:vllm_ascend/models/glm5next/kda.py#L171-L185'
   - 'vllm-ascend@c09d3e20:vllm_ascend/models/glm5next/attention.py#L183-L220'
   - 'vllm-ascend@c09d3e20:docs/source/tutorials/models/GLM5.3-Flash.md#L1-L45'
-  - 'vllm-ascend@8d6180e2:vllm_ascend/models/glm5next/kda.py#L299-L325'
-  - 'vllm-ascend@8d6180e2:vllm_ascend/models/glm5next/kda_input_projection_tp.py#L18-L45'
-  - 'vllm-ascend@8d6180e2:docs/source/tutorials/models/GLM5.3-Flash.md#L1-L45'
   - 'vllm-ascend@db701c1f:vllm_ascend/models/__init__.py#L4-L25'
   - 'vllm-ascend@db701c1f:vllm_ascend/ops/kimi_kda.py#L390-L403'
   - 'vllm-ascend@db701c1f:vllm_ascend/attention/indexer_kpool_mla_v1.py#L1065-L1104'
@@ -99,9 +87,6 @@ sources:
   - 'vllm-ascend@db701c1f:csrc/attention/sparse_flash_attention/sparse_flash_attention_torch_adpt.h#L93-L149'
   - 'vllm-ascend@c09d3e20:docs/source/tutorials/models/GLM5.3-Flash.md#L948-L952'
 relations:
-  - to: learning-guide
-    kind: builds-on
-    note: 阅读指南说明学习路线与证据记号，本页开始展开其中的模型计算
   - to: token
     kind: builds-on
     note: 模型输入是分词后的编号；不熟悉 token 时先了解文本如何被切分
@@ -115,13 +100,10 @@ relations:
     kind: builds-on
     note: GLM 的 11 层稀疏 MLA 与第 45 层 MTP 沿用 MLA 的潜向量压缩与矩阵吸收原理，并在此基础上关闭 RoPE、前置 kpool 索引器
 verified:
-  - releases/v0.23.0
-  - releases/v0.26.0rc
   - releases/v0.30.0
-  - main
 evidence: C
 contradicts: []
-updated: '2026-11-03'
+updated: '2026-12-03'
 rawSources:
   - >-
     raw/sha256-a8adad8cb834fac4c89fe9f8175c501254f418b7a8fe8975ca54df642b753303.md
@@ -131,18 +113,18 @@ rawSources:
 
 ## 先认识引擎要执行的模型
 
-GLM-5.3-Flash 把文本变成张量（多维数组），逐层汇入前文信息，最后给下一个 token（分词后的单位）打分。推理引擎围绕这次计算准备输入、保存历史、返回结果。
+GLM-5.3-Flash 把文本变成张量（多维数组），逐层汇入前文信息，最后给下一个 token（分词后的最小语义符号）打分。推理引擎围绕这次计算准备输入、保存历史、返回结果。
 
-本页按「文本编号 → 45 层逐层加工 → 词表分数」走通文字主干：每一层都分成两步——先汇集前文历史信息，再单独加工当前位置的表示；进入对应层时，再展开它的两类历史压缩机制与两类前馈网络，最后汇总全模型形状、参数量与权重精度。模型同时具备图像和视频输入分支（视觉特征在多轮或多请求间的复用见[多模态编码器缓存](multimodal-encoder-cache.md)），本页聚焦文字主干。
+本页按「文本编号 → 45 层逐层加工 → 词表分数」走通文字主干：每一层都分成两步——先汇集前文历史信息，再单独加工当前位置的表示；进入对应层时，再展开两类互补的注意力结构（把全部历史压进定长状态矩阵的门控增量线性注意力 **KDA**，以及先压缩潜向量再按池挑读的稀疏多头潜向量注意力 **稀疏 MLA / DSA**）与两类前馈网络，最后汇总全模型形状、参数量与权重精度。模型同时具备图像和视频输入分支（视觉特征在多轮或多请求间的复用见[多模态编码器缓存](multimodal-encoder-cache.md)），本页聚焦文字主干。
 
-部署条件统一见[部署前提](glm-5-3-flash-two-node.md#部署前提)；本页的计算发生在[一条请求的第 4 站](one-request.md#第-4-站-逐层前向每张卡上的形状通信和字节)。
+配套双机 16 卡部署条件（机内 8 卡张量并行 **TP8** 走昇腾机内高速互联 **HCCS**、双机 2 组数据并行 **DP2**、跨机 16 卡专家并行 **EP16** 经跨机高速以太网 **RoCE** 通信，配合权重与激活均用 8 位整数的 **W8A8** 量化）统一见[部署前提](glm-5-3-flash-two-node.md#部署前提)；本页的计算发生在[一条请求的第 4 站](one-request.md#第-4-站-逐层前向每张卡上的形状通信和字节)。
 
 ## 模型怎样产生下一个 token
 
 文本先经分词器变成一串 token 编号，记为 `x₁ … xₚ`。token 是分词器切出来的离散符号，用整数编号表示，一个 token 不一定对应一个字或一个词，切分方式见 [token](token.md)。普通的**自回归生成**（每次把刚产出的 token 拼回末尾作为下一轮输入，逐个往后生成）每一轮只产出一个新 token，每一轮都走下面四步：
 
 1. **查 embedding。** embedding（词向量）是一张 154880 行、4096 列的权重表。每个 token 编号取出其中一行，得到一条 4096 维的**隐藏向量**（hidden）——模型给每个位置维护的中间表示，后面所有层改的都是它。154880 是词表大小，4096 是隐藏宽度。查表过程见 [embedding](embedding.md)。
-2. **沿 45 层更新隐藏向量。** 隐藏向量沿 **residual**（残差旁路：把本层算出的改动直接加回本层输入）一层层往下传，GLM 用四条并行的 residual 流（下一节讲）。每一层先做 **attention**（注意力）：当前位置生成查询向量 **Q**，去匹配各历史位置的键向量 **K**，再按匹配分数把值向量 **V** 加权汇合。attention 分成多个**头**（attention head），各头独立计算后再拼回；GLM 混用固定状态矩阵的 **KDA** 与压缩挑读的**稀疏 MLA** 两类做法。接着做 **MLP**（前馈网络）：对每个位置单独做「升维、非线性、降维」变换，GLM 混用单套权重的稠密 MLP 与多选少激活的 **MoE**（混合专家），后文逐节展开。
+2. **沿 45 层更新隐藏向量。** 隐藏向量沿 **residual**（残差旁路：把本层算出的改动直接加回本层输入）一层层往下传，GLM 用 **mHC**（流形约束超连接，Manifold-Constrained Hyper-Connections）把它扩成四条并行残差流（下一节讲）。每一层先做 **attention**（注意力）：当前位置生成查询向量 **Q**，去匹配各历史位置的键向量 **K**，再按匹配分数把值向量 **V** 加权汇合。attention 分成多个**头**（attention head），各头独立计算后再拼回；GLM 混用固定状态矩阵的 **KDA**（门控增量线性注意力）与压缩挑读的**稀疏 MLA**（多头潜向量注意力叠加 **DSA** 稀疏索引器）两类做法。接着做 **MLP**（前馈网络）：对每个位置单独做「升维、非线性、降维」变换，GLM 混用单套权重的稠密 MLP 与多选少激活的 **MoE**（混合专家），后文逐节展开。
 3. **把最后位置变成词表分数。** 45 层走完，最后一个位置的隐藏向量先做一次 RMSNorm（按向量的均方根把它缩放到稳定的数值范围），再乘输出投影 `lm_head`（一张 154880 × 4096 的权重），得到 154880 个分数，叫 **logits**。每个分数对应词表里的一个候选 token。
 4. **选出 token，进入下一轮。** 生成策略根据 logits 选一个 token：贪心就取分数最高的那个，采样就先把分数换成概率再抽。选出的编号交给解码器变成文字；还没满足停止条件时，它也是下一轮的输入。
 
@@ -200,10 +182,10 @@ model-compute:3
 
 GLM 让 3 层 KDA 配 1 层稀疏 MLA：大部分层的开销不随上下文增长，每隔 4 层仍有一层能直接回看历史上的具体位置。
 
-**装配时怎样判定层型与绑定后端。** 固定 GLM 实现按三条优先级判断某层是否走 KDA：先调配置对象的专用判定方法；若无且层号列表 `kda_layers` 非空，再查层号是否在表内；最后才回退查逐层数组 `layer_types`（因此空的 `kda_layers` 会继续往后查，不代表模型没有 KDA 层）。编号 45 的 MTP 草稿层落在 45 项 `layer_types` 之外，在这份配置下判为非 KDA、走稀疏 MLA 分支，因此**按位置存压缩历史的一共是 12 层**（11 层主干加 1 层 MTP）。这两类层都不查通用后端映射表 `get_attn_backend_cls`，而是由层内对象直接向模型运行器（Runner，负责在设备上组装输入并驱动前向的对象）绑定专用后端（通用分派对比见[注意力后端家族](attention-backend-family.md)）：
+**启动装层时，引擎怎样区分这两类层并绑定各自缓存。** 因为 KDA 只存定长矩阵而稀疏 MLA 要存三份变长/尾状态缓存，普通模型通用的单张注意力映射表放不下它们。装配层时，系统会先按配置判断层型（优先调用模型配置的专用判定方法，其次看非空的 `kda_layers` 列表，最后才回退读取逐层数组 `layer_types`——所以 `kda_layers` 为空并不意味着没有 KDA 层）。编号 45 的 MTP 草稿层在 45 层主干之外，也会被判为稀疏 MLA，因此**全模型按位置存压缩历史的一共是 12 层**（11 层主干加 1 层 MTP）。两类层都不走通用映射表，而是由各层对象直接向模型运行器（Runner，负责在设备上组装输入并驱动前向的核心组件）登记专用后端（通用分派对比见[注意力后端家族](attention-backend-family.md)）：
 
-- **34 层 KDA**：模型代码声明上游 `KimiGatedDeltaNetAttention`，运行时经自定义算子注册表替换为昇腾 `AscendKimiGatedDeltaNetAttention`，直接绑定 `AscendGDNAttentionBackend`。
-- **11 层主干稀疏 MLA + 第 45 层 MTP**：每层构造 `AscendIndexerKPoolMLAAttention`，同时向 Runner 登记**三份缓存条目**。主缓存层 `IndexerKPoolMLACacheLayer` 绑定 `AscendIndexerKPoolMLABackend`，另外两个前向为空的辅助模块分别登记压缩索引器缓存（池 K）与压池尾状态的专用后端；Runner 按「后端完整类名 + 缓存规格」把三份状态分组管理。
+- **34 层 KDA**：层内先声明上游线性注意力组件 `KimiGatedDeltaNetAttention`，运行时经昇腾自定义算子表替换为 `AscendKimiGatedDeltaNetAttention`，直接绑定线性状态专用后端 `AscendGDNAttentionBackend`。
+- **11 层主干稀疏 MLA + 第 45 层 MTP**：每层构造 `AscendIndexerKPoolMLAAttention`，一次性向运行器登记**三份缓存条目**——主缓存层保存 512 维潜向量（`IndexerKPoolMLACacheLayer` 绑定 `AscendIndexerKPoolMLABackend`），另外两个轻量登记模块分别占位「索引器压缩池 K」与「未满一池的尾状态」；运行器再按「后端类型 + 缓存规格」把三类状态分池管理。
 
 ## KDA：把全部历史压进一个固定大小的矩阵
 
@@ -289,7 +271,7 @@ $$\text{单次查询最大读取位置数} = 512\text{ 池} \times 4\text{ 位�
 
 **位置信息从哪来。** 稀疏 MLA 主注意力与索引器匹配都不加 RoPE。模型里感知 token 先后顺序的机制只剩三处：一是 KDA 层按顺序递推且短卷积只看前 3 个位置；二是索引器压池门控里的池内位置偏置（区分池内排第几）；三是注意力的因果掩码（每个位置只看自己及之前的位置）。
 
-**设备执行与历史布局绑定。** 按 2,051 个位置上界静态估算（不含 softmax、投影与分块补齐），TP8 下单层单卡的 QK 与 PV 乘加约 **33.6 MFLOP / token**，主干 11 层约 **370 MFLOP / token**。在固定 A2 执行路径上，注意力子类校验缓存视图宽度后，直接把已登记的打包 MLA 缓存交给设备适配层，不会把三份缓存临时拼成完整 KV。适配层拼好查询后调用仓库 `csrc` 自编译扩展：查询张量按平铺序列排布（`TND`），缓存按分页块排布（`PA_BSND`），稀疏块大小为 `1`，底层执行昇腾 CANN 算子库里的 `aclnnSparseFlashAttention`。同一后端文件里的纯 PyTorch 稀疏注意力参考实现仅由单元测试调用，不在在线推理路径上（算子分层见[算子与 kernel](ops-and-kernels.md)）。
+**上卡计算时，稀疏 MLA 怎样直接读压缩历史而不重拼完整 KV。** 按 2,051 个位置上界静态估算（不含 softmax、投影与分块补齐），TP8 下单层单卡的 QK 与 PV 乘加约 **33.6 MFLOP / token**，主干 11 层约 **370 MFLOP / token**。在固定 Atlas 800 A2 路径上，运行器不会把压缩潜向量临时解压回庞大的多头 KV，而是校验缓存视图宽度后直接把打包好的潜向量表交给设备适配层，再调用自编译 C++ 扩展进入昇腾 CANN 算子库里的稀疏闪存注意力算子 `aclnnSparseFlashAttention`：其中本轮查询张量按「全部 token 连续平铺 × 头数 × 头宽」（`TND`）排布，历史缓存按「分页块号 × 块内位置 × 头数 × 维度」（`PA_BSND`）排布，稀疏挑读的最小粒度为单位置（稀疏块大小 `1`）。同一后端文件里自带的纯 PyTorch 稀疏注意力版本仅用于单元测试对照，不会跑在线上推理路径中（算子分层见[算子与 kernel](ops-and-kernels.md)）。
 
 ## 两类 attention 各自留下什么历史
 
@@ -416,27 +398,52 @@ file: glm-5-3-flash-fig-param-budget
 
 ## 接下来把模型放进推理引擎
 
-模型执行一次前向，需要本轮的输入 token、位置和各层的历史状态。启动期，`ascend_model` 插件注册钩子先把官方权重架构名 `Glm5NextForConditionalGeneration` 映射至 `AscendGlm5NextForConditionalGeneration`，同时登记纯文本与 MTP 架构。配置负责识别模型，注册表负责定位实现，加载器负责装入权重；真正建层与装载都发生在 Worker 建好通信组之后（见[插件发现与模型注册](platform-plugin-registration.md)）。顺着源码目录追一次实际请求时，可分两段串读（全局目录分工见 [vllm-ascend 仓库地图](vllm-ascend-repo-map.md)）：
+模型本身只是一张算图和一堆权重，想在两台昇腾服务器上稳定接待并发请求，还需要引擎替它解决三件事：谁来认出模型并装进显存、谁来切分历史缓存、谁把每轮请求排成一批交给 NPU 跑。启动时，昇腾插件钩子先把官方权重架构名 `Glm5NextForConditionalGeneration`（以及纯文本与 MTP 架构）映射到昇腾实现，等每张卡建好跨卡通信组后，才真正建层与装权重（详见[插件发现与模型注册](platform-plugin-registration.md)与 [vllm-ascend 仓库地图](vllm-ascend-repo-map.md)）。
 
-- **执行入口与返回值交接**：从 `worker/worker.py` 进入模型运行器组装输入（历史基线与 `v0.30.0` 默认走 V1 版 `worker/model_runner_v1.py`，`main` 收敛至 V2 版 `worker/v2/model_runner.py`）。读返回值时分清两层交接：异步输出须先等待就绪；流水线并行非末段产出的中间张量由 Worker 发往下一段，不当成 token 返回；仅当 `execute_model` 返回空值时，普通 `step` 才另调 `sample_tokens`。
-- **模型层、算子替换与配置早退**：已注册 GLM 类（历史单文件 `models/glm5_next.py`，`v0.30.0` / `main` 为 `models/glm5next/`）串起 mHC、注意力与前馈；稀疏 MLA 在 `ops/` 包装算子并绑定 `attention/` 后端，跨卡分片与自定义算子基类 `CustomOp` 登记分别查 `distributed/` 与 `utils.py`。读 `platform.py` 更新模型配置对象 `model_config` 时，留意非 `npu` 设备或尚未传入 `model_config` 时的早退分支。
+顺着代码追一次真实请求时，抓住两条主线就够了：
 
-推理引擎围绕这套模型分工协作：scheduler 决定本轮算哪些请求、每条算几个 token；KV cache 管理器分配并维护历史状态的存储；模型执行器与昇腾后端在 NPU 上执行具体算子。接着读：
+- **执行入口与结果交接**：`worker/worker.py` 驱动模型运行器准备本轮张量（例外 B 基线与 `v0.30.0` 默认走一代运行器 `worker/model_runner_v1.py`，`v0.32.0rc` 默认切换二代运行器 `worker/v2/model_runner.py` 并保留 `worker/v1/model_runner.py` 回退，`v0.34.0` 与 `main` 物理移除一代运行器 `worker/v1/`）。读返回结果时注意两道分流——开启异步调度时要等设备算完才取结果；开启流水线并行时非末段卡只把中间张量传给下一段而不产词；只有当 `execute_model` 返回空值时，普通 `step` 才会另调 `sample_tokens`。
+- **模型层、算子替换与配置早退**：模型代码（例外 B 基线为单文件 `models/glm5_next.py`，`v0.30.0+` 重构为模块化目录 `models/glm5next/`）串起四路残差、两类注意力与混合专家；稀疏 MLA 在 `ops/` 包装算子并绑定 `attention/` 后端，跨卡分片与自定义算子登记分别在 `distributed/` 与 `utils.py`。查看 `platform.py` 更新模型配置时，注意非 `npu` 设备或尚未传入 `model_config` 时的早退分支。
+
+### GLM-5.3-Flash 六卷专题分册与交互入口
+
+本页和姊妹页[我们的部署](glm-5-3-flash-two-node.md)立住全案总图，其余六卷分册按机制深挖双机 16 卡全账本；想在 3D 硬件上直观对照双机布局或手算显存，可直接跳入[双机 42U 机柜 3D 透视](#/hardware?level=0)、[8 卡服务器主板与 HCCS 互联](#/hardware?level=2)与[交互式部署算账台](#/tools?tab=calculator)。
+
+| 专题分册 | 核心内容与承接账本 | 适用场景 |
+| --- | --- | --- |
+| [分册一：稀疏 MLA、KDA 与 Indexer](glm-5-3-flash-attention-and-dsa.md) | 34 层 KDA、11+1 层零维 NoPE 稀疏 MLA、kpool 四合一压池与 133K 访存账 | 深挖两类混合注意力原理与后端三条目注册 |
+| [分册二：mHC、SwiGLU、MoE 与 W8A8](glm-5-3-flash-mhc-and-moe.md) | 154,880 词表 TP8、mHC 四路残差与 20 轮 Sinkhorn、288 选 8 路由与量化双账本 | 核对骨干计算、激活参数与 W8A8 按层精度 |
+| [分册三：双池 KV 状态与 MTP 验稿](glm-5-3-flash-kv-and-mtp.md) | 640 逻辑块对齐、五组异构缓存池、首步 15 块借用与 MTP 1+3 验稿回退 | 排查短请求块浪费、MTP 回退与多组缓存 |
+| [分册四：双机 TP8/DP2/EP16 与通信](glm-5-3-flash-parallel-comm.md) | 三大 HCCL 通信域、218 同步边界、128 门槛 MC2/All-Gather 切换与空闲陪跑 | 定位跨机通信瓶颈、DP 步宽对齐与并行冲突 |
+| [分册五：PD 分离、卸载与外部缓存](glm-5-3-flash-pd-and-offload.md) | 非对称 1P1D 退化推演、Mooncake 五组交接、本机卸载与 KV Pool 门禁 | 规划长上下文 PD 分离、主机卸载或共享池 |
+| [分册六：昇腾接线、运行器与图编译](glm-5-3-flash-ascend-runtime.md) | 19 进程 Patch 装载、128+8192 双试跑显存三扣减与 7 档 ACLGraph 录图实录 | 排查冷启动失败、图回放退化与昇腾算子报错 |
+
+沿请求主线继续顺读：
 
 - 16 张卡怎样分组、每张卡放了什么、为什么要两台机器、KV cache 能装多少：[我们的部署](glm-5-3-flash-two-node.md)。
 - 一条请求怎样从提示词走到回答结束，每一站的形状、通信和字节：[一条请求](one-request.md)。
 - 多条请求同一步怎样拼在一起、宽度怎样补齐：[多条请求](concurrent-requests.md)。
 - 这些步骤各在哪个进程、经过哪些函数：[一条请求的代码路径](request-call-chain.md)。
 
+## 生产边界与防坑速查表
+
+| 常见误区或故障边界 | 真实行为与根因 | 正确做法与核对入口 |
+| --- | --- | --- |
+| 拿总参数乘 $8/288$ 算单 token 计算量，或混用 3133 亿与 320B | 路由专家占总参数 97.2%，但非专家全算层（89.2 亿）占激活参数一半以上；3133 亿/174 亿是主干，320B/18B 是含 MTP/视觉的模型卡口径 | 显存账看总参数与 EP 分摊，算力账看 174 亿激活参数，引用时写明口径 |
+| 按磁盘文件精度直接估算显存占用 | router、mHC 混合矩阵、KDA 短卷积与索引器位置偏置在文件里为 BF16，加载到卡上强制升为 FP32；索引器首跑还另建 54 MiB/卡 FP32 副本 | 显存必须按加载后精度加首跑副本核算，对照[权重精度表](#开销和什么时候别开) |
+| 认为 `num_key_value_heads=64` 代表存 64 份 K/V，或误开 RoPE | 11+1 层稀疏 MLA 仅存每 token 一条 512 维共享潜向量且关闭 RoPE；顺序信息靠 KDA 递推、压池偏置与因果掩码提供 | 勿按标准 MHA/GQA 公式估算 GLM KV 显存，详见[稀疏 MLA](#稀疏-mla先把历史压短再挑着读) |
+| 在历史绑定镜像 `db701c1f` 上跨版本移植 KDA 或打开 `PCP > 1` | `db701c1f` 的 KDA/MoE 算子替换挂在旧版本守卫下，且 KDA prefill 遇到 `prefill_context_parallel_size > 1` 直接报 `NotImplementedError` | 例外 B 绑定算例严格守 `db701c1f`；需 PCP 或新特性请切至 `v0.32.0rc+` 模块化食谱 |
+| 把 `db701c1f` 的 640 块长与 3,855 块算例直接套到 `v0.30.0+` 现网 | `v0.30.0+` 重构为 `models/glm5next/` 并改变缓存组、环形尾状态与 `SFA C8`/MRV2 规格，每块字节账已变 | 现网容量必须按对应版本的 `KVCacheSpec` 与冷启动 profile 实测重算 |
+
 ## 对照源码
 
 ### 怎么开
 
-模型形状由权重仓库的 `config.json.text_config` 决定，字段对应见「全模型形状总表」；架构注册由 `vllm_ascend/models/__init__.py` 完成 [C46]，加载方式与参数统一见[部署前提](glm-5-3-flash-two-node.md#部署前提)。
+模型形状由权重仓库的 `config.json.text_config` 决定，字段对应见「全模型形状总表」；架构注册由 `vllm_ascend/models/__init__.py` 完成 [C36]，加载方式与参数统一见[部署前提](glm-5-3-flash-two-node.md#部署前提)。
 
 ### 会报什么错
 
-排查模型执行异常时，先按 traceback 区分 KDA、稀疏 MLA、MoE 与 MTP，再查下方「源码位置」的对应入口。历史绑定镜像（`db701c1f`）有两道硬边界。第一，KDA（`KimiGatedDeltaNetAttention` → `AscendKimiGatedDeltaNetAttention`）与 `FusedMoE` 的算子替换均挂在 `vllm_version_is("0.23.0")` 分支下 [C10]，不能脱离配套上游版本单独移植。第二，KDA 的 prefill 入口检查上下文并行度，`prefill_context_parallel_size > 1` 时当场抛出 `NotImplementedError` [C47]。跨进程报错与超时的识别方法见[调用链的定位步骤](request-call-chain.md#出问题时判断它停在哪一站)。
+排查模型执行异常时，先按 traceback 区分 KDA、稀疏 MLA、MoE 与 MTP，再查下方「源码位置」的对应入口。历史绑定镜像（`db701c1f`）有两道硬边界。第一，KDA（`KimiGatedDeltaNetAttention` → `AscendKimiGatedDeltaNetAttention`）与 `FusedMoE` 的算子替换均挂在配套上游版本守卫下 [C10]，不能脱离配套版本单独移植。第二，KDA 的 prefill 入口检查上下文并行度，`prefill_context_parallel_size > 1` 时当场抛出 `NotImplementedError` [C37]。跨进程报错与超时的识别方法见[调用链的定位步骤](request-call-chain.md#出问题时判断它停在哪一站)。
 
 ### 开销和什么时候别开
 
@@ -468,19 +475,12 @@ file: glm-5-3-flash-fig-param-budget
 
 ### 版本差异
 
-**社区 `v0.30.0` 与 `main` 已将 GLM-5.3-Flash 重构为 `models/glm5next/` 模块化实现，但不改变本文固定模型配置和例外 B 镜像（`db701c1f`）的双机绑定算例。** 下表对照四版社区分支的模型代码、投影与缓存演进（`v0.23.0` 与 `v0.26.0rc` 维护分支对 `vllm_ascend/models/` 检索均无 GLM-5.3-Flash 模型文件）：
+**社区 `v0.30.0` 起已将 GLM-5.3-Flash 重构为 `models/glm5next/` 模块化实现，并在 `v0.32.0rc` / `v0.34.0` / `main` 持续演进 KDA PCP、细粒度投影切分与独立草稿缓存组，但不改变本文固定模型配置和例外 B 镜像（`db701c1f` + `vllm@0fc695fc`）的 3D 与双机绑定算例。** 完整四版本（`releases/v0.30.0 | releases/v0.32.0rc | releases/v0.34.0 | main`）演进矩阵由伴生版本切片自动合成展示；以下归档本页例外 B 固定配置与口径证据：
 
-| 核验维度 | `v0.23.0`（`2c59ff10` / `0fc695fc`） | `v0.26.0rc`（`2ed6cbba` / `568afb3a`） | `v0.30.0`（`c09d3e20` / `ced6857a`，主基线） | `main`（`8d6180e2` / `ba15685a`） |
-| --- | --- | --- | --- | --- |
-| 模型目录与类结构 | 无（绑定算例在镜像 `db701c1f` 单文件 `models/glm5_next.py`） | 无 | 模块化拆至 `models/glm5next/`；KDA 由 `Glm5NextLinearAttention` 实现，要求 BF16 激活、`head_dim=128`、卷积宽度 2–4（投机时须为 4，最多 7 候选） | 延续 `models/glm5next/`，新增 `kda_input_projection_tp.py` 与 `recoverssm_*` |
-| KDA / MLA 投影融合 | — | — | KDA 六路输入合为 `in_proj_qkvbfg_a`（`kda.py#L171-L185`）；MLA 改用融合输入投影且 `kv_b_proj` 设 `quant_config=None`（`attention.py#L183-L220`）[C40] | `in_proj_qkvbfg_a` 扩展支持细粒度 `qkv_iproj_tensor_parallel_size`（`KDAInputProjectionTP`，`kda.py#L299-L325`）[C43] |
-| 索引器缓存与 Runner 限制 | — | — | 池 K 用 BF16、尾状态改 FP32 环形缓冲；官方教程要求 Runner V1（`VLLM_USE_V2_MODEL_RUNNER=0`）并给出 Prefill `enable_dsa_cp: true` 配方 [S42][S52] | 官方教程全面切换至 **Model Runner V2**（`VLLM_USE_V2_MODEL_RUNNER=1`），A3 PD Prefill 支持 `PCP8/TP1` 与 BF16 SSM 状态 [S45] |
-| 显存与算例口径边界 | 不适用 | 不适用 | 缓存组与规格已重构，显存预算须按 `v0.30.0` 实际 `KVCacheSpec` 与 profile 重算，不直接沿用旧镜像 3,855 块算例 | 同 `v0.30.0`，须按 MRV2 与新规格另行核定 |
-
-- 模型形状取自 `zai-org/GLM-5.3-Flash` 在 revision `690b705278a3a58e538fcb37c2ca8b5f9511213c` 的 `config.json` [S1]，`moe_router_dtype=float32` 也在其中。[来源基线](../sources/glm-5-3-flash-baseline.md)同样以 `690b7052` 为当前配置钉点，并归档了它与旧 revision `eb9eb208` 及 glm-flow 母版副本的一致性比对记录。
-- 模型卡标称总参数 320B、激活参数 18B [S2]。本页的 3133 亿、174 亿、3213 亿按配置里的形状逐项相乘得出 [D]；HF 固定快照的参数总数是 321323031390，约 3213 亿，不包含量化缩放数组（来源 38）。18B 对应「主干 173.77 亿 + MTP 3.86 亿 = 177.63 亿」是按数字反推的口径 [I]；换成主干加视觉编码器（173.77 + 5.64 = 179.41 亿）也约等于 18B。模型卡用的是哪种，待核：缺模型卡的口径说明。
-- 量化仓库 `Eco-Tech/GLM-5.3-Flash-w8a8` 在 `9e55cbc8` 的 `text_config` 与原模型一致 [S3]。逐层精度以固定量化描述为准：来源 36 是 `9e55cbc8`，来源 37 是 `3121f187`，两版 12 个稀疏层（含 MTP）的 Q 压缩、KV 压缩、Q 展开和输出投影由 `FLOAT` 改为 `W8A8_DYNAMIC`。`FLOAT` 表示不走该量化方法，不等于一律 FP32；具体类型见构造代码和上表。
-- 执行侧按 `vllm-ascend@db701c1f` 读，控制流按 `vllm@0fc695fc`（即 v0.23.0）读。KDA 层在模型里声明上游 `KimiGatedDeltaNetAttention`，vLLM 为 0.23.0 时被替换成 `AscendKimiGatedDeltaNetAttention` [C10]，本基线实际执行昇腾版。同一个 `glm5_next.py` 里还有一个 `AscendGlm5NextLinearAttention` 类，它不在这条执行路径上，核对 KDA 时读 `kimi_kda.py`。
+- 模型形状取自 `zai-org/GLM-5.3-Flash` 在 revision `690b705278a3a58e538fcb37c2ca8b5f9511213c` 的 `config.json` [S1]，`moe_router_dtype=float32` 也在其中。[来源基线](../sources/glm-5-3-flash-baseline.md)同样以 `690b7052` 为当前配置钉点，并归档了原始抓取快照（来源 28）。
+- 模型卡标称总参数 320B、激活参数 18B [S2]。本页的 3133 亿、174 亿、3213 亿按配置里的形状逐项相乘得出 [D]；HF 固定快照的参数总数是 321323031390，约 3213 亿，不包含量化缩放数组（来源 31）。18B 对应「主干 173.77 亿 + MTP 3.86 亿 = 177.63 亿」是按数字反推的口径 [I]；换成主干加视觉编码器（173.77 + 5.64 = 179.41 亿）也约等于 18B。模型卡用的是哪种，待核：缺模型卡的口径说明。
+- 量化仓库 `Eco-Tech/GLM-5.3-Flash-w8a8` 在 `9e55cbc8` 的 `text_config` 与原模型一致 [S3]。逐层精度以固定量化描述为准：来源 29 是 `9e55cbc8`，来源 30 是 `3121f187`，两版 12 个稀疏层（含 MTP）的 Q 压缩、KV 压缩、Q 展开和输出投影由 `FLOAT` 改为 `W8A8_DYNAMIC`。`FLOAT` 表示不走该量化方法，不等于一律 FP32；具体类型见构造代码和上表。
+- 执行侧按 `vllm-ascend@db701c1f` 读，控制流按 `vllm@0fc695fc` 读。KDA 层在模型里声明上游 `KimiGatedDeltaNetAttention`，在配套版本守卫下替换为 `AscendKimiGatedDeltaNetAttention` [C10]，本基线实际执行昇腾版。同一个 `glm5_next.py` 里还有一个 `AscendGlm5NextLinearAttention` 类，它不在这条执行路径上，核对 KDA 时读 `kimi_kda.py`。
 - mHC 的 Sinkhorn 迭代、入口权重（sigmoid）、写回权重（2 × sigmoid，Python 侧只传入系数 2.0）及入口无增益 RMSNorm，均在融合算子 `npu_hc_pre_v2` 内完成。Python 侧只看得到迭代轮数 20 等入参，本页按这些运算的定义讲 [I]；待核：该算子的 AscendC 源码。
 - 「每个通道至少保留 $e^{-5} \approx 0.7\%$」由遗忘门公式 $-5 \cdot \sigma(\cdot)$ 的取值范围 $(-5, 0)$ 推出 [D]。
 - DeepSeek-V3.2 技术报告第 2.1 节的 DSA 按 $I = \sum_j w_j \cdot \text{ReLU}(q_j \cdot k)$ 给每个历史 token 打分，按 token 选前 2048 个 [S22]。本基线的 GLM 则走 `ops/glm5_next_lightning_indexer.py`：NPU 上满足输入条件时进入 triton 路径，否则走同一文件的 PyTorch 回退；两条路径都直接合成头加权查询再点乘池 K。补尾固定执行，配置的 `index_kpool_always_select_tail=true` 与这一行为一致；运行时由算子直接决定补尾。
@@ -506,7 +506,7 @@ file: glm-5-3-flash-fig-param-budget
 
 indexer 的池分数是 $\sum_j w_j \times (q_j \cdot \text{池 } K)$；实现先合成 $\bar{q} = \sum_j w_j q_j$，再点乘池 K。原版 DSA 在各头点积后先做 ReLU（负值置零），本基线直接加权。压池、选位置分属两个算子；选池、展开和补尾由后一个算子一起完成，调用位置见下表。
 
-MTP 的量化描述启用旋转时，隐藏输入在 `hnorm` 前经过 `rot`。这里两个 W8A8 revision 都设置了 `is_rot_used=true`，因此该步骤实际纳入它们的代码路径；旋转矩阵的容量在部署账中单列。预测层后的 `SharedHead.forward` 只做 RMSNorm，词表投影由 `compute_logits` 另行调用（来源 24、39）。
+MTP 的量化描述启用旋转时，隐藏输入在 `hnorm` 前经过 `rot`。这里两个 W8A8 revision 都设置了 `is_rot_used=true`，因此该步骤实际纳入它们的代码路径；旋转矩阵的容量在部署账中单列。预测层后的 `SharedHead.forward` 只做 RMSNorm，词表投影由 `compute_logits` 另行调用（来源 24–25、32）。
 
 | 想核对的结构 | 读哪里 |
 |---|---|
@@ -516,9 +516,9 @@ MTP 的量化描述启用旋转时，隐藏输入在 `hnorm` 前经过 `rot`。�
 | MLA 的压缩投影、RoPE 维为 0 时不建位置编码、索引器 Q/K/头权重与两份缓存 | `AscendGlm5NextMLAAttention`、`AscendGlm5NextIndexer`（来源 11–12）[C11] |
 | 写状态、逐通道压池并写入池 K；头加权查询、选池、展开与补尾 | `ops/glm5_next_kpool_state_compress.py`、`ops/glm5_next_lightning_indexer.py`（及 `triton/` 同名文件）、`glm5_next.py#L1186-L1205`（来源 13–14、26–27）[C13] |
 | 稠密 MLP、共享专家与 MoE 的构造，router 建成 FP32，sigmoid 打分与 2.5 缩放 | `AscendGlm5NextMLP`、`AscendGlm5NextMoE`、上游 `grouped_topk`、`ops/fused_moe/experts_selector.py`（来源 15–17）[C15] |
-| MTP 层的两路输入与单层结构、embedding 共享条件与 `lm_head` 复用 | `vllm_ascend/models/glm5_next_mtp.py`、`spec_decode/llm_base_proposer.py`（来源 18–19）[C18] |
+| MTP 层的两路输入与单层结构、embedding 共享条件与 `lm_head` 复用 | `vllm_ascend/models/glm5_next_mtp.py`、`spec_decode/llm_base_proposer.py`（来源 18–19、24–25）[C18] |
 | 部署时逐层量化判断与 W8A8 动态量化 | `quantization/modelslim_config.py`、`quantization/methods/w8a8_dynamic.py`（来源 20–21）[C20] |
-| 稀疏 MLA 打包缓存直传、`TND`/`PA_BSND` 布局与 `aclnnSparseFlashAttention` | `indexer_kpool_mla_v1.py#L1065-L1104`、`device_op.py#L719-L793`、`torch_binding.cpp#L2848-L2860`（来源 48–51）[C48][C51] |
-| `v0.30.0` / `main` 的 `models/glm5next/` 投影融合与细粒度 TP | `c09d3e20`：`kda.py#L171-L185`、`attention.py#L183-L220`；`8d6180e2`：`kda.py#L299-L325`（来源 40–41、43–44） |
+| 稀疏 MLA 打包缓存直传、`TND`/`PA_BSND` 布局与 `aclnnSparseFlashAttention` | `indexer_kpool_mla_v1.py#L1065-L1104`、`device_op.py#L719-L793`、`torch_binding.cpp#L2848-L2860`、`sparse_flash_attention_torch_adpt.h`（来源 38–41）[C38][C41] |
+| `v0.30.0` 主基线 `models/glm5next/` 投影融合与官方教程入口 | `c09d3e20`：`kda.py#L171-L185`、`attention.py#L183-L220`、`GLM5.3-Flash.md`（来源 33–35、42） |
 
 补充核对：可见完整池数在 `ops/glm5_next_lightning_indexer.py#L244-L250`（来源 27）计算，仅描述该文件所示路径。草拟步骤的查询行数裁切在 `models/glm5_next.py#L1191-L1199`（来源 26）：非 FULL 路径取 `min(attn_metadata.num_actual_tokens, positions.shape[0])`，FULL 路径保留捕获时的固定形状。

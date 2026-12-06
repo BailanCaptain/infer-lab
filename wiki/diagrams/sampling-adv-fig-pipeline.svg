@@ -57,7 +57,7 @@
   <text x="307" y="383" text-anchor="middle" font-size="13.5" font-weight="700" fill="#8f3229">5 – 28 ms（大 k / 混合 k 退化）</text>
 
   <text x="16" y="422" font-size="13.5" fill="#4d5652">回退条件：<tspan font-family="var(--font-mono)" font-weight="700" fill="#17211f">VLLM_BATCH_INVARIANT=1</tspan> 退回上游原生路径</text>
-  <text x="16" y="448" font-size="13.5" fill="#4d5652">演进：main MRV2 在非 310P 上重启用新版融合算子</text>
+  <text x="16" y="448" font-size="13.5" fill="#4d5652">演进：v0.32.0rc+ / v0.34+ MRV2 非 310P 重启融合算子</text>
   <text x="16" y="472" font-size="13.5" fill="#8f3229">混入任意 1 条随机请求即打破 all_greedy 整批快退</text>
 
   <!-- Vertical divider -->

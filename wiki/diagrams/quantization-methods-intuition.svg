@@ -15,7 +15,7 @@
 
 <!-- Top Numeric Transformation Strip: [-2, 3] / 0.5 -> [-4, 6] -->
 <rect x="14" y="10" width="872" height="104" rx="10" fill="#fbfaf6" stroke="#d8d8cf" stroke-width="1.3"/>
-<text x="28" y="34" font-size="15" font-weight="700" fill="#17211f">单次缩放变换示意（设 scale s = 0.5）：[-2, 3] ÷ 0.5 → 低位编码 [-4, 6] ＋ 保存系数 s = 0.5</text>
+<text x="28" y="34" font-size="15" font-weight="700" fill="#17211f">单次缩放变换示意（设缩放系数 s = 0.5）：[-2, 3] ÷ 0.5 → 低位编码 [-4, 6] ＋ 保存系数 s = 0.5</text>
 
 <rect x="28" y="46" width="196" height="56" rx="7" fill="#ffffff" stroke="#66716d" stroke-width="1.2"/>
 <text x="80" y="79" text-anchor="middle" font-size="12.5" font-weight="700" fill="#17211f">原值 x</text>
@@ -58,14 +58,14 @@
 <text x="150" y="227" text-anchor="middle" font-size="12" fill="#4d5652">按通道或分组（如 g=128）定尺</text>
 
 <rect x="294" y="164" width="262" height="76" rx="7" fill="#ffffff" stroke="#c78300" stroke-width="1.2"/>
-<text x="425" y="185" text-anchor="middle" font-size="12.5" font-weight="700" fill="#936300">② HBM 常驻保存（跨轮次复用）</text>
-<text x="425" y="207" text-anchor="middle" font-family="var(--font-mono)" font-size="12" font-weight="700" fill="#17211f">保存 [q_W 打包整数/FP8] + [s_W]</text>
-<text x="425" y="227" text-anchor="middle" font-size="12" fill="#4d5652">服务期只读共享，可能转 NZ 分块</text>
+<text x="425" y="185" text-anchor="middle" font-size="12.5" font-weight="700" fill="#936300">② 高带宽显存 HBM 常驻保存</text>
+<text x="425" y="207" text-anchor="middle" font-family="var(--font-mono)" font-size="12" font-weight="700" fill="#17211f">保存 [低位权重 q_W] + [系数 s_W]</text>
+<text x="425" y="227" text-anchor="middle" font-size="12" fill="#4d5652">服务期只读共享，可能转分形排布 NZ</text>
 
 <rect x="578" y="164" width="294" height="76" rx="7" fill="#fff4cf" stroke="#c78300" stroke-width="1.3"/>
-<text x="725" y="185" text-anchor="middle" font-size="12.5" font-weight="700" fill="#936300">③ 读取 s_W 位置：每轮 Linear / MoE</text>
-<text x="725" y="207" text-anchor="middle" font-size="12" fill="#17211f">W4A16 反量化读 s_W；W8A8 在乘加</text>
-<text x="725" y="227" text-anchor="middle" font-size="12" fill="#936300">出口联合乘 s_W·s_A 还原输出幅度</text>
+<text x="725" y="185" text-anchor="middle" font-size="12.5" font-weight="700" fill="#936300">③ 读取 s_W：每轮线性层 / 专家层</text>
+<text x="725" y="207" text-anchor="middle" font-size="12" fill="#17211f">4 位权重量化反量化读 s_W；双 8 位</text>
+<text x="725" y="227" text-anchor="middle" font-size="12" fill="#936300">乘加出口联合乘 s_W·s_A 还原幅度</text>
 <g fill="none" stroke="#c78300" stroke-width="1.7" marker-end="url(#qm-amber)">
   <line x1="272" y1="202" x2="292" y2="202"/>
   <line x1="556" y1="202" x2="576" y2="202"/>
@@ -80,17 +80,17 @@
 <rect x="28" y="302" width="244" height="76" rx="7" fill="#ddf4ef" stroke="#087f73" stroke-width="1.2"/>
 <text x="150" y="323" text-anchor="middle" font-size="12.5" font-weight="700" fill="#065f56">① 本轮前向层内实时产生</text>
 <text x="150" y="345" text-anchor="middle" font-size="12" fill="#17211f">本批激活 x ÷ s_A → 瞬时编码 q_A</text>
-<text x="150" y="365" text-anchor="middle" font-size="12" fill="#4d5652">静态读校准 s_A 或动态 per-token 现算</text>
+<text x="150" y="365" text-anchor="middle" font-size="12" fill="#4d5652">静态读校准系数，或动态逐词元现算</text>
 
 <rect x="294" y="302" width="262" height="76" rx="7" fill="#ffffff" stroke="#087f73" stroke-width="1.2"/>
 <text x="425" y="323" text-anchor="middle" font-size="12.5" font-weight="700" fill="#065f56">② 临时缓冲（仅活当前算子步）</text>
-<text x="425" y="345" text-anchor="middle" font-family="var(--font-mono)" font-size="12" font-weight="700" fill="#17211f">暂存本批 [q_A] + [s_A]</text>
+<text x="425" y="345" text-anchor="middle" font-family="var(--font-mono)" font-size="12" font-weight="700" fill="#17211f">暂存本批 [低位激活 q_A] + [s_A]</text>
 <text x="425" y="365" text-anchor="middle" font-size="12" fill="#4d5652">算完本层即丢弃，不占跨步缓存</text>
 
 <rect x="578" y="302" width="294" height="76" rx="7" fill="#ddf4ef" stroke="#087f73" stroke-width="1.3"/>
 <text x="725" y="323" text-anchor="middle" font-size="12.5" font-weight="700" fill="#065f56">③ 读取 s_A 位置：紧接的矩阵乘出口</text>
-<text x="725" y="345" text-anchor="middle" font-size="12" fill="#17211f">Cube 完成 q_A×q_W 低位累加后当场</text>
-<text x="725" y="365" text-anchor="middle" font-size="12" fill="#065f56">读取本批 s_A 缩放回 BF16/FP16 输出</text>
+<text x="725" y="345" text-anchor="middle" font-size="12" fill="#17211f">矩阵核 Cube 低位乘加后当场读取</text>
+<text x="725" y="365" text-anchor="middle" font-size="12" fill="#065f56">本批 s_A 还原回 16 位浮点输出</text>
 <g fill="none" stroke="#087f73" stroke-width="1.7" marker-end="url(#qm-teal)">
   <line x1="272" y1="340" x2="292" y2="340"/>
   <line x1="556" y1="340" x2="576" y2="340"/>
@@ -103,19 +103,19 @@
 <text x="54" y="429" font-size="14.5" font-weight="700" fill="#17211f">缓存轨（KV Cache）：本步写块池时量化编码 → 跨生成步长期保留并由后续步读取（与 W/A 独立）</text>
 
 <rect x="28" y="440" width="244" height="76" rx="7" fill="#e8edff" stroke="#4c65b6" stroke-width="1.2"/>
-<text x="150" y="461" text-anchor="middle" font-size="12.5" font-weight="700" fill="#3a4f93">① 本步写 KV 池时量化</text>
-<text x="150" y="483" text-anchor="middle" font-size="12" fill="#17211f">新位置 K, V ÷ s_C → 历史编码 q_C</text>
-<text x="150" y="503" text-anchor="middle" font-size="12" fill="#4d5652">如 C8 (INT8/FP8) 独立配置开启</text>
+<text x="150" y="461" text-anchor="middle" font-size="12.5" font-weight="700" fill="#3a4f93">① 本步写入历史缓存池时量化</text>
+<text x="150" y="483" text-anchor="middle" font-size="12" fill="#17211f">新位置键值 ÷ s_C → 历史编码 q_C</text>
+<text x="150" y="503" text-anchor="middle" font-size="12" fill="#4d5652">如 8 位缓存 C8 须独立开关启用</text>
 
 <rect x="294" y="440" width="262" height="76" rx="7" fill="#ffffff" stroke="#4c65b6" stroke-width="1.2"/>
 <text x="425" y="461" text-anchor="middle" font-size="12.5" font-weight="700" fill="#3a4f93">② 分页块池驻留（写后跨步保留）</text>
-<text x="425" y="483" text-anchor="middle" font-family="var(--font-mono)" font-size="12" font-weight="700" fill="#17211f">块内保存历史 [q_C] + [s_C]</text>
+<text x="425" y="483" text-anchor="middle" font-family="var(--font-mono)" font-size="12" font-weight="700" fill="#17211f">块内保存历史 [编码 q_C] + [s_C]</text>
 <text x="425" y="503" text-anchor="middle" font-size="12" fill="#4d5652">随请求存活至结束退场才回收</text>
 
 <rect x="578" y="440" width="294" height="76" rx="7" fill="#e8edff" stroke="#4c65b6" stroke-width="1.3"/>
-<text x="725" y="461" text-anchor="middle" font-size="12.5" font-weight="700" fill="#3a4f93">③ 读取 s_C 位置：后续步 Attention</text>
+<text x="725" y="461" text-anchor="middle" font-size="12.5" font-weight="700" fill="#3a4f93">③ 读取 s_C 位置：后续步注意力计算</text>
 <text x="725" y="483" text-anchor="middle" font-size="12" fill="#17211f">第 t+1, t+2… 步回读历史分页块时</text>
-<text x="725" y="503" text-anchor="middle" font-size="12" fill="#3a4f93">读取 s_C 解释近似 K/V（W8A8 不含 C8）</text>
+<text x="725" y="503" text-anchor="middle" font-size="12" fill="#3a4f93">读 s_C 还原键值（双 8 位不含缓存）</text>
 <g fill="none" stroke="#4c65b6" stroke-width="1.7" marker-end="url(#qm-indigo)">
   <line x1="272" y1="478" x2="292" y2="478"/>
   <line x1="556" y1="478" x2="576" y2="478"/>

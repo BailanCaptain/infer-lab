@@ -4,9 +4,10 @@
  * lint 只管格式，这里管「行号是不是真的」，是 F001 AC4 的自动化部分。
  */
 import { parseRawRef, parseRepoRef } from "../../src/content/wiki/schema";
+import type { VersionSlice } from "../../src/content/wiki/slices";
 import { type LoadedDiagram, specPins } from "./diagrams";
 import { type BlobRead, resetNegativeCommitCache, warmBlobs } from "./git";
-import type { WikiPage } from "./pages";
+import { composeWikiPage, type WikiPage } from "./pages";
 import { isGitRepoRoot } from "./repo-roots";
 
 export type RefVerdict =
@@ -78,9 +79,10 @@ export function warmPageSources(
   }
 }
 
-export function auditPage(page: WikiPage, deps: AuditDeps): RefAudit[] {
-  const raw = deps.readRaw(page.fm.id, page.fm.rawSources);
-  return page.fm.sources.map((ref): RefAudit => {
+export function auditPage(page: WikiPage, deps: AuditDeps, slice?: VersionSlice | null): RefAudit[] {
+  const effective = slice && !page.sliceFile ? composeWikiPage(page, slice) : page;
+  const raw = deps.readRaw(effective.fm.id, effective.fm.rawSources);
+  return effective.fm.sources.map((ref): RefAudit => {
     const local = parseRawRef(ref);
     if (local) {
       if (!deps.readSnapshot) throw new Error("未配置 raw 快照校验器");

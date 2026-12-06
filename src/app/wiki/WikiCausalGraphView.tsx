@@ -116,18 +116,18 @@ const CORE_26_STAGES: ReadonlyArray<{
 const CORE_CARD_VISIBLE_LIMIT = 4;
 
 const CHAPTER_SHORT_LABEL: Readonly<Record<string, string>> = {
-  guide: "全景与上线",
-  models: "单层与多模态",
-  inference: "调度与 KV",
-  hardware: "硬件与量化",
-  distributed: "并行与通信",
-  disaggregation: "PD 与外置 KV",
-  architecture: "两仓与图编译",
-  performance: "基准与调参",
+  models: "穿过模型",
+  inference: "推理机制",
+  execution: "引擎链路",
+  hardware: "硬件量化",
+  distributed: "并行通信",
+  disaggregation: "卸载与分离",
+  onboarding: "上线冷启动",
+  performance: "调参排障",
   cases: "异构全案",
-  references: "版本与档案",
   rfork: "RFork 专题",
   params: "参数字典",
+  references: "实测档案",
 };
 
 const QUICK_CHIP_VISIBLE_LIMIT = 8;
@@ -1362,7 +1362,7 @@ function Core26RoadmapView({
 
       {visibleCount === 0 ? (
         <p className="wiki-graph-empty-filter" role="status">
-          Core-26 主线中没有匹配「{trimmed}」的文章，可切换到「12 章全景 + 连线因果图」在全库 185 页中查找。
+          Core-26 主线中没有匹配「{trimmed}」的文章，可切换到「13 章全景 + 连线因果图」在全库中查找。
         </p>
       ) : (
         <div className="wiki-roadmap-grid">
@@ -1951,7 +1951,7 @@ export function WikiCausalGraphPanel({
 
           <details
             className="wiki-graph-all12-drawer"
-            aria-label="12 章知识分区目录总览"
+            aria-label="13 章知识分区目录总览"
             open={Boolean(nodeQuery.trim())}
           >
             <summary>

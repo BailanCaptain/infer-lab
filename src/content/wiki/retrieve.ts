@@ -23,6 +23,7 @@ import type { HastNode, MarkdownLinkAstNode } from "./markdown";
 import { pageDisplayTitle } from "./param-display";
 import { buildAdjacency } from "./relations";
 import { type ReaderSearchIndex, type Relation, readerSearchIndexSchema } from "./schema";
+import { composePageWithVersionSlice, type VersionSlice } from "./slices";
 
 export interface PageIndex {
   id: string;
@@ -39,6 +40,8 @@ export interface PageIndex {
   related?: string[];
   /** 正文原文，用于关键词匹配 */
   text: string;
+  /** 可选外部版本切片；若传入且 text 尚未预合成，则由 buildIndex 统一合成进正文倒排 */
+  versionSlice?: VersionSlice | null | undefined;
 }
 
 export interface Hit {
@@ -277,7 +280,10 @@ export function buildIndex(pages: PageIndex[]): Index {
       ...(p.displayTitle && p.displayTitle !== p.title ? [p.displayTitle] : []),
       ...p.aliases,
     ].join(" ");
-    const fields = [titleField, p.summary, p.text];
+    const effectiveText = p.versionSlice
+      ? composePageWithVersionSlice({ id: p.id, body: p.text, sources: [] }, p.versionSlice).body
+      : p.text;
+    const fields = [titleField, p.summary, effectiveText];
     const len: FieldTf = [0, 0, 0];
     fields.forEach((text, f) => {
       const ts = terms(text);

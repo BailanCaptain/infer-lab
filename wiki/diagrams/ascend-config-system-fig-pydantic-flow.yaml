@@ -1,8 +1,8 @@
 mode: native-svg
 id: ascend-config-system-fig-pydantic-flow
 caption: >-
-  AscendConfig 从 v0.23.0 到 main 的配置收口与严格校验演进：左侧以比例柱状图对比 envs.py 环境变量从 21 条收口至 12 条（带 VLLM_ASCEND_ 前缀从 9 条减至 1 条），右侧展示强类型子配置从 8 组扩至 v0.30.0 的 12 组与 main 的 14 组（另含 runtime_config），并标明非空 JSON 纳入编译缓存 hash 与进程级隔离边界。
-size: [900, 420]
+  AscendConfig 从 v0.30.0 到 v0.32.0rc、v0.34.0 与 main 的配置收口与严格校验演进：左侧以比例柱状图对比 envs.py 环境变量从 14 条收口至 11 条（带 VLLM_ASCEND_ 前缀从 3 条减至 1 条），右侧展示 Pydantic 强类型子配置从 v0.30.0 的 12 组扩至 v0.32.0rc 的 14 项与 v0.34.0 / main 的 16 项，并标明非空 JSON 纳入编译缓存 hash 与进程级隔离边界。
+size: [900, 440]
 pins:
   - source: 'vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L562-L625'
     symbols: [model_config, ConfigDict]
@@ -11,4 +11,10 @@ pins:
   - source: 'vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L1795-L1951'
     symbols: [init_ascend_config, _ASCEND_CONFIG, clear_enable_sp, get_ascend_config]
   - source: 'vllm-ascend@c09d3e20:vllm_ascend/envs.py#L38-L90'
-    symbols: [env_variables, DYNAMIC_EPLB]
+    symbols: [env_variables, VLLM_ASCEND_ENABLE_BATCH_MEMCPY]
+  - source: 'vllm-ascend@8b228fa5:vllm_ascend/envs.py#L31-L75'
+    symbols: [env_variables, VLLM_ASCEND_ENABLE_BATCH_MEMCPY]
+  - source: 'vllm-ascend@7f89bbb5:vllm_ascend/envs.py#L51-L93'
+    symbols: [env_variables, VLLM_ASCEND_ENABLE_BATCH_MEMCPY]
+  - source: 'vllm-ascend@9228f19e:vllm_ascend/envs.py#L51-L93'
+    symbols: [env_variables, VLLM_ASCEND_ENABLE_BATCH_MEMCPY]

@@ -1,6 +1,6 @@
 layout: figure
 id: block-allocation
-caption: 一个只有 7 块可借的小池子（0 号块开机就被摘出来当占位，不在队里），走四步。① A 从队头借走块 1、2，两块的引用计数从 0 变 1。② B 的开头和 A 一样，直接共用 A 已经写满的块 1，计数变 2；B 的后半段不同，另从队头借块 3。虚线表示两条请求指着同一块。③ A 结束，倒着还：块 2 计数降到 0，排回队尾；块 1 只降到 1，B 还在用，不回队。④ B 结束，块 3、块 1 计数都降到 0，按倒序排回队尾。归还只改计数和排队位置，块里的数据不擦；排回队尾的位置按 v0.23 的规则画。
+caption: 一个只有 7 块可借的小池子（0 号块开机就被摘出来当占位，不在队里），走四步。① A 从队头借走块 1、2，两块的引用计数从 0 变 1。② B 的开头和 A 一样，直接共用 A 已经写满的块 1，计数变 2；B 的后半段不同，另从队头借块 3。虚线表示两条请求指着同一块。③ A 结束，倒着还：已登记哈希的块 2 计数降到 0，排回队尾保留复用机会；块 1 只降到 1，B 还在用，不回队。④ B 结束，已登记哈希的块 3、块 1 计数都降到 0，按倒序排回队尾（无哈希的未满尾块则插回队头优先重用）。归还只改计数和排队位置，块里的数据不擦。
 size: [900, 492]
 items:
   # ① A 借 2 块
@@ -53,11 +53,11 @@ texts:
   - { at: [560, 134], text: 0 号块是占位块，永不借出, size: 12, note: true }
   - { at: [560, 470], text: 块 1 的数据还在，被取走前仍可命中, size: 12, note: true }
 pins:
-  - source: vllm@0fc695fc:vllm/v1/core/block_pool.py#L130-L177
+  - source: vllm@ced6857a:vllm/v1/core/block_pool.py#L143-L198
     symbols: [free_block_queue, null_block]
-  - source: vllm@0fc695fc:vllm/v1/core/block_pool.py#L333-L363
+  - source: vllm@ced6857a:vllm/v1/core/block_pool.py#L664-L695
     symbols: [get_new_blocks, popleft_n]
-  - source: vllm@0fc695fc:vllm/v1/core/block_pool.py#L365-L441
+  - source: vllm@ced6857a:vllm/v1/core/block_pool.py#L749-L800
     symbols: [touch, free_blocks, append_n]
-  - source: vllm@0fc695fc:vllm/v1/core/single_type_kv_cache_manager.py#L363-L378
+  - source: vllm@ced6857a:vllm/v1/core/single_type_kv_cache_manager.py#L573-L586
     symbols: [free, reversed]

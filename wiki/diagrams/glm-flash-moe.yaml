@@ -6,9 +6,9 @@ frames:
   - { at: [34, 192], size: [555, 234], label: 路由专家池 · 288 个 }
   - { at: [646, 192], size: [220, 234], label: 共享分支 }
 items:
-  - { at: [326, 30], size: [249, 42], text: 当前 token 的隐藏向量, tone: token }
-  - { at: [88, 114], size: [208, 42], text: router 打分，选前 8 个, style: plain }
-  - { at: [390, 334], size: [160, 66], text: 其余 280 个, sub: 本 token 不选, tone: weight, style: faded }
+  - { at: [326, 30], size: [249, 42], text: 当前词元的隐藏向量, tone: token }
+  - { at: [88, 114], size: [208, 42], text: 路由器打分，选前 8 个, style: plain }
+  - { at: [390, 334], size: [160, 66], text: 其余 280 个, sub: 本词元不选, tone: weight, style: faded }
   - { at: [688, 246], size: [136, 44], text: 共享专家 × 1, tone: weight }
   - { at: [85, 356], size: [250, 44], text: 8 路输出按路由权重组合, style: plain }
 rows:

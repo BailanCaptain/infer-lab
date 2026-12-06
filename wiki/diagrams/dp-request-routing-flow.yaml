@@ -1,19 +1,19 @@
 layout: figure
 id: dp-request-routing-flow
-caption: 图示 v0.23 的普通文本生成路径。虚线是计数走的路，实线是请求走的路。① 两组引擎在每一步前后把 waiting、running 两个条数报给协调器，数没变就不报；② 协调器按默认最小间隔 100 ms 轮询推送，还受统计聚合等待影响；③ 前端收到推送，整张换掉计数表；④ 前端按表打分，把请求送进那组引擎的输入队列，引擎在下一次处理输入队列时才把它收进 waiting。
+caption: 虚线是负载计数回传路径，实线是请求下发路径。① 各组引擎核心（EngineCore）在每步前后把排队、在算条数与键值缓存占用率报给数据并行（DP）协调器，数值没变就不报；② 协调器按默认最小间隔 100 ms 轮询推送（并含约 50 ms 聚合等待）；③ 前端服务进程收到后替换整张快照表（但保留本地在途计数兜底）；④ 前端打分选组，经进程间队列送往目标引擎输入队列，引擎在下一圈开头才收进排队队列。
 size: [900, 470]
 frames:
-  - { at: [20, 60], size: [250, 330], label: 前端 · node0 的 API server, inside: true }
-  - { at: [600, 60], size: [282, 150], label: DP0 · EngineCore, inside: true }
-  - { at: [600, 240], size: [282, 150], label: DP1 · EngineCore, inside: true }
+  - { at: [20, 60], size: [250, 330], label: 前端 · 接口服务进程, inside: true }
+  - { at: [600, 60], size: [282, 150], label: DP0 · 引擎核心进程, inside: true }
+  - { at: [600, 240], size: [282, 150], label: DP1 · 引擎核心进程, inside: true }
 items:
-  - { at: [44, 104], size: [200, 60], text: 选组, sub: 看请求头，没有就打分, tone: token }
-  - { at: [44, 300], size: [200, 60], text: 计数表, sub: '每组 (waiting, running)', tone: control, style: plain }
-  - { at: [612, 104], size: [100, 60], text: 输入队列, sub: 这一步里到的, style: plain }
-  - { at: [732, 104], size: [140, 60], text: scheduler, sub: waiting · running, tone: control }
-  - { at: [612, 284], size: [100, 60], text: 输入队列, sub: 这一步里到的, style: plain }
-  - { at: [732, 284], size: [140, 60], text: scheduler, sub: waiting · running, tone: control }
-  - { at: [320, 380], size: [230, 56], text: DP 协调器, sub: 汇总两组的条数, tone: comm }
+  - { at: [44, 104], size: [200, 60], text: 路由选组, sub: 看请求头，没有就打分, tone: token }
+  - { at: [44, 300], size: [200, 60], text: 本地计数表, sub: 快照条数 + 缓存占用率, tone: control, style: plain }
+  - { at: [612, 104], size: [100, 60], text: 输入队列, sub: 本步新到的, style: plain }
+  - { at: [732, 104], size: [140, 60], text: 调度器, sub: 排队 · 在算队列, tone: control }
+  - { at: [612, 284], size: [100, 60], text: 输入队列, sub: 本步新到的, style: plain }
+  - { at: [732, 284], size: [140, 60], text: 调度器, sub: 排队 · 在算队列, tone: control }
+  - { at: [320, 380], size: [230, 56], text: 数据并行协调器, sub: 汇总并推送各组状态, tone: comm }
 links:
   # 请求走的路
   - { from: [244, 126], to: [610, 126], tone: token }
@@ -32,5 +32,5 @@ badges:
   - { at: [290, 370], n: 3, tone: comm }
   - { at: [430, 126], n: 4, tone: token }
 texts:
-  - { at: [450, 26], text: 计数怎样从引擎回到前端, anchor: middle, strong: true }
-  - { at: [742, 192], text: 算完这一步才收进 waiting, anchor: middle, note: true }
+  - { at: [450, 26], text: 负载快照如何从各组引擎回传到前端, anchor: middle, strong: true }
+  - { at: [742, 192], text: 算完本步才把新请求收进排队队列, anchor: middle, note: true }

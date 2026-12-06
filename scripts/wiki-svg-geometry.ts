@@ -154,14 +154,11 @@ async function main(): Promise<void> {
     <link rel="stylesheet" href="/node_modules/@fontsource/jetbrains-mono/700.css">
     <style>
       :root {
-        --font-sans: "Inter Variable", "Noto Sans SC", "Noto Sans CJK SC", sans-serif;
-        --font-mono: "JetBrains Mono", "Noto Sans SC", "Noto Sans CJK SC", monospace;
+        --font-sans: "Inter Variable", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+        --font-mono: "JetBrains Mono", "Consolas", "Menlo", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", monospace;
       }
       body { margin: 0; padding: 0; background: #fbfaf6; font-family: var(--font-sans); }
-      svg, svg text, svg tspan { font-family: var(--font-sans) !important; }
-      svg [font-family*="mono" i], svg [font-family*="Consolas" i], svg [font-family*="Menlo" i] {
-        font-family: var(--font-mono) !important;
-      }
+      svg { font-family: var(--font-sans); }
     </style></head><body id="stage"></body></html>`;
 
   const server = createServer((req, res) => {

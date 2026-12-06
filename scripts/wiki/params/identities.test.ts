@@ -428,6 +428,24 @@ it("folds unauthored nested AscendConfig sub-keys into parent while preserving e
     expect(() => parameterPageId(f.root, "vllm-ascend", unrelated, [parentPage])).toThrow(
       "参数身份映射目标不匹配",
     );
+
+    // role === "not-param" suppresses retired/residual parameter lookups without requiring a target page on disk
+    f.write(
+      "wiki/params/identities.json",
+      JSON.stringify({
+        schemaVersion: 1,
+        bindings: [
+          {
+            repo: "vllm-ascend",
+            file,
+            class: unrelated.class,
+            json_path: unrelated.json_path,
+            role: "not-param",
+          },
+        ],
+      }),
+    );
+    expect(parameterPageId(f.root, "vllm-ascend", unrelated, [])).toBeUndefined();
   } finally {
     f.cleanup();
   }

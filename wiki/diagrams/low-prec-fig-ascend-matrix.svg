@@ -6,26 +6,26 @@
 <text x="14" y="54" font-size="14" fill="#8f3229">误以为标 FP8 在任意卡都占 1 B/元素；</text>
 <text x="14" y="76" font-size="14" fill="#8f3229">或误以为 910B/910C 只能跑 FP8、W8A8=FP8</text>
 <line x1="442" y1="12" x2="442" y2="86" stroke="#b8bcb5" stroke-width="1.4" stroke-dasharray="5 4"/>
-<text x="458" y="28" font-size="16" font-weight="700" fill="#065f56">✓ v0.30.0 四族真相：文件 ≠ HBM ≠ 计算</text>
-<text x="458" y="54" font-size="14" fill="#4d5652">磁盘字节按芯片后端转换后驻留 HBM，</text>
-<text x="458" y="76" font-size="14" fill="#4d5652">再交对应 Cube 算子执行，三处须分开核对</text>
+<text x="458" y="28" font-size="16" font-weight="700" fill="#065f56">✓ v0.30.0 四族真相：文件 ≠ 显存 ≠ 计算</text>
+<text x="458" y="54" font-size="14" fill="#4d5652">磁盘字节按芯片后端转换后驻留显存 HBM，</text>
+<text x="458" y="76" font-size="14" fill="#4d5652">再交对应矩阵核 Cube 执行，三处须分开核对</text>
 <line x1="14" y1="96" x2="886" y2="96" stroke="#b8bcb5" stroke-width="1.5"/>
 
 <!-- Column Headers -->
 <text x="14" y="122" font-size="14.5" font-weight="700" fill="#17211f">昇腾芯片与路径</text>
 <text x="291" y="122" text-anchor="middle" font-size="14.5" font-weight="700" fill="#17211f">① 磁盘文件</text>
-<text x="531" y="122" text-anchor="middle" font-size="14.5" font-weight="700" fill="#17211f">② 加载后 HBM 驻留</text>
-<text x="777" y="122" text-anchor="middle" font-size="14.5" font-weight="700" fill="#17211f">③ Cube 实际计算</text>
+<text x="531" y="122" text-anchor="middle" font-size="14.5" font-weight="700" fill="#17211f">② 加载后显存 HBM 驻留</text>
+<text x="777" y="122" text-anchor="middle" font-size="14.5" font-weight="700" fill="#17211f">③ 矩阵核 Cube 计算</text>
 
 <!-- Row Labels -->
 <text x="14" y="164" font-size="15" font-weight="700" fill="#065f56">Ascend 950 (A5)</text>
-<text x="14" y="188" font-family="var(--font-mono)" font-size="13.5" fill="#4d5652">FP8_OPTIMIZED</text>
+<text x="14" y="188" font-size="13.5" fill="#4d5652">原生 FP8 优化后端</text>
 <text x="14" y="256" font-size="15" font-weight="700" fill="#8f3229">A2/A3 (读 FP8 包)</text>
-<text x="14" y="280" font-family="var(--font-mono)" font-size="13.5" fill="#4d5652">fp8_block.py</text>
+<text x="14" y="280" font-size="13.5" fill="#4d5652">分块 FP8 加载路径</text>
 <text x="14" y="348" font-size="15" font-weight="700" fill="#3a4f93">A2/A3 (主力路径)</text>
 <text x="14" y="372" font-size="13.5" fill="#4d5652">910B / 910C 常规</text>
 <text x="14" y="440" font-size="15" font-weight="700" fill="#7a3a6a">300I DUO (310P)</text>
-<text x="14" y="464" font-family="var(--font-mono)" font-size="13.5" fill="#4d5652">COMPATIBILITY</text>
+<text x="14" y="464" font-size="13.5" fill="#4d5652">兼容后端 (仅FP16/INT8)</text>
 
 <!-- Boxes -->
 <g fill="#ffffff" stroke="#8a928f" stroke-width="1.4">
@@ -61,39 +61,39 @@
 
 <!-- Col 1 Texts -->
 <g text-anchor="middle" font-size="13.5">
-  <text x="291" y="165" font-weight="700" fill="#17211f">float8_e4m3fn (1B)</text>
-  <text x="291" y="190" fill="#4d5652">+ FP32 块尺度</text>
+  <text x="291" y="165" font-weight="700" fill="#17211f">8 位浮点 E4M3 (1B)</text>
+  <text x="291" y="190" fill="#4d5652">+ FP32 块缩放尺度</text>
   <text x="291" y="257" font-weight="700" fill="#17211f">同份分块 FP8 文件</text>
-  <text x="291" y="282" fill="#4d5652">weight_scale_inv</text>
+  <text x="291" y="282" fill="#4d5652">附 FP32 分块缩放尺</text>
   <text x="291" y="349" font-weight="700" fill="#17211f">BF16 / FP16 原版</text>
   <text x="291" y="374" fill="#4d5652">或 ModelSlim INT8</text>
   <text x="291" y="441" font-weight="700" fill="#17211f">FP16 或 INT8 包</text>
-  <text x="291" y="466" fill="#8f3229">原生 fp8 无路径</text>
+  <text x="291" y="466" fill="#8f3229">原生 FP8 无路径</text>
 </g>
 
 <!-- Col 2 Texts -->
-<g text-anchor="middle" font-size="13.5">
-  <text x="531" y="165" font-weight="700" fill="#065f56">重组 MXFP8 (~1B/elem, 1×)</text>
-  <text x="531" y="190" fill="#065f56">kv_b_proj 或 K%32!=0 浮点</text>
+<g text-anchor="middle" font-size="13">
+  <text x="531" y="165" font-weight="700" fill="#065f56">重组 MXFP8 (~1B/元素)</text>
+  <text x="531" y="190" fill="#065f56">吸收投影或归约维非32倍数留浮点</text>
   <text x="531" y="257" font-weight="700" fill="#8f3229">v0.30.0 展开 BF16 (2B, 2×)</text>
-  <text x="531" y="282" fill="#8f3229">main 启动即抛错阻断</text>
-  <text x="531" y="349" font-weight="700" fill="#3a4f93">BF16 / FP16 (2 B/elem)</text>
+  <text x="531" y="282" fill="#8f3229">v0.34.0+ 启动抛错阻断</text>
+  <text x="531" y="349" font-weight="700" fill="#3a4f93">BF16 / FP16 (2 B/元素)</text>
   <text x="531" y="374" fill="#3a4f93">或 INT8 (1B) + 通道尺度</text>
-  <text x="531" y="441" font-weight="700" fill="#7a3a6a">model_dtype 为 float16</text>
-  <text x="531" y="466" fill="#7a3a6a">不注册 AscendFp8Config</text>
+  <text x="531" y="441" font-weight="700" fill="#7a3a6a">模型浮点固定为 FP16</text>
+  <text x="531" y="466" fill="#7a3a6a">不注册原生 FP8 配置</text>
 </g>
 
 <!-- Col 3 Texts -->
 <g text-anchor="middle" font-size="13.5">
-  <text x="777" y="165" font-weight="700" fill="#065f56">npu_quant_matmul</text>
+  <text x="777" y="165" font-weight="700" fill="#065f56">量化矩阵乘 (MXFP8)</text>
   <text x="777" y="190" fill="#065f56">另支持 HiF8 / MXFP4</text>
-  <text x="777" y="257" font-weight="700" fill="#936300">unquantized_gemm</text>
+  <text x="777" y="257" font-weight="700" fill="#936300">普通浮点矩阵乘</text>
   <text x="777" y="282" fill="#936300">普通 BF16 乘加 (非 FP8)</text>
   <text x="777" y="349" font-weight="700" fill="#065f56">BF16 / FP16 / INT8</text>
-  <text x="777" y="374" fill="#065f56">原生 Cube 乘加</text>
-  <text x="777" y="441" font-weight="700" fill="#936300">float16 或 INT8 算子</text>
-  <text x="777" y="466" fill="#8f3229">禁 BF16 与原生 FP8</text>
+  <text x="777" y="374" fill="#065f56">原生矩阵核 Cube 乘加</text>
+  <text x="777" y="441" font-weight="700" fill="#936300">FP16 或 INT8 算子</text>
+  <text x="777" y="466" fill="#8f3229">不支持 BF16 与原生 FP8</text>
 </g>
 
-<text x="14" y="508" font-size="13.5" fill="#4d5652">310P 仅导入 AscendModelSlimConfig310；原生 FP8 须带 weight_block_size 且 activation_scheme="dynamic"。</text>
+<text x="14" y="508" font-size="13.5" fill="#4d5652">310P 仅走兼容量化配置（不注册原生 FP8）；原生 FP8 权重包须声明分块尺寸且激活为动态量化。</text>
 </svg>

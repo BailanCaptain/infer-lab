@@ -86,14 +86,13 @@ it("provides the complete cited GLM pages when their bytes fit the configured ev
     new Set(ids.map((id) => `concepts/${id}.md`)),
     250_000,
   );
+  const effectiveTexts = snapshot.effectivePageTexts ?? snapshot.pageTexts;
   for (const id of ids) {
     const page = material.find((p) => p.id === id)!;
     expect(page.truncated).toBe(false);
-    expect(pageText(page)).toBe(snapshot.pageTexts.find((p) => p.file === `concepts/${id}.md`)!.text);
+    expect(pageText(page)).toBe(effectiveTexts.find((p) => p.file === `concepts/${id}.md`)!.text);
   }
-  expect(pageText(material.find((p) => p.id === "mla")!)).toContain(
-    "切成 1536 维的 Q 中间表示和 512 维的 KV 潜向量，各做一次 RMSNorm",
-  );
+  expect(pageText(material.find((p) => p.id === "mla")!)).toContain("q_lora_rank = 1536");
 });
 
 it("keeps all cited GLM pages represented in a smaller window and marks omissions", async () => {
@@ -105,14 +104,12 @@ it("keeps all cited GLM pages represented in a smaller window and marks omission
     [],
     new Set(ids.map((id) => `concepts/${id}.md`)),
     80_000,
-    "切成 1536 维的 Q 中间表示和 512 维的 KV 潜向量，各做一次 RMSNorm",
+    "q_lora_rank = 1536 先压再展开以节省训练期激活显存",
   );
   expect(material.map((p) => p.id).sort()).toEqual([...ids].sort());
   expect(material.every((p) => pageText(p).length > 0 && p.truncated)).toBe(true);
   expect(Buffer.byteLength(JSON.stringify(material))).toBeLessThanOrEqual(80_000);
-  expect(pageText(material.find((p) => p.id === "mla")!)).toContain(
-    "切成 1536 维的 Q 中间表示和 512 维的 KV 潜向量，各做一次 RMSNorm",
-  );
+  expect(pageText(material.find((p) => p.id === "mla")!)).toContain("q_lora_rank = 1536");
 });
 
 it.each([
@@ -155,9 +152,10 @@ it.each([
     );
     expect(pageText(material.find((p) => p.id === pageId)!)).toContain(evidence);
     expect(Buffer.byteLength(JSON.stringify(material))).toBeLessThanOrEqual(80_000);
+    const effectiveTexts = snapshot.effectivePageTexts ?? snapshot.pageTexts;
     for (const page of material) {
       const file = snapshot.registry.pages.find((p) => p.id === page.id)!.file;
-      const original = snapshot.pageTexts.find((p) => p.file === file)!.text;
+      const original = effectiveTexts.find((p) => p.file === file)!.text;
       for (const passage of page.passages)
         expect(passage.text).toBe(original.slice(passage.start, passage.end));
     }

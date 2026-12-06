@@ -1,0 +1,53 @@
+pageId: inference-capacity-and-reliability
+baseline: releases/v0.30.0
+versions:
+  - releases/v0.30.0
+  - releases/v0.32.0rc
+  - releases/v0.34.0
+  - main
+updated: "2026-12-03"
+summary: >-
+  四版本均延续 Prometheus /metrics 挂载、shutdown_timeout=0 默认立即中止与 Scheduler.finish_requests 块释放机制；主要演进集中在 v0.32.0rc 起合入 NIXL 对端重启换代清理、补齐准入拒绝监控并把昇腾 ms_service_metric 重构入 observability/ms_metrics/，以及 v0.34.0 起新增 gRPC 优雅摘流并将监控钩子迁至 worker/v2/model_runner。
+matrix:
+  - aspect: 准入控制与过载卸荷（HTTP 503 服务暂不可用）
+    cells:
+      releases/v0.30.0: "`AsyncLLM.check_admission` 支持 `max_num_queued_reqs` 与 `max_num_queued_tokens`（均默认 `None`），超限抛 `QueueOverflowError` / `MaxQueuedTokensError` 返回 HTTP 503"
+      releases/v0.32.0rc: "延续双限流闸门并新增 `_record_admission_rejection` 记录按原因分类的拒绝计数 [C1]"
+      releases/v0.34.0: "延续双限流闸门与按原因拒绝监控计数"
+      main: "延续双限流闸门与按原因拒绝监控计数"
+  - aspect: 优雅摘流（`--shutdown-timeout`）与请求收尾
+    cells:
+      releases/v0.30.0: "`shutdown_timeout` 默认 `0`（不等待在途请求直接中止）；`Scheduler.finish_requests` 回收等待/运行中请求的键值缓存（KV）块"
+      releases/v0.32.0rc: "延续 `shutdown_timeout = 0` 默认与 HTTP 入口优雅摘流路径"
+      releases/v0.34.0: "延续 `shutdown_timeout = 0` 默认；gRPC 入口新增 `_drain_and_stop` 按宽限期等待在途远程过程调用（RPC）完成 [C2]"
+      main: "延续 HTTP/gRPC 摘流路径与 `Scheduler.finish_requests` 块释放 [C3]"
+  - aspect: 昇腾 `ms_service_metric` 观测与运行守卫
+    cells:
+      releases/v0.30.0: "位于 `observability/provider.py` 与 `config/base_metrics.yaml`，钩挂一代运行器 `model_runner_v1` 耗时与 8 项 `engine:memory:*` 水位指标"
+      releases/v0.32.0rc: "迁入 `observability/ms_metrics/provider.py`，同步引入 `runtime_guard` 运行态异常检测模块 [C6]"
+      releases/v0.34.0: "扩展至 7 套专项配置与分级控制，默认指标钩子随新一代模型运行器 MRV2 切换至 `worker/v2/model_runner` [S7]"
+      main: "延续 `ms_metrics` 7 套专项配置、运行守卫与 `worker/v2/model_runner` 钩子 [S8]"
+  - aspect: 预填充/解码（P/D）对端同地址重启换代识别（NIXL 拉取模式）
+    cells:
+      releases/v0.30.0: "`ced6857a` 尚未包含 PR #50047，对端原地重启后留守端可能误用旧连接与显存句柄，须按实际镜像核对"
+      releases/v0.32.0rc: "已包含 PR #50047 逻辑：高速点对点传输框架 NIXL 通过 `_invalid_remote_engines` 隔离失效对端，并在旧态安全清理后对排队请求重新握手 [C4]"
+      releases/v0.34.0: "延续 `_invalid_remote_engines` 隔离与排队请求重新握手"
+      main: "延续同机制；被强行中断的旧请求仍不自动原地续传，须按客户端重试/续传协议收口 [C5]"
+notes: |
+  ### 升级关注点
+  - 从 `v0.30.0` 升级至 `v0.32.0rc+` 后，若自定义了 `ms_service_metric` 配置钩子指向 `vllm_ascend.worker.model_runner_v1`，在 `v0.34.0+` 物理移除一代运行器（MRV1）后该符号会失效（仅停用受影响指标、不阻断推理），须同步改为 `vllm_ascend.worker.v2.model_runner:NPUModelRunner.prepare_inputs / execute_model`。
+  - 全四版 `--shutdown-timeout` 默认均为 `0`；集群滚动发版若未显式设置大于 0 的摘流窗口，退出信号仍会立即打断在途流式响应。
+sources:
+  - "vllm@5df63a72:vllm/v1/engine/async_llm.py#L315-L378"
+  - "vllm@62d4bc3c:vllm/entrypoints/launchers/grpc_server.py#L124-L160"
+  - "vllm@c410543d:vllm/v1/core/sched/scheduler.py#L3047-L3085"
+  - "vllm@5df63a72:vllm/distributed/kv_transfer/kv_connector/v1/nixl/pull_worker.py#L130-L155"
+  - "vllm@c410543d:vllm/distributed/kv_transfer/kv_connector/v1/nixl/pull_worker.py#L135-L162"
+  - "vllm-ascend@8b228fa5:vllm_ascend/observability/ms_metrics/provider.py#L1-L21"
+  - "vllm-ascend@7f89bbb5:docs/source/user_guide/ms_service_metric.md#L1-L120"
+  - "vllm-ascend@9228f19e:docs/source/user_guide/ms_service_metric.md#L1-L120"
+verified:
+  - releases/v0.30.0
+  - releases/v0.32.0rc
+  - releases/v0.34.0
+  - main

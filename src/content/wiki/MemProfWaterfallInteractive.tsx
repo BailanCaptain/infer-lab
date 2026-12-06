@@ -2,7 +2,7 @@ import { type KeyboardEvent, useId, useMemo, useState } from "react";
 import { eduBtnStyle, type InteractiveDiagramProps, WikiEduSandboxShell } from "./WikiEduSandboxShell";
 
 export const MEM_PROF_QWEN3_WATERFALL_APPROVED_SHA256 =
-  "b27715374b4f203bcf50b57cc78fb03868dab22cf5f2eefd84eba870d741cea6";
+  "3ce62b1c69d821792b1aba7a8d23eabe84c22226a9ff6a6dd279b03c10b8d986";
 export const MEM_PROF_FIG_QWEN3_WATERFALL_APPROVED_SHA256 = MEM_PROF_QWEN3_WATERFALL_APPROVED_SHA256;
 
 export const MEM_PROF_TP_OPTIONS = [1, 2, 4, 8] as const;

@@ -10,6 +10,7 @@ import {
   evaluateCouplingRules,
   getCouplingRuleById,
   type HcclMemoryEstimate,
+  isV034OrMain,
   type KvRole,
   type MoeCommSelectionResult,
   type MutationValue,
@@ -559,7 +560,7 @@ function buildEffectiveRewrites(
       reason: f.message,
       source:
         f.sources[0] ??
-        `vllm-ascend@${version === "main" ? VERIFIED_COMMITS.vllmAscendMain : VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/platform.py#L1313-L1352`,
+        `vllm-ascend@${isV034OrMain(version) ? VERIFIED_COMMITS.vllmAscendMain : VERIFIED_COMMITS.vllmAscendV030}:vllm_ascend/platform.py#L1313-L1352`,
       ruleId: f.id,
     });
   }

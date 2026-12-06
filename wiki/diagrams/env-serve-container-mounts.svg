@@ -12,7 +12,7 @@
   <g role="group" aria-label="宿主机内核与挂载源">
     <circle cx="24" cy="24" r="12" fill="#4c65b6"/>
     <text x="24" y="28.5" text-anchor="middle" font-size="12.5" font-weight="700" fill="#ffffff">1</text>
-    <text x="44" y="30" font-size="16" font-weight="700" fill="#17211f">Host 宿主机 · 驱动、设备节点与缓存</text>
+    <text x="44" y="30" font-size="16" font-weight="700" fill="#17211f">宿主机 · 驱动、设备节点与权重缓存</text>
 
     <rect x="12" y="46" width="404" height="162" rx="10" fill="#ffffff" stroke="#4c65b6" stroke-width="1.5"/>
     <text x="26" y="72" font-size="15" font-weight="700" fill="#3a4f93">① 计算与管理设备（<tspan font-family="var(--font-mono)" font-size="14">--device</tspan> 隔离第一层）</text>
@@ -42,12 +42,12 @@
   <g role="group" aria-label="容器内运行栈与二次切卡">
     <circle cx="496" cy="24" r="12" fill="#087f73"/>
     <text x="496" y="28.5" text-anchor="middle" font-size="12.5" font-weight="700" fill="#ffffff">2</text>
-    <text x="516" y="30" font-size="16" font-weight="700" fill="#17211f">Container 容器 · 镜像栈与二次切卡</text>
+    <text x="516" y="30" font-size="16" font-weight="700" fill="#17211f">容器内 · 官方镜像栈与二次切卡</text>
 
     <rect x="484" y="46" width="404" height="128" rx="10" fill="#e8edff" stroke="#4c65b6" stroke-width="1.5"/>
     <text x="498" y="72" font-size="15" font-weight="700" fill="#3a4f93">官方镜像 <tspan font-family="var(--font-mono)" font-size="13.5">quay.io/ascend/vllm-ascend</tspan></text>
     <text x="498" y="99" font-family="var(--font-mono)" font-size="13.5" font-weight="700" fill="#4c65b6">v0.30.0 (A2) · -a3 · -310p · -a5</text>
-    <text x="498" y="125" font-size="13.5" fill="#17211f">预装用户态：CANN 9.2.1 + NNAL 9.2.0 + torch_npu</text>
+    <text x="498" y="125" font-size="13.5" fill="#17211f">内置工具链：CANN 9.2.1 + 加速库 NNAL + torch_npu</text>
     <text x="498" y="151" font-size="13.5" fill="#4d5652">默认工作目录 <tspan font-family="var(--font-mono)">/workspace</tspan>，调用左侧挂载的驱动库</text>
 
     <rect x="484" y="188" width="404" height="164" rx="10" fill="#ffffff" stroke="#087f73" stroke-width="1.5"/>
@@ -60,7 +60,7 @@
 
     <rect x="484" y="366" width="404" height="122" rx="10" fill="#ddf4ef" stroke="#087f73" stroke-width="1.5"/>
     <text x="498" y="392" font-size="15" font-weight="700" fill="#065f56">进容器必跑两步验活门禁</text>
-    <text x="498" y="420" font-family="var(--font-mono)" font-size="13.5" fill="#17211f">1. npu-smi info  <tspan font-family="var(--font-sans)" fill="#4d5652">(确认芯片型号与 HBM 空闲)</tspan></text>
+    <text x="498" y="420" font-family="var(--font-mono)" font-size="13.5" fill="#17211f">1. npu-smi info  <tspan font-family="var(--font-sans)" fill="#4d5652">(确认芯片型号与显存空闲)</tspan></text>
     <text x="498" y="447" font-family="var(--font-mono)" font-size="13.5" fill="#17211f">2. assert torch.npu.is_available()</text>
     <text x="498" y="473" font-size="13.5" font-weight="700" fill="#087f73">✓ 打印 &quot;vLLM Ascend environment: OK&quot; 再起服务</text>
   </g>

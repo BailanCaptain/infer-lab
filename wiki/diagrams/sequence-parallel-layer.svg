@@ -14,7 +14,7 @@
 
 <!-- Band 1: SP Entry (Row-Sharded, Full H) -->
 <rect x="14" y="44" width="872" height="118" rx="10" fill="#fbfaf6" stroke="#087f73" stroke-width="1.3"/>
-<text x="30" y="67" font-size="14" font-weight="700" fill="#065f56">① 子层入口（SP 区 · 按 token 行切）：每行保留完整 H 维，本卡无通信完成残差 + RMSNorm</text>
+<text x="30" y="67" font-size="14" font-weight="700" fill="#065f56">① 子层入口（序列并行 SP 区 · 按 token 行切）：每行保留完整 H 维，无通信做残差 + 均方根归一化</text>
 
 <rect x="28" y="78" width="406" height="72" rx="7" fill="#ddf4ef" stroke="#087f73" stroke-width="1.2"/>
 <text x="42" y="101" font-size="13" font-weight="700" fill="#065f56">卡 0：仅持 token 0、1（[2 × H]）</text>
@@ -41,7 +41,7 @@
 </g>
 <!-- Band 2: TP Region (Channel/Head-Sharded, All 4 Rows) -->
 <rect x="14" y="224" width="872" height="144" rx="10" fill="#fbfaf6" stroke="#c78300" stroke-width="1.3"/>
-<text x="30" y="247" font-size="13.5" font-weight="700" fill="#936300">② TP 内部区域（按头/通道切分）：两卡处理全部 4 行，先列切投影 → 本地激活 → 行切得部分和</text>
+<text x="30" y="247" font-size="13.5" font-weight="700" fill="#936300">② 张量并行 TP 区（按头/通道切分）：两卡处理全部 4 行，先列切投影 → 本地激活 → 行切得部分和</text>
 
 <rect x="28" y="258" width="406" height="96" rx="7" fill="#fff4cf" stroke="#c78300" stroke-width="1.2"/>
 <text x="42" y="280" font-size="13" font-weight="700" fill="#936300">卡 0 · 权重分片 0（头/通道前半）</text>
@@ -94,6 +94,6 @@
 <text x="467" y="514" text-anchor="middle" font-size="12" fill="#4d5652">与卡 1 的 t₂, t₃ 残差严格对齐</text>
 
 <rect x="624" y="464" width="248" height="70" rx="7" fill="#ffffff" stroke="#d8d8cf" stroke-width="1.2"/>
-<text x="748" y="489" text-anchor="middle" font-size="12.5" font-weight="700" fill="#7a3a6a">总发送量：RS + AG = All-Reduce</text>
-<text x="748" y="514" text-anchor="middle" font-size="12" font-weight="700" fill="#065f56">净省 SP 区激活显存与计算 (1/TP)</text>
+<text x="748" y="489" text-anchor="middle" font-size="12.5" font-weight="700" fill="#7a3a6a">总发送量：两步之和 = All-Reduce</text>
+<text x="748" y="514" text-anchor="middle" font-size="12" font-weight="700" fill="#065f56">净省分片区激活显存与计算 (1/卡数)</text>
 </svg>

@@ -74,9 +74,9 @@ const REQUIRED_EXACT_TOP1_CASE_IDS = [
   "param-gdn-prefill-checkpoints",
   "param-enable-fused-mc2-3",
   "param-sfa-dcp-tmajor",
-  "param-weight-prefetch",
+  "param-enable-mlapo",
   "param-ascend-store-connector",
-  "param-c8-reshape-optim",
+  "param-fuse-norm-quant",
   "param-enable-super-kernel",
   "param-combine-quant-mode",
   "param-use-layerwise",
@@ -159,10 +159,10 @@ describe("engineering-eval-suite（204+ 页真实知识库工程检索、反退�
     JSON.parse(readFileSync(new URL("./engineering-eval-suite.json", import.meta.url), "utf8")),
   );
 
-  it("真实 registry.json 与磁盘正文同步（204+ 篇含 49+ 篇正式参数页），基准集含 189+ 题（170+ 正例、19+ 负例、无重复 ID/query、必选关键用例零缺失）", () => {
-    expect(registry.pages.length).toBeGreaterThanOrEqual(204);
+  it("真实 registry.json 与磁盘正文同步（193+ 篇含 38+ 篇正式参数页），基准集含 189+ 题（170+ 正例、19+ 负例、无重复 ID/query、必选关键用例零缺失）", () => {
+    expect(registry.pages.length).toBeGreaterThanOrEqual(193);
     expect(registry.pages.length).toBe(loadedDisk.pages.length);
-    expect(registry.pages.filter((p) => p.type === "param").length).toBeGreaterThanOrEqual(49);
+    expect(registry.pages.filter((p) => p.type === "param").length).toBeGreaterThanOrEqual(38);
 
     const knownIds = new Set(registry.pages.map((p) => p.id));
     const positives = suite.cases.filter((c) => !c.expectEmpty);
@@ -456,7 +456,7 @@ describe("engineering-eval-suite（204+ 页真实知识库工程检索、反退�
       expect(retrieve(code, cleanIndex, { limit: 5 })).toEqual([]);
     }
 
-    // Param displayTitle parity check ("size" Top-4 matches production 206-page snapshot build across both loadAgentWiki and MCP createCachedAgentWikiLoader)
+    // Param displayTitle parity check ("size" Top-4 matches production 193-page snapshot build across both loadAgentWiki and MCP createCachedAgentWikiLoader)
     const cachedMcpWiki = createCachedAgentWikiLoader(root)();
     const sizeTop4 = retrieve("size", browserIndex, { limit: 6 })
       .slice(0, 4)
@@ -465,7 +465,7 @@ describe("engineering-eval-suite（204+ 页真实知识库工程检索、反退�
       "size-40a1c2ca47b8",
       "kvpp-config-0445bd352140",
       "paged-attention",
-      "replica-search-beam-size-6556d1650a62",
+      "kv-cache-spec",
     ]);
     expect(
       agentWiki
@@ -765,12 +765,12 @@ describe("engineering-eval-suite（204+ 页真实知识库工程检索、反退�
 
     // Live clone lineage assertions (run whenever optional local clones are present)
     if (existsSync(join(root, "tools/repos/vllm-ascend/.git"))) {
-      const check15835 = localFixVersions(root, "vllm-project/vllm-ascend", 15835);
-      expect(check15835.status).toBe("found");
-      if (check15835.status === "found") {
-        const rel26 = check15835.pins.find((p) => p.ref === "releases/v0.26.0rc");
-        expect(rel26?.contains).toBe(true);
-        expect(rel26?.cherryPickCommit?.startsWith("a0ad1705")).toBe(true);
+      const check20050 = localFixVersions(root, "vllm-project/vllm-ascend", 20050);
+      expect(check20050.status).toBe("found");
+      if (check20050.status === "found") {
+        const rel30 = check20050.pins.find((p) => p.ref === "releases/v0.30.0");
+        expect(rel30?.contains).toBe(true);
+        expect(rel30?.cherryPickCommit?.startsWith("6c89cf46")).toBe(true);
       }
       const check17659 = localFixVersions(root, "vllm-project/vllm-ascend", 17659);
       expect(check17659.status).toBe("found");

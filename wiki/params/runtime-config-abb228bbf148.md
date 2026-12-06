@@ -5,10 +5,8 @@ type: param
 origin: seed
 evidence: C
 summary: >-
-  main 分支新增的 Runtime Guard
-  在线控制面启动覆盖字典（additional_config.runtime_config），在进程启动时叠加到默认配置并覆写
-  runtime_config.json，统一管理异常检测器、水位线 dump、动态日志级别、指标粒度与事故报告；配套路径键
-  runtime_config_path 一并折入本页。
+  v0.32.0rc 起新增的 Runtime Guard 在线控制面启动覆盖字典（additional_config.runtime_config），在进程启动时叠加到默认配置并覆写
+  runtime_config.json，统一管理异常检测器、水位线 dump、动态日志级别、指标粒度与事故报告；配套路径键 runtime_config_path 一并折入本页。
 aliases:
   - RuntimeConfig
   - Runtime Guard 配置
@@ -26,39 +24,31 @@ relations:
       由 init_ascend_config 在构造 AscendConfig 前从 additional_config 剥离并解析为
       RuntimeConfig 实例
 verified:
-  - releases/v0.23.0
-  - releases/v0.26.0rc
   - releases/v0.30.0
-  - main
-updated: '2026-11-26'
+updated: '2026-12-02'
 legacyAnchors:
   一句话: 用途与配置入口
   为什么存在: 关联路径键与六大配置分区
   开了的代价: 代价与互斥边界
 sources:
   - >-
-    vllm-ascend@8d6180e28e0941fcfc85999bf2aafe194e98f8f6:vllm_ascend/ascend_config.py#L700
-  - 'vllm-ascend@8d6180e2:vllm_ascend/ascend_config.py#L697-L701'
-  - 'vllm-ascend@8d6180e2:vllm_ascend/ascend_config.py#L1960-L1970'
-  - 'vllm-ascend@8d6180e2:vllm_ascend/ascend_config.py#L2035-L2040'
+    vllm-ascend@9228f19e678b3a1a8e6a399641f87fd638901419:vllm_ascend/ascend_config.py#L711
+  - 'vllm-ascend@9228f19e:vllm_ascend/ascend_config.py#L708-L711'
+  - 'vllm-ascend@9228f19e:vllm_ascend/ascend_config.py#L2053-L2062'
+  - 'vllm-ascend@9228f19e:vllm_ascend/ascend_config.py#L2129-L2132'
+  - 'vllm-ascend@9228f19e:vllm_ascend/observability/runtime_config/__init__.py#L65-L115'
+  - 'vllm-ascend@9228f19e:vllm_ascend/observability/runtime_config/config.py#L510-L695'
   - >-
-    vllm-ascend@8d6180e2:vllm_ascend/observability/runtime_config/__init__.py#L35-L108
+    vllm-ascend@9228f19e:docs/source/user_guide/configuration/runtime_config.md#L1-L46
   - >-
-    vllm-ascend@8d6180e2:vllm_ascend/observability/runtime_config/config.py#L471-L565
-  - 'vllm-ascend@2c59ff10:vllm_ascend/ascend_config.py#L27-L60'
-  - 'vllm-ascend@2ed6cbba:vllm_ascend/ascend_config.py#L56-L90'
-  - 'vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L565-L610'
-  - >-
-    vllm-ascend@8d6180e2:docs/source/user_guide/configuration/runtime_config.md#L1-L46
-  - >-
-    vllm-ascend@8d6180e2:docs/source/user_guide/feature_guide/runtime_guard.md#L11-L58
+    vllm-ascend@9228f19e:docs/source/user_guide/feature_guide/runtime_guard.md#L11-L58
 rawSources:
   - >-
     raw/sha256-a32318f528e820e35d2696b603125b541a63a9489e72352ceb5367f8b56b2f06.md
 ---
 ## 用途与配置入口
 
-启动服务时，`runtime_config` 会把传入的子字典盖过内置默认值，并由每个 `EngineCore` 的 Leader Worker 写出运行期可读的 `runtime_config.json` 文件。线上偶发乱码、NaN、长尾毛刺或需要临时打开 `DEBUG` 日志时，传统做法必须改参数重启整组 `vllm serve` 实例；`main` 分支引入 **Runtime Guard** 在线控制面，用这份落盘文件统一管理异常检测器、按波次水位线触发的转储、动态日志级别与服务指标粒度。
+启动服务时，`runtime_config` 会把传入的子字典覆盖到内置默认值上，并由每个推理引擎核心（`EngineCore`）的主工作进程（Leader Worker）写出运行期可读的 `runtime_config.json` 文件。线上偶发乱码、数值溢出（NaN）、长尾毛刺或需要临时打开 `DEBUG` 日志时，传统做法必须改参数重启整组 `vllm serve` 实例；自 `v0.32.0rc` 起引入的 **Runtime Guard** 在线控制面用这份落盘文件统一管理异常检测器、按波次水位线触发的张量转储（dump）、动态日志级别与服务指标粒度（`v0.30.0` 基线尚无此字段）。
 
 它位于 `--additional-config` 顶层（默认 `None`），仅在服务拉起阶段做一次初始覆盖：
 
@@ -79,12 +69,12 @@ vllm serve /models/Qwen3-30B-A3B \
 
 | 项 | 值 | 意味着什么 |
 | --- | --- | --- |
-| 配置入口 | `--additional-config '{"runtime_config": {...}}'` | 传入非 `dict`（如列表、字符串或布尔值）在启动期直接抛 `ValueError` |
+| 配置入口 | `--additional-config '{"runtime_config": {...}}'` | 传入非字典（如列表、字符串或布尔值）在启动期直接抛 `ValueError` |
 | 关联路径键 | `runtime_config_path: str \| None = None`（已折入本页） | 省略时默认落盘到 `<cwd>/runtime/config/runtime_config.json` |
 | 启动覆写语义 | `内置默认 <- runtime_config 覆盖层`，并**覆写**已有 JSON 文件 | 启动前手工改过磁盘 JSON 但未写进 `runtime_config` 的内容会在拉起时被刷掉 |
 | 运行时对象类型 | `AscendConfig.runtime_config` 存放解析后的 `RuntimeConfig` 实例 | 可选检测器、转储与热轮询默认关闭（无热路径检测开销），但启动时仍会执行日志与指标级别初始化 |
 | 在线修改前提 | 须同时设 `runtime_config_hot_reload: true` | 默认 `false` 下仅启动时合并一次，运行期改磁盘 JSON 不会生效 |
-| 版本可用性 | 仅 `main`（`8d6180e2`）支持 | `v0.30.0` 标准 `vllm-ascend`（未装 `vllm_omni`）拒收未知键报错；`v0.23.0` / `v0.26.0rc` 用 `.get()` 静默忽略 |
+| 版本可用性 | `v0.32.0rc` 起引入（`v0.34.0` 与 `main` 延续） | 标准 `v0.30.0`（未装 `vllm_omni`）传此键会在启动校验阶段因未知字段报错 |
 
 ## 关联路径键与六大配置分区
 
@@ -103,20 +93,13 @@ vllm serve /models/Qwen3-30B-A3B \
 
 - **启动覆写（Startup Overwrite）先后顺序**：Worker 启动持久化时，会用「内置默认值 + `additional_config.runtime_config`」整份覆写磁盘上的 `runtime_config.json`。要做手动一次性水位线抓取（`dump.manual_dump`），应先配 `runtime_config_hot_reload: true` 拉起服务；等服务就绪后再编辑运行中的 `runtime_config.json` 将 `manual_dump` 逐次加 1，不要在启动前把整数预先写进旧文件。
 - **内存 HTTP 端点会被后续文件重载覆盖**：通过在线管理端点修改 `metrics.level` 仅更新进程内存，不会回写 `runtime_config.json`。一旦后续编辑了 `runtime_config.json` 的任意字段触发整文件重载，`metrics.level` 就会被文件里的旧值覆盖，因此同一实例只应固定选用一种调整通道。
-- **热重载开关与静态环境变量不在该字典内**：`runtime_config_hot_reload` 属于仅启动期顶层键，写进 `runtime_config` 子字典会被 `validate_runtime_config` 拒绝并回退默认配置。对于 `TASK_QUEUE_ENABLE`、HCCL 缓冲和绑核等进程级静态环境变量，仍须在启动前配置（静态调优变量与运行时观测的分工见[昇腾运行时与调优](../concepts/ascend-runtime-and-tuning.md)）。
+- **热重载开关与静态环境变量不在该字典内**：`runtime_config_hot_reload` 属于仅启动期顶层键，写进 `runtime_config` 子字典会被 `validate_runtime_config` 拒绝并回退默认配置。对于 `TASK_QUEUE_ENABLE`、集合通信（HCCL）缓冲和绑核等进程级静态环境变量，仍须在启动前配置（静态调优变量与运行时观测的分工见[昇腾运行时与调优](../concepts/ascend-runtime-and-tuning.md)）。
 
 ## 对照源码
 
-下表对照四个固定教学快照中 `runtime_config` 与 `runtime_config_path` 的定义及引导链路：
-
-| 项 | v0.23.0 (`2c59ff10`) | v0.26.0rc (`2ed6cbba`) | v0.30.0 (`c09d3e20`) | main (`8d6180e2`) |
-| --- | --- | --- | --- | --- |
-| 顶层字段定义 | 无 [C7] | 无 [C8] | 无（严格模式拒收）[C9][!] | `AscendConfig` 定义 `runtime_config_path`（`#L697`）与 `runtime_config`（`#L700`）[C1][C2] |
-| 启动剥离与解析 | — | — | — | `init_ascend_config` 调 `build_runtime_config_from_additional` 剥离路径与覆盖层，并应用日志与指标级别初始化 [C3][C4][C5] |
-| 默认路径与持久化覆写 | — | — | — | 默认 `<cwd>/runtime/config/runtime_config.json`；Leader Worker 启动落盘覆写已有文件 [C6][!] |
-
-- **官方文档对照**：`runtime_config.md`（JSON schema、启动覆写契约与水位线 dump 规程，[S10]）及 `runtime_guard.md`（可选检测器与转储默认关闭、热路径门控及运维用法，[S11]）与 `build_runtime_config_from_additional` / `RuntimeConfig._bootstrap` 实现一致 [C5][C6]。
-- **待核**：本工作区未挂载 NPU 实机，尚无开启各在线检测器与连续 dump 时的单步延迟增量实测。
+- **顶层字段、启动剥离与引导落盘**：`main` 字段定义见 `ascend_config.py#L708-L711` [C1][C2]，`init_ascend_config` 剥离并注入 `RuntimeConfig` 实例见 `ascend_config.py#L2053-L2062, #L2129-L2132` [C3][C4]；`build_runtime_config_from_additional` 与 `RuntimeConfig._bootstrap` 持久化覆写逻辑见 `observability/runtime_config/__init__.py#L65-L115` 与 `config.py#L510-L695` [C5][C6]。
+- **官方文档对照**：`runtime_config.md#L1-L46`（JSON 结构、启动覆写契约与水位线 dump 规程）[S7] 与 `runtime_guard.md#L11-L58`（检测器默认关闭、热路径门控及运维用法）[S8] 与源码实现一致 [D]。
+- **待核**：本工作区未挂载 NPU 实机，尚无开启各在线检测器与连续 dump 时的单步延迟增量实测 [!]。
 
 ## 参数定义（自动生成）
 
@@ -128,8 +111,8 @@ vllm serve /models/Qwen3-30B-A3B \
 | 所属类 | `AscendConfig` |
 | 类型 | `Any` |
 | 默认表达式 | `None` |
-| 定义 | `vllm_ascend/ascend_config.py:700` [C1] |
-| 版本 | main · 8d6180e28e0941fcfc85999bf2aafe194e98f8f6 |
+| 定义 | `vllm_ascend/ascend_config.py:711` [C1] |
+| 版本 | main · 9228f19e678b3a1a8e6a399641f87fd638901419 |
 
 字段注释：
 
@@ -143,8 +126,7 @@ Runtime object constructed in init_ascend_config (not from additional_config dic
 
 | 版本 | 定义是否存在 | 固定提交 |
 | --- | --- | --- |
-| main | 有 | `8d6180e2` |
-| releases/v0.23.0 | 无 | `2c59ff10` |
-| releases/v0.26.0rc | 无 | `2ed6cbba` |
-| releases/v0.30.0rc2 | 无 | `7d825229` |
 | releases/v0.30.0 | 无 | `c09d3e20` |
+| releases/v0.32.0rc | 有 | `8b228fa5` |
+| releases/v0.34.0 | 有 | `7f89bbb5` |
+| main | 有 | `9228f19e` |

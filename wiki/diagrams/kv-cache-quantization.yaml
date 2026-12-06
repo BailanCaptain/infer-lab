@@ -1,17 +1,17 @@
 layout: figure
 id: kv-cache-quantization
-caption: 固定 db 镜像中，不做 PD 分离、输入为 BF16 的普通 C8 路径示意。新 k、v 量化后写入；全新 prefill 且浮点值可用时直接读浮点，接历史则收拢并反量化；decode 由融合算子直接读分页 INT8。PD producer、图捕获与新版 C8-MXFP 另有入口，见正文。
+caption: v0.30.0（c09d3e20）中，单实例（未做预填充/解码分离）、输入为 BF16 的普通 8 位整型缓存（INT8 C8）路径示意。新 k、v 量化后写入；全新预填充且浮点值可用时直接读浮点，接续历史则收拢并反量化；解码由融合算子直接读分页 INT8。预填充/解码分离生成方、图捕获与微缩浮点 MXFP8 另有入口，见正文。
 size: [880, 420]
 dividers:
   - { from: [24, 172], to: [856, 172], sides: [写入：本步有新 k、v 时, 读取：按阶段分三路] }
 items:
   - { at: [24, 60], size: [150, 64], text: 新位置的 k、v, sub: 这一层刚算出，BF16, tone: kv, style: plain }
   - { at: [196, 60], size: [204, 64], text: 压成 INT8, sub: 乘倒数、加偏移、舍入、截断, tone: control, style: plain }
-  - { at: [424, 60], size: [166, 64], text: 按槽位写进块, sub: 块表与槽位来自第 3 站, tone: kv, style: plain }
-  - { at: [24, 214], size: [260, 72], text: prefill，没有历史, sub: 直接用第 1 步的浮点 k、v, tone: token, style: plain }
-  - { at: [310, 214], size: [260, 72], text: prefill，要接历史, sub: 收拢成临时张量，乘回系数得 BF16, tone: control, style: plain }
-  - { at: [596, 214], size: [260, 72], text: decode：直接读 8 位, sub: 拿块表和系数，边读边乘回, tone: kv, style: plain }
-  - { at: [310, 340], size: [260, 56], text: attention：打分、加权求和, tone: ink, style: plain }
+  - { at: [424, 60], size: [166, 64], text: 按槽位写进块, sub: 块表与槽位来自准备输入, tone: kv, style: plain }
+  - { at: [24, 214], size: [260, 72], text: 预填充（Prefill）无历史, sub: 直接用第 1 步的浮点 k、v, tone: token, style: plain }
+  - { at: [310, 214], size: [260, 72], text: 预填充（Prefill）接历史, sub: 收拢成临时张量，乘回系数得 BF16, tone: control, style: plain }
+  - { at: [596, 214], size: [260, 72], text: 解码（Decode）直读 8 位, sub: 拿块表和系数，边读边乘回, tone: kv, style: plain }
+  - { at: [310, 340], size: [260, 56], text: 注意力计算：打分、加权求和, tone: ink, style: plain }
 grids:
   - { at: [616, 58], rows: 2, cols: 6, cell: [36, 34], tone: kv, style: solid, label: 分页的 INT8 缓存 }
 badges:
@@ -32,15 +32,15 @@ links:
   - { from: [440, 286], to: [440, 340] }
   - { from: [726, 286], to: [570, 368], via: [[726, 368]] }
 texts:
-  - { at: [24, 36], text: 普通 C8、非 PD 的 BF16 示例：第 4 站, size: 13, strong: true }
+  - { at: [24, 36], text: 普通 8 位整型缓存（INT8 C8、单实例未做预填充/解码分离）的写入与分路读取, size: 13, strong: true }
   - { at: [224, 152], text: 浮点那份留给本步, size: 13, note: true }
   - { at: [310, 306], text: 临时张量另占显存, size: 13, note: true }
 pins:
-  - source: vllm-ascend@db701c1f:vllm_ascend/attention/attention_v1.py#L1568-L1643
+  - source: vllm-ascend@c09d3e20:vllm_ascend/attention/attention_v1.py#L1375-L1405
     symbols: [_quantize_kv_to_int8, _reshape_and_cache, _forward_c8_decode, _forward_c8_chunked_prefill]
-  - source: vllm-ascend@db701c1f:vllm_ascend/attention/attention_v1.py#L1685-L1731
+  - source: vllm-ascend@c09d3e20:vllm_ascend/attention/attention_v1.py#L1481-L1528
     symbols: [_dequant_paged_kv_to_dense, valid_mask]
-  - source: vllm-ascend@db701c1f:vllm_ascend/attention/attention_v1.py#L1756-L1791
+  - source: vllm-ascend@c09d3e20:vllm_ascend/attention/attention_v1.py#L1552-L1588
     symbols: [npu_fused_infer_attention_score, key_antiquant_scale]
-  - source: vllm-ascend@db701c1f:vllm_ascend/attention/attention_v1.py#L1895-L1934
+  - source: vllm-ascend@c09d3e20:vllm_ascend/attention/attention_v1.py#L1698-L1730
     symbols: [PrefillNoCache, PrefillCacheHit]

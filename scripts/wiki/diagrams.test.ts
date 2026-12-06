@@ -10,7 +10,13 @@ import {
   sceneSpecSchema,
   specPins,
 } from "./diagrams";
-import { sceneCollisions, sceneOverflows } from "./scene";
+import {
+  CANONICAL_MONO_FONT,
+  CANONICAL_SANS_FONT,
+  normalizeNativeSvg,
+  validateNativeSvg,
+} from "./native-svg";
+import { MONO, sceneCollisions, sceneOverflows } from "./scene";
 import { wikiFixture } from "./test-fixture";
 
 const SPEC = [
@@ -415,5 +421,63 @@ it("native-svg XML 声明语法与属性值空白语义与真实浏览器 XML �
     const res = runSvg(svg);
     expect(res.problems.length, `${label} should fail`).toBeGreaterThan(0);
     expect(res.diagrams.size, `${label} should be rejected`).toBe(0);
+  }
+});
+
+it("native-svg font-family 门禁与规范化：拒绝缺少 Noto Sans SC 的字体栈，防 Windows 回退新宋体", () => {
+  expect(MONO).toBe(CANONICAL_MONO_FONT);
+
+  const svgWithFont = (font: string) =>
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 240" width="600" height="240"><text x="20" y="40" font-family="${font}" font-size="14">中文 100%</text></svg>\n`;
+
+  const monoInputs = [
+    "monospace",
+    "ui-monospace, SFMono-Regular, monospace",
+    "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
+    "'JetBrains Mono',ui-monospace,monospace",
+  ];
+  for (const rawFont of monoInputs) {
+    const rawSvg = svgWithFont(rawFont);
+    const rawIssues = validateNativeSvg(rawSvg, [600, 240]);
+    expect(rawIssues.length, `${rawFont} must be rejected before normalization`).toBeGreaterThan(0);
+    expect(rawIssues[0]).toContain("Noto Sans SC");
+
+    const normalized = normalizeNativeSvg(rawSvg);
+    expect(normalized).toContain(`font-family="${CANONICAL_MONO_FONT}"`);
+    expect(validateNativeSvg(normalized, [600, 240])).toEqual([]);
+  }
+
+  const sansInputs = [
+    "sans-serif",
+    "system-ui, -apple-system, sans-serif",
+    "system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif",
+  ];
+  for (const rawFont of sansInputs) {
+    const rawSvg = svgWithFont(rawFont);
+    const rawIssues = validateNativeSvg(rawSvg, [600, 240]);
+    expect(rawIssues.length, `${rawFont} must be rejected before normalization`).toBeGreaterThan(0);
+    expect(rawIssues[0]).toContain("Noto Sans SC");
+
+    const normalized = normalizeNativeSvg(rawSvg);
+    expect(normalized).toContain(`font-family="${CANONICAL_SANS_FONT}"`);
+    expect(validateNativeSvg(normalized, [600, 240])).toEqual([]);
+  }
+
+  // 非 sans/mono 且缺少 Noto Sans SC 的字体栈在规范化后仍被严格拒绝
+  const customWithoutCjk = svgWithFont("Georgia, serif");
+  expect(validateNativeSvg(normalizeNativeSvg(customWithoutCjk), [600, 240]).length).toBeGreaterThan(0);
+
+  // 已合规的 var(--font-*) 与包含 'Noto Sans SC' 的字体栈逐字节保留
+  for (const okFont of [
+    "var(--font-sans)",
+    "var(--font-mono)",
+    "var(--font-display)",
+    CANONICAL_SANS_FONT,
+    CANONICAL_MONO_FONT,
+    "'Inter Variable','Noto Sans SC',system-ui,sans-serif",
+  ]) {
+    const okSvg = svgWithFont(okFont);
+    expect(normalizeNativeSvg(okSvg)).toBe(okSvg);
+    expect(validateNativeSvg(okSvg, [600, 240])).toEqual([]);
   }
 });

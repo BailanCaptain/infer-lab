@@ -1,4 +1,25 @@
-export type RuleVersion = "v0.30.0" | "main" | "rfork";
+export type RuleVersion = "v0.30.0" | "v0.32.0rc" | "v0.34.0" | "main" | "rfork";
+
+export type AscendTargetVersion = Extract<RuleVersion, "v0.30.0" | "v0.32.0rc" | "v0.34.0" | "main">;
+
+export const ASCEND_TARGET_VERSIONS: readonly AscendTargetVersion[] = [
+  "v0.30.0",
+  "v0.32.0rc",
+  "v0.34.0",
+  "main",
+] as const;
+
+export function isAscendTargetVersion(value: unknown): value is AscendTargetVersion {
+  return value === "v0.30.0" || value === "v0.32.0rc" || value === "v0.34.0" || value === "main";
+}
+
+export function isV032OrLater(version: RuleVersion): boolean {
+  return version === "v0.32.0rc" || version === "v0.34.0" || version === "main";
+}
+
+export function isV034OrMain(version: RuleVersion): boolean {
+  return version === "v0.34.0" || version === "main";
+}
 
 export type RuleDomain = "parallelism-moe" | "batch-tokens" | "quantization" | "cp-pd" | "graph-sched-env";
 
@@ -28,10 +49,16 @@ export const SOURCE_REF_PATTERN = /^([a-z0-9][a-z0-9-]*)@([0-9a-f]{7,40}):([^\s#
 
 export const VERIFIED_COMMITS = {
   vllmAscendV030: "c09d3e20",
+  vllmAscendV032: "8b228fa5",
+  vllmAscendV034: "7f89bbb5",
   vllmAscendMain: "8d6180e2",
+  vllmAscendMainLatest: "9228f19e",
   vllmV030: "ced6857a",
+  vllmV032: "5df63a72",
+  vllmV034: "62d4bc3c",
   vllmMainVerified: "ba15685a",
   vllmMainFetched: "c84273be",
+  vllmMainLatest: "c410543d",
   rforkMain: "3284850b",
 } as const;
 

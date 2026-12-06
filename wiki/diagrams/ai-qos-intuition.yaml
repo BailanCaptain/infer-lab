@@ -8,11 +8,11 @@ frames:
   - { at: [20, 435], size: [820, 130], label: 出口发送次序 }
 items:
   - { at: [65, 75], size: [320, 60], text: 卡 0 → 卡 1 · 关键通信, sub: 计算等这份结果, tone: comm }
-  - { at: [475, 75], size: [320, 60], text: 主机 → 卡 1 · KV cache 预取, sub: 提前搬入后面要用的历史状态, tone: kv }
+  - { at: [475, 75], size: [320, 60], text: 主机 → 卡 1 · 键值缓存 KV 预取, sub: 提前搬入后面要用的历史状态, tone: kv }
 grids:
-  - { at: [175, 275], rows: 1, cols: 1, cell: [100, 42], tone: comm, style: solid, label: 高优先级 VL,
+  - { at: [175, 275], rows: 1, cols: 1, cell: [100, 42], tone: comm, style: solid, label: 高优先级虚拟通道 VL,
       cells: [{ at: [0, 0], text: 关键通信 }] }
-  - { at: [491, 275], rows: 1, cols: 3, cell: [96, 42], tone: kv, style: solid, label: 低优先级 VL · 甲先到，丙最后,
+  - { at: [491, 275], rows: 1, cols: 3, cell: [96, 42], tone: kv, style: solid, label: 低优先级虚拟通道 VL · 甲先到，丙最后,
       cells: [{ at: [0, 0], text: 状态甲 }, { at: [0, 1], text: 状态乙 }, { at: [0, 2], text: 状态丙 }] }
   - { at: [175, 480], rows: 1, cols: 4, cell: [126, 42], tone: kv, style: solid,
       cells: [{ at: [0, 0], text: '1 · 通信', tone: comm }, { at: [0, 1], text: '2 · 状态甲' }, { at: [0, 2], text: '3 · 状态乙' }, { at: [0, 3], text: '4 · 状态丙' }] }

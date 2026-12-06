@@ -43,15 +43,15 @@
 
 <!-- ==================== MIDDLE: WRITE QUANT / READ DEQUANT ==================== -->
 <rect x="140" y="156" width="648" height="62" rx="8" fill="#ddf4ef" stroke="#087f73" stroke-width="1.3"/>
-<text x="464" y="179" text-anchor="middle" font-size="12.5" font-weight="700" fill="#065f56">写入压成 8 位（_quantize_kv_to_int8：round(×1/scale + offset) → 截断 [-128..127]）</text>
-<text x="464" y="202" text-anchor="middle" font-size="12" fill="#17211f">Decode 读取时乘回 k_cache_scale / v_cache_scale → 同组历史元素逻辑载荷减半</text>
+<text x="464" y="179" text-anchor="middle" font-size="12.5" font-weight="700" fill="#065f56">写入压成 8 位（乘 1/缩放系数 + 偏移 → 舍入截断至 [-128..127]）</text>
+<text x="464" y="202" text-anchor="middle" font-size="12" fill="#17211f">解码（Decode）读取时直接乘回 K/V 静态缩放系数 → 历史元素逻辑载荷减半</text>
 <line x1="464" y1="140" x2="464" y2="154" stroke="#4c65b6" stroke-width="1.7" marker-end="url(#kq-indigo)"/>
 <line x1="464" y1="218" x2="464" y2="232" stroke="#4c65b6" stroke-width="1.7" marker-end="url(#kq-indigo)"/>
 
 <!-- ==================== BOTTOM ROW: INT8 C8 POOL (8 BLOCKS) ==================== -->
 <rect x="14" y="234" width="118" height="92" rx="8" fill="#ddf4ef" stroke="#087f73" stroke-width="1.3"/>
-<text x="73" y="262" text-anchor="middle" font-size="14" font-weight="700" fill="#065f56">INT8 C8</text>
-<text x="73" y="285" text-anchor="middle" font-family="var(--font-mono)" font-size="12" fill="#065f56">1 B / 元素</text>
+<text x="73" y="262" text-anchor="middle" font-size="14" font-weight="700" fill="#065f56">8 位缓存 C8</text>
+<text x="73" y="285" text-anchor="middle" font-family="var(--font-mono)" font-size="12" fill="#065f56">INT8 · 1 B/元素</text>
 <text x="73" y="307" text-anchor="middle" font-size="12" fill="#4d5652">8-bit 窄格</text>
 
 <!-- Same HBM Frame: x=140..796 (656px, 8 blocks x 80px + gaps) -->
@@ -76,15 +76,15 @@
 <!-- ==================== BOTTOM DUAL LEDGER ==================== -->
 <rect x="14" y="344" width="424" height="130" rx="8" fill="#fff4cf" stroke="#c78300" stroke-width="1.3"/>
 <text x="30" y="368" font-size="13" font-weight="700" fill="#936300">外置静态参数：随权重常驻，不占块载荷池</text>
-<text x="30" y="392" font-family="var(--font-mono)" font-size="12" fill="#17211f">k_cache_scale / v_cache_scale + offset</text>
+<text x="30" y="392" font-size="12" fill="#17211f">K/V 缩放系数（scale）与零点偏移（offset）</text>
 <text x="30" y="415" font-size="12" fill="#17211f">离线校准写进权重包，每层 K、V 各一套（最细逐维）</text>
 <text x="30" y="438" font-size="12" fill="#936300">代价：量化截断/舍入误差自写入起永久留在历史缓存中</text>
-<text x="30" y="459" font-size="12" fill="#66716d">注：MXFP8 动态块缩放则每 32 元素另存 1B 共享指数</text>
+<text x="30" y="459" font-size="12" fill="#66716d">注：微缩浮点 MXFP8 动态缩放每 32 元素另存 1B 指数</text>
 
 <rect x="452" y="344" width="434" height="130" rx="8" fill="#ece9df" stroke="#d8d8cf" stroke-width="1.3"/>
 <text x="468" y="368" font-size="13" font-weight="700" fill="#17211f">v0.30.0 标准标尺模型 4,096 词元素载荷对账</text>
-<text x="468" y="393" font-size="12" fill="#3a4f93">Qwen3-8B（36 层, 8KV×128）：144 → 72 KiB/词</text>
+<text x="468" y="393" font-size="12" fill="#3a4f93">Qwen3-8B（36 层, 8 KV 头×128 维）：144 → 72 KiB/词</text>
 <text x="468" y="415" font-family="var(--font-mono)" font-size="12" font-weight="700" fill="#065f56">  单条 4,096 词请求：576 MiB → 288 MiB</text>
-<text x="468" y="438" font-size="12" fill="#3a4f93">Qwen3-30B-A3B（48 层, 4KV×128）：96 → 48 KiB/词</text>
+<text x="468" y="438" font-size="12" fill="#3a4f93">Qwen3-30B-A3B（48 层, 4 KV 头×128 维）：96 → 48 KiB/词</text>
 <text x="468" y="460" font-family="var(--font-mono)" font-size="12" font-weight="700" fill="#065f56">  单条 4,096 词请求：384 MiB → 192 MiB</text>
 </svg>

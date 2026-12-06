@@ -35,18 +35,18 @@
 
 <rect x="30" y="198" width="362" height="54" rx="7" fill="#ddf4ef" stroke="#087f73" stroke-width="1.2"/>
 <text x="211" y="219" text-anchor="middle" font-size="12.5" font-weight="700" fill="#065f56">run_busy_loop → _process_input_queue</text>
-<text x="211" y="240" text-anchor="middle" font-size="12" fill="#17211f">独立输入队列接收请求 [A, C]，加入 Scheduler 0 待排池</text>
+<text x="211" y="240" text-anchor="middle" font-size="12" fill="#17211f">独立输入队列接收请求 [A, C]，加入调度器 0 待排池</text>
 
 <line x1="211" y1="252" x2="211" y2="266" stroke="#087f73" stroke-width="1.6" marker-end="url(#dpq-teal)"/>
 
 <rect x="30" y="268" width="362" height="56" rx="7" fill="#e8edff" stroke="#4c65b6" stroke-width="1.2"/>
-<text x="211" y="289" text-anchor="middle" font-size="12.5" font-weight="700" fill="#3a4f93">独立 BlockPool 0 · 18 MiB/块物理 KV 池</text>
+<text x="211" y="289" text-anchor="middle" font-size="12.5" font-weight="700" fill="#3a4f93">独立块池 BlockPool 0 · 18 MiB/块物理键值缓存 KV 池</text>
 <text x="211" y="311" text-anchor="middle" font-size="12" fill="#3a4f93">本副本独占分配 [A 块][C 块] 与前缀缓存，不跨卡共享</text>
 
 <line x1="211" y1="324" x2="211" y2="338" stroke="#c78300" stroke-width="1.6" marker-end="url(#dpq-amber)"/>
 
 <rect x="30" y="340" width="362" height="60" rx="7" fill="#fff4cf" stroke="#c78300" stroke-width="1.3"/>
-<text x="211" y="362" text-anchor="middle" font-size="12.5" font-weight="700" fill="#936300">_process_engine_step：Scheduler 0 调度 + 前向采样</text>
+<text x="211" y="362" text-anchor="middle" font-size="12.5" font-weight="700" fill="#936300">_process_engine_step：调度器 0 调度 + 前向采样</text>
 <text x="211" y="384" text-anchor="middle" font-size="12" fill="#17211f">排入 [A, C] · 常驻 36 层权重（~15.26 GiB），无需等副本 1</text>
 
 <rect x="30" y="410" width="362" height="38" rx="6" fill="#ffffff" stroke="#087f73" stroke-width="1.2"/>
@@ -68,20 +68,20 @@
 
 <rect x="508" y="198" width="362" height="54" rx="7" fill="#ece9df" stroke="#b8bcb5" stroke-width="1.2" stroke-dasharray="5 3"/>
 <text x="689" y="219" text-anchor="middle" font-size="12.5" font-weight="700" fill="#4d5652">输入队列为空 · _process_input_queue 阻塞等</text>
-<text x="689" y="240" text-anchor="middle" font-size="12" fill="#66716d">Scheduler 1 挂起休眠，不与副本 0 锁步对齐</text>
+<text x="689" y="240" text-anchor="middle" font-size="12" fill="#66716d">调度器 1 挂起休眠，不与副本 0 锁步对齐</text>
 
 <rect x="508" y="268" width="362" height="56" rx="7" fill="#e8edff" stroke="#4c65b6" stroke-width="1.2" stroke-dasharray="5 3"/>
-<text x="689" y="289" text-anchor="middle" font-size="12.5" font-weight="700" fill="#3a4f93">独立 BlockPool 1 · 18 MiB/块物理 KV 池</text>
+<text x="689" y="289" text-anchor="middle" font-size="12.5" font-weight="700" fill="#3a4f93">独立块池 BlockPool 1 · 18 MiB/块物理键值缓存 KV 池</text>
 <text x="689" y="311" text-anchor="middle" font-size="12" fill="#66716d">显存池与块表独立常驻，等待后续请求 B、D 到达</text>
 
 <rect x="508" y="340" width="362" height="60" rx="7" fill="#ece9df" stroke="#b8bcb5" stroke-width="1.2" stroke-dasharray="5 3"/>
 <text x="689" y="362" text-anchor="middle" font-size="12.5" font-weight="700" fill="#66716d">36 层完整权重（~15.26 GiB）静置待命</text>
-<text x="689" y="384" text-anchor="middle" font-size="12" fill="#66716d">不发起前向 Kernel · NPU 算力与互联带宽零空转</text>
+<text x="689" y="384" text-anchor="middle" font-size="12" fill="#66716d">不发起前向算子 · NPU 算力与互联带宽零空转</text>
 
 <rect x="508" y="410" width="362" height="38" rx="6" fill="#edf7f0" stroke="#3c7d51" stroke-width="1.3"/>
 <text x="689" y="434" text-anchor="middle" font-size="12.5" font-weight="700" fill="#3c7d51">0 次 execute_dummy_batch · 无跨 DP All-Reduce</text>
 
 <!-- Bottom Invariant Strip -->
 <rect x="16" y="472" width="868" height="36" rx="7" fill="#ece9df" stroke="#d8d8cf" stroke-width="1.2"/>
-<text x="450" y="495" text-anchor="middle" font-size="12.5" font-weight="700" fill="#17211f">核心边界：稠密模型两套权重共占 ~30.52 GiB 换双倍独立调度线；仅 MoE 跨 DP 分放路由专家时才触发空闲组陪跑</text>
+<text x="450" y="495" text-anchor="middle" font-size="12.5" font-weight="700" fill="#17211f">核心边界：稠密模型两套权重共占 ~30.52 GiB 换双倍独立调度线；仅混合专家 MoE 跨 DP 分放路由专家时才触发空闲组陪跑</text>
 </svg>

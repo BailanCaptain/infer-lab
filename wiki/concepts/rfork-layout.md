@@ -3,8 +3,7 @@ id: rfork-layout
 title: RFork 张量布局：先对齐算子要的形状，再决定搬什么
 type: feature
 summary: >-
-  新实例从老实例读权重前，要先弄清权重此刻是什么样子：开了量化或 NZ 格式，就在读之前先把自己的布局转好；否则先读取，再执行适用的后处理。
-  要搬的张量不只在参数表里，同名的必须一致，本机自己的工作区不搬。
+  跨卡按裸地址抄权重前，必须先弄清源卡高带宽显存里的权重此刻长什么样：开启量化或昇腾分形排布（FRACTAL_NZ）时，源卡早已完成转置、重排并派生新张量，新实例必须先对空骨架跑完后处理并等流同步再直读；否则先直读再补做适用后处理。本页用白话讲清两条布局路线、共享采集内核 weight_state.py 的两阶段广度优先扫描与三项运行期工作区排除规则。
 aliases:
   - RFork 张量布局
   - RFork processed layout
@@ -17,261 +16,224 @@ aliases:
   - checkpoint layout
   - RFork 排除名单
   - _RUNTIME_ONLY_TENSOR_NAMES
+  - weight_state.py
 chapters: []
 order: 50
 sources:
-  - >-
-    vllm-ascend@8d6180e2:vllm_ascend/model_loader/rfork/rfork_loader.py#L729-L746
-  - >-
-    vllm-ascend@8d6180e2:vllm_ascend/model_loader/rfork/rfork_loader.py#L562-L639
-  - >-
-    vllm-ascend@8d6180e2:vllm_ascend/model_loader/rfork/rfork_loader.py#L805-L877
-  - 'vllm-ascend@8d6180e2:vllm_ascend/model_loader/rfork/tensor_layout.py#L34-L69'
-  - >-
-    vllm-ascend@8d6180e2:vllm_ascend/model_loader/rfork/tensor_layout.py#L205-L259
-  - >-
-    vllm-ascend@8d6180e2:vllm_ascend/model_loader/rfork/tensor_layout.py#L260-L458
-  - >-
-    vllm-ascend@8d6180e2:tests/ut/model_loader/rfork/test_registration_cache_isolated.py#L63-L85
-  - 'vllm-ascend@8d6180e2:vllm_ascend/model_loader/rfork/session.py#L490-L559'
-  - >-
-    raw:sha256-1e7bc5a59579149471bf29de22fff5348fb9d62ebae4d3fe51971e2abf41bcdd.md#L1-L422
-  - 'vllm-ascend@c09d3e20:vllm_ascend/model_loader/rfork/tensor_layout.py#L30-L61'
-  - 'vllm-ascend@c09d3e20:vllm_ascend/model_loader/rfork/manifest.py#L164-L214'
-  - 'vllm-ascend@8d6180e2:vllm_ascend/ops/fused_moe/routed_experts.py#L105-L145'
-  - >-
-    vllm-ascend@8d6180e2:vllm_ascend/model_loader/rfork/transfer_backend.py#L780-L828
-  - 'vllm-ascend@8d6180e2:vllm_ascend/model_loader/rfork/local_weights.py#L61-L97'
-  - 'vllm-ascend@8d6180e2:vllm_ascend/ops/fused_moe/shared_experts.py#L143-L185'
-  - >-
-    vllm-ascend@c09d3e20:vllm_ascend/model_loader/rfork/rfork_loader.py#L459-L469
-  - >-
-    vllm-ascend@c09d3e20:vllm_ascend/model_loader/rfork/transfer_backend.py#L768-L781
-  - 'vllm-ascend@8d6180e2:vllm_ascend/models/glm5next/model.py#L613-L645'
-  - 'vllm-ascend@db701c1f:vllm_ascend/models/glm5_next.py#L2252-L2259'
-  - 'vllm-ascend@db701c1f:vllm_ascend/models/glm5_next_mtp.py#L64-L77'
+  - 'vllm-ascend@9228f19e:docs/source/user_guide/feature_guide/rfork.md#L1-L260'
+  - 'https://github.com/vllm-project/vllm-ascend/pull/16734'
+  - 'https://github.com/vllm-project/vllm-ascend/pull/17366'
+  - 'vllm-ascend@9228f19e:vllm_ascend/model_loader/rfork/rfork_loader.py#L729-L746'
+  - 'vllm-ascend@9228f19e:vllm_ascend/model_loader/rfork/rfork_loader.py#L562-L639'
+  - 'vllm-ascend@9228f19e:vllm_ascend/model_loader/rfork/rfork_loader.py#L805-L877'
+  - 'vllm-ascend@9228f19e:vllm_ascend/model_loader/weight_state.py#L88-L115'
+  - 'vllm-ascend@9228f19e:vllm_ascend/model_loader/weight_state.py#L308-L502'
+  - 'vllm-ascend@9228f19e:vllm_ascend/model_loader/rfork/tensor_layout.py#L58-L258'
+  - 'vllm-ascend@9228f19e:vllm_ascend/model_loader/rfork/session.py#L490-L559'
+  - 'vllm-ascend@9228f19e:vllm_ascend/model_loader/rfork/transfer_backend.py#L780-L828'
+  - 'vllm-ascend@9228f19e:vllm_ascend/model_loader/rfork/local_weights.py#L61-L97'
+  - 'vllm-ascend@9228f19e:vllm_ascend/ops/fused_moe/routed_experts.py#L102-L145'
+  - 'vllm-ascend@9228f19e:vllm_ascend/ops/fused_moe/shared_experts.py#L143-L185'
+  - 'vllm-ascend@9228f19e:tests/ut/model_loader/rfork/test_registration_cache_isolated.py#L63-L85'
 verified:
   - main
 evidence: C
 relations:
   - to: rfork
     kind: builds-on
-    note: 先从总览区分直读与回退两条路径，再深入量化与 NZ 格式为何把后处理前移到传输之前
+    note: 先从总览区分直读与回退两条路径，再深入量化与昇腾分形排布为何把后处理前移到传输之前
   - to: rfork-startup
     kind: builds-on
-    note: processed 路径把后处理挪到申请租约前，改变整条启动路径的顺序
+    note: 先转好布局再借权重把后处理挪到登记显存与申请租约之前，直接改变整条启动顺序
   - to: rfork-identity
     kind: builds-on
-    note: 量化配置字典进兼容性指纹，而决定传输路径的三个开关靠预登记清单的结构摘要与五门核对约束
+    note: 量化配置字典进入兼容性指纹，而决定布局路径的三项开关由预登记清单的结构摘要与五门核对兜底约束
   - to: tensor-layout
     kind: builds-on
-    note: 理解昇腾 ND 与 NZ 分块存储格式及补齐差异，是判断 processed layout 不可省去后处理的前提
+    note: 理解昇腾常规排布（ND）与分形排布（FRACTAL_NZ）的分块与补齐差异，是判断后处理不可省的前提
   - to: quantization
     kind: builds-on
-    note: W8A8 等权重量化在加载后会转置、转 NZ 并生成额外 FP32 缩放副本，直接决定是否走 processed 路径
+    note: W8A8 等权重量化在加载后会转置、转分形排布并派生 FP32 缩放副本，直接决定走先转后借路径
   - to: device-memory
     kind: builds-on
-    note: 派生权重与运行期临时缓冲均驻留在 NPU 设备显存中，按张量底层 storage 与格式校验决定可传边界
+    note: 派生权重、不同视图与运行期临时工作区都驻留在 NPU 设备显存里，按底层存储与稠密步长判定可传边界
 contradicts: []
 legacyAnchors:
-  放到-glm-双机w8a8-走哪条路哪些张量要留意: 为什么索引器工作区不随权重一起传
-  moe-那两道临时处理这套部署都用不上: 走哪条路量化这一条就够了
-updated: '2026-11-19'
+  放到-glm-双机w8a8-走哪条路哪些张量要留意: 生产边界与防坑速查表
+  moe-那两道临时处理这套部署都用不上: 先看-b-要不要转布局
+  为什么索引器工作区不随权重一起传: 本机的工作区不从-a-搬
+  常见误解: 生产边界与防坑速查表
+updated: '2026-12-03'
 ---
 
-## B 从 A 读来的权重，形状能直接用吗
+## B 从 A 读来的权重，为什么不能照磁盘形状直接用
 
-[实例 B](rfork.md) 启动时，只有成功采用远端传输路径的 NPU 权重张量才省去存储读取、直接按地址把已在跑的实例 A 显存里的字节读过来；Engram 等驻留主机的本地表仍走本地加载，未命中或中途失败回退时也仍从存储读取。这里说的**张量布局**，指一块权重在显存里的形状、数据类型、存储格式，以及模型为它额外建出来的派生张量。按地址逐字节对拷，只有两边布局完全一样才成立。
+站在白板前想一个最直观的比喻：共享硬盘里的权重文件（checkpoint），好比还封在纸箱里的零件；而正在服务的源实例 A，早已把零件拆箱、旋转摆好、按昇腾芯片的矩阵计算单元切成一格一格的托盘，还在旁边多写了几张纸箱里原本没有的换算小纸条。箱子早就被扔掉了——此刻躺在源实例 A 高带宽显存（HBM）里的，只有拆箱摆好之后的**推理态权重**。
 
-问题是：A 显存里的权重，往往已经不是磁盘权重快照（checkpoint 文件）里那个样子了。先分清常见元素精度：`int8` 每个数占 1 字节，`BF16`/`FP16` 占 2 字节，`FP32` 占 4 字节。看一个示意例子：
+[新实例 B](rfork.md) 用 RFork 启动时，并不是去翻硬盘纸箱，而是通过高速网络按显存起始地址，把 A 显存里的字节原封不动抄进 B 的空位里（条件记忆外挂表 Engram 等驻留主机的 CPU 卸载表仍走本地加载，未命中或失败回退时也照常读盘）。按裸地址逐字节对拷，有一个死前提：**A 和 B 两边的张量布局必须严丝合缝一模一样**——包括形状、每个数字占几个字节（数据类型）、底层硬件排布格式，以及加载后额外派生出来的新张量。
 
-- checkpoint 里有一块专家权重，6 行 × 4 列，`int8` 整数，共 24 个数、24 个字节。
-- A 加载完以后会做一步**加载后处理**：先把它转置成 4 × 6，再按昇腾硬件计算块重排并按需补齐成 [NZ 分块格式](tensor-layout.md)（固定 W8A8 专家的分组矩阵乘与 SwiGLU 融合路径要求这种排布，并非所有昇腾矩阵乘都只认 NZ）。另外还把缩放系数另存了一份 4 字节 `FP32` 副本，这个张量在 checkpoint 里原本不存在。
-- 后处理直接换掉了原来那份数据，所以 A 显存里只剩处理后的这一版。
+拿一个极小的教学示意例子算一笔账，立刻就能看懂错位有多致命。先记清三种常见精度：`int8`（8 位整数）每个数占 $1$ 字节，`BF16` / `FP16`（16 位浮点）占 $2$ 字节，`FP32`（32 位单精度浮点）占 $4$ 字节：
 
-B 要是照 checkpoint 开一个 6 × 4 的空位来接，连“字节数相同”都不足以保证读对。先只看转置并连续化、暂不叠加 NZ：载荷仍为 24 字节，顺序已经改变，按原形状解释会把元素放错；那份 FP32 副本，B 上还缺相应位置。
+- 磁盘文件里有一块量化专家权重，形状是 `6 行 × 4 列` 的 `int8` 整数，一共 $24$ 个数、$24$ 字节，按行排布：第 2 行第 1 个数排在第 $5$ 个字节。
+- 实例 A 从磁盘装完后，立刻跑了一遍**加载后处理（`process_weights_after_loading`）**：先把它转置并连续化成 `4 行 × 6 列`，再按昇腾硬件矩阵计算块重排、按需补齐成**昇腾分形排布（`FRACTAL_NZ`）**（见[张量布局](tensor-layout.md)；例如部分量化专家的分组矩阵乘与激活融合算子要求这种格式，并非所有昇腾算子都只认分形排布），顺手还把缩放系数另存了一份 $4$ 字节 `FP32` 副本——这份副本在原始磁盘文件里压根不存在。
+- 后处理直接替换掉了原来的数据，A 的显存里只剩处理后的这一版。
 
-只看转置并连续化就能看出错在哪。checkpoint 按行存，第 2 行第 1 个数排在第 5 个字节；转置成 4 × 6 以后，它落到第 1 行第 2 个位置，变成第 2 个字节。B 按 6 × 4 去读第 2 个字节，以为拿到的是第 1 行第 2 个数，实际拿到的是原来第 2 行第 1 个数。再叠加 NZ，既要核对分块顺序，还要核对补齐和实际存储大小，不能继续按 24 字节估算物理载荷。
+现在假设新实例 B 不知道这些变化，傻傻地照磁盘形状开一个 `6 × 4` 的空位去按地址直读 A 的字节。哪怕先不叠加分形排布、只看转置后的 $24$ 字节：A 转置成 `4 × 6` 后，原来第 2 行第 1 个数已经挪到了第 $2$ 个字节；B 按 `6 × 4` 解释第 $2$ 个字节，会以为那是第 1 行第 2 个数，整张矩阵的数值全串了位！如果再叠加 `FRACTAL_NZ` 的分块重排与对齐补齐，连实际占用的物理字节数都不再是 $24$ 字节，而且 B 的显存里还压根缺那份 `FP32` 缩放副本的坑位。
 
-所以 RFork 搬的是模型**此刻实际在用**的张量。**量化打包、NZ 格式转换会改张量：有的换形状，有的换底层存储，有的还会多出新张量**；B 必须先具备和 A 一样的布局，不能把 checkpoint 里的原始形状当成永远成立。
+所以，**RFork 搬的是源实例此刻真正在显存里用的推理态张量，而不是磁盘文件里的原始切片。** 只要量化打包、转置或分形排布改变了张量的形状、底层格式或派生出新张量，B 就必须先把自己的空位捏成和 A 一模一样的布局，绝不能拿磁盘形状硬接。
 
 ## 为什么不能先收下，再自己转
 
-直觉上，B 也可以先按 checkpoint 的样子收下字节，再自己跑一遍后处理。问题是，A 显存里提供的是当前张量，可能早已转置、转换格式或增加了派生张量。接收端必须按这份实际布局解释字节；不能把 A 的最终结果当成原始权重，再无差别地处理一次。
+有人马上会问：既然都要做后处理，B 能不能先按磁盘形状把字节收进显存，再自己跑一遍后处理？
 
-开头的量化例子采用「转好布局再搬」：B 先对还空着的模型跑同样的后处理，造出名字、形状、类型、格式都和 A 一样的空位，再用 A 的真实数据把这些空位覆盖掉。空壳上算出来的派生值也会被一并覆盖，前提是这些派生张量都被列进了要搬的清单，后面专门讲怎么找全。
+想一秒就会发现行不通：A 显存里本来就已经是**处理过的成品**，根本没有「未处理的原始权重」可借。B 如果硬把成品当原料收进来再跑一遍后处理，轻则把已经转置好的矩阵再转置一次倒腾回错的方向、或者对已经是分形排布的显存重复转换，重则因为连派生张量的空位都没建出来，压根接不住 A 清单里多出来的那些张量。
 
-把两种顺序并排放着看：上一行先做全面的布局准备，再从 A 读；下一行不先跑这一步，核对清单并读取之后，再执行适用的后处理。下一行并不保证 A 的布局没有变过，未量化 MoE 就有下面要讲的例外。
+因此，遇到这类模型，RFork 走的是**「先转好布局再借权重」（代码称 `processed layout`）**：B 先在本地搭出空模型骨架，趁着里面还是随机空壳数据时就先跑完一遍同样的加载后处理，把每个张量的名字、形状、数据类型、昇腾硬件存储格式以及所有派生空位都造得和 A 分毫不差；接着再借高速网络，把 A 显存里真实的字节一对一覆盖进这些空位里。空壳跑后处理算出来的那些垃圾派生值，也会在直读阶段被 A 的真实派生值原样覆盖——前提是采集程序能把这些派生张量一个不落地全找出来，后文会专门拆解怎么找全。
+
+把「先转好布局再借权重」和「先借权重再做后处理」两条路线并排摆在下面，配合共享采集内核的扫描范围与排除名单，整页的骨架一眼就能看清：
 
 ```wiki-diagram
 file: rfork-layout
 ```
 
-代价是搭模型和后处理一步都省不了，B 实际省下哪几步见[总览](rfork.md#w8a8-为什么省不掉后处理)。
+这条路线的代价也很直白：搭空模型和做布局后处理一步都省不掉，RFork 省下的只是读共享磁盘、解析文件和主机拷显存那一段（四笔账对照见[总览](rfork.md#为什么要借代价又在哪)）。
 
-那两边会不会一个走了「转好再搬」、另一个走了「先读后处理」？注意下一节决定传输路径的三项条件（`model_config.quantization`、`weight_nz_mode`、硬件 `FORCE_NZ` 策略）本身**并不是**[配置指纹](rfork-identity.md)里的直接字段：配置指纹只对 HF 量化配置字典取独立摘要，真正拦住布局错配的是预登记阶段对实际张量清单（ID、形状、`dtype`、NPU 格式）计算的**结构摘要**，以及取清单后的五门逐项核对。只要开关差异改变了可传张量的形状、类型或 NZ 格式，两边就会在结构摘要层自动分池。
+那会不会出现 A 走了「先转再搬」、B 却走了「先搬再转」的尴尬？并不会。虽然下一节决定走哪条路的三项开关（是否量化、权重分形排布开关、硬件强制分形策略）本身**不直接作为独立字段**写进[配置兼容性指纹](rfork-identity.md)（配置指纹只对模型自带的量化配置字典取独立摘要），但 B 在向协调器借源之前，会先在本地登记显存，并把清单里每个张量的标准编号、形状、数据类型和昇腾存储格式算成**结构摘要（`structural_digest`）**拼进最终配对键；拿到源清单后还会再过五道铁门逐项核对。只要开关差异真的改变了任何一个张量的形状、精度或分形格式，两边在结构摘要层就会自动分池，绝不会把不同布局的数据硬抄到一起。
 
 ## 先看 B 要不要转布局
 
-决定走哪条路的是 B 的启动配置，不是请求里有多少 token。三个条件任一成立，B 就走「转好布局再搬」（processed layout）这条路：
+到底走哪条路线，完全由 B 的启动配置决定，跟以后推理时每个请求有多少词元（token）毫无关系。以下三个条件只要**满足任意一条**，B 就走「先转好布局再借权重」（`processed layout`）：
 
-- 模型开了量化；
-- 权重 NZ 模式配成 2。在普通权重格式选择函数中，0 关闭可选转换，1（默认）允许符合条件的量化权重转换，2 还允许 BF16 / FP16；硬件强制策略和专家方法里直接调用的转换需要另查，0 不是全局禁用所有 NZ；
-- 当前硬件的策略要求权重必须是 NZ 格式。
+1. **模型开启了量化**：即模型配置里的 `quantization` 字段非空（只要不是未设置 `None` 就成立，不把其他假值当成未设置）；
+2. **权重分形排布开关配为 `2`**：即昇腾配置里的 `weight_nz_mode == 2`（代码先排除布尔值，再按整数判断）。为什么只认 `2`、不认默认値 `1`？因为在普通权重格式选择函数里，`0` 表示关闭可选分形转换，`1`（默认）只允许符合条件的量化权重转分形——而开了量化时第 1 条早就成立了；只有配成 `2` 时，连未量化的 `BF16` / `FP16` 浮点权重也会被换成昇腾分形排布，所以必须提前把空位转好。注意 `0` 并不等于全局禁用所有分形排布，硬件强制策略和部分融合专家算子内部仍可能直接触发转换；
+3. **当前昇腾芯片策略强制权重使用分形排布**：即硬件权重布局策略命中 `FORCE_NZ`。
 
-这里的判断有两个具体边界：量化项只区分是否未设置，不把所有假值都视作未设置；NZ 模式则先排除布尔值，再看转换得到的整数是否为 2。读配置时，需要按这两个条件判断路线。
-
-可以这样理解第二条为什么只认 2：取 1 时要转 NZ 的是量化权重，而开了量化，第一条已经成立；取 2 时，不量化的模型也会被换掉底层格式，所以也得先转好再搬。
-
-都不成立，就走「先读后处理」（代码称 checkpoint layout）：B 不先跑全面的加载后处理，而是在核对清单、读取后执行适用的后处理。这个路径名不保证 seed 上的张量仍是 checkpoint 形状。实际排查时先读两端配置，再看启动日志里有没有「用加载后布局传输」那一行，并核对实际清单。
+三条**全都不成立**时，B 才走另一条路——**「先借权重再做后处理」（代码称 `checkpoint layout`）**。这里有一个极易看名字误解的坑：`checkpoint layout` 只是接收端执行路径的代号，**绝不保证源实例 A 显存里的权重此刻还是磁盘里的原始形状**！例如未量化的混合专家（MoE）模型，就算没开量化、分形开关取默认 `1` 且硬件不强制分形，A 的后处理依然可能把专家权重转置过。排查现场时，别只猜路径名，直接翻开两端配置并查看启动日志里是否出现采用加载后布局传输的记录。
 
 ## 两条路，后处理放的位置不同
 
-先说清两个容易误读的词。**「读」指的是通过传输引擎从 A 的 NPU 把字节读回来**，不是从磁盘读 checkpoint 文件；**checkpoint layout 是接收端执行路径的名字**，不是来源字节保持原始形状的承诺。两条路都靠远端 NPU 读取拿数据。先后顺序见前面的图，逐个阶段对比如下：
+再强调一次边界：**两条路里的「读」，都是通过传输引擎从源实例 A 的 NPU 高带宽显存里直接按地址读字节**，跟读磁盘文件没有关系。它们真正的分歧，在于把后处理和显存登记放在「直读之前」还是「直读之后」：
 
-| 路径 | 从 A 读之前 | 从 A 读之后 | B 自己成为 seed 之前 |
-|---|---|---|---|
-| 转好布局再搬 | 搭好模型 → 做完加载后处理 → 等 NPU 同步 → 登记目的显存并绑定结构摘要 → 借租约 | 跳过一般后处理，仅按需刷新 FlatQuant 宿主标量，切 `eval()` 并进入发布判断 | 沿用读前已登记的最终缓冲区 |
-| 先读后处理 | 搭好模型 → 登记目的显存并绑定结构摘要 → 借租约；核清单时按需调整视图形状 | 执行后处理，但临时跳过未量化 MoE 的特定一步，再切 `eval()` | 一律重新刷新内存登记，防后处理换掉底层存储 |
+| 路线 | 从源实例 A 直读之前 | 从源实例 A 直读之后 | B 自己挂牌当新源实例之前 |
+| --- | --- | --- | --- |
+| 先转好布局再借（`processed`） | 搭空骨架 → 空壳跑完加载后处理 → 等 NPU 流同步落盘 → 登记显存并绑定结构摘要 → 借租约 | 跳过一般后处理，仅按需刷新平坦化量化（FlatQuant）的宿主标量，切 `eval()` 推理模式 | **直接沿用**读前已登记的最终显存缓冲区，不再重登 |
+| 先借权重再后处理（`checkpoint`） | 搭空骨架 → 登记显存并绑定结构摘要 → 借租约；核对清单时按需改视图形状 | 补跑适用后处理（但临时跳过未量化融合 MoE 重复转置），切 `eval()` 推理模式 | **一律重新刷新**显存登记，防止后处理换掉底层存储地址 |
 
-「转好布局再搬」先对空目标模型做布局准备，再用 A 的真实数据覆盖对应缓冲区。NPU 格式转换异步执行，登记与读取前必须调 `torch.npu.synchronize()` 等待设备流落盘（见 [CANN Runtime 与任务下发调优](ascend-runtime-and-tuning.md)），防止转换与远端写入踩同一段显存。
+这里有两个极关键的硬件与算子细节，不懂就很容易在线上踩坑：
 
-## MoE 有两道临时处理，不是关掉所有校验
+- **为什么「先转好布局再借」在登记显存前必须调 `torch.npu.synchronize()`？** 昇腾 NPU 上的矩阵转置和 `FRACTAL_NZ` 分形格式转换是**异步**下发到设备流里排队的——Python 函数返回时，芯片可能还在后台慢慢搬字节。如果不调流同步等转换全部落盘就立刻登记显存、发起跨卡直读，远端高速网络写入和本卡异步转换就会同时踩在同一段显存地址上，直接把权重写花（异步流下发机制见 [CANN Runtime 与任务下发调优](ascend-runtime-and-tuning.md)）。
+- **MoE（混合专家）模型上的两道精准临时钩子，不是一刀切关校验。** 很多同学看到源码里对 MoE 做了上下文拦截，以为 RFork 把 MoE 后处理全跳过了，其实两道钩子作用在不同路线、不同阶段，退出上下文时都会立刻还原：
+  1. **读前临时摘掉共享专家一致性包装（仅 `processed` 路径且开启共享专家多流重叠）**：打开 `multistream_overlap_shared_expert`（默认关闭）时，带共享专家的 MoE 层会在后处理外包一层校验，比对拆两段算和合并算的输出是否一致。B 在借权重前面对的是随机空壳数据，跑一致性比对没有意义，所以临时还原成被包装的原始后处理函数；没开这个开关时压根没包装可摘。
+  2. **读后临时跳过未量化融合 MoE 转置（仅 `checkpoint` 路径）**：拿一块无需补齐的未量化 MoE 专家示意张量 `(1, 6, 4)` 演一遍就明白——A 在加载后已经把它转置并连续化成了 `(1, 4, 6)`（仍是 $24$ 个元素）。B 刚搭好的空位还是 `(1, 6, 4)`；核对清单时，只要元素总数（`numel`）一致且能安全建立视图（`view`），B 就先把自己的视图改成 `(1, 4, 6)` 再原样接住 A 已转置的字节。既然字节已经转置好了，读完补跑后处理时就必须把「未量化融合 MoE」这一种方法的转置临时置成空操作，否则再转一次又倒回 `(1, 6, 4)` 了！同时稠密层照常跑后处理；而如果遇到补齐导致 `numel` 不同、无法 `view` 或涉及 ND/NZ 格式变化，改视图救不了场，会直接走失败回退。
 
-**转好布局再搬**：打开共享专家多流重叠（`multistream_overlap_shared_expert`，默认关）时，带共享专家的 MoE 层会在后处理外包一层一致性校验，比对共享专家拆两段算与合并算的结果。读前对空壳做准备时真实权重未装入，因此临时还原为被包装的原函数，退出时一律恢复；未开该开关则无包装可换。
+## 要搬的张量，藏在模型对象的三个角落
 
-**先读后处理**：读完之后做后处理时，只把「未量化的融合 MoE」那一种方法的后处理临时变成空操作；dense 层照常后处理，结束时同样恢复。
+如果只把 PyTorch 模型里常见的可训练参数表（`parameters`）拿去传输，昇腾上的大模型推理多半会直接算错。原因很简单：加载后处理建出来的派生权重，常常不放在参数表里，而是藏在模型对象的另外两个角落——不求导的普通张量登记表（`buffers`），或者直接挂在模块与算子实现对象的 Python 属性上。
 
-拿一个未量化 MoE 张量就能看清原因。即使没有量化、NZ 模式为默认 `1` 且硬件未强制 NZ，来源端的未量化 MoE 后处理也会转置专家权重。取无需补齐的示意张量 `(1, 6, 4)`：A 转置并连续化后变为 `(1, 4, 6)`，仍有 24 个元素。B 的空位最初是 `(1, 6, 4)`；核清单时，在 `numel` 相同且 `view` 可行的前提下将它改成 `(1, 4, 6)`，再读入 A 已转置的字节。此时若再跑一遍相同的 MoE 转置，反而会把布局改回去，所以读取后跳过这一特定方法。若补齐导致 `numel` 不同或无法建立视图，则不能靠这一步接收，仍需失败回退；改视图也不等于转换 ND/NZ 格式。
+自 `v0.34.0` 与当前主线 `main` 起，社区把这套「跑完后处理之后怎样完整扫出所有推理权重」的难题，统一抽进了一个供三个昇腾加载器共用的共享内核 **`weight_state.py`**（由 `rfork/tensor_layout.py` 原样重导出给 RFork 调用）：
 
-这两处作用在不同阶段、不同方法范围。调试时要先说清「哪条布局路径、哪一种量化方法」，不能一句「RFork 不做后处理」概括。
+- **NetLoader 与 BigTensorLoader 采用策略 A（访问链深度优先 DFS）**：按首次遇到顺序记录每块张量的访问路径链，方便落盘快照或点对点回放还原；
+- **RFork 采用策略 B（两阶段规范最短路径广度优先 BFS）**：因为 RFork 要求源实例 A 和新实例 B 在各自独立的进程里，必须对同一批显存张量推导出**一字不差的标准编号**（用于生成结构摘要和五门清单核对），绝不能因为两台机器的 Python 属性插入顺序略有不同就起出两个名字！
 
-## 要搬的张量，不只在参数表里
+这套两阶段广度优先扫描到底怎么找、怎么去重？先看不同布局路线分别翻哪几个角落：
 
-PyTorch 模块除了可训练参数表（`parameters`），还有一张不求导的普通张量登记表（`buffers`），并常把注意力后端等算子实现对象挂在 `impl` 属性上：
+| 扫描角落 | 先借权重再后处理（`checkpoint`） | 先转好布局再借（`processed`） |
+| --- | --- | --- |
+| 1. 正式注册的参数表（`parameters`）与缓冲区（`buffers`） | **优先扫** | **优先扫** |
+| 2. 模块上名为 `impl` 的算子实现对象公开属性树 | 递归扫其中的张量、容器与自定义对象属性 | 同样递归扫 |
+| 3. 模块其他普通公开属性里的张量与列表/元组/字典容器 | 不做这层扫描 | 扫张量与容器（普通属性下的自定义对象不递归展开） |
 
-| 到哪里找 | 先读后处理 | 转好布局再搬 |
-|---|---|---|
-| 模型参数表（`parameters`） | 扫 | 扫 |
-| 普通张量登记表（`buffers`） | 扫 | 扫 |
-| 模块上名为 `impl` 的算子实现对象的公开属性 | 递归扫其中的张量、容器与自定义对象属性 | 同样递归扫 |
-| 模块其他公开属性里的张量与列表/元组/字典容器 | 不做这层扫描 | 扫张量与容器（普通属性下的自定义对象不递归展开） |
+举一个最能体会「派生状态有多要紧」的真实例子：**多头潜在注意力（[MLA](mla.md)）**以及稀疏注意力实现，会把磁盘里原本的键值投影权重拆开、转置成两份真正参与计算的上投影派生权重 `W_UV` 和 `W_UK_T` 挂在 `impl` 算子对象下面，原本那块原始投影权重随后就被释放成元素个数为 `0` 的空张量；而 8 位整数量化（W8A8）混合专家层新建的 `FP32` 缩放副本，则直接挂在模块的普通公开属性上。如果只数磁盘文件或参数表条数，这些决定输出精度的核心状态全会漏掉。RFork 不写死某个模型的张量名，而是靠「读前跑后处理造出派生空位 + 共享内核分层扫描」把它们一网打尽。
 
-后处理建出的派生权重常见两种挂法：直接挂在模块的普通公开属性或容器上（如 W8A8 MoE 层的 `FP32` 缩放副本），或者挂在 `impl` 算子实现对象的属性树下（如注意力后端拆出的投影权重）。扫描采用两阶段广度优先（BFS）：先收集正式注册的参数与 `buffer` 赋予最短标准路径优先权，再按路径扫 `impl` 或模块公开属性/容器，并跳过函数、方法、类本身与循环引用。
+在把扫到的张量真正送进显存登记和传输清单之前，共享内核还要严守**四条显存边界红线**：
 
-扫到的张量中，元数据占位张量、空张量与非 NPU 张量不会进入传输清单。同时登记前还会单独检查已物化却不在 NPU 上的参数与 `buffer`（已由 `local_weights.py` 完成本地加载的 Engram 宿主表除外），防止漏传主机侧权重状态。
-
-**为什么派生状态这么要紧。** 官方文档专门点到的两份派生权重属于多头潜在注意力 [MLA](mla.md)：MLA 先把注意力里各头要用的键（K）和值（V）压成一条短向量缓存，算注意力时再由 `impl` 上拆出的两份上投影派生权重展开还原。这提醒我们，原始权重之外的派生张量同样决定推理结果。必须先在 B 上建出算子布局与派生空位（见[启动路径](rfork-startup.md)），再把 A 显存里的真实值覆盖进来，B 才不会带着空壳算出的垃圾派生值去推理。当前主线（`main@8d6180e2`）靠后处理准备布局加分层扫描覆盖这些驻留在[设备显存](device-memory.md)的状态，而非写死特定张量名。
-
-举个例子：有一种稀疏注意力实现，会把一块原始的投影权重拆开、转置成两份算子真正使用的权重，原来那块随即被释放成元素个数为 0 的空张量。只对比 checkpoint 文件或参数个数，就会漏掉真正参与计算的状态。验收应当看最终的张量清单，并和默认加载方式对照输出。
-
-## 同一个名字只能对应一份数据
-
-同一块张量有时既注册在参数/`buffer` 表里，又挂在模块公开属性上。分层 BFS 会为每个可传张量算签名 `(data_ptr, numel, shape, dtype, device, stride)`：完全同签名的多个挂载点只保留高优先级或字典序最短的那一个标准 ID，不再重复进清单；若容器内两个不同键映射出同一个标签名，则直接抛错拒绝。
-
-反过来，如果两个逻辑名字指向同一块底层存储的**不同视图**（例如起点偏移、形状或步长不同），它们的签名不同，都会保留在清单里；底层显存登记会合并区间，但远端直读仍按逻辑条目逐项拉取，原因见[传输页](rfork-transfer.md)。
+1. **同一块张量挂在多个名字下只留最短标准名；同名冲突直接报错。** 两阶段扫描先赋予正式注册的参数/`buffer` 最高优先权，再沿广度优先向外展开（跳过函数、方法、类本身与循环引用），并为每块张量计算精确签名 `(data_ptr, numel, shape, dtype, device, stride)`。完全同签名的多个挂载点只保留高优先权或字典序最短的那一个标准 ID；如果容器里两个不同键居然格式化出同一个标签名，直接抛错拒绝猜测。
+2. **同一底层显存的不同视图各自保留，但严禁空洞或重叠步长。** 如果两个逻辑名字指向同一块显存（[设备显存](device-memory.md)）上的不同切片、不同起点偏移或不同步长，它们的签名不同，都会作为独立逻辑条目进清单（底层显存登记会合并区间，但远端直读按条目拉取，见[传输页](rfork-transfer.md)）。同时，共享内核会用稠密步长校验检查每个张量是否占用一段连续无空洞的字节区间——无空洞的稠密转置视图允许通过，带步长空洞或元素自重叠的视图会被直接拒绝，因为点对点按字节区间直读无法安全表达它们。
+3. **占位张量、空张量与非 NPU 张量不进传输清单。** 元数据占位张量（`meta`）、元素数为 `0` 的空张量以及不在昇腾 NPU 上的张量都不会进入远端传输清单。
+4. **单独抓出漏网的主机侧参数/缓冲区（本地已装宿主表除外）。** 登记前还会专门排查「已经物化却留在 CPU 主机内存里的参数与 `buffer`」，防止遗漏本应同步的主机侧权重状态；唯一的合法豁免是已经由 `local_weights.py` 在本机加载完成的 Engram 宿主侧 CPU 表。
 
 ## 本机的工作区不从 A 搬
 
-有一类张量是推理期的运行期临时工作区，例如稀疏注意力每次挑前 $k$ 个历史位置（top-k）时用来暂存下标的缓冲区。它的行数由**本实例**的批处理上限决定，并非应从 A 继承的模型权重（主机工作区与设备缓冲的分账边界另见[主机内存、大页与 IPC 稳态](host-memory-and-hugepages.md)）。A 与 B 批处理上限不同时，硬搬这块工作区会直接触发形状不匹配。
+除了真正存参数的权重和派生张量，模型对象上还会挂着另一类完全不同性质的 NPU 显存——**运行期临时工作区**。最典型的例子是稀疏注意力在推理时挑前 $k$ 个历史位置（top-k）用来暂存下标的缓冲区：它里面存的不是模型参数，而是一张随**本机配置的最大批处理上限**（`max_num_batched_tokens`）动态开出来的草稿纸（主机工作区与设备缓冲的分账边界另见[主机内存、大页与 IPC 稳态](host-memory-and-hugepages.md)）。
 
-为此当前主线维护了一张运行期排除名单，在采集子边时按属性名（路径最后一段）拦截命中边。注意该过滤只切断命中的那个属性名分支：如果同一块底层张量同时挂在另一个未排除的合法权重属性名下，仍会被那个合法别名正常采集。
+批处理上限并不会写进 RFork 的[配置兼容性指纹](rfork-identity.md)——这意味着集群完全允许把批上限设成 `2048` 的源实例 A，和批上限设成 `4096` 的新实例 B 配成一对！如果不把这块临时工作区挡在清单外面，拿仓库里的隔离单测算一笔账就知道会发生什么（每行 $2048$ 个下标，每个 `int32` 下标占 $4$ 字节）：
 
-批处理上限不在兼容性指纹里，所以 A 和 B 可以配得不一样、照样被 Planner 配到一起。随修复一起加的测试就是这个场景：造两个批处理上限分别为 `2048` 和 `4096` 的模型，工作区的行数等于批处理上限，每行 `2048` 个下标，每个下标是 `4` 字节的 `int32`：
-
-| 批处理上限（测试样例） | 工作区字节算式 | 大小 |
-|---|---|---|
+| 批处理上限（单元测试样例） | 临时下标工作区字节算式 | 单卡显存占用 |
+| --- | --- | --- |
 | `2048` | $2048 \times 2048 \times 4\text{ B}$ | $16\text{ MiB}$ |
 | `4096` | $4096 \times 2048 \times 4\text{ B}$ | $32\text{ MiB}$ |
 
-$$\text{差额} = 32\text{ MiB} - 16\text{ MiB} = 16\text{ MiB}$$
+$$\text{两实例工作区差额} = 32\text{ MiB} - 16\text{ MiB} = 16\text{ MiB}$$
 
-两边元素个数不同，不排除的话，核清单时就会因形状对不上而失败。
+两边形状对不上，一旦把这块草稿纸扫进清单，结构摘要和五门核对立刻报错失败。
 
-测试期望排除之后两边的权重清单完全一样，普通权重和打包权重仍然保留。这是测试样例的数，不代表所有模型工作区的实际大小。
+为此，共享内核 `weight_state.py` 维护了一张显式的**运行期排除名单（`_RUNTIME_ONLY_TENSOR_NAMES`）**，在遍历子属性边时按路径最后一段的属性名直接切断，目前共写死三项：
 
-**边界：这是一张写明名字的排除名单。** 当前 `main` 主基线共排除三项名字：`topk_indices_buffer`（稀疏注意力 top-k 下标缓冲）、`_rope_derived_cos_cache` 与 `_rope_derived_sin_cache`（RoPE 派生余弦/正弦缓存）。它不会自动识别其他新增临时缓冲区，日后引入新工作区仍须逐项审视，绝不能粗暴改成「排除所有 `buffer`」。
+- `topk_indices_buffer`：稀疏注意力用于暂存 top-k 下标的运行期工作区；
+- `_rope_derived_cos_cache` 与 `_rope_derived_sin_cache`：旋转位置编码（RoPE）在各机本地按需派生的余弦/正弦缓存。
 
-## 为什么索引器工作区不随权重一起传
+这里有两条必须记牢的边界：第一，拦截只切断命中的那个属性名分支——如果同一块底层显存恰好同时挂在另一个合法权重属性名下，依然会被合法名字正常采集；第二，**这是一张写死名字的白名单式排除表**，不会自动嗅探新模型日后新增的其他运行期临时缓冲区，也绝不能为了图省事一刀切改成「排除所有 `buffer`」（否则会把大量真正的常量权重表一起扔掉）。
 
-以下按历史 GLM 16 卡拓扑与 `8d6180e2` 的 RFork 规则联合推演，实际清单和可用性以合并部署记录为准。历史双机算例采用一个实例跨两台机器、16 张卡（TP8、DP2、EP16、W8A8，见[部署前提](glm-5-3-flash-two-node.md#部署前提)）。社区上游 `vllm-ascend@8d6180e2` 已包含 `glm5next` 模型实现，并按本页布局准备、分层扫描与运行期排除名单规则采集可传张量。官方指南同时提示 `Glm5NextMTP` 暂未纳入自动 checkpoint 归属恢复，草稿复用仍需在目标硬件上单独核验（每张卡读取子账见[总览同构多机扩容推演](rfork.md#同构多机扩容时主模型与草稿各读多少)）。
+涉及历史双机 16 卡 `GLM-5.3-Flash`（TP8 / DP2 / EP16、W8A8）的走哪条布局路径、两道 MoE 临时钩子为何均不命中，以及主干 11 层与 MTP 草稿共 `132.09 / 136.0 MiB` 索引器工作区的完整推演，已归档至 [GLM-5.3-Flash 分册六：双机 16 卡 RFork 同构扩容推演与两本账](glm-5-3-flash-ascend-runtime.md#双机-16-卡-rfork-同构扩容推演与两本账)。
 
-### 走哪条路：量化这一条就够了
+## 生产边界与防坑速查表
 
-部署开了 W8A8 [量化](quantization.md)，第一个条件直接成立，所以走「转好布局再搬」。NZ 模式命令里没配，取默认的 1，不影响这个判断，但它和硬件策略产生的最终存储格式会进入张量结构摘要，A 和 B 必须一致。
+排查跨实例布局错配、派生张量遗漏或临时工作区撞形状时，先逐条核对下表，也可配合[配置体检器](#/tools?tab=doctor)与[报错与排障工作台](#/tools?tab=troubleshoot)交叉验证（四版本演进差异见文末折叠区）：
 
-后处理对 GLM 路由专家做的就是开头例子那三件事，见[总览](rfork.md#w8a8-为什么省不掉后处理)。对本页要紧的只有一点：那份 `FP32` 缩放副本挂在 MoE 层的普通公开属性上，要靠「模块其他公开属性」扫描才进得了清单。至于上文两道 MoE 临时处理，读前还原包装要开 `multistream_overlap_shared_expert` 才生效，读后跳过转置只在未量化融合 MoE 走「先读后处理」时触发；未开多流重叠的 W8A8 部署两项都不命中。
-
-### top-k 下标缓冲：正是排除名单要防的情况
-
-GLM 的 MLA 层带一个[稀疏注意力](sparse-attention.md)索引器，构造时会按最大批 token 数（算例为 `8192`）分配一块 `int32` 下标工作区，供主干 11 个 MLA 层共用，MTP 草稿（见[投机解码](speculative-decoding.md)）另建一份。历史固定镜像 `db701c1f` 与当前主线 `8d6180e2` 的构造期宽度对齐略有差异（配套 vLLM 的 MTP 共享路径在加载后还可能把草稿缓冲重绑为主模型那份）：
-
-| 缓冲归属（每张卡，构造期随 `max_num_batched_tokens=8192` 分配） | 历史镜像 `db701c1f` 构造账 | 主线 `8d6180e2` 构造账 |
-|---|---|---|
-| 主干 11 层共用一份 | 宽 $2048+4-1=2051$，$67{,}207{,}168\text{ B} \approx 64.09\text{ MiB}$ | 按 128 列对齐为 $2176$，$8192 \times 2176 \times 4\text{ B} = 68.0\text{ MiB}$ |
-| MTP 草稿构造期一份 | 按 128 列对齐为 $2176$，$68.0\text{ MiB}$ | 按 128 列对齐为 $2176$，$68.0\text{ MiB}$ |
-
-$$\text{历史镜像构造期合计} = 64.09 + 68.0 \approx 132.09\text{ MiB} \qquad \text{主线构造期合计} = 68.0 + 68.0 = 136.0\text{ MiB}$$
-
-这块缓冲作为公开属性挂在每个 MLA 层的索引器上，走「转好布局再搬」时会被扫描触达。若没有排除名单：在无签名去重的旧版扫描（如 `v0.30.0`）里，11 个层挂载点会生成 11 条逻辑名把同一块缓冲重复拉取多次；即便在 `main` 已对同签名挂载去重后，主模型与草稿会话仍会各自把这块纯本地工作区传一遍，且一旦 B 调整 `max_num_batched_tokens`，两边形状不同就会在结构摘要或清单核对阶段直接失败。排除名单按属性名 `topk_indices_buffer` 拦截后，整块运行期工作区不再进入传输清单。
-
-## 常见误解
-
-- **「形状一样，布局就一样」**——量化打包、数据类型、底层存储和算子策略也影响字节怎么解释。
-- **「转好布局再搬，是收到数据后才转换」**——正好相反：B 先转换并同步，再读入 A 已经处理好的张量。
-- **「排除工作区那个修复解决了所有形状不匹配」**——它只解决特定本机工作区被误传的问题；权重本身不匹配仍然应该拒绝。
-- **「GLM 是 MoE 量化模型，MoE 那两道临时处理都会起作用」**——一道要开共享专家多流重叠才有东西可换，一道只在先读后处理时出现，这套部署两道都用不上。
-- **「扫描里的 impl 就是量化方法」**——impl 是模块挂着的算子实现对象，最常见的是注意力后端；量化方法另外挂着，量化产生的派生张量多半挂在层自己身上。
+| 常见现象或误解 | 底层真实机制与风险 | 推荐处理策略 |
+| --- | --- | --- |
+| 以为「张量形状相同，字节布局就一定相同」 | 量化打包、数据类型、昇腾 `FRACTAL_NZ` 分形排布与补齐都会改变字节解释方式和物理长度 | 两端核对结构摘要与 `RFork tensor layout summary` 日志，不要只比对 `shape` |
+| 把「转好布局再搬」误解成「收到字节后再转」 | 正好相反：B 必须先对空骨架跑完加载后处理并等 `torch.npu.synchronize()` 落盘，再按地址直读 A 的成品字节 | 量化模型、配 `weight_nz_mode = 2` 或命中硬件 `FORCE_NZ` 时，预留空壳后处理时间 |
+| 以为 `weight_nz_mode = 0` 会禁用所有昇腾分形排布 | `0/1/2` 只控制普通选择函数里的可选转换，硬件 `FORCE_NZ` 策略和部分融合专家算子内部仍可能触发转换 | 核查硬件策略与具体算子路径，以结构摘要和清单里的逐张量 NPU 格式为准 |
+| 认为「MoE 两道临时钩子在所有 MoE 模型上都会触发」 | 读前摘共享专家包装仅在开启 `multistream_overlap_shared_expert` 且走 `processed` 路径时生效；读后跳未量化转置仅在 `checkpoint` 路径触发 | 调试时先报清当前布局路径、量化方式与共享专家多流重叠开关状态 |
+| 把扫描里的 `impl` 当成量化方法本身 | `impl` 是模块挂着的算子实现对象（常见为注意力后端）；量化方法另行挂载，量化派生缩放张量多半挂在层对象的普通公开属性上 | 查派生张量缺失时，分别核对 `impl` 属性树与 `processed` 路径下的普通公开属性 |
+| 以为「加了运行期排除名单就不会再有形状不匹配」 | `_RUNTIME_ONLY_TENSOR_NAMES` 只写死拦下 3 个名字；真正的权重布局差异仍会被五门校验拒绝，新模型自建的其他临时工作区也不会自动排除 | 遇到新模型按批上限变化的缓冲报错时，先确认是否属本机临时工作区，再逐项评估纳入名单 |
+| 未加载的 CPU 宿主张量或带空洞/重叠步长的视图导致登记失败 | 除 `local_weights.py` 已完成本地加载的 Engram 宿主表外，其余已物化非 NPU 参数/缓冲一律拒绝；非稠密步长视图无法用单段字节区间表达，同样拒绝 | 排查 `find_non_npu_state_tensors` 与稠密步长报错日志，核对宿主卸载表初始化与视图连续性 |
 
 ## 对照源码
 
 ### 怎么开
 
-- `processed layout` 判定在 `_requires_processed_layout_transfer`：`model_config.quantization is not None`、`weight_nz_mode == 2`（排除布尔值）或硬件策略 `FORCE_NZ` 任一成立即返回 `True`；取不到昇腾配置或硬件策略时按 `False` 处理。[C1]
-- `weight_nz_mode` 定义在 `vllm_ascend/ascend_config.py#L718-L765`（默认 1，仅允许 `0/1/2`）。0/1/2 控制普通选择函数里的可选转换，不覆盖所有硬件与专家路径；完整边界见 [ND/NZ](tensor-layout.md)。
-- 选中 `processed` 时在 `DEBUG` 级别打印 `uses post-load tensor layout transfer` 与后处理耗时；登记与读取后另在 `INFO` 级别输出有界 `RFork tensor layout summary`（含语义/物理摘要与至多 3 个代表张量）。[C3]
-- 读前 MoE 包装还原仅在 `multistream_overlap_shared_expert` 为真（默认 `False`）且该层带共享专家包装（`shared_experts.py`）时生效；`processed` 路径读完后另调 `_refresh_rfork_flatquant_state` 刷新 FlatQuant 宿主标量。[C2][C15]
-- `processed` 顺序：搭模型 → 后处理 → `torch.npu.synchronize` → `register_destination`（绑定结构摘要）→ 借租约并直读。`checkpoint` 顺序：搭模型 → `register_destination`（绑定结构摘要）→ 借租约并按需改视图直读 → 读后处理（跳过未量化 MoE 转置）→ 发布前重登记显存。[C3][C8][C12]
+- `processed layout` 判定位于 `_requires_processed_layout_transfer`：`model_config.quantization is not None`、`weight_nz_mode == 2`（先排除 `bool` 再判整值）或硬件权重策略为 `FORCE_NZ` 任一成立即返回 `True`；取不到昇腾配置或硬件策略时按 `False` 处理。`weight_nz_mode` 默认 `1`（仅允许 `0/1/2`），完整格式边界见[张量布局](tensor-layout.md)。
+- 选中 `processed` 时在 `DEBUG` 级别打印 `uses post-load tensor layout transfer` 与后处理耗时；登记与直读后另在 `INFO` 级别输出有界 `RFork tensor layout summary`（含语义/物理摘要与至多 `3` 个代表张量）。
+- 读前 MoE 包装还原仅在 `multistream_overlap_shared_expert` 为真（默认 `False`）且存在共享专家包装时生效；`processed` 路径直读后另调 `_refresh_rfork_flatquant_state` 刷新 FlatQuant 宿主标量，`checkpoint` 路径则在发布新源前重新调 `register_memory_region` 刷新登记。
 
 ### 会报什么错
 
-- 同名张量冲突或容器键歧义：`RFork encountered conflicting tensor IDs in one model.`，或 `RFork found distinct container entries with one tensor ID label: ...`。[C6]
-- 底层存储有空洞或重叠：`RFork cannot transfer a tensor with gapped or overlapping storage: ...`（`is_non_overlapping_dense_tensor` 允许无空洞的稠密转置视图，仅拒绝有空洞或元素自重叠的步长布局）。[C5]
-- 形状核对与改视图：仅在 `numel` 一致时尝试 `view` 成 seed 形状；元素数不同报 `Weight shape mismatch`，无法 `view` 报 `Failed to reshape RFork tensor`（读取前还会复验稠密不重叠约束）。
+- 同名张量冲突或容器键歧义：`RFork encountered conflicting tensor IDs in one model.` 或 `RFork found distinct container entries with one tensor ID label: ...`。
+- 底层存储带空洞或元素重叠：`RFork cannot transfer a tensor with gapped or overlapping storage: ...`（`is_non_overlapping_dense_tensor` 允许无空洞的稠密转置视图，仅拒绝有空洞或自重叠步长）。
+- 接收端改视图与形状核对：仅在 `numel` 一致时尝试 `view` 成源端形状；元素数不同报 `Weight shape mismatch`，无法 `view` 报 `Failed to reshape RFork tensor`，且直读前会再次复验稠密不重叠约束。
 
 ### 开销和什么时候别开
 
-- 不同逻辑名对应同一 storage 的视图时，传输按逻辑名执行，同一段字节可能被读回多次；分层 BFS 扫描（`_collect_shortest_path_tensors`）对完全相同的张量范围做去重，但不同视图仍作为独立条目传输。[D]
-- 测试工作区 16 MiB / 32 MiB 的来历：`2048 × 2048 × 4 B = 16 MiB`，`4096 × 2048 × 4 B = 32 MiB`，仅测试样例字节推导。[D]
-- 排除名单 `_RUNTIME_ONLY_TENSOR_NAMES` 包含 `topk_indices_buffer`、`_rope_derived_cos_cache` 与 `_rope_derived_sin_cache` 三项，仅切断命中的名字路径，不会自动识别其他临时缓冲区。[C4][D]
-- Engram CPU 卸载表经 `local_weights.py` 在本地加载后，由 `get_local_tensor_ids` 豁免非 NPU 状态检查；未完成加载的宿主张量仍会被拒绝。[C14]
-- SFA 会把原 `kv_b_proj` 拆分、转置成 `W_UV`/`W_UK_T`，旧权重随后由 `dispose_layer` 释放；实现与名词解释见[官网核读页](../sources/rfork-official-guide.md)。[I]
-
-### 版本差异
-
-| 维度 | `v0.23.0` (`2c59ff10`) | `v0.26.0rc` (`2ed6cbba`) | `v0.30.0` (`c09d3e20`) | `main` (`8d6180e2`) |
-|---|---|---|---|---|
-| `processed` 判定与收尾 | 仅看 `quantization` 非空；无流同步与 MoE 临时处理 | 同左 | 量化 / `weight_nz_mode == 2` / `FORCE_NZ`，含流同步、两道 MoE 处理、FlatQuant 刷新与读前稠密复验 | 同 `v0.30.0`（来源 16、17） |
-| 张量采集与去重 | 写在 `transfer_backend.py` 中，按 `data_ptr` 去重 | 同左 | 独立 `tensor_layout.py`，收集 ID/shape/dtype/NPU format 生成结构摘要 | 两阶段 BFS 去重 + 确定性张量 ID、复用登记扫描清单与摘要（PR `#17366`） |
-| 运行期排除名单 | 无 | 无 | 仅 `topk_indices_buffer` | 扩展为 `topk_indices_buffer`、`_rope_derived_cos_cache`、`_rope_derived_sin_cache` |
-| 非 NPU 状态检查 | 无独立检查 | 无独立检查 | 拒绝所有已物化非 NPU 参数/buffer | 豁免由 `local_weights.py` 完成本地加载的 Engram 宿主表 |
-
-固定镜像 `db701c1f` 与 `v0.23.0` 一致；旧开发快照 `baa023ad` 已补同步与两道 MoE 处理，但仍无 `tensor_layout.py` 与排除名单。完整总表见[总览](rfork.md#版本差异)。
+- 同一底层存储上的不同逻辑视图签名不同，会作为独立逻辑条目按项拉取；共享内核两阶段 BFS 对完全同签名的多处挂载只保留最短标准 ID。
+- 排除名单 `_RUNTIME_ONLY_TENSOR_NAMES` 仅含 `topk_indices_buffer`、`_rope_derived_cos_cache` 与 `_rope_derived_sin_cache` 三项，仅切断命中属性名分支。
+- `local_weights.py` 完成本地加载的 Engram 宿主表由 `get_local_tensor_ids` 豁免非 NPU 状态检查；未完成加载的宿主张量仍会被 `find_non_npu_state_tensors` 拒绝。
 
 ### 源码位置
 
-以下均为社区上游 `vllm-ascend@8d6180e2`，路径前缀 `vllm_ascend/model_loader/rfork/`（另注除外）：
+下表路径相对社区上游 `vllm-ascend@9228f19e`（`main`）的 `vllm_ascend/`：
 
-- `rfork_loader.py#L729-L746`：`_requires_processed_layout_transfer` 三项条件判定。
-- `rfork_loader.py#L562-L639`：两道 MoE 临时上下文与 `_refresh_rfork_flatquant_state`。
-- `rfork_loader.py#L805-L877`：共享复用、`processed` 后处理加流同步、先登记后借与传输收尾。
-- `tensor_layout.py#L34-L69`：三项运行期排除名单与 `build_structural_digest`。
-- `tensor_layout.py#L205-L259`：改视图、`is_non_overlapping_dense_tensor` 稠密不重叠校验。
-- `tensor_layout.py#L260-L458`：两阶段 BFS `_collect_shortest_path_tensors` 与非 NPU 状态检查。
-- `tests/ut/model_loader/rfork/test_registration_cache_isolated.py#L63-L85`：批上限 2048 / 4096 排除 `topk_indices_buffer` 单测。[C7]
-- `session.py#L490-L559`：`checkpoint` 路径成为 seed 前重调 `register_memory_region` 刷新登记。
-- `vllm_ascend/ops/fused_moe/routed_experts.py#L105-L145`、`shared_experts.py#L143-L185`：未量化融合 MoE 后处理与共享专家一致性校验包装。
-- `transfer_backend.py#L780-L828`：接收端改视图、读前稠密复验与布局摘要日志。[C13]
-- `local_weights.py#L61-L97`：Engram 宿主表加载、记录、豁免与释放。
-- `v0.30.0` 对照：`vllm-ascend@c09d3e20` 的 `tensor_layout.py#L30-L61`、`manifest.py#L164-L214`、`rfork_loader.py#L459-L469`、`transfer_backend.py#L768-L781`。[C10][C16]
-- GLM 索引器工作区对照：主线 `vllm_ascend/models/glm5next/model.py#L613-L645`（128 列对齐，来源 18）与历史镜像 `vllm-ascend@db701c1f` 的 `glm5_next.py#L2252-L2259`、`glm5_next_mtp.py#L64-L77`（来源 19、20）。[D]
+| 入口 | 对应职责 | 关键含义 |
+| --- | --- | --- |
+| `model_loader/rfork/rfork_loader.py#L729-L746` | `_requires_processed_layout_transfer` | 量化、`weight_nz_mode == 2`、`FORCE_NZ` 三条件分流 |
+| `model_loader/rfork/rfork_loader.py#L562-L639` | 两道 MoE 临时上下文与 `_refresh_rfork_flatquant_state` | 读前摘共享专家包装、读后跳未量化 MoE 转置、FlatQuant 刷新；兼容 `quant_method` / `_quant_method` |
+| `model_loader/rfork/rfork_loader.py#L805-L877` | 共享复用、空壳后处理加 `torch.npu.synchronize()`、先登记后借与收尾 | 异步转换落盘后再登记，避免与远端写入竞态 |
+| `model_loader/weight_state.py#L88-L115`、`#L308-L502` | 稠密步长校验、三项排除名单与两阶段最短路径 BFS 内核 | `#16734` 抽离的共享内核，由 `rfork/tensor_layout.py` 重导出 |
+| `model_loader/rfork/tensor_layout.py#L58-L258` | `build_structural_digest`、`log_tensor_layout_summary`、`reshape_tensor_to_seed_shape`、`find_non_npu_state_tensors` | RFork 协议侧结构摘要、有界布局日志、改视图与非 NPU 检查 |
+| `model_loader/rfork/session.py#L490-L559` | `checkpoint` 路径当源前重登显存 | 防止读后后处理换掉底层存储地址 |
+| `model_loader/rfork/transfer_backend.py#L780-L828` | 接收端改视图、读前稠密复验与布局摘要日志 | 核对清单后按需 `view`，读前再次校验步长 |
+| `model_loader/rfork/local_weights.py#L61-L97` | Engram 宿主表加载、豁免与释放 | `get_local_tensor_ids` 豁免本地已加载 CPU 表 |
+| `ops/fused_moe/routed_experts.py#L102-L145`、`shared_experts.py#L143-L185` | 未量化融合 MoE 后处理转置与共享专家一致性校验包装 | 解释两道 MoE 临时钩子的真实作用对象 |
+| `tests/ut/model_loader/rfork/test_registration_cache_isolated.py#L63-L85` | 批上限 `2048` vs `4096` 排除 `topk_indices_buffer` 单测 | 覆盖不同批上限实例配对时的工作区隔离 |
+
+**来源与结论对应：**
+
+- 上游 RFork 官方指南（总体架构、派生权重与共享采集边界）及合入 PR `#16734`（共享 `weight_state.py` 枚举内核）、`#17366`（BFS 去重与结构摘要复用）[S1][S2][S3]。
+- 三条件判定、两道 MoE 临时钩子、后处理流同步、FlatQuant 刷新及未量化 MoE/共享专家算子行为 [C4][C5][C6][C13][C14]。
+- 共享内核稠密步长校验、三项排除名单、两阶段最短路径 BFS、结构摘要、改视图、非 NPU 校验与 Engram 豁免、以及 `checkpoint` 路径重登显存 [C7][C8][C9][C10][C11][C12]。
+- 批上限 `2048` / `4096` 隔离单测 [C15]；`6 × 4` 转置例为教学示意设定 [A]；`16 MiB` vs `32 MiB` 工作区差额由单测维度静态推得 [D]；稀疏注意力拆分 `W_UV`/`W_UK_T` 释放原投影及未来新模型自定义临时缓冲需逐项核验 [I]。
+
+**待核：**
+
+- 未纳入 `_RUNTIME_ONLY_TENSOR_NAMES` 的第三方或新架构自定义运行期临时缓冲：须在目标模型上开启 `VLLM_LOGGING_LEVEL=DEBUG` 核对 `RFork tensor layout summary` 与双实例清单差集。

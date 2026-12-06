@@ -42,17 +42,17 @@ links:
 texts:
   - { at: [220, 745], text: ZMQ · 引擎进程可在另一台机器, note: true }
 pins:
-  - source: vllm@0fc695fc:vllm/entrypoints/openai/chat_completion/api_router.py#L40-L75
+  - source: vllm@ced6857a:vllm/entrypoints/openai/chat_completion/api_router.py#L40-L80
     symbols: [create_chat_completion]
-  - source: vllm@0fc695fc:vllm/entrypoints/openai/chat_completion/serving.py#L192-L392
+  - source: vllm@ced6857a:vllm/entrypoints/openai/chat_completion/serving.py#L215-L340
     symbols: [render_chat_request, get_max_tokens, to_sampling_params]
-  - source: vllm@0fc695fc:vllm/entrypoints/serve/render/serving.py#L183-L266
+  - source: vllm@ced6857a:vllm/renderers/online_renderer.py#L170-L255
     symbols: [render_chat, preprocess_chat]
-  - source: vllm@0fc695fc:vllm/v1/engine/async_llm.py#L280-L414
+  - source: vllm@ced6857a:vllm/v1/engine/async_llm.py#L361-L520
     symbols: [add_request, process_inputs, _add_request]
-  - source: vllm@0fc695fc:vllm/v1/engine/core_client.py#L1344-L1360
+  - source: vllm@ced6857a:vllm/v1/engine/core_client.py#L1486-L1505
     symbols: [add_request_async, FIRST_REQ]
-  - source: vllm@0fc695fc:vllm/v1/engine/core.py#L1518-L1543
+  - source: vllm@ced6857a:vllm/v1/engine/core.py#L1755-L1795
     symbols: [preprocess_add_request, input_queue]
-  - source: vllm@0fc695fc:vllm/v1/core/sched/scheduler.py#L1801-L1823
+  - source: vllm@ced6857a:vllm/v1/core/sched/scheduler.py#L2470-L2495
     symbols: [add_request]

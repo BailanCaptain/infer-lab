@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 490" width="900" height="490" role="img" aria-label="上游 PyTorch 重归一与昇腾过滤前 Softmax 在 T=1, k=2, p=0.7 下的双轨累积概率截断对比图" font-family="var(--font-sans)">
   <title>Top-k + Top-p 联合截断双轨对比：上游重归一 vs 昇腾沿用过滤前 Softmax</title>
-  <desc>上半区用两条共享 [0, 1.0] 标尺与同一条 p=0.70 垂直门槛线的概率条，对比 6 词示意（猫 3、你 2、看 1、「。」0、我 -1、喜欢 -2）在 T=1, k=2, p=0.7 下的数值分叉：上游重归一将「猫」推至 0.731 独自过线（留 1 词），昇腾沿用过滤前 Softmax 令「猫」停在 0.634（须留「猫+你」2 词，累计 0.867）；下半区对照 min_p 相对峰值门槛与 top_k 同分并列保留。</desc>
+  <desc>上半区用两条共享 [0, 1.0] 标尺与同一条 p=0.70 垂直门槛线的概率条，对比 6 词示意（猫 3、你 2、看 1、「。」0、我 -1、喜欢 -2）在 T=1, k=2, p=0.7 下的数值分叉：上游重归一将「猫」推至 0.731 独自过线（留 1 词），昇腾沿用过滤前 Softmax 令「猫」停在 0.634（须留「猫+你」2 词，累计 0.867）；设 VLLM_BATCH_INVARIANT=1 回退上游重归一（v0.34.0+ 回退亦复用上游）；下半区对照 min_p 相对峰值门槛与 top_k 同分并列保留。</desc>
   <defs>
     <marker id="satp-arr-r" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
       <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#b54237"/>
@@ -71,7 +71,7 @@
   <!-- Annotations below tracks -->
   <text x="136" y="242" font-size="13.5" fill="#4d5652">累计 0.634 + 0.233 = 0.867 ≥ 0.70</text>
   <text x="656" y="236" font-size="13" fill="#8f3229">其余 4 词被 top_k 屏蔽</text>
-  <text x="16" y="286" font-size="13.5" fill="#4d5652">适用范围：vllm-ascend v0.26 / v0.30.0 / main 普通排序路径；设 <tspan font-family="var(--font-mono)" font-weight="700" fill="#065f56">VLLM_BATCH_INVARIANT=1</tspan> 回退上游重归一路径</text>
+  <text x="16" y="286" font-size="13.5" fill="#4d5652">适用范围：v0.30.0 / v0.32.0rc 昇腾排序路径；<tspan font-weight="700" fill="#065f56">开启批不变模式</tspan>则回退上游重归一（v0.34.0+ 回退亦复用上游）</text>
 
   <!-- Divider -->
   <line x1="16" y1="304" x2="884" y2="304" stroke="#b8bcb5" stroke-width="1.4" stroke-dasharray="6 5"/>

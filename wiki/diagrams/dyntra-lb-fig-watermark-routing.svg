@@ -51,7 +51,7 @@
     <text x="810" y="95" fill="#7a3a6a">long_flag = 0</text>
   </g>
   <g text-anchor="middle" font-size="13.5" fill="#66716d">
-    <text x="154" y="126">running 各请求估块数</text>
+    <text x="154" y="126">运行队列各请求估块数</text>
     <text x="446" y="126">候选（含预取与暂停）块数</text>
     <text x="664" y="126">分界计数</text>
     <text x="810" y="126">超长请求标志</text>
@@ -96,21 +96,21 @@
   <!-- Zone 2: Dynamic State Machine + Block-Size Threshold Trap -->
   <circle cx="24" cy="304" r="12" fill="#c78300"/>
   <text x="24" y="308.5" text-anchor="middle" font-size="12.5" font-weight="700" fill="#ffffff">2</text>
-  <text x="44" y="310" font-size="16" font-weight="700" fill="#17211f">dynamic 激活状态机与块长门槛陷阱（700 块按块大小折算，不是固定 token 数）</text>
+  <text x="44" y="310" font-size="16" font-weight="700" fill="#17211f">动态模式激活状态机与块长门槛陷阱（700 块按块大小折算，不是固定 token 数）</text>
 
   <!-- Left: 2-state dynamic loop -->
   <rect x="16" y="330" width="422" height="170" rx="8" fill="#ece9df" stroke="#b8bcb5" stroke-width="1.3"/>
   <rect x="32" y="378" width="154" height="72" rx="7" fill="#ffffff" stroke="#66716d" stroke-width="1.5"/>
-  <text x="109" y="407" text-anchor="middle" font-size="14.5" font-weight="700" fill="#17211f">Idle 待机</text>
-  <text x="109" y="431" text-anchor="middle" font-size="13.5" fill="#66716d">2-int All-Reduce</text>
+  <text x="109" y="407" text-anchor="middle" font-size="14.5" font-weight="700" fill="#17211f">待机态（未激活）</text>
+  <text x="109" y="431" text-anchor="middle" font-size="13.5" fill="#66716d">2 整数全归约</text>
 
   <rect x="266" y="378" width="156" height="72" rx="7" fill="#ddf4ef" stroke="#087f73" stroke-width="1.6"/>
-  <text x="344" y="407" text-anchor="middle" font-size="14.5" font-weight="700" fill="#065f56">Active 均衡中</text>
-  <text x="344" y="431" text-anchor="middle" font-size="13.5" fill="#065f56">全向量 All-Gather</text>
+  <text x="344" y="407" text-anchor="middle" font-size="14.5" font-weight="700" fill="#065f56">均衡态（已激活）</text>
+  <text x="344" y="431" text-anchor="middle" font-size="13.5" fill="#065f56">全向量全收集</text>
 
   <!-- Top transition arrow Idle -> Active -->
   <path d="M109 378 V352 H344 V372" fill="none" stroke="#087f73" stroke-width="1.8" marker-end="url(#dlb-arr-teal)"/>
-  <text x="226" y="346" text-anchor="middle" font-size="13.5" font-weight="700" fill="#065f56">新单 &gt; 700 块 &amp; step ≥ 250</text>
+  <text x="226" y="346" text-anchor="middle" font-size="13.5" font-weight="700" fill="#065f56">新单 &gt; 700 块 &amp; 步数 ≥ 250</text>
   <!-- Bottom transition arrow Active -> Idle -->
   <path d="M344 450 V478 H109 V456" fill="none" stroke="#c78300" stroke-width="1.8" marker-end="url(#dlb-arr-amber)"/>
   <text x="226" y="494" text-anchor="middle" font-size="13.5" font-weight="700" fill="#936300">连续 256 有效规划步无新长单</text>
@@ -120,16 +120,15 @@
   <text x="468" y="355" font-size="14.5" font-weight="700" fill="#17211f">块大小如何改变 700 块触发线（0–1,000 块等比尺）</text>
 
   <!-- Row 1: block=128 -> 128K = 1,000 blocks -> exact 400px (x=468..868) -->
-  <text x="468" y="384" font-size="13.5" font-weight="700" fill="#065f56">block=128（89.6K token 即达 700 块 ✓）</text>
+  <text x="468" y="384" font-size="13.5" font-weight="700" fill="#065f56">块长=128（89.6K token 即达 700 块 ✓）</text>
   <rect x="468" y="392" width="400" height="22" rx="4" fill="#ddf4ef" stroke="#087f73" stroke-width="1.4"/>
   <text x="608" y="408" text-anchor="middle" font-size="13.5" fill="#065f56">128K = 1,000 块 → 越线触发 ✓</text>
   <text x="808" y="408" text-anchor="middle" font-size="13.5" font-weight="700" fill="#065f56">超出 300 块</text>
 
-  <!-- Row 2: GLM block=640 -> 133,120 / 640 = 208 blocks -> exact 83.2px (width=83) -->
-  <text x="468" y="438" font-size="13.5" font-weight="700" fill="#8f3229">GLM block=640（133K 仅 208 块 ✗，须降阈值/改 static）</text>
-  <rect x="468" y="446" width="83" height="22" rx="4" fill="#fff0e9" stroke="#b54237" stroke-width="1.5"/>
-  <text x="509.5" y="462" text-anchor="middle" font-size="13.5" font-weight="700" fill="#8f3229">208 块</text>
-  <text x="560" y="462" font-size="13.5" fill="#8f3229">仅 30%，触不到红线</text>
+  <!-- Row 2: Large block=2,048 -> 262,144 / 2,048 = 128 blocks -> exact 51.2px (width=51) -->
+  <text x="468" y="438" font-size="13.5" font-weight="700" fill="#8f3229">大块长=2,048（262K 仅 128 块 ✗，须降阈值/改静态模式）</text>
+  <rect x="468" y="446" width="51" height="22" rx="4" fill="#fff0e9" stroke="#b54237" stroke-width="1.5"/>
+  <text x="528" y="462" font-size="13.5" font-weight="700" fill="#8f3229">128 块（仅 18%，触不到红线）</text>
 
   <!-- Scale threshold line: 700 blocks x 0.4 = 280px -> x = 468 + 280 = 748 -->
   <line x1="748" y1="388" x2="748" y2="478" stroke="#b54237" stroke-width="1.8" stroke-dasharray="4 3"/>
@@ -139,6 +138,6 @@
 
   <!-- Hard Constraints Footer -->
   <rect x="16" y="514" width="868" height="46" rx="6" fill="#fff0e9" stroke="#b54237" stroke-width="1.3"/>
-  <text x="30" y="534" font-size="13.5" font-weight="700" fill="#8f3229">硬性前提：仅 PD 分离 D 节点 (kv_consumer) · 单机 DP &gt; 1 · 仅 MoE（Dense 不建 DPEngineCoreProc 静默不跑）</text>
-  <text x="30" y="553" font-size="13.5" fill="#4d5652">互斥 Balance Scheduling；v0.30.0 另互斥 profiling_chunk_config，main 移除该项并自动关闭 SWA bounded replay。</text>
+  <text x="30" y="534" font-size="13.5" font-weight="700" fill="#8f3229">硬性前提：仅预填充/解码分离的解码节点 · 单机多数据并行 · 仅混合专家（稠密模型静默不跑）</text>
+  <text x="30" y="553" font-size="13.5" fill="#4d5652">互斥均衡调度；v0.30.0 另互斥动态切块配置，v0.32.0rc+ 自动关闭滑窗有界回放。</text>
 </svg>

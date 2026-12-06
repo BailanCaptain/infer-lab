@@ -29,12 +29,12 @@
   <text x="276" y="76" font-size="15" font-weight="700" fill="#065f56">1. Atlas A2（910B · 码 220..225）</text>
   <text x="276" y="102" font-size="13.5" fill="#17211f">单芯直通（DIRECT）· 8 卡 = 8 Device</text>
   <text x="276" y="126" font-size="13.5" fill="#4d5652">默认 pip wheel · 标准 NPUWorker</text>
-  <text x="276" y="149" font-size="13.5" fill="#66716d">TOPO_AFFINITY 绑核 · 64 GB/卡典型</text>
+  <text x="276" y="149" font-size="13.5" fill="#66716d">拓扑亲和绑核 · 64 GB/卡典型</text>
 
   <line x1="566" y1="58" x2="566" y2="150" stroke="#79aaa1" stroke-width="1.2" stroke-dasharray="4 3"/>
-  <text x="580" y="76" font-size="14" font-weight="700" fill="#065f56">✓ BF16 / INT8 W8A8 / npugraph_ex</text>
-  <text x="580" y="102" font-size="13.5" fill="#8f3229">原生分块 FP8 v0.30 回退 BF16 反量化</text>
-  <text x="580" y="126" font-size="13.5" fill="#4d5652">800T A2 机内 7 链 HCCS · 层级 MC2</text>
+  <text x="580" y="76" font-size="14" font-weight="700" fill="#065f56">✓ BF16 / INT8 W8A8 / 扩展图编译</text>
+  <text x="580" y="102" font-size="13.5" fill="#8f3229">原生分块 FP8 在 v0.30.0 反量化为 BF16</text>
+  <text x="580" y="126" font-size="13.5" fill="#4d5652">800T A2 机内 7 链互联 · 通信融合 MC2</text>
   <text x="580" y="149" font-size="13.5" fill="#66716d">Qwen3-8B 单卡 TP1；30B-A3B 推 2~4 卡</text>
 
   <!-- Row 2: Atlas A3 (y=170..284) -->
@@ -59,8 +59,8 @@
   <text x="276" y="271" font-size="13.5" fill="#66716d">镜像 :v0.30.0-a3 · 含 SuperPoD 超节点</text>
 
   <line x1="566" y1="180" x2="566" y2="272" stroke="#d8b882" stroke-width="1.2" stroke-dasharray="4 3"/>
-  <text x="580" y="198" font-size="14" font-weight="700" fill="#936300">✓ 继承 A2 能力 + CANN_MEGAMOE</text>
-  <text x="580" y="224" font-size="13.5" fill="#4d5652">支持 fullmesh_v2 与 RMS_NORM_CAST</text>
+  <text x="580" y="198" font-size="14" font-weight="700" fill="#936300">✓ 继承 A2 能力 + 融合大专家算子</text>
+  <text x="580" y="224" font-size="13.5" fill="#4d5652">支持全互联 v2 与归一化融合转型</text>
   <text x="580" y="248" font-size="13.5" fill="#4d5652">MemFabric / MemCache 超节点池化实践</text>
   <text x="580" y="271" font-size="13.5" fill="#66716d">1 张双芯卡即提供 2×64 GB 跑 30B TP2</text>
 
@@ -70,7 +70,7 @@
   <rect x="24" y="306" width="114" height="82" rx="7" fill="#ffffff" stroke="#b54237" stroke-width="1.5"/>
   <text x="81" y="328" text-anchor="middle" font-family="var(--font-mono)" font-size="13.5" font-weight="700" fill="#8f3229">310P</text>
   <rect x="34" y="338" width="94" height="22" rx="4" fill="#fff0e9" stroke="#b54237" stroke-width="1.2"/>
-  <text x="81" y="354" text-anchor="middle" font-family="var(--font-mono)" font-size="13.5" font-weight="700" fill="#8f3229">FORCE_NZ</text>
+  <text x="81" y="354" text-anchor="middle" font-size="12.5" font-weight="700" fill="#8f3229">强制分形 NZ</text>
   <text x="81" y="381" text-anchor="middle" font-size="13.5" fill="#8f3229">FP16 / INT8</text>
   <rect x="168" y="316" width="88" height="62" rx="6" fill="#fff0e9" stroke="#b54237" stroke-width="1.4" stroke-dasharray="4 3"/>
   <text x="212" y="342" text-anchor="middle" font-size="13.5" font-weight="700" fill="#8f3229">✗ BF16</text>
@@ -78,11 +78,11 @@
 
   <text x="276" y="320" font-size="15" font-weight="700" fill="#8f3229">3. Atlas 300I DUO（310P · 码 200..205）</text>
   <text x="276" y="346" font-size="13.5" fill="#17211f">COMPATIBILITY 独立兼容栈 · NPUWorker310</text>
-  <text x="276" y="370" font-size="13.5" fill="#4d5652">镜像 :v0.30.0-310p · 强制 FRACTAL_NZ</text>
+  <text x="276" y="370" font-size="13.5" fill="#4d5652">镜像 :v0.30.0-310p · 强制分形排布 NZ</text>
   <text x="276" y="393" font-size="13.5" fill="#8f3229">不注册 AscendFp8Config，无原生 FP8 路</text>
 
   <line x1="566" y1="302" x2="566" y2="394" stroke="#d88c82" stroke-width="1.2" stroke-dasharray="4 3"/>
-  <text x="580" y="320" font-size="14" font-weight="700" fill="#8f3229">✗ 禁 BF16 · ✗ 无 NPUGRAPH_EX</text>
+  <text x="580" y="320" font-size="14" font-weight="700" fill="#8f3229">✗ 禁 BF16 · ✗ 无扩展图编译</text>
   <text x="580" y="346" font-size="13.5" fill="#4d5652">必传 --dtype float16（含 W8A8SC）</text>
   <text x="580" y="370" font-size="13.5" fill="#4d5652">自动关闭 static/super kernel，限解码图</text>
   <text x="580" y="393" font-size="13.5" fill="#66716d">30B 须用 QuaRot-310 量化版 TP2（≤16k）</text>
@@ -91,22 +91,22 @@
   <rect x="12" y="414" width="876" height="112" rx="9" fill="#e8edff" fill-opacity="0.5" stroke="#4c65b6" stroke-width="1.5"/>
   <!-- 950 UMA package: 2 AI Die + 2 IO Die + L0C->UB -->
   <rect x="24" y="426" width="232" height="88" rx="7" fill="#ffffff" stroke="#4c65b6" stroke-width="1.5"/>
-  <text x="140" y="445" text-anchor="middle" font-size="13.5" font-weight="700" fill="#3a4f93">UMA 合封（96~144 GB）</text>
+  <text x="140" y="445" text-anchor="middle" font-size="13.5" font-weight="700" fill="#3a4f93">统一内存合封（96~144 GB）</text>
   <rect x="34" y="454" width="98" height="24" rx="4" fill="#e8edff" stroke="#4c65b6" stroke-width="1.3"/>
   <text x="83" y="471" text-anchor="middle" font-family="var(--font-mono)" font-size="13.5" font-weight="700" fill="#3a4f93">2×AI Die</text>
   <rect x="144" y="454" width="102" height="24" rx="4" fill="#f7e7f2" stroke="#9a4b86" stroke-width="1.3"/>
   <text x="195" y="471" text-anchor="middle" font-family="var(--font-mono)" font-size="13.5" font-weight="700" fill="#7a3a6a">2×IO Die</text>
   <rect x="34" y="484" width="212" height="22" rx="4" fill="#ddf4ef" stroke="#087f73" stroke-width="1.2"/>
-  <text x="140" y="500" text-anchor="middle" font-family="var(--font-mono)" font-size="13.5" font-weight="700" fill="#065f56">L0C→UB 直通 · Unified Bus</text>
+  <text x="140" y="500" text-anchor="middle" font-size="12.5" font-weight="700" fill="#065f56">矩阵→向量缓冲直通 · 灵衢总线</text>
 
   <text x="276" y="442" font-size="15" font-weight="700" fill="#3a4f93">4. 昇腾 950PR / 950DT（A5 · 码 260）</text>
   <text x="276" y="468" font-size="13.5" fill="#17211f">FP8_OPTIMIZED 适配族 · 镜像 :v0.30.0-a5</text>
-  <text x="276" y="492" font-size="13.5" fill="#4d5652">片内 CV 融合直通少绕 GM，支持 NDDMA</text>
+  <text x="276" y="492" font-size="13.5" fill="#4d5652">矩阵向量直通少绕显存 · 多维直接搬运 NDDMA</text>
   <text x="276" y="515" font-size="13.5" fill="#66716d">950DT 4 TB/s 高带宽左移 Roofline 脊点</text>
 
   <line x1="566" y1="424" x2="566" y2="516" stroke="#8c9fcc" stroke-width="1.2" stroke-dasharray="4 3"/>
   <text x="580" y="442" font-size="14" font-weight="700" fill="#3a4f93">✓ 原生 FP8 / MXFP8 / MXFP4 / HiF8</text>
-  <text x="580" y="468" font-size="13.5" fill="#4d5652">开启 FP8_ATTENTION 与 MEGAMOE_MXFP</text>
-  <text x="580" y="492" font-size="13.5" fill="#4d5652">Unified Bus 高速直通 + UBoE 互联</text>
+  <text x="580" y="468" font-size="13.5" fill="#4d5652">开启 FP8 注意力与低比特专家融合</text>
+  <text x="580" y="492" font-size="13.5" fill="#4d5652">灵衢总线 Unified Bus + 以太互联 UBoE</text>
   <text x="580" y="515" font-size="13.5" fill="#66716d">96/144 GB 档可单卡或 MXFP8 容纳 30B</text>
 </svg>

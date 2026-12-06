@@ -1,14 +1,19 @@
 ---
 id: matmul-and-weights
 legacyAnchors:
-  复杂异构实战对照: 异构混合层里单 token 怎样走过前馈投影
-  到-glm-双机一个-token-怎样走过前馈投影: 异构混合层里单 token 怎样走过前馈投影
-  双机前提与-w8a8哪些矩阵是-8-位: 按层混合精度：哪些矩阵是 W8A8 8 位
+  复杂异构实战对照: moe嵌入和残差混合也按同一规则算吗
+  到-glm-双机一个-token-怎样走过前馈投影: moe嵌入和残差混合也按同一规则算吗
+  异构混合层里单-token-怎样走过前馈投影: moe嵌入和残差混合也按同一规则算吗
+  双机前提与-w8a8哪些矩阵是-8-位: 权重要占多少字节设备显存和主机内存怎么分开记
+  按层混合精度哪些矩阵是-w8a8-8-位: 权重要占多少字节设备显存和主机内存怎么分开记
+  gate-与-up-扩宽down-再缩回去: moe嵌入和残差混合也按同一规则算吗
+  一步有多少行权重被复用几次: 同一片权重为什么能处理多行输入
 title: 矩阵乘与权重：从输入向量到输出表示
 type: concept
+origin: gap
 summary: >-
-  权重是模型训练学到、推理时只读的一张数表，每一列是一个配方；矩阵乘就是照配方把一个位置的几个数重组成新的一排。模型里几乎所有计算都是这一步。先用示意数演一个输出数与一批
-  token 怎么算，再分清参数量、计算量、容量与访存，最后落到标准 Qwen3-8B 单层七投影与异构混合层前馈算例。
+  权重是模型训练学到、推理时只读的一张数表，每一列是一个配方；矩阵乘就是照配方把一个位置的几个数重组成新的一排。本页先用示意数演一个输出数与一批
+  token 怎么算，再分清参数量、计算量、容量与访存，最后落到标准 Qwen3-8B 单层七投影与张量并行切分规则。
 aliases:
   - 矩阵乘与权重
   - 矩阵乘
@@ -29,73 +34,32 @@ aliases:
   - compute-bound
   - linear-projection
 chapters:
-  - '02'
+  - '01'
 order: 40
 sources:
   - 'https://docs.pytorch.org/docs/2.14/generated/torch.nn.Linear.html'
-  - >-
-    https://huggingface.co/zai-org/GLM-5.3-Flash/blob/690b705278a3a58e538fcb37c2ca8b5f9511213c/config.json
-  - 'vllm-ascend@db701c1f:vllm_ascend/models/glm5_next.py#L1403-L1442'
-  - 'vllm-ascend@db701c1f:vllm_ascend/models/glm5_next.py#L1445-L1539'
-  - 'vllm-ascend@db701c1f:vllm_ascend/models/glm5_next.py#L2106-L2160'
-  - 'vllm-ascend@db701c1f:vllm_ascend/models/glm5_next.py#L2212-L2239'
-  - >-
-    vllm-ascend@db701c1f:vllm_ascend/quantization/methods/w8a8_dynamic.py#L48-L153
-  - 'vllm@0fc695fc:vllm/model_executor/layers/linear.py#L407-L454'
-  - 'vllm@0fc695fc:vllm/model_executor/layers/linear.py#L1389-L1444'
-  - 'vllm@0fc695fc:vllm/model_executor/layers/linear.py#L1537-L1558'
-  - 'vllm-ascend@db701c1f:vllm_ascend/ops/linear.py#L272-L371'
-  - >-
-    vllm-ascend@2c59ff10:vllm_ascend/quantization/methods/w8a8_dynamic.py#L48-L126
-  - >-
-    vllm-ascend@2ed6cbba:vllm_ascend/quantization/methods/w8a8_dynamic.py#L47-L125
-  - >-
-    vllm-ascend@baa023ad:vllm_ascend/quantization/methods/w8a8/w8a8_dynamic.py#L59-L129
-  - 'vllm-ascend@db701c1f:vllm_ascend/ops/activation.py#L34-L58'
-  - 'vllm-ascend@db701c1f:vllm_ascend/quantization/modelslim_config.py#L709-L736'
-  - 'vllm-ascend@db701c1f:vllm_ascend/models/glm5_next.py#L1541-L1680'
-  - 'vllm-ascend@db701c1f:vllm_ascend/models/glm5_next.py#L1235-L1300'
-  - 'vllm-ascend@db701c1f:vllm_ascend/models/glm5_next.py#L1948-L1956'
-  - 'vllm-ascend@db701c1f:vllm_ascend/models/glm5_next.py#L2263-L2268'
-  - 'vllm-ascend@db701c1f:vllm_ascend/models/glm5_next.py#L2453-L2460'
-  - 'vllm@0fc695fc:vllm/model_executor/layers/activation.py#L154-L184'
-  - >-
-    raw:sha256-c87e347a51bebb6d9c2b9098d897a35cb20dbaecf6c1139a65528fcf188bfde7.md#L1-L1150
-  - >-
-    vllm@0fc695fc6d1d82e9a5ac6835ac8e4e1c83703665:vllm/model_executor/layers/linear.py#L428-L451
-  - >-
-    vllm@0fc695fc6d1d82e9a5ac6835ac8e4e1c83703665:vllm/model_executor/layers/linear.py#L1419-L1442
-  - >-
-    vllm-ascend@7d825229:vllm_ascend/quantization/methods/w8a8/w8a8_dynamic.py#L68-L81
-  - >-
-    vllm-ascend@7d825229:vllm_ascend/quantization/methods/w8a8/w8a8_dynamic.py#L91-L134
-  - 'vllm-ascend@7d825229:vllm_ascend/ops/fused_moe/shared_experts.py#L437-L453'
+  - 'https://huggingface.co/Qwen/Qwen3-8B/raw/main/config.json'
   - 'https://arxiv.org/html/2009.02449v4'
-  - 'https://modelscope.cn/models/Eco-Tech/GLM-5.3-Flash-w8a8/resolve/9e55cbc8e2b19e20c63b08b916d2582f25a22504/quant_model_description.json'
-  - 'https://modelscope.cn/models/Eco-Tech/GLM-5.3-Flash-w8a8/resolve/3121f187149ef2defa15f2b28adad10e272681d9/quant_model_description.json'
-  - 'vllm-ascend@db701c1f:vllm_ascend/utils.py#L735-L762'
-  - 'vllm-ascend@db701c1f:vllm_ascend/utils.py#L819-L820'
-  - 'vllm@0fc695fc:vllm/model_executor/custom_op.py#L109-L207'
-  - 'vllm-ascend@db701c1f:vllm_ascend/ops/linear_op.py#L535-L613'
-  - 'vllm-ascend@db701c1f:vllm_ascend/ops/linear.py#L83-L140'
-  - 'vllm@0fc695fc:vllm/model_executor/layers/linear.py#L179-L215'
-  - 'vllm-ascend@c09d3e20:vllm_ascend/quantization/methods/w8a8/w8a8_dynamic.py#L60-L144'
-  - 'vllm-ascend@c09d3e20:vllm_ascend/ops/fused_moe/shared_experts.py#L462'
-  - 'vllm-ascend@8d6180e2:vllm_ascend/quantization/methods/w8a8/w8a8_dynamic.py#L60-L144'
-  - 'vllm-ascend@8d6180e2:vllm_ascend/ops/fused_moe/shared_experts.py#L859'
+  - 'vllm@ced6857a:vllm/model_executor/layers/linear.py#L252-L375'
+  - 'vllm@ced6857a:vllm/model_executor/layers/linear.py#L430-L610'
+  - 'vllm@ced6857a:vllm/model_executor/layers/linear.py#L1623-L1785'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/ops/linear.py#L135-L170'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/ops/linear.py#L305-L375'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/quantization/methods/w8a8/w8a8_dynamic.py#L61-L144'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/ops/fused_moe/shared_experts.py#L455-L470'
+  - 'raw:sha256-c87e347a51bebb6d9c2b9098d897a35cb20dbaecf6c1139a65528fcf188bfde7.md#L1-L1150'
 verified:
-  - releases/v0.23.0
-  - releases/v0.26.0rc
   - releases/v0.30.0
-  - main
 evidence: C
 relations:
   - to: embedding
     kind: builds-on
-    note: 先按 token 编号查出向量，再用矩阵乘变换它
+    note: 先按 token 编号查出向量，再用矩阵乘在各层里反复变换它
+  - to: glm-5-3-flash-mhc-and-moe
+    kind: variant-of
+    note: GLM-5.3-Flash 按层 W8A8 混合精度清账、前三层稠密 TP8 12/6 MiB 分片、42 层 MoE 与场景 M 算术强度归档于该分册
 contradicts: []
-updated: '2026-11-19'
-origin: gap
+updated: '2026-12-02'
 rawSources:
   - >-
     raw/sha256-1954901a8cda7b670a3884246836019685f23ef7fb146beef656ee379f0a097f.md
@@ -258,7 +222,7 @@ $$\text{理想算术强度} = \frac{2 T H F}{H F \times \text{bytes}} = \frac{2 
 | `gate_proj` / `up_proj`（SwiGLU 升维） | `[4096, 12288]`（各 1 份） | `[12288, 4096]`（各 1 份） | 各 `50,331,648` | 各 **`96.00 MiB`**（INT8 各 `48.00 MiB`） |
 | `down_proj`（SwiGLU 降维） | `[12288, 4096]` | `[4096, 12288]` | `50,331,648` | **`96.00 MiB`**（INT8 `48.00 MiB`） |
 
-上表单层 7 个线性投影合计 `368 MiB`（注意力四投影 `80 MiB` + MLP 三投影 `288 MiB`），乘 `36` 层约 `12.94 GiB`，加上入口 `embed_tokens` 与出口 `lm_head`（各 `1.16 GiB`）即构成 `Qwen3-8B` 约 `15.26 GiB` 的整模 BF16 主体权重。
+上表单层 7 个线性投影合计 `368 MiB`（注意力四投影 `80 MiB` + MLP 三投影 `288 MiB`），乘 `36` 层约 `12.94 GiB`，加上入口 `embed_tokens` 与出口 `lm_head`（各 `1.16 GiB`）即构成 `Qwen3-8B` 约 `15.26 GiB` 的整模 BF16 主体权重（想在三维空间里直观看清隐藏向量与权重矩阵如何配对相乘，可打开[模型探索 3D 第 4 步：Q/K/V 线性投影](#/model?view=play&step=4)）。
 
 **主机内存和设备显存分开记。** NPU 是昇腾的 AI 加速卡，作用相当于 GPU；「本卡」就是当前这张 NPU，「显存」指这张卡上的内存。模型文件放在磁盘上，加载时主机（CPU 侧）可能持有文件页和暂存张量；真正参与本卡矩阵乘的权重驻留在设备显存里，此外还要给输入、输出、临时缓冲和 KV cache 留地方。主机加载峰值和每卡权重容量是两笔账，整机预算口径见[设备内存](device-memory.md)。
 
@@ -279,7 +243,7 @@ file: matmul-and-weights-fig-layout-boundary
 - **EP**（expert parallel，专家并行）把不同专家分到不同卡上，输入行按各自选中的专家重排后送过去（见 [EP](expert-parallel.md)）；若模型另带共享专家，须结合部署配置核对它采用复制还是 TP 切分。
 - **[LoRA](lora.md)** 这类适配器不改原权重，而是在旁边再挂一对小矩阵，把它们算出来的增量加到输出上。
 - **嵌入**是拿 token 编号去词表里查出某一行，不是让整数编号乘遍所有权重列；最后的词表投影才把每个位置的那一行表示变成每个候选 token 的分数，见[嵌入](embedding.md)。
-- **残差混合**这类结构把子层输入扩为多条并行残差流，其输入宽度与标准 MLP 不同，后文异构实战节给出具体对照。
+- **残差混合**这类异构结构会把子层输入扩为多条并行残差流，进入前馈投影前再压回一条隐藏向量（例如 `GLM-5.3-Flash` 的四流残差、前三层稠密 TP8 `12/6 MiB` 分片、按层 W8A8 混合精度清账与 42 层 MoE 算术强度对照，详见独立全案分册：[按层 W8A8 混合精度量化与双口径权重账](glm-5-3-flash-mhc-and-moe.md#按层-w8a8-混合精度量化与双口径显存权重账)与[42 层 MoE 稀疏专家](glm-5-3-flash-mhc-and-moe.md#42-层-moe-稀疏专家288-选-8-sigmoid-偏置路由与共享专家)）。
 
 > **边界与例外（禁用单层 TP `disable_tp`）**：并行线性层在构造时允许通过 `disable_tp` 关闭自身 TP——关闭后内部按单成员计算分片大小，权重不再按 TP rank 切分。看到 `ColumnParallelLinear` / `RowParallelLinear` 类名时，仍须结合构造参数核对单卡权重份额。
 
@@ -300,175 +264,59 @@ file: matmul-fig-tp-row-vs-col-cut
 
 上述主路径假设完整 token 行在各 TP 卡上计算、归约后仍各持完整行。若叠加[序列并行（SP）](sequence-parallel.md)，则可先求和再按行拆给各卡（即 `Reduce-Scatter`）；实现也可保留部分和，把归约推迟到后续步骤。
 
-## 异构混合层里单 token 怎样走过前馈投影
-
-**在多流残差与混合前馈并存的异构层里，一层接过几条流、交进前馈投影的又是几条流？** 在 `GLM-5.3-Flash` 双机算例（[双机部署前提](glm-5-3-flash-two-node.md#部署前提)，沿用 [SP 关闭的条件性基线](../sources/glm-5-3-flash-baseline.md#双机示例与教学视图)）的[一条请求第 4 站逐层前向](one-request.md#第-4-站-逐层前向每张卡上的形状通信和字节)中，层间传递 `4` 条残差流，子层入口先压成 `1` 条 `4096` 维向量进入线性投影，算完再写回 `4` 条（`4 → 1 → 4`；主机 CPU 组织执行、NPU 实际计算，见[平台接口](vllm-platform-interface.md)）。
-
-下面沿[提示词含 4 个 token 的示例请求 R1](one-request.md#示例请求-r1-与官方双机部署)，先跟其中一个位置走过前 3 层稠密 MLP，再看 4 行合算与后 42 层 MoE 的账。
-
-### 按层混合精度：哪些矩阵是 W8A8 8 位
-
-该算例在两台 8 卡机器上按机内 `TP8` 合算矩阵、两组 `DP2` 分别承接请求，每层 `288` 个**路由专家**（MoE 层里可供路由网络挑选的全部专家集合，不是单个 token 本次选中的那几个）跨全部 `16` 卡（`EP16`）分布（分组细节见[双机部署前提](glm-5-3-flash-two-node.md#部署前提)）。
-
-**W8A8** 指权重和参与乘法的激活都用 8 位整数（INT8）：权重离线存成 INT8，每个输出通道另配缩放系数；激活在乘法前按 token 动态量化成 INT8；本例输入为 BF16，乘完再用两组缩放系数得到 BF16 输出。它按层生效：加载时逐层查量化描述，标成 FLOAT 的层改用不量化的实现。下面采用已核对的 `3121f187` 量化配方，并保留旧 `9e55cbc8` 配方的差异；FLOAT 表示不量化，不是“必为 FP32”。
-
-| 加载后精度 | 哪些矩阵 |
-|---|---|
-| INT8（W8A8） | 前 3 层稠密 MLP 的 gate、up、down；MoE 层的路由专家和共享专家；新配方还量化稀疏 MLA 的三个大投影（Q 与 KV 的压缩投影合并成一个、Q 的展开投影、输出投影） |
-| BF16 | KDA 层的九个投影（Q、K、V、两组门控投影、b 投影、输出投影）及短卷积权重；索引器的 K 与打分合并投影、Q 展开投影；嵌入表、词表投影；稀疏 MLA 的 KV 展开投影 |
-| FP32 | router 的打分矩阵、mHC 的混合参数、KDA 的 A_log 和 dt_bias 等小参数 |
-
-KDA 与稀疏 MLA 是 GLM 的两种注意力层，分别占 34 层和 11 层；索引器是稀疏 MLA 里给历史位置打分、挑出要看哪些位置的小网络。
-
-要同时看建层代码和量化配方。KDA 九个投影、索引器的 K 与打分合并投影、嵌入表没有接量化配置，按本例 BF16 默认类型创建；其他投影即使接了量化配置，也可能由描述文件选择 FLOAT。两个已核配方的 MLP 都是 W8A8；旧配方的 MLA 上述三个投影保持浮点，新配方才改为 W8A8，不能用新配方字节数代表旧包。短卷积权重同样按 BF16 默认创建，与显式 FP32 的 A_log、dt_bias 分开。逐部件证据统一见[模型页的权重精度](glm-5-3-flash.md#权重精度文件里怎么存加载后变成什么)，版本与表外项见[部署页的量化子账](glm-5-3-flash-two-node.md#量化版本和视觉塔怎样补进这份账)。
-
-### 从嵌入向量到 MLP 输入
-
-**这个位置进入 MLP 时是一行 4096 维表示。** 嵌入先按 token 编号查出向量；GLM 的 mHC（在子层前后混合多条残差流的连接机制）在层间保存四路表示，但进入一个注意力或 MLP 子层前，会将四路混合为一路再归一化。因此 MLP 的输入宽度仍是 4096，不能直接把四路展开宽度当作它的输入宽度。
-
-R1 嵌入后的形状是 `[4, 4096]`，四路残差是 `[4, 4, 4096]`；后者的 BF16 载荷为 `128 KiB`。这些形状和字节的推导保留在[主线的词嵌入与四路残差](one-request.md#词嵌入与四路残差)。到 MLP 前，注意力已经改变了数值，四行只是形状相同。
-
-### gate 与 up 扩宽，down 再缩回去
-
-**一行输入经过三个逻辑投影，中间穿插非线性门控，最后回到 4096 维。** `gate` 和 `up` 都将输入扩到 `12288` 维：`up` 提供中间数值，`gate` 经过 SiLU 非线性函数后与 `up` 对应元素相乘，这种门控叫 **SwiGLU**。固定实现先把 `gate` 上限设为 `10`、`up` 限制在 `−10` 到 `10`，再计算 `SiLU(gate) × up`（限制的是门控输入）。随后 `down` 投影缩回隐藏宽度；非线性使这组计算不能合成一个固定矩阵乘，三个投影均无偏置。
-
-**TP8 之后，每张卡只算其中一段，最后必须把结果加起来。** `gate` 和 `up` 按输出列切，本卡各持 `1536` 个输出通道，合并投影共输出 `3072` 列，门控在本卡直接算完、留下 `1536` 列。`down` 按输入行切，本卡只持 `1536` 行，因此它算出的 `[T, 4096]` 是部分和，末尾须经 **All-Reduce** 逐格相加合齐（**输出形状完整与数值完整是两回事**）。R1 的每卡路径为 `[4, 4096] → [4, 3072] → [4, 1536] → [4, 4096]`，末尾一次归约的逻辑载荷为 `32,768 B`（原始形状与通信账见[主线稠密 MLP](one-request.md#前-3-层的稠密-mlp)）。
-
-**稠密 MLP 每层归约一次；连同 attention 的输出投影，一整个 decoder 层归约两次。** decoder 层就是依次处理注意力和前馈计算的模型层。单个矩阵乘不等于一次通信，两路升维投影之间也没有额外归约；成对切分和非线性前不能随意交换顺序的原因见 [TP 页](tensor-parallel.md#为什么总是先列切再行切)。
-
-### 一片 up 权重有多少参数、多少运算、占多少字节
-
-为看清参数量与运算量的区别，单独取**未分片的 up 逻辑矩阵**：`[4096, 12288]`，四行输入产生 `[4, 12288]` 输出。它是整个 TP 组共同完成的规模，不是单卡实际驻留布局。
-
-| R1 单个未分片 `up` 逻辑投影（`[4096, 12288]`，$T = 4$） | 算式 | 结果 |
-| --- | --- | --- |
-| 参数个数 | $4096 \times 12288$ | **50,331,648** |
-| 乘法次数 | $4 \times 4096 \times 12288$ | **201,326,592** |
-| 乘加近似规模（$2 T H F$） | $2 \times 4 \times 4096 \times 12288$ | $402{,}653{,}184\text{ 次} \approx$ **4.03 亿次** |
-| BF16 容量（每数 2 B） | $50{,}331{,}648 \times 2\text{ B}$ | $100{,}663{,}296\text{ B} =$ **96 MiB** |
-| INT8 容量（每数 1 B） | $50{,}331{,}648 \times 1\text{ B}$ | $50{,}331{,}648\text{ B} =$ **48 MiB** |
-
-这只覆盖 up。完整 FFN 还有 gate、门控与 down；整个模型还有注意力、归一化、残差混合和词表投影。量化、融合和并行决定实际执行方式，所以这份算术量须与设备运行记录一起使用，才能解释时延。
-
-上面 96 MiB 描述的是假定 BF16 的完整 up 权重。本部署的稠密 MLP 按 TP8 分片，并按 W8A8 存权重主体，实际口径如下表，完整推导回链 [TP 每卡权重账](tensor-parallel.md#稠密-mlp-与共享专家每卡各留一段通道)。数学形状按 [输入维,输出维] 书写。
-
-| 统计对象 | 每卡数学形状／范围 | 设备侧权重主体 |
-|---|---|---|
-| 合并 gate/up | [4096,3072]，INT8 | 12 MiB／稠密层 |
-| down | [1536,4096]，INT8 | 6 MiB／稠密层 |
-| 三个稠密 MLP | 每层 18 MiB，三层合计 | 54 MiB／卡 |
-
-这些值只数权重主体。全模型每卡容量统一见[部署页的每张卡上放了什么](glm-5-3-flash-two-node.md#每张卡上放了什么)，主机加载与设备预算见[设备内存](device-memory.md)。
-
-### 一步有多少行，权重被复用几次
-
-本部署实际启用了 **MTP**：模型先草拟后续 token，再由主干一轮验证。主线示例的 decode 输入是 1 个已确定位置加 3 个候选，仍为 4 行。关闭[投机解码](speculative-decoding.md)时，单请求一步只有 1 行。有多条请求时，T 还包含同轮其他请求的新位置，所以不能把 T 直接当成请求数或上下文总长度。
-
-多条请求同轮 decode 会把行数叠起来，量级仍是几十行。在多请求示例[场景 M](concurrent-requests.md#示例场景-m-与变体-m) 里（两台机器各成一组，记作 DP0、DP1），DP0 上 12 条 decode 请求共 48 行，DP1 上 7 条共 28 行。prefill 一步则能送入一整段提示词，上限是单步 token 预算 `8,192`：同一场景中 DP0 混入一条 `6000` token 的新请求后，本步达到 `6,048` 行。稠密 MLP 的 TP8 切的是权重、不切 token 行，同组每张卡的本地权重都要服务本组这一步的全部行。
-
-$$\text{本卡合并 } \text{gate/up}\text{ 权重字节} = 4096 \times 3072 \times 1\text{ B} = 12{,}582{,}912\text{ B} = 12\text{ MiB}$$
-
-| 场景（只计一次权重主体读取时的本卡 `gate/up` 算术强度） | 算式 | 每字节配几次运算 |
-| --- | --- | --- |
-| R1 decode 一步（单请求 4 行，作量级参照） | $2 \times 4 \times 4096 \times 3072 \div 12{,}582{,}912\text{ B}$ | **8 次/B** |
-| 场景 M 的 DP0 纯 decode（48 行） | $2 \times 48 \times 4096 \times 3072 \div 12{,}582{,}912\text{ B}$ | **96 次/B** |
-| 场景 M 的 DP0 混入长 prefill（6,048 行） | $2 \times 6{,}048 \times 4096 \times 3072 \div 12{,}582{,}912\text{ B}$ | **12,096 次/B** |
-
-前一项是单请求的量级参照，后两项才是同一个 DP0 的两步。同口径的对照要在同一个 DP0 的两步之间做：纯 decode 为 `96 次/B`，混入 `6000` token 新请求后升至 `12,096 次/B`，相差 `126` 倍（不要拿单请求 `4` 行的 R1 直接去除多请求混合步）。
-
-decode 时 MoE 的路由专家复用机会更少。R1 的 `4` 行各选 `8` 个专家，`32` 个 token—专家分派项摊到 `16` 张卡平均仅 `2` 项，且不保证每卡或每个专家都有 `2` 行。MTP 把单请求逻辑输入从 `1` 行提到 `4` 行以增加复用机会，但候选被拒后后续结果不能照单接受（收益与代价见[投机解码](speculative-decoding.md#为什么也可能变慢)与[主线第二圈](one-request.md#第二圈和第三圈decode-步一次验证-1--3-个-token)）。这里只比较逻辑复用，不据此给出 A2 的实际性能分界。
-
-### MoE 层：288 个专家里每个 token 选 8 个
-
-前三层的 MLP 是稠密前馈，后续的层改用 MoE。GLM 每个 MoE 层有 288 个路由专家，每个 token 从中选 8 个，另走所有 token 都使用的共享专家。**稠密**指每个 token 都经过同一组完整的前馈权重，MoE 则只执行被选中的那几个专家。
-
-专家的中间宽度是 2048，区别于稠密 MLP 的 12288。不同 token 选择不同专家集合时，整轮参与的专家要按并集统计，数量可以超过 8 个。总参数量包含全部权重，单 token 的激活参数只包含实际经过的部分；注意力、共享专家、路由器和输出层各有权重，因此不能将总参数直接乘 8/288 当成整模型激活参数量。结构与统计边界见[模型的 MoE 小节](glm-5-3-flash.md#moe288-个专家里每次挑-8-个)，切分方式见 [EP](expert-parallel.md) 和 [TP](tensor-parallel.md#共享专家切法仍是列接行归约由外层安排)。
-
-mHC 的混合参数用四路展开表示生成混合系数，其输入宽度与 MLP 不同，见[模型的四路残差](glm-5-3-flash.md#一层有两段计算四条-residual-流贯穿两段)。
-
 ## 常见误解
 
-- **“参数量越大，每个 token 就一定计算全部参数。”** 稠密投影使用这片矩阵的全部权重，MoE 则只执行选中的专家及共享路径；整模型要按路径统计。
-- **“输入变成四行，权重也复制四份。”** 四行共用一片权重，增大的是输入输出和算术工作；并行部署的副本与分片另有约定。
-- **“矩阵乘会直接把各 token 混在一起。”** 这里的前馈投影逐行处理，跨位置的信息交互由注意力等结构完成。
-- **“输出已有全部列，所有卡就都算完了。”** 本部署稠密 MLP 的 down 在归约前输出部分和，归约后才有完整数值。
-- **“96 MiB 就是本卡的权重占用或一次读取量。”** 它是未分片 BF16 up 的容量对照；实际设备驻留要按量化与 TP 分片记账，访存另测。
-- **“FLOPs 除以标称算力就是请求耗时。”** 还要考虑访存、整数与浮点精度、通信、内核效率和其他算子；没有运行测量只能说明算术规模。
+- **“参数量越大，每个 token 就一定计算全部参数。”** 稠密模型（如 `Qwen3-8B`）每个 token 经过全部权重；稀疏 MoE（如 `Qwen3-30B-A3B`，每层 `128` 选 `8`）仅执行路由器选中的少数专家，整模型总参数量与单 token 激活参数量不能互相换算。
+- **“输入变成四行，权重也复制四份。”** 多行输入共用同一片只读权重，增加的是输入输出张量与乘加次数，反而能提高单片权重的批内复用机会；多卡副本与分片由并行策略另行决定。
+- **“矩阵乘会直接把各 token 混在一起。”** 线性投影按输入行独立计算，不跨位置交换信息；位置之间的相互读取由[注意力（Attention）](attention-qkv.md)负责。
+- **“输出已有全部列，所有卡就都算完了。”** 按行切分（`RowParallelLinear`）在每张卡上输出的 `[T, H]` 形状虽完整，数值只是部分和；必须经 `All-Reduce` 逐格相加后才是完整真值。
+- **“BF16 `96 MiB` 就是本卡的权重占用或单次读取量。”** `96 MiB` 是 `Qwen3-8B` 单层单个未分片 `up_proj`（`[4096, 12288]`）的 BF16 容量；开启 W8A8 量化或 TP 多卡切分后单卡驻留容量成倍缩小，而单次实际搬运字节还受分块重读与缩放系数影响，须以设备实测为准。
+- **“FLOPs 除以标称算力就是请求耗时。”** 还要考虑显存带宽、整数与浮点精度口径、集合通信、核函数效率与非矩阵算子开销；Roofline 只提供理论上限参照。
+
+## 生产边界与防坑速查表
+
+核对线性层形状、TP 切分与昇腾 W8A8 动态量化行为时，以下六处布局转换与偏置归约边界最易踩坑：
+
+| 边界项 / 常见踩坑 | 触发条件与精确约束（`v0.30.0` 主基线） | 失败表现与工程处置 |
+| --- | --- | --- |
+| **数学形状、磁盘形状与设备分块布局混淆** | 数学公式写 `[H, F]`；PyTorch 与 W8A8 创建权重为 `[F, H]`；加载后经 `process_weights_after_loading` 转置为 `[H, F]` 并按 `weight_nz_mode`（默认 `1` 转量化权重，`2` 连浮点一并转）转 `FRACTAL_NZ` | 排查维度报错或核对运行时张量时，必须标明观察点位于加载前、转置后还是 `FRACTAL_NZ` 转换后 |
+| **行切偏置重复相加拦截** | `AscendRowParallelLinear` 构造时同时设 `reduce_results=False`、`bias=True` 且 `skip_bias_add=False` | 构造期直接抛 `ValueError`，防止调用方稍后手动归约时把偏置加多次；无偏置层（如 `Qwen3-8B` 全线性投影）或延迟加偏置路径不触发 |
+| **单层关闭 TP（`disable_tp=True`）** | `LinearBase` 及昇腾并行线性层支持构造时传 `disable_tp=True`，内部按单成员计算分片宽度 | 看到 `ColumnParallelLinear` / `RowParallelLinear` 类名不能默认已按 TP 切分，核对单卡显存账必须连同构造参数确认 |
+| **W8A8 动态量化输出类型与预量化边界** | `AscendW8A8DynamicLinearMethod` 权重存 `INT8`，前向对输入逐 token 动态量化并调 `npu_quant_matmul`，输出按 `x.dtype` 还原（如 `BF16`）；`prepare_input_for_overlap` 仅在二维输入且启用共享专家多流重叠时复用 | 不可由 `INT8` 权重误判输出张量也是 `INT8`；预量化仅提前量化时机以掩盖耗时，并未免除动态量化计算开销 |
+| **合并投影与 MoE 算账口径混用** | `Qwen3-8B` 的 `gate_proj` 与 `up_proj` 合并为单个列切 `gate_up_proj`；`Qwen3-30B-A3B` 的 MoE 层按路由并集激活部分专家 | 核算单层内核调用次数时，稠密 MLP 每卡是 `2` 次矩阵乘（`gate_up_proj` + `down_proj`）而非 `3` 次；核算 MoE 激活量不可直接用总参数乘选人比例 |
+| **序列并行（SP）改变归约原语** | 普通 TP 路径下各卡持完整 token 行、`down_proj` 末尾走 `All-Reduce`；叠加[序列并行（SP）](sequence-parallel.md)后改走 `Reduce-Scatter` 或延迟归约 | 估算跨卡通信载荷与定位归约算子前，须先确认是否启用序列并行 |
 
 ## 对照源码
 
 ### 怎么开
 
-矩阵乘随模型前向执行，没有独立的“开启矩阵乘”开关。固定执行侧为 `vllm-ascend@db701c1f`，配套控制流为 `vllm@0fc695fc`；部署命令统一见[部署前提](glm-5-3-flash-two-node.md#部署前提)。`AscendGlm5NextMLP` 构造 gate/up 和 down 时均设 `bias=False`，通过量化配置选择执行方法。
-
-流程图将站点与源码顺序放在一起。A3 已准备输入；A4 先执行注意力，再进入 MLP，稠密与 MoE 按层型二选一；走完各层后进入 A5 的采样和草拟。
+矩阵乘随模型前向自动执行，没有独立的“开启矩阵乘”开关；控制行为的核心入口是并行度（`--tensor-parallel-size`）、量化方式（如 ModelSlim W8A8 动态量化）与昇腾权重分块排布参数 `weight_nz_mode`（`v0.30.0` 默认 `1`，仅对量化权重转 `FRACTAL_NZ`）。在 `vllm@ced6857a` 与 `vllm-ascend@c09d3e20` 主基线下，标准 `Qwen3-8B` 稠密前馈（`Qwen3MLP` 复用 `Qwen2MLP`）与 `Qwen3-30B-A3B` 稀疏 MoE 的单层前馈投影路径如下：
 
 ```wiki-diagram
-file: matmul-forward
+file: matmul-forward-qwen3
 ```
+
+如需查阅 `GLM-5.3-Flash`（例外 B 绑定镜像）的四流 mHC 残差、前三层稠密 TP8 `12/6 MiB` 分片、按层 W8A8 混合精度清单与 42 层 MoE 算术强度对照，请移步独立全案分册：[GLM-5.3-Flash 分册二：mHC、前馈与 W8A8 量化](glm-5-3-flash-mhc-and-moe.md#限幅-swiglu-与前-3-层稠密前馈gate-上界与-up-双侧限幅)。
 
 ### 会报什么错
 
-输入末维须与本卡权重的输入维匹配。遇到形状错误，先区分数学方向、加载后的存储方向和 TP 分片，核对输入属于完整向量还是本卡切片，再定位到对应后端算子；错误文字取决于具体内核。
-
-固定 Ascend 的 `AscendRowParallelLinear` 还显式禁止一种偏置组合：关闭结果归约，同时直接加偏置且不将偏置留给调用方，会抛出 `ValueError`。这是为了避免分片结果之后相加时把偏置重复加多次；本页 GLM MLP 的 `bias=False` 不走这条错误分支。
+- **输入末维与本卡权重不匹配**：遇到矩阵乘维度错误时，先区分数学方向 `[H, F]`、创建形状 `[F, H]`、加载转置后方向以及 TP 分片后的本卡宽度，核对输入是完整隐藏向量还是列切后的中间分片，再定位到对应后端算子。
+- **行切偏置防重加报错**：`AscendRowParallelLinear.__init__` 显式校验 `if not reduce_results and (bias and not skip_bias_add)`，命中即抛 `ValueError`（提示未归约直接加偏置会导致结果错误）。
 
 ### 开销和什么时候别开
 
-调批大小、量化或并行方式之前，先确认当前成本落在乘加、访存还是通信。这里没有可单独关闭的数学步骤；去掉 gate/up 或 down 就改变了模型本身。改变批大小则仍用同样的权重，但会改变输入输出容量、权重复用机会和通信载荷。
-
-图中的线性投影采用数学形状 [H,F]。[PyTorch Linear](https://docs.pytorch.org/docs/2.14/generated/torch.nn.Linear.html) 的参数通常按 [F,H] 保存，计算形式是输入乘权重转置再加偏置。固定 Ascend W8A8 的加载逻辑先建立 [输出维,输入维] 的 INT8 权重，随后 `process_weights_after_loading` 将它转置并按条件转成设备分块格式。查运行时张量必须同时说明查看的是加载前、加载后还是数学形状。
-
-`AscendW8A8DynamicLinearMethod.apply` 对输入逐 token 动态量化，调用 `npu_quant_matmul`，用权重与输入的 scale 恢复输出范围，并将输出类型设为输入类型。源码另有一条大维度拆块分支，但它只在某个超大投影权重并开启对应特性时才生效，本页的稠密 MLP 不走它。[C7]
-
-即便不走拆块分支，也不能从三个逻辑矩阵断言底层只有三个 kernel。原因有两条，彼此独立，要分开看：
-
-- **gate/up 合并：矩阵乘反而少一次。** 模型把 gate 和 up 建成一个合并的列切 Linear，前向只调用一次；W8A8 下每次调用是「一次逐 token 动态量化 + 一次 `npu_quant_matmul`」。所以一层稠密 MLP 在一张卡上是 2 次量化矩阵乘（gate/up 一次、down 一次），各带 1 次动态量化，不是 3 次矩阵乘。[C3][C7]
-- **门控：固定注册路径没有选中 Ascend 融合实现。** Ascend 写了一个「限幅后调 NPU SwiGLU 融合算子」的版本，但注册键少了类名中的 With，vLLM 按类名查表时没有选中它；沿这条静态路径进入上游 PyTorch 写法，两次截断、一次 SiLU、一次相乘，共 4 个逐元素操作。[C22] 编译后实际 kernel 数还需 profiling；注册链见来源 32–34，详见 [MLP、residual 与 RMSNorm 的开销一节](mlp-residual-norm.md#开销和什么时候别开)。
-
-按源码调用数，一张卡上一层稠密 MLP 是 2 次动态量化、2 次量化矩阵乘、4 个逐元素算子，再加 down 之后的一次 TP8 All-Reduce。图编译会不会再合并其中的逐元素算子，实际 kernel 个数和耗时是多少，都要对照运行记录。
-
-### 版本差异
-
-**`v0.30.0` 与 `main` 的动态 W8A8 保留缩放数学，并允许为多流重叠提前准备量化输入。** 普通 Tensor 仍逐 token 动态量化为 INT8，量化矩阵乘同时使用权重 `scale` 与 `pertoken_scale`，输出回到原输入 `dtype`；二维输入也可通过 `prepare_input_for_overlap` 提前构造 `PreparedLinearInput`，`apply` 复用其量化值、`scale` 和输出类型，不再重复量化。实际共享专家调用只在 `multistream_overlap` 开启且无 LoRA 时尝试这一接口，没有方法或返回 `None` 就回退原输入。这移动了量化发生的时点，没有取消量化成本，也不表示全部 matmul 默认异步。
-
-**矩阵的数学定义没有版本开关；量化方法和模型接入需要按版本分别核对。** 下表对照四版社区分支的动态 W8A8 Linear 入口与 GLM 边界；**本文 GLM 双机绑定算例固定在例外 B 镜像 `vllm-ascend@db701c1f` + `vllm@0fc695fc`，不直接套回社区发布分支。**
-
-| 核验维度 | `v0.23.0`（`2c59ff10` / `0fc695fc`） | `v0.26.0rc`（`2ed6cbba` / `568afb3a`） | `v0.30.0`（`c09d3e20` / `ced6857a`，主基线） | `main`（`8d6180e2` / `ba15685a`） |
-| --- | --- | --- | --- | --- |
-| 动态 W8A8 Linear 位置与默认类型 | `quantization/methods/w8a8_dynamic.py`（L48–L126）；`act_quant_type=torch.int8`，逐 token 量化后做 `npu_quant_matmul`，输出恢复输入 dtype | 同左（`w8a8_dynamic.py#L47-L125`） | 移至 `quantization/methods/w8a8/w8a8_dynamic.py`（L60–L144）；默认类型与缩放数学不变，移除旧版大维度拆块分支 | 同 `v0.30.0`（`w8a8_dynamic.py#L60-L144`） |
-| 加载后转置与 NZ 排布 | 先建 `[output_size, input_size]`，加载后转置连续化并按条件转 `FRACTAL_NZ` | 同左 | 同左，通过 `maybe_trans_nz` 执行 | 同 `v0.30.0` |
-| 多流重叠预量化（`PreparedLinearInput`） | 无 `prepare_input_for_overlap` | 无 | 支持二维输入预量化供共享专家多流重叠复用（`shared_experts.py#L462`） | 同 `v0.30.0`（`shared_experts.py#L859`） |
-| 与 GLM-5.3-Flash 绑定算例边界 | 维护分支未含 `glm5_next.py`（绑定镜像为 `db701c1f`，不可直接互换） | 维护分支无 GLM-5.3-Flash 模型文件，本文 GLM 部署不适用（对照见 [KV cache 版本差异](kv-cache.md#版本差异)） | 社区仓以 `models/glm5next/` 重构接入，量化配方与目录结构与旧镜像不同 | 延续 `models/glm5next/` 目录与接口 |
-
-INT8 是选中该方法后的类型默认，不代表所有模型默认启用 W8A8。四版整模型运行兼容性仍需按各版本单独核验。
+调优批大小、量化或并行策略前，先按分层 Roofline 视角区分当前瓶颈在显存带宽、算力还是通信。标准稠密 MLP 将 `gate_proj` 与 `up_proj` 合并为一个 `MergedColumnParallelLinear`，前向只发起一次列切矩阵乘、本地完成 `SiluAndMul` 门控，再经 `RowParallelLinear` 降维并在 `tp_size > 1` 且 `reduce_results=True` 时执行一次 `All-Reduce`[C5]。在昇腾动态 W8A8（`AscendW8A8DynamicLinearMethod`）下，权重创建为 `[output_size, input_size]` 的 `INT8`，加载后转置连续化并经 `maybe_trans_nz` 转为设备分块布局；前向对输入做逐 token 动态量化并调用 `npu_quant_matmul`，用权重与激活缩放系数把输出还原为原 `x.dtype`（如 `BF16`）。当共享专家开启多流重叠且满足条件时，可经 `prepare_input_for_overlap` 预先构造 `PreparedLinearInput` 以移动量化时点，并不免除量化本身开销。
 
 ### 源码位置
 
-| 入口 | 对照什么 | 意味着什么 |
-|---|---|---|
-| glm5_next.py 的 AscendGlm5NextMLP，1403–1442 行 | gate/up → 激活 → down，均无偏置 | 三个逻辑矩阵，gate/up 合并执行 |
-| 同文件 2106–2160、2212–2239 行 | 层型选择、mHC 前后混合与子层调用 | 残差四路与 MLP 输入宽度分开 |
-| 同文件 AscendGlm5NextMoE，1445–1539 行 | 路由专家集合、top-k、共享专家构造 | 总参数与每 token 参与的参数分开 |
-| linear.py 的 ColumnParallelLinear / RowParallelLinear | 切输出维／输入维，后者 forward 归约 | 本地部分和与完整输出分开 |
-| Ascend ops/linear.py 的 AscendRowParallelLinear | 自定义算子优先，否则调用父类 | 逻辑通信边界与具体后端实现分开 |
-| quantization/methods/w8a8_dynamic.py（旧镜像 48–153 行）与 `w8a8/w8a8_dynamic.py`（`c09d3e20` / `8d6180e2` 60–144 行） | 建权重、动态量化、量化乘法、加载后转置 | 容量、物理布局与运算精度分开 |
+| 入口（`v0.30.0`：`vllm@ced6857a` + `vllm-ascend@c09d3e20`） | 对照什么 | 意味着什么 |
+| --- | --- | --- |
+| `vllm/model_executor/layers/linear.py`（`LinearBase` / `ColumnParallelLinear` / `RowParallelLinear`） | `disable_tp` 开关、按列/按行切分与 `reduce_results` 归约条件 | 本地部分和与完整输出分开，并行类名须结合 `disable_tp` 核对 [C4][C6] |
+| `vllm_ascend/ops/linear.py`（`AscendLinearBase` / `AscendRowParallelLinear`） | 自定义并行算子转发与未归约加偏置 `ValueError` 校验 | 通信边界与偏置防重加契约集中在昇腾并行线性层 [C8] |
+| `vllm_ascend/quantization/methods/w8a8/w8a8_dynamic.py`（`AscendW8A8DynamicLinearMethod`） | `get_weight`、`prepare_input_for_overlap`、`apply` 与 `process_weights_after_loading` | 容量、转置/`FRACTAL_NZ` 物理布局、量化输入与 `x.dtype` 还原输出分开 [C9] |
+| `vllm_ascend/ops/fused_moe/shared_experts.py`（`#L455-L470`） | 多流重叠分支调用 `prepare_input_for_overlap` | 预量化用于多流重叠隐藏时延，不支持二维外张量或禁用时回退普通路径 [C10] |
 
-**来源与结论对应：**
+**来源索引与边界说明**（编号对应页头 `sources`，四版本演进矩阵见下方合成切片）：
 
-- 行乘列、线性层转置存储与偏置定义见 PyTorch Linear 官方文档；本页首图仅表达通用结构。[S1]
-- 隐藏宽度、稠密及专家中间宽度、前三层稠密、288 选 8 与四路残差来自固定模型配置；对应配置及量化依据见[来源基线](../sources/glm-5-3-flash-baseline.md)。[S2]
-- gate/up/down 的次序与无偏置，对照 Ascend 模型 1403–1442 行；MoE 构造与 mHC 调用对照上表范围。第 15 项来源是 Ascend 限幅版；来源 32–34 的注册链未选中该替换，沿固定静态路径进入第 22 项来源的上游 PyTorch 数学写法。两者都先夹 gate/up，再做 SiLU 与乘法（来源 3–6、15、22）。[C3]
-- 动态量化、scale、加载转置与四版方法演进来自第 7、12–14 及 38–41 项来源。[C7]
-- TP 切输出维／输入维的定义见第 8–9 项来源，归约见第 10 项，Ascend 转发边界见第 11 项。[C10]
-- 模型权重与服务配置不是同一种参数；单个矩阵、MoE 总参数和每输入实际经过的参数也须分开统计。已核来源 8 的固定上游线性层定义包含可选偏置，来源 4 的镜像 MoE 分别传入路由专家总数与每个 token 选择的数量。来源 7 第 61–63、127–153 行对应权重创建形状 `(output_size, input_size)` 及加载后的转置、连续化和有条件的 NZ 转换；来源 10 第 1555–1558 行限定 `RowParallelLinear` 仅在 `reduce_results` 为真且 `tp_size > 1` 时 All-Reduce。这些静态路径不能替代设备测量，也不能据此改写固定 GLM 通信账单。[I]
-- 50,331,648 参数、201,326,592 次乘法、约 4.03 亿乘加操作与 BF16 96 MiB 为本页按固定形状推导。每卡 12/6/18/54 MiB 及 R1 的 128 KiB、32,768 B 引用前文链接中的统一账单。[D]
-- 按层判断量化与否（标成浮点的层换不量化实现）对照第 16 项来源 modelslim_config.py 的 709–736 行；激活逐 token 动态量化、权重按输出通道配 scale 见第 7 项来源。[C16]
-- 权重的保存类型与算子返回张量的类型需要分别核对。已核来源 7 第 75–125 行的 W8A8_DYNAMIC 调用在分块与普通分支中都将 `output_dtype` 设置为 `x.dtype`，因此不能由 INT8 权重推定输出也是 INT8；实际输入类型及设备输出仍须在对应配置下核验。[I]
-- 分层表结合第 17–21 项来源的构造与来源 30、31 的两个固定量化描述。未接量化配置的层采用非量化实现；接了配置的层按描述判断，不能只看上游排除清单。KDA 短卷积构造未指定 FP32，来源 36 的默认 dtype 与来源 37 的权重创建支持本例 BF16；显式 FP32 的 A_log、dt_bias 则直接见来源 17。[C17]
-- 每字节权重配 8 次与 12,096 次运算是只计一次权重主体读取的推导，完整读写量另计；每请求 decode 1 + 3 行、场景 M 的 48/28/6,048 行、单步 8,192 token 预算与 R1 每卡平均 2 个 token—专家分派项，引自前文链接的主线与多请求账单。[D]
-- 来源 29 的分层 Roofline 论文区分性能上限与实际吞吐，并按内存层级统计数据移动。来源 35 显示序列并行路径按本步 FlashComm1 条件选 All-Reduce 或 Reduce-Scatter；本页保留的 All-Reduce 算例以不启用该 token 行分片路径为条件。[S29]
-
-**测量边界：** 两个固定量化描述已核对，本文 MLP 权重主体的 INT8 口径成立；量化辅助张量、布局填充和设备峰值另计。尚未取得固定双机的设备 trace，因此实际 kernel 次数、设备读写量、耗时和主机加载峰值没有测量结论；注册路径不能替代 profiling。A2 的实际可达算力／带宽分界、mHC 融合算子的设备数值等价性与各版本整模型运行兼容性也尚未验证。
-
-- 来源 24、25：vllm@0fc695fc，vllm/model_executor/layers/linear.py，L428–L451、L1419–L1442。
+- 线性层矩阵乘与转置存储 `[out, in]`、偏置仿射变换定义依据 PyTorch `nn.Linear` 官方文档 [S1]；`Qwen3-8B` 36 层、`hidden_size=4096`、`intermediate_size=12288` 及无偏置设定依据模型配置 [S2]；分层 Roofline 上限分析依据 Yang 等人论文 [S3]；离线核验快照见 [S11]。
+- 权重与配置概念区分、三形态（数学/创建/设备布局）界定及 `output_dtype=x.dtype` 非 INT8 输出结论由前述源码静态路径归纳得出 [I]；`Qwen3-8B` 单层七投影 `368 MiB`（`q/o` 各 `32 MiB`、`k/v` 各 `8 MiB`、`gate/up/down` 各 `96 MiB` BF16 / `48 MiB` INT8）与整模主体 `15.26 GiB` 按配置与字节宽推导 [D]；`3 × 4` 小矩阵数值、算术强度 `100 次/B` 示意阈值与双卡切表算例属教学设定 [A]。待核：不同批大小下 `FRACTAL_NZ` 转换收益、真实访存字节与目标 NPU 设备的算力/带宽实测交点须以实机 profiling 为准。

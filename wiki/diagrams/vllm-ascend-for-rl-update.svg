@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 520" width="900" height="520" role="img" aria-label="vLLM-Ascend RL 权重更新状态机与双后端控制数据面流程图" font-family="var(--font-sans)">
-  <title>v0.30.0 / main 权重更新控制流：暂停排空 → start 守卫 → 双后端装载 → finish 同步 → resume 放行</title>
-  <desc>Three-tier state machine diagram: Tier 1 Control Plane (init_weight_transfer_engine -> /pause?mode=wait -> start_weight_update guard with error exit), Tier 2 Data Plane (HCCL / sparse_hccl broadcast vs NPU IPC handle load converging into finish_weight_update), Tier 3 Resume back into vLLM inference pipeline.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 520" width="900" height="520" role="img" aria-label="vLLM-Ascend RL 权重更新状态机与双后端控制数据面流程图" font-family="'Inter Variable','Noto Sans SC','PingFang SC','Microsoft YaHei',system-ui,sans-serif">
+  <title>v0.30.0 起权重更新控制流：暂停排空 → 开启守卫 → 双后端装载 → 同步收尾 → 恢复推理</title>
+  <desc>Three-tier state machine diagram: Control Plane (init_weight_transfer_engine -> POST /pause?mode=wait -> start_weight_update guard), Data Plane (update_weights via hccl/sparse_hccl vs npu_ipc -> finish_weight_update), and Resume (POST /resume back to vLLM inference mainline).</desc>
   <defs>
     <marker id="rlu-arr-b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
       <path d="M 0 1 L 9 5 L 0 9 z" fill="#4c65b6"/>
@@ -18,68 +18,59 @@
 
   <!-- TIER 1: Control Plane -->
   <rect x="16" y="16" width="868" height="168" rx="8" fill="#f5f1e8" stroke="#d5cfc0" stroke-width="1.3"/>
-  <text x="28" y="40" font-size="14.5" font-weight="700" fill="#17211f">控制面：训练框架协调请求排空与更新状态机守卫</text>
+  <text x="28" y="40" font-size="14.5" font-weight="700" fill="#17211f">控制面：训练框架先排空在途请求，再经状态机守卫开启换装</text>
 
-  <!-- Step 1 -->
   <rect x="28" y="54" width="252" height="78" rx="7" fill="#e8edff" stroke="#4c65b6" stroke-width="1.5"/>
   <text x="154" y="78" text-anchor="middle" font-size="13.5" font-weight="700" fill="#3a4f93">① 首次传输握手</text>
-  <text x="154" y="101" text-anchor="middle" font-size="12.5" font-family="var(--font-mono)" fill="#17211f">init_weight_transfer_engine</text>
-  <text x="154" y="122" text-anchor="middle" font-size="12.5" fill="#4d5652">建 HCCL 域或 trainer_init</text>
+  <text x="154" y="101" text-anchor="middle" font-size="12.5" font-weight="700" fill="#17211f">初始化权重传输通道与通信组</text>
+  <text x="154" y="122" text-anchor="middle" font-size="12.5" fill="#4d5652">建通信域或初始化发送端</text>
 
   <path d="M 280 93 L 304 93" fill="none" stroke="#4c65b6" stroke-width="1.8" marker-end="url(#rlu-arr-b)"/>
 
-  <!-- Step 2 -->
   <rect x="308" y="54" width="236" height="78" rx="7" fill="#e8edff" stroke="#4c65b6" stroke-width="1.5"/>
   <text x="426" y="78" text-anchor="middle" font-size="13.5" font-weight="700" fill="#3a4f93">② 排空在途请求</text>
-  <text x="426" y="101" text-anchor="middle" font-size="12.5" font-family="var(--font-mono)" fill="#17211f">POST /pause?mode=wait</text>
-  <text x="426" y="122" text-anchor="middle" font-size="12.5" fill="#4d5652">第 2 站停调度（或同卡 sleep）</text>
+  <text x="426" y="101" text-anchor="middle" font-size="12" font-weight="700" fill="#17211f">发起排空暂停请求（等在途写完）</text>
+  <text x="426" y="122" text-anchor="middle" font-size="12.5" fill="#4d5652">停止派发新请求（或同卡休眠）</text>
 
   <path d="M 544 93 L 568 93" fill="none" stroke="#4c65b6" stroke-width="1.8" marker-end="url(#rlu-arr-b)"/>
 
-  <!-- Step 3 -->
   <rect x="572" y="54" width="296" height="78" rx="7" fill="#fff4cf" stroke="#c78300" stroke-width="1.6"/>
   <text x="720" y="78" text-anchor="middle" font-size="13.5" font-weight="700" fill="#936300">③ 开启更新守卫</text>
-  <text x="720" y="101" text-anchor="middle" font-size="12.5" font-family="var(--font-mono)" fill="#17211f">start_weight_update()</text>
-  <text x="720" y="122" text-anchor="middle" font-size="12.5" fill="#4d5652">校验引擎已配、未重入且 NZ=0</text>
+  <text x="720" y="101" text-anchor="middle" font-size="12.5" font-weight="700" fill="#17211f">进入权重更新状态并执行前置守卫</text>
+  <text x="720" y="122" text-anchor="middle" font-size="12.5" fill="#4d5652">校验后端已配、未重入且关分形排布</text>
 
-  <!-- Tier 1 Bottom Row: Sleep L2 Note + Error Guard -->
-  <text x="28" y="162" font-size="12.5" fill="#4d5652">同卡 L2 顺序：sleep(2) → wake(weights) → 换权重 → wake(kv_cache)</text>
-  <rect x="572" y="142" width="296" height="30" rx="5" fill="#fff0e9" stroke="#b54237" stroke-width="1.3"/>
-  <text x="720" y="162" text-anchor="middle" font-size="12.5" font-weight="700" fill="#8f3229">守卫不通过 → 抛错中止（禁半程放行）</text>
+  <text x="28" y="162" font-size="12.5" fill="#4d5652">同卡二级休眠顺序：二级休眠 → 醒权重 → 换装 → 醒键值缓存</text>
+  <rect x="614" y="142" width="254" height="30" rx="5" fill="#fff0e9" stroke="#b54237" stroke-width="1.3"/>
+  <text x="741" y="162" text-anchor="middle" font-size="12.5" font-weight="700" fill="#8f3229">守卫不通过 → 抛错中止（禁放行）</text>
 
-  <!-- Arrow from Tier 1 to Tier 2 -->
-  <path d="M 720 132 L 720 138 L 450 138 L 450 202" fill="none" stroke="#9a4b86" stroke-width="1.8" stroke-dasharray="4 3" opacity="0"/>
-  <path d="M 426 132 L 426 198" fill="none" stroke="#9a4b86" stroke-width="2" marker-end="url(#rlu-arr-p)"/>
+  <!-- Arrow from Step 3 down to Tier 2 -->
+  <path d="M 594 132 L 594 198" fill="none" stroke="#9a4b86" stroke-width="2" marker-end="url(#rlu-arr-p)"/>
 
   <!-- TIER 2: Data Plane -->
   <rect x="16" y="202" width="868" height="202" rx="8" fill="#f5f1e8" stroke="#d5cfc0" stroke-width="1.3"/>
-  <text x="28" y="226" font-size="14.5" font-weight="700" fill="#17211f">数据面：Worker 执行 update_weights（按物理卡拓扑二选一后端装载）</text>
+  <text x="28" y="226" font-size="14.5" font-weight="700" fill="#17211f">数据面：各推理进程按物理卡是否共用二选一装载新权重</text>
 
-  <!-- Left Backend: Cross-NPU HCCL -->
   <rect x="28" y="242" width="402" height="96" rx="7" fill="#ddf4ef" stroke="#087f73" stroke-width="1.5"/>
-  <text x="229" y="267" text-anchor="middle" font-size="14" font-weight="700" fill="#065f56">跨物理卡后端：hccl / sparse_hccl</text>
-  <text x="229" y="291" text-anchor="middle" font-size="12.5" fill="#17211f">HCCL 逐张量或 packed 连续缓冲广播 + 逐层装载</text>
-  <text x="229" y="315" text-anchor="middle" font-size="12.5" fill="#4d5652">main 增 sparse_hccl（限未量化 ND 局部替换）</text>
+  <text x="229" y="267" text-anchor="middle" font-size="14" font-weight="700" fill="#065f56">跨物理卡：卡间集合通信全量或稀疏广播</text>
+  <text x="229" y="291" text-anchor="middle" font-size="12.5" fill="#17211f">逐张量或连续打包缓冲广播，各卡逐层装载</text>
+  <text x="229" y="315" text-anchor="middle" font-size="12.5" fill="#4d5652">v0.34.0 起新增稀疏更新（限未量化常规排布）</text>
 
-  <!-- Right Backend: Same-NPU IPC -->
   <rect x="466" y="242" width="402" height="96" rx="7" fill="#f7e7f2" stroke="#9a4b86" stroke-width="1.5"/>
-  <text x="667" y="267" text-anchor="middle" font-size="14" font-weight="700" fill="#7a3a6a">同物理卡后端：npu_ipc（句柄共享）</text>
-  <text x="667" y="291" text-anchor="middle" font-size="12.5" fill="#17211f">send_weights 自动包办 start → update → finish</text>
-  <text x="667" y="315" text-anchor="middle" font-size="12.5" fill="#4d5652">v0.30.0/main 已补齐 packed 装载与重载收尾</text>
+  <text x="667" y="267" text-anchor="middle" font-size="14" font-weight="700" fill="#7a3a6a">同物理卡：进程间共享昇腾设备内存句柄</text>
+  <text x="667" y="291" text-anchor="middle" font-size="12.5" fill="#17211f">发送端自动包办开启 → 传句柄装载 → 收尾</text>
+  <text x="667" y="315" text-anchor="middle" font-size="12.5" fill="#4d5652">v0.30.0 起已补齐批量打包装载与重载收尾</text>
 
-  <!-- Merge Arrows into finish_weight_update -->
   <path d="M 229 338 L 229 352 L 320 352" fill="none" stroke="#087f73" stroke-width="1.8"/>
   <path d="M 667 338 L 667 352 L 580 352" fill="none" stroke="#9a4b86" stroke-width="1.8"/>
 
-  <rect x="160" y="352" width="580" height="40" rx="6" fill="#fff4cf" stroke="#c78300" stroke-width="1.5"/>
-  <text x="450" y="377" text-anchor="middle" font-size="13.5" font-weight="700" fill="#936300">④ finish_weight_update()：完成逐层后处理与设备同步，退出更新态</text>
+  <rect x="148" y="352" width="604" height="40" rx="6" fill="#fff4cf" stroke="#c78300" stroke-width="1.5"/>
+  <text x="450" y="377" text-anchor="middle" font-size="13" font-weight="700" fill="#936300">④ 完成换装收尾：执行逐层权重后处理与设备流同步，退出更新态</text>
 
-  <!-- Arrow from Tier 2 to Tier 3 -->
   <path d="M 450 392 L 450 422" fill="none" stroke="#087f73" stroke-width="2" marker-end="url(#rlu-arr-t)"/>
 
-  <!-- TIER 3: Back to Inference Mainline -->
+  <!-- TIER 3: Resume -->
   <rect x="16" y="424" width="868" height="80" rx="8" fill="#ddf4ef" stroke="#087f73" stroke-width="1.5"/>
-  <text x="28" y="448" font-size="14" font-weight="700" fill="#065f56">⑤ 回到推理主线：全员装齐新版权重 W_{t+1} 后放行下一轮 Rollout</text>
+  <text x="28" y="448" font-size="14" font-weight="700" fill="#065f56">⑤ 回到推理主线：全部推理卡装齐新权重后，恢复下一轮采样生成</text>
   <rect x="28" y="458" width="840" height="34" rx="5" fill="#fbfaf6" stroke="#087f73" stroke-width="1.2"/>
-  <text x="448" y="480" text-anchor="middle" font-size="13" font-weight="700" fill="#17211f">POST /resume → 第 2 站恢复调度 → 第 4 站用新权重前向 → 第 5、7 站采样并返回样本</text>
+  <text x="448" y="480" text-anchor="middle" font-size="13" font-weight="700" fill="#17211f">发起恢复请求 → 调度恢复派发 → 用新权重前向计算 → 采样并返回训练样本</text>
 </svg>

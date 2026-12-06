@@ -50,8 +50,8 @@ grids:
       - {at: [3, 2], text: "15"}
       - {at: [3, 3], text: "16"}
 texts:
-  - {at: [85, 40], text: 逻辑矩阵：ND 逐行存, strong: true}
-  - {at: [575, 40], text: NZ：每行画一个连续块, strong: true}
+  - {at: [85, 40], text: 逻辑矩阵：通用行存 ND, strong: true}
+  - {at: [575, 40], text: 分形排布 NZ：每行存一个块, strong: true}
   - {at: [352, 90], text: 块间：大 N, strong: true}
   - {at: [352, 122], text: 左上 → 左下 →}
   - {at: [352, 154], text: 右上 → 右下}

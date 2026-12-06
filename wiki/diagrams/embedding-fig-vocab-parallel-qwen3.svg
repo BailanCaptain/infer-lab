@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 512" width="900" height="512" role="img" aria-label="Qwen3-8B 词表并行 Embedding 掩码查表求和流转与四组高频误区对照" font-family="var(--font-sans)">
-  <title>Qwen3-8B 词表并行 Embedding（[151936, 4096] 切于 TP=2）从输入编号广播、区间掩码置零、All-Reduce 求和到输出 [T, 4096] 的流转及误区对照。</title>
+  <title>Qwen3-8B 词表并行 Embedding（[151936, 4096] 切于 TP=2）从各卡持同份输入编号、区间掩码置零、All-Reduce 求和到输出 [T, 4096] 的流转及误区对照。</title>
   <desc>上半部分展示 Qwen3-8B 在 TP=2 下每卡持有 75,968 行词向量、越界位置整行置零、再经 All-Reduce 还原完整 [T, 4096] 向量的四步流程；下半部分对比四组常见误解与源码真相。</desc>
   <defs>
     <marker id="embq-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
@@ -13,7 +13,7 @@
   <text x="14" y="28" font-size="16" font-weight="700" fill="#17211f">一、Qwen3-8B 词表并行（[151936, 4096]，TP=2）：区间查表、越界置零、All-Reduce 求和</text>
 
   <rect x="14" y="46" width="180" height="156" rx="9" fill="#e8edff" stroke="#4c65b6" stroke-width="1.5"/>
-  <text x="104" y="72" text-anchor="middle" font-size="15" font-weight="700" fill="#3a4f93">1. 编号广播</text>
+  <text x="104" y="72" text-anchor="middle" font-size="15" font-weight="700" fill="#3a4f93">1. 各卡持同份编号</text>
   <text x="104" y="96" text-anchor="middle" font-size="13.5" fill="#17211f">切词表不切输入编号</text>
   <rect x="22" y="106" width="164" height="44" rx="6" fill="#ffffff" stroke="#4c65b6" stroke-width="1.1"/>
   <text x="104" y="124" text-anchor="middle" font-size="12.5" font-family="var(--font-mono)" fill="#3a4f93">[151644, 872,</text>

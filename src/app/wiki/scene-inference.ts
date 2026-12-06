@@ -44,7 +44,7 @@ export const INFERENCE_LESSONS = [
     label: "PD 交接",
     title: "P 的历史，怎样安全地接到 D 上？",
     seconds: 52,
-    note: "Mooncake V1 固定实现的纯注意力示例：每块 2 个位置，每实例展开参与传输的一张卡。P、D 是两组独立实例；不表示本站 GLM 双机已经启用 PD。",
+    note: "Mooncake V1 固定实现的纯注意力示例：每块 2 个位置，每实例展开参与传输的一张卡。P、D 是两组独立实例，按实际部署按需启用。",
     stages: ["源块先保留", "D 分目的块", "拉取第一块", "拉取第二块", "确认后释放", "D 接着计算"],
     details: [
       "P 已算完 p0–p3。请求虽按长度上限结束，块 7、12 仍被传输持有，直到收到完成信号。",
@@ -52,7 +52,7 @@ export const INFERENCE_LESSONS = [
       "D 发起读取：把 P 的块 7 内容复制到 D 的块 3。块号是各自池内编号，传的是 K/V 内容。",
       "再追踪 P#12 → D#5。两块都到达后，D 才具备完整历史；按块依次播放只为看清对应，不代表实际传输包顺序。",
       "D 发回完成信号；信号到达 P 后，P 才释放源块。D 的副本继续保留，源块释放不会删掉目的数据。",
-      "D 的请求重新排队。纯注意力示例重算最后的 p3，采样首 token 后继续 decode；混合模型的 N−1 交接见下文。",
+      "D 的请求重新排队。纯注意力示例重算最后的 p3，采样首 token 后继续 decode；若模型含线性或状态层，还需同步交接对应状态块。",
     ],
   },
   {
@@ -123,7 +123,7 @@ export function inferenceTeaching(kind: number, progress: number) {
       detail = "D 已调度该请求上核，读取本地块 3、5 的历史并重算末位 p3，准备采样首 token。";
     else if (pd.resumed)
       detail =
-        "D 已完成末位 p3 重算并采样首 token，随后按正常 decode 步继续生成；混合模型的 N−1 交接见下文。";
+        "D 已完成末位 p3 重算并采样首 token，随后按正常 decode 步继续生成；若模型含线性或状态层，还需同步交接对应状态块。";
   } else if (kind === 6) {
     detail = offloadStageDetail(progress);
   }

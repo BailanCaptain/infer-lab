@@ -13,18 +13,20 @@ repos:
     url: https://github.com/vllm-project/vllm-ascend
     path: tools/repos/vllm-ascend
     refs:
-      main: "8d6180e28e0941fcfc85999bf2aafe194e98f8f6"
-      "releases/v0.23.0": "2c59ff10"
-      "releases/v0.26.0rc": "2ed6cbba"   # 分支 tip，2026-09-17；还在 rc 阶段（tag 到 v0.26.0rc2），与 vLLM v0.26.0 配套。2026-09-21 用户定：v0.23 与 v0.26 长期并存
-      "releases/v0.30.0rc2": "7d825229c77025cfb185a010c25819c1214b9450" # 过渡期保留：35 页 verified 与 2 页 rc2 移除参数仍引用
-      "releases/v0.30.0": "c09d3e20b9c45c80b34ae3781440d90904a44023"   # Stage 2 全站默认主基线
+      main: "9228f19e678b3a1a8e6a399641f87fd638901419"
+      "releases/v0.30.0": "c09d3e20b9c45c80b34ae3781440d90904a44023"   # V2 全站默认主基线
+      "releases/v0.32.0rc": "8b228fa503bc96f08cad151c90ab0c4b5b2f1dcf" # V2 四版窗口
+      "releases/v0.34.0": "7f89bbb5a2f434c7f2b04587386fde0062ae2bd2"   # V2 四版窗口（预览分支）
     pins:
-      main-baseline: "8d6180e28e0941fcfc85999bf2aafe194e98f8f6"
+      main-baseline: "9228f19e678b3a1a8e6a399641f87fd638901419"
+      main-v1-archive: "8d6180e28e0941fcfc85999bf2aafe194e98f8f6"
       main-phase1-archive: "baa023ada41a5b889cac6249845a688aab130892"
       v0-23-0-tip: "2c59ff1047573f40a471cf7535f01a8877344415"
       v0-26-0rc-tip: "2ed6cbbaf481d84cfd3f2d01d47bcf79ee064c1f"
       v0-30-0rc2-tip: "7d825229c77025cfb185a010c25819c1214b9450"
       v0-30-0-tag: "c09d3e20b9c45c80b34ae3781440d90904a44023"
+      v0-32-0rc-tip: "8b228fa503bc96f08cad151c90ab0c4b5b2f1dcf"
+      v0-34-0-tip: "7f89bbb5a2f434c7f2b04587386fde0062ae2bd2"
       glm-5-3-flash: "db701c1fd31de40ab028628ee2580ae68c7fd3c0"
 
 features:
@@ -34,7 +36,7 @@ features:
     chapters: ["13"]
     priority: 1
     repo: vllm-ascend
-    refs: ["releases/v0.23.0", "main"]
+    refs: ["releases/v0.30.0", "releases/v0.32.0rc", "releases/v0.34.0", "main"]
     entry:
       [
         vllm_ascend/ops/layer_shard_linear.py,
@@ -61,7 +63,7 @@ features:
     chapters: ["19"]
     priority: 2
     repo: vllm-ascend
-    refs: ["releases/v0.23.0", "main"]
+    refs: ["releases/v0.30.0", "releases/v0.32.0rc", "releases/v0.34.0", "main"]
     entry: [vllm_ascend/ascend_config.py]
     docs: [docs/source/user_guide/configuration/additional_config.md]
     ask: |
@@ -75,7 +77,7 @@ features:
     chapters: ["19"]
     priority: 2
     repo: vllm-ascend
-    refs: ["releases/v0.23.0", "main"]
+    refs: ["releases/v0.30.0", "releases/v0.32.0rc", "releases/v0.34.0", "main"]
     entry: [vllm_ascend/ascend_config.py]
     docs: [docs/source/user_guide/configuration/additional_config.md]
     ask: |
@@ -90,7 +92,7 @@ features:
     chapters: ["13"]
     priority: 2
     repo: vllm-ascend
-    refs: ["releases/v0.23.0", "main"]
+    refs: ["releases/v0.30.0", "releases/v0.32.0rc", "releases/v0.34.0", "main"]
     entry: [vllm_ascend/ascend_config.py]
     docs: [docs/source/user_guide/configuration/additional_config.md]
     ask: |
@@ -105,7 +107,7 @@ features:
     chapters: ["13"]
     priority: 2
     repo: vllm-ascend
-    refs: ["releases/v0.23.0", "main"]
+    refs: ["releases/v0.30.0", "releases/v0.32.0rc", "releases/v0.34.0", "main"]
     entry: [vllm_ascend/ascend_config.py]
     docs: [docs/source/user_guide/configuration/additional_config.md]
     ask: |
@@ -120,7 +122,7 @@ features:
     chapters: ["14"]
     priority: 2
     repo: vllm-ascend
-    refs: ["releases/v0.23.0", "main"]
+    refs: ["releases/v0.30.0", "releases/v0.32.0rc", "releases/v0.34.0", "main"]
     entry: [vllm_ascend/ascend_config.py]
     docs: [docs/source/user_guide/configuration/additional_config.md]
     ask: |
@@ -135,7 +137,7 @@ features:
     chapters: ["19"]
     priority: 3
     repo: vllm-ascend
-    refs: ["releases/v0.23.0", "main"]
+    refs: ["releases/v0.30.0", "releases/v0.32.0rc", "releases/v0.34.0", "main"]
     entry: [vllm_ascend/ascend_config.py]
     docs: [docs/source/user_guide/configuration/additional_config.md]
     ask: |
@@ -149,7 +151,7 @@ features:
     chapters: ["19"]
     priority: 3
     repo: vllm-ascend
-    refs: ["releases/v0.23.0", "main"]
+    refs: ["releases/v0.30.0", "releases/v0.32.0rc", "releases/v0.34.0", "main"]
     entry: [vllm_ascend/ascend_config.py]
     docs: [docs/source/user_guide/configuration/additional_config.md]
     ask: |

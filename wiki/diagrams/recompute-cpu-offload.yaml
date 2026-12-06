@@ -1,13 +1,13 @@
 layout: figure
 id: recompute-cpu-offload
-caption: 固定旧部署的两条恢复路径（示意：一块 4 个位置，重算路线无可复用缓存）。上面调度器可先把 A 的块号重分给 C，但 worker 必须在清零或写入 C 的数据前，把 A 的 3 块拷到主机；A 排上时分 3 个空块并搬回，完成通知处理后才能继续调度。下面主机存不下整条，3 块还掉，D 发退回标记，代理交给 P 重算问题与已生成内容；旧引擎收尾缺口和 rc2 中止分支见调度器页。
+caption: v0.30.0 主基线的两条恢复路径（示意：一块 4 个位置，重算路线无可复用缓存）。上面调度器可先把 A 的块号重分给 C，但 worker 必须在清零或写入 C 的数据前，把 A 的 3 块拷到主机；A 排上时分 3 个空块并搬回，完成通知处理后才能继续调度。下面主机存不下整条，3 块还掉，D 发退回标记，代理交给 P 重算问题与已生成内容；细粒度 TP > 1 保存失败直接中止分支见调度器页。
 size: [900, 500]
 frames:
   - {at: [12, 40], size: [256, 440], label: "① 抢占那一刻"}
   - {at: [292, 40], size: [290, 200], label: "② 能存：先保存旧内容，再覆写"}
   - {at: [598, 40], size: [290, 200], label: "③ 池子空出来：A 排上、搬回"}
   - {at: [292, 280], size: [290, 200], label: "② 存不下：还块，发标记"}
-  - {at: [598, 280], size: [290, 200], label: "③ P 节点：整段重算"}
+  - {at: [598, 280], size: [290, 200], label: "③ 预填充节点：整段重算"}
 grids:
   - at: [72, 84]
     rows: 1
@@ -104,7 +104,7 @@ grids:
     gap: 6
     tone: token
     style: empty
-    rowLabels: [P]
+    rowLabels: [预填充]
     cells:
       - {at: [0, 0], text: 算, style: solid}
       - {at: [0, 1], text: 算, style: solid}
@@ -124,10 +124,10 @@ texts:
   - {at: [306, 208], text: 新数据写入前，先拷完 3 块, tone: comm}
   - {at: [612, 208], text: 排上那一步：分 3 个空块、搬回, tone: comm}
   - {at: [612, 230], text: 完成报告到齐后，继续排队调度, note: true}
-  - {at: [306, 458], text: 3 块还给池子，A 交给 P, tone: danger}
-  - {at: [612, 458], text: P 重算这 9 个位置，再交给 D, tone: token}
+  - {at: [306, 458], text: 3 块还给池子，A 交回预填充, tone: danger}
+  - {at: [612, 458], text: 预填充重算这 9 位，再交解码, tone: token}
 pins:
-  - source: vllm-ascend@db701c1f:vllm_ascend/distributed/kv_transfer/kv_pool/recompute_cpu_offload/manager.py#L236-L368
+  - source: vllm-ascend@c09d3e20:vllm_ascend/distributed/kv_transfer/kv_pool/kv_offload/preempt_offload/manager.py#L290-L375
     symbols: [_create_preempt_state, get_num_free_blocks]
-  - source: vllm-ascend@db701c1f:vllm_ascend/distributed/kv_transfer/kv_pool/recompute_cpu_offload/worker.py#L134-L175
+  - source: vllm-ascend@c09d3e20:vllm_ascend/distributed/kv_transfer/kv_pool/kv_offload/preempt_offload/worker.py#L250-L295
     symbols: [handle_preemptions, start_load_kv]

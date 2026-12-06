@@ -3,22 +3,22 @@ id: glm-flash-layer
 caption: 一层的两段：attention 段后接 MLP 段；每段入口把四条 residual 流合成一条送进子层，出口再把结果写回四条
 size: [900, 630]
 frames:
-  - { at: [32, 72], size: [385, 486], label: attention 段 }
-  - { at: [482, 72], size: [385, 486], label: MLP 段 }
+  - { at: [32, 72], size: [385, 486], label: 注意力段 }
+  - { at: [482, 72], size: [385, 486], label: 前馈网络段 }
 rows:
   - { at: [96, 95], count: 4, w: 35, h: 24, gap: 5, tone: token }
   - { at: [546, 95], count: 4, w: 35, h: 24, gap: 5, tone: token }
   - { at: [96, 518], count: 4, w: 35, h: 24, gap: 5, tone: token }
   - { at: [546, 518], count: 4, w: 35, h: 24, gap: 5, tone: token }
 items:
-  - { at: [78, 161], size: [193, 44], text: mHC 入口混合, style: plain }
-  - { at: [78, 250], size: [193, 40], text: RMSNorm, style: plain }
-  - { at: [78, 326], size: [193, 57], text: KDA 或稀疏 MLA, sub: 按层号选择, tone: token }
-  - { at: [78, 441], size: [193, 44], text: mHC 出口混合, style: plain }
-  - { at: [528, 161], size: [193, 44], text: mHC 入口混合, style: plain }
-  - { at: [528, 250], size: [193, 40], text: RMSNorm, style: plain }
-  - { at: [528, 326], size: [193, 57], text: 稠密 MLP 或 MoE, sub: 按层号选择, tone: token }
-  - { at: [528, 441], size: [193, 44], text: mHC 出口混合, style: plain }
+  - { at: [78, 161], size: [193, 44], text: 四路残差入口混合, style: plain }
+  - { at: [78, 250], size: [193, 40], text: 均方根归一化, style: plain }
+  - { at: [78, 326], size: [193, 57], text: 线性 KDA 或稀疏 MLA, sub: 按层号选择, tone: token }
+  - { at: [78, 441], size: [193, 44], text: 四路残差出口混合, style: plain }
+  - { at: [528, 161], size: [193, 44], text: 四路残差入口混合, style: plain }
+  - { at: [528, 250], size: [193, 40], text: 均方根归一化, style: plain }
+  - { at: [528, 326], size: [193, 57], text: 稠密前馈或混合专家, sub: 按层号选择, tone: token }
+  - { at: [528, 441], size: [193, 44], text: 四路残差出口混合, style: plain }
 fans:
   - { from: [[113, 119], [153, 119], [193, 119], [233, 119]], to: [174, 161], tone: token }
   - { from: [[563, 119], [603, 119], [643, 119], [683, 119]], to: [624, 161], tone: token }

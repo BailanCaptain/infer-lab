@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 506" width="900" height="506" role="img" aria-label="ModelRegistry 三路模型类解析决策树">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 506" width="900" height="506" role="img" aria-label="ModelRegistry 三路模型类解析决策树" font-family="var(--font-sans)">
   <title>ModelRegistry 三路模型类解析决策树：强制 transformers、vllm-ascend 29 项注册覆写、上游 vLLM 原生内置与回退报错</title>
   <desc>开放画布展示 vllm 读取 config.json 的 architectures 与可选 hf_overrides 后，由 ModelRegistry.resolve_model_cls 按 model_impl 分流：显式 transformers 走路径 C（配 trust_remote_code）；默认 auto 依次查 vllm-ascend register_model 29 项（DeepseekV4ForCausalLM、Glm5NextForCausalLM、Qwen3_5ForConditionalGeneration、Qwen3_5MoeForConditionalGeneration）、上游 _VLLM_MODELS / _TEXT_GENERATION_MODELS（Qwen3ForCausalLM、Qwen3MoeForCausalLM），未命中且 convert_type=none 时调 _try_resolve_transformers 或由 _raise_for_unsupported 抛 ValueError。</desc>
   <defs>
@@ -31,8 +31,8 @@
     <path d="M 114 164 L 114 196" fill="none" stroke="#4c65b6" stroke-width="2" marker-end="url(#mr-arr-indigo)"/>
 
     <rect x="12" y="202" width="204" height="106" rx="10" fill="#e8edff" stroke="#4c65b6" stroke-width="1.5"/>
-    <text x="114" y="232" text-anchor="middle" font-family="var(--font-mono)" font-size="16" font-weight="700" fill="#3a4f93">ModelRegistry</text>
-    <text x="114" y="260" text-anchor="middle" font-family="var(--font-mono)" font-size="13.5" font-weight="600" fill="#4c65b6">resolve_model_cls()</text>
+    <text x="114" y="232" text-anchor="middle" font-family="var(--font-sans)" font-size="15.5" font-weight="700" fill="#3a4f93">模型注册表入口</text>
+    <text x="114" y="260" text-anchor="middle" font-family="var(--font-sans)" font-size="13.5" font-weight="600" fill="#4c65b6">按后端策略寻找模型类</text>
     <text x="114" y="288" text-anchor="middle" font-family="var(--font-sans)" font-size="14" fill="#4d5652">按 <tspan font-family="var(--font-mono)" font-weight="600">model_impl</tspan> 分流</text>
   </g>
 
@@ -57,7 +57,7 @@
   <g role="group" aria-label="分支二：默认 auto 三步匹配">
     <rect x="244" y="152" width="254" height="76" rx="10" fill="#fff4cf" stroke="#c78300" stroke-width="1.5"/>
     <text x="258" y="181" font-family="var(--font-sans)" font-size="15" font-weight="700" fill="#936300">① 查昇腾注册表 (29 项)</text>
-    <text x="258" y="210" font-family="var(--font-mono)" font-size="13.5" font-weight="600" fill="#c78300">vllm_ascend:register_model</text>
+    <text x="258" y="210" font-family="var(--font-sans)" font-size="13.5" font-weight="600" fill="#c78300">插件注册专有与覆写架构</text>
 
     <path d="M 498 190 L 542 190" fill="none" stroke="#c78300" stroke-width="2" marker-end="url(#mr-arr-amber)"/>
     <text x="520" y="181" text-anchor="middle" font-family="var(--font-sans)" font-size="13.5" font-weight="700" fill="#936300">命中</text>
@@ -71,7 +71,7 @@
 
     <rect x="244" y="270" width="254" height="76" rx="10" fill="#ddf4ef" stroke="#087f73" stroke-width="1.5"/>
     <text x="258" y="299" font-family="var(--font-sans)" font-size="15" font-weight="700" fill="#065f56">② 查上游 vLLM 内置表</text>
-    <text x="258" y="328" font-family="var(--font-mono)" font-size="13.5" font-weight="600" fill="#065f56">_VLLM_MODELS</text>
+    <text x="258" y="328" font-family="var(--font-sans)" font-size="13.5" font-weight="600" fill="#065f56">上游内置文本与多模态架构表</text>
 
     <path d="M 498 308 L 542 308" fill="none" stroke="#087f73" stroke-width="2" marker-end="url(#mr-arr-cyan)"/>
     <text x="520" y="299" text-anchor="middle" font-family="var(--font-sans)" font-size="13.5" font-weight="700" fill="#065f56">命中</text>
@@ -84,9 +84,9 @@
     <text x="384" y="370" font-family="var(--font-sans)" font-size="13.5" font-weight="600" fill="#66716d">未命中</text>
 
     <rect x="244" y="388" width="254" height="104" rx="10" fill="#ffffff" stroke="#66716d" stroke-width="1.5"/>
-    <text x="258" y="417" font-family="var(--font-sans)" font-size="15" font-weight="700" fill="#17211f">③ 常规生成 (<tspan font-family="var(--font-mono)" font-size="13.5">convert=none</tspan>)</text>
-    <text x="258" y="446" font-family="var(--font-mono)" font-size="13.5" fill="#4d5652">_try_resolve_transformers</text>
-    <text x="258" y="474" font-family="var(--font-mono)" font-size="13.5" fill="#66716d">_raise_for_unsupported</text>
+    <text x="258" y="417" font-family="var(--font-sans)" font-size="15" font-weight="700" fill="#17211f">③ 常规文本生成兜底判断</text>
+    <text x="258" y="446" font-family="var(--font-sans)" font-size="13.5" fill="#4d5652">常规生成尝试自动回退后端</text>
+    <text x="258" y="474" font-family="var(--font-sans)" font-size="13.5" fill="#66716d">均不支持时直接报错拦截</text>
 
     <path d="M 498 424 L 518 424 L 518 411 L 542 411" fill="none" stroke="#9a4b86" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#mr-arr-purple)"/>
     <path d="M 498 456 L 518 456 L 518 469 L 542 469" fill="none" stroke="#b54237" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#mr-arr-red)"/>

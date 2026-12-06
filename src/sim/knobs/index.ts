@@ -19,6 +19,8 @@ export {
 export * from "./types";
 export {
   DEFAULT_SANDBOX_CONTEXT,
+  formatKnobVersionRangeLabel,
   KNOB_GOAL_LABELS,
+  KNOB_VERSION_TARGETS,
   resolveKnobLifecycle,
 } from "./types";

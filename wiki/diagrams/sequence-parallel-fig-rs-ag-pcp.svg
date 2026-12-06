@@ -50,13 +50,13 @@
     <text x="696" y="106" fill="#4d5652">收齐行、去补齐</text>
     <text x="696" y="128" font-family="var(--font-mono)" fill="#7a3a6a">发 (N-1)/N × M</text>
 
-    <text x="841" y="106" fill="#4d5652">QKV / 升维</text>
+    <text x="841" y="106" fill="#4d5652">查询/升维</text>
     <text x="841" y="128" font-family="var(--font-mono)" fill="#936300">[T, H]</text>
   </g>
 
-  <text x="26" y="179" font-size="13.5" fill="#17211f">理想 Ring 总发送量：<tspan font-family="var(--font-mono)" font-weight="700" fill="#7a3a6a">RS + AG = 2(N-1)/N × M = All-Reduce</tspan>；省下分片区激活与重复计算，但多 1 次调用与对齐补行</text>
+  <text x="26" y="179" font-size="13.5" fill="#17211f">理想环发送量：<tspan font-family="var(--font-mono)" font-weight="700" fill="#7a3a6a">归约分片 + 收集 = 2(N-1)/N × M = All-Reduce</tspan>；省分片区激活与重复算，多 1 次调用与补齐</text>
 
-  <text x="14" y="226" font-size="16" font-weight="700" fill="#17211f">二、vllm-ascend 关键工程边界与版本演进（v0.30.0 主基线 vs main）</text>
+  <text x="14" y="226" font-size="16" font-weight="700" fill="#17211f">二、vllm-ascend 关键工程边界与版本演进（v0.30.0 → v0.34.0 / main）</text>
   <line x1="12" y1="238" x2="888" y2="238" stroke="#b8bcb5" stroke-width="1.4"/>
 
   <g stroke-width="1.5">
@@ -67,16 +67,16 @@
   </g>
 
   <g font-size="15" font-weight="700">
-    <text x="26" y="278" fill="#3a4f93">1. SP + PP &gt; 1：自动追加 +rms_norm</text>
-    <text x="472" y="278" fill="#936300">2. SP + PCP &gt; 1：静默上调批长上限</text>
-    <text x="26" y="394" fill="#065f56">3. v0.30.0 移除 1000 token 门槛与旧封装</text>
-    <text x="472" y="394" fill="#8f3229">4. 共享专家与组合冲突约束</text>
+    <text x="26" y="278" fill="#3a4f93">1. 序列并行 + 流水线 (PP &gt; 1)：加 +rms_norm</text>
+    <text x="472" y="278" fill="#936300">2. 序列 + 上下文并行 (PCP &gt; 1)：补齐批长</text>
+    <text x="26" y="394" fill="#065f56">3. v0.30.0 移除 1000 词门槛与旧封装</text>
+    <text x="472" y="394" fill="#8f3229">4. 共享专家复制与量化归约冲突</text>
   </g>
 
   <g font-size="13.5" fill="#4d5652">
     <text x="26" y="305">v0.30.0 图改写 <tspan font-family="var(--font-mono)" fill="#3a4f93">PassConfig.enable_sp</tspan> 遇 <tspan font-family="var(--font-mono)" fill="#3a4f93">PP &gt; 1</tspan> 时，</text>
     <text x="26" y="327">若未显式写 <tspan font-family="var(--font-mono)" fill="#8f3229">-rms_norm</tspan>，自动追加 <tspan font-family="var(--font-mono)" font-weight="700" fill="#3a4f93">+rms_norm</tspan> 避追踪报错；</text>
-    <text x="26" y="346"><tspan font-weight="700" fill="#17211f">main</tspan> 上游已移除 <tspan font-family="var(--font-mono)">PassConfig.enable_sp</tspan></text>
+    <text x="26" y="346"><tspan font-weight="700" fill="#17211f">v0.32.0rc+</tspan> 上游已移除 <tspan font-family="var(--font-mono)">PassConfig.enable_sp</tspan></text>
 
     <text x="472" y="305"><tspan font-family="var(--font-mono)" fill="#936300">PCP &gt; 1</tspan> 且 <tspan font-family="var(--font-mono)" fill="#936300">enable_sp()</tspan> 为真时，若批长不能整除，</text>
     <text x="472" y="327"><tspan font-family="var(--font-mono)" font-weight="700" fill="#936300">max_num_batched_tokens</tspan> 自动向上取整至</text>
@@ -88,6 +88,6 @@
 
     <text x="472" y="421">SP / 共享专家 DP 下每卡常驻<tspan font-weight="700" fill="#8f3229">整份共享专家权重</tspan>、</text>
     <text x="472" y="443">只算本卡分片行并省略末尾 TP All-Reduce；</text>
-    <text x="472" y="463"><tspan font-weight="700" fill="#17211f">main</tspan> 下与量化归约冲突时会告警关闭量化归约</text>
+    <text x="472" y="463"><tspan font-weight="700" fill="#17211f">v0.34.0+</tspan> 与量化归约冲突时告警关闭量化归约</text>
   </g>
 </svg>

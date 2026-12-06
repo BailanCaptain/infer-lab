@@ -7,7 +7,15 @@ import { buildRegistry, renderIndex } from "../scripts/wiki/build";
 import { compileMarkdown } from "../scripts/wiki/compile-markdown";
 import { diagramRefs, loadDiagrams } from "../scripts/wiki/diagrams";
 import { sliceHandbook } from "../scripts/wiki/handbook";
-import { loadPages, PAGE_DIRS, type PageProblem, parsePage } from "../scripts/wiki/pages";
+import {
+  composeRawMarkdownWithSlice,
+  composeWikiPage,
+  loadPages,
+  loadVersionSlices,
+  PAGE_DIRS,
+  type PageProblem,
+  parsePage,
+} from "../scripts/wiki/pages";
 import { readRawSnapshot } from "../scripts/wiki/raw";
 import { listReviewSummaries } from "../scripts/wiki/review";
 import { fileStamp, localFile } from "../scripts/wiki/review-files";
@@ -21,6 +29,7 @@ import {
   readerSnapshotSchema,
   type SkippedPage,
 } from "../src/content/wiki/schema";
+import { SLICE_DIR } from "../src/content/wiki/slices";
 
 /** Each new request observes one complete publication; an interrupted publication is unavailable. */
 export function readKnowledgeSnapshot(root: string) {
@@ -58,6 +67,7 @@ const implementation = digest(
     "scripts/wiki/review-files.ts",
     "src/content/wiki/diagram-sanitize.ts",
     "src/content/wiki/schema.ts",
+    "src/content/wiki/slices.ts",
     "src/content/wiki/param-display.ts",
     "src/content/wiki/page-names.ts",
     "src/content/wiki/markdown.ts",
@@ -121,11 +131,17 @@ function persistSnapshot(root: string, entry: PersistedSnapshot): void {
 
 function inputStamp(root: string, rawFiles: string[]): string {
   const stamps = ["wiki/HANDBOOK.md", ...rawFiles].map((path) => [path, fileStamp(localFile(root, path))]);
-  for (const dir of [...PAGE_DIRS, "diagrams"]) {
+  for (const dir of [...PAGE_DIRS, "diagrams", SLICE_DIR]) {
     const full = localFile(root, `wiki/${dir}`);
     if (!existsSync(full)) continue;
     for (const name of readdirSync(full).sort())
-      if (dir === "diagrams" ? /\.(yaml|svg)$/.test(name) : name.endsWith(".md"))
+      if (
+        dir === "diagrams"
+          ? /\.(yaml|svg)$/.test(name)
+          : dir === SLICE_DIR
+            ? name.endsWith(".yaml")
+            : name.endsWith(".md")
+      )
         stamps.push([`wiki/${dir}/${name}`, fileStamp(join(full, name))]);
   }
   return JSON.stringify(stamps);
@@ -175,16 +191,34 @@ function collectSnapshot(root: string, policy: InvalidPagePolicy) {
     if (policy === "reject") throw new Error(rejectMessage);
     skipped.push({ id: basename(file, ".md"), file, reason });
   };
-  const { pages: inventory, problems } = loadPages(wiki);
+  const { pages: inventory, problems } = loadPages(wiki, { includeSlices: false });
+  const { slices, problems: sliceProblems } = loadVersionSlices(wiki);
+  if (policy === "reject" && sliceProblems.length) throw new Error("知识库版本切片不合法，暂不接受新问答");
+  const badSlicePageIds = new Set(sliceProblems.map((p) => basename(p.file, ".yaml")));
   const badFiles = new Set(problems.map((p) => p.file));
   for (const file of badFiles)
     invalid("知识库页面不合法，暂不接受新问答", file, reasonOf(problems.filter((p) => p.file === file)));
   const read = inventory
     .filter((page) => !badFiles.has(page.file))
     .flatMap((page) => {
+      if (badSlicePageIds.has(page.fm.id)) {
+        invalid(
+          "知识库版本切片不合法，暂不接受新问答",
+          page.file,
+          reasonOf(sliceProblems.filter((p) => basename(p.file, ".yaml") === page.fm.id)),
+        );
+        return [];
+      }
       const text = readFileSync(localFile(root, `wiki/${page.file}`), "utf8");
       const parsed = parsePage(page.file, text);
-      if (parsed.page && !parsed.problems.length) return [{ text, page: parsed.page }];
+      if (parsed.page && !parsed.problems.length) {
+        const sliceEntry = slices.get(parsed.page.fm.id);
+        const composedPage = sliceEntry ? composeWikiPage(parsed.page, sliceEntry.slice) : parsed.page;
+        const effectiveText = sliceEntry
+          ? composeRawMarkdownWithSlice(page.file, text, sliceEntry.slice)
+          : text;
+        return [{ text, effectiveText, page: composedPage, sliceEntry }];
+      }
       invalid("知识库页面在读取时改变，请重试", page.file, reasonOf(parsed.problems));
       return [];
     });
@@ -216,6 +250,10 @@ function collectSnapshot(root: string, policy: InvalidPagePolicy) {
     throw new Error(`知识库 legacyIds 路由冲突：${formatLegacyIdConflict(legacyConflicts[0]!)}`);
   }
   const pageTexts = kept.map((r) => ({ file: r.page.file, text: r.text }));
+  const effectivePageTexts = kept.map((r) => ({ file: r.page.file, text: r.effectiveText }));
+  const sliceFiles = kept.flatMap((r) =>
+    r.sliceEntry ? [{ file: r.sliceEntry.file, text: r.sliceEntry.raw }] : [],
+  );
   const compiledPages = Object.fromEntries(
     kept.map((r) => [r.page.file, compileMarkdown(r.page.body.trim(), r.page.fm.legacyAnchors)]),
   );
@@ -249,6 +287,7 @@ function collectSnapshot(root: string, policy: InvalidPagePolicy) {
   });
   const files = [
     ...pageTexts,
+    ...sliceFiles,
     { file: "index.md", text: indexMd },
     { file: "HANDBOOK.md", text: handbookText },
     ...[...rawPaths].map((file) => ({ file, text: readRawSnapshot(wiki, file) })),
@@ -259,6 +298,7 @@ function collectSnapshot(root: string, policy: InvalidPagePolicy) {
     revision,
     files,
     pageTexts,
+    effectivePageTexts,
     compiledPages,
     diagrams: diagramFiles
       .filter((f) => f.file.endsWith(".svg"))
@@ -268,7 +308,7 @@ function collectSnapshot(root: string, policy: InvalidPagePolicy) {
     index: buildIndex(registry.pages.map((page) => ({ ...page, text: bodyByFile.get(page.file) ?? "" }))),
     skipped,
   };
-  return { snapshot, chatSafe: !skipped.length && !diagramProblems.length };
+  return { snapshot, chatSafe: !skipped.length && !diagramProblems.length && !sliceProblems.length };
 }
 
 export type KnowledgeSnapshot = Awaited<ReturnType<typeof readKnowledgeSnapshot>>;

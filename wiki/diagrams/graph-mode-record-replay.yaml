@@ -5,7 +5,7 @@ size: [900, 470]
 texts:
   - { at: [24, 38], text: 首次 · 启动期：按固定尺寸跑一遍，记录整串任务的次序, size: 15, strong: true }
   - { at: [24, 176], text: 之后每一轮 · 形状与图条件匹配：一次提交，按记录执行, size: 15, strong: true }
-  - { at: [24, 314], text: 无可用图（本站仅录 decode，混入 prefill 即退出）：逐个提交, size: 15, strong: true }
+  - { at: [24, 314], text: 无可用图（例如 FULL_DECODE_ONLY 混入 prefill 或超上限）：逐个提交, size: 15, strong: true }
   - { at: [24, 438], text: 记录的是次序 · 输入内容每轮另写, size: 13.5, note: true }
 frames:
   - { at: [160, 56], size: [700, 82], label: 记录结果：这一串成为「这个尺寸的一张图」, inside: true }
@@ -29,7 +29,7 @@ items:
 links:
   - { from: [866, 105], to: [866, 245], via: [[880, 105], [880, 245]], tone: control, dashed: true }
 pins:
-  - source: 'vllm-ascend@db701c1f:vllm_ascend/compilation/acl_graph.py#L138-L170'
+  - source: 'vllm-ascend@c09d3e20:vllm_ascend/compilation/acl_graph.py#L156-L250'
     symbols: [ACLGraphWrapper]
-  - source: 'vllm-ascend@db701c1f:vllm_ascend/worker/worker.py#L693-L719'
+  - source: 'vllm-ascend@c09d3e20:vllm_ascend/worker/worker.py#L875-L955'
     symbols: [compile_or_warm_up_model]

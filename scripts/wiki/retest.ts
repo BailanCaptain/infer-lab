@@ -228,7 +228,7 @@ export async function runRetest(
       question: c.question,
       answer,
       outcome,
-      citations: checkAnswerCitations(answer, pages),
+      citations: checkAnswerCitations(answer, pages, { files: snapshot.files }),
       revision: snapshot.revision,
       reviewId,
       planHash: digest(JSON.stringify(plan)),

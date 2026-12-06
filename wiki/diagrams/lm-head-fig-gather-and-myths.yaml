@@ -1,7 +1,7 @@
 mode: native-svg
 id: lm-head-fig-gather-and-myths
-caption: lm_head 运行时经 logits_indices 精选打分行（避免全序列词表投影）、TP8 列切打分与 All-Gather 拼回流程，以及 v0.30.0 的 skip_gather、PCP>1 两级收集与 lmhead_all_to_all 通信分支。
-size: [900, 288]
+caption: AscendLogitsProcessor._get_logits 在 v0.30.0 下的四条出口路由对照：skip_gather=True 提前返回未拼未裁本卡片，以及标准 TP 列切 All-Gather、PCP>1 两级收集与细粒度 lmhead_tp（lmhead_all_to_all）三条跨卡通信分支。
+size: [900, 396]
 pins:
   - source: 'vllm@ced6857a:vllm/model_executor/layers/logits_processor.py#L180-L195'
     symbols: ['_get_logits', '_apply_head', 'skip_gather', '_gather_logits']

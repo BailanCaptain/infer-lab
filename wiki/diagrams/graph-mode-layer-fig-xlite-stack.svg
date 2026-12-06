@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 454" width="900" height="454" role="img" aria-label="图模式三层分工与 Xlite 按本步最大 DP 位置数分派预算标尺" font-family="var(--font-sans)">
   <title>昇腾图栈三层分工与 Xlite 预算分派标尺（decode-only 为什么也能跑小 prefill）</title>
-  <desc>Three-layer graph stack (torch.compile, AscendCompiler, ACLGraphWrapper) alongside Xlite v0.28+ per-step max-DP token budget bar</desc>
+  <desc>Three-layer graph stack (torch.compile, AscendCompiler, ACLGraphWrapper) alongside Xlite per-step max-DP token budget bar</desc>
   <defs>
     <marker id="xl-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
       <path d="M 0 1 L 9 5 L 0 9 z" fill="#4d5652"/>
@@ -38,7 +38,7 @@
   <line x1="426" y1="16" x2="426" y2="372" stroke="#b8bcb5" stroke-width="1.4" stroke-dasharray="6 4"/>
 
   <!-- Right: Xlite Parallel Path & Token Budget Ruler -->
-  <text x="448" y="28" font-size="15.5" font-weight="700" fill="#17211f">② 旁路 Xlite（v0.28+ 按本步最大 DP 位置数分派）</text>
+  <text x="448" y="28" font-size="15.5" font-weight="700" fill="#17211f">② 旁路 Xlite（按本步最大 DP 位置数分派）</text>
 
   <!-- Formula box -->
   <rect x="448" y="48" width="436" height="72" rx="7" fill="#fff4cf" stroke="#c78300" stroke-width="1.3"/>
@@ -74,5 +74,5 @@
   <!-- Bottom note strip -->
   <rect x="16" y="382" width="868" height="58" rx="6" fill="#ece9df" stroke="#b8bcb5" stroke-width="1.2"/>
   <text x="30" y="405" font-size="13" fill="#17211f"><tspan font-weight="700" fill="#7a3a6a">注意边界：</tspan>Xlite 预算限制的是<tspan font-weight="700">本步单 rank 最大位置数</tspan>（非历史上下文长度，非跨 DP 相加）；</text>
-  <text x="30" y="427" font-size="13" fill="#4d5652">v0.28 前旧镜像仍按 attention state 排除 prefill。</text>
+  <text x="30" y="427" font-size="13" fill="#4d5652">full 模式工作区更大；超出预算时自动回退原生执行路径。</text>
 </svg>

@@ -9,6 +9,7 @@ import {
 } from "../../server/snapshot";
 import { packCompiledNode } from "../../src/content/wiki/hast-pack";
 import { extractReaderGraph } from "../../src/content/wiki/schema";
+import { SLICE_DIR } from "../../src/content/wiki/slices";
 import { DIAGRAM_DIR, diagramRefs } from "./diagrams";
 import { buildAllLockedEvidence, getPageEvidenceCached, publishedRawPathsAsync } from "./evidence";
 import { PAGE_DIRS } from "./pages";
@@ -277,16 +278,19 @@ export function wikiReaderPlugin(): Plugin {
           res.end("知识库快照暂不可用，请稍后重试。");
         }
       });
-      const watched = [...PAGE_DIRS, "raw", DIAGRAM_DIR];
+      const watched = [...PAGE_DIRS, "raw", DIAGRAM_DIR, SLICE_DIR];
       server.watcher.add([join(wiki, "HANDBOOK.md"), ...watched.map((dir) => join(wiki, dir))]);
       let pending: ReturnType<typeof setTimeout> | undefined;
       const changed = (_event: string, file: string) => {
         const path = relative(wiki, file).replace(/\\/g, "/");
         const inWatched = watched.some((dir) => path.startsWith(`${dir}/`));
-        // 图改了也要刷：正文没动但画面变了，页面上仍应是新图
+        // 图或版本切片改了也要刷：正文没动但画面/版本矩阵变了，页面上仍应实时更新
         const relevant =
           path === "HANDBOOK.md" ||
-          (inWatched && (path.endsWith(".md") || path.startsWith(`${DIAGRAM_DIR}/`)));
+          (inWatched &&
+            (path.endsWith(".md") ||
+              path.startsWith(`${DIAGRAM_DIR}/`) ||
+              (path.startsWith(`${SLICE_DIR}/`) && path.endsWith(".yaml"))));
         if (!relevant) return;
         const module = server.moduleGraph.getModuleById(resolvedId);
         if (module) server.moduleGraph.invalidateModule(module);

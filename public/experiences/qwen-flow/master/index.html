@@ -282,6 +282,14 @@ function setVariant(next, opts = {}) {
   window.__qwenVariant = variant;
   const u = new URL(location.href);
   u.searchParams.set('variant', variant);
+  if (viewId === 'play') {
+    const liveSeg = window.__chapter?.state?.seg || 0;
+    if (liveSeg >= 1 && liveSeg <= QWEN_SEGMENTS.length) {
+      u.searchParams.set('step', String(liveSeg));
+    } else {
+      u.searchParams.delete('step');
+    }
+  }
   history.replaceState(null, '', u.toString());
   if (opts.notify !== false) {
     notifyParent('qwen-experience:variant-change', { variant, viewId });
@@ -523,6 +531,20 @@ function bootPlay() {
     locateTime(frac * TOTAL_DURATION);
   });
 
+  const curParams = new URLSearchParams(location.search);
+  const rawStep = curParams.get('step')?.trim();
+  const parsedStep = rawStep && /^\d+$/.test(rawStep) ? Number(rawStep) : 0;
+  const initStep =
+    Number.isInteger(parsedStep) && parsedStep >= 1 && parsedStep <= QWEN_SEGMENTS.length ? parsedStep : 0;
+  const initSeg = initStep > 0 ? QWEN_SEGMENTS[initStep - 1] : null;
+  if (initSeg) {
+    curSeg = initStep;
+    curBeat = Math.max(0, initSeg.beats.length - 1);
+    curBeatFrac = 1;
+    elapsed = (segStarts[initStep - 1] ?? 0) + Math.max(0, segDuration(initSeg) - 0.01);
+    syncUI(1);
+  }
+
   const seq = bootSeq;
   loadQwenStage().then(({ mountQwenStage }) => {
     if (seq !== bootSeq) return;
@@ -530,6 +552,7 @@ function bootPlay() {
       host: document.getElementById('stage'),
       mode: 'play',
       variant,
+      initialStep: curSeg,
       onVariantChange: (v) => { pause(); setVariant(v); },
       onFirstFrame() {
         state.ready = true;

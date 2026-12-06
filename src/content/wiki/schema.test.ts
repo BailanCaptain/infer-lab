@@ -8,6 +8,8 @@ import {
   readerManifestSchema,
   registrySchema,
   resolveCanonicalPageId,
+  TOC_PART_IDS,
+  tocPlacementSchema,
 } from "./schema";
 
 const ok = {
@@ -191,6 +193,28 @@ describe("pageFrontmatterSchema", () => {
     expect(
       pageFrontmatterSchema.safeParse({ ...ok, legacyAnchors: { "same-title": "Same Title" } }).success,
     ).toBe(false);
+  });
+
+  it("支持 12 章 tocPlacementSchema（含 execution/onboarding、淘汰 architecture/guide）与可选 shortTitle", () => {
+    expect(TOC_PART_IDS).toHaveLength(12);
+    expect(tocPlacementSchema.parse({ part: "execution", section: "引擎主线" })).toEqual({
+      part: "execution",
+      section: "引擎主线",
+    });
+    expect(tocPlacementSchema.parse({ part: "onboarding", section: "上线三步" })).toEqual({
+      part: "onboarding",
+      section: "上线三步",
+    });
+    expect(tocPlacementSchema.safeParse({ part: "architecture", section: "旧章" }).success).toBe(false);
+
+    const withShort = pageFrontmatterSchema.parse({ ...ok, shortTitle: "KV cache 基础" });
+    expect(withShort.shortTitle).toBe("KV cache 基础");
+    expect(pageFrontmatterSchema.safeParse({ ...ok, shortTitle: "   " }).success).toBe(false);
+    const reg = registrySchema.parse({
+      version: 1,
+      pages: [{ ...ok, shortTitle: "KV cache 基础", file: "concepts/kv-cache.md" }],
+    });
+    expect(reg.pages[0]?.shortTitle).toBe("KV cache 基础");
   });
 });
 

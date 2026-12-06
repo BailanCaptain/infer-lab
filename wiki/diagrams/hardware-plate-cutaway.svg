@@ -38,12 +38,12 @@
   </g>
 
   <g font-size="15" font-weight="700" fill="#17211f">
-    <text x="44" y="33">单芯板卡 (A2 · 1 Die + HBM)</text>
-    <text x="338" y="33">单机高速域 (HCCS / UB 互联)</text>
+    <text x="44" y="33">单芯卡 (Atlas A2 · 1 裸片 + 显存)</text>
+    <text x="338" y="33">单机高速域 (片间互联 HCCS/UB)</text>
     <text x="618" y="33">机柜与超节点 (Rack / SuperPoD)</text>
-    <text x="44" y="553">双裸片合封 (A3 · 2 Dies = 2 Ranks)</text>
-    <text x="348" y="553">主机侧边界 (Host CPU · DRAM)</text>
-    <text x="618" y="553">跨机网络口 (RoCE NIC · EP/DP)</text>
+    <text x="44" y="553">双裸片卡 (Atlas A3 · 2 裸片=2 卡)</text>
+    <text x="348" y="553">主机侧边界 (主机 CPU · 内存)</text>
+    <text x="618" y="553">跨机以太网口 (RoCE 网卡)</text>
   </g>
 
   <g font-size="13.5" fill="#4d5652">
@@ -53,10 +53,10 @@
 
     <text x="338" y="57">8 物理模组：A2 为 8 卡，A3 为 16 逻辑卡</text>
     <text x="338" y="80">800T A2 每路 7 链聚合峰值 392 GB/s</text>
-    <text x="338" y="103" fill="#7a3a6a">逐层高频 TP 归约优先锁在机内域</text>
+    <text x="338" y="103" fill="#7a3a6a">逐层张量并行(TP)优先锁在机内域</text>
 
     <text x="618" y="57">机柜负责供电散热与交换机互联</text>
-    <text x="618" y="80">超节点借 UB / MemFabric 扩大高速池</text>
+    <text x="618" y="80">超节点借灵衢 UB 与内存池扩高速域</text>
     <text x="618" y="103" fill="#3a4f93">显存仍按设备分账，远端访问有开销</text>
 
     <text x="44" y="577">1 张物理卡含 2 颗计算 Die，成对挂节点</text>
@@ -68,7 +68,7 @@
     <text x="348" y="623" fill="#66716d">输入须经 PCIe 拷入设备显存才可算</text>
 
     <text x="618" y="577">200GE 单口理论 25 GB/s（NPU 可直出）</text>
-    <text x="618" y="600">远低于机内 HCCS，忌跨机切细粒度 TP</text>
-    <text x="618" y="623" fill="#8f3229">跨机 EP 仅传激活，专家常驻持有卡</text>
+    <text x="618" y="600">远低于机内互联，忌跨机切张量并行</text>
+    <text x="618" y="623" fill="#8f3229">跨机专家并行仅传激活，权重常驻原卡</text>
   </g>
 </svg>

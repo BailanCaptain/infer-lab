@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 540" width="900" height="540" role="img" aria-label="准备输入双轨并行流水与常规组 vs 线性注意力组边界张量格对照" font-family="var(--font-sans)">
-  <title>Host 拼装与非阻塞块表 H2D 并行流水，及补齐行在 slot_mapping / query_start_loc / KDA 边界的真实格值</title>
-  <desc>Dual-track overlapping Host CPU and DMA H2D timeline meeting at NPU compute_slot_mapping kernel, plus explicit tensor cell grids comparing padded regular/SFA query_start_loc with fake requests vs KDA query_start_loc repeating last real boundary</desc>
+  <title>Host 拼装与非阻塞块表主机到卡搬入并行流水，及补齐行在 slot_mapping / query_start_loc / KDA 边界的真实格值</title>
+  <desc>Dual-track overlapping Host CPU and DMA H2D timeline meeting at NPU compute_slot_mapping kernel, plus explicit tensor cell grids comparing padded regular/SFA query_start_loc with fake requests vs KDA query_start_loc repeating last real boundary. Version evolution: v0.30.0 (c09d3e20) default MRV1 (model_runner_v1.py#L1279, rejects PCP>1, VLLM_USE_V2_MODEL_RUNNER=1 switches to V2); v0.32.0rc default MRV2 (=0 falls back to worker/v1/); v0.34.0+ removes V1 and unifies on AscendInputBuffers.</desc>
   <defs>
     <marker id="pi-arr-ink" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
       <path d="M 0 1 L 9 5 L 0 9 z" fill="#4d5652"/>
@@ -14,7 +14,7 @@
   </defs>
 
   <!-- Section 1: Dual-Track Overlapping Timeline -->
-  <text x="16" y="28" font-size="16" font-weight="700" fill="#17211f">① 并行流水：首行非阻塞发起块表 H2D，与 CPU 展平重叠后汇入 NPU 槽位核</text>
+  <text x="16" y="28" font-size="16" font-weight="700" fill="#17211f">① 并行流水：首行非阻塞发起块表主机到卡搬入，与 CPU 展平重叠后汇入 NPU 槽位核</text>
 
   <!-- Track 1: Host CPU -->
   <rect x="16" y="48" width="112" height="56" rx="5" fill="#fff4cf" stroke="#c78300" stroke-width="1.3"/>
@@ -33,8 +33,8 @@
 
   <!-- Track 2: DMA / H2D -->
   <rect x="16" y="118" width="112" height="52" rx="5" fill="#e8edff" stroke="#4c65b6" stroke-width="1.3"/>
-  <text x="72" y="140" text-anchor="middle" font-size="14" font-weight="700" fill="#3a4f93">DMA H2D</text>
-  <text x="72" y="160" text-anchor="middle" font-size="13.5" fill="#4d5652">与 CPU 重叠</text>
+  <text x="72" y="140" text-anchor="middle" font-size="13.5" font-weight="700" fill="#3a4f93">主机到卡搬入</text>
+  <text x="72" y="160" text-anchor="middle" font-size="13" fill="#4d5652">DMA 与 CPU 重叠</text>
 
   <!-- Branch arrow from start of prepare_inputs down to DMA -->
   <path d="M 340 76 L 340 144 L 354 144" fill="none" stroke="#4c65b6" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#pi-arr-indigo)"/>
@@ -82,7 +82,7 @@
     <rect x="402" y="314" width="114" height="42" rx="4" fill="#fff4cf" stroke="#c78300" stroke-width="1.4" stroke-dasharray="4 3"/><text x="459" y="340" fill="#936300">→ 补假请求 6</text>
   </g>
   <text x="530" y="332" font-size="13.5" font-weight="700" fill="#7a3a6a">尾值必须等于补齐后总行数 6</text>
-  <text x="530" y="352" font-size="13.5" fill="#4d5652">算子按假请求段包住补齐行（SFA / FIA）</text>
+  <text x="530" y="352" font-size="13.5" fill="#4d5652">算子按假请求段包住补齐行（稀疏与融合注意力）</text>
 
   <!-- Grid 3: KDA / GDN query_start_loc -->
   <text x="16" y="396" font-size="14" font-weight="700" fill="#8f3229">KDA / GDN 专用边界</text>
@@ -98,7 +98,7 @@
 
   <!-- Bottom Version Evolution Strip -->
   <rect x="16" y="444" width="868" height="80" rx="7" fill="#ece9df" stroke="#b8bcb5" stroke-width="1.2"/>
-  <text x="28" y="470" font-size="14.5" font-weight="700" fill="#17211f">版本分野：v0.30.0 默认 MRV1 宿主整排 vs main 统一 MRV2 常驻缓冲</text>
-  <text x="28" y="494" font-size="12.5" fill="#4d5652"><tspan font-weight="700" fill="#936300">v0.30.0 (c09d3e20)：</tspan>MRV1 入口在 <tspan font-family="var(--font-mono)">model_runner_v1.py#L1279</tspan>（启动拒绝 PCP&gt;1）；设 VLLM_USE_V2_MODEL_RUNNER=1 可切 V2。</text>
-  <text x="28" y="514" font-size="12.5" fill="#4d5652"><tspan font-weight="700" fill="#065f56">main (8d6180e2)：</tspan>移除 V1，统一由 <tspan font-family="var(--font-mono)">worker/v2/input_batch.py</tspan> 的 <tspan font-family="var(--font-mono)">AscendInputBuffers</tspan> 预分配常驻并就地切片更新。</text>
+  <text x="28" y="470" font-size="14.5" font-weight="700" fill="#17211f">版本演进：v0.30.0 默认一代运行器宿主拼装 → v0.32.0rc+ 默认二代运行器常驻缓冲</text>
+  <text x="28" y="494" font-size="12.5" fill="#4d5652"><tspan font-weight="700" fill="#936300">v0.30.0：</tspan>一代运行器宿主拼装（启动拒预填充上下文并行&gt;1），开启二代运行器开关可切二代。</text>
+  <text x="28" y="514" font-size="12.5" fill="#4d5652"><tspan font-weight="700" fill="#065f56">v0.32.0rc → v0.34.0+：</tspan>v0.32.0rc 默认二代（关开关退一代）；v0.34.0+ 删除一代，统一走常驻输入缓冲。</text>
 </svg>

@@ -27,7 +27,7 @@
   <text x="675" y="31" text-anchor="middle" font-size="16" font-weight="700" fill="#936300">Qwen3-30B-A3B · 稀疏 MoE（48 层，128 选 8）</text>
 
   <!-- Band 1: Attention Head Grouping -->
-  <text x="16" y="76" font-size="15" font-weight="700" fill="#17211f">① Attention：32 Q 头 : 8 KV 头（4:1 分组）</text>
+  <text x="16" y="76" font-size="15" font-weight="700" fill="#17211f">① 注意力层：32 Q 头 : 8 KV 头（4:1 分组）</text>
   <text x="16" y="106" font-family="var(--font-mono)" font-size="13.5" font-weight="700" fill="#087f73">Q×32</text>
   <rect x="77" y="93" width="352" height="16" fill="url(#qTicks8B)"/>
   <path d="M97,109 v9 M141,109 v9 M185,109 v9 M229,109 v9 M273,109 v9 M317,109 v9 M361,109 v9 M405,109 v9" fill="none" stroke="#8a928f" stroke-width="1.3"/>
@@ -36,7 +36,7 @@
   <rect x="16" y="150" width="416" height="40" rx="6" fill="#e8edff" stroke="#4c65b6" stroke-width="1.3"/>
   <text x="224" y="175" text-anchor="middle" font-size="14" font-weight="600" fill="#17211f">head_dim=128：32×128 = 4096 = H（4 KiB/层）</text>
 
-  <text x="466" y="76" font-size="15" font-weight="700" fill="#17211f">① Attention：32 Q 头 : 4 KV 头（8:1 分组）</text>
+  <text x="466" y="76" font-size="15" font-weight="700" fill="#17211f">① 注意力层：32 Q 头 : 4 KV 头（8:1 分组）</text>
   <text x="466" y="106" font-family="var(--font-mono)" font-size="13.5" font-weight="700" fill="#087f73">Q×32</text>
   <rect x="527" y="93" width="352" height="16" fill="url(#qTicks30B)"/>
   <path d="M569,109 v9 M657,109 v9 M745,109 v9 M833,109 v9" fill="none" stroke="#8a928f" stroke-width="1.3"/>
@@ -58,7 +58,7 @@
 
   <text x="466" y="238" font-size="15" font-weight="700" fill="#17211f">② 前馈层（稀疏 MoE）：128 常驻，仅点亮 8 个</text>
   <rect x="466" y="258" width="88" height="68" rx="7" fill="#ddf4ef" stroke="#087f73" stroke-width="1.4"/>
-  <text x="510" y="285" text-anchor="middle" font-family="var(--font-mono)" font-size="14" font-weight="700" fill="#17211f">router</text>
+  <text x="510" y="285" text-anchor="middle" font-size="14" font-weight="700" fill="#17211f">路由器</text>
   <text x="510" y="310" text-anchor="middle" font-size="13.5" font-weight="700" fill="#087f73">128 选 8</text>
   <line x1="554" y1="292" x2="572" y2="292" stroke="#c78300" stroke-width="1.6" marker-end="url(#ahAmber)"/>
   <rect x="576" y="252" width="152" height="76" rx="4" fill="url(#idlePool)" stroke="#8a928f" stroke-width="1.2"/>
@@ -82,7 +82,7 @@
   <text x="308" y="496" font-size="13.5" font-weight="700" fill="#b54237">56.87 GiB (30.5B)</text>
 
   <line x1="217" y1="436" x2="217" y2="510" stroke="#b54237" stroke-width="1.6" stroke-dasharray="4 3"/>
-  <text x="217" y="534" text-anchor="middle" font-size="13.5" font-weight="700" fill="#b54237">▲ 32 GiB 单卡线（30B-A3B 直接 OOM）</text>
+  <text x="217" y="534" text-anchor="middle" font-size="13.5" font-weight="700" fill="#b54237">▲ 32 GiB 单卡线（30B-A3B 单卡装不下）</text>
 
   <text x="466" y="422" font-size="15" font-weight="700" fill="#17211f">每 token 全层 BF16 KV cache</text>
   <text x="466" y="460" font-family="var(--font-mono)" font-size="13.5" font-weight="700" fill="#17211f">Qwen3-8B</text>

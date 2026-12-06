@@ -87,9 +87,9 @@ rawSources:
 
 ## 用哪份指南对照哪份实现？
 
-**官网指南帮你理解 RFork 想做什么、怎么用；实际行为始终以社区上游 `vllm-ascend` 固定提交的源码为准（当前主基线为 `main@8d6180e2`）。** RFork 让新实例按内存地址从身份相同的运行实例（称为 **seed**）读取权重，并由 **Planner** 协调可用源与借用**租约**，借不到再退回磁盘加载；机制总览见[总览](../concepts/rfork.md)。
+**官网指南帮你理解 RFork 想做什么、怎么用；实际行为始终以社区上游 `vllm-ascend` 固定提交的源码为准（本核读档固定对照历史 `main@8d6180e2` 快照，现行专题主线已推进至 `main@9228f19e`）。** RFork 让新实例直接通过高速网络，按显存地址从身份相同的在跑实例（称为**源实例 / seed**）复制现成权重，并由**协调器（Planner）**负责配对可用源与签发**防误删租约（lease）**，借不到再退回磁盘加载；机制总览见[总览](../concepts/rfork.md)。
 
-本页分两层展开：先提炼社区上游 `main@8d6180e2` 与 `v0.30.0@c09d3e20` 官方指南的核心核读要点。随后各节保留早期旧官网快照（`baa023ad`）与当前上游实现的差异对照，并附历史已测模型表与 Flowchart 原图解读，避免把旧文中的五项参数表或分隔符 key 套到现行代码上。
+本页分两层展开：先提炼社区上游 `main@8d6180e2` 快照与 `v0.30.0@c09d3e20` 官方指南的核心核读要点。随后各节保留早期旧官网快照（`baa023ad`）与上游实现的差异对照，并附历史已测模型表与流程图（Flowchart）原图解读，避免把旧文中的五项参数表或分隔符 key 套到现行代码上。
 
 `latest` 是会移动的网站地址。下面引用社区源码中的固定指南提交，不据此断言线上网站正由哪个提交构建；设备效果仍需真实部署验证。
 
@@ -98,11 +98,11 @@ rawSources:
 社区上游 `vllm-ascend@8d6180e2` 的官方指南（经 PR `#20876`、`#21333`、`#21707` 补齐）已与当前实现基本对齐，重点涵盖以下四块：
 
 - **13 项客户端配置与构造期校验**：加载器构造时即校验严格字段（未知键打 warning），非法类型或越界值直接抛 `RForkConfigurationError` 中止，早于后续绕过判断。支持 8 个环境变量回退（如 `MODEL_URL`、`MODEL_DEPLOY_STRATEGY_NAME`、`RFORK_SCHEDULER_URL`、`RFORK_MODEL_IDENTITY_HEADERS` 等）；其中身份头开关仅在 JSON 缺键时回退环境变量，必填身份则在建立会话时核验。
-- **加载时序与统一绕过**：遇到 sleep mode、在线权重传输或 `--enable-eplb` 时直接绕过 RFork（已移除 Model Runner V1 旧 EPLB 字段）。未绕过时先建模型，为指定的 DeepSeek MTP / DSpark 恢复 checkpoint 归属，并在适用的 Engram CPU offload 路径加载宿主表；若草稿可直接复用目标权重则以 `shared_target` 提前返回。需传后处理布局（**processed layout**，即加载后拆分或重排得到的计算态张量）的模型先完成布局准备，再登记目的显存、绑定结构摘要并向 Planner 申请租约。
-- **控制面与元数据端点**：Planner 提供 `/add_seed`、`/get_seed`（`LEASE_TTL_SEC` 改为可选）、`/put_seed`、`/renew_seed_lease`，以及由 `rfork_seed_removal_supported` 控制的可选 `/remove_seed`（支持 `409` 排水状态）。seed HTTP 提供启动期带键探测的 `/health_check_with_key`（错 key 回 `400`），以及返回协议版本 `rfork_protocol_version=1` 与可选 NPU format 清单的 `/get_rfork_transfer_engine_info`（错 key 回 `404`）。
-- **三类 Worker 端口与安全边界**：seed HTTP 按 `base + 2 × global_rank + slot` 计算端口（配置阶段拒绝越界基数，仅计算结果超 `65535` 或绑定撞 `EADDRINUSE` 时退回动态端口）。TransferEngine RPC 传 `port=0` 后调 `get_rpc_port()`，可选 `YR_TE_RPC_PORT_MIN` / `MAX` 须成对设置；HIXL 数据面在指南中记录的 native 默认基数为 `YR_TE_HIXL_BASE_PORT=22000`（[配置页](../concepts/rfork-config.md)的四类端口口径另计 Planner 与 API，并将 RPC/HIXL 归入传输引擎；运行期通信诊断另见 [CANN Runtime 与任务下发调优](../concepts/ascend-runtime-and-tuning.md)）。传输只搬 `numel × element_size` 连续字节，`seed_key` 会出现在日志与 URL 中，须留在信任边界内。
+- **加载时序与统一绕过**：遇到休眠模式（sleep mode）、在线权重传输或 `--enable-eplb`（混合专家负载均衡）时直接绕过 RFork（已移除 Model Runner V1 旧 EPLB 字段）。未绕过时先建模型，为指定的 DeepSeek 多 token 预测草稿层（MTP）/ DSpark 恢复检查点（checkpoint）归属，并在适用的 Engram 外部记忆表主机内存卸载（CPU offload）路径加载宿主表；若草稿可直接复用目标权重则以 `shared_target` 提前返回。需传后处理布局（**processed layout**，即加载后拆分或重排得到的计算态张量）的模型先完成布局准备，再登记目的显存、绑定结构摘要并向 Planner 申请租约。
+- **控制面与元数据端点**：Planner 提供 `/add_seed`、`/get_seed`（租约时长字段 `LEASE_TTL_SEC` 改为可选）、`/put_seed`、`/renew_seed_lease`，以及由 `rfork_seed_removal_supported` 控制的可选 `/remove_seed`（支持 `409` 排水状态）。seed HTTP 提供启动期带键探测的 `/health_check_with_key`（错 key 回 `400`），以及返回协议版本 `rfork_protocol_version=1` 与可选 NPU format 清单（manifest，待搬运张量的地址与形状目录）的 `/get_rfork_transfer_engine_info`（错 key 回 `404`）。
+- **三类 Worker 端口与安全边界**：seed HTTP 按 `base + 2 × global_rank + slot` 计算端口（配置阶段拒绝越界基数，仅计算结果超 `65535` 或绑定撞 `EADDRINUSE` 时退回动态端口）。TransferEngine 远程过程调用（RPC）传 `port=0` 后调 `get_rpc_port()`，可选 `YR_TE_RPC_PORT_MIN` / `MAX` 须成对设置；昇腾高速互联数据面（HIXL）在指南中记录的底层默认基数为 `YR_TE_HIXL_BASE_PORT=22000`（[配置页](../concepts/rfork-config.md)的四类端口口径另计 Planner 与 API，并将 RPC/HIXL 归入传输引擎；运行期通信诊断另见 [CANN Runtime 与任务下发调优](../concepts/ascend-runtime-and-tuning.md)）。传输只搬 `numel × element_size` 连续字节，`seed_key` 会出现在日志与 URL 中，须留在信任边界内。
 
-在社区 `v0.30.0`（`c09d3e20`）中，客户端仍拒绝缺少 `LEASE_TTL_SEC` 的 Planner 响应。该版本也尚未包含 `rfork_model_identity_headers`、`rfork_seed_removal_supported`、Engram 宿主表加载与 DSpark 归属恢复；完整四版本矩阵统一在[RFork 总览](../concepts/rfork.md#版本差异)。
+在社区 `v0.30.0`（`c09d3e20`）中，客户端仍拒绝缺少 `LEASE_TTL_SEC` 的 Planner 响应。该版本也尚未包含 `rfork_model_identity_headers`、`rfork_seed_removal_supported`、Engram 宿主表加载与 DSpark 归属恢复；完整四版本矩阵统一见 [RFork 总览对照源码与版本切片](../concepts/rfork.md#对照源码)。
 
 ## 旧官网每一节在本章哪里展开
 
@@ -157,9 +157,9 @@ seed 心跳（`/add_seed`）与租约续期（`/renew_seed_lease`）是两套独
 
 ## 量化一节的派生权重不是 KV Cache
 
-官网量化一节提到的 `W_UV` / `W_UK_T` 虽带 K、V，但它们是**权重**，不是随请求增长的 [KV Cache](../concepts/kv-cache.md)。在 [MLA](../concepts/mla.md) 里，缓存存压缩低秩向量（及按模型配置可选的 RoPE Key 段），计算时用一块叫 `kv_b_proj` 的矩阵把低秩向量投影回各头的 Key（不含 RoPE 部分）和 Value。
+官网量化一节提到的 `W_UV` / `W_UK_T` 虽带 K、V，但它们是**权重**，不是随请求增长的 [KV Cache](../concepts/kv-cache.md)。在多头潜在注意力（[MLA](../concepts/mla.md)）里，缓存存压缩低秩向量（及按模型配置可选的旋转位置编码 RoPE Key 段），计算时用一块叫 `kv_b_proj` 的矩阵把低秩向量投影回各头的 Key（不含 RoPE 部分）和 Value。
 
-上游 SFA 实现（[稀疏注意力](../concepts/sparse-attention.md)的一种）在加载后把 `kv_b_proj` 按 Key、Value 两段拆开并重排为连续张量，再调用 `replace_parameter` 写入 `W_UK_T`（转置后的 Key 上投影）与 `W_UV`（Value 上投影）。`replace_parameter` 仅在既有参数与新张量的形状、步长、dtype 和设备完全匹配时走 `copy_` 原地更新，否则走重新绑定路径；未启用 RL 权重更新时随后释放原 `kv_b_proj`，而 native 预处理路径还可能把 `W_UK_T` 进一步转为 NZ 格式。
+上游稀疏融合注意力（SFA，[稀疏注意力](../concepts/sparse-attention.md)的一种）在加载后把 `kv_b_proj` 按 Key、Value 两段拆开并重排为连续张量，再调用 `replace_parameter` 写入 `W_UK_T`（转置后的 Key 上投影）与 `W_UV`（Value 上投影）。`replace_parameter` 仅在既有参数与新张量的形状、步长、数据类型（dtype）和设备完全匹配时走 `copy_` 原地更新，否则走重新绑定路径；未启用强化学习（RL）权重更新时随后释放原 `kv_b_proj`，而原生预处理路径还可能把 `W_UK_T` 进一步转为昇腾分形排布格式（NZ）。
 
 这解释了为什么 RFork 不能只搬原 checkpoint 的 Parameters：模型真正参与计算的状态已经换了位置与形状。`contiguous` 表示张量按当前维度顺序连续存储；转置通常先改视图，随后生成连续数据可能另占 storage。RFork 的 processed collector 必须覆盖最终属性及 `impl`，并保活实际注册的 storage，详见[布局](../concepts/rfork-layout.md)和[传输](../concepts/rfork-transfer.md)。
 
@@ -203,7 +203,7 @@ seed 心跳（`/add_seed`）与租约续期（`/renew_seed_lease`）是两套独
 
 - 官网在线入口（含 Flowchart 原图与隔离旧 seed 说明）：[latest 指南](https://docs.vllm.ai/projects/ascend/en/latest/user_guide/feature_guide/rfork.html)与 [v0.30.0 线上指南](https://docs.vllm.ai/projects/ascend/en/v0.30.0/user_guide/feature_guide/rfork.html)。[S1]
 - 社区上游 `main` 指南原文：`vllm-ascend@8d6180e2` 的 `rfork.md#L1-L561`（含 PR `#20876`、`#21333`、`#21707` 补齐的配置、端点与 `Glm5NextMTP` 边界）。[S15]
-- 历史指南对照：`vllm-ascend@c09d3e20` 的 `rfork.md#L1-L239`（`v0.30.0`）与 `vllm-ascend@baa023ad` 的 `rfork.md#L1-L155`（旧模型表归档）。[S16][S17]
+- 历史指南对照与不可变原文快照：`vllm-ascend@c09d3e20` 的 `rfork.md#L1-L239`（`v0.30.0`）、`vllm-ascend@baa023ad` 的 `rfork.md#L1-L155`（旧模型表归档）以及对应的本地固化 `raw` 指南摘录快照。[S16][S17][S18]
 - 核心实现源码锚点（`vllm-ascend@8d6180e2` 与 `c09d3e20`）：
   - 构造期校验、启动顺序、绕过条件与回退安全门：`rfork_loader.py#L641-L957`、`#L729-L774`、`safety.py#L9-L21`（`v0.30.0` 对照见来源 20）。[C2][C10][C11][C20]
   - 配置指纹、结构摘要与 13 项客户端配置：`identity.py#L229-L349`、`config.py#L11-L192`。[C3][C4]

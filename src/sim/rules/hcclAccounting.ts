@@ -1,4 +1,10 @@
-import { type CouplingCheckInput, DEFAULT_RULE_VERSION, type RuleVersion, VERIFIED_COMMITS } from "./types";
+import {
+  type CouplingCheckInput,
+  DEFAULT_RULE_VERSION,
+  isV034OrMain,
+  type RuleVersion,
+  VERIFIED_COMMITS,
+} from "./types";
 
 export const HCCL_DEFAULT_BUFFER_SIZE_MIB = 200;
 export const HCCL_MIN_DP_BUFFER_SIZE_MIB = 50;
@@ -160,7 +166,7 @@ const VLLM_PARALLEL_STATE_LINES: Record<"v030" | "main", VllmParallelStateLines>
 };
 
 function getProfileRunOverlapAnchors(version: RuleVersion): readonly string[] {
-  if (version === "main") {
+  if (isV034OrMain(version)) {
     const c = VERIFIED_COMMITS.vllmAscendMain;
     return [
       `vllm-ascend@${c}:vllm_ascend/utils.py#L73-L77`,
@@ -211,12 +217,13 @@ export function estimateHcclDomainMemory(
   const kvpp = Math.max(1, input.kvppSize ?? 1);
   const worldSize = tp * pp * dp * pcp;
 
-  const vllmCommit = version === "main" ? VERIFIED_COMMITS.vllmMainFetched : VERIFIED_COMMITS.vllmV030;
-  const vllmLines = version === "main" ? VLLM_PARALLEL_STATE_LINES.main : VLLM_PARALLEL_STATE_LINES.v030;
+  const isModern = isV034OrMain(version);
+  const vllmCommit = isModern ? VERIFIED_COMMITS.vllmMainFetched : VERIFIED_COMMITS.vllmV030;
+  const vllmLines = isModern ? VLLM_PARALLEL_STATE_LINES.main : VLLM_PARALLEL_STATE_LINES.v030;
   const ascendRepoPrefix =
     version === "rfork"
       ? `rfork@${VERIFIED_COMMITS.rforkMain}`
-      : `vllm-ascend@${version === "main" ? VERIFIED_COMMITS.vllmAscendMain : VERIFIED_COMMITS.vllmAscendV030}`;
+      : `vllm-ascend@${isModern ? VERIFIED_COMMITS.vllmAscendMain : VERIFIED_COMMITS.vllmAscendV030}`;
 
   const dpBufferSizeMiB = calculateDpBufferSizeMiB(dp);
   const candidateGroups: HcclDomainEntry[] = [];
@@ -260,7 +267,7 @@ export function estimateHcclDomainMemory(
       const c = k % pcp;
       dcpRanks.push(rankAt(0, 0, c, t));
     }
-    if (version === "main") {
+    if (isV034OrMain(version)) {
       dcpRanks.sort((a, b) => a - b);
     }
   }
@@ -314,7 +321,7 @@ export function estimateHcclDomainMemory(
       }
     }
     const etpSource =
-      version === "main" && etpSize !== tp
+      isV034OrMain(version) && etpSize !== tp
         ? `${ascendRepoPrefix}:vllm_ascend/distributed/parallel_state.py#L107`
         : `vllm@${vllmCommit}:vllm/distributed/parallel_state.py#${vllmLines.etp}`;
     pushGroup("etp", HCCL_DEFAULT_BUFFER_SIZE_MIB, etpRanks, etpSource, "Engram TP group");
@@ -332,7 +339,7 @@ export function estimateHcclDomainMemory(
       }
       const edpSource =
         version !== "rfork" && pcp > 1
-          ? `${ascendRepoPrefix}:vllm_ascend/distributed/parallel_state.py#${version === "main" ? "L134" : "L104"}`
+          ? `${ascendRepoPrefix}:vllm_ascend/distributed/parallel_state.py#${isV034OrMain(version) ? "L134" : "L104"}`
           : `vllm@${vllmCommit}:vllm/distributed/parallel_state.py#${vllmLines.edp}`;
       pushGroup(
         "edp",
@@ -368,7 +375,7 @@ export function estimateHcclDomainMemory(
     "Pipeline parallel group",
   );
 
-  if (version === "main" && pp > 1) {
+  if (isV034OrMain(version) && pp > 1) {
     pushGroup(
       "pp_single_stage",
       HCCL_DEFAULT_BUFFER_SIZE_MIB,
@@ -413,7 +420,7 @@ export function estimateHcclDomainMemory(
     );
   }
 
-  const mc2Line = version === "main" ? "L195" : version === "rfork" ? "L87" : "L165";
+  const mc2Line = isV034OrMain(version) ? "L195" : version === "rfork" ? "L87" : "L165";
   pushGroup(
     "mc2",
     null,
@@ -423,7 +430,7 @@ export function estimateHcclDomainMemory(
   );
 
   if (input.dynamicEplb) {
-    const dynEplbLine = version === "main" ? "L200" : version === "rfork" ? "L91" : "L170";
+    const dynEplbLine = isV034OrMain(version) ? "L200" : version === "rfork" ? "L91" : "L170";
     pushGroup(
       "dynamic_eplb",
       HCCL_DYNAMIC_EPLB_BUFFER_SIZE_MIB,
@@ -435,7 +442,7 @@ export function estimateHcclDomainMemory(
 
   if (kvpp > 1 && version !== "rfork") {
     const kvppRanks = Array.from({ length: Math.min(kvpp, pcp * tp) }, (_, i) => i);
-    const kvppLine = version === "main" ? "L150" : "L120";
+    const kvppLine = isV034OrMain(version) ? "L150" : "L120";
     pushGroup(
       "kvpp",
       HCCL_DEFAULT_BUFFER_SIZE_MIB,
@@ -448,7 +455,7 @@ export function estimateHcclDomainMemory(
   if (input.kvRole === "kv_producer" && (input.pdHeadRatio ?? 1) > 1) {
     const subTp = Math.max(1, Math.floor(tp / (input.pdHeadRatio ?? 1)));
     const pTp0Ranks = Array.from({ length: subTp }, (_, i) => i);
-    const pTpLine = version === "main" ? "L181" : version === "rfork" ? "L73" : "L151";
+    const pTpLine = isV034OrMain(version) ? "L181" : version === "rfork" ? "L73" : "L151";
     pushGroup(
       "p_tp_0",
       HCCL_DEFAULT_BUFFER_SIZE_MIB,
@@ -464,10 +471,10 @@ export function estimateHcclDomainMemory(
     return Array.from({ length: clamped }, (_, d) => rankAt(d, 0, 0, 0));
   };
 
-  const fgThreshold = version === "main" ? 1 : 0;
+  const fgThreshold = isV034OrMain(version) ? 1 : 0;
   if ((input.oprojTensorParallelSize ?? 0) > fgThreshold) {
     const size = input.oprojTensorParallelSize ?? 1;
-    const otpLine = version === "main" ? "L238-L239" : version === "rfork" ? "L127-L128" : "L205-L206";
+    const otpLine = isV034OrMain(version) ? "L238-L239" : version === "rfork" ? "L127-L128" : "L205-L206";
     pushGroup(
       "otp",
       HCCL_DEFAULT_BUFFER_SIZE_MIB,
@@ -478,7 +485,7 @@ export function estimateHcclDomainMemory(
   }
   if ((input.mlpTensorParallelSize ?? 0) > fgThreshold) {
     const size = input.mlpTensorParallelSize ?? 1;
-    const mlptpLine = version === "main" ? "L244-L245" : version === "rfork" ? "L133-L134" : "L211-L212";
+    const mlptpLine = isV034OrMain(version) ? "L244-L245" : version === "rfork" ? "L133-L134" : "L211-L212";
     pushGroup(
       "mlptp",
       HCCL_DEFAULT_BUFFER_SIZE_MIB,
@@ -488,7 +495,7 @@ export function estimateHcclDomainMemory(
     );
   }
 
-  if (version === "main" && (input.qkvIprojTensorParallelSize ?? 1) > 1) {
+  if (isV034OrMain(version) && (input.qkvIprojTensorParallelSize ?? 1) > 1) {
     const size = input.qkvIprojTensorParallelSize ?? 1;
     pushGroup(
       "qkv_iproj_tp",

@@ -67,7 +67,7 @@
   <!-- Row 4: Local NVMe / NetLoader / RFork (e.g. 20-50 GB/s per node -> 3-7s) -->
   <g transform="translate(0, 320)">
     <text x="16" y="22" font-size="14" font-weight="700" fill="#065f56">④ 本地 NVMe / RFork / NetLoader</text>
-    <text x="16" y="42" font-size="12" fill="#66716d">本地多盘并发或经 RDMA 热实例直传</text>
+    <text x="16" y="42" font-size="12" fill="#66716d">本地固态盘并发或经远程直存热实例直传</text>
     <text x="304" y="24" font-size="13" font-weight="700" fill="#065f56" font-family="var(--font-mono)">20–50 GB/s / 节点</text>
     <text x="304" y="42" font-size="12" fill="#66716d">节点间不互抢共享存储出口</text>
     <!-- log10(7)=0.845 -> 74px; log10(3)=0.477 -> 42px -->
@@ -77,6 +77,6 @@
   </g>
 
   <line x1="16" y1="392" x2="884" y2="392" stroke="#d8d8cf" stroke-width="1"/>
-  <text x="16" y="414" font-size="12" fill="#66716d">口径说明：140 GB ≈ 70B 参数 BF16 模型权重体积（示意值）；实机冷启动还须加上权重转 NZ、HCCL 建链与 ACL Graph 录图耗时。</text>
-  <text x="16" y="432" font-size="12" fill="#66716d">NetLoader 适合由已有实例通过临时 HCCL 分发，RFork 通过 Planner 与租约零拷贝复用热显存权重，均详见对应专页。</text>
+  <text x="16" y="414" font-size="12" fill="#66716d">口径说明：140 GB ≈ 70B 参数 BF16 模型权重体积（示意值）；实机冷启动还须加上权重转分形排布 NZ、HCCL 建链与图捕获耗时。</text>
+  <text x="16" y="432" font-size="12" fill="#66716d">NetLoader 适合由已有实例通过临时 HCCL 分发，RFork 通过调度中心 Planner 与租约零拷贝复用热显存权重，均详见对应专页。</text>
 </svg>

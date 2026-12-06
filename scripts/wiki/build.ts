@@ -15,7 +15,8 @@ import {
   type Registry,
   registrySchema,
 } from "../../src/content/wiki/schema";
-import { loadPages, type WikiPage } from "./pages";
+import type { VersionSlice } from "../../src/content/wiki/slices";
+import { composeWikiPage, loadPages, type WikiPage } from "./pages";
 
 const TYPE_LABEL: Record<PageType, string> = {
   concept: "概念",
@@ -81,11 +82,14 @@ export function deriveBacklinks(pages: WikiPage[]): Map<string, Backlink[]> {
   return out;
 }
 
-export function buildRegistry(pages: WikiPage[]): Registry {
-  const backlinks = deriveBacklinks(pages);
+export function buildRegistry(pages: WikiPage[], slices?: ReadonlyMap<string, VersionSlice>): Registry {
+  const effectivePages = slices
+    ? pages.map((p) => (p.sliceFile ? p : composeWikiPage(p, slices.get(p.fm.id))))
+    : pages;
+  const backlinks = deriveBacklinks(effectivePages);
   return registrySchema.parse({
     version: 1,
-    pages: [...pages]
+    pages: [...effectivePages]
       .sort(byId)
       .map((p) => ({ ...p.fm, file: p.file, backlinks: backlinks.get(p.fm.id) ?? [] })),
   });

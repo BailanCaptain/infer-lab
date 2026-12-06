@@ -9,18 +9,60 @@ import { gitText } from "../git";
  */
 export const OCCURRENCE_SAMPLE = 5;
 
-export function scanSources(files: Record<string, string>, python = process.env.WIKI_PYTHON ?? "python") {
-  const result = spawnSync(python, [fileURLToPath(new URL("./scan.py", import.meta.url))], {
-    input: JSON.stringify(files),
+let cachedDefaultPython: { cmd: string; prefixArgs: string[] } | undefined;
+
+function probePython312(cmd: string, prefixArgs: string[] = []): boolean {
+  const probe = spawnSync(cmd, [...prefixArgs, "-c", "import sys; assert sys.version_info >= (3, 12)"], {
     encoding: "utf8",
     windowsHide: true,
-    timeout: 60_000,
-    maxBuffer: 64 << 20,
-    env: { ...process.env, PYTHONIOENCODING: "utf-8" },
+    timeout: 5_000,
   });
+  return !probe.error && probe.status === 0;
+}
+
+function resolvePythonCommand(explicit?: string): { cmd: string; prefixArgs: string[]; label: string } {
+  const chosen = explicit ?? process.env.WIKI_PYTHON;
+  if (chosen) return { cmd: chosen, prefixArgs: [], label: chosen };
+  if (!cachedDefaultPython) {
+    const candidates: Array<{ cmd: string; prefixArgs: string[] }> =
+      process.platform === "win32"
+        ? [
+            { cmd: "python", prefixArgs: [] },
+            { cmd: "py", prefixArgs: ["-3.12"] },
+            { cmd: "py", prefixArgs: ["-3"] },
+            { cmd: "python3", prefixArgs: [] },
+          ]
+        : [
+            { cmd: "python3.12", prefixArgs: [] },
+            { cmd: "python3", prefixArgs: [] },
+            { cmd: "python", prefixArgs: [] },
+          ];
+    cachedDefaultPython = candidates.find((c) => probePython312(c.cmd, c.prefixArgs)) ?? {
+      cmd: "python",
+      prefixArgs: [],
+    };
+  }
+  const label = [cachedDefaultPython.cmd, ...cachedDefaultPython.prefixArgs].join(" ");
+  return { ...cachedDefaultPython, label };
+}
+
+export function scanSources(files: Record<string, string>, python?: string) {
+  const resolved = resolvePythonCommand(python);
+  const result = spawnSync(
+    resolved.cmd,
+    [...resolved.prefixArgs, fileURLToPath(new URL("./scan.py", import.meta.url))],
+    {
+      input: JSON.stringify(files),
+      encoding: "utf8",
+      windowsHide: true,
+      timeout: 60_000,
+      maxBuffer: 64 << 20,
+      env: { ...process.env, PYTHONIOENCODING: "utf-8" },
+    },
+  );
   if (result.error || result.status !== 0)
     throw new Error(
-      `Python AST 扫描失败（解释器 ${python}；当前上游需要 Python 3.11+，可用 WIKI_PYTHON 或同步配置 python 指定）：${result.error?.message ?? result.stderr}`,
+      `Python AST 扫描失败（解释器 ${resolved.label}；当前上游需要 Python 3.12+，可用 WIKI_PYTHON 或同步配置 python 指定）：${result.error?.message ?? result.stderr}`,
     );
   const rows = paramEntrySchema.array().parse(JSON.parse(result.stdout));
   const occurrences = new Map<string, { file: string; line: number }[]>();

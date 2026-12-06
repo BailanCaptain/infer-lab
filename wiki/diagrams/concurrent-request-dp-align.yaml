@@ -47,11 +47,11 @@ bars:
       - { value: 4, tone: control }
       - { value: 6044, style: hatch, text: 空批次 4，对齐补 6044 }
 texts:
-  - { at: [24, 36], text: 第 1 步 · 纯 decode · 两组都回放 64 的图, strong: true }
+  - { at: [24, 36], text: 第 1 步 · 纯解码 · 两组都回放 64 的图, strong: true }
   - { at: [24, 99], text: DP0 · 12 条 }
   - { at: [24, 165], text: DP1 · 7 条 }
   - { at: [24, 231], text: M′ 的 DP1 }
-  - { at: [24, 292], text: 第 2 步 · 两组都 eager · 同比例要宽 94 倍, strong: true }
+  - { at: [24, 292], text: 第 2 步 · 两组都逐算子执行 · 同比例要宽 94 倍, strong: true }
   - { at: [24, 359], text: DP0 · 13 条 }
   - { at: [24, 425], text: DP1 · 7 条 }
   - { at: [24, 491], text: M′ 的 DP1 }

@@ -1,6 +1,6 @@
 mode: native-svg
 id: rope-fig-scaling-and-mrope
-caption: RoPE 长上下文扩展的三种缩放策略（PI、NTK-aware、YaRN）按快慢频段对比，以及分量配对布局（NeoX vs GPT-J）、多模态 M-RoPE 与 GLM NoPE 边界。
+caption: RoPE 长上下文扩展的三种缩放策略（PI、NTK-aware、YaRN）按快慢频段对比，以及分量配对布局（NeoX vs GPT-J）、多模态 M-RoPE 与零维 NoPE 边界。
 size: [900, 524]
 pins:
   - source: 'vllm@ced6857a:vllm/model_executor/layers/rotary_embedding/__init__.py#L32-L71'

@@ -12,7 +12,7 @@
 </defs>
 
 <rect x="0" y="0" width="900" height="382" fill="#fbfaf6"/>
-<text x="16" y="28" font-size="15.5" font-weight="700" fill="#17211f">RFork 权重传完（t = 0s）后四泳道解耦：还租约不拖启动，没还清绝不当 seed</text>
+<text x="16" y="28" font-size="15.5" font-weight="700" fill="#17211f">权重传完（t = 0 秒）后四条线程各干各的：还租约不卡启动，旧账未清绝不挂牌当源</text>
 
 <!-- Swimlane Container: x=180 (0s) .. x=880 (70s), exact 10 px/s -->
 <rect x="14" y="42" width="876" height="288" rx="10" fill="#fbfaf6" stroke="#d8d8cf" stroke-width="1.3"/>
@@ -47,43 +47,43 @@
 <line x1="840" y1="68" x2="840" y2="294" stroke="#4c65b6" stroke-width="1.3" stroke-dasharray="4 3"/>
 
 <!-- Lane 1: Startup Thread (y=84..116) -->
-<text x="28" y="100" font-size="13" font-weight="700" fill="#936300">启动线程</text>
-<text x="28" y="116" font-size="12" fill="#66716d">主加载流程</text>
+<text x="24" y="100" font-size="13" font-weight="700" fill="#936300">启动主线程</text>
+<text x="24" y="116" font-size="12" fill="#66716d">模型加载主线</text>
 <rect x="180" y="84" width="30" height="32" rx="4" fill="#fde598" stroke="#c78300" stroke-width="1.3"/>
 <rect x="210" y="84" width="670" height="32" rx="4" fill="#ddf4ef" stroke="#087f73" stroke-width="1.2"/>
-<text x="545" y="104.5" text-anchor="middle" font-size="12" font-weight="700" fill="#065f56">t=3s 记下延期并交回模型 → vLLM 立即继续建 KV 池与录图（不等网络归还）</text>
+<text x="545" y="104.5" text-anchor="middle" font-size="12" font-weight="700" fill="#065f56">第 3 秒记「延期挂牌」并立刻交回模型 → 上层引擎继续建 KV 池与录图（绝不等还租约）</text>
 
 <!-- Lane 2: Lease Release Thread (y=134..166) -->
-<text x="28" y="150" font-size="13" font-weight="700" fill="#7a3a6a">还租约线程</text>
-<text x="28" y="166" font-family="var(--font-mono)" font-size="12" fill="#66716d">lease_release</text>
+<text x="24" y="150" font-size="13" font-weight="700" fill="#7a3a6a">后台还租约线程</text>
+<text x="24" y="166" font-size="12" fill="#66716d">锁外异步归还</text>
 <rect x="180" y="134" width="20" height="32" rx="3" fill="#9a4b86"/>
 <rect x="200" y="134" width="300" height="32" rx="3" fill="url(#rf-hatch)" stroke="#9a4b86" stroke-width="1.2"/>
-<text x="350" y="154.5" text-anchor="middle" font-size="12" font-weight="700" fill="#7a3a6a">t=2s 遇 503 RETRYABLE · 等 30s 再试</text>
+<text x="350" y="154.5" text-anchor="middle" font-size="12" font-weight="700" fill="#7a3a6a">第 2 秒遇 503 暂态错 · 等 30 秒再试</text>
 <rect x="500" y="134" width="20" height="32" rx="3" fill="#9a4b86"/>
 <rect x="520" y="134" width="20" height="32" rx="3" fill="#e85b32"/>
-<text x="548" y="154.5" text-anchor="start" font-size="12" font-weight="700" fill="#7a3a6a">34s RELEASED → 同线程升格 seed (34–36s)</text>
+<text x="548" y="154.5" text-anchor="start" font-size="12" font-weight="700" fill="#7a3a6a">34 秒确认还上 → 同线程补办挂牌（34–36 秒）</text>
 
 <!-- Lane 3: Seed Server (y=184..216) -->
-<text x="28" y="200" font-size="13" font-weight="700" fill="#065f56">seed 服务</text>
-<text x="28" y="216" font-family="var(--font-mono)" font-size="12" fill="#66716d">SERVING 态</text>
+<text x="24" y="200" font-size="13" font-weight="700" fill="#065f56">本地源实例服务</text>
+<text x="24" y="216" font-size="12" fill="#66716d">对外供源（服务中）</text>
 <path d="M530 166V182" fill="none" stroke="#9a4b86" stroke-width="1.6" marker-end="url(#rf-plum)"/>
 <rect x="540" y="184" width="340" height="32" rx="4" fill="#ddf4ef" stroke="#087f73" stroke-width="1.3"/>
-<text x="710" y="204.5" text-anchor="middle" font-size="12" font-weight="700" fill="#065f56">t=36s 起服务并首次登记完成 → 对外应答权重借用</text>
+<text x="710" y="204.5" text-anchor="middle" font-size="12" font-weight="700" fill="#065f56">第 36 秒起服务并首次上报完成 → 对外接受借用</text>
 
 <!-- Lane 4: Heartbeat Thread (y=234..266) -->
-<text x="28" y="250" font-size="13" font-weight="700" fill="#3a4f93">心跳线程</text>
-<text x="28" y="266" font-family="var(--font-mono)" font-size="12" fill="#66716d">seed_heartbeat</text>
+<text x="24" y="250" font-size="13" font-weight="700" fill="#3a4f93">周期心跳线程</text>
+<text x="24" y="266" font-size="12" fill="#66716d">向协调器报活</text>
 <rect x="540" y="234" width="300" height="32" rx="4" fill="url(#rf-hatch)" stroke="#4c65b6" stroke-width="1.2"/>
-<text x="690" y="254.5" text-anchor="middle" font-size="12" font-weight="700" fill="#3a4f93">先等满 heartbeat_interval_sec = 30s</text>
+<text x="690" y="254.5" text-anchor="middle" font-size="12" font-weight="700" fill="#3a4f93">首次上报刚报过，先等满 30 秒心跳间隔</text>
 <rect x="840" y="234" width="14" height="32" rx="3" fill="#4c65b6"/>
 
 <!-- Milestone Labels Row Inside Swimlane Card -->
-<text x="205" y="315" font-size="12" font-weight="700" fill="#936300">↑ 3s 交出模型</text>
-<text x="524" y="315" text-anchor="end" font-size="12" font-weight="700" fill="#7a3a6a">34s 确认还上 ↑</text>
-<text x="536" y="315" text-anchor="start" font-size="12" font-weight="700" fill="#065f56">↑ 36s SERVING</text>
-<text x="846" y="315" text-anchor="end" font-size="12" font-weight="700" fill="#3a4f93">66s 首次心跳 ↑</text>
+<text x="205" y="315" font-size="12" font-weight="700" fill="#936300">↑ 3 秒交出模型</text>
+<text x="524" y="315" text-anchor="end" font-size="12" font-weight="700" fill="#7a3a6a">34 秒确认还上 ↑</text>
+<text x="536" y="315" text-anchor="start" font-size="12" font-weight="700" fill="#065f56">↑ 36 秒挂牌服务</text>
+<text x="846" y="315" text-anchor="end" font-size="12" font-weight="700" fill="#3a4f93">66 秒首次心跳 ↑</text>
 
 <!-- Compact Single-Line Invariant Footer Strip -->
 <rect x="14" y="340" width="876" height="32" rx="7" fill="#ece9df" stroke="#d8d8cf" stroke-width="1.2"/>
-<text x="452" y="361" text-anchor="middle" font-size="12" font-weight="700" fill="#4d5652">并发边界：锁外发 /put_seed 不阻塞启动 · 确认 RELEASED 前绝不注册 seed · _run_seed_heartbeat 先等满 1 周期再发首次心跳</text>
+<text x="452" y="361" text-anchor="middle" font-size="12" font-weight="700" fill="#4d5652">三条边界：锁外发归还请求不卡启动 · 确认还清租约前绝不挂牌当源 · 心跳线程先等满 1 个间隔再发首次报活</text>
 </svg>

@@ -17,7 +17,7 @@
   </defs>
 
   <!-- Upper Track: Architecture Resolution Chain -->
-  <text x="16" y="28" font-size="16" font-weight="700" fill="#17211f">A. 模型架构类三级定位链（get_config · 优先读类名，漏写查映射表）</text>
+  <text x="16" y="28" font-size="16" font-weight="700" fill="#17211f">A. 模型架构类三级定位链（优先读类名，漏写查内置映射表）</text>
 
   <rect x="16" y="46" width="180" height="124" rx="8" fill="#ffffff" stroke="#17211f" stroke-width="1.5"/>
   <text x="28" y="72" font-size="15" font-weight="700" fill="#17211f">顶层 config.json</text>
@@ -35,7 +35,7 @@
   <path d="M 196 128 L 206 128 L 206 142 L 212 142" fill="none" stroke="#c78300" stroke-width="1.7" stroke-dasharray="5 3" marker-end="url(#arrAmber)"/>
   <rect x="216" y="112" width="324" height="60" rx="8" fill="#fff4cf" stroke="#c78300" stroke-width="1.4"/>
   <text x="228" y="137" font-size="14.5" font-weight="700" fill="#936300">② 漏写按 model_type 回退查表</text>
-  <text x="228" y="161" font-size="12" font-family="var(--font-mono)" fill="#4d5652">model_type: "qwen3" → MODEL_MAPPING_NAMES</text>
+  <text x="228" y="161" font-size="12.5" fill="#4d5652">如 "qwen3" → 查内置类型映射表补齐类名</text>
 
   <!-- Step 3: CLI Override or Fail -->
   <line x1="540" y1="142" x2="554" y2="142" stroke="#b54237" stroke-width="1.7" stroke-dasharray="5 3" marker-end="url(#arrRed)"/>
@@ -54,7 +54,7 @@
   <line x1="16" y1="194" x2="884" y2="194" stroke="#b8bcb5" stroke-width="1.5" stroke-dasharray="6 4"/>
 
   <!-- Lower Track: Multimodal text_config Unpacking -->
-  <text x="16" y="224" font-size="16" font-weight="700" fill="#17211f">B. 多模态复合配置解包链（get_hf_text_config 剥出语言主干）</text>
+  <text x="16" y="224" font-size="16" font-weight="700" fill="#17211f">B. 多模态复合配置解包链（自动剥壳提取语言主干）</text>
 
   <rect x="16" y="242" width="308" height="90" rx="8" fill="#f7e7f2" stroke="#4c65b6" stroke-width="1.5"/>
   <text x="28" y="268" font-size="14.5" font-weight="700" fill="#4c65b6">多模态外层 config.json（复合壳）</text>
@@ -65,7 +65,7 @@
 
   <line x1="324" y1="287" x2="354" y2="287" stroke="#087f73" stroke-width="1.7" marker-end="url(#arrTeal)"/>
   <rect x="358" y="252" width="246" height="70" rx="8" fill="#ddf4ef" stroke="#087f73" stroke-width="1.5"/>
-  <text x="481" y="280" text-anchor="middle" font-size="15" font-weight="700" font-family="var(--font-mono)" fill="#087f73">get_hf_text_config</text>
+  <text x="481" y="280" text-anchor="middle" font-size="15" font-weight="700" fill="#087f73">自动剥壳提取语言主干</text>
   <text x="481" y="306" text-anchor="middle" font-size="13.5" fill="#4d5652">剥离外层壳，提取语言子对象</text>
 
   <line x1="604" y1="287" x2="634" y2="287" stroke="#4c65b6" stroke-width="1.7" marker-end="url(#arrBlue)"/>

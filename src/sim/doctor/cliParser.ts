@@ -1,10 +1,12 @@
-import type {
-  ActivationScheme,
-  CouplingCheckInput,
-  CudaGraphMode,
-  KvRole,
-  ModelDtype,
-  RuleVersion,
+import {
+  type ActivationScheme,
+  type CouplingCheckInput,
+  type CudaGraphMode,
+  isAscendTargetVersion,
+  isV034OrMain,
+  type KvRole,
+  type ModelDtype,
+  type RuleVersion,
 } from "../rules/types";
 import {
   ASCEND_SUBCONFIG_FIELD_TYPES,
@@ -15,10 +17,12 @@ import {
   VALID_ASCEND_COMPILATION_KEYS,
   VALID_ASCEND_FUSION_KEYS,
   VALID_ASCEND_WARMUP_KEYS,
+  VALID_B1_PAGED_VERIFY_KEYS,
   VALID_BATCH_JOB_SCHED_KEYS,
   VALID_DYNAMIC_SPEC_KEYS,
   VALID_DYNTRA_LB_KEYS,
-  VALID_EPLB_KEYS,
+  VALID_EPLB_KEYS_BY_TARGET,
+  VALID_EXPERT_OFFLOAD_KEYS,
   VALID_FINEGRAINED_TP_KEYS_BY_TARGET,
   VALID_KV_TRACE_KEYS,
   VALID_PROFILING_CHUNK_KEYS,
@@ -3534,11 +3538,11 @@ function validateAscendModelValidatorRanges(
         effectiveAdditional as Record<string, unknown>,
         "mega_moe_max_tokens",
       );
-      if (megaMax !== undefined && (version === "main" ? megaMax < 0n : megaMax <= 0n)) {
+      if (megaMax !== undefined && (isV034OrMain(version) ? megaMax < 0n : megaMax <= 0n)) {
         pushRangeError(
           diagnostics,
           "additional_config.mega_moe_max_tokens",
-          version === "main" ? ">= 0" : "> 0",
+          isV034OrMain(version) ? ">= 0" : "> 0",
           megaMax,
         );
       }
@@ -3733,7 +3737,7 @@ function validateAscendModelValidatorRanges(
         }
       }
     }
-    if (version === "main" && parsePydanticLaxBool(rs.enable_block_verify) === true) {
+    if (isV034OrMain(version) && parsePydanticLaxBool(rs.enable_block_verify) === true) {
       pushRangeError(
         diagnostics,
         "additional_config.rejection_sampler_config.enable_block_verify",
@@ -3879,7 +3883,7 @@ function validateAscendModelValidatorRanges(
       if (dram !== undefined && dram <= 0n) {
         pushRangeError(diagnostics, `${sBase}.dram_size_per_dp_GB`, "> 0", dram);
       }
-      if (version === "main") {
+      if (isV034OrMain(version)) {
         const spb = readPydanticLaxBigIntField(skv, "store_port_base");
         if (spb !== undefined && (spb < 1n || spb > 65535n)) {
           pushRangeError(diagnostics, `${sBase}.store_port_base`, "1 <= x <= 65535", spb);
@@ -3962,7 +3966,7 @@ export function parseVllmServeCommand(
 ): ParsedVllmServeCommand {
   const version: RuleVersion = options?.version ?? "v0.30.0";
   const isRfork = version === "rfork";
-  const targetSchemaVersion: UpgradeTargetVersion = version === "main" ? "main" : "v0.30.0";
+  const targetSchemaVersion: UpgradeTargetVersion = isAscendTargetVersion(version) ? version : "v0.30.0";
   const vllmOmniAvailable = options?.vllmOmniAvailable === true;
   const diagnostics: CliParseDiagnostic[] = [];
   const normalized = normalizeShellContinuations(rawText);
@@ -4661,7 +4665,7 @@ export function parseVllmServeCommand(
         ? VALID_TOP_LEVEL_KEYS_BY_TARGET[targetSchemaVersion]
         : new Set([...VALID_TOP_LEVEL_KEYS_BY_TARGET["v0.30.0"], ...VALID_TOP_LEVEL_KEYS_BY_TARGET.main]);
       if (
-        version === "main" &&
+        isV034OrMain(version) &&
         !vllmOmniAvailable &&
         Object.hasOwn(additionalConfig, "profiling_chunk_config") &&
         additionalConfig.profiling_chunk_config !== undefined
@@ -4702,9 +4706,11 @@ export function parseVllmServeCommand(
       for (const [subName, subValidKeys] of [
         ["ascend_fusion_config", VALID_ASCEND_FUSION_KEYS],
         ["ascend_warmup_config", VALID_ASCEND_WARMUP_KEYS],
-        ["eplb_config", VALID_EPLB_KEYS],
+        ["eplb_config", VALID_EPLB_KEYS_BY_TARGET[targetSchemaVersion]],
         ["rejection_sampler_config", VALID_REJECTION_SAMPLER_KEYS],
         ["dynamic_spec_config", VALID_DYNAMIC_SPEC_KEYS],
+        ["b1_paged_verify_config", VALID_B1_PAGED_VERIFY_KEYS],
+        ["expert_offload_config", VALID_EXPERT_OFFLOAD_KEYS],
         ["kv_trace", VALID_KV_TRACE_KEYS],
       ] as const) {
         if (!Object.hasOwn(effectiveAdditional, subName) || effectiveAdditional[subName] === undefined) {
@@ -4817,7 +4823,7 @@ export function parseVllmServeCommand(
         "additional_config.scheduler_config",
         VALID_SCHEDULER_KEYS_BY_TARGET[targetSchemaVersion],
         diagnostics,
-        version === "main" ? new Set(["profiling_chunk_config"]) : undefined,
+        isV034OrMain(version) ? new Set(["profiling_chunk_config"]) : undefined,
       );
     }
     const resolveSchedHolder = (
@@ -5071,10 +5077,10 @@ export function parseVllmServeCommand(
         qarcFieldDiags.push({ flag: "additional_config.quantized_all_reduce_config", message: msg });
       } else {
         const unknownQarKeys = Object.keys(qarc)
-          .filter((k) => k !== "enable" && k !== "min_numel")
+          .filter((k) => k !== "enable" && k !== "min_numel" && k !== "quant_dtype")
           .sort();
         if (unknownQarKeys.length > 0) {
-          const msg = `ValidationError: additional_config.quantized_all_reduce_config 在 main@8d6180e2 仅支持 enable 与 min_numel 两个子键，未知子键将被 extra="forbid" 拒收：${unknownQarKeys.join("、")}`;
+          const msg = `ValidationError: additional_config.quantized_all_reduce_config 仅支持 enable、min_numel 与 quant_dtype 子键，未知子键将被 extra="forbid" 拒收：${unknownQarKeys.join("、")}`;
           couplingInput.quantizedAllReduceInvalidReason = msg;
           for (const uk of unknownQarKeys) {
             qarcFieldDiags.push({
@@ -5110,7 +5116,7 @@ export function parseVllmServeCommand(
           }
         }
       }
-      if (qarcFieldDiags.length > 0 && !isRfork && version === "main") {
+      if (qarcFieldDiags.length > 0 && !isRfork && isV034OrMain(version)) {
         for (const d of qarcFieldDiags) {
           diagnostics.push({
             code: "parse-invalid-json-type",
@@ -5381,7 +5387,7 @@ export function parseVllmServeCommand(
       if (emb !== undefined) couplingInput.embeddingTensorParallelSize = emb;
       const lmhead = parseFgInt(effectiveAdditional.finegrained_tp_config.lmhead_tensor_parallel_size);
       if (lmhead !== undefined) couplingInput.lmheadTensorParallelSize = lmhead;
-      if (version === "main") {
+      if (isV034OrMain(version)) {
         const qkvIp = parseFgInt(effectiveAdditional.finegrained_tp_config.qkv_iproj_tensor_parallel_size);
         if (qkvIp !== undefined) couplingInput.qkvIprojTensorParallelSize = qkvIp;
       }

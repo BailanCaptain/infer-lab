@@ -64,10 +64,10 @@
   </g>
 
   <g font-size="12" text-anchor="middle" fill="#7a3a6a">
-    <text x="88" y="156">HCCS · 2×RoCE</text><text x="222" y="156">HCCS · 2×RoCE</text>
-    <text x="356" y="156" font-weight="700" fill="#936300">片内UB · RoCE#5</text><text x="490" y="156">HCCS · 2×RoCE</text>
-    <text x="88" y="258">HCCS · 2×RoCE</text><text x="222" y="258">HCCS · 2×RoCE</text>
-    <text x="356" y="258">HCCS · 2×RoCE</text><text x="490" y="258">HCCS · 2×RoCE</text>
+    <text x="88" y="156">机内互联 · 2×网口</text><text x="222" y="156">机内互联 · 2×网口</text>
+    <text x="356" y="156" font-weight="700" fill="#936300">片内互联 · 网口#5</text><text x="490" y="156">机内互联 · 2×网口</text>
+    <text x="88" y="258">机内互联 · 2×网口</text><text x="222" y="258">机内互联 · 2×网口</text>
+    <text x="356" y="258">机内互联 · 2×网口</text><text x="490" y="258">机内互联 · 2×网口</text>
   </g>
   <text x="289" y="295" text-anchor="middle" font-size="12" fill="#4d5652">注：<tspan font-family="var(--font-mono)" font-weight="600">dev0..15</tspan> 对应宿主机 <tspan font-family="var(--font-mono)" font-weight="600">/dev/davinci0..15</tspan>；容器严禁只挂单个 <tspan font-family="var(--font-mono)" font-weight="600">davinci0</tspan></text>
 
@@ -79,8 +79,8 @@
   <text x="586" y="151" font-size="12" fill="#17211f">② 反查物理卡：<tspan font-family="var(--font-mono)" font-weight="700" fill="#936300">5 // 2 = Card 2</tspan>（第 3 张卡）</text>
   <text x="586" y="176" font-size="12.5" fill="#8f3229">③ 成对挂载：须同挂同卡伙伴 <tspan font-family="var(--font-mono)" font-weight="700">davinci4,5</tspan></text>
   <text x="586" y="201" font-size="12.5" fill="#3a4f93">④ 机内链路：同卡裸片高速直连 + 机内 HCCS</text>
-  <text x="586" y="226" font-size="12.5" fill="#7a3a6a">⑤ 跨机端口：本裸片直出专属 RoCE 口 #5</text>
+  <text x="586" y="226" font-size="12.5" fill="#7a3a6a">⑤ 跨机端口：本裸片直出跨机网口 RoCE #5</text>
   <line x1="586" y1="241" x2="860" y2="241" stroke="#d8d8cf" stroke-width="1.1"/>
   <text x="586" y="262" font-size="12" font-weight="700" fill="#8f3229">✗ 误区：1 个 Device = 1 张物理板卡</text>
-  <text x="586" y="284" font-size="12" fill="#065f56">✓ 真相：Device 为最小 HBM 边界，A3 一卡两芯</text>
+  <text x="586" y="284" font-size="12" fill="#065f56">✓ 真相：Device 为最小显存边界，A3 一卡两芯</text>
 </svg>

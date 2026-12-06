@@ -12,6 +12,7 @@ import {
   type ModelViewId,
   parseExperienceFrameMessage,
   parseLegacyGlmSegment,
+  parseQwenStep,
   type QwenVariant,
   resolveExperienceBackTarget,
   resolveExperienceWikiContextLink,
@@ -125,6 +126,7 @@ export function ExperiencePage({ kind }: { kind: "model" | "hardware" }) {
   const edition = resolveModelEdition(params);
   const qwenVariant = resolveQwenVariant(params);
   const legacySegment = parseLegacyGlmSegment(params);
+  const qwenStep = parseQwenStep(params);
 
   const computedSrc =
     kind === "model"
@@ -134,6 +136,7 @@ export function ExperiencePage({ kind }: { kind: "model" | "hardware" }) {
           variant: qwenVariant,
           viewId: view.id,
           segment: legacySegment,
+          step: qwenStep,
         })
       : buildHardwareExperienceIframeSrc({
           baseUrl: import.meta.env.BASE_URL,
@@ -155,7 +158,7 @@ export function ExperiencePage({ kind }: { kind: "model" | "hardware" }) {
   const wikiContextLink = resolveExperienceWikiContextLink({ kind, params, backTarget });
 
   const [reloadNonce, setReloadNonce] = useState(0);
-  const baseIdentity = `${kind}:${edition}:${viewId}:${reloadNonce}`;
+  const baseIdentity = `${kind}:${edition}:${viewId}:${qwenStep ?? ""}:${reloadNonce}`;
   const defaultFrameKey = reloadNonce > 0 ? `${computedSrc}#reload=${reloadNonce}` : computedSrc;
 
   // Keep a stable-order list of at most 2 frames ([outgoing, active] during handoff, [active] at rest)

@@ -2776,6 +2776,13 @@ summary.wiki-toc-part-head::-webkit-details-marker {
   flex-shrink: 0;
 }
 
+@media (min-width: 1024px) {
+  .wiki-diagram-svg svg {
+    max-width: 100%;
+    flex-shrink: 1;
+  }
+}
+
 /* 能横滚时右边缘压一道渐隐，提示右边还有内容；拖到头就隐掉，免得像图被裁了 */
 .wiki-diagram-canvas {
   position: relative;

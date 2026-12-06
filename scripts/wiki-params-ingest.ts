@@ -41,7 +41,9 @@ export async function paramIngestCli(args: string[]) {
   const pages = loadPages(resolve("wiki")).pages;
   const bindings = parameterBindings(process.cwd());
   const rows = names.map((name) => {
-    const binding = bindings.find((b) => b.repo === data.repo && b.pageId === name && b.role !== "reference");
+    const binding = bindings.find(
+      (b) => b.repo === data.repo && b.pageId === name && b.role !== "reference" && b.role !== "not-param",
+    );
     const found = data.entries.filter(
       (p) =>
         p.name === name ||

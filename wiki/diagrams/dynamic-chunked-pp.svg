@@ -62,7 +62,7 @@
 <circle cx="35" cy="282" r="10.5" fill="#087f73"/>
 <text x="35" y="286.5" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">2</text>
 <text x="52" y="287" font-size="14" font-weight="700" fill="#17211f">动态按预计耗时切（fit_chunk）：16 块前厚后薄 → 每块恒为 1 格</text>
-<text x="872" y="286" text-anchor="end" font-family="var(--font-mono)" font-size="12" fill="#065f56">ProfilingChunkScheduler (v0.30.0，main 已移除)</text>
+<text x="872" y="286" text-anchor="end" font-family="var(--font-mono)" font-size="12" fill="#065f56">ProfilingChunkScheduler (v0.30.0，v0.34.0+ 已移除)</text>
 
 <text x="122" y="317" text-anchor="end" font-size="12.5" font-weight="700" fill="#17211f">输入切块</text>
 <!-- 16 progressive chunks scaled to 640px total: 160, 66, 51, 43, 38, 34, 32, 29, 27, 26, 24, 24, 22, 22, 21, 21 -->

@@ -10,6 +10,7 @@ import {
   resolveLinkGeometry,
   sketchUsage,
 } from "./figure";
+import { MONO } from "./scene";
 
 const BASE = { layout: "figure", id: "f", caption: "说明", size: [400, 200] } as const;
 
@@ -1326,7 +1327,7 @@ it("显式等宽文本（font: mono）：SVG 字体与碰撞/框宽/断行估宽
   const sansSvg = renderFigure(sansSpec);
   const monoSvg = renderFigure(monoSpec);
   expect(sansSvg).not.toContain("JetBrains Mono");
-  expect(monoSvg).toContain("font-family=\"'JetBrains Mono',ui-monospace,monospace\"");
+  expect(monoSvg).toContain(`font-family="${MONO}"`);
   expect(figureProblems(sansSpec)).toEqual([]);
 
   const monoProblems = figureProblems(monoSpec);
@@ -1338,9 +1339,7 @@ it("显式等宽文本（font: mono）：SVG 字体与碰撞/框宽/断行估宽
       texts: [{ at: [20, 60], text: "step_0 = a + b + c + d", size: 14, width: 110, font: "mono" }],
     }),
   );
-  expect(wrappedMono.match(/font-family="'JetBrains Mono',ui-monospace,monospace"/g)?.length).toBeGreaterThan(
-    1,
-  );
+  expect(wrappedMono.split(`font-family="${MONO}"`).length - 1).toBeGreaterThan(1);
 });
 
 it("figure 块默认使用柔和矿物浅底、1.4px 同色描边、深墨字色，并将标签字号抬升至至少 13px", () => {

@@ -18,7 +18,7 @@
   <line x1="14" y1="36" x2="886" y2="36" stroke="#b8bcb5" stroke-width="1.4"/>
 
   <!-- COLUMN 1: Static HBM (1/4 local shards on 4 cards) -->
-  <text x="16" y="60" font-size="14.5" font-weight="700" fill="#3a4f93">① 加载期二次切分（HBM 仅常驻 1/4）</text>
+  <text x="16" y="60" font-size="14" font-weight="700" fill="#3a4f93">① 加载期二次切分（显存 HBM 存 1/4）</text>
   <rect x="16" y="70" width="234" height="218" rx="9" fill="#e8edff" fill-opacity="0.45" stroke="#4c65b6" stroke-width="1.4"/>
 
   <!-- 4 rank shards stacked -->
@@ -36,20 +36,20 @@
   <g font-family="var(--font-mono)" font-size="13.5" font-weight="700" fill="#936300" text-anchor="middle">
     <text x="58" y="107">W₀</text><text x="108" y="151">W₁</text><text x="158" y="195">W₂</text><text x="208" y="239">W₃</text>
   </g>
-  <g font-size="13.5" fill="#3a4f93">
-    <text x="92" y="107">R0 local_tensor</text>
-    <text x="142" y="151">R1 local</text>
-    <text x="42" y="195">R2 local</text>
-    <text x="42" y="239">R3 local_tensor</text>
+  <g font-size="13" fill="#3a4f93">
+    <text x="92" y="107">卡 0 本地分片</text>
+    <text x="142" y="151">卡 1 分片</text>
+    <text x="42" y="195">卡 2 分片</text>
+    <text x="42" y="239">卡 3 本地分片</text>
   </g>
-  <text x="133" y="274" text-anchor="middle" font-size="12" fill="#3a4f93">含逐通道量化 scale（gather_specs）</text>
+  <text x="133" y="274" text-anchor="middle" font-size="12" fill="#3a4f93">含逐通道量化缩放（gather_specs）</text>
 
   <!-- Arrow: all_gather_async overlapped with compute -->
   <path d="M 250 178 L 328 178" fill="none" stroke="#9a4b86" stroke-width="2.4" marker-end="url(#ws-plum)"/>
-  <text x="289" y="154" text-anchor="middle" font-size="13.5" font-weight="700" fill="#7a3a6a">异步拉齐</text>
-  <text x="289" y="172" text-anchor="middle" font-family="var(--font-mono)" font-size="13.5" fill="#7a3a6a">AG_async</text>
-  <text x="289" y="200" text-anchor="middle" font-size="13.5" fill="#66716d">与前置计算</text>
-  <text x="289" y="218" text-anchor="middle" font-size="13.5" fill="#66716d">并行重叠</text>
+  <text x="289" y="154" text-anchor="middle" font-size="13" font-weight="700" fill="#7a3a6a">异步拉齐</text>
+  <text x="289" y="172" text-anchor="middle" font-size="12" fill="#7a3a6a">异步全收集</text>
+  <text x="289" y="200" text-anchor="middle" font-size="13" fill="#66716d">与前置计算</text>
+  <text x="289" y="218" text-anchor="middle" font-size="13" fill="#66716d">并行重叠</text>
 
   <!-- COLUMN 2: Shared full_pools buffer reused across layers -->
   <text x="336" y="60" font-size="14.5" font-weight="700" fill="#7a3a6a">② 跨层共享全量缓冲池（full_pools）</text>
@@ -66,13 +66,13 @@
   <g font-family="var(--font-mono)" font-size="14" font-weight="700" fill="#936300" text-anchor="middle">
     <text x="381" y="135">W₀</text><text x="440" y="135">W₁</text><text x="499" y="135">W₂</text><text x="558" y="135">W₃</text>
   </g>
-  <text x="470" y="174" text-anchor="middle" font-family="var(--font-mono)" font-size="13.5" font-weight="700" fill="#17211f">full_tensor（不逐层重 malloc）</text>
+  <text x="470" y="174" text-anchor="middle" font-size="13" font-weight="700" fill="#17211f"><tspan font-family="var(--font-mono)">full_tensor</tspan>（不逐层重复申请显存）</text>
 
   <!-- Layer reuse strip showing Layer 0 -> Layer 1 -> Layer L -->
   <rect x="346" y="190" width="248" height="84" rx="6" fill="#ffffff" stroke="#9a4b86" stroke-width="1.2" stroke-dasharray="5 3"/>
   <text x="470" y="212" text-anchor="middle" font-size="12.5" font-weight="700" fill="#7a3a6a">按 (prefix, attr, dtype, shape) 复用：</text>
   <text x="470" y="236" text-anchor="middle" font-family="var(--font-mono)" font-size="12" fill="#17211f">Layer 0 → Layer 1 → … → Layer L</text>
-  <text x="470" y="260" text-anchor="middle" font-size="13.5" fill="#4d5652">上一层未 wait 完前禁止重入拉齐</text>
+  <text x="470" y="260" text-anchor="middle" font-size="13" fill="#4d5652">上一层未等待完成前禁止重入拉齐</text>
 
   <!-- Arrow: tensor.set_() zero-copy switch -->
   <path d="M 604 156 L 638 156" fill="none" stroke="#087f73" stroke-width="2.4" marker-end="url(#ws-teal)"/>
@@ -99,8 +99,8 @@
 
   <rect x="16" y="320" width="444" height="126" rx="9" fill="#ece9df" fill-opacity="0.65" stroke="#b8bcb5" stroke-width="1.3"/>
   <text x="26" y="346" font-size="13.5" font-weight="700" fill="#17211f">量化方法接入两张显式清单（supports_weight_switch = True）</text>
-  <text x="26" y="374" font-size="12.5" fill="#17211f">• <tspan font-family="var(--font-mono)" font-weight="700" fill="#7a3a6a">weight_switch_gather_specs</tspan>：权重本体与逐通道 scale（跨卡拼）</text>
-  <text x="26" y="400" font-size="12.5" fill="#17211f">• <tspan font-family="var(--font-mono)" font-weight="700" fill="#3a4f93">weight_switch_repeat_specs</tspan>：各卡同值元数据（本地 repeat）</text>
+  <text x="26" y="374" font-size="12" fill="#17211f">• <tspan font-family="var(--font-mono)" font-weight="700" fill="#7a3a6a">weight_switch_gather_specs</tspan>：权重与量化缩放（跨卡拼齐）</text>
+  <text x="26" y="400" font-size="12" fill="#17211f">• <tspan font-family="var(--font-mono)" font-weight="700" fill="#3a4f93">weight_switch_repeat_specs</tspan>：各卡同值元数据（本地复制）</text>
   <text x="26" y="426" font-size="13" fill="#4d5652">保持该线性层原有前向通信组不变，仅切分加载态显存</text>
 
   <rect x="474" y="320" width="412" height="126" rx="9" fill="#fff0e9" stroke="#b54237" stroke-width="1.3"/>

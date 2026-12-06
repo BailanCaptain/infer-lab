@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 412" width="1160" height="412" role="img" aria-label="Async scheduling 三轨硬件比例甘特图：对比同步 3 步 13 格的跨步气泡与异步 3 步 11 格的 Host CPU、NPU 计算流与 D2H 拷贝流重叠，标出输出占位记账与卡上补真值" font-family="var(--font-sans)">
-  <title>Async Scheduling 三轨比例甘特：CPU 预排记占位（-1）→ 卡上就地补真值 → 拷贝流异步回传</title>
-  <desc>关联源码符号：AsyncScheduler, _update_after_schedule, _update_request_with_output, num_output_placeholders, _spec_token_placeholders, profiling_chunk_config, ProfilingChunkAsyncScheduler, batch_job_sched_config</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 412" width="1160" height="412" role="img" aria-label="异步调度三轨硬件比例甘特图：对比同步 3 步 13 格的跨步气泡与异步 3 步 11 格的主机 CPU、NPU 计算流与卡到主机回传流重叠，标出输出占位记账与卡上补真值" font-family="var(--font-sans)">
+  <title>异步调度三轨比例甘特：CPU 预排记占位（-1）→ 卡上就地补真值 → 卡到主机回传流异步销账</title>
+  <desc>关联源码符号与术语：Async Scheduling, AsyncScheduler, Host CPU, D2H, prefill, token, placeholders, _update_after_schedule, _update_request_with_output, num_output_placeholders, _spec_token_placeholders, profiling_chunk_config, ProfilingChunkAsyncScheduler, batch_job_sched_config</desc>
   <defs>
     <marker id="as-arr-t" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
       <path d="M 0 1 L 9 5 L 0 9 z" fill="#087f73"/>
@@ -16,7 +16,7 @@
   <rect x="0" y="0" width="1160" height="412" fill="#fbfaf6"/>
 
   <!-- Header + Legend -->
-  <text x="16" y="26" font-size="16.5" font-weight="700" fill="#17211f">Async Scheduling 多轨比例甘特：CPU 预排记占位（-1）→ 卡上就地补真值 → 拷贝流异步回传</text>
+  <text x="16" y="26" font-size="16.5" font-weight="700" fill="#17211f">异步调度多轨比例甘特：CPU 预排记占位（-1）→ 卡上就地补真值 → 拷贝流异步回传</text>
   <text x="16" y="45" font-size="12.5" fill="#66716d">示意时间尺：1 格 = 72 px（CPU 排步 1 格 / NPU 计算 3 格）；同步 3 步共 13 格，异步连续压缩至 11 格（消除跨步气泡）</text>
 
   <rect x="14" y="56" width="1132" height="26" rx="6" fill="#ece9df" stroke="#d8d8cf" stroke-width="1"/>
@@ -25,7 +25,7 @@
   <rect x="236" y="63" width="12" height="12" rx="2" fill="#e8edff" stroke="#4c65b6" stroke-width="1.1"/>
   <text x="254" y="73" font-size="12" fill="#3a4f93">NPU 计算流（前向 + 采样）</text>
   <rect x="424" y="63" width="12" height="12" rx="2" fill="#ddf4ef" stroke="#087f73" stroke-width="1.1"/>
-  <text x="442" y="73" font-size="12" fill="#065f56">卡上就地补真值 / 拷贝流 D2H</text>
+  <text x="442" y="73" font-size="12" fill="#065f56">卡上补真值 / 卡到主机回传</text>
   <rect x="632" y="63" width="12" height="12" rx="2" fill="#f7e7f2" stroke="#9a4b86" stroke-width="1.1"/>
   <text x="650" y="73" font-size="12" fill="#7a3a6a">销账（减占位 / 建前缀缓存）</text>
   <rect x="836" y="63" width="12" height="12" rx="2" fill="url(#as-hatch)" stroke="#b54237" stroke-width="1.1"/>
@@ -91,12 +91,12 @@
 
   <!-- PANEL B: ASYNC 3-TRACK HARDWARE GANTT (y=198..400) -->
   <rect x="14" y="198" width="1132" height="202" rx="8" fill="#ddf4ef" fill-opacity="0.24" stroke="#087f73" stroke-width="1.3"/>
-  <text x="26" y="220" font-size="13" font-weight="700" fill="#065f56">B. 异步三轨重叠（V1 PP=1 为 2 批；V2 为 pp+1）</text>
+  <text x="26" y="220" font-size="13" font-weight="700" fill="#065f56">B. 异步三轨重叠（一代流水=1 为 2 批；二代为段数+1）</text>
   <text x="1134" y="220" text-anchor="end" font-size="12.5" font-weight="700" fill="#065f56">3 步缩至 11 格（省 2 格气泡 · NPU 背靠背零空等）</text>
 
-  <text x="26" y="256" font-size="12.5" font-weight="700" font-family="var(--font-mono)" fill="#936300">Host CPU 调度</text>
-  <text x="26" y="310" font-size="12.5" font-weight="700" font-family="var(--font-mono)" fill="#3a4f93">NPU 计算流</text>
-  <text x="26" y="360" font-size="12.5" font-weight="700" font-family="var(--font-mono)" fill="#065f56">D2H 拷贝流</text>
+  <text x="26" y="256" font-size="12.5" font-weight="700" fill="#936300">主机 CPU 调度</text>
+  <text x="26" y="310" font-size="12.5" font-weight="700" fill="#3a4f93">NPU 计算流</text>
+  <text x="26" y="360" font-size="12.5" font-weight="700" fill="#065f56">卡到主机回传流</text>
 
   <!-- Track 1: Host CPU -->
   <rect x="156" y="234" width="72" height="38" rx="5" fill="#fff4cf" stroke="#c78300" stroke-width="1.3"/>
@@ -104,7 +104,7 @@
 
   <rect x="234" y="234" width="144" height="38" rx="5" fill="#fff4cf" stroke="#c78300" stroke-width="1.4"/>
   <text x="306" y="250" text-anchor="middle" font-size="12" font-weight="700" fill="#936300">提前排 k+1（槽填 -1）</text>
-  <text x="306" y="266" text-anchor="middle" font-size="12" fill="#66716d">placeholders += 1</text>
+  <text x="306" y="266" text-anchor="middle" font-size="12" fill="#66716d">占位计数 +1</text>
 
   <rect x="480" y="234" width="160" height="38" rx="5" fill="#f7e7f2" stroke="#9a4b86" stroke-width="1.4"/>
   <text x="560" y="250" text-anchor="middle" font-size="12" font-weight="700" fill="#7a3a6a">收 k 销账 + 排 k+2</text>
@@ -132,7 +132,7 @@
 
   <!-- Track 3: Async D2H Copy Stream -->
   <rect x="444" y="340" width="44" height="28" rx="4" fill="#ddf4ef" stroke="#087f73" stroke-width="1.3"/>
-  <text x="466" y="358" text-anchor="middle" font-size="12" font-weight="700" fill="#065f56">D2H k</text>
+  <text x="466" y="358" text-anchor="middle" font-size="12" font-weight="700" fill="#065f56">回传k</text>
 
   <rect x="660" y="340" width="44" height="28" rx="4" fill="#ddf4ef" stroke="#087f73" stroke-width="1.3"/>
   <text x="682" y="358" text-anchor="middle" font-size="12" font-weight="700" fill="#065f56">k+1</text>
@@ -148,5 +148,5 @@
   <path d="M 704 354 L 718 354 L 718 332 L 672 332 L 672 274 L 694 274" fill="none" stroke="#087f73" stroke-width="1.4" stroke-dasharray="4 2" marker-end="url(#as-arr-t)"/>
   <path d="M 920 354 L 934 354 L 934 274" fill="none" stroke="#087f73" stroke-width="1.4" stroke-dasharray="4 2" marker-end="url(#as-arr-t)"/>
 
-  <text x="26" y="390" font-size="12" fill="#4d5652">注：分块 prefill 中间段不记占位；真 token 留在卡上直接抄入下步输入，另走拷贝流 D2H 回传销账；强制清空抢占时占位转待丢弃计数</text>
+  <text x="26" y="390" font-size="12" fill="#4d5652">注：分块预填充中间段不记占位；真词元留在卡上直接抄入下步输入，另走卡到主机回传流销账；强制清空抢占时占位转待丢弃计数</text>
 </svg>

@@ -8,7 +8,7 @@ const registry = JSON.parse(readFileSync("src/content/wiki/registry.json", "utf8
 test("记录长页首次打开与再次切回的时间", async ({ page }, info) => {
   // Measure the article bundle without a different API publication changing it mid-sample.
   await page.route("**/api/wiki/pages", (route) => route.abort());
-  await page.goto("/#/wiki/learning-guide");
+  await page.goto("/#/wiki/request-overview");
   await expect(page.getByTestId("wiki-body")).toBeVisible();
   const samples = [];
   for (const id of [

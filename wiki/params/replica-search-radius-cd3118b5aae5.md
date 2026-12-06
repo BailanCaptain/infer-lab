@@ -5,7 +5,7 @@ type: param
 origin: seed
 evidence: C
 summary: >-
-  STAIR 分阶段副本数搜索中每段的预算试探半径：以贪心分配给该组的额外副本位个数为中心，向少与多两侧各试至多本值个取值并按可行区间裁剪；默认 8，合法范围 0–32，设为 0 只试贪心中心预算（不关闭 EPLB）。v0.30.0 与 main 已接入 MRv2。
+  STAIR 分阶段副本数搜索中每段的预算试探半径：以贪心分配给该组的额外副本位个数为中心，向少与多两侧各试至多本值个取值并按可行区间裁剪；默认 8，合法范围 0–32，设为 0 只试贪心中心预算（不关闭 EPLB）。
 aliases:
   - stair_config.replica_search_radius
   - 副本搜索半径
@@ -17,83 +17,33 @@ relations:
     note: 副本数搜索的完整走法（分组、逐组选择、从现状挪向目标）写在那一页，本页只讲「每次试几个取值」
   - to: stair-config-cca9e594a052
     kind: builds-on
-    note: 这是 stair_config 的一个子键；搜索规模的推导、钉点上写了为什么起不来，都在父参数页
+    note: 这是 stair_config 的一个子键；搜索规模的推导与配置入口都在父参数页
   - to: ascend-config-system
     kind: builds-on
-    note: >-
-      该参数必须嵌在 additional_config.eplb_config.stair_config 中，依赖 AscendConfig
-      的分层解析机制；已有关系尚未声明此方向。
+    note: 该参数必须嵌在 additional_config.eplb_config.stair_config 中，依赖 AscendConfig 的分层解析机制
 verified:
-  - releases/v0.23.0
-  - releases/v0.26.0rc
   - releases/v0.30.0
-  - main
-updated: 2026-11-19T00:00:00.000Z
+updated: '2026-12-02'
 legacyAnchors:
   一句话: 它管什么每段试哪些预算值
   为什么存在: 为什么要在贪心附近试探与示意走读
   开了的代价: 半径增减的代价与零冗余边界
   半径增减的代价边界与放到-glm-双机: 半径增减的代价与零冗余边界
 sources:
-  - >-
-    vllm-ascend@8d4409d6256d8a6729140ddcc0d1889e3f96cdd6:vllm_ascend/ascend_config.py#L225
-  - 'vllm-ascend@4d1412d1:vllm_ascend/ascend_config.py#L210-L211'
-  - 'vllm-ascend@4d1412d1:vllm_ascend/ascend_config.py#L256-L257'
-  - 'vllm-ascend@4d1412d1:vllm_ascend/distributed/eplb/policy/stair.py#L254-L262'
-  - 'vllm-ascend@4d1412d1:vllm_ascend/distributed/eplb/policy/stair.py#L278-L303'
-  - 'vllm-ascend@4d1412d1:vllm_ascend/ascend_config.py#L233-L238'
-  - 'vllm-ascend@4d1412d1:vllm_ascend/distributed/eplb/policy/stair.py#L304-L321'
-  - >-
-    vllm-ascend@9f9da5562089280a7f01c3d03e855b258e372807:vllm_ascend/ascend_config.py#L213
-  - >-
-    vllm-ascend@75bfb762267c86fbec4cf3458ce08a094c0a4c72:vllm_ascend/ascend_config.py#L222
-  - >-
-    vllm-ascend@2581a69bcc16ee6af56e72985a15799bb5f61808:vllm_ascend/ascend_config.py#L223
-  - >-
-    raw:sha256-acfa23238086d36edf2d39c744d6a86a4f03ff138805956c525353eb009de42f.md#L1-L96
-  - 'vllm-ascend@7d825229:vllm_ascend/ascend_config.py#L224-L259'
-  - 'vllm-ascend@7d825229:vllm_ascend/distributed/eplb/policy/stair.py#L461-L468'
-  - >-
-    vllm-ascend@7d825229:vllm_ascend/distributed/eplb/policy/stair.py#L1149-L1162
-  - 'vllm-ascend@7d825229:vllm_ascend/worker/v2/eplb.py#L45-L59'
-  - >-
-    vllm-ascend@7d825229c77025cfb185a010c25819c1214b9450:vllm_ascend/ascend_config.py#L225
-  - >-
-    vllm-ascend@01741ac93f1c3c6241a90b19c14dc58b093eb49c:vllm_ascend/ascend_config.py#L226
-  - >-
-    vllm-ascend@c09d3e20b9c45c80b34ae3781440d90904a44023:vllm_ascend/ascend_config.py#L223
+  - 'vllm-ascend@c09d3e20b9c45c80b34ae3781440d90904a44023:vllm_ascend/ascend_config.py#L223'
   - 'vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L223-L256'
   - 'vllm-ascend@c09d3e20:vllm_ascend/distributed/eplb/policy/stair.py#L465-L533'
   - 'vllm-ascend@c09d3e20:vllm_ascend/distributed/eplb/policy/stair.py#L1157-L1166'
   - 'vllm-ascend@c09d3e20:vllm_ascend/worker/v2/eplb.py#L37-L60'
   - 'vllm-ascend@c09d3e20:docs/source/user_guide/feature_guide/expert_parallelism_load_balancer.md#L437-L456'
-  - 'vllm-ascend@8d6180e2:vllm_ascend/ascend_config.py#L230-L263'
-  - 'vllm-ascend@8d6180e2:docs/source/user_guide/feature_guide/expert_parallelism_load_balancer.md#L233-L252'
 rawSources:
-  - >-
-    raw/sha256-1aa8655fe7ae8108619083e6d270af174771aee2760cba56fafd6c548c5514f8.md
-  - >-
-    raw/sha256-65d54946941ea330e074d4e1af21a89adb32a93b429eded382abc0e76d278ed8.md
-  - >-
-    raw/sha256-7436bca2da55bc360fe67512927c3c9d50eab079a7e874139be1e5a94bbc55ce.md
-  - >-
-    raw/sha256-acfa23238086d36edf2d39c744d6a86a4f03ff138805956c525353eb009de42f.md
-  - >-
-    raw/sha256-c464f43f6b53bd43e74846ad95a26448484a9ba179597922409ed7774ce99fff.md
-  - >-
-    raw/sha256-c72498576a170455c135d749651303ce5defbeb08b46a62e6c257bd2f15dcced.md
-  - >-
-    raw/sha256-c972368829e7e384b3c21d0815797ac0f5e2be6ddf069b67ecd9ccc8e557e677.md
-  - >-
-    raw/sha256-e224a73e7bf7fcecea30207720d1ad2c4b83c8765a0247f4b252b2fa35c9796d.md
-  - >-
-    raw/sha256-ebc514e0f60b58ff8115eb677ddc78fa222976b6c86c214942a1d9f8502a3fe7.md
+  - raw/sha256-e224a73e7bf7fcecea30207720d1ad2c4b83c8765a0247f4b252b2fa35c9796d.md
 ---
 ## 它管什么，每段试哪些预算值？
 
-给热门专家分冗余副本时，每一组专家都要先决定**「本组拿几个额外位置」**：规划器先看贪心规则会分给本组几个，再由 `replica_search_radius` 控制向少拿、多拿两侧各多试几种可能（超出可行范围的值直接裁掉）。
+给热门专家分冗余副本时，**STAIR**（[Model Runner V2（MRv2）](../concepts/model-runner-v2.md) 默认的动态 [EPLB（专家并行负载均衡）](../concepts/eplb.md) 规划算法）在每一组专家上都要先决定**「本组拿几个额外位置」**：规划器先看贪心规则会分给本组几个，再由 `replica_search_radius` 控制向少拿、多拿两侧各多试几种可能（超出可行范围的值直接裁掉）。
 
-它是 [stair_config](stair-config-cca9e594a052.md) 下的整数参数，默认 `8`（每个状态在一组上至多试 $2 \times 8 + 1 = 17$ 个取值），合法范围 `0–32`。常规十几槽以内的冗余规模保持默认 `8` 即可覆盖大部分合法选择；设为 `0` 时只试贪心给的那一个数——不会关闭整个 EPLB，目标只剩纯贪心方案（从现状朝它增量挪动途中的中间步仍保留为候选）。完整搜索走法见 [replica_search_num_stages](replica-search-num-stages-e4b10925ff97.md#副本数搜索完整走法与手算例子)。`v0.30.0` 与 `main` 已在 MRv2 STAIR 中读取该键；`v0.23.0` 与 `v0.26.0rc`（及历史旧镜像）无 `stair_config`，写入直接启动报错（见 [stair_config](stair-config-cca9e594a052.md)）。
+它是 [stair_config](stair-config-cca9e594a052.md) 下的整数参数，默认 `8`（每个状态在一组上至多试 $2 \times 8 + 1 = 17$ 个取值），合法范围 `0–32`。常规十几槽以内的冗余规模保持默认 `8` 即可覆盖大部分合法选择；设为 `0` 时只试贪心给的那一个数——不会关闭整个 EPLB，目标只剩纯贪心方案（从现状朝它增量挪动途中的中间步仍保留为候选）。完整搜索走法见 [replica_search_num_stages](replica-search-num-stages-e4b10925ff97.md#副本数搜索完整走法与手算例子)（启用前提见 [stair_config](stair-config-cca9e594a052.md)）。
 
 ## 事实表
 
@@ -116,6 +66,7 @@ file: param-stair-replica-search-tree
 ```
 
 如上图 B 区所示（教学示意，非实测）：假设某段还剩 `6` 个额外副本位待分，贪心分给本组 `4` 个，后续各组容量充足，因此合法区间为 `0–6`：
+
 - **半径 `2`**：由近到远试 `4, 3, 5, 2, 6` 共 `5` 个取值；
 - **半径 `8`**：区间两端早已到头，有效预算就是 `0–6` 全部 `7` 个。
 
@@ -132,28 +83,21 @@ file: param-stair-replica-search-tree
 
 ## 对照源码
 
-下表对照 `stair_config.replica_search_radius` 在四个固定版本快照上的半径校验、区间裁剪与阶段展开消费：
-
-| 项 | v0.23.0 (`2c59ff10`) | v0.26.0rc (`2ed6cbba`) | v0.30.0 (`c09d3e20`) | main (`8d6180e2`) | 意味着什么 |
-| --- | --- | --- | --- | --- | --- |
-| 字段与范围 | 无（无 `stair_config`） | 无 | `StairConfig.replica_search_radius: int = 8`，合法 `0..32` [C18][C19] | 同左 [C24] | 写负数、超 32 或布尔值均在建配置时抛 `ValueError` |
-| 枚举与裁剪接入 | — | — | MRv2 controller 接入，`_candidate_group_budgets` 遍历 `0..radius` 并按合法区间过滤，`_expand_replica_search_stage` 仅对有效预算展开 [C20][C21][C22] | 同左（`stair.py` 零 diff） | 区间被覆盖后不会提前退出距离循环，但不会多余展开副本分配 [!] |
-
-- **算法与推演核对**：`v0.30.0` 与 `main` 共用 `stair.py#L465-L533`（`_candidate_group_budgets` 与 `_expand_replica_search_stage`，[C20]）及 `#L1157-L1166`（`plan_layer` 传入 `budget_radius`，[C21]）。写 `0` 只剩贪心目标、半径超过待分位置数不增有效候选、大半径配小束宽徒增打分以及 GLM 零冗余仅试 `0` 均为静态推导 [D]。
-- **官方文档**：`v0.30.0`（`expert_parallelism_load_balancer.md#L437-L456`，[S23]）与 `main`（`#L233-L252`，[S25]）均记录默认 `8` 与范围 `0–32`。
+- **字段、裁剪与展开实现（`v0.30.0` 基线）**：`StairConfig.replica_search_radius` 声明与 `0..32` 校验见 `ascend_config.py#L223-L256` [C1][C2]；MRv2 控制器接入见 `worker/v2/eplb.py#L37-L60` [C5]；`_candidate_group_budgets` 遍历 `0..radius` 并按合法区间过滤、`_expand_replica_search_stage` 仅对有效预算展开见 `stair.py#L465-L533` [C3][!]，`plan_layer` 传入 `budget_radius` 见 `stair.py#L1157-L1166` [C4]。
+- **推导核对**：写 `0` 只剩贪心目标、半径超过待分位置数不增有效候选、大半径配小束宽徒增打分以及零冗余仅试 `0` 均为静态推导 [D]。
+- **官方文档**：`v0.30.0` 官方文档 `expert_parallelism_load_balancer.md#L437-L456` 记录默认 `8` 与范围 `0–32` [S6]。
 - **待核**：本工作区无 NPU 实机环境，尚无不同 `replica_search_radius` 下的规划耗时与峰均比改善实测对照。
 
 ## 版本谱系
 
-范围限定为 `vllm_ascend/ascend_config.py` 中的 `StairConfig.replica_search_radius` 字段定义。定义存在不等于配置可写或运行时可用；行为条件见本页正文。未核定字段的精确引入／移除提交，不以同名文本的历史代替。
+范围限定为 `vllm_ascend/ascend_config.py` 中的 `StairConfig.replica_search_radius` 字段定义。定义存在不等于配置可写或运行时可用；行为条件见本页正文与四版本演进对照。
 
 | 版本 | 定义是否存在 | 固定提交 |
 | --- | --- | --- |
-| main | 有 | `8d6180e2` |
-| releases/v0.23.0 | 无 | `2c59ff10` |
-| releases/v0.26.0rc | 无 | `2ed6cbba` |
-| releases/v0.30.0rc2 | 有 | `7d825229` |
 | releases/v0.30.0 | 有 | `c09d3e20` |
+| releases/v0.32.0rc | 有 | `8b228fa5` |
+| releases/v0.34.0 | 有 | `7f89bbb5` |
+| main | 有 | `9228f19e` |
 
 ## 参数定义（自动生成）
 
@@ -165,7 +109,7 @@ file: param-stair-replica-search-tree
 | 所属类 | `StairConfig` |
 | 类型 | `int` |
 | 默认表达式 | `8` |
-| 定义 | `vllm_ascend/ascend_config.py:223` [C18] |
+| 定义 | `vllm_ascend/ascend_config.py:223` [C1] |
 | 版本 | releases/v0.30.0 · c09d3e20b9c45c80b34ae3781440d90904a44023 |
 
 字段注释：

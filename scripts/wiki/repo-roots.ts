@@ -51,3 +51,25 @@ export function configuredRefs(root: string): Record<string, Record<string, stri
   }
   return out;
 }
+
+/** 全部 seeds 里登记过的命名 pins：仓库名 → { pin 名 → 完整 40 位提交 }。同名 pin 不一致就报错。 */
+export function configuredPins(root: string): Record<string, Record<string, string>> {
+  const dir = join(root, "wiki/seeds");
+  const out: Record<string, Record<string, string>> = {};
+  if (!existsSync(dir)) return out;
+  for (const file of readdirSync(dir)
+    .filter((f) => /\.ya?ml$/.test(f))
+    .sort()) {
+    for (const [name, repo] of Object.entries(parseSeeds(readFileSync(join(dir, file), "utf8")).repos)) {
+      if (!repo.pins) continue;
+      const pins = out[name] ?? {};
+      for (const [pin, commit] of Object.entries(repo.pins)) {
+        if (pins[pin] && pins[pin] !== commit)
+          throw new Error(`仓库 ${name} 的 pin ${pin} 在不同 seeds 里钉的提交不一致`);
+        pins[pin] = commit;
+      }
+      out[name] = pins;
+    }
+  }
+  return out;
+}

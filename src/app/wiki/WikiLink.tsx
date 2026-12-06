@@ -11,8 +11,22 @@ export function expandAncestorDetails(target: Element): void {
   }
 }
 
+const anchorHighlightTimers = new WeakMap<Element, ReturnType<typeof setTimeout>>();
+
+/** 给锚点落地标题加上 1.8s 的暖色左栏高亮，重复对齐时不叠加旧计时器 */
+function flashAnchorTarget(el: Element): void {
+  const prev = anchorHighlightTimers.get(el);
+  if (prev !== undefined) clearTimeout(prev);
+  el.classList.add("is-anchor-target");
+  const timer = setTimeout(() => {
+    el.classList.remove("is-anchor-target");
+    anchorHighlightTimers.delete(el);
+  }, 1800);
+  anchorHighlightTimers.set(el, timer);
+}
+
 /** 滚到 `#锚点` 对应的标题（id 由 anchors.ts 生成）；命中收起的折叠区时先自动展开 */
-export function scrollToWikiFragment(hash: string): boolean {
+export function scrollToWikiFragment(hash: string, options?: { readonly highlight?: boolean }): boolean {
   const id = fragmentId(hash);
   if (!id) return false;
   const target = document.getElementById(id);
@@ -22,6 +36,9 @@ export function scrollToWikiFragment(hash: string): boolean {
     ? (target.closest("h1,h2,h3,h4,h5,h6") ?? target)
     : target;
   scrollTarget.scrollIntoView({ block: "start" });
+  if (options?.highlight !== false) {
+    flashAnchorTarget(scrollTarget);
+  }
   return true;
 }
 
@@ -98,10 +115,14 @@ export function WikiContentLink({
             });
             return;
           }
-          // 同页重复点击同一锚点（或已在该锚点地址）时浏览器不发 hash 变更，手动补展开与滚动
-          requestAnimationFrame(() => {
-            scrollToWikiFragment(targetFragment);
-          });
+          // 仅同页跳转（浏览器不触发跨页重载）时立即补展开与滚动；跨页跳转交给目标页 Article 在内容就绪后对齐
+          const isSamePage =
+            !routePageRawId || routePageRawId === currentId || resolvedTarget?.id === currentId;
+          if (isSamePage) {
+            requestAnimationFrame(() => {
+              scrollToWikiFragment(targetFragment);
+            });
+          }
         }}
       >
         {children}

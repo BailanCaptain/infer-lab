@@ -14,7 +14,12 @@ import {
   type WeightPrecision,
 } from "../../sim/modelspec/deployCalculator";
 import { extractStructuralHfConfig, parseHfConfig } from "../../sim/modelspec/parseHfConfig";
-import type { AscendFamily, CudaGraphMode, RuleVersion } from "../../sim/rules/types";
+import {
+  type AscendFamily,
+  type AscendTargetVersion,
+  type CudaGraphMode,
+  isAscendTargetVersion,
+} from "../../sim/rules/types";
 
 export const MAX_DEPLOY_OVERLAY_PARAM_CHARS = 4096;
 export const MAX_DEPLOY_OVERLAY_RANKS = 4096;
@@ -237,7 +242,7 @@ export interface HardwareDeployCalculatorRoundTrip {
   readonly prefillTokens?: number | undefined;
   readonly decodeBatchSize?: number | undefined;
   readonly decodeContextLen?: number | undefined;
-  readonly version?: Extract<RuleVersion, "v0.30.0" | "main"> | undefined;
+  readonly version?: AscendTargetVersion | undefined;
 }
 
 export interface HardwareDeployOverlayPayload {
@@ -363,7 +368,7 @@ export function encodeHardwareDeployOverlay(payload: HardwareDeployOverlayPayloa
     if (c.decodeContextLen !== undefined && c.decodeContextLen !== 4096) {
       wire.dc = Math.trunc(c.decodeContextLen);
     }
-    if (c.version === "main") wire.vr = "main";
+    if (c.version && c.version !== "v0.30.0") wire.vr = c.version;
   }
   return encodeBase64UrlUtf8(JSON.stringify(wire));
 }
@@ -573,7 +578,7 @@ export function parseHardwareDeployOverlay(
     calc.decodeContextLen = dc;
   }
   if (obj.vr !== undefined) {
-    if (obj.vr !== "v0.30.0" && obj.vr !== "main") return null;
+    if (!isAscendTargetVersion(obj.vr)) return null;
     calc.version = obj.vr;
   }
 
@@ -1749,7 +1754,7 @@ export interface BuildHardwareDeployFromCommandOptions {
   readonly cardId?: AscendCalcCardId | null | undefined;
   readonly hardwareFamily?: AscendFamily | null | undefined;
   readonly weightPrecisionOverride?: WeightPrecision | undefined;
-  readonly version?: Extract<RuleVersion, "v0.30.0" | "main"> | undefined;
+  readonly version?: AscendTargetVersion | undefined;
   readonly preserveParams?: URLSearchParams | undefined;
   /** 允许在存在配置阻断 / OOM 时仍构建 3D 显存与切分预览（供 ConfigDoctor 直观展示超限红柱） */
   readonly allowBlocked?: boolean | undefined;
@@ -1936,7 +1941,7 @@ export function buildHardwareDeployHrefFromCommand(
   const rawSource = typeof commandOrParsed === "string" ? commandOrParsed : commandOrParsed.rawText;
   if (hasUnsupportedShellSyntaxOrMultiCommand(rawSource)) return null;
 
-  const version: Extract<RuleVersion, "v0.30.0" | "main"> = options?.version ?? "v0.30.0";
+  const version: AscendTargetVersion = options?.version ?? "v0.30.0";
   const parsed =
     typeof commandOrParsed === "string"
       ? parseVllmServeCommand(commandOrParsed, { version })

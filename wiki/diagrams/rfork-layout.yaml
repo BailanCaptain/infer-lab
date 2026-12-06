@@ -1,14 +1,14 @@
 mode: native-svg
 id: rfork-layout
 caption: >-
-  RFork 张量布局双路径与采集范围对照：上栏按量化、weight_nz_mode == 2 或硬件 FORCE_NZ 三条件分流「转好布局再搬」（先空壳后处理并 NPU 同步再直读，沿用登记）与「先读后处理」（先核清单调视图直读，再跳过未量化 MoE 重复转置做适用后处理并重登显存）；下栏对照分层 BFS 采集覆盖的参数、buffer、impl 与公开属性派生权重（W_UV / W_UK_T、FP32 scale 副本）及 _RUNTIME_ONLY_TENSOR_NAMES 三项运行期排除名单。
+  RFork 张量布局双路径与采集范围对照：上栏按是否开启量化、权重分形排布开关 weight_nz_mode == 2 或硬件强制分形策略 FORCE_NZ 三项条件，分流「先转好布局再借权重」（先对空骨架做加载后处理并等 NPU 流同步完成，再按地址直读并直接沿用登记）与「先借权重再做后处理」（先核对清单并按需改视图直读，再跳过未量化专家层重复转置、发布新源前重新登记显存）；下栏对照共享内核 weight_state.py 两阶段最短路径广度优先采集涵盖的参数表、缓冲区、算子实现对象与公开属性派生权重，以及三项运行期本机工作区排除名单。
 size: [900, 570]
 pins:
-  - source: vllm-ascend@8d6180e2:vllm_ascend/model_loader/rfork/rfork_loader.py#L729-L746
+  - source: vllm-ascend@9228f19e:vllm_ascend/model_loader/rfork/rfork_loader.py#L729-L746
     symbols: [_requires_processed_layout_transfer]
-  - source: vllm-ascend@8d6180e2:vllm_ascend/model_loader/rfork/rfork_loader.py#L816-L875
+  - source: vllm-ascend@9228f19e:vllm_ascend/model_loader/rfork/rfork_loader.py#L816-L875
     symbols: [process_weights_after_loading, synchronize]
-  - source: vllm-ascend@8d6180e2:vllm_ascend/model_loader/rfork/tensor_layout.py#L34-L42
+  - source: vllm-ascend@9228f19e:vllm_ascend/model_loader/weight_state.py#L311-L320
     symbols: [_RUNTIME_ONLY_TENSOR_NAMES]
-  - source: vllm-ascend@8d6180e2:vllm_ascend/model_loader/rfork/tensor_layout.py#L260-L458
+  - source: vllm-ascend@9228f19e:vllm_ascend/model_loader/weight_state.py#L441-L502
     symbols: [collect_transferable_tensors]

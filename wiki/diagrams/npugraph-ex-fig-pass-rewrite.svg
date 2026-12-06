@@ -103,5 +103,5 @@
   <!-- Bottom Guard Bar -->
   <rect x="16" y="404" width="868" height="52" rx="6" fill="#ece9df" stroke="#b8bcb5" stroke-width="1.2"/>
   <text x="30" y="427" font-size="14" font-weight="700" fill="#17211f">配置开启 ≠ 候选已注册 ≠ 图中真命中：</text>
-  <text x="30" y="447" font-size="13.5" fill="#4d5652">匹配严格看计算图拓扑、dtype、ε 常量与硬件/量化条件（例：GLM mHC 无 residual 入参，不直接匹配本条残差+RMSNorm 规则）。</text>
+  <text x="30" y="447" font-size="13.5" fill="#4d5652">匹配严格看计算图拓扑、dtype、ε 常量与硬件/量化条件（例：若前置层只传单入参 RMSNorm，就不匹配残差+RMSNorm 规则）。</text>
 </svg>

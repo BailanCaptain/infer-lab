@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 476" width="900" height="476" role="img" aria-label="Qwen3-8B / Qwen3-30B-A3B 最小上线三步流水线">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 476" width="900" height="476" role="img" aria-label="Qwen3-8B / Qwen3-30B-A3B 最小上线三步流水线" font-family="var(--font-sans)">
   <title>Qwen3-8B / Qwen3-30B-A3B 最小上线三步流水线：宿主机与目录自检、三套启动模板对照与双接口冒烟闭环</title>
   <desc>开放画布分三阶段展示最小上线验证：Step 1 查 npu-smi info 与目录 JSON（含 quant_model_description 走 ASCEND_QUANTIZATION_METHOD 及离线 VLLM_USE_MODELSCOPE）；Step 2 对照 A2/A3 单卡 8B FULL_DECODE_ONLY、四卡 30B-A3B TP4+EP+ascend 与 310P float16 + cudagraph_capture_sizes + enable_npugraph_ex:false（内置 Qwen3 均无需 --trust-remote-code）；Step 3 用 /v1/models 与 /v1/completions 完成冒烟闭环。</desc>
   <defs>

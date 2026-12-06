@@ -14,7 +14,7 @@
   </defs>
 
   <!-- Titles & vertical divider -->
-  <text x="16" y="28" font-size="16" font-weight="700" fill="#8f3229">① 910B（A2/A3）分离核：交接绕行核外 GM</text>
+  <text x="16" y="28" font-size="16" font-weight="700" fill="#8f3229">① 910B（A2/A3）分离核：绕行全局显存 GM</text>
   <text x="466" y="28" font-size="16" font-weight="700" fill="#065f56">② 昇腾 950（A5）CV 融合子系统：片上直通</text>
   <line x1="14" y1="38" x2="886" y2="38" stroke="#b8bcb5" stroke-width="1.4"/>
   <line x1="448" y1="46" x2="448" y2="332" stroke="#b8bcb5" stroke-width="1.4" stroke-dasharray="6 4"/>
@@ -22,7 +22,7 @@
   <!-- LEFT: 910B Split AIC + AIV with U-turn detour through GM -->
   <!-- AIC Core -->
   <rect x="16" y="52" width="186" height="148" rx="9" fill="#fff4cf" fill-opacity="0.6" stroke="#c78300" stroke-width="1.5"/>
-  <text x="109" y="75" text-anchor="middle" font-size="14.5" font-weight="700" fill="#936300">AIC 矩阵核</text>
+  <text x="109" y="75" text-anchor="middle" font-size="14.5" font-weight="700" fill="#936300">矩阵核 AIC</text>
   <rect x="30" y="86" width="158" height="28" rx="5" fill="#ffffff" stroke="#c78300" stroke-width="1.2"/>
   <text x="109" y="105" text-anchor="middle" font-family="var(--font-mono)" font-size="13.5" fill="#17211f">L1 → L0A / L0B</text>
   <rect x="30" y="122" width="158" height="28" rx="5" fill="#fff4cf" stroke="#c78300" stroke-width="1.4"/>
@@ -37,7 +37,7 @@
 
   <!-- AIV Core -->
   <rect x="246" y="52" width="186" height="148" rx="9" fill="#e8edff" fill-opacity="0.6" stroke="#4c65b6" stroke-width="1.5"/>
-  <text x="339" y="75" text-anchor="middle" font-size="14.5" font-weight="700" fill="#3a4f93">AIV 向量核</text>
+  <text x="339" y="75" text-anchor="middle" font-size="14.5" font-weight="700" fill="#3a4f93">向量核 AIV</text>
   <rect x="260" y="86" width="158" height="30" rx="5" fill="#ffffff" stroke="#4c65b6" stroke-width="1.4"/>
   <text x="339" y="106" text-anchor="middle" font-size="13.5" font-weight="700" fill="#3a4f93">Vector 运算</text>
   <rect x="260" y="126" width="158" height="30" rx="5" fill="#e8edff" stroke="#4c65b6" stroke-width="1.4"/>
@@ -46,12 +46,12 @@
 
   <!-- GM/L2 slab at bottom of 910B -->
   <rect x="16" y="256" width="416" height="66" rx="8" fill="#fff0e9" stroke="#b54237" stroke-width="1.6"/>
-  <text x="224" y="282" text-anchor="middle" font-size="14.5" font-weight="700" fill="#8f3229">✗ 核外 GM / L2 绕行中转（落盘 + 重读）</text>
+  <text x="224" y="282" text-anchor="middle" font-size="14.5" font-weight="700" fill="#8f3229">✗ 绕行全局显存 GM / 二级缓存中转</text>
   <text x="224" y="308" text-anchor="middle" font-family="var(--font-mono)" font-size="13.5" font-weight="700" fill="#8f3229">1024×FP32 逻辑流量 = 4,096 写 + 4,096 读 = 8,192 B</text>
 
   <!-- Red U-turn detour arrows -->
   <path d="M 109 188 L 109 250" fill="none" stroke="#b54237" stroke-width="2.4" marker-end="url(#a950-arr-r)"/>
-  <text x="118" y="230" font-size="13.5" font-weight="700" fill="#8f3229">FixPipe 写出 4KB</text>
+  <text x="118" y="230" font-size="13.5" font-weight="700" fill="#8f3229">写出显存 4KB</text>
   <path d="M 339 256 L 339 162" fill="none" stroke="#b54237" stroke-width="2.4" marker-end="url(#a950-arr-r)"/>
   <text x="348" y="230" font-size="13.5" font-weight="700" fill="#8f3229">再读 4KB</text>
 
@@ -114,8 +114,8 @@
 
   <!-- Right: v0.30.0 vs main A5 HardwareProfile card -->
   <rect x="556" y="388" width="328" height="122" rx="8" fill="#f7e7f2" stroke="#9a4b86" stroke-width="1.4"/>
-  <text x="570" y="413" font-size="14.5" font-weight="700" fill="#7a3a6a">vLLM Ascend A5 HardwareProfile</text>
-  <text x="570" y="438" font-size="13.5" fill="#17211f">• FP8_OPTIMIZED + W8A8_MXFP8 主力</text>
-  <text x="570" y="462" font-size="13.5" fill="#4d5652">• 开 FP8_ATTENTION 与 MX 量化融合</text>
-  <text x="562" y="490" font-size="12" font-weight="700" fill="#8f3229">• v0.30 关 RUNTIME_CUSTOM_OPS，main 补回</text>
+  <text x="570" y="413" font-size="14.5" font-weight="700" fill="#7a3a6a">vLLM Ascend 950（A5）硬件档案</text>
+  <text x="570" y="438" font-size="13.5" fill="#17211f">• 原生 8 位浮点 + MXFP8 线性主力</text>
+  <text x="570" y="462" font-size="13.5" fill="#4d5652">• 开 FP8 注意力与微缩放量化融合</text>
+  <text x="564" y="490" font-size="12" font-weight="700" fill="#8f3229">• v0.30–0.32.0rc 关自定义算子，v0.34.0+ 补回</text>
 </svg>

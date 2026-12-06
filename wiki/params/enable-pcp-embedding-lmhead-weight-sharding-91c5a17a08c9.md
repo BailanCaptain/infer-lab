@@ -4,7 +4,7 @@ title: enable_pcp_embedding_lmhead_weight_sharding
 type: param
 summary: >-
   PCP>1 且模块匹配 embed_tokens/head 且未禁用 TP 时，按 TP×PCP 网格切分词表权重；默认 true，与同模块细粒度
-  TP 互斥，main 还互斥 enable_batch_sharded_sampling。
+  TP 互斥，v0.32.0rc 起另与 enable_batch_sharded_sampling 互斥。
 aliases:
   - enable_pcp_embedding_lmhead_weight_sharding
   - additional_config.enable_pcp_embedding_lmhead_weight_sharding
@@ -17,23 +17,19 @@ legacyAnchors:
   互斥规则静态缓冲容量与版本与-glm-边界: 互斥规则、静态缓冲容量与部署边界
 origin: seed
 evidence: C
-updated: 2026-11-19T00:00:00.000Z
+updated: '2026-12-02'
 verified:
-  - releases/v0.23.0
-  - releases/v0.26.0rc
   - releases/v0.30.0
-  - main
 relations:
   - to: context-parallel
     kind: builds-on
     note: >-
-      PCP 是那一页讲的 prefill 上下文并行；这个键管权重侧——PCP 组里 embedding 和 LM Head 还要不要每卡各存一份完整的
-      TP 切片
+      PCP 是那一页讲的预填充上下文并行；这个键管权重侧——PCP 组里词嵌入与输出词表投影还要不要每卡各存一份完整的 TP 切片
   - to: fine-grained-tp
     kind: conflicts-with
     note: >-
       和它的 embedding_tensor_parallel_size / lmhead_tensor_parallel_size
-      切的是同一批权重，撞上在权重构建期直接 ValueError，二选一
+      切的是同一批权重，撞上在权重构建期直接抛 ValueError，二选一
   - to: ascend-config-system
     kind: builds-on
     note: 该顶层布尔键通过 AscendConfig 解析并带缓存读取，配置工厂刷新与未知键校验机制见该页
@@ -45,77 +41,16 @@ relations:
     note: 开启后 lm_head 词表投影按 TP×PCP 网格分片，常规路径在 TP 汇聚前多一次 PCP All-Gather
 sources:
   - >-
-    vllm-ascend@39fef3f8fe71e71a8b7a684ae0f62b85ff18661f:vllm_ascend/ascend_config.py#L480
-  - >-
-    vllm-ascend@39fef3f8fe71e71a8b7a684ae0f62b85ff18661f:vllm_ascend/ops/vocab_parallel_embedding.py#L95-L134
-  - >-
-    vllm-ascend@39fef3f8fe71e71a8b7a684ae0f62b85ff18661f:vllm_ascend/ascend_config.py#L329-L354
-  - >-
-    vllm-ascend@39fef3f8fe71e71a8b7a684ae0f62b85ff18661f:vllm_ascend/ascend_config.py#L820-L845
-  - >-
-    vllm-ascend@39fef3f8fe71e71a8b7a684ae0f62b85ff18661f:vllm_ascend/utils.py#L1493-L1498
-  - >-
-    vllm-ascend@39fef3f8fe71e71a8b7a684ae0f62b85ff18661f:vllm_ascend/utils.py#L195-L198
-  - >-
-    vllm-ascend@39fef3f8fe71e71a8b7a684ae0f62b85ff18661f:docs/source/user_guide/configuration/additional_config.md#L80-L80
-  - >-
-    vllm-ascend@39fef3f8fe71e71a8b7a684ae0f62b85ff18661f:docs/source/user_guide/feature_guide/context_parallel.md#L67-L67
-  - >-
-    vllm-ascend@bea70ab8fa233a06a7483337f42a1e3f2c8a117c:vllm_ascend/ascend_config.py#L495
-  - >-
-    vllm-ascend@4d1412d102c16669af3ec73174fc5f8b359b56d9:vllm_ascend/ascend_config.py#L578
-  - >-
-    vllm-ascend@4d1412d102c16669af3ec73174fc5f8b359b56d9:vllm_ascend/ops/vocab_parallel_embedding.py#L536-L568
-  - >-
-    vllm-ascend@4d1412d102c16669af3ec73174fc5f8b359b56d9:vllm_ascend/ops/vocab_parallel_embedding.py#L299-L400
-  - >-
-    vllm-ascend@4ebb3090fc3c13c26557dcaae353882e70246649:vllm_ascend/ascend_config.py#L576
-  - >-
-    vllm-ascend@ac1b7bceb370265e8f794f38d32a88041b0c51c9:vllm_ascend/ascend_config.py#L585
-  - >-
-    vllm-ascend@9f9da5562089280a7f01c3d03e855b258e372807:vllm_ascend/ascend_config.py#L572
-  - >-
-    vllm-ascend@75bfb762267c86fbec4cf3458ce08a094c0a4c72:vllm_ascend/ascend_config.py#L581
-  - >-
-    vllm-ascend@2581a69bcc16ee6af56e72985a15799bb5f61808:vllm_ascend/ascend_config.py#L582
-  - >-
-    vllm-ascend@ee29cc6fc24d20d47948776764059f05601170a6:vllm_ascend/ascend_config.py#L584
-  - >-
-    vllm-ascend@25e376b3c7821ddf894e2a05a4e29ef019db94ad:vllm_ascend/ascend_config.py#L584
-  - >-
-    vllm-ascend@30ce5af06cb89f941e98c5a6a5b56c30d9938006:vllm_ascend/ascend_config.py#L585
-  - >-
-    vllm-ascend@1eda0ddad8b67f791a1019741d254cc97f9617ad:vllm_ascend/ascend_config.py#L589
-  - >-
-    raw:sha256-326089938abf0b3c66ef428d043ed506065b100da153c865b38659afcc1ff94a.md#L1-L298
-  - >-
-    vllm-ascend@39fef3f8fe71e71a8b7a684ae0f62b85ff18661f:vllm_ascend/ops/vocab_parallel_embedding.py#L98-L109
-  - >-
-    vllm-ascend@4d1412d102c16669af3ec73174fc5f8b359b56d9:vllm_ascend/ops/vocab_parallel_embedding.py#L331-L340
-  - >-
-    vllm-ascend@acbab0ef0722f0a1aab7e6a4ac90c6c93f888efe:vllm_ascend/ascend_config.py#L587
-  - 'vllm-ascend@7d825229:vllm_ascend/ascend_config.py#L584-L585'
-  - 'vllm-ascend@7d825229:vllm_ascend/ops/vocab_parallel_embedding.py#L92-L133'
-  - >-
-    vllm-ascend@7d825229c77025cfb185a010c25819c1214b9450:vllm_ascend/ascend_config.py#L585
-  - 'vllm-ascend@4d1412d1:vllm_ascend/ops/vocab_parallel_embedding.py#L185-L263'
-  - 'vllm-ascend@39fef3f8:vllm_ascend/ascend_config.py#L1737-L1761'
-  - 'vllm-ascend@7d825229:vllm_ascend/ascend_config.py#L1844-L1912'
-  - 'vllm-ascend@7d825229:vllm_ascend/platform.py#L1641-L1648'
-  - 'vllm-ascend@db701c1f:vllm_ascend/ops/kimi_kda.py#L390-L403'
-  - 'vllm-ascend@baa023ad:vllm_ascend/ascend_config.py#L1660-L1671'
-  - >-
-    vllm-ascend@01741ac93f1c3c6241a90b19c14dc58b093eb49c:vllm_ascend/ascend_config.py#L590
-  - >-
     vllm-ascend@c09d3e20b9c45c80b34ae3781440d90904a44023:vllm_ascend/ascend_config.py#L582
-  - 'vllm-ascend@c09d3e20:vllm_ascend/ops/vocab_parallel_embedding.py#L92-L133'
-  - 'vllm-ascend@c09d3e20:vllm_ascend/platform.py#L1652-L1658'
-  - 'vllm-ascend@8d6180e2:vllm_ascend/ascend_config.py#L675-L675'
-  - 'vllm-ascend@8d6180e2:vllm_ascend/ascend_config.py#L1037-L1053'
-  - 'vllm-ascend@8d6180e2:vllm_ascend/ops/vocab_parallel_embedding.py#L92-L133'
-  - 'vllm-ascend@8d6180e2:vllm_ascend/platform.py#L2107-L2113'
   - 'vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L1322-L1436'
-  - 'vllm-ascend@8d6180e2:vllm_ascend/ascend_config.py#L1432-L1467'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/ops/vocab_parallel_embedding.py#L92-L133'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/ops/vocab_parallel_embedding.py#L301-L405'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/ops/vocab_parallel_embedding.py#L560-L625'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/utils.py#L240-L246'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/utils.py#L1694-L1700'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/platform.py#L1652-L1658'
+  - >-
+    vllm-ascend@c09d3e20:docs/source/user_guide/configuration/additional_config.md#L66
 rawSources:
   - >-
     raw/sha256-1aa8655fe7ae8108619083e6d270af174771aee2760cba56fafd6c548c5514f8.md
@@ -154,11 +89,11 @@ rawSources:
 ---
 ## 它怎么按 TP×PCP 切分词表，生效门是什么？
 
-开启 PCP（`prefill_context_parallel_size > 1`，预填充上下文并行，见 [Context Parallel](../concepts/context-parallel.md)）后，若只按 TP 切词表维，PCP 组内每张卡仍会重复保存同一份词表切片。`enable_pcp_embedding_lmhead_weight_sharding`（`bool`，默认 **`True`**）把这份重复切片沿 PCP 维度再均分一刀，让每张卡少存 $(1 - 1/\text{PCP})$ 的词表行（多模态模型的图像特征走独立的[多模态编码器缓存](../concepts/multimodal-encoder-cache.md)，不经过这里的文本词表矩阵）。
+开启预填充上下文并行 PCP（`prefill_context_parallel_size > 1`，把长提示词沿序列维度切给多张卡并行预填充，见 [Context Parallel](../concepts/context-parallel.md)）后，如果只按张量并行 TP（Tensor Parallel，把权重按通道或词表分给多卡）切分词表，PCP 组内每张卡仍会重复保存同一份词表切片。`enable_pcp_embedding_lmhead_weight_sharding`（`bool`，默认 **`True`**）把这份重复切片沿 PCP 维度再均分一刀，让每张卡少存 $(1 - 1/\text{PCP})$ 的词表行（多模态模型的图像特征走独立的[多模态编码器缓存](../concepts/multimodal-encoder-cache.md)，不经过这里的文本词表矩阵）。
 
-只要模块未设 `disable_tp=True` 且名称含 `embed_tokens`（首层词表查表，见 [embedding](../concepts/embedding.md)）或 `head`（末层词表投影，见 [LM Head](../concepts/lm-head.md)），补齐后的词表行数就会按 **TP × PCP 网格**（PCP 为内维）切成 $1 / (\text{TP} \times \text{PCP})$。之所以两侧新增通信次数不同，是因为输入查表要先凑齐各卡的 token 编号、查完再把向量归约发回对应卡（多 2 次通信），而输出投影只需在算完本地词表分片分数后拼回完整词表维（常规路径多 1 次通信）。
+只要模块未显式传 `disable_tp=True` 且前缀包含 `embed_tokens`（首层词嵌入查表，见 [embedding](../concepts/embedding.md)）或 `head`（末层词表投影，见 [LM Head](../concepts/lm-head.md)），补齐后的词表行数就会按 **TP × PCP 网格**（PCP 为内维）切成 $1 / (\text{TP} \times \text{PCP})$。之所以两侧新增通信次数不同，是因为输入查表需要先凑齐各卡负责的 token 编号、查完再把向量归约发回对应卡（多 2 次通信），而输出投影只需在算完本地词表分片分数后拼回完整词表维（常规路径多 1 次通信）。
 
-常规 PCP 部署保持默认 `true` 即可。若要改用 `finegrained_tp_config` 下的[细粒度 TP](../concepts/fine-grained-tp.md)（仅限 MoE 模型，且模块 TP 大小必须整除 `data_parallel_size`），或在 `main` 上同时开启 `enable_batch_sharded_sampling`，则必须把本键显式设为 `false` 以避开 `ValueError`。下面以 MoE 模型 `Qwen/Qwen3-30B-A3B` 演示关闭本键、让路 `finegrained_tp_config.lmhead_tensor_parallel_size` 的写法（若在 `Qwen/Qwen3-8B` 等稠密模型上仅需回退旧词表布局，只传 `'{"enable_pcp_embedding_lmhead_weight_sharding": false}'` 即可；本工作区无 NPU 实机执行验证）：
+常规 PCP 部署保持默认 `true` 即可。若要改用 `finegrained_tp_config` 下的[细粒度 TP](../concepts/fine-grained-tp.md)（仅限混合专家 MoE 模型，且模块 TP 大小须整除数据并行度 `data_parallel_size`），或在 `v0.32.0rc` 及以上版本同时开启批次切分采样 `enable_batch_sharded_sampling`，则必须把本键显式设为 `false` 以避开 `ValueError`。下面以 MoE 模型 `Qwen/Qwen3-30B-A3B` 演示关闭本键、让路 `finegrained_tp_config.lmhead_tensor_parallel_size` 的写法（若在 `Qwen/Qwen3-8B` 等稠密模型上仅需回退旧词表布局，只传 `'{"enable_pcp_embedding_lmhead_weight_sharding": false}'` 即可；本工作区无 NPU 实机执行验证）：
 
 ```bash
 VLLM_USE_V2_MODEL_RUNNER=1 vllm serve Qwen/Qwen3-30B-A3B \
@@ -175,11 +110,11 @@ VLLM_USE_V2_MODEL_RUNNER=1 vllm serve Qwen/Qwen3-30B-A3B \
 
 | 项 | 值 | 意味着什么 |
 | --- | --- | --- |
-| 配置路径与默认 | `additional_config["enable_pcp_embedding_lmhead_weight_sharding"]`（`bool = True`） | `v0.30.0` 与 `main` 默认开启；带缓存读取，不支持运行期热切换 |
+| 配置路径与默认 | `additional_config["enable_pcp_embedding_lmhead_weight_sharding"]`（`bool = True`） | 默认开启；读取函数带缓存，不支持运行期热切换 |
 | 生效门与优先级 | `disable_tp` 为真时优先保持复制；否则要求 `prefix` 含 `embed_tokens` 或 `head`、本键为真且 `PCP > 1` | `PCP = 1` 不触发；显式传 `disable_tp=True` 的特殊头（如 `markov_head`）不会被切开 |
-| 细粒度 TP 与采样互斥 | 与 `finegrained_tp_config` 同模块切分同开抛 `ValueError`；`main` 另互斥 `enable_batch_sharded_sampling`（`PCP > 1` 时） | 细粒度 TP 的关闭默认值在 `v0.30.0` 为 `0`、`main` 为 `1`（兼容 `0`），启用时还须满足 MoE 模型与整除 `DP` |
+| 细粒度 TP 与采样互斥 | 与 `finegrained_tp_config` 同模块切分同开抛 `ValueError`；`v0.32.0rc+` 另互斥 `enable_batch_sharded_sampling`（`PCP > 1` 时） | 细粒度 TP 的关闭默认值在 `v0.30.0` 为 `0`、`v0.32.0rc+` 改为 `1`（兼容 `0`），启用时还须满足 MoE 模型与整除 `DP` |
 | 新增通信与缓冲约束 | `embed_tokens` 多 2 次 PCP 通信（All-Gather 凑齐输入 + Reduce-Scatter 归约发回），`lm_head` 常规路径多 1 次 PCP All-Gather | 词表侧受静态 token 交换缓冲上限约束，单步 token 超限会直接报错 |
-| 版本与 runner 门槛 | PR #17159 引入；`v0.30.0` 与 `main` 支持且要求 [Model Runner V2](../concepts/model-runner-v2.md) 才允许 `PCP > 1` | `v0.23.0` 与 `v0.26.0rc` 无此键（旧构造器静默忽略） |
+| Runner 前提 | `v0.30.0` / `v0.32.0rc` 要求开启 [Model Runner V2](../concepts/model-runner-v2.md) 才允许 `PCP > 1` | `v0.34.0+` 已移除旧版 Runner，默认统一运行在 V2 架构下 |
 
 ## 网格切分示例与两侧新增通信
 
@@ -187,35 +122,26 @@ VLLM_USE_V2_MODEL_RUNNER=1 vllm serve Qwen/Qwen3-30B-A3B \
 file: param-pcp-embed-lmhead-sharding
 ```
 
-用一个整数示意观察切分与通信：假设补齐后的词表共 8 行、`hidden = 2`、`TP = 2`、`PCP = 2`。只按 TP 切时每卡存 4 行（8 个数）；开启 PCP 分片后，四个逻辑分片分别保存词表行 `0–1`、`2–3`、`4–5`、`6–7`，每卡只存 2 行（4 个数）。查询 token 5 时，只有保存行 `4–5` 的分片给出有效向量、其余分片贡献 0，再通过后续归约把结果送回需要 token 5 的位置（此例只计权重元素，不含交换缓冲）。
+用一个整数示意观察切分与通信：假设补齐后的词表共 8 行、隐藏维 `hidden = 2`、`TP = 2`、`PCP = 2`。只按 TP 切时每卡存 4 行（8 个数）；开启 PCP 分片后，四个逻辑分片分别保存词表行 `0–1`、`2–3`、`4–5`、`6–7`，每卡只存 2 行（4 个数）。查询 token 5 时，只有保存行 `4–5` 的分片给出有效向量、其余分片贡献 0，再通过后续归约把结果送回需要 token 5 的位置（此例只计权重元素，不含交换缓冲）。
 
-**权重省下来，两侧都会多出 PCP 组内通信**：
+**权重省下来，两侧都会多出 PCP 组内通信**（All-Gather 指每张卡把各自切片收集拼齐到全组；Reduce-Scatter 指先把各卡结果按位置求和，再按卡切分发回各自负责段；All-Reduce 指全组按位置求和并让每张卡拿到完整结果）：
 
 | 模块侧 | 开启 PCP 词表分片后的通信顺序 | 相对仅 TP 切分的增量 |
 | --- | --- | --- |
 | **`embed_tokens` 侧** | ① PCP 组内 All-Gather（把各卡负责的子序列 token 编号收集拼齐到每张卡） → ② 本地查表（未命中本分片行置 0） → ③ PCP 组内 Reduce-Scatter（把各分片查出的向量相加归约，再按卡切分发回各自持有段） → ④ TP 组内 All-Reduce 补齐词表维 | **多 2 次 PCP 通信**（All-Gather + Reduce-Scatter） |
-| **`lm_head` 侧** | ① 本地词表分片投影 → ② 常规路径先在 PCP 组 All-Gather（收集各 PCP 分片的词表分数） → ③ 再在 TP 组 All-Gather 拼回完整 logits | 常规路径 **多 1 次 PCP All-Gather**；spec-decode 等传 `skip_gather` 的调用方两条路径均不 gather，不受影响 |
+| **`lm_head` 侧** | ① 本地词表分片投影 → ② 常规路径先在 PCP 组 All-Gather（收集各 PCP 分片的词表分数） → ③ 再在 TP 组 All-Gather 拼回完整 logits（未归一化的词表打分） | 常规路径 **多 1 次 PCP All-Gather**；投机解码（speculative decoding）等传 `skip_gather` 的调用方两条路径均不 gather，不受影响 |
 
 ## 互斥规则、静态缓冲容量与部署边界
 
-- **细粒度 TP 与采样互斥规则**：为同一模块配置 `finegrained_tp_config.embedding_tensor_parallel_size` 或 `finegrained_tp_config.lmhead_tensor_parallel_size` 时，必须把本键设为 `false`。注意两版的关闭默认值不同：`v0.30.0` 中细粒度 TP 字段默认 `0` 表示关闭（`> 0` 即启用），而 `main` 默认 `1` 表示关闭（`> 1` 才启用，同时兼容旧配置写 `0`）；启用细粒度 TP 还要求模型为 MoE 且 `data_parallel_size` 能被该模块 TP 大小整除。此外，`main` 在 `PCP > 1` 时将本键与批次切分采样 `enable_batch_sharded_sampling` 设为互斥，升级对照或启用上述任一特性时均需显式传 `false`（关闭本键不跳过其他配置校验）。
+- **细粒度 TP 与采样互斥规则**：为同一模块配置 `finegrained_tp_config.embedding_tensor_parallel_size` 或 `finegrained_tp_config.lmhead_tensor_parallel_size` 时，必须把本键设为 `false`。注意 `v0.30.0` 中细粒度 TP 字段默认 `0` 表示关闭（`> 0` 即启用），而 `v0.32.0rc` 起默认改为 `1` 表示关闭（`> 1` 才启用，同时兼容旧配置写 `0`）；启用细粒度 TP 还要求模型为 MoE 且 `data_parallel_size` 能被该模块 TP 大小整除。此外，`v0.32.0rc` 起在 `PCP > 1` 时还将本键与批次切分采样 `enable_batch_sharded_sampling` 设为互斥，启用上述任一特性时均需显式传 `false`（关闭本键不跳过其他配置校验）。
 - **静态 token 交换缓冲容量限制**：`embed_tokens` 侧的 PCP token 交换使用预分配的静态缓冲区。即使权重显存充足，只要单步输入 token 数超出该缓冲上限，运行期仍会直接报错并提示核对图捕获上限与单步批 token 预算。
-- **拓扑与混合架构边界**：当 `PCP = 1` 时本键不进入 `TP × PCP` 分片路径，词表仍保持纯 TP 切分。历史双机案例中的 `PCP = 1` 限制、KDA 预填充拦截与每卡 `151.25 MiB` 词表切片口径，统一汇总在[固定双机的参数边界](../concepts/glm-5-3-flash-two-node.md#固定双机的参数边界)与[每张卡上放了什么](../concepts/glm-5-3-flash-two-node.md#每张卡上放了什么)。
+- **拓扑边界**：当 `PCP = 1` 时本键不进入 `TP × PCP` 分片路径，词表仍保持纯 TP 切分。历史双机算例中的 `PCP = 1` 约束与词表切片口径，统一汇总在[固定双机的参数边界](../concepts/glm-5-3-flash-two-node.md#固定双机的参数边界)。
 
 ## 对照源码
 
-下表汇总 `enable_pcp_embedding_lmhead_weight_sharding` 在四个基线版本的字段、复制分支与互斥规则对照，其后列出核心源码锚点：
-
-| 项 | v0.23.0 (`2c59ff10`) | v0.26.0rc (`2ed6cbba`) | v0.30.0 (`c09d3e20`) | main (`8d6180e2`) | 意味着什么 |
-| --- | --- | --- | --- | --- | --- |
-| 字段与默认 | 无（旧构造器忽略） | 无（旧构造器忽略） | `bool = True` [C36] | `bool = True` [C39] | 要回退旧布局须显式设 `false` [S8] |
-| 复制分支与模块匹配 | — | — | `disable_tp` 优先；匹配 `embed_tokens` / `head` 且 `PCP > 1` [C37] | 同 `v0.30.0` [C41] | 显式 `disable_tp=True` 的 `ParallelLMHead` 保持复制不被切开 |
-| 细粒度 TP 默认与互斥 | — | — | 细粒度 TP 默认 `0` 为关（需 MoE 且整除 `DP`）[C43]；与本键同开抛 `ValueError`；`PCP > 1` 需 V2 runner [C37][C38] | 细粒度 TP 默认改为 `1`（兼容 `0`）[C44]；新增与 `enable_batch_sharded_sampling` 互斥 [C40][C42] | 早期 `enable_reduce_sample` 旧键已在 `v0.30.0` / `main` 移除 [!] |
-
-- **配置定义、互斥与缓存清理**：`v0.30.0` 见 `c09d3e20:ascend_config.py#L582, #L1322-L1436`、`vocab_parallel_embedding.py#L92-L133` 与 `platform.py#L1652-L1658`（来源 36–38、43）；`main` 见 `8d6180e2:ascend_config.py#L675, #L1037-L1053, #L1432-L1467`、`vocab_parallel_embedding.py#L92-L133` 与 `platform.py#L2107-L2113`（来源 39–42、44）。历史引入快照（`39fef3f8`、`4d1412d1`、`7d825229`）、缓存清理与官方文档见来源 1–8、23–27、30–32 [S7][D]。
-- **切分、通信顺序与缓冲容量**：`4d1412d1:vocab_parallel_embedding.py#L185-L263, #L299-L400, #L536-L568`（来源 11–12、24、29）对应词表补齐、分片行数、缓冲容量拒绝条件、LM Head 两级 gather（及 `skip_gather` 例外）与 embedding token gather → PCP reduce-scatter → 条件 TP all-reduce [C11][C12]；GLM KDA 拒绝 `PCP > 1` 与旧 Omni 过滤见来源 33–34。
-- **待核**：`1/PCP` 为同格式同补齐条件下的权重分片比例，实际整卡显存（含交换缓冲）、时延与精度对照在本工作区尚无 NPU 实机验证 [D]。
-
+- **配置定义、细粒度 TP 校验与缓存清理**：`v0.30.0` 基线字段定义见 `ascend_config.py#L582` [C1]，细粒度 TP 约束见 `ascend_config.py#L1322-L1436` [C2]，读取与缓存清理见 `utils.py#L240-L246, #L1694-L1700` [C6][C7]，`PCP > 1` 要求 V2 runner 见 `platform.py#L1652-L1658` [C8]，官方配置表说明见 `additional_config.md#L66` [S9]。
+- **生效门、切分通信与静态缓冲校验**：`vocab_parallel_embedding.py#L92-L133` 负责 `disable_tp` 优先级、前缀匹配与细粒度 TP 冲突检查 [C3]；`#L301-L405` 与 `#L560-L625` 分别实现 `embed_tokens` 的静态缓冲容量检查、PCP All-Gather/Reduce-Scatter 顺序与 `lm_head` 两级 All-Gather（含 `skip_gather` 例外）[C4][C5]。
+- **待核**：`1/PCP` 为同格式同补齐条件下的权重分片比例，实际整卡显存（含交换缓冲）、时延与精度对照在本工作区尚无 NPU 实机验证 [D][!]。
 
 ## 版本谱系
 
@@ -223,11 +149,10 @@ file: param-pcp-embed-lmhead-sharding
 
 | 版本 | 定义是否存在 | 固定提交 |
 | --- | --- | --- |
-| main | 有 | `8d6180e2` |
-| releases/v0.23.0 | 无 | `2c59ff10` |
-| releases/v0.26.0rc | 无 | `2ed6cbba` |
-| releases/v0.30.0rc2 | 有 | `7d825229` |
 | releases/v0.30.0 | 有 | `c09d3e20` |
+| releases/v0.32.0rc | 有 | `8b228fa5` |
+| releases/v0.34.0 | 有 | `7f89bbb5` |
+| main | 有 | `9228f19e` |
 
 ## 参数定义（自动生成）
 
@@ -239,7 +164,7 @@ file: param-pcp-embed-lmhead-sharding
 | 所属类 | `AscendConfig` |
 | 类型 | `bool` |
 | 默认表达式 | `True` |
-| 定义 | `vllm_ascend/ascend_config.py:582` [C36] |
+| 定义 | `vllm_ascend/ascend_config.py:582` [C1] |
 | 版本 | releases/v0.30.0 · c09d3e20b9c45c80b34ae3781440d90904a44023 |
 
 字段注释：

@@ -1,6 +1,6 @@
 layout: figure
 id: vit-graph-packing
-caption: 单路径视觉编码的容量示意。已录128、256、512三档，每个子批最多两项；先按输出位置数分组，再选能容纳该组的最小档。输出复制后恢复原输入顺序，排序不改变图片与文字的对应关系。数值不是GLM实测。
+caption: 单路径视觉编码的容量示意。已录128、256、512三档，每个子批最多两项；先按输出位置数分组，再选能容纳该组的最小档。输出复制后恢复原输入顺序，排序不改变图片与文字的对应关系。以上数值均为教学示意。
 size: [860, 610]
 texts:
   - { at: [30, 28], text: 原输入顺序：A → B → C, strong: true, size: 16 }
@@ -22,5 +22,5 @@ links:
   - { from: [230, 365], via: [[230, 392], [300, 392]], to: [300, 415] }
   - { from: [630, 365], via: [[630, 392], [560, 392]], to: [560, 415] }
 pins:
-  - source: vllm@0fc695fc:vllm/v1/worker/encoder_cudagraph.py#L320-L442
+  - source: vllm@ced6857a:vllm/v1/worker/encoder_cudagraph.py#L454-L547
     symbols: [_execute_local]

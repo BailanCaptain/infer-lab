@@ -3,13 +3,13 @@ id: glm-flash-mtp-flow
 caption: MTP 将两路输入分别处理后拼接，再经过一个预测层。启用 is_rot_used 时，隐藏输入先经 rot 再做 hnorm；这里两个固定 W8A8 配方都启用它。下一遍接收的是预测层后 RMSNorm 的隐藏向量和本遍选出的 token；候选数量由部署配置决定。
 size: [880, 570]
 items:
-  - { at: [30, 66], size: [260, 74], text: 下一 token 的 embedding, sub: enorm：归一化, tone: token }
-  - { at: [30, 208], size: [260, 74], text: 上一位置的隐藏向量, sub: 可选 rot → hnorm, tone: token }
-  - { at: [350, 136], size: [260, 74], text: 拼接 → eh_proj, sub: embedding 在前，8192 → 4096, tone: weight }
-  - { at: [350, 252], size: [260, 70], text: 预测层：稀疏 MLA → MoE, sub: 单条 residual 流，随后 TP 合并, tone: weight }
-  - { at: [350, 364], size: [260, 58], text: RMSNorm, sub: 此处的隐藏向量供下一遍使用, tone: weight }
-  - { at: [650, 364], size: [200, 58], text: × 主模型 lm_head, sub: 得到词表 logits, tone: weight }
-  - { at: [650, 478], size: [200, 66], text: 取最高分 token, sub: 候选数量已满？, style: plain }
+  - { at: [30, 66], size: [260, 74], text: 下一词元的词向量, sub: 词向量归一化, tone: token }
+  - { at: [30, 208], size: [260, 74], text: 上一位置的隐藏向量, sub: 正交旋转 → 隐藏态归一化, tone: token }
+  - { at: [350, 136], size: [260, 74], text: 拼接投影降维, sub: 词向量在前，8192 → 4096, tone: weight }
+  - { at: [350, 252], size: [260, 70], text: 预测层：稀疏 MLA → MoE, sub: 单条残差流，随后张量并行合并, tone: weight }
+  - { at: [350, 364], size: [260, 58], text: 均方根归一化, sub: 此处的隐藏向量供下一遍使用, tone: weight }
+  - { at: [650, 364], size: [200, 58], text: 乘主模型词表输出投影, sub: 得到词表候选打分, tone: weight }
+  - { at: [650, 478], size: [200, 66], text: 取最高分候选词元, sub: 候选数量已满？, style: plain }
   - { at: [350, 478], size: [260, 66], text: 是：交给主模型验证, tone: token }
 links:
   - { from: [290, 103], to: [350, 158], via: [[320, 103], [320, 158]] }

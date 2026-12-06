@@ -184,7 +184,7 @@ describe("Honest Tool Deep-Link Manifest & Badge Gate", () => {
       expect(resolved.badgeText).toBeNull();
     }
 
-    for (const archivePageId of ["v030rc2-baseline", "glm-5-3-flash-baseline"] as const) {
+    for (const archivePageId of ["glm-5-3-flash-baseline"] as const) {
       const resolved = resolveToolDeepLink(archivePageId);
       expect(resolved.isV030Verified).toBe(false);
       expect(resolved.isLegacyBaseline).toBe(true);

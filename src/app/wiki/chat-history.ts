@@ -5,7 +5,7 @@ import { CHAT_PROVIDERS } from "../../content/wiki/chat-models";
 export const CHAT_HISTORY_KEY = "wiki-chat-history-v1";
 const strings = z.array(z.string());
 
-const ruleVersionSchema = z.enum(["v0.30.0", "main", "rfork"]);
+const ruleVersionSchema = z.enum(["v0.30.0", "v0.32.0rc", "v0.34.0", "main", "rfork"]);
 const ascendFamilySchema = z.enum(["A2", "A3", "310P", "A5"]);
 const cardIdSchema = z.enum(["a2-64g", "a2-32g", "a3-die64g", "310p-24g", "950dt-128g"]);
 const weightPrecisionSchema = z.enum([

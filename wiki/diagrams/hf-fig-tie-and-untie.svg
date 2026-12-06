@@ -30,14 +30,14 @@
 
   <line x1="204" y1="257" x2="232" y2="257" stroke="#087f73" stroke-width="1.6"/>
   <rect x="232" y="228" width="188" height="58" rx="6" fill="#ffffff" stroke="#087f73" stroke-width="1.4" stroke-dasharray="5 3"/>
-  <text x="326" y="252" text-anchor="middle" font-size="14.5" font-weight="700" fill="#087f73">ParallelLMHead 复用</text>
+  <text x="326" y="252" text-anchor="middle" font-size="14.5" font-weight="700" fill="#087f73">输出头复用同一张表</text>
   <text x="326" y="275" text-anchor="middle" font-size="13.5" fill="#087f73">新增 = 0（省 0.16B）</text>
 
   <text x="14" y="314" font-size="14" fill="#4d5652">总参数收敛至 <tspan font-weight="700" fill="#087f73">0.60B</tspan>（非嵌入主干 <tspan font-weight="700">0.44B</tspan>）</text>
   <text x="14" y="342" font-size="13.5" fill="#66716d">注：30B-A3B 亦为 false（首尾独立各占 0.31B）</text>
 
   <!-- Right Section: v0.30.0 maybe_untie_word_embeddings -->
-  <text x="452" y="30" font-size="16" font-weight="700" fill="#17211f">B. 冲突保护：maybe_untie_word_embeddings</text>
+  <text x="452" y="30" font-size="16" font-weight="700" fill="#17211f">B. 防丢输出头：自动探测并临时解绑</text>
 
   <rect x="452" y="46" width="434" height="58" rx="7" fill="#fff4cf" stroke="#c78300" stroke-width="1.4"/>
   <text x="466" y="70" font-size="14.5" font-weight="700" fill="#936300">冲突：config.json 写 tie_word_embeddings: true</text>
@@ -45,7 +45,7 @@
 
   <line x1="544" y1="104" x2="544" y2="128" stroke="#b54237" stroke-width="1.6"/>
   <rect x="452" y="128" width="184" height="114" rx="7" fill="#fff0e9" stroke="#b54237" stroke-width="1.4"/>
-  <text x="464" y="154" font-size="14.5" font-weight="700" fill="#b54237">✗ v0.23 / v0.26rc</text>
+  <text x="464" y="154" font-size="14.5" font-weight="700" fill="#b54237">✗ 若无探测纠偏</text>
   <text x="464" y="180" font-size="13.5" fill="#4d5652">盲信配置强行共享，</text>
   <text x="464" y="204" font-size="13.5" font-weight="700" fill="#b54237">将独立 lm_head</text>
   <text x="464" y="228" font-size="13.5" font-weight="700" fill="#b54237">静默丢弃（乱码）</text>

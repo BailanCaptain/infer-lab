@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 587" width="900" height="587" role="img" aria-label="LoRA 多适配器推理趣味微缩场景图：左侧四台笨重黑色铸铁印刷机挤满地面，右侧一台共享黄金母版印刷机配一排四色超薄可插拔微调套色板轻松换版合印" font-family="var(--font-sans)">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 587" width="900" height="587" role="img" aria-label="LoRA 多适配器推理趣味微缩场景图：左侧四台笨重黑色铸铁印刷机挤满地面，右侧一台共享黄金母版印刷机配一排四色超薄可插拔微调套色板轻松换版合印" font-family="'Inter Variable','Noto Sans SC','PingFang SC','Microsoft YaHei',system-ui,sans-serif">
   <title>四台笨重全量印刷机挤爆显存 vs 一台共享黄金母机配轻量插拔套色板：直观理解多 LoRA 如何用极小显存增量实现单实例多业务混合合批。</title>
   <desc>关联源码符号：PunicaWrapperNPU, LORA_CUSTOM_OPS, max_loras, bgmv_shrink, bgmv_expand</desc>
   <image href="./wiki-illustrations/lora-shared-press-stencils-scene.webp" x="40" y="128" width="820" height="361" preserveAspectRatio="xMidYMid meet"/>
@@ -30,7 +30,7 @@
     <text x="318" y="32.5" text-anchor="middle" font-size="12.5" font-weight="700" fill="#ffffff">2</text>
     <text x="338" y="33" font-size="14.5" font-weight="700" fill="#17211f">轻量低秩套色插板（A 降维 · B 升维）</text>
     <text x="338" y="57" font-size="13" fill="#4d5652">旁路只存两个窄秩小矩阵，体积仅占千分之几</text>
-    <text x="338" y="79" font-size="13" fill="#4d5652">显存槽位池按 max_loras 动态换入活跃插板</text>
+    <text x="338" y="79" font-size="13" fill="#4d5652">显存槽位按并发名额（max_loras）动态换入</text>
     <text x="338" y="101" font-size="13" fill="#66716d">冷插板留驻主机内存或磁盘，按需热加载</text>
   </g>
   <g id="callout-3">
@@ -51,7 +51,7 @@
   <g id="callout-5">
     <circle cx="468" cy="519" r="12" fill="#087f73"/>
     <text x="468" y="523.5" text-anchor="middle" font-size="12.5" font-weight="700" fill="#ffffff">5</text>
-    <text x="488" y="524" font-size="14.5" font-weight="700" fill="#17211f">旁路分段算子精准叠加（shrink → expand）</text>
+    <text x="488" y="524" font-size="14.5" font-weight="700" fill="#17211f">旁路分段算子精准叠加（先压窄、再抬回）</text>
     <text x="488" y="548" font-size="13" fill="#4d5652">按每行 token 绑定的适配器编号分组路由增量</text>
     <text x="488" y="571" font-size="13" fill="#4d5652">算完加回主干输出，前缀缓存也把适配器身份纳入哈希</text>
   </g>

@@ -42,8 +42,8 @@
   <text x="42" y="328" font-size="12.5" font-weight="700" fill="#17211f">1. 直连 D 无代理</text>
   <text x="42" y="348" font-size="12" fill="#4d5652">回答被截断却报 finish_reason=stop（误判完结）</text>
 
-  <text x="42" y="378" font-size="12.5" font-weight="700" fill="#17211f">2. 重拼口径因版本而异</text>
-  <text x="42" y="398" font-size="12" fill="#4d5652">v0.23/v0.30/main 按文本接 messages[0]（v0.26 改 token 续）</text>
+  <text x="42" y="378" font-size="12.5" font-weight="700" fill="#17211f">2. 文本重拼须防多轮串位</text>
+  <text x="42" y="398" font-size="12" fill="#4d5652">示例代理按文本拼进 messages[0]，多轮或系统提示需定制</text>
 
   <text x="42" y="428" font-size="12.5" font-weight="700" fill="#8f3229">3. 重试无次数封顶</text>
   <text x="42" y="448" font-size="12" fill="#8f3229">外层 while retry 无上限；每次均从最初问题重拼</text>
@@ -67,7 +67,7 @@
   <!-- 4 Actor Headers (y=86..132) -->
   <rect x="432" y="86" width="114" height="46" rx="7" fill="#ece9df" stroke="#66716d" stroke-width="1.5"/>
   <text x="489" y="106" text-anchor="middle" font-size="13.5" font-weight="700" fill="#17211f">客户端流</text>
-  <text x="489" y="124" text-anchor="middle" font-size="12" fill="#4d5652">同一条外部 SSE</text>
+  <text x="489" y="124" text-anchor="middle" font-size="12" fill="#4d5652">同一条流式连接</text>
 
   <rect x="572" y="86" width="152" height="46" rx="7" fill="#fff4cf" stroke="#c78300" stroke-width="1.5"/>
   <text x="648" y="106" text-anchor="middle" font-size="13.5" font-weight="700" fill="#936300">负载均衡代理 Proxy</text>

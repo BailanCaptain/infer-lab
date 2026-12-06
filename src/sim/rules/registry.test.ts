@@ -26,7 +26,13 @@ const VALID_DOMAINS: ReadonlySet<RuleDomain> = new Set([
 
 const VALID_JUDGMENTS: ReadonlySet<RuleJudgment> = new Set(["error", "silent-rewrite", "warn", "unknown"]);
 
-const VALID_VERSIONS: ReadonlySet<RuleVersion> = new Set(["v0.30.0", "main", "rfork"]);
+const VALID_VERSIONS: ReadonlySet<RuleVersion> = new Set([
+  "v0.30.0",
+  "v0.32.0rc",
+  "v0.34.0",
+  "main",
+  "rfork",
+]);
 
 describe("Coupling Rules Registry & Schema Integrity", () => {
   it("every rule has unique id, valid metadata, and sources matching SOURCE_REF_PATTERN", () => {
@@ -105,10 +111,19 @@ describe("Coupling Rules Registry & Schema Integrity", () => {
     const allowedCommitsByRepo: Record<string, ReadonlySet<string>> = {
       vllm: new Set([
         VERIFIED_COMMITS.vllmV030,
+        VERIFIED_COMMITS.vllmV032,
+        VERIFIED_COMMITS.vllmV034,
         VERIFIED_COMMITS.vllmMainVerified,
         VERIFIED_COMMITS.vllmMainFetched,
+        VERIFIED_COMMITS.vllmMainLatest,
       ]),
-      "vllm-ascend": new Set([VERIFIED_COMMITS.vllmAscendV030, VERIFIED_COMMITS.vllmAscendMain]),
+      "vllm-ascend": new Set([
+        VERIFIED_COMMITS.vllmAscendV030,
+        VERIFIED_COMMITS.vllmAscendV032,
+        VERIFIED_COMMITS.vllmAscendV034,
+        VERIFIED_COMMITS.vllmAscendMain,
+        VERIFIED_COMMITS.vllmAscendMainLatest,
+      ]),
       rfork: new Set([VERIFIED_COMMITS.rforkMain]),
     };
 
@@ -128,7 +143,7 @@ describe("Coupling Rules Registry & Schema Integrity", () => {
       }
     };
 
-    for (const version of ["v0.30.0", "main", "rfork"] as const) {
+    for (const version of ["v0.30.0", "v0.32.0rc", "v0.34.0", "main", "rfork"] as const) {
       const batch = resolveDefaultBatchTokens({}, version);
       assertValidSources(batch.sources, version);
       if (version === "rfork") {

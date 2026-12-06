@@ -46,10 +46,10 @@
 <rect x="564" y="78" width="308" height="208" rx="7" fill="#fbfaf6" stroke="#d8d8cf" stroke-width="1.2"/>
 <text x="576" y="101" font-size="13" font-weight="700" fill="#065f56">① 忙碌率高 ≠ 算力吃满</text>
 <text x="576" y="122" font-size="12" fill="#17211f">等 HBM 同样计忙碌；开 --enable-mfu-metrics</text>
-<text x="576" y="150" font-size="13" font-weight="700" fill="#936300">② 盲堆 Batch 双重天花板</text>
-<text x="576" y="171" font-size="12" fill="#17211f">过脊点撞平顶；4:1 GQA 读 KV 恒约 4 FLOP/B</text>
-<text x="576" y="199" font-size="13" font-weight="700" fill="#7a3a6a">③ MoE 3.35B 小批左滑陷阱</text>
+<text x="576" y="150" font-size="13" font-weight="700" fill="#936300">② 盲目堆大并发批双重天花板</text>
+<text x="576" y="171" font-size="12" fill="#17211f">过脊点撞平顶；4:1 分组注意力读 KV 仅约 4</text>
+<text x="576" y="199" font-size="13" font-weight="700" fill="#7a3a6a">③ 混合专家 MoE 小批左滑陷阱</text>
 <text x="576" y="220" font-size="12" fill="#17211f">打散点亮 ~112/128 专家（单专家 ~2.3 行）</text>
-<text x="576" y="241" font-size="12" fill="#4d5652">被迫搬 56.87 GiB 大部权重，须靠大 EP 聚批</text>
+<text x="576" y="241" font-size="12" fill="#4d5652">被迫搬大部 56.87 GiB 权重，须专家并行聚批</text>
 <text x="576" y="268" font-size="12" font-weight="700" fill="#065f56">诊断铁律：同看实测 TF/s 与 GB/s 定瓶颈</text>
 </svg>

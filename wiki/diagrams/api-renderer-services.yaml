@@ -1,6 +1,6 @@
 layout: figure
 id: api-renderer-services
-caption: 调用方按 1→2→3 提交与接回结果，服务之间没有自动转发的箭头。第 2 步才执行模型；第 3 步是 v0.26 起具备的完整结果后处理，旧 GLM 基线没有该路由。编号和输入计数为示意。
+caption: 调用方按 1→2→3 提交与接回结果，服务之间没有自动转发的箭头。第 1 步在 CPU 上完成模板与分词，第 2 步才交由设备执行模型，第 3 步将生成的 token 编号交回 CPU 做完整或逐片段后处理。编号和输入计数为示意。
 size: [860, 600]
 frames:
   - { at: [20, 35], size: [360, 540], label: 调用方：保存原请求并串接三步 }
@@ -24,9 +24,9 @@ links:
   - { from: [360, 490], to: [500, 490], tone: comm }
   - { from: [500, 530], to: [360, 530], tone: token }
 pins:
-  - source: vllm@568afb3a:vllm/entrypoints/scale_out/render/serving.py#L64-L150
+  - source: vllm@ced6857a:vllm/entrypoints/scale_out/render/serving.py#L78-L165
     symbols: [render_chat_request]
-  - source: vllm@0fc695fc:vllm/entrypoints/serve/disagg/serving.py#L100-L238
+  - source: vllm@ced6857a:vllm/entrypoints/scale_out/token_in_token_out/api_router.py#L35-L85
     symbols: [generate]
-  - source: vllm@568afb3a:vllm/entrypoints/scale_out/derender/serving.py#L121-L238
+  - source: vllm@ced6857a:vllm/entrypoints/scale_out/derender/serving.py#L120-L238
     symbols: [derender_chat_response]

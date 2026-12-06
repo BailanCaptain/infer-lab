@@ -1,0 +1,49 @@
+pageId: mla
+baseline: releases/v0.30.0
+versions:
+  - releases/v0.30.0
+  - releases/v0.32.0rc
+  - releases/v0.34.0
+  - main
+updated: "2026-12-03"
+summary: >-
+  四版本均延续 MLA 潜向量压缩、Decode 矩阵吸收与双 NoPE 写缓存分支（_exec_kv_no_rope 与 _exec_kv_mla_nope）；主要演进为 v0.34.0 起支持 DCP 查询复制（dcp_q_replicate_enabled 聚合 w_uk_t 并保址刷新）以及上游退役 GLM 下游配置补丁、统一由上游模型配置识别 MLA。
+matrix:
+  - aspect: 吸收权重拆分与图捕获保址刷新
+    cells:
+      releases/v0.30.0: "`mla_v1.py` 拆出 `W_UK_T`/`W_UV` 后调用 `replace_parameter(..., prefer_copy=True)`，兼容时原位刷新、保障图捕获与 RL 权重更新地址稳定 [C1]"
+      releases/v0.32.0rc: "延续 `replace_parameter(..., prefer_copy=True)` 保址刷新逻辑"
+      releases/v0.34.0: "延续 `replace_parameter` 保址刷新，并新增 `dcp_q_replicate_enabled` 在 DCP 下聚合 `w_uk_t` [C7]"
+      main: "同 `v0.34.0`，延续 DCP 查询复制与保址刷新"
+  - aspect: 不旋转切片与零宽 NoPE 写缓存分流
+    cells:
+      releases/v0.30.0: "先判 `use_mla_rope=False` 走 `_exec_kv_no_rope`（保留未旋切片），再判 `qk_rope_head_dim==0` 走 `_exec_kv_mla_nope`（零宽纯潜向量） [C2]"
+      releases/v0.32.0rc: "延续 `_exec_kv_no_rope` 与 `_exec_kv_mla_nope` 双分支"
+      releases/v0.34.0: "延续双分支，并支持跳过填充槽位 [C8]"
+      main: "同 `v0.34.0`"
+  - aspect: 上游 MLA 识别与禁用入口
+    cells:
+      releases/v0.30.0: "`vllm/config/model.py` 通过 `is_deepseek_mla` 与 `VLLM_MLA_DISABLE` 控制 `use_mla`，MLA 层每卡记为 `1` 个 KV 头 [C3]"
+      releases/v0.32.0rc: "同 `v0.30.0`，`is_deepseek_mla` 覆盖更多社区 MLA 模型"
+      releases/v0.34.0: "延续 `is_deepseek_mla` 与 `VLLM_MLA_DISABLE`，GLM 配置识别由上游配置承接 [C9]"
+      main: "同 `v0.34.0`"
+notes: |
+  ### 升级关注点
+  - 从 `v0.30.0` 升级至 `v0.34.0+` 后，若启用解码上下文并行（DCP）且打开查询头复制，`mla_v1.py` 会在权重后处理阶段自动对 `w_uk_t` 执行聚合。
+  - `GLM-5.3-Flash` 零维 NoPE 稀疏 MLA 的逐卡 6 步张量流转与 `SFA C8` 演进详见[分册一](glm-5-3-flash-attention-and-dsa.md#稀疏-mla-与零维-nope潜向量压缩矩阵吸收与非-gqa-路线)。
+sources:
+  - "vllm-ascend@c09d3e20:vllm_ascend/attention/mla_v1.py#L1270-L1320"
+  - "vllm-ascend@c09d3e20:vllm_ascend/attention/mla_v1.py#L1765-L1860"
+  - "vllm@ced6857a:vllm/config/model.py#L1512-L1545"
+  - "vllm-ascend@8b228fa5:vllm_ascend/attention/mla_v1.py#L1282-L1330"
+  - "vllm-ascend@8b228fa5:vllm_ascend/attention/mla_v1.py#L1750-L1845"
+  - "vllm@5df63a72:vllm/config/model.py#L1632-L1665"
+  - "vllm-ascend@7f89bbb5:vllm_ascend/attention/mla_v1.py#L1320-L1375"
+  - "vllm-ascend@7f89bbb5:vllm_ascend/attention/mla_v1.py#L1881-L1960"
+  - "vllm@62d4bc3c:vllm/config/model.py#L1665-L1698"
+  - "vllm-ascend@9228f19e:vllm_ascend/attention/mla_v1.py#L1320-L1375"
+verified:
+  - releases/v0.30.0
+  - releases/v0.32.0rc
+  - releases/v0.34.0
+  - main

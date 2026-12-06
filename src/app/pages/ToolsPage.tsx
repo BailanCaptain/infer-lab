@@ -16,6 +16,7 @@ import {
 } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { ASCEND_KNOB_CATALOG } from "../../sim/knobs";
+import { isAscendTargetVersion } from "../../sim/rules";
 import type { WarGameScenario } from "../../sim/wargame/scenarios";
 import { WARGAME_SCENARIOS } from "../../sim/wargame/scenarios";
 import type { AiCoreLabViewProps } from "../tools/AiCoreLabView";
@@ -308,7 +309,7 @@ export function ToolsPage() {
     } else if (hw === "A2" || hw === "A3" || hw === "310P" || hw === "A5") {
       patch.hardwareFamily = hw;
     }
-    if (ver === "v0.30.0" || ver === "main") {
+    if (isAscendTargetVersion(ver)) {
       patch.version = ver;
     }
     if (
@@ -444,7 +445,7 @@ export function ToolsPage() {
   const handleLoadRealCase = useCallback(
     (scenario: WarGameScenario, mode: "logs" | "command" | "wargame") => {
       setUnmappedNote(null);
-      const targetVer = scenario.version === "main" ? "main" : "v0.30.0";
+      const targetVer = isAscendTargetVersion(scenario.version) ? scenario.version : "v0.30.0";
       sharedWorkbenchEnvStore.applyUserEnvChange(
         {
           cardId: scenario.cardId,
@@ -737,7 +738,7 @@ export function ToolsPage() {
                 locationKey={location.key}
                 onUpdateSearchParams={(params, opts) => handleUpdateTabSearchParams("knobs", params, opts)}
                 onNavigateToDoctor={() => navigateToTab("doctor")}
-                title="按目标调优开关与冲突模拟（95 项）"
+                title={`按目标调优开关与冲突模拟（${ASCEND_KNOB_CATALOG.length} 项）`}
                 summary={`零命令可直接按 6 大目标检索 ${ASCEND_KNOB_CATALOG.length} 项环境变量、additional_config 与核心 CLI 开关；刚贴过命令时自动推导并行与图模式，拼出命令自动经体检规则复核。`}
               />
             </Suspense>

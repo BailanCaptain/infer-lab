@@ -81,7 +81,9 @@ function attachToolEvidenceToRequest(
 /** Production and controlled evaluation must inject the same retrieval context. */
 export function retrieveChatContext(
   message: string,
-  snapshot: Pick<KnowledgeSnapshot, "index" | "registry" | "pageTexts">,
+  snapshot: Pick<KnowledgeSnapshot, "index" | "registry" | "pageTexts"> & {
+    files?: KnowledgeSnapshot["files"];
+  },
   corpus?: CorpusDocument[],
 ) {
   const hits = retrieve(message, snapshot.index, {
@@ -99,7 +101,10 @@ export function retrieveChatContext(
   const files = new Set(
     snapshot.registry.pages.filter((page) => hits.some((hit) => hit.id === page.id)).map((page) => page.file),
   );
-  const citationGuide = answerCitationGuide(snapshot.pageTexts.filter((page) => files.has(page.file)));
+  const citationGuide = answerCitationGuide(
+    snapshot.pageTexts.filter((page) => files.has(page.file)),
+    snapshot.files ? { files: snapshot.files } : undefined,
+  );
   return { hits, graph, citationGuide };
 }
 
@@ -356,7 +361,10 @@ export async function handleChat(
       context = {
         hits: mergedHits,
         graph: mergedGraph,
-        citationGuide: answerCitationGuide(snapshot.pageTexts.filter((page) => hitFiles.has(page.file))),
+        citationGuide: answerCitationGuide(
+          snapshot.pageTexts.filter((page) => hitFiles.has(page.file)),
+          { files: snapshot.files },
+        ),
       };
     }
     const hits = attachCorpusProvenance(root, context.hits);
@@ -391,22 +399,35 @@ export async function handleChat(
       emit("trace", publicTrace(github));
     }
     cancel.signal.throwIfAborted();
-    const retrievedCandidatePages = [
-      ...new Set([
-        ...hits.map((h) => h.id),
-        ...graph.flatMap((g) =>
-          [...g.neighborhood.foundations, ...g.neighborhood.dependents, ...g.neighborhood.siblings].map(
-            (edge) => edge.id,
+    const effectiveTexts = snapshot.effectivePageTexts ?? snapshot.pageTexts;
+    const candidateFiles = [
+      ...new Set(
+        [
+          ...hits.map((h) => h.id),
+          ...graph.flatMap((g) =>
+            [...g.neighborhood.foundations, ...g.neighborhood.dependents, ...g.neighborhood.siblings].map(
+              (edge) => edge.id,
+            ),
           ),
-        ),
-      ]),
-    ].flatMap((id) => {
-      const file = snapshot.registry.pages.find((p) => p.id === id)?.file;
-      return snapshot.pageTexts.filter((p) => p.file === file);
-    });
+        ].flatMap((id) => {
+          const file = snapshot.registry.pages.find((p) => p.id === id)?.file;
+          return file ? [file] : [];
+        }),
+      ),
+    ];
+    const retrievedCandidatePages = candidateFiles.flatMap((file) =>
+      snapshot.pageTexts.filter((p) => p.file === file),
+    );
+    const retrievedEffectivePages = candidateFiles.flatMap((file) =>
+      effectiveTexts.filter((p) => p.file === file),
+    );
     const injectedPages =
-      selectedModel.provider !== "claude" ? codexEvidencePages(retrievedCandidatePages) : undefined;
-    const citablePages = injectedPages ?? snapshot.pageTexts;
+      selectedModel.provider !== "claude" ? codexEvidencePages(retrievedEffectivePages) : undefined;
+    const injectedFiles = injectedPages ? new Set(injectedPages.map((p) => p.file)) : undefined;
+    const promptPages = injectedPages ?? effectiveTexts;
+    const citablePages = injectedFiles
+      ? snapshot.pageTexts.filter((p) => injectedFiles.has(p.file))
+      : snapshot.pageTexts;
     const readSnapshotFiles = new Set<string>();
     const baseRequest = buildChatRequest(
       {
@@ -428,7 +449,7 @@ export async function handleChat(
         timeoutMs: CHAT_TIMEOUT_MS,
         ...selectedModel,
         ...(claudeEnv ? { claudeEnv } : {}),
-        pages: citablePages,
+        pages: promptPages,
       },
     );
     const request = toolEvidence.length
@@ -453,6 +474,11 @@ export async function handleChat(
             for (const p of snapshot.pageTexts) {
               if (normTarget === p.file || normTarget.endsWith(`/${p.file}`)) readSnapshotFiles.add(p.file);
             }
+            const sliceMatch = /(?:^|\/)slices\/([a-z0-9]+(?:-[a-z0-9]+)*)\.yaml$/.exec(normTarget);
+            if (sliceMatch) {
+              const owner = snapshot.registry.pages.find((p) => p.id === sliceMatch[1]);
+              if (owner) readSnapshotFiles.add(owner.file);
+            }
           }
           emit("tool", { name, target });
         },
@@ -473,7 +499,7 @@ export async function handleChat(
     if (cancel.signal.aborted) outcome = { ...outcome, ok: false, reason: "已取消" };
     if (location) verifySnapshot(root, location, snapshot);
     if (outcome.ok && !answer.trim()) outcome = { ok: false, reason: "问答没有返回正文" };
-    if (outcome.ok) citations = checkAnswerCitations(answer, citablePages);
+    if (outcome.ok) citations = checkAnswerCitations(answer, citablePages, { files: snapshot.files });
     if (outcome.ok && citations.cited) emit("related", { pages: relatedReading(answer, snapshot) });
     // 给了联网工具、一次没用、却说自己联不了网：读者得知道这条回答没有联网核对
     if (outcome.ok && online && webTools.length === 0 && claimsOffline(answer))

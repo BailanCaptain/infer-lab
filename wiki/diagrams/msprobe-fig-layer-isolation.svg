@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 486" width="900" height="486" role="img" aria-label="msprobe 逐层余弦相似度二分定位曲线、首分歧算子放大图与 Eager / ACLGraph 双后端对比" font-family="var(--font-sans)">
-  <title>msprobe 逐层张量二分定位曲线与 Eager / 图模式双后端边界</title>
-  <desc>Layer-by-layer cosine similarity cliff-drop bisection curve (Pass 1 statistics locates Layer k, Pass 2 tensor zooms into input cos~1.0 to output drop), plus 3-tool handoff and PrecisionDebugger vs AclGraphDumper boundaries</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 486" width="900" height="486" role="img" aria-label="msprobe 逐层余弦相似度定位曲线、首分歧算子放大图与逐算子/图模式双后端边界" font-family="'Inter Variable','Noto Sans SC','PingFang SC','Microsoft YaHei',system-ui,sans-serif">
+  <title>msprobe 逐层精度定位曲线与逐算子 / 图模式双后端边界</title>
+  <desc>Layer-by-layer cosine similarity cliff-drop localization curve (Pass 1 statistics locates Layer k, Pass 2 tensor zooms into input cos~1.0 to output drop), plus 3-tool handoff and PrecisionDebugger vs AclGraphDumper boundaries</desc>
   <defs>
     <marker id="mp-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
       <path d="M 0 1 L 9 5 L 0 9 z" fill="#4d5652"/>
@@ -10,7 +10,7 @@
     </marker>
   </defs>
 
-  <text x="16" y="26" font-size="16" font-weight="700" fill="#17211f">① msprobe 两轮由粗到细逐层二分：先用统计量锁定断崖层，再只落单层真实张量</text>
+  <text x="16" y="26" font-size="16" font-weight="700" fill="#17211f">① msprobe 两轮由粗到细查首错：先看全层摘要找断崖，再只存单层真实张量</text>
 
   <!-- Left Plot: Layer-by-Layer Cosine Similarity Curve (x=76..556, y=56..206) -->
   <!-- Highlight band for Layer k (x=330..390) -->
@@ -19,7 +19,7 @@
   <line x1="76" y1="206" x2="76" y2="48" stroke="#4d5652" stroke-width="1.5" marker-end="url(#mp-arr)"/>
 
   <!-- Y axis ticks -->
-  <g font-family="var(--font-mono)" font-size="13.5" fill="#66716d" text-anchor="end">
+  <g font-family="'JetBrains Mono',Consolas,Menlo,'Noto Sans SC','PingFang SC','Microsoft YaHei',monospace" font-size="13.5" fill="#66716d" text-anchor="end">
     <text x="68" y="70">1.0</text>
     <text x="68" y="138">0.5</text>
     <text x="68" y="206">0.0</text>
@@ -30,7 +30,7 @@
   <!-- Horizontal dashed reference at 1.0 -->
   <line x1="76" y1="68" x2="554" y2="68" stroke="#087f73" stroke-width="1.1" stroke-dasharray="4 3"/>
 
-  <!-- Cosine similarity curve: stays ~1.0 at Emb(110), L0(170), L1(230), L(k-1)(290), cliff drops at Lk(360), stays low L(k+1)(430), Logits(510) -->
+  <!-- Cosine similarity curve -->
   <polyline points="110,70 170,71 230,71 290,72" fill="none" stroke="#087f73" stroke-width="2.8"/>
   <polyline points="290,72 360,154 430,174 510,186" fill="none" stroke="#b54237" stroke-width="2.8"/>
 
@@ -42,33 +42,33 @@
   <circle cx="510" cy="186" r="4.5" fill="#b54237"/>
 
   <!-- X axis layer labels -->
-  <g font-family="var(--font-mono)" font-size="13.5" fill="#4d5652" text-anchor="middle">
-    <text x="110" y="226">Emb</text>
-    <text x="170" y="226">L0</text>
-    <text x="230" y="226">L1</text>
-    <text x="290" y="226">L(k−1)</text>
-    <text x="360" y="226" font-weight="700" fill="#8f3229">★ Lk</text>
-    <text x="430" y="226">L(k+1)</text>
-    <text x="510" y="226">Logits</text>
+  <g font-size="12.5" fill="#4d5652" text-anchor="middle">
+    <text x="110" y="226">词嵌入</text>
+    <text x="170" y="226">第 0 层</text>
+    <text x="230" y="226">第 1 层</text>
+    <text x="290" y="226">第 k−1 层</text>
+    <text x="360" y="226" font-weight="700" fill="#8f3229">★ 第 k 层</text>
+    <text x="430" y="226">第 k+1 层</text>
+    <text x="510" y="226">词表打分</text>
   </g>
 
   <!-- Callouts on plot -->
-  <text x="196" y="59" text-anchor="middle" font-size="13.5" font-weight="700" fill="#065f56">第 1 轮 statistics (L0/L1)：前 k−1 层对齐</text>
-  <text x="454" y="132" text-anchor="middle" font-size="13.5" font-weight="700" fill="#8f3229">首现断崖 / NaN →</text>
-  <text x="454" y="152" text-anchor="middle" font-size="13.5" fill="#8f3229">下游层受污染无须全抓</text>
+  <text x="196" y="59" text-anchor="middle" font-size="13.5" font-weight="700" fill="#065f56">第 1 轮全层摘要粗筛：前 k−1 层对齐</text>
+  <text x="454" y="132" text-anchor="middle" font-size="13.5" font-weight="700" fill="#8f3229">首现数值断崖 / 非数溢出 →</text>
+  <text x="454" y="152" text-anchor="middle" font-size="13.5" fill="#8f3229">后续层已被带偏，无需全存</text>
 
-  <!-- Zoom connector from Lk to Right Box -->
+  <!-- Zoom connector from Layer k to Right Box -->
   <path d="M 390 100 L 594 100" fill="none" stroke="#b54237" stroke-width="1.8" stroke-dasharray="5 3" marker-end="url(#mp-red)"/>
 
   <!-- Right Zoom Box: Pass 2 Tensor Dump inside Layer k (x=598..884, y=50..226) -->
   <rect x="598" y="50" width="286" height="176" rx="8" fill="#fff0e9" stroke="#b54237" stroke-width="1.6"/>
-  <text x="612" y="76" font-size="14.5" font-weight="700" fill="#8f3229">第 2 轮：只对 Lk · step t 落张量</text>
-  <text x="612" y="100" font-family="var(--font-mono)" font-size="13.5" fill="#17211f">scope=[start,end] / mix+list</text>
+  <text x="612" y="76" font-size="14.5" font-weight="700" fill="#8f3229">第 2 轮：仅对第 k 层单步存张量</text>
+  <text x="612" y="100" font-size="13" fill="#17211f">按首尾起止对或算子清单精确圈定</text>
 
-  <!-- Mini operator zoom: Input cos~1.0 -> [Offending Op] -> Output cos<<1.0 -->
+  <!-- Mini operator zoom -->
   <rect x="612" y="116" width="84" height="44" rx="5" fill="#ddf4ef" stroke="#087f73" stroke-width="1.3"/>
   <text x="654" y="136" text-anchor="middle" font-size="13.5" font-weight="700" fill="#065f56">算子输入</text>
-  <text x="654" y="154" text-anchor="middle" font-family="var(--font-mono)" font-size="13.5" fill="#065f56">cos≈1.0</text>
+  <text x="654" y="154" text-anchor="middle" font-size="13" fill="#065f56">余弦≈1.0</text>
 
   <line x1="696" y1="138" x2="714" y2="138" stroke="#4d5652" stroke-width="1.4" marker-end="url(#mp-arr)"/>
 
@@ -79,10 +79,10 @@
 
   <rect x="796" y="116" width="76" height="44" rx="5" fill="#ffffff" stroke="#b54237" stroke-width="1.6"/>
   <text x="834" y="136" text-anchor="middle" font-size="13.5" font-weight="700" fill="#8f3229">输出骤降</text>
-  <text x="834" y="154" text-anchor="middle" font-family="var(--font-mono)" font-size="13.5" fill="#8f3229">★ 根因</text>
+  <text x="834" y="154" text-anchor="middle" font-size="13" font-weight="700" fill="#8f3229">★ 首错</text>
 
-  <text x="612" y="186" font-size="13.5" fill="#17211f">单卡务必设 <tspan font-family="var(--font-mono)" font-weight="700" fill="#8f3229">rank: []</tspan>（勿写 [0]）</text>
-  <text x="612" y="210" font-size="13.5" fill="#4d5652">同时核最大绝对误差与 NaN/Inf</text>
+  <text x="612" y="186" font-size="13" fill="#17211f">单卡卡号列表务必留空 []（勿写 [0]）</text>
+  <text x="612" y="210" font-size="13" fill="#4d5652">同核最大绝对误差、余弦与非数溢出</text>
 
   <line x1="16" y1="246" x2="884" y2="246" stroke="#b8bcb5" stroke-width="1.3" stroke-dasharray="6 4"/>
 
@@ -90,30 +90,30 @@
   <text x="16" y="274" font-size="15.5" font-weight="700" fill="#17211f">② 先用轻量工具收窄，最后才祭出 msprobe</text>
 
   <rect x="16" y="290" width="412" height="52" rx="7" fill="#e8edff" stroke="#4c65b6" stroke-width="1.4"/>
-  <text x="30" y="313" font-size="14" font-weight="700" fill="#3a4f93">1. Runtime Guard（main 线上低开销）</text>
-  <text x="30" y="334" font-size="13.5" fill="#4d5652">拦下偶发复读 / NaN 样本与 KV 现场，不拆单层</text>
+  <text x="30" y="313" font-size="13.5" font-weight="700" fill="#3a4f93">1. 在线异常守卫（v0.32.0rc+ 二代执行器）</text>
+  <text x="30" y="334" font-size="13" fill="#4d5652">低开销拦下偶发复读 / 溢出样本与键值缓存现场</text>
 
   <line x1="222" y1="342" x2="222" y2="356" stroke="#4d5652" stroke-width="1.5" marker-end="url(#mp-arr)"/>
 
   <rect x="16" y="360" width="412" height="52" rx="7" fill="#fff4cf" stroke="#c78300" stroke-width="1.4"/>
-  <text x="30" y="383" font-size="14" font-weight="700" fill="#936300">2. batch_invariant 对照（关 vllm_ascend_C）</text>
-  <text x="30" y="404" font-size="13.5" fill="#4d5652">秒判是否因混批浮点漂移或自定义核引起（须拆开复核）</text>
+  <text x="30" y="383" font-size="13.5" font-weight="700" fill="#936300">2. 批不变确定性对照（会同步关闭自定义融合核）</text>
+  <text x="30" y="404" font-size="13" fill="#4d5652">秒判混批浮点顺序还是自定义核引起（须拆开复核）</text>
 
   <line x1="222" y1="412" x2="222" y2="426" stroke="#4d5652" stroke-width="1.5" marker-end="url(#mp-arr)"/>
 
   <rect x="16" y="430" width="412" height="44" rx="7" fill="#ddf4ef" stroke="#087f73" stroke-width="1.5"/>
-  <text x="30" y="457" font-size="14" font-weight="700" fill="#065f56">3. msprobe（离线单请求 · temp=0 · 逐层打点）</text>
+  <text x="30" y="457" font-size="13.5" font-weight="700" fill="#065f56">3. msprobe 逐层对齐（离线单请求 · 温度设为 0）</text>
 
   <!-- Section 2 Right: Eager vs Graph Backend Comparison (x=452..884, y=262..474) -->
-  <text x="452" y="274" font-size="15.5" font-weight="700" fill="#17211f">③ MRV1 / MRV2 内建双后端边界</text>
+  <text x="452" y="274" font-size="15.5" font-weight="700" fill="#17211f">③ 逐算子单步与整图捕获双后端边界</text>
 
   <rect x="452" y="290" width="432" height="86" rx="8" fill="#ddf4ef" stroke="#087f73" stroke-width="1.4"/>
-  <text x="466" y="315" font-size="14.5" font-weight="700" fill="#065f56">Eager（--enforce-eager）→ PrecisionDebugger</text>
-  <text x="466" y="340" font-size="13.5" fill="#17211f">安装：<tspan font-family="var(--font-mono)">pip install mindstudio-probe</tspan> 直接可用</text>
-  <text x="466" y="363" font-size="13.5" fill="#065f56">过滤：完整支持 <tspan font-family="var(--font-mono)">step / scope / list / dump_enable</tspan></text>
+  <text x="466" y="315" font-size="14" font-weight="700" fill="#065f56">逐算子单步模式 → 逐算子精度调试器</text>
+  <text x="466" y="340" font-size="13" fill="#17211f">安装：标准安装包直接可用（无需重编）</text>
+  <text x="466" y="363" font-size="13" fill="#065f56">过滤：完整支持按步号、起止范围与算子清单收窄</text>
 
   <rect x="452" y="388" width="432" height="86" rx="8" fill="#f7e7f2" stroke="#9a4b86" stroke-width="1.4"/>
-  <text x="466" y="413" font-size="14.5" font-weight="700" fill="#7a3a6a">图模式（ACL Graph）→ AclGraphDumper</text>
-  <text x="466" y="438" font-size="13.5" fill="#8f3229">安装：须带 <tspan font-family="var(--font-mono)">include-mod=aclgraph_dump</tspan> 源码编译</text>
-  <text x="466" y="461" font-size="13.5" fill="#4d5652">边界：捕图前自动启动；不支持 step/scope，仅靠 list 缩范围</text>
+  <text x="466" y="413" font-size="14" font-weight="700" fill="#7a3a6a">整图捕获回放模式 → 图模式专用转储器</text>
+  <text x="466" y="438" font-size="13" fill="#8f3229">安装：须从源码开启图转储扩展重新编译</text>
+  <text x="466" y="461" font-size="13" fill="#4d5652">边界：捕图前提前启动；不支持按步与起止范围，仅按清单收窄</text>
 </svg>

@@ -32,11 +32,11 @@
   <text x="486" y="426" text-anchor="middle" font-size="14" font-weight="700" fill="#17211f">算术强度 I = FLOPs / Bytes（FLOP/B，对数刻度 · 示意 320 TFLOP/s ÷ 1.6 TB/s）</text>
 
   <path d="M 684 108 L 752 74 L 876 74" fill="none" stroke="#9a4b86" stroke-width="2" stroke-dasharray="6 4"/>
-  <text x="876" y="64" text-anchor="end" font-size="13.5" font-weight="700" fill="#7a3a6a">W8A8 低比特算力顶 (640 TOPS)</text>
+  <text x="876" y="64" text-anchor="end" font-size="13.5" font-weight="700" fill="#7a3a6a">8 位量化 W8A8 算力顶 (640 TOPS)</text>
 
   <line x1="96" y1="376" x2="684" y2="108" stroke="#4c65b6" stroke-width="3.2"/>
   <line x1="684" y1="108" x2="876" y2="108" stroke="#c78300" stroke-width="3.2"/>
-  <text x="876" y="99" text-anchor="end" font-size="13.5" font-weight="700" fill="#936300">BF16 平顶 π_peak</text>
+  <text x="876" y="99" text-anchor="end" font-size="13.5" font-weight="700" fill="#936300">16 位浮点 BF16 平顶 π_peak</text>
 
   <line x1="684" y1="108" x2="684" y2="376" stroke="#b54237" stroke-width="1.6" stroke-dasharray="5 4"/>
   <circle cx="684" cy="108" r="5.5" fill="#b54237"/>
@@ -47,10 +47,10 @@
   </g>
 
   <text x="114" y="192" font-size="14.5" font-weight="700" fill="#3a4f93">◀ 带宽墙斜坡（Memory-Bound）</text>
-  <text x="114" y="214" font-size="13.5" fill="#4d5652">P = I × β_HBM（搬数慢，Cube 空等）</text>
+  <text x="114" y="214" font-size="13.5" fill="#4d5652">P = I × β_HBM（搬数慢，矩阵核 Cube 空等）</text>
 
   <circle cx="164" cy="345" r="6" fill="#b54237"/>
-  <text x="176" y="362" font-size="13.5" font-weight="700" fill="#8f3229">① Decode M=1 (BF16, I≈1)</text>
+  <text x="176" y="362" font-size="13.5" font-weight="700" fill="#8f3229">① 解码 M=1 (BF16, I≈1)</text>
 
   <path d="M 171 341 L 223 318" fill="none" stroke="#9a4b86" stroke-width="2" marker-end="url(#rc-arr-plum)"/>
   <circle cx="232" cy="314" r="6" fill="#9a4b86"/>
@@ -61,12 +61,12 @@
 
   <circle cx="754" cy="108" r="6.5" fill="#087f73"/>
   <line x1="754" y1="115" x2="754" y2="146" stroke="#087f73" stroke-width="1.5"/>
-  <text x="698" y="166" font-size="13.5" font-weight="700" fill="#065f56">④ Prefill M=512 (I=409.6)</text>
-  <text x="698" y="188" font-size="13.5" fill="#065f56">算力墙区（Cube 满载）</text>
+  <text x="698" y="166" font-size="13.5" font-weight="700" fill="#065f56">④ 预填充 M=512 (I=409.6)</text>
+  <text x="698" y="188" font-size="13.5" fill="#065f56">算力墙区（矩阵核满载）</text>
 
   <g role="group" aria-label="昇腾 950 官方脊点对照">
     <rect x="16" y="442" width="868" height="62" rx="8" fill="#ece9df" stroke="#b8bcb5" stroke-width="1.4"/>
-    <text x="32" y="467" font-size="14" font-weight="700" fill="#17211f">昇腾 950 白皮书 BF16 Cube 脊点对照：</text>
+    <text x="32" y="467" font-size="14" font-weight="700" fill="#17211f">昇腾 950 白皮书 BF16 矩阵核脊点对照：</text>
     <text x="32" y="491" font-size="13.5" fill="#4d5652">• 950PR (432T ÷ 1.6TB/s)：I_ridge = 270</text>
     <text x="456" y="491" font-size="13.5" font-weight="700" fill="#065f56">• 950DT (486T ÷ 4.0TB/s)：左移至 121.5！</text>
   </g>

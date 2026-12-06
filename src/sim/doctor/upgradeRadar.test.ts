@@ -9,6 +9,7 @@ import {
   LEGACY_V023_MIGRATION_SAMPLE_CMD,
   UPGRADE_RADAR_COMMITS,
   UPGRADE_RADAR_HONEST_BOUNDARY_NOTE,
+  V030_TO_V034_MIGRATION_SAMPLE_CMD,
 } from "./upgradeRadar";
 
 describe("upgradeRadar deterministic version migration shockwave engine", () => {
@@ -18,14 +19,16 @@ describe("upgradeRadar deterministic version migration shockwave engine", () => 
     expect(src).not.toMatch(/from\s+["']zustand/);
     expect(src).not.toMatch(/from\s+["'](?:\.\.\/)+(?:app|content)\//);
 
-    const validRuleVersions: readonly RuleVersion[] = ["v0.30.0", "main", "rfork"];
+    const validRuleVersions: readonly RuleVersion[] = ["v0.30.0", "v0.32.0rc", "v0.34.0", "main", "rfork"];
     expect(validRuleVersions).not.toContain("v0.23.0");
     expect(validRuleVersions).not.toContain("v0.26.0rc");
     expect(UPGRADE_RADAR_COMMITS).toEqual({
       "v0.23.0": "2c59ff10",
       "v0.26.0rc": "2ed6cbba",
       "v0.30.0": "c09d3e20",
-      main: "8d6180e2",
+      "v0.32.0rc": "8b228fa5",
+      "v0.34.0": "7f89bbb5",
+      main: "9228f19e",
     });
   });
 
@@ -240,12 +243,13 @@ describe("upgradeRadar deterministic version migration shockwave engine", () => 
       expect(item.severity).toBe("breaking-error");
     }
 
-    // Valid nested configs on main produce zero breaking errors
+    // Valid nested configs on v0.34.0 / main (EPLB V2 + quant_dtype) produce zero breaking errors
     const validMainNestedCmd = `vllm serve Qwen/Qwen3-30B-A3B --additional-config '${JSON.stringify({
-      eplb_config: { dynamic_eplb: false, stair_config: { load_window_bins: 64 } },
+      eplb_config: { mode: "dynamic", stair_config: { load_window_bins: 64 } },
       xlite_graph_config: { enabled: true, full_mode: false },
-      finegrained_tp_config: { qkv_iproj_tensor_parallel_size: 2 },
-      quantized_all_reduce_config: { enable: true, min_numel: 32768 },
+      finegrained_tp_config: { qkv_iproj_tensor_parallel_size: 2, shared_expert_tensor_parallel_size: 2 },
+      quantized_all_reduce_config: { enable: true, min_numel: 32768, quant_dtype: "int8" },
+      expert_offload_config: { enabled: true, num_device_experts: 64 },
     })}'`;
     const validRep = analyzeSingleUpgradeRadar(validMainNestedCmd, {
       fromVersion: "v0.26.0rc",
@@ -253,14 +257,40 @@ describe("upgradeRadar deterministic version migration shockwave engine", () => 
     });
     expect(validRep.counts.total).toBe(0);
 
-    // Removed subkeys (quant_dtype on main@8d6180e2, fused_op_type on v0.30.0@c09d3e20) are rejected
+    // Unknown subkeys on quantized_all_reduce_config & sparse_kv_offload_config are rejected
     const badQarMain = analyzeSingleUpgradeRadar(
-      `vllm serve Qwen/Qwen3-30B-A3B --additional-config '{"quantized_all_reduce_config":{"enable":true,"quant_dtype":"int8"}}'`,
+      `vllm serve Qwen/Qwen3-30B-A3B --additional-config '{"quantized_all_reduce_config":{"enable":true,"bad_qar_key":"int8"}}'`,
       { fromVersion: "v0.26.0rc", toVersion: "main" },
     );
     expect(badQarMain.items.map((i) => i.id)).toContain(
-      "radar-unknown-subkey-quantized_all_reduce_config-quant_dtype",
+      "radar-unknown-subkey-quantized_all_reduce_config-bad_qar_key",
     );
+
+    // 4-version upgrade matrix: v0.30.0 -> v0.32.0rc / v0.34.0 / main & v0.32.0rc -> v0.34.0
+    const rep30to34 = analyzeSingleUpgradeRadar(V030_TO_V034_MIGRATION_SAMPLE_CMD, {
+      fromVersion: "v0.30.0",
+      toVersion: "v0.34.0",
+    });
+    const ids30to34 = rep30to34.items.map((i) => i.id);
+    expect(ids30to34).toContain("radar-mrv1-removed-v034");
+    expect(ids30to34).toContain("radar-retired-env-kvpool-range-debug");
+    expect(ids30to34).toContain("radar-retired-env-dynamic-eplb");
+    expect(ids30to34).toContain("radar-eplb-v1-to-v2-dynamic_eplb");
+    expect(ids30to34).toContain("radar-eplb-v1-to-v2-num_redundant_experts");
+    expect(ids30to34).toContain("radar-removed-nested-profiling-chunk-main");
+    expect(ids30to34).toContain("radar-removed-key-enable-mc2-hierarchy-comm");
+    expect(rep30to34.recommendedSingleCommand).toContain('"kv_pool_range_debug":true');
+    expect(rep30to34.recommendedSingleCommand).toContain('"mc2_comm_alg":"hierarchy"');
+    expect(rep30to34.recommendedSingleCommand).not.toContain("VLLM_USE_V2_MODEL_RUNNER=0");
+
+    // b1_paged_verify_config: valid on v0.32.0rc, breaking-error on v0.34.0 / main
+    const b1Cmd = `vllm serve Qwen/Qwen3-8B --additional-config '{"b1_paged_verify_config":{"enabled":true}}'`;
+    expect(
+      analyzeSingleUpgradeRadar(b1Cmd, { fromVersion: "v0.30.0", toVersion: "v0.32.0rc" }).counts.total,
+    ).toBe(0);
+    const b1To34 = analyzeSingleUpgradeRadar(b1Cmd, { fromVersion: "v0.32.0rc", toVersion: "v0.34.0" });
+    expect(b1To34.items.map((i) => i.id)).toContain("radar-removed-key-b1-paged-verify-config");
+    expect(b1To34.hasBreakingErrors).toBe(true);
 
     const badSparseV030 = analyzeSingleUpgradeRadar(
       `vllm serve Qwen/Qwen3-30B-A3B --additional-config '{"sparse_kv_offload_config":{"enabled":true,"fused_op_type":"fused_copy_sfa"}}'`,

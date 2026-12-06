@@ -8,5 +8,5 @@ pins:
     symbols: ['DynamicSpecConfig', '_validate']
   - source: 'vllm-ascend@c09d3e20:vllm_ascend/models/deepseek_v41/dspark.py#L143-L175'
     symbols: ['DeepseekV41DSparkModel']
-  - source: 'vllm-ascend@8d6180e2:vllm_ascend/worker/v2/spec_decode/dspark/speculator.py#L60-L95'
-    symbols: ['AscendDSparkSpeculator', 'supports_batch_sharded_draft_logits']
+  - source: 'vllm-ascend@c09d3e20:vllm_ascend/worker/v2/spec_decode/dspark/speculator.py#L58-L95'
+    symbols: ['AscendDSparkSpeculator']

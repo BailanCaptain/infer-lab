@@ -34,7 +34,7 @@
 <text x="34" y="91" font-size="14" fill="#17211f">① 加载期：核对同一串字节按哪种位域规则切分</text>
 <text x="34" y="199" font-size="14" fill="#17211f">② 量化期：保留一组可复算的原值、载荷与读回值</text>
 <text x="34" y="307" font-size="14" fill="#17211f">③ 第 3–5 站前向：固定同一输入定位首次数值分歧</text>
-<text x="34" y="415" font-size="14" fill="#8f3229">④ 仅缓存换入或分片后异常：严查载荷与 scale 配对</text>
+<text x="34" y="415" font-size="14" fill="#8f3229">④ 仅缓存换入或分片后异常：严查载荷与缩放尺配对</text>
 <text x="718" y="95" text-anchor="middle" font-size="13" fill="#3a4f93">按 E4M3 (1/4/3) → 读出 1.5</text>
 <text x="718" y="133" text-anchor="middle" font-size="13" fill="#936300">按 E5M2 (1/5/2) → 读出 1.0</text>
 <text x="523" y="210" text-anchor="middle" font-size="13.5" fill="#3a4f93">E2M1 格载荷 + 系数</text>
@@ -42,7 +42,7 @@
 <text x="528" y="318" text-anchor="middle" font-size="13.5" fill="#936300">高精度参考点积 y</text>
 <text x="749" y="318" text-anchor="middle" font-size="13.5" fill="#7a3a6a">量化后点积 ŷ</text>
 <text x="538" y="425" text-anchor="middle" font-size="13" fill="#17211f">缓存载荷未变</text>
-<text x="748" y="425" text-anchor="middle" font-size="13" fill="#8f3229">✗ 误乘异组 scale = 4</text>
+<text x="748" y="425" text-anchor="middle" font-size="13" fill="#8f3229">✗ 误乘异组缩放尺 s = 4</text>
 </g>
 <g font-size="13" fill="#17211f">
 <text x="34" y="115">底层 8 位编码未坏，换错格式就会把 1.5 读成 1.0</text>
@@ -65,11 +65,11 @@
 <text x="748" y="448" text-anchor="middle" fill="#8f3229" font-weight="600">突刺 (2, 8, 24) !</text>
 </g>
 <g font-size="12.5" fill="#4d5652">
-<text x="16" y="47">箭头表示排查下一项检查，不表示前向时序；实际 attention 先读历史 KV 转换后再计算，新 KV 写入也在前向内部</text>
+<text x="16" y="47">箭头表示排查下一项检查，不表示前向时序；实际注意力层先读历史缓存转换后再算，新缓存写入也在前向内部</text>
 <text x="499" y="86" text-anchor="middle">同一字节 00111100</text>
-<text x="34" y="137">核对项：dtype 枚举、指数偏置、HiF8 Dot 位</text>
+<text x="34" y="137">核对项：数据类型枚举、指数偏置、HiF8 动态位域</text>
 <text x="34" y="245">核对项：分组粒度（16 / 32 项）与预期半格误差</text>
-<text x="34" y="353">同步拆出取数、在线量化与 Cube 乘加分段耗时</text>
+<text x="34" y="353">同步拆出取数、在线量化与矩阵核 Cube 乘加耗时</text>
 <text x="34" y="461" fill="#8f3229">核对项：块号映射、转置轴向与成套换入恢复</text>
 </g>
 </svg>

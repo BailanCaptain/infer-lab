@@ -23,6 +23,7 @@ import {
   type AscendFamily,
   type CudaGraphMode,
   DEFAULT_RULE_VERSION,
+  isV034OrMain,
   type RuleVersion,
   VERIFIED_COMMITS,
 } from "../rules/types";
@@ -3419,15 +3420,14 @@ function collectQ1Findings(params: {
     }
   }
 
-  // 1. 310P BF16 blocker & main MRV1-removed blocker
-  if (version !== "v0.30.0" && userSpecifiedUseV2ModelRunner && !useV2ModelRunner) {
+  // 1. 310P BF16 blocker & v0.34.0 / main MRV1-removed blocker
+  if (isV034OrMain(version) && userSpecifiedUseV2ModelRunner && !useV2ModelRunner) {
     blockers.push({
       id: "calc-main-mrv1-removed",
       severity: "error",
-      title: "main 基线已移除 Model Runner V1（禁止显式设 VLLM_USE_V2_MODEL_RUNNER=0）",
-      message:
-        "vllm-ascend@main (mrv2_utils.py) 已物理移除 Model Runner V1，显式传入 VLLM_USE_V2_MODEL_RUNNER=0 会直接抛出 ValueError: Model Runner V1 has been removed from vllm-ascend, so VLLM_USE_V2_MODEL_RUNNER=0 cannot be honored。",
-      remediation: "移除 VLLM_USE_V2_MODEL_RUNNER=0（恢复默认自动启用 MRV2），或切换回 v0.30.0 基线。",
+      title: `${version} 基线已移除 Model Runner V1（禁止显式设 VLLM_USE_V2_MODEL_RUNNER=0）`,
+      message: `vllm-ascend@${version} 已物理移除 Model Runner V1，显式传入 VLLM_USE_V2_MODEL_RUNNER=0 无法回退 MRV1（在旧过渡提交上直接抛 ValueError，在 v0.34.0 / main 中 worker.py 无条件构造 MRV2 且 vllm/envs.py 已删除该环境变量）。`,
+      remediation: "移除 VLLM_USE_V2_MODEL_RUNNER=0（默认运行 MRV2），或切换回 v0.30.0 / v0.32.0rc 基线。",
       sources: [
         `vllm-ascend@${VERIFIED_COMMITS.vllmAscendMain}:vllm_ascend/mrv2_utils.py#L28-L82`,
         "wiki:model-runner-v2",

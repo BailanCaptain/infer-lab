@@ -2,11 +2,11 @@
   <title>R1 的前三步：prefill 送 4 个提示词，之后每步送 1 个确定的 token 和 3 个候选。③④⑤与系统图同号，虚线经⑥结果更新与②调度进入下一步。接受几个是为走通算式设的例子，不是实测</title>
   <defs><marker id="one-request-token-steps-ah-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--color-ink, #17211f)"/></marker></defs>
   <rect x="156" y="73" width="720" height="113" rx="16" fill="none" stroke="var(--color-line-strong, #b8bcb5)" stroke-width="1.5"/>
-  <text x="172" y="61" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="15" font-weight="700" fill="var(--color-ink, #17211f)">prefill</text>
+  <text x="172" y="61" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="15" font-weight="700" fill="var(--color-ink, #17211f)">预填充</text>
   <rect x="156" y="243" width="720" height="113" rx="16" fill="none" stroke="var(--color-line-strong, #b8bcb5)" stroke-width="1.5"/>
-  <text x="172" y="231" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="15" font-weight="700" fill="var(--color-ink, #17211f)">decode 1</text>
+  <text x="172" y="231" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="15" font-weight="700" fill="var(--color-ink, #17211f)">解码第 1 步</text>
   <rect x="156" y="413" width="720" height="113" rx="16" fill="none" stroke="var(--color-line-strong, #b8bcb5)" stroke-width="1.5"/>
-  <text x="172" y="401" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="15" font-weight="700" fill="var(--color-ink, #17211f)">decode 2</text>
+  <text x="172" y="401" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="15" font-weight="700" fill="var(--color-ink, #17211f)">解码第 2 步</text>
   <path d="M369 118 L407 118" fill="none" stroke="var(--color-ink, #17211f)" stroke-width="1.4" marker-end="url(#one-request-token-steps-ah-ink)"/>
   <path d="M369 288 L407 288" fill="none" stroke="var(--color-ink, #17211f)" stroke-width="1.4" marker-end="url(#one-request-token-steps-ah-ink)"/>
   <path d="M369 458 L407 458" fill="none" stroke="var(--color-ink, #17211f)" stroke-width="1.4" marker-end="url(#one-request-token-steps-ah-ink)"/>
@@ -93,7 +93,7 @@
   <text x="24" y="135" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13.5" font-weight="400" fill="#3a4f93">空 → 0–3</text>
   <text x="24" y="305" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13.5" font-weight="400" fill="#3a4f93">0–7，退回 0–5</text>
   <text x="24" y="475" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13.5" font-weight="400" fill="#3a4f93">0–5 → 0–9</text>
-  <text x="604" y="570" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13.5" font-weight="400" fill="var(--color-ink, #17211f)">实色：确定的 token　淡色：MTP 候选</text>
+  <text x="604" y="570" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13.5" font-weight="400" fill="var(--color-ink, #17211f)">实色：确定的词元　淡色：多词元草稿候选</text>
   <circle cx="678" cy="208" r="11" fill="var(--color-ink, #17211f)"/><text x="678" y="213" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13" font-weight="700" fill="var(--color-ink-inverse, #ffffff)" text-anchor="middle">6</text>
   <circle cx="275" cy="208" r="11" fill="var(--color-ink, #17211f)"/><text x="275" y="213" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13" font-weight="700" fill="var(--color-ink-inverse, #ffffff)" text-anchor="middle">2</text>
   <circle cx="716" cy="378" r="11" fill="var(--color-ink, #17211f)"/><text x="716" y="383" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13" font-weight="700" fill="var(--color-ink-inverse, #ffffff)" text-anchor="middle">6</text>

@@ -1,8 +1,8 @@
 mode: native-svg
 id: vllm-ascend-overview-fig-two-repo-map
 caption: >-
-  vLLM 与 vllm-ascend 跨进程与五扩展点全景蓝图（v0.30.0 主基线）：顶部双行图例解码四类节点身份与六种语义边；中上拆解 API Server、EngineCore（左逻辑/右 STATE 账本）与插件发现四家族路由；中下展示 ×R NPUWorker 进程内无状态执行逻辑与长寿命 HBM 状态的零拷贝隔离；底部横切展示每个 spawn 进程独立初始化的平台契约、补丁、配置与版本收敛边界。
-size: [1160, 736]
+  vLLM 与 vllm-ascend 跨进程协作与五大扩展点全景（v0.30.0 主基线）：顶部图例标明上游通用逻辑、长寿命状态、昇腾扩展点与运行期函数替换四类角色；中上展示前端接口进程、引擎调度中枢（左计算逻辑 / 右请求队列与整数块号账本）以及外部插件发现与硬件族路由；中下展示每张昇腾卡对应的工作进程（左侧模型执行与算子通信 / 右侧常驻显存中的权重、分页键值缓存与通信域）；底部横切展示默认独立进程启动时，每个进程各自初始化的平台契约、运行期补丁、配置单例与四版演进边界。
+size: [1160, 744]
 pins:
   - source: 'vllm-ascend@c09d3e20:setup.py#L506-L517'
     symbols: [vllm, platform_plugins, general_plugins, ms_service_metric]
@@ -10,5 +10,5 @@ pins:
     symbols: [_HARDWARE_PROFILES, HardwareProfile, AscendDeviceType, HardwareCapability]
   - source: 'vllm-ascend@c09d3e20:vllm_ascend/patch/platform/__init__.py#L17-L56'
     symbols: [patch_use_v2_model_runner, patch_engine_core, STANDARD_MAMBA_PATCH]
-  - source: 'vllm-ascend@8d6180e2:vllm_ascend/mrv2_utils.py#L29-L72'
-    symbols: [use_v2_model_runner, apply_v2_model_runner_config_patch]
+  - source: 'vllm-ascend@9228f19e:vllm_ascend/__init__.py#L55-L118'
+    symbols: [_ensure_global_patch, register_connector, register_model_loader, register_model]

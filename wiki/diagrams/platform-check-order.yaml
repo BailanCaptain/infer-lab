@@ -1,52 +1,49 @@
 layout: figure
 id: platform-check-order
-caption: 校验与改写在同一个函数里按固定先后跑：两道早退之后先认量化，再跑四个校验（任一不通过就报错退出），然后修不兼容组合并建昇腾配置，接着定编译与图模式、选 Worker 类、定块大小，最后三条按 PD 角色的检查。四个校验里管着本部署的是并行那一条，因为这里 DP 是 2
+caption: v0.30.0 主基线 check_and_update_config 内部六段执行顺序：先完成早退检查，再连跑七项前置组合拦截（任一不通过即当场报错），随后识别量化与缓存精度、建立昇腾配置对象并核对预填充/解码分离角色，最后敲定编译图模式、按芯片档案指派执行器并调整缓存块长。
 size: [900, 650]
 items:
-  - { at: [24, 70], size: [250, 56], text: 两道早退, sub: 设备类型不符或没有模型配置, tone: control }
-  - { at: [24, 152], size: [250, 56], text: 认出量化方式, sub: 决定后面识别哪套, tone: control }
-  - { at: [24, 234], size: [250, 56], text: 四个校验, sub: 不支持就当场报错, tone: danger }
-  - { at: [24, 316], size: [250, 56], text: 修组合、建昇腾配置, sub: 之后按角色再改, tone: control }
-  - { at: [24, 398], size: [250, 56], text: 定编译与图模式, sub: 也可能整段关掉, tone: comm }
-  - { at: [24, 480], size: [250, 56], text: 选 Worker 类, sub: 只在自动时才选, tone: weight }
-  - { at: [24, 562], size: [250, 56], text: 定块大小与角色检查, sub: 这一段跑在最后, tone: kv }
+  - { at: [24, 70], size: [264, 58], text: '一、配置日志与两道早退', sub: '非昇腾设备或缺模型配置直接跳过', tone: control }
+  - { at: [24, 152], size: [264, 58], text: '二、七项前置组合体检', sub: '不合法的并行或运行器组合当场拦截', tone: danger }
+  - { at: [24, 240], size: [264, 58], text: '三、识别量化与校验缓存精度', sub: '自动识别量化；8 位浮点须芯片支持', tone: control }
+  - { at: [24, 324], size: [264, 58], text: '四、修正开关并建昇腾配置', sub: '清理 GPU 专属项、建单例、核分离角色', tone: control }
+  - { at: [24, 408], size: [264, 58], text: '五、定编译后端与执行图档位', sub: '关闭默认 Inductor，挂昇腾编译器', tone: comm }
+  - { at: [24, 492], size: [264, 58], text: '六、选执行器、定块长与分配器', sub: '按硬件档案派发 Worker 并刷新块长', tone: weight }
 layers:
-  - at: [330, 216]
-    width: 280
+  - at: [336, 144]
+    width: 304
     h: 34
     gap: 6
     bands:
-      - { text: 层切分只许 P 节点, tone: danger, style: faded }
-      - { text: 投机且 DCP>1：非 MLA 查头数, tone: danger, style: faded }
-      - { text: DP 与 prefill 上下文并行, tone: danger, style: solid }
-      - { text: MTP 且 PP>1：只许 P 节点, tone: danger, style: faded }
-  - at: [330, 462]
-    width: 280
+      - { text: '一代运行器禁用预填充上下文并行', tone: danger, style: solid }
+      - { text: '独立草稿上下文并行：核对头数整除', tone: danger, style: plain }
+      - { text: '索引器流水线、路由回放与条件记忆', tone: danger, style: faded }
+  - at: [336, 476]
+    width: 304
     h: 34
     gap: 6
     bands:
-      - { text: NPUWorker：本部署走这条, tone: weight, style: solid }
-      - { text: 310P 专用 Worker, tone: weight, style: plain }
-      - { text: xlite Worker, tone: weight, style: plain }
+      - { text: '常规 A2 / A3 / A5：指派 NPUWorker', tone: weight, style: solid }
+      - { text: '推理卡 310P：切换 NPUWorker310', tone: weight, style: plain }
+      - { text: '开启 Xlite 轻图：选 XliteWorker', tone: weight, style: plain }
 links:
-  - { from: [149, 126], to: [149, 152], tone: control }
-  - { from: [149, 208], to: [149, 234], tone: control }
-  - { from: [149, 290], to: [149, 316], tone: danger }
-  - { from: [149, 372], to: [149, 398], tone: control }
-  - { from: [149, 454], to: [149, 480], tone: comm }
-  - { from: [149, 536], to: [149, 562], tone: weight }
-  - { from: [274, 262], to: [330, 262], tone: danger }
-  - { from: [274, 508], to: [330, 508], tone: weight }
+  - { from: [156, 128], to: [156, 152], tone: control }
+  - { from: [156, 210], to: [156, 240], tone: danger }
+  - { from: [156, 298], to: [156, 324], tone: control }
+  - { from: [156, 382], to: [156, 408], tone: control }
+  - { from: [156, 466], to: [156, 492], tone: comm }
+  - { from: [288, 181], to: [336, 181], tone: danger }
+  - { from: [288, 521], to: [336, 521], tone: weight }
 texts:
-  - { at: [24, 36], text: 校验与改写的先后, strong: true }
-  - { at: [650, 218], text: 报错文本就写在这四个函数里, width: 226, size: 15 }
-  - { at: [650, 252], text: 本部署的 DP 是 2，所以 prefill 侧上下文并行只能是 1, width: 226, size: 15 }
-  - { at: [650, 466], text: 常规 A2 路径两个分支都不成立，落在第一条, width: 226, size: 15 }
-  - { at: [330, 590], text: 补丁更早已写入 640；这里空着才填 128，混合模型跳过「改回 128」, note: true, width: 540 }
+  - { at: [24, 36], text: 'v0.30.0 平台校验与改写的六段推进顺序（check_and_update_config）', strong: true }
+  - { at: [662, 154], text: '早发现早报错：任一组合不兼容立刻退出，避免浪费时间建通信组或加载权重', width: 214, size: 14 }
+  - { at: [662, 338], text: '预填充节点开启重算调度会被静默关掉；均衡调度禁止显式指定单边角色', width: 214, size: 14 }
+  - { at: [662, 488], text: '普通非混合模型把块长由 16 改为 128；混合注意力模型豁免，保留补丁算出的块长', width: 214, size: 14 }
+  - { at: [24, 608], text: '注：校验与就地改写在同一函数内交替推进；若后段报错，进程直接中止，前段写回不再生效', note: true, width: 840 }
 pins:
-  - source: vllm-ascend@db701c1f:vllm_ascend/platform.py#L450-L480
-    symbols: [check_and_update_config, maybe_auto_detect_quantization]
-  - source: vllm-ascend@db701c1f:vllm_ascend/platform.py#L650-L662
-    symbols: [worker_cls, refresh_block_size]
-  - source: vllm-ascend@db701c1f:vllm_ascend/platform.py#L663-L700
-    symbols: [enable_balance_scheduling, recompute_scheduler_enable]
+  - source: vllm-ascend@c09d3e20:vllm_ascend/platform.py#L478-L542
+    symbols: [check_and_update_config, maybe_auto_detect_quantization, init_ascend_config]
+  - source: vllm-ascend@c09d3e20:vllm_ascend/platform.py#L1355-L1378
+    symbols: [_setup_worker_and_scheduler, refresh_block_size, default_worker_cls]
+  - source: vllm-ascend@c09d3e20:vllm_ascend/platform.py#L1116-L1146
+    symbols: [recompute_scheduler_enable]

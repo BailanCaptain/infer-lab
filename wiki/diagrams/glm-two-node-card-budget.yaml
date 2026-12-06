@@ -6,17 +6,17 @@ bars:
   - at: [60, 120]
     h: 44
     scale: 12
-    frame: { value: 64, label: 卡上 HBM 64 GiB（假设）, tone: kv }
+    frame: { value: 64, label: 卡上高带宽显存 64 GiB（假设）, tone: kv }
     segments:
       - { value: 21, tone: weight, style: solid, text: 权重 ≈21 GiB（取整） }
       - { value: 3.4, tone: control, style: solid }
-      - { value: 30, tone: kv, style: solid, text: KV cache 30.0 GiB }
+      - { value: 30, tone: kv, style: solid, text: 键值缓存 30.0 GiB }
       - { value: 9.6, tone: control, style: hatch }
 brackets:
-  - { from: 312, to: 353, y: 172, label: 激活峰值 + 非 torch 3.4 }
+  - { from: 312, to: 353, y: 172, label: 激活峰值 + 框架外占用 3.4 }
   - { from: 713, to: 828, y: 172, label: 预算外 9.6 }
-  - { from: 353, to: 713, y: 210, label: "3,855 个 block id · 每块 640 token · 7.969 MiB" }
+  - { from: 353, to: 713, y: 210, label: "3,855 个逻辑块号 · 每块 640 词元 · 7.969 MiB" }
 texts:
   - { at: [450, 26], text: 一张卡的 64 GiB 怎么分, anchor: middle, strong: true }
   - { at: [60, 286], text: 预算 = 64 × 0.85 = 54.4 GiB, note: true }
-  - { at: [60, 308], text: 斜纹段在预算之外，decode 图从这里出, note: true }
+  - { at: [60, 308], text: 斜纹段在预算之外，解码计算图从这里出, note: true }

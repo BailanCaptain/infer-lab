@@ -88,21 +88,19 @@ test("1. Wave-3 六座 2D 交互教学沙盒在桌面端 (1440×900) 与移动�
   expect(errors).toEqual([]);
 });
 
-test("2. 打磨后的核心 Wiki 页面（learning-guide 五件套、ai-core 算例、ascend-env-and-serve、quantization 新 SVG）渲染与窄屏零溢出", async ({
+test("2. 打磨后的核心 Wiki 页面（首页融合双轨导览、ai-core 算例、ascend-env-and-serve、quantization 新 SVG）渲染与窄屏零溢出", async ({
   page,
 }) => {
   test.setTimeout(120_000);
   const errors = attachErrorCollector(page);
 
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/#/wiki/learning-guide");
-  await expect(page.locator("article")).toContainText("上线前算账");
-  await expect(page.locator("article")).toContainText("启动前体检");
-  await expect(page.locator("article")).toContainText("报错后定位");
-  await expect(page.locator("article")).toContainText("微观原理演示");
-  await expect(page.locator("article")).toContainText("生产故障通关场");
-  await assertNoHorizontalOverflow(page, "learning-guide@1440");
-  await page.screenshot({ path: join(EVIDENCE_DIR, "learning-guide-1440.png") });
+  await page.goto("/#/wiki");
+  await expect(page.getByTestId("wiki-start-link")).toBeVisible();
+  await expect(page.getByTestId("wiki-onboarding-strip")).toBeVisible();
+  await expect(page.getByTestId("wiki-footer-colophon")).toBeVisible();
+  await assertNoHorizontalOverflow(page, "wiki-home@1440");
+  await page.screenshot({ path: join(EVIDENCE_DIR, "wiki-home-1440.png") });
 
   for (const slug of ["ai-core", "ascend-env-and-serve", "core-cli-params", "quantization"]) {
     await page.setViewportSize({ width: 1440, height: 900 });

@@ -17,125 +17,59 @@ aliases:
   - 两组对齐
   - DP padding
 chapters:
-  - '00'
+  - '09'
 order: 15
 sources:
+  - >-
+    https://github.com/vllm-project/vllm-ascend/blob/0576b6471c7a35707920a665352391d33c77451c/docs/source/tutorials/models/GLM5.3-Flash.md
   - 'vllm@0fc695fc:vllm/entrypoints/openai/engine/serving.py#L398-L411'
   - 'vllm@0fc695fc:vllm/v1/engine/input_processor.py#L259-L267'
   - 'vllm@0fc695fc:vllm/v1/engine/core_client.py#L1398-L1426'
-  - 'vllm@0fc695fc:vllm/v1/core/sched/scheduler.py#L342-L351'
-  - 'vllm@0fc695fc:vllm/v1/core/sched/scheduler.py#L403-L416'
-  - 'vllm@0fc695fc:vllm/v1/core/sched/scheduler.py#L562-L570'
-  - 'vllm@0fc695fc:vllm/v1/core/sched/scheduler.py#L684-L700'
-  - 'vllm@0fc695fc:vllm/config/scheduler.py#L70-L86'
+  - 'vllm@0fc695fc:vllm/v1/core/sched/scheduler.py#L340-L967'
   - 'vllm@0fc695fc:vllm/v1/core/kv_cache_manager.py#L238-L398'
-  - 'vllm@0fc695fc:vllm/v1/core/sched/scheduler.py#L459-L509'
-  - 'vllm@0fc695fc:vllm/v1/core/sched/scheduler.py#L974-L995'
-  - 'vllm@0fc695fc:vllm/v1/core/sched/scheduler.py#L761-L781'
-  - 'vllm-ascend@db701c1f:vllm_ascend/worker/model_runner_v1.py#L830-L868'
-  - 'vllm-ascend@db701c1f:vllm_ascend/worker/model_runner_v1.py#L1018-L1040'
-  - 'vllm-ascend@db701c1f:vllm_ascend/models/glm5_next.py#L1726-L1785'
-  - 'vllm-ascend@db701c1f:vllm_ascend/models/glm5_next.py#L1817-L1864'
-  - 'vllm-ascend@db701c1f:vllm_ascend/models/glm5_next.py#L1201-L1232'
-  - 'vllm@0fc695fc:vllm/v1/cudagraph_dispatcher.py#L76-L96'
-  - 'vllm-ascend@db701c1f:vllm_ascend/worker/model_runner_v1.py#L2898-L2996'
+  - 'vllm@0fc695fc:vllm/v1/engine/core.py#L1869-L1945'
+  - 'vllm@0fc695fc:vllm/v1/cudagraph_dispatcher.py#L239-L300'
   - 'vllm-ascend@db701c1f:vllm_ascend/worker/model_runner_v1.py#L692-L740'
-  - 'vllm-ascend@db701c1f:vllm_ascend/spec_decode/llm_base_proposer.py#L895-L906'
-  - 'vllm-ascend@db701c1f:vllm_ascend/ascend_forward_context.py#L90-L101'
+  - 'vllm-ascend@db701c1f:vllm_ascend/worker/model_runner_v1.py#L2898-L2996'
   - 'vllm-ascend@db701c1f:vllm_ascend/ascend_forward_context.py#L200-L282'
   - 'vllm-ascend@db701c1f:vllm_ascend/ops/fused_moe/prepare_finalize.py#L440-L495'
-  - 'vllm-ascend@db701c1f:vllm_ascend/ops/fused_moe/prepare_finalize.py#L543-L560'
-  - 'vllm@0fc695fc:vllm/v1/engine/core.py#L1869-L1945'
-  - 'vllm-ascend@db701c1f:vllm_ascend/worker/worker.py#L972-L973'
-  - 'vllm-ascend@db701c1f:vllm_ascend/worker/model_runner_v1.py#L3405-L3452'
-  - 'vllm-ascend@db701c1f:vllm_ascend/worker/model_runner_v1.py#L3640-L3652'
-  - 'vllm-ascend@db701c1f:vllm_ascend/worker/model_runner_v1.py#L1262-L1306'
-  - 'vllm-ascend@db701c1f:vllm_ascend/worker/model_runner_v1.py#L1080-L1099'
-  - 'vllm@0fc695fc:vllm/v1/core/sched/scheduler.py#L1695-L1711'
-  - 'vllm@0fc695fc:vllm/v1/core/sched/scheduler.py#L1888-L1910'
   - 'vllm-ascend@db701c1f:vllm_ascend/ascend_config.py#L160-L166'
-  - 'vllm-ascend@db701c1f:vllm_ascend/ascend_config.py#L315-L317'
-  - 'vllm-ascend@db701c1f:vllm_ascend/worker/model_runner_v1.py#L652-L656'
-  - 'vllm-ascend@db701c1f:vllm_ascend/envs.py#L103-L105'
-  - 'vllm-ascend@db701c1f:vllm_ascend/spec_decode/llm_base_proposer.py#L217-L236'
-  - 'vllm@0fc695fc:vllm/v1/core/sched/scheduler.py#L340-L967'
-  - 'vllm@0fc695fc:vllm/v1/cudagraph_dispatcher.py#L239-L300'
-  - >-
-    raw:sha256-56268c111dba253cd766d8dc74f21b8235b22793d8f0848939f1a93a5969ae1f.md#L1-L2018
-  - >-
-    vllm@0fc695fc6d1d82e9a5ac6835ac8e4e1c83703665:vllm/v1/core/sched/scheduler.py#L562-L570
-  - >-
-    vllm@0fc695fc6d1d82e9a5ac6835ac8e4e1c83703665:vllm/v1/core/sched/scheduler.py#L689-L699
-  - 'vllm@ced6857a:vllm/v1/engine/core_client.py#L1546-L1596'
-  - >-
-    vllm-ascend@7d825229:vllm_ascend/patch/platform/patch_use_v2_model_runner.py#L18-L30
-  - 'vllm-ascend@db701c1f:vllm_ascend/models/glm5_next.py#L2079-L2091'
-  - 'vllm-ascend@db701c1f:vllm_ascend/utils.py#L763-L768'
-  - 'vllm-ascend@db701c1f:vllm_ascend/ops/kimi_kda.py#L425-L475'
-  - 'vllm-ascend@db701c1f:vllm_ascend/ops/kimi_kda.py#L529-L559'
-  - 'vllm-ascend@db701c1f:vllm_ascend/ops/fused_moe/fused_moe_0_23_0.py#L69-L101'
-  - 'vllm@568afb3a:vllm/v1/engine/core_client.py#L1413-L1447'
-  - 'vllm@84030bbe:vllm/v1/engine/core_client.py#L1546-L1597'
-  - 'vllm-ascend@2ed6cbba:vllm_ascend/worker/model_runner_v1.py#L709-L747'
-  - 'vllm-ascend@baa023ad:vllm_ascend/worker/model_runner_v1.py#L796-L834'
-  - 'vllm-ascend@7d825229:vllm_ascend/worker/model_runner_v1.py#L825-L885'
-  - 'vllm-ascend@7d825229:vllm_ascend/spec_decode/llm_base_proposer.py#L239-L258'
-  - 'vllm-ascend@7d825229:vllm_ascend/spec_decode/multi_kv_cache_group_proposer.py#L39-L49'
-  - 'vllm@568afb3a:vllm/v1/engine/core.py#L2089-L2107'
-  - 'vllm@ced6857a:vllm/v1/engine/core.py#L2264-L2282'
-  - 'vllm-ascend@db701c1f:vllm_ascend/ops/fused_moe/fused_moe.py#L290-L298'
-  - 'vllm-ascend@db701c1f:vllm_ascend/ops/fused_moe/fused_moe_0_23_0.py#L275-L290'
-  - 'vllm@0fc695fc:vllm/model_executor/layers/fused_moe/runner/moe_runner.py#L644-L680'
-  - 'vllm-ascend@db701c1f:vllm_ascend/ops/register_custom_ops.py#L159-L167'
-  - 'vllm-ascend@db701c1f:vllm_ascend/ops/register_custom_ops.py#L271-L277'
-  - 'vllm-ascend@db701c1f:vllm_ascend/ops/kimi_kda.py#L477-L504'
-  - 'vllm@ced6857a:vllm/config/parallel.py#L143-L146'
-  - 'vllm@ced6857a:vllm/engine/arg_utils.py#L1221-L1225'
-  - 'vllm@ced6857a:vllm/engine/arg_utils.py#L2365-L2375'
-  - 'vllm@84030bbe:vllm/config/parallel.py#L136-L153'
-  - 'vllm@84030bbe:vllm/engine/arg_utils.py#L1208-L1212'
-  - 'vllm@84030bbe:vllm/engine/arg_utils.py#L2347-L2356'
-  - 'vllm@84030bbe:vllm/v1/engine/core.py#L2264-L2282'
-  - 'vllm-ascend@2ed6cbba:vllm_ascend/spec_decode/llm_base_proposer.py#L202-L219'
-  - 'vllm-ascend@baa023ad:vllm_ascend/spec_decode/llm_base_proposer.py#L243-L260'
-  - 'vllm-ascend@7d825229:vllm_ascend/spec_decode/__init__.py#L43-L65'
-  - 'vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L823-L845'
-  - 'vllm-ascend@c09d3e20:vllm_ascend/spec_decode/multi_kv_cache_group_proposer.py#L23-L48'
-  - 'vllm-ascend@8d6180e2:vllm_ascend/worker/v2/model_runner.py#L289-L300'
-  - 'vllm-ascend@8d6180e2:vllm_ascend/ascend_forward_context.py#L259-L320'
-  - 'vllm@ba15685a:vllm/config/parallel.py#L171'
-  - 'vllm@ba15685a:vllm/v1/engine/core.py#L2804'
-  - 'vllm@ba15685a:vllm/v1/engine/core_client.py#L1679'
-  - 'vllm-ascend@2ed6cbba:vllm_ascend/worker/worker.py#L497-L504'
-  - 'vllm@ba15685a:vllm/v1/engine/core_client.py#L1828-L1857'
-  - 'vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L851-L883'
 relations:
-  - to: learning-guide
+  - to: request-journey
     kind: builds-on
-    note: 阅读指南给出主线顺序，本页展开多请求时的变化
+    note: 承接单卡在线请求的连续批处理、分块预填充与指标口径，展开双机 16 卡 GLM-5.3-Flash 并发混合步的跨组对齐与通信切换
   - to: one-request
     kind: builds-on
     note: 在一条请求走完七站的基础上，看多条请求同时在服务里时每一站多出来的事
   - to: glm-5-3-flash-two-node
     kind: builds-on
     note: 先知道两台机器怎样分成两个 DP 组、16 张卡怎样组成 EP 组，再看请求怎样分到两组、两组为什么每步都要对齐
+  - to: glm-5-3-flash-kv-and-mtp
+    kind: builds-on
+    note: 场景 M 尾状态 1,501 块瞬时脉冲、抢占重入 2,167 块预检与 MTP 验稿回退的完整推导展开在该分册
+  - to: glm-5-3-flash-parallel-comm
+    kind: builds-on
+    note: 场景 M 跨 DP 对齐、128 门槛切换 AllGather（55.1 MiB → 6.09 GiB）与 EPLB 负载均衡展开在该分册
+  - to: glm-5-3-flash-pd-and-offload
+    kind: builds-on
+    note: 为避免 6,000 token 长提示词拖慢 decode 组而拆分 PD 分离的异构五组账本展开在该分册
+  - to: glm-5-3-flash-ascend-runtime
+    kind: builds-on
+    note: 7 档 ACLGraph 补齐、空闲组 dummy batch 陪跑与 MRV1 → MRV2 演进展开在该分册
   - to: collective-communication
     kind: builds-on
-    note: 多请求下的通信载荷与 MoE 路径选择，建立在集合通信操作及两条通信路线的基础上。
+    note: 多请求下的通信载荷与 MoE 路径选择，建立在集合通信操作及两条通信路线的基础上
   - to: glm-5-3-flash
     kind: builds-on
-    note: 多请求页以模型总览给出的层结构和批量前向机制为基础，展开各请求共用权重、拼接本轮输入而分别维护历史的执行方式。
+    note: 多请求页以模型总览给出的层结构和批量前向机制为基础，展开各请求共用权重、拼接本轮输入而分别维护历史的执行方式
   - to: prefill
     kind: builds-on
-    note: 多请求页对长提示词按剩余预算分轮处理、与 decode 混合执行的讨论，建立在 prefill 页对提示词跨轮计算及统一调度规则的解释之上。
+    note: 多请求页对长提示词按剩余预算分轮处理、与 decode 混合执行的讨论，建立在 prefill 页对提示词跨轮计算及统一调度规则的解释之上
 verified:
-  - releases/v0.23.0
-  - releases/v0.26.0rc
   - releases/v0.30.0
-  - main
 evidence: C
 contradicts: []
-updated: '2026-11-03'
+updated: '2026-12-03'
 rawSources:
   - >-
     raw/sha256-56268c111dba253cd766d8dc74f21b8235b22793d8f0848939f1a93a5969ae1f.md
@@ -147,7 +81,7 @@ rawSources:
 
 **[continuous batching](continuous-batching.md)**（连续批处理）让引擎每一步重新挑选请求、分配计算量：新请求随时加入，结束的请求及时退出，空出的名额和显存随即复用（接纳等待请求还要求调度未暂停，分到执行组不等于立刻获准进入本轮计算）。代价是批次成员、token 数和输入形状每步都可能变化。
 
-[一条请求](one-request.md)跟着提示词为 4 token 的示例请求 R1 走完了七站。现在同一时刻，有的请求刚到、要算提示词（prefill），有的在逐个生成输出（decode），有的即将结束。它们共用权重、16 张卡和引擎的同一步；提示词、输出、保存历史状态的 KV 块和停止条件仍各自独立。
+在[敲下回车之后](request-journey.md)的通用在线并发旅程与[一条请求](one-request.md)的 4 token 演示请求 R1 之后，我们把视角放进真实多用户负载下的双机 16 卡 GLM-5.3-Flash 例外 B 绑定案例（`vllm@0fc695fc` + `vllm-ascend@db701c1f`，可随时对照[硬件 3D 孪生 8 卡服务器视角](#/hardware?level=2)观察两机卡位分布）。同一时刻，有的请求刚到、要算提示词（prefill），有的在逐个生成输出（decode），有的即将结束。它们共用权重、16 张卡和引擎的同一步；提示词、输出、保存历史状态的 KV 块和停止条件仍各自独立。各子系统的深层账本与社区四版本演进同步收束在六个 GLM 专册中（[注意力与索引](glm-5-3-flash-attention-and-dsa.md)、[四流残差与专家](glm-5-3-flash-mhc-and-moe.md)、[双池状态与 MTP](glm-5-3-flash-kv-and-mtp.md)、[并行通信](glm-5-3-flash-parallel-comm.md)、[PD 与卸载](glm-5-3-flash-pd-and-offload.md)、[昇腾运行时](glm-5-3-flash-ascend-runtime.md)）。
 
 ```wiki-diagram
 file: concurrent-request-batching
@@ -236,8 +170,9 @@ file: concurrent-request-rounds
 
 ### 双机并发压测时怎样记这份账
 
-由于两个 DP 组共持 EP16 路由专家而非互不依赖的模型副本，采集在线吞吐与延迟时除了汇总全局指标（通用客户端口径见[压测方法与指标](inference-benchmarking.md)），还须分清两笔跨组与多候选记录：
+由于两个 DP 组共持 EP16 路由专家而非互不依赖的模型副本，采集在线吞吐与延迟时，除了严格对齐[敲下回车之后的首响口径](request-journey.md#第一程敲下回车到首字上屏ttfb--ttft--ttfc--ttfa-各量哪一段)与[压测方法与指标](inference-benchmarking.md)外，必须分清三笔跨组与多候选记录：
 
+- **分清首响四把尺子与词间抖动**：推理服务端 **`TTFT`**（Time To First Token，推理引擎内部首词元时延）在前端 `OutputProcessor` 收到首个确认 token 记账时即停表，绝不可与建连即触发的客户端 **`TTFB`**（首字节时延）、等齐反分词与渲染的 **`TTFC` / `TTFVT`**（首可见字符时延）或跨过 `<think>...</think>` 思考段才出现的 **`TTFA`**（首答案时延）混为一谈。同时，像第 2 步这样 `6,048` 行的混合步不仅决定新请求 N 的 `TTFT`，还会直接拉长 `DP0` 与陪跑的 `DP1` 上全部 19 条在跑 decode 请求的 **`ITL`**（词间间隔）与请求级 **`TPOT`**（平均每输出词耗时）。
 - **按 DP 组拆开记路由与负载**：同时记录请求落入哪个 DP 组、各组输入长度、等待队列条数与本步实际位置数；只看服务总量会掩盖「一组集中接长提示词、另一组陪跑等待」的偏斜。
 - **分开命名四类步数与输出计数**：开启 MTP-3 后，单次前向的设备执行步数为 `1`、送验候选数为 `3`，一步最终可交回 `1–4` 个 token。压测记录须把**设备执行步数**、**送验候选数**、**最终接受输出 token 数**与**客户端收到的流式推送事件（SSE）片段数**拆开统计（见[流式输出](streaming-output.md)），避免把设备步数、候选槽位与有效产出混为一谈。
 
@@ -491,75 +426,54 @@ file: concurrent-requests-fig-dummy-and-logits
 - **「抢占后回来接着算。」** [回收 KV 块](#kv-块一组的请求共用一个池子不够时最后进来的让位)也会丢掉 KDA 状态，本部署须从头重算。
 - **「图尺寸补齐只浪费一点。」** [9 条 decode 请求](#先补到自己这组的图尺寸)就会空跑 43.8%，之后还可能再受另一组拉宽。
 
+## 生产边界与防坑速查表
+
+在双机 16 卡上承接混合并发流量时，线上最常撞上的六类边界与排查入口如下（测算不同并发与上下文长度下的显存与抢占红线请用[部署显存算账台](#/tools?tab=calculator)，核对双机 16 卡物理拓扑请看[硬件 3D 孪生 8 卡服务器视角](#/hardware?level=2)，排查通信超时或首错 Rank 请直入[报错与排障工作台](#/tools?tab=troubleshoot)）：
+
+| 线上并发痛点 / 异常现象 | 真实根因与边界条件 | 处置方向与深入专册 |
+| --- | --- | --- |
+| **一条长提示词进来，两台机器所有在跑对话同时卡顿** | 只要任一 DP 组混入超过 `128` token 的 prefill，两组会通过跨 DP 同步一起退回 eager mode、宽度拉齐至最大组（如 `6,048` 行），且 42 层 MoE 全部切到 AllGather 路径 | 调低 `--max-num-batched-tokens` 压平单步抖动，或对延迟敏感业务拆分 [PD 分离](pd-disaggregation.md)（详见[分册五](glm-5-3-flash-pd-and-offload.md)与[分册四](glm-5-3-flash-parallel-comm.md)） |
+| **池子明明还剩几百块，被抢占的长请求却迟迟回不来** | 满载约 `67,000` 位置抢占 1 条只还回 `120–121` 块，但该请求退回 waiting 重入时须通过含尾状态预填充尖峰的 `2,167` 块准入检查，且关闭前缀缓存后 KDA 状态丢失须分 9 步从头重算 | 监控 `vllm:request_num_preemptions` 与尾状态脉冲，用[部署显存算账台](#/tools?tab=calculator)留足安全并发余量，详见[分册三：双池状态与 MTP](glm-5-3-flash-kv-and-mtp.md) |
+| **前端打分明明看负载，两台机器请求数仍长期一边多一边少** | DP 协调器至少间隔 100 ms 才推一次计数，并发突发时前端本地预测容易失真；且请求一旦派定不再跨组迁移，空闲或轻载组仍被迫陪跑对齐 | 压测与监控须按 DP0/DP1 拆开记录长度与排队数；社区新版选组算法与均衡调度见[分册四](glm-5-3-flash-parallel-comm.md) |
+| **压测看到 `TTFT` 很低但用户觉得卡，或步数与吐字数对不上** | 服务端 `TTFT` 在前端记账停表，不含反分词/网络/渲染（`TTFC`）与思考段（`TTFA`）；开启 MTP-3 后单步产 `1–4` 词，须把设备步数、送验候选数、最终词数与 SSE 帧数拆开统计 | 统一对齐[敲下回车之后](request-journey.md#第一程敲下回车到首字上屏ttfb--ttft--ttfc--ttfa-各量哪一段)与[压测方法与指标](inference-benchmarking.md) |
+| **两组对齐后突发 `assert batch_descriptor.num_tokens == num_tokens_padded`** | 两台机器对捕获图档位或补齐后宽度的理解不一致，常见于双机参数、图捕获尺寸清单或版本未严格对齐 | 核对两机启动命令与环境变量完全一致；升级 MRV2 后的对齐变化见[分册六：昇腾运行时](glm-5-3-flash-ascend-runtime.md) |
+| **请求头定向分组直接 400 / `ValueError`，或一机挂掉另一机卡死** | `X-data-parallel-rank` 越界（如 `>= 2`）直接抛 `ValueError`；EP16 下单机进程异常退出会使对端停在跨机 MoE 集合通信等待 | 定向组号严格限制在 `[0, dp_size)`；遇跨机卡死用[报错与排障工作台](#/tools?tab=troubleshoot)查首错 Rank（另见[分册一](glm-5-3-flash-attention-and-dsa.md) / [分册二](glm-5-3-flash-mhc-and-moe.md)） |
+
 ## 对照源码
 
 ### 怎么开
 
-本页行为沿用[部署前提与官方参数](glm-5-3-flash-two-node.md#部署前提)，无需单独打开。chunked prefill 默认开，单条提示词每步的上限 `long_prefill_token_threshold` 默认 0，即不另设上限。
+本页行为沿用[部署前提与官方参数](glm-5-3-flash-two-node.md#部署前提)（双机官方教程 [S1]），无需单独打开。chunked prefill 默认开，单条提示词每步的上限 `long_prefill_token_threshold` 默认 0，即不另设上限。
 
-- 指定一条请求去哪一组：请求头 `X-data-parallel-rank: 0` 或 `1` [C1]；不带时按 `waiting × 4 + running` 打分。
-- 让 prefill 步也留在 MC2 上：`--additional-config` 里的 `enable_prefill_mc2`，默认关 [C34]。打开后门槛从 128 升到 4096（改按 `--max-num-batched-tokens` 计算且每卡封顶 512，见[一条请求](one-request.md#moe-通信走-mc2-还是-allgather)）；场景 M 的 6048 仍超限，照样走 AllGather [D]。
-- 两组每步对齐的那次 All-Reduce 默认走 CPU 通信组，`--additional-config` 里 `dp_allreduce_on_npu` 为真时改走 NPU 通信组 [C35]。
+- 指定一条请求去哪一组：请求头 `X-data-parallel-rank: 0` 或 `1` [C2]；不带时按 `waiting × 4 + running` 打分 [C4]。
+- 让 prefill 步也留在 MC2 上：`--additional-config` 里的 `enable_prefill_mc2`，默认关 [C13]。打开后门槛从 128 升到 4096（改按 `--max-num-batched-tokens` 计算且每卡封顶 512，见[一条请求](one-request.md#moe-通信走-mc2-还是-allgather)）；场景 M 的 6048 仍超限，照样走 AllGather [D]。
+- 两组每步对齐的那次 All-Reduce 默认走 CPU 通信组，`--additional-config` 里 `dp_allreduce_on_npu` 为真时改走 NPU 通信组；A3 硬件的选择函数里另有 All-to-All 分支，本页 MC2 / AllGather 二选一针对 Atlas A2 [C11]。
 
 ### 会报什么错
 
-- 请求头指定的组号越界时，入口直接报 `ValueError`，信息是 `data_parallel_rank 2 is out of range [0, 2).` [C2]。请求头的值不是整数时不报错，按没指定处理。
-- 抢占不报错：被抢占的请求 `num_preemptions` 加 1，开了统计时记一次 `PREEMPTED` 事件，然后回到 waiting 队列最前面（见下表「抢占」一行）。抢占频繁时，日志里没有报错可找，要看这个计数。
-- 两组对齐后按新宽度重挑图尺寸，并用 `assert batch_descriptor.num_tokens == num_tokens_padded` 校验商定宽度可用；断言失败说明两组对宽度的理解不一致（见下表「能不能用图」一行）。
-- 待核：一组的进程异常退出或卡住时，另一组停在 MoE 通信里的表现和超时时间，缺一份实机日志。
+- 请求头指定的组号越界时，入口直接报 `ValueError`，信息是 `data_parallel_rank 2 is out of range [0, 2).` [C3]。请求头的值不是整数时不报错，按没指定处理。
+- 抢占不报错：被抢占的请求 `num_preemptions` 加 1，开了统计时记一次 `PREEMPTED` 事件，然后回到 waiting 队列最前面；抢占频繁时日志无报错，须看此计数。
+- 两组对齐后按新宽度重挑图尺寸，并用 `assert batch_descriptor.num_tokens == num_tokens_padded` 校验商定宽度可用 [C10]；断言失败说明两组对宽度的理解不一致。
+- 跨机故障排查入口：一组的进程异常退出或卡住时，另一组停在 MoE 通信里的实际超时表现与日志仍需现场采集，排障可结合[报错与排障工作台](#/tools?tab=troubleshoot)定位首错卡 [I]。
 
 ### 开销和什么时候别开
 
 - **陪跑、对齐与补齐。** 代价分别见[变体 M′](#空闲的-dp-组为什么还要陪跑变体-m)、[两组对齐](#再补到两组的最大值)和[图尺寸](#先补到自己这组的图尺寸)；空闲组仍承担真实的远端专家计算，需要把这些工作与填充、同步开销分开 [D]。
-- **抢占。** [KV 表](#kv-块一组的请求共用一个池子不够时最后进来的让位)的释放空间与重算代价按 3,855 块的算例推导 [D][A]，真实块数定下来后按同一公式重算。
-- **什么时候别让长提示词和 decode 混在一起。** 长提示词混入会让两组同退 eager 并走 AllGather。若其余配置不变、只靠总预算 `--max-num-batched-tokens` 保住 MC2，须把总预算限制为 128：12 条 decode 占 48 行后每步只留 80 个 prefill 位置；假设每步都维持 48 行 decode 并用满余量，6000 token 提示词要切 `6000 ÷ 80 = 75` 步。对 decode 延迟敏感时可拆开实例，见 [PD 分离](pd-disaggregation.md) [I]。
-
-### 版本差异
-
-**`v0.30.0` 与 `main` 配套上游调整了前端选组评分与结束共识节奏，`main` 统一收敛至 V2 版运行器（MRV2）。** 新版基础分取「API 进程数 × 本前端在途数」与 `waiting + running` 的较大值，KV 使用率过半后加重 `waiting` 惩罚，同分旋转扫描起点；正文 `waiting × 4 + running` 仅对应固定旧部署，它决定请求去哪个组而非组内 token 预算。
-
-下表按四版社区正式钉点比较规则（**本文场景 M 与变体 M′ 固定于例外 B 镜像 `vllm-ascend@db701c1f` + `vllm@0fc695fc`**）：
-
-| 核验维度 | `v0.23.0`（`2c59ff10` / `0fc695fc`） | `v0.26.0rc`（`2ed6cbba` / `568afb3a`） | `v0.30.0`（`c09d3e20` / `ced6857a`，主基线） | `main`（`8d6180e2` / `ba15685a`） |
-| --- | --- | --- | --- | --- |
-| 前端选组评分 | `waiting × 4 + running`；同分按既有扫描起点 | 分数不变，派发后旋转同分扫描起点 | 加入在途下限与 KV 压力并旋转起点（`core_client.py#L1546-L1596`） | 同 `v0.30.0`（`core_client.py#L1828-L1857`，来源 84） |
-| Runner 与 DP 输入补齐 | 仅 V1 运行器（MRV1）；镜像 `db701c1f` 由补齐开关 `allow_dp_padding` 或草拟条件统一宽度 | MRV1 同左条件，另提供实验性可选 MRV2 [C83] | MRV1（`_sync_metadata_across_dp`，`model_runner_v1.py#L823-L845`、`#L851-L883`）按图模式、通信路径与细粒度 TP 统一宽度；GLM 教程默认 MRV1 [C76] | **移除 MRV1**，收敛至 `worker/v2/model_runner.py`（L289–L300），MC2 容量在初始化期设置 [C78] |
-| 组间结束共识 | 固定每 32 步（末尾最多多跑 31 步） | 仍固定每 32 步 | 可配 `--dp-sync-interval`（默认 16），首步及每间隔步检查 | 同 `v0.30.0`（`parallel.py#L171`、`core.py#L2804`）[C80] |
-| GLM 模型与草拟 | `2c59ff10` 无模型；镜像 `db701c1f` 草拟强制 eager | 无 GLM-5.3-Flash 链路；通用 GLM 判断强制草拟 eager | `models/glm5next/` + `multi_kv_cache_group_proposer.py`（L23–L48）支持草拟图，仍尊重显式 `enforce_eager` [C77] | 迁入 `worker/v2/spec_decode/`；GLM 教程全面切至 MRV2 |
-
-`v0.30.0` 的 MRV1 补齐去掉了 `allow_dp_padding` 入参：只要同步后图模式非 `NONE`、正在草拟、选中 `MC2`/`AllGather`、选中基于 CANN 大专家算子库 MegaMoE 的 `FUSED_MC2`，或任一细粒度 TP 大于 1，就统一输入宽度，否则保留本地宽度（来源 85）。新增参数 `--dp-sync-interval`（默认 16，各 DP rank 须一致）管全局结束共识，与[调度器的 prefill 间隔](vllm-scheduler.md#多个-dp-组怎样对齐-prefill-的节奏)互不相干；正文“每 32 步、最多 31 步”仅对应固定旧配方。
-
-- 调度、选组、陪跑循环按 `vllm@0fc695fc` 读；输入准备、DP 对齐、MoE 通信按 `vllm-ascend@db701c1f` 读，这是官方镜像里跑 GLM 的那一版。
-- 每步两组对齐走 vllm-ascend 的 `_sync_metadata_across_dp`，一次 All-Reduce 同步 token 数和图模式；上游 GPU 路径的对齐函数在昇腾 runner 上不走。
-- MC2 与 AllGather 的二选一只在 A2 上成立；A3 的选择函数里另有 All-to-All 分支 [C23]。
-- vllm-ascend 另有 balance scheduling 等调度器变体，开关默认关（`vllm_ascend/envs.py` 103–105 行），本页按上游调度器写。
+- **抢占。** [KV 表](#kv-块一组的请求共用一个池子不够时最后进来的让位)的释放空间与重算代价按 3,855 块的预算算例推导（权重假设 21 GiB）[A]，真实块数定下来后按同一公式重算。
+- **什么时候别让长提示词和 decode 混在一起。** 长提示词混入会让两组同退 eager 并走 AllGather。若其余配置不变、只靠总预算 `--max-num-batched-tokens` 保住 MC2，须把总预算限制为 128：12 条 decode 占 48 行后每步只留 80 个 prefill 位置；6,000 token 提示词要切 `6000 ÷ 80 = 75` 步 [D]。对 decode 延迟敏感时可拆开实例，见 [PD 分离](pd-disaggregation.md)。
 
 ### 源码位置
 
+完整四版本演进（`v0.30.0` → `v0.32.0rc` → `v0.34.0` → `main`）见上方版本切片矩阵。本文场景 M 与变体 M′ 严格钉住例外 B 绑定案例（控制流 `vllm@0fc695fc` + 执行侧 `vllm-ascend@db701c1f`）：
+
 | 想核对的事 | 读哪里 |
 | --- | --- |
-| 前端按 `waiting × 4 + running` 挑组、请求头 `X-data-parallel-rank` | `vllm/v1/engine/core_client.py`、`vllm/entrypoints/openai/engine/serving.py` 398–411 行（来源 1、3）[C3] |
-| 调度器统一步内预算、抢占后停接新请求、按余量切块与不抢占 waiting | `vllm/v1/core/sched/scheduler.py` 342–351、403–416、562–570、684–700、761–781 行（来源 4–7、12）[C4] |
-| 池子空闲块检查与抢占回退（从 running 末尾回收并清零位置） | `vllm/v1/core/kv_cache_manager.py`、`scheduler.py` 459–509、974–995 行（来源 9–11）[C10] |
-| `positions`、`query_start_loc` 拼接；KDA 状态读写与稀疏 MLA 块表 | `vllm_ascend/worker/model_runner_v1.py` 830–868、1018–1040 行、`ops/kimi_kda.py`、`glm5_next.py` 1201–1232 行（来源 13–14、17、48–49）[C14] |
-| 图尺寸补齐、五条判据、两组对齐与 GLM 草拟补齐 | `cudagraph_dispatcher.py`、`model_runner_v1.py#L2898-L2996`、`#L692-L740`、`llm_base_proposer.py`（来源 18–21、38）[C19] |
-| MoE 通信按两组最大值选、128 门槛、AllGather 路径与 TP 归约 | `ascend_forward_context.py` 90–101、200–252 行、`prepare_finalize.py` 440–495、543–560 行、`fused_moe_0_23_0.py`（来源 22–25、50）[C22] |
-| 空批次陪跑、32 步结束检查、取 49 行 logits 与释放块号 | `core.py#L1869-L1945`、`worker.py#L972-L973`、`model_runner_v1.py`、`scheduler.py`（来源 26–33）[C26] |
-| 四版 DP 对齐、多组 proposer、V2 Runner 与 `--dp-sync-interval` | `2ed6cbba`：`worker.py#L497-L504`；`c09d3e20`：`model_runner_v1.py#L823-L883`；`8d6180e2`：`worker/v2/model_runner.py`；`ba15685a`：`core_client.py#L1828-L1857`（来源 76–85） |
+| 前端按 `waiting × 4 + running` 挑组、请求头 `X-data-parallel-rank` 与越界校验 | `core_client.py`、`serving.py`、`input_processor.py`（见上文） |
+| 调度器统一步内预算、分块切分、抢占回退与「运行队列 ≠ 本步调度集合」断言 | `vllm/v1/core/sched/scheduler.py#L340-L967` [C5] |
+| 池子空闲块检查、分配槽位与抢占触发入口 | `vllm/v1/core/kv_cache_manager.py#L238-L398` [C6] |
+| 空批次陪跑 `execute_dummy_batch` 与固定 32 步结束共识 | `vllm/v1/engine/core.py#L1869-L1945` [C7] |
+| 本地捕获图尺寸匹配（7 档）与五条判据 | `vllm/v1/cudagraph_dispatcher.py#L239-L300` [C8] |
+| 跨 DP 同步 `_sync_metadata_across_dp` 与补齐判定 | `vllm_ascend/worker/model_runner_v1.py#L692-L740` [C9]、`#L2898-L2996` |
+| MoE 通信 128 门槛、AllGather 跨 DP 收发与 TP 归约 | `ascend_forward_context.py`、`ops/fused_moe/prepare_finalize.py#L440-L495` [C12] |
 
-**推导对应与实测范围**
-
-运行队列与本步调度集合的区别，对照固定上游 `scheduler.py` 876–881 行：注释明确部分 running 请求可能未被调度，断言检查本步调度请求数不超过运行队列长度。这是源码依据，不是硬件实测。[C39]
-
-图尺寸表与三步对齐表是按给定请求数推导的执行宽度；MoE 两条路径的字节数按每卡、每层载荷累计，MC2 数字为含填充行的上界 [D]。空闲组的通信量由相同对齐路径推得，尚非实机测量 [D]。
-
-- KV 算例里索引器状态组 decode 时 3–4 块、prefill 一步约 n ÷ 4 块，是按滑动窗口管理器的源码推出的，没有实跑确认；推导与出处见 [KV 块分配](vllm-kv-block-allocation.md#开销和什么时候别开)。
-- 专家负载：真实流量下最忙的卡比平均多出多少行，缺一次实测的专家负载分布。
-- 空批次：`_dummy_run` 的层内分支尚未逐行核对，个别层是否走简化路径仍待核；上文 MoE 通信量相近的判断来自已读代码路径。
-
-- 来源 42–43：固定上游 `scheduler.py#L562-L570`、`#L689-L699` 的分块与余量扣减。
-- 来源 46–49、65：镜像 `db701c1f` 的 v0.23 自定义算子注册与 KDA prefill、投机递推及有效 token 截取（来源 15–16 同名模型层仅作背景）。
-- 来源 50、60–64：镜像 `db701c1f` 专用 MoE runner 的选择、构造、输出合并与 TP 归约；来源 24–25 负责跨 DP prepare/finalize。
-- 来源 51–55、83–85：`v0.26.0rc`、`v0.30.0` 与 `main` 的前端选组评分、可选 MRV2 与 `_sync_metadata_across_dp` 补齐判据对照。
-- 来源 56–57、73–75、77：多缓存组 MTP proposer 分派、草拟图支持与旧版 GLM 强制 eager 分支对照。
-- 来源 58–59、66–72、80–81：固定 32 步结束检查与 `v0.30.0` / `main` 可配 `--dp-sync-interval` 的参数及主循环入口。
+**实测范围说明**：KV 尾状态组在 decode 时 3–4 块、prefill 一步约 `n ÷ 4` 块为滑动窗口源码静态推导；真实流量下热点专家的偏斜倍数，以及 `_dummy_run` 个别层是否走简化路径，均须结合真机 profile 确认。

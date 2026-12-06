@@ -71,7 +71,7 @@
     <text x="694" y="30.5" text-anchor="middle" font-size="12.5" font-weight="700" fill="#ffffff">4</text>
     <text x="712" y="31" font-size="15" font-weight="700" fill="#17211f">常驻 128 专家池</text>
     <text x="682" y="56" font-size="13.5" fill="#4d5652">总重 30.53B = 56.87 GiB</text>
-    <text x="682" y="78" font-size="13.5" font-weight="600" fill="#b54237">全驻留 · 32 GiB 单卡 OOM</text>
+    <text x="682" y="78" font-size="13.5" font-weight="600" fill="#b54237">全驻留 · 32 GiB 单卡装不下</text>
   </g>
 
   <!-- Bottom Open Band: 3 Wide Borderless Callouts -->
@@ -86,8 +86,8 @@
   <g>
     <circle cx="320" cy="560" r="12" fill="#087f73"/>
     <text x="320" y="564.5" text-anchor="middle" font-size="12.5" font-weight="700" fill="#ffffff">6</text>
-    <text x="338" y="565" font-size="15" font-weight="700" fill="#17211f">ROUTER 路由与 KV 反差</text>
-    <text x="308" y="590" font-size="13.5" fill="#4d5652">FusedMoEFactory 选 8 省前馈算力</text>
+    <text x="338" y="565" font-size="15" font-weight="700" fill="#17211f">路由器挑 8 专家与 KV 反差</text>
+    <text x="308" y="590" font-size="13.5" fill="#4d5652">每步仅激活 8 专家，省去 90%+ 算力</text>
     <text x="308" y="612" font-size="13.5" font-weight="600" fill="#087f73">48 层仅 4 KV 头 → 96.0 KiB/tok</text>
   </g>
 

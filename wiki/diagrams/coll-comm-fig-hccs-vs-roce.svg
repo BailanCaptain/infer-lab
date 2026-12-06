@@ -4,8 +4,8 @@
 <defs>
 <marker id="cc-a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto"><path d="M0 1.5L8.5 5L0 8.5z" fill="#9a4b86"/></marker>
 </defs>
-<text x="16" y="28" font-size="16" font-weight="700" fill="#065f56">机内 HCCS / Unified Bus 高速域（含 SuperPoD）</text>
-<text x="508" y="28" font-size="16" font-weight="700" fill="#8f3229">跨机 RoCE RDMA 网络域（跨节点 10×+ 带宽悬崖）</text>
+<text x="16" y="28" font-size="16" font-weight="700" fill="#065f56">机内直连 HCCS / 统一总线 UB 高速域（含超节点）</text>
+<text x="508" y="28" font-size="16" font-weight="700" fill="#8f3229">跨机远程直存 RoCE 网络域（10×+ 带宽悬崖）</text>
 <path d="M14 40H886M14 262H886" stroke="#b8bcb5" stroke-width="1.4"/>
 <rect x="14" y="52" width="374" height="162" rx="10" fill="#ddf4ef" stroke="#087f73" stroke-width="1.5"/>
 <rect x="508" y="52" width="378" height="162" rx="10" fill="#f7e7f2" stroke="#9a4b86" stroke-width="1.5"/>
@@ -18,16 +18,16 @@
 <rect x="522" y="110" width="350" height="42" rx="7" stroke="#9a4b86"/><rect x="522" y="160" width="350" height="42" rx="7" stroke="#c78300"/>
 </g>
 <g font-size="13.5" font-weight="700">
-<text x="40" y="136" fill="#065f56">✓ TP：每层 2× 阻塞 All-Reduce + 词表 All-Gather</text>
-<text x="40" y="186" fill="#17211f">✓ SP：拆为 Reduce-Scatter + All-Gather 省驻留</text>
-<text x="534" y="136" fill="#7a3a6a">✓ PP / DP：段间异步 Send/Recv 与轻量状态同步</text>
-<text x="534" y="186" fill="#936300">△ 跨机 EP：单机装不下专家时传激活，权重不动</text>
+<text x="40" y="136" fill="#065f56">✓ 张量并行 TP：每层 2× 全归约 + 词表全收集</text>
+<text x="40" y="186" fill="#17211f">✓ 序列并行 SP：拆成归约分散+全收集，省显存</text>
+<text x="534" y="136" fill="#7a3a6a">✓ 流水线 PP / 数据并行 DP：段间收发与轻量同步</text>
+<text x="534" y="186" fill="#936300">△ 跨机专家并行 EP：单机装不下时传激活，权重不动</text>
 </g>
 <g text-anchor="middle">
 <text x="448" y="102" font-size="14.5" font-weight="700" fill="#8f3229">10×+ 悬崖</text>
 <text x="448" y="126" font-size="13.5" fill="#8f3229">392 vs 25</text>
 <text x="448" y="147" font-size="13.5" fill="#66716d">GB/s 量级</text>
-<text x="448" y="176" font-size="13.5" font-weight="700" fill="#8f3229">✗ 忌跨机 TP</text>
+<text x="448" y="176" font-size="13.5" font-weight="700" fill="#8f3229">✗ 忌跨机切 TP</text>
 </g>
 <text x="16" y="250" font-size="16" font-weight="700" fill="#17211f">并行策略 × 通信原语 × 均衡单卡发送量标尺（N 卡组，完整张量 S=M 口径）</text>
 <g stroke-width="1.4">
@@ -53,12 +53,12 @@
 <g font-size="13.5" fill="#66716d">
 <text x="52" y="317">行切矩阵求部分和 / 词表拼分片</text><text x="52" y="381">按 token 片归一化，省完整驻留</text>
 <text x="52" y="445">按路由目的卡派发激活并收回</text><text x="52" y="507">仅段间交接激活 / 同步运行标志</text>
-<text x="292" y="317">逐层阻塞同步 → 锁在机内 HCCS / UB</text><text x="292" y="381">两步各传一半 → 合计发送量同 All-Reduce</text>
-<text x="292" y="445">等分基准减半 → 真实路由随专家热度变长</text><text x="292" y="507">频次低或控制载荷极小 → 可跨机走 RoCE</text>
+<text x="292" y="317">逐层阻塞同步 → 锁在机内直连 HCCS / 统一总线 UB</text><text x="292" y="381">两步各传一半 → 合计发送量同 All-Reduce</text>
+<text x="292" y="445">等分基准减半 → 真实路由随专家热度变长</text><text x="292" y="507">频次低或控制载荷极小 → 可走跨机网络 RoCE</text>
 </g>
 <g font-family="var(--font-mono)" font-size="13.5" font-weight="700" fill="#17211f">
-<text x="292" y="296">All-Reduce (2×/层) + All-Gather</text><text x="292" y="360">Reduce-Scatter → All-Gather</text>
-<text x="292" y="424">MC2 / All-to-AllV / ALLGATHER</text><text x="292" y="487">isend/irecv (P2P) · CPU All-Reduce</text>
+<text x="292" y="296">全归约 All-Reduce (2×/层) + 全收集</text><text x="292" y="360">归约分散 Reduce-Scatter → 全收集</text>
+<text x="292" y="424">通算融合 MC2 / 变长全互换 / AllGather</text><text x="292" y="487">点对点 isend/irecv · 主机 CPU 归约</text>
 </g>
 <g font-family="var(--font-mono)" font-size="13.5" font-weight="700">
 <text x="744" y="306" fill="#065f56">2(N-1)/N · M</text><text x="744" y="370" fill="#3a4f93">(N-1)/N·S × 2</text>

@@ -1,4 +1,4 @@
-import { readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import {
@@ -12,6 +12,7 @@ import {
 import { deriveParamDisplayTitle, pageDisplayTitle } from "../../src/content/wiki/param-display";
 import { buildIndex, retrieve } from "../../src/content/wiki/retrieve";
 import { type RegistryEntry, registrySchema, resolveCanonicalPageId } from "../../src/content/wiki/schema";
+import { SLICE_DIR } from "../../src/content/wiki/slices";
 import { runPdConfigDoctor, runSingleConfigDoctor } from "../../src/sim/doctor/configDoctor";
 import {
   buildCurrentPlanCliHint,
@@ -22,7 +23,7 @@ import {
 import { MODEL_PRESETS } from "../../src/sim/modelspec/presets";
 import { parseAscendStartupLog, reconcileStartupLog } from "../../src/sim/modelspec/startupLogParser";
 import { analyzeTroubleshootInput } from "../../src/sim/troubleshoot/logAnalyzer";
-import { loadPages } from "./pages";
+import { composeRawMarkdownWithSlice, loadPages, loadVersionSlices } from "./pages";
 
 /**
  * 给站外的 agent（Claude Code、Codex、任何 MCP 客户端）用的只读入口。
@@ -131,16 +132,22 @@ function readAgentPagesFromDisk(
     JSON.parse(readFileSync(join(root, "src/content/wiki/registry.json"), "utf8")),
   ),
 ): AgentPage[] {
-  const bodyByFile = new Map(loadPages(join(root, "wiki")).pages.map((p) => [p.file, p.body.trim()]));
+  const wikiRoot = join(root, "wiki");
+  const bodyByFile = new Map(loadPages(wikiRoot).pages.map((p) => [p.file, p.body.trim()]));
+  const { slices } = loadVersionSlices(wikiRoot);
   return registry.pages.map((page) => {
-    const rawText = readFileSync(join(root, "wiki", page.file), "utf8");
+    const rawText = readFileSync(join(wikiRoot, page.file), "utf8");
+    const sliceEntry = slices.get(page.id);
+    const effectiveText = sliceEntry
+      ? composeRawMarkdownWithSlice(page.file, rawText, sliceEntry.slice)
+      : rawText;
     const body = bodyByFile.get(page.file) ?? "";
     const derived = deriveParamDisplayTitle(page, body);
     return {
       ...page,
       ...(derived !== page.title ? { displayTitle: derived } : {}),
-      text: rawText,
-      indexText: bodyByFile.has(page.file) ? body : rawText,
+      text: effectiveText,
+      indexText: bodyByFile.has(page.file) ? body : effectiveText,
     };
   });
 }
@@ -150,16 +157,25 @@ export function loadAgentWiki(root: string): AgentWiki {
   return makeAgentWiki(readAgentPagesFromDisk(root));
 }
 
-/** 按 registry.json 与各页面正文 mtime+size 惰性加载缓存：纯 initialize / tools/list / sim 工具调用零全库文件 I/O */
+/** 按 registry.json、各页面正文与外部版本切片 mtime+size 惰性加载缓存：纯 initialize / tools/list / sim 工具调用零全库文件 I/O */
 export function createCachedAgentWikiLoader(root: string): () => AgentWiki {
   let cached: { stamp: string; files: string[]; wiki: AgentWiki } | undefined;
   const regPath = join(root, "src/content/wiki/registry.json");
+  const slicesDir = join(root, "wiki", SLICE_DIR);
   const computeStamp = (files: readonly string[]): string => {
     const regStat = statSync(regPath);
     const parts = [`reg:${regStat.mtimeMs}:${regStat.size}`];
     for (const rel of files) {
       const st = statSync(join(root, "wiki", rel));
       parts.push(`${rel}:${st.mtimeMs}:${st.size}`);
+    }
+    if (existsSync(slicesDir)) {
+      for (const name of readdirSync(slicesDir)
+        .filter((n) => n.endsWith(".yaml"))
+        .sort()) {
+        const st = statSync(join(slicesDir, name));
+        parts.push(`${SLICE_DIR}/${name}:${st.mtimeMs}:${st.size}`);
+      }
     }
     return parts.join("|");
   };
@@ -202,7 +218,7 @@ const DEPLOY_INPUT_SCHEMA_PROPERTIES = {
     enum: ["a2-64g", "a2-32g", "a3-die64g", "310p-24g", "950dt-128g"],
     description: "昇腾卡型 ID",
   },
-  version: { type: "string", enum: ["v0.30.0", "main", "rfork"] },
+  version: { type: "string", enum: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main", "rfork"] },
   weightPrecision: {
     type: "string",
     enum: ["bf16", "fp16", "w8a8", "w8a8_dynamic", "w4a8", "fp8_block", "w8a8sc_310p"],
@@ -309,7 +325,7 @@ const TOOLS = [
         mode: { type: "string", enum: ["minimal", "full"] },
         hardwareFamily: { type: "string", enum: ["A2", "A3", "310P", "A5"] },
         decodeHardwareFamily: { type: "string", enum: ["A2", "A3", "310P", "A5"] },
-        version: { type: "string", enum: ["v0.30.0", "main", "rfork"] },
+        version: { type: "string", enum: ["v0.30.0", "v0.32.0rc", "v0.34.0", "main", "rfork"] },
         crossNodeRoce: { type: "boolean", description: "可选：是否跨节点 RoCE 互联" },
         modelId: {
           type: "string",

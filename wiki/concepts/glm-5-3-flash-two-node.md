@@ -13,7 +13,7 @@ aliases:
   - TP8/DP2/EP16
   - 2xA2x8
 chapters:
-  - '13'
+  - '09'
 order: 90
 sources:
   - >-
@@ -44,16 +44,6 @@ sources:
   - 'vllm@0fc695fc:vllm/v1/engine/core_client.py#L1398-L1426'
   - >-
     raw:sha256-3d53f4b483d1bded454b1df9f43e5ea7dbae8ca90202b83203703ae411b267c6.md#L1-L1698
-  - 'vllm-ascend@7d825229:docs/source/tutorials/models/GLM5.3-Flash.md#L17-L43'
-  - 'vllm-ascend@7d825229:docs/source/tutorials/models/GLM5.3-Flash.md#L544-L563'
-  - 'vllm-ascend@7d825229:docs/source/tutorials/models/GLM5.3-Flash.md#L886-L925'
-  - 'vllm-ascend@7d825229:vllm_ascend/models/glm5next/attention.py#L96-L117'
-  - >-
-    https://github.com/vllm-project/vllm-ascend/blob/7d825229/docs/source/tutorials/models/GLM5.3-Flash.md#L17-L43
-  - >-
-    https://github.com/vllm-project/vllm-ascend/blob/7d825229/docs/source/tutorials/models/GLM5.3-Flash.md#L544-L563
-  - >-
-    https://github.com/vllm-project/vllm-ascend/blob/7d825229/docs/source/tutorials/models/GLM5.3-Flash.md#L886-L925
   - >-
     https://www.modelscope.cn/models/Eco-Tech/GLM-5.3-Flash-w8a8/resolve/9e55cbc8e2b19e20c63b08b916d2582f25a22504/quant_model_description.json
   - >-
@@ -72,10 +62,6 @@ sources:
   - 'vllm-ascend@c09d3e20:vllm_ascend/models/glm5next/kda.py#L171-L185'
   - 'vllm-ascend@c09d3e20:vllm_ascend/models/glm5next/attention.py#L183-L220'
   - 'vllm-ascend@c09d3e20:vllm_ascend/models/glm5next/model.py#L724-L729'
-  - 'vllm-ascend@8d6180e2:docs/source/tutorials/models/GLM5.3-Flash.md#L1-L45'
-  - 'vllm-ascend@8d6180e2:vllm_ascend/models/glm5next/kda.py#L299-L325'
-  - 'vllm-ascend@8d6180e2:vllm_ascend/models/glm5next/kda_input_projection_tp.py#L18-L45'
-  - 'vllm-ascend@8d6180e2:vllm_ascend/models/glm5next/model.py#L815-L820'
   - 'vllm-ascend@db701c1f:setup.py#L543-L551'
   - 'vllm-ascend@db701c1f:vllm_ascend/__init__.py#L18-L69'
   - 'vllm-ascend@db701c1f:vllm_ascend/patch/platform/__init__.py#L16-L57'
@@ -91,9 +77,6 @@ sources:
   - 'vllm-ascend@db701c1f:vllm_ascend/platform.py#L1265-L1271'
   - 'vllm-ascend@db701c1f:vllm_ascend/spec_decode/llm_base_proposer.py#L217-L236'
 relations:
-  - to: learning-guide
-    kind: builds-on
-    note: 阅读指南固定主线顺序，本页展开部署与分组
   - to: glm-5-3-flash
     kind: builds-on
     note: 先认识这台机器上要跑的模型：45 层主干、两类 attention 和 MoE
@@ -116,13 +99,10 @@ relations:
     kind: builds-on
     note: 启动时量剩余显存、再一次性切成 KV 块的那一步
 verified:
-  - releases/v0.23.0
-  - releases/v0.26.0rc
   - releases/v0.30.0
-  - main
 evidence: C
 contradicts: []
-updated: '2026-11-10'
+updated: '2026-12-03'
 origin: gap
 rawSources:
   - >-
@@ -133,7 +113,7 @@ rawSources:
 
 ## 部署前提
 
-「我们的部署」固定为 vllm-ascend 官方教程的双机配置：**2 台 Atlas 800 A2，每台 8 张卡，共 16 张卡（2×A2×8）**。并行切分为机内 8 卡张量并行（**TP8**）、双机 2 组数据并行（**DP2**）与跨机 16 卡专家并行（**EP16**），权重与激活采用 8 位整数量化（**W8A8**，另配缩放系数；保留其它精度的层见[每张卡上放了什么](#每张卡上放了什么)）。本节是主线部署前提的统一入口，后续各页的每卡容量与通信量都以此为准；完整参数对照见页末[怎么开](#怎么开)。
+「我们的部署」固定为 vllm-ascend 官方教程的双机配置：**2 台 Atlas 800 A2，每台 8 张卡，共 16 张卡（2×A2×8）**。并行切分为机内 8 卡张量并行（**TP8**，通过昇腾机内高速互联 **HCCS** 交换数据）、双机 2 组数据并行（**DP2**）与跨机 16 卡专家并行（**EP16**，经跨机高速以太网 **RoCE** 传输专家输入与输出），权重与激活采用 8 位整数量化（**W8A8**，另配缩放系数；保留其它精度的层见[每张卡上放了什么](#每张卡上放了什么)）。想先在三维机柜与主板上看清两台 8 卡机器的卡间连线与显存水位，可直接打开[双机 42U 机柜 3D 透视](#/hardware?level=0)、[8 卡服务器主板与 HCCS 互联](#/hardware?level=2)或用[交互式部署算账台](#/tools?tab=calculator)试算容量。本节是全案部署前提的统一入口，后续各页的每卡容量与通信量都以此为准；完整参数对照见页末[怎么开](#怎么开)。
 
 ### 这套部署长什么样
 
@@ -141,16 +121,16 @@ rawSources:
 
 | 维度 | 取值 | 切的是什么 |
 | --- | --- | --- |
-| **TP**（tensor parallel） | 8 | 同一层的矩阵交给机内 8 张卡分工：先按列切、再按行切，成对使用，最后把各卡的部分和加起来 |
+| **TP**（tensor parallel） | 8 | 同一层的矩阵交给机内 8 张卡分工：先按列切、再按行切，成对使用，最后经机内 HCCS 把各卡的部分和加起来 |
 | **DP**（data parallel，数据并行） | 2 | 两台机器各是一个执行组，各自有自己的 scheduler（决定每一步跑哪些请求的那个组件）和 KV cache 池（KV cache 保存历史位置的中间表示，让后续 token 不必重算前面的内容），请求按负载分给其中一组 |
-| **EP**（expert parallel，专家并行） | 16 | 288 个路由专家摊到全部 16 张卡上，每卡 18 个；哪个 token 要用哪个专家，就把它发到对应的卡 |
+| **EP**（expert parallel，专家并行） | 16 | 288 个路由专家摊到全部 16 张卡上，每卡 18 个；哪个 token 要用哪个专家，就经机内 HCCS 或跨机 RoCE 发到对应的卡 |
 | **PP**（pipeline parallel，流水线并行） | 1 | 这套部署没有按层切，45 层全在同一张卡的执行序列里 |
 
 ```wiki-diagram
 file: glm-two-node-topology
 ```
 
-TP 的通信留在机内，EP 横跨两台机器。因此，混合专家层（MoE）分发与回收 token 会过机间链路，注意力（attention）和稠密层的通信不会。
+TP 的通信留在机内 HCCS 链路，EP 则横跨两台机器的 RoCE 网络。因此，混合专家层（MoE）分发与回收 token 会过机间链路，注意力（34 层门控增量线性注意力 **KDA** 与 11 层采用 **DSA** 稀疏索引器的多头潜向量注意力 **稀疏 MLA**）、四路残差（**mHC**）和稠密层的通信都不会跨机。
 
 权重切分、请求分配与专家路由的 3D 演示分别放在对应概念页中，便于按需单独播放：参见 [TP](tensor-parallel.md#再过稠密-mlp本地升维和门控降维后再合齐)、[DP](data-parallel.md#放到-glm-双机每台机器一个-dp-组) 与 [EP](expert-parallel.md#16-张卡怎样分专家)。
 
@@ -186,7 +166,7 @@ TP 的通信留在机内，EP 横跨两台机器。因此，混合专家层（Mo
 | chunked prefill | 提示词太长时分几步算完，每步只算一段 |
 | graph mode / eager | graph mode 把一次前向的算子序列先录下来、之后按同样尺寸回放；eager 是每次都逐个下发算子，不回放图 |
 
-prefill / decode 的区别见[阅读指南](learning-guide.md#按顺序读的五页主线)；logits 是词表中每个候选 token 的分数，见[模型如何产生下一个 token](glm-5-3-flash.md#模型怎样产生下一个-token)。
+prefill / decode 的区别见 [Prefill 与 Decode](prefill.md)；logits 是词表中每个候选 token 的分数，见[模型如何产生下一个 token](glm-5-3-flash.md#模型怎样产生下一个-token)。
 
 ## 为什么是两台机器，不是一台
 
@@ -383,7 +363,7 @@ file: glm-two-node-startup
 
 表内合计 **20 个核心功能进程，其中 16 个 worker 占卡**（广播队列 `/dev/shm` 与多进程内存开销见[主机内存与大页](host-memory-and-hugepages.md)）。这是上述角色的组成账，不是操作系统的完整进程清单：机器 1 仍有 headless 启动父进程，所用多进程启动方式还会带来相应的运行时辅助进程；这些未计入表内。
 
-在这套 `spawn` 多进程拓扑下，`vllm-ascend` 通过 **2 组共 5 个入口点**接入。平台组 `ascend` 在进程首次读取 `current_platform` 时懒返回 `NPUPlatform`；通用组的 4 个入口（连接器、加载器、性能剖析、模型注册）在 `1` 前端 + `2` EngineCore + `16` Worker 共 **19 个进程**中各自加载，无插件名过滤时合计执行 **76 次**入口调用（DP 协调器不参与，见[插件注册](platform-plugin-registration.md)与[架构总览](vllm-ascend-overview.md)）。绑定镜像 `db701c1f` 在固定 A2 + `v0.23.0` + `HAS_TRITON` 分支下按漏斗直接导入运行时补丁（详见 [Patch 机制](ascend-patch-system.md)）：`patch/platform` 28 个文件直接导入 **23 项**（定出 640 块长、5 组 KV 与 V1 runner）；`patch/worker` 24 个文件直接导入 **19 项**（另 `patch_npugraph_ex_triton` 在装有 `npugraph_ex` 时可选导入 +1）；`patch/worker/patch_v2` 7 项仅导入 **1 项**。
+在这套 `spawn` 多进程拓扑下，每个新拉起的进程都必须先把昇腾插件接进 vLLM，否则框架只会按默认 GPU 路径走。`vllm-ascend` 通过 **2 组共 5 个入口点**完成接线：平台组 `ascend` 在进程首次查询当前硬件平台时懒返回 `NPUPlatform`；通用组的 4 个入口（连接器、权重加载器、性能剖析、模型注册）会在 `1` 个前端 + `2` 个 EngineCore + `16` 个 Worker 共 **19 个进程**中各自执行一遍，未做过滤时合计触发 **76 次**入口调用（DP 协调器不参与，见[插件注册](platform-plugin-registration.md)与[架构总览](vllm-ascend-overview.md)）。绑定镜像 `db701c1f` 随后在 Atlas 800 A2 硬件与 Triton 算子环境就绪后，按漏斗自动载入运行时补丁（详见 [Patch 机制](ascend-patch-system.md)）：`patch/platform` 28 个文件导入 **23 项**（定出 640 块长、5 组 KV 与一代运行器）；`patch/worker` 24 个文件导入 **19 项**（安装 `npugraph_ex` 时再加 `patch_npugraph_ex_triton`）；`patch/worker/patch_v2` 7 项仅导入 **1 项**。
 
 **第三步，建 process group。** 每个 worker 用 HCCL 建全局通信域，再按 TP=8 建机内 TP 组、按 DP=2 建跨机配对，最后建那个 16 卡的 EP / MC2 组（流同步、通信域与绑核调优见[昇腾运行时与调优](ascend-runtime-and-tuning.md)）。上一节那张表就是这一步的产物。
 
@@ -421,37 +401,56 @@ file: glm-two-node-startup
 官方双机命令未传 `--additional-config`。若在固定镜像（`db701c1f`）上试配或向 `v0.30.0` / `main` 迁移以下 10 项参数，会分别撞上四组拓扑与架构边界：
 
 - **块表与索引**：
-  - [`c8_enable_reshape_optim`](../params/c8-enable-reshape-optim-8bd7e5f82c6c.md)：`db701c1f` 默认关闭；强行与 `enable_sparse_li_c8` 同设为真会抛 `GLM-5 Indexer KPool MLA does not support c8_enable_reshape_optim`。`v0.30.0` 起删除该键（保留触发 `extra="forbid"`，仅装有 `vllm_omni` 时告警过滤），且 `model_uses_sfa_sparse` 排除带 `index_kpool` 的模型（不影响 SFA 主 KV 的 W8A8C8 路径）。
-  - [`block_table_no_commit_optimize`](../params/block-table-no-commit-optimize-8328d0d2d00d.md)：仅在历史 `main` 存活一日（PR #17066 引入、PR #17470 回退）的 MRv1 块表脏区回退键。`db701c1f` 静默忽略并整行提交块表（见[准备输入页](prepare-inputs-flow.md)与[块表显存和拷贝账](block-table.md#表本身占多少每步花多少)）；`v0.30.0` 与 `main` 保留该键会启动报错。
+  - `c8_enable_reshape_optim`（已退市）：`db701c1f` 默认关闭；强行与 `enable_sparse_li_c8` 同设为真会抛 `GLM-5 Indexer KPool MLA does not support c8_enable_reshape_optim`。`v0.30.0` 起删除该键（保留触发 `extra="forbid"`，仅装有 `vllm_omni` 时告警过滤），且 `model_uses_sfa_sparse` 排除带 `index_kpool` 的模型（不影响 SFA 主 KV 的 W8A8C8 路径）。
+  - `block_table_no_commit_optimize`（已退市）：仅在历史 `main` 存活一日（PR #17066 引入、PR #17470 回退）的 MRv1 块表脏区回退键。`db701c1f` 静默忽略并整行提交块表（见[准备输入页](prepare-inputs-flow.md)与[块表显存和拷贝账](block-table.md#表本身占多少每步花多少)）；`v0.30.0` 与 `main` 保留该键会启动报错。
   - [`sfa_dcp_force_tmajor_restore`](../params/sfa-dcp-force-tmajor-restore-6d9c266d3ece.md)：本部署 `PCP = DCP = 1` 且 `db701c1f` 忽略未知键。即便升至 `v0.30.0` / `main` 并开启 `DCP > 1`，`model_uses_sfa_sparse` 仍会排除带 `index_kpool` 的 GLM，不进入 LightningIndexer SFA-DCP 分支。
 - **并行与分片**：
-  - [`profiling_chunk_config`](../params/profiling-chunk-config.md)：本部署 `PP = 1`。在 `db701c1f`、`v0.23.0`、`v0.26.0rc` 或 `v0.30.0` 上启用均会在校验期抛 `ValueError: profiling_chunk_config requires pipeline parallelism (pp > 1)...`；`main` 已于 PR #21310 移除整套 CPP。
+  - [`profiling_chunk_config`](../params/profiling-chunk-config.md)：本部署 `PP = 1`。在 `db701c1f` 或 `v0.30.0` 上启用均会在校验期抛 `ValueError: profiling_chunk_config requires pipeline parallelism (pp > 1)...`；`main` 已移除整套 CPP。
   - [`enable_pcp_o_proj_weight_sharding`](../params/enable-pcp-o-proj-weight-sharding-8528cf5af9c6.md)：本部署 `PCP = DCP = 1` 且 `db701c1f` 无此键。历史 GLM 的 34 层 KDA 在 `PCP > 1` 的 prefill 路径直接抛 `NotImplementedError`（见[上下文并行](context-parallel.md)），11 层稀疏 MLA 的 `o_proj` 仍按 TP8 行切。
   - [`enable_pcp_embedding_lmhead_weight_sharding`](../params/enable-pcp-embedding-lmhead-weight-sharding-91c5a17a08c9.md)：同样受 `PCP = 1` 与历史 KDA 拒绝 `PCP > 1` 约束。每张卡的 `embed_tokens` 与 `lm_head` 仍各存一份完整 TP8 词表切片（各 `151.25 MiB`，见[每张卡上放了什么](#每张卡上放了什么)）。
-  - [`layer_sharding`](../params/layer-sharding.md)：本部署为混部、无 `kv_transfer_config`，`db701c1f` 传非空列表直接报仅限 PD 分离 P 节点。即使改成 P 节点并开 DSA-CP，旧后端仍抛 `does not yet support DSA context parallelism`，且交错稀疏层也不满足至少连续 3 层约束；`v0.24.0rc` 起已移除该键。
+  - `layer_sharding`（已退市）：本部署为混部、无 `kv_transfer_config`，`db701c1f` 传非空列表直接报仅限 PD 分离 P 节点。即使改成 P 节点并开 DSA-CP，旧后端仍抛 `does not yet support DSA context parallelism`，且交错稀疏层也不满足至少连续 3 层约束；现役版本已移除该键。
 - **分层 KV**：
   - [`kvpp_config`](../params/kvpp-config-0445bd352140.md) 与 [`size`](../params/size-40a1c2ca47b8.md)：`db701c1f` 无 KVPP 并忽略该键（新版手写 `kvpp_config` 也会被 `_NON_USER_INPUT_KEYS` 剔除）。在 `v0.30.0` / `main` 传 `"enable_kvpp": true`（派生 `size = 8`）时，会先撞上 `FULL_DECODE_ONLY` 图模式检查，改图模式后再撞上「只支持非混合 MLA」检查报错（详见 [KVPP 概念页](kvpp.md)）。
 - **EPLB**：
   - [`stair_config`](../params/stair-config-cca9e594a052.md)：`db701c1f` 未开 [EPLB](eplb.md) 且不认此键，写入即抛 `ValueError: Config has no attribute 'stair_config'`。迁至 `v0.30.0` / `main` MRv2 且零冗余（`288 = 16 × 18`）时只能交换专家位置，搬运上界及 `torch_gloo` 回退收紧为 `1` 的规则见 [`rank_transfer_limit`](../params/rank-transfer-limit-99529b37d91d.md) 与 [`cross_node_transfer_limit`](../params/cross-node-transfer-limit-06ee92260b7a.md)。
 
-沿着请求本身往下走，看 [一条请求的全过程](one-request.md)；多条请求同时进来时的样子，看 [并发请求](concurrent-requests.md)。
+沿着请求本身往下走，看 [一条请求的全过程](one-request.md)；多条请求同时进来时的样子，看 [并发请求](concurrent-requests.md)。想按模块拆解双机 16 卡的每一笔显存、通信与算子账本，按需进入六卷分册：
+
+| GLM-5.3-Flash 专题分册 | 本页延伸深挖内容 | 交互与硬件联动 |
+| --- | --- | --- |
+| [分册一：稀疏 MLA、KDA 与 Indexer](glm-5-3-flash-attention-and-dsa.md) | 34 层 KDA + 11+1 层稀疏 MLA、四合一压池与 133K 访存账 | — |
+| [分册二：mHC、SwiGLU、MoE 与 W8A8](glm-5-3-flash-mhc-and-moe.md) | 四路残差、288 选 8 专家路由与两版 W8A8 按层精度账本 | [交互式部署算账台](#/tools?tab=calculator) |
+| [分册三：双池 KV 状态与 MTP 验稿](glm-5-3-flash-kv-and-mtp.md) | 640 逻辑块对齐、15 块首步借用与 MTP 1+3 验稿回退 | [交互式部署算账台](#/tools?tab=calculator) |
+| [分册四：双机 TP8/DP2/EP16 与通信](glm-5-3-flash-parallel-comm.md) | 三大 HCCL 通信域、218 同步边界与 128 门槛 MC2 跃升 | [8 卡主板与 HCCS 互联](#/hardware?level=2) |
+| [分册五：PD 分离、卸载与外部缓存](glm-5-3-flash-pd-and-offload.md) | 硬拆 1P1D 退回 EP8、五组状态交接、分级卸载与 KV Pool | [双机 42U 机柜 3D 透视](#/hardware?level=0) |
+| [分册六：昇腾接线、运行器与图编译](glm-5-3-flash-ascend-runtime.md) | 19 进程 Patch、双试跑显存三扣减与 7 档 ACLGraph 录图 | [8 卡主板与 HCCS 互联](#/hardware?level=2) |
 
 ## 活跃食谱增量对照：v0.30.0 与 main 变了什么
 
-上文双机容量子账与 3,855 / 3,908 块预算固定在 `vllm@0fc695fc + vllm-ascend@db701c1f`（教程提交 `0576b647`）。若改按社区正式版 `v0.30.0`（`c09d3e20`）或 `main`（`8d6180e2`）中的活跃 `GLM5.3-Flash.md` 食谱部署，核心实现与运行形态有以下四项增量变化，不能直接套用旧镜像字节账：
+上文双机容量子账与 3,855 / 3,908 块预算固定在 `vllm@0fc695fc + vllm-ascend@db701c1f`（教程提交 `0576b647`）。若改按社区现役四版本窗口（`v0.30.0` → `v0.32.0rc` → `v0.34.0` / `main`）中的活跃 `GLM5.3-Flash.md` 食谱部署，核心实现与运行形态有以下四项增量演进，不能直接套用旧镜像字节账：
 
 ```wiki-diagram
 file: glm-5-3-flash-two-node-fig-v030-evolution
 ```
 
-| 演进维度 | 历史绑定镜像（`db701c1f` / 教程 `0576b647`） | `v0.30.0` 活跃食谱（`c09d3e20`） | `main` 活跃食谱（`8d6180e2`） |
+| 演进维度 | 历史绑定镜像（`db701c1f` / 教程 `0576b647`） | `v0.30.0` 活跃食谱（`c09d3e20`） | `v0.32.0rc` → `v0.34.0` / `main`（`8b228fa5` → `9228f19e`） |
 | --- | --- | --- | --- |
-| **模型目录与缓存重构** | 单文件 `glm5_next.py` + `patch/platform/` 改写 640 块长与 5 组 KV | 拆入模块化目录 `models/glm5next/`；压池尾状态改用每请求 1 格的环形缓冲 | 延续 `models/glm5next/`，新增 `kda_input_projection_tp.py` 与 `recoverssm_*` |
-| **KDA / MLA 投影融合** | KDA 六路输入投影独立执行；MLA 按旧量化描述分派 | KDA 六路合并为 `in_proj_qkvbfg_a`（`f_a/g_a` 仍逐卡复制）；MLA 改用融合输入投影且 `kv_b_proj` 设 `quant_config=None` | `in_proj_qkvbfg_a` 扩展支持细粒度 `qkv_iproj_tensor_parallel_size` |
-| **A2 双机启动项增量** | 已含 `2×A2×8`、`--safetensors-load-strategy prefetch`、`expandable_segments:True`、`AIV`、`HCCL_BUFFSIZE=1024`、超时与网卡环境项；未写 Runner 环境变量 | 沿用上述 A2 双机参数、预读开关与环境项；**新增显式导出 `VLLM_USE_V2_MODEL_RUNNER=0`** 锁定 Model Runner V1 | 沿用同组参数与环境项，**全面切换至 `VLLM_USE_V2_MODEL_RUNNER=1`**（Model Runner V2） |
-| **硬件覆盖与 PD / KV Pool** | 仅覆盖 A2 双机混部 W8A8 | 新增 **A3 单机**与 **950DT 单机（w8a8-mxfp8）**；支持 **W8A8C8**（`int8`/`fp8` KV）、**1P1D PD 分离**及宿主机 DDR [KV Cache Pool](kv-pool.md)（`MultiConnector`，自动设 `--mamba-cache-mode align`） | A3 PD 升级为 Prefill **`PCP8/TP1`** + BF16 SSM 状态 + `enable_fused_mc2: 2` + `--enable-eplb`；全硬件收敛至 MRV2 |
+| **模型目录与缓存重构** | 单文件 `glm5_next.py` + `patch/platform/` 改写 640 块长与 5 组 KV | 拆入模块化目录 `models/glm5next/`；压池尾状态改用每请求 1 格环形缓冲 | `v0.32.0rc` 引入 `recoverssm_*`；`v0.34.0` 起 `_Glm5NextCacheLayout` 拆出独立 `draft_groups` 与 `cache_reuse.py` |
+| **KDA / MLA 投影融合** | KDA 六路输入投影独立执行；MLA 按旧量化描述分派 | KDA 六路合并为 `in_proj_qkvbfg_a`（`f_a/g_a` 仍逐卡复制）；MLA 改用融合输入投影且 `kv_b_proj` 保 BF16 | `v0.32.0rc` 增加 KDA 上下文并行（`PCPGlm5NextMergedColumnParallelLinear`）；`v0.34.0+` 新增细粒度 `KDAInputProjectionTP` |
+| **运行器与启动项增量** | 沿用一代运行器 V1；已含 `2×A2×8`、`prefetch`、`expandable_segments:True`、`AIV` 与超时变量 | 显式导出 `VLLM_USE_V2_MODEL_RUNNER=0` 锁定一代运行器 V1 | `v0.32.0rc` 起全硬件教程全面切换 **`VLLM_USE_V2_MODEL_RUNNER=1`**（二代运行器 V2） |
+| **硬件覆盖与 PD / KV Pool** | 仅覆盖 A2 双机混部 W8A8（TP8/DP2/EP16） | 新增 **A3 单机**与 **950DT 单机（w8a8-mxfp8）**；支持 **W8A8C8**、**1P1D PD** 及宿主机 DDR [KV Cache Pool](kv-pool.md) | `v0.32.0rc` PD Prefill 启 `TP1/PCP8` 与 A3 INT8 索引器；`v0.34.0+` A3 PD 升至 **`TP1/PCP16`**、BF16 SSM 状态与 DFlash2 草稿支持 |
 
-现网按 `v0.30.0` 或 `main` 启动时，先核对 [v0.30.0 正式版升级与避坑清单](v030-release-baseline.md)，再按对应提交的教程参数与启动试跑（profile）结果重新核定 KV 块数。
+现网按 `v0.30.0` 及后续版本启动时，先核对 [v0.30.0 正式版升级与避坑清单](v030-release-baseline.md)，再按对应版本的教程参数与启动试跑（profile）结果重新核定 KV 块数。
+
+## 生产边界与防坑速查表
+
+| 典型生产坑点 | 底层触发机制与真实影响 | 正确做法与核对路径 |
+| --- | --- | --- |
+| 误把每台机器当成完整模型副本 | 288 个路由专家跨 16 卡唯一分摊（每卡 18 个），两台机器合起来才构成完整模型；空闲 DP 组必须陪跑参与 EP 通信 | 排查跨机通信等待时，勿直接判成空闲端前端堵死，先看两机全局负载 |
+| 把 20.58 GiB 语言子账当成整卡加载占用 | 子账未计视觉塔（`164.582 MiB/卡`）、MTP 旋转矩阵（`32 MiB/卡`）、量化缩放与首跑索引器 FP32 副本（`54 MiB/卡`） | 容量验收以启动日志的真实权重占用与双试跑 profile 余量为准 |
+| 线上混入长请求后 MoE 吞吐骤降 | 只要任意 DP 组本步 token 数超过 `128`，两机同时从算通融合 MC2 退回全量 All-Gather；一方混合批还会迫使另一方同步退回 eager | 控制混批节拍或隔离长 Prefill，勿假设另一台纯 decode 机仍能走图回放 |
+| `node1` 误填卡号 `8..15` 或错配主机网卡 | 两机本机可见卡号均为 `0..7`（`8..15` 是全局 rank）；`HCCL_IF_IP` 须填各自本机 IP，且 `HCCL_EXEC_TIMEOUT` 在 `AIV` 模式下硬件封顶 `1091s` | 按[怎么开](#怎么开)区分两端网卡与 `start-rank`，勿指望 `3600s` 在 AIV 下生效 |
+| 叠加 Sleep Mode / KVPP / PCP 直接启动报错 | Sleep Mode 冲突 `expandable_segments:True`；`db701c1f` 的 KDA 遇 `PCP > 1` 抛 `NotImplementedError`；`KVPP` 拒绝混合 MLA | 叠加高阶特性前先查[拟叠加特性表](#这套部署给后面各章留下的后果)与[参数边界](#固定双机的参数边界) |
 
 ## 对照源码
 
@@ -497,7 +496,7 @@ export HCCL_OP_EXPANSION_MODE=AIV
 **网卡、端口、超时与解析器四组运行边界**：
 
 - **网卡与端口变量各管各的**：`GLOO_SOCKET_IFNAME` 匹配 CPU Gloo 网卡，`HCCL_SOCKET_IFNAME` 供 HCCL 匹配主机网卡（支持 `=eth0` 精确名与 `^` 排除），`HCCL_IF_IP` 直接指定主机 IP 且优先级更高；教程残留的 `TP_SOCKET_IFNAME` 属于 TensorPipe RPC，当前路径不消费。`VLLM_HOST_IP`（内部通信 IP）与 `VLLM_PORT`（动态端口起点）既非 HTTP `--host`/`--port` 也非 `--data-parallel-rpc-port`；Kubernetes 中若注入 `VLLM_PORT=tcp://...` 会在整数解析阶段报错。`HCCL_OP_EXPANSION_MODE=AIV` 将 A2 通信展开放到 Vector Core，受对称组网与单 AIV 域约束，确定性模式或通信域配置可覆盖它。
-- **三层超时与失效残留变量**：`VLLM_EXECUTE_MODEL_TIMEOUT_SECONDS` 管单次 `execute_model` / `sample_tokens` 截止时间（上游默认 `300` 秒、不合并多步计时 [C62]，Ascend 校验将 `< 1836` 改写为 `3000` 秒 [C63]）。`HCCL_CONNECT_TIMEOUT=1200` 在 CANN 9.1.X 下另加 `20` 秒失败通知（共 `1220` 秒）；`HCCL_EXEC_TIMEOUT=3600` 在 `HOST`/`HOST_TS` 下默认 `1836` 秒，但在 `AIV` 模式下硬件上限与超限回退值均为 **`1091` 秒**，不能当成实际等待 `3600` 秒。教程导出的 `VLLM_RPC_TIMEOUT=3600000` 无消费者，仅触发未知 `VLLM_` 变量告警。
+- **三层超时与失效残留变量**：`VLLM_EXECUTE_MODEL_TIMEOUT_SECONDS` 管单次 `execute_model` / `sample_tokens` 截止时间（上游默认 `300` 秒、不合并多步计时 [C51]，Ascend 校验将 `< 1836` 改写为 `3000` 秒 [C52]）。`HCCL_CONNECT_TIMEOUT=1200` 在 CANN 9.1.X 下另加 `20` 秒失败通知（共 `1220` 秒）；`HCCL_EXEC_TIMEOUT=3600` 在 `HOST`/`HOST_TS` 下默认 `1836` 秒，但在 `AIV` 模式下硬件上限与超限回退值均为 **`1091` 秒**，不能当成实际等待 `3600` 秒。教程导出的 `VLLM_RPC_TIMEOUT=3600000` 无消费者，仅触发未知 `VLLM_` 变量告警。
 - **工具调用与推理解析器**：主线命令未配解析器，普通 HF 分词路径下传 `tool_choice="auto"`、`required` 或指定函数名都会在入口被拒（见[API 入口](api-server-entry.md)）。教程 FAQ 推荐加 `--tool-call-parser glm47`（用 `auto` 另加 `--enable-auto-tool-choice`）与 `--reasoning-parser glm45`，且该模型不支持 `enable_thinking=false`；`tool_choice="none"` 默认仍向模板传 `tools`，除非开启 `exclude_tools_when_tool_choice_none`。
 
 `--quantization ascend` 由 vllm-ascend 在解析期补入，读 `quant_model_description.json` 逐层选精度，标 `FLOAT` 的层走不量化实现（对照见[模型页](glm-5-3-flash.md#权重精度文件里怎么存加载后变成什么)）。索引器的 `wk_weights_proj` 与 `index_kpool_compress_gate` 在首次前向各建一份 FP32 常驻副本；其余索引器参数含 `wq_b` 与池内位置偏置 `index_kpool_compress_ape`（每层 4 × 128）。
@@ -519,7 +518,7 @@ export HCCL_OP_EXPANSION_MODE=AIV
 - 草稿模型的层必须出现在 KV cache 配置里，否则 `initialize_attn_backend` 会在 `assert not missing_layers` 上直接断言失败 [C22]。MTP 第 45 层是 MLA 层、带自己的索引器，它的三份 cache 必须和主干一起进分组器。
 - 两端的 `data-parallel-start-rank`、`data-parallel-size` 和握手地址任一对不上，全局 rank 就凑不成 0–15（rank 的算法见下表第一行）。**待核：**缺一份实机日志，按教程设的 `HCCL_CONNECT_TIMEOUT=1200`，表现更可能是等到超时而不是立刻报错，现在没有报错原文可引。建链、执行与 Worker 三种等待的单位、默认和覆盖见上方[怎么开](#怎么开)及[请求调用链](request-call-chain.md)。
 - 本机网卡名（`HCCL_SOCKET_IFNAME`）要填 `local_ip` 对应的那一张，这是教程给的配置约束，不是运行期报错 [S1]。Gloo 与 HCCL 的接口语法、地址优先级及 TensorPipe 变量区别见上方[怎么开](#怎么开)及[引擎进程](engine-processes.md)。
-- 固定双机误配 `c8_enable_reshape_optim`、`layer_sharding`、`profiling_chunk_config`、`stair_config` 或 `kvpp_config` 时的报错与拦截次序，汇总在正文[固定双机的参数边界](#固定双机的参数边界) [C56][C60][C61]。
+- 固定双机误配 `c8_enable_reshape_optim`、`layer_sharding`、`profiling_chunk_config`、`stair_config` 或 `kvpp_config` 时的报错与拦截次序，汇总在正文[固定双机的参数边界](#固定双机的参数边界) [C45][C49][C50]。
 
 ### 开销和什么时候别开
 
@@ -537,19 +536,12 @@ export HCCL_OP_EXPANSION_MODE=AIV
 - 权重的实际加载字节数：量化描述已经固定到下列两个版本；还需实际目录的张量形状、加载后辅助张量清单和启动日志中的权重占用，核齐整卡总账。
 - 激活峰值、非 torch 占用和图内存这三个量，只能从启动日志里读。
 - 索引器状态组 decode 时占 3–4 块（每个请求常驻 15–16 块）、长 prompt prefill 那一步临时约 n ÷ 4 块，是按滑窗管理器源码推出的，没有实跑确认；推导见 [KV 块分配](vllm-kv-block-allocation.md#开销和什么时候别开)。
-- 草稿模型那一侧已由 proposer 强制把 `use_cuda_graph` 置为 `False`（等价于 `enforce_eager=true`），源码明确保留主模型原有的 `FULL_DECODE_ONLY` 图配置不变 [C64]。
+- 草稿模型那一侧已由 proposer 强制把 `use_cuda_graph` 置为 `False`（等价于 `enforce_eager=true`），源码明确保留主模型原有的 `FULL_DECODE_ONLY` 图配置不变 [C53]。
 - 本配方 `--api-server-count 1` 使用单 API server 分支，在当前启动进程运行前端；headless 端不启动 API server。改为多个前端时，会转入多 API 进程管理分支，需重新核对进程与主机内存开销；本页的设备权重和通信算例仍按单前端配方计算（来源 6）。
 
 ### 版本差异
 
-四版社区分支按固定钉点核验：`v0.23.0`（`2c59ff10` / `0fc695fc`）、`v0.26.0rc`（`2ed6cbba` / `568afb3a`）、`v0.30.0`（`c09d3e20` / `ced6857a`）与 `main`（`8d6180e2` / `ba15685a`）。**本文双机 16 卡算例与容量推导固定在镜像 `vllm-ascend@db701c1f` + `vllm@0fc695fc`，两套钉点分开核对。**
-
-| 核验维度 | `v0.23.0`（`2c59ff10` / `0fc695fc`） | `v0.26.0rc`（`2ed6cbba` / `568afb3a`） | `v0.30.0`（`c09d3e20` / `ced6857a`，主基线） | `main`（`8d6180e2` / `ba15685a`） |
-| --- | --- | --- | --- | --- |
-| 模型目录与补丁方式 | 维护分支未含 GLM-5.3-Flash（绑定算例在镜像 `db701c1f`：`models/glm5_next.py` + `patch/platform/`） | 未含 GLM-5.3-Flash 模型文件 | 拆入 `models/glm5next/` 模块目录，使用环形尾状态规格（来源 44–46）[C44] | 延续 `models/glm5next/`，新增 `kda_input_projection_tp.py` 与 `recoverssm_*`（来源 48–50）[C48] |
-| 投影融合与量化保护 | 镜像 `db701c1f` 中 KDA 六路独立投影 | — | KDA 合并为 `in_proj_qkvbfg_a`（`kda.py#L171-L185`，映射 `model.py#L724-L729`）；MLA 用融合输入投影且 `kv_b_proj` 设 `quant_config=None` | `in_proj_qkvbfg_a` 接入细粒度 `qkv_iproj_tensor_parallel_size`（`kda.py#L299-L325`） |
-| 活跃教程与 Model Runner | 仅历史教程 `0576b647`（A2 双机混部） | 无 GLM-5.3-Flash 教程 | `GLM5.3-Flash.md` 覆盖 A2 双机混部、4 机 A2 PD、A3/950DT 单机与 PD、DDR KV Pool；显式要求 `VLLM_USE_V2_MODEL_RUNNER=0`（来源 42–43）[S42] | `GLM5.3-Flash.md` 全面切换至 `VLLM_USE_V2_MODEL_RUNNER=1`（MRV2），A3 PD Prefill 启用 `PCP8/TP1` + BF16 SSM 状态（来源 47）[S47] |
-| 显存与 KV 块口径 | 仅镜像 `db701c1f` 适用本文两套算例（假设权重 `21 GiB` → `3,855` 块；语言子账 `21,078 MiB ≈ 20.58 GiB` → `3,908` 块） | 不适用 | 新 `KVCacheSpec` 与 W8A8C8（`int8`/`fp8` KV）改变每块字节，须按实际 profile 重算 | 同 `v0.30.0`，且 MRV2 改变持久输入与图缓冲开销 |
+**本文双机 16 卡容量与块数算例严格固定在例外 B 绑定基线 `vllm-ascend@db701c1f` + `vllm@0fc695fc`（教程提交 `0576b647` 与原始抓取快照来源 24），不与现役版本混算。** 社区四版本窗口（`releases/v0.30.0 | releases/v0.32.0rc | releases/v0.34.0 | main`）的活跃食谱与运行器演进矩阵由伴生版本切片自动合成展示：
 
 - 控制流按 `vllm@0fc695fc` 读：rank 分配、DP 组与 EP 组的构造、`launch_core_engines` 与 headless 入口、`_initialize_kv_caches` 都在这一版。
 - 执行侧按 `vllm-ascend@db701c1f` 读，这是官方镜像里跑的那一版。GLM 的实现在 `vllm_ascend/models/glm5_next.py` 和 `glm5_next_mtp.py`。块大小和 KV 分组被 `vllm_ascend/patch/platform/` 下的补丁改写过；prefix caching 开不开沿用上游的判定，补丁只是读这个开关，据此决定 KDA 块大小和要不要做细粒度哈希。
@@ -564,11 +556,11 @@ export HCCL_OP_EXPANSION_MODE=AIV
 | 量显存、切 KV 块、640 块补丁与 5 组 KV 切分 | `core.py#L236-L317`、`worker.py#L527-L597`、`patch_mamba_config.py`、`patch_kv_cache_utils.py`（来源 11–14）[C13] |
 | warmup 与图捕获、MLA `fused_qkv_a_proj` 关 TP、MTP 第 45 层构造 | `vllm_ascend/worker/worker.py` L693–L784、`models/glm5_next.py` L1880–L1930、`models/glm5_next_mtp.py` L39–L92（来源 15–17）[C16] |
 | A2 选 MC2 三条件（EP ≥16、每卡专家 ≤24、token ≤ 128）、hybrid 关 prefix caching | `vllm_ascend/ascend_forward_context.py`、`vllm/config/model.py`（来源 18–19）[C18] |
-| 空闲 DP 组陪跑、步内对齐、草稿层 KV 与 eager 规则、前端选组 | `core.py#L1869-L1945`、`model_runner_v1.py#L692-L740`、`llm_base_proposer.py`、`core_client.py`（来源 20–23、64）[C20] |
-| 插件入口、平台/Worker 补丁清单与固定双机参数边界 | `db701c1f`：`setup.py`、`patch/platform/`、`patch/worker/`、`ascend_config.py` 等（来源 51–59）[C51][C53][C55][C59]；`c09d3e20`：`ascend_config.py`（来源 60–61） |
-| `v0.30.0` / `main` 活跃食谱与 `models/glm5next/` 投影融合 | `c09d3e20`：`GLM5.3-Flash.md`、`glm5next/kda.py`、`attention.py`、`model.py`；`8d6180e2`：`GLM5.3-Flash.md`、`kda.py`（来源 42–50） |
+| 空闲 DP 组陪跑、步内对齐、草稿层 KV 与 eager 规则、前端选组 | `core.py#L1869-L1945`、`model_runner_v1.py#L692-L740`、`llm_base_proposer.py`、`core_client.py`（来源 20–23、53）[C20] |
+| 插件入口、平台/Worker 补丁清单与固定双机参数边界 | `db701c1f`：`setup.py`、`vllm_ascend/__init__.py`、`patch/platform/`、`patch/worker/`、`ascend_config.py`、`indexer_kpool_mla_v1.py`、`kimi_kda.py`、`block_table.py`（来源 40–48）；`c09d3e20`：`ascend_config.py`（来源 49–50） |
+| `v0.30.0` 主基线活跃食谱与 `models/glm5next/` 投影融合 | `c09d3e20`：`GLM5.3-Flash.md`、`glm5next/kda.py`、`attention.py`、`model.py`（来源 35–39） |
 
-量化子账的版本证据是来源 32、33 的两份固定 `quant_model_description.json`；来源 34 的模型配置与 9e55cbc8 的配置逐字相同。来源 35、38–40 给出视觉线性层、卷积、归一化及偏置的构造，来源 41 固定默认 weights 模式；来源 36、37 共同说明视觉塔的创建与跳过条件。MTP 旋转矩阵的开关和形状在来源 17 的第 46–63 行。FLOAT 表示不量化，具体驻留精度还要按配置和模块实现判断。
+量化子账的版本证据是来源 25、26 的两份固定 `quant_model_description.json`；来源 27 的模型配置与 `9e55cbc8` 的配置逐字相同。来源 28、31–33 给出视觉线性层、卷积、归一化及偏置的构造，来源 34 固定默认 weights 模式；来源 29、30 共同说明视觉塔的创建与跳过条件。MTP 旋转矩阵的开关和形状在来源 17 的第 46–63 行。FLOAT 表示不量化，具体驻留精度还要按配置和模块实现判断。
 
 块大小补丁（来源 13，`db701c1f` 第 153–166 行）中，GLM-5 Next 分支只要 `block_size != attn_block_size` 就覆写块长，使连续 MLA 页覆盖整份 KDA 状态（相等性检查，并非仅过小才改）；其它模型各有独立分支。
 

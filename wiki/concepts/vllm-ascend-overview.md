@@ -1,11 +1,12 @@
 ---
 id: vllm-ascend-overview
-title: vllm-ascend 如何接入 vLLM
+title: vllm-ascend 如何接入 vLLM：两仓分工与五个扩展点
 type: concept
 legacyAnchors:
-  一条请求走到这里a0a4-每站换了什么: 异构模型怎样接管缓存输入和前向
+  一条请求走到这里a0a4-每站换了什么: 标准-qwen3-8b-请求走一遍每个环节谁在干活
+  异构模型怎样接管缓存输入和前向: 标准-qwen3-8b-请求走一遍每个环节谁在干活
 summary: >-
-  vllm-ascend 是让 vLLM 跑在昇腾 NPU 上的独立插件包：沿用 vLLM 的请求与引擎框架，通过平台、patch、模型注册、算子与配置五个扩展点接进主线，按需接管缓存规格、输入拼接、模型前向与集合通信。
+  vllm-ascend 是让通用大模型推理引擎 vLLM 跑在昇腾 NPU 上的独立硬件插件包：收发请求、排队调度与缓存账本沿用上游 vLLM，卡上算子、模型适配、显存管理与多卡通信由插件按五个扩展点接管。
 aliases:
   - vLLM-Ascend
   - vLLM Ascend
@@ -27,81 +28,24 @@ aliases:
   - NPU 硬件插件
   - vllm-ascend 架构
 chapters:
-  - '10'
+  - '07'
 order: 20
 sources:
-  - 'vllm-ascend@db701c1f:setup.py#L543-L550'
-  - 'vllm-ascend@db701c1f:vllm_ascend/__init__.py#L18-L35'
-  - 'vllm-ascend@db701c1f:vllm_ascend/__init__.py#L38-L75'
-  - 'vllm@0fc695fc:vllm/plugins/__init__.py#L14-L19'
-  - 'vllm@0fc695fc:vllm/plugins/__init__.py#L28-L82'
-  - 'vllm@0fc695fc:vllm/platforms/interface.py#L105-L113'
-  - 'vllm-ascend@2c59ff10:vllm_ascend/platform.py#L96-L146'
-  - 'vllm-ascend@db701c1f:vllm_ascend/platform.py#L184-L203'
-  - 'vllm-ascend@db701c1f:vllm_ascend/platform.py#L650-L662'
-  - 'vllm-ascend@db701c1f:vllm_ascend/platform.py#L805-L832'
-  - 'vllm-ascend@db701c1f:vllm_ascend/platform.py#L869-L871'
-  - 'vllm-ascend@db701c1f:vllm_ascend/worker/worker.py#L89-L96'
-  - 'vllm-ascend@db701c1f:vllm_ascend/worker/worker.py#L505-L520'
-  - 'vllm-ascend@db701c1f:vllm_ascend/worker/worker.py#L599-L677'
-  - 'vllm-ascend@db701c1f:vllm_ascend/worker/model_runner_v1.py#L287-L310'
-  - 'vllm-ascend@db701c1f:vllm_ascend/models/__init__.py#L1-L25'
-  - 'vllm-ascend@db701c1f:vllm_ascend/utils.py#L563-L567'
-  - 'vllm-ascend@2c59ff10:vllm_ascend/attention/attention_v1.py#L78-L79'
-  - >-
-    vllm-ascend@2c59ff10:vllm_ascend/distributed/device_communicators/npu_communicator.py#L23-L23
-  - 'vllm@0fc695fc:vllm/v1/executor/abstract.py#L37-L92'
-  - 'vllm@0fc695fc:vllm/v1/engine/core.py#L236-L290'
-  - 'vllm@0fc695fc:vllm/v1/engine/core.py#L443-L472'
-  - 'vllm@0fc695fc:vllm/v1/core/sched/output.py#L181-L241'
-  - 'vllm@0fc695fc:vllm/v1/outputs.py#L234-L267'
-  - 'vllm-ascend@db701c1f:vllm_ascend/worker/model_runner_v1.py#L850-L870'
-  - 'vllm-ascend@db701c1f:vllm_ascend/worker/model_runner_v1.py#L1262-L1278'
-  - 'vllm-ascend@db701c1f:vllm_ascend/worker/worker.py#L894-L907'
-  - 'vllm-ascend@db701c1f:vllm_ascend/models/glm5_next.py#L2072-L2105'
-  - 'vllm-ascend@db701c1f:vllm_ascend/models/glm5_next.py#L1138-L1232'
-  - >-
-    vllm-ascend@db701c1f:vllm_ascend/patch/platform/patch_kv_cache_utils.py#L517-L548
-  - 'vllm-ascend@2c59ff10:setup.py#L506-L551'
-  - 'vllm-ascend@2ed6cbba:setup.py#L543-L551'
-  - 'vllm-ascend@baa023ad:setup.py#L506-L517'
-  - 'vllm-ascend@2c59ff10:docs/source/index.md#L24-L26'
+  - 'vllm-ascend@c09d3e20:setup.py#L506-L517'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/__init__.py#L52-L110'
+  - 'vllm@ced6857a:vllm/plugins/__init__.py#L20-L91'
+  - 'vllm@ced6857a:vllm/platforms/__init__.py#L233-L280'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/platform.py#L89-L112'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/platform.py#L214-L288'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/platform.py#L307-L340'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/platform.py#L1355-L1382'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/utils.py#L1482-L1553'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/worker/worker.py#L123-L150'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/models/__init__.py#L7-L101'
+  - 'vllm-ascend@c09d3e20:docs/source/index.md#L24-L28'
   - 'https://docs.vllm.ai/projects/ascend/en/latest/index.html'
   - >-
     raw:sha256-7309d8d8afbceef48c4722eaa0dfaa463eb2e91502daea9f8c398efbebe0ed7e.md#L1-L1169
-  - 'vllm-ascend@7d825229:setup.py#L506-L517'
-  - 'vllm-ascend@7d825229:vllm_ascend/models/__init__.py#L62-L88'
-  - >-
-    vllm-ascend@7d825229:vllm_ascend/patch/platform/patch_use_v2_model_runner.py#L18-L42
-  - 'vllm-ascend@7d825229:vllm_ascend/ascend_config.py#L1906-L1928'
-  - 'vllm@0fc695fc:vllm/platforms/__init__.py#L212-L281'
-  - 'vllm@0fc695fc:vllm/entrypoints/serve/utils/api_utils.py#L149-L167'
-  - 'vllm@0fc695fc:vllm/entrypoints/cli/main.py#L34-L39'
-  - 'vllm-ascend@db701c1f:vllm_ascend/worker/worker.py#L693-L719'
-  - 'vllm-ascend@db701c1f:vllm_ascend/platform.py#L668-L700'
-  - 'vllm-ascend@db701c1f:vllm_ascend/patch/platform/__init__.py#L17-L57'
-  - 'vllm-ascend@db701c1f:Dockerfile.a2#L88-L99'
-  - 'vllm-ascend@db701c1f:vllm_ascend/patch/worker/__init__.py#L77-L89'
-  - 'vllm-ascend@db701c1f:vllm_ascend/utils.py#L763-L768'
-  - 'vllm-ascend@db701c1f:vllm_ascend/ops/indexer_kpool_mla.py#L78-L84'
-  - 'vllm-ascend@db701c1f:vllm_ascend/worker/block_table.py#L14-L101'
-  - 'vllm-ascend@db701c1f:vllm_ascend/worker/block_table.py#L329-L387'
-  - 'vllm-ascend@c09d3e20:setup.py#L506-L517'
-  - 'vllm-ascend@c09d3e20:vllm_ascend/__init__.py#L52-L110'
-  - 'vllm-ascend@c09d3e20:vllm_ascend/device/hardware_profile.py#L278-L355'
-  - 'vllm-ascend@c09d3e20:vllm_ascend/patch/platform/patch_use_v2_model_runner.py#L18-L42'
-  - 'vllm-ascend@8d6180e2:setup.py#L506-L517'
-  - 'vllm-ascend@8d6180e2:vllm_ascend/__init__.py#L52-L118'
-  - 'vllm-ascend@8d6180e2:vllm_ascend/device/hardware_profile.py#L372-L465'
-  - 'vllm-ascend@8d6180e2:vllm_ascend/mrv2_utils.py#L29-L65'
-  - 'vllm-ascend@c09d3e20:vllm_ascend/platform.py#L247-L288'
-  - 'vllm-ascend@c09d3e20:vllm_ascend/platform.py#L1363-L1377'
-  - 'vllm-ascend@c09d3e20:vllm_ascend/utils.py#L1482-L1553'
-  - 'vllm-ascend@c09d3e20:vllm_ascend/models/__init__.py#L7-L101'
-  - 'vllm-ascend@c09d3e20:vllm_ascend/observability/provider.py#L8-L21'
-  - 'vllm@ced6857a:vllm/model_executor/models/registry.py#L196-L205'
-  - 'vllm@ced6857a:vllm/platforms/interface.py#L134-L164'
-  - 'vllm@ba15685a:vllm/platforms/interface.py#L136-L166'
 relations:
   - to: vllm-v1-shape
     kind: builds-on
@@ -111,21 +55,18 @@ relations:
     note: 插件清单与补丁防重标志均驻留在单进程内存中，先看清多进程拓扑再定位插件在各进程的加载入口
   - to: hardware-devices
     kind: builds-on
-    note: 插件总览对 NPU 平台与本部署每卡 Worker 的分工说明，以硬件页区分处理器、软件可见设备和设备执行进程为基础。
+    note: 插件总览对 NPU 平台与每卡工作进程的分工说明，以硬件页区分处理器、软件可见设备和设备执行进程为基础
   - to: ascend-model-onboarding
     kind: builds-on
     note: 先从新模型上线的实用路径认识昇腾支持边界，再深入插件包的五个系统扩展点
   - to: cann-hccl
     kind: builds-on
-    note: 插件层将设备通信器绑定到 NPUCommunicator 并对接底层 HCCL 集合通信库
+    note: 插件层将多卡通信器绑定到 NPUCommunicator 并对接底层 HCCL 集合通信库
 verified:
-  - releases/v0.23.0
-  - releases/v0.26.0rc
   - releases/v0.30.0
-  - main
 evidence: C
 contradicts: []
-updated: '2026-11-19'
+updated: '2026-12-03'
 origin: gap
 rawSources:
   - >-
@@ -134,118 +75,95 @@ rawSources:
     raw/sha256-7309d8d8afbceef48c4722eaa0dfaa463eb2e91502daea9f8c398efbebe0ed7e.md
 ---
 
-## 装上 vllm-ascend 以后，vLLM 里哪些部分换成了昇腾的？
+当你在一台昇腾服务器上敲下 `vllm serve Qwen/Qwen3-8B` 时，命令行的名字依然叫 `vllm`，但真正算矩阵、管显存、发多卡通信的已经是昇腾硬件代码。完成这次无缝接管的，就是独立安装的硬件插件包 **`vllm-ascend`**（昇腾适配层）。
 
-`vllm-ascend` 是让 vLLM（通用大模型推理引擎）跑在昇腾 NPU（华为 AI 加速卡）上的独立插件包，本知识库也叫它「昇腾适配层」。它不复制 vLLM 仓库：收发请求、分词和主循环继续走 vLLM 框架，卡上计算（前向）、注意力算子、模型层和卡间通信则换成昇腾实现；遇到特殊缓存布局或调度策略时，插件也会反过来调整引擎侧配置。
+## 装上 vllm-ascend 以后，vLLM 里到底换掉了什么
 
-可以把两边的关系想象成「通用总控台配专用硬件底座」：**平台**（platform）回答框架对硬件的一切提问，**Worker**（卡上执行者）守着一张加速卡干活。一条请求进来后，引擎里的调度器（Scheduler）先排好「本步算哪些词元（token）、借哪些键值缓存（KV cache）块」，执行器（Executor）把这份轻量计划发给 Worker；Worker 内部的模型运行器（Model Runner）再把计划翻成 NPU 张量，驱动模型与昇腾算子算完交回引擎（Worker 是否独立成子进程由 `uni` / `mp` 执行器决定，见[引擎进程](engine-processes.md)）。
+先用最直观的画面来理解两边的关系：你可以把整套推理服务看作一座餐厅——**上游 `vLLM` 是前厅总控台，负责迎客、点单、排桌和记账；`vllm-ascend` 是后厨硬件底座，负责把单子真正下锅炒出来。**
 
-## 为什么做成插件，不直接改一份 vLLM？代价在哪
+具体到推理链路里，收发 HTTP 请求、把中文和英文切成词元（token，大模型计算的最小文字单位）、管理排队顺序，以及在内存里记好“哪条请求借走了哪几块键值缓存（KV cache，用来记住对话上文的显存页）”，这些与芯片无关的脏活累活继续交给上游 `vLLM`。一旦排班表画好，要把输入搬进昇腾 NPU（华为 AI 加速卡）的显存、调用昇腾底层算子算完每一层网络，或者在多张卡之间汇总中间结果，控制权就立刻交到 `vllm-ascend` 手里。
 
-如果把上游代码复制一份自己改（fork），上游每发一版都要手工合并冲突。`vllm-ascend` 改走硬件插件（out-of-tree）路线：vLLM 在核心链路预留扩展口，昇腾包在安装时写下一张入口清单（entry points），运行期由 vLLM 按需读取并挂接。两个包各自独立发版，上游预留的平台契约见 [vLLM 的平台接口](vllm-platform-interface.md)。
+支撑这套交接的，是两个最核心的角色：
 
-插件化换来独立演进，也带来三笔固定代价：
+- **平台（Platform）**：相当于硬件大管家，专门回答上游框架关于芯片的一切提问——“现在跑在什么卡上？”“该启动哪种工作进程？”“每个缓存块定多大？”“用哪套注意力算子？”
+- **工作进程（Worker）**：相当于守着一张物理昇腾卡干活的专职师傅。它收到引擎发来的轻量排班计划后，由内部的**模型运行器（Model Runner）**把计划翻译成卡上的张量，驱动模型逐层计算并把选出的新词交回总控台（单卡时工作进程可以和引擎同住一个进程，多卡时每张卡各占一个独立子进程，见[引擎进程](engine-processes.md)）。
 
-- **没留接口的地方只能打补丁（patch）**：在进程内存里把上游函数或类改绑到昇腾实现，因此单读上游源码未必等于实际执行逻辑（四代版本 `patch_*.py` 数量演进见文末[版本差异](#版本差异)）。
-- **多进程各自重复初始化**：插件加载记录与补丁防重标志只保存在当前 Python 进程内存里。命令行默认采用 `spawn` 启动全新子进程解释器时，前端、EngineCore（引擎核心）和每个独立 Worker 都要各读一次清单、各打一次补丁；未走命令行准备钩子的 EngineCore 子进程，就要靠通用插件入口补齐全局补丁。
-- **与上游版本紧耦合**：上游一旦改动函数名或入参签名，对应补丁就要同步适配；部分补丁还挂着版本判断或第二代运行器（MRV2）门控。
+## 为什么做成独立插件，不直接复制一份 vLLM 来改
+
+刚接触这个仓库时，大家常会问：“干嘛这么绕？直接把 `vLLM` 源码复制一份，把里面调用显卡的地方全改成昇腾不就行了吗？”
+
+这样复制出来的独立改写版叫 **fork（分叉维护）**。它前期看似省事，但 `vLLM` 社区每周都在大规模重构调度器和模型代码，一旦你分叉出去，上游每发一个新版本，昇腾团队就要在成百上千处代码冲突里手工合并，很快就会被拖垮。
+
+因此，`vllm-ascend` 选择了上游官方推荐的**外部硬件插件（out-of-tree 插件）**路线：上游 `vLLM` 自己不写昇腾代码，只在关键环节留出插槽；`vllm-ascend` 独立打包发版，安装时在 Python 的包元数据里留下一张“插件名片”（即 `entry_points` 入口清单）。等 `vLLM` 启动时，它像前台翻名片一样扫描这张清单，发现机器上装了昇腾插件，才按需把昇腾的实现挂进主流程（上游预留的平台契约见 [vLLM 的平台接口](vllm-platform-interface.md)）。
+
+而且这张名片设计得很克制：**平台入口交出去的不是现成的硬件对象，而是一行纯文本的类路径字符串**。这样 `vLLM` 在还没确定到底用哪家芯片之前，根本不会去导入昇腾驱动，避免在普通 CPU 机器或其它加速卡环境里误触发驱动报错。
+
+当然，不复制上游代码换来独立演进的同时，也要付出三笔实打实的工程代价：
+
+1. **上游没留插槽的地方，只能在运行期临时换函数。** 昇腾芯片的缓存对齐、图编译或特殊调度需求，上游未必来得及预留正式接口。这时插件只能在 Python 启动后，直接把内存里上游模块的函数或类指到昇腾的新实现上（俗称打补丁，patch）。这带来的直接后果是：**你光盯着上游 `vLLM` 的源码看，看到的未必是机器里真正跑的那段代码**。
+2. **多进程启动时，每个子进程都要从空白黑板重来一遍。** 命令行启动服务默认使用 `spawn` 方式拉起全新的子进程解释器——子进程不会继承父进程内存里已经打好的补丁和插件记录。结果就是前端接口进程、引擎调度中枢（EngineCore）以及每一张卡的工作进程，各自启动后都要重新翻一遍插件名片、各自打一遍补丁。像引擎核心子进程因为不走命令行的参数解析流程，还得靠通用插件入口把全局补丁补齐。
+3. **和上游版本咬合得非常紧。** 只要上游某次升级改了内部函数名或参数个数，对应的运行时替换就会立刻失效。排查版本升级失败时，往往第一步就要核对 `vllm` 与 `vllm-ascend` 是否是配套版本。
 
 ## 两边各管什么：五个扩展点
 
-**vLLM 管请求接入与调度账本，vllm-ascend 管 NPU 执行与硬件适配**，双方在五个扩展点交汇：
+把上面的总控台与硬件底座摊开到进程和显存级别，就会看到一条非常清晰的楚河汉界：**上游 `vLLM` 管请求接入、排队调度和逻辑块号账本，`vllm-ascend` 管硬件能力路由、卡上计算执行与常驻显存。** 双方正好在五个扩展点上严丝合缝地对接：
 
 ```wiki-diagram
 file: vllm-ascend-overview-fig-two-repo-map
 ```
 
-先沿一条标准 **`Qwen3-8B`** 请求（`v0.30.0` 主基线，跑在常见 Atlas A2 / A3 卡上），看清五个扩展点各自做什么：
+结合上面的全景蓝图，我们把这五个扩展点逐一拆开，看它们各自替系统解决了什么真问题：
 
-- **平台（`NPUPlatform`）**：启动时读取硬件档案，选定标准 `NPUWorker`、注意力后端与卡间通信器（`NPUCommunicator`），并在普通非混合模型未指定块长（或开启前缀缓存 / 分块预填充）时将 `block_size`（每个缓存块的词元容量）定为 `128`。详见[插件发现与模型注册](platform-plugin-registration.md)与 [NPUPlatform](npu-platform.md)。
-- **补丁（patch）**：在上游未留接口处替换函数或类，按作用进程分为平台侧补丁与 Worker 侧补丁（如模型运行器代际开关、缓存分组对齐）。详见 [Patch 机制](ascend-patch-system.md)。
-- **模型注册**：像 `Qwen3-8B`（`Qwen3ForCausalLM`）直接复用上游内置模型类；上游未内置或需昇腾定制的架构，则由插件在模型注册表（`ModelRegistry`）中指向昇腾实现——`v0.30.0` 共执行 **29 条 `register_model` 注册调用**（含兼容架构别名与 `Qwen3_5*` 覆写项，见[模型入口](platform-plugin-registration.md#模型入口从架构名找到昇腾的-glm-实现)；多模态视觉塔 ViT 特征缓存见[多模态视觉编码与特征缓存](multimodal-encoder-cache.md)）。
-- **算子与核函数（kernel）**：把关键计算落到昇腾底层算子库 CANN 与集合通信库 HCCL 上——标准分组查询注意力（GQA）走 `AscendAttentionBackend` 调融合注意力算子 FIA（`FusedInferAttentionScore`），此外还覆盖混合专家（MoE）、8 位权重量化与激活量化（W8A8）矩阵乘及卡间通信。详见[算子与 kernel](ops-and-kernels.md)、[注意力后端](attention-backend-family.md)、[CANN 与 HCCL](cann-hccl.md) 与 [W8A8 量化](quantization.md)。
-- **配置（`AscendConfig`）**：把命令行参数（CLI）、`--additional-config` JSON 字符串与环境变量三路开关收拢成进程内的配置对象。详见 [Ascend 配置](ascend-config-system.md)（底层运行时环境变量见[昇腾算子下发流水与运行时调优](ascend-runtime-and-tuning.md)）。
+1. **硬件平台（`NPUPlatform`）——替引擎做一切硬件裁决。** 面对不同代际的昇腾芯片，如果不把硬件差异收拢在一处，代码里很快就会长满“如果是某某型号就怎样”的零散判断。`v0.30.0` 主基线用一张统一的硬件能力档案（`HardwareProfile`）把 `A2`、`A3`、推理卡 `_310P` 和新一代 `A5` 四大家族的能力全部收拢起来：启动时平台查表决定用标准 `NPUWorker` 还是推理卡专用的 `NPUWorker310`（开启轻量图引擎 Xlite 时还可切到 `XliteWorker`），选定对应的注意力后端和卡间通信器 `NPUCommunicator`，并把普通非混合模型的默认缓存块长（`block_size`，每块存放的词元数）自动定为更契合昇腾计算粒度的 `128`。细节见[插件发现与模型注册](platform-plugin-registration.md)与 [NPUPlatform](npu-platform.md)。
+2. **运行时替换（Patch）——补齐上游还没来得及开放的口子。** 按生效范围分成两波：一波是所有进程启动早期都要打的**平台侧补丁**（例如决定启用哪一代模型运行器、修正缓存分组对齐与共享内存广播），另一波是只进工作进程的**Worker 侧补丁**。在 `v0.30.0` 主基线上，代码库共维护了 `65` 份补丁文件；随着越来越多能力沉淀进上游接口，到 `v0.34.0` 与 `main` 已收敛到 `53` 份。详见 [Patch 机制](ascend-patch-system.md)。
+3. **模型注册（`ModelRegistry`）——能复用的绝不重写，特殊的单独定制。** 像 `Qwen3-8B` 这类标准解码器架构，直接沿用上游 `vLLM` 内置的 `Qwen3ForCausalLM` 就能跑起来，省去了重复维护模型代码的成本；只有上游尚未收录、或需要昇腾定制结构与缓存布局的架构，才由插件在注册表里指向昇腾自己的实现。`v0.30.0` 在启动期共登记了 `29` 条定制模型映射（含兼容架构别名，且只记映射关系、此时并不加载权重），详见[模型入口](platform-plugin-registration.md#模型入口从架构名找到昇腾的-glm-实现)与[多模态视觉编码与特征缓存](multimodal-encoder-cache.md)。
+4. **算子与多卡通信（Ops & Kernels）——把数学计算真正压榨到昇腾硬件上。** 模型结构可以复用上游，但真到逐层算矩阵和注意力时，必须落到昇腾底层算子库 CANN（昇腾异构计算架构）与多卡集合通信库 HCCL 上才能跑出吞吐。以常见的分组查询注意力（GQA，多个查询头共享同一组键值头）为例，标准 `AscendAttentionBackend` 会把计算路由到融合注意力算子 FIA（`FusedInferAttentionScore`）；此外还覆盖混合专家（MoE，每次只激活少数子网络）、8 位权重量化与激活量化（W8A8）矩阵乘，以及把计算与通信捏在一起减少卡间空等的融合通信。详见[算子与 kernel](ops-and-kernels.md)、[注意力后端](attention-backend-family.md)、[CANN 与 HCCL](cann-hccl.md) 与 [W8A8 量化](quantization.md)。
+5. **配置系统（`AscendConfig`）——把三路开关收拢成一份强类型账本。** 昇腾有很多专属优化开关，不可能全塞进上游命令行参数里。因此系统允许用户通过上游命令行参数、`--additional-config` 附加配置 JSON 与环境变量三路传参，再由 `AscendConfig` 在每个进程内用强类型规则合并校验、拼错键名直接拦截并缓存成进程单例。详见 [Ascend 配置](ascend-config-system.md)与[昇腾运行时调优](ascend-runtime-and-tuning.md)；排查开关冲突或升级变更时，也可直接在[配置体检器与旋钮雷达](#/tools?tab=doctor)中实时检查。
 
-边界与演进分支集中看三点：`v0.30.0` 用 `HardwareProfile` 统一描述 `A2` / `A3` / `_310P`（推理卡 310P 另选 `NPUWorker310` 与兼容注意力后端）/ `A5` 四代硬件，开启 Xlite 图或满足 FA3、混合注意力、`deepseek_v4`、`C8` 量化条件时各有专门的 Worker、后端或块长分支；运行器代际上，`v0.30.0` 默认跑第一代 `NPUModelRunner`（MRV1）并与 `worker/v2/`（MRV2）并存，`main` 分支则已移除 MRV1 并退役 `patch_v2/` 子目录。
+**从排障视角记住一条分界线：** 上图中蓝绿两块“常驻状态”被清清楚楚地劈在两侧——**请求有没有排上队、借了哪几个整数块号，归上游调度中枢记账；权重张量、显存里真正的 KV cache 内容以及块号到物理地址的映射表（[block table](block-table.md)），归右侧单卡工作进程保管。** 所以线上遇到“请求一直卡在队列里不出首字”，优先查上游调度预算和块池余额；遇到“服务没崩但回答突然答非所问、串了上下文”，优先查工作进程侧的块表映射、位置索引和算子精度。
 
-状态归属同样沿这条线切开：排队进度与整数块号归上游调度器，本步张量映射、注意力元数据与显存里的 KV cache 张量归 Worker。请求卡住没排上，先查队列预算与块分配；生成内容读错上下文，再查位置索引与 [block table](block-table.md)（块表）。
+## 标准 Qwen3-8B 请求走一遍：每个环节谁在干活
 
-## 异构模型怎样接管缓存、输入和前向
+光看静态框图容易觉得抽象，我们把一台常见 Atlas A2 服务器（`v0.30.0` 主基线）跑标准 **`Qwen3-8B`**（稠密分组查询注意力模型）的完整生命周期串成五个站点，看看两仓到底是怎么一棒接一棒的：
 
-当模型从同构 GQA 换成混合注意力加跨机专家并行时，五个扩展点会一路接管缓存规格、块表展开与模型层实现。下表对照历史 **GLM-5.3-Flash** 双机绑定算例（例外 B：`2×A2×8`、`TP8` 张量并行 / `DP2` 数据并行 / `EP16` 专家并行、`W8A8` 量化，钉住 `vllm@0fc695fc + vllm-ascend@db701c1f`，出处见[部署前提](glm-5-3-flash-two-node.md#部署前提)与[一条请求](one-request.md)）：
-
-| 主线站点 | 上游 vLLM 负责什么 | `vllm-ascend` 在这一站接管什么 |
+| 推理环节 | 上游 `vLLM` 负责什么 | `vllm-ascend` 接管什么 |
 |---|---|---|
-| **A0 启动** | 拉起 20 个核心角色进程（16 个 Worker 守卡，不含 `node1` 驻留启动器与辅助进程）；默认 `spawn` 假设下 `1 + 2 + 16 = 19` 个核心角色进程各加载一次通用插件组（平台插件按首次访问懒解析另计） | 平台选定 `NPUWorker`、注入 `--quantization ascend`；切出 KV 池后非 eager（非逐算子即时执行）路径进入预热与图捕获（见[引擎进程](engine-processes.md)） |
-| **A1 入口** | HTTP 网络收发、聊天模板、分词与 DP 选组全部复用上游 | 参数解析与通用插件期打好模型类型配置补丁并登记独立模型架构，使 `vLLM 0.23.0` 识别 GLM 配置与类名 |
-| **A2 调度** | `Scheduler` 排步与块池记账归上游 | 昇腾补丁算定块长与分组：逻辑块统一对齐为 `640` 个位置，四类状态编成 `5` 个缓存组（唯一推导见 [KV cache 规格](kv-cache-spec.md)） |
-| **A3 准备输入** | 调度计划跨进程下发 | `NPUModelRunner` 将计划转成 NPU 张量、维护 5 张块表，并把 full 组 `640` 逻辑块拆成 `640 ÷ 128 = 5` 个 `128` 内核块（见 [Block Table](block-table.md)） |
-| **A4 逐层前向** | 驱动前向与采样接口 | 全 45 层由昇腾包 GLM 模型组织：34 层线性注意力 [KDA](linear-attention.md) 走自定义算子 `CustomOp`、11 层[稀疏 MLA](sparse-attention.md) 绑定专用后端（`34 + 11 = 45`）；42 个主干 [MoE](moe.md) 层按 [EP16](expert-parallel.md) 分摊到 16 张卡 |
+| **1. 启动与插件加载** | 扫描安装包清单、解析命令行参数，按默认 `spawn` 拉起前端、引擎核心与单卡工作进程 | 平台按需导入 `NPUPlatform`，往解析器注入 `--quantization ascend` 与昇腾专用缓存精度选项；按硬件档案选定 `NPUWorker` 与默认块长 `128`，各进程各自打完运行期补丁 |
+| **2. 接收请求与分词** | 接收 OpenAI 兼容 HTTP 请求、套用对话模板、切出词元序列并放入等待队列 | 此环节无需改写，完全复用上游前端代码 |
+| **3. 排班与缓存借块** | 调度器每步决定算哪些请求、启用分块预填充，并从整数块池里借出或复用缓存块号 | 平台已在启动期把默认块长对齐到 `128` 词/块（混合架构、8 位整型缓存量化（`C8`）或 `deepseek_v4` 按各自规则单独分支），并在预填充/解码分离等特殊角色下改写不兼容的调度开关 |
+| **4. 组装输入与图回放** | 执行器把轻量排班计划发给工作进程（单卡同进程直调，多卡经共享内存广播） | 模型运行器（`v0.30.0` 默认一代 `NPUModelRunner`，并存二代 `worker/v2/`）把计划翻成卡上张量、更新块表；整齐解码步直接回放提前录好的 `ACLGraph` 静态计算图，消除 CPU 逐算子下发的空等 |
+| **5. 逐层前向与选词** | 复用上游内置 `Qwen3ForCausalLM` 模型骨架组织逐层调用，最后拿到新词返回给前端 | 注意力层由 `AscendAttentionBackend` 调度昇腾融合注意力算子计算；若是 **`Qwen3-30B-A3B`** 这类混合专家（MoE）模型，则再由昇腾算子与 `NPUCommunicator` 负责专家路由分发、量化矩阵乘与多卡通信汇总 |
+
+**遇到更复杂的混合架构模型怎么办？** 当模型从标准 `Qwen3` 换成同时混编多种注意力与跨机专家并行的异构架构时，五个扩展点还会顺着缓存分组、多张块表展开和整份定制模型代码一路接管下去——例如双机 16 卡的 `GLM-5.3-Flash` 历史绑定案例（`640` 块长豁免、5 组块表、34 层线性注意力加 11 层稀疏注意力），完整走读已独立归档在 [GLM-5.3-Flash 昇腾运行时分册](glm-5-3-flash-ascend-runtime.md)。想按源码文件一步步追踪两仓代码分布，下一站可结合[目录地图](vllm-ascend-repo-map.md)与[怎么读 vllm-ascend 源码](reading-vllm-ascend.md)。
 
 ## 常见误解
 
-- **「它是 vLLM 的 fork」**——不是。仓库里没有 vLLM 的代码副本，两个包各自安装。
-- **「插件就不碰上游代码」**——只对一半。没接口的地方在运行时换掉上游函数，GLM 基线有 59 个 patch 文件。
-- **「入口清单交的就是平台对象」**——交的只是一行类路径。vLLM 挑定硬件后才导入，免得提前拉起昇腾底层库。
-- **「昇腾的行为不在继承类里，就在 patch 里」**——对 GLM 不成立：模型代码整份在昇腾包里，专用算子在昇腾的算子目录里。
-- **「调度归上游，和昇腾无关」**——KV cache 的块长和分组由昇腾 patch 决定。
-- **「哪个版本都能跑本页 GLM-5.3-Flash」**——固定 v0.23 维护版和 v0.26 rc 的模型目录里没有本页这份 GLM5Next 实现；不能据此推断所有 GLM 系列模型都不支持，见[版本差异](#版本差异)。
+- **“vllm-ascend 是把 vLLM 复制了一份自己改的。”** 不是。两个仓库完全独立打包安装，`vllm-ascend` 里没有上游 `vLLM` 的代码副本，只通过插件接口和少量运行期替换挂接进主流程。
+- **“既然叫插件，就不会动上游内部代码。”** 只对了一半。凡是上游留了接口的地方走正式插件；上游暂时没留口子的地方，插件会在进程内存里把原函数改绑成昇腾实现，因此排查问题时不能只看上游文件。
+- **“安装包入口清单交出去的就是现成的 NPU 平台对象。”** 不是。清单里只写了一行字符串 `"vllm_ascend.platform.NPUPlatform"`，等上游真决定启用昇腾时才执行导入，避免在无 NPU 环境里提前拉起底层驱动。
+- **“排队和缓存块都归上游调度器，出了问题跟昇腾没关系。”** 不一定。虽然块池记账在上游，但默认每块多大（如普通模型强制对齐 `128` 词）、混合模型怎么分缓存组、以及特定角色下哪些调度开关会被静默关闭，都受昇腾平台逻辑和补丁控制。
+- **“主进程把插件和补丁加载成功了，所有子进程就都自动生效了。”** 错。默认 `spawn` 启动的是全新 Python 解释器，防重标志和补丁状态都只活在各自进程内存里，前端、引擎核心和每张卡的工作进程必须各自完成初始化。
+
+## 生产边界与防坑速查表
+
+| 症状或高频踩坑 | 真实根因与边界条件（`v0.30.0` 主基线） | 排查顺序与处置方式 |
+|---|---|---|
+| **启动报错 `Only one platform plugin can be activated`** | 同一 Python 环境装了两个会同时激活的外部硬件平台插件，上游拒绝歧义选择 | 卸载多余平台插件，或在启动前用 `VLLM_PLUGINS` 明确限定允许加载的插件名 |
+| **同机切换别的加速卡或纯 CPU 跑测试却仍被切到 NPU** | `vllm_ascend:register` 直接返回类路径字符串、不探测本机硬件，唯一激活的外部插件会优先于内置平台 | 启动非昇腾任务前设置 `VLLM_PLUGINS` 排除 `ascend`，或使用独立虚拟环境 |
+| **报 `--quantization ascend` 是非法选项** | 平台钩子未在命令行解析前成功把 `ascend` 写入参数候选，不一定代表整个包没装上 | 先看启动日志里平台插件是否成功发现并执行了 `pre_register_and_update` 钩子 |
+| **EngineCore 或 Worker 子进程报错且栈里出现 `patch/`** | 补丁针对特定上游签名做运行时替换，`vllm` 与 `vllm-ascend` 版本错配会在对应子进程直接炸掉 | 核对两仓实际安装版本与 commit 是否配套，并区分报错发生在平台补丁还是工作进程补丁 |
+| **在多卡或 `v0.34.0+` 升级后旧脚本显式传 `VLLM_USE_V2_MODEL_RUNNER=0` 失效或报错** | `v0.30.0` 默认一代并存二代；`v0.32.0rc` 改为默认二代兼局部回退；`v0.34.0` 与 `main` 已彻底删除一代运行器 | 升级前在测试环境移除关闭二代的环境变量，先验证二代运行器下的功能与性能 |
+| **服务能正常起服但一直不响应或结果串上下文** | 排不上队属于上游调度预算/块池问题，答非所问属于工作进程侧显存张量/块表/算子问题 | 按状态归属分界先查队列指标与块分配日志，再查单卡工作进程块表与算子选路 |
 
 ## 对照源码
 
 ### 怎么开
 
-安装插件包后，vLLM 还需通过入口清单发现它，并按允许加载名单筛选；包可导入并不代表插件已激活。`v0.30.0` 正式版在 `setup.py#L506-L517` 中声明三组共 6 个 entry point：平台组 `vllm.platform_plugins` 为 `ascend = vllm_ascend:register`（仅返回类路径字符串 `"vllm_ascend.platform.NPUPlatform"`，由 vLLM 自行导入）；通用组 `vllm.general_plugins` 有 4 个入口（分别登记 KV 连接器与权重传输引擎、[netloader](netloader-guide.md) 与 rfork 加载器、服务级 profiling 配置、模型架构实现，`main` 在 `register_connector` 中另增 `ec_transfer` 注册）；第三组 `ms_service_metric.providers` 面向外部服务指标采集消费方，经 `get_metric_provider()` 懒导入 `ms_service_metric` 依赖（`observability/provider.py#L8-L21`），不在 `vllm` 自身启动时强依赖该包。历史 GLM 双机镜像声明前两组共 5 个入口名 [来源 1](https://github.com/vllm-project/vllm-ascend/blob/db701c1f/setup.py#L543-L550)、[来源 3](https://github.com/vllm-project/vllm-ascend/blob/db701c1f/vllm_ascend/__init__.py#L38-L75)，启动流程见[双机启动时发生了什么](glm-5-3-flash-two-node.md#启动时发生了什么)。平台组在每个进程第一次访问当前平台时懒解析加载 [来源 4](https://github.com/vllm-project/vllm/blob/0fc695fc/vllm/plugins/__init__.py#L14-L19)、[来源 5](https://github.com/vllm-project/vllm/blob/0fc695fc/vllm/plugins/__init__.py#L28-L82)。
+安装 `vllm-ascend` 后，`vLLM` 通过 Python 包元数据发现插件，并可用环境变量 `VLLM_PLUGINS` 过滤加载名单；包能被 `import` 并不代表插件已被引擎激活 [C3]。`v0.30.0` 在 `setup.py` 声明 3 组共 6 个入口点 [C1]：平台组 `vllm.platform_plugins` 注册 `ascend = vllm_ascend:register`（仅返回字符串 `"vllm_ascend.platform.NPUPlatform"`，由上游在首次访问当前平台时懒解析导入 [C4]）；通用组 `vllm.general_plugins` 注册 4 个入口（连接器与权重传输引擎、模型加载器 `netloader`/`rfork`、服务级性能剖析（profiling）配置、以及昇腾定制模型架构，其中前三个入口都会先调 `_ensure_global_patch()`，防止不走 CLI 钩子的 `spawn` 引擎子进程漏打全局补丁 [C2]）；第三组 `ms_service_metric.providers` 面向外部指标采集消费方，不在 `vLLM` 启动时强依赖该包。官方硬件可插拔定位与文档入口见 [S12][S13]，离线核验快照见 [S14]。
 
-四个通用入口里有三个先调 `_ensure_global_patch()`，模型入口不调：当 EngineCore 作为未执行 CLI 准备钩子的 `spawn` 子进程启动（或端到端测试主进程的 `conftest` 钩子未带入子进程）时，全局补丁靠这些通用入口补齐 [来源 2](https://github.com/vllm-project/vllm-ascend/blob/db701c1f/vllm_ascend/__init__.py#L18-L35)。
+### 核心扩展点与源码位置
 
-`NPUPlatform` 继承上游 `Platform`（`vllm@ced6857a:vllm/platforms/interface.py#L134-L164`、`vllm@ba15685a:vllm/platforms/interface.py#L136-L166`，历史见 [来源 6](https://github.com/vllm-project/vllm/blob/0fc695fc/vllm/platforms/interface.py#L105-L113)），标记为 `OOT`（out-of-tree），设备名 `npu`，可见设备环境变量 `ASCEND_RT_VISIBLE_DEVICES`，dispatch key 为 `PrivateUse1`，简单编译后端设为 `eager`（关闭默认 `torch.compile`，[来源 7](https://github.com/vllm-project/vllm-ascend/blob/2c59ff10/vllm_ascend/platform.py#L96-L146)；昇腾图模式走独立管线，见[图模式层](graph-mode-layer.md)）。参数解析前，`pre_register_and_update` 向解析器补充 `--quantization ascend` 并触发全局 patch [来源 8](https://github.com/vllm-project/vllm-ascend/blob/db701c1f/vllm_ascend/platform.py#L184-L203)。
-
-`v0.30.0` 其余核心分派：`worker_cls` 为 `auto` 时按 `HardwareProfile` 选定继承 `WorkerBase` 的 `NPUWorker`（支持标准补丁且开启 Xlite 时切 `XliteWorker`，310P 选 `NPUWorker310`，见 `platform.py#L1363-L1377`；`refresh_block_size` 对普通非混合模型及前缀缓存/分块预填充对齐 `128`，对 `C8`、`deepseek_v4` 与混合模型各有分支，见 `utils.py#L1482-L1553`）；`NPUWorker` 默认创建继承 `GPUModelRunner` 的 `NPUModelRunner`（显式开关切 V2，`main` 全量走 `worker/v2/`）；注意力后端先判非 PCP 下的 FA3 条件，再按 `COMPATIBILITY`（310P）、PCP 与常规三元组查表（`platform.py#L247-L288`）；模型注册在 `models/__init__.py#L7-L101` 执行 29 条 `ModelRegistry.register_model` 调用（上游内置 `Qwen3ForCausalLM` 等见 `vllm@ced6857a:vllm/model_executor/models/registry.py#L196-L205`），通信器返回 `NPUCommunicator` [来源 11](https://github.com/vllm-project/vllm-ascend/blob/db701c1f/vllm_ascend/platform.py#L869-L871)。历史 GLM 镜像（`db701c1f`）对应的 Worker、Runner、FA3/后端查表、KDA `CustomOp`、稀疏 MLA 与架构注册分别见 [来源 9](https://github.com/vllm-project/vllm-ascend/blob/db701c1f/vllm_ascend/platform.py#L650-L662)、[来源 10](https://github.com/vllm-project/vllm-ascend/blob/db701c1f/vllm_ascend/platform.py#L805-L832)、[来源 13](https://github.com/vllm-project/vllm-ascend/blob/db701c1f/vllm_ascend/worker/worker.py#L505-L520)、[来源 16](https://github.com/vllm-project/vllm-ascend/blob/db701c1f/vllm_ascend/models/__init__.py#L1-L25) 及来源 28、49、50。
-
-### 会报什么错
-
-| 现象 | 原因 | 去哪查 |
-|---|---|---|
-| `Only one platform plugin can be activated` | 装了两个会激活的平台插件 | [插件发现](platform-plugin-registration.md#会报什么错) |
-| 加载插件失败的日志，之后没选中 NPU | 导入出错被跳过 | 同上 |
-| EngineCore 或 Worker 启动抛错，栈里有 patch | patch 出错打断所在进程 | [Patch 机制](ascend-patch-system.md#会报什么错) |
-| 配置组合被拒 | 平台的配置校验 | [NPUPlatform](npu-platform.md#会报什么错) |
-| 量化方法 ascend 无效 | 先查平台准备钩子是否成功给解析器加入该选项，不能只凭现象认定平台未激活 | 查平台注册与参数解析 |
-| GLM 配置类型或架构名找不到 | 先查目标版本是否有对应实现，以及配置补丁、模型入口是否成功执行 | [版本差异](#版本差异) |
-
-### 开销和什么时候别开
-
-启动开销包括扫描安装元数据、导入插件与初始化实现。按本页核心角色和默认 spawn 假设，通用插件登记计 19 次；这不是平台解析、所有模块导入或底层运行库初始化次数的统一计数，见[登记次数的口径](platform-plugin-registration.md#这张清单在本部署被读了-19-遍)。CLI 仅在环境未预设启动方式时写入 spawn（来源 42、43），其他启动方式须重新核对。每步开销看各站选中的实现。若同一环境还要使用别的硬件，应在启动前用 `VLLM_PLUGINS` 排除 ascend 或卸载插件：这个固定平台注册入口不查设备，唯一激活的外部插件会优先于内置候选（来源 3、41）。
-
-### 版本差异
-
-按知识库四版本正式钉点核对：`v0.23.0`（`vllm-ascend@2c59ff10`，GLM 双机绑定算例专用镜像 `db701c1f` 同属此分支期并自带单文件 GLM5Next 实现）、`v0.26.0rc`（`vllm-ascend@2ed6cbba`）、`v0.30.0` 主基线（`vllm-ascend@c09d3e20`）与 `main`（`vllm-ascend@8d6180e2`）。**`v0.30.0` 引入 `HardwareProfile` 四家族（`A2` / `A3` / `_310P` / `A5`）统一封装硬件能力与默认 Worker 类，并保留 MRV1 与 `worker/v2` 并存（未设 `VLLM_USE_V2_MODEL_RUNNER` 时默认 MRV1）；`main` 则正式移除 MRV1（`model_runner_v1.py`），将全部执行路径收束至 `worker/v2/`（MRV2），并将 `patch/worker/patch_v2/` 合并回 `patch/worker/`。**
-
-下表按四版本正式钉点核对（`patch_*.py` 计数按 `patch/platform` + `patch/worker` + `patch/worker/patch_v2` 三个目录的直接文件统计，不等于单次启动全部执行数量）：
-
-| 核验维度 | `v0.23.0`（`2c59ff10`） | `v0.26.0rc`（`2ed6cbba`） | `v0.30.0`（`c09d3e20`，主基线） | `main`（`8d6180e2`） |
-|---|---|---|---|---|
-| 硬件抽象 `HardwareProfile` | 按设备判断分支散落在平台与算子处 | 同 `v0.23.0` | `device/hardware_profile.py#L278-L355` 收敛为 `A2` / `A3` / `_310P`（`NPUWorker310`）/ `A5` 四家族档案与 `HardwareCapability` 能力集 | `device/hardware_profile.py#L372-L465` 延续四家族档案，新增 `WeightFormat` 枚举统一权重排布策略 |
-| Model Runner 演进（MRV1 → MRV2） | 默认 MRV1，显式开关切 MRV2 | 同左 | MRV1 与 `worker/v2/` 并存；`patch_use_v2_model_runner.py#L18-L42` 未设环境变量仍默认 `False`（MRV1） | **移除 MRV1**；`mrv2_utils.py#L29-L65` 固定返回 `True`（显式 `=0` 报错），全量走 `worker/v2/` |
-| `patch_*.py` 文件分布 | 59（GLM 镜像 `db701c1f` 同为 59） | 64 | **65**（`platform` 32 + `worker` 19 + `worker/patch_v2` 14） | **59**（`platform` 29 + `worker` 30，`patch_v2/` 已退役并合入 `patch/worker/`） |
-| `setup.py` entry points | 2 组 5 个 [C31]（GLM `db701c1f` 同 [C1]） | 2 组 5 个 [C32] | 3 组 6 个（新增 `ms_service_metric.providers` -> `observability:get_metric_provider`，`#L506-L517`） | 3 组 6 个（指标入口迁至 `observability.ms_metrics:get_metric_provider`，`register_connector` 新增 `ec_transfer` 注册，`__init__.py#L52-L118`） |
-| GLM-5.3-Flash 模型代码 | 维护分支无（专用镜像 `db701c1f` 在 `models/glm5_next.py` 等 3 文件） | 无 | 目录化至 `models/glm5next/`（模型、MTP、KDA、稀疏索引器分文件，含 GLM5 DSpark 登记） | 延续 `models/glm5next/` 目录化结构 |
-
-`v0.23.0` 维护版与 `v0.26.0rc` 的补丁目录中有 GLM 工具调用或推理用量的适配，并不等同于包含本页 GLM5Next 模型实现。GLM 基线的 A2 Dockerfile 明确在构建时应用 Transformers 补丁（来源 47）；根目录的 `vllm_patch` 文件是否进入所用镜像，还需要对应构建记录，不能当成已执行的运行时 patch。其他目录见[目录地图](vllm-ascend-repo-map.md)，官方定位见 [S34][S35]。
-
-### 源码位置
-
-均为 GLM 基线 db701c1f，另注的除外：
-
-- 入口：setup.py 第 543–550 行，`vllm_ascend/__init__.py` 第 18–75 行；上游加载在 `vllm/plugins/__init__.py`。
-- platform.py：初始化第 184–203 行，选 Worker、注意力后端、通信类在第 650、805、869 行起；类属性取 v0.23 维护分支第 96–146 行。
-- patch 入口 utils.py 第 563 行；GLM 的 KV 分组在 patch_kv_cache_utils.py 第 517–548 行。
-- NPUWorker 在 worker.py 第 89 行，NPUModelRunner 在 model_runner_v1.py 第 287 行，GLM 模型在 glm5_next.py。
-- v0.23 维护分支的 AscendAttentionBackend 在 attention_v1.py 第 78 行，NPUCommunicator 在 npu_communicator.py 第 23 行。
-
-安装元数据提供插件发现入口，VLLM_PLUGINS 还可过滤清单，导入和入口调用也必须成功。发现条目不能代替实际启动成功或设备可用性的验证；上述条件属于所列固定上游实现。[C5]
-
-补丁防重标志属于进程内状态，EngineCore 子进程还要经过自己的通用插件入口。不同进程和不同补丁的调用路径须分别判断，不能用父进程加载成功证明每个子进程都已完成补丁初始化。[C2][C3]
-
-平台影响调度的实际例子见来源 45：重算调度在 prefill 角色被关闭，在 decode 角色才创建相应配置。来源 46、48 给出两处平台补丁和一处 Worker 补丁的直接版本判断，以及另行门控的 V2 补丁。图捕获入口的非 eager 条件见来源 44。多组块表与物理块拆成 kernel 块的规则见来源 51、52；640 与 128 及五组的部署数值仍以链接的 KV 规格页为唯一推导。
+- **硬件平台声明与参数注入**：`NPUPlatform` 继承上游 `Platform`，标记为外部平台 `PlatformEnum.OOT`，设备名与类型均为 `npu`，可见卡环境变量为 `ASCEND_RT_VISIBLE_DEVICES`，PyTorch 分发键为 `PrivateUse1`，默认关闭 `torch.compile`（`simple_compile_backend = "eager"`）[C5]。命令行解析前，`pre_register_and_update` 先触发全局补丁，再向解析器追加 `--quantization ascend` 与昇腾扩展的 `--kv-cache-dtype` 候选 [C7]。
+- **Worker、注意力后端、通信器与块长分派**：`worker_cls == "auto"` 时按当前 `HardwareProfile` 分派默认 Worker（标准卡用 `NPUWorker`、推理卡 310P 用 `NPUWorker310`，开启 Xlite 且具备标准补丁能力时切 `XliteWorker`），同时在支持自动开启自定义算子的硬件档案上写入 `custom_ops = ["all"]` [C8]。`refresh_block_size` 将未指定或开启前缀缓存/分块预填充的普通模型统一对齐为 `128`，对 `C8_MXFP`、`deepseek_v4`、混合架构与 Xlite 保留独立分支 [C9]。注意力后端在 `get_attn_backend_cls` 中依次判定非预填充上下文并行（PCP）下的第三代融合注意力（FA3）、310P 兼容表、PCP 表与常规三元组表，通信器固定返回 `NPUCommunicator` [C6]。
+- **Worker 初始化与模型注册**：`NPUWorker.__init__` 会在卡上进程中调用 `adapt_patch()` 装载 Worker 侧补丁并注册融合算子 [C10]；`vllm_ascend/models/__init__.py` 在 `v0.30.0` 执行 `29` 条 `ModelRegistry.register_model` 注册调用（上游已内置的标准模型如 `Qwen3ForCausalLM` 直接沿用上游注册表）[C11]。
+- **推导与实机核验边界**：`29` 条定制模型注册数、3 组 6 入口与跨版本补丁文件数均由对应 commit 源码静态清点 [D]；实际部署中各进程究竟加载了几次插件、是否触发了目标后端与真实硬件设备是否可用，仍须以目标环境的启动日志与运行态核查为准，不能仅凭安装元数据存在下结论 [I]。

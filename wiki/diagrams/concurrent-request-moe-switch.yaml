@@ -7,9 +7,9 @@ matrices:
   - { at: [330, 44], w: 80, h: 180, rows: 10, cols: 4, tone: token, style: faded, label: 两组 12096 行 }
   - { at: [810, 80], w: 60, h: 110, rows: 6, cols: 3, tone: token, style: faded, label: 6048 行 }
 items:
-  - { at: [150, 109], size: [150, 52], text: all-gather, sub: 远端块 47.25 MiB, tone: comm }
+  - { at: [150, 109], size: [150, 52], text: 全收集, sub: 远端块 47.25 MiB, tone: comm }
   - { at: [440, 109], size: [140, 52], text: 本卡 18 个专家, sub: 约 6048 行, tone: weight }
-  - { at: [610, 109], size: [170, 52], text: reduce-scatter, sub: 对应块 47.25 MiB, tone: comm }
+  - { at: [610, 109], size: [170, 52], text: 归约散播, sub: 对应块 47.25 MiB, tone: comm }
 links:
   - { from: [120, 135], to: [150, 135], tone: comm }
   - { from: [300, 135], to: [330, 135], tone: comm }
@@ -26,16 +26,16 @@ bars:
     h: 28
     scale: 4
     segments:
-      - { value: 47.25, tone: comm, text: all-gather 47.25 }
+      - { value: 47.25, tone: comm, text: 全收集 47.25 }
       - { value: 6.64, tone: comm }
-      - { value: 47.25, tone: comm, text: reduce-scatter 47.25 }
-      - { value: 47.25, tone: control, text: TP8 all-reduce 47.25 }
+      - { value: 47.25, tone: comm, text: 归约散播 47.25 }
+      - { value: 47.25, tone: control, text: 8 卡全归约 47.25 }
 texts:
-  - { at: [24, 30], text: 第 2 步 · DP1 一张卡上的一层 MoE, strong: true }
+  - { at: [24, 30], text: 第 2 步 · DP1 一张卡上的一层专家层, strong: true }
   - { at: [24, 300], text: 每卡每层的逻辑张量量级（MiB）, strong: true }
-  - { at: [24, 359], text: 第 1 步 · MC2 }
+  - { at: [24, 359], text: 第 1 步 · 通算融合 }
   - { at: [216, 359], text: 约 1.31 MiB（路由载荷上界） }
-  - { at: [24, 419], text: 第 2 步 · all-gather }
+  - { at: [24, 419], text: 第 2 步 · 全收集 }
   - { at: [802, 419], text: 148.4 MiB }
 pins:
   - source: vllm-ascend@db701c1f:vllm_ascend/ascend_forward_context.py#L200-L282

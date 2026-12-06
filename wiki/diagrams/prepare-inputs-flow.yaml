@@ -85,9 +85,7 @@ texts:
   - { at: [24, 274], text: 块长按 4 个位置（示意）, note: true }
   - { at: [24, 296], text: "持久批次里的块表：A [7, 2]，C [9]", note: true }
 pins:
-  - source: vllm-ascend@db701c1f:vllm_ascend/worker/model_runner_v1.py#L945-L962
-    symbols: [token_indices]
-  - source: vllm-ascend@db701c1f:vllm_ascend/worker/model_runner_v1.py#L1018-L1042
-    symbols: [query_start_loc]
-  - source: vllm-ascend@db701c1f:vllm_ascend/worker/block_table.py#L154-L185
+  - source: vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L1370-L1530
+    symbols: [token_indices, query_start_loc]
+  - source: vllm-ascend@c09d3e20:vllm_ascend/worker/block_table.py#L151-L194
     symbols: [compute_slot_mapping]

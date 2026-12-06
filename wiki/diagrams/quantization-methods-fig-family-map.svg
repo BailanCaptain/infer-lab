@@ -14,7 +14,7 @@
   </defs>
 
   <!-- Zone 1 Title -->
-  <text x="16" y="28" font-size="16" font-weight="700" fill="#17211f">① 三类核心 PTQ 算法机理：迁移峰值 vs 保护通道 vs 补偿误差</text>
+  <text x="16" y="28" font-size="16" font-weight="700" fill="#17211f">① 三类训练后量化（PTQ）机理：迁移峰值 vs 保护通道 vs 补偿误差</text>
   <line x1="14" y1="38" x2="886" y2="38" stroke="#b8bcb5" stroke-width="1.4"/>
 
   <!-- Column separators -->
@@ -22,7 +22,7 @@
   <line x1="600" y1="48" x2="600" y2="256" stroke="#d8d8cf" stroke-width="1.3" stroke-dasharray="5 4"/>
 
   <!-- Col 1: SmoothQuant bar migration -->
-  <text x="16" y="66" font-size="15" font-weight="700" fill="#065f56">SmoothQuant（面向 W8A8）</text>
+  <text x="16" y="66" font-size="14.5" font-weight="700" fill="#065f56">SmoothQuant（8 位权重+激活）</text>
   <text x="16" y="88" font-size="13.5" fill="#4d5652">把激活尖峰按通道迁给权重</text>
 
   <!-- Before bars (baseline y=176) -->
@@ -53,7 +53,7 @@
   <text x="16" y="246" font-size="13.5" fill="#4d5652">激活步长缩 10×，点积精确等价</text>
 
   <!-- Col 2: AWQ salient channel scaling -->
-  <text x="316" y="66" font-size="15" font-weight="700" fill="#936300">AWQ（面向 W4A16）</text>
+  <text x="312" y="66" font-size="14" font-weight="700" fill="#936300">激活感知 AWQ（4位权重+16位激活）</text>
   <text x="316" y="88" font-size="13.5" fill="#4d5652">看激活幅值找关键通道并放大保护</text>
 
   <!-- Activation magnitude bars -->
@@ -69,15 +69,15 @@
   <text x="536" y="142" text-anchor="middle" font-family="var(--font-mono)" font-size="13.5" font-weight="700" fill="#936300">×s 保护</text>
 
   <!-- Weight grid row highlighting salient channel -->
-  <text x="316" y="176" font-size="13.5" font-weight="600" fill="#936300">权重 W (4b)</text>
+  <text x="316" y="176" font-size="13.5" font-weight="600" fill="#936300">权重 W（4位）</text>
   <rect x="410" y="156" width="24" height="36" rx="2" fill="#ffffff" stroke="#b8bcb5" stroke-width="1.2"/>
   <rect x="440" y="156" width="24" height="36" rx="2" fill="#ffffff" stroke="#b8bcb5" stroke-width="1.2"/>
   <rect x="470" y="156" width="24" height="36" rx="3" fill="#fff4cf" stroke="#c78300" stroke-width="2.2"/>
   <rect x="500" y="156" width="24" height="36" rx="2" fill="#ffffff" stroke="#b8bcb5" stroke-width="1.2"/>
   <rect x="530" y="156" width="24" height="36" rx="2" fill="#ffffff" stroke="#b8bcb5" stroke-width="1.2"/>
 
-  <text x="316" y="224" font-size="13.5" font-weight="700" fill="#936300">激活保持 16 位（非 A4）</text>
-  <text x="316" y="246" font-size="13.5" fill="#4d5652">用缩放护重点，并非硬留 1% FP16</text>
+  <text x="316" y="224" font-size="13.5" font-weight="700" fill="#936300">激活保持 16 位（不压到 4 位）</text>
+  <text x="316" y="246" font-size="13.5" fill="#4d5652">用缩放护重点，非硬留 1% 浮点</text>
 
   <!-- Col 3: GPTQ blockwise column compensation -->
   <text x="616" y="66" font-size="15" font-weight="700" fill="#3a4f93">GPTQ（逐块权重补偿）</text>
@@ -109,38 +109,38 @@
 
   <!-- Table header -->
   <rect x="16" y="310" width="868" height="32" rx="5" fill="#ece9df" stroke="#b8bcb5" stroke-width="1.2"/>
-  <g font-size="14" font-weight="700" fill="#17211f">
+  <g font-size="13.5" font-weight="700" fill="#17211f">
     <text x="28" y="331">方案注册名</text>
-    <text x="218" y="331">线性层（linear）</text>
-    <text x="414" y="331">MoE 专家层（moe）</text>
-    <text x="610" y="331">芯片与版本关键边界</text>
+    <text x="200" y="331">普通线性层</text>
+    <text x="394" y="331">混合专家层（MoE）</text>
+    <text x="588" y="331">芯片与版本关键边界</text>
   </g>
 
   <!-- Row 1: W8A8 Static -->
   <rect x="16" y="346" width="868" height="38" rx="5" fill="#ffffff" stroke="#d8d8cf" stroke-width="1.2"/>
-  <text x="28" y="370" font-family="var(--font-mono)" font-size="14" font-weight="700" fill="#17211f">W8A8 (静态)</text>
-  <text x="218" y="370" font-size="13.5" font-weight="700" fill="#065f56">✓ 离线静态激活</text>
-  <text x="414" y="370" font-size="13.5" fill="#8f3229">✗ 仅注册 linear</text>
-  <text x="610" y="370" font-size="13.5" fill="#4d5652">须校准覆盖目标输入分布</text>
+  <text x="28" y="370" font-family="var(--font-mono)" font-size="13.5" font-weight="700" fill="#17211f">W8A8（静态）</text>
+  <text x="200" y="370" font-size="13" font-weight="700" fill="#065f56">✓ 离线静态激活</text>
+  <text x="394" y="370" font-size="13" fill="#8f3229">✗ 仅支持普通线性层</text>
+  <text x="588" y="370" font-size="13" fill="#4d5652">须校准覆盖目标输入分布</text>
 
   <!-- Row 2: W8A8_MIX -->
   <rect x="16" y="388" width="868" height="38" rx="5" fill="#f7e7f2" stroke="#9a4b86" stroke-width="1.2"/>
-  <text x="28" y="412" font-family="var(--font-mono)" font-size="14" font-weight="700" fill="#7a3a6a">W8A8_MIX</text>
-  <text x="218" y="412" font-size="13.5" font-weight="700" fill="#7a3a6a">✓ P 动态 / D 静态</text>
-  <text x="414" y="412" font-size="13.5" font-weight="700" fill="#8f3229">✗ v0.30 已移除注册</text>
-  <text x="610" y="412" font-size="13.5" fill="#4d5652">w8a8_pdmix.py 按 _is_kv_consumer 切</text>
+  <text x="28" y="412" font-family="var(--font-mono)" font-size="13.5" font-weight="700" fill="#7a3a6a">W8A8_MIX</text>
+  <text x="200" y="412" font-size="13" font-weight="700" fill="#7a3a6a">✓ 预填充动态/解码静态</text>
+  <text x="394" y="412" font-size="13" font-weight="700" fill="#8f3229">✗ v0.30.0 已移除支持</text>
+  <text x="588" y="412" font-size="13" fill="#4d5652">按预填充/解码（PD）分离切换</text>
 
   <!-- Row 3: W8A8_DYNAMIC -->
   <rect x="16" y="430" width="868" height="38" rx="5" fill="#ddf4ef" stroke="#087f73" stroke-width="1.3"/>
-  <text x="28" y="454" font-family="var(--font-mono)" font-size="14" font-weight="700" fill="#065f56">W8A8_DYNAMIC</text>
-  <text x="218" y="454" font-size="13.5" font-weight="700" fill="#065f56">✓ per-token 动态</text>
-  <text x="414" y="454" font-size="13.5" font-weight="700" fill="#065f56">✓ 覆盖 MoE 专家</text>
-  <text x="610" y="454" font-size="13.5" fill="#065f56">A2/A3 稠密与 MoE 通用主力</text>
+  <text x="28" y="454" font-family="var(--font-mono)" font-size="13.5" font-weight="700" fill="#065f56">W8A8_DYNAMIC</text>
+  <text x="200" y="454" font-size="13" font-weight="700" fill="#065f56">✓ 逐词元动态量化</text>
+  <text x="394" y="454" font-size="13" font-weight="700" fill="#065f56">✓ 覆盖混合专家层</text>
+  <text x="588" y="454" font-size="13" fill="#065f56">昇腾 910B/910C 稠密与专家主力</text>
 
   <!-- Row 4: FP8_BLOCK -->
   <rect x="16" y="472" width="868" height="40" rx="5" fill="#fff0e9" stroke="#b54237" stroke-width="1.3"/>
-  <text x="28" y="497" font-family="var(--font-mono)" font-size="14" font-weight="700" fill="#8f3229">FP8_BLOCK</text>
-  <text x="218" y="497" font-size="13.5" font-weight="700" fill="#065f56">A5 重组 MXFP8</text>
-  <text x="414" y="497" font-size="13.5" fill="#936300">A2/A3 v0.30 反量 BF16</text>
-  <text x="610" y="497" font-size="13.5" font-weight="700" fill="#8f3229">main 非 A5 启动抛 NotImplementedError</text>
+  <text x="28" y="497" font-family="var(--font-mono)" font-size="13.5" font-weight="700" fill="#8f3229">FP8_BLOCK</text>
+  <text x="196" y="497" font-size="12.5" font-weight="700" fill="#065f56">昇腾 950 重组微缩放FP8</text>
+  <text x="380" y="497" font-size="12.5" fill="#936300">910B/C v0.30.0 转16位BF16</text>
+  <text x="588" y="497" font-size="12.5" font-weight="700" fill="#8f3229">v0.34.0+ 非 950 启动直接报错</text>
 </svg>

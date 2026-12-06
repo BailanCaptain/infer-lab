@@ -25,14 +25,16 @@ test("Wave 4C 收官验收：阅读指南、GLM-5.3-Flash 活跃食谱增量对�
   const errors = attachErrorCollector(page);
   await page.setViewportSize({ width: 1440, height: 900 });
 
-  // 1. learning-guide: 两条生命线、主流入门标尺、四族硬件与四大交互实验室
+  // 1. /#/wiki 首页已融合原阅读指南精华，旧链接 /#/wiki/learning-guide 自动回退到 /#/wiki
   await page.goto("/#/wiki/learning-guide");
-  await expect(page.locator("article h1, .wiki-article h1, main h1").first()).toBeVisible();
-  await expect(page.locator("body")).toContainText("主流入门标尺");
-  await expect(page.locator("body")).toContainText("部署算账台");
-  await expect(page.locator("body")).toContainText("AI Core");
+  await expect(page).toHaveURL(/#\/wiki$/);
+  await expect(page.locator("main h1").first()).toBeVisible();
+  await expect(page.getByTestId("wiki-onboarding-strip")).toBeVisible();
+  await expect(page.getByTestId("wiki-footer-colophon")).toBeVisible();
+  await expect(page.locator("body")).toContainText("Qwen3-8B");
+  await expect(page.locator("body")).toContainText("910B");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await page.screenshot({ path: join(EVIDENCE_DIR, "01-learning-guide.png") });
+  await page.screenshot({ path: join(EVIDENCE_DIR, "01-wiki-home.png") });
 
   // 2. glm-5-3-flash-two-node: 单一出处锚点保留 + 新增 v0.30.0 / main 活跃食谱增量对照
   await page.goto("/#/wiki/glm-5-3-flash-two-node");

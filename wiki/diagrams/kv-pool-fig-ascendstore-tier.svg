@@ -26,7 +26,7 @@
   </g>
   <g text-anchor="middle" font-size="13.5" font-weight="700" fill="#3a4f93">
     <text x="73" y="67">末级目录名</text>
-    <text x="176" y="67">dcp 编号</text>
+    <text x="176" y="67">并行编号</text>
     <text x="278" y="67">头号 / 卡号</text>
     <text x="384" y="67">缓存组</text>
     <text x="482" y="67">状态种类</text>
@@ -34,11 +34,11 @@
   </g>
   <!-- Missing fields badge -->
   <rect x="662" y="46" width="222" height="32" rx="5" fill="#fff0e9" stroke="#b54237" stroke-width="1.4" stroke-dasharray="4 3"/>
-  <text x="773" y="67" text-anchor="middle" font-size="13.5" font-weight="700" fill="#8f3229">缺失：权重版本 &amp; TP 总数</text>
+  <text x="773" y="67" text-anchor="middle" font-size="13.5" font-weight="700" fill="#8f3229">缺失：权重版本与张量并行数</text>
 
   <!-- Counterexample A: Same leaf directory after weight swap -->
   <rect x="16" y="94" width="418" height="202" rx="8" fill="#fff0e9" stroke="#b54237" stroke-width="1.5"/>
-  <text x="30" y="119" font-size="15" font-weight="700" fill="#8f3229">反例 A · 换权重但末级目录同名 → 静默读旧 KV</text>
+  <text x="30" y="119" font-size="15" font-weight="700" fill="#8f3229">反例 A · 换权重但末级目录同名 → 静默读旧缓存</text>
 
   <rect x="30" y="134" width="192" height="36" rx="5" fill="#ffffff" stroke="#b54237" stroke-width="1.2"/>
   <text x="126" y="157" text-anchor="middle" font-size="13.5" font-family="var(--font-mono)" fill="#17211f">/ckpt/v1/Qwen3-8B</text>
@@ -51,15 +51,15 @@
   <text x="353" y="192" text-anchor="middle" font-size="13.5" font-family="var(--font-mono)" font-weight="700" fill="#8f3229">Qwen3-8B</text>
 
   <text x="30" y="244" font-size="13.5" fill="#17211f">两份不同权重算出完全相同的键（键不含权重哈希）</text>
-  <text x="30" y="268" font-size="13.5" fill="#4d5652">读回旧权重 KV 不会报 KeyError，表现为静默精度崩坏</text>
-  <text x="30" y="288" font-size="13.5" font-weight="700" fill="#8f3229">对策：换权重须清池或换命名空间（cache_salt）</text>
+  <text x="30" y="268" font-size="13.5" fill="#4d5652">读回旧权重缓存不会报错，表现为静默精度崩坏</text>
+  <text x="30" y="288" font-size="13.5" font-weight="700" fill="#8f3229">对策：换权重须清池或换缓存盐值隔离命名空间</text>
 
   <!-- Counterexample B: TP8 -> TP4 rank-ID collision -->
   <rect x="450" y="94" width="434" height="202" rx="8" fill="#fff4cf" stroke="#c78300" stroke-width="1.5"/>
-  <text x="464" y="119" font-size="15" font-weight="700" fill="#936300">反例 B · TP8 → TP4 按卡号起名碰撞（8 个 KV 头）</text>
+  <text x="464" y="119" font-size="15" font-weight="700" fill="#936300">反例 B · 8 卡切分 → 4 卡切分按卡号撞键（8 个头）</text>
 
   <!-- TP8 row: 8 single-head cells -->
-  <text x="464" y="154" font-size="13.5" font-weight="700" fill="#3a4f93">TP8 写入</text>
+  <text x="464" y="154" font-size="13.5" font-weight="700" fill="#3a4f93">8 卡写入</text>
   <rect x="536" y="136" width="40" height="28" rx="3" fill="#b54237" fill-opacity="0.22" stroke="#b54237" stroke-width="1.5"/>
   <text x="556" y="155" text-anchor="middle" font-size="13.5" font-weight="700" fill="#8f3229">H0</text>
   <g fill="#e8edff" stroke="#4c65b6" stroke-width="1.2">
@@ -77,7 +77,7 @@
   </g>
 
   <!-- TP4 row: 4 double-head cells -->
-  <text x="464" y="198" font-size="13.5" font-weight="700" fill="#065f56">TP4 读取</text>
+  <text x="464" y="198" font-size="13.5" font-weight="700" fill="#065f56">4 卡读取</text>
   <rect x="536" y="180" width="82" height="28" rx="3" fill="#fff0e9" stroke="#b54237" stroke-width="1.6"/>
   <text x="577" y="199" text-anchor="middle" font-size="13.5" font-weight="700" fill="#8f3229">H0 + H1</text>
   <g fill="#ddf4ef" stroke="#087f73" stroke-width="1.2">
@@ -89,9 +89,9 @@
     <text x="661" y="199">H2 + H3</text><text x="745" y="199">H4 + H5</text><text x="829" y="199">H6 + H7</text>
   </g>
 
-  <text x="464" y="244" font-size="13.5" fill="#17211f">卡 0–3 均拼出相同键 <tspan font-family="var(--font-mono)" font-weight="700">rank=0..3</tspan>（键不含 TP 总数）</text>
+  <text x="464" y="244" font-size="13.5" fill="#17211f">0–3 号卡均拼出相同卡号键（键不含张量并行总数）</text>
   <text x="464" y="268" font-size="13.5" fill="#8f3229">但每卡切片从 1 个头变成 2 个头 → 形状与内容不兼容</text>
-  <text x="464" y="288" font-size="13.5" fill="#66716d">特例：单 KV 头（MLA）全取 0；main 拆出 layerwise/ 子包</text>
+  <text x="464" y="288" font-size="13.5" fill="#66716d">特例：单头潜向量（MLA）全取 0；v0.32+ 拆出逐层子包</text>
 
   <!-- Divider -->
   <line x1="16" y1="312" x2="884" y2="312" stroke="#d8d8cf" stroke-width="1.4" stroke-dasharray="6 4"/>
@@ -99,10 +99,10 @@
   <!-- Zone 2: 4-Resource Ownership Bars (embedded 32+4 vs standalone 0+4 + Owner SSD 1280 MiB) -->
   <circle cx="24" cy="336" r="12" fill="#9a4b86"/>
   <text x="24" y="340.5" text-anchor="middle" font-size="12.5" font-weight="700" fill="#ffffff">2</text>
-  <text x="44" y="342" font-size="16" font-weight="700" fill="#17211f">上游 MooncakeStore 四类资源归属（4 rank 示意：每卡 8 GiB 池 + 1 GiB 私有缓冲）</text>
+  <text x="44" y="342" font-size="16" font-weight="700" fill="#17211f">上游 Mooncake 存储四类资源归属（4 卡示意：每卡 8 GiB 池 + 1 GiB 私有缓冲）</text>
 
   <!-- Row A: embedded (32 + 4 = 36 GiB inside vLLM) -->
-  <text x="16" y="382" font-size="14.5" font-weight="700" fill="#3a4f93">embedded</text>
+  <text x="16" y="382" font-size="14.5" font-weight="700" fill="#3a4f93">内嵌模式</text>
   <text x="16" y="402" font-size="13.5" fill="#66716d">默认 · 进程自带</text>
 
   <!-- Scale: 12 px/GiB -> 32 GiB = 384px, 4 GiB = 48px -->
@@ -114,7 +114,7 @@
   <text x="624" y="402" font-size="13.5" fill="#66716d">推理退出即释放池内存</text>
 
   <!-- Row B: standalone-store (0 + 4 inside vLLM; 32 GiB + 1,280 MiB staging in Owner Client) -->
-  <text x="16" y="446" font-size="14.5" font-weight="700" fill="#7a3a6a">standalone</text>
+  <text x="16" y="446" font-size="14.5" font-weight="700" fill="#7a3a6a">独立模式</text>
   <text x="16" y="466" font-size="13.5" fill="#66716d">独立池进程</text>
 
   <rect x="148" y="428" width="66" height="44" rx="5" fill="#ece9df" stroke="#b8bcb5" stroke-width="1.3" stroke-dasharray="3 2"/>
@@ -127,9 +127,9 @@
   <!-- Owner Client box -->
   <rect x="352" y="422" width="532" height="56" rx="7" fill="#f7e7f2" stroke="#9a4b86" stroke-width="1.5"/>
   <rect x="364" y="432" width="246" height="36" rx="5" fill="#ffffff" stroke="#9a4b86" stroke-width="1.3"/>
-  <text x="487" y="455" text-anchor="middle" font-size="13.5" font-weight="700" fill="#7a3a6a">Owner Client 独立主机池：32 GiB</text>
+  <text x="487" y="455" text-anchor="middle" font-size="13.5" font-weight="700" fill="#7a3a6a">独立存储进程主机池：32 GiB</text>
   <rect x="618" y="432" width="254" height="36" rx="5" fill="#fff0e9" stroke="#b54237" stroke-width="1.5"/>
-  <text x="745" y="455" text-anchor="middle" font-size="13.5" font-weight="700" fill="#8f3229">SSD 暂存分批预算：1,280 MiB</text>
+  <text x="745" y="455" text-anchor="middle" font-size="13.5" font-weight="700" fill="#8f3229">固态盘暂存分批预算：1,280 MiB</text>
 
   <!-- 4-Resource Separation Summary Strip -->
   <g stroke-width="1.3">
@@ -139,20 +139,20 @@
     <rect x="664" y="498" width="220" height="82" rx="6" fill="#fff0e9" stroke="#b54237"/>
   </g>
   <g font-size="13.5">
-    <text x="28" y="521" font-weight="700" fill="#3a4f93">① 设备侧 NPU KV 块</text>
+    <text x="28" y="521" font-weight="700" fill="#3a4f93">① 设备侧显存缓存块</text>
     <text x="28" y="544" fill="#4d5652">取回的数据照占显存</text>
     <text x="28" y="566" fill="#66716d">池不扩大显存块池</text>
 
     <text x="236" y="521" font-weight="700" fill="#065f56">② vLLM 私有缓冲 (4 G)</text>
-    <text x="236" y="544" fill="#4d5652">local_buffer_size 必正</text>
+    <text x="236" y="544" fill="#4d5652">私有缓冲配置必须为正</text>
     <text x="236" y="566" fill="#66716d">调大它救不了存储暂存</text>
 
     <text x="456" y="521" font-weight="700" fill="#7a3a6a">③ 共享主机池 (32 G)</text>
     <text x="456" y="544" fill="#4d5652">独立持有≠持久不淘汰</text>
-    <text x="456" y="566" fill="#66716d">master 只管元数据协调</text>
+    <text x="456" y="566" fill="#66716d">主控节点只管元数据协调</text>
 
-    <text x="676" y="521" font-weight="700" fill="#8f3229">④ Owner SSD 暂存</text>
-    <text x="676" y="544" fill="#17211f">单 key &gt; 1,280 MiB</text>
+    <text x="676" y="521" font-weight="700" fill="#8f3229">④ 存储端固态盘暂存</text>
+    <text x="676" y="544" fill="#17211f">单键 &gt; 1,280 MiB</text>
     <text x="676" y="566" font-weight="700" fill="#8f3229">直接拒载并记失败块</text>
   </g>
 </svg>

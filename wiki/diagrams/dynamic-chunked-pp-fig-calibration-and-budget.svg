@@ -38,12 +38,12 @@
     <text x="113" y="122">各段独立空输入试算</text>
     <text x="113" y="144" font-weight="700" fill="#8f3229">&lt;8 有效点 → 退固定块</text>
 
-    <text x="333" y="100">need_timing=True</text>
+    <text x="333" y="100">同步计时 need_timing</text>
     <text x="333" y="122">首块不截、每步同步计时</text>
-    <text x="333" y="144" font-weight="700" fill="#936300">攒满 3 次 H=0 定 τ</text>
+    <text x="333" y="144" font-weight="700" fill="#936300">攒满 3 次零历史定 τ</text>
 
     <text x="559" y="100">第 5..30 点持续重拟</text>
-    <text x="559" y="122">v0.30 改 nnls 非负拟合</text>
+    <text x="559" y="122">v0.30.0 改非负最小二乘</text>
     <text x="559" y="144" font-weight="700" fill="#7a3a6a">第 31 点标记拟合完毕</text>
 
     <text x="786" y="100">通知 worker 停同步计时</text>
@@ -85,8 +85,8 @@
     <text x="622" y="420" fill="#8f3229">分支 C · 本步已扣过时间账</text>
   </g>
   <g font-size="13.5" fill="#4d5652">
-    <text x="30" y="446">打校准 info → 按原预算走</text>
+    <text x="30" y="446">打校准日志 → 按原预算走</text>
     <text x="326" y="446">告警退化 → 回退固定 token 块</text>
-    <text x="622" y="446" font-weight="700" fill="#8f3229">直接 break 停装 → 后续等下步</text>
+    <text x="622" y="446" font-weight="700" fill="#8f3229">立即中断停装 → 后续等下步</text>
   </g>
 </svg>

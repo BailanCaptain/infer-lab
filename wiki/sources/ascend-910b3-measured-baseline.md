@@ -4,7 +4,7 @@ title: Ascend 910B3 真机实测与六大劣化来源基线（v0.30.0）
 type: source
 origin: drop
 summary: >-
-  归档单卡与八卡 Ascend 910B3（昇腾软件栈 CANN 9.1.0、vllm-ascend 0.30.0 正式版 c09d3e20）实测快照、算子与通信剖析、显存对账及六类劣化证据；main（8d6180e2）仅作局部源码对照。
+  归档单卡与八卡 Ascend 910B3（昇腾软件栈 CANN 9.1.0、vllm-ascend 0.30.0 正式版 c09d3e20）实测快照、算子与通信剖析、显存对账及六类劣化证据；历史 main 快照（8d6180e2）仅作局部源码对照。
 aliases:
   - Ascend 910B3 实测基线
   - 910B3 真机实测
@@ -108,14 +108,14 @@ updated: '2026-11-23'
 
 ## 硬件与软件基线指纹
 
-本档案汇总单卡与八卡昇腾 NPU `Ascend 910B3`（A2 代际，配套软件栈 CANN 9.1.0、集合通信库 HCCL）在 `vLLM 0.30.0`（`ced6857a`）+ `vllm-ascend 0.30.0`（`c09d3e20`，见 [v0.30.0 正式版升级与避坑清单](../concepts/v030-release-baseline.md)）下的真机采集记录；文中 `main@8d6180e2` 仅作 V2 源码路径对照，未做同机重测。性能剖析器（Profiler）CSV、压测 JSON、启动显存日志与故障栈均摘录固化在本页绑定的只读 `raw` 快照文件内，该绑定快照本身已通过 SHA-256 校验（未另附各原始采集文件的独立哈希清单）。
+本档案汇总单卡与八卡昇腾 NPU `Ascend 910B3`（A2 代际，配套软件栈 CANN 9.1.0、集合通信库 HCCL）在 `vLLM 0.30.0`（`ced6857a`）+ `vllm-ascend 0.30.0`（`c09d3e20`，见 [v0.30.0 正式版升级与避坑清单](../concepts/v030-release-baseline.md)）下的真机采集记录；文中历史 `main@8d6180e2` 快照仅作 V2 源码路径对照，未做同机重测。性能剖析器（Profiler）CSV、压测 JSON、启动显存日志与故障栈均摘录固化在本页绑定的只读 `raw` 快照文件内，该绑定快照本身已通过 SHA-256 校验（未另附各原始采集文件的独立哈希清单）。
 
 | 维度 | 实测指纹 | 阅读各页时的计量边界 |
 |---|---|---|
 | NPU 与可见显存 | `8 × Ascend 910B3`；`npu-smi 25.5.0` 板级标称 `65,536 MB`/卡（空载占 `3,426~3,453 MB`）；进程可见总容量 `acl.rt.get_mem_info` 为 **`60.96 GiB`**（启动空闲 `60.57~60.59 GiB`） | [KV cache 显存预算](../concepts/kv-cache-memory-profiling.md)按显存预算比例 `u` 计算 `total × u` 时，基数是 **`60.96 GiB`** 而非 `64.00 GiB`；差额 `3.04 GiB` 为底层预留（主机分账见[主机内存、大页与 IPC 稳态](../concepts/host-memory-and-hugepages.md)） |
-| 宿主机拓扑 | 八卡为 `192 vCPUs` `TaishanV110` `aarch64`（`8 Sockets / 8 NUMA`，每路 24 核，`2,400 MHz` 禁睿频，`1.4 TiB` RAM）；单卡暴露 `16 vCPUs`（`2 Sockets / 2 NUMA`） | 禁睿频 `2.4 GHz` ARM 核对逐算子下发（Eager）敏感，绑核见 [CPU 绑核](../concepts/cpu-binding.md)；单卡与八卡对比还须区分输入长度差异 |
-| 软件与通信栈 | 固件驱动 `HDK 25.5.0` · `CANN 9.1.0` · `Python 3.11.4` · `torch 2.10.0` · `torch_npu 2.10.0.post7` · `vllm/vllm_ascend 0.30.0` · `Mooncake` 直连传输层 ADXL | 四卡 `TP=4` 微基准走机内高速互联 `HCCS`（单次 `16 MiB` 输出张量，环网传输量 transit `25.17 MB` @ `17.63~17.93 GB/s`），未走跨机以太网 RDMA（`RoCE`） |
-| 基准口径差异 | 单卡张量并行 `TP=1` 调 `/v1/chat/completions`（`24~40` 输入 token，取中位数）；八卡调 `/v1/completions`（均值 `262` 输入 token、取均值，产 `128/512/2,048` 输出 token） | 指标见[推理测量](../concepts/inference-benchmarking.md)：八卡 `TP=2→4→8` 同脚本同输入；跨单卡与八卡可对照稳态 128 步 `TPOT`，首词 `TTFT` 受输入长度影响不可混作单变量 A/B |
+| 宿主机拓扑 | 八卡为 `192 vCPUs` `TaishanV110` `aarch64`（`8 Sockets / 8 NUMA`，即 8 个非一致内存访问域、每路 24 核，`2,400 MHz` 禁睿频，`1.4 TiB` RAM）；单卡暴露 `16 vCPUs`（`2 Sockets / 2 NUMA`） | 禁睿频 `2.4 GHz` ARM 核对逐算子即时下发（Eager，不录图）敏感，绑核见 [CPU 绑核](../concepts/cpu-binding.md)；单卡与八卡对比还须区分输入长度差异 |
+| 软件与通信栈 | 固件驱动 `HDK 25.5.0` · `CANN 9.1.0` · `Python 3.11.4` · `torch 2.10.0` · `torch_npu 2.10.0.post7` · `vllm/vllm_ascend 0.30.0` · `Mooncake` 昇腾直连传输层 ADXL | 四卡 `TP=4` 微基准走机内高速互联 `HCCS`（单次 `16 MiB` 输出张量，环网传输量 transit `25.17 MB` @ `17.63~17.93 GB/s`），未走跨机以太网 RDMA（`RoCE`） |
+| 基准口径差异 | 单卡张量并行 `TP=1` 调 `/v1/chat/completions`（`24~40` 输入 token，取中位数）；八卡调 `/v1/completions`（均值 `262` 输入 token、取均值，产 `128/512/2,048` 输出 token） | 指标见[推理测量](../concepts/inference-benchmarking.md)：`TTFT` 为推理引擎内首 token 时延，`TPOT` 为每输出 token 平均间隔；八卡 `TP=2→4→8` 同脚本同输入，跨单卡与八卡可对照稳态 128 步 `TPOT`，`TTFT` 受输入长度影响不可混作单变量 A/B |
 
 ## 算子微观剖析与全拓扑端到端账本
 
@@ -166,8 +166,8 @@ updated: '2026-11-23'
 ### 5. DEBUG 日志热路径开销与三类启动配置陷阱
 
 - **日志 `VLLM_LOGGING_LEVEL=DEBUG` 采样开销**：源码确认 `worker.py` 在 DEBUG 分支每步读取 `torch.npu.memory_reserved()` / `memory_allocated()` 并打印（`TP=8` 达 `3,312` 行，下发边界见 [CANN Runtime 与任务下发调优](../concepts/ascend-runtime-and-tuning.md)），同时 `acl_graph.py` 执行输入 `data_ptr()` 遍历校验。单样本对照中，`TP=8 c=1` 的 `TTFT` 从 `139.07 ms` 升至 `193.98 ms (+39.48%)`，单样本差额未继续拆分到上述两处分支。
-- **图显存随 TP 逆向增长与 `u=0.90` 捕获期 OOM**：`Qwen3-0.6B` 在 `u=0.90` 下跑完 `profile_run()`（分配 `53.47 GiB` KV、`500,480 tokens`）及 35 档 `PIECEWISE` 后，在 `FULL` Decode `1/35` 的 `FIA` 内因申请 `1.98 GiB`（仅剩 `1.71 GiB`）触发 OOM（`u=0.82` 成功录图占 `3.90 GiB`）。`Qwen3-8B` 随 `TP=1→8` 每层本地 KV 视图从 `1.008 GiB` 扩至 `1.368 GiB`，捕获前后设备空闲显存差值反从 **`2.59 GiB` 升至 `3.21 GiB`**。
-- **Sleep Mode 守卫、冷启动微基准与静态量化校验**：默认 `weight_nz_mode=1` 下 BF16 普通权重本不转昇腾分形格式 `FRACTAL_NZ`，但 `worker.py:279-286` 在 [Sleep Mode](../concepts/sleep-mode.md) 的 `wake_up()` 中只要该值非零即抛 `ValueError: FRACTAL_NZ mode is enabled`。显式设 `weight_nz_mode=0` 后 `2.482s` 唤醒成功（较 `95.83s` 冷初始化快 `38.61×`，板级占用从 `55,740 MB` 降至 `6,211 MB`，较空载 `3,453 MB` 净留 `2.693 GiB`），且开启 Sleep 会使 [RFork](../concepts/rfork.md) 安全检查回退默认加载。八进程并发导入预编译字节码 `.pyc` 耗时从 `24.311s` 降至 `12.598s`（省 `11.713s`）；首次 `npu_format_cast(NZ)` 懒加载耗时 `7.1618s`（二次 `0.0007s`）。未量化 GQA 模型传 `--kv-cache-dtype int8`（见 [KV cache 量化](../concepts/kv-cache-quantization.md)）在 `attention_v1.py:583` 抛静态量化权重缺失异常，`MooncakeConnectorV2` 在 `base_worker.py:116` 拒绝 `kv_both` 双角色。
+- **图显存随 TP 逆向增长与 `u=0.90` 捕获期显存耗尽（OOM）**：`Qwen3-0.6B` 在 `u=0.90` 下跑完 `profile_run()`（分配 `53.47 GiB` KV、`500,480 tokens`）及 35 档 `PIECEWISE` 后，在 `FULL` Decode `1/35` 的 `FIA` 内因申请 `1.98 GiB`（仅剩 `1.71 GiB`）触发 OOM（`u=0.82` 成功录图占 `3.90 GiB`）。`Qwen3-8B` 随 `TP=1→8` 每层本地 KV 视图从 `1.008 GiB` 扩至 `1.368 GiB`，捕获前后设备空闲显存差值反从 **`2.59 GiB` 升至 `3.21 GiB`**。
+- **Sleep Mode 守卫、冷启动微基准与静态量化校验**：默认 `weight_nz_mode=1` 下 BF16 普通权重本不转昇腾分形格式 `FRACTAL_NZ`，但 `worker.py:279-286` 在 [Sleep Mode](../concepts/sleep-mode.md) 的 `wake_up()` 中只要该值非零即抛 `ValueError: FRACTAL_NZ mode is enabled`。显式设 `weight_nz_mode=0` 后 `2.482s` 唤醒成功（较 `95.83s` 冷初始化快 `38.61×`，板级占用从 `55,740 MB` 降至 `6,211 MB`，较空载 `3,453 MB` 净留 `2.693 GiB`），且开启 Sleep 会使 [RFork](../concepts/rfork.md) 安全检查回退默认加载。八进程并发导入预编译字节码 `.pyc` 耗时从 `24.311s` 降至 `12.598s`（省 `11.713s`）；首次 `npu_format_cast(NZ)` 懒加载耗时 `7.1618s`（二次 `0.0007s`）。未量化分组查询注意力（GQA）模型传 `--kv-cache-dtype int8`（8 位整数 KV 缓存量化，简称 C8，见 [KV cache 量化](../concepts/kv-cache-quantization.md)）在 `attention_v1.py:583` 抛静态量化权重缺失异常，`MooncakeConnectorV2` 在 `base_worker.py:116` 拒绝 `kv_both` 双角色。
 
 ## 对照源码
 

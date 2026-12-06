@@ -53,16 +53,16 @@ frames:
   - { at: [60, 300], size: [380, 140], label: D₁…D₁₂ · 接着自己的历史 }
   - { at: [480, 300], size: [380, 140], label: N · 从零开始 }
 matrices:
-  - { at: [95, 343], w: 120, h: 48, rows: 3, cols: 5, tone: kv, label: KDA 状态 }
-  - { at: [275, 343], w: 120, h: 48, rows: 3, cols: 5, tone: kv, label: MLA 历史约 2 万位置 }
-  - { at: [515, 343], w: 120, h: 48, rows: 3, cols: 5, tone: kv, style: faded, label: KDA 状态清零 }
-  - { at: [695, 343], w: 120, h: 48, rows: 3, cols: 5, tone: kv, style: faded, label: MLA 新写 6000 位置 }
+  - { at: [95, 343], w: 120, h: 48, rows: 3, cols: 5, tone: kv, label: 线性注意力状态 }
+  - { at: [275, 343], w: 120, h: 48, rows: 3, cols: 5, tone: kv, label: 潜向量历史约 2 万位置 }
+  - { at: [515, 343], w: 120, h: 48, rows: 3, cols: 5, tone: kv, style: faded, label: 线性注意力状态清零 }
+  - { at: [695, 343], w: 120, h: 48, rows: 3, cols: 5, tone: kv, style: faded, label: 潜向量新写 6000 位置 }
 links:
   - { from: [330, 238], to: [330, 296], tone: kv }
   - { from: [810, 238], to: [810, 296], tone: kv }
 texts:
   - { at: [24, 36], text: 第 2 步 · DP0 的 13 条请求拼成 6048 行, strong: true }
-  - { at: [24, 101], text: 输入 token, strong: true }
+  - { at: [24, 101], text: 输入词元, strong: true }
   - { at: [24, 167], text: 请求内位置, strong: true }
   - { at: [82, 492], text: 本步：Dₖ 的位置数 Lₖ → Lₖ + 4, tone: kv }
   - { at: [502, 492], text: 本步：N 的位置数 0 → 6000, tone: kv }

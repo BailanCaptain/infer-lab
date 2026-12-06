@@ -14,7 +14,12 @@ const ENV_KNOBS_PART1: readonly AscendKnobSpec[] = [
     name: "HCCL_BUFFSIZE",
     entryKind: "env",
     goals: ["comm", "memory", "pitfall"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "int",
     defaultSummary: "200 (MiB；MC2 / Fused MC2 共享通信域由 CANN 读取)",
     recommendedValues: [
@@ -44,7 +49,12 @@ const ENV_KNOBS_PART1: readonly AscendKnobSpec[] = [
     name: "HCCL_OP_EXPANSION_MODE",
     entryKind: "env",
     goals: ["comm", "graph"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "enum",
     defaultSummary: "按芯片档案与算子路径默认（推荐 AIV 配合 ACLGraph）",
     recommendedValues: [
@@ -68,7 +78,12 @@ const ENV_KNOBS_PART1: readonly AscendKnobSpec[] = [
     name: "HCCL_RDMA_TIMEOUT",
     entryKind: "env",
     goals: ["comm"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "int",
     defaultSummary: "20（指数退避系数：4.096 * 2^timeout µs）",
     recommendedValues: [
@@ -88,7 +103,12 @@ const ENV_KNOBS_PART1: readonly AscendKnobSpec[] = [
     name: "HCCL_RDMA_RETRY_CNT",
     entryKind: "env",
     goals: ["comm"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "int",
     defaultSummary: "7",
     recommendedValues: [
@@ -107,7 +127,12 @@ const ENV_KNOBS_PART1: readonly AscendKnobSpec[] = [
     name: "HCCL_DETERMINISTIC",
     entryKind: "env",
     goals: ["pitfall", "comm"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "enum",
     defaultSummary: "未设置（VLLM_BATCH_INVARIANT=1 时强制覆写为 strict）",
     recommendedValues: [
@@ -127,7 +152,12 @@ const ENV_KNOBS_PART1: readonly AscendKnobSpec[] = [
     name: "HCCL_SO_PATH",
     entryKind: "env",
     goals: ["comm"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "string",
     defaultSummary: "None（默认自动加载 libhccl.so）",
     recommendedValues: [{ label: "标准动态库 (libhccl.so)", value: "libhccl.so" }],
@@ -146,7 +176,12 @@ const ENV_KNOBS_PART1: readonly AscendKnobSpec[] = [
     name: "ASCEND_RT_VISIBLE_DEVICES",
     entryKind: "env",
     goals: ["comm", "pitfall"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "string",
     defaultSummary: "未设置（可见全部宿主机/容器内 NPU）",
     recommendedValues: [
@@ -169,7 +204,12 @@ const ENV_KNOBS_PART1: readonly AscendKnobSpec[] = [
     name: "ASCEND_CUSTOM_OPP_PATH",
     entryKind: "env",
     goals: ["graph"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "string",
     defaultSummary: "未设置（C++ 自定义算子加载路径）",
     recommendedValues: [{ label: "标准自定义算子包", value: "/usr/local/Ascend/custom_opp" }],
@@ -185,7 +225,12 @@ const ENV_KNOBS_PART1: readonly AscendKnobSpec[] = [
     name: "ASCEND_ENABLE_USE_FABRIC_MEM",
     entryKind: "env",
     goals: ["comm", "memory"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "enum",
     defaultSummary: "0（关闭 Fabric 共享内存模式）",
     recommendedValues: [
@@ -207,7 +252,12 @@ const ENV_KNOBS_PART1: readonly AscendKnobSpec[] = [
     name: "ASCEND_TRANSFER_TIMEOUT",
     entryKind: "env",
     goals: ["comm"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "int",
     defaultSummary: "空（回退按 HCCL_RDMA_TIMEOUT 与 RETRY_CNT 计算）",
     recommendedValues: [
@@ -226,7 +276,12 @@ const ENV_KNOBS_PART1: readonly AscendKnobSpec[] = [
     name: "ASCEND_GLOBAL_RESOURCE_CONFIG",
     entryKind: "env",
     goals: ["comm"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "json",
     defaultSummary: "空（PD qos_priority 自动注入并触发 Mooncake 独立 TE）",
     recommendedValues: [{ label: "双协议 QoS 示例", value: '{"comm_resource_config":{"qos":1}}' }],
@@ -246,7 +301,12 @@ const ENV_KNOBS_PART1: readonly AscendKnobSpec[] = [
     name: "ASCEND_BUFFER_POOL",
     entryKind: "env",
     goals: ["memory", "comm", "pitfall"],
-    statusByVersion: { "v0.30.0": "absent", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "absent",
+      "v0.32.0rc": "absent",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "string",
     defaultSummary: "v0.30.0 源码无读取；main 在 EC Mooncake Store 中显式检查（要求 FabricMem=1）",
     recommendedValues: [{ label: "2 GiB 缓冲池示例", value: "2147483648" }],
@@ -270,7 +330,12 @@ const ENV_KNOBS_PART2: readonly AscendKnobSpec[] = [
     name: "PYTORCH_NPU_ALLOC_CONF",
     entryKind: "env",
     goals: ["memory", "pitfall"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "string",
     defaultSummary: "非 Sleep Mode 且无冲突选项时自动追加 expandable_segments:True",
     recommendedValues: [
@@ -294,7 +359,12 @@ const ENV_KNOBS_PART2: readonly AscendKnobSpec[] = [
     name: "TASK_QUEUE_ENABLE",
     entryKind: "env",
     goals: ["ttft", "tpot", "pitfall"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "enum",
     defaultSummary: "1（官方 Dockerfile 默认开启）",
     recommendedValues: [
@@ -315,7 +385,12 @@ const ENV_KNOBS_PART2: readonly AscendKnobSpec[] = [
     name: "OMP_NUM_THREADS",
     entryKind: "env",
     goals: ["ttft", "tpot", "pitfall"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "int",
     defaultSummary: "1（官方 Dockerfile 默认 1）",
     recommendedValues: [
@@ -336,7 +411,12 @@ const ENV_KNOBS_PART2: readonly AscendKnobSpec[] = [
     name: "DYNAMIC_EPLB",
     entryKind: "env",
     goals: ["comm", "tpot"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "enum",
     defaultSummary: "false",
     recommendedValues: [
@@ -362,7 +442,12 @@ const ENV_KNOBS_PART2: readonly AscendKnobSpec[] = [
     name: "VLLM_ASCEND_KVPOOL_RANGE_DEBUG",
     entryKind: "env",
     goals: ["pitfall", "comm"],
-    statusByVersion: { "v0.30.0": "supported", main: "retired" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "retired",
+      "v0.34.0": "retired",
+      main: "retired",
+    },
     valueType: "enum",
     defaultSummary: "0（v0.30.0 严格仅接受 '0'/'1'；main 已迁移至 kv_pool_range_debug）",
     recommendedValues: [
@@ -388,7 +473,12 @@ const ENV_KNOBS_PART2: readonly AscendKnobSpec[] = [
     name: "VLLM_USE_V2_MODEL_RUNNER",
     entryKind: "env",
     goals: ["graph", "tpot", "pitfall"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "enum",
     defaultSummary:
       "v0.30.0 未设直接返回 False 运行 MRv1（需 MRv2 特性时显式设 1）；main 已移除 V1（默认固定 V2，设 0 必抛 ValueError）",
@@ -401,6 +491,11 @@ const ENV_KNOBS_PART2: readonly AscendKnobSpec[] = [
         { label: "启用 V2 Runner (1)", value: "1" },
         { label: "禁用 V2 Runner (0，MRv1)", value: "0" },
       ],
+      "v0.32.0rc": [
+        { label: "启用 V2 Runner (1；32rc 默认)", value: "1" },
+        { label: "回退 V1 Runner (0，兼容兜底)", value: "0" },
+      ],
+      "v0.34.0": [{ label: "启用 V2 Runner (1；v0.34.0 已移除 V1)", value: "1" }],
       main: [{ label: "启用 V2 Runner (1；main 默认固定 V2)", value: "1" }],
     },
     summaryZh: "切换 vLLM V1 架构下的新一代 Model Runner V2 执行器（main 分支已移除 V1，仅可启用或 unset）。",
@@ -424,7 +519,12 @@ const ENV_KNOBS_PART2: readonly AscendKnobSpec[] = [
     name: "VLLM_WORKER_MULTIPROC_METHOD",
     entryKind: "env",
     goals: ["pitfall"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "enum",
     defaultSummary: "fork（多卡 NPU / 已初始化 torch_npu 场景常需 spawn）",
     recommendedValues: [
@@ -444,7 +544,12 @@ const ENV_KNOBS_PART2: readonly AscendKnobSpec[] = [
     name: "VLLM_LOGGING_LEVEL",
     entryKind: "env",
     goals: ["ttft", "tpot", "pitfall"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "enum",
     defaultSummary: "INFO",
     recommendedValues: [
@@ -475,7 +580,12 @@ const ENV_KNOBS_PART2: readonly AscendKnobSpec[] = [
     name: "VLLM_BATCH_INVARIANT",
     entryKind: "env",
     goals: ["pitfall", "graph"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "enum",
     defaultSummary: "0（开启 1 后强制确定性计算并覆盖 NZ 与 HCCL 模式）",
     recommendedValues: [
@@ -498,7 +608,12 @@ const ENV_KNOBS_PART2: readonly AscendKnobSpec[] = [
     name: "VLLM_USE_MODELSCOPE",
     entryKind: "env",
     goals: ["ttft"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "enum",
     defaultSummary: "False（默认从 Hugging Face Hub 拉取模型）",
     recommendedValues: [
@@ -517,7 +632,7 @@ const ENV_KNOBS_PART2: readonly AscendKnobSpec[] = [
     name: "VLLM_ASCEND_ENABLE_NZ",
     entryKind: "env",
     goals: ["pitfall", "memory"],
-    statusByVersion: { "v0.30.0": "retired", main: "retired" },
+    statusByVersion: { "v0.30.0": "retired", "v0.32.0rc": "retired", "v0.34.0": "retired", main: "retired" },
     valueType: "enum",
     defaultSummary: "已退役（v0.30.0 / main 源码 0 处读取，导出静默无效）",
     recommendedValues: [
@@ -545,7 +660,7 @@ const ENV_KNOBS_PART2: readonly AscendKnobSpec[] = [
     name: "VLLM_ASCEND_ENABLE_MLAPO",
     entryKind: "env",
     goals: ["pitfall", "tpot"],
-    statusByVersion: { "v0.30.0": "retired", main: "retired" },
+    statusByVersion: { "v0.30.0": "retired", "v0.32.0rc": "retired", "v0.34.0": "retired", main: "retired" },
     valueType: "enum",
     defaultSummary: "已退役（v0.30.0 / main 源码 0 处读取，导出静默无效）",
     recommendedValues: [
@@ -570,7 +685,7 @@ const ENV_KNOBS_PART2: readonly AscendKnobSpec[] = [
     name: "VLLM_ASCEND_ENABLE_FUSED_MC2",
     entryKind: "env",
     goals: ["pitfall", "comm"],
-    statusByVersion: { "v0.30.0": "retired", main: "retired" },
+    statusByVersion: { "v0.30.0": "retired", "v0.32.0rc": "retired", "v0.34.0": "retired", main: "retired" },
     valueType: "enum",
     defaultSummary: "已退役（v0.30.0 / main 源码 0 处读取，导出静默无效）",
     recommendedValues: [
@@ -595,7 +710,7 @@ const ENV_KNOBS_PART2: readonly AscendKnobSpec[] = [
     name: "HCCL_BUFFSIZE_EP",
     entryKind: "env",
     goals: ["pitfall", "comm"],
-    statusByVersion: { "v0.30.0": "absent", main: "absent" },
+    statusByVersion: { "v0.30.0": "absent", "v0.32.0rc": "absent", "v0.34.0": "absent", main: "absent" },
     valueType: "int",
     defaultSummary: "vllm 与 vllm-ascend Python/C++ 源码 0 处读取（闭源 CANN 内部行为待核）",
     recommendedValues: [{ label: "教程常见误写 (1024)", value: 1024 }],
@@ -619,7 +734,12 @@ const ENV_KNOBS_PART2: readonly AscendKnobSpec[] = [
     name: "VLLM_ASCEND_ROPE_UB_SIZE_KB",
     entryKind: "env",
     goals: ["graph", "pitfall"],
-    statusByVersion: { "v0.30.0": "supported", main: "retired" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "retired",
+      "v0.34.0": "retired",
+      main: "retired",
+    },
     valueType: "int",
     defaultSummary: "0（v0.30.0 自动探测或回退 192 KB；main 已移除并改用纯自动探测）",
     recommendedValues: [
@@ -644,7 +764,12 @@ const ENV_KNOBS_PART2: readonly AscendKnobSpec[] = [
     name: "MOONCAKE_CONFIG_PATH",
     entryKind: "env",
     goals: ["comm", "memory"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "string",
     defaultSummary: "未设置（启用 Mooncake KVPool 时必填，缺省抛 ValueError）",
     recommendedValues: [{ label: "标准配置文件 (./mooncake.json)", value: "./mooncake.json" }],
@@ -664,7 +789,12 @@ const ENV_KNOBS_PART2: readonly AscendKnobSpec[] = [
     name: "VLLM_ASCEND_ENABLE_BATCH_MEMCPY",
     entryKind: "env",
     goals: ["memory", "comm"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "enum",
     defaultSummary: "None（构建期由 CMake 自动探测 CANN aclrtMemcpyBatchAsync 头文件）",
     recommendedValues: [
@@ -688,7 +818,12 @@ const ENV_KNOBS_PART2: readonly AscendKnobSpec[] = [
     name: "VLLM_ASCEND_ENABLE_FLASHCOMM1",
     entryKind: "env",
     goals: ["comm", "memory", "pitfall"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "enum",
     defaultSummary: '未设按 "0" 处理（已移出 envs.py 登记表，但在 ascend_config.py 仍参与或运算派生 SP）',
     recommendedValues: [
@@ -718,7 +853,12 @@ const ENV_KNOBS_PART2: readonly AscendKnobSpec[] = [
     name: "TRITON_ALL_BLOCKS_PARALLEL",
     entryKind: "env",
     goals: ["graph", "pitfall"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "enum",
     defaultSummary:
       '未设（query_shape[0] > 65535 时 AscendMRotaryEmbedding.forward_triton 进程级覆写为 "1"）',
@@ -745,7 +885,12 @@ const ENV_KNOBS_PART2: readonly AscendKnobSpec[] = [
     name: "EXPERT_MAP_RECORD",
     entryKind: "env",
     goals: ["comm", "pitfall"],
-    statusByVersion: { "v0.30.0": "supported", main: "retired" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "retired",
+      main: "retired",
+    },
     valueType: "enum",
     defaultSummary: 'false（v0.30.0 MRv1 仅接受精确小写 "true"；MRv2 禁止；main 忽略）',
     recommendedValues: [
@@ -775,7 +920,7 @@ const ENV_KNOBS_PART2: readonly AscendKnobSpec[] = [
     name: "VLLM_ASCEND_ENABLE_MATMUL_ALLREDUCE",
     entryKind: "env",
     goals: ["pitfall", "comm"],
-    statusByVersion: { "v0.30.0": "retired", main: "retired" },
+    statusByVersion: { "v0.30.0": "retired", "v0.32.0rc": "retired", "v0.34.0": "retired", main: "retired" },
     valueType: "enum",
     defaultSummary: "已退役（v0.26.0rc 起移除；v0.30.0 / main 源码 0 处读取，导出静默无效）",
     recommendedValues: [
@@ -789,7 +934,7 @@ const ENV_KNOBS_PART2: readonly AscendKnobSpec[] = [
     tradeoffZh: "从旧性能指南抄入生产脚本只会造成配置假象；图融合与量化 AllReduce 已取代该旧开关。",
     replacementHintZh:
       "请移除 VLLM_ASCEND_ENABLE_MATMUL_ALLREDUCE；main A2 可按需评估 quantized_all_reduce_config。",
-    wikiPageId: "enable-matmul-allreduce",
+    wikiPageId: "v030-release-baseline",
     sources: [
       `vllm-ascend@${VA023}:vllm_ascend/envs.py#L71`,
       `vllm-ascend@${VA023}:vllm_ascend/ascend_config.py#L170-L171`,
@@ -804,7 +949,7 @@ const ENV_KNOBS_PART2: readonly AscendKnobSpec[] = [
     name: "VLLM_ASCEND_BALANCE_SCHEDULING",
     entryKind: "env",
     goals: ["pitfall", "ttft", "tpot"],
-    statusByVersion: { "v0.30.0": "retired", main: "retired" },
+    statusByVersion: { "v0.30.0": "retired", "v0.32.0rc": "retired", "v0.34.0": "retired", main: "retired" },
     valueType: "enum",
     defaultSummary: "已退役（v0.30.0 / main 已删除环境变量兜底，仅认 additional_config）",
     recommendedValues: [
@@ -836,7 +981,12 @@ const ADDITIONAL_CONFIG_KNOBS_PART1: readonly AscendKnobSpec[] = [
     entryKind: "additional_config",
     jsonPath: "weight_nz_mode",
     goals: ["tpot", "memory", "pitfall"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "enum",
     defaultSummary: "1（0=禁用 FRACTAL_NZ；1=仅量化权重转 NZ；2=量化+浮点均转 NZ）",
     recommendedValues: [
@@ -866,7 +1016,12 @@ const ADDITIONAL_CONFIG_KNOBS_PART1: readonly AscendKnobSpec[] = [
     entryKind: "additional_config",
     jsonPath: "enable_cpu_binding",
     goals: ["ttft", "tpot"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "bool",
     defaultSummary: "true（NPUWorker 初始化自动绑定亲和 CPU 核）",
     recommendedValues: [
@@ -891,7 +1046,12 @@ const ADDITIONAL_CONFIG_KNOBS_PART1: readonly AscendKnobSpec[] = [
     entryKind: "additional_config",
     jsonPath: "enable_mlapo",
     goals: ["tpot", "memory"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "bool",
     defaultSummary: "true（MLA 模型默认开启；替代旧 VLLM_ASCEND_ENABLE_MLAPO）",
     recommendedValues: [
@@ -918,7 +1078,12 @@ const ADDITIONAL_CONFIG_KNOBS_PART1: readonly AscendKnobSpec[] = [
     entryKind: "additional_config",
     jsonPath: "mlapo_keep_prefill_weights",
     goals: ["memory", "pitfall"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "bool",
     defaultSummary: "false（仅限 MLA 模型且 enable_mlapo=true 时开启）",
     recommendedValues: [
@@ -943,7 +1108,12 @@ const ADDITIONAL_CONFIG_KNOBS_PART1: readonly AscendKnobSpec[] = [
     entryKind: "additional_config",
     jsonPath: "enable_fused_mc2",
     goals: ["comm", "tpot", "pitfall"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "enum",
     defaultSummary: "0（0=关闭; 1=DispatchFFNCombine; 2=MegaMoe; 3=MegaMoe+共享专家融合[仅main A5]）",
     recommendedValues: [
@@ -974,7 +1144,12 @@ const ADDITIONAL_CONFIG_KNOBS_PART1: readonly AscendKnobSpec[] = [
     entryKind: "additional_config",
     jsonPath: "mc2_comm_alg",
     goals: ["comm"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "enum",
     defaultSummary: '""（空字符串，由底层自动选择）',
     recommendedValues: [
@@ -1000,7 +1175,12 @@ const ADDITIONAL_CONFIG_KNOBS_PART1: readonly AscendKnobSpec[] = [
     entryKind: "additional_config",
     jsonPath: "enable_prefill_mc2",
     goals: ["ttft", "comm", "memory"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "bool",
     defaultSummary: "false（默认仅按 Decode 图捕获或批上限分配 mc2_tokens_capacity）",
     recommendedValues: [
@@ -1026,7 +1206,12 @@ const ADDITIONAL_CONFIG_KNOBS_PART1: readonly AscendKnobSpec[] = [
     entryKind: "additional_config",
     jsonPath: "enable_mc2_hierarchy_comm",
     goals: ["comm", "pitfall"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "bool",
     defaultSummary: 'false（已标记 deprecated，置 true 自动改写 mc2_comm_alg="hierarchy"）',
     recommendedValues: [
@@ -1052,7 +1237,12 @@ const ADDITIONAL_CONFIG_KNOBS_PART1: readonly AscendKnobSpec[] = [
     entryKind: "additional_config",
     jsonPath: "mega_moe_max_tokens",
     goals: ["memory", "comm"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "int",
     defaultSummary: "65536 (v0.30.0) / 0 自动估算 (main)",
     recommendedValues: [
@@ -1081,7 +1271,12 @@ const ADDITIONAL_CONFIG_KNOBS_PART1: readonly AscendKnobSpec[] = [
     entryKind: "additional_config",
     jsonPath: "enable_kv_nz",
     goals: ["tpot", "memory", "pitfall"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "bool",
     defaultSummary: "false（仅限 PD Decode 节点 + 非 SFA 稀疏 MLA 模型）",
     recommendedValues: [
@@ -1105,7 +1300,12 @@ const ADDITIONAL_CONFIG_KNOBS_PART1: readonly AscendKnobSpec[] = [
     entryKind: "additional_config",
     jsonPath: "enable_shared_expert_dp",
     goals: ["comm", "memory", "tpot"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "bool",
     defaultSummary: "false（仅在 EP=true 且 TP>1 时实际生效，与 mix_placement 互斥）",
     recommendedValues: [
@@ -1130,7 +1330,12 @@ const ADDITIONAL_CONFIG_KNOBS_PART1: readonly AscendKnobSpec[] = [
     entryKind: "additional_config",
     jsonPath: "multistream_overlap_shared_expert",
     goals: ["tpot", "ttft", "comm"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "bool",
     defaultSummary: "false（与 enable_fused_mc2=1 / mix_placement 互斥）",
     recommendedValues: [
@@ -1162,7 +1367,12 @@ const ADDITIONAL_CONFIG_KNOBS_PART2: readonly AscendKnobSpec[] = [
     entryKind: "additional_config",
     jsonPath: "multistream_engram_overlap",
     goals: ["tpot", "graph"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "bool",
     defaultSummary: "A5 默认 true；其他芯片默认 false（仅 NONE 与 FULL 单步生效）",
     recommendedValues: [
@@ -1187,7 +1397,12 @@ const ADDITIONAL_CONFIG_KNOBS_PART2: readonly AscendKnobSpec[] = [
     entryKind: "additional_config",
     jsonPath: "shared_engram",
     goals: ["memory", "comm", "pitfall"],
-    statusByVersion: { "v0.30.0": "absent", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "absent",
+      "v0.32.0rc": "absent",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "json",
     defaultSummary: "None（仅 main 分支可用；v0.30.0 触发 extra='forbid' 报错）",
     recommendedValues: [
@@ -1196,7 +1411,7 @@ const ADDITIONAL_CONFIG_KNOBS_PART2: readonly AscendKnobSpec[] = [
     ],
     summaryZh: "配置共享宿主机/远端 Engram 外挂记忆体后端（main 分支专属）。",
     mechanismZh:
-      "main@8d6180e2 定义 SharedEngramConfig：要求 TP∈{1,2,4,8} 且 PP=DCP=1；A3 需 MRv2 且禁 Sleep Mode，A2/A5 需 --shutdown-timeout>0。",
+      "v0.34.0 / main 定义 SharedEngramConfig：要求 TP∈{1,2,4,8} 且 PP=DCP=1；A3 需 MRv2 且禁 Sleep Mode，A2/A5 需 --shutdown-timeout>0。",
     tradeoffZh:
       "在 v0.30.0 上传入直接报 Pydantic Extra inputs are not permitted；与 Sleep Mode 及 dummy 加载互斥。",
     wikiPageId: "shared-engram-31bf0d820403",
@@ -1214,7 +1429,12 @@ const ADDITIONAL_CONFIG_KNOBS_PART2: readonly AscendKnobSpec[] = [
     entryKind: "additional_config",
     jsonPath: "kv_pool_range_debug",
     goals: ["pitfall", "comm"],
-    statusByVersion: { "v0.30.0": "absent", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "absent",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "bool",
     defaultSummary: "false（仅 main 分支；v0.30.0 需用环境变量 VLLM_ASCEND_KVPOOL_RANGE_DEBUG）",
     recommendedValues: [
@@ -1223,7 +1443,7 @@ const ADDITIONAL_CONFIG_KNOBS_PART2: readonly AscendKnobSpec[] = [
     ],
     summaryZh: "开启 Mooncake KVPool 逐层区间传输审计事件日志（main 取代旧环境变量）。",
     mechanismZh:
-      "main@8d6180e2 将调试开关从 envs.py 迁入 AscendConfig.kv_pool_range_debug，由 mooncake_backend.py#L51 读取。",
+      "v0.32.0rc+ / v0.34.0 / main 将调试开关从 envs.py 迁入 AscendConfig.kv_pool_range_debug，由 mooncake_backend.py#L51 读取。",
     tradeoffZh: "若误写入 v0.30.0 启动参数，AscendConfig(extra='forbid') 会直接拒收报错。",
     replacementHintZh: "v0.30.0 请改设 export VLLM_ASCEND_KVPOOL_RANGE_DEBUG=1。",
     wikiPageId: "kv-pool-range-debug-83e8b165addd",
@@ -1239,17 +1459,22 @@ const ADDITIONAL_CONFIG_KNOBS_PART2: readonly AscendKnobSpec[] = [
     entryKind: "additional_config",
     jsonPath: "quantized_all_reduce_config",
     goals: ["comm", "tpot", "pitfall"],
-    statusByVersion: { "v0.30.0": "absent", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "absent",
+      "v0.32.0rc": "absent",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "json",
-    defaultSummary: '{"enable": false, "min_numel": 16777216}（仅 main 分支可用）',
+    defaultSummary: '{"enable": false, "min_numel": 16777216}（仅 v0.34.0 / main 分支可用）',
     recommendedValues: [
       { label: "开启 INT8 量化 AllReduce (默认 32 MiB 门限)", value: '{"enable":true,"min_numel":16777216}' },
       { label: "关闭", value: '{"enable":false,"min_numel":16777216}' },
     ],
     summaryZh:
-      "对大张量（默认 ≥ 16M 元素即 32 MiB BF16）启用 INT8 量化 AllReduce 压缩带宽（仅 main A2 且 TP<=8）。",
+      "对大张量（默认 ≥ 16M 元素即 32 MiB BF16）启用 INT8 量化 AllReduce 压缩带宽（仅 v0.34.0 / main A2 且 TP<=8）。",
     mechanismZh:
-      "main@8d6180e2 在 quantized_all_reduce.py#L75-L95 仅放行 AscendDeviceType.A2，且 ascend_config.py#L446-L452 校验 TP<=8；若同时开启 MoE SP 则被静默禁用。",
+      "v0.34.0 / main 在 quantized_all_reduce.py#L75-L95 仅放行 AscendDeviceType.A2，且 ascend_config.py#L446-L452 校验 TP<=8；若同时开启 MoE SP 则被静默禁用。",
     tradeoffZh:
       "v0.30.0 传该键启动直接报错；A3/A5/310P 运行时抛 RuntimeError；TP>8 启动报错；与 MoE FlashComm1 互斥。",
     wikiPageId: "quantized-all-reduce-config-3cc69e492011",
@@ -1267,7 +1492,12 @@ const ADDITIONAL_CONFIG_KNOBS_PART2: readonly AscendKnobSpec[] = [
     entryKind: "additional_config",
     jsonPath: "runtime_config_hot_reload",
     goals: ["pitfall"],
-    statusByVersion: { "v0.30.0": "absent", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "absent",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "bool",
     defaultSummary: "false（仅 main 分支可用；周期固定 3s，仅认 bool 或 0/1）",
     recommendedValues: [
@@ -1291,7 +1521,12 @@ const ADDITIONAL_CONFIG_KNOBS_PART2: readonly AscendKnobSpec[] = [
     entryKind: "additional_config",
     jsonPath: "enable_flashcomm1",
     goals: ["comm", "ttft", "memory"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "bool",
     defaultSummary: "false（MoE/稠密序列并行开关，替代旧 VLLM_ASCEND_ENABLE_FLASHCOMM1）",
     recommendedValues: [
@@ -1315,7 +1550,12 @@ const ADDITIONAL_CONFIG_KNOBS_PART2: readonly AscendKnobSpec[] = [
     entryKind: "additional_config",
     jsonPath: "ascend_compilation_config.enable_npugraph_ex",
     goals: ["graph", "tpot"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "bool",
     defaultSummary: "true（310P 或 NONE/PIECEWISE/FULL_AND_PIECEWISE 下静默置 false）",
     recommendedValues: [
@@ -1340,7 +1580,12 @@ const ADDITIONAL_CONFIG_KNOBS_PART2: readonly AscendKnobSpec[] = [
     entryKind: "additional_config",
     jsonPath: "ascend_compilation_config.enable_static_kernel",
     goals: ["graph", "tpot", "pitfall"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "bool",
     defaultSummary: "false（开启时若未显式指定 enable_super_kernel 会静默跟随开启）",
     recommendedValues: [
@@ -1367,7 +1612,12 @@ const ADDITIONAL_CONFIG_KNOBS_PART2: readonly AscendKnobSpec[] = [
     entryKind: "additional_config",
     jsonPath: "ascend_compilation_config.enable_super_kernel",
     goals: ["graph", "tpot", "pitfall"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "bool",
     defaultSummary: "未传时继承 enable_static_kernel（默认 false）",
     recommendedValues: [
@@ -1393,7 +1643,12 @@ const ADDITIONAL_CONFIG_KNOBS_PART2: readonly AscendKnobSpec[] = [
     entryKind: "additional_config",
     jsonPath: "ascend_compilation_config.fuse_norm_quant",
     goals: ["graph", "tpot", "ttft"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "bool",
     defaultSummary: "true（开启图内 AddRMSNorm + DynamicQuant 融合 Pass）",
     recommendedValues: [
@@ -1422,7 +1677,12 @@ const ADDITIONAL_CONFIG_KNOBS_PART2: readonly AscendKnobSpec[] = [
     entryKind: "additional_config",
     jsonPath: "ascend_compilation_config.fuse_qknorm_rope",
     goals: ["graph", "tpot"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "bool",
     defaultSummary: "true（依赖运行环境存在 Triton）",
     recommendedValues: [
@@ -1445,7 +1705,12 @@ const ADDITIONAL_CONFIG_KNOBS_PART2: readonly AscendKnobSpec[] = [
     entryKind: "additional_config",
     jsonPath: "ascend_compilation_config.fuse_muls_add",
     goals: ["graph", "tpot"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "bool",
     defaultSummary: "true（与硬件 GRAPH_MULS_ADD_FUSION 同时满足才注册 Pass）",
     recommendedValues: [
@@ -1474,7 +1739,12 @@ const ADDITIONAL_CONFIG_KNOBS_PART2: readonly AscendKnobSpec[] = [
     entryKind: "additional_config",
     jsonPath: "ascend_fusion_config.fusion_ops_gmmswigluquant",
     goals: ["graph", "tpot", "memory"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "bool",
     defaultSummary: "true",
     recommendedValues: [
@@ -1505,7 +1775,12 @@ const ADDITIONAL_CONFIG_KNOBS_PART3: readonly AscendKnobSpec[] = [
     entryKind: "additional_config",
     jsonPath: "ascend_warmup_config.enable_early_nz_warmup",
     goals: ["ttft"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "bool",
     defaultSummary: "false（开启后在加载权重期间并行触发首次 npu_format_cast 懒初始化）",
     recommendedValues: [
@@ -1529,7 +1804,12 @@ const ADDITIONAL_CONFIG_KNOBS_PART3: readonly AscendKnobSpec[] = [
     entryKind: "additional_config",
     jsonPath: "eplb_config.dynamic_eplb",
     goals: ["comm", "tpot", "pitfall"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "bool",
     defaultSummary: "false（开启时硬性依赖环境变量 DYNAMIC_EPLB=true）",
     recommendedValues: [
@@ -1554,7 +1834,12 @@ const ADDITIONAL_CONFIG_KNOBS_PART3: readonly AscendKnobSpec[] = [
     entryKind: "additional_config",
     jsonPath: "enable_force_eplb",
     goals: ["pitfall", "comm"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "bool",
     defaultSummary: "false（与 eplb_config.dynamic_eplb=true 互斥）",
     recommendedValues: [
@@ -1577,7 +1862,12 @@ const ADDITIONAL_CONFIG_KNOBS_PART3: readonly AscendKnobSpec[] = [
     entryKind: "additional_config",
     jsonPath: "xlite_graph_config.enabled",
     goals: ["graph", "tpot", "pitfall"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "bool",
     defaultSummary:
       "false（不支持 PP > 1、eagle3/dflash/dspark/extract_hidden_states 与 turboquant_4bit_nc）",
@@ -1604,7 +1894,12 @@ const ADDITIONAL_CONFIG_KNOBS_PART3: readonly AscendKnobSpec[] = [
     entryKind: "additional_config",
     jsonPath: "xlite_graph_config.full_mode",
     goals: ["graph", "memory", "tpot"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "bool",
     defaultSummary: "false（需同步开启 xlite_graph_config.enabled=true；改变 xLite 预分配 token 上限）",
     recommendedValues: [
@@ -1634,7 +1929,12 @@ const ADDITIONAL_CONFIG_KNOBS_PART3: readonly AscendKnobSpec[] = [
     entryKind: "additional_config",
     jsonPath: "combine_quant_mode",
     goals: ["comm", "tpot"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "enum",
     defaultSummary:
       "0（v0.23.0 / v0.26.0rc 尚无此字段，v0.30.0 起新增；W8A8MXFP 下 v0.30.0 取 4，main 在 CEIL 下取 0）",
@@ -1667,7 +1967,12 @@ const ADDITIONAL_CONFIG_KNOBS_PART3: readonly AscendKnobSpec[] = [
     entryKind: "additional_config",
     jsonPath: "mix_placement",
     goals: ["comm", "memory", "pitfall"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "bool",
     defaultSummary:
       "false（将共享专家纳入路由专家同池放置，与生效态 shared_expert_dp / multistream overlap 互斥）",
@@ -1697,7 +2002,12 @@ const ADDITIONAL_CONFIG_KNOBS_PART3: readonly AscendKnobSpec[] = [
     entryKind: "additional_config",
     jsonPath: "enable_pcp_embedding_lmhead_weight_sharding",
     goals: ["memory", "pitfall"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "bool",
     defaultSummary:
       "true（v0.23.0 / v0.26.0rc 尚无此字段，v0.30.0 起新增；PCP>1 时沿 TP×PCP 切分 embed_tokens 与 head）",
@@ -1728,7 +2038,12 @@ const ADDITIONAL_CONFIG_KNOBS_PART3: readonly AscendKnobSpec[] = [
     entryKind: "additional_config",
     jsonPath: "scheduler_config.enable_balance_scheduling",
     goals: ["ttft", "tpot", "pitfall"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "bool",
     defaultSummary: "false（仅支持混部或 kv_both；PD 拆池 P/D 节点禁开）",
     recommendedValues: [
@@ -1752,7 +2067,12 @@ const ADDITIONAL_CONFIG_KNOBS_PART3: readonly AscendKnobSpec[] = [
     entryKind: "additional_config",
     jsonPath: "scheduler_config.recompute_scheduler_enable",
     goals: ["tpot", "pitfall"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "bool",
     defaultSummary: "false（仅允许在 PD D 节点 kv_consumer 开启）",
     recommendedValues: [
@@ -1778,7 +2098,12 @@ const ADDITIONAL_CONFIG_KNOBS_PART3: readonly AscendKnobSpec[] = [
     entryKind: "additional_config",
     jsonPath: "rl_config.enabled",
     goals: ["memory", "pitfall"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "bool",
     defaultSummary: "false（开启时自动强制 weight_nz_mode=0 并剥离 expandable_segments）",
     recommendedValues: [
@@ -1802,7 +2127,12 @@ const ADDITIONAL_CONFIG_KNOBS_PART3: readonly AscendKnobSpec[] = [
     entryKind: "additional_config",
     jsonPath: "scheduler_config.profiling_chunk_config.enabled",
     goals: ["ttft", "pitfall"],
-    statusByVersion: { "v0.30.0": "supported", main: "absent" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "absent",
+      main: "absent",
+    },
     valueType: "bool",
     defaultSummary: "false（仅 v0.30.0 存在；要求 PP > 1，main 分支已移除）",
     recommendedValues: [
@@ -1827,7 +2157,7 @@ const ADDITIONAL_CONFIG_KNOBS_PART3: readonly AscendKnobSpec[] = [
     entryKind: "additional_config",
     jsonPath: "layer_sharding",
     goals: ["pitfall", "memory"],
-    statusByVersion: { "v0.30.0": "retired", main: "retired" },
+    statusByVersion: { "v0.30.0": "retired", "v0.32.0rc": "retired", "v0.34.0": "retired", main: "retired" },
     valueType: "json",
     defaultSummary:
       "已移除（v0.26.0rc 起移除；v0.30.0 / main extra='forbid' 直接拒绝并报 Extra inputs are not permitted）",
@@ -1839,7 +2169,7 @@ const ADDITIONAL_CONFIG_KNOBS_PART3: readonly AscendKnobSpec[] = [
     tradeoffZh: "常见于旧版 GLM5 / DeepSeek 教程表格，不可直接复制到 v0.30.0+ 启动命令。",
     replacementHintZh:
       "请改用 finegrained_tp_config（如 oproj_tensor_parallel_size）或 enable_pcp_o_proj_weight_sharding。",
-    wikiPageId: "layer-sharding",
+    wikiPageId: "ascend-config-system",
     sources: [
       `vllm-ascend@${VA030}:vllm_ascend/ascend_config.py#L562`,
       `vllm-ascend@${VA030}:vllm_ascend/ascend_config.py#L1322-L1337`,
@@ -1853,7 +2183,7 @@ const ADDITIONAL_CONFIG_KNOBS_PART3: readonly AscendKnobSpec[] = [
     entryKind: "additional_config",
     jsonPath: "weight_prefetch_config",
     goals: ["pitfall", "tpot"],
-    statusByVersion: { "v0.30.0": "retired", main: "retired" },
+    statusByVersion: { "v0.30.0": "retired", "v0.32.0rc": "retired", "v0.34.0": "retired", main: "retired" },
     valueType: "json",
     defaultSummary:
       "已移除（v0.26.0rc 起移除；v0.30.0 / main extra='forbid' 直接拒绝并报 Extra inputs are not permitted）",
@@ -1863,7 +2193,7 @@ const ADDITIONAL_CONFIG_KNOBS_PART3: readonly AscendKnobSpec[] = [
       "仅残留在历史 Qwen3-Dense / suffix_speculative_decoding 教程里，v0.30.0 与 main 的 AscendConfig 已无此字段。",
     tradeoffZh: "从旧文档复制启动命令时极易因该键导致 Pydantic Extra inputs are not permitted。",
     replacementHintZh: "请从 --additional-config 中直接删除 weight_prefetch_config。",
-    wikiPageId: "weight-prefetch-config",
+    wikiPageId: "ascend-config-system",
     sources: [
       `vllm-ascend@${VA030}:vllm_ascend/ascend_config.py#L562`,
       `vllm-ascend@${VA030}:docs/source/tutorials/models/Qwen3-Dense.md#L541`,
@@ -1877,7 +2207,12 @@ const ADDITIONAL_CONFIG_KNOBS_PART3: readonly AscendKnobSpec[] = [
     entryKind: "additional_config",
     jsonPath: "finegrained_tp_config.oproj_tensor_parallel_size",
     goals: ["tpot", "memory", "pitfall"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "int",
     defaultSummary: "0 (v0.30.0，>0 激活) / 1 (main，>1 激活；1 表示关闭！)",
     recommendedValues: [
@@ -1911,7 +2246,12 @@ const ADDITIONAL_CONFIG_KNOBS_PART3: readonly AscendKnobSpec[] = [
     entryKind: "additional_config",
     jsonPath: "finegrained_tp_config.mlp_tensor_parallel_size",
     goals: ["tpot", "memory", "pitfall"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "int",
     defaultSummary: "0 (v0.30.0，>0 激活) / 1 (main，>1 激活；1 表示关闭！)",
     recommendedValues: [
@@ -1943,7 +2283,12 @@ const ADDITIONAL_CONFIG_KNOBS_PART3: readonly AscendKnobSpec[] = [
     entryKind: "additional_config",
     jsonPath: "finegrained_tp_config.qkv_iproj_tensor_parallel_size",
     goals: ["tpot", "comm", "pitfall"],
-    statusByVersion: { "v0.30.0": "absent", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "absent",
+      "v0.32.0rc": "absent",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "int",
     defaultSummary:
       "1（v0.23.0 / v0.26.0rc / v0.30.0 尚无此字段，仅 main 分支新增；>1 仅限 model_type=glm5_next / glm5_next_text）",
@@ -1974,7 +2319,12 @@ const ADDITIONAL_CONFIG_KNOBS_PART3: readonly AscendKnobSpec[] = [
     entryKind: "additional_config",
     jsonPath: "gdn_internal_prefill_checkpoints",
     goals: ["memory", "ttft", "pitfall"],
-    statusByVersion: { "v0.30.0": "absent", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "absent",
+      "v0.32.0rc": "absent",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "bool",
     defaultSummary:
       "false（v0.23.0 / v0.26.0rc / v0.30.0 均无此字段，仅 main 分支新增；开启 GDN Prefill 内部分段检查点递推）",
@@ -2005,7 +2355,12 @@ const ADDITIONAL_CONFIG_KNOBS_PART3: readonly AscendKnobSpec[] = [
     entryKind: "additional_config",
     jsonPath: "sparse_kv_offload_config.enabled",
     goals: ["memory", "pitfall"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "bool",
     defaultSummary:
       "false（v0.23.0 尚无此字段，v0.26.0rc 起新增；仅限 Atlas A3 + BF16 主缓存 + 无 compress_ratios 的稀疏 MLA 模型，如 DeepSeek-V3.2-Exp）",
@@ -2039,7 +2394,12 @@ const ADDITIONAL_CONFIG_KNOBS_PART3: readonly AscendKnobSpec[] = [
     entryKind: "additional_config",
     jsonPath: "enable_kvpp",
     goals: ["memory", "comm", "pitfall"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "bool",
     defaultSummary:
       "false（v0.23.0 / v0.26.0rc 尚无此字段，v0.30.0 起新增；开启后派生 kvpp_config.size = TP × PCP）",
@@ -2069,7 +2429,12 @@ const ADDITIONAL_CONFIG_KNOBS_PART3: readonly AscendKnobSpec[] = [
     entryKind: "additional_config",
     jsonPath: "rl_config.sleep_mode_extra_cleanup",
     goals: ["memory", "pitfall"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "bool",
     defaultSummary: "false（仅在 rl_config.enabled=true 且 --enable-sleep-mode 下生效）",
     recommendedValues: [
@@ -2081,7 +2446,7 @@ const ADDITIONAL_CONFIG_KNOBS_PART3: readonly AscendKnobSpec[] = [
       "worker.py#L259-L303（main #L324-L332）门控为 rl_config.enabled and rl_config.sleep_mode_extra_cleanup；未开 rl_config.enabled 时静默跳过额外清理。",
     tradeoffZh:
       "需配合 rl_config.enabled=true（自动置 weight_nz_mode=0 并剥离 expandable_segments）与 --enable-sleep-mode 才生效。",
-    wikiPageId: "enable-sleep-mode-extra-cleanup",
+    wikiPageId: "vllm-ascend-for-rl",
     sources: [
       `vllm-ascend@${VA023}:vllm_ascend/ascend_config.py#L162-L166`,
       `vllm-ascend@${VA026}:vllm_ascend/ascend_config.py#L174-L178`,
@@ -2098,7 +2463,12 @@ const ADDITIONAL_CONFIG_KNOBS_PART3: readonly AscendKnobSpec[] = [
     entryKind: "additional_config",
     jsonPath: "eplb_config.expert_map_record_path",
     goals: ["comm", "pitfall"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "string",
     defaultSummary: "None（v0.30.0 MRv1 下传入时自动将 dynamic_eplb 置 True 且后缀必须为 .json）",
     recommendedValues: [
@@ -2128,7 +2498,12 @@ const ADDITIONAL_CONFIG_KNOBS_PART3: readonly AscendKnobSpec[] = [
     entryKind: "additional_config",
     jsonPath: "eplb_config.stair_config.rank_transfer_limit",
     goals: ["comm", "tpot", "pitfall"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "int",
     defaultSummary:
       "-1（v0.23.0 / v0.26.0rc 尚无此字段，v0.30.0 起新增；无单卡专家换入/换出数量上限，仅 MRv2 支持，有效值为 -1 或 >= 1）",
@@ -2159,7 +2534,12 @@ const ADDITIONAL_CONFIG_KNOBS_PART3: readonly AscendKnobSpec[] = [
     entryKind: "additional_config",
     jsonPath: "eplb_config.stair_config.cross_node_transfer_limit",
     goals: ["comm", "tpot", "pitfall"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "int",
     defaultSummary:
       "-1（v0.23.0 / v0.26.0rc 尚无此字段，v0.30.0 起新增；无跨机限制，0=禁止跨机迁移，有效值 >= -1，仅 MRv2）",
@@ -2190,7 +2570,12 @@ const ADDITIONAL_CONFIG_KNOBS_PART3: readonly AscendKnobSpec[] = [
     entryKind: "additional_config",
     jsonPath: "sparse_kv_offload_config.topk_buffer_size",
     goals: ["memory", "pitfall"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "int",
     defaultSummary:
       "-1（v0.23.0 尚无此字段，v0.26.0rc 起新增；自动按 (1+num_speculative_tokens)*2048 推导，必须 >= index_topk 且整除 block_size）",
@@ -2220,7 +2605,12 @@ const ADDITIONAL_CONFIG_KNOBS_PART3: readonly AscendKnobSpec[] = [
     entryKind: "additional_config",
     jsonPath: "sparse_kv_offload_config.keep_device_kv_cache",
     goals: ["memory", "pitfall"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "bool",
     defaultSummary:
       "false（v0.23.0 尚无此字段，v0.26.0rc 起新增；PD 混部调试才设为 true，生产 PD D 节点保持 false）",
@@ -2252,7 +2642,12 @@ const CLI_CORE_KNOBS: readonly AscendKnobSpec[] = [
     entryKind: "cli_core",
     cliFlag: "--kv-cache-dtype",
     goals: ["memory", "tpot", "pitfall"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "enum",
     defaultSummary: "auto（与权重精度一致；int8/fp8/mxfp8/turboquant_4bit_nc 均受硬件与量化条件约束）",
     recommendedValues: [
@@ -2282,7 +2677,12 @@ const CLI_CORE_KNOBS: readonly AscendKnobSpec[] = [
     entryKind: "cli_core",
     cliFlag: "--max-num-batched-tokens",
     goals: ["ttft", "memory"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "int",
     defaultSummary: "由性能模式/默认回退 tree 决定（Chunked Prefill 下常见 2048~8192）",
     recommendedValues: [
@@ -2303,7 +2703,12 @@ const CLI_CORE_KNOBS: readonly AscendKnobSpec[] = [
     entryKind: "cli_core",
     cliFlag: "--max-num-seqs",
     goals: ["tpot", "memory"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "int",
     defaultSummary: "由平台/CLI 默认配置决定（常设 128~256）",
     recommendedValues: [
@@ -2324,7 +2729,12 @@ const CLI_CORE_KNOBS: readonly AscendKnobSpec[] = [
     entryKind: "cli_core",
     cliFlag: "--gpu-memory-utilization",
     goals: ["memory"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "float",
     defaultSummary: "0.92（vLLM CacheConfig 默认 0.92，NPU 推荐 0.85~0.90 留余量）",
     recommendedValues: [
@@ -2349,7 +2759,12 @@ const CLI_CORE_KNOBS: readonly AscendKnobSpec[] = [
     entryKind: "cli_core",
     cliFlag: "--quantization",
     goals: ["memory", "tpot", "pitfall"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "enum",
     defaultSummary:
       "None（读取模型目录 quant_model_description.json 自动探测；显式启用 ModelSlim 需传 ascend）",
@@ -2380,7 +2795,12 @@ const CLI_CORE_KNOBS: readonly AscendKnobSpec[] = [
     entryKind: "cli_core",
     cliFlag: "--shutdown-timeout",
     goals: ["pitfall", "comm"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "int",
     defaultSummary: "0（vllm serve 默认 0；main shared_engram A2/A5 要求 > 0）",
     recommendedValues: [
@@ -2404,7 +2824,12 @@ const CLI_CORE_KNOBS: readonly AscendKnobSpec[] = [
     entryKind: "cli_core",
     cliFlag: "--kv-transfer-config",
     goals: ["comm", "memory", "pitfall"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "bool",
     defaultSummary: "false（v0.30.0 MooncakeConnectorV2 忽略该键；main V2 切换为 MooncakePushConnector）",
     recommendedValues: [
@@ -2434,7 +2859,12 @@ const CLI_CORE_KNOBS: readonly AscendKnobSpec[] = [
     entryKind: "cli_core",
     cliFlag: "--ec-transfer-config",
     goals: ["comm", "memory", "pitfall"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "int",
     defaultSummary:
       "8192（v0.23.0 / v0.26.0rc 尚无此字段，v0.30.0 起新增；合法区间 [2048, scheduler_config.max_num_batched_tokens]）",
@@ -2464,7 +2894,12 @@ const CLI_CORE_KNOBS: readonly AscendKnobSpec[] = [
     entryKind: "cli_core",
     cliFlag: "--enable-eplb",
     goals: ["comm", "tpot", "pitfall"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "bool",
     defaultSummary:
       "false（v0.23.0 / v0.26.0rc 仅支持旧版 EplbConfig 尚无此字段入口，v0.30.0 起支持上游 MRv2 异步 EPLB，依赖 Model Runner V2 与 MoE+EP）",
@@ -2492,7 +2927,12 @@ const CLI_CORE_KNOBS: readonly AscendKnobSpec[] = [
     entryKind: "cli_core",
     cliFlag: "--kv-transfer-config",
     goals: ["comm", "memory", "pitfall"],
-    statusByVersion: { "v0.30.0": "supported", main: "supported" },
+    statusByVersion: {
+      "v0.30.0": "supported",
+      "v0.32.0rc": "supported",
+      "v0.34.0": "supported",
+      main: "supported",
+    },
     valueType: "enum",
     defaultSummary: "PD 分离默认 MooncakeConnectorV2（细粒度 TP oproj/mlp>1 须包含 PreemptOffloadConnector）",
     recommendedValues: [

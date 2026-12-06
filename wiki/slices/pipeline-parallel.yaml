@@ -1,0 +1,59 @@
+pageId: pipeline-parallel
+baseline: releases/v0.30.0
+versions:
+  - releases/v0.30.0
+  - releases/v0.32.0rc
+  - releases/v0.34.0
+  - main
+updated: "2026-12-03"
+summary: >-
+  PP 分段公式 get_pp_indices、非末段 PPMissingLayer 削峰与 TP 切片点对点交接在四版本保持核心稳定；主要演进集中在 v0.32.0rc 移除上游 PassConfig.enable_sp 并收窄关闭段内拼接条件，以及 v0.34.0 起彻底删除一代运行器 V1（非末段统一返回 None、异步调度 max_concurrent_batches 无条件为 pp_size + 1）并移除动态分块 CPP（profiling_chunk_config）。
+matrix:
+  - aspect: "`NPUWorker` 段间收发与非末段返回路径"
+    cells:
+      releases/v0.30.0: "非首段异步 `irecv_tensor_dict` 封装 `AsyncIntermediateTensors`，非末段异步 `isend_tensor_dict`；区分二代 V2（返 `None`）与一代 V1（透传 `kv_connector_output`）；`enable_sp()` 关段内拼接 [C1]"
+      releases/v0.32.0rc: "延续 V2/V1 分流；关闭段内 `tp_group` 拼接条件收窄为 `use_v2_model_runner and enable_sp(vllm_config)` [C2]"
+      releases/v0.34.0: "一代运行器 V1 移除，非末段 `isend_tensor_dict` 后统一直接返回 `None`；关拼接统一判 `enable_sp(vllm_config)` [C5]"
+      main: "同 `v0.34.0`，非末段统一返回 `None` [C7]"
+  - aspect: "上游 `max_concurrent_batches` 在途微批上限"
+    cells:
+      releases/v0.30.0: "默认 `pp_size`；同时开启 `async_scheduling` 且使用二代运行器 V2 时扩为 `pp_size + 1`"
+      releases/v0.32.0rc: "延续默认 `pp_size`，仅 V2 运行器 + 异步调度扩为 `pp_size + 1` [C4]"
+      releases/v0.34.0: "全面切换二代运行器后，开启 `async_scheduling` 无条件返回 `pp_size + 1` [C6]"
+      main: "同 `v0.34.0`，开启异步调度即返回 `pp_size + 1`"
+  - aspect: "上游 `SP + PP > 1` 注入 `+rms_norm`"
+    cells:
+      releases/v0.30.0: "同开 `PassConfig.enable_sp`（序列并行 SP）与 `PP > 1` 静默追加 `+rms_norm`（显式传 `-rms_norm` 则告警）；昇腾稠密 SP 限 `PP = 1`，MoE+专家并行 EP 支持 `PP > 1`+SP"
+      releases/v0.32.0rc: "上游移除 `PassConfig.enable_sp`；昇腾侧由 `use_sequence_parallel_moe` 承接 MoE+EP 的 `PP > 1`+SP"
+      releases/v0.34.0: "延续无 `PassConfig.enable_sp`；MoE+EP 支持 `PP > 1`+SP，稠密 SP 仍限 `PP = 1`"
+      main: "同 `v0.34.0`"
+  - aspect: "动态切块流水线 CPP（`profiling_chunk_config`）"
+    cells:
+      releases/v0.30.0: "位于 `scheduler_config.profiling_chunk_config`，强制 `PP > 1`，配异步调度须启二代运行器 V2"
+      releases/v0.32.0rc: "延续 `profiling_chunk_config` 与 `PP > 1` 约束，新增与动态负载均衡 `DyntraLB` 的互斥校验 [C3]"
+      releases/v0.34.0: "已整体移除 `profiling_chunk_config` 与动态切块 CPP 调度器"
+      main: "延续移除状态"
+  - aspect: "Xlite / 稀疏卸载 / RoCE MoE / Mooncake 组合边界"
+    cells:
+      releases/v0.30.0: "Xlite 图与 `sparse_kv_offload_config` 均拒 `PP > 1`；`MooncakeConnectorV1` 限预填充/解码分离（P/D）的 `PP_D == 1`；跨机 RoCE MoE 禁 `PP > 1 × DP > 1`（无启动断言）"
+      releases/v0.32.0rc: "延续上述互斥、P/D `PP_D == 1` 与跨机 RoCE MoE 组合边界"
+      releases/v0.34.0: "延续上述互斥、P/D `PP_D == 1` 与跨机 RoCE MoE 组合边界"
+      main: "延续上述互斥、P/D `PP_D == 1` 与跨机 RoCE MoE 组合边界"
+notes: |
+  ### 升级关注点
+  - 从 `v0.30.0` 升级至 `v0.34.0+` 时，若启动参数或 JSON 中包含 `profiling_chunk_config`（动态分块 CPP），须先移除该字段，因为 `v0.34.0` 已删除该调度器。
+  - 从 `v0.32.0rc` 起上游已移除 `PassConfig.enable_sp`，在 `PP > 1` 下启用 MoE 序列并行请改走昇腾 `enable_flashcomm1`。
+  - 历史双机 16 卡 `GLM-5.3-Flash`（`db701c1f + 0fc695fc`）改切 `PP = 2` 时的 45 层 `[23, 22]` 异构切分与多流超连接（mHC）四路残差 `32 KiB/token` 段间交接推演已归档至 [GLM-5.3-Flash 分册四](glm-5-3-flash-parallel-comm.md#高阶并行耦合边界sp细粒度-tppp-段间交接与-dcp-与-kvpp)。
+sources:
+  - "vllm-ascend@c09d3e20:vllm_ascend/worker/worker.py#L775-L843"
+  - "vllm-ascend@8b228fa5:vllm_ascend/worker/worker.py#L883-L943"
+  - "vllm-ascend@8b228fa5:vllm_ascend/ascend_config.py#L740-L772"
+  - "vllm@5df63a72:vllm/config/vllm.py#L576-L588"
+  - "vllm-ascend@7f89bbb5:vllm_ascend/worker/worker.py#L971-L1017"
+  - "vllm@62d4bc3c:vllm/config/vllm.py#L559-L567"
+  - "vllm-ascend@9228f19e:vllm_ascend/worker/worker.py#L971-L1017"
+verified:
+  - releases/v0.30.0
+  - releases/v0.32.0rc
+  - releases/v0.34.0
+  - main

@@ -42,35 +42,35 @@
 
   <!-- Titles -->
   <g font-size="15" font-weight="700" fill="#17211f">
-    <text x="44" y="31">42U 算力机柜与机顶 ToR</text>
-    <text x="336" y="31">参数面 Rail Leaf + Spine</text>
+    <text x="44" y="31">42U 算力机柜与机顶交换机 ToR</text>
+    <text x="336" y="31">参数面轨优化（叶脊 Leaf+Spine）</text>
     <text x="634" y="31">并行条带存储 (Lustre / 3FS)</text>
-    <text x="44" y="545">机柜供电散热与 Scale-up 域</text>
+    <text x="44" y="545">机柜供电散热与机内高速域</text>
     <text x="336" y="545">独立业务与控制面网络</text>
-    <text x="634" y="545">通用 NAS 与冷源对象存储</text>
+    <text x="634" y="545">网络存储 NAS 与冷源对象存储</text>
   </g>
 
   <!-- Subtitles -->
   <g font-size="13" fill="#4d5652">
     <text x="44" y="55">每柜堆叠多台 4U/8U/10U 推理节点</text>
     <text x="44" y="77">单柜功耗墙决定风冷与液冷装机密度</text>
-    <text x="44" y="99" fill="#936300">机顶 ToR 就近汇聚柜内服务器网口</text>
+    <text x="44" y="99" fill="#936300">机顶交换机就近汇聚柜内服务器网口</text>
 
-    <text x="336" y="55">RoCEv2（配 PFC+ECN）或 IB 无损网</text>
-    <text x="336" y="77">按卡号分轨接入 Rail Leaf 减跨 Spine 跳</text>
-    <text x="336" y="99" fill="#7a3a6a">专跑跨机 EP、PP 与 PD KV 传输</text>
+    <text x="336" y="55">无损以太网 RoCEv2（防丢包+降速）</text>
+    <text x="336" y="77">按卡号分轨接入叶交换机，减少跨脊跳</text>
+    <text x="336" y="99" fill="#7a3a6a">专跑跨机专家并行、流水线与 KV 传输</text>
 
-    <text x="634" y="55">多存储节点 NVMe 条带聚合百 GB/s+</text>
-    <text x="634" y="77">支持 RDMA 绕过内核，抗并发读盘</text>
+    <text x="634" y="55">多存储节点固态盘条带聚合百 GB/s+</text>
+    <text x="634" y="77">支持远程直存 RDMA 绕过内核读盘</text>
     <text x="634" y="99" fill="#3a4f93">承载共享模型权重与外置 KV 落盘</text>
 
-    <text x="44" y="569">双路竖装 PDU 供电 + 前后冷热通道</text>
-    <text x="44" y="591">超节点机柜经 UB / NVLink 扩宽高速域</text>
-    <text x="44" y="613" fill="#66716d">机内高频 TP 尽量锁在 Scale-up 域</text>
+    <text x="44" y="569">双路配电 PDU 供电 + 前后冷热通道</text>
+    <text x="44" y="591">超节点经统一总线 UB / NVLink 扩域</text>
+    <text x="44" y="613" fill="#66716d">高频张量并行 TP 尽量锁在机内高速域</text>
 
-    <text x="336" y="569">承载 API 请求、K8s 探针与 ZMQ 信号</text>
-    <text x="336" y="591">物理隔离于参数面，不触发 PFC 反压</text>
-    <text x="336" y="613" fill="#065f56">另设带外 iBMC 专管上下电与告警</text>
+    <text x="336" y="569">承载 API 请求、容器编排 K8s 探针与事件</text>
+    <text x="336" y="591">与参数面物理隔离，不触发流控反压</text>
+    <text x="336" y="613" fill="#065f56">另设带外管理口 iBMC 管上下电告警</text>
 
     <text x="634" y="569">通用 NAS 适合小规模配置与共享目录</text>
     <text x="634" y="591">对象存储（OBS/S3）做便宜无限冷仓库</text>

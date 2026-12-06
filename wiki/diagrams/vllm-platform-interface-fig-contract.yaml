@@ -1,8 +1,8 @@
 mode: native-svg
 id: vllm-platform-interface-fig-contract
 caption: >-
-  上游 Platform 惰性仲裁决策树与契约扩张规模：左侧画出首次访问 current_platform 时的多分支仲裁流（v0.30.0 显式 CPU 目标直通 → 同轮探测 5 个内置候选与外部 OOT 插件并分别收集激活列表 → 先按外部 OOT 数量 1 / ≥2 / 0 仲裁，无外部激活再看内置 1 / ≥2 / 0 → UnspecifiedPlatform 兜底与进程缓存）；右侧以问答对照表并排对比 CUDA 与 NPU 回答同一契约的差异，底部用比例条呈现 Platform 方法数（78 → 82 → 84 → 92）与 current_platform 引用规模的持续扩张。
-size: [900, 500]
+  上游 Platform 惰性仲裁决策树与四版本接口规模：左侧画出首次访问当前平台单例时的决策流程（先看是否显式指定 CPU 目标直通 → 再同轮探测 5 个内置硬件候选与所有外部硬件插件 → 先按外部插件激活数 1 / ≥2 / 0 仲裁，无外部激活再看内置 1 / ≥2 / 0 → 均无激活时退回兜底占位类 UnspecifiedPlatform）；右侧对照英伟达 CUDA 与昇腾 NPU 对同一组启动问题的回答，底部以比例条展示四版本窗口内 Platform 接口方法数（84 → 89 → 93 → 95）与上游调用行数的持续扩张。
+size: [900, 536]
 pins:
   - source: 'vllm@ced6857a:vllm/platforms/__init__.py#L233-L320'
     symbols: [resolve_current_platform_cls_qualname, _current_platform]

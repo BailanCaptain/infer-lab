@@ -55,7 +55,8 @@ const DIM = "var(--color-ink-muted, #5b6763)";
 const SURFACE = "var(--color-surface, #fbfaf6)";
 const INVERSE = "var(--color-ink-inverse, #ffffff)";
 const FONT = "'Inter Variable','Noto Sans SC',system-ui,sans-serif";
-export const MONO = "'JetBrains Mono',ui-monospace,monospace";
+export const MONO =
+  "'JetBrains Mono',Consolas,Menlo,'Noto Sans SC','PingFang SC','Microsoft YaHei',monospace";
 
 /** 反引号在图上没有意义，漏出来就是画在图上的一个符号——一律去掉。 */
 export function esc(t: string): string {

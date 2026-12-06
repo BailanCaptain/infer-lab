@@ -12,6 +12,7 @@ import {
   type FactDispositionEntry,
 } from "../../src/content/wiki/drop";
 import { ID_RE, parseRawRef, tocPlacementSchema } from "../../src/content/wiki/schema";
+import { parseVersionSlice } from "../../src/content/wiki/slices";
 import { runBuild } from "./build";
 import { textChunks } from "./context-window";
 import { diagramRefs, loadDiagrams } from "./diagrams";
@@ -127,6 +128,7 @@ const generatedSchema = z
     text: z.string().min(1),
     diagrams: z.array(dropDiagramInputSchema),
     revision: revisionSchema.nullable(),
+    slice: z.string().min(1).optional(),
   })
   .strict();
 const editedSchema = z
@@ -138,6 +140,7 @@ const editedSchema = z
     ),
     diagrams: z.array(dropDiagramInputSchema),
     revision: revisionSchema.nullable(),
+    slice: z.string().min(1).optional(),
   })
   .strict();
 const outlineSchema = z
@@ -4744,6 +4747,7 @@ export async function integrateDrop(
     });
   }
   const generated: { path: string; text: string }[] = [];
+  const generatedSlices: { path: string; text: string }[] = [];
   const diagramIds = new Set<string>();
   for (const target of plans) {
     signal.throwIfAborted();
@@ -4779,7 +4783,7 @@ export async function integrateDrop(
     }
     const v4FactClause =
       session.protocol === 4
-        ? "editorial 或 supersede 必须闭合每条原子事实及版本/硬件/数值/否定限定条件的去向（保留在本页正文或对照源码、在 supersede.claims 逐条声明替代、或迁往同批生成的目标页并附真实标题锚点链接）；严禁静默删减限定条件或无角标句子。writingChecks.advisoryRules（calc-density、stacked-blocks、diagram-first、hedge-ratio）仅作教学可读性建议而非硬拦截，按讲解需要自然组织图、算例与表格，严禁为压低词语统计比例而删减真实条件。正文 Markdown 链接若引用本批快照须写 ../raw/sha256-...md（raw:sha256-...#L1-L2 仅用于 frontmatter sources）。"
+        ? "editorial/supersede 按五出口守恒闭合每条事实及限定条件（retained 保留、superseded 声明替代、migrated 同批迁页带锚点、moved-to-slice 迁入可选 slice 切片、retired-window 仅限退市 v0.23/v0.26/rc2），禁静默删减；写法 1A 边界表置于对照源码前，四版矩阵可由可选字段 slice（wiki/slices/<id>.yaml）输出。advisoryRules 仅作建议，勿为凑比例删条件；正文引快照写 ../raw/sha256-...md。"
         : "";
     const targetFormat =
       session.protocol === 3
@@ -5018,6 +5022,7 @@ ${diagramOutputClause}`;
         } else {
           draft = result.text;
           mergeRevision(result.revision);
+          if (result.slice) output.slice = result.slice;
           for (const diagram of result.diagrams) {
             output.diagrams = output.diagrams.filter((d) => d.id !== diagram.id);
             output.diagrams.push(diagram);
@@ -5069,6 +5074,7 @@ ${diagramOutputClause}`;
           });
           edits.push(...result.edits);
           mergeRevision(result.revision);
+          if (result.slice) output.slice = result.slice;
           for (const diagram of result.diagrams) {
             output.diagrams = output.diagrams.filter((d) => d.id !== diagram.id);
             output.diagrams.push(diagram);
@@ -5135,6 +5141,16 @@ ${diagramOutputClause}`;
     text = text.replace(/^evidence: ([A-Z])$/m, 'evidence: "$1"');
     replaceText(stage, `wiki/${target.path}`, text);
     generated.push({ path: target.path, text });
+    if (output.slice && session.protocol === 4) {
+      const cleanSlice = sanitizeRawInput(output.slice);
+      if (cleanSlice.blocked) throw new Error(`版本切片包含不允许的操作内容：${pid}`);
+      const parsedSlice = parseVersionSlice(output.slice, pid);
+      if (parsedSlice.sources.some((s) => !providedRef(s)))
+        throw new Error(`版本切片来源校验失败：slices/${pid}.yaml 含未提供来源`);
+      const sliceRel = `slices/${pid}.yaml`;
+      replaceText(stage, `wiki/${sliceRel}`, output.slice);
+      generatedSlices.push({ path: sliceRel, text: output.slice });
+    }
     for (const diagram of output.diagrams) {
       if (diagramIds.has(diagram.id)) throw new Error(`图规格校验失败：共享图重复写入：${diagram.id}`);
       diagramIds.add(diagram.id);
@@ -5146,11 +5162,20 @@ ${diagramOutputClause}`;
     }
   }
   const sortedGenerated = [...generated].sort((a, b) => `wiki/${a.path}`.localeCompare(`wiki/${b.path}`));
-  const siblingWrites = sortedGenerated.map((g) => ({
-    path: `wiki/${g.path}`,
-    before: base.get(`wiki/${g.path}`) ?? null,
-    after: g.text,
-  }));
+  const siblingWrites = [
+    ...sortedGenerated.map((g) => ({
+      path: `wiki/${g.path}`,
+      before: base.get(`wiki/${g.path}`) ?? null,
+      after: g.text,
+    })),
+    ...generatedSlices
+      .sort((a, b) => `wiki/${a.path}`.localeCompare(`wiki/${b.path}`))
+      .map((s) => ({
+        path: `wiki/${s.path}`,
+        before: base.get(`wiki/${s.path}`) ?? null,
+        after: s.text,
+      })),
+  ];
   const factDispositions: FactDispositionEntry[] = [];
   const assetPaths = [...targets]
     .map((p) => `wiki/${p}`)
@@ -5258,7 +5283,7 @@ ${diagramOutputClause}`;
           ...checkData,
         },
         checkRanges,
-        `${jsonOnly} ${FACT_DISPOSITION_CHECK_RULES} 返回 {"verdicts":[{"index":0,"preserved":true,"outlet":"retained|migrated","targetQuote":"候选页逐字引文","targetPage":"仅migrated填","targetAnchor":"仅migrated填","reason":"核对依据"}],"contradictions":[{"a":"页id","b":"页id","note":"证据与条件"}],"report":"核对依据与限制"}。`,
+        `${jsonOnly} ${FACT_DISPOSITION_CHECK_RULES} 返回 {"verdicts":[{"index":0,"preserved":true,"outlet":"retained|migrated|moved-to-slice|retired-window","targetQuote":"除retired-window外必填逐字引文","targetPage":"仅migrated填","targetAnchor":"仅migrated或moved-to-slice可选填","reason":"核对依据"}],"contradictions":[{"a":"页id","b":"页id","note":"证据与条件"}],"report":"核对依据与限制"}。`,
         dropFactCheckSchema,
       );
       session.conflicts.push(...result.contradictions);
@@ -5278,12 +5303,17 @@ ${diagramOutputClause}`;
       const semanticSealed: FactDispositionEntry[] = [];
       for (const pending of plan.pendingUnits) {
         const v = result.verdicts.find((item) => item.index === pending.index);
-        if (!v?.preserved || !v.outlet || !v.targetQuote) {
+        const needsQuote = v?.outlet !== "retired-window";
+        if (!v?.preserved || !v.outlet || (needsQuote && !v.targetQuote)) {
           failures.push(`${pending.fact}（${v?.reason ?? "未提供复核结论"}）`);
           continue;
         }
         const targetHash =
-          v.outlet === "migrated" && v.targetPage ? plan.siblings.get(v.targetPage)?.hash : undefined;
+          v.outlet === "migrated" && v.targetPage
+            ? plan.siblings.get(v.targetPage)?.hash
+            : v.outlet === "moved-to-slice"
+              ? plan.siblingSlices.get(pid)?.hash
+              : undefined;
         semanticSealed.push({
           pageId: pid,
           baseHash: plan.baseHash,
@@ -5292,7 +5322,7 @@ ${diagramOutputClause}`;
           ...(pending.context ? { context: pending.context } : {}),
           outlet: v.outlet,
           verification: "semantic-check",
-          targetQuote: v.targetQuote,
+          ...(v.targetQuote ? { targetQuote: v.targetQuote } : {}),
           ...(v.targetPage ? { targetPage: v.targetPage } : {}),
           ...(v.targetAnchor ? { targetAnchor: v.targetAnchor } : {}),
           ...(targetHash ? { targetCandidateHash: targetHash } : {}),

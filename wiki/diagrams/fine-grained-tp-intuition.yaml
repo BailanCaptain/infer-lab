@@ -22,7 +22,7 @@ items:
   - { at: [782, 112], size: [108, 40], text: 收集 → 送回, tone: comm }
   - { at: [782, 182], size: [108, 40], text: 不通信, style: plain }
   - { at: [782, 252], size: [108, 40], text: 收集 → 送回, tone: comm }
-  - { at: [782, 318], size: [108, 48], text: dispatch, sub: combine, tone: comm, style: faded }
+  - { at: [782, 318], size: [108, 48], text: 跨卡派发, sub: 收回合并, tone: comm, style: faded }
   - { at: [782, 392], size: [108, 40], text: 收集 → 送回, tone: comm }
 grids:
   # ---- 词表嵌入：2 卡一组，两组
@@ -52,8 +52,8 @@ grids:
     tone: weight
     style: solid
     cells:
-      - { at: [0, 0], text: MLP 1/2 }
-      - { at: [0, 1], text: MLP 2/2 }
+      - { at: [0, 0], text: 稠密前馈 1/2 }
+      - { at: [0, 1], text: 稠密前馈 2/2 }
   - at: [475, 250]
     rows: 1
     cols: 2
@@ -61,8 +61,8 @@ grids:
     tone: weight
     style: solid
     cells:
-      - { at: [0, 0], text: MLP 1/2 }
-      - { at: [0, 1], text: MLP 2/2 }
+      - { at: [0, 0], text: 稠密前馈 1/2 }
+      - { at: [0, 1], text: 稠密前馈 2/2 }
   # ---- lm_head：4 卡一组
   - at: [175, 390]
     rows: 1
@@ -81,6 +81,6 @@ texts:
   - { at: [20, 137], text: 词表嵌入 · 2 卡一组, strong: true, size: 13 }
   - { at: [20, 207], text: attention · 不分组, strong: true, size: 13 }
   - { at: [20, 277], text: 稠密 MLP · 2 卡一组, strong: true, size: 13 }
-  - { at: [20, 347], text: 路由专家 · EP, strong: true, size: 13 }
+  - { at: [20, 347], text: 路由专家 · 专家并行 EP, strong: true, size: 13 }
   - { at: [20, 417], text: lm_head · 4 卡一组, strong: true, size: 13 }
   - { at: [450, 478], text: 按模块另设分组；普通 TP 中也有复制分量，并非所有权重一律均分, anchor: middle, note: true }

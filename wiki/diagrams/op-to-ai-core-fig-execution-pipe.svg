@@ -17,7 +17,7 @@
   </defs>
 
   <text x="16" y="28" font-size="16" font-weight="700" fill="#17211f">① Host 侧：C++ 预分配三输出 → Host Tiling 分核分块（以 10 行、4 个 Vector 核为例）</text>
-  <text x="16" y="50" font-size="13.5" fill="#66716d">GLM 无 residual 时直调 npu_rms_norm</text>
+  <text x="16" y="50" font-size="13.5" fill="#66716d">无 residual 实参（如首层输入归一化）直调 npu_rms_norm</text>
 
   <g transform="translate(0, 18)">
   <!-- Stage 1: Python / C++ Adapter -->
@@ -120,6 +120,6 @@
   <text x="30" y="505" font-size="13.5" fill="#17211f"><tspan font-weight="700" fill="#7a3a6a">Cube vs Vector：</tspan>RMSNorm 主体在 Vector；矩阵乘才进 Cube</text>
 
   <rect x="460" y="476" width="424" height="48" rx="6" fill="#ece9df" stroke="#b8bcb5" stroke-width="1.2"/>
-  <text x="474" y="505" font-size="13.5" fill="#17211f"><tspan font-weight="700" fill="#3a4f93">Tiling ≠ KV Block：</tspan>前者分算子行块，后者由 A3 块表管历史</text>
+  <text x="474" y="505" font-size="13.5" fill="#17211f"><tspan font-weight="700" fill="#3a4f93">Tiling ≠ KV Block：</tspan>前者分算子行块，后者由块表管 KV 历史</text>
   </g>
 </svg>

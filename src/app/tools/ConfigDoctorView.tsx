@@ -23,17 +23,19 @@ import {
 import {
   analyzePdUpgradeRadar,
   analyzeSingleUpgradeRadar,
-  LEGACY_V023_MIGRATION_SAMPLE_CMD,
   type UpgradeImpactSeverity,
   type UpgradeRadarReport,
   type UpgradeTargetVersion,
+  V030_TO_V034_MIGRATION_SAMPLE_CMD,
 } from "../../sim/doctor/upgradeRadar";
-import type {
-  AscendFamily,
-  CouplingCheckInput,
-  EnvVarClassification,
-  RuleJudgment,
-  RuleVersion,
+import {
+  type AscendFamily,
+  type AscendTargetVersion,
+  type CouplingCheckInput,
+  type EnvVarClassification,
+  isAscendTargetVersion,
+  type RuleJudgment,
+  type RuleVersion,
 } from "../../sim/rules";
 import { buildHardwareDeployHrefFromCommand } from "../model/hardwareDeployOverlay";
 import { useOptionalWikiAssistant } from "../wiki/assistant-context";
@@ -68,7 +70,7 @@ interface PendingDoctor3dReturn {
   readonly decodeCommandText: string;
   readonly hardwareFamily: AscendFamily;
   readonly decodeHardwareFamily: AscendFamily;
-  readonly version: Extract<RuleVersion, "v0.30.0" | "main">;
+  readonly version: AscendTargetVersion;
   readonly fromVersion?: LegacyUpgradeFromVersion | undefined;
   readonly crossNodeRoce: boolean;
   readonly modelHint: ModelHintKey;
@@ -174,15 +176,19 @@ const HARDWARE_OPTIONS: ReadonlyArray<{ value: AscendFamily; label: string }> = 
   { value: "A5", label: "Ascend 950 (A5)" },
 ];
 
-const VERSION_OPTIONS: ReadonlyArray<{ value: Extract<RuleVersion, "v0.30.0" | "main">; label: string }> = [
+const VERSION_OPTIONS: ReadonlyArray<{ value: AscendTargetVersion; label: string }> = [
   { value: "v0.30.0", label: "v0.30.0 (c09d3e20)" },
-  { value: "main", label: "main (8d6180e2)" },
+  { value: "v0.32.0rc", label: "v0.32.0rc (8b228fa5)" },
+  { value: "v0.34.0", label: "v0.34.0 (7f89bbb5)" },
+  { value: "main", label: "main (9228f19e)" },
 ];
 
 const UPGRADE_FROM_OPTIONS: ReadonlyArray<{ value: "" | LegacyUpgradeFromVersion; label: string }> = [
   { value: "", label: "关闭" },
-  { value: "v0.23.0", label: "从 v0.23.0 (2c59ff10) 升级" },
+  { value: "v0.30.0", label: "从 v0.30.0 (c09d3e20) 升级" },
+  { value: "v0.32.0rc", label: "从 v0.32.0rc (8b228fa5) 升级" },
   { value: "v0.26.0rc", label: "从 v0.26.0rc (2ed6cbba) 升级" },
+  { value: "v0.23.0", label: "从 v0.23.0 (2c59ff10) 升级" },
 ];
 
 const UPGRADE_SEVERITY_META: Readonly<
@@ -768,7 +774,7 @@ interface InitialDoctorState {
   activePresetId: string;
   hardwareFamily: AscendFamily;
   decodeHardwareFamily: AscendFamily;
-  version: Extract<RuleVersion, "v0.30.0" | "main">;
+  version: AscendTargetVersion;
   commandText: string;
   prefillCommandText: string;
   decodeCommandText: string;
@@ -802,7 +808,7 @@ function resolveInitialState(effectiveMode: DoctorMode, initialPresetId?: string
       activePresetId: matchedPd.id,
       hardwareFamily: matchedPd.hardwareFamily,
       decodeHardwareFamily: matchedPd.decodeHardwareFamily ?? matchedPd.hardwareFamily,
-      version: matchedPd.version === "main" ? "main" : "v0.30.0",
+      version: isAscendTargetVersion(matchedPd.version) ? matchedPd.version : "v0.30.0",
       commandText: fallbackFullSingle.command,
       prefillCommandText: matchedPd.prefillCommand,
       decodeCommandText: matchedPd.decodeCommand,
@@ -820,7 +826,7 @@ function resolveInitialState(effectiveMode: DoctorMode, initialPresetId?: string
     activePresetId: matchedSingle.id,
     hardwareFamily: matchedSingle.hardwareFamily,
     decodeHardwareFamily: matchedSingle.hardwareFamily,
-    version: matchedSingle.version === "main" ? "main" : "v0.30.0",
+    version: isAscendTargetVersion(matchedSingle.version) ? matchedSingle.version : "v0.30.0",
     commandText: matchedSingle.command,
     prefillCommandText: fallbackPd.prefillCommand,
     decodeCommandText: fallbackPd.decodeCommand,
@@ -892,7 +898,7 @@ function resolveDoctorViewState(
       activePresetId: fallbackPd.id,
       hardwareFamily: hw,
       decodeHardwareFamily: query.decodeHardwareFamily ?? fallbackPd.decodeHardwareFamily ?? hw,
-      version: query.version ?? (fallbackPd.version === "main" ? "main" : "v0.30.0"),
+      version: query.version ?? (isAscendTargetVersion(fallbackPd.version) ? fallbackPd.version : "v0.30.0"),
       fromVersion: query.fromVersion,
       prefillCommandText: fallbackPd.prefillCommand,
       decodeCommandText: fallbackPd.decodeCommand,
@@ -968,7 +974,7 @@ export function ConfigDoctorView({
   const [decodeHardwareFamily, setDecodeHardwareFamily] = useState<AscendFamily>(
     initial.decodeHardwareFamily,
   );
-  const [version, setVersion] = useState<Extract<RuleVersion, "v0.30.0" | "main">>(initial.version);
+  const [version, setVersion] = useState<AscendTargetVersion>(initial.version);
   const [fromVersion, setFromVersion] = useState<LegacyUpgradeFromVersion | undefined>(initial.fromVersion);
   const [crossNodeRoce, setCrossNodeRoce] = useState<boolean>(initial.crossNodeRoce);
   const [modelHint, setModelHint] = useState<ModelHintKey>(initial.modelHint);
@@ -1150,10 +1156,10 @@ export function ConfigDoctorView({
   const lastSharedEnvSeqRef = useRef<number>(0);
   const prevDoctorEnvRef = useRef<{
     hardwareFamily: AscendFamily;
-    version: Extract<RuleVersion, "v0.30.0" | "main">;
+    version: AscendTargetVersion;
   }>({
     hardwareFamily,
-    version: version === "main" ? "main" : "v0.30.0",
+    version: isAscendTargetVersion(version) ? version : "v0.30.0",
   });
 
   useEffect(() => {
@@ -1184,7 +1190,7 @@ export function ConfigDoctorView({
 
   useEffect(() => {
     if (embedded || !isDoctorRouteActive) return;
-    const curVer: Extract<RuleVersion, "v0.30.0" | "main"> = version === "main" ? "main" : "v0.30.0";
+    const curVer: AscendTargetVersion = isAscendTargetVersion(version) ? version : "v0.30.0";
     const prev = prevDoctorEnvRef.current;
     const envChanged = prev.hardwareFamily !== hardwareFamily || prev.version !== curVer;
     if (envChanged) {
@@ -1429,7 +1435,7 @@ export function ConfigDoctorView({
 
   const upgradeRadarReport: UpgradeRadarReport | null = useMemo(() => {
     if (effectiveMode !== "full" || !fromVersion) return null;
-    const targetVer: UpgradeTargetVersion = version === "main" ? "main" : "v0.30.0";
+    const targetVer: UpgradeTargetVersion = isAscendTargetVersion(version) ? version : "v0.30.0";
     if (effectiveTopology === "pd") {
       return analyzePdUpgradeRadar(
         pdReport?.prefill.parsed ?? prefillCommandText,
@@ -1463,7 +1469,7 @@ export function ConfigDoctorView({
 
   const doctorHardwareHref = useMemo(() => {
     if (effectiveTopology !== "single") return null;
-    const ver: Extract<RuleVersion, "v0.30.0" | "main"> = effectiveVersion === "main" ? "main" : "v0.30.0";
+    const ver: AscendTargetVersion = isAscendTargetVersion(effectiveVersion) ? effectiveVersion : "v0.30.0";
     const curCliModel = extractNormalizedCliModel(commandText);
     const matchesHandoff = Boolean(activeHandoffCtx && activeHandoffCtx.cliModel === curCliModel);
     const handoffCardMatchesFamily =
@@ -1489,7 +1495,7 @@ export function ConfigDoctorView({
 
   const doctorPrefillHardwareHref = useMemo(() => {
     if (effectiveTopology !== "pd") return null;
-    const ver: Extract<RuleVersion, "v0.30.0" | "main"> = effectiveVersion === "main" ? "main" : "v0.30.0";
+    const ver: AscendTargetVersion = isAscendTargetVersion(effectiveVersion) ? effectiveVersion : "v0.30.0";
     const baseHref = buildHardwareDeployHrefFromCommand(prefillCommandText, {
       hardwareFamily,
       version: ver,
@@ -1502,7 +1508,7 @@ export function ConfigDoctorView({
 
   const doctorDecodeHardwareHref = useMemo(() => {
     if (effectiveTopology !== "pd") return null;
-    const ver: Extract<RuleVersion, "v0.30.0" | "main"> = effectiveVersion === "main" ? "main" : "v0.30.0";
+    const ver: AscendTargetVersion = isAscendTargetVersion(effectiveVersion) ? effectiveVersion : "v0.30.0";
     const baseHref = buildHardwareDeployHrefFromCommand(decodeCommandText, {
       hardwareFamily: decodeHardwareFamily,
       version: ver,
@@ -1624,7 +1630,7 @@ export function ConfigDoctorView({
     setHandoffModelCtx(null);
     setHandoffSourceLabel(null);
     if (effectiveMode === "full") {
-      setVersion(preset.version === "main" ? "main" : "v0.30.0");
+      setVersion(isAscendTargetVersion(preset.version) ? preset.version : "v0.30.0");
     }
   };
 
@@ -1635,7 +1641,7 @@ export function ConfigDoctorView({
     setActivePresetId(preset.id);
     setHardwareFamily(preset.hardwareFamily);
     setDecodeHardwareFamily(preset.decodeHardwareFamily ?? preset.hardwareFamily);
-    setVersion(preset.version === "main" ? "main" : "v0.30.0");
+    setVersion(isAscendTargetVersion(preset.version) ? preset.version : "v0.30.0");
     setPrefillCommandText(preset.prefillCommand);
     setDecodeCommandText(preset.decodeCommand);
     setIsSharedCommandFromUrl(false);
@@ -1755,9 +1761,10 @@ export function ConfigDoctorView({
     setTopology("single");
     setActivePresetId("");
     setHardwareFamily("A2");
-    if (!fromVersion) setFromVersion("v0.23.0");
+    if (!fromVersion) setFromVersion("v0.30.0");
+    if (version === "v0.30.0") setVersion("v0.34.0");
     setSecondaryOptionsOpen(true);
-    setCommandText(LEGACY_V023_MIGRATION_SAMPLE_CMD);
+    setCommandText(V030_TO_V034_MIGRATION_SAMPLE_CMD);
     setIsSharedCommandFromUrl(false);
     setShareNotice(null);
     setFindingFilter("all");
@@ -1834,7 +1841,8 @@ export function ConfigDoctorView({
             <div className="wt-title-row">
               <h2 className="wt-title">{displayTitle}</h2>
               <span className="wt-baseline-pill">
-                基线: {effectiveVersion === "main" ? "main (8d6180e2)" : "v0.30.0 (c09d3e20)"}
+                基线:{" "}
+                {VERSION_OPTIONS.find((opt) => opt.value === effectiveVersion)?.label ?? "v0.30.0 (c09d3e20)"}
               </span>
               {effectiveMode === "full" && (
                 <button
@@ -2063,7 +2071,7 @@ export function ConfigDoctorView({
                 data-testid="doctor-version-select"
                 value={version}
                 onChange={(e) => {
-                  setVersion(e.target.value as Extract<RuleVersion, "v0.30.0" | "main">);
+                  setVersion(e.target.value as AscendTargetVersion);
                   setShareNotice(null);
                 }}
               >
@@ -2115,7 +2123,11 @@ export function ConfigDoctorView({
                   value={fromVersion ?? ""}
                   onChange={(e) => {
                     const val = e.target.value;
-                    setFromVersion(val === "v0.23.0" || val === "v0.26.0rc" ? val : undefined);
+                    setFromVersion(
+                      val === "v0.30.0" || val === "v0.32.0rc" || val === "v0.26.0rc" || val === "v0.23.0"
+                        ? val
+                        : undefined,
+                    );
                     setShareNotice(null);
                   }}
                 >
@@ -2267,7 +2279,7 @@ export function ConfigDoctorView({
                   decodeCommandText,
                   hardwareFamily,
                   decodeHardwareFamily,
-                  version: effectiveVersion === "main" ? "main" : "v0.30.0",
+                  version: isAscendTargetVersion(effectiveVersion) ? effectiveVersion : "v0.30.0",
                   ...(effectiveMode === "full"
                     ? {
                         fromVersion,
@@ -2300,14 +2312,14 @@ export function ConfigDoctorView({
               onClick={() => {
                 sharedWorkbenchEnvStore.update({
                   hardwareFamily,
-                  version: effectiveVersion === "main" ? "main" : "v0.30.0",
+                  version: isAscendTargetVersion(effectiveVersion) ? effectiveVersion : "v0.30.0",
                   lastCommandText: commandText,
                   lastCommandSource: "检查命令",
                 });
                 workbenchHandoffStore.sendToKnobs({
                   commandText,
                   hardwareFamily,
-                  version: effectiveVersion === "main" ? "main" : "v0.30.0",
+                  version: isAscendTargetVersion(effectiveVersion) ? effectiveVersion : "v0.30.0",
                   sourceLabel: "检查命令",
                 });
                 if (onNavigateToKnobs) {
@@ -2335,7 +2347,7 @@ export function ConfigDoctorView({
                   decodeCommandText,
                   hardwareFamily,
                   decodeHardwareFamily,
-                  version: effectiveVersion === "main" ? "main" : "v0.30.0",
+                  version: isAscendTargetVersion(effectiveVersion) ? effectiveVersion : "v0.30.0",
                   fromVersion,
                   crossNodeRoce,
                   modelHint,
@@ -2364,7 +2376,7 @@ export function ConfigDoctorView({
                   decodeCommandText,
                   hardwareFamily,
                   decodeHardwareFamily,
-                  version: effectiveVersion === "main" ? "main" : "v0.30.0",
+                  version: isAscendTargetVersion(effectiveVersion) ? effectiveVersion : "v0.30.0",
                   fromVersion,
                   crossNodeRoce,
                   modelHint,

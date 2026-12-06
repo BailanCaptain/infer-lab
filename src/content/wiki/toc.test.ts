@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import registryJson from "./registry.json";
-import { registrySchema } from "./schema";
+import { registrySchema, TOC_PART_IDS } from "./schema";
 import {
+  ACTS,
   buildToc,
   CORE_26_IDS,
   CURATED_PAGE_IDS,
+  groupTocByAct,
   hasCuratedTocPlacement,
   pageTrack,
   partNumeral,
@@ -32,7 +34,7 @@ const locations = (pages: TocPage[]) =>
     ),
   );
 
-describe("buildToc · 184 篇零倒挂知识主题目录", () => {
+describe("buildToc · 四幕 13 章零倒挂知识主题目录", () => {
   it("将 mla / sparse-attention / linear-attention 后移至 inference 的 kv-cache 之后，消除前置倒挂", () => {
     const rows = locations([
       page("tensor-parallel"),
@@ -56,7 +58,7 @@ describe("buildToc · 184 篇零倒挂知识主题目录", () => {
     ]);
   });
 
-  it("09 旗舰异构模型全案 cases 承载双机与百万上下文全案，独立于基础分布式并行与架构章节", () => {
+  it("10 旗舰异构模型全案 cases 承载 GLM 分册与百万上下文全案，独立于基础分布式并行与引擎章节", () => {
     const rows = locations([
       page("glm-5-3-flash-two-node"),
       page("collective-communication"),
@@ -64,6 +66,7 @@ describe("buildToc · 184 篇零倒挂知识主题目录", () => {
       page("glm-5-3-flash"),
       page("one-request"),
       page("concurrent-requests"),
+      page("glm-5-3-flash-kv-and-mtp"),
     ]);
     expect(rows.filter((p) => p.part === "distributed").map((p) => p.id)).toEqual([
       "collective-communication",
@@ -74,6 +77,7 @@ describe("buildToc · 184 篇零倒挂知识主题目录", () => {
       "glm-5-3-flash-two-node",
       "one-request",
       "concurrent-requests",
+      "glm-5-3-flash-kv-and-mtp",
     ]);
     expect(rows.find((p) => p.id === "glm-5-3-flash-two-node")).toMatchObject({
       part: "cases",
@@ -81,31 +85,60 @@ describe("buildToc · 184 篇零倒挂知识主题目录", () => {
     });
   });
 
-  it("阅读指南与 Wave 1 概览页排在最前，Ch1 拆分为「概念起步」与「新模型上线速查」（hf-model-anatomy 在 ascend-model-onboarding 之前）", () => {
-    const input = [page("vllm-v1-shape"), page("learning-guide"), page("sampling")];
+  it("01 穿过模型以 request-overview 开门，上线三步曲归位至 07 onboarding，vllm-v1-shape 归位至 03 execution", () => {
+    const input = [page("vllm-v1-shape"), page("request-overview"), page("sampling")];
     const rows = locations(input);
-    expect(rows.filter((p) => p.part === "guide").map((p) => p.id)).toEqual(["learning-guide"]);
     expect(rows.filter((p) => p.id === "vllm-v1-shape")).toEqual([
-      { id: "vllm-v1-shape", part: "architecture", section: "主线走廊", track: "mainline" },
+      {
+        id: "vllm-v1-shape",
+        part: "execution",
+        section: "前端进门、三进程通信与 EngineCore 排班借块",
+        track: "mainline",
+      },
+    ]);
+    expect(rows.filter((p) => p.id === "sampling")).toEqual([
+      {
+        id: "sampling",
+        part: "models",
+        section: "主线走廊 · 跟着 Token 穿过整座模型",
+        track: "mainline",
+      },
     ]);
 
-    const withOverview = locations([
+    const withOnboarding = locations([
       ...input,
-      page("request-overview"),
+      page("token"),
       page("ascend-model-onboarding"),
       page("hf-model-anatomy"),
       page("ascend-env-and-serve"),
     ]);
-    expect(withOverview.filter((p) => p.part === "guide")).toEqual([
-      { id: "learning-guide", part: "guide", section: "概念起步", track: "mainline" },
-      { id: "request-overview", part: "guide", section: "概念起步", track: "mainline" },
-      { id: "hf-model-anatomy", part: "guide", section: "新模型上线速查", track: "mainline" },
-      { id: "ascend-model-onboarding", part: "guide", section: "新模型上线速查", track: "mainline" },
-      { id: "ascend-env-and-serve", part: "guide", section: "新模型上线速查", track: "mainline" },
+    expect(withOnboarding.filter((p) => p.part === "models").map((p) => p.id)).toEqual([
+      "request-overview",
+      "token",
+      "sampling",
+    ]);
+    expect(withOnboarding.filter((p) => p.part === "onboarding")).toEqual([
+      { id: "hf-model-anatomy", part: "onboarding", section: "上线准备与最小起服三步曲", track: "mainline" },
+      {
+        id: "ascend-model-onboarding",
+        part: "onboarding",
+        section: "上线准备与最小起服三步曲",
+        track: "mainline",
+      },
+      {
+        id: "ascend-env-and-serve",
+        part: "onboarding",
+        section: "上线准备与最小起服三步曲",
+        track: "mainline",
+      },
     ]);
   });
 
-  it("按 12 大顶层分区组织：guide / models / inference / hardware / distributed / disaggregation / architecture / performance / cases", () => {
+  it("按 12 大顶层分区及 4 幕 + 2 馆 ACTS 组织，覆盖全部 TOC_PART_IDS 且顺序一致", () => {
+    const actPartIds = ACTS.flatMap((act) => act.partIds);
+    expect(actPartIds).toEqual([...TOC_PART_IDS]);
+    expect(new Set(actPartIds).size).toBe(12);
+
     const toc = buildToc([
       page("quantization", "feature", ["17"]),
       page("pd-disaggregation"),
@@ -113,25 +146,21 @@ describe("buildToc · 184 篇零倒挂知识主题目录", () => {
       page("tensor-parallel", "feature", ["13"]),
       page("ai-core"),
       page("vllm-v1-shape"),
+      page("hf-model-anatomy"),
       page("core-cli-params"),
       page("prefix-caching", "feature", ["11"]),
       page("kv-cache"),
       page("token"),
-      page("learning-guide"),
       page("glm-5-3-flash"),
+      page("rfork", "feature"),
+      page("enable-npugraph-ex-ffc890dd7afe", "param"),
+      page("ascend-910b3-measured-baseline", "source"),
     ]);
-    expect(toc.map((p) => p.id)).toEqual([
-      "guide",
-      "models",
-      "inference",
-      "hardware",
-      "distributed",
-      "disaggregation",
-      "architecture",
-      "performance",
-      "cases",
-    ]);
-    expect(toc.find((p) => p.id === "inference")?.title).toBe("单实例调度、分页 KV 缓存与注意力状态变体");
+    expect(toc.map((p) => p.id)).toEqual([...TOC_PART_IDS]);
+    expect(groupTocByAct(toc).map((g) => g.act.id)).toEqual(ACTS.map((a) => a.id));
+    expect(toc.find((p) => p.id === "inference")?.title).toBe(
+      "穿过推理服务（机制篇）：敲下回车、分页借块、同车排班与流式吐字",
+    );
     expect(toc.find((p) => p.id === "hardware")?.sections.flatMap((s) => s.pages.map((p) => p.id))).toEqual([
       "ai-core",
       "quantization",
@@ -153,9 +182,9 @@ describe("buildToc · 184 篇零倒挂知识主题目录", () => {
       page("a-param", "param"),
       page("kv-pool", "feature"),
     ]);
-    expect(toc.map((p) => p.id)).toEqual(["disaggregation", "references", "rfork", "params"]);
+    expect(toc.map((p) => p.id)).toEqual(["disaggregation", "rfork", "params", "references"]);
     expect(toc.find((p) => p.id === "rfork")).toMatchObject({
-      title: "RFork 权重快载专题",
+      title: "RFork 跨实例零拷贝权重快载专题",
       blurb: "跨实例零拷贝权重快载专题：机制、租约容灾与排障定位",
     });
     expect(toc.find((p) => p.id === "rfork")?.sections.map((s) => s.title)).toEqual([
@@ -179,7 +208,12 @@ describe("buildToc · 184 篇零倒挂知识主题目录", () => {
       { ...page("rfork-pr-origin", "concept", [], 9), origin: "pr" },
     ]);
     expect(refRows).toEqual([
-      { id: "rfork-official-guide", part: "references", section: "历史版本与来源快照", track: "advanced" },
+      {
+        id: "rfork-official-guide",
+        part: "references",
+        section: "真机实测与官方核读基线",
+        track: "advanced",
+      },
       { id: "rfork-chat-note", part: "references", section: "问答记录", track: "advanced" },
       { id: "rfork-pr-record", part: "references", section: "PR 记录", track: "advanced" },
       { id: "rfork-pr-origin", part: "references", section: "PR 记录", track: "advanced" },
@@ -203,12 +237,12 @@ describe("buildToc · 184 篇零倒挂知识主题目录", () => {
       "quantization-methods",
     ]);
     expect(locations([relocated, lowPrec])).toEqual([
-      { id: "low-precision-formats", part: "hardware", section: "主线走廊", track: "mainline" },
+      { id: "low-precision-formats", part: "hardware", section: "低比特数值与量化全链路", track: "mainline" },
       { id: "quantization", part: "performance", section: "自定义性能节", track: "advanced" },
     ]);
   });
 
-  it("hccl-buffer 已迁至 4B 高阶并行耦合链，未编排内容和资料都有可见入口", () => {
+  it("hccl-buffer 位于 06 高阶并行耦合与百万长序列切分，未编排内容和资料都有可见入口", () => {
     const hcclBuf = { ...page("hccl-buffer"), origin: "gap" };
     const input = [
       hcclBuf,
@@ -223,7 +257,7 @@ describe("buildToc · 184 篇零倒挂知识主题目录", () => {
     const rows = locations(input);
     expect(rows.find((p) => p.id === hcclBuf.id)).toMatchObject({
       part: "distributed",
-      section: "高阶并行耦合链",
+      section: "高阶并行耦合与百万长序列切分",
     });
     expect(
       buildToc(input)
@@ -241,19 +275,22 @@ describe("buildToc · 184 篇零倒挂知识主题目录", () => {
     expect(rows.find((p) => p.id === "official-new")?.section).toBe("来源与版本依据");
   });
 
-  it("专题按新分章归位，lora / structured-output / vllm-ascend-for-rl 并入 performance 同章进阶", () => {
+  it("专题按 13 章归位：sampling/structured-output 归位 models，CPU 卸载归位 disaggregation，引擎与冷启动拆为 execution / onboarding", () => {
     const expected: Record<string, string> = {
+      sampling: "models",
+      "structured-output": "models",
+      "request-journey": "inference",
+      "async-scheduling": "inference",
+      "acl-graph": "execution",
       quantization: "hardware",
       "kv-cache-quantization": "hardware",
-      "kv-cache-cpu-offload": "inference",
-      "kv-cache-layerwise-offload": "disaggregation",
-      "async-scheduling": "inference",
       eplb: "distributed",
-      "kv-cache-memory-profiling": "architecture",
-      "acl-graph": "architecture",
+      "kv-cache-cpu-offload": "disaggregation",
+      "kv-cache-layerwise-offload": "disaggregation",
+      "kv-cache-memory-profiling": "onboarding",
       lora: "performance",
-      "structured-output": "performance",
       "vllm-ascend-for-rl": "performance",
+      "glm-5-3-flash-kv-and-mtp": "cases",
     };
     for (const row of locations(Object.keys(expected).map((id) => page(id)))) {
       expect(row.part, row.id).toBe(expected[row.id]);
@@ -267,9 +304,9 @@ describe("buildToc · 184 篇零倒挂知识主题目录", () => {
       expect(hasCuratedTocPlacement(id), id).toBe(true);
       expect(pageTrack(id), id).toBe("core-26");
     }
-    expect(pageTrack("learning-guide")).toBe("mainline");
+    expect(pageTrack("request-journey")).toBe("mainline");
     expect(pageTrack("moe")).toBe("advanced");
-    expect(CURATED_PAGE_IDS.size).toBe(197); // 206 - 9 dynamic rfork topic pages
+    expect(CURATED_PAGE_IDS.size).toBe(189); // 199 formal pages - 9 dynamic rfork topic pages - 1 dynamic PR record
     expect(pageTrack("memory-hierarchy-and-data-movement")).toBe("mainline");
     expect(pageTrack("cluster-infrastructure-and-storage")).toBe("mainline");
 
@@ -302,7 +339,7 @@ describe("buildToc · 184 篇零倒挂知识主题目录", () => {
     });
   });
 
-  it("章内阅读顺序消除前置依赖倒挂（architecture / performance / distributed / disaggregation / cases / params）", () => {
+  it("章内阅读顺序消除前置依赖倒挂（models / execution / onboarding / performance / distributed / disaggregation / cases / params）", () => {
     const rows = locations(registry.pages);
     const indexOf = (id: string) => rows.findIndex((r) => r.id === id);
     const expectOrdered = (orderedIds: string[]) => {
@@ -319,12 +356,22 @@ describe("buildToc · 184 篇零倒挂知识主题目录", () => {
     };
 
     expectOrdered([
+      "attention-qkv",
+      "rope",
+      "gqa",
+      "mlp-residual-norm",
+      "layers-and-hidden",
+      "lm-head",
+      "sampling",
+    ]);
+    expectOrdered([
       "platform-plugin-registration",
       "vllm-platform-interface",
       "npu-platform",
       "ascend-patch-system",
       "ascend-config-system",
       "npu-worker-lifecycle",
+      "kv-cache-memory-profiling",
     ]);
     expectOrdered(["attention-backend-family", "ops-and-kernels", "op-to-ai-core"]);
     expectOrdered([
@@ -337,7 +384,13 @@ describe("buildToc · 184 篇零倒挂知识主题目录", () => {
     ]);
     expectOrdered(["batch-invariance", "inference-correctness-troubleshooting", "msprobe-accuracy-debug"]);
     expectOrdered(["hccl-buffer", "large-scale-ep", "moe-comm-dispatch"]);
-    expectOrdered(["kv-pool", "kv-cache-layerwise-offload", "kv-cache-sparse-offload"]);
+    expectOrdered([
+      "kv-cache-cpu-offload",
+      "kv-cache-layerwise-offload",
+      "kv-cache-sparse-offload",
+      "pd-disaggregation",
+      "kv-pool",
+    ]);
     expectOrdered(["deepseek-serving-case", "deepseek-v4-1-flash", "engram-conditional-memory"]);
     expectOrdered(["replica-search-num-stages-e4b10925ff97", "replica-search-beam-size-6556d1650a62"]);
     expectOrdered(["kvpp-config-0445bd352140", "size-40a1c2ca47b8"]);
@@ -349,12 +402,13 @@ describe("buildToc · 184 篇零倒挂知识主题目录", () => {
 
 describe("partNumeral · 目录分组的中文序号", () => {
   it("第十组以后接着数，不会断成 undefined", () => {
-    expect([1, 5, 10, 11, 12, 19, 20, 21, 99].map(partNumeral)).toEqual([
+    expect([1, 5, 10, 11, 12, 13, 19, 20, 21, 99].map(partNumeral)).toEqual([
       "一",
       "五",
       "十",
       "十一",
       "十二",
+      "十三",
       "十九",
       "二十",
       "二十一",

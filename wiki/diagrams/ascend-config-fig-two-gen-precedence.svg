@@ -24,8 +24,8 @@
   <path d="M166 172 H186 V116 H204" fill="none" stroke="#c78300" stroke-width="1.8" marker-end="url(#cf-arr-a)"/>
   <path d="M166 222 H186 V318 H204" fill="none" stroke="#087f73" stroke-width="1.8" marker-end="url(#cf-arr-t)"/>
 
-  <!-- TRACK A: Legacy v0.23.0 / GLM -->
-  <text x="210" y="76" font-size="15" font-weight="700" fill="#936300">上轨 · 旧版 v0.23.0 / GLM（9 对兼容映射：键存在优先）</text>
+  <!-- TRACK A: Legacy manual get path -->
+  <text x="210" y="76" font-size="15" font-weight="700" fill="#936300">上轨 · 早期手写解析路径（历史兼容映射：键存在优先）</text>
 
   <!-- A1: Eager Env Parse -->
   <rect x="210" y="88" width="194" height="66" rx="7" fill="#fff4cf" stroke="#c78300" stroke-width="1.4"/>
@@ -54,8 +54,8 @@
   <!-- Divider -->
   <line x1="210" y1="248" x2="884" y2="248" stroke="#b8bcb5" stroke-width="1.4" stroke-dasharray="6 4"/>
 
-  <!-- TRACK B: Modern v0.30.0 / main -->
-  <text x="210" y="274" font-size="15" font-weight="700" fill="#065f56">下轨 · 新版 v0.30.0 / main（Pydantic 严检 + FLASHCOMM1 逻辑或 → 发布 → 改写 → 消费）</text>
+  <!-- TRACK B: Modern v0.30.0+ -->
+  <text x="210" y="274" font-size="15" font-weight="700" fill="#065f56">下轨 · v0.30.0+ 主基线与新版（Pydantic 严检 + FLASHCOMM1 逻辑或 → 发布 → 改写 → 消费）</text>
 
   <!-- B1: Factory + Pydantic -->
   <rect x="210" y="288" width="194" height="72" rx="7" fill="#fff0e9" stroke="#b54237" stroke-width="1.4"/>

@@ -8,6 +8,7 @@ import {
   V030_VERIFIED_TAG,
 } from "../../content/wiki/toolDeeplinks";
 import { ASCEND_910B3_MEASURED_BENCHMARKS, SCHEMATIC_TIMING_BADGE } from "../../sim/aicore/matmulRmsScenario";
+import { ASCEND_KNOB_CATALOG } from "../../sim/knobs";
 import { SCHEMATIC_TRACE_BADGE_TEXT } from "../../sim/troubleshoot/timelineSandbox";
 import { WARGAME_SCENARIOS } from "../../sim/wargame/scenarios";
 import { AppShell } from "../AppShell";
@@ -245,7 +246,7 @@ describe("Wave 3/4 interactive tools SSR & honest deep-link gate", () => {
   });
 
   it("enforces honest legacy-baseline badge on archive snapshots and omits it on all Stage-2 verified pages", () => {
-    for (const legacyId of ["v030rc2-baseline", "glm-5-3-flash-baseline"]) {
+    for (const legacyId of ["glm-5-3-flash-baseline"]) {
       const html = renderToStaticMarkup(createElement(ToolDeepLinkById, { pageId: legacyId }));
       expect(html).toContain(`data-testid="tool-deeplink-${legacyId}"`);
       expect(html).toContain('data-legacy-baseline="true"');
@@ -388,7 +389,7 @@ describe("Wave 3/4 interactive tools SSR & honest deep-link gate", () => {
     expect(doctorTabHtml).toContain('data-testid="tools-tab-doctor"');
     expect(doctorTabHtml).toContain('data-testid="tools-tab-knobs"');
     expect(doctorTabHtml).toContain("检查我的命令");
-    expect(doctorTabHtml).toContain("按目标调优开关（95 项）");
+    expect(doctorTabHtml).toContain(`按目标调优开关（${ASCEND_KNOB_CATALOG.length} 项）`);
     expect(doctorTabHtml).toContain('data-testid="doctor-send-to-knobs"');
     expect(doctorTabHtml).toContain("版本升级核查");
     const knobsTabHtml = await renderUrl("http://localhost/tools?tab=knobs");
@@ -617,7 +618,9 @@ describe("Wave 3/4 interactive tools SSR & honest deep-link gate", () => {
     expect(doctorShareHtml).toContain('data-testid="doctor-copy-share-link"');
     expect(doctorShareHtml).toContain('data-testid="doctor-share-banner"');
     expect(doctorShareHtml).toContain('data-testid="doctor-clear-share-params"');
-    expect(doctorShareHtml).toContain("main (8d6180e2)");
+    expect(doctorShareHtml).toContain("main (9228f19e)");
+    const doctorV034Html = await renderUrl("http://localhost/tools?tab=doctor&ver=v0.34.0&fromVer=v0.30.0");
+    expect(doctorV034Html).toContain("v0.34.0 (7f89bbb5)");
     expect(doctorShareHtml).toContain("返回主章节 · core-cli-params");
     expect(doctorShareHtml).toContain('href="/wiki/core-cli-params#');
     expect(doctorShareHtml).not.toContain("<script>alert(1)</script>");

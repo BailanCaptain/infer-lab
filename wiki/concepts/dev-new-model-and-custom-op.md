@@ -6,7 +6,7 @@ origin: direct
 legacyAnchors:
   新模型接入昇腾的四道关口: 新模型接入昇腾的四个适配核查点
 summary: >-
-  串通新 HuggingFace 模型接入 vLLM Ascend 的架构注册、WeightsMapper、@register_scheme 量化注册与 OOT 分发，对比 torch_npu、AscendC 与 Triton-Ascend 三条算子路径及 950/310P 能力门控。
+  当一个新模型刚开源，或某层算子成为推理瓶颈时，千万别急着复制整份模型代码、从头写 C++ 核函数。本页从“优先复用、按需定制”的工程思路出发，带你走通架构注册、权重键名映射、量化方案登记、树外算子拦截，以及三条算子开发路径与跨代硬件能力门控。
 aliases:
   - 自定义算子开发
   - 新模型接入与算子开发
@@ -15,6 +15,7 @@ aliases:
   - enable_custom_op
   - vllm_ascend_C
   - triton-ascend
+  - TileLang
   - AscendC 算子接入
   - HardwareProfile 能力门控
   - HAS_TRITON
@@ -23,150 +24,178 @@ aliases:
   - torch_binding_meta.cpp
   - Meta 形状推导
 chapters:
-  - '16'
-  - '20'
+  - '07'
 order: 35
 sources:
-  - 'vllm-ascend@c09d3e20:vllm_ascend/__init__.py#L106-L110'
   - 'vllm-ascend@c09d3e20:vllm_ascend/models/__init__.py#L1-L85'
-  - 'vllm-ascend@c09d3e20:vllm_ascend/models/deepseek_mtp.py#L80-L95'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/models/deepseek_mtp.py#L80-L246'
   - 'vllm-ascend@c09d3e20:vllm_ascend/quantization/methods/registry.py#L20-L62'
   - 'vllm-ascend@c09d3e20:vllm_ascend/utils.py#L540-L585'
   - 'vllm-ascend@c09d3e20:vllm_ascend/utils.py#L815-L955'
-  - 'vllm-ascend@c09d3e20:vllm_ascend/ops/__init__.py#L18-L55'
   - 'vllm-ascend@c09d3e20:vllm_ascend/ops/layernorm.py#L47-L124'
   - 'vllm-ascend@c09d3e20:vllm_ascend/ops/triton/triton_utils.py#L13-L65'
   - 'vllm-ascend@c09d3e20:vllm_ascend/device/hardware_profile.py#L310-L382'
-  - 'vllm-ascend@c09d3e20:csrc/build_aclnn.sh#L35-L55'
   - 'vllm-ascend@c09d3e20:csrc/torch_binding_meta.cpp#L9-L55'
-  - 'vllm-ascend@c09d3e20:docs/source/developer_guide/Design_Documents/add_custom_aclnn_op.md#L1-L33'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/ops/register_custom_ops.py#L220-L235'
   - 'vllm@ced6857a:vllm/model_executor/models/utils.py#L47-L60'
-  - 'vllm@ced6857a:vllm/model_executor/custom_op.py#L84-L105'
-  - 'vllm-ascend@2c59ff10:vllm_ascend/quantization/methods/registry.py#L20-L50'
-  - 'vllm-ascend@2ed6cbba:vllm_ascend/quantization/methods/registry.py#L20-L50'
-  - 'vllm-ascend@8d6180e2:vllm_ascend/device/hardware_profile.py#L430-L500'
-  - 'vllm-ascend@c09d3e20:vllm_ascend/ops/register_custom_ops.py#L225'
-  - 'vllm@ced6857a:vllm/utils/torch_utils.py#L1096'
   - 'vllm@ced6857a:vllm/model_executor/custom_op.py#L330-L348'
-  - 'vllm@ced6857a:vllm/model_executor/layers/linear.py#L241-L250'
-  - 'vllm@ced6857a:vllm/model_executor/layers/linear.py#L428-L436'
-  - 'vllm@ced6857a:vllm/model_executor/layers/fused_moe/runner/moe_runner.py#L227-L234'
-  - 'vllm@ced6857a:vllm/model_executor/layers/fused_moe/runner/moe_runner_interface.py#L19-L25'
-  - 'vllm-ascend@c09d3e20:vllm_ascend/models/deepseek_mtp.py#L230-L246'
-  - 'vllm@ced6857a:vllm/model_executor/models/registry.py#L120-L125'
+  - 'vllm-ascend@c09d3e20:docs/source/developer_guide/Design_Documents/add_custom_aclnn_op.md#L1-L33'
+  - 'vllm-ascend@c09d3e20:docs/source/developer_guide/Design_Documents/persistent_csrc_build_cache.md#L1-L35'
+  - 'vllm-ascend@c09d3e20:docs/source/developer_guide/Design_Documents/quantization.md#L1-L40'
 verified:
-  - releases/v0.23.0
-  - releases/v0.26.0rc
   - releases/v0.30.0
-  - main
 evidence: C
 relations:
   - to: ops-and-kernels
     kind: builds-on
-    note: 先理解 vLLM CustomOp 与昇腾 OOT 算子拦截的运行时机制，再按本页动手接入新算子
+    note: 先理解 vLLM 算子抽象与昇腾树外算子拦截的运行时机制，再按本页动手接入新算子
   - to: op-to-ai-core
     kind: builds-on
-    note: 了解 Cube 与 Vector 核外搬运代价后，才能判断何时值得投入开发 AscendC 融合算子
+    note: 了解矩阵核与向量核的片外搬运代价后，才能判断何时值得投入开发 AscendC 融合算子
   - to: platform-plugin-registration
     kind: builds-on
-    note: 插件入口如何被 vLLM 发现并回调 register_model 与平台钩子见该页
+    note: 插件入口如何被 vLLM 发现并回调模型注册与平台钩子见该页
   - to: quantization-methods
     kind: builds-on
-    note: 常见昇腾量化格式（W8A8、MXFP8、FP8）的数学与权重布局见该页，本页聚焦方法注册接口
+    note: 常见昇腾量化格式（W8A8、MXFP8、FP8）的数学与权重布局见该页，本页聚焦方案注册接口
   - to: acl-graph
     kind: builds-on
-    note: 新算子要进入 torch.compile 分段追踪必须补齐 Meta / fake_impl 形状推导，而在 torch.npu.graph 捕获回放期仍须满足运行期图捕获安全性，边界见该页
+    note: 新算子要进入 torch.compile 分段追踪必须补齐 Meta / fake_impl 形状推导，而在运行期整图捕获阶段仍须满足捕获流安全性，边界见该页
 contradicts: []
-updated: '2026-11-19'
+updated: '2026-12-03'
 ---
 
-拿到刚开源的 **HuggingFace**（主流模型权重与架构配置托管规范）新模型，或发现某层算子成为瓶颈时，新手最容易踩的坑是**直接把整份模型抄进 `vllm_ascend/models/` 并从头手写 C++ 核函数**。其实，只要上游 vLLM 已有标准 Transformer 实现（如 `Qwen3-8B`、`Qwen3-30B-A3B`），插件的 **OOT（Out-of-Tree，树外扩展）**算子表就能自动在 NPU 上接管算子，根本不必重复维护一套模型文件。
+每当社区放出一个新的开源大模型，或者压测发现某层算子慢成了瓶颈，第一次在昇腾上做二次开发的同学最容易直觉地干两件事：把上游模型文件整份抄进 `vllm_ascend/models/` 改一遍，再撸起袖子从零手写 C++ 算子核函数。结果往往是白白多背了一座维护大山——上游每发一个版本，你就得跟着手工合并冲突。
 
-本页以标准模型复用与算子选型为主线，分三步走通接入决策。第一步优先复用上游模型结构，只在缺失架构、兼容旧别名、定制前后处理，或需覆写昇腾并行、元数据与权重过滤逻辑时补充模型类注册。第二步用标准映射器与方案注册表对齐权重键名和量化格式。第三步只针对真实缺口或热点，在 `torch_npu`、AscendC 与 `triton-ascend` 三条算子路径间按维护代价与控制粒度选型。不同代际芯片的兼容约束与惰性加载门控统一收束在后半段专题节对照。
+实际上，vLLM 和 `vllm-ascend` 之间早就做好了分工：上游负责把模型的积木搭起来（比如标准 Transformer 里的 `Qwen3-8B` 稠密模型，或每个词只激活一部分专家的 `Qwen3-30B-A3B` 混合专家模型），而昇腾插件通过**树外扩展（OOT，Out-of-Tree——不改上游源码、在插件包内按接口动态接管硬件算子）**，在模型运行前悄悄把底层的归一化、旋转编码、线性层和专家路由算子替换成 **NPU**（昇腾神经网络处理器）版本。绝大多数新模型只要上游已经支持，你在昇腾上甚至一行模型代码都不用写。
+
+本页按“能复用就不复制、能调库就不手写核”的工程节奏，带你一次走通三件事：先看新模型落地昇腾要核查哪四道关口；再看遇到真瓶颈时如何在三条 NPU 算子路径间选型；最后用统一硬件能力档案避开 950 与 310P 的跨代兼容暗礁。
 
 ## 新模型接入昇腾的四个适配核查点
 
-把新模型加载进 NPU 显存并跑通前向，涉及模型注册表、权重加载器、量化方案表和 OOT 算子分发四个适配核查点。注意这四项只是工程适配清单，插件导入、`CustomOp` 注册、建空模型与读取 `safetensors` 权重并非每次按 1→4 固定串行执行。入口分工与跨进程时机见[请求调用链的插件接入站](request-call-chain.md#vllm-ascend-从六个口子接进-vllm)与[平台插件注册](platform-plugin-registration.md#跨进程的插件注册为什么要各做一遍)；多模态视觉预算与缓存边界见[多模态视觉编码与特征缓存](multimodal-encoder-cache.md#vit-预算打包与昇腾-encoderaclgraphmanager-图捕获回放)：
+想象一下，你刚从 **HuggingFace**（开源模型权重与架构配置的通用托管格式）把一套新模型权重拉到本地硬盘，要让它顺利装进昇腾显存并跑出第一个词，背后其实要过四道关卡：框架得认出模型名字、得把硬盘里的权重键名对上内存里的层、得知道这套权重该用哪套量化算法算、还得把通用算子换成昇腾 NPU 算子。
+
+这里先提醒一个容易误会的细节：下面这四项是**工程排查清单**，并不是每次启动都死板地按“1→2→3→4”串行跑完——插件加载、算子注册、先建空模型骨架再读 `safetensors`（主流安全权重切片格式）文件，在多进程架构下各有触发时机（完整进程分工见[请求调用链的插件接入站](request-call-chain.md#vllm-ascend-从六个口子接进-vllm)和[平台插件注册](platform-plugin-registration.md)；若涉及多模态视觉编码与显存预算打包，详见[多模态视觉编码与特征缓存](multimodal-encoder-cache.md#vit-预算打包与昇腾-encoderaclgraphmanager-图捕获回放)）。
 
 ```wiki-diagram
 file: custom-op-fig-model-onboarding
 ```
 
-1. **架构名登记（`ModelRegistry.register_model`）**：vLLM 启动时读取 `config.json` 的 `architectures` 字段，并在 `ModelRegistry` 里找对应 Python 类。需在 `vllm_ascend/models/__init__.py` 的 `register_model()` 显式补充或覆写上游的情形主要有四类（非穷尽）。一是上游未合入该架构（如早期 `DeepseekV41ForCausalLM`、`KimiK3ForCausalLM`）；二是需要兼容历史权重里的旧 checkpoint 架构别名。三是需要注入昇腾专属多模态预处理或投机解码草拟头（如 `AscendQwen3_5ForConditionalGeneration`、`AscendQwen3DSparkForCausalLM`）。四是上游 `registry.py` 虽已登记标准文本架构，仍需覆写以接管昇腾并行或权重清理。例如 `GlmMoeDsaForCausalLM` 会覆写为 `AscendGlmMoeDsaForCausalLM`，以改走 `AscendDSACPModel`、记 PP `num_moe_layers` 并丢弃 `"rot."`。其余标准模型直接留给上游类实现即可。
-2. **权重键名映射（`WeightsMapper` + `AutoWeightsLoader`）**：不同发布方的权重前缀常与 vLLM 子模块树不同。常见情况包括多出 `backbone.`、要把分离投影合并为 `qkv_proj`，或处理投机层旋转键 `rot.`。例如 `AscendDeepSeekMTP` 将 `"rot."` 重映射到 `f"model.layers.{self.config.num_hidden_layers}.rot."` 并在 `_rewrite_spec_layer_name` 还原；同文件 `AscendGlmMoeDsaForCausalLM` 则将 `"rot."` 映为 `None` 丢弃。别手写脆弱的替换循环。直接用上游 `WeightsMapper` 声明 `orig_to_new_prefix`（`None` 丢弃无用键）或 `orig_to_new_substr`。随后交给 `AutoWeightsLoader.load_weights(..., mapper=...)` 完成打包与切分加载。
-3. **量化方案注册（`@register_scheme`）**：昇腾量化把配置解析与方案表解耦。每种组合按 `(quant_type, layer_type)` 经 `@register_scheme` 登记进 `_SCHEME_REGISTRY`（如 `("W8A8_DYNAMIC", "linear")` / `"moe"`）。运行期调用 `get_scheme_class(quant_type, layer_type)` 即可拿到对应线性层或 MoE 方案类，避免前向堆砌硬件分支（见 [量化方法与布局](quantization-methods.md)）。
-4. **OOT 算子拦截（`register_ascend_customop`）**：基础算子如 `RMSNorm`、`SiluAndMul` 与 `RotaryEmbedding` 继承自上游 `CustomOp`。而 `ColumnParallelLinear`（`-> LinearBase`）与 `MoERunner`（`-> MoERunnerInterface`）均继承自 `PluggableLayer` 接口族。`vllm_ascend/utils.py` 的 `register_ascend_customop()` 按硬件能力档案组装 `REGISTERED_ASCEND_OPS`。随后它循环调用 `CustomOp.register_oot(_decorated_op_cls=op_cls, name=name)` 注册昇腾实现（原理见 [算子与内核分发](ops-and-kernels.md)）。若检测到 `310P`（支持 `COMPATIBILITY_OP_IMPLEMENTATIONS`），它会自动将 `RMSNorm`、`MoERunner` 等覆写为 `vllm_ascend/_310p/` 下的兼容子类。
+顺着图里的分岔，我们把四道关口逐个拆开看：
+
+1. **第一关：让框架认出架构名（`ModelRegistry.register_model`）**
+   服务启动时，vLLM 会翻开模型目录里的 `config.json`，读取 `architectures` 字段写着的字符串，再去全局模型登记表里找对应的 Python 模型类。如果上游 vLLM 已经内置了这个标准架构（就像 `Qwen3-8B` 和 `Qwen3-30B-A3B`），你**直接零侵入复用上游类**就行，不需要在插件里另起炉灶。只有在四类具体情况下，才需要在 `vllm_ascend/models/__init__.py` 的 `register_model()` 里补充或覆写登记：
+   - **上游还没来得及合入的新架构**：比如刚发布不久的 `DeepseekV41ForCausalLM` 或 `KimiK3ForCausalLM`。
+   - **照顾老版本权重文件的历史别名**：模型更名后，旧权重里的 `config.json` 仍写着旧名字，需要挂个兼容别名指回新类。
+   - **昇腾专属的前后处理或投机解码草拟头**：例如多模态模型想把图片缩放和归一化放到 NPU 上加速（`AscendQwen3_5ForConditionalGeneration`），或挂载昇腾定制的投机草稿头（`AscendQwen3DSparkForCausalLM`）。
+   - **上游虽有同名文本类，但昇腾需要接管并行策略、层计数或权重清理**：例如上游已经登记了 `GlmMoeDsaForCausalLM`，昇腾插件仍将其覆写为 `AscendGlmMoeDsaForCausalLM`，以便切到昇腾专属并行模型基类、正确记录流水线并行里的专家层数，并清理多余的旋转权重键。
+
+2. **第二关：把硬盘权重键名对上内存层（`WeightsMapper` + `AutoWeightsLoader`）**
+   现实里不同实验室放出的权重命名五花八门：有的给所有层套了一层多余前缀（比如 `backbone.`），有的把注意力里的查询、键、值三个投影矩阵分开保存而 vLLM 期望拼成一个 `qkv_proj`，还有的模型带了只给投机预测头用的旋转前缀 `rot.`。新手常在这里写一长串手工作坊式的 `if/replace` 循环，换个小版本就全挂了。
+   更稳妥的做法是直接用上游提供的宣言式映射器 `WeightsMapper`：你只需要写清两张小字典——哪些前缀要改名或丢弃（`orig_to_new_prefix`，把目标写成 `None` 就能优雅丢弃无用键），哪些子串要替换（`orig_to_new_substr`），然后交给 `AutoWeightsLoader.load_weights(..., mapper=...)` 统一完成张量打包和多卡切分加载。在 `vllm_ascend/models/deepseek_mtp.py` 里刚好能看到一正一反两个现成例子：多词元预测头 `AscendDeepSeekMTP` 把 `"rot."` 重映射到目标层前缀并在加载回调 `_rewrite_spec_layer_name` 中还原；而同一文件里的 `AscendGlmMoeDsaForCausalLM` 则直接把 `"rot."` 映射为 `None`，加载时干净丢弃。
+
+3. **第三关：把量化算法注册成可查的表（`@register_scheme`）**
+   模型做完量化后（比如权重和激活都压成 8 位整数的 `W8A8_DYNAMIC`），线性层和混合专家（MoE）层的反量化与乘加写法各不相同。如果把所有量化格式都用 `if/elif` 塞进模型前向代码，模型文件很快就会膨胀到没法维护。
+   `vllm-ascend` 的做法是把“解析配置”和“具体算子实现”解耦：启动加载量化权重时，先按模型目录里的 `quant_model_description.json` 读出每一层对应哪种量化标签；而开发者只需要在实现类头上贴一个装饰器 `@register_scheme(quant_type, layer_type)`，比如 `("W8A8_DYNAMIC", "linear")` 或 `("W8A8_DYNAMIC", "moe")`，框架就会把它登记进全局字典 `_SCHEME_REGISTRY`。真正创建权重（`create_weights`）、加载后重排（`process_weights_after_loading`）和前向计算（`apply`）时，框架只需按 `(quant_type, layer_type)` 调用 `get_scheme_class` 查表拿到对应方案类即可（具体量化数学格式与显存排布详见[量化方法与布局](quantization-methods.md)）。
+
+4. **第四关：树外算子拦截，自动换上 NPU 实现（`register_ascend_customop`）**
+   既然绝大多数模型复用了上游代码，那它们跑起来怎么会自动调用昇腾算子呢？奥秘就在启动时的树外算子注册。像均方根归一化 `RMSNorm`、门控激活 `SiluAndMul`、旋转位置编码 `RotaryEmbedding` 这类基础算子，在上游继承自 `CustomOp`；而并行线性层 `ColumnParallelLinear`（继承 `LinearBase`）和混合专家执行器 `MoERunner`（继承 `MoERunnerInterface`）则继承自同源的可插拔层接口 `PluggableLayer`。
+   插件启动时，`vllm_ascend/utils.py` 里的 `register_ascend_customop()` 会先查当前芯片的硬件能力档案，组装好一张昇腾算子清单 `REGISTERED_ASCEND_OPS`——如果发现跑在昇腾 `310P` 上，还会先把清单里的 `RMSNorm`、`MoERunner` 等批量替换成 `vllm_ascend/_310p/` 目录下的兼容子类——最后逐个调用上游的 `CustomOp.register_oot(_decorated_op_cls=op_cls, name=name)` 完成接管（底层拦截与分发原理详见[算子与内核分发](ops-and-kernels.md)）。
 
 ## 三条自定义算子路径如何选型？
 
-当内置 PyTorch 算子出现瓶颈，或遇到新架构特有数学形式时，`vllm-ascend` 提供三条算子落地路径。瓶颈常表现为小算子往返显存或 Host 下发空泡（见[算子如何落到 AI Core](op-to-ai-core.md)与[昇腾算子下发流水与运行时调优](ascend-runtime-and-tuning.md)）：
+搞定了模型接入，接下来往往会遇到第二个实战问题：压测跑完一看性能剖析（Profiling）报告，发现某个新架构的独特操作没有现成快算子，或者几个小算子之间反复把中间结果写回主显存再读出来、把 CPU 给 NPU 喂指令的队列拖出了明显空泡（底层搬运代价与下发流水详见[算子如何落到 AI Core](op-to-ai-core.md)和[昇腾算子下发流水与运行时调优](ascend-runtime-and-tuning.md)）。
+
+这时候千万别直接跳进 C++。在 `v0.30.0` 基线下，`vllm-ascend` 给你留了三条由浅入深的算子落地阶梯，每一级换取更高硬件控制力的同时，也会抬高构建与维护门槛：
 
 ```wiki-diagram
 file: custom-op-fig-three-paths
 ```
 
-把三条路径的工程成本、调试难度与图模式要求放在一起对照：
+把三条路径的工程代价、硬件控制力和图模式门槛摊在桌上对比，选型思路就会一目了然：
 
-| 对比维度 | 路径 1：`torch_npu`（ACLNN / ATB） | 路径 2：`AscendC`（`vllm_ascend_C`） | 路径 3：`triton-ascend` |
+| 对比维度 | 路径 1：`torch_npu` 内置加速库（ACLNN / ATB） | 路径 2：`triton-ascend`（Python 即时编译） | 路径 3：`AscendC` 自编译核函数（`vllm_ascend_C`） |
 |---|---|---|---|
-| 调用与源码位置 | Python 直接调用 `torch_npu.npu_*` 或 ATB 扩展 | `csrc/` 下编写 `op_host` / `op_kernel`，经 `torch_binding.cpp` 暴露到 `torch.ops._C_ascend` | `vllm_ascend/ops/triton/` 纯 Python `@triton.jit` 核函数 |
-| 构建与交付代价 | **零 C++ 编译**，跟随 `torch_npu` 与 CANN 发版 | 须接入 `csrc/build_aclnn.sh` 按 SoC 编译并维护 `csrc/cmake/func.cmake` 构建缓存键 | **零 C++ 编译**，运行时即时编译（JIT），依赖环境中安装 `triton-ascend` |
-| 性能控制粒度 | 依赖 CANN 既有算子覆盖，无法把任意两段业务逻辑焊死在同一核内 | **最高**：可直控 AI Core 的 Cube/Vector 流水、L1/L0/UB 切块与通信融合（如 SFA、融合 MC2） | **中高**：可灵活编写逐元素、规约、块表索引与 QKV 拆切融合，但受片上 **UB**（Unified Buffer，向量核片上统一缓存）容量限制 |
-| 图捕获 / `torch.compile` 要求 | 原生支持，通常无需手写形状推导 | **两道独立门槛**：① 构图追踪须在 `csrc/torch_binding_meta.cpp` 补齐 Meta 实现（仅对 `FakeTensor` 推导形状与 dtype，不分配真实计算）；② 要进入 `torch.npu.graph` 运行期整图捕获（[ACL Graph](acl-graph.md)），真实 kernel 本身还须满足捕获流安全性（不含受限主机同步/`rtMemcpy` 等） | ① 构图追踪经 `direct_register_custom_op` 配 `fake_impl` 完成 `FakeTensor` 形状推导；② 运行期仍须确保生成的 Triton kernel 满足 NPU 图捕获安全性 |
-| 典型适用场景 | RMSNorm、FIA、标准量化矩阵乘、常规激活 | 极致热点融合（`npu_add_rms_norm_bias`、稀疏 MLA/SFA、分组矩阵乘 + SwiGLU 量化） | 块表 `slot_mapping` 计算、`split_qkv_rmsnorm_rope` 融合、批不变确定性算子 |
+| **怎么写、放哪儿** | 在 Python 里直接调用昇腾单算子加速接口 **ACLNN**（`torch_npu.npu_*`）或昇腾大模型加速库 **ATB** 扩展 | 在 `vllm_ascend/ops/triton/` 下用纯 Python 写 `@triton.jit` 核函数 | 在 `csrc/` 下编写主机编排 `op_host` 与核内计算 `op_kernel`，通过 `torch_binding.cpp` 暴露到 `torch.ops._C_ascend` |
+| **编译与发布代价** | **零 C++ 编译**，跟随 `torch_npu` 和 **CANN**（昇腾异构计算架构）软件栈一起升级 | **零 C++ 编译**，首次运行时即时编译（JIT），前提是运行环境安装了 `triton-ascend` | **最高**：须接入 `csrc/build_aclnn.sh` 按芯片型号编译，改动构建输入时还须同步维护 `csrc/cmake/func.cmake` 里的构建缓存键 |
+| **硬件控制粒度** | 取决于 CANN 已有算子覆盖面，没法把任意两段自定义业务逻辑焊进同一颗核里 | **中高**：很适合把逐元素运算、规约、块表索引和查询/键/值（QKV）拆分旋转揉成一颗核，但受芯片向量核片上统一缓存 **UB**（Unified Buffer，紧贴向量单元的高速小仓库）容量限制 | **最高**：可直接编排 AI Core 里的矩阵核（Cube）与向量核（Vector）流水、精细切分片上缓存块，还能把跨卡通信和计算焊成一体（如稀疏注意力、通信计算融合） |
+| **图编译与整图捕获要求** | 原生支持，绝大多数情况不需要自己补形状推导 | **两道独立门槛**：① 让 `torch.compile` 构图追踪通过，须经 `direct_register_custom_op` 注册 `fake_impl` 假实现（只推形状与数据类型，不算真实数值）；② 要进运行期整图捕获（[ACL Graph](acl-graph.md)），生成的 Triton 核还须满足捕获流安全性 | **两道独立门槛**：① 构图追踪须在 `csrc/torch_binding_meta.cpp` 补齐 Meta 形状推导（面向不占显存的 `FakeTensor` 空壳张量）；② 进入 `torch.npu.graph` 捕获回放时，真实核函数本身不能包含受限的主机同步或 `rtMemcpy` 等不安全操作 |
+| **典型拿手好戏** | 均方根归一化、融合注意力、标准量化矩阵乘、常见激活函数 | 块表槽位映射（`slot_mapping`）、`split_qkv_rmsnorm_rope` 融合、批不变确定性算子 | 极致热点融合（如带偏置残差归一化 `npu_add_rms_norm_bias`、多头潜在注意力 MLA / 稀疏闪存注意力 SFA、分组矩阵乘 + SwiGLU 门控激活量化融合） |
 
-三条路径的黄金顺序很明确：**能调 `torch_npu` ACLNN/ATB 绝不造轮子。** 遇非标融合且逻辑偏访存或索引时，优先用 `triton-ascend` 快速验证。只有经 profiling 证实为核心热点、且须精细协同 Cube/Vector 或做通信融合时，才下沉到 `csrc/` 写 AscendC 算子。
+记住这条**阶梯选型铁律**，能帮你省掉八成返工：**只要 `torch_npu` 的 ACLNN 或 ATB 里已经有现成算子，就绝对不要重复造轮子**——它不仅零编译，还是后续跨代芯片和确定性模式的天然兜底。只有遇到非标计算、且瓶颈明显卡在访存搬运或小算子索引拼接时，先用 `triton-ascend` 在 Python 里快速把融合逻辑跑通并验证收益。直到真机性能剖析实锤了某颗算子就是全网头号热点、且非得把矩阵核、向量核或跨卡通信精细焊死不可，才下沉到 `csrc/` 写 AscendC C++ 核函数，并同步守好增量编译缓存契约避免持续集成（CI）复用过期产物。
+
+> 如果你的目标平台是较新版本上的昇腾 950（`v0.34.0` 及 `main`），社区还在 `vllm_ascend/ops/tilelang/` 引入了面向 950 生态的可选 `TileLang` 即时编译路径（由 `HAS_TILELANG` 探测并配套单卡预热与 `FakeTensor` 贡献规范）；具体四版本演进差异可展开页末版本对照查看。
 
 ## 950（A5）与 310P 的硬件能力门控：千万别硬编码芯片名
 
-`v0.30.0` 将历史零散的芯片型号判断统一重构为 `HardwareProfile` 不可变能力档案。新增算子或模型分支时，**严禁写 `if soc == "Ascend950"` 这类型号硬编码**，而应查询 `get_current_hardware_profile().supports(HardwareCapability.XXX)`：
+假设你费心写好了一颗自定义融合算子，在手头的 Atlas A2 服务器上跑得飞快，结果合进主干一上测试集群，昇腾 950 和 310P 机器全红了。早期代码里到处散落着 `if is_310p():`、`if soc == "Ascend950":` 这类按型号写死的分支——每出一代新芯片，就得满仓库翻找几十个文件逐行补判断，漏掉一处就会炸在生产环境。
+
+为了根治这个问题，`v0.30.0` 把芯片差异收拢成了一套不可变的**硬件能力档案（`HardwareProfile`）**：系统启动时识别出芯片家族，给每个家族发一张“能力通行证”。你在写新模型或新算子时，**严禁硬编码芯片名称**，而应该像查开关一样去问“当前芯片支不支持某项能力”——也就是调用 `get_current_hardware_profile().supports(HardwareCapability.XXX)`：
 
 ```wiki-diagram
 file: custom-op-fig-hardware-profile-gate
 ```
 
-两类最容易踩坑的门控如下：
+实际开发中，有两道跨代门控最容易让人栽跟头：
 
-1. **昇腾 950（`AscendDeviceType.A5`）上的 `vllm_ascend_C` 惰性加载门控**：调用 `csrc/` 算子前必须先调 `enable_custom_op()` 并检查其返回值。它通过惰性加载避免过早初始化 CANN RTS，保留动态修改 `ASCEND_RT_VISIBLE_DEVICES` 的窗口。同时它把守两道硬闸门：开启批不变模式（`VLLM_BATCH_INVARIANT=1`，见 [批不变性](batch-invariance.md)），或硬件档案不含 `HardwareCapability.RUNTIME_CUSTOM_OPS` 时，均直接返回 `False`。在 `v0.30.0` 中，950（A5）档案尚未包含 `RUNTIME_CUSTOM_OPS`（自定义库仍在适配期）。注意 `AscendRMSNorm.forward_oot` 在 `residual` 分支调 `enable_custom_op()` 却未判返回值，会直接调用自定义库而报错。新写算子须遵循 `AscendGemmaRMSNorm.forward_oot` 双分支规范。具体写成 `if enable_custom_op(): ... else: torch_npu.npu_add_rms_norm(...)`（`main` 分支中 A5 已补回该能力）。
-2. **昇腾 310P（`AscendDeviceType._310P`）的兼容算子表与 Triton 缺省**：310P 档案同时开启两项约束。它用 `COMPATIBILITY_OP_IMPLEMENTATIONS` 将算子批量换为 `Ascend*310` 子类，并用 `WeightLayoutPolicy.FORCE_NZ` 强制 `FRACTAL_NZ` 排布。此外，310P 与纯 CPU 单测环境常不装 `triton-ascend`。代码注释指出老 310P 物理 UB 为 `128 KB`（A2/A3 为 `192 KiB`）。`triton_utils.py` 以 `4 KiB`（`4 * 1024`）过滤异常驱动哨兵值，探测失败或低于 `4 KiB` 时回退 `192 KiB`（`192 * 1024`）。因此引入 Triton 核的模块必须在导入期判 `HAS_TRITON` 并留回退。解析 CANN 专属 Triton 原语（如 `insert_slice`）则应走 `triton_utils._resolve_triton_ascend_op` 兼容各版本。
+1. **昇腾 950（`AscendDeviceType.A5`）与自编译库惰性加载门控（`enable_custom_op()`）**
+   千万不要在模块顶层直接 `import vllm_ascend.vllm_ascend_C`！因为直接导入自编译 C++ 扩展会过早唤醒底层的 **CANN RTS**（昇腾异构计算运行时调度组件），把当前进程能看到的 NPU 卡号提前锁死，导致后续多卡工作进程（Worker）无法再通过 `ASCEND_RT_VISIBLE_DEVICES` 动态重绑卡号。
+   正确做法是在真正调用 `torch.ops._C_ascend.*` 之前，先调用 `enable_custom_op()` 并**检查它的布尔返回值**。这个函数一边做惰性加载，一边把守两道硬闸门：只要开启了要求“无论拼在多大批次（batch）里结果都完全一致”的**批不变确定性模式**（`VLLM_BATCH_INVARIANT=1`，见[批不变性](batch-invariance.md)），或者当前芯片的能力档案里没有 `HardwareCapability.RUNTIME_CUSTOM_OPS`，它都会直接返回 `False`、拒绝加载自定义库。
+   在 `v0.30.0` 里，昇腾 950（A5）的能力档案尚未放入 `RUNTIME_CUSTOM_OPS`（自定义算子库仍在适配期，后续 `v0.34.0` 与 `main` 已正式补回）。同一份 `v0.30.0` 代码里恰好藏着一正一反两个教科书案例：`AscendRMSNorm.forward_oot` 在带残差的分支里调了 `enable_custom_op()` 却没判断返回值，直接往下调用自定义库，在 950 或批不变模式下就会当场报错（`v0.34.0` 起已修复）；而旁边的 `AscendGemmaRMSNorm.forward_oot` 则是标准示范——老老实实写成 `if enable_custom_op(): ... else: torch_npu.npu_add_rms_norm(...)` 双分支回退。
+
+2. **昇腾 310P（`AscendDeviceType._310P`）的兼容算子表、强制分形排布与 Triton 守卫**
+   老一代推理卡 310P 的硬件约束更紧，它的能力档案同时亮起两盏灯：一是开启 `COMPATIBILITY_OP_IMPLEMENTATIONS`，启动注册时自动把标准算子批量换成 `vllm_ascend/_310p/` 下的 `Ascend*310` 兼容子类；二是把权重排布策略设为 `WeightLayoutPolicy.FORCE_NZ`，强制把常规按行连续的 **ND** 权重重排成硬件矩阵核偏好的 16×16 **昇腾分形排布（`FRACTAL_NZ`）**。
+   另外，310P 机器和纯 CPU 单元测试环境常常根本没装 `triton-ascend`，而且 310P 的片上向量缓存 UB 物理容量只有 `128 KB`（比 A2/A3 的 `192 KiB` 更小），某些老版本驱动甚至会返回一个像 `1` 这样的异常哨兵值。为此 `triton_utils.py` 专门设了 `4 KiB`（`4 * 1024`）作为合法探测下界，一旦探测失败或读到低于 `4 KiB` 的脏值就安全回退到 `192 KiB`（`192 * 1024`）。所以只要你的模块用到了 Triton 核，导入期和调用前都必须用 `if HAS_TRITON:` 守住并留好非 Triton 回退；需要用到 CANN 专属 Triton 原语（如 `insert_slice`）时，也要走 `triton_utils._resolve_triton_ascend_op` 屏蔽版本差异。
 
 ## 常见误解
 
-- **误解一：“要适配一个新开源模型，必须先在 `vllm_ascend/models/` 下抄一份完整建模代码。”**
-  错。只要上游 vLLM 已支持该架构，昇腾插件会自动通过 `register_ascend_customop()` 拦截标准层（Norm、RoPE、Linear、MoE）并换为 NPU 实现。只有在架构未合入上游、需兼容旧别名、有专属前后处理，或需覆写并行、层计数与权重清理（如 `GlmMoeDsaForCausalLM`）时，才在 `vllm_ascend/models/` 注册或覆写。
-- **误解二：“AscendC 自定义算子只要把 `op_host` / `op_kernel` 编译通过并绑到 `torch.ops._C_ascend` 就大功告成了。”**
-  还差两道独立关口。首先未往 `csrc/torch_binding_meta.cpp` 注册 Meta 形状推导函数时，切入 `torch.compile` 构图会因 `FakeTensor` 推导失败报错。其次即便过了构图追踪，进入 [ACL Graph](acl-graph.md) 捕获（`torch.npu.graph`）仍要求 kernel 满足捕获流安全性（不含受限同步或拷贝）。
-- **误解三：“既然 A2/A3 上 `torch.ops._C_ascend` 能跑，我在新模型里直接 `import vllm_ascend.vllm_ascend_C` 调用就行。”**
-  危险。过早导入会提前初始化 CANN RTS，破坏多卡可见设备重映射。另外在 `v0.30.0` 的昇腾 950（A5）与 `VLLM_BATCH_INVARIANT=1` 场景下，`enable_custom_op()` 会关闭自定义库，未判返回值的直调路径会报错或破坏批不变性。
-- **误解四：“`triton-ascend` 在所有昇腾卡上都随时可用，且按 A2 的 `192 KiB` UB 写死块大小就行。”**
-  错。310P 常未安装 `triton-ascend` 且片上 UB 较小（注释记为 `128 KB`），老驱动还可能返回 `1` 这类异常 UB 属性值。`triton_utils.py` 以 `4 KiB` 为合法下界过滤异常值（否则回退 `192 KiB`）；跨代核函数必须配合 `HAS_TRITON` 守卫与该安全探测逻辑编写。
+- **“要适配一个新开源模型，第一步就是把上游建模文件整份抄进 `vllm_ascend/models/`。”**
+  完全不需要。只要上游 vLLM 已经支持该模型架构，昇腾插件会在启动期通过 `register_ascend_customop()` 自动接管所有标准层（归一化、旋转编码、线性层、混合专家），让它们无缝跑到 NPU 上。只有遇到上游缺失、历史别名兼容、昇腾专属前后处理，或必须接管并行策略与权重清理（如 `GlmMoeDsaForCausalLM`）这四类情况，才动 `vllm_ascend/models/`。
+- **“AscendC 算子只要在 `csrc/` 里编译通过并绑定到 `torch.ops._C_ascend`，上线就稳了。”**
+  其实还差两道独立安检。第一道是 `torch.compile` 构图追踪期：没在 `csrc/torch_binding_meta.cpp` 里补齐 Meta 形状推导函数，框架拿 `FakeTensor` 干跑构图就会当场报错。第二道是运行期整图捕获（[ACL Graph](acl-graph.md)）：哪怕过了形状推导，如果真实核函数内部偷偷做了受限的主机同步或显存拷贝，进入 `torch.npu.graph` 捕获时照样失败。
+- **“A2/A3 上 `torch.ops._C_ascend` 跑得好好的，我在新算子里直接 `import vllm_ascend.vllm_ascend_C` 调用就行。”**
+  这是个典型的隐蔽大坑。顶层直接导入会提前初始化 CANN RTS，破坏多卡 `ASCEND_RT_VISIBLE_DEVICES` 可见设备重映射；而且在 `v0.30.0` 的昇腾 950（A5）以及开启 `VLLM_BATCH_INVARIANT=1` 时，`enable_custom_op()` 会关闭自定义库，缺少回退分支的直调代码要么报错崩掉，要么静默破坏批不变性。
+- **“`triton-ascend` 在所有昇腾卡上都开箱即用，块大小按 A2 的 `192 KiB` 片上缓存写死就行。”**
+  行不通。310P 和 CPU 单测环境常缺 `triton-ascend`，且 310P 物理 UB 只有 `128 KB`，老驱动还可能返回异常的 UB 探测值。跨代 Triton 核必须把 `HAS_TRITON` 导入守卫和 `triton_utils.py` 的安全探测逻辑一起带上。
+
+## 生产边界与防坑速查表
+
+开发与上线排查时如果碰到报错，可以直接按现象对照下表定位（如需跨卡追踪首次报错的进程卡号 Rank，也可结合 [报错溯源工作台](#/tools?tab=troubleshoot) 复核）：
+
+| 触发场景 / 报错现象 | 真实根因（`v0.30.0` 主基线） | 处置方式与规范写法 |
+|---|---|---|
+| **重复注册量化方案**：`ValueError: Scheme already registered for ...` | 两个实现类向全局 `_SCHEME_REGISTRY` 注册了相同的 `(quant_type, layer_type)` 键 | 检查 `@register_scheme` 装饰器冲突，拆分独立的 `quant_type` 标签或合并实现 |
+| **950 或批不变模式直调自定义库**：`AttributeError` / `RuntimeError`（算子未注册进 `torch.ops._C_ascend`） | `v0.30.0` 下 A5 未含 `RUNTIME_CUSTOM_OPS` 或开了 `VLLM_BATCH_INVARIANT=1`，`enable_custom_op()` 返回 `False`，而调用方未判返回值（如 `v0.30.0` `AscendRMSNorm` 残差路径） | 严格遵循 `AscendGemmaRMSNorm` 范式，写成 `if enable_custom_op(): ... else: torch_npu.*` 双分支回退 |
+| **无 Triton 环境导入即崩**：`RuntimeError: Triton op '...' cannot be resolved because HAS_TRITON is False` | 310P 或纯 CPU 单测环境未安装 `triton-ascend`，代码未守卫就直接导入或调用 `_resolve_triton_ascend_op` | 模块导入和运行调用前统一加 `if HAS_TRITON:` 守卫，并提供 `torch_npu` 或纯 PyTorch 回退 |
+| **开图模式构图或捕获失败**：`There was no fake impl registered for ...` 或 `torch.npu.graph` 捕获异常 | 构图追踪缺 Meta / `fake_impl` 形状推导；或虽补齐了 `FakeTensor` 推导，但真实核函数包含捕获流不允许的主机同步与拷贝 | AscendC 按 `csrc/torch_binding_meta.cpp` 补 Meta，Python/Triton 经 `direct_register_custom_op(..., fake_impl=...)` 补假实现；运行期另核对 [ACL Graph](acl-graph.md) 捕获安全边界 |
+| **改了 `csrc/` 源码但 CI 编译产物没生效** | 增量构建缓存（`csrc/cmake/func.cmake`）未同步更新对应算子的源文件、生成输入或构建配方缓存键，命中了旧动作缓存 | 变更 `csrc/` 算子输入或编译参数时，在同一次提交里同步更新 CMake 缓存身份参数 |
+| **多卡启动卡号绑定失效** | 在 `torch.npu.set_device()` 之前顶层导入了 `vllm_ascend.vllm_ascend_C`，提前唤醒 CANN RTS 锁死了可见卡列表 | 移除模块顶层导入，统一在首次执行前通过 `enable_custom_op()` 惰性触发加载 |
 
 ## 对照源码
 
-### 怎么开与最小接入骨架
+### 最小接入骨架
 
 ```python
-# 1. 在 vllm_ascend/models/__init__.py 登记新架构（仅上游缺失或需昇腾覆写时）
+# 1. 登记新架构（仅上游缺失或确需昇腾覆写时写入 vllm_ascend/models/__init__.py）
 from vllm import ModelRegistry
 ModelRegistry.register_model(
     "MyCustomForCausalLM",
     "vllm_ascend.models.my_custom:AscendMyCustomForCausalLM",
 )
 
-# 2. 在模型类中按需使用 WeightsMapper + AutoWeightsLoader 映射前缀（以 deepseek_mtp.py 移入层前缀为例）
+# 2. 权重前缀映射（优先复用上游 WeightsMapper，丢弃无用键时映射为 None）
 from vllm.model_executor.models.utils import WeightsMapper
 mapper = WeightsMapper(
     orig_to_new_prefix={"rot.": f"model.layers.{self.config.num_hidden_layers}.rot."}
 )
-# 注：仅在确需丢弃无关前缀时才将某前缀映射为 None（如 {"unused.": None}）
 
-# 3. 接入新量化方案：按 (quant_type, layer_type) 注册到全局方案表
+# 3. 量化方案注册（按 (quant_type, layer_type) 写入全局方案表）
 from vllm_ascend.quantization.methods.registry import register_scheme
 @register_scheme("MY_QUANT", "linear")
 class MyQuantLinearScheme:
     ...
 
-# 4. 在 OOT 算子 forward_oot 内保护自定义库回退（兼容 950 / 批不变模式）
+# 4. 自定义算子双分支安全回退（兼容 950 / 批不变模式）
 from vllm_ascend.utils import enable_custom_op
 if enable_custom_op():
     out = torch.ops._C_ascend.my_fused_op(x)
@@ -174,46 +203,13 @@ else:
     out = torch_npu.npu_rms_norm(x, weight, eps)[0]
 ```
 
-- **核验模型与量化注册入口**：插件总入口 `vllm_ascend/__init__.py::register_model()` 转发到 `vllm_ascend/models/__init__.py` 调用 `ModelRegistry.register_model`（来源 1–2）；权重前缀改名或过滤复用上游 `WeightsMapper`[C14]（`AscendDeepSeekMTP` 在 `deepseek_mtp.py#L81-L92` 将 `"rot."` 重映射到 `f"model.layers.{self.config.num_hidden_layers}.rot."` 并在 `_rewrite_spec_layer_name` 还原，见来源 3；而同文件 `AscendGlmMoeDsaForCausalLM` 在 `#L230-L246` 使用 `{"rot.": None}` 丢弃该前缀，见来源 26）；量化方案通过 `@register_scheme(quant_type, layer_type)` 登记到 `_SCHEME_REGISTRY` 并由 `get_scheme_class` 查表[C4]。
-- **核验 OOT 分发与三条算子路径**：`vllm_ascend/utils.py::register_ascend_customop()` 汇总 `REGISTERED_ASCEND_OPS`，在检测到 `HardwareCapability.COMPATIBILITY_OP_IMPLEMENTATIONS`（310P）时批量替换为 `Ascend*310` 子类，再循环调用上游 `CustomOp.register_oot`（`custom_op.py#L339`，来源 21）[C6]；注意基础算子继承 `CustomOp`（来源 15），而 `ColumnParallelLinear -> LinearBase -> PluggableLayer`（来源 22–23）与 `MoERunner -> MoERunnerInterface -> PluggableLayer`（来源 24–25）继承 `PluggableLayer` 体系。`AscendGemmaRMSNorm.forward_oot`（`layernorm.py#L113`）展示了标准 `if enable_custom_op(): torch.ops._C_ascend.* else: torch_npu.*` 双分支回退，对比 `AscendRMSNorm.forward_oot`（`layernorm.py#L88-L95`）在 `residual` 路径上未判返回值直调自定义库的写法[C8]；AscendC 算子按官方文档五步法接入 `csrc/`、`csrc/build_aclnn.sh`、`csrc/torch_binding.cpp` 与 `csrc/torch_binding_meta.cpp`（并维持 CMake 构建缓存契约，来源 11–12）[S13]；Triton 核集中在 `vllm_ascend/ops/triton/`，在 `HAS_TRITON` 为真时导入，并经 `triton_utils.py` 以 `4 KiB`（`4 * 1024`）作为合法 UB 探测下界、异常时回退 `192 KiB`（`192 * 1024`，注释说明老 310P 物理 UB 为 `128 KB`）并解析 CANN 扩展原语（来源 7、9）。具体自研融合核相比 `torch_npu` 组合的真实加速比受算子形状、带宽与驱动版本影响，须以同配置实机 profiling 数据为准[I]。
+### 核验结论与口径说明
 
-### 会报什么错
-
-| 触发场景 | 报错现象 | 根因与修法 |
-|---|---|---|
-| 同一 `(quant_type, layer_type)` 被两个量化方案重复装饰 | `ValueError: Scheme already registered for ...` | 避免重复注册或拆分独立 `quant_type` 键（来源 4） |
-| `v0.30.0` 在昇腾 950（A5）或 `VLLM_BATCH_INVARIANT=1` 下未检查 `enable_custom_op()` 返回值直调 `torch.ops._C_ascend` | `AttributeError` 或 `RuntimeError`（算子未注册进 `torch.ops._C_ascend`） | 遵循 `AscendGemmaRMSNorm` 范式，改用 `if enable_custom_op(): ... else: torch_npu.*` 双路径回退（来源 5、8） |
-| 310P 或无 Triton 环境未做 `HAS_TRITON` 守卫直接调用 `_resolve_triton_ascend_op` | `RuntimeError: Triton op '...' cannot be resolved because HAS_TRITON is False` | 模块导入与运行前均加 `if HAS_TRITON:` 守卫并提供非 Triton 回退（来源 7、9） |
-| 新增 AscendC 或 Python 自定义算子未注册 Meta / `fake_impl` 推导，或运行期算子不满足图捕获安全性 | 构图追踪期报 `There was no fake impl registered for ...` / Meta dispatch 缺失；已注册 `FakeTensor` 但含受限同步或主机拷贝时，在 `torch.npu.graph` 运行期捕获报错 | 构图追踪层按 `csrc/torch_binding_meta.cpp` 顶部规范或 `direct_register_custom_op(..., fake_impl=...)` 补齐 `FakeTensor` 推导（来源 12、13、19、20）；运行期捕获层另须核对 [ACL Graph](acl-graph.md) 对捕获流安全性的约束 |
-
-### 版本差异
-
-| 核验维度 | `v0.23.0 (2c59ff10)` | `v0.26.0rc (2ed6cbba)` | `v0.30.0 (c09d3e20)` | `main (8d6180e2)` |
-|---|---|---|---|---|
-| 硬件能力门控机制 | 零散 `is_310p()` / 芯片类型分支判断 | 仍以芯片枚举函数分散判断 | 引入不可变 `HardwareProfile` 与 `HardwareCapability` 四家族档案（A2/A3/310P/A5，来源 10） | 延续 `HardwareProfile` 架构并扩充 `native_weight_formats` 等语义能力 |
-| 昇腾 950（A5）的 `vllm_ascend_C` 支持 | `enable_custom_op()` 按 `AscendDeviceType.A5` 直接置 `_CUSTOM_OP_ENABLED = False` 并早退，不加载 `vllm_ascend_C`（`2c59ff10:vllm_ascend/utils.py#L426-L428`） | 延续 `A5` 早退分支：同样在加载 `vllm_ascend_C` 前直接置 `_CUSTOM_OP_ENABLED = False` 并返回 `False`（`2ed6cbba:vllm_ascend/utils.py#L418-L420`） | A5 档案不含 `RUNTIME_CUSTOM_OPS`，`enable_custom_op()` 返回 `False`（来源 5） | A5 档案补回 `RUNTIME_CUSTOM_OPS`，恢复自定义库默认加载（来源 18） |
-| 量化方案注册与目录 | `@register_scheme` 注册表已建立（来源 16），配置类平铺于 `quantization/` | 延续 `@register_scheme` 注册表（来源 17） | 延续 `@register_scheme`，量化配置下沉至 `quantization/configs/`，新增 `prepared_linear_input` 抽象 | 延续注册表架构，进一步收敛原生分块 FP8 硬件门控 |
+- **模型、权重与量化注册**：插件通过 `vllm_ascend/models/__init__.py` 调用 `ModelRegistry.register_model` 批量登记昇腾定制与覆写模型[C1]；权重前缀改名与丢弃复用上游 `WeightsMapper`[C11]，同文件 `deepseek_mtp.py` 同时示范了 `AscendDeepSeekMTP` 迁移 `"rot."` 与 `AscendGlmMoeDsaForCausalLM` 将 `"rot."` 置 `None` 丢弃两种写法[C2]；量化端通过 `quant_model_description.json` 与 `create_weights` / `process_weights_after_loading` / `apply` 三步生命周期解耦配置与实现[S15]，再经 `@register_scheme` / `get_scheme_class` 按 `(quant_type, layer_type)` 查表[C3]。
+- **OOT 拦截与三条算子路径**：`register_ascend_customop()` 汇总 `REGISTERED_ASCEND_OPS`，检测到 310P 的 `COMPATIBILITY_OP_IMPLEMENTATIONS` 时批量替换兼容子类，再循环调用上游 `CustomOp.register_oot`[C5][C12]。`enable_custom_op()` 负责惰性加载与 `VLLM_BATCH_INVARIANT` / `RUNTIME_CUSTOM_OPS` 双闸门[C4]，`HardwareProfile` 统一定义 310P（`FORCE_NZ`）与 A5（`v0.30.0` 未含 `RUNTIME_CUSTOM_OPS`）能力档案[C8]。`layernorm.py` 中 `AscendRMSNorm` 与 `AscendGemmaRMSNorm` 构成了 `v0.30.0` 残差路径无保护与双分支回退的正反对照[C6]。AscendC 接入遵循官方文档五步法（含 `csrc/build_aclnn.sh`）、`csrc/torch_binding_meta.cpp` Meta 形状推导及 L0/L1 增量构建缓存契约[C9][S13][S14]；Python/Triton 自定义算子经 `direct_register_custom_op(..., fake_impl=...)` 补齐假实现[C10]，并在 `triton_utils.py` 中受 `HAS_TRITON`、`4 KiB` 探测下界及 `192 KiB` 默认回退保护[C7]。
+- **口径界定**：上述接口注册链、能力位集合与 `4 KiB` / `192 KiB` / `128 KB` 常量均按 `v0.30.0`（`c09d3e20` + `vllm@ced6857a`）源码静态核对[D]；自研融合核相比 `torch_npu` 组合的实际加速收益取决于算子形状、带宽与驱动版本，须以同配置真机性能剖析为准[I]。
 
 ### 源码位置
 
-以下编号一一对应页首 `sources` 列表的第 1–27 项（源码项为 `C1`–`C12`、`C14`–`C27`，官方文档项为 `S13`）：
-
-- 来源 1（C1）：`vllm-ascend@c09d3e20:vllm_ascend/__init__.py#L106-L110` — 插件 `register_model` 总入口。
-- 来源 2（C2）：`vllm-ascend@c09d3e20:vllm_ascend/models/__init__.py#L1-L85` — `ModelRegistry.register_model` 登记昇腾定制与覆写模型架构。
-- 来源 3（C3）：`vllm-ascend@c09d3e20:vllm_ascend/models/deepseek_mtp.py#L80-L95` — `AscendDeepSeekMTP` 通过 `WeightsMapper` 将 `"rot."` 重映射到层前缀并在 `_rewrite_spec_layer_name` 还原的源码示例。
-- 来源 4（C4）：`vllm-ascend@c09d3e20:vllm_ascend/quantization/methods/registry.py#L20-L62` — `@register_scheme` 与 `get_scheme_class` 全局量化方案注册表。
-- 来源 5（C5）：`vllm-ascend@c09d3e20:vllm_ascend/utils.py#L540-L585` — `enable_custom_op()` 惰性加载、`VLLM_BATCH_INVARIANT` 与 `RUNTIME_CUSTOM_OPS` 双重门控。
-- 来源 6（C6）：`vllm-ascend@c09d3e20:vllm_ascend/utils.py#L815-L955` — `register_ascend_customop()` 组装 `REGISTERED_ASCEND_OPS`、310P 覆写与 `CustomOp.register_oot` 循环。
-- 来源 7（C7）：`vllm-ascend@c09d3e20:vllm_ascend/ops/__init__.py#L18-L55` — `HAS_TRITON` 条件导入 Triton 算子与占位融合算子注册。
-- 来源 8（C8）：`vllm-ascend@c09d3e20:vllm_ascend/ops/layernorm.py#L47-L124` — `AscendRMSNorm`（`#L88-L95` 残差路径未判返回值直调）与 `AscendGemmaRMSNorm`（`#L113` 标准 `if enable_custom_op():` 回退）。
-- 来源 9（C9）：`vllm-ascend@c09d3e20:vllm_ascend/ops/triton/triton_utils.py#L13-L65` — `4 KiB`（`4 * 1024`）探测下界、`192 KiB`（`192 * 1024`）默认回退、注释提及老 310P `128 KB` 及 `_resolve_triton_ascend_op`。
-- 来源 10（C10）：`vllm-ascend@c09d3e20:vllm_ascend/device/hardware_profile.py#L310-L382` — `310P`（`COMPATIBILITY_OP_IMPLEMENTATIONS` / `FORCE_NZ`）与 `A5`（未含 `RUNTIME_CUSTOM_OPS`）能力档案。
-- 来源 11（C11）：`vllm-ascend@c09d3e20:csrc/build_aclnn.sh#L35-L55` — 按算子类别目录解析与构建 `CUSTOM_OPS`。
-- 来源 12（C12）：`vllm-ascend@c09d3e20:csrc/torch_binding_meta.cpp#L9-L55` — 自定义 AscendC 算子 Meta `FakeTensor` 形状推导规范与示例。
-- 来源 13（S13）：`vllm-ascend@c09d3e20:docs/source/developer_guide/Design_Documents/add_custom_aclnn_op.md#L1-L33` — 新增自定义 ACLNN/AscendC 算子五步接入文档与构建缓存契约。
-- 来源 14（C14）：`vllm@ced6857a:vllm/model_executor/models/utils.py#L47-L60` — 上游 `WeightsMapper` 定义。
-- 来源 15（C15）：`vllm@ced6857a:vllm/model_executor/custom_op.py#L84-L105` — 上游 `CustomOp` 定义（其 `register_oot` 实现位于同文件来源 21 `#L339`）。
-- 来源 16–18（C16–C18）：`v0.23.0`（`2c59ff10`）与 `v0.26.0rc`（`2ed6cbba`）量化注册表延续性，以及 `main`（`8d6180e2`）A5 补齐 `RUNTIME_CUSTOM_OPS` 对照。
-- 来源 19（C19）：`vllm-ascend@c09d3e20:vllm_ascend/ops/register_custom_ops.py#L225` — Python 自定义算子通过 `direct_register_custom_op(..., fake_impl=...)` 注册假实现。
-- 来源 20（C20）：`vllm@ced6857a:vllm/utils/torch_utils.py#L1096` — 上游 `direct_register_custom_op` 在提供 `fake_impl` 时执行 `my_lib._register_fake(op_name, fake_impl)`。
-- 来源 21–27（C21–C27）：`CustomOp.register_oot` 方法定义（`custom_op.py#L330-L348`）、`ColumnParallelLinear -> LinearBase -> PluggableLayer`（`linear.py#L241,#L430`）、`MoERunner -> MoERunnerInterface -> PluggableLayer`（`moe_runner.py#L227`、`moe_runner_interface.py#L19`）继承链、`AscendGlmMoeDsaForCausalLM.load_weights` 使用 `WeightsMapper({"rot.": None})` 丢弃前缀（`deepseek_mtp.py#L230-L246`，来源 26），以及上游已登记 `GlmMoeDsaForCausalLM` 而被来源 2 第 74 行覆写（`registry.py#L120-L125`，来源 27）。
+- **模型、权重与量化入口**：`vllm_ascend/models/__init__.py`、`vllm_ascend/models/deepseek_mtp.py`、`vllm/model_executor/models/utils.py`、`vllm_ascend/quantization/methods/registry.py`、`docs/source/developer_guide/Design_Documents/quantization.md`。
+- **OOT 注册、硬件档案与三条路径**：`vllm_ascend/utils.py`、`vllm/model_executor/custom_op.py`、`vllm_ascend/device/hardware_profile.py`、`vllm_ascend/ops/layernorm.py`、`vllm_ascend/ops/triton/triton_utils.py`、`vllm_ascend/ops/register_custom_ops.py`、`csrc/torch_binding_meta.cpp`、`docs/source/developer_guide/Design_Documents/add_custom_aclnn_op.md`、`docs/source/developer_guide/Design_Documents/persistent_csrc_build_cache.md`。

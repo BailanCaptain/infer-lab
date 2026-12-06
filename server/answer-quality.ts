@@ -74,6 +74,14 @@ function citedSections(text: string, links: string[]) {
   );
 }
 
+function effectiveTextsOf(
+  snapshot: Pick<KnowledgeSnapshot, "pageTexts"> & {
+    effectivePageTexts?: KnowledgeSnapshot["effectivePageTexts"];
+  },
+) {
+  return snapshot.effectivePageTexts ?? snapshot.pageTexts;
+}
+
 export function reviewEvidencePages(
   snapshot: KnowledgeSnapshot,
   answer: string,
@@ -82,6 +90,7 @@ export function reviewEvidencePages(
   budget = CODEX_EVIDENCE_LIMIT,
   question = "",
 ) {
+  const effectiveTexts = effectiveTextsOf(snapshot);
   const cited = citedPageLinks(answer);
   const isCited = (page: { file: string }) => cited.some((link) => matchesCitedPage(link, page.file));
   const priority = (page: { id: string; file: string }) =>
@@ -94,7 +103,7 @@ export function reviewEvidencePages(
     .sort((a, b) => priority(a) - priority(b))
     .slice(0, 10)
     .map((p) => {
-      const text = snapshot.pageTexts.find((t) => t.file === p.file)!.text;
+      const text = effectiveTexts.find((t) => t.file === p.file)!.text;
       return {
         cited: isCited(p),
         sections: citedSections(
@@ -254,7 +263,7 @@ export async function judgeAnswer(
       if (
         !pages.find((p) => p.id === e.pageId)?.passages.some((p) => containsQuote(p.text, e.quote)) ||
         !containsQuote(
-          snapshot.pageTexts.find(
+          effectiveTextsOf(snapshot).find(
             (p) => p.file === snapshot.registry.pages.find((p) => p.id === e.pageId)?.file,
           )?.text,
           e.quote,

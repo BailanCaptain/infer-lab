@@ -64,7 +64,7 @@ describe("Direction 3A · AscendKnobRadarView & dual-habitat integration", () =>
     expect(minimalHtml).toContain("精简模式");
     expect(minimalHtml).toContain("检索源码实读开关并生成干净启动命令");
     expect(minimalHtml).toContain(
-      `v0.30.0 c09d3e20 · main 8d6180e2 · ${ASCEND_KNOB_CATALOG.length} 项源码钉点开关`,
+      `v0.30.0 c09d3e20 · v0.32.0rc 8b228fa5 · v0.34.0 7f89bbb5 · main 9228f19e · ${ASCEND_KNOB_CATALOG.length} 项源码钉点开关`,
     );
     expect(minimalHtml).toContain("在独立工作台打开完整旋钮雷达 ↗");
     expect(minimalHtml).toContain(

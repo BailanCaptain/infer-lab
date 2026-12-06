@@ -5,25 +5,25 @@
   <!-- Two-row legend (fits 900px cleanly with zero horizontal scroll!) -->
   <g font-size="12.5" fill="#17211f">
     <rect x="16" y="10" width="13" height="13" rx="3" fill="#9a4b86"/>
-    <text x="35" y="21" font-weight="600">参数面 Scale-out（RoCEv2 / IB · Rail-Optimized）</text>
-    <rect x="360" y="10" width="13" height="13" rx="3" fill="#c78300"/>
-    <text x="379" y="21" font-weight="600">机内/超节点 Scale-up（HCCS / UB / NVLink）</text>
-    <rect x="676" y="10" width="13" height="13" rx="3" fill="#087f73"/>
-    <text x="695" y="21" font-weight="600">业务网</text>
-    <rect x="760" y="10" width="13" height="13" rx="3" fill="#4c65b6"/>
-    <text x="779" y="21" font-weight="600">存储网</text>
+    <text x="35" y="21" font-weight="600">跨机参数面（无损以太网 RoCEv2 · 轨优化）</text>
+    <rect x="350" y="10" width="13" height="13" rx="3" fill="#c78300"/>
+    <text x="369" y="21" font-weight="600">机内高速域（HCCS / 统一总线 UB / NVLink）</text>
+    <rect x="684" y="10" width="13" height="13" rx="3" fill="#087f73"/>
+    <text x="703" y="21" font-weight="600">业务网</text>
+    <rect x="768" y="10" width="13" height="13" rx="3" fill="#4c65b6"/>
+    <text x="787" y="21" font-weight="600">存储网</text>
   </g>
   <line x1="16" y1="34" x2="884" y2="34" stroke="#d8d8cf" stroke-width="1.2"/>
 
   <!-- Tier 1: Spine Switches -->
   <text x="16" y="58" font-size="14.5" font-weight="700" fill="#7a3a6a">① 参数面脊层（Spine Switches · 仅跨轨或跨 Pod 流量上行，配自适应路由防哈希极化）</text>
   <rect x="136" y="68" width="264" height="48" rx="7" fill="#f7e7f2" stroke="#9a4b86" stroke-width="1.6"/>
-  <text x="268" y="89" font-size="14" font-weight="700" fill="#7a3a6a" text-anchor="middle">Spine Switch 1</text>
-  <text x="268" y="107" font-size="12" fill="#66716d" text-anchor="middle">400G/800G · ECMP / 自适应路由</text>
+  <text x="268" y="89" font-size="14" font-weight="700" fill="#7a3a6a" text-anchor="middle">脊交换机 Spine 1</text>
+  <text x="268" y="107" font-size="12" fill="#66716d" text-anchor="middle">400G/800G · 多路径与自适应路由</text>
 
   <rect x="500" y="68" width="264" height="48" rx="7" fill="#f7e7f2" stroke="#9a4b86" stroke-width="1.6"/>
-  <text x="632" y="89" font-size="14" font-weight="700" fill="#7a3a6a" text-anchor="middle">Spine Switch 2</text>
-  <text x="632" y="107" font-size="12" fill="#66716d" text-anchor="middle">无损队列 · PFC + ECN/DCQCN</text>
+  <text x="632" y="89" font-size="14" font-weight="700" fill="#7a3a6a" text-anchor="middle">脊交换机 Spine 2</text>
+  <text x="632" y="107" font-size="12" fill="#66716d" text-anchor="middle">无损队列 · 流控 PFC + 拥塞通知 ECN</text>
 
   <!-- Leaf <-> Spine mesh -->
   <g stroke="#9a4b86" stroke-width="1.5" opacity="0.65">
@@ -38,15 +38,15 @@
   <!-- Tier 2: Rail Leaf Switches -->
   <text x="16" y="158" font-size="14.5" font-weight="700" fill="#7a3a6a">② 轨优化叶层（Rail Leaf · 每台节点同号卡连入同一 Rail，跨机同 Rank 一跳直达）</text>
   <rect x="34" y="168" width="232" height="48" rx="7" fill="#f7e7f2" stroke="#9a4b86" stroke-width="1.6"/>
-  <text x="150" y="189" font-size="13.5" font-weight="700" fill="#7a3a6a" text-anchor="middle">Rail Leaf #0</text>
+  <text x="150" y="189" font-size="13.5" font-weight="700" fill="#7a3a6a" text-anchor="middle">分轨叶交换机 #0</text>
   <text x="150" y="207" font-size="12" fill="#66716d" text-anchor="middle">专接各机 NPU #0 参数网口</text>
 
   <rect x="334" y="168" width="232" height="48" rx="7" fill="#f7e7f2" stroke="#9a4b86" stroke-width="1.6"/>
-  <text x="450" y="189" font-size="13.5" font-weight="700" fill="#7a3a6a" text-anchor="middle">Rail Leaf #1</text>
+  <text x="450" y="189" font-size="13.5" font-weight="700" fill="#7a3a6a" text-anchor="middle">分轨叶交换机 #1</text>
   <text x="450" y="207" font-size="12" fill="#66716d" text-anchor="middle">专接各机 NPU #1 参数网口</text>
 
   <rect x="634" y="168" width="232" height="48" rx="7" fill="#f7e7f2" stroke="#9a4b86" stroke-width="1.6"/>
-  <text x="750" y="189" font-size="13.5" font-weight="700" fill="#7a3a6a" text-anchor="middle">Rail Leaf #7</text>
+  <text x="750" y="189" font-size="13.5" font-weight="700" fill="#7a3a6a" text-anchor="middle">分轨叶交换机 #7</text>
   <text x="750" y="207" font-size="12" fill="#66716d" text-anchor="middle">专接各机 NPU #7 参数网口</text>
 
   <!-- Rail wiring to Server Nodes -->
@@ -58,8 +58,8 @@
     <path d="M678,292 L678,254 L488,254 L488,216" stroke="#9a4b86" stroke-dasharray="6,3"/>
     <path d="M802,292 L802,216" stroke="#9a4b86" stroke-dasharray="6,3"/>
   </g>
-  <rect x="256" y="236" width="388" height="22" rx="11" fill="#fcfcfa" stroke="#d8c0d2" stroke-width="1"/>
-  <text x="450" y="251" font-size="12" font-weight="600" fill="#7a3a6a" text-anchor="middle">跨机 EP Dispatch/Combine · PP · PD KV 传输专走参数面 RDMA</text>
+  <rect x="220" y="236" width="460" height="22" rx="11" fill="#fcfcfa" stroke="#d8c0d2" stroke-width="1"/>
+  <text x="450" y="251" font-size="12" font-weight="600" fill="#7a3a6a" text-anchor="middle">跨机专家并行派发/收回 · 流水线 PP · 预填充/解码分离 KV 走参数面远程直存</text>
 
   <!-- Tier 3: Two Compute Nodes with Scale-up Domains -->
   <rect x="20" y="292" width="414" height="148" rx="10" fill="#fbfaf6" stroke="#c78300" stroke-width="1.8"/>
@@ -74,8 +74,8 @@
   <text x="359" y="347" font-size="13" font-weight="700" fill="#936300" text-anchor="middle">… NPU #7</text>
   <text x="359" y="363" font-size="12" fill="#66716d" text-anchor="middle">RoCE #7</text>
   <rect x="36" y="378" width="382" height="26" rx="5" fill="#c78300"/>
-  <text x="227" y="396" font-size="12.5" font-weight="700" fill="#ffffff" text-anchor="middle">Scale-up 域（HCCS / 灵衢 UB · 高频 TP 锁机内）</text>
-  <text x="36" y="426" font-size="12" fill="#66716d">Host CPU + 独立网卡（下接业务控制面与存储面）</text>
+  <text x="227" y="396" font-size="12.5" font-weight="700" fill="#ffffff" text-anchor="middle">机内高速域（HCCS / 灵衢 UB · 高频张量并行锁机内）</text>
+  <text x="36" y="426" font-size="12" fill="#66716d">宿主机 CPU + 独立网卡（下接业务控制面与存储面）</text>
 
   <rect x="466" y="292" width="414" height="148" rx="10" fill="#fbfaf6" stroke="#c78300" stroke-width="1.8"/>
   <text x="482" y="316" font-size="14" font-weight="700" fill="#17211f">推理节点 B（另一机柜 / 同 Pod 节点）</text>
@@ -89,8 +89,8 @@
   <text x="805" y="347" font-size="13" font-weight="700" fill="#936300" text-anchor="middle">… NPU #7</text>
   <text x="805" y="363" font-size="12" fill="#66716d" text-anchor="middle">RoCE #7</text>
   <rect x="482" y="378" width="382" height="26" rx="5" fill="#c78300"/>
-  <text x="673" y="396" font-size="12.5" font-weight="700" fill="#ffffff" text-anchor="middle">Scale-up 域（超节点可扩展至多柜 UB 域）</text>
-  <text x="482" y="426" font-size="12" fill="#66716d">Host CPU + 独立网卡（下接业务控制面与存储面）</text>
+  <text x="673" y="396" font-size="12.5" font-weight="700" fill="#ffffff" text-anchor="middle">机内高速域（超节点可扩展至多柜统一总线 UB）</text>
+  <text x="482" y="426" font-size="12" fill="#66716d">宿主机 CPU + 独立网卡（下接业务控制面与存储面）</text>
 
   <!-- Vertical host-plane drops -->
   <line x1="227" y1="440" x2="227" y2="480" stroke="#087f73" stroke-width="2"/>
@@ -99,11 +99,11 @@
 
   <!-- Tier 4: Bottom isolated Frontend/Control Plane & Storage Plane side-by-side -->
   <rect x="20" y="480" width="414" height="122" rx="10" fill="#ddf4ef" stroke="#087f73" stroke-width="1.6"/>
-  <text x="36" y="504" font-size="14" font-weight="700" fill="#065f56">③ 业务与控制面网络（VPC / 独立以太网 + iBMC）</text>
+  <text x="36" y="504" font-size="14" font-weight="700" fill="#065f56">③ 业务与控制面网络（独立以太网 + 带外管理）</text>
   <text x="36" y="528" font-size="12.5" fill="#17211f">• 用户 OpenAI API 文本/多模态请求与流式返回</text>
-  <text x="36" y="550" font-size="12.5" fill="#17211f">• 前缀路由信号（/load、ZMQ KVEvents）与 K8s 探针</text>
+  <text x="36" y="550" font-size="12.5" fill="#17211f">• 前缀路由信号（/load、消息通道 ZMQ 事件）与 K8s 探针</text>
   <text x="36" y="574" font-size="12" font-weight="600" fill="#065f56">物理隔离原则：绝不与高突发 RoCE 参数面抢同一网口</text>
-  <text x="36" y="592" font-size="12" fill="#66716d">避免监控采集或大图突发触发参数面 PFC 反压</text>
+  <text x="36" y="592" font-size="12" fill="#66716d">避免监控采集或大图突发触发参数面流控 PFC 反压</text>
 
   <rect x="466" y="480" width="414" height="122" rx="10" fill="#e8edff" stroke="#4c65b6" stroke-width="1.6"/>
   <text x="482" y="504" font-size="14" font-weight="700" fill="#3a4f93">④ 存储面网络与共享存储底座（3FS / Lustre / NAS）</text>

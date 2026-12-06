@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 704" width="1160" height="704" role="img" aria-label="EngineCoreProc 双队列解耦架构蓝图与同步/异步批次队列时间轴对比：上部展示 API Server 与 EngineCore 进程的 ZMQ 后台线程、run_busy_loop 三态闸门、Scheduler STATE 与 Executor/NPUWorker，下部对比同步 step() 与异步 step_with_batch_queue() 时间轴" font-family="var(--font-sans)">
   <title>EngineCoreProc 双队列解耦架构蓝图与同步/异步批次队列时间轴对比</title>
-  <desc>T1 architectural blueprint + aligned timeline: upper section shows API Server and EngineCoreProc process boundary with input_queue/aborts_queue/output_queue background threads, run_busy_loop 3-state gate, Scheduler logic vs waiting/running/BlockPool/batch_queue STATE, and Executor/NPUWorker; lower section compares synchronous step() (batch_queue_size=1 with NPU bubble) against asynchronous step_with_batch_queue() (batch_queue_size=2 back-to-back), plus bottom DP+EP dummy run and Ascend patch_engine_core substrate bar.</desc>
+  <desc>T1 architectural blueprint + aligned timeline: upper section shows API Server and EngineCoreProc process boundary with input_queue/aborts_queue/output_queue background threads, run_busy_loop 3-state gate, Scheduler logic vs waiting/running/BlockPool/batch_queue STATE, and Executor/NPUWorker; lower section compares synchronous step() (batch_queue_size=1 with NPU bubble) against asynchronous step_with_batch_queue() (batch_queue_size=2 back-to-back, MRV1 PP=1 leads 1 step, MRV2 pp_size+1, structured output uses deferred_scheduler_output), plus bottom DP+EP dummy run and Ascend patch_engine_core.py substrate bar (DyntraLBDPEngineCoreProc, BalanceDPEngineCoreProc, v0.34.0+ removed profiling_chunk).</desc>
   <defs>
     <marker id="ec-arr-t" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
       <path d="M 0 1 L 9 5 L 0 9 z" fill="#087f73"/>
@@ -182,8 +182,8 @@
   <line x1="26" y1="490" x2="1134" y2="490" stroke="#d8d8cf" stroke-width="1.2" stroke-dasharray="6 4"/>
 
   <!-- Track B: Async step_with_batch_queue() -->
-  <text x="28" y="512" font-size="13" font-weight="700" fill="#065f56">B. 异步批次队列 step_with_batch_queue()（batch_queue_size = 2，MRV1 PP=1 领先 1 步；MRV2 为 pp_size + 1）</text>
-  <text x="1134" y="512" text-anchor="end" font-size="12" fill="#7a3a6a">依赖前批 token 的结构化输出走 deferred_scheduler_output 延迟采样</text>
+  <text x="28" y="512" font-size="13" font-weight="700" fill="#065f56">B. 异步批次队列（在途深度 2，一代运行器单流水线领先 1 步；二代为阶段数 + 1）</text>
+  <text x="1134" y="512" text-anchor="end" font-size="12" fill="#7a3a6a">依赖前批 token 的结构化输出走延迟调度输出并延迟采样</text>
 
   <text x="28" y="544" font-size="12.5" font-weight="700" font-family="var(--font-mono)" fill="#3a4f93">CPU 主循环</text>
   <text x="28" y="594" font-size="12.5" font-weight="700" font-family="var(--font-mono)" fill="#065f56">NPU 卡上</text>
@@ -237,6 +237,6 @@
   <rect x="14" y="634" width="1132" height="56" rx="8" fill="#ece9df" stroke="#b8bcb5" stroke-width="1.3"/>
   <text x="28" y="657" font-size="12.5" font-weight="700" fill="#7a3a6a">DP + EP 空闲组陪跑：</text>
   <text x="164" y="657" font-size="12" fill="#17211f">本组 not executed 但存在 local_unfinished_reqs 或他组 engines_running → 跑空批次（dummy batch）凑齐跨卡集合通信</text>
-  <text x="28" y="678" font-size="12.5" font-weight="700" fill="#936300">昇腾补丁收口（patch_engine_core.py）：</text>
-  <text x="278" y="678" font-size="12" fill="#17211f">按需替换 DyntraLBDPEngineCoreProc / BalanceDPEngineCoreProc 与 pp_mtp；main 已删 profiling_chunk，常规部署直跑上游循环</text>
+  <text x="28" y="678" font-size="12.5" font-weight="700" fill="#936300">昇腾核心进程补丁：</text>
+  <text x="148" y="678" font-size="12" fill="#17211f">按需替换动态与均衡数据并行引擎进程；v0.34.0+ 已移除性能剖析分块逻辑，常规部署直跑上游主循环</text>
 </svg>

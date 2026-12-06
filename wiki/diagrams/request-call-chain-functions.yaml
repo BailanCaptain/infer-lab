@@ -33,21 +33,21 @@ texts:
   - { at: [490, 653], text: 第 4 站的 logits 留在 worker, size: 14 }
   - { at: [490, 685], text: 第 5 站由第二次 RPC 触发, size: 14 }
 pins:
-  - source: vllm@0fc695fc:vllm/entrypoints/openai/chat_completion/serving.py#L219-L356
+  - source: vllm@ced6857a:vllm/entrypoints/openai/chat_completion/serving.py#L242-L340
     symbols: [create_chat_completion, render_chat_request]
-  - source: vllm@0fc695fc:vllm/v1/engine/async_llm.py#L280-L415
+  - source: vllm@ced6857a:vllm/v1/engine/async_llm.py#L361-L450
     symbols: [add_request]
-  - source: vllm@0fc695fc:vllm/v1/core/sched/scheduler.py#L340-L967
+  - source: vllm@ced6857a:vllm/v1/core/sched/scheduler.py#L560-L1050
     symbols: [schedule]
-  - source: vllm-ascend@db701c1f:vllm_ascend/worker/worker.py#L599-L666
+  - source: vllm-ascend@c09d3e20:vllm_ascend/worker/worker.py#L774-L860
     symbols: [execute_model]
-  - source: vllm-ascend@db701c1f:vllm_ascend/worker/model_runner_v1.py#L1917-L2370
+  - source: vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L2227-L2680
     symbols: [execute_model, _model_forward, compute_logits]
-  - source: vllm-ascend@db701c1f:vllm_ascend/worker/model_runner_v1.py#L2373-L2582
+  - source: vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L2763-L2910
     symbols: [sample_tokens, _sample, propose_draft_token_ids]
-  - source: vllm@0fc695fc:vllm/v1/core/sched/scheduler.py#L1329-L1650
+  - source: vllm@ced6857a:vllm/v1/core/sched/scheduler.py#L1600-L1950
     symbols: [update_from_output]
-  - source: vllm-ascend@db701c1f:vllm_ascend/compilation/acl_graph.py#L138-L259
+  - source: vllm-ascend@c09d3e20:vllm_ascend/compilation/acl_graph.py#L140-L260
     symbols: [__call__]
-  - source: vllm@0fc695fc:vllm/v1/engine/output_processor.py#L576-L660
+  - source: vllm@ced6857a:vllm/v1/engine/output_processor.py#L629-L735
     symbols: [process_outputs]

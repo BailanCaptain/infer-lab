@@ -1,27 +1,27 @@
 layout: figure
 id: quantization-flow
 caption: >-
-  v0.30.0（c09d3e20）量化配置与逐层分派主线：上段由入口识别进入 AscendModelSlimConfig 逐层查表，区分 FLOAT/Embed 回退、Linear/MoE 注册表分派及 W8A8_MIX 的 PD 角色分支；下段 AscendFp8Config 校验分块与动态激活后，在 Ascend 950 转为 MXFP8（kv_b_proj 与非 32 倍数维除外），在 A2/A3 上 v0.30.0 静默展开回 model_dtype（2× 显存）、main 抛错；310P 属 COMPATIBILITY 后端不注册 AscendFp8Config，不支持原生 FP8。
+  v0.30.0（c09d3e20）量化配置与逐层分派主线：上段由入口识别进入 AscendModelSlimConfig 逐层查表，区分 FLOAT/Embed 回退、Linear/MoE 注册表分派及 W8A8_MIX 的 PD 角色分支；下段 AscendFp8Config 校验分块与动态激活后，在 Ascend 950 转为 MXFP8（kv_b_proj 与非 32 倍数维除外），在 A2/A3 上 v0.30.0 静默展开回 model_dtype（2× 显存）、v0.34.0+ 抛错；310P 属 COMPATIBILITY 后端不注册 AscendFp8Config，不支持原生 FP8。
 size: [896, 512]
 dividers:
-  - { from: [20, 248], to: [876, 248], sides: ["ModelSlim 路线（--quantization ascend）", "原生 block-wise FP8 路线（--quantization fp8）"] }
+  - { from: [20, 248], to: [876, 248], sides: ["ModelSlim 路线（--quantization ascend）", "原生分块 FP8 路线（--quantization fp8）"] }
 items:
   - { at: [16, 68], size: [176, 66], text: 入口识别与配置, sub: 按参数或目录自动探测, tone: control, style: solid }
   - { at: [220, 68], size: [176, 66], text: ModelSlim 逐层查表, sub: 读模型描述 JSON, tone: control, style: plain }
-  - { at: [428, 16], size: [200, 52], text: FLOAT 或 Embed 缺键, sub: 不走量化，保持模型浮点, tone: token, style: plain }
-  - { at: [664, 16], size: [216, 52], text: Unquantized* 浮点实现, sub: Embed 缺条目不报错, tone: token, style: faded }
-  - { at: [428, 82], size: [200, 56], text: Linear / FusedMoE, sub: "查 (精度, 层类型) 注册表", tone: weight, style: plain }
+  - { at: [428, 16], size: [200, 52], text: 标浮点或嵌入缺键, sub: 不走量化，保持模型浮点, tone: token, style: plain }
+  - { at: [664, 16], size: [216, 52], text: 未量化浮点实现, sub: 词表嵌入缺条目不报错, tone: token, style: faded }
+  - { at: [428, 82], size: [200, 56], text: 普通线性层 / 专家层, sub: "查 (精度, 层类型) 注册表", tone: weight, style: plain }
   - { at: [664, 82], size: [216, 56], text: W8A8_DYNAMIC / W8A8, sub: 及 MXFP8 · W4A8 · W4A4 等, tone: weight, style: solid }
-  - { at: [428, 152], size: [200, 56], text: "W8A8_MIX（仅 linear）", sub: "看 is_kv_consumer", tone: comm, style: plain }
-  - { at: [664, 152], size: [216, 56], text: D 端静态 · P/混部动态, sub: v0.30.0 移除 moe 注册, tone: comm, style: solid }
-  - { at: [16, 354], size: [176, 68], text: AscendFp8Config, sub: 校验分块与动态激活, tone: control, style: plain }
-  - { at: [220, 354], size: [176, 68], text: 加载后硬件分流, sub: resolve_block_scales, tone: control, style: solid }
+  - { at: [428, 152], size: [200, 56], text: "W8A8_MIX（仅线性层）", sub: 按分离角色开关判断, tone: comm, style: plain }
+  - { at: [664, 152], size: [216, 56], text: 解码静态 · 预填充动态, sub: v0.30.0 移除专家层注册, tone: comm, style: solid }
+  - { at: [16, 354], size: [176, 68], text: 原生 FP8 配置校验, sub: 校验分块与动态激活, tone: control, style: plain }
+  - { at: [220, 354], size: [176, 68], text: 加载后按芯片分流, sub: 解析分块缩放尺度, tone: control, style: solid }
   - { at: [428, 286], size: [212, 56], text: Ascend 950（常规层）, sub: 重分组为 MXFP8 · 约 1 B/元素, tone: weight, style: solid }
-  - { at: [672, 286], size: [208, 56], text: 原生 FP8 量化乘, sub: npu_quant_matmul, tone: weight, style: plain }
-  - { at: [428, 356], size: [212, 56], text: 950 例外层回退, sub: kv_b_proj 或维数非 32 倍数, tone: token, style: plain }
+  - { at: [672, 286], size: [208, 56], text: 原生 FP8 量化乘, sub: 直接吃 MXFP8 权重, tone: weight, style: plain }
+  - { at: [428, 356], size: [212, 56], text: 950 例外层回退, sub: 吸收投影或维数非 32 倍数, tone: token, style: plain }
   - { at: [672, 356], size: [208, 56], text: 保持模型浮点（2× 显存）, sub: BF16 / FP16 常规矩阵乘, tone: token, style: faded }
   - { at: [428, 426], size: [212, 62], text: A2 / A3（非 950）, sub: 无硬件 FP8 矩阵乘, tone: danger, style: plain }
-  - { at: [672, 426], size: [208, 62], text: v0.30.0 回 model_dtype, sub: 常为 BF16 2×；main 抛错, tone: danger, style: solid }
+  - { at: [672, 426], size: [208, 62], text: v0.30.0 展开回浮点, sub: 常为 BF16 2×；v0.34.0+报错, tone: danger, style: solid }
 badges:
   - { at: [20, 72], n: 1, tone: control }
   - { at: [224, 72], n: 2, tone: control }
@@ -45,9 +45,9 @@ links:
   - { from: [640, 384], to: [672, 384] }
   - { from: [640, 457], to: [672, 457] }
 texts:
-  - { at: [16, 176], text: "另有 compressed-tensors / mxfp8 独立配置，及 Attention C8 / C8-MXFP 缓存分派", size: 12, note: true, width: 380 }
-  - { at: [16, 286], text: "310P 走 COMPATIBILITY 后端，不注册 AscendFp8Config（仅 AscendModelSlimConfig310），原生 FP8 无执行路径、不受支持", size: 12, note: true, tone: danger, width: 376 }
-  - { at: [16, 446], text: "缺 weight_block_size 或 activation_scheme≠dynamic 在配置校验期即抛 NotImplementedError", size: 12, note: true, tone: danger, width: 380 }
+  - { at: [16, 176], text: "另有压缩张量与微缩放独立配置，及注意力键值缓存（C8 / C8-MXFP）量化分派", size: 12, note: true, width: 380 }
+  - { at: [16, 286], text: "310P 走兼容后端，不注册原生 FP8 配置（仅支持 FP16/INT8 量化），原生 FP8 无执行路径", size: 12, note: true, tone: danger, width: 376 }
+  - { at: [16, 446], text: "缺少分块尺寸配置或激活非动态量化，在配置校验期直接报错拦截", size: 12, note: true, tone: danger, width: 380 }
 pins:
   - source: vllm-ascend@c09d3e20:vllm_ascend/platform.py#L340-L349
     symbols: [QuantizationBackendFamily, AscendFp8Config, AscendModelSlimConfig310]
@@ -69,9 +69,9 @@ pins:
     symbols: [AscendFp8Config, _verify_block_quantization]
   - source: vllm-ascend@c09d3e20:vllm_ascend/quantization/methods/w8a8/fp8_block.py#L124-L260
     symbols: [AscendFp8BlockLinearMethod, _supports_mx_regroup, _is_absorbed_by_attention, resolve_block_scales]
-  - source: vllm-ascend@8d6180e2:vllm_ascend/quantization/methods/w8a8/fp8_block.py#L114-L129
+  - source: vllm-ascend@7f89bbb5:vllm_ascend/quantization/configs/fp8_config.py#L24-L39
     symbols: [_require_fp8_weight_matmul]
-  - source: vllm-ascend@8d6180e2:vllm_ascend/platform.py#L425-L433
+  - source: vllm-ascend@7f89bbb5:vllm_ascend/platform.py#L565-L578
     symbols: [QuantizationBackendFamily, AscendFp8Config, AscendModelSlimConfig310]
-  - source: vllm-ascend@8d6180e2:vllm_ascend/device/hardware_profile.py#L417-L440
+  - source: vllm-ascend@7f89bbb5:vllm_ascend/device/hardware_profile.py#L477-L496
     symbols: [_310P, QuantizationBackendFamily, COMPATIBILITY]

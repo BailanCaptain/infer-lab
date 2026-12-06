@@ -1,7 +1,7 @@
 mode: native-svg
 id: cluster-fig-routing-and-probes
 caption: >-
-  昇腾多实例生产服务集群架构：对比外部 DP 协同模式（共享跨机 EP/DP 通信域与 DPSupervisor 聚合就绪）与独立多实例网关代理模式（结合需开启 --enable-server-load-tracking 的 /load、ZMQ KVEventsConfig 前缀事件与动态分桶路由），并在底部对比多轮会话及差异化前缀在普通轮询（命中近似 ÷ N，全副本常驻热系统提示词除外）与前缀感知路由下的复用差距。
+  昇腾多实例集群两类部署路线与前缀路由对比：左侧为模式 A（外部数据并行协同，跨机共享专家通信域、由聚合监管器统一对外报就绪），右侧为模式 B（独立多实例代理，无跨实例通信域，网关联合实时负载 /load、块缓存事件广播与长短序列分桶派单）；底部对照盲目轮询与前缀感知路由在多轮对话下的历史缓存复用差距。
 size: [900, 440]
 pins:
   - source: vllm@ced6857a:vllm/entrypoints/serve/instrumentator/health.py#L22-L33

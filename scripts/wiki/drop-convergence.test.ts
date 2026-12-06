@@ -1690,7 +1690,7 @@ describe("1132 drop-edit optional navigation budget & legacy microchunk continua
       "---",
       "首段锚点原文：旧版默认描述。",
       `${realChunkedBody.slice(0, 9000)}\n中段代理对边界 🧪🚀 保持完整不切碎。\n${realChunkedBody.slice(9000)}`,
-      "附录逐段核对条件与分块位置连续性说明。\n".repeat(220),
+      "附录逐段核对条件与分块位置连续性说明。\n".repeat(400),
     ].join("\n");
     expect(targetDoc.length).toBeGreaterThan(20000);
     f.write("wiki/concepts/long-target.md", targetDoc);

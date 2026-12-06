@@ -12,7 +12,7 @@ pins:
     symbols: [notifyWaitTime, linkTimeOut, HCCL_EXEC_TIMEOUT]
   - source: vllm-ascend@c09d3e20:vllm_ascend/platform.py#L942-L951
     symbols: [VLLM_EXECUTE_MODEL_TIMEOUT_SECONDS]
-  - source: vllm@568afb3a:vllm/envs.py#L1673-L1677
+  - source: vllm@ced6857a:vllm/envs.py#L1760-L1766
     symbols: [VLLM_EXECUTE_MODEL_TIMEOUT_SECONDS]
   - source: vllm@ced6857a:vllm/v1/engine/utils.py#L262-L285
     symbols: [exitcode, finished_procs]

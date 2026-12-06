@@ -41,26 +41,26 @@ const ORACLE_ROWS = [
   {
     id: "size-40a1c2ca47b8",
     file: "params/size-40a1c2ca47b8.md",
-    sha256: "7834f67d22a24175a9afa1f3ed07e1dfcc3ce6854ac32923c0197815a2cce473",
+    sha256: "ea59e8dd7d6c6b59d5f0bb8d11b3986a182c16bbc42fd66a48d377426d6f01d6",
     expectedDisplay: "KVPPConfig.size",
   },
   {
     id: "enable-super-kernel-ce990e186bfa",
     file: "params/enable-super-kernel-ce990e186bfa.md",
-    sha256: "475dd057cd8d8b645f3761258f5c794b9f46ded51635fe92f09c704880d1228e",
+    sha256: "c76ec6e2c1f8c28648fba1edb9a10f1121b7289f81891ff3f7a97cf7f6d5e93b",
     expectedDisplay: "ascend_compilation_config.enable_super_kernel",
   },
   {
     id: "absolute-balance-threshold-71578a0c428d",
     file: "params/absolute-balance-threshold-71578a0c428d.md",
-    sha256: "903567d009d649e96d806cdb76b7f18f4396ee41b2bb14fdfa31862424e2a916",
+    sha256: "ac303c861313a1e2905ece7aeffd0f8d0ad3b9bfb24ed27d976f5fd974e1a3ad",
     expectedDisplay: "stair_config.absolute_balance_threshold",
   },
   {
     id: "profiling-chunk-config",
     file: "params/profiling-chunk-config.md",
-    sha256: "948dbb12c6a6d18a9ce0c523e55e769ebec86fbb008d8f595c8ff29fb577067f",
-    expectedDisplay: "动态切块配置（profiling_chunk_config）",
+    sha256: "b88fe25928562815d05ff2e0824f9d08b7f44790df8d342cc43b705f291ac687",
+    expectedDisplay: "动态切块配置（profiling_chunk_config）[v0.34+ 已移除]",
   },
 ] as const;
 
@@ -77,37 +77,27 @@ function copyIntoTemp(tempRoot: string, relPath: string): void {
 
 const EXPECTED_FORMAL_PARAM_IDS = [
   "absolute-balance-threshold-71578a0c428d",
-  "block-table-no-commit-optimize-8328d0d2d00d",
-  "c8-enable-reshape-optim-8bd7e5f82c6c",
   "combine-quant-mode-2a3f7cd47997",
   "cross-node-transfer-limit-06ee92260b7a",
-  "enable-async-exponential",
   "enable-cpu-binding-f0fbd89fe35b",
   "enable-force-eplb-b7ec3661121f",
   "enable-fused-mc2-782bf6f2bf48",
-  "enable-matmul-allreduce",
   "enable-mlapo-e6204d2b22cd",
   "enable-npugraph-ex-ffc890dd7afe",
   "enable-pcp-embedding-lmhead-weight-sharding-91c5a17a08c9",
   "enable-pcp-o-proj-weight-sharding-8528cf5af9c6",
-  "enable-sleep-mode-extra-cleanup",
   "enable-static-kernel-0a7b93dc8b97",
   "enable-super-kernel-ce990e186bfa",
-  "fuse-allreduce-rms",
   "fuse-norm-quant-65db0ee6a4f3",
-  "fused-op-type-fc0f5fcd7be0",
   "gdn-internal-prefill-checkpoints-50f5ac80d583",
   "kv-pool-range-debug-83e8b165addd",
   "kvpp-config-0445bd352140",
-  "layer-sharding",
   "load-risk-quantile-d89a080ba048",
   "load-window-bins-cc21068b082d",
   "megamoe-shared-expert-fusion-5a99901d47e6",
   "multistream-engram-overlap-29113aa3f8fc",
-  "multistream-overlap-gate",
   "multistream-overlap-shared-expert-8d7558953faf",
   "placement-search-backtrack-limit-82b03cef98b0",
-  "prefetch-ratio",
   "profiling-chunk-config",
   "quantized-all-reduce-config-3cc69e492011",
   "rank-transfer-limit-99529b37d91d",
@@ -124,11 +114,10 @@ const EXPECTED_FORMAL_PARAM_IDS = [
   "use-fused-overlap-75a180fff6ab",
   "use-layerwise-b475778cd352",
   "weight-nz-mode-b9cf06865b95",
-  "weight-prefetch-config",
 ] as const;
 
 describe("param-display snapshot parity · 单一真相源重导出与隔离临时副本快照校验", () => {
-  it("lineage / params/pages 与前端共用同一纯函数引用，49 篇正式参数页保持只读，快照构建在隔离临时目录运行并清理", async () => {
+  it("lineage / params/pages 与前端共用同一纯函数引用，38 篇正式参数页保持只读，快照构建在隔离临时目录运行并清理", async () => {
     // 1. P4 单一真相源：Node 旧入口与浏览器公共入口导出完全同一函数/常量引用
     expect(generatedSectionLineage).toBe(generatedSectionShared);
     expect(PARAM_SECTION_NODE).toBe(PARAM_SECTION_SHARED);
@@ -151,7 +140,7 @@ describe("param-display snapshot parity · 单一真相源重导出与隔离临�
     const paramFiles = readdirSync(join(REPO_ROOT, "wiki/params"))
       .filter((name) => name.endsWith(".md"))
       .sort();
-    expect(paramFiles.length).toBe(49);
+    expect(paramFiles.length).toBe(38);
     expect(paramFiles).toEqual(EXPECTED_FORMAL_PARAM_IDS.map((id) => `${id}.md`));
 
     for (const name of paramFiles) {
@@ -171,6 +160,8 @@ describe("param-display snapshot parity · 单一真相源重导出与隔离临�
       copyIntoTemp(tempRoot, "wiki/HANDBOOK.md");
       for (const row of ORACLE_ROWS) {
         copyIntoTemp(tempRoot, `wiki/${row.file}`);
+        const relSlice = `wiki/slices/${row.id}.yaml`;
+        if (existsSync(join(REPO_ROOT, relSlice))) copyIntoTemp(tempRoot, relSlice);
         const raw = readFileSync(join(REPO_ROOT, "wiki", row.file), "utf8");
         const parsed = parsePage(row.file, raw).page!;
         for (const rawPath of parsed.fm.rawSources ?? []) {

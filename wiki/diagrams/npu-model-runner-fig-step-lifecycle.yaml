@@ -12,5 +12,5 @@ pins:
     symbols: [sample_tokens, propose_draft_token_ids]
   - source: vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L3924-L3955
     symbols: [_dummy_run]
-  - source: vllm-ascend@8d6180e2:vllm_ascend/worker/v2/model_runner.py#L691-L715
+  - source: vllm-ascend@7f89bbb5:vllm_ascend/worker/v2/model_runner.py#L791-L825
     symbols: [execute_model]

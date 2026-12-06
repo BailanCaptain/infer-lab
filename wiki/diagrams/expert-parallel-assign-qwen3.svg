@@ -14,7 +14,7 @@
   </defs>
 
   <!-- Title -->
-  <text x="16" y="26" font-size="16" font-weight="700" fill="#17211f">Qwen3-30B-A3B · EP=4 专家分布与单 token 的 top-8 稀疏命中（128 选 8 · 0 共享专家 · 示意）</text>
+  <text x="16" y="26" font-size="15.5" font-weight="700" fill="#17211f">Qwen3-30B-A3B · 专家并行 EP=4 分布与单 token 前 8（top-8）稀疏命中（128 选 8 · 0 共享 · 示意）</text>
   <line x1="14" y1="36" x2="886" y2="36" stroke="#b8bcb5" stroke-width="1.4"/>
 
   <!-- Top Source & Router Strip -->
@@ -25,7 +25,7 @@
   <path d="M 226 80 L 252 80" fill="none" stroke="#087f73" stroke-width="2" marker-end="url(#epq-teal)"/>
 
   <rect x="258" y="48" width="626" height="64" rx="8" fill="#ece9df" fill-opacity="0.65" stroke="#b8bcb5" stroke-width="1.4"/>
-  <text x="272" y="73" font-size="14.5" font-weight="700" fill="#17211f">Router 128 选 8（Softmax 重归一化，权重和 = 1.0）→ 按 <tspan font-family="var(--font-mono)" fill="#936300">e ÷ 32</tspan> 查目的卡：</text>
+  <text x="272" y="73" font-size="14" font-weight="700" fill="#17211f">路由器 Router 128 选 8（Softmax 重归一化，权重和 = 1.0）→ 按 <tspan font-family="var(--font-mono)" fill="#936300">e ÷ 32</tspan> 查目的卡：</text>
   <!-- Highlighted top-8 pills -->
   <rect x="272" y="82" width="128" height="24" rx="5" fill="#ddf4ef" stroke="#087f73" stroke-width="1.2"/>
   <text x="336" y="99" text-anchor="middle" font-family="var(--font-mono)" font-size="13.5" font-weight="700" fill="#065f56">E5, E19 (R0)</text>
@@ -46,7 +46,7 @@
 
   <!-- To Card 1: Remote plum solid -->
   <path d="M 497 112 L 497 142 L 340 142 L 340 164" fill="none" stroke="#9a4b86" stroke-width="2.2" marker-end="url(#epq-plum)"/>
-  <text x="418" y="158" text-anchor="middle" font-size="13.5" font-weight="700" fill="#7a3a6a">dispatch 发 3 份</text>
+  <text x="418" y="158" text-anchor="middle" font-size="13" font-weight="700" fill="#7a3a6a">派发 dispatch 3 份</text>
 
   <!-- To Card 2: Muted 0-hit sync -->
   <path d="M 641 112 L 641 142 L 560 142 L 560 164" fill="none" stroke="#66716d" stroke-width="1.3" stroke-dasharray="3 4" marker-end="url(#epq-muted)"/>
@@ -54,8 +54,8 @@
 
   <!-- To Card 3: Remote plum solid -->
   <path d="M 785 112 L 785 164" fill="none" stroke="#9a4b86" stroke-width="2.2" marker-end="url(#epq-plum)"/>
-  <text x="836" y="140" text-anchor="middle" font-size="13" font-weight="700" fill="#7a3a6a">dispatch</text>
-  <text x="836" y="160" text-anchor="middle" font-size="13" font-weight="700" fill="#7a3a6a">发 3 份</text>
+  <text x="836" y="140" text-anchor="middle" font-size="12.5" font-weight="700" fill="#7a3a6a">派发 dispatch</text>
+  <text x="836" y="160" text-anchor="middle" font-size="12.5" font-weight="700" fill="#7a3a6a">发 3 份</text>
 
   <!-- 4 Equal EP Cards (w=204, h=202, x=16, 238, 460, 682) -->
   <!-- Card 0: rank 0 (E0..E31), hits E5 (r0,c5), E19 (r2,c3) -->
@@ -79,7 +79,7 @@
     <rect x="97" y="250" width="20" height="14" rx="2"/>
   </g>
   <text x="118" y="306" text-anchor="middle" font-size="14" font-weight="700" fill="#065f56">本地命中 2 个：E5, E19</text>
-  <text x="118" y="328" text-anchor="middle" font-size="13.5" fill="#4d5652">SwiGLU 2048→768→2048</text>
+  <text x="118" y="328" text-anchor="middle" font-size="13.5" fill="#4d5652">门控前馈 2048→768→2048</text>
   <text x="118" y="352" text-anchor="middle" font-size="13.5" fill="#065f56">其余 30 个专家本步未触发</text>
 
   <!-- Card 1: rank 1 (E32..E63), hits E37 (r0,c5), E48 (r2,c0), E60 (r3,c4) -->
@@ -103,8 +103,8 @@
     <rect x="342" y="268" width="20" height="14" rx="2"/>
   </g>
   <text x="340" y="306" text-anchor="middle" font-size="14" font-weight="700" fill="#936300">远端命中 3 个：E37,48,60</text>
-  <text x="340" y="328" text-anchor="middle" font-size="13.5" fill="#4d5652">SwiGLU 2048→768→2048</text>
-  <text x="340" y="352" text-anchor="middle" font-size="13.5" fill="#7a3a6a">算完 3 份经 combine 送回</text>
+  <text x="340" y="328" text-anchor="middle" font-size="13.5" fill="#4d5652">门控前馈 2048→768→2048</text>
+  <text x="340" y="352" text-anchor="middle" font-size="13.5" fill="#7a3a6a">算完 3 份经收回(combine)传回</text>
 
   <!-- Card 2: rank 2 (E64..E95), 0 hits for this token! -->
   <rect x="460" y="170" width="204" height="200" rx="10" fill="#ece9df" fill-opacity="0.35" stroke="#b8bcb5" stroke-width="1.5" stroke-dasharray="6 4"/>
@@ -117,8 +117,8 @@
     <rect x="472" y="268" width="20" height="14" rx="2"/><rect x="495" y="268" width="20" height="14" rx="2"/><rect x="518" y="268" width="20" height="14" rx="2"/><rect x="541" y="268" width="20" height="14" rx="2"/><rect x="564" y="268" width="20" height="14" rx="2"/><rect x="587" y="268" width="20" height="14" rx="2"/><rect x="610" y="268" width="20" height="14" rx="2"/><rect x="633" y="268" width="20" height="14" rx="2"/>
   </g>
   <text x="562" y="306" text-anchor="middle" font-size="13" font-weight="700" fill="#66716d">0 命中（0 本地专家算力）</text>
-  <text x="562" y="328" text-anchor="middle" font-size="12.5" fill="#3a4f93">点对点/MC2 0 载荷；A2 EP4</text>
-  <text x="562" y="352" text-anchor="middle" font-size="12.5" fill="#66716d">AllGather 先汇聚再滤，全员同入</text>
+  <text x="562" y="328" text-anchor="middle" font-size="12" fill="#3a4f93">点对点/通算融合 MC2 零载荷</text>
+  <text x="562" y="352" text-anchor="middle" font-size="12" fill="#66716d">A2 全收集路径同入再本地过滤</text>
 
   <!-- Card 3: rank 3 (E96..E127), hits E99 (r0,c3), E112 (r2,c0), E124 (r3,c4) -->
   <rect x="682" y="170" width="204" height="200" rx="10" fill="#ffffff" stroke="#c78300" stroke-width="1.6"/>
@@ -141,16 +141,16 @@
     <rect x="786" y="268" width="20" height="14" rx="2"/>
   </g>
   <text x="784" y="306" text-anchor="middle" font-size="13" font-weight="700" fill="#936300">远端命中 3 个：E99,112,124</text>
-  <text x="784" y="328" text-anchor="middle" font-size="13" fill="#4d5652">SwiGLU 2048→768→2048</text>
-  <text x="784" y="352" text-anchor="middle" font-size="13" fill="#7a3a6a">算完 3 份经 combine 送回</text>
+  <text x="784" y="328" text-anchor="middle" font-size="13" fill="#4d5652">门控前馈 2048→768→2048</text>
+  <text x="784" y="352" text-anchor="middle" font-size="13" fill="#7a3a6a">算完 3 份经收回(combine)传回</text>
 
   <!-- Return arrows (combine) converging to rank 0 output -->
   <path d="M 118 370 L 118 416" fill="none" stroke="#087f73" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#epq-teal)"/>
   <path d="M 340 370 L 340 416" fill="none" stroke="#9a4b86" stroke-width="2.2" marker-end="url(#epq-plum)"/>
   <path d="M 784 370 L 784 398 L 418 398 L 418 416" fill="none" stroke="#9a4b86" stroke-width="2.2" marker-end="url(#epq-plum)"/>
   <text x="64" y="399" font-size="13.5" font-weight="700" fill="#065f56">本地 2 份</text>
-  <text x="272" y="399" font-size="13.5" font-weight="700" fill="#7a3a6a">combine 3 份</text>
-  <text x="610" y="392" text-anchor="middle" font-size="13" font-weight="700" fill="#7a3a6a">combine 跨卡回传 3 份（共 6 份远端 + 2 份本地 = 8 份）</text>
+  <text x="268" y="399" font-size="13" font-weight="700" fill="#7a3a6a">收回 combine 3 份</text>
+  <text x="610" y="392" text-anchor="middle" font-size="13" font-weight="700" fill="#7a3a6a">收回 combine 跨卡传回 3 份（共 6 份远端 + 2 份本地 = 8 份）</text>
 
   <!-- Bottom Result Box + Concept Distinction Box -->
   <rect x="16" y="422" width="444" height="90" rx="9" fill="#ddf4ef" stroke="#087f73" stroke-width="1.5"/>

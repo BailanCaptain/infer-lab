@@ -1,0 +1,54 @@
+pageId: aisbench-and-evalscope
+baseline: releases/v0.30.0
+versions:
+  - releases/v0.30.0
+  - releases/v0.32.0rc
+  - releases/v0.34.0
+  - main
+updated: "2026-12-03"
+summary: >-
+  AISBench、EvalScope 与 vllm bench serve 的评测命令范式及服务端 Prometheus 三大时延直方图在四版本间保持稳定；主要演进为 v0.34.0 起昇腾官方三份评测指南统一改为 Ascend Docker Runtime（-e ASCEND_VISIBLE_DEVICES）并收紧 --max-model-len >= 35000 表述，以及上游 vllm bench serve Chat 压测端引入 _choice_has_streamed_output 跳过空增量首包。
+matrix:
+  - aspect: AISBench 指南与容器挂载方式
+    cells:
+      releases/v0.30.0: "手工挂载 `--device $DEVICE` 与驱动目录；提示 `--max-model-len > 35000`，模板含 `extract_non_reasoning_content` 与七大评测集"
+      releases/v0.32.0rc: "与 `v0.30.0` 保持一致（手工 `--device` 挂载与 `--max-model-len > 35000`）[S1]"
+      releases/v0.34.0: "切换为 Ascend Docker Runtime + `-e ASCEND_VISIBLE_DEVICES`；表述收紧为 `--max-model-len >= 35000`，评测配置不变 [S2]"
+      main: "延续 Ascend Docker Runtime 与 `--max-model-len >= 35000` 规范 [S3]"
+  - aspect: EvalScope 与性能压测官方指南
+    cells:
+      releases/v0.30.0: "覆盖 `evalscope eval --eval-type server`、`evalscope perf --parallel --stream` 及 `HF_ENDPOINT` / `VLLM_USE_MODELSCOPE` 作用域区分"
+      releases/v0.32.0rc: "延续相同 EvalScope 入口与 `vllm bench serve` 指南"
+      releases/v0.34.0: "容器起服同步切换至 Ascend Docker Runtime（`ASCEND_VISIBLE_DEVICES`），命令入口与镜像环境变量边界不变 [S4][S5]"
+      main: "延续 `v0.34.0` 容器规范与命令入口"
+  - aspect: 上游 `vllm bench serve` 开环发压与 Chat 客户端 TTFT
+    cells:
+      releases/v0.30.0: "`get_request` 支持 `request_rate` / `burstiness`；OpenAI Chat 压测端以首个非空 `choices` 分片停表记 TTFT"
+      releases/v0.32.0rc: "延续 `request_rate` / `burstiness` 开环发压与非空 `choices` 停表口径 [C6]"
+      releases/v0.34.0: "引入 `_choice_has_streamed_output(choices[0])` 严格过滤仅含角色或空增量的首包后再推进客户端 TTFT [C7]"
+      main: "延续 `_choice_has_streamed_output` 严格流式计时"
+  - aspect: 服务端 Prometheus 时延直方图与拆段记账
+    cells:
+      releases/v0.30.0: "`stats.py` 拆段 `queued/prefill/decode` 并计算 `mean_time_per_output_token`；`loggers.py` 发布 TTFT / ITL / TPOT 直方图"
+      releases/v0.32.0rc: "延续三大时延直方图（支持自定义桶覆盖）与拆段口径"
+      releases/v0.34.0: "延续三大时延直方图与 `N_gen <= 1` 记 `0` 规则"
+      main: "延续 `IterationStats.update_from_output` 与 Prometheus 三大直方图定义 [C8][C9]"
+notes: |
+  ### 升级关注点
+  - 从 `v0.30.0` / `v0.32.0rc` 跨到 `v0.34.0+` 做性能回归时，请锁定同一版本的 `vllm bench serve` 客户端，以免 `v0.34.0` 引入 `_choice_has_streamed_output` 跳过空首包带来的毫秒级口径微调被误读为服务端变化。
+  - `v0.34.0+` 官方评测容器命令改用 Ascend Docker Runtime 的 `ASCEND_VISIBLE_DEVICES` 环境变量，旧宿主机未安装该运行时仍可沿用显式 `--device` 挂载。
+sources:
+  - "vllm-ascend@8b228fa5:docs/source/developer_guide/evaluation/using_ais_bench.md#L1-L55"
+  - "vllm-ascend@7f89bbb5:docs/source/developer_guide/evaluation/using_ais_bench.md#L1-L45"
+  - "vllm-ascend@9228f19e:docs/source/developer_guide/evaluation/using_ais_bench.md#L1-L45"
+  - "vllm-ascend@7f89bbb5:docs/source/developer_guide/evaluation/using_evalscope.md#L1-L45"
+  - "vllm-ascend@7f89bbb5:docs/source/developer_guide/performance_and_debug/performance_benchmark.md#L10-L105"
+  - "vllm@5df63a72:vllm/benchmarks/serve.py#L402-L465"
+  - "vllm@62d4bc3c:vllm/benchmarks/lib/endpoint_request_func.py#L398-L460"
+  - "vllm@c410543d:vllm/v1/metrics/stats.py#L509-L635"
+  - "vllm@c410543d:vllm/v1/metrics/loggers.py#L936-L965"
+verified:
+  - releases/v0.30.0
+  - releases/v0.32.0rc
+  - releases/v0.34.0
+  - main

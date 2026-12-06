@@ -35,27 +35,27 @@
   <g id="callout-node0">
     <circle cx="26" cy="28" r="12" fill="#087f73"/>
     <text x="26" y="32.5" text-anchor="middle" font-size="12.5" font-weight="700" fill="#ffffff">1</text>
-    <text x="46" y="33" font-size="15" font-weight="700" fill="#17211f">机内 8 卡与 TP8 域 (NODE 0)</text>
+    <text x="46" y="33" font-size="15" font-weight="700" fill="#17211f">机内 8 卡张量并行域 (节点 0)</text>
     <text x="46" y="58" font-size="13.5" fill="#4d5652">单机 8 张 NPU 组成 <tspan font-family="var(--font-mono)" font-weight="700">rank 0–7</tspan> 机内组</text>
-    <text x="46" y="81" font-size="13.5" fill="#4d5652">逐层高频 <tspan font-family="var(--font-mono)" font-weight="700">All-Reduce</tspan> 严格留在机内</text>
+    <text x="46" y="81" font-size="13.5" fill="#4d5652">逐层高频全归约 <tspan font-family="var(--font-mono)" font-weight="700">All-Reduce</tspan> 留机内</text>
     <text x="46" y="104" font-size="13.5" fill="#065f56">避免把每层等待拖进跨机网络</text>
   </g>
 
   <g id="callout-switch">
     <circle cx="316" cy="28" r="12" fill="#9a4b86"/>
     <text x="316" y="32.5" text-anchor="middle" font-size="12.5" font-weight="700" fill="#ffffff">2</text>
-    <text x="336" y="33" font-size="15" font-weight="700" fill="#17211f">跨机交换与桥接 (SWITCH)</text>
-    <text x="336" y="58" font-size="13.5" fill="#4d5652">以太交换机直连两机 NPU 设备端口</text>
-    <text x="336" y="81" font-size="13.5" fill="#4d5652">承载跨机 EP16 MC2 与张量 AllGather</text>
-    <text x="336" y="104" font-size="13.5" fill="#7a3a6a">多机启动前须双向 <tspan font-family="var(--font-mono)" font-weight="700">hccn_tool</tspan> 探测</text>
+    <text x="336" y="33" font-size="15" font-weight="700" fill="#17211f">跨机以太交换机 (SWITCH)</text>
+    <text x="336" y="58" font-size="13.5" fill="#4d5652">直连两机 NPU 独立设备数据网口</text>
+    <text x="336" y="81" font-size="13.5" fill="#4d5652">承载跨机专家并行与通算融合 MC2</text>
+    <text x="336" y="104" font-size="13.5" fill="#7a3a6a">启动前须双向 <tspan font-family="var(--font-mono)" font-weight="700">hccn_tool</tspan> 探测</text>
   </g>
 
   <g id="callout-hccs">
     <circle cx="604" cy="28" r="12" fill="#c78300"/>
     <text x="604" y="32.5" text-anchor="middle" font-size="12.5" font-weight="700" fill="#ffffff">3</text>
-    <text x="624" y="33" font-size="15" font-weight="700" fill="#17211f">机内高速互联 (HCCS 总线)</text>
+    <text x="624" y="33" font-size="15" font-weight="700" fill="#17211f">机内直连高速总线 (HCCS)</text>
     <text x="624" y="58" font-size="13.5" fill="#4d5652">黄铜走线高速互连本机 8 张 NPU</text>
-    <text x="624" y="81" font-size="13.5" fill="#4d5652">区分：<tspan font-family="var(--font-mono)" font-weight="700">HCCL</tspan> 是库，<tspan font-family="var(--font-mono)" font-weight="700">HCCS</tspan> 是互联</text>
+    <text x="624" y="81" font-size="13.5" fill="#4d5652">区分：<tspan font-family="var(--font-mono)" font-weight="700">HCCL</tspan> 是通信库，<tspan font-family="var(--font-mono)" font-weight="700">HCCS</tspan> 是互联</text>
     <text x="624" y="104" font-size="13.5" fill="#936300">具体走哪条链路还看拓扑与算法</text>
   </g>
 
@@ -63,16 +63,16 @@
   <g id="callout-roce">
     <circle cx="26" cy="544" r="12" fill="#9a4b86"/>
     <text x="26" y="548.5" text-anchor="middle" font-size="12.5" font-weight="700" fill="#ffffff">4</text>
-    <text x="46" y="549" font-size="15" font-weight="700" fill="#17211f">NPU 设备网口与张量面 (ROCE 端口)</text>
+    <text x="46" y="549" font-size="15" font-weight="700" fill="#17211f">NPU 数据面网口 (跨机远程直存 RoCE)</text>
     <text x="46" y="575" font-size="14" fill="#4d5652">每张 NPU 有独立设备 IP，主机 SSH 通不代表数据面互通</text>
-    <text x="46" y="601" font-size="13.5" fill="#4d5652">跨机配 DP HCCL 张量组；步宽对齐默认走主机 CPU gloo</text>
+    <text x="46" y="601" font-size="13.5" fill="#4d5652">跨机配数据并行 DP 组；控制同步默认走主机 CPU 通信库 Gloo</text>
   </g>
 
   <g id="callout-node1">
     <circle cx="468" cy="544" r="12" fill="#4c65b6"/>
     <text x="468" y="548.5" text-anchor="middle" font-size="12.5" font-weight="700" fill="#ffffff">5</text>
-    <text x="488" y="549" font-size="15" font-weight="700" fill="#17211f">对端节点与全组 EP16 (NODE 1 · rank 8–15)</text>
-    <text x="488" y="575" font-size="14" fill="#4d5652">双机 16 卡合建全组 <tspan font-family="var(--font-mono)" font-weight="700">EP {0…15}</tspan>，路由专家横跨两节点</text>
-    <text x="488" y="601" font-size="14" fill="#4d5652">同一张卡同属 TP/DP/EP 多组，由 <tspan font-family="var(--font-mono)" font-weight="700">device_group</tspan> 选定</text>
+    <text x="488" y="549" font-size="15" font-weight="700" fill="#17211f">对端节点与全组专家并行 (节点 1 · rank 8–15)</text>
+    <text x="488" y="575" font-size="14" fill="#4d5652">双机 16 卡合建全组专家域 <tspan font-family="var(--font-mono)" font-weight="700">EP {0…15}</tspan>，专家横跨两节点</text>
+    <text x="488" y="601" font-size="14" fill="#4d5652">同卡加入张量/数据/专家多组，由 <tspan font-family="var(--font-mono)" font-weight="700">device_group</tspan> 选定</text>
   </g>
 </svg>

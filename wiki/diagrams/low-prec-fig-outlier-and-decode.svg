@@ -7,7 +7,7 @@
   <line x1="14" y1="38" x2="886" y2="38" stroke="#b8bcb5" stroke-width="1.4"/>
 
   <!-- Track A: Normal group s=0.5 (x=136..616 covers 0..3.0 -> 160 px/unit) -->
-  <text x="16" y="72" font-size="14" font-weight="700" fill="#065f56">正常组 s=0.5</text>
+  <text x="16" y="72" font-size="13.5" font-weight="700" fill="#065f56">正常组 尺=0.5</text>
   <text x="16" y="94" font-size="13.5" fill="#4d5652">量程 [0, 3]</text>
 
   <line x1="136" y1="90" x2="626" y2="90" stroke="#087f73" stroke-width="2"/>
@@ -45,7 +45,7 @@
   <text x="660" y="105" font-size="13.5" fill="#4d5652">读回 (0.25, 1, 3) 细节完整</text>
 
   <!-- Track B: Outlier 24 forces s=4 (x=136..616 covers 0..24 -> 20 px/unit) -->
-  <text x="16" y="176" font-size="14" font-weight="700" fill="#8f3229">混入 24 → s=4</text>
+  <text x="16" y="176" font-size="13.5" font-weight="700" fill="#8f3229">混入 24 尺=4</text>
   <text x="16" y="198" font-size="13.5" fill="#8f3229">量程 [0, 24]</text>
 
   <!-- Highlight collapsed zone [0..3] -->
@@ -103,10 +103,10 @@
   <rect x="148" y="346" width="52" height="34" rx="4" fill="#ece9df" stroke="#8a928f" stroke-width="1.3"/>
   <rect x="204" y="346" width="212" height="34" rx="4" fill="#e8edff" stroke="#4c65b6" stroke-width="1.5"/>
   <rect x="420" y="346" width="158" height="34" rx="4" fill="#ddf4ef" stroke="#087f73" stroke-width="1.5"/>
-  <g text-anchor="middle" font-family="var(--font-mono)" font-size="13.5" font-weight="700">
-    <text x="174" y="368" fill="#4d5652">S=0</text>
-    <text x="310" y="368" fill="#3a4f93">E = 0111 (7-7=0 → 2⁰)</text>
-    <text x="499" y="368" fill="#065f56">M = 100 (+0.5)</text>
+  <g text-anchor="middle" font-family="var(--font-mono)" font-size="13" font-weight="700">
+    <text x="174" y="368" fill="#4d5652">符=0</text>
+    <text x="310" y="368" fill="#3a4f93">指数 0111 (7-7=0 → 2⁰)</text>
+    <text x="499" y="368" fill="#065f56">尾数 100 (+0.5)</text>
   </g>
   <rect x="598" y="346" width="286" height="34" rx="6" fill="#ddf4ef" stroke="#087f73" stroke-width="1.5"/>
   <text x="741" y="368" text-anchor="middle" font-family="var(--font-mono)" font-size="14.5" font-weight="700" fill="#065f56">= 1 × 1.5 = 1.5</text>
@@ -131,10 +131,10 @@
   <rect x="148" y="444" width="52" height="34" rx="4" fill="#ece9df" stroke="#8a928f" stroke-width="1.3"/>
   <rect x="204" y="444" width="266" height="34" rx="4" fill="#f7e7f2" stroke="#9a4b86" stroke-width="1.5"/>
   <rect x="474" y="444" width="104" height="34" rx="4" fill="#fff4cf" stroke="#c78300" stroke-width="1.5"/>
-  <g text-anchor="middle" font-family="var(--font-mono)" font-size="13.5" font-weight="700">
-    <text x="174" y="466" fill="#4d5652">S=0</text>
-    <text x="337" y="466" fill="#7a3a6a">E = 01111 (15-15=0 → 2⁰)</text>
-    <text x="526" y="466" fill="#936300">M = 00 (+0)</text>
+  <g text-anchor="middle" font-family="var(--font-mono)" font-size="13" font-weight="700">
+    <text x="174" y="466" fill="#4d5652">符=0</text>
+    <text x="337" y="466" fill="#7a3a6a">指数 01111 (15-15=0 → 2⁰)</text>
+    <text x="526" y="466" fill="#936300">尾数 00 (+0)</text>
   </g>
   <rect x="598" y="444" width="286" height="34" rx="6" fill="#f7e7f2" stroke="#9a4b86" stroke-width="1.5"/>
   <text x="741" y="466" text-anchor="middle" font-family="var(--font-mono)" font-size="14.5" font-weight="700" fill="#7a3a6a">= 1 × 1.0 = 1.0</text>

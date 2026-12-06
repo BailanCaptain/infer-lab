@@ -2,6 +2,7 @@ import { z } from "zod";
 import { createSlugger, fragmentId, resolveLegacyAnchorTarget } from "../../src/content/wiki/anchors";
 import type { FactDispositionEntry } from "../../src/content/wiki/drop";
 import { EVIDENCE_MARK_RE } from "../../src/content/wiki/evidenceMarks";
+import { parseVersionSlice, renderVersionSliceMarkdown } from "../../src/content/wiki/slices";
 import { parsePage, type WikiPage } from "./pages";
 import { type Revision, splitHistory } from "./revisions";
 import { digest } from "./workflow";
@@ -51,6 +52,14 @@ export type SiblingTargetPage = {
   hash: string;
 };
 
+export type SiblingSliceTarget = {
+  pageId: string;
+  file: string;
+  raw: string;
+  rendered: string;
+  hash: string;
+};
+
 export type PlannedFactDispositions = {
   pageId: string;
   oldActive: string;
@@ -61,8 +70,12 @@ export type PlannedFactDispositions = {
   deterministic: Map<number, FactDispositionEntry>;
   pendingUnits: PendingFactUnit[];
   siblings: Map<string, SiblingTargetPage>;
+  siblingSlices: Map<string, SiblingSliceTarget>;
   outgoingLinks: WikiLinkRef[];
 };
+
+const RETIRED_WINDOW_RE =
+  /\b(?:v?0\.23(?:\.\d+)?|v?0\.26(?:\.\d+)?(?:rc\d*)?|v?0\.30\.0rc2|2c59ff10|2ed6cbba|7d825229|568afb3a)\b/i;
 
 const PROMPT_RESIDUE_RE =
   /(?:给定材料中的?|本次材料中的?|根据给定材料[，,：:]?\s*|由给定材料可知[，,：:]?\s*)/g;
@@ -472,6 +485,23 @@ function buildSiblingPages(
   return map;
 }
 
+function buildSiblingSlices(siblingWrites: SiblingWrite[] | undefined): Map<string, SiblingSliceTarget> {
+  const map = new Map<string, SiblingSliceTarget>();
+  for (const w of siblingWrites ?? []) {
+    const m = /^wiki\/slices\/([a-z0-9]+(?:-[a-z0-9]+)*)\.yaml$/.exec(w.path);
+    if (!m || !w.after) continue;
+    const pageId = m[1]!;
+    try {
+      const slice = parseVersionSlice(w.after, pageId);
+      const rendered = renderVersionSliceMarkdown(slice, 0);
+      map.set(pageId, { pageId, file: w.path.slice(5), raw: w.after, rendered, hash: digest(w.after) });
+    } catch {
+      /* invalid slices fail schema validation separately */
+    }
+  }
+  return map;
+}
+
 function projectSupersedeClaims(
   oldActive: string,
   claimSpans: { claim: { old: string; replacement: string }; start: number; end: number }[],
@@ -503,6 +533,7 @@ export function planPageFactDispositions(
   const oldGroups = extractSectionGroups(oldActive);
   const units = oldGroups.flatMap((g) => g.units);
   const siblings = buildSiblingPages(oldPage.fm.id, siblingWrites);
+  const siblingSlices = buildSiblingSlices(siblingWrites);
   const outgoingLinks = extractOutgoingWikiLinks(newPage, nextActive);
 
   for (const link of outgoingLinks) {
@@ -658,6 +689,7 @@ export function planPageFactDispositions(
     deterministic,
     pendingUnits,
     siblings,
+    siblingSlices,
     outgoingLinks,
   };
 }
@@ -704,8 +736,70 @@ export function verifyFactDispositions(
         ? exactMatches[0]
         : undefined);
 
-    if (!preferred || !preferred.reason?.trim() || !preferred.targetQuote?.trim()) {
+    if (!preferred || !preferred.reason?.trim()) {
       unresolved.push(pending.fact);
+      continue;
+    }
+
+    if (preferred.outlet === "retired-window") {
+      const mentionsRetired =
+        RETIRED_WINDOW_RE.test(pending.fact) ||
+        (pending.context ? RETIRED_WINDOW_RE.test(pending.context) : false);
+      if (!mentionsRetired) {
+        throw new Error(
+          `旧页修订事实去向未闭合（${file}）：非退市版本窗口（v0.23/v0.26/v0.30.0rc2）事实不得走 retired-window 出口：${pending.fact.slice(0, 80)}`,
+        );
+      }
+      resolved.set(pending.index, {
+        pageId: plan.pageId,
+        baseHash: plan.baseHash,
+        candidateHash: plan.candidateHash,
+        fact: pending.fact,
+        ...(pending.context ? { context: pending.context } : {}),
+        outlet: "retired-window",
+        verification: "semantic-check",
+        reason: preferred.reason.trim(),
+        ...(preferred.checkId ? { checkId: preferred.checkId } : {}),
+      });
+      continue;
+    }
+
+    if (!preferred.targetQuote?.trim()) {
+      unresolved.push(pending.fact);
+      continue;
+    }
+
+    if (preferred.outlet === "moved-to-slice") {
+      const sliceTarget = plan.siblingSlices.get(plan.pageId);
+      if (!sliceTarget) {
+        throw new Error(
+          `旧页修订事实去向未闭合（${file}）：moved-to-slice 出口要求同批写入 wiki/slices/${plan.pageId}.yaml`,
+        );
+      }
+      if (preferred.targetCandidateHash && preferred.targetCandidateHash !== sliceTarget.hash) {
+        throw new Error(`旧页修订事实去向未闭合（${file}）：目标切片 ${sliceTarget.file} 候选 hash 不匹配`);
+      }
+      if (
+        !sliceTarget.raw.includes(preferred.targetQuote) &&
+        !sliceTarget.rendered.includes(preferred.targetQuote)
+      ) {
+        throw new Error(`旧页修订事实去向未闭合（${file}）：目标切片 ${sliceTarget.file} 不包含回执引文`);
+      }
+      resolved.set(pending.index, {
+        pageId: plan.pageId,
+        baseHash: plan.baseHash,
+        candidateHash: plan.candidateHash,
+        fact: pending.fact,
+        ...(pending.context ? { context: pending.context } : {}),
+        outlet: "moved-to-slice",
+        verification: "semantic-check",
+        targetPage: plan.pageId,
+        targetAnchor: preferred.targetAnchor ?? "版本差异",
+        targetCandidateHash: sliceTarget.hash,
+        targetQuote: preferred.targetQuote,
+        reason: preferred.reason.trim(),
+        ...(preferred.checkId ? { checkId: preferred.checkId } : {}),
+      });
       continue;
     }
 
@@ -845,7 +939,7 @@ export const factDispositionVerdictItemSchema = z
   .object({
     index: z.number().int().nonnegative(),
     preserved: z.boolean(),
-    outlet: z.enum(["retained", "migrated"]).optional(),
+    outlet: z.enum(["retained", "migrated", "moved-to-slice", "retired-window"]).optional(),
     targetQuote: z.string().min(1).optional(),
     targetPage: z.string().min(1).optional(),
     targetAnchor: z.string().min(1).optional(),
@@ -854,4 +948,4 @@ export const factDispositionVerdictItemSchema = z
   .strict();
 
 export const FACT_DISPOSITION_CHECK_RULES =
-  '只返回严格 JSON。你是独立的旧页事实去向语义复核器，逐条核对 pendingFacts 中的完整语义块（连同其标题链 headingPath、表头 tableHeader、代码块注释与空白及行序）是否在候选页面（或同批关联目标页指定章节）中等价保留。任何条件反转、否定丢失、单位删减、版本/数值错位、主客体颠倒、块间上下文错配、代码语句重排、字符串空白篡改、注释条件删除、或移入反面/错误章节都必须判 preserved=false。等价改写或合法拆表保留时设 preserved=true、outlet="retained" 并给出候选正文中逐字存在的 targetQuote；合法跨页迁入同批 siblingTargets 且旧页带锚点链接时设 preserved=true、outlet="migrated" 并填写 targetPage、targetAnchor 与目标章节逐字存在的 targetQuote。';
+  '只返回严格 JSON。你是独立的旧页事实去向语义复核器（五出口守恒），逐条核对 pendingFacts 中的完整语义块（连同其标题链 headingPath、表头 tableHeader、代码块注释与空白及行序）是否在候选页面、同批外部切片（wiki/slices/<id>.yaml）或同批关联目标页指定章节中等价保留。任何条件反转、否定丢失、单位删减、版本/数值错位、主客体颠倒、块间上下文错配、代码语句重排、字符串空白篡改、注释条件删除、或移入反面/错误章节都必须判 preserved=false。等价改写或合法拆表保留时设 preserved=true、outlet="retained" 并给出候选正文中逐字存在的 targetQuote；合法跨页迁入同批 siblingTargets 且旧页带锚点链接时设 preserved=true、outlet="migrated" 并填写 targetPage、targetAnchor 与目标章节逐字存在的 targetQuote；四版本对照表或版本专有锚点迁入同批 wiki/slices/<pageId>.yaml 时设 preserved=true、outlet="moved-to-slice" 并给出切片中逐字存在的 targetQuote；仅当该事实明确属于已退市的旧版本窗口（v0.23.0 / v0.26.0rc / v0.30.0rc2）且新四版窗口已不再覆盖时，才允许设 preserved=true、outlet="retired-window" 并写明退市原因（不得用 retired-window 丢弃现役 v0.30.0/v0.32.0rc/v0.34.0/main 或通用原理事实）。';

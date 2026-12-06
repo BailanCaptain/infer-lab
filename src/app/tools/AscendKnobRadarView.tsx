@@ -70,7 +70,9 @@ const MINIMAL_COLLAPSED_LIMIT = 8;
 
 const VERSION_OPTIONS: ReadonlyArray<{ value: KnobVersionTarget; label: string }> = [
   { value: "v0.30.0", label: "v0.30.0 (c09d3e20)" },
-  { value: "main", label: "main (8d6180e2)" },
+  { value: "v0.32.0rc", label: "v0.32.0rc (8b228fa5)" },
+  { value: "v0.34.0", label: "v0.34.0 (7f89bbb5)" },
+  { value: "main", label: "main (9228f19e)" },
 ];
 
 const SOC_OPTIONS: ReadonlyArray<{ value: KnobSandboxContext["soc"]; label: string }> = [
@@ -495,7 +497,9 @@ export function resolveInitialRadarState(
 
   if (searchParams) {
     const ver = searchParams.get("ver")?.trim();
-    if (ver === "v0.30.0" || ver === "main") context = { ...context, version: ver };
+    if (ver === "v0.30.0" || ver === "v0.32.0rc" || ver === "v0.34.0" || ver === "main") {
+      context = { ...context, version: ver };
+    }
 
     const soc = searchParams.get("soc")?.trim();
     if (soc === "A2" || soc === "A3" || soc === "310P" || soc === "A5") {
@@ -1176,7 +1180,7 @@ export function AscendKnobRadarView({
   const displaySummary =
     summary ??
     `按 6 大调优目标反查 ${ASCEND_KNOB_CATALOG.length} 项环境变量、additional_config 与核心 CLI 旋钮，实时模拟跨开关互斥、静默覆写并生成干净启动命令。`;
-  const baselineText = `v0.30.0 c09d3e20 · main 8d6180e2 · ${ASCEND_KNOB_CATALOG.length} 项源码钉点开关`;
+  const baselineText = `v0.30.0 c09d3e20 · v0.32.0rc 8b228fa5 · v0.34.0 7f89bbb5 · main 9228f19e · ${ASCEND_KNOB_CATALOG.length} 项源码钉点开关`;
 
   const radarSummaryCls =
     result.blockers.length > 0

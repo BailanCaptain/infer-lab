@@ -42,13 +42,13 @@ links:
   - { from: [660, 680], to: [734, 740], via: [[734, 680]] }
   - { from: [884, 770], to: [560, 112], via: [[894, 770], [894, 92], [560, 92]], dashed: true }
 pins:
-  - source: vllm@568afb3a:vllm/v1/core/sched/scheduler.py#L665-L680
+  - source: vllm@ced6857a:vllm/v1/core/sched/scheduler.py#L858-L875
     symbols: [max_num_running_reqs, peek_request]
-  - source: vllm@568afb3a:vllm/v1/core/sched/scheduler.py#L1976-L1978
+  - source: vllm@ced6857a:vllm/v1/core/sched/scheduler.py#L2317-L2330
     symbols: [_select_waiting_queue_for_scheduling, skipped_waiting]
-  - source: vllm-ascend@2ed6cbba:vllm_ascend/core/short_request_first_scheduler.py#L171-L183
+  - source: vllm-ascend@c09d3e20:vllm_ascend/core/short_request_first_scheduler.py#L171-L183
     symbols: [_select_schedulable_queue, _immediate_queue, _short_queue, _long_queue]
-  - source: vllm-ascend@2ed6cbba:vllm_ascend/core/short_request_first_scheduler.py#L237-L244
+  - source: vllm-ascend@c09d3e20:vllm_ascend/core/short_request_first_scheduler.py#L237-L244
     symbols: [peek_request, _pinned_queue]
-  - source: vllm-ascend@2ed6cbba:vllm_ascend/core/short_request_first_scheduler.py#L329-L335
+  - source: vllm-ascend@c09d3e20:vllm_ascend/core/short_request_first_scheduler.py#L329-L335
     symbols: [is_recovery_request, PREEMPTED]

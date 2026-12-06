@@ -64,8 +64,8 @@ links:
   - { from: [586, 334], to: [612, 334] }
   - { from: [724, 334], to: [748, 334], tone: comm }
 texts:
-  - { at: [20, 32], text: 只用 TP, size: 15, strong: true }
-  - { at: [20, 252], text: TP + SP, size: 15, strong: true }
+  - { at: [20, 32], text: 只用张量并行 TP, size: 15, strong: true }
+  - { at: [20, 252], text: 张量并行 TP + 序列并行 SP, size: 15, strong: true }
   - { at: [667, 104], text: 不用再收集, size: 12.5, note: true, anchor: middle }
   - { at: [358, 58], text: 两张卡都有 token 0–3，一模一样, size: 12.5, note: true, anchor: middle }
   - { at: [358, 278], text: 卡 0 留 token 0、1，卡 1 留 2、3, size: 12.5, note: true, anchor: middle }

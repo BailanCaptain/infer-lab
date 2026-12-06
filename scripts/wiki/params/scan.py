@@ -6,9 +6,19 @@ import sys
 
 
 ROOT_CONFIG = "AscendConfig"
+MIN_PYTHON = (3, 12)
+# Upstream fields explicitly documented as internal/derived flags that were omitted from
+# `_NON_USER_INPUT_KEYS` (e.g. `megamoe_shared_expert_fusion` derived from `enable_fused_mc2=3`).
+NON_USER_INTERNAL_FIELDS = frozenset({"megamoe_shared_expert_fusion"})
+INTERNAL_COMMENT_RE = re.compile(r"\b(?:not\s+user[- ]settable|internal\s+flag)\b", re.I)
 
 
 def scan(files):
+    if sys.version_info < MIN_PYTHON:
+        raise RuntimeError(
+            f"scan.py requires Python {MIN_PYTHON[0]}.{MIN_PYTHON[1]}+, "
+            f"got {sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}"
+        )
     trees = {path: ast.parse(text, filename=path) for path, text in files.items()}
     classes = {}
     for path, tree in trees.items():
@@ -135,10 +145,91 @@ def scan(files):
                     if len(candidates) == 1 and link not in parents.get(candidates[0], []):
                         parents.setdefault(candidates[0], []).append(link)
 
-    # Keys the factory strips from user input before validation (`_NON_USER_INPUT_KEYS`). Some of
-    # them are still user keys — the factory reads them itself (`additional_config.get("x")`) and
-    # passes the result explicitly. The rest are factory-injected or purely derived: a user who
-    # writes them gets them silently dropped, so they must not be published as parameters.
+    # Keys the factory strips from user input before validation (`_NON_USER_INPUT_KEYS`), including
+    # starred spreads like `*_RUNTIME_CONFIG_STRIP_KEYS` imported from sibling modules. Some of
+    # them are still user keys — the factory or its strip-key helper reads them itself
+    # (`additional_config.get("x")`) and passes the result explicitly. The rest are factory-injected
+    # or purely derived: a user who writes them gets them silently dropped, so they must not be
+    # published as parameters.
+    def resolve_module_path(current_path, module_name, level):
+        if level and level > 0:
+            parts = current_path.replace("\\", "/").split("/")[:-level]
+            if module_name:
+                parts.extend(module_name.split("."))
+        elif module_name:
+            parts = module_name.split(".")
+        else:
+            return None
+        base = "/".join(parts)
+        for candidate in (f"{base}.py", f"{base}/__init__.py"):
+            if candidate in trees:
+                return candidate
+        return None
+
+    def find_symbol_binding(mod_path, symbol):
+        tree = trees.get(mod_path)
+        if tree is None:
+            return None
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Assign) and any(
+                isinstance(t, ast.Name) and t.id == symbol for t in node.targets
+            ):
+                return ("expr", mod_path, node.value)
+            if (
+                isinstance(node, ast.AnnAssign)
+                and isinstance(node.target, ast.Name)
+                and node.target.id == symbol
+                and node.value is not None
+            ):
+                return ("expr", mod_path, node.value)
+            if isinstance(node, ast.ImportFrom):
+                for alias in node.names:
+                    bound = alias.asname or alias.name
+                    if bound == symbol:
+                        target_path = resolve_module_path(mod_path, node.module, node.level)
+                        if target_path:
+                            return ("import", target_path, alias.name)
+        return None
+
+    strip_source_files = set()
+
+    def extract_string_keys(expr, mod_path, visited=frozenset()):
+        keys = set()
+        if isinstance(expr, (ast.Set, ast.List, ast.Tuple)):
+            for elt in expr.elts:
+                if isinstance(elt, ast.Constant) and isinstance(elt.value, str):
+                    keys.add(elt.value)
+                elif isinstance(elt, ast.Starred):
+                    keys |= extract_string_keys(elt.value, mod_path, visited)
+        elif (
+            isinstance(expr, ast.Call)
+            and isinstance(expr.func, ast.Name)
+            and expr.func.id in ("frozenset", "set", "list", "tuple")
+            and expr.args
+        ):
+            keys |= extract_string_keys(expr.args[0], mod_path, visited)
+        elif isinstance(expr, ast.BinOp) and isinstance(expr.op, ast.BitOr):
+            keys |= extract_string_keys(expr.left, mod_path, visited)
+            keys |= extract_string_keys(expr.right, mod_path, visited)
+        elif isinstance(expr, ast.Name):
+            marker = (mod_path, expr.id)
+            if marker in visited:
+                return keys
+            binding = find_symbol_binding(mod_path, expr.id)
+            if binding is None:
+                return keys
+            kind, target_path, payload = binding
+            next_visited = visited | {marker}
+            if kind == "expr":
+                strip_source_files.add(target_path)
+                keys |= extract_string_keys(payload, target_path, next_visited)
+            elif kind == "import":
+                strip_source_files.add(target_path)
+                imported = find_symbol_binding(target_path, payload)
+                if imported and imported[0] == "expr":
+                    keys |= extract_string_keys(imported[2], imported[1], next_visited)
+        return keys
+
     stripped = set()
     for path in root_files:
         for node in ast.walk(trees[path]):
@@ -147,11 +238,16 @@ def scan(files):
                 and any(isinstance(t, ast.Name) and t.id == "_NON_USER_INPUT_KEYS" for t in node.targets)
                 and isinstance(node.value, (ast.Set, ast.List, ast.Tuple))
             ):
-                stripped |= {e.value for e in node.value.elts if isinstance(e, ast.Constant) and isinstance(e.value, str)}
+                stripped |= extract_string_keys(node.value, path)
+
+    strip_read_text = "\n".join(files[path] for path in sorted(root_files | strip_source_files))
 
     def user_reads(key):
         quoted = re.escape(json.dumps(key))
-        return re.search(r"(?:\.get\(\s*|\[\s*)" + quoted, root_text) is not None or re.search(quoted + r"\s+in\s+", root_text) is not None
+        return (
+            re.search(r"(?:\.get\(\s*|\[\s*)" + quoted, strip_read_text) is not None
+            or re.search(quoted + r"\s+in\s+", strip_read_text) is not None
+        )
 
     non_user = {key for key in stripped if not user_reads(key)}
 
@@ -261,6 +357,10 @@ def scan(files):
             while i >= 0 and lines[i].lstrip().startswith("#"):
                 comments.insert(0, lines[i].lstrip()[1:].strip())
                 i -= 1
+            comment_text = "\n".join(comments)
+            internal_only = (
+                label in NON_USER_INTERNAL_FIELDS or INTERNAL_COMMENT_RE.search(comment_text) is not None
+            )
             matched_ifs = {if_node for if_node, _, identifiers, _ in conditions if label in identifiers}
             constraints = [
                 statement
@@ -270,8 +370,10 @@ def scan(files):
             for base in class_paths((path, name)):
                 json_path = base + "[" + json.dumps(label) + "]"
                 top_key = re.match(r'additional_config\["([^"]+)"\]', json_path)
-                user_facing = certain and not (top_key and top_key.group(1) in non_user)
-                row = dict(name=label, type=annotation, default=value, **{"class": name}, json_path=json_path, file=path, line=lineno, comment="\n".join(comments), constraints=list(dict.fromkeys(constraints)), confidence="certain" if user_facing else "suspect", form="field")
+                user_facing = (
+                    certain and not internal_only and not (top_key and top_key.group(1) in non_user)
+                )
+                row = dict(name=label, type=annotation, default=value, **{"class": name}, json_path=json_path, file=path, line=lineno, comment=comment_text, constraints=list(dict.fromkeys(constraints)), confidence="certain" if user_facing else "suspect", form="field")
                 rows.append(row)
                 if re.search(r"\b(?:dict|Dict)\b", annotation):
                     for key in sorted(set(re.findall(r"\b[a-z][a-z0-9]*_[a-z0-9_]+\b", row["comment"])) - {label}):

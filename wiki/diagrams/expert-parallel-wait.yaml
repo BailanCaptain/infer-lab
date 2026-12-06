@@ -15,27 +15,27 @@ timelines:
     lanes:
       - label: 卡 0
         spans:
-          - { from: 0, to: 1, text: dispatch, tone: comm, style: faded }
+          - { from: 0, to: 1, text: 派发 dispatch, tone: comm, style: faded }
           - { from: 1, to: 2, text: 算 1 份, tone: weight }
           - { from: 2, to: 5, text: 等, tone: control, style: hatch }
-          - { from: 5, to: 6, text: combine, tone: comm, style: faded }
+          - { from: 5, to: 6, text: 收回 combine, tone: comm, style: faded }
       - label: 卡 1
         spans:
-          - { from: 0, to: 1, text: dispatch, tone: comm, style: faded }
+          - { from: 0, to: 1, text: 派发 dispatch, tone: comm, style: faded }
           - { from: 1, to: 5, text: 算 4 份, tone: weight }
-          - { from: 5, to: 6, text: combine, tone: comm, style: faded }
+          - { from: 5, to: 6, text: 收回 combine, tone: comm, style: faded }
       - label: 卡 2
         spans:
-          - { from: 0, to: 1, text: dispatch, tone: comm, style: faded }
+          - { from: 0, to: 1, text: 派发 dispatch, tone: comm, style: faded }
           - { from: 1, to: 3, text: 算 2 份, tone: weight }
           - { from: 3, to: 5, text: 等, tone: control, style: hatch }
-          - { from: 5, to: 6, text: combine, tone: comm, style: faded }
+          - { from: 5, to: 6, text: 收回 combine, tone: comm, style: faded }
       - label: 卡 3
         spans:
-          - { from: 0, to: 1, text: dispatch, tone: comm, style: faded }
+          - { from: 0, to: 1, text: 派发 dispatch, tone: comm, style: faded }
           - { from: 1, to: 2, text: 算 1 份, tone: weight }
           - { from: 2, to: 5, text: 等, tone: control, style: hatch }
-          - { from: 5, to: 6, text: combine, tone: comm, style: faded }
+          - { from: 5, to: 6, text: 收回 combine, tone: comm, style: faded }
   - at: [24, 306]
     labelW: 96
     scale: 110
@@ -48,24 +48,24 @@ timelines:
     lanes:
       - label: 卡 0
         spans:
-          - { from: 0, to: 1, text: dispatch, tone: comm, style: faded }
+          - { from: 0, to: 1, text: 派发 dispatch, tone: comm, style: faded }
           - { from: 1, to: 3, text: 算 2 份, tone: weight }
-          - { from: 3, to: 4, text: combine, tone: comm, style: faded }
+          - { from: 3, to: 4, text: 收回 combine, tone: comm, style: faded }
       - label: 卡 1
         spans:
-          - { from: 0, to: 1, text: dispatch, tone: comm, style: faded }
+          - { from: 0, to: 1, text: 派发 dispatch, tone: comm, style: faded }
           - { from: 1, to: 3, text: 算 2 份, tone: weight }
-          - { from: 3, to: 4, text: combine, tone: comm, style: faded }
+          - { from: 3, to: 4, text: 收回 combine, tone: comm, style: faded }
       - label: 卡 2
         spans:
-          - { from: 0, to: 1, text: dispatch, tone: comm, style: faded }
+          - { from: 0, to: 1, text: 派发 dispatch, tone: comm, style: faded }
           - { from: 1, to: 3, text: 算 2 份, tone: weight }
-          - { from: 3, to: 4, text: combine, tone: comm, style: faded }
+          - { from: 3, to: 4, text: 收回 combine, tone: comm, style: faded }
       - label: 卡 3
         spans:
-          - { from: 0, to: 1, text: dispatch, tone: comm, style: faded }
+          - { from: 0, to: 1, text: 派发 dispatch, tone: comm, style: faded }
           - { from: 1, to: 3, text: 算 2 份, tone: weight }
-          - { from: 3, to: 4, text: combine, tone: comm, style: faded }
+          - { from: 3, to: 4, text: 收回 combine, tone: comm, style: faded }
 texts:
   - { at: [24, 24], text: 热门专家 E3 在卡 1 · 这一层用 6 格, strong: true }
   - { at: [24, 284], text: 同样 8 份平均分 · 这一层用 4 格, strong: true }

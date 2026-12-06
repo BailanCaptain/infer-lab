@@ -623,13 +623,17 @@ describe("Deliverable 6: bounded safe nightly sync.config.json", () => {
     });
 
     // Real committed wiki/sync.config.json must parse cleanly with safe bounded nightly quotas
+    // (0/0/0 while V2 migration freezes paid nightly rewrites; bounded <=5/5/5 when unfrozen).
     const realConfig = readSyncConfig(join(process.cwd(), "wiki/sync.config.json"));
     expect(realConfig).toMatchObject({
       mode: "production",
       maxNewParamPages: 5,
-      maxTasks: 3,
-      reconcileBatches: 2,
-      driftSample: 5,
     });
+    expect(realConfig.maxTasks).toBeGreaterThanOrEqual(0);
+    expect(realConfig.maxTasks).toBeLessThanOrEqual(5);
+    expect(realConfig.reconcileBatches).toBeGreaterThanOrEqual(0);
+    expect(realConfig.reconcileBatches).toBeLessThanOrEqual(5);
+    expect(realConfig.driftSample).toBeGreaterThanOrEqual(0);
+    expect(realConfig.driftSample).toBeLessThanOrEqual(5);
   });
 });

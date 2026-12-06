@@ -1,13 +1,17 @@
-import type { EvidenceLevel } from "../rules/types";
+import { type EvidenceLevel, isV032OrLater, isV034OrMain } from "../rules/types";
 import {
   type UpgradeTargetVersion,
   VALID_ASCEND_COMPILATION_KEYS,
   VALID_ASCEND_FUSION_KEYS,
   VALID_ASCEND_WARMUP_KEYS,
+  VALID_B1_PAGED_VERIFY_KEYS,
   VALID_BATCH_JOB_SCHED_KEYS,
   VALID_DYNAMIC_SPEC_KEYS,
   VALID_DYNTRA_LB_KEYS,
   VALID_EPLB_KEYS,
+  VALID_EPLB_KEYS_BY_TARGET,
+  VALID_EPLB_V2_KEYS,
+  VALID_EXPERT_OFFLOAD_KEYS,
   VALID_FINEGRAINED_TP_KEYS_BY_TARGET,
   VALID_KV_TRACE_KEYS,
   VALID_KVPP_KEYS,
@@ -34,16 +38,20 @@ import {
   stringifyJsonWithUnsafeInts,
 } from "./cliParser";
 
-export type UpgradeFromVersion = "v0.23.0" | "v0.26.0rc";
+export type UpgradeFromVersion = "v0.23.0" | "v0.26.0rc" | "v0.30.0" | "v0.32.0rc";
 export {
   type UpgradeTargetVersion,
   VALID_ASCEND_COMPILATION_KEYS,
   VALID_ASCEND_FUSION_KEYS,
   VALID_ASCEND_WARMUP_KEYS,
+  VALID_B1_PAGED_VERIFY_KEYS,
   VALID_BATCH_JOB_SCHED_KEYS,
   VALID_DYNAMIC_SPEC_KEYS,
   VALID_DYNTRA_LB_KEYS,
   VALID_EPLB_KEYS,
+  VALID_EPLB_KEYS_BY_TARGET,
+  VALID_EPLB_V2_KEYS,
+  VALID_EXPERT_OFFLOAD_KEYS,
   VALID_FINEGRAINED_TP_KEYS_BY_TARGET,
   VALID_KV_TRACE_KEYS,
   VALID_KVPP_KEYS,
@@ -72,8 +80,30 @@ export const UPGRADE_RADAR_COMMITS: Readonly<Record<UpgradeFromVersion | Upgrade
   "v0.23.0": "2c59ff10",
   "v0.26.0rc": "2ed6cbba",
   "v0.30.0": "c09d3e20",
-  main: "8d6180e2",
+  "v0.32.0rc": "8b228fa5",
+  "v0.34.0": "7f89bbb5",
+  main: "9228f19e",
 };
+
+/**
+ * One-click realistic v0.30.0 -> v0.34.0/main migration sample hitting:
+ * - MRV1 removal (VLLM_USE_V2_MODEL_RUNNER=0)
+ * - Env var removals (VLLM_ASCEND_KVPOOL_RANGE_DEBUG, DYNAMIC_EPLB)
+ * - EPLB V1 -> V2 removed sub-keys (eplb_config.dynamic_eplb, num_redundant_experts)
+ * - Removed top-level/scheduler keys (profiling_chunk_config, enable_mc2_hierarchy_comm)
+ */
+export const V030_TO_V034_MIGRATION_SAMPLE_CMD = [
+  "export ASCEND_RT_VISIBLE_DEVICES=0,1,2,3",
+  "export VLLM_USE_V2_MODEL_RUNNER=0",
+  "export VLLM_ASCEND_KVPOOL_RANGE_DEBUG=1",
+  "export DYNAMIC_EPLB=1",
+  "vllm serve /models/Qwen3-30B-A3B-W8A8 \\",
+  "  --served-model-name qwen3-30b-a3b \\",
+  "  --tensor-parallel-size 4 \\",
+  "  --enable-expert-parallel \\",
+  "  --quantization ascend \\",
+  '  --additional-config \'{"enable_mc2_hierarchy_comm":true,"eplb_config":{"dynamic_eplb":true,"num_redundant_experts":32},"scheduler_config":{"profiling_chunk_config":{"enabled":true}}}\'',
+].join("\n");
 
 /**
  * One-click realistic v0.23.0 startup script hitting all 4 migration shockwave categories:
@@ -98,7 +128,7 @@ export const LEGACY_V023_MIGRATION_SAMPLE_CMD = [
 ].join("\n");
 
 export const UPGRADE_RADAR_HONEST_BOUNDARY_NOTE =
-  "本雷达仅基于锁定提交（v0.23.0@2c59ff10 / v0.26.0rc@2ed6cbba → v0.30.0@c09d3e20 / main@8d6180e2）对粘贴命令中的 --additional-config 键名与层级、已退役插件环境变量、FlashComm1 优先级及 Eager 绕过开关做静态源码比对；无法核验容器镜像暗注的外部环境变量、是否安装 vllm_omni 触发未知顶层键告警过滤、CANN/驱动/torch_npu 五维二进制配套以及量化权重目录格式变更，上线前仍须在目标 NPU 实机核对启动日志与 /v1/chat/completions 冒烟结果。" as const;
+  "本雷达仅基于锁定提交（v0.23.0@2c59ff10 / v0.26.0rc@2ed6cbba / v0.30.0@c09d3e20 / v0.32.0rc@8b228fa5 → v0.30.0@c09d3e20 / v0.32.0rc@8b228fa5 / v0.34.0@7f89bbb5 / main@9228f19e）对粘贴命令中的 --additional-config 键名与层级、EPLB V1→V2 键迁移、MRV1 移除、已退役插件环境变量、FlashComm1 优先级及 Eager 绕过开关做静态源码比对；无法核验容器镜像暗注的外部环境变量、是否安装 vllm_omni 触发未知顶层键告警过滤、CANN/驱动/torch_npu 五维二进制配套以及量化权重目录格式变更，上线前仍须在目标 NPU 实机核对启动日志与 /v1/chat/completions 冒烟结果。" as const;
 
 export interface UpgradeRadarItem {
   id: string;
@@ -149,16 +179,40 @@ interface RemovedJsonKeySpec {
   id: string;
   targets: readonly UpgradeTargetVersion[];
   title: string;
-  legacyByFrom: Readonly<Record<UpgradeFromVersion, string>>;
+  legacyByFrom: Readonly<Partial<Record<UpgradeFromVersion, string>>>;
   remediation: string;
-  legacySourcesByFrom: Readonly<Record<UpgradeFromVersion, readonly string[]>>;
+  legacySourcesByFrom: Readonly<Partial<Record<UpgradeFromVersion, readonly string[]>>>;
   wikiPageIds: readonly string[];
 }
+
+function resolveLegacyNote(
+  map: Readonly<Partial<Record<UpgradeFromVersion, string>>>,
+  fromVersion: UpgradeFromVersion,
+): string {
+  return (
+    map[fromVersion] ??
+    map["v0.30.0"] ??
+    map["v0.26.0rc"] ??
+    map["v0.23.0"] ??
+    `${fromVersion} (${UPGRADE_RADAR_COMMITS[fromVersion]}) 曾允许该配置项。`
+  );
+}
+
+function resolveLegacySources(
+  map: Readonly<Partial<Record<UpgradeFromVersion, readonly string[]>>>,
+  fromVersion: UpgradeFromVersion,
+): readonly string[] {
+  return map[fromVersion] ?? map["v0.30.0"] ?? map["v0.26.0rc"] ?? map["v0.23.0"] ?? [];
+}
+
+const ALL_FOUR_TARGETS: readonly UpgradeTargetVersion[] = ["v0.30.0", "v0.32.0rc", "v0.34.0", "main"];
+const V032_PLUS_TARGETS: readonly UpgradeTargetVersion[] = ["v0.32.0rc", "v0.34.0", "main"];
+const V034_MAIN_TARGETS: readonly UpgradeTargetVersion[] = ["v0.34.0", "main"];
 
 const KNOWN_REMOVED_TOP_LEVEL_KEYS: Readonly<Record<string, RemovedJsonKeySpec>> = {
   weight_prefetch_config: {
     id: "radar-removed-key-weight-prefetch-config",
-    targets: ["v0.30.0", "main"],
+    targets: ALL_FOUR_TARGETS,
     title: "已删子配置 weight_prefetch_config 在严格校验下触发启动报错",
     legacyByFrom: {
       "v0.23.0": "v0.23.0 (2c59ff10) 解析为 WeightPrefetchConfig，在独立流上提前将线性层权重搬入 L2 cache。",
@@ -175,7 +229,7 @@ const KNOWN_REMOVED_TOP_LEVEL_KEYS: Readonly<Record<string, RemovedJsonKeySpec>>
   },
   layer_sharding: {
     id: "radar-removed-key-layer-sharding",
-    targets: ["v0.30.0", "main"],
+    targets: ALL_FOUR_TARGETS,
     title: "已删顶层键 layer_sharding 在严格校验下触发启动报错",
     legacyByFrom: {
       "v0.23.0": "v0.23.0 (2c59ff10) 在 PD P 节点上按层轮放线性层权重并在前向异步 Broadcast。",
@@ -192,7 +246,7 @@ const KNOWN_REMOVED_TOP_LEVEL_KEYS: Readonly<Record<string, RemovedJsonKeySpec>>
   },
   enable_reduce_sample: {
     id: "radar-removed-key-enable-reduce-sample",
-    targets: ["v0.30.0", "main"],
+    targets: ALL_FOUR_TARGETS,
     title: "已删顶层键 enable_reduce_sample 在严格校验下触发启动报错",
     legacyByFrom: {
       "v0.23.0": "v0.23.0 (2c59ff10) 读取实验性采样归约开关 enable_reduce_sample（默认 False）。",
@@ -210,40 +264,113 @@ const KNOWN_REMOVED_TOP_LEVEL_KEYS: Readonly<Record<string, RemovedJsonKeySpec>>
 const EXTRA_REMOVED_TOP_LEVEL_KEYS: Readonly<Record<string, RemovedJsonKeySpec>> = {
   dynamic_spec_config: {
     id: "radar-removed-key-dynamic-spec-config",
-    targets: ["main"],
-    title: "升级 main 时已删子配置 dynamic_spec_config 触发严格校验报错",
+    targets: V034_MAIN_TARGETS,
+    title: "升级 v0.34.0 / main 时已删子配置 dynamic_spec_config 触发严格校验报错",
     legacyByFrom: {
       "v0.23.0": "v0.23.0 (2c59ff10) 逐键 .get() 忽略未知顶层键，不会阻断启动。",
       "v0.26.0rc":
-        "v0.26.0rc (2ed6cbba) 尚未引入 dynamic_spec_config，但 AscendConfig.__init__ 逐键 .get() 静默忽略该未知顶层键而不报错（v0.30.0 曾支持该子配置）。",
+        "v0.26.0rc (2ed6cbba) 尚未引入 dynamic_spec_config，但 AscendConfig.__init__ 逐键 .get() 静默忽略该未知顶层键而不报错（v0.30.0 / v0.32.0rc 曾支持该子配置）。",
+      "v0.30.0": "v0.30.0 (c09d3e20) 顶层支持 DynamicSpecConfig（method / method_params）。",
+      "v0.32.0rc": "v0.32.0rc (8b228fa5) 顶层仍保留 DynamicSpecConfig，v0.34.0 起彻底移除。",
     },
-    remediation: "升级至 main (8d6180e2) 时请从 --additional-config 删除 dynamic_spec_config。",
+    remediation: "升级至 v0.34.0 / main 时请从 --additional-config 删除 dynamic_spec_config。",
     legacySourcesByFrom: {
       "v0.23.0": ["vllm-ascend@2c59ff10:vllm_ascend/ascend_config.py#L27-L94"],
       "v0.26.0rc": ["vllm-ascend@2ed6cbba:vllm_ascend/ascend_config.py#L56-L359"],
+      "v0.30.0": ["vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L1294-L1318"],
+      "v0.32.0rc": ["vllm-ascend@8b228fa5:vllm_ascend/ascend_config.py#L1292-L1316"],
     },
     wikiPageIds: ["ascend-config-system"],
   },
   profiling_chunk_config: {
     id: "radar-removed-key-profiling-chunk-config-main",
-    targets: ["main"],
-    title: "升级 main 时顶层 profiling_chunk_config 已移除并触发严格校验报错",
+    targets: V034_MAIN_TARGETS,
+    title: "升级 v0.34.0 / main 时顶层 profiling_chunk_config 已移除并触发严格校验报错",
     legacyByFrom: {
       "v0.23.0": "v0.23.0 (2c59ff10) 在顶层直接解析 ProfilingChunkConfig 启动拟合分块曲线。",
       "v0.26.0rc":
         "v0.26.0rc (2ed6cbba) 将 profiling_chunk_config 迁入 scheduler_config，顶层写法仅打 deprecated 警告仍可解析。",
+      "v0.30.0":
+        "v0.30.0 (c09d3e20) 仍在 _NON_USER_INPUT_KEYS 与 SchedulerConfig 中保留 profiling_chunk_config。",
+      "v0.32.0rc": "v0.32.0rc (8b228fa5) 仍保留 profiling_chunk_config，v0.34.0 起整体移除。",
     },
     remediation:
-      "main (8d6180e2) 已从 _NON_USER_INPUT_KEYS 与 SchedulerConfig 中整体移除 profiling_chunk_config，请删除该配置。",
+      "v0.34.0 / main 已从 _NON_USER_INPUT_KEYS 与 SchedulerConfig 中整体移除 profiling_chunk_config，请删除该配置。",
     legacySourcesByFrom: {
       "v0.23.0": ["vllm-ascend@2c59ff10:vllm_ascend/ascend_config.py#L54-L94"],
       "v0.26.0rc": ["vllm-ascend@2ed6cbba:vllm_ascend/ascend_config.py#L968-L1040"],
+      "v0.30.0": ["vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L1478-L1513"],
+      "v0.32.0rc": ["vllm-ascend@8b228fa5:vllm_ascend/ascend_config.py#L1480-L1515"],
     },
     wikiPageIds: ["ascend-config-system", "dynamic-chunked-pp"],
   },
+  enable_dsa_cp: {
+    id: "radar-removed-key-enable-dsa-cp",
+    targets: V032_PLUS_TARGETS,
+    title: "已删顶层键 enable_dsa_cp 自 v0.32.0rc 起触发严格校验报错",
+    legacyByFrom: {
+      "v0.30.0": "v0.30.0 (c09d3e20) 在 AscendConfig 顶层提供 enable_dsa_cp 开关。",
+      "v0.26.0rc": "v0.26.0rc (2ed6cbba) 逐键 .get() 忽略未知顶层键。",
+    },
+    remediation:
+      "自 v0.32.0rc 起已移除 enable_dsa_cp，请改用上游标准 --prefill-context-parallel-size / --decode-context-parallel-size 并删除该键。",
+    legacySourcesByFrom: {
+      "v0.30.0": ["vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L397-L440"],
+    },
+    wikiPageIds: ["ascend-config-system", "context-parallel"],
+  },
+  enable_mc2_hierarchy_comm: {
+    id: "radar-removed-key-enable-mc2-hierarchy-comm",
+    targets: V034_MAIN_TARGETS,
+    title: "已删顶层键 enable_mc2_hierarchy_comm 在 v0.34.0 / main 触发严格校验报错",
+    legacyByFrom: {
+      "v0.30.0": "v0.30.0 (c09d3e20) 在 AscendConfig 顶层提供布尔开关 enable_mc2_hierarchy_comm。",
+      "v0.32.0rc":
+        "v0.32.0rc (8b228fa5) 仍保留 enable_mc2_hierarchy_comm，v0.34.0 起移除并统一由 mc2_comm_alg 控制。",
+    },
+    remediation:
+      '删除 enable_mc2_hierarchy_comm，改用 --additional-config \'{"mc2_comm_alg":"hierarchy"}\'。',
+    legacySourcesByFrom: {
+      "v0.30.0": ["vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L397-L440"],
+      "v0.32.0rc": ["vllm-ascend@8b228fa5:vllm_ascend/ascend_config.py#L417-L460"],
+    },
+    wikiPageIds: ["ascend-config-system", "expert-parallel"],
+  },
+  draft_window_size: {
+    id: "radar-removed-key-draft-window-size",
+    targets: V034_MAIN_TARGETS,
+    title: "已删顶层键 draft_window_size 在 v0.34.0 / main 触发严格校验报错",
+    legacyByFrom: {
+      "v0.30.0": "v0.30.0 (c09d3e20) 顶层支持 draft_window_size（optInt）。",
+      "v0.32.0rc": "v0.32.0rc (8b228fa5) 仍保留 draft_window_size，v0.34.0 起移除。",
+    },
+    remediation: "从 --additional-config 中删除 draft_window_size。",
+    legacySourcesByFrom: {
+      "v0.30.0": ["vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L397-L450"],
+      "v0.32.0rc": ["vllm-ascend@8b228fa5:vllm_ascend/ascend_config.py#L417-L470"],
+    },
+    wikiPageIds: ["ascend-config-system"],
+  },
+  b1_paged_verify_config: {
+    id: "radar-removed-key-b1-paged-verify-config",
+    targets: ["v0.30.0", "v0.34.0", "main"],
+    title: "仅 v0.32.0rc 短暂存在的 b1_paged_verify_config 在目标版本触发严格校验报错",
+    legacyByFrom: {
+      "v0.32.0rc":
+        "v0.32.0rc (8b228fa5) 曾短暂引入 B1PagedVerifyConfig（enabled: bool）用于 head_dim=512 MTP 分页校验图捕获，v0.34.0 / main 已彻底移除。",
+      "v0.30.0": "v0.30.0 (c09d3e20) 与 v0.34.0 / main 均不含 b1_paged_verify_config（仅 v0.32.0rc 存在）。",
+    },
+    remediation:
+      "升级至 v0.34.0 / main（或回退 v0.30.0）时请从 --additional-config 中删除 b1_paged_verify_config。",
+    legacySourcesByFrom: {
+      "v0.32.0rc": ["vllm-ascend@8b228fa5:vllm_ascend/ascend_config.py#L403-L414"],
+      "v0.30.0": ["vllm-ascend@8b228fa5:vllm_ascend/ascend_config.py#L403-L414"],
+    },
+    wikiPageIds: ["ascend-config-system"],
+  },
   enable_matmul_allreduce: {
     id: "radar-removed-key-enable-matmul-allreduce",
-    targets: ["v0.30.0", "main"],
+    targets: ALL_FOUR_TARGETS,
     title: "已删顶层键 enable_matmul_allreduce 在严格校验下触发启动报错",
     legacyByFrom: {
       "v0.23.0": "v0.23.0 (2c59ff10) 控制 RowParallelLinear 切换 npu_mm_all_reduce_base 通算融合。",
@@ -258,7 +385,7 @@ const EXTRA_REMOVED_TOP_LEVEL_KEYS: Readonly<Record<string, RemovedJsonKeySpec>>
   },
   enable_sleep_mode_extra_cleanup: {
     id: "radar-removed-key-sleep-mode-extra-cleanup",
-    targets: ["v0.30.0", "main"],
+    targets: ALL_FOUR_TARGETS,
     title: "旧顶层键 enable_sleep_mode_extra_cleanup 已迁入 rl_config 并触发报错",
     legacyByFrom: {
       "v0.23.0": "v0.23.0 (2c59ff10) 从顶层读取 enable_sleep_mode_extra_cleanup。",
@@ -281,11 +408,12 @@ const ALL_KNOWN_REMOVED_TOP_LEVEL_KEYS: Readonly<Record<string, RemovedJsonKeySp
 
 interface RetiredEnvRadarSpec {
   id: string;
+  targets?: readonly UpgradeTargetVersion[];
   title: string;
-  legacyByFrom: Readonly<Record<UpgradeFromVersion, string>>;
+  legacyByFrom: Readonly<Partial<Record<UpgradeFromVersion, string>>>;
   targetSummary: (rawVal: string, toVersion: UpgradeTargetVersion) => string;
   remediation: (rawVal: string, toVersion: UpgradeTargetVersion) => string;
-  legacySourcesByFrom: Readonly<Record<UpgradeFromVersion, readonly string[]>>;
+  legacySourcesByFrom: Readonly<Partial<Record<UpgradeFromVersion, readonly string[]>>>;
   wikiPageIds: readonly string[];
 }
 
@@ -447,7 +575,7 @@ const EXTRA_RETIRED_ENV_RADAR_SPECS: Readonly<Record<string, RetiredEnvRadarSpec
     title: "环境变量 VLLM_ASCEND_MLA_FIA_SPLIT 已在 v0.30.0 移除（0 处读取）",
     legacyByFrom: {
       "v0.23.0": "v0.23.0 (2c59ff10) 尚未引入该开关（仅 v0.26.0rc 曾短暂提供实验性 A5 MLA FIA 切分）。",
-      "v0.26.0rc": "v0.26.0rc (2ed6cbba) 在 envs.py 读取以开启实验性 A5 MLA Decode FIA 块表切分。",
+      "v0.26.0rc": "v0.26.0rc (2ed6cbba) 在 envs.py 读取以开启实验性 A5 MLA FIA 块表切分。",
     },
     targetSummary: (raw, toVer) =>
       `${toVer} (${UPGRADE_RADAR_COMMITS[toVer]}) 已从 envs.py 移除 VLLM_ASCEND_MLA_FIA_SPLIT（0 读取），导出 ${raw} 静默无效。`,
@@ -458,6 +586,74 @@ const EXTRA_RETIRED_ENV_RADAR_SPECS: Readonly<Record<string, RetiredEnvRadarSpec
     },
     wikiPageIds: ["ascend-env-and-serve", "ascend-config-system"],
   },
+  VLLM_ASCEND_KVPOOL_RANGE_DEBUG: {
+    id: "radar-retired-env-kvpool-range-debug",
+    targets: V032_PLUS_TARGETS,
+    title: "环境变量 VLLM_ASCEND_KVPOOL_RANGE_DEBUG 自 v0.32.0rc 起移除（须迁至 kv_pool_range_debug）",
+    legacyByFrom: {
+      "v0.30.0":
+        "v0.30.0 (c09d3e20) 在 envs.py 读取 VLLM_ASCEND_KVPOOL_RANGE_DEBUG 控制 Mooncake KVPool 区间审计日志。",
+    },
+    targetSummary: (raw, toVer) =>
+      `${toVer} (${UPGRADE_RADAR_COMMITS[toVer]}) 已从 envs.py 删除 VLLM_ASCEND_KVPOOL_RANGE_DEBUG（0 读取），导出 ${raw} 静默无效。`,
+    remediation: (raw) =>
+      `删除 export VLLM_ASCEND_KVPOOL_RANGE_DEBUG，改传 --additional-config '{"kv_pool_range_debug": ${parseBoolEnvFlag(raw, true)}}'。`,
+    legacySourcesByFrom: {
+      "v0.30.0": ["vllm-ascend@c09d3e20:vllm_ascend/envs.py#L84"],
+    },
+    wikiPageIds: ["ascend-env-and-serve", "ascend-config-system"],
+  },
+  VLLM_ASCEND_ROPE_UB_SIZE_KB: {
+    id: "radar-retired-env-rope-ub-size-kb",
+    targets: V032_PLUS_TARGETS,
+    title: "环境变量 VLLM_ASCEND_ROPE_UB_SIZE_KB 自 v0.32.0rc 起移除（0 处读取）",
+    legacyByFrom: {
+      "v0.30.0": "v0.30.0 (c09d3e20) 在 envs.py 读取 VLLM_ASCEND_ROPE_UB_SIZE_KB 手动覆盖 RoPE UB 分块。",
+    },
+    targetSummary: (raw, toVer) =>
+      `${toVer} (${UPGRADE_RADAR_COMMITS[toVer]}) 已从 envs.py 删除 VLLM_ASCEND_ROPE_UB_SIZE_KB（0 读取），导出 ${raw} 静默无效。`,
+    remediation: () => "从启动脚本中删除 export VLLM_ASCEND_ROPE_UB_SIZE_KB（新版已改为自动 UB 探测）。",
+    legacySourcesByFrom: {
+      "v0.30.0": ["vllm-ascend@c09d3e20:vllm_ascend/envs.py#L85-L89"],
+    },
+    wikiPageIds: ["ascend-env-and-serve", "rope"],
+  },
+  DYNAMIC_EPLB: {
+    id: "radar-retired-env-dynamic-eplb",
+    targets: V034_MAIN_TARGETS,
+    title: "环境变量 DYNAMIC_EPLB 随 EPLB V2 在 v0.34.0 / main 移除（0 处读取）",
+    legacyByFrom: {
+      "v0.30.0": "v0.30.0 (c09d3e20) 在 envs.py 读取 DYNAMIC_EPLB 配合 EPLB V1 开启动态专家负载均衡。",
+      "v0.32.0rc": "v0.32.0rc (8b228fa5) 仍保留 DYNAMIC_EPLB（V1 EPLB 兼容），v0.34.0 起随 EPLB V2 移除。",
+    },
+    targetSummary: (raw, toVer) =>
+      `${toVer} (${UPGRADE_RADAR_COMMITS[toVer]}) 已从 envs.py 移除 DYNAMIC_EPLB（0 读取），导出 ${raw} 不会启用动态 EPLB。`,
+    remediation: () =>
+      `删除 export DYNAMIC_EPLB，改用上游 --enable-eplb 并按需配置 --additional-config '{"eplb_config":{"mode":"dynamic"}}'。`,
+    legacySourcesByFrom: {
+      "v0.30.0": ["vllm-ascend@c09d3e20:vllm_ascend/envs.py#L78"],
+      "v0.32.0rc": ["vllm-ascend@8b228fa5:vllm_ascend/envs.py#L64-L75"],
+    },
+    wikiPageIds: ["ascend-env-and-serve", "expert-parallel"],
+  },
+  EXPERT_MAP_RECORD: {
+    id: "radar-retired-env-expert-map-record",
+    targets: V034_MAIN_TARGETS,
+    title: "环境变量 EXPERT_MAP_RECORD 随 EPLB V1 在 v0.34.0 / main 移除（0 处读取）",
+    legacyByFrom: {
+      "v0.30.0": "v0.30.0 (c09d3e20) 在 MRv1 下配合 eplb_config.expert_map_record_path 导出专家映射。",
+      "v0.32.0rc": "v0.32.0rc (8b228fa5) 仅作 V1 EPLB 兼容保留，v0.34.0 起随 EPLB V1 整体下线。",
+    },
+    targetSummary: (raw, toVer) =>
+      `${toVer} (${UPGRADE_RADAR_COMMITS[toVer]}) 已下线 EPLB V1 路径，导出 EXPERT_MAP_RECORD=${raw} 静默无效。`,
+    remediation: () =>
+      "删除 export EXPERT_MAP_RECORD，迁移至 EPLB V2（--enable-eplb 与 eplb_config.mode / expert_placement_path）。",
+    legacySourcesByFrom: {
+      "v0.30.0": ["vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L276-L334"],
+      "v0.32.0rc": ["vllm-ascend@8b228fa5:vllm_ascend/ascend_config.py#L283-L341"],
+    },
+    wikiPageIds: ["ascend-env-and-serve", "expert-parallel"],
+  },
 };
 
 const ALL_RETIRED_ENV_RADAR_SPECS: Readonly<Record<string, RetiredEnvRadarSpec>> = {
@@ -465,26 +661,44 @@ const ALL_RETIRED_ENV_RADAR_SPECS: Readonly<Record<string, RetiredEnvRadarSpec>>
   ...EXTRA_RETIRED_ENV_RADAR_SPECS,
 };
 
+function isRetiredEnvForTarget(spec: RetiredEnvRadarSpec, toVersion: UpgradeTargetVersion): boolean {
+  return spec.targets ? spec.targets.includes(toVersion) : true;
+}
+
 function isPlainObject(val: unknown): val is Record<string, unknown> {
   return typeof val === "object" && val !== null && !Array.isArray(val);
 }
 
 function getStrictSchemaSources(toVersion: UpgradeTargetVersion): readonly string[] {
-  return toVersion === "main"
-    ? [
-        "vllm-ascend@8d6180e2:vllm_ascend/ascend_config.py#L657",
-        "vllm-ascend@8d6180e2:vllm_ascend/ascend_config.py#L2018-L2033",
-      ]
-    : [
-        "vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L568",
-        "vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L1890-L1907",
-      ];
+  if (toVersion === "v0.32.0rc") {
+    return [
+      "vllm-ascend@8b228fa5:vllm_ascend/ascend_config.py#L585",
+      "vllm-ascend@8b228fa5:vllm_ascend/ascend_config.py#L1920-L1935",
+    ];
+  }
+  if (toVersion === "v0.34.0") {
+    return [
+      "vllm-ascend@7f89bbb5:vllm_ascend/ascend_config.py#L664",
+      "vllm-ascend@7f89bbb5:vllm_ascend/ascend_config.py#L2111-L2120",
+    ];
+  }
+  if (toVersion === "main") {
+    return [
+      "vllm-ascend@9228f19e:vllm_ascend/ascend_config.py#L664",
+      "vllm-ascend@9228f19e:vllm_ascend/ascend_config.py#L2111-L2120",
+    ];
+  }
+  return [
+    "vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L562",
+    "vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L1890-L1907",
+  ];
 }
 
 function getTargetEnvsSource(toVersion: UpgradeTargetVersion): string {
-  return toVersion === "main"
-    ? "vllm-ascend@8d6180e2:vllm_ascend/envs.py#L51-L95"
-    : "vllm-ascend@c09d3e20:vllm_ascend/envs.py#L38-L90";
+  if (toVersion === "v0.32.0rc") return "vllm-ascend@8b228fa5:vllm_ascend/envs.py#L31-L75";
+  if (toVersion === "v0.34.0") return "vllm-ascend@7f89bbb5:vllm_ascend/envs.py#L51-L93";
+  if (toVersion === "main") return "vllm-ascend@9228f19e:vllm_ascend/envs.py#L51-L93";
+  return "vllm-ascend@c09d3e20:vllm_ascend/envs.py#L38-L90";
 }
 
 const LEGACY_SCHEDULER_WIKI_MAP: Readonly<Record<string, readonly string[]>> = {
@@ -521,11 +735,11 @@ function evaluateAdditionalConfigItems(
         severity: "breaking-error",
         subject: `additional_config.${key}`,
         title: knownRemoved.title,
-        legacyBehavior: knownRemoved.legacyByFrom[fromVersion],
+        legacyBehavior: resolveLegacyNote(knownRemoved.legacyByFrom, fromVersion),
         targetBehavior: `${toVersion} (${toCommit}) AscendConfig 采用 Pydantic ConfigDict(extra="forbid")，传入已删键 "${key}" 立即启动失败${VLLM_OMNI_TOP_LEVEL_FILTER_NOTE}。`,
         remediation: knownRemoved.remediation,
         evidenceLevel: "C",
-        sources: [...knownRemoved.legacySourcesByFrom[fromVersion], ...strictSources],
+        sources: [...resolveLegacySources(knownRemoved.legacySourcesByFrom, fromVersion), ...strictSources],
         wikiPageIds: knownRemoved.wikiPageIds,
       });
       continue;
@@ -533,16 +747,20 @@ function evaluateAdditionalConfigItems(
 
     if (!validTopLevel.has(key)) {
       const legacySrc =
-        fromVersion === "v0.26.0rc"
-          ? "vllm-ascend@2ed6cbba:vllm_ascend/ascend_config.py#L56-L359"
-          : "vllm-ascend@2c59ff10:vllm_ascend/ascend_config.py#L27-L256";
+        fromVersion === "v0.32.0rc"
+          ? "vllm-ascend@8b228fa5:vllm_ascend/ascend_config.py#L417-L680"
+          : fromVersion === "v0.30.0"
+            ? "vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L397-L660"
+            : fromVersion === "v0.26.0rc"
+              ? "vllm-ascend@2ed6cbba:vllm_ascend/ascend_config.py#L56-L359"
+              : "vllm-ascend@2c59ff10:vllm_ascend/ascend_config.py#L27-L256";
       out.push({
         id: `radar-unknown-top-key-${key}`,
         scope,
         severity: "breaking-error",
         subject: `additional_config.${key}`,
         title: `未知或已下线顶层键 "${key}" 被 extra="forbid" 当场拒收`,
-        legacyBehavior: `${fromVersion} (${fromCommit}) 顶层逐键 .get() 解析，未知或拼写错误的键 "${key}" 会被静默忽略并走默认值，服务仍可启动。`,
+        legacyBehavior: `${fromVersion} (${fromCommit}) 顶层未按 ${toVersion} 新 schema 拒收该键（旧版逐键 .get() 或历史版本曾定义 "${key}"）。`,
         targetBehavior: `${toVersion} (${toCommit}) 启用 Pydantic ConfigDict(extra="forbid") 强类型校验，未知顶层键 "${key}" 启动即抛 ValidationError${VLLM_OMNI_TOP_LEVEL_FILTER_NOTE}。`,
         remediation: `核对 "${key}" 是否存在拼写错误或已在 ${toVersion} 移除，从 --additional-config 顶层清理该键。`,
         evidenceLevel: "C",
@@ -551,6 +769,18 @@ function evaluateAdditionalConfigItems(
       });
     }
   }
+
+  const isLegacyV030OrV032Target = !isV034OrMain(toVersion);
+  const EPLB_V1_REMOVED_KEYS = new Set([
+    "dynamic_eplb",
+    "expert_map_path",
+    "expert_heat_collection_interval",
+    "algorithm_execution_interval",
+    "expert_map_record_path",
+    "num_redundant_experts",
+    "eplb_policy_type",
+    "eplb_heat_collection_stage",
+  ]);
 
   // Check nested sub-configs that switched from **kwargs / .get() to @config(extra="forbid")
   const subChecks: ReadonlyArray<{
@@ -580,8 +810,10 @@ function evaluateAdditionalConfigItems(
     {
       field: "eplb_config",
       rawSub: additionalConfig.eplb_config,
-      validKeys: VALID_EPLB_KEYS,
-      legacyNote: `${fromVersion} (${fromCommit}) EplbConfig 仅在手写遍历处检查部分键，${toVersion} 全面切换为 @config(extra="forbid") 强校验（stair_config 同理）。`,
+      validKeys: VALID_EPLB_KEYS_BY_TARGET[toVersion],
+      legacyNote: isV034OrMain(toVersion)
+        ? `${fromVersion} (${fromCommit}) EplbConfig 采用 EPLB V1（包含 dynamic_eplb / num_redundant_experts 等 8 个旧键）；${toVersion} 已切换至 EPLB V2（仅保留 load_collection_phase / mode / stair_config / expert_placement_path）。`
+        : `${fromVersion} (${fromCommit}) EplbConfig 仅在手写遍历处检查部分键，${toVersion} 全面切换为 @config(extra="forbid") 强校验（stair_config 同理）。`,
     },
     ...(isPlainObject(additionalConfig.eplb_config)
       ? [
@@ -649,7 +881,7 @@ function evaluateAdditionalConfigItems(
             validKeys: VALID_DYNTRA_LB_KEYS,
             legacyNote: `${fromVersion} (${fromCommit}) dyntra_lb_config 未启用 Pydantic extra="forbid"。`,
           },
-          ...(toVersion === "v0.30.0"
+          ...(isLegacyV030OrV032Target
             ? [
                 {
                   field: "scheduler_config.profiling_chunk_config",
@@ -681,7 +913,7 @@ function evaluateAdditionalConfigItems(
           },
         ]
       : []),
-    ...(toVersion === "v0.30.0"
+    ...(isLegacyV030OrV032Target
       ? [
           ...(nestedSched === null || !Object.hasOwn(nestedSched, "profiling_chunk_config")
             ? [
@@ -701,7 +933,17 @@ function evaluateAdditionalConfigItems(
           },
         ]
       : []),
-    ...(toVersion === "main"
+    ...(toVersion === "v0.32.0rc"
+      ? [
+          {
+            field: "b1_paged_verify_config",
+            rawSub: additionalConfig.b1_paged_verify_config,
+            validKeys: VALID_B1_PAGED_VERIFY_KEYS,
+            legacyNote: `${fromVersion} (${fromCommit}) 尚未引入 v0.32.0rc 专属 B1PagedVerifyConfig。`,
+          },
+        ]
+      : []),
+    ...(isV034OrMain(toVersion)
       ? [
           {
             field: "quantized_all_reduce_config",
@@ -721,6 +963,12 @@ function evaluateAdditionalConfigItems(
             validKeys: VALID_KV_TRACE_KEYS,
             legacyNote: `${fromVersion} (${fromCommit}) 尚未引入 KVTraceConfig 严格校验。`,
           },
+          {
+            field: "expert_offload_config",
+            rawSub: additionalConfig.expert_offload_config,
+            validKeys: VALID_EXPERT_OFFLOAD_KEYS,
+            legacyNote: `${fromVersion} (${fromCommit}) 尚未引入 ExpertOffloadConfig 严格校验。`,
+          },
         ]
       : []),
   ];
@@ -730,54 +978,72 @@ function evaluateAdditionalConfigItems(
     for (const subKey of Object.keys(sub.rawSub)) {
       if (sub.validKeys.has(subKey)) continue;
       const isMainRemovedProfChunk =
-        toVersion === "main" && sub.field === "scheduler_config" && subKey === "profiling_chunk_config";
+        isV034OrMain(toVersion) && sub.field === "scheduler_config" && subKey === "profiling_chunk_config";
+      const isEplbV1Removed =
+        isV034OrMain(toVersion) && sub.field === "eplb_config" && EPLB_V1_REMOVED_KEYS.has(subKey);
       out.push({
         id: isMainRemovedProfChunk
           ? "radar-removed-nested-profiling-chunk-main"
-          : `radar-unknown-subkey-${sub.field}-${subKey}`,
+          : isEplbV1Removed
+            ? `radar-eplb-v1-to-v2-${subKey}`
+            : `radar-unknown-subkey-${sub.field}-${subKey}`,
         scope,
         severity: "breaking-error",
         subject: `additional_config.${sub.field}.${subKey}`,
         title: isMainRemovedProfChunk
-          ? "升级 main 时 scheduler_config.profiling_chunk_config 已移除并触发报错"
-          : `子配置 ${sub.field} 含未知或已删键 "${subKey}" 触发启动报错`,
+          ? `升级 ${toVersion} 时 scheduler_config.profiling_chunk_config 已移除并触发报错`
+          : isEplbV1Removed
+            ? `EPLB V1→V2 破坏性变更：eplb_config.${subKey} 已在 ${toVersion} 移除`
+            : `子配置 ${sub.field} 含未知或已删键 "${subKey}" 触发启动报错`,
         legacyBehavior: sub.legacyNote,
-        targetBehavior: `${toVersion} (${toCommit}) 子配置采用 @config (extra="forbid")，"${sub.field}.${subKey}" 立即抛 ValidationError（注意：即使安装了 vllm_omni 也仅过滤顶层未知键，嵌套未知子键一律硬报错）。`,
-        remediation: `从 additional_config.${sub.field} 中删除或修正 "${subKey}"。`,
+        targetBehavior: isEplbV1Removed
+          ? `${toVersion} (${toCommit}) EplbConfig 已重构为 EPLB V2，仅接受 load_collection_phase / mode / stair_config / expert_placement_path，传入旧 V1 键 "${subKey}" 立即抛 ValidationError。`
+          : `${toVersion} (${toCommit}) 子配置采用 @config (extra="forbid")，"${sub.field}.${subKey}" 立即抛 ValidationError（注意：即使安装了 vllm_omni 也仅过滤顶层未知键，嵌套未知子键一律硬报错）。`,
+        remediation: isEplbV1Removed
+          ? `删除 eplb_config.${subKey}，改用上游 --enable-eplb / --eplb-config 与 EPLB V2 键（mode: "dynamic"|"static"、expert_placement_path、load_collection_phase、stair_config）。`
+          : `从 additional_config.${sub.field} 中删除或修正 "${subKey}"。`,
         evidenceLevel: "C",
-        sources: strictSources,
+        sources: isEplbV1Removed
+          ? [`vllm-ascend@${toCommit}:vllm_ascend/ascend_config.py#L291-L309`, ...strictSources]
+          : strictSources,
         wikiPageIds: isMainRemovedProfChunk
           ? ["ascend-config-system", "dynamic-chunked-pp"]
-          : ["ascend-config-system"],
+          : isEplbV1Removed
+            ? ["ascend-config-system", "expert-parallel"]
+            : ["ascend-config-system"],
       });
     }
   }
 
   // Legacy top-level scheduler keys migrated to scheduler_config (behavior-changed)
-  const legacySchedKeys =
-    toVersion === "v0.30.0"
-      ? ([
-          "enable_balance_scheduling",
-          "recompute_scheduler_enable",
-          "short_request_first_config",
-          "profiling_chunk_config",
-          "batch_job_sched_config",
-        ] as const)
-      : ([
-          "enable_balance_scheduling",
-          "recompute_scheduler_enable",
-          "short_request_first_config",
-          "batch_job_sched_config",
-        ] as const);
+  const legacySchedKeys = isLegacyV030OrV032Target
+    ? ([
+        "enable_balance_scheduling",
+        "recompute_scheduler_enable",
+        "short_request_first_config",
+        "profiling_chunk_config",
+        "batch_job_sched_config",
+      ] as const)
+    : ([
+        "enable_balance_scheduling",
+        "recompute_scheduler_enable",
+        "short_request_first_config",
+        "batch_job_sched_config",
+      ] as const);
 
-  const schedTargetSrc =
-    toVersion === "main"
-      ? "vllm-ascend@8d6180e2:vllm_ascend/ascend_config.py#L1685-L1735"
+  const schedTargetSrc = isV034OrMain(toVersion)
+    ? `vllm-ascend@${toCommit}:vllm_ascend/ascend_config.py#L1805-L1850`
+    : toVersion === "v0.32.0rc"
+      ? "vllm-ascend@8b228fa5:vllm_ascend/ascend_config.py#L1639-L1682"
       : "vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L1626-L1677";
   const schedLegacySrc =
-    fromVersion === "v0.26.0rc"
-      ? "vllm-ascend@2ed6cbba:vllm_ascend/ascend_config.py#L968-L1040"
-      : "vllm-ascend@2c59ff10:vllm_ascend/ascend_config.py#L54-L160";
+    fromVersion === "v0.32.0rc"
+      ? "vllm-ascend@8b228fa5:vllm_ascend/ascend_config.py#L1639-L1682"
+      : fromVersion === "v0.30.0"
+        ? "vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L1626-L1677"
+        : fromVersion === "v0.26.0rc"
+          ? "vllm-ascend@2ed6cbba:vllm_ascend/ascend_config.py#L968-L1040"
+          : "vllm-ascend@2c59ff10:vllm_ascend/ascend_config.py#L54-L160";
 
   for (const sKey of legacySchedKeys) {
     if (!Object.hasOwn(additionalConfig, sKey)) continue;
@@ -867,20 +1133,83 @@ function evaluateParsedCommandItems(
     const spec = Object.hasOwn(ALL_RETIRED_ENV_RADAR_SPECS, envName)
       ? ALL_RETIRED_ENV_RADAR_SPECS[envName]
       : undefined;
-    if (!spec) continue;
+    if (!spec || !isRetiredEnvForTarget(spec, toVersion)) continue;
     out.push({
       id: spec.id,
       scope,
       severity: "silent-noop",
       subject: envName,
       title: spec.title,
-      legacyBehavior: spec.legacyByFrom[fromVersion],
+      legacyBehavior: resolveLegacyNote(spec.legacyByFrom, fromVersion),
       targetBehavior: spec.targetSummary(rawVal, toVersion),
       remediation: spec.remediation(rawVal, toVersion),
       evidenceLevel: "C",
-      sources: [...spec.legacySourcesByFrom[fromVersion], targetEnvSrc],
+      sources: [...resolveLegacySources(spec.legacySourcesByFrom, fromVersion), targetEnvSrc],
       wikiPageIds: spec.wikiPageIds,
     });
+  }
+
+  // 2.5. Model Runner V1 -> V2 transition & MRV1 physical deletion (v0.32.0rc / v0.34.0 / main)
+  const rawMrv2Env = parsed.envVars.VLLM_USE_V2_MODEL_RUNNER;
+  if (rawMrv2Env !== undefined) {
+    const wantsMrv1 = isExplicitFalseLike(rawMrv2Env);
+    if (isV034OrMain(toVersion)) {
+      const workerSrc = `vllm-ascend@${toCommit}:vllm_ascend/worker/worker.py#L682-L697`;
+      const vllmEnvSrc =
+        toVersion === "v0.34.0" ? "vllm@62d4bc3c:vllm/envs.py#L1-L60" : "vllm@c410543d:vllm/envs.py#L1-L60";
+      if (wantsMrv1) {
+        out.push({
+          id: "radar-mrv1-removed-v034",
+          scope,
+          severity: "breaking-error",
+          subject: `VLLM_USE_V2_MODEL_RUNNER=${rawMrv2Env}`,
+          title: `Model Runner V1 已在 ${toVersion} 物理删除，无法通过 VLLM_USE_V2_MODEL_RUNNER=0 回退`,
+          legacyBehavior:
+            fromVersion === "v0.32.0rc"
+              ? "v0.32.0rc (8b228fa5) 默认运行 MRV2，但仍保留 worker/v1/model_runner.py 作为 VLLM_USE_V2_MODEL_RUNNER=0 回退兜底。"
+              : "v0.30.0 (c09d3e20) 保留 worker/model_runner_v1.py，允许通过 VLLM_USE_V2_MODEL_RUNNER=0 强制运行 MRV1。",
+          targetBehavior: `${toVersion} (${toCommit}) 已彻底删除 model_runner_v1.py（worker.py#L682-L697 无条件构造 v2.model_runner.NPUModelRunner），且上游 vllm/envs.py 已移除 VLLM_USE_V2_MODEL_RUNNER，设 0 无法回退 V1。`,
+          remediation:
+            "删除 VLLM_USE_V2_MODEL_RUNNER=0 并迁移依赖 MRV1 的旧特性（如 V1 EPLB 迁至 --enable-eplb + EPLB V2），直接在 MRV2 上验证启动。",
+          evidenceLevel: "C",
+          sources: [workerSrc, vllmEnvSrc],
+          wikiPageIds: ["model-runner-v2", "ascend-env-and-serve"],
+        });
+      } else {
+        out.push({
+          id: "radar-mrv2-env-redundant-v034",
+          scope,
+          severity: "silent-noop",
+          subject: `VLLM_USE_V2_MODEL_RUNNER=${rawMrv2Env}`,
+          title: `环境变量 VLLM_USE_V2_MODEL_RUNNER 已在 ${toVersion} 下线（默认唯一 MRV2）`,
+          legacyBehavior: `${fromVersion} (${fromCommit}) 阶段需通过 VLLM_USE_V2_MODEL_RUNNER=1 显式启用或锁定 Model Runner V2。`,
+          targetBehavior: `${toVersion} (${toCommit}) 已物理删除 MRV1 并从 vllm/envs.py 移除 VLLM_USE_V2_MODEL_RUNNER，导出 ${rawMrv2Env} 不再被读取（冗余无效果）。`,
+          remediation: "从启动脚本中删除多余的 export VLLM_USE_V2_MODEL_RUNNER=1。",
+          evidenceLevel: "C",
+          sources: [workerSrc, vllmEnvSrc],
+          wikiPageIds: ["model-runner-v2", "ascend-env-and-serve"],
+        });
+      }
+    } else if (toVersion === "v0.32.0rc" && wantsMrv1) {
+      out.push({
+        id: "radar-mrv1-fallback-deprecated-v032",
+        scope,
+        severity: "behavior-changed",
+        subject: `VLLM_USE_V2_MODEL_RUNNER=${rawMrv2Env}`,
+        title: "v0.32.0rc 默认已切换为 MRV2，显式 VLLM_USE_V2_MODEL_RUNNER=0 仅作临时兜底（v0.34.0 删除）",
+        legacyBehavior: "v0.30.0 (c09d3e20) 默认运行 MRV1，设 0 与默认行为一致。",
+        targetBehavior:
+          "v0.32.0rc (8b228fa5) mrv2_utils.py#L124-L149 已将默认执行器切至 MRV2，显式设 0 会绕过默认 MRV2 并依赖即将于 v0.34.0 物理删除的 V1 路径。",
+        remediation:
+          "建议尽早移除 VLLM_USE_V2_MODEL_RUNNER=0 在 MRV2 下完成冒烟验证，避免升级 v0.34.0 时断崖受阻。",
+        evidenceLevel: "C",
+        sources: [
+          "vllm-ascend@8b228fa5:vllm_ascend/mrv2_utils.py#L124-L149",
+          "vllm-ascend@7f89bbb5:vllm_ascend/worker/worker.py#L682-L697",
+        ],
+        wikiPageIds: ["model-runner-v2"],
+      });
+    }
   }
 
   // 3. FlashComm1 env=1 + JSON false precedence flip (behavior-changed)
@@ -1364,6 +1693,8 @@ function buildRecommendedCommand(
   const itemIds = new Set(items.map((i) => i.id));
   const preamblePieces: ShellAstStatement[] = [];
   const removeEnvFc1 = itemIds.has("radar-flashcomm1-precedence-inversion");
+  const removeEnvMrv2 =
+    itemIds.has("radar-mrv1-removed-v034") || itemIds.has("radar-mrv2-env-redundant-v034");
   const {
     hasServeStmt,
     prefix,
@@ -1378,9 +1709,15 @@ function buildRecommendedCommand(
   } = tokenizeFirstServeCommand(parsed.rawText, parsed.matchedStatementIndex);
   if (!hasServeStmt) return undefined;
 
-  const shouldDropEnvKey = (name: string): boolean =>
-    (name === "VLLM_ASCEND_ENABLE_FLASHCOMM1" && removeEnvFc1) ||
-    Object.hasOwn(ALL_RETIRED_ENV_RADAR_SPECS, name);
+  const shouldDropEnvKey = (name: string): boolean => {
+    if (name === "VLLM_ASCEND_ENABLE_FLASHCOMM1" && removeEnvFc1) return true;
+    if (name === "VLLM_USE_V2_MODEL_RUNNER" && removeEnvMrv2) return true;
+    if (Object.hasOwn(ALL_RETIRED_ENV_RADAR_SPECS, name)) {
+      const spec = ALL_RETIRED_ENV_RADAR_SPECS[name];
+      return spec ? isRetiredEnvForTarget(spec, toVersion) : false;
+    }
+    return false;
+  };
 
   const isShellVarReferenced = (name: string): boolean =>
     new RegExp(`\\$(?:\\{[#!]?|\\b)${name}\\b`).test(parsed.rawText);
@@ -1559,6 +1896,8 @@ function buildRecommendedCommand(
   for (const [envName, rawVal] of Object.entries(parsed.envVars)) {
     if (envName === "VLLM_ASCEND_ENABLE_FLASHCOMM1" && removeEnvFc1) continue;
     if (Object.hasOwn(ALL_RETIRED_ENV_RADAR_SPECS, envName)) {
+      const envSpec = ALL_RETIRED_ENV_RADAR_SPECS[envName];
+      if (!envSpec || !isRetiredEnvForTarget(envSpec, toVersion)) continue;
       if (envName === "VLLM_ASCEND_ENABLE_NZ" && !Object.hasOwn(nextAdditional, "weight_nz_mode")) {
         const n = Number.parseInt(rawVal.trim(), 10);
         nextAdditional.weight_nz_mode = n === 0 || n === 1 || n === 2 ? n : 0;
@@ -1569,7 +1908,7 @@ function buildRecommendedCommand(
         !Object.hasOwn(nextAdditional, "enable_fused_mc2")
       ) {
         const n = Number.parseInt(rawVal.trim(), 10);
-        const maxAllowed = toVersion === "main" ? 3 : 2;
+        const maxAllowed = isV034OrMain(toVersion) ? 3 : 2;
         nextAdditional.enable_fused_mc2 = Number.isInteger(n) && n >= 0 && n <= maxAllowed ? n : 1;
       } else if (
         envName === "MSMONITOR_USE_DAEMON" &&
@@ -1587,8 +1926,25 @@ function buildRecommendedCommand(
         !Object.hasOwn(nextAdditional, "enable_transpose_kv_cache_by_block")
       ) {
         nextAdditional.enable_transpose_kv_cache_by_block = parseBoolEnvFlag(rawVal, true);
+      } else if (
+        envName === "VLLM_ASCEND_KVPOOL_RANGE_DEBUG" &&
+        isV032OrLater(toVersion) &&
+        !Object.hasOwn(nextAdditional, "kv_pool_range_debug")
+      ) {
+        nextAdditional.kv_pool_range_debug = parseBoolEnvFlag(rawVal, true);
       }
     }
+  }
+
+  // Migrate enable_mc2_hierarchy_comm -> mc2_comm_alg: "hierarchy" on v0.34.0 / main
+  if (
+    isV034OrMain(toVersion) &&
+    Object.hasOwn(nextAdditional, "enable_mc2_hierarchy_comm") &&
+    !isExplicitFalseLike(nextAdditional.enable_mc2_hierarchy_comm) &&
+    nextAdditional.enable_mc2_hierarchy_comm &&
+    !Object.hasOwn(nextAdditional, "mc2_comm_alg")
+  ) {
+    nextAdditional.mc2_comm_alg = "hierarchy";
   }
 
   // Keep command-local prefix assignments inline so word expansion on vllm serve args preserves POSIX §2.9.1 scope
@@ -1637,6 +1993,7 @@ function buildRecommendedCommand(
   }
 
   // Clean unknown or type-invalid nested sub-config keys
+  const isLegacyV030OrV032 = !isV034OrMain(toVersion);
   const nestedSchemaMap: Record<
     string,
     { validKeys: ReadonlySet<string>; childValidators?: Readonly<Record<string, ReadonlySet<string>>> }
@@ -1644,7 +2001,10 @@ function buildRecommendedCommand(
     ascend_compilation_config: { validKeys: VALID_ASCEND_COMPILATION_KEYS },
     ascend_fusion_config: { validKeys: VALID_ASCEND_FUSION_KEYS },
     ascend_warmup_config: { validKeys: VALID_ASCEND_WARMUP_KEYS },
-    eplb_config: { validKeys: VALID_EPLB_KEYS, childValidators: { stair_config: VALID_STAIR_KEYS } },
+    eplb_config: {
+      validKeys: VALID_EPLB_KEYS_BY_TARGET[toVersion],
+      childValidators: { stair_config: VALID_STAIR_KEYS },
+    },
     rejection_sampler_config: { validKeys: VALID_REJECTION_SAMPLER_KEYS },
     rl_config: { validKeys: VALID_RL_KEYS },
     xlite_graph_config: { validKeys: VALID_XLITE_GRAPH_KEYS },
@@ -1656,15 +2016,19 @@ function buildRecommendedCommand(
         short_request_first_config: VALID_SHORT_REQUEST_FIRST_KEYS,
         batch_job_sched_config: VALID_BATCH_JOB_SCHED_KEYS,
         dyntra_lb_config: VALID_DYNTRA_LB_KEYS,
-        ...(toVersion === "v0.30.0" ? { profiling_chunk_config: VALID_PROFILING_CHUNK_KEYS } : {}),
+        ...(isLegacyV030OrV032 ? { profiling_chunk_config: VALID_PROFILING_CHUNK_KEYS } : {}),
       },
     },
-    ...(toVersion === "v0.30.0" ? { dynamic_spec_config: { validKeys: VALID_DYNAMIC_SPEC_KEYS } } : {}),
-    ...(toVersion === "main"
+    ...(isLegacyV030OrV032 ? { dynamic_spec_config: { validKeys: VALID_DYNAMIC_SPEC_KEYS } } : {}),
+    ...(toVersion === "v0.32.0rc"
+      ? { b1_paged_verify_config: { validKeys: VALID_B1_PAGED_VERIFY_KEYS } }
+      : {}),
+    ...(isV034OrMain(toVersion)
       ? {
           quantized_all_reduce_config: { validKeys: VALID_QUANTIZED_ALL_REDUCE_KEYS },
           shared_engram: { validKeys: VALID_SHARED_ENGRAM_KEYS },
           kv_trace: { validKeys: VALID_KV_TRACE_KEYS },
+          expert_offload_config: { validKeys: VALID_EXPERT_OFFLOAD_KEYS },
         }
       : {}),
   };

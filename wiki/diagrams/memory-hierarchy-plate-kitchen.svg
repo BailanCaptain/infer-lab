@@ -42,12 +42,12 @@
 
   <!-- Titles -->
   <g font-size="15" font-weight="700" fill="#17211f">
-    <text x="44" y="31">冷库 = NVMe SSD / 共享盘</text>
-    <text x="340" y="31">大货架 = 主机 DDR DRAM</text>
-    <text x="634" y="31">保温传菜架 = 片上 L2 Cache</text>
-    <text x="44" y="565">过门推车 = PCIe DMA 总线</text>
-    <text x="340" y="565">主配菜台 = 片旁 HBM 显存</text>
-    <text x="634" y="565">调料碗与炒锅 = L1/UB + AI Core</text>
+    <text x="44" y="31">冷库 = 固态盘 SSD / 共享盘</text>
+    <text x="340" y="31">大货架 = 主机内存 DRAM</text>
+    <text x="634" y="31">保温传菜架 = 片上共享 L2 缓存</text>
+    <text x="44" y="565">过门推车 = 直接搬运 PCIe DMA</text>
+    <text x="340" y="565">主配菜台 = 片旁高带宽显存 HBM</text>
+    <text x="634" y="565">调料碗与炒锅 = 片上缓冲+计算核</text>
   </g>
 
   <!-- Subtitles -->
@@ -70,7 +70,7 @@
 
     <text x="340" y="589">宽大高吞吐，常驻本卡权重与 KV</text>
     <text x="340" y="611">带宽比推车宽 50–100 倍（TB/s）</text>
-    <text x="340" y="633" fill="#936300">Decode 每步都要把整台权重过一遍</text>
+    <text x="340" y="633" fill="#936300">解码每步都要把整台权重过一遍</text>
 
     <text x="634" y="589">手边小碗仅几百 KB，但随手即取</text>
     <text x="634" y="611">炒完一锅的同时把下一碗配好（双缓冲）</text>

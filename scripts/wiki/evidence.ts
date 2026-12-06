@@ -5,6 +5,7 @@ import { type LockedEvidenceSnapshot, readLockedEvidenceSnapshot } from "../../s
 import {
   type DiagramEvidenceGroup,
   type EvidenceEntry,
+  formatSeedPinLabel,
   formatSeedVersionLabel,
   normalizeRequestedLineRange,
   type ReaderPageEvidence,
@@ -19,13 +20,14 @@ import {
   resolveCanonicalPageId,
   URL_RE,
 } from "../../src/content/wiki/schema";
+import { parseVersionSlice, renderVersionSliceMarkdown, sliceRelPath } from "../../src/content/wiki/slices";
 import { sourceLines } from "./audit";
 import { diagramRefs, diagramSpecSchema, specPins } from "./diagrams";
 import { type BlobRead, createBlobReader, readBlobsAsync, resetNegativeCommitCache, warmBlobs } from "./git";
-import { parsePage } from "./pages";
+import { composeWikiPage, parsePage } from "./pages";
 import { readRawSnapshot } from "./raw";
 import { collectPublishedRawPathsFromPages, collectSnapshotPublishedRawPaths } from "./raw-viewer";
-import { configuredRefs, configuredRepoRoots, isGitRepoRoot } from "./repo-roots";
+import { configuredPins, configuredRefs, configuredRepoRoots, isGitRepoRoot } from "./repo-roots";
 
 const MAX_WHOLE_FILE_LINES = 400;
 
@@ -60,6 +62,7 @@ const seedsCache = new Map<
     raw: string;
     repoRoots: Record<string, string>;
     refsByRepo: Record<string, Record<string, string>>;
+    pinsByRepo: Record<string, Record<string, string>>;
     fingerprint: string;
   }
 >();
@@ -79,7 +82,14 @@ function seedsConfig(root: string) {
   if (hit && hit.raw === raw) return hit;
   const repoRoots = configuredRepoRoots(root);
   const refsByRepo = configuredRefs(root);
-  const fresh = { raw, repoRoots, refsByRepo, fingerprint: JSON.stringify([repoRoots, refsByRepo]) };
+  const pinsByRepo = configuredPins(root);
+  const fresh = {
+    raw,
+    repoRoots,
+    refsByRepo,
+    pinsByRepo,
+    fingerprint: JSON.stringify([repoRoots, refsByRepo, pinsByRepo]),
+  };
   seedsCache.set(key, fresh);
   return fresh;
 }
@@ -122,13 +132,23 @@ function sharedContextFor(
  */
 async function computePublishedRawPathsAsync(
   pageTexts: { file: string; text: string }[],
+  filesByPath?: Map<string, string>,
 ): Promise<Set<string>> {
   const out = new Set<string>();
   let sliceStart = performance.now();
   for (const entry of pageTexts) {
     const parsed = parsePage(entry.file, entry.text);
     if (parsed.page && !parsed.problems.length) {
-      for (const path of collectPublishedRawPathsFromPages([parsed.page])) out.add(path);
+      let page = parsed.page;
+      const sliceRaw = filesByPath?.get(sliceRelPath(page.fm.id));
+      if (sliceRaw) {
+        try {
+          page = composeWikiPage(page, parseVersionSlice(sliceRaw, page.fm.id));
+        } catch {
+          /* ignore malformed slice here; snapshot validation rejects it upstream */
+        }
+      }
+      for (const path of collectPublishedRawPathsFromPages([page])) out.add(path);
     }
     if (performance.now() - sliceStart > 8) {
       await new Promise<void>((r) => setImmediate(r));
@@ -141,12 +161,16 @@ async function computePublishedRawPathsAsync(
 /** 异步取得 (root, revision) 的已发布 raw 白名单；并发调用共享同一个计算任务，失败后可重试。 */
 export function publishedRawPathsAsync(
   root: string,
-  snap: { revision: string; pageTexts: { file: string; text: string }[] },
+  snap: {
+    revision: string;
+    pageTexts: { file: string; text: string }[];
+    files?: { file: string; text: string }[];
+  },
 ): Promise<Set<string>> {
   const shared = sharedContextFor(root, snap);
   if (shared.published) return Promise.resolve(shared.published);
   if (!shared.publishedTask) {
-    const task = computePublishedRawPathsAsync(snap.pageTexts).then((set) => {
+    const task = computePublishedRawPathsAsync(snap.pageTexts, shared.filesByPath).then((set) => {
       shared.published ??= set;
       return shared.published;
     });
@@ -171,6 +195,7 @@ interface EvidenceBuildContext {
   publishedRawPaths: () => Set<string>;
   repoRoots: Record<string, string>;
   refsByRepo: Record<string, Record<string, string>>;
+  pinsByRepo: Record<string, Record<string, string>>;
   readBlob: (root: string, commit: string, path: string) => BlobRead;
 }
 
@@ -184,6 +209,7 @@ function createEvidenceContext(root: string, locked: LockedEvidenceSnapshot): Ev
     publishedRawPaths: () => publishedRawPathsSync(shared, locked),
     repoRoots: seeds.repoRoots,
     refsByRepo: seeds.refsByRepo,
+    pinsByRepo: seeds.pinsByRepo,
     readBlob: createBlobReader(),
   };
 }
@@ -214,11 +240,22 @@ function warmRepoRefs(ctx: EvidenceBuildContext, refs: Iterable<string>): void {
 
 function resolveVersionRefs(ctx: EvidenceBuildContext, repo: string, commit: string): string[] {
   const table = ctx.refsByRepo[repo];
-  if (!table) return [];
   const matched: string[] = [];
-  for (const [refName, seedCommit] of Object.entries(table)) {
-    if (seedCommit.startsWith(commit) || commit.startsWith(seedCommit)) {
-      matched.push(formatSeedVersionLabel(repo, refName));
+  if (table) {
+    for (const [refName, seedCommit] of Object.entries(table)) {
+      if (seedCommit.startsWith(commit) || commit.startsWith(seedCommit)) {
+        matched.push(formatSeedVersionLabel(repo, refName));
+      }
+    }
+  }
+  if (matched.length === 0) {
+    const pins = ctx.pinsByRepo[repo];
+    if (pins) {
+      for (const [pinName, pinCommit] of Object.entries(pins)) {
+        if (pinCommit.startsWith(commit) || commit.startsWith(pinCommit)) {
+          matched.push(formatSeedPinLabel(repo, pinName));
+        }
+      }
     }
   }
   return sortVersionLabels(matched);
@@ -396,10 +433,23 @@ function resolveEvidenceEntry(ctx: EvidenceBuildContext, ref: string): EvidenceE
   return undefined;
 }
 
-function extractPageDiagrams(ctx: EvidenceBuildContext, file: string): DiagramEvidenceGroup[] {
+function extractPageDiagrams(
+  ctx: EvidenceBuildContext,
+  file: string,
+  pageId?: string,
+): DiagramEvidenceGroup[] {
   const cached = ctx.shared.diagramsByFile.get(file);
   if (cached) return cached;
-  const body = stripFrontmatter(ctx.shared.pageTextByFile.get(file) ?? "");
+  let body = stripFrontmatter(ctx.shared.pageTextByFile.get(file) ?? "");
+  const sliceRaw = pageId ? ctx.shared.filesByPath?.get(sliceRelPath(pageId)) : undefined;
+  if (sliceRaw && pageId) {
+    try {
+      const rendered = renderVersionSliceMarkdown(parseVersionSlice(sliceRaw, pageId), 0);
+      if (rendered) body = `${body}\n\n${rendered}`;
+    } catch {
+      /* ignore malformed slice here */
+    }
+  }
   const groups: DiagramEvidenceGroup[] = [];
   for (const diagramId of new Set(diagramRefs(body))) {
     const specText = ctx.shared.filesByPath?.get(`diagrams/${diagramId}.yaml`);
@@ -432,7 +482,7 @@ function collectPageRefs(
   if (!canonicalId) return undefined;
   const fm = ctx.locked.registry.pages.find((p) => p.id === canonicalId);
   if (!fm) return undefined;
-  const diagrams = extractPageDiagrams(ctx, fm.file);
+  const diagrams = extractPageDiagrams(ctx, fm.file, canonicalId);
   const refs = new Set<string>([
     ...fm.sources,
     ...diagrams.flatMap((d) => d.pins.map((p) => p.ref)),
@@ -505,6 +555,7 @@ export async function buildPageEvidenceFromLockedAsync(
     },
     repoRoots: seeds.repoRoots,
     refsByRepo: seeds.refsByRepo,
+    pinsByRepo: seeds.pinsByRepo,
     readBlob: (repoRoot, commit, path) => {
       const read = table.get(blobTableKey(repoRoot, commit, path));
       if (!read) throw new Error(`内部错误：未预取的源码引用 ${commit}:${path}`);
@@ -624,7 +675,7 @@ export function buildAllLockedEvidence(
   const allRefs = new Set<string>();
   for (const page of locked.registry.pages) {
     for (const ref of page.sources) allRefs.add(ref);
-    for (const group of extractPageDiagrams(ctx, page.file)) {
+    for (const group of extractPageDiagrams(ctx, page.file, page.id)) {
       for (const pin of group.pins) allRefs.add(pin.ref);
     }
   }

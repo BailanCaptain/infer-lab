@@ -3,11 +3,12 @@ id: context-parallel
 title: 上下文并行（CP）：怎样分位置，又怎样算完整 attention
 type: feature
 legacyAnchors:
-  放到-glm-双机这套部署开了-cp-吗: 稀疏-mla-与-kda-混合层dcp-容量推演与三道门槛
-  异构混合模型边界glm-稀疏-mla-的-dcp-收益与三道门槛: 稀疏-mla-与-kda-混合层dcp-容量推演与三道门槛
+  放到-glm-双机这套部署开了-cp-吗: 生产边界与防坑速查表
+  异构混合模型边界glm-稀疏-mla-的-dcp-收益与三道门槛: 生产边界与防坑速查表
+  稀疏-mla-与-kda-混合层dcp-容量推演与三道门槛: 生产边界与防坑速查表
 summary: >-
   长序列怎样分给多张卡，为什么会头尾配对；用同一组位置追踪 All-Gather、Ring Attention 和 Ulysses，演算局部结果怎样恢复完整
-  attention，再对照 v0.30.0 的 Ascend PCP/DCP 路径、Qwen3 头数约束与 GLM 支持边界。
+  attention，再对照 v0.30.0 的 Ascend PCP/DCP 路径、Qwen3 头数约束与混合模型支持边界。
 aliases:
   - Context Parallel
   - 上下文并行
@@ -39,86 +40,24 @@ chapters:
   - '15'
 order: 20
 sources:
-  - >-
-    vllm-ascend@db701c1f:docs/source/developer_guide/Design_Documents/context_parallel.md#L9-L50
-  - 'vllm-ascend@db701c1f:vllm_ascend/worker/pcp_utils.py#L663-L721'
-  - 'vllm-ascend@db701c1f:vllm_ascend/worker/pcp_utils.py#L751-L780'
-  - 'vllm-ascend@db701c1f:vllm_ascend/worker/block_table.py#L231-L282'
-  - >-
-    vllm-ascend@db701c1f:vllm_ascend/attention/context_parallel/common_cp.py#L111-L130
-  - >-
-    vllm-ascend@db701c1f:vllm_ascend/attention/context_parallel/common_cp.py#L186-L197
-  - 'vllm@0fc695fc:vllm/distributed/parallel_state.py#L1774-L1794'
-  - 'vllm-ascend@db701c1f:vllm_ascend/ops/kimi_kda.py#L390-L403'
-  - 'vllm-ascend@db701c1f:vllm_ascend/utils.py#L114-L136'
-  - 'vllm-ascend@db701c1f:vllm_ascend/platform.py#L717-L752'
-  - 'vllm@0fc695fc:vllm/v1/core/kv_cache_coordinator.py#L508-L509'
-  - 'vllm@0fc695fc:vllm/v1/core/kv_cache_coordinator.py#L702-L729'
-  - >-
-    vllm-ascend@db701c1f:docs/source/user_guide/feature_guide/context_parallel.md#L66-L103
-  - 'vllm-ascend@db701c1f:vllm_ascend/platform.py#L348-L356'
-  - 'vllm@0fc695fc:vllm/config/parallel.py#L110-L120'
-  - 'vllm@0fc695fc:vllm/config/parallel.py#L320-L346'
-  - 'vllm@0fc695fc:vllm/config/parallel.py#L774-L782'
-  - 'vllm-ascend@2c59ff10:vllm_ascend/attention/utils.py#L120-L128'
-  - 'vllm-ascend@2ed6cbba:vllm_ascend/platform.py#L336-L344'
-  - 'vllm-ascend@baa023ad:vllm_ascend/attention/utils.py#L195-L206'
-  - 'vllm-ascend@baa023ad:vllm_ascend/platform.py#L1490-L1500'
-  - >-
-    vllm-ascend@db701c1f:docs/source/developer_guide/Design_Documents/context_parallel.md#L51-L77
-  - >-
-    vllm-ascend@db701c1f:docs/source/developer_guide/Design_Documents/context_parallel.md#L78-L123
-  - >-
-    vllm-ascend@db701c1f:docs/source/developer_guide/Design_Documents/context_parallel.md#L124-L172
-  - 'vllm-ascend@baa023ad:vllm_ascend/attention/indexer_kpool.py#L310-L320'
-  - 'vllm-ascend@2ed6cbba:vllm_ascend/utils.py#L125-L131'
-  - 'vllm-ascend@2ed6cbba:vllm_ascend/platform.py#L726-L762'
-  - 'vllm-ascend@baa023ad:vllm_ascend/utils.py#L204-L210'
-  - 'vllm-ascend@baa023ad:vllm_ascend/platform.py#L1513-L1525'
-  - 'vllm-ascend@2ed6cbba:vllm_ascend/ops/kimi_kda.py#L448-L453'
-  - >-
-    https://docs.nvidia.com/megatron-core/developer-guide/latest/user-guide/features/context_parallel.html
+  - 'https://docs.nvidia.com/megatron-core/developer-guide/latest/user_guide/features/context_parallel.html'
   - 'https://arxiv.org/abs/2310.01889'
   - 'https://arxiv.org/abs/2309.14509'
-  - >-
-    https://docs.nvidia.com/nemo/megatron-bridge/nightly/training/hierarchical-context-parallel.html
-  - >-
-    raw:sha256-d05316afd5f863583efbb497ab7e97f2e4720e590792b0b2c6a475111ba97982.md#L1-L765
-  - 'vllm-ascend@7d825229:vllm_ascend/platform.py#L1641-L1700'
-  - 'vllm-ascend@7d825229:vllm_ascend/worker/v2/pcp_manager.py#L230-L261'
-  - 'vllm-ascend@7d825229:vllm_ascend/worker/block_table.py#L251-L300'
-  - 'vllm-ascend@7d825229:vllm_ascend/attention/indexer_kpool.py#L437-L476'
-  - >-
-    vllm-ascend@7d825229:docs/source/developer_guide/Design_Documents/context_parallel.md#L1-L41
-  - 'vllm-ascend@7d825229:docs/source/tutorials/models/GLM5.3-Flash.md#L17-L33'
-  - >-
-    vllm-ascend@7d825229:vllm_ascend/attention/context_parallel/common_cp.py#L109-L175
-  - >-
-    vllm-ascend@7d825229:vllm_ascend/attention/context_parallel/sfa_cp.py#L866-L879
-  - >-
-    https://github.com/vllm-project/vllm-ascend/blob/7d825229/docs/source/developer_guide/Design_Documents/context_parallel.md#L1-L41
-  - >-
-    https://github.com/vllm-project/vllm-ascend/blob/7d825229/docs/source/tutorials/models/GLM5.3-Flash.md#L17-L33
-  - 'vllm-ascend@db701c1f:vllm_ascend/attention/indexer_kpool_mla_v1.py#L521-L571'
-  - 'vllm-ascend@db701c1f:vllm_ascend/attention/sfa_v1.py#L135-L177'
-  - 'vllm-ascend@db701c1f:vllm_ascend/attention/sfa_v1.py#L1617-L1635'
-  - 'vllm-ascend@db701c1f:vllm_ascend/attention/indexer_kpool_mla_v1.py#L1065-L1104'
-  - 'vllm-ascend@2c59ff10:vllm_ascend/utils.py#L114-L136'
-  - 'vllm-ascend@2c59ff10:vllm_ascend/platform.py#L727-L761'
-  - 'vllm-ascend@db701c1f:vllm_ascend/utils.py#L1541-L1562'
+  - 'https://docs.nvidia.com/nemo/megatron-bridge/nightly/training/hierarchical-context-parallel.html'
+  - 'vllm-ascend@c09d3e20:docs/source/developer_guide/Design_Documents/context_parallel.md#L1-L133'
+  - 'vllm-ascend@c09d3e20:docs/source/user_guide/feature_guide/context_parallel.md#L1-L145'
   - 'vllm-ascend@c09d3e20:vllm_ascend/platform.py#L1650-L1712'
   - 'vllm-ascend@c09d3e20:vllm_ascend/worker/v2/pcp_manager.py#L225-L250'
   - 'vllm-ascend@c09d3e20:vllm_ascend/worker/block_table.py#L251-L275'
   - 'vllm-ascend@c09d3e20:vllm_ascend/attention/utils.py#L320-L329'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/attention/context_parallel/common_cp.py#L241-L290'
   - 'vllm-ascend@c09d3e20:vllm_ascend/attention/indexer_kpool.py#L491-L505'
-  - 'vllm-ascend@8d6180e2:vllm_ascend/platform.py#L2105-L2179'
-  - 'vllm-ascend@8d6180e2:vllm_ascend/worker/v2/pcp_manager.py#L225-L248'
-  - 'vllm-ascend@8d6180e2:vllm_ascend/attention/indexer_kpool.py#L782-L800'
+  - 'vllm@ced6857a:vllm/config/parallel.py#L120-L550'
+  - 'vllm@ced6857a:vllm/distributed/parallel_state.py#L1580-L1595'
+  - 'vllm@ced6857a:vllm/v1/core/kv_cache_coordinator.py#L492-L565'
+  - 'raw:sha256-d05316afd5f863583efbb497ab7e97f2e4720e590792b0b2c6a475111ba97982.md#L1-L765'
 verified:
-  - releases/v0.23.0
-  - releases/v0.26.0rc
   - releases/v0.30.0
-  - main
 evidence: C
 relations:
   - to: attention-qkv
@@ -137,7 +76,7 @@ relations:
     kind: alternative-to
     note: Megatron SP 在 TP 组内按 token 切分归一化与残差激活，attention 前须收齐；CP 则沿序列位置跨卡切分 attention 计算或 KV 历史，两者正交可叠加
 contradicts: []
-updated: '2026-11-26'
+updated: '2026-12-02'
 origin: direct
 ---
 
@@ -153,15 +92,15 @@ file: context-parallel-overview
 
 attention 中，每个位置先得到三个向量：Q（query，当前查询）、K（key，供查询匹配）和 V（value，被取回的内容）。查询与允许访问的 K 打分，经 softmax 转成总和为 1 的权重，再对 V 加权相加。普通因果自注意力规定位置 i 只能读位置 0～i，包括自己。切到不同卡以后，这个规则和计算目标保持不变。
 
-这里分的是同一条请求的位置；[DP](data-parallel.md)主要把不同请求或样本分给不同执行组，[TP](tensor-parallel.md)主要分权重的通道。CP 可以和 TP 组合；单独使用 CP 的教学图中，各位置仍经过同一个模型的各层，权重没有因位置分片而少一部分。
+这里分的是同一条请求的位置；[DP（数据并行）](data-parallel.md)主要把不同请求或样本分给不同执行组，[TP（张量并行）](tensor-parallel.md)主要分权重的通道。CP 可以和 TP 组合；单独使用 CP 的教学图中，各位置仍经过同一个模型的各层，权重没有因位置分片而少一部分。
 
-在[一条请求的逐层前向](one-request.md#第-4-站-逐层前向每张卡上的形状通信和字节)里，prefill 是计算输入 prompt 的位置，decode 是继续生成新位置。训练或 prefill 可以分摊一批查询；普通逐 token decode 每条请求通常只有一个新查询，主要需要分摊它要读取的长历史。后文分别解释通用算法与 Ascend 的 PCP/DCP，避免把某个推理实现当成所有 CP 的定义。
+在[一条请求的逐层前向](one-request.md#第-4-站-逐层前向每张卡上的形状通信和字节)里，prefill（预填充）是计算输入 prompt 的位置，decode（解码）是继续生成新位置。训练或 prefill 可以分摊一批查询；普通逐 token decode 每条请求通常只有一个新查询，主要需要分摊它要读取的长历史。后文分别解释通用算法与 Ascend 的 PCP（预填充上下文并行）/ DCP（解码上下文并行），避免把某个推理实现当成所有 CP 的定义。
 
 ## 为什么需要它，代价是什么？
 
 长序列增加了计算量和存储量。对于长度 T 的普通密集因果 attention，合法的查询—键组合有 T(T+1)/2 对，T 加倍时这部分工作量约增至四倍。线性投影、MLP 的位置数也增加，但它们按 T 线性增长。首次回答要等待这些前向步骤完成，瓶颈随模型和长度变化。
 
-每层的激活要存放，推理还要把算好的 K/V 留作后续生成使用，这叫 [KV cache](kv-cache.md)。有些 TP 布局还会复制相同 KV，例如 [MLA](mla.md) 把 K/V 压缩后缓存，采用逐卡复制布局时，这份历史就在各 TP 卡上重复保存。CP 可以分摊位置对应的计算和存储；单张卡不必长期持有整条序列的全部位置数据。
+每层的激活要存放，推理还要把算好的 K/V 留作后续生成使用，这叫 [KV cache](kv-cache.md)。有些 TP 布局还会复制相同 KV，例如 [MLA（多头潜在注意力）](mla.md) 把 K/V 压缩后缓存，采用逐卡复制布局时，这份历史就在各 TP 卡上重复保存。CP 可以分摊位置对应的计算和存储；单张卡不必长期持有整条序列的全部位置数据。
 
 代价是每层 attention 要取得远端位置的信息。可以收集 K/V、分块轮换 K/V，或先移动查询再合并局部输出；对应的峰值缓冲、通信次数和等待方式不同。使用等长分块时，长度不能整除就要补齐；重排位置还要保存恢复下标。短序列、小批次尤其要比较通信开销与节省的计算时间，才能判断收益。
 
@@ -288,11 +227,11 @@ file: context-parallel-ulysses
 
 现在每卡能独立完成自己两个头的完整 attention，并按原始位置应用因果掩码。输出再做一次反向的 All-to-All：卡 0 收回位置 0～3 的头 2、3，卡 1 收回位置 4～7 的头 0、1，恢复 [4, 4, d] 的位置分片，继续本卡这些位置的后续计算。交换的是激活，不需要在这里移动模型权重。
 
-基本的均分方案要求头数能被并行度整除。[GQA](gqa.md) 的多个 Q 头共享较少的 KV 头，实际实现还会受 KV 头数约束：例如标准稠密模型 `Qwen3-8B` 有 32 个 Q 头、8 个 KV 头，不做 KV 头复制时按头均分最多切到 8 路；MoE 模型 `Qwen3-30B-A3B` 有 32 个 Q 头、4 个 KV 头，不复制 KV 头时上限只有 4 路。而 [MLA](mla.md) 把全部头的历史压成 **1 条共用潜向量**，按头重排时直接撞上“单潜头无法跨卡切分”的墙壁。Ring 按 K/V 位置块轮换，Ulysses 按头重排，两者也能在不同子组组合；Megatron 的层次 CP 就提供组内 All-to-All、组间 Ring 的方式。具体约束取决于后端及 TP 分片，不能只看序列长度选卡数。
+基本的均分方案要求头数能被并行度整除。[GQA（分组查询注意力）](gqa.md)的多个 Q 头共享较少的 KV 头，实际实现还会受 KV 头数约束：例如标准稠密模型 `Qwen3-8B` 有 32 个 Q 头、8 个 KV 头，不做 KV 头复制时按头均分最多切到 8 路；MoE 模型 `Qwen3-30B-A3B` 有 32 个 Q 头、4 个 KV 头，不复制 KV 头时上限只有 4 路。而 [MLA](mla.md) 把全部头的历史压成 **1 条共用潜向量**，按头重排时直接撞上“单潜头无法跨卡切分”的墙壁。Ring 按 K/V 位置块轮换，Ulysses 按头重排，两者也能在不同子组组合；Megatron 的层次 CP 就提供组内 All-to-All、组间 Ring 的方式。具体约束取决于后端及 TP 分片，不能只看序列长度选卡数。
 
 ## CP、SP 和 chunked prefill 分别改变什么？
 
-同样出现“分成几段”，对应的执行含义不同：
+同样出现“分成几段”，对应的执行含义不同（**SP** 是序列并行 Sequence Parallel，在 TP 组内把归一化与残差按 token 切分）：
 
 | 机制 | 分工发生在哪里 | attention 如何保持完整 |
 |---|---|---|
@@ -304,12 +243,12 @@ file: context-parallel-ulysses
 
 ## Ascend 的 PCP 与 DCP 分别走哪条计算路径？
 
-落到 `v0.30.0` 主基线（及 `main`）的昇腾执行侧实现，上下文并行拆成两个职责不同的开关：
+落到 `v0.30.0` 主基线的昇腾执行侧实现，上下文并行拆成两个职责不同的开关（对应 8 卡主机与多机互联拓扑可对照[硬件 3D 互联透视](#/hardware?level=2)）：
 
-- **PCP（Prefill Context Parallel，前缀上下文并行）**：在 TP 与 PP 之外新增一个并行维度（单 DP 组设备数 `= PP × TP × PCP`），主要让多组卡分担长 prompt 的 prefill 查询位置。
+- **PCP（Prefill Context Parallel，前缀上下文并行）**：在 TP 与流水线并行（PP）之外新增一个并行维度（单 DP 组设备数 `= PP × TP × PCP`），主要让多组卡分担长 prompt 的 prefill 查询位置。
 - **DCP（Decode Context Parallel，解码上下文并行）**：复用已有并行组设备，不额外加卡，把原本逐卡重复保存的 KV 历史按位置交错分存到多张卡上，供 decode 与分块 prefill 联合读取。
 
-在 `v0.30.0` 中，DCP 的公共元数据与通信逻辑通过 `common_cp.py` 的混入类（mixin）复用 V1 注意力后端，GQA、MLA 与稀疏 SFA 只覆盖各自有差异的阶段。不同模型架构能开多大的 DCP，取决于手头本来有没有重复的 KV 历史：以 GQA 模型为例，`Qwen3-8B`（8 个 KV 头）在 `TP=8` 时每张卡恰好分到 1 个不同 KV 头、没有重复副本，`PCP=1` 时 `DCP` 上限为 $8 \div 8 = 1$；`Qwen3-30B-A3B`（4 个 KV 头）在 `TP=8` 时每对卡复制同一份 KV 头，`PCP=1` 时 `DCP` 可取 `2`（若 GQA 同时开启 `PCP > 1` 与 `DCP > 1`，`v0.30.0` 要求 `PCP == DCP`）。而稀疏 SFA 复制索引路径每张卡都保存相同的主潜向量，因此 `v0.30.0` 允许 `DCP` 取 `PCP` 或 `TP × PCP`（早期 `v0.23.0` 与 GLM 专用镜像 `db701c1f` 则只在单个 TP 组内部拆 DCP，见文末[版本差异](#版本差异)）。
+在 `v0.30.0` 中，DCP 的公共元数据与通信逻辑通过 `common_cp.py` 的混入类（mixin）复用注意力后端，GQA、MLA 与**稀疏快速注意力（SFA，通过索引器只挑最相关的 `top-k` 历史块计算）**只覆盖各自有差异的阶段。不同模型架构能开多大的 DCP，取决于手头本来有没有重复的 KV 历史：以 GQA 模型为例，`Qwen3-8B`（8 个 KV 头）在 `TP=8` 时每张卡恰好分到 1 个不同 KV 头、没有重复副本，`PCP=1` 时 `DCP` 上限为 $8 \div 8 = 1$；`Qwen3-30B-A3B`（4 个 KV 头）在 `TP=8` 时每对卡复制同一份 KV 头，`PCP=1` 时 `DCP` 可取 `2`（若 GQA 同时开启 `PCP > 1` 与 `DCP > 1`，`v0.30.0` 要求 `PCP == DCP`）。而稀疏 SFA 复制索引路径每张卡都保存相同的主潜向量，因此 `v0.30.0` 允许 `DCP` 取 `PCP` 或 `TP × PCP`（跨版本演变见文末[版本差异](#版本差异)）。
 
 | 这一轮在做什么 | 主要交换什么 | 后续怎么计算 |
 |---|---|---|
@@ -340,16 +279,16 @@ parallel-mechanism:3
 file: context-parallel-fig-matrix
 ```
 
-**落到 `v0.30.0` 主基线与 `main`，组合部署前需要核对四条门槛：**
+**落到 `v0.30.0` 主基线，组合部署前需要核对四条门槛：**
 
-- **MRV2 与模式门槛**：`PCP > 1` 强制要求 Model Runner V2，并拒绝 encoder-decoder、LoRA 与 `FULL` 图模式；投机解码白名单在 `v0.30.0` 为 `mtp / eagle3 / dspark`，`main` 扩至 `dflash`。
-- **DCP 组大小与架构门槛**：SFA 复制索引路径允许 `DCP` 取 `PCP` 或 `TP × PCP`；GQA/MQA 同时开 PCP+DCP 时要求 `PCP == DCP`（`main` 上非 MLA/SFA 的 GQA 模型 DCP 已进入弃用告警）。
-- **虚拟块公式**：交错缓存的虚拟块大小自 `v0.30.0` 起按 `physical_block_size × dcp_world_size` 计算，不再重复乘 PCP。
-- **GLM KPool 边界**：GLM KPool 后端在 `v0.30.0` 仍明确拒绝 PCP 与 DCP；`main` 新增了 KPool 的 PCP 支持，但继续拒绝 DCP（完整四版对照见文末[版本差异](#版本差异)）。
+- **执行器与模式门槛**：`PCP > 1` 强制要求第二代模型执行器（Model Runner V2，简称 MRV2），并拒绝编解码（encoder-decoder）模型、低秩微调适配器（LoRA）与 `FULL` 全图模式；投机解码白名单为 `mtp / eagle3 / dspark`（后续版本扩充见文末[版本差异](#版本差异)）。
+- **DCP 组大小与架构门槛**：稀疏 SFA 复制索引路径允许 `DCP` 取 `PCP` 或 `TP × PCP`；GQA / **MQA（多查询注意力，全部查询头共享单个 KV 头）**同时开 PCP+DCP 时要求 `PCP == DCP`。
+- **虚拟块公式**：交错缓存的虚拟块大小按 `physical_block_size × dcp_world_size` 计算，不再重复乘 PCP。
+- **KPool 索引器边界**：用于稀疏分块聚合的 KPool 索引器后端在 `v0.30.0` 明确拒绝 PCP 与 DCP（后续版本对 PCP 的放开见文末[版本差异](#版本差异)）。
 
 ## 历史位置怎么分着存？
 
-**输入位置由谁计算，与计算出的 K/V 最终存到哪里，是两套布局。** 前面的头尾配对分配 prefill 的查询；固定 Ascend 的 CP 缓存则按位置交错落槽（轮换粒度默认是 `1`）。下面把交错落槽、虚拟块防重算公式、轮换粒度与复用 TP 显存边界画在一张图里：
+**输入位置由谁计算，与计算出的 K/V 最终存到哪里，是两套布局。** 前面的头尾配对分配 prefill 的查询；Ascend 的 CP 缓存则按位置交错落槽（轮换粒度默认是 `1`）。下面把交错落槽、虚拟块防重算公式、轮换粒度与复用 TP 显存边界画在一张图里：
 
 ```wiki-diagram
 file: context-parallel-fig-interleave-slots
@@ -362,43 +301,17 @@ file: context-parallel-fig-interleave-slots
 | 卡 0（偶数槽） | `0, 2, 4, 6` | `[0] → pos 0`, `[1] → pos 2`, `[2] → pos 4`, `[3] → pos 6` |
 | 卡 1（奇数槽） | `1, 3, 5, 7` | `[0] → pos 1`, `[1] → pos 3`, `[2] → pos 5`, `[3] → pos 7` |
 
-在 `v0.30.0` 主基线与 `main` 中，[块表](block-table.md)把同一个 DCP 缓存组内各卡的本地块拼成虚拟块，大小固定按 `physical_block_size × dcp_world_size` 计算，再按轮换粒度确定持有者和本地偏移；不归本卡的位置填 `−1` 跳过写入，此前取得 K/V 的计算路径要保证持有者能写入自己的部分。
+在 `v0.30.0` 主基线中，[块表](block-table.md)把同一个 DCP 缓存组内各卡的本地块拼成虚拟块，大小固定按 `physical_block_size × dcp_world_size` 计算，再按轮换粒度确定持有者和本地偏移；不归本卡的位置填 `−1` 跳过写入，此前取得 K/V 的计算路径要保证持有者能写入自己的部分。
 
-**为什么不能再额外乘一次 PCP？因为 `v0.30.0` 的 `dcp_world_size` 可能已经包含 PCP 维度。** 例如稀疏复制索引路径允许 `TP = 2`、`PCP = 2`、`DCP = 4`（总卡数 $2 \times 2 = 4$，DCP 复用全部 4 张设备）。假设每个本地物理块装 `16` 个位置（示意），虚拟块就是 $16 \times 4 = 64$ 个位置；若照抄早期 `v0.23.0` / `db701c1f`（当时 DCP 只在 TP 内切分、不含 PCP）的 `本地块大小 × PCP × DCP` 公式，再乘一次 `PCP = 2` 算出 `128` 就重复计数了。究竟哪些 rank 属于同一个缓存组，必须读对应版本的建组与块表代码。
+**为什么不能再额外乘一次 PCP？因为 `v0.30.0` 的 `dcp_world_size` 可能已经包含 PCP 维度。** 例如稀疏复制索引路径允许 `TP = 2`、`PCP = 2`、`DCP = 4`（总卡数 $2 \times 2 = 4$，DCP 复用全部 4 张设备）。假设每个本地物理块装 `16` 个位置（示意），虚拟块就是 $16 \times 4 = 64$ 个位置；若误套旧式「本地块大小 × PCP × DCP」公式，再乘一次 `PCP = 2` 算出 `128` 就重复计数了。究竟哪些 rank 属于同一个缓存组，必须读对应版本的建组与块表代码。
 
-轮换粒度（`cp_kv_cache_interleave_size`）必须能整除本地块大小，也可以直接设为一整块。需要整块传输 KV 的场景（如 [PD 分离](pd-disaggregation.md)和 KV 池）须设为整块大小；早期稀疏 CP 路径也强制粒度等于块大小，而 `v0.30.0` 稀疏复制索引路径放宽为整除块大小即可。混合模型的支持边界见下文[稀疏 MLA 与 KDA 混合层](#稀疏-mla-与-kda-混合层dcp-容量推演与三道门槛)。
+轮换粒度（`cp_kv_cache_interleave_size`）必须能整除本地块大小，也可以直接设为一整块。需要整块传输 KV 的场景（如 [PD 分离](pd-disaggregation.md)和 KV 池）须设为整块大小；`v0.30.0` 稀疏复制索引路径则放宽为整除块大小即可。
 
 ## 复用 TP 的卡，为什么还要建通信组？
 
-旧实现的 DCP 借的是 TP 已有的卡，参与的总卡数不变，但仍然要照常建一个通信组：一个 TP 组被拆成若干个 DCP 组，交换局部结果走的就是这个组。新版跨 PCP/TP 建组也同理：复用设备不等于省掉通信组。TP 里的第几张卡、DCP 里的第几张卡、物理上的第几张卡，也是三个不同的下标，读日志和配置时不能混着看。
+DCP 借的是 TP 或 PCP 已有的卡，参与的总卡数不变，但仍然要照常建一个通信组：一个并行域被拆成若干个 DCP 组，交换局部结果走的就是这个组。复用设备不等于省掉通信组；TP 里的第几张卡、DCP 里的第几张卡、物理上的第几张卡，也是三个不同的下标，读日志和配置时不能混着看。
 
-还有一点常被想当然：**不能把一张卡上的所有缓存统一除以 DCP 的卡数。** 按位置切的只是那部分随长度增长的历史；稀疏路径的索引状态、别的 attention 形式的状态（比如 [KDA](linear-attention.md) 那种固定大小的递推状态）以及临时缓冲，各有各的复制或分片方式，有的反而是每张卡各留一整份。
-
-## 稀疏 MLA 与 KDA 混合层：DCP 容量推演与三道门槛
-
-在 **GLM-5.3-Flash 双机算例**（固定快照 `db701c1f`，两台 Atlas 800 A2、每台 8 卡，TP8 / DP2 / EP16、W8A8，完整前提见[部署前提](glm-5-3-flash-two-node.md#部署前提)）中，官方启动命令保持默认的 `PCP = 1、DCP = 1`（单次 attention 只在机内 TP8 组内执行，无双机 CP 实测数据）。
-
-不过 DCP 想消掉的那种重复，稀疏 MLA 身上确实存在：11 层稀疏 MLA 加上 MTP 层，KV 只有一个头，TP8 的 8 张卡各存一份**完全相同**的历史（见 [MLA](mla.md)、[TP 页的这一节](tensor-parallel.md#稀疏-mla头投影切开压缩历史逐卡复制)）。每个 token 每张卡要存 13,056 B，也就是 12 层各 1024 B 的主 KV 加 64 B 的索引器；一条满长 133,120 token 的请求就是 1.619 GiB，每张卡都一样（推导见 [KV cache](kv-cache.md)）。
-
-**DCP 能省到什么量级？** 平台层认得这类稀疏模型，也定好了布局：主 KV 按位置分片，负责挑历史位置的那套索引每张卡各留一整份（它要看完整的序列，才能挑出和不开 DCP 时同样的位置），并且要求 DCP 等于 TP。但这套布局是给另一族稀疏 attention 后端写的，GLM 用的 kpool 索引器在固定版本里没有这份代码（见下面第二道门）。所以下表只是「照那套布局把 DCP 开到 8 能省多少」的量级示意（只算随长度增长的主 KV 和索引，不含每条请求固定大小的状态和临时缓冲，本模型没有这份实现也没有实测）：
-
-| 核算项（DCP=8，主 KV 分片、索引复制量级示意） | 算式 | 每卡用量 |
-| --- | --- | --- |
-| 主 KV 每 token 每层（分给 8 张卡） | $1024\text{ B} \div 8$ | **128 B** |
-| 索引每 token 每层（每卡各留一份） | 不随 DCP 切分 | **64 B** |
-| 12 层（11 主干 + 1 MTP）每 token 每卡 | $12 \times (128 + 64)$ | **2,304 B** |
-| 满长请求 133,120 token 每卡 | $133{,}120 \times 2{,}304\text{ B} = 306{,}708{,}480\text{ B}$ | **$\approx 292.5\text{ MiB}$** |
-
-在固定版本上真要开 CP，会先撞上三道门：
-
-- **PCP 这条路对 GLM 是关着的。** 34 层 KDA 的 prefill 在 PCP 大于 1 时直接抛 NotImplementedError。别的模型能用 PCP，不等于这个混合模型能用。
-- **DCP 这条路，平台层放行不等于模型接上了实现。**
-  - *平台层放行规则*：平台校验按配置认出稀疏模型（有 `index_topk`、没有 `compress_ratios`），在 `PCP = 1, DCP > 1` 时要求 `DCP == TP`、轮换粒度等于块大小（配错会被就地改写并只留一条 warning）。
-  - *KPool 后端绕过现状*：普通 SFA 后端会据此选中“主 KV 分片、索引复制”的 DCP builder 和实现；但 GLM 用的 KPool 后端（把相邻位置的索引键压成一条再挑，见[稀疏 attention](sparse-attention.md)）固定选择普通 builder，绕过了这次选择。它继承的 DCP 查询／KV 收集钩子是空操作，稀疏 attention 调用也设 `return_lse=False`，并未接入局部输出与 LSE 合并路径。
-  - *新版显式拦截*：`v0.30.0` 上 KPool 索引器直接抛 `NotImplementedError`，明确拒绝 `PCP > 1` 或 `DCP > 1`；`main`（`8d6180e2`）虽为 KPool 新增了 PCP 支持，仍对 `DCP > 1` 抛 `NotImplementedError`——不能因为平台参数校验通过就把旧路径当作可用 DCP。
-- **开着[前缀缓存](prefix-caching.md)时，上游还有一道。** KV cache 分成多组（GLM 正是稀疏 MLA 与 KDA 两类）时用的那个协调器，要求 DCP、PCP 都是 1。
-
-所以 GLM 的双机主线继续用[官方的 TP/DP 配置](../sources/glm-5-3-flash-baseline.md)，本库不把没验证过的 CP 组合写进部署命令；真要开，上面三条得逐条核过。
+还有一点常被想当然：**不能把一张卡上的所有缓存统一除以 DCP 的卡数。** 按位置切的只是那部分随长度增长的历史；稀疏路径的索引状态、线性注意力（如 [KDA](linear-attention.md) 那种固定大小的递推状态）以及临时缓冲，各有各的复制或分片方式，有的反而是每张卡各留一整份。若需对照异构混合模型（GLM-5.3-Flash 稀疏 MLA + KDA）的双机 `DCP = 8` 容量推演（满长 `1.619 GiB → 292.5 MiB/卡`）与 KDA / KPool / 混合协调器三道拦截门槛，请直接查阅 [GLM-5.3-Flash 分册四](glm-5-3-flash-parallel-comm.md#高阶并行耦合边界sp细粒度-tppp-段间交接与-dcp-与-kvpp)。
 
 ## 常见误解
 
@@ -412,82 +325,42 @@ file: context-parallel-fig-interleave-slots
 - **「CP 就是 Ring，或者必须头尾配对。」** 分配位置与传输数据是两个选择；连续分配、头尾配对都可成立，Ring、All-Gather、All-to-All 等也有不同适用条件。
 - **「chunked prefill 就是把序列分给多张卡。」** 它先改变调度轮次内的输入量；设备如何合作由 TP、CP 等执行机制决定。
 
+## 生产边界与防坑速查表
+
+| 边界项 / 常见踩坑 | 触发条件与精确约束（`v0.30.0` 主基线） | 失败表现与工程处置 |
+| --- | --- | --- |
+| **`PCP > 1` 执行器与功能禁开项** | 强制要求第二代执行器（MRV2）；拒绝编解码模型、多模态输入、LoRA 与 `FULL` 全图模式；投机白名单限 `mtp / eagle3 / dspark` | 非 V2 或混开受限特性时启动直接抛 `ValueError`；配 DP 或稀疏 MLA 时仅放行 `eager` 或 `FULL_DECODE_ONLY` |
+| **GQA / MQA 与 SFA 的 DCP 组大小约束** | GQA 在 `PCP=1` 须 `(tp // kv_heads) >= dcp` 且整除（`Qwen3-8B TP=8` 上限 `1`、`Qwen3-30B-A3B TP=8` 上限 `2`），同开 PCP+DCP 须 `PCP == DCP`；SFA 复制索引允许 `DCP ∈ {PCP, TP×PCP}` | 越界或未整除启动抛 `ValueError` / `AssertionError`；注意 `v0.34.0+` 起 GQA/MQA 开 `DCP > 1` 已改为启动硬拒绝（见下方版本差异） |
+| **虚拟块防重乘与轮换粒度对齐** | 虚拟块固定按 `physical_block_size × dcp_world_size` 计算，不可再乘 PCP；`cp_kv_cache_interleave_size` 须整除块大小（PD 分离 / KV 池整块传输须等于块大小） | 照抄旧公式会多算幽灵槽位；未对齐整块传输会触发断言或就地改写告警 |
+| **异构混合模型与 KPool 索引器边界** | `v0.30.0` KPool 索引器拒绝 PCP 与 DCP；开启前缀缓存的混合多组缓存协调器要求 `PCP = DCP = 1` | 启动抛 `NotImplementedError` 或 `AssertionError`；GLM-5.3-Flash 稀疏 MLA + KDA 三道门槛详账见[分册四](glm-5-3-flash-parallel-comm.md#高阶并行耦合边界sp细粒度-tppp-段间交接与-dcp-与-kvpp) |
+| **与 `KVPP` 互斥及短序列反效果** | `decode_context_parallel_size > 1` 与 `enable_kvpp` 严格互斥；短序列/小批次的补齐、交换与合并固定开销高于收益 | 同开 KVPP 启动直接抛 `ValueError`；短请求场景保持 `PCP = DCP = 1` |
+
 ## 对照源码
 
-### 怎么开
+### 怎么开与会报什么错
 
-两个开关分别管两条路：`--prefill-context-parallel-size`（PCP）和 `--decode-context-parallel-size`（DCP），上游默认都是 1 [C15][C16]；轮换粒度是 `--cp-kv-cache-interleave-size`，默认同样是 1，且在 `v0.30.0` / `main` 中须整除 `block_size`。PCP 要额外的卡：一个 DP 执行组的设备数按 `pipeline × tensor × pcp` 算 [C17]，且在 `v0.30.0` 主基线与 `main` 上开启 `PCP > 1` 必须使用 Model Runner V2。
+开启 PCP（需第二代执行器 MRV2）或 DCP（以 MLA/SFA 模型配 `TP=4, PCP=2, DCP=4` 为例），通过 `--prefill-context-parallel-size`、`--decode-context-parallel-size` 与 `--cp-kv-cache-interleave-size` 控制 [C13]：
 
-DCP 不额外增加总卡数，但合法取值随版本与注意力架构区分：在 `v0.30.0` 主基线与 `main` 中，稀疏 SFA 复制索引路径允许 `dcp ∈ {pcp, tp × pcp}`；普通 MLA 要求 `(tp × pcp) ≥ dcp` 且整除；GQA/MQA 在 `PCP = 1` 时要求 `(tp ÷ kv 头数) ≥ dcp` 且整除，同时开启 `PCP > 1` 与 `DCP > 1` 时要求 `pcp == dcp` [C28][C29]（而早期 `v0.23.0` 与固定 GLM 镜像 `db701c1f` 只把单个 TP 组拆成 `tp ÷ dcp` 个 DCP 组，要求 `dcp ≤ tp` 且整除 [C7]，稀疏路径在 `PCP = 1` 下要求 `dcp == tp` 且轮换粒度等于块大小 [S23]，两套代际规则不能混套）。要做整块 KV 传输（PD 分离、KV 池）时，轮换粒度同样必须等于块大小。
+```bash
+vllm serve <MLA/SFA 模型路径> \
+    --tensor-parallel-size 4 \
+    --prefill-context-parallel-size 2 \
+    --decode-context-parallel-size 4 \
+    --cp-kv-cache-interleave-size 1
+```
 
-### 会报什么错
+- **核心开关**：PCP 与 DCP 默认均为 `1`，单 DP 执行组设备数为 `PP × TP × PCP`；交错轮换粒度默认 `1`，须整除 `block_size`，整块 KV 传输（PD 分离 / KV 池）时须等于 `block_size` [C9]。
+- **关键启动拦截**：`PCP > 1` 未用 MRV2 或混开编解码/多模态/LoRA/`FULL` 图模式由 `platform.py` 与 `v2/pcp_manager.py` 抛 `ValueError` [C7][C8]；KPool 索引器在 `v0.30.0` 对 `PCP > 1` 或 `DCP > 1` 抛 `NotImplementedError` [C12]；开启前缀缓存的混合注意力多组协调器由 `kv_cache_coordinator.py` 断言 `dcp_world_size == 1` 与 `pcp_world_size == 1` [C15]；投机解码草稿模型的独立 DCP 上限校验见 [Ascend 平台校验](npu-platform.md)。
 
-- **PCP 与 DP 同开**：固定版本在 dp > 1 且 pcp > 1 时抛错，信息写明 PCP 和 DP 不能一起用 [C14]。
-- **GLM 的 KDA prefill 遇上 PCP**：固定版本抛 NotImplementedError，信息是 `Kimi KDA prefill does not yet support PCP.`。
-- **稀疏路径的 DCP 不等于 TP**：抛 AssertionError，信息写明只支持 dcp_size 等于 tp_size [C10]。
-- **轮换粒度和块大小不一致**：稀疏路径下不报错，只打一条 warning，随后把粒度就地改成块大小；日志可用来核对最终生效的配置。
-- **开着前缀缓存的混合模型**：上游协调器里有 `assert dcp_world_size == 1, "DCP not support hybrid attn now."`，PCP 同样一条；这个协调器只在开前缀缓存、且 KV cache 分成多组时才用（来源 11–12）[C11]。
-- **给 GLM KPool 开 CP**：`v0.30.0` 主基线直接抛 `NotImplementedError("GLM-Next KPool indexing does not support PCP or DCP.")`（来源 57）；`main`（`8d6180e2`）已为 KPool 新增 PCP 支持，仅在 `DCP > 1` 时抛 `NotImplementedError("GLM-Next KPool indexing does not support DCP.")`（来源 60）。
-- **投机解码的草稿模型加 DCP**：另有一组按草稿模型的 TP 和 KV 头数算出的上限，见 [Ascend 平台校验](npu-platform.md)。
+### 开销与官方实测参考
 
-### 开销和什么时候别开
-
-- **短请求别开。** [示例请求 R1](one-request.md) 一步只有 4 个 token，历史才十几个块，切开省不下什么，补齐和交换的固定开销反而更显眼。
-- **PCP 的代价是加卡和逐层收集。** 非分块 prefill 每层做一次 KV 的 All-Gather，用完即扔；[分块 prefill](chunked-prefill.md) 在 GQA 后端改成收集 Q，在 MLA 后端收集 KV 并分段处理，以免峰值显存过高。该分路与下文 Ring 的取舍均来自同一份固定 Ascend 设计说明。
-- **官方这组实验改的是 Prefill 端。** 在 DeepSeek-R1-W8A8、64 卡 A3、PD 分离和 128K 输入条件下，P 端从 `(DP2/TP8/EP16)×2` 改成 `(PCP2/TP8/DCP8/EP16)×2`，D 端均为 `(DP32/EP32)×1`。TTFT 从 73.2 秒降到 46.0 秒，每字时延为 82 毫秒和 83 毫秒 [S13]。这说明该配置对照主要改善首字时间；它既不是本部署的实测，也不能证明改变 D 端 DCP 后每字时延仍不变。
-- **DCP 的代价是交换和合并，prefill 那一侧还要收 KV。** decode 路上先按头维收集 Q，各卡用本地历史算出局部输出和 LSE，再交换、合并 [C6]；分块 prefill 上，MLA 后端改为收齐上下文 KV，稀疏路径只把稀疏块表点到的块收过来，不收 Q、也不做 LSE 合并，GQA 后端则仍走收 Q 那条 [S22]。省的是重复的 KV，付的是每步多几次通信和一次合并。
-- **固定 Ascend 设计没有采用 Ring Attention。** 设计文档说明这是开发复杂度与预期重叠收益的取舍；不代表所有 CP 后端都如此 [S24]。
-
-### 版本差异
-
-按四版本正式钉点核对：`v0.23.0`（`2c59ff10`）、`v0.26.0rc`（`2ed6cbba`）、`v0.30.0` 主基线（`c09d3e20`，与发布前候选快照 `7d825229` 同构）与 `main`（`8d6180e2`）；历史固定 GLM 镜像 `db701c1f` 的旧路径一并对照（`db701c1f` 中 KDA prefill 遇 PCP 抛 `NotImplementedError` [C8]，KPool 专用后端固定选普通实现、未接入 SFA 的 CP 分派且独立 `enable_dsa_cp` 被拒，稀疏 DCP 判定见 [C9]）。
-
-| 核对项 | `v0.23.0`（`2c59ff10`） | `v0.26.0rc`（`2ed6cbba`） | `v0.30.0`（`c09d3e20`，主基线） | `main`（`8d6180e2`） |
-|---|---|---|---|---|
-| 开关函数 | `enable_cp()` 统一判定 [C18] | 只剩 `enable_dcp()` | `enable_dcp()` 与 `enable_pcp()` 分开（`attention/utils.py#L320-L329`）[C20] | 移除旧 `attention/utils.py` 封装，新增 PCP 权重切分开关（`enable_pcp_o_proj_weight_sharding` / `enable_pcp_embedding_lmhead_weight_sharding`） |
-| PCP 执行器门槛与投机/图限制 | 仅在 `dp > 1` 时拦 PCP | 非 V2 模型执行器直接报 `ValueError` [C19] | **PCP 强制要求 MRV2**（`platform.py#L1652-L1657`）；`v2/pcp_manager.py#L225-L250` 拒 encoder-decoder、多模态输入、LoRA 与 `FULL` 图（配 DP 或稀疏 MLA 时仅放行 `eager` 或 `FULL_DECODE_ONLY`），投机限 `mtp / eagle3 / dspark` [C21] | PCP 仍要求 MRV2（`platform.py#L2107-L2112`）；`v2/pcp_manager.py#L225-L248` 投机白名单扩至 `mtp / eagle3 / dspark / dflash` |
-| 稀疏路径 DCP 判定与取值 | 稀疏、DCP > 1 且 PCP = 1，要求 `dcp == tp` 且粒度 = 块大小（来源 50–51）[C50] | 去掉 `PCP = 1` 条件 [C26]；走复制索引时不再强制粒度 = 块大小 [C27] | 稀疏复制索引允许 `dcp ∈ {pcp, tp × pcp}`（`platform.py#L1674-L1685`）；GQA/MQA 同时开 PCP+DCP 要求 `pcp == dcp`（`platform.py#L1688-L1702`，来源 28–29）[C28] | 延续上述取值；**非 MLA/SFA 的 GQA 模型 DCP 进入弃用日落告警**（RFC #21305，`platform.py#L2163-L2173`） |
-| 缓存交错虚拟块与粒度 | `block_size × PCP × DCP` | 过渡 | `physical_block_size × dcp_world_size`，不再重复乘 PCP（`worker/block_table.py#L268-L275`）；轮换粒度须整除块大小 | 同 `v0.30.0` |
-| 后端复用与 SFA/C8 边界 | 独立 CP 实现 | 过渡 | `common_cp.py` 通过 mixin 复用 V1 后端公共 metadata/通信，GQA/MLA/SFA 只覆盖差异阶段；SFA 复制索引保留完整索引缓存并切分主 KV，叠加 C8 量化时另做硬件能力检查（`sfa_cp.py`） | 延续 mixin 结构与 SFA/C8 校验 |
-| GLM KPool 索引器与 CP | 分支无 GLM 代码 | 分支无 GLM 代码 | `indexer_kpool.py#L498-L499` 明确拒绝 `PCP > 1` 或 `DCP > 1` [C57] | **KPool 已新增 PCP 支持**（`indexer_kpool.py#L885-L899`），`__init__` 仅拒绝 `DCP > 1`（`indexer_kpool.py#L789-L790`）[C60] |
-
-核对 `v0.30.0`（及 `7d825229` 候选快照）源码与配套文档时，还需留意三项细节：
-
-- **设计文档与平台代码口径差异**：`v0.30.0` 周期的 `Design_Documents/context_parallel.md` 仍残留旧句“PCP 不支持”，但同提交 `platform.py` 只在未启用 Model Runner V2 时拒绝 PCP，MRV2 已内置 `AscendPCPManager`（`worker/v2/pcp_manager.py`）；不能拿该设计文档断定 `v0.30.0` 所有执行器都不支持 PCP。
-- **索引、主 KV 与通信缓冲分开记账**：SFA 复制索引路径在每张卡保留完整索引缓存，只切分主 SFA KV，不能把索引缓存、主 KV 与临时通信缓冲统一除以 DCP 大小；排查代码时也须同时读 V1 普通后端与 `context_parallel/` 目录下的 mixin 覆盖方法。
-- **GLM 实验性 `DSA-CP` 不是通用 PCP/DCP**：`additional_config` 中的 `enable_dsa_cp` 是需要搭配 SP 显式开启的独立实验开关，不会由 `PCP` / `DCP` 大小自动触发。旧 `db701c1f` 的 KPool 构造函数直接拒绝该开关；`v0.30.0` 周期 GLM 教程记录的实验性 `DSA-CP` 仅分担 SFA 查询位置，主 KV、KPool 索引池与尾缓存仍保持复制，KDA 沿用 TP，且 `PCP = DCP = 1`，不能将其混同为“GLM 已支持 DCP 缩减 KV”。
-
-表中的 `main` 指 `sources` 钉住的提交 `8d6180e2`，不代表持续变化的分支最新状态。跨版本配置需要同时核对执行器、模型和 attention 后端；满足一条平台条件，不等于整个组合已经受支持。
+- **阶段边界与通信代价**：设计文档明确 PCP 按位置分存 KV cache 故也影响 decode，DCP 除 decode 外也影响分块 prefill 与前缀复用 prefill；非分块 PCP 每层做一次 KV All-Gather，decode 与 GQA 分块 prefill 走收 Q + 交换合并 `(O, LSE)`，MLA 分块 prefill 收上下文 KV（稀疏仅收选中块），设计权衡后未采用 Ring Attention [S5]。
+- **官方长输入实测**：用户指南在 DeepSeek-R1-W8A8、64 卡 A3、PD 分离与 128K 输入下，将 P 端从 `(DP2/TP8/EP16)×2` 改为 `(PCP2/TP8/DCP8/EP16)×2`（D 端不变），TTFT 由 `73.2 s` 降至 `46.0 s`、每字时延 `82 ms → 83 ms` [S6]。短请求（如几 token 提示词）补齐与交换开销高于收益，不应开启。
 
 ### 源码位置
 
-| 看什么 | 去哪 |
-|---|---|
-| 设计说明：PCP/DCP 分工、交错存放、头尾配对、Ring Attention 的取舍 | vllm-ascend 的 CP 设计文档 |
-| 用法、约束与官方实测表 | vllm-ascend 的 CP 用户指南 |
-| 位置落到哪张卡、不归本卡的槽位填 −1 | `vllm_ascend/worker/block_table.py` |
-| 头尾配对的切分与恢复下标 | `vllm_ascend/worker/pcp_utils.py` |
-| 交换局部输出与 LSE、按公式合并 | `vllm_ascend/attention/context_parallel/common_cp.py` |
-| DCP、PCP 的通信组怎么建 | 上游 `vllm/distributed/parallel_state.py` |
-| 参数默认值与总卡数公式 | 上游 `vllm/config/parallel.py` |
-| GLM 稀疏路径的 DCP 判定与平台校验 | `vllm_ascend/utils.py`、`vllm_ascend/platform.py` |
-| KDA prefill 拒绝 PCP | `vllm_ascend/ops/kimi_kda.py` |
-| GLM KPool 索引器与 CP | 固定版本 `indexer_kpool_mla_v1.py` 的后端选择和稀疏调用，对照 `sfa_v1.py` 的 CP 分派及空收集钩子；`v0.30.0` 的 `indexer_kpool.py` 明确拒绝 PCP 与 DCP，`main` 的 `indexer_kpool.py` 已支持 PCP 且仅拒绝 `DCP > 1` |
-| 混合 KV cache 协调器的限制 | 上游 `vllm/v1/core/kv_cache_coordinator.py` |
-| 三个版本的开关函数 | `vllm_ascend/attention/utils.py` |
-| 通用 CP 与 Megatron SP 的边界、组合方式 | Megatron Core 的 Context Parallel 说明 |
-| Ring 的本地 Q、K/V 轮换、在线累计与重叠条件 | Ring Attention 论文 §3、图 2 和算法附录 |
-| Ulysses 的位置/头 All-to-All、逆向交换 | Ulysses 论文图 2 及方法节 |
+以下编号与页首 `v0.30.0` 基线 `sources` 一一对应（跨版本四版矩阵见上方版本差异切片）：
 
-正文里几条不是直接读一处源码得到的，出处如下：
-
-- 通用 CP 定义与 SP/TP 组合来自 Megatron Core 官方说明（来源 31）；Ring 和 Ulysses 分别依据原论文的算法与图（来源 32、33），层次组合依据 Megatron Bridge 文档（来源 34）。
-- 两卡 10/26 对比 18/18、四卡 3/7/11/15 对比 9/9/9/9，按普通密集因果掩码数合法查询—键组合；Q₇ 的小数值例子、U/Z 与 LSE 关系是数学推导，不是模型实测。
-- 位置分工、K/V 缓存布局、分块 attention 的通信对象是不同层次；固定 Ascend 的头尾位置与恢复下标见 `pcp_utils.py`，缓存持有者见 `block_table.py`，局部 O/LSE 合并见 `common_cp.py`。各版本能力按上表固定提交区分，不能由单个类存在推断整套组合已验证。
-- 固定 KPool 后端没有接入普通 SFA 的 CP 分派，依据后端选择、继承的空 DCP 收集钩子和 `return_lse=False` 的稀疏调用，见来源 46–49。
-- 本部署 PCP = DCP = 1：启动命令没有传这两个参数，上游默认值为 1，起卡时按 pcp=1、dcp=1 建组，总卡数等于 TP 的 8 张 [D]。
-- 每 token 每卡 13,056 B、满长请求 1.619 GiB：取自 [KV cache](kv-cache.md) 与[部署页](glm-5-3-flash-two-node.md)已经推导过的账，本页只引用。
-- 「DCP 开到 8」那一段的字节数：按「主 KV 按位置分片、索引每卡各留一份」的布局从 13,056 B 推出，本模型没有这份实现，也没有实测 [D]。
-- 待核：kpool 尾状态、KDA 递推状态在 DCP 下怎么放，钉住版本里没有对应代码可核；本部署没有 CP 的时延与吞吐实测数。
-
-固定 Ascend CP 设计说明（来源 1，db701c1f 的第 13–20 行）还明确了阶段边界：PCP 按位置分开保存 KV cache，因此也影响 decode；DCP 除 decode 外，也影响分块 prefill 和复用已有缓存的 prefill。PCP、DCP 的名字表示各自的主要目标，不表示只在名字对应的阶段生效。
+- **通用算法与官方说明**：通用 CP 与 SP/TP 组合见 Megatron Core 说明 [S1]；Ring Attention、Ulysses 与层次组合分别见原论文与 Megatron Bridge 文档 [S2][S3][S4]；昇腾 CP 设计与用户指南及离线快照见 [S16]。
+- **平台校验、块表交错与局部合并**：PCP/DCP 组大小校验、MRV2 门槛、虚拟块 `physical_block_size × dcp_world_size`、开关函数、局部 `(O, LSE)` 合并及 KPool 拦截分别见 `platform.py`、`v2/pcp_manager.py`、`block_table.py`、`attention/utils.py` [C10]、`common_cp.py` [C11]、`indexer_kpool.py` 与上游 `parallel.py` / `parallel_state.py` [C14] / `kv_cache_coordinator.py`。
+- **教学设定、推导与待核边界**：长度 8 序列、两卡 `10/26` vs `18/18`、四卡 `3/7/11/15` vs `9/9/9/9`、以及 `Q₇` 局部输出 `10/30` 与权重 `2/6 → 25` 属教学设定与代数推导 [A][D]；`Qwen3-8B`（`TP=8` 上限 `DCP=1`）与 `Qwen3-30B-A3B`（`TP=8` 上限 `DCP=2`）及 `TP=2, PCP=2, DCP=4` 虚拟块 `64` 槽由源码公式直接推出。待核：不同序列长度下 GQA/MLA 局部 `(O, LSE)` 合并与 Ring 重叠收益的同硬件实测对照尚缺现场 trace [I]。

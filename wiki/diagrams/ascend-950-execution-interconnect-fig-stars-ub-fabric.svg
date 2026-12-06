@@ -23,7 +23,7 @@
   <text x="100" y="102" text-anchor="middle" font-size="13.5" fill="#4d5652">硬件任务调度器</text>
   <rect x="28" y="114" width="144" height="30" rx="5" fill="#ffffff" stroke="#c78300" stroke-width="1.2"/>
   <text x="100" y="134" text-anchor="middle" font-family="var(--font-mono)" font-size="13.5" font-weight="700" fill="#936300">2048 任务流</text>
-  <text x="100" y="168" text-anchor="middle" font-size="13.5" fill="#4d5652">经 HSCB 派发依赖</text>
+  <text x="100" y="168" text-anchor="middle" font-size="12.5" fill="#4d5652">高速控制总线 HSCB</text>
   <text x="100" y="190" text-anchor="middle" font-size="13.5" font-weight="700" fill="#8f3229">不管用户请求排队</text>
   <text x="100" y="212" text-anchor="middle" font-size="13.5" fill="#66716d">(≠ vLLM 调度器)</text>
 
@@ -38,8 +38,8 @@
 
   <rect x="220" y="138" width="194" height="86" rx="8" fill="#f7e7f2" stroke="#9a4b86" stroke-width="1.5"/>
   <text x="317" y="164" text-anchor="middle" font-size="14" font-weight="700" fill="#7a3a6a">CCU 通信卸载（≤32 并发）</text>
-  <text x="317" y="188" text-anchor="middle" font-size="13.5" fill="#4d5652">CCUM 解释 Mission</text>
-  <text x="317" y="210" text-anchor="middle" font-size="13.5" fill="#7a3a6a">CCUA + Reduce Unit</text>
+  <text x="317" y="188" text-anchor="middle" font-size="13" fill="#4d5652">前端解析通信任务包</text>
+  <text x="317" y="210" text-anchor="middle" font-size="13" fill="#7a3a6a">后端缓冲 + 硬件求和单元</text>
 
   <!-- Arrows into IO Die -->
   <line x1="416" y1="90" x2="444" y2="90" stroke="#087f73" stroke-width="1.8" marker-end="url(#ei-arr-t)"/>
@@ -47,9 +47,9 @@
 
   <!-- IO Die with On-Chip Switch bypass -->
   <rect x="448" y="54" width="144" height="232" rx="8" fill="#ece9df" stroke="#8a928f" stroke-width="1.5"/>
-  <text x="520" y="79" text-anchor="middle" font-size="14.5" font-weight="700" fill="#17211f">IO Die</text>
-  <text x="520" y="102" text-anchor="middle" font-size="13.5" fill="#4d5652">UB On-Chip</text>
-  <text x="520" y="122" text-anchor="middle" font-size="13.5" fill="#4d5652">Switch</text>
+  <text x="520" y="79" text-anchor="middle" font-size="13.5" font-weight="700" fill="#17211f">通信晶粒 IO Die</text>
+  <text x="520" y="102" text-anchor="middle" font-size="13" fill="#4d5652">片上交换单元</text>
+  <text x="520" y="122" text-anchor="middle" font-size="12.5" fill="#4d5652">(UB Switch)</text>
   <rect x="460" y="136" width="120" height="40" rx="5" fill="#ffffff" stroke="#8a928f" stroke-width="1.2"/>
   <text x="520" y="161" text-anchor="middle" font-family="var(--font-mono)" font-size="13.5" font-weight="700" fill="#17211f">9×x4 端口</text>
 
@@ -65,13 +65,13 @@
   <!-- Right: URMA + UB Memory -->
   <rect x="626" y="54" width="258" height="108" rx="8" fill="#ddf4ef" stroke="#087f73" stroke-width="1.5"/>
   <text x="640" y="79" font-size="14.5" font-weight="700" fill="#065f56">路径 A：URMA 异步搬运</text>
-  <text x="640" y="103" font-size="13.5" fill="#4d5652">Jetty 队列 → Doorbell → UMMU</text>
-  <text x="640" y="126" font-size="13.5" fill="#4d5652">RTP 可靠重传 vs CTP 无同级重传</text>
+  <text x="640" y="103" font-size="13" fill="#4d5652">工作队列 → 门铃唤醒 → 远端验权</text>
+  <text x="640" y="126" font-size="13" fill="#4d5652">可靠重传(RTP) vs 无同级重传(CTP)</text>
   <text x="640" y="149" font-size="13.5" font-weight="700" fill="#065f56">读结果前仍须等待完成通知</text>
 
   <rect x="626" y="176" width="258" height="110" rx="8" fill="#e8edff" stroke="#4c65b6" stroke-width="1.5"/>
   <text x="640" y="201" font-size="14.5" font-weight="700" fill="#3a4f93">路径 B：UB Memory 直接访存</text>
-  <text x="640" y="225" font-size="13.5" fill="#4d5652">地址解码路由 → 远端 UMMU 验权</text>
+  <text x="640" y="225" font-size="13" fill="#4d5652">地址解码路由 → 远端地址权限校验</text>
   <text x="640" y="248" font-size="13.5" fill="#4d5652">可连远端内存池（仍须软件管）</text>
   <text x="640" y="271" font-size="13.5" font-weight="700" fill="#8f3229">不等同本地延迟或增加本卡 KV</text>
 
@@ -105,17 +105,17 @@
 
   <g font-family="var(--font-mono)" font-size="13.5" font-weight="700" text-anchor="middle">
     <text x="302" y="370" fill="#065f56">12 个纯 Unified Bus 端口</text>
-    <text x="638" y="370" fill="#7a3a6a">UBoE</text>
+    <text x="638" y="370" font-family="var(--font-sans)" font-size="12.5" fill="#7a3a6a">以太 UBoE</text>
     <text x="782" y="370" fill="#936300">PCIe 5.0 复用</text>
   </g>
 
   <!-- Brackets under port groups -->
   <text x="302" y="408" text-anchor="middle" font-size="13.5" fill="#065f56">出框速率另受光模块约束</text>
-  <text x="638" y="408" text-anchor="middle" font-size="13.5" font-weight="700" fill="#7a3a6a">2 端口 (2×400G)</text>
+  <text x="638" y="408" text-anchor="middle" font-size="12.5" font-weight="700" fill="#7a3a6a">以太承载 2 端口(2×400G)</text>
   <text x="782" y="408" text-anchor="middle" font-size="13.5" font-weight="700" fill="#936300">4 端口 (×16 128 GB/s)</text>
 
   <!-- Bottom v0.30.0 A5 Framework Hooks strip -->
   <rect x="16" y="426" width="868" height="64" rx="8" fill="#f7e7f2" fill-opacity="0.6" stroke="#9a4b86" stroke-width="1.3"/>
-  <text x="30" y="451" font-size="14" font-weight="700" fill="#7a3a6a">v0.30.0 A5 框架通信能力钩子（HardwareProfile）：</text>
-  <text x="30" y="476" font-family="var(--font-mono)" font-size="13.5" fill="#17211f">LOCAL_KV_COMM_RESOURCE · MOE_DISPATCH_EXTRA_ARGS · MM_REDUCE_SCATTER_AI_CPU_INFERENCE</text>
+  <text x="30" y="451" font-size="14" font-weight="700" fill="#7a3a6a">v0.30.0 昇腾 950（A5）框架通信能力钩子（HardwareProfile）：</text>
+  <text x="30" y="476" font-size="13.5" fill="#17211f">本地 KV 通信资源 · 专家派发扩展参数 · 矩阵乘与归约融合推理（底层 CCU 卸载取决于 CANN 运行时）</text>
 </svg>

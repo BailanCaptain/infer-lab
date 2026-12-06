@@ -1183,5 +1183,22 @@ describe("WS2: 新增预设模型键、单卡权重/KV切分透视与单命令�
     );
     expect(tsShadowEngram.ppSummary).toContain("共 40/40 层");
     expect(jsShadowEngram.ppText).toBe(tsShadowEngram.ppSummary);
+
+    // 4-version unlock: v0.30.0, v0.32.0rc, v0.34.0, and main all round-trip in TS overlay AND shipped viewer.js
+    for (const ver of ["v0.30.0", "v0.32.0rc", "v0.34.0", "main"] as const) {
+      const href = buildHardwareDeployHrefFromCommand("vllm serve Qwen/Qwen3-32B -tp 4", {
+        cardId: "a2-64g",
+        version: ver,
+      });
+      expect(href, `expected non-null deploy href for ${ver}`).not.toBeNull();
+      const token = new URLSearchParams(href!.slice("#/hardware?".length)).get("deploy");
+      expect(token).not.toBeNull();
+      const parsedTs = parseHardwareDeployOverlay(token);
+      expect(parsedTs).not.toBeNull();
+      expect(parsedTs?.calc?.version ?? "v0.30.0").toBe(ver);
+      const parsedJs = viewerShadowEngram.parseDeployParam(token!);
+      expect(parsedJs, `viewer.js must accept vr=${ver}`).not.toBeNull();
+      expect(parsedJs?.tp).toBe(4);
+    }
   });
 });

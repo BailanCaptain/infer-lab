@@ -3,8 +3,10 @@ id: epd-disaggregation
 title: EPD 分离（多模态编码器 / Prefill / Decode 三池解耦）：ECConnector 缓存交接与独立扩缩
 type: feature
 origin: direct
+legacyAnchors:
+  部署时的关键限制与配置红线: 生产边界与防坑速查表
 summary: >-
-  EPD 分离把多模态视觉编码器拆为独立 E 节点池，经 ECConnector（ECExampleConnector / v0.30.0 ECMemcacheConnector / main AscendECMooncakeConnector）跨进程交接编码缓存，并与 MooncakeLayerwise PD 分离组成独立扩缩的 E/P/D 三池集群。
+  EPD 分离把多模态视觉编码器拆为独立 E 节点池，经 ECConnector（ECExampleConnector / v0.30.0 ECMemcacheConnector / v0.32.0rc+ AscendECMooncakeConnector）跨进程交接编码缓存，并与 MooncakeLayerwise PD 分离组成独立扩缩的 E/P/D 三池集群。
 aliases:
   - EPD
   - EPD 分离
@@ -39,16 +41,10 @@ sources:
   - 'vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L2311-L2320'
   - 'vllm-ascend@c09d3e20:vllm_ascend/distributed/ec_transfer/ec_memcache_connector.py#L1-L130'
   - 'vllm-ascend@c09d3e20:examples/disaggregated_encoder/disagg_1e1pd_example.sh#L86-L140'
-  - 'vllm-ascend@c09d3e20:examples/disaggregated_encoder/disagg_epd_proxy.py#L402-L436'
-  - 'vllm-ascend@2c59ff10:docs/source/user_guide/feature_guide/epd_disaggregation.md#L1-L40'
-  - 'vllm-ascend@2ed6cbba:docs/source/user_guide/feature_guide/epd_disaggregation.md#L1-L40'
-  - 'vllm-ascend@8d6180e2:vllm_ascend/distributed/ec_transfer/ec_connector/mooncake/connector.py#L1-L48'
   - 'vllm-ascend@c09d3e20:examples/disaggregated_encoder/disagg_epd_proxy.py#L312-L321'
+  - 'vllm-ascend@c09d3e20:examples/disaggregated_encoder/disagg_epd_proxy.py#L402-L436'
 verified:
-  - releases/v0.23.0
-  - releases/v0.26.0rc
   - releases/v0.30.0
-  - main
 evidence: C
 relations:
   - to: pd-disaggregation
@@ -62,23 +58,21 @@ relations:
     note: 掌握单实例内 ViT 视觉编码、占位覆写与编码缓存概念，才能看懂跨进程 EC 缓存交接在传什么
   - to: mooncake-connector
     kind: builds-on
-    note: 完整 E/P/D 三池部署中，P→D 段由 MooncakeLayerwise 逐层推 KV，社区 main 起 E→P 段亦对接 Mooncake EC 底座
+    note: 完整 E/P/D 三池部署中，P→D 段由 MooncakeLayerwise 逐层推 KV，v0.32.0rc 起 E→P 段亦对接 Mooncake EC 底座
   - to: ucm
     kind: alternative-to
     note: 外部集中式缓存（如 UCM / Memcache）同样可作为跨实例复用编码嵌入的共享存储层
 contradicts: []
-updated: '2026-11-24'
+updated: '2026-12-03'
 ---
 
-**EPD 分离（Encoder–Prefill–Decode Disaggregation）在 [PD 分离](pd-disaggregation.md) 的基础上，再把多模态模型中提取图像、视频或音频特征的编码器拆成独立 E 节点池。E 节点算出的编码器输出先交给后续的 Prefill（P 节点）或混合 PD 实例继续语言推理，使编码、语言预填充与语言解码三段各自独立配卡和扩缩容。** 跨实例交接这份编码器输出张量（encoder cache）的组件就是 `ECConnector`（EC 连接器）。
+**EPD 分离（Encoder–Prefill–Decode Disaggregation）在 [PD 分离](pd-disaggregation.md)的基础上，再把多模态模型中提取图像、视频或音频特征的编码器拆成独立 E 节点池。E 节点算出的编码器输出张量（Encoder Cache，简称 EC）先交给后续的 Prefill（P 节点）或混合 PD 实例继续语言推理，使编码、语言预填充与语言解码三段各自独立配卡和扩缩容。** 跨实例交接这份编码输出的组件就是 `ECConnector`（EC 连接器）。
 
 单实例[多模态推理](multimodal-inference.md)在高并发图文混跑集群里会暴露三重资源错配：
 
-- **权重与并行错配**：视觉编码器（ViT）只有几百 MB 到 `1 GiB` 权重，却被迫跟着 32B/72B 语言主干开高倍 TP/EP，占满整组高端 NPU。
-- **跨模态阻塞**：多张高分辨率图片突发涌入时，会堵住同实例里的纯文本请求，拉高 TTFT。
-- **编码缓存无法跨进程复用**：单实例内置的 `EncoderCacheManager`（单实例保留与淘汰规则见[多模态编码器缓存](multimodal-encoder-cache.md#encodercachemanager-如何独立于文本-prefix-caching-复用特征)）只管本进程内存，同一张热门底图发到不同实例只能反复重算。
-
-EPD 分离正是为了把这三股不同形态的负载彻底拆开。
+- **权重与并行错配**：视觉编码器（**ViT**，Vision Transformer）权重只有几百 MB 到 `1 GiB`，却被迫跟着 32B/72B 语言主干开高倍 **TP**（张量并行）/ **EP**（专家并行），占满整组高端 NPU。
+- **跨模态阻塞**：多张高分辨率图片突发涌入时，会堵住同实例里的纯文本请求，拉高引擎首词延迟 **TTFT**（Time To First Token）。
+- **编码缓存无法跨进程复用**：单实例内置的 `EncoderCacheManager`（保留与淘汰规则见[多模态编码器缓存](multimodal-encoder-cache.md#encodercachemanager-如何独立于文本-prefix-caching-复用特征)）只管本进程内存，同一张热门底图打到不同实例只能反复重算。
 
 ```wiki-diagram
 file: epd-plate-three-pool-cutaway
@@ -90,66 +84,67 @@ file: epd-plate-three-pool-cutaway
 file: epd-fig-three-pool
 ```
 
-在实际部署中，EPD 架构支持两种组合形态：**两池轻量形态（`E + PD`）**——保留单一 PD 实例跑语言模型，仅把视觉编码拆给独立 E 池；以及**三池完整形态（`E + P + D`）**——再把语言侧拆成 P 与 D 两池。
+EPD 支持两种渐进部署形态：**两池轻量形态（`E + PD`）**（仅把视觉编码拆给独立 E 池，语言侧维持混部）与**三池完整形态（`E + P + D`）**（再将语言侧拆成 P、D 两池）。以 `examples/disaggregated_encoder/disagg_epd_proxy.py` 中的均衡代理为例，一条请求的完整流转清晰分叉：
 
-以 `examples/disaggregated_encoder/disagg_epd_proxy.py` 中的负载均衡代理为例，一条请求的完整流转路径清晰分叉：
-
-1. **代理多路径识别与选池**：代理收到 `/v1/chat/completions` 请求后先调用 `has_mm_input(req_data)` 检查内容项（官方示例代理识别 `image_url`、`audio_url` 与 `input_audio`；未匹配项如纯文本或仅含 `video_url` 的请求不进 E 池），并按**最小活跃 token 负载优先队列**挑选目标实例。纯文本等未命中编码分流的请求直接绕过 E 池送入 P → D，免受视觉编码排队阻塞（P 池内仍共享语言算力）。
-2. **E 池（`ec_role = "ec_producer"`）极简执行与提前退出**：对多模态请求，代理先发一轮预编码请求（`fanout_encoder_primer`）给 E 实例。进入 `model_runner_v1` 后，只要检测到 `has_ec_transfer() and not get_ec_transfer().is_consumer`，Worker 仅执行 `self._execute_mm_encoder(scheduler_output)` 算出视觉嵌入并经 `ECConnector` 写出远端共享缓存，随即调用 `make_empty_encoder_model_runner_output` **在执行阶段提前返回**，不跑语言主干前向、也不分配大块 LLM KV Cache。正因如此，官方脚本把 E 节点 KV 预算水位压到 **`--gpu-memory-utilization 0.01`**，同时将 `--max-num-batched-tokens` 拉高到 `114688` 吞吐图片；至于启动阶段是否跳过加载语言主干权重，不能仅由早退和低 KV 预算推断，而要另看是否启用只加载编码器的启动模式与模型组件标记（见 [PD 分离页的 EPD 边界](pd-disaggregation.md#带图像的请求再把编码器分出去epd)）。
-3. **P 池（`ec_role = "ec_consumer"`）拉取编码缓存并完成语言 Prefill**：E 端确认写完后，代理携带同一个 `x-request-id` 将请求转发给 P（或 PD）实例。P 端调度器发现 `ECConnector` 已命中对应 `mm_hash`，直接跳过本地 ViT 计算，由 Worker 拉回视觉嵌入填入 `encoder_cache`，完成语言主干 Prefill。
-4. **D 池（`kv_role = "kv_consumer"`）承接 KV 持续解码**：在三池形态下，P 与 D 之间配合 `MooncakeLayerwiseConnector`（见 [Mooncake 连接器](mooncake-connector.md)）逐层把计算出的 KV Cache 推给 D 端（由 D 端借 Metaserver 反向触发远端 P 任务，计算与通信重叠），随后由 D 池稳态逐字吐出流式结果。
+1. **代理判流与选池**：收到 `/v1/chat/completions` 请求后调用 `has_mm_input` 检查内容项（示例代理识别 `image_url`、`audio_url` 与 `input_audio`；纯文本或仅含 `video_url` 的请求不进 E 池），并按**最小活跃 token 优先队列**选池。纯文本请求彻底绕过 E 池直达 P → D，不再受视觉编码排队阻塞。
+2. **E 池（`ec_role = "ec_producer"`）极简执行与早退**：代理先发预编码请求（`fanout_encoder_primer`）给 E 实例。Worker 检测到自身为非消费端 EC 角色时，仅运行 `_execute_mm_encoder` 算出视觉嵌入并经 `ECConnector` 写出远端缓存，随即返回空输出**提前退出**，不跑语言主干前向、也不分配大块 LLM KV cache。因此官方脚本把 E 节点显存水位压到 `--gpu-memory-utilization 0.01`，同时把 `--max-num-batched-tokens` 拉高到 `114,688` 吞吐多图批（至于启动期是否跳过加载语言主干权重，另看只跑编码器模式与模型组件标记，见 [PD 分离页的 EPD 边界](pd-disaggregation.md#带图像的请求再把编码器分出去epd)）。
+3. **P 池（`ec_role = "ec_consumer"`）拉取嵌入完成语言 Prefill**：E 端确认写完后，代理携带相同 `x-request-id` 将请求转给 P（或 PD）实例。P 端调度器按内容哈希 `mm_hash` 发现命中后跳过本地 ViT，由 Worker 拉回视觉嵌入填入 `encoder_cache` 完成语言预填充。
+4. **D 池（`kv_role = "kv_consumer"`）承接 KV 稳态解码**：三池形态下，P 与 D 经 `MooncakeLayerwiseConnector`（见 [Mooncake 连接器](mooncake-connector.md)）逐层把 KV cache 推给 D（由 D 借 **Metaserver**［元数据协调服务］反向触发远端 P 任务），D 端专注逐词吐出压低字间延迟 **ITL**（Inter-Token Latency）。
 
 ## E 池为什么远比 P/D 省卡？一笔跨节点传输账单
 
-把 ViT 拆出来是否会带来巨大的跨机网络开销？按一张常见 `448×448` 图像（`patch_size=14`、$2 \times 2$ 合并后为 `256` 个视觉 token）与语言隐维 $D_{\text{llm}} = 4096$、`BF16`（`2 B`）算一笔直观的对比账：
+按一张常见 `448 × 448` 图像（`patch_size = 14`、$2 \times 2$ 合并后得 `256` 个视觉 token）、语言隐维 $D_{\text{llm}} = 4{,}096$、**BF16**（16 位脑浮点，每元素 `2 B`）核算 E→P 与 P→D 的传输体量差：
 
-| 交接内容与阶段 | 典型单图载荷体积（`256` 视觉 token，`BF16`） | 与 P→D 传递 KV Cache 的体量对照 |
-|---|---|---|
-| **E → P 交接视觉嵌入（Encoder Cache）** | $256 \times 4096 \times 2\text{ B} = \mathbf{2\text{ MiB}}$ | 仅单张二维嵌入矩阵，无层数乘数 $L$；若换成 16 帧视频（`4096` 视觉 token）也仅 `32 MiB` |
-| **P → D 交接历史 KV（以 `Qwen3-8B` 36 层 GQA 计）** | $256 \times 36 \times 2 \times (8 \times 128) \times 2\text{ B} = \mathbf{36\text{ MiB}}$ | 随层数 $L$ 线性放大；当文本 + 视觉总长达到 `32K` token 时，整条请求的 KV 高达 **`4.5 GiB`** |
+| 交接内容与阶段 | 典型单图载荷体积（`256` 视觉 token，BF16） | 与 P→D 传递 KV cache 的体量对照 |
+| --- | --- | --- |
+| **E → P 交接视觉嵌入（Encoder Cache）** | $256 \times 4{,}096 \times 2\text{ B} = \mathbf{2\text{ MiB}}$ | 仅单张二维嵌入矩阵，**无层数乘数 $L$**；16 帧视频（`4,096` token）也仅 `32 MiB` |
+| **P → D 交接历史 KV（`Qwen3-8B` 36 层 GQA［分组查询注意力］）** | $256 \times 36 \times 2 \times (8 \times 128) \times 2\text{ B} = \mathbf{36\text{ MiB}}$ | 随层数 $L$ 放大（`18×`）；文本 + 视觉达 `32K` 时整请求 KV 高达 **`4.5 GiB`** |
 
-可见 **E → P 的视觉嵌入传输量通常比 P → D 的 KV 传输量小一个量级以上**。用几 MiB 的嵌入传输，换取把轻巧的 ViT 独立放到少量专用 E 卡上弹性扩缩、同时让昂贵的 P/D 集群彻底告别 ViT 干扰并跨进程共享热门图片嵌入，在多图高并发业务里非常划算。
+**E → P 的嵌入传输量通常比 P → D 的 KV 传输量小 1–2 个量级。** 用几 MiB 网络载荷换取将轻量 ViT 拆到少量专用 E 卡弹性扩缩，并跨进程复用热门底图嵌入，在多图高并发业务里极具性价比。
 
 ## `ECConnector` 双角色抽象与三代连接器演进
 
-跨进程交接视觉嵌入由 vLLM V1 的 `ECConnectorBase` 抽象统一承接，并在调度进程与设备 Worker 进程间拆成**控制面（`ECConnectorRole.SCHEDULER`）**与**数据面（`ECConnectorRole.WORKER`）**两半：
+跨进程交接视觉嵌入由上游 `ECConnectorBase` 抽象统一承接，并在进程间拆成**控制面（`ECConnectorRole.SCHEDULER`，不占显存）**与**数据面（`ECConnectorRole.WORKER`，NPU 读写）**两半：
 
 ```wiki-diagram
 file: epd-fig-ec-connector
 ```
 
-1. **Scheduler 角色（不占 NPU 显存）**：负责调用 `check_caches_exist()` / `ensure_cache_available()` 按内容哈希 `mm_hash` 确认远端是否已存好目标嵌入，在 `update_state_after_alloc()` 里记录本步需要加载或保存的清单，打包成 `ECConnectorMetadata` 随 `SchedulerOutput` 下发给 Worker。
-2. **Worker 角色（NPU 数据面读写）**：P/PD 端按元数据执行 `start_load_ec()` 将嵌入拉入本地 `encoder_cache`；E 端算完 ViT 后执行保存并由 `wait_for_save()` 确保写入共享存储或远端内存池。
+1. **Scheduler 角色**：调用 `check_caches_exist()` / `ensure_cache_available()` 按 `mm_hash` 核验远端是否已存好嵌入，在 `update_state_after_alloc()` 登记加载或保存清单并经 `ECConnectorMetadata` 下发给 Worker。
+2. **Worker 角色**：P/PD 端调 `start_load_ec()` 将嵌入拉入 `encoder_cache`；E 端算完 ViT 后执行保存并由 `wait_for_save()` 确保落稳。
 
-这与单实例特征管理、语言层 KV 传输各司其职：进程内 `EncoderCacheManager` 管单实例内特征保留与淘汰（上游单级引用计数、昇腾 `ScoreEncoderCacheManager` 与 `main` 接线边界见[多模态编码器缓存](multimodal-encoder-cache.md#上游单级引用计数-vs-昇腾-scoreencodercachemanager-与-main-接线边界)），`ECConnector` 管跨实例交接编码输出，语言层 `KVConnector` 则管 P→D 交接各层注意力与递推历史。
-
-在 `vllm-ascend` 的演进中，`ECConnector` 依次经历了三代实现：
+三者职责互不替代：单实例内 `EncoderCacheManager`（含昇腾 `ScoreEncoderCacheManager`）管单进程留存淘汰，`ECConnector` 管跨实例/主机编码特征搬运，语言层 `KVConnector` 管 P→D 各层注意力与递推历史。在 `vllm-ascend` 中，`ECConnector` 依次演进出三代形态：
 
 | 连接器实现 | 适用定位与底层介质 | 核心机制与配置要点 |
-|---|---|---|
-| **`ECExampleConnector`**（上游内置） | 功能验证、单机或共享文件系统小集群 | 按 `shared_storage_path` 将视觉嵌入存成 `safetensors` 文件；支持 `ec_producer` / `ec_consumer` 角色配对 |
-| **`ECMemcacheConnector`**（`v0.30.0` 新增） | 面向多实例高速内存缓存共享（`MemcacheBackend`） | 支持 `ec_both` 共享模式：命中 `mm_hash` 即跳过 ViT，未命中算完写入 Memcache；Worker 侧在 NPU 预分配并向后端 `register_buffer` 注册定长接收缓冲 `_recv_buffer`（容量 `recv_buffer_tokens` 默认 **`8192`**，须落在 `[2048, max_num_batched_tokens]` 区间内） |
-| **`AscendECMooncakeConnector`**（`main` 新增） | 与 Mooncake PD 统一底座的生产级零拷贝/高速池传输 | 复用上游 `ECMooncakeConnector` 调度壳，在昇腾侧替换为 `AscendECMooncakeScheduler` 与 `AscendECMooncakeWorker`，并与同批新增的 CPU `ECConnector` 形成互补 |
-
-## 部署时的关键限制与配置红线
-
-- **跨进程缓存必须关闭进程内 Processor 缓存**：官方文档明确要求在启用跨进程编码缓存复用时配置 **`--mm-processor-cache-gb 0`**，避免各实例进程内缓存与跨实例共享键不一致。
-- **E 节点关闭前缀缓存并拉低显存水位**：E 节点不运行语言解码、不需要大块 KV Cache，示例脚本配套设置了 `--gpu-memory-utilization 0.01`、`--no-enable-prefix-caching` 与 `--enable-request-id-headers`（供代理用 `x-request-id` 串联 E/P/D 三跳）。
-- **与 PD 分离共用约束**：一旦展开成完整 `E + P + D` 三池，P 到 D 的 KV 传输仍完整受限于 [Mooncake 连接器](mooncake-connector.md) 的切分与对齐规则（如 `TP_P % TP_D == 0` 等）。
+| --- | --- | --- |
+| **`ECExampleConnector`**（上游内置） | 功能验证、单机或共享文件系统小集群 | 按 `shared_storage_path` 将嵌入存成 `safetensors`（安全张量文件）；配对 `ec_producer` / `ec_consumer` |
+| **`ECMemcacheConnector`**（`v0.30.0` 新增） | 多实例高速共享内存池（`MemcacheBackend`） | 支持 `ec_both` 共享模式（命中 `mm_hash` 即跳 ViT）；Worker 预分配并 `register_buffer` 注册定长 NPU 接收缓冲 `_recv_buffer`（`recv_buffer_tokens` 默认 **`8,192`**，硬检落在 `[2048, max_num_batched_tokens]`） |
+| **`AscendECMooncakeConnector`**（`v0.32.0rc+` / `main`） | 与 Mooncake PD 统一底座的生产级高速池传输 | 复用上游 `ECMooncakeConnector` 壳，替换为昇腾调度与异步拉取 Worker，并与同批新增的 `ECCPUConnector`（单机共享 `mmap`［内存映射］）互补 |
 
 ## 常见误解
 
-- **「E 节点只是把 ViT 拆出去，启动时还是要像正常 LLM 一样预留 `0.9` 的显存给 KV Cache？」**：不必为 LLM KV Cache 留大比例显存。`ec_producer` 在 `model_runner_v1` 算完 `_execute_mm_encoder` 后提前退出，不进入语言模型前向，因此官方示例把 KV 水位压到 `--gpu-memory-utilization 0.01`。不过早退与低 KV 水位只决定执行阶段与 KV 预算；语言模型权重在启动时是否跳过加载，还取决于模型组件标记与只跑编码器的启动模式（官方示例脚本未显式开启跳过语言权重的模式）。
-- **「开了 EPD 分离后，纯文本请求也要先去 E 节点绕一圈，反而变慢？」**：错。`disagg_epd_proxy.py` 在入口通过 `has_mm_input` 判别请求类型，纯文本请求完全不经过 E 池，直接走 P → D（或 PD），反而因为不再被多模态编码阻塞而获得更低 TTFT。
-- **「`ECMemcacheConnector` 的 `recv_buffer_tokens` 设得越小越省显存，比如设成 `512` 就行？」**：错。源码 `_get_recv_buffer_tokens` 硬性要求 `2048 <= recv_buffer_tokens <= max_num_batched_tokens`（默认 `8192`），低于 `2048` 或超过批上限启动时就会直接抛 `ValueError`。
-- **「用了 EPD 就必须同时部署 P 和 D 两套语言节点，不能渐进落地？」**：错。EPD 原生支持 `E + PD` 两池渐进部署（把代理的 `--prefill-servers-urls` 设为 `"disable"` 即可），先单独把视觉编码拆出去弹性扩缩，待长文与并发上量后再演进为完整 `E + P + D` 三池。
+- **「E 节点也要像普通 LLM 一样预留 `0.9` 显存给 KV cache。」** 错。`ec_producer` 算完 `_execute_mm_encoder` 即提前返回，不跑语言前向也不分配大块 LLM KV cache，官方示例将其水位压至 `0.01`（语言权重启动期是否跳过加载另看组件标记与只跑编码器模式）。
+- **「开了 EPD 分离，纯文本请求也要先去 E 池绕一圈。」** 错。`disagg_epd_proxy.py` 通过 `has_mm_input` 判流，纯文本请求直接旁路进 P → D，反而免受图片编码阻塞。
+- **「`ECMemcacheConnector` 的 `recv_buffer_tokens` 设小点（如 `512`）更省显存。」** 错。`_get_recv_buffer_tokens` 硬检区间 `[2048, max_num_batched_tokens]`，小于 `2048` 或超批上限启动直接抛 `ValueError`。
+- **「上 EPD 就必须一步到位拆成 E + P + D 三套集群。」** 错。代理把 `--prefill-servers-urls` 设为 `"disable"` 即可先落地 `E + PD` 两池，待长文与并发上量后再演进为完整三池。
+
+## 生产边界与防坑速查表
+
+| 边界项 / 常见踩坑 | 触发条件与精确约束（`v0.30.0` 主基线） | 失败表现与工程处置 |
+| --- | --- | --- |
+| **忘记关闭进程内 Processor 缓存** | 跨进程复用视觉嵌入时官方明确要求设 `--mm-processor-cache-gb 0` | 不关会导致各实例进程内缓存与跨实例 `mm_hash` 键失配，命中失效 |
+| **E 节点水位与请求 ID 头未配齐** | E 节点须设 `--gpu-memory-utilization 0.01`、`--no-enable-prefix-caching` 与 `--enable-request-id-headers` | 缺 `x-request-id` 头会令代理无法串联 E/P/D 三跳；水位过高浪费显存 |
+| **`recv_buffer_tokens` 越界** | `ECMemcacheConnector` 硬检 `2048 <= recv_buffer_tokens <= max_num_batched_tokens`（默认 `8192`） | 传入非整数或越界值在启动期直接抛 `ValueError` |
+| **示例代理对视频输入未分流** | `disagg_epd_proxy.py` 的 `has_mm_input` 仅检测 `image_url` / `audio_url` / `input_audio` | 仅含 `video_url` 的请求不会被示例代理路由到 E 池，生产须按业务扩展判流 |
+| **三池模式叠加 PD 约束** | 展开为 `E + P + D` 时，P→D 段完整继承 [Mooncake 连接器](mooncake-connector.md) 的切分与对齐规则 | 须同时满足非 MLA `TP_P % TP_D == 0`、单角色等 PD 约束 |
+| **代理会话未就绪即接流量** | `disagg_epd_proxy` 未完成 `decode_session` 初始化时收到请求 | 返回 HTTP `500`（`Decode session not initialized`）；启动探针就绪后再切流量 |
 
 ## 对照源码
 
-### 怎么开
+### 怎么开与核验要点
 
-- **快速验证 `1E + 1PD`（共享文件系统 `ECExampleConnector`）**：E 节点以 `--gpu-memory-utilization 0.01 --no-enable-prefix-caching --enable-request-id-headers` 搭配 `--ec-transfer-config '{"ec_connector":"ECExampleConnector","ec_role":"ec_producer","ec_connector_extra_config":{"shared_storage_path":"/tmp/ec_cache"}}'` 启动；PD 节点将 `ec_role` 设为 `"ec_consumer"` 并指向同一路径，再由 `disagg_epd_proxy.py` 串联入口 [S2]。
-- **`v0.30.0` 多实例 Memcache 共享缓存（`ECMemcacheConnector`）**：按如下 `--ec-transfer-config` 接入，无需修改上游 vLLM 源码：
+- **快速验证 `1E + 1PD`（`ECExampleConnector`）**：E 节点加 `--gpu-memory-utilization 0.01 --no-enable-prefix-caching --enable-request-id-headers --mm-processor-cache-gb 0`，配 `--ec-transfer-config '{"ec_connector":"ECExampleConnector","ec_role":"ec_producer","ec_connector_extra_config":{"shared_storage_path":"/tmp/ec_cache"}}'`；PD 节点改为 `ec_consumer` 并由 `disagg_epd_proxy.py` 串联[S2][C8]。
+- **`v0.30.0` 多实例 Memcache 共享缓存（`ECMemcacheConnector`）**[C7]：
 
 ```json
 {
@@ -160,26 +155,9 @@ file: epd-fig-ec-connector
 }
 ```
 
-### 会报什么错
-
-| 拦截位置 | 触发条件 | 实际报错或行为 |
-|---|---|---|
-| `_get_recv_buffer_tokens` | 未传 `ec_transfer_config` 或 `recv_buffer_tokens` 非整数 / 越出 `[2048, max_num_batched_tokens]` | 立即抛出 `ValueError` 拒绝启动 |
-| `AscendECMooncakeConnector.__init__`（`main`） | 传入既非 `SCHEDULER` 也非 `WORKER` 的非法 `role` | 抛出 `ValueError: Unknown EC connector role` |
-| `disagg_epd_proxy.forward_non_stream` | 代理未完成 `decode_session` 初始化即收到流量 | 返回 `HTTPException(status_code=500, detail="Decode session not initialized")` |
-
-### 版本差异
-
-| 核验维度 | `v0.23.0 (2c59ff10)` | `v0.26.0rc (2ed6cbba)` | `v0.30.0 (c09d3e20)` | `main (8d6180e2)` |
-|---|---|---|---|---|
-| 昇腾内置 `ECConnector` 实现 | 无独立 `vllm_ascend/distributed/ec_transfer/`，沿用上游 `ECExampleConnector` 配合 `MooncakeLayerwiseConnector` | 与 `v0.23.0` 一致 | **新增 `ECMemcacheConnector`**（`ec_memcache_connector.py`），接入 `MemcacheBackend` 与注册 NPU `recv_buffer` | **新增 `AscendECMooncakeConnector`**（`ec_connector/mooncake/`）与 CPU `ECConnector`（`ec_connector/cpu/`），并保留 `ECMemcacheConnector` |
-| E 节点早退与代理分流 | 已支持 `ec_producer` 执行完 `_execute_mm_encoder` 早退及 `disagg_epd_proxy.py` 双路径分流 | 与 `v0.23.0` 一致 | 延续早退机制与 `1E+1PD` / `1E+1P+1D` 双部署脚本，文档补充 `--mm-processor-cache-gb 0` 跨进程提示 | 延续早退与代理架构，数据面切换至 Mooncake EC 异步拉取（`async_store_get.py`） |
-
 ### 源码位置
 
-以下编号与页首 `sources` 列表一一对应：
-
-- **官方特性指南与推导**：EPD 分离三大收益（独立扩缩、降纯文本 TTFT、跨进程缓存复用）见 `epd_disaggregation.md:1-36` [S1]；`1E+1PD` / `1E+1P+1D` 部署结构、代理策略、`MooncakeLayerwiseConnector` 衔接及 `--mm-processor-cache-gb 0` 限制见同文档 `39-85` 行 [S2]。文中单图 `256` 视觉 token 对应 `2 MiB` 嵌入与 `Qwen3-8B` 36 层 GQA `36 MiB` / `4.5 GiB` KV 传输体量对照按形状与字节宽直接推导 [D]。
-- **上游 `ECConnector` 抽象与调度钩子**：`ECConnectorRole`、`ECConnectorMetadata` 与 `ECConnectorBase` 双角色接口见 `vllm/distributed/ec_transfer/ec_connector/base.py:1-90` [C3]；共享文件系统示例连接器 `ECExampleConnector` 见 `example_connector.py:50-65` [C4]；调度器校验远端编码缓存就绪 `ensure_cache_available` 见 `scheduler.py:646-652` [C5]。
-- **昇腾 E 节点早退、`ECMemcacheConnector` 与部署脚本**：E 节点仅跑 `_execute_mm_encoder` 并返回空输出见 `model_runner_v1.py:2311-2320` [C6]；`v0.30.0` 新增 `ECMemcacheConnector`、缓冲区 `[2048, max_num_batched_tokens]` 校验与 `register_buffer` 注册见 `ec_memcache_connector.py:1-130` [C7]；`1E+1PD` 启动参数（含 `--gpu-memory-utilization 0.01`）见 `disagg_1e1pd_example.sh:86-140` [C8]；示例代理 `has_mm_input` 识别 `image_url`/`audio_url`/`input_audio` 见 `disagg_epd_proxy.py:312-321` [C13]，多路径分流 `fanout_encoder_primer` → `maybe_prefill` → Decode 见同文件 `402-436` 行 [C9]。
-- **跨版本核验锚点**：`v0.23.0` 与 `v0.26.0rc` 既有 EPD 指南分别见两分支 `epd_disaggregation.md` [S10][S11]；`main` 新增 `AscendECMooncakeConnector` 角色封装见 `ec_connector/mooncake/connector.py:1-48` [C12]；经四版本树清单确认 `ec_transfer/` 目录自 `v0.30.0` 新增并在 `main` 扩展至 `mooncake/` 与 `cpu/` [D]。
+- **官方指南与体量推导**：EPD 三大收益与 `1E+1PD` / `1E+1P+1D` 部署要点及 `--mm-processor-cache-gb 0` 限制见 `epd_disaggregation.md`[S1][S2]；单图 `256` 视觉 token 对应 `2 MiB` 嵌入与 `Qwen3-8B` 36 层 GQA `36 MiB` / `4.5 GiB` KV 对比按形状与字节宽直接推导[D]。
+- **上游 `ECConnector` 与调度钩子**：`ECConnectorRole` / `ECConnectorMetadata` / `ECConnectorBase` 见 `ec_connector/base.py`[C3]；示例共享盘连接器见 `example_connector.py`[C4]；调度器核验远端编码缓存就绪见 `scheduler.py`[C5]。
+- **昇腾 E 节点早退、`ECMemcacheConnector` 与示例代理（`v0.30.0`）**：E 节点仅跑 `_execute_mm_encoder` 早退见 `model_runner_v1.py`[C6]；`ECMemcacheConnector` 接收缓冲区间校验与 `register_buffer` 见 `ec_memcache_connector.py`[C7]；`1E+1PD` 启动脚本与 `disagg_epd_proxy.py` 判流/三跳转发见官方示例[C8][C9][C10]。
+- **待核边界**：跨机多节点高并发图文混跑下，`ECMemcacheConnector` 与 `AscendECMooncakeConnector` 在不同图像分辨率与缓存命中率下的端到端 TTFT 收益及 E/P/D 最优配比尚缺实机压测[I]。

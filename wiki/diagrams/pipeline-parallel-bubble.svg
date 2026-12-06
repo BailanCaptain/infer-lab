@@ -119,5 +119,5 @@
 
 <!-- Bottom Rule Strip -->
 <rect x="14" y="474" width="872" height="34" rx="7" fill="#ece9df" stroke="#d8d8cf" stroke-width="1.2"/>
-<text x="450" y="496" text-anchor="middle" font-size="12.5" font-weight="700" fill="#17211f">在途微批门槛：in-flight ≥ PP 才可能填满；vLLM 默认 max_concurrent_batches = pp_size（异步调度 + V2 Runner 扩为 pp_size + 1）</text>
+<text x="450" y="496" text-anchor="middle" font-size="12" font-weight="700" fill="#17211f">在途微批门槛：同时在途微批 ≥ 段数 PP 才可填满；默认并发批数 = pp_size（异步调度配二代运行器 V2 为 pp_size + 1）</text>
 </svg>

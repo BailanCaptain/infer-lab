@@ -12,7 +12,7 @@
   <rect x="48" y="138" width="226" height="112" rx="4" fill="#e8edff"/>
   <text x="161" y="64" text-anchor="middle" font-size="14.5" font-weight="700" fill="#3a4f93">木桶 1 · NPU 上限</text>
   <text x="161" y="102" text-anchor="middle" font-size="13.5" fill="#4d5652">可用显存 ÷ 设备页字节</text>
-  <text x="161" y="124" text-anchor="middle" font-size="13.5" fill="#66716d">（仅含 indexer，不含主 KV）</text>
+  <text x="161" y="124" text-anchor="middle" font-size="13" fill="#66716d">（仅含索引缓存，不含主键值）</text>
   <text x="161" y="196" text-anchor="middle" font-size="14" font-weight="700" fill="#3a4f93">显存可容纳块数较高</text>
   <text x="161" y="220" text-anchor="middle" font-size="13.5" fill="#4d5652">热缓冲另占定额显存</text>
 
@@ -22,10 +22,10 @@
   <rect x="336" y="138" width="228" height="28" rx="3" fill="#fff0e9" stroke="#b54237" stroke-width="1.2" stroke-dasharray="3 2"/>
   <text x="450" y="157" text-anchor="middle" font-size="13.5" font-weight="700" fill="#8f3229">先扣每层 6 MiB（3×2MiB 对齐）</text>
   <rect x="336" y="168" width="228" height="82" rx="4" fill="#f7e7f2"/>
-  <text x="450" y="96" text-anchor="middle" font-size="14.5" font-weight="700" fill="#7a3a6a">木桶 2 · DRAM 上限（瓶颈示意）</text>
+  <text x="450" y="96" text-anchor="middle" font-size="14" font-weight="700" fill="#7a3a6a">木桶 2 · 主机内存 DRAM 上限（瓶颈）</text>
   <text x="450" y="118" text-anchor="middle" font-size="13.5" fill="#8f3229">默认 dram_size_per_dp_GB = 110</text>
   <text x="450" y="204" text-anchor="middle" font-size="14" font-weight="700" fill="#7a3a6a">limiting_factor = dram</text>
-  <text x="450" y="228" text-anchor="middle" font-size="13.5" fill="#8f3229">DRAM &lt; NPU 时日志打印告警！</text>
+  <text x="450" y="228" text-anchor="middle" font-size="13.5" fill="#8f3229">主机内存 &lt; 显存上限时打印告警！</text>
 
   <!-- Bucket 3: Workload (medium: y=102..254, h=152) -->
   <rect x="622" y="102" width="234" height="152" rx="6" fill="none" stroke="#087f73" stroke-width="1.6"/>
@@ -33,12 +33,12 @@
   <text x="739" y="92" text-anchor="middle" font-size="14.5" font-weight="700" fill="#065f56">木桶 3 · 工作负载上限</text>
   <text x="739" y="125" text-anchor="middle" font-size="13.5" fill="#4d5652">满长块数 × 最大并发 + 1 空块</text>
   <text x="739" y="196" text-anchor="middle" font-size="14" font-weight="700" fill="#065f56">避免超额预分配</text>
-  <text x="739" y="220" text-anchor="middle" font-size="13.5" fill="#4d5652">同 DP 组 TP 卡共用 DRAM</text>
+  <text x="739" y="220" text-anchor="middle" font-size="12.5" fill="#4d5652">同数据并行组内各张量并行卡共用</text>
 
   <!-- Horizontal min water level line across all 3 buckets at y=134 -->
   <line x1="16" y1="134" x2="884" y2="134" stroke="#b54237" stroke-width="2" stroke-dasharray="6 4"/>
   <rect x="16" y="266" width="868" height="32" rx="5" fill="#fff0e9" stroke="#b54237" stroke-width="1.2"/>
-  <text x="450" y="287" text-anchor="middle" font-size="13.5" font-weight="700" fill="#8f3229">最终可用块数 = min(NPU, DRAM, Workload)：卸载是把容量瓶颈从显存搬到主机内存，不是消除容量约束</text>
+  <text x="450" y="287" text-anchor="middle" font-size="13.5" font-weight="700" fill="#8f3229">最终可用块数 = min(显存上限, 主机内存上限, 工作负载上限)：卸载是把容量瓶颈搬到主机，不是消除容量约束</text>
 
   <!-- Divider -->
   <line x1="16" y1="312" x2="884" y2="312" stroke="#d8d8cf" stroke-width="1.4" stroke-dasharray="6 4"/>
@@ -46,7 +46,7 @@
   <!-- Section 2: Default Copy-SFA Hot Buffer & Hard Guards -->
   <circle cx="24" cy="336" r="12" fill="#087f73"/>
   <text x="24" y="340.5" text-anchor="middle" font-size="12.5" font-weight="700" fill="#ffffff">2</text>
-  <text x="44" y="342" font-size="16" font-weight="700" fill="#17211f">默认融合 LIM + Copy-SFA 热槽构成与硬性运行约束（v0.30.0 / main）</text>
+  <text x="44" y="342" font-size="15.5" font-weight="700" fill="#17211f">默认热槽管理 LIM + 融合拷入稀疏注意力（Copy-SFA）与硬性运行约束（v0.30.0+）</text>
 
   <!-- Hot Buffer Anatomy Bar -->
   <rect x="16" y="362" width="584" height="44" rx="6" fill="#fff4cf" stroke="#c78300" stroke-width="1.5"/>
@@ -58,13 +58,13 @@
   <!-- 3 Compact Guard Pills -->
   <rect x="16" y="420" width="280" height="58" rx="6" fill="#ece9df" stroke="#b8bcb5" stroke-width="1.3"/>
   <text x="30" y="444" font-size="14" font-weight="700" fill="#17211f">精度与量化分工</text>
-  <text x="30" y="466" font-size="13.5" fill="#4d5652">主 KV 必 BF16；Indexer 可用 int8</text>
+  <text x="30" y="466" font-size="12.5" fill="#4d5652">主键值必 16 位脑浮点 BF16；索引可 int8</text>
 
   <rect x="310" y="420" width="280" height="58" rx="6" fill="#fff0e9" stroke="#b54237" stroke-width="1.3"/>
   <text x="324" y="444" font-size="14" font-weight="700" fill="#8f3229">硬件与拓扑硬拦截</text>
-  <text x="324" y="466" font-size="13.5" fill="#4d5652">仅 A3（拦 A2/950）· 仅 D 端无 CP/PP</text>
+  <text x="324" y="466" font-size="12" fill="#4d5652">仅 Atlas A3 · 仅解码 D 端，禁上下文/流水线</text>
 
   <rect x="604" y="420" width="280" height="58" rx="6" fill="#e8edff" stroke="#4c65b6" stroke-width="1.3"/>
   <text x="618" y="444" font-size="14" font-weight="700" fill="#3a4f93">互斥与多服务端口</text>
-  <text x="618" y="466" font-size="13.5" fill="#4d5652">拒 PreemptOffload · main 端口基址 8500</text>
+  <text x="618" y="466" font-size="12.5" fill="#4d5652">禁抢占卸载 · v0.34.0+ 端口基址 8500</text>
 </svg>

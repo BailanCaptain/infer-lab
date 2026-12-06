@@ -1,13 +1,13 @@
 mode: native-svg
 id: inference-correctness-troubleshooting-fig-triage-funnel
 caption: >-
-  输出异常四级收窄漏斗：第 1 关用 token 编号格对齐输入（如 [11,23,7] vs [11,23,9,7]）；第 2 关切贪心（temp < 1e-5）核对共同前缀的 raw logits 与后处理分数；第 3 关用四组单变量 A/B 开关隔离缓存、批不变、图模式与量化/PD 传输；第 4 关按稳定复现与线上偶发分流至 MSProbe 逐层二分与 main MRV2 Runtime Guard。
+  输出异常四级收窄漏斗：第 1 关用词元编号格核对模型真正收到的输入（如 [11,23,7] 对照 [11,23,9,7]）；第 2 关切贪心采样（温度 < 1e-5）锁住首次分歧前的共同前缀，对照原始打分与后处理打分；第 3 关用四组单变量受控对照隔离历史缓存、批形状、静态图回放与量化/多卡并行/跨机交接；第 4 关按离线稳定复现与线上偶发分流至 MSProbe 逐层二分与 v0.32.0rc+ 二代运行器 Runtime Guard。
 size: [900, 500]
 pins:
-  - source: 'vllm@ced6857a:vllm/v1/sample/sampler.py#L225-L315'
+  - source: 'vllm@ced6857a:vllm/v1/sample/sampler.py#L240-L310'
     symbols:
       - sample
-      - greedy
+      - greedy_sample
   - source: 'vllm@ced6857a:vllm/entrypoints/openai/chat_completion/serving.py#L130-L170'
     symbols:
       - tool_parser
@@ -16,10 +16,10 @@ pins:
     symbols:
       - stop_buffer_length
       - min_tokens
-  - source: 'vllm-ascend@8d6180e2:vllm_ascend/observability/runtime_guard/hooks.py#L15-L145'
+  - source: 'vllm-ascend@8b228fa5:vllm_ascend/observability/runtime_guard/hooks.py#L55-L155'
     symbols:
       - runtime_guard_step
       - runtime_guard_sample_tokens
-  - source: 'vllm-ascend@8d6180e2:vllm_ascend/observability/runtime_guard/detector/manager.py#L55-L95'
+  - source: 'vllm-ascend@8b228fa5:vllm_ascend/observability/runtime_guard/detector/manager.py#L55-L95'
     symbols:
       - DetectorManager

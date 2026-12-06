@@ -15,7 +15,7 @@ pins:
       - _finish_dcp_gather
       - keep_view
       - enable_sfa_dcp_force_tmajor_restore
-  - source: 'vllm-ascend@8d6180e2:vllm_ascend/attention/context_parallel/sfa_cp.py#L959-L979'
+  - source: 'vllm-ascend@9228f19e:vllm_ascend/attention/context_parallel/sfa_cp.py#L960-L980'
     symbols:
       - _finish_dcp_packed_gather
       - _finish_dcp_gather

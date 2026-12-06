@@ -154,7 +154,7 @@ export function WorkbenchTopShell({
         <div className="wt-shared-env" data-testid="workbench-shared-env-bar">
           <span className="wt-shared-env-label">
             <Cpu size={14} aria-hidden="true" />
-            <span>共享环境</span>
+            <span>{activeTab === "calculator" ? "规则基线" : "共享环境"}</span>
           </span>
           <label className="wt-shared-env-select-wrap" aria-label="共享版本基线">
             <select
@@ -169,34 +169,42 @@ export function WorkbenchTopShell({
               <option value="main">main</option>
             </select>
           </label>
-          <label className="wt-shared-env-select-wrap" aria-label="共享昇腾卡型">
-            <select
-              className="wt-shared-select"
-              data-testid="shared-env-card"
-              value={sharedEnv.cardId}
-              onChange={(e) => onUpdateEnv({ cardId: e.target.value as AscendCalcCardId })}
-            >
-              {ASCEND_CALC_CARDS.map((card) => (
-                <option key={card.id} value={card.id}>
-                  {card.shortName} ({card.hbmGiB}G)
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="wt-shared-env-select-wrap" aria-label="共享参考模型">
-            <select
-              className="wt-shared-select"
-              data-testid="shared-env-model"
-              value={sharedEnv.modelPresetId}
-              onChange={(e) => onUpdateEnv({ modelPresetId: e.target.value })}
-            >
-              {SHARED_MODEL_OPTIONS.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.label}
-                </option>
-              ))}
-            </select>
-          </label>
+          {activeTab === "calculator" ? (
+            <span className="wt-shared-env-hint" data-testid="shared-env-calc-streamlined">
+              模型与昇腾卡型已在下方算容量工作台统一收口
+            </span>
+          ) : (
+            <>
+              <label className="wt-shared-env-select-wrap" aria-label="共享昇腾卡型">
+                <select
+                  className="wt-shared-select"
+                  data-testid="shared-env-card"
+                  value={sharedEnv.cardId}
+                  onChange={(e) => onUpdateEnv({ cardId: e.target.value as AscendCalcCardId })}
+                >
+                  {ASCEND_CALC_CARDS.map((card) => (
+                    <option key={card.id} value={card.id}>
+                      {card.shortName} ({card.hbmGiB}G)
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="wt-shared-env-select-wrap" aria-label="共享参考模型">
+                <select
+                  className="wt-shared-select"
+                  data-testid="shared-env-model"
+                  value={sharedEnv.modelPresetId}
+                  onChange={(e) => onUpdateEnv({ modelPresetId: e.target.value })}
+                >
+                  {SHARED_MODEL_OPTIONS.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </>
+          )}
         </div>
 
         <div className="wt-intake-actions" data-testid="workbench-intake-strip">

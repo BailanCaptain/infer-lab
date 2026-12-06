@@ -1,3 +1,4 @@
+import { Zap } from "lucide-react";
 import { type CSSProperties, Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { sourceUrl } from "../../content/wiki/index";
 import { parseRepoRef } from "../../content/wiki/schema";
@@ -12,6 +13,7 @@ import {
   type AscendCalcCardId,
   buildCurrentPlanCliHint,
   type CalcEvidenceLevel,
+  type ColocatedAutoFixResult,
   DEFAULT_GPU_MEMORY_UTILIZATION,
   DEFAULT_MAX_NUM_BATCHED_TOKENS,
   DEFAULT_MAX_NUM_SEQS,
@@ -21,9 +23,11 @@ import {
   extractDoctorModelTraitsFromSpec,
   GIB,
   getCardMaxRanksPerNode,
+  getSmartColocatedStarterDefaults,
   type KvCacheDtype,
   MIB,
   type RooflineAnalysis,
+  solveMinimalViableColocatedPlan,
   WAVE4_DEMO_PRESETS,
   type Wave3ModelGateResult,
   type Wave4ArchitectureSummary,
@@ -34,14 +38,19 @@ import {
   EXTENDED_MODEL_PRESETS,
   type QuickModelSkeletonInput,
   type ResolvedModelSource,
+  resolveEstimatedSkeletonFromPath,
   resolveModelFromHfConfigJson,
   resolveModelFromPreset,
   resolveModelFromQuickSkeleton,
 } from "../../sim/modelspec/modelResolution";
 import {
+  applyPdPoolPatch,
   buildPdServeCliCommands,
   evaluatePdDeployPlan,
+  getSmartPdStarterDefaults,
   type PoolDeployInput,
+  sanitizePoolDeployInput,
+  solveMinimalViablePdPlan,
 } from "../../sim/modelspec/pdDeployCalculator";
 import { MODEL_PRESETS } from "../../sim/modelspec/presets";
 import {
@@ -80,7 +89,7 @@ import {
   type WeightTierMode,
 } from "./calc/ScriptImportPanel";
 import { WeightAnatomyCard } from "./calc/WeightAnatomyCard";
-import { ToolDeepLinkById, ToolDeepLinkChip } from "./ToolDeepLinkChip";
+import { ToolDeepLinkChip } from "./ToolDeepLinkChip";
 import { sharedWorkbenchEnvStore } from "./workbenchContext";
 import {
   buildCalculatorQueryParams,
@@ -1552,11 +1561,31 @@ export function resolveCanonicalRecommendedPlan(
     } else if (cand.pcpSize > 1 && (cgMode === "FULL" || cgMode === "FULL_AND_PIECEWISE")) {
       cgMode = "PIECEWISE";
     }
+    const canUseEplb = plan.card.family === "A3" || plan.card.family === "A5";
+    const epWorld = cand.tpSize * cand.dpSize * cand.pcpSize;
+    let enableEplb = cand.enableEplb;
+    let numRedundantExperts = cand.numRedundantExperts;
+    if (!cand.enableEp || !canUseEplb) {
+      enableEplb = undefined;
+      numRedundantExperts = undefined;
+    } else if (enableEplb && numRedundantExperts !== undefined && numRedundantExperts > 0) {
+      if (epWorld <= 1) {
+        enableEplb = undefined;
+        numRedundantExperts = undefined;
+      } else if (numRedundantExperts % epWorld !== 0) {
+        numRedundantExperts = Math.max(epWorld, Math.round(numRedundantExperts / epWorld) * epWorld);
+      }
+    }
+    const enableSharedExpertDp =
+      cand.enableEp && cand.tpSize > 1 && cand.enableSharedExpertDp ? true : undefined;
     return {
       ...cand,
       useV2ModelRunner: useV2,
       kvCacheDtype: kvDtype,
       cudagraphMode: cgMode,
+      enableEplb,
+      numRedundantExperts,
+      enableSharedExpertDp,
     };
   };
 
@@ -1739,6 +1768,11 @@ export function resolveCanonicalRecommendedPlan(
   if (next.cudagraphMode !== base.cudagraphMode && !(plan.card.family === "310P" && parallelChanged)) {
     parts.push(next.cudagraphMode === "NONE" ? "Eager" : `图=${next.cudagraphMode}`);
   }
+  if (next.enableEplb !== base.enableEplb || next.numRedundantExperts !== base.numRedundantExperts) {
+    parts.push(
+      next.enableEplb ? (next.numRedundantExperts ? `EPLB+${next.numRedundantExperts}` : "EPLB") : "关EPLB",
+    );
+  }
   if (!parallelChanged && Math.abs(next.gpuMemoryUtilization - base.gpuMemoryUtilization) > 1e-4) {
     parts.push(`u=${next.gpuMemoryUtilization.toFixed(2)}`);
   }
@@ -1747,7 +1781,7 @@ export function resolveCanonicalRecommendedPlan(
   }
 
   const summary = parts.join(" · ");
-  const buttonLabel = parallelChanged ? `一键应用推荐并行 (${summary})` : `一键应用推荐方案 (${summary})`;
+  const buttonLabel = `一键修成最小可行配比 (${summary})`;
   const cliHint = buildCurrentPlanCliHint(nextPlan);
   const canonicalCards = next.tpSize * next.ppSize * next.dpSize * next.pcpSize;
   const physCards = Math.ceil(canonicalCards / plan.card.diesPerPhysicalCard);
@@ -1839,11 +1873,19 @@ const DEMO_HUMAN_LABELS: Readonly<Record<Wave4DemoPreset["id"], string>> = {
 function DeployVerdictStrip({
   plan,
   canonicalRecommendation,
+  colocatedAutoFix,
   onApplyRecommended,
+  autoFixNotice,
+  estimationBadge,
+  estimationModelName,
 }: {
   plan: DeployPlanReport;
   canonicalRecommendation: CanonicalRecommendedPlan | null;
+  colocatedAutoFix?: ColocatedAutoFixResult | null | undefined;
   onApplyRecommended?: (() => void) | undefined;
+  autoFixNotice?: string | null | undefined;
+  estimationBadge?: string | null | undefined;
+  estimationModelName?: string | undefined;
 }) {
   const { q1Fit, q2Capacity, q3Roofline } = plan.fourQuestions;
   const currentPlanValid = isCurrentDeployPlanValid(plan);
@@ -1931,27 +1973,75 @@ function DeployVerdictStrip({
             : `硬件脊点 ${plan.roofline.ridgePointFlopsPerByte.toFixed(1)} FLOP/B`}
         </span>
       </div>
-      {!currentPlanValid && canonicalRecommendation && onApplyRecommended && (
-        <div className="wt-verdict-cta-bar" data-testid="calc-verdict-cta-bar">
-          <span style={{ fontSize: 13.5, color: "var(--color-ink)" }}>
-            当前配置（<strong>{formatTopologySummaryBadge(plan.inputSummary)}</strong>
-            ）无法直接启动；点击右侧按钮切换后，下方启动命令与 3D 硬件拓扑将保持一致：
+      {estimationBadge && (
+        <div className="wt-verdict-estimate-badge" data-testid="calc-verdict-estimate-badge">
+          <span className="wt-verdict-estimate-pill">{estimationBadge}</span>
+          <span>
+            当前按近似骨架（{estimationModelName ?? plan.spec.name}）估算；补齐 config.json 后可零误差复核。
           </span>
-          <button
-            type="button"
-            className="wt-assistant-btn"
-            data-testid="calc-apply-recommended-plan"
-            onClick={onApplyRecommended}
-          >
-            {canonicalRecommendation.buttonLabel}
-          </button>
+        </div>
+      )}
+      {!currentPlanValid &&
+        (canonicalRecommendation || (colocatedAutoFix?.solved && colocatedAutoFix.changed)) &&
+        onApplyRecommended && (
+          <div className="wt-verdict-cta-bar" data-testid="calc-verdict-cta-bar">
+            <span style={{ fontSize: 13, color: "var(--color-ink)" }}>
+              当前配置（<strong>{formatTopologySummaryBadge(plan.inputSummary)}</strong>
+              ）无法直接启动；一键修正后，下方启动命令与 3D 硬件拓扑将自动对齐：
+            </span>
+            <button
+              type="button"
+              className="wt-assistant-btn wt-autofix-btn"
+              data-testid="calc-apply-recommended-plan"
+              onClick={onApplyRecommended}
+            >
+              <Zap size={13} aria-hidden="true" />
+              <span>
+                {canonicalRecommendation
+                  ? canonicalRecommendation.buttonLabel
+                  : `一键修成最小可行配比${colocatedAutoFix?.changes.length ? ` (${colocatedAutoFix.changes.slice(0, 3).join(" · ")})` : ""}`}
+              </span>
+            </button>
+          </div>
+        )}
+      {currentPlanValid && autoFixNotice && (
+        <div className="wt-verdict-cta-bar is-applied" data-testid="calc-autofix-notice">
+          <span style={{ fontSize: 12.5, color: "var(--color-token)", fontWeight: 600 }}>
+            {autoFixNotice}
+          </span>
         </div>
       )}
     </div>
   );
 }
 
-function FourQuestionsGrid({
+function InlineFitAlertBox({ plan }: { plan: DeployPlanReport }) {
+  const { q1Fit } = plan.fourQuestions;
+  if (q1Fit.blockers.length === 0 && q1Fit.silentRewrites.length === 0) return null;
+  const hasBlockers = q1Fit.blockers.length > 0;
+  return (
+    <div
+      className={`wt-calc-inline-alert ${hasBlockers ? "is-danger" : "is-warn"}`}
+      data-testid="calc-inline-fit-alerts"
+      role="status"
+    >
+      {q1Fit.blockers.map((b) => (
+        <div key={b.id} className="wt-calc-inline-alert-row is-danger">
+          <strong>[阻断] {b.title}：</strong>
+          {b.message}
+          {b.remediation ? `（建议：${b.remediation}）` : ""}
+        </div>
+      ))}
+      {q1Fit.silentRewrites.map((rw) => (
+        <div key={rw.id} className="wt-calc-inline-alert-row is-warn">
+          <strong>[静默改写 {rw.param}]</strong>（{rw.fromValue} → {rw.toValue}）：{rw.message}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function LaunchCommandCard({
   plan,
   canonicalRecommendation,
   hardware3dHref,
@@ -1963,7 +2053,7 @@ function FourQuestionsGrid({
   onHandoffToDoctor?: (() => void) | undefined;
 }) {
   const [copied, setCopied] = useState(false);
-  const { q1Fit, q2Capacity, q3Roofline, q4Recommendation } = plan.fourQuestions;
+  const { q2Capacity, q4Recommendation } = plan.fourQuestions;
   const currentPlanValid = isCurrentDeployPlanValid(plan);
   const isTightBudget = currentPlanValid && q2Capacity.oomStatus === "tight_budget_oom_risk";
   const currentPlanCli = useMemo(() => buildCurrentPlanCliHint(plan), [plan]);
@@ -1977,6 +2067,110 @@ function FourQuestionsGrid({
     : (canonicalRecommendation?.rationale ?? q4Recommendation.rationale);
   const hwLinkLabel = formatHardware3dLinkLabel(plan);
   const contextualPrinciples = useMemo(() => selectContextualPrincipleWikiIds(plan), [plan]);
+
+  const handleCopyCli = () => {
+    void copyTextToClipboard(activeCli).then((ok) => {
+      if (ok) {
+        setCopied(true);
+        setTimeout(() => setCopied(false), 1800);
+      }
+    });
+  };
+
+  return (
+    <article className="wt-card wt-calc-cli-card">
+      <div className="wt-calc-cli-head">
+        <strong style={{ fontSize: 14.5 }}>
+          {currentPlanValid ? "启动命令与下一步验证" : "推荐起步拓扑与启动命令"}
+        </strong>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+          {activeCli && (
+            <button type="button" className="wt-preset-btn" onClick={handleCopyCli}>
+              {copied ? "已复制命令" : "复制命令"}
+            </button>
+          )}
+          {onHandoffToDoctor && activeCli && (
+            <button
+              type="button"
+              className="wt-preset-btn"
+              data-testid="handoff-to-doctor"
+              onClick={onHandoffToDoctor}
+            >
+              送去配置体检 →
+            </button>
+          )}
+          {hardware3dHref ? (
+            <a
+              href={hardware3dHref}
+              className={currentPlanValid ? "wt-assistant-btn" : "wt-3d-overflow-link"}
+              data-testid="calc-open-3d-hardware"
+              style={{ textDecoration: "none", display: "inline-flex", alignItems: "center" }}
+            >
+              {hwLinkLabel}
+            </a>
+          ) : (
+            <span
+              className="wt-stat-pill is-warn"
+              data-testid="calc-open-3d-hardware-cap-notice"
+              aria-disabled="true"
+              title={`3D 整机透视最多支持 ${MAX_DEPLOY_OVERLAY_RANKS.toLocaleString()} Ranks`}
+            >
+              3D 透视上限 {MAX_DEPLOY_OVERLAY_RANKS.toLocaleString()} Ranks（当前{" "}
+              {q2Capacity.currentTotalCards.toLocaleString()} Ranks，请调低并行度）
+            </span>
+          )}
+        </div>
+      </div>
+      <p style={{ margin: 0, fontSize: 13, color: "var(--color-ink-muted)" }}>{activeRationale}</p>
+      {activeCli && (
+        <pre
+          data-testid="calc-handoff-cli"
+          style={{
+            margin: 0,
+            padding: "9px 11px",
+            borderRadius: 8,
+            background: "var(--color-surface-sunken)",
+            border: "1px solid var(--color-line)",
+            fontFamily: "var(--font-mono)",
+            fontSize: 12.5,
+            whiteSpace: "pre-wrap",
+            overflowWrap: "anywhere",
+          }}
+        >
+          {activeCli}
+        </pre>
+      )}
+      {currentPlanValid && canonicalRecommendation && currentPlanCli !== canonicalRecommendation.cliHint && (
+        <p style={{ margin: 0, fontSize: 12.5, color: "var(--color-ink-muted)" }}>
+          <strong>标准整机参考：</strong>
+          {canonicalRecommendation.rationale}
+        </p>
+      )}
+      <div
+        data-testid="calc-contextual-principles"
+        style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}
+      >
+        <span style={{ fontSize: 12, fontWeight: 700, color: "var(--color-ink-muted)" }}>关联原理页：</span>
+        {contextualPrinciples.map((id) => (
+          <ToolDeepLinkChip key={`ctx-${id}`} link={resolveSafeDeepLink(id)} />
+        ))}
+        {q4Recommendation.relatedWikiIds.includes("hccl-buffer") &&
+          !contextualPrinciples.includes("hccl-buffer") && (
+            <ToolDeepLinkChip link={resolveSafeDeepLink("hccl-buffer")} />
+          )}
+      </div>
+    </article>
+  );
+}
+
+function FourQuestionsDetails({
+  plan,
+  canonicalRecommendation,
+}: {
+  plan: DeployPlanReport;
+  canonicalRecommendation: CanonicalRecommendedPlan | null;
+}) {
+  const { q1Fit, q2Capacity, q3Roofline } = plan.fourQuestions;
   const curPrecLabel = formatHumanPrecisionLabel(plan.inputSummary.weightPrecision);
   const recPrec = canonicalRecommendation?.nextState.weightPrecision;
   const recPrecLabel = recPrec ? formatHumanPrecisionLabel(recPrec) : null;
@@ -1999,128 +2193,23 @@ function FourQuestionsGrid({
         ? "显存偏紧（有 OOM 风险）"
         : q2Capacity.oomStatus;
 
-  const handleCopyCli = () => {
-    void copyTextToClipboard(activeCli).then((ok) => {
-      if (ok) {
-        setCopied(true);
-        setTimeout(() => setCopied(false), 1800);
-      }
-    });
-  };
-
   return (
     <div
       className="wt-calc-4q-grid"
       style={{
         display: "grid",
-        gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))",
+        gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
         gap: 12,
       }}
     >
-      <article
-        className="wt-card"
-        style={{ gridColumn: "1 / -1", display: "flex", flexDirection: "column", gap: 10 }}
-      >
-        <div
-          style={{
-            display: "flex",
-            flexWrap: "wrap",
-            justifyContent: "space-between",
-            alignItems: "center",
-            gap: 8,
-          }}
-        >
-          <strong style={{ fontSize: 15 }}>
-            {currentPlanValid ? "启动命令与下一步验证（可直接复制或送去体检）" : "推荐起步拓扑与启动命令"}
-          </strong>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-            {activeCli && (
-              <button type="button" className="wt-preset-btn" onClick={handleCopyCli}>
-                {copied ? "已复制命令" : "复制命令"}
-              </button>
-            )}
-            {onHandoffToDoctor && activeCli && (
-              <button
-                type="button"
-                className="wt-assistant-btn"
-                data-testid="handoff-to-doctor"
-                onClick={onHandoffToDoctor}
-              >
-                送去配置体检 →
-              </button>
-            )}
-            {hardware3dHref ? (
-              <a
-                href={hardware3dHref}
-                className={currentPlanValid ? "wt-assistant-btn" : "wt-3d-overflow-link"}
-                data-testid="calc-open-3d-hardware"
-                style={{ textDecoration: "none", display: "inline-flex", alignItems: "center" }}
-              >
-                {hwLinkLabel}
-              </a>
-            ) : (
-              <span
-                className="wt-stat-pill is-warn"
-                data-testid="calc-open-3d-hardware-cap-notice"
-                aria-disabled="true"
-                title={`3D 整机透视最多支持 ${MAX_DEPLOY_OVERLAY_RANKS.toLocaleString()} Ranks`}
-              >
-                3D 透视上限 {MAX_DEPLOY_OVERLAY_RANKS.toLocaleString()} Ranks（当前{" "}
-                {q2Capacity.currentTotalCards.toLocaleString()} Ranks，请调低并行度）
-              </span>
-            )}
-          </div>
-        </div>
-        <p style={{ margin: 0, fontSize: 13.5, color: "var(--color-ink)" }}>{activeRationale}</p>
-        {activeCli && (
-          <pre
-            data-testid="calc-handoff-cli"
-            style={{
-              margin: 0,
-              padding: "10px 12px",
-              borderRadius: 8,
-              background: "var(--color-surface-sunken)",
-              border: "1px solid var(--color-line)",
-              fontFamily: "var(--font-mono)",
-              fontSize: 13,
-              whiteSpace: "pre-wrap",
-              overflowWrap: "anywhere",
-            }}
-          >
-            {activeCli}
-          </pre>
-        )}
-        {currentPlanValid &&
-          canonicalRecommendation &&
-          currentPlanCli !== canonicalRecommendation.cliHint && (
-            <p style={{ margin: 0, fontSize: 12.5, color: "var(--color-ink-muted)" }}>
-              <strong>标准整机参考：</strong>
-              {canonicalRecommendation.rationale}
-            </p>
-          )}
-        <div
-          data-testid="calc-contextual-principles"
-          style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}
-        >
-          <span style={{ fontSize: 12.5, fontWeight: 700, color: "var(--color-ink-muted)" }}>
-            关联必读原理页：
-          </span>
-          {contextualPrinciples.map((id) => (
-            <ToolDeepLinkById key={`ctx-${id}`} pageId={id} />
-          ))}
-          {q4Recommendation.relatedWikiIds.includes("hccl-buffer") &&
-            !contextualPrinciples.includes("hccl-buffer") && <ToolDeepLinkById pageId="hccl-buffer" />}
-        </div>
-      </article>
-
       <article className="wt-card" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-          <strong style={{ fontSize: 15 }}>Q1 · 模型与精度兼容吗</strong>
+          <strong style={{ fontSize: 14.5 }}>Q1 · 模型与精度兼容吗</strong>
           <span
             style={{
               padding: "2px 9px",
               borderRadius: 999,
-              fontSize: 12.5,
+              fontSize: 12,
               fontWeight: 700,
               color: q1Tone,
               border: `1px solid ${q1Tone}`,
@@ -2135,18 +2224,18 @@ function FourQuestionsGrid({
         </div>
         <p style={{ margin: 0, fontSize: 13.5, color: "var(--color-ink)" }}>{q1Fit.summary}</p>
         {q1Fit.blockers.map((b) => (
-          <div key={b.id} style={{ fontSize: 13.5, color: "var(--color-danger)" }}>
+          <div key={b.id} style={{ fontSize: 13, color: "var(--color-danger)" }}>
             • <strong>{b.title}</strong>：{b.message}
             {b.remediation ? ` 建议：${b.remediation}` : ""}
           </div>
         ))}
         {q1Fit.silentRewrites.map((rw) => (
-          <div key={rw.id} style={{ fontSize: 13.5, color: "var(--color-warning)" }}>
+          <div key={rw.id} style={{ fontSize: 13, color: "var(--color-warning)" }}>
             • <strong>静默改写 {rw.param}</strong>（{rw.fromValue} → {rw.toValue}）：{rw.message}
           </div>
         ))}
         {q1Fit.warnings.slice(0, 3).map((w) => (
-          <div key={w.id} style={{ fontSize: 13.5, color: "var(--color-ink-muted)" }}>
+          <div key={w.id} style={{ fontSize: 13, color: "var(--color-ink-muted)" }}>
             • <strong>提示</strong>：{w.title} — {w.message}
           </div>
         ))}
@@ -2154,12 +2243,12 @@ function FourQuestionsGrid({
 
       <article className="wt-card" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-          <strong style={{ fontSize: 15 }}>Q2 · 显存装得下吗，剩多少 KV</strong>
+          <strong style={{ fontSize: 14.5 }}>Q2 · 显存装得下吗，剩多少 KV</strong>
           <span
             style={{
               padding: "2px 9px",
               borderRadius: 999,
-              fontSize: 12.5,
+              fontSize: 12,
               fontWeight: 700,
               color: q2Tone,
               border: `1px solid ${q2Tone}`,
@@ -2169,7 +2258,7 @@ function FourQuestionsGrid({
           </span>
         </div>
         <p style={{ margin: 0, fontSize: 13.5, color: "var(--color-ink)" }}>{q2Capacity.summary}</p>
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, fontSize: 13.5 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, fontSize: 13 }}>
           <span>
             当前 {curPrecLabel} 最少卡数：
             <strong>{q2Capacity.minCardsRecommended ?? "超限"}</strong>
@@ -2212,12 +2301,12 @@ function FourQuestionsGrid({
 
       <article className="wt-card" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-          <strong style={{ fontSize: 15 }}>Q3 · 跑起来卡算力还是卡带宽</strong>
+          <strong style={{ fontSize: 14.5 }}>Q3 · 跑起来卡算力还是卡带宽</strong>
           <span className="wt-stat-pill is-warn">{q3Roofline.primaryBottleneck}</span>
         </div>
         <p style={{ margin: 0, fontSize: 13.5, color: "var(--color-ink)" }}>{q3Roofline.summary}</p>
         {plan.roofline.moeRouterDilutedRows !== null && (
-          <div style={{ fontSize: 13.5, color: "var(--color-warning)" }}>
+          <div style={{ fontSize: 13, color: "var(--color-warning)" }}>
             MoE 路由稀释后单专家有效行 M_eff = {plan.roofline.moeRouterDilutedRows.toFixed(2)}（每卡{" "}
             {plan.roofline.localExpertsPerRank} 个本地专家），Decode 线性层更难爬过脊点。
           </div>
@@ -2732,13 +2821,129 @@ function ReconcileLogSection({
   );
 }
 
+const DENSE_PRESET_OPTIONS: ReadonlyArray<{ id: string; label: string }> = [
+  { id: "qwen3-0.6b", label: "Qwen3-0.6B（0.6B · Dense · GQA）" },
+  { id: "qwen3-8b", label: "Qwen3-8B（8.2B · Dense · 入门标尺）" },
+  { id: "qwen3-32b", label: "Qwen3-32B（32.8B · Dense · GQA）" },
+];
+
+const MOE_PRESET_OPTIONS: ReadonlyArray<{ id: string; label: string }> = [
+  { id: "qwen3-30b-a3b", label: "Qwen3-30B-A3B（30.5B/3.3B · MoE 128E）" },
+  { id: "qwen3-235b-a22b", label: "Qwen3-235B-A22B（235B/22B · MoE 128E）" },
+];
+
+function ModelPickerBar({
+  mode,
+  selectedValue,
+  archTag,
+  useCustomJson,
+  customEditorOpen,
+  smartNote,
+  onSelectModel,
+  onToggleCustomJson,
+  onResetToStandard,
+}: {
+  mode: "quick-screen" | "minimal" | "full";
+  selectedValue: string;
+  archTag: string | null;
+  useCustomJson: boolean;
+  customEditorOpen: boolean;
+  smartNote?: string | null | undefined;
+  onSelectModel: (value: string) => void;
+  onToggleCustomJson: () => void;
+  onResetToStandard: () => void;
+}) {
+  return (
+    <div className="wt-calc-model-picker" data-testid="calc-model-picker">
+      <div className="wt-calc-panel-head">
+        <span className="wt-calc-panel-eyebrow">① 模型与架构</span>
+        {archTag && (
+          <span className="wt-calc-arch-tag" data-testid="calc-model-arch-tag">
+            {archTag}
+          </span>
+        )}
+      </div>
+
+      <div className="wt-calc-model-row">
+        <select
+          className="wt-select wt-calc-model-select"
+          data-testid="calc-model-select"
+          aria-label="选择模型预设"
+          value={selectedValue}
+          onChange={(e) => {
+            if (e.target.value !== "__custom__") {
+              onSelectModel(e.target.value);
+            }
+          }}
+        >
+          <optgroup label="标准主线">
+            {DENSE_PRESET_OPTIONS.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.label}
+              </option>
+            ))}
+          </optgroup>
+          <optgroup label="MoE">
+            {MOE_PRESET_OPTIONS.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.label}
+              </option>
+            ))}
+          </optgroup>
+          {mode === "full" && (
+            <optgroup label="异构 MLA·KDA·Engram">
+              {WAVE4_DEMO_PRESETS.map((demo) => (
+                <option key={demo.id} value={`wave4:${demo.id}`}>
+                  {DEMO_HUMAN_LABELS[demo.id]}
+                </option>
+              ))}
+            </optgroup>
+          )}
+          {selectedValue === "__custom__" && (
+            <option value="__custom__">自定义 HuggingFace config.json</option>
+          )}
+        </select>
+
+        <button
+          type="button"
+          data-testid="calc-toggle-custom-json"
+          className={`wt-preset-btn wt-calc-json-btn${useCustomJson && selectedValue === "__custom__" ? " is-active" : ""}`}
+          title="拖拽或粘贴 HuggingFace config.json 原文"
+          onClick={onToggleCustomJson}
+        >
+          {customEditorOpen ? "收起 JSON" : "+ config.json"}
+        </button>
+
+        {useCustomJson && selectedValue === "__custom__" && !customEditorOpen && (
+          <button
+            type="button"
+            className="wt-preset-btn wt-calc-json-btn"
+            onClick={onResetToStandard}
+            title="恢复默认 Qwen3-8B 内置预设"
+          >
+            恢复预设
+          </button>
+        )}
+      </div>
+
+      {mode === "full" && (
+        <p className="wt-calc-smart-hint" data-testid="calc-smart-starter-hint">
+          {smartNote ?? "切换模型或切入 PD 模式时自动带入可行起步精度与并行，避免满屏爆红 OOM。"}
+        </p>
+      )}
+    </div>
+  );
+}
+
 function CalcControlsBar({
   mode,
+  compact = false,
   state,
   isMoe,
   onPatch,
 }: {
   mode: "quick-screen" | "minimal" | "full";
+  compact?: boolean | undefined;
   state: CalcState;
   isMoe: boolean;
   onPatch: (patch: Partial<CalcState>) => void;
@@ -2746,6 +2951,182 @@ function CalcControlsBar({
   const externalMaxLenToken = `${state.autoMaxModelLen ?? ""}:${state.maxModelLen}`;
   const [maxLenDraftState, setMaxLenDraftState] = useState<{ token: string; value: string } | null>(null);
   const activeMaxLenDraft = maxLenDraftState?.token === externalMaxLenToken ? maxLenDraftState.value : null;
+
+  if (compact && mode === "full") {
+    return (
+      <div className="wt-calc-controls-compact" data-testid="calc-controls-compact">
+        <div className="wt-calc-panel-head">
+          <span className="wt-calc-panel-eyebrow">② 机器、精度与并行</span>
+          <span className="wt-calc-panel-meta mono">
+            共 {state.tpSize * state.ppSize * state.dpSize * state.pcpSize} 逻辑卡
+          </span>
+        </div>
+
+        <div className="wt-calc-grid-2">
+          <label className="wt-field" style={{ minWidth: 0 }}>
+            <span className="wt-field-label">昇腾硬件卡型</span>
+            <select
+              className="wt-select"
+              data-testid="calc-card-select"
+              value={state.cardId}
+              onChange={(e) => onPatch({ cardId: e.target.value as AscendCalcCardId })}
+            >
+              {ASCEND_CALC_CARDS.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="wt-field" style={{ minWidth: 0 }}>
+            <span className="wt-field-label">权重精度</span>
+            <select
+              className="wt-select"
+              data-testid="calc-precision-select"
+              value={state.weightPrecision}
+              onChange={(e) =>
+                onPatch({ weightPrecision: e.target.value as WeightPrecision, activationDtype: undefined })
+              }
+            >
+              {PRECISION_OPTIONS.map((p) => (
+                <option key={p.value} value={p.value}>
+                  {p.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+
+        <div className="wt-field" style={{ minWidth: 0 }}>
+          <span className="wt-field-label">张量并行 TP（卡数）</span>
+          <div className="wt-segmented" style={{ padding: 2 }}>
+            {Array.from(new Set([1, 2, 4, 8, 16, state.tpSize]))
+              .sort((a, b) => a - b)
+              .map((tp) => (
+                <button
+                  key={tp}
+                  type="button"
+                  data-testid={`calc-tp-${tp}`}
+                  className={`wt-seg-btn${state.tpSize === tp ? " is-active" : ""}`}
+                  style={{ padding: "4px 9px", flex: "1 1 0" }}
+                  onClick={() => onPatch({ tpSize: tp })}
+                >
+                  {tp}
+                </button>
+              ))}
+          </div>
+        </div>
+
+        <div className="wt-calc-parallel-mini">
+          <label className="wt-field" style={{ minWidth: 0 }}>
+            <span className="wt-field-label">PP</span>
+            <select
+              className="wt-select"
+              data-testid="calc-quick-pp"
+              value={state.ppSize}
+              onChange={(e) => onPatch({ ppSize: Number(e.target.value) })}
+            >
+              {Array.from(new Set([1, 2, 4, 8, state.ppSize]))
+                .sort((a, b) => a - b)
+                .map((n) => (
+                  <option key={n} value={n}>
+                    PP={n}
+                  </option>
+                ))}
+            </select>
+          </label>
+
+          <label className="wt-field" style={{ minWidth: 0 }}>
+            <span className="wt-field-label">DP</span>
+            <select
+              className="wt-select"
+              data-testid="calc-quick-dp"
+              value={state.dpSize}
+              onChange={(e) => onPatch({ dpSize: Number(e.target.value) })}
+            >
+              {Array.from(new Set([1, 2, 4, 8, state.dpSize]))
+                .sort((a, b) => a - b)
+                .map((n) => (
+                  <option key={n} value={n}>
+                    DP={n}
+                  </option>
+                ))}
+            </select>
+          </label>
+
+          {isMoe ? (
+            <label className="wt-checkbox-label" style={{ alignSelf: "end", justifyContent: "center" }}>
+              <input
+                type="checkbox"
+                data-testid="calc-ep-checkbox"
+                checked={state.enableEp}
+                onChange={(e) => onPatch({ enableEp: e.target.checked })}
+              />
+              <span>开启 EP</span>
+            </label>
+          ) : (
+            <div className="wt-calc-dense-tag" title="稠密模型无需专家并行">
+              Dense 全参
+            </div>
+          )}
+        </div>
+
+        <div className="wt-calc-grid-2">
+          <label className="wt-field" style={{ minWidth: 0 }}>
+            <span className="wt-field-label">显存预算 u = {state.gpuMemoryUtilization.toFixed(2)}</span>
+            <input
+              type="range"
+              min={0.7}
+              max={0.98}
+              step={0.01}
+              value={state.gpuMemoryUtilization}
+              onChange={(e) =>
+                onPatch({
+                  gpuMemoryUtilization: Math.min(0.99, Math.max(0.1, Number(e.target.value) || 0.9)),
+                })
+              }
+              style={{ accentColor: "var(--color-accent)", height: 36 }}
+            />
+          </label>
+
+          <label className="wt-field" style={{ minWidth: 0 }}>
+            <span className="wt-field-label">目标上下文长度</span>
+            <input
+              className="wt-input"
+              type={state.autoMaxModelLen || activeMaxLenDraft !== null ? "text" : "number"}
+              min={state.autoMaxModelLen || activeMaxLenDraft !== null ? undefined : 1}
+              max={state.autoMaxModelLen || activeMaxLenDraft !== null ? undefined : 1048576}
+              step={state.autoMaxModelLen || activeMaxLenDraft !== null ? undefined : 1024}
+              value={activeMaxLenDraft ?? state.autoMaxModelLen ?? state.maxModelLen}
+              onBlur={() => setMaxLenDraftState(null)}
+              onChange={(e) => {
+                const rawVal = e.target.value;
+                const trimmed = rawVal.trim().toLowerCase();
+                if (trimmed === "auto" || trimmed === "-1") {
+                  setMaxLenDraftState(null);
+                  onPatch({ autoMaxModelLen: trimmed });
+                } else if (/^\d+$/.test(trimmed)) {
+                  const parsedNum = Number(trimmed);
+                  if (Number.isSafeInteger(parsedNum) && parsedNum >= 1) {
+                    setMaxLenDraftState(null);
+                    const boundedNum = Math.min(1_048_576, parsedNum);
+                    onPatch(
+                      state.autoMaxModelLen
+                        ? { autoMaxModelLen: undefined, maxModelLen: boundedNum }
+                        : { maxModelLen: boundedNum },
+                    );
+                  }
+                } else {
+                  setMaxLenDraftState({ token: externalMaxLenToken, value: rawVal });
+                }
+              }}
+            />
+          </label>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="wt-controls-bar wt-calc-controls">
@@ -3459,7 +3840,7 @@ function mergeImportedScriptIntoPool(
 ): PoolDeployInput {
   const p = script.extractedParams;
   const nextCard = cardOverride ?? p.suggestedCardId ?? prev.cardId;
-  return {
+  return sanitizePoolDeployInput({
     ...prev,
     cardId: nextCard,
     ...(p.weightPrecision ? { weightPrecision: p.weightPrecision } : {}),
@@ -3489,7 +3870,7 @@ function mergeImportedScriptIntoPool(
     hcclBuffsizeMiB: p.hcclBuffsizeMiB,
     ...(p.blockSize !== undefined ? { blockSize: p.blockSize, userSpecifiedBlockSize: true } : {}),
     visibleDevices: p.visibleDevices,
-  };
+  });
 }
 
 function resolveOverlayModelKeyForPlan(
@@ -3520,6 +3901,87 @@ function resolveOverlayModelKeyForPlan(
   if (plan.wave4Arch.hasKda) return "custom-kda";
   if (plan.isMoe) return "custom-moe";
   return "custom-dense";
+}
+
+function isSameQuickSkeleton(a: QuickModelSkeletonInput, b: QuickModelSkeletonInput): boolean {
+  return (
+    a.totalParamsB === b.totalParamsB &&
+    a.numLayers === b.numLayers &&
+    a.hiddenSize === b.hiddenSize &&
+    a.numAttentionHeads === b.numAttentionHeads &&
+    a.numKvHeads === b.numKvHeads &&
+    (a.headDim ?? Math.floor(a.hiddenSize / Math.max(1, a.numAttentionHeads))) ===
+      (b.headDim ?? Math.floor(b.hiddenSize / Math.max(1, b.numAttentionHeads))) &&
+    a.archKind === b.archKind &&
+    (a.numExperts ?? 0) === (b.numExperts ?? 0) &&
+    (a.numExpertsPerTok ?? 0) === (b.numExpertsPerTok ?? 0) &&
+    (a.kvLoraRank ?? 0) === (b.kvLoraRank ?? 0) &&
+    (a.qkRopeHeadDim ?? 0) === (b.qkRopeHeadDim ?? 0) &&
+    (a.vocabSize ?? 151936) === (b.vocabSize ?? 151936)
+  );
+}
+
+export function resolveScriptModelSource(input: {
+  topology: "colocated" | "pd";
+  importedBundle: ReturnType<typeof importDeployScripts> | null;
+  weightTierMode: WeightTierMode;
+  extendedPresetId: string;
+  scriptConfigJson: string;
+  quantDescJson: string;
+  skeleton: QuickModelSkeletonInput;
+}): { resolved: ResolvedModelSource | null; error: string | null } {
+  const {
+    topology,
+    importedBundle,
+    weightTierMode,
+    extendedPresetId,
+    scriptConfigJson,
+    quantDescJson,
+    skeleton,
+  } = input;
+  const primaryScript =
+    topology === "pd"
+      ? (importedBundle?.prefill ?? importedBundle?.decode)
+      : (importedBundle?.single ?? importedBundle?.prefill);
+  const rawModelArg = primaryScript?.rawModelArg ?? undefined;
+  const effectiveTier: "preset" | "hf-config-json" | "quick-skeleton" =
+    weightTierMode !== "auto"
+      ? weightTierMode
+      : primaryScript?.matchedPresetId
+        ? "preset"
+        : rawModelArg
+          ? "hf-config-json"
+          : "preset";
+
+  if (effectiveTier === "preset") {
+    const targetId =
+      weightTierMode === "auto" && primaryScript?.matchedPresetId
+        ? primaryScript.matchedPresetId
+        : extendedPresetId;
+    try {
+      return { resolved: resolveModelFromPreset(targetId, rawModelArg), error: null };
+    } catch {
+      return { resolved: resolveModelFromPreset("qwen3-8b", rawModelArg), error: null };
+    }
+  }
+  if (effectiveTier === "hf-config-json") {
+    const res = resolveModelFromHfConfigJson(scriptConfigJson, {
+      cliModelHint: rawModelArg,
+      quantDescriptionJson: quantDescJson.trim() ? quantDescJson : undefined,
+    });
+    return res.ok ? { resolved: res.resolved, error: null } : { resolved: null, error: res.error };
+  }
+  const estimatedFromPath = resolveEstimatedSkeletonFromPath(rawModelArg);
+  if (
+    estimatedFromPath?.pathClueGuess &&
+    isSameQuickSkeleton(estimatedFromPath.pathClueGuess.skeleton, skeleton)
+  ) {
+    return { resolved: estimatedFromPath, error: null };
+  }
+  return {
+    resolved: resolveModelFromQuickSkeleton(skeleton, rawModelArg),
+    error: null,
+  };
 }
 
 export function DeployCalculatorView({
@@ -3627,16 +4089,36 @@ export function DeployCalculatorView({
   );
   const [weightTierMode, setWeightTierMode] = useState<WeightTierMode>("auto");
   const [extendedPresetId, setExtendedPresetId] = useState<string>(defaultPreset);
+  const [scriptConfigJson, setScriptConfigJson] = useState<string>("");
   const [quantDescJson, setQuantDescJson] = useState<string>("");
   const [skeleton, setSkeleton] = useState<QuickModelSkeletonInput>(DEFAULT_SKELETON_INPUT);
-  const [pdConnector, setPdConnector] = useState<SupportedPdConnector>("MooncakeConnectorV1");
-  const [pdPrefillInflightTokens, setPdPrefillInflightTokens] = useState<number>(4096);
+  const initialPdStarter = useMemo(() => {
+    const token = initialWave4Demo?.id ?? defaultPreset;
+    try {
+      const resolved = resolveModelFromPreset(token);
+      return getSmartPdStarterDefaults(resolved, {
+        ...(initialQuery.cardId ? { prefillCardId: initialQuery.cardId } : {}),
+        version: initialQuery.version,
+      });
+    } catch {
+      return null;
+    }
+  }, [initialWave4Demo?.id, defaultPreset, initialQuery.cardId, initialQuery.version]);
+  const [pdConnector, setPdConnector] = useState<SupportedPdConnector>(
+    () => initialPdStarter?.connector ?? "MooncakeConnectorV1",
+  );
+  const [pdPrefillInflightTokens, setPdPrefillInflightTokens] = useState<number>(
+    () => initialPdStarter?.prefillInflightTokensPerInstance ?? 4096,
+  );
   const [pdPrefill, setPdPrefill] = useState<PoolDeployInput>(
-    () => createDefaultPdPools(initialQuery.cardId ?? "a3-die64g").prefill,
+    () => initialPdStarter?.prefill ?? createDefaultPdPools(initialQuery.cardId ?? "a3-die64g").prefill,
   );
   const [pdDecode, setPdDecode] = useState<PoolDeployInput>(
-    () => createDefaultPdPools(initialQuery.cardId ?? "a3-die64g").decode,
+    () => initialPdStarter?.decode ?? createDefaultPdPools(initialQuery.cardId ?? "a3-die64g").decode,
   );
+  const [smartStarterNote, setSmartStarterNote] = useState<string | null>(null);
+  const [autoFixNotice, setAutoFixNotice] = useState<string | null>(null);
+  const [pdAutoFixNotice, setPdAutoFixNotice] = useState<string | null>(null);
   const [linkCopied, setLinkCopied] = useState(false);
   const [shareNotice, setShareNotice] = useState<string | null>(null);
 
@@ -3719,9 +4201,11 @@ export function DeployCalculatorView({
     if (!hasCalcOverrides) {
       if (parsed.topology === "pd" || parsed.topology === "colocated") {
         setTopology(parsed.topology);
+        setSmartStarterNote(null);
       }
       if (parsed.subMode === "reconcile" || parsed.subMode === "static" || parsed.subMode === "script") {
         setSubMode(parsed.subMode);
+        setSmartStarterNote(null);
       }
       return;
     }
@@ -3733,6 +4217,9 @@ export function DeployCalculatorView({
       setTopology(parsed.topology);
     }
     setSubMode(parsed.subMode ?? "static");
+    setSmartStarterNote(null);
+    setAutoFixNotice(null);
+    setPdAutoFixNotice(null);
     if (customModel) {
       setUseCustomJson(true);
       setCustomEditorOpen(true);
@@ -3803,9 +4290,10 @@ export function DeployCalculatorView({
         setTopology(scriptPayload.topology);
         setScriptHandoffSource(scriptPayload.sourceLabel);
         if (scriptPayload.configJsonText) {
-          setCustomJsonText(scriptPayload.configJsonText);
+          setScriptConfigJson(scriptPayload.configJsonText);
           setWeightTierMode("hf-config-json");
         } else {
+          setScriptConfigJson("");
           setWeightTierMode("auto");
         }
         const ver = scriptPayload.version ?? "v0.30.0";
@@ -4068,42 +4556,15 @@ export function DeployCalculatorView({
     error: string | null;
   } => {
     if (mode !== "full" || subMode !== "script") return { resolved: null, error: null };
-    const primaryScript =
-      topology === "pd"
-        ? (importedBundle?.prefill ?? importedBundle?.decode)
-        : (importedBundle?.single ?? importedBundle?.prefill);
-    const rawModelArg = primaryScript?.rawModelArg ?? undefined;
-    const effectiveTier: "preset" | "hf-config-json" | "quick-skeleton" =
-      weightTierMode !== "auto"
-        ? weightTierMode
-        : primaryScript?.matchedPresetId
-          ? "preset"
-          : rawModelArg
-            ? "hf-config-json"
-            : "preset";
-
-    if (effectiveTier === "preset") {
-      const targetId =
-        weightTierMode === "auto" && primaryScript?.matchedPresetId
-          ? primaryScript.matchedPresetId
-          : extendedPresetId;
-      try {
-        return { resolved: resolveModelFromPreset(targetId, rawModelArg), error: null };
-      } catch {
-        return { resolved: resolveModelFromPreset("qwen3-8b", rawModelArg), error: null };
-      }
-    }
-    if (effectiveTier === "hf-config-json") {
-      const res = resolveModelFromHfConfigJson(customJsonText, {
-        cliModelHint: rawModelArg,
-        quantDescriptionJson: quantDescJson.trim() ? quantDescJson : undefined,
-      });
-      return res.ok ? { resolved: res.resolved, error: null } : { resolved: null, error: res.error };
-    }
-    return {
-      resolved: resolveModelFromQuickSkeleton(skeleton, rawModelArg),
-      error: null,
-    };
+    return resolveScriptModelSource({
+      topology,
+      importedBundle,
+      weightTierMode,
+      extendedPresetId,
+      scriptConfigJson,
+      quantDescJson,
+      skeleton,
+    });
   }, [
     mode,
     subMode,
@@ -4111,7 +4572,7 @@ export function DeployCalculatorView({
     importedBundle,
     weightTierMode,
     extendedPresetId,
-    customJsonText,
+    scriptConfigJson,
     quantDescJson,
     skeleton,
   ]);
@@ -4121,7 +4582,14 @@ export function DeployCalculatorView({
       return scriptModelResolution.resolved;
     }
     if (!gate.ok || !gate.supportedInWave3) return null;
-    const displayName = gate.spec.name || (useCustomJson ? "自定义模型" : presetId);
+    const matchedWave4 = activeWave4DemoId
+      ? WAVE4_DEMO_PRESETS.find((d) => d.id === activeWave4DemoId)
+      : undefined;
+    const displayName = matchedWave4
+      ? matchedWave4.shortLabel
+      : !useCustomJson
+        ? (MODEL_PRESETS.find((p) => p.id === presetId)?.name ?? gate.spec.name ?? presetId)
+        : gate.spec.name || "自定义模型";
     return {
       tier: useCustomJson && !activeWave4DemoId ? "hf-config-json" : "preset",
       spec: gate.spec,
@@ -4224,6 +4692,53 @@ export function DeployCalculatorView({
     }));
   };
 
+  const applySmartStarterForModel = (
+    modelArg: string | Record<string, unknown>,
+    resolvedForPd: ResolvedModelSource | null,
+    nextTopology: "colocated" | "pd" = topology,
+  ) => {
+    const starter = getSmartColocatedStarterDefaults(modelArg, {
+      cardId: state.cardId,
+      version: state.version,
+      ...(mode !== "full" ? { maxModelLen: state.maxModelLen } : {}),
+    });
+    patchState({
+      cliModelName: undefined,
+      cardId: starter.cardId,
+      weightPrecision: starter.weightPrecision,
+      activationDtype: undefined,
+      kvCacheDtype: starter.kvCacheDtype,
+      tpSize: starter.tpSize,
+      ppSize: starter.ppSize,
+      dpSize: starter.dpSize,
+      dpLocalSize: undefined,
+      pcpSize: starter.pcpSize,
+      dcpSize: starter.dcpSize,
+      enableEp: starter.enableEp,
+      enableSharedExpertDp: undefined,
+      enableEplb: undefined,
+      numRedundantExperts: undefined,
+      gpuMemoryUtilization: starter.gpuMemoryUtilization,
+      maxModelLen: starter.maxModelLen,
+      autoMaxModelLen: undefined,
+      cudagraphMode: starter.cudagraphMode,
+      useV2ModelRunner: undefined,
+    });
+    if (nextTopology === "pd" && subMode === "static" && resolvedForPd) {
+      const pdStarter = getSmartPdStarterDefaults(resolvedForPd, {
+        version: state.version,
+        connector: pdConnector,
+      });
+      setPdConnector(pdStarter.connector);
+      setPdPrefill(sanitizePoolDeployInput(pdStarter.prefill));
+      setPdDecode(sanitizePoolDeployInput(pdStarter.decode));
+      setPdPrefillInflightTokens(pdStarter.prefillInflightTokensPerInstance);
+      setSmartStarterNote(pdStarter.rationale);
+    } else {
+      setSmartStarterNote(starter.rationale);
+    }
+  };
+
   const resetToStandard = () => {
     markLocalEdit();
     setUseCustomJson(false);
@@ -4231,21 +4746,9 @@ export function DeployCalculatorView({
     setActiveWave4DemoId(null);
     setPresetId("qwen3-8b");
     setShareNotice(null);
-    patchState({
-      cliModelName: undefined,
-      tpSize: 1,
-      ppSize: 1,
-      dpSize: 1,
-      dpLocalSize: undefined,
-      pcpSize: 1,
-      dcpSize: 1,
-      enableEp: false,
-      enableSharedExpertDp: undefined,
-      enableEplb: undefined,
-      numRedundantExperts: undefined,
-      useV2ModelRunner: undefined,
-      weightPrecision: state.cardId === "310p-24g" ? "fp16" : "bf16",
-    });
+    setAutoFixNotice(null);
+    setPdAutoFixNotice(null);
+    applySmartStarterForModel("qwen3-8b", resolveModelFromPreset("qwen3-8b"));
   };
 
   const applyWave4Demo = (demo: Wave4DemoPreset) => {
@@ -4255,21 +4758,80 @@ export function DeployCalculatorView({
     setCustomEditorOpen(false);
     setActiveWave4DemoId(demo.id);
     setShareNotice(null);
-    patchState({
-      cliModelName: undefined,
-      tpSize: demo.recommendedTp,
-      ppSize: demo.recommendedPp,
-      dpSize: demo.recommendedDp,
-      dpLocalSize: undefined,
-      pcpSize: 1,
-      dcpSize: 1,
-      enableEp: demo.recommendedEnableEp,
-      enableSharedExpertDp: undefined,
-      enableEplb: undefined,
-      numRedundantExperts: undefined,
-      useV2ModelRunner: undefined,
-      weightPrecision: demo.recommendedPrecision,
-    });
+    setAutoFixNotice(null);
+    setPdAutoFixNotice(null);
+    if (subMode === "reconcile") {
+      patchState({ cliModelName: undefined });
+      return;
+    }
+    let resolvedForPd: ResolvedModelSource | null = null;
+    try {
+      resolvedForPd = resolveModelFromPreset(demo.id);
+    } catch {
+      const res = resolveModelFromHfConfigJson(JSON.stringify(demo.config));
+      resolvedForPd = res.ok ? { ...res.resolved, displayName: demo.shortLabel } : null;
+    }
+    applySmartStarterForModel(demo.id, resolvedForPd);
+  };
+
+  const handleSelectModelFromDropdown = (value: string) => {
+    if (value.startsWith("wave4:")) {
+      const demo = WAVE4_DEMO_PRESETS.find((d) => d.id === value.slice(6));
+      if (demo) applyWave4Demo(demo);
+      return;
+    }
+    const preset = MODEL_PRESETS.find((p) => p.id === value);
+    if (!preset) return;
+    markLocalEdit();
+    setUseCustomJson(false);
+    setCustomEditorOpen(false);
+    setActiveWave4DemoId(null);
+    setPresetId(preset.id);
+    setShareNotice(null);
+    setAutoFixNotice(null);
+    setPdAutoFixNotice(null);
+    if (subMode === "reconcile") {
+      const nextIsMoe = preset.id === "qwen3-30b-a3b" || preset.id === "qwen3-235b-a22b";
+      if (
+        !nextIsMoe &&
+        (state.enableEp || state.enableSharedExpertDp || state.enableEplb || state.numRedundantExperts)
+      ) {
+        patchState({
+          cliModelName: undefined,
+          enableEp: false,
+          enableSharedExpertDp: undefined,
+          enableEplb: undefined,
+          numRedundantExperts: undefined,
+        });
+      } else if (state.cliModelName !== undefined) {
+        patchState({ cliModelName: undefined });
+      }
+      return;
+    }
+    applySmartStarterForModel(preset.id, resolveModelFromPreset(preset.id));
+  };
+
+  const handleSwitchTopology = (nextTopology: "colocated" | "pd") => {
+    if (topology === nextTopology && !(nextTopology === "pd" && subMode === "reconcile")) return;
+    const nextSub = nextTopology === "pd" && subMode === "reconcile" ? "static" : subMode;
+    markLocalEdit(nextSub);
+    if (nextSub !== subMode) setSubMode(nextSub);
+    setTopology(nextTopology);
+    setAutoFixNotice(null);
+    setPdAutoFixNotice(null);
+    if (nextTopology === "pd" && nextSub === "static" && activeResolvedModel) {
+      const pdStarter = getSmartPdStarterDefaults(activeResolvedModel, {
+        version: state.version,
+        connector: pdConnector,
+      });
+      setPdConnector(pdStarter.connector);
+      setPdPrefill(sanitizePoolDeployInput(pdStarter.prefill));
+      setPdDecode(sanitizePoolDeployInput(pdStarter.decode));
+      setPdPrefillInflightTokens(pdStarter.prefillInflightTokensPerInstance);
+      setSmartStarterNote(pdStarter.rationale);
+    } else {
+      setSmartStarterNote(null);
+    }
   };
 
   const canonicalRecommendation = useMemo(
@@ -4284,9 +4846,107 @@ export function DeployCalculatorView({
     [plan, mode, topology, subMode, state],
   );
 
+  const colocatedAutoFix = useMemo(() => {
+    if (
+      !plan ||
+      mode !== "full" ||
+      topology !== "colocated" ||
+      subMode === "reconcile" ||
+      isCurrentDeployPlanValid(plan) ||
+      canonicalRecommendation !== null
+    ) {
+      return null;
+    }
+    return solveMinimalViableColocatedPlan({
+      model: plan.spec,
+      ...buildDeployViewSharedParams(state),
+    });
+  }, [plan, mode, topology, subMode, canonicalRecommendation, state]);
+
   const handleApplyRecommendedPlan = () => {
-    if (!plan || !canonicalRecommendation) return;
-    patchState(canonicalRecommendation.nextState);
+    if (!plan) return;
+    setSmartStarterNote(null);
+    if (canonicalRecommendation) {
+      patchState(canonicalRecommendation.nextState);
+      setAutoFixNotice(`已修成最小可行配比：${canonicalRecommendation.summary}`);
+      return;
+    }
+    if (colocatedAutoFix?.solved && colocatedAutoFix.changed) {
+      const p = colocatedAutoFix.patch;
+      patchState({
+        ...(p.cardId ? { cardId: p.cardId } : {}),
+        ...(p.weightPrecision ? { weightPrecision: p.weightPrecision, activationDtype: undefined } : {}),
+        ...(p.kvCacheDtype ? { kvCacheDtype: p.kvCacheDtype } : {}),
+        ...(p.tpSize !== undefined ? { tpSize: p.tpSize } : {}),
+        ...(p.ppSize !== undefined ? { ppSize: p.ppSize } : {}),
+        ...(p.dpSize !== undefined ? { dpSize: p.dpSize, dpLocalSize: undefined } : {}),
+        ...(p.pcpSize !== undefined ? { pcpSize: p.pcpSize } : {}),
+        ...(p.dcpSize !== undefined ? { dcpSize: p.dcpSize } : {}),
+        ...(p.enableEp !== undefined ? { enableEp: p.enableEp } : {}),
+        ...(p.enableSharedExpertDp !== undefined
+          ? { enableSharedExpertDp: p.enableSharedExpertDp || undefined }
+          : {}),
+        ...(p.enableEplb !== undefined ? { enableEplb: p.enableEplb || undefined } : {}),
+        ...(p.numRedundantExperts !== undefined
+          ? { numRedundantExperts: p.numRedundantExperts > 0 ? p.numRedundantExperts : undefined }
+          : {}),
+        ...(p.gpuMemoryUtilization !== undefined ? { gpuMemoryUtilization: p.gpuMemoryUtilization } : {}),
+        ...(p.maxModelLen !== undefined ? { maxModelLen: p.maxModelLen, autoMaxModelLen: undefined } : {}),
+        ...(p.enforceEager
+          ? { cudagraphMode: "NONE" as const }
+          : p.cudagraphMode
+            ? { cudagraphMode: p.cudagraphMode }
+            : {}),
+      });
+      setAutoFixNotice(colocatedAutoFix.summary);
+    }
+  };
+
+  const hasPdAnyBlocked = useMemo(() => {
+    if (!pdReport) return false;
+    const pOom = pdReport.prefillPlan.fourQuestions.q2Capacity.oomStatus;
+    const dOom = pdReport.decodePlan.fourQuestions.q2Capacity.oomStatus;
+    const pBlocked =
+      pdReport.prefillPlan.fourQuestions.q1Fit.verdict === "blocked" ||
+      (pOom !== "fits" && pOom !== "tight_budget_oom_risk") ||
+      pdReport.prefillPlan.headroomStatus === "overflow";
+    const dBlocked =
+      pdReport.decodePlan.fourQuestions.q1Fit.verdict === "blocked" ||
+      (dOom !== "fits" && dOom !== "tight_budget_oom_risk") ||
+      pdReport.decodePlan.headroomStatus === "overflow";
+    return pdReport.crossPoolChecks.verdict === "blocked" || pBlocked || dBlocked;
+  }, [pdReport]);
+
+  const pdAutoFix = useMemo(() => {
+    if (!pdReport || !hasPdAnyBlocked || !activeResolvedModel) return null;
+    const ver = isAscendTargetVersion(state.version) ? state.version : "v0.30.0";
+    return solveMinimalViablePdPlan({
+      model: activeResolvedModel,
+      version: ver,
+      connector: pdConnector,
+      prefill: pdPrefill,
+      decode: pdDecode,
+      prefillInflightTokensPerInstance: pdPrefillInflightTokens,
+    });
+  }, [
+    pdReport,
+    hasPdAnyBlocked,
+    activeResolvedModel,
+    state.version,
+    pdConnector,
+    pdPrefill,
+    pdDecode,
+    pdPrefillInflightTokens,
+  ]);
+
+  const handleApplyPdAutoFix = () => {
+    if (!pdAutoFix || !pdAutoFix.solved) return;
+    markLocalEdit();
+    setSmartStarterNote(null);
+    setPdConnector(pdAutoFix.connector);
+    setPdPrefill(sanitizePoolDeployInput(pdAutoFix.prefill));
+    setPdDecode(sanitizePoolDeployInput(pdAutoFix.decode));
+    setPdAutoFixNotice(pdAutoFix.summary);
   };
 
   const applySingleScriptToState = (text: string) => {
@@ -4303,13 +4963,26 @@ export function DeployCalculatorView({
 
   const handleSingleScriptEdit = (text: string) => {
     markLocalEdit("script");
+    const prevRawModel = importedBundle?.single?.rawModelArg ?? importedBundle?.prefill?.rawModelArg ?? null;
     setSingleScriptText(text);
     setWeightTierMode("auto");
-    applySingleScriptToState(text);
+    const ver = isAscendTargetVersion(state.version) ? state.version : "v0.30.0";
+    const nextBundle = importDeployScripts({ mode: "single", scriptText: text, version: ver });
+    const nextTarget = nextBundle.single ?? nextBundle.prefill;
+    if (nextTarget && nextTarget.rawModelArg !== prevRawModel) {
+      setScriptConfigJson("");
+    }
+    if (nextTarget) {
+      setState((prev) => mergeImportedScriptIntoCalcState(prev, nextTarget));
+      if (nextTarget.matchedPresetId) {
+        setExtendedPresetId(nextTarget.matchedPresetId);
+      }
+    }
   };
 
   const handlePrefillScriptEdit = (text: string) => {
     markLocalEdit("script");
+    const prevRawModel = importedBundle?.prefill?.rawModelArg ?? null;
     setPrefillScriptText(text);
     const ver = isAscendTargetVersion(state.version) ? state.version : "v0.30.0";
     const bundle = importDeployScripts({
@@ -4320,6 +4993,9 @@ export function DeployCalculatorView({
     });
     if (bundle.detectedConnector) setPdConnector(bundle.detectedConnector);
     if (bundle.prefill) {
+      if (bundle.prefill.rawModelArg !== prevRawModel) {
+        setScriptConfigJson("");
+      }
       setPdPrefill((prev) => mergeImportedScriptIntoPool(prev, bundle.prefill!));
       if (bundle.prefill.matchedPresetId) setExtendedPresetId(bundle.prefill.matchedPresetId);
     }
@@ -4327,6 +5003,7 @@ export function DeployCalculatorView({
 
   const handleDecodeScriptEdit = (text: string) => {
     markLocalEdit("script");
+    const prevRawModel = importedBundle?.decode?.rawModelArg ?? null;
     setDecodeScriptText(text);
     const ver = isAscendTargetVersion(state.version) ? state.version : "v0.30.0";
     const bundle = importDeployScripts({
@@ -4337,6 +5014,9 @@ export function DeployCalculatorView({
     });
     if (bundle.detectedConnector) setPdConnector(bundle.detectedConnector);
     if (bundle.decode) {
+      if (!bundle.prefill?.rawModelArg && bundle.decode.rawModelArg !== prevRawModel) {
+        setScriptConfigJson("");
+      }
       setPdDecode((prev) => mergeImportedScriptIntoPool(prev, bundle.decode!));
       if (!bundle.prefill?.matchedPresetId && bundle.decode.matchedPresetId) {
         setExtendedPresetId(bundle.decode.matchedPresetId);
@@ -4362,6 +5042,7 @@ export function DeployCalculatorView({
     const sample = SAMPLE_DEPLOY_SCRIPTS[kind];
     markLocalEdit("script");
     setWeightTierMode("auto");
+    setScriptConfigJson("");
     setScriptHandoffSource(null);
     if (kind === "pd-hetero" && sample.prefill && sample.decode) {
       setTopology("pd");
@@ -4391,10 +5072,8 @@ export function DeployCalculatorView({
     } else if (sample.single) {
       setTopology("colocated");
       setSingleScriptText(sample.single);
+      setScriptConfigJson("");
       applySingleScriptToState(sample.single);
-      if (kind === "single-unknown") {
-        setCustomJsonText("");
-      }
     }
   };
 
@@ -4659,7 +5338,7 @@ export function DeployCalculatorView({
     );
     const v2 = buildOverlayV2FromSinglePlan(plan, {
       modelKey,
-      modelDisplayName: plan.spec.name,
+      modelDisplayName: activeResolvedModel?.displayName ?? plan.spec.name,
       ...(subMode === "script" && importedBundle?.single?.extractedParams.visibleDevices
         ? { visibleDevices: importedBundle.single.extractedParams.visibleDevices }
         : {}),
@@ -4752,6 +5431,188 @@ export function DeployCalculatorView({
 
   const displayTitle = title ?? "估算要几张卡（部署算账）";
 
+  const selectedModelValue = useCustomJson
+    ? activeWave4DemoId
+      ? `wave4:${activeWave4DemoId}`
+      : "__custom__"
+    : presetId;
+
+  const activeArchTag = useMemo(() => {
+    const activePlan = topology === "pd" && pdReport ? pdReport.prefillPlan : plan;
+    if (!activePlan) return null;
+    const parts: string[] = [];
+    if (activePlan.wave4Arch.hasMla) parts.push("MLA");
+    else if (activePlan.wave4Arch.hasKda) parts.push("KDA");
+    else parts.push("GQA");
+    if (activePlan.wave4Arch.hasCsa2) parts.push("CSA2");
+    if (activePlan.wave4Arch.hasEngram) parts.push("Engram");
+    if (activePlan.isMoe) {
+      const moeLayer = activePlan.spec.layers.find((l) => l.mlp.kind === "moe");
+      const nExp = moeLayer && moeLayer.mlp.kind === "moe" ? moeLayer.mlp.numExperts : null;
+      parts.push(nExp ? `MoE ${nExp}E` : "MoE");
+    } else {
+      parts.push("Dense");
+    }
+    return parts.join(" · ");
+  }, [topology, pdReport, plan]);
+
+  const handleToggleCustomJson = () => {
+    markLocalEdit();
+    if (useCustomJson && activeWave4DemoId === null && customEditorOpen) {
+      setCustomEditorOpen(false);
+      return;
+    }
+    setActiveWave4DemoId(null);
+    setUseCustomJson(true);
+    setCustomEditorOpen(true);
+    setShareNotice(null);
+  };
+
+  const modelPickerAndEditorBlock = (
+    <div className="wt-calc-control-card">
+      <ModelPickerBar
+        mode={mode}
+        selectedValue={selectedModelValue}
+        archTag={activeArchTag}
+        useCustomJson={useCustomJson}
+        customEditorOpen={customEditorOpen}
+        smartNote={smartStarterNote}
+        onSelectModel={handleSelectModelFromDropdown}
+        onToggleCustomJson={handleToggleCustomJson}
+        onResetToStandard={resetToStandard}
+      />
+
+      {useCustomJson && customEditorOpen && (
+        <div className="wt-editor-card">
+          <div className="wt-editor-head">
+            <span className="wt-editor-title">
+              自定义 HuggingFace config.json（支持 GQA / MoE / MLA / KDA / Engram）
+            </span>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+              <button
+                type="button"
+                className="wt-preset-btn"
+                style={{ padding: "3px 10px", fontSize: 12 }}
+                onClick={() => setCustomEditorOpen(false)}
+              >
+                收起 JSON
+              </button>
+              <button
+                type="button"
+                className="wt-preset-btn"
+                style={{ padding: "3px 10px", fontSize: 12 }}
+                onClick={resetToStandard}
+              >
+                恢复内置预设
+              </button>
+            </div>
+          </div>
+          <textarea
+            className="wt-textarea wt-textarea-compact"
+            data-testid="calc-custom-config-input"
+            value={customJsonText}
+            onChange={(e) => {
+              markLocalEdit();
+              setActiveWave4DemoId(null);
+              setShareNotice(null);
+              setCustomJsonText(e.target.value);
+              if (state.cliModelName !== undefined) {
+                setState((prev) => ({ ...prev, cliModelName: undefined }));
+              }
+            }}
+            placeholder="粘贴 HuggingFace config.json 原文..."
+          />
+        </div>
+      )}
+
+      {!gate.ok && (
+        <div
+          className="wt-card"
+          data-testid="calc-gate-error"
+          role="alert"
+          style={{
+            borderColor: "var(--color-danger)",
+            background: "color-mix(in srgb, var(--color-danger) 8%, var(--color-surface-elevated))",
+            color: "var(--color-danger)",
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 10,
+          }}
+        >
+          <span>{gate.error}</span>
+          <button type="button" className="wt-preset-btn" onClick={resetToStandard}>
+            切回 Qwen3-8B
+          </button>
+        </div>
+      )}
+
+      {gate.ok && !gate.supportedInWave3 && <Wave3InterceptCard gate={gate} onReset={resetToStandard} />}
+    </div>
+  );
+
+  const scriptImportBlock = (
+    <div className="wt-calc-control-card">
+      {scriptHandoffSource && (
+        <div className="wt-handoff-banner" data-testid="calc-script-handoff-banner" role="status">
+          <span>
+            已从「<strong>{scriptHandoffSource}</strong>」带入启动脚本与机型参数，已自动解析并反算显存。
+          </span>
+          <button type="button" className="wt-preset-btn" onClick={() => setScriptHandoffSource(null)}>
+            知道了
+          </button>
+        </div>
+      )}
+      <ScriptImportPanel
+        topology={topology}
+        singleScriptText={singleScriptText}
+        prefillScriptText={prefillScriptText}
+        decodeScriptText={decodeScriptText}
+        onSingleScriptChange={handleSingleScriptEdit}
+        onPrefillScriptChange={handlePrefillScriptEdit}
+        onDecodeScriptChange={handleDecodeScriptEdit}
+        importedBundle={importedBundle}
+        onSwitchToPdFromAutoSplit={handleSwitchToPdFromAutoSplit}
+        resolvedModel={scriptModelResolution.resolved}
+        weightTierMode={weightTierMode}
+        onWeightTierModeChange={setWeightTierMode}
+        selectedPresetId={
+          weightTierMode === "auto" &&
+          (topology === "pd"
+            ? importedBundle?.prefill?.matchedPresetId
+            : importedBundle?.single?.matchedPresetId)
+            ? ((topology === "pd"
+                ? importedBundle?.prefill?.matchedPresetId
+                : importedBundle?.single?.matchedPresetId) ?? extendedPresetId)
+            : extendedPresetId
+        }
+        onSelectExtendedPreset={(nextId) => {
+          markLocalEdit("script");
+          setWeightTierMode("preset");
+          setExtendedPresetId(nextId);
+        }}
+        customConfigJson={scriptConfigJson}
+        onCustomConfigJsonChange={(json) => {
+          markLocalEdit("script");
+          setScriptConfigJson(json);
+        }}
+        quantDescJson={quantDescJson}
+        onQuantDescJsonChange={(json) => {
+          markLocalEdit("script");
+          setQuantDescJson(json);
+        }}
+        customConfigError={scriptModelResolution.error}
+        skeleton={skeleton}
+        onSkeletonChange={(nextSkel) => {
+          markLocalEdit("script");
+          setSkeleton(nextSkel);
+        }}
+        onLoadSampleScript={handleLoadSampleScript}
+      />
+    </div>
+  );
+
   return (
     <div
       className={`wt-root wt-calc-root ${embedded ? "wt-root-embedded" : "wt-root-full"}`}
@@ -4780,7 +5641,7 @@ export function DeployCalculatorView({
           {summary && <p className="wiki-tool-summary">{summary}</p>}
         </>
       ) : (
-        <header className="wt-header">
+        <header className="wt-header wt-calc-header">
           <div className="wt-header-main">
             <div className="wt-title-row">
               <h2 className="wt-title">{displayTitle}</h2>
@@ -4808,44 +5669,10 @@ export function DeployCalculatorView({
                 {shareNotice ?? (customShareGuard && !customShareGuard.ok ? customShareGuard.reason : "")}
               </p>
             )}
-            <p className="wt-subtitle">
-              {summary ??
-                "① 选模型 → ② 选卡与上下文 → ③ 看人话结论与复制命令；已有启动日志也可切到右上角「已有日志对账」核对偏差。"}
-            </p>
           </div>
           {mode === "full" && (
             <div className="wt-calc-mode-deck" data-testid="calc-mode-deck">
-              <div className="wt-segmented" role="tablist" aria-label="部署拓扑模式">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={topology === "colocated"}
-                  data-testid="calc-topology-colocated"
-                  className={`wt-seg-btn${topology === "colocated" ? " is-active" : ""}`}
-                  onClick={() => {
-                    if (topology === "colocated") return;
-                    markLocalEdit();
-                    setTopology("colocated");
-                  }}
-                >
-                  混部单池
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={topology === "pd"}
-                  data-testid="calc-topology-pd"
-                  className={`wt-seg-btn${topology === "pd" ? " is-active" : ""}`}
-                  onClick={() => {
-                    if (topology === "pd") return;
-                    markLocalEdit();
-                    setTopology("pd");
-                  }}
-                >
-                  PD 分离双池
-                </button>
-              </div>
-              <div className="wt-segmented" role="tablist" aria-label="算账模式切换">
+              <div className="wt-segmented" role="tablist" aria-label="算账入口切换">
                 <button
                   type="button"
                   role="tab"
@@ -4855,10 +5682,11 @@ export function DeployCalculatorView({
                   onClick={() => {
                     if (subMode === "static") return;
                     markLocalEdit("static", true);
+                    setSmartStarterNote(null);
                     setSubMode("static");
                   }}
                 >
-                  上线前估算（算卡数）
+                  选模型从零算
                 </button>
                 <button
                   type="button"
@@ -4869,6 +5697,7 @@ export function DeployCalculatorView({
                   onClick={() => {
                     if (subMode === "script") return;
                     markLocalEdit("script", true);
+                    setSmartStarterNote(null);
                     setSubMode("script");
                   }}
                 >
@@ -4883,10 +5712,33 @@ export function DeployCalculatorView({
                   onClick={() => {
                     if (subMode === "reconcile") return;
                     markLocalEdit("reconcile", true);
+                    setSmartStarterNote(null);
                     setSubMode("reconcile");
                   }}
                 >
-                  已有日志对账（查偏差）
+                  已有日志对账
+                </button>
+              </div>
+              <div className="wt-segmented" role="tablist" aria-label="部署拓扑模式">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={topology === "colocated"}
+                  data-testid="calc-topology-colocated"
+                  className={`wt-seg-btn${topology === "colocated" ? " is-active" : ""}`}
+                  onClick={() => handleSwitchTopology("colocated")}
+                >
+                  混部单池
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={topology === "pd"}
+                  data-testid="calc-topology-pd"
+                  className={`wt-seg-btn${topology === "pd" ? " is-active" : ""}`}
+                  onClick={() => handleSwitchTopology("pd")}
+                >
+                  PD 分离双池
                 </button>
               </div>
             </div>
@@ -4894,378 +5746,161 @@ export function DeployCalculatorView({
         </header>
       )}
 
-      {mode === "full" && subMode === "script" && (
-        <div className="wt-step-block">
-          {scriptHandoffSource && (
-            <div className="wt-handoff-banner" data-testid="calc-script-handoff-banner" role="status">
-              <span>
-                已从「<strong>{scriptHandoffSource}</strong>」带入启动脚本与机型参数，已自动解析并反算显存。
-              </span>
-              <button type="button" className="wt-preset-btn" onClick={() => setScriptHandoffSource(null)}>
-                知道了
-              </button>
-            </div>
-          )}
-          <ScriptImportPanel
-            topology={topology}
-            singleScriptText={singleScriptText}
-            prefillScriptText={prefillScriptText}
-            decodeScriptText={decodeScriptText}
-            onSingleScriptChange={handleSingleScriptEdit}
-            onPrefillScriptChange={handlePrefillScriptEdit}
-            onDecodeScriptChange={handleDecodeScriptEdit}
-            importedBundle={importedBundle}
-            onSwitchToPdFromAutoSplit={handleSwitchToPdFromAutoSplit}
-            resolvedModel={scriptModelResolution.resolved}
-            weightTierMode={weightTierMode}
-            onWeightTierModeChange={setWeightTierMode}
-            selectedPresetId={
-              weightTierMode === "auto" &&
-              (topology === "pd"
-                ? importedBundle?.prefill?.matchedPresetId
-                : importedBundle?.single?.matchedPresetId)
-                ? ((topology === "pd"
-                    ? importedBundle?.prefill?.matchedPresetId
-                    : importedBundle?.single?.matchedPresetId) ?? extendedPresetId)
-                : extendedPresetId
+      {/* A. Full PD Dual-Pool Workbench (42%/58% split inside PdDeployPanel) */}
+      {mode === "full" &&
+        topology === "pd" &&
+        subMode !== "reconcile" &&
+        (pdReport ? (
+          <PdDeployPanel
+            prefill={pdPrefill}
+            decode={pdDecode}
+            connector={pdConnector}
+            prefillInflightTokens={pdPrefillInflightTokens}
+            version={isAscendTargetVersion(state.version) ? state.version : "v0.30.0"}
+            report={pdReport}
+            hardware3dPdHref={hardware3dPdHref}
+            leftTopSlot={subMode === "script" ? scriptImportBlock : modelPickerAndEditorBlock}
+            onAutoFix={pdAutoFix?.solved ? handleApplyPdAutoFix : undefined}
+            autoFixSummary={
+              hasPdAnyBlocked
+                ? pdAutoFix?.solved
+                  ? `可自动修正：${pdAutoFix.changes.slice(0, 4).join(" · ")}`
+                  : pdAutoFix?.summary
+                : pdAutoFixNotice
             }
-            onSelectExtendedPreset={(nextId) => {
-              markLocalEdit("script");
-              setWeightTierMode("preset");
-              setExtendedPresetId(nextId);
-            }}
-            customConfigJson={customJsonText}
-            onCustomConfigJsonChange={(json) => {
-              markLocalEdit("script");
-              setCustomJsonText(json);
-            }}
-            quantDescJson={quantDescJson}
-            onQuantDescJsonChange={(json) => {
-              markLocalEdit("script");
-              setQuantDescJson(json);
-            }}
-            customConfigError={scriptModelResolution.error}
-            skeleton={skeleton}
-            onSkeletonChange={(nextSkel) => {
-              markLocalEdit("script");
-              setSkeleton(nextSkel);
-            }}
-            onLoadSampleScript={handleLoadSampleScript}
-          />
-        </div>
-      )}
-
-      {(mode !== "full" || subMode !== "script") && (
-        <div className="wt-step-block">
-          {mode === "full" && subMode === "static" && (
-            <div className="wt-step-head">
-              <span className="wt-step-badge">
-                <span className="wt-step-num">① 选模型</span>
-                <span>选择官方主线模型或异构架构代表模型</span>
-              </span>
-            </div>
-          )}
-          <div className="wt-presets">
-            <span className="wt-presets-label">标准主线模型：</span>
-            {MODEL_PRESETS.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                className={`wt-preset-btn${!useCustomJson && presetId === p.id ? " is-active" : ""}`}
-                onClick={() => {
-                  const returningFromWave4Demo = useCustomJson && activeWave4DemoId !== null;
-                  const nextIsMoe = p.id === "qwen3-30b-a3b" || p.id === "qwen3-235b-a22b";
-                  markLocalEdit();
-                  setUseCustomJson(false);
-                  setCustomEditorOpen(false);
-                  setActiveWave4DemoId(null);
-                  setPresetId(p.id);
-                  setShareNotice(null);
-                  if (returningFromWave4Demo) {
-                    patchState({
-                      cliModelName: undefined,
-                      tpSize: p.id === "qwen3-30b-a3b" ? 4 : 1,
-                      ppSize: 1,
-                      dpSize: 1,
-                      pcpSize: 1,
-                      dcpSize: 1,
-                      enableEp: p.id === "qwen3-30b-a3b",
-                      enableSharedExpertDp: undefined,
-                      enableEplb: undefined,
-                      numRedundantExperts: undefined,
-                      useV2ModelRunner: undefined,
-                      weightPrecision: state.cardId === "310p-24g" ? "fp16" : "bf16",
-                    });
-                  } else if (p.id === "qwen3-30b-a3b" && state.tpSize === 1) {
-                    patchState({ cliModelName: undefined, tpSize: 4, enableEp: true });
-                  } else if (
-                    !nextIsMoe &&
-                    (state.enableEp ||
-                      state.enableSharedExpertDp ||
-                      state.enableEplb ||
-                      state.numRedundantExperts)
-                  ) {
-                    patchState({
-                      cliModelName: undefined,
-                      enableEp: false,
-                      enableSharedExpertDp: undefined,
-                      enableEplb: undefined,
-                      numRedundantExperts: undefined,
-                    });
-                  } else if (state.cliModelName !== undefined) {
-                    patchState({ cliModelName: undefined });
-                  }
-                }}
-              >
-                <span>{p.name}</span>
-              </button>
-            ))}
-            <button
-              type="button"
-              data-testid="calc-toggle-custom-json"
-              className={`wt-preset-btn${useCustomJson && activeWave4DemoId === null ? " is-active" : ""}`}
-              onClick={() => {
-                markLocalEdit();
-                if (useCustomJson && activeWave4DemoId === null && customEditorOpen) {
-                  setCustomEditorOpen(false);
-                  return;
-                }
-                setActiveWave4DemoId(null);
-                setUseCustomJson(true);
-                setCustomEditorOpen(true);
-                setShareNotice(null);
-              }}
-            >
-              自定义粘贴 config.json
-            </button>
-          </div>
-
-          {mode === "full" && (
-            <div className="wt-preset-subrow">
-              <span className="wt-presets-label" style={{ fontSize: 12.5 }}>
-                异构架构代表模型：
-              </span>
-              {WAVE4_DEMO_PRESETS.map((demo) => (
-                <button
-                  key={demo.id}
-                  type="button"
-                  data-testid={`wave4-demo-${demo.id}`}
-                  className={`wt-preset-btn${useCustomJson && activeWave4DemoId === demo.id ? " is-active" : ""}`}
-                  style={{ padding: "4px 10px", fontSize: 12.5 }}
-                  onClick={() => applyWave4Demo(demo)}
-                >
-                  {DEMO_HUMAN_LABELS[demo.id]}
-                </button>
-              ))}
-              {useCustomJson && !customEditorOpen && (
-                <>
-                  <button
-                    type="button"
-                    className="wt-preset-btn"
-                    style={{ padding: "4px 10px", fontSize: 12.5 }}
-                    onClick={() => setCustomEditorOpen(true)}
-                  >
-                    查看/编辑 config.json
-                  </button>
-                  <button
-                    type="button"
-                    className="wt-preset-btn"
-                    style={{ padding: "4px 10px", fontSize: 12.5 }}
-                    onClick={resetToStandard}
-                  >
-                    恢复内置预设
-                  </button>
-                </>
-              )}
-            </div>
-          )}
-        </div>
-      )}
-
-      {(mode !== "full" || subMode !== "script") && useCustomJson && customEditorOpen && (
-        <div className="wt-editor-card">
-          <div className="wt-editor-head">
-            <span className="wt-editor-title">
-              自定义 HuggingFace config.json（支持 GQA / MoE / MLA / CSA2 / KDA / Engram 全架构解析）
-            </span>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-              <button
-                type="button"
-                className="wt-preset-btn"
-                style={{ padding: "3px 10px" }}
-                onClick={() => setCustomEditorOpen(false)}
-              >
-                收起 JSON 框
-              </button>
-              <button
-                type="button"
-                className="wt-preset-btn"
-                style={{ padding: "3px 10px" }}
-                onClick={resetToStandard}
-              >
-                恢复内置预设
-              </button>
-            </div>
-          </div>
-          <textarea
-            className="wt-textarea wt-textarea-compact"
-            data-testid="calc-custom-config-input"
-            value={customJsonText}
-            onChange={(e) => {
+            onPrefillPatch={(patch) => {
               markLocalEdit();
-              setActiveWave4DemoId(null);
-              setShareNotice(null);
-              setCustomJsonText(e.target.value);
-              if (state.cliModelName !== undefined) {
-                setState((prev) => ({ ...prev, cliModelName: undefined }));
-              }
+              setSmartStarterNote(null);
+              setPdAutoFixNotice(null);
+              setPdPrefill((prev) => applyPdPoolPatch(prev, patch));
             }}
-            placeholder="粘贴 HuggingFace config.json 原文..."
+            onDecodePatch={(patch) => {
+              markLocalEdit();
+              setSmartStarterNote(null);
+              setPdAutoFixNotice(null);
+              setPdDecode((prev) => applyPdPoolPatch(prev, patch));
+            }}
+            onConnectorChange={(c) => {
+              markLocalEdit();
+              setSmartStarterNote(null);
+              setPdAutoFixNotice(null);
+              setPdConnector(c);
+            }}
+            onPrefillInflightTokensChange={(toks) => {
+              markLocalEdit();
+              setSmartStarterNote(null);
+              setPdPrefillInflightTokens(toks);
+            }}
+            onVersionChange={(v) => {
+              setSmartStarterNote(null);
+              patchState({ version: v });
+            }}
+            onHandoffPdToDoctor={handleHandoffPdToDoctor}
           />
-        </div>
-      )}
-
-      {(mode !== "full" || subMode !== "script") && !gate.ok && (
-        <div
-          className="wt-card"
-          data-testid="calc-gate-error"
-          role="alert"
-          style={{
-            borderColor: "var(--color-danger)",
-            background: "color-mix(in srgb, var(--color-danger) 8%, var(--color-surface-elevated))",
-            color: "var(--color-danger)",
-            display: "flex",
-            flexWrap: "wrap",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: 10,
-          }}
-        >
-          <span>{gate.error}</span>
-          <button type="button" className="wt-preset-btn" onClick={resetToStandard}>
-            切回 Qwen3-8B
-          </button>
-        </div>
-      )}
-
-      {(mode !== "full" || subMode !== "script") && gate.ok && !gate.supportedInWave3 && (
-        <Wave3InterceptCard gate={gate} onReset={resetToStandard} />
-      )}
-
-      {mode === "full" && topology === "pd" && subMode !== "reconcile" && pdReport && (
-        <PdDeployPanel
-          prefill={pdPrefill}
-          decode={pdDecode}
-          connector={pdConnector}
-          prefillInflightTokens={pdPrefillInflightTokens}
-          version={isAscendTargetVersion(state.version) ? state.version : "v0.30.0"}
-          report={pdReport}
-          hardware3dPdHref={hardware3dPdHref}
-          onPrefillPatch={(patch) => {
-            markLocalEdit();
-            setPdPrefill((prev) => ({ ...prev, ...patch }));
-          }}
-          onDecodePatch={(patch) => {
-            markLocalEdit();
-            setPdDecode((prev) => ({ ...prev, ...patch }));
-          }}
-          onConnectorChange={(c) => {
-            markLocalEdit();
-            setPdConnector(c);
-          }}
-          onPrefillInflightTokensChange={(toks) => {
-            markLocalEdit();
-            setPdPrefillInflightTokens(toks);
-          }}
-          onVersionChange={(v) => patchState({ version: v })}
-          onHandoffPdToDoctor={handleHandoffPdToDoctor}
-        />
-      )}
-
-      {plan && (mode !== "full" || topology === "colocated" || subMode === "reconcile") && (
-        <>
-          {plan.wave4Arch.activeFeatures.length > 0 && (
-            <Wave4ArchActiveBanner
-              arch={plan.wave4Arch}
-              tpSize={plan.inputSummary.tpSize}
-              maxNumSeqs={plan.inputSummary.maxNumSeqs}
-            />
-          )}
-
-          {(mode !== "full" || subMode !== "reconcile") && (
-            <div className="wt-step-block">
-              {mode === "full" && subMode === "static" && (
-                <div className="wt-step-head">
-                  <span className="wt-step-badge">
-                    <span className="wt-step-num">② 选卡与上下文</span>
-                    <span>设定昇腾卡型、权重精度、张量并行卡数与目标上下文</span>
-                  </span>
-                </div>
-              )}
-              <CalcControlsBar mode={mode} state={state} isMoe={plan.isMoe} onPatch={patchState} />
+        ) : (
+          <div className="wt-calc-workbench-split" data-testid="calc-workbench-split">
+            <div className="wt-calc-col-left">
+              {subMode === "script" ? scriptImportBlock : modelPickerAndEditorBlock}
             </div>
-          )}
-
-          {mode === "quick-screen" && <QuickScreenBody plan={plan} />}
-          {mode === "minimal" && <MinimalRooflineBody plan={plan} />}
-          {mode !== "full" && (
-            <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 4 }}>
-              {hardware3dHref ? (
-                <a
-                  href={hardware3dHref}
-                  className={isCurrentDeployPlanValid(plan) ? "wt-assistant-btn" : "wt-3d-overflow-link"}
-                  data-testid="calc-open-3d-hardware"
-                  style={{ textDecoration: "none", display: "inline-flex", alignItems: "center" }}
-                >
-                  {formatHardware3dLinkLabel(plan)}
-                </a>
-              ) : (
-                <span
-                  className="wt-stat-pill is-warn"
-                  data-testid="calc-open-3d-hardware-cap-notice"
-                  aria-disabled="true"
-                >
-                  3D 透视上限 {MAX_DEPLOY_OVERLAY_RANKS.toLocaleString()} Ranks（当前{" "}
-                  {plan.fourQuestions.q2Capacity.currentTotalCards.toLocaleString()} Ranks）
-                </span>
-              )}
-            </div>
-          )}
-
-          {mode === "full" && subMode !== "reconcile" && (
-            <>
-              <div className="wt-step-block">
-                <div className="wt-step-head">
-                  <span className="wt-step-badge">
-                    <span className="wt-step-num">③ 看人话结论与复制命令</span>
-                    <span>一眼确认能否装下、最少几张卡，并一键复制启动命令或去体检 / 3D 透视</span>
-                  </span>
-                </div>
-                <DeployVerdictStrip
-                  plan={plan}
-                  canonicalRecommendation={canonicalRecommendation}
-                  onApplyRecommended={handleApplyRecommendedPlan}
-                />
-                <WeightAnatomyCard plan={plan} />
-                <FourQuestionsGrid
-                  plan={plan}
-                  canonicalRecommendation={canonicalRecommendation}
-                  hardware3dHref={hardware3dHref}
-                  onHandoffToDoctor={handleHandoffToDoctor}
-                />
+            <div className="wt-calc-col-right">
+              <div className="wt-card wt-calc-pending-card" data-testid="calc-pending-model-card">
+                <strong>等待解析模型结构后出账</strong>
+                <p style={{ margin: 0, fontSize: 13.5, color: "var(--color-ink-muted)" }}>
+                  请在左侧点选智能骨架估算、粘贴 HuggingFace <code>config.json</code>
+                  ，或选择内置模型预设，右侧将实时生成 P / D 双池显存账目与联检结论。
+                </p>
               </div>
+            </div>
+          </div>
+        ))}
+
+      {/* B. Full Colocated Workbench (42%/58% Left-Control / Right-Sticky-View) */}
+      {mode === "full" && topology === "colocated" && subMode !== "reconcile" && (
+        <>
+          <div className="wt-calc-workbench-split" data-testid="calc-workbench-split">
+            <div className="wt-calc-col-left" data-testid="calc-col-left">
+              {subMode === "script" ? scriptImportBlock : modelPickerAndEditorBlock}
+              {plan && (
+                <div className="wt-calc-control-card">
+                  <CalcControlsBar
+                    mode="full"
+                    compact
+                    state={state}
+                    isMoe={plan.isMoe}
+                    onPatch={(p) => {
+                      setSmartStarterNote(null);
+                      setAutoFixNotice(null);
+                      patchState(p);
+                    }}
+                  />
+                </div>
+              )}
+            </div>
+
+            <div className="wt-calc-col-right" data-testid="calc-col-right">
+              {plan ? (
+                <>
+                  {plan.wave4Arch.activeFeatures.length > 0 && (
+                    <Wave4ArchActiveBanner
+                      arch={plan.wave4Arch}
+                      tpSize={plan.inputSummary.tpSize}
+                      maxNumSeqs={plan.inputSummary.maxNumSeqs}
+                    />
+                  )}
+                  <DeployVerdictStrip
+                    plan={plan}
+                    canonicalRecommendation={canonicalRecommendation}
+                    colocatedAutoFix={colocatedAutoFix}
+                    onApplyRecommended={handleApplyRecommendedPlan}
+                    autoFixNotice={autoFixNotice}
+                    estimationBadge={
+                      activeResolvedModel?.confidence === "skeleton-estimate"
+                        ? (activeResolvedModel.estimationBadge ?? "[I] 骨架估算态")
+                        : null
+                    }
+                    estimationModelName={activeResolvedModel?.displayName}
+                  />
+                  <InlineFitAlertBox plan={plan} />
+                  <HbmStackedBar plan={plan} compact />
+                  <WeightAnatomyCard plan={plan} compact />
+                  <LaunchCommandCard
+                    plan={plan}
+                    canonicalRecommendation={canonicalRecommendation}
+                    hardware3dHref={hardware3dHref}
+                    onHandoffToDoctor={handleHandoffToDoctor}
+                  />
+                </>
+              ) : (
+                <div className="wt-card wt-calc-pending-card" data-testid="calc-pending-model-card">
+                  <strong>等待解析模型结构后出账</strong>
+                  <p style={{ margin: 0, fontSize: 13.5, color: "var(--color-ink-muted)" }}>
+                    请在左侧点选路径智能骨架估算、粘贴 HuggingFace <code>config.json</code>
+                    ，或选择内置模型预设，右侧将实时刷新 7 级 HBM 显存与单卡权重解剖。
+                  </p>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {plan && (
+            <>
               <AdvancedCalcControls
                 state={state}
                 isMoe={plan.isMoe}
                 open={advancedOpen}
                 onOpenChange={setAdvancedOpen}
-                onPatch={patchState}
+                onPatch={(p) => {
+                  setSmartStarterNote(null);
+                  setAutoFixNotice(null);
+                  patchState(p);
+                }}
               />
               <details className="wt-calc-eng-drawer" data-testid="calc-engineering-details">
                 <summary className="wt-calc-eng-summary" data-testid="calc-engineering-summary">
                   展开查看 7 级显存推导、HCCL 通信域与 Roofline 工程依据
                 </summary>
                 <div className="wt-calc-eng-body">
+                  <FourQuestionsDetails plan={plan} canonicalRecommendation={canonicalRecommendation} />
                   <SevenStageSection plan={plan} />
                   <section className="wt-section">
                     <div className="wt-section-head">
@@ -5291,36 +5926,85 @@ export function DeployCalculatorView({
               </details>
             </>
           )}
+        </>
+      )}
 
-          {mode === "full" && subMode === "reconcile" && (
+      {/* C. Full Reconcile Mode & Wiki Embedded Modes (quick-screen / minimal) */}
+      {(mode !== "full" || subMode === "reconcile") && (
+        <>
+          {modelPickerAndEditorBlock}
+
+          {plan && (
             <>
-              {reconcileHandoffSource && (
-                <div className="wt-handoff-banner" data-testid="reconcile-handoff-banner" role="status">
-                  <span>
-                    已从「<strong>{reconcileHandoffSource}</strong>
-                    」带入启动日志与显存快照，可结合上方模型/卡型逐项对账。
-                  </span>
-                  <button
-                    type="button"
-                    className="wt-preset-btn"
-                    onClick={() => setReconcileHandoffSource(null)}
-                  >
-                    知道了
-                  </button>
+              {plan.wave4Arch.activeFeatures.length > 0 && (
+                <Wave4ArchActiveBanner
+                  arch={plan.wave4Arch}
+                  tpSize={plan.inputSummary.tpSize}
+                  maxNumSeqs={plan.inputSummary.maxNumSeqs}
+                />
+              )}
+
+              {mode !== "full" && (
+                <CalcControlsBar mode={mode} state={state} isMoe={plan.isMoe} onPatch={patchState} />
+              )}
+
+              {mode === "quick-screen" && <QuickScreenBody plan={plan} />}
+              {mode === "minimal" && <MinimalRooflineBody plan={plan} />}
+              {mode !== "full" && (
+                <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 4 }}>
+                  {hardware3dHref ? (
+                    <a
+                      href={hardware3dHref}
+                      className={isCurrentDeployPlanValid(plan) ? "wt-assistant-btn" : "wt-3d-overflow-link"}
+                      data-testid="calc-open-3d-hardware"
+                      style={{ textDecoration: "none", display: "inline-flex", alignItems: "center" }}
+                    >
+                      {formatHardware3dLinkLabel(plan)}
+                    </a>
+                  ) : (
+                    <span
+                      className="wt-stat-pill is-warn"
+                      data-testid="calc-open-3d-hardware-cap-notice"
+                      aria-disabled="true"
+                    >
+                      3D 透视上限 {MAX_DEPLOY_OVERLAY_RANKS.toLocaleString()} Ranks（当前{" "}
+                      {plan.fourQuestions.q2Capacity.currentTotalCards.toLocaleString()} Ranks）
+                    </span>
+                  )}
                 </div>
               )}
-              <ReconcileLogSection
-                plan={plan}
-                deployAnalysis={deployAnalysis}
-                hardware3dHref={hardware3dHref}
-                logText={logText}
-                onLogTextChange={(next) => {
-                  setLogText(next);
-                  setActiveTemplateId(null);
-                }}
-                activeTemplateId={activeTemplateId}
-                onApplyTemplate={handleApplyTemplate}
-              />
+
+              {mode === "full" && subMode === "reconcile" && (
+                <>
+                  {reconcileHandoffSource && (
+                    <div className="wt-handoff-banner" data-testid="reconcile-handoff-banner" role="status">
+                      <span>
+                        已从「<strong>{reconcileHandoffSource}</strong>
+                        」带入启动日志与显存快照，可结合上方模型/卡型逐项对账。
+                      </span>
+                      <button
+                        type="button"
+                        className="wt-preset-btn"
+                        onClick={() => setReconcileHandoffSource(null)}
+                      >
+                        知道了
+                      </button>
+                    </div>
+                  )}
+                  <ReconcileLogSection
+                    plan={plan}
+                    deployAnalysis={deployAnalysis}
+                    hardware3dHref={hardware3dHref}
+                    logText={logText}
+                    onLogTextChange={(next) => {
+                      setLogText(next);
+                      setActiveTemplateId(null);
+                    }}
+                    activeTemplateId={activeTemplateId}
+                    onApplyTemplate={handleApplyTemplate}
+                  />
+                </>
+              )}
             </>
           )}
         </>

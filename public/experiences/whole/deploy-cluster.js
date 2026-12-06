@@ -445,11 +445,9 @@ export function createDeployMacroController(ctx) {
       0,
       !stats.isOom,
     );
-    let topY = yBase + fullH + 0.12;
     if (stats.physOverflow) {
       const oomH = Math.min(0.42 * fullH, Math.max(0.16, ((stats.usedGiB - C) / C) * fullH));
       addBox(g, colW + 0.10, oomH, colD + 0.10, MATS.oom, 0, yBase + fullH + 0.04 + oomH * 0.5, 0);
-      topY = yBase + fullH + 0.08 + oomH;
     } else if (stats.isOom) {
       const overLo = stats.budgetGiB;
       const overHi = Math.min(C, Math.max(stats.usedGiB, stats.budgetGiB + 0.05 * C));
@@ -457,7 +455,7 @@ export function createDeployMacroController(ctx) {
       addBox(g, colW + 0.06, overH, colD + 0.06, MATS.oom, 0, yBase + (overLo / C) * fullH + overH * 0.5, 0);
     }
     parent.add(g);
-    return { group: g, topY };
+    return g;
   }
 
   function addRackTorSwitches(parent, rackX) {
@@ -570,8 +568,9 @@ export function createDeployMacroController(ctx) {
 
       const stats = computeNodeOverviewStats(pool, n, spec);
       // Crisp 3D HBM status bar mounted on chassis front-lower bezel strip
-      const barY = Math.min(modelSpec.height * 0.22, 0.36);
-      addNodeHbmBar(nodeGroup, stats, 0.12, barY, 4.46, 3.6, 0.22, 0.08);
+      const barY = Math.min(modelSpec.height * 0.24, 0.42);
+      const barH = modelSpec.u >= 8 ? 0.34 : 0.26;
+      addNodeHbmBar(nodeGroup, stats, 0.12, barY, 4.46, 3.8, barH, 0.09);
 
       // Hover highlight bounding box around chassis
       const halo = addEdges(
@@ -596,13 +595,15 @@ export function createDeployMacroController(ctx) {
 
       macroRoot.add(nodeGroup);
 
+      const sideDir = racksToRender > 1 ? (rIdx === 0 ? -1 : 1) : -1;
       const entryRef = {
         kind: 'node',
         id: `node-${n}`,
         nodeIdx: n,
+        sideDir,
         group: nodeGroup,
         halo,
-        anchorWorld: new THREE.Vector3(rx + (rIdx === 0 && racksToRender > 1 ? -2.75 : 2.75), trayY + modelSpec.height * 0.52, 4.35),
+        anchorWorld: new THREE.Vector3(rx + sideDir * 2.68, trayY + modelSpec.height * 0.52, 4.35),
         stats,
         hoverText: `Node #${n} (${stats.ppBadge} · ${stats.usedGiB.toFixed(1)}/${stats.C} GiB) · 点击钻入单机拆解`,
       };
@@ -642,28 +643,48 @@ export function createDeployMacroController(ctx) {
       });
     }
 
-    // Inter-node rear RoCE 3D tube arcs
+    // Inter-node rear RoCE 3D tube arcs routed outward on the visible rear-right (+X) side
     const links = computeInterNodeLinks(pool, maxRenderNodes, spec);
+    let primaryArcApex = null;
+    const uniqueLinkLabels = [];
     links.forEach((lk, idx) => {
       const a = nodeRearPorts[lk.fromNode];
       const b = nodeRearPorts[lk.toNode];
       if (!a || !b) return;
+      if (!uniqueLinkLabels.includes(lk.label)) uniqueLinkLabels.push(lk.label);
       const sameRack = a.rackIdx === b.rackIdx;
-      const laneOffset = ((idx % 4) - 1.5) * 0.48;
-      const bowZ = rearZ - 1.35 - (idx % 3) * 0.55 - (sameRack ? 0 : 0.8);
-      const sideX = sameRack ? a.rx + (lk.kind === 'pp' ? 2.55 : -2.55) : (a.rx + b.rx) * 0.5;
-      const p0 = new THREE.Vector3(a.rx + laneOffset * 0.45, a.y, a.z);
-      const p3 = new THREE.Vector3(b.rx + laneOffset * 0.45, b.y, b.z);
-      const p1 = new THREE.Vector3(sameRack ? sideX + laneOffset * 0.25 : a.rx, a.y, bowZ);
-      const p2 = new THREE.Vector3(sameRack ? sideX + laneOffset * 0.25 : b.rx, b.y, bowZ);
+      const laneIdx = idx % 3;
+      const laneOffset = (laneIdx - 1) * 0.42;
+      const bowZ = rearZ - 1.75 - laneIdx * 0.54 - (sameRack ? 0 : 0.75);
+      const sideX = sameRack ? a.rx + 3.95 + laneIdx * 0.54 : (a.rx + b.rx) * 0.5;
+      const p0 = new THREE.Vector3(a.rx + laneOffset * 0.35, a.y, a.z);
+      const p3 = new THREE.Vector3(b.rx + laneOffset * 0.35, b.y, b.z);
+      const p1 = new THREE.Vector3(sameRack ? sideX : a.rx, a.y, bowZ);
+      const p2 = new THREE.Vector3(sameRack ? sideX : b.rx, b.y, bowZ);
       const curve = new THREE.CatmullRomCurve3([p0, p1, p2, p3]);
+      if (!primaryArcApex) primaryArcApex = curve.getPointAt(0.5);
       const mat = lk.kind === 'pp' ? MATS.ppArc : lk.kind === 'dp' ? MATS.dpArc : MATS.epArc;
-      const radius = lk.kind === 'pp' ? 0.085 : 0.068;
+      const radius = lk.kind === 'pp' ? 0.105 : 0.085;
       addArcTube(curve, radius, mat, lk.kind === 'dp');
       if (lk.kind !== 'dp') {
         addPacket(curve, lk.kind === 'pp' ? MATS.pktPp : MATS.pktEp, (idx * 0.23) % 1, 0.28, false);
       }
     });
+
+    if (primaryArcApex && uniqueLinkLabels.length && labelsHost) {
+      const roceBadge = document.createElement('div');
+      roceBadge.className = 'deploy-macro-badge';
+      roceBadge.dataset.testid = 'cluster-roce-badge';
+      roceBadge.innerHTML = `<b>背面 RoCE 跨机互联</b><span>${uniqueLinkLabels.slice(0, 2).join(' · ')}</span>`;
+      labelsHost.append(roceBadge);
+      staticBadges.push({
+        anchorWorld: primaryArcApex.clone().add(new THREE.Vector3(0.45, 0.25, 0.1)),
+        sideDir: 1,
+        tagEl: roceBadge,
+        tickEl: makeTickEl(linesSvg, '#9a4b86'),
+        halfW: 78,
+      });
+    }
 
     // Folded cluster summary badge when cluster > rendered nodes
     if (pool.nodeCount > maxRenderNodes && labelsHost) {
@@ -680,18 +701,42 @@ export function createDeployMacroController(ctx) {
       });
     }
 
-    const maxY = Math.max(...rackTopHeights, 9.0);
-    const spreadX = racksToRender > 1 ? 1.22 : 1.0;
-    const rackMidY = Math.max(11.8, maxY * 0.5 + 7.2);
-    cameraPose = {
-      pos: new THREE.Vector3(24.5 * spreadX, rackMidY + 11.2, 43.5 * spreadX),
-      target: new THREE.Vector3(0, rackMidY, 0),
-      rearPos: new THREE.Vector3(-22.5 * spreadX, rackMidY + 10.0, -42.5 * spreadX),
-      rearTarget: new THREE.Vector3(0, rackMidY, -1.5),
-      shadowSpan: racksToRender > 1 ? 26 : 22,
-      near: 0.6,
-      far: 185,
-    };
+    const populatedTop = Math.max(...rackTopHeights, 3.0);
+    if (racksToRender > 1) {
+      cameraPose = {
+        pos: new THREE.Vector3(25.5, 17.8, 38.5),
+        target: new THREE.Vector3(0, 10.8, -0.2),
+        rearPos: new THREE.Vector3(-26.5, 17.2, -36.5),
+        rearTarget: new THREE.Vector3(0, 9.8, -2.2),
+        topDist: 44,
+        shadowSpan: 26,
+        near: 0.6,
+        far: 185,
+      };
+    } else if (maxRenderNodes <= 4 && populatedTop <= 10.5) {
+      // 2-4 nodes: slight 3/4 oblique view framing populated slots + front HBM + rear RoCE with generous top headroom
+      cameraPose = {
+        pos: new THREE.Vector3(21.5, 14.8, 33.5),
+        target: new THREE.Vector3(0.9, 10.6, -0.3),
+        rearPos: new THREE.Vector3(-22.5, 14.5, -29.5),
+        rearTarget: new THREE.Vector3(0.5, Math.max(4.5, populatedTop * 0.65 + 1.2), -2.5),
+        topDist: 38,
+        shadowSpan: 22,
+        near: 0.6,
+        far: 175,
+      };
+    } else {
+      cameraPose = {
+        pos: new THREE.Vector3(22.5, 15.6, 35.0),
+        target: new THREE.Vector3(0.8, 10.8, -0.3),
+        rearPos: new THREE.Vector3(-23.5, 15.5, -31.5),
+        rearTarget: new THREE.Vector3(0.5, 9.2, -2.5),
+        topDist: 40,
+        shadowSpan: 22,
+        near: 0.6,
+        far: 180,
+      };
+    }
     return true;
   }
 
@@ -789,7 +834,7 @@ export function createDeployMacroController(ctx) {
 
       // Representative single-Rank 3D HBM comparison column beside each pool
       const colH = 3.1;
-      const { topY: colTopY } = addRepresentativeHbmColumn(macroRoot, stats, colX, 0.02, 3.15, 0.92, 0.92, colH);
+      addRepresentativeHbmColumn(macroRoot, stats, colX, 0.02, 3.15, 0.92, 0.92, colH);
 
       const instCount = Math.max(1, pool.instanceCount || 1);
       const roleLetter = role === 'prefill' ? 'P' : 'D';
@@ -899,19 +944,23 @@ export function createDeployMacroController(ctx) {
         : `<b>⇄ ${info.connName} · RDMA KV 走廊</b><span>${info.dirLabel}</span><small>${info.tpMap}${xferTxt}</small>`;
       labelsHost.append(corBadge);
       staticBadges.push({
-        anchorWorld: new THREE.Vector3(0, corridorMidY + 1.45, -0.35),
+        anchorWorld: new THREE.Vector3(0, corridorMidY + 1.15, -0.35),
         tagEl: corBadge,
         tickEl: makeTickEl(linesSvg, isBlocked ? '#b54237' : '#087f73'),
-        halfW: 126,
+        halfW: 118,
       });
     }
 
-    const midY = Math.max(3.6, maxStackTop * 0.56 + 1.4);
+    const tallBoost = Math.max(0, maxStackTop - 6.2);
+    const midY = Math.max(3.6, maxStackTop * 0.54 + 0.9);
+    const camZ = 31.8 + tallBoost * 1.25;
+    const camY = midY + 10.4 + tallBoost * 0.55;
     cameraPose = {
-      pos: new THREE.Vector3(0.4, midY + 10.6, 31.8),
+      pos: new THREE.Vector3(0.4, camY, camZ),
       target: new THREE.Vector3(0, midY, 0.3),
-      rearPos: new THREE.Vector3(-1.5, midY + 9.5, -30.5),
+      rearPos: new THREE.Vector3(-1.5, midY + 9.5, -(camZ - 1.2)),
       rearTarget: new THREE.Vector3(0, midY, 0),
+      topDist: 34 + tallBoost * 1.15,
       shadowSpan: 24,
       near: 0.5,
       far: 165,
@@ -962,7 +1011,7 @@ export function createDeployMacroController(ctx) {
     const bannerEl = getBannerEl();
     let bLeft = -1;
     let bRight = -1;
-    let bSafeY = 24;
+    let bSafeBase = 14;
     if (bannerEl && !bannerEl.hidden) {
       const br = bannerEl.getBoundingClientRect();
       const relBottom = br.bottom - rect.top;
@@ -970,10 +1019,11 @@ export function createDeployMacroController(ctx) {
       if (relBottom > 4 && relTop < h * 0.45) {
         bLeft = br.left - rect.left;
         bRight = br.right - rect.left;
-        bSafeY = Math.min(h * 0.5, relBottom + 24);
+        bSafeBase = Math.min(h * 0.42, relBottom + 12);
       }
     }
-    const minTopFor = (x, hw) => (bRight > bLeft && x + hw + 6 > bLeft && x - hw - 6 < bRight ? bSafeY : 24);
+    const minTopFor = (x, hw, tagH) =>
+      (bRight > bLeft && x + hw + 6 > bLeft && x - hw - 6 < bRight ? bSafeBase : 14) + tagH;
 
     const vis = [];
     for (const e of nodeEntries) {
@@ -987,9 +1037,10 @@ export function createDeployMacroController(ctx) {
       e.tagEl.style.display = '';
       const ax = (ndc.x * 0.5 + 0.5) * w;
       const ay = (-ndc.y * 0.5 + 0.5) * h;
-      const halfW = Math.min(132, Math.max(54, (e.tagEl.offsetWidth || 140) * 0.5));
+      const halfW = Math.min(168, Math.max(54, (e.tagEl.offsetWidth || 140) * 0.5));
       const tagH = Math.max(30, (e.tagEl.offsetHeight || 28) + 6);
-      vis.push({ el: e.tagEl, tickEl: e.tickEl, ax, ay, tx: ax, ty: ay - 10, halfW, tagH });
+      const sideOff = e.sideDir ? e.sideDir * (halfW + 18) : 0;
+      vis.push({ el: e.tagEl, tickEl: e.tickEl, ax, ay, tx: ax + sideOff, ty: ay - (e.sideDir ? 0 : 10), halfW, tagH, sideDir: e.sideDir || 0 });
     }
     for (const b of staticBadges) {
       const ndc = b.anchorWorld.clone().project(camera);
@@ -1001,13 +1052,15 @@ export function createDeployMacroController(ctx) {
       b.tagEl.style.display = '';
       const ax = (ndc.x * 0.5 + 0.5) * w;
       const ay = (-ndc.y * 0.5 + 0.5) * h;
-      const halfW = Math.min(150, Math.max(b.halfW || 72, (b.tagEl.offsetWidth || 156) * 0.5));
+      const measuredW = b.tagEl.offsetWidth;
+      const halfW = Math.min(150, measuredW > 0 ? measuredW * 0.5 : b.halfW || 72);
       const tagH = Math.max(36, (b.tagEl.offsetHeight || 34) + 8);
-      vis.push({ el: b.tagEl, tickEl: b.tickEl, ax, ay, tx: ax, ty: ay - 10, halfW, tagH });
+      const sideOff = b.sideDir ? b.sideDir * (halfW + 16) : 0;
+      vis.push({ el: b.tagEl, tickEl: b.tickEl, ax, ay, tx: ax + sideOff, ty: ay - (b.sideDir ? 0 : 10), halfW, tagH, sideDir: b.sideDir || 0 });
     }
 
     for (const v of vis) {
-      const mt = minTopFor(v.tx, v.halfW);
+      const mt = minTopFor(v.tx, v.halfW, v.tagH);
       if (v.ty < mt) v.ty = mt;
     }
 
@@ -1031,8 +1084,8 @@ export function createDeployMacroController(ctx) {
               b.ty -= pushY * 0.45;
               a.ty += pushY * 0.55;
             }
-            const ma = minTopFor(a.tx, a.halfW);
-            const mb = minTopFor(b.tx, b.halfW);
+            const ma = minTopFor(a.tx, a.halfW, a.tagH);
+            const mb = minTopFor(b.tx, b.halfW, b.tagH);
             if (a.ty < ma) {
               a.ty = ma;
               b.ty = Math.max(b.ty, ma + minY);
@@ -1045,12 +1098,14 @@ export function createDeployMacroController(ctx) {
 
     for (const v of vis) {
       const cx = THREE.MathUtils.clamp(v.tx, v.halfW + 8, Math.max(v.halfW + 8, w - v.halfW - 8));
-      const cy = THREE.MathUtils.clamp(v.ty, minTopFor(cx, v.halfW), Math.max(36, h - 14));
+      const cy = THREE.MathUtils.clamp(v.ty, minTopFor(cx, v.halfW, v.tagH), Math.max(v.tagH + 10, h - 10));
       v.el.style.left = `${cx.toFixed(1)}px`;
       v.el.style.top = `${cy.toFixed(1)}px`;
       if (v.tickEl) {
         if (Math.hypot(cx - v.ax, cy - v.ay) > 10) {
-          v.tickEl.setAttribute('d', `M${v.ax.toFixed(1)},${v.ay.toFixed(1)} L${cx.toFixed(1)},${(cy + 2).toFixed(1)}`);
+          const lx = v.sideDir ? cx - v.sideDir * Math.max(12, v.halfW - 2) : cx;
+          const ly = v.sideDir ? cy - v.tagH * 0.42 : cy + 2;
+          v.tickEl.setAttribute('d', `M${v.ax.toFixed(1)},${v.ay.toFixed(1)} L${lx.toFixed(1)},${ly.toFixed(1)}`);
         } else {
           v.tickEl.setAttribute('d', '');
         }

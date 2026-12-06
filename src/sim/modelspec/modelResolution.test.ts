@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import { analyzeParams } from "./analyze";
 import {
   EXTENDED_MODEL_PRESETS,
+  inferSkeletonFromModelPath,
   matchExtendedPresetId,
   parseQuantModelDescription,
+  resolveEstimatedSkeletonFromPath,
   resolveModelFromHfConfigJson,
   resolveModelFromPreset,
   resolveModelFromQuickSkeleton,
@@ -148,5 +150,80 @@ describe("modelResolution: 三阶模型权重解析 (L1 / L2 / L3)", () => {
       expect(firstMlp.numExperts).toBeGreaterThanOrEqual(64);
       expect(firstMlp.numExperts).toBeLessThanOrEqual(256);
     }
+  });
+
+  it("未知内网路径线索猜骨架：覆盖 7B/8B/14B/32B/70B/72B/235B/671B、moe/mla/qwen/deepseek/llama 与 910b 过滤", () => {
+    const g72 = inferSkeletonFromModelPath("/mnt/nfs/corp-llm-72b-v2-ckpt");
+    expect(g72).not.toBeNull();
+    expect(g72?.detectedParamsB).toBe(72);
+    expect(g72?.archKind).toBe("dense");
+    expect(g72?.shortLabel).toBe("72B");
+    expect(g72?.evidenceTag).toBe("[I]");
+    const r72 = resolveEstimatedSkeletonFromPath("/mnt/nfs/corp-llm-72b-v2-ckpt");
+    expect(r72?.tier).toBe("quick-skeleton");
+    expect(r72?.confidence).toBe("skeleton-estimate");
+    expect(r72?.needsWeightConfirmation).toBe(true);
+    expect(r72?.estimationBadge).toContain("[I]");
+    const r72ParamsB = analyzeParams(r72!.spec).total / 1e9;
+    expect(r72ParamsB).toBeGreaterThan(66);
+    expect(r72ParamsB).toBeLessThan(78);
+
+    // Must NOT mistake Ascend 910b directory name as 910B model
+    const g910bPath = inferSkeletonFromModelPath("/mnt/910b/corp-llm-72b-v2-ckpt");
+    expect(g910bPath?.detectedParamsB).toBe(72);
+    expect(inferSkeletonFromModelPath("/mnt/910b/my-secret-ckpt")).toBeNull();
+
+    // Small / medium dense scales + family vocab cues
+    const g7 = inferSkeletonFromModelPath("/data/qwen-finance-7b-sft");
+    expect(g7?.detectedParamsB).toBe(7);
+    expect(g7?.archKind).toBe("dense");
+    expect(g7?.skeleton.vocabSize).toBe(152064);
+
+    const g8Llama = inferSkeletonFromModelPath("/data/custom-llama-8b-chat");
+    expect(g8Llama?.detectedParamsB).toBe(8);
+    expect(g8Llama?.skeleton.vocabSize).toBe(128256);
+
+    const g14 = inferSkeletonFromModelPath("/models/corp-14b-instruct");
+    expect(g14?.detectedParamsB).toBe(14);
+    expect(g14?.skeleton.numLayers).toBe(40);
+
+    const g32 = inferSkeletonFromModelPath("/models/corp-32b-v1");
+    expect(g32?.detectedParamsB).toBe(32);
+    expect(g32?.skeleton.numLayers).toBe(64);
+
+    const g70Llama = inferSkeletonFromModelPath("/models/fin-llama-70b");
+    expect(g70Llama?.detectedParamsB).toBe(70);
+    expect(g70Llama?.skeleton.vocabSize).toBe(128256);
+
+    // 235B MoE & active param extraction
+    const g235 = inferSkeletonFromModelPath("/mnt/nfs/internal-235b-a22b-moe");
+    expect(g235?.detectedParamsB).toBe(235);
+    expect(g235?.detectedActiveParamsB).toBe(22);
+    expect(g235?.archKind).toBe("moe");
+    expect(g235?.shortLabel).toBe("235B MoE");
+    const r235 = resolveEstimatedSkeletonFromPath("/mnt/nfs/internal-235b-a22b-moe");
+    expect(r235?.spec.layers[0]?.mlp.kind).toBe("moe");
+
+    // 671B MLA + DeepSeek cue
+    const g671 = inferSkeletonFromModelPath("/mnt/nfs/corp-deepseek-671b-mla-ckpt");
+    expect(g671?.detectedParamsB).toBe(671);
+    expect(g671?.archKind).toBe("mla-moe");
+    expect(g671?.shortLabel).toBe("671B MLA+MoE");
+    const r671 = resolveEstimatedSkeletonFromPath("/mnt/nfs/corp-deepseek-671b-mla-ckpt");
+    expect(r671?.spec.layers[0]?.attention.kind).toBe("mla");
+    expect(r671?.spec.layers[0]?.mlp.kind).toBe("moe");
+    expect(analyzeParams(r671!.spec).total / 1e9).toBeGreaterThan(600);
+
+    // Mixtral-style 8x7B MoE
+    const g8x7 = inferSkeletonFromModelPath("/models/corp-8x7b-chat");
+    expect(g8x7?.archKind).toBe("moe");
+    expect(g8x7?.skeleton.numExperts).toBe(8);
+
+    // Reject multimodal, placeholders, pure env vars, and opaque paths without scale clues
+    expect(inferSkeletonFromModelPath("Qwen/Qwen2.5-VL-72B-Instruct")).toBeNull();
+    expect(inferSkeletonFromModelPath("Qwen/Qwen2.5-Omni-7B")).toBeNull();
+    expect(inferSkeletonFromModelPath("<model-path>")).toBeNull();
+    expect(inferSkeletonFromModelPath("$MODEL_PATH")).toBeNull();
+    expect(inferSkeletonFromModelPath("/internal/my-custom-ckpt-v2")).toBeNull();
   });
 });

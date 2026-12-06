@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { evaluateDeployPlan } from "../../../sim/modelspec/deployCalculator";
 import {
+  inferSkeletonFromModelPath,
   resolveModelFromPreset,
   resolveModelFromQuickSkeleton,
 } from "../../../sim/modelspec/modelResolution";
@@ -15,7 +16,12 @@ import {
   parseHardwareDeployOverlayAny,
 } from "../../model/hardwareDeployOverlay";
 import { ConfigDoctorView } from "../ConfigDoctorView";
-import { DeployCalculatorView } from "../DeployCalculatorView";
+import {
+  DeployCalculatorView,
+  isCurrentDeployPlanValid,
+  resolveCanonicalRecommendedPlan,
+  resolveScriptModelSource,
+} from "../DeployCalculatorView";
 import { classifyUniversalWorkbenchInput } from "../workbenchContext";
 import { createWorkbenchHandoffStore } from "../workbenchHandoff";
 import { PdDeployPanel } from "./PdDeployPanel";
@@ -440,5 +446,277 @@ describe("Deployment Calculator UI Refactor (Weight Anatomy, Script Import, PD D
       }),
     );
     expect(emptyL2Html).not.toContain('data-testid="calc-resolver-config-error"');
+  });
+
+  it("UX Polish (Tasks 1-3): renders 2-column split workbench, grouped model dropdown, PD smart starters, one-click autofix CTA, and preserves embed/reconcile modes", () => {
+    // 1. Full colocated: 42%/58% split, grouped <select> with 3 <optgroup>s, single-row top deck
+    const fullHtml = renderToStaticMarkup(
+      createElement(DeployCalculatorView, {
+        mode: "full",
+        searchParams: new URLSearchParams("tab=calculator"),
+      }),
+    );
+    expect(fullHtml).toContain('data-testid="calc-workbench-split"');
+    expect(fullHtml).toContain('data-testid="calc-col-left"');
+    expect(fullHtml).toContain('data-testid="calc-col-right"');
+    expect(fullHtml).toContain('data-testid="calc-model-select"');
+    expect(fullHtml).toContain('<optgroup label="标准主线">');
+    expect(fullHtml).toContain('<optgroup label="MoE">');
+    expect(fullHtml).toContain('<optgroup label="异构 MLA·KDA·Engram">');
+    expect(fullHtml).toContain("+ config.json");
+    expect(fullHtml).toContain("选模型从零算");
+    expect(fullHtml).toContain("贴部署脚本反算");
+    expect(fullHtml).toContain("已有日志对账");
+    expect(fullHtml).toContain("混部单池");
+    expect(fullHtml).toContain("PD 分离双池");
+
+    // 2. PD mode with DeepSeek-V3 starts directly with smart healthy 2P4D starter defaults (no initial OOM!)
+    const pdDsHtml = renderToStaticMarkup(
+      createElement(DeployCalculatorView, {
+        mode: "full",
+        searchParams: new URLSearchParams("tab=calculator&topology=pd&preset=deepseek-v3-mla"),
+      }),
+    );
+    expect(pdDsHtml).toContain('data-testid="pd-col-left"');
+    expect(pdDsHtml).toContain('data-testid="pd-col-right"');
+    expect(pdDsHtml).toMatch(/双池可部署|可部署（有告警\/余量提示）/);
+    expect(pdDsHtml).not.toContain("超预算");
+    expect(pdDsHtml).toContain("2P4D");
+    expect(pdDsHtml).not.toContain('data-testid="pd-apply-autofix"');
+
+    // 3. Blocked PD panel renders ⚡ 一键修成最小可行配比 button in right-column live verdict bar
+    const badPdModel = resolveModelFromPreset("deepseek-v3-mla");
+    const badPool = {
+      cardId: "a2-64g" as const,
+      instanceCount: 1,
+      weightPrecision: "bf16" as const,
+      kvCacheDtype: "auto" as const,
+      tpSize: 2,
+      ppSize: 1,
+      dpSize: 1,
+      pcpSize: 1,
+      dcpSize: 1,
+      enableEp: false,
+      gpuMemoryUtilization: 0.92,
+      maxModelLen: 32768,
+      maxNumBatchedTokens: 2048,
+      maxNumSeqs: 128,
+      cudagraphMode: "PIECEWISE" as const,
+    };
+    const badPdReport = evaluatePdDeployPlan({
+      model: badPdModel,
+      version: "v0.30.0",
+      connector: "MooncakeConnectorV1",
+      prefill: badPool,
+      decode: { ...badPool, tpSize: 4 },
+    });
+    const badPdHtml = renderToStaticMarkup(
+      createElement(PdDeployPanel, {
+        prefill: badPool,
+        decode: { ...badPool, tpSize: 4 },
+        connector: "MooncakeConnectorV1",
+        prefillInflightTokens: 4096,
+        version: "v0.30.0",
+        report: badPdReport,
+        hardware3dPdHref: null,
+        onAutoFix: () => {},
+        autoFixSummary: "可自动修正：W8A8_DYNAMIC · EP=开",
+        onPrefillPatch: () => {},
+        onDecodePatch: () => {},
+        onConnectorChange: () => {},
+        onPrefillInflightTokensChange: () => {},
+        onVersionChange: () => {},
+        onHandoffPdToDoctor: () => {},
+      }),
+    );
+    expect(badPdHtml).toContain('data-testid="pd-apply-autofix"');
+    expect(badPdHtml).toContain("一键修成最小可行配比");
+    expect(badPdHtml).not.toContain("⚡ 一键修成最小可行配比");
+
+    // 3b. P1/P2 verifier regressions:
+    //     - Fresh unknown-path script with empty isolated scriptConfigJson never resolves DeepSeek-V3 and surfaces 72B guess callout
+    //     - Skeleton-estimate model renders [I] estimation badge inside right-column live verdict
+    const unknown72bScript =
+      "vllm serve /mnt/nfs/corp-llm-72b-v2-ckpt -tp 4 --quantization w8a8_dynamic --gpu-memory-utilization 0.90 --max-model-len 16384";
+    const unknown72bBundle = importDeployScripts({ mode: "single", scriptText: unknown72bScript });
+    const freshResolution = resolveScriptModelSource({
+      topology: "colocated",
+      importedBundle: unknown72bBundle,
+      weightTierMode: "auto",
+      extendedPresetId: "qwen3-8b",
+      scriptConfigJson: "",
+      quantDescJson: "",
+      skeleton: {
+        totalParamsB: 72,
+        numLayers: 80,
+        hiddenSize: 8192,
+        numAttentionHeads: 64,
+        numKvHeads: 8,
+        archKind: "dense",
+      },
+    });
+    expect(freshResolution.resolved).toBeNull();
+    const freshGuessHtml = renderToStaticMarkup(
+      createElement(ScriptImportPanel, {
+        topology: "colocated",
+        singleScriptText: unknown72bScript,
+        prefillScriptText: "",
+        decodeScriptText: "",
+        onSingleScriptChange: () => {},
+        onPrefillScriptChange: () => {},
+        onDecodeScriptChange: () => {},
+        importedBundle: unknown72bBundle,
+        onSwitchToPdFromAutoSplit: () => {},
+        resolvedModel: freshResolution.resolved,
+        weightTierMode: "auto",
+        onWeightTierModeChange: () => {},
+        selectedPresetId: "qwen3-8b",
+        onSelectExtendedPreset: () => {},
+        customConfigJson: "",
+        onCustomConfigJsonChange: () => {},
+        quantDescJson: "",
+        onQuantDescJsonChange: () => {},
+        customConfigError: freshResolution.error,
+        skeleton: {
+          totalParamsB: 72,
+          numLayers: 80,
+          hiddenSize: 8192,
+          numAttentionHeads: 64,
+          numKvHeads: 8,
+          archKind: "dense",
+        },
+        onSkeletonChange: () => {},
+        onLoadSampleScript: () => {},
+      }),
+    );
+    expect(freshGuessHtml).toContain('data-testid="calc-resolver-guess-callout"');
+    expect(freshGuessHtml).toContain("72B");
+
+    const skel72b = resolveModelFromQuickSkeleton(
+      {
+        displayName: "72B 近似骨架",
+        totalParamsB: 72,
+        numLayers: 80,
+        hiddenSize: 8192,
+        numAttentionHeads: 64,
+        numKvHeads: 8,
+        archKind: "dense",
+      },
+      "/mnt/nfs/corp-llm-72b-v2-ckpt",
+    );
+    const skelPdReport = evaluatePdDeployPlan({
+      model: skel72b,
+      version: "v0.30.0",
+      connector: "MooncakeConnectorV1",
+      prefill: { ...badPool, weightPrecision: "w8a8_dynamic", tpSize: 4 },
+      decode: { ...badPool, weightPrecision: "w8a8_dynamic", tpSize: 4 },
+    });
+    const skelPdHtml = renderToStaticMarkup(
+      createElement(PdDeployPanel, {
+        prefill: { ...badPool, weightPrecision: "w8a8_dynamic", tpSize: 4 },
+        decode: { ...badPool, weightPrecision: "w8a8_dynamic", tpSize: 4 },
+        connector: "MooncakeConnectorV1",
+        prefillInflightTokens: 4096,
+        version: "v0.30.0",
+        report: skelPdReport,
+        hardware3dPdHref: null,
+        onPrefillPatch: () => {},
+        onDecodePatch: () => {},
+        onConnectorChange: () => {},
+        onPrefillInflightTokensChange: () => {},
+        onVersionChange: () => {},
+        onHandoffPdToDoctor: () => {},
+      }),
+    );
+    expect(skelPdHtml).toContain('data-testid="pd-verdict-estimate-badge"');
+    expect(skelPdHtml).toContain("[I]");
+
+    // 3c. Carbon Audit #26 regressions (P2 #3 EPLB canonical align, P2 #5 resolveEstimatedSkeletonFromPath wiring,
+    //     P2 #6 human preset displayName in 3D overlay, P3 #7 no spurious 恢复预设 on built-in Wave4 preset)
+    const guessed72b = inferSkeletonFromModelPath("/mnt/nfs/corp-llm-72b-v2-ckpt")!;
+    const matchedGuessRes = resolveScriptModelSource({
+      topology: "colocated",
+      importedBundle: unknown72bBundle,
+      weightTierMode: "quick-skeleton",
+      extendedPresetId: "qwen3-8b",
+      scriptConfigJson: "",
+      quantDescJson: "",
+      skeleton: guessed72b.skeleton,
+    });
+    expect(matchedGuessRes.resolved?.estimationBadge).toBe("[I] 估算态 · 72B");
+    expect(matchedGuessRes.resolved?.pathClueGuess?.shortLabel).toBe("72B");
+
+    const manualEditedSkelRes = resolveScriptModelSource({
+      topology: "colocated",
+      importedBundle: unknown72bBundle,
+      weightTierMode: "quick-skeleton",
+      extendedPresetId: "qwen3-8b",
+      scriptConfigJson: "",
+      quantDescJson: "",
+      skeleton: { ...guessed72b.skeleton, numLayers: 64 },
+    });
+    expect(manualEditedSkelRes.resolved?.pathClueGuess).toBeUndefined();
+    expect(manualEditedSkelRes.resolved?.spec.layers).toHaveLength(64);
+
+    // P2 #3: unaligned numRedundantExperts=7 on A3 TP8 DP2 EP=on aligns cleanly to 16
+    const eplbUnalignedPlan = evaluateDeployPlan({
+      model: "deepseek-v3-mla",
+      cardId: "a3-die64g",
+      weightPrecision: "w8a8_dynamic",
+      tpSize: 8,
+      ppSize: 1,
+      dpSize: 2,
+      enableEp: true,
+      enableEplb: true,
+      numRedundantExperts: 7,
+    });
+    expect(isCurrentDeployPlanValid(eplbUnalignedPlan)).toBe(false);
+    const eplbFixed = resolveCanonicalRecommendedPlan(eplbUnalignedPlan);
+    expect(eplbFixed).not.toBeNull();
+    expect(isCurrentDeployPlanValid(eplbFixed!.nextPlan)).toBe(true);
+    expect(eplbFixed!.nextPlan.fourQuestions.q1Fit.blockers).toHaveLength(0);
+    const fixedEpWorld =
+      eplbFixed!.nextState.tpSize * eplbFixed!.nextState.dpSize * eplbFixed!.nextState.pcpSize;
+    expect((eplbFixed!.nextState.numRedundantExperts ?? 0) % fixedEpWorld).toBe(0);
+
+    // P2 #6 & P3 #7: Wave4 preset DeepSeek-V3 shows human display name in 3D payload & hides spurious 恢复预设 button
+    expect(pdDsHtml).not.toContain("恢复预设");
+    const dsColocHtml = renderToStaticMarkup(
+      createElement(DeployCalculatorView, {
+        mode: "full",
+        searchParams: new URLSearchParams(
+          "tab=calculator&preset=deepseek-v3-mla&card=a2-64g&precision=w8a8_dynamic&tp=8&pp=2&ep=1",
+        ),
+      }),
+    );
+    expect(dsColocHtml).not.toContain("恢复预设");
+    const ds3dMatch =
+      /data-testid="calc-open-3d-hardware"[^>]*href="([^"]+)"|href="([^"]+)"[^>]*data-testid="calc-open-3d-hardware"/.exec(
+        dsColocHtml,
+      );
+    expect(ds3dMatch).not.toBeNull();
+    const ds3dHref = (ds3dMatch![1] ?? ds3dMatch![2] ?? "").replaceAll("&amp;", "&");
+    const dsOverlay = parseHardwareDeployOverlayAny(
+      new URLSearchParams(ds3dHref.slice("#/hardware?".length)).get("deploy"),
+    );
+    expect(dsOverlay && isHardwareDeployOverlayV2(dsOverlay) ? dsOverlay.modelDisplayName : null).toBe(
+      "DeepSeek-V3 MLA",
+    );
+
+    // 4. Preserves Wiki embed quick-screen & minimal modes and reconcile mode without forcing 2-col split
+    const quickHtml = renderToStaticMarkup(
+      createElement(DeployCalculatorView, { mode: "quick-screen", embedded: true }),
+    );
+    expect(quickHtml).toContain('data-testid="calc-model-select"');
+    expect(quickHtml).not.toContain('data-testid="calc-workbench-split"');
+
+    const reconHtml = renderToStaticMarkup(
+      createElement(DeployCalculatorView, {
+        mode: "full",
+        searchParams: new URLSearchParams("tab=calculator&panel=reconcile"),
+      }),
+    );
+    expect(reconHtml).toContain('data-testid="calc-log-input"');
+    expect(reconHtml).not.toContain('data-testid="calc-workbench-split"');
   });
 });

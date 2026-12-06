@@ -6,8 +6,9 @@ import {
   Layers,
   ShieldAlert,
   Sparkles,
+  Zap,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { fmtBytes } from "../../../sim/modelspec/analyze";
 import {
   ASCEND_CALC_CARDS,
@@ -36,6 +37,9 @@ export interface PdDeployPanelProps {
   version: AscendTargetVersion;
   report: PdDeployPlanReport;
   hardware3dPdHref: string | null;
+  leftTopSlot?: ReactNode | undefined;
+  onAutoFix?: (() => void) | undefined;
+  autoFixSummary?: string | null | undefined;
   onPrefillPatch: (patch: Partial<PoolDeployInput>) => void;
   onDecodePatch: (patch: Partial<PoolDeployInput>) => void;
   onConnectorChange: (connector: SupportedPdConnector) => void;
@@ -280,7 +284,13 @@ function PoolConfigCard({
             className="wt-select"
             data-testid={`pd-${poolRole}-tp`}
             value={pool.tpSize}
-            onChange={(e) => onPatch({ tpSize: Number(e.target.value) })}
+            onChange={(e) => {
+              const nextTp = Number(e.target.value);
+              onPatch({
+                tpSize: nextTp,
+                ...(nextTp <= 1 ? { enableSharedExpertDp: undefined } : {}),
+              });
+            }}
           >
             {tpChoices.map((n) => (
               <option key={n} value={n}>
@@ -535,6 +545,9 @@ export function PdDeployPanel({
   version,
   report,
   hardware3dPdHref,
+  leftTopSlot,
+  onAutoFix,
+  autoFixSummary,
   onPrefillPatch,
   onDecodePatch,
   onConnectorChange,
@@ -632,67 +645,215 @@ export function PdDeployPanel({
   const dExtraNote = `稳态可用 KV 池 ${fmtGiBRange(decodePlan.fourQuestions.q2Capacity.kvPoolLowBytes, decodePlan.fourQuestions.q2Capacity.kvPoolHighBytes)} · 单实例满长并发 [${decodePlan.fourQuestions.q2Capacity.maxConcurrencyRange[0].toFixed(1)}x, ${decodePlan.fourQuestions.q2Capacity.maxConcurrencyRange[1].toFixed(1)}x]（${clusterTotals.decodeInstances}D 合计约 ${(decodePlan.fourQuestions.q2Capacity.maxConcurrencyRange[0] * clusterTotals.decodeInstances).toFixed(1)}x–${(decodePlan.fourQuestions.q2Capacity.maxConcurrencyRange[1] * clusterTotals.decodeInstances).toFixed(1)}x）`;
 
   return (
-    <div className="wt-pd-workspace" data-testid="calc-pd-panel">
-      {/* 1. Connector & Global PD Settings Bar */}
-      <div className="wt-pd-connector-bar">
-        <div className="wt-pd-connector-controls">
-          <label className="wt-field" style={{ minWidth: 235 }}>
-            <span className="wt-field-label">
-              <ArrowRightLeft
-                size={12}
-                style={{ display: "inline", verticalAlign: "-1px", marginRight: 4 }}
-              />
-              跨池 KV 传输连接器
-            </span>
-            <select
-              className="wt-select"
-              data-testid="pd-connector-select"
-              value={connector}
-              onChange={(e) => onConnectorChange(e.target.value as SupportedPdConnector)}
-            >
-              <option value="MooncakeConnectorV1">MooncakeConnectorV1（D 拉取 · P 延迟释块）</option>
-              <option value="MooncakeLayerwiseConnector">MooncakeLayerwiseConnector（P 逐层推送）</option>
-              <option value="NixlConnector">NixlConnector（D 拉取 · 30s 动态租约）</option>
-            </select>
-          </label>
+    <div className="wt-pd-workspace wt-calc-workbench-split" data-testid="calc-pd-panel">
+      {/* LEFT COLUMN (42%): Model/Script slot + Connector + P/D Pool Cards */}
+      <div className="wt-calc-col-left" data-testid="pd-col-left">
+        {leftTopSlot}
 
-          <label className="wt-field" style={{ minWidth: 130 }}>
-            <span className="wt-field-label">规则基线</span>
-            <select
-              className="wt-select"
-              value={version}
-              onChange={(e) => onVersionChange(e.target.value as AscendTargetVersion)}
-            >
-              <option value="v0.30.0">v0.30.0</option>
-              <option value="v0.32.0rc">v0.32.0rc</option>
-              <option value="v0.34.0">v0.34.0</option>
-              <option value="main">main</option>
-            </select>
-          </label>
-
-          {kvHandoffAccounting.transferDirection === "d-pull" ? (
-            <label className="wt-field" style={{ minWidth: 175 }}>
-              <span className="wt-field-label">P 端单实例在途押块 tokens</span>
-              <input
-                className="wt-input"
-                type="number"
-                min={0}
-                max={1048576}
-                step={1024}
-                value={prefillInflightTokens}
-                onChange={(e) =>
-                  onPrefillInflightTokensChange(Math.max(0, Math.min(1_048_576, Number(e.target.value) || 0)))
-                }
-              />
+        {/* 1. Connector & Global PD Settings Bar */}
+        <div className="wt-pd-connector-bar">
+          <div className="wt-pd-connector-controls">
+            <label className="wt-field" style={{ flex: "1 1 210px", minWidth: 0 }}>
+              <span className="wt-field-label">
+                <ArrowRightLeft
+                  size={12}
+                  style={{ display: "inline", verticalAlign: "-1px", marginRight: 4 }}
+                />
+                跨池 KV 传输连接器
+              </span>
+              <select
+                className="wt-select"
+                data-testid="pd-connector-select"
+                value={connector}
+                onChange={(e) => onConnectorChange(e.target.value as SupportedPdConnector)}
+              >
+                <option value="MooncakeConnectorV1">MooncakeConnectorV1（D 拉取 · P 延迟释块）</option>
+                <option value="MooncakeLayerwiseConnector">MooncakeLayerwiseConnector（P 逐层推送）</option>
+                <option value="NixlConnector">NixlConnector（D 拉取 · 30s 动态租约）</option>
+              </select>
             </label>
-          ) : (
-            <div className="wt-pd-layerwise-pill" data-testid="pd-layerwise-zero-hold-pill">
-              <Sparkles size={13} aria-hidden="true" />
-              <span>逐层推送模式：D 端预分配目标块，P 端算完即释放（在途押块 = 0 GiB）</span>
-            </div>
-          )}
+
+            <label className="wt-field" style={{ flex: "0 1 118px", minWidth: 108 }}>
+              <span className="wt-field-label">规则基线</span>
+              <select
+                className="wt-select"
+                value={version}
+                onChange={(e) => onVersionChange(e.target.value as AscendTargetVersion)}
+              >
+                <option value="v0.30.0">v0.30.0</option>
+                <option value="v0.32.0rc">v0.32.0rc</option>
+                <option value="v0.34.0">v0.34.0</option>
+                <option value="main">main</option>
+              </select>
+            </label>
+
+            {kvHandoffAccounting.transferDirection === "d-pull" ? (
+              <label className="wt-field" style={{ flex: "1 1 160px", minWidth: 0 }}>
+                <span className="wt-field-label">P 端单实例在途押块 tokens</span>
+                <input
+                  className="wt-input"
+                  type="number"
+                  min={0}
+                  max={1048576}
+                  step={1024}
+                  value={prefillInflightTokens}
+                  onChange={(e) =>
+                    onPrefillInflightTokensChange(
+                      Math.max(0, Math.min(1_048_576, Number(e.target.value) || 0)),
+                    )
+                  }
+                />
+              </label>
+            ) : (
+              <div className="wt-pd-layerwise-pill" data-testid="pd-layerwise-zero-hold-pill">
+                <Sparkles size={13} aria-hidden="true" />
+                <span>逐层推送模式：D 端预分配目标块，P 端算完即释放（在途押块 = 0 GiB）</span>
+              </div>
+            )}
+          </div>
         </div>
 
+        {/* 2. Stacked Prefill & Decode Pool Cards */}
+        <div className="wt-pd-pools-stack">
+          <PoolConfigCard
+            poolRole="prefill"
+            pool={prefill}
+            plan={prefillPlan}
+            isMoe={isMoe}
+            onPatch={onPrefillPatch}
+          />
+          <PoolConfigCard
+            poolRole="decode"
+            pool={decode}
+            plan={decodePlan}
+            isMoe={isMoe}
+            onPatch={onDecodePatch}
+          />
+        </div>
+      </div>
+
+      {/* RIGHT COLUMN (58%, sticky): Live PD Verdict + AutoFix + HBM / Anatomy + Dual CLI */}
+      <div className="wt-calc-col-right" data-testid="pd-col-right">
+        {/* 3. Elevated PD Bento Verdict Header */}
+        <div
+          className={`wt-verdict-strip wt-pd-verdict ${verdictTone}`}
+          data-testid="pd-verdict-strip"
+          role="status"
+        >
+          <div className="wt-verdict-item">
+            <span className="wt-verdict-label">PD 双池联检结论</span>
+            <span
+              className={`wt-verdict-value ${hasAnyBlocked ? "is-danger" : hasAnyWarn ? "is-warning" : "is-token"}`}
+            >
+              {verdictLabel}
+            </span>
+            <span className="wt-verdict-sub">
+              {clusterTotals.isHeterogeneousHardware
+                ? `异构双池：${prefillPlan.card.shortName} → ${decodePlan.card.shortName}`
+                : `同构双池：${prefillPlan.card.shortName}`}{" "}
+              · {clusterTotals.prefillInstances}P{clusterTotals.decodeInstances}D
+            </span>
+          </div>
+
+          <div className="wt-verdict-item">
+            <span className="wt-verdict-label">全集群总机数 / 总逻辑卡</span>
+            <span className="wt-verdict-value" data-testid="pd-cluster-totals">
+              {clusterTotals.totalNodes} 机 / {clusterTotals.totalRanks} 逻辑卡
+            </span>
+            <span className="wt-verdict-sub">
+              P: {clusterTotals.prefillTotalNodes}机({clusterTotals.prefillTotalRanks}卡) + D:{" "}
+              {clusterTotals.decodeTotalNodes}机({clusterTotals.decodeTotalRanks}卡) · 共{" "}
+              {clusterTotals.totalPhysicalCards} 物理卡
+            </span>
+          </div>
+
+          <div className="wt-verdict-item">
+            <span className="wt-verdict-label">跨池 KV 交接与头映射</span>
+            <span className="wt-verdict-value is-token">
+              {kvHandoffAccounting.singleReqTransferMiBAtMaxLen.toFixed(1)} MiB / 请求
+            </span>
+            <span className="wt-verdict-sub">
+              头映射 {formatMergeRatioBadge(kvHandoffAccounting.kvHeadMergeRatio, isMla)} · {directionBadge}
+            </span>
+          </div>
+
+          <div className="wt-verdict-item">
+            <span className="wt-verdict-label">单 token 全局去重 KV / 并发</span>
+            <span className="wt-verdict-value">
+              {fmtBytes(kvHandoffAccounting.kvBytesPerTokenGlobal)}/tok
+            </span>
+            <span className="wt-verdict-sub">
+              D 单实例满长 [{decodePlan.fourQuestions.q2Capacity.maxConcurrencyRange[0].toFixed(1)}x,{" "}
+              {decodePlan.fourQuestions.q2Capacity.maxConcurrencyRange[1].toFixed(1)}x]
+            </span>
+          </div>
+
+          {report.model.confidence === "skeleton-estimate" && (
+            <div className="wt-verdict-estimate-badge" data-testid="pd-verdict-estimate-badge">
+              <span className="wt-verdict-estimate-pill">
+                {report.model.estimationBadge ?? "[I] 骨架估算态"}
+              </span>
+              <span>当前按近似骨架（{report.model.displayName}）出账，补齐 config.json 后可零误差复核。</span>
+            </div>
+          )}
+
+          {hasAnyBlocked && onAutoFix && (
+            <div className="wt-verdict-cta-bar" data-testid="pd-verdict-autofix-bar">
+              <span style={{ fontSize: 13, color: "var(--color-ink)" }}>
+                {autoFixSummary ??
+                  "当前 P/D 双池存在 OOM 或跨池规则阻断，可一键修成满足显存与规则联检的最小可行配比："}
+              </span>
+              <button
+                type="button"
+                className="wt-assistant-btn wt-autofix-btn"
+                data-testid="pd-apply-autofix"
+                onClick={onAutoFix}
+              >
+                <Zap size={13} aria-hidden="true" />
+                <span>一键修成最小可行配比</span>
+              </button>
+            </div>
+          )}
+
+          {!hasAnyBlocked && autoFixSummary && (
+            <div className="wt-verdict-cta-bar is-applied" data-testid="pd-autofix-notice">
+              <span style={{ fontSize: 12.5, color: "var(--color-token)", fontWeight: 600 }}>
+                {autoFixSummary}
+              </span>
+            </div>
+          )}
+
+          <div className="wt-pd-verdict-actions">
+            {hardware3dPdHref ? (
+              <a
+                href={hardware3dPdHref}
+                className={hasAnyBlocked ? "wt-3d-overflow-link" : "wt-assistant-btn"}
+                data-testid="calc-open-3d-pd-overview"
+                style={{ textDecoration: "none" }}
+              >
+                {hasAnyBlocked
+                  ? `去 3D 查看 PD 异常阻断态 (${clusterTotals.prefillInstances}P${clusterTotals.decodeInstances}D) →`
+                  : `在 3D 看 PD 双池全景 (${clusterTotals.prefillInstances}P${clusterTotals.decodeInstances}D) →`}
+              </a>
+            ) : (
+              <span className="wt-stat-pill is-warn">PD 单池卡数超过 3D 透视上限</span>
+            )}
+            <button
+              type="button"
+              className="wt-preset-btn"
+              data-testid="calc-pd-handoff-to-doctor"
+              onClick={onHandoffPdToDoctor}
+            >
+              送去配置体检（P+D 联检）→
+            </button>
+            <button type="button" className="wt-preset-btn" onClick={() => copyCommand("all")}>
+              <ClipboardCopy size={13} aria-hidden="true" />
+              <span>{copiedKey === "all" ? "已复制 P+D 双命令" : "复制 P+D 双命令"}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* 4. Cross-Pool Check Chips, Mechanism Note & Findings */}
         <div className="wt-pd-checks-row" data-testid="pd-cross-pool-checks">
           {checkBadges.map((chk) => (
             <span key={chk.label} className={`wt-pd-check-chip ${chk.ok ? "is-ok" : "is-fail"}`}>
@@ -700,220 +861,127 @@ export function PdDeployPanel({
             </span>
           ))}
         </div>
-      </div>
 
-      {/* 2. Side-by-Side Prefill vs Decode Pool Cards */}
-      <div className="wt-pd-pools-grid">
-        <PoolConfigCard
-          poolRole="prefill"
-          pool={prefill}
-          plan={prefillPlan}
-          isMoe={isMoe}
-          onPatch={onPrefillPatch}
-        />
-        <PoolConfigCard
-          poolRole="decode"
-          pool={decode}
-          plan={decodePlan}
-          isMoe={isMoe}
-          onPatch={onDecodePatch}
-        />
-      </div>
-
-      {/* 3. Elevated PD Bento Verdict Header */}
-      <div
-        className={`wt-verdict-strip wt-pd-verdict ${verdictTone}`}
-        data-testid="pd-verdict-strip"
-        role="status"
-      >
-        <div className="wt-verdict-item">
-          <span className="wt-verdict-label">PD 双池联检结论</span>
-          <span
-            className={`wt-verdict-value ${hasAnyBlocked ? "is-danger" : hasAnyWarn ? "is-warning" : "is-token"}`}
-          >
-            {verdictLabel}
-          </span>
-          <span className="wt-verdict-sub">
-            {clusterTotals.isHeterogeneousHardware
-              ? `异构双池：${prefillPlan.card.shortName} → ${decodePlan.card.shortName}`
-              : `同构双池：${prefillPlan.card.shortName}`}{" "}
-            · {clusterTotals.prefillInstances}P{clusterTotals.decodeInstances}D
-          </span>
-        </div>
-
-        <div className="wt-verdict-item">
-          <span className="wt-verdict-label">全集群总机数 / 总逻辑卡</span>
-          <span className="wt-verdict-value" data-testid="pd-cluster-totals">
-            {clusterTotals.totalNodes} 机 / {clusterTotals.totalRanks} 逻辑卡
-          </span>
-          <span className="wt-verdict-sub">
-            P: {clusterTotals.prefillTotalNodes}机({clusterTotals.prefillTotalRanks}卡) + D:{" "}
-            {clusterTotals.decodeTotalNodes}机({clusterTotals.decodeTotalRanks}卡) · 共{" "}
-            {clusterTotals.totalPhysicalCards} 物理卡
-          </span>
-        </div>
-
-        <div className="wt-verdict-item">
-          <span className="wt-verdict-label">跨池 KV 交接与头映射</span>
-          <span className="wt-verdict-value is-token">
-            {kvHandoffAccounting.singleReqTransferMiBAtMaxLen.toFixed(1)} MiB / 请求
-          </span>
-          <span className="wt-verdict-sub">
-            头映射 {formatMergeRatioBadge(kvHandoffAccounting.kvHeadMergeRatio, isMla)} · {directionBadge}
-          </span>
-        </div>
-
-        <div className="wt-verdict-item">
-          <span className="wt-verdict-label">单 token 全局去重 KV / 并发</span>
-          <span className="wt-verdict-value">{fmtBytes(kvHandoffAccounting.kvBytesPerTokenGlobal)}/tok</span>
-          <span className="wt-verdict-sub">
-            D 单实例满长 [{decodePlan.fourQuestions.q2Capacity.maxConcurrencyRange[0].toFixed(1)}x,{" "}
-            {decodePlan.fourQuestions.q2Capacity.maxConcurrencyRange[1].toFixed(1)}x]
-          </span>
-        </div>
-
-        <div className="wt-pd-verdict-actions">
-          {hardware3dPdHref ? (
-            <a
-              href={hardware3dPdHref}
-              className={hasAnyBlocked ? "wt-3d-overflow-link" : "wt-assistant-btn"}
-              data-testid="calc-open-3d-pd-overview"
-              style={{ textDecoration: "none" }}
-            >
-              {hasAnyBlocked
-                ? `去 3D 查看 PD 异常阻断态 (${clusterTotals.prefillInstances}P${clusterTotals.decodeInstances}D) →`
-                : `在 3D 看 PD 双池全景 (${clusterTotals.prefillInstances}P${clusterTotals.decodeInstances}D) →`}
-            </a>
-          ) : (
-            <span className="wt-stat-pill is-warn">PD 单池卡数超过 3D 透视上限</span>
-          )}
-          <button
-            type="button"
-            className="wt-preset-btn"
-            data-testid="calc-pd-handoff-to-doctor"
-            onClick={onHandoffPdToDoctor}
-          >
-            送去配置体检（P+D 联检）→
-          </button>
-          <button type="button" className="wt-preset-btn" onClick={() => copyCommand("all")}>
-            <ClipboardCopy size={13} aria-hidden="true" />
-            <span>{copiedKey === "all" ? "已复制 P+D 双命令" : "复制 P+D 双命令"}</span>
-          </button>
-        </div>
-      </div>
-
-      {/* 4. Handoff Mechanism Note & Cross-Pool Findings */}
-      <div className="wt-pd-mechanism-bar" data-testid="pd-mechanism-note">
-        {hasAnyBlocked ? (
-          <ShieldAlert size={16} style={{ color: "var(--color-danger)", flexShrink: 0 }} aria-hidden="true" />
-        ) : (
-          <CheckCircle2 size={16} style={{ color: "var(--color-token)", flexShrink: 0 }} aria-hidden="true" />
+        {crossPoolChecks.findings.length > 0 && (
+          <div className="wt-findings-list" data-testid="pd-cross-findings">
+            {crossPoolChecks.findings.map((f) => (
+              <article
+                key={f.id}
+                className={`wt-finding-card ${f.severity === "error" ? "is-error" : "is-warn"}`}
+              >
+                <div className="wt-finding-head">
+                  <span className={`wt-badge-judgment ${f.severity === "error" ? "is-error" : "is-warn"}`}>
+                    {f.severity === "error" ? "跨池硬阻断" : "跨池告警"}
+                  </span>
+                  <h4 className="wt-finding-title">{f.title}</h4>
+                </div>
+                <p className="wt-finding-msg">{f.message}</p>
+                {f.remediation && (
+                  <p className="wt-finding-remediation">
+                    <strong>建议修复：</strong>
+                    {f.remediation}
+                  </p>
+                )}
+              </article>
+            ))}
+          </div>
         )}
-        <div className="wt-pd-mechanism-copy">
-          <span>{kvHandoffAccounting.handoffMechanismNote}</span>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 }}>
-            <ToolDeepLinkById pageId="pd-disaggregation" />
-            <ToolDeepLinkById pageId="mooncake-connector" />
+
+        {/* 5. P vs D HBM Bars + Weight Anatomy Comparison */}
+        <div className="wt-pd-compare-grid">
+          <div className="wt-pd-compare-col">
+            <CompactPoolHbmBar plan={prefillPlan} poolRole="prefill" extraNote={pExtraNote} />
+            <WeightAnatomyCard
+              plan={prefillPlan}
+              title="Prefill 单卡模块级权重解剖"
+              compact
+              testId="pd-prefill-weight-anatomy"
+            />
+          </div>
+          <div className="wt-pd-compare-col">
+            <CompactPoolHbmBar plan={decodePlan} poolRole="decode" extraNote={dExtraNote} />
+            <WeightAnatomyCard
+              plan={decodePlan}
+              title="Decode 单卡模块级权重解剖"
+              compact
+              testId="pd-decode-weight-anatomy"
+            />
           </div>
         </div>
-      </div>
 
-      {crossPoolChecks.findings.length > 0 && (
-        <div className="wt-findings-list" data-testid="pd-cross-findings">
-          {crossPoolChecks.findings.map((f) => (
-            <article
-              key={f.id}
-              className={`wt-finding-card ${f.severity === "error" ? "is-error" : "is-warn"}`}
-            >
-              <div className="wt-finding-head">
-                <span className={`wt-badge-judgment ${f.severity === "error" ? "is-error" : "is-warn"}`}>
-                  {f.severity === "error" ? "跨池硬阻断" : "跨池告警"}
-                </span>
-                <h4 className="wt-finding-title">{f.title}</h4>
-              </div>
-              <p className="wt-finding-msg">{f.message}</p>
-              {f.remediation && (
-                <p className="wt-finding-remediation">
-                  <strong>建议修复：</strong>
-                  {f.remediation}
-                </p>
-              )}
-            </article>
-          ))}
-        </div>
-      )}
-
-      {/* 5. Side-by-Side HBM Bars + Weight Anatomy Comparison */}
-      <div className="wt-pd-compare-grid">
-        <div className="wt-pd-compare-col">
-          <CompactPoolHbmBar plan={prefillPlan} poolRole="prefill" extraNote={pExtraNote} />
-          <WeightAnatomyCard
-            plan={prefillPlan}
-            title="Prefill 单卡模块级权重解剖"
-            compact
-            testId="pd-prefill-weight-anatomy"
-          />
-        </div>
-        <div className="wt-pd-compare-col">
-          <CompactPoolHbmBar plan={decodePlan} poolRole="decode" extraNote={dExtraNote} />
-          <WeightAnatomyCard
-            plan={decodePlan}
-            title="Decode 单卡模块级权重解剖"
-            compact
-            testId="pd-decode-weight-anatomy"
-          />
-        </div>
-      </div>
-
-      {/* 6. Generated Dual CLI Commands */}
-      <section className="wt-section">
-        <div className="wt-section-head">
-          <h3 className="wt-section-title">
-            <Layers size={15} style={{ display: "inline", verticalAlign: "-2px", marginRight: 6 }} />
-            生成的 P / D 双端启动命令（含 --kv-transfer-config）
-          </h3>
-        </div>
-        <div className="wt-editor-grid wt-editor-grid-pd">
-          <div className="wt-editor-card">
-            <div className="wt-editor-head">
-              <span className="wt-editor-title">Prefill 启动命令</span>
-              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                <span className="wt-editor-role is-prefill">kv_producer</span>
-                <button
-                  type="button"
-                  className="wt-preset-btn"
-                  style={{ padding: "2px 9px", fontSize: 12 }}
-                  onClick={() => copyCommand("prefill")}
-                >
-                  {copiedKey === "prefill" ? "已复制" : "复制"}
-                </button>
-              </div>
+        <div className="wt-pd-mechanism-bar" data-testid="pd-mechanism-note">
+          {hasAnyBlocked ? (
+            <ShieldAlert
+              size={16}
+              style={{ color: "var(--color-danger)", flexShrink: 0 }}
+              aria-hidden="true"
+            />
+          ) : (
+            <CheckCircle2
+              size={16}
+              style={{ color: "var(--color-token)", flexShrink: 0 }}
+              aria-hidden="true"
+            />
+          )}
+          <div className="wt-pd-mechanism-copy">
+            <span>{kvHandoffAccounting.handoffMechanismNote}</span>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 }}>
+              <ToolDeepLinkById pageId="pd-disaggregation" />
+              <ToolDeepLinkById pageId="mooncake-connector" />
             </div>
-            <pre className="wt-pd-cli-pre" data-testid="pd-generated-prefill-cli">
-              {cliPair.prefillCommand}
-            </pre>
-          </div>
-          <div className="wt-editor-card">
-            <div className="wt-editor-head">
-              <span className="wt-editor-title">Decode 启动命令</span>
-              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                <span className="wt-editor-role is-decode">kv_consumer</span>
-                <button
-                  type="button"
-                  className="wt-preset-btn"
-                  style={{ padding: "2px 9px", fontSize: 12 }}
-                  onClick={() => copyCommand("decode")}
-                >
-                  {copiedKey === "decode" ? "已复制" : "复制"}
-                </button>
-              </div>
-            </div>
-            <pre className="wt-pd-cli-pre" data-testid="pd-generated-decode-cli">
-              {cliPair.decodeCommand}
-            </pre>
           </div>
         </div>
-      </section>
+
+        {/* 6. Generated Dual CLI Commands */}
+        <section className="wt-section">
+          <div className="wt-section-head">
+            <h3 className="wt-section-title">
+              <Layers size={15} style={{ display: "inline", verticalAlign: "-2px", marginRight: 6 }} />
+              生成的 P / D 双端启动命令（含 --kv-transfer-config）
+            </h3>
+          </div>
+          <div className="wt-editor-grid wt-editor-grid-pd">
+            <div className="wt-editor-card">
+              <div className="wt-editor-head">
+                <span className="wt-editor-title">Prefill 启动命令</span>
+                <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                  <span className="wt-editor-role is-prefill">kv_producer</span>
+                  <button
+                    type="button"
+                    className="wt-preset-btn"
+                    style={{ padding: "2px 9px", fontSize: 12 }}
+                    onClick={() => copyCommand("prefill")}
+                  >
+                    {copiedKey === "prefill" ? "已复制" : "复制"}
+                  </button>
+                </div>
+              </div>
+              <pre className="wt-pd-cli-pre" data-testid="pd-generated-prefill-cli">
+                {cliPair.prefillCommand}
+              </pre>
+            </div>
+            <div className="wt-editor-card">
+              <div className="wt-editor-head">
+                <span className="wt-editor-title">Decode 启动命令</span>
+                <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                  <span className="wt-editor-role is-decode">kv_consumer</span>
+                  <button
+                    type="button"
+                    className="wt-preset-btn"
+                    style={{ padding: "2px 9px", fontSize: 12 }}
+                    onClick={() => copyCommand("decode")}
+                  >
+                    {copiedKey === "decode" ? "已复制" : "复制"}
+                  </button>
+                </div>
+              </div>
+              <pre className="wt-pd-cli-pre" data-testid="pd-generated-decode-cli">
+                {cliPair.decodeCommand}
+              </pre>
+            </div>
+          </div>
+        </section>
+      </div>
     </div>
   );
 }

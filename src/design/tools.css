@@ -31,7 +31,7 @@
 /* ---------- 独立工作台容器（供 ToolsPage & DeployCalculatorView 共用） ---------- */
 
 .wt-workbench {
-  max-width: 1180px;
+  max-width: 1320px;
   margin: 0 auto;
   padding: 28px 24px 56px;
   display: flex;
@@ -515,7 +515,11 @@
   color: var(--color-ink-muted);
 }
 
-.wt-assistant-btn {
+.wt-assistant-btn,
+.wt-root a.wt-assistant-btn,
+.wt-root a.wt-assistant-btn:visited,
+:is(.wiki-body, .wiki-diff-read) .wt-root a.wt-assistant-btn,
+:is(.wiki-body, .wiki-diff-read) .wt-root a.wt-assistant-btn:visited {
   appearance: none;
   display: inline-flex;
   align-items: center;
@@ -528,15 +532,20 @@
   font-family: var(--font-sans);
   font-size: 13.5px;
   font-weight: 600;
+  text-decoration: none;
   cursor: pointer;
   transition:
     background-color 140ms ease,
     border-color 140ms ease;
 }
 
-.wt-assistant-btn:hover {
+.wt-assistant-btn:hover,
+.wt-root a.wt-assistant-btn:hover,
+:is(.wiki-body, .wiki-diff-read) .wt-root a.wt-assistant-btn:hover {
   background: var(--color-accent-hover);
   border-color: var(--color-accent-hover);
+  color: var(--color-ink-inverse);
+  text-decoration: none;
 }
 
 .wt-assistant-btn:focus-visible {
@@ -1661,58 +1670,7 @@
   color: var(--color-ink);
 }
 
-.wt-preset-subrow {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 8px;
-  padding-top: 2px;
-}
-
-/* ---------- 算账台单页三步引导、一键应用与工程依据抽屉 ---------- */
-
-.wt-step-block {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.wt-step-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px 12px;
-}
-
-.wt-step-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13.5px;
-  font-weight: 700;
-  color: var(--color-ink);
-}
-
-.wt-step-num {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: var(--color-accent-soft);
-  border: 1px solid color-mix(in srgb, var(--color-accent) 38%, var(--color-line));
-  color: var(--color-accent-hover);
-  font-family: var(--font-mono);
-  font-size: 12px;
-  font-weight: 700;
-  line-height: 18px;
-}
-
-.wt-step-hint {
-  font-size: 13px;
-  color: var(--color-ink-muted);
-}
+/* ---------- 算账台一键应用与工程依据抽屉 ---------- */
 
 .wt-verdict-cta-bar {
   grid-column: 1 / -1;
@@ -1726,7 +1684,15 @@
   border-top: 1px dashed color-mix(in srgb, var(--color-danger) 35%, var(--color-line));
 }
 
-.wt-3d-overflow-link {
+.wt-verdict-cta-bar.is-applied {
+  border-top-color: color-mix(in srgb, var(--color-token) 40%, var(--color-line));
+}
+
+.wt-3d-overflow-link,
+.wt-root a.wt-3d-overflow-link,
+.wt-root a.wt-3d-overflow-link:visited,
+:is(.wiki-body, .wiki-diff-read) .wt-root a.wt-3d-overflow-link,
+:is(.wiki-body, .wiki-diff-read) .wt-root a.wt-3d-overflow-link:visited {
   appearance: none;
   display: inline-flex;
   align-items: center;
@@ -1745,9 +1711,13 @@
     border-color 140ms ease;
 }
 
-.wt-3d-overflow-link:hover {
+.wt-3d-overflow-link:hover,
+.wt-root a.wt-3d-overflow-link:hover,
+:is(.wiki-body, .wiki-diff-read) .wt-root a.wt-3d-overflow-link:hover {
   border-color: var(--color-weight);
   background: color-mix(in srgb, var(--color-weight) 18%, var(--color-surface-elevated));
+  color: var(--color-warning);
+  text-decoration: none;
 }
 
 .wt-3d-overflow-link:focus-visible {
@@ -2336,6 +2306,18 @@
   cursor: pointer;
 }
 
+.wt-shared-env-hint {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px dashed var(--color-line);
+  background: var(--color-canvas);
+  color: var(--color-ink-muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
 .wt-intake-actions {
   display: flex;
   flex-wrap: wrap;
@@ -2532,12 +2514,251 @@
    (Architectural Warm Paper & Mineral Palette, tabular-nums, responsive)
    ========================================================================== */
 
+.wt-calc-header {
+  align-items: center;
+  padding-bottom: 10px;
+}
+
 .wt-calc-mode-deck {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: 8px 10px;
+}
+
+/* ---------- 算容量桌面端 42%/58%「左控右看」双栏工作台 ---------- */
+
+.wt-calc-workbench-split {
+  display: grid;
+  grid-template-columns: minmax(0, 42%) minmax(0, 58%);
+  gap: 16px;
+  align-items: start;
+}
+
+.wt-calc-col-left {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.wt-calc-col-right {
+  position: sticky;
+  top: 16px;
+  align-self: start;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.wt-calc-col-right .wt-verdict-strip {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.wt-calc-col-right .wt-verdict-item:nth-child(2n) {
+  border-right: none;
+  padding-right: 0;
+}
+
+.wt-calc-control-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: var(--radius-card);
+  border: 1px solid var(--color-line);
+  background: var(--color-surface-elevated);
+  box-shadow: 0 2px 10px rgba(23, 33, 31, 0.04);
+}
+
+.wt-calc-panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+}
+
+.wt-calc-panel-eyebrow {
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--color-ink-muted);
+}
+
+.wt-calc-panel-meta {
+  font-size: 12px;
+  color: var(--color-ink-muted);
+}
+
+.wt-calc-arch-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--color-kv) 35%, var(--color-line));
+  background: var(--color-kv-soft);
+  color: var(--color-kv);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.wt-calc-model-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.wt-calc-model-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.wt-calc-model-select {
+  flex: 1 1 210px;
+  min-width: 0;
+  font-weight: 600;
+}
+
+.wt-calc-json-btn {
+  flex: 0 0 auto;
+  height: 36px;
+  padding: 0 11px;
+  border-radius: var(--radius-field);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.wt-calc-smart-hint {
+  margin: 0;
+  padding: 7px 10px;
+  border-radius: var(--radius-field);
+  border: 1px solid var(--color-line);
+  background: var(--color-canvas);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--color-ink-muted);
+}
+
+.wt-calc-controls-compact {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.wt-calc-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.wt-calc-parallel-mini {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  align-items: end;
+}
+
+.wt-calc-dense-tag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  padding: 0 8px;
+  border-radius: var(--radius-field);
+  border: 1px dashed var(--color-line);
+  background: var(--color-canvas);
+  color: var(--color-ink-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.wt-calc-inline-alert {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 13px;
+  border-radius: var(--radius-card);
+  border: 1px solid var(--color-line);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.wt-calc-inline-alert.is-danger {
+  border-color: color-mix(in srgb, var(--color-danger) 50%, var(--color-line));
+  background: color-mix(in srgb, var(--color-danger) 8%, var(--color-surface-elevated));
+}
+
+.wt-calc-inline-alert.is-warn {
+  border-color: color-mix(in srgb, var(--color-weight) 50%, var(--color-line));
+  background: color-mix(in srgb, var(--color-weight-soft) 55%, var(--color-surface-elevated));
+}
+
+.wt-calc-inline-alert-row.is-danger {
+  color: var(--color-danger);
+}
+
+.wt-calc-inline-alert-row.is-warn {
+  color: var(--color-warning);
+}
+
+.wt-calc-cli-card {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.wt-calc-cli-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wt-calc-pending-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-style: dashed;
+}
+
+.wt-autofix-btn {
+  white-space: nowrap;
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--color-accent) 24%, transparent);
+}
+
+.wt-verdict-estimate-badge {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  padding: 6px 10px;
+  border-radius: var(--radius-field);
+  border: 1px solid color-mix(in srgb, var(--color-weight) 50%, var(--color-line));
+  background: color-mix(in srgb, var(--color-weight-soft) 68%, var(--color-surface-elevated));
+  color: var(--color-warning);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.wt-verdict-estimate-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--color-weight);
+  color: var(--color-ink-inverse);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
 }
 
 .wt-verdict-strip {
@@ -3179,12 +3400,73 @@
   color: var(--color-ink);
 }
 
+/* ---------- Unknown Path Smart Skeleton Guess Callout (Amber) ---------- */
+
+.wt-resolver-guess-callout {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: var(--radius-field);
+  border: 1.5px solid color-mix(in srgb, var(--color-weight) 65%, var(--color-line));
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--color-weight-soft) 72%, var(--color-surface-elevated)) 0%,
+    var(--color-surface-elevated) 100%
+  );
+}
+
+.wt-resolver-guess-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px 9px;
+}
+
+.wt-resolver-guess-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--color-warning);
+  line-height: 1.45;
+}
+
+.wt-resolver-guess-clues {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.wt-resolver-guess-desc {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--color-ink-muted);
+}
+
+.wt-resolver-guess-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.wt-resolver-guess-primary {
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--color-accent) 22%, transparent);
+}
+
 /* ---------- PD Dual-Pool Workspace ---------- */
 
 .wt-pd-workspace {
+  gap: 16px;
+}
+
+.wt-pd-pools-stack {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
+  min-width: 0;
 }
 
 .wt-pd-connector-bar {
@@ -3246,11 +3528,10 @@
   border: 1px solid color-mix(in srgb, var(--color-danger) 48%, var(--color-line));
 }
 
-.wt-pd-pools-grid,
 .wt-pd-compare-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
 }
 
 .wt-pd-compare-col {
@@ -3450,15 +3731,24 @@
   overflow-wrap: anywhere;
 }
 
+@media (max-width: 1099px) {
+  .wt-calc-workbench-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .wt-calc-col-right {
+    position: static;
+  }
+
+  .wt-calc-col-right .wt-verdict-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 960px) {
   .wt-verdict-item {
     border-right: none;
     padding-right: 0;
-  }
-
-  .wt-pd-pools-grid,
-  .wt-pd-compare-grid {
-    grid-template-columns: 1fr;
   }
 }
 
@@ -3467,7 +3757,17 @@
     justify-content: flex-start;
   }
 
+  .wt-calc-grid-2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .wt-pd-parallel-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  .wt-calc-col-right .wt-verdict-strip {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

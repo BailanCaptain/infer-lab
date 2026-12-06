@@ -16,13 +16,14 @@ import {
   type RuleVersion,
   VERIFIED_COMMITS,
 } from "../rules/types";
-import { indexerBytesPerTokenLayer, linearStateBytesPerSeqLayer } from "./analyze";
+import { analyzeParams, indexerBytesPerTokenLayer, linearStateBytesPerSeqLayer } from "./analyze";
 import {
   buildCurrentPlanCliHint,
   type DeployPlanFinding,
   type DeployPlanReport,
   evaluateDeployPlan,
   GIB,
+  getAscendCalcCard,
   type KvCacheDtype,
   MIB,
   type WeightPrecision,
@@ -253,10 +254,59 @@ function computePoolNodesPerInstance(pool: PoolDeployInput, ranksPerInstance: nu
 }
 
 /**
+ * 规整单个 PD 池的输入参数：
+ * - 强制 TP/PP/DP/PCP/DCP/instanceCount 为 >= 1 的整数
+ * - P3 收口：每当 `tpSize <= 1` 或 `enableEp === false` 时清理残留 `enableSharedExpertDp`
+ * - 关闭 EP 时同步清理 `enableEplb` / `dynamicEplb` / `numRedundantExperts`
+ */
+export function sanitizePoolDeployInput(pool: PoolDeployInput): PoolDeployInput {
+  const tpSize = Math.max(1, Math.trunc(pool.tpSize || 1));
+  const ppSize = Math.max(1, Math.trunc(pool.ppSize || 1));
+  const dpSize = Math.max(1, Math.trunc(pool.dpSize || 1));
+  const pcpSize = Math.max(1, Math.trunc(pool.pcpSize || 1));
+  const dcpSize = Math.max(1, Math.trunc(pool.dcpSize || 1));
+  const instanceCount = Math.max(1, Math.trunc(pool.instanceCount || 1));
+  const enableEp = Boolean(pool.enableEp);
+
+  const sanitized: PoolDeployInput = {
+    ...pool,
+    tpSize,
+    ppSize,
+    dpSize,
+    pcpSize,
+    dcpSize,
+    instanceCount,
+    enableEp,
+  };
+
+  if (tpSize <= 1 || !enableEp) {
+    sanitized.enableSharedExpertDp = undefined;
+  }
+  if (!enableEp) {
+    sanitized.enableEplb = undefined;
+    sanitized.dynamicEplb = undefined;
+    sanitized.numRedundantExperts = undefined;
+  }
+  return sanitized;
+}
+
+/**
+ * 合并 UI/脚本对单个 PD 池的局部补丁并自动规整（例如 TP 调为 1 时立即清除残留 `enableSharedExpertDp`）。
+ */
+export function applyPdPoolPatch(prev: PoolDeployInput, patch: Partial<PoolDeployInput>): PoolDeployInput {
+  return sanitizePoolDeployInput({
+    ...prev,
+    ...patch,
+  });
+}
+
+/**
  * 评估 PD 分离双池部署方案（共享模型真源 + 独立双池 7 级显存 + 跨池规则联检 + KV 交接与集群总账）。
  */
 export function evaluatePdDeployPlan(input: PdDeployPlanInput): PdDeployPlanReport {
   const version = input.version ?? DEFAULT_RULE_VERSION;
+  const cleanPrefill = sanitizePoolDeployInput(input.prefill);
+  const cleanDecode = sanitizePoolDeployInput(input.decode);
   const evalPool = (pool: PoolDeployInput): DeployPlanReport =>
     evaluateDeployPlan({
       model: input.model.spec,
@@ -274,7 +324,7 @@ export function evaluatePdDeployPlan(input: PdDeployPlanInput): PdDeployPlanRepo
       pcpSize: pool.pcpSize,
       dcpSize: pool.dcpSize,
       enableEp: pool.enableEp,
-      ...(pool.enableSharedExpertDp !== undefined ? { enableSharedExpertDp: pool.enableSharedExpertDp } : {}),
+      ...(pool.enableSharedExpertDp ? { enableSharedExpertDp: true } : {}),
       ...(pool.enableEplb !== undefined ? { enableEplb: pool.enableEplb } : {}),
       ...(pool.dynamicEplb !== undefined ? { dynamicEplb: pool.dynamicEplb } : {}),
       ...(pool.numRedundantExperts !== undefined && pool.numRedundantExperts > 0
@@ -292,8 +342,8 @@ export function evaluatePdDeployPlan(input: PdDeployPlanInput): PdDeployPlanRepo
       ...(pool.userSpecifiedBlockSize ? { userSpecifiedBlockSize: true } : {}),
     });
 
-  const prefillPlan = evalPool(input.prefill);
-  const decodePlan = evalPool(input.decode);
+  const prefillPlan = evalPool(cleanPrefill);
+  const decodePlan = evalPool(cleanDecode);
 
   const pS = prefillPlan.inputSummary;
   const dS = decodePlan.inputSummary;
@@ -463,12 +513,12 @@ export function evaluatePdDeployPlan(input: PdDeployPlanInput): PdDeployPlanRepo
       : "MooncakeConnectorV1（D 主动拉取 + P 延迟释块）：P 端算完提示词后延迟归还源块（失联兜底超时 480s），D 端持地址簿批量直读显存并回报完成后 P 才释放源块。";
 
   // Cluster totals
-  const prefillInstances = Math.max(1, Math.trunc(input.prefill.instanceCount));
-  const decodeInstances = Math.max(1, Math.trunc(input.decode.instanceCount));
+  const prefillInstances = cleanPrefill.instanceCount;
+  const decodeInstances = cleanDecode.instanceCount;
   const prefillRanksPerInstance = pS.tpSize * pS.ppSize * pS.dpSize * pS.pcpSize;
   const decodeRanksPerInstance = dS.tpSize * dS.ppSize * dS.dpSize * dS.pcpSize;
-  const prefillNodesPerInstance = computePoolNodesPerInstance(input.prefill, prefillRanksPerInstance);
-  const decodeNodesPerInstance = computePoolNodesPerInstance(input.decode, decodeRanksPerInstance);
+  const prefillNodesPerInstance = computePoolNodesPerInstance(cleanPrefill, prefillRanksPerInstance);
+  const decodeNodesPerInstance = computePoolNodesPerInstance(cleanDecode, decodeRanksPerInstance);
   const prefillTotalRanks = prefillInstances * prefillRanksPerInstance;
   const decodeTotalRanks = decodeInstances * decodeRanksPerInstance;
   const prefillTotalPhysicalCards =
@@ -554,5 +604,793 @@ export function buildPdServeCliCommands(report: PdDeployPlanReport): {
   return {
     prefillCommand: `${buildCurrentPlanCliHint(report.prefillPlan)} --port 8100 --kv-transfer-config '${pTransfer}'`,
     decodeCommand: `${buildCurrentPlanCliHint(report.decodePlan)} --port 8200 --kv-transfer-config '${dTransfer}'`,
+  };
+}
+
+// ─── PD 智能起步默认值 & 一键修成最小可行配比 ───────────────────────────────
+
+export interface SmartPdStarterOptions {
+  /** 可选指定 Prefill 池卡型 */
+  prefillCardId?: AscendCalcCardId | undefined;
+  /** 可选指定 Decode 池卡型 */
+  decodeCardId?: AscendCalcCardId | undefined;
+  /** 可选规则基线版本 */
+  version?: RuleVersion | undefined;
+  /** 可选连接器（默认 MooncakeConnectorV1） */
+  connector?: SupportedPdConnector | undefined;
+  /** 可选目标上下文长度 */
+  maxModelLen?: number | undefined;
+}
+
+export interface PdStarterDefaults {
+  connector: SupportedPdConnector;
+  prefill: PoolDeployInput;
+  decode: PoolDeployInput;
+  prefillInflightTokensPerInstance: number;
+  rationale: string;
+}
+
+export interface PdAutoFixResult {
+  solved: boolean;
+  changed: boolean;
+  connector: SupportedPdConnector;
+  prefill: PoolDeployInput;
+  decode: PoolDeployInput;
+  report: PdDeployPlanReport;
+  summary: string;
+  changes: readonly string[];
+}
+
+function isSinglePoolPlanHealthy(plan: DeployPlanReport): boolean {
+  return (
+    plan.fourQuestions.q1Fit.verdict !== "blocked" &&
+    plan.fourQuestions.q2Capacity.oomStatus === "fits" &&
+    plan.headroomStatus !== "overflow"
+  );
+}
+
+function isPdReportHealthy(report: PdDeployPlanReport): boolean {
+  return (
+    isSinglePoolPlanHealthy(report.prefillPlan) &&
+    isSinglePoolPlanHealthy(report.decodePlan) &&
+    report.crossPoolChecks.verdict !== "blocked" &&
+    report.kvHandoffAccounting.prefillPoolMarginAfterHoldGiB >= 0
+  );
+}
+
+function sanitizePoolPrecisionForCard(
+  precision: WeightPrecision,
+  cardId: AscendCalcCardId,
+  isMoe: boolean,
+  forceFp16Float: boolean,
+  forceBf16Float: boolean,
+): WeightPrecision {
+  const card = getAscendCalcCard(cardId);
+  if (card.family === "310P") {
+    return precision === "fp16" || precision === "w8a8sc_310p" ? precision : "w8a8sc_310p";
+  }
+  if (precision === "w8a8sc_310p") {
+    return isMoe ? "w8a8_dynamic" : "w8a8";
+  }
+  if (precision === "fp8_block" && !card.supportsNativeFp8) {
+    return isMoe ? "w8a8_dynamic" : "w8a8";
+  }
+  if (forceFp16Float && precision === "bf16") {
+    return "fp16";
+  }
+  if (forceBf16Float && precision === "fp16") {
+    return "bf16";
+  }
+  return precision;
+}
+
+function computeAlignedPdRedundantCandidates(params: {
+  numExperts: number;
+  requested: number;
+  epWorldSize: number;
+  canUseEplb: boolean;
+  enableEp: boolean;
+  hasEplbFlag: boolean;
+}): number[] {
+  const { numExperts, requested, epWorldSize, canUseEplb, enableEp, hasEplbFlag } = params;
+  const safe = Math.max(0, Math.trunc(requested));
+  if (safe === 0) return [0];
+  if (!canUseEplb || !enableEp || !hasEplbFlag || numExperts <= 0 || epWorldSize <= 1) return [0];
+  if ((numExperts + safe) % epWorldSize === 0) return [safe];
+  const rem = (numExperts + safe) % epWorldSize;
+  const down = safe - rem;
+  const up = safe + (epWorldSize - rem);
+  const cands: number[] = [];
+  if (down > 0 && up - safe >= safe - down) {
+    cands.push(down, up, 0);
+  } else {
+    if (up > 0) cands.push(up);
+    if (down > 0) cands.push(down);
+    cands.push(0);
+  }
+  return Array.from(new Set(cands));
+}
+
+function getValidTpChoicesForModel(model: ResolvedModelSource): number[] {
+  const spec = model.spec;
+  const firstAttn = spec.layers[0]?.attention;
+  const fullAttn = spec.layers.find((l) => l.attention.kind !== "linear_kda")?.attention ?? firstAttn;
+  const hasMla = spec.layers.some(
+    (l) => l.attention.kind === "mla" || (l.attention.kind === "dsa" && l.attention.kvLoraRank !== undefined),
+  );
+  const isGlmNext = (spec.modelType ?? "").toLowerCase().startsWith("glm5_next");
+  return [1, 2, 4, 8, 16].filter((tp) => {
+    if (isGlmNext && spec.numAttentionHeads !== undefined && spec.numAttentionHeads % tp !== 0) {
+      return false;
+    }
+    if (firstAttn && firstAttn.numHeads % tp !== 0) return false;
+    if (fullAttn && fullAttn.kind !== "linear_kda" && fullAttn.numHeads % tp !== 0) return false;
+    if (!hasMla && fullAttn && fullAttn.kind !== "linear_kda") {
+      return fullAttn.numKvHeads >= tp ? fullAttn.numKvHeads % tp === 0 : tp % fullAttn.numKvHeads === 0;
+    }
+    return true;
+  });
+}
+
+interface PoolCandidateEntry {
+  pool: PoolDeployInput;
+  ranks: number;
+  precisionStep: number;
+  preservesHealthyOrig: boolean;
+}
+
+function searchPoolCandidatesByTp(params: {
+  model: ResolvedModelSource;
+  version: RuleVersion;
+  role: "prefill" | "decode";
+  basePool: PoolDeployInput;
+  isMoe: boolean;
+  numExperts: number;
+  origPoolHealthy: boolean;
+  validTps: readonly number[];
+  precisionOrder: readonly WeightPrecision[];
+}): PoolCandidateEntry[] {
+  const { model, version, role, basePool, isMoe, numExperts, origPoolHealthy, validTps, precisionOrder } =
+    params;
+  const card = getAscendCalcCard(basePool.cardId);
+  const canUseEplb = card.family === "A3" || card.family === "A5";
+  const hasEplbFlag = Boolean(basePool.enableEplb || basePool.dynamicEplb);
+  const origRedundant = Math.max(0, Math.trunc(basePool.numRedundantExperts ?? 0));
+  const maxRanksPerNode = getCardMaxRanksPerNode(basePool.cardId);
+  const results: PoolCandidateEntry[] = [];
+
+  const evalSingle = (cand: PoolDeployInput): boolean => {
+    const clean = sanitizePoolDeployInput(cand);
+    const rep = evaluateDeployPlan({
+      model: model.spec,
+      ...(model.cliModelHint ? { cliModelName: model.cliModelHint } : {}),
+      cardId: clean.cardId,
+      version,
+      weightPrecision: clean.weightPrecision,
+      ...(clean.activationDtype ? { activationDtype: clean.activationDtype } : {}),
+      kvCacheDtype: clean.kvCacheDtype,
+      ...(clean.weightNzMode !== undefined ? { weightNzMode: clean.weightNzMode } : {}),
+      tpSize: clean.tpSize,
+      ppSize: clean.ppSize,
+      dpSize: clean.dpSize,
+      pcpSize: clean.pcpSize,
+      dcpSize: clean.dcpSize,
+      enableEp: clean.enableEp,
+      ...(clean.enableSharedExpertDp ? { enableSharedExpertDp: true } : {}),
+      ...(clean.enableEplb !== undefined ? { enableEplb: clean.enableEplb } : {}),
+      ...(clean.dynamicEplb !== undefined ? { dynamicEplb: clean.dynamicEplb } : {}),
+      ...(clean.numRedundantExperts !== undefined && clean.numRedundantExperts > 0
+        ? { numRedundantExperts: clean.numRedundantExperts }
+        : {}),
+      gpuMemoryUtilization: clean.gpuMemoryUtilization,
+      maxModelLen: clean.maxModelLen,
+      maxNumBatchedTokens: clean.maxNumBatchedTokens,
+      maxNumSeqs: clean.maxNumSeqs,
+      cudagraphMode: clean.cudagraphMode,
+      ...(clean.enforceEager !== undefined ? { enforceEager: clean.enforceEager } : {}),
+      ...(clean.useV2ModelRunner !== undefined ? { useV2ModelRunner: clean.useV2ModelRunner } : {}),
+      ...(clean.hcclBuffsizeMiB !== undefined ? { hcclBuffsizeMiB: clean.hcclBuffsizeMiB } : {}),
+      ...(clean.blockSize !== undefined ? { blockSize: clean.blockSize } : {}),
+      ...(clean.userSpecifiedBlockSize ? { userSpecifiedBlockSize: true } : {}),
+    });
+    return isSinglePoolPlanHealthy(rep);
+  };
+
+  // First try keeping the pool's exact sanitized original topology (plus EPLB alignment if needed)
+  const tryWithAlignedEplb = (candBase: PoolDeployInput): PoolDeployInput | null => {
+    const epWorld = candBase.enableEp ? candBase.tpSize * candBase.dpSize * candBase.pcpSize : 1;
+    const redCands = computeAlignedPdRedundantCandidates({
+      numExperts,
+      requested: origRedundant,
+      epWorldSize: epWorld,
+      canUseEplb,
+      enableEp: candBase.enableEp,
+      hasEplbFlag,
+    });
+    for (const red of redCands) {
+      const cand = sanitizePoolDeployInput({
+        ...candBase,
+        ...(origRedundant > 0 || red > 0 ? { numRedundantExperts: red } : {}),
+      });
+      if (evalSingle(cand)) return cand;
+    }
+    return null;
+  };
+
+  const directHealthy = tryWithAlignedEplb(basePool);
+  if (directHealthy) {
+    results.push({
+      pool: directHealthy,
+      ranks: directHealthy.tpSize * directHealthy.ppSize * directHealthy.dpSize,
+      precisionStep: 0,
+      preservesHealthyOrig: origPoolHealthy,
+    });
+  }
+
+  const dpChoices = isMoe ? [1, 2, 4, 8, 16] : [1];
+  const ppChoices = role === "decode" ? [1] : [1, 2, 4];
+  const totalParams = analyzeParams(model.spec).total;
+  const budgetBytes = card.hbmGiB * GIB * basePool.gpuMemoryUtilization;
+  const minBytesPerParamForPrec = (prec: WeightPrecision): number => {
+    if (prec === "w4a8") return 0.5;
+    if (prec === "bf16" || prec === "fp16") return 1.95;
+    return 0.95;
+  };
+  const isAlreadyQuantized = (prec: WeightPrecision): boolean =>
+    prec === "w8a8" || prec === "w8a8_dynamic" || prec === "fp8_block" || prec === "w8a8sc_310p";
+
+  for (let pIdx = 0; pIdx < precisionOrder.length; pIdx += 1) {
+    const prec = precisionOrder[pIdx]!;
+    // Never downgrade a working higher precision (e.g. w8a8_dynamic/bf16) to lossy INT4 w4a8
+    if (pIdx > 0 && prec === "w4a8" && results.length > 0) {
+      break;
+    }
+    const minTotalWeightBytes = totalParams * minBytesPerParamForPrec(prec);
+    let foundWithinOneNode = false;
+    let foundAnyAtPrec = false;
+
+    for (const tp of validTps) {
+      // Build (pp, dp) combos sorted by minimal total ranks (preferring pp=1)
+      const combos: Array<{ pp: number; dp: number; ranks: number }> = [];
+      for (const pp of ppChoices) {
+        for (const dp of dpChoices) {
+          const ranks = tp * pp * dp;
+          if (ranks > 64) continue;
+          // Sound lower-bound pruning: if evenly-sharded weights alone exceed HBM budget, skip
+          if (minTotalWeightBytes / ranks >= budgetBytes) continue;
+          combos.push({ pp, dp, ranks });
+        }
+      }
+      combos.sort((a, b) => a.ranks - b.ranks || a.pp - b.pp || a.dp - b.dp);
+
+      for (const { pp, dp, ranks } of combos) {
+        const candBase = sanitizePoolDeployInput({
+          ...basePool,
+          weightPrecision: prec,
+          tpSize: tp,
+          ppSize: pp,
+          dpSize: dp,
+          pcpSize: 1,
+          dcpSize: 1,
+          enableEp: isMoe,
+        });
+        const solvedCand = tryWithAlignedEplb(candBase);
+        if (solvedCand) {
+          const sameAsDirect =
+            directHealthy !== null &&
+            solvedCand.weightPrecision === directHealthy.weightPrecision &&
+            solvedCand.tpSize === directHealthy.tpSize &&
+            solvedCand.ppSize === directHealthy.ppSize &&
+            solvedCand.dpSize === directHealthy.dpSize;
+          if (!sameAsDirect) {
+            results.push({
+              pool: solvedCand,
+              ranks,
+              precisionStep: pIdx,
+              preservesHealthyOrig: false,
+            });
+          }
+          foundAnyAtPrec = true;
+          if (ranks <= maxRanksPerNode) foundWithinOneNode = true;
+          break;
+        }
+      }
+    }
+
+    // Preserve user's precision when pool is already healthy, already quantized and feasible, or fits within 1 node
+    if (
+      pIdx === 0 &&
+      (origPoolHealthy || foundWithinOneNode || (isAlreadyQuantized(prec) && foundAnyAtPrec)) &&
+      results.length > 0 &&
+      card.family !== "310P"
+    ) {
+      break;
+    }
+    // If a standard quantized tier (w8a8 / w8a8_dynamic) already solved this pool, stop before w4a8
+    if (pIdx >= 1 && foundAnyAtPrec) {
+      break;
+    }
+  }
+
+  return results;
+}
+
+function summarizePdAutoFixChanges(
+  orig: PdDeployPlanInput,
+  nextConnector: SupportedPdConnector,
+  nextPrefill: PoolDeployInput,
+  nextDecode: PoolDeployInput,
+): string[] {
+  const changes: string[] = [];
+  if (orig.connector !== nextConnector) {
+    changes.push(`连接器 ${orig.connector} → ${nextConnector}`);
+  }
+  const diffPool = (label: "P" | "D", a: PoolDeployInput, b: PoolDeployInput) => {
+    const parts: string[] = [];
+    if (a.weightPrecision !== b.weightPrecision) parts.push(`${a.weightPrecision}→${b.weightPrecision}`);
+    if (a.kvCacheDtype !== b.kvCacheDtype) parts.push(`KV:${a.kvCacheDtype}→${b.kvCacheDtype}`);
+    if (a.activationDtype !== b.activationDtype) {
+      parts.push(b.activationDtype ? `act:${b.activationDtype}` : "act:auto");
+    }
+    if (a.tpSize !== b.tpSize) parts.push(`TP=${a.tpSize}→${b.tpSize}`);
+    if (a.ppSize !== b.ppSize) parts.push(`PP=${a.ppSize}→${b.ppSize}`);
+    if (a.dpSize !== b.dpSize) parts.push(`DP=${a.dpSize}→${b.dpSize}`);
+    if (a.pcpSize !== b.pcpSize) parts.push(`PCP=${a.pcpSize}→${b.pcpSize}`);
+    if (a.dcpSize !== b.dcpSize) parts.push(`DCP=${a.dcpSize}→${b.dcpSize}`);
+    if (a.enableEp !== b.enableEp) parts.push(b.enableEp ? "开EP" : "关EP");
+    if (a.enableSharedExpertDp && !b.enableSharedExpertDp) parts.push("清shared_expert_dp");
+    if (a.enableEplb && !b.enableEplb) {
+      parts.push("关EPLB");
+    } else if ((a.numRedundantExperts ?? 0) !== (b.numRedundantExperts ?? 0)) {
+      parts.push(`冗余专家=${a.numRedundantExperts ?? 0}→${b.numRedundantExperts ?? 0}`);
+    }
+    if (Math.abs(a.gpuMemoryUtilization - b.gpuMemoryUtilization) > 1e-4) {
+      parts.push(`u=${b.gpuMemoryUtilization.toFixed(2)}`);
+    }
+    if (a.cudagraphMode !== b.cudagraphMode) parts.push(`图=${b.cudagraphMode}`);
+    if (a.maxModelLen !== b.maxModelLen) parts.push(`max_len=${b.maxModelLen}`);
+    if ((a.blockSize ?? 128) !== (b.blockSize ?? 128)) parts.push(`block=${b.blockSize ?? 128}`);
+    if (parts.length > 0) {
+      changes.push(`${label} 池：${parts.join(" / ")}`);
+    }
+  };
+  diffPool("P", orig.prefill, nextPrefill);
+  diffPool("D", orig.decode, nextDecode);
+  return changes;
+}
+
+/**
+ * PD 双池「一键修成最小可行配比」：
+ * 联合消除单池 OOM、1-u 余量溢出、硬件精度/图模式冲突与 `domain4CpPd` 跨池硬阻断（TP_P%TP_D、PP_D=1、PCP_D=1、GQA+C8、KV 精度与 block_size 对齐），
+ * 并同步清理 TP=1 时的残留 `enableSharedExpertDp`。
+ */
+export function solveMinimalViablePdPlan(input: PdDeployPlanInput): PdAutoFixResult {
+  const version = input.version ?? DEFAULT_RULE_VERSION;
+  const initial = evaluatePdDeployPlan(input);
+  const cleanOrigP = sanitizePoolDeployInput(input.prefill);
+  const cleanOrigD = sanitizePoolDeployInput(input.decode);
+
+  if (isPdReportHealthy(initial)) {
+    const cleanChanged =
+      Boolean(input.prefill.enableSharedExpertDp) !== Boolean(cleanOrigP.enableSharedExpertDp) ||
+      Boolean(input.decode.enableSharedExpertDp) !== Boolean(cleanOrigD.enableSharedExpertDp);
+    return {
+      solved: true,
+      changed: cleanChanged,
+      connector: input.connector,
+      prefill: cleanOrigP,
+      decode: cleanOrigD,
+      report: initial,
+      summary: cleanChanged
+        ? "已清理 TP=1 残留参数，当前 PD 双池配置可直接启动。"
+        : "当前 PD 双池配置已通过全部显存与跨池联检，无需修改。",
+      changes: cleanChanged ? ["清理 TP=1 残留 shared_expert_dp"] : [],
+    };
+  }
+
+  const isMoe = initial.prefillPlan.isMoe;
+  const firstMoeLayer = input.model.spec.layers.find((l) => l.mlp.kind === "moe");
+  const numExperts = firstMoeLayer && firstMoeLayer.mlp.kind === "moe" ? firstMoeLayer.mlp.numExperts : 0;
+  const hasMla = initial.prefillPlan.wave4Arch.hasMla;
+  const hasKda = initial.prefillPlan.wave4Arch.hasKda;
+  const has310p = cleanOrigP.cardId === "310p-24g" || cleanOrigD.cardId === "310p-24g";
+  const maxPos = input.model.spec.maxPosition > 0 ? input.model.spec.maxPosition : 32768;
+
+  // Align connector & KV cache dtype cleanly before searching topologies
+  let targetConnector: SupportedPdConnector = input.connector;
+  let alignedKv: KvCacheDtype =
+    cleanOrigP.kvCacheDtype === cleanOrigD.kvCacheDtype ? cleanOrigP.kvCacheDtype : "auto";
+  if (alignedKv === "mxfp8" && (cleanOrigP.cardId !== "950dt-128g" || cleanOrigD.cardId !== "950dt-128g")) {
+    alignedKv = "auto";
+  }
+  // If user requested GQA + int8 KV on MooncakeConnectorV1, switch to MooncakeLayerwiseConnector to satisfy rule
+  if (alignedKv === "int8" && !hasMla && targetConnector === "MooncakeConnectorV1") {
+    targetConnector = "MooncakeLayerwiseConnector";
+  }
+
+  // Detect non-310P float16 vs bfloat16 mismatch under effective auto float KV cache
+  const pEffKv = resolveEffectiveKvDtypeLabel(initial.prefillPlan);
+  const dEffKv = resolveEffectiveKvDtypeLabel(initial.decodePlan);
+  const forceBf16Float =
+    !has310p && pEffKv !== dEffKv && (alignedKv === "auto" || (alignedKv === "mxfp8" && hasMla));
+  const needsBlockReset = !initial.crossPoolChecks.blockSizeAligned || alignedKv === "mxfp8";
+
+  const origPHealthy = isSinglePoolPlanHealthy(initial.prefillPlan);
+  const origDHealthy = isSinglePoolPlanHealthy(initial.decodePlan);
+
+  const buildSanitizedBasePool = (pool: PoolDeployInput, role: "prefill" | "decode"): PoolDeployInput => {
+    const card = getAscendCalcCard(pool.cardId);
+    const canUseEplb = card.family === "A3" || card.family === "A5";
+    const defaultU = card.family === "310P" ? 0.85 : role === "prefill" ? 0.9 : 0.92;
+    const cappedU = Math.min(card.family === "310P" ? 0.85 : 0.93, Math.max(0.75, pool.gpuMemoryUtilization));
+    const planForPool = role === "prefill" ? initial.prefillPlan : initial.decodePlan;
+    const safeU = planForPool.headroomStatus === "overflow" ? defaultU : cappedU;
+    const safeMaxLen = Math.min(maxPos, Math.max(512, pool.maxModelLen));
+    const safePrec = sanitizePoolPrecisionForCard(
+      pool.weightPrecision,
+      pool.cardId,
+      isMoe,
+      has310p,
+      forceBf16Float,
+    );
+    const safeActDtype: "bfloat16" | "float16" | undefined =
+      has310p && card.family !== "310P"
+        ? "float16"
+        : forceBf16Float
+          ? input.model.spec.dtype === "float16"
+            ? "bfloat16"
+            : undefined
+          : pool.activationDtype;
+
+    return sanitizePoolDeployInput({
+      ...pool,
+      weightPrecision: safePrec,
+      activationDtype: safeActDtype,
+      kvCacheDtype: alignedKv,
+      cudagraphMode: card.family === "310P" ? "NONE" : pool.cudagraphMode,
+      gpuMemoryUtilization: safeU,
+      maxModelLen: safeMaxLen,
+      ppSize: role === "decode" ? 1 : pool.ppSize,
+      pcpSize: 1,
+      dcpSize: 1,
+      enableEp: isMoe,
+      ...(needsBlockReset
+        ? { blockSize: alignedKv === "mxfp8" ? 512 : 128, userSpecifiedBlockSize: false }
+        : {}),
+      ...(!canUseEplb
+        ? { enableEplb: undefined, dynamicEplb: undefined, numRedundantExperts: undefined }
+        : {}),
+    });
+  };
+
+  const baseP = buildSanitizedBasePool(cleanOrigP, "prefill");
+  const baseD = buildSanitizedBasePool(cleanOrigD, "decode");
+
+  const validTps = getValidTpChoicesForModel(input.model);
+  const buildPrecisionOrder = (pool: PoolDeployInput): WeightPrecision[] => {
+    const card = getAscendCalcCard(pool.cardId);
+    if (card.family === "310P") {
+      return Array.from(new Set<WeightPrecision>([pool.weightPrecision, "w8a8sc_310p"]));
+    }
+    return Array.from(
+      new Set<WeightPrecision>([
+        pool.weightPrecision,
+        ...(isMoe ? (["w8a8_dynamic", "w4a8"] as const) : (["w8a8", "w8a8_dynamic", "w4a8"] as const)),
+      ]),
+    );
+  };
+
+  const pPrecOrder = buildPrecisionOrder(baseP);
+  const dPrecOrder = buildPrecisionOrder(baseD);
+  const requiresTpDivisible = (!hasMla || hasKda) && targetConnector !== "NixlConnector";
+
+  const maxLenAttempts = Array.from(
+    new Set<number>([
+      Math.min(baseP.maxModelLen, baseD.maxModelLen),
+      Math.min(baseP.maxModelLen, baseD.maxModelLen, 8192),
+      Math.min(baseP.maxModelLen, baseD.maxModelLen, 4096),
+    ]),
+  ).filter((n) => n >= 512);
+
+  for (const lenLimit of maxLenAttempts) {
+    const pScaled: PoolDeployInput = { ...baseP, maxModelLen: Math.min(baseP.maxModelLen, lenLimit) };
+    const dScaled: PoolDeployInput = { ...baseD, maxModelLen: Math.min(baseD.maxModelLen, lenLimit) };
+
+    const pCandidates = searchPoolCandidatesByTp({
+      model: input.model,
+      version,
+      role: "prefill",
+      basePool: pScaled,
+      isMoe,
+      numExperts,
+      origPoolHealthy: origPHealthy,
+      validTps,
+      precisionOrder: pPrecOrder,
+    });
+    const dCandidates = searchPoolCandidatesByTp({
+      model: input.model,
+      version,
+      role: "decode",
+      basePool: dScaled,
+      isMoe,
+      numExperts,
+      origPoolHealthy: origDHealthy,
+      validTps,
+      precisionOrder: dPrecOrder,
+    });
+
+    interface ScoredPair {
+      connector: SupportedPdConnector;
+      prefill: PoolDeployInput;
+      decode: PoolDeployInput;
+      score: number;
+    }
+
+    const pairs: ScoredPair[] = [];
+    for (const pc of pCandidates) {
+      for (const dc of dCandidates) {
+        if (requiresTpDivisible && pc.pool.tpSize % dc.pool.tpSize !== 0) continue;
+        // Strongly preserve any already-healthy pool untouched; avoid unnecessary lossy precision drops
+        const preserveBonus = (pc.preservesHealthyOrig ? -500 : 0) + (dc.preservesHealthyOrig ? -500 : 0);
+        const totalRanks = pc.ranks * pc.pool.instanceCount + dc.ranks * dc.pool.instanceCount;
+        const perInstRanks = pc.ranks + dc.ranks;
+        const tpDrift =
+          Math.abs(pc.pool.tpSize - cleanOrigP.tpSize) + Math.abs(dc.pool.tpSize - cleanOrigD.tpSize);
+        const precPenalty =
+          (pc.precisionStep + dc.precisionStep) * 12 +
+          (pc.pool.weightPrecision === "w4a8" && cleanOrigP.weightPrecision !== "w4a8" ? 120 : 0) +
+          (dc.pool.weightPrecision === "w4a8" && cleanOrigD.weightPrecision !== "w4a8" ? 120 : 0);
+        const ppPenalty = (pc.pool.ppSize - 1) * 4;
+        const score =
+          preserveBonus + perInstRanks * 10 + totalRanks * 0.5 + precPenalty + ppPenalty + tpDrift * 0.25;
+        pairs.push({
+          connector: targetConnector,
+          prefill: pc.pool,
+          decode: dc.pool,
+          score,
+        });
+      }
+    }
+
+    pairs.sort((a, b) => a.score - b.score);
+
+    for (const pair of pairs) {
+      const rep = evaluatePdDeployPlan({
+        ...input,
+        version,
+        connector: pair.connector,
+        prefill: pair.prefill,
+        decode: pair.decode,
+      });
+      if (isPdReportHealthy(rep)) {
+        const changes = summarizePdAutoFixChanges(input, pair.connector, pair.prefill, pair.decode);
+        return {
+          solved: true,
+          changed: changes.length > 0,
+          connector: pair.connector,
+          prefill: pair.prefill,
+          decode: pair.decode,
+          report: rep,
+          summary:
+            changes.length > 0
+              ? `已一键修成最小可行 PD 配比：${changes.join("；")}。`
+              : "已修成可行 PD 配比。",
+          changes,
+        };
+      }
+      // If only prefill held window overflowed under MooncakeConnectorV1, try MooncakeLayerwiseConnector (0 held window)
+      if (
+        pair.connector === "MooncakeConnectorV1" &&
+        rep.crossPoolChecks.verdict !== "blocked" &&
+        isSinglePoolPlanHealthy(rep.prefillPlan) &&
+        isSinglePoolPlanHealthy(rep.decodePlan) &&
+        rep.kvHandoffAccounting.prefillPoolMarginAfterHoldGiB < 0
+      ) {
+        const lwRep = evaluatePdDeployPlan({
+          ...input,
+          version,
+          connector: "MooncakeLayerwiseConnector",
+          prefill: pair.prefill,
+          decode: pair.decode,
+        });
+        if (isPdReportHealthy(lwRep)) {
+          const changes = summarizePdAutoFixChanges(
+            input,
+            "MooncakeLayerwiseConnector",
+            pair.prefill,
+            pair.decode,
+          );
+          return {
+            solved: true,
+            changed: true,
+            connector: "MooncakeLayerwiseConnector",
+            prefill: pair.prefill,
+            decode: pair.decode,
+            report: lwRep,
+            summary: `已一键修成最小可行 PD 配比：${changes.join("；")}。`,
+            changes,
+          };
+        }
+      }
+    }
+  }
+
+  return {
+    solved: false,
+    changed: false,
+    connector: input.connector,
+    prefill: cleanOrigP,
+    decode: cleanOrigD,
+    report: initial,
+    summary:
+      "当前双池卡型组合即使降精并扩展拓扑仍无法满足 PD 约束，建议调整卡型（如换用 Atlas A3 / A2 64G / 950DT）。",
+    changes: [],
+  };
+}
+
+/**
+ * 切入 PD 分离模式或切换模型时的智能合理起步默认值：
+ * - 大规模 MoE/MLA（如 DeepSeek-V3 / Qwen3-235B / GLM-5.3-Flash）默认给出经典异构/同构生产起步配比（W8A8_DYNAMIC + EP=开 + 合法 TP/DP + 有效连接器）
+ * - 中小稠密模型（如 Qwen3-8B / 32B）给出合理精简 1P2D 配比
+ * - 经 `evaluatePdDeployPlan` 兜底校验，确保首屏即通过显存与 `domain4CpPd` 全套联检。
+ */
+export function getSmartPdStarterDefaults(
+  model: ResolvedModelSource,
+  options?: SmartPdStarterOptions,
+): PdStarterDefaults {
+  const version = options?.version ?? DEFAULT_RULE_VERSION;
+  const spec = model.spec;
+  const paramsB = analyzeParams(spec).total / 1e9;
+  const isMoe = spec.layers.some((l) => l.mlp.kind === "moe");
+  const hasMla = spec.layers.some(
+    (l) => l.attention.kind === "mla" || (l.attention.kind === "dsa" && l.attention.kvLoraRank !== undefined),
+  );
+  const maxPos = spec.maxPosition > 0 ? spec.maxPosition : 32768;
+  const connector: SupportedPdConnector = options?.connector ?? "MooncakeConnectorV1";
+
+  const isVeryLarge = paramsB >= 150 || (hasMla && paramsB >= 100);
+  const prefillCardId: AscendCalcCardId = options?.prefillCardId ?? (isVeryLarge ? "a3-die64g" : "a2-64g");
+  const decodeCardId: AscendCalcCardId = options?.decodeCardId ?? "a2-64g";
+  const has310p = prefillCardId === "310p-24g" || decodeCardId === "310p-24g";
+  const starterMaxLen = Math.min(maxPos, options?.maxModelLen ?? (has310p ? 8192 : 32768));
+
+  const starterPrec = (cardId: AscendCalcCardId): WeightPrecision => {
+    const card = getAscendCalcCard(cardId);
+    if (card.family === "310P") return paramsB >= 10 ? "w8a8sc_310p" : "fp16";
+    if (isMoe || paramsB >= 55) return "w8a8_dynamic";
+    if (card.hbmGiB <= 32 && paramsB >= 20) return "w8a8";
+    return has310p ? "fp16" : "bf16";
+  };
+
+  let prefillInstances = 1;
+  let decodeInstances = 2;
+  let pTp = 4;
+  let pDp = 1;
+  let dTp = 2;
+  let dDp = 1;
+
+  if (paramsB >= 400) {
+    // DeepSeek-V3 / 671B class: classic 2P(A3 TP8 DP2 EP16) -> 4D(A2 TP4 DP4 EP16)
+    prefillInstances = 2;
+    decodeInstances = 4;
+    pTp = 8;
+    pDp = 2;
+    dTp = 4;
+    dDp = 4;
+  } else if (paramsB >= 150) {
+    // Qwen3-235B / large MoE: 1P(TP8 DP1 EP8) -> 2D(TP4 DP2 EP8)
+    prefillInstances = 1;
+    decodeInstances = 2;
+    pTp = 8;
+    pDp = 1;
+    dTp = 4;
+    dDp = 2;
+  } else if (paramsB >= 50) {
+    // 70B/72B dense or medium-large MoE
+    prefillInstances = 1;
+    decodeInstances = 2;
+    pTp = 4;
+    pDp = 1;
+    dTp = 4;
+    dDp = 1;
+  } else if (paramsB >= 20) {
+    // 30B-A3B / 32B
+    prefillInstances = 1;
+    decodeInstances = 2;
+    pTp = 4;
+    pDp = 1;
+    dTp = 2;
+    dDp = 1;
+  } else {
+    // 7B/8B/14B
+    prefillInstances = 1;
+    decodeInstances = 2;
+    pTp = 2;
+    pDp = 1;
+    dTp = 1;
+    dDp = 1;
+  }
+
+  const validTps = getValidTpChoicesForModel(model);
+  const pickNearestValidTp = (target: number): number => {
+    if (validTps.includes(target)) return target;
+    const larger = validTps.find((t) => t >= target);
+    return larger ?? validTps[validTps.length - 1] ?? 1;
+  };
+  pTp = pickNearestValidTp(pTp);
+  dTp = pickNearestValidTp(dTp);
+  if (pTp < dTp || pTp % dTp !== 0) {
+    pTp = Math.max(pTp, dTp);
+    if (pTp % dTp !== 0) dTp = pTp;
+  }
+
+  const makeStarterPool = (
+    role: "prefill" | "decode",
+    cardId: AscendCalcCardId,
+    instanceCount: number,
+    tpSize: number,
+    dpSize: number,
+  ): PoolDeployInput => {
+    const card = getAscendCalcCard(cardId);
+    return sanitizePoolDeployInput({
+      cardId,
+      instanceCount,
+      weightPrecision: starterPrec(cardId),
+      ...(has310p && card.family !== "310P" ? { activationDtype: "float16" as const } : {}),
+      kvCacheDtype: "auto",
+      tpSize,
+      ppSize: 1,
+      dpSize,
+      pcpSize: 1,
+      dcpSize: 1,
+      enableEp: isMoe,
+      gpuMemoryUtilization: card.family === "310P" ? 0.85 : role === "prefill" ? 0.9 : 0.92,
+      maxModelLen: starterMaxLen,
+      maxNumBatchedTokens: role === "prefill" ? 4096 : 2048,
+      maxNumSeqs: role === "prefill" ? 64 : 128,
+      cudagraphMode: card.family === "310P" ? "NONE" : "PIECEWISE",
+    });
+  };
+
+  const candidatePrefill = makeStarterPool("prefill", prefillCardId, prefillInstances, pTp, pDp);
+  const candidateDecode = makeStarterPool("decode", decodeCardId, decodeInstances, dTp, dDp);
+  const inflight = Math.min(4096, starterMaxLen);
+
+  const initialReport = evaluatePdDeployPlan({
+    model,
+    version,
+    connector,
+    prefill: candidatePrefill,
+    decode: candidateDecode,
+    prefillInflightTokensPerInstance: inflight,
+  });
+
+  if (isPdReportHealthy(initialReport)) {
+    return {
+      connector,
+      prefill: candidatePrefill,
+      decode: candidateDecode,
+      prefillInflightTokensPerInstance: inflight,
+      rationale: `已为 ${model.displayName} 载入可直接启动的 PD 起步配比（${candidatePrefill.instanceCount}P ${getAscendCalcCard(candidatePrefill.cardId).shortName} TP${candidatePrefill.tpSize}${candidatePrefill.dpSize > 1 ? `·DP${candidatePrefill.dpSize}` : ""} → ${candidateDecode.instanceCount}D ${getAscendCalcCard(candidateDecode.cardId).shortName} TP${candidateDecode.tpSize}${candidateDecode.dpSize > 1 ? `·DP${candidateDecode.dpSize}` : ""}，${connector}）。`,
+    };
+  }
+
+  const fixed = solveMinimalViablePdPlan({
+    model,
+    version,
+    connector,
+    prefill: candidatePrefill,
+    decode: candidateDecode,
+    prefillInflightTokensPerInstance: inflight,
+  });
+
+  return {
+    connector: fixed.connector,
+    prefill: fixed.prefill,
+    decode: fixed.decode,
+    prefillInflightTokensPerInstance: Math.min(inflight, fixed.prefill.maxModelLen),
+    rationale: fixed.solved
+      ? `已为 ${model.displayName} 自动求解可行 PD 起步配比（${fixed.prefill.instanceCount}P TP${fixed.prefill.tpSize} → ${fixed.decode.instanceCount}D TP${fixed.decode.tpSize}，${fixed.connector}）。`
+      : `当前卡型组合无法直接装下 ${model.displayName}，已给出最保守 PD 起步配置，建议更换更高显存卡型。`,
   };
 }

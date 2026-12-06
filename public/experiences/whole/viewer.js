@@ -1217,9 +1217,9 @@ function frame(reset=true){
    if(p.u>=8)pos.multiplyScalar(1.18);
    else if(p.u<=1)pos.multiplyScalar(.94);
    if(isDeployOverlayActive()){
-    pos.y+=2.8;
+    pos.y+=1.4;
     if(innerWidth>850){
-     const liftY=p.u>=8?2.55:1.35;
+     const liftY=p.u>=8?1.15:0.5;
      target.y+=liftY;
      pos.y+=liftY;
     }
@@ -1244,7 +1244,7 @@ function frame(reset=true){
   }
   [nearPlane,farPlane]=[[0.8,130],[0.45,75],[0.45,85],[0.12,28],[0.05,15]][level]||[0.3,120];
  }
- if(innerWidth<900)pos.multiplyScalar(1.16);
+ if(innerWidth<900)pos.sub(target).multiplyScalar(1.14).add(target);
  camera.near=nearPlane;
  camera.far=farPlane;
  camera.updateProjectionMatrix();
@@ -1767,23 +1767,41 @@ function ensureDeployShardStyles(){
 .deploy-macro-corridor b{font-weight:700;font-size:11.5px}
 .deploy-macro-corridor small{font-family:"JetBrains Mono",Consolas,monospace;font-size:10.5px;color:#17211f}
 .deploy-macro-corridor.is-blocked{background:#fff0e9;border-color:#b54237;color:#8f3229;box-shadow:0 6px 18px rgba(181,66,55,.20)}
-.deploy-breadcrumbs{display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin-bottom:7px;padding-bottom:7px;border-bottom:1px solid #ece9df}
-.deploy-crumb-btn{padding:3px 10px;border-radius:999px;font:600 11.5px/1.4 var(--journey-font-sans);background:#f3f0e7;color:#35443c;border:1px solid #d8d8cf;cursor:pointer;transition:border-color .14s,background .14s,color .14s}
+.deploy-crumb-btn{padding:2px 9px;border-radius:999px;font:600 11.5px/1.4 var(--journey-font-sans);background:#f3f0e7;color:#35443c;border:1px solid #d8d8cf;cursor:pointer;white-space:nowrap;transition:border-color .14s,background .14s,color .14s}
 .deploy-crumb-btn:hover:not(.is-active){border-color:#286151;color:#286151;background:#e8f2ee}
 .deploy-crumb-btn.is-active{background:#286151;color:#fff;border-color:#286151}
-.deploy-crumb-sep{color:#a4aca5;font-size:11px;user-select:none}
-.deploy-rank-bar{display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin-top:7px;padding-top:7px;border-top:1px solid #ece9df}
-.deploy-rank-bar-label{font-size:11.5px;color:#66716d;font-weight:600;margin-right:2px}
-.deploy-node-switcher{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px;margin-right:4px;padding-right:6px;border-right:1px solid #d8d8cf}
-.deploy-node-pill{padding:2px 7px;border-radius:6px;font:600 11px/1.4 var(--journey-font-sans);background:#f3f0e7;color:#4a5551;border:1px solid #d8d8cf;cursor:pointer}
+.deploy-node-switcher{display:inline-flex;align-items:center;gap:4px;flex:none}
+.deploy-node-pill{padding:2px 7px;border-radius:999px;font:600 11px/1.4 var(--journey-font-sans);background:#f3f0e7;color:#4a5551;border:1px solid #d8d8cf;cursor:pointer;white-space:nowrap}
 .deploy-node-pill:hover{border-color:#087f73;color:#065f56}
 .deploy-node-pill.is-active{background:#087f73;color:#fff;border-color:#087f73}
-.deploy-node-select{padding:2px 6px;border-radius:6px;font:600 11px/1.4 var(--journey-font-sans);background:#f3f0e7;color:#17211f;border:1px solid #d8d8cf}
-.deploy-rank-pill{padding:2px 8px;border-radius:999px;font:600 11px/1.45 "JetBrains Mono",Consolas,monospace;font-variant-numeric:tabular-nums;background:#ece9df;color:#17211f;border:1px solid #d8d8cf;cursor:pointer}
+.deploy-node-select{padding:2px 6px;border-radius:999px;font:600 11px/1.4 var(--journey-font-sans);background:#f3f0e7;color:#17211f;border:1px solid #d8d8cf}
+#deploy-panel-summary{order:-1;margin:0 0 14px;padding:12px 13px;border-radius:10px;background:#fbfaf6;border:1px solid #d8d8cf;color:#17211f}
+#deploy-panel-summary[hidden]{display:none!important}
+.deploy-panel-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+.deploy-panel-head b{font:700 13px/1.35 var(--journey-font-sans);color:#17211f}
+.deploy-panel-badge{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;background:#ddf4ef;color:#065f56;border:1px solid rgba(8,127,115,.35);white-space:nowrap}
+.deploy-panel-badge.is-warn{background:#fff4cf;color:#936300;border-color:rgba(199,131,0,.4)}
+.deploy-panel-badge.is-oom{background:#fff0e9;color:#8f3229;border-color:rgba(181,66,55,.45)}
+.deploy-panel-alerts{display:flex;flex-direction:column;gap:4px;margin-bottom:8px}
+.deploy-panel-alert{padding:5px 8px;border-radius:6px;font-size:11.5px;line-height:1.45;background:#fff4cf;color:#7a5100;border:1px solid rgba(199,131,0,.35)}
+.deploy-panel-alert.is-oom{background:#fff0e9;color:#8f3229;border-color:rgba(181,66,55,.4)}
+.deploy-panel-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.deploy-panel-stat{padding:6px 8px;border-radius:7px;background:#fff;border:1px solid #e5e2d8;min-width:0}
+.deploy-panel-stat.is-full{grid-column:1/-1}
+.deploy-panel-stat small{display:block;font-size:10.5px;color:#66716d;margin-bottom:2px}
+.deploy-panel-stat strong{display:block;font:600 12px/1.35 "JetBrains Mono",Consolas,monospace;color:#17211f;font-variant-numeric:tabular-nums;word-break:break-word}
+.deploy-panel-ranks{margin-top:9px;padding-top:8px;border-top:1px solid #e5e2d8}
+.deploy-rank-bar{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin-top:5px}
+.deploy-rank-bar-label{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11px;color:#66716d;font-weight:600}
+.deploy-rank-pill{padding:2px 7px;border-radius:999px;font:600 11px/1.4 "JetBrains Mono",Consolas,monospace;font-variant-numeric:tabular-nums;background:#ece9df;color:#17211f;border:1px solid #d8d8cf;cursor:pointer}
 .deploy-rank-pill:hover{border-color:#e85b32;color:#e85b32;background:#fbfaf6}
-.deploy-rank-pill.is-active{background:#e85b32;color:#fff;border-color:#e85b32;border-style:solid}
-.deploy-rank-bar-hint{font-size:11px;color:#66716d;margin-left:auto}
-#deploy-shard-card{order:-1;margin:0 0 14px;padding:12px 13px;border-radius:10px;background:#fbfaf6;border:1.5px solid #e85b32;box-shadow:0 6px 18px rgba(23,33,31,.07);color:#17211f}
+.deploy-rank-pill.is-active{background:#e85b32;color:#fff;border-color:#e85b32}
+.deploy-legend{display:flex;flex-wrap:wrap;align-items:center;gap:5px 10px;margin-top:9px;padding-top:8px;border-top:1px solid #e5e2d8;font-size:11px;color:#5a6760}
+.deploy-swatch{display:inline-flex;align-items:center;gap:4px}
+.deploy-swatch i{display:inline-block;width:9px;height:9px;border-radius:2px;flex:none}
+.deploy-swatch i.is-u{background:transparent;border:1.5px dashed #66716d}
+.deploy-swatch i.is-arc{height:3px;width:13px;border-radius:99px}
+#deploy-shard-card{order:-2;margin:0 0 14px;padding:12px 13px;border-radius:10px;background:#fbfaf6;border:1.5px solid #e85b32;box-shadow:0 6px 18px rgba(23,33,31,.07);color:#17211f}
 #deploy-shard-card[hidden]{display:none!important}
 .deploy-shard-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
 .deploy-shard-head b{font:700 13.5px/1.35 var(--journey-font-sans);color:#17211f}
@@ -1812,6 +1830,14 @@ function ensureDeployShardStyles(){
 .deploy-shard-foot small{font-size:11px;line-height:1.45;color:#66716d}
 .deploy-shard-teardown{align-self:flex-start;padding:4px 9px;border-radius:5px;font-size:11.5px;font-weight:600;background:#ece9df;color:#17211f;border:1px solid #d8d8cf}
 .deploy-shard-teardown:hover{border-color:#e85b32;color:#e85b32}
+@media(max-width:900px){
+.deploy-macro-tag.is-pool-card{max-width:min(176px,44vw);font-size:10px;padding:4px 7px}
+.deploy-macro-corridor{max-width:min(156px,42vw);padding:3px 6px;gap:1px;border-radius:8px;font-size:9.5px;line-height:1.25}
+.deploy-macro-corridor b{font-size:10px;line-height:1.25}
+.deploy-macro-corridor small{font-size:9.5px;line-height:1.25}
+.deploy-macro-corridor:not(.is-blocked) span{display:none}
+.deploy-macro-badge{font-size:9.5px;padding:3px 6px}
+}
 `;
  document.head.append(st);
 }
@@ -1894,6 +1920,7 @@ function selectDeployNode(nextNode){
   return;
  }
  updateDeployBanner();
+ updateDeployPanelSummary();
  updateDeployShardCard();
  invalidate(true);
 }
@@ -1916,6 +1943,7 @@ function selectDeployRank(nextRank){
    applyLevel();
    syncDeploySelectionVisuals();
    updateDeployBanner();
+   updateDeployPanelSummary();
    updateDeployShardCard();
    invalidate(true);
    return;
@@ -1927,6 +1955,7 @@ function selectDeployRank(nextRank){
  }
  syncDeploySelectionVisuals();
  updateDeployBanner();
+ updateDeployPanelSummary();
  updateDeployShardCard();
  invalidate();
 }
@@ -2334,17 +2363,17 @@ function projectDeployLabels(){
  }
  const tagH=compact?19:24;
  const bannerEl=$('#deploy-banner');
- let bLeft=-1,bRight=-1,bSafeY=22;
+ let bLeft=-1,bRight=-1,bSafeBase=12;
  if(bannerEl&&!bannerEl.hidden){
   const br=bannerEl.getBoundingClientRect();
   const relBottom=br.bottom-rect.top,relTop=br.top-rect.top;
   if(relBottom>4&&relTop<h*.45){
    bLeft=br.left-rect.left;
    bRight=br.right-rect.left;
-   bSafeY=Math.min(h*.52,relBottom+20);
+   bSafeBase=Math.min(h*.44,relBottom+10);
   }
  }
- const minTopFor=(x,hw)=>(bRight>bLeft&&x+hw+4>bLeft&&x-hw-4<bRight)?bSafeY:22;
+ const minTopFor=(x,hw)=>((bRight>bLeft&&x+hw+4>bLeft&&x-hw-4<bRight)?bSafeBase:12)+tagH;
  for(const v of vis){
   const mTop=minTopFor(v.tx,v.halfW);
   if(v.ty<mTop)v.ty=mTop+(v.item.rank%2)*12;
@@ -2382,47 +2411,68 @@ function projectDeployLabels(){
  }
 }
 
-function appendDeployBreadcrumbs(banner,plan){
- if(!deploySession)return;
- const isPd=deploySession.mode==='pd';
- const isMulti=deploySession.mode==='single'&&plan&&plan.nodeCount>1;
- if(!isPd&&!isMulti)return;
- ensureDeployShardStyles();
- const nav=document.createElement('nav');
- nav.className='deploy-breadcrumbs';
- nav.dataset.testid='deploy-breadcrumbs';
- nav.setAttribute('aria-label','3D 集群与双池导航');
- const addCrumb=(label,active,testId,onClick)=>{
-  const b=document.createElement('button');
-  b.type='button';
-  b.className='deploy-crumb-btn'+(active?' is-active':'');
-  b.dataset.testid=testId;
-  b.setAttribute('aria-pressed',String(active));
-  b.textContent=label;
-  b.onclick=onClick;
-  nav.append(b);
- };
- const addSep=()=>{
-  const s=document.createElement('span');
-  s.className='deploy-crumb-sep';
-  s.textContent='|';
-  nav.append(s);
- };
- if(isPd){
-  const pSpec=MODELS[deploySession.prefill.targetModel];
-  const dSpec=MODELS[deploySession.decode.targetModel];
-  addCrumb('返回 PD 全景',level==='pd-overview','crumb-pd-overview',()=>enterMacroOverview());
-  addSep();
-  addCrumb(`P 池单机 (${pSpec?.short||deploySession.prefill.cardId})`,level===2&&activeDeployPoolRole==='prefill','crumb-pd-prefill',()=>enterDeployPoolSingleNode('prefill',0));
-  addSep();
-  addCrumb(`D 池单机 (${dSpec?.short||deploySession.decode.cardId})`,level===2&&activeDeployPoolRole==='decode','crumb-pd-decode',()=>enterDeployPoolSingleNode('decode',0));
- }else if(isMulti){
-  const safeNode=Math.max(0,Math.min(plan.nodeCount-1,selectedDeployNode));
-  addCrumb(`返回集群全景 (${plan.nodeCount} 节点)`,level==='cluster','crumb-cluster-overview',()=>enterMacroOverview());
-  addSep();
-  addCrumb(`单机拆解 · Node #${safeNode}`,level===2,'crumb-cluster-node',()=>enterDeployClusterNode(safeNode));
+function evaluateDeployPlanHealth(plan){
+ const used=plan.weightGiB+plan.kvGiB+plan.runtimeGiB;
+ const headroom=Math.max(0,plan.cardGiB-used);
+ const explicitHeadroomRisk=(plan.oomStatus==='headroom_risk'||Boolean(plan.headroomRisk))&&!plan.headroomOverflow&&plan.oomStatus!=='headroom_overflow';
+ const physOver=!explicitHeadroomRisk&&used>plan.cardGiB+.005;
+ const hardBudgetOom=['weights_exceed_budget','weights_plus_activation_exceed_budget','non_kv_exceeds_budget','headroom_overflow'].includes(plan.oomStatus);
+ const isOom=physOver||hardBudgetOom||Boolean(plan.headroomOverflow)||plan.weightGiB+plan.kvGiB>plan.u*plan.cardGiB+.02;
+ const hasAdmissionOrTightWarn=['insufficient_for_single_max_len_seq','tight_budget_oom_risk'].includes(plan.oomStatus);
+ const hasHeadroomRisk=!isOom&&explicitHeadroomRisk;
+ const oomLabel=hardBudgetOom?DEPLOY_OOM_LABELS[plan.oomStatus]:(plan.headroomOverflow||physOver?DEPLOY_OOM_LABELS.headroom_overflow:'超出 u 预算上限');
+ const alerts=[];
+ if(plan.q1Blocked)alerts.push({text:'配置阻断：存在硬件/精度/拓扑不兼容项',isOom:true});
+ if(isOom)alerts.push({text:`OOM 超支：${oomLabel}`,isOom:true});
+ if(hasAdmissionOrTightWarn)alerts.push({text:`容量/准入告警：${DEPLOY_OOM_LABELS[plan.oomStatus]}`,isOom:false});
+ if(hasHeadroomRisk)alerts.push({text:`录图告警：${DEPLOY_OOM_LABELS.headroom_risk}`,isOom:false});
+ return {used,headroom,physOver,isOom,hasAdmissionOrTightWarn,hasHeadroomRisk,isWarn:!isOom&&(hasAdmissionOrTightWarn||hasHeadroomRisk),oomLabel,alerts};
+}
+
+function formatDeployTopoCompact(plan){
+ const parts=[`TP${plan.tp}`];
+ if(plan.pp>1)parts.push(`PP${plan.pp}`);
+ if(plan.dp>1)parts.push(`DP${plan.dp}`);
+ if(plan.pcp>1)parts.push(`PCP${plan.pcp}`);
+ if(plan.dcp>1)parts.push(`DCP${plan.dcp}`);
+ if(plan.ep)parts.push('EP');
+ return parts.join('·');
+}
+
+function buildDeployNodeSwitcher(plan,safeNode){
+ if(!plan||plan.nodeCount<=1)return null;
+ const nSwitch=document.createElement('span');
+ nSwitch.className='deploy-node-switcher';
+ nSwitch.dataset.testid='deploy-node-selector';
+ if(plan.nodeCount<=4){
+  for(let n=0;n<plan.nodeCount;n++){
+   const nb=document.createElement('button');
+   nb.type='button';
+   const isActive=level===2&&safeNode===n;
+   nb.className='deploy-node-pill'+(isActive?' is-active':'');
+   nb.dataset.testid=`deploy-node-pill-${n}`;
+   nb.dataset.node=String(n);
+   nb.setAttribute('aria-pressed',String(isActive));
+   nb.textContent=`Node #${n}`;
+   nb.onclick=()=>level==='cluster'?enterDeployClusterNode(n):selectDeployNode(n);
+   nSwitch.append(nb);
+  }
+ }else{
+  const sel=document.createElement('select');
+  sel.className='deploy-node-select';
+  sel.dataset.testid='deploy-node-select';
+  sel.setAttribute('aria-label','选择节点查看对应 Ranks');
+  for(let n=0;n<plan.nodeCount;n++){
+   const opt=document.createElement('option');
+   opt.value=String(n);
+   opt.textContent=`Node #${n} (R${n*plan.ranksPerNode}–R${Math.min(plan.totalRanks,(n+1)*plan.ranksPerNode)-1})`;
+   if(n===safeNode)opt.selected=true;
+   sel.append(opt);
+  }
+  sel.onchange=()=>level==='cluster'?enterDeployClusterNode(Number(sel.value)):selectDeployNode(Number(sel.value));
+  nSwitch.append(sel);
  }
- banner.append(nav);
+ return nSwitch;
 }
 
 function updateDeployBanner(){
@@ -2438,127 +2488,302 @@ function updateDeployBanner(){
  banner.hidden=false;
  banner.replaceChildren();
  ensureDeployShardStyles();
- appendDeployBreadcrumbs(banner,plan);
+ const makeSep=()=>{const s=document.createElement('span');s.className='deploy-capsule-sep';s.setAttribute('aria-hidden','true');return s;};
+ const makeCrumb=(label,active,testId,onClick)=>{
+  const b=document.createElement('button');
+  b.type='button';
+  b.className='deploy-crumb-btn'+(active?' is-active':'');
+  b.dataset.testid=testId;
+  b.setAttribute('aria-pressed',String(active));
+  b.textContent=label;
+  b.onclick=onClick;
+  return b;
+ };
+ const makeBadge=(label,testId)=>{
+  const s=document.createElement('span');
+  s.className='deploy-capsule-badge';
+  if(testId)s.dataset.testid=testId;
+  s.textContent=label;
+  return s;
+ };
+ const makeStatus=(label,isOom)=>{
+  const s=document.createElement('span');
+  s.className='deploy-capsule-status '+(isOom?'is-oom':'is-warn');
+  s.textContent=label;
+  return s;
+ };
+
+ const left=document.createElement('nav');
+ left.className='deploy-capsule-group';
+ left.dataset.testid='deploy-breadcrumbs';
+ left.setAttribute('aria-label','3D 集群与双池导航');
+ const mid=document.createElement('div');
+ mid.className='deploy-capsule-group is-summary';
+ const right=document.createElement('div');
+ right.className='deploy-capsule-group is-actions';
 
  if(level==='pd-overview'&&deploySession.mode==='pd'){
   const pPool=deploySession.prefill,dPool=deploySession.decode;
-  const spec=resolveCustomSpecOverride(DEPLOY_MODEL_SPECS[deploySession.modelKey]||DEPLOY_MODEL_SPECS['qwen3-8b']);
-  const conn=describePdConnector(deploySession.connector,deploySession.pdCrossBlocked,pPool,dPool,spec,deploySession.kvHeadMergeRatio);
   const pShort=MODELS[pPool.targetModel]?.short||pPool.cardId;
   const dShort=MODELS[dPool.targetModel]?.short||dPool.cardId;
-  const head=document.createElement('div');head.className='deploy-banner-head';
-  const title=document.createElement('div');title.className='deploy-banner-title';
-  const pModel=document.createElement('span');pModel.className='deploy-pill';pModel.textContent=`${deploySession.modelName} · PD 分离双池全景`;
-  const pTopo=document.createElement('span');pTopo.className='deploy-pill is-tp';pTopo.textContent=`${pPool.instanceCount}P (${pShort} TP${pPool.tp}) ⇄ ${dPool.instanceCount}D (${dShort} TP${dPool.tp})`;
-  title.append(pModel,pTopo);
-  if(deploySession.pdCrossBlocked){
-   const pBlk=document.createElement('span');pBlk.className='deploy-pill is-oom';
-   pBlk.textContent=`跨池阻断：${conn.blockReason}`;
-   title.append(pBlk);
-  }
-  head.append(title);
-  const metrics=document.createElement('div');metrics.className='deploy-banner-metrics';
-  const xfer=Number.isFinite(deploySession.singleReqTransferMiB)&&deploySession.singleReqTransferMiB>0?`<span>单请求 KV 传输 <b>${deploySession.singleReqTransferMiB.toFixed(1)} MiB</b></span>`:'';
-  metrics.innerHTML=`<span>连接器 <b>${conn.connName}</b></span><span>映射 <b>${conn.tpMap}</b></span><span>P 单卡权重/KV <b>${pPool.weightGiB.toFixed(1)}/${pPool.kvGiB.toFixed(1)}G</b></span><span>D 单卡权重/KV <b>${dPool.weightGiB.toFixed(1)}/${dPool.kvGiB.toFixed(1)}G</b></span>${xfer}`;
-  const legend=document.createElement('div');legend.className='deploy-legend';
-  const items=[['#c78300','权重','box'],['#4c65b6','KV Cache','box'],['#9a4b86','运行态/图/HCCL','box'],[deploySession.pdCrossBlocked?'#b54237':'#087f73',deploySession.pdCrossBlocked?'RDMA 阻断通道':'RDMA KV 走廊 (点击左/右池钻入单机)','arc']];
-  for(const [col,lbl,shape] of items){
-   const sw=document.createElement('span');sw.className='deploy-swatch';
-   const ic=document.createElement('i');
-   if(shape==='arc'){ic.className='is-arc';ic.style.background=col;}else ic.style.background=col;
-   sw.append(ic,document.createTextNode(lbl));legend.append(sw);
-  }
-  banner.append(head,metrics,legend);
+  const connShort={MooncakeConnectorV1:'Mooncake V1',MooncakeLayerwiseConnector:'Mooncake LW',NixlConnector:'NIXL'}[deploySession.connector]||'Mooncake V1';
+  const pHealth=evaluateDeployPlanHealth(pPool),dHealth=evaluateDeployPlanHealth(dPool);
+  left.append(makeBadge('PD 双池全景','crumb-pd-overview'));
+  const sum=document.createElement('span');
+  sum.className='deploy-capsule-summary';
+  sum.textContent=`${deploySession.modelName} · ${pPool.instanceCount}P(${pShort} TP${pPool.tp}) ⇄ ${dPool.instanceCount}D(${dShort} TP${dPool.tp}) · ${connShort}`;
+  mid.append(sum);
+  if(deploySession.pdCrossBlocked)mid.append(makeStatus('跨池阻断',true));
+  else if(pHealth.isOom||dHealth.isOom||pPool.q1Blocked||dPool.q1Blocked)mid.append(makeStatus('OOM/阻断',true));
+  else if(pHealth.isWarn||dHealth.isWarn)mid.append(makeStatus('告警',false));
+  right.append(
+   makeCrumb('P 池单机',false,'crumb-pd-prefill',()=>enterDeployPoolSingleNode('prefill',0)),
+   makeCrumb('D 池单机',false,'crumb-pd-decode',()=>enterDeployPoolSingleNode('decode',0))
+  );
+  banner.append(left,makeSep(),mid,makeSep(),right);
   return;
  }
 
  const targetInfo=MODELS[plan.targetModel];
  if(level!=='cluster'&&currentModel!==plan.targetModel){
-  const head=document.createElement('div');
-  head.className='deploy-banner-head';
-  const title=document.createElement('div');
-  title.className='deploy-banner-title';
-  const mp=document.createElement('span');mp.className='deploy-pill';mp.textContent=plan.modelName;
-  const txt=document.createElement('span');
-  txt.textContent=`当前浏览 ${MODELS[currentModel].name}（原部署方案对应 ${targetInfo.name}，已自动隐藏显存染色柱）`;
-  title.append(mp,txt);
+  left.append(makeBadge('硬件对比'));
+  const sum=document.createElement('span');
+  sum.className='deploy-capsule-summary';
+  sum.textContent=`${plan.modelName} · 当前浏览 ${MODELS[currentModel].short}（已隐藏显存柱）`;
+  mid.append(sum);
   const btn=document.createElement('button');
   btn.type='button';btn.className='deploy-action-btn';btn.dataset.testid='deploy-restore-model';
-  btn.textContent='已切换硬件视图 · 点击切回原部署机型';
+  btn.textContent=`切回 ${targetInfo.short}`;
   btn.onclick=async()=>{
    if(level!==2)level=2;
    await loadModel(plan.targetModel);
   };
-  head.append(title,btn);
-  banner.append(head);
+  right.append(btn);
+  banner.append(left,makeSep(),mid,makeSep(),right);
   return;
  }
- const topoParts=[`TP=${plan.tp}`];
- if(plan.pp>1)topoParts.push(`PP=${plan.pp}`);
- if(plan.dp>1)topoParts.push(`DP=${plan.dp}`);
- if(plan.pcp>1)topoParts.push(`PCP=${plan.pcp}`);
- if(plan.dcp>1)topoParts.push(`DCP=${plan.dcp}`);
- if(plan.ep)topoParts.push('EP=开');
+
  const safeNode=Math.max(0,Math.min(plan.nodeCount-1,selectedDeployNode));
  if(safeNode!==selectedDeployNode)selectedDeployNode=safeNode;
  const nStart=safeNode*plan.ranksPerNode;
  const nEnd=Math.min(plan.totalRanks,nStart+plan.ranksPerNode);
- const used=plan.weightGiB+plan.kvGiB+plan.runtimeGiB;
- const headroom=Math.max(0,plan.cardGiB-used);
- const explicitHeadroomRisk=(plan.oomStatus==='headroom_risk'||Boolean(plan.headroomRisk))&&!plan.headroomOverflow&&plan.oomStatus!=='headroom_overflow';
- const physOver=!explicitHeadroomRisk&&used>plan.cardGiB+.005;
- const hardBudgetOom=['weights_exceed_budget','weights_plus_activation_exceed_budget','non_kv_exceeds_budget','headroom_overflow'].includes(plan.oomStatus);
- const isOom=physOver||hardBudgetOom||Boolean(plan.headroomOverflow)||plan.weightGiB+plan.kvGiB>plan.u*plan.cardGiB+.02;
- const hasAdmissionOrTightWarn=['insufficient_for_single_max_len_seq','tight_budget_oom_risk'].includes(plan.oomStatus);
- const hasHeadroomRisk=!isOom&&explicitHeadroomRisk;
- const head=document.createElement('div');head.className='deploy-banner-head';
- const title=document.createElement('div');title.className='deploy-banner-title';
- const poolPrefix=deploySession.mode==='pd'?(activeDeployPoolRole==='decode'?'[D 池] ':'[P 池] '):'';
- const pModel=document.createElement('span');pModel.className='deploy-pill';pModel.textContent=`${poolPrefix}${plan.modelName} · ${topoParts.join(' · ')}`;
- const pNode=document.createElement('span');
- if(plan.totalRanks>plan.ranksPerNode){
-  pNode.className='deploy-pill is-multinode';
-  pNode.textContent=level==='cluster'
-   ?`共 ${plan.totalRanks} Ranks · ${plan.nodeCount} 台整机（点击任意机箱钻入单机内部）`
-   :`共 ${plan.totalRanks} Ranks（${plan.nodeCount} 台整机 · 当前 3D 展示节点 #${safeNode}：R${nStart}–R${nEnd-1}）`;
+ const health=evaluateDeployPlanHealth(plan);
+ const topoCompact=formatDeployTopoCompact(plan);
+
+ if(level==='cluster'){
+  left.append(makeBadge(`集群全景 (${plan.nodeCount}机)`,'crumb-cluster-overview'));
+  const sum=document.createElement('span');
+  sum.className='deploy-capsule-summary';
+  sum.textContent=`${plan.modelName} · ${topoCompact} · ${plan.totalRanks}R (${targetInfo?.short||plan.cardId})`;
+  mid.append(sum);
  }else{
-  pNode.className='deploy-pill is-tp';
-  const dualTxt=plan.diesPerSlot>1?` · 单槽双${plan.dieWord}`:'';
-  pNode.textContent=`本机 ${plan.totalRanks}/${plan.ranksPerNode} 逻辑 Ranks（激活 ${plan.activePhysicalSlots}/${plan.physicalSlots} 物理槽${dualTxt}）`;
+  if(deploySession.mode==='pd'){
+   left.append(
+    makeCrumb('← PD 全景',false,'crumb-pd-overview',()=>enterMacroOverview()),
+    makeCrumb('P 池',activeDeployPoolRole==='prefill','crumb-pd-prefill',()=>enterDeployPoolSingleNode('prefill',0)),
+    makeCrumb('D 池',activeDeployPoolRole==='decode','crumb-pd-decode',()=>enterDeployPoolSingleNode('decode',0))
+   );
+  }else if(plan.nodeCount>1){
+   left.append(makeCrumb('← 集群全景',false,'crumb-cluster-overview',()=>enterMacroOverview()));
+  }else{
+   left.append(makeBadge('单机透视'));
+  }
+  const sum=document.createElement('span');
+  sum.className='deploy-capsule-summary';
+  const rankRange=plan.nodeCount>1?`R${nStart}–R${nEnd-1}/${plan.totalRanks}R`:`${plan.totalRanks}/${plan.ranksPerNode}R · ${targetInfo?.short||plan.cardId}`;
+  sum.textContent=`${plan.modelName} · ${topoCompact} · ${rankRange}`;
+  mid.append(sum);
  }
- title.append(pModel,pNode);
- if(isOom){
-  const pOom=document.createElement('span');pOom.className='deploy-pill is-oom';
-  const oomLabel=hardBudgetOom?DEPLOY_OOM_LABELS[plan.oomStatus]:(plan.headroomOverflow||physOver?DEPLOY_OOM_LABELS.headroom_overflow:'超出 u 预算上限');
-  pOom.textContent=`OOM 超支：${oomLabel}`;
-  title.append(pOom);
- }
- if(hasAdmissionOrTightWarn){
-  const pWarn=document.createElement('span');pWarn.className='deploy-pill is-multinode';
-  pWarn.textContent=`容量/准入告警：${DEPLOY_OOM_LABELS[plan.oomStatus]}`;
-  title.append(pWarn);
- }
- if(hasHeadroomRisk){
-  const pRisk=document.createElement('span');pRisk.className='deploy-pill is-multinode';
-  pRisk.textContent=`录图告警：${DEPLOY_OOM_LABELS.headroom_risk}`;
-  title.append(pRisk);
- }
- if(plan.q1Blocked){
-  const pBlk=document.createElement('span');pBlk.className='deploy-pill is-oom';
-  pBlk.textContent='配置阻断：存在硬件/精度/拓扑不兼容项';
-  title.append(pBlk);
- }
- head.append(title);
+
+ if(plan.q1Blocked)mid.append(makeStatus('配置阻断',true));
+ else if(health.isOom)mid.append(makeStatus('OOM',true));
+ else if(health.isWarn)mid.append(makeStatus('告警',false));
+
+ const nodeSwitch=buildDeployNodeSwitcher(plan,safeNode);
+ if(nodeSwitch)right.append(nodeSwitch);
  if(level!==2&&level!=='cluster'){
   const lBtn=document.createElement('button');
   lBtn.type='button';lBtn.className='deploy-action-btn';
-  lBtn.textContent='切至「展开内部」查看 3D 显存柱 →';
+  lBtn.textContent='展开显存柱 →';
   lBtn.onclick=()=>setLevel(2);
-  head.append(lBtn);
+  right.append(lBtn);
  }
- const metrics=document.createElement('div');metrics.className='deploy-banner-metrics';
- metrics.innerHTML=`<span>单 Rank 容量 <b>${plan.cardGiB} GiB</b> (u=${plan.u.toFixed(2)})</span><span>常驻权重 <b>${plan.weightGiB.toFixed(2)} GiB</b></span><span>可用 KV <b>${plan.kvGiB.toFixed(2)} GiB</b></span><span>运行态/图/HCCL <b>${plan.runtimeGiB.toFixed(2)} GiB</b></span><span>物理余量 <b>${headroom.toFixed(2)} GiB</b></span>`;
- const legend=document.createElement('div');legend.className='deploy-legend';
+
+ if(right.childElementCount>0){
+  banner.append(left,makeSep(),mid,makeSep(),right);
+ }else{
+  banner.append(left,makeSep(),mid);
+ }
+}
+
+function buildDeployLegendEl(items){
+ const legend=document.createElement('div');
+ legend.className='deploy-legend';
+ for(const [col,lbl,shape] of items){
+  const sw=document.createElement('span');sw.className='deploy-swatch';
+  const ic=document.createElement('i');
+  if(shape==='u')ic.className='is-u';
+  else if(shape==='arc'){ic.className='is-arc';ic.style.background=col;}
+  else ic.style.background=col;
+  sw.append(ic,document.createTextNode(lbl));
+  legend.append(sw);
+ }
+ return legend;
+}
+
+function updateDeployPanelSummary(){
+ const panelEl=$('.panel');
+ if(!panelEl)return;
+ let box=document.getElementById('deploy-panel-summary');
+ const plan=getActiveDeployPlan();
+ if(!deploySession||!plan){
+  if(box){box.hidden=true;box.replaceChildren();}
+  return;
+ }
+ ensureDeployShardStyles();
+ if(!box){
+  box=document.createElement('section');
+  box.id='deploy-panel-summary';
+  box.dataset.testid='deploy-panel-summary';
+  box.setAttribute('aria-label','部署方案显存与图例总账');
+  const shardCard=document.getElementById('deploy-shard-card');
+  if(shardCard&&shardCard.parentElement===panelEl)shardCard.after(box);
+  else panelEl.prepend(box);
+ }
+ box.hidden=false;
+ box.replaceChildren();
+ const makeStat=(label,value,full=false)=>{
+  const d=document.createElement('div');
+  d.className='deploy-panel-stat'+(full?' is-full':'');
+  const sm=document.createElement('small');sm.textContent=label;
+  const st=document.createElement('strong');st.textContent=value;
+  d.append(sm,st);
+  return d;
+ };
+ const appendAlerts=alerts=>{
+  if(!alerts.length)return;
+  const wrap=document.createElement('div');
+  wrap.className='deploy-panel-alerts';
+  for(const a of alerts){
+   const item=document.createElement('div');
+   item.className='deploy-panel-alert'+(a.isOom?' is-oom':'');
+   item.textContent=a.text;
+   wrap.append(item);
+  }
+  box.append(wrap);
+ };
+
+ if(level==='pd-overview'&&deploySession.mode==='pd'){
+  const pPool=deploySession.prefill,dPool=deploySession.decode;
+  const spec=resolveCustomSpecOverride(DEPLOY_MODEL_SPECS[deploySession.modelKey]||DEPLOY_MODEL_SPECS['qwen3-8b']);
+  const conn=describePdConnector(deploySession.connector,deploySession.pdCrossBlocked,pPool,dPool,spec,deploySession.kvHeadMergeRatio);
+  const pHealth=evaluateDeployPlanHealth(pPool),dHealth=evaluateDeployPlanHealth(dPool);
+  const head=document.createElement('div');head.className='deploy-panel-head';
+  const ttl=document.createElement('b');ttl.textContent='PD 异构双池显存总账';
+  const badge=document.createElement('span');
+  const blockedOrOom=deploySession.pdCrossBlocked||pHealth.isOom||dHealth.isOom||pPool.q1Blocked||dPool.q1Blocked;
+  const anyWarn=!blockedOrOom&&(pHealth.isWarn||dHealth.isWarn);
+  badge.className='deploy-panel-badge'+(blockedOrOom?' is-oom':(anyWarn?' is-warn':''));
+  badge.textContent=deploySession.pdCrossBlocked?'跨池阻断':(blockedOrOom?'OOM/阻断':(anyWarn?'容量告警':'可启动'));
+  head.append(ttl,badge);
+  box.append(head);
+
+  const pdAlerts=[];
+  if(deploySession.pdCrossBlocked)pdAlerts.push({text:`跨池阻断：${conn.blockReason}`,isOom:true});
+  for(const a of pHealth.alerts)pdAlerts.push({text:`[P 池] ${a.text}`,isOom:a.isOom});
+  for(const a of dHealth.alerts)pdAlerts.push({text:`[D 池] ${a.text}`,isOom:a.isOom});
+  appendAlerts(pdAlerts);
+
+  const grid=document.createElement('div');grid.className='deploy-panel-grid';
+  grid.append(
+   makeStat(`P 池单卡 (${pPool.cardGiB}G, u=${pPool.u.toFixed(2)})`,`权重 ${pPool.weightGiB.toFixed(1)}G · KV ${pPool.kvGiB.toFixed(1)}G · 运行 ${pPool.runtimeGiB.toFixed(1)}G`,true),
+   makeStat(`D 池单卡 (${dPool.cardGiB}G, u=${dPool.u.toFixed(2)})`,`权重 ${dPool.weightGiB.toFixed(1)}G · KV ${dPool.kvGiB.toFixed(1)}G · 运行 ${dPool.runtimeGiB.toFixed(1)}G`,true),
+   makeStat('KV 通道映射',conn.tpMap,true),
+   makeStat('传输方向',conn.isPush?'P 逐层推送 → D 预分配':'D 主动 RDMA 拉取',!(Number.isFinite(deploySession.singleReqTransferMiB)&&deploySession.singleReqTransferMiB>0))
+  );
+  if(Number.isFinite(deploySession.singleReqTransferMiB)&&deploySession.singleReqTransferMiB>0){
+   grid.append(makeStat('单请求 KV 传输',`${deploySession.singleReqTransferMiB.toFixed(1)} MiB`));
+  }
+  box.append(grid);
+  box.append(buildDeployLegendEl([
+   ['#c78300','权重','box'],
+   ['#4c65b6','KV Cache','box'],
+   ['#9a4b86','运行态/图/HCCL','box'],
+   [deploySession.pdCrossBlocked?'#b54237':'#087f73',deploySession.pdCrossBlocked?'RDMA 阻断通道':'RDMA KV 走廊（点击左右池钻入）','arc']
+  ]));
+  return;
+ }
+
+ if(level!=='cluster'&&currentModel!==plan.targetModel){
+  const targetInfo=MODELS[plan.targetModel];
+  const head=document.createElement('div');head.className='deploy-panel-head';
+  const ttl=document.createElement('b');ttl.textContent='部署显存透视已暂停';
+  const badge=document.createElement('span');badge.className='deploy-panel-badge is-warn';badge.textContent='硬件对比中';
+  head.append(ttl,badge);
+  box.append(head);
+  appendAlerts([{text:`当前浏览 ${MODELS[currentModel].name}；原部署方案针对 ${targetInfo.name}，点顶部胶囊可一键切回。`,isOom:false}]);
+  return;
+ }
+
+ const safeNode=Math.max(0,Math.min(plan.nodeCount-1,selectedDeployNode));
+ const nStart=safeNode*plan.ranksPerNode;
+ const nEnd=Math.min(plan.totalRanks,nStart+plan.ranksPerNode);
+ const health=evaluateDeployPlanHealth(plan);
+
+ const head=document.createElement('div');head.className='deploy-panel-head';
+ const ttl=document.createElement('b');
+ ttl.textContent=level==='cluster'
+  ?'多机集群显存总账'
+  :(deploySession.mode==='pd'?(activeDeployPoolRole==='decode'?'Decode 池单机显存总账':'Prefill 池单机显存总账'):'单卡显存与并行总账');
+ const badge=document.createElement('span');
+ badge.className='deploy-panel-badge'+(health.isOom||plan.q1Blocked?' is-oom':(health.isWarn?' is-warn':''));
+ badge.textContent=plan.q1Blocked?'配置阻断':(health.isOom?'OOM 超支':(health.isWarn?'容量告警':'装得下'));
+ head.append(ttl,badge);
+ box.append(head);
+ appendAlerts(health.alerts);
+
+ const grid=document.createElement('div');grid.className='deploy-panel-grid';
+ const dualTxt=plan.diesPerSlot>1?` · 单槽双${plan.dieWord}`:'';
+ const mapText=plan.totalRanks>plan.ranksPerNode
+  ?(level==='cluster'?`${plan.nodeCount} 台整机 · 共 ${plan.totalRanks} Ranks`:`Node #${safeNode} · R${nStart}–R${nEnd-1} / ${plan.totalRanks}R`)
+  :`${plan.totalRanks}/${plan.ranksPerNode}R · 激活 ${plan.activePhysicalSlots}/${plan.physicalSlots} 槽${dualTxt}`;
+ grid.append(
+  makeStat('单 Rank 容量',`${plan.cardGiB} GiB (u=${plan.u.toFixed(2)})`),
+  makeStat('常驻权重',`${plan.weightGiB.toFixed(2)} GiB`),
+  makeStat('可用 KV Cache',`${plan.kvGiB.toFixed(2)} GiB`),
+  makeStat('运行态/图/HCCL',`${plan.runtimeGiB.toFixed(2)} GiB`),
+  makeStat('物理余量',`${health.headroom.toFixed(2)} GiB`),
+  makeStat('卡槽与 Rank 映射',mapText)
+ );
+ box.append(grid);
+
+ if(level!=='cluster'){
+  const ranksWrap=document.createElement('div');
+  ranksWrap.className='deploy-panel-ranks';
+  ranksWrap.dataset.testid='deploy-rank-selector';
+  const rLabel=document.createElement('div');
+  rLabel.className='deploy-rank-bar-label';
+  const hintTxt=selectedDeployRank===null?'点选 Rank 查看切分卡':`已展开 Rank ${selectedDeployRank}`;
+  rLabel.innerHTML=`<span>单卡切分透视 (Node #${safeNode})</span><span>${hintTxt}</span>`;
+  const rBar=document.createElement('div');
+  rBar.className='deploy-rank-bar';
+  const useShortPill=(nEnd-nStart)>8||plan.nodeCount>1;
+  for(let r=nStart;r<nEnd;r++){
+   const rb=document.createElement('button');
+   rb.type='button';
+   rb.className='deploy-rank-pill'+(selectedDeployRank===r?' is-active':'');
+   rb.dataset.testid=`deploy-rank-pill-${r}`;
+   rb.dataset.rank=String(r);
+   rb.setAttribute('aria-label',`Rank ${r}`);
+   rb.setAttribute('aria-pressed',String(selectedDeployRank===r));
+   rb.textContent=useShortPill?`R${r}`:`Rank ${r}`;
+   rb.onclick=()=>selectDeployRank(selectedDeployRank===r?null:r);
+   rBar.append(rb);
+  }
+  ranksWrap.append(rLabel,rBar);
+  box.append(ranksWrap);
+ }
+
  const items=[['#c78300','权重','box'],['#4c65b6','KV Cache','box'],['#9a4b86','运行态/录图/HCCL','box'],['','1−u 预留虚框','u']];
  if(level==='cluster'){
   const cSpec=resolveCustomSpecOverride(DEPLOY_MODEL_SPECS[plan.modelKey]||DEPLOY_MODEL_SPECS['qwen3-8b']);
@@ -2573,81 +2798,8 @@ function updateDeployBanner(){
   if(plan.dp>1&&!plan.ep)items.push(['#5b75a6','DP 副本分组','arc']);
   if(plan.pp>1)items.push(['#c78300',plan.ppStageBars?.length?'PP>1 柱高=各段真实水位':'PP>1 柱高=瓶颈段峰值','box']);
  }
- if(isOom)items.push(['#b54237',physOver?'超出物理显存 OOM':'越过 u 预算上限警示','box']);
- for(const [col,lbl,shape] of items){
-  const sw=document.createElement('span');sw.className='deploy-swatch';
-  const ic=document.createElement('i');
-  if(shape==='u')ic.className='is-u';
-  else if(shape==='arc'){ic.className='is-arc';ic.style.background=col;}
-  else ic.style.background=col;
-  sw.append(ic,document.createTextNode(lbl));
-  legend.append(sw);
- }
- const rankBar=document.createElement('div');
- rankBar.className='deploy-rank-bar';
- rankBar.dataset.testid='deploy-rank-selector';
- const rLabel=document.createElement('span');
- rLabel.className='deploy-rank-bar-label';
- rLabel.textContent=level==='cluster'?'直跳单机节点：':'单卡切分透视：';
- rankBar.append(rLabel);
- if(plan.nodeCount>1){
-  const nSwitch=document.createElement('span');
-  nSwitch.className='deploy-node-switcher';
-  nSwitch.dataset.testid='deploy-node-selector';
-  if(plan.nodeCount<=8){
-   for(let n=0;n<plan.nodeCount;n++){
-    const nb=document.createElement('button');
-    nb.type='button';
-    nb.className='deploy-node-pill'+(level===2&&safeNode===n?' is-active':'');
-    nb.dataset.testid=`deploy-node-pill-${n}`;
-    nb.dataset.node=String(n);
-    nb.setAttribute('aria-pressed',String(level===2&&safeNode===n));
-    nb.textContent=`Node #${n}`;
-    nb.onclick=()=>level==='cluster'?enterDeployClusterNode(n):selectDeployNode(n);
-    nSwitch.append(nb);
-   }
-  }else{
-   const sel=document.createElement('select');
-   sel.className='deploy-node-select';
-   sel.dataset.testid='deploy-node-select';
-   sel.setAttribute('aria-label','选择节点查看对应 Ranks');
-   for(let n=0;n<plan.nodeCount;n++){
-    const opt=document.createElement('option');
-    opt.value=String(n);
-    opt.textContent=`Node #${n} (R${n*plan.ranksPerNode}–R${Math.min(plan.totalRanks,(n+1)*plan.ranksPerNode)-1})`;
-    if(n===safeNode)opt.selected=true;
-    sel.append(opt);
-   }
-   sel.onchange=()=>level==='cluster'?enterDeployClusterNode(Number(sel.value)):selectDeployNode(Number(sel.value));
-   nSwitch.append(sel);
-  }
-  rankBar.append(nSwitch);
- }
- if(level!=='cluster'){
-  const rankIds=[];
-  for(let r=nStart;r<nEnd;r++)rankIds.push(r);
-  const useShortPill=rankIds.length>8||plan.nodeCount>1;
-  for(const r of rankIds){
-   const rb=document.createElement('button');
-   rb.type='button';
-   rb.className='deploy-rank-pill'+(selectedDeployRank===r?' is-active':'');
-   rb.dataset.testid=`deploy-rank-pill-${r}`;
-   rb.dataset.rank=String(r);
-   rb.setAttribute('aria-label',`Rank ${r}`);
-   rb.setAttribute('aria-pressed',String(selectedDeployRank===r));
-   rb.textContent=useShortPill?`R${r}`:`Rank ${r}`;
-   rb.onclick=()=>selectDeployRank(selectedDeployRank===r?null:r);
-   rankBar.append(rb);
-  }
- }
- const rHint=document.createElement('span');
- rHint.className='deploy-rank-bar-hint';
- const panelDir=innerWidth<=850?'下方':'右侧';
- rHint.textContent=level==='cluster'
-  ?'点击机柜内任意实机或上方节点按钮钻入单机拆解'
-  :(selectedDeployRank===null?'点选 Rank 或 3D 模组查看该卡权重解剖与切分':`已在${panelDir}展开「单卡权重与缓存切分卡」`);
- rankBar.append(rHint);
- banner.append(head,metrics,legend,rankBar);
+ if(health.isOom)items.push(['#b54237',health.physOver?'超出物理显存 OOM':'越过 u 预算上限警示','box']);
+ box.append(buildDeployLegendEl(items));
 }
 
 const WEIGHT_ANATOMY_BUCKETS=[
@@ -3547,7 +3699,7 @@ function updateUI(){
    ?[
     ['集群节点',`${activePlan.nodeCount} 台整机`],
     ['逻辑 Ranks',`${activePlan.totalRanks} Ranks`],
-    ['单卡显存',`${activePlan.cardGiB} GiB HBM`]
+    ['节点机型',`${p.short} (${p.u}U)`]
    ]
    :(level===0?p.rackFacts:p.serverFacts))).map(([k,v])=>
   activePlan&&activePlan.targetModel===currentModel&&activePlan.cardId==='a2-32g'&&k==='单卡显存'
@@ -3636,6 +3788,7 @@ function updateUI(){
  document.body.dataset.platform=platform;
  document.body.dataset.model=currentModel;
  updateDeployBanner();
+ updateDeployPanelSummary();
  updateDeployShardCard();
  renderDieFlowUI();
  updateDiagram();
@@ -3724,7 +3877,7 @@ $('#top').onclick=()=>{
   const rv=$('#rearview');
   if(rv){rv.setAttribute('aria-pressed','false');rv.classList.remove('active');}
  }
- const dist=isMacroLevel()?36:(level===0?40:level===4?2.2:level===3?Math.max(4.5,new THREE.Box3().setFromObject(focused).getSize(new THREE.Vector3()).length()*2):(level===2?22+spread*3:19));
+ const dist=isMacroLevel()?(deployMacro?.cameraPose?.topDist||36):(level===0?40:level===4?2.2:level===3?Math.max(4.5,new THREE.Box3().setFromObject(focused).getSize(new THREE.Vector3()).length()*2):(level===2?22+spread*3:19));
  camera.position.copy(controls.target).add(new THREE.Vector3(.01,dist,.08));
 };
 $('#rearview').onclick=()=>{
@@ -4103,6 +4256,7 @@ function disposeViewer(){
  dieFlowLastTs=0;
  clearDeployLabels();
  document.getElementById('deploy-shard-card')?.remove();
+ document.getElementById('deploy-panel-summary')?.remove();
  document.getElementById('deploy-shard-style')?.remove();
  selectedDeployRank=null;
  deployColEntries=[];deployArcEntries=[];deployRearExits=[];activeDeployPartSet=new Set();deployPickables=[];

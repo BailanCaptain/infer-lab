@@ -1,7 +1,8 @@
-import { Check, ClipboardCopy, FileJson, Layers, Terminal, Upload, Wand2 } from "lucide-react";
+import { Check, ClipboardCopy, FileJson, Layers, Terminal, Upload, Wand2, Zap } from "lucide-react";
 import { type DragEvent, useState } from "react";
 import {
   EXTENDED_MODEL_PRESETS,
+  inferSkeletonFromModelPath,
   type QuickModelSkeletonInput,
   type ResolvedModelSource,
 } from "../../../sim/modelspec/modelResolution";
@@ -52,7 +53,7 @@ vllm serve /models/DeepSeek-V3-W8A8_DYNAMIC \\
   --compilation-config '{"cudagraph_mode":"PIECEWISE"}'`,
   },
   "single-unknown": {
-    label: "未知内网路径（体验 L2/L3 补齐）",
+    label: "未知内网路径 72B 样例（一键猜骨架）",
     single: `export HCCL_BUFFSIZE=256
 vllm serve /mnt/nfs/corp-llm-72b-v2-ckpt \\
   -tp 4 \\
@@ -152,6 +153,8 @@ export function ScriptImportPanel({
 
   const rawModelPath = primaryScript?.rawModelArg ?? null;
   const catCommand = buildSafeCatCommand(rawModelPath);
+  const pathGuess =
+    !primaryScript?.matchedPresetId && rawModelPath ? inferSkeletonFromModelPath(rawModelPath) : null;
 
   const activeEffectiveTier: "preset" | "hf-config-json" | "quick-skeleton" =
     weightTierMode !== "auto"
@@ -161,6 +164,12 @@ export function ScriptImportPanel({
         : rawModelPath
           ? "hf-config-json"
           : "preset";
+
+  const handleApplyPathGuess = () => {
+    if (!pathGuess) return;
+    onSkeletonChange(pathGuess.skeleton);
+    onWeightTierModeChange("quick-skeleton");
+  };
 
   const extractedList =
     topology === "pd"
@@ -461,6 +470,56 @@ export function ScriptImportPanel({
           </div>
         )}
 
+        {/* Zero-Friction Smart Path-Clue Skeleton Callout (amber) */}
+        {pathGuess &&
+          activeEffectiveTier === "hf-config-json" &&
+          resolvedModel?.confidence !== "exact-config" && (
+            <section
+              className="wt-resolver-guess-callout"
+              data-testid="calc-resolver-guess-callout"
+              aria-label="路径线索智能估算"
+            >
+              <div className="wt-resolver-guess-head">
+                <span className="wt-resolver-badge is-l2">{pathGuess.evidenceTag} 估算态</span>
+                <strong className="wt-resolver-guess-title">
+                  路径未命中内置库，但识别到线索「{pathGuess.shortLabel}」
+                </strong>
+              </div>
+              <div className="wt-resolver-guess-clues">
+                {pathGuess.detectedClues.map((clue) => (
+                  <span key={clue} className="wt-script-chip is-extracted">
+                    {clue}
+                  </span>
+                ))}
+              </div>
+              <p className="wt-resolver-guess-desc">
+                无需先上服务器拉配置，点一下即可按 <strong>{pathGuess.shortLabel}</strong> 近似骨架立即出账（
+                {pathGuess.evidenceTag} 估算态，非精确权重结构）；需要零误差复核时再复制下方命令补齐{" "}
+                <code>config.json</code>。
+              </p>
+              <div className="wt-resolver-guess-actions">
+                <button
+                  type="button"
+                  className="wt-assistant-btn wt-resolver-guess-primary"
+                  data-testid="calc-resolver-guess-apply"
+                  onClick={handleApplyPathGuess}
+                >
+                  <Zap size={13} aria-hidden="true" />
+                  <span>一键按 {pathGuess.shortLabel} 近似骨架先出账（估算态）</span>
+                </button>
+                <button
+                  type="button"
+                  className="wt-preset-btn"
+                  data-testid="calc-resolver-guess-copy-cat"
+                  onClick={handleCopyCat}
+                >
+                  <ClipboardCopy size={13} aria-hidden="true" />
+                  <span>{catCopied ? "已复制 cat 命令" : `复制 ${catCommand}`}</span>
+                </button>
+              </div>
+            </section>
+          )}
+
         {/* L2 Body */}
         {activeEffectiveTier === "hf-config-json" && (
           <section
@@ -539,9 +598,31 @@ export function ScriptImportPanel({
         {activeEffectiveTier === "quick-skeleton" && (
           <div className="wt-resolver-l3-body" data-testid="calc-resolver-skeleton-form">
             <div className="wt-resolver-l3-notice">
-              <strong>[I] 骨架估算模式：</strong>手边暂无 <code>config.json</code>{" "}
-              时，按总参数量与注意力/专家骨架反推等效模型结构；适合快速摸底卡数，上线前仍建议贴入真实{" "}
-              <code>config.json</code> 复核。
+              <div>
+                <strong>[I] 骨架估算模式（估算态）：</strong>手边暂无 <code>config.json</code>{" "}
+                时，按总参数量与注意力/专家骨架反推等效模型结构；适合快速摸底卡数，上线前仍建议贴入真实{" "}
+                <code>config.json</code> 精确覆盖。
+              </div>
+              {rawModelPath && (
+                <div className="wt-resolver-guess-actions" style={{ marginTop: 8 }}>
+                  <button
+                    type="button"
+                    className="wt-preset-btn"
+                    data-testid="calc-resolver-l3-copy-cat"
+                    onClick={handleCopyCat}
+                  >
+                    <ClipboardCopy size={13} aria-hidden="true" />
+                    <span>{catCopied ? "已复制 cat 命令" : `复制 ${catCommand}`}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="wt-preset-btn"
+                    onClick={() => onWeightTierModeChange("hf-config-json")}
+                  >
+                    已有 config.json？切回 L2 精确覆盖
+                  </button>
+                </div>
+              )}
             </div>
             <div className="wt-advanced-row">
               <label className="wt-field" style={{ minWidth: 150 }}>

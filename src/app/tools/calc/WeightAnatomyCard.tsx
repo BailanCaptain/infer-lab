@@ -168,7 +168,8 @@ export function WeightAnatomyCard({
       const found = nonZeroBuckets.find((b) => b.key === activeBucketKey);
       if (found) return found;
     }
-    return nonZeroBuckets[0] ?? null;
+    if (nonZeroBuckets.length === 0) return null;
+    return nonZeroBuckets.reduce((max, item) => (item.bytes > max.bytes ? item : max), nonZeroBuckets[0]!);
   }, [activeBucketKey, nonZeroBuckets]);
 
   const s = plan.inputSummary;

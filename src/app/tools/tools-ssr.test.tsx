@@ -378,8 +378,12 @@ describe("Wave 3/4 interactive tools SSR & honest deep-link gate", () => {
     expect(calcHtml).toContain('data-testid="workbench-case-picker-toggle"');
     expect(calcHtml).toContain('data-testid="calc-verdict-strip"');
     expect(calcHtml).toContain('data-testid="calc-advanced-controls"');
-    expect(calcHtml).toContain("上线前估算（算卡数）");
-    expect(calcHtml).toContain("已有日志对账（查偏差）");
+    expect(calcHtml).toContain("选模型从零算");
+    expect(calcHtml).toContain("贴部署脚本反算");
+    expect(calcHtml).toContain("已有日志对账");
+    expect(calcHtml).toContain('data-testid="shared-env-calc-streamlined"');
+    expect(calcHtml).not.toContain('data-testid="shared-env-card"');
+    expect(calcHtml).not.toContain('data-testid="shared-env-model"');
     expect(calcHtml).not.toContain("Mode A · 7 级静态估算");
     expect(calcHtml).not.toContain("Mode B · 真机日志对账");
     expect(calcHtml).not.toContain("Mode A 用 7 级");
@@ -797,7 +801,8 @@ describe("Wave 3/4 interactive tools SSR & honest deep-link gate", () => {
       "http://localhost/tools?tab=calculator&preset=qwen3-30b-a3b&card=310p-24g&precision=bf16&tp=1",
     );
     expect(overflowHtml).toContain('data-testid="calc-apply-recommended-plan"');
-    expect(overflowHtml).toContain("一键应用推荐并行 (TP=2");
+    expect(overflowHtml).toContain("一键修成最小可行配比 (TP=2");
+    expect(overflowHtml).not.toContain("⚡ 一键修成最小可行配比");
     expect(overflowHtml).toContain("去 3D 查看当前 TP=1 溢出态");
     expect(overflowHtml).not.toContain("在 3D 整机中透视此方案");
 
@@ -805,7 +810,7 @@ describe("Wave 3/4 interactive tools SSR & honest deep-link gate", () => {
     const q32OverflowHtml = await renderUrl(
       "http://localhost/tools?tab=calculator&preset=qwen3-32b&card=a2-64g&precision=bf16&tp=1",
     );
-    expect(q32OverflowHtml).toContain("一键应用推荐并行 (TP=2)");
+    expect(q32OverflowHtml).toContain("一键修成最小可行配比 (TP=2)");
     expect(q32OverflowHtml).toContain("去 3D 查看当前 TP=1 溢出态");
 
     // Applied TP=2 fits -> both CLI and 3D link show TP=2, apply CTA disappears
@@ -884,7 +889,7 @@ describe("Wave 3/4 interactive tools SSR & honest deep-link gate", () => {
     expect(q235InitialHtml).toContain("改动态 INT8理论最少 5 卡（推荐 8 卡整机并行）");
     // Single primary apply button (no duplicate second apply button) & Step ③ precedes advanced controls
     expect(q235InitialHtml.match(/data-testid="calc-apply-recommended-plan"/g)?.length).toBe(1);
-    expect(q235InitialHtml.match(/一键应用推荐/g)?.length).toBe(1);
+    expect(q235InitialHtml.match(/一键修成最小可行配比/g)?.length).toBe(1);
     expect(q235InitialHtml.indexOf('data-testid="calc-verdict-strip"')).toBeGreaterThan(0);
     expect(q235InitialHtml.indexOf('data-testid="calc-handoff-cli"')).toBeLessThan(
       q235InitialHtml.indexOf('data-testid="calc-advanced-controls"'),

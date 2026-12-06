@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { evaluateDeployPlan, type WeightAnatomyBreakdown } from "./deployCalculator";
+import {
+  evaluateDeployPlan,
+  getSmartColocatedStarterDefaults,
+  solveMinimalViableColocatedPlan,
+  type WeightAnatomyBreakdown,
+} from "./deployCalculator";
+import { resolveEstimatedSkeletonFromPath, resolveModelFromPreset } from "./modelResolution";
 
 function sumHbmAnatomyBuckets(a: WeightAnatomyBreakdown): number {
   return (
@@ -262,5 +268,165 @@ describe("deployCalculator refactor: EPLB 冗余专家、shared_expert_dp 与 We
     expect(slices[0]!.weightAnatomy.denseMlpBytes).toBeGreaterThan(0);
     expect(slices[1]!.weightAnatomy.denseMlpBytes).toBe(0);
     expect(slices[0]!.wPointBytes).not.toBe(slices[1]!.wPointBytes);
+  });
+
+  it("getSmartColocatedStarterDefaults 为主力模型给出可直接启动的合理起步配比（避免 BF16+TP4 满屏爆红）", () => {
+    const keyModels = [
+      "deepseek-v3-mla",
+      "qwen3-235b-a22b",
+      "qwen3-32b",
+      "qwen3-8b",
+      "qwen3-30b-a3b",
+      "glm-5-3-flash",
+    ] as const;
+
+    for (const modelId of keyModels) {
+      const starter = getSmartColocatedStarterDefaults(modelId, { cardId: "a2-64g" });
+      const report = evaluateDeployPlan({
+        model: modelId,
+        cardId: starter.cardId,
+        weightPrecision: starter.weightPrecision,
+        kvCacheDtype: starter.kvCacheDtype,
+        tpSize: starter.tpSize,
+        ppSize: starter.ppSize,
+        dpSize: starter.dpSize,
+        pcpSize: starter.pcpSize,
+        dcpSize: starter.dcpSize,
+        enableEp: starter.enableEp,
+        gpuMemoryUtilization: starter.gpuMemoryUtilization,
+        maxModelLen: starter.maxModelLen,
+        cudagraphMode: starter.cudagraphMode,
+      });
+      expect(report.fourQuestions.q1Fit.verdict).not.toBe("blocked");
+      expect(report.fourQuestions.q2Capacity.oomStatus).toBe("fits");
+      expect(report.headroomStatus).not.toBe("overflow");
+    }
+
+    // Specific realism expectations
+    const dsStarter = getSmartColocatedStarterDefaults("deepseek-v3-mla", { cardId: "a2-64g" });
+    expect(dsStarter.weightPrecision).toBe("w8a8_dynamic");
+    expect(dsStarter.enableEp).toBe(true);
+    expect(dsStarter.tpSize * dsStarter.ppSize * dsStarter.dpSize).toBeGreaterThanOrEqual(16);
+
+    const qwen235Starter = getSmartColocatedStarterDefaults("qwen3-235b-a22b", { cardId: "a2-64g" });
+    expect(qwen235Starter.weightPrecision).toBe("w8a8_dynamic");
+    expect(qwen235Starter.enableEp).toBe(true);
+
+    const qwen32Starter = getSmartColocatedStarterDefaults("qwen3-32b", { cardId: "a2-64g" });
+    expect(qwen32Starter.weightPrecision).toBe("bf16");
+    expect(qwen32Starter.enableEp).toBe(false);
+
+    const qwen8Starter = getSmartColocatedStarterDefaults("qwen3-8b", { cardId: "a2-64g" });
+    expect(qwen8Starter.weightPrecision).toBe("bf16");
+    expect(qwen8Starter.tpSize).toBe(1);
+
+    // Works with ModelSpec (e.g. extended preset qwen2.5-72b) & constrained cards
+    const qwen72 = resolveModelFromPreset("qwen2.5-72b");
+    const qwen72Starter = getSmartColocatedStarterDefaults(qwen72.spec, { cardId: "a2-32g" });
+    const qwen72Rep = evaluateDeployPlan({
+      model: qwen72.spec,
+      cardId: qwen72Starter.cardId,
+      weightPrecision: qwen72Starter.weightPrecision,
+      tpSize: qwen72Starter.tpSize,
+      ppSize: qwen72Starter.ppSize,
+      dpSize: qwen72Starter.dpSize,
+      enableEp: qwen72Starter.enableEp,
+      gpuMemoryUtilization: qwen72Starter.gpuMemoryUtilization,
+      maxModelLen: qwen72Starter.maxModelLen,
+      cudagraphMode: qwen72Starter.cudagraphMode,
+    });
+    expect(qwen72Rep.fourQuestions.q1Fit.verdict).not.toBe("blocked");
+    expect(qwen72Rep.fourQuestions.q2Capacity.oomStatus).toBe("fits");
+  });
+
+  it("solveMinimalViableColocatedPlan 一键修复 OOM、310P 阻断与余量溢出，并保留健康配置不变", () => {
+    // DeepSeek-V3 BF16 TP=4 EP=off -> severe OOM -> auto-fix solves into feasible W8A8_DYNAMIC + EP=on
+    const fixedDs = solveMinimalViableColocatedPlan({
+      model: "deepseek-v3-mla",
+      cardId: "a2-64g",
+      weightPrecision: "bf16",
+      tpSize: 4,
+      ppSize: 1,
+      dpSize: 1,
+      enableEp: false,
+      gpuMemoryUtilization: 0.92,
+      maxModelLen: 32768,
+    });
+    expect(fixedDs.solved).toBe(true);
+    expect(fixedDs.changed).toBe(true);
+    expect(fixedDs.report.fourQuestions.q1Fit.verdict).not.toBe("blocked");
+    expect(fixedDs.report.fourQuestions.q2Capacity.oomStatus).toBe("fits");
+    expect(fixedDs.report.inputSummary.enableEp).toBe(true);
+    expect(fixedDs.changes.length).toBeGreaterThan(0);
+
+    // 310P BF16 + PIECEWISE blocked -> fixed to fp16/w8a8sc + NONE
+    const fixed310p = solveMinimalViableColocatedPlan({
+      model: "qwen3-8b",
+      cardId: "310p-24g",
+      weightPrecision: "bf16",
+      tpSize: 1,
+      cudagraphMode: "PIECEWISE",
+      gpuMemoryUtilization: 0.95,
+      maxModelLen: 8192,
+    });
+    expect(fixed310p.solved).toBe(true);
+    expect(fixed310p.report.fourQuestions.q1Fit.verdict).not.toBe("blocked");
+    expect(fixed310p.report.fourQuestions.q2Capacity.oomStatus).toBe("fits");
+    expect(fixed310p.report.inputSummary.cudagraphMode).toBe("NONE");
+
+    // Already healthy config -> no-op
+    const healthy = solveMinimalViableColocatedPlan({
+      model: "qwen3-8b",
+      cardId: "a2-64g",
+      weightPrecision: "bf16",
+      tpSize: 1,
+      gpuMemoryUtilization: 0.92,
+      maxModelLen: 32768,
+    });
+    expect(healthy.solved).toBe(true);
+    expect(healthy.changed).toBe(false);
+  });
+
+  it("Carbon P2 回归：A3/950DT 未对齐 numRedundantExperts 可自动修齐，且 L3 骨架估算权重/KV 证据标签封顶 [I]", () => {
+    // P2 #3: DeepSeek-V3 on A3 with unaligned numRedundantExperts (7 and 8 under TP8 DP2 EP=16)
+    for (const badRedundant of [7, 8]) {
+      const fixedEplb = solveMinimalViableColocatedPlan({
+        model: "deepseek-v3-mla",
+        cardId: "a3-die64g",
+        weightPrecision: "w8a8_dynamic",
+        tpSize: 8,
+        ppSize: 1,
+        dpSize: 2,
+        enableEp: true,
+        enableEplb: true,
+        numRedundantExperts: badRedundant,
+        gpuMemoryUtilization: 0.9,
+        maxModelLen: 32768,
+      });
+      expect(fixedEplb.solved).toBe(true);
+      expect(fixedEplb.changed).toBe(true);
+      expect(fixedEplb.report.fourQuestions.q1Fit.verdict).not.toBe("blocked");
+      expect(fixedEplb.report.fourQuestions.q2Capacity.oomStatus).toBe("fits");
+      const alignedRed = fixedEplb.report.inputSummary.numRedundantExperts ?? 0;
+      const epWorld = fixedEplb.report.inputSummary.epWorldSize;
+      expect((256 + alignedRed) % epWorld).toBe(0);
+    }
+
+    // P2 #4: L3 skeleton-estimated spec MUST cap WeightAnatomy evidenceTags and Stage 3/6 at "I"
+    const skel72 = resolveEstimatedSkeletonFromPath("/mnt/nfs/corp-llm-72b-v2-ckpt")!;
+    const skelPlan = evaluateDeployPlan({
+      model: skel72.spec,
+      cardId: "a2-64g",
+      weightPrecision: "w8a8_dynamic",
+      weightNzMode: 0, // even with NZ disabled, skeleton estimate MUST NOT claim "D" or "C"
+      tpSize: 4,
+      gpuMemoryUtilization: 0.9,
+      maxModelLen: 16384,
+    });
+    for (const tag of Object.values(skelPlan.weightAnatomy.evidenceTags)) {
+      expect(tag).toBe("I");
+    }
+    expect(skelPlan.stages[2].evidenceLevel).toBe("I");
+    expect(skelPlan.stages[5].evidenceLevel).toBe("I");
   });
 });

@@ -39,6 +39,27 @@ export interface QuantDescriptionHint {
   mixedPrecisionNote: string;
 }
 
+export interface PathClueSkeletonGuess {
+  /** 原始输入路径/模型名 */
+  rawModelHint: string;
+  /** 检测到的参数量级（单位 B，例如 7 / 8 / 14 / 32 / 70 / 72 / 235 / 671） */
+  detectedParamsB: number;
+  /** 检测到的激活参数量（如 A22B / A3B / A37B，可选） */
+  detectedActiveParamsB?: number | undefined;
+  /** 推断出的架构类型 */
+  archKind: QuickModelSkeletonInput["archKind"];
+  /** 简短标签，用于主按钮与芯片，如 "72B" / "235B MoE" / "671B MLA+MoE" */
+  shortLabel: string;
+  /** 提取到的线索列表（诚实告知用户推断依据） */
+  detectedClues: readonly string[];
+  /** 估算说明文案 */
+  rationale: string;
+  /** 估算置信度标记（永远为 "[I]"，不冒充 L1/L2 精确结构） */
+  evidenceTag: "[I]";
+  /** 可直接传入 resolveModelFromQuickSkeleton 的骨架参数 */
+  skeleton: QuickModelSkeletonInput;
+}
+
 export interface ResolvedModelSource {
   tier: ModelResolutionTier;
   spec: ModelSpec;
@@ -53,6 +74,10 @@ export interface ResolvedModelSource {
   cliModelHint?: string | undefined;
   /** 可选：从 quant_model_description.json 提取的混合精度说明 */
   quantHint?: QuantDescriptionHint | undefined;
+  /** 可选：当由路径线索自动猜骨架生成时附带诚实估算标识（如 "[I] 估算态 · 72B"） */
+  estimationBadge?: string | undefined;
+  /** 可选：路径线索估算详情 */
+  pathClueGuess?: PathClueSkeletonGuess | undefined;
   /** 为 true 时 UI 应醒目提示用户确认或补齐 config.json */
   needsWeightConfirmation: boolean;
 }
@@ -790,4 +815,504 @@ export function tryResolveModelFromHint(modelHint: string | null | undefined): R
   const presetId = matchExtendedPresetId(modelHint);
   if (!presetId) return null;
   return resolveModelFromPreset(presetId, modelHint ?? undefined);
+}
+
+const HEX_HASH_SEG_RE = /^[0-9a-f]{7,64}$/i;
+const ENV_VAR_TOKEN_RE = /\$\{[^}]+\}|\$[A-Za-z_][A-Za-z0-9_]*/g;
+const MULTIMODAL_REJECT_RE =
+  /(?:^|[^a-z0-9])(?:vl|audio|omni|embedding|reranker|whisper|vit)(?:$|[^a-z0-9])/i;
+
+function buildSkeletonTemplateForScale(params: {
+  totalParamsB: number;
+  activeParamsB?: number | undefined;
+  archKind: QuickModelSkeletonInput["archKind"];
+  family: "qwen" | "deepseek" | "llama" | "glm" | "generic";
+  explicitNumExperts?: number | undefined;
+  explicitTopK?: number | undefined;
+  displayName: string;
+}): QuickModelSkeletonInput {
+  const { totalParamsB, activeParamsB, archKind, family, explicitNumExperts, explicitTopK, displayName } =
+    params;
+  const vocabSize = family === "llama" ? 128256 : family === "deepseek" ? 129280 : 151936;
+
+  if (archKind === "mla-moe") {
+    if (totalParamsB >= 400) {
+      return {
+        displayName,
+        totalParamsB,
+        ...(activeParamsB !== undefined ? { activeParamsB } : {}),
+        numLayers: 61,
+        hiddenSize: 7168,
+        numAttentionHeads: 128,
+        numKvHeads: 128,
+        archKind: "mla-moe",
+        numExperts: explicitNumExperts ?? 256,
+        numExpertsPerTok: explicitTopK ?? 8,
+        numSharedExperts: 1,
+        kvLoraRank: 512,
+        qkRopeHeadDim: 64,
+        vocabSize: 129280,
+        maxPositionEmbeddings: 163840,
+      };
+    }
+    if (totalParamsB >= 100) {
+      return {
+        displayName,
+        totalParamsB,
+        ...(activeParamsB !== undefined ? { activeParamsB } : {}),
+        numLayers: 60,
+        hiddenSize: 5120,
+        numAttentionHeads: 128,
+        numKvHeads: 128,
+        archKind: "mla-moe",
+        numExperts: explicitNumExperts ?? 160,
+        numExpertsPerTok: explicitTopK ?? 6,
+        numSharedExperts: 2,
+        kvLoraRank: 512,
+        qkRopeHeadDim: 64,
+        vocabSize: 129280,
+        maxPositionEmbeddings: 131072,
+      };
+    }
+    return {
+      displayName,
+      totalParamsB,
+      ...(activeParamsB !== undefined ? { activeParamsB } : {}),
+      numLayers: 32,
+      hiddenSize: 2048,
+      numAttentionHeads: 32,
+      numKvHeads: 32,
+      archKind: "mla-moe",
+      numExperts: explicitNumExperts ?? 64,
+      numExpertsPerTok: explicitTopK ?? 6,
+      numSharedExperts: 2,
+      kvLoraRank: 512,
+      qkRopeHeadDim: 64,
+      vocabSize: 129280,
+      maxPositionEmbeddings: 65536,
+    };
+  }
+
+  if (archKind === "moe") {
+    if (totalParamsB >= 400) {
+      return {
+        displayName,
+        totalParamsB,
+        ...(activeParamsB !== undefined ? { activeParamsB } : {}),
+        numLayers: 96,
+        hiddenSize: 6144,
+        numAttentionHeads: 64,
+        numKvHeads: 8,
+        headDim: 128,
+        archKind: "moe",
+        numExperts: explicitNumExperts ?? 256,
+        numExpertsPerTok: explicitTopK ?? 8,
+        vocabSize,
+        maxPositionEmbeddings: 131072,
+      };
+    }
+    if (totalParamsB >= 150) {
+      return {
+        displayName,
+        totalParamsB,
+        ...(activeParamsB !== undefined ? { activeParamsB } : {}),
+        numLayers: 94,
+        hiddenSize: 4096,
+        numAttentionHeads: 64,
+        numKvHeads: 4,
+        headDim: 128,
+        archKind: "moe",
+        ...(explicitNumExperts !== undefined
+          ? { numExperts: explicitNumExperts }
+          : activeParamsB === undefined
+            ? { numExperts: 128 }
+            : {}),
+        numExpertsPerTok: explicitTopK ?? 8,
+        vocabSize,
+        maxPositionEmbeddings: 40960,
+      };
+    }
+    if (totalParamsB >= 50) {
+      return {
+        displayName,
+        totalParamsB,
+        ...(activeParamsB !== undefined ? { activeParamsB } : {}),
+        numLayers: 64,
+        hiddenSize: 4096,
+        numAttentionHeads: 32,
+        numKvHeads: 8,
+        headDim: 128,
+        archKind: "moe",
+        ...(explicitNumExperts !== undefined
+          ? { numExperts: explicitNumExperts }
+          : activeParamsB === undefined
+            ? { numExperts: 64 }
+            : {}),
+        numExpertsPerTok: explicitTopK ?? 8,
+        vocabSize,
+        maxPositionEmbeddings: 32768,
+      };
+    }
+    return {
+      displayName,
+      totalParamsB,
+      ...(activeParamsB !== undefined ? { activeParamsB } : {}),
+      numLayers: 48,
+      hiddenSize: 2048,
+      numAttentionHeads: 32,
+      numKvHeads: 4,
+      headDim: 128,
+      archKind: "moe",
+      ...(explicitNumExperts !== undefined
+        ? { numExperts: explicitNumExperts }
+        : activeParamsB === undefined
+          ? { numExperts: 128 }
+          : {}),
+      numExpertsPerTok: explicitTopK ?? 8,
+      vocabSize,
+      maxPositionEmbeddings: 40960,
+    };
+  }
+
+  if (archKind === "hybrid-kda") {
+    if (totalParamsB >= 50) {
+      return {
+        displayName,
+        totalParamsB,
+        numLayers: 64,
+        hiddenSize: 7168,
+        numAttentionHeads: 64,
+        numKvHeads: 8,
+        headDim: 128,
+        archKind: "hybrid-kda",
+        vocabSize,
+        maxPositionEmbeddings: 131072,
+      };
+    }
+    if (totalParamsB >= 20) {
+      return {
+        displayName,
+        totalParamsB,
+        numLayers: 48,
+        hiddenSize: 5120,
+        numAttentionHeads: 40,
+        numKvHeads: 8,
+        headDim: 128,
+        archKind: "hybrid-kda",
+        vocabSize,
+        maxPositionEmbeddings: 131072,
+      };
+    }
+    return {
+      displayName,
+      totalParamsB,
+      numLayers: 32,
+      hiddenSize: 4096,
+      numAttentionHeads: 32,
+      numKvHeads: 8,
+      headDim: 128,
+      archKind: "hybrid-kda",
+      vocabSize,
+      maxPositionEmbeddings: 131072,
+    };
+  }
+
+  // Dense GQA scale table calibrated against Qwen2.5/Qwen3/Llama3.1 reference topologies
+  if (totalParamsB >= 200) {
+    return {
+      displayName,
+      totalParamsB,
+      numLayers: 126,
+      hiddenSize: 16384,
+      numAttentionHeads: 128,
+      numKvHeads: 8,
+      headDim: 128,
+      archKind: "dense",
+      vocabSize,
+      maxPositionEmbeddings: 131072,
+    };
+  }
+  if (totalParamsB >= 46) {
+    return {
+      displayName,
+      totalParamsB,
+      numLayers: 80,
+      hiddenSize: 8192,
+      numAttentionHeads: 64,
+      numKvHeads: 8,
+      headDim: 128,
+      archKind: "dense",
+      vocabSize: family === "llama" ? 128256 : 152064,
+      maxPositionEmbeddings: family === "llama" ? 131072 : 32768,
+    };
+  }
+  if (totalParamsB >= 21) {
+    return {
+      displayName,
+      totalParamsB,
+      numLayers: 64,
+      hiddenSize: 5120,
+      numAttentionHeads: 40,
+      numKvHeads: 8,
+      headDim: 128,
+      archKind: "dense",
+      vocabSize,
+      maxPositionEmbeddings: 40960,
+    };
+  }
+  if (totalParamsB >= 11) {
+    return {
+      displayName,
+      totalParamsB,
+      numLayers: 40,
+      hiddenSize: 5120,
+      numAttentionHeads: 40,
+      numKvHeads: 8,
+      headDim: 128,
+      archKind: "dense",
+      vocabSize,
+      maxPositionEmbeddings: 40960,
+    };
+  }
+  if (totalParamsB >= 5.5) {
+    if (family === "llama") {
+      return {
+        displayName,
+        totalParamsB,
+        numLayers: 32,
+        hiddenSize: 4096,
+        numAttentionHeads: 32,
+        numKvHeads: 8,
+        headDim: 128,
+        archKind: "dense",
+        vocabSize: 128256,
+        maxPositionEmbeddings: 131072,
+      };
+    }
+    const isSevenB = totalParamsB < 7.5;
+    return {
+      displayName,
+      totalParamsB,
+      numLayers: isSevenB ? 28 : 36,
+      hiddenSize: isSevenB ? 3584 : 4096,
+      numAttentionHeads: isSevenB ? 28 : 32,
+      numKvHeads: isSevenB ? 4 : 8,
+      headDim: 128,
+      archKind: "dense",
+      vocabSize: isSevenB ? 152064 : 151936,
+      maxPositionEmbeddings: isSevenB ? 32768 : 40960,
+    };
+  }
+  if (totalParamsB >= 2) {
+    return {
+      displayName,
+      totalParamsB,
+      numLayers: 36,
+      hiddenSize: 2560,
+      numAttentionHeads: 32,
+      numKvHeads: 8,
+      headDim: 128,
+      archKind: "dense",
+      vocabSize,
+      maxPositionEmbeddings: 32768,
+    };
+  }
+  return {
+    displayName,
+    totalParamsB,
+    numLayers: 28,
+    hiddenSize: 1024,
+    numAttentionHeads: 16,
+    numKvHeads: 8,
+    headDim: 128,
+    archKind: "dense",
+    vocabSize,
+    maxPositionEmbeddings: 32768,
+  };
+}
+
+/**
+ * 未知内网路径智能线索猜骨架：从 `--model` 路径中提取参数量（7B/8B/14B/32B/70B/72B/235B/671B/8x7B 等）
+ * 与架构/家族线索（moe / mla / kda / qwen / deepseek / llama / glm），构造诚实标注 `[I]` 的 L3 近似骨架。
+ * 绝不冒充 L1/L2 精确结构；无法识别参数量或遇到多模态/占位符路径时返回 null。
+ */
+export function inferSkeletonFromModelPath(
+  modelPath: string | null | undefined,
+): PathClueSkeletonGuess | null {
+  if (!modelPath) return null;
+  const trimmed = modelPath.trim();
+  if (!trimmed || trimmed.includes("<") || trimmed.includes(">")) return null;
+
+  const cleaned = trimmed.replace(ENV_VAR_TOKEN_RE, "").trim();
+  if (!cleaned) return null;
+  if (MULTIMODAL_REJECT_RE.test(cleaned)) return null;
+
+  const rawSegments = cleaned
+    .split(/[\\/]+/)
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0 && !HEX_HASH_SEG_RE.test(s));
+  if (rawSegments.length === 0) return null;
+
+  // Prefer leaf-to-root scanning for scale so model folder beats parent mount dirs (e.g. /mnt/910b/corp-72b)
+  let detectedParamsB: number | undefined;
+  let detectedActiveParamsB: number | undefined;
+  let explicitNumExperts: number | undefined;
+  let explicitTopK: number | undefined;
+
+  for (let i = rawSegments.length - 1; i >= 0; i -= 1) {
+    const seg = rawSegments[i]!;
+    if (detectedActiveParamsB === undefined) {
+      const activeMatch = /(?:^|[^a-z0-9])a(\d+(?:\.\d+)?)b(?![a-z0-9])/i.exec(seg);
+      if (activeMatch) {
+        const val = Number(activeMatch[1]);
+        if (Number.isFinite(val) && val > 0 && val <= 500) {
+          detectedActiveParamsB = val;
+        }
+      }
+    }
+    if (detectedParamsB === undefined) {
+      const mixtralMatch = /(?:^|[^a-z0-9])(\d{1,2})x(\d+(?:\.\d+)?)b(?![a-z0-9])/i.exec(seg);
+      if (mixtralMatch) {
+        const experts = Number(mixtralMatch[1]);
+        const perExpertB = Number(mixtralMatch[2]);
+        if (experts >= 2 && experts <= 64 && perExpertB >= 0.5 && perExpertB <= 200) {
+          explicitNumExperts = experts;
+          explicitTopK = 2;
+          detectedParamsB =
+            experts === 8 && perExpertB === 7 ? 47 : Math.round(experts * perExpertB * 0.8 * 10) / 10;
+          continue;
+        }
+      }
+
+      const scaleRe = /(?:^|[^a-z0-9])(\d+(?:\.\d+)?)(b|t)(?![a-z0-9])/gi;
+      for (const m of seg.matchAll(scaleRe)) {
+        const num = Number(m[1]);
+        const unit = (m[2] ?? "b").toLowerCase();
+        // Exclude Ascend NPU hardware identifier "910b" from being mistaken as a 910B model
+        if (unit === "b" && num === 910) continue;
+        const valB = unit === "t" ? num * 1000 : num;
+        if (Number.isFinite(valB) && valB >= 0.5 && valB <= 2000) {
+          detectedParamsB = valB;
+          break;
+        }
+      }
+    }
+  }
+
+  if (detectedParamsB === undefined) return null;
+  if (detectedActiveParamsB !== undefined && detectedActiveParamsB >= detectedParamsB) {
+    detectedActiveParamsB = undefined;
+  }
+
+  const scanText = rawSegments.join(" ");
+  const hasMla = /(?:^|[^a-z0-9])mla(?:$|[^a-z0-9])/i.test(scanText);
+  const hasKda = /(?:^|[^a-z0-9])(?:kda|kimi[-_.]?linear|linear[-_.]?attn)(?:$|[^a-z0-9])/i.test(scanText);
+  const hasMoe =
+    explicitNumExperts !== undefined ||
+    detectedActiveParamsB !== undefined ||
+    /(?:^|[^a-z0-9])(?:moe|mixtral|experts?)(?:$|[^a-z0-9])/i.test(scanText);
+  const hasDense = /(?:^|[^a-z0-9])dense(?:$|[^a-z0-9])/i.test(scanText);
+  const hasDistill = /(?:^|[^a-z0-9])distill(?:ed)?(?:$|[^a-z0-9])/i.test(scanText);
+  const hasDeepseek = /(?:^|[^a-z0-9])deepseek(?:$|[^a-z0-9])/i.test(scanText);
+  const hasQwen = /(?:^|[^a-z0-9])qwen(?:\d*(?:\.\d+)?)?(?:$|[^a-z0-9])/i.test(scanText);
+  const hasLlama = /(?:^|[^a-z0-9])llama(?:\d*(?:\.\d+)?)?(?:$|[^a-z0-9])/i.test(scanText);
+  const hasGlm = /(?:^|[^a-z0-9])glm(?:\d*(?:\.\d+)?)?(?:$|[^a-z0-9])/i.test(scanText);
+
+  const family: "qwen" | "deepseek" | "llama" | "glm" | "generic" = hasDeepseek
+    ? "deepseek"
+    : hasQwen
+      ? "qwen"
+      : hasLlama
+        ? "llama"
+        : hasGlm
+          ? "glm"
+          : "generic";
+
+  let archKind: QuickModelSkeletonInput["archKind"];
+  if (hasKda) {
+    archKind = "hybrid-kda";
+  } else if (
+    !hasDense &&
+    (hasMla || (hasDeepseek && !hasDistill && (detectedParamsB >= 100 || hasMoe)) || detectedParamsB >= 500)
+  ) {
+    archKind = "mla-moe";
+  } else if (
+    !hasDense &&
+    (hasMoe || (hasQwen && detectedParamsB >= 150) || (hasGlm && detectedParamsB >= 100))
+  ) {
+    archKind = "moe";
+  } else {
+    archKind = "dense";
+  }
+
+  const scaleLabel = `${detectedParamsB}B`;
+  const shortLabel =
+    archKind === "mla-moe"
+      ? `${scaleLabel} MLA+MoE`
+      : archKind === "moe"
+        ? `${scaleLabel} MoE`
+        : archKind === "hybrid-kda"
+          ? `${scaleLabel} KDA`
+          : scaleLabel;
+
+  const detectedClues: string[] = [`参数量 ${scaleLabel}`];
+  if (detectedActiveParamsB !== undefined) detectedClues.push(`激活参 A${detectedActiveParamsB}B`);
+  if (explicitNumExperts !== undefined) detectedClues.push(`专家数 ${explicitNumExperts}E`);
+  if (hasMla) detectedClues.push("MLA 线索");
+  if (hasKda) detectedClues.push("KDA 线性注意线索");
+  if (hasMoe && explicitNumExperts === undefined && detectedActiveParamsB === undefined) {
+    detectedClues.push("MoE 线索");
+  }
+  if (hasDeepseek) detectedClues.push(hasDistill ? "DeepSeek 蒸馏线索" : "DeepSeek 家族线索");
+  else if (hasQwen) detectedClues.push("Qwen 家族线索");
+  else if (hasLlama) detectedClues.push("Llama 家族线索");
+  else if (hasGlm) detectedClues.push("GLM 家族线索");
+
+  const archSummary =
+    archKind === "mla-moe"
+      ? "MLA + MoE 近似骨架"
+      : archKind === "moe"
+        ? "稀疏 MoE 近似骨架"
+        : archKind === "hybrid-kda"
+          ? "混合 KDA + GQA 近似骨架"
+          : "稠密 GQA 近似骨架";
+
+  const displayName = `路径估算 · ${shortLabel} [I]`;
+  const skeleton = buildSkeletonTemplateForScale({
+    totalParamsB: detectedParamsB,
+    activeParamsB: detectedActiveParamsB,
+    archKind,
+    family,
+    explicitNumExperts,
+    explicitTopK,
+    displayName,
+  });
+
+  return {
+    rawModelHint: trimmed,
+    detectedParamsB,
+    ...(detectedActiveParamsB !== undefined ? { detectedActiveParamsB } : {}),
+    archKind,
+    shortLabel,
+    detectedClues,
+    rationale: `基于路径线索（${detectedClues.join(" / ")}）构造 ${archSummary}（L=${skeleton.numLayers}, H=${skeleton.hiddenSize}, Q=${skeleton.numAttentionHeads}, KV=${skeleton.numKvHeads}），属 [I] 估算态，用于快速摸底显存；上线前建议贴入真实 config.json 精确覆盖。`,
+    evidenceTag: "[I]",
+    skeleton,
+  };
+}
+
+/**
+ * 一步从未知内网路径生成带诚实 `[I]` 估算标识的 `ResolvedModelSource`；若路径无可用线索则返回 null。
+ */
+export function resolveEstimatedSkeletonFromPath(
+  modelPath: string | null | undefined,
+): ResolvedModelSource | null {
+  const guess = inferSkeletonFromModelPath(modelPath);
+  if (!guess) return null;
+  const base = resolveModelFromQuickSkeleton(guess.skeleton, guess.rawModelHint);
+  return {
+    ...base,
+    estimationBadge: `[I] 估算态 · ${guess.shortLabel}`,
+    pathClueGuess: guess,
+  };
 }

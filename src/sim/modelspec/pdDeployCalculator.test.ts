@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { resolveModelFromPreset } from "./modelResolution";
-import { buildPdServeCliCommands, evaluatePdDeployPlan, type PoolDeployInput } from "./pdDeployCalculator";
+import {
+  applyPdPoolPatch,
+  buildPdServeCliCommands,
+  evaluatePdDeployPlan,
+  getSmartPdStarterDefaults,
+  type PoolDeployInput,
+  sanitizePoolDeployInput,
+  solveMinimalViablePdPlan,
+} from "./pdDeployCalculator";
 
 function makePool(overrides: Partial<PoolDeployInput> = {}): PoolDeployInput {
   return {
@@ -271,5 +279,297 @@ describe("pdDeployCalculator: PD 分离双池算账与跨池联检", () => {
     });
     expect(hybridMlaKda.crossPoolChecks.tpDivisible).toBe(false);
     expect(hybridMlaKda.crossPoolChecks.verdict).toBe("blocked");
+  });
+
+  it("P3 收口：PD 池 TP 设为 1 或关闭 EP 时自动清理残留 enableSharedExpertDp", () => {
+    const initial = makePool({
+      tpSize: 4,
+      enableEp: true,
+      enableSharedExpertDp: true,
+    });
+    const patchedTp1 = applyPdPoolPatch(initial, { tpSize: 1 });
+    expect(patchedTp1.tpSize).toBe(1);
+    expect(patchedTp1.enableSharedExpertDp).toBeUndefined();
+
+    const sanitized = sanitizePoolDeployInput(
+      makePool({ tpSize: 1, enableEp: true, enableSharedExpertDp: true }),
+    );
+    expect(sanitized.enableSharedExpertDp).toBeUndefined();
+
+    const epOff = applyPdPoolPatch(initial, { enableEp: false });
+    expect(epOff.enableSharedExpertDp).toBeUndefined();
+    expect(epOff.enableEplb).toBeUndefined();
+
+    // Direct call into evaluatePdDeployPlan also strips stale enableSharedExpertDp when TP=1
+    const ds = resolveModelFromPreset("deepseek-v3-mla");
+    const rep = evaluatePdDeployPlan({
+      model: ds,
+      connector: "MooncakeConnectorV1",
+      prefill: makePool({ tpSize: 1, dpSize: 16, enableEp: true, enableSharedExpertDp: true }),
+      decode: makePool({ tpSize: 4, dpSize: 4, enableEp: true, enableSharedExpertDp: true }),
+    });
+    expect(rep.prefillPlan.inputSummary.enableSharedExpertDp).toBeUndefined();
+    expect(rep.decodePlan.inputSummary.enableSharedExpertDp).toBe(true);
+  });
+
+  it("getSmartPdStarterDefaults 为所有主力模型给出通过显存与 domain4CpPd 全检的合理起步配比", () => {
+    const models = [
+      "deepseek-v3-mla",
+      "qwen3-235b-a22b",
+      "qwen3-32b",
+      "qwen3-8b",
+      "qwen3-30b-a3b",
+      "glm-5-3-flash",
+    ] as const;
+
+    for (const id of models) {
+      const resolved = resolveModelFromPreset(id);
+      const starter = getSmartPdStarterDefaults(resolved);
+      const rep = evaluatePdDeployPlan({
+        model: resolved,
+        connector: starter.connector,
+        prefill: starter.prefill,
+        decode: starter.decode,
+        prefillInflightTokensPerInstance: starter.prefillInflightTokensPerInstance,
+      });
+      expect(rep.crossPoolChecks.verdict).not.toBe("blocked");
+      expect(rep.prefillPlan.fourQuestions.q1Fit.verdict).not.toBe("blocked");
+      expect(rep.decodePlan.fourQuestions.q1Fit.verdict).not.toBe("blocked");
+      expect(rep.prefillPlan.fourQuestions.q2Capacity.oomStatus).toBe("fits");
+      expect(rep.decodePlan.fourQuestions.q2Capacity.oomStatus).toBe("fits");
+      expect(rep.kvHandoffAccounting.prefillPoolMarginAfterHoldGiB).toBeGreaterThanOrEqual(0);
+    }
+
+    const dsStarter = getSmartPdStarterDefaults(resolveModelFromPreset("deepseek-v3-mla"));
+    expect(dsStarter.prefill.weightPrecision).toBe("w8a8_dynamic");
+    expect(dsStarter.decode.weightPrecision).toBe("w8a8_dynamic");
+    expect(dsStarter.prefill.enableEp).toBe(true);
+    expect(dsStarter.decode.enableEp).toBe(true);
+
+    // Constrained card override (A2-32G on Qwen3-32B) still resolves to a feasible PD config
+    const qwen32 = resolveModelFromPreset("qwen3-32b");
+    const constrainedStarter = getSmartPdStarterDefaults(qwen32, {
+      prefillCardId: "a2-32g",
+      decodeCardId: "a2-32g",
+    });
+    const constrainedRep = evaluatePdDeployPlan({
+      model: qwen32,
+      connector: constrainedStarter.connector,
+      prefill: constrainedStarter.prefill,
+      decode: constrainedStarter.decode,
+      prefillInflightTokensPerInstance: constrainedStarter.prefillInflightTokensPerInstance,
+    });
+    expect(constrainedRep.crossPoolChecks.verdict).not.toBe("blocked");
+    expect(constrainedRep.prefillPlan.fourQuestions.q2Capacity.oomStatus).toBe("fits");
+    expect(constrainedRep.decodePlan.fourQuestions.q2Capacity.oomStatus).toBe("fits");
+  });
+
+  it("solveMinimalViablePdPlan 一键修复 PD 双池 OOM 与跨池硬阻断（TP_P%TP_D、PP_D>1、PCP_D>1、GQA+C8、KV 精度失配）", () => {
+    // Case 1: DeepSeek-V3 severe OOM (BF16 TP=4 EP=off on both pools)
+    const ds = resolveModelFromPreset("deepseek-v3-mla");
+    const oomFix = solveMinimalViablePdPlan({
+      model: ds,
+      connector: "MooncakeConnectorV1",
+      prefill: makePool({
+        cardId: "a3-die64g",
+        instanceCount: 2,
+        weightPrecision: "bf16",
+        tpSize: 4,
+        dpSize: 1,
+        enableEp: false,
+        maxModelLen: 32768,
+      }),
+      decode: makePool({
+        cardId: "a2-64g",
+        instanceCount: 4,
+        weightPrecision: "bf16",
+        tpSize: 4,
+        dpSize: 1,
+        enableEp: false,
+        maxModelLen: 32768,
+      }),
+    });
+    expect(oomFix.solved).toBe(true);
+    expect(oomFix.changed).toBe(true);
+    expect(oomFix.report.crossPoolChecks.verdict).not.toBe("blocked");
+    expect(oomFix.report.prefillPlan.fourQuestions.q2Capacity.oomStatus).toBe("fits");
+    expect(oomFix.report.decodePlan.fourQuestions.q2Capacity.oomStatus).toBe("fits");
+    expect(oomFix.decode.ppSize).toBe(1);
+    expect(oomFix.prefill.enableEp).toBe(true);
+    expect(oomFix.decode.enableEp).toBe(true);
+    expect(oomFix.prefill.instanceCount).toBe(2);
+    expect(oomFix.decode.instanceCount).toBe(4);
+
+    // Case 2: Cross-pool blockers on Qwen3-32B (TP_P=4 < TP_D=8, PP_D=2, PCP_D=2, GQA+int8 on MooncakeV1)
+    const qwen32 = resolveModelFromPreset("qwen3-32b");
+    const crossFix = solveMinimalViablePdPlan({
+      model: qwen32,
+      connector: "MooncakeConnectorV1",
+      prefill: makePool({
+        weightPrecision: "bf16",
+        kvCacheDtype: "int8",
+        tpSize: 4,
+        ppSize: 2,
+        pcpSize: 2,
+        enableEp: false,
+        maxModelLen: 16384,
+      }),
+      decode: makePool({
+        weightPrecision: "bf16",
+        kvCacheDtype: "int8",
+        tpSize: 8,
+        ppSize: 2,
+        pcpSize: 2,
+        enableEp: false,
+        maxModelLen: 16384,
+      }),
+    });
+    expect(crossFix.solved).toBe(true);
+    expect(crossFix.changed).toBe(true);
+    expect(crossFix.report.crossPoolChecks.verdict).not.toBe("blocked");
+    expect(crossFix.report.crossPoolChecks.tpDivisible).toBe(true);
+    expect(crossFix.report.crossPoolChecks.decodePpIsOne).toBe(true);
+    expect(crossFix.report.crossPoolChecks.decodePcpIsOne).toBe(true);
+    expect(crossFix.report.crossPoolChecks.ppPcpMutexOk).toBe(true);
+    expect(crossFix.report.crossPoolChecks.gqaC8Allowed).toBe(true);
+    expect(crossFix.prefill.tpSize % crossFix.decode.tpSize).toBe(0);
+    expect(crossFix.decode.ppSize).toBe(1);
+    expect(crossFix.decode.pcpSize).toBe(1);
+
+    // Case 3: Heterogeneous A2 (BF16 auto) vs 310P (FP16 auto) KV dtype mismatch + block_size mismatch
+    const qwen8 = resolveModelFromPreset("qwen3-8b");
+    const heteroMismatchFix = solveMinimalViablePdPlan({
+      model: qwen8,
+      connector: "MooncakeConnectorV1",
+      prefill: makePool({
+        cardId: "a2-64g",
+        weightPrecision: "bf16",
+        kvCacheDtype: "auto",
+        tpSize: 2,
+        enableEp: false,
+        blockSize: 128,
+        userSpecifiedBlockSize: true,
+        maxModelLen: 4096,
+      }),
+      decode: makePool({
+        cardId: "310p-24g",
+        weightPrecision: "fp16",
+        kvCacheDtype: "auto",
+        tpSize: 2,
+        enableEp: false,
+        blockSize: 64,
+        userSpecifiedBlockSize: true,
+        cudagraphMode: "PIECEWISE",
+        maxModelLen: 4096,
+      }),
+    });
+    expect(heteroMismatchFix.solved).toBe(true);
+    expect(heteroMismatchFix.report.crossPoolChecks.kvDtypeAligned).toBe(true);
+    expect(heteroMismatchFix.report.crossPoolChecks.blockSizeAligned).toBe(true);
+    expect(heteroMismatchFix.report.crossPoolChecks.verdict).not.toBe("blocked");
+    expect(heteroMismatchFix.report.prefillPlan.fourQuestions.q2Capacity.oomStatus).toBe("fits");
+    expect(heteroMismatchFix.report.decodePlan.fourQuestions.q2Capacity.oomStatus).toBe("fits");
+  });
+
+  it("Carbon P1/P2 回归：非 310P fp16 vs bf16/w8a8 auto KV 失配、保护健康池不降级 w4a8、无噪音 block=128 与 A3 EPLB 冗余专家对齐", () => {
+    // P1 #1: Non-310P fp16 vs bf16 / w8a8 "auto" KV cache dtype mismatch
+    const qwen8 = resolveModelFromPreset("qwen3-8b");
+    for (const dPrec of ["bf16", "w8a8"] as const) {
+      const fp16MismatchFix = solveMinimalViablePdPlan({
+        model: qwen8,
+        connector: "MooncakeConnectorV1",
+        prefill: makePool({
+          cardId: "a2-64g",
+          weightPrecision: "fp16",
+          kvCacheDtype: "auto",
+          tpSize: 2,
+          enableEp: false,
+          maxModelLen: 16384,
+        }),
+        decode: makePool({
+          cardId: "a2-64g",
+          weightPrecision: dPrec,
+          kvCacheDtype: "auto",
+          tpSize: 1,
+          enableEp: false,
+          maxModelLen: 16384,
+        }),
+      });
+      expect(fp16MismatchFix.solved).toBe(true);
+      expect(fp16MismatchFix.report.crossPoolChecks.kvDtypeAligned).toBe(true);
+      expect(fp16MismatchFix.report.crossPoolChecks.verdict).not.toBe("blocked");
+      expect(fp16MismatchFix.report.prefillPlan.fourQuestions.q2Capacity.oomStatus).toBe("fits");
+      expect(fp16MismatchFix.report.decodePlan.fourQuestions.q2Capacity.oomStatus).toBe("fits");
+    }
+
+    // P1 #2: DeepSeek-V3 2P(A3 bf16 OOM) -> 4D(A2 w8a8_dynamic TP4 DP4 healthy) MUST keep D untouched & NOT downgrade to w4a8 or emit block=128
+    const ds = resolveModelFromPreset("deepseek-v3-mla");
+    const preserveHealthyFix = solveMinimalViablePdPlan({
+      model: ds,
+      connector: "MooncakeConnectorV1",
+      prefill: makePool({
+        cardId: "a3-die64g",
+        instanceCount: 2,
+        weightPrecision: "bf16",
+        tpSize: 8,
+        dpSize: 2,
+        enableEp: true,
+        gpuMemoryUtilization: 0.9,
+        maxModelLen: 32768,
+      }),
+      decode: makePool({
+        cardId: "a2-64g",
+        instanceCount: 4,
+        weightPrecision: "w8a8_dynamic",
+        tpSize: 4,
+        dpSize: 4,
+        enableEp: true,
+        gpuMemoryUtilization: 0.92,
+        maxModelLen: 32768,
+      }),
+    });
+    expect(preserveHealthyFix.solved).toBe(true);
+    expect(preserveHealthyFix.decode.weightPrecision).toBe("w8a8_dynamic");
+    expect(preserveHealthyFix.decode.tpSize).toBe(4);
+    expect(preserveHealthyFix.decode.dpSize).toBe(4);
+    expect(preserveHealthyFix.prefill.weightPrecision).toBe("w8a8_dynamic");
+    expect(preserveHealthyFix.summary).not.toContain("w4a8");
+    expect(preserveHealthyFix.summary).not.toContain("block=128");
+
+    // P2 #3: A3 unaligned numRedundantExperts (7 and 8 under TP8 DP2 EP=16) auto-aligns cleanly
+    for (const badRedundant of [7, 8]) {
+      const eplbPdFix = solveMinimalViablePdPlan({
+        model: ds,
+        connector: "MooncakeConnectorV1",
+        prefill: makePool({
+          cardId: "a3-die64g",
+          instanceCount: 2,
+          weightPrecision: "w8a8_dynamic",
+          tpSize: 8,
+          dpSize: 2,
+          enableEp: true,
+          enableEplb: true,
+          numRedundantExperts: badRedundant,
+          gpuMemoryUtilization: 0.9,
+          maxModelLen: 32768,
+        }),
+        decode: makePool({
+          cardId: "a2-64g",
+          instanceCount: 4,
+          weightPrecision: "w8a8_dynamic",
+          tpSize: 4,
+          dpSize: 4,
+          enableEp: true,
+          gpuMemoryUtilization: 0.92,
+          maxModelLen: 32768,
+        }),
+      });
+      expect(eplbPdFix.solved).toBe(true);
+      expect(eplbPdFix.report.prefillPlan.fourQuestions.q1Fit.verdict).not.toBe("blocked");
+      expect(eplbPdFix.report.crossPoolChecks.verdict).not.toBe("blocked");
+      const alignedRed = eplbPdFix.report.prefillPlan.inputSummary.numRedundantExperts ?? 0;
+      const epWorld = eplbPdFix.report.prefillPlan.inputSummary.epWorldSize;
+      expect((256 + alignedRed) % epWorld).toBe(0);
+    }
   });
 });

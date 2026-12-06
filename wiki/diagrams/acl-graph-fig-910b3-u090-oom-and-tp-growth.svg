@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 580" width="860" height="580" role="img" aria-label="Ascend 910B3 真机图显存剖析：u=0.90 捕获期显存溢出与扩 TP 图显存逆向增长" font-family="var(--font-sans)">
   <title>Ascend 910B3 真机图显存剖析：u=0.90 捕获期显存溢出与扩 TP 图显存逆向增长</title>
-  <desc>Left half compares 64.00 GiB nominal vs 60.96 GiB OS-visible HBM (acl.rt.get_mem_info) on Ascend 910B3 and shows Qwen3-0.6B (FULL_AND_PIECEWISE) passing profile_run() + 35 PIECEWISE graphs then failing in FULL Decode 1/35 FIA at u=0.90 (device_op.py:216 OOM requesting 1.98 GiB with 1.71 GiB free, allocated 54.62 GiB, reserved 58.75 GiB) vs capture_model() succeeding at u=0.82 (3.90 GiB in 21s). Right half shows Qwen3-8B TP=1/2/4/8 INFO rank 0 per-rank weights shrinking from 15.29 to 1.94 GiB while graph capture start_free - end_free delta grows from 2.59 to 3.21 GiB as per-layer KV views expand from 1.008 to 1.368 GiB, enlarging FIA workspace and multi-rank HCCL/Slice graph resources.</desc>
+  <desc>Left half compares 64.00 GiB nominal vs 60.96 GiB OS-visible HBM (acl.rt.get_mem_info) on Ascend 910B3 and shows Qwen3-0.6B (FULL_AND_PIECEWISE) passing profile_run() + 35 PIECEWISE graphs then failing in FULL Decode 1/35 FIA at u=0.90 (device_op.py:216 OOM requesting 1.98 GiB with 1.71 GiB free, allocated 54.62 GiB, reserved 58.75 GiB) vs capture_model() succeeding at u=0.82 (3.90 GiB in 21s). Right half shows Qwen3-8B TP=1/2/4/8 DEBUG startup log rank 0 per-rank weights shrinking from 15.29 to 1.94 GiB while graph capture start_free - end_free delta grows from 2.59 to 3.21 GiB as per-layer KV views expand from 1.008 to 1.368 GiB, enlarging FIA workspace and multi-rank HCCL/Slice graph resources.</desc>
 
   <defs>
     <marker id="arr-red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
@@ -64,7 +64,7 @@
 
   <!-- ==================== RIGHT HALF: Qwen3-8B TP=1..8 Inverse Graph Growth ==================== -->
   <text x="444" y="28" font-size="16" font-weight="700" fill="#17211f">② Qwen3-8B 扩 TP 图显存为何逆向递增</text>
-  <text x="444" y="48" font-size="13.5" fill="#66716d">固定 u = 0.85 · 常规日志 0 号卡实测</text>
+  <text x="444" y="48" font-size="13.5" fill="#66716d">固定 u = 0.85 · 快照 DEBUG 启动日志 0 号卡实测</text>
 
   <!-- Column Headers -->
   <text x="472" y="76" text-anchor="middle" font-size="13.5" font-weight="700" fill="#66716d">拓扑</text>
@@ -77,7 +77,7 @@
   <rect x="508" y="88" width="156" height="40" rx="4" fill="#fff4cf" stroke="#c78300" stroke-width="1.3"/>
   <text x="586" y="113" text-anchor="middle" font-size="13.5" font-weight="700" fill="#936300">15.29 GiB</text>
   <rect x="684" y="88" width="128" height="40" rx="4" fill="#f7e7f2" stroke="#9a4b86" stroke-width="1.3"/>
-  <text x="748" y="113" text-anchor="middle" font-size="13.5" font-weight="700" fill="#7a3a6a">2.59 GiB (22s)</text>
+  <text x="748" y="113" text-anchor="middle" font-size="13.5" font-weight="700" fill="#7a3a6a">2.59 GiB (28s)</text>
 
   <!-- Row TP=2 -->
   <rect x="444" y="140" width="56" height="40" rx="5" fill="#ece9df" stroke="#b8bcb5" stroke-width="1.2"/>
@@ -85,7 +85,7 @@
   <rect x="508" y="140" width="78" height="40" rx="4" fill="#fff4cf" stroke="#c78300" stroke-width="1.3"/>
   <text x="594" y="165" font-size="13.5" font-weight="700" fill="#936300">7.66 GiB</text>
   <rect x="684" y="140" width="144" height="40" rx="4" fill="#f7e7f2" stroke="#9a4b86" stroke-width="1.3"/>
-  <text x="756" y="165" text-anchor="middle" font-size="13.5" font-weight="700" fill="#7a3a6a">2.92 GiB (32s)</text>
+  <text x="756" y="165" text-anchor="middle" font-size="13.5" font-weight="700" fill="#7a3a6a">2.93 GiB (40s)</text>
 
   <!-- Row TP=4 -->
   <rect x="444" y="192" width="56" height="40" rx="5" fill="#ece9df" stroke="#b8bcb5" stroke-width="1.2"/>
@@ -93,7 +93,7 @@
   <rect x="508" y="192" width="39" height="40" rx="4" fill="#fff4cf" stroke="#c78300" stroke-width="1.3"/>
   <text x="555" y="217" font-size="13.5" font-weight="700" fill="#936300">3.84 GiB</text>
   <rect x="684" y="192" width="152" height="40" rx="4" fill="#f7e7f2" stroke="#9a4b86" stroke-width="1.3"/>
-  <text x="760" y="217" text-anchor="middle" font-size="13.5" font-weight="700" fill="#7a3a6a">3.10 GiB (35s)</text>
+  <text x="760" y="217" text-anchor="middle" font-size="13.5" font-weight="700" fill="#7a3a6a">3.10 GiB (40s)</text>
 
   <!-- Row TP=8 -->
   <rect x="444" y="244" width="56" height="40" rx="5" fill="#ece9df" stroke="#b8bcb5" stroke-width="1.2"/>
@@ -101,7 +101,7 @@
   <rect x="508" y="244" width="20" height="40" rx="4" fill="#fff4cf" stroke="#c78300" stroke-width="1.3"/>
   <text x="536" y="269" font-size="13.5" font-weight="700" fill="#936300">1.94 GiB</text>
   <rect x="684" y="244" width="158" height="40" rx="4" fill="#f7e7f2" stroke="#9a4b86" stroke-width="1.5"/>
-  <text x="763" y="269" text-anchor="middle" font-size="13.5" font-weight="700" fill="#7a3a6a">3.21 GiB (36s)</text>
+  <text x="763" y="269" text-anchor="middle" font-size="13.5" font-weight="700" fill="#7a3a6a">3.21 GiB (43s)</text>
 
   <!-- Causal Mechanism & Measurement Boundary -->
   <text x="444" y="316" font-size="14.5" font-weight="700" fill="#17211f">为什么权重减半三次，图差值反增 +0.62 GiB？</text>

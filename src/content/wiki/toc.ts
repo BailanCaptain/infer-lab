@@ -509,6 +509,7 @@ const CURATED: Partial<Record<TocPartId, CuratedSection[]>> = {
         "sfa-dcp-force-tmajor-restore-6d9c266d3ece",
         "gdn-internal-prefill-checkpoints-50f5ac80d583",
         "weight-nz-mode-b9cf06865b95",
+        "fp8-mode-cc9d1189e501",
       ],
     },
     {
@@ -517,7 +518,10 @@ const CURATED: Partial<Record<TocPartId, CuratedSection[]>> = {
       pages: [
         "enable-fused-mc2-782bf6f2bf48",
         "megamoe-shared-expert-fusion-5a99901d47e6",
+        "expert-offload-config-5bf72137ecdd",
         "enable-force-eplb-b7ec3661121f",
+        "mode-11ac6282423a",
+        "expert-placement-path-0a04e2307bf9",
         "stair-config-cca9e594a052",
         "load-window-bins-cc21068b082d",
         "load-risk-quantile-d89a080ba048",
@@ -539,7 +543,9 @@ const CURATED: Partial<Record<TocPartId, CuratedSection[]>> = {
         "multistream-engram-overlap-29113aa3f8fc",
         "shared-engram-31bf0d820403",
         "quantized-all-reduce-config-3cc69e492011",
+        "finegrained-tp-config-05b83fcdcf7d",
         "use-fused-overlap-75a180fff6ab",
+        "store-port-base-3f61bb2f7c15",
         "enable-pcp-o-proj-weight-sharding-8528cf5af9c6",
         "enable-pcp-embedding-lmhead-weight-sharding-91c5a17a08c9",
         "kvpp-config-0445bd352140",
@@ -554,6 +560,7 @@ const CURATED: Partial<Record<TocPartId, CuratedSection[]>> = {
       pages: [
         "profiling-chunk-config",
         "enable-cpu-binding-f0fbd89fe35b",
+        "npu-op-timeout-seconds-b0b26172f243",
         "runtime-config-abb228bbf148",
         "runtime-config-hot-reload-9c9ab794933a",
       ],

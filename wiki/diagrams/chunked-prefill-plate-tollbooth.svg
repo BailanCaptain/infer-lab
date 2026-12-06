@@ -59,7 +59,7 @@
   <g id="callout-4">
     <circle cx="28" cy="476" r="12" fill="#c95b3c"/>
     <text x="28" y="480.5" text-anchor="middle" font-size="12.5" font-weight="700" fill="#ffffff">4</text>
-    <text x="48" y="481" font-size="15" font-weight="700" fill="#17211f">被栏杆堵死的在跑生成（TPOT 尖峰）</text>
+    <text x="48" y="481" font-size="15" font-weight="700" fill="#17211f">被栏杆堵死的在跑生成（ITL 尖峰）</text>
     <text x="48" y="506" font-size="13.5" fill="#4d5652">每辆快递车原本只需算 1 个新词就能发走</text>
     <text x="48" y="530" font-size="13.5" fill="#4d5652">陪跑整列长车导致屏幕输出瞬间顿挫停滞</text>
   </g>

@@ -5,6 +5,8 @@ type: concept
 legacyAnchors:
   同一条请求第-1-步和第-2-步走的分支不同: 同一请求在预填充和解码中怎样分流
   同一请求在预填充和投机验证中怎样分流: 同一请求在预填充和解码中怎样分流
+  怎么开: 离线接口与三层超时配置
+  会报什么错: 异常签名与命令行定站
 summary: >-
   把单条生成请求的七站落回代码：前端注册输出队列与反分词器后经 ZMQ 提交给 EngineCore，EngineCore 排步并驱动 Worker 准备输入、跑前向、在前向返回空值时采样并回传 token；结合日志前缀、traceback 与三层超时定位故障站点。
 aliases:
@@ -58,13 +60,14 @@ sources:
   - 'vllm-ascend@c09d3e20:vllm_ascend/__init__.py#L72-L110'
   - 'vllm-ascend@c09d3e20:vllm_ascend/platform.py#L942-L950'
   - 'vllm-ascend@c09d3e20:vllm_ascend/worker/worker.py#L498-L521'
-  - 'vllm-ascend@c09d3e20:vllm_ascend/worker/worker.py#L774-L860'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/worker/worker.py#L762-L860'
   - 'vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L2227-L2315'
   - 'vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L2763-L2910'
   - 'vllm-ascend@c09d3e20:vllm_ascend/patch/platform/patch_use_v2_model_runner.py#L18-L63'
   - 'https://www.hiascend.com/doc_center/source/en/CANNCommunityEdition/910/commlib/hcclug/docs/en/user_guide/hccl_env/HCCL_CONNECT_TIMEOUT.md'
   - 'https://www.hiascend.com/doc_center/source/en/CANNCommunityEdition/910/commlib/hcclug/docs/en/user_guide/hccl_env/HCCL_EXEC_TIMEOUT.md'
   - 'vllm@ced6857a:docs/serving/offline_inference.md#L1-L77'
+  - 'raw:sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md#L870-L933'
 verified:
   - releases/v0.30.0
 evidence: C
@@ -85,13 +88,13 @@ relations:
     kind: builds-on
     note: 开启异步调度后，EngineCore 走带批次队列的重叠循环；占位 token 的记账规则在那一页
 contradicts: []
-updated: '2026-12-03'
+updated: '2026-12-06'
 origin: direct
 ---
 
 **[调用链](#七站分在三种进程里)是一串函数的接力路径：A 调 B，B 再调 C。** 一条普通生成请求跑出一个切词单元（token）共经七站：前端 `API server` 进程先在本地输出处理器（`OutputProcessor`）登记输出队列与反分词器（把整数 token 编号还原成文字的组件），再通过跨进程消息把请求交给引擎核心（`EngineCore`）。`EngineCore` 每步排出调度计划，驱动每张昇腾芯片（NPU）上的设备执行器（`Worker`）准备输入、跑完逐层前向；前向未直接返回结果时再发起一次采样调用，最后把新 token 送回前端。
 
-本页在 `v0.30.0` 主基线上，沿这七站标清角色与进程归属、四条跨进程通信通道、关键函数入口，以及报错或卡住时如何借日志前缀与 **traceback**（Python 报错打印的函数调用栈回溯）定位故障站点。traceback 只呈现出错进程那一刻的函数栈，跨进程交接必须把多份日志拼起来看，才能分清“前端已接单登记”与“`EngineCore` / `Worker` 真正接手执行”。
+先对齐上游边界：**Nginx / Envoy / 业务 API 网关**挡在 `vllm serve` 外面，不进入本页函数链路；服务级五站时序与 `TTFB/TTFT/TTFC/TTFA` 指标口径见 [敲下回车之后](request-journey.md)，进程拉起与对象归属见 [进程与执行器](engine-processes.md)，Worker 启动建组与权重加载见 [NPUWorker 生命周期](npu-worker-lifecycle.md)。**本页专讲 `v0.30.0` 主基线上七站的进程归属、四条跨进程通道、关键函数入口，以及报错或卡住时怎样凭日志前缀、traceback（Python 函数调用栈回溯）与三层超时定位故障站点。** traceback 只呈现出错进程那一刻的栈帧，跨进程交接必须把多份日志拼起来看，才能分清“前端已接单登记”与“`EngineCore` / `Worker` 真正接手执行”。
 
 ## 七站分在三种进程里
 
@@ -220,6 +223,27 @@ $$\text{提交请求总数} = 3 + 2 = 5\text{ 条}, \qquad \text{完整返回结
 
 两者的区别在于回调收到谁：`collective_rpc` 把 Worker 方法名或以 Worker 侧对象为首参的函数派给各 Worker（可能收到属性转发包装对象，不能直接当成模型）；`apply_model` 直接把各卡已加载的局部模型对象交给函数（在 TP 与流水线并行 **PP** 下仍是本卡分片，不会自动拼回完整模型）。另外，“各 Worker”仅覆盖当前执行器管理的本组卡，不会自动跨越所有 DP 组，且默认收集组内全部 Worker 返回值（不同于生成路径只读 `output_rank`）。多进程下指定 `timeout` 仅控制等待截止时间，超时抛错不会撤销远端已执行动作；单进程同步分支不按 `timeout` 中断。
 
+### 离线接口与三层超时配置
+
+在线服务默认沿七站与双 RPC 链路运行，无需额外开关；异步调度在支持条件下自动启用（日志打印 `Asynchronous scheduling is enabled.`）。离线批量提交与公开 Worker 检查沿用已创建的 `LLM` 实例：
+
+```python
+# 1. 离线队列：分批提交，统一按提交编号 0..4 收齐结果
+first_ids = llm.enqueue(["题目 A", "题目 B", "题目 C"], use_tqdm=False)
+second_ids = llm.enqueue(["题目 D", "题目 E"], use_tqdm=False)
+outputs = llm.wait_for_completion(use_tqdm=False)
+
+# 2. 公开控制面 RPC：检查本执行器管理的各 Worker 与局部模型类名
+worker_types = llm.collective_rpc(lambda worker: type(worker).__name__)
+model_types = llm.apply_model(lambda model: type(model).__name__)
+```
+
+排查卡死与超时前，先把三层独立超时各自管哪一段对齐清楚（互不等价、起算时点不同）：
+
+- **`VLLM_EXECUTE_MODEL_TIMEOUT_SECONDS`**：约束单次 Worker RPC 等待预算（上游默认 `300 s`，昇腾平台在 `platform.py` 中会将 `< 1836` 的值自动抬至 `3000 s`），且 `execute_model` 与 `sample_tokens` 每次调用各自按单调时钟算截止时间（`non_block` future 沿用发起时刻的剩余预算）。
+- **`HCCL_CONNECT_TIMEOUT`**：仅约束启动期建链握手（CANN 9.1.X 合法范围 `120–7200 s`，默认 `120 s`，通知失败另加 `20 s`），不是运行期每步解码预算。
+- **`HCCL_EXEC_TIMEOUT`**：约束已建链成员在集合通信处等齐（Atlas 800 A2 的 HOST 模式默认 `1836 s`、`0` 不设限；AIV 直驱模式上限固定 `1091 s`，填 `0` 或超限均按 `1091 s` 量化）。
+
 ## 出问题时，判断它停在哪一站
 
 线上报错或卡住时，按三步缩小范围：**先凭日志前缀认进程**，**再凭最内层 traceback 栈帧认站点**，**最后沿异常反向冒泡路径找回最早出错或未到齐的那张卡**（不要停在前端转报的 `EngineDeadError`）：
@@ -228,19 +252,42 @@ $$\text{提交请求总数} = 3 + 2 = 5\text{ 条}, \qquad \text{完整返回结
 file: request-call-chain-fig-log-landmarks
 ```
 
-日志前缀格式为 `(名字 pid=进程号)`：`EngineCore` 进程名为 `EngineCore_DP{rank}`，Worker 进程名按实际并行维度拼成 `Worker_DP{}_TP{}_EP{}`。确定进程后，看最内层栈帧所在文件与方法名（注意 `patch/platform/` 目录里既有第 2 站调度/缓存补丁，也有 `patch_use_v2_model_runner.py` 这类启动期校验，不能仅凭目录名一刀切归入第 2 站）：
+日志前缀格式为 `(名字 pid=进程号)`：前端固定为 `(APIServer pid=...)`；单 DP 组下 `EngineCore` 与 Worker 在真机日志中打印为 `(EngineCore pid=...)` 与 `(Worker_TP{rank} pid=...)`，开启多 DP / EP 后按实际并行维度展开为 `(EngineCore_DP{rank} pid=...)` 与 `(Worker_DP{}_TP{}_EP{} pid=...)`。确定进程后，看最内层栈帧所在文件与方法名（注意 `patch/platform/` 目录里既有第 2 站调度/缓存补丁，也有 `patch_use_v2_model_runner.py` 这类启动期校验，不能仅凭目录名一刀切归入第 2 站）：
 
 | 最内层栈帧位置 | 对应站点 | 优先核查什么 |
 | --- | --- | --- |
 | `vllm/entrypoints/` | 1 或 7 | 请求参数、聊天模板、分词与停止词 |
 | `scheduler.py`（`schedule`）、`kv_cache_manager.py`、`block_pool.py`、`async_scheduler.py`（`_update_after_schedule`）或平台调度/缓存补丁方法 | 2 | token 预算、KV 空闲块是否充足、具体卡在排步还是分配 |
 | `scheduler.py`（`update_from_output`）或 `async_scheduler.py`（`_update_request_with_output`） | 6 | 占位回退、追加 token 与停止条件 |
-| `worker/worker.py` 转交，及 `worker/model_runner_v1.py`（MRV1）或 `worker/v2/model_runner.py`（MRV2）输入准备方法 | 3 | 持久批次行号对应、块表与位置越界 |
-| `vllm_ascend/attention/`、`vllm_ascend/ops/`、`torch_npu` 或昇腾异构计算架构 **CANN** 单算子库（`aclnn`） | 4 | 张量形状、数据类型（dtype）与算子支持范围 |
+| `worker/worker.py` 转交，及 MRV1 `worker/model_runner_v1.py`（`_prepare_inputs`）或 MRV2 `worker/v2/model_runner.py`（`prepare_inputs` / `_prepare_inputs_impl`） | 3 | 持久批次行号对应、块表与位置越界 |
+| `worker/model_runner_v1.py`（`_model_forward`）或 MRV2 `worker/v2/model_runner.py`（`execute_model`）、`vllm_ascend/attention/`、`vllm_ascend/ops/`、`torch_npu` 或 **CANN** 单算子库（`aclnn`） | 4 | 张量形状、数据类型（dtype）与算子支持范围 |
 | MRV1 `vllm_ascend/sample/`、`spec_decode/`，或 MRV2 `worker/v2/sample/`、`worker/v2/spec_decode/` | 5 | 采样参数、投机候选接受与回退 |
 | `vllm/v1/engine/output_processor.py`、`detokenizer.py` | 7 | 增量反分词、停止字符串与特殊 token |
 
-**卡住超时时，先分清三层超时各自管哪一段。** 建链握手、单次 Worker RPC 与集合通信执行等齐各自独立计时、起算时点不同（详细调优见[昇腾算子下发流水与运行时调优](ascend-runtime-and-tuning.md#hccl-关键运行期调优aiv-直驱-roce链路-qos-与双超时机制)）：如果只看到 `RPC call to execute_model timed out.`，先对齐同一步所有卡最后完成的动作——往往是一张卡异常或慢了，连带同组其余卡在 HCCL 集合通信处一起等超时。做算子级同步定位时，需关闭静态图（ACL Graph）切回 eager 并设 `ASCEND_LAUNCH_BLOCKING=1`，再查看 CANN 调试日志（plog，默认位于 `$HOME/ascend/log/debug`）。
+### 异常签名与命令行定站
+
+- **跨进程崩溃冒泡链**：最先在故障卡出现 `WorkerProc hit an exception.` 或 `Worker proc ... died unexpectedly`；`EngineCore` 随后先经 `dump_engine_exception` 打印 `Dumping input data for V1 LLM engine` 并抛 `EngineCore encountered a fatal error.`；前端最后转报 `EngineDeadError`。
+- **单次 RPC 超时**：日志报 `RPC call to {method} timed out.`，代表单次 `execute_model` 或 `sample_tokens` 超出 `VLLM_EXECUTE_MODEL_TIMEOUT_SECONDS` 预算。先对齐同一步所有卡最后完成的动作——往往是一张卡异常或掉速，拖着同组其余卡在 HCCL 集合通信处等超时（详细调优见[昇腾算子下发流水与运行时调优](ascend-runtime-and-tuning.md#hccl-关键运行期调优aiv-直驱-roce链路-qos-与双超时机制)）。
+- **离线接口类型护栏**：对非生成模型调用 `enqueue` / `enqueue_chat` 会抛只支持生成模型的 `ValueError`；`wait_for_completion` 传入不匹配的 `output_type` 会触发类型断言。
+
+线上定位故障站点时，先按异常冒泡链反查日志，再在复现环境切回 eager + 同步下发定位具体算子（以下命令可直接复制运行）：
+
+```bash
+# 1. 在合并服务日志中逆序定位最早出错的 Worker 与 EngineCore 输入转储
+grep -nE "WorkerProc hit an exception|died unexpectedly|Dumping input data for V1 LLM engine|RPC call to .* timed out|EngineDeadError" vllm_serve.log | head -n 40
+
+# 2. 需算子级同步定位时，在复现环境关静态图并开启同步阻塞下发（切勿长期留在线上）
+ASCEND_LAUNCH_BLOCKING=1 \
+VLLM_LOGGING_LEVEL=DEBUG \
+vllm serve /path/to/model \
+  --enforce-eager \
+  --tensor-parallel-size 4
+
+# 3. 检索 CANN 调试日志（plog）中的首次 ERROR 行
+grep -rn "ERROR" "$HOME/ascend/log/debug/plog" | head -n 30
+```
+
+> **真机排障警示（切勿把 `VLLM_LOGGING_LEVEL=DEBUG` 留在线上）**：在 `v0.30.0` 下，`NPUWorker` 在 `execute_model` 每步开头都会调用 `log_memory_stats()`，一旦开启 `DEBUG` 就会在每步读取 `torch.npu.memory_reserved()` / `memory_allocated()`，同时 `acl_graph.py` 遍历校验输入 `data_ptr()`。在 `Ascend 910B3`（`Qwen3-8B` `TP=8`、`c=1`）真机对照中，开启 `DEBUG` 使 `TTFT` 从 **`139.07 ms` 升至 `193.98 ms`（`+39.48%`）**（详见 [Ascend 910B3 真机实测基线](../sources/ascend-910b3-measured-baseline.md)）。定位完堆栈后务必切回 `INFO`。
 
 ## 常见误解
 
@@ -259,35 +306,16 @@ file: request-call-chain-fig-log-landmarks
 | **在 AIV（AI Vector 核直驱通信）模式下把 `HCCL_EXEC_TIMEOUT` 设成 `3600` 秒** | Atlas 800 **A2** 的 HOST 模式默认 `1836 s`（`0` 不设限），但 AIV 模式上限固定 `1091 s`（填 `0` 或超限均按 `1091 s` 量化） | 核对实际展开模式；调大超时只推迟发现停滞，先对齐全组各卡同一步最后动作找缺席卡 |
 | **前端看到 `EngineDeadError` 却只查 API 日志** | Worker 原始异常先冒泡给 `EngineCore`（先 dump 本步清单再报 fatal），最后才在前端抛出 `EngineDeadError` | 按时间逆序直奔最早报 `WorkerProc hit an exception.` 的 Worker 日志与 `EngineCore` dump |
 | **直接把 `ASCEND_LAUNCH_BLOCKING=1` 叠在 ACL Graph 上排障** | 同步阻塞下发会打断图回放流水，无法反映真实图性能，且易引入无关同步干扰 | 先加 `--enforce-eager` 关闭图捕获，再配合 `ASCEND_LAUNCH_BLOCKING=1` 与 plog 定位报错算子 |
+| **把 `VLLM_LOGGING_LEVEL=DEBUG` 长期留在生产服务里看调用链** | `NPUWorker` 在 `execute_model` 每步开头调用 `log_memory_stats()` 查显存并叠加 `acl_graph` 指针检查，`910B3` `TP=8 c=1` 实测 `TTFT` 从 `139.07 ms` 抬到 `193.98 ms`（`+39.48%`） | 仅在独立复现窗口临时开 `DEBUG` 核对调用链，生产流量一律保持 `INFO` |
 | **在已有在途请求时调 `llm.sleep(level=0)` 攒离线批** | 默认 `mode="abort"` 会中止存量请求；且 `wait_for_completion` 只能等全部未完成请求，无法按 ID 列表等子集 | 仅在无在途任务的清醒引擎上 `sleep(level=0)` 攒批，随后 `wake_up(tags=["scheduling"])` |
 
 ## 对照源码
 
-### 怎么开
-
-在线服务默认沿七站与双 RPC 链路运行，无需额外开关；异步调度在支持条件下自动启用（日志打印 `Asynchronous scheduling is enabled.`）。离线批量提交与公开 Worker 检查沿用已创建的 `LLM` 实例：
-
-```python
-# 1. 离线队列：分批提交，统一按提交编号 0..4 收齐结果
-first_ids = llm.enqueue(["题目 A", "题目 B", "题目 C"], use_tqdm=False)
-second_ids = llm.enqueue(["题目 D", "题目 E"], use_tqdm=False)
-outputs = llm.wait_for_completion(use_tqdm=False)
-
-# 2. 公开控制面 RPC：检查本执行器管理的各 Worker 与局部模型类名
-worker_types = llm.collective_rpc(lambda worker: type(worker).__name__)
-model_types = llm.apply_model(lambda model: type(model).__name__)
-```
-
-三层超时各自独立计时，切忌混用：`VLLM_EXECUTE_MODEL_TIMEOUT_SECONDS` 上游默认 `300 s`、Ascend 平台将 `< 1836` 抬至 `3000 s`，且 `execute_model` 与 `sample_tokens` 每次 RPC 各自按单调时钟算截止时间（`non_block` future 沿用发起时刻的剩余预算）[C18][C21]；`HCCL_CONNECT_TIMEOUT` 仅约束建链握手（CANN 9.1.X 范围 `120–7200 s`，默认 `120 s`，通知失败另加 `20 s`）[S27]；`HCCL_EXEC_TIMEOUT` 约束已连成员等齐（A2 HOST 默认 `1836 s`、`0` 不设限；AIV 上限 `1091 s`，`0` 或超限按 `1091 s` 量化）[S28]。
-
-### 会报什么错
-
-- `WorkerProc hit an exception.` / `Worker proc ... died unexpectedly`：Worker 原始异常与进程意外退出[C12]；`EngineCore` 随后先经 `dump_engine_exception` 打印 `Dumping input data for V1 LLM engine`[C19]，再抛 `EngineCore encountered a fatal error.`，前端最终转报 `EngineDeadError`。
-- `RPC call to {method} timed out.`：单次 `execute_model` 或 `sample_tokens` 超出 `VLLM_EXECUTE_MODEL_TIMEOUT_SECONDS` 预算[C11]。
-- 离线 `enqueue` / `enqueue_chat` 用于非生成模型时抛只支持 generative models 的 `ValueError`；`wait_for_completion` 指定不匹配的 `output_type` 触发类型断言[C15][S29]。
-
 ### 源码位置
 
-- **入口、引擎循环与异步调度（`v0.30.0`）**：聊天入口与 `AsyncLLM` 登记见 `serving.py` 与 `async_llm.py`[C1]；`MPClient` ZMQ 通道、`step` / `step_with_batch_queue`、`run_busy_loop` 与 `DPEngineCoreProc` 陪跑见 `core_client.py` 与 `core.py`[C4][C6]；`max_concurrent_batches` 与 `AsyncScheduler` 见 `vllm.py` 与 `async_scheduler.py`[C7]。
-- **执行器、昇腾 Worker 与六大接入点**：`MultiprocExecutor.collective_rpc`（含 `output_rank` 过滤）与 `worker_busy_loop` 见 `multiproc_executor.py`[C11]，单卡直调见 `uniproc_executor.py`[C13]；离线队列与公开 RPC 见 `llm.py`[C15]；昇腾插件入口、`NPUWorker` 实例化与 MRV1 热路径见 `vllm_ascend/__init__.py`、`worker.py` 与 `model_runner_v1.py`[C20][C24]。
-- **口径与待核项**：七站编号与 5 题离线队列为教学设定[A]；异步批次队列上限 `2` 决定引擎最多领先 Worker 一步由源码逻辑推出[D]；非 `0` 号 Worker 在仅读 `output_rank` 路径下抛错时 `EngineCore` 先收超时还是先收转达异常，尚缺实机实证[I]。
+本节汇总 `v0.30.0` 主基线（`vllm@ced6857a` + `vllm-ascend@c09d3e20`）中对应七站调用链、三层超时保护与真机排障开销的源码与实测入口（`v0.30.0` 到 `main` 的 MRV1→MRV2 与行号演进见上方版本切片）：
+
+- **入口、引擎循环与异步调度**：聊天入口与 `AsyncLLM` 登记见 `serving.py` 与 `async_llm.py` [C1]；`EngineCore` 的 `step` / `step_with_batch_queue`、`run_busy_loop` 与 `DPEngineCoreProc` 空批次陪跑见 `core.py` [C4][C6]；`max_concurrent_batches` 与 `AsyncScheduler` 见 `vllm.py` 与 `async_scheduler.py` [C7]。
+- **执行器、异常转储、离线队列与三层超时**：`MultiprocExecutor.collective_rpc`（含 `output_rank` 与 `RPC call to {method} timed out.`）与 `worker_busy_loop`（`WorkerProc hit an exception.`）见 `multiproc_executor.py` [C11][C12]，单卡直调见 `uniproc_executor.py` [C13]；`EngineCore` 异常转储见 `dump_input.py` [C19]；离线 `enqueue` / `wait_for_completion` / 公开 RPC 见 `llm.py` 与官方文档 [C15][S29]；上游 `VLLM_EXECUTE_MODEL_TIMEOUT_SECONDS` 定义见 `envs.py` [C18]，昇腾 `< 1836 → 3000 s` 保护见 `platform.py` [C21]，CANN `HCCL_CONNECT_TIMEOUT` / `HCCL_EXEC_TIMEOUT` 规格见官方文档 [S27][S28]。
+- **昇腾插件接入、Worker 热路径与真机观测**：六大接入点与插件入口见 `vllm_ascend/__init__.py` [C20]；`NPUWorker.log_memory_stats` 与 `execute_model` 见 `worker.py` [C23]；MRV1 输入准备与前向见 `model_runner_v1.py` [C24]；`Ascend 910B3` 真机日志前缀（`APIServer`/`EngineCore`/`Worker_TP*`）与 `VLLM_LOGGING_LEVEL=DEBUG` 导致 `TP=8 c=1` `TTFT` 从 `139.07 ms` 升至 `193.98 ms`（`+39.48%`）见实测基线快照 [M30]。
+- **口径与待核项**：七站编号与 5 题离线队列为教学设定 [A]；异步批次队列上限 `2` 决定引擎最多领先 Worker 一步由源码逻辑推出 [D]；非 `0` 号 Worker 在仅读 `output_rank` 路径下抛错时 `EngineCore` 先收超时还是先收转达异常，尚缺实机实证 [I]。

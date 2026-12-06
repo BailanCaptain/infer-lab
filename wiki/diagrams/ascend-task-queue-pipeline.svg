@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 560" width="900" height="560" font-family="'Inter Variable','Noto Sans SC','PingFang SC','Microsoft YaHei',system-ui,sans-serif" role="img" aria-label="昇腾算子下发三档流水线泳道、虚拟段跨流显存复用与多卡通信展开位置机制图">
   <title>昇腾算子下发流水、跨流显存复用与通信展开选路</title>
-  <desc>上半部用多泳道时间轴对比 TASK_QUEUE_ENABLE=0（关闭主机异步队列、主线程直发，定位行号另配 ASCEND_LAUNCH_BLOCKING=1）、=1（官方镜像默认一级异步队列，兼容 ACL Graph 静态图录播）与 =2（二级均衡与唤醒优化，掩盖 CPU 耗时但抬高在途显存峰值，且在 v0.34.0 / main 开启 NPU 图捕获会直接抛 RuntimeError）；下半部展示 expandable_segments:True 虚拟地址段跨流显存复用及与 max_split_size_mb / garbage_collection_threshold 的互斥边界，以及 HCCL_OP_EXPANSION_MODE 三类通信展开位置（默认、AIV、CCU_SCHED）与容器设备四件套（/dev/davinci*、/dev/davinci_manager、/dev/devmm_svm、/dev/hisi_hdc）及宿主机硬件抽象驱动库挂载。</desc>
+  <desc>上半部用多泳道时间轴对比 TASK_QUEUE_ENABLE=0（关闭主机异步队列、主线程直发，定位行号另配 ASCEND_LAUNCH_BLOCKING=1）、=1（官方镜像默认一级异步队列，兼容 ACL Graph 静态图录播）与 =2（二级均衡与唤醒优化，掩盖 CPU 耗时但抬高在途显存峰值，且 torch_npu 在 NPU 图捕获遇档位 2 会直接抛 RuntimeError）；下半部展示 expandable_segments:True 虚拟地址段跨流显存复用及与 max_split_size_mb / garbage_collection_threshold 的互斥边界，以及 HCCL_OP_EXPANSION_MODE 三类通信展开位置（默认、AIV、CCU_SCHED）与容器设备四件套（/dev/davinci*、/dev/davinci_manager、/dev/devmm_svm、/dev/hisi_hdc）及宿主机硬件抽象驱动库挂载。</desc>
 
   <!-- ================= BAND 1: Swimlane Timelines for TASK_QUEUE_ENABLE ================= -->
   <text x="16" y="28" font-family="'Inter Variable','Noto Sans SC','PingFang SC','Microsoft YaHei',system-ui,sans-serif" font-size="16" font-weight="700" fill="#17211f">1. 为什么芯片经常空等？三档算子下发队列（TASK_QUEUE_ENABLE）时序对比</text>
@@ -74,7 +74,7 @@
   <text x="582" y="275" font-family="'Inter Variable','Noto Sans SC','PingFang SC','Microsoft YaHei',system-ui,sans-serif" font-size="12" font-weight="700" fill="#065f56">← 算子背靠背连跑（掩盖 CPU 耗时）</text>
 
   <rect x="330" y="289" width="554" height="24" rx="4" fill="#fff0e9" stroke="#b54237" stroke-width="1.1" />
-  <text x="607" y="306" text-anchor="middle" font-family="'Inter Variable','Noto Sans SC','PingFang SC','Microsoft YaHei',system-ui,sans-serif" font-size="12" fill="#8f3229">代价：超前积压拉长在途显存寿命；v0.34.0 / main 开启图捕获遇档位 2 会直接报错拦停</text>
+  <text x="607" y="306" text-anchor="middle" font-family="'Inter Variable','Noto Sans SC','PingFang SC','Microsoft YaHei',system-ui,sans-serif" font-size="12" fill="#8f3229">代价：超前积压拉长在途显存寿命；开启 NPU 图捕获遇档位 2 会直接报错拦停</text>
 
   <!-- Section Divider -->
   <line x1="16" y1="336" x2="884" y2="336" stroke="#d8d8cf" stroke-width="1.5" />

@@ -11,7 +11,7 @@ legacyAnchors:
   双机硬拆-1p1dep16-退回-ep8-与失去-mc2: 生产边界与防坑速查表
   glm-要一起交接哪些状态: 生产边界与防坑速查表
 summary: >-
-  把一条请求的预填充（Prefill）与解码（Decode）拆给 P、D 两套独立实例，中间由连接器跨实例交接 KV cache 历史状态。本页基于 v0.30.0 讲清标准 P→D 拉取与 3D 块号映射、纯注意力与混合递推态交接点、NIXL 动态心跳租约、EPD 编码器分离，以及 Ascend 910B3 真机实测边界。
+  将预填充（Prefill）与解码（Decode）拆给 P、D 两套独立实例并经连接器跨实例交接 KV cache，讲清标准拉取与 3D 块号映射、纯注意力与混合递推态交接点、NIXL 动态租约、EPD 编码器分离与 910B3 真机实测边界。
 aliases:
   - PD
   - PD 分离
@@ -50,12 +50,12 @@ sources:
   - 'vllm-ascend@c09d3e20:vllm_ascend/distributed/kv_transfer/__init__.py#L21-L135'
   - 'vllm-ascend@c09d3e20:vllm_ascend/distributed/kv_transfer/kv_p2p/mooncake_connector.py#L175-L245'
   - 'vllm-ascend@c09d3e20:vllm_ascend/distributed/kv_transfer/kv_p2p/mooncake_connector.py#L789-L900'
-  - 'vllm-ascend@c09d3e20:vllm_ascend/distributed/kv_transfer/kv_p2p/mooncake_connector.py#L1875-L2055'
-  - 'vllm-ascend@c09d3e20:vllm_ascend/distributed/kv_transfer/kv_p2p/mooncake_connector.py#L2235-L2250'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/distributed/kv_transfer/kv_p2p/mooncake_connector.py#L1875-L2250'
   - 'vllm-ascend@c09d3e20:vllm_ascend/distributed/kv_transfer/kv_p2p/mooncake/base_scheduler.py#L40-L85'
   - 'vllm-ascend@c09d3e20:vllm_ascend/distributed/kv_transfer/kv_p2p/mooncake/base_worker.py#L110-L122'
   - 'vllm-ascend@c09d3e20:vllm_ascend/distributed/kv_transfer/kv_p2p/mooncake/pull_scheduler.py#L730-L750'
-  - 'vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L879-L899'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L879-L1045'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/platform.py#L1115-L1142'
   - 'vllm-ascend@c09d3e20:examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py#L815-L840'
   - 'vllm@ced6857a:vllm/v1/core/sched/scheduler.py#L1195-L1230'
   - 'vllm@ced6857a:vllm/distributed/kv_transfer/kv_connector/v1/nixl/base_scheduler.py#L470-L506'
@@ -92,7 +92,7 @@ relations:
     kind: alternative-to
     note: 不拆实例，把长提示词切块混进 decode 步，是限制 prefill 干扰的另一条路
 contradicts: []
-updated: '2026-12-03'
+updated: '2026-12-06'
 origin: direct
 ---
 
@@ -254,11 +254,43 @@ file: pd-fig-910b3-short-prompt-and-eager-trap
 
 想无卡实战演练 P/D 分离的跨实例参数纠错，可前往 [故障实战闯关 · CASE-06（Mooncake P/D TP/角色与 C8 失配）](#/tools?tab=wargame&case=pd-mooncake-kv-mismatch&fromPage=pd-disaggregation) 或 [CASE-08（双机 Atlas A3 MC2 窗口与通信错绑）](#/tools?tab=wargame&case=a3-pd-mc2-buffsize-ifname-trap&fromPage=pd-disaggregation)。
 
+## 怎么开：昇腾 P/D 启动配方与代理联调
+
+在单机多卡或跨机部署 `MooncakeConnectorV1` 时，分别以 `kv_producer`（P）和 `kv_consumer`（D）启动两套独立实例，再用前端代理串联请求（以下为 `Ascend 910B3` 同机 `2P+2D` 示例，避开 `kv_port` 端口冲突并预留录图显存余量）：
+
+```bash
+# 1. 启动 P 实例（卡 0,1，端口 8100，kv_port 30000；P 仅跑 max_tokens=1 预填充，用 --enforce-eager 省去无命中的 Decode 录图）
+ASCEND_RT_VISIBLE_DEVICES=0,1 vllm serve Qwen/Qwen3-8B \
+    --port 8100 \
+    --tensor-parallel-size 2 \
+    --gpu-memory-utilization 0.85 \
+    --enforce-eager \
+    --kv-transfer-config '{"kv_connector":"MooncakeConnectorV1","kv_role":"kv_producer","kv_port":30000,"kv_connector_extra_config":{"prefill":{"dp_size":1,"tp_size":2},"decode":{"dp_size":1,"tp_size":2}}}'
+
+# 2. 启动 D 实例（卡 2,3，端口 8200，kv_port 30100；D 必须保留 FULL_DECODE_ONLY 静态图避免持续解码步劣化）
+ASCEND_RT_VISIBLE_DEVICES=2,3 vllm serve Qwen/Qwen3-8B \
+    --port 8200 \
+    --tensor-parallel-size 2 \
+    --gpu-memory-utilization 0.85 \
+    --compilation-config '{"cudagraph_mode":"FULL_DECODE_ONLY"}' \
+    --kv-transfer-config '{"kv_connector":"MooncakeConnectorV1","kv_role":"kv_consumer","kv_port":30100,"kv_connector_extra_config":{"prefill":{"dp_size":1,"tp_size":2},"decode":{"dp_size":1,"tp_size":2}}}'
+
+# 3. 启动前端负载均衡代理（对外暴露 8000 端口）
+python3 examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py \
+    --host 0.0.0.0 --port 8000 \
+    --prefiller-hosts 127.0.0.1 --prefiller-ports 8100 \
+    --decoder-hosts 127.0.0.1 --decoder-ports 8200
+```
+
+- **为什么这样配**：同机 8 卡下 `kv_port` 设在 `>= 28000` 并错开 P/D 端口，避开传输层 `[20000, 28000)` 随机端口段；P/D 双端采用**非对称图策略**——P 端只跑 `max_tokens=1` 预填充、几乎不命中整齐 Decode 图，配 `--enforce-eager` 可省去约 `40 s` 录图耗时与 `~3 GiB` 图显存；**D 端必须保留 `--gpu-memory-utilization 0.85` 与 `FULL_DECODE_ONLY` 静态图**（切勿像前文负向实测那样在 D 端加 `--enforce-eager` 导致持续解码步大幅劣化）；若 GQA 模型同时启用 C8（`int8`）KV 缓存量化，须将 `kv_connector` 切换为 `MooncakeLayerwiseConnector`。
+
 ## 生产边界与防坑速查表
 
 | 边界项 / 常见踩坑 | 触发条件与精确约束（`v0.30.0` 主基线） | 失败表现与工程处置 |
 | --- | --- | --- |
-| **非 MLA 模型非对称 TP 整除校验** | 须满足 `prefill_tp_size % decode_tp_size == 0` 且 D 端 `pp_size == 1` | 910B3 实测 `2 % 4 != 0` 启动直接抛 Pydantic（Python 配置校验库）`ValidationError`；反向配置（`P_tp < D_tp`）禁止 |
+| **非 MLA 非对称 TP 与 D 端 `PP`/`PCP` 约束** | 须满足 `prefill_tp_size % decode_tp_size == 0`、D 端 `pp_size == 1` 且 D 端 `prefill_context_parallel_size == 1` | 910B3 实测 `2 % 4 != 0` 抛配置校验报错；D 端 `PP > 1` 触发断言失败，`PCP > 1` 抛 `ValueError`（PCP 仅允许开在 P 端） |
+| **GQA + C8（`int8`）KV 量化与 `MooncakeConnector` 冲突** | GQA 模型开启 C8 量化且使用 `MooncakeConnector`（V1/V2/Pull）时，P 端保留 `bf16` 而 D 端分配 `int8` | 启动期 `_check_mooncake_c8_kv_cache_quant` 抛 `ValueError` 拦截字节错解；须关闭 C8 或改用传前量化的 `MooncakeLayerwiseConnector` |
+| **`recompute_scheduler_enable` 角色误配** | 仅允许在 PD 分离的 D 节点（`kv_consumer`）启用 | 误配到 P 节点（`kv_producer`）会告警并静默覆写回 `False`；在 PD 混部或其他角色开启则直接抛 `ValueError` |
 | **`kv_both` 误配给 Mooncake V1 / V2** | V1 按字符串分流致请求永久卡死；V2 在调度与 worker 均强制单一角色 | V2 实机复现 `ValueError: Mooncake worker requires exactly one KV transfer role, got 'kv_both'`；P/D 必须分设 `kv_producer`/`kv_consumer` |
 | **握手端口与随机端口段碰撞** | 昇腾传输在 `[20000, 20000 + 每机卡数 × 1000)` 随机占端口，同机双实例 `kv_port` 须错开 | 8 卡机 `kv_port` 建议 `>= 28000`，避免 ZMQ（轻量消息队列）`ZMQError: Address already in use` |
 | **短输入小集群硬拆 + 关图模式** | 无长短混合尖刺且叠加 `--enforce-eager`、关前缀缓存时，半数 NPU 锁定 P 池空转 | 910B3 实测吞吐降 `47%–69.5%`、48 层 MoE TPOT 达 `3.952×`；小集群短输入优先混部 + Graph |
@@ -267,25 +299,11 @@ file: pd-fig-910b3-short-prompt-and-eager-trap
 
 ## 对照源码
 
-### 怎么开与核验要点
-
-通过 `--kv-transfer-config` 分别启动 P（`kv_producer`）与 D（`kv_consumer`），前端挂 `examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py`[C11]：
-
-```json
-{
-  "kv_connector": "MooncakeConnectorV1",
-  "kv_role": "kv_producer",
-  "kv_port": 30000,
-  "kv_connector_extra_config": {
-    "prefill": { "dp_size": 1, "tp_size": 2 },
-    "decode":  { "dp_size": 1, "tp_size": 2 }
-  }
-}
-```
-
 ### 源码位置
 
-- **官方设计与 910B3 真机实测快照**：PD 分离动机、拉取/逐层推送架构见设计文档[S1]；`Ascend 910B3`（`v0.30.0`）8B `2P2D` / 30B `4P4D` 压测明细及实机报错标本 `err1`（`2 % 4 != 0`）与 `err2`（`V2 + kv_both`）见实测快照[S16][S17]。
-- **昇腾 Mooncake V1 / V2 交接与校验（`v0.30.0`）**：连接器注册见 `kv_transfer/__init__.py`[C2]；V1 超时追踪、批量读取、混合截断、延迟释块与 `decode pp == 1` 校验见 `mooncake_connector.py`[C3][C4][C5][C6]；V2 单角色守卫与 `failed_recving` 上报见 `mooncake/{base_scheduler,base_worker,pull_scheduler}.py`[C7][C8][C9]；非 MLA TP 整除校验见 `ascend_config.py`[C10]。
-- **上游调度挂起与 NIXL 动态租约**：`WAITING_FOR_REMOTE_KVS` 挂起见 `scheduler.py`[C12]；NIXL 心跳间隔、`scheduler_clock` 校时、`remote_blocks_expiry_time` 与 `5.0 s` 读回安全余量见 `nixl/{base_scheduler,pull_scheduler,pull_worker}.py`[C13][C14][C15]。
+本页正文以 `v0.30.0`（`vllm-ascend@c09d3e20` + `vllm@ced6857a`）为默认主基线，`v0.30.0 / v0.32.0rc / v0.34.0 / main` 四版本演进差异见上方版本切片：
+
+- **官方设计与 910B3 真机实测快照**：PD 分离动机、拉取/逐层推送架构见设计文档[S1]；`Ascend 910B3`（`v0.30.0`）8B `2P2D` / 30B `4P4D` 压测明细及实机报错标本 `err1`（`2 % 4 != 0`）与 `err2`（`V2 + kv_both`）见实测快照[M16][M17]。
+- **昇腾 Mooncake V1 / V2 交接、拓扑与角色校验（`vllm-ascend@c09d3e20`）**：连接器注册见 `kv_transfer/__init__.py`[C2]；V1 超时追踪、批量读取、混合截断、延迟释块、`kv_consumer` 的 `PCP == 1` 与 `decode pp == 1` 校验见 `mooncake_connector.py`[C3][C4][C5]；V2 单角色守卫与 `failed_recving` 上报见 `mooncake/{base_scheduler,base_worker,pull_scheduler}.py`[C6][C7][C8]；非 MLA TP 整除与 GQA+C8 `MooncakeConnector` 拦截见 `ascend_config.py`[C9]；`recompute_scheduler_enable` 在 `kv_producer` 静默重置与非 `kv_consumer` 报 `ValueError` 见 `platform.py`[C10]；前端 P→D 代理串联见 `load_balance_proxy_server_example.py`[C11]。
+- **上游调度挂起与 NIXL 动态租约（`vllm@ced6857a`）**：`WAITING_FOR_REMOTE_KVS` 挂起见 `scheduler.py`[C12]；NIXL 心跳间隔、`scheduler_clock` 校时、`remote_blocks_expiry_time` 与 `5.0 s` 读回安全余量见 `nixl/{base_scheduler,pull_scheduler,pull_worker}.py`[C13][C14][C15]。
 - **推导与待核边界**：`P#7→D#3`、`P#12→D#5` 块号示例、3D 场景与 NIXL `5s / 15s` 续约节点为教学设定与公式推导[A][D]。待核：同拓扑同缓存条件下的「混部 Eager」与「PD Graph」单变量对照格尚待补测，以精确拆分 `4P4D + Eager` 中纯 PD 与纯 Eager 各自占比[I]。

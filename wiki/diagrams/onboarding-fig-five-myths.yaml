@@ -1,7 +1,7 @@
 mode: native-svg
 id: onboarding-fig-five-myths
-caption: 新模型上线四关分流决策树（v0.30.0：卡型识别 → A2 与 -a3 专属镜像分流 → 25 篇仍维护指南 vs 27 篇停止维护公告核验 → /health=200 加首请求非空生成双证据并列验收）。
-size: [900, 310]
+caption: 新模型上线四关快速分诊决策树（v0.30.0：宿主机查卡型 → A2/A3/310P/950DT 四族镜像分流 → 25 篇仍维护指南 vs 27 篇停止维护公告核验 → /health=200 + /v1/models 加首请求非空生成双证据验收）。
+size: [900, 330]
 pins:
   - source: "vllm-ascend@c09d3e20:vllm_ascend/device/device_config.py#L65-L77"
     symbols:

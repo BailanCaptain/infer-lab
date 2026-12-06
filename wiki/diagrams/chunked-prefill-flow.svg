@@ -90,5 +90,5 @@
   <text x="538" y="328" font-size="14.5" font-weight="700" fill="#065f56">提示词算完（步 3: 14/14）：产出首词 y₀</text>
   <text x="538" y="354" font-size="13.5" fill="#17211f">• 位置 13 选出的 token 正式记作 <tspan font-family="var(--font-mono)" font-weight="700">y₀</tspan></text>
   <text x="538" y="378" font-size="13.5" fill="#17211f">• 第 4 步起转入普通 decode（每步 1 词）</text>
-  <text x="538" y="402" font-size="13.5" fill="#4d5652">• 同步结束 TTFT 计时，与 A/B 同批推进</text>
+  <text x="538" y="402" font-size="13.5" fill="#4d5652">• 交回前端停表 TTFT，与 A/B 同批推进</text>
 </svg>

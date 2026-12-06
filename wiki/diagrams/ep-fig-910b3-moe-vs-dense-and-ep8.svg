@@ -47,7 +47,7 @@
   <rect x="16" y="376" width="374" height="158" rx="8" fill="#ddf4ef" stroke="#087f73" stroke-width="1.5"/>
   <text x="30" y="400" font-size="14.5" font-weight="700" fill="#065f56">为何 30.5B 参数反超 8B 稠密？</text>
   <text x="30" y="426" font-size="13" fill="#17211f">• 稀疏激活：128 选 8 仅算 3.3B（稠密全算 8.2B）</text>
-  <text x="30" y="450" font-size="13" fill="#17211f">• 本地键值 KV 池更小：38.73 vs 47.36 GiB/卡</text>
+  <text x="30" y="450" font-size="13" fill="#17211f">• 本地键值 KV 池更小：38.73 vs 47.35 GiB/卡</text>
   <text x="30" y="473" font-size="13" fill="#4d5652">（若图内重放整池非连续拷贝，池小压力更轻）</text>
   <text x="30" y="497" font-size="13" fill="#17211f">• 单卡效率：44.93 vs 41.83 tok/s/卡</text>
   <text x="30" y="521" font-size="13" fill="#4d5652">• 四卡容量：14.27 GiB 权重 + 1.69M KV tokens</text>

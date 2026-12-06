@@ -85,9 +85,10 @@ export const V032_PLUS_TOP_LEVEL_KEYS: readonly string[] = [
   "runtime_dump_dir",
 ];
 
+export const V034_ONLY_TOP_LEVEL_KEYS: readonly string[] = ["kv_trace"];
+
 export const V034_MAIN_ONLY_TOP_LEVEL_KEYS: readonly string[] = [
   "shared_engram",
-  "kv_trace",
   "megamoe_shared_expert_fusion",
   "quantized_all_reduce_config",
   "gdn_internal_prefill_checkpoints",
@@ -95,9 +96,12 @@ export const V034_MAIN_ONLY_TOP_LEVEL_KEYS: readonly string[] = [
   "expert_offload_config",
 ];
 
+export const MAIN_NEW_TOP_LEVEL_KEYS: readonly string[] = ["npu_op_timeout_seconds", "operator_timeout_ms"];
+
 export const MAIN_ONLY_TOP_LEVEL_KEYS: readonly string[] = [
   ...V032_PLUS_TOP_LEVEL_KEYS,
   ...V034_MAIN_ONLY_TOP_LEVEL_KEYS,
+  ...MAIN_NEW_TOP_LEVEL_KEYS,
 ];
 
 const V030_V032_SHARED_LEGACY_KEYS: readonly string[] = [
@@ -115,7 +119,12 @@ export const VALID_TOP_LEVEL_KEYS_BY_TARGET: Readonly<Record<UpgradeTargetVersio
     ...V032_PLUS_TOP_LEVEL_KEYS,
     ...V032_ONLY_TOP_LEVEL_KEYS,
   ]),
-  "v0.34.0": new Set([...COMMON_VALID_TOP_LEVEL_KEYS, ...MAIN_ONLY_TOP_LEVEL_KEYS]),
+  "v0.34.0": new Set([
+    ...COMMON_VALID_TOP_LEVEL_KEYS,
+    ...V032_PLUS_TOP_LEVEL_KEYS,
+    ...V034_MAIN_ONLY_TOP_LEVEL_KEYS,
+    ...V034_ONLY_TOP_LEVEL_KEYS,
+  ]),
   main: new Set([...COMMON_VALID_TOP_LEVEL_KEYS, ...MAIN_ONLY_TOP_LEVEL_KEYS]),
 };
 
@@ -304,7 +313,7 @@ export const VALID_QUANTIZED_ALL_REDUCE_KEYS: ReadonlySet<string> = new Set([
   "min_numel",
   "quant_dtype",
 ]);
-export const VALID_SHARED_ENGRAM_KEYS: ReadonlySet<string> = new Set([
+const SHARED_ENGRAM_V034_KEYS: ReadonlySet<string> = new Set([
   "backend",
   "endpoint",
   "capacity",
@@ -312,6 +321,26 @@ export const VALID_SHARED_ENGRAM_KEYS: ReadonlySet<string> = new Set([
   "listen_port",
   "local_comm_res",
 ]);
+
+const SHARED_ENGRAM_MAIN_KEYS: ReadonlySet<string> = new Set([
+  "backend",
+  "endpoint",
+  "endpoints",
+  "capacity",
+  "library_path",
+  "listen_port",
+  "local_comm_res",
+]);
+
+export const VALID_SHARED_ENGRAM_KEYS: ReadonlySet<string> = SHARED_ENGRAM_V034_KEYS;
+
+export const VALID_SHARED_ENGRAM_KEYS_BY_TARGET: Readonly<Record<UpgradeTargetVersion, ReadonlySet<string>>> =
+  {
+    "v0.30.0": SHARED_ENGRAM_V034_KEYS,
+    "v0.32.0rc": SHARED_ENGRAM_V034_KEYS,
+    "v0.34.0": SHARED_ENGRAM_V034_KEYS,
+    main: SHARED_ENGRAM_MAIN_KEYS,
+  };
 export const VALID_KV_TRACE_KEYS: ReadonlySet<string> = new Set(["enabled", "action"]);
 
 const SCHEDULER_V030_KEYS = new Set([
@@ -394,7 +423,9 @@ export const ASCEND_TOP_LEVEL_FIELD_TYPES: Readonly<Record<string, AscendFieldPr
   msmonitor_use_daemon: "bool",
   enable_transpose_kv_cache_by_block: "bool",
   weight_nz_mode: { intEnum: [0, 1, 2] },
-  fp8_mode: "optStr",
+  fp8_mode: ["mxfp8", "native"],
+  operator_timeout_ms: "int",
+  npu_op_timeout_seconds: "int",
   enable_shared_expert_dp: "bool",
   enable_sparse_sfa_c8: "bool",
   enable_sparse_li_c8: "bool",

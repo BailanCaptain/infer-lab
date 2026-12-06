@@ -456,16 +456,16 @@ describe("engineering-eval-suite（204+ 页真实知识库工程检索、反退�
       expect(retrieve(code, cleanIndex, { limit: 5 })).toEqual([]);
     }
 
-    // Param displayTitle parity check ("size" Top-4 matches production 193-page snapshot build across both loadAgentWiki and MCP createCachedAgentWikiLoader)
+    // Param displayTitle parity check ("size" Top-4 matches production snapshot build across both loadAgentWiki and MCP createCachedAgentWikiLoader)
     const cachedMcpWiki = createCachedAgentWikiLoader(root)();
     const sizeTop4 = retrieve("size", browserIndex, { limit: 6 })
       .slice(0, 4)
       .map((h) => h.id);
     expect(sizeTop4).toEqual([
       "size-40a1c2ca47b8",
+      "finegrained-tp-config-05b83fcdcf7d",
       "kvpp-config-0445bd352140",
       "paged-attention",
-      "kv-cache-spec",
     ]);
     expect(
       agentWiki

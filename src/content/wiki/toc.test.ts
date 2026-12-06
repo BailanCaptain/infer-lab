@@ -306,7 +306,7 @@ describe("buildToc · 四幕 13 章零倒挂知识主题目录", () => {
     }
     expect(pageTrack("request-journey")).toBe("mainline");
     expect(pageTrack("moe")).toBe("advanced");
-    expect(CURATED_PAGE_IDS.size).toBe(189); // 199 formal pages - 9 dynamic rfork topic pages - 1 dynamic PR record
+    expect(CURATED_PAGE_IDS.size).toBe(196); // 206 formal pages - 9 dynamic rfork topic pages - 1 dynamic PR record
     expect(pageTrack("memory-hierarchy-and-data-movement")).toBe("mainline");
     expect(pageTrack("cluster-infrastructure-and-storage")).toBe("mainline");
 

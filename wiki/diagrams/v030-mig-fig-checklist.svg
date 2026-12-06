@@ -32,9 +32,9 @@
 
   <!-- Column headers -->
   <g font-weight="700">
-    <text x="16" y="28" font-size="14.5" fill="#065f56">v0.30.0 生产主基线（c09d3e20）</text>
-    <text x="312" y="28" font-size="14.5" fill="#936300">v0.32.0rc 过渡版（8b228fa5）</text>
-    <text x="608" y="28" font-size="13.5" fill="#8f3229">v0.34.0 / main（7f89bbb5 / 9228f19e）</text>
+    <text x="16" y="28" font-size="14.5" fill="#065f56">v0.30.0 生产主基线</text>
+    <text x="312" y="28" font-size="14.5" fill="#936300">v0.32.0rc 过渡版</text>
+    <text x="608" y="28" font-size="14.5" fill="#8f3229">v0.34.0 / main 硬切版</text>
 
     <!-- Row 1 titles -->
     <text x="26" y="86" font-size="12.5" fill="#065f56">① 执行器：默认一代运行器（V1）</text>
@@ -86,10 +86,10 @@
     <text x="618" y="236" font-size="12">改走上游 --enable-eplb，旧字段告警剔除</text>
 
     <text x="26" y="300" font-size="12">分形排布 NZ / 注意力融合 MLAPO 迁 JSON</text>
-    <text x="322" y="300" font-size="12">envs.py 减至 12 条，子配置扩至 14 项</text>
+    <text x="322" y="300" font-size="12">envs 减至 12 条，暂增 b1_paged_verify</text>
     <text x="618" y="300" font-size="12">旧脚本传 profiling_chunk 触发未知键错</text>
 
-    <text x="26" y="364" font-size="12">64G 卡较 0.90 少留 1.28G 录图余量</text>
+    <text x="26" y="364" font-size="12">910B3 可见 60.96G，0.92 仅留 4.88G</text>
     <text x="322" y="364" font-size="12">950 档案仍不含运行时自研算子能力位</text>
     <text x="618" y="364" font-size="12">常规仍 0.92（可扩展池 1.0）；A5 补回</text>
 

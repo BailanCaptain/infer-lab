@@ -1,6 +1,6 @@
 mode: native-svg
 id: hf-fig-dtype-and-quant
-caption: 权重精度三级回退推断与昇腾 ModelSlim quant_model_description.json 及原生 FP8 逐块动态门禁检查。
+caption: 权重精度三级回退推断与昇腾 ModelSlim 自动识别、原生 FP8 逐块门禁及 A2/A3 vs 950 硬件分流。
 size: [900, 385]
 pins:
   - source: 'vllm@ced6857a:vllm/transformers_utils/config.py#L398-L416'
@@ -15,3 +15,5 @@ pins:
     symbols: ['detect_quantization_method', 'maybe_auto_detect_quantization', 'quantization_config']
   - source: 'vllm-ascend@c09d3e20:vllm_ascend/quantization/configs/fp8_config.py#L27-L60'
     symbols: ['AscendFp8Config', '_verify_block_quantization', 'weight_block_size', 'activation_scheme', 'NotImplementedError']
+  - source: 'vllm-ascend@c09d3e20:vllm_ascend/quantization/methods/w8a8/fp8_block.py#L138-L185'
+    symbols: ['AscendFp8BlockLinearMethod', 'is_950']

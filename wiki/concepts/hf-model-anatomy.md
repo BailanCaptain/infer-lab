@@ -3,8 +3,11 @@ id: hf-model-anatomy
 title: 读懂 HuggingFace 模型目录与 config.json：从字段认清架构、显存与坑点
 type: concept
 origin: direct
+legacyAnchors:
+  为什么启动服务前要先看模型目录: 模型目录文件地图启动时谁读哪份文件
+  躲在另外四份配置文件里的首启暗坑: 按危害分级排雷目录级暗坑与上线前-5-秒自检
 summary: >-
-  下载几十 GiB 权重并敲下 vllm serve 之前，先拆开 HuggingFace 模型目录里的几份轻量配置文件：结合 Qwen3-8B 与 Qwen3-30B-A3B 算清架构、纯权重与每 token KV cache 显存，并提前排掉 head_dim 少算一半、上下文被悄悄截断、分片缺失与出厂采样覆写等首启暗坑。
+  下载几十 GiB 权重前先读懂 HF 目录五类轻量文件：分清 ModelConfig、API Server 与 NPUWorker 职责，结合 Qwen3 与 910B3 真机算清权重与 KV 账，提前排掉 A2/A3 原生 FP8 静默反量化、head_dim、截断与采样暗坑。
 aliases:
   - config.json
   - HuggingFace 模型目录
@@ -32,13 +35,16 @@ sources:
   - 'vllm@ced6857a:vllm/transformers_utils/config.py#L1138-L1182'
   - 'vllm@ced6857a:vllm/transformers_utils/model_arch_config_convertor.py#L68-L265'
   - 'vllm@ced6857a:vllm/config/model.py#L1130-L1157'
+  - 'vllm@ced6857a:vllm/config/model.py#L1693-L1782'
   - 'vllm@ced6857a:vllm/config/model.py#L2277-L2367'
-  - 'vllm@ced6857a:vllm/config/model.py#L2393-L2505'
+  - 'vllm@ced6857a:vllm/config/model.py#L2393-L2544'
+  - 'vllm@ced6857a:vllm/sampling_params.py#L690-L719'
   - 'vllm@ced6857a:vllm/model_executor/model_loader/weight_utils.py#L610-L637'
   - 'vllm@ced6857a:vllm/renderers/hf.py#L263-L315'
   - 'vllm@ced6857a:vllm/model_executor/models/qwen3.py#L99-L102'
   - 'vllm@ced6857a:vllm/model_executor/models/qwen3_moe.py#L376-L396'
   - 'vllm-ascend@c09d3e20:vllm_ascend/quantization/configs/fp8_config.py#L26-L60'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/quantization/methods/w8a8/fp8_block.py#L17-L34'
 verified:
   - releases/v0.30.0
 evidence: C
@@ -50,60 +56,51 @@ relations:
     kind: builds-on
     note: tokenizer.json、tokenizer_config.json 与 chat_template 如何把对话渲染并切成 token 编号，详见 token 页
 contradicts: []
-updated: '2026-12-03'
+updated: '2026-12-06'
 ---
 
-**一个 HuggingFace 模型仓库里，99.9% 的磁盘空间装的是几十 GiB 肉眼读不懂的 `.safetensors` 权重张量，而真正决定服务能不能顺利拉起来的，往往是目录顶层那几份只有几 KB 到几 MB 的纯文本 JSON 与模板文件。**
+**拉完几十 GiB 的 `.safetensors` 权重，直接敲下 `vllm serve` 却三秒报错——不是显存装不下、量化格式昇腾不认，就是服务明明跑起来了，聊两句才发现上下文被悄悄截成了 `4096`。**
 
-很多人第一次上线新模型，习惯上来就整仓拉取几十 GiB 权重，等了半小时再直接敲 `vllm serve`，结果三秒就炸出一串报错：不是卡上显存根本放不下，就是量化格式昇腾不认，或者服务明明跑起来了，聊两句才发现上下文被悄悄截成了 `4096`。其实根本不用等权重下完——在动手之前花两分钟把这几份轻量“建筑蓝图”翻一遍，架构支不支持、单卡放不放得下、每条对话吃多少显存，心里就已经有底了。
-
-## 为什么启动服务前要先看模型目录
-
-引擎启动时也是先读这几份小文件，最后才真正把权重搬上 NPU 显存。你可以把这几份配置文件当成模型的「身份证 + 施工图 + 字典 + 出厂预设」：在拉取大文件前先核对四件事，就能挡掉绝大多数首次启动翻车：
-
-1. **先看“认不认得这张脸”**：瞄一眼 `architectures` 和 `model_type`，立刻知道当前版本的 `vllm` 与 `vllm-ascend` 里有没有写好对应的模型代码，省得下载完才报模型未注册。
-2. **再算“卡上装不装得下”**：把层数、隐藏维度、注意力头数、词表大小和数值精度带进两条初中代数式，就能估出纯权重静态显存和每 token 的 [KV cache](kv-cache.md)（保存历史键和值向量的缓存，避免生成每个新字时把前文重算一遍）占用，提前决定单卡跑还是多卡切分。
-3. **顺手查“会不会聊到一半哑火”**：确认对话模板 `chat_template` 在不在，顺带看一眼 `tokenizer_config.json` 里的 `model_max_length` 有没有被打包者误填得很小、悄悄把模型的长上下文能力砍掉一截。
-4. **最后对“量化格式合不合昇腾胃口”**：分清这份目录走的是通用的 `quantization_config`（比如 `compressed-tensors` 或原生 `fp8`），还是昇腾 ModelSlim（昇腾模型压缩量化工具）导出的 `quant_model_description.json`，避免启动直接拒载。
+其实 `vllm serve` 启动时并不会一上来就碰那些庞大的权重文件，而是先逐一解析目录顶层那几份只有几 KB 到几 MB 的纯文本 JSON 和模板。动手下载大文件前花两分钟把它们翻一遍，就能按真实上线顺序先定四件事：当前版本认不认这个模型架构、单张昇腾卡放不放得下权重与 [KV cache](kv-cache.md)（保存历史键和值向量的缓存，避免生成每个新词时重算前文）、对话接口会不会缺模板或被截短上下文，以及量化格式是否匹配手头的昇腾芯片代际。
 
 ## 模型目录文件地图：启动时谁读哪份文件
 
-走进一个标准的 HuggingFace 模型目录，真正左右推理行为的文件可以收成五堆：外层是几份打开文本编辑器就能看懂的蓝图文件，深处则是塞满几十 GiB 权重数字的 `.safetensors` 金库和分片清单。先看下面这张立体剖面，把五类文件的分工在脑子里立起来：
+一个标准的 HuggingFace 模型目录可以收成五类文件：外层是四堆打开文本编辑器就能读懂的蓝图配置，深处则是几十 GiB 的 `.safetensors` 权重金库和分片索引。先看下面这张立体剖面，把五类文件的空间分工立起来：
 
 ```wiki-diagram
 file: hf-plate-folder-cutaway
 ```
 
-知道了每堆文件大概管什么，再顺着启动顺序看清引擎怎样把这五类文件分别接进系统、每一条路上最容易踩中哪颗雷：
+启动 `vllm serve` 时，这五类文件并不是交给同一个黑盒，而是按阶段分别进入三个位置：**启动配置解析（`ModelConfig` 与昇腾 `NPUPlatform`）**在前端拉起引擎前先算清架构、长度上限与量化后端，再把整套配置传给 `EngineCore` 与 `NPUWorker`；**前端 `API Server`**（含请求渲染器 `Renderer` 与输入处理器 `InputProcessor`）负责对话模板、分词、默认采样参数与额外停词；**`NPUWorker` 与模型加载器**负责按配置构造模型层并把 `.safetensors` 权重搬上 NPU 显存。顺着这张对照图看清每一类文件由谁消费、最容易踩中哪颗雷：
 
 ```wiki-diagram
 file: hf-directory-file-map
 ```
 
-把上面五条路径收成一张开工前速查表，哪类文件缺了或写偏了会出什么现象，一目了然：
+开工前先按这份速查表对一遍目录，哪份文件缺失或写偏会出现什么症状，一眼就能定位到责任进程：
 
-| 目录文件 | 它记录什么 | 缺失或写偏了会发生什么 |
+| 目录文件 | 谁来读、读什么 | 缺失或写偏了会发生什么 |
 | --- | --- | --- |
-| `config.json`（Mistral 系常用 `params.json`；多模态语言主干常包在 `text_config` 里） | 模型类名、层数、隐藏维度、注意力头与 MoE 参数、词表大小、默认精度 `torch_dtype`、可选的 `quantization_config` | 缺文件直接启动失败；漏写 `architectures` 时引擎会尝试按 `model_type` 查表补救，再查不到就必须传 `--hf-overrides` 手动指路 |
-| `tokenizer.json` / `tokenizer.model`、`tokenizer_config.json`、可选 `chat_template.jinja` | 词表切分规则、起止控制符编号、把多轮对话拼成提示词的 Jinja 模板，以及分词器标注的 `model_max_length` | 缺对话模板时服务照常启动，但一发 `/v1/chat/completions` 就报模板失败；`model_max_length` 填小了会无声无息把默认上下文上限截短 |
-| `model.safetensors` 或分片文件 + `model.safetensors.index.json` | 真正的模型权重张量；多片切分时，索引里的 `weight_map` 标明每个权重张量住在哪个分片里 | 断点续传少下任何一片，加载前立刻抛 `FileNotFoundError`；目录同时混放了合并权重和分片文件时，引擎也靠这份索引去重，千万别手滑删掉 |
-| `generation_config.json` | 模型出厂预设的采样超参数（如 `temperature`、`top_p`、`top_k`、额外停词 `eos_token_id`） | 只要请求里没传采样参数，引擎就会悄悄沿用这里的出厂设定，而不是框架内置默认值 |
-| `quantization_config`（或早期 `hf_quant_config.json`）与 `quant_model_description.json` | 量化位宽、分组缩放粒度、激活缩放方式与逐层量化清单 | 目录下出现 `quant_model_description.json` 会自动切入昇腾 `--quantization ascend`；原生 `fp8` 若缺少逐块缩放参数会直接拒载 |
+| `config.json`（Mistral 系常用 `params.json`；多模态语言主干常包在 `text_config` 里） | 启动配置 `ModelConfig` 先解析架构类名、层数、隐藏维度、注意力头、MoE 参数、词表大小、默认精度 `torch_dtype` 与可选 `quantization_config`，再传入 `EngineCore` 与 `NPUWorker` 构造模型层 | 缺文件启动直接失败；漏写 `architectures` 时按 `model_type` 查内置表补救，再查不到须传 `--hf-overrides` 手动指路 |
+| `tokenizer.json` / `tokenizer.model`、`tokenizer_config.json`、可选 `chat_template.jinja` | 前端 `API Server` 读取切词规则与对话模板；启动配置 `ModelConfig` 在长度校验阶段同步读取 `model_max_length` | 缺对话模板时服务能拉起，但一收 `/v1/chat/completions` 就报模板失败；`model_max_length` 填小了会静默截短上下文上限 |
+| `model.safetensors` 或分片文件 + `model.safetensors.index.json` | `NPUWorker` 内的 `DefaultModelLoader` 按索引 `weight_map` 核对分片并加载张量上卡 | 断点续传少下任何一片，加载前立刻抛 `FileNotFoundError`；混放合并权重和分片文件时全靠索引去重，切勿误删 |
+| `generation_config.json` | `API Server` 读取出厂采样默认值；`InputProcessor` 读取额外的停词编号 `eos_token_id` | 请求未传采样参数时静默沿用出厂设定；额外 `eos_token_id` 默认与请求停词取并集，可能导致输出提前截断 |
+| `quantization_config`（早期 ModelOpt 0.29 放在 `hf_quant_config.json`）与 `quant_model_description.json` | `NPUPlatform` 在加载权重前探测昇腾 ModelSlim 描述文件或读取通用量化配置并执行门禁 | 存在 `quant_model_description.json` 自动切入 `--quantization ascend`；原生 `fp8` 缺逐块动态参数直接拒载，且在 A2/A3 上存在静默反量化陷阱 |
 
-你在[一次请求全景鸟瞰](request-overview.md)里看到的整套运行时流程——切出 token（分词器把文字切成的整数编号）、逐层前向与读写 KV cache、末端投影采样——几乎所有张量尺寸和行为开关，都是在启动阶段从这五堆文件里读出来的（分词与对话模板的切分细节见 [token](token.md)）。
+你在[一次请求全景鸟瞰](request-overview.md)里看到的运行时全链路——切出 token（分词器把文字切成的整数编号）、逐层前向与读写 KV cache、末端投影采样——几乎所有张量形状和行为开关，都在启动阶段由这五类文件定好（切词与模板渲染细节见 [token](token.md)）。
 
 ## 逐个读懂 config.json：用 Qwen3-8B 与 Qwen3-30B-A3B 算清架构与显存
 
-直接按字母顺序硬背 `config.json` 里的几十个字段很容易发懵，更好的办法是按「它帮我们回答什么部署问题」分成六组来读。下面我们拿 `v0.30.0` 主基线的两把教学标尺——稠密模型 `Qwen3-8B` 与稀疏混合专家（MoE）模型 `Qwen3-30B-A3B`，再配一个首尾共享词表的小模型 `Qwen3-0.6B`——逐组把数字和暗坑讲透。
+按字母顺序硬背 `config.json` 里的几十个字段既慢又容易漏重点，按「它回答哪一个部署问题」拆成六组来读最顺手。下面拿全站 `v0.30.0` 主基线的两把教学标尺——稠密模型 `Qwen3-8B` 与稀疏混合专家（**MoE**）模型 `Qwen3-30B-A3B`，再配一个首尾共享词表的小模型 `Qwen3-0.6B`——逐组讲透因果与反直觉暗坑。
 
 ### 身份与模型族：architectures、model_type 与多模态 text_config
 
-打开 `config.json`，第一眼先认清“它到底是什么结构”：
+打开 `config.json`，第一眼先确认“模型代码认不认得这张脸”：
 
-- `Qwen3-8B` 写着 `"architectures": ["Qwen3ForCausalLM"]` 与 `"model_type": "qwen3"`，说明它是每一层都走普通稠密前馈网络的因果语言模型；
-- `Qwen3-30B-A3B` 写着 `"architectures": ["Qwen3MoeForCausalLM"]` 与 `"model_type": "qwen3_moe"`，说明每层前馈部分换成了稀疏路由的多专家结构。
+- `Qwen3-8B` 写着 `"architectures": ["Qwen3ForCausalLM"]` 与 `"model_type": "qwen3"`，说明每一层都走普通稠密前馈网络。
+- `Qwen3-30B-A3B` 写着 `"architectures": ["Qwen3MoeForCausalLM"]` 与 `"model_type": "qwen3_moe"`，说明前馈网络换成了稀疏路由的多专家结构。
 
-启动时引擎优先认 `architectures` 列表里的具体类名。如果某些微调工具导出的文件漏掉了这一项，引擎会退一步按 `model_type` 去内置映射表里反查；实在查不到时，你也不用改磁盘文件，传 `--hf-overrides` 在内存里补上架构名即可。另外，遇到图文或多模态模型时别被顶层字段骗了——语言主干的层数、隐藏维度和头数经常藏在子对象 `text_config` 里，引擎会自动把它剥壳解包出来再算尺寸：
+启动时 `vLLM` 优先匹配 `architectures` 列表里的具体类名。如果微调工具导出时漏掉了这一项，配置解析器会退一步按 `model_type` 去内置映射表里反查；实在查不到也不用改磁盘文件，传 `--hf-overrides` 在内存里补上即可。遇到图文或多模态模型时，语言主干的层数、隐藏维度和头数往往嵌套在子对象 `text_config` 里，引擎会自动剥壳提取后再推导尺寸（若剥壳后的 `text_config` 缺少 `num_attention_heads`，会直接抛 `ValueError`）：
 
 ```wiki-diagram
 file: hf-fig-identity-unpack
@@ -111,89 +108,96 @@ file: hf-fig-identity-unpack
 
 ### 核心尺寸与 GQA：head_dim 不一定等于 hidden_size ÷ num_attention_heads
 
-接下来六项尺寸字段直接敲定每一层矩阵长啥样、每张卡要留多少缓存：
+接下来六项尺寸字段直接敲定每层矩阵的形状，以及每条对话要吃多少缓存：
 
-- `hidden_size`（记为 $H$）：隐藏向量（模型在层与层之间传递的中间特征向量）的长度。
-- `num_hidden_layers`（记为 $L$）：Transformer 结构纵向堆叠了多少层。
+- `hidden_size`（记为 $H$）：层与层之间传递的隐藏向量宽度。
+- `num_hidden_layers`（记为 $L$）：Transformer 纵向堆叠的解码器层数。
 - `num_attention_heads`（记为 $n_q$）：查询（Q）注意力头的个数。
-- `num_key_value_heads`（记为 $n_{\text{kv}}$）：键（K）和值（V）的头数。只要 $1 < n_{\text{kv}} < n_q$，就说明多个 Q 头共享同一组 KV 头，也就是 GQA（分组查询注意力，原理见 [GQA](gqa.md)）；如果文件干脆没写这一项，引擎默认令 $n_{\text{kv}} = n_q$，退回传统多头注意力（MHA）。
+- `num_key_value_heads`（记为 $n_{\text{kv}}$）：键（K）和值（V）的头数。只要 $1 < n_{\text{kv}} < n_q$，就是多个 Q 头共享同一组 KV 头的 **GQA**（分组查询注意力，原理见 [GQA](gqa.md)）；如果文件没写这一项，引擎默认令 $n_{\text{kv}} = n_q$，退回传统多头注意力（MHA）。
 - `head_dim`（记为 $d_h$）：单个注意力头里每个 Q、K、V 向量的维度。
-- `intermediate_size`（记为 $I$）：稠密前馈网络（MLP）中间展开的宽度。在 Qwen3 采用的 SwiGLU（门控激活函数）结构里，每层包含 `gate_proj`、`up_proj`、`down_proj` 三块线性矩阵。
+- `intermediate_size`（记为 $I$）：稠密前馈网络（MLP）中间展开宽度。Qwen3 采用无偏置 SwiGLU 结构，每层包含 `gate_proj`、`up_proj`、`down_proj` 三块线性矩阵。
 
-读到这一组，几乎每个初学者都会顺手踩进一个 **直接少算一半的坑**：早年很多模型满足 $d_h = H / n_q$，但 `Qwen3-30B-A3B` 偏偏不按这套来。它的 `hidden_size` 是 `2048`、`num_attention_heads` 是 `32`，按旧习惯一除好像是 `64`；可 `config.json` 白纸黑字写着 `"head_dim": 128`！也就是说，它的查询投影把宽度从 `2048` 主动拉宽到了 $32 \times 128 = 4096$。
+这一组里藏着上线前最容易**直接少算一半显存**的暗坑：很多老模型满足 $d_h = H / n_q$，但 `Qwen3-30B-A3B` 并不遵守这个习惯。它的 `hidden_size` 是 `2048`、`num_attention_heads` 是 `32`，按旧习惯一除好像是 `64`；可 `config.json` 显式写着 `"head_dim": 128`。也就是说，它的查询投影把宽度从 `2048` 主动拉宽到了 $32 \times 128 = 4096$。
 
-引擎建层时永远优先相信显式写出来且大于 `0` 的 `head_dim`（连同 `q_norm` 和 `k_norm` 都按 `128` 构造），只有没写或为 `0` 时才做整除兜底。要是部署前手算错用 `64`，算出来的注意力参数和每 token KV cache 占用都会整整少一半——上机一跑就莫名其妙爆显存：
+架构转换器在推导单头维度时，永远优先相信显式写出来且大于 `0` 的 `head_dim`（部分模型用 `hidden_size_per_head`），`Qwen3Attention` 里的投影矩阵与 `q_norm`、`k_norm` 全部按 `128` 构造；只有该字段缺失或为 `0` 时，才退回 `hidden_size // num_attention_heads` 兜底。上线前如果手算误用 `64`，算出来的注意力权重与每 token KV cache 占用都会整整少一半：
 
 ```wiki-diagram
 file: hf-fig-headdim-trap
 ```
 
-
 ### 混合专家（MoE）字段：显存按总参数买单，算力按激活参数买单
 
-遇到 `"model_type": "qwen3_moe"` 时，每层原本那块庞大的稠密前馈网络被拆成了许多座小“专家房间”，再配一个负责指路的路由器（MoE，混合专家结构，原理见 [MoE](moe.md)）。`Qwen3-30B-A3B` 靠下面五个字段把这套结构说清楚：
+遇到 `"model_type": "qwen3_moe"` 时，每层原本一整块稠密前馈网络被拆成许多座独立的“专家房间”，再配一个轻量路由器负责给每个 token 指路（原理见 [MoE](moe.md)）。`Qwen3-30B-A3B` 用五个字段把这套结构交代清楚：
 
-- `num_experts`（`128`）：每一层里备好的全部路由专家总数（可供路由器挑选的整个专家池）。
-- `num_experts_per_tok`（`8`）：单个 token 经过这一层时，路由器实际点亮并进入计算的专家个数 $k$。
-- `moe_intermediate_size`（`768`）：单个专家内部前馈投影的展开宽度。
-- `decoder_sparse_step`（`1`）与 `mlp_only_layers`（`[]`）：联手决定第 $i$ 层（从 `0` 起算）究竟做成稀疏 MoE 层，还是保留普通稠密 MLP 层。只有当这一层不在 `mlp_only_layers` 清单里、专家总数大于 `0` 且编号满足周期步长时，引擎才会为它构造 MoE 模块，否则照旧按 `intermediate_size` 走稠密 MLP：
+- `num_experts`（`128`）：每层备好的全部路由专家总数（可供路由器挑选的整个专家池）。
+- `num_experts_per_tok`（`8`）：单个 token 经过这一层时，路由器实际选中并参与计算的专家个数 $k$。
+- `moe_intermediate_size`（`768`）：单个路由专家内部 SwiGLU 的展开宽度。
+- `decoder_sparse_step`（`1`）与 `mlp_only_layers`（`[]`）：联手决定第 $i$ 层（从 `0` 起算）做成稀疏 MoE 层还是稠密 MLP 层。只有满足下面三个条件，构造器才建 MoE 模块，否则照旧按 `intermediate_size` 建稠密 MLP：
 
 $$i \notin \text{mlp\_only\_layers}, \quad \text{num\_experts} > 0, \quad (i + 1) \bmod \text{decoder\_sparse\_step} = 0$$
 
-对照 `Qwen3-30B-A3B`，它的 `mlp_only_layers` 是空的、`decoder_sparse_step = 1`，所以全部 48 层都是 MoE 层。读 MoE 参数最关键的是把**总参数量**和**激活参数量**彻底分开看：每个 token 前向时只点亮 8 个专家（激活参数仅 `3.35B`），决定了每步要算多少乘加；但引擎根本没法提前猜中下一句话会选中哪几个专家，所以加载时必须把 128 个专家（总参数 `30.53B`，BF16（16 位脑浮点）纯权重 `56.87 GiB`）统统常驻在显存里，单张 `32 GiB` 卡根本放不下。反过来，因为它的 KV 头数 `num_key_value_heads` 只有 `4`，即便叠了 48 层，每 token 的 BF16 KV cache 也只有 `96.0 KiB`，比 `Qwen3-8B` 的 `144.0 KiB` 反而省了三分之一。
+`Qwen3-30B-A3B` 的 `mlp_only_layers` 为空且 `decoder_sparse_step = 1`，因此全部 `48` 层都是 MoE 层。算 MoE 账必须把**常驻总参数**和**单步激活参数**拆成两本账看：
+
+- **算力看激活参数**：每个 token 单步只点亮 `8` 个专家，激活参数只有 `3.35B`，计算量比 `Qwen3-8B` 还轻。
+- **显存看总参数**：引擎无法预知下一个词会挑中哪 `8` 个专家，因此加载时必须把全部 `128` 个专家（总参数 `30.53B`，BF16 纯权重 `56.87 GiB`）常驻在 NPU 显存里。即便放到标称 `64 GiB` 的 `Ascend 910B3`（进程可见仅 `60.96 GiB`，默认水位 `0.92` 对应预算 `56.08 GiB`），单卡也放不下 BF16 全量权重，更别提 `32 GiB` 卡。
+- **KV 缓存看头数与层数**：因为 `Qwen3-30B-A3B` 把 `num_key_value_heads` 压到了 `4`，哪怕叠了 `48` 层，每 token 全层 BF16 KV cache 也只有 `96.0 KiB`，比 `36` 层 `8` 个 KV 头的 `Qwen3-8B`（`144.0 KiB`）反而省了三分之一。
 
 ```wiki-diagram
 file: hf-fig-moe-gate-and-bars
 ```
 
-### 词表与首尾共享：`vocab_size`、`tie_word_embeddings` 与权重核对
+### 词表与首尾共享：vocab_size、tie_word_embeddings 与权重核对
 
-模型最前端的查表层 `embed_tokens` 和最末端的打分输出层 `lm_head`，行数都由词表大小 `vocab_size`（记为 $V$）定死（机制见 [embedding](embedding.md) 与 [lm_head](lm-head.md)）。如果 `tie_word_embeddings` 写成 `true`，首尾干脆共用同一张 $V \times H$ 权重表，直接省下一整份输出矩阵；写成 `false` 时，首尾各自存一份。
+模型最前端的词嵌入查表层 `embed_tokens` 和最末端的打分输出层 `lm_head`，行数都由词表大小 `vocab_size`（记为 $V$）定死（详见 [embedding](embedding.md) 与 [lm_head](lm-head.md)）。当 `tie_word_embeddings` 为 `true` 时，首尾共用同一张 $V \times H$ 权重表，直接省下一整份输出矩阵；为 `false` 时首尾各自独立存储。
 
-在 Qwen3 家族里，`Qwen3-8B` 和 `Qwen3-30B-A3B` 都是 `false`。单是首尾这两张表，在 `Qwen3-8B` 里就合占 $2 \times 151,936 \times 4,096 = 1,244,659,712$ 个参数（约 `1.24B`，BF16 下 `2.32 GiB`）。轻量级的 `Qwen3-0.6B`（`hidden_size = 1024`）则把开关设为 `true`，省下 `155,582,464`（约 `0.16B`）参数，让总参数压到 `0.60B`（不含嵌入层 `0.44B`）。
+在三款 Qwen3 预设里，`Qwen3-8B` 与 `Qwen3-30B-A3B` 都是 `false`。单是首尾这两张表，在 `Qwen3-8B` 中就合占 $2 \times 151,936 \times 4,096 = 1,244,659,712$ 个参数（约 `1.24B`，BF16 下 `2.32 GiB`）。轻量级的 `Qwen3-0.6B`（`H = 1024`）则设为 `true`，省下 `155,582,464`（约 `0.16B`）参数，把总参数压到 `0.60B`（非嵌入主干 `0.44B`）。
 
-有些二次微调模型导出时忘了改配置：`config.json` 还留着 `tie_word_embeddings: true`，可权重文件里偏偏存了一份独立训练的 `lm_head`。旧版本引擎一味听信配置强行共享，结果把独立训练的输出头静默扔掉，生成质量一落千丈。在 `v0.30.0` 基线里，引擎加载前会先扫一遍检查点：只要发现独立 `lm_head` 存在，就先临时把开关改成解绑并把两份权重都载进来，再比对两张表数值是否一致，确认真的不同就保持解绑、绝不静默丢权重。
+二次微调模型常出现一种致命导出错配：`config.json` 还留着 `tie_word_embeddings: true`，权重文件里却存了一份独立训练的 `lm_head`。如果框架盲信配置强行共享，独立输出头会被静默丢弃，导致生成乱码或质量骤降。在 `v0.30.0` 基线下，引擎在加载权重前会先扫描检查点键名：只要发现存在独立 `lm_head`，就会先临时把配置改成解绑并把两份张量都载入，加载完毕后再逐元素比对——相等则重新合并省显存，不等则保持独立、绝不静默丢权重：
 
 ```wiki-diagram
 file: hf-fig-tie-and-untie
 ```
 
-### 上下文窗口与位置编码：`max_position_embeddings`、`rope_theta` 与 `rope_scaling`
+### 上下文窗口与位置编码：max_position_embeddings、rope_theta 与 rope_scaling
 
-`max_position_embeddings` 给出位置编码的基准长度（三款 Qwen3 预设都是 `40960`），`rope_theta` 控制 [RoPE（旋转位置编码）](rope.md) 的基准频率（`1000000`）。很多人看到长上下文模型配置里带了 `rope_scaling`（较新 Transformers 版本也可能统一记作 `rope_parameters`）就习惯随手把基准长度再乘一次 `factor`，但引擎其实分两派处理：
+`max_position_embeddings` 给出位置编码的基准长度（三款 Qwen3 预设均为 `40960`），`rope_theta` 控制 [RoPE（旋转位置编码）](rope.md) 的基准频率（`1000000`）。注意引擎在查找基准长度时，还会兼容 `n_positions`、`max_seq_len`、`seq_length` 等历史别名，并取其中最小值。
 
-- **`linear`、`dynamic` 等传统外推缩放**：把基准长度乘以 `factor` 得到新的最大上下文（如果配置里误把 `factor` 写成 `null`，引擎会打印警告并回落按 `1.0` 算）。
-- **`yarn`、`su`、`longrope`、`llama3`、`deepseek_yarn`、`deepseek_llama_scaling` 与 `gemma3`**：引擎默认 `max_position_embeddings` 已经写的是扩展后的最终长度，**不会再乘一遍 `factor`**。遇到 `longrope` 时还有一条保护：如果你没手动传 `--max-model-len`（或传了 `-1`），引擎会先退回 `original_max_position_embeddings`，避免短对话精度受损。
+看到长上下文配置里带着 `rope_scaling`（较新 Transformers 版本统一记作 `rope_parameters`）时，千万不要随手拿基准长度再乘一遍 `factor`。引擎把位置编码缩放分成两派处理：
+
+- **倍乘外推派（`linear`、`dynamic` 等）**：拿推导出的基准长度乘以 `factor` 作为新上限；如果配置里误把 `factor` 写成 `null`，引擎会打印警告并回落按 `1.0` 处理。
+- **已扩展最终长度派（`yarn`、`su`、`longrope`、`llama3`、`deepseek_yarn`、`deepseek_llama_scaling` 以及 `gemma3`）**：引擎默认 `max_position_embeddings` 已经写的是扩展后的最终长度，**不会再乘一遍 `factor`**。遇到 `longrope` 时还有一条短上下文保护：如果你没手动传 `--max-model-len`（或传了 `-1`），引擎会默认回退到 `original_max_position_embeddings`，避免短对话精度受损。
 
 ```wiki-diagram
 file: hf-fig-rope-scaling
 ```
 
-### 精度与量化：`torch_dtype` 兜底推断与昇腾量化门禁
+### 精度与量化：torch_dtype 推断、ModelSlim 识别与昇腾 FP8 两道关
 
-`torch_dtype`（部分模型写成 `dtype`）说明权重文件里的原始数值精度。三款 Qwen3 预设都写着 `"bfloat16"`，每个参数占 `2` 字节（BF16，16 位脑浮点）。哪怕某份 `config.json`（连同多模态子配置）粗心漏写了这个字段，引擎也不会马上报错，而是主动翻开 `.safetensors` 文件头里的张量元数据，按公共可广播类型反推出真实精度；只有连文件头也查不到时，才退回 `float32`。使用默认的 `--dtype auto` 启动时，如果探测到权重是 `float32`，引擎会自动把它降精度到当前硬件的首选半精度（昇腾 A2/A3 上通常是 BF16）。
+`torch_dtype`（部分模型写成 `dtype`）声明权重张量的原始存储精度，三款 Qwen3 预设均为 `"bfloat16"`（每参数 `2` 字节）。如果 `config.json` 顶层漏写了精度字段，引擎不会直接报错，而是依次翻查多模态子配置（`text_config` / `vision_config` / `encoder_config`）；仍缺失时主动读取 `.safetensors` 文件头里的张量元数据，按公共可广播类型反推真实精度；连文件头也查不到才兜底回落 `float32`。使用默认的 `--dtype auto` 启动时，若探测到 `float32`，引擎会自动把它降精度为当前平台首选半精度（昇腾 A2/A3 上默认 `bfloat16`）。
 
-如果这份模型经过了 [量化](quantization.md)（把权重或激活压到 8 bit 甚至 4 bit 以省显存、提带宽利用率），目录里会出现两条截然不同的识别路径：
+模型做过 [量化](quantization.md) 时，目录里会走出两条识别路径：
 
-- **上游通用量化路径**：`config.json` 里嵌着 `quantization_config` 字典（ModelOpt（英伟达量化工具）0.29 及早期模型放在同目录的 `hf_quant_config.json`），靠其中的 `quant_method` 指明格式（例如 `compressed-tensors` 或原生 `fp8`）。
-- **昇腾 ModelSlim 路径**：用昇腾官方工具 ModelSlim 导出的权重目录里，会多出一份 `quant_model_description.json`。在 `v0.30.0` 下，只要插件扫到这份文件，就会自动把量化后端切成 `"ascend"`（等效于加上 `--quantization ascend`）；没扫到时再顺着看 `quantization_config.quant_method` 是不是 `"compressed-tensors"` 或 `"fp8"`。
+- **昇腾 ModelSlim 路径（最高优先级）**：目录里出现 `quant_model_description.json` 时，`NPUPlatform` 在权重加载前就会自动把量化后端切成 `"ascend"`（等效于加上 `--quantization ascend`）。
+- **上游通用量化路径**：没有 ModelSlim 描述文件时，再看 `config.json` 里的 `quantization_config`（ModelOpt 0.29 及早期模型放在同目录的 `hf_quant_config.json`），按 `quant_method` 识别 `"compressed-tensors"` 或原生 `"fp8"`。从 `v0.32.0rc` 起，昇腾插件把后两者的识别交回上游 vLLM，自己只专注探测 `quant_model_description.json`。
 
-这里有一道必须提前避开的硬门禁：昇腾的原生 `fp8` 路径只接纳**按权重块（block-wise）缩放且开启动态激活**的权重，也就是配置里必须同时写明 `weight_block_size` 和 `"activation_scheme": "dynamic"`。如果你拿到的是逐张量（per-tensor）或逐通道（per-channel）的原生 FP8 权重，启动校验会直接抛 `NotImplementedError` 拦下，只能改用 ModelSlim 或 `llm-compressor` 重新导出。
+碰到社区发布的原生 `"fp8"` 权重时，昇腾上有**格式与硬件两道关**必须提前看清：
+
+1. **格式硬门禁**：昇腾原生 FP8 路径只接纳**逐块（block-wise）缩放且开启动态激活**的权重，即 `quantization_config` 必须同时包含 `weight_block_size` 与 `"activation_scheme": "dynamic"`。逐张量（per-tensor）或逐通道（per-channel）FP8 会在启动校验时直接抛 `NotImplementedError` 拦下。
+2. **硬件行为分流（A2/A3 最隐蔽的显存陷阱）**：即便通过了逐块动态格式校验，在 `v0.30.0` 基线下也**只有 Ascend 950 会把块权重重定量为 `MXFP8`**，保持约 `1 B`/参。放到没有 FP8 矩阵核的 **Atlas A2 / A3（含 910B3）** 上时，`AscendFp8BlockLinearMethod` 会在加载后**静默把权重反量化回 `BF16` 跑普通矩阵乘**，显存占用直接翻倍。从 `v0.34.0` 起，无 FP8 矩阵核硬件改为启动期直接抛 `NotImplementedError` 拒绝；`Atlas 300I DUO`（`310P`）则不走该标准量化后端。因此 A2/A3 生产部署请直接选用 BF16 原版，或用 ModelSlim（`--quantization ascend`）与 `llm-compressor` 重新量化。
 
 ```wiki-diagram
 file: hf-fig-dtype-and-quant
 ```
 
-
 ### 完整算账对照：Qwen3-8B vs Qwen3-30B-A3B
 
-把全部字段合拢算总账前，先看一眼 `Qwen3-30B-A3B` 的立体通道剖面：一个 token 从首端词嵌入进入，穿过显式 `head_dim = 128` 的 `32Q : 4KV` 注意力层后，路由器从 `128` 间常驻显存的专家机房里单步只点亮 `8` 间，最后进入独立输出头打分：
+合拢算总账前，先看一眼 `Qwen3-30B-A3B` 的立体通道剖面：一个 token 从首端词嵌入进入，穿过显式 `head_dim = 128` 的 `32Q : 4KV` 注意力层后，路由器从 `128` 间常驻显存的专家机房里单步只点亮 `8` 间，最后经独立输出头打分：
 
 ```wiki-diagram
 file: hf-plate-moe-cutaway
 ```
 
-把前面六组字段拼成总表（以下静态账目按 `config.json` 张量形状严格展开，以 BF16 每参数 2 字节计，未包含前向中间激活、算子工作区与 CANN 运行时预留），三款预设模型的核心规格一目了然：
+把前面六组字段汇总成三款预设模型的静态规格总表（按 `config.json` 张量形状严格展开、BF16 每参数 `2` 字节计，未包含前向激活、非 Torch 通信底噪与录图显存）：
 
 | 配置与派生指标 | `Qwen3-8B` | `Qwen3-30B-A3B` | `Qwen3-0.6B`（共享词表对照） |
 | --- | --- | --- | --- |
@@ -207,21 +211,21 @@ file: hf-plate-moe-cutaway
 | BF16 纯权重占用 | `15.26 GiB` | `56.87 GiB` | `1.11 GiB` |
 | 每 token BF16 KV cache（全层） | `144.0 KiB` | `96.0 KiB` | `112.0 KiB` |
 
-把 `Qwen3-8B` 和 `Qwen3-30B-A3B` 并排画成结构与显存对照，两组反差立刻浮出水面：在注意力层，`30B-A3B` 靠 `32 × 128 = 4096` 撑宽了查询投影（大于 `H = 2048`），KV 头却压到了 `4` 个；到了前馈层，`128` 个专家把静态权重拉高到 `56.87 GiB`，单步却只点亮 `8` 个，每 token 全层 KV cache 反而比 `8B` 少了整整三分之一：
+把 `Qwen3-8B` 与 `Qwen3-30B-A3B` 并排画成结构与显存对照，两组反差立刻浮现：注意力层里 `30B-A3B` 靠 `32 × 128 = 4096` 撑宽了查询投影，却把 KV 头压到了 `4` 个；前馈层里 `128` 个专家把静态权重推高到 `56.87 GiB`（超过 `910B3` 单卡默认预算），单步却只点亮 `8` 个，每 token 全层 KV cache 反而比 `8B` 省了三分之一：
 
 ```wiki-diagram
 file: hf-qwen3-dense-vs-moe-anatomy
 ```
 
-标准因果语言模型的总参数，就是前端词嵌入、$L$ 层注意力与前馈、末层归一化 `model.norm` 以及独立 `lm_head` 五项之和（当 `tie_word_embeddings` 为 `false` 时 $P_{\text{lm\_head}} = H \times V$，共享时为 `0`）：
+标准因果语言模型的总参数，由首端词嵌入、$L$ 层注意力与前馈、末层归一化 `model.norm` 以及独立 `lm_head` 五项相加（当 `tie_word_embeddings` 为 `false` 时 $P_{\text{lm\_head}} = H \times V$，共享时为 `0`）：
 
 $$P_{\text{total}} = V \times H + L \times \bigl(P_{\text{attn}} + P_{\text{ffn}}\bigr) + H + P_{\text{lm\_head}}$$
 
-而每个 token 在全部 $L$ 层新占用的 KV cache 字节数，只跟 K/V 两份张量、层数 $L$、KV 头数 $n_{\text{kv}}$、单头维度 $d_h$ 和精度字节数 $\text{bytes}$（BF16 为 `2`）有关，跟专家总数或词表大小毫无关系：
+标准 GQA / MHA 下，每个 token 在全部 $L$ 层新占用的 KV cache 字节数只跟 K/V 两份张量、层数 $L$、KV 头数 $n_{\text{kv}}$、单头维度 $d_h$ 和精度字节数 $\text{bytes}$（BF16 为 `2`）有关，与专家总数和词表大小无关：
 
 $$\text{KV}_{\text{token}} = 2 \times L \times n_{\text{kv}} \times d_h \times \text{bytes}$$
 
-把两款模型的真实数字代进去，逐模块对账如下（`Qwen3-30B-A3B` 的 `q/o_proj` 按 `32 × 128 = 4,096` 算，显存按全部 `128` 个专家驻留计，单步计算按 `8` 个激活专家计）：
+把两款模型的真实数字代进去逐模块对账（`Qwen3-30B-A3B` 的 `q/o_proj` 按 `32 × 128 = 4,096` 算，显存按全部 `128` 个专家常驻计，单步计算按 `8` 个激活专家计）：
 
 | 拆解模块与静态指标 | `Qwen3-8B`（稠密 36 层，`H = 4,096`） | `Qwen3-30B-A3B`（稀疏 MoE 48 层，`H = 2,048`） |
 | --- | --- | --- |
@@ -237,15 +241,23 @@ $$\text{KV}_{\text{token}} = 2 \times L \times n_{\text{kv}} \times d_h \times \
 | 单层每 token BF16 KV cache | `4,096 B`（`2 × 8 × 128 × 2 B`） | `2,048 B`（`2 × 4 × 128 × 2 B`） |
 | 全模型每 token BF16 KV cache | **`144.0 KiB`**（`36` 层） | **`96.0 KiB`**（`48` 层） |
 
-算清这两本账，开机前就能先敲定大致的并行切分策略（完整切分与通信账见 [张量并行 TP](tensor-parallel.md)、[数据并行 DP](data-parallel.md) 与 [专家并行 EP](expert-parallel.md)）：
+#### 从静态目录账到 Ascend 910B3 真机落盘：为什么静态账只是下界？
 
-| 你的显存账与部署场景 | 推荐优先试的并行组合 | 背后的显存与通信考量 |
+手算完 `config.json` 后，最容易犯的一个错是拿 `56.87 GiB < 64 GiB` 就以为 `Qwen3-30B-A3B` 能在单张 `64 GiB` 昇腾卡上跑起来。对照 [Ascend 910B3 真机实测基线](../sources/ascend-910b3-measured-baseline.md)，静态目录账与真机之间隔着三道现实差额：
+
+1. **可用显存基数不是标称 `64 GiB`**：`Ascend 910B3` 板卡标称 `65,536 MB`，但底层驱动与运行时预留后，进程通过 `acl.rt.get_mem_info` 看到的可用总量只有 **`60.96 GiB`**。乘以 `v0.30.0` 默认显存水位 `0.92`，单卡预算线只有 `56.08 GiB`——连 `Qwen3-30B-A3B` 的 `56.87 GiB` 纯权重都塞不下，更别提给激活峰值与 KV 池留空间。
+2. **真机加载权重略高于静态公式，且还有另外三块运行时占用**：在 `910B3` 真机上，`Qwen3-8B` 单卡实测加载权重 **`15.29 GiB`**，比静态 `15.26 GiB` 多出的 `0.03 GiB` 来自对齐与辅助张量。在 `u = 0.85` 下扣除激活峰值与 `0.03 GiB` 非 Torch 底噪后，实测切出 **`36.29 GiB`** KV 池（`264,192 tokens`），切完 KV 后录 ACL Graph 再从预算外吃掉 `2.59 GiB`。`Qwen3-30B-A3B` 扩到四卡 `TP=4+EP=4` 后，单卡实测权重 **`14.27 GiB`**，略高于 `56.87 ÷ 4 = 14.22 GiB`，因为路由和归一化等非切分张量会在各卡复制；此时多卡 HCCL 底噪 `non_torch` 涨到 `0.45 GiB`，`u = 0.88` 实测切出 `38.73 GiB` KV 池。继续扩到八卡 `DP=2+TP=4+EP=8` 后，单卡权重再腰斩至 **`7.52 GiB`**，完整七级显存账见 [KV cache 显存预算](kv-cache-memory-profiling.md) 与 [核心参数调优](core-cli-params.md)。
+3. **非标准 GQA 架构不能硬套上面的静态公式**：遇到 **MLA** 模型（如 DeepSeek 系列），单层每 token KV 压缩为单潜向量头 `(kv_lora_rank + qk_rope_head_dim) × bytes`（全模型乘以层数 $L$），且 TP 无法切分（见 [MLA](mla.md)）；遇到混合线性注意力模型（如 KDA/Mamba），线性层按并发序列占固定递推态而非按 token 增长；多模态模型还需额外算上 `vision_config` 视觉塔权重与特征缓存；量化模型除主体权重外，还要计入分组缩放因子以及未量化层（`embed_tokens`、`lm_head` 与 `ignored_layers`）。
+
+算清静态账与真机边界，就能在开机前先定下第一版并行方案（完整切分与通信代价见 [张量并行 TP](tensor-parallel.md)、[数据并行 DP](data-parallel.md) 与 [专家并行 EP](expert-parallel.md)）：
+
+| 你的静态账与部署场景 | 推荐优先试的并行组合 | 背后的显存与通信考量 |
 | --- | --- | --- |
-| **单卡装得下且余量充足**（如 `64 GiB` 卡跑 `Qwen3-8B` BF16 `15.26 GiB`） | **单卡 `TP=1`**；多卡扩吞吐优先跑多副本 **`DP`**，不要盲目拉 `TP=8` | 单卡零跨卡通信；小模型强拉高 `TP` 会引入每层 `All-Reduce`（跨卡全局归约求和）同步延迟，反而拖慢速度 |
-| **单卡装不下稠密模型**（如 `32 GiB` 卡跑 `32B` 稠密权重） | 机内最小够装的 **`TP=2` 或 `TP=4`**（走机内高速互联） | 按卡数均摊权重与 `KV` 头（注意 `TP > n_kv` 时 `KV` 头会在卡间复制，不再继续省 `KV`） |
-| **稀疏混合专家模型**（如 `Qwen3-30B-A3B` BF16 `56.87 GiB`） | 多卡开启 **`--enable-expert-parallel`**（如 `TP=4+EP=4` 或 `DP=2+TP=4+EP=8`） | 路由专家按 `EP` 整份分散到各卡，注意力层按 `DP × TP` 分组独立承接并发请求 |
+| **单卡装得下且余量充足**（如 `910B3` 跑 `Qwen3-8B` BF16 `15.26 GiB`） | **单卡 `TP=1`**；多卡扩吞吐优先跑多副本 **`DP`**，不要盲目拉高 `TP` | 单卡零跨卡通信；`910B3` 实测 `Qwen3-8B` 拉高 `TP=1→8` 会因跨卡 `All-Reduce` 与非连续 KV 复制反而拖慢 `TPOT` |
+| **单卡装不下稠密模型**（如 `910B3` 跑 `72B` 稠密权重） | 优先先上量化（ModelSlim `W8A8`），再选机内最小够装的 **`TP=2` / `TP=4`** | 按卡数均摊权重与 `KV` 头（注意 `TP > n_kv` 时 `KV` 头会在卡间复制，不再继续省 `KV`） |
+| **稀疏混合专家模型**（如 `Qwen3-30B-A3B` BF16 `56.87 GiB`） | 多卡开启 **`--enable-expert-parallel`**（如 `TP=4+EP=4` 或 `DP=2+TP=4+EP=8`） | 路由专家按 `EP` 分散到各卡均摊大头权重，注意力层按 `DP × TP` 分组独立承接并发 |
 
-不用自己按计算器，直接在下方快速初筛台试填参数，或者打开完整版 [部署算账台](#/tools?tab=calculator) 输入目标模型的 `config.json` 字段与并发长度，算清每张卡的权重与 KV 预算后，还能一键把方案送入 3D 硬件装机视图（`#/hardware?deploy=...`），直观透视整机每张 NPU 卡的实时显存水位：
+不用自己按计算器，直接在下方快速初筛台试填字段，或打开完整版 [部署算账台](#/tools?tab=calculator) 输入目标模型的 `config.json` 与并发长度，算清每张卡的权重与 KV 预算后，还能一键送入 3D 硬件装机视图（`#/hardware?deploy=...`）查看整机显存水位：
 
 ```wiki-tool
 tool: deploy-calculator
@@ -255,43 +267,41 @@ summary: 对照 config.json 的层数、隐藏维度、KV 头数与 dtype，快�
 model: Qwen3-8B
 ```
 
-## 躲在另外四份配置文件里的首启暗坑
+## 按危害分级排雷：目录级暗坑与上线前 5 秒自检
 
-不少启动报错或输出诡异，罪魁祸首并不在 `config.json`，而是藏在同目录的另外四份轻量文件里。先看下面这张四象限排查图，把四个暗坑的触发路径和表象一次摸清：
+除了 `config.json` 里的维度和量化陷阱，另外四份轻量文件同样藏着高频首启雷区。先看下面这张四象限排查图，把四类非 `config.json` 文件的触发链摸清：
 
 ```wiki-diagram
 file: hf-fig-four-hidden-traps
 ```
 
-1. **`chat_template` 缺模板导致对话接口拒单**：引擎会按四级优先级顺次找对话模板——先看命令行 `--chat-template`，再试多模态 `AutoProcessor`（仅在未手动传模板且未开工具调用时），接着读分词器 `AutoTokenizer`（来自 `tokenizer_config.json` 或独立 `chat_template.jinja`），最后尝试按模型名回落内置模板。如果四级全空（裸预训练权重很常见），服务能正常拉起，但一收到 `/v1/chat/completions` 就会报模板解析失败。
-2. **`tokenizer_config.json` 的 `model_max_length` 静默截短上下文**：哪怕 `config.json` 写着 `max_position_embeddings = 40960`，引擎确定默认上下文上限时仍会和分词器的 `model_max_length` 取较小值（$\min(\text{derived\_max\_model\_len}, \text{model\_max\_length})$）。要是打包者手滑填了个 `4096` 或 `8192`，上下文就会被无声砍半；此时手动传更大的 `--max-model-len` 会直接抛 `ValueError`，必须修正该字段或在确认安全后通过 `VLLM_ALLOW_LONG_MAX_MODEL_LEN=1` 放行。
-3. **`model.safetensors.index.json` 缺片立停与防重去重**：多片切分权重加载前，引擎会把 `weight_map` 登记的分片名单和磁盘文件对一遍，断点续传只要漏掉任意一片就立刻抛 `FileNotFoundError`。如果目录里混放了合并权重 `consolidated*.safetensors` 和分片文件，引擎也全靠这份索引筛除重复项，千万别误删。
-4. **`generation_config.json` 静默接管采样与追加停词**：请求里没写 `temperature`、`top_p`、`top_k` 或 `repetition_penalty` 时，引擎默认照搬 `generation_config.json`（文件不存在时尝试从 `config.json` 构造），想彻底切回框架默认须在启动时加 `--generation-config vllm`。更隐蔽的是停词：只要没设 `ignore_eos=True`，文件里附带的额外 `eos_token_id` 会和请求传入的 `stop_token_ids` **取并集**，光改请求里的停词列表挡不住它提前截断（详见 [采样与解码](sampling.md)）。
+把整个模型目录的所有常见暗坑按**线上排查成本从高到低**排成三档，上线前对照扫一遍即可：
 
-## 生产边界与防坑速查表
+**第一档（最危险 · 不报错的静默改变）**
 
-| 上线前检查项 | 常见踩坑症状 | 根因与成立边界 | 首选修复动作 |
-| --- | --- | --- | --- |
-| `head_dim` 显式字段 | `Qwen3-30B-A3B` 预算看似充裕，上机却莫名 OOM（显存溢出） | `H = 2048`、`n_q = 32` 但显式 `head_dim = 128`，按 `H / n_q = 64` 估算会把注意力权重与 KV cache 算少一半 | 先读显式 `head_dim > 0`，再带入 [部署算账台](#/tools?tab=calculator) 复核显存水位 |
-| `tokenizer_config.json` | 40K 模型聊到 4K/8K 就被截断，传大 `--max-model-len` 报错 | `_get_and_verify_max_len` 与分词器 `model_max_length` 取较小值 | 核对并修正 `model_max_length`，或确认安全后配 `VLLM_ALLOW_LONG_MAX_MODEL_LEN=1` |
-| 原生 `FP8` 量化目录 | 启动即抛 `NotImplementedError` 拒载 | 昇腾 `AscendFp8Config` 仅接纳带 `weight_block_size` 且 `activation_scheme == "dynamic"` 的分块动态 FP8 | 改用昇腾 ModelSlim（生成 `quant_model_description.json`）或 `llm-compressor` 重新量化 |
-| `tie_word_embeddings` 错配 | 旧版微调模型生成乱码或质量骤降 | 配置写 `true` 但权重带独立 `lm_head`；`v0.30.0+` 已加加载前探测解绑保护，旧版会静默丢弃 | 保持 `v0.30.0+` 主基线，并在上线前用目录自检脚本核对字段与权重键名 |
-| `generation_config.json` | 不传采样参数时回复发散或提前吐停词 | 请求缺省时静默沿用出厂参数，且文件内 `eos_token_id` 与请求停词取并集 | 需要框架统一默认行为时加 `--generation-config vllm`，或按需显式传 `ignore_eos=True` |
+- **原生分块 FP8 在 A2/A3 上静默反量化回 BF16**：在 `v0.30.0` 下，符合逐块 + 动态激活格式的原生 FP8 在 A2/A3 上不会报错，而是加载后静默还原成 BF16，权重显存瞬间翻倍（`v0.34.0` 起改为直接抛 `NotImplementedError` 拦截）。
+- **`tokenizer_config.json` 的 `model_max_length` 静默截短上下文**：哪怕 `config.json` 写着 `max_position_embeddings = 40960`，启动配置 `ModelConfig` 推导默认上下文上限时仍会与分词器的 `model_max_length` 取较小值。一旦打包者误填 `4096` 或 `8192`，默认上下文就被无声砍掉一大截。更棘手的是，绝大多数模型（含 Qwen3）的 `config.json` 里并没有独立的 `model_max_length` 键，此时哪怕你在命令行硬传 `--max-model-len 40960` 依然会抛 `ValueError`，必须直接修正 `tokenizer_config.json`，或在确认模型原生支持长度安全后设 `VLLM_ALLOW_LONG_MAX_MODEL_LEN=1` 放行。
+- **`generation_config.json` 静默接管采样与追加停词**：请求里没写 `temperature`、`top_p`、`top_k`、`min_p`、`repetition_penalty` 或 `max_tokens`（对应 `max_new_tokens`）时，前端 `API Server` 默认沿用 `generation_config.json`（文件不存在时尝试从 `config.json` 构造），想切回框架中性默认须加 `--generation-config vllm`。但要注意**停词与采样是两条独立路径**：即使传了 `--generation-config vllm`，`InputProcessor` 仍会读取 `generation_config.json` 里的额外 `eos_token_id`，只要请求没设 `ignore_eos=True`，它就会和请求里的 `stop_token_ids` **取并集**（详见 [采样与解码](sampling.md)）。
 
+**第二档（启动不拦 · 接口期报错）**
 
-## 对照源码
+- **`chat_template` 缺失导致对话接口拒单**：前端 `Renderer` 按四级顺序找对话模板——① 命令行 `--chat-template` → ② 多模态 `AutoProcessor`（仅在未传自定义模板且未开工具调用 `tools` 时） → ③ 分词器 `AutoTokenizer`（来自 `tokenizer_config.json` 或独立 `chat_template.jinja`） → ④ vLLM 内置模型名回落。四级全空（裸预训练模型很常见）时服务照常拉起，但一收到 `/v1/chat/completions` 就会报模板解析失败。
 
-### 怎么排查目录问题
+**第三档（启动期硬拦截）**
 
-在本地模型目录下，用只读命令几秒钟就能把关键字段一次打印齐，确认无误后再拉起 `vllm serve`：
+- **`model.safetensors.index.json` 缺片立停与防重去重**：多片权重加载前，`NPUWorker` 会把索引里 `weight_map` 登记的分片清单与磁盘文件逐一比对，断点续传少下任意一片立刻抛 `FileNotFoundError`。目录同时混放合并文件 `consolidated*.safetensors` 与分片文件时，也全靠这份索引剔除重复项，切勿手滑删掉。
+- **配置缺失或原生 FP8 格式不符**：目录缺少 `config.json`（或 Mistral `params.json`）直接报 `ValueError`；原生 FP8 缺少 `weight_block_size` 或 `activation_scheme != "dynamic"` 启动校验直接抛 `NotImplementedError`。
+
+**上线前 5 秒本地自检配方（复制即跑）**
+
+在本地模型目录下运行下面这段只读命令，几秒钟就能把核心架构字段、量化路径、上下文截断、模板、出厂采样与缺片一次查齐：
 
 ```bash
-# 1. 查看 JSON 元数据、量化描述文件与分片是否完整
 ls -lh *.json *.jinja *.safetensors 2>/dev/null
 
-# 2. 检查架构、尺寸、head_dim、dtype、MoE 与量化字段
 python3 -c '
-import json
+import json, os
+
 c = json.load(open("config.json"))
 tc = c.get("text_config", c)
 keys = [
@@ -299,18 +309,16 @@ keys = [
     "num_attention_heads", "num_key_value_heads", "head_dim",
     "intermediate_size", "num_experts", "num_experts_per_tok",
     "moe_intermediate_size", "vocab_size", "tie_word_embeddings",
-    "max_position_embeddings", "rope_scaling", "torch_dtype", "dtype",
-    "quantization_config",
+    "max_position_embeddings", "rope_scaling", "rope_parameters",
+    "torch_dtype", "dtype", "quantization_config",
 ]
-print({k: tc.get(k, c.get(k)) for k in keys if k in tc or k in c})
-'
+print("config:", {k: tc.get(k, c.get(k)) for k in keys if k in tc or k in c})
+print("modelslim_desc:", os.path.exists("quant_model_description.json"))
 
-# 3. 检查分词最大长度截断、chat_template、默认采样参数与分片索引缺失
-python3 -c '
-import json, os
 if os.path.exists("tokenizer_config.json"):
     t = json.load(open("tokenizer_config.json"))
-    print("tokenizer model_max_length:", t.get("model_max_length"), "has chat_template:", bool(t.get("chat_template")))
+    has_tpl = bool(t.get("chat_template")) or os.path.exists("chat_template.jinja")
+    print("tokenizer model_max_length:", t.get("model_max_length"), "has_chat_template:", has_tpl)
 if os.path.exists("generation_config.json"):
     print("generation_config:", json.load(open("generation_config.json")))
 if os.path.exists("model.safetensors.index.json"):
@@ -321,10 +329,26 @@ if os.path.exists("model.safetensors.index.json"):
 '
 ```
 
-### 源码位置
+- **核对要点**：重点盯四处——① `head_dim` 是否显式大于 `hidden_size // num_attention_heads`；② A2/A3 上是否误拿了 `"quant_method": "fp8"`（或有 `quant_model_description.json` 会自动走 `ascend`）；③ `tokenizer model_max_length` 是否小于 `max_position_embeddings` 且 `has_chat_template` 为 `True`；④ `missing` 必须为空列表 `[]`。核对无误后，下一站进入[昇腾新模型上线](ascend-model-onboarding.md)与[环境与启动](ascend-env-and-serve.md)拉起服务。
 
-- **模型支持清单与配置读取入口**：上游支持模型文档说明架构注册约定[S1]，昇腾支持矩阵文档汇总硬件与精度约束[S2]；`get_config` 识别 `config.json` / `params.json` / `hf_quant_config.json` 并按 `model_type` 补齐 `architectures`[C4]；缺 `dtype` 时由 `get_torch_dtype` 扫描 `.safetensors` 文件头推断[C3]；`get_hf_text_config` 剥壳多模态 `text_config`，`try_get_generation_config` 读取出厂采样与额外停词[C5]。
-- **维度优先级、解绑保护与上下文上限**：`ModelArchConfigConvertorBase.get_head_size` 优先采用显式 `head_dim`（避免 `Qwen3-30B-A3B` 算错两倍）[C6]；`maybe_untie_word_embeddings` 在检查点含独立 `lm_head` 时先解绑加载再核验[C7]；`_resolve_auto_dtype` 与 `_get_and_verify_dtype` 处理自动降精度[C8]；`_get_and_verify_max_len` 与 `tokenizer_config.json["model_max_length"]` 取较小值并区分 `rope_scaling` 缩放规则[C9]。
-- **Qwen3 模型层、分片索引与对话模板**：`Qwen3Attention` 依 `head_dim` 构造 Q/K/V 投影与归一化[C12]；`Qwen3MoeDecoderLayer` 依 `mlp_only_layers` 与 `decoder_sparse_step` 决定 MoE 或稠密 MLP[C13]；`filter_duplicate_safetensors_files` 校验 `model.safetensors.index.json` 缺片与混合文件去重[C10]；`resolve_chat_template` 按四级顺序解析对话模板[C11]。
-- **昇腾原生 FP8 门禁**：`AscendFp8Config._verify_block_quantization` 强制校验 `weight_block_size` 与动态激活，否则抛 `NotImplementedError` 拦截[C14]。
-- **算账推导与成立边界**：`Qwen3-8B`（`8.19B` 参数 / `15.26 GiB` BF16 权重 / `144.0 KiB` 每 token KV）[D]、`Qwen3-30B-A3B`（`30.53B` 总参 / `3.35B` 激活 / `56.87 GiB` BF16 权重 / `96.0 KiB` 每 token KV）[D] 与 `Qwen3-0.6B`（`0.60B` 参数 / 共享词表节省 `155,582,464` 参数）[D] 均按 `config.json` 张量形状静态展开；字节账目基于 BF16 每参数 2 字节且不含运行时激活、算子工作区与框架预留的静态假设[A]；缺失分片或非逐块 FP8 均在进入前向计算前被校验拦截[I]。
+## 生产边界与防坑速查表
+
+| 上线前检查项 | 常见踩坑症状 | 根因与成立边界 | 首选修复动作 |
+| --- | --- | --- | --- |
+| `head_dim` 显式字段 | `Qwen3-30B-A3B` 预算看似充裕，上机却莫名 OOM | `H = 2048`、`n_q = 32` 但显式 `head_dim = 128`，按 `H / n_q = 64` 估算会把注意力权重与 KV cache 算少一半 | 先读显式 `head_dim > 0`，再带入 [部署算账台](#/tools?tab=calculator) 对照 `910B3` 可见 `60.96 GiB` 复核 |
+| 原生 `FP8` 量化目录 | 启动抛 `NotImplementedError`，或在 A2/A3 上权重显存翻倍 | 缺 `weight_block_size` 或非 `dynamic` 激活直接拒载；合法分块 FP8 在 `v0.30.0` 下仅 `950` 转 `MXFP8`，A2/A3 会静默反量化回 `BF16`（`v0.34.0+` 改为直接拒载） | A2/A3 改用 BF16 原版，或用 ModelSlim（`--quantization ascend`）/ `llm-compressor` 重新量化 |
+| `tokenizer_config.json` | 40K 模型聊到 4K/8K 就截断，手传大 `--max-model-len` 仍报错 | 推导长度与分词器 `model_max_length` 取小值；普通 `config.json` 无独立 `model_max_length` 键时超限抛 `ValueError` | 核对并修正 `tokenizer_config.json` 的 `model_max_length`，或确认安全后配 `VLLM_ALLOW_LONG_MAX_MODEL_LEN=1` |
+| `generation_config.json` | 不传采样参数时回复发散，或加了 `--generation-config vllm` 仍提前停 | 默认沿用出厂采样参数（`--generation-config vllm` 仅重置采样默认）；额外 `eos_token_id` 仍会与请求 `stop_token_ids` 取并集 | 统一默认采样加 `--generation-config vllm`；跳过额外停词须在请求传 `ignore_eos=True` |
+| `tie_word_embeddings` 错配 | 旧版微调模型生成乱码或质量骤降 | 配置写 `true` 但权重含独立 `lm_head`；`v0.30.0+` 已加加载前探测解绑保护，旧版会静默丢弃 | 保持 `v0.30.0+` 主基线，上线前用目录自检脚本核对字段与权重键名 |
+| `index.json` 与对话模板 | 断点续传缺片报 `FileNotFoundError`，或聊天接口报模板失败 | `weight_map` 校验分片并去重合并文件；四级 `chat_template` 回落全空时启动不拦、请求时报错 | 补全缺失分片且勿删 `index.json`；裸预训练模型手动传 `--chat-template` |
+
+## 对照源码
+
+本页默认主基线为 `v0.30.0`（`vllm@ced6857a` + `vllm-ascend@c09d3e20`），跨 `v0.32.0rc`、`v0.34.0` 与 `main` 的四版本演进差异由文末版本切片补充：
+
+- **模型支持清单与配置读取入口**：上游支持模型文档说明架构注册约定[S1]，昇腾支持矩阵文档汇总硬件与精度约束[S2]；`get_config` 识别 `config.json` / `params.json` / `hf_quant_config.json` 并按 `model_type` 查 `MODEL_MAPPING_NAMES` 补齐 `architectures`[C4]；缺 `dtype` 时依次检查子配置并由 `get_torch_dtype` 扫描 `.safetensors` 文件头按 `common_broadcastable_dtype` 反推[C3]；`get_hf_text_config` 剥壳多模态 `text_config`，`try_get_generation_config` 读取出厂采样与额外停词[C5]。
+- **维度优先级、解绑保护、精度与上下文上限**：`ModelArchConfigConvertorBase.get_head_size` 优先采用显式 `head_dim > 0`（避免 `Qwen3-30B-A3B` 算错两倍）[C6]；`maybe_untie_word_embeddings` 在检查点含独立 `lm_head` 时先解绑加载再按值核验[C7]；`_resolve_auto_dtype` 与 `_get_and_verify_dtype` 处理自动降精度[C9]；`_get_and_verify_max_len` 与 `tokenizer_config.json["model_max_length"]` 取小值、区分 `rope_scaling` / `rope_parameters` 缩放家族，并在无 `hf_config.model_max_length` 余量且未设 `VLLM_ALLOW_LONG_MAX_MODEL_LEN=1` 时抛 `ValueError`[C10]。
+- **出厂采样覆写与额外停词并集**：`ModelConfig.try_get_generation_config` 在 `generation_config` 为 `"auto"` 或 `"vllm"` 时均会读取目录中的 `generation_config.json`，而 `get_diff_sampling_param` 仅在非 `"vllm"` 时应用 `temperature`、`top_p`、`top_k`、`min_p`、`repetition_penalty`、`max_new_tokens` 的默认覆写[C8]；`SamplingParams.update_from_generation_config` 则持续将读取到的额外 `eos_token_id` 在 `not ignore_eos` 时与请求 `stop_token_ids` 取并集[C11]。
+- **Qwen3 模型层、分片索引与对话模板**：`Qwen3Attention` 依 `head_dim` 构造 Q/K/V 投影与归一化[C14]；`Qwen3MoeDecoderLayer` 依 `mlp_only_layers` 与 `decoder_sparse_step` 决定 MoE 或稠密 MLP[C15]；`filter_duplicate_safetensors_files` 校验 `model.safetensors.index.json` 缺片与混合文件去重[C12]；`resolve_chat_template` 按四级顺序解析对话模板[C13]。
+- **昇腾原生 FP8 门禁与硬件分流**：`AscendFp8Config._verify_block_quantization` 强制校验 `weight_block_size` 与 `activation_scheme == "dynamic"`，否则抛 `NotImplementedError`[C16]；`AscendFp8BlockLinearMethod` 在 `v0.30.0` 下仅 `Ascend 950` 重定量为 `MXFP8`，在 A2/A3 上反量化回模型浮点精度跑普通 GEMM[C17]。
+- **算账推导与成立边界**：`Qwen3-8B`（`8.19B` 参数 / `15.26 GiB` BF16 权重 / `144.0 KiB` 每 token KV）[D]、`Qwen3-30B-A3B`（`30.53B` 总参 / `3.35B` 激活 / `56.87 GiB` BF16 权重 / `96.0 KiB` 每 token KV）[D] 与 `Qwen3-0.6B`（`0.60B` 参数 / 共享词表节省 `155,582,464` 参数）[D] 均按 `config.json` 张量形状静态展开；字节账目基于 BF16 每参数 2 字节且不含运行时激活、算子工作区与框架预留的静态假设[A]；`910B3` 可见 `60.96 GiB` 及单卡/多卡真机权重与 KV 实测数据均采自[Ascend 910B3 真机实测基线](../sources/ascend-910b3-measured-baseline.md)，缺失分片或非逐块 FP8 均在进入前向计算前被校验拦截[I]。

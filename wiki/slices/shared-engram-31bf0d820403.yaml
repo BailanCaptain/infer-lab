@@ -5,16 +5,16 @@ versions:
   - releases/v0.32.0rc
   - releases/v0.34.0
   - main
-updated: "2026-12-02"
+updated: "2026-12-06"
 summary: >-
-  v0.30.0 与 v0.32.0rc 仅支持单实例本地 Engram，尚未引入 `shared_engram`；v0.34.0 起正式引入包含六个子键的 `SharedEngramConfig`，支持 Atlas A3 MemFabric BM 共享内存与 Atlas A2/A5 HIXL RDMA/UB 远程取行，main 保持一致。
+  v0.30.0 与 v0.32.0rc 仅支持单实例本地 Engram，尚未引入 `shared_engram`；v0.34.0 起正式引入包含六个子键的 `SharedEngramConfig`，支持 Atlas A3 MemFabric BM 共享内存与 Atlas A2/A5 HIXL RDMA/UB 远程取行；main 进一步将单地址 `endpoint` 升级为多 Owner 分片列表 `endpoints`（保留旧键兼容转换）。
 matrix:
   - aspect: 顶层字段与六子键配置类
     cells:
       releases/v0.30.0: "无此字段（标准环境拒收未知键）"
       releases/v0.32.0rc: "无此字段（标准环境拒收未知键）"
       releases/v0.34.0: "`AscendConfig.shared_engram: SharedEngramConfig | None = None` (`#L668`)，含 `backend`/`endpoint`/`capacity`/`library_path`/`listen_port`/`local_comm_res` 六个子键 [C3]"
-      main: "同 `v0.34.0` (`#L668`)"
+      main: "`AscendConfig.shared_engram` (`#L683`) 将 `endpoint: str` 升级为去重非空列表 `endpoints: list[str]` 以支持多 Owner 分片，同时自动兼容旧单串 `endpoint`（不可与 `endpoints` 同时指定）[C9]"
   - aspect: 启动期跨配置与并行校验
     cells:
       releases/v0.30.0: "—"
@@ -33,14 +33,15 @@ notes: |
 sources:
   - "vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L565-L585"
   - "vllm-ascend@8b228fa5:vllm_ascend/ascend_config.py#L585-L610"
-  - "vllm-ascend@7f89bbb5:vllm_ascend/ascend_config.py#L668"
-  - "vllm-ascend@7f89bbb5:vllm_ascend/ascend_config.py#L456-L490"
-  - "vllm-ascend@7f89bbb5:vllm_ascend/ascend_config.py#L810-L828"
-  - "vllm-ascend@7f89bbb5:vllm_ascend/models/deepseek_v41/model.py#L1265-L1296"
-  - "vllm-ascend@7f89bbb5:vllm_ascend/models/deepseek_v41/engram/shared_rdma.py#L28-L55"
-  - "vllm-ascend@7f89bbb5:vllm_ascend/platform.py#L2431-L2445"
-  - "vllm-ascend@9228f19e:vllm_ascend/ascend_config.py#L668"
-  - "vllm-ascend@9228f19e:vllm_ascend/ascend_config.py#L810-L828"
+  - "vllm-ascend@4fdaeb39:vllm_ascend/ascend_config.py#L668"
+  - "vllm-ascend@4fdaeb39:vllm_ascend/ascend_config.py#L456-L490"
+  - "vllm-ascend@4fdaeb39:vllm_ascend/ascend_config.py#L810-L828"
+  - "vllm-ascend@4fdaeb39:vllm_ascend/models/deepseek_v41/model.py#L1265-L1296"
+  - "vllm-ascend@4fdaeb39:vllm_ascend/models/deepseek_v41/engram/shared_rdma.py#L28-L55"
+  - "vllm-ascend@4fdaeb39:vllm_ascend/platform.py#L2431-L2445"
+  - "vllm-ascend@d9945916:vllm_ascend/ascend_config.py#L455-L508"
+  - "vllm-ascend@d9945916:vllm_ascend/ascend_config.py#L683"
+  - "vllm-ascend@d9945916:vllm_ascend/ascend_config.py#L828-L846"
 verified:
   - releases/v0.30.0
   - releases/v0.32.0rc

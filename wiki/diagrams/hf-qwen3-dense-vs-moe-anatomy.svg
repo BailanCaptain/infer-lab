@@ -67,7 +67,7 @@
   <text x="811" y="274" text-anchor="middle" font-size="13.5" font-weight="700" fill="#b54237">常驻 56.87 GiB</text>
   <rect x="736" y="294" width="150" height="38" rx="6" fill="#fff4cf" stroke="#c78300" stroke-width="1.3"/>
   <text x="811" y="318" text-anchor="middle" font-size="13.5" font-weight="700" fill="#936300">激活仅 3.35B</text>
-  <text x="466" y="366" font-size="14" font-weight="700" fill="#17211f">128 专家常驻显存（超 32G）；单步仅 8 专家计算</text>
+  <text x="466" y="366" font-size="14" font-weight="700" fill="#17211f">128 专家常驻显存（超 910B3 预算）；单步仅算 8 专家</text>
 
   <!-- Band 3: Proportional Weight & KV Bars -->
   <text x="16" y="422" font-size="15" font-weight="700" fill="#17211f">③ BF16 权重静态显存对比</text>
@@ -81,8 +81,8 @@
   <rect x="114" y="480" width="184" height="20" rx="4" fill="#b54237"/>
   <text x="308" y="496" font-size="13.5" font-weight="700" fill="#b54237">56.87 GiB (30.5B)</text>
 
-  <line x1="217" y1="436" x2="217" y2="510" stroke="#b54237" stroke-width="1.6" stroke-dasharray="4 3"/>
-  <text x="217" y="534" text-anchor="middle" font-size="13.5" font-weight="700" fill="#b54237">▲ 32 GiB 单卡线（30B-A3B 单卡装不下）</text>
+  <line x1="295" y1="436" x2="295" y2="510" stroke="#b54237" stroke-width="1.6" stroke-dasharray="4 3"/>
+  <text x="225" y="534" text-anchor="middle" font-size="13.5" font-weight="700" fill="#b54237">▲ 910B3 默认预算 56.08 GiB（单卡装不下）</text>
 
   <text x="466" y="422" font-size="15" font-weight="700" fill="#17211f">每 token 全层 BF16 KV cache</text>
   <text x="466" y="460" font-family="var(--font-mono)" font-size="13.5" font-weight="700" fill="#17211f">Qwen3-8B</text>
@@ -94,5 +94,5 @@
   <rect x="562" y="480" width="96" height="20" rx="4" fill="#087f73"/>
   <text x="716" y="496" font-size="13.5" font-weight="700" fill="#087f73">96.0 KiB (4头×48层)</text>
 
-  <text x="675" y="534" text-anchor="middle" font-size="13.5" font-weight="700" fill="#087f73">KV 头减半（8→4）使单 token 缓存反省 1/3</text>
+  <text x="675" y="534" text-anchor="middle" font-size="13.5" font-weight="700" fill="#087f73">KV 头减半（8→4）使单 token 缓存反而省 1/3</text>
 </svg>

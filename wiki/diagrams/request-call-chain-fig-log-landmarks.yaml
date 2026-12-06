@@ -10,5 +10,5 @@ pins:
     symbols: [collective_rpc]
   - source: vllm-ascend@c09d3e20:vllm_ascend/worker/worker.py#L498-L518
     symbols: [init_device]
-  - source: vllm-ascend@7f89bbb5:vllm_ascend/worker/worker.py#L670-L698
+  - source: vllm-ascend@4fdaeb39:vllm_ascend/worker/worker.py#L682-L710
     symbols: [_make_model_runner, MMEncoderModelRunner]

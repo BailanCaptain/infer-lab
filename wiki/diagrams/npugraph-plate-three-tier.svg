@@ -73,7 +73,7 @@
     <circle cx="472" cy="492" r="12" fill="#9a4b86"/>
     <text x="472" y="496.5" text-anchor="middle" font-size="12.5" font-weight="700" fill="#ffffff">5</text>
     <text x="492" y="497" font-size="15" font-weight="700" fill="#17211f">整图档位门控与跟随语义 (非整图静默回落)</text>
-    <text x="492" y="523" font-size="14" fill="#4d5652">须在整图模式 (FULL_DECODE_ONLY)，分段全刷 False</text>
+    <text x="492" y="523" font-size="14" fill="#4d5652">v0.30 仅纯整图保留，v0.34+ 分段也保留</text>
     <text x="492" y="548" font-size="14" fill="#4d5652">v0.30.0 传 <tspan font-family="var(--font-mono)" font-weight="700">enable_static_kernel</tspan> 时 super 跟随</text>
     <text x="492" y="573" font-size="13.5" fill="#7a3a6a">融合改「算什么」，ACL Graph 改「怎么提交」，先合后录</text>
   </g>

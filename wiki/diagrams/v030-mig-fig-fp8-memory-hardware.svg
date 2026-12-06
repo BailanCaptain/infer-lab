@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 478" width="900" height="478" role="img" aria-label="原生分块 FP8 跨卡显存倍增对比、0.90 与 0.92 录图余量条及四家族硬件能力档案矩阵" font-family="var(--font-sans)">
   <title>原生分块 FP8 跨卡命运、显存水位 0.92 余量变化与四家族硬件能力档案</title>
-  <desc>Proportional 1x MXFP8 vs 2x BF16 silent dequant in v0.30.0/v0.32.0rc vs v0.34.0/main NotImplementedError for FP8_BLOCK, 64 GiB 0.90 vs 0.92 capture-margin comparison, and A2/A3/310P/A5 HardwareProfile matrix</desc>
+  <desc>Proportional 1x MXFP8 vs 2x BF16 silent dequant in v0.30.0/v0.32.0rc vs v0.34.0/main NotImplementedError for FP8_BLOCK, 910B3 60.96 GiB 0.90 vs 0.92 capture-margin comparison, and A2/A3/310P/A5 HardwareProfile matrix</desc>
 
   <!-- Section 1: FP8_BLOCK Weight Footprint Proportional Bars -->
   <text x="16" y="26" font-size="16" font-weight="700" fill="#17211f">一、同一份原生分块 FP8 权重（float8 权重 + 分块缩放系数）在不同昇腾卡上的结局</text>
@@ -31,26 +31,26 @@
 
   <line x1="16" y1="222" x2="884" y2="222" stroke="#b8bcb5" stroke-width="1.3" stroke-dasharray="6 4"/>
 
-  <!-- Section 2 Left: 64 GiB 0.90 vs 0.92 Margin Bar -->
-  <text x="16" y="248" font-size="15.5" font-weight="700" fill="#17211f">二、手传 0.90 vs 源码默认 0.92（64 GiB 示意）</text>
+  <!-- Section 2 Left: 910B3 60.96 GiB 0.90 vs 0.92 Margin Bar -->
+  <text x="16" y="248" font-size="15" font-weight="700" fill="#17211f">二、手传 0.90 vs 默认 0.92（910B3 可见 60.96 GiB）</text>
 
   <!-- u = 0.90 bar -->
-  <text x="16" y="278" font-size="13.5" font-weight="700" fill="#065f56">显式传 u = 0.90（生产保守配方）</text>
+  <text x="16" y="278" font-size="13.5" font-weight="700" fill="#065f56">显式传 u = 0.90（预算外余量 6.10 GiB）</text>
   <rect x="16" y="286" width="348" height="36" rx="5" fill="#ddf4ef" stroke="#087f73" stroke-width="1.4"/>
-  <text x="190" y="309" text-anchor="middle" font-size="13.5" font-weight="700" fill="#065f56">规划池 57.60 GiB（90%）</text>
+  <text x="190" y="309" text-anchor="middle" font-size="13.5" font-weight="700" fill="#065f56">规划池 54.86 GiB（90%）</text>
   <rect x="366" y="286" width="52" height="36" rx="5" fill="#e8edff" stroke="#4c65b6" stroke-width="1.4"/>
-  <text x="392" y="309" text-anchor="middle" font-size="13" font-weight="700" fill="#3a4f93">6.4G</text>
+  <text x="392" y="309" text-anchor="middle" font-size="13" font-weight="700" fill="#3a4f93">6.1G</text>
 
   <!-- u = 0.92 bar -->
   <text x="16" y="350" font-size="13.5" font-weight="700" fill="#8f3229">不传默认 u = 0.92（源码真实默认值）</text>
   <rect x="16" y="358" width="358" height="36" rx="5" fill="#fff4cf" stroke="#c78300" stroke-width="1.4"/>
-  <text x="195" y="381" text-anchor="middle" font-size="13.5" font-weight="700" fill="#936300">规划池 58.88 GiB（92%）</text>
+  <text x="195" y="381" text-anchor="middle" font-size="13.5" font-weight="700" fill="#936300">规划池 56.08 GiB（92%）</text>
   <rect x="376" y="358" width="42" height="36" rx="5" fill="#fff0e9" stroke="#b54237" stroke-width="1.5"/>
-  <text x="397" y="381" text-anchor="middle" font-size="13" font-weight="700" fill="#8f3229">5.1G</text>
+  <text x="397" y="381" text-anchor="middle" font-size="12.5" font-weight="700" fill="#8f3229">4.9G</text>
 
   <rect x="16" y="408" width="402" height="54" rx="7" fill="#ece9df" stroke="#b8bcb5" stroke-width="1.2"/>
-  <text x="28" y="431" font-size="13" font-weight="700" fill="#8f3229">较手传 0.90，预算外录图余量缩窄 1.28 GiB</text>
-  <text x="28" y="452" font-size="13" fill="#4d5652">开启整图解码录图或大通信缓冲时建议显式传 0.90</text>
+  <text x="28" y="431" font-size="13" font-weight="700" fill="#8f3229">较手传 0.90，实机预算外录图余量缩窄 1.22 GiB</text>
+  <text x="28" y="452" font-size="13" fill="#4d5652">开大档位整图录图时建议显式压到 0.85~0.90</text>
 
   <!-- Section 2 Right: HardwareProfile 4-Family Matrix -->
   <text x="438" y="248" font-size="15.5" font-weight="700" fill="#17211f">三、HardwareProfile 四家族能力档案</text>

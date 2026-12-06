@@ -88,7 +88,7 @@
       "title": "ACL Graph：捕获、批形状与重复执行",
       "type": "feature",
       "origin": "gap",
-      "summary": "昇腾上把一步前向的设备任务连同地址录成一张图、之后整串一次提交的实现。本页讲清小批 decode 为何等在 Host、图内录了什么与什么进不了图，以 v0.30.0 标准 Qwen3-8B 默认捕获预算（封顶 512）、910B3 真机捕获期 OOM 与扩 TP 图显存实测及视觉编码器图打包走通全链路。",
+      "summary": "ACL Graph 是昇腾在运行期把一步前向的设备任务与固定地址录成整图、之后一次提交整串回放的实现：本页拆解四档模式与三大图路径、固定缓冲与侧流事件更新、视觉编码器图装箱，并结合 910B3 真机 Dense/MoE 录图 OOM 与扩 TP 图显存实测给出避坑配方。",
       "aliases": [
         "ACLGraph",
         "ACL 图",
@@ -128,16 +128,17 @@
         "raw:sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md#L705-L950",
         "raw:sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md#L1466-L1505",
         "raw:sha256-d338b1d1b52f842832501f0d81aa4cf44e91850e104d95c6cea753a6ad052335.md#L1-L807",
-        "vllm-ascend@c09d3e20:vllm_ascend/compilation/acl_graph.py#L66-L319",
-        "vllm-ascend@c09d3e20:vllm_ascend/compilation/breakable_aclgraph.py#L38-L90",
-        "vllm-ascend@c09d3e20:vllm_ascend/worker/worker.py#L905-L955",
-        "vllm-ascend@8b228fa5:vllm_ascend/compilation/acl_graph.py#L225-L319",
+        "vllm-ascend@c09d3e20:vllm_ascend/attention/fa3_v1.py#L50-L60",
+        "vllm-ascend@c09d3e20:vllm_ascend/platform.py#L1313-L1354",
+        "vllm-ascend@c09d3e20:docs/source/getting_started/quick_start/online/qwen3-0.6b-310p.inc.md#L1-L20",
         "vllm-ascend@8b228fa5:vllm_ascend/worker/v2/aclgraph_utils.py#L1-L140",
         "vllm-ascend@8b228fa5:vllm_ascend/worker/worker.py#L990-L1060",
-        "vllm-ascend@7f89bbb5:vllm_ascend/compilation/acl_graph.py#L230-L320",
-        "vllm-ascend@7f89bbb5:vllm_ascend/worker/v2/aclgraph_utils.py#L1-L140",
-        "vllm-ascend@9228f19e:vllm_ascend/compilation/acl_graph.py#L230-L320",
-        "vllm-ascend@9228f19e:vllm_ascend/worker/v2/aclgraph_utils.py#L1-L140"
+        "vllm-ascend@4fdaeb39:vllm_ascend/compilation/acl_graph.py#L230-L325",
+        "vllm-ascend@4fdaeb39:vllm_ascend/worker/v2/aclgraph_utils.py#L84-L245",
+        "vllm-ascend@4fdaeb39:vllm_ascend/platform.py#L1676-L1755",
+        "vllm-ascend@4fdaeb39:docs/source/developer_guide/performance_and_debug/optimization_and_tuning.md#L106-L110",
+        "vllm-ascend@d9945916:vllm_ascend/compilation/acl_graph.py#L230-L325",
+        "vllm-ascend@d9945916:vllm_ascend/platform.py#L1747-L1826"
       ],
       "verified": [
         "releases/v0.30.0",
@@ -185,7 +186,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-02",
+      "updated": "2026-12-06",
       "file": "concepts/acl-graph.md",
       "backlinks": [
         {
@@ -239,6 +240,11 @@
           "note": "第二个生效点在 ACL Graph 捕获期：将模型执行体框入 scope，录完再提交 super_kernel_optimize"
         },
         {
+          "from": "finegrained-tp-config-05b83fcdcf7d",
+          "kind": "enables",
+          "note": "跨 DP 集合通信要求所有 Rank 每步 token 数一致，因此图模式子键依赖 ACLGraph 捕获上限覆盖最大解码步长"
+        },
+        {
           "from": "lora",
           "kind": "enables",
           "note": "批次是否带适配器及活跃适配器数参与昇腾图捕获分桶。"
@@ -261,7 +267,7 @@
         {
           "from": "npugraph-ex",
           "kind": "enables",
-          "note": "编译图融合位于 ACLGraph 分档捕获之前，且仅在 FULL / FULL_DECODE_ONLY 纯整图档位保持开启"
+          "note": "编译图融合位于 ACLGraph 分档捕获之前；v0.30.0/v0.32.0rc 仅纯整图档位保留 npugraph_ex，v0.34.0+ 已支持分段保留"
         },
         {
           "from": "use-layerwise-b475778cd352",
@@ -542,7 +548,7 @@
       "title": "AISBench 与 EvalScope 实战：压测模式、指标口径对齐与精度基线评测",
       "type": "concept",
       "origin": "direct",
-      "summary": "在昇腾 vLLM Ascend（v0.30.0 基线）上用 AISBench、EvalScope 与 vllm bench serve 做性能压测和精度评测的实战指南：讲清闭环固定并发与开环到达率模式下的协调遗漏陷阱，严格对齐 TTFB、推理引擎 TTFT、压测客户端 TTFT、TTFC/TTFVT 与 TTFA 以及 TPOT/ITL 口径，并给出预热去污染与四类精度掉点排查清单。",
+      "summary": "昇腾 vLLM Ascend 上用 AISBench、EvalScope 与 vllm bench serve 做性能压测与精度验收的实战指南：讲清三套工具分工、闭环与开环发压差异、双端 TTFT/TPOT/ITL 对齐、四类污染隔离与四类精度掉点排查。",
       "aliases": [
         "AISBench",
         "EvalScope",
@@ -563,25 +569,27 @@
       "order": 4,
       "prerequisites": [],
       "sources": [
-        "vllm-ascend@c09d3e20:docs/source/developer_guide/evaluation/using_ais_bench.md#L1-L245",
-        "vllm-ascend@c09d3e20:docs/source/developer_guide/evaluation/using_evalscope.md#L1-L120",
-        "vllm-ascend@c09d3e20:docs/source/developer_guide/performance_and_debug/performance_benchmark.md#L70-L230",
+        "vllm-ascend@c09d3e20:docs/source/developer_guide/evaluation/using_ais_bench.md#L1-L332",
+        "vllm-ascend@c09d3e20:docs/source/developer_guide/evaluation/using_evalscope.md#L1-L175",
+        "vllm-ascend@c09d3e20:docs/source/developer_guide/performance_and_debug/performance_benchmark.md#L70-L285",
         "vllm@ced6857a:vllm/benchmarks/serve.py#L403-L466",
         "vllm@ced6857a:vllm/benchmarks/serve.py#L568-L640",
-        "vllm@ced6857a:vllm/benchmarks/lib/endpoint_request_func.py#L402-L434",
+        "vllm@ced6857a:vllm/benchmarks/serve.py#L1642-L1755",
+        "vllm@ced6857a:vllm/benchmarks/lib/endpoint_request_func.py#L360-L435",
         "vllm@ced6857a:vllm/v1/metrics/stats.py#L438-L475",
         "vllm@ced6857a:vllm/v1/metrics/stats.py#L540-L580",
         "vllm@ced6857a:vllm/v1/metrics/loggers.py#L811-L839",
         "vllm@ced6857a:vllm/v1/metrics/loggers.py#L1133-L1175",
+        "raw:sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md#L705-L950",
         "vllm-ascend@8b228fa5:docs/source/developer_guide/evaluation/using_ais_bench.md#L1-L55",
-        "vllm-ascend@7f89bbb5:docs/source/developer_guide/evaluation/using_ais_bench.md#L1-L45",
-        "vllm-ascend@9228f19e:docs/source/developer_guide/evaluation/using_ais_bench.md#L1-L45",
-        "vllm-ascend@7f89bbb5:docs/source/developer_guide/evaluation/using_evalscope.md#L1-L45",
-        "vllm-ascend@7f89bbb5:docs/source/developer_guide/performance_and_debug/performance_benchmark.md#L10-L105",
+        "vllm-ascend@4fdaeb39:docs/source/developer_guide/evaluation/using_ais_bench.md#L1-L45",
+        "vllm-ascend@d9945916:docs/source/developer_guide/evaluation/using_ais_bench.md#L1-L45",
+        "vllm-ascend@4fdaeb39:docs/source/developer_guide/evaluation/using_evalscope.md#L1-L45",
+        "vllm-ascend@4fdaeb39:docs/source/developer_guide/performance_and_debug/performance_benchmark.md#L10-L105",
         "vllm@5df63a72:vllm/benchmarks/serve.py#L402-L465",
-        "vllm@62d4bc3c:vllm/benchmarks/lib/endpoint_request_func.py#L398-L460",
-        "vllm@c410543d:vllm/v1/metrics/stats.py#L509-L635",
-        "vllm@c410543d:vllm/v1/metrics/loggers.py#L936-L965"
+        "vllm@62d4bc3c:vllm/benchmarks/lib/endpoint_request_func.py#L104-L495",
+        "vllm@65ada0c4:vllm/v1/metrics/stats.py#L507-L655",
+        "vllm@65ada0c4:vllm/v1/metrics/loggers.py#L944-L975"
       ],
       "verified": [
         "releases/v0.30.0",
@@ -619,7 +627,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-03",
+      "updated": "2026-12-06",
       "file": "concepts/aisbench-and-evalscope.md",
       "backlinks": [
         {
@@ -1124,6 +1132,16 @@
           "note": "先认识 950 的计算和存储资源，再追踪任务怎样交给它们"
         },
         {
+          "from": "expert-offload-config-5bf72137ecdd",
+          "kind": "enables",
+          "note": "当前实现仅放行 Ascend 950（A5 / FP8_OPTIMIZED）硬件族，A2 与 A3 启动期直接拦截"
+        },
+        {
+          "from": "fp8-mode-cc9d1189e501",
+          "kind": "enables",
+          "note": "原生分块 FP8 仅在支持 WeightFormat.FP8 矩阵乘的 Ascend 950 硬件上运行，A2 与 A3 启动期直接拒载"
+        },
+        {
           "from": "megamoe-shared-expert-fusion-5a99901d47e6",
           "kind": "enables",
           "note": "严格依赖 CANN_MEGAMOE_SHARED_EXPERT_FUSION 与 MXFP 硬件能力，仅 Atlas A5（Ascend 950）支持"
@@ -1272,10 +1290,10 @@
         "vllm-ascend@8b228fa5:vllm_ascend/ascend_config.py#L580-L682",
         "vllm-ascend@8b228fa5:vllm_ascend/envs.py#L31-L80",
         "vllm-ascend@8b228fa5:vllm_ascend/platform.py#L574-L645",
-        "vllm-ascend@7f89bbb5:vllm_ascend/ascend_config.py#L660-L895",
-        "vllm-ascend@7f89bbb5:vllm_ascend/envs.py#L51-L95",
-        "vllm-ascend@7f89bbb5:vllm_ascend/platform.py#L758-L835",
-        "vllm-ascend@9228f19e:vllm_ascend/ascend_config.py#L660-L895"
+        "vllm-ascend@4fdaeb39:vllm_ascend/ascend_config.py#L660-L895",
+        "vllm-ascend@4fdaeb39:vllm_ascend/envs.py#L51-L95",
+        "vllm-ascend@4fdaeb39:vllm_ascend/platform.py#L758-L835",
+        "vllm-ascend@d9945916:vllm_ascend/ascend_config.py#L675-L915"
       ],
       "verified": [
         "releases/v0.30.0",
@@ -1361,6 +1379,26 @@
           "note": "位于 additional_config.ascend_compilation_config 内，省略跟随与严格未知键校验由 AscendConfig 承载"
         },
         {
+          "from": "expert-offload-config-5bf72137ecdd",
+          "kind": "enables",
+          "note": "对应只读冻结子配置类 ExpertOffloadConfig，由 validate_expert_offload_config 在初始化阶段执行全量组合校验"
+        },
+        {
+          "from": "expert-placement-path-0a04e2307bf9",
+          "kind": "enables",
+          "note": "路径合法性由 validate_expert_placement_path 在平台层与 EplbConfig 校验器双重核验"
+        },
+        {
+          "from": "finegrained-tp-config-05b83fcdcf7d",
+          "kind": "enables",
+          "note": "对应 FinegrainedTPConfig 子配置类，由 _validate_preconditions 与 derive_and_validate 执行整除、图容量、重算调度与采样互斥校验"
+        },
+        {
+          "from": "fp8-mode-cc9d1189e501",
+          "kind": "enables",
+          "note": "属于 AscendConfig 顶层字面量字段，由 AscendFp8Config.get_quant_method 读入并做硬错误校验"
+        },
+        {
           "from": "gdn-internal-prefill-checkpoints-50f5ac80d583",
           "kind": "enables",
           "note": "作为 AscendConfig 顶层布尔键配置，不满足层能力门槛时在层初始化阶段静默保持关闭"
@@ -1396,9 +1434,19 @@
           "note": "源码注释标明它是从 enable_fused_mc2=3 派生的内部字段，用户应配置 enable_fused_mc2 而非手写本键"
         },
         {
+          "from": "mode-11ac6282423a",
+          "kind": "enables",
+          "note": "属于 v0.34.0 收口后的 EplbConfig 四键之一，由平台层与 Pydantic 校验器双重把关"
+        },
+        {
           "from": "multistream-engram-overlap-29113aa3f8fc",
           "kind": "enables",
           "note": "作为 additional_config 顶层布尔键由 AscendConfig 解析，显式传值优先于硬件默认策略"
+        },
+        {
+          "from": "npu-op-timeout-seconds-b0b26172f243",
+          "kind": "enables",
+          "note": "属于 AscendConfig 顶层整数字段，在 derive_and_validate 中随 enable_fault_tolerance 触发下限校验"
         },
         {
           "from": "npu-worker-lifecycle",
@@ -1486,6 +1534,11 @@
           "note": "这个键是 additional_config.eplb_config 里的嵌套字典；逐键校验与 extra=\"forbid\" 未知键处理机制在那一页"
         },
         {
+          "from": "store-port-base-3f61bb2f7c15",
+          "kind": "enables",
+          "note": "对应 SparseKVOffloadConfig.store_port_base 字段，受 Pydantic 端口区间校验与运行时偏移上界双重保护"
+        },
+        {
           "from": "use-fused-overlap-75a180fff6ab",
           "kind": "enables",
           "note": "该开关嵌在 additional_config.sparse_kv_offload_config 下，误写顶层与嵌套拼错遵循 AscendConfig 校验规则"
@@ -1509,12 +1562,17 @@
         "2-框架入口与显存分配器实读变量vllmenvspy--platformpy": "2-框架入口与显存分配器实读变量",
         "3-插件与通信仓内实读变量及-v0300-旧变量下线大坑": "3-插件与通信仓内实读变量及旧变量下线大坑",
         "4-无仓内读取点的底层变量与祖传脚本甄别诚实标-unknown": "4-无仓内读取点的底层变量与祖传脚本甄别",
-        "3-从单机扩到双机主从节点最小增补参数v0300": "3-从单机扩到双机主从节点最小增补参数"
+        "3-从单机扩到双机主从节点最小增补参数v0300": "3-从单机扩到双机主从节点最小增补参数",
+        "第一步容器怎么挂设备驱动与缓存": "第一道关容器怎么挂设备驱动与缓存",
+        "第二步环境变量四层体系谁真的在代码里被读取": "第二道关环境变量四层甄别谁在代码里真被读取",
+        "第三步单机-vllm-serve-最小起服务清单与三步冒烟测试": "第三道关单机-vllm-serve-最小起服务与三步冒烟闭环",
+        "1-三套单机最小启动模板": "1-三套最小单机启动清单a2a3-单卡四卡-moe-与-310p",
+        "2-三步递进冒烟探针与优雅停服": "2-第四道关三步递进冒烟探针与优雅停服"
       },
       "title": "容器镜像、核心环境变量与 vllm serve 最小起服务清单",
       "type": "concept",
       "origin": "direct",
-      "summary": "核对好镜像并读懂模型目录后，把昇腾容器挂载（/dev/davinci*、驱动库、--shm-size 与 A3 双裸片成对映射）、四层环境变量真伪甄别与单机 vllm serve 最小启动及三步冒烟测试一次跑通。",
+      "summary": "按宿主机设备直通、环境变量四层甄别、最小起服务命令与三步冒烟的真实上线顺序，打通昇腾 A2/A3/310P/950DT 容器挂载、6 项退役旧开关排雷、910B3 显存余量与双机最小增补。",
       "aliases": [
         "vllm serve",
         "容器镜像",
@@ -1524,7 +1582,9 @@
         "冒烟测试",
         "VLLM_USE_MODELSCOPE",
         "vllm_ascend/envs.py",
-        "set_env.sh"
+        "set_env.sh",
+        "容器挂卡与设备枚举",
+        "设备枚举失败"
       ],
       "chapters": [
         "07"
@@ -1535,32 +1595,31 @@
         "vllm-ascend@c09d3e20:docs/source/getting_started/installation/prebuilt_image.inc.md#L12-L26",
         "vllm-ascend@c09d3e20:docs/source/getting_started/quick_start/ascend_image/atlas-a2.inc.md#L25-L52",
         "vllm-ascend@c09d3e20:docs/source/getting_started/quick_start/ascend_image/atlas-a3.inc.md#L26-L55",
+        "vllm-ascend@c09d3e20:docs/source/getting_started/quick_start/ascend_image/atlas-200i-pro.inc.md#L27-L62",
         "vllm-ascend@c09d3e20:docs/source/getting_started/quick_start/ascend_image/atlas-950dt.inc.md#L25-L49",
-        "vllm-ascend@c09d3e20:docs/source/getting_started/quick_start/ascend_image/verify_container.inc.md#L1-L16",
         "vllm-ascend@c09d3e20:docs/source/getting_started/installation/existing_cann_environment.inc.md#L35-L49",
-        "vllm-ascend@c09d3e20:docs/source/getting_started/quick_start/online/qwen3-0.6b-310p.inc.md#L1-L18",
-        "vllm-ascend@c09d3e20:docs/source/user_guide/configuration/additional_config.md#L57-L64",
-        "vllm-ascend@c09d3e20:Dockerfile#L53-L68",
-        "vllm-ascend@c09d3e20:vllm_ascend/envs.py#L38-L91",
-        "vllm-ascend@c09d3e20:vllm_ascend/platform.py#L94-L98",
-        "vllm-ascend@c09d3e20:vllm_ascend/cpu_binding.py#L24-L26",
-        "vllm-ascend@c09d3e20:vllm_ascend/platform.py#L1445-L1481",
+        "vllm-ascend@c09d3e20:docs/source/getting_started/quick_start/online/qwen3-0.6b-310p.inc.md#L1-L65",
+        "vllm-ascend@c09d3e20:docs/source/user_guide/configuration/additional_config.md#L57-L150",
+        "vllm-ascend@c09d3e20:docs/source/user_guide/feature_guide/pipeline_parallel.md#L437-L441",
+        "vllm-ascend@c09d3e20:mkdocs.yml#L171-L181",
+        "vllm-ascend@c09d3e20:Dockerfile#L17-L68",
+        "vllm-ascend@c09d3e20:vllm_ascend/envs.py#L31-L91",
+        "vllm-ascend@c09d3e20:vllm_ascend/platform.py#L30-L98",
+        "vllm-ascend@c09d3e20:vllm_ascend/platform.py#L478-L1481",
+        "vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L120-L756",
         "vllm-ascend@c09d3e20:vllm_ascend/utils.py#L726-L746",
-        "vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L120-L169",
-        "vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L614-L756",
-        "vllm-ascend@c09d3e20:csrc/mc2/dispatch_ffn_combine/op_host/dispatch_ffn_combine_tiling.cpp#L28-L66",
+        "vllm-ascend@c09d3e20:csrc/mc2/dispatch_ffn_combine/op_host/dispatch_ffn_combine_tiling.cpp#L28-L82",
         "vllm-ascend@c09d3e20:vllm_ascend/device/device_op.py#L1255-L1260",
-        "vllm@ced6857a:vllm/envs.py#L705-L720",
-        "vllm@ced6857a:vllm/envs.py#L930-L932",
-        "vllm@ced6857a:vllm/config/cache.py#L102-L106",
-        "vllm@ced6857a:vllm/config/model.py#L2176-L2190",
+        "vllm-ascend@c09d3e20:vllm_ascend/distributed/kv_transfer/utils/utils.py#L87-L94",
+        "vllm@ced6857a:vllm/envs.py#L705-L932",
         "vllm@ced6857a:vllm/entrypoints/serve/instrumentator/health.py#L20-L33",
-        "vllm@ced6857a:vllm/entrypoints/openai/chat_completion/api_router.py#L40-L60",
+        "raw:sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md#L705-L1510",
         "vllm-ascend@8b228fa5:vllm_ascend/envs.py#L26-L78",
-        "vllm-ascend@7f89bbb5:vllm_ascend/envs.py#L26-L92",
-        "vllm-ascend@7f89bbb5:Dockerfile#L17-L72",
-        "vllm@62d4bc3c:vllm/config/cache.py#L185-L246",
-        "vllm-ascend@9228f19e:vllm_ascend/envs.py#L26-L92"
+        "vllm-ascend@4fdaeb39:vllm_ascend/envs.py#L26-L93",
+        "vllm-ascend@4fdaeb39:Dockerfile#L17-L78",
+        "vllm-ascend@4fdaeb39:requirements.txt#L16-L20",
+        "vllm@62d4bc3c:vllm/config/cache.py#L185-L505",
+        "vllm-ascend@d9945916:Dockerfile#L17-L78"
       ],
       "verified": [
         "releases/v0.30.0",
@@ -1584,13 +1643,23 @@
           "to": "hardware-devices",
           "kind": "builds-on",
           "note": "对照四族昇腾硬件与 A3 双裸片物理拓扑，理解 /dev/davinci* 设备节点挂载与逻辑卡重映射"
+        },
+        {
+          "to": "npu-worker-lifecycle",
+          "kind": "builds-on",
+          "note": "理解敲下 vllm serve 后权重加载、显存摸底与 ACL Graph 录图的冷启动阶段耗时"
         }
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-03",
+      "updated": "2026-12-06",
       "file": "concepts/ascend-env-and-serve.md",
       "backlinks": [
+        {
+          "from": "ascend-runtime-and-tuning",
+          "kind": "enables",
+          "note": "环境安装与 vllm_ascend/envs.py 变量表在那一页讲，本页深入底层 CANN/TorchNPU/HCCL 与内核调优"
+        },
         {
           "from": "host-memory-and-hugepages",
           "kind": "enables",
@@ -1726,7 +1795,7 @@
       "title": "新模型上线标准流程：核对兼容版本、识别仍维护的部署指南与权重选型",
       "type": "concept",
       "origin": "direct",
-      "summary": "在昇腾上跑通新模型须依次过四道关：锁死 vllm、vllm-ascend、CANN、torch_npu 与硬件卡型五维兼容版本，从 52 篇指南里挑出 25 篇仍维护指南（避开 27 篇停护公告与 GLM5.md 分叉），确认三路模型注册路径，并按卡型选对权重格式、避开 A2/A3 原生分块 FP8 显存翻倍坑。",
+      "summary": "在昇腾上把新模型跑通须依次过四道准入关：按硬件族对齐 vllm、vllm-ascend、CANN 与 torch_npu 五维配套，从 52 篇指南中筛出 25 篇仍维护指南并避开停护与分叉坑，理清三路模型注册解析，再按卡型选对权重格式、避开 A2/A3 原生分块 FP8 显存翻倍与 910B3 录图 OOM 陷阱。",
       "aliases": [
         "新模型上线",
         "模型上线",
@@ -1772,13 +1841,17 @@
         "vllm-ascend@c09d3e20:vllm_ascend/platform.py#L341-L350",
         "vllm@ced6857a:vllm/envs.py#L716-L719",
         "vllm-ascend@c09d3e20:mkdocs.yml#L176-L180",
+        "vllm-ascend@c09d3e20:vllm_ascend/quantization/configs/fp8_config.py#L45-L60",
         "vllm-ascend@8b228fa5:Dockerfile#L17-L70",
-        "vllm-ascend@7f89bbb5:Dockerfile#L17-L68",
-        "vllm-ascend@8b228fa5:vllm_ascend/models/__init__.py#L1-L116",
-        "vllm-ascend@7f89bbb5:vllm_ascend/models/__init__.py#L1-L147",
+        "vllm-ascend@4fdaeb39:Dockerfile#L17-L70",
+        "vllm-ascend@4fdaeb39:requirements.txt#L16-L41",
+        "vllm-ascend@d9945916:Dockerfile#L17-L75",
+        "vllm-ascend@d9945916:requirements.txt#L16-L42",
+        "vllm-ascend@8b228fa5:vllm_ascend/models/__init__.py#L1-L118",
+        "vllm-ascend@4fdaeb39:vllm_ascend/models/__init__.py#L1-L149",
         "vllm-ascend@8b228fa5:vllm_ascend/quantization/utils.py#L137-L195",
-        "vllm-ascend@7f89bbb5:vllm_ascend/quantization/configs/fp8_config.py#L24-L64",
-        "vllm-ascend@9228f19e:vllm_ascend/quantization/configs/fp8_config.py#L24-L64"
+        "vllm-ascend@4fdaeb39:vllm_ascend/quantization/configs/fp8_config.py#L24-L79",
+        "vllm-ascend@d9945916:vllm_ascend/quantization/configs/fp8_config.py#L24-L79"
       ],
       "verified": [
         "releases/v0.30.0",
@@ -1801,7 +1874,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-03",
+      "updated": "2026-12-06",
       "file": "concepts/ascend-model-onboarding.md",
       "backlinks": [
         {
@@ -1983,7 +2056,7 @@
       "title": "昇腾算子下发流水与运行时调优：TASK_QUEUE_ENABLE、跨流显存复用与容器设备栈",
       "type": "concept",
       "origin": "direct",
-      "summary": "从物理直觉拆解昇腾推理运行时的四道核心机制：为什么小批解码容易卡在主机 CPU 喂活、CANN 算子下发队列与编译缓存如何消除空等、虚拟地址段显存池怎样让计算流与通信流提前交接，以及容器设备挂载与 HCCL 通信展开调优边界。",
+      "summary": "按五层系统栈拆解昇腾 Python 层之下的运行时调优：宿主机内核、容器设备栈与 npu-smi 判读、算子下发队列与 910B3 冷启动实测、NPU 显存分配器时序，以及 HCCL 展开与三层超时边界。",
       "aliases": [
         "TASK_QUEUE_ENABLE",
         "TASK_QUEUE_ENABLE=2",
@@ -2028,6 +2101,8 @@
       "prerequisites": [],
       "sources": [
         "vllm-ascend@c09d3e20:Dockerfile#L53-L68",
+        "vllm-ascend@c09d3e20:vllm_ascend/platform.py#L515-L543",
+        "vllm-ascend@c09d3e20:vllm_ascend/platform.py#L942-L950",
         "vllm-ascend@c09d3e20:vllm_ascend/platform.py#L1445-L1481",
         "vllm-ascend@c09d3e20:vllm_ascend/device/device_op.py#L1255-L1261",
         "vllm-ascend@c09d3e20:csrc/mc2/dispatch_ffn_combine/op_host/dispatch_ffn_combine_tiling.cpp#L28-L66",
@@ -2037,7 +2112,7 @@
         "vllm@ced6857a:vllm/config/cache.py#L100-L108",
         "vllm@ced6857a:vllm/envs.py#L240-L245",
         "https://github.com/Ascend/pytorch/blob/8751b36d5d6959e499e6bf6530c1928060ced030/torch_npu/csrc/core/npu/NPUCachingAllocator.cpp",
-        "vllm-ascend@c09d3e20:docs/source/developer_guide/performance_and_debug/optimization_and_tuning.md#L10-L135",
+        "vllm-ascend@c09d3e20:docs/source/developer_guide/performance_and_debug/optimization_and_tuning.md#L64-L224",
         "vllm-ascend@c09d3e20:docs/source/tutorials/models/GLM5.2.md#L869-L880",
         "vllm-ascend@c09d3e20:docs/source/tutorials/models/Dots3-Note.md#L130-L205",
         "vllm-ascend@c09d3e20:docs/source/tutorials/models/Kimi-K3.md#L800-L812",
@@ -2050,10 +2125,10 @@
         "https://www.hiascend.com/doc_center/source/en/CANNCommunityEdition/910/API/runtimeapi/aclcppdevg_03_1345.html",
         "vllm-ascend@8b228fa5:vllm_ascend/envs.py#L31-L80",
         "vllm-ascend@8b228fa5:vllm_ascend/platform.py#L1665-L1701",
-        "vllm-ascend@7f89bbb5:vllm_ascend/envs.py#L51-L95",
-        "vllm-ascend@7f89bbb5:docs/source/developer_guide/performance_and_debug/optimization_and_tuning.md#L90-L130",
-        "vllm-ascend@9228f19e:vllm_ascend/envs.py#L51-L95",
-        "vllm-ascend@9228f19e:docs/source/developer_guide/performance_and_debug/optimization_and_tuning.md#L90-L130"
+        "vllm-ascend@4fdaeb39:vllm_ascend/envs.py#L51-L95",
+        "vllm-ascend@4fdaeb39:docs/source/developer_guide/performance_and_debug/optimization_and_tuning.md#L90-L140",
+        "vllm-ascend@d9945916:docs/source/developer_guide/performance_and_debug/optimization_and_tuning.md#L90-L140",
+        "vllm-ascend@d9945916:vllm_ascend/platform.py#L629-L660"
       ],
       "verified": [
         "releases/v0.30.0",
@@ -2061,7 +2136,7 @@
         "releases/v0.34.0",
         "main"
       ],
-      "evidence": "S",
+      "evidence": "C",
       "relations": [
         {
           "to": "op-to-ai-core",
@@ -2087,17 +2162,32 @@
           "to": "device-memory",
           "kind": "builds-on",
           "note": "承接 NPU 显存缓存分配器基础，展开虚拟地址段跨流提前复用与睡眠模式互斥边界"
+        },
+        {
+          "to": "core-cli-params",
+          "kind": "builds-on",
+          "note": "CLI 参数与显存/批预算决策见那一页，本页聚焦 Python 层之下的五层系统与运行时调优"
+        },
+        {
+          "to": "ascend-env-and-serve",
+          "kind": "builds-on",
+          "note": "环境安装与 vllm_ascend/envs.py 变量表在那一页讲，本页深入底层 CANN/TorchNPU/HCCL 与内核调优"
         }
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-03",
+      "updated": "2026-12-06",
       "file": "concepts/ascend-runtime-and-tuning.md",
       "backlinks": [
         {
           "from": "ai-qos",
           "kind": "alternative-to",
           "note": "本页工具配置 A3 UB 交换机与端点 VL，而跨机 RoCE 的 HCCL_RDMA_TC/SL 与建链/执行双超时归运行时环境变量管"
+        },
+        {
+          "from": "npu-op-timeout-seconds-b0b26172f243",
+          "kind": "enables",
+          "note": "HCCL 超时环境变量与 TASK_QUEUE_ENABLE 等运行期开关的常规行为在那一页讲"
         },
         {
           "from": "sleep-mode",
@@ -3501,6 +3591,7 @@
     {
       "id": "chunked-prefill",
       "legacyAnchors": {
+        "怎么开": "两组可直接照抄的昇腾配置配方",
         "怎么切": "怎么切每一步都是同一道减法",
         "核心权衡": "代价在哪首个-token-更晚旧历史要再读几遍",
         "异构旗舰对照glm-双机与投机步下的分块账": "落到标准部署qwen3-8b-在-2048-预算下怎样切开-6000-词",
@@ -3511,7 +3602,7 @@
       "title": "Chunked prefill：长提示词分几步算完，正在生成的请求不被卡住",
       "type": "feature",
       "origin": "gap",
-      "summary": "Chunked prefill 让调度器在一条长提示词装不下本步剩余预算时，只排预算容得下的那一段位置并存好历史、下一步从断点续算，历史与递推状态跨段延续，仅最后一段产出首个输出 token；它保护同批 decode 请求不被长提示词卡住，代价是长请求首字更晚与前缀历史重复读取。",
+      "summary": "Chunked prefill 让调度器在长提示词装不下本步剩余预算时按预算分段计算、跨段延续 KV 历史或递推状态，仅最后一段产出首个输出 token；它在不拆实例的前提下压低同批 decode 停顿，代价是长请求首字更晚、前缀历史跨段重读与试跑激活峰值耦合。",
       "aliases": [
         "Chunked Prefill",
         "分块预填充",
@@ -3533,7 +3624,9 @@
         "vllm@ced6857a:vllm/config/scheduler.py#L185-L194",
         "vllm@ced6857a:vllm/config/scheduler.py#L287-L315",
         "vllm@ced6857a:vllm/engine/arg_utils.py#L2705-L2816",
+        "vllm@ced6857a:vllm/engine/arg_utils.py#L2904-L2994",
         "vllm@ced6857a:vllm/distributed/utils.py#L127-L160",
+        "vllm@ced6857a:vllm/model_executor/models/config.py#L635-L650",
         "vllm-ascend@c09d3e20:vllm_ascend/platform.py#L231-L245",
         "vllm-ascend@c09d3e20:vllm_ascend/platform.py#L1075-L1115",
         "vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L712-L736",
@@ -3541,26 +3634,30 @@
         "vllm-ascend@c09d3e20:vllm_ascend/core/scheduler_profiling_chunk.py#L107-L115",
         "vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L1479-L1488",
         "vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L1706-L1734",
+        "vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L3038-L3043",
+        "vllm-ascend@c09d3e20:vllm_ascend/worker/worker.py#L567-L637",
         "vllm-ascend@c09d3e20:vllm_ascend/utils.py#L1482-L1553",
-        "vllm-ascend@c09d3e20:docs/source/user_guide/feature_guide/batch_invariance.md#L186-L192",
+        "vllm-ascend@c09d3e20:docs/source/user_guide/feature_guide/batch_invariance.md#L84-L195",
         "vllm-ascend@c09d3e20:docs/source/user_guide/feature_guide/dynamic_chunk_pipeline_parallel.md#L196-L208",
         "vllm-ascend@c09d3e20:docs/source/user_guide/feature_guide/pipeline_parallel.md#L180-L257",
+        "vllm@ced6857a:vllm/v1/core/sched/scheduler.py#L1750-L1795",
+        "raw:sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md#L712-L717",
         "vllm@ced6857a:vllm/config/scheduler.py#L70-L95",
         "vllm@ced6857a:vllm/v1/core/sched/scheduler.py#L561-L625",
         "vllm-ascend@c09d3e20:vllm_ascend/platform.py#L1075-L1115",
         "vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L1706-L1734",
         "vllm@5df63a72:vllm/config/scheduler.py#L79-L100",
-        "vllm@5df63a72:vllm/v1/core/sched/scheduler.py#L591-L650",
+        "vllm@5df63a72:vllm/v1/core/sched/scheduler.py#L591-L656",
         "vllm-ascend@8b228fa5:vllm_ascend/platform.py#L1538-L1560",
-        "vllm-ascend@8b228fa5:vllm_ascend/worker/v2/attn_utils.py#L610-L650",
+        "vllm-ascend@8b228fa5:vllm_ascend/worker/v2/attn_utils.py#L685-L725",
         "vllm@62d4bc3c:vllm/config/scheduler.py#L90-L115",
-        "vllm@62d4bc3c:vllm/v1/core/sched/scheduler.py#L716-L780",
-        "vllm-ascend@7f89bbb5:vllm_ascend/platform.py#L1770-L1805",
-        "vllm-ascend@7f89bbb5:vllm_ascend/worker/v2/attn_utils.py#L638-L675",
-        "vllm@c410543d:vllm/config/scheduler.py#L104-L130",
-        "vllm@c410543d:vllm/v1/core/sched/scheduler.py#L685-L750",
-        "vllm-ascend@9228f19e:vllm_ascend/platform.py#L1770-L1805",
-        "vllm-ascend@9228f19e:vllm_ascend/worker/v2/attn_utils.py#L638-L675"
+        "vllm@62d4bc3c:vllm/v1/core/sched/scheduler.py#L716-L785",
+        "vllm-ascend@4fdaeb39:vllm_ascend/platform.py#L1780-L1815",
+        "vllm-ascend@4fdaeb39:vllm_ascend/worker/v2/attn_utils.py#L638-L675",
+        "vllm@65ada0c4:vllm/config/scheduler.py#L105-L136",
+        "vllm@65ada0c4:vllm/v1/core/sched/scheduler.py#L702-L765",
+        "vllm-ascend@d9945916:vllm_ascend/platform.py#L1850-L1885",
+        "vllm-ascend@d9945916:vllm_ascend/worker/v2/attn_utils.py#L696-L732"
       ],
       "verified": [
         "releases/v0.30.0",
@@ -3571,7 +3668,8 @@
       "evidence": "C",
       "rawSources": [
         "raw/sha256-a784826e7872c29e9344402dd0c34d9437753b13b503dd7eb663ea72c2414099.md",
-        "raw/sha256-ab8d477aec6bfdfa592d8282eafcfa581f0abbd5f9a7f08e30f386f9a7864ecd.md"
+        "raw/sha256-ab8d477aec6bfdfa592d8282eafcfa581f0abbd5f9a7f08e30f386f9a7864ecd.md",
+        "raw/sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md"
       ],
       "relations": [
         {
@@ -3593,16 +3691,11 @@
           "to": "block-table",
           "kind": "builds-on",
           "note": "分块切点不必对齐物理块边界，执行侧按步前已算进度编位置号并查块表定位写入槽位"
-        },
-        {
-          "to": "pd-disaggregation",
-          "kind": "alternative-to",
-          "note": "分块把混进同一步的 prefill 压在预算内；PD 分离让 prefill 与 decode 不在同一步执行"
         }
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-03",
+      "updated": "2026-12-06",
       "file": "concepts/chunked-prefill.md",
       "backlinks": [
         {
@@ -3682,7 +3775,7 @@
       "title": "大规模推理集群基础设施：机柜、双平面网络、共享存储与权重分发",
       "type": "concept",
       "origin": "direct",
-      "summary": "补齐大模型推理集群的机房物理地基：从 42U 机柜功耗墙与机顶 ToR 讲到 Scale-up / 参数面 Rail-Optimized Clos（RoCEv2 + PFC/ECN）/ 业务存储三平面隔离，横向拆解本地 NVMe、通用 NAS、对象存储与并行文件系统（Lustre / 3FS）的惊群瓶颈，并串起 NetLoader、RFork 与拓扑感知调度闭环。",
+      "summary": "补齐大模型推理集群的机房物理底座：从 42U 机柜功耗墙、Scale-up 与 RoCEv2 Rail-Optimized Clos 三平面隔离、昇腾 A2/A3/950DT 跨机预检与 RoCE MoE 约束，讲到四类存储惊群量化、910B3 冷启动实测及 NetLoader/RFork/拓扑调度闭环。",
       "aliases": [
         "集群基础设施",
         "机房架构",
@@ -3725,15 +3818,20 @@
         "https://zhuanlan.zhihu.com/p/2095560295930508953",
         "https://e.huawei.com/cn/documents/products/computing/b0b253c4d5da4e05ba80a39e3dc65fd2",
         "https://www.hiascend.com/doc_center/source/zh/canncommercial/900/API/hcclug/hcclenvref_07_0005.html",
-        "vllm-ascend@8b228fa5:vllm_ascend/distributed/device_communicators/npu_communicator.py#L40-L60",
+        "vllm-ascend@c09d3e20:docs/source/user_guide/feature_guide/pipeline_parallel.md#L434-L445",
+        "vllm-ascend@c09d3e20:docs/source/user_guide/feature_guide/large_scale_ep.md#L11-L89",
+        "raw:sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md#L935-L950",
+        "raw:sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md#L1392-L1462",
+        "vllm-ascend@c09d3e20:docs/source/getting_started/quick_start/ascend_image/atlas-950dt.inc.md#L34-L48",
+        "vllm-ascend@8b228fa5:vllm_ascend/distributed/device_communicators/npu_communicator.py#L40-L62",
         "vllm-ascend@8b228fa5:vllm_ascend/distributed/kv_transfer/kv_p2p/mooncake/connector.py#L65-L95",
         "vllm-ascend@8b228fa5:vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/ascend_store_connector.py#L116-L148",
-        "vllm-ascend@7f89bbb5:vllm_ascend/distributed/device_communicators/npu_communicator.py#L47-L70",
-        "vllm-ascend@7f89bbb5:vllm_ascend/distributed/kv_transfer/kv_p2p/mooncake/connector.py#L68-L100",
-        "vllm-ascend@7f89bbb5:vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/ascend_store_connector.py#L158-L185",
-        "vllm-ascend@7f89bbb5:vllm_ascend/model_loader/rfork/rfork_loader.py#L642-L775",
-        "vllm-ascend@9228f19e:vllm_ascend/distributed/kv_transfer/kv_p2p/mooncake/connector.py#L68-L100",
-        "vllm-ascend@9228f19e:vllm_ascend/model_loader/rfork/rfork_loader.py#L747-L780"
+        "vllm-ascend@4fdaeb39:vllm_ascend/distributed/device_communicators/npu_communicator.py#L47-L70",
+        "vllm-ascend@4fdaeb39:vllm_ascend/distributed/kv_transfer/kv_p2p/mooncake/connector.py#L345-L380",
+        "vllm-ascend@4fdaeb39:vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/ascend_store_connector.py#L158-L185",
+        "vllm-ascend@4fdaeb39:vllm_ascend/model_loader/rfork/rfork_loader.py#L642-L775",
+        "vllm-ascend@d9945916:vllm_ascend/distributed/device_communicators/npu_communicator.py#L149-L176",
+        "vllm-ascend@d9945916:vllm_ascend/model_loader/rfork/rfork_loader.py#L664-L795"
       ],
       "verified": [
         "releases/v0.30.0",
@@ -3761,7 +3859,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-03",
+      "updated": "2026-12-06",
       "file": "concepts/cluster-infrastructure-and-storage.md",
       "backlinks": [
         {
@@ -4782,6 +4880,11 @@
           "note": "评测长思维链数据集时需联动调大 --max-model-len 与批预算，避免答案被截断"
         },
         {
+          "from": "ascend-runtime-and-tuning",
+          "kind": "enables",
+          "note": "CLI 参数与显存/批预算决策见那一页，本页聚焦 Python 层之下的五层系统与运行时调优"
+        },
+        {
           "from": "inference-benchmarking",
           "kind": "enables",
           "note": "压测 A/B 对照常围绕显存水位、最大并发与每步批预算等核心启动参数展开"
@@ -4789,7 +4892,7 @@
         {
           "from": "v030-release-baseline",
           "kind": "enables",
-          "note": "升级后同时核对五大核心启动旋钮、批预算 6 分支与跨子系统静默改写规则"
+          "note": "升级后同时核对完整五步调参顺序、批预算 6 分支与跨子系统静默改写规则"
         }
       ]
     },
@@ -5035,7 +5138,7 @@
       "title": "Data parallel：请求怎样分进两组，空闲的组为什么陪跑",
       "type": "feature",
       "origin": "gap",
-      "summary": "DP 把整条请求分给不同执行组独立排队调度。标准稠密模型（如 Qwen3-8B DP=2）各组自持完整权重、零跨组通信且无需陪跑；混合专家（MoE）模型（如 Qwen3-30B-A3B 多组扩展）的路由专家跨全部组只放一份，才触发每步宽度对齐与空闲组占位批陪跑。",
+      "summary": "拆解 vLLM 昇腾数据并行（DP）中独立多副本、稠密内置 DP 与 MoE 跨组 EP（含空闲组陪跑与步宽对齐）的本质区别，并对照 910B3 真机实测、排队阀门与跨机 RoCE 禁配边界。",
       "aliases": [
         "Data Parallel",
         "数据并行",
@@ -5070,26 +5173,27 @@
       "order": 30,
       "prerequisites": [],
       "sources": [
-        "vllm@ced6857a:vllm/config/parallel.py#L128-L165",
-        "vllm@ced6857a:vllm/config/parallel.py#L740-L805",
-        "vllm@ced6857a:vllm/engine/arg_utils.py#L2215-L2310",
-        "vllm@ced6857a:vllm/v1/engine/core.py#L1318-L1329",
-        "vllm@ced6857a:vllm/v1/engine/core.py#L1996-L2281",
-        "vllm@ced6857a:vllm/v1/engine/coordinator.py#L23-L55",
+        "vllm@ced6857a:vllm/config/parallel.py#L128-L1113",
+        "vllm@ced6857a:vllm/config/scheduler.py#L74-L114",
+        "vllm@ced6857a:vllm/engine/arg_utils.py#L2160-L2315",
+        "vllm@ced6857a:vllm/v1/engine/core.py#L935-L2285",
+        "vllm@ced6857a:vllm/v1/engine/coordinator.py#L23-L265",
+        "vllm-ascend@c09d3e20:vllm_ascend/platform.py#L1086-L1115",
         "vllm-ascend@c09d3e20:vllm_ascend/utils.py#L1266-L1435",
         "vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L823-L884",
-        "vllm-ascend@c09d3e20:docs/source/user_guide/feature_guide/pipeline_parallel.md#L438-L440",
+        "vllm-ascend@c09d3e20:docs/source/user_guide/feature_guide/pipeline_parallel.md#L434-L441",
         "raw:sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md#L952-L1077",
+        "vllm-ascend@c09d3e20:vllm_ascend/worker/worker.py#L1278-L1282",
+        "vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L3909-L3985",
         "vllm@ced6857a:vllm/v1/engine/core_client.py#L1546-L1597",
         "vllm@5df63a72:vllm/v1/engine/core.py#L2410-L2420",
-        "vllm-ascend@8b228fa5:vllm_ascend/worker/worker.py#L1432-L1440",
+        "vllm-ascend@8b228fa5:vllm_ascend/worker/worker.py#L1430-L1440",
         "vllm-ascend@8b228fa5:vllm_ascend/utils.py#L1344-L1405",
-        "vllm@62d4bc3c:vllm/v1/engine/core_client.py#L1796-L1830",
-        "vllm@62d4bc3c:vllm/v1/engine/core.py#L2834-L2844",
-        "vllm-ascend@7f89bbb5:vllm_ascend/worker/v2/model_runner.py#L823-L845",
-        "vllm-ascend@7f89bbb5:vllm_ascend/utils.py#L1454-L1520",
-        "vllm@c410543d:vllm/v1/engine/core_client.py#L1799-L1833",
-        "vllm-ascend@9228f19e:vllm_ascend/worker/worker.py#L1397-L1405"
+        "vllm@62d4bc3c:vllm/v1/engine/core_client.py#L1796-L1980",
+        "vllm-ascend@4fdaeb39:vllm_ascend/utils.py#L1056-L1520",
+        "vllm@65ada0c4:vllm/v1/engine/core_client.py#L1799-L1985",
+        "vllm-ascend@d9945916:vllm_ascend/worker/worker.py#L1452-L1462",
+        "vllm-ascend@4fdaeb39:vllm_ascend/worker/worker.py#L1397-L1404"
       ],
       "verified": [
         "releases/v0.30.0",
@@ -5100,7 +5204,8 @@
       "evidence": "C",
       "rawSources": [
         "raw/sha256-6301828dd37d1286329eea1c26e42e604f1d126e743d346e00820b0fdb7dc175.md",
-        "raw/sha256-9766ffa0dff16ec93855d88a4128e0016c8db8916074129633b4953322437448.md"
+        "raw/sha256-9766ffa0dff16ec93855d88a4128e0016c8db8916074129633b4953322437448.md",
+        "raw/sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md"
       ],
       "relations": [
         {
@@ -5131,7 +5236,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-03",
+      "updated": "2026-12-06",
       "file": "concepts/data-parallel.md",
       "backlinks": [
         {
@@ -5168,6 +5273,11 @@
           "from": "fine-grained-tp",
           "kind": "enables",
           "note": "区分请求副本与并行通信组"
+        },
+        {
+          "from": "finegrained-tp-config-05b83fcdcf7d",
+          "kind": "enables",
+          "note": "所有启用的细粒度 TP 尺寸都必须整除 data_parallel_size，通信组从 DP 维度划分"
         },
         {
           "from": "glm-5-3-flash-two-node",
@@ -5980,7 +6090,13 @@
       "contradicts": [],
       "updated": "2026-12-03",
       "file": "concepts/dspark.md",
-      "backlinks": []
+      "backlinks": [
+        {
+          "from": "expert-offload-config-5bf72137ecdd",
+          "kind": "enables",
+          "note": "开启 protected_positions 与 suffix_experts 后的有损专家池路由仅面向检查点原生 DSpark 投机验证"
+        }
+      ]
     },
     {
       "id": "dynamic-chunked-pp",
@@ -7521,6 +7637,7 @@
     {
       "id": "eplb",
       "legacyAnchors": {
+        "怎么开": "三套可直接照抄的-eplb-部署配方",
         "放到-glm-双机本部署没开-eplb": "代价多占的显存搬运和等待",
         "复杂异构实战对照glm-双机部署下的表现与估算": "代价多占的显存搬运和等待",
         "异构双机-ep16-对照静态摆法与开启冗余专家的显存估算": "代价多占的显存搬运和等待",
@@ -7533,7 +7650,7 @@
       "title": "EPLB：按实测热度调整专家放在哪张卡",
       "type": "feature",
       "origin": "gap",
-      "summary": "EPLB 在推理运行期统计每个专家接到的 token–expert 配对数，按峰均比重排专家卡位并在支持硬件上增设副本，再逐层异步搬运权重并原子换表。",
+      "summary": "EPLB 在推理运行期统计每个专家接到的 token–expert 配对数，按峰均比重排专家卡位并在支持硬件（Atlas A3 / 昇腾 950，Atlas A2 须保持冗余数为 0）上增设副本，再逐层异步搬运权重并原子换表，v0.34.0+ 进一步支持静态快照零迁移落位。",
       "aliases": [
         "EPLB",
         "Expert Parallelism Load Balancer",
@@ -7571,18 +7688,22 @@
         "vllm-ascend@c09d3e20:vllm_ascend/distributed/parallel_state.py#L165-L175",
         "vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L572-L585",
         "vllm-ascend@c09d3e20:vllm_ascend/quantization/methods/wna16/w4a16.py#L175-L185",
-        "vllm@ced6857a:vllm/config/parallel.py#L180-L195",
+        "vllm@ced6857a:vllm/config/parallel.py#L58-L195",
         "vllm@ced6857a:vllm/config/parallel.py#L525-L565",
-        "vllm-ascend@c09d3e20:docs/source/user_guide/feature_guide/expert_parallelism_load_balancer.md#L24-L90",
-        "vllm-ascend@c09d3e20:docs/source/user_guide/feature_guide/expert_parallelism_load_balancer.md#L92-L145",
+        "vllm-ascend@c09d3e20:docs/source/user_guide/feature_guide/expert_parallelism_load_balancer.md#L12-L90",
+        "vllm-ascend@c09d3e20:docs/source/user_guide/feature_guide/expert_parallelism_load_balancer.md#L92-L166",
+        "vllm-ascend@c09d3e20:docs/source/user_guide/feature_guide/expert_parallelism_load_balancer.md#L470-L499",
+        "raw:sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md#L954-L1014",
+        "vllm-ascend@c09d3e20:vllm_ascend/platform.py#L965-L1018",
         "vllm-ascend@8b228fa5:vllm_ascend/worker/v1/model_runner.py#L596-L612",
-        "vllm-ascend@7f89bbb5:vllm_ascend/ascend_config.py#L289-L311",
-        "vllm-ascend@7f89bbb5:vllm_ascend/worker/v2/eplb.py#L55-L110",
-        "vllm-ascend@9228f19e:vllm_ascend/ascend_config.py#L289-L311",
+        "vllm-ascend@4fdaeb39:vllm_ascend/ascend_config.py#L280-L310",
+        "vllm-ascend@4fdaeb39:vllm_ascend/worker/v2/eplb.py#L53-L120",
+        "vllm-ascend@d9945916:vllm_ascend/ascend_config.py#L279-L310",
         "vllm-ascend@c09d3e20:docs/source/user_guide/feature_guide/expert_parallelism_load_balancer.md#L64-L86",
         "vllm-ascend@8b228fa5:docs/source/user_guide/feature_guide/expert_parallelism_load_balancer.md#L64-L86",
-        "vllm-ascend@7f89bbb5:docs/source/user_guide/feature_guide/expert_parallelism_load_balancer.md#L40-L62",
-        "vllm-ascend@9228f19e:docs/source/user_guide/feature_guide/expert_parallelism_load_balancer.md#L40-L62"
+        "vllm-ascend@4fdaeb39:docs/source/user_guide/feature_guide/expert_parallelism_load_balancer.md#L40-L62",
+        "vllm-ascend@d9945916:docs/source/user_guide/feature_guide/expert_parallelism_load_balancer.md#L40-L62",
+        "vllm-ascend@4fdaeb39:vllm_ascend/platform.py#L1305-L1345"
       ],
       "verified": [
         "releases/v0.30.0",
@@ -7591,6 +7712,9 @@
         "main"
       ],
       "evidence": "C",
+      "rawSources": [
+        "raw/sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md"
+      ],
       "relations": [
         {
           "to": "moe",
@@ -7625,7 +7749,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-03",
+      "updated": "2026-12-06",
       "file": "concepts/eplb.md",
       "backlinks": [
         {
@@ -7659,6 +7783,11 @@
           "note": "动态 EPLB 会让每个 Worker 再带两个子进程，这正是 MRV1 需要改 Worker 启动方式的原因"
         },
         {
+          "from": "expert-placement-path-0a04e2307bf9",
+          "kind": "enables",
+          "note": "专家并行负载均衡（EPLB）的负载统计与物理槽位重排机制在那一页讲"
+        },
+        {
           "from": "load-risk-quantile-d89a080ba048",
           "kind": "enables",
           "note": "按风险分数分配冗余副本并摆放专家用于降低 MoE 峰均比，EPLB 原理与副本机制见该页"
@@ -7667,6 +7796,11 @@
           "from": "load-window-bins-cc21068b082d",
           "kind": "enables",
           "note": "压缩的对象是 EPLB 收集的逐专家负载窗口，重排与峰均比计算基础见 EPLB 页"
+        },
+        {
+          "from": "mode-11ac6282423a",
+          "kind": "enables",
+          "note": "专家并行负载均衡（EPLB）的冗余专家原理与异步迁移架构在那一页讲，本页聚焦动态与静态两种部署模式切换"
         },
         {
           "from": "model-runner-v2",
@@ -7711,6 +7845,81 @@
       ]
     },
     {
+      "id": "expert-offload-config-5bf72137ecdd",
+      "legacyAnchors": {
+        "一句话": "用途与配置入口",
+        "为什么存在": "四个子键与两档工作模式",
+        "开了的代价": "生产边界与防坑速查表"
+      },
+      "title": "expert_offload_config",
+      "type": "param",
+      "origin": "seed",
+      "summary": "v0.34.0 起新增的单卡 MoE 专家权重卸载配置（ExpertOffloadConfig），折入 enabled、num_device_experts、protected_positions 与 suffix_experts 四个子键，支持 Ascend 950（A5）单卡无损精确专家卸载与可选的有损 DSpark 专家池路由。",
+      "aliases": [
+        "ExpertOffloadConfig",
+        "additional_config.expert_offload_config",
+        "expert_offload_config.enabled",
+        "expert_offload_config.num_device_experts",
+        "expert_offload_config.protected_positions",
+        "expert_offload_config.suffix_experts",
+        "单卡专家卸载配置",
+        "MoE 专家卸载"
+      ],
+      "chapters": [],
+      "order": 500,
+      "prerequisites": [],
+      "sources": [
+        "vllm-ascend@d99459164dddfb6115d7ec6b07fe476a77706a92:vllm_ascend/ascend_config.py#L767",
+        "vllm-ascend@d9945916:vllm_ascend/ascend_config.py#L508-L525",
+        "vllm-ascend@d9945916:vllm_ascend/ascend_config.py#L823-L828",
+        "vllm-ascend@d9945916:vllm_ascend/distributed/expert_transfer/expert_offload_config.py#L14-L142",
+        "vllm-ascend@d9945916:docs/source/user_guide/configuration/additional_config.md#L78-L120",
+        "vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L580-L625",
+        "vllm-ascend@8b228fa5:vllm_ascend/ascend_config.py#L600-L645",
+        "vllm-ascend@4fdaeb39:vllm_ascend/ascend_config.py#L493-L510",
+        "vllm-ascend@4fdaeb39:vllm_ascend/distributed/expert_transfer/expert_offload_config.py#L14-L142",
+        "vllm-ascend@d9945916:vllm_ascend/ascend_config.py#L508-L525",
+        "vllm-ascend@d9945916:vllm_ascend/distributed/expert_transfer/expert_offload_config.py#L14-L142"
+      ],
+      "verified": [
+        "releases/v0.30.0",
+        "releases/v0.32.0rc",
+        "releases/v0.34.0",
+        "main"
+      ],
+      "evidence": "C",
+      "rawSources": [
+        "raw/sha256-27988ca52516dabf271f55525313e11df905a8c42523db21dc3d7e8476f6f8e9.md"
+      ],
+      "relations": [
+        {
+          "to": "moe",
+          "kind": "builds-on",
+          "note": "稀疏路由专家的权重结构与 Top-K 激活原理在那一页讲，本页聚焦单卡主机内存卸载与常驻槽位配置"
+        },
+        {
+          "to": "dspark",
+          "kind": "builds-on",
+          "note": "开启 protected_positions 与 suffix_experts 后的有损专家池路由仅面向检查点原生 DSpark 投机验证"
+        },
+        {
+          "to": "ascend-950-architecture",
+          "kind": "builds-on",
+          "note": "当前实现仅放行 Ascend 950（A5 / FP8_OPTIMIZED）硬件族，A2 与 A3 启动期直接拦截"
+        },
+        {
+          "to": "ascend-config-system",
+          "kind": "builds-on",
+          "note": "对应只读冻结子配置类 ExpertOffloadConfig，由 validate_expert_offload_config 在初始化阶段执行全量组合校验"
+        }
+      ],
+      "related": [],
+      "contradicts": [],
+      "updated": "2026-12-06",
+      "file": "params/expert-offload-config-5bf72137ecdd.md",
+      "backlinks": []
+    },
+    {
       "id": "expert-parallel",
       "legacyAnchors": {
         "异构旗舰与三维算例对照glm-双机-ep16-与共享专家": "16-张卡怎样分专家",
@@ -7721,12 +7930,14 @@
         "双机-16-卡通信选路mc2-与-allgather-切换及跨组陪跑": "mc2-还是-allgather",
         "4-combine拼回-token加共享输出": "16-张卡怎样分专家",
         "两个-dp-组为什么要陪跑": "mc2-还是-allgather",
-        "场景-m-的每卡账权重均分工作量看路由": "负载不均最慢的卡决定这一层多久"
+        "场景-m-的每卡账权重均分工作量看路由": "负载不均最慢的卡决定这一层多久",
+        "怎么开": "启动配方与关联参数",
+        "会报什么错": "常见报错与回退识别"
       },
       "title": "Expert parallel：16 张卡怎样分专家、发 token、收结果",
       "type": "feature",
       "origin": "gap",
-      "summary": "EP 把 MoE 层里的完整路由专家分放到不同卡上，让 token 去找选中的专家，算完再收回加权合并。先用 4 卡手算与双机 16 卡 EP16 三维走读讲透分工、派发收回与共享专家，再落到 v0.30.0 标准 Qwen3-30B-A3B（EP=4 与 EP=8 真机实测）及昇腾四族硬件通信选路。",
+      "summary": "EP 把 MoE 层完整路由专家分放到不同卡上，让 token 去找选中专家再收回加权合并，并结合 4 卡手算、双机 16 卡 EP16 三维走读、v0.30.0 标准 Qwen3-30B-A3B 910B3 实测与昇腾四族选路讲透分工与边界。",
       "aliases": [
         "专家并行",
         "Expert Parallel",
@@ -7757,17 +7968,16 @@
         "vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L574-L625",
         "vllm-ascend@c09d3e20:vllm_ascend/ops/fused_moe/token_dispatcher.py#L227-L335",
         "vllm@ced6857a:docs/serving/expert_parallel_deployment.md#L1-L238",
-        "raw:sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md#L952-L1077",
+        "raw:sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md#L800-L1077",
         "vllm@5df63a72:vllm/config/parallel.py#L189-L220",
         "vllm-ascend@8b228fa5:vllm_ascend/ascend_forward_context.py#L312-L350",
         "vllm-ascend@8b228fa5:vllm_ascend/ascend_forward_context.py#L351-L405",
         "vllm-ascend@8b228fa5:vllm_ascend/ascend_config.py#L690-L710",
         "vllm@62d4bc3c:vllm/config/parallel.py#L198-L230",
-        "vllm-ascend@7f89bbb5:vllm_ascend/ascend_forward_context.py#L240-L360",
-        "vllm-ascend@7f89bbb5:vllm_ascend/ascend_config.py#L778-L805",
-        "vllm@c410543d:vllm/config/parallel.py#L201-L235",
-        "vllm-ascend@9228f19e:vllm_ascend/ascend_forward_context.py#L240-L360",
-        "vllm-ascend@9228f19e:vllm_ascend/ascend_config.py#L778-L805"
+        "vllm-ascend@4fdaeb39:vllm_ascend/ascend_forward_context.py#L240-L430",
+        "vllm-ascend@4fdaeb39:vllm_ascend/ascend_config.py#L775-L805",
+        "vllm@65ada0c4:vllm/config/parallel.py#L300-L335",
+        "vllm-ascend@4fdaeb39:docs/source/user_guide/configuration/additional_config.md#L79-L210"
       ],
       "verified": [
         "releases/v0.30.0",
@@ -7804,7 +8014,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-03",
+      "updated": "2026-12-06",
       "file": "concepts/expert-parallel.md",
       "backlinks": [
         {
@@ -7891,6 +8101,81 @@
           "from": "moe-comm-dispatch",
           "kind": "has-variant",
           "note": "在基础 EP Dispatch/Combine 之上，按硬件画像与每步批长动态切换 AllGather / AllToAll / MC2 / MegaMoe 四条通路，并辅以 WeightSwitchMixin 运行期权重重切分"
+        }
+      ]
+    },
+    {
+      "id": "expert-placement-path-0a04e2307bf9",
+      "legacyAnchors": {
+        "一句话": "用途与配置入口",
+        "为什么存在": "导出与导入双语义及快照结构",
+        "开了的代价": "生产边界与防坑速查表"
+      },
+      "title": "expert_placement_path",
+      "type": "param",
+      "origin": "seed",
+      "summary": "v0.34.0 起在 additional_config.eplb_config 下新增的专家摆放快照路径（str | None，默认 None，须以 .json 结尾）；在 mode=\"dynamic\" 下自动原子导出全局峰均比最低的最优摆放，在 mode=\"static\" 下作为必填输入快照驱动静态落位。",
+      "aliases": [
+        "eplb_config.expert_placement_path",
+        "EplbConfig.expert_placement_path",
+        "additional_config.eplb_config.expert_placement_path",
+        "专家摆放快照路径"
+      ],
+      "chapters": [],
+      "order": 500,
+      "prerequisites": [],
+      "sources": [
+        "vllm-ascend@d99459164dddfb6115d7ec6b07fe476a77706a92:vllm_ascend/ascend_config.py#L298",
+        "vllm-ascend@d9945916:vllm_ascend/ascend_config.py#L279-L309",
+        "vllm-ascend@d9945916:vllm_ascend/platform.py#L1386-L1404",
+        "vllm-ascend@d9945916:vllm_ascend/worker/v2/eplb.py#L85-L190",
+        "vllm-ascend@d9945916:docs/source/user_guide/configuration/additional_config.md#L190-L207",
+        "vllm-ascend@d9945916:docs/source/user_guide/feature_guide/expert_parallelism_load_balancer.md#L40-L50",
+        "vllm-ascend@d9945916:docs/source/user_guide/feature_guide/expert_parallelism_load_balancer.md#L154-L166",
+        "vllm-ascend@d9945916:docs/source/user_guide/feature_guide/expert_parallelism_load_balancer.md#L228-L240",
+        "vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L276-L315",
+        "vllm-ascend@8b228fa5:vllm_ascend/ascend_config.py#L283-L320",
+        "vllm-ascend@4fdaeb39:vllm_ascend/ascend_config.py#L280-L310",
+        "vllm-ascend@4fdaeb39:vllm_ascend/platform.py#L1315-L1335",
+        "vllm-ascend@d9945916:vllm_ascend/ascend_config.py#L279-L309",
+        "vllm-ascend@d9945916:vllm_ascend/platform.py#L1386-L1404"
+      ],
+      "verified": [
+        "releases/v0.30.0",
+        "releases/v0.32.0rc",
+        "releases/v0.34.0",
+        "main"
+      ],
+      "evidence": "C",
+      "rawSources": [
+        "raw/sha256-27988ca52516dabf271f55525313e11df905a8c42523db21dc3d7e8476f6f8e9.md"
+      ],
+      "relations": [
+        {
+          "to": "eplb",
+          "kind": "builds-on",
+          "note": "专家并行负载均衡（EPLB）的负载统计与物理槽位重排机制在那一页讲"
+        },
+        {
+          "to": "stair-config-cca9e594a052",
+          "kind": "builds-on",
+          "note": "动态校准阶段使用 STAIR 策略产出更优重排，再经本路径导出最优快照供静态部署复用"
+        },
+        {
+          "to": "ascend-config-system",
+          "kind": "builds-on",
+          "note": "路径合法性由 validate_expert_placement_path 在平台层与 EplbConfig 校验器双重核验"
+        }
+      ],
+      "related": [],
+      "contradicts": [],
+      "updated": "2026-12-06",
+      "file": "params/expert-placement-path-0a04e2307bf9.md",
+      "backlinks": [
+        {
+          "from": "mode-11ac6282423a",
+          "kind": "enables",
+          "note": "mode=\"static\" 强制依赖 expert_placement_path 提供的 version 1 快照文件，动态模式也可配该路径自动导出最优快照"
         }
       ]
     },
@@ -8006,11 +8291,185 @@
           "note": "和它的 embedding_tensor_parallel_size / lmhead_tensor_parallel_size 切的是同一批权重，撞上在权重构建期直接抛 ValueError，二选一"
         },
         {
+          "from": "finegrained-tp-config-05b83fcdcf7d",
+          "kind": "enables",
+          "note": "细粒度张量并行的原理、模块通信切分与收益推导在那一页讲，本页聚焦参数子键、硬前提与跨版本约束"
+        },
+        {
           "from": "glm-5-3-flash-parallel-comm",
           "kind": "has-variant",
           "note": "本分册承接大 TP8 小 DP2 反例下强切细粒度 TP 令 lm_head 从 151.25 涨至 605 MiB 的退化推演"
         }
       ]
+    },
+    {
+      "id": "finegrained-tp-config-05b83fcdcf7d",
+      "legacyAnchors": {
+        "一句话": "用途与配置入口",
+        "为什么存在": "七个子键分工与前置条件",
+        "开了的代价": "生产边界与防坑速查表"
+      },
+      "title": "finegrained_tp_config",
+      "type": "param",
+      "origin": "seed",
+      "summary": "面向 MoE 模型 PD 解码节点的细粒度按模块张量并行配置（FinegrainedTPConfig），在全局 TP=1 时沿数据并行（DP）轴独立切分注意力投影、稠密 MLP、词表头与共享专家权重；v0.30.0 含 4 个基础子键（默认 0），v0.32.0rc 将默认规范为 1，v0.34.0 起扩展至 7 个子键。",
+      "aliases": [
+        "additional_config.finegrained_tp_config",
+        "finegrained_tp_config.oproj_tensor_parallel_size",
+        "finegrained_tp_config.lmhead_tensor_parallel_size",
+        "finegrained_tp_config.embedding_tensor_parallel_size",
+        "finegrained_tp_config.mlp_tensor_parallel_size",
+        "finegrained_tp_config.shared_expert_tensor_parallel_size",
+        "finegrained_tp_config.qkv_iproj_tensor_parallel_size",
+        "finegrained_tp_config.gproj_tensor_parallel_size",
+        "细粒度张量并行配置"
+      ],
+      "chapters": [],
+      "order": 500,
+      "prerequisites": [],
+      "sources": [
+        "vllm-ascend@c09d3e20b9c45c80b34ae3781440d90904a44023:vllm_ascend/ascend_config.py#L628",
+        "vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L830-L839",
+        "vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L1322-L1435",
+        "vllm-ascend@c09d3e20:vllm_ascend/platform.py#L1145-L1160",
+        "vllm-ascend@d9945916:vllm_ascend/ascend_config.py#L920-L926",
+        "vllm-ascend@d9945916:vllm_ascend/ascend_config.py#L1481-L1669",
+        "vllm-ascend@d9945916:vllm_ascend/platform.py#L1557-L1569",
+        "vllm-ascend@d9945916:docs/source/user_guide/feature_guide/Fine_grained_TP.md#L160-L200",
+        "vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L1322-L1435",
+        "vllm-ascend@8b228fa5:vllm_ascend/ascend_config.py#L1320-L1430",
+        "vllm-ascend@4fdaeb39:vllm_ascend/ascend_config.py#L1455-L1640",
+        "vllm-ascend@d9945916:vllm_ascend/ascend_config.py#L1481-L1669"
+      ],
+      "verified": [
+        "releases/v0.30.0",
+        "releases/v0.32.0rc",
+        "releases/v0.34.0",
+        "main"
+      ],
+      "evidence": "C",
+      "rawSources": [
+        "raw/sha256-e224a73e7bf7fcecea30207720d1ad2c4b83c8765a0247f4b252b2fa35c9796d.md"
+      ],
+      "relations": [
+        {
+          "to": "fine-grained-tp",
+          "kind": "builds-on",
+          "note": "细粒度张量并行的原理、模块通信切分与收益推导在那一页讲，本页聚焦参数子键、硬前提与跨版本约束"
+        },
+        {
+          "to": "recompute-scheduler",
+          "kind": "builds-on",
+          "note": "图模式细粒度 TP 强制开启 recompute_scheduler_enable=true 并配 PreemptOffloadConnector，确保解码节点步长保持纯 decode 形态"
+        },
+        {
+          "to": "tensor-parallel",
+          "kind": "builds-on",
+          "note": "常规全局张量并行切分原理在那一页讲，本页聚焦全局 TP=1 下按模块借用 DP 轴做局部切分的配置入口"
+        },
+        {
+          "to": "data-parallel",
+          "kind": "builds-on",
+          "note": "所有启用的细粒度 TP 尺寸都必须整除 data_parallel_size，通信组从 DP 维度划分"
+        },
+        {
+          "to": "pd-disaggregation",
+          "kind": "builds-on",
+          "note": "除词表与输出头外，其余五个图模式细粒度 TP 子键均强制要求运行在 PD 分离的解码（kv_consumer）节点上"
+        },
+        {
+          "to": "acl-graph",
+          "kind": "builds-on",
+          "note": "跨 DP 集合通信要求所有 Rank 每步 token 数一致，因此图模式子键依赖 ACLGraph 捕获上限覆盖最大解码步长"
+        },
+        {
+          "to": "ascend-config-system",
+          "kind": "builds-on",
+          "note": "对应 FinegrainedTPConfig 子配置类，由 _validate_preconditions 与 derive_and_validate 执行整除、图容量、重算调度与采样互斥校验"
+        }
+      ],
+      "related": [],
+      "contradicts": [],
+      "updated": "2026-12-06",
+      "file": "params/finegrained-tp-config-05b83fcdcf7d.md",
+      "backlinks": []
+    },
+    {
+      "id": "fp8-mode-cc9d1189e501",
+      "legacyAnchors": {
+        "一句话": "用途与配置入口",
+        "为什么存在": "两种模式的执行路径差异",
+        "开了的代价": "生产边界与防坑速查表"
+      },
+      "title": "fp8_mode",
+      "type": "param",
+      "origin": "seed",
+      "summary": "v0.34.0 起新增的原生分块 FP8 检查点执行模式开关（Literal[\"mxfp8\", \"native\"]，默认 \"mxfp8\"）；仅在 Ascend 950 上对 quant_method=\"fp8\" 生效，决定加载时重排为 MXFP8 还是保留原始 128×128 分块 FP8 缩放直接做矩阵乘。",
+      "aliases": [
+        "additional_config.fp8_mode",
+        "AscendConfig.fp8_mode",
+        "原生 FP8 执行模式",
+        "分块 FP8 模式"
+      ],
+      "chapters": [],
+      "order": 500,
+      "prerequisites": [],
+      "sources": [
+        "vllm-ascend@d99459164dddfb6115d7ec6b07fe476a77706a92:vllm_ascend/ascend_config.py#L744",
+        "vllm-ascend@d9945916:vllm_ascend/quantization/configs/fp8_config.py#L24-L80",
+        "vllm-ascend@d9945916:vllm_ascend/quantization/configs/fp8_config.py#L101-L194",
+        "vllm-ascend@d9945916:vllm_ascend/quantization/methods/w8a8/fp8_block.py#L65-L78",
+        "vllm-ascend@d9945916:docs/source/user_guide/configuration/additional_config.md#L68",
+        "vllm-ascend@d9945916:docs/source/user_guide/feature_guide/quantization.md#L105-L135",
+        "vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L580-L625",
+        "vllm-ascend@8b228fa5:vllm_ascend/ascend_config.py#L600-L645",
+        "vllm-ascend@4fdaeb39:vllm_ascend/ascend_config.py#L730",
+        "vllm-ascend@4fdaeb39:vllm_ascend/quantization/configs/fp8_config.py#L24-L80",
+        "vllm-ascend@d9945916:vllm_ascend/ascend_config.py#L744",
+        "vllm-ascend@d9945916:vllm_ascend/quantization/configs/fp8_config.py#L24-L80"
+      ],
+      "verified": [
+        "releases/v0.30.0",
+        "releases/v0.32.0rc",
+        "releases/v0.34.0",
+        "main"
+      ],
+      "evidence": "C",
+      "rawSources": [
+        "raw/sha256-27988ca52516dabf271f55525313e11df905a8c42523db21dc3d7e8476f6f8e9.md"
+      ],
+      "relations": [
+        {
+          "to": "quantization",
+          "kind": "builds-on",
+          "note": "量化原理、激活与权重缩放口径在那一页讲，本页聚焦原生分块 FP8 检查点的两种昇腾执行路径切换"
+        },
+        {
+          "to": "quantization-methods",
+          "kind": "builds-on",
+          "note": "ModelSlim、compressed-tensors 与原生 FP8 的格式分流和检测规则在那一页讲"
+        },
+        {
+          "to": "low-precision-formats",
+          "kind": "builds-on",
+          "note": "FP8 与 MXFP8（E8M0 微缩放格式）的位宽与动态范围差异在那一页讲"
+        },
+        {
+          "to": "ascend-950-architecture",
+          "kind": "builds-on",
+          "note": "原生分块 FP8 仅在支持 WeightFormat.FP8 矩阵乘的 Ascend 950 硬件上运行，A2 与 A3 启动期直接拒载"
+        },
+        {
+          "to": "ascend-config-system",
+          "kind": "builds-on",
+          "note": "属于 AscendConfig 顶层字面量字段，由 AscendFp8Config.get_quant_method 读入并做硬错误校验"
+        }
+      ],
+      "related": [],
+      "contradicts": [],
+      "updated": "2026-12-06",
+      "file": "params/fp8-mode-cc9d1189e501.md",
+      "backlinks": []
     },
     {
       "id": "fuse-norm-quant-65db0ee6a4f3",
@@ -10252,10 +10711,14 @@
     },
     {
       "id": "hf-model-anatomy",
+      "legacyAnchors": {
+        "为什么启动服务前要先看模型目录": "模型目录文件地图启动时谁读哪份文件",
+        "躲在另外四份配置文件里的首启暗坑": "按危害分级排雷目录级暗坑与上线前-5-秒自检"
+      },
       "title": "读懂 HuggingFace 模型目录与 config.json：从字段认清架构、显存与坑点",
       "type": "concept",
       "origin": "direct",
-      "summary": "下载几十 GiB 权重并敲下 vllm serve 之前，先拆开 HuggingFace 模型目录里的几份轻量配置文件：结合 Qwen3-8B 与 Qwen3-30B-A3B 算清架构、纯权重与每 token KV cache 显存，并提前排掉 head_dim 少算一半、上下文被悄悄截断、分片缺失与出厂采样覆写等首启暗坑。",
+      "summary": "下载几十 GiB 权重前先读懂 HF 目录五类轻量文件：分清 ModelConfig、API Server 与 NPUWorker 职责，结合 Qwen3 与 910B3 真机算清权重与 KV 账，提前排掉 A2/A3 原生 FP8 静默反量化、head_dim、截断与采样暗坑。",
       "aliases": [
         "config.json",
         "HuggingFace 模型目录",
@@ -10286,21 +10749,23 @@
         "vllm@ced6857a:vllm/transformers_utils/config.py#L1138-L1182",
         "vllm@ced6857a:vllm/transformers_utils/model_arch_config_convertor.py#L68-L265",
         "vllm@ced6857a:vllm/config/model.py#L1130-L1157",
+        "vllm@ced6857a:vllm/config/model.py#L1693-L1782",
         "vllm@ced6857a:vllm/config/model.py#L2277-L2367",
-        "vllm@ced6857a:vllm/config/model.py#L2393-L2505",
+        "vllm@ced6857a:vllm/config/model.py#L2393-L2544",
+        "vllm@ced6857a:vllm/sampling_params.py#L690-L719",
         "vllm@ced6857a:vllm/model_executor/model_loader/weight_utils.py#L610-L637",
         "vllm@ced6857a:vllm/renderers/hf.py#L263-L315",
         "vllm@ced6857a:vllm/model_executor/models/qwen3.py#L99-L102",
         "vllm@ced6857a:vllm/model_executor/models/qwen3_moe.py#L376-L396",
         "vllm-ascend@c09d3e20:vllm_ascend/quantization/configs/fp8_config.py#L26-L60",
+        "vllm-ascend@c09d3e20:vllm_ascend/quantization/methods/w8a8/fp8_block.py#L17-L34",
         "vllm-ascend@c09d3e20:vllm_ascend/quantization/utils.py#L134-L215",
         "vllm-ascend@8b228fa5:vllm_ascend/quantization/utils.py#L137-L195",
-        "vllm-ascend@7f89bbb5:vllm_ascend/quantization/utils.py#L141-L200",
-        "vllm-ascend@9228f19e:vllm_ascend/quantization/utils.py#L141-L200",
+        "vllm-ascend@4fdaeb39:vllm_ascend/quantization/utils.py#L141-L200",
         "vllm@5df63a72:vllm/config/model.py#L1242-L1270",
         "vllm@62d4bc3c:vllm/config/model.py#L1275-L1303",
-        "vllm@c410543d:vllm/config/model.py#L1286-L1314",
-        "vllm-ascend@7f89bbb5:vllm_ascend/quantization/configs/fp8_config.py#L95-L125"
+        "vllm@65ada0c4:vllm/config/model.py#L1340-L1367",
+        "vllm-ascend@4fdaeb39:vllm_ascend/quantization/configs/fp8_config.py#L24-L115"
       ],
       "verified": [
         "releases/v0.30.0",
@@ -10323,7 +10788,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-03",
+      "updated": "2026-12-06",
       "file": "concepts/hf-model-anatomy.md",
       "backlinks": [
         {
@@ -10492,7 +10957,7 @@
       "title": "推理测量：怎样知道服务真的变快了",
       "type": "concept",
       "origin": "direct",
-      "summary": "把“快不快”拆成严格对齐起止边界的业界指标体系：理清推理引擎 TTFT 与客户端 TTFB、TTFC/TTFVT、TTFA 的四层边界，讲透 ITL、TPOT、Goodput（达标有效吞吐）与 Coordinated Omission（协调遗漏）压测失真陷阱，落地可复现的 A/B 验收方法。",
+      "summary": "把“服务变快了”拆成起止边界严丝合缝的测量尺子：对齐 TTFB、引擎 TTFT、压测 TTFT、TTFC/TTFVT 与 TTFA 五层首响，理清 ITL、TPOT、Goodput 与协调遗漏陷阱，并落地可复现的开环 A/B 验收方法。",
       "aliases": [
         "推理压测",
         "推理基准测试",
@@ -10527,8 +10992,8 @@
       "order": 2,
       "prerequisites": [],
       "sources": [
-        "vllm@ced6857a:vllm/benchmarks/serve.py#L568-L635",
-        "vllm@ced6857a:vllm/benchmarks/serve.py#L744-L775",
+        "vllm@ced6857a:vllm/benchmarks/serve.py#L568-L658",
+        "vllm@ced6857a:vllm/benchmarks/serve.py#L401-L476",
         "vllm@ced6857a:vllm/benchmarks/lib/endpoint_request_func.py#L402-L434",
         "vllm@ced6857a:vllm/v1/metrics/stats.py#L430-L584",
         "vllm@ced6857a:vllm/v1/engine/output_processor.py#L629-L690",
@@ -10541,8 +11006,8 @@
         "raw:sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md#L705-L950",
         "vllm@5df63a72:vllm/benchmarks/serve.py#L573-L645",
         "vllm@62d4bc3c:vllm/benchmarks/lib/endpoint_request_func.py#L398-L490",
-        "vllm@c410543d:vllm/v1/metrics/stats.py#L505-L640",
-        "vllm-ascend@9228f19e:vllm_ascend/worker/worker.py#L1329-L1360"
+        "vllm@65ada0c4:vllm/v1/metrics/stats.py#L606-L655",
+        "vllm-ascend@d9945916:vllm_ascend/worker/worker.py#L1387-L1416"
       ],
       "verified": [
         "releases/v0.30.0",
@@ -10585,7 +11050,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-03",
+      "updated": "2026-12-06",
       "file": "concepts/inference-benchmarking.md",
       "backlinks": [
         {
@@ -10628,7 +11093,7 @@
       "title": "容量与恢复：平时够用，为什么出故障就排长队",
       "type": "concept",
       "origin": "direct",
-      "summary": "从单实例达标运行点、Little's Law 并发显存账与业界首响口径边界出发，推演正常与容错实例数、故障积压消退、过载卸荷与优雅摘流，并沿冷启动时间线与对端重启记录验收恢复闭环。",
+      "summary": "从单实例 Goodput 拐点、Little's Law 并发显存账与首响口径边界出发，推演正常与 N+1 容错实例数、故障积压消退、DP 全局准入卸荷、优雅摘流、冷启动就绪验收与跨重启恢复闭环。",
       "aliases": [
         "推理容量规划",
         "自动扩缩容",
@@ -10661,23 +11126,27 @@
         "https://github.com/deepseek-ai/DeepInfer/blob/774ce244b87cc0eb8d4b94ab9f5de2ab22049f01/README.md",
         "https://github.com/vllm-project/vllm/issues/49238",
         "https://github.com/vllm-project/vllm/pull/50047",
-        "vllm@ced6857a:vllm/v1/engine/async_llm.py#L277-L355",
-        "vllm@ced6857a:vllm/config/scheduler.py#L74-L100",
+        "vllm@ced6857a:vllm/v1/engine/async_llm.py#L277-L360",
+        "vllm@ced6857a:vllm/config/scheduler.py#L74-L105",
         "vllm@ced6857a:vllm/config/vllm.py#L455-L460",
         "vllm@ced6857a:vllm/entrypoints/serve/instrumentator/metrics.py#L56-L82",
-        "vllm@ced6857a:vllm/v1/metrics/loggers.py#L509-L570",
-        "vllm@ced6857a:vllm/v1/core/sched/scheduler.py#L2498-L2535",
+        "vllm@ced6857a:vllm/v1/metrics/loggers.py#L499-L839",
+        "vllm@ced6857a:vllm/v1/core/sched/scheduler.py#L2498-L2540",
         "vllm-ascend@c09d3e20:docs/source/user_guide/ms_service_metric.md#L1-L67",
         "vllm-ascend@c09d3e20:vllm_ascend/observability/provider.py#L1-L21",
         "vllm-ascend@c09d3e20:vllm_ascend/observability/config/base_metrics.yaml#L1-L45",
-        "vllm@5df63a72:vllm/v1/engine/async_llm.py#L315-L378",
-        "vllm@62d4bc3c:vllm/entrypoints/launchers/grpc_server.py#L124-L160",
-        "vllm@c410543d:vllm/v1/core/sched/scheduler.py#L3047-L3085",
-        "vllm@5df63a72:vllm/distributed/kv_transfer/kv_connector/v1/nixl/pull_worker.py#L130-L155",
-        "vllm@c410543d:vllm/distributed/kv_transfer/kv_connector/v1/nixl/pull_worker.py#L135-L162",
+        "vllm@ced6857a:vllm/entrypoints/serve/instrumentator/health.py#L22-L33",
+        "vllm@5df63a72:vllm/v1/engine/async_llm.py#L316-L378",
+        "vllm@62d4bc3c:vllm/entrypoints/launchers/grpc_server.py#L123-L160",
+        "vllm@65ada0c4:vllm/v1/core/sched/scheduler.py#L3150-L3190",
+        "vllm@5df63a72:vllm/distributed/kv_transfer/kv_connector/v1/nixl/pull_worker.py#L137-L161",
+        "vllm@65ada0c4:vllm/distributed/kv_transfer/kv_connector/v1/nixl/pull_worker.py#L170-L194",
         "vllm-ascend@8b228fa5:vllm_ascend/observability/ms_metrics/provider.py#L1-L21",
-        "vllm-ascend@7f89bbb5:docs/source/user_guide/ms_service_metric.md#L1-L120",
-        "vllm-ascend@9228f19e:docs/source/user_guide/ms_service_metric.md#L1-L120"
+        "vllm-ascend@4fdaeb39:docs/source/user_guide/ms_service_metric.md#L1-L122",
+        "vllm-ascend@4fdaeb39:vllm_ascend/ascend_config.py#L810-L813",
+        "vllm-ascend@d9945916:vllm_ascend/platform.py#L629-L660",
+        "vllm-ascend@d9945916:vllm_ascend/ascend_config.py#L1097-L1103",
+        "vllm@65ada0c4:vllm/config/fault_tolerance.py#L13-L52"
       ],
       "verified": [
         "releases/v0.30.0",
@@ -10685,7 +11154,7 @@
         "releases/v0.34.0",
         "main"
       ],
-      "evidence": "I",
+      "evidence": "C",
       "relations": [
         {
           "to": "deepseek-serving-case",
@@ -10720,7 +11189,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-03",
+      "updated": "2026-12-06",
       "file": "concepts/inference-capacity-and-reliability.md",
       "backlinks": [
         {
@@ -10732,6 +11201,11 @@
           "from": "cluster-serving",
           "kind": "enables",
           "note": "结合该页的 SLA 与监控指标字典，建立集群级扩缩容与告警联动"
+        },
+        {
+          "from": "npu-op-timeout-seconds-b0b26172f243",
+          "kind": "enables",
+          "note": "集群高可用、异常检测与故障恢复整体策略在那一页讲，本页聚焦昇腾容错后端的 NPU 算子与 HCCL 超时联动参数"
         }
       ]
     },
@@ -10990,7 +11464,7 @@
       "title": "性能排障：找到等待以后，怎样选优化办法",
       "type": "concept",
       "origin": "gap",
-      "summary": "从排队、长执行步、主机空隙、缓存抢占风暴、多卡掉队与返回等待六条证据路径定位推理慢的真实根因；厘清 TTFT/TTFB/TTFC/TTFA 与 ITL/TPOT 业界边界，并给出无故障场景下提升吞吐、压低长尾、省显存与选并行的对照实验法。",
+      "summary": "从排队、长执行步、主机空隙、缓存抢占风暴、多卡掉队与返回等待六条证据路径定位推理变慢的真实根因，对齐首响与词间尺子，并给出昇腾现场取证命令与单变量对照优化法。",
       "aliases": [
         "推理性能优化",
         "首字慢",
@@ -11027,15 +11501,19 @@
         "vllm@ced6857a:vllm/v1/core/sched/scheduler.py#L1477-L1515",
         "vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L3328-L3410",
         "vllm-ascend@c09d3e20:vllm_ascend/worker/worker.py#L498-L666",
-        "vllm-ascend@c09d3e20:vllm_ascend/worker/worker.py#L1230-L1252",
-        "vllm-ascend@c09d3e20:vllm_ascend/cpu_binding.py#L205-L295",
+        "vllm-ascend@c09d3e20:vllm_ascend/worker/worker.py#L762-L782",
+        "vllm-ascend@c09d3e20:vllm_ascend/worker/worker.py#L1230-L1255",
+        "vllm-ascend@c09d3e20:vllm_ascend/cpu_binding.py#L268-L670",
         "vllm@ced6857a:docs/configuration/optimization.md#L49-L71",
-        "https://docs.vllm.ai/en/latest/configuration/optimization/",
-        "https://docs.vllm.ai/projects/ascend/en/latest/developer_guide/performance_and_debug/service_profiling_guide.html",
+        "vllm-ascend@c09d3e20:docs/source/developer_guide/performance_and_debug/service_profiling_guide.md#L1-L240",
+        "raw:sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md#L260-L292",
+        "raw:sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md#L705-L950",
+        "raw:sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md#L952-L1462",
         "vllm-ascend@8b228fa5:vllm_ascend/worker/worker.py#L582-L767",
         "vllm-ascend@8b228fa5:vllm_ascend/worker/worker.py#L1360-L1390",
-        "vllm-ascend@7f89bbb5:vllm_ascend/worker/worker.py#L647-L845",
-        "vllm-ascend@9228f19e:vllm_ascend/worker/worker.py#L1329-L1365"
+        "vllm-ascend@4fdaeb39:vllm_ascend/worker/worker.py#L680-L845",
+        "vllm-ascend@4fdaeb39:docs/source/developer_guide/performance_and_debug/service_profiling_guide.md#L315-L330",
+        "vllm-ascend@d9945916:vllm_ascend/worker/worker.py#L1387-L1425"
       ],
       "verified": [
         "releases/v0.30.0",
@@ -11043,7 +11521,7 @@
         "releases/v0.34.0",
         "main"
       ],
-      "evidence": "I",
+      "evidence": "C",
       "relations": [
         {
           "to": "inference-performance-walkthrough",
@@ -11083,7 +11561,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-03",
+      "updated": "2026-12-06",
       "file": "concepts/inference-performance-troubleshooting.md",
       "backlinks": []
     },
@@ -11197,7 +11675,7 @@
       "title": "推理排障入口：先找到问题发生在哪一步",
       "type": "concept",
       "origin": "direct",
-      "summary": "面对启动失败、首字或吐字慢、内存不足、输出异常、图编译与多卡通信超时等十类故障，先用白话分清「最后哪一步还正常」与「谁是最早出错的首错卡」，再沿最小取证与交互式排障工作台（含首错 Rank 3D 多机拓扑标红回放）精准进入对应机制页。",
+      "summary": "面向昇腾推理服务的启动失败、崩溃强杀、显存溢出、多卡通信超时、输出异常与配置不生效等故障，先定界「最后正常点」并揪出首错 Rank，再借交互式排障工作台与最小取证命令分诊止损（纯性能慢单链性能排障专页）。",
       "aliases": [
         "推理故障排查",
         "推理排障",
@@ -11251,7 +11729,7 @@
         "vllm@ced6857a:vllm/v1/engine/utils.py#L262-L285",
         "vllm@ced6857a:vllm/v1/core/sched/scheduler.py#L728-L795",
         "vllm@ced6857a:vllm/v1/engine/async_llm.py#L848-L860",
-        "vllm@ced6857a:vllm/v1/metrics/loggers.py#L508-L572",
+        "vllm@ced6857a:vllm/v1/metrics/loggers.py#L499-L672",
         "https://docs.vllm.ai/projects/ascend/en/latest/developer_guide/performance_and_debug/service_profiling_guide.html",
         "https://docs.vllm.ai/projects/ascend/en/latest/faqs.html",
         "https://www.hiascend.com/doc_center/source/en/CANNCommunityEdition/910/API/runtimeapi/aclcppdevg_03_1345.html",
@@ -11260,9 +11738,11 @@
         "raw:sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md#L705-L950",
         "raw:sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md#L1464-L2441",
         "vllm-ascend@8b228fa5:vllm_ascend/worker/worker.py#L545-L565",
-        "vllm-ascend@7f89bbb5:vllm_ascend/worker/worker.py#L610-L630",
-        "vllm-ascend@7f89bbb5:vllm_ascend/worker/worker.py#L420-L465",
-        "vllm@c410543d:vllm/v1/engine/utils.py#L370-L390"
+        "vllm-ascend@4fdaeb39:vllm_ascend/worker/worker.py#L610-L630",
+        "vllm-ascend@4fdaeb39:vllm_ascend/worker/worker.py#L419-L465",
+        "vllm@65ada0c4:vllm/v1/engine/utils.py#L393-L405",
+        "vllm-ascend@d9945916:vllm_ascend/platform.py#L629-L660",
+        "vllm-ascend@4fdaeb39:vllm_ascend/quantization/configs/fp8_config.py#L24-L39"
       ],
       "verified": [
         "releases/v0.30.0",
@@ -11305,7 +11785,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-03",
+      "updated": "2026-12-06",
       "file": "concepts/inference-troubleshooting.md",
       "backlinks": [
         {
@@ -11680,11 +12160,6 @@
           "note": "同样把 KV 放到显存之外，存放位置、共享范围和回填时机不同"
         },
         {
-          "from": "prefix-caching",
-          "kind": "alternative-to",
-          "note": "纯显存前缀缓存受 HBM 容量限制、冷前缀易被驱逐重算；主机内存富余时可选用 CPU offload 增设第二层冷前缀缓存"
-        },
-        {
           "from": "recompute-cpu-offload",
           "kind": "alternative-to",
           "note": "同样把 KV 放到主机，但那边算满一段就备份、给开头相同的请求用；这边只在抢占那一刻替这一条存"
@@ -11836,7 +12311,7 @@
       "title": "KV cache 显存预算：启动时怎样一项项扣出来",
       "type": "concept",
       "origin": "gap",
-      "summary": "为什么 vLLM 接客前一定要先拿假数据硬跑一次最坏情况的前向？本页以 v0.30.0 为主基线，用 Qwen3-8B 单卡与 Qwen3-30B-A3B 四卡账单讲清启动期显存七级切分、试跑激活峰值与非 Torch 净增量扣减，以及预算外 1−u 余量为何是 ACL Graph 录图的生死线。",
+      "summary": "以 v0.30.0 为主基线，用 Qwen3-8B 单卡与 Qwen3-30B-A3B 四卡账本拆解 NPUWorker 启动期七级显存切分、试跑激活峰值与非 Torch 净增量扣减，并结合 910B3 真机日志讲清预算外 1−u 余量与显式字节固化边界。",
       "aliases": [
         "KV Cache Memory Profiling",
         "memory profiling",
@@ -11887,10 +12362,10 @@
         "vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L4328-L4348",
         "vllm-ascend@8b228fa5:vllm_ascend/worker/worker.py#L661-L820",
         "vllm-ascend@8b228fa5:vllm_ascend/worker/v2/model_runner.py#L838-L875",
-        "vllm-ascend@7f89bbb5:vllm_ascend/worker/worker.py#L744-L900",
+        "vllm-ascend@4fdaeb39:vllm_ascend/worker/worker.py#L533-L920",
         "vllm@62d4bc3c:vllm/v1/core/kv_cache_planning.py#L1565-L1705",
-        "vllm-ascend@9228f19e:vllm_ascend/worker/worker.py#L744-L900",
-        "vllm@c410543d:vllm/v1/core/kv_cache_planning.py#L1565-L1705"
+        "vllm-ascend@d9945916:vllm_ascend/worker/worker.py#L548-L945",
+        "vllm@65ada0c4:vllm/v1/core/kv_cache_planning.py#L1476-L1620"
       ],
       "verified": [
         "releases/v0.30.0",
@@ -11934,7 +12409,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-03",
+      "updated": "2026-12-06",
       "file": "concepts/kv-cache-memory-profiling.md",
       "backlinks": [
         {
@@ -12107,11 +12582,6 @@
       "file": "concepts/kv-cache-quantization.md",
       "backlinks": [
         {
-          "from": "quantization",
-          "kind": "alternative-to",
-          "note": "同样是降精度，但对象是历史状态、写在缓存里，收益和误差都另算"
-        },
-        {
           "from": "quantization-evaluation",
           "kind": "enables",
           "note": "长上下文与前缀复用验收必须把缓存量化误差与权重量化分开评估"
@@ -12234,6 +12704,11 @@
           "from": "recompute-cpu-offload",
           "kind": "alternative-to",
           "note": "稀疏卸载把主 attention 完整历史常驻主机以换设备容量；抢占卸载不扩大设备块池，只在抢占瞬间暂存该条全部块以省重算（两者启动互斥）"
+        },
+        {
+          "from": "store-port-base-3f61bb2f7c15",
+          "kind": "enables",
+          "note": "稀疏注意力（SFA）主机卸载架构与 MemFabric 共享存储作用在那一页讲，本页聚焦多实例部署时的基准 TCP 端口分配"
         },
         {
           "from": "use-fused-overlap-75a180fff6ab",
@@ -13947,6 +14422,11 @@
           "note": "元素编码、分组、缩放和文件精度的唯一解释出处"
         },
         {
+          "from": "fp8-mode-cc9d1189e501",
+          "kind": "enables",
+          "note": "FP8 与 MXFP8（E8M0 微缩放格式）的位宽与动态范围差异在那一页讲"
+        },
+        {
           "from": "kv-cache-quantization",
           "kind": "enables",
           "note": "INT8 C8、FP8、MXFP8 与 4-bit TurboQuant 的元素位域与块缩放规则由低精度格式页定义"
@@ -14662,6 +15142,80 @@
       ]
     },
     {
+      "id": "mode-11ac6282423a",
+      "legacyAnchors": {
+        "一句话": "用途与配置入口",
+        "为什么存在": "dynamic 与 static 两种模式的行为对照",
+        "开了的代价": "生产边界与防坑速查表"
+      },
+      "title": "mode",
+      "type": "param",
+      "origin": "seed",
+      "summary": "v0.34.0 起在 additional_config.eplb_config 下新增的 EPLB 运行模式开关（Literal[\"dynamic\", \"static\"]，默认 \"dynamic\"）；设为 \"static\" 时在加载权重阶段直接按离线快照摆放专家槽位，跳过运行期动态负载采集与在线专家迁移。",
+      "aliases": [
+        "eplb_config.mode",
+        "EplbConfig.mode",
+        "additional_config.eplb_config.mode",
+        "EPLB 静态模式",
+        "静态专家摆放模式"
+      ],
+      "chapters": [],
+      "order": 500,
+      "prerequisites": [],
+      "sources": [
+        "vllm-ascend@d99459164dddfb6115d7ec6b07fe476a77706a92:vllm_ascend/ascend_config.py#L296",
+        "vllm-ascend@d9945916:vllm_ascend/ascend_config.py#L289-L309",
+        "vllm-ascend@d9945916:vllm_ascend/platform.py#L1376-L1419",
+        "vllm-ascend@d9945916:vllm_ascend/worker/v2/eplb.py#L55-L210",
+        "vllm-ascend@d9945916:docs/source/user_guide/configuration/additional_config.md#L190-L207",
+        "vllm-ascend@d9945916:docs/source/user_guide/feature_guide/expert_parallelism_load_balancer.md#L40-L50",
+        "vllm-ascend@d9945916:docs/source/user_guide/feature_guide/expert_parallelism_load_balancer.md#L135-L166",
+        "vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L276-L315",
+        "vllm-ascend@8b228fa5:vllm_ascend/ascend_config.py#L283-L320",
+        "vllm-ascend@4fdaeb39:vllm_ascend/ascend_config.py#L291-L310",
+        "vllm-ascend@4fdaeb39:vllm_ascend/platform.py#L1282-L1350",
+        "vllm-ascend@d9945916:vllm_ascend/ascend_config.py#L289-L309",
+        "vllm-ascend@d9945916:vllm_ascend/platform.py#L1376-L1419"
+      ],
+      "verified": [
+        "releases/v0.30.0",
+        "releases/v0.32.0rc",
+        "releases/v0.34.0",
+        "main"
+      ],
+      "evidence": "C",
+      "rawSources": [
+        "raw/sha256-27988ca52516dabf271f55525313e11df905a8c42523db21dc3d7e8476f6f8e9.md"
+      ],
+      "relations": [
+        {
+          "to": "eplb",
+          "kind": "builds-on",
+          "note": "专家并行负载均衡（EPLB）的冗余专家原理与异步迁移架构在那一页讲，本页聚焦动态与静态两种部署模式切换"
+        },
+        {
+          "to": "expert-placement-path-0a04e2307bf9",
+          "kind": "builds-on",
+          "note": "mode=\"static\" 强制依赖 expert_placement_path 提供的 version 1 快照文件，动态模式也可配该路径自动导出最优快照"
+        },
+        {
+          "to": "stair-config-cca9e594a052",
+          "kind": "builds-on",
+          "note": "STAIR 搜索策略参数仅在 mode=\"dynamic\" 实时重排时生效，静态模式下不执行在线重排"
+        },
+        {
+          "to": "ascend-config-system",
+          "kind": "builds-on",
+          "note": "属于 v0.34.0 收口后的 EplbConfig 四键之一，由平台层与 Pydantic 校验器双重把关"
+        }
+      ],
+      "related": [],
+      "contradicts": [],
+      "updated": "2026-12-06",
+      "file": "params/mode-11ac6282423a.md",
+      "backlinks": []
+    },
+    {
       "id": "model-runner-v2",
       "legacyAnchors": {
         "v0300-按需开启-vs-main-彻底统一": "四版本演进从-v0300-可选v0320rc-默认到-v0340-彻底统一"
@@ -14920,6 +15474,11 @@
           "from": "eplb",
           "kind": "enables",
           "note": "理解逻辑路由、专家函数与训练期静态均衡偏置为何挡不住线上流量偏斜"
+        },
+        {
+          "from": "expert-offload-config-5bf72137ecdd",
+          "kind": "enables",
+          "note": "稀疏路由专家的权重结构与 Top-K 激活原理在那一页讲，本页聚焦单卡主机内存卸载与常驻槽位配置"
         },
         {
           "from": "expert-parallel",
@@ -15966,6 +16525,74 @@
       ]
     },
     {
+      "id": "npu-op-timeout-seconds-b0b26172f243",
+      "legacyAnchors": {
+        "一句话": "用途与配置入口",
+        "为什么存在": "超时联动机制与三层覆盖链",
+        "开了的代价": "生产边界与防坑速查表"
+      },
+      "title": "npu_op_timeout_seconds",
+      "type": "param",
+      "origin": "seed",
+      "summary": "main 分支起新增的 NPU 算子与集合通信超时秒数（int，默认 60，下限 1）；仅在开启 --enable-fault-tolerance 容错模式时生效，联动下发 torch.npu.set_op_timeout_ms(T×1000) 并覆盖 HCCL_EXEC_TIMEOUT=T 与 HCCL_EVENT_TIMEOUT=T+1。",
+      "aliases": [
+        "additional_config.npu_op_timeout_seconds",
+        "AscendConfig.npu_op_timeout_seconds",
+        "operator_timeout_ms",
+        "NPU 算子容错超时",
+        "容错通信超时"
+      ],
+      "chapters": [],
+      "order": 500,
+      "prerequisites": [],
+      "sources": [
+        "vllm-ascend@d99459164dddfb6115d7ec6b07fe476a77706a92:vllm_ascend/ascend_config.py#L748",
+        "vllm-ascend@d9945916:vllm_ascend/ascend_config.py#L745-L749",
+        "vllm-ascend@d9945916:vllm_ascend/ascend_config.py#L1096-L1103",
+        "vllm-ascend@d9945916:vllm_ascend/platform.py#L629-L660",
+        "vllm-ascend@d9945916:vllm_ascend/worker/worker.py#L555-L613",
+        "vllm-ascend@d9945916:docs/source/user_guide/configuration/additional_config.md#L79",
+        "vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L580-L625",
+        "vllm-ascend@8b228fa5:vllm_ascend/ascend_config.py#L600-L645",
+        "vllm-ascend@4fdaeb39:vllm_ascend/ascend_config.py#L720-L750",
+        "vllm-ascend@d9945916:vllm_ascend/ascend_config.py#L745-L749",
+        "vllm-ascend@d9945916:vllm_ascend/platform.py#L629-L660",
+        "vllm-ascend@d9945916:vllm_ascend/worker/worker.py#L555-L613"
+      ],
+      "verified": [
+        "releases/v0.30.0",
+        "releases/v0.32.0rc",
+        "releases/v0.34.0",
+        "main"
+      ],
+      "evidence": "C",
+      "rawSources": [
+        "raw/sha256-27988ca52516dabf271f55525313e11df905a8c42523db21dc3d7e8476f6f8e9.md"
+      ],
+      "relations": [
+        {
+          "to": "inference-capacity-and-reliability",
+          "kind": "builds-on",
+          "note": "集群高可用、异常检测与故障恢复整体策略在那一页讲，本页聚焦昇腾容错后端的 NPU 算子与 HCCL 超时联动参数"
+        },
+        {
+          "to": "ascend-runtime-and-tuning",
+          "kind": "builds-on",
+          "note": "HCCL 超时环境变量与 TASK_QUEUE_ENABLE 等运行期开关的常规行为在那一页讲"
+        },
+        {
+          "to": "ascend-config-system",
+          "kind": "builds-on",
+          "note": "属于 AscendConfig 顶层整数字段，在 derive_and_validate 中随 enable_fault_tolerance 触发下限校验"
+        }
+      ],
+      "related": [],
+      "contradicts": [],
+      "updated": "2026-12-06",
+      "file": "params/npu-op-timeout-seconds-b0b26172f243.md",
+      "backlinks": []
+    },
+    {
       "id": "npu-platform",
       "legacyAnchors": {
         "落到-glm-双机这一层交出的名字和数": "不同芯片与特殊模型怎么走分叉",
@@ -16095,12 +16722,13 @@
         "⑤-initialize_from_config一次切出物理缓存池清零元数据置池外": "拆解-v0300-冷启动六步权重分形转换与-7-类预热",
         "⑥-compile_or_warm_up_model7-类预热机制与-aclgraph-录图收尾": "⑥-7-类预热机制与-acl-graph-录图收尾",
         "⑥-7-类预热机制与-aclgraph-录图收尾": "⑥-7-类预热机制与-acl-graph-录图收尾",
-        "硬件变体与跨架构边界npuworker310-与双机全案对照": "冷启动步骤在不同硬件与混合状态模型中怎样变化"
+        "硬件变体与跨架构边界npuworker310-与双机全案对照": "冷启动步骤在不同硬件与混合状态模型中怎样变化",
+        "怎么开": "可复制的启动配方与冷启动日志核验"
       },
       "title": "NPUWorker 启动：一张卡按什么顺序准备好接请求",
       "type": "feature",
       "origin": "gap",
-      "summary": "紧接插件注册、运行时补丁与 AscendConfig 配置定型之后，每张软件可见的 NPU 都会拉起一位执行大管家 NPUWorker（310P 为 NPUWorker310）。本页以 v0.30.0 为主基线，带你走完从空进程到正式接客的六步冷启动流水线、权重分形重排与 7 类预热机制。",
+      "summary": "拆解每张昇腾 NPU 上 NPUWorker 的六步冷启动流水线、两道跨卡栅栏、模型四要素解析、ND→FRACTAL_NZ 重排与 7 类预热、Sleep 唤醒守卫，并对照 910B3 真机耗时与录图 OOM 实测。",
       "aliases": [
         "NPUWorker",
         "WorkerBase",
@@ -16133,8 +16761,11 @@
       "order": 110,
       "prerequisites": [],
       "sources": [
-        "vllm-ascend@c09d3e20:vllm_ascend/worker/worker.py#L123-L992",
+        "vllm-ascend@c09d3e20:vllm_ascend/worker/worker.py#L123-L325",
+        "vllm-ascend@c09d3e20:vllm_ascend/worker/worker.py#L391-L665",
+        "vllm-ascend@c09d3e20:vllm_ascend/worker/worker.py#L854-L992",
         "vllm-ascend@c09d3e20:vllm_ascend/worker/worker.py#L1185-L1305",
+        "vllm-ascend@c09d3e20:vllm_ascend/device_allocator/camem.py#L151-L226",
         "vllm-ascend@c09d3e20:vllm_ascend/_310p/worker_310p.py#L34-L208",
         "vllm-ascend@c09d3e20:vllm_ascend/model_executor/warmup/kernel_warmup.py#L1-L53",
         "vllm-ascend@c09d3e20:vllm_ascend/utils.py#L369-L434",
@@ -16143,15 +16774,17 @@
         "vllm-ascend@c09d3e20:docs/source/tutorials/models/Qwen3-30B-A3B.md#L235-L285",
         "vllm@ced6857a:docs/configuration/model_resolution.md#L1-L23",
         "raw:sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md#L705-L873",
-        "raw:sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md#L1452-L1462",
-        "vllm-ascend@c09d3e20:vllm_ascend/worker/worker.py#L123-L992",
+        "raw:sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md#L952-L1030",
+        "raw:sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md#L1392-L1506",
+        "raw:sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md#L1558-L1760",
+        "vllm-ascend@c09d3e20:vllm_ascend/worker/worker.py#L123-L1229",
         "vllm-ascend@c09d3e20:vllm_ascend/model_executor/warmup/kernel_warmup.py#L1-L53",
-        "vllm-ascend@8b228fa5:vllm_ascend/worker/worker.py#L162-L1060",
-        "vllm-ascend@8b228fa5:vllm_ascend/model_executor/warmup/kernel_warmup.py#L1-L55",
-        "vllm-ascend@7f89bbb5:vllm_ascend/worker/worker.py#L187-L1140",
-        "vllm-ascend@7f89bbb5:vllm_ascend/model_executor/warmup/kernel_warmup.py#L1-L55",
-        "vllm-ascend@9228f19e:vllm_ascend/worker/worker.py#L187-L1140",
-        "vllm-ascend@9228f19e:vllm_ascend/model_executor/warmup/kernel_warmup.py#L1-L55"
+        "vllm-ascend@8b228fa5:vllm_ascend/worker/worker.py#L161-L1359",
+        "vllm-ascend@8b228fa5:vllm_ascend/model_executor/warmup/kernel_warmup.py#L1-L198",
+        "vllm-ascend@4fdaeb39:vllm_ascend/worker/worker.py#L186-L1329",
+        "vllm-ascend@4fdaeb39:vllm_ascend/model_executor/warmup/kernel_warmup.py#L1-L248",
+        "vllm-ascend@d9945916:vllm_ascend/worker/worker.py#L194-L1386",
+        "vllm-ascend@d9945916:vllm_ascend/model_executor/warmup/kernel_warmup.py#L1-L248"
       ],
       "verified": [
         "releases/v0.30.0",
@@ -16219,9 +16852,14 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-03",
+      "updated": "2026-12-06",
       "file": "concepts/npu-worker-lifecycle.md",
       "backlinks": [
+        {
+          "from": "ascend-env-and-serve",
+          "kind": "enables",
+          "note": "理解敲下 vllm serve 后权重加载、显存摸底与 ACL Graph 录图的冷启动阶段耗时"
+        },
         {
           "from": "cluster-serving",
           "kind": "enables",
@@ -16304,12 +16942,15 @@
       "legacyAnchors": {
         "放到-glm-双机mtp-验证那一步用上了哪些": "视觉编码器也能编译吗？",
         "复杂异构实战对照glm-双机-mtp-验证中的融合与边界": "视觉编码器也能编译吗？",
-        "捕获档编译区间与融合命中怎样分别核对": "视觉编码器也能编译吗？"
+        "捕获档编译区间与融合命中怎样分别核对": "视觉编码器也能编译吗？",
+        "为什么值得合中间张量也要写出再读回": "为什么值得合：910B3 真机实证与中间张量显存账",
+        "两条编译路径规则只注册一次应用的人不一样": "两条编译路径与四道门控：为什么默认开着却没生效？",
+        "static-kernel-与-super-kernel为选定形状提前编译": "static kernel 与 super kernel：固定形状预编译、黑名单与冷启动账"
       },
       "title": "编译图融合：把相邻两步合成一个算子，再分档复用执行",
       "type": "feature",
       "origin": "gap",
-      "summary": "从中间张量的一写一读讲清编译期图融合，列出 v0.30.0 本地三类核心融合规则与各自命中条件（以 Qwen3-8B / Qwen3-30B-A3B 的 QKNorm+RoPE、残差归一化量化为例），并拆解 npugraph_ex 后端、static kernel、super kernel、编译缓存与视觉编码器编译边界。",
+      "summary": "拆解昇腾编译期 FX 图融合与三级加速（npugraph_ex → static kernel → super kernel）：结合 910B3 量化链实测讲清显存往返因果、本地三类融合门槛、图模式与硬件/FA3/PCP 门控、v0.34.0 分段保留演进、缓存与视觉编码器编译边界。",
       "aliases": [
         "编译期图融合",
         "图融合 pass",
@@ -16339,6 +16980,7 @@
         "FX 图融合",
         "Graph Engine",
         "npugraph_ex",
+        "fusion_pass_compile",
         "TorchAir",
         "EZ3002",
         "EZ3003",
@@ -16362,27 +17004,31 @@
         "vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L112-L170",
         "vllm-ascend@c09d3e20:vllm_ascend/platform.py#L1310-L1354",
         "vllm-ascend@c09d3e20:vllm_ascend/compilation/compiler_interface.py#L45-L195",
-        "vllm-ascend@c09d3e20:vllm_ascend/compilation/compiler_interface.py#L300-L360",
+        "vllm-ascend@c09d3e20:vllm_ascend/compilation/compiler_interface.py#L261-L360",
         "vllm-ascend@c09d3e20:vllm_ascend/compilation/graph_fusion_pass_manager.py#L51-L73",
         "vllm-ascend@c09d3e20:vllm_ascend/compilation/passes/base_pattern.py#L41-L66",
         "vllm-ascend@c09d3e20:vllm_ascend/compilation/passes/norm_quant_fusion_pass.py#L49-L91",
         "vllm-ascend@c09d3e20:vllm_ascend/compilation/passes/qknorm_rope_fusion_pass.py#L192-L293",
         "vllm-ascend@c09d3e20:vllm_ascend/compilation/passes/muls_add_pass.py#L29-L105",
-        "vllm-ascend@c09d3e20:tests/ut/test_ascend_config.py#L590-L597",
-        "https://github.com/vllm-project/vllm-ascend/blob/921ccc52c6d8c9864190b981792318a489aeadf4/docs/source/user_guide/feature_guide/graph_mode.md",
+        "vllm-ascend@c09d3e20:tests/ut/test_ascend_config.py#L576-L597",
+        "vllm-ascend@c09d3e20:vllm_ascend/attention/fa3_v1.py#L50-L60",
+        "vllm-ascend@c09d3e20:vllm_ascend/worker/v2/pcp_manager.py#L247-L250",
+        "vllm-ascend@c09d3e20:vllm_ascend/compilation/acl_graph.py#L210-L253",
+        "vllm-ascend@c09d3e20:vllm_ascend/worker/worker.py#L197-L245",
+        "vllm-ascend@c09d3e20:vllm_ascend/device/hardware_profile.py#L280-L365",
+        "vllm-ascend@c09d3e20:docs/source/user_guide/feature_guide/graph_mode.md#L180-L260",
         "https://github.com/meta-pytorch/tlparse/blob/98b8782b90f076f3d77a4a414316e3c8d0d127d4/README.md",
         "raw:sha256-47f830dd90bb5d33379d0c67407ff01fee36bfbbcdd6d9c9b0e99f5d7a5bd3a7.md#L1-L930",
-        "vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L112-L170",
-        "vllm-ascend@c09d3e20:vllm_ascend/platform.py#L1310-L1354",
-        "vllm-ascend@c09d3e20:vllm_ascend/compilation/graph_fusion_pass_manager.py#L51-L73",
-        "vllm-ascend@8b228fa5:vllm_ascend/ascend_config.py#L116-L175",
-        "vllm-ascend@8b228fa5:vllm_ascend/platform.py#L1460-L1515",
+        "raw:sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md#L260-L292",
+        "vllm-ascend@8b228fa5:vllm_ascend/ascend_config.py#L115-L173",
+        "vllm-ascend@8b228fa5:vllm_ascend/platform.py#L1465-L1509",
         "vllm-ascend@8b228fa5:vllm_ascend/compilation/graph_fusion_pass_manager.py#L52-L79",
-        "vllm-ascend@7f89bbb5:vllm_ascend/ascend_config.py#L121-L180",
-        "vllm-ascend@7f89bbb5:vllm_ascend/platform.py#L1680-L1735",
-        "vllm-ascend@7f89bbb5:vllm_ascend/compilation/graph_fusion_pass_manager.py#L52-L79",
-        "vllm-ascend@9228f19e:vllm_ascend/ascend_config.py#L121-L180",
-        "vllm-ascend@9228f19e:vllm_ascend/compilation/graph_fusion_pass_manager.py#L52-L79"
+        "vllm-ascend@4fdaeb39:vllm_ascend/ascend_config.py#L120-L170",
+        "vllm-ascend@4fdaeb39:vllm_ascend/platform.py#L1703-L1753",
+        "vllm-ascend@4fdaeb39:vllm_ascend/compilation/compiler_interface.py#L43-L165",
+        "vllm-ascend@4fdaeb39:vllm_ascend/compilation/static_kernel.py#L20-L92",
+        "vllm-ascend@d9945916:vllm_ascend/platform.py#L1774-L1824",
+        "vllm-ascend@d9945916:vllm_ascend/compilation/graph_fusion_pass_manager.py#L52-L79"
       ],
       "verified": [
         "releases/v0.30.0",
@@ -16394,7 +17040,8 @@
       "rawSources": [
         "raw/sha256-47f830dd90bb5d33379d0c67407ff01fee36bfbbcdd6d9c9b0e99f5d7a5bd3a7.md",
         "raw/sha256-9e54d59f6deb57e8785aab24c4142fa6daf432c67a81c0cc2fdba221f5407ea8.md",
-        "raw/sha256-ae08a6168aec51b2a7846665a4e0aa2bc0ff900da2edf4d27d8df7939a1a6db0.md"
+        "raw/sha256-ae08a6168aec51b2a7846665a4e0aa2bc0ff900da2edf4d27d8df7939a1a6db0.md",
+        "raw/sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md"
       ],
       "relations": [
         {
@@ -16415,7 +17062,7 @@
         {
           "to": "acl-graph",
           "kind": "builds-on",
-          "note": "编译图融合位于 ACLGraph 分档捕获之前，且仅在 FULL / FULL_DECODE_ONLY 纯整图档位保持开启"
+          "note": "编译图融合位于 ACLGraph 分档捕获之前；v0.30.0/v0.32.0rc 仅纯整图档位保留 npugraph_ex，v0.34.0+ 已支持分段保留"
         },
         {
           "to": "mlp-residual-norm",
@@ -16425,7 +17072,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-02",
+      "updated": "2026-12-06",
       "file": "concepts/npugraph-ex.md",
       "backlinks": [
         {
@@ -17059,7 +17706,7 @@
       "title": "PD 分离：prefill 与 decode 分给两组实例时怎样交接历史",
       "type": "feature",
       "origin": "direct",
-      "summary": "把一条请求的预填充（Prefill）与解码（Decode）拆给 P、D 两套独立实例，中间由连接器跨实例交接 KV cache 历史状态。本页基于 v0.30.0 讲清标准 P→D 拉取与 3D 块号映射、纯注意力与混合递推态交接点、NIXL 动态心跳租约、EPD 编码器分离，以及 Ascend 910B3 真机实测边界。",
+      "summary": "将预填充（Prefill）与解码（Decode）拆给 P、D 两套独立实例并经连接器跨实例交接 KV cache，讲清标准拉取与 3D 块号映射、纯注意力与混合递推态交接点、NIXL 动态租约、EPD 编码器分离与 910B3 真机实测边界。",
       "aliases": [
         "PD",
         "PD 分离",
@@ -17101,12 +17748,12 @@
         "vllm-ascend@c09d3e20:vllm_ascend/distributed/kv_transfer/__init__.py#L21-L135",
         "vllm-ascend@c09d3e20:vllm_ascend/distributed/kv_transfer/kv_p2p/mooncake_connector.py#L175-L245",
         "vllm-ascend@c09d3e20:vllm_ascend/distributed/kv_transfer/kv_p2p/mooncake_connector.py#L789-L900",
-        "vllm-ascend@c09d3e20:vllm_ascend/distributed/kv_transfer/kv_p2p/mooncake_connector.py#L1875-L2055",
-        "vllm-ascend@c09d3e20:vllm_ascend/distributed/kv_transfer/kv_p2p/mooncake_connector.py#L2235-L2250",
+        "vllm-ascend@c09d3e20:vllm_ascend/distributed/kv_transfer/kv_p2p/mooncake_connector.py#L1875-L2250",
         "vllm-ascend@c09d3e20:vllm_ascend/distributed/kv_transfer/kv_p2p/mooncake/base_scheduler.py#L40-L85",
         "vllm-ascend@c09d3e20:vllm_ascend/distributed/kv_transfer/kv_p2p/mooncake/base_worker.py#L110-L122",
         "vllm-ascend@c09d3e20:vllm_ascend/distributed/kv_transfer/kv_p2p/mooncake/pull_scheduler.py#L730-L750",
-        "vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L879-L899",
+        "vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L879-L1045",
+        "vllm-ascend@c09d3e20:vllm_ascend/platform.py#L1115-L1142",
         "vllm-ascend@c09d3e20:examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py#L815-L840",
         "vllm@ced6857a:vllm/v1/core/sched/scheduler.py#L1195-L1230",
         "vllm@ced6857a:vllm/distributed/kv_transfer/kv_connector/v1/nixl/base_scheduler.py#L470-L506",
@@ -17114,16 +17761,12 @@
         "vllm@ced6857a:vllm/distributed/kv_transfer/kv_connector/v1/nixl/pull_worker.py#L30-L165",
         "raw:sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md#L1079-L1390",
         "raw:sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md#L1788-L2130",
-        "vllm-ascend@c09d3e20:vllm_ascend/distributed/kv_transfer/__init__.py#L21-L135",
-        "vllm-ascend@c09d3e20:vllm_ascend/distributed/kv_transfer/kv_p2p/mooncake/pull_scheduler.py#L730-L750",
-        "vllm@ced6857a:vllm/distributed/kv_transfer/kv_connector/v1/nixl/pull_worker.py#L30-L165",
         "vllm-ascend@8b228fa5:vllm_ascend/distributed/kv_transfer/__init__.py#L57-L162",
-        "vllm@5df63a72:vllm/distributed/kv_transfer/kv_connector/v1/nixl/pull_worker.py#L33-L140",
-        "vllm-ascend@7f89bbb5:vllm_ascend/distributed/kv_transfer/__init__.py#L57-L155",
-        "vllm-ascend@7f89bbb5:vllm_ascend/distributed/kv_transfer/kv_p2p/mooncake_sfa/connector.py#L22-L42",
-        "vllm@62d4bc3c:vllm/distributed/kv_transfer/kv_connector/v1/nixl/pull_worker.py#L33-L140",
-        "vllm-ascend@9228f19e:vllm_ascend/distributed/kv_transfer/kv_p2p/mooncake/pull_scheduler.py#L75-L105",
-        "vllm@c410543d:vllm/distributed/kv_transfer/kv_connector/v1/nixl/pull_worker.py#L33-L140"
+        "vllm-ascend@4fdaeb39:vllm_ascend/distributed/kv_transfer/__init__.py#L57-L160",
+        "vllm-ascend@4fdaeb39:vllm_ascend/distributed/kv_transfer/kv_p2p/mooncake_sfa/connector.py#L22-L46",
+        "vllm@62d4bc3c:vllm/distributed/kv_transfer/kv_connector/v1/nixl/pull_worker.py#L33-L155",
+        "vllm-ascend@d9945916:vllm_ascend/distributed/kv_transfer/kv_p2p/mooncake/pull_scheduler.py#L424-L488",
+        "vllm@65ada0c4:vllm/distributed/kv_transfer/kv_connector/v1/nixl/pull_worker.py#L120-L195"
       ],
       "verified": [
         "releases/v0.30.0",
@@ -17176,14 +17819,9 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-03",
+      "updated": "2026-12-06",
       "file": "concepts/pd-disaggregation.md",
       "backlinks": [
-        {
-          "from": "chunked-prefill",
-          "kind": "alternative-to",
-          "note": "分块把混进同一步的 prefill 压在预算内；PD 分离让 prefill 与 decode 不在同一步执行"
-        },
         {
           "from": "cluster-serving",
           "kind": "alternative-to",
@@ -17213,6 +17851,11 @@
           "from": "epd-disaggregation",
           "kind": "enables",
           "note": "先理解 Prefill 与 Decode 分离及两池交接 KV 的基本原理，再把视觉编码器抽离为第三池 E"
+        },
+        {
+          "from": "finegrained-tp-config-05b83fcdcf7d",
+          "kind": "enables",
+          "note": "除词表与输出头外，其余五个图模式细粒度 TP 子键均强制要求运行在 PD 分离的解码（kv_consumer）节点上"
         },
         {
           "from": "kv-cache-layerwise-offload",
@@ -17276,7 +17919,7 @@
       "title": "流水线并行（PP）：层分段、状态交接与气泡",
       "type": "feature",
       "origin": "gap",
-      "summary": "把模型的隐藏层按先后顺序切成几段放到不同的卡组上，让请求像工件一样依次流过各段；讲清层分段与 TP 的区别、段间状态交接、流水线气泡与微批填充，以及 v0.30.0 非末段 PPMissingLayer 消除词表峰值并放大批 token 预算的机制与多机部署边界。",
+      "summary": "拆解昇腾流水线并行（PP）的层分段、余层分配、段间 TP 切片交接与多微批填气泡机制，讲清非末段 PPMissingLayer 削峰放大批预算及 RoCE MoE PP×DP、Mooncake PP_D=1 与 PP+PCP 等边界。",
       "aliases": [
         "Pipeline Parallel",
         "流水线并行",
@@ -17307,6 +17950,7 @@
       "sources": [
         "vllm-ascend@c09d3e20:docs/source/user_guide/feature_guide/pipeline_parallel.md#L1-L465",
         "vllm-ascend@c09d3e20:docs/source/tutorials/features/ray.md#L1-L160",
+        "vllm-ascend@c09d3e20:docs/source/user_guide/feature_guide/dynamic_chunk_pipeline_parallel.md#L194-L215",
         "https://huggingface.co/Qwen/Qwen3-8B/raw/main/config.json",
         "https://huggingface.co/Qwen/Qwen3-30B-A3B/raw/main/config.json",
         "vllm@ced6857a:vllm/config/parallel.py#L120-L132",
@@ -17320,14 +17964,17 @@
         "vllm@ced6857a:vllm/distributed/parallel_state.py#L1067-L1205",
         "vllm-ascend@c09d3e20:vllm_ascend/worker/worker.py#L775-L843",
         "vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L724-L780",
-        "vllm-ascend@c09d3e20:vllm_ascend/distributed/kv_transfer/kv_p2p/mooncake_connector.py#L2238-L2243",
-        "vllm-ascend@c09d3e20:vllm_ascend/worker/worker.py#L775-L843",
+        "vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L1466-L1469",
+        "vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L1740-L1744",
+        "vllm-ascend@c09d3e20:vllm_ascend/distributed/kv_transfer/kv_p2p/mooncake_connector.py#L2140-L2243",
         "vllm-ascend@8b228fa5:vllm_ascend/worker/worker.py#L883-L943",
         "vllm-ascend@8b228fa5:vllm_ascend/ascend_config.py#L740-L772",
         "vllm@5df63a72:vllm/config/vllm.py#L576-L588",
-        "vllm-ascend@7f89bbb5:vllm_ascend/worker/worker.py#L971-L1017",
+        "vllm-ascend@4fdaeb39:vllm_ascend/worker/worker.py#L971-L1017",
+        "vllm-ascend@4fdaeb39:vllm_ascend/compilation/static_kernel.py#L31-L41",
         "vllm@62d4bc3c:vllm/config/vllm.py#L559-L567",
-        "vllm-ascend@9228f19e:vllm_ascend/worker/worker.py#L971-L1017"
+        "vllm-ascend@d9945916:vllm_ascend/worker/worker.py#L986-L1032",
+        "vllm@65ada0c4:vllm/config/vllm.py#L651-L658"
       ],
       "verified": [
         "releases/v0.30.0",
@@ -17364,7 +18011,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-03",
+      "updated": "2026-12-06",
       "file": "concepts/pipeline-parallel.md",
       "backlinks": [
         {
@@ -17984,8 +18631,8 @@
       },
       "title": "Prefix caching：相同的开头只算一次，靠什么认",
       "type": "feature",
-      "origin": "direct",
-      "summary": "通过链式块指纹复用相同开头已算好的 KV 块，省去重复的 Prefill 计算；拆解引用计数与空闲队列驱逐、固定分块哈希 APC 与 RadixAttention 基数树差异、与分块预填充的协同，以及混合注意力模型的多缓存组共同恢复边界。",
+      "origin": "gap",
+      "summary": "通过链式块指纹在单实例本地 HBM 复用相同开头已算好的 KV 块以省去重复 Prefill：讲清昇腾 128 块长对齐与静默重置、末词重算上限、引用计数与空闲队列 LRU 淘汰、与分块预填充及外部缓存池协同，以及混合注意力多组对齐边界。",
       "aliases": [
         "Prefix Caching",
         "前缀缓存",
@@ -17995,7 +18642,8 @@
         "block hash",
         "块指纹",
         "RadixAttention",
-        "Radix Tree"
+        "Radix Tree",
+        "cache_salt"
       ],
       "chapters": [
         "11"
@@ -18006,28 +18654,36 @@
         "https://arxiv.org/abs/2312.07104",
         "vllm@ced6857a:docs/design/prefix_caching.md#L1-L236",
         "vllm@ced6857a:docs/features/automatic_prefix_caching.md#L1-L25",
-        "vllm@ced6857a:vllm/v1/core/kv_cache_manager.py#L265-L320",
+        "vllm@ced6857a:vllm/config/cache.py#L67-L154",
+        "vllm@ced6857a:vllm/config/model.py#L2099-L2151",
+        "vllm@ced6857a:vllm/engine/arg_utils.py#L2794-L2845",
+        "vllm@ced6857a:vllm/v1/core/kv_cache_manager.py#L265-L321",
         "vllm@ced6857a:vllm/v1/core/kv_cache_manager.py#L370-L430",
-        "vllm@ced6857a:vllm/v1/core/kv_cache_utils.py#L600-L670",
+        "vllm@ced6857a:vllm/v1/core/kv_cache_utils.py#L600-L666",
         "vllm@ced6857a:vllm/v1/core/kv_cache_utils.py#L717-L809",
-        "vllm@ced6857a:vllm/v1/core/block_pool.py#L749-L770",
+        "vllm@ced6857a:vllm/v1/core/block_pool.py#L664-L801",
+        "vllm@ced6857a:vllm/v1/core/single_type_kv_cache_manager.py#L573-L582",
         "vllm@ced6857a:vllm/v1/core/kv_cache_coordinator.py#L615-L684",
         "vllm@ced6857a:vllm/v1/core/kv_cache_coordinator.py#L841-L895",
-        "vllm@ced6857a:vllm/config/model.py#L2099-L2145",
-        "vllm@ced6857a:vllm/engine/arg_utils.py#L2794-L2834",
-        "vllm@ced6857a:vllm/config/cache.py#L130-L154",
+        "vllm@ced6857a:vllm/sampling_params.py#L543-L548",
+        "vllm@ced6857a:vllm/v1/metrics/loggers.py#L589-L635",
+        "vllm-ascend@c09d3e20:vllm_ascend/utils.py#L1482-L1554",
+        "vllm-ascend@c09d3e20:vllm_ascend/platform.py#L405-L426",
         "vllm-ascend@c09d3e20:vllm_ascend/patch/platform/patch_kv_cache_utils.py#L84-L140",
-        "vllm-ascend@c09d3e20:vllm_ascend/patch/platform/patch_mamba_config.py#L122-L176",
-        "vllm@ced6857a:vllm/engine/arg_utils.py#L2794-L2834",
-        "vllm@ced6857a:vllm/v1/core/kv_cache_manager.py#L265-L310",
+        "vllm-ascend@c09d3e20:vllm_ascend/patch/platform/patch_mamba_config.py#L42-L176",
+        "vllm-ascend@c09d3e20:vllm_ascend/models/layer/attention/layer.py#L135-L141",
+        "vllm@ced6857a:vllm/model_executor/models/config.py#L635-L650",
+        "raw:sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md#L972-L1047",
+        "vllm@ced6857a:vllm/v1/core/kv_cache_manager.py#L265-L321",
         "vllm-ascend@c09d3e20:vllm_ascend/patch/platform/patch_kv_cache_utils.py#L84-L140",
-        "vllm-ascend@8b228fa5:vllm_ascend/patch/platform/patch_kv_cache_coordinator.py#L205-L290",
-        "vllm-ascend@8b228fa5:vllm_ascend/patch/platform/patch_kv_cache_utils.py#L115-L145",
+        "vllm-ascend@8b228fa5:vllm_ascend/patch/platform/patch_kv_cache_coordinator.py#L540-L570",
         "vllm@62d4bc3c:vllm/v1/core/kv_cache_manager.py#L288-L335",
-        "vllm-ascend@7f89bbb5:vllm_ascend/patch/platform/patch_kv_cache_coordinator.py#L200-L305",
-        "vllm-ascend@7f89bbb5:vllm_ascend/patch/platform/patch_mamba_config.py#L140-L176",
-        "vllm@c410543d:vllm/v1/core/kv_cache_manager.py#L288-L335",
-        "vllm-ascend@9228f19e:vllm_ascend/patch/platform/patch_kv_cache_coordinator.py#L200-L305"
+        "vllm-ascend@4fdaeb39:vllm_ascend/patch/platform/patch_kv_cache_coordinator.py#L115-L266",
+        "vllm-ascend@4fdaeb39:vllm_ascend/patch/platform/patch_mamba_config.py#L42-L176",
+        "vllm@65ada0c4:vllm/v1/core/kv_cache_manager.py#L280-L325",
+        "vllm-ascend@d9945916:vllm_ascend/patch/platform/patch_kv_cache_coordinator.py#L614-L645",
+        "vllm-ascend@d9945916:vllm_ascend/utils.py#L842-L847",
+        "vllm-ascend@d9945916:vllm_ascend/patch/platform/patch_mamba_config.py#L70-L162"
       ],
       "verified": [
         "releases/v0.30.0",
@@ -18036,6 +18692,9 @@
         "main"
       ],
       "evidence": "C",
+      "rawSources": [
+        "raw/sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md"
+      ],
       "relations": [
         {
           "to": "kv-cache",
@@ -18066,16 +18725,11 @@
           "to": "linear-attention",
           "kind": "builds-on",
           "note": "线性注意力递推状态没有逐 token 的 K/V，只能按边界状态档恢复"
-        },
-        {
-          "to": "kv-cache-cpu-offload",
-          "kind": "alternative-to",
-          "note": "纯显存前缀缓存受 HBM 容量限制、冷前缀易被驱逐重算；主机内存富余时可选用 CPU offload 增设第二层冷前缀缓存"
         }
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-03",
+      "updated": "2026-12-06",
       "file": "concepts/prefix-caching.md",
       "backlinks": [
         {
@@ -18405,10 +19059,15 @@
     },
     {
       "id": "quantization",
+      "legacyAnchors": {
+        "量化是什么": "量化到底动了什么昇腾四族硬件选路全景",
+        "为什么需要量化": "为什么需要量化显存带宽与真机提速真相",
+        "怎么开": "昇腾量化上线命令配方与参数入口"
+      },
       "title": "W8A8 与 Ascend 量化：怎样压到 8 位、按层与硬件怎么选路",
       "type": "feature",
-      "origin": "direct",
-      "summary": "量化把权重和激活换成较少位数并保留缩放系数。本页先讲清缩放、零点、舍入、截断与反量化，以及 W8A8 矩阵乘的四步计算，再按 vllm-ascend v0.30.0 基线结合 Qwen3-8B 与 Qwen3-30B-A3B 说明显存节省、动态/静态/PD 混合（W8A8_MIX）与原生 block-wise FP8 在不同昇腾硬件上的选路差异。",
+      "origin": "gap",
+      "summary": "拆解量化缩放、零点与 INT8 W8A8 四步矩阵乘原理，结合 vllm-ascend v0.30.0 下 Qwen3-8B/30B-A3B 算账与 910B3 真机微基准，讲清 ModelSlim 动态/静态/W8A8_MIX、原生分块 FP8 跨硬件选路与 EP MC2 通信量化。",
       "aliases": [
         "量化",
         "Quantization",
@@ -18456,26 +19115,29 @@
         "vllm-ascend@c09d3e20:docs/source/user_guide/feature_guide/quantization.md#L1-L179",
         "https://www.hiascend.com/doc_center/source/en/CANNCommunityEdition/910/API/aolapi/context/ops-nn/aclnnDynamicQuant.md",
         "vllm-ascend@c09d3e20:docs/source/getting_started/quick_start/online/qwen3-0.6b-310p.inc.md#L1-L15",
-        "vllm-ascend@c09d3e20:vllm_ascend/platform.py#L340-L349",
+        "vllm-ascend@c09d3e20:vllm_ascend/platform.py#L101-L349",
         "vllm-ascend@c09d3e20:vllm_ascend/quantization/utils.py#L140-L265",
-        "vllm-ascend@c09d3e20:vllm_ascend/quantization/configs/modelslim_config.py#L660-L771",
+        "vllm-ascend@c09d3e20:vllm_ascend/quantization/configs/modelslim_config.py#L253-L771",
         "vllm-ascend@c09d3e20:vllm_ascend/quantization/methods/registry.py#L20-L62",
         "vllm-ascend@c09d3e20:vllm_ascend/quantization/configs/fp8_config.py#L26-L144",
         "vllm-ascend@c09d3e20:vllm_ascend/quantization/methods/w8a8/fp8_block.py#L124-L297",
-        "vllm-ascend@c09d3e20:vllm_ascend/quantization/methods/w8a8/w8a8_dynamic.py#L60-L154",
+        "vllm-ascend@c09d3e20:vllm_ascend/quantization/methods/w8a8/w8a8_dynamic.py#L60-L502",
         "vllm-ascend@c09d3e20:vllm_ascend/quantization/methods/w8a8/w8a8_static.py#L33-L145",
         "vllm-ascend@c09d3e20:vllm_ascend/quantization/methods/w8a8/w8a8_pdmix.py#L36-L93",
         "vllm-ascend@c09d3e20:vllm_ascend/device/hardware_profile.py#L281-L343",
-        "vllm-ascend@c09d3e20:vllm_ascend/ops/fused_moe/token_dispatcher.py#L162-L287",
+        "vllm-ascend@c09d3e20:vllm_ascend/ops/fused_moe/token_dispatcher.py#L162-L315",
         "vllm@ced6857a:vllm/config/model.py#L1258-L1360",
         "vllm@ced6857a:vllm/model_executor/models/qwen3.py#L105-L120",
         "vllm@ced6857a:vllm/model_executor/models/qwen3_moe.py#L167-L213",
+        "raw:sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md#L260-L292",
+        "vllm-ascend@c09d3e20:vllm_ascend/utils.py#L1509-L1515",
+        "vllm-ascend@c09d3e20:vllm_ascend/quantization/methods/kv_cache/turboquant/config.py#L15-L110",
         "vllm-ascend@8b228fa5:vllm_ascend/quantization/utils.py#L137-L195",
         "vllm-ascend@8b228fa5:vllm_ascend/quantization/methods/w4a8/w4a8.py#L570-L585",
-        "vllm-ascend@7f89bbb5:vllm_ascend/quantization/configs/fp8_config.py#L24-L82",
-        "vllm-ascend@7f89bbb5:vllm_ascend/quantization/methods/w8a8/fp8_block.py#L524-L668",
-        "vllm-ascend@7f89bbb5:vllm_ascend/quantization/methods/kv_cache/turboquant/config.py#L45-L95",
-        "vllm-ascend@9228f19e:vllm_ascend/quantization/configs/fp8_config.py#L24-L82"
+        "vllm-ascend@4fdaeb39:vllm_ascend/quantization/configs/fp8_config.py#L24-L82",
+        "vllm-ascend@4fdaeb39:vllm_ascend/quantization/methods/w8a8/fp8_block.py#L524-L668",
+        "vllm-ascend@4fdaeb39:vllm_ascend/quantization/methods/kv_cache/turboquant/config.py#L45-L95",
+        "vllm-ascend@d9945916:vllm_ascend/quantization/configs/fp8_config.py#L24-L82"
       ],
       "verified": [
         "releases/v0.30.0",
@@ -18484,6 +19146,9 @@
         "main"
       ],
       "evidence": "C",
+      "rawSources": [
+        "raw/sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md"
+      ],
       "relations": [
         {
           "to": "matmul-and-weights",
@@ -18504,22 +19169,22 @@
           "to": "moe",
           "kind": "builds-on",
           "note": "稀疏 MoE 专家权重分片与路由激活是 W8A8_DYNAMIC 在专家层落地的直接对象"
-        },
-        {
-          "to": "kv-cache-quantization",
-          "kind": "alternative-to",
-          "note": "同样是降精度，但对象是历史状态、写在缓存里，收益和误差都另算"
         }
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-03",
+      "updated": "2026-12-06",
       "file": "concepts/quantization.md",
       "backlinks": [
         {
           "from": "combine-quant-mode-2a3f7cd47997",
           "kind": "enables",
           "note": "默认 0 表示跟随模型权重声明的 quant_type，判断覆盖对象需先明确模型量化类型"
+        },
+        {
+          "from": "fp8-mode-cc9d1189e501",
+          "kind": "enables",
+          "note": "量化原理、激活与权重缩放口径在那一页讲，本页聚焦原生分块 FP8 检查点的两种昇腾执行路径切换"
         },
         {
           "from": "glm-5-3-flash-two-node",
@@ -18798,6 +19463,11 @@
           "from": "dev-new-model-and-custom-op",
           "kind": "enables",
           "note": "常见昇腾量化格式（W8A8、MXFP8、FP8）的数学与权重布局见该页，本页聚焦方案注册接口"
+        },
+        {
+          "from": "fp8-mode-cc9d1189e501",
+          "kind": "enables",
+          "note": "ModelSlim、compressed-tensors 与原生 FP8 的格式分流和检测规则在那一页讲"
         },
         {
           "from": "fuse-norm-quant-65db0ee6a4f3",
@@ -19339,6 +20009,11 @@
           "note": "Balance Scheduling 仅支持 PD 混部，RecomputeScheduler 仅允许在 PD 分离解码节点启用，部署形态互斥"
         },
         {
+          "from": "finegrained-tp-config-05b83fcdcf7d",
+          "kind": "enables",
+          "note": "图模式细粒度 TP 强制开启 recompute_scheduler_enable=true 并配 PreemptOffloadConnector，确保解码节点步长保持纯 decode 形态"
+        },
+        {
           "from": "recompute-cpu-offload",
           "kind": "enables",
           "note": "调度器选择保存恢复、退回 P 或细粒度 TP 下直接中止"
@@ -19656,7 +20331,9 @@
       "id": "request-call-chain",
       "legacyAnchors": {
         "同一条请求第-1-步和第-2-步走的分支不同": "同一请求在预填充和解码中怎样分流",
-        "同一请求在预填充和投机验证中怎样分流": "同一请求在预填充和解码中怎样分流"
+        "同一请求在预填充和投机验证中怎样分流": "同一请求在预填充和解码中怎样分流",
+        "怎么开": "离线接口与三层超时配置",
+        "会报什么错": "异常签名与命令行定站"
       },
       "title": "一条请求的代码路径：七站各在哪个进程、经过哪些函数",
       "type": "concept",
@@ -19716,23 +20393,24 @@
         "vllm-ascend@c09d3e20:vllm_ascend/__init__.py#L72-L110",
         "vllm-ascend@c09d3e20:vllm_ascend/platform.py#L942-L950",
         "vllm-ascend@c09d3e20:vllm_ascend/worker/worker.py#L498-L521",
-        "vllm-ascend@c09d3e20:vllm_ascend/worker/worker.py#L774-L860",
+        "vllm-ascend@c09d3e20:vllm_ascend/worker/worker.py#L762-L860",
         "vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L2227-L2315",
         "vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L2763-L2910",
         "vllm-ascend@c09d3e20:vllm_ascend/patch/platform/patch_use_v2_model_runner.py#L18-L63",
         "https://www.hiascend.com/doc_center/source/en/CANNCommunityEdition/910/commlib/hcclug/docs/en/user_guide/hccl_env/HCCL_CONNECT_TIMEOUT.md",
         "https://www.hiascend.com/doc_center/source/en/CANNCommunityEdition/910/commlib/hcclug/docs/en/user_guide/hccl_env/HCCL_EXEC_TIMEOUT.md",
         "vllm@ced6857a:docs/serving/offline_inference.md#L1-L77",
+        "raw:sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md#L870-L933",
         "vllm-ascend@c09d3e20:vllm_ascend/worker/worker.py#L498-L521",
         "vllm-ascend@c09d3e20:vllm_ascend/platform.py#L942-L950",
         "vllm-ascend@8b228fa5:vllm_ascend/mrv2_utils.py#L99-L149",
         "vllm@5df63a72:vllm/v1/engine/core.py#L657-L760",
         "vllm@5df63a72:vllm/entrypoints/llm.py#L484-L625",
-        "vllm-ascend@7f89bbb5:vllm_ascend/worker/worker.py#L670-L698",
+        "vllm-ascend@4fdaeb39:vllm_ascend/worker/worker.py#L682-L710",
         "vllm@62d4bc3c:vllm/v1/engine/core.py#L713-L815",
         "vllm@62d4bc3c:vllm/entrypoints/llm.py#L493-L635",
-        "vllm-ascend@9228f19e:vllm_ascend/worker/worker.py#L670-L698",
-        "vllm@c410543d:vllm/v1/engine/core.py#L726-L830"
+        "vllm-ascend@d9945916:vllm_ascend/worker/worker.py#L706-L735",
+        "vllm@65ada0c4:vllm/v1/engine/core.py#L701-L805"
       ],
       "verified": [
         "releases/v0.30.0",
@@ -19770,7 +20448,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-03",
+      "updated": "2026-12-06",
       "file": "concepts/request-call-chain.md",
       "backlinks": [
         {
@@ -22278,14 +22956,15 @@
         "vllm-ascend@9228f19e:docs/source/user_guide/feature_guide/shared_engram_rdma.md#L40-L72",
         "vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L565-L585",
         "vllm-ascend@8b228fa5:vllm_ascend/ascend_config.py#L585-L610",
-        "vllm-ascend@7f89bbb5:vllm_ascend/ascend_config.py#L668",
-        "vllm-ascend@7f89bbb5:vllm_ascend/ascend_config.py#L456-L490",
-        "vllm-ascend@7f89bbb5:vllm_ascend/ascend_config.py#L810-L828",
-        "vllm-ascend@7f89bbb5:vllm_ascend/models/deepseek_v41/model.py#L1265-L1296",
-        "vllm-ascend@7f89bbb5:vllm_ascend/models/deepseek_v41/engram/shared_rdma.py#L28-L55",
-        "vllm-ascend@7f89bbb5:vllm_ascend/platform.py#L2431-L2445",
-        "vllm-ascend@9228f19e:vllm_ascend/ascend_config.py#L668",
-        "vllm-ascend@9228f19e:vllm_ascend/ascend_config.py#L810-L828"
+        "vllm-ascend@4fdaeb39:vllm_ascend/ascend_config.py#L668",
+        "vllm-ascend@4fdaeb39:vllm_ascend/ascend_config.py#L456-L490",
+        "vllm-ascend@4fdaeb39:vllm_ascend/ascend_config.py#L810-L828",
+        "vllm-ascend@4fdaeb39:vllm_ascend/models/deepseek_v41/model.py#L1265-L1296",
+        "vllm-ascend@4fdaeb39:vllm_ascend/models/deepseek_v41/engram/shared_rdma.py#L28-L55",
+        "vllm-ascend@4fdaeb39:vllm_ascend/platform.py#L2431-L2445",
+        "vllm-ascend@d9945916:vllm_ascend/ascend_config.py#L455-L508",
+        "vllm-ascend@d9945916:vllm_ascend/ascend_config.py#L683",
+        "vllm-ascend@d9945916:vllm_ascend/ascend_config.py#L828-L846"
       ],
       "verified": [
         "releases/v0.30.0",
@@ -22515,7 +23194,8 @@
         "推理暂时不用卡时能把显存让出来吗": "为什么训推同卡不能靠杀进程重起来让显存",
         "为什么需要它代价又在哪": "为什么训推同卡不能靠杀进程重起来让显存",
         "睡下去和醒过来各要保留什么": "虚实解绑camemallocator-怎么做到留壳不占显存",
-        "哪些理解容易出错": "生产边界与防坑速查表"
+        "哪些理解容易出错": "生产边界与防坑速查表",
+        "怎么开": "常见场景的-sleep-mode-部署与操作配方"
       },
       "title": "Sleep Mode：暂停推理时怎样把显存让给训练",
       "type": "feature",
@@ -22533,7 +23213,8 @@
         "Level 2",
         "wake_up",
         "is_sleeping",
-        "camem"
+        "camem",
+        "CaMemAllocator"
       ],
       "chapters": [
         "08"
@@ -22559,12 +23240,14 @@
         "vllm-ascend@c09d3e20:vllm_ascend/model_loader/rfork/safety.py#L9-L18",
         "raw:sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md#L1392-L1451",
         "raw:sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md#L1507-L1786",
+        "vllm-ascend@c09d3e20:vllm_ascend/platform.py#L1445-L1481",
         "vllm-ascend@8b228fa5:vllm_ascend/worker/worker.py#L296-L386",
         "vllm@5df63a72:vllm/config/model.py#L366-L370",
-        "vllm-ascend@7f89bbb5:vllm_ascend/worker/worker.py#L363-L455",
-        "vllm-ascend@7f89bbb5:vllm_ascend/device_allocator/camem.py#L182-L275",
-        "vllm-ascend@9228f19e:vllm_ascend/worker/worker.py#L363-L455",
-        "vllm-ascend@7f89bbb5:docs/source/user_guide/feature_guide/sleep_mode.md#L1-L80"
+        "vllm-ascend@8b228fa5:vllm_ascend/device_allocator/camem.py#L220-L305",
+        "vllm-ascend@4fdaeb39:vllm_ascend/worker/worker.py#L363-L468",
+        "vllm-ascend@4fdaeb39:vllm_ascend/device_allocator/camem.py#L182-L290",
+        "vllm-ascend@4fdaeb39:docs/source/user_guide/feature_guide/sleep_mode.md#L70-L85",
+        "vllm-ascend@d9945916:vllm_ascend/worker/worker.py#L373-L482"
       ],
       "verified": [
         "releases/v0.30.0",
@@ -22610,7 +23293,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-03",
+      "updated": "2026-12-06",
       "file": "concepts/sleep-mode.md",
       "backlinks": [
         {
@@ -23051,6 +23734,11 @@
           "note": "这是 stair_config 下的跨节点搬运限额子键；STAIR 四步规划与 Gloo 回退收紧机制见父参数页"
         },
         {
+          "from": "expert-placement-path-0a04e2307bf9",
+          "kind": "enables",
+          "note": "动态校准阶段使用 STAIR 策略产出更优重排，再经本路径导出最优快照供静态部署复用"
+        },
+        {
           "from": "load-risk-quantile-d89a080ba048",
           "kind": "enables",
           "note": "这是 stair_config 的风险估计子键；STAIR 四步规划流程与 MRv2 默认接入边界见父参数页"
@@ -23059,6 +23747,11 @@
           "from": "load-window-bins-cc21068b082d",
           "kind": "enables",
           "note": "这是 stair_config 第一步窗口压缩的子键；STAIR 四步规划流程与 MRv2 入口见父参数页"
+        },
+        {
+          "from": "mode-11ac6282423a",
+          "kind": "enables",
+          "note": "STAIR 搜索策略参数仅在 mode=\"dynamic\" 实时重排时生效，静态模式下不执行在线重排"
         },
         {
           "from": "placement-search-backtrack-limit-82b03cef98b0",
@@ -23091,6 +23784,70 @@
           "note": "这是 stair_config 的一个子键；搜索规模的推导与配置入口都在父参数页"
         }
       ]
+    },
+    {
+      "id": "store-port-base-3f61bb2f7c15",
+      "legacyAnchors": {
+        "一句话": "用途与配置入口",
+        "为什么存在": "端口偏移规则与多实例隔离",
+        "开了的代价": "生产边界与防坑速查表"
+      },
+      "title": "store_port_base",
+      "type": "param",
+      "origin": "seed",
+      "summary": "v0.34.0 起在 additional_config.sparse_kv_offload_config 下新增的 MemFabric 共享稀疏卸载存储基准 TCP 端口（int，默认 8500，范围 1–65535）；第 i 个数据并行组绑定 tcp://127.0.0.1:(store_port_base + i)，用于避免同主机网络命名空间下多实例端口争用。",
+      "aliases": [
+        "sparse_kv_offload_config.store_port_base",
+        "SparseKVOffloadConfig.store_port_base",
+        "additional_config.sparse_kv_offload_config.store_port_base",
+        "稀疏卸载存储基准端口"
+      ],
+      "chapters": [],
+      "order": 500,
+      "prerequisites": [],
+      "sources": [
+        "vllm-ascend@d99459164dddfb6115d7ec6b07fe476a77706a92:vllm_ascend/ascend_config.py#L1904",
+        "vllm-ascend@d9945916:vllm_ascend/ascend_config.py#L1891-L1922",
+        "vllm-ascend@d9945916:vllm_ascend/distributed/kv_transfer/sparse_kv_offload/sparse_kv_offload_manager.py#L336-L353",
+        "vllm-ascend@d9945916:docs/source/user_guide/feature_guide/layerwise_and_sparse_kv_cache_offloading.md#L175-L190",
+        "vllm-ascend@d9945916:docs/source/user_guide/feature_guide/mooncake_sfa_v2.md#L118-L126",
+        "vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L1684-L1715",
+        "vllm-ascend@8b228fa5:vllm_ascend/ascend_config.py#L1686-L1715",
+        "vllm-ascend@4fdaeb39:vllm_ascend/ascend_config.py#L1865-L1896",
+        "vllm-ascend@d9945916:vllm_ascend/ascend_config.py#L1891-L1922"
+      ],
+      "verified": [
+        "releases/v0.30.0",
+        "releases/v0.32.0rc",
+        "releases/v0.34.0",
+        "main"
+      ],
+      "evidence": "C",
+      "rawSources": [
+        "raw/sha256-27988ca52516dabf271f55525313e11df905a8c42523db21dc3d7e8476f6f8e9.md"
+      ],
+      "relations": [
+        {
+          "to": "kv-cache-sparse-offload",
+          "kind": "builds-on",
+          "note": "稀疏注意力（SFA）主机卸载架构与 MemFabric 共享存储作用在那一页讲，本页聚焦多实例部署时的基准 TCP 端口分配"
+        },
+        {
+          "to": "use-fused-overlap-75a180fff6ab",
+          "kind": "builds-on",
+          "note": "同属 additional_config.sparse_kv_offload_config 子配置，分别控制解码计算路径与宿主存储端点端口"
+        },
+        {
+          "to": "ascend-config-system",
+          "kind": "builds-on",
+          "note": "对应 SparseKVOffloadConfig.store_port_base 字段，受 Pydantic 端口区间校验与运行时偏移上界双重保护"
+        }
+      ],
+      "related": [],
+      "contradicts": [],
+      "updated": "2026-12-06",
+      "file": "params/store-port-base-3f61bb2f7c15.md",
+      "backlinks": []
     },
     {
       "id": "streaming-output",
@@ -23667,7 +24424,7 @@
       "title": "Tensor Parallel：一台机器的 8 张卡怎样合算一层",
       "type": "feature",
       "origin": "gap",
-      "summary": "把同一层的大矩阵乘切给多张卡协同计算：先按列切算出完整数值的子列，本地完成激活或逐头注意力后紧接按行切得部分和，最后仅用一次 All-Reduce 合齐。以 v0.30.0 标准标尺 Qwen3-8B TP=2、Qwen3-30B-A3B KV 复制拐点与 Ascend 910B3 负扩展实测讲透原理、字节账与选型边界。",
+      "summary": "把同一层大矩阵乘沿列切—本地激活/逐头计算—行切—单次 All-Reduce 成对拆给多卡协同，结合 Qwen3-8B TP=2、Qwen3-30B-A3B KV 复制拐点与 Ascend 910B3 负扩展实测讲透原理、字节账与选型边界。",
       "aliases": [
         "张量并行",
         "Tensor Parallel",
@@ -23706,16 +24463,16 @@
         "vllm-ascend@c09d3e20:vllm_ascend/ops/linear.py#L107-L125",
         "vllm-ascend@c09d3e20:vllm_ascend/ops/linear_op.py#L406-L469",
         "vllm-ascend@c09d3e20:vllm_ascend/platform.py#L1437-L1445",
-        "raw:sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md#L294-L703",
+        "raw:sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md#L260-L703",
         "raw:sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md#L705-L950",
         "vllm@ced6857a:vllm/config/parallel.py#L120-L130",
         "vllm-ascend@c09d3e20:vllm_ascend/ops/linear_op.py#L406-L469",
         "vllm@5df63a72:vllm/config/parallel.py#L139-L150",
         "vllm-ascend@8b228fa5:vllm_ascend/ops/linear_op.py#L400-L450",
         "vllm@62d4bc3c:vllm/config/parallel.py#L148-L160",
-        "vllm-ascend@7f89bbb5:vllm_ascend/ops/linear_op.py#L445-L496",
-        "vllm-ascend@7f89bbb5:vllm_ascend/ascend_config.py#L844-L905",
-        "vllm-ascend@9228f19e:vllm_ascend/ops/linear_op.py#L445-L496"
+        "vllm-ascend@4fdaeb39:vllm_ascend/ops/linear_op.py#L453-L497",
+        "vllm-ascend@4fdaeb39:vllm_ascend/ascend_config.py#L845-L905",
+        "vllm-ascend@d9945916:vllm_ascend/ops/linear_op.py#L453-L497"
       ],
       "verified": [
         "releases/v0.30.0",
@@ -23756,7 +24513,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-03",
+      "updated": "2026-12-06",
       "file": "concepts/tensor-parallel.md",
       "backlinks": [
         {
@@ -23783,6 +24540,11 @@
           "from": "fine-grained-tp",
           "kind": "enables",
           "note": "理解矩阵分片与输出拼接或求和"
+        },
+        {
+          "from": "finegrained-tp-config-05b83fcdcf7d",
+          "kind": "enables",
+          "note": "常规全局张量并行切分原理在那一页讲，本页聚焦全局 TP=1 下按模块借用 DP 轴做局部切分的配置入口"
         },
         {
           "from": "glm-5-3-flash-two-node",
@@ -24275,7 +25037,13 @@
       "contradicts": [],
       "updated": "2026-12-02",
       "file": "params/use-fused-overlap-75a180fff6ab.md",
-      "backlinks": []
+      "backlinks": [
+        {
+          "from": "store-port-base-3f61bb2f7c15",
+          "kind": "enables",
+          "note": "同属 additional_config.sparse_kv_offload_config 子配置，分别控制解码计算路径与宿主存储端点端口"
+        }
+      ]
     },
     {
       "id": "use-layerwise-b475778cd352",
@@ -24379,7 +25147,7 @@
       "title": "v0.30.0 生产基线与四版本升级冲击波：从 v0.30.0 到 v0.32.0rc / v0.34.0 / main 避坑指南",
       "type": "concept",
       "origin": "direct",
-      "summary": "把 v0.30.0（c09d3e20 + ced6857a）立稳为全站唯一生产主基线，讲清旧脚本迁移至 v0.30.0 的隐蔽暗雷，并按版本阶梯拆解升往 v0.32.0rc、v0.34.0 与 main 的五大升级冲击波（MRV2 默认翻转与 MRV1 删除、FP8 A2/A3 硬报错、EPLB 外置收口与退市旋钮）。",
+      "summary": "将 v0.30.0 立稳为全站唯一生产主基线：拆解旧脚本迁入时的配置收口、A2/A3 原生 FP8 静默反量化与 910B3 水位 0.92 录图余量，并按版本阶梯梳理升往 v0.32.0rc、v0.34.0 与 main 的五大冲击波。",
       "aliases": [
         "v0.30.0",
         "v0.30.0 升级清单",
@@ -24412,14 +25180,14 @@
         "vllm-ascend@c09d3e20:vllm_ascend/platform.py#L952-L1016",
         "vllm@ced6857a:vllm/config/cache.py#L103-L115",
         "vllm-ascend@8b228fa5:vllm_ascend/mrv2_utils.py#L69-L135",
-        "vllm-ascend@7f89bbb5:vllm_ascend/quantization/configs/fp8_config.py#L24-L45",
-        "vllm-ascend@7f89bbb5:vllm_ascend/platform.py#L1269-L1345",
-        "vllm-ascend@7f89bbb5:vllm_ascend/device/hardware_profile.py#L510-L570",
-        "vllm-ascend@7f89bbb5:vllm_ascend/ascend_config.py#L660-L895",
+        "vllm-ascend@4fdaeb39:vllm_ascend/quantization/configs/fp8_config.py#L24-L45",
+        "vllm-ascend@4fdaeb39:vllm_ascend/platform.py#L1269-L1348",
+        "vllm-ascend@4fdaeb39:vllm_ascend/device/hardware_profile.py#L501-L570",
+        "vllm-ascend@4fdaeb39:vllm_ascend/ascend_config.py#L720-L895",
         "vllm@62d4bc3c:vllm/platforms/interface.py#L1480-L1498",
         "vllm@62d4bc3c:vllm/config/cache.py#L215-L235",
-        "vllm@c410543d:vllm/platforms/interface.py#L1528-L1546",
-        "vllm-ascend@9228f19e:vllm_ascend/quantization/configs/fp8_config.py#L24-L45"
+        "vllm@65ada0c4:vllm/platforms/interface.py#L1671-L1685",
+        "vllm-ascend@d9945916:vllm_ascend/ascend_config.py#L740-L775"
       ],
       "verified": [
         "releases/v0.30.0",
@@ -24432,7 +25200,7 @@
         {
           "to": "core-cli-params",
           "kind": "builds-on",
-          "note": "升级后同时核对五大核心启动旋钮、批预算 6 分支与跨子系统静默改写规则"
+          "note": "升级后同时核对完整五步调参顺序、批预算 6 分支与跨子系统静默改写规则"
         },
         {
           "to": "model-runner-v2",
@@ -24462,7 +25230,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-03",
+      "updated": "2026-12-06",
       "file": "concepts/v030-release-baseline.md",
       "backlinks": [
         {

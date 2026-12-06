@@ -1,23 +1,23 @@
 # Wiki 索引
 
-派生文件，由 `pnpm wiki:build` 生成，勿手改。共 199 页。
+派生文件，由 `pnpm wiki:build` 生成，勿手改。共 206 页。
 
 ## 概念（concept）
 - [AI Core：计算单元与数据搬运](concepts/ai-core.md) — 拆解昇腾 AI Core 内 Cube、Vector、Scalar 单元与各级片上缓冲（L1、L0A/B/C、UB）及搬运引擎（MTE、FixPipe）的分工；结合 Qwen3-8B 真机算子实测剖析流水重叠与量化开销，对比 910B 经核外 GM 交接与昇腾 950 片上直通差异。 `04`
-- [AISBench 与 EvalScope 实战：压测模式、指标口径对齐与精度基线评测](concepts/aisbench-and-evalscope.md) — 在昇腾 vLLM Ascend（v0.30.0 基线）上用 AISBench、EvalScope 与 vllm bench serve 做性能压测和精度评测的实战指南：讲清闭环固定并发与开环到达率模式下的协调遗漏陷阱，严格对齐 TTFB、推理引擎 TTFT、压测客户端 TTFT、TTFC/TTFVT 与 TTFA 以及 TPOT/ITL 口径，并给出预热去污染与四类精度掉点排查清单。 `08`
+- [AISBench 与 EvalScope 实战：压测模式、指标口径对齐与精度基线评测](concepts/aisbench-and-evalscope.md) — 昇腾 vLLM Ascend 上用 AISBench、EvalScope 与 vllm bench serve 做性能压测与精度验收的实战指南：讲清三套工具分工、闭环与开环发压差异、双端 TTFT/TPOT/ITL 对齐、四类污染隔离与四类精度掉点排查。 `08`
 - [API server 入口：一个 HTTP 请求怎样变成引擎里的请求](concepts/api-server-entry.md) — 追踪一条 HTTP 请求在 vLLM 前端进程里变成引擎请求的全过程：校验字段、套聊天模板、分词、核算长度与采样参数、先在本进程登记回程接收点，再挑一个数据并行组发往 EngineCore。同时理清流式与非流式的报错时机、独立 CPU 渲染服务，以及多组部署下的单前端与工具解析边界。 `10`
 - [昇腾 950：一块数据怎样少绕路、少等候](concepts/ascend-950-architecture.md) — 从 Atlas A2/A3 分离核绕行主存、离散切片搬运与 FP8 反量化的痛点出发，顺着矩阵结果交给向量计算的小例，讲清昇腾 950 的 CV 片上直通、NDDMA 多维搬运、Buffer ID 同步、SIMD+SIMT 与原生 MXFP8/MXFP4。 `07 19`
 - [昇腾 950：两张卡怎样接着把工作做完](concepts/ascend-950-execution-interconnect.md) — 从 Atlas A2/A3 多卡解码下发气泡、集合通信抢占向量核及机内机间协议割裂的痛点出发，顺着两卡求和实例讲清昇腾 950 的 STARS 2.0 硬件调度、CCU 专用通信卸载与 Unified Bus 2.0（URMA / UB Memory / UBoE）。 `16`
-- [容器镜像、核心环境变量与 vllm serve 最小起服务清单](concepts/ascend-env-and-serve.md) — 核对好镜像并读懂模型目录后，把昇腾容器挂载（/dev/davinci*、驱动库、--shm-size 与 A3 双裸片成对映射）、四层环境变量真伪甄别与单机 vllm serve 最小启动及三步冒烟测试一次跑通。 `07`
+- [容器镜像、核心环境变量与 vllm serve 最小起服务清单](concepts/ascend-env-and-serve.md) — 按宿主机设备直通、环境变量四层甄别、最小起服务命令与三步冒烟的真实上线顺序，打通昇腾 A2/A3/310P/950DT 容器挂载、6 项退役旧开关排雷、910B3 显存余量与双机最小增补。 `07`
 - [FlashAttention 与昇腾注意力算子族：片上 Tiling、Online Softmax 与 FA / FIA / PA / FA3 选路](concepts/ascend-flash-attention.md) — 从 Qwen3-8B 32K 注意力访存账出发，拆解片上分块（Tiling）与在线 Softmax 动态重标定怎样做到零近似且免把 N×N 分数表写回设备显存，再厘清 v0.30.0 昇腾算子族（FIA、PA、早期 PFA/IFA 与训推一致 FA3）的选路条件、PIECEWISE 图模式边界与页交错 KV 拷贝税。 `04`
-- [新模型上线标准流程：核对兼容版本、识别仍维护的部署指南与权重选型](concepts/ascend-model-onboarding.md) — 在昇腾上跑通新模型须依次过四道关：锁死 vllm、vllm-ascend、CANN、torch_npu 与硬件卡型五维兼容版本，从 52 篇指南里挑出 25 篇仍维护指南（避开 27 篇停护公告与 GLM5.md 分叉），确认三路模型注册路径，并按卡型选对权重格式、避开 A2/A3 原生分块 FP8 显存翻倍坑。 `07`
-- [昇腾算子下发流水与运行时调优：TASK_QUEUE_ENABLE、跨流显存复用与容器设备栈](concepts/ascend-runtime-and-tuning.md) — 从物理直觉拆解昇腾推理运行时的四道核心机制：为什么小批解码容易卡在主机 CPU 喂活、CANN 算子下发队列与编译缓存如何消除空等、虚拟地址段显存池怎样让计算流与通信流提前交接，以及容器设备挂载与 HCCL 通信展开调优边界。 `08`
+- [新模型上线标准流程：核对兼容版本、识别仍维护的部署指南与权重选型](concepts/ascend-model-onboarding.md) — 在昇腾上把新模型跑通须依次过四道准入关：按硬件族对齐 vllm、vllm-ascend、CANN 与 torch_npu 五维配套，从 52 篇指南中筛出 25 篇仍维护指南并避开停护与分叉坑，理清三路模型注册解析，再按卡型选对权重格式、避开 A2/A3 原生分块 FP8 显存翻倍与 910B3 录图 OOM 陷阱。 `07`
+- [昇腾算子下发流水与运行时调优：TASK_QUEUE_ENABLE、跨流显存复用与容器设备栈](concepts/ascend-runtime-and-tuning.md) — 按五层系统栈拆解昇腾 Python 层之下的运行时调优：宿主机内核、容器设备栈与 npu-smi 判读、算子下发队列与 910B3 冷启动实测、NPU 显存分配器时序，以及 HCCL 展开与三层超时边界。 `08`
 - [注意力后端：模型机制、状态布局与设备实现的连接](concepts/attention-backend-family.md) — 注意力后端连接模型层与设备算子：每层声明自己的注意力机制，平台选择树决定状态布局、元数据格式与底层算子选路。标准 Qwen3-8B 全 36 层分组查询注意力统一绑定 AscendAttentionBackend 并共用一份元数据；混合架构则按「后端类名 + 缓存规格」归组并行协同。 `03`
 - [注意力代价：容量、计算与访存](concepts/attention-cost.md) — 历史变长时，密集注意力每步读取随长度线性增长，内容选取型稀疏注意力主读封顶但打分与缓存仍线性增长，滑动窗口与线性固定状态则把读写封在常数上界；以 Qwen3-8B 与 Qwen3-30B-A3B 算清四笔账与 Roofline 算术强度。 `04`
 - [Attention 与 Q/K/V：当前位置怎样从历史里取信息](concepts/attention-qkv.md) — attention 让每个位置按内容相关度从自己和前面的位置取信息。本页先用 3 位置 4 维小例手算 Q/K/V 打分、1/√d 缩放、softmax、因果掩码与多头， 再通过八位置 3D 场景与标准 Qwen3-8B（32Q:8KV、head_dim=128、逐头 QK-Norm）走通全链路。 `01`
 - [Block Table：请求里的第几个位置，落在缓存池的哪一格](concepts/block-table.md) — block table（块表）是一张整数表：一行对应批次里的一条请求，第 i 格记着它的第 i 个块在缓存池里的块号；worker 每步按它把位置换算成槽位（slot_mapping），注意力算子也按它逐块读历史。标准单组模型（如 Qwen3-8B）全层共用一张表；多缓存组混合模型则按组分表并可把大分配块零搬运展开为内核块。 `02`
 - [CANN 与 HCCL：计算、通信和物理链路](concepts/cann-hccl.md) — CANN 提供昇腾计算软件能力，HCCL 负责组内集合通信；先沿单机 Qwen3-8B TP=2 的 All-Reduce 走通框架请求、通信库与物理链路四层，再系统拆解四层软件栈配套、多机多通信域分工、四步设备网络预检、HIXL 端点资源与 AI QoS 流量调度边界。 `05`
-- [大规模推理集群基础设施：机柜、双平面网络、共享存储与权重分发](concepts/cluster-infrastructure-and-storage.md) — 补齐大模型推理集群的机房物理地基：从 42U 机柜功耗墙与机顶 ToR 讲到 Scale-up / 参数面 Rail-Optimized Clos（RoCEv2 + PFC/ECN）/ 业务存储三平面隔离，横向拆解本地 NVMe、通用 NAS、对象存储与并行文件系统（Lustre / 3FS）的惊群瓶颈，并串起 NetLoader、RFork 与拓扑感知调度闭环。 `05`
+- [大规模推理集群基础设施：机柜、双平面网络、共享存储与权重分发](concepts/cluster-infrastructure-and-storage.md) — 补齐大模型推理集群的机房物理底座：从 42U 机柜功耗墙、Scale-up 与 RoCEv2 Rail-Optimized Clos 三平面隔离、昇腾 A2/A3/950DT 跨机预检与 RoCE MoE 约束，讲到四类存储惊群量化、910B3 冷启动实测及 NetLoader/RFork/拓扑调度闭环。 `05`
 - [昇腾多实例集群部署与路由：DP 外部拉起、前缀感知分发与优雅摘流](concepts/cluster-serving.md) — 用白话讲清昇腾多实例推理集群为什么不能按无状态微服务直接上 Kubernetes：对比外部 DP 协同与独立多实例代理的故障边界，拆解前缀感知路由、/load 负载探测与 ZMQ KV 事件如何保住缓存命中率，并对齐冷启动录图探针窗口与 --shutdown-timeout 优雅摘流时序。 `08`
 - [通信基础：rank 之间怎样交换和归约张量](concepts/collective-communication.md) — 集合通信规定一组参与者怎样交换数据以及结束后每张卡持有什么：用 2 卡与 4 卡分格图及 3D 场景演示八种原语与 ring All-Reduce，区分逻辑载荷与链路传输量、机内 HCCS/UB 与跨机 RoCE 带宽悬崖，并结合 Ascend 910B3 真机微基准拆解 MC2 与 AllGather 通信路径。 `05`
 - [多条请求：在官方双机部署上一步怎样装下它们](concepts/concurrent-requests.md) — 沿混合并发场景 M（执行组 DP0 跑 12 条生成请求并新接 1 条 6000 token 请求，DP1 跑 7 条生成）与 DP1 空闲变体 M′，展示选组、分预算、抢占、图尺寸补齐与跨组对齐、专家通信切换及空闲陪跑。 `09`
@@ -41,17 +41,17 @@
 - [GQA：几个查询头共读一组 K、V，省下什么、付出什么](concepts/gqa.md) — GQA 把查询头等分成若干组共读同一组 K、V，使 K/V 投影与 KV cache 按头数比同比例缩小，而逐头打分、汇合与输出投影不变；本页结合 Qwen3-8B（4:1）与 Qwen3-30B-A3B（8:1 及 TP=8 复制拐点）算清开销，并拆解昇腾 FIA 直读与 Mooncake+C8 边界。 `01`
 - [昇腾四族硬件体系：NPU、板卡、服务器与超节点](concepts/hardware-devices.md) — 分清昇腾 NPU 裸片、加速板卡、服务器与超节点机柜四级物理结构及运行时逻辑 Device 边界，掌握 v0.30.0 四族硬件能力档案（A2/A3/310P/A5）、主机内存与设备显存分账以及机内 HCCS/UB 与跨机 RoCE 带宽差距。 `04`
 - [HCCL buffer：通信缓冲怎样配置与占用显存](concepts/hccl-buffer.md) — HCCL buffer 是昇腾集合通信库用于多卡交换数据的设备中转空间；以 Qwen3-8B / Qwen3-30B-A3B 常见拓扑讲清逐组配置分派、四元组注册表复用、MC2 环境变量窗口边界及非 torch 增量对 KV cache 预算的真实扣减方式。 `13`
-- [读懂 HuggingFace 模型目录与 config.json：从字段认清架构、显存与坑点](concepts/hf-model-anatomy.md) — 下载几十 GiB 权重并敲下 vllm serve 之前，先拆开 HuggingFace 模型目录里的几份轻量配置文件：结合 Qwen3-8B 与 Qwen3-30B-A3B 算清架构、纯权重与每 token KV cache 显存，并提前排掉 head_dim 少算一半、上下文被悄悄截断、分片缺失与出厂采样覆写等首启暗坑。 `07`
+- [读懂 HuggingFace 模型目录与 config.json：从字段认清架构、显存与坑点](concepts/hf-model-anatomy.md) — 下载几十 GiB 权重前先读懂 HF 目录五类轻量文件：分清 ModelConfig、API Server 与 NPUWorker 职责，结合 Qwen3 与 910B3 真机算清权重与 KV 账，提前排掉 A2/A3 原生 FP8 静默反量化、head_dim、截断与采样暗坑。 `07`
 - [宿主机内存底座与静态大页：从 HugeTLB 锁页、THP 抖动到分配器调优](concepts/host-memory-and-hugepages.md) — 讲透百 GiB 级 KV 池与 RDMA 为何受困于 4 KiB 页表，对比 HugeTLB 静态大页（2 MiB/1 GiB）与透明大页 THP，厘清 TCMalloc/jemalloc（含 Atlas A3/950DT 禁配边界）、/dev/shm、memlock 与宿主机内核四件套。 `07 11`
-- [推理测量：怎样知道服务真的变快了](concepts/inference-benchmarking.md) — 把“快不快”拆成严格对齐起止边界的业界指标体系：理清推理引擎 TTFT 与客户端 TTFB、TTFC/TTFVT、TTFA 的四层边界，讲透 ITL、TPOT、Goodput（达标有效吞吐）与 Coordinated Omission（协调遗漏）压测失真陷阱，落地可复现的 A/B 验收方法。 `08`
-- [容量与恢复：平时够用，为什么出故障就排长队](concepts/inference-capacity-and-reliability.md) — 从单实例达标运行点、Little's Law 并发显存账与业界首响口径边界出发，推演正常与容错实例数、故障积压消退、过载卸荷与优雅摘流，并沿冷启动时间线与对端重启记录验收恢复闭环。 `08`
+- [推理测量：怎样知道服务真的变快了](concepts/inference-benchmarking.md) — 把“服务变快了”拆成起止边界严丝合缝的测量尺子：对齐 TTFB、引擎 TTFT、压测 TTFT、TTFC/TTFVT 与 TTFA 五层首响，理清 ITL、TPOT、Goodput 与协调遗漏陷阱，并落地可复现的开环 A/B 验收方法。 `08`
+- [容量与恢复：平时够用，为什么出故障就排长队](concepts/inference-capacity-and-reliability.md) — 从单实例 Goodput 拐点、Little's Law 并发显存账与首响口径边界出发，推演正常与 N+1 容错实例数、故障积压消退、DP 全局准入卸荷、优雅摘流、冷启动就绪验收与跨重启恢复闭环。 `08`
 - [输出异常排查：同样的问题，回答为什么变了](concepts/inference-correctness-troubleshooting.md) — 一步步学会把“聊天模板、停止符、贪心采样”等前后处理失误，与真正的“数值溢出 NaN、量化掉点、静态图回放、多卡并行分歧（如 TP1 对照 TP4）”彻底拆开；沿着输入编号对齐、锁定首次分歧、单变量隔离到离线 MSProbe 与线上 Runtime Guard 取证，建立可复现的输出正确性排障闭环。 `08`
 - [性能分析：设备到底在算，还是在等](concepts/inference-performance-analysis.md) — 从关键路径与屋顶线（Roofline）算术强度出发，用 msprof、torch_npu.profiler 与 MindStudio Insight 时间轴解剖主机下发、算力、显存带宽与跨卡通信四类气泡，对齐 TTFT/TTFB/TTFC 边界与 Prometheus/OTLP 监控口径。 `08`
-- [性能排障：找到等待以后，怎样选优化办法](concepts/inference-performance-troubleshooting.md) — 从排队、长执行步、主机空隙、缓存抢占风暴、多卡掉队与返回等待六条证据路径定位推理慢的真实根因；厘清 TTFT/TTFB/TTFC/TTFA 与 ITL/TPOT 业界边界，并给出无故障场景下提升吞吐、压低长尾、省显存与选并行的对照实验法。 `08`
+- [性能排障：找到等待以后，怎样选优化办法](concepts/inference-performance-troubleshooting.md) — 从排队、长执行步、主机空隙、缓存抢占风暴、多卡掉队与返回等待六条证据路径定位推理变慢的真实根因，对齐首响与词间尺子，并给出昇腾现场取证命令与单变量对照优化法。 `08`
 - [推理性能分析：为什么回答到一半会停顿](concepts/inference-performance-walkthrough.md) — 跟着正在流式回答的请求 D 抓出一次 240 ms 中途停顿：理清 TTFT/ITL/TPOT 业界口径，对齐客户端、调度器与芯片时间轴，做完长提示词分块 A/B 对照实验并算清首字与吐字之间的硬取舍。 `08`
-- [推理排障入口：先找到问题发生在哪一步](concepts/inference-troubleshooting.md) — 面对启动失败、首字或吐字慢、内存不足、输出异常、图编译与多卡通信超时等十类故障，先用白话分清「最后哪一步还正常」与「谁是最早出错的首错卡」，再沿最小取证与交互式排障工作台（含首错 Rank 3D 多机拓扑标红回放）精准进入对应机制页。 `08`
+- [推理排障入口：先找到问题发生在哪一步](concepts/inference-troubleshooting.md) — 面向昇腾推理服务的启动失败、崩溃强杀、显存溢出、多卡通信超时、输出异常与配置不生效等故障，先定界「最后正常点」并揪出首错 Rank，再借交互式排障工作台与最小取证命令分诊止损（纯性能慢单链性能排障专页）。 `08`
 - [KV cache：新 token 留下历史，下一步接着读](concepts/kv-cache.md) — KV cache 保存每一层为已处理位置算好的 K、V 历史状态：新 token 只算自己这一份并按块追加，后续步骤直接读取，将逐步生成期间重复处理旧位置的工作从 O(t²) 降为 O(t)；代价是线性占用显存、每步通读历史的带宽与分页空间管理。 `02`
-- [KV cache 显存预算：启动时怎样一项项扣出来](concepts/kv-cache-memory-profiling.md) — 为什么 vLLM 接客前一定要先拿假数据硬跑一次最坏情况的前向？本页以 v0.30.0 为主基线，用 Qwen3-8B 单卡与 Qwen3-30B-A3B 四卡账单讲清启动期显存七级切分、试跑激活峰值与非 Torch 净增量扣减，以及预算外 1−u 余量为何是 ACL Graph 录图的生死线。 `07`
+- [KV cache 显存预算：启动时怎样一项项扣出来](concepts/kv-cache-memory-profiling.md) — 以 v0.30.0 为主基线，用 Qwen3-8B 单卡与 Qwen3-30B-A3B 四卡账本拆解 NPUWorker 启动期七级显存切分、试跑激活峰值与非 Torch 净增量扣减，并结合 910B3 真机日志讲清预算外 1−u 余量与显式字节固化边界。 `07`
 - [KV cache 规格：每层的状态怎样换算成页、编进缓存组](concepts/kv-cache-spec.md) — KV cache 规格（KVCacheSpec）是每个要存状态的层在启动时交给缓存管理器的说明：一块覆盖多少个位置、每个位置或每份状态占多少字节。管理器据此算出一页多大，再把管理方式兼容的层编成缓存组；标准 Qwen3-8B 全 36 层归为单一缓存组并 1:1 映射，异构混合模型则需跨档页对齐与多组拆分。 `02`
 - [层与隐藏表示：hidden 如何沿残差流穿过每一层](concepts/layers-and-hidden.md) — hidden 是模型为每个输入位置维护、逐层改写的向量。本页先讲清多层串联与残差累加机制，用 4 维手算走完单层两段计算，再落到标准主基线 Qwen3-8B 的 36 层同构单流残差（[T, 4096]、73 次主干 RMSNorm + 72 次残差相加），分清本轮 hidden、KV cache 与权重的边界。 `01`
 - [线性注意力与门控增量法则：用定长矩阵状态替代逐词 KV 历史](concepts/linear-attention.md) — 线性注意力去掉逐位置 Softmax，借核特征映射与矩阵乘法结合律把历史压进固定形状的状态矩阵，在 Prefill 走分块并行、Decode 走逐词递推。本页用同一套二维算例推演纯累加、DeltaNet 误差擦写、Qwen3-Next 的 Gated DeltaNet 到 KDA，并核算 MambaSpec 双状态规格与显存边界。 `02`
@@ -88,7 +88,7 @@
 - [流式输出：token 编号怎样变成一段段推给客户端的文字](concepts/streaming-output.md) — 流式输出让客户端边生成边看到文字：引擎每步交回新 token 编号，前端 OutputProcessor 先停表记账（服务端 TTFT），再经增量反分词补齐 UTF-8 字节、按停止串扣字并由单槽收集器拼成 SSE 帧推出；理清 TTFB/TTFT/TTFC/TTFA 与 ITL/TPOT 指标边界及思考过滤副作用。 `02`
 - [ND 与 NZ：张量的数值没变，内存里怎样重新排列](concepts/tensor-layout.md) — ND 是 N-Dimension（通用行优先多维格式），NZ（FRACTAL_NZ）按块间大 N、块内小 z 的遍历形状命名；用同一张矩阵演示分块重排、补齐和地址变化，再区分 shape、stride、dtype、量化打包与设备格式，核对 v0.30.0 昇腾权重与 KV cache 的布局边界。 `04`
 - [Token 与分词：从文本消息、chat_template 到模型编号序列](concepts/token.md) — Token 是模型用整数编号表示的文本基本单元。本页从子词权衡与字节级 BPE 合并讲起，串联 chat_template 渲染、增量反分词、Qwen3-8B 的 151936 词表双边界校验与 DeepSeek Recipe 特殊标记区间控制。 `01`
-- [v0.30.0 生产基线与四版本升级冲击波：从 v0.30.0 到 v0.32.0rc / v0.34.0 / main 避坑指南](concepts/v030-release-baseline.md) — 把 v0.30.0（c09d3e20 + ced6857a）立稳为全站唯一生产主基线，讲清旧脚本迁移至 v0.30.0 的隐蔽暗雷，并按版本阶梯拆解升往 v0.32.0rc、v0.34.0 与 main 的五大升级冲击波（MRV2 默认翻转与 MRV1 删除、FP8 A2/A3 硬报错、EPLB 外置收口与退市旋钮）。 `08`
+- [v0.30.0 生产基线与四版本升级冲击波：从 v0.30.0 到 v0.32.0rc / v0.34.0 / main 避坑指南](concepts/v030-release-baseline.md) — 将 v0.30.0 立稳为全站唯一生产主基线：拆解旧脚本迁入时的配置收口、A2/A3 原生 FP8 静默反量化与 910B3 水位 0.92 录图余量，并按版本阶梯梳理升往 v0.32.0rc、v0.34.0 与 main 的五大冲击波。 `08`
 - [vllm-ascend 如何接入 vLLM：两仓分工与五个扩展点](concepts/vllm-ascend-overview.md) — vllm-ascend 是让通用大模型推理引擎 vLLM 跑在昇腾 NPU 上的独立硬件插件包：收发请求、排队调度与缓存账本沿用上游 vLLM，卡上算子、模型适配、显存管理与多卡通信由插件按五个扩展点接管。 `07`
 - [源码目录地图：把文件放回推理架构](concepts/vllm-ascend-repo-map.md) — 按“想查什么问题”带你认识 vllm 与 vllm-ascend 的两仓目录分工：为什么插件要镜像上游目录结构、读 Qwen3-8B / Qwen3-30B-A3B 应该从哪四个文件起步，以及遇到异构自研模型时如何跨目录定位。 `07`
 - [EngineCore：vLLM 里一圈一圈推着请求往前走的循环](concepts/vllm-engine-core.md) — EngineCore 是 vLLM 里驱动请求不断往前推进的主循环，归属同一实例的请求共用这一个循环。本页先按同步两圈示意拆解「收消息 → 调度 → 交出执行 → 更新」的四步骨架，再对照单实例 Qwen3-8B 与跨组 MoE 部署讲清批次队列重叠、单步产出数与空闲组陪跑通信。 `10`
@@ -98,7 +98,7 @@
 - [vLLM V1 的形状：请求、调度计划和执行结果怎样在组件之间循环](concepts/vllm-v1-shape.md) — vLLM V1 把在线推理服务拆成前端、EngineCore、Worker 三类角色：前端管文本与分词，EngineCore 每步排定调度计划并更新进度，Executor 驱动各卡 Worker 执行前向与采样。本页以 v0.30.0 下的 Qwen3-8B 单组循环与 Qwen3-30B-A3B 多组 MoE 陪跑为主线，厘清两道跨进程边界与生产防坑要点。 `10`
 
 ## 特性（feature）
-- [ACL Graph：捕获、批形状与重复执行](concepts/acl-graph.md) — 昇腾上把一步前向的设备任务连同地址录成一张图、之后整串一次提交的实现。本页讲清小批 decode 为何等在 Host、图内录了什么与什么进不了图，以 v0.30.0 标准 Qwen3-8B 默认捕获预算（封顶 512）、910B3 真机捕获期 OOM 与扩 TP 图显存实测及视觉编码器图打包走通全链路。 `16`
+- [ACL Graph：捕获、批形状与重复执行](concepts/acl-graph.md) — ACL Graph 是昇腾在运行期把一步前向的设备任务与固定地址录成整图、之后一次提交整串回放的实现：本页拆解四档模式与三大图路径、固定缓冲与侧流事件更新、视觉编码器图装箱，并结合 910B3 真机 Dense/MoE 录图 OOM 与扩 TP 图显存实测给出避坑配方。 `16`
 - [AI QoS：共享链路拥塞时，哪类流量先走](concepts/ai-qos.md) — AI QoS 在受支持的 Atlas A3 网络上按搬运引擎（AIV / SDMA / PCIEDMA）给流量打源标签、映射虚拟通道并设置严格优先级，在共享出口拥塞时让关键通信先走；同时讲清端点与交换机两步配套、恢复边界及运维红线。 `07 09`
 - [Ascend 配置：三个地方能写，哪个值真的生效](concepts/ascend-config-system.md) — 昇腾开关分散在三个入口：vLLM 通用命令行参数、--additional-config JSON 与环境变量。本页以 v0.30.0 主基线的 Pydantic 严格解析链路讲清合并、校验、进程单例与平台角色改写机制。 `07`
 - [Patch 机制：昇腾怎样在运行时换掉 vLLM 的函数和类](concepts/ascend-patch-system.md) — 当上游 vLLM 的正式插件口子还覆盖不到内部函数时，vllm-ascend 会在进程启动期修改内存里的模块符号表，把上游名字改指向昇腾实现。本页以 v0.30.0 为主基线，讲清运行时函数替换的原理、platform 与 worker 两类注入时机的生死界限、三层去重护栏，以及从 v0.30.0 到 v0.34.0/main 补丁数量持续瘦身的演进脉络。 `07`
@@ -106,16 +106,16 @@
 - [Balance Scheduling：一组顶满，各组一起停收新请求](concepts/balance-scheduling.md) — Balance Scheduling 是 vllm-ascend 给多 DP 组 MoE 混部部署加的一道全局准入闸门：每步末尾各组经 CPU Gloo All-Gather 互报在算条数，只要任一组顶到上限，下一步全体暂停接纳排队请求。本文基于 v0.30.0 主基线拆解防滚雪球原理、主循环挂载防死锁原因、只数条数的步宽盲区，以及自 v0.33.0/v0.34.0 起的弃用演进。 `12`
 - [批不变性：相同输入为何会随同批请求改变结果](concepts/batch-invariance.md) — 温度设为 0、输入完全一样，把线上请求单独拿出来重跑却在中途分叉——因为换了同批伙伴后，矩阵乘底层改变了浮点加法的分组次序，末位舍入误差翻转了相近候选词的排序。本页讲清浮点非结合律怎样触发分叉、VLLM_BATCH_INVARIANT=1 怎样以吞吐换取固定归约顺序，以及标准模型与异构模型的验证和覆盖边界。 `08`
 - [Batch-Job-Aware Scheduler：先给正在生成的请求留块，再按作业接新请求](concepts/batch-job-aware-scheduler.md) — vllm-ascend 面向离线批处理的调度器：接新请求前先估算 running 下一步的新增 KV 块需求并从空闲块扣留，只拿余额接新请求；waiting 按请求 ID 中的作业标签分桶，用已自然结束请求的 EWMA 输出长度估计动态切换长/短作业优先（LPT / 短优先），桶内按 Best-Fit 选请求。 `12`
-- [Chunked prefill：长提示词分几步算完，正在生成的请求不被卡住](concepts/chunked-prefill.md) — Chunked prefill 让调度器在一条长提示词装不下本步剩余预算时，只排预算容得下的那一段位置并存好历史、下一步从断点续算，历史与递推状态跨段延续，仅最后一段产出首个输出 token；它保护同批 decode 请求不被长提示词卡住，代价是长请求首字更晚与前缀历史重复读取。 `02`
+- [Chunked prefill：长提示词分几步算完，正在生成的请求不被卡住](concepts/chunked-prefill.md) — Chunked prefill 让调度器在长提示词装不下本步剩余预算时按预算分段计算、跨段延续 KV 历史或递推状态，仅最后一段产出首个输出 token；它在不拆实例的前提下压低同批 decode 停顿，代价是长请求首字更晚、前缀历史跨段重读与试跑激活峰值耦合。 `02`
 - [上下文并行（CP）：怎样分位置，又怎样算完整 attention](concepts/context-parallel.md) — 长序列怎样分给多张卡，为什么会头尾配对；用同一组位置追踪 All-Gather、Ring Attention 和 Ulysses，演算局部结果怎样恢复完整 attention，再对照 v0.30.0 的 Ascend PCP/DCP 路径、Qwen3 头数约束与混合模型支持边界。 `15`
 - [CPU 绑核：线程亲和性与 NUMA 局部性](concepts/cpu-binding.md) — 从物理拓扑与主机喂活瓶颈讲起，拆解 Worker 启动收尾阶段的 CPU 绑核、硬件中断分核与 NUMA 内存页迁移机制：从就近亲和交集建池、单节点跨界补池与同池平分，到 Atlas A2/310P、A3 与 Ascend 950 差异化路径及 migrate_memory 边界。 `08`
-- [Data parallel：请求怎样分进两组，空闲的组为什么陪跑](concepts/data-parallel.md) — DP 把整条请求分给不同执行组独立排队调度。标准稠密模型（如 Qwen3-8B DP=2）各组自持完整权重、零跨组通信且无需陪跑；混合专家（MoE）模型（如 Qwen3-30B-A3B 多组扩展）的路由专家跨全部组只放一份，才触发每步宽度对齐与空闲组占位批陪跑。 `04`
+- [Data parallel：请求怎样分进两组，空闲的组为什么陪跑](concepts/data-parallel.md) — 拆解 vLLM 昇腾数据并行（DP）中独立多副本、稠密内置 DP 与 MoE 跨组 EP（含空闲组陪跑与步宽对齐）的本质区别，并对照 910B3 真机实测、排队阀门与跨机 RoCE 禁配边界。 `04`
 - [DFlash 到 DSpark：从块扩散并行起草到马尔可夫修正与动态验证预算](concepts/dspark.md) — DFlash 靠块扩散一次前向并行吐出整块 K 个候选词，但词间缺乏自回归依赖导致尾部接受率陡降；DSpark 在块并行主干上叠轻量马尔可夫头恢复局部连贯性，并用置信头驱动动态验证预算砍掉低收益尾部批改。 `19`
 - [动态分块流水线：按预计耗时切 prefill 块](concepts/dynamic-chunked-pp.md) — 开启流水线并行（PP）时，动态分块流水线（CPP）按「已算前缀长度与本块预计耗时」动态反推 prefill 分块大小，压平各块耗时差并消除后段空等气泡；以 Qwen3-8B / Qwen3-30B-A3B 全因果模型讲清二次曲线反解、开机试跑、在线校准及 v0.32.0rc 弃用至 v0.34.0/main 移除边界。 `13`
 - [DyntraLB：D 端各 DP 组按 KV 块数换人，少等最重的组](concepts/dyntra-lb.md) — DyntraLB 是 vllm-ascend 为 PD 分离解码节点提供的 DP 组间动态负载均衡：各组每步按请求 token 数估计 KV 块数并经 All-Gather 互报，在本地通过暂停或接纳调整参与者，减少跨组专家通信前的注意力等待。请求不跨组迁移、暂停不归还 KV 块。 `12`
 - [EPD 分离（多模态编码器 / Prefill / Decode 三池解耦）：ECConnector 缓存交接与独立扩缩](concepts/epd-disaggregation.md) — EPD 分离把多模态视觉编码器拆为独立 E 节点池，经 ECConnector（ECExampleConnector / v0.30.0 ECMemcacheConnector / v0.32.0rc+ AscendECMooncakeConnector）跨进程交接编码缓存，并与 MooncakeLayerwise PD 分离组成独立扩缩的 E/P/D 三池集群。 `18`
-- [EPLB：按实测热度调整专家放在哪张卡](concepts/eplb.md) — EPLB 在推理运行期统计每个专家接到的 token–expert 配对数，按峰均比重排专家卡位并在支持硬件上增设副本，再逐层异步搬运权重并原子换表。 `14`
-- [Expert parallel：16 张卡怎样分专家、发 token、收结果](concepts/expert-parallel.md) — EP 把 MoE 层里的完整路由专家分放到不同卡上，让 token 去找选中的专家，算完再收回加权合并。先用 4 卡手算与双机 16 卡 EP16 三维走读讲透分工、派发收回与共享专家，再落到 v0.30.0 标准 Qwen3-30B-A3B（EP=4 与 EP=8 真机实测）及昇腾四族硬件通信选路。 `04`
+- [EPLB：按实测热度调整专家放在哪张卡](concepts/eplb.md) — EPLB 在推理运行期统计每个专家接到的 token–expert 配对数，按峰均比重排专家卡位并在支持硬件（Atlas A3 / 昇腾 950，Atlas A2 须保持冗余数为 0）上增设副本，再逐层异步搬运权重并原子换表，v0.34.0+ 进一步支持静态快照零迁移落位。 `14`
+- [Expert parallel：16 张卡怎样分专家、发 token、收结果](concepts/expert-parallel.md) — EP 把 MoE 层完整路由专家分放到不同卡上，让 token 去找选中专家再收回加权合并，并结合 4 卡手算、双机 16 卡 EP16 三维走读、v0.30.0 标准 Qwen3-30B-A3B 910B3 实测与昇腾四族选路讲透分工与边界。 `04`
 - [细粒度 TP：为特定模块选择分片组](concepts/fine-grained-tp.md) — 细粒度 TP 让词表嵌入、lm_head、attention 输出投影与稠密 MLP 沿数据并行（DP）方向把服务不同请求的卡临时编组、合存一份权重，代价是进出该层需收集输入与送回结果；以 Qwen3-30B-A3B 解码节点与官方实测对照收益与六道前提边界。 `13`
 - [我们的部署：两台机器 16 张卡上的 GLM-5.3-Flash](concepts/glm-5-3-flash-two-node.md) — 官方双机配置下 16 张卡各放了什么、启动时按什么顺序做完哪几件事、关键参数分别管住主线的哪一步，以及这套部署给后面各章留下的后果。 `09`
 - [graph mode：录一次执行次序，之后整串回放](concepts/graph-mode-layer.md) — 从主机 CPU 逐算子提交任务讲起，说明图模式（graph mode）录下的是执行次序与地址而非计算结果；以 v0.30.0 标准 Qwen3-8B 分段/整图预设与自动 35 档捕获宽度走通编译改写、图捕获、运行期回放判据、持久缓冲刷新与 Xlite 旁路。 `16`
@@ -132,14 +132,14 @@
 - [多模态视觉编码与特征缓存：ViT 分块图捕获与 EncoderCacheManager](concepts/multimodal-encoder-cache.md) — 深入多模态请求的视觉词元膨胀账单、EncoderCacheManager 在多轮变前缀对话与抢占驱逐重算中如何独立于文本 Prefix Caching 复用视觉编码特征（含 MRV2 下 Score 两级缓存接线边界）、ViT 预算打包与昇腾 EncoderAclGraphManager 图捕获回放，以及 msmodelslim / msprobe 在多模态新模型上线中的分工。 `01 11 16`
 - [Netloader Guide：新实例怎样从已有 NPU 接过权重](concepts/netloader-guide.md) — 当流量洪峰触发弹性扩容、几十个新 NPU 实例同时去共享存储拉取 60–600 GiB 权重时，存储带宽会被瞬间打满。本页讲清 NetLoader 如何让新实例直接从热实例的 NPU 显存点对点接过同分片权重、握手与 10 字节搬运账、量化布局三条缓存路径、主模型与草稿通道边界，以及与 RFork 的分工选型。 `08`
 - [NPUPlatform：配置校验与设备实现选择](concepts/npu-platform.md) — 昇腾插件交给 vLLM 的平台实现。启动时它按硬件能力档案拦截不兼容参数、就地改写昇腾默认值，并在建层时答出单卡执行器、注意力后端与图编译类名；也是“未传参数时为何默认回落 2048 预算”的唯一推导处。 `07`
-- [NPUWorker 启动：一张卡按什么顺序准备好接请求](concepts/npu-worker-lifecycle.md) — 紧接插件注册、运行时补丁与 AscendConfig 配置定型之后，每张软件可见的 NPU 都会拉起一位执行大管家 NPUWorker（310P 为 NPUWorker310）。本页以 v0.30.0 为主基线，带你走完从空进程到正式接客的六步冷启动流水线、权重分形重排与 7 类预热机制。 `07`
-- [编译图融合：把相邻两步合成一个算子，再分档复用执行](concepts/npugraph-ex.md) — 从中间张量的一写一读讲清编译期图融合，列出 v0.30.0 本地三类核心融合规则与各自命中条件（以 Qwen3-8B / Qwen3-30B-A3B 的 QKNorm+RoPE、残差归一化量化为例），并拆解 npugraph_ex 后端、static kernel、super kernel、编译缓存与视觉编码器编译边界。 `16`
+- [NPUWorker 启动：一张卡按什么顺序准备好接请求](concepts/npu-worker-lifecycle.md) — 拆解每张昇腾 NPU 上 NPUWorker 的六步冷启动流水线、两道跨卡栅栏、模型四要素解析、ND→FRACTAL_NZ 重排与 7 类预热、Sleep 唤醒守卫，并对照 910B3 真机耗时与录图 OOM 实测。 `07`
+- [编译图融合：把相邻两步合成一个算子，再分档复用执行](concepts/npugraph-ex.md) — 拆解昇腾编译期 FX 图融合与三级加速（npugraph_ex → static kernel → super kernel）：结合 910B3 量化链实测讲清显存往返因果、本地三类融合门槛、图模式与硬件/FA3/PCP 门控、v0.34.0 分段保留演进、缓存与视觉编码器编译边界。 `16`
 - [算子与 kernel：从数学语义到设备实现](concepts/ops-and-kernels.md) — 模型里的一次运算如何经 CustomOp 方法分派、PluggableLayer 整层替换、量化方法或注意力后端落到 torch_npu 与自编译扩展，再经 CANN 下发成设备核函数。以 v0.30.0 标准 Qwen3 走通四层调用、三道关卡、vLLM IR 优先级与常见算子族选路。 `16`
-- [PD 分离：prefill 与 decode 分给两组实例时怎样交接历史](concepts/pd-disaggregation.md) — 把一条请求的预填充（Prefill）与解码（Decode）拆给 P、D 两套独立实例，中间由连接器跨实例交接 KV cache 历史状态。本页基于 v0.30.0 讲清标准 P→D 拉取与 3D 块号映射、纯注意力与混合递推态交接点、NIXL 动态心跳租约、EPD 编码器分离，以及 Ascend 910B3 真机实测边界。 `18`
-- [流水线并行（PP）：层分段、状态交接与气泡](concepts/pipeline-parallel.md) — 把模型的隐藏层按先后顺序切成几段放到不同的卡组上，让请求像工件一样依次流过各段；讲清层分段与 TP 的区别、段间状态交接、流水线气泡与微批填充，以及 v0.30.0 非末段 PPMissingLayer 消除词表峰值并放大批 token 预算的机制与多机部署边界。 `04`
+- [PD 分离：prefill 与 decode 分给两组实例时怎样交接历史](concepts/pd-disaggregation.md) — 将预填充（Prefill）与解码（Decode）拆给 P、D 两套独立实例并经连接器跨实例交接 KV cache，讲清标准拉取与 3D 块号映射、纯注意力与混合递推态交接点、NIXL 动态租约、EPD 编码器分离与 910B3 真机实测边界。 `18`
+- [流水线并行（PP）：层分段、状态交接与气泡](concepts/pipeline-parallel.md) — 拆解昇腾流水线并行（PP）的层分段、余层分配、段间 TP 切片交接与多微批填气泡机制，讲清非末段 PPMissingLayer 削峰放大批预算及 RoCE MoE PP×DP、Mooncake PP_D=1 与 PP+PCP 等边界。 `04`
 - [插件发现与模型注册：装上昇腾包后 vLLM 怎样自动接上硬件](concepts/platform-plugin-registration.md) — 装上 vllm-ascend 后无需改写 vLLM 启动代码，vLLM 会在每个新进程启动时按约定的组名扫描安装元数据里的扩展清单，依次完成过滤、导入与执行，从而选定昇腾硬件平台并登记定制模型、缓存搬运、权重加载与性能采集能力。 `07`
-- [Prefix caching：相同的开头只算一次，靠什么认](concepts/prefix-caching.md) — 通过链式块指纹复用相同开头已算好的 KV 块，省去重复的 Prefill 计算；拆解引用计数与空闲队列驱逐、固定分块哈希 APC 与 RadixAttention 基数树差异、与分块预填充的协同，以及混合注意力模型的多缓存组共同恢复边界。 `11`
-- [W8A8 与 Ascend 量化：怎样压到 8 位、按层与硬件怎么选路](concepts/quantization.md) — 量化把权重和激活换成较少位数并保留缩放系数。本页先讲清缩放、零点、舍入、截断与反量化，以及 W8A8 矩阵乘的四步计算，再按 vllm-ascend v0.30.0 基线结合 Qwen3-8B 与 Qwen3-30B-A3B 说明显存节省、动态/静态/PD 混合（W8A8_MIX）与原生 block-wise FP8 在不同昇腾硬件上的选路差异。 `04`
+- [Prefix caching：相同的开头只算一次，靠什么认](concepts/prefix-caching.md) — 通过链式块指纹在单实例本地 HBM 复用相同开头已算好的 KV 块以省去重复 Prefill：讲清昇腾 128 块长对齐与静默重置、末词重算上限、引用计数与空闲队列 LRU 淘汰、与分块预填充及外部缓存池协同，以及混合注意力多组对齐边界。 `11`
+- [W8A8 与 Ascend 量化：怎样压到 8 位、按层与硬件怎么选路](concepts/quantization.md) — 拆解量化缩放、零点与 INT8 W8A8 四步矩阵乘原理，结合 vllm-ascend v0.30.0 下 Qwen3-8B/30B-A3B 算账与 910B3 真机微基准，讲清 ModelSlim 动态/静态/W8A8_MIX、原生分块 FP8 跨硬件选路与 EP MC2 通信量化。 `04`
 - [Recompute CPU Offload：D 节点被抢占的请求，KV 先存主机、排回来再搬回](concepts/recompute-cpu-offload.md) — Recompute CPU Offload（v0.30.0 起连接器名为 PreemptOffloadConnector）与 RecomputeScheduler 配合工作在 PD 分离 D 节点：续块失败抢占请求前，把该请求全部 KV 块同步拷往宿主机锁页 DRAM 暂存，排回来时同步搬回显存免重算恢复；主机装不下时按普通路径退回 P 重算（细粒度 TP>1 例外中止）。 `11 12`
 - [RecomputeScheduler：D 节点块不够时，被让出的请求退回 P 重算](concepts/recompute-scheduler.md) — RecomputeScheduler 是 PD 分离 D 节点专用的重算调度器：当 D 节点续借 KV 块失败需要抢占在跑请求时，优先交给卸载连接器暂存主机内存稍后免重算恢复；无法保存时发出 recomputed 空结束帧由代理重投 P 节点重做 Prefill（细粒度 TP 实际分片大于 1 时保存失败直接中止）。 `12`
 - [RFork：权重远端复用机制与排错总览](concepts/rfork.md) — 弹性扩容新起 NPU 实例时，与其让每张卡再花几分钟从共享硬盘重读几百 GiB 权重，不如经高速网络直接从邻居实例的高带宽显存里按地址把现成字节抄过来（RFork）。本页用大白话讲清源实例（Seed）、防误删租约窗口（Lease）、五门校验与四种「成功」假象，是社区上游 main（9228f19e）RFork 专题入口。
@@ -157,7 +157,7 @@
 - [Speculative decoding：先猜几个 token，再让主模型一次验完](concepts/speculative-decoding.md) — Speculative decoding（投机解码）先用低成本草稿猜出后面 K 个候选 token，再由主模型一次前向并行验证 1 + K 个位置：猜对的留下、首个分歧处改写主模型答案、其余作废。讲清贪心与拒绝采样保分布证明、三类草稿路线、被拒 KV 与递推状态收场、吞吐盈亏边界及昇腾执行链约束。 `17`
 - [结构化输出：文法怎样在采样前屏蔽不合法的 token](concepts/structured-output.md) — 结构化输出在打分和采样之间加一道关卡：文法状态机在 CPU 上算出下一步允许的 token 位图（bitmask），将非法候选的 logits 置为 −∞ 再采样。本页以 v0.30.0 主基线与 Qwen3-8B 为例，讲清五步流水线、昇腾 V1 CPU 往返与 V2 NPU 原地 Triton 快路径、思考阶段与异步调度边界，以及六类约束配置入口。 `17`
 - [SWA bounded replay：历史窗口丢了，为什么只重算一小段](concepts/swa-bounded-replay.md) — SWA bounded replay（滑动窗口注意力有界回放）在近期滑窗状态缺失时，只重算已命中前缀末尾一段固定长度的 token，用常数级有界开销恢复可继续生成的近似窗口状态；本页用窗口为 3 的教学算例推演误差为何跨层传播，并理清 128/134/140 三口径与 off/mask/compact 两层验收法。 `02`
-- [Tensor Parallel：一台机器的 8 张卡怎样合算一层](concepts/tensor-parallel.md) — 把同一层的大矩阵乘切给多张卡协同计算：先按列切算出完整数值的子列，本地完成激活或逐头注意力后紧接按行切得部分和，最后仅用一次 All-Reduce 合齐。以 v0.30.0 标准标尺 Qwen3-8B TP=2、Qwen3-30B-A3B KV 复制拐点与 Ascend 910B3 负扩展实测讲透原理、字节账与选型边界。 `04`
+- [Tensor Parallel：一台机器的 8 张卡怎样合算一层](concepts/tensor-parallel.md) — 把同一层大矩阵乘沿列切—本地激活/逐头计算—行切—单次 All-Reduce 成对拆给多卡协同，结合 Qwen3-8B TP=2、Qwen3-30B-A3B KV 复制拐点与 Ascend 910B3 负扩展实测讲透原理、字节账与选型边界。 `04`
 - [UCM：把算过的前缀分三层存到显存之外](concepts/ucm.md) — UCM（Unified Cache Manager，统一缓存管理器）是经 vLLM KV connector 接口接入的三层外部前缀缓存系统：将算好的前缀 KV 从显存逐级延伸至本机内存快取与共享持久存储，支持跨实例与跨重启复用。讲清它与 AscendStore KV Pool、LMCache 的分工，集中式与 P2P 两种 PD 站位、主机预算拆分、多模态 EC 复用及混合模型接入边界。 `11`
 - [vLLM-Ascend for RL：生成样本后，怎样安全换上新权重](concepts/vllm-ascend-for-rl.md) — 在线强化学习（verl / MindSpeed-RL / OpenRLHF）每隔几分钟就要在昇腾 NPU 上交替执行样本生成与梯度更新。本页讲清为什么不能靠重启服务换权重，拆解休眠让显存、权重重分片同步（npu_ipc / hccl）、统一 rl_config 护栏、训练信号返回，以及训推概率漂移的根因与排障入口。 `08`
 
@@ -174,6 +174,10 @@
 - [enable_pcp_o_proj_weight_sharding](params/enable-pcp-o-proj-weight-sharding-8528cf5af9c6.md) — PCP>1 时在加载期按 PCP 组切分输出投影权重，每卡常驻 1/pcp_size；prefill 临时 all-gather，decode 用本地片加 PCP all-reduce。默认 true，覆盖 SFA-PCP 与 DSA-PCP。 `15`
 - [enable_static_kernel](params/enable-static-kernel-0a7b93dc8b97.md) — 控制是否在 ACLGraph 捕获编译期为固定解码批大小预编译 Static Kernel 静态算子二进制（默认 False）；依赖 enable_npugraph_ex=True，在 PIECEWISE / FULL_AND_PIECEWISE / NONE 图模式下会被静默清零，且省略 enable_super_kernel 时会自动联动开启超核。
 - [enable_super_kernel](params/enable-super-kernel-ce990e186bfa.md) — ascend_compilation_config 中的第三级图编译优化开关（Super Kernel）：在编译与 ACL Graph 捕获期把符合条件的相邻静态子算子合并为单个超级核，省略时自动跟随 enable_static_kernel，仅在支持 NPUGRAPH_EX 的硬件配整图模式时生效。 `16`
+- [expert_offload_config](params/expert-offload-config-5bf72137ecdd.md) — v0.34.0 起新增的单卡 MoE 专家权重卸载配置（ExpertOffloadConfig），折入 enabled、num_device_experts、protected_positions 与 suffix_experts 四个子键，支持 Ascend 950（A5）单卡无损精确专家卸载与可选的有损 DSpark 专家池路由。
+- [expert_placement_path](params/expert-placement-path-0a04e2307bf9.md) — v0.34.0 起在 additional_config.eplb_config 下新增的专家摆放快照路径（str | None，默认 None，须以 .json 结尾）；在 mode="dynamic" 下自动原子导出全局峰均比最低的最优摆放，在 mode="static" 下作为必填输入快照驱动静态落位。
+- [finegrained_tp_config](params/finegrained-tp-config-05b83fcdcf7d.md) — 面向 MoE 模型 PD 解码节点的细粒度按模块张量并行配置（FinegrainedTPConfig），在全局 TP=1 时沿数据并行（DP）轴独立切分注意力投影、稠密 MLP、词表头与共享专家权重；v0.30.0 含 4 个基础子键（默认 0），v0.32.0rc 将默认规范为 1，v0.34.0 起扩展至 7 个子键。
+- [fp8_mode](params/fp8-mode-cc9d1189e501.md) — v0.34.0 起新增的原生分块 FP8 检查点执行模式开关（Literal["mxfp8", "native"]，默认 "mxfp8"）；仅在 Ascend 950 上对 quant_method="fp8" 生效，决定加载时重排为 MXFP8 还是保留原始 128×128 分块 FP8 缩放直接做矩阵乘。
 - [fuse_norm_quant](params/fuse-norm-quant-65db0ee6a4f3.md) — 控制 PyTorch FX 图融合 Pass 是否将 AddRMSNorm 与紧随其后的激活量化（动态 INT8 / 静态 INT8 / MXFP）合并为单颗算子（默认 True）；消除独立动态量化的额外向量核启动与全局内存往返，v0.32.0rc+ 进一步锁定 INT8 目标类型并补齐无偏置 RMSNorm 分支。
 - [gdn_internal_prefill_checkpoints](params/gdn-internal-prefill-checkpoints-50f5ac80d583.md) — v0.34.0 起新增的门控增量网络（GDN）Prefill 内部检查点开关（默认 false）：通过层能力校验的 GDN 层在非投机 Prefill 分支统一改走检查点版 Triton 递推算子；当本步 metadata.checkpoint 非空时，再按 64 token 对齐额外导出中间递推状态与短卷积窗口供前缀缓存复用。
 - [kv_pool_range_debug](params/kv-pool-range-debug-83e8b165addd.md) — v0.32.0rc 起替代旧环境变量 VLLM_ASCEND_KVPOOL_RANGE_DEBUG 的 KV Pool 审计日志开关（默认 false）：设为 true 后对 Mooncake 后端整键读写及分层 KV 传输的逐层区间与提交动作输出 [KVPOOL_RANGE_DEBUG] JSON 日志。
@@ -181,8 +185,10 @@
 - [load_risk_quantile](params/load-risk-quantile-d89a080ba048.md) — STAIR 评估专家与卡负载风险时所用的单侧标准正态分位数：把负载记为均值 + z × 标准差（卡级风险计入同卡专家协方差），默认 0.75（z ≈ 0.674），合法范围 (0.5, 1)。只影响候选生成（副本数与摆放），不影响滞回门槛和最终优胜筛选。
 - [load_window_bins](params/load-window-bins-cc21068b082d.md) — STAIR 在分析上游 EPLB 负载窗口前按时间顺序压缩的最多分段数：默认 64，合法范围 2–256。每段保留段均负载与步数权重，后续均衡度、p95 峰均比、方差与协方差均基于压缩后的分段计算；v0.34.0 起支持按 1D slot_indices 索引直接分箱。
 - [megamoe_shared_expert_fusion](params/megamoe-shared-expert-fusion-5a99901d47e6.md) — v0.34.0 与 main 新增的 AscendConfig 内部派生布尔标志（默认 False，不可直接配置）：由用户设置 enable_fused_mc2=3 自动推导置真，指示 Atlas A5 的 CANN MegaMoE 融合算子将共享专家一并并入算子内部执行，而非单独跑共享专家前向。
+- [mode](params/mode-11ac6282423a.md) — v0.34.0 起在 additional_config.eplb_config 下新增的 EPLB 运行模式开关（Literal["dynamic", "static"]，默认 "dynamic"）；设为 "static" 时在加载权重阶段直接按离线快照摆放专家槽位，跳过运行期动态负载采集与在线专家迁移。
 - [multistream_engram_overlap](params/multistream-engram-overlap-29113aa3f8fc.md) — 控制 Engram 模型是否在辅助流异步重叠哈希、查表与跨卡交换：Atlas A5 默认 true，A2 / A3 / 310P 默认 false；单步图模式为 NONE 或 FULL（含 FULL_DECODE_ONLY）时生效，PIECEWISE 分段步回退串行。
 - [multistream_overlap_shared_expert](params/multistream-overlap-shared-expert-8d7558953faf.md) — 控制混合 MoE 模型是否把共享专家拆到独立辅助 NPU 流，与路由专家的跨卡通信并行掩盖延迟（默认 False）；与 enable_fused_mc2=1/2/3 互斥会被自动覆盖关闭，与 mix_placement 互斥则直接启动报错。
+- [npu_op_timeout_seconds](params/npu-op-timeout-seconds-b0b26172f243.md) — main 分支起新增的 NPU 算子与集合通信超时秒数（int，默认 60，下限 1）；仅在开启 --enable-fault-tolerance 容错模式时生效，联动下发 torch.npu.set_op_timeout_ms(T×1000) 并覆盖 HCCL_EXEC_TIMEOUT=T 与 HCCL_EVENT_TIMEOUT=T+1。
 - [placement_search_backtrack_limit](params/placement-search-backtrack-limit-82b03cef98b0.md) — STAIR 用带约束 LPT 为单个候选摆放专家副本时允许接受替代可行分支的回溯预算上限：默认 32，合法范围 0–64，每个候选单独计数；设为 0 只禁止接受替代可行选择，仍会执行首个可行选择及跳过来源不可行的试放。
 - [动态切块配置（profiling_chunk_config）[v0.34+ 已移除]](params/profiling-chunk-config.md) — [v0.34+ 已移除] 动态切块配置（CPP）：启动期实测 prefill 延迟曲线，运行时按前缀长度反解每步 token 切块大小以缓解 PP 流水等待。v0.30.0 / v0.32.0rc 默认关闭、要求 PP>1 且互斥均衡调度，v0.34.0 与 main 已随 PR #21310 整体移除。 `12 13`
 - [quantized_all_reduce_config](params/quantized-all-reduce-config-3cc69e492011.md) — v0.34.0 起新增的低精度规约配置（QuantizedAllReduceConfig），折入 enable、min_numel 与 quant_dtype 三个子键，支持 Atlas A2 默认对称 int8 规约与 Atlas A5 默认 MXFP8 AllToAll/AllGather 规约。
@@ -197,6 +203,7 @@
 - [shared_engram](params/shared-engram-31bf0d820403.md) — v0.34.0 起新增的跨实例共享主机 Engram 词表池配置（SharedEngramConfig），支持 Atlas A3（MemFabric BM 共享主机内存）与 Atlas A2 / A5（HIXL RDMA / UB 按需拉取选中行）两类后端，折入 backend、endpoint、capacity 等六个子键。
 - [size](params/size-40a1c2ca47b8.md) — KVPPConfig 唯一字段：KVPP 将单个 PP stage 上的层缓存划分给多少张卡（int，默认 1 表示关闭）；开启 enable_kvpp 后按 TP × PCP 自动派生且对象只读冻结，用户不能直接手写，层归属按 pcp_rank × TP + tp_rank 切分。 `11`
 - [stair_config](params/stair-config-cca9e594a052.md) — additional_config.eplb_config 下给 Model Runner V2 动态 EPLB 算法 STAIR（StairEplbPolicy）调参的嵌套字典，十个数值键分管负载窗口压缩、双门滞回重排、风险分位数、副本数搜索、搬运限流与有界回溯。默认参数适用于常规负载，未显式指定通信器而回退 torch_gloo 时会自动收紧未填写的搬运上限。
+- [store_port_base](params/store-port-base-3f61bb2f7c15.md) — v0.34.0 起在 additional_config.sparse_kv_offload_config 下新增的 MemFabric 共享稀疏卸载存储基准 TCP 端口（int，默认 8500，范围 1–65535）；第 i 个数据并行组绑定 tcp://127.0.0.1:(store_port_base + i)，用于避免同主机网络命名空间下多实例端口争用。
 - [use_fused_overlap](params/use-fused-overlap-75a180fff6ab.md) — Sparse KV Offload 的融合重叠 decode 开关，位于 additional_config.sparse_kv_offload_config，默认 false；开启后把未命中 KV 的主机到设备搬运与 SFA 注意力计算放进同一流水线，并自动切离默认的 Copy-SFA 路径。 `11`
 - [use_layerwise](params/use-layerwise-b475778cd352.md) — AscendStoreConnector 的逐层 KV 存取开关，位于 --kv-transfer-config 的 kv_connector_extra_config，默认 false；开启后按层搬运 KV，并在含整图配置下改用 PIECEWISE。 `11`
 - [weight_nz_mode](params/weight-nz-mode-b9cf06865b95.md) — 控制线性层与 MoE 权重是否转换为昇腾专用 FRACTAL_NZ 分形排布（0 禁用、1 仅量化权重、2 含浮点权重）；默认 1 在 Sleep Mode 唤醒或 RL 权重热更新时会触发报错，须显式设为 0。

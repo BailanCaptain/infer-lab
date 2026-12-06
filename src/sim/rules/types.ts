@@ -251,6 +251,7 @@ export interface CouplingCheckInput {
   sharedEngramInvalidReason?: string;
   sharedEngramBackend?: string;
   sharedEngramEndpoint?: string;
+  sharedEngramEndpoints?: readonly string[];
   sharedEngramCapacity?: number;
   sharedEngramLibraryPath?: string;
   sharedEngramListenPort?: number;

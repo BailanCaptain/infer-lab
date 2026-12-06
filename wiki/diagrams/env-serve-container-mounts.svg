@@ -30,7 +30,7 @@
 
     <rect x="12" y="354" width="404" height="134" rx="10" fill="#ffffff" stroke="#8a928f" stroke-width="1.4"/>
     <text x="26" y="380" font-size="15" font-weight="700" fill="#17211f">③ 共享内存、权重缓存与网络映射</text>
-    <text x="26" y="408" font-size="13.5" font-weight="700" fill="#065f56">• <tspan font-family="var(--font-mono)">--shm-size=16g</tspan>（单卡最小 1g，禁留默认 64MB）</text>
+    <text x="26" y="408" font-size="13.5" font-weight="700" fill="#065f56">• <tspan font-family="var(--font-mono)">--shm-size=16g</tspan>（单卡最小 1g，禁留默认 64 MiB）</text>
     <text x="26" y="435" font-size="13.5" fill="#4d5652">• <tspan font-family="var(--font-mono)">-v $MODEL_CACHE:/root/.cache</tspan> 免删容器重下权重</text>
     <text x="26" y="462" font-size="13.5" fill="#4d5652">• 单机推荐 <tspan font-family="var(--font-mono)">-p 8000:8000</tspan> 端口映射（或 <tspan font-family="var(--font-mono)">--net=host</tspan>）</text>
   </g>

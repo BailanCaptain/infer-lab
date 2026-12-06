@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 436" width="900" height="436" role="img" aria-label="模型目录里 config.json 之外的四个隐形坑点图解：chat_template 四级回落、model_max_length 静音截断、index.json 缺片与去重、generation_config 静音覆盖默认采样参数" font-family="var(--font-sans)">
-  <title>模型目录四个隐形坑：chat_template 四级回落链、tokenizer model_max_length 静音截断 max_model_len、safetensors index.json 缺片检测与重复剔除，以及 generation_config.json 静音改写采样默认参数。</title>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 436" width="900" height="436" role="img" aria-label="模型目录里 config.json 之外的四个隐形坑点图解：chat_template 四级回落、model_max_length 静默截断、index.json 缺片与去重、generation_config 静默覆盖默认采样参数" font-family="var(--font-sans)">
+  <title>模型目录四个隐形坑：chat_template 四级回落链、tokenizer model_max_length 静默截断 max_model_len、safetensors index.json 缺片检测与重复剔除，以及 generation_config.json 静默改写采样默认参数。</title>
   <desc>关联源码符号：resolve_chat_template, _get_and_verify_max_len, model_max_length, filter_duplicate_safetensors_files, weight_map, try_get_generation_config</desc>
   <defs>
     <marker id="ht-arr-i" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
@@ -41,8 +41,8 @@
   <rect x="14" y="170" width="418" height="32" rx="6" fill="#fff0e9" stroke="#b54237" stroke-width="1.4"/>
   <text x="223" y="191" text-anchor="middle" font-size="13.5" font-weight="700" fill="#8f3229">四级全空（裸预训练目录）→ 对话接口触发模板解析失败</text>
 
-  <!-- 象限 2：model_max_length 静音截断条 -->
-  <text x="470" y="30" font-size="15.5" font-weight="700" fill="#17211f">2. <tspan font-family="var(--font-mono)" fill="#b54237">model_max_length</tspan> 静音截断</text>
+  <!-- 象限 2：model_max_length 静默截断条 -->
+  <text x="470" y="30" font-size="15.5" font-weight="700" fill="#17211f">2. <tspan font-family="var(--font-mono)" fill="#b54237">model_max_length</tspan> 静默截断</text>
   <text x="470" y="52" font-size="13.5" fill="#66716d">取 <tspan font-family="var(--font-mono)">min(derived_max_len, model_max_length)</tspan></text>
 
   <text x="470" y="80" font-size="13.5" font-weight="700" fill="#065f56">config.json 推导上限（40960）</text>
@@ -56,8 +56,8 @@
   <text x="699" y="159" text-anchor="middle" font-size="13.5" font-weight="700" fill="#b54237">← 36,864（90%）被静默砍掉</text>
 
   <line x1="512" y1="84" x2="512" y2="170" stroke="#b54237" stroke-width="2" stroke-dasharray="4 3"/>
-  <text x="470" y="189" font-size="13" fill="#17211f">破局：改该字段或传 <tspan font-family="var(--font-mono)" font-weight="700" fill="#065f56">--max-model-len</tspan>（须 config 有余量）</text>
-  <text x="470" y="208" font-size="13" fill="#4d5652">超上限需配 <tspan font-family="var(--font-mono)" font-weight="700" fill="#8f3229">VLLM_ALLOW_LONG_MAX_MODEL_LEN=1</tspan></text>
+  <text x="470" y="189" font-size="13" fill="#17211f">破局：修正 <tspan font-family="var(--font-mono)" font-weight="700" fill="#065f56">tokenizer_config</tspan> 的 <tspan font-family="var(--font-mono)" font-weight="700">model_max_length</tspan></text>
+  <text x="470" y="208" font-size="13" fill="#4d5652">否则需设 <tspan font-family="var(--font-mono)" font-weight="700" fill="#8f3229">VLLM_ALLOW_LONG_MAX_MODEL_LEN=1</tspan> 放行</text>
 
   <!-- 象限 3：index.json 缺片与混合去重 -->
   <text x="14" y="248" font-size="15.5" font-weight="700" fill="#17211f">3. <tspan font-family="var(--font-mono)" fill="#936300">safetensors.index.json</tspan> 校验与去重</text>
@@ -83,8 +83,8 @@
   <text x="26" y="368" font-size="13.5" font-weight="700" fill="#8f3229">✗ 索引缺任一分片 → 立即抛 FileNotFoundError</text>
   <text x="26" y="392" font-size="13.5" fill="#17211f">✓ 混放合并文件时靠 <tspan font-family="var(--font-mono)" font-weight="700">index.json</tspan> 去重，勿删索引</text>
 
-  <!-- 象限 4：generation_config.json 静音改写采样默认 -->
-  <text x="470" y="248" font-size="15.5" font-weight="700" fill="#17211f">4. <tspan font-family="var(--font-mono)" fill="#7a3a6a">generation_config.json</tspan> 静音覆写</text>
+  <!-- 象限 4：generation_config.json 静默改写采样默认 -->
+  <text x="470" y="248" font-size="15.5" font-weight="700" fill="#17211f">4. <tspan font-family="var(--font-mono)" fill="#7a3a6a">generation_config.json</tspan> 静默覆写</text>
   <text x="470" y="270" font-size="13.5" fill="#66716d">请求未传采样参数时，优先继承模型出厂默认</text>
 
   <rect x="470" y="284" width="174" height="52" rx="7" fill="#f7e7f2" stroke="#9a4b86" stroke-width="1.5"/>
@@ -94,10 +94,10 @@
   <path d="M 644 310 L 680 310" fill="none" stroke="#087f73" stroke-width="1.8" marker-end="url(#ht-arr-t)"/>
 
   <rect x="684" y="284" width="202" height="52" rx="7" fill="#ddf4ef" stroke="#087f73" stroke-width="1.5"/>
-  <text x="785" y="306" text-anchor="middle" font-size="13.5" font-weight="700" fill="#065f56">静音生效（默认行为）</text>
+  <text x="785" y="306" text-anchor="middle" font-size="13.5" font-weight="700" fill="#065f56">静默生效（默认行为）</text>
   <text x="785" y="326" text-anchor="middle" font-size="13" fill="#4d5652">而非框架内置默认值</text>
 
   <rect x="470" y="348" width="416" height="68" rx="7" fill="#ffffff" stroke="#9a4b86" stroke-width="1.3"/>
-  <text x="482" y="374" font-size="13" fill="#17211f">采样默认可由请求覆写；额外 eos 与 stop_token_ids 取并集</text>
-  <text x="482" y="399" font-size="13" font-weight="700" fill="#065f56">禁用：<tspan font-family="var(--font-mono)">--generation-config vllm</tspan> / <tspan font-family="var(--font-mono)">ignore_eos=True</tspan></text>
+  <text x="482" y="374" font-size="13" fill="#17211f">默认采样可用 <tspan font-family="var(--font-mono)" font-weight="700" fill="#065f56">--generation-config vllm</tspan> 重置为框架默认</text>
+  <text x="482" y="399" font-size="13" fill="#17211f">额外 eos 并入 stop_token_ids，须传 <tspan font-family="var(--font-mono)" font-weight="700" fill="#065f56">ignore_eos=True</tspan> 跳过</text>
 </svg>

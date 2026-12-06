@@ -7,5 +7,5 @@ pins:
     symbols: ['dynamic_eplb', 'expert_heat_collection_interval', 'algorithm_execution_interval', 'load_collection_phase', 'stair_config']
   - source: 'vllm-ascend@c09d3e20:vllm_ascend/worker/v2/eplb.py#L37-L85'
     symbols: ['AscendEPLBController', 'resolve_ascend_eplb_communicator', 'AscendEplbState', 'maybe_register_speculator']
-  - source: 'vllm-ascend@7f89bbb5:vllm_ascend/worker/v2/eplb.py#L55-L105'
+  - source: 'vllm-ascend@4fdaeb39:vllm_ascend/worker/v2/eplb.py#L53-L105'
     symbols: ['AscendEPLBController', 'ACTIVE_STATIC_CONTROLLER']

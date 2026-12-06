@@ -12,7 +12,7 @@ legacyAnchors:
   23-与-22-层异构分段及-16-卡组数折算: 生产边界与防坑速查表
   mhc-四路残差在段间分界交什么: 生产边界与防坑速查表
 summary: >-
-  把模型的隐藏层按先后顺序切成几段放到不同的卡组上，让请求像工件一样依次流过各段；讲清层分段与 TP 的区别、段间状态交接、流水线气泡与微批填充，以及 v0.30.0 非末段 PPMissingLayer 消除词表峰值并放大批 token 预算的机制与多机部署边界。
+  拆解昇腾流水线并行（PP）的层分段、余层分配、段间 TP 切片交接与多微批填气泡机制，讲清非末段 PPMissingLayer 削峰放大批预算及 RoCE MoE PP×DP、Mooncake PP_D=1 与 PP+PCP 等边界。
 aliases:
   - Pipeline Parallel
   - 流水线并行
@@ -40,6 +40,7 @@ order: 20
 sources:
   - 'vllm-ascend@c09d3e20:docs/source/user_guide/feature_guide/pipeline_parallel.md#L1-L465'
   - 'vllm-ascend@c09d3e20:docs/source/tutorials/features/ray.md#L1-L160'
+  - 'vllm-ascend@c09d3e20:docs/source/user_guide/feature_guide/dynamic_chunk_pipeline_parallel.md#L194-L215'
   - 'https://huggingface.co/Qwen/Qwen3-8B/raw/main/config.json'
   - 'https://huggingface.co/Qwen/Qwen3-30B-A3B/raw/main/config.json'
   - 'vllm@ced6857a:vllm/config/parallel.py#L120-L132'
@@ -53,7 +54,9 @@ sources:
   - 'vllm@ced6857a:vllm/distributed/parallel_state.py#L1067-L1205'
   - 'vllm-ascend@c09d3e20:vllm_ascend/worker/worker.py#L775-L843'
   - 'vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L724-L780'
-  - 'vllm-ascend@c09d3e20:vllm_ascend/distributed/kv_transfer/kv_p2p/mooncake_connector.py#L2238-L2243'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L1466-L1469'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L1740-L1744'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/distributed/kv_transfer/kv_p2p/mooncake_connector.py#L2140-L2243'
 verified:
   - releases/v0.30.0
 evidence: C
@@ -71,7 +74,7 @@ relations:
     kind: builds-on
     note: 对比层内按列/行切分与层间按段切分，以及段内叠加 TP 时的切片交接
 contradicts: []
-updated: '2026-12-03'
+updated: '2026-12-06'
 origin: gap
 rawSources:
   - >-
@@ -79,6 +82,10 @@ rawSources:
   - >-
     raw/sha256-c8b1a2c79b32558573476b248571b6ba66e40038fa939a49b27343a5f5c7cf0c.md
 ---
+
+**单机 8 张昇腾卡装不下超大模型或长上下文 KV 池，跨机开张量并行（TP）又会把每层两次 All-Reduce 拖进慢速 RoCE 网络——这时候才真正轮到流水线并行（PP）上场。**
+
+动手之前先划清相邻几篇并行页的分工：单层内部按列/行切矩阵归 [张量并行（TP）](tensor-parallel.md)；MoE 路由专家按卡均摊归 [专家并行（EP）](expert-parallel.md)；按层常驻 KV 并逐层广播归 [KVPP](kvpp.md)；专治长提示词流水气泡的动态切块算法归 [Dynamic Chunked PP](dynamic-chunked-pp.md)；整卡显存与全局调参顺序归 [昇腾核心参数调优](core-cli-params.md)。**本页把 PP 自身的四件事讲透**：按层分段与余层怎么配、多微批怎么填满气泡、非末段 `PPMissingLayer` 为什么能把 `--max-num-batched-tokens` 放宽，以及两机 `mp`/`ray` 组网与 RoCE MoE / P/D Mooncake 的红线边界。
 
 ## PP 是什么？
 
@@ -193,9 +200,10 @@ PP 换来的是「跨机装得下」和「高并发流水吞吐」，但必须�
 2. **分段本身不缩短单请求的串行依赖。** 在等时示意里，同一个 token 仍要依次过完 8 层，一层都没少，还多了 3 次段间交接。相对高效的单机内 TP，低并发单请求解码往往更慢；只有当对照基线被迫使用跨机器慢速 TP 时，PP 把每层高频集合通信收敛回机内的局部性收益才可能反超，必须在同负载下实测对比。
 3. **段间通信：单次量不大，但每个分界每步都有一次。** 在单隐藏向量示意布局下，每个分界交接本批 token 的隐藏向量字节数为：
 
-$$\text{Bytes}_{\text{boundary}} = T \times H \times \text{dtype\_bytes}$$
+   $$\text{Bytes}_{\text{boundary}} = T \times H \times \text{dtype\_bytes}$$
 
-沿用示意数 $H = 2$、BF16（16 位浮点）每元素 $2\text{ B}$：一批 $T = 3$ 个 token 单次交接 $3 \times 2 \times 2 = 12\text{ B}$，4 段共 3 个分界合计交接 $3 \times 12 = 36\text{ B}$。注意这个量与段内包了几层无关——段里是 2 层还是 20 层，分界出口只交一次当前状态（而前面 8 层 TP 示意每层要归约两次、共 16 次）。真实模型须逐项核对交接字典里所有非空张量的形状与精度（空值 `None` 仅随元数据传递），不能一刀切套用单一隐藏向量或双倍隐藏向量估算。
+   沿用示意数 $H = 2$、BF16（16 位浮点）每元素 $2\text{ B}$：一批 $T = 3$ 个 token 单次交接 $3 \times 2 \times 2 = 12\text{ B}$，4 段共 3 个分界合计交接 $3 \times 12 = 36\text{ B}$。注意这个量与段内包了几层无关——段里是 2 层还是 20 层，分界出口只交一次当前状态（而前面 8 层 TP 示意每层要归约两次、共 16 次）。真实模型须逐项核对交接字典里所有非空张量的形状与精度（空值 `None` 仅随元数据传递），不能一刀切套用单一隐藏向量或双倍隐藏向量估算。
+
 4. **最慢的一段卡死全线节奏。** 示意：4 段里阶段 2 算一轮要 2 格，其余段只要 1 格；稳态每 2 格才从阶段 2 吐出一批，其余段每 2 格都得陪等 1 格。一个周期（2 格）共 $4 \times 2 = 8$ 个卡·格，实际干活的只有 $1 + 1 + 2 + 1 = 5$ 格，利用率跌至 $5 \div 8 = 62.5\%$。因此分段要按实测耗时与显存调平，不能只拿「总层数 ÷ 段数」估算。
 
 ### v0.30.0 显存峰值削减、批预算放大与高阶耦合
@@ -206,11 +214,12 @@ $$\text{Bytes}_{\text{boundary}} = T \times H \times \text{dtype\_bytes}$$
 file: pp-fig-memory-and-budget
 ```
 
-对照上图的三栏结构与两项工程耦合：
+对照上图的三栏结构与四项高阶耦合边界：
 
-- **非末段（`0 .. PP−2`）用 `PPMissingLayer` 消除 `[T_sample, vocab_size]` 尖峰**：当 `PP = 1` 时，同一组卡既要装全量隐藏层权重和 KV cache，还要承担出口 `norm`、`ParallelLMHead`、词表维 All-Gather 与采样器，撑起 `[采样行数, 词表大小]` 峰值。切分 `PP > 1` 后，各段只建本段约 $1/\text{PP}$ 的隐藏层与 KV cache；所有非末段（`not is_last_rank`）直接把 `norm` 与 `lm_head` 换成零开销的 `PPMissingLayer`，开机显存探测 `profile_run` 跳过 `_dummy_sampler_run`，正常前向也不算 `logits`。末段（`PP−1`）虽保留出口模块，但 `get_pp_indices` 默认不给末段摊余数层来对冲显存。单卡常驻与峰值双降后，可安全拉高 `--max-num-batched-tokens`，并在 `v0.30.0` 下对接[动态分块 CPP](dynamic-chunked-pp.md)（`profiling_chunk_config` 建议设为固定分块的 `2~4` 倍）。
-- **`v0.30.0` 的 `SP + PP > 1` 自动注入 `+rms_norm` 与昇腾 SP 分支差异**：`v0.30.0` 同开上游 `compilation_config.pass_config.enable_sp` 与 `PP > 1` 时，原生 `rms_norm` 图追踪会因跨段残差形状不匹配报错，因此 `VllmConfig` 会静默向 `custom_ops` 追加 `"+rms_norm"`（显式传 `"-rms_norm"` 则告警）。昇腾序列并行通信优化 `FlashComm1` 须区分两条路：MoE 序列并行（`use_sequence_parallel_moe`，即 MoE + EP + `TP > 1`）支持 `PP > 1` + SP；只有稠密 SP（`enable_dense_sp`）限制 `PP = 1`，在 `PP > 1` 时告警并自动关闭。
-- **跨机 RoCE `PP × DP` 禁区与 P/D `PP_D == 1` 约束**：跨节点 RoCE 跑 MoE 时，昇腾融合派发算子 `MoeDistributeDispatch` 不支持 **`PP > 1` 与 `DP > 1` 同开**，且 Python 启动期**无断言拦截**，误配会在运行期报错或挂死，必须保持 `PP = 1` 或 `DP = 1`。在 [PD 分离](pd-disaggregation.md)（预填充与解码拆池部署）采用 `MooncakeConnectorV1` 时，Prefill（P）侧可开 `PP > 1`，但 **Decode（D）侧必须固定 `PP_D == 1`**（`decode.pp_size = 1`）。
+- **非末段（`0 .. PP−2`）用 `PPMissingLayer` 消除 `[T_sample, vocab_size]` 尖峰**：当 `PP = 1` 时，同一组卡既要装全量隐藏层权重和 KV cache，还要承担出口 `norm`、并行词表投影 `lm_head`、词表维 All-Gather 与采样器，撑起 `[采样行数, 词表大小]` 峰值。切分 `PP > 1` 后，各段只建本段约 $1/\text{PP}$ 的隐藏层与 KV cache；所有非末段（`not is_last_rank`）直接把 `norm` 与 `lm_head` 换成零开销的 `PPMissingLayer`，开机显存探测 `profile_run` 跳过采样试跑，正常前向也不算 `logits`。末段（`PP−1`）虽保留出口模块，但 `get_pp_indices` 默认不给末段摊余数层来对冲显存。单卡常驻与峰值双降后，可安全拉高 `--max-num-batched-tokens`；在 `v0.30.0` / `v0.32.0rc` 下若叠加[动态分块 CPP](dynamic-chunked-pp.md)（`profiling_chunk_config`），官方指南建议将该值设为固定分块的 **`2~4` 倍**（如 64K 配 `20480`、128K 配 `32768`；注意 `v0.34.0+` 已移除该调度器）。
+- **`v0.30.0` 的 `SP + PP > 1` 自动注入 `+rms_norm` 与昇腾 SP 分支差异**：`v0.30.0` 同开上游 `PassConfig.enable_sp` 与 `PP > 1` 时，原生 `rms_norm` 图追踪会因跨段残差形状不匹配报错，因此 `VllmConfig` 会静默向 `custom_ops` 追加 `"+rms_norm"`（显式传 `"-rms_norm"` 则打印可能报错的告警；`v0.32.0rc+` 上游已移除 `PassConfig.enable_sp`）。昇腾侧的 `enable_flashcomm1` 序列并行分两条路：MoE 序列并行（MoE + EP + `TP > 1`）支持 `PP > 1` + SP；稠密序列并行（Qwen3.5 稠密族）则要求 `PP = 1`，在 `PP > 1` 时打印告警并自动关闭。
+- **跨机 RoCE MoE 的 `PP > 1` × `DP > 1` 禁区（无启动拦截）**：跨节点 RoCE 跑 MoE 时，昇腾融合派发算子 MoeDistributeDispatch 不支持 **`PP > 1` 与 `DP > 1` 同开**，且 Python 启动期**没有任何断言拦截**，误配会在首请求或运行期直接报错或挂死。跨机 RoCE 部署 MoE 务必固定 `PP = 1` 或 `DP = 1`。
+- **P/D 分离 Mooncake 强制 `PP_D == 1` 且单实例禁同开 `PP > 1` 与 `PCP > 1`**：在 [PD 分离](pd-disaggregation.md)采用 `MooncakeConnectorV1`（及 `MooncakeHybridConnector`）时，Prefill（P）侧可开 `PP > 1`，但 **Decode（D）侧强制 `PP_D == 1`**（`decode.pp_size = 1`，违者抛 `AssertionError`）且 `PCP_D == 1`（违者抛 `ValueError`）；同时 **P/D 任意一端都不能同时开启 `PP > 1` 与 `PCP > 1`**（启动期触发 `AssertionError: pp and pcp cannot open in same time`；而单实例混部且启用二代运行器 MRV2 时支持 `PP > 1` + `PCP > 1`）。此外，`v0.34.0+` 新增的图捕获热身期静态核编译路径也要求 `PP = 1`。
 
 ## 推理和训练用 PP 有什么不同？
 
@@ -255,9 +264,81 @@ file: pp-fig-handover-tp-slice
 
 > **延伸对照（历史双机异构混合模型推演）**：针对历史双机 16 卡 `GLM-5.3-Flash`（默认 `PP = 1`）改切 `PP = 2` 时的 45 层 `[23, 22]` 异构切分、16 卡组数折算（DP 从 `2` 降至 `1`）以及 mHC 四路残差每 token `32 KiB`（R1 `4` 行 `128 KiB`）段间交接推演，已统一归档至 [GLM-5.3-Flash 分册四：双机 TP8/DP2/EP16 组网、通信账与并行耦合](glm-5-3-flash-parallel-comm.md#高阶并行耦合边界sp细粒度-tppp-段间交接与-dcp-与-kvpp)。
 
+## 常见场景的 PP 部署配方（复制即跑）
+
+下面四段命令均为单条独立命令（无续行符行尾注释、复制即可运行），实际部署时将模型路径、网卡名与主节点 IP 替换为环境真实值。
+
+**配方 A：单机两卡 `Qwen3-8B` 两段流水线起步（`PP = 2`）**
+
+```bash
+export ASCEND_RT_VISIBLE_DEVICES=0,1
+export PYTORCH_NPU_ALLOC_CONF=expandable_segments:True
+export VLLM_LOGGING_LEVEL=INFO
+vllm serve /path/to/Qwen3-8B \
+    --pipeline-parallel-size 2 \
+    --gpu-memory-utilization 0.85 \
+    --max-model-len 32768 \
+    --max-num-batched-tokens 8192
+```
+
+- **为什么这样配**：`Qwen3-8B` 共 `36` 层，`PP = 2` 默认均分 `[18, 18]`；水位留 `0.85` 防止切完 KV 后录图 OOM，同时利用非末段 `PPMissingLayer` 削峰余量将单步批预算放到 `8192` 减少长提示词分块刀数。
+
+**配方 B-1：双机 16 卡 `TP8 / PP2`（`mp` 后端 · 节点 0：暴露 API 并承担阶段 0）**
+
+```bash
+export PYTORCH_NPU_ALLOC_CONF=expandable_segments:True
+export VLLM_LOGGING_LEVEL=INFO
+vllm serve /path/to/model \
+    --distributed-executor-backend mp \
+    --tensor-parallel-size 8 \
+    --pipeline-parallel-size 2 \
+    --nnodes 2 \
+    --node-rank 0 \
+    --master-addr 192.0.2.10 \
+    --master-port 29500 \
+    --gpu-memory-utilization 0.85
+```
+
+**配方 B-2：双机 16 卡 `TP8 / PP2`（`mp` 后端 · 节点 1：`--headless` 加入执行组并承担阶段 1）**
+
+```bash
+export PYTORCH_NPU_ALLOC_CONF=expandable_segments:True
+export VLLM_LOGGING_LEVEL=INFO
+vllm serve /path/to/model \
+    --distributed-executor-backend mp \
+    --tensor-parallel-size 8 \
+    --pipeline-parallel-size 2 \
+    --nnodes 2 \
+    --node-rank 1 \
+    --master-addr 192.0.2.10 \
+    --master-port 29500 \
+    --headless \
+    --gpu-memory-utilization 0.85
+```
+
+- **为什么这样配**：将高频 `TP = 8` 集合归约留在单机 HCCS 内部，仅把低频点对点阶段交接跨过机间 RoCE；两端必须使用完全一致的模型路径、并行度与主节点地址端口，且节点 1 必须加 `--headless`。若改用 `ray` 后端，务必在各节点启动 Ray **之前**先导出通信与分层环境变量，组网确认 NPU 入池后只在 head 节点提交一次 `vllm serve ... --distributed-executor-backend ray --tensor-parallel-size 8 --pipeline-parallel-size 2`。
+
+**配方 C：`v0.30.0` 自定义分层 + 动态分块 CPP（为末段减负并削减长文气泡）**
+
+```bash
+export ASCEND_RT_VISIBLE_DEVICES=0,1
+export VLLM_PP_LAYER_PARTITION="19,17"
+export PYTORCH_NPU_ALLOC_CONF=expandable_segments:True
+export VLLM_LOGGING_LEVEL=INFO
+vllm serve /path/to/Qwen3-8B \
+    --pipeline-parallel-size 2 \
+    --gpu-memory-utilization 0.85 \
+    --max-model-len 32768 \
+    --max-num-batched-tokens 16384 \
+    --no-async-scheduling \
+    --additional-config '{"scheduler_config":{"profiling_chunk_config":{"enabled":true}}}'
+```
+
+- **为什么这样配**：`19 + 17 = 36` 把 1 层从背负 `lm_head` 与采样的末段往前段挪以拉平两段显存；在 `v0.30.0` 默认一代运行器下配 CPP 须关闭异步调度（或显式导出 `VLLM_USE_V2_MODEL_RUNNER=1`）；处理 64K / 128K 超长上下文时可按官方建议将 `--max-num-batched-tokens` 放大到固定分块的 `2~4` 倍（如 `20480` / `32768`）。升级至 `v0.34.0+` 后须移除 `profiling_chunk_config`。
+
 ## 常见误解
 
-先用两段双微批节拍泳道看清「为何 PP 不降单请求延迟、须靠多微批重叠填气泡」，再逐条核对六项高频误区：
+先用两段双微批节拍泳道看清「为何 PP 不降单请求延迟、须靠多微批重叠填气泡」，再逐条核对高频误区：
 
 ```wiki-diagram
 file: pp-fig-myths
@@ -267,68 +348,32 @@ file: pp-fig-myths
 
 - **「切成两段 PP，就能让同一个 token 的前后半层同时算、降低单请求延迟。」** 错。后段依赖前段输出，单请求只能串行过段并多付交接与气泡开销，相对机内高效 TP 通常更慢；只有并发微批数 $\ge \text{PP}$ 时才能填满流水线换吞吐（除非原方案被迫跑慢速跨机 TP）。
 - **「层数分得匀，各段显存和耗时就匀。」** 错。首段多 `embed_tokens`，末段多 `norm`、`lm_head`、采样甚至投机草稿层；异构层与专家负载也不同，末段往往最先 **OOM**（显存溢出），需实测各段并用 `VLLM_PP_LAYER_PARTITION` 把层数往前挪。
-- **「两机卡数够乘积，跨机 RoCE 跑 MoE 就能同时开 `PP > 1` 和 `DP > 1`。」** 错。跨节点 RoCE MoE 的 `MoeDistributeDispatch` 不支持 `PP > 1` 与 `DP > 1` 同开，且**没有 Python 启动报错拦截**，误配后会在运行期挂死或失败，必须固定其中一个为 `1`。
-- **「P/D 分离里 P 侧开了 PP，D 侧也能照抄开 PP，或把 `VLLM_PP_LAYER_PARTITION` 拷给 D。」** 错。`MooncakeConnectorV1` 强制 D 侧 `decode.pp_size = 1`；双端 `kv_connector_extra_config` 虽都要填相同的 `prefill.pp_size`（及自定义 `prefill.pp_layer_partition`），但环境变量 `VLLM_PP_LAYER_PARTITION` 只能在真正分段的 P 进程设置。
+- **「两机卡数够乘积，跨机 RoCE 跑 MoE 就能同时开 `PP > 1` 和 `DP > 1`。」** 错。跨节点 RoCE MoE 的 MoeDistributeDispatch 不支持 `PP > 1` 与 `DP > 1` 同开，且**没有 Python 启动报错拦截**，误配后会在运行期挂死或失败，必须固定其中一个为 `1`。
+- **「混部 MRV2 支持 `PP + PCP`，那 P/D 分离里 P 侧也能同时开 `PP > 1` 和 `PCP > 1`，或把分层变量拷给 D。」** 错。单实例混部启用 MRV2 时支持 `PP > 1` + `PCP > 1`，但 P/D 分离下的 `MooncakeConnectorV1`（及混合连接器）在任意一端都直接断言禁止同时开启 `PP > 1` 与 `PCP > 1`，且强制 D 侧 `PP_D == 1`、`PCP_D == 1`；此外双端 `kv_connector_extra_config` 都必须填写一致的 `prefill.pp_size`（及自定义 `prefill.pp_layer_partition`）以防握手超时，但环境变量 `VLLM_PP_LAYER_PARTITION` 只能在真正分段的 P 进程设置，切勿拷给 D 进程。
 - **「分界上传的是权重或整份 KV Cache；或者字典有两个键就要传两份等大张量。」** 都错。权重和 KV cache 留在所属阶段，分界只传下一段继续算所需的中间激活；张量字典里的空值 `None` 仅随元数据传递，不占张量传输体积。
 - **「图上一根交接箭头就是一次物理发包；或者 PP 从不拆分输入。」** 都错。代码里先同步收发元数据再逐张量异步收发，段内有 TP 时还默认按 `1/TP` 切片发送再在段内 All-Gather；而长输入可经 Chunked Prefill 或 `v0.30.0` 的动态分块 CPP 拆成多块交错入线。
 
 ## 生产边界与防坑速查表
 
-在单机或多机启用 PP 前，逐项核对下表边界与常见踩坑（历史双机 16 卡 `GLM-5.3-Flash` 改切 `PP = 2` 与 mHC 四路残差 `32 KiB/token` 段间交接推演见 [GLM-5.3-Flash 分册四](glm-5-3-flash-parallel-comm.md#高阶并行耦合边界sp细粒度-tppp-段间交接与-dcp-与-kvpp)）：
+按线上排查难度从高到低（**运行期无拦截炸雷 → 静默改写与显存失衡 → 启动期硬拦截**）收束高频边界（历史双机 16 卡 `GLM-5.3-Flash` 改切 `PP = 2` 与 mHC 四路残差 `32 KiB/token` 段间交接推演见 [GLM-5.3-Flash 分册四](glm-5-3-flash-parallel-comm.md#高阶并行耦合边界sp细粒度-tppp-段间交接与-dcp-与-kvpp)）：
 
-| 边界项 / 常见踩坑 | 触发条件与精确约束（`v0.30.0` 主基线） | 失败表现与工程处置 |
+| 风险层级与症状 | 真实根因与精确约束（`v0.30.0` 主基线） | 失败表现与工程处置 |
 | --- | --- | --- |
-| **跨节点 RoCE MoE 同开 `PP > 1` 与 `DP > 1`** | `MoeDistributeDispatch` 不支持跨机 RoCE 下 `PP > 1` 与 `DP > 1` 同开，且**无 Python 启动断言** | 首请求或运行期通信失败/挂死；跨机 RoCE 跑 MoE 务必固定 `PP = 1` 或 `DP = 1` |
-| **PD 分离 D 侧误配 `PP > 1` 或误设分层变量** | `MooncakeConnectorV1` 强制 `decode.pp_size == 1`；双端均填 `prefill.pp_size`，但环境变量只给 P 进程 | D 侧设 `PP > 1` 抛 `AssertionError`；切勿把 `VLLM_PP_LAYER_PARTITION` 复制到 D 进程 |
-| **末段显存 OOM 或层数调不平** | 末段承担 `norm`、`lm_head`、采样与投机草稿层，层数均分易令末段最先 OOM | 用 `VLLM_PP_LAYER_PARTITION` 把 1–2 层往前段挪；整数个数须等于 `-pp` 且总和等于隐藏层数 |
-| **低并发单请求误用 PP 降时延** | 仅 1 条请求时等时利用率仅 $1/\text{PP}$，还多付段间交接开销 | 单机装得下且低并发时优先机内 TP；开 PP 须保证并发微批 $\ge \text{PP}$ |
-| **不兼容特性组合** | 模型未实现 `SupportsPP`、Elastic EP、昇腾 `xlite_graph_config`、`sparse_kv_offload_config`、稠密 SP 均拒 `PP > 1` | 启动期抛 `NotImplementedError` / `ValueError` / `RuntimeError` 或告警关闭稠密 SP |
-| **Ray 后端未提前导出环境变量** | 已启动的 Ray worker 不会继承后续终端新导出的 `VLLM_PP_LAYER_PARTITION` 或通信变量 | 在每个节点启动 Ray 前完成环境变量配置，且只在 head 节点提交一次 `vllm serve` |
-| **投机解码与 `PP + KVPP` 边界** | 二代运行器可配 **MTP**（多词元预测投机层，置末段且不计入隐藏层分层）；**EAGLE3** / **DFlash**（投机草稿方法）分别限 MiniMax-M3 sparse 与暂不支持；**KVPP**（跨卡分片逐层广播的 KV 流水线并行）与 PP 组合仍有间歇性输出不一致在排查 | 投机或 KVPP 组合上线前先核对官方 PP 指南支持列表并完成端到端一致性验证 |
+| **运行期炸雷（无启动拦截）· 跨机 RoCE MoE 同开 `PP > 1` 与 `DP > 1`** | 昇腾融合派发算子不支持跨机 RoCE 下 `PP > 1` 与 `DP > 1` 同开，且无 Python 启动期断言 | 首请求或运行期通信失败/挂死；跨机 RoCE 跑 MoE 务必固定 `PP = 1` 或 `DP = 1` |
+| **运行期炸雷 · `PP + KVPP` 间歇性输出不一致，或投机草稿方法不匹配** | **KVPP** 与 PP 组合仍有间歇性输出不一致在排查（`v0.34.0+` 文档明示 KVPP 限 eager/`PIECEWISE`）；**MTP** 置末段且不计入隐藏层分层，**EAGLE3** 限 MiniMax-M3 sparse，**DFlash** 暂不支持 | 上线前核对官方 PP 支持矩阵并跑端到端精度一致性验证 |
+| **静默改写与失衡 · 末段先 OOM 或低并发单请求变慢** | 末段背负 `norm`、`lm_head`、采样与草稿层；单请求等时利用率仅 $1/\text{PP}$ | 用 `VLLM_PP_LAYER_PARTITION` 把 1–2 层往前挪；单机装得下且低并发优先机内 TP，开 PP 须保证并发微批 $\ge \text{PP}$ |
+| **静默改写 · `SP + PP > 1` 注入 `+rms_norm`、稠密 SP 被关或 Ray 漏读环境变量** | `v0.30.0` `PassConfig.enable_sp` + `PP > 1` 静默追加 `+rms_norm`；稠密 SP 限 `PP = 1` 自动告警关闭；已启动 Ray worker 不继承后续导出变量 | `v0.32.0rc+` MoE+EP 改走 `enable_flashcomm1`；Ray 启动前在每节点先导出 `VLLM_PP_LAYER_PARTITION` 与通信变量 |
+| **启动期硬拦截 · P/D Mooncake 违背 `PP_D == 1`、同开 `PP > 1` + `PCP > 1` 或漏填双端 `prefill.pp_size`** | `MooncakeConnectorV1` 与混合连接器强断言 `decode.pp_size == 1` 且任意单端禁同开 `PP > 1` 与 `PCP > 1`（`AssertionError`）；D 端 `PCP > 1` 抛 `ValueError`；双端 `kv_connector_extra_config` 须一致填写 `prefill.pp_size`（及可选 `prefill.pp_layer_partition`） | 保持 D 侧 `PP = 1, PCP = 1`、P 侧在 `PP` 与 `PCP` 间二选一；双端配齐 `prefill.pp_size` / `prefill.pp_layer_partition` 防握手超时，但环境变量 `VLLM_PP_LAYER_PARTITION` 仅设在 P 进程 |
+| **启动期硬拦截 · 分层变量非法或模型未实现 `SupportsPP`** | `VLLM_PP_LAYER_PARTITION` 条目数须等于 `-pp` 且总和等于隐藏层数（不含词表/出口/草稿层），否则抛 `ValueError`；缺 `SupportsPP` 抛 `NotImplementedError` | 核对模型隐藏层数与官方支持矩阵 |
+| **启动期硬拦截 · 不兼容特性组合（Elastic EP / Xlite / 稀疏卸载 / CPP / 热身静态核）** | Elastic EP、`sparse_kv_offload_config`（官方指南仅标明搭配 layerwise connector 时支持）、`--enable-return-routed-experts` 拒 `PP > 1` 抛 `ValueError`；`xlite_graph_config` 拒 `PP > 1` 抛 `RuntimeError`；`profiling_chunk_config` 要求 `PP > 1` 抛 `ValueError`（`v0.34.0+` 已移除）；`v0.34.0+` 捕获热身期静态核要求 `PP = 1` 抛 `RuntimeError` | 按报错类型拆开互斥特性；升级 `v0.34.0+` 前先删除 `profiling_chunk_config` |
 
 ## 对照源码
 
-### 怎么开
-
-命令行使用 `--pipeline-parallel-size`（简写 `-pp`），对应 `ParallelConfig.pipeline_parallel_size`，默认 `1`（不开）。单个 DP 执行组占用的逻辑设备数为 `DP × PP × TP × PCP` 中的 `PP × TP × PCP`。以下为 `v0.30.0` 下在 Atlas 800T A2 上启动 `Qwen3-8B` 两段流水线的单条标准命令：
-
-```bash
-vllm serve Qwen/Qwen3-8B --pipeline-parallel-size 2
-```
-
-多机场景以官方 PP 指南的双机 `mp` 拓扑为例（每机 `8` 个可见 NPU，`TP8 / PP2`）；实际模型路径与 HCCL 网卡环境变量按目标模型教程准备，将 `192.0.2.10` 换为主节点 IP 并选空闲端口：
-
-```bash
-# 节点 0：暴露 HTTP API 并承担阶段 0
-vllm serve /path/to/model \
-  --distributed-executor-backend mp \
-  --tensor-parallel-size 8 --pipeline-parallel-size 2 \
-  --nnodes 2 --node-rank 0 \
-  --master-addr 192.0.2.10 --master-port 29500
-
-# 节点 1：加入同一执行组（--headless 不起前端 API）
-vllm serve /path/to/model \
-  --distributed-executor-backend mp \
-  --tensor-parallel-size 8 --pipeline-parallel-size 2 \
-  --nnodes 2 --node-rank 1 \
-  --master-addr 192.0.2.10 --master-port 29500 --headless
-```
-
-改用 `ray` 后端时，须先在每个节点启动 Ray 前配好通信与 `VLLM_PP_LAYER_PARTITION` 环境变量，按官方 Ray 教程组网并核验 NPU 资源后，只在 head 节点执行一次 `vllm serve ... --distributed-executor-backend ray --tensor-parallel-size 8 --pipeline-parallel-size 2`。
-
-### 会报什么错
-
-| 触发情形 | 报错类型与检查点 | 核查与处理 |
-|---|---|---|
-| 模型未实现 `SupportsPP` 却设 `PP > 1` | `NotImplementedError: Pipeline parallelism is not supported for this model...` | 检查模型类是否接入 `SupportsPP` 与 `make_layers` |
-| `VLLM_PP_LAYER_PARTITION` 段数或总和非法 | `ValueError`（段数 ≠ `pp_size` 或总和 ≠ `num_hidden_layers`） | 核对逗号分隔整数个数与隐藏层总数（不含词表、末段 `norm` 或草稿层） |
-| Elastic EP 与 `PP > 1` 同开 | `ValueError: Elastic EP is not supported with pipeline parallelism...` | 关闭 Elastic EP 或设 `pipeline_parallel_size = 1` |
-| `profiling_chunk_config`（CPP）但 `PP <= 1` | `ValueError: profiling_chunk_config requires pipeline parallelism (pp > 1).` | 仅在 `v0.30.0` / `v0.32.0rc` 且 `PP > 1` 时启用 CPP（`v0.34.0+` 已移除） |
-| `MooncakeConnectorV1` 在 D 侧配 `pp_size != 1` | `AssertionError: decode pp size must be 1` | 保持 D 侧 `PP = 1`，仅在 P 侧开启 PP |
-
 ### 源码位置
 
-- **官方指南与标尺模型配置**：双机 `mp` / `ray` 命令、投机解码 / KVPP / 跨机 RoCE MoE 边界见昇腾官方 PP 与 Ray 文档 [S1][S2]；`Qwen3-8B`（`36` 层）与 `Qwen3-30B-A3B`（`48` 层）层数见官方 `config.json` [S3][S4]。
-- **上游 PP 分段、占位与批队列（`vllm@ced6857a`）**：`pipeline_parallel_size`、设备账与 Elastic EP 互斥见 `parallel.py` [C5][C6]；`SupportsPP` 校验见 `model.py` [C7]；`get_pp_indices` 余数分配与 `VLLM_PP_LAYER_PARTITION` 解析见 `distributed/utils.py` [C8]；`PPMissingLayer` 与 `make_layers` 见 `models/utils.py` [C9]；非末段跳过 `_dummy_sampler_run` 见 `gpu_model_runner.py` [C10]；`max_concurrent_batches` 与 `SP + PP > 1` 追加 `+rms_norm` 见 `vllm.py` [C11][C12]；张量字典元数据与 TP 切片点对点收发见 `parallel_state.py` [C13]。
-- **昇腾 Worker 交接与耦合校验（`vllm-ascend@c09d3e20`）**：`NPUWorker.execute_model` 的 `_pp_send_work` 等待、`irecv_tensor_dict` / `isend_tensor_dict` 与 V2/V1 返回路径见 `worker.py` [C14]；CPP / Xlite / 稀疏卸载与 PP 互斥校验见 `ascend_config.py` [C15]；Mooncake `decode.pp_size == 1` 断言见 `mooncake_connector.py` [C16]。
-- **推导与待核边界**：8 层 4 卡 `[1, 0] → [9, 8]`、等时气泡网格（$25\%$ vs $81\%$）与慢段周期（$62.5\%$）为教学示意设定与算术推导 [A][D]；跨节点 RoCE MoE 误配 `PP > 1 × DP > 1` 缺少 Python 启动断言直接落入运行期故障属源码缺省推断 [I]。待核：`PP + KVPP` 间歇性输出不一致进展及跨机 RoCE MoE 后续版本是否放开 `PP > 1 × DP > 1`。
+本节锚定 `v0.30.0` 默认主基线（`vllm@ced6857a` + `vllm-ascend@c09d3e20`），`v0.32.0rc`、`v0.34.0` 与 `main` 的四版本演进对比见上方版本切片：
+
+- **官方指南与标尺模型配置**：双机 `mp` / `ray` 命令、投机解码 / KVPP / 跨机 RoCE MoE 边界与故障排查见昇腾官方 PP 与 Ray 文档 [S1][S2]；动态分块 CPP `2~4` 倍批预算与 64K/128K 推荐值见官方 CPP 指南 [S3]；`Qwen3-8B`（`36` 层）与 `Qwen3-30B-A3B`（`48` 层）层数见官方 `config.json` [S4][S5]。
+- **上游 PP 分段、占位与批队列（`vllm@ced6857a`）**：`pipeline_parallel_size`、设备账与 Elastic EP 互斥见 `parallel.py`（来源 6–7），`SupportsPP` 校验见 `model.py`（来源 8）；`get_pp_indices` 余数分配与 `VLLM_PP_LAYER_PARTITION` 校验见 `distributed/utils.py` [C9]；`PPMissingLayer` 与 `make_layers` 见 `models/utils.py` [C10]；非末段跳过 `_dummy_sampler_run` 见 `gpu_model_runner.py` [C11]；`max_concurrent_batches` 与 `PassConfig.enable_sp + PP > 1` 追加 `+rms_norm` 见 `vllm.py` [C12][C13]；张量字典元数据与 TP 切片点对点收发见 `parallel_state.py` [C14]。
+- **昇腾 Worker 交接、耦合校验与 Mooncake 护栏（`vllm-ascend@c09d3e20`）**：`NPUWorker.execute_model` 的 `_pp_send_work` 等待、`irecv_tensor_dict` / `isend_tensor_dict` 与 V2/V1 返回路径见 `worker.py` [C15]；CPP `PP > 1` 校验与稠密/MoE SP 分支见 `ascend_config.py` [C16]，Xlite 与 `sparse_kv_offload_config` 拒 `PP > 1` 见来源 17–18；`MooncakeConnectorV1` 单端禁 `PP > 1` + `PCP > 1`、D 侧 `PCP == 1` 与 `decode.pp_size == 1` 断言见 `mooncake_connector.py` [C19]。
+- **推导与待核边界**：8 层 4 卡 `[1, 0] → [9, 8]`、等时气泡网格（$25\%$ vs $81\%$）与慢段周期（$62.5\%$）为教学示意设定 [A] 与算术推导 [D]；跨节点 RoCE MoE 误配 `PP > 1 × DP > 1` 缺少 Python 启动断言直接落入运行期故障属源码缺省推断 [I]（待核：`PP + KVPP` 间歇性输出不一致进展及后续版本对跨机 RoCE MoE `PP × DP` 的支持变化）。

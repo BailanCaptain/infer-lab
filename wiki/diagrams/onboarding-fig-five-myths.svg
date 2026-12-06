@@ -1,69 +1,84 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 310" width="900" height="310" role="img" aria-label="新模型上线四关分流决策树（v0.30.0）" font-family="var(--font-sans)">
-  <title>新模型上线四关分流决策树（卡型识别 → A2/-a3 镜像分流 → 活跃教程核验 → 双证据上线）</title>
-  <desc>画出卡型识别、v0.30.0 下 Atlas A2 镜像与 -a3 专属镜像分流、模型教程 25 篇活跃指南与 27 篇 discontinued 停服桩分叉、以及 /health=200 加首请求非空生成双证据决策树。</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 330" width="900" height="330" role="img" aria-label="新模型上线四族卡型与双证据验收决策树（v0.30.0）" font-family="var(--font-sans)">
+  <title>新模型上线四关分流决策树（四族卡型识别 → 专属镜像分流 → 指南活跃核验 → 双证据验收）</title>
+  <desc>开放画布展示卡型识别（check_ascend_device_type，失配抛 RuntimeError）、v0.30.0 下 A2/A3/310P/950DT 四族专属镜像与精度分流、模型指南 25 篇仍维护 vs 27 篇 discontinued 停止维护公告（含 GLM5.md 分叉）、以及 /health=200 + /v1/models 加首请求非空生成双证据验收。</desc>
   <defs>
-    <marker id="obm-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+    <marker id="obm-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
       <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#087f73"/>
     </marker>
-    <marker id="obm-red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+    <marker id="obm-red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
       <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#b54237"/>
     </marker>
   </defs>
 
-  <rect x="0" y="0" width="900" height="310" fill="#fbfaf6"/>
-  <text x="16" y="28" font-size="16" font-weight="700" fill="#17211f">新模型上线四关分流决策树（v0.30.0）：卡型 → 镜像 → 教程活跃度 → 双证据</text>
-
-  <!-- Hero Panel: 4-Stage Decision Funnel -->
-  <rect x="14" y="40" width="872" height="256" rx="10" fill="#ffffff" stroke="#d8d8cf" stroke-width="1.3"/>
-  <text x="28" y="63" font-size="13.5" font-weight="700" fill="#17211f">标准准入链路：卡型识别 → 版本镜像分流（A2 vs -a3）→ 教程活跃核验 → 双证据验收就绪</text>
+  <text x="12" y="26" font-size="16" font-weight="700" fill="#17211f">新模型上线快速分诊树（v0.30.0）：四族卡型 → 专属镜像 → 指南活跃度 → 双证据验收</text>
 
   <!-- Gate 1: Card Type -->
-  <rect x="26" y="96" width="146" height="124" rx="8" fill="#fbfaf6" stroke="#c78300" stroke-width="1.4"/>
-  <text x="99" y="120" text-anchor="middle" font-size="13" font-weight="700" fill="#936300">① 卡型识别</text>
-  <text x="99" y="145" text-anchor="middle" font-size="12" fill="#17211f">npu-smi 查卡型</text>
-  <text x="99" y="169" text-anchor="middle" font-size="12" fill="#4d5652">启动强校验</text>
-  <text x="99" y="191" text-anchor="middle" font-size="12" fill="#8f3229">安装包与卡型比对</text>
-  <text x="99" y="210" text-anchor="middle" font-size="12" fill="#66716d">错配直接抛异常</text>
+  <rect x="12" y="68" width="144" height="220" rx="10" fill="#fff4cf" stroke="#c78300" stroke-width="1.5"/>
+  <text x="84" y="98" text-anchor="middle" font-size="14" font-weight="700" fill="#936300">① 宿主机查卡型</text>
+  <text x="84" y="130" text-anchor="middle" font-family="var(--font-mono)" font-size="13" font-weight="700" fill="#17211f">npu-smi info</text>
+  <text x="84" y="162" text-anchor="middle" font-size="13" fill="#4d5652">核对芯片代际</text>
+  <text x="84" y="186" text-anchor="middle" font-size="13" fill="#4d5652">与宿主机 HDK</text>
+  <line x1="26" y1="208" x2="142" y2="208" stroke="#d8b882" stroke-width="1.2" stroke-dasharray="4 3"/>
+  <text x="84" y="236" text-anchor="middle" font-size="13" font-weight="700" fill="#8f3229">启动强校验 SoC</text>
+  <text x="84" y="262" text-anchor="middle" font-size="12.5" fill="#8f3229">错装即抛异常</text>
 
-  <!-- Gate 2: Version & Image Split (A2 vs -a3) -->
-  <path d="M 172 138 L 194 110" fill="none" stroke="#087f73" stroke-width="1.6" marker-end="url(#obm-teal)"/>
-  <path d="M 172 178 L 194 192" fill="none" stroke="#087f73" stroke-width="1.6" marker-end="url(#obm-teal)"/>
+  <!-- Arrows 1 -> 2 -->
+  <path d="M 156 124 L 182 76" fill="none" stroke="#087f73" stroke-width="1.7" marker-end="url(#obm-teal)"/>
+  <path d="M 156 154 L 182 138" fill="none" stroke="#087f73" stroke-width="1.7" marker-end="url(#obm-teal)"/>
+  <path d="M 156 198 L 182 200" fill="none" stroke="#087f73" stroke-width="1.7" marker-end="url(#obm-teal)"/>
+  <path d="M 156 232 L 182 262" fill="none" stroke="#087f73" stroke-width="1.7" marker-end="url(#obm-teal)"/>
 
-  <rect x="198" y="78" width="204" height="66" rx="7" fill="#ddf4ef" stroke="#087f73" stroke-width="1.3"/>
-  <text x="300" y="102" text-anchor="middle" font-size="12.5" font-weight="700" fill="#065f56">②-A Atlas A2 分支</text>
-  <text x="300" y="126" text-anchor="middle" font-family="var(--font-mono)" font-size="12" fill="#17211f">v0.30.0 镜像 / 标准 wheel</text>
+  <!-- Gate 2: All 4 Hardware Families -->
+  <rect x="188" y="48" width="214" height="52" rx="8" fill="#ddf4ef" stroke="#087f73" stroke-width="1.4"/>
+  <text x="200" y="70" font-size="13.5" font-weight="700" fill="#065f56">②-A Atlas A2（默认 wheel）</text>
+  <text x="200" y="91" font-family="var(--font-mono)" font-size="12.5" fill="#17211f">:v0.30.0 · 避原生 FP8</text>
 
-  <rect x="198" y="156" width="204" height="66" rx="7" fill="#dce4fc" stroke="#4c65b6" stroke-width="1.3"/>
-  <text x="300" y="180" text-anchor="middle" font-size="12.5" font-weight="700" fill="#3a4f93">②-B Atlas A3 分支</text>
-  <text x="300" y="204" text-anchor="middle" font-family="var(--font-mono)" font-size="12" fill="#3a4f93">v0.30.0-a3 专属镜像</text>
+  <rect x="188" y="110" width="214" height="52" rx="8" fill="#e8edff" stroke="#4c65b6" stroke-width="1.4"/>
+  <text x="200" y="132" font-size="13.5" font-weight="700" fill="#3a4f93">②-B Atlas A3（双裸片）</text>
+  <text x="200" y="153" font-family="var(--font-mono)" font-size="12.5" fill="#3a4f93">:v0.30.0-a3 · 避原生 FP8</text>
 
-  <text x="300" y="246" text-anchor="middle" font-size="12" fill="#936300">锁死 CANN 9.2.1 + torch_npu</text>
-  <text x="300" y="266" text-anchor="middle" font-size="12" fill="#66716d">（310P / 950 另走专属后缀镜像）</text>
+  <rect x="188" y="172" width="214" height="52" rx="8" fill="#fff0e9" stroke="#b54237" stroke-width="1.4"/>
+  <text x="200" y="194" font-size="13.5" font-weight="700" fill="#8f3229">②-C Atlas 310P（禁 BF16）</text>
+  <text x="200" y="215" font-family="var(--font-mono)" font-size="12.5" fill="#8f3229">:v0.30.0-310p · 禁 triton</text>
 
-  <!-- Gate 3: Tutorial Status (Active vs Discontinued) -->
-  <path d="M 402 111 L 428 118" fill="none" stroke="#087f73" stroke-width="1.6" marker-end="url(#obm-teal)"/>
-  <path d="M 402 189 L 428 134" fill="none" stroke="#087f73" stroke-width="1.6" marker-end="url(#obm-teal)"/>
-  <path d="M 402 189 L 428 206" fill="none" stroke="#b54237" stroke-width="1.5" stroke-dasharray="4 2" marker-end="url(#obm-red)"/>
+  <rect x="188" y="234" width="214" height="54" rx="8" fill="#f7e7f2" stroke="#9a4b86" stroke-width="1.4"/>
+  <text x="200" y="256" font-size="13.5" font-weight="700" fill="#7a3a6a">②-D 950DT（原生 MXFP）</text>
+  <text x="200" y="277" font-family="var(--font-mono)" font-size="12.5" fill="#7a3a6a">:v0.30.0-a5 · 支持 FP8</text>
 
-  <rect x="432" y="78" width="202" height="84" rx="7" fill="#fbfaf6" stroke="#087f73" stroke-width="1.4"/>
-  <text x="533" y="102" text-anchor="middle" font-size="12.5" font-weight="700" fill="#065f56">③ 仍维护部署指南（25 篇）</text>
-  <text x="533" y="125" text-anchor="middle" font-size="12" fill="#17211f">如 Qwen3 / GLM-5.1 在护段</text>
-  <text x="533" y="147" text-anchor="middle" font-size="12" fill="#065f56">按指南核对并行与精度参数</text>
+  <text x="295" y="314" text-anchor="middle" font-size="12.5" font-weight="600" fill="#4d5652">全系锁死 CANN 9.2.1 + torch_npu 2.10.0.post7</text>
 
-  <rect x="432" y="174" width="202" height="84" rx="7" fill="#fff0e9" stroke="#b54237" stroke-width="1.3"/>
-  <text x="533" y="198" text-anchor="middle" font-size="12.5" font-weight="700" fill="#8f3229">✗ 停止维护公告（27 篇）</text>
-  <text x="533" y="221" text-anchor="middle" font-size="12" fill="#8f3229">如 GLM5.md L11 初代 GLM-5</text>
-  <text x="533" y="243" text-anchor="middle" font-size="12" fill="#4d5652">共 52 文件 ≠ 支持 52 模型</text>
+  <!-- Arrows 2 -> 3 -->
+  <path d="M 402 168 L 432 122" fill="none" stroke="#087f73" stroke-width="1.8" marker-end="url(#obm-teal)"/>
+  <path d="M 402 184 L 432 232" fill="none" stroke="#b54237" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#obm-red)"/>
+
+  <!-- Gate 3: Active vs Discontinued -->
+  <rect x="438" y="54" width="206" height="114" rx="9" fill="#ddf4ef" stroke="#087f73" stroke-width="1.5"/>
+  <text x="541" y="82" text-anchor="middle" font-size="14" font-weight="700" fill="#065f56">③ 仍维护指南（25 篇）</text>
+  <text x="541" y="108" text-anchor="middle" font-size="13" fill="#17211f">20 标准镜像 + 5 专属镜像</text>
+  <text x="541" y="132" text-anchor="middle" font-size="13" fill="#065f56">核对 Runner 与量化格式</text>
+  <text x="541" y="156" text-anchor="middle" font-size="12.5" fill="#4d5652">模型注册表走三路解析</text>
+
+  <rect x="438" y="182" width="206" height="106" rx="9" fill="#fff0e9" stroke="#b54237" stroke-width="1.4"/>
+  <text x="541" y="210" text-anchor="middle" font-size="14" font-weight="700" fill="#8f3229">✕ 停护公告（27 篇）</text>
+  <text x="541" y="236" text-anchor="middle" font-size="13" fill="#8f3229">含 GLM5.md L11 初代 GLM-5</text>
+  <text x="541" y="262" text-anchor="middle" font-size="13" fill="#4d5652">52 篇文件 ≠ 52 个在护模型</text>
+
+  <!-- Arrow 3 -> 4 -->
+  <path d="M 644 112 L 668 112" fill="none" stroke="#087f73" stroke-width="1.9" marker-end="url(#obm-teal)"/>
 
   <!-- Gate 4: Dual Readiness Evidence -->
-  <path d="M 634 120 L 658 120" fill="none" stroke="#087f73" stroke-width="1.8" marker-end="url(#obm-teal)"/>
-  <rect x="662" y="78" width="212" height="198" rx="8" fill="#ddf4ef" stroke="#087f73" stroke-width="1.5"/>
-  <text x="768" y="102" text-anchor="middle" font-size="13" font-weight="700" fill="#065f56">④ 上线就绪双证据并列</text>
-  <rect x="676" y="114" width="184" height="44" rx="6" fill="#ffffff" stroke="#087f73" stroke-width="1.2"/>
-  <text x="768" y="140.5" text-anchor="middle" font-family="var(--font-mono)" font-size="12.5" font-weight="700" fill="#065f56">证据 A: /health == 200</text>
-  <text x="768" y="175" text-anchor="middle" font-size="12.5" font-weight="700" fill="#065f56">+ 缺一不可 +</text>
-  <rect x="676" y="185" width="184" height="52" rx="6" fill="#ffffff" stroke="#087f73" stroke-width="1.2"/>
-  <text x="768" y="207" text-anchor="middle" font-size="12.5" font-weight="700" fill="#065f56">证据 B: 首请求非空生成</text>
-  <text x="768" y="227" text-anchor="middle" font-size="12" fill="#4d5652">验通前向算子与解码采样</text>
-  <text x="768" y="261" text-anchor="middle" font-size="12" font-weight="700" fill="#065f56">✓ 两项齐备才算真正上线</text>
+  <rect x="674" y="54" width="214" height="234" rx="10" fill="#ddf4ef" stroke="#087f73" stroke-width="1.6"/>
+  <text x="781" y="82" text-anchor="middle" font-size="14.5" font-weight="700" fill="#065f56">④ 上线就绪双证据</text>
+
+  <rect x="688" y="96" width="186" height="58" rx="7" fill="#ffffff" stroke="#087f73" stroke-width="1.3"/>
+  <text x="781" y="121" text-anchor="middle" font-family="var(--font-mono)" font-size="13" font-weight="700" fill="#065f56">/health == 200</text>
+  <text x="781" y="143" text-anchor="middle" font-family="var(--font-mono)" font-size="12.5" fill="#4d5652">+ /v1/models 注册名</text>
+
+  <text x="781" y="176" text-anchor="middle" font-size="13" font-weight="700" fill="#065f56">+ 缺一不可 +</text>
+
+  <rect x="688" y="188" width="186" height="58" rx="7" fill="#ffffff" stroke="#087f73" stroke-width="1.3"/>
+  <text x="781" y="213" text-anchor="middle" font-size="13.5" font-weight="700" fill="#065f56">首请求非空生成</text>
+  <text x="781" y="235" text-anchor="middle" font-size="12.5" fill="#4d5652">验通前向算子与解码采样</text>
+
+  <text x="781" y="274" text-anchor="middle" font-size="13.5" font-weight="700" fill="#065f56">✓ 两项齐备才算上线</text>
 </svg>

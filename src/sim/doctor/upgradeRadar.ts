@@ -21,6 +21,7 @@ import {
   VALID_RL_KEYS,
   VALID_SCHEDULER_KEYS_BY_TARGET,
   VALID_SHARED_ENGRAM_KEYS,
+  VALID_SHARED_ENGRAM_KEYS_BY_TARGET,
   VALID_SHORT_REQUEST_FIRST_KEYS,
   VALID_SPARSE_KV_OFFLOAD_KEYS_BY_TARGET,
   VALID_STAIR_KEYS,
@@ -61,6 +62,7 @@ export {
   VALID_RL_KEYS,
   VALID_SCHEDULER_KEYS_BY_TARGET,
   VALID_SHARED_ENGRAM_KEYS,
+  VALID_SHARED_ENGRAM_KEYS_BY_TARGET,
   VALID_SHORT_REQUEST_FIRST_KEYS,
   VALID_SPARSE_KV_OFFLOAD_KEYS_BY_TARGET,
   VALID_STAIR_KEYS,
@@ -954,15 +956,19 @@ function evaluateAdditionalConfigItems(
           {
             field: "shared_engram",
             rawSub: additionalConfig.shared_engram,
-            validKeys: VALID_SHARED_ENGRAM_KEYS,
+            validKeys: VALID_SHARED_ENGRAM_KEYS_BY_TARGET[toVersion],
             legacyNote: `${fromVersion} (${fromCommit}) 尚未引入 SharedEngramConfig 严格校验。`,
           },
-          {
-            field: "kv_trace",
-            rawSub: additionalConfig.kv_trace,
-            validKeys: VALID_KV_TRACE_KEYS,
-            legacyNote: `${fromVersion} (${fromCommit}) 尚未引入 KVTraceConfig 严格校验。`,
-          },
+          ...(toVersion === "v0.34.0"
+            ? [
+                {
+                  field: "kv_trace",
+                  rawSub: additionalConfig.kv_trace,
+                  validKeys: VALID_KV_TRACE_KEYS,
+                  legacyNote: `${fromVersion} (${fromCommit}) 尚未引入 KVTraceConfig 严格校验。`,
+                },
+              ]
+            : []),
           {
             field: "expert_offload_config",
             rawSub: additionalConfig.expert_offload_config,
@@ -2026,8 +2032,8 @@ function buildRecommendedCommand(
     ...(isV034OrMain(toVersion)
       ? {
           quantized_all_reduce_config: { validKeys: VALID_QUANTIZED_ALL_REDUCE_KEYS },
-          shared_engram: { validKeys: VALID_SHARED_ENGRAM_KEYS },
-          kv_trace: { validKeys: VALID_KV_TRACE_KEYS },
+          shared_engram: { validKeys: VALID_SHARED_ENGRAM_KEYS_BY_TARGET[toVersion] },
+          ...(toVersion === "v0.34.0" ? { kv_trace: { validKeys: VALID_KV_TRACE_KEYS } } : {}),
           expert_offload_config: { validKeys: VALID_EXPERT_OFFLOAD_KEYS },
         }
       : {}),

@@ -9,12 +9,13 @@ repos:
     url: https://github.com/vllm-project/vllm-ascend
     path: tools/repos/vllm-ascend
     refs:
-      main: "9228f19e678b3a1a8e6a399641f87fd638901419"
+      main: "d99459164dddfb6115d7ec6b07fe476a77706a92"
       "releases/v0.30.0": "c09d3e20b9c45c80b34ae3781440d90904a44023"   # V2 全站默认主基线
       "releases/v0.32.0rc": "8b228fa503bc96f08cad151c90ab0c4b5b2f1dcf" # V2 四版窗口
-      "releases/v0.34.0": "7f89bbb5a2f434c7f2b04587386fde0062ae2bd2"   # V2 四版窗口（预览分支）
+      "releases/v0.34.0": "4fdaeb39dfb50cf4b7ffa7f3c7df90d396bb0ea6"   # V2 四版窗口（含 v0.34.0rc1 标签与后续修复）
     pins:
-      main-baseline: "9228f19e678b3a1a8e6a399641f87fd638901419"
+      main-baseline: "d99459164dddfb6115d7ec6b07fe476a77706a92"
+      main-20261201-archive: "9228f19e678b3a1a8e6a399641f87fd638901419"
       main-v1-archive: "8d6180e28e0941fcfc85999bf2aafe194e98f8f6"
       main-phase1-archive: "baa023ada41a5b889cac6249845a688aab130892"
       v0-23-0-tip: "2c59ff1047573f40a471cf7535f01a8877344415"
@@ -22,7 +23,9 @@ repos:
       v0-30-0rc2-tip: "7d825229c77025cfb185a010c25819c1214b9450"
       v0-30-0-tag: "c09d3e20b9c45c80b34ae3781440d90904a44023"
       v0-32-0rc-tip: "8b228fa503bc96f08cad151c90ab0c4b5b2f1dcf"
-      v0-34-0-tip: "7f89bbb5a2f434c7f2b04587386fde0062ae2bd2"
+      v0-34-0-pre-rc1-archive: "7f89bbb5a2f434c7f2b04587386fde0062ae2bd2"
+      v0-34-0rc1-tag: "f76408ca5744871adfe43a15a31a458d973b45fd"
+      v0-34-0-tip: "4fdaeb39dfb50cf4b7ffa7f3c7df90d396bb0ea6"
       glm-5-3-flash: "db701c1fd31de40ab028628ee2580ae68c7fd3c0" # GLM-5/5.3-Flash PR 专项页引用的独立提交，锚定到 refs/wiki-pins/glm-5-3-flash
 
 features:

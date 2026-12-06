@@ -7,7 +7,7 @@ legacyAnchors:
   试跑两次先按-128-个-token再按-8192-个: 混合注意力和两种-moe-路径怎样影响显存试跑
   会报什么错: 生产边界与防坑速查表
 summary: >-
-  为什么 vLLM 接客前一定要先拿假数据硬跑一次最坏情况的前向？本页以 v0.30.0 为主基线，用 Qwen3-8B 单卡与 Qwen3-30B-A3B 四卡账单讲清启动期显存七级切分、试跑激活峰值与非 Torch 净增量扣减，以及预算外 1−u 余量为何是 ACL Graph 录图的生死线。
+  以 v0.30.0 为主基线，用 Qwen3-8B 单卡与 Qwen3-30B-A3B 四卡账本拆解 NPUWorker 启动期七级显存切分、试跑激活峰值与非 Torch 净增量扣减，并结合 910B3 真机日志讲清预算外 1−u 余量与显式字节固化边界。
 aliases:
   - KV Cache Memory Profiling
   - memory profiling
@@ -73,7 +73,7 @@ relations:
     kind: builds-on
     note: 显存快照、通信建组、装权重、量预算、建池与录图的严格先后顺序由 Worker 启动链固定
 contradicts: []
-updated: '2026-12-03'
+updated: '2026-12-06'
 origin: gap
 rawSources:
   - >-
@@ -106,7 +106,7 @@ file: mem-prof-plate-cutaway
 file: kv-cache-memory-profiling
 ```
 
-1. **第 1–2 级 · 建组前拍快照，圈定预算线与预算外 `1 − u` 余量。** `NPUWorker._init_device` 故意在**建立分布式通信组之前**拍下启动快照 `init_snapshot`（记录这一刻整卡总显存 `total_memory` 与空闲显存 `free_memory`），再按 `requested_memory = total_memory × gpu_memory_utilization` 定下实例预算（`v0.30.0` 默认 $u = 0.92$，生产脚本常保守传 `0.90`）。如果这一刻卡上空闲显存已经小于 `requested_memory`，说明同卡杂进程吃掉了超过 $1 - u$ 的空间，程序直接抛 `ValueError` 退场。
+1. **第 1–2 级 · 建组前拍快照，圈定预算线与预算外 `1 − u` 余量。** `NPUWorker._init_device` 故意在**建立分布式通信组之前**拍下启动快照 `init_snapshot`（记录这一刻整卡总显存 `total_memory` 与空闲显存 `free_memory`），再按 `requested_memory = total_memory × gpu_memory_utilization` 定下实例预算（`v0.30.0` 源码默认 $u = 0.92$，生产部署按录图吃紧程度常收紧到 `0.85`～`0.90`）。如果这一刻卡上空闲显存已经小于 `requested_memory`，说明同卡杂进程吃掉了超过 $1 - u$ 的空间，程序直接抛 `ValueError` 退场。
 2. **第 3 级 · 扣常驻模型权重（`weights_memory`）。** 建好通信组后，`load_model()` 在计量器内加载本卡权重分片，并按规则完成昇腾矩阵核偏好的分形排布（`FRACTAL_NZ`）与量化缩放系数构造。加载前后 `torch.npu.max_memory_allocated` 的差值记为 `model_memory_usage`，服务期间常驻不释放。
 3. **第 4 级 · 扣试跑激活峰值（`torch_peak_increase`）。** 进入 `memory_profiling` 区间后，`profile_run()` 按单步最大批预算造假输入跑前向（混合专家模型 **MoE** 若命中昇腾计算通信融合算子 **MC2** 门槛，还会先加跑一小档）。程序刻意在**录图之前**读取 PyTorch 分配器峰值增量 `profile_torch_peak - before_profile.torch_peak`，防止把后面录图池的显存重复算进激活峰值。
 4. **第 5 级 · 扣非 Torch 净增量（`non_torch_increase`，已含 HCCL 缓冲——严禁二次重扣！）。** HCCL 通信域缓冲和 CANN 流上下文绕过了 PyTorch 分配器，只能用前后两张快照的非 Torch 占用净差衡量（单次读数为 `(total - free) - memory_reserved`）。因为启动快照拍在建通信组**之前**，建组与试跑期间已落地且采样时刻仍在场的通信和驱动占用**已经包含在 `non_torch_increase` 里**。只有启动前纯纸面估算才要单算 [HCCL buffer](hccl-buffer.md)；看启动日志对账时**绝不能再手工减一遍 HCCL**。
@@ -118,7 +118,7 @@ file: kv-cache-memory-profiling
 既然权重、激活与 KV cache 在卡上的生命周期完全不同——权重永久常驻、激活随单步批大小脉冲式起伏（算完即复用）、KV cache 跨几十上百轮对话持久保留——就必须靠试跑把那根脉冲尖峰先压实量清。但这套机制也有三笔绕不开的工程代价：
 
 - **启动时间变长，且手传字节也省不掉。** `profile_run()` 要按单步最大批量真跑前向，同时承担模型与算子的首次编译。哪怕你手工传了 `--kv-cache-memory-bytes` 跳过自动比例扣减，试跑依然照常执行，省不下首次编译耗时。
-- **量测结果与当前参数强绑定。** 量出来的是当前 `--max-num-batched-tokens`、量化精度、并行切分与执行模式下的峰值（联动见[核心 CLI 调参](core-cli-params.md)）。只要改了其中任意一项，旧的字节建议值就会失效。
+- **量测结果与当前参数强绑定。** 量出来的是当前 `--max-num-batched-tokens`、量化精度、并行切分与执行模式下的峰值（参数联动与默认批预算推导见[核心 CLI 调参](core-cli-params.md)）。只要改了其中任意一项，旧的字节建议值就会失效。
 - **量不到切完 KV 之后才出现的显存开销。** 试跑时还没录图，且试跑按 `force_eager` 逐算子执行、不建真实注意力块表元数据（`_should_build_dummy_attn_metadata` 返回 `False`）。录图池显存与首条真实请求才触发的延迟缓冲都不在三项扣减里，自动路径下全靠 $1 - u$ 余量兜底。
 
 看日志和算容量前，先把这三个名字相近的口径分清：
@@ -180,21 +180,21 @@ summary: 切换目标卡型、显存比例 u、模型与 TP 并行度，一行�
 
 拿 `Ascend 910B3` 真机实测（`CANN 9.1.0` + `vllm-ascend v0.30.0`，原始档案见 [Ascend 910B3 实测基线](../sources/ascend-910b3-measured-baseline.md)）对照纸面公式，有四个极易踩坑的真相直接浮出水面：
 
-1. **公式真实基数是 OS 可见的 `60.96 GiB`，不是标称 `64.00 GiB`。** `npu-smi` 虽标称 `65,536 MB`，但底层系统预留后 `acl.rt.get_mem_info` 暴露给 PyTorch 的整卡总显存只有 **`60.96 GiB`**（启动空闲 `60.57 ~ 60.59 GiB`）。`requested_memory = total_memory × u` 直接乘的是 **`60.96 GiB`**（如 `u=0.85` 得 `51.81 GiB`，`u=0.88` 得 `53.64 GiB`），差出的 `3.04 GiB` 绝不可再手工二次扣除。
+1. **公式真实基数是 OS 可见的 `60.96 GiB`，不是标称 `64.00 GiB`。** `npu-smi` 虽标称 `65,536 MB`，但底层系统预留后 `acl.rt.get_mem_info` 暴露给 PyTorch 的整卡总显存只有 **`60.96 GiB`**（启动空闲 `60.57 ~ 60.59 GiB`）。`requested_memory = total_memory × u` 直接乘的是 **`60.96 GiB`**（默认 `u=0.92` 得 `56.08 GiB` 预算，预算外仅剩 **`4.88 GiB`**；调低到 `u=0.85` 得 `51.81 GiB` 预算 / `9.15 GiB` 预算外，`u=0.88` 得 `53.64 GiB`），标称与可见之间差出的 `3.04 GiB` 绝不可再手工二次扣除。
 
-下表汇总 910B3 上 6 组真机启动的 `Actual usage` 对账（`INFO` 干净态 `rank 0`，`BF16`、`max_model_len=32768`）：
+下表汇总 910B3 绑定快照中 6 组真机启动的 `Actual usage` 对账（`rank 0` 实录，`BF16`、`max_model_len=32768`；前四行 `Qwen3-8B` 采自快照 `DEBUG` 启动日志）：
 
-| 910B3 真机配置 | 权重 / 卡 | `peak_act` | `non_torch` | 可用 KV / 卡（总容量） | `ACLGraph` 图显存 (`INFO` 耗时) |
+| 910B3 真机配置 | 权重 / 卡 | `peak_act` | `non_torch` | 可用 KV / 卡（总容量） | `ACLGraph` 图显存（快照录图耗时） |
 |---|---:|---:|---:|---|---:|
-| `Qwen3-8B` · `TP=1` (`u=0.85`) | `15.29 GiB` | `0.20 GiB` | `0.03 GiB` | `36.29 GiB`（`264,192 tokens`） | **`2.59 GiB`** (`22s`) |
-| `Qwen3-8B` · `TP=2` (`u=0.85`) | `7.66 GiB` | `0.20 GiB` | `0.43 GiB` | `43.52 GiB`（`633,728 tokens`） | **`2.92 GiB`** (`32s`) |
-| `Qwen3-8B` · `TP=4` (`u=0.85`) | `3.84 GiB` | `0.18 GiB` | `0.43 GiB` | `47.36 GiB`（`1,379,200 tokens`） | **`3.10 GiB`** (`35s`) |
-| `Qwen3-8B` · `TP=8` (`u=0.85`) | `1.94 GiB` | `0.17 GiB` | `0.44 GiB` | `49.27 GiB`（`2,869,888 tokens`） | **`3.21 GiB`** (`36s`) |
+| `Qwen3-8B` · `TP=1` (`u=0.85`) | `15.29 GiB` | `0.20 GiB` | `0.03 GiB` | `36.29 GiB`（`264,192 tokens`） | **`2.59 GiB`** (`28s`) |
+| `Qwen3-8B` · `TP=2` (`u=0.85`) | `7.66 GiB` | `0.20 GiB` | `0.43 GiB` | `43.52 GiB`（`633,728 tokens`） | **`2.93 GiB`** (`40s`) |
+| `Qwen3-8B` · `TP=4` (`u=0.85`) | `3.84 GiB` | `0.18 GiB` | `0.44 GiB`（`TP1~3` `0.43`） | `47.35 GiB`（`1,379,200 tokens`） | **`3.10 GiB`** (`40s`) |
+| `Qwen3-8B` · `TP=8` (`u=0.85`) | `1.94 GiB` | `0.17 GiB` | `0.44 GiB` | `49.27 GiB`（`2,869,888 tokens`） | **`3.21 GiB`** (`43s`) |
 | `Qwen3-30B-A3B` · `TP=4+EP=4` (`u=0.88`) | `14.27 GiB` | `0.20 GiB` | `0.45 GiB` | `38.73 GiB`（`1,692,032 tokens`） | **`2.30 GiB`** (`67s`) |
 | `Qwen3-30B-A3B` · `DP=2+TP=4+EP=8` (`u=0.88`) | `7.52 GiB` | `0.37 GiB` | `0.55 GiB` | `45.21 GiB`（`1,975,168`/DP，双 DP `3,950,336`） | **`2.64 GiB`** (`83s`) |
 
 2. **固定 `u` 扩大 TP 时，单卡 KV 池与 `ACL Graph` 图显存反倒双双逆向涨大。** 单卡权重虽从 `15.29 GiB` 缩到 `1.94 GiB`，自动预算却把腾出的空间全回填进了本地 KV 池（`36.29 → 49.27 GiB`），结果捕获期空闲显存差值（图显存）从 **`2.59 GiB` 涨到 `3.21 GiB`**（`+0.62 GiB`）。单层本地 K+V 视图放大后，融合推理注意力（`FIA`）在捕获期申请的工作区与多卡集合资源共同推高了图显存；如果线上整图回放还在页交错布局上触发连续化拷贝，扩 TP 还会放大这项开销，详见 [FlashAttention 页](ascend-flash-attention.md#实测劣化剖析页交错-kv-布局为何在-fia-内部触发整池连续化)与 [Tensor Parallel 页](tensor-parallel.md#ascend-910b3-实测qwen3-8b-从-tp1-扩到-tp8-为何出现负扩展)。
-3. **小模型配高 `u` 反而在录图期 OOM（`1 − u` 余量生死线）。** `Qwen3-0.6B` 权重极轻，910B3 上设 `u=0.90` 时 `profile_run()` 顺顺当当切出了 **`53.47 GiB` KV（`500,480 tokens`）**，35 档分段图也全录完了；可切到整图 `FULL` Decode `1/35` 时，`FIA` 申请 **`1.98 GiB`** 而此时整卡仅剩 **`1.71 GiB` free**，当场爆显存！把水位降到 `u=0.82` 后，KV 池让出空间至 `48.59 GiB`，录图占 **`3.90 GiB`** 顺利通过。
+3. **小模型配高 `u` 反而在录图期 OOM（`1 − u` 余量生死线）。** `Qwen3-0.6B` 权重极轻，910B3 上设 `u=0.90` 时 `profile_run()` 顺顺当当切出了 **`53.47 GiB` KV（`500,480 tokens`）**，35 档分段图也全录完了；可切到整图 `FULL` Decode `1/35` 时，`FIA` 申请 **`1.98 GiB`** 而此时整卡仅剩 **`1.71 GiB` free**，当场爆显存！把水位降到 `u=0.82` 后，KV 池让出空间至 `48.59 GiB`，录图占 **`3.90 GiB`**（`21s`）顺利通过。
 4. **排障后立刻关掉 `VLLM_LOGGING_LEVEL=DEBUG`。** `DEBUG` 级别会让每步 `execute_model()` 读取分配器计数并格式化海量日志，叠加 `ACL Graph` 输入指针遍历校验，910B3 `TP=8 c=1` 单样本首字延迟（`TTFT`）从 `139.07 ms` 暴涨到 `193.98 ms`（`+39.48%`）。
 
 ## 空闲显存变多，为什么量测反而失败
@@ -244,6 +244,40 @@ file: mem-prof-fig-myths
 - **“上游 GPU 会预估图显存并从预算里扣掉，昇腾也一样。”** 不一样。上游 `GPUWorker` 在 CUDA/ROCm 下可由环境变量 `VLLM_MEMORY_PROFILER_ESTIMATE_CUDAGRAPHS` 控制是否预扣图显存估值；昇腾 `NPUWorker` 没有这一步，自动路径下图显存一律由预算外 $1 - u$ 承担。
 - **“传了 `--kv-cache-memory-bytes` 就能跳过 `profile_run` 加速启动。”** 错。显式字节预算只跳过自动比例扣减，`profile_run()` 照常执行以完成首次编译，启动快照空闲校验与稀疏卸载/KVPP 约束同样生效。
 
+## 怎么开：自动比例、显式字节与日志对账命令
+
+显存自动量测默认开启，三个核心调参入口按**从低到高**的优先级覆盖：
+
+1. **自动比例路径（默认）**：不传 `--kv-cache-memory-bytes` 时，按 `--gpu-memory-utilization`（`v0.30.0` 默认 `0.92`，昇腾 `910B3` 建议按录图余量下调至 `0.85`～`0.88`）执行完整七级扣减，并在录图后输出 `Actual usage` 账单。
+2. **显式单卡字节路径（`--kv-cache-memory-bytes`）**：传入每卡正整数（非 TP 合计）时，跳过按 $u$ 自动扣减并打印 `skipping memory profiling`，但 **`profile_run()` 仍会照常执行以完成编译**，且启动快照空闲 $\ge M_{\text{total}} \times u$ 校验依然生效。
+3. **块数强制覆盖路径（`--num-gpu-blocks-override`）**：进入 `EngineCore` 规划阶段时，只要该值非 `None`（传 `0` 同样会被视作生效并因非正容量报错），就直接按覆盖块数重写校验容量（不等页大小混合模型禁用）。
+
+下面是一组可直接落地的 `Ascend 910B3` 启动与对账命令（昇腾在线服务 `--max-num-batched-tokens` 默认 `2048`，多模态试跑尺寸通过 `--limit-mm-per-prompt` 传入，主机预处理缓存用 `--mm-processor-cache-gb`）：
+
+```bash
+# 1) 首轮自动量测启动：910B3 留出 15% 预算外余量（约 9.15 GiB）承接纯解码录图
+vllm serve /models/Qwen3-8B \
+  --gpu-memory-utilization 0.85 \
+  --compilation-config '{"cudagraph_mode":"FULL_DECODE_ONLY"}' \
+  --max-num-batched-tokens 4096 2>&1 | tee serve.log
+```
+
+```bash
+# 2) 首轮启动完成后，一行提取 7 级实测账单与两档建议字节数
+grep -E "Free memory on device|Actual usage:|Available KV cache memory|kv-cache-memory" serve.log
+```
+
+拿上节 910B3 `Qwen3-8B TP=1`（`u=0.85`）的真实输出对照，就能看清两档建议值为什么一大一小：总可见显存 `60.96 GiB`、启动空闲 `60.57 GiB`、预算 `51.81 GiB`；实测权重 `15.29` + 激活 `0.20` + 非 Torch `0.03` + 图显存 `2.59` = `18.11 GiB`，再扣 `150 MiB` 安全垫后，日志给出 **`33.55 GiB`**（严守 `51.81 GiB` 预算线，因扣进了 `2.59 GiB` 图显存所以小于首轮的 `36.29 GiB`）与 **`42.31 GiB`**（吃满 `60.57 GiB` 初始空闲显存）两档建议。确认同配置重启锁定时，再取保守值固化（注意日志文案字面印成 `--kv-cache-memory=...`，CLI 参数名应写 `--kv-cache-memory-bytes`）：
+
+```bash
+# 3) 同配置重启固化单卡 KV 池（须用整数二进制单位如 33G 或精确字节数，禁止 33.5G 或 0）
+vllm serve /models/Qwen3-8B \
+  --gpu-memory-utilization 0.85 \
+  --compilation-config '{"cudagraph_mode":"FULL_DECODE_ONLY"}' \
+  --max-num-batched-tokens 4096 \
+  --kv-cache-memory-bytes 33G
+```
+
 ## 生产边界与防坑速查表
 
 | 症状 / 高频踩坑 | 真实根因与边界条件（`v0.30.0` 主基线） | 排查顺序与处置方式 |
@@ -251,30 +285,17 @@ file: mem-prof-fig-myths
 | **切完 KV 后在 `capture_model()` 录图阶段报 OOM** | 预算外 $1 - u$ 余量不够承接 `npugraph_memory_bytes`（小模型或大 TP 下本地 KV 池膨胀反而推高 FIA 捕获工作区） | 调低 `--gpu-memory-utilization`（如 `0.85` / `0.82`），或先读 `Actual usage` 账单再决定是否收敛捕获档位 |
 | **报错 `Error in memory profiling. Initial free memory ...`** | 同卡其他容器/进程在试跑窗口内释放显存，违背 `init_snapshot.free_memory > free_gpu_memory` 严格递减断言（基准污染，非 OOM） | 核查同卡并发任务，独占卡或错峰拉起，绝不注释断言 |
 | **报错 `Free memory on device ... less than desired`** | 拍 `init_snapshot` 时同卡已有残留进程占走超过 $1 - u$ 显存（即便传了 `--kv-cache-memory-bytes`，此项仍按 $u$ 校验） | `npu-smi info` 清理残留进程，或按可用空闲调低 $u$ |
-| **传了 `--kv-cache-memory-bytes 0` 或小数二进制单位 `30.5G`** | `NPUWorker` 用真值判断，传 `0` 会回落自动量测但静默吞掉 `Actual usage` 建议日志；解析器拒绝带小数的二进制单位（`30.5G` 报错、`30G` 或 `32.7g` 合法） | 整数 GiB 写 `38G`（或 Python 传 `38 * 1024**3`），取消固化直接删掉该参数而非传 `0`；日志字面打印 `--kv-cache-memory` 时 CLI 仍应写 `--kv-cache-memory-bytes` |
+| **传了 `--kv-cache-memory-bytes 0` 或小数二进制单位 `30.5G`** | `NPUWorker` 用真值判断，传 `0` 会回落自动量测但静默吞掉 `Actual usage` 建议日志；解析器拒绝带小数的二进制单位（`30.5G` 报错、`30G` 或 `32.7g` 合法） | 整数 GiB 写 `33G`（或 Python 传 `33 * 1024**3`），取消固化直接删掉该参数而非传 `0`；日志字面打印 `--kv-cache-memory` 时 CLI 仍应写 `--kv-cache-memory-bytes` |
 | **报 `No available memory` 或装不下 1 条 `max_model_len`** | 扣完三项与 1 个永久 `null block` 后余量 $\le 0$ 或不足单条满长序列；或 `--num-gpu-blocks-override 0` 触发非正容量 | 调小 `--max-model-len` / `--max-num-batched-tokens`、增加并行卡数或移除测试用 `num-gpu-blocks-override` |
 | **线上开启 `VLLM_LOGGING_LEVEL=DEBUG` 导致 TTFT 飙升** | 每步 `execute_model()` 额外读取分配器统计并叠加 `ACL Graph` 输入指针校验（910B3 实测单样本 TTFT `+39.48%`） | 生产环境切回 `INFO`，排障完毕立即撤销 `DEBUG` |
 
 ## 对照源码
 
-### 怎么开
+### 源码位置
 
-显存自动量测默认开启，三个核心调参入口与覆盖顺序如下：
+本页以 `v0.30.0`（`vllm@ced6857a` + `vllm-ascend@c09d3e20`）为主基线，四版本（`v0.30.0 / v0.32.0rc / v0.34.0 / main`）完整演进矩阵与跨版源码锚点见上方版本切片：
 
-- **覆盖顺序**：未传 `--kv-cache-memory-bytes` 时走自动比例扣减；传入正整数（每卡口径，非 TP 合计）时跳过按 $u$ 扣减并打印 `skipping memory profiling`，但仍跑 `profile_run()` 完成编译且仍执行启动空闲 $\ge M_{\text{total}} \times u$ 校验 [C1]。进入 `EngineCore` 后，若 `--num-gpu-blocks-override` 非 `None`（按 `is not None` 判定，传 `0` 会失败），则直接按覆盖块数重写校验容量（不等页大小混合模型禁用，会触发 `get_uniform_page_size` 断言）[C6]。
-- **典型 `v0.30.0` 命令**（昇腾在线服务 `--max-num-batched-tokens` 默认 `2048`、离线默认 `8192`；多模态试跑提示通过 `--limit-mm-per-prompt` 传入，主机预处理缓存用 `--mm-processor-cache-gb`）：
-
-```bash
-# 1. 自动量测路径：留出 10% 预算外余量承接 ACLGraph
-vllm serve Qwen/Qwen3-8B --gpu-memory-utilization 0.90 --max-num-batched-tokens 4096
-
-# 2. 固化字节路径：首轮拿到 Actual usage 建议值后，同配置重启锁定单卡 KV 池
-vllm serve Qwen/Qwen3-8B --gpu-memory-utilization 0.90 --kv-cache-memory-bytes 38G
-```
-
-### 源码位置与证据索引
-
-- **昇腾 Worker 闭环（`v0.30.0` `c09d3e20`）**：`vllm_ascend/worker/worker.py#L460-L955` 覆盖 `_init_device` 建组前快照、`determine_available_memory` 严格递减断言与多组缩放、`log_memory_stats` 及 `compile_or_warm_up_model` 录图与 `150 MiB` 建议日志 [C1]；试跑空元数据、MC2 小档加跑与权重量测见 `model_runner_v1.py#L3909-L4478` [C2]；HCCL 共享域复用键见 `patch_distributed.py#L39-L187` [C3]。
-- **上游内存快照、配置与块数规划（`vllm@ced6857a`）**：`MemorySnapshot` 与 `memory_profiling` 定义见 `vllm/utils/mem_utils.py#L81-L321` [C4]；`CacheConfig` 默认 `0.92` 与显式字节语义见 `vllm/config/cache.py#L103-L235` [C5]；1 空块预扣与 `min_num_blocks` 收口见 `vllm/v1/core/kv_cache_utils.py#L2697-L2774` [C6]。
-- **官方文档、社区复现与 910B3 真机证据**：多模态试跑尺寸与运行期边界见 `docs/configuration/conserving_memory.md#L78-L185` [S7]；同卡容器释放显存触发断言复现见 [issue #56830](https://github.com/vllm-project/vllm/issues/56830) [S8]；910B3 真机 `60.96 GiB` OS 可见容量、`Actual usage` 六组对账、`Qwen3-0.6B` `FIA` 捕获期 OOM 与 `DEBUG` 耗时见三段真机快照 [M9][M10][M11]。
+- **昇腾 Worker 闭环（`v0.30.0` `c09d3e20`）**：`vllm_ascend/worker/worker.py#L460-L955` 覆盖 `_init_device` 建组前快照、`determine_available_memory` 严格递减断言与显式字节快路径、多组缩放与层复用修正、`log_memory_stats` 及 `compile_or_warm_up_model` 录图与 `150 MiB` 建议日志 [C1]；试跑空元数据、MC2 小档加跑与权重量测见 `model_runner_v1.py#L3909-L4478` [C2]；HCCL 共享域复用键见 `patch_distributed.py#L39-L187` [C3]。
+- **上游内存快照、配置与块数规划（`vllm@ced6857a`）**：`MemorySnapshot` 与 `memory_profiling` 定义见 `vllm/utils/mem_utils.py#L81-L321` [C4]；`CacheConfig` 默认 `0.92` 与显式字节语义见 `vllm/config/cache.py#L103-L235` [C5]；`--num-gpu-blocks-override` 优先覆盖、1 空块预扣与 `min_num_blocks` 收口见 `vllm/v1/core/kv_cache_utils.py#L2697-L2774` [C6]。
+- **官方文档、社区复现与 910B3 真机证据**：多模态试跑尺寸与运行期边界见 `docs/configuration/conserving_memory.md#L78-L185` [S7]；同卡容器释放显存触发断言复现见 [issue #56830](https://github.com/vllm-project/vllm/issues/56830) [S8]；910B3 真机 `60.96 GiB` OS 可见容量、`Actual usage` 六组对账（含 `Qwen3-8B TP=1` `33.55 / 42.31 GiB` 建议值）、`Qwen3-0.6B` `FIA` 捕获期 OOM 与 `DEBUG` 耗时见三段真机快照 [M9][M10][M11]。
 - **口径与待核边界**：`Qwen3-8B`（`15.26 GiB`、`18.000 MiB/块`）与 `Qwen3-30B-A3B`（`3.000 MiB/块`、`1,250` vs `450 MiB` 字段和）由模型配置与通信域规则静态推出 [D]；标尺表激活/非 Torch 示意值与 `80 / 2 / 10 / 88 GiB` 为教学示意设定 [A]；`TP=1→8` 图显存 `+0.62 GiB` 逐算子精确分摊及 `DEBUG` 下日志计数与指针校验子项占比仍属待核项 [I]。

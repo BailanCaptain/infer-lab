@@ -30,6 +30,7 @@ import {
   VALID_RFORK_EPLB_KEYS,
   VALID_RL_KEYS,
   VALID_SCHEDULER_KEYS_BY_TARGET,
+  VALID_SHARED_ENGRAM_KEYS_BY_TARGET,
   VALID_SHORT_REQUEST_FIRST_KEYS,
   VALID_SPARSE_KV_OFFLOAD_KEYS_BY_TARGET,
   VALID_STAIR_KEYS,
@@ -5262,16 +5263,9 @@ export function parseVllmServeCommand(
       if (!isRecord(rawSe)) {
         couplingInput.sharedEngramInvalidReason = `ValidationError: additional_config.shared_engram 必须为字典对象（收到 ${Array.isArray(rawSe) ? "list" : typeof rawSe}）`;
       } else {
-        const ALLOWED_SE_KEYS = new Set([
-          "backend",
-          "endpoint",
-          "capacity",
-          "library_path",
-          "listen_port",
-          "local_comm_res",
-        ]);
+        const allowedSeKeys = VALID_SHARED_ENGRAM_KEYS_BY_TARGET[targetSchemaVersion];
         const unknownSeKeys = Object.keys(rawSe)
-          .filter((k) => !ALLOWED_SE_KEYS.has(k))
+          .filter((k) => !allowedSeKeys.has(k))
           .sort();
         if (unknownSeKeys.length > 0) {
           couplingInput.sharedEngramInvalidReason = `ValidationError: additional_config.shared_engram 未知子键将被 extra="forbid" 拒收：${unknownSeKeys.join("、")}`;
@@ -5284,11 +5278,22 @@ export function parseVllmServeCommand(
             couplingInput.sharedEngramInvalidReason ??= `ValidationError: shared_engram.backend 必须为字符串（不能为 null，收到 ${JSON.stringify(rawSe.backend)}）`;
           }
         }
+        if (rawSe.endpoint !== undefined && rawSe.endpoints !== undefined) {
+          couplingInput.sharedEngramInvalidReason ??=
+            "ValidationError: shared_engram.endpoint 与 shared_engram.endpoints 不能同时指定（只能二选一）";
+        }
         if (rawSe.endpoint !== undefined) {
           if (typeof rawSe.endpoint === "string") {
             couplingInput.sharedEngramEndpoint = rawSe.endpoint;
           } else {
             couplingInput.sharedEngramInvalidReason ??= `ValidationError: shared_engram.endpoint 必须为字符串（收到 ${JSON.stringify(rawSe.endpoint)}）`;
+          }
+        }
+        if (rawSe.endpoints !== undefined) {
+          if (Array.isArray(rawSe.endpoints) && rawSe.endpoints.every((item) => typeof item === "string")) {
+            couplingInput.sharedEngramEndpoints = rawSe.endpoints;
+          } else {
+            couplingInput.sharedEngramInvalidReason ??= `ValidationError: shared_engram.endpoints 必须为字符串列表（收到 ${JSON.stringify(rawSe.endpoints)}）`;
           }
         }
         if (rawSe.capacity !== undefined) {

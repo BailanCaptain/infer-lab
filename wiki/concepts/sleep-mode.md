@@ -9,6 +9,7 @@ legacyAnchors:
   为什么需要它代价又在哪: 为什么训推同卡不能靠杀进程重起来让显存
   睡下去和醒过来各要保留什么: 虚实解绑camemallocator-怎么做到留壳不占显存
   哪些理解容易出错: 生产边界与防坑速查表
+  怎么开: 常见场景的-sleep-mode-部署与操作配方
 summary: >-
   Sleep Mode 在不杀推理进程的前提下通过虚实内存解绑归还物理显存：一级浅睡把权重暂存主机锁页内存以便秒级唤醒，二级深睡同时清空权重与键值缓存以便强化学习原地重载新权重，并拆解分配器互斥、分形排布守卫与 Ascend 910B3 实测账本。
 aliases:
@@ -24,6 +25,7 @@ aliases:
   - wake_up
   - is_sleeping
   - camem
+  - CaMemAllocator
 chapters:
   - '08'
 order: 60
@@ -46,6 +48,7 @@ sources:
   - 'vllm-ascend@c09d3e20:vllm_ascend/model_loader/rfork/safety.py#L9-L18'
   - 'raw:sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md#L1392-L1451'
   - 'raw:sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md#L1507-L1786'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/platform.py#L1445-L1481'
 verified:
   - releases/v0.30.0
 evidence: C
@@ -69,7 +72,7 @@ relations:
     kind: conflicts-with
     note: 启用 enable_sleep_mode 时，RFork 可变权重安全检查返回 "sleep mode" 并自动回退默认加载器
 contradicts: []
-updated: '2026-12-03'
+updated: '2026-12-06'
 origin: gap
 rawSources:
   - raw/sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md
@@ -108,13 +111,13 @@ file: sleep-mode-intuition
 
 把显存地址想成酒店的**门牌号（虚拟地址）**和房间里真正的**床位家具（物理显存页）**，道理就豁然开朗了：
 - 普通 PyTorch 分配器把“门牌号”和“物理显存”焊死在一起——想要腾出物理显存，就只能连门牌号一起销毁，模型张量、指针和计算图全得推倒重来。
-- 开启 `--enable-sleep-mode` 后，工作进程在加载权重和初始化键值缓存时，会把这两大块大户装进昇腾睡眠专用分配器 **`CaMemAllocator`** 接管的可插拔显存池（基于 `NPUPluggableAllocator` 与 `MemPool`）。它在底层调用**昇腾底层运行时接口（AscendCL）**把“门牌号”和“物理页”彻底拆开管理：
+- 开启 `--enable-sleep-mode` 后，工作进程在加载权重和初始化键值缓存时，会把这两大块大户装进昇腾睡眠专用分配器 **CaMemAllocator** 接管的可插拔显存池（基于 NPUPluggableAllocator 与 MemPool；其余池外常驻元数据如回收块清零表 `_init_kv_zero_meta` 故意留在睡眠池外，详见 [NPU Worker 生命周期](npu-worker-lifecycle.md)）。它在底层调用**昇腾底层运行时接口（AscendCL）**把“门牌号”和“物理页”彻底拆开管理：
 
 1. **启动申请时先占门牌再配房间**：底层先通过 `aclrtReserveMemAddress` 保留一段固定虚拟地址（门牌号不变），再调用 `aclrtMallocPhysical` 申请物理 HBM 大页，最后用 `aclrtMapMem` 把两者挂接起来，并在池里按用途贴上标签（权重贴 `weights`，键值缓存贴 `kv_cache`，跨睡眠常驻元数据贴 `sleep_persistent`）。
-2. **休眠时“搬走家具、留着门牌”**：进入 `sleep()` 后，先同步卡上所有未完成计算；若是一级浅睡（`level=1`），就按分配器记录的实际对齐字节数在宿主机申请**CPU 锁页内存（pinned memory，锁定在物理主机内存中、供计算卡通过高速总线直搬的区域）**，通过设备到主机搬运（Device-to-Host）把权重原样拷出（可在[双路主机内存与显存 3D 视图](#/hardware?level=2)直观对照主机内存条 ↔ PCIe 总线 ↔ 8 卡 HBM 的物理路径，主机锁页容量与大页约束见[主机内存与大页](host-memory-and-hugepages.md)）；随后对可释放标签调用 `aclrtUnmapMem` 解除映射，并用 `aclrtFreePhysical` 把物理显存页真正退还给驱动。整个过程里，Python 模型对象、张量指针和虚拟门牌号纹丝不动。
-3. **唤醒时“门牌不变、塞回新房”**：调用 `wake_up()` 时，分配器按原虚拟地址重新调用 `aclrtMallocPhysical` + `aclrtMapMem` 挂上新的物理 HBM 页。若是一级浅睡，立刻把主机锁页备份拷回设备并释放主机备份；若是二级深睡，权重池里拿到的只是“有空间、无有效内容”的空房间，等待训练端原地写入新权重，而键值缓存池拿到的同样是清空后的新空间（不保证每字节清零），旧缓存上下文不再保留。
+2. **休眠时“两池同卸、区别备份”**：进入 `sleep()` 后，先同步卡上所有未完成计算；**无论一级浅睡（`level=1`）还是二级深睡（`level=2`），分配器都会对 `weights` 与 `kv_cache` 两个池全量调用 `aclrtUnmapMem` + `aclrtFreePhysical` 解除映射并归还物理 HBM 页**（仅跳过 `sleep_persistent` 与池外常驻元数据）。两档的分水岭在于主机备份策略：`level=1` 传入 `offload_tags=("weights",)`，仅对权重池按分配器记录的实际对齐字节数申请**CPU 锁页内存（pinned memory，锁定在物理主机内存中、供计算卡通过高速总线直搬的区域）**并经 Device-to-Host 原样拷出，同时直接丢弃 `kv_cache`（可在[双路主机内存与显存 3D 视图](#/hardware?level=2)直观对照主机内存条 ↔ PCIe 总线 ↔ 8 卡 HBM 的物理路径，主机锁页容量与大页约束见[主机内存与大页](host-memory-and-hugepages.md)）；`level=2` 则传入空元组 `offload_tags=()`，两池一并丢弃且不做全量权重备份，仅由工作进程另行克隆 `model.named_buffers()` 到主机内存。整个过程里，Python 模型对象、张量指针和虚拟门牌号纹丝不动。
+3. **唤醒时“门牌不变、塞回新房”**：调用 `wake_up()` 时，分配器按原虚拟地址重新调用 `aclrtMallocPhysical` + `aclrtMapMem` 挂上新的物理 HBM 页。若是一级浅睡，立刻把主机锁页备份拷回设备（`v0.30.0`/`v0.32.0rc` 拷回后立即置 `None` 释放主机锁页内存，而 **`v0.34.0+` 改为醒后保留该主机备份以供后续休眠周期复用**，直到被丢弃或释放——共址强化学习部署须在活跃推理期预留这份宿主机内存）；若是二级深睡，权重池里拿到的只是“有空间、无有效内容”的空房间，等待训练端原地写入新权重，而键值缓存池拿到的同样是清空后的新空间（不保证每字节清零），旧缓存上下文不再保留。
 
-这下也能一眼看懂**为什么 `expandable_segments:True` 会和睡眠模式势不两立**：在普通在线推理里，`expandable_segments:True` 让 PyTorch 默认缓存分配器自己动态拼接可伸缩的虚拟地址段来减少碎片（详见[昇腾运行时与调优](ascend-runtime-and-tuning.md)）；但 `CaMemAllocator` 需要亲自掌握每一块显存的 `aclrtMapMem` / `aclrtUnmapMem` 虚实映射句柄，两套虚拟内存管理机制在底层互不相容，因此 `CaMemAllocator` 初始化时会直接断言拒绝含 `expandable_segments:True` 的环境。特别要留神一个常见坑：**单开 `--enable-sleep-mode` 时框架只会跳过自动注入，不会清理你自己在终端里手工导出的 `expandable_segments:True`**；只有开启 `rl_config.enabled: true` 时，框架才会自动剥离该项、顺手把 `weight_nz_mode` 清零并打开开发模式环境变量 `VLLM_SERVER_DEV_MODE=1`。
+这下也能一眼看懂**为什么 `expandable_segments:True` 会和睡眠模式势不两立**：在普通在线推理里，`expandable_segments:True` 让 PyTorch 默认缓存分配器自己动态拼接可伸缩的虚拟地址段来减少碎片（详见[昇腾运行时与调优](ascend-runtime-and-tuning.md)）；但 CaMemAllocator 需要亲自掌握每一块显存的 `aclrtMapMem` / `aclrtUnmapMem` 虚实映射句柄，两套虚拟内存管理机制在底层互不相容，因此 CaMemAllocator 初始化时会直接抛出 `AssertionError` 拒绝含 `expandable_segments:True` 的环境。特别要留神一个常见坑：**单开 `--enable-sleep-mode` 时框架只会跳过自动注入，不会清理你自己在终端里手工导出的 `expandable_segments:True`**；只有开启 `rl_config.enabled: true` 时，框架才会在平台配置阶段调用 `_disable_expandable_segments()` 自动剥离该项、顺手把 `weight_nz_mode` 清零并打开开发模式环境变量 `VLLM_SERVER_DEV_MODE=1`。
 
 ## 一级浅睡与二级深睡：显存账、分阶段唤醒与额外清理
 
@@ -160,10 +163,11 @@ file: sleep-mode-fig-levels-and-wakeup
 
 官方入门冒烟示例用小模型 `Qwen2.5-0.5B-Instruct` 做最小验收：先记下建引擎前的卡上初始占用基线，再检查一级浅睡后“卡上总占用 − 初始基线”小于 **`1 GiB`**（`1,073,741,824 B`）且唤醒前后同提示词输出一致——注意这是入门示例的验收门槛，不能当成大模型的通用残留承诺。
 
-为了看清真实生产尺寸的表现，我们在单卡 `Ascend 910B3`（`v0.30.0`，完整实测档案见[Ascend 910B3 真机实测基线](../sources/ascend-910b3-measured-baseline.md)）上对 `Qwen3-8B`（`BF16`，16 位脑浮点）做了五阶段对照实测，并把两条最容易困惑工程师的现场机制一次拆透：
+为了看清真实生产尺寸的表现，我们在单卡 `Ascend 910B3`（`v0.30.0`，完整实测档案见[Ascend 910B3 真机实测基线](../sources/ascend-910b3-measured-baseline.md)）上对 `Qwen3-8B`（`BF16`，16 位脑浮点）做了五阶段对照实测，并把三条最容易困惑工程师的现场机制一次拆透：
 
-1. **为什么 BF16 模型原本没转分形排布，唤醒却照样报 `FRACTAL_NZ` 错？** 先分清“张量真格式”和“守卫查什么”：在非 310P 设备上，普通 `BF16 / FP16` 权重只有在 `weight_nz_mode == 2` 时才会转为昇腾硬件友好的分形分块排布（`FRACTAL_NZ`），默认的 `weight_nz_mode == 1` 只转量化权重，所以 `Qwen3-8B` 的 BF16 权重其实一直保持普通行优先排布（`ND`）。但 `NPUWorker.wake_up()` 并不检查张量的实际布局，而是直接读配置项 `if nz_mode:`——只要非零就直接抛 `ValueError`（未改配置对照实测中，一级浅睡耗时 `16.593 s`、释放 `48.37 GiB`、工作进程报剩余 `3.02 GiB`，但在唤醒瞬间被该守卫拦截）。因此，对 BF16 模型显式设 `'{"weight_nz_mode": 0}'`（或开启 `rl_config.enabled: true`）**不会损失任何在线计算布局优化**。
-2. **显式设 `weight_nz_mode=0` 后的五阶段真机账本**（主机进程树常驻物理内存记作 **RSS**）：
+**① 为什么 BF16 模型原本没转分形排布，唤醒却照样报 `FRACTAL_NZ` 错？** 先分清“张量真格式”和“守卫查什么”：在非 310P 设备上，普通 `BF16 / FP16` 权重只有在 `weight_nz_mode == 2` 时才会转为昇腾硬件友好的分形分块排布（`FRACTAL_NZ`），默认的 `weight_nz_mode == 1` 只转量化权重，所以 `Qwen3-8B` 的 BF16 权重其实一直保持普通行优先排布（`ND`）。但 `NPUWorker.wake_up()` 并不检查张量的实际布局，而是直接读配置项 `if nz_mode:`——只要非零就直接抛 `ValueError`（未改配置对照实测中，一级浅睡耗时 `16.593 s`、释放 `48.37 GiB`、工作进程报剩余 `3.02 GiB`，但在唤醒瞬间被该守卫拦截）。因此，对 BF16 模型显式设 `'{"weight_nz_mode": 0}'`（或开启 `rl_config.enabled: true`）**不会损失任何在线计算布局优化**。
+
+**② 显式设 `weight_nz_mode=0` 后的五阶段真机账本**（主机进程树常驻物理内存记作 **RSS**）：
 
 | 实测检查点（单卡 `Qwen3-8B` BF16，`weight_nz_mode=0`） | `npu-smi` 板级显存占用 | 扣除初始空载基线差值 | 主机进程树 RSS | 耗时与输出校验 |
 | --- | ---: | ---: | ---: | --- |
@@ -174,7 +178,8 @@ file: sleep-mode-fig-levels-and-wakeup
 | 阶段 4：二级深睡（丢弃全部池） | `6,210 MB`（`6.064 GiB`） | **`2.692 GiB`**（`+2,757 MB`） | `8.200 GiB` | `sleep(level=2)` **`4.334 s`**（仅测卸载） |
 
 读这份真机账本要守住两条口径边界：第一，**`2.482 s` 唤醒比 `95.830 s` 冷启动快 `38.61×`**，比的是“保壳热唤醒重映射并拷回权重”与“从零启动（含导包、加载、试跑与录图）”；第二，`npu-smi` 睡后显示的 `6,211 MB`（`6.065 GiB`）是整卡板级总占用，扣除建引擎前原本就占着的 `3,453 MB` 空载基线后，本引擎净残留为 **`2.693 GiB`（`2,758 MB`）**（前提是同卡无其他进程中途增减分配），既不能把整张卡的 `6.065 GiB` 全算成框架开销，也不能直接照搬为多卡每卡残留。
-3. **与同机多实例权重共享快启（[RFork](rfork.md)）互斥**：开启 `--enable-sleep-mode` 时，`RFork` 的可变权重安全检查 `mutable_weights_bypass_reason()` 会直接返回 `"sleep mode"`，随后打印告警并自动回退至默认加载器——即使把 `weight_nz_mode` 设为 `0`，也不会恢复 `RFork` 的显存直借传输。
+
+**③ 与同机多实例权重共享快启（[RFork](rfork.md)）互斥**：开启 `--enable-sleep-mode` 时，`RFork` 的可变权重安全检查 `mutable_weights_bypass_reason()` 会直接返回 `"sleep mode"`，随后打印告警并自动回退至默认加载器——即使把 `weight_nz_mode` 设为 `0`，也不会恢复 `RFork` 的显存直借传输。
 
 ## 跨机专家并行怎样协调休眠与唤醒
 
@@ -182,69 +187,77 @@ file: sleep-mode-fig-levels-and-wakeup
 1. **全局暂停共识与恢复同步屏障**：不能让一台机器先睡下去、另一台还在跑步进，否则跨机集合通信会立刻超时挂死。引擎核心通过跨 DP 组的暂停共识（先排空或中止所有在途请求，再统一冻结调度）与恢复屏障（全部 DP 组恢复就绪后才重新放行）保证全集群同进同出。
 2. **多卡通信组保底与环境变量统一**：所有节点必须同步剔除 `expandable_segments:True` 并对齐 `weight_nz_mode=0`；若叠加开启 `rl_config.sleep_mode_extra_cleanup` 销毁业务通信组，多卡在拆除前会先创建并同步 `sleep_lifecycle_anchor` 锚点通信组，直到 `kv_cache` 阶段完成业务组、专家路由运行态与静态计算图重建后才释放该锚点（历史双机 `GLM-5.3-Flash` `EP16` 的未启用默认配置与改造边界详见[GLM-5.3-Flash 分册六：双机专家并行与睡眠模式边界](glm-5-3-flash-ascend-runtime.md#双机专家并行与睡眠模式边界)）。
 
-## 生产边界与防坑速查表
+## 常见场景的 Sleep Mode 部署与操作配方
 
-上线或接入强化学习框架前，建议先用[配置体检器](#/tools?tab=doctor)核验环境变量与 `rl_config` 冲突，并在[双路主机内存与显存 3D 视图](#/hardware?level=2)确认宿主机内存条容量足以承接一级浅睡权重备份：
+上线或接入强化学习框架前，先按「独立推理按需让卡」与「RL 训推同卡闭环」二选一，直接复制对应命令（均遵守每段仅一条启动命令，管理端点请仅暴露于受控内网/训练网）：
 
-| 常见误解或生产陷阱 | 真实代码行为与底层边界 | 推荐处理策略 |
-| --- | --- | --- |
-| “开了 `--enable-sleep-mode`，闲着就会自动睡” | 启动开关仅把权重与缓存装进睡眠专用池，并不会自动触发休眠 | 须由外部控制器显式调用 `/sleep` 或 `llm.sleep()` 切换状态 |
-| “在 JSON 请求体里传 `{"level": 2}` 就能二级深睡” | `/sleep` 路由只读取 URL 查询参数 `level`，JSON 请求体会被静默忽略并退回默认 `level=1` | 务必写成 `POST /sleep?level=2`（配合 `mode=wait` 同样走查询参数） |
-| “终端里残留 `expandable_segments:True` 框架会自动删” | 仅传 `--enable-sleep-mode` 只跳过自动注入，不会清除手工导出的冲突键，建池直接断言失败 | 启动前显式 `unset` 或剔除该项，或直接启用自动剥离它的 `rl_config.enabled: true` |
-| “二级唤醒 `weights` 后显存涨回来了就能直接推理” | 重绑物理页只恢复空壳与 `buffers`，旧权重已丢弃；若提前唤醒 `kv_cache` 会放行流量读到脏数据 | 严守三步序：`wake_up(["weights"])` → 外部重载新权重 → `wake_up(["kv_cache"])` |
-| “睡完觉整张卡显存应该归零” | 基本睡眠只归还睡眠池内的权重与缓存；池内持久元数据、池外上下文与其他进程显存照常保留 | 用“睡后总占用 − 启动前空载基线”核算净残留；极度缺显存再按需开额外清理 |
-| “唤醒传了单数 `tags=weight` 返回 200 就是醒了” | 执行器对无效标签只打 `warning` 后直接返回，不会抛 HTTP 500 | 标签必须用复数 `weights` 或 `kv_cache`，调用后核对 `/is_sleeping` 与输出 |
+**配方 A：单卡在线服务开启 Sleep Mode（避开 `expandable_segments` 与 `FRACTAL_NZ` 唤醒报错）**
 
-## 对照源码
-
-### 怎么开
-
-离线推理通过 `LLM(..., enable_sleep_mode=True)` 开启，在线服务通过 `--enable-sleep-mode` 开启，在 `v0.30.0` 主基线默认均为 `False` [C3][C5]。底层分配器依赖 `AscendCL` 扩展，按官方安装指南从源码编译即可（旧版环境变量 `COMPILE_CUSTOM_KERNELS=1` 仅针对早于 `v0.12.0rc1` 的历史版本）[S1]。以下为对齐 `v0.30.0`（与上文单卡 `Ascend 910B3` `Qwen3-8B` 实测口径一致）的在线一级浅睡与二级深睡操作流程 [S2][C4]：
+单开 `--enable-sleep-mode` 时框架**不会**清除终端里手工导出的 `expandable_segments:True`，且 `v0.30.0` 下哪怕纯 `BF16` 模型在唤醒时也检查 `weight_nz_mode`，因此必须先 `unset PYTORCH_NPU_ALLOC_CONF` 并显式清零 `weight_nz_mode`：
 
 ```bash
+export ASCEND_RT_VISIBLE_DEVICES=0
 export VLLM_WORKER_MULTIPROC_METHOD=spawn
 export VLLM_SERVER_DEV_MODE=1
 unset PYTORCH_NPU_ALLOC_CONF
 vllm serve Qwen/Qwen3-8B \
-  --enable-sleep-mode --additional-config '{"weight_nz_mode": 0}'
+  --enable-sleep-mode \
+  --gpu-memory-utilization 0.80 \
+  --additional-config '{"weight_nz_mode": 0}' \
+  --port 8000
+```
 
-# 仅在受控内网/训练网开放管理端点；参数均通过 URL 查询串传入
-# 1) 一级浅睡与整机唤醒
-curl -X POST 'http://127.0.0.1:8000/sleep?level=1'
+**配方 B：强化学习训推同卡一键配置（`rl_config.enabled: true` 自动剥离冲突项）**
+
+开启 `rl_config.enabled: true` 后，框架会自动调用 `_disable_expandable_segments()` 剥离 `expandable_segments`、将 `weight_nz_mode` 强制清零并注入 `VLLM_SERVER_DEV_MODE=1`；若训练端极度缺显存、连池外通信组与计算图工作区都要腾出，再将 `sleep_mode_extra_cleanup` 设为 `true`（默认可先保持 `false` 减少重建耗时）：
+
+```bash
+export ASCEND_RT_VISIBLE_DEVICES=0
+export VLLM_WORKER_MULTIPROC_METHOD=spawn
+vllm serve Qwen/Qwen3-8B \
+  --enable-sleep-mode \
+  --gpu-memory-utilization 0.80 \
+  --additional-config '{"rl_config": {"enabled": true, "sleep_mode_extra_cleanup": false}}' \
+  --port 8000
+```
+
+**配方 C：一级浅睡、二级深睡与分阶段唤醒 HTTP 控制序列（URL 查询串 + 状态核验）**
+
+`/sleep` 与 `/wake_up` 的所有参数均通过 **URL 查询串**传入（JSON 请求体会被静默忽略）；默认 `mode=abort` 立即中止在跑请求，在线服务如需等在途请求吐完再睡改为 `mode=wait`，仅暂停调度不放显存用 `level=0`（对应 `wake_up?tags=scheduling`）：
+
+```bash
+# 1) 一级浅睡（权重备份主机锁页内存，清空 KV 池）与整机热唤醒
+curl -X POST 'http://127.0.0.1:8000/sleep?level=1&mode=wait'
 curl 'http://127.0.0.1:8000/is_sleeping'
 curl -X POST 'http://127.0.0.1:8000/wake_up'
 
-# 2) 二级深睡与分阶段唤醒（标签须为复数 weights / kv_cache）
+# 2) 二级深睡（丢弃 weights 与 kv_cache 两池，仅存 named_buffers）与三步分阶段唤醒
 curl -X POST 'http://127.0.0.1:8000/sleep?level=2'
 curl -X POST 'http://127.0.0.1:8000/wake_up?tags=weights'
-# 此处经由 collective RPC（广播远程调用）或权重传输引擎向各 Worker 灌入兼容新权重
+# 此处经由 collective RPC 或权重传输引擎向各 Worker 原地灌入兼容新权重
 curl -X POST 'http://127.0.0.1:8000/wake_up?tags=kv_cache'
 ```
 
-开发模式（`VLLM_SERVER_DEV_MODE=1`）决定是否挂载管理端点，睡眠开关决定是否启用专用显存池，两者职责独立。`/sleep` 默认 `mode=abort`，在线服务需要等待在途请求自然排空时改用 `mode=wait`（进程内引擎不支持该模式）；仅暂停调度的 `level=0` 对应使用 `wake_up(tags=["scheduling"])` 恢复 [C6][C7]。
+离线 Python 推理通过 `LLM(..., enable_sleep_mode=True, additional_config={"weight_nz_mode": 0})` 开启，对应 `llm.sleep(level=1)` / `llm.wake_up()`（离线进程内引擎不支持 `mode=wait` 排空；旧环境变量 `COMPILE_CUSTOM_KERNELS=1` 仅面向早于 `v0.12.0rc1` 的历史版本）。验证释放量与一致性时，用 `torch.npu.mem_get_info()` 记录睡前/睡后/醒后占用，并核对工作进程日志 `Sleep mode (level=%s) freed %.2f GiB memory, %.2f GiB memory is still in use.`（反映整卡前后差值，受同卡其他进程影响）以及唤醒前后同提示词的生成输出。
 
-### 会报什么错
+## 生产边界与防坑速查表
 
-下表列出 `v0.30.0` 主基线（`vllm-ascend@c09d3e20` 与 `vllm@ced6857a`）最常见的五类报错与告警原文：
+按「启动/唤醒硬炸雷 → 静默失效与主机内存陷阱 → 运行期约束与不适用场景」三级整理上线前必须逐条核销的高危边界（可用[配置体检器](#/tools?tab=doctor)一键检查环境变量与 `rl_config` 冲突，并在[双路主机内存与显存 3D 视图](#/hardware?level=2)确认宿主机内存条容量足以承接一级浅睡权重备份）：
 
-| 阶段与触发条件 | 报错/告警原文与源码位置 | 应如何处理 |
+| 级别与场景 | 真实代码行为、报错原文与底层边界 | 工程排查与处置 |
 | --- | --- | --- |
-| 创建睡眠分配器时，环境含冲突选项 | `Expandable segments are not compatible with memory pool. Please track https://github.com/pytorch/pytorch/issues/147851 for the latest updates.`（`vllm_ascend/device_allocator/camem.py:153-157`）[C11] | 清除 `PYTORCH_NPU_ALLOC_CONF` 中的 `expandable_segments:True`，或开启 `rl_config.enabled` [C14] |
-| 同一工作进程已有睡眠池占用，又加载另一实例 | `Sleep mode can only be used for one instance per process.`（`vllm_ascend/worker/worker.py:857`）[C10] | 使用独立进程，不共用单例睡眠池 |
-| 唤醒时 `weight_nz_mode` 非零 | `FRACTAL_NZ mode is enabled. This may cause model parameter precision issues in the RL scenarios. Please set weight_nz_mode=0 via --additional-config, or enable additional_config.rl_config (enabled: true) which disables NZ automatically.`（`worker.py:279-286`）[C9][M17] | 启动时显式设 `weight_nz_mode=0` 或开 `rl_config.enabled`；普通 BF16 权重在默认 `mode=1` 下本不转 NZ（`utils.py:373-387`）[C15] |
-| 睡前后测得的可用显存差为负 | `Memory usage increased after sleeping.`（`worker.py:270`） | 排查同卡其他进程、未同步在途任务或外部显存分配 |
-| 唤醒传入未知标签（如单数 `weight`） | 仅告警返回：`Tag %s is not in sleeping tags %s`（`vllm/v1/executor/abstract.py:356-360`）[C8] | 核对标签拼写（须为 `weights` / `kv_cache`）与 `/is_sleeping` 状态 |
+| **🔴 启动硬断言：环境残留 `expandable_segments:True`** | 仅传 `--enable-sleep-mode` 只跳过框架自动注入，不会清除终端里手工导出的冲突项；建池即抛 `AssertionError: Expandable segments are not compatible with memory pool. Please track https://github.com/pytorch/pytorch/issues/147851 for the latest updates.` | 启动前显式 `unset PYTORCH_NPU_ALLOC_CONF`（或剔除该键），或直接开启会自动调用 `_disable_expandable_segments()` 的 `rl_config.enabled: true` |
+| **🔴 唤醒硬拦截：`v0.30.0` 下 `weight_nz_mode != 0`** | `NPUWorker.wake_up()` 不检查张量实际格式而直接读配置项，非零即抛 `ValueError: FRACTAL_NZ mode is enabled. This may cause model parameter precision issues in the RL scenarios...`（即使纯 `BF16` 权重在默认 `mode=1` 下本未转 NZ）；`v0.34.0+` 仅在唤醒或丢弃含 `weights` 时校验，纯 `kv_cache` 唤醒放行 | 启动时显式传 `--additional-config '{"weight_nz_mode": 0}'`，或启用会自动将其清零的 `rl_config.enabled: true` |
+| **🔴 脏数据炸雷：二级深睡唤醒 `weights` 后未重载即唤醒 `kv_cache`** | 重绑物理页只恢复空壳与 `named_buffers`，旧权重已丢弃；引擎在全部标签唤醒后立刻放行调度，若跳过重载直接醒 `kv_cache`（或不带标签全醒），请求将读到未初始化脏显存吐出乱码 | 严守三步序：`wake_up?tags=weights` → 经 collective RPC / 权重传输引擎灌入兼容新权重 → `wake_up?tags=kv_cache`；切勿凭早期 HTTP 200 抢跑 |
+| **🟠 静默失效：JSON 体传参、单数标签或以为“开了开关就会自动睡”** | `--enable-sleep-mode` 只把张量装入专用池，不会自动休眠；`/sleep` 只读 URL 查询串，JSON 体 `{"level": 2}` 被静默忽略退回 `level=1`；`/wake_up` 传单数 `tags=weight` 仅打告警 `Tag %s is not in sleeping tags %s` 并返回 HTTP 200 | 显式调用 `POST /sleep?level=2` 与复数 `tags=weights` / `tags=kv_cache`，交接前核对 `/is_sleeping` 与输出 |
+| **🟠 主机内存陷阱：`v0.34.0+` 醒后保留主机锁页备份与对齐放大** | 主机锁页备份按分配器实际对齐字节数申请（非仅按参数量估算）；`v0.30.0`/`v0.32.0rc` 醒后立刻释放主机备份，但 **`v0.34.0+` 醒后默认保留 `cpu_backup_tensor` 供后续休眠周期复用**，共址 RL 活跃推理期主机内存常驻增加一份权重 | 升级 `v0.34.0+` 后按“权重对齐字节 × 本机卡数”在宿主机常驻内存里预留长期裕量，无需保留时优先用二级深睡或 `discard()` |
+| **🟡 单进程单例、负释放断言与生态互斥** | 同进程加载第二个睡眠实例抛 `Sleep mode can only be used for one instance per process.`；睡前后可用显存差为负抛 `Memory usage increased after sleeping.`；同时开启 `--enable-sleep-mode` 时 [RFork](rfork.md) 安全检查返回 `"sleep mode"` 自动回退默认加载器；基本睡眠只归还池内权重与缓存，池内持久项与池外上下文照常保留 | 一进程一实例；用“睡后整卡占用 − 启动前空载基线”核算净残留；多卡极度缺显存再按需开 `sleep_mode_extra_cleanup`（额外承担重建通信组与重录图耗时）；**持续在线推理或训推物理分卡场景保持默认关闭** |
 
-### 开销和什么时候别开
-
-验证释放量与一致性时，用 `torch.npu.mem_get_info()` 记录睡前、睡后与唤醒后的卡上占用，对照工作进程日志 `Sleep mode (level=%s) freed %.2f GiB memory, %.2f GiB memory is still in use.`（`worker.py:272-277`）以及相同输入的生成文本。该日志反映整卡前后差值，同卡其他进程的分配变动会直接影响读数。
-
-主机锁页备份按分配器实际对齐字节数申请，而非仅按参数量估算；一级浅睡支付睡前与醒后两趟设备↔主机搬运，二级深睡则转为支付外部重载权重成本。基本睡眠还会触发 Python 垃圾回收与设备空闲缓存清理；开启额外清理后需额外承担业务通信组重建与计算图重捕获耗时（见[vLLM-Ascend 用于 RL](vllm-ascend-for-rl.md)）。若业务为持续在线推理、仅短暂空闲，或训练与推理本来就部署在物理隔离的不同卡上，开启睡眠模式反而引入无谓搬运延迟，应保持默认关闭。
+## 对照源码
 
 ### 源码位置
 
-- **官方特性指南与实测标本**：`vllm-ascend@c09d3e20` 官方指南（来源 1–2）给出两档语义、额外清理与 `Qwen2.5-0.5B-Instruct` 冒烟验证；单卡 `Ascend 910B3` `Qwen3-8B` 未关 NZ 守卫报错标本与五阶段实测账本见来源 17–18 [M18]。
-- **上游开关、路由、引擎调度与执行器**：`vllm@ced6857a` 的 `config/model.py#L342-L344`（默认关）、`api_router.py#L21-L48`、`entrypoints/llm.py#L803-L842`、`v1/engine/core.py#L879-L938`（全部标签唤醒才恢复调度）与 `#L1918-L2127`（`abort/wait/keep` 与 DP 组共识屏障）、`v1/executor/abstract.py#L337-L376`。
-- **昇腾工作进程、虚实解绑与生态边界**：`vllm-ascend@c09d3e20` 的 `worker/worker.py#L247-L304` 与 `#L850-L866`、`device_allocator/camem.py#L135-L256`、`csrc/camem_allocator.cpp#L49-L197`（`aclrtReserveMemAddress` / `aclrtMallocPhysical` / `aclrtMapMem` / `aclrtUnmapMem` / `aclrtFreePhysical`）[C12]、`device_allocator/sleep_mem_optimized.py#L48-L225`（`sleep_lifecycle_anchor` 锚点保活）[C13]、`ascend_config.py#L363-L394`、`utils.py#L373-L387` 与 `model_loader/rfork/safety.py#L9-L18`（启用睡眠时返回 `"sleep mode"` 回退默认加载）[C16]。
-
-**待核与边界：** 正文每卡 `6 GiB → 1 GiB → 3 GiB → 6 GiB` 空间交接为教学示意假设 [A] 与分配器池边界推导 [D]；单卡 `Ascend 910B3` 已实测 `Qwen3-8B` 一级浅睡唤醒耗时、板级净残留与输出一致性，但二级深睡仅实测到卸载（`4.334 s`），重载新权重后的端到端耗时与输出一致性及多机 MoE 跨机休眠实测仍有待补充 [I]。
+- **官方特性指南与 `910B3` 真机标本**：`vllm-ascend@c09d3e20` 官方指南给出了两档语义、额外清理与 `Qwen2.5-0.5B-Instruct` 冒烟口径 [S1][S2]；单卡 `Ascend 910B3` `Qwen3-8B` 五阶段实测账本（冷启动 `95.830 s` vs 一级唤醒 `2.482 s`、`55,740 → 6,211 MB`、净残留 `2.693 GiB`）与未关 NZ 守卫完整报错日志标本见 [Ascend 910B3 真机实测基线](../sources/ascend-910b3-measured-baseline.md) [M17][M18]。
+- **上游开关、管理路由、引擎调度与执行器**：`vllm@ced6857a` 的 `enable_sleep_mode` 默认值见 `vllm/config/model.py#L342-L344` [C3]，HTTP 管理端点（URL 查询串 `level`/`mode`/`tags` 与 `/is_sleeping`）见 `vllm/entrypoints/serve/dev/sleep/api_router.py#L21-L48` [C4]，引擎核心全标签唤醒放行调度守卫见 `vllm/v1/engine/core.py#L879-L938` [C6]，执行器无效标签告警与分标签状态跟踪见 `vllm/v1/executor/abstract.py#L337-L376` [C8]（离线入口 `LLM.sleep`/`wake_up` 与 DP 暂停共识屏障见来源 5、7）。
+- **昇腾工作进程、虚实解绑与配置守卫**：`vllm-ascend@c09d3e20` 的 `NPUWorker.sleep`/`wake_up` 与 `FRACTAL_NZ` 唤醒守卫见 `vllm_ascend/worker/worker.py#L247-L304` [C9]，CaMemAllocator `expandable_segments:True` 硬断言与两池全量解除 HBM 映射/按 `offload_tags` 主机备份实现见 `vllm_ascend/device_allocator/camem.py#L135-L256` [C11]，AscendCL 底层虚实映射（`aclrtReserveMemAddress` / `aclrtMallocPhysical` / `aclrtMapMem` / `aclrtUnmapMem` / `aclrtFreePhysical`）见 `csrc/camem_allocator.cpp#L49-L197` [C12]，`sleep_lifecycle_anchor` 锚点保活见 `vllm_ascend/device_allocator/sleep_mem_optimized.py#L48-L225` [C13]，`rl_config.enabled` 自动清零 `weight_nz_mode`、剥离冲突段与注入开发模式见 `vllm_ascend/ascend_config.py#L363-L394` [C14]，非睡眠自动注入与 `_disable_expandable_segments()` 见 `vllm_ascend/platform.py#L1445-L1481` [C19]，RFork 安全回退 `"sleep mode"` 见 `vllm_ascend/model_loader/rfork/safety.py#L9-L18` [C16]（单进程单例断言与 `weight_nz_mode` 实际转排布策略见来源 10、15）。
+- **推导、示意与版本切片**：正文每卡 `6 GiB → 1 GiB → 3 GiB → 6 GiB` 空间交接为教学示意假设 [A] 与分配器池边界推导 [D]；单卡 `Ascend 910B3` 已实测 `Qwen3-8B` 一级浅睡唤醒耗时、板级净残留与输出一致性，但二级深睡仅实测到卸载（`4.334 s`），重载新权重后的端到端耗时、输出一致性及多机 MoE 跨机休眠实测仍有待补充 [I]。`v0.30.0` → `v0.32.0rc` → `v0.34.0` → `main` 四版本演进矩阵（含 `sleep_preserve_parameter_names`、`sleep_mode_backend`、醒后主机锁页备份复用、纯 KV 唤醒放行 NZ 与 MRV2 缩放缓存恢复）详见上方版本切片。

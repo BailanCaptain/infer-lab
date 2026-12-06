@@ -69,9 +69,9 @@ pins:
     symbols: [AscendFp8Config, _verify_block_quantization]
   - source: vllm-ascend@c09d3e20:vllm_ascend/quantization/methods/w8a8/fp8_block.py#L124-L260
     symbols: [AscendFp8BlockLinearMethod, _supports_mx_regroup, _is_absorbed_by_attention, resolve_block_scales]
-  - source: vllm-ascend@7f89bbb5:vllm_ascend/quantization/configs/fp8_config.py#L24-L39
+  - source: vllm-ascend@4fdaeb39:vllm_ascend/quantization/configs/fp8_config.py#L24-L39
     symbols: [_require_fp8_weight_matmul]
-  - source: vllm-ascend@7f89bbb5:vllm_ascend/platform.py#L565-L578
+  - source: vllm-ascend@4fdaeb39:vllm_ascend/platform.py#L565-L578
     symbols: [QuantizationBackendFamily, AscendFp8Config, AscendModelSlimConfig310]
-  - source: vllm-ascend@7f89bbb5:vllm_ascend/device/hardware_profile.py#L477-L496
+  - source: vllm-ascend@4fdaeb39:vllm_ascend/device/hardware_profile.py#L477-L496
     symbols: [_310P, QuantizationBackendFamily, COMPATIBILITY]

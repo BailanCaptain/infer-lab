@@ -5,9 +5,9 @@ versions:
   - releases/v0.32.0rc
   - releases/v0.34.0
   - main
-updated: "2026-12-02"
+updated: "2026-12-06"
 summary: >-
-  四版本均坚持 Pydantic extra="forbid" 严格解析与 VLLM_ASCEND_ENABLE_FLASHCOMM1 唯一环境变量逻辑或兜底；持续推进环境变量减法（envs.py 14 → 12 → 11 条）与强类型子配置加法（12 → 14 → 16 项），并于 v0.34.0 移除 profiling_chunk_config 与 dynamic_spec_config。
+  四版本均坚持 Pydantic extra="forbid" 严格解析与 VLLM_ASCEND_ENABLE_FLASHCOMM1 唯一环境变量逻辑或兜底；持续推进环境变量减法（envs.py 14 → 12 → 11 条）与强类型子配置演进（12 → 14 → 16 → main 收口为 15 项），v0.34.0 移除 profiling_chunk_config 与 dynamic_spec_config，main 移除 kv_trace 并新增容错超时字段 operator_timeout_ms 与 npu_op_timeout_seconds。
 matrix:
   - aspect: Pydantic 解析与未知键策略
     cells:
@@ -26,7 +26,7 @@ matrix:
       releases/v0.30.0: "`12` 组：`compilation/fusion/warmup`、`eplb`、`rejection_sampler`、`rl_config`、`xlite_graph`、`finegrained_tp`、`scheduler`、`dynamic_spec_config`、`sparse_kv_offload_config`（`Any`）、`kvpp_config`"
       releases/v0.32.0rc: "扩至 `14` 项：新增 `runtime_config`（`Any`）与仅在 `32rc` 出现的 `b1_paged_verify_config` [C2]"
       releases/v0.34.0: "扩至 `16` 项：移除 `dynamic_spec_config` 与 `b1_paged_verify_config`，新增 `shared_engram`、`kv_trace`、`quantized_all_reduce_config`、`expert_offload_config`"
-      main: "同 `v0.34.0`，维持 `16` 项（15 组业务子配置 + `runtime_config`）[C8]"
+      main: "收口为 `15` 项（移除 `kv_trace`，保留 14 组业务子配置 + `runtime_config`），并新增容错超时字段 `operator_timeout_ms` / `npu_op_timeout_seconds` [C8]"
   - aspect: envs.py 环境变量收口
     cells:
       releases/v0.30.0: "`14` 条（`3` 条带 `VLLM_ASCEND_` 前缀：`ENABLE_BATCH_MEMCPY`、`KVPOOL_RANGE_DEBUG`、`ROPE_UB_SIZE_KB`）[D]"
@@ -48,10 +48,10 @@ sources:
   - "vllm-ascend@8b228fa5:vllm_ascend/ascend_config.py#L580-L682"
   - "vllm-ascend@8b228fa5:vllm_ascend/envs.py#L31-L80"
   - "vllm-ascend@8b228fa5:vllm_ascend/platform.py#L574-L645"
-  - "vllm-ascend@7f89bbb5:vllm_ascend/ascend_config.py#L660-L895"
-  - "vllm-ascend@7f89bbb5:vllm_ascend/envs.py#L51-L95"
-  - "vllm-ascend@7f89bbb5:vllm_ascend/platform.py#L758-L835"
-  - "vllm-ascend@9228f19e:vllm_ascend/ascend_config.py#L660-L895"
+  - "vllm-ascend@4fdaeb39:vllm_ascend/ascend_config.py#L660-L895"
+  - "vllm-ascend@4fdaeb39:vllm_ascend/envs.py#L51-L95"
+  - "vllm-ascend@4fdaeb39:vllm_ascend/platform.py#L758-L835"
+  - "vllm-ascend@d9945916:vllm_ascend/ascend_config.py#L675-L915"
 verified:
   - releases/v0.30.0
   - releases/v0.32.0rc

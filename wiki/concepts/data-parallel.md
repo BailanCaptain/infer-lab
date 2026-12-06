@@ -11,8 +11,7 @@ legacyAnchors:
   双机-16-卡混合部署dp2-宽度对齐与空闲陪跑: 双机 16 卡 DP2×TP8 三维走读：请求的整条派组与组内执行
   每台机器一个-dp-组与一步五站推进: 双机 16 卡 DP2×TP8 三维走读：请求的整条派组与组内执行
 summary: >-
-  DP 把整条请求分给不同执行组独立排队调度。标准稠密模型（如 Qwen3-8B DP=2）各组自持完整权重、零跨组通信且无需陪跑；混合专家（MoE）模型（如
-  Qwen3-30B-A3B 多组扩展）的路由专家跨全部组只放一份，才触发每步宽度对齐与空闲组占位批陪跑。
+  拆解 vLLM 昇腾数据并行（DP）中独立多副本、稠密内置 DP 与 MoE 跨组 EP（含空闲组陪跑与步宽对齐）的本质区别，并对照 910B3 真机实测、排队阀门与跨机 RoCE 禁配边界。
 aliases:
   - Data Parallel
   - 数据并行
@@ -44,16 +43,18 @@ chapters:
   - '04'
 order: 30
 sources:
-  - 'vllm@ced6857a:vllm/config/parallel.py#L128-L165'
-  - 'vllm@ced6857a:vllm/config/parallel.py#L740-L805'
-  - 'vllm@ced6857a:vllm/engine/arg_utils.py#L2215-L2310'
-  - 'vllm@ced6857a:vllm/v1/engine/core.py#L1318-L1329'
-  - 'vllm@ced6857a:vllm/v1/engine/core.py#L1996-L2281'
-  - 'vllm@ced6857a:vllm/v1/engine/coordinator.py#L23-L55'
+  - 'vllm@ced6857a:vllm/config/parallel.py#L128-L1113'
+  - 'vllm@ced6857a:vllm/config/scheduler.py#L74-L114'
+  - 'vllm@ced6857a:vllm/engine/arg_utils.py#L2160-L2315'
+  - 'vllm@ced6857a:vllm/v1/engine/core.py#L935-L2285'
+  - 'vllm@ced6857a:vllm/v1/engine/coordinator.py#L23-L265'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/platform.py#L1086-L1115'
   - 'vllm-ascend@c09d3e20:vllm_ascend/utils.py#L1266-L1435'
   - 'vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L823-L884'
-  - 'vllm-ascend@c09d3e20:docs/source/user_guide/feature_guide/pipeline_parallel.md#L438-L440'
+  - 'vllm-ascend@c09d3e20:docs/source/user_guide/feature_guide/pipeline_parallel.md#L434-L441'
   - 'raw:sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md#L952-L1077'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/worker/worker.py#L1278-L1282'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L3909-L3985'
 verified:
   - releases/v0.30.0
 evidence: C
@@ -74,13 +75,15 @@ relations:
     kind: builds-on
     note: 路由专家跨全部 DP 组只放一份，正是 MoE 让各组无法独立运行并触发空闲陪跑的根源
 contradicts: []
-updated: '2026-12-03'
+updated: '2026-12-06'
 origin: gap
 rawSources:
   - >-
     raw/sha256-6301828dd37d1286329eea1c26e42e604f1d126e743d346e00820b0fdb7dc175.md
   - >-
     raw/sha256-9766ffa0dff16ec93855d88a4128e0016c8db8916074129633b4953322437448.md
+  - >-
+    raw/sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md
 ---
 
 **Data parallel（DP，数据并行）把整条请求分给不同的执行组，每组各自排队、各自按[连续批处理](continuous-batching.md)调度并维护独立的缓存池；请求一旦派定就全程留在同一组内，组内多卡仍可叠加张量并行（TP）合作计算。** 标准稠密模型的各组互不通信；而在混合专家（MoE）模型里，路由专家跨全部组只放一份，暂时没有请求的组也必须**陪跑**——即**空闲 DP 组提交占位输入，以便共同完成专家层的跨卡集合通信**。
@@ -92,6 +95,14 @@ rawSources:
 这里的**执行组**是一组计算卡加上管这组卡的引擎进程 `EngineCore`，进程里的 **scheduler（调度器）**决定每一步算哪些请求。请求先到**前端**（vLLM 接收 HTTP 请求、做分词的 API Server 进程；它不跑模型计算，只负责挑一组并把请求送进那组的 `EngineCore`）。每组有独立的等待队列、运行批次、请求状态和 [KV cache](kv-cache.md)（键值缓存，保存历史注意力键与值向量的显存池）；请求派到哪一组，就占用哪一组的显存池。
 
 和 [tensor parallel（TP，张量并行）](tensor-parallel.md)对照：TP 把**同一个请求**的一次矩阵乘切给几张卡合算，为的是装得下、算得快；DP 不切单条请求，而是把**不同的请求**分给不同的组，每组内部仍可用 TP 把矩阵分给多卡合作。
+
+在真实 8 卡机器上做架构选型前，先分清三种常被混为一谈的“多组跑法”：
+
+| 部署形态 | 典型拓扑示例（8 卡 `910B3`） | 权重归属与故障域 | 跨组通信与空闲陪跑 | 适用场景 |
+|---|---|---|---|---|
+| **独立多副本** | 2 个独立 `vllm serve`（各 4 卡 `TP4+EP4`），外置网关分流 | 每副本各自持有完整模型与全部 `128` 专家；**2 个独立故障域**，单副本重启不影响另一副本 | **零跨副本通信，零陪跑** | 4 卡已装得下且 KV 够用，追求最低单请求延迟与故障隔离 |
+| **稠密模型内置 DP** | 单个 `vllm serve` 跑 `Qwen3-8B`（`DP=2, TP=1`） | 启动期调用 `reconfigure_for_independent_dp_rank()` 隔离为 2 个完整副本，共享同一个 `API Server` 入口与排队阀门 | **零跨 DP 通信，零陪跑** | 稠密模型想用一个服务端点管理多副本，由 vLLM 内置做负载打分 |
+| **MoE 内置 `DP + EP`** | 单个 `vllm serve` 跑 `Qwen3-30B-A3B`（`DP=2+TP=4+EP=8`） | **不是两份完整副本**：每组仅持有 `64/128` 个路由专家（单卡 `16` 个），**全部 8 卡合为 1 个 EP8 故障域** | 每步 `gloo` 对齐宽度/图模式 + 跨组 MoE 通信 + 空闲组 `execute_dummy_batch` 陪跑 | 单组显存装不下或急需摊薄单卡专家权重（`14.27 → 7.52 GiB`）以换取超大 KV 容量（`3.95M tokens`） |
 
 ## 落到标准部署：Qwen3-8B 稠密 DP=2（零同步、零陪跑）
 
@@ -127,7 +138,7 @@ file: data-parallel-basics
 
 ## MoE 模型里，两组为什么不能各跑各的？
 
-**一旦换成混合专家（MoE）模型（如 `Qwen3-30B-A3B` 按 `DP × TP` 扩展并开启专家并行 EP），注意力层和门控打分仍是每组一份、各算各的请求；路由专家却只放一份，摊在所有组的卡上。** 于是任何一组算到 MoE 层，都要别的组同时到场参加跨组 MoE 集合通信（按昇腾硬件策略、是否挂载低秩微调 LoRA 与 EP 规模，在全收集 `ALLGATHER` + 归约分散 `Reduce-Scatter`、通算融合算子 **MC2**［把派发、专家计算与收回流水重叠的昇腾融合算子］或点对点全交换 `All-to-All` 间选路；例如 Atlas A2 无 LoRA 且 `EP < 16` 时走 `ALLGATHER`，由 `dp_size > 1` 触发跨 DP 收集与归约）；某组暂时没有请求，也得用一份占位假输入陪另一组走一步。
+**一旦换成混合专家（MoE）模型（如 `Qwen3-30B-A3B` 按 `DP × TP` 扩展并开启专家并行 EP），注意力层和门控打分仍是每组一份、各算各的请求；路由专家却只放一份，摊在所有组的卡上。** 因此任何一组算到 MoE 层，都离不开其余组同时到场参加跨组集合通信。昇腾后端会按卡型策略、是否挂载低秩微调 LoRA 以及 EP 规模，在全收集 `ALLGATHER` + 归约分散 `Reduce-Scatter`、通算融合算子 **MC2**（将派发、专家计算与收回流水重叠）或点对点全交换 `All-to-All` 之间选路——例如 Atlas A2 无 LoRA 且 `EP < 16` 时固定走 `ALLGATHER`，一旦 `dp_size > 1` 就会触发跨 DP 收集与归约；此时哪怕某组暂时没有请求，也必须用占位假输入陪另一组走完这一步。
 
 先补两个前置概念。[MoE](moe.md)（Mixture of Experts，混合专家）把一层里的前馈网络换成许多个并排的小前馈网络，每个叫一个 **expert（专家）**；**router（路由器，打分网络）**给每个 token 在各个专家上打分，每个 token 只交给分数最高的几个专家去算，再把结果按权重加起来。可供 router 挑选的这一整套专家集合叫**路由专家**（routed experts，不是某个 token 本次选中的子集）。[expert parallel（EP，专家并行）](expert-parallel.md)把路由专家以整个专家为单位分到不同的卡上：token 选中哪个专家，就把它的隐藏向量发到持有那个专家的卡上去算，算完再送回来。
 
@@ -160,7 +171,7 @@ file: data-parallel
 | DP（数据并行） | 请求归属与调度队列 | 组间负载不均；MoE 下每步对齐宽度、空闲组陪跑 |
 | EP（专家并行） | MoE 路由专家集合 | 跨卡派发/收回通信与各专家负载不均 |
 
-在官方流水线并行指南中明确规定：**跨节点 RoCE 部署 MoE 模型时，不能同时开启 `PP > 1` 与 `DP > 1`**，因为底层 `MoeDistributeDispatch` 通信路径不支持该组合拓扑。更需警惕的是，`platform.py` 与 `ascend_config.py` **没有任何 Python 启动期前置断言拦截这一组合**；误配后进程能走过初始化，却会在运行期通信处静默挂死或报错。跨机 RoCE 部署 MoE 时，必须在 `PP = 1` 与 `DP = 1` 之间二选一。下图把稠密独立副本、MoE 波次陪跑与跨机 RoCE `PP×DP` 禁配放在同一画布对照：
+在官方流水线并行指南中明确规定：**跨节点 RoCE 部署 MoE 模型时，不能同时开启 `PP > 1` 与 `DP > 1`**，因为底层 MoeDistributeDispatch 通信路径不支持该组合拓扑。更需警惕的是，`platform.py` 与 `ascend_config.py` **没有任何 Python 启动期前置断言拦截这一组合**；误配后进程能走过初始化，却会在运行期通信处静默挂死或报错。跨机 RoCE 部署 MoE 时，必须在 `PP = 1` 与 `DP = 1` 之间二选一。下图把稠密独立副本、MoE 波次陪跑与跨机 RoCE `PP×DP` 禁配放在同一画布对照：
 
 ```wiki-diagram
 file: dp-fig-dummy-and-exclusion
@@ -192,12 +203,16 @@ file: dp-ep-groups
 
 只设 DP、不开 `--enable-expert-parallel` 时，专家不会整份分卡：上游 `FusedMoE` 通过 `flatten_tp_across_dp_and_pcp` 把 MoE 层按 TP 方式展平切到全部 $\text{DP} \times \text{TP}$ 张卡上，每个专家矩阵都被切成这么多片。MoE 层照样横跨各组，各组照样要一起走；反过来，只看到 `DP > 1` 推不出专家已按 EP 整份分卡。
 
-工程配置时还要留意两项与 DP 绑定的底层预算规则：
+工程配置时还要留意四项与 DP 绑定的底层预算、排队阀门与调度约束：
 
 1. **DP 通信组的 HCCL（华为集合通信库）缓冲下限（`50 MiB`）。** 在 `vllm-ascend` 中，名为 `"dp"` 的逻辑通信组不沿用普通通信组默认的 `200 MiB`，而按 `dp_size + 1` 个 32 位整数（`int32`，占 `4 B`）向上取整并与下限取最大：
+
    $$\text{hccl\_buffer\_size}_{\text{dp}} = \max\!\left(\left\lceil \frac{(\text{dp\_size} + 1) \times 4\text{ B}}{1\text{ MiB}} \right\rceil,\; 50\text{ MiB}\right)$$
+
    常规规模下该值恒为 `50 MiB`；底层同成员兼容通信域的复用与 `mc2` 组缓冲详见 [HCCL buffer](hccl-buffer.md)。
-2. **`use_batched_dp_moe` 的 `256` 词批上限分支。** 上游 `ParallelConfig.use_batched_dp_moe` 仅在 `all2all_backend` 选自 `"deepep_low_latency"` 或 `"nixl_ep"` 且同时满足 `enable_expert_parallel` 与 `DP > 1` 时为真；命中且未显式传 `--max-num-batched-tokens` 时，默认每步批上限会收紧到 `256`（吞吐模式下翻倍为 `512`）。昇腾原生 MoE 走 `mc2`、`allgather_reducescatter` 或 `auto` 后端，该属性为 `False`，不会隐式触发 `256` 上限。
+2. **`max_num_seqs` 按单 DP 组生效，而 `max_num_queued_reqs` / `max_num_queued_tokens` 在 `API Server` 全局合计。** 这是多 DP 上线最容易配反的口径：`--max-num-seqs` 限制的是**单个 DP rank** 每步最多同时在跑的请求数，`DP=2` 时整套引擎合计可同时在跑 `2 × max_num_seqs` 条；相反，`--max-num-queued-reqs`（在途排队+运行请求总数上限）与 `--max-num-queued-tokens`（预填充积压提示词 token 总数上限，超限均返回 HTTP `503` 触发上游重试）都在前端 `API Server` 进程**跨全部 DP rank 合并计数**。如果把 `--max-num-queued-reqs` 错按单组容量填得比 `data_parallel_size × max_num_seqs` 还小，流量会被前端提前打回，后面的 DP 组永远喂不满；同时 `--max-num-queued-tokens` 在分块预填充期间按整条 prompt_len 保守记账，直到请求产出首词离开预填充阶段才扣除。
+3. **`use_batched_dp_moe` 的 `256` 词批上限分支。** 上游 `ParallelConfig.use_batched_dp_moe` 仅在 `all2all_backend` 选自 `"deepep_low_latency"` 或 `"nixl_ep"` 且同时满足 `enable_expert_parallel` 与 `DP > 1` 时为真；命中且未显式传 `--max-num-batched-tokens` 时，默认每步批上限会收紧到 `256`（吞吐模式下翻倍为 `512`）。昇腾原生 MoE 走 `mc2`、`allgather_reducescatter` 或 `auto` 后端，该属性为 `False`，不会隐式触发 `256` 上限。
+4. **`dyntra_lb_config`（DyntraLB 动态负载均衡）仅限单机 PD 解码端 `DP > 1`。** 昇腾侧动态注意力负载均衡要求同时满足四条硬门禁：`kv_role == "kv_consumer"`（仅 PD 分离解码端，不支持预填充端或混部）、`data_parallel_size > 1`、单机部署（`nnodes_within_dp == 1`），且禁止与 `enable_balance_scheduling` 或 `profiling_chunk_config` 同开；违反任一条都在启动校验阶段直接抛 `ValueError`（机制见 [DyntraLB](dyntra-lb.md)）。
 
 ## 请求怎样派进某一组？
 
@@ -223,7 +238,7 @@ $$\text{score} = \max(\text{client\_count} \times \text{inflight},\; \text{waiti
 parallel-mechanism:6
 ```
 
-> 若要对照双机 `GLM-5.3-Flash` 历史绑定案例（`vllm@0fc695fc + vllm-ascend@db701c1f`）中固定 `32` 步停机检查、单请求 `R1` 与长短混排场景 `M`（`6,048` 行对齐与变体 `M′` 空闲陪跑）的完整逐层账本，请参阅 [GLM 双机并行与通信分册](glm-5-3-flash-parallel-comm.md#机内-tp8-与-dp2-协同kda-与稀疏-mla-切分差异场景-m-与空闲陪跑)。
+> 若要对照历史双机 `GLM-5.3-Flash` 绑定案例中固定 `32` 步停机检查、单请求 `R1` 与长短混排场景 `M`（`6,048` 行对齐与变体 `M′` 空闲陪跑）的完整逐层账本，请参阅 [GLM 双机并行与通信分册](glm-5-3-flash-parallel-comm.md#机内-tp8-与-dp2-协同kda-与稀疏-mla-切分差异场景-m-与空闲陪跑)。
 
 ## 两组每一步怎样对齐宽度？
 
@@ -304,57 +319,131 @@ file: ep-fig-910b3-moe-vs-dense-and-ep8
 3. **低中并发下的批度稀释与双池隔离。** `c=16` 均分给双 DP 后每组仅 `8` 个并发请求，单组矩阵计算批度减半，同时原本在单池里能复用的共享前缀被拆散到两个互不共享的 KV 池中（命中率从 `25.49%` 跌至 `16.99%`），且宿主机 CPU 绑核因缺少拓扑亲和映射回退到全局分片模式（`global-slice`）；上述多项变化同时出现时，观测到 8 卡 `c=16` 总吞吐低于 4 卡（`149.45` vs `179.70 tok/s`）。
 4. **实测边界。** 双 DP 解锁的 `3,950,336 tokens` 是显存容量上限而非吞吐拐点；`c=32` 仅是均分下让每 DP 回到 `16` 个请求的第一个对照点。因本次最高测到 `c=16` 且未采集 `EP=8` 逐步通信或 NUMA 流量轨迹，暂不能把 `+18.46 ms` 精确拆给陪跑、HCCS 或 NUMA，也不能未经实测宣称 `c=32` 必然反超。
 
+## 常见场景的 DP 部署配方（复制即跑）
+
+拿到一台 8 卡 `Ascend 910B3` 或双机集群，先按「稠密 vs MoE」「单组显存够不够」选型，再直接照抄对应配方启动：
+
+**配方 A：单机双卡稠密模型内置 `DP=2, TP=1`（零跨组通信、零陪跑）**
+
+```bash
+export ASCEND_RT_VISIBLE_DEVICES=0,1
+vllm serve Qwen/Qwen3-8B \
+  --tensor-parallel-size 1 \
+  --data-parallel-size 2 \
+  --gpu-memory-utilization 0.88 \
+  --port 8000
+```
+
+稠密模型启动期会自动调用 `reconfigure_for_independent_dp_rank()`，两组内部按 `DP = 1` 完全独立运行，单入口自动分流且零陪跑开销。
+
+**配方 B-1：单机 8 卡 MoE 独立双副本（每副本 `TP=4 + EP=4`，零陪跑、双故障域）**
+
+4 卡已能装下模型且 KV 容量足够时，优先拆成两个互不耦合的 `vllm serve` 进程（前置 Nginx / Envoy 分流），单请求延迟最低、互不拖累：
+
+```bash
+export ASCEND_RT_VISIBLE_DEVICES=0,1,2,3
+vllm serve Qwen/Qwen3-30B-A3B \
+  --tensor-parallel-size 4 \
+  --enable-expert-parallel \
+  --gpu-memory-utilization 0.88 \
+  --port 8000
+```
+
+在另一终端拉起第二副本占用后 4 张卡：
+
+```bash
+export ASCEND_RT_VISIBLE_DEVICES=4,5,6,7
+vllm serve Qwen/Qwen3-30B-A3B \
+  --tensor-parallel-size 4 \
+  --enable-expert-parallel \
+  --gpu-memory-utilization 0.88 \
+  --port 8001
+```
+
+**配方 B-2：单机 8 卡 MoE 单实例 `DP=2 + TP=4 + EP=8`（摊薄专家权重换 `3.95M` 大 KV 池）**
+
+当长上下文并发顶满单副本 KV 池、急需把单卡路由专家权重再砍半（`14.27 → 7.52 GiB`）时再启用内置 `DP + EP`，并记得把全局排队阀门 `--max-num-queued-reqs` 设得不低于 `DP × max_num_seqs`：
+
+```bash
+export ASCEND_RT_VISIBLE_DEVICES=0,1,2,3,4,5,6,7
+vllm serve Qwen/Qwen3-30B-A3B \
+  --data-parallel-size 2 \
+  --tensor-parallel-size 4 \
+  --enable-expert-parallel \
+  --gpu-memory-utilization 0.88 \
+  --max-num-seqs 64 \
+  --max-num-queued-reqs 256 \
+  --dp-sync-interval 16 \
+  --port 8000
+```
+
+**配方 C-1 / C-2：双机跨节点 `DP=2, dpl=1`（主节点提供 API，副节点 `--headless`）**
+
+跨双机每台跑 1 组时，必须显式传 `--data-parallel-size-local 1`（`-dpl 1`），并把 `<HEAD_IP>` 替换为主节点互联 IP；若跑 MoE 跨机 RoCE，严禁同时开启 `--pipeline-parallel-size > 1`：
+
+```bash
+export ASCEND_RT_VISIBLE_DEVICES=0,1,2,3,4,5,6,7
+vllm serve Qwen/Qwen3-30B-A3B \
+  --data-parallel-size 2 \
+  --data-parallel-size-local 1 \
+  --data-parallel-address <HEAD_IP> \
+  --data-parallel-rpc-port 13345 \
+  --tensor-parallel-size 8 \
+  --enable-expert-parallel \
+  --port 8000
+```
+
+副节点加 `--headless` 且指定起始组号 `--data-parallel-start-rank 1`：
+
+```bash
+export ASCEND_RT_VISIBLE_DEVICES=0,1,2,3,4,5,6,7
+vllm serve Qwen/Qwen3-30B-A3B \
+  --headless \
+  --data-parallel-size 2 \
+  --data-parallel-size-local 1 \
+  --data-parallel-start-rank 1 \
+  --data-parallel-address <HEAD_IP> \
+  --data-parallel-rpc-port 13345 \
+  --tensor-parallel-size 8 \
+  --enable-expert-parallel
+```
+
+补充参数口径：每个本地组连续占一个全局 DP 编号，本地 worker 总数为 $\text{local} \times \text{TP} \times \text{PP} \times \text{PCP}$（`PCP` 为预填充上下文并行）；`local = 0` 是低层“本进程无本地引擎”哨兵值而非关闭 DP。显式传 `--data-parallel-rank` 会切入外部负载均衡（要求 `local` 为 `1` 或省略，仅用于 MoE 在线多实例），请求头传 `X-data-parallel-rank: 0` 可在内置 LB 下直指目标组；当 `DP = 1` 且 `local != 0` 时，`ParallelConfig` 会回退读取 `VLLM_DP_*` 环境变量（缺省 `VLLM_DP_SIZE = 1`）。
+
+**配方 D：上线后两分钟日志核验**
+
+开启 `VLLM_LOGGING_LEVEL=DEBUG` 或检查主服务日志，快速确认各 DP 组是否按预期分流、停波与唤醒：
+
+```bash
+grep -E "Engine 00[0-9]|Wave [0-9]+ finished|starting idle loop for wave|DP pause consensus reached" vllm.log | tail -n 30
+```
+
 ## 生产边界与防坑速查表
 
-上线多组 DP 前，先把最容易混淆的概念与硬性拓扑禁配逐项核对清楚：
+按「无拦截炸雷 → 静默稀释与口径错配 → 启动与运行期硬拦截」三级整理上线前必须逐条勾销的高危坑：
 
-| 常见误区 / 生产风险 | 真实机制与触发边界 | 工程排查与处置 |
+| 级别与场景 | 真实机制与触发边界 | 工程排查与处置 |
 |---|---|---|
-| **把每个 DP 组当成完整模型副本** | 稠密模型如此；MoE 模型路由专家跨全部组只放一份，单组算 MoE 层离不开其余组 | 核对模型是否为 MoE；切勿把跨机 MoE 的单台机器当独立完整实例摘流 |
-| **以为不开 `--enable-expert-parallel` 就不会触发陪跑** | 错。陪跑由 MoE 模型在 `DP > 1` 时自动走 `DPEngineCoreProc` 触发；不开 EP 时专家按 $\text{DP}\times\text{TP}$ 切片仍横跨全组 | 只要是 MoE + `DP > 1` 就须按同波锁步规划延迟与运维暂停流程 |
-| **跨节点 RoCE 部署 MoE 同时开 `PP > 1` 与 `DP > 1`** | `MoeDistributeDispatch` 不支持跨机 RoCE 下的 `PP + DP` 组合，且 `platform.py` **无启动期拦截**，运行期挂死或报错 | 跨机 RoCE 部署 MoE 必须在 `PP = 1` 与 `DP = 1` 之间二选一 |
-| **双机只传 `-dp 2` 漏传 `-dpl 1` 与 `--headless`** | 普通多进程 `mp` 缺省取 `local = dp`，会在单机拉起两组导致卡数超配或拓扑错乱 | 跨双机务必显式传 `--data-parallel-size-local 1` 并在副节点加 `--headless` |
-| **以为空闲组恒跑 1 个假词、不花算力，或并发不高时加 DP 必翻倍** | 假输入起点为 `1 + 草拟词数`，可被对侧长输入补齐拉宽；低并发拆池还会稀释批度与前缀命中（910B3 `c=16` 吞吐 `179.70 → 149.45 tok/s`） | 确认单组 KV 容量成瓶颈或并发显著高于单组饱和点再扩 DP；停机尾跑受 `dp_sync_interval`（默认 `16`）控制 |
-| **以为负载变化后在途请求会自动跨 DP 迁移，或运维暂停能靠新请求唤醒** | 请求派定后 KV 留在原组池绝不迁移；运维暂停置 `ignore_start_dp_wave=True` 丢弃普通唤醒 | 长尾失衡靠前端打分或外置路由分散新请求；运维暂停后须显式调 `resume_scheduler` |
+| **🔴 运行期无拦截：跨节点 RoCE 部署 MoE 同开 `PP > 1` 与 `DP > 1`** | 底层 MoeDistributeDispatch 不支持跨机 RoCE 下的 `PP + DP` 组合，且 `platform.py` / `ascend_config.py` **无任何 Python 启动期断言拦截**，进程过初始化后会在通信阶段挂死或报错 | 跨机 RoCE 部署 MoE 必须在 `PP = 1` 与 `DP = 1` 之间二选一；切勿把跨机 MoE 单台机器当成完整独立实例直接摘流 |
+| **🟠 静默失衡：以为 MoE 每组独立或不开 EP 就不陪跑** | MoE 路由专家跨全部组只放一份（不开 EP 时按 $\text{DP}\times\text{TP}$ 切片仍横跨全组）；陪跑由 MoE + `DP > 1` 自动切入 `DPEngineCoreProc` 触发，无独立开关 | 只要是 MoE + `DP > 1`，就须按同波锁步规划延迟；4 卡已装得下且 KV 够用时，优先用配方 B-1 拆独立双副本 |
+| **🟠 静默限流：`--max-num-queued-reqs` 按单组容量填小** | `--max-num-seqs` 按**单个 DP rank** 生效，而 `--max-num-queued-reqs` / `--max-num-queued-tokens` 在 `API Server` **跨全组全局合计**（超限返 HTTP `503`），且预填充未完成前按整条 prompt_len 保守记账 | 设 `--max-num-queued-reqs >= DP × max_num_seqs`（建议预留 1.5–2× 排队裕量），避免前端提前打回流量把后端 DP 组饿空 |
+| **🟠 静默负扩展：低中并发盲目扩 DP 稀释批度与前缀池** | 假输入起点为 `1 + 草拟词数` 且可被对侧预填充补齐拉宽；停机检查默认每 `16` 步（含第 `1` 步），尾段最多空跑 `15` 步；低并发分池还会切薄批度、稀释前缀缓存命中（910B3 `c=16` 总吞吐 `179.70 → 149.45 tok/s`） | 仅在单组 KV 容量成硬瓶颈或稳态并发远超单组饱和点时再扩 MoE DP；另注意 `use_batched_dp_moe` 在上游 `deepep_low_latency`/`nixl_ep` + EP + `DP > 1` 会把缺省批上限压到 `256`，昇腾原生后端不受此分支影响 |
+| **🟠 静默滞后：以为在途请求会跨组迁移，或新请求能唤醒运维暂停** | 请求派定后 KV 终生留在原组池（统计推送最小间隔 `100 ms`）；自然停波由 `DPCoordinator` 广播 `START_DP_WAVE` 唤醒，但运维主动暂停共识会置位 `ignore_start_dp_wave=True` 丢弃普通唤醒 | 认站调试日志：`Wave %d finished, pausing engine loop.`、`EngineCore starting idle loop for wave %d.`、`DP pause consensus reached, ignoring START_DP_WAVE.`；运维暂停后须显式调 `resume_scheduler`（暂停共识未完成前调用抛 `RuntimeError: resume_scheduler called while pause is still in flight.`） |
+| **🟡 启动期硬拦截：多机漏传 `-dpl` / `--headless` 或组合参数冲突** | 普通 `mp` 缺省取 `local = dp` 会在单机起多组导致卡数超配；`local > dp` 报 `must be <= data_parallel_size`；`--headless` 配 `local = 0` 报 `data_parallel_size_local must be > 0 in headless mode`；`data_parallel_hybrid_lb` 与 `--headless` / `external_lb` / 缺 `-dpl` 冲突；`X-data-parallel-rank` 越界抛 `ValueError: data_parallel_rank ... is out of range` | 双机务必显式配 `-dpl 1` 与副节点 `--headless` + `--data-parallel-start-rank`；外部路由核对请求头范围为 `[0, dp_size)` |
+| **🟡 启动期硬拦截：`dyntra_lb_config` 越界开启** | 昇腾 DyntraLB 要求同时满足 `kv_role == "kv_consumer"`、`DP > 1`、`nnodes_within_dp == 1`，且互斥于 `enable_balance_scheduling` 与 `profiling_chunk_config`，违任一条在平台校验抛 `ValueError` | 仅在单机 PD 分离解码端且关闭均衡调度与分析分块时开启 DyntraLB |
 
 ## 对照源码
 
-### 怎么开
-
-单机双卡运行稠密 `Qwen3-8B`（`DP=2, TP=1`）的最小启动命令如下：
-
-```bash
-vllm serve Qwen/Qwen3-8B --tensor-parallel-size 1 --data-parallel-size 2
-```
-
-| 参数 | CLI / Python 入口 | 输入缺省与约束 | 工程要点 |
-|---|---|---|---|
-| `data_parallel_size` | `--data-parallel-size` / `-dp`；`EngineArgs`、`LLM` 同名 | `int`，默认 `1`，`ParallelConfig` 要求 $\ge 1$ [C1] | 全局执行组总数；跨机 RoCE 跑 MoE 时若 `DP > 1` 须保持 `PP = 1` [S9] |
-| `data_parallel_size_local` | `--data-parallel-size-local` / `-dpl`；`EngineArgs`、`LLM` 同名 | `EngineArgs` 默认 `None`（按拓扑派生），`ParallelConfig` 默认 `1`，要求 $0 \le \text{local} \le \text{dp}$ [C3] | 双机每台 1 组须显式传 `1` 并在副节点加 `--headless`；省略时普通 `mp` 会取全局 `DP` 尝试单机起多组 |
-| `dp_sync_interval` | `--dp-sync-interval`（`ParallelConfig` 字段） | `int`，默认 `16`，要求 $\ge 1$ 且各 rank 一致 | 控制全局未完成请求与暂停共识的 `All-Reduce` 步距（且第 `1` 步必查） [C5] |
-
-- **本地组数、编号与环境变量回退**：每个本地组连续占用一个全局 DP 编号（本地 worker 数为 $\text{local} \times \text{TP} \times \text{PP} \times \text{PCP}$，其中 `PCP` 为预填充上下文并行）。`local = 0` 是低层“本进程无本地引擎”哨兵值而非关闭 DP；显式传 `--data-parallel-rank` 切入外部负载均衡（`local` 限定 `1` 或 `None` 并归一为 `1`，且仅支持 MoE 在线多实例）。当传入 `DP = 1` 且 `local != 0` 时，`ParallelConfig` 回退读取 `VLLM_DP_*` 环境变量（缺省 `VLLM_DP_SIZE = 1`）。
-- **自动开关与附加控制**：陪跑无独立开关——MoE 且 `DP > 1` 自动实例化 `DPEngineCoreProc` 并由 `DPCoordinator` 打开波次协调，非 MoE 自动调 `reconfigure_for_independent_dp_rank()` 按 `DP = 1` 独立运行 [C4][C6]；请求头传 `X-data-parallel-rank: 0` 可直指目标组；`use_batched_dp_moe` 仅对 `deepep_low_latency` / `nixl_ep` + `EP` + `DP > 1` 把缺省 `max_num_batched_tokens` 压到 `256` [C2]；DP 逻辑组 HCCL 缓冲下限 `50 MiB` 与跳过同步谓词见 `utils.py` [C7]，前向两行表对齐与补齐见 `model_runner_v1.py` [C8]。
-
-### 会报什么错
-
-- **拓扑与组数校验失败**：`DP <= 0` 或 `local < 0` 被字段下界拒绝；`local > data_parallel_size` 报 `must be <= data_parallel_size`；`--headless` 配 `local = 0` 报 `data_parallel_size_local must be > 0 in headless mode`；显式 `data_parallel_rank` 混配 `local > 1` 或开启 `hybrid_lb` 缺本地数均在 `EngineArgs` 组合检查报错。
-- **请求头越界与暂停恢复冲突**：`X-data-parallel-rank` 越界抛 `ValueError: data_parallel_rank ... is out of range`（非整数值按未指定处理）；暂停共识尚未完成就调恢复抛 `RuntimeError: resume_scheduler called while pause is still in flight.`。
-- **跨机 RoCE `PP > 1 × DP > 1` 静默挂死陷阱**：跨节点 RoCE 部署 MoE 同时打开 `PP > 1` 与 `DP > 1` 时无 Python 启动异常，会在 `MoeDistributeDispatch` 阶段挂死或报错。认站调试日志包括停波 `Wave %d finished, pausing engine loop.`、空闲唤醒 `EngineCore starting idle loop for wave %d.` 及暂停共识 `DP pause consensus reached, ignoring START_DP_WAVE.`。
-
-### 开销和什么时候别开
-
-- **四项运行期开销**：① 每步一次 `2 × DP` `int32` 的对齐 `All-Reduce`（仅非 MoE 或满足条件的 PD KV 接收端跳过）；② 空闲组 `dummy batch` 陪跑（受对侧长预填充与补齐规则拉宽，仍占设备与通信时间）；③ 周期性全局停机检查（默认每 `16` 步且含第 `1` 步，尾跑最多 `15` 步 [D]）；④ 请求派定不迁移与约 `100 ms` 统计推送滞后带来的长尾不均。
-- **什么时候别开**：并发请求长期喂不满单组时，多开的 MoE DP 组不仅大部分时间都在陪跑，还会切薄批度并拆分前缀缓存池（如 910B3 真机实测中 `Qwen3-30B-A3B` 扩至 `DP=2+TP=4+EP=8` 在 `c≤16` 下反呈负扩展 [S10]）；跨节点 RoCE 已启用 `PP > 1` 的 MoE 部署严禁再开 `DP > 1`。
-
 ### 源码位置
 
-- **上游 `vllm` 参数、协调与路由**：`data_parallel_size`、`data_parallel_size_local`、`dp_sync_interval`、`use_batched_dp_moe` 与 `sync_dp_state` 见 `ced6857a` `vllm/config/parallel.py#L128-L165, #L740-L805` 与 `vllm/engine/arg_utils.py#L2215-L2310`；MoE `DPEngineCoreProc` 与稠密 `reconfigure_for_independent_dp_rank` 分流、波次循环、`execute_dummy_batch` 与 `START_DP_WAVE` 见 `vllm/v1/engine/core.py#L1318-L1329, #L1996-L2281` 及 `coordinator.py#L23-L55`。
-- **昇腾 `vllm-ascend` 执行侧、缓冲与跨机边界**：跨节点 RoCE 下 MoE `PP > 1 × DP > 1` 互斥限制见 `c09d3e20` `docs/source/user_guide/feature_guide/pipeline_parallel.md#L438-L440`；`"dp"` 组 `50 MiB` HCCL 缓冲与跳过对齐谓词见 `vllm_ascend/utils.py#L1266-L1435`；`_sync_metadata_across_dp` 与补齐条件见 `worker/model_runner_v1.py#L823-L884`；910B3 真机日志摘录见 [Ascend 910B3 真机实测基线](../sources/ascend-910b3-measured-baseline.md)。
-- **推导与示意口径**：DP 通信组个数与成员数、常规一体式 MoE 部署每步必对齐由通信组构造严格推出 [D]；`8` 条请求、`10 GB / 100 GB` 权重、`8` 专家、打分条数与双机 3D `A/B` 演示为教学示意设定 [A]；经典公式等待数乘 `4` 对应预填充预算开销属辅助理解解释 [I]。完整四版本演进对照由下方版本切片合成呈现。
+- **上游 `vllm` 配置、排队阀门与拓扑校验**：`data_parallel_size`、`data_parallel_size_local`、`dp_sync_interval`（默认 `16`）、`use_batched_dp_moe`、`sync_dp_state`、`VLLM_DP_*` 环境变量回退与 `reconfigure_for_independent_dp_rank()` 见 `ced6857a` `vllm/config/parallel.py#L128-L1113` [C1]；前端全局排队阀门 `max_num_queued_reqs` / `max_num_queued_tokens` 见 `vllm/config/scheduler.py#L74-L114` [C2]；`EngineArgs` 多组/`hybrid_lb`/`external_lb`/`data_parallel_rank` 组合校验与派生见 `vllm/engine/arg_utils.py#L2160-L2315` [C3]。
+- **上游 `vllm` 引擎波次与协调器**：MoE `DPEngineCoreProc` 与稠密分流、波次循环、`execute_dummy_batch()`、`START_DP_WAVE`、停波与 `ignore_start_dp_wave` 暂停恢复守卫见 `ced6857a` `vllm/v1/engine/core.py#L935-L2285` [C4]；`DPCoordinator` 负载收集（`min_stats_update_interval_ms = 100`）与波次广播见 `vllm/v1/engine/coordinator.py#L23-L265` [C5]。
+- **昇腾 `vllm-ascend` 执行侧、缓冲与跨机禁配**：`dyntra_lb_config` 四条启动校验见 `c09d3e20` `vllm_ascend/platform.py#L1086-L1115` [C6]；`"dp"` 通信组 `50 MiB` HCCL 缓冲下限 `calculate_dp_buffer_size()` 与跳过全归约门控 `should_skip_allreduce_across_dp_group()` 见 `vllm_ascend/utils.py#L1266-L1435` [C7]；前向两行整数表 `_sync_metadata_across_dp` 与补齐判定见 `vllm_ascend/worker/model_runner_v1.py#L823-L884` [C8]，空闲陪跑入口 `NPUWorker.execute_dummy_batch()`（`log_memory_stats()`、`uniform_decode_query_len`、`skip_gdn_state_update=True`）与 `_should_build_dummy_attn_metadata` / `_dummy_run` 见 `vllm_ascend/worker/worker.py#L1278-L1282` 与 `vllm_ascend/worker/model_runner_v1.py#L3909-L3985`（来源 11–12）。
+- **官方边界文档与 910B3 真机基线**：跨节点 RoCE 下 MoE 严禁同开 `PP > 1 × DP > 1` 见 `c09d3e20` `docs/source/user_guide/feature_guide/pipeline_parallel.md#L434-L441` [S9]；单机八卡 `Ascend 910B3` 上 `Qwen3-30B-A3B` 四卡 `TP4+EP4` 与八卡 `DP2+TP4+EP8` 的权重摊薄、双池 KV、延迟与前缀缓存实测日志见 [Ascend 910B3 真机实测基线](../sources/ascend-910b3-measured-baseline.md) [M10]。
+- **推导与示意口径**：DP 通信组个数与成员数、常规一体式 MoE 部署每步必对齐及默认 `dp_sync_interval = 16` 下的尾段最多 `15` 步空跑由通信组构造与步距取模严格推出 [D]；`8` 条请求、`10 GB / 100 GB` 权重、`8` 专家、打分条数与双机 3D `A/B` 演示为教学示意设定 [A]；经典公式等待数乘 `4` 对应预填充预算开销属辅助理解解释 [I]。`v0.30.0` → `v0.32.0rc` → `v0.34.0` → `main` 四版本演进矩阵详见上方版本切片。
 
 **待核：**
 
 - `dummy batch` 在不同注意力后端与各计算图模式下的完整算子级耗时占比。
-- 单组未进入对齐 `All-Reduce` 或跨机 RoCE 误开 `PP > 1 × DP > 1` 时，HCCL / `MoeDistributeDispatch` 实际打印的底层超时与错误码文本（缺实机故障日志）。
+- 单组未进入对齐 `All-Reduce` 或跨机 RoCE 误开 `PP > 1 × DP > 1` 时，HCCL / MoeDistributeDispatch 实际打印的底层超时与错误码文本（缺实机故障日志）。
 - 仅依赖 `VLLM_DP_*` 环境变量回退而不传显式 CLI 参数启动在线多组服务的端到端设备验收。

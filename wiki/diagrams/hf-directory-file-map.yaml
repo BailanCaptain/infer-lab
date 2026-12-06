@@ -1,6 +1,6 @@
 mode: native-svg
 id: hf-directory-file-map
-caption: HuggingFace 模型目录五类文件在 vllm 与 vllm-ascend 启动期的读取入口及四处常见隐形坑点对照。
+caption: HuggingFace 模型目录五类文件在 vllm 与 vllm-ascend 启动期的读取职责及五处常见暗坑与门禁对照。
 size: [900, 430]
 pins:
   - source: 'vllm@ced6857a:vllm/transformers_utils/config.py#L757-L815'

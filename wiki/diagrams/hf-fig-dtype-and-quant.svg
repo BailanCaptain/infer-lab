@@ -46,14 +46,16 @@
   <text x="440" y="306" font-size="13.5" fill="#4d5652">ModelOpt ≤0.29</text>
   <text x="440" y="332" font-size="13.5" font-family="var(--font-mono)" fill="#4d5652">hf_quant_config</text>
 
-  <text x="608" y="170" font-size="14.5" font-weight="700" fill="#936300">原生 "fp8"（昇腾 FP8 门禁）：</text>
+  <text x="608" y="170" font-size="14.5" font-weight="700" fill="#936300">原生 "fp8"（格式 + 硬件两道关）：</text>
 
-  <rect x="608" y="184" width="278" height="66" rx="7" fill="#ddf4ef" stroke="#087f73" stroke-width="1.4"/>
-  <text x="620" y="210" font-size="14.5" font-weight="700" fill="#087f73">✓ 放行条件（逐块 + 动态）</text>
-  <text x="620" y="236" font-size="13.5" font-family="var(--font-mono)" fill="#17211f">含 weight_block_size</text>
+  <rect x="608" y="182" width="278" height="94" rx="7" fill="#ddf4ef" stroke="#087f73" stroke-width="1.4"/>
+  <text x="620" y="204" font-size="14" font-weight="700" fill="#087f73">✓ 格式放行：逐块 + 动态激活</text>
+  <text x="620" y="226" font-size="12.5" font-family="var(--font-mono)" fill="#17211f">weight_block_size + dynamic</text>
+  <text x="620" y="248" font-size="12.5" fill="#065f56">950：重定量 MXFP8（约 1 B/参）</text>
+  <text x="620" y="268" font-size="12.5" font-weight="700" fill="#b54237">A2/A3：静默反量化 BF16（2×显存）</text>
 
-  <rect x="608" y="262" width="278" height="88" rx="7" fill="#fff0e9" stroke="#b54237" stroke-width="1.4"/>
-  <text x="620" y="288" font-size="14.5" font-weight="700" fill="#b54237">✗ 逐张量 / 逐通道 FP8</text>
-  <text x="620" y="314" font-size="13.5" fill="#4d5652">抛 <tspan font-family="var(--font-mono)" font-weight="700" fill="#b54237">NotImplementedError</tspan></text>
-  <text x="620" y="338" font-size="13.5" fill="#66716d">须用 ModelSlim 重新量化</text>
+  <rect x="608" y="286" width="278" height="80" rx="7" fill="#fff0e9" stroke="#b54237" stroke-width="1.4"/>
+  <text x="620" y="310" font-size="14" font-weight="700" fill="#b54237">✗ 逐张量 / 逐通道 FP8</text>
+  <text x="620" y="333" font-size="13" fill="#4d5652">抛 <tspan font-family="var(--font-mono)" font-weight="700" fill="#b54237">NotImplementedError</tspan></text>
+  <text x="620" y="355" font-size="12.5" fill="#66716d">A2/A3 用 ModelSlim / llm-compressor</text>
 </svg>

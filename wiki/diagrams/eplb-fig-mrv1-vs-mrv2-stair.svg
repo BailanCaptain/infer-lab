@@ -106,5 +106,5 @@
   <rect x="624" y="478" width="254" height="32" rx="5" fill="#fff0e9" stroke="#b54237" stroke-width="1.2"/>
   <text x="632" y="498" font-size="12" fill="#8f3229"><tspan font-weight="700">✗ W4A16 及其微缩放</tspan>（不支持搬运）</text>
   <rect x="624" y="518" width="254" height="32" rx="5" fill="#fff4cf" stroke="#c78300" stroke-width="1.2"/>
-  <text x="632" y="538" font-size="12" fill="#936300"><tspan font-weight="700">⚠ W4A8 微缩放</tspan>：v0.30.0 启；v0.32.0rc+ 拒</text>
+  <text x="632" y="538" font-size="12" fill="#936300"><tspan font-weight="700">⚠ W4A8 微缩放</tspan>：v0.32/0.34 拒；main 启</text>
 </svg>

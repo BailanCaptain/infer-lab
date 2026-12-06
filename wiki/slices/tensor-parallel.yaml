@@ -5,7 +5,7 @@ versions:
   - releases/v0.32.0rc
   - releases/v0.34.0
   - main
-updated: "2026-12-03"
+updated: "2026-12-06"
 summary: >-
   标准 TP 参数定义（默认 1、下界 ge=1）、Column/Row 成对切分与 GQA KV 头复制逻辑在四版本保持稳定；昇腾侧演进集中在 linear_op 分派路径（v0.32.0rc 移除旧 ShardedCPColumnParallelOp，v0.34.0 起新增 DCPGroupColumnParallelOp 与独立 SharedExpert 并行算子）以及序列并行（SP）与 quantized_all_reduce_config 的互斥降级保护。
 matrix:
@@ -43,9 +43,9 @@ sources:
   - "vllm@5df63a72:vllm/config/parallel.py#L139-L150"
   - "vllm-ascend@8b228fa5:vllm_ascend/ops/linear_op.py#L400-L450"
   - "vllm@62d4bc3c:vllm/config/parallel.py#L148-L160"
-  - "vllm-ascend@7f89bbb5:vllm_ascend/ops/linear_op.py#L445-L496"
-  - "vllm-ascend@7f89bbb5:vllm_ascend/ascend_config.py#L844-L905"
-  - "vllm-ascend@9228f19e:vllm_ascend/ops/linear_op.py#L445-L496"
+  - "vllm-ascend@4fdaeb39:vllm_ascend/ops/linear_op.py#L453-L497"
+  - "vllm-ascend@4fdaeb39:vllm_ascend/ascend_config.py#L845-L905"
+  - "vllm-ascend@d9945916:vllm_ascend/ops/linear_op.py#L453-L497"
 verified:
   - releases/v0.30.0
   - releases/v0.32.0rc

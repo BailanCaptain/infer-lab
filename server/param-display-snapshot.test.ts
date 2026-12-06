@@ -88,6 +88,10 @@ const EXPECTED_FORMAL_PARAM_IDS = [
   "enable-pcp-o-proj-weight-sharding-8528cf5af9c6",
   "enable-static-kernel-0a7b93dc8b97",
   "enable-super-kernel-ce990e186bfa",
+  "expert-offload-config-5bf72137ecdd",
+  "expert-placement-path-0a04e2307bf9",
+  "finegrained-tp-config-05b83fcdcf7d",
+  "fp8-mode-cc9d1189e501",
   "fuse-norm-quant-65db0ee6a4f3",
   "gdn-internal-prefill-checkpoints-50f5ac80d583",
   "kv-pool-range-debug-83e8b165addd",
@@ -95,8 +99,10 @@ const EXPECTED_FORMAL_PARAM_IDS = [
   "load-risk-quantile-d89a080ba048",
   "load-window-bins-cc21068b082d",
   "megamoe-shared-expert-fusion-5a99901d47e6",
+  "mode-11ac6282423a",
   "multistream-engram-overlap-29113aa3f8fc",
   "multistream-overlap-shared-expert-8d7558953faf",
+  "npu-op-timeout-seconds-b0b26172f243",
   "placement-search-backtrack-limit-82b03cef98b0",
   "profiling-chunk-config",
   "quantized-all-reduce-config-3cc69e492011",
@@ -111,13 +117,14 @@ const EXPECTED_FORMAL_PARAM_IDS = [
   "shared-engram-31bf0d820403",
   "size-40a1c2ca47b8",
   "stair-config-cca9e594a052",
+  "store-port-base-3f61bb2f7c15",
   "use-fused-overlap-75a180fff6ab",
   "use-layerwise-b475778cd352",
   "weight-nz-mode-b9cf06865b95",
 ] as const;
 
 describe("param-display snapshot parity · 单一真相源重导出与隔离临时副本快照校验", () => {
-  it("lineage / params/pages 与前端共用同一纯函数引用，38 篇正式参数页保持只读，快照构建在隔离临时目录运行并清理", async () => {
+  it("lineage / params/pages 与前端共用同一纯函数引用，45 篇正式参数页保持只读，快照构建在隔离临时目录运行并清理", async () => {
     // 1. P4 单一真相源：Node 旧入口与浏览器公共入口导出完全同一函数/常量引用
     expect(generatedSectionLineage).toBe(generatedSectionShared);
     expect(PARAM_SECTION_NODE).toBe(PARAM_SECTION_SHARED);
@@ -140,7 +147,7 @@ describe("param-display snapshot parity · 单一真相源重导出与隔离临�
     const paramFiles = readdirSync(join(REPO_ROOT, "wiki/params"))
       .filter((name) => name.endsWith(".md"))
       .sort();
-    expect(paramFiles.length).toBe(38);
+    expect(paramFiles.length).toBe(45);
     expect(paramFiles).toEqual(EXPECTED_FORMAL_PARAM_IDS.map((id) => `${id}.md`));
 
     for (const name of paramFiles) {

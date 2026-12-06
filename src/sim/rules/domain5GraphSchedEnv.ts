@@ -1379,13 +1379,37 @@ export const domain5Rules: readonly CouplingRule[] = [
       if (backend !== "a2" && backend !== "a3" && backend !== "a5") {
         errors.push(`shared_engram.backend 必须为 "a2"、"a3" 或 "a5"（当前为 ${JSON.stringify(backend)}）`);
       }
-      const ep = input.sharedEngramEndpoint ?? "";
-      const sep = ep.lastIndexOf(":");
-      const host = sep > 0 ? ep.slice(0, sep) : "";
-      const portStr = sep > 0 ? ep.slice(sep + 1) : "";
-      const portNum = /^\d+$/.test(portStr) ? Number.parseInt(portStr, 10) : Number.NaN;
-      if (!host || !Number.isInteger(portNum) || portNum <= 0 || portNum >= 65536) {
-        errors.push(`shared_engram.endpoint 必须为合法 host:port（1..65535，当前为 ${JSON.stringify(ep)}）`);
+      const isValidHostPort = (candidate: string): boolean => {
+        const sep = candidate.lastIndexOf(":");
+        const host = sep > 0 ? candidate.slice(0, sep) : "";
+        const portStr = sep > 0 ? candidate.slice(sep + 1) : "";
+        const portNum = /^\d+$/.test(portStr) ? Number.parseInt(portStr, 10) : Number.NaN;
+        return Boolean(host) && Number.isInteger(portNum) && portNum > 0 && portNum < 65536;
+      };
+      if (input.sharedEngramEndpoint !== undefined && input.sharedEngramEndpoints !== undefined) {
+        errors.push("shared_engram.endpoint 与 shared_engram.endpoints 不能同时指定");
+      } else if (input.sharedEngramEndpoints !== undefined) {
+        if (input.sharedEngramEndpoints.length === 0) {
+          errors.push("shared_engram.endpoints 不能为空列表");
+        } else {
+          if (new Set(input.sharedEngramEndpoints).size !== input.sharedEngramEndpoints.length) {
+            errors.push("shared_engram.endpoints 不能包含重复地址");
+          }
+          for (const ep of input.sharedEngramEndpoints) {
+            if (!isValidHostPort(ep)) {
+              errors.push(
+                `shared_engram.endpoints 包含非法 host:port（1..65535，收到 ${JSON.stringify(ep)}）`,
+              );
+            }
+          }
+        }
+      } else {
+        const ep = input.sharedEngramEndpoint ?? "";
+        if (!isValidHostPort(ep)) {
+          errors.push(
+            `shared_engram.endpoint 必须为合法 host:port（1..65535，当前为 ${JSON.stringify(ep)}）`,
+          );
+        }
       }
       const cap = input.sharedEngramCapacity;
       if (cap !== undefined && (cap < 1 || cap > 262144)) {

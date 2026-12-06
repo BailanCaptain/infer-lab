@@ -17,14 +17,14 @@
     <rect x="12" y="48" width="516" height="132" rx="10" fill="#e8edff" stroke="#4c65b6" stroke-width="1.5"/>
     <text x="26" y="75" font-size="15" font-weight="700" fill="#3a4f93">清单 A · A2 / A3 单卡 Qwen3-8B（BF16 标准基线）</text>
     <text x="26" y="102" font-family="var(--font-mono)" font-size="13.5" fill="#17211f">ASCEND_RT_VISIBLE_DEVICES=0  ·  --served-model-name qwen3-8b</text>
-    <text x="18" y="128" font-family="var(--font-mono)" font-size="12" fill="#4d5652">--max-model-len 8192  ·  --gpu-memory-utilization 0.90 <tspan font-family="var(--font-sans)" fill="#66716d">(默认 0.92)</tspan></text>
+    <text x="20" y="128" font-family="var(--font-mono)" font-size="12" fill="#4d5652">--max-model-len 8192  ·  --gpu-memory-utilization 0.85 <tspan font-family="var(--font-sans)" fill="#66716d">(默认 0.92)</tspan></text>
     <text x="26" y="154" font-family="var(--font-mono)" font-size="13.5" font-weight="700" fill="#3a4f93">--compilation-config &apos;{&quot;cudagraph_mode&quot;:&quot;FULL_DECODE_ONLY&quot;}&apos;</text>
 
     <rect x="12" y="194" width="516" height="132" rx="10" fill="#ddf4ef" stroke="#087f73" stroke-width="1.5"/>
     <text x="26" y="221" font-size="15" font-weight="700" fill="#065f56">清单 B · A2 / A3 四卡 Qwen3-30B-A3B（W8A8 混合专家）</text>
     <text x="26" y="248" font-family="var(--font-mono)" font-size="13.5" fill="#17211f">ASCEND_RT_VISIBLE_DEVICES=0,1,2,3 <tspan font-family="var(--font-sans)" fill="#065f56">(A3 对应 2 张物理卡)</tspan></text>
     <text x="26" y="274" font-family="var(--font-mono)" font-size="13.5" fill="#17211f">--tensor-parallel-size 4  ·  --enable-expert-parallel</text>
-    <text x="26" y="300" font-family="var(--font-mono)" font-size="13.5" font-weight="700" fill="#065f56">--quantization ascend  ·  --max-model-len 16384</text>
+    <text x="26" y="300" font-family="var(--font-mono)" font-size="13" font-weight="700" fill="#065f56">--quantization ascend  ·  --max-model-len 16384  ·  u=0.88</text>
 
     <rect x="12" y="340" width="516" height="136" rx="10" fill="#fff0e9" stroke="#b54237" stroke-width="1.5"/>
     <text x="26" y="367" font-size="15" font-weight="700" fill="#8f3229">清单 C · Atlas 300I DUO (310P) 最小适配必改三项</text>

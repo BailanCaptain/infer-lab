@@ -198,10 +198,10 @@ const ACT_SPINE_META: Readonly<
 };
 
 const ACT_SHORT_LABEL: Readonly<Record<string, string>> = {
-  "act-1-model": "1. 穿过模型",
-  "act-2-inference": "2. 推理系统",
-  "act-3-scale": "3. 突破单卡",
-  "act-4-production": "4. 生产落地",
+  "act-1-model": "01 穿过模型",
+  "act-2-inference": "02 推理系统",
+  "act-3-scale": "03 突破单卡",
+  "act-4-production": "04 生产落地",
   "pavilion-cases": "全案馆",
   "pavilion-reference": "参数字典",
 };
@@ -521,6 +521,12 @@ export function Landing({
         data-testid="wiki-home-panorama"
         aria-label="大模型与昇腾推理全链路可点击全景图"
       >
+        {embedded && (
+          <div className="wiki-section-kicker">
+            <span className="eyebrow">ARCHITECTURE MAP</span>
+            <span className="wiki-section-kicker-note">全链路导航 · 点击任意环节直达对应核心页</span>
+          </div>
+        )}
         <div className="wiki-home-panorama-stage">
           <div
             className="wiki-home-panorama-svg"
@@ -548,10 +554,12 @@ export function Landing({
             </Link>
           ))}
         </div>
-        <div className="wiki-home-panorama-caption">
-          <span>全链路导航图 · 点击任意环节直达对应核心页</span>
-          <span>冷启动线 · 请求执行线 · 硬件与多卡底座</span>
-        </div>
+        {!embedded && (
+          <div className="wiki-home-panorama-caption">
+            <span>全链路导航图 · 点击任意环节直达对应核心页</span>
+            <span>冷启动线 · 请求执行线 · 硬件与多卡底座</span>
+          </div>
+        )}
         {embedded && (
           <section
             className="wiki-fasttrack-bar"
@@ -560,7 +568,7 @@ export function Landing({
           >
             <div className="wiki-fasttrack-lead">
               <span className="wiki-onboarding-tag is-primary">速查直通</span>
-              <span>赶新模型上线、算显存账或线上救火？跳过推导直接进入：</span>
+              <span>赶新模型上线、算显存账或线上救火，直接切入：</span>
             </div>
             <div className="wiki-fasttrack-links">
               <Link
@@ -655,44 +663,49 @@ export function Landing({
           data-testid="book-directory-bar"
           aria-label="全书目录导航与筛选"
         >
-          <div className="wiki-directory-toolbar-start">
-            <h2 className="wiki-directory-heading">全书目录</h2>
-            <nav className="wiki-act-jumps" aria-label="四幕快捷跳转">
-              {visibleActGroups.map(({ act }) => (
+          <div className="wiki-directory-head-row">
+            <div className="wiki-directory-title-group">
+              <h2 className="wiki-directory-heading">全书目录</h2>
+              <span className="wiki-directory-meta">
+                {toc.length} 章 · {coreOnly ? `当前仅显示 ${coreCount} 篇必读` : `${count} 篇`}
+              </span>
+            </div>
+            <div className="wiki-directory-toolbar-end">
+              <fieldset className="wiki-core-toggle" aria-label="书架范围切换" data-testid="wiki-core-toggle">
                 <button
-                  key={act.id}
                   type="button"
-                  className="wiki-act-jump-chip"
-                  onClick={() => scrollToAct(act.id)}
+                  className={`wiki-core-toggle-btn${coreOnly ? " is-active" : ""}`}
+                  aria-pressed={coreOnly}
+                  data-testid="wiki-toggle-core26"
+                  onClick={() => setCoreOnly(true)}
                 >
-                  {ACT_SHORT_LABEL[act.id] ?? act.title}
+                  只看 {coreCount || 26} 篇必读
                 </button>
-              ))}
-            </nav>
+                <button
+                  type="button"
+                  className={`wiki-core-toggle-btn${!coreOnly ? " is-active" : ""}`}
+                  aria-pressed={!coreOnly}
+                  data-testid="wiki-toggle-all"
+                  onClick={() => setCoreOnly(false)}
+                >
+                  全部章节
+                </button>
+              </fieldset>
+              <WikiViewSwitch activeView="directory" focusId={focusId} mode={switchMode} />
+            </div>
           </div>
-          <div className="wiki-directory-toolbar-end">
-            <fieldset className="wiki-core-toggle" aria-label="书架范围切换" data-testid="wiki-core-toggle">
+          <nav className="wiki-act-jumps" aria-label="四幕快捷跳转">
+            {visibleActGroups.map(({ act }) => (
               <button
+                key={act.id}
                 type="button"
-                className={`wiki-core-toggle-btn${coreOnly ? " is-active" : ""}`}
-                aria-pressed={coreOnly}
-                data-testid="wiki-toggle-core26"
-                onClick={() => setCoreOnly(true)}
+                className="wiki-act-jump-chip"
+                onClick={() => scrollToAct(act.id)}
               >
-                只看 {coreCount || 26} 篇必读
+                {ACT_SHORT_LABEL[act.id] ?? act.title}
               </button>
-              <button
-                type="button"
-                className={`wiki-core-toggle-btn${!coreOnly ? " is-active" : ""}`}
-                aria-pressed={!coreOnly}
-                data-testid="wiki-toggle-all"
-                onClick={() => setCoreOnly(false)}
-              >
-                全部章节（{count}）
-              </button>
-            </fieldset>
-            <WikiViewSwitch activeView="directory" focusId={focusId} mode={switchMode} />
-          </div>
+            ))}
+          </nav>
         </section>
       )}
 

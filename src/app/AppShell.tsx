@@ -1,5 +1,5 @@
 import { BookOpen } from "lucide-react";
-import { type CSSProperties, useState, useSyncExternalStore } from "react";
+import { type CSSProperties, useEffect, useState, useSyncExternalStore } from "react";
 import { Link, Outlet, ScrollRestoration, useLocation } from "react-router";
 import { getReaderState, subscribeReader } from "../content/wiki/index";
 import city from "./intro/city.json";
@@ -21,10 +21,23 @@ function AppShellView({ reader, isHome }: { reader: boolean; isHome: boolean }) 
   const { pages, revision, mode } = useSyncExternalStore(subscribeReader, getReaderState, getReaderState);
   const assistant = useWikiAssistant();
   const [quickSearchSlot, setQuickSearchSlot] = useState<HTMLDivElement | null>(null);
+  const [homeScrolled, setHomeScrolled] = useState(false);
+
+  useEffect(() => {
+    if (!isHome) {
+      setHomeScrolled(false);
+      return;
+    }
+    const update = () => setHomeScrolled(window.scrollY > 36);
+    update();
+    window.addEventListener("scroll", update, { passive: true });
+    return () => window.removeEventListener("scroll", update);
+  }, [isHome]);
+
   const showHeader = !reader && !isHome && !pathname.startsWith("/wiki") && !pathname.startsWith("/dev/");
   const panelClass =
     reader && assistant.panel !== "closed" ? ` is-panel-open is-panel-${assistant.panel}` : "";
-  const homeClass = reader && isHome ? " is-home-merged" : "";
+  const homeClass = reader && isHome ? ` is-home-merged${homeScrolled ? " is-home-scrolled" : ""}` : "";
   return (
     <div
       className={`min-h-full bg-canvas text-ink${reader ? ` knowledge-reader${homeClass}${panelClass}` : showHeader ? " journey-shell" : ""}`}

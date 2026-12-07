@@ -97,7 +97,7 @@ export function HomePage() {
         heroVisibleRef.current = entries[0]?.isIntersecting ?? true;
         syncSceneSuspend();
       },
-      { threshold: 0.05 },
+      { rootMargin: "-80px 0px 0px 0px", threshold: 0.05 },
     );
     observer.observe(heroEl);
     return () => observer.disconnect();
@@ -160,9 +160,9 @@ export function HomePage() {
             大模型<span>推理之旅</span>
           </h1>
           <p className="city-description">
-            从一次计算，走进大模型推理的世界——
+            从一次计算，
             <br />
-            一本带 3D 交互、源码核对与昇腾排障工作台的工程专著。
+            走进大模型推理的世界。
           </p>
           <div className="city-actions">
             <Link
@@ -182,7 +182,7 @@ export function HomePage() {
               onBlur={syncSceneSuspend}
             >
               <span>{primaryLabel}</span>
-              <ArrowRight size={19} strokeWidth={1.6} aria-hidden="true" />
+              <ArrowRight size={18} strokeWidth={1.6} aria-hidden="true" />
             </Link>
             <button
               type="button"
@@ -190,8 +190,8 @@ export function HomePage() {
               data-testid="home-jump-directory"
               onClick={handleJumpDirectory}
             >
-              <ArrowDown size={15} strokeWidth={1.75} aria-hidden="true" />
-              <span>浏览四幕目录（{pages.length} 篇）</span>
+              <span>浏览目录</span>
+              <ArrowDown size={15} strokeWidth={1.6} aria-hidden="true" />
             </button>
           </div>
         </header>
@@ -201,7 +201,7 @@ export function HomePage() {
           </span>
           {status === "ready" ? (
             <span className="city-interaction-hint">
-              {touring ? "自动环绕 · 拖动旋转 · 滚轮向下看目录" : "拖动城市换角度 · 滚轮向下看目录"}
+              {touring ? "拖动旋转城市 · 向下翻阅全书" : "拖动换个角度 · 向下翻阅全书"}
             </span>
           ) : (
             <span role="status">{status === "loading" ? "正在展开城市…" : "场景暂未载入，仍可开始阅读"}</span>

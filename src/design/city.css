@@ -9,8 +9,10 @@
   --city-muted: var(--color-journey-ink-muted);
   --city-dissolve: var(--home-paper, #f5f2ea);
   position: relative;
-  height: clamp(540px, calc(82svh - var(--reader-header-height, 80px)), 760px);
-  min-height: 520px;
+  margin-top: calc(-1 * var(--reader-header-height, 80px));
+  height: 100svh;
+  min-height: 620px;
+  max-height: 980px;
   overflow: hidden;
   color: var(--city-ink);
   background: var(--city-paper);
@@ -18,7 +20,7 @@
 
 .city-stage {
   position: absolute;
-  inset: 0 -5vw 0 22vw;
+  inset: 0 -4vw 0 24vw;
 }
 
 .city-stage canvas {
@@ -40,16 +42,17 @@
   background:
     linear-gradient(
       90deg,
-      var(--city-paper) 14%,
-      color-mix(in srgb, var(--city-paper) 94%, transparent) 30%,
-      transparent 58%
+      var(--city-paper) 16%,
+      color-mix(in srgb, var(--city-paper) 92%, transparent) 28%,
+      transparent 52%
     ),
     linear-gradient(
       180deg,
-      color-mix(in srgb, var(--city-paper) 65%, transparent) 0%,
-      transparent 14%,
-      transparent 72%,
-      color-mix(in srgb, var(--city-dissolve) 78%, transparent) 90%,
+      color-mix(in srgb, var(--city-paper) 72%, transparent) 0%,
+      color-mix(in srgb, var(--city-paper) 22%, transparent) 12%,
+      transparent 22%,
+      transparent 78%,
+      color-mix(in srgb, var(--city-dissolve) 68%, transparent) 91%,
       var(--city-dissolve) 100%
     );
 }
@@ -83,7 +86,9 @@
   align-items: flex-start;
   justify-content: center;
   height: 100%;
-  padding: clamp(36px, 5svh, 64px) clamp(28px, 5vw, 80px) clamp(76px, 9svh, 98px);
+  max-width: min(560px, 100%);
+  padding: calc(var(--reader-header-height, 80px) + clamp(24px, 4svh, 52px)) clamp(32px, 5.5vw, 88px)
+    clamp(84px, 10svh, 116px);
   pointer-events: none;
 }
 
@@ -92,12 +97,12 @@
   color: var(--city-muted);
   font-family: var(--font-mono);
   font-size: var(--text-caption);
-  letter-spacing: 0.2em;
+  letter-spacing: 0.22em;
 }
 
 .city-intro h1 {
   margin: 0;
-  font: 400 clamp(48px, 4.8vw, 72px) / 1.22 var(--font-journey-title);
+  font: 400 clamp(50px, 4.9vw, 74px) / 1.2 var(--font-journey-title);
   letter-spacing: 0.08em;
 }
 
@@ -106,19 +111,19 @@
 }
 
 .city-description {
-  max-width: 30em;
-  margin: 20px 0 28px;
+  max-width: 24em;
+  margin: 22px 0 34px;
   color: var(--city-muted);
   font-size: var(--text-prose);
   line-height: 1.85;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.04em;
 }
 
 .city-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 12px 14px;
+  gap: 12px;
   max-width: 100%;
   pointer-events: auto;
 }
@@ -127,21 +132,23 @@
   display: inline-flex;
   align-items: center;
   justify-content: space-between;
-  gap: 22px;
+  gap: 20px;
   min-height: 52px;
   max-width: 100%;
   padding: 0 22px 0 26px;
   border: 1px solid var(--city-ink);
-  border-radius: 6px;
+  border-radius: 8px;
   color: var(--city-paper);
   background: var(--city-ink);
+  box-shadow: 0 10px 26px color-mix(in srgb, var(--city-ink) 16%, transparent);
   font-size: var(--text-body);
   font-weight: 500;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
   text-decoration: none;
   pointer-events: auto;
   transition:
     background 180ms ease,
+    box-shadow 180ms ease,
     transform 180ms ease;
 }
 
@@ -157,7 +164,8 @@
 }
 
 .city-enter:hover {
-  background: color-mix(in srgb, var(--city-ink) 90%, black);
+  background: color-mix(in srgb, var(--city-ink) 88%, black);
+  box-shadow: 0 14px 30px color-mix(in srgb, var(--city-ink) 22%, transparent);
   transform: translateY(-2px);
 }
 
@@ -170,18 +178,19 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 7px;
   min-height: 52px;
-  padding: 0 20px;
-  border: 1px solid color-mix(in srgb, var(--city-ink) 28%, transparent);
-  border-radius: 6px;
-  background: color-mix(in srgb, var(--city-dissolve) 84%, transparent);
+  padding: 0 18px;
+  border: 1px solid color-mix(in srgb, var(--city-ink) 20%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--city-paper) 58%, transparent);
   backdrop-filter: blur(8px);
   color: var(--city-ink);
   font: inherit;
   font-size: var(--text-compact);
-  font-weight: 600;
+  font-weight: 500;
   letter-spacing: 0.04em;
+  white-space: nowrap;
   cursor: pointer;
   pointer-events: auto;
   transition:
@@ -192,8 +201,8 @@
 }
 
 .city-toc-jump:hover {
-  border-color: var(--city-ink);
-  background: var(--city-dissolve);
+  border-color: color-mix(in srgb, var(--city-ink) 48%, transparent);
+  background: color-mix(in srgb, var(--city-dissolve) 88%, transparent);
   transform: translateY(-1px);
 }
 
@@ -205,17 +214,17 @@
 .city-footer {
   position: absolute;
   z-index: 2;
-  inset: auto clamp(28px, 5vw, 80px) 18px;
+  inset: auto clamp(32px, 5.5vw, 88px) 22px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 6px 20px;
   padding-top: 12px;
-  border-top: 1px solid color-mix(in srgb, var(--city-ink) 14%, transparent);
+  border-top: 1px solid color-mix(in srgb, var(--city-ink) 9%, transparent);
   color: var(--city-muted);
   font-family: var(--font-mono);
-  font-size: var(--text-caption);
+  font-size: var(--text-micro);
   letter-spacing: 0.08em;
   pointer-events: none;
 }
@@ -223,20 +232,33 @@
 .home-directory-body {
   position: relative;
   z-index: 1;
-  padding: 20px clamp(20px, 4vw, 62px) 92px;
+  padding: 48px clamp(24px, 4.5vw, 62px) 104px;
   background: var(--home-paper, #f5f2ea);
 }
 
 @media (min-width: 1025px) {
   .home-directory-body {
-    padding: 24px var(--reader-gutter, 62px) 96px;
+    padding: 56px var(--reader-gutter, 62px) 112px;
+  }
+}
+
+@media (max-width: 1024px) {
+  .inference-journey {
+    margin-top: 0;
+    height: calc(100svh - var(--reader-header-height, 80px));
+    min-height: 540px;
+  }
+  .city-intro {
+    padding: clamp(28px, 4svh, 48px) clamp(24px, 4.5vw, 48px) 76px;
   }
 }
 
 @media (max-width: 760px) {
   .inference-journey {
+    margin-top: 0;
     height: auto;
-    min-height: clamp(460px, calc(100svh - var(--reader-header-height, 128px) - 20px), 580px);
+    min-height: calc(100svh - var(--reader-header-height, 118px));
+    max-height: none;
   }
   .city-signature {
     top: 28px;
@@ -247,53 +269,57 @@
   .city-intro {
     justify-content: flex-start;
     height: auto;
-    padding: 28px 20px 76px;
+    max-width: none;
+    padding: 20px 20px 64px;
   }
   .city-eyebrow {
-    margin-bottom: 12px;
+    margin-bottom: 10px;
     font-size: var(--text-micro);
     letter-spacing: 0.14em;
   }
   .city-intro h1 {
     font-size: clamp(36px, 9.5vw, 48px);
-    line-height: 1.2;
+    line-height: 1.18;
   }
   .city-description {
-    margin: 14px 0 22px;
+    margin: 12px 0 20px;
     font-size: var(--text-compact);
-    line-height: 1.75;
+    line-height: 1.7;
     letter-spacing: 0.02em;
   }
   .city-actions {
     width: 100%;
+    flex-wrap: nowrap;
     gap: 10px;
   }
   .city-enter {
-    min-height: 48px;
-    padding: 0 18px;
-    gap: 14px;
-    font-size: var(--text-compact);
-    letter-spacing: 0.05em;
-  }
-  .city-toc-jump {
+    flex: 1 1 auto;
+    min-width: 0;
     min-height: 48px;
     padding: 0 16px;
+    gap: 10px;
+    font-size: var(--text-compact);
+    letter-spacing: 0.04em;
+  }
+  .city-toc-jump {
+    flex: 0 0 auto;
+    min-height: 48px;
+    padding: 0 14px;
     font-size: var(--text-label);
   }
   .city-stage {
-    inset: 30% -28% 0 -10%;
+    inset: 38% -24% 0 -10%;
   }
   .city-atmosphere {
-    background:
-      linear-gradient(
-        180deg,
-        var(--city-paper) 8%,
-        color-mix(in srgb, var(--city-paper) 92%, transparent) 38%,
-        transparent 68%,
-        color-mix(in srgb, var(--city-dissolve) 82%, transparent) 88%,
-        var(--city-dissolve) 100%
-      ),
-      linear-gradient(90deg, color-mix(in srgb, var(--city-paper) 54%, transparent), transparent 82%);
+    background: linear-gradient(
+      180deg,
+      var(--city-paper) 0%,
+      color-mix(in srgb, var(--city-paper) 94%, transparent) 38%,
+      transparent 58%,
+      transparent 82%,
+      color-mix(in srgb, var(--city-dissolve) 78%, transparent) 93%,
+      var(--city-dissolve) 100%
+    );
   }
   .city-footer {
     inset: auto 20px 14px;
@@ -305,21 +331,19 @@
     display: none;
   }
   .home-directory-body {
-    padding: 16px 16px 76px;
+    padding: 28px 16px 80px;
   }
 }
 
 @media (max-width: 480px) {
   .city-intro {
-    padding: 22px 16px 72px;
+    padding: 16px 16px 60px;
   }
-  .city-actions {
-    flex-direction: column;
-    align-items: stretch;
+  .city-enter {
+    padding: 0 14px;
   }
-  .city-enter,
   .city-toc-jump {
-    width: 100%;
+    padding: 0 12px;
   }
   .city-footer {
     inset: auto 16px 12px;

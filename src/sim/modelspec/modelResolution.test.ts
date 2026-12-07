@@ -3,7 +3,9 @@ import { analyzeParams } from "./analyze";
 import {
   EXTENDED_MODEL_PRESETS,
   inferSkeletonFromModelPath,
+  isFloatPrecisionToken,
   matchExtendedPresetId,
+  parseDraftModelConfigJson,
   parseQuantModelDescription,
   resolveEstimatedSkeletonFromPath,
   resolveModelFromHfConfigJson,
@@ -225,5 +227,184 @@ describe("modelResolution: 三阶模型权重解析 (L1 / L2 / L3)", () => {
     expect(inferSkeletonFromModelPath("<model-path>")).toBeNull();
     expect(inferSkeletonFromModelPath("$MODEL_PATH")).toBeNull();
     expect(inferSkeletonFromModelPath("/internal/my-custom-ckpt-v2")).toBeNull();
+  });
+
+  it("parseQuantModelDescription 提取结构化 QuantPrecisionMap（含逐层回退、MLA/MoE 专家混合计数与 group_size）", () => {
+    expect(isFloatPrecisionToken("FLOAT")).toBe(true);
+    expect(isFloatPrecisionToken("bf16")).toBe(true);
+    expect(isFloatPrecisionToken("FP16")).toBe(true);
+    expect(isFloatPrecisionToken("W8A8_DYNAMIC")).toBe(false);
+    expect(isFloatPrecisionToken(undefined)).toBe(false);
+
+    const moeQuantDesc = JSON.stringify({
+      model_quant_type: "W4A8_DYNAMIC",
+      group_size: 128,
+      version: "1.0.0",
+      "model.embed_tokens.weight": "FLOAT",
+      "lm_head.weight": "FLOAT",
+      // Layer 0: fully FLOAT sensitive first layer
+      "model.layers.0.self_attn.q_a_proj.weight": "FLOAT",
+      "model.layers.0.self_attn.q_b_proj.weight": "FLOAT",
+      "model.layers.0.self_attn.kv_a_proj_with_mqa.weight": "FLOAT",
+      "model.layers.0.self_attn.kv_b_proj.weight": "FLOAT",
+      "model.layers.0.self_attn.o_proj.weight": "FLOAT",
+      "model.layers.0.mlp.gate_proj.weight": "FLOAT",
+      "model.layers.0.mlp.up_proj.weight": "FLOAT",
+      "model.layers.0.mlp.down_proj.weight": "FLOAT",
+      "model.layers.0.input_layernorm.weight": "FLOAT",
+      // Layer 3: MoE layer with mixed W8A8_DYNAMIC attention + partial-FLOAT routed experts + shared experts
+      "model.layers.3.self_attn.q_a_proj.weight": "W8A8_DYNAMIC",
+      "model.layers.3.self_attn.q_b_proj.weight": "W8A8_DYNAMIC",
+      "model.layers.3.self_attn.kv_a_proj_with_mqa.weight": "FLOAT",
+      "model.layers.3.self_attn.kv_b_proj.weight": "W8A8_DYNAMIC",
+      "model.layers.3.self_attn.o_proj.weight": "W8A8_DYNAMIC",
+      "model.layers.3.self_attn.o_proj.input_scale": "W8A8_DYNAMIC",
+      "model.layers.3.mlp.gate.weight": "FLOAT",
+      "model.layers.3.mlp.shared_experts.gate_proj.weight": "W8A8_DYNAMIC",
+      "model.layers.3.mlp.shared_experts.up_proj.weight": "W8A8_DYNAMIC",
+      "model.layers.3.mlp.shared_experts.down_proj.weight": "FLOAT",
+      "model.layers.3.mlp.experts.0.gate_proj.weight": "FLOAT",
+      "model.layers.3.mlp.experts.0.up_proj.weight": "FLOAT",
+      "model.layers.3.mlp.experts.0.down_proj.weight": "FLOAT",
+      "model.layers.3.mlp.experts.1.gate_proj.weight": "W4A8_DYNAMIC",
+      "model.layers.3.mlp.experts.1.up_proj.weight": "W4A8_DYNAMIC",
+      "model.layers.3.mlp.experts.1.down_proj.weight": "W4A8_DYNAMIC",
+      "model.layers.3.mlp.experts.2.gate_proj.weight": "W4A8_DYNAMIC",
+      "model.layers.3.mlp.experts.2.up_proj.weight": "W4A8_DYNAMIC",
+      "model.layers.3.mlp.experts.2.down_proj.weight": "W4A8_DYNAMIC",
+    });
+
+    const hint = parseQuantModelDescription(moeQuantDesc);
+    expect(hint).not.toBeNull();
+    expect(hint?.suggestedPrecision).toBe("w4a8");
+    const pm = hint?.precisionMap;
+    expect(pm).toBeDefined();
+    expect(pm?.modelQuantType).toBe("W4A8_DYNAMIC");
+    expect(pm?.groupSize).toBe(128);
+    expect(pm?.topLevel).toEqual({ embed_tokens: "FLOAT", lm_head: "FLOAT" });
+    expect(pm?.mappedLayerCount).toBe(2);
+    expect(pm?.fullyFloatLayers).toEqual([0]);
+    expect(pm?.floatFallbackLayers).toEqual([0, 3]);
+    expect(pm?.layers[0]?.floatFraction).toBe(1);
+    expect(pm?.layers[0]?.modules).toMatchObject({
+      q_a_proj: "FLOAT",
+      q_b_proj: "FLOAT",
+      kv_a_proj_with_mqa: "FLOAT",
+      kv_b_proj: "FLOAT",
+      o_proj: "FLOAT",
+      "mlp.gate_proj": "FLOAT",
+      "mlp.up_proj": "FLOAT",
+      "mlp.down_proj": "FLOAT",
+    });
+    expect(pm?.layers[3]?.modules).toMatchObject({
+      q_a_proj: "W8A8_DYNAMIC",
+      kv_a_proj_with_mqa: "FLOAT",
+      "mlp.router": "FLOAT",
+      experts: "W4A8_DYNAMIC",
+      shared_experts: "W8A8_DYNAMIC",
+      "shared_experts.down_proj": "FLOAT",
+    });
+    expect(pm?.layers[3]?.expertTotalCount).toBe(9);
+    expect(pm?.layers[3]?.expertPrecisionCounts).toEqual({ FLOAT: 3, W4A8_DYNAMIC: 6 });
+    expect(pm?.layers[3]?.sharedExpertTotalCount).toBe(3);
+    expect(pm?.layers[3]?.sharedExpertPrecisionCounts).toEqual({ W8A8_DYNAMIC: 2, FLOAT: 1 });
+    // Layer 3 mapped modules: 5 attn (1 FLOAT, 4 quant) + 1 router (FLOAT) + 3 shared (1 FLOAT, 2 quant) + 9 experts (3 FLOAT, 6 quant) = 18 (6 FLOAT, 12 quant)
+    expect(pm?.layers[3]?.floatCount).toBe(6);
+    expect(pm?.layers[3]?.quantizedCount).toBe(12);
+    expect(pm?.layers[3]?.floatFraction).toBeCloseTo(6 / 18, 6);
+
+    // resolveModelFromHfConfigJson threads quantPrecisionMap onto ResolvedModelSource
+    const cfg = JSON.stringify({
+      model_type: "llama",
+      hidden_size: 4096,
+      num_hidden_layers: 4,
+      num_attention_heads: 32,
+      num_key_value_heads: 8,
+      intermediate_size: 14336,
+      vocab_size: 128256,
+      torch_dtype: "bfloat16",
+    });
+    const resolved = resolveModelFromHfConfigJson(cfg, { quantDescriptionJson: moeQuantDesc });
+    expect(resolved.ok).toBe(true);
+    if (resolved.ok) {
+      expect(resolved.resolved.quantPrecisionMap).toEqual(pm);
+    }
+
+    // P3 #7: MTP eh_proj role & fused MoE experts.w13_weight / experts.w2_weight keys
+    const mtpFusedQuantDesc = JSON.stringify({
+      model_quant_type: "W8A8_DYNAMIC",
+      "model.layers.61.eh_proj.weight": "FLOAT",
+      "model.layers.61.self_attn.q_a_proj.weight": "W8A8_DYNAMIC",
+      "model.layers.61.mlp.experts.w13_weight": "W8A8_DYNAMIC",
+      "model.layers.61.mlp.experts.w2_weight": "W8A8_DYNAMIC",
+    });
+    const mtpHint = parseQuantModelDescription(mtpFusedQuantDesc);
+    expect(mtpHint?.precisionMap?.layers[61]?.modules).toMatchObject({
+      eh_proj: "FLOAT",
+      q_a_proj: "W8A8_DYNAMIC",
+      experts: "W8A8_DYNAMIC",
+    });
+    expect(mtpHint?.precisionMap?.layers[61]?.expertTotalCount).toBe(2);
+    expect(mtpHint?.precisionMap?.layers[61]?.expertPrecisionCounts).toEqual({ W8A8_DYNAMIC: 2 });
+    expect(mtpHint?.precisionMap?.layers[61]?.floatCount).toBe(1);
+    expect(mtpHint?.precisionMap?.layers[61]?.quantizedCount).toBe(3);
+  });
+
+  it("parseDraftModelConfigJson 解析独立草稿模型 config.json 并给出清晰报错", () => {
+    const dsparkJson = JSON.stringify({
+      model_type: "qwen3_dspark",
+      architectures: ["Qwen3DSparkModel"],
+      hidden_size: 4096,
+      num_hidden_layers: 5,
+      num_attention_heads: 32,
+      num_key_value_heads: 8,
+      head_dim: 128,
+      intermediate_size: 12288,
+      vocab_size: 151936,
+      torch_dtype: "bfloat16",
+    });
+    const okDspark = parseDraftModelConfigJson(dsparkJson);
+    expect(okDspark.ok).toBe(true);
+    if (okDspark.ok) {
+      expect(okDspark.draft.draftArchHint).toBe("dspark");
+      expect(okDspark.draft.displayName).toBe("Qwen3DSparkModel");
+      expect(okDspark.draft.spec.numLayers).toBe(5);
+      expect(okDspark.draft.spec.hidden).toBe(4096);
+      expect(okDspark.draft.compactConfigJson.length).toBeGreaterThan(20);
+    }
+
+    const eagleJson = JSON.stringify({
+      model_type: "llama",
+      architectures: ["LlamaForCausalLMEagle3"],
+      hidden_size: 4096,
+      num_hidden_layers: 1,
+      num_attention_heads: 32,
+      num_key_value_heads: 8,
+      intermediate_size: 14336,
+      vocab_size: 128256,
+      torch_dtype: "bfloat16",
+    });
+    const okEagle = parseDraftModelConfigJson(eagleJson, { displayName: "Llama3-Eagle3" });
+    expect(okEagle.ok).toBe(true);
+    if (okEagle.ok) {
+      expect(okEagle.draft.draftArchHint).toBe("eagle");
+      expect(okEagle.draft.displayName).toBe("Llama3-Eagle3");
+    }
+
+    const emptyRes = parseDraftModelConfigJson("   ");
+    expect(emptyRes.ok).toBe(false);
+    if (!emptyRes.ok) expect(emptyRes.error).toContain("为空");
+
+    const badJsonRes = parseDraftModelConfigJson("{invalid");
+    expect(badJsonRes.ok).toBe(false);
+    if (!badJsonRes.ok) expect(badJsonRes.error).toContain("合法 JSON");
+
+    const arrayRes = parseDraftModelConfigJson("[1, 2]");
+    expect(arrayRes.ok).toBe(false);
+    if (!arrayRes.ok) expect(arrayRes.error).toContain("JSON 对象");
+
+    const unsupportedRes = parseDraftModelConfigJson(JSON.stringify({ model_type: "unknown_arch" }));
+    expect(unsupportedRes.ok).toBe(false);
+    if (!unsupportedRes.ok) expect(unsupportedRes.error).toContain("解析失败");
   });
 });

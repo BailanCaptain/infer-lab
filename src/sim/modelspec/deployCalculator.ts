@@ -44,6 +44,9 @@ import {
   type LayerSpec,
   type MlpSpec,
   type ModelSpec,
+  type QuantModuleRole,
+  type QuantPrecisionMap,
+  type QuantPrecisionToken,
 } from "./types";
 
 export const KIB = 1024;
@@ -132,6 +135,76 @@ export interface Wave4ArchitectureSummary {
   };
 }
 
+export type SpecDraftWeightMode = "mtp" | "bundled_dspark" | "standalone_draft";
+
+export interface SpecDraftWeightDetail {
+  mode: SpecDraftWeightMode;
+  label: string;
+  layerCount: number;
+  /** 草稿纯权重字节（进入 WeightAnatomyBreakdown.specDraftBytes，不含 Scale 与 NZ 填充） */
+  pureWeightBytes: number;
+  /** 草稿量化 Scale / Offset 元数据字节（已计入 quantScaleBytes） */
+  scaleBytes: number;
+  /** 草稿 FRACTAL_NZ 对齐填充点估字节（已计入 nzPaddingBytes） */
+  nzBytes: number;
+  /** 草稿单卡 HBM 权重总增量（pureWeightBytes + scaleBytes + nzBytes） */
+  totalDeltaBytes: number;
+  /** 结构与来源证据说明 */
+  evidenceNote: string;
+}
+
+export interface MixedPrecisionRecalcDetail {
+  applied: boolean;
+  /** 本 PP 段实际命中 quant_model_description.json 重算的层数 */
+  recalculatedLayerCount: number;
+  /** 本 PP 段按逐模块精度条目重算的投影/模块数 */
+  recalculatedModuleCount: number;
+  /** 本 PP 段因 FLOAT/BF16/FP16 回退到 2B 非量化的线性/专家模块数 */
+  floatFallbackModuleCount: number;
+  /** 本 PP 段未在描述文件中命中、沿用默认权重量化假设的层数 */
+  defaultAssumedLayerCount: number;
+  /** 相比纯均匀量化（同配置无 quantPrecisionMap）的点估字节差额 */
+  byteDeltaVsUniform: number;
+  /** 相比纯均匀量化的 Scale / Offset 元数据字节差额 */
+  scaleByteDeltaVsUniform: number;
+  /** 面向 UI 展示的溯源说明 */
+  summary: string;
+}
+
+export interface BoundaryNoticeStandaloneDraftOmitted {
+  method: string;
+  draftModelPath?: string;
+  numSpecTokens: number;
+}
+
+export interface BoundaryNoticeUniformQuantAssumed {
+  weightPrecision: WeightPrecision;
+  isCustomConfigJson: boolean;
+}
+
+export interface BoundaryNoticeMultimodalTextOnly {
+  visionConfigOmitted: boolean;
+  sourceNote?: string;
+}
+
+export interface BoundaryNoticeUnrecognizedFields {
+  fields: readonly string[];
+  count: number;
+}
+
+export interface WeightBoundaryMetadata {
+  /** 1. 独立草稿模型已启用但未提供 draftModelSpec（草稿权重未计入） */
+  standaloneDraftOmitted?: BoundaryNoticeStandaloneDraftOmitted;
+  /** 2. 自定义/粘贴的 config.json 选择了量化但未提供 quant_model_description.json（按均匀量化假设） */
+  uniformQuantAssumed?: BoundaryNoticeUniformQuantAssumed;
+  /** 3. 多模态 config.json 解包 text_config（不含 vision_config ViT / Projector 权重与图像激活峰值） */
+  multimodalTextOnly?: BoundaryNoticeMultimodalTextOnly;
+  /** 4. config.json 存在未识别字段（spec.unrecognized 非空） */
+  unrecognizedFields?: BoundaryNoticeUnrecognizedFields;
+  /** 是否存在任意需要条件展示的边界诚实提示（正常内置预设恒为 false） */
+  hasAnyNotice: boolean;
+}
+
 export interface WeightAnatomyBreakdown {
   /** 注意力投影（QKV/O、MLA q_a/q_b/kv_a/kv_b/o、KDA 投影+短卷积、DSA Indexer）[C] */
   attentionBytes: number;
@@ -153,10 +226,16 @@ export interface WeightAnatomyBreakdown {
   nzPaddingBytes: number;
   /** Engram NPU HBM 常驻权重（cpu_offload=false 时非 0）[C] */
   engramNpuBytes: number;
+  /** 投机解码草稿常驻权重（MTP / 一体打包 DSpark / 独立草稿模型；不含 Scale 与 NZ 填充）[C/D] */
+  specDraftBytes: number;
   /** Engram 卸载至 Host DRAM（每节点，不计入 HBM totalPointBytes）[C] */
   engramHostDramBytes: number;
-  /** 单卡 HBM 权重总点估（严格等于上述 10 项 HBM 桶之和）[C/D] */
+  /** 单卡 HBM 权重总点估（严格等于上述 11 项 HBM 桶之和）[C/D] */
   totalPointBytes: number;
+  /** 投机草稿权重明细（仅当本段计入了 MTP / 一体打包 DSpark / 独立草稿模型时存在） */
+  specDraftDetail?: SpecDraftWeightDetail;
+  /** quant_model_description.json 逐层混合精度重算溯源（仅当提供了精度映射且命中模块时存在） */
+  mixedPrecisionDetail?: MixedPrecisionRecalcDetail;
   /** 各桶证据等级标注 */
   evidenceTags: Readonly<{
     attentionBytes: CalcEvidenceLevel;
@@ -169,6 +248,7 @@ export interface WeightAnatomyBreakdown {
     quantScaleBytes: CalcEvidenceLevel;
     nzPaddingBytes: CalcEvidenceLevel;
     engramNpuBytes: CalcEvidenceLevel;
+    specDraftBytes: CalcEvidenceLevel;
     engramHostDramBytes: CalcEvidenceLevel;
   }>;
 }
@@ -228,6 +308,14 @@ export interface DeployPlanInput {
   enableModelRunnerV2?: boolean;
   numSpecTokens?: number;
   speculativeConfig?: Readonly<Record<string, unknown>>;
+  /** 可选：来自 Ascend ModelSlim quant_model_description.json 的逐层/逐模块混合精度映射 */
+  quantPrecisionMap?: QuantPrecisionMap | undefined;
+  /** 可选：独立草稿模型（Eagle3 / 独立 DSpark / DFlash / Draft Model）的 ModelSpec */
+  draftModelSpec?: ModelSpec | undefined;
+  /** 可选：独立草稿模型权重精度（未指定时尝试取 speculativeConfig.quantization 或跟随主模型 weightPrecision） */
+  draftWeightPrecision?: WeightPrecision | undefined;
+  /** 可选：显式标记模型是否来自用户自定义粘贴的 config.json（传入原始 JSON 对象/字符串时自动推导为 true） */
+  isCustomConfigJson?: boolean | undefined;
   gpuMemoryUtilization?: number;
   maxModelLen?: number;
   autoMaxModelLen?: "auto" | "-1";
@@ -477,6 +565,8 @@ export interface DeployPlanReport {
   roofline: RooflineAnalysis;
   /** 瓶颈 PP 段单卡模块级权重解剖（含 [C]/[D]/[I] 证据级别） */
   weightAnatomy: WeightAnatomyBreakdown;
+  /** 结构化权重边界诚实提示元数据（供 UI 条件渲染；正常内置预设恒为 hasAnyNotice=false） */
+  weightBoundaryMetadata: WeightBoundaryMetadata;
   fourQuestions: FourQuestionsReport;
 }
 
@@ -530,6 +620,7 @@ export const WAVE4_DEMO_PRESETS: readonly Wave4DemoPreset[] = [
       num_experts_per_tok: 8,
       n_shared_experts: 1,
       first_k_dense_replace: 3,
+      num_nextn_predict_layers: 1,
       vocab_size: 129280,
       max_position_embeddings: 163840,
       torch_dtype: "bfloat16",
@@ -598,6 +689,7 @@ export const WAVE4_DEMO_PRESETS: readonly Wave4DemoPreset[] = [
       num_experts_per_tok: 8,
       n_shared_experts: 1,
       first_k_dense_replace: 3,
+      num_nextn_predict_layers: 1,
       vocab_size: 129280,
       max_position_embeddings: 163840,
       torch_dtype: "bfloat16",
@@ -1391,6 +1483,210 @@ interface WeightBreakdownResult {
   notes: string[];
 }
 
+const STANDALONE_DRAFT_METHODS: ReadonlySet<string> = new Set([
+  "draft_model",
+  "eagle",
+  "eagle3",
+  "dflash",
+  "dflash2",
+  "dspark",
+  "medusa",
+  "mlp_speculator",
+]);
+
+function isExplicitMtpMethod(method: string | undefined): boolean {
+  if (!method) return false;
+  const m = method.trim().toLowerCase();
+  return m === "mtp" || m === "deepseek_mtp" || m === "glm5_next_mtp" || m.endsWith("_mtp");
+}
+
+function isExplicitDsparkMethod(method: string | undefined): boolean {
+  if (!method) return false;
+  return method.trim().toLowerCase() === "dspark";
+}
+
+function isStandaloneDraftMethod(method: string | undefined): boolean {
+  if (!method) return false;
+  return STANDALONE_DRAFT_METHODS.has(method.trim().toLowerCase());
+}
+
+function mapSpecConfigQuantToWeightPrecision(raw: unknown): WeightPrecision | undefined {
+  if (typeof raw !== "string") return undefined;
+  const norm = raw.trim().toLowerCase();
+  if (!norm || norm === "none" || norm === "null") return undefined;
+  if (norm === "bf16" || norm === "bfloat16") return "bf16";
+  if (norm === "fp16" || norm === "float16") return "fp16";
+  if (norm.includes("w4a8")) return "w4a8";
+  if (norm.includes("w8a8sc")) return "w8a8sc_310p";
+  if (norm.includes("w8a8_dynamic") || norm.includes("w8a8s")) return "w8a8_dynamic";
+  if (norm.includes("w8a8") || norm.includes("ascend")) return "w8a8_dynamic";
+  if (norm.includes("fp8") || norm.includes("mxfp8")) return "fp8_block";
+  return undefined;
+}
+
+function resolveDraftTpSize(
+  tpSize: number,
+  draftSpec: ModelSpec,
+  speculativeConfig?: Readonly<Record<string, unknown>>,
+): number {
+  const raw = speculativeConfig?.draft_tensor_parallel_size;
+  const parsed = raw !== undefined ? parseSpeculativePydanticInt(raw) : undefined;
+  const baseTp = parsed !== undefined && parsed >= 1 ? Math.min(tpSize, parsed) : tpSize;
+  const firstAttn = draftSpec.layers[0]?.attention;
+  if (!firstAttn || baseTp <= 1) return Math.max(1, baseTp);
+  const isMlaOrKda =
+    firstAttn.kind === "mla" ||
+    firstAttn.kind === "linear_kda" ||
+    (firstAttn.kind === "dsa" && firstAttn.kvLoraRank !== undefined);
+  for (let d = baseTp; d >= 1; d -= 1) {
+    if (firstAttn.numHeads % d !== 0) continue;
+    if (!isMlaOrKda) {
+      const kvOk =
+        firstAttn.numKvHeads >= d ? firstAttn.numKvHeads % d === 0 : d % firstAttn.numKvHeads === 0;
+      if (!kvOk) continue;
+    }
+    return d;
+  }
+  return 1;
+}
+
+interface ModuleQuantProfile {
+  kind: "float" | "int8" | "w4" | "mxfp8" | "fp8_block";
+  /** 写入总权重字节的单价（MXFP8 为 33/32，含 E8M0 块缩放） */
+  elemBytes: number;
+  /** 写入 WeightAnatomyBreakdown 纯权重桶的单价（MXFP8 为 1，其余同 elemBytes） */
+  anatomyWeightElemBytes: number;
+  /** MXFP8 E8M0 块缩放每元素额外字节（1/32，其余为 0） */
+  mxfp8ScaleElemBytes: number;
+  /** 是否属于量化权重（决定 weightNzMode=1 下是否应用 FRACTAL_NZ） */
+  isQuantized: boolean;
+  /** 分组量化的组大小（默认 128） */
+  groupSize: number;
+}
+
+function resolveTokenQuantProfile(
+  token: QuantPrecisionToken,
+  fallback: ModuleQuantProfile,
+  groupSize: number,
+  card: AscendCalcCardSpec,
+  version: RuleVersion,
+): ModuleQuantProfile {
+  const upper = token.trim().toUpperCase();
+  if (
+    upper === "FLOAT" ||
+    upper === "BF16" ||
+    upper === "FP16" ||
+    upper === "BFLOAT16" ||
+    upper === "FLOAT16"
+  ) {
+    return {
+      kind: "float",
+      elemBytes: 2,
+      anatomyWeightElemBytes: 2,
+      mxfp8ScaleElemBytes: 0,
+      isQuantized: false,
+      groupSize,
+    };
+  }
+  if (upper === "FP32" || upper === "FLOAT32") {
+    return {
+      kind: "float",
+      elemBytes: 4,
+      anatomyWeightElemBytes: 4,
+      mxfp8ScaleElemBytes: 0,
+      isQuantized: false,
+      groupSize,
+    };
+  }
+  if (upper.startsWith("W4")) {
+    return {
+      kind: "w4",
+      elemBytes: 0.5,
+      anatomyWeightElemBytes: 0.5,
+      mxfp8ScaleElemBytes: 0,
+      isQuantized: true,
+      groupSize,
+    };
+  }
+  if (upper === "MXFP8") {
+    return {
+      kind: "mxfp8",
+      elemBytes: 33 / 32,
+      anatomyWeightElemBytes: 1,
+      mxfp8ScaleElemBytes: 1 / 32,
+      isQuantized: true,
+      groupSize: 32,
+    };
+  }
+  if (upper.startsWith("FP8")) {
+    if (card.family === "A5") {
+      return {
+        kind: "mxfp8",
+        elemBytes: 33 / 32,
+        anatomyWeightElemBytes: 1,
+        mxfp8ScaleElemBytes: 1 / 32,
+        isQuantized: true,
+        groupSize: 32,
+      };
+    }
+    if ((card.family === "A2" || card.family === "A3") && version === "v0.30.0") {
+      return {
+        kind: "float",
+        elemBytes: 2,
+        anatomyWeightElemBytes: 2,
+        mxfp8ScaleElemBytes: 0,
+        isQuantized: false,
+        groupSize,
+      };
+    }
+    return {
+      kind: "fp8_block",
+      elemBytes: 1,
+      anatomyWeightElemBytes: 1,
+      mxfp8ScaleElemBytes: 0,
+      isQuantized: true,
+      groupSize: 128,
+    };
+  }
+  if (upper.startsWith("W8") || upper.includes("INT8")) {
+    return {
+      kind: "int8",
+      elemBytes: 1,
+      anatomyWeightElemBytes: 1,
+      mxfp8ScaleElemBytes: 0,
+      isQuantized: true,
+      groupSize,
+    };
+  }
+  return fallback;
+}
+
+function computeLinearScaleBytes(params: number, outChannels: number, profile: ModuleQuantProfile): number {
+  if (profile.kind === "int8") return outChannels * 8;
+  if (profile.kind === "w4") return Math.ceil(params / profile.groupSize) * 4 + outChannels * 4;
+  if (profile.kind === "fp8_block") return Math.ceil(params / (128 * 128)) * 4;
+  return 0;
+}
+
+function computeMoeExpertScaleBytes(
+  totalParams: number,
+  expertSlots: number,
+  localMoeI: number,
+  hidden: number,
+  profile: ModuleQuantProfile,
+): number {
+  if (profile.kind === "int8") {
+    return expertSlots * (2 * localMoeI * 8 + hidden * 4);
+  }
+  if (profile.kind === "w4") {
+    return Math.ceil(totalParams / profile.groupSize) * 4 + expertSlots * (2 * localMoeI + hidden) * 4;
+  }
+  if (profile.kind === "fp8_block") {
+    return Math.ceil(totalParams / (128 * 128)) * 4;
+  }
+  return 0;
+}
+
 function computeWeightsPerRank(params: {
   spec: ModelSpec;
   card: AscendCalcCardSpec;
@@ -1410,6 +1706,13 @@ function computeWeightsPerRank(params: {
   numRedundantExperts?: number;
   engramCpuOffload?: boolean;
   engramDpSharedMemory?: boolean;
+  numSpecTokens?: number;
+  speculativeMethod?: string | undefined;
+  speculativeConfig?: Readonly<Record<string, unknown>> | undefined;
+  quantPrecisionMap?: QuantPrecisionMap | undefined;
+  draftModelSpec?: ModelSpec | undefined;
+  draftWeightPrecision?: WeightPrecision | undefined;
+  skipUniformDelta?: boolean;
   stage?: ContiguousPpStage;
 }): WeightBreakdownResult {
   const {
@@ -1431,6 +1734,13 @@ function computeWeightsPerRank(params: {
     numRedundantExperts = 0,
     engramCpuOffload,
     engramDpSharedMemory,
+    numSpecTokens = 0,
+    speculativeMethod,
+    speculativeConfig,
+    quantPrecisionMap,
+    draftModelSpec,
+    draftWeightPrecision,
+    skipUniformDelta = false,
     stage,
   } = params;
   const safeDp = Math.max(1, dpSize);
@@ -1438,6 +1748,7 @@ function computeWeightsPerRank(params: {
   const safeRedundantExperts = Math.max(0, Math.trunc(numRedundantExperts));
   // Per domain4CpPd.ts#L768-L770 & sequence-parallel.md#L219: enable_shared_expert_dp only takes effect when EP is enabled and TP > 1
   const effectiveSharedExpertDp = Boolean(enableSharedExpertDp && enableEp && tpSize > 1);
+  const quantGroupSize = Math.max(16, Math.trunc(quantPrecisionMap?.groupSize ?? 128));
 
   const isFp8SilentBf16 =
     weightPrecision === "fp8_block" &&
@@ -1473,17 +1784,39 @@ function computeWeightsPerRank(params: {
   }
 
   const isQuantizedLinear = isInt8Quant || isW4a8 || isFp8Mxfp8;
-  const nzApplied =
-    card.forceWeightNz || weightNzMode === 2 || (weightNzMode === 1 && (isInt8Quant || isW4a8));
-
   // Layer cost for contiguous PP stage
   const activeStage = stage ?? getContiguousPpStages(spec, ppSize)[0]!;
   // For MXFP8 (33/32 B/elem), split pure weight bytes (1 B/elem) vs E8M0 scale bytes (1/32 B/elem) in anatomy so there is zero double-counting
   const anatomyQuantWeightElemBytes = isFp8Mxfp8 ? 1 : quantElemBytes;
   const mxfp8ScaleElemBytes = isFp8Mxfp8 ? 1 / 32 : 0;
 
+  const defaultLinearProfile: ModuleQuantProfile = {
+    kind: isFp8Mxfp8 ? "mxfp8" : isInt8Quant ? "int8" : isW4a8 ? "w4" : "float",
+    elemBytes: quantElemBytes,
+    anatomyWeightElemBytes: anatomyQuantWeightElemBytes,
+    mxfp8ScaleElemBytes,
+    isQuantized: isQuantizedLinear,
+    groupSize: quantGroupSize,
+  };
+  const floatProfile: ModuleQuantProfile = {
+    kind: "float",
+    elemBytes: floatElemBytes,
+    anatomyWeightElemBytes: floatElemBytes,
+    mxfp8ScaleElemBytes: 0,
+    isQuantized: false,
+    groupSize: quantGroupSize,
+  };
+  const defaultMoeProfile: ModuleQuantProfile = isStaticW8a8NoMoe ? floatProfile : defaultLinearProfile;
+
+  let recalculatedLayerCount = 0;
+  let recalculatedModuleCount = 0;
+  let floatFallbackModuleCount = 0;
+  let defaultAssumedLayerCount = 0;
+  let hasAnyQuantizedWeight = isQuantizedLinear;
+
   const perLayerCost = (
     layer: LayerSpec,
+    opts?: { hiddenOverride?: number; allowEplb?: boolean; trackMixedPrecision?: boolean },
   ): {
     nonQuantBytes: number;
     activeNonQuantBytes: number;
@@ -1491,7 +1824,7 @@ function computeWeightsPerRank(params: {
     residentScaleBytes: number;
     activeScaleBytes: number;
     activeQuantWeightBytes: number;
-    unquantMoeNzBytes: number;
+    unquantLinearNzBytes: number;
     attentionBytes: number;
     denseMlpBytes: number;
     routedExpertBytes: number;
@@ -1500,15 +1833,86 @@ function computeWeightsPerRank(params: {
     normRouterBytes: number;
     mxfp8ExtraScaleBytes: number;
   } => {
-    const H = spec.hidden;
+    const H = opts?.hiddenOverride ?? spec.hidden;
+    const allowEplb = opts?.allowEplb ?? true;
+    const trackMixed = opts?.trackMixedPrecision ?? true;
     const a = layer.attention;
+    const layerEntry = quantPrecisionMap?.layers[layer.index];
+    const hasLayerMap = layerEntry !== undefined;
+    if (trackMixed && quantPrecisionMap) {
+      if (hasLayerMap) {
+        recalculatedLayerCount += 1;
+      } else {
+        defaultAssumedLayerCount += 1;
+      }
+    }
+
+    const resolveRoleProfile = (
+      roles: readonly QuantModuleRole[],
+      fallback: ModuleQuantProfile,
+    ): ModuleQuantProfile => {
+      if (!layerEntry) return fallback;
+      for (const r of roles) {
+        const tok = layerEntry.modules[r];
+        if (tok !== undefined) {
+          const prof = resolveTokenQuantProfile(tok, fallback, quantGroupSize, card, version);
+          if (trackMixed) {
+            recalculatedModuleCount += 1;
+            if (!prof.isQuantized && fallback.isQuantized) {
+              floatFallbackModuleCount += 1;
+            }
+          }
+          if (prof.isQuantized) hasAnyQuantizedWeight = true;
+          return prof;
+        }
+      }
+      return fallback;
+    };
 
     let normRouterParams = 2 * H;
     let attnNonQuantParams = 0;
     let activeNonQuantParams = 2 * H;
-    let attnLinearParams = 0;
-    let attnOutChannels = 0;
+    let quantWeightBytes = 0;
+    let activeQuantWeightBytes = 0;
+    let nonQuantLinearBytes = 0;
+    let activeNonQuantLinearBytes = 0;
+    let unquantLinearNzBytes = 0;
+    let residentScaleBytes = 0;
+    let activeScaleBytes = 0;
+    let mxfp8ExtraScaleBytes = 0;
+    let attentionBytes = 0;
+    let denseMlpBytes = 0;
+    let routedExpertBytes = 0;
+    let eplbRedundantBytes = 0;
+    let sharedExpertBytes = 0;
 
+    const addLinearProj = (
+      pParams: number,
+      pOutChannels: number,
+      profile: ModuleQuantProfile,
+      bucket: "attn" | "dense" | "shared",
+    ): void => {
+      const wBytes = pParams * profile.elemBytes;
+      const anatBytes = pParams * profile.anatomyWeightElemBytes;
+      const scBytes = computeLinearScaleBytes(pParams, pOutChannels, profile);
+      const mxBytes = pParams * profile.mxfp8ScaleElemBytes;
+      if (profile.isQuantized) {
+        quantWeightBytes += wBytes;
+        activeQuantWeightBytes += wBytes;
+        residentScaleBytes += scBytes;
+        activeScaleBytes += scBytes;
+        mxfp8ExtraScaleBytes += mxBytes;
+      } else {
+        nonQuantLinearBytes += wBytes;
+        activeNonQuantLinearBytes += wBytes;
+        unquantLinearNzBytes += wBytes;
+      }
+      if (bucket === "attn") attentionBytes += anatBytes;
+      else if (bucket === "dense") denseMlpBytes += anatBytes;
+      else sharedExpertBytes += anatBytes;
+    };
+
+    const attnProjs: Array<{ params: number; out: number; roles: readonly QuantModuleRole[] }> = [];
     if (a.kind === "mla" || (a.kind === "dsa" && a.kvLoraRank !== undefined)) {
       const kvLora = a.kvLoraRank ?? 512;
       const qkRope = a.qkRopeHeadDim ?? 64;
@@ -1522,15 +1926,34 @@ function computeWeightsPerRank(params: {
 
       // q_a_proj & kv_a_proj_with_mqa are replicated across TP; q_b_proj, kv_b_proj & o_proj are TP-sharded
       if (a.qLoraRank && a.qLoraRank > 0) {
-        attnLinearParams += H * a.qLoraRank + a.qLoraRank * localHeads * qkHead;
-        attnOutChannels += a.qLoraRank + localHeads * qkHead;
+        attnProjs.push(
+          { params: H * a.qLoraRank, out: a.qLoraRank, roles: ["q_a_proj", "qkv_a_proj", "q_proj"] },
+          {
+            params: a.qLoraRank * localHeads * qkHead,
+            out: localHeads * qkHead,
+            roles: ["q_b_proj", "q_proj"],
+          },
+        );
       } else {
-        attnLinearParams += H * localHeads * qkHead;
-        attnOutChannels += localHeads * qkHead;
+        attnProjs.push({
+          params: H * localHeads * qkHead,
+          out: localHeads * qkHead,
+          roles: ["q_proj", "qkv_proj"],
+        });
       }
-      attnLinearParams +=
-        H * (kvLora + qkRope) + kvLora * localHeads * (qkNope + vDim) + localHeads * vDim * H;
-      attnOutChannels += kvLora + qkRope + localHeads * (qkNope + vDim) + H;
+      attnProjs.push(
+        {
+          params: H * (kvLora + qkRope),
+          out: kvLora + qkRope,
+          roles: ["kv_a_proj_with_mqa", "qkv_a_proj", "k_proj"],
+        },
+        {
+          params: kvLora * localHeads * (qkNope + vDim),
+          out: localHeads * (qkNope + vDim),
+          roles: ["kv_b_proj", "k_proj"],
+        },
+        { params: localHeads * vDim * H, out: H, roles: ["o_proj"] },
+      );
     } else if (a.kind === "linear_kda") {
       const localKHeads = Math.max(1, (a.linearNumKeyHeads ?? a.numHeads) / tpSize);
       const localVHeads = Math.max(1, (a.linearNumValueHeads ?? a.numHeads) / tpSize);
@@ -1542,9 +1965,17 @@ function computeWeightsPerRank(params: {
       const convParams = (localVDim + 2 * localKDim) * convK;
       attnNonQuantParams += convParams;
       activeNonQuantParams += convParams;
-      // q_proj, k_proj, v_proj, gate+beta proj, o_proj
-      attnLinearParams += H * (2 * localKDim + localVDim + localVDim + localVHeads) + localVDim * H;
-      attnOutChannels += 2 * localKDim + 2 * localVDim + localVHeads + H;
+      attnProjs.push(
+        { params: H * localKDim, out: localKDim, roles: ["q_proj", "qkv_proj"] },
+        { params: H * localKDim, out: localKDim, roles: ["k_proj", "qkv_proj"] },
+        { params: H * localVDim, out: localVDim, roles: ["v_proj", "qkv_proj"] },
+        {
+          params: H * (localVDim + localVHeads),
+          out: localVDim + localVHeads,
+          roles: ["linear_gate_proj", "mlp.gate_proj"],
+        },
+        { params: localVDim * H, out: H, roles: ["o_proj"] },
+      );
     } else {
       const localQDim = attnQDim(a) / tpSize;
       const { localKvDim } = getPerRankKvHeadLayout(a, tpSize);
@@ -1556,8 +1987,12 @@ function computeWeightsPerRank(params: {
         attnNonQuantParams += localQDim + 2 * localKvDim;
         activeNonQuantParams += localQDim + 2 * localKvDim;
       }
-      attnLinearParams = H * localQDim + 2 * H * localKvDim + localQDim * H;
-      attnOutChannels = localQDim + 2 * localKvDim + H;
+      attnProjs.push(
+        { params: H * localQDim, out: localQDim, roles: ["q_proj", "qkv_proj"] },
+        { params: H * localKvDim, out: localKvDim, roles: ["k_proj", "qkv_proj"] },
+        { params: H * localKvDim, out: localKvDim, roles: ["v_proj", "qkv_proj"] },
+        { params: localQDim * H, out: H, roles: ["o_proj"] },
+      );
     }
 
     if (a.kind === "dsa") {
@@ -1565,52 +2000,46 @@ function computeWeightsPerRank(params: {
       const idxDim = a.indexHeadDim ?? 128;
       const idxHeads = a.indexNumHeads ?? 64;
       const qIn = a.qLoraRank ?? H;
-      attnLinearParams += qIn * idxHeads * idxDim;
-      attnOutChannels += idxHeads * idxDim;
+      attnProjs.push({ params: qIn * idxHeads * idxDim, out: idxHeads * idxDim, roles: ["indexer"] });
       // wk_weights_proj kept in BF16 (quant_config=None in deepseek_v2.py#L703)
       const wkParams = H * (idxDim + idxHeads) + idxDim;
       attnNonQuantParams += wkParams;
       activeNonQuantParams += wkParams;
     }
 
-    let quantParams = attnLinearParams;
-    let activeQuantParams = attnLinearParams;
-    let residentScaleBytes = 0;
-    let activeScaleBytes = 0;
-    let unquantMoeParams = 0;
-    const attentionBytes =
-      attnLinearParams * anatomyQuantWeightElemBytes + attnNonQuantParams * floatElemBytes;
-    let denseMlpBytes = 0;
-    let routedExpertBytes = 0;
-    let eplbRedundantBytes = 0;
-    let sharedExpertBytes = 0;
-
-    if (isInt8Quant) {
-      // attention projections out channels, 8 B/out-ch (BF16 scale+offset + FP32 scale copy)
-      const attnScale = attnOutChannels * 8;
-      residentScaleBytes += attnScale;
-      activeScaleBytes += attnScale;
-    } else if (isW4a8) {
-      const attnScale = Math.ceil(attnLinearParams / 128) * 4 + attnOutChannels * 4;
-      residentScaleBytes += attnScale;
-      activeScaleBytes += attnScale;
+    attentionBytes += attnNonQuantParams * floatElemBytes;
+    if (!hasLayerMap) {
+      let attnLinearParams = 0;
+      let attnOutChannels = 0;
+      for (const p of attnProjs) {
+        attnLinearParams += p.params;
+        attnOutChannels += p.out;
+      }
+      addLinearProj(attnLinearParams, attnOutChannels, defaultLinearProfile, "attn");
+    } else {
+      for (const p of attnProjs) {
+        addLinearProj(p.params, p.out, resolveRoleProfile(p.roles, defaultLinearProfile), "attn");
+      }
     }
 
-    let extraNonQuantMoeParams = 0;
     if (layer.mlp.kind === "dense") {
       const localI = layer.mlp.intermediate / tpSize;
-      const mlpParams = 3 * H * localI;
-      quantParams += mlpParams;
-      activeQuantParams += mlpParams;
-      denseMlpBytes += mlpParams * anatomyQuantWeightElemBytes;
-      if (isInt8Quant) {
-        const mlpScale = (2 * localI + H) * 8;
-        residentScaleBytes += mlpScale;
-        activeScaleBytes += mlpScale;
-      } else if (isW4a8) {
-        const mlpScale = Math.ceil(mlpParams / 128) * 4 + (2 * localI + H) * 4;
-        residentScaleBytes += mlpScale;
-        activeScaleBytes += mlpScale;
+      if (!hasLayerMap) {
+        addLinearProj(3 * H * localI, 2 * localI + H, defaultLinearProfile, "dense");
+      } else {
+        addLinearProj(
+          H * localI,
+          localI,
+          resolveRoleProfile(["mlp.gate_proj", "mlp.gate_up_proj"], defaultLinearProfile),
+          "dense",
+        );
+        addLinearProj(
+          H * localI,
+          localI,
+          resolveRoleProfile(["mlp.up_proj", "mlp.gate_up_proj"], defaultLinearProfile),
+          "dense",
+        );
+        addLinearProj(localI * H, H, resolveRoleProfile(["mlp.down_proj"], defaultLinearProfile), "dense");
       }
     } else {
       const m = layer.mlp;
@@ -1618,9 +2047,10 @@ function computeWeightsPerRank(params: {
       normRouterParams += H * m.numExperts;
       activeNonQuantParams += H * m.numExperts;
       const baseLocalExperts = enableEp ? Math.ceil(m.numExperts / epWorldSize) : m.numExperts;
+      const effectiveRedundant = allowEplb ? safeRedundantExperts : 0;
       const totalLocalSlots =
-        enableEp && safeRedundantExperts > 0
-          ? Math.ceil((m.numExperts + safeRedundantExperts) / epWorldSize)
+        enableEp && effectiveRedundant > 0
+          ? Math.ceil((m.numExperts + effectiveRedundant) / epWorldSize)
           : baseLocalExperts;
       const redundantLocalExperts = Math.max(0, totalLocalSlots - baseLocalExperts);
       // Upstream FusedMoE flattens TP × DP × PCP when enable_expert_parallel is false
@@ -1634,77 +2064,143 @@ function computeWeightsPerRank(params: {
       const activeLocalExperts = Math.min(baseLocalExperts, m.topK);
       const activeRoutedParams = activeLocalExperts * perExpertParams;
 
-      if (isStaticW8a8NoMoe) {
-        // Static W8A8 only covers linear layers; MoE routed & shared experts remain unquantized (2 B/elem, no MoE INT8 scale)
-        extraNonQuantMoeParams += routedParams;
-        activeNonQuantParams += activeRoutedParams;
-        unquantMoeParams += routedParams;
-        routedExpertBytes += baseRoutedParams * floatElemBytes;
-        eplbRedundantBytes += eplbRedundantParams * floatElemBytes;
-      } else {
-        quantParams += routedParams;
-        activeQuantParams += activeRoutedParams;
-        routedExpertBytes += baseRoutedParams * anatomyQuantWeightElemBytes;
-        eplbRedundantBytes += eplbRedundantParams * anatomyQuantWeightElemBytes;
-        if (isInt8Quant) {
-          // quantization.md#L313-L316: w13 (BF16 scale+offset + FP32 copy = 8B/out), w2 (BF16 scale+offset = 4B/out)
-          const perExpertScale = 2 * localMoeI * 8 + H * 4;
-          residentScaleBytes += totalLocalSlots * perExpertScale;
-          activeScaleBytes += activeLocalExperts * perExpertScale;
-        } else if (isW4a8) {
-          const perExpertChannelScale = (2 * localMoeI + H) * 4;
-          residentScaleBytes += Math.ceil(routedParams / 128) * 4 + totalLocalSlots * perExpertChannelScale;
-          activeScaleBytes +=
-            Math.ceil(activeRoutedParams / 128) * 4 + activeLocalExperts * perExpertChannelScale;
+      const addRoutedSlice = (fraction: number, profile: ModuleQuantProfile): void => {
+        const bParams = baseRoutedParams * fraction;
+        const eParams = eplbRedundantParams * fraction;
+        const rParams = routedParams * fraction;
+        const aParams = activeRoutedParams * fraction;
+        const wBytes = rParams * profile.elemBytes;
+        const awBytes = aParams * profile.elemBytes;
+        if (profile.isQuantized) {
+          hasAnyQuantizedWeight = true;
+          quantWeightBytes += wBytes;
+          activeQuantWeightBytes += awBytes;
+          residentScaleBytes += computeMoeExpertScaleBytes(
+            rParams,
+            totalLocalSlots * fraction,
+            localMoeI,
+            H,
+            profile,
+          );
+          activeScaleBytes += computeMoeExpertScaleBytes(
+            aParams,
+            activeLocalExperts * fraction,
+            localMoeI,
+            H,
+            profile,
+          );
+          mxfp8ExtraScaleBytes += rParams * profile.mxfp8ScaleElemBytes;
+        } else {
+          nonQuantLinearBytes += wBytes;
+          activeNonQuantLinearBytes += awBytes;
+          unquantLinearNzBytes += wBytes;
         }
+        routedExpertBytes += bParams * profile.anatomyWeightElemBytes;
+        eplbRedundantBytes += eParams * profile.anatomyWeightElemBytes;
+      };
+
+      if (
+        layerEntry?.expertPrecisionCounts &&
+        layerEntry.expertTotalCount &&
+        layerEntry.expertTotalCount > 0
+      ) {
+        const totalCnt = layerEntry.expertTotalCount;
+        for (const [tok, cnt] of Object.entries(layerEntry.expertPrecisionCounts)) {
+          if (cnt <= 0) continue;
+          const prof = resolveTokenQuantProfile(tok, defaultMoeProfile, quantGroupSize, card, version);
+          if (trackMixed) {
+            recalculatedModuleCount += cnt;
+            if (!prof.isQuantized && defaultMoeProfile.isQuantized) {
+              floatFallbackModuleCount += cnt;
+            }
+          }
+          addRoutedSlice(cnt / totalCnt, prof);
+        }
+      } else if (layerEntry?.modules.experts !== undefined) {
+        addRoutedSlice(1, resolveRoleProfile(["experts"], defaultMoeProfile));
+      } else {
+        addRoutedSlice(1, defaultMoeProfile);
       }
 
       if (m.numSharedExperts > 0) {
         const localSharedI = effectiveSharedExpertDp ? m.sharedIntermediate : m.sharedIntermediate / tpSize;
         const sharedParams = m.numSharedExperts * 3 * H * localSharedI;
-        if (isStaticW8a8NoMoe) {
-          extraNonQuantMoeParams += sharedParams;
-          activeNonQuantParams += sharedParams;
-          unquantMoeParams += sharedParams;
-          sharedExpertBytes += sharedParams * floatElemBytes;
-        } else {
-          quantParams += sharedParams;
-          activeQuantParams += sharedParams;
-          sharedExpertBytes += sharedParams * anatomyQuantWeightElemBytes;
-          if (isInt8Quant) {
-            const sharedScale = m.numSharedExperts * (2 * localSharedI + H) * 8;
-            residentScaleBytes += sharedScale;
-            activeScaleBytes += sharedScale;
-          } else if (isW4a8) {
-            const sharedScale =
-              Math.ceil(sharedParams / 128) * 4 + m.numSharedExperts * (2 * localSharedI + H) * 4;
-            residentScaleBytes += sharedScale;
-            activeScaleBytes += sharedScale;
+        const sharedOut = m.numSharedExperts * (2 * localSharedI + H);
+        if (
+          layerEntry?.sharedExpertPrecisionCounts &&
+          layerEntry.sharedExpertTotalCount &&
+          layerEntry.sharedExpertTotalCount > 0
+        ) {
+          const totalSharedCnt = layerEntry.sharedExpertTotalCount;
+          for (const [tok, cnt] of Object.entries(layerEntry.sharedExpertPrecisionCounts)) {
+            if (cnt <= 0) continue;
+            const prof = resolveTokenQuantProfile(tok, defaultMoeProfile, quantGroupSize, card, version);
+            if (trackMixed) {
+              recalculatedModuleCount += cnt;
+              if (!prof.isQuantized && defaultMoeProfile.isQuantized) {
+                floatFallbackModuleCount += cnt;
+              }
+            }
+            const frac = cnt / totalSharedCnt;
+            addLinearProj(sharedParams * frac, sharedOut * frac, prof, "shared");
           }
+        } else if (
+          hasLayerMap &&
+          (layerEntry.modules["shared_experts.gate_proj"] !== undefined ||
+            layerEntry.modules["shared_experts.up_proj"] !== undefined ||
+            layerEntry.modules["shared_experts.down_proj"] !== undefined)
+        ) {
+          addLinearProj(
+            m.numSharedExperts * H * localSharedI,
+            m.numSharedExperts * localSharedI,
+            resolveRoleProfile(["shared_experts.gate_proj", "shared_experts"], defaultMoeProfile),
+            "shared",
+          );
+          addLinearProj(
+            m.numSharedExperts * H * localSharedI,
+            m.numSharedExperts * localSharedI,
+            resolveRoleProfile(["shared_experts.up_proj", "shared_experts"], defaultMoeProfile),
+            "shared",
+          );
+          addLinearProj(
+            m.numSharedExperts * localSharedI * H,
+            m.numSharedExperts * H,
+            resolveRoleProfile(["shared_experts.down_proj", "shared_experts"], defaultMoeProfile),
+            "shared",
+          );
+        } else if (layerEntry?.modules.shared_experts !== undefined) {
+          addLinearProj(
+            sharedParams,
+            sharedOut,
+            resolveRoleProfile(["shared_experts"], defaultMoeProfile),
+            "shared",
+          );
+        } else {
+          addLinearProj(sharedParams, sharedOut, defaultMoeProfile, "shared");
         }
       }
     }
 
-    const nonQuantParams = normRouterParams + attnNonQuantParams + extraNonQuantMoeParams;
+    const nonQuantParams = normRouterParams + attnNonQuantParams;
     return {
-      nonQuantBytes: nonQuantParams * floatElemBytes,
-      activeNonQuantBytes: activeNonQuantParams * floatElemBytes,
-      quantWeightBytes: quantParams * quantElemBytes,
+      nonQuantBytes: nonQuantParams * floatElemBytes + nonQuantLinearBytes,
+      activeNonQuantBytes: activeNonQuantParams * floatElemBytes + activeNonQuantLinearBytes,
+      quantWeightBytes,
       residentScaleBytes,
       activeScaleBytes,
-      activeQuantWeightBytes: activeQuantParams * quantElemBytes,
-      unquantMoeNzBytes: unquantMoeParams * floatElemBytes,
+      activeQuantWeightBytes,
+      unquantLinearNzBytes,
       attentionBytes,
       denseMlpBytes,
       routedExpertBytes,
       eplbRedundantBytes,
       sharedExpertBytes,
       normRouterBytes: normRouterParams * floatElemBytes,
-      mxfp8ExtraScaleBytes: quantParams * mxfp8ScaleElemBytes,
+      mxfp8ExtraScaleBytes,
     };
   };
 
-  const rankLayers = activeStage.layers.map(perLayerCost);
+  const rankLayers = activeStage.layers.map((layer) => perLayerCost(layer));
 
   let nonQuantBytes = 0;
   let activeNonQuantBytes = 0;
@@ -1712,7 +2208,7 @@ function computeWeightsPerRank(params: {
   let residentScaleBytes = 0;
   let activeScaleBytes = 0;
   let activeQuantWeightBytes = 0;
-  let unquantMoeNzBytes = 0;
+  let unquantLinearNzBytes = 0;
   let anatomyAttentionRaw = 0;
   let anatomyDenseMlpRaw = 0;
   let anatomyRoutedRaw = 0;
@@ -1727,7 +2223,7 @@ function computeWeightsPerRank(params: {
     residentScaleBytes += c.residentScaleBytes;
     activeScaleBytes += c.activeScaleBytes;
     activeQuantWeightBytes += c.activeQuantWeightBytes;
-    unquantMoeNzBytes += c.unquantMoeNzBytes;
+    unquantLinearNzBytes += c.unquantLinearNzBytes;
     anatomyAttentionRaw += c.attentionBytes;
     anatomyDenseMlpRaw += c.denseMlpBytes;
     anatomyRoutedRaw += c.routedExpertBytes;
@@ -1737,28 +2233,279 @@ function computeWeightsPerRank(params: {
     anatomyMxfp8ScaleRaw += c.mxfp8ExtraScaleBytes;
   }
 
-  // Embeddings, final norm & lm_head (kept in floatElemBytes)
-  const embedPerRankBytes = ((spec.vocab * spec.hidden) / tpSize) * floatElemBytes;
-  const lmHeadPerRankBytes = spec.tieWordEmbeddings ? 0 : embedPerRankBytes;
-  const finalNormBytes = spec.hidden * floatElemBytes;
+  // Embeddings, final norm & lm_head (default floatElemBytes; override if quantPrecisionMap specifies topLevel quant)
+  const isFirstStage = activeStage.stageCount <= 1 || activeStage.stageIndex === 0;
+  const isLastStage = activeStage.stageCount <= 1 || activeStage.stageIndex === activeStage.stageCount - 1;
+  const embedParamsPerRank = (spec.vocab * spec.hidden) / tpSize;
+  const resolveTopLevelProfile = (role: "embed_tokens" | "lm_head"): ModuleQuantProfile => {
+    const tok = quantPrecisionMap?.topLevel[role];
+    if (tok === undefined) return floatProfile;
+    recalculatedModuleCount += 1;
+    const prof = resolveTokenQuantProfile(tok, floatProfile, quantGroupSize, card, version);
+    if (prof.isQuantized) hasAnyQuantizedWeight = true;
+    return prof;
+  };
   let embedLmHeadRaw = 0;
-  let stageFinalNormRaw = 0;
-  let vocabAndNormBytes: number;
+  const addVocabTensor = (role: "embed_tokens" | "lm_head", outCh: number): void => {
+    const prof = resolveTopLevelProfile(role);
+    const wBytes = embedParamsPerRank * prof.elemBytes;
+    const anatBytes = embedParamsPerRank * prof.anatomyWeightElemBytes;
+    embedLmHeadRaw += anatBytes;
+    if (prof.isQuantized) {
+      const scBytes = computeLinearScaleBytes(embedParamsPerRank, outCh, prof);
+      quantWeightBytes += wBytes;
+      activeQuantWeightBytes += wBytes;
+      residentScaleBytes += scBytes;
+      activeScaleBytes += scBytes;
+      anatomyMxfp8ScaleRaw += embedParamsPerRank * prof.mxfp8ScaleElemBytes;
+    } else {
+      nonQuantBytes += wBytes;
+      activeNonQuantBytes += wBytes;
+    }
+  };
   if (activeStage.stageCount <= 1) {
-    embedLmHeadRaw = embedPerRankBytes + lmHeadPerRankBytes;
-    stageFinalNormRaw = finalNormBytes;
-    vocabAndNormBytes = embedLmHeadRaw + stageFinalNormRaw;
+    addVocabTensor("embed_tokens", spec.hidden);
+    if (!spec.tieWordEmbeddings) {
+      addVocabTensor("lm_head", spec.vocab / tpSize);
+    }
   } else {
-    const isFirstStage = activeStage.stageIndex === 0;
-    const isLastStage = activeStage.stageIndex === activeStage.stageCount - 1;
-    const lastStageLmHead = spec.tieWordEmbeddings ? embedPerRankBytes : lmHeadPerRankBytes;
-    embedLmHeadRaw = (isFirstStage ? embedPerRankBytes : 0) + (isLastStage ? lastStageLmHead : 0);
-    stageFinalNormRaw = isLastStage ? finalNormBytes : 0;
-    vocabAndNormBytes = embedLmHeadRaw + stageFinalNormRaw;
+    if (isFirstStage) addVocabTensor("embed_tokens", spec.hidden);
+    if (isLastStage) {
+      addVocabTensor(spec.tieWordEmbeddings ? "embed_tokens" : "lm_head", spec.vocab / tpSize);
+    }
   }
+  const finalNormBytes = spec.hidden * floatElemBytes;
+  const stageFinalNormRaw = isLastStage ? finalNormBytes : 0;
   anatomyNormRouterRaw += stageFinalNormRaw;
-  nonQuantBytes += vocabAndNormBytes;
-  activeNonQuantBytes += vocabAndNormBytes;
+  nonQuantBytes += stageFinalNormRaw;
+  activeNonQuantBytes += stageFinalNormRaw;
+
+  // Speculative decoding draft weights (placed on last PP stage; strict conservation via specDraftBytes + quantScaleBytes + nzPaddingBytes)
+  let specDraftPureRaw = 0;
+  let specDraftScaleRaw = 0;
+  let specDraftNzTargetRaw = 0;
+  let specDraftEvidence: CalcEvidenceLevel = "C";
+  let specDraftMeta:
+    | {
+        mode: SpecDraftWeightMode;
+        label: string;
+        layerCount: number;
+        evidenceNote: string;
+      }
+    | undefined;
+  const safeNumSpecTokens = Math.max(0, Math.round(numSpecTokens));
+  let standaloneDraftBaseExtra = 0;
+  let standaloneDraftScaleExtra = 0;
+  let standaloneDraftNzPointExtra = 0;
+  let standaloneDraftNzHighExtra = 0;
+  if (isLastStage && safeNumSpecTokens > 0) {
+    if (isExplicitMtpMethod(speculativeMethod) && spec.numMtpLayers > 0 && spec.layers.length > 0) {
+      const lastMainLayer = spec.layers[spec.layers.length - 1]!;
+      let mtpAttention = lastMainLayer.attention;
+      if (mtpAttention.kind === "linear_kda") {
+        for (let i = spec.layers.length - 1; i >= 0; i -= 1) {
+          if (spec.layers[i]!.attention.kind !== "linear_kda") {
+            mtpAttention = spec.layers[i]!.attention;
+            break;
+          }
+        }
+      }
+      const mtpUsesNonKdaAttn = mtpAttention !== lastMainLayer.attention;
+      const H = spec.hidden;
+      for (let k = 0; k < spec.numMtpLayers; k += 1) {
+        const mtpLayerIdx = spec.numLayers + k;
+        // enorm + hnorm (2 * H, BF16/FP16 float, replicated)
+        const mtpNormBytes = 2 * H * floatElemBytes;
+        nonQuantBytes += mtpNormBytes;
+        specDraftPureRaw += mtpNormBytes;
+        // eh_proj (2 * H * H -> H, linear projection consistent with last main layer quantization/scale/NZ)
+        const ehProjParams = 2 * H * H;
+        const mtpLayerEntry = quantPrecisionMap?.layers[mtpLayerIdx];
+        const ehTok = mtpLayerEntry?.modules.eh_proj;
+        let ehProf: ModuleQuantProfile;
+        if (ehTok !== undefined) {
+          ehProf = resolveTokenQuantProfile(ehTok, defaultLinearProfile, quantGroupSize, card, version);
+          recalculatedModuleCount += 1;
+          if (!ehProf.isQuantized && defaultLinearProfile.isQuantized) {
+            floatFallbackModuleCount += 1;
+          }
+          if (ehProf.isQuantized) hasAnyQuantizedWeight = true;
+        } else {
+          ehProf = mtpLayerEntry?.floatFraction === 1 ? floatProfile : defaultLinearProfile;
+        }
+        const ehWeightBytes = ehProjParams * ehProf.elemBytes;
+        const ehAnatBytes = ehProjParams * ehProf.anatomyWeightElemBytes;
+        if (ehProf.isQuantized) {
+          const ehScale = computeLinearScaleBytes(ehProjParams, H, ehProf);
+          const ehMx = ehProjParams * ehProf.mxfp8ScaleElemBytes;
+          quantWeightBytes += ehWeightBytes;
+          residentScaleBytes += ehScale;
+          anatomyMxfp8ScaleRaw += ehMx;
+          specDraftScaleRaw += ehScale + ehMx;
+          specDraftNzTargetRaw += ehWeightBytes;
+        } else {
+          nonQuantBytes += ehWeightBytes;
+          unquantLinearNzBytes += ehWeightBytes;
+          if (card.forceWeightNz || weightNzMode === 2) {
+            specDraftNzTargetRaw += ehWeightBytes;
+          }
+        }
+        specDraftPureRaw += ehAnatBytes;
+
+        // 1 isomorphic last-layer Decoder (for hybrid KDA+MLA like GLM-5.3-Flash, MTP uses Sparse MLA/non-KDA attention + last-layer MLP; embed_tokens & lm_head shared)
+        const dec = perLayerCost(
+          { ...lastMainLayer, index: mtpLayerIdx, attention: mtpAttention },
+          { trackMixedPrecision: true },
+        );
+        nonQuantBytes += dec.nonQuantBytes;
+        quantWeightBytes += dec.quantWeightBytes;
+        residentScaleBytes += dec.residentScaleBytes;
+        unquantLinearNzBytes += dec.unquantLinearNzBytes;
+        anatomyMxfp8ScaleRaw += dec.mxfp8ExtraScaleBytes;
+        const decPureWeight =
+          dec.attentionBytes +
+          dec.denseMlpBytes +
+          dec.routedExpertBytes +
+          dec.eplbRedundantBytes +
+          dec.sharedExpertBytes +
+          dec.normRouterBytes;
+        specDraftPureRaw += decPureWeight;
+        specDraftScaleRaw += dec.residentScaleBytes + dec.mxfp8ExtraScaleBytes;
+        specDraftNzTargetRaw +=
+          card.forceWeightNz || weightNzMode === 2
+            ? dec.quantWeightBytes + dec.unquantLinearNzBytes
+            : dec.quantWeightBytes;
+      }
+      specDraftEvidence = "C";
+      specDraftMeta = {
+        mode: "mtp",
+        label: `MTP 草稿层 ×${spec.numMtpLayers}`,
+        layerCount: spec.numMtpLayers,
+        evidenceNote: mtpUsesNonKdaAttn
+          ? `每层 MTP 驻留 PP 末段，含 enorm+hnorm (2H) + eh_proj (2H²) + 1 个全注意力/Sparse MLA（非 KDA）+ 末层 FFN/MoE Decoder（与主干共享 embed_tokens / lm_head 不重复计）。`
+          : `每层 MTP 驻留 PP 末段，含 enorm+hnorm (2H) + eh_proj (2H²) + 1 个末层同构 Decoder（与主干共享 embed_tokens / lm_head 不重复计）。`,
+      };
+    } else if (
+      isExplicitDsparkMethod(speculativeMethod) &&
+      spec.bundledDspark &&
+      spec.bundledDspark.numLayers > 0 &&
+      !draftModelSpec
+    ) {
+      const ds = spec.bundledDspark;
+      for (let k = 0; k < ds.numLayers; k += 1) {
+        const draftLayer: LayerSpec = {
+          index: spec.numLayers + k,
+          attention: ds.attention,
+          mlp: ds.mlp,
+        };
+        const dec = perLayerCost(draftLayer, {
+          hiddenOverride: ds.hidden,
+          allowEplb: ds.mlp.kind === "moe",
+          trackMixedPrecision: false,
+        });
+        nonQuantBytes += dec.nonQuantBytes;
+        quantWeightBytes += dec.quantWeightBytes;
+        residentScaleBytes += dec.residentScaleBytes;
+        unquantLinearNzBytes += dec.unquantLinearNzBytes;
+        anatomyMxfp8ScaleRaw += dec.mxfp8ExtraScaleBytes;
+        const decPureWeight =
+          dec.attentionBytes +
+          dec.denseMlpBytes +
+          dec.routedExpertBytes +
+          dec.eplbRedundantBytes +
+          dec.sharedExpertBytes +
+          dec.normRouterBytes;
+        specDraftPureRaw += decPureWeight;
+        specDraftScaleRaw += dec.residentScaleBytes + dec.mxfp8ExtraScaleBytes;
+        specDraftNzTargetRaw +=
+          card.forceWeightNz || weightNzMode === 2
+            ? dec.quantWeightBytes + dec.unquantLinearNzBytes
+            : dec.quantWeightBytes;
+      }
+      // Draft final norm + optional non-shared embed/lm_head
+      let dsparkHeadFloatParams = ds.hidden;
+      if (!ds.sharesEmbedTokens) {
+        dsparkHeadFloatParams += (ds.vocabSize * ds.hidden) / tpSize;
+      }
+      if (!ds.sharesLmHead) {
+        dsparkHeadFloatParams += (ds.vocabSize * ds.hidden) / tpSize;
+      }
+      // DSparkMarkovHead: E[vocab, rank] + W[vocab, rank]
+      if (ds.markovHead.enabled && ds.markovHead.rank > 0) {
+        const markovTotal = 2 * ds.markovHead.vocabSize * ds.markovHead.rank;
+        dsparkHeadFloatParams += ds.markovHead.replicatedAcrossTp ? markovTotal : markovTotal / tpSize;
+      }
+      // ConfidenceHead: C(h_i, e_i) -> 1 (or C(h_i) -> 1)
+      if (ds.confidenceHead.enabled) {
+        const confIn =
+          ds.hidden +
+          (ds.confidenceHead.inputIncludesMarkovEmbed && ds.markovHead.enabled ? ds.markovHead.rank : 0);
+        dsparkHeadFloatParams +=
+          ds.confidenceHead.hiddenDim > 0
+            ? confIn * ds.confidenceHead.hiddenDim +
+              ds.confidenceHead.hiddenDim +
+              ds.confidenceHead.hiddenDim +
+              1
+            : confIn + 1;
+      }
+      const dsparkHeadsBytes = dsparkHeadFloatParams * floatElemBytes;
+      nonQuantBytes += dsparkHeadsBytes;
+      specDraftPureRaw += dsparkHeadsBytes;
+      specDraftEvidence = ds.evidenceLevel;
+      const headSummary = [
+        ds.markovHead.enabled ? `DSparkMarkovHead(rank=${ds.markovHead.rank})` : "",
+        ds.confidenceHead.enabled ? "ConfidenceHead" : "",
+      ]
+        .filter(Boolean)
+        .join(" + ");
+      specDraftMeta = {
+        mode: "bundled_dspark",
+        label: `一体打包 DSpark 草稿 ×${ds.numLayers} 层`,
+        layerCount: ds.numLayers,
+        evidenceNote: `驻留 PP 末段：${ds.numLayers} 层草稿主干${headSummary ? ` + ${headSummary}` : ""}（${ds.sharesEmbedTokens && ds.sharesLmHead ? "共享主干 embed/lm_head" : "含独立词表投影"}）；${ds.sourceNote}`,
+      };
+    } else if (draftModelSpec && (isStandaloneDraftMethod(speculativeMethod) || !speculativeMethod)) {
+      const draftTpSize = resolveDraftTpSize(tpSize, draftModelSpec, speculativeConfig);
+      const draftIsMoe = getMoeInfo(draftModelSpec).isMoe;
+      const draftEpWorldSize = draftIsMoe && enableEp ? safeDp * draftTpSize * safePcp : 1;
+      const resolvedDraftPrec: WeightPrecision =
+        draftWeightPrecision ??
+        mapSpecConfigQuantToWeightPrecision(speculativeConfig?.quantization) ??
+        weightPrecision;
+      const draftW = computeWeightsPerRank({
+        spec: draftModelSpec,
+        card,
+        version,
+        weightPrecision: resolvedDraftPrec,
+        weightNzMode,
+        tpSize: draftTpSize,
+        ppSize: 1,
+        dpSize: safeDp,
+        pcpSize: safePcp,
+        epWorldSize: draftEpWorldSize,
+        enableEp: draftIsMoe && enableEp,
+        enableSharedExpertDp,
+        skipUniformDelta: true,
+      });
+      const draftScale = draftW.anatomy.quantScaleBytes;
+      const draftNzPt = draftW.anatomy.nzPaddingBytes;
+      const draftNzHi = Math.max(0, draftW.highBytes - draftW.lowBytes);
+      const draftPure = Math.max(0, draftW.pointBytes - draftScale - draftNzPt);
+      standaloneDraftBaseExtra = draftW.lowBytes;
+      standaloneDraftScaleExtra = draftScale;
+      standaloneDraftNzPointExtra = draftNzPt;
+      standaloneDraftNzHighExtra = draftNzHi;
+      specDraftPureRaw += draftPure;
+      specDraftScaleRaw += draftScale;
+      specDraftEvidence = draftModelSpec.id.startsWith("skeleton-") ? "I" : "C";
+      specDraftMeta = {
+        mode: "standalone_draft",
+        label: `独立草稿模型 · ${draftModelSpec.name}`,
+        layerCount: draftModelSpec.numLayers,
+        evidenceNote: `已按草稿 config.json 计入 PP 末段（${draftModelSpec.numLayers} 层，TP=${draftTpSize}，精度 ${draftW.effectiveWeightPrecision}，含草稿 Scale 与 NZ 填充）。`,
+      };
+    }
+  }
 
   // Engram conditional memory tables: cpu_offload=true (default) -> Host DRAM (dp_shared_memory or Ascend MRV2 derivation shares 1 node table); cpu_offload=false -> NPU HBM
   let engramNpuWeightBytesPerRank = 0;
@@ -1801,17 +2548,23 @@ function computeWeightsPerRank(params: {
     }
   }
 
-  const baseNdBytes = Math.round(nonQuantBytes + quantWeightBytes + residentScaleBytes);
   const forceAllNz = card.forceWeightNz || weightNzMode === 2;
+  const mainNzApplied =
+    forceAllNz || (weightNzMode === 1 && (isInt8Quant || isW4a8 || (hasAnyQuantizedWeight && !isFp8Mxfp8)));
   const nzTargetBytes = forceAllNz
-    ? quantWeightBytes + unquantMoeNzBytes
-    : isQuantizedLinear
+    ? quantWeightBytes + unquantLinearNzBytes
+    : mainNzApplied
       ? quantWeightBytes
       : 0;
   const nzLow = 0;
-  const nzPoint = nzApplied ? Math.round(nzTargetBytes * 0.014) : 0;
-  const nzHigh = nzApplied ? Math.round(nzTargetBytes * 0.03) : 0;
+  const mainNzPoint = mainNzApplied ? Math.round(nzTargetBytes * 0.014) : 0;
+  const mainNzHigh = mainNzApplied ? Math.round(nzTargetBytes * 0.03) : 0;
+  const nzPoint = mainNzPoint + standaloneDraftNzPointExtra;
+  const nzHigh = mainNzHigh + standaloneDraftNzHighExtra;
+  const nzApplied = (mainNzApplied && nzTargetBytes > 0) || standaloneDraftNzPointExtra > 0;
 
+  const baseNdBytes =
+    Math.round(nonQuantBytes + quantWeightBytes + residentScaleBytes) + standaloneDraftBaseExtra;
   const lowBytes = baseNdBytes + nzLow;
   const pointBytes = baseNdBytes + nzPoint;
   const highBytes = baseNdBytes + nzHigh;
@@ -1819,7 +2572,7 @@ function computeWeightsPerRank(params: {
     activeNonQuantBytes + activeQuantWeightBytes + activeScaleBytes,
   );
 
-  // Build exact 10-bucket HBM WeightAnatomyBreakdown reconciling any sub-byte rounding delta to pointBytes
+  // Build exact 11-bucket HBM WeightAnatomyBreakdown reconciling any sub-byte rounding delta to pointBytes
   const roundedBuckets = {
     attentionBytes: Math.round(anatomyAttentionRaw),
     denseMlpBytes: Math.round(anatomyDenseMlpRaw),
@@ -1828,9 +2581,10 @@ function computeWeightsPerRank(params: {
     sharedExpertBytes: Math.round(anatomySharedRaw),
     embedLmHeadBytes: Math.round(embedLmHeadRaw),
     normRouterBytes: Math.round(anatomyNormRouterRaw),
-    quantScaleBytes: Math.round(residentScaleBytes + anatomyMxfp8ScaleRaw),
+    quantScaleBytes: Math.round(residentScaleBytes + anatomyMxfp8ScaleRaw + standaloneDraftScaleExtra),
     nzPaddingBytes: nzPoint,
     engramNpuBytes: engramNpuWeightBytesPerRank,
+    specDraftBytes: Math.round(specDraftPureRaw),
   };
   const hbmBucketSum =
     roundedBuckets.attentionBytes +
@@ -1842,7 +2596,8 @@ function computeWeightsPerRank(params: {
     roundedBuckets.normRouterBytes +
     roundedBuckets.quantScaleBytes +
     roundedBuckets.nzPaddingBytes +
-    roundedBuckets.engramNpuBytes;
+    roundedBuckets.engramNpuBytes +
+    roundedBuckets.specDraftBytes;
   const roundingDelta = pointBytes - hbmBucketSum;
   if (roundingDelta !== 0) {
     const bucketKeys = [
@@ -1851,6 +2606,7 @@ function computeWeightsPerRank(params: {
       "attentionBytes",
       "embedLmHeadBytes",
       "sharedExpertBytes",
+      "specDraftBytes",
       "eplbRedundantBytes",
       "quantScaleBytes",
       "normRouterBytes",
@@ -1867,12 +2623,60 @@ function computeWeightsPerRank(params: {
     }
     roundedBuckets[largestKey] = Math.max(0, roundedBuckets[largestKey] + roundingDelta);
   }
+
+  let specDraftDetail: SpecDraftWeightDetail | undefined;
+  if (specDraftMeta) {
+    const draftNzBytes =
+      specDraftMeta.mode === "standalone_draft"
+        ? standaloneDraftNzPointExtra
+        : mainNzApplied
+          ? Math.round(specDraftNzTargetRaw * 0.014)
+          : 0;
+    const draftPureBytes = roundedBuckets.specDraftBytes;
+    const draftScaleBytes = Math.round(specDraftScaleRaw);
+    specDraftDetail = {
+      mode: specDraftMeta.mode,
+      label: specDraftMeta.label,
+      layerCount: specDraftMeta.layerCount,
+      pureWeightBytes: draftPureBytes,
+      scaleBytes: draftScaleBytes,
+      nzBytes: draftNzBytes,
+      totalDeltaBytes: draftPureBytes + draftScaleBytes + draftNzBytes,
+      evidenceNote: specDraftMeta.evidenceNote,
+    };
+  }
+
+  let mixedPrecisionDetail: MixedPrecisionRecalcDetail | undefined;
+  if (quantPrecisionMap && !skipUniformDelta && recalculatedModuleCount > 0) {
+    const uniformBaseline = computeWeightsPerRank({
+      ...params,
+      quantPrecisionMap: undefined,
+      skipUniformDelta: true,
+    });
+    const byteDeltaVsUniform = pointBytes - uniformBaseline.pointBytes;
+    const scaleByteDeltaVsUniform = roundedBuckets.quantScaleBytes - uniformBaseline.anatomy.quantScaleBytes;
+    const sign = byteDeltaVsUniform >= 0 ? "+" : "";
+    const deltaGiB = (byteDeltaVsUniform / GIB).toFixed(3);
+    mixedPrecisionDetail = {
+      applied: true,
+      recalculatedLayerCount,
+      recalculatedModuleCount,
+      floatFallbackModuleCount,
+      defaultAssumedLayerCount,
+      byteDeltaVsUniform,
+      scaleByteDeltaVsUniform,
+      summary: `已按 quant_model_description.json 重算 ${recalculatedLayerCount} 层（${recalculatedModuleCount} 个模块，其中 ${floatFallbackModuleCount} 个回退 FLOAT 2B），相对均匀量化 ${sign}${deltaGiB} GiB${defaultAssumedLayerCount > 0 ? `（其余 ${defaultAssumedLayerCount} 层沿用默认 ${weightPrecision}）` : ""}。`,
+    };
+  }
+
   const isSkeletonEstimate = spec.id.startsWith("skeleton-");
   const capTag = (tag: CalcEvidenceLevel): CalcEvidenceLevel => (isSkeletonEstimate ? "I" : tag);
   const anatomy: WeightAnatomyBreakdown = {
     ...roundedBuckets,
     engramHostDramBytes: engramHostDramBytesPerNode,
     totalPointBytes: pointBytes,
+    ...(specDraftDetail ? { specDraftDetail } : {}),
+    ...(mixedPrecisionDetail ? { mixedPrecisionDetail } : {}),
     evidenceTags: {
       attentionBytes: capTag("C"),
       denseMlpBytes: capTag("C"),
@@ -1884,6 +2688,7 @@ function computeWeightsPerRank(params: {
       quantScaleBytes: capTag("C"),
       nzPaddingBytes: capTag("D"),
       engramNpuBytes: capTag("C"),
+      specDraftBytes: capTag(specDraftEvidence),
       engramHostDramBytes: capTag("C"),
     },
   };
@@ -1930,6 +2735,14 @@ function computeWeightsPerRank(params: {
         `Engram 条件记忆（${spec.engram.layerIds.length} 层，cpu_offload=false）：词表常驻 NPU HBM 并按 ETP=${engramEtpSize} 切分，单卡常驻权重增加 ${(engramNpuWeightBytesPerRank / GIB).toFixed(2)} GiB。`,
       );
     }
+  }
+  if (specDraftDetail) {
+    notes.push(
+      `${specDraftDetail.label}：本段单卡额外常驻 ${(specDraftDetail.totalDeltaBytes / GIB).toFixed(2)} GiB（纯权重 ${(specDraftDetail.pureWeightBytes / GIB).toFixed(2)} GiB + Scale ${(specDraftDetail.scaleBytes / MIB).toFixed(1)} MiB + NZ ${(specDraftDetail.nzBytes / MIB).toFixed(1)} MiB）；${specDraftDetail.evidenceNote}`,
+    );
+  }
+  if (mixedPrecisionDetail) {
+    notes.push(mixedPrecisionDetail.summary);
   }
   if (nzApplied) {
     notes.push("FRACTAL_NZ 分块重排引入 [1.00×, 1.03×] 对齐填充区间。");
@@ -1989,6 +2802,10 @@ function selectBottleneckPpStage(params: {
   maxNumBatchedTokens?: number;
   numSpecTokens: number;
   speculativeMethod?: string | undefined;
+  speculativeConfig?: Readonly<Record<string, unknown>> | undefined;
+  quantPrecisionMap?: QuantPrecisionMap | undefined;
+  draftModelSpec?: ModelSpec | undefined;
+  draftWeightPrecision?: WeightPrecision | undefined;
 }): {
   stage: ContiguousPpStage;
   w: WeightBreakdownResult;
@@ -2027,6 +2844,10 @@ function selectBottleneckPpStage(params: {
     maxNumBatchedTokens,
     numSpecTokens,
     speculativeMethod,
+    speculativeConfig,
+    quantPrecisionMap,
+    draftModelSpec,
+    draftWeightPrecision,
   } = params;
   const safeDcp = Math.max(1, dcpSize);
   const virtualBlockTokens = effectiveBlockSize * safeDcp;
@@ -2053,6 +2874,12 @@ function selectBottleneckPpStage(params: {
       ...(numRedundantExperts !== undefined ? { numRedundantExperts } : {}),
       engramCpuOffload,
       ...(engramDpSharedMemory !== undefined ? { engramDpSharedMemory } : {}),
+      numSpecTokens,
+      ...(speculativeMethod !== undefined ? { speculativeMethod } : {}),
+      ...(speculativeConfig !== undefined ? { speculativeConfig } : {}),
+      ...(quantPrecisionMap !== undefined ? { quantPrecisionMap } : {}),
+      ...(draftModelSpec !== undefined ? { draftModelSpec } : {}),
+      ...(draftWeightPrecision !== undefined ? { draftWeightPrecision } : {}),
       stage,
     });
     const kvState = computePerRankKvAndState({
@@ -2751,6 +3578,9 @@ function recommendMinCards(params: {
   rawSpeculativeConfig?: Readonly<Record<string, unknown>> | undefined;
   speculativeMethod?: string | undefined;
   rawSpeculativeMethod?: string | undefined;
+  quantPrecisionMap?: QuantPrecisionMap | undefined;
+  draftModelSpec?: ModelSpec | undefined;
+  draftWeightPrecision?: WeightPrecision | undefined;
   engramCpuOffload: boolean;
   useV2ModelRunner: boolean;
   userSpecifiedUseV2ModelRunner?: boolean | undefined;
@@ -2795,6 +3625,9 @@ function recommendMinCards(params: {
     rawSpeculativeConfig,
     speculativeMethod,
     rawSpeculativeMethod,
+    quantPrecisionMap,
+    draftModelSpec,
+    draftWeightPrecision,
     engramCpuOffload,
     useV2ModelRunner,
     userSpecifiedUseV2ModelRunner,
@@ -2937,6 +3770,10 @@ function recommendMinCards(params: {
       maxNumBatchedTokens,
       numSpecTokens,
       ...(speculativeMethod !== undefined ? { speculativeMethod } : {}),
+      ...(speculativeConfig !== undefined ? { speculativeConfig } : {}),
+      ...(quantPrecisionMap !== undefined ? { quantPrecisionMap } : {}),
+      ...(draftModelSpec !== undefined ? { draftModelSpec } : {}),
+      ...(draftWeightPrecision !== undefined ? { draftWeightPrecision } : {}),
     });
     const act = computeProfileRunTorchPeak({
       spec,
@@ -4702,17 +5539,25 @@ function buildRecommendation(params: {
   };
 }
 
-function resolveSpecOrThrow(model: DeployPlanInput["model"]): ModelSpec {
-  if (isModelSpec(model)) return model;
+function resolveSpecWithSource(model: DeployPlanInput["model"]): {
+  spec: ModelSpec;
+  inferredCustomJson: boolean;
+} {
+  if (isModelSpec(model)) return { spec: model, inferredCustomJson: false };
   const gate = evaluateWave3ModelGate(model);
   if (!gate.ok) throw new Error(gate.error);
   if (!gate.supportedInWave3) throw new Error(gate.reason);
-  return gate.spec;
+  return { spec: gate.spec, inferredCustomJson: gate.sourceKind === "custom-json" };
+}
+
+function resolveSpecOrThrow(model: DeployPlanInput["model"]): ModelSpec {
+  return resolveSpecWithSource(model).spec;
 }
 
 export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
   const version: RuleVersion = input.version ?? DEFAULT_RULE_VERSION;
-  const spec = resolveSpecOrThrow(input.model);
+  const { spec, inferredCustomJson } = resolveSpecWithSource(input.model);
+  const isCustomConfigJson = input.isCustomConfigJson ?? inferredCustomJson;
   const safeCliModelName = sanitizeCliModelName(input.cliModelName);
   const card = getAscendCalcCard(input.cardId);
   const moe = getMoeInfo(spec);
@@ -4947,6 +5792,12 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
       maxNumBatchedTokens,
       numSpecTokens,
       ...(speculativeMethod !== undefined ? { speculativeMethod } : {}),
+      ...(cleanSpeculativeConfig !== undefined ? { speculativeConfig: cleanSpeculativeConfig } : {}),
+      ...(input.quantPrecisionMap !== undefined ? { quantPrecisionMap: input.quantPrecisionMap } : {}),
+      ...(input.draftModelSpec !== undefined ? { draftModelSpec: input.draftModelSpec } : {}),
+      ...(input.draftWeightPrecision !== undefined
+        ? { draftWeightPrecision: input.draftWeightPrecision }
+        : {}),
     });
   let bottleneckPp = evalBottleneckPp(maxModelLen);
   let w = bottleneckPp.w;
@@ -5525,6 +6376,9 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
     ...(input.speculativeConfig ? { rawSpeculativeConfig: input.speculativeConfig } : {}),
     ...(speculativeMethod !== undefined ? { speculativeMethod } : {}),
     ...(rawSpeculativeMethod !== undefined ? { rawSpeculativeMethod } : {}),
+    ...(input.quantPrecisionMap !== undefined ? { quantPrecisionMap: input.quantPrecisionMap } : {}),
+    ...(input.draftModelSpec !== undefined ? { draftModelSpec: input.draftModelSpec } : {}),
+    ...(input.draftWeightPrecision !== undefined ? { draftWeightPrecision: input.draftWeightPrecision } : {}),
     engramCpuOffload,
     useV2ModelRunner: version !== "v0.30.0" ? true : useV2ModelRunner,
     userSpecifiedUseV2ModelRunner,
@@ -5588,6 +6442,11 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
       ...(input.speculativeConfig ? { rawSpeculativeConfig: input.speculativeConfig } : {}),
       ...(speculativeMethod !== undefined ? { speculativeMethod } : {}),
       ...(rawSpeculativeMethod !== undefined ? { rawSpeculativeMethod } : {}),
+      ...(input.quantPrecisionMap !== undefined ? { quantPrecisionMap: input.quantPrecisionMap } : {}),
+      ...(input.draftModelSpec !== undefined ? { draftModelSpec: input.draftModelSpec } : {}),
+      ...(input.draftWeightPrecision !== undefined
+        ? { draftWeightPrecision: input.draftWeightPrecision }
+        : {}),
       engramCpuOffload,
       useV2ModelRunner,
       userSpecifiedUseV2ModelRunner,
@@ -5752,6 +6611,12 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
       maxNumBatchedTokens,
       numSpecTokens,
       ...(speculativeMethod !== undefined ? { speculativeMethod } : {}),
+      ...(cleanSpeculativeConfig !== undefined ? { speculativeConfig: cleanSpeculativeConfig } : {}),
+      ...(input.quantPrecisionMap !== undefined ? { quantPrecisionMap: input.quantPrecisionMap } : {}),
+      ...(input.draftModelSpec !== undefined ? { draftModelSpec: input.draftModelSpec } : {}),
+      ...(input.draftWeightPrecision !== undefined
+        ? { draftWeightPrecision: input.draftWeightPrecision }
+        : {}),
     });
     const recAct = computeProfileRunTorchPeak({
       spec,
@@ -6029,6 +6894,62 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
     q4Recommendation: q4,
   };
 
+  // Build structured weight boundary honesty metadata (0 notices on normal built-in presets)
+  const usesBundledDspark = Boolean(
+    isExplicitDsparkMethod(speculativeMethod) && spec.bundledDspark && spec.bundledDspark.numLayers > 0,
+  );
+  const draftModelPath =
+    typeof cleanSpeculativeConfig?.model === "string" && cleanSpeculativeConfig.model.trim().length > 0
+      ? cleanSpeculativeConfig.model.trim()
+      : undefined;
+  const standaloneDraftOmitted: BoundaryNoticeStandaloneDraftOmitted | undefined =
+    numSpecTokens > 0 &&
+    isStandaloneDraftMethod(speculativeMethod) &&
+    !usesBundledDspark &&
+    !input.draftModelSpec
+      ? {
+          method: rawSpeculativeMethod ?? speculativeMethod ?? "draft_model",
+          ...(draftModelPath ? { draftModelPath } : {}),
+          numSpecTokens,
+        }
+      : undefined;
+  const isQuantPrecisionSelected = weightPrecision !== "bf16" && weightPrecision !== "fp16";
+  const hasMappedQuantDesc = Boolean(
+    input.quantPrecisionMap && input.quantPrecisionMap.mappedModuleCount > 0,
+  );
+  const uniformQuantAssumed: BoundaryNoticeUniformQuantAssumed | undefined =
+    isCustomConfigJson && isQuantPrecisionSelected && !hasMappedQuantDesc
+      ? {
+          weightPrecision,
+          isCustomConfigJson: true,
+        }
+      : undefined;
+  const isMultimodalUnwrapped = Boolean(
+    spec.isMultimodalTextOnly || spec.visionConfigOmitted || spec.source.note?.includes("text_config"),
+  );
+  const multimodalTextOnly: BoundaryNoticeMultimodalTextOnly | undefined = isMultimodalUnwrapped
+    ? {
+        visionConfigOmitted: Boolean(spec.visionConfigOmitted),
+        ...(spec.source.note ? { sourceNote: spec.source.note } : {}),
+      }
+    : undefined;
+  const unrecognizedFields: BoundaryNoticeUnrecognizedFields | undefined =
+    spec.unrecognized.length > 0
+      ? {
+          fields: spec.unrecognized,
+          count: spec.unrecognized.length,
+        }
+      : undefined;
+  const weightBoundaryMetadata: WeightBoundaryMetadata = {
+    ...(standaloneDraftOmitted ? { standaloneDraftOmitted } : {}),
+    ...(uniformQuantAssumed ? { uniformQuantAssumed } : {}),
+    ...(multimodalTextOnly ? { multimodalTextOnly } : {}),
+    ...(unrecognizedFields ? { unrecognizedFields } : {}),
+    hasAnyNotice: Boolean(
+      standaloneDraftOmitted || uniformQuantAssumed || multimodalTextOnly || unrecognizedFields,
+    ),
+  };
+
   return {
     version,
     spec,
@@ -6096,6 +7017,7 @@ export function evaluateDeployPlan(input: DeployPlanInput): DeployPlanReport {
     redundancyBufferBytes,
     roofline,
     weightAnatomy: w.anatomy,
+    weightBoundaryMetadata,
     fourQuestions,
   };
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resolveModelFromPreset } from "./modelResolution";
+import { parseQuantModelDescription, resolveModelFromPreset } from "./modelResolution";
 import {
   applyPdPoolPatch,
   buildPdServeCliCommands,
@@ -9,6 +9,7 @@ import {
   sanitizePoolDeployInput,
   solveMinimalViablePdPlan,
 } from "./pdDeployCalculator";
+import { getPresetSpec } from "./presets";
 
 function makePool(overrides: Partial<PoolDeployInput> = {}): PoolDeployInput {
   return {
@@ -571,5 +572,77 @@ describe("pdDeployCalculator: PD 分离双池算账与跨池联检", () => {
       const epWorld = eplbPdFix.report.prefillPlan.inputSummary.epWorldSize;
       expect((256 + alignedRed) % epWorld).toBe(0);
     }
+  });
+
+  it("PD 双池透传 quantPrecisionMap 与 D 池独立草稿模型（draftModelSpec）并保持权重解剖守恒", () => {
+    const qwen32 = resolveModelFromPreset("qwen3-32b");
+    const descEntries: Record<string, string> = { model_quant_type: "W8A8_DYNAMIC" };
+    for (const proj of [
+      "self_attn.q_proj",
+      "self_attn.k_proj",
+      "self_attn.v_proj",
+      "self_attn.o_proj",
+      "mlp.gate_proj",
+      "mlp.up_proj",
+      "mlp.down_proj",
+    ]) {
+      descEntries[`model.layers.0.${proj}.weight`] = "FLOAT";
+    }
+    const qHint = parseQuantModelDescription(JSON.stringify(descEntries))!;
+    const draftSpec = getPresetSpec("qwen3-0.6b");
+
+    const basePd = evaluatePdDeployPlan({
+      model: qwen32,
+      connector: "MooncakeConnectorV1",
+      prefill: makePool({ tpSize: 4, enableEp: false }),
+      decode: makePool({
+        tpSize: 2,
+        enableEp: false,
+        speculativeConfig: { method: "draft_model", model: "Qwen/Qwen3-0.6B", num_speculative_tokens: 3 },
+      }),
+    });
+    expect(basePd.prefillPlan.weightBoundaryMetadata.standaloneDraftOmitted).toBeUndefined();
+    expect(basePd.decodePlan.weightBoundaryMetadata.standaloneDraftOmitted?.method).toBe("draft_model");
+    expect(basePd.decodePlan.weightAnatomy.specDraftBytes).toBe(0);
+
+    const upgradedPd = evaluatePdDeployPlan({
+      model: { ...qwen32, quantHint: qHint, quantPrecisionMap: qHint.precisionMap },
+      connector: "MooncakeConnectorV1",
+      prefill: makePool({ tpSize: 4, enableEp: false }),
+      decode: makePool({
+        tpSize: 2,
+        enableEp: false,
+        speculativeConfig: { method: "draft_model", model: "Qwen/Qwen3-0.6B", num_speculative_tokens: 3 },
+      }),
+      draftModelSpec: draftSpec,
+      draftWeightPrecision: "bf16",
+    });
+
+    // Both P & D pick up quantPrecisionMap from model
+    expect(upgradedPd.prefillPlan.weightAnatomy.mixedPrecisionDetail?.applied).toBe(true);
+    expect(upgradedPd.decodePlan.weightAnatomy.mixedPrecisionDetail?.applied).toBe(true);
+    expect(upgradedPd.prefillPlan.stages[2].pointEstimateBytes).toBeGreaterThan(
+      basePd.prefillPlan.stages[2].pointEstimateBytes,
+    );
+    // D pool accounts standalone draft weights and clears omitted notice; P pool has zero draft bytes
+    expect(upgradedPd.prefillPlan.weightAnatomy.specDraftBytes).toBe(0);
+    expect(upgradedPd.decodePlan.weightAnatomy.specDraftBytes).toBeGreaterThan(0);
+    expect(upgradedPd.decodePlan.weightAnatomy.specDraftDetail?.mode).toBe("standalone_draft");
+    expect(upgradedPd.decodePlan.weightBoundaryMetadata.standaloneDraftOmitted).toBeUndefined();
+
+    // P2 #4a regression: symmetric PD scripts with speculativeConfig on BOTH Prefill and Decode
+    const symmetricSpec = { method: "draft_model", model: "Qwen/Qwen3-0.6B", num_speculative_tokens: 3 };
+    const symmetricPd = evaluatePdDeployPlan({
+      model: qwen32,
+      connector: "MooncakeConnectorV1",
+      prefill: makePool({ tpSize: 4, enableEp: false, speculativeConfig: symmetricSpec }),
+      decode: makePool({ tpSize: 2, enableEp: false, speculativeConfig: symmetricSpec }),
+      draftModelSpec: draftSpec,
+      draftWeightPrecision: "bf16",
+    });
+    expect(symmetricPd.prefillPlan.weightAnatomy.specDraftBytes).toBeGreaterThan(0);
+    expect(symmetricPd.decodePlan.weightAnatomy.specDraftBytes).toBeGreaterThan(0);
+    expect(symmetricPd.prefillPlan.weightBoundaryMetadata.standaloneDraftOmitted).toBeUndefined();
+    expect(symmetricPd.decodePlan.weightBoundaryMetadata.standaloneDraftOmitted).toBeUndefined();
   });
 });

@@ -7,6 +7,7 @@ import {
   type ResolvedToolDeepLink,
   resolveToolDeepLink,
 } from "../../content/wiki/toolDeeplinks";
+import { inferEffectiveSpeculativeMethod } from "../../sim/doctor/cliParser";
 import { analyzeParams, fmtBytes, fmtCount } from "../../sim/modelspec/analyze";
 import {
   ASCEND_CALC_CARDS,
@@ -36,6 +37,8 @@ import {
 } from "../../sim/modelspec/deployCalculator";
 import {
   EXTENDED_MODEL_PRESETS,
+  parseDraftModelConfigJson,
+  parseQuantModelDescription,
   type QuickModelSkeletonInput,
   type ResolvedModelSource,
   resolveEstimatedSkeletonFromPath,
@@ -88,7 +91,7 @@ import {
   type ScriptSampleKind,
   type WeightTierMode,
 } from "./calc/ScriptImportPanel";
-import { WeightAnatomyCard } from "./calc/WeightAnatomyCard";
+import { WeightAnatomyCard, WeightBoundaryNotices } from "./calc/WeightAnatomyCard";
 import { ToolDeepLinkChip } from "./ToolDeepLinkChip";
 import { sharedWorkbenchEnvStore } from "./workbenchContext";
 import {
@@ -1466,7 +1469,18 @@ function extractStateFromPlan(plan: DeployPlanReport, currentState?: Partial<Cal
   };
 }
 
-function evaluateCalcState(spec: DeployPlanInput["model"], s: CalcState): DeployPlanReport {
+export interface CanonicalRecommendationWeightOptions {
+  readonly quantPrecisionMap?: DeployPlanInput["quantPrecisionMap"];
+  readonly draftModelSpec?: DeployPlanInput["draftModelSpec"];
+  readonly draftWeightPrecision?: DeployPlanInput["draftWeightPrecision"];
+  readonly isCustomConfigJson?: boolean | undefined;
+}
+
+function evaluateCalcState(
+  spec: DeployPlanInput["model"],
+  s: CalcState,
+  options?: CanonicalRecommendationWeightOptions,
+): DeployPlanReport {
   return evaluateDeployPlan({
     model: spec,
     ...(s.cliModelName ? { cliModelName: s.cliModelName } : {}),
@@ -1493,6 +1507,10 @@ function evaluateCalcState(spec: DeployPlanInput["model"], s: CalcState): Deploy
     ...(s.blockSize !== undefined ? { blockSize: s.blockSize, userSpecifiedBlockSize: true } : {}),
     ...(s.numSpecTokens !== undefined && s.numSpecTokens > 0 ? { numSpecTokens: s.numSpecTokens } : {}),
     ...(s.speculativeConfig ? { speculativeConfig: s.speculativeConfig } : {}),
+    ...(options?.quantPrecisionMap ? { quantPrecisionMap: options.quantPrecisionMap } : {}),
+    ...(options?.draftModelSpec ? { draftModelSpec: options.draftModelSpec } : {}),
+    ...(options?.draftWeightPrecision ? { draftWeightPrecision: options.draftWeightPrecision } : {}),
+    ...(options?.isCustomConfigJson ? { isCustomConfigJson: true } : {}),
     gpuMemoryUtilization: s.gpuMemoryUtilization,
     ...(s.autoMaxModelLen ? { autoMaxModelLen: s.autoMaxModelLen } : { maxModelLen: s.maxModelLen }),
     ...(s.allowLongMaxModelLen ? { allowLongMaxModelLen: true } : {}),
@@ -1520,6 +1538,7 @@ export interface CanonicalRecommendedPlan {
 export function resolveCanonicalRecommendedPlan(
   plan: DeployPlanReport,
   currentState?: Partial<CalcState>,
+  weightOptions?: CanonicalRecommendationWeightOptions,
 ): CanonicalRecommendedPlan | null {
   const base = extractStateFromPlan(plan, currentState);
   const q4 = plan.fourQuestions.q4Recommendation;
@@ -1643,7 +1662,7 @@ export function resolveCanonicalRecommendedPlan(
       weightPrecision: prec,
       gpuMemoryUtilization: primaryUtil,
     });
-    const firstReport = evaluateCalcState(plan.spec, firstBase);
+    const firstReport = evaluateCalcState(plan.spec, firstBase, weightOptions);
     if (isCurrentDeployPlanValid(firstReport)) {
       if (firstReport.fourQuestions.q2Capacity.oomStatus === "fits") {
         return { state: firstBase, report: firstReport };
@@ -1676,7 +1695,7 @@ export function resolveCanonicalRecommendedPlan(
       for (const cg of cgFallbacks(normalizedBase.cudagraphMode)) {
         if (u === primaryUtil && cg === firstBase.cudagraphMode) continue;
         const candState: CalcState = { ...normalizedBase, cudagraphMode: cg };
-        const report = evaluateCalcState(plan.spec, candState);
+        const report = evaluateCalcState(plan.spec, candState, weightOptions);
         if (!isCurrentDeployPlanValid(report)) continue;
         if (report.fourQuestions.q2Capacity.oomStatus === "fits") {
           return { state: candState, report };
@@ -3303,6 +3322,16 @@ function CalcControlsBar({
   );
 }
 
+export function resolveUiSpeculativeMethod(
+  speculativeConfig?: Readonly<Record<string, unknown>> | undefined,
+  numSpecTokens?: number | undefined,
+): string {
+  if (speculativeConfig) {
+    return inferEffectiveSpeculativeMethod(speculativeConfig).trim().toLowerCase();
+  }
+  return numSpecTokens && numSpecTokens > 0 ? "mtp" : "";
+}
+
 function AdvancedCalcControls({
   state,
   isMoe,
@@ -3316,6 +3345,13 @@ function AdvancedCalcControls({
   onOpenChange: (next: boolean) => void;
   onPatch: (patch: Partial<CalcState>) => void;
 }) {
+  const activeSpecMethod = resolveUiSpeculativeMethod(state.speculativeConfig, state.numSpecTokens);
+  const activeSpecTokens =
+    state.numSpecTokens ??
+    (typeof state.speculativeConfig?.num_speculative_tokens === "number"
+      ? state.speculativeConfig.num_speculative_tokens
+      : 0);
+
   return (
     <details
       className="wt-advanced-details"
@@ -3326,11 +3362,14 @@ function AdvancedCalcControls({
       <summary className="wt-advanced-summary">
         <span style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "6px 10px" }}>
           <span className="wt-advanced-summary-title">
-            进阶参数微调（多维并行 / KV 压缩 / 图模式 / Roofline 批假设）
+            进阶参数微调（多维并行 / KV 压缩 / 投机解码 / 图模式 / Roofline 批假设）
           </span>
           <span className="wt-advanced-summary-meta">
             PP={state.ppSize} · DP={state.dpSize} · PCP={state.pcpSize} · DCP={state.dcpSize} · KV=
             {state.kvCacheDtype} · NZ={state.weightNzMode} · 图={state.cudagraphMode}
+            {activeSpecMethod && activeSpecTokens > 0
+              ? ` · 投机=${activeSpecMethod}×${activeSpecTokens}`
+              : ""}
             {state.useV2ModelRunner !== undefined ? ` · V2=${state.useV2ModelRunner ? "开" : "关"}` : ""}
           </span>
         </span>
@@ -3542,6 +3581,67 @@ function AdvancedCalcControls({
                 <option value="0">关闭（VLLM_USE_V2_MODEL_RUNNER=0）</option>
               </select>
             </label>
+
+            <label className="wt-field" style={{ minWidth: 185 }}>
+              <span className="wt-field-label">投机解码方法</span>
+              <select
+                className="wt-select"
+                data-testid="calc-spec-method-select"
+                value={activeSpecMethod}
+                onChange={(e) => {
+                  const nextMethod = e.target.value;
+                  if (!nextMethod) {
+                    onPatch({ numSpecTokens: undefined, speculativeConfig: undefined });
+                    return;
+                  }
+                  const defaultK = nextMethod === "mtp" ? 1 : 3;
+                  const nextK = activeSpecTokens > 0 ? activeSpecTokens : defaultK;
+                  onPatch({
+                    numSpecTokens: nextK,
+                    speculativeConfig: {
+                      ...(state.speculativeConfig ?? {}),
+                      method: nextMethod,
+                      num_speculative_tokens: nextK,
+                    },
+                  });
+                }}
+              >
+                <option value="">关闭（常规自回归）</option>
+                <option value="mtp">MTP（内置草稿层）</option>
+                <option value="dspark">DSpark（一体/独立草稿）</option>
+                <option value="eagle3">Eagle3（独立草稿）</option>
+                <option value="draft_model">Draft Model（独立草稿）</option>
+                {activeSpecMethod &&
+                  !["mtp", "dspark", "eagle3", "draft_model"].includes(activeSpecMethod) && (
+                    <option value={activeSpecMethod}>{activeSpecMethod}</option>
+                  )}
+              </select>
+            </label>
+
+            {activeSpecMethod && (
+              <label className="wt-field" style={{ minWidth: 118 }}>
+                <span className="wt-field-label">草稿步数 k</span>
+                <input
+                  className="wt-input"
+                  data-testid="calc-spec-tokens-input"
+                  type="number"
+                  min={1}
+                  max={16}
+                  value={activeSpecTokens > 0 ? activeSpecTokens : 1}
+                  onChange={(e) => {
+                    const nextK = Math.max(1, Math.min(16, Math.trunc(Number(e.target.value) || 1)));
+                    onPatch({
+                      numSpecTokens: nextK,
+                      speculativeConfig: {
+                        ...(state.speculativeConfig ?? {}),
+                        method: activeSpecMethod,
+                        num_speculative_tokens: nextK,
+                      },
+                    });
+                  }}
+                />
+              </label>
+            )}
           </div>
         </div>
 
@@ -3869,6 +3969,8 @@ function mergeImportedScriptIntoPool(
     ...(p.useV2ModelRunner !== undefined ? { useV2ModelRunner: p.useV2ModelRunner } : {}),
     hcclBuffsizeMiB: p.hcclBuffsizeMiB,
     ...(p.blockSize !== undefined ? { blockSize: p.blockSize, userSpecifiedBlockSize: true } : {}),
+    ...(p.numSpecTokens !== undefined ? { numSpecTokens: p.numSpecTokens } : {}),
+    ...(p.speculativeConfig ? { speculativeConfig: p.speculativeConfig } : {}),
     visibleDevices: p.visibleDevices,
   });
 }
@@ -3984,6 +4086,120 @@ export function resolveScriptModelSource(input: {
   };
 }
 
+export interface ReconcileJumpSyncPlan {
+  readonly nextTopology?: "colocated" | undefined;
+  readonly modelSync?:
+    | { readonly kind: "custom"; readonly customJsonText: string; readonly activeWave4DemoId: string | null }
+    | { readonly kind: "preset"; readonly presetId: string }
+    | undefined;
+  readonly nextStaticQuantDescJson?: string | undefined;
+  readonly statePatch?: Partial<CalcState> | undefined;
+}
+
+export function buildReconcileJumpSync(input: {
+  subMode: "static" | "script" | "reconcile";
+  topology: "colocated" | "pd";
+  scriptResolved: ResolvedModelSource | null;
+  scriptConfigJson: string;
+  quantDescJson: string;
+  pdPrefill: PoolDeployInput;
+  pdDecode: PoolDeployInput;
+  pdPrefillHasNotice?: boolean | undefined;
+  pdDecodeHasNotice?: boolean | undefined;
+}): ReconcileJumpSyncPlan {
+  let modelSync: ReconcileJumpSyncPlan["modelSync"];
+  let nextStaticQuantDescJson: string | undefined;
+
+  if (input.subMode === "script") {
+    if (input.quantDescJson.trim()) {
+      nextStaticQuantDescJson = input.quantDescJson;
+    }
+    const resolved = input.scriptResolved;
+    if (resolved?.tier === "hf-config-json" && input.scriptConfigJson.trim()) {
+      modelSync = {
+        kind: "custom",
+        customJsonText: input.scriptConfigJson,
+        activeWave4DemoId: null,
+      };
+    } else if (resolved?.presetId) {
+      const pid = resolved.presetId;
+      const w4 = WAVE4_DEMO_PRESETS.find((d) => d.id === pid);
+      if (w4) {
+        modelSync = {
+          kind: "custom",
+          customJsonText: JSON.stringify(w4.config, null, 2),
+          activeWave4DemoId: w4.id,
+        };
+      } else if (MODEL_PRESETS.some((p) => p.id === pid)) {
+        modelSync = { kind: "preset", presetId: pid };
+      } else if (resolved.compactConfigJson) {
+        modelSync = {
+          kind: "custom",
+          customJsonText: resolved.compactConfigJson,
+          activeWave4DemoId: null,
+        };
+      }
+    } else if (resolved?.compactConfigJson) {
+      modelSync = {
+        kind: "custom",
+        customJsonText: resolved.compactConfigJson,
+        activeWave4DemoId: null,
+      };
+    }
+  }
+
+  let nextTopology: "colocated" | undefined;
+  let statePatch: Partial<CalcState> | undefined;
+
+  if (input.topology === "pd") {
+    nextTopology = "colocated";
+    const pool = input.pdDecodeHasNotice
+      ? input.pdDecode
+      : input.pdPrefillHasNotice
+        ? input.pdPrefill
+        : input.pdDecode;
+    statePatch = {
+      cardId: pool.cardId,
+      weightPrecision: pool.weightPrecision,
+      activationDtype: pool.activationDtype,
+      kvCacheDtype: pool.kvCacheDtype,
+      weightNzMode: pool.weightNzMode ?? 1,
+      tpSize: pool.tpSize,
+      ppSize: pool.ppSize,
+      dpSize: pool.dpSize,
+      dpLocalSize: pool.dpLocalSize,
+      pcpSize: pool.pcpSize,
+      dcpSize: pool.dcpSize,
+      enableEp: pool.enableEp,
+      enableSharedExpertDp: pool.enableSharedExpertDp || undefined,
+      enableEplb: pool.enableEplb || undefined,
+      numRedundantExperts:
+        pool.numRedundantExperts !== undefined && pool.numRedundantExperts > 0
+          ? pool.numRedundantExperts
+          : undefined,
+      gpuMemoryUtilization: pool.gpuMemoryUtilization,
+      maxModelLen: pool.maxModelLen,
+      autoMaxModelLen: undefined,
+      maxNumBatchedTokens: pool.maxNumBatchedTokens,
+      maxNumSeqs: pool.maxNumSeqs,
+      cudagraphMode: pool.enforceEager ? "NONE" : pool.cudagraphMode,
+      useV2ModelRunner: pool.useV2ModelRunner,
+      hcclBuffsizeMiB: pool.hcclBuffsizeMiB,
+      blockSize: pool.blockSize,
+      numSpecTokens:
+        pool.numSpecTokens !== undefined && pool.numSpecTokens > 0 ? pool.numSpecTokens : undefined,
+      speculativeConfig: pool.speculativeConfig,
+    };
+  }
+
+  return {
+    ...(nextTopology ? { nextTopology } : {}),
+    ...(modelSync ? { modelSync } : {}),
+    ...(nextStaticQuantDescJson !== undefined ? { nextStaticQuantDescJson } : {}),
+    ...(statePatch ? { statePatch } : {}),
+  };
+}
+
 export function DeployCalculatorView({
   mode = "full",
   title,
@@ -4094,6 +4310,12 @@ export function DeployCalculatorView({
   const [extendedPresetId, setExtendedPresetId] = useState<string>(defaultPreset);
   const [scriptConfigJson, setScriptConfigJson] = useState<string>("");
   const [quantDescJson, setQuantDescJson] = useState<string>("");
+  const [scriptQuantOpen, setScriptQuantOpen] = useState<boolean>(false);
+  const [staticQuantDescJson, setStaticQuantDescJson] = useState<string>("");
+  const [staticQuantOpen, setStaticQuantOpen] = useState<boolean>(false);
+  const [draftConfigJson, setDraftConfigJson] = useState<string>("");
+  const [draftEditorOpen, setDraftEditorOpen] = useState<boolean>(false);
+  const [scriptDraftOpen, setScriptDraftOpen] = useState<boolean>(false);
   const [skeleton, setSkeleton] = useState<QuickModelSkeletonInput>(DEFAULT_SKELETON_INPUT);
   const initialPdStarter = useMemo(() => {
     const token = initialWave4Demo?.id ?? defaultPreset;
@@ -4595,6 +4817,38 @@ export function DeployCalculatorView({
     skeleton,
   ]);
 
+  const parsedStaticQuantHint = useMemo(
+    () => (staticQuantDescJson.trim() ? parseQuantModelDescription(staticQuantDescJson) : null),
+    [staticQuantDescJson],
+  );
+  const parsedDraftConfig = useMemo(
+    () => (draftConfigJson.trim() ? parseDraftModelConfigJson(draftConfigJson) : null),
+    [draftConfigJson],
+  );
+  const activeDraftModelSpec = parsedDraftConfig?.ok ? parsedDraftConfig.draft.spec : undefined;
+  const activeDraftConfigName = parsedDraftConfig?.ok ? parsedDraftConfig.draft.displayName : null;
+  const activeDraftConfigError = parsedDraftConfig && !parsedDraftConfig.ok ? parsedDraftConfig.error : null;
+
+  const activeQuantPrecisionMap = useMemo(() => {
+    if (mode === "full" && subMode === "script") {
+      return (
+        scriptModelResolution.resolved?.quantPrecisionMap ??
+        scriptModelResolution.resolved?.quantHint?.precisionMap
+      );
+    }
+    if (useCustomJson && !activeWave4DemoId) {
+      return parsedStaticQuantHint?.precisionMap;
+    }
+    return undefined;
+  }, [
+    mode,
+    subMode,
+    scriptModelResolution.resolved,
+    useCustomJson,
+    activeWave4DemoId,
+    parsedStaticQuantHint,
+  ]);
+
   const activeResolvedModel = useMemo((): ResolvedModelSource | null => {
     if (mode === "full" && subMode === "script") {
       return scriptModelResolution.resolved;
@@ -4608,15 +4862,34 @@ export function DeployCalculatorView({
       : !useCustomJson
         ? (MODEL_PRESETS.find((p) => p.id === presetId)?.name ?? gate.spec.name ?? presetId)
         : gate.spec.name || "自定义模型";
+    const isStaticCustom = useCustomJson && !activeWave4DemoId;
     return {
-      tier: useCustomJson && !activeWave4DemoId ? "hf-config-json" : "preset",
+      tier: isStaticCustom ? "hf-config-json" : "preset",
       spec: gate.spec,
       displayName,
-      confidence: useCustomJson && !activeWave4DemoId ? "exact-config" : "matched-preset",
+      confidence: isStaticCustom ? "exact-config" : "matched-preset",
       presetId: useCustomJson ? (activeWave4DemoId ?? undefined) : presetId,
+      ...(isStaticCustom && parsedStaticQuantHint ? { quantHint: parsedStaticQuantHint } : {}),
+      ...(isStaticCustom && parsedStaticQuantHint?.precisionMap
+        ? { quantPrecisionMap: parsedStaticQuantHint.precisionMap }
+        : {}),
       needsWeightConfirmation: false,
     };
-  }, [mode, subMode, scriptModelResolution.resolved, gate, useCustomJson, activeWave4DemoId, presetId]);
+  }, [
+    mode,
+    subMode,
+    scriptModelResolution.resolved,
+    gate,
+    useCustomJson,
+    activeWave4DemoId,
+    presetId,
+    parsedStaticQuantHint,
+  ]);
+
+  const activeIsCustomConfigJson =
+    mode === "full" && subMode === "script"
+      ? scriptModelResolution.resolved?.tier === "hf-config-json"
+      : useCustomJson && !activeWave4DemoId;
 
   const plan = useMemo(() => {
     const activeSpec =
@@ -4629,9 +4902,21 @@ export function DeployCalculatorView({
     const input: DeployPlanInput = {
       model: activeSpec,
       ...buildDeployViewSharedParams(state),
+      ...(activeIsCustomConfigJson ? { isCustomConfigJson: true } : {}),
+      ...(activeQuantPrecisionMap ? { quantPrecisionMap: activeQuantPrecisionMap } : {}),
+      ...(activeDraftModelSpec ? { draftModelSpec: activeDraftModelSpec } : {}),
     };
     return evaluateDeployPlan(input);
-  }, [mode, subMode, scriptModelResolution.resolved, gate, state]);
+  }, [
+    mode,
+    subMode,
+    scriptModelResolution.resolved,
+    gate,
+    activeIsCustomConfigJson,
+    state,
+    activeQuantPrecisionMap,
+    activeDraftModelSpec,
+  ]);
 
   const pdReport = useMemo(() => {
     if (mode !== "full" || topology !== "pd" || subMode === "reconcile" || !activeResolvedModel) {
@@ -4645,6 +4930,8 @@ export function DeployCalculatorView({
       prefill: pdPrefill,
       decode: pdDecode,
       prefillInflightTokensPerInstance: pdPrefillInflightTokens,
+      ...(activeQuantPrecisionMap ? { quantPrecisionMap: activeQuantPrecisionMap } : {}),
+      ...(activeDraftModelSpec ? { draftModelSpec: activeDraftModelSpec } : {}),
     });
   }, [
     mode,
@@ -4656,6 +4943,8 @@ export function DeployCalculatorView({
     pdPrefill,
     pdDecode,
     pdPrefillInflightTokens,
+    activeQuantPrecisionMap,
+    activeDraftModelSpec,
   ]);
 
   const deployAnalysis = useMemo(() => {
@@ -4763,6 +5052,10 @@ export function DeployCalculatorView({
     setCustomEditorOpen(false);
     setActiveWave4DemoId(null);
     setPresetId("qwen3-8b");
+    setStaticQuantDescJson("");
+    setStaticQuantOpen(false);
+    setDraftConfigJson("");
+    setDraftEditorOpen(false);
     setShareNotice(null);
     setAutoFixNotice(null);
     setPdAutoFixNotice(null);
@@ -4775,6 +5068,8 @@ export function DeployCalculatorView({
     setUseCustomJson(true);
     setCustomEditorOpen(false);
     setActiveWave4DemoId(demo.id);
+    setStaticQuantDescJson("");
+    setStaticQuantOpen(false);
     setShareNotice(null);
     setAutoFixNotice(null);
     setPdAutoFixNotice(null);
@@ -4805,6 +5100,8 @@ export function DeployCalculatorView({
     setCustomEditorOpen(false);
     setActiveWave4DemoId(null);
     setPresetId(preset.id);
+    setStaticQuantDescJson("");
+    setStaticQuantOpen(false);
     setShareNotice(null);
     setAutoFixNotice(null);
     setPdAutoFixNotice(null);
@@ -4859,9 +5156,22 @@ export function DeployCalculatorView({
       topology === "colocated" &&
       subMode !== "reconcile" &&
       !isCurrentDeployPlanValid(plan)
-        ? resolveCanonicalRecommendedPlan(plan, state)
+        ? resolveCanonicalRecommendedPlan(plan, state, {
+            quantPrecisionMap: activeQuantPrecisionMap,
+            draftModelSpec: activeDraftModelSpec,
+            isCustomConfigJson: activeIsCustomConfigJson,
+          })
         : null,
-    [plan, mode, topology, subMode, state],
+    [
+      plan,
+      mode,
+      topology,
+      subMode,
+      state,
+      activeQuantPrecisionMap,
+      activeDraftModelSpec,
+      activeIsCustomConfigJson,
+    ],
   );
 
   const colocatedAutoFix = useMemo(() => {
@@ -4878,8 +5188,21 @@ export function DeployCalculatorView({
     return solveMinimalViableColocatedPlan({
       model: plan.spec,
       ...buildDeployViewSharedParams(state),
+      ...(activeIsCustomConfigJson ? { isCustomConfigJson: true } : {}),
+      ...(activeQuantPrecisionMap ? { quantPrecisionMap: activeQuantPrecisionMap } : {}),
+      ...(activeDraftModelSpec ? { draftModelSpec: activeDraftModelSpec } : {}),
     });
-  }, [plan, mode, topology, subMode, canonicalRecommendation, state]);
+  }, [
+    plan,
+    mode,
+    topology,
+    subMode,
+    canonicalRecommendation,
+    state,
+    activeIsCustomConfigJson,
+    activeQuantPrecisionMap,
+    activeDraftModelSpec,
+  ]);
 
   const handleApplyRecommendedPlan = () => {
     if (!plan) return;
@@ -4945,6 +5268,8 @@ export function DeployCalculatorView({
       prefill: pdPrefill,
       decode: pdDecode,
       prefillInflightTokensPerInstance: pdPrefillInflightTokens,
+      ...(activeQuantPrecisionMap ? { quantPrecisionMap: activeQuantPrecisionMap } : {}),
+      ...(activeDraftModelSpec ? { draftModelSpec: activeDraftModelSpec } : {}),
     });
   }, [
     pdReport,
@@ -4955,7 +5280,60 @@ export function DeployCalculatorView({
     pdPrefill,
     pdDecode,
     pdPrefillInflightTokens,
+    activeQuantPrecisionMap,
+    activeDraftModelSpec,
   ]);
+
+  const handleJumpToReconcile = () => {
+    markLocalEdit("reconcile", true);
+    setSmartStarterNote(null);
+    const syncPlan = buildReconcileJumpSync({
+      subMode,
+      topology,
+      scriptResolved: scriptModelResolution.resolved,
+      scriptConfigJson,
+      quantDescJson,
+      pdPrefill,
+      pdDecode,
+      pdPrefillHasNotice: pdReport?.prefillPlan.weightBoundaryMetadata.hasAnyNotice,
+      pdDecodeHasNotice: pdReport?.decodePlan.weightBoundaryMetadata.hasAnyNotice,
+    });
+    if (syncPlan.nextStaticQuantDescJson !== undefined) {
+      setStaticQuantDescJson(syncPlan.nextStaticQuantDescJson);
+    }
+    if (syncPlan.modelSync) {
+      if (syncPlan.modelSync.kind === "custom") {
+        setUseCustomJson(true);
+        setActiveWave4DemoId(syncPlan.modelSync.activeWave4DemoId);
+        setCustomEditorOpen(false);
+        setCustomJsonText(syncPlan.modelSync.customJsonText);
+      } else {
+        setUseCustomJson(false);
+        setActiveWave4DemoId(null);
+        setCustomEditorOpen(false);
+        setPresetId(syncPlan.modelSync.presetId);
+      }
+    }
+    if (syncPlan.nextTopology) {
+      setTopology(syncPlan.nextTopology);
+    }
+    if (syncPlan.statePatch) {
+      setState((prev) => ({ ...prev, ...syncPlan.statePatch }));
+    }
+    setSubMode("reconcile");
+  };
+
+  const handleOpenQuantDesc = () => {
+    if (subMode === "script") {
+      setWeightTierMode("hf-config-json");
+      setScriptQuantOpen(true);
+      return;
+    }
+    setUseCustomJson(true);
+    setActiveWave4DemoId(null);
+    setCustomEditorOpen(true);
+    setStaticQuantOpen(true);
+  };
 
   const handleApplyPdAutoFix = () => {
     if (!pdAutoFix || !pdAutoFix.solved) return;
@@ -5540,6 +5918,42 @@ export function DeployCalculatorView({
             }}
             placeholder="粘贴 HuggingFace config.json 原文..."
           />
+          {!activeWave4DemoId && (
+            <div className="wt-editor-subblock">
+              <div className="wt-resolver-quant-toggle">
+                <button
+                  type="button"
+                  className="wt-preset-btn"
+                  data-testid="calc-custom-quant-toggle"
+                  onClick={() => setStaticQuantOpen((v) => !v)}
+                >
+                  {staticQuantOpen ? "收起" : "可选：粘贴"} quant_model_description.json（逐层混合精度回算）
+                </button>
+                {parsedStaticQuantHint?.precisionMap ? (
+                  <span className="wt-script-chip is-extracted" data-testid="calc-custom-quant-hint">
+                    {parsedStaticQuantHint.precisionMap.summary}
+                  </span>
+                ) : parsedStaticQuantHint ? (
+                  <span className="wt-script-chip is-extracted" data-testid="calc-custom-quant-hint">
+                    {parsedStaticQuantHint.mixedPrecisionNote}
+                  </span>
+                ) : null}
+              </div>
+              {staticQuantOpen && (
+                <textarea
+                  className="wt-textarea wt-textarea-compact wt-resolver-json-input"
+                  data-testid="calc-custom-quant-input"
+                  spellCheck={false}
+                  value={staticQuantDescJson}
+                  onChange={(e) => {
+                    markLocalEdit();
+                    setStaticQuantDescJson(e.target.value);
+                  }}
+                  placeholder="可选：粘贴 Ascend ModelSlim 生成的 quant_model_description.json，将按逐层/逐模块精度精确回算权重与 Scale 字节..."
+                />
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -5620,6 +6034,23 @@ export function DeployCalculatorView({
           markLocalEdit("script");
           setQuantDescJson(json);
         }}
+        quantSectionOpen={scriptQuantOpen}
+        onQuantSectionOpenChange={setScriptQuantOpen}
+        needsStandaloneDraftConfig={Boolean(
+          plan?.weightBoundaryMetadata.standaloneDraftOmitted ||
+            pdReport?.decodePlan.weightBoundaryMetadata.standaloneDraftOmitted ||
+            plan?.weightAnatomy.specDraftDetail?.mode === "standalone_draft" ||
+            pdReport?.decodePlan.weightAnatomy.specDraftDetail?.mode === "standalone_draft",
+        )}
+        draftConfigJson={draftConfigJson}
+        onDraftConfigJsonChange={(json) => {
+          markLocalEdit("script");
+          setDraftConfigJson(json);
+        }}
+        draftConfigName={activeDraftConfigName}
+        draftConfigError={activeDraftConfigError}
+        draftSectionOpen={scriptDraftOpen}
+        onDraftSectionOpenChange={setScriptDraftOpen}
         customConfigError={scriptModelResolution.error}
         skeleton={skeleton}
         onSkeletonChange={(nextSkel) => {
@@ -5814,6 +6245,17 @@ export function DeployCalculatorView({
               patchState({ version: v });
             }}
             onHandoffPdToDoctor={handleHandoffPdToDoctor}
+            onJumpToReconcile={handleJumpToReconcile}
+            onOpenQuantDesc={handleOpenQuantDesc}
+            draftConfigJson={draftConfigJson}
+            onDraftConfigJsonChange={(json) => {
+              markLocalEdit();
+              setDraftConfigJson(json);
+            }}
+            draftConfigOpen={draftEditorOpen}
+            onDraftConfigOpenChange={setDraftEditorOpen}
+            draftConfigName={activeDraftConfigName}
+            draftConfigError={activeDraftConfigError}
           />
         ) : (
           <div className="wt-calc-workbench-split" data-testid="calc-workbench-split">
@@ -5881,6 +6323,21 @@ export function DeployCalculatorView({
                   <InlineFitAlertBox plan={plan} />
                   <HbmStackedBar plan={plan} compact />
                   <WeightAnatomyCard plan={plan} compact />
+                  <WeightBoundaryNotices
+                    boundary={plan.weightBoundaryMetadata}
+                    onJumpToReconcile={handleJumpToReconcile}
+                    onOpenQuantDesc={handleOpenQuantDesc}
+                    draftConfigJson={draftConfigJson}
+                    onDraftConfigJsonChange={(json) => {
+                      markLocalEdit();
+                      setDraftConfigJson(json);
+                    }}
+                    draftConfigOpen={draftEditorOpen}
+                    onDraftConfigOpenChange={setDraftEditorOpen}
+                    draftConfigName={activeDraftConfigName}
+                    draftConfigError={activeDraftConfigError}
+                    standaloneDraftIncluded={plan.weightAnatomy.specDraftDetail?.mode === "standalone_draft"}
+                  />
                   <LaunchCommandCard
                     plan={plan}
                     canonicalRecommendation={canonicalRecommendation}

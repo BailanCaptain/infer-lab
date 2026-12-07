@@ -264,4 +264,183 @@ describe("parseHfConfig dimension bounds and safe integer validation", () => {
     expect(longRopeSpec.maxPosition).toBe(2048);
     expect(longRopeSpec.derivedMaxPosition).toBe(4096);
   });
+
+  it("parses bundled DSpark draft metadata for DeepSeek-V4.1-Flash and explicit flat/nested dspark configs with lossless compact round-trip", () => {
+    const baseV41 = {
+      architectures: ["DeepseekV41ForCausalLM"],
+      model_type: "deepseek_v41",
+      hidden_size: 5120,
+      num_hidden_layers: 40,
+      num_attention_heads: 64,
+      kv_lora_rank: 512,
+      q_lora_rank: 1536,
+      qk_nope_head_dim: 128,
+      qk_rope_head_dim: 64,
+      v_head_dim: 128,
+      kv_source_layer_ids: [2, 8, 14, 20],
+      index_source_layer_ids: [2, 8, 14, 20, 24, 28, 32, 36],
+      candidate_source_layer_id: 20,
+      compress_ratios: [0, 0, ...Array.from({ length: 18 }, () => 2), ...Array.from({ length: 20 }, () => 1)],
+      sliding_window: 128,
+      uses_sfa_sparse: true,
+      index_topk: 512,
+      index_head_dim: 128,
+      index_n_heads: 32,
+      indexer_kv_dtype: "int8",
+      intermediate_size: 13824,
+      moe_intermediate_size: 1536,
+      n_routed_experts: 384,
+      num_experts_per_tok: 6,
+      n_shared_experts: 1,
+      first_k_dense_replace: 0,
+      vocab_size: 129280,
+      max_position_embeddings: 163840,
+      tie_word_embeddings: false,
+      torch_dtype: "bfloat16",
+    };
+
+    // Default DeepSeek-V4.1-Flash populates 3-layer DSpark (max 5 tokens) aligned with wiki/concepts/deepseek-v4-1-flash.md
+    const v41Default = parseHfConfig(baseV41);
+    expect(v41Default.bundledDspark).toBeDefined();
+    expect(v41Default.bundledDspark?.numLayers).toBe(3);
+    expect(v41Default.bundledDspark?.maxDraftTokens).toBe(5);
+    expect(v41Default.bundledDspark?.hidden).toBe(5120);
+    expect(v41Default.bundledDspark?.sharesEmbedTokens).toBe(true);
+    expect(v41Default.bundledDspark?.sharesLmHead).toBe(true);
+    expect(v41Default.bundledDspark?.markovHead).toMatchObject({
+      enabled: true,
+      rank: 128,
+      rankDeclared: false,
+      vocabSize: 129280,
+      replicatedAcrossTp: true,
+    });
+    expect(v41Default.bundledDspark?.confidenceHead.enabled).toBe(true);
+    expect(v41Default.bundledDspark?.declaredInConfig).toBe(false);
+    expect(v41Default.unrecognized).toEqual([]);
+    const v41Compact = parseHfConfig(extractStructuralHfConfig(baseV41));
+    expect(v41Compact.bundledDspark).toEqual(v41Default.bundledDspark);
+
+    // Explicit flat keys with MoE draft + custom Markov rank
+    const v41Explicit = {
+      ...baseV41,
+      num_dspark_layers: 3,
+      dspark_max_draft_tokens: 5,
+      dspark_n_routed_experts: 64,
+      dspark_num_experts_per_tok: 4,
+      dspark_moe_intermediate_size: 1536,
+      dspark_n_shared_experts: 1,
+      dspark_markov_rank: 256,
+      dspark_enable_confidence_head: true,
+      dspark_confidence_hidden_size: 512,
+    };
+    const v41ExpSpec = parseHfConfig(v41Explicit);
+    expect(v41ExpSpec.bundledDspark?.declaredInConfig).toBe(true);
+    expect(v41ExpSpec.bundledDspark?.evidenceLevel).toBe("C");
+    expect(v41ExpSpec.bundledDspark?.mlp).toMatchObject({
+      kind: "moe",
+      numExperts: 64,
+      topK: 4,
+      moeIntermediate: 1536,
+      numSharedExperts: 1,
+    });
+    expect(v41ExpSpec.bundledDspark?.markovHead).toMatchObject({
+      enabled: true,
+      rank: 256,
+      rankDeclared: true,
+      replicatedAcrossTp: true,
+    });
+    expect(v41ExpSpec.bundledDspark?.confidenceHead).toMatchObject({
+      enabled: true,
+      hiddenDim: 512,
+      declared: true,
+    });
+    expect(v41ExpSpec.unrecognized).toEqual([]);
+    expect(parseHfConfig(extractStructuralHfConfig(v41Explicit)).bundledDspark).toEqual(
+      v41ExpSpec.bundledDspark,
+    );
+
+    // Nested dspark_config on dense model + explicit disable via num_dspark_layers: 0
+    const nestedDsparkRaw = {
+      ...validQwen3,
+      dspark_config: {
+        num_hidden_layers: 4,
+        max_draft_tokens: 6,
+        intermediate_size: 6144,
+        markov_rank: 64,
+        enable_confidence_head: false,
+        shares_lm_head: false,
+      },
+    };
+    const nestedDsparkSpec = parseHfConfig(nestedDsparkRaw);
+    expect(nestedDsparkSpec.bundledDspark).toMatchObject({
+      numLayers: 4,
+      maxDraftTokens: 6,
+      mlp: { kind: "dense", intermediate: 6144 },
+      sharesEmbedTokens: true,
+      sharesLmHead: false,
+      markovHead: { enabled: true, rank: 64, rankDeclared: true },
+      confidenceHead: { enabled: false, declared: true },
+      declaredInConfig: true,
+    });
+    expect(nestedDsparkSpec.unrecognized).toEqual([]);
+    expect(parseHfConfig(extractStructuralHfConfig(nestedDsparkRaw)).bundledDspark).toEqual(
+      nestedDsparkSpec.bundledDspark,
+    );
+
+    const disabledV41 = parseHfConfig({ ...baseV41, num_dspark_layers: 0 });
+    expect(disabledV41.bundledDspark).toBeUndefined();
+  });
+
+  it("exposes structured isMultimodalTextOnly and visionConfigOmitted flags and round-trips through extractStructuralHfConfig", () => {
+    // Plain text model has neither flag
+    const plain = parseHfConfig(validQwen3);
+    expect(plain.isMultimodalTextOnly).toBeUndefined();
+    expect(plain.visionConfigOmitted).toBeUndefined();
+
+    // Nested text_config + vision_config (e.g. official GLM-5.3-Flash / Qwen3-VL)
+    const officialGlmRaw = JSON.parse(
+      readFileSync("public/experiences/glm-flow/reference/official-config.json", "utf8"),
+    ) as unknown;
+    const glmSpec = parseHfConfig(officialGlmRaw);
+    expect(glmSpec.isMultimodalTextOnly).toBe(true);
+    expect(glmSpec.visionConfigOmitted).toBe(true);
+    expect(glmSpec.source.note).toBe("text_config 嵌套");
+    const glmCompactSpec = parseHfConfig(extractStructuralHfConfig(officialGlmRaw));
+    expect(glmCompactSpec.isMultimodalTextOnly).toBe(true);
+    expect(glmCompactSpec.visionConfigOmitted).toBe(true);
+
+    // Nested text_config without vision_config
+    const textOnlyNested = parseHfConfig({ architectures: ["Wrapped"], text_config: validQwen3 });
+    expect(textOnlyNested.isMultimodalTextOnly).toBe(true);
+    expect(textOnlyNested.visionConfigOmitted).toBeUndefined();
+
+    // Flat config with top-level vision_config (Qwen2.5-VL layout)
+    const flatVl = { ...validQwen3, vision_config: { depth: 32, hidden_size: 1280 } };
+    const flatVlSpec = parseHfConfig(flatVl);
+    expect(flatVlSpec.isMultimodalTextOnly).toBe(true);
+    expect(flatVlSpec.visionConfigOmitted).toBe(true);
+    expect(flatVlSpec.unrecognized).toEqual([]);
+    const flatVlCompact = parseHfConfig(extractStructuralHfConfig(flatVl));
+    expect(flatVlCompact.isMultimodalTextOnly).toBe(true);
+    expect(flatVlCompact.visionConfigOmitted).toBe(true);
+  });
+
+  it("parses standalone draft model_types without erroneously attaching bundledDspark", () => {
+    const dsparkDraft = parseHfConfig({
+      model_type: "qwen3_dspark",
+      architectures: ["Qwen3DSparkModel"],
+      hidden_size: 4096,
+      num_hidden_layers: 5,
+      num_attention_heads: 32,
+      num_key_value_heads: 8,
+      head_dim: 128,
+      intermediate_size: 12288,
+      vocab_size: 151936,
+      markov_rank: 128,
+      enable_confidence_head: true,
+    });
+    expect(dsparkDraft.numLayers).toBe(5);
+    expect(dsparkDraft.bundledDspark).toBeUndefined();
+    expect(dsparkDraft.unrecognized).toEqual([]);
+  });
 });

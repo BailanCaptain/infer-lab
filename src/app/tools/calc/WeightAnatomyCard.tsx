@@ -6,6 +6,7 @@ import {
   GIB,
   type PpStageCapacitySlice,
   type WeightAnatomyBreakdown,
+  type WeightBoundaryMetadata,
 } from "../../../sim/modelspec/deployCalculator";
 
 export interface WeightAnatomyCardProps {
@@ -25,7 +26,8 @@ type HbmBucketKey =
   | "normRouterBytes"
   | "quantScaleBytes"
   | "nzPaddingBytes"
-  | "engramNpuBytes";
+  | "engramNpuBytes"
+  | "specDraftBytes";
 
 interface AnatomyBucketMeta {
   readonly key: HbmBucketKey;
@@ -106,6 +108,13 @@ const ANATOMY_BUCKETS: readonly AnatomyBucketMeta[] = [
     color: "var(--color-dcp)",
     desc: "engram_cpu_offload=false 时按 ETP 切分常驻在 NPU HBM 中的条件记忆词表权重。",
   },
+  {
+    key: "specDraftBytes",
+    label: "投机解码草稿权重（MTP / DSpark / 独立草稿）",
+    shortLabel: "投机草稿",
+    color: "var(--color-cp)",
+    desc: "投机解码常驻草稿权重（MTP 与一体打包 DSpark 挂在 PP 末段，独立草稿按本卡并行计入；不含已归入量化 Scale / NZ 填充桶的增量）。",
+  },
 ];
 
 const EVIDENCE_BADGE: Readonly<Record<CalcEvidenceLevel, { text: string; cls: string }>> = {
@@ -119,6 +128,18 @@ function fmtGiBShort(bytes: number): string {
   if (gib >= 10) return `${gib.toFixed(2)} GiB`;
   if (gib >= 0.01) return `${gib.toFixed(3)} GiB`;
   return fmtBytes(bytes);
+}
+
+function fmtSignedGiBDelta(deltaBytes: number): string {
+  const abs = Math.abs(deltaBytes);
+  const sign = deltaBytes > 0 ? "+" : deltaBytes < 0 ? "−" : "±";
+  return `${sign}${fmtGiBShort(abs)}`;
+}
+
+function getDraftShortLabel(mode: "mtp" | "bundled_dspark" | "standalone_draft"): string {
+  if (mode === "mtp") return "MTP 草稿层";
+  if (mode === "bundled_dspark") return "DSpark 草稿";
+  return "独立草稿模型";
 }
 
 function getStageRoleLabel(slice: PpStageCapacitySlice, totalStages: number): string {
@@ -159,6 +180,25 @@ export function WeightAnatomyCard({
       const bytes = anatomy[meta.key];
       const pct = (bytes / total) * 100;
       const evidence = anatomy.evidenceTags[meta.key];
+      if (meta.key === "specDraftBytes" && anatomy.specDraftDetail) {
+        const d = anatomy.specDraftDetail;
+        const overheadParts: string[] = [];
+        if (d.scaleBytes > 0) overheadParts.push(`Scale ${fmtGiBShort(d.scaleBytes)}`);
+        if (d.nzBytes > 0) overheadParts.push(`NZ ${fmtGiBShort(d.nzBytes)}`);
+        const overheadNote =
+          overheadParts.length > 0
+            ? `（另含归入对应桶的 ${overheadParts.join(" + ")}，草稿总增量 ${fmtGiBShort(d.totalDeltaBytes)}）`
+            : "";
+        return {
+          ...meta,
+          label: d.label,
+          shortLabel: getDraftShortLabel(d.mode),
+          desc: `${d.evidenceNote}${overheadNote}`,
+          bytes,
+          pct,
+          evidence,
+        };
+      }
       return { ...meta, bytes, pct, evidence };
     }).filter((item) => item.bytes > 0);
   }, [anatomy]);
@@ -199,6 +239,21 @@ export function WeightAnatomyCard({
             {anatomy.engramHostDramBytes > 0 && (
               <span className="wt-anatomy-tag is-host">
                 Host DRAM 卸载 {fmtGiBShort(anatomy.engramHostDramBytes)}/机 [C]
+              </span>
+            )}
+            {anatomy.specDraftBytes > 0 && anatomy.specDraftDetail && (
+              <span className="wt-anatomy-tag is-draft" data-testid={`${testId}-draft-badge`}>
+                {getDraftShortLabel(anatomy.specDraftDetail.mode)}
+                {anatomy.specDraftDetail.layerCount > 0 ? ` ×${anatomy.specDraftDetail.layerCount}` : ""} +
+                {fmtGiBShort(anatomy.specDraftDetail.totalDeltaBytes)}
+              </span>
+            )}
+            {anatomy.mixedPrecisionDetail?.applied && (
+              <span className="wt-anatomy-tag is-mixed" data-testid={`${testId}-mixed-precision-badge`}>
+                逐层混合精度回算{" "}
+                {Math.abs(anatomy.mixedPrecisionDetail.byteDeltaVsUniform) >= 1024
+                  ? fmtSignedGiBDelta(anatomy.mixedPrecisionDetail.byteDeltaVsUniform)
+                  : "已校准"}
               </span>
             )}
           </div>
@@ -254,7 +309,20 @@ export function WeightAnatomyCard({
         </div>
       )}
 
-      {/* Interactive 10-Bucket Stacked Bar */}
+      {anatomy.mixedPrecisionDetail?.applied && (
+        <div className="wt-anatomy-provenance" data-testid={`${testId}-mixed-precision-note`}>
+          <span className="wt-ev-mini is-c">[C]</span>
+          <span>
+            <strong>quant_model_description.json 逐层混合精度已生效：</strong>
+            {anatomy.mixedPrecisionDetail.summary}
+            {Math.abs(anatomy.mixedPrecisionDetail.byteDeltaVsUniform) >= 1024
+              ? `（较纯均匀量化 ${fmtSignedGiBDelta(anatomy.mixedPrecisionDetail.byteDeltaVsUniform)}）`
+              : ""}
+          </span>
+        </div>
+      )}
+
+      {/* Interactive 11-Bucket Stacked Bar */}
       <div className="wt-anatomy-bar-wrap">
         <div className="wt-anatomy-bar" role="img" aria-label="单卡权重模块级构成堆叠条">
           {nonZeroBuckets.map((bucket) => {
@@ -369,7 +437,7 @@ export function WeightAnatomyCard({
                   <span className="wt-ev-pill is-d">[C/D] 守恒</span>
                 </td>
                 <td style={{ color: "var(--color-ink-muted)" }}>
-                  10 项 HBM 桶精确加和等于 Stage 3 单卡权重点估
+                  {ANATOMY_BUCKETS.length} 项 HBM 桶精确加和等于 Stage 3 单卡权重点估
                   {anatomy.engramHostDramBytes > 0
                     ? `（另含 Host DRAM 卸载 ${fmtGiBShort(anatomy.engramHostDramBytes)}/机，不占 NPU HBM）`
                     : ""}
@@ -378,6 +446,271 @@ export function WeightAnatomyCard({
             </tbody>
           </table>
         </div>
+      )}
+    </section>
+  );
+}
+
+export interface WeightBoundaryNoticesProps {
+  boundary: WeightBoundaryMetadata;
+  onJumpToReconcile?: (() => void) | undefined;
+  onOpenQuantDesc?: (() => void) | undefined;
+  onOpenDraftConfig?: (() => void) | undefined;
+  draftConfigJson?: string | undefined;
+  onDraftConfigJsonChange?: ((json: string) => void) | undefined;
+  draftConfigOpen?: boolean | undefined;
+  onDraftConfigOpenChange?: ((open: boolean) => void) | undefined;
+  draftConfigName?: string | null | undefined;
+  draftConfigError?: string | null | undefined;
+  standaloneDraftIncluded?: boolean | undefined;
+  testId?: string | undefined;
+}
+
+export function WeightBoundaryNotices({
+  boundary,
+  onJumpToReconcile,
+  onOpenQuantDesc,
+  onOpenDraftConfig,
+  draftConfigJson = "",
+  onDraftConfigJsonChange,
+  draftConfigOpen = false,
+  onDraftConfigOpenChange,
+  draftConfigName,
+  draftConfigError,
+  standaloneDraftIncluded = false,
+  testId = "calc-boundary-notices",
+}: WeightBoundaryNoticesProps) {
+  const showDraftActiveStrip = standaloneDraftIncluded && Boolean(draftConfigName);
+  const showInlineDraftEditor =
+    Boolean(onDraftConfigJsonChange) && (draftConfigOpen || Boolean(draftConfigError));
+
+  if (!boundary.hasAnyNotice && !showDraftActiveStrip && !showInlineDraftEditor) {
+    return null;
+  }
+
+  const handleToggleDraft = () => {
+    if (onDraftConfigOpenChange) {
+      onDraftConfigOpenChange(!draftConfigOpen);
+    } else {
+      onOpenDraftConfig?.();
+    }
+  };
+
+  return (
+    <section className="wt-boundary-stack" data-testid={testId} aria-label="权重估算边界提示">
+      {/* 1. Independent standalone draft model omitted */}
+      {boundary.standaloneDraftOmitted && (
+        <div
+          className="wt-boundary-strip is-warn"
+          data-testid="calc-boundary-notice-draft-omitted"
+          role="status"
+        >
+          <div className="wt-boundary-body">
+            <span className="wt-boundary-badge is-warn">草稿未计入</span>
+            <span>
+              已启用独立草稿模型（<code>{boundary.standaloneDraftOmitted.method}</code>
+              {boundary.standaloneDraftOmitted.draftModelPath
+                ? ` · ${boundary.standaloneDraftOmitted.draftModelPath}`
+                : ""}
+              ，k={boundary.standaloneDraftOmitted.numSpecTokens}），当前显存总账
+              <strong>不含独立草稿权重</strong>，请预留草稿显存余量或贴入草稿 <code>config.json</code>。
+            </span>
+          </div>
+          <div className="wt-boundary-actions">
+            {(onDraftConfigJsonChange || onOpenDraftConfig) && (
+              <button
+                type="button"
+                className="wt-preset-btn wt-boundary-btn"
+                data-testid="calc-boundary-action-paste-draft"
+                onClick={handleToggleDraft}
+              >
+                {draftConfigOpen ? "收起草稿 JSON" : "贴入草稿 config.json"}
+              </button>
+            )}
+            {onJumpToReconcile && (
+              <button
+                type="button"
+                className="wt-preset-btn wt-boundary-btn"
+                data-testid="calc-boundary-action-reconcile-draft"
+                onClick={onJumpToReconcile}
+              >
+                去「已有日志对账」→
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Loaded standalone draft compact control strip */}
+      {showDraftActiveStrip && (
+        <div className="wt-boundary-strip is-ok" data-testid="calc-standalone-draft-active" role="status">
+          <div className="wt-boundary-body">
+            <span className="wt-boundary-badge is-ok">草稿已入账</span>
+            <span>
+              已计入独立草稿模型 <strong>{draftConfigName}</strong> 单卡常驻权重。
+            </span>
+          </div>
+          {onDraftConfigJsonChange && (
+            <div className="wt-boundary-actions">
+              <button type="button" className="wt-preset-btn wt-boundary-btn" onClick={handleToggleDraft}>
+                {draftConfigOpen ? "收起" : "修改草稿 JSON"}
+              </button>
+              <button
+                type="button"
+                className="wt-preset-btn wt-boundary-btn"
+                data-testid="calc-inline-draft-clear"
+                onClick={() => {
+                  onDraftConfigJsonChange("");
+                  onDraftConfigOpenChange?.(false);
+                }}
+              >
+                清除
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Optional inline standalone draft config.json paste box */}
+      {showInlineDraftEditor && onDraftConfigJsonChange && (
+        <div className="wt-boundary-draft-editor" data-testid="calc-inline-draft-editor">
+          <div className="wt-boundary-draft-head">
+            <span>粘贴独立草稿模型（DSpark / Eagle3 / Draft Model）的 config.json</span>
+            {onDraftConfigOpenChange && (
+              <button
+                type="button"
+                className="wt-preset-btn wt-boundary-btn"
+                onClick={() => onDraftConfigOpenChange(false)}
+              >
+                收起
+              </button>
+            )}
+          </div>
+          <textarea
+            className="wt-textarea wt-textarea-compact wt-resolver-json-input"
+            data-testid="calc-inline-draft-json"
+            spellCheck={false}
+            value={draftConfigJson}
+            onChange={(e) => onDraftConfigJsonChange(e.target.value)}
+            placeholder="粘贴草稿模型 config.json（包含 hidden_size / num_hidden_layers / num_attention_heads 等），将自动解析并计入权重解剖..."
+          />
+          {draftConfigError && draftConfigJson.trim().length > 0 && (
+            <div className="wt-resolver-error" data-testid="calc-inline-draft-error" role="alert">
+              {draftConfigError}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 2. Quantized custom config.json without quant_model_description.json */}
+      {boundary.uniformQuantAssumed && (
+        <div
+          className="wt-boundary-strip is-info"
+          data-testid="calc-boundary-notice-uniform-quant"
+          role="status"
+        >
+          <div className="wt-boundary-body">
+            <span className="wt-boundary-badge is-info">均匀量化假设</span>
+            <span>
+              当前基于自定义 <code>config.json</code> 按均匀{" "}
+              <code>{boundary.uniformQuantAssumed.weightPrecision}</code> 估算，不含{" "}
+              <code>quant_model_description.json</code> 中的混合精度保留浮点层（如首尾敏感层 /{" "}
+              <code>lm_head</code>）字节差额。
+            </span>
+          </div>
+          <div className="wt-boundary-actions">
+            {onOpenQuantDesc && (
+              <button
+                type="button"
+                className="wt-preset-btn wt-boundary-btn"
+                data-testid="calc-boundary-action-paste-quant"
+                onClick={onOpenQuantDesc}
+              >
+                补贴 quant_model_description.json
+              </button>
+            )}
+            {onJumpToReconcile && (
+              <button
+                type="button"
+                className="wt-preset-btn wt-boundary-btn"
+                data-testid="calc-boundary-action-reconcile-quant"
+                onClick={onJumpToReconcile}
+              >
+                去「已有日志对账」→
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* 3. Multimodal text_config unwrapped */}
+      {boundary.multimodalTextOnly && (
+        <div
+          className="wt-boundary-strip is-info"
+          data-testid="calc-boundary-notice-multimodal"
+          role="status"
+        >
+          <div className="wt-boundary-body">
+            <span className="wt-boundary-badge is-info">仅语言主干</span>
+            <span>
+              检测到多模态配置（已解包 <code>text_config</code>），当前<strong>仅计算语言模型主干</strong>
+              ，不含 <code>vision_config</code>（ViT / Projector）权重与动态分辨率图像激活峰值。
+            </span>
+          </div>
+          {onJumpToReconcile && (
+            <div className="wt-boundary-actions">
+              <button
+                type="button"
+                className="wt-preset-btn wt-boundary-btn"
+                data-testid="calc-boundary-action-reconcile-multimodal"
+                onClick={onJumpToReconcile}
+              >
+                去「已有日志对账」→
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 4. Unrecognized config.json fields (collapsible compact hint) */}
+      {boundary.unrecognizedFields && boundary.unrecognizedFields.count > 0 && (
+        <details className="wt-boundary-details" data-testid="calc-boundary-notice-unrecognized">
+          <summary className="wt-boundary-details-summary">
+            <span className="wt-boundary-body">
+              <span className="wt-boundary-badge is-neutral">
+                未识别字段 ×{boundary.unrecognizedFields.count}
+              </span>
+              <span>
+                配置中含 {boundary.unrecognizedFields.count}{" "}
+                个未识别结构字段（若含厂商自定义旁路层，请以日志对账为准）。
+              </span>
+            </span>
+            <span className="wt-boundary-actions">
+              {onJumpToReconcile && (
+                <button
+                  type="button"
+                  className="wt-preset-btn wt-boundary-btn"
+                  data-testid="calc-boundary-action-reconcile-unrecognized"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onJumpToReconcile();
+                  }}
+                >
+                  去「已有日志对账」→
+                </button>
+              )}
+              <span className="wt-boundary-expand-hint">展开字段</span>
+            </span>
+          </summary>
+          <div className="wt-boundary-field-list" data-testid="calc-boundary-unrecognized-list">
+            {boundary.unrecognizedFields.fields.map((field) => (
+              <code key={field} className="wt-code-inline">
+                {field}
+              </code>
+            ))}
+          </div>
+        </details>
       )}
     </section>
   );

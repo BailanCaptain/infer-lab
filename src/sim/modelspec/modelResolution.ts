@@ -6,7 +6,14 @@
 import { evaluateWave3ModelGate, WAVE4_DEMO_PRESETS, type WeightPrecision } from "./deployCalculator";
 import { extractStructuralHfConfig, parseHfConfig } from "./parseHfConfig";
 import { getPresetSpec, MODEL_PRESETS } from "./presets";
-import type { ModelSpec } from "./types";
+import type {
+  ModelSpec,
+  QuantLayerPrecisionEntry,
+  QuantModuleRole,
+  QuantPrecisionMap,
+  QuantPrecisionToken,
+  QuantTopLevelRole,
+} from "./types";
 
 export type ModelResolutionTier = "preset" | "hf-config-json" | "quick-skeleton";
 export type ModelResolutionConfidence = "exact-config" | "matched-preset" | "skeleton-estimate";
@@ -37,6 +44,16 @@ export interface QuantDescriptionHint {
   quantizedModuleCount: number;
   floatModuleCount: number;
   mixedPrecisionNote: string;
+  /** 结构化逐层/逐模块精度映射（供权重引擎精确回算混合精度字节与 Scale 差额） */
+  precisionMap?: QuantPrecisionMap | undefined;
+}
+
+export interface ParsedDraftModelConfig {
+  spec: ModelSpec;
+  displayName: string;
+  compactConfigJson: string;
+  rawConfigJson: string;
+  draftArchHint: "dspark" | "dflash" | "eagle" | "mtp" | "generic";
 }
 
 export interface PathClueSkeletonGuess {
@@ -74,6 +91,8 @@ export interface ResolvedModelSource {
   cliModelHint?: string | undefined;
   /** 可选：从 quant_model_description.json 提取的混合精度说明 */
   quantHint?: QuantDescriptionHint | undefined;
+  /** 可选：从 quant_model_description.json 提取的逐层/逐模块精度映射 */
+  quantPrecisionMap?: QuantPrecisionMap | undefined;
   /** 可选：当由路径线索自动猜骨架生成时附带诚实估算标识（如 "[I] 估算态 · 72B"） */
   estimationBadge?: string | undefined;
   /** 可选：路径线索估算详情 */
@@ -422,8 +441,122 @@ export function matchExtendedPresetId(modelText: string | null | undefined): str
   return null;
 }
 
+const FLOAT_PRECISION_TOKENS = new Set(["FLOAT", "BF16", "FP16", "FP32", "BFLOAT16", "FLOAT16", "FLOAT32"]);
+
+const QUANT_DESC_METADATA_KEYS = new Set([
+  "model_quant_type",
+  "version",
+  "group_size",
+  "kv_cache_type",
+  "fa_quant_type",
+  "format",
+  "quant_method",
+]);
+
+const AUX_TENSOR_SUFFIX_RE =
+  /\.(?:bias|input_scale|input_offset|weight_scale|weight_offset|deq_scale|quant_bias|scale|offset|smooth_scale)$/i;
+
+/** 判断量化描述中的精度 token 是否属于未量化浮点（FLOAT / BF16 / FP16 / FP32） */
+export function isFloatPrecisionToken(token: string | undefined): boolean {
+  if (!token) return false;
+  return FLOAT_PRECISION_TOKENS.has(token.trim().toUpperCase());
+}
+
+function classifyTopLevelQuantRole(rawKey: string): QuantTopLevelRole | null {
+  const normalized = rawKey.trim().replace(/\.weight$/i, "");
+  if (/(?:^|\.)(?:embed_tokens|tok_embeddings|wte)$/.test(normalized)) return "embed_tokens";
+  if (/(?:^|\.)(?:lm_head|output)$/.test(normalized)) return "lm_head";
+  return null;
+}
+
+function classifyLayerQuantRole(subpath: string): QuantModuleRole | null {
+  const s = subpath.trim().replace(/\.weight$/i, "");
+
+  // Shared experts first so mlp.shared_experts.gate_proj does not collide with dense mlp.gate_proj
+  if (/^(?:mlp|feed_forward|block_sparse_moe)\.shared_experts?\.(?:gate_proj|w1)$/.test(s)) {
+    return "shared_experts.gate_proj";
+  }
+  if (/^(?:mlp|feed_forward|block_sparse_moe)\.shared_experts?\.(?:up_proj|w3)$/.test(s)) {
+    return "shared_experts.up_proj";
+  }
+  if (/^(?:mlp|feed_forward|block_sparse_moe)\.shared_experts?\.(?:down_proj|w2)$/.test(s)) {
+    return "shared_experts.down_proj";
+  }
+  if (/^(?:mlp|feed_forward|block_sparse_moe)\.shared_experts?(?:\.[a-z0-9_]+)?$/.test(s)) {
+    return "shared_experts";
+  }
+
+  // Routed MoE experts (individual experts.<i>.<proj> or fused experts.<proj> / .w13_weight / .w2_weight)
+  if (
+    /^(?:mlp|feed_forward|block_sparse_moe)\.experts(?:\.\d+)?(?:\.(?:gate_proj|up_proj|down_proj|gate_up_proj|w1|w2|w3|w13|w13_weight|w2_weight|w1_weight|w3_weight))?$/.test(
+      s,
+    )
+  ) {
+    return "experts";
+  }
+
+  // MoE router gate (exact mlp.gate / mlp.router, distinct from mlp.gate_proj)
+  if (/^(?:mlp|feed_forward|block_sparse_moe)\.(?:gate|router)$/.test(s)) {
+    return "mlp.router";
+  }
+
+  // Dense MLP projections
+  if (/^(?:mlp|feed_forward)\.(?:gate_proj|w1)$/.test(s)) return "mlp.gate_proj";
+  if (/^(?:mlp|feed_forward)\.(?:up_proj|w3)$/.test(s)) return "mlp.up_proj";
+  if (/^(?:mlp|feed_forward)\.(?:down_proj|w2)$/.test(s)) return "mlp.down_proj";
+  if (/^(?:mlp|feed_forward)\.gate_up_proj$/.test(s)) return "mlp.gate_up_proj";
+
+  // MLA / DSA attention projections
+  if (/^(?:self_attn|attention)\.q_a_proj$/.test(s)) return "q_a_proj";
+  if (/^(?:self_attn|attention)\.q_b_proj$/.test(s)) return "q_b_proj";
+  if (/^(?:self_attn|attention)\.(?:kv_a_proj_with_mqa|kv_a_proj)$/.test(s)) return "kv_a_proj_with_mqa";
+  if (/^(?:self_attn|attention)\.kv_b_proj$/.test(s)) return "kv_b_proj";
+  if (/^(?:self_attn|attention)\.(?:fused_qkv_a_proj|qkv_a_proj)$/.test(s)) return "qkv_a_proj";
+  if (/^(?:self_attn|attention)\.(?:indexer|sparse_indexer)\./.test(s) || /^indexer\./.test(s)) {
+    return "indexer";
+  }
+
+  // Standard GQA/MHA & linear/KDA attention projections
+  if (/^(?:self_attn|attention|linear_attn)\.q_proj$/.test(s)) return "q_proj";
+  if (/^(?:self_attn|attention|linear_attn)\.k_proj$/.test(s)) return "k_proj";
+  if (/^(?:self_attn|attention|linear_attn)\.v_proj$/.test(s)) return "v_proj";
+  if (/^(?:self_attn|attention|linear_attn)\.(?:o_proj|out_proj)$/.test(s)) return "o_proj";
+  if (/^(?:self_attn|attention)\.(?:qkv_proj|W_pack|query_key_value)$/.test(s)) return "qkv_proj";
+  if (
+    /^linear_attn\.(?:gate_proj|g_proj|b_proj|a_proj|dt_proj|f_a_proj|f_b_proj|in_proj_[a-z0-9_]+)$/.test(s)
+  ) {
+    return "linear_gate_proj";
+  }
+
+  // MTP projection (enorm/hnorm concat -> eh_proj)
+  if (/^eh_proj$/.test(s)) return "eh_proj";
+
+  return null;
+}
+
+function pickDominantPrecisionToken(
+  counts: Readonly<Record<string, number>>,
+): QuantPrecisionToken | undefined {
+  let bestToken: QuantPrecisionToken | undefined;
+  let bestCount = -1;
+  for (const [tok, count] of Object.entries(counts)) {
+    if (
+      count > bestCount ||
+      (count === bestCount &&
+        bestToken !== undefined &&
+        isFloatPrecisionToken(bestToken) &&
+        !isFloatPrecisionToken(tok))
+    ) {
+      bestToken = tok;
+      bestCount = count;
+    }
+  }
+  return bestToken;
+}
+
 /**
- * 解析可选的 Ascend ModelSlim `quant_model_description.json`（或量化描述 JSON），提取混合精度提示。
+ * 解析可选的 Ascend ModelSlim `quant_model_description.json`（或量化描述 JSON），
+ * 提取混合精度提示与结构化逐层/逐模块精度映射（`QuantPrecisionMap`）。
  */
 export function parseQuantModelDescription(rawJson: string): QuantDescriptionHint | null {
   const trimmed = rawJson.trim();
@@ -439,18 +572,111 @@ export function parseQuantModelDescription(rawJson: string): QuantDescriptionHin
   let quantCount = 0;
   let floatCount = 0;
   const quantKinds = new Set<string>();
-  const modelQuantType = typeof obj.model_quant_type === "string" ? obj.model_quant_type.toUpperCase() : "";
-  if (modelQuantType) quantKinds.add(modelQuantType);
+  const modelQuantTypeRaw =
+    typeof obj.model_quant_type === "string" ? obj.model_quant_type.trim().toUpperCase() : "";
+  if (modelQuantTypeRaw) quantKinds.add(modelQuantTypeRaw);
+
+  const rawGroupSize = obj.group_size;
+  const parsedGroupSize =
+    typeof rawGroupSize === "number" && Number.isSafeInteger(rawGroupSize) && rawGroupSize > 0
+      ? rawGroupSize
+      : typeof rawGroupSize === "string" && /^\d+$/.test(rawGroupSize.trim())
+        ? Number.parseInt(rawGroupSize.trim(), 10)
+        : undefined;
+  const groupSize = parsedGroupSize !== undefined && parsedGroupSize > 0 ? parsedGroupSize : undefined;
+
+  const topLevel: Partial<Record<QuantTopLevelRole, QuantPrecisionToken>> = {};
+  interface MutableLayerAcc {
+    layerIndex: number;
+    modules: Partial<Record<QuantModuleRole, QuantPrecisionToken>>;
+    expertPrecisionCounts: Record<string, number>;
+    expertTotalCount: number;
+    sharedExpertPrecisionCounts: Record<string, number>;
+    sharedExpertTotalCount: number;
+    quantizedCount: number;
+    floatCount: number;
+  }
+  const layerAccs = new Map<number, MutableLayerAcc>();
+  const getOrCreateLayer = (idx: number): MutableLayerAcc => {
+    let acc = layerAccs.get(idx);
+    if (!acc) {
+      acc = {
+        layerIndex: idx,
+        modules: {},
+        expertPrecisionCounts: {},
+        expertTotalCount: 0,
+        sharedExpertPrecisionCounts: {},
+        sharedExpertTotalCount: 0,
+        quantizedCount: 0,
+        floatCount: 0,
+      };
+      layerAccs.set(idx, acc);
+    }
+    return acc;
+  };
+
+  let mappedModuleCount = 0;
+  let mappedFloatCount = 0;
+  let mappedQuantCount = 0;
+  const LAYER_KEY_RE = /(?:^|\.)layers\.(\d+)\.(.+)$/;
 
   for (const [key, val] of Object.entries(obj)) {
-    if (key === "model_quant_type" || key === "version" || key === "group_size") continue;
+    if (QUANT_DESC_METADATA_KEYS.has(key)) continue;
     if (typeof val !== "string") continue;
     const upper = val.trim().toUpperCase();
-    if (upper === "FLOAT" || upper === "BF16" || upper === "FP16") {
+    if (!upper) continue;
+    const isFloat = isFloatPrecisionToken(upper);
+    if (isFloat) {
       floatCount += 1;
-    } else if (upper.length > 0) {
+    } else {
       quantCount += 1;
       quantKinds.add(upper);
+    }
+
+    if (AUX_TENSOR_SUFFIX_RE.test(key)) continue;
+
+    const layerMatch = LAYER_KEY_RE.exec(key);
+    if (layerMatch) {
+      const layerIdx = Number.parseInt(layerMatch[1]!, 10);
+      const subpath = layerMatch[2]!;
+      const role = classifyLayerQuantRole(subpath);
+      if (role && Number.isSafeInteger(layerIdx) && layerIdx >= 0 && layerIdx < 4096) {
+        const acc = getOrCreateLayer(layerIdx);
+        mappedModuleCount += 1;
+        if (isFloat) {
+          acc.floatCount += 1;
+          mappedFloatCount += 1;
+        } else {
+          acc.quantizedCount += 1;
+          mappedQuantCount += 1;
+        }
+        if (role === "experts") {
+          acc.expertPrecisionCounts[upper] = (acc.expertPrecisionCounts[upper] ?? 0) + 1;
+          acc.expertTotalCount += 1;
+        } else if (
+          role === "shared_experts" ||
+          role === "shared_experts.gate_proj" ||
+          role === "shared_experts.up_proj" ||
+          role === "shared_experts.down_proj"
+        ) {
+          acc.sharedExpertPrecisionCounts[upper] = (acc.sharedExpertPrecisionCounts[upper] ?? 0) + 1;
+          acc.sharedExpertTotalCount += 1;
+          if (role !== "shared_experts") {
+            acc.modules[role] = upper;
+          }
+        } else {
+          acc.modules[role] = upper;
+        }
+      }
+      continue;
+    }
+
+    const topRole = classifyTopLevelQuantRole(key);
+    if (topRole) {
+      topLevel[topRole] = upper;
+      mappedModuleCount += 1;
+      if (isFloat) mappedFloatCount += 1;
+      else mappedQuantCount += 1;
     }
   }
 
@@ -467,11 +693,76 @@ export function parseQuantModelDescription(rawJson: string): QuantDescriptionHin
     suggestedPrecision = "fp8_block";
   }
 
+  const layersRecord: Record<number, QuantLayerPrecisionEntry> = {};
+  const floatFallbackLayers: number[] = [];
+  const fullyFloatLayers: number[] = [];
+  const sortedLayerIndices = [...layerAccs.keys()].sort((a, b) => a - b);
+
+  for (const idx of sortedLayerIndices) {
+    const acc = layerAccs.get(idx)!;
+    if (acc.expertTotalCount > 0) {
+      const dom = pickDominantPrecisionToken(acc.expertPrecisionCounts);
+      if (dom) acc.modules.experts = dom;
+    }
+    if (acc.sharedExpertTotalCount > 0) {
+      const dom = pickDominantPrecisionToken(acc.sharedExpertPrecisionCounts);
+      if (dom) acc.modules.shared_experts = dom;
+    }
+    const layerTotal = acc.quantizedCount + acc.floatCount;
+    const floatFraction = layerTotal > 0 ? acc.floatCount / layerTotal : 0;
+    if (acc.floatCount > 0) {
+      floatFallbackLayers.push(idx);
+      if (acc.quantizedCount === 0) fullyFloatLayers.push(idx);
+    }
+    layersRecord[idx] = {
+      layerIndex: idx,
+      modules: acc.modules,
+      ...(acc.expertTotalCount > 0
+        ? {
+            expertPrecisionCounts: acc.expertPrecisionCounts,
+            expertTotalCount: acc.expertTotalCount,
+          }
+        : {}),
+      ...(acc.sharedExpertTotalCount > 0
+        ? {
+            sharedExpertPrecisionCounts: acc.sharedExpertPrecisionCounts,
+            sharedExpertTotalCount: acc.sharedExpertTotalCount,
+          }
+        : {}),
+      quantizedCount: acc.quantizedCount,
+      floatCount: acc.floatCount,
+      floatFraction,
+    };
+  }
+
+  const quantTokens = [...quantKinds].filter((k) => !isFloatPrecisionToken(k));
   const kindsStr = quantKinds.size > 0 ? [...quantKinds].slice(0, 4).join(" / ") : "未知";
+  const mappedLayerCount = sortedLayerIndices.length;
+  const precisionMap: QuantPrecisionMap | undefined =
+    mappedModuleCount > 0 || modelQuantTypeRaw
+      ? {
+          ...(modelQuantTypeRaw ? { modelQuantType: modelQuantTypeRaw } : {}),
+          ...(groupSize !== undefined ? { groupSize } : {}),
+          topLevel,
+          layers: layersRecord,
+          mappedLayerCount,
+          mappedModuleCount,
+          floatModuleCount: mappedFloatCount,
+          quantizedModuleCount: mappedQuantCount,
+          floatFallbackLayers,
+          fullyFloatLayers,
+          quantTokens,
+          summary:
+            mappedLayerCount > 0
+              ? `已解析 ${mappedLayerCount} 层 / ${mappedModuleCount} 个模块精度（量化 ${mappedQuantCount}，保留浮点 ${mappedFloatCount}${floatFallbackLayers.length > 0 ? `，涉及 ${floatFallbackLayers.length} 层` : ""}）`
+              : `已解析 ${mappedModuleCount} 个顶层模块精度（类型 ${kindsStr}）`,
+        }
+      : undefined;
+
   const mixedPrecisionNote =
     floatCount > 0 && quantCount > 0
       ? `检测到混合精度量化描述（${kindsStr}）：${quantCount} 个量化层 + ${floatCount} 个保留浮点层（如 lm_head/router/首尾敏感层）；实际权重会略高于纯全量化估算。`
-      : quantCount > 0 || modelQuantType
+      : quantCount > 0 || modelQuantTypeRaw
         ? `检测到量化描述（${kindsStr}，共 ${quantCount} 个量化条目）。`
         : "未在量化描述 JSON 中识别到逐层精度条目，沿用当前选定权重精度。";
 
@@ -480,6 +771,7 @@ export function parseQuantModelDescription(rawJson: string): QuantDescriptionHin
     quantizedModuleCount: quantCount,
     floatModuleCount: floatCount,
     mixedPrecisionNote,
+    ...(precisionMap ? { precisionMap } : {}),
   };
 }
 
@@ -587,9 +879,67 @@ export function resolveModelFromHfConfigJson(
       compactConfigJson: compact,
       ...(options?.cliModelHint ? { cliModelHint: options.cliModelHint } : {}),
       ...(quantHint ? { quantHint } : {}),
+      ...(quantHint?.precisionMap ? { quantPrecisionMap: quantHint.precisionMap } : {}),
       needsWeightConfirmation: false,
     },
   };
+}
+
+function inferDraftArchHint(spec: ModelSpec): ParsedDraftModelConfig["draftArchHint"] {
+  const tokens = [spec.modelType, ...spec.architectures].join(" ").toLowerCase();
+  if (tokens.includes("dspark")) return "dspark";
+  if (tokens.includes("dflash")) return "dflash";
+  if (tokens.includes("eagle")) return "eagle";
+  if (tokens.includes("mtp")) return "mtp";
+  return "generic";
+}
+
+/**
+ * 解析可选粘贴的独立草稿模型 `config.json`（如 DSpark / DFlash / Eagle3 / Draft Model）为标准 `ModelSpec`，
+ * 失败时返回清晰的中文报错，供 UI 表单直接展示。
+ */
+export function parseDraftModelConfigJson(
+  rawConfigJson: string,
+  options?: { displayName?: string | undefined },
+): { ok: true; draft: ParsedDraftModelConfig } | { ok: false; error: string } {
+  const trimmed = rawConfigJson.trim();
+  if (!trimmed) {
+    return { ok: false, error: "草稿模型 config.json 内容为空，请粘贴合法的 HuggingFace config.json。" };
+  }
+  let parsedObj: unknown;
+  try {
+    parsedObj = JSON.parse(trimmed);
+  } catch (err) {
+    return {
+      ok: false,
+      error: `草稿模型 config.json 不是合法 JSON：${err instanceof Error ? err.message : String(err)}`,
+    };
+  }
+  if (!parsedObj || typeof parsedObj !== "object" || Array.isArray(parsedObj)) {
+    return { ok: false, error: "草稿模型 config.json 顶层必须是 JSON 对象（键值对结构）。" };
+  }
+  try {
+    const parsedSpec = parseHfConfig(parsedObj);
+    const compactConfigJson = JSON.stringify(extractStructuralHfConfig(parsedObj));
+    const displayName =
+      options?.displayName?.trim() || parsedSpec.architectures[0] || parsedSpec.name || parsedSpec.modelType;
+    const spec: ModelSpec = { ...parsedSpec, name: displayName };
+    return {
+      ok: true,
+      draft: {
+        spec,
+        displayName,
+        compactConfigJson,
+        rawConfigJson: trimmed,
+        draftArchHint: inferDraftArchHint(spec),
+      },
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: `草稿模型 config.json 解析失败：${err instanceof Error ? err.message : String(err)}`,
+    };
+  }
 }
 
 function roundUpToMultiple(v: number, mult: number, minVal: number): number {

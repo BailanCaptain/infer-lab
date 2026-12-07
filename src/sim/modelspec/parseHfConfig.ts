@@ -10,6 +10,7 @@
  */
 import {
   type AttentionSpec,
+  type BundledDsparkSpec,
   DTYPE_BYTES,
   type Dtype,
   type EngramSpec,
@@ -39,7 +40,27 @@ const SUPPORTED_MLA = new Set(["deepseek_v2", "deepseek_v3", "deepseek_v4", "dee
 
 const SUPPORTED_KDA = new Set(["kimi_linear", "qwen3_next", "linear_kda", "kda", "bailing_moe_v3"]);
 
-const SUPPORTED = new Set([...SUPPORTED_DENSE, ...SUPPORTED_MOE, ...SUPPORTED_MLA, ...SUPPORTED_KDA]);
+const SUPPORTED_DRAFT = new Set([
+  "qwen3_dspark",
+  "qwen3_dflash",
+  "dspark",
+  "dflash",
+  "dflash2",
+  "eagle",
+  "eagle3",
+  "llama_eagle",
+  "llama_eagle3",
+  "glm5_dspark",
+  "deepseek_v41_dspark",
+]);
+
+const SUPPORTED = new Set([
+  ...SUPPORTED_DENSE,
+  ...SUPPORTED_MOE,
+  ...SUPPORTED_MLA,
+  ...SUPPORTED_KDA,
+  ...SUPPORTED_DRAFT,
+]);
 
 function isTruthyFlag(v: unknown): boolean {
   if (v === undefined || v === null || v === false) return false;
@@ -66,11 +87,50 @@ function parseElemBytes(raw: unknown, fallback: number): number {
   return fallback;
 }
 
-/** 有些多模态 config 把语言模型放在 text_config 里 */
-function unwrapTextConfig(raw: Json): { cfg: Json; nested: boolean } {
+function isPlainJsonObject(v: unknown): v is Json {
+  return Boolean(v) && typeof v === "object" && !Array.isArray(v);
+}
+
+/** 有些多模态 config 把语言模型放在 text_config 里，并在顶层携带 vision_config / visual / vision_tower */
+function unwrapTextConfig(raw: Json): { cfg: Json; nested: boolean; visionConfigOmitted: boolean } {
+  const visionConfigOmitted =
+    isPlainJsonObject(raw.vision_config) ||
+    isPlainJsonObject(raw.visual) ||
+    isPlainJsonObject(raw.vision_tower);
   const tc = raw.text_config;
-  if (tc && typeof tc === "object" && !Array.isArray(tc)) return { cfg: tc as Json, nested: true };
-  return { cfg: raw, nested: false };
+  if (isPlainJsonObject(tc)) return { cfg: tc, nested: true, visionConfigOmitted };
+  return { cfg: raw, nested: false, visionConfigOmitted };
+}
+
+function parseOptionalBoolValue(v: unknown): boolean | undefined {
+  if (typeof v === "boolean") return v;
+  if (typeof v === "number") return v !== 0;
+  if (typeof v === "string") {
+    const s = v.trim().toLowerCase();
+    if (s === "true" || s === "1") return true;
+    if (s === "false" || s === "0") return false;
+  }
+  return undefined;
+}
+
+function extractBundledDsparkObject(cfg: Json, root: Json): Json | null {
+  const direct = [cfg.dspark_config, cfg.dspark, root.dspark_config, root.dspark];
+  for (const candidate of direct) {
+    if (isPlainJsonObject(candidate)) return candidate;
+  }
+  for (const draftCandidate of [cfg.draft_config, root.draft_config]) {
+    if (!isPlainJsonObject(draftCandidate)) continue;
+    const method =
+      typeof draftCandidate.method === "string" ? draftCandidate.method.trim().toLowerCase() : "";
+    const hasDsparkMarker =
+      method === "dspark" ||
+      "markov_rank" in draftCandidate ||
+      "enable_markov_head" in draftCandidate ||
+      "enable_confidence_head" in draftCandidate ||
+      "dspark_markov_rank" in draftCandidate;
+    if (hasDsparkMarker) return draftCandidate;
+  }
+  return null;
 }
 
 export const HF_CONFIG_LIMITS = {
@@ -162,8 +222,14 @@ export interface ParseOptions {
 export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec {
   if (!raw || typeof raw !== "object") throw new Error("config 不是 JSON 对象");
   const root = raw as Json;
-  const { cfg, nested } = unwrapTextConfig(root);
+  const { cfg, nested, visionConfigOmitted } = unwrapTextConfig(root);
+  const isMultimodalTextOnly = nested || visionConfigOmitted;
   const used = new Set<string>();
+  if (visionConfigOmitted && !nested) {
+    used.add("vision_config");
+    used.add("visual");
+    used.add("vision_tower");
+  }
   const architectures = Array.isArray(root.architectures)
     ? (root.architectures as unknown[]).filter((a): a is string => typeof a === "string")
     : [];
@@ -257,8 +323,16 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
     "num_key_value_heads",
     ...HF_CONFIG_LIMITS.num_key_value_heads,
   );
+  const vocabFallback =
+    isGlm5NextArch && cfg.vocab_size === undefined
+      ? 154880
+      : SUPPORTED_DRAFT.has(modelTypeLower) &&
+          cfg.vocab_size === undefined &&
+          typeof cfg.draft_vocab_size === "number"
+        ? num(cfg, "draft_vocab_size", used)
+        : undefined;
   const vocab = assertBoundedInt(
-    num(cfg, "vocab_size", used, isGlm5NextArch && cfg.vocab_size === undefined ? 154880 : undefined),
+    num(cfg, "vocab_size", used, vocabFallback),
     "vocab_size",
     ...HF_CONFIG_LIMITS.vocab_size,
   );
@@ -319,7 +393,11 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
     cfg,
     "qk_norm",
     used,
-    modelTypeLower === "qwen3" || modelTypeLower === "qwen3_moe" || modelTypeLower === "qwen3_next",
+    modelTypeLower === "qwen3" ||
+      modelTypeLower === "qwen3_moe" ||
+      modelTypeLower === "qwen3_next" ||
+      modelTypeLower === "qwen3_dspark" ||
+      modelTypeLower === "qwen3_dflash",
   );
 
   // Resolve architecture-specific head dimensions BEFORE validating generic `head_dim`
@@ -1081,6 +1159,331 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
       ? 1
       : num(cfg, "num_nextn_predict_layers", used, 0);
 
+  // Bundled DSpark draft layer parsing (e.g. DeepSeek-V4.1-Flash 3-layer DSpark or explicit dspark_config / dspark_* keys)
+  let bundledDspark: BundledDsparkSpec | undefined;
+  const isStandaloneDraftModel = SUPPORTED_DRAFT.has(modelTypeLower);
+  const dsparkObj = extractBundledDsparkObject(cfg, root);
+  const hasExplicitFlatDspark =
+    !isStandaloneDraftModel &&
+    [
+      cfg.num_dspark_layers,
+      cfg.dspark_num_hidden_layers,
+      cfg.dspark_layers,
+      cfg.dspark_max_draft_tokens,
+      cfg.dspark_num_speculative_tokens,
+      cfg.dspark_hidden_size,
+      cfg.dspark_intermediate_size,
+      cfg.dspark_moe_intermediate_size,
+      cfg.dspark_n_routed_experts,
+      cfg.dspark_num_experts,
+      cfg.dspark_markov_rank,
+    ].some((v) => v !== undefined && v !== null);
+  const dsparkExplicitlyDisabled =
+    cfg.dspark === false ||
+    root.dspark === false ||
+    cfg.dspark_config === null ||
+    root.dspark_config === null ||
+    cfg.num_dspark_layers === 0 ||
+    cfg.dspark_num_hidden_layers === 0 ||
+    cfg.dspark_layers === 0 ||
+    dsparkObj?.num_hidden_layers === 0 ||
+    dsparkObj?.num_layers === 0 ||
+    dsparkObj?.enabled === false;
+  const hasExplicitDspark = !dsparkExplicitlyDisabled && (dsparkObj !== null || hasExplicitFlatDspark);
+  const isDefaultDeepseekV41Dspark =
+    !dsparkExplicitlyDisabled && !isStandaloneDraftModel && modelTypeLower === "deepseek_v41";
+
+  if (hasExplicitDspark || isDefaultDeepseekV41Dspark) {
+    const readDsparkNum = (
+      objKeys: readonly string[],
+      flatKeys: readonly string[],
+      label: string,
+      min: number,
+      max: number,
+      fallback: number,
+    ): { value: number; declared: boolean } => {
+      if (dsparkObj) {
+        for (const k of objKeys) {
+          const v = dsparkObj[k];
+          if (v !== undefined && v !== null) {
+            if (typeof v !== "number" || !Number.isFinite(v)) {
+              throw new Error(`config 字段 ${label} 必须是有限数字（收到 ${typeof v}: ${String(v)}）`);
+            }
+            return { value: assertBoundedInt(v, label, min, max), declared: true };
+          }
+        }
+      }
+      for (const k of flatKeys) {
+        used.add(k);
+        const v = cfg[k];
+        if (v !== undefined && v !== null) {
+          if (typeof v !== "number" || !Number.isFinite(v)) {
+            throw new Error(`config 字段 ${k} 必须是有限数字（收到 ${typeof v}: ${String(v)}）`);
+          }
+          return { value: assertBoundedInt(v, k, min, max), declared: true };
+        }
+      }
+      return { value: fallback, declared: false };
+    };
+    const readDsparkBool = (
+      objKeys: readonly string[],
+      flatKeys: readonly string[],
+      fallback: boolean,
+    ): { value: boolean; declared: boolean } => {
+      if (dsparkObj) {
+        for (const k of objKeys) {
+          const parsed = parseOptionalBoolValue(dsparkObj[k]);
+          if (parsed !== undefined) return { value: parsed, declared: true };
+        }
+      }
+      for (const k of flatKeys) {
+        used.add(k);
+        const parsed = parseOptionalBoolValue(cfg[k]);
+        if (parsed !== undefined) return { value: parsed, declared: true };
+      }
+      return { value: fallback, declared: false };
+    };
+
+    const draftLayersParsed = readDsparkNum(
+      ["num_hidden_layers", "num_layers", "num_dspark_layers"],
+      ["num_dspark_layers", "dspark_num_hidden_layers", "dspark_layers"],
+      "num_dspark_layers",
+      1,
+      64,
+      3,
+    );
+    const maxDraftTokensParsed = readDsparkNum(
+      ["max_draft_tokens", "num_speculative_tokens"],
+      ["dspark_max_draft_tokens", "dspark_num_speculative_tokens"],
+      "dspark_max_draft_tokens",
+      1,
+      64,
+      5,
+    );
+    const draftHiddenParsed = readDsparkNum(
+      ["hidden_size"],
+      ["dspark_hidden_size"],
+      "dspark_hidden_size",
+      1,
+      HF_CONFIG_LIMITS.hidden_size[1],
+      hidden,
+    );
+    const draftHidden = draftHiddenParsed.value;
+    const lastMainLayer = layers[layers.length - 1]!;
+    const draftNumHeadsParsed = readDsparkNum(
+      ["num_attention_heads"],
+      ["dspark_num_attention_heads"],
+      "dspark_num_attention_heads",
+      1,
+      HF_CONFIG_LIMITS.num_attention_heads[1],
+      lastMainLayer.attention.numHeads,
+    );
+    const draftNumKvHeadsParsed = readDsparkNum(
+      ["num_key_value_heads"],
+      ["dspark_num_key_value_heads"],
+      "dspark_num_key_value_heads",
+      1,
+      HF_CONFIG_LIMITS.num_key_value_heads[1],
+      lastMainLayer.attention.numKvHeads,
+    );
+    const draftHeadDimParsed = readDsparkNum(
+      ["head_dim"],
+      ["dspark_head_dim"],
+      "dspark_head_dim",
+      1,
+      8192,
+      lastMainLayer.attention.headDim,
+    );
+
+    const hasExplicitDraftAttn =
+      draftNumHeadsParsed.declared || draftNumKvHeadsParsed.declared || draftHeadDimParsed.declared;
+    let draftAttention: AttentionSpec;
+    if (hasExplicitDraftAttn && lastMainLayer.attention.kvLoraRank === undefined) {
+      const dHeads = draftNumHeadsParsed.value;
+      const dKvHeads = draftNumKvHeadsParsed.value;
+      if (dHeads % dKvHeads !== 0) {
+        throw new Error(
+          `config 字段 dspark_num_attention_heads (${dHeads}) 必须能被 dspark_num_key_value_heads (${dKvHeads}) 整除`,
+        );
+      }
+      draftAttention = {
+        kind: dKvHeads === dHeads ? "mha" : dKvHeads === 1 ? "mqa" : "gqa",
+        numHeads: dHeads,
+        numKvHeads: dKvHeads,
+        headDim: draftHeadDimParsed.value,
+        qkNorm: lastMainLayer.attention.qkNorm,
+        bias: lastMainLayer.attention.bias,
+        ropeTheta: lastMainLayer.attention.ropeTheta,
+      };
+    } else {
+      const {
+        isKvSource: _ignoredSrc,
+        kvSourceLayer: _ignoredLayer,
+        isCandidateSource: _ignoredCand,
+        ...cleanMainAttn
+      } = lastMainLayer.attention;
+      draftAttention = {
+        ...cleanMainAttn,
+        ...(draftNumHeadsParsed.declared ? { numHeads: draftNumHeadsParsed.value } : {}),
+        ...(draftNumKvHeadsParsed.declared ? { numKvHeads: draftNumKvHeadsParsed.value } : {}),
+        ...(draftHeadDimParsed.declared ? { headDim: draftHeadDimParsed.value } : {}),
+      };
+    }
+
+    const draftExpertsParsed = readDsparkNum(
+      ["n_routed_experts", "num_experts", "num_local_experts"],
+      ["dspark_n_routed_experts", "dspark_num_experts"],
+      "dspark_n_routed_experts",
+      0,
+      HF_CONFIG_LIMITS.num_experts[1],
+      0,
+    );
+    let draftMlp: MlpSpec;
+    if (draftExpertsParsed.declared && draftExpertsParsed.value > 0) {
+      const dExperts = draftExpertsParsed.value;
+      const dTopK = readDsparkNum(
+        ["num_experts_per_tok", "num_experts_per_token"],
+        ["dspark_num_experts_per_tok", "dspark_num_experts_per_token"],
+        "dspark_num_experts_per_tok",
+        1,
+        dExperts,
+        Math.min(6, dExperts),
+      ).value;
+      const fallbackMoeInter =
+        lastMainLayer.mlp.kind === "moe"
+          ? lastMainLayer.mlp.moeIntermediate
+          : Math.max(256, Math.round(draftHidden / 2));
+      const dMoeInter = readDsparkNum(
+        ["moe_intermediate_size"],
+        ["dspark_moe_intermediate_size"],
+        "dspark_moe_intermediate_size",
+        1,
+        HF_CONFIG_LIMITS.moe_intermediate_size[1],
+        fallbackMoeInter,
+      ).value;
+      const dSharedInterRaw = readDsparkNum(
+        ["shared_expert_intermediate_size"],
+        ["dspark_shared_expert_intermediate_size"],
+        "dspark_shared_expert_intermediate_size",
+        0,
+        HF_CONFIG_LIMITS.intermediate_size[1],
+        0,
+      ).value;
+      const dNumShared = readDsparkNum(
+        ["n_shared_experts", "num_shared_experts"],
+        ["dspark_n_shared_experts", "dspark_num_shared_experts"],
+        "dspark_n_shared_experts",
+        0,
+        1024,
+        dSharedInterRaw > 0 ? 1 : 0,
+      ).value;
+      const dSharedInter = dNumShared > 0 ? (dSharedInterRaw > 0 ? dSharedInterRaw : dMoeInter) : 0;
+      draftMlp = {
+        kind: "moe",
+        numExperts: dExperts,
+        topK: dTopK,
+        moeIntermediate: dMoeInter,
+        numSharedExperts: dNumShared,
+        sharedIntermediate: dSharedInter,
+        normTopkProb: lastMainLayer.mlp.kind === "moe" ? lastMainLayer.mlp.normTopkProb : false,
+        act,
+      };
+    } else {
+      const dInter = readDsparkNum(
+        ["intermediate_size"],
+        ["dspark_intermediate_size"],
+        "dspark_intermediate_size",
+        1,
+        HF_CONFIG_LIMITS.intermediate_size[1],
+        intermediate,
+      ).value;
+      draftMlp = { kind: "dense", intermediate: dInter, act };
+    }
+
+    const sharesEmbedTokens = readDsparkBool(
+      ["shares_embed_tokens", "tie_embed_tokens"],
+      ["dspark_shares_embed_tokens"],
+      true,
+    ).value;
+    const sharesLmHead = readDsparkBool(
+      ["shares_lm_head", "tie_lm_head"],
+      ["dspark_shares_lm_head"],
+      true,
+    ).value;
+    const draftVocab = readDsparkNum(
+      ["vocab_size", "draft_vocab_size"],
+      ["dspark_vocab_size", "draft_vocab_size"],
+      "dspark_vocab_size",
+      1,
+      HF_CONFIG_LIMITS.vocab_size[1],
+      vocab,
+    ).value;
+
+    const markovEnabled = readDsparkBool(
+      ["enable_markov_head", "has_markov_head"],
+      ["dspark_enable_markov_head"],
+      true,
+    ).value;
+    const markovRankParsed = readDsparkNum(
+      ["markov_rank", "dspark_markov_rank"],
+      ["dspark_markov_rank", "markov_rank"],
+      "dspark_markov_rank",
+      1,
+      16384,
+      128,
+    );
+    const confEnabledParsed = readDsparkBool(
+      ["enable_confidence_head", "has_confidence_head"],
+      ["dspark_enable_confidence_head", "enable_confidence_head"],
+      true,
+    );
+    const confHiddenParsed = readDsparkNum(
+      ["confidence_head_hidden_size", "confidence_hidden_size"],
+      ["dspark_confidence_hidden_size", "confidence_head_hidden_size"],
+      "dspark_confidence_hidden_size",
+      0,
+      16384,
+      0,
+    );
+
+    const evidenceLevel: "C" | "D" | "I" =
+      hasExplicitDspark && draftLayersParsed.declared && markovRankParsed.declared ? "C" : "D";
+    const mlpLabel =
+      draftMlp.kind === "moe"
+        ? `MoE(${draftMlp.numExperts}E/top-${draftMlp.topK}, I=${draftMlp.moeIntermediate})`
+        : `Dense(I=${draftMlp.intermediate})`;
+    const sourceNote = hasExplicitDspark
+      ? `由 config.json 声明的 ${draftLayersParsed.value} 层打包 DSpark 草稿（单轮最多 ${maxDraftTokensParsed.value} 候选，${mlpLabel}；${sharesEmbedTokens && sharesLmHead ? "共享主干 embed/lm_head" : "含独立词表投影"}；MarkovHead r=${markovRankParsed.value}${markovRankParsed.declared ? "" : " 默认低秩估算"} 跨 TP 复制）。`
+      : `按 DeepSeek-V4.1-Flash 公开结构补全 ${draftLayersParsed.value} 层内置 DSpark 草稿（单轮最多 ${maxDraftTokensParsed.value} 候选，不计入主干 ${numLayers} 层；共享主干 embed/lm_head，MarkovHead r=${markovRankParsed.value} 跨 TP 复制，置信头驱动动态验证预算）。`;
+
+    bundledDspark = {
+      numLayers: draftLayersParsed.value,
+      maxDraftTokens: maxDraftTokensParsed.value,
+      hidden: draftHidden,
+      attention: draftAttention,
+      mlp: draftMlp,
+      sharesEmbedTokens,
+      sharesLmHead,
+      vocabSize: draftVocab,
+      markovHead: {
+        enabled: markovEnabled,
+        rank: markovRankParsed.value,
+        rankDeclared: markovRankParsed.declared,
+        vocabSize: draftVocab,
+        replicatedAcrossTp: true,
+      },
+      confidenceHead: {
+        enabled: confEnabledParsed.value,
+        hiddenDim: confHiddenParsed.value,
+        inputIncludesMarkovEmbed: markovEnabled,
+        declared: confEnabledParsed.declared || confHiddenParsed.declared,
+      },
+      declaredInConfig: hasExplicitDspark,
+      evidenceLevel,
+      sourceNote,
+    };
+  }
+
   // 已知但不影响形状/参数量的字段，避免误报为未识别
   for (const k of [
     "architectures",
@@ -1156,8 +1559,38 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
     "o_groups",
     "compress_rope_theta",
     "engram_pad_token_id",
+    "dspark",
+    "dspark_config",
+    "draft_config",
+    "num_dspark_layers",
+    "dspark_num_hidden_layers",
+    "dspark_layers",
+    "dspark_max_draft_tokens",
+    "dspark_num_speculative_tokens",
+    "dspark_hidden_size",
+    "dspark_num_attention_heads",
+    "dspark_num_key_value_heads",
+    "dspark_head_dim",
+    "dspark_intermediate_size",
+    "dspark_moe_intermediate_size",
     "dspark_n_routed_experts",
+    "dspark_num_experts",
     "dspark_num_experts_per_tok",
+    "dspark_num_experts_per_token",
+    "dspark_n_shared_experts",
+    "dspark_num_shared_experts",
+    "dspark_shared_expert_intermediate_size",
+    "dspark_enable_markov_head",
+    "dspark_markov_rank",
+    "markov_rank",
+    "dspark_vocab_size",
+    "draft_vocab_size",
+    "dspark_enable_confidence_head",
+    "enable_confidence_head",
+    "dspark_confidence_hidden_size",
+    "confidence_head_hidden_size",
+    "dspark_shares_embed_tokens",
+    "dspark_shares_lm_head",
   ])
     used.add(k);
 
@@ -1727,7 +2160,10 @@ export function parseHfConfig(raw: unknown, opts: ParseOptions = {}): ModelSpec 
     ...(modelMaxLength !== undefined ? { modelMaxLength } : {}),
     layers,
     numMtpLayers,
+    ...(bundledDspark ? { bundledDspark } : {}),
     ...(engram ? { engram } : {}),
+    ...(isMultimodalTextOnly ? { isMultimodalTextOnly: true } : {}),
+    ...(visionConfigOmitted ? { visionConfigOmitted: true } : {}),
     unrecognized: Object.keys(cfg).filter((k) => !used.has(k)),
     source: opts.sourceUrl ? { url: opts.sourceUrl } : nested ? { note: "text_config 嵌套" } : {},
   };
@@ -1829,6 +2265,35 @@ const STRUCTURAL_SCALAR_KEYS = new Set<string>([
   "etp_size",
   "engram_tp_size",
   "num_nextn_predict_layers",
+  "num_dspark_layers",
+  "dspark_num_hidden_layers",
+  "dspark_layers",
+  "dspark_max_draft_tokens",
+  "dspark_num_speculative_tokens",
+  "dspark_hidden_size",
+  "dspark_num_attention_heads",
+  "dspark_num_key_value_heads",
+  "dspark_head_dim",
+  "dspark_intermediate_size",
+  "dspark_moe_intermediate_size",
+  "dspark_n_routed_experts",
+  "dspark_num_experts",
+  "dspark_num_experts_per_tok",
+  "dspark_num_experts_per_token",
+  "dspark_n_shared_experts",
+  "dspark_num_shared_experts",
+  "dspark_shared_expert_intermediate_size",
+  "dspark_enable_markov_head",
+  "dspark_markov_rank",
+  "markov_rank",
+  "dspark_vocab_size",
+  "draft_vocab_size",
+  "dspark_enable_confidence_head",
+  "enable_confidence_head",
+  "dspark_confidence_hidden_size",
+  "confidence_head_hidden_size",
+  "dspark_shares_embed_tokens",
+  "dspark_shares_lm_head",
   "tie_word_embeddings",
   "rms_norm_eps",
   "initializer_range",
@@ -1875,6 +2340,52 @@ const QUANT_SUBCONFIG_KEYS = new Set<string>([
   "weight_block_size",
   "is_checkpoint_fp8_serialized",
 ]);
+const DSPARK_SUBCONFIG_KEYS = new Set<string>([
+  "enabled",
+  "method",
+  "num_hidden_layers",
+  "num_layers",
+  "num_dspark_layers",
+  "max_draft_tokens",
+  "num_speculative_tokens",
+  "hidden_size",
+  "num_attention_heads",
+  "num_key_value_heads",
+  "head_dim",
+  "intermediate_size",
+  "moe_intermediate_size",
+  "n_routed_experts",
+  "num_experts",
+  "num_local_experts",
+  "num_experts_per_tok",
+  "num_experts_per_token",
+  "n_shared_experts",
+  "num_shared_experts",
+  "shared_expert_intermediate_size",
+  "shares_embed_tokens",
+  "tie_embed_tokens",
+  "shares_lm_head",
+  "tie_lm_head",
+  "vocab_size",
+  "draft_vocab_size",
+  "enable_markov_head",
+  "has_markov_head",
+  "markov_rank",
+  "dspark_markov_rank",
+  "enable_confidence_head",
+  "has_confidence_head",
+  "confidence_head_hidden_size",
+  "confidence_hidden_size",
+]);
+
+function cleanDsparkSubdict(obj: Json): Json {
+  const cleanDspark: Json = {};
+  for (const [dk, dv] of Object.entries(obj)) {
+    if (!DSPARK_SUBCONFIG_KEYS.has(dk)) continue;
+    if (dv === null || isSafePrimitive(dv)) cleanDspark[dk] = dv;
+  }
+  return cleanDspark;
+}
 
 function isSafePrimitive(val: unknown): val is string | number | boolean {
   if (typeof val === "boolean") return true;
@@ -2071,6 +2582,13 @@ function pickStructuralScope(scope: Json): Json {
         }
         if (Object.keys(cleanQuant).length > 0) out.quantization_config = cleanQuant;
       }
+    } else if (key === "dspark_config" || key === "dspark" || key === "draft_config") {
+      if (val === null || typeof val === "boolean") {
+        if (key !== "draft_config") out[key] = val;
+      } else if (isPlainJsonObject(val)) {
+        const cleanDspark = cleanDsparkSubdict(val);
+        if (Object.keys(cleanDspark).length > 0) out[key] = cleanDspark;
+      }
     }
   }
   return out;
@@ -2087,9 +2605,13 @@ export function extractStructuralHfConfig(raw: unknown): Record<string, unknown>
   // Ensure the input is a valid, supported HF config first
   const origSpec = parseHfConfig(raw);
   const root = raw as Json;
-  const { cfg, nested } = unwrapTextConfig(root);
+  const { cfg, nested, visionConfigOmitted } = unwrapTextConfig(root);
   const result: Json = !nested
-    ? pickStructuralScope(cfg)
+    ? (() => {
+        const flat = pickStructuralScope(cfg);
+        if (visionConfigOmitted) flat.vision_config = {};
+        return flat;
+      })()
     : (() => {
         const top: Json = {};
         if (typeof root.model_type === "string" && root.model_type.length <= 80) {
@@ -2106,6 +2628,18 @@ export function extractStructuralHfConfig(raw: unknown): Record<string, unknown>
         }
         if (typeof root.model_max_length === "number" && Number.isFinite(root.model_max_length)) {
           top.model_max_length = root.model_max_length;
+        }
+        if (visionConfigOmitted) {
+          top.vision_config = {};
+        }
+        for (const topDsparkKey of ["dspark_config", "dspark", "draft_config"] as const) {
+          const dv = root[topDsparkKey];
+          if ((dv === null || typeof dv === "boolean") && topDsparkKey !== "draft_config") {
+            top[topDsparkKey] = dv;
+          } else if (isPlainJsonObject(dv)) {
+            const cleanSub = cleanDsparkSubdict(dv);
+            if (Object.keys(cleanSub).length > 0) top[topDsparkKey] = cleanSub;
+          }
         }
         top.text_config = pickStructuralScope(cfg);
         return top;
@@ -2132,7 +2666,10 @@ export function extractStructuralHfConfig(raw: unknown): Record<string, unknown>
     autoDefaultMaxPosition: s.autoDefaultMaxPosition ?? s.derivedMaxPosition ?? s.maxPosition,
     modelMaxLength: s.modelMaxLength ?? null,
     numMtpLayers: s.numMtpLayers,
+    bundledDspark: s.bundledDspark ?? null,
     engram: s.engram ?? null,
+    isMultimodalTextOnly: Boolean(s.isMultimodalTextOnly),
+    visionConfigOmitted: Boolean(s.visionConfigOmitted),
     layers: s.layers,
   });
   if (JSON.stringify(canonicalSpecSnapshot(origSpec)) !== JSON.stringify(canonicalSpecSnapshot(cleanSpec))) {

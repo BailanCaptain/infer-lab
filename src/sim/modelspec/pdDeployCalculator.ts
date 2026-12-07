@@ -31,6 +31,7 @@ import {
 import { type AscendCalcCardId, getCardMaxRanksPerNode } from "./deployCards";
 import type { ResolvedModelSource } from "./modelResolution";
 import type { SupportedPdConnector } from "./scriptImporter";
+import type { ModelSpec, QuantPrecisionMap } from "./types";
 
 export interface PoolDeployInput {
   cardId: AscendCalcCardId;
@@ -62,6 +63,10 @@ export interface PoolDeployInput {
   blockSize?: number | undefined;
   userSpecifiedBlockSize?: boolean | undefined;
   visibleDevices?: readonly number[] | undefined;
+  numSpecTokens?: number | undefined;
+  speculativeConfig?: Readonly<Record<string, unknown>> | undefined;
+  draftModelSpec?: ModelSpec | undefined;
+  draftWeightPrecision?: WeightPrecision | undefined;
 }
 
 export interface PdDeployPlanInput {
@@ -72,6 +77,12 @@ export interface PdDeployPlanInput {
   decode: PoolDeployInput;
   /** P 端在途押块估算：单实例平均并发在途预填充/等待 D 拉取的 token 总量（可选） */
   prefillInflightTokensPerInstance?: number | undefined;
+  /** 可选：来自 quant_model_description.json 的逐层/逐模块精度映射（默认自动取 model.quantPrecisionMap） */
+  quantPrecisionMap?: QuantPrecisionMap | undefined;
+  /** 可选：D 池投机解码使用的独立草稿模型 ModelSpec */
+  draftModelSpec?: ModelSpec | undefined;
+  /** 可选：D 池独立草稿模型权重精度 */
+  draftWeightPrecision?: WeightPrecision | undefined;
 }
 
 export interface PdCrossPoolChecks {
@@ -307,8 +318,13 @@ export function evaluatePdDeployPlan(input: PdDeployPlanInput): PdDeployPlanRepo
   const version = input.version ?? DEFAULT_RULE_VERSION;
   const cleanPrefill = sanitizePoolDeployInput(input.prefill);
   const cleanDecode = sanitizePoolDeployInput(input.decode);
-  const evalPool = (pool: PoolDeployInput): DeployPlanReport =>
-    evaluateDeployPlan({
+  const resolvedQuantPrecisionMap =
+    input.quantPrecisionMap ?? input.model.quantPrecisionMap ?? input.model.quantHint?.precisionMap;
+  const isCustomConfigJson = input.model.tier === "hf-config-json";
+  const evalPool = (pool: PoolDeployInput): DeployPlanReport => {
+    const resolvedDraftSpec = pool.draftModelSpec ?? input.draftModelSpec;
+    const resolvedDraftPrec = pool.draftWeightPrecision ?? input.draftWeightPrecision;
+    return evaluateDeployPlan({
       model: input.model.spec,
       ...(input.model.cliModelHint ? { cliModelName: input.model.cliModelHint } : {}),
       cardId: pool.cardId,
@@ -340,7 +356,14 @@ export function evaluatePdDeployPlan(input: PdDeployPlanInput): PdDeployPlanRepo
       ...(pool.hcclBuffsizeMiB !== undefined ? { hcclBuffsizeMiB: pool.hcclBuffsizeMiB } : {}),
       ...(pool.blockSize !== undefined ? { blockSize: pool.blockSize } : {}),
       ...(pool.userSpecifiedBlockSize ? { userSpecifiedBlockSize: true } : {}),
+      ...(pool.numSpecTokens !== undefined ? { numSpecTokens: pool.numSpecTokens } : {}),
+      ...(pool.speculativeConfig ? { speculativeConfig: pool.speculativeConfig } : {}),
+      ...(resolvedQuantPrecisionMap ? { quantPrecisionMap: resolvedQuantPrecisionMap } : {}),
+      ...(resolvedDraftSpec ? { draftModelSpec: resolvedDraftSpec } : {}),
+      ...(resolvedDraftPrec ? { draftWeightPrecision: resolvedDraftPrec } : {}),
+      ...(isCustomConfigJson ? { isCustomConfigJson: true } : {}),
     });
+  };
 
   const prefillPlan = evalPool(cleanPrefill);
   const decodePlan = evalPool(cleanDecode);
@@ -749,9 +772,24 @@ function searchPoolCandidatesByTp(params: {
   origPoolHealthy: boolean;
   validTps: readonly number[];
   precisionOrder: readonly WeightPrecision[];
+  quantPrecisionMap?: QuantPrecisionMap | undefined;
+  draftModelSpec?: ModelSpec | undefined;
+  draftWeightPrecision?: WeightPrecision | undefined;
 }): PoolCandidateEntry[] {
-  const { model, version, role, basePool, isMoe, numExperts, origPoolHealthy, validTps, precisionOrder } =
-    params;
+  const {
+    model,
+    version,
+    role,
+    basePool,
+    isMoe,
+    numExperts,
+    origPoolHealthy,
+    validTps,
+    precisionOrder,
+    quantPrecisionMap,
+    draftModelSpec,
+    draftWeightPrecision,
+  } = params;
   const card = getAscendCalcCard(basePool.cardId);
   const canUseEplb = card.family === "A3" || card.family === "A5";
   const hasEplbFlag = Boolean(basePool.enableEplb || basePool.dynamicEplb);
@@ -792,6 +830,16 @@ function searchPoolCandidatesByTp(params: {
       ...(clean.hcclBuffsizeMiB !== undefined ? { hcclBuffsizeMiB: clean.hcclBuffsizeMiB } : {}),
       ...(clean.blockSize !== undefined ? { blockSize: clean.blockSize } : {}),
       ...(clean.userSpecifiedBlockSize ? { userSpecifiedBlockSize: true } : {}),
+      ...(clean.numSpecTokens !== undefined ? { numSpecTokens: clean.numSpecTokens } : {}),
+      ...(clean.speculativeConfig ? { speculativeConfig: clean.speculativeConfig } : {}),
+      ...(quantPrecisionMap ? { quantPrecisionMap } : {}),
+      ...((clean.draftModelSpec ?? draftModelSpec)
+        ? { draftModelSpec: clean.draftModelSpec ?? draftModelSpec }
+        : {}),
+      ...((clean.draftWeightPrecision ?? draftWeightPrecision)
+        ? { draftWeightPrecision: clean.draftWeightPrecision ?? draftWeightPrecision }
+        : {}),
+      ...(model.tier === "hf-config-json" ? { isCustomConfigJson: true } : {}),
     });
     return isSinglePoolPlanHealthy(rep);
   };
@@ -1096,6 +1144,8 @@ export function solveMinimalViablePdPlan(input: PdDeployPlanInput): PdAutoFixRes
     const pScaled: PoolDeployInput = { ...baseP, maxModelLen: Math.min(baseP.maxModelLen, lenLimit) };
     const dScaled: PoolDeployInput = { ...baseD, maxModelLen: Math.min(baseD.maxModelLen, lenLimit) };
 
+    const resolvedQuantMap =
+      input.quantPrecisionMap ?? input.model.quantPrecisionMap ?? input.model.quantHint?.precisionMap;
     const pCandidates = searchPoolCandidatesByTp({
       model: input.model,
       version,
@@ -1106,6 +1156,9 @@ export function solveMinimalViablePdPlan(input: PdDeployPlanInput): PdAutoFixRes
       origPoolHealthy: origPHealthy,
       validTps,
       precisionOrder: pPrecOrder,
+      ...(resolvedQuantMap ? { quantPrecisionMap: resolvedQuantMap } : {}),
+      ...(input.draftModelSpec ? { draftModelSpec: input.draftModelSpec } : {}),
+      ...(input.draftWeightPrecision ? { draftWeightPrecision: input.draftWeightPrecision } : {}),
     });
     const dCandidates = searchPoolCandidatesByTp({
       model: input.model,
@@ -1117,6 +1170,9 @@ export function solveMinimalViablePdPlan(input: PdDeployPlanInput): PdAutoFixRes
       origPoolHealthy: origDHealthy,
       validTps,
       precisionOrder: dPrecOrder,
+      ...(resolvedQuantMap ? { quantPrecisionMap: resolvedQuantMap } : {}),
+      ...(input.draftModelSpec ? { draftModelSpec: input.draftModelSpec } : {}),
+      ...(input.draftWeightPrecision ? { draftWeightPrecision: input.draftWeightPrecision } : {}),
     });
 
     interface ScoredPair {

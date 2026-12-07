@@ -16,6 +16,7 @@ import {
   type DeployPlanReport,
   GIB,
   type KvCacheDtype,
+  type WeightBoundaryMetadata,
   type WeightPrecision,
 } from "../../../sim/modelspec/deployCalculator";
 import {
@@ -27,7 +28,7 @@ import type { SupportedPdConnector } from "../../../sim/modelspec/scriptImporter
 import type { AscendTargetVersion, CudaGraphMode } from "../../../sim/rules/types";
 import { ToolDeepLinkById } from "../ToolDeepLinkChip";
 import { copyTextToClipboard } from "../workbenchHandoff";
-import { WeightAnatomyCard } from "./WeightAnatomyCard";
+import { WeightAnatomyCard, WeightBoundaryNotices } from "./WeightAnatomyCard";
 
 export interface PdDeployPanelProps {
   prefill: PoolDeployInput;
@@ -46,6 +47,14 @@ export interface PdDeployPanelProps {
   onPrefillInflightTokensChange: (tokens: number) => void;
   onVersionChange: (version: AscendTargetVersion) => void;
   onHandoffPdToDoctor: () => void;
+  onJumpToReconcile?: (() => void) | undefined;
+  onOpenQuantDesc?: (() => void) | undefined;
+  draftConfigJson?: string | undefined;
+  onDraftConfigJsonChange?: ((json: string) => void) | undefined;
+  draftConfigOpen?: boolean | undefined;
+  onDraftConfigOpenChange?: ((open: boolean) => void) | undefined;
+  draftConfigName?: string | null | undefined;
+  draftConfigError?: string | null | undefined;
 }
 
 const PD_PRECISION_OPTIONS: readonly { value: WeightPrecision; label: string }[] = [
@@ -554,9 +563,38 @@ export function PdDeployPanel({
   onPrefillInflightTokensChange,
   onVersionChange,
   onHandoffPdToDoctor,
+  onJumpToReconcile,
+  onOpenQuantDesc,
+  draftConfigJson,
+  onDraftConfigJsonChange,
+  draftConfigOpen,
+  onDraftConfigOpenChange,
+  draftConfigName,
+  draftConfigError,
 }: PdDeployPanelProps) {
   const [copiedKey, setCopiedKey] = useState<"all" | "prefill" | "decode" | null>(null);
   const { prefillPlan, decodePlan, crossPoolChecks, kvHandoffAccounting, clusterTotals } = report;
+
+  const mergedPdBoundary = useMemo((): WeightBoundaryMetadata => {
+    const pb = prefillPlan.weightBoundaryMetadata;
+    const db = decodePlan.weightBoundaryMetadata;
+    const standaloneDraftOmitted = db.standaloneDraftOmitted ?? pb.standaloneDraftOmitted;
+    const uniformQuantAssumed = db.uniformQuantAssumed ?? pb.uniformQuantAssumed;
+    const multimodalTextOnly = db.multimodalTextOnly ?? pb.multimodalTextOnly;
+    const unrecognizedFields = db.unrecognizedFields ?? pb.unrecognizedFields;
+    return {
+      ...(standaloneDraftOmitted ? { standaloneDraftOmitted } : {}),
+      ...(uniformQuantAssumed ? { uniformQuantAssumed } : {}),
+      ...(multimodalTextOnly ? { multimodalTextOnly } : {}),
+      ...(unrecognizedFields ? { unrecognizedFields } : {}),
+      hasAnyNotice: Boolean(
+        standaloneDraftOmitted || uniformQuantAssumed || multimodalTextOnly || unrecognizedFields,
+      ),
+    };
+  }, [prefillPlan.weightBoundaryMetadata, decodePlan.weightBoundaryMetadata]);
+  const pdHasStandaloneDraftIncluded =
+    decodePlan.weightAnatomy.specDraftDetail?.mode === "standalone_draft" ||
+    prefillPlan.weightAnatomy.specDraftDetail?.mode === "standalone_draft";
 
   const cliPair = useMemo(() => buildPdServeCliCommands(report), [report]);
   const isMoe = prefillPlan.isMoe;
@@ -908,6 +946,20 @@ export function PdDeployPanel({
             />
           </div>
         </div>
+
+        <WeightBoundaryNotices
+          boundary={mergedPdBoundary}
+          onJumpToReconcile={onJumpToReconcile}
+          onOpenQuantDesc={onOpenQuantDesc}
+          draftConfigJson={draftConfigJson}
+          onDraftConfigJsonChange={onDraftConfigJsonChange}
+          draftConfigOpen={draftConfigOpen}
+          onDraftConfigOpenChange={onDraftConfigOpenChange}
+          draftConfigName={draftConfigName}
+          draftConfigError={draftConfigError}
+          standaloneDraftIncluded={pdHasStandaloneDraftIncluded}
+          testId="pd-boundary-notices"
+        />
 
         <div className="wt-pd-mechanism-bar" data-testid="pd-mechanism-note">
           {hasAnyBlocked ? (

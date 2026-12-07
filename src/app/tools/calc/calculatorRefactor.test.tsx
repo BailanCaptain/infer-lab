@@ -4,6 +4,9 @@ import { describe, expect, it } from "vitest";
 import { evaluateDeployPlan } from "../../../sim/modelspec/deployCalculator";
 import {
   inferSkeletonFromModelPath,
+  parseDraftModelConfigJson,
+  parseQuantModelDescription,
+  resolveModelFromHfConfigJson,
   resolveModelFromPreset,
   resolveModelFromQuickSkeleton,
 } from "../../../sim/modelspec/modelResolution";
@@ -17,16 +20,18 @@ import {
 } from "../../model/hardwareDeployOverlay";
 import { ConfigDoctorView } from "../ConfigDoctorView";
 import {
+  buildReconcileJumpSync,
   DeployCalculatorView,
   isCurrentDeployPlanValid,
   resolveCanonicalRecommendedPlan,
   resolveScriptModelSource,
+  resolveUiSpeculativeMethod,
 } from "../DeployCalculatorView";
 import { classifyUniversalWorkbenchInput } from "../workbenchContext";
 import { createWorkbenchHandoffStore } from "../workbenchHandoff";
 import { PdDeployPanel } from "./PdDeployPanel";
 import { SAMPLE_DEPLOY_SCRIPTS, ScriptImportPanel } from "./ScriptImportPanel";
-import { WeightAnatomyCard } from "./WeightAnatomyCard";
+import { WeightAnatomyCard, WeightBoundaryNotices } from "./WeightAnatomyCard";
 
 describe("Deployment Calculator UI Refactor (Weight Anatomy, Script Import, PD Dual-Pool, Doctor Handoff)", () => {
   it("renders WeightAnatomyCard with multi-PP stage tabs, EPLB & shared_expert_dp badges", () => {
@@ -718,5 +723,455 @@ describe("Deployment Calculator UI Refactor (Weight Anatomy, Script Import, PD D
     );
     expect(reconHtml).toContain('data-testid="calc-log-input"');
     expect(reconHtml).not.toContain('data-testid="calc-workbench-split"');
+  });
+
+  it("Weight accuracy UI: MTP / bundled DSpark / standalone draft, mixed-precision provenance, and 4 conditional boundary notices (zero noise on normal presets)", () => {
+    // 1. Normal built-in presets MUST render ZERO boundary notice noise
+    for (const preset of [
+      "qwen3-8b",
+      "qwen3-30b-a3b",
+      "deepseek-v3-mla",
+      "deepseek-v4-1-flash",
+      "glm-5-3-flash",
+    ]) {
+      const presetHtml = renderToStaticMarkup(
+        createElement(DeployCalculatorView, {
+          mode: "full",
+          searchParams: new URLSearchParams(`tab=calculator&preset=${preset}`),
+        }),
+      );
+      expect(presetHtml).not.toContain('data-testid="calc-boundary-notices"');
+      expect(presetHtml).not.toContain('data-testid="calc-boundary-notice-');
+    }
+
+    // 2. DeepSeek-V3 with MTP enabled displays MTP draft bucket & badge in WeightAnatomyCard
+    const dsMtpHtml = renderToStaticMarkup(
+      createElement(DeployCalculatorView, {
+        mode: "full",
+        searchParams: new URLSearchParams(
+          `tab=calculator&preset=deepseek-v3-mla&card=a3-die64g&precision=w8a8_dynamic&tp=8&pp=2&ep=1&specTokens=1&specConfig=${encodeURIComponent(JSON.stringify({ method: "mtp", num_speculative_tokens: 1 }))}`,
+        ),
+      }),
+    );
+    expect(dsMtpHtml).toContain('data-testid="calc-weight-anatomy-draft-badge"');
+    expect(dsMtpHtml).toContain("MTP 草稿层");
+    expect(dsMtpHtml).not.toContain('data-testid="calc-boundary-notice-draft-omitted"');
+
+    // 3. DeepSeek-V4.1-Flash with DSpark enabled displays bundled 3-layer DSpark weight bucket & badge
+    const dsV41DsparkHtml = renderToStaticMarkup(
+      createElement(DeployCalculatorView, {
+        mode: "full",
+        searchParams: new URLSearchParams(
+          `tab=calculator&preset=deepseek-v4-1-flash&card=a3-die64g&precision=w8a8_dynamic&tp=8&ep=1&specTokens=5&specConfig=${encodeURIComponent(JSON.stringify({ method: "dspark", num_speculative_tokens: 5 }))}`,
+        ),
+      }),
+    );
+    expect(dsV41DsparkHtml).toContain('data-testid="calc-weight-anatomy-draft-badge"');
+    expect(dsV41DsparkHtml).toContain("DSpark 草稿");
+    expect(dsV41DsparkHtml).not.toContain('data-testid="calc-boundary-notice-draft-omitted"');
+
+    // 4. quant_model_description.json mixed-precision recalculation updates displayed weights & shows provenance
+    const customQwenConfig = {
+      model_type: "qwen3",
+      hidden_size: 4096,
+      num_hidden_layers: 36,
+      num_attention_heads: 32,
+      num_key_value_heads: 8,
+      intermediate_size: 12288,
+      vocab_size: 151936,
+    };
+    const uniformPlan = evaluateDeployPlan({
+      model: customQwenConfig,
+      cardId: "a2-64g",
+      weightPrecision: "w8a8_dynamic",
+      tpSize: 1,
+      isCustomConfigJson: true,
+    });
+    const quantDescJson = JSON.stringify({
+      model_quant_type: "W8A8_DYNAMIC",
+      "lm_head.weight": "FLOAT",
+      "model.layers.0.self_attn.q_proj.weight": "FLOAT",
+      "model.layers.0.self_attn.k_proj.weight": "FLOAT",
+      "model.layers.0.self_attn.v_proj.weight": "FLOAT",
+      "model.layers.0.self_attn.o_proj.weight": "FLOAT",
+      "model.layers.0.mlp.gate_proj.weight": "FLOAT",
+      "model.layers.0.mlp.up_proj.weight": "FLOAT",
+      "model.layers.0.mlp.down_proj.weight": "FLOAT",
+      "model.layers.1.self_attn.q_proj.weight": "W8A8_DYNAMIC",
+      "model.layers.1.mlp.gate_proj.weight": "W8A8_DYNAMIC",
+    });
+    const quantHint = parseQuantModelDescription(quantDescJson);
+    expect(quantHint?.precisionMap).toBeDefined();
+    const mixedPlan = evaluateDeployPlan({
+      model: customQwenConfig,
+      cardId: "a2-64g",
+      weightPrecision: "w8a8_dynamic",
+      tpSize: 1,
+      isCustomConfigJson: true,
+      quantPrecisionMap: quantHint?.precisionMap,
+    });
+    expect(mixedPlan.weightAnatomy.totalPointBytes).toBeGreaterThan(
+      uniformPlan.weightAnatomy.totalPointBytes,
+    );
+    const mixedAnatomyHtml = renderToStaticMarkup(createElement(WeightAnatomyCard, { plan: mixedPlan }));
+    expect(mixedAnatomyHtml).toContain('data-testid="calc-weight-anatomy-mixed-precision-badge"');
+    expect(mixedAnatomyHtml).toContain('data-testid="calc-weight-anatomy-mixed-precision-note"');
+    expect(mixedAnatomyHtml).toContain("quant_model_description.json");
+
+    // 5. Boundary notice #2 (uniform quant assumed) fires when custom JSON + quantized without quant desc, and clears once quantPrecisionMap is supplied
+    const uniformNoticeHtml = renderToStaticMarkup(
+      createElement(WeightBoundaryNotices, {
+        boundary: uniformPlan.weightBoundaryMetadata,
+        onJumpToReconcile: () => {},
+        onOpenQuantDesc: () => {},
+      }),
+    );
+    expect(uniformNoticeHtml).toContain('data-testid="calc-boundary-notice-uniform-quant"');
+    expect(uniformNoticeHtml).toContain('data-testid="calc-boundary-action-paste-quant"');
+    expect(uniformNoticeHtml).toContain('data-testid="calc-boundary-action-reconcile-quant"');
+    const mixedNoticeHtml = renderToStaticMarkup(
+      createElement(WeightBoundaryNotices, {
+        boundary: mixedPlan.weightBoundaryMetadata,
+        onJumpToReconcile: () => {},
+        onOpenQuantDesc: () => {},
+      }),
+    );
+    expect(mixedNoticeHtml).not.toContain('data-testid="calc-boundary-notice-uniform-quant"');
+
+    // 6. Boundary notice #1 (standalone draft omitted) fires without draft config & clears + sums into weights when draft config is pasted
+    const draftOmittedHtml = renderToStaticMarkup(
+      createElement(DeployCalculatorView, {
+        mode: "full",
+        searchParams: new URLSearchParams(
+          `tab=calculator&preset=qwen3-8b&card=a2-64g&tp=1&specTokens=3&specConfig=${encodeURIComponent(JSON.stringify({ method: "eagle3", num_speculative_tokens: 3, model: "/models/eagle3-draft" }))}`,
+        ),
+      }),
+    );
+    expect(draftOmittedHtml).toContain('data-testid="calc-boundary-notice-draft-omitted"');
+    expect(draftOmittedHtml).toContain('data-testid="calc-boundary-action-paste-draft"');
+    expect(draftOmittedHtml).toContain('data-testid="calc-boundary-action-reconcile-draft"');
+
+    const draftParsed = parseDraftModelConfigJson(
+      JSON.stringify({
+        model_type: "eagle3",
+        hidden_size: 4096,
+        num_hidden_layers: 2,
+        num_attention_heads: 32,
+        num_key_value_heads: 8,
+        intermediate_size: 12288,
+        vocab_size: 151936,
+      }),
+    );
+    expect(draftParsed.ok).toBe(true);
+    if (!draftParsed.ok) return;
+    const baseSpecPlan = evaluateDeployPlan({
+      model: "qwen3-8b",
+      cardId: "a2-64g",
+      tpSize: 1,
+      numSpecTokens: 3,
+      speculativeConfig: { method: "eagle3", num_speculative_tokens: 3 },
+    });
+    const withDraftPlan = evaluateDeployPlan({
+      model: "qwen3-8b",
+      cardId: "a2-64g",
+      tpSize: 1,
+      numSpecTokens: 3,
+      speculativeConfig: { method: "eagle3", num_speculative_tokens: 3 },
+      draftModelSpec: draftParsed.draft.spec,
+    });
+    expect(withDraftPlan.weightAnatomy.totalPointBytes).toBeGreaterThan(
+      baseSpecPlan.weightAnatomy.totalPointBytes,
+    );
+    expect(withDraftPlan.weightBoundaryMetadata.standaloneDraftOmitted).toBeUndefined();
+    const withDraftAnatomyHtml = renderToStaticMarkup(
+      createElement(WeightAnatomyCard, { plan: withDraftPlan }),
+    );
+    expect(withDraftAnatomyHtml).toContain('data-testid="calc-weight-anatomy-draft-badge"');
+    expect(withDraftAnatomyHtml).toContain("独立草稿模型");
+    const withDraftNoticeHtml = renderToStaticMarkup(
+      createElement(WeightBoundaryNotices, {
+        boundary: withDraftPlan.weightBoundaryMetadata,
+        draftConfigName: draftParsed.draft.displayName,
+        standaloneDraftIncluded: true,
+        onDraftConfigJsonChange: () => {},
+      }),
+    );
+    expect(withDraftNoticeHtml).not.toContain('data-testid="calc-boundary-notice-draft-omitted"');
+    expect(withDraftNoticeHtml).toContain('data-testid="calc-standalone-draft-active"');
+
+    // 7. Boundary notice #3 (multimodal text_config nested) + #4 (spec.unrecognized fields)
+    const multimodalUnrecJson = JSON.stringify({
+      model_type: "qwen2_5_vl",
+      vision_config: { hidden_size: 1280, depth: 32 },
+      text_config: {
+        model_type: "qwen2",
+        hidden_size: 3584,
+        num_hidden_layers: 28,
+        num_attention_heads: 28,
+        num_key_value_heads: 4,
+        intermediate_size: 18944,
+        vocab_size: 152064,
+        vendor_custom_bypass_dim: 512,
+        custom_adapter_rank: 64,
+      },
+    });
+    const multiViewHtml = renderToStaticMarkup(
+      createElement(DeployCalculatorView, {
+        mode: "full",
+        initialModel: multimodalUnrecJson,
+        searchParams: new URLSearchParams("tab=calculator&precision=w8a8_dynamic"),
+      }),
+    );
+    expect(multiViewHtml).toContain('data-testid="calc-boundary-notice-multimodal"');
+    expect(multiViewHtml).toContain("vision_config");
+    expect(multiViewHtml).toContain('data-testid="calc-boundary-action-reconcile-multimodal"');
+    expect(multiViewHtml).toContain('data-testid="calc-boundary-notice-unrecognized"');
+    expect(multiViewHtml).toContain('data-testid="calc-boundary-unrecognized-list"');
+    expect(multiViewHtml).toContain("vendor_custom_bypass_dim");
+    expect(multiViewHtml).toContain('data-testid="calc-boundary-action-reconcile-unrecognized"');
+    expect(multiViewHtml).toContain('data-testid="calc-boundary-notice-uniform-quant"');
+
+    // 8. PD mode also surfaces boundary notices ONLY on custom/triggered configs, zero noise on normal preset
+    const pdNormalHtml = renderToStaticMarkup(
+      createElement(DeployCalculatorView, {
+        mode: "full",
+        searchParams: new URLSearchParams("tab=calculator&topology=pd&preset=qwen3-30b-a3b"),
+      }),
+    );
+    expect(pdNormalHtml).not.toContain('data-testid="pd-boundary-notices"');
+
+    const pdCustomRes = resolveModelFromHfConfigJson(multimodalUnrecJson);
+    expect(pdCustomRes.ok).toBe(true);
+    if (!pdCustomRes.ok) return;
+    const pdCustomPool = {
+      cardId: "a2-64g" as const,
+      instanceCount: 1,
+      weightPrecision: "w8a8_dynamic" as const,
+      kvCacheDtype: "auto" as const,
+      tpSize: 2,
+      ppSize: 1,
+      dpSize: 1,
+      pcpSize: 1,
+      dcpSize: 1,
+      enableEp: false,
+      gpuMemoryUtilization: 0.9,
+      maxModelLen: 16384,
+      maxNumBatchedTokens: 2048,
+      maxNumSeqs: 128,
+      cudagraphMode: "PIECEWISE" as const,
+    };
+    const pdCustomReport = evaluatePdDeployPlan({
+      model: pdCustomRes.resolved,
+      version: "v0.30.0",
+      connector: "MooncakeConnectorV1",
+      prefill: pdCustomPool,
+      decode: pdCustomPool,
+    });
+    const pdCustomHtml = renderToStaticMarkup(
+      createElement(PdDeployPanel, {
+        prefill: pdCustomPool,
+        decode: pdCustomPool,
+        connector: "MooncakeConnectorV1",
+        prefillInflightTokens: 4096,
+        version: "v0.30.0",
+        report: pdCustomReport,
+        hardware3dPdHref: null,
+        onPrefillPatch: () => {},
+        onDecodePatch: () => {},
+        onConnectorChange: () => {},
+        onPrefillInflightTokensChange: () => {},
+        onVersionChange: () => {},
+        onHandoffPdToDoctor: () => {},
+        onJumpToReconcile: () => {},
+      }),
+    );
+    expect(pdCustomHtml).toContain('data-testid="pd-boundary-notices"');
+    expect(pdCustomHtml).toContain('data-testid="calc-boundary-notice-multimodal"');
+    expect(pdCustomHtml).toContain('data-testid="calc-boundary-notice-unrecognized"');
+    expect(pdCustomHtml).toContain('data-testid="calc-boundary-notice-uniform-quant"');
+  });
+
+  it("Audit P2 regressions (#3 auto-fix quant/draft threading, #5 reconcile jump sync, #6 implicit speculative method)", () => {
+    // P2 #3: resolveCanonicalRecommendedPlan threads quantPrecisionMap, draftModelSpec & isCustomConfigJson
+    const customQwenConfig = {
+      model_type: "qwen3",
+      hidden_size: 5120,
+      num_hidden_layers: 64,
+      num_attention_heads: 40,
+      num_key_value_heads: 8,
+      intermediate_size: 25600,
+      vocab_size: 151936,
+    };
+    const quantEntries: Record<string, string> = {
+      model_quant_type: "W8A8_DYNAMIC",
+      "lm_head.weight": "FLOAT",
+    };
+    for (let i = 0; i < 32; i++) {
+      quantEntries[`model.layers.${i}.self_attn.q_proj.weight`] = "FLOAT";
+      quantEntries[`model.layers.${i}.self_attn.k_proj.weight`] = "FLOAT";
+      quantEntries[`model.layers.${i}.self_attn.v_proj.weight`] = "FLOAT";
+      quantEntries[`model.layers.${i}.self_attn.o_proj.weight`] = "FLOAT";
+      quantEntries[`model.layers.${i}.mlp.gate_proj.weight`] = "FLOAT";
+      quantEntries[`model.layers.${i}.mlp.up_proj.weight`] = "FLOAT";
+      quantEntries[`model.layers.${i}.mlp.down_proj.weight`] = "FLOAT";
+    }
+    const quantHint = parseQuantModelDescription(JSON.stringify(quantEntries));
+    expect(quantHint?.precisionMap).toBeDefined();
+
+    const draftRes = parseDraftModelConfigJson(
+      JSON.stringify({
+        model_type: "eagle3",
+        hidden_size: 5120,
+        num_hidden_layers: 4,
+        num_attention_heads: 40,
+        num_key_value_heads: 8,
+        intermediate_size: 25600,
+        vocab_size: 151936,
+      }),
+    );
+    expect(draftRes.ok).toBe(true);
+    if (!draftRes.ok) return;
+
+    const oomMixedDraftPlan = evaluateDeployPlan({
+      model: customQwenConfig,
+      cardId: "a2-64g",
+      weightPrecision: "w8a8_dynamic",
+      tpSize: 1,
+      numSpecTokens: 3,
+      speculativeConfig: { method: "eagle3", model: "/models/eagle3-draft", num_speculative_tokens: 3 },
+      isCustomConfigJson: true,
+      quantPrecisionMap: quantHint?.precisionMap,
+      draftModelSpec: draftRes.draft.spec,
+    });
+    expect(isCurrentDeployPlanValid(oomMixedDraftPlan)).toBe(false);
+
+    const fixedRec = resolveCanonicalRecommendedPlan(oomMixedDraftPlan, undefined, {
+      quantPrecisionMap: quantHint?.precisionMap,
+      draftModelSpec: draftRes.draft.spec,
+      isCustomConfigJson: true,
+    });
+    expect(fixedRec).not.toBeNull();
+    expect(isCurrentDeployPlanValid(fixedRec!.nextPlan)).toBe(true);
+    expect(fixedRec!.nextPlan.inputSummary.tpSize).toBeGreaterThanOrEqual(2);
+    expect(fixedRec!.nextPlan.weightAnatomy.mixedPrecisionDetail?.applied).toBe(true);
+    expect(fixedRec!.nextPlan.weightAnatomy.specDraftDetail?.mode).toBe("standalone_draft");
+    expect(fixedRec!.nextPlan.weightAnatomy.specDraftBytes).toBeGreaterThan(0);
+    expect(fixedRec!.nextPlan.weightBoundaryMetadata.standaloneDraftOmitted).toBeUndefined();
+    expect(fixedRec!.nextPlan.weightBoundaryMetadata.uniformQuantAssumed).toBeUndefined();
+
+    // P2 #5: buildReconcileJumpSync preserves Script L1 extended presets, L3 quick-skeleton, quantDescJson, and PD pool/topology
+    const dummyPool = {
+      cardId: "a3-die64g" as const,
+      instanceCount: 1,
+      weightPrecision: "w8a8_dynamic" as const,
+      kvCacheDtype: "auto" as const,
+      tpSize: 8,
+      ppSize: 1,
+      dpSize: 1,
+      pcpSize: 1,
+      dcpSize: 1,
+      enableEp: true,
+      gpuMemoryUtilization: 0.9,
+      maxModelLen: 32768,
+      maxNumBatchedTokens: 4096,
+      maxNumSeqs: 128,
+      cudagraphMode: "PIECEWISE" as const,
+    };
+    const qwen72bResolved = resolveModelFromPreset("qwen2.5-72b");
+    const syncExtraPreset = buildReconcileJumpSync({
+      subMode: "script",
+      topology: "colocated",
+      scriptResolved: qwen72bResolved,
+      scriptConfigJson: "",
+      quantDescJson: '{"model_quant_type":"W8A8_DYNAMIC"}',
+      pdPrefill: dummyPool,
+      pdDecode: dummyPool,
+    });
+    expect(syncExtraPreset.modelSync?.kind).toBe("custom");
+    if (syncExtraPreset.modelSync?.kind === "custom") {
+      expect(syncExtraPreset.modelSync.customJsonText).toBe(qwen72bResolved.compactConfigJson);
+    }
+    expect(syncExtraPreset.nextStaticQuantDescJson).toBe('{"model_quant_type":"W8A8_DYNAMIC"}');
+
+    const skelResolved = resolveModelFromQuickSkeleton({
+      displayName: "72B 骨架",
+      totalParamsB: 72,
+      numLayers: 80,
+      hiddenSize: 8192,
+      numAttentionHeads: 64,
+      numKvHeads: 8,
+      archKind: "dense",
+    });
+    const syncSkel = buildReconcileJumpSync({
+      subMode: "script",
+      topology: "colocated",
+      scriptResolved: skelResolved,
+      scriptConfigJson: "",
+      quantDescJson: "",
+      pdPrefill: dummyPool,
+      pdDecode: dummyPool,
+    });
+    expect(syncSkel.modelSync?.kind).toBe("custom");
+    if (syncSkel.modelSync?.kind === "custom") {
+      expect(syncSkel.modelSync.customJsonText).toBe(skelResolved.compactConfigJson);
+    }
+
+    const pdDecodePool = {
+      ...dummyPool,
+      cardId: "a2-64g" as const,
+      tpSize: 4,
+      gpuMemoryUtilization: 0.92,
+      numSpecTokens: 3,
+      speculativeConfig: { method: "eagle3", num_speculative_tokens: 3 },
+    };
+    const syncPd = buildReconcileJumpSync({
+      subMode: "static",
+      topology: "pd",
+      scriptResolved: null,
+      scriptConfigJson: "",
+      quantDescJson: "",
+      pdPrefill: dummyPool,
+      pdDecode: pdDecodePool,
+      pdPrefillHasNotice: false,
+      pdDecodeHasNotice: true,
+    });
+    expect(syncPd.nextTopology).toBe("colocated");
+    expect(syncPd.statePatch?.cardId).toBe("a2-64g");
+    expect(syncPd.statePatch?.tpSize).toBe(4);
+    expect(syncPd.statePatch?.numSpecTokens).toBe(3);
+    expect(syncPd.statePatch?.speculativeConfig).toEqual({ method: "eagle3", num_speculative_tokens: 3 });
+
+    const syncPdPrefillNotice = buildReconcileJumpSync({
+      subMode: "static",
+      topology: "pd",
+      scriptResolved: null,
+      scriptConfigJson: "",
+      quantDescJson: "",
+      pdPrefill: dummyPool,
+      pdDecode: pdDecodePool,
+      pdPrefillHasNotice: true,
+      pdDecodeHasNotice: false,
+    });
+    expect(syncPdPrefillNotice.nextTopology).toBe("colocated");
+    expect(syncPdPrefillNotice.statePatch?.cardId).toBe("a3-die64g");
+    expect(syncPdPrefillNotice.statePatch?.tpSize).toBe(8);
+
+    // P2 #6: implicit speculativeConfig without `method` resolves via inferEffectiveSpeculativeMethod (not "mtp")
+    expect(resolveUiSpeculativeMethod({ model: "/path/draft", num_speculative_tokens: 3 }, 3)).toBe(
+      "draft_model",
+    );
+    expect(resolveUiSpeculativeMethod({ model: "[ngram]", num_speculative_tokens: 3 }, 3)).toBe("ngram");
+    expect(resolveUiSpeculativeMethod(undefined, 1)).toBe("mtp");
+    const implicitDraftHtml = renderToStaticMarkup(
+      createElement(DeployCalculatorView, {
+        mode: "full",
+        searchParams: new URLSearchParams(
+          `tab=calculator&preset=qwen3-8b&card=a2-64g&tp=1&specTokens=3&specConfig=${encodeURIComponent(JSON.stringify({ model: "/path/draft", num_speculative_tokens: 3 }))}`,
+        ),
+      }),
+    );
+    expect(implicitDraftHtml).toContain("投机=draft_model×3");
+    expect(implicitDraftHtml).not.toContain("投机=mtp×3");
+    expect(implicitDraftHtml).toContain('data-testid="calc-boundary-notice-draft-omitted"');
   });
 });

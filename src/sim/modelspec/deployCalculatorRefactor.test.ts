@@ -1,11 +1,18 @@
 import { describe, expect, it } from "vitest";
 import {
   evaluateDeployPlan,
+  GIB,
   getSmartColocatedStarterDefaults,
   solveMinimalViableColocatedPlan,
   type WeightAnatomyBreakdown,
 } from "./deployCalculator";
-import { resolveEstimatedSkeletonFromPath, resolveModelFromPreset } from "./modelResolution";
+import {
+  parseDraftModelConfigJson,
+  parseQuantModelDescription,
+  resolveEstimatedSkeletonFromPath,
+  resolveModelFromPreset,
+} from "./modelResolution";
+import { getPresetSpec } from "./presets";
 
 function sumHbmAnatomyBuckets(a: WeightAnatomyBreakdown): number {
   return (
@@ -18,7 +25,8 @@ function sumHbmAnatomyBuckets(a: WeightAnatomyBreakdown): number {
     a.normRouterBytes +
     a.quantScaleBytes +
     a.nzPaddingBytes +
-    a.engramNpuBytes
+    a.engramNpuBytes +
+    a.specDraftBytes
   );
 }
 
@@ -428,5 +436,518 @@ describe("deployCalculator refactor: EPLB 冗余专家、shared_expert_dp 与 We
     }
     expect(skelPlan.stages[2].evidenceLevel).toBe("I");
     expect(skelPlan.stages[5].evidenceLevel).toBe("I");
+  });
+
+  it("MTP 草稿层权重精确入账：DeepSeek-V3 PP=2 仅末段增加同构 Decoder + enorm/hnorm/eh_proj，不重复计 embed/lm_head 且严格守恒", () => {
+    const off = evaluateDeployPlan({
+      model: "deepseek-v3-mla",
+      cardId: "a3-die64g",
+      weightPrecision: "w8a8_dynamic",
+      tpSize: 8,
+      ppSize: 2,
+      enableEp: true,
+    });
+    const onMtp = evaluateDeployPlan({
+      model: "deepseek-v3-mla",
+      cardId: "a3-die64g",
+      weightPrecision: "w8a8_dynamic",
+      tpSize: 8,
+      ppSize: 2,
+      enableEp: true,
+      speculativeConfig: { method: "deepseek_mtp", num_speculative_tokens: 2 },
+    });
+    const onNgram = evaluateDeployPlan({
+      model: "deepseek-v3-mla",
+      cardId: "a3-die64g",
+      weightPrecision: "w8a8_dynamic",
+      tpSize: 8,
+      ppSize: 2,
+      enableEp: true,
+      speculativeConfig: { method: "ngram", num_speculative_tokens: 2, prompt_lookup_max: 4 },
+    });
+
+    const offSlices = off.fourQuestions.q2Capacity.ppStageSlices!;
+    const mtpSlices = onMtp.fourQuestions.q2Capacity.ppStageSlices!;
+    // Stage 0 unaffected; Stage 1 (last PP stage) gains 1 MTP layer (~10.8B / 8 EP -> ~1.5+ GiB/card)
+    expect(mtpSlices[0]!.wPointBytes).toBe(offSlices[0]!.wPointBytes);
+    expect(mtpSlices[0]!.weightAnatomy.specDraftBytes).toBe(0);
+    expect(mtpSlices[1]!.wPointBytes).toBeGreaterThan(offSlices[1]!.wPointBytes);
+    const stage1Delta = mtpSlices[1]!.wPointBytes - offSlices[1]!.wPointBytes;
+    expect(stage1Delta).toBeGreaterThan(1.3 * GIB);
+    expect(stage1Delta).toBeLessThan(1.9 * GIB);
+    expect(mtpSlices[1]!.weightAnatomy.embedLmHeadBytes).toBe(offSlices[1]!.weightAnatomy.embedLmHeadBytes);
+    expect(mtpSlices[1]!.weightAnatomy.specDraftDetail?.mode).toBe("mtp");
+    expect(mtpSlices[1]!.weightAnatomy.specDraftDetail?.layerCount).toBe(1);
+    expect(onMtp.weightBoundaryMetadata.standaloneDraftOmitted).toBeUndefined();
+
+    // Non-parametric ngram adds zero draft weights
+    expect(onNgram.fourQuestions.q2Capacity.ppStageSlices![1]!.wPointBytes).toBe(offSlices[1]!.wPointBytes);
+    expect(onNgram.weightBoundaryMetadata.standaloneDraftOmitted).toBeUndefined();
+
+    // GLM-5.3-Flash glm5_next_mtp also accounts MTP on last PP stage with strict conservation
+    const glmOff = evaluateDeployPlan({
+      model: "glm-5-3-flash",
+      cardId: "a3-die64g",
+      weightPrecision: "w8a8_dynamic",
+      tpSize: 8,
+      dpSize: 2,
+      enableEp: true,
+    });
+    const glmMtp = evaluateDeployPlan({
+      model: "glm-5-3-flash",
+      cardId: "a3-die64g",
+      weightPrecision: "w8a8_dynamic",
+      tpSize: 8,
+      dpSize: 2,
+      enableEp: true,
+      speculativeConfig: { method: "glm5_next_mtp", num_speculative_tokens: 3 },
+    });
+    expect(glmMtp.weightAnatomy.specDraftBytes).toBeGreaterThan(0);
+    expect(glmMtp.weightAnatomy.specDraftDetail?.mode).toBe("mtp");
+    expect(glmMtp.stages[2].pointEstimateBytes).toBeGreaterThan(glmOff.stages[2].pointEstimateBytes);
+
+    for (const plan of [off, onMtp, onNgram, glmOff, glmMtp]) {
+      expect(sumHbmAnatomyBuckets(plan.weightAnatomy)).toBe(plan.weightAnatomy.totalPointBytes);
+      expect(plan.weightAnatomy.totalPointBytes).toBe(plan.stages[2].pointEstimateBytes);
+      for (const sl of plan.fourQuestions.q2Capacity.ppStageSlices ?? []) {
+        expect(sumHbmAnatomyBuckets(sl.weightAnatomy)).toBe(sl.weightAnatomy.totalPointBytes);
+        expect(sl.weightAnatomy.totalPointBytes).toBe(sl.wPointBytes);
+      }
+    }
+  });
+
+  it("一体打包 DSpark 权重入账：DeepSeek-V4.1-Flash 3 层草稿 + MarkovHead + ConfidenceHead 驻留 PP 末段且严格守恒", () => {
+    const off = evaluateDeployPlan({
+      model: "deepseek-v4-1-flash",
+      cardId: "a3-die64g",
+      weightPrecision: "w8a8_dynamic",
+      tpSize: 4,
+      ppSize: 2,
+      dpSize: 4,
+      enableEp: true,
+    });
+    const onDspark = evaluateDeployPlan({
+      model: "deepseek-v4-1-flash",
+      cardId: "a3-die64g",
+      weightPrecision: "w8a8_dynamic",
+      tpSize: 4,
+      ppSize: 2,
+      dpSize: 4,
+      enableEp: true,
+      speculativeConfig: { method: "dspark", num_speculative_tokens: 5 },
+    });
+
+    const offSlices = off.fourQuestions.q2Capacity.ppStageSlices!;
+    const dsSlices = onDspark.fourQuestions.q2Capacity.ppStageSlices!;
+    expect(dsSlices[0]!.wPointBytes).toBe(offSlices[0]!.wPointBytes);
+    expect(dsSlices[0]!.weightAnatomy.specDraftBytes).toBe(0);
+    expect(dsSlices[1]!.weightAnatomy.specDraftBytes).toBeGreaterThan(0);
+    expect(dsSlices[1]!.weightAnatomy.specDraftDetail?.mode).toBe("bundled_dspark");
+    expect(dsSlices[1]!.weightAnatomy.specDraftDetail?.layerCount).toBe(3);
+    expect(dsSlices[1]!.weightAnatomy.specDraftDetail?.evidenceNote).toContain("DSparkMarkovHead");
+    expect(dsSlices[1]!.weightAnatomy.specDraftDetail?.evidenceNote).toContain("ConfidenceHead");
+    expect(dsSlices[1]!.wPointBytes).toBeGreaterThan(offSlices[1]!.wPointBytes);
+    expect(onDspark.weightBoundaryMetadata.standaloneDraftOmitted).toBeUndefined();
+
+    for (const sl of dsSlices) {
+      expect(sumHbmAnatomyBuckets(sl.weightAnatomy)).toBe(sl.weightAnatomy.totalPointBytes);
+      expect(sl.weightAnatomy.totalPointBytes).toBe(sl.wPointBytes);
+    }
+    expect(sumHbmAnatomyBuckets(onDspark.weightAnatomy)).toBe(onDspark.weightAnatomy.totalPointBytes);
+  });
+
+  it("独立草稿模型：未提供 draftModelSpec 时输出 standaloneDraftOmitted 诚实标记，提供后精确求和且守恒", () => {
+    const omitted = evaluateDeployPlan({
+      model: "qwen3-32b",
+      cardId: "a2-64g",
+      weightPrecision: "w8a8_dynamic",
+      tpSize: 4,
+      speculativeConfig: {
+        method: "eagle3",
+        model: "/models/Qwen3-32B-Eagle3",
+        num_speculative_tokens: 3,
+      },
+    });
+    expect(omitted.weightAnatomy.specDraftBytes).toBe(0);
+    expect(omitted.weightBoundaryMetadata.standaloneDraftOmitted).toEqual({
+      method: "eagle3",
+      draftModelPath: "/models/Qwen3-32B-Eagle3",
+      numSpecTokens: 3,
+    });
+    expect(omitted.weightBoundaryMetadata.hasAnyNotice).toBe(true);
+
+    const parsedDraft = parseDraftModelConfigJson(
+      JSON.stringify({
+        model_type: "qwen3_dspark",
+        architectures: ["Qwen3DSparkDraftModel"],
+        hidden_size: 5120,
+        num_hidden_layers: 2,
+        num_attention_heads: 40,
+        num_key_value_heads: 8,
+        head_dim: 128,
+        intermediate_size: 13824,
+        vocab_size: 151936,
+        max_position_embeddings: 40960,
+        torch_dtype: "bfloat16",
+      }),
+      { displayName: "Qwen3-32B-Eagle3" },
+    );
+    expect(parsedDraft.ok).toBe(true);
+    if (!parsedDraft.ok) return;
+
+    const withDraft = evaluateDeployPlan({
+      model: "qwen3-32b",
+      cardId: "a2-64g",
+      weightPrecision: "w8a8_dynamic",
+      tpSize: 4,
+      speculativeConfig: {
+        method: "eagle3",
+        model: "/models/Qwen3-32B-Eagle3",
+        num_speculative_tokens: 3,
+      },
+      draftModelSpec: parsedDraft.draft.spec,
+      draftWeightPrecision: "bf16",
+    });
+    expect(withDraft.weightAnatomy.specDraftBytes).toBeGreaterThan(0);
+    expect(withDraft.weightAnatomy.specDraftDetail?.mode).toBe("standalone_draft");
+    expect(withDraft.weightAnatomy.specDraftDetail?.layerCount).toBe(2);
+    expect(withDraft.stages[2].pointEstimateBytes).toBeGreaterThan(omitted.stages[2].pointEstimateBytes);
+    expect(withDraft.weightBoundaryMetadata.standaloneDraftOmitted).toBeUndefined();
+    expect(withDraft.weightBoundaryMetadata.hasAnyNotice).toBe(false);
+    expect(sumHbmAnatomyBuckets(withDraft.weightAnatomy)).toBe(withDraft.weightAnatomy.totalPointBytes);
+
+    // Independent dspark on a model without bundledDspark also reports omitted draft when unprovided
+    const standaloneDspark = evaluateDeployPlan({
+      model: "qwen3-8b",
+      cardId: "a2-64g",
+      weightPrecision: "bf16",
+      tpSize: 1,
+      speculativeConfig: { method: "dspark", num_speculative_tokens: 4 },
+    });
+    expect(standaloneDspark.weightBoundaryMetadata.standaloneDraftOmitted?.method).toBe("dspark");
+  });
+
+  it("quant_model_description.json 逐层混合精度回算：FLOAT 保留层精确增加权重字节、减少 Scale 并保持守恒", () => {
+    const q8 = getPresetSpec("qwen3-8b");
+    const descEntries: Record<string, string> = { model_quant_type: "W8A8_DYNAMIC" };
+    // Layer 0 & last layer (35) kept in FLOAT; middle layers W8A8_DYNAMIC
+    for (let i = 0; i < q8.numLayers; i += 1) {
+      const tok = i === 0 || i === q8.numLayers - 1 ? "FLOAT" : "W8A8_DYNAMIC";
+      for (const proj of [
+        "self_attn.q_proj",
+        "self_attn.k_proj",
+        "self_attn.v_proj",
+        "self_attn.o_proj",
+        "mlp.gate_proj",
+        "mlp.up_proj",
+        "mlp.down_proj",
+      ]) {
+        descEntries[`model.layers.${i}.${proj}.weight`] = tok;
+      }
+    }
+    descEntries["lm_head.weight"] = "FLOAT";
+    const quantHint = parseQuantModelDescription(JSON.stringify(descEntries));
+    expect(quantHint?.precisionMap).toBeDefined();
+
+    const uniform = evaluateDeployPlan({
+      model: q8,
+      cardId: "a2-64g",
+      weightPrecision: "w8a8_dynamic",
+      weightNzMode: 0,
+      tpSize: 1,
+    });
+    const mixed = evaluateDeployPlan({
+      model: q8,
+      cardId: "a2-64g",
+      weightPrecision: "w8a8_dynamic",
+      weightNzMode: 0,
+      tpSize: 1,
+      quantPrecisionMap: quantHint!.precisionMap,
+    });
+
+    const detail = mixed.weightAnatomy.mixedPrecisionDetail;
+    expect(detail?.applied).toBe(true);
+    expect(detail?.recalculatedLayerCount).toBe(36);
+    expect(detail?.floatFallbackModuleCount).toBe(14); // 2 FLOAT layers * 7 projections
+    expect(detail?.byteDeltaVsUniform).toBeGreaterThan(300 * 1024 * 1024); // ~2 layers * ~193M params * +1B ≈ +386 MB
+    expect(detail?.scaleByteDeltaVsUniform).toBeLessThan(0); // 2 FLOAT layers drop INT8 scales
+    expect(mixed.stages[2].pointEstimateBytes - uniform.stages[2].pointEstimateBytes).toBe(
+      detail?.byteDeltaVsUniform,
+    );
+    expect(mixed.weightAnatomy.quantScaleBytes).toBeLessThan(uniform.weightAnatomy.quantScaleBytes);
+    expect(sumHbmAnatomyBuckets(mixed.weightAnatomy)).toBe(mixed.weightAnatomy.totalPointBytes);
+    expect(mixed.weightAnatomy.totalPointBytes).toBe(mixed.stages[2].pointEstimateBytes);
+
+    // MoE layer routed experts falling back to FLOAT increases routedExpertBytes & drops quantScaleBytes
+    const moeDesc: Record<string, string> = { model_quant_type: "W8A8_DYNAMIC" };
+    moeDesc["model.layers.0.mlp.experts.0.gate_proj.weight"] = "FLOAT";
+    moeDesc["model.layers.0.mlp.experts.0.up_proj.weight"] = "FLOAT";
+    moeDesc["model.layers.0.mlp.experts.0.down_proj.weight"] = "FLOAT";
+    const moeQuantHint = parseQuantModelDescription(JSON.stringify(moeDesc));
+    const moeUniform = evaluateDeployPlan({
+      model: "qwen3-30b-a3b",
+      cardId: "a2-64g",
+      weightPrecision: "w8a8_dynamic",
+      tpSize: 4,
+      enableEp: true,
+    });
+    const moeMixed = evaluateDeployPlan({
+      model: "qwen3-30b-a3b",
+      cardId: "a2-64g",
+      weightPrecision: "w8a8_dynamic",
+      tpSize: 4,
+      enableEp: true,
+      quantPrecisionMap: moeQuantHint!.precisionMap,
+    });
+    expect(moeMixed.weightAnatomy.routedExpertBytes).toBeGreaterThan(
+      moeUniform.weightAnatomy.routedExpertBytes,
+    );
+    expect(moeMixed.weightAnatomy.quantScaleBytes).toBeLessThan(moeUniform.weightAnatomy.quantScaleBytes);
+    expect(sumHbmAnatomyBuckets(moeMixed.weightAnatomy)).toBe(moeMixed.weightAnatomy.totalPointBytes);
+  });
+
+  it("结构化边界诚实提示：内置预设零噪音，自定义 JSON 量化/多模态 text_config/未识别字段精确触发", () => {
+    // Normal built-in presets produce ZERO boundary notices
+    for (const presetId of [
+      "qwen3-8b",
+      "qwen3-32b",
+      "deepseek-v3-mla",
+      "deepseek-v4-1-flash",
+      "glm-5-3-flash",
+    ]) {
+      const plan = evaluateDeployPlan({
+        model: presetId,
+        cardId: "a3-die64g",
+        weightPrecision: "w8a8_dynamic",
+        tpSize: 8,
+        enableEp: presetId !== "qwen3-8b" && presetId !== "qwen3-32b",
+      });
+      expect(plan.weightBoundaryMetadata.hasAnyNotice).toBe(false);
+    }
+
+    // Custom JSON + quantized without quantPrecisionMap + multimodal text_config + unrecognized field
+    const customMultimodal = evaluateDeployPlan({
+      model: {
+        architectures: ["Qwen2_5_VLForConditionalGeneration"],
+        vision_config: { depth: 32, hidden_size: 1280 },
+        text_config: {
+          model_type: "qwen2",
+          hidden_size: 3584,
+          num_hidden_layers: 28,
+          num_attention_heads: 28,
+          num_key_value_heads: 4,
+          intermediate_size: 18944,
+          vocab_size: 152064,
+          max_position_embeddings: 32768,
+          torch_dtype: "bfloat16",
+          vendor_custom_bypass_dim: 256,
+        },
+      },
+      cardId: "a2-64g",
+      weightPrecision: "w8a8_dynamic",
+      tpSize: 2,
+    });
+    expect(customMultimodal.weightBoundaryMetadata.hasAnyNotice).toBe(true);
+    expect(customMultimodal.weightBoundaryMetadata.uniformQuantAssumed).toEqual({
+      weightPrecision: "w8a8_dynamic",
+      isCustomConfigJson: true,
+    });
+    expect(customMultimodal.weightBoundaryMetadata.multimodalTextOnly?.visionConfigOmitted).toBe(true);
+    expect(customMultimodal.weightBoundaryMetadata.unrecognizedFields?.fields).toContain(
+      "vendor_custom_bypass_dim",
+    );
+    expect(sumHbmAnatomyBuckets(customMultimodal.weightAnatomy)).toBe(
+      customMultimodal.weightAnatomy.totalPointBytes,
+    );
+  });
+
+  it("Audit P2/P3 回归：GLM-5.3-Flash MTP 走 Sparse MLA、V4.1 DSpark 预设诚实标 [D]、eh_proj 单模块 FLOAT、MoE 独立草稿 draftTP/EP 与头整除兜底", () => {
+    // P2 #1: GLM-5.3-Flash last main layer (L44) is linear_kda, but MTP (L45) MUST use Sparse MLA (dsa) + MoE
+    const glmMtp = evaluateDeployPlan({
+      model: "glm-5-3-flash",
+      cardId: "a3-die64g",
+      weightPrecision: "w8a8_dynamic",
+      weightNzMode: 0,
+      tpSize: 8,
+      dpSize: 2,
+      enableEp: true,
+      speculativeConfig: { method: "glm5_next_mtp", num_speculative_tokens: 3 },
+    });
+    expect(glmMtp.weightAnatomy.specDraftDetail?.evidenceNote).toContain("Sparse MLA");
+    // Pure KDA attention at TP=8 W8A8 is ~21 MiB, whereas Sparse MLA (q_a/q_b/kv_a/kv_b/o + Indexer) is ~37+ MiB;
+    // compare against a synthetic all-KDA clone to verify Sparse MLA attention delta (> +10 MiB)
+    const glmLastLayer = glmMtp.spec.layers[glmMtp.spec.layers.length - 1]!;
+    expect(glmLastLayer.attention.kind).toBe("linear_kda");
+    const glmAllKdaSpec = {
+      ...glmMtp.spec,
+      layers: glmMtp.spec.layers.map((l) => ({ ...l, attention: glmLastLayer.attention })),
+    };
+    const glmKdaOnlyMtp = evaluateDeployPlan({
+      model: glmAllKdaSpec,
+      cardId: "a3-die64g",
+      weightPrecision: "w8a8_dynamic",
+      weightNzMode: 0,
+      tpSize: 8,
+      dpSize: 2,
+      enableEp: true,
+      speculativeConfig: { method: "glm5_next_mtp", num_speculative_tokens: 3 },
+    });
+    // Exact Sparse MLA (dsa + replicated Indexer = 29,626,624 B) vs linear_kda (21,028,864 B) delta at TP=8 W8A8 = +8,597,760 B
+    expect(glmMtp.weightAnatomy.specDraftBytes - glmKdaOnlyMtp.weightAnatomy.specDraftBytes).toBe(8_597_760);
+    expect(sumHbmAnatomyBuckets(glmMtp.weightAnatomy)).toBe(glmMtp.weightAnatomy.totalPointBytes);
+
+    // P2 #2: Built-in DeepSeek-V4.1-Flash preset reports [D] (no synthetic dspark_* config keys); explicit custom config reports [C]
+    const v41PresetDspark = evaluateDeployPlan({
+      model: "deepseek-v4-1-flash",
+      cardId: "a3-die64g",
+      weightPrecision: "w8a8_dynamic",
+      tpSize: 4,
+      dpSize: 4,
+      enableEp: true,
+      speculativeConfig: { method: "dspark", num_speculative_tokens: 5 },
+    });
+    expect(v41PresetDspark.spec.bundledDspark?.evidenceLevel).toBe("D");
+    expect(v41PresetDspark.weightAnatomy.evidenceTags.specDraftBytes).toBe("D");
+
+    const explicitDsparkCustom = evaluateDeployPlan({
+      model: {
+        model_type: "deepseek_v41",
+        hidden_size: 5120,
+        num_hidden_layers: 40,
+        num_attention_heads: 64,
+        kv_lora_rank: 512,
+        q_lora_rank: 1536,
+        qk_nope_head_dim: 128,
+        qk_rope_head_dim: 64,
+        v_head_dim: 128,
+        intermediate_size: 13824,
+        moe_intermediate_size: 1536,
+        n_routed_experts: 384,
+        num_experts_per_tok: 6,
+        n_shared_experts: 1,
+        vocab_size: 129280,
+        max_position_embeddings: 163840,
+        num_dspark_layers: 3,
+        dspark_markov_rank: 128,
+      },
+      cardId: "a3-die64g",
+      weightPrecision: "w8a8_dynamic",
+      tpSize: 4,
+      dpSize: 4,
+      enableEp: true,
+      speculativeConfig: { method: "dspark", num_speculative_tokens: 5 },
+    });
+    expect(explicitDsparkCustom.spec.bundledDspark?.evidenceLevel).toBe("C");
+    expect(explicitDsparkCustom.weightAnatomy.evidenceTags.specDraftBytes).toBe("C");
+
+    // P3 #7: Per-module eh_proj FLOAT override on DeepSeek-V3 MTP (layer 61)
+    const dsMtpUniform = evaluateDeployPlan({
+      model: "deepseek-v3-mla",
+      cardId: "a3-die64g",
+      weightPrecision: "w8a8_dynamic",
+      weightNzMode: 0,
+      tpSize: 8,
+      dpSize: 2,
+      enableEp: true,
+      speculativeConfig: { method: "deepseek_mtp", num_speculative_tokens: 1 },
+    });
+    const ehFloatMap = parseQuantModelDescription(
+      JSON.stringify({
+        model_quant_type: "W8A8_DYNAMIC",
+        "model.layers.61.eh_proj.weight": "FLOAT",
+      }),
+    )!.precisionMap!;
+    const dsMtpEhFloat = evaluateDeployPlan({
+      model: "deepseek-v3-mla",
+      cardId: "a3-die64g",
+      weightPrecision: "w8a8_dynamic",
+      weightNzMode: 0,
+      tpSize: 8,
+      dpSize: 2,
+      enableEp: true,
+      speculativeConfig: { method: "deepseek_mtp", num_speculative_tokens: 1 },
+      quantPrecisionMap: ehFloatMap,
+    });
+    const H = 7168;
+    expect(dsMtpEhFloat.weightAnatomy.specDraftBytes - dsMtpUniform.weightAnatomy.specDraftBytes).toBe(
+      2 * H * H,
+    );
+    expect(dsMtpUniform.weightAnatomy.quantScaleBytes - dsMtpEhFloat.weightAnatomy.quantScaleBytes).toBe(
+      H * 8,
+    );
+    expect(sumHbmAnatomyBuckets(dsMtpEhFloat.weightAnatomy)).toBe(dsMtpEhFloat.weightAnatomy.totalPointBytes);
+
+    // P2 #4b: MoE standalone draft uses draftEp = dp * draftTpSize * pcp (NOT main epWorldSize)
+    const moeDraftSpec = getPresetSpec("qwen3-30b-a3b");
+    const moeDraftTp2 = evaluateDeployPlan({
+      model: "deepseek-v3-mla",
+      cardId: "a3-die64g",
+      weightPrecision: "w8a8_dynamic",
+      weightNzMode: 0,
+      tpSize: 8,
+      dpSize: 1,
+      enableEp: true,
+      speculativeConfig: {
+        method: "draft_model",
+        num_speculative_tokens: 3,
+        draft_tensor_parallel_size: 2,
+      },
+      draftModelSpec: moeDraftSpec,
+    });
+    const moeDraftTp8 = evaluateDeployPlan({
+      model: "deepseek-v3-mla",
+      cardId: "a3-die64g",
+      weightPrecision: "w8a8_dynamic",
+      weightNzMode: 0,
+      tpSize: 8,
+      dpSize: 1,
+      enableEp: true,
+      speculativeConfig: {
+        method: "draft_model",
+        num_speculative_tokens: 3,
+        draft_tensor_parallel_size: 8,
+      },
+      draftModelSpec: moeDraftSpec,
+    });
+    expect(
+      moeDraftTp2.weightAnatomy.specDraftBytes / moeDraftTp8.weightAnatomy.specDraftBytes,
+    ).toBeGreaterThan(3.5);
+    expect(sumHbmAnatomyBuckets(moeDraftTp2.weightAnatomy)).toBe(moeDraftTp2.weightAnatomy.totalPointBytes);
+
+    // P3 #8: Tiny draft model with 2 Q/KV heads under main TP=8 clamps draftTpSize to 2 (no fractional heads)
+    const tinyDraftParsed = parseDraftModelConfigJson(
+      JSON.stringify({
+        model_type: "qwen3_dspark",
+        hidden_size: 1024,
+        num_hidden_layers: 1,
+        num_attention_heads: 2,
+        num_key_value_heads: 2,
+        head_dim: 128,
+        intermediate_size: 2048,
+        vocab_size: 151936,
+        max_position_embeddings: 32768,
+        torch_dtype: "bfloat16",
+      }),
+    );
+    expect(tinyDraftParsed.ok).toBe(true);
+    if (!tinyDraftParsed.ok) return;
+    const tinyAutoTp = evaluateDeployPlan({
+      model: "qwen3-32b",
+      cardId: "a2-64g",
+      weightPrecision: "w8a8_dynamic",
+      tpSize: 8,
+      speculativeConfig: { method: "eagle3", num_speculative_tokens: 2 },
+      draftModelSpec: tinyDraftParsed.draft.spec,
+    });
+    const tinyExplicitTp2 = evaluateDeployPlan({
+      model: "qwen3-32b",
+      cardId: "a2-64g",
+      weightPrecision: "w8a8_dynamic",
+      tpSize: 8,
+      speculativeConfig: { method: "eagle3", num_speculative_tokens: 2, draft_tensor_parallel_size: 2 },
+      draftModelSpec: tinyDraftParsed.draft.spec,
+    });
+    expect(tinyAutoTp.weightAnatomy.specDraftDetail?.evidenceNote).toContain("TP=2");
+    expect(tinyAutoTp.weightAnatomy.specDraftBytes).toBe(tinyExplicitTp2.weightAnatomy.specDraftBytes);
   });
 });

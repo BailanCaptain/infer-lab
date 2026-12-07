@@ -1,7 +1,11 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { type QuickModelSkeletonInput, resolveModelFromPreset } from "../../../sim/modelspec/modelResolution";
+import {
+  type QuickModelSkeletonInput,
+  resolveModelFromHfConfigJson,
+  resolveModelFromPreset,
+} from "../../../sim/modelspec/modelResolution";
 import { importDeployScripts } from "../../../sim/modelspec/scriptImporter";
 import { SAMPLE_DEPLOY_SCRIPTS, ScriptImportPanel, type WeightTierMode } from "./ScriptImportPanel";
 
@@ -178,5 +182,105 @@ describe("ScriptImportPanel: 未知内网路径智能猜骨架 callout", () => {
     );
     expect(dsHtml).not.toContain('data-testid="calc-resolver-guess-callout"');
     expect(dsHtml).toContain("L1 命中内置权重结构");
+    expect(dsHtml).not.toContain('data-testid="calc-script-draft-section"');
+  });
+
+  it("显示 quant_model_description.json 逐层精度汇总，并仅在独立草稿激活时显示可选草稿 config.json 入口", () => {
+    const customCfg = JSON.stringify({
+      model_type: "qwen3",
+      hidden_size: 4096,
+      num_hidden_layers: 36,
+      num_attention_heads: 32,
+      num_key_value_heads: 8,
+      intermediate_size: 12288,
+      vocab_size: 151936,
+    });
+    const quantDesc = JSON.stringify({
+      model_quant_type: "W8A8_DYNAMIC",
+      "model.layers.0.self_attn.q_proj.weight": "FLOAT",
+      "model.layers.0.mlp.gate_proj.weight": "FLOAT",
+      "model.layers.1.self_attn.q_proj.weight": "W8A8_DYNAMIC",
+      "model.layers.1.mlp.gate_proj.weight": "W8A8_DYNAMIC",
+      "lm_head.weight": "FLOAT",
+    });
+    const resolvedRes = resolveModelFromHfConfigJson(customCfg, { quantDescriptionJson: quantDesc });
+    expect(resolvedRes.ok).toBe(true);
+    if (!resolvedRes.ok) return;
+
+    const specScript = `vllm serve /mnt/nfs/custom-qwen3 -tp 4 --quantization ascend --speculative-config '{"method":"eagle3","num_speculative_tokens":3}'`;
+    const bundle = importDeployScripts({ mode: "single", scriptText: specScript });
+
+    const html = renderToStaticMarkup(
+      createElement(ScriptImportPanel, {
+        topology: "colocated",
+        singleScriptText: specScript,
+        prefillScriptText: "",
+        decodeScriptText: "",
+        onSingleScriptChange: () => {},
+        onPrefillScriptChange: () => {},
+        onDecodeScriptChange: () => {},
+        importedBundle: bundle,
+        onSwitchToPdFromAutoSplit: () => {},
+        resolvedModel: resolvedRes.resolved,
+        weightTierMode: "hf-config-json",
+        onWeightTierModeChange: () => {},
+        selectedPresetId: "qwen3-8b",
+        onSelectExtendedPreset: () => {},
+        customConfigJson: customCfg,
+        onCustomConfigJsonChange: () => {},
+        quantDescJson: quantDesc,
+        onQuantDescJsonChange: () => {},
+        customConfigError: null,
+        skeleton: DEFAULT_SKELETON,
+        onSkeletonChange: () => {},
+        onLoadSampleScript: () => {},
+        quantSectionOpen: true,
+        needsStandaloneDraftConfig: true,
+        draftConfigJson: '{"model_type":"eagle3"}',
+        onDraftConfigJsonChange: () => {},
+        draftConfigName: "Eagle3-Draft-1L",
+        draftSectionOpen: true,
+      }),
+    );
+
+    expect(html).toContain('data-testid="calc-resolver-quant-hint"');
+    expect(html).toContain("保留浮点");
+    expect(html).toContain('data-testid="calc-resolver-quant-json"');
+    expect(html).toContain('data-testid="calc-script-draft-section"');
+    expect(html).toContain('data-testid="calc-script-draft-loaded"');
+    expect(html).toContain("Eagle3-Draft-1L");
+    expect(html).toContain('data-testid="calc-script-draft-json"');
+
+    // P2 #6: speculative-config without explicit `method` resolves to draft_model chip (not "spec")
+    const implicitSpecScript = `vllm serve /models/Qwen3-8B -tp 2 --speculative-config '{"model":"/models/draft-qwen","num_speculative_tokens":3}'`;
+    const implicitSpecBundle = importDeployScripts({ mode: "single", scriptText: implicitSpecScript });
+    const implicitHtml = renderToStaticMarkup(
+      createElement(ScriptImportPanel, {
+        topology: "colocated",
+        singleScriptText: implicitSpecScript,
+        prefillScriptText: "",
+        decodeScriptText: "",
+        onSingleScriptChange: () => {},
+        onPrefillScriptChange: () => {},
+        onDecodeScriptChange: () => {},
+        importedBundle: implicitSpecBundle,
+        onSwitchToPdFromAutoSplit: () => {},
+        resolvedModel: resolveModelFromPreset("qwen3-8b"),
+        weightTierMode: "auto",
+        onWeightTierModeChange: () => {},
+        selectedPresetId: "qwen3-8b",
+        onSelectExtendedPreset: () => {},
+        customConfigJson: "",
+        onCustomConfigJsonChange: () => {},
+        quantDescJson: "",
+        onQuantDescJsonChange: () => {},
+        customConfigError: null,
+        skeleton: DEFAULT_SKELETON,
+        onSkeletonChange: () => {},
+        onLoadSampleScript: () => {},
+      }),
+    );
+    expect(implicitHtml).toContain("投机=draft_model×3");
+    expect(implicitHtml).not.toContain("投机=spec×3");
   });
 });

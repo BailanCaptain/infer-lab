@@ -57,6 +57,153 @@ export interface EngramSpec {
   dtypeBytes: number;
 }
 
+export interface DsparkMarkovHeadSpec {
+  enabled: boolean;
+  /** 低秩马尔可夫头秩 r（E, W 两组 [vocabSize, rank] 矩阵） */
+  rank: number;
+  /** rank 是否在 config.json 中显式声明（false 表示按常规低秩默认推导） */
+  rankDeclared: boolean;
+  /** 草稿词表大小（默认复用主干 vocab） */
+  vocabSize: number;
+  /** markov_w2 在 vllm-ascend 中以 disable_tp=True 构造（跨 TP 复制） */
+  replicatedAcrossTp: boolean;
+}
+
+export interface DsparkConfidenceHeadSpec {
+  enabled: boolean;
+  /** 置信头隐层宽度（0 表示单层线性投影 -> 1） */
+  hiddenDim: number;
+  /** 输入是否拼接马尔可夫嵌入 e_i（C(h_i, e_i) vs C(h_i)） */
+  inputIncludesMarkovEmbed: boolean;
+  declared: boolean;
+}
+
+export interface BundledDsparkSpec {
+  /** 打包在主模型权重内的 DSpark 草稿层数（如 DeepSeek-V4.1-Flash 为 3，不计入主干 40 层） */
+  numLayers: number;
+  /** 单轮最多提出的候选 token 数（DeepSeek-V4.1-Flash 为 5） */
+  maxDraftTokens: number;
+  /** 草稿层隐层宽度（默认与主干 hidden 一致） */
+  hidden: number;
+  /** 单层草稿注意力结构 */
+  attention: AttentionSpec;
+  /** 单层草稿 FFN / MoE 结构 */
+  mlp: MlpSpec;
+  /** 是否与主干共享 embed_tokens（共享时不重复计入草稿权重） */
+  sharesEmbedTokens: boolean;
+  /** 是否与主干共享 lm_head（共享时不重复计入草稿权重） */
+  sharesLmHead: boolean;
+  /** 独立草稿词表大小（sharesEmbedTokens/sharesLmHead 为 false 时生效） */
+  vocabSize: number;
+  /** DSpark 低秩马尔可夫偏置头配置 */
+  markovHead: DsparkMarkovHeadSpec;
+  /** DSpark 置信头配置（驱动 MRV1/MRV2 动态验证预算） */
+  confidenceHead: DsparkConfidenceHeadSpec;
+  /** 是否由 config.json 显式字段声明（false 表示按 deepseek_v41 已知 3 层架构默认补全） */
+  declaredInConfig: boolean;
+  /** 证据等级 */
+  evidenceLevel: "C" | "D" | "I";
+  /** 结构来源与边界说明 */
+  sourceNote: string;
+}
+
+/** 归一化后的量化精度标记（保留 ModelSlim 原始大写 token） */
+export type QuantPrecisionToken =
+  | "FLOAT"
+  | "BF16"
+  | "FP16"
+  | "FP32"
+  | "W8A8"
+  | "W8A8_DYNAMIC"
+  | "W8A8S"
+  | "W8A8SC"
+  | "W8A16"
+  | "W4A8"
+  | "W4A8_DYNAMIC"
+  | "W4A16"
+  | "FP8"
+  | "FP8_DYNAMIC"
+  | "MXFP8"
+  | (string & {});
+
+/** 逐层可回算的模块/投影角色 */
+export type QuantModuleRole =
+  | "q_proj"
+  | "k_proj"
+  | "v_proj"
+  | "o_proj"
+  | "qkv_proj"
+  | "q_a_proj"
+  | "q_b_proj"
+  | "kv_a_proj_with_mqa"
+  | "kv_b_proj"
+  | "qkv_a_proj"
+  | "indexer"
+  | "linear_gate_proj"
+  | "mlp.gate_proj"
+  | "mlp.up_proj"
+  | "mlp.down_proj"
+  | "mlp.gate_up_proj"
+  | "mlp.router"
+  | "experts"
+  | "shared_experts"
+  | "shared_experts.gate_proj"
+  | "shared_experts.up_proj"
+  | "shared_experts.down_proj"
+  | "eh_proj";
+
+/** 顶层非层内模块角色 */
+export type QuantTopLevelRole = "embed_tokens" | "lm_head";
+
+/** 单层量化精度明细 */
+export interface QuantLayerPrecisionEntry {
+  layerIndex: number;
+  /** 本层各模块角色 -> 精度 token（若专家内部混精度，写入占比最高 token 并附精确计数） */
+  modules: Partial<Record<QuantModuleRole, QuantPrecisionToken>>;
+  /** MoE 路由专家内部各精度条目数 */
+  expertPrecisionCounts?: Readonly<Record<string, number>>;
+  /** MoE 路由专家总条目数 */
+  expertTotalCount?: number;
+  /** 共享专家内部各精度条目数 */
+  sharedExpertPrecisionCounts?: Readonly<Record<string, number>>;
+  /** 共享专家总条目数 */
+  sharedExpertTotalCount?: number;
+  /** 本层线性/专家条目中量化条目数 */
+  quantizedCount: number;
+  /** 本层线性/专家条目中 FLOAT/BF16/FP16 条目数 */
+  floatCount: number;
+  /** 本层浮点回退比例（floatCount / (quantizedCount + floatCount)，范围 [0, 1]） */
+  floatFraction: number;
+}
+
+/** 从 quant_model_description.json 提取的结构化逐层/逐模块精度映射 */
+export interface QuantPrecisionMap {
+  /** 顶层 model_quant_type（大写，可选） */
+  modelQuantType?: QuantPrecisionToken;
+  /** 可选：描述文件中声明的分组大小（如 W4A8/W8A16 的 group_size=128） */
+  groupSize?: number;
+  /** 顶层模块精度（embed_tokens / lm_head） */
+  topLevel: Partial<Record<QuantTopLevelRole, QuantPrecisionToken>>;
+  /** 逐层精度映射（key 为 0-based 层号） */
+  layers: Readonly<Record<number, QuantLayerPrecisionEntry>>;
+  /** 已识别到逐层条目的层数 */
+  mappedLayerCount: number;
+  /** 全部可回算模块条目总数（含 topLevel 与各层线性/专家条目） */
+  mappedModuleCount: number;
+  /** 全部条目中 FLOAT/BF16/FP16 的条目数 */
+  floatModuleCount: number;
+  /** 全部条目中量化条目数 */
+  quantizedModuleCount: number;
+  /** 至少包含 1 个 FLOAT 线性/专家条目的层号列表（升序） */
+  floatFallbackLayers: readonly number[];
+  /** 全层所有线性/专家条目均为 FLOAT 的层号列表（升序） */
+  fullyFloatLayers: readonly number[];
+  /** 出现过的所有非浮点量化精度 token 集合 */
+  quantTokens: readonly QuantPrecisionToken[];
+  /** 汇总说明 */
+  summary: string;
+}
+
 export type MlpSpec =
   | { kind: "dense"; intermediate: number; act: string }
   | {
@@ -116,8 +263,14 @@ export interface ModelSpec {
   layers: LayerSpec[];
   /** MTP / NextN 预测层数 */
   numMtpLayers: number;
+  /** 一体打包在主模型权重内的 DSpark 草稿配置（如 DeepSeek-V4.1-Flash 3 层 DSpark） */
+  bundledDspark?: BundledDsparkSpec;
   /** Engram 外挂条件记忆配置（Wave 4 解锁） */
   engram?: EngramSpec;
+  /** 是否从多模态 config.json 解包语言主干（text_config 嵌套或存在顶层 vision_config） */
+  isMultimodalTextOnly?: boolean;
+  /** 顶层存在 vision_config（ViT / Projector）且语言主干解析已省略视觉侧权重 */
+  visionConfigOmitted?: boolean;
   /** config 中存在但解析器未使用的字段，页面上显式列出 */
   unrecognized: string[];
   source: { url?: string; note?: string };

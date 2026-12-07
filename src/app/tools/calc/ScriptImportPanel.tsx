@@ -1,5 +1,6 @@
 import { Check, ClipboardCopy, FileJson, Layers, Terminal, Upload, Wand2, Zap } from "lucide-react";
 import { type DragEvent, useState } from "react";
+import { inferEffectiveSpeculativeMethod } from "../../../sim/doctor/cliParser";
 import {
   EXTENDED_MODEL_PRESETS,
   inferSkeletonFromModelPath,
@@ -35,6 +36,15 @@ export interface ScriptImportPanelProps {
   skeleton: QuickModelSkeletonInput;
   onSkeletonChange: (next: QuickModelSkeletonInput) => void;
   onLoadSampleScript: (kind: ScriptSampleKind) => void;
+  quantSectionOpen?: boolean | undefined;
+  onQuantSectionOpenChange?: ((open: boolean) => void) | undefined;
+  needsStandaloneDraftConfig?: boolean | undefined;
+  draftConfigJson?: string | undefined;
+  onDraftConfigJsonChange?: ((json: string) => void) | undefined;
+  draftConfigName?: string | null | undefined;
+  draftConfigError?: string | null | undefined;
+  draftSectionOpen?: boolean | undefined;
+  onDraftSectionOpenChange?: ((open: boolean) => void) | undefined;
 }
 
 export const SAMPLE_DEPLOY_SCRIPTS: Readonly<
@@ -106,6 +116,14 @@ function summarizeExtractedChips(script: ImportedSingleScript | undefined): stri
   if (p.cudagraphMode) chips.push(`图=${p.cudagraphMode}`);
   if (p.enforceEager) chips.push("Eager");
   if (p.kvConnector) chips.push(p.kvConnector);
+  if (p.speculativeConfig || (p.numSpecTokens !== undefined && p.numSpecTokens > 0)) {
+    const methodRaw = p.speculativeConfig
+      ? inferEffectiveSpeculativeMethod(p.speculativeConfig).trim()
+      : "mtp";
+    const kRaw = p.numSpecTokens ?? p.speculativeConfig?.num_speculative_tokens;
+    const kLabel = typeof kRaw === "number" && kRaw > 0 ? `×${kRaw}` : "";
+    chips.push(`投机=${methodRaw || "spec"}${kLabel}`);
+  }
   if (p.suggestedCardId) chips.push(`推断机型=${p.suggestedCardId}`);
   return chips;
 }
@@ -141,10 +159,31 @@ export function ScriptImportPanel({
   skeleton,
   onSkeletonChange,
   onLoadSampleScript,
+  quantSectionOpen,
+  onQuantSectionOpenChange,
+  needsStandaloneDraftConfig = false,
+  draftConfigJson = "",
+  onDraftConfigJsonChange,
+  draftConfigName,
+  draftConfigError,
+  draftSectionOpen,
+  onDraftSectionOpenChange,
 }: ScriptImportPanelProps) {
   const [catCopied, setCatCopied] = useState(false);
   const [dragActive, setDragActive] = useState(false);
-  const [quantOpen, setQuantOpen] = useState(false);
+  const [localQuantOpen, setLocalQuantOpen] = useState(false);
+  const [localDraftOpen, setLocalDraftOpen] = useState(false);
+
+  const isQuantOpen = quantSectionOpen ?? localQuantOpen;
+  const setQuantOpen = (next: boolean) => {
+    setLocalQuantOpen(next);
+    onQuantSectionOpenChange?.(next);
+  };
+  const isDraftOpen = draftSectionOpen ?? localDraftOpen;
+  const setDraftOpen = (next: boolean) => {
+    setLocalDraftOpen(next);
+    onDraftSectionOpenChange?.(next);
+  };
 
   const primaryScript =
     topology === "pd"
@@ -571,24 +610,33 @@ export function ScriptImportPanel({
             )}
 
             <div className="wt-resolver-quant-toggle">
-              <button type="button" className="wt-preset-btn" onClick={() => setQuantOpen((v) => !v)}>
-                {quantOpen ? "收起" : "可选：粘贴"} quant_model_description.json（检测混合精度层）
+              <button
+                type="button"
+                className="wt-preset-btn"
+                data-testid="calc-resolver-quant-toggle"
+                onClick={() => setQuantOpen(!isQuantOpen)}
+              >
+                {isQuantOpen ? "收起" : "可选：粘贴"} quant_model_description.json（逐层混合精度回算）
               </button>
-              {resolvedModel?.quantHint && (
+              {resolvedModel?.quantPrecisionMap ? (
+                <span className="wt-script-chip is-extracted" data-testid="calc-resolver-quant-hint">
+                  {resolvedModel.quantPrecisionMap.summary}
+                </span>
+              ) : resolvedModel?.quantHint ? (
                 <span className="wt-script-chip is-extracted" data-testid="calc-resolver-quant-hint">
                   {resolvedModel.quantHint.mixedPrecisionNote}
                 </span>
-              )}
+              ) : null}
             </div>
 
-            {quantOpen && (
+            {isQuantOpen && (
               <textarea
                 className="wt-textarea wt-textarea-compact wt-resolver-json-input"
                 data-testid="calc-resolver-quant-json"
                 spellCheck={false}
                 value={quantDescJson}
                 onChange={(e) => onQuantDescJsonChange(e.target.value)}
-                placeholder="可选：粘贴 Ascend ModelSlim 生成的 quant_model_description.json，用于识别保留浮点层与推荐量化档位..."
+                placeholder="可选：粘贴 Ascend ModelSlim 生成的 quant_model_description.json，用于逐层回算保留浮点层与 Scale 字节差额..."
               />
             )}
           </section>
@@ -811,6 +859,54 @@ export function ScriptImportPanel({
                 </>
               )}
             </div>
+          </div>
+        )}
+
+        {/* Optional Standalone Draft Model config.json (only when independent draft is active or pasted) */}
+        {(needsStandaloneDraftConfig || draftConfigJson.trim().length > 0) && onDraftConfigJsonChange && (
+          <div className="wt-resolver-draft-box" data-testid="calc-script-draft-section">
+            <div className="wt-resolver-quant-toggle">
+              <button
+                type="button"
+                className="wt-preset-btn"
+                data-testid="calc-script-draft-toggle"
+                onClick={() => setDraftOpen(!isDraftOpen)}
+              >
+                {isDraftOpen ? "收起" : "可选：粘贴"}独立草稿模型 config.json（计入单卡权重）
+              </button>
+              {draftConfigName && (
+                <span className="wt-script-chip is-extracted" data-testid="calc-script-draft-loaded">
+                  已载入草稿：{draftConfigName}
+                </span>
+              )}
+              {draftConfigJson.trim().length > 0 && (
+                <button
+                  type="button"
+                  className="wt-preset-btn"
+                  data-testid="calc-script-draft-clear"
+                  onClick={() => onDraftConfigJsonChange("")}
+                >
+                  清除草稿
+                </button>
+              )}
+            </div>
+            {isDraftOpen && (
+              <>
+                <textarea
+                  className="wt-textarea wt-textarea-compact wt-resolver-json-input"
+                  data-testid="calc-script-draft-json"
+                  spellCheck={false}
+                  value={draftConfigJson}
+                  onChange={(e) => onDraftConfigJsonChange(e.target.value)}
+                  placeholder="可选：粘贴独立草稿模型（DSpark / Eagle3 / Draft Model）的 config.json，将自动解析并计入单卡 HBM 权重总账..."
+                />
+                {draftConfigError && draftConfigJson.trim().length > 0 && (
+                  <div className="wt-resolver-error" data-testid="calc-script-draft-error" role="alert">
+                    {draftConfigError}
+                  </div>
+                )}
+              </>
+            )}
           </div>
         )}
       </div>

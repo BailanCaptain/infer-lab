@@ -21,7 +21,6 @@ import {
 } from "./DeployCalculatorView";
 import {
   applyControlledTabQueryUpdate,
-  buildAiCoreQueryParams,
   buildCalculatorQueryParams,
   buildDeployChatAnalysis,
   buildDoctorChatAnalysis,
@@ -46,7 +45,6 @@ import {
   METRICS_TRUNCATED_MARKER,
   matchExactDoctorPresetId,
   matchExactTroubleshootFixtureId,
-  parseAiCoreQueryParams,
   parseCalculatorQueryParams,
   parseCustomModelParam,
   parseDoctorQueryParams,
@@ -784,33 +782,8 @@ describe("workbenchHandoff 跨工具交接、白名单参数与脱敏快照", ()
     expect(decodeDoctorCommandParam(overMaxDecoded, 20_000)).toBeNull();
   });
 
-  it("Track 1B: AiCoreLab 与 TroubleshootWorkbench 参数编解码、自由文本零同步与保活面板 URL 隔离", () => {
+  it("Track 1B: TroubleshootWorkbench 参数编解码、自由文本零同步与保活面板 URL 隔离", () => {
     const preserve = new URLSearchParams("fromPage=ai-core&fromAnchor=双缓冲流水");
-    const aicoreParams = buildAiCoreQueryParams(
-      {
-        arch: "950",
-        doubleBuffer: true,
-        fuseAddRmsNorm: false,
-        quantFormat: "w8a8_dynamic",
-        outlierCh64: 21.5,
-      },
-      preserve,
-    );
-    expect(aicoreParams.get("tab")).toBe("aicore");
-    expect(aicoreParams.get("fromPage")).toBe("ai-core");
-    expect(aicoreParams.get("fromAnchor")).toBe("双缓冲流水");
-    expect(parseAiCoreQueryParams(aicoreParams)).toEqual({
-      arch: "950",
-      doubleBuffer: true,
-      fuseAddRmsNorm: false,
-      quantFormat: "w8a8_dynamic",
-      outlierCh64: 21.5,
-    });
-    expect(
-      parseAiCoreQueryParams(new URLSearchParams("arch=910a_fake&db=2&fuse=yes&quant=int4_fake&outlier=999")),
-    ).toEqual({});
-    expect(parseAiCoreQueryParams(new URLSearchParams("outlier=1e400"))).toEqual({});
-    expect(parseAiCoreQueryParams(new URLSearchParams("outlier=0.2"))).toEqual({});
 
     // Troubleshoot: exact fixture match only; custom free-text log never produces fixture ID
     const firstFixture = TROUBLESHOOT_FIXTURES[0]!;
@@ -894,7 +867,7 @@ describe("workbenchHandoff 跨工具交接、白名单参数与脱敏快照", ()
       numKvHeads: 8,
       headDim: 128,
     });
-    expect(await copyTextToClipboard("http://localhost/#/tools?tab=aicore")).toBe(false);
+    expect(await copyTextToClipboard("http://localhost/#/tools?tab=troubleshoot")).toBe(false);
 
     // Wave 3 prep: Doctor fromVer round-trip & wargame controlled tab sync
     const radarLink = buildDoctorShareLink({

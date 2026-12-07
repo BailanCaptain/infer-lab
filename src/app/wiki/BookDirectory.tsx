@@ -172,7 +172,6 @@ const PAGE_2D_SANDBOX_IDS: ReadonlySet<string> = new Set([
   "speculative-decoding",
   "acl-graph",
   "roofline-and-metrics",
-  "ai-core",
   "kv-cache-memory-profiling",
   "kv-cache",
   "gqa",

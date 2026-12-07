@@ -19,11 +19,6 @@ export const KNOWN_WIKI_TOOLS = {
     defaultTab: "troubleshoot",
     allowedModes: ["logs", "timeline", "full"] as const,
   },
-  "aicore-lab": {
-    title: "昇腾 AI Core 算子实验室",
-    defaultTab: "aicore",
-    allowedModes: ["single", "full"] as const,
-  },
   "formula-ruler": {
     title: "随文活体算例标尺",
     defaultTab: "calculator",

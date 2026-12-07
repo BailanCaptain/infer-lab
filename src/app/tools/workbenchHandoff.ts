@@ -1,4 +1,3 @@
-import { type AiCoreArch, OUTLIER_RANGE, type QuantFormatId } from "../../sim/aicore/matmulRmsScenario";
 import {
   DOCTOR_PRESETS,
   FULL_SINGLE_DOCTOR_PRESETS,
@@ -152,8 +151,6 @@ const ALLOWED_DOCTOR_HINTS = new Set<DoctorModelHintKey>([
   "glm-5-3-flash",
 ]);
 const ALLOWED_DOCTOR_PRESETS = new Set<string>(DOCTOR_PRESETS.map((p) => p.id));
-const ALLOWED_AICORE_ARCHS = new Set<AiCoreArch>(["910b", "950"]);
-const ALLOWED_AICORE_QUANTS = new Set<QuantFormatId>(["mxfp8", "w8a8_dynamic", "per_tensor_int8"]);
 const ALLOWED_TROUBLESHOOT_PANELS = new Set<"logs" | "timeline">(["logs", "timeline"]);
 const ALLOWED_TROUBLESHOOT_FIXTURES = new Set<string>(TROUBLESHOOT_FIXTURES.map((f) => f.id));
 const ALLOWED_TIMELINE_SCENARIOS = new Set<TimelineScenarioId>(TIMELINE_SCENARIOS.map((s) => s.id));
@@ -169,7 +166,7 @@ function sanitizeWikiBackAnchor(rawAnchor: string | null | undefined): string | 
   return clean;
 }
 
-export type WorkbenchTabId = "calculator" | "doctor" | "troubleshoot" | "aicore" | "wargame";
+export type WorkbenchTabId = "calculator" | "doctor" | "troubleshoot" | "wargame";
 
 export function preserveWikiBackParams(target: URLSearchParams, preserve?: URLSearchParams): void {
   if (!preserve) return;
@@ -1277,71 +1274,6 @@ export function buildDoctorShareLink(
     };
   }
   return { ok: true, url, params, redactionCount, usesPresetOnly: Boolean(matchedPresetId) };
-}
-
-export const AICORE_SHARE_QUERY_KEYS = ["arch", "db", "fuse", "quant", "outlier"] as const;
-
-export function hasExplicitAiCoreQueryParams(params?: URLSearchParams): boolean {
-  if (!params) return false;
-  return AICORE_SHARE_QUERY_KEYS.some((k) => params.has(k));
-}
-
-export interface AiCoreQueryOverrides {
-  arch?: AiCoreArch | undefined;
-  doubleBuffer?: boolean | undefined;
-  fuseAddRmsNorm?: boolean | undefined;
-  quantFormat?: QuantFormatId | undefined;
-  outlierCh64?: number | undefined;
-}
-
-export function parseAiCoreQueryParams(params: URLSearchParams): AiCoreQueryOverrides {
-  const out: AiCoreQueryOverrides = {};
-  const arch = params.get("arch")?.trim() as AiCoreArch | undefined;
-  if (arch && ALLOWED_AICORE_ARCHS.has(arch)) out.arch = arch;
-
-  const db = params.get("db")?.trim();
-  if (db === "1") out.doubleBuffer = true;
-  else if (db === "0") out.doubleBuffer = false;
-
-  const fuse = params.get("fuse")?.trim();
-  if (fuse === "1") out.fuseAddRmsNorm = true;
-  else if (fuse === "0") out.fuseAddRmsNorm = false;
-
-  const quant = params.get("quant")?.trim() as QuantFormatId | undefined;
-  if (quant && ALLOWED_AICORE_QUANTS.has(quant)) out.quantFormat = quant;
-
-  const outlierRaw = params.get("outlier")?.trim();
-  if (outlierRaw && /^\d+(?:\.\d+)?$/.test(outlierRaw)) {
-    const val = Number(outlierRaw);
-    if (Number.isFinite(val) && val >= OUTLIER_RANGE.min && val <= OUTLIER_RANGE.max) {
-      out.outlierCh64 = Number(val.toFixed(1));
-    }
-  }
-  return out;
-}
-
-export function buildAiCoreQueryParams(
-  input: AiCoreQueryOverrides,
-  preserve?: URLSearchParams,
-): URLSearchParams {
-  const next = new URLSearchParams();
-  next.set("tab", "aicore");
-  preserveWikiBackParams(next, preserve);
-  if (input.arch && ALLOWED_AICORE_ARCHS.has(input.arch)) next.set("arch", input.arch);
-  if (input.doubleBuffer !== undefined) next.set("db", input.doubleBuffer ? "1" : "0");
-  if (input.fuseAddRmsNorm !== undefined) next.set("fuse", input.fuseAddRmsNorm ? "1" : "0");
-  if (input.quantFormat && ALLOWED_AICORE_QUANTS.has(input.quantFormat)) {
-    next.set("quant", input.quantFormat);
-  }
-  if (
-    input.outlierCh64 !== undefined &&
-    Number.isFinite(input.outlierCh64) &&
-    input.outlierCh64 >= OUTLIER_RANGE.min &&
-    input.outlierCh64 <= OUTLIER_RANGE.max
-  ) {
-    next.set("outlier", String(Number(input.outlierCh64.toFixed(1))));
-  }
-  return next;
 }
 
 export const TROUBLESHOOT_SHARE_QUERY_KEYS = ["panel", "fixture", "scenario", "step"] as const;

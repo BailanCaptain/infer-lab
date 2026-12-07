@@ -7,14 +7,12 @@ import {
   resolveToolDeepLink,
   V030_VERIFIED_TAG,
 } from "../../content/wiki/toolDeeplinks";
-import { ASCEND_910B3_MEASURED_BENCHMARKS, SCHEMATIC_TIMING_BADGE } from "../../sim/aicore/matmulRmsScenario";
 import { ASCEND_KNOB_CATALOG } from "../../sim/knobs";
 import { SCHEMATIC_TRACE_BADGE_TEXT } from "../../sim/troubleshoot/timelineSandbox";
 import { WARGAME_SCENARIOS } from "../../sim/wargame/scenarios";
 import { AppShell } from "../AppShell";
 import { ToolsPage, ToolTabErrorBoundary } from "../pages/ToolsPage";
 import { WikiToolBlock } from "../wiki/WikiToolBlock";
-import { AiCoreLabView } from "./AiCoreLabView";
 import { ConfigDoctorView, extractNormalizedCliModel } from "./ConfigDoctorView";
 import {
   DeployCalculatorView,
@@ -193,58 +191,6 @@ describe("Wave 3/4 interactive tools SSR & honest deep-link gate", () => {
     expect(fullTimelineHtml).toContain(SCHEMATIC_TRACE_BADGE_TEXT);
   });
 
-  it("renders aicore-lab in single and full modes with permanent schematic timing badge outside RouterProvider", () => {
-    const singleHtml = renderToStaticMarkup(
-      createElement(WikiToolBlock, {
-        source: "tool: aicore-lab\nmode: single\ntitle: AI Core 算子实验室\nsummary: 观察 910B vs 950 泳道",
-      }),
-    );
-    expect(singleHtml).toContain('data-testid="wiki-tool-aicore-lab"');
-    expect(singleHtml).toContain('data-testid="aicore-lab-view"');
-    expect(singleHtml).toContain('data-mode="single"');
-    expect(singleHtml).toContain('data-testid="aicore-schematic-badge"');
-    expect(singleHtml).toContain(SCHEMATIC_TIMING_BADGE);
-    expect(singleHtml).toContain("#/tools?tab=aicore");
-    expect(singleHtml).not.toContain('data-testid="aicore-buffer-inspector"');
-
-    const fullHtml = renderToStaticMarkup(
-      createElement(WikiToolBlock, {
-        source: "tool: aicore-lab\nmode: full",
-      }),
-    );
-    expect(fullHtml).toContain('data-testid="wiki-tool-aicore-lab"');
-    expect(fullHtml).toContain('data-testid="aicore-lab-view"');
-    expect(fullHtml).toContain('data-mode="full"');
-    expect(fullHtml).toContain('data-testid="aicore-schematic-badge"');
-    expect(fullHtml).toContain(SCHEMATIC_TIMING_BADGE);
-    expect(fullHtml).toContain('data-testid="aicore-buffer-inspector"');
-    expect(fullHtml).toContain('data-testid="aicore-gm-table-section"');
-    expect(fullHtml).toContain('data-testid="aicore-measured-910b3-section"');
-    expect(fullHtml).toContain(ASCEND_910B3_MEASURED_BENCHMARKS.title);
-    expect(fullHtml).toContain("M=2048, K=4096, N=4096");
-    expect(fullHtml).toContain("63.58µs");
-    expect(fullHtml).toContain("Vec 74.6% / MTE2 18.6%");
-    expect(fullHtml).toContain("256.61µs");
-    expect(fullHtml).toContain("Cube util 96.9%");
-    expect(fullHtml).toContain("MAC 95.4% 与 MTE2 82.4% 流水重叠");
-    expect(fullHtml).toContain("31.79µs");
-    expect(fullHtml).toContain("MIX_AIC / 20+20");
-    expect(fullHtml).toContain("195.61µs");
-    expect(fullHtml).toContain("1.312x");
-    expect(fullHtml).toContain("1.128x");
-    expect(fullHtml).toContain("70.57µs");
-    expect(fullHtml).toContain("hcom_allReduce_");
-    expect(fullHtml).toContain("523.88µs");
-    expect(fullHtml).toContain("665.47µs");
-    expect(fullHtml).toContain("通信矩阵边样本带宽 17.63~17.93 GB/s");
-    expect(fullHtml).toContain("71.02µs");
-    expect(ASCEND_910B3_MEASURED_BENCHMARKS.rawSources).toEqual([
-      "raw:sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md#L260-L292",
-      "raw:sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md#L935-L950",
-    ]);
-    expect(fullHtml).toContain('data-testid="tool-deeplink-ai-core"');
-  });
-
   it("enforces honest legacy-baseline badge on archive snapshots and omits it on all Stage-2 verified pages", () => {
     for (const legacyId of ["glm-5-3-flash-baseline"]) {
       const html = renderToStaticMarkup(createElement(ToolDeepLinkById, { pageId: legacyId }));
@@ -278,7 +224,7 @@ describe("Wave 3/4 interactive tools SSR & honest deep-link gate", () => {
     }
   });
 
-  it("renders AppShell + ToolsPage via StaticRouterProvider for all four workbench tabs", async () => {
+  it("renders AppShell + ToolsPage via StaticRouterProvider for the core workbench tabs and legacy ?tab=aicore fallback", async () => {
     const handler = createStaticHandler([
       {
         path: "/",
@@ -340,15 +286,11 @@ describe("Wave 3/4 interactive tools SSR & honest deep-link gate", () => {
     expect(troubleshootHtml).toContain('data-testid="troubleshoot-ask-assistant"');
     expect(troubleshootHtml).toContain('data-testid="handoff-to-reconcile"');
 
-    const aicoreHtml = await renderTab("aicore");
-    expect(aicoreHtml).toContain('data-testid="tools-workbench"');
-    expect(aicoreHtml).toContain('data-testid="aicore-relocated-banner"');
-    expect(aicoreHtml).toContain('data-testid="aicore-lab-view"');
-    expect(aicoreHtml).toContain('data-mode="full"');
-    expect(aicoreHtml).toContain('data-testid="aicore-schematic-badge"');
-    expect(aicoreHtml).toContain(SCHEMATIC_TIMING_BADGE);
-    expect(aicoreHtml).toContain('data-testid="aicore-buffer-inspector"');
-    expect(aicoreHtml).toContain('data-testid="aicore-ask-assistant"');
+    // Removed legacy ?tab=aicore falls back cleanly to calculator
+    const fallbackHtml = await renderTab("aicore");
+    expect(fallbackHtml).toContain('data-testid="tools-workbench"');
+    expect(fallbackHtml).toContain('data-testid="deploy-calculator-view"');
+    expect(fallbackHtml).not.toContain('data-testid="aicore-lab-view"');
   });
 
   it("enforces human-first framing, progressive disclosure, honest doctor verdict, and full share-URL restoration", async () => {
@@ -426,13 +368,6 @@ describe("Wave 3/4 interactive tools SSR & honest deep-link gate", () => {
     expect(troubleshootHtml).toContain("清空并粘贴你的真实日志");
     expect(troubleshootHtml).not.toContain("Panel A");
     expect(troubleshootHtml).not.toContain("Panel B");
-
-    // 5. AI Core lab plain-Chinese guide strip + byte table collapsed by default
-    const aicoreHtml = await renderUrl("http://localhost/tools?tab=aicore");
-    expect(aicoreHtml).toContain('data-testid="aicore-guide-strip"');
-    expect(aicoreHtml).toContain('data-testid="aicore-gm-table-section"');
-    expect(aicoreHtml).toContain("展开完整字节账本");
-    expect(aicoreHtml).not.toContain('data-testid="aicore-gm-row-');
   });
 
   it("handles default-vs-override details auto-open, customModel share links, CLI model extraction, and tab ErrorBoundary", async () => {
@@ -523,26 +458,26 @@ describe("Wave 3/4 interactive tools SSR & honest deep-link gate", () => {
     const derived = ToolTabErrorBoundary.getDerivedStateFromError(new Error("ChunkLoadError: timeout"));
     expect(derived).toEqual({ hasError: true, errorMessage: "ChunkLoadError: timeout" });
     const firstBoundary = new ToolTabErrorBoundary({
-      tabId: "aicore",
-      activeTab: "aicore",
-      tabLabel: "芯片算子沙盘",
+      tabId: "troubleshoot",
+      activeTab: "troubleshoot",
+      tabLabel: "分析报错日志（在线排障）",
       retryCount: 0,
       onRetry: () => {},
       children: null,
     });
     firstBoundary.state = derived;
     const firstFallbackHtml = renderToStaticMarkup(firstBoundary.render());
-    expect(firstFallbackHtml).toContain('data-testid="tools-tab-error-aicore"');
-    expect(firstFallbackHtml).toContain('data-testid="tools-tab-retry-aicore"');
-    expect(firstFallbackHtml).toContain('data-testid="tools-tab-reload-aicore"');
+    expect(firstFallbackHtml).toContain('data-testid="tools-tab-error-troubleshoot"');
+    expect(firstFallbackHtml).toContain('data-testid="tools-tab-retry-troubleshoot"');
+    expect(firstFallbackHtml).toContain('data-testid="tools-tab-reload-troubleshoot"');
     expect(firstFallbackHtml).toContain("重新加载此工具");
     expect(firstFallbackHtml).toContain("完整刷新此页恢复");
     expect(firstFallbackHtml).toContain("ChunkLoadError: timeout");
 
     const repeatedBoundary = new ToolTabErrorBoundary({
-      tabId: "aicore",
-      activeTab: "aicore",
-      tabLabel: "芯片算子沙盘",
+      tabId: "troubleshoot",
+      activeTab: "troubleshoot",
+      tabLabel: "分析报错日志（在线排障）",
       retryCount: 1,
       onRetry: () => {},
       children: null,
@@ -550,7 +485,9 @@ describe("Wave 3/4 interactive tools SSR & honest deep-link gate", () => {
     repeatedBoundary.state = derived;
     const repeatedFallbackHtml = renderToStaticMarkup(repeatedBoundary.render());
     expect(repeatedFallbackHtml).toContain("模块初始化重试仍失败");
-    expect(repeatedFallbackHtml).toContain('class="wt-assistant-btn" data-testid="tools-tab-reload-aicore"');
+    expect(repeatedFallbackHtml).toContain(
+      'class="wt-assistant-btn" data-testid="tools-tab-reload-troubleshoot"',
+    );
 
     // 5. Split-stage Roofline SVG (static W8A8 MoE: Prefill INT8 640 TOPS / ridge 400 vs Decode BF16 320 TFLOPS / ridge 200)
     const splitRooflineHtml = await renderUrl(
@@ -598,7 +535,7 @@ describe("Wave 3/4 interactive tools SSR & honest deep-link gate", () => {
     expect(infSsrHtml).not.toContain('data-testid="calc-verdict-strip"');
   });
 
-  it("Track 1B: restores Doctor/AiCore/Troubleshoot deep links via SSR, escapes XSS in cmd, preserves fromPage/fromAnchor, and isolates inactive/embedded views", async () => {
+  it("Track 1B: restores Doctor/Troubleshoot deep links via SSR, escapes XSS in cmd, preserves fromPage/fromAnchor, and isolates inactive/embedded views", async () => {
     const handler = createStaticHandler([
       {
         path: "/",
@@ -630,18 +567,7 @@ describe("Wave 3/4 interactive tools SSR & honest deep-link gate", () => {
     expect(doctorShareHtml).not.toContain("<script>alert(1)</script>");
     expect(doctorShareHtml).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
 
-    // 2. AiCoreLab full URL parameter restoration + share & reset buttons
-    const aicoreShareHtml = await renderUrl(
-      "http://localhost/tools?tab=aicore&arch=950&db=1&fuse=1&quant=w8a8_dynamic&outlier=20.5&fromPage=ai-core&fromAnchor=双缓冲",
-    );
-    expect(aicoreShareHtml).toContain('data-arch="950"');
-    expect(aicoreShareHtml).toContain("Ping / Pong 双槽重叠");
-    expect(aicoreShareHtml).toContain("20.5");
-    expect(aicoreShareHtml).toContain('data-testid="aicore-copy-share-link"');
-    expect(aicoreShareHtml).toContain('data-testid="aicore-reset-defaults"');
-    expect(aicoreShareHtml).toContain("返回主章节 · ai-core");
-
-    // 3. TroubleshootWorkbench timeline scenario + step=1 (counterfactual) restoration + copy button
+    // 2. TroubleshootWorkbench timeline scenario + step=1 (counterfactual) restoration + copy button
     const tsShareHtml = await renderUrl(
       "http://localhost/tools?tab=troubleshoot&panel=timeline&scenario=kv-preemption-storm&step=1&fromPage=hccl-buffer",
     );
@@ -650,14 +576,10 @@ describe("Wave 3/4 interactive tools SSR & honest deep-link gate", () => {
     expect(tsShareHtml).toContain('data-testid="troubleshoot-copy-share-link"');
     expect(tsShareHtml).toContain("返回主章节 · hccl-buffer");
 
-    // 4. Inactive (isActive=false) and embedded (embedded=true) views strictly ignore searchParams
+    // 3. Inactive (isActive=false) and embedded (embedded=true) views strictly ignore searchParams
     const foreignParams = new URLSearchParams(
-      `tab=aicore&arch=950&db=1&topology=pd&cmd=${encodedCmd}&panel=timeline&step=1`,
+      `tab=calculator&topology=pd&cmd=${encodedCmd}&panel=timeline&step=1`,
     );
-    const inactiveAiCoreHtml = renderToStaticMarkup(
-      createElement(AiCoreLabView, { mode: "full", isActive: false, searchParams: foreignParams }),
-    );
-    expect(inactiveAiCoreHtml).toContain('data-arch="910b"');
     const embeddedDoctorHtml = renderToStaticMarkup(
       createElement(ConfigDoctorView, { mode: "full", embedded: true, searchParams: foreignParams }),
     );

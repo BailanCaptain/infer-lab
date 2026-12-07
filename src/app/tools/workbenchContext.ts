@@ -5,7 +5,7 @@ import type { AscendCalcCardId } from "../../sim/modelspec/deployCalculator";
 import type { AscendFamily, AscendTargetVersion } from "../../sim/rules";
 import { cardIdToHardwareFamily } from "./workbenchHandoff";
 
-export type WorkbenchRouteTab = "calculator" | "doctor" | "knobs" | "troubleshoot" | "wargame" | "aicore";
+export type WorkbenchRouteTab = "calculator" | "doctor" | "knobs" | "troubleshoot" | "wargame";
 
 /** 全站入门标尺默认上下文（Qwen3-8B @ Atlas A2），用于参数页着陆与空白调优态 */
 export const BASELINE_KNOB_CONTEXT: KnobSandboxContext = {

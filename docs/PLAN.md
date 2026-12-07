@@ -4,7 +4,7 @@
 
 - **单入口开场首页（`/` 与 `/#/home`）**：服务器城市 3D 背景 + 「开始阅读」主入口，直达 `/#/wiki` 知识主站（`/#/archive/home` 保留历史兼容）。
 - **知识库主章节（`/#/wiki`）**：由 `src/content/wiki/toc.ts` 统一编排 `01..12` 共 12 个主题目录（206 篇正式页：87 篇概念页、62 篇特性页、49 篇参数页、7 篇来源档案、1 篇 PR 档案），覆盖模型结构、推理过程、KV Cache、调度、vLLM / vLLM-Ascend V1 架构、昇腾硬件、分布式并行、量化、投机解码、分离式部署与实机性能诊断。
-- **「部署与排障」三站式工作台与实战闯关（`/#/tools`）**：顶部共享机器上下文（版本 / 卡型 / 模型）+ 万能粘贴分流 + 8 例真实病历一键载入，按上线顺序收敛为「① 算容量（`DeployCalculator`）→ ② 配参与体检（`ConfigDoctor` 审命令 ↔ `AscendKnobRadar` 95 项调优开关）→ ③ 查故障（`TroubleshootWorkbench`）」三站主链，右侧独立「🏆 故障实战闯关（`IncidentWarGame`，8 关）」；`AiCoreLab` 归位至 `ai-core` 概念页与 `/#/hardware` 硬件探索工具栏（`?tab=aicore` 兼容旧链）；页内嵌 6 模式交互公式尺 `FormulaRuler` 与 3D 整机部署透视双向深链互通。
+- **「部署与排障」三站式工作台与实战闯关（`/#/tools`）**：顶部共享机器上下文（版本 / 卡型 / 模型）+ 万能粘贴分流 + 8 例真实病历一键载入，按上线顺序收敛为「① 算容量（`DeployCalculator`）→ ② 配参与体检（`ConfigDoctor` 审命令 ↔ `AscendKnobRadar` 95 项调优开关）→ ③ 查故障（`TroubleshootWorkbench`）」三站主链，右侧独立「🏆 故障实战闯关（`IncidentWarGame`，8 关）」；页内嵌 6 模式交互公式尺 `FormulaRuler` 与 3D 整机部署透视双向深链互通。
 - **双层视觉与交互 2D / 3D**：静态图共 715 张，采用 Edition-A 暖矿物色系（47 张透明去底 `PLATE` 立体剖面/趣味微缩场景插画 + 因景制宜 `FIG` 机制矢量图，其中 8 张绑定 SHA-256 指纹升级为精选页内 2D 交互沙盘）；14 篇核心页共 16 处通过 `wiki-scene` 内嵌交互 3D 场景，模型与硬件 3D 探索作为辅助观察入口。
 
 ## 二、版本与标尺契约

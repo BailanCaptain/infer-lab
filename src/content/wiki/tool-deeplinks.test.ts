@@ -3,7 +3,6 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import matter from "gray-matter";
 import { describe, expect, it } from "vitest";
-import { AICORE_LAB_WIKI_PAGE_IDS } from "../../sim/aicore/matmulRmsScenario";
 import { DOCTOR_RULE_WIKI_LINKS, getAllDoctorWikiRefs } from "../../sim/doctor/configDoctor";
 import {
   FULL_SINGLE_DOCTOR_PRESETS,
@@ -345,7 +344,7 @@ describe("Honest Tool Deep-Link Manifest & Badge Gate", () => {
     }
   });
 
-  it("enforces Wave-4 cross-engine contract: troubleshoot-workbench, aicore-lab, and troubleshooting/rfork manifest pages are 100% registered", () => {
+  it("enforces Wave-4 cross-engine contract: troubleshoot-workbench and troubleshooting/rfork manifest pages are 100% registered", () => {
     // 1. Newly registered Wave-4 troubleshooting & RFork pages resolve cleanly and dynamically match registry verified status.
     const wave4ManifestPages = [
       "inference-troubleshooting",
@@ -401,16 +400,6 @@ describe("Honest Tool Deep-Link Manifest & Badge Gate", () => {
         ).toBe(true);
         expect(resolveToolDeepLink(pageId).href).toMatch(/^#\/wiki\/[a-z0-9-]+$/);
       }
-    }
-
-    // 3. Every wikiPageId referenced by aicore-lab is registered.
-    expect(AICORE_LAB_WIKI_PAGE_IDS.length).toBeGreaterThanOrEqual(5);
-    for (const pageId of AICORE_LAB_WIKI_PAGE_IDS) {
-      expect(
-        isRegisteredToolDeepLink(pageId),
-        `AiCoreLab wikiPageId "${pageId}" must be in TOOL_DEEPLINK_MANIFEST`,
-      ).toBe(true);
-      expect(resolveToolDeepLink(pageId).href).toMatch(/^#\/wiki\/[a-z0-9-]+$/);
     }
   });
 });

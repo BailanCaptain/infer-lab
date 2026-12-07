@@ -160,15 +160,6 @@ file: aicore-fig-pipeline-myths
 
 对照上图时间轴，进入稳态拍 `T3` 后，三段流水得以并行推进的前提是输入队列（`VECIN`）与输出队列（`VECOUT`）各自持有独立的 `Ping / Pong` 槽位。若复用同一槽位，也必须由 `TQue` 与硬件事件严格保证“块 0 写出并释放”先于“块 2 覆写”。但开启双缓冲有两条硬边界：① **片上空间减半**，若单块被迫切得过碎，指令与同步开销反而抬头；② **不突破物理屋顶**，双缓冲只能掩盖串行气泡、推近 [Roofline](roofline-and-metrics.md) 上界，无法让峰值算力翻倍。
 
-你可以在下方的交互实验室中切换分块与双缓冲，直接观察低比特矩阵乘与后继 AddRMSNorm 在 `AIC / AIV` 各级缓冲泳道上的气泡消长：
-
-```wiki-tool
-tool: aicore-lab
-mode: single
-title: 昇腾 AI Core 算子与流水线实验室
-summary: 观察低比特矩阵乘与后继 AddRMSNorm 在 AIC / AIV 各级片上缓冲与搬运泳道上的流水重叠
-```
-
 ## 耦合与分离架构，改变了哪一处交接？
 
 **耦合架构把 Cube 与 Vector 收在同一核心内组织；分离架构则拆成独立的 `AIC`（矩阵核）与 `AIV`（向量核），各自拥有独立的 Scalar 控制单元与指令流。** 在 910B（Atlas A2）及同源分离组织的 Atlas A3 上，按 CANN 8.0.RC2 架构规范，`AIC` 的典型数据链是 `GM → L1 → L0A/L0B → Cube → L0C → FixPipe → GM`（`FixPipe` 也可选择写回矩阵侧 `L1`），`AIV` 则是 `GM → UB → Vector → UB → GM`。**注意 `FixPipe` 写回 `AIC` 的 `L1` 并不等于写进 `AIV` 的 `UB`**，跨核交接仍须走核外 `GM / L2` 并做跨核同步。

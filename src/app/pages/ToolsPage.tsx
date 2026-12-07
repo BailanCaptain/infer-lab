@@ -20,7 +20,6 @@ import { importDeployScripts } from "../../sim/modelspec/scriptImporter";
 import { isAscendTargetVersion } from "../../sim/rules";
 import type { WarGameScenario } from "../../sim/wargame/scenarios";
 import { WARGAME_SCENARIOS } from "../../sim/wargame/scenarios";
-import type { AiCoreLabViewProps } from "../tools/AiCoreLabView";
 import type { AscendKnobRadarViewProps } from "../tools/AscendKnobRadarView";
 import type { ConfigDoctorViewProps } from "../tools/ConfigDoctorView";
 import type { DeployCalculatorViewProps } from "../tools/DeployCalculatorView";
@@ -90,11 +89,6 @@ const loadTroubleshootWorkbenchView = async (): Promise<{
   return { default: TroubleshootWorkbenchView };
 };
 
-const loadAiCoreLabView = async (): Promise<{ default: ComponentType<AiCoreLabViewProps> }> => {
-  const { AiCoreLabView } = await import("../tools/AiCoreLabView");
-  return { default: AiCoreLabView };
-};
-
 const loadIncidentWarGameView = async (): Promise<{ default: ComponentType<IncidentWarGameViewProps> }> => {
   const { IncidentWarGameView } = await import("../tools/IncidentWarGameView");
   return { default: IncidentWarGameView };
@@ -110,7 +104,6 @@ const LazyConfigDoctorView = createLazyView<ConfigDoctorViewProps>(loadConfigDoc
 const LazyTroubleshootWorkbenchView = createLazyView<TroubleshootWorkbenchViewProps>(
   loadTroubleshootWorkbenchView,
 );
-const LazyAiCoreLabView = createLazyView<AiCoreLabViewProps>(loadAiCoreLabView);
 const LazyIncidentWarGameView = createLazyView<IncidentWarGameViewProps>(loadIncidentWarGameView);
 const LazyKnobRadarView = createLazyView<AscendKnobRadarViewProps>(loadKnobRadarView);
 
@@ -212,13 +205,7 @@ export class ToolTabErrorBoundary extends Component<ToolTabErrorBoundaryProps, T
 
 function resolveToolTab(raw: string | null): ActiveToolTab {
   if (raw === "radar") return "knobs";
-  if (
-    raw === "doctor" ||
-    raw === "troubleshoot" ||
-    raw === "aicore" ||
-    raw === "wargame" ||
-    raw === "knobs"
-  ) {
+  if (raw === "doctor" || raw === "troubleshoot" || raw === "wargame" || raw === "knobs") {
     return raw;
   }
   return "calculator";
@@ -242,7 +229,6 @@ export function ToolsPage() {
     calculator: 0,
     doctor: 0,
     troubleshoot: 0,
-    aicore: 0,
     wargame: 0,
     knobs: 0,
   });
@@ -265,10 +251,6 @@ export function ToolsPage() {
         ? LazyTroubleshootWorkbenchView
         : createLazyView(loadTroubleshootWorkbenchView),
     [retryNonce.troubleshoot],
-  );
-  const AiCoreView = useMemo(
-    () => (retryNonce.aicore === 0 ? LazyAiCoreLabView : createLazyView(loadAiCoreLabView)),
-    [retryNonce.aicore],
   );
   const WarGameView = useMemo(
     () => (retryNonce.wargame === 0 ? LazyIncidentWarGameView : createLazyView(loadIncidentWarGameView)),
@@ -703,36 +685,6 @@ export function ToolsPage() {
                 onNavigateToDoctor={() => navigateToTab("doctor")}
                 onNavigateToKnobs={() => navigateToTab("knobs")}
                 onNavigateToWarGame={(caseId) => navigateToTab("wargame", { case: caseId }, true)}
-              />
-            </Suspense>
-          </ToolTabErrorBoundary>
-        </div>
-      )}
-
-      {isTabMounted("aicore") && (
-        <div className="wt-workbench-pane" hidden={activeTab !== "aicore"}>
-          <ToolTabErrorBoundary
-            tabId="aicore"
-            activeTab={activeTab}
-            tabLabel="芯片算子沙盘（微观原理演示 · AI Core）"
-            retryCount={retryNonce.aicore}
-            onRetry={() => bumpRetry("aicore")}
-          >
-            <Suspense
-              fallback={
-                <div className="wt-pane-loading" role="status">
-                  正在加载「芯片算子沙盘（微观原理演示）」…
-                </div>
-              }
-            >
-              <AiCoreView
-                mode="full"
-                isActive={activeTab === "aicore"}
-                searchParams={searchParams}
-                locationKey={location.key}
-                onUpdateSearchParams={(params, opts) => handleUpdateTabSearchParams("aicore", params, opts)}
-                title="芯片算子沙盘（微观原理演示 · AI Core）"
-                summary="配合硬件章节理解底层原理：切换双缓冲、算子融合与 910B/950 架构，直观观察数据搬运怎样省显存带宽、以及离群值如何影响量化精度。"
               />
             </Suspense>
           </ToolTabErrorBoundary>

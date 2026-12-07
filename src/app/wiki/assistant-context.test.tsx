@@ -88,10 +88,10 @@ describe("WikiAssistantProvider & WikiToolBlock", () => {
             },
           },
         },
-        "```wiki-tool\ntool: aicore-lab\nmode: single\n```",
+        "```wiki-tool\ntool: deploy-calculator\nmode: minimal\n```",
       ),
     );
-    expect(roundTrip).toContain('data-testid="wiki-tool-aicore-lab"');
+    expect(roundTrip).toContain('data-testid="wiki-tool-deploy-calculator"');
   });
 
   it("does not replay stale open state across WikiPanel unmount/remount and resets panel when inactive", () => {

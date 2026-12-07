@@ -111,11 +111,6 @@ export default defineConfig({
               test: /[\\/]src[\\/]sim[\\/]troubleshoot[\\/]/,
               priority: 20,
             },
-            {
-              name: "sim-aicore",
-              test: /[\\/]src[\\/]sim[\\/]aicore[\\/]/,
-              priority: 20,
-            },
           ],
         },
       },

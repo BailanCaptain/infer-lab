@@ -141,45 +141,13 @@ test("1. /#/wiki 主目录首屏四宫格工作台入口（1440×900 与 359×84
   await expect(page.getByTestId("landing-tool-calculator")).toBeVisible();
   await expect(page.getByTestId("landing-tool-doctor")).toBeVisible();
   await expect(page.getByTestId("landing-tool-troubleshoot")).toBeVisible();
-  await expect(page.getByTestId("landing-tool-aicore")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: join(EVIDENCE_DIR, "01-wiki-hub-four-labs.png") });
 
   await page.setViewportSize({ width: 359, height: 844 });
   await expect(page.getByTestId("wiki-landing-tools")).toBeVisible();
   await expect(page.getByTestId("landing-tool-troubleshoot")).toBeVisible();
-  await expect(page.getByTestId("landing-tool-aicore")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  expect(errors).toEqual([]);
-});
-
-test("2. /#/wiki/ai-core 内嵌 aicore-lab (mode: single) 真实交互与 SVG 零越界", async ({ page }) => {
-  const errors = attachErrorCollector(page);
-  await page.setViewportSize({ width: 1440, height: 900 });
-
-  await page.goto("/#/wiki/ai-core");
-  const wrapper = page.getByTestId("wiki-tool-aicore-lab");
-  await expect(wrapper).toBeVisible();
-  await expect(wrapper).not.toHaveClass(/wiki-tool-placeholder/);
-
-  const lab = wrapper.getByTestId("aicore-lab-view");
-  await expect(lab).toHaveAttribute("data-mode", "single");
-  await expect(lab.getByTestId("aicore-schematic-badge")).toContainText("示意相对时序 · 非 msprof 实测周期");
-
-  await lab.scrollIntoViewIfNeeded();
-  await assertSvgTextsInsideViewBox(page, '[data-testid="aicore-lab-view"] svg', "ai-core embedded lab");
-
-  const aiBefore = await lab.getByTestId("aicore-ai-readout").textContent();
-  await lab.getByTestId("aicore-toggle-db").click();
-  await expect(lab.getByTestId("aicore-toggle-db")).toHaveAttribute("aria-pressed", "true");
-  expect(await lab.getByTestId("aicore-ai-readout").textContent()).toBe(aiBefore);
-
-  await lab.getByTestId("aicore-toggle-fuse").click();
-  await expect(lab.getByTestId("aicore-toggle-fuse")).toHaveAttribute("aria-pressed", "true");
-  expect(await lab.getByTestId("aicore-ai-readout").textContent()).not.toBe(aiBefore);
-  await expect(lab.getByTestId("aicore-gm-status")).toContainText("省");
-
-  await page.screenshot({ path: join(EVIDENCE_DIR, "02-embed-ai-core-lab.png") });
   expect(errors).toEqual([]);
 });
 
@@ -313,89 +281,5 @@ test("4. /#/tools?tab=troubleshoot Panel A 首错判定 + /metrics + 问答联�
 
   await view.getByTestId("schematic-swimlane-svg").scrollIntoViewIfNeeded();
   await page.screenshot({ path: join(EVIDENCE_DIR, "05-workbench-troubleshoot-timeline.png") });
-  expect(errors).toEqual([]);
-});
-
-test("5. /#/tools?tab=aicore 910B vs 950、Roofline 纵抬/右移、离群量化与 6 步缓冲检查器", async ({
-  page,
-}) => {
-  const errors = attachErrorCollector(page);
-  await page.setViewportSize({ width: 1440, height: 900 });
-
-  await page.goto("/#/tools?tab=aicore");
-  const lab = page.getByTestId("aicore-lab-view");
-  await expect(lab).toBeVisible();
-  await expect(lab).toHaveAttribute("data-mode", "full");
-  await expect(lab.getByTestId("aicore-schematic-badge")).toContainText("示意相对时序 · 非 msprof 实测周期");
-
-  const readDot = async () => {
-    const dot = lab.getByTestId("aicore-roofline-dot");
-    const cx = Number(await dot.getAttribute("cx"));
-    const cy = Number(await dot.getAttribute("cy"));
-    return { cx, cy };
-  };
-
-  // Baseline: 910B, db=off, fuse=off
-  const baseDot = await readDot();
-
-  // Ping-Pong ON -> STRICTLY vertical upward lift (same cx, smaller cy).
-  await lab.getByTestId("aicore-toggle-db").click();
-  const dbDot = await readDot();
-  expect(dbDot.cx).toBe(baseDot.cx);
-  expect(dbDot.cy).toBeLessThan(baseDot.cy);
-
-  // AddRMSNorm Fusion ON -> shifts cx strictly rightward.
-  await lab.getByTestId("aicore-toggle-fuse").click();
-  const fusedDot = await readDot();
-  expect(fusedDot.cx).toBeGreaterThan(baseDot.cx);
-
-  // Switch to Ascend 950 (L0C→UB direct) -> shifts cx further rightward.
-  await lab.getByTestId("aicore-arch-select").selectOption("950");
-  await expect(lab.getByTestId("aicore-arch-note")).toContainText("950");
-  await expect(lab.getByTestId("aicore-arch-note")).toContainText("L0C → UB");
-  const dot950 = await readDot();
-  expect(dot950.cx).toBeGreaterThan(fusedDot.cx);
-
-  // Outlier slider = 20 -> compare MXFP8 vs W8A8_DYNAMIC Group 0 error.
-  await lab.getByTestId("aicore-outlier-slider").fill("20");
-  const parseErrPct = async () => {
-    const txt = (await lab.getByTestId("aicore-quant-error-badge").textContent()) ?? "";
-    const m = /([\d.]+)%/.exec(txt);
-    return Number(m?.[1] ?? Number.NaN);
-  };
-  await lab.getByTestId("aicore-quant-select").selectOption("mxfp8");
-  const mxErr = await parseErrPct();
-  await lab.getByTestId("aicore-quant-select").selectOption("w8a8_dynamic");
-  const dynErr = await parseErrPct();
-  expect(mxErr).toBeLessThan(4);
-  expect(dynErr).toBeGreaterThan(mxErr);
-
-  // 6-step on-chip buffer residency inspector interaction.
-  const inspector = lab.getByTestId("aicore-buffer-inspector");
-  await expect(inspector).toBeVisible();
-  for (const stepNum of [1, 2, 3, 4, 5, 6]) {
-    await lab.getByTestId(`aicore-step-btn-${stepNum}`).click();
-    await expect(lab.getByTestId(`aicore-step-btn-${stepNum}`)).toHaveClass(/is-active/);
-  }
-  await lab.getByTestId("aicore-step-btn-4").click();
-  await expect(inspector).toContainText("L0C → UB");
-
-  // Verify zero SVG text viewBox overflow AND zero pairwise text collision in full mode (950 + 910B).
-  await assertSvgTextsInsideViewBox(page, '[data-testid="aicore-lab-view"] svg', "aicore full mode 950");
-  await assertSvgTextsNoPairwiseCollision(
-    page,
-    '[data-testid="aicore-buffer-topology-svg"]',
-    "aicore buffer topology 950",
-  );
-  await assertSvgTextsNoPairwiseCollision(page, '[data-testid="aicore-swimlane-svg"]', "aicore swimlane 950");
-
-  await page.screenshot({ path: join(EVIDENCE_DIR, "06-workbench-aicore-full.png"), fullPage: true });
-
-  await lab.getByTestId("aicore-arch-select").selectOption("910b");
-  await assertSvgTextsNoPairwiseCollision(
-    page,
-    '[data-testid="aicore-buffer-topology-svg"]',
-    "aicore buffer topology 910b",
-  );
   expect(errors).toEqual([]);
 });

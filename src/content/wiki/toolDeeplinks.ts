@@ -12,12 +12,7 @@ import { type RegistryEntry, resolveCanonicalPageId } from "./schema";
 export const LEGACY_BASELINE_BADGE_TEXT = "历史基线页（待更新）" as const;
 export const V030_VERIFIED_TAG = "releases/v0.30.0" as const;
 
-export type ToolDeepLinkOwner =
-  | "deploy-calculator"
-  | "config-doctor"
-  | "troubleshoot-workbench"
-  | "aicore-lab"
-  | "shared";
+export type ToolDeepLinkOwner = "deploy-calculator" | "config-doctor" | "troubleshoot-workbench" | "shared";
 
 export interface ToolDeepLinkManifestEntry {
   pageId: string;

@@ -463,30 +463,6 @@ export function ExperiencePage({ kind }: { kind: "model" | "hardware" }) {
             </div>
             <h1>{kind === "model" ? "模型探索" : "硬件探索"}</h1>
           </div>
-          {kind === "hardware" && (
-            <div className="experience-toolbar-controls">
-              <Link
-                to="/wiki/ai-core#昇腾-ai-core-算子与流水线实验室"
-                data-testid="experience-hardware-aicore-link"
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 6,
-                  padding: "6px 12px",
-                  borderRadius: 999,
-                  border: "1px solid var(--color-line)",
-                  background: "var(--color-surface-elevated)",
-                  color: "var(--color-ink)",
-                  fontSize: 13,
-                  fontWeight: 600,
-                  textDecoration: "none",
-                }}
-              >
-                <BookOpen size={14} aria-hidden="true" />
-                <span>AI Core 双缓冲与算子融合实验 →</span>
-              </Link>
-            </div>
-          )}
           {!isReady && outgoing && !isTimedOut && (
             <span className="experience-switch-pill" role="status" aria-live="polite">
               <span className="experience-loading-dot" aria-hidden="true" />

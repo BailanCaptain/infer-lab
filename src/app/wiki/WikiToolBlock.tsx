@@ -84,11 +84,6 @@ const LazyTroubleshootWorkbench = createLazyTool(async () => {
   return { default: WikiTroubleshootWorkbenchBlock };
 });
 
-const LazyAiCoreLab = createLazyTool(async () => {
-  const { WikiAiCoreLabBlock } = await import("../tools/AiCoreLabView");
-  return { default: WikiAiCoreLabBlock };
-});
-
 const LazyFormulaRuler = createLazyTool(async () => {
   const { WikiFormulaRulerBlock } = await import("../tools/FormulaRulerView");
   return { default: WikiFormulaRulerBlock };
@@ -107,13 +102,11 @@ const TOOL_REGISTRY = new Map<WikiToolId, LazyExoticComponent<ComponentType<Wiki
   ["deploy-calculator", LazyDeployCalculator],
   ["config-doctor", LazyConfigDoctor],
   ["troubleshoot-workbench", LazyTroubleshootWorkbench],
-  ["aicore-lab", LazyAiCoreLab],
   ["formula-ruler", LazyFormulaRuler],
   ["knob-radar", LazyKnobRadar],
 ]);
 
 const TOOL_MODE_LABELS: Readonly<Record<string, string>> = {
-  single: "单场景",
   full: "完整模式",
   "quick-screen": "快速摸底",
   minimal: "精简模式",

@@ -92,8 +92,8 @@ describe("CompiledHastView direct HAST renderer", () => {
       "```",
       "",
       "```wiki-tool",
-      "tool: aicore-lab",
-      "mode: single",
+      "tool: deploy-calculator",
+      "mode: minimal",
       "```",
       "",
       "```python",
@@ -160,7 +160,7 @@ describe("CompiledHastView direct HAST renderer", () => {
     expect(directHtml).toContain('class="wiki-mark-link"');
     expect(directHtml).toContain('class="wiki-mark-btn"');
     expect(directHtml).toContain('class="wiki-table-scroll"');
-    expect(directHtml).toContain('data-testid="wiki-tool-aicore-lab"');
+    expect(directHtml).toContain('data-testid="wiki-tool-deploy-calculator"');
     expect(directHtml).toContain('data-testid="wiki-source-check"');
     expect(directHtml).toContain('id="old-section-anchor"');
     expect(directHtml).toContain('id="user-content-fnref-1"');

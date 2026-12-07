@@ -6,10 +6,8 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Trophy,
-  Wrench,
 } from "lucide-react";
 import { useMemo, useState } from "react";
-import { Link } from "react-router";
 import { ASCEND_KNOB_CATALOG } from "../../sim/knobs";
 import { ASCEND_CALC_CARDS, type AscendCalcCardId } from "../../sim/modelspec/deployCalculator";
 import { MODEL_PRESETS } from "../../sim/modelspec/presets";
@@ -421,23 +419,6 @@ export function WorkbenchTopShell({
             <small className="wt-cmd-mode-sub">零命令直查 · 自动继承并行</small>
           </button>
         </nav>
-      )}
-
-      {/* Legacy ?tab=aicore notice banner */}
-      {activeTab === "aicore" && (
-        <div className="wt-handoff-banner" data-testid="aicore-relocated-banner" role="note">
-          <span>
-            <Wrench
-              size={14}
-              aria-hidden="true"
-              style={{ display: "inline", verticalAlign: "-2px", marginRight: 6 }}
-            />
-            「芯片算子沙盘」已归位至硬件概念章节，当前旧链接继续兼容可用。
-          </span>
-          <Link className="wt-open-workbench" to="/wiki/ai-core">
-            前往 AI Core 概念页完整阅读 →
-          </Link>
-        </div>
       )}
     </section>
   );

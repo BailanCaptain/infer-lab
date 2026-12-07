@@ -79,6 +79,10 @@ test.describe("Troubleshoot Workbench 3D Hardware Fault Replay", () => {
     await expect(line6).toHaveAttribute("data-highlighted", "true");
 
     // 5. Switch to pure EI0006 timeout fixture -> clears root-cause highlight
+    const fixturesDrawer = page.getByTestId("troubleshoot-all-fixtures-drawer");
+    if ((await fixturesDrawer.getAttribute("open")) === null) {
+      await fixturesDrawer.locator(":scope > summary").click();
+    }
     await page.getByTestId("troubleshoot-fixture-pure-hccl-timeout-no-primary").click();
     await expect(page.getByTestId("troubleshoot-3d-slot-0")).toHaveAttribute(
       "data-slot-state",

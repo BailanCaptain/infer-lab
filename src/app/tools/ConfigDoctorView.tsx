@@ -1378,6 +1378,7 @@ export function ConfigDoctorView({
     setCommandText(ret3d.commandText);
     setPrefillCommandText(ret3d.prefillCommandText);
     setDecodeCommandText(ret3d.decodeCommandText);
+    setHasIncomingUrlShareParams(true);
     const matched = matchExactDoctorPresetId({
       topology: ret3d.topology,
       commandText: ret3d.commandText,

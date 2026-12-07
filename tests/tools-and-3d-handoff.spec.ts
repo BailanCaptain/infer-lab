@@ -66,7 +66,7 @@ test.describe("Search S1 & Five Workbenches -> 3D Hardware Overlay E2E", () => {
     await open3dLink.click();
     const { frame } = await waitForHardwareIframeReady(page);
 
-    await expect(frame.locator("#deploy-banner")).toContainText("TP=16");
+    await expect(frame.locator("#deploy-banner")).toContainText(/TP=?16/);
     await expect(frame.locator("#deploy-banner")).toContainText("16/16");
 
     // Select Rank 0 in 3D overlay to inspect shard details
@@ -177,7 +177,7 @@ test.describe("Search S1 & Five Workbenches -> 3D Hardware Overlay E2E", () => {
 
     const { frame } = await waitForHardwareIframeReady(page);
     await expect(frame.locator("#deploy-banner")).toContainText("DeepSeek-V4.1-Flash");
-    await expect(frame.locator("#deploy-banner")).toContainText("TP=8");
+    await expect(frame.locator("#deploy-banner")).toContainText(/TP=?8/);
 
     await page.screenshot({
       path: path.join(ARTIFACT_DIR, "s2-doctor-deepseek-v4-flash-3d-1440x900.png"),

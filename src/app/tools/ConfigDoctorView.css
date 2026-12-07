@@ -23,6 +23,12 @@
   min-width: 0;
 }
 
+.wt-doc-header-title-group .wt-doc-inline-label {
+  white-space: normal;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .wt-doc-header-actions {
   display: flex;
   flex-wrap: wrap;

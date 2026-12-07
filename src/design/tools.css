@@ -2634,8 +2634,15 @@
 }
 
 .wt-autofix-btn {
-  white-space: nowrap;
+  white-space: normal;
+  max-width: 100%;
+  text-align: left;
   box-shadow: 0 2px 8px color-mix(in srgb, var(--color-accent) 24%, transparent);
+}
+
+.wt-autofix-btn > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .wt-verdict-estimate-badge {

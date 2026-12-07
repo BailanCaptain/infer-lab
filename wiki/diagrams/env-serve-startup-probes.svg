@@ -54,7 +54,7 @@
 
     <rect x="564" y="320" width="324" height="156" rx="10" fill="#ddf4ef" stroke="#087f73" stroke-width="1.6"/>
     <text x="578" y="346" font-size="15" font-weight="700" fill="#065f56">探针 ③ · <tspan font-family="var(--font-mono)" font-size="13.5">POST /v1/chat/completions</tspan></text>
-    <text x="578" y="373" font-family="var(--font-mono)" font-size="12.5" fill="#17211f">messages + max_tokens:32 + temperature:0</text>
+    <text x="578" y="373" font-family="var(--font-mono)" font-size="12" fill="#17211f">messages, max_tokens:32, temperature:0</text>
     <text x="578" y="399" font-size="13.5" font-weight="700" fill="#065f56">✓ choices[0].message.content 非空吐字</text>
     <text x="578" y="425" font-size="13.5" fill="#087f73">一次打通模板、分词、NPU 算子与 KV 缓存</text>
     <text x="578" y="454" font-size="13.5" fill="#4d5652">停服发 <tspan font-family="var(--font-mono)" font-weight="600">Ctrl+C / kill -2</tspan> 优雅释放 NPU</text>

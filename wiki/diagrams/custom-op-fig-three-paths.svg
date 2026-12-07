@@ -56,7 +56,7 @@
   <line x1="334" y1="234" x2="568" y2="234" stroke="#c78300" stroke-opacity="0.35" stroke-width="1"/>
   <text x="334" y="254" font-family="'Inter Variable','Noto Sans SC','PingFang SC','Microsoft YaHei',system-ui,sans-serif" font-size="13" font-weight="700" fill="#936300">图捕获与硬件约束</text>
   <text x="334" y="274" font-family="'Inter Variable','Noto Sans SC','PingFang SC','Microsoft YaHei',system-ui,sans-serif" font-size="12.5" fill="#17211f">须配自定义登记与形状推导 fake_impl</text>
-  <text x="334" y="294" font-family="'Inter Variable','Noto Sans SC','PingFang SC','Microsoft YaHei',system-ui,sans-serif" font-size="12.5" fill="#17211f">受片上向量缓存 UB 限制（192 KiB/128 KB）</text>
+  <text x="334" y="294" font-family="'Inter Variable','Noto Sans SC','PingFang SC','Microsoft YaHei',system-ui,sans-serif" font-size="12" fill="#17211f">受片上 UB 缓存限制（192 KiB / 128 KB）</text>
   <text x="334" y="314" font-family="'Inter Variable','Noto Sans SC','PingFang SC','Microsoft YaHei',system-ui,sans-serif" font-size="12.5" fill="#936300">须判环境是否装有 Triton（310P 常缺）</text>
 
   <line x1="334" y1="330" x2="568" y2="330" stroke="#c78300" stroke-opacity="0.35" stroke-width="1"/>

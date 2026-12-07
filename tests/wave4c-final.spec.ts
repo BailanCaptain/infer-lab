@@ -25,13 +25,12 @@ test("Wave 4C 收官验收：阅读指南、GLM-5.3-Flash 活跃食谱增量对�
   const errors = attachErrorCollector(page);
   await page.setViewportSize({ width: 1440, height: 900 });
 
-  // 1. /#/wiki 首页已融合原阅读指南精华，旧链接 /#/wiki/learning-guide 自动回退到 /#/wiki
+  // 1. 合体首页已融合原阅读指南精华，旧链接 /#/wiki/learning-guide 自动回退到 /#/?section=toc
   await page.goto("/#/wiki/learning-guide");
-  await expect(page).toHaveURL(/#\/wiki$/);
+  await expect(page).toHaveURL(/#\/\?section=toc$/);
   await expect(page.locator("main h1").first()).toBeVisible();
   await expect(page.getByTestId("wiki-onboarding-strip")).toBeVisible();
   await expect(page.getByTestId("wiki-footer-colophon")).toBeVisible();
-  await expect(page.locator("body")).toContainText("Qwen3-8B");
   await expect(page.locator("body")).toContainText("910B");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: join(EVIDENCE_DIR, "01-wiki-home.png") });

@@ -4,7 +4,7 @@ test("首页阅读按钮交互时暂停绘制，移开后继续环绕", async ({
   await page.goto("/#/home");
   const scene = page.getByTestId("city-scene");
   await expect(scene).toHaveAttribute("data-scene-ready", "true");
-  await page.getByRole("link", { name: "开始阅读" }).hover();
+  await page.getByTestId("wiki-start-link").hover();
   await page.waitForTimeout(500);
   const paused = await scene.getAttribute("data-render-count");
   await page.waitForTimeout(600);
@@ -16,7 +16,7 @@ test("首页阅读按钮交互时暂停绘制，移开后继续环绕", async ({
 });
 
 for (const destination of [
-  { label: "主章节", chunk: "WikiPage", path: "wiki", status: "正在载入知识库…" },
+  { label: "主章节", chunk: "WikiPage", path: "wiki/request-overview", status: "正在载入知识库…" },
   { label: "首页", chunk: "HomePage", path: "home", status: "正在载入首页…" },
 ]) {
   test(`首次进入${destination.label}时先切换页面，不等待代码下载`, async ({ page }) => {
@@ -37,7 +37,7 @@ for (const destination of [
       await expect(page.getByRole("status")).toHaveText(destination.status, { timeout: 1000 });
       await expect(page.locator(".experience-frame")).toHaveCount(0);
       await expect(page).toHaveURL(new RegExp(`/${destination.path}$`));
-      if (destination.path === "wiki") {
+      if (destination.label === "主章节") {
         await expect(page.getByRole("link", { name: "主章节", exact: true })).toHaveAttribute(
           "aria-current",
           "page",
@@ -72,19 +72,18 @@ test("四个入口来回切换，记录导航与内容就绪时间", async ({ pa
   await expect(page.getByTestId("city-scene")).toHaveAttribute("data-scene-ready", "true");
   const timings = [];
   for (const target of ["主章节", "模型", "硬件", "主章节", "首页", "主章节", "硬件"]) {
-    const link = page.getByRole("link", {
-      name: target === "主章节" && /\/home$/.test(page.url()) ? "开始阅读" : target,
-      exact: true,
-    });
+    const link = page
+      .getByRole("navigation", { name: "全站导航" })
+      .getByRole("link", { name: target, exact: true });
     await expect(link).toBeVisible();
     const box = (await link.boundingBox())!;
     // Measure real pointer input separately from Playwright's RAF-based stability wait.
     const start = Date.now();
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-    const path = { 主章节: "wiki", 模型: "model", 硬件: "hardware", 首页: "home" }[target];
+    const path = { 主章节: "wiki/request-overview", 模型: "model", 硬件: "hardware", 首页: "home" }[target];
     await expect(page).toHaveURL(new RegExp(`/${path}$`));
     const navigationMs = Date.now() - start;
-    if (target === "主章节") await expect(page.getByTestId("knowledge-topics")).toBeVisible();
+    if (target === "主章节") await expect(page.getByTestId("wiki-body")).toBeVisible();
     if (target === "首页")
       await expect(page.getByTestId("city-scene")).toHaveAttribute("data-scene-ready", "true");
     if (target === "模型")

@@ -1,5 +1,10 @@
 import { BookOpen, Box, Cpu, House, Wrench } from "lucide-react";
+import { useMemo, useSyncExternalStore } from "react";
 import { Link, useLocation } from "react-router";
+import { getReaderState, subscribeReader } from "../content/wiki/index";
+import { resolveCanonicalPageId } from "../content/wiki/schema";
+import { FIRST_PAGE_ID, useLastReadPageId } from "./wiki/readingProgressStore";
+import { isPlainPrimaryLinkClick } from "./wiki/WikiLink";
 
 const ENTRANCES = [
   { to: "/home", label: "首页", title: "首页", detail: "展开大模型推理之旅", icon: House, kind: "home" },
@@ -40,21 +45,33 @@ const ENTRANCES = [
 ] as const;
 
 export function resolveSiteNavCurrent(pathname: string): string {
-  if (pathname === "/chapters" || pathname.startsWith("/wiki")) return "/wiki";
+  if (pathname === "/chapters" || pathname.startsWith("/chapters/") || pathname.startsWith("/wiki")) {
+    return "/wiki";
+  }
   if (pathname.startsWith("/tools")) return "/tools";
-  if (pathname === "/" || pathname === "/archive/home") return "/home";
+  if (pathname === "/" || pathname === "/home" || pathname === "/archive/home") return "/home";
   return pathname;
 }
 
 export function SiteNav() {
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const current = resolveSiteNavCurrent(pathname);
+  const { pages, skipped } = useSyncExternalStore(subscribeReader, getReaderState, getReaderState);
+  const rawLastReadId = useLastReadPageId();
+  const resolvedLastReadId = useMemo(() => {
+    if (!rawLastReadId) return undefined;
+    return resolveCanonicalPageId(pages, rawLastReadId, skipped);
+  }, [rawLastReadId, pages, skipped]);
+  const wikiTargetTo = `/wiki/${resolvedLastReadId ?? FIRST_PAGE_ID}`;
+  const isHome = current === "/home";
+
   return (
     <nav className="site-nav" aria-label="全站导航">
       {ENTRANCES.map((item) => {
         const { to, label, title, detail, icon: Icon, kind } = item;
         const badge = "badge" in item ? item.badge : undefined;
         const active = current === to;
+        const targetTo = kind === "wiki" ? wikiTargetTo : to;
         const cls = [
           active ? "active" : "",
           kind === "home" ? "is-nav-home" : "",
@@ -66,10 +83,22 @@ export function SiteNav() {
         return (
           <Link
             key={to}
-            to={to}
+            to={targetTo}
             aria-label={label}
             className={cls || undefined}
             aria-current={active ? "page" : undefined}
+            onClick={
+              kind === "home" && isHome
+                ? (event) => {
+                    if (!isPlainPrimaryLinkClick(event)) return;
+                    if (pathname === "/home" && !search) {
+                      event.preventDefault();
+                    }
+                    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+                    window.scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" });
+                  }
+                : undefined
+            }
           >
             <Icon size={20} aria-hidden="true" />
             <span>

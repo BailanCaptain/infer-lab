@@ -3,6 +3,10 @@ import { type RegistryEntry, resolveCanonicalPageId } from "../../content/wiki/s
 import { CORE_26_SET } from "../../content/wiki/toc";
 
 export const READING_PROGRESS_STORAGE_KEY = "infer-lab:wiki-read:v1";
+export const LAST_READ_STORAGE_KEY = "infer-lab:wiki-last-read:v1";
+
+/** 首页第 01 篇开门入口页 id（放于轻量 store 模块，避免 SiteNav 静态拖入 BookDirectory 与全景 SVG） */
+export const FIRST_PAGE_ID = "request-overview";
 
 export interface ReadingProgressStorageLike {
   getItem(key: string): string | null;
@@ -262,4 +266,120 @@ export const togglePageRead = readingProgressStore.toggleRead;
 
 export function useReadingProgress(): ReadonlySet<string> {
   return useSyncExternalStore(subscribeReadingProgress, getReadIdsSnapshot, getReadIdsSnapshot);
+}
+
+export interface LastReadPageStore {
+  readonly getSnapshot: () => string | null;
+  readonly subscribe: (listener: () => void) => () => void;
+  readonly setLastRead: (
+    rawId: string,
+    pages?: readonly Pick<RegistryEntry, "id" | "legacyIds">[],
+    skippedIds?: ReadonlySet<string>,
+  ) => void;
+  readonly reload: () => void;
+}
+
+function tryReadLastReadId(storage: ReadingProgressStorageLike | null): string | null | undefined {
+  if (!storage) return undefined;
+  try {
+    const raw = storage.getItem(LAST_READ_STORAGE_KEY);
+    if (!raw) return null;
+    const trimmed = raw.trim();
+    return trimmed.length > 0 ? trimmed : null;
+  } catch {
+    return undefined;
+  }
+}
+
+function writeLastReadId(storage: ReadingProgressStorageLike | null, id: string | null): boolean {
+  if (!storage) return false;
+  try {
+    if (id === null) {
+      if (typeof storage.removeItem === "function") storage.removeItem(LAST_READ_STORAGE_KEY);
+      else storage.setItem(LAST_READ_STORAGE_KEY, "");
+    } else {
+      storage.setItem(LAST_READ_STORAGE_KEY, id);
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function createLastReadPageStore(
+  getStorage: () => ReadingProgressStorageLike | null = defaultStorage,
+): LastReadPageStore {
+  const initialStored = tryReadLastReadId(getStorage());
+  let memoryFallback = initialStored === undefined;
+  let snapshot: string | null = initialStored ?? null;
+  const listeners = new Set<() => void>();
+  const notify = () => {
+    for (const listener of listeners) listener();
+  };
+  const reload = () => {
+    const latest = tryReadLastReadId(getStorage());
+    if (latest === undefined) {
+      memoryFallback = true;
+      return;
+    }
+    memoryFallback = false;
+    if (snapshot !== latest) {
+      snapshot = latest;
+      notify();
+    }
+  };
+  let removeWindowStorageListener: (() => void) | null = null;
+  const ensureWindowStorageSync = () => {
+    if (removeWindowStorageListener || getStorage !== defaultStorage) return;
+    if (typeof window === "undefined" || typeof window.addEventListener !== "function") return;
+    const onStorage = (event: StorageEvent) => {
+      if (!event.key || event.key === LAST_READ_STORAGE_KEY) reload();
+    };
+    window.addEventListener("storage", onStorage);
+    removeWindowStorageListener = () => {
+      window.removeEventListener("storage", onStorage);
+      removeWindowStorageListener = null;
+    };
+  };
+  return {
+    getSnapshot: () => snapshot,
+    subscribe: (listener) => {
+      const wasEmpty = listeners.size === 0;
+      listeners.add(listener);
+      ensureWindowStorageSync();
+      if (wasEmpty && !memoryFallback) {
+        const latest = tryReadLastReadId(getStorage());
+        if (latest === undefined) {
+          memoryFallback = true;
+        } else {
+          snapshot = latest;
+        }
+      }
+      return () => {
+        listeners.delete(listener);
+        if (listeners.size === 0 && removeWindowStorageListener) removeWindowStorageListener();
+      };
+    },
+    setLastRead: (rawId, pages, skippedIds) => {
+      const trimmed = rawId.trim();
+      if (!trimmed) return;
+      const canonical = pages ? resolveCanonicalPageId(pages, trimmed, skippedIds) : trimmed;
+      if (!canonical) return;
+      const prev = snapshot;
+      snapshot = canonical;
+      const persisted = writeLastReadId(getStorage(), canonical);
+      memoryFallback = !persisted;
+      if (prev !== snapshot) notify();
+    },
+    reload,
+  };
+}
+
+export const lastReadPageStore = createLastReadPageStore();
+export const subscribeLastReadPageId = lastReadPageStore.subscribe;
+export const getLastReadPageIdSnapshot = lastReadPageStore.getSnapshot;
+export const setLastReadPageId = lastReadPageStore.setLastRead;
+
+export function useLastReadPageId(): string | null {
+  return useSyncExternalStore(subscribeLastReadPageId, getLastReadPageIdSnapshot, getLastReadPageIdSnapshot);
 }

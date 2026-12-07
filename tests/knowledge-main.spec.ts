@@ -34,9 +34,10 @@ for (const viewport of [
 
 // 344px also covers a 359px browser pane with a 15px native scrollbar.
 for (const width of [1440, 344, 359]) {
-  test(`${width}px 首页唯一入口进入知识主站并可返回`, async ({ page }) => {
+  test(`${width}px 合体首页直达主章节阅读并可返回全书目录`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/#/wiki");
+    await expect(page).toHaveURL(/#\/\?section=toc$/);
     await expect(page.getByTestId("knowledge-topics")).toBeVisible();
     const home = page
       .getByRole("navigation", { name: "全站导航" })
@@ -59,43 +60,33 @@ for (const width of [1440, 344, 359]) {
     await expect(page).toHaveURL(/\/home$/);
     await expect(page).toHaveTitle("大模型推理之旅 · AI Infra");
     await expect(page.getByTestId("city-scene")).toBeVisible();
-    const entry = page.getByRole("link", { name: "开始阅读" });
-    await expect(page.locator("a, button")).toHaveCount(1);
+    const entry = page.getByTestId("wiki-start-link");
+    await expect(entry).toBeVisible();
     await entry.click();
-    await expect(page).toHaveURL(/\/wiki$/);
-    await expect(page.getByTestId("knowledge-topics")).toBeVisible();
-    await page.locator(".wiki-start-link").click();
     await expect(page).toHaveURL(/\/wiki\/request-overview$/);
     await expect(page.getByTestId("wiki-body")).toBeVisible();
     await expect(page.getByTestId("city-scene")).toHaveCount(0);
-    await page.locator(".reader-breadcrumb").getByRole("link", { name: "主章节", exact: true }).click();
+    await page.getByTestId("wiki-back-to-overview").click();
+    await expect(page).toHaveURL(/#\/\?section=toc$/);
     await expect(page.getByTestId("knowledge-topics")).toBeVisible();
     await home.click();
     await page.reload();
     await expect(entry).toBeVisible();
+    await expect(entry).toContainText("继续阅读");
     await entry.click();
-    await expect(page.getByTestId("knowledge-topics")).toBeVisible();
+    await expect(page).toHaveURL(/\/wiki\/request-overview$/);
+    await expect(page.getByTestId("wiki-body")).toBeVisible();
   });
 }
 
-test("主章节入口呈现主题目录，全文与章节翻页使用知识库", async ({ page }) => {
+test("直入主章节正文不加载首页 3D 模型，全文与章节翻页使用知识库", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const requests: string[] = [];
   page.on("request", (request) => requests.push(request.url()));
-  await page.goto("/#/wiki");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("大模型推理");
-  await expect(
-    page.getByRole("navigation", { name: "全站导航" }).getByRole("link", { name: "主章节", exact: true }),
-  ).toBeVisible();
+  await page.goto("/#/wiki/request-overview");
   await expect(
     page.getByRole("navigation", { name: "全站导航" }).getByRole("link", { name: "主章节", exact: true }),
   ).toHaveAttribute("aria-current", "page");
-  await expect(page.getByTestId("knowledge-topics")).toBeVisible();
-  await expect(page.getByTestId("wiki-home-panorama")).toBeVisible();
-  await expect(page.getByTestId("wiki-toc")).toBeHidden();
-  await page.screenshot({ path: "test-results/knowledge-home-desktop.png" });
-  await page.locator(".wiki-start-link").click();
-  await expect(page).toHaveURL(/\/wiki\/request-overview$/);
   const directory = page.getByTestId("wiki-toc");
   await expect(directory).toBeVisible();
   await directory.getByRole("searchbox").fill("embedding");
@@ -117,11 +108,18 @@ test("主章节入口呈现主题目录，全文与章节翻页使用知识库",
   await expect(page.getByRole("heading", { level: 1 })).toContainText("矩阵");
   expect(requests.filter((url) => /\.glb(?:\?|$)|\/experiences\/.*\.html/.test(url))).toEqual([]);
   await page.screenshot({ path: "test-results/knowledge-reading-desktop.png" });
+
+  // 返回全书目录呈现全景图与四幕两馆目录
+  await page.getByTestId("wiki-back-to-overview").click();
+  await expect(page).toHaveURL(/#\/\?section=toc$/);
+  await expect(page.getByTestId("wiki-home-panorama")).toBeVisible();
+  await expect(page.getByTestId("knowledge-topics")).toBeVisible();
+  await page.screenshot({ path: "test-results/knowledge-home-desktop.png" });
 });
 
 test("手机目录可打开、搜索、关闭并继续阅读", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/#/wiki");
+  await page.goto("/#/wiki/request-overview");
   const directory = page.getByTestId("wiki-toc");
   await expect(directory).toBeHidden();
   await page.getByText("主题目录", { exact: true }).click();
@@ -139,8 +137,9 @@ test("手机目录可打开、搜索、关闭并继续阅读", async ({ page }) 
   await page.screenshot({ path: "test-results/knowledge-reading-mobile.png" });
 });
 
-test("辅助探索可以从主章节进入并返回主题目录", async ({ page }) => {
+test("辅助探索可以从全书目录进入并返回全书目录", async ({ page }) => {
   await page.goto("/#/wiki");
+  await expect(page).toHaveURL(/#\/\?section=toc$/);
   await page
     .getByRole("navigation", { name: "全站导航" })
     .getByRole("link", { name: "模型", exact: true })
@@ -148,6 +147,7 @@ test("辅助探索可以从主章节进入并返回主题目录", async ({ page 
   await expect(page).toHaveURL(/\/model$/);
   await expect(page.frameLocator(".experience-frame").locator("#play")).toBeEnabled({ timeout: 60000 });
   await page.getByRole("link", { name: "返回主章节", exact: true }).click();
+  await expect(page).toHaveURL(/#\/\?section=toc$/);
   await expect(page.getByTestId("knowledge-topics")).toBeVisible();
   await page
     .getByRole("navigation", { name: "全站导航" })
@@ -156,5 +156,26 @@ test("辅助探索可以从主章节进入并返回主题目录", async ({ page 
   await expect(page).toHaveURL(/\/hardware$/);
   await expect(page.frameLocator(".experience-frame").locator("#loading")).toBeHidden({ timeout: 60000 });
   await page.getByRole("link", { name: "返回主章节", exact: true }).click();
+  await expect(page).toHaveURL(/#\/\?section=toc$/);
   await expect(page.getByTestId("knowledge-topics")).toBeVisible();
+});
+
+test("直达 /#/?section=toc 自动滚至目录区；浏览深处再返回（POP）保留原滚动位置", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/#/?section=toc");
+  await expect(page.getByTestId("knowledge-topics")).toBeVisible();
+  await expect.poll(() => page.evaluate(() => Math.round(window.scrollY))).toBeGreaterThan(400);
+
+  // 滚到更深处的第三幕，点击进入正文再浏览器后退（POP），必须恢复原深处位置而不是弹回目录顶
+  const act3Link = page.locator("#home-act-3-scale a.wiki-syllabus-link").first();
+  await act3Link.scrollIntoViewIfNeeded();
+  const deepY = await page.evaluate(() => Math.round(window.scrollY));
+  expect(deepY).toBeGreaterThan(1200);
+  await act3Link.click();
+  await expect(page.getByTestId("wiki-body")).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(/#\/\?section=toc$/);
+  await expect
+    .poll(async () => Math.abs((await page.evaluate(() => Math.round(window.scrollY))) - deepY))
+    .toBeLessThanOrEqual(120);
 });

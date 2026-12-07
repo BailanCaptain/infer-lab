@@ -6,28 +6,28 @@ import city from "./intro/city.json";
 import { SiteNav } from "./SiteNav";
 import { useWikiAssistant, WikiAssistantProvider } from "./wiki/assistant-context";
 import { WikiQuickSearch } from "./wiki/QuickSearch";
+import { isPlainPrimaryLinkClick } from "./wiki/WikiLink";
 import { WikiPanel } from "./wiki/WikiPanel";
 import "../design/site.css";
 import "../design/knowledge-reader.css";
 import "../design/wiki.css";
 
-function AppShellView({ reader }: { reader: boolean }) {
-  const { pathname } = useLocation();
+function isHomePathname(pathname: string): boolean {
+  return pathname === "/" || pathname === "/home" || pathname === "/archive/home";
+}
+
+function AppShellView({ reader, isHome }: { reader: boolean; isHome: boolean }) {
+  const { pathname, search } = useLocation();
   const { pages, revision, mode } = useSyncExternalStore(subscribeReader, getReaderState, getReaderState);
   const assistant = useWikiAssistant();
   const [quickSearchSlot, setQuickSearchSlot] = useState<HTMLDivElement | null>(null);
-  const showHeader =
-    !reader &&
-    pathname !== "/" &&
-    pathname !== "/home" &&
-    pathname !== "/archive/home" &&
-    !pathname.startsWith("/wiki") &&
-    !pathname.startsWith("/dev/");
+  const showHeader = !reader && !isHome && !pathname.startsWith("/wiki") && !pathname.startsWith("/dev/");
   const panelClass =
     reader && assistant.panel !== "closed" ? ` is-panel-open is-panel-${assistant.panel}` : "";
+  const homeClass = reader && isHome ? " is-home-merged" : "";
   return (
     <div
-      className={`min-h-full bg-canvas text-ink${reader ? ` knowledge-reader${panelClass}` : showHeader ? " journey-shell" : ""}`}
+      className={`min-h-full bg-canvas text-ink${reader ? ` knowledge-reader${homeClass}${panelClass}` : showHeader ? " journey-shell" : ""}`}
       style={{ "--journey-paper": city.palette.sky, "--journey-ink": city.palette.ink } as CSSProperties}
     >
       {/*
@@ -47,7 +47,20 @@ function AppShellView({ reader }: { reader: boolean }) {
             跳到正文
           </button>
           <header className="reader-header">
-            <Link className="reader-brand" to="/" aria-label="大模型推理首页">
+            <Link
+              className="reader-brand"
+              to="/"
+              aria-label="大模型推理首页"
+              onClick={(event) => {
+                if (isHome && isPlainPrimaryLinkClick(event)) {
+                  if (pathname === "/" && !search) {
+                    event.preventDefault();
+                  }
+                  const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+                  window.scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" });
+                }
+              }}
+            >
               <BookOpen size={22} strokeWidth={1.6} aria-hidden="true" />
               <span>
                 AI Infra<small>大模型推理</small>
@@ -116,13 +129,15 @@ function AppShellView({ reader }: { reader: boolean }) {
 
 export function AppShell() {
   const { pathname } = useLocation();
+  const isHome = isHomePathname(pathname);
   const reader =
+    isHome ||
     pathname.startsWith("/wiki") ||
     pathname.startsWith("/tools") ||
     ["/model", "/hardware"].includes(pathname);
   return (
     <WikiAssistantProvider active={reader}>
-      <AppShellView reader={reader} />
+      <AppShellView reader={reader} isHome={isHome} />
     </WikiAssistantProvider>
   );
 }

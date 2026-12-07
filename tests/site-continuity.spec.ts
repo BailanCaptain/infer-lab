@@ -52,7 +52,8 @@ test("切换测量：共享页头，硬件静止时不持续绘制", async ({ pa
   const idleFrames = (await count()) - before;
   beginSwitch = Date.now();
   await page.getByRole("link", { name: "主章节", exact: true }).click();
-  await expect(page.getByTestId("knowledge-topics")).toBeVisible();
+  await expect(page).toHaveURL(/\/wiki\/request-overview$/);
+  await expect(page.getByTestId("wiki-body")).toBeVisible();
   console.log(
     JSON.stringify({
       readingMs,

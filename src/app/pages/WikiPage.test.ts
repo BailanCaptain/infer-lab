@@ -12,6 +12,7 @@ import registry from "../../content/wiki/registry.json";
 import { buildIndex, serializeSearchIndex } from "../../content/wiki/retrieve";
 import { buildToc } from "../../content/wiki/toc";
 import { ASCEND_KNOB_CATALOG, getKnobById } from "../../sim/knobs";
+import { resolveLandingSwitchMode } from "../wiki/BookDirectory";
 import { buildContextualStarters, ChatPane, createChatController } from "../wiki/ChatDrawer";
 import { EvidencePane } from "../wiki/EvidencePane";
 import {
@@ -731,5 +732,37 @@ describe("V2 /#/wiki 全景首页与内页降噪", () => {
     expect(articleHtml).toContain(pageDisplayTitle(kvPage.fm));
     expect(articleHtml).toContain('class="wiki-article-meta-facts"');
     expect(articleHtml).toContain('class="wiki-article-meta-actions"');
+
+    // 合体首页嵌入态（embedded=true）：不重复封面 H1，渲染融合速查条、吸顶目录工具栏与四幕快捷跳转
+    const embeddedHtml = renderToStaticMarkup(
+      createElement(MemoryRouter, null, createElement(Landing, { count: pages.length, toc, embedded: true })),
+    );
+    expect(embeddedHtml).toContain('class="wiki-landing is-embedded"');
+    expect(embeddedHtml).not.toContain('<h1 class="display">大模型推理</h1>');
+    expect(embeddedHtml).toContain('data-testid="book-directory-bar"');
+    expect(embeddedHtml).toContain('class="wiki-fasttrack-bar"');
+    expect(embeddedHtml).toContain('class="wiki-act-jump-chip"');
+    expect(embeddedHtml).toContain('href="/?section=toc"');
+    expect(embeddedHtml).toContain('data-testid="act-act-1-model"');
+    expect(embeddedHtml).toContain('data-testid="act-pavilion-reference"');
+
+    const embeddedCoreHtml = renderToStaticMarkup(
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(Landing, { count: pages.length, toc, embedded: true, mode: "core-26" }),
+      ),
+    );
+    expect(embeddedCoreHtml).toContain('data-testid="book-directory-bar"');
+    expect(embeddedCoreHtml).toContain('data-testid="act-act-1-model"');
+    expect(embeddedCoreHtml).not.toContain('data-testid="act-pavilion-cases"');
+    expect(embeddedCoreHtml).not.toContain('data-testid="act-pavilion-reference"');
+
+    // 从 /wiki?mode=core-26 进入后切回「全部章节」时清除 core-26，不污染星图链接；保留 params/all
+    expect(resolveLandingSwitchMode(true, undefined)).toBe("core-26");
+    expect(resolveLandingSwitchMode(true, "params")).toBe("core-26");
+    expect(resolveLandingSwitchMode(false, "core-26")).toBeUndefined();
+    expect(resolveLandingSwitchMode(false, "params")).toBe("params");
+    expect(resolveLandingSwitchMode(false, "all")).toBe("all");
   });
 });

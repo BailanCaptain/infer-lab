@@ -323,7 +323,7 @@ describe("WikiCausalGraphView 有向因果三栏、Core-26 进度与参数爆炸
         createElement(WikiViewSwitch, { activeView: "graph", focusId: "acl-graph" }),
       ),
     );
-    expect(switchHtml).toContain('href="/wiki"');
+    expect(switchHtml).toContain('href="/?section=toc"');
     expect(switchHtml).toContain('href="/wiki?view=graph&amp;focus=acl-graph"');
 
     // Directory round-trip preserves explicit graph mode & focus
@@ -334,7 +334,7 @@ describe("WikiCausalGraphView 有向因果三栏、Core-26 进度与参数爆炸
         createElement(WikiViewSwitch, { activeView: "graph", focusId: "acl-graph", mode: "params" }),
       ),
     );
-    expect(modeSwitchHtml).toContain('href="/wiki?mode=params&amp;focus=acl-graph"');
+    expect(modeSwitchHtml).toContain('href="/?section=toc&amp;mode=params&amp;focus=acl-graph"');
     expect(modeSwitchHtml).toContain('href="/wiki?view=graph&amp;mode=params&amp;focus=acl-graph"');
     const dirReturnHtml = renderToStaticMarkup(
       createElement(

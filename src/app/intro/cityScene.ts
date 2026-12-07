@@ -30,12 +30,15 @@ export function createCityScene(host: HTMLDivElement, callbacks: Callbacks): Cit
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
   renderer.domElement.setAttribute("role", "img");
-  renderer.domElement.setAttribute("aria-label", "推理之旅城市模型，拖动旋转、滚轮缩放");
+  renderer.domElement.setAttribute("aria-label", "推理之旅城市模型，拖动旋转视角");
   host.appendChild(renderer.domElement);
   const camera = new THREE.PerspectiveCamera(42, 1, 0.2, 280);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = false;
   controls.enablePan = false;
+  controls.enableZoom = false;
+  // OrbitControls 构造器会把内联 touchAction 设为 none；合体首页需要纵向滑动把页面滚进目录，横向拖动旋转城市。
+  renderer.domElement.style.touchAction = "pan-y";
   controls.minDistance = 15;
   controls.maxDistance = 140;
   controls.minPolarAngle = Math.PI * 0.16;

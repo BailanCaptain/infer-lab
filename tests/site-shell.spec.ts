@@ -1,18 +1,18 @@
 import { expect, test } from "@playwright/test";
 
-test("旧课程地址重定向至知识库主章节，未知地址显示 404", async ({ page }) => {
+test("旧课程地址重定向至全书目录，未知地址显示 404", async ({ page }) => {
   await page.goto("/#/chapters");
-  await expect(page).toHaveURL(/#\/wiki$/);
+  await expect(page).toHaveURL(/#\/\?section=toc$/);
   await expect(page.getByTestId("knowledge-topics")).toBeVisible();
 
   await page.goto("/#/chapters/03");
-  await expect(page).toHaveURL(/#\/wiki$/);
+  await expect(page).toHaveURL(/#\/\?section=toc$/);
   await expect(page.getByTestId("knowledge-topics")).toBeVisible();
 
   await page.goto("/#/no-such-route");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("没有找到这个页面");
   await page.getByRole("link", { name: "进入知识库主章节" }).click();
-  await expect(page).toHaveURL(/#\/wiki$/);
+  await expect(page).toHaveURL(/#\/\?section=toc$/);
 });
 
 test("硬件各入口复用已认可的整机母版并支持返回知识库", async ({ page }) => {
@@ -36,7 +36,7 @@ test("硬件各入口复用已认可的整机母版并支持返回知识库", as
   });
   await page.screenshot({ path: "test-results/site-hardware.png" });
   await page.getByTestId("experience-back-link").click();
-  await expect(page).toHaveURL(/#\/wiki$/);
+  await expect(page).toHaveURL(/#\/\?section=toc$/);
 
   await page.goto("/#/hardware?view=npu");
   await expect(page.locator(".experience-frame")).toHaveAttribute("src", /whole\/index.html\?/);

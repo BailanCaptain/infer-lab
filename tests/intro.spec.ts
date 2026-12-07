@@ -6,7 +6,7 @@ import { expect, test } from "@playwright/test";
 test.use({ trace: { mode: "retain-on-failure", screenshots: false, snapshots: true } });
 
 // Keep the opening lightweight: these budgets protect the actual delivered asset and render path.
-test("单按钮首页：模型预算、按需绘制与进入主站", async ({ page }) => {
+test("合体首页：模型预算、按需绘制、直通阅读与滚出挂起", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   expect(statSync("public/models/compute-city.glb").size).toBeLessThan(1_500_000);
@@ -49,38 +49,62 @@ test("单按钮首页：模型预算、按需绘制与进入主站", async ({ pa
       return gl && info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : "unavailable";
     }),
   );
-  await expect(page.locator("a, button")).toHaveCount(1);
   await expect(page.getByRole("button", { name: /定位|开始探索/ })).toHaveCount(0);
+  const startLink = page.getByTestId("wiki-start-link");
+  await expect(startLink).toHaveAttribute("href", "#/wiki/request-overview");
+  await expect(page.getByTestId("home-jump-directory")).toBeVisible();
+  await expect(page.getByTestId("wiki-home-panorama")).toBeVisible();
+  await expect(page.getByTestId("knowledge-topics")).toBeVisible();
+
   const overview = await scene.screenshot();
-  await expect(page.getByRole("link", { name: "开始阅读" })).toHaveAttribute("href", "#/wiki");
   await page.mouse.click(830, 320);
-  await page.mouse.click(1050, 550);
+  await page.mouse.click(1050, 500);
   await page.waitForTimeout(1300);
   expect((await scene.screenshot()).equals(overview)).toBe(true);
   const beforeDrag = await scene.screenshot();
-  await page.mouse.move(1050, 620);
+  await page.mouse.move(1050, 520);
   await page.mouse.down();
-  await page.mouse.move(1150, 650, { steps: 6 });
+  await page.mouse.move(1150, 550, { steps: 6 });
   await page.mouse.up();
   expect((await scene.screenshot()).equals(beforeDrag)).toBe(false);
-  await page.getByRole("link", { name: "开始阅读" }).click();
-  await expect(page.getByTestId("knowledge-topics")).toBeVisible();
+
+  // 点击主按钮直达第 01 篇正文，彻底卸载首页 3D 城市并停帧
+  await startLink.click();
+  await expect(page).toHaveURL(/#\/wiki\/request-overview$/);
+  await expect(page.getByTestId("wiki-body")).toBeVisible();
   await expect(scene).toHaveCount(0);
+
+  // 后退回首页：自动切回“继续阅读”状态，离开时再次释放自动环绕绘制循环
   await page.goBack();
   await expect(page.getByTestId("city-scene")).toHaveAttribute("data-scene-ready", "true", {
     timeout: 60_000,
   });
+  await expect(page.getByTestId("wiki-start-link")).toContainText("继续阅读");
+
+  // 滚出首屏 3D 区域后自动挂起环绕绘制，回到顶部恢复
+  await page.getByTestId("home-jump-directory").click();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(400);
+  await page.waitForTimeout(400);
+  const suspendedCount = await page.getByTestId("city-scene").getAttribute("data-render-count");
+  await page.waitForTimeout(600);
+  expect(await page.getByTestId("city-scene").getAttribute("data-render-count")).toBe(suspendedCount);
+
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect
+    .poll(async () => Number(await page.getByTestId("city-scene").getAttribute("data-render-count")))
+    .toBeGreaterThan(Number(suspendedCount));
+
   // Leaving while the automatic tour is active must release its render loop.
-  const outgoing = await scene.elementHandle();
-  await page.getByRole("link", { name: "开始阅读" }).click();
-  await expect(scene).toHaveCount(0);
+  const outgoing = await page.getByTestId("city-scene").elementHandle();
+  await page.getByTestId("wiki-start-link").click();
+  await expect(page.getByTestId("city-scene")).toHaveCount(0);
   const stopped = await outgoing!.getAttribute("data-render-count");
   await page.waitForTimeout(500);
   expect(await outgoing!.getAttribute("data-render-count")).toBe(stopped);
   expect(errors).toEqual([]);
 });
 
-test("手机首页只有一个入口，按钮无需滚动即可使用", async ({ page }) => {
+test("手机合体首页：首屏双按钮无需滚动即可使用且零横向溢出", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/#/home");
   const scene = page.getByTestId("city-scene");
@@ -90,12 +114,14 @@ test("手机首页只有一个入口，按钮无需滚动即可使用", async ({
     { width: 359, height: 646 },
   ]) {
     await page.setViewportSize(viewport);
-    const entry = page.getByRole("link", { name: "开始阅读" });
-    await expect(page.locator("a, button")).toHaveCount(1);
+    const entry = page.getByTestId("wiki-start-link");
+    const jump = page.getByTestId("home-jump-directory");
     await expect(entry).toBeInViewport({ ratio: 1 });
+    await expect(jump).toBeInViewport({ ratio: 1 });
     expect((await entry.boundingBox())!.height).toBeGreaterThanOrEqual(48);
+    expect((await jump.boundingBox())!.height).toBeGreaterThanOrEqual(48);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    expect(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight)).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollHeight > innerHeight)).toBe(true);
     await page.screenshot({ path: `test-results/single-home-${viewport.width}.png` });
   }
   const idle = await scene.getAttribute("data-render-count");
@@ -103,22 +129,24 @@ test("手机首页只有一个入口，按钮无需滚动即可使用", async ({
   expect(await scene.getAttribute("data-render-count")).toBe(idle);
   await page.setViewportSize({ width: 3840, height: 2160 });
   const canvas = scene.locator("canvas");
-  await expect.poll(() => canvas.evaluate((element) => element.height)).toBeGreaterThan(1000);
+  await expect.poll(() => canvas.evaluate((element) => element.width)).toBeGreaterThan(2000);
+  expect(await canvas.evaluate((element) => element.height)).toBeGreaterThanOrEqual(700);
   expect(await canvas.evaluate((element) => element.width * element.height)).toBeLessThanOrEqual(2_500_000);
   await page.setViewportSize({ width: 359, height: 646 });
-  await page.keyboard.press("Tab");
-  await expect(page.getByRole("link", { name: "开始阅读" })).toBeFocused();
+  const entry = page.getByTestId("wiki-start-link");
+  await entry.focus();
+  await expect(entry).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(page.getByTestId("knowledge-topics")).toBeVisible();
+  await expect(page.getByTestId("wiki-body")).toBeVisible();
 });
 
-test("城市载入失败不阻塞唯一阅读入口，旧首页链接仍可用", async ({ page }) => {
+test("城市载入失败不阻塞阅读与目录，旧首页链接仍可用", async ({ page }) => {
   await page.route("**/compute-city.glb", (route) => route.abort());
   await page.goto("/#/archive/home");
   await expect(page.getByRole("status")).toHaveText("场景暂未载入，仍可开始阅读");
-  await expect(page.locator("a, button")).toHaveCount(1);
-  await page.getByRole("link", { name: "开始阅读" }).click();
   await expect(page.getByTestId("knowledge-topics")).toBeVisible();
+  await page.getByTestId("wiki-start-link").click();
+  await expect(page.getByTestId("wiki-body")).toBeVisible();
 });
 
 test("持续拖动跟随浏览器刷新，松手后停止绘制", async ({ page }) => {
@@ -186,7 +214,7 @@ test("持续拖动跟随浏览器刷新，松手后停止绘制", async ({ page 
   expect(await scene.getAttribute("data-render-count")).toBe(idle);
 });
 
-test("视口 Resize 保留用户旋转缩放后的相机机位，Escape 仍可复位", async ({ page }) => {
+test("视口 Resize 保留用户旋转后的相机机位，滚轮向下正常滚进目录且 Escape 仍可复位", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -197,14 +225,20 @@ test("视口 Resize 保留用户旋转缩放后的相机机位，Escape 仍可�
   await expect(scene).toHaveAttribute("data-camera-position", /^-?\d+\.\d+,-?\d+\.\d+,-?\d+\.\d+$/);
   const homePosition = await scene.getAttribute("data-camera-position");
 
-  // Rotate and zoom the city camera as a user would.
-  await page.mouse.move(960, 520);
+  // Rotate the city camera as a user would.
+  await page.mouse.move(960, 460);
   await page.mouse.down();
-  await page.mouse.move(760, 440, { steps: 8 });
+  await page.mouse.move(760, 400, { steps: 8 });
   await page.mouse.up();
-  await page.mouse.wheel(0, -240);
   await expect.poll(() => scene.getAttribute("data-camera-position")).not.toBe(homePosition);
   const rotatedPosition = await scene.getAttribute("data-camera-position");
+
+  // Mouse wheel over the 3D city must scroll the unified page downward rather than hijacking zoom.
+  await page.mouse.move(960, 460);
+  await page.mouse.wheel(0, 360);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(100);
+  expect(await scene.getAttribute("data-camera-position")).toBe(rotatedPosition);
+  await page.evaluate(() => window.scrollTo(0, 0));
 
   // Resize viewport to another desktop size and back: camera must stay at the user's pose.
   await page.setViewportSize({ width: 1120, height: 760 });

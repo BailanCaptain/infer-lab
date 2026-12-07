@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 test("手机首页文字不小于 10px，操作文字不小于 12px", async ({ page }) => {
   await page.setViewportSize({ width: 359, height: 646 });
   await page.goto("/#/wiki");
-  for (const selector of [".reader-intro .eyebrow", ".reader-collection-note", ".reader-topic p"]) {
+  for (const selector of [".city-eyebrow", ".city-footer", ".reader-topic p"]) {
     expect(
       await page
         .locator(selector)
@@ -24,12 +24,7 @@ test("手机首页文字不小于 10px，操作文字不小于 12px", async ({ p
 test("主章节导航与正文说明保持可读对比度", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto("/#/chapters");
-  for (const selector of [
-    ".reader-intro > p",
-    ".reader-collection-note",
-    ".reader-topic > p",
-    ".wiki-start-link",
-  ]) {
+  for (const selector of [".city-description", ".city-footer", ".reader-topic > p", ".wiki-start-link"]) {
     const contrast = await page
       .locator(selector)
       .first()
@@ -45,12 +40,23 @@ test("主章节导航与正文说明保持可读对比度", async ({ page }) => 
             });
           return channels[0]! * 0.2126 + channels[1]! * 0.7152 + channels[2]! * 0.0722;
         };
+        const isOpaque = (color: string) => {
+          if (!color || color === "transparent") return false;
+          const parts = color.match(/[\d.]+/g);
+          if (!parts) return false;
+          return parts.length < 4 || Number(parts[3]) > 0.05;
+        };
+        let bg = "";
+        for (let cur: Element | null = element; cur; cur = cur.parentElement) {
+          const candidate = getComputedStyle(cur).backgroundColor;
+          if (isOpaque(candidate)) {
+            bg = candidate;
+            break;
+          }
+        }
         const style = getComputedStyle(element);
-        const background = getComputedStyle(
-          element.closest(".wiki-start") ?? document.querySelector(".knowledge-reader")!,
-        ).backgroundColor;
         const a = luminance(style.color);
-        const b = luminance(background);
+        const b = luminance(bg || getComputedStyle(document.body).backgroundColor);
         return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
       });
     expect(contrast, selector).toBeGreaterThanOrEqual(4.5);

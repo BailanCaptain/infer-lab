@@ -14,6 +14,7 @@ const ToolsPage = lazy(async () => ({ default: (await import("./pages/ToolsPage"
 const wikiRoute = {
   element: (
     <Suspense
+      key="wiki"
       fallback={
         <p className="reader-loading" role="status">
           正在载入知识库…
@@ -27,6 +28,7 @@ const wikiRoute = {
 const homeRoute = {
   element: (
     <Suspense
+      key="home"
       fallback={
         <p className="reader-loading" role="status">
           正在载入首页…
@@ -40,6 +42,7 @@ const homeRoute = {
 const toolsRoute = {
   element: (
     <Suspense
+      key="tools"
       fallback={
         <p className="reader-loading" role="status">
           正在载入交互工程工作台…
@@ -54,6 +57,7 @@ const toolsRoute = {
 const experienceRoute = (kind: "model" | "hardware") => ({
   element: (
     <Suspense
+      key={kind}
       fallback={
         <p className="reader-loading" role="status">
           正在载入交互演示…
@@ -72,8 +76,8 @@ const router = createHashRouter([
     children: [
       { index: true, ...homeRoute },
       { path: "home", ...homeRoute },
-      { path: "chapters", element: <Navigate to="/wiki" replace /> },
-      { path: "chapters/:id", element: <Navigate to="/wiki" replace /> },
+      { path: "chapters", element: <Navigate to="/?section=toc" replace /> },
+      { path: "chapters/:id", element: <Navigate to="/?section=toc" replace /> },
       { path: "model", ...experienceRoute("model") },
       { path: "hardware", ...experienceRoute("hardware") },
       { path: "wiki", ...wikiRoute },

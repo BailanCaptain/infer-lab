@@ -455,11 +455,12 @@ export function WikiViewSwitch({
   if (focusId) graphParams.set("focus", focusId);
   const graphHref = `/wiki?${graphParams.toString()}`;
   const directoryParams = new URLSearchParams();
+  directoryParams.set("section", "toc");
   if (mode) {
     directoryParams.set("mode", mode);
     if (focusId) directoryParams.set("focus", focusId);
   }
-  const directoryHref = directoryParams.size > 0 ? `/wiki?${directoryParams.toString()}` : "/wiki";
+  const directoryHref = `/?${directoryParams.toString()}`;
   return (
     <nav
       className={`wiki-graph-view-switch${compact ? " is-compact" : ""}`}

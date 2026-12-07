@@ -52,8 +52,9 @@ test.describe("知识库阅读页", () => {
     expect(h2s.at(-1)).toBe("对照源码");
   });
 
-  test("首页主入口直达第 01 篇，已退役的 learning-guide 旧链接自动重定向回首页", async ({ page }) => {
+  test("首页主入口直达第 01 篇，已退役的 learning-guide 旧链接自动重定向回全书目录", async ({ page }) => {
     await page.goto("/#/wiki");
+    await expect(page).toHaveURL(/#\/\?section=toc$/);
     const startLink = page.getByTestId("wiki-start-link");
     await expect(startLink).toBeVisible();
     await startLink.click();
@@ -62,7 +63,7 @@ test.describe("知识库阅读页", () => {
     await expect(page.locator(".wiki-summary")).toBeVisible();
 
     await page.goto("/#/wiki/learning-guide");
-    await expect(page).toHaveURL(/#\/wiki$/);
+    await expect(page).toHaveURL(/#\/\?section=toc$/);
     await expect(page.getByTestId("wiki-home-panorama")).toBeVisible();
   });
 

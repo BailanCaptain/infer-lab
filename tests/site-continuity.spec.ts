@@ -25,10 +25,10 @@ test("切换测量：共享页头，硬件静止时不持续绘制", async ({ pa
   await expect(page).toHaveURL(/\/model$/);
   const modelSwitchMs = Date.now() - beginSwitch;
   const modelHeaderCount = await page.locator(".reader-header").count();
-  await expect(page.frameLocator(".experience-frame").locator("#play")).toBeEnabled();
+  await expect(page.locator(".experience-frame").locator("#play")).toBeEnabled();
   const modelReadyMs = Date.now() - beginSwitch;
   const modelPixels = await page
-    .frameLocator(".experience-frame")
+    .locator(".experience-frame")
     .locator("#stage canvas")
     .evaluate((canvas: HTMLCanvasElement) => ({
       pixels: canvas.width * canvas.height,
@@ -39,14 +39,11 @@ test("切换测量：共享页头，硬件静止时不持续绘制", async ({ pa
   await expect(page).toHaveURL(/\/hardware$/);
   const hardwareSwitchMs = Date.now() - beginSwitch;
   const hardwareHeaderCount = await page.locator(".reader-header").count();
-  const hardware = page.frameLocator(".experience-frame");
+  const hardware = page.locator(".experience-frame");
   await expect(hardware.locator("#loading")).toBeHidden();
   const hardwareReadyMs = Date.now() - beginSwitch;
   await page.waitForTimeout(2200);
-  const count = () =>
-    hardware
-      .locator("body")
-      .evaluate((el) => (el.ownerDocument.defaultView as Window & { frameCallbacks: number }).frameCallbacks);
+  const count = () => page.evaluate(() => (window as Window & { frameCallbacks: number }).frameCallbacks);
   const before = await count();
   await page.waitForTimeout(1000);
   const idleFrames = (await count()) - before;
@@ -98,12 +95,9 @@ test("硬件按需绘制仍响应柜门、视角、自动环绕与展开", async
   page.on("pageerror", (error) => errors.push(error.message));
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/#/hardware");
-  const hardware = page.frameLocator(".experience-frame");
+  const hardware = page.locator(".experience-frame");
   await expect(hardware.locator("#loading")).toBeHidden();
-  const count = () =>
-    hardware
-      .locator("body")
-      .evaluate((el) => (el.ownerDocument.defaultView as Window & { frameCallbacks: number }).frameCallbacks);
+  const count = () => page.evaluate(() => (window as Window & { frameCallbacks: number }).frameCallbacks);
   await page.waitForTimeout(1500);
   const closed = await hardware.locator("canvas").screenshot();
   await hardware.locator("#door").click();
@@ -147,13 +141,13 @@ test("硬件按需绘制仍响应柜门、视角、自动环绕与展开", async
 test("模型四种视图沿用统一顶栏，手机切换不挤出横向页面", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/#/model");
-  await expect(page.frameLocator(".experience-frame").locator("#play")).toBeEnabled();
+  await expect(page.locator(".experience-frame").locator("#play")).toBeEnabled();
   const header = (await page.locator(".reader-header").boundingBox())!;
   await page.waitForTimeout(1500);
   await page.screenshot({ path: "test-results/reader-model.png" });
   for (const name of ["整个模型", "单层结构", "二维架构"]) {
     await page.getByRole("link", { name, exact: true }).click();
-    const frame = page.frameLocator(".experience-frame");
+    const frame = page.locator(".experience-frame");
     await expect(frame.locator(name === "二维架构" ? "svg" : "canvas").first()).toBeVisible();
     expect(await page.locator(".reader-header").boundingBox()).toEqual(header);
   }
@@ -163,7 +157,7 @@ test("模型四种视图沿用统一顶栏，手机切换不挤出横向页面",
     await expect(page.locator(".reader-header")).toBeInViewport();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   }
-  const mobileModel = page.frameLocator(".experience-frame").locator("#stage canvas");
+  const mobileModel = page.locator(".experience-frame").locator("#stage canvas");
   await expect(mobileModel).toBeVisible();
   const modelBox = (await mobileModel.boundingBox())!;
   expect(modelBox.x + modelBox.width).toBeLessThanOrEqual(390);
@@ -175,7 +169,7 @@ test("手机模型内部标题正常换行，视角操作排在标题之后", as
   await page.setViewportSize({ width: 390, height: 844 });
   for (const view of ["model", "layer"]) {
     await page.goto(`/#/model?view=${view}`);
-    const frame = page.frameLocator(".experience-frame");
+    const frame = page.locator(".experience-frame");
     await expect(frame.locator("#title")).toBeVisible();
     const title = (await frame.locator("#title").boundingBox())!;
     const controls = (await frame.locator("#views").boundingBox())!;

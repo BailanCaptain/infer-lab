@@ -69,6 +69,7 @@ function PillGroup<T extends string | number>({
             key={String(opt.value)}
             type="button"
             className={`wt-seg-btn${value === opt.value ? " is-active" : ""}`}
+            style={{ fontVariantNumeric: "tabular-nums" }}
             aria-pressed={value === opt.value}
             onClick={() => onChange(opt.value)}
           >
@@ -248,7 +249,11 @@ export function FormulaPrimaryControls({
 }
 
 function Tok({ tone = "kv", children }: { tone?: "kv" | "weight" | "comm" | "accent"; children: ReactNode }) {
-  return <span className={`fr-tok is-${tone}`}>{children}</span>;
+  return (
+    <span className={`fr-tok is-${tone}`} style={{ fontVariantNumeric: "tabular-nums" }}>
+      {children}
+    </span>
+  );
 }
 
 export function FormulaEquationStrip({ mode, plan }: { mode: FormulaRulerMode; plan: DeployPlanReport }) {
@@ -485,10 +490,18 @@ export function FormulaEquationStrip({ mode, plan }: { mode: FormulaRulerMode; p
 
   return (
     <div className="fr-stage-card">
-      <div className="fr-equation" data-testid="formula-ruler-equation">
+      <div
+        className="fr-equation"
+        data-testid="formula-ruler-equation"
+        style={{ fontVariantNumeric: "tabular-nums" }}
+      >
         {equation}
       </div>
-      <p className="fr-takeaway" data-testid="formula-ruler-takeaway">
+      <p
+        className="fr-takeaway"
+        data-testid="formula-ruler-takeaway"
+        style={{ fontVariantNumeric: "tabular-nums" }}
+      >
         {takeaway}
       </p>
     </div>

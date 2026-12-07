@@ -1,8 +1,11 @@
+import "katex/dist/katex.min.css";
 import { Check, Copy } from "lucide-react";
 import { memo, type ReactNode, useMemo, useState } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
+import rehypeKatex from "rehype-katex";
 import remarkCjkFriendly from "remark-cjk-friendly";
 import remarkGfm from "remark-gfm";
+import remarkMath from "remark-math";
 import { type HastNode, rehypeCodeBreaks, textOf } from "../../content/wiki/markdown";
 import { WikiContentLink } from "./WikiLink";
 
@@ -43,8 +46,8 @@ function CodeBlock({
   );
 }
 
-const remarkPlugins = [remarkGfm, remarkCjkFriendly];
-const rehypePlugins = [rehypeCodeBreaks];
+const remarkPlugins = [remarkGfm, remarkMath, remarkCjkFriendly];
+const rehypePlugins = [rehypeKatex, rehypeCodeBreaks];
 
 export const ChatMarkdown = memo(function ChatMarkdown({
   text,

@@ -155,51 +155,43 @@ test("/#/model 在 Qwen3-8B、Qwen3-30B-A3B 与 GLM-5.3-Flash 的桌面/手机�
     if (msg.type() === "error") errors.push(`console.error: ${msg.text()}`);
   });
 
-  // 1. GLM whole-model view (regression guard against chooseSpot undefined pose crash) & dispose contract
+  // 1. GLM whole-model view (regression guard against chooseSpot undefined pose crash) & ShadowRoot host contract
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/#/model?model=glm-5-3-flash&view=model");
-  const glmModelFrame = page.locator('iframe.experience-frame[data-ready="true"]');
+  const glmModelFrame = page.locator('.experience-frame[data-ready="true"]');
   await expect(glmModelFrame).toBeVisible({ timeout: 45_000 });
-  const hasViewerDispose = await glmModelFrame
-    .contentFrame()
-    .locator(":root")
-    .evaluate(
-      (el) =>
-        typeof (el.ownerDocument.defaultView as { __viewer?: { dispose?: unknown } }).__viewer?.dispose ===
-        "function",
-    );
-  expect(hasViewerDispose).toBe(true);
+  await expect(glmModelFrame.locator("canvas")).toBeVisible();
+  expect(await glmModelFrame.evaluate((el) => Boolean(el.shadowRoot))).toBe(true);
 
   // 2. GLM play view on mobile (390×844) + paused resize stability
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/#/model?model=glm-5-3-flash&view=play");
-  const glmPlayFrame = page.locator('iframe.experience-frame[data-ready="true"]');
+  const glmPlayFrame = page.locator('.experience-frame[data-ready="true"]');
   await expect(glmPlayFrame).toBeVisible({ timeout: 45_000 });
   const glmScrollH = await glmPlayFrame
-    .contentFrame()
     .locator("#scroll")
     .evaluate((el) => el.getBoundingClientRect().height);
   expect(glmScrollH).toBeGreaterThan(120);
 
   // 3. Qwen3-8B & 30B-A3B play + arch on mobile (390×844): zero HUD overlap during segment focus
   await page.goto("/#/model?model=qwen3-8b&variant=30b-a3b&view=play");
-  const qwenPlayFrame = page.locator('iframe.experience-frame[data-ready="true"]');
+  const qwenPlayFrame = page.locator('.experience-frame[data-ready="true"]');
   await expect(qwenPlayFrame).toBeVisible({ timeout: 45_000 });
-  const cf = qwenPlayFrame.contentFrame();
-  await cf.locator('[data-play="2"]').click();
+  await qwenPlayFrame.locator('[data-play="2"]').click();
   await page.waitForTimeout(220);
-  await cf.locator("#play").click();
+  await qwenPlayFrame.locator("#play").click();
 
-  const qwenMobileLayout = await cf.locator(":root").evaluate((docEl) => {
-    const doc = docEl.ownerDocument;
-    const sb = doc.getElementById("stage")!.getBoundingClientRect();
-    const scrollH = doc.getElementById("scroll")!.getBoundingClientRect().height;
+  const qwenMobileLayout = await qwenPlayFrame.evaluate((host) => {
+    const root = host.shadowRoot;
+    if (!root) throw new Error("Missing shadowRoot on .experience-frame");
+    const sb = root.getElementById("stage")!.getBoundingClientRect();
+    const scrollH = root.getElementById("scroll")!.getBoundingClientRect().height;
     const els = [
-      doc.getElementById("title"),
-      doc.getElementById("views"),
-      doc.getElementById("legend"),
-      doc.getElementById("dotcard"),
-      doc.querySelector<HTMLElement>(".tok-strip"),
+      root.getElementById("title"),
+      root.getElementById("views"),
+      root.getElementById("legend"),
+      root.getElementById("dotcard"),
+      root.querySelector<HTMLElement>(".tok-strip"),
     ]
       .filter((u): u is HTMLElement =>
         Boolean(u && !u.hidden && u.offsetHeight > 0 && getComputedStyle(u).display !== "none"),
@@ -224,10 +216,9 @@ test("/#/model 在 Qwen3-8B、Qwen3-30B-A3B 与 GLM-5.3-Flash 的桌面/手机�
   expect(qwenMobileLayout.scrollH).toBeGreaterThan(120);
 
   await page.goto("/#/model?model=qwen3-8b&variant=30b-a3b&view=arch");
-  const archFrame = page.locator('iframe.experience-frame[data-ready="true"]');
+  const archFrame = page.locator('.experience-frame[data-ready="true"]');
   await expect(archFrame).toBeVisible({ timeout: 30_000 });
   const archSvgW = await archFrame
-    .contentFrame()
     .locator(".qwen-arch-canvas svg")
     .evaluate((el) => el.getBoundingClientRect().width);
   expect(archSvgW).toBeGreaterThanOrEqual(800);

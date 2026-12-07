@@ -101,8 +101,8 @@ function Line({ line }: { line: DiffLine }) {
   const { text, mark } = line;
   return (
     <tr className={`is-${line.type}`}>
-      <td className="wiki-diff-no">{line.oldNo ?? ""}</td>
-      <td className="wiki-diff-no">{line.newNo ?? ""}</td>
+      <td className="wiki-diff-no num">{line.oldNo ?? ""}</td>
+      <td className="wiki-diff-no num">{line.newNo ?? ""}</td>
       <td className="wiki-diff-sign">{line.type === "add" ? "+" : line.type === "del" ? "−" : ""}</td>
       <td className="wiki-diff-text">
         {mark ? (
@@ -149,10 +149,10 @@ export function FileDiff({
   return (
     <details className={`wiki-diff-file is-${file.kind}`} open={open}>
       <summary>
-        <ChevronRight size={13} className="wiki-diff-caret" />
+        <ChevronRight size={13} aria-hidden="true" className="wiki-diff-caret" />
         <span className={`wiki-diff-kind is-${file.kind}`}>{kindLabel[file.kind]}</span>
         <code>{file.path.replace(/^wiki\//, "")}</code>
-        <span className="wiki-diff-stat">
+        <span className="wiki-diff-stat num">
           {file.added > 0 && <b className="is-add">+{file.added}</b>}
           {file.deleted > 0 && <b className="is-del">−{file.deleted}</b>}
         </span>
@@ -366,7 +366,7 @@ export function ReviewPane({
                   />
                   全选待审
                 </label>
-                <span className="wiki-review-selection-count" aria-live="polite">
+                <span className="wiki-review-selection-count num" aria-live="polite">
                   已选 <strong>{selectedRevisions.length}</strong> / {eligible.length} 份
                 </span>
               </div>
@@ -376,7 +376,7 @@ export function ReviewPane({
                 disabled={busy || !selectedRevisions.length}
                 onClick={() => void approveBatch()}
               >
-                <Check size={16} />
+                <Check size={16} aria-hidden="true" />
                 {busy
                   ? "正在核对并发布…"
                   : selectedRevisions.length
@@ -465,10 +465,10 @@ export function ReviewPane({
               disabled={busy}
               onClick={() => onSelect(undefined)}
             >
-              <ArrowLeft size={13} /> 全部变更
+              <ArrowLeft size={13} aria-hidden="true" /> 全部变更
             </button>
             {detail && (
-              <span className="wiki-diff-stat">
+              <span className="wiki-diff-stat num">
                 {files.length} 个文件 <b className="is-add">+{total.add}</b>{" "}
                 <b className="is-del">−{total.del}</b>
               </span>
@@ -476,7 +476,7 @@ export function ReviewPane({
           </div>
           {error && (
             <p role="alert" className="wiki-panel-error">
-              <AlertTriangle size={13} /> {error}
+              <AlertTriangle size={13} aria-hidden="true" /> {error}
             </p>
           )}
           {!detail && !error && <p className="wiki-review-empty">读取变更…</p>}

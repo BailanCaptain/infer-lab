@@ -24,7 +24,11 @@ export function HardwareReadout({
   if (step === 1) {
     const frame = dpRequestFrame(progress);
     return (
-      <aside className="wiki-hardware-story" aria-label="请求怎样选择 DP 组">
+      <aside
+        className="wiki-hardware-story"
+        aria-label="请求怎样选择 DP 组"
+        style={{ fontVariantNumeric: "tabular-nums" }}
+      >
         <nav aria-label="DP 请求阶段">
           {DP_TITLES.map((title, i) => (
             <button
@@ -86,7 +90,11 @@ export function HardwareReadout({
   }
   if (step === 0)
     return (
-      <aside className="wiki-hardware-story" aria-label="TP 在请求中的位置">
+      <aside
+        className="wiki-hardware-story"
+        aria-label="TP 在请求中的位置"
+        style={{ fontVariantNumeric: "tabular-nums" }}
+      >
         <strong>一条请求的完整矩阵，8 张卡合算一次投影</strong>
         <p>DP 先决定请求进哪组；TP 在这组内部，把同一次矩阵乘交给 8 张卡合作。</p>
         <dl>
@@ -109,7 +117,11 @@ export function HardwareReadout({
     );
   const selected = phase > 0 || epIntroduction(local).selected;
   return (
-    <aside className="wiki-hardware-story" aria-label="EP 在请求中的位置">
+    <aside
+      className="wiki-hardware-story"
+      aria-label="EP 在请求中的位置"
+      style={{ fontVariantNumeric: "tabular-nums" }}
+    >
       <strong>完整输入矩阵 → 抽出“一封”这行 → 选专家 → 合并 → 写回原行</strong>
       <p>
         左下保留4个 token

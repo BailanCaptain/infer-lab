@@ -402,7 +402,7 @@ export function MoeRouterCalcInteractive({
             markerHeight="6"
             orient="auto"
           >
-            <path d="M0,1 L9,5 L0,9 z" fill="#087f73" />
+            <path d="M0,1 L9,5 L0,9 z" fill="var(--color-token)" />
           </marker>
         </defs>
 
@@ -410,9 +410,17 @@ export function MoeRouterCalcInteractive({
           const rowY = 14 + idx * 38;
           const cy = rowY + 15;
           const isPicked = step >= 2 && ex.selected;
-          const rowFill = isPicked ? "#ddf4ef" : step === 1 ? "#fbfaf6" : "#ece9df";
-          const rowStroke = isPicked ? "#087f73" : "#d8d8cf";
-          const barFill = isPicked ? "#087f73" : step === 1 ? "#4c65b6" : "#d8d8cf";
+          const rowFill = isPicked
+            ? "var(--color-token-soft)"
+            : step === 1
+              ? "var(--color-surface)"
+              : "var(--color-surface-sunken)";
+          const rowStroke = isPicked ? "var(--color-token)" : "var(--color-line)";
+          const barFill = isPicked
+            ? "var(--color-token)"
+            : step === 1
+              ? "var(--color-kv)"
+              : "var(--color-line-strong)";
           const barW =
             step === 1
               ? Number(Math.max(8, ((ex.logit + 2) / 6) * 116).toFixed(1))
@@ -431,10 +439,18 @@ export function MoeRouterCalcInteractive({
                 strokeWidth={isPicked ? "1.6" : "1.2"}
                 opacity={step >= 2 && !ex.selected ? 0.62 : 1}
               />
-              <text x="22" y={rowY + 20} fontSize="12" fontWeight="700" fill="#17211f">
+              <text x="22" y={rowY + 20} fontSize="12" fontWeight="700" fill="var(--color-ink)">
                 {`E${ex.id} z=${ex.logitText}`}
               </text>
-              <rect x="92" y={rowY + 8} width="118" height="14" rx="4" fill="#ffffff" stroke="#d8d8cf" />
+              <rect
+                x="92"
+                y={rowY + 8}
+                width="118"
+                height="14"
+                rx="4"
+                fill="var(--color-surface-elevated)"
+                stroke="var(--color-line)"
+              />
               <rect x="92" y={rowY + 8} width={barW} height="14" rx="4" fill={barFill} />
               <text
                 x="286"
@@ -442,7 +458,7 @@ export function MoeRouterCalcInteractive({
                 textAnchor="end"
                 fontSize="12"
                 fontWeight="700"
-                fill={step === 1 ? "#66716d" : "#17211f"}
+                fill={step === 1 ? "var(--color-ink-muted)" : "var(--color-ink)"}
               >
                 {step === 1 ? "待算 p" : `p=${ex.prob.toFixed(2)}`}
               </text>
@@ -450,7 +466,7 @@ export function MoeRouterCalcInteractive({
                 <path
                   className={`wiki-edu-wire${step >= 4 ? " is-flow" : ""}`}
                   d={`M 298 ${cy} C 360 ${cy}, 372 ${targetCy}, 430 ${targetCy}`}
-                  stroke="#087f73"
+                  stroke="var(--color-token)"
                   strokeWidth={Number((1.6 + ex.normWeight * 3.2).toFixed(1))}
                   markerEnd={`url(#${mTeal})`}
                 />
@@ -465,8 +481,8 @@ export function MoeRouterCalcInteractive({
           width="394"
           height="30"
           rx="6"
-          fill={step >= 2 ? "#fff4cf" : "#fbfaf6"}
-          stroke={step >= 2 ? "#c78300" : "#d8d8cf"}
+          fill={step >= 2 ? "var(--color-weight-soft)" : "var(--color-surface)"}
+          stroke={step >= 2 ? "var(--color-weight)" : "var(--color-line)"}
           strokeWidth="1.4"
           strokeDasharray={step === 1 ? "4 3" : undefined}
         />
@@ -476,7 +492,7 @@ export function MoeRouterCalcInteractive({
           textAnchor="middle"
           fontSize="12"
           fontWeight="700"
-          fill={step >= 2 ? "#17211f" : "#66716d"}
+          fill={step >= 2 ? "var(--color-ink)" : "var(--color-ink-muted)"}
         >
           {step === 1
             ? "② 待全池 Softmax 挑出 Top-k 并做 ÷ Σp 重归一"
@@ -501,8 +517,8 @@ export function MoeRouterCalcInteractive({
                 width="268"
                 height="34"
                 rx="7"
-                fill={step === 1 ? "#fbfaf6" : "#ddf4ef"}
-                stroke={step === 1 ? "#d8d8cf" : "#087f73"}
+                fill={step === 1 ? "var(--color-surface)" : "var(--color-token-soft)"}
+                stroke={step === 1 ? "var(--color-line)" : "var(--color-token)"}
                 strokeWidth={step === 1 ? "1.2" : "1.5"}
                 strokeDasharray={step === 1 ? "4 3" : undefined}
               />
@@ -512,7 +528,7 @@ export function MoeRouterCalcInteractive({
                 textAnchor="middle"
                 fontSize="12"
                 fontWeight="700"
-                fill={step === 1 ? "#66716d" : "#17211f"}
+                fill={step === 1 ? "var(--color-ink-muted)" : "var(--color-ink)"}
               >
                 {label}
               </text>
@@ -520,7 +536,7 @@ export function MoeRouterCalcInteractive({
                 <path
                   className={`wiki-edu-wire${step >= 4 ? " is-flow" : ""}`}
                   d={`M 704 ${slotCy} C 756 ${slotCy}, 764 166, 764 176`}
-                  stroke={step >= 3 ? "#087f73" : "#d8d8cf"}
+                  stroke={step >= 3 ? "var(--color-token)" : "var(--color-line-strong)"}
                   strokeWidth={step >= 3 ? Number((1.5 + sel.normWeight * 2.6).toFixed(1)) : 1.4}
                   markerEnd={`url(#${mTeal})`}
                 />
@@ -535,14 +551,14 @@ export function MoeRouterCalcInteractive({
           width="394"
           height="54"
           rx="8"
-          fill={step >= 4 ? "#fff4cf" : "#fbfaf6"}
-          stroke={step >= 4 ? "#c78300" : "#d8d8cf"}
+          fill={step >= 4 ? "var(--color-weight-soft)" : "var(--color-surface)"}
+          stroke={step >= 4 ? "var(--color-weight)" : "var(--color-line)"}
           strokeWidth="1.6"
         />
-        <text x="631" y="203" textAnchor="middle" fontSize="12.5" fontWeight="700" fill="#17211f">
+        <text x="631" y="203" textAnchor="middle" fontSize="12.5" fontWeight="700" fill="var(--color-ink)">
           {step >= 4 ? `加权输出 y = ${calc.outVecDisplay}` : "第 ④ 步：按重归一权重逐维加权相加 [1, 4]"}
         </text>
-        <text x="631" y="224" textAnchor="middle" fontSize="12" fill="#66716d">
+        <text x="631" y="224" textAnchor="middle" fontSize="12" fill="var(--color-ink-muted)">
           {step === 1
             ? "当前仅完成 Router 点积打分（零共享专家）"
             : `Top-${calc.topK} 数学权重和 = 1（两位小数受舍入）· 跳过 ${6 - calc.topK} 位专家`}

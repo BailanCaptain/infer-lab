@@ -29,10 +29,14 @@ import {
   buildDoctorShareLink,
   buildTroubleshootChatAnalysis,
   buildTroubleshootQueryParams,
+  buildTroubleshootShareLink,
   cardIdToHardwareFamily,
+  computeCrc16Ccitt,
   createWorkbenchHandoffStore,
   decodeDoctorCommandParam,
+  decodeTroubleshootCapsule,
   encodeDoctorCommandParam,
+  encodeTroubleshootCapsule,
   evaluateCalculatorModelGate,
   extractLineIdentitySpans,
   extractRank,
@@ -41,6 +45,7 @@ import {
   hasReconcilableStartupMetrics,
   isRuleEvidenceLine,
   MAX_DOCTOR_COMMAND_CHARS,
+  MAX_TROUBLESHOOT_CAPSULE_CHARS,
   MAX_WORKBENCH_SHARE_URL_CHARS,
   METRICS_TRUNCATED_MARKER,
   matchExactDoctorPresetId,
@@ -53,6 +58,7 @@ import {
   resolveToolsBackTarget,
   sanitizeDiagnosticText,
   serializeCustomModelForShare,
+  TROUBLESHOOT_CAPSULE_PREFIX,
   truncateTroubleshootLog,
 } from "./workbenchHandoff";
 
@@ -4064,5 +4070,111 @@ describe("workbenchHandoff 跨工具交接、白名单参数与脱敏快照", ()
     expect(lowUiHtml).not.toContain('min="512"');
     expect(lowUiHtml).not.toContain('min="256"');
     expect(lowUiHtml).not.toContain('min="128"');
+  });
+
+  it("Milestone 2: Troubleshoot 双轨 URL 状态胶囊（明文语义头 + CRC16 紧凑胶囊 <= 256 字符、篡改拦截与降敏）", () => {
+    // 1. Standard CRC16-CCITT (0x1021, init 0xFFFF) check vector "123456789" -> 0x29B1
+    const vectorBytes = new TextEncoder().encode("123456789");
+    expect(computeCrc16Ccitt(vectorBytes)).toBe(0x29b1);
+
+    // 2. Capsule encode/decode round-trip <= 256 chars with v2_ prefix
+    const firstFixture = TROUBLESHOOT_FIXTURES[0]!;
+    const capsule = encodeTroubleshootCapsule({
+      panel: "timeline",
+      fixtureId: firstFixture.id,
+      scenarioId: "kv-preemption-storm",
+      step: 1,
+      ghost: true,
+      zoom: 4,
+      ver: "v0.30.0",
+      soc: "A3",
+      err: "EZ9999",
+      model: "deepseek-r1-671b",
+      rank: 3,
+      line: 42,
+    });
+    expect(capsule).not.toBeNull();
+    expect(capsule?.startsWith(TROUBLESHOOT_CAPSULE_PREFIX)).toBe(true);
+    expect((capsule ?? "").length).toBeLessThanOrEqual(MAX_TROUBLESHOOT_CAPSULE_CHARS);
+    expect(decodeTroubleshootCapsule(capsule)).toEqual({
+      panel: "timeline",
+      fixtureId: firstFixture.id,
+      scenarioId: "kv-preemption-storm",
+      step: 1,
+      ghost: true,
+      zoom: 4,
+      ver: "v0.30.0",
+      soc: "A3",
+      err: "EZ9999",
+      model: "deepseek-r1-671b",
+      rank: 3,
+      line: 42,
+    });
+
+    // 3. Single-character tamper / bad prefix / oversize strictly rejected by CRC16 check
+    const rawCap = capsule!;
+    const lastChar = rawCap.slice(-1);
+    const flippedLast = lastChar === "A" ? "B" : "A";
+    expect(decodeTroubleshootCapsule(`${rawCap.slice(0, -1)}${flippedLast}`)).toBeNull();
+    expect(decodeTroubleshootCapsule(`v1_${rawCap.slice(3)}`)).toBeNull();
+    expect(decodeTroubleshootCapsule(`${TROUBLESHOOT_CAPSULE_PREFIX}${"A".repeat(260)}`)).toBeNull();
+
+    // 4. Sensitive tokens or private IPs in err/model are sanitized out before encoding
+    const leakyCap = encodeTroubleshootCapsule({
+      panel: "logs",
+      err: "sk-live-secret1234567890",
+      model: "10.24.18.92",
+    });
+    const leakyDecoded = decodeTroubleshootCapsule(leakyCap);
+    expect(leakyDecoded?.err).toBeUndefined();
+    expect(leakyDecoded?.model).toBeUndefined();
+
+    // 5. Dual-track share link carries plaintext semantic header + cap=v2_... + preserves fromPage
+    const preserve = new URLSearchParams("fromPage=troubleshoot&fromAnchor=首错归因");
+    const share = buildTroubleshootShareLink(
+      {
+        panel: "timeline",
+        ver: "v0.30.0",
+        soc: "A2",
+        err: "EI0006",
+        model: "qwen3-32b",
+        scenarioId: "rank-straggler-hccl",
+        step: 1,
+        ghost: true,
+        zoom: 2,
+        rank: 3,
+        line: 19,
+      },
+      preserve,
+    );
+    expect(share.capsule).not.toBeNull();
+    expect(share.url).toContain("ver=v0.30.0");
+    expect(share.url).toContain("soc=A2");
+    expect(share.url).toContain("err=EI0006");
+    expect(share.url).toContain("model=qwen3-32b");
+    expect(share.url).toContain("cap=v2_");
+    expect(share.params.get("fromPage")).toBe("troubleshoot");
+    expect(parseTroubleshootQueryParams(share.params)).toEqual({
+      panel: "timeline",
+      ver: "v0.30.0",
+      soc: "A2",
+      err: "EI0006",
+      model: "qwen3-32b",
+      scenarioId: "rank-straggler-hccl",
+      step: 1,
+      ghost: true,
+      zoom: 2,
+      rank: 3,
+      line: 19,
+    });
+
+    // 6. Explicit plaintext header overrides capsule field when edited in chat
+    const overridden = new URLSearchParams(share.params);
+    overridden.set("zoom", "4");
+    overridden.set("ghost", "0");
+    const parsedOverride = parseTroubleshootQueryParams(overridden);
+    expect(parsedOverride.zoom).toBe(4);
+    expect(parsedOverride.ghost).toBeUndefined();
+    expect(parsedOverride.rank).toBe(3);
   });
 });

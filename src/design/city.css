@@ -1,18 +1,28 @@
+/* ==========================================================================
+   首页 3D 算力之城封面与零色差融底（Porcelain Day & Basalt Night）
+   ========================================================================== */
+
 .home-merged {
+  --city-paper: var(--color-canvas, #f5f2ea);
+  --city-dissolve: var(--color-canvas, #f5f2ea);
+  --city-ink: var(--color-ink, #17211f);
+  --city-muted: var(--color-ink-muted, #57635f);
+  --city-faint: var(--color-ink-faint, #8a928f);
+  --city-line: var(--color-line, #d8d8cf);
+  --city-accent: var(--color-reader-accent, #286151);
+  --city-surface: var(--color-surface-elevated, #ffffff);
   position: relative;
-  background: var(--home-paper, #f5f2ea);
-  color: var(--color-ink);
+  background: var(--city-paper);
+  color: var(--city-ink);
   outline: none;
 }
 
 .inference-journey {
-  --city-muted: var(--color-journey-ink-muted);
-  --city-dissolve: var(--home-paper, #f5f2ea);
   position: relative;
-  margin-top: calc(-1 * var(--reader-header-height, 80px));
+  margin-top: calc(-1 * var(--header-height, var(--reader-header-height, 44px)));
   height: 100svh;
-  min-height: 620px;
-  max-height: 980px;
+  min-height: 600px;
+  max-height: 940px;
   overflow: hidden;
   color: var(--city-ink);
   background: var(--city-paper);
@@ -20,7 +30,7 @@
 
 .city-stage {
   position: absolute;
-  inset: 0 -4vw 0 24vw;
+  inset: 0 -4vw 0 22vw;
 }
 
 .city-stage canvas {
@@ -35,6 +45,7 @@
   cursor: grabbing;
 }
 
+/* 顶部、左侧文字区与底部无缝雾化，确保封面 0.00 色差融向下方目录底纸 */
 .city-atmosphere {
   position: absolute;
   inset: 0;
@@ -42,41 +53,22 @@
   background:
     linear-gradient(
       90deg,
-      var(--city-paper) 16%,
-      color-mix(in srgb, var(--city-paper) 92%, transparent) 28%,
+      var(--city-paper) 14%,
+      color-mix(in oklab, var(--city-paper) 90%, transparent) 27%,
       transparent 52%
     ),
     linear-gradient(
       180deg,
-      color-mix(in srgb, var(--city-paper) 72%, transparent) 0%,
-      color-mix(in srgb, var(--city-paper) 22%, transparent) 12%,
+      color-mix(in oklab, var(--city-paper) 68%, transparent) 0%,
+      color-mix(in oklab, var(--city-paper) 16%, transparent) 11%,
       transparent 22%,
-      transparent 78%,
-      color-mix(in srgb, var(--city-dissolve) 68%, transparent) 91%,
+      transparent 74%,
+      color-mix(in oklab, var(--city-dissolve) 72%, transparent) 90%,
       var(--city-dissolve) 100%
     );
 }
 
-.city-signature {
-  position: absolute;
-  z-index: 2;
-  top: 40px;
-  left: clamp(28px, 5vw, 80px);
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  font: 500 var(--text-prose) / 1.5 var(--font-mono);
-  letter-spacing: -0.04em;
-  pointer-events: none;
-}
-
-.city-signature span {
-  border-left: 1px solid color-mix(in srgb, var(--city-ink) 24%, transparent);
-  padding-left: 18px;
-  color: var(--city-muted);
-  font: var(--text-caption) / 1.5 var(--font-sans);
-  letter-spacing: 0.1em;
-}
+/* ---------- 封面文字装帧 ---------- */
 
 .city-intro {
   position: relative;
@@ -86,9 +78,9 @@
   align-items: flex-start;
   justify-content: center;
   height: 100%;
-  max-width: min(560px, 100%);
-  padding: calc(var(--reader-header-height, 80px) + clamp(24px, 4svh, 52px)) clamp(32px, 5.5vw, 88px)
-    clamp(84px, 10svh, 116px);
+  max-width: min(540px, 100%);
+  padding: calc(var(--header-height, var(--reader-header-height, 44px)) + clamp(24px, 4svh, 52px))
+    clamp(32px, 5.5vw, 84px) clamp(112px, 13svh, 148px);
   pointer-events: none;
 }
 
@@ -96,14 +88,21 @@
   margin: 0 0 18px;
   color: var(--city-muted);
   font-family: var(--font-mono);
-  font-size: var(--text-caption);
-  letter-spacing: 0.22em;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
 }
 
 .city-intro h1 {
   margin: 0;
-  font: 400 clamp(50px, 4.9vw, 74px) / 1.2 var(--font-journey-title);
-  letter-spacing: 0.08em;
+  font-family: "Source Han Serif SC", "Noto Serif SC", "Noto Serif CJK SC", "Songti SC", var(--font-sans);
+  font-size: clamp(44px, 4.4vw, 64px);
+  font-weight: 600;
+  line-height: 1.18;
+  letter-spacing: 0.04em;
+  color: var(--city-ink);
+  font-synthesis-weight: none;
 }
 
 .city-intro h1 span {
@@ -112,11 +111,11 @@
 
 .city-description {
   max-width: 24em;
-  margin: 22px 0 34px;
+  margin: 20px 0 32px;
   color: var(--city-muted);
-  font-size: var(--text-prose);
-  line-height: 1.85;
-  letter-spacing: 0.04em;
+  font-size: 17px;
+  line-height: 1.82;
+  letter-spacing: 0.02em;
 }
 
 .city-actions {
@@ -132,24 +131,23 @@
   display: inline-flex;
   align-items: center;
   justify-content: space-between;
-  gap: 20px;
-  min-height: 52px;
+  gap: 18px;
+  min-height: 48px;
   max-width: 100%;
-  padding: 0 22px 0 26px;
+  padding: 0 20px 0 22px;
   border: 1px solid var(--city-ink);
-  border-radius: 8px;
+  border-radius: 7px;
   color: var(--city-paper);
   background: var(--city-ink);
-  box-shadow: 0 10px 26px color-mix(in srgb, var(--city-ink) 16%, transparent);
-  font-size: var(--text-body);
+  font-size: 15px;
   font-weight: 500;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.03em;
   text-decoration: none;
   pointer-events: auto;
   transition:
-    background 180ms ease,
-    box-shadow 180ms ease,
-    transform 180ms ease;
+    background-color 160ms ease,
+    border-color 160ms ease,
+    transform 160ms ease;
 }
 
 .city-enter > span {
@@ -164,14 +162,15 @@
 }
 
 .city-enter:hover {
-  background: color-mix(in srgb, var(--city-ink) 88%, black);
-  box-shadow: 0 14px 30px color-mix(in srgb, var(--city-ink) 22%, transparent);
-  transform: translateY(-2px);
+  background: var(--city-accent);
+  border-color: var(--city-accent);
+  color: var(--color-ink-inverse);
+  transform: translateY(-1px);
 }
 
 .city-enter:focus-visible {
-  outline: 2px solid var(--city-ink);
-  outline-offset: 4px;
+  outline: 2px solid var(--city-accent);
+  outline-offset: 3px;
 }
 
 .city-toc-jump {
@@ -179,77 +178,321 @@
   align-items: center;
   justify-content: center;
   gap: 7px;
-  min-height: 52px;
+  min-height: 48px;
   padding: 0 18px;
-  border: 1px solid color-mix(in srgb, var(--city-ink) 20%, transparent);
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--city-paper) 58%, transparent);
+  border: 1px solid color-mix(in oklab, var(--city-ink) 22%, transparent);
+  border-radius: 7px;
+  background: color-mix(in oklab, var(--city-paper) 64%, transparent);
   backdrop-filter: blur(8px);
   color: var(--city-ink);
   font: inherit;
-  font-size: var(--text-compact);
+  font-size: 14.5px;
   font-weight: 500;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.02em;
   white-space: nowrap;
   cursor: pointer;
   pointer-events: auto;
   transition:
     background-color 160ms ease,
     border-color 160ms ease,
-    color 160ms ease,
-    transform 160ms ease;
+    color 160ms ease;
 }
 
 .city-toc-jump:hover {
-  border-color: color-mix(in srgb, var(--city-ink) 48%, transparent);
-  background: color-mix(in srgb, var(--city-dissolve) 88%, transparent);
-  transform: translateY(-1px);
+  border-color: var(--city-accent);
+  color: var(--city-accent);
+  background: color-mix(in oklab, var(--city-surface) 82%, transparent);
 }
 
 .city-toc-jump:focus-visible {
-  outline: 2px solid var(--city-ink);
-  outline-offset: 4px;
+  outline: 2px solid var(--city-accent);
+  outline-offset: 3px;
+}
+
+/* ---------- 博物馆 1px 铅垂展签（仅在主动悬停/点击地标时浮现） ---------- */
+
+.city-placard-layer {
+  position: absolute;
+  inset: 0 -4vw 0 22vw;
+  z-index: 4;
+  pointer-events: none;
+}
+
+.city-placard-anchor {
+  position: absolute;
+  left: 0;
+  top: 0;
+  will-change: transform;
+  pointer-events: none;
+}
+
+.city-placard-dot {
+  position: absolute;
+  left: -3px;
+  top: -3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--city-accent);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--city-paper) 82%, transparent);
+}
+
+.city-placard-plumb {
+  position: absolute;
+  left: 0;
+  bottom: 3px;
+  width: 1px;
+  height: 36px;
+  background: color-mix(in oklab, var(--city-ink) 42%, transparent);
+}
+
+.city-placard-card {
+  position: absolute;
+  left: -18px;
+  bottom: 39px;
+  width: 268px;
+  padding: 13px 15px 12px;
+  border: 1px solid color-mix(in oklab, var(--city-ink) 16%, var(--city-line));
+  border-radius: 8px;
+  background: color-mix(in oklab, var(--city-surface) 92%, transparent);
+  backdrop-filter: blur(12px);
+  color: var(--city-ink);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.1);
+  pointer-events: auto;
+  animation: city-placard-in 160ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.city-placard-card.is-align-right {
+  left: auto;
+  right: -18px;
+}
+
+.city-placard-card.is-below {
+  bottom: auto;
+  top: 39px;
+}
+
+.city-placard-anchor.is-below .city-placard-plumb {
+  bottom: auto;
+  top: 3px;
+}
+
+@keyframes city-placard-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.city-placard-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.city-placard-eyebrow {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--city-accent);
+}
+
+.city-placard-close {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--city-faint);
+  cursor: pointer;
+}
+
+.city-placard-close:hover {
+  color: var(--city-ink);
+  background: color-mix(in oklab, var(--city-ink) 8%, transparent);
+}
+
+.city-placard-title {
+  margin: 0 0 4px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--city-ink);
+}
+
+.city-placard-desc {
+  margin: 0 0 10px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--city-muted);
+}
+
+.city-placard-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid color-mix(in oklab, var(--city-line) 72%, transparent);
+}
+
+.city-placard-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--city-accent);
+  text-decoration: none;
+}
+
+.city-placard-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.city-placard-act-btn {
+  appearance: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--city-muted);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.city-placard-act-btn:hover {
+  color: var(--city-ink);
+}
+
+/* ---------- 封面底缘：6 地标建筑图纸图例 + 静谧页脚 ---------- */
+
+.city-footer-bar {
+  position: absolute;
+  z-index: 3;
+  inset: auto clamp(32px, 5.5vw, 84px) 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.city-landmark-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 4px;
+  pointer-events: auto;
+}
+
+.city-legend-prefix {
+  margin-right: 10px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--city-faint);
+  user-select: none;
+}
+
+.city-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.city-legend-dot {
+  color: var(--city-faint);
+  font-size: 11px;
+  user-select: none;
+  padding: 0 3px;
+}
+
+.city-legend-btn {
+  appearance: none;
+  padding: 3px 6px;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--city-muted);
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition:
+    color 140ms ease,
+    border-color 140ms ease,
+    background-color 140ms ease;
+}
+
+.city-legend-btn:hover,
+.city-legend-btn:focus-visible {
+  color: var(--city-ink);
+  border-bottom-color: color-mix(in oklab, var(--city-ink) 40%, transparent);
+  outline: none;
+}
+
+.city-legend-btn[aria-pressed="true"] {
+  color: var(--city-accent);
+  font-weight: 600;
+  border-bottom-color: var(--city-accent);
+  background: color-mix(in oklab, var(--city-accent) 8%, transparent);
 }
 
 .city-footer {
-  position: absolute;
-  z-index: 2;
-  inset: auto clamp(32px, 5.5vw, 88px) 22px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 6px 20px;
-  padding-top: 12px;
-  border-top: 1px solid color-mix(in srgb, var(--city-ink) 9%, transparent);
+  padding-top: 10px;
+  border-top: 1px solid color-mix(in oklab, var(--city-ink) 10%, transparent);
   color: var(--city-muted);
   font-family: var(--font-mono);
-  font-size: var(--text-micro);
-  letter-spacing: 0.08em;
+  font-size: 11.5px;
+  letter-spacing: 0.06em;
   pointer-events: none;
 }
 
+/* 下方目录区：与封面底色完全同源（0.00 色差） */
 .home-directory-body {
   position: relative;
   z-index: 1;
-  padding: 48px clamp(24px, 4.5vw, 62px) 104px;
-  background: var(--home-paper, #f5f2ea);
+  padding: 36px clamp(24px, 4.5vw, 62px) 104px;
+  background: var(--city-paper);
 }
 
 @media (min-width: 1025px) {
   .home-directory-body {
-    padding: 56px var(--reader-gutter, 62px) 112px;
+    padding: 40px var(--reader-gutter, 62px) 112px;
   }
 }
 
 @media (max-width: 1024px) {
   .inference-journey {
     margin-top: 0;
-    height: calc(100svh - var(--reader-header-height, 80px));
+    height: calc(100svh - var(--reader-header-height, var(--header-height, 82px)));
     min-height: 540px;
   }
   .city-intro {
-    padding: clamp(28px, 4svh, 48px) clamp(24px, 4.5vw, 48px) 76px;
+    padding: clamp(24px, 4svh, 44px) clamp(24px, 4.5vw, 48px) 108px;
+  }
+  .city-footer-bar {
+    inset: auto clamp(24px, 4.5vw, 48px) 16px;
   }
 }
 
@@ -257,35 +500,29 @@
   .inference-journey {
     margin-top: 0;
     height: auto;
-    min-height: calc(100svh - var(--reader-header-height, 118px));
+    min-height: calc(100svh - var(--reader-header-height, var(--header-height, 82px)));
     max-height: none;
-  }
-  .city-signature {
-    top: 28px;
-  }
-  .city-signature span {
-    display: none;
   }
   .city-intro {
     justify-content: flex-start;
     height: auto;
     max-width: none;
-    padding: 20px 20px 64px;
+    padding: 18px 20px 64px;
   }
   .city-eyebrow {
     margin-bottom: 10px;
-    font-size: var(--text-micro);
+    font-size: 11px;
     letter-spacing: 0.14em;
   }
   .city-intro h1 {
-    font-size: clamp(36px, 9.5vw, 48px);
+    font-size: clamp(34px, 9.2vw, 46px);
     line-height: 1.18;
   }
   .city-description {
     margin: 12px 0 20px;
-    font-size: var(--text-compact);
+    font-size: 15px;
     line-height: 1.7;
-    letter-spacing: 0.02em;
+    letter-spacing: 0.01em;
   }
   .city-actions {
     width: 100%;
@@ -298,46 +535,51 @@
     min-height: 48px;
     padding: 0 16px;
     gap: 10px;
-    font-size: var(--text-compact);
-    letter-spacing: 0.04em;
+    font-size: 14.5px;
   }
   .city-toc-jump {
     flex: 0 0 auto;
     min-height: 48px;
     padding: 0 14px;
-    font-size: var(--text-label);
+    font-size: 14px;
   }
-  .city-stage {
+  .city-stage,
+  .city-placard-layer {
     inset: 38% -24% 0 -10%;
   }
   .city-atmosphere {
     background: linear-gradient(
       180deg,
       var(--city-paper) 0%,
-      color-mix(in srgb, var(--city-paper) 94%, transparent) 38%,
+      color-mix(in oklab, var(--city-paper) 94%, transparent) 38%,
       transparent 58%,
       transparent 82%,
-      color-mix(in srgb, var(--city-dissolve) 78%, transparent) 93%,
+      color-mix(in oklab, var(--city-dissolve) 78%, transparent) 93%,
       var(--city-dissolve) 100%
     );
   }
-  .city-footer {
-    inset: auto 20px 14px;
-    padding-top: 8px;
-    font-size: var(--text-micro);
-    letter-spacing: 0.04em;
+  .city-footer-bar {
+    inset: auto 20px 12px;
+    gap: 6px;
   }
-  .city-interaction-hint {
+  .city-landmark-legend,
+  .city-interaction-hint,
+  .city-placard-layer {
     display: none;
   }
+  .city-footer {
+    padding-top: 8px;
+    font-size: 11px;
+    letter-spacing: 0.04em;
+  }
   .home-directory-body {
-    padding: 28px 16px 80px;
+    padding: 24px 16px 80px;
   }
 }
 
 @media (max-width: 480px) {
   .city-intro {
-    padding: 16px 16px 60px;
+    padding: 16px 16px 56px;
   }
   .city-enter {
     padding: 0 14px;
@@ -345,14 +587,17 @@
   .city-toc-jump {
     padding: 0 12px;
   }
-  .city-footer {
+  .city-footer-bar {
     inset: auto 16px 12px;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .city-enter,
-  .city-toc-jump {
+  .city-toc-jump,
+  .city-legend-btn,
+  .city-placard-card {
     transition: none;
+    animation: none;
   }
 }

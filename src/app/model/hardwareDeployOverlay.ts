@@ -66,87 +66,72 @@ export interface HardwareModelMappingSpec {
   readonly hasUpperCoolingManifold: boolean;
 }
 
+function defineCardSpec(
+  cardId: AscendCalcCardId,
+  spec: Pick<
+    HardwareModelMappingSpec,
+    "hardwareModel" | "hardwareDisplayName" | "cardShortName" | "rankHbmGiB"
+  > &
+    Partial<HardwareModelMappingSpec>,
+): HardwareModelMappingSpec {
+  return {
+    cardId,
+    vendor: "ascend",
+    physicalSlotsPerNode: 8,
+    diesPerPhysicalSlot: 1,
+    ranksPerNode: 8,
+    physicalSlotHbmGiB: spec.physicalSlotHbmGiB ?? (spec.rankHbmGiB === 24 ? 48 : spec.rankHbmGiB),
+    partPrefix: "npu",
+    dieLabelPrefix: "Rank",
+    displacedLowerSlots: [],
+    hasUpperCoolingManifold: false,
+    ...spec,
+  };
+}
+
 export const CARD_TO_3D_HARDWARE_MAP: Readonly<Record<AscendCalcCardId, HardwareModelMappingSpec>> = {
-  "a2-64g": {
-    cardId: "a2-64g",
+  "a2-64g": defineCardSpec("a2-64g", {
     hardwareModel: "atlas-800t-a2",
     hardwareDisplayName: "Atlas 800T A2",
     cardShortName: "Atlas A2 64G",
-    vendor: "ascend",
-    physicalSlotsPerNode: 8,
-    diesPerPhysicalSlot: 1,
-    ranksPerNode: 8,
     rankHbmGiB: 64,
-    physicalSlotHbmGiB: 64,
-    partPrefix: "npu",
-    dieLabelPrefix: "Rank",
-    displacedLowerSlots: [],
-    hasUpperCoolingManifold: false,
-  },
-  "a2-32g": {
-    cardId: "a2-32g",
+  }),
+  "a2-32g": defineCardSpec("a2-32g", {
     hardwareModel: "atlas-800t-a2",
     hardwareDisplayName: "Atlas 800T A2 (910B4 32G 档)",
     cardShortName: "Atlas A2 32G",
-    vendor: "ascend",
-    physicalSlotsPerNode: 8,
-    diesPerPhysicalSlot: 1,
-    ranksPerNode: 8,
     rankHbmGiB: 32,
-    physicalSlotHbmGiB: 32,
-    partPrefix: "npu",
-    dieLabelPrefix: "Rank",
-    displacedLowerSlots: [],
-    hasUpperCoolingManifold: false,
-  },
-  "a3-die64g": {
-    cardId: "a3-die64g",
+  }),
+  "a3-die64g": defineCardSpec("a3-die64g", {
     hardwareModel: "atlas-800i-a3",
     hardwareDisplayName: "Atlas 800I A3",
     cardShortName: "Atlas A3 64G/Die",
-    vendor: "ascend",
-    physicalSlotsPerNode: 8,
     diesPerPhysicalSlot: 2,
     ranksPerNode: 16,
     rankHbmGiB: 64,
     physicalSlotHbmGiB: 128,
-    partPrefix: "npu",
     dieLabelPrefix: "Die",
-    displacedLowerSlots: [],
     hasUpperCoolingManifold: true,
-  },
-  "310p-24g": {
-    cardId: "310p-24g",
+  }),
+  "310p-24g": defineCardSpec("310p-24g", {
     hardwareModel: "atlas-800-3000",
     hardwareDisplayName: "Atlas 800 (型号 3000 · 300I Duo)",
     cardShortName: "Atlas 310P 24G",
-    vendor: "ascend",
     physicalSlotsPerNode: 4,
     diesPerPhysicalSlot: 2,
-    ranksPerNode: 8,
     rankHbmGiB: 24,
     physicalSlotHbmGiB: 48,
     partPrefix: "card",
     dieLabelPrefix: "Chip",
     displacedLowerSlots: [0, 2],
-    hasUpperCoolingManifold: false,
-  },
-  "950dt-128g": {
-    cardId: "950dt-128g",
+  }),
+  "950dt-128g": defineCardSpec("950dt-128g", {
     hardwareModel: "ascend-950dt",
     hardwareDisplayName: "昇腾 950DT 架构节点",
     cardShortName: "Ascend 950DT 144G",
-    vendor: "ascend",
-    physicalSlotsPerNode: 8,
-    diesPerPhysicalSlot: 1,
-    ranksPerNode: 8,
     rankHbmGiB: 144,
-    physicalSlotHbmGiB: 144,
-    partPrefix: "npu",
-    dieLabelPrefix: "Rank",
-    displacedLowerSlots: [],
     hasUpperCoolingManifold: true,
-  },
+  }),
 };
 
 export const DEPLOY_MODEL_DISPLAY_NAMES: Readonly<Record<DeployOverlayModelKey, string>> = {
@@ -309,110 +294,333 @@ function decodeBase64UrlUtf8(encoded: string): string | null {
   }
 }
 
-export function encodeHardwareDeployOverlay(payload: HardwareDeployOverlayPayload): string {
-  const c = payload.calc;
-  const wire: Record<string, unknown> = {
-    v: 1,
-    m: payload.modelKey,
-    c: payload.cardId,
-    tp: payload.tp,
-    pp: payload.pp,
-    dp: payload.dp,
-    ep: payload.ep ? 1 : 0,
-    r: payload.totalRanks,
-    cg: payload.cardGiB,
-    u: Number(payload.u.toFixed(4)),
-    w: roundGiB(payload.weightGiB),
-    kv: roundGiB(payload.kvGiB),
-    rt: roundGiB(payload.runtimeGiB),
-    oom: payload.oomStatus,
-    ...(payload.headroomOverflow ? { ho: 1 } : {}),
-    ...(payload.headroomRisk ? { hr: 1 } : {}),
-    ...(payload.q1Blocked ? { qb: 1 } : {}),
-    ...(payload.visibleDevices && payload.visibleDevices.length > 0
-      ? { vd: [...payload.visibleDevices] }
-      : {}),
-  };
-  if (c) {
-    if (c.subMode === "reconcile") wire.sm = "reconcile";
-    if (c.cliModelName) {
-      const safeMn = sanitizeCliModelName(c.cliModelName);
-      if (safeMn) wire.mn = safeMn;
-    }
-    if (c.weightPrecision) wire.pr = c.weightPrecision;
-    if (c.activationDtype === "float16") wire.dt = "fp16";
-    else if (c.activationDtype === "bfloat16") wire.dt = "bf16";
-    if (c.kvCacheDtype && c.kvCacheDtype !== "auto") wire.kd = c.kvCacheDtype;
-    if (c.weightNzMode !== undefined && c.weightNzMode !== 1) wire.nz = c.weightNzMode;
-    if (c.dpLocal !== undefined) wire.dl = c.dpLocal;
-    if (c.pcp !== undefined && c.pcp !== 1) wire.pcp = c.pcp;
-    if (c.dcp !== undefined && c.dcp !== 1) wire.dcp = c.dcp;
-    if (c.enableSharedExpertDp) wire.sd = 1;
-    if (c.enableEplb) wire.eb = 1;
-    if (c.numRedundantExperts !== undefined && c.numRedundantExperts > 0) {
-      wire.re = Math.trunc(c.numRedundantExperts);
-    }
-    if (c.blockSize !== undefined) wire.bs = Math.trunc(c.blockSize);
-    if (c.numSpecTokens !== undefined && c.numSpecTokens > 0) wire.st = Math.trunc(c.numSpecTokens);
-    if (c.speculativeConfig) {
-      const sc = sanitizeSpeculativeConfigRecord(c.speculativeConfig);
-      if (sc) wire.sc = sc;
-    }
-    if (c.autoMaxModelLen === "auto" || c.autoMaxModelLen === "-1") {
-      wire.aml = c.autoMaxModelLen;
-    } else if (c.maxModelLen !== undefined) {
-      wire.ml = Math.trunc(c.maxModelLen);
-    }
-    if (c.allowLongMaxModelLen) wire.al = 1;
-    if (c.hcclBuffsizeMiB !== undefined && c.hcclBuffsizeMiB >= 1 && c.hcclBuffsizeMiB <= 65_536) {
-      wire.hb = Math.trunc(c.hcclBuffsizeMiB);
-    }
-    if (c.maxNumBatchedTokens !== undefined && c.maxNumBatchedTokens !== 2048) {
-      wire.bt = Math.trunc(c.maxNumBatchedTokens);
-    }
-    if (c.maxNumSeqs !== undefined && c.maxNumSeqs !== 256) wire.ms = Math.trunc(c.maxNumSeqs);
-    if (c.cudagraphMode && c.cudagraphMode !== "PIECEWISE") wire.cm = c.cudagraphMode;
-    if (c.useV2ModelRunner !== undefined) wire.v2 = c.useV2ModelRunner ? 1 : 0;
-    if (c.prefillTokens !== undefined && c.prefillTokens !== 512) wire.pf = Math.trunc(c.prefillTokens);
-    if (c.decodeBatchSize !== undefined && c.decodeBatchSize !== 16) wire.db = Math.trunc(c.decodeBatchSize);
-    if (c.decodeContextLen !== undefined && c.decodeContextLen !== 4096) {
-      wire.dc = Math.trunc(c.decodeContextLen);
-    }
-    if (c.version && c.version !== "v0.30.0") wire.vr = c.version;
+function decodeBase64UrlJsonObject(raw: string | null | undefined): Record<string, unknown> | null {
+  if (!raw) return null;
+  const decoded = decodeBase64UrlUtf8(raw);
+  if (!decoded) return null;
+  try {
+    const parsed: unknown = JSON.parse(decoded);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    return parsed as Record<string, unknown>;
+  } catch {
+    return null;
   }
-  return encodeBase64UrlUtf8(JSON.stringify(wire));
 }
 
 function parseBoundedInt(v: unknown, min: number, max: number): number | null {
   return typeof v === "number" && Number.isSafeInteger(v) && v >= min && v <= max ? v : null;
 }
 
-function parseBoundedGib(v: unknown): number | null {
-  return typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 4096 ? Number(v.toFixed(3)) : null;
+function parseBoundedFloat(
+  v: unknown,
+  min: number,
+  max: number,
+  digits: number,
+  exclusiveMin = false,
+): number | null {
+  if (typeof v !== "number" || !Number.isFinite(v) || v > max) return null;
+  if (exclusiveMin ? v <= min : v < min) return null;
+  return Number(v.toFixed(digits));
 }
 
-export function parseHardwareDeployOverlay(
-  raw: string | null | undefined,
-): HardwareDeployOverlayPayload | null {
-  if (!raw) return null;
-  const decoded = decodeBase64UrlUtf8(raw);
-  if (!decoded) return null;
+function parseBoundedGib(v: unknown): number | null {
+  return parseBoundedFloat(v, 0, 4096, 3);
+}
 
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(decoded);
-  } catch {
-    return null;
+function parseWireBool(v: unknown): boolean | null {
+  return v === 0 || v === 1 || typeof v === "boolean" ? Boolean(v) : null;
+}
+
+function parseOptionalWireBool(v: unknown, fallback: boolean): boolean | null {
+  return v === undefined ? fallback : parseWireBool(v);
+}
+
+function parseWireEnum<T extends string>(v: unknown, allowed: ReadonlySet<T>): T | null {
+  return typeof v === "string" && allowed.has(v as T) ? (v as T) : null;
+}
+
+function formatUtilizationParam(u: number): string {
+  const fixed2 = Number(u.toFixed(2));
+  return Math.abs(u - fixed2) < 1e-9 ? u.toFixed(2) : String(Number(u.toFixed(4)));
+}
+
+interface WireFieldCodec {
+  readonly wireKey: string;
+  readonly poolScoped?: true;
+  readonly encode: (src: HardwareDeployCalculatorRoundTrip, wire: Record<string, unknown>) => void;
+  readonly decode: (raw: unknown, out: Record<string, unknown>) => boolean;
+}
+
+const wireIntCodec = (
+  wireKey: string,
+  prop: keyof HardwareDeployCalculatorRoundTrip,
+  min: number,
+  max: number,
+  opts?: {
+    omitIf?: number;
+    encodeMin?: number;
+    encodeMax?: number;
+    omitZero?: boolean;
+    skipEncodeWhen?: (c: HardwareDeployCalculatorRoundTrip) => boolean;
+    skipDecodeAssignWhen?: (out: Record<string, unknown>) => boolean;
+    poolScoped?: true;
+  },
+): WireFieldCodec => ({
+  wireKey,
+  ...(opts?.poolScoped ? { poolScoped: true as const } : {}),
+  encode(c, wire) {
+    if (opts?.skipEncodeWhen?.(c)) return;
+    const v = c[prop] as number | undefined;
+    if (v === undefined) return;
+    if (opts?.omitIf !== undefined && v === opts.omitIf) return;
+    if (opts?.encodeMin !== undefined && v < opts.encodeMin) return;
+    if (opts?.encodeMax !== undefined && v > opts.encodeMax) return;
+    wire[wireKey] = Math.trunc(v);
+  },
+  decode(raw, out) {
+    const n = parseBoundedInt(raw, min, max);
+    if (n === null) return false;
+    if ((!opts?.omitZero || n > 0) && !opts?.skipDecodeAssignWhen?.(out)) out[prop] = n;
+    return true;
+  },
+});
+
+const wireFlagCodec = (
+  wireKey: string,
+  prop: keyof HardwareDeployCalculatorRoundTrip,
+  poolScoped?: true,
+): WireFieldCodec => ({
+  wireKey,
+  ...(poolScoped ? { poolScoped: true as const } : {}),
+  encode(c, wire) {
+    if (c[prop]) wire[wireKey] = 1;
+  },
+  decode(raw, out) {
+    const b = parseWireBool(raw);
+    if (b === null) return false;
+    if (b) out[prop] = true;
+    return true;
+  },
+});
+
+const wireEnumCodec = <T extends string>(
+  wireKey: string,
+  prop: keyof HardwareDeployCalculatorRoundTrip,
+  allowed: ReadonlySet<T>,
+  opts?: { omitIf?: T; encodeOnly?: T },
+): WireFieldCodec => ({
+  wireKey,
+  encode(c, wire) {
+    const v = c[prop] as T | undefined;
+    if (!v) return;
+    if (opts?.encodeOnly !== undefined && v !== opts.encodeOnly) return;
+    if (opts?.omitIf !== undefined && v === opts.omitIf) return;
+    wire[wireKey] = v;
+  },
+  decode(raw, out) {
+    const v = parseWireEnum(raw, allowed);
+    if (!v) return false;
+    out[prop] = v;
+    return true;
+  },
+});
+
+const ALLOWED_SUB_MODES = new Set<"static" | "reconcile">(["static", "reconcile"]);
+const ALLOWED_AUTO_MAX_LENS = new Set<"auto" | "-1">(["auto", "-1"]);
+
+const CALC_WIRE_CODECS: readonly WireFieldCodec[] = [
+  wireEnumCodec("sm", "subMode", ALLOWED_SUB_MODES, { encodeOnly: "reconcile" }),
+  {
+    wireKey: "mn",
+    encode: (c, w) => {
+      const s = c.cliModelName ? sanitizeCliModelName(c.cliModelName) : undefined;
+      if (s) w.mn = s;
+    },
+    decode: (raw, out) => {
+      const s = sanitizeCliModelName(raw);
+      if (!s) return false;
+      out.cliModelName = s;
+      return true;
+    },
+  },
+  wireEnumCodec("pr", "weightPrecision", ALLOWED_PRECISIONS),
+  {
+    wireKey: "dt",
+    encode: (c, w) => {
+      if (c.activationDtype === "float16") w.dt = "fp16";
+      else if (c.activationDtype === "bfloat16") w.dt = "bf16";
+    },
+    decode: (raw, out) => {
+      if (raw === "fp16" || raw === "float16") out.activationDtype = "float16";
+      else if (raw === "bf16" || raw === "bfloat16") out.activationDtype = "bfloat16";
+      else return false;
+      return true;
+    },
+  },
+  wireEnumCodec("kd", "kvCacheDtype", ALLOWED_KV_DTYPES, { omitIf: "auto" }),
+  {
+    wireKey: "nz",
+    encode: (c, w) => {
+      if (c.weightNzMode !== undefined && c.weightNzMode !== 1) w.nz = c.weightNzMode;
+    },
+    decode: (raw, out) => {
+      if (raw !== 0 && raw !== 1 && raw !== 2) return false;
+      out.weightNzMode = raw;
+      return true;
+    },
+  },
+  wireIntCodec("dl", "dpLocal", 1, 64, { poolScoped: true }),
+  wireIntCodec("pcp", "pcp", 1, 64, { omitIf: 1, poolScoped: true }),
+  wireIntCodec("dcp", "dcp", 1, 64, { omitIf: 1, poolScoped: true }),
+  wireFlagCodec("sd", "enableSharedExpertDp", true),
+  wireFlagCodec("eb", "enableEplb", true),
+  wireIntCodec("re", "numRedundantExperts", 0, 4096, { encodeMin: 1, omitZero: true, poolScoped: true }),
+  wireIntCodec("bs", "blockSize", 16, 1024),
+  wireIntCodec("st", "numSpecTokens", 1, 64, { encodeMin: 1 }),
+  {
+    wireKey: "sc",
+    encode: (c, w) => {
+      const sc = c.speculativeConfig ? sanitizeSpeculativeConfigRecord(c.speculativeConfig) : undefined;
+      if (sc) w.sc = sc;
+    },
+    decode: (raw, out) => {
+      const sc = sanitizeSpeculativeConfigRecord(raw);
+      if (!sc) return false;
+      out.speculativeConfig = sc;
+      return true;
+    },
+  },
+  wireEnumCodec("aml", "autoMaxModelLen", ALLOWED_AUTO_MAX_LENS),
+  wireIntCodec("ml", "maxModelLen", 1, 1_048_576, {
+    skipEncodeWhen: (c) => c.autoMaxModelLen === "auto" || c.autoMaxModelLen === "-1",
+    skipDecodeAssignWhen: (out) => Boolean(out.autoMaxModelLen),
+  }),
+  wireFlagCodec("al", "allowLongMaxModelLen"),
+  wireIntCodec("hb", "hcclBuffsizeMiB", 1, 65_536, { encodeMin: 1, encodeMax: 65_536 }),
+  wireIntCodec("bt", "maxNumBatchedTokens", 1, 1_048_576, { omitIf: 2048 }),
+  wireIntCodec("ms", "maxNumSeqs", 1, 65_536, { omitIf: 256 }),
+  wireEnumCodec("cm", "cudagraphMode", ALLOWED_CUDAGRAPH_MODES, { omitIf: "PIECEWISE" }),
+  {
+    wireKey: "v2",
+    encode: (c, w) => {
+      if (c.useV2ModelRunner !== undefined) w.v2 = c.useV2ModelRunner ? 1 : 0;
+    },
+    decode: (raw, out) => {
+      const b = parseWireBool(raw);
+      if (b === null) return false;
+      out.useV2ModelRunner = b;
+      return true;
+    },
+  },
+  wireIntCodec("pf", "prefillTokens", 1, 1_048_576, { omitIf: 512 }),
+  wireIntCodec("db", "decodeBatchSize", 1, 65_536, { omitIf: 16 }),
+  wireIntCodec("dc", "decodeContextLen", 1, 1_048_576, { omitIf: 4096 }),
+  {
+    wireKey: "vr",
+    encode: (c, w) => {
+      if (c.version && c.version !== "v0.30.0") w.vr = c.version;
+    },
+    decode: (raw, out) => {
+      if (!isAscendTargetVersion(raw)) return false;
+      out.version = raw;
+      return true;
+    },
+  },
+];
+
+function encodeCalcRoundTripWire(
+  c: HardwareDeployCalculatorRoundTrip,
+  target: Record<string, unknown> = {},
+): Record<string, unknown> {
+  for (const codec of CALC_WIRE_CODECS) codec.encode(c, target);
+  return target;
+}
+
+function decodeCalcWireFields(
+  obj: Record<string, unknown>,
+  out: Record<string, unknown>,
+  skipPoolScoped: boolean,
+): boolean {
+  for (const codec of CALC_WIRE_CODECS) {
+    if (skipPoolScoped && codec.poolScoped) continue;
+    const raw = obj[codec.wireKey];
+    if (raw !== undefined && !codec.decode(raw, out)) return false;
   }
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
-  const obj = parsed as Record<string, unknown>;
-  if (obj.v !== 1) return null;
+  return true;
+}
 
-  const modelKey = typeof obj.m === "string" ? (obj.m as DeployOverlayModelKey) : null;
-  if (!modelKey || !ALLOWED_MODEL_KEYS.has(modelKey)) return null;
+interface CorePoolFields {
+  readonly cardId: AscendCalcCardId;
+  readonly tp: number;
+  readonly pp: number;
+  readonly dp: number;
+  readonly pcp: number;
+  readonly dcp: number;
+  readonly ep: boolean;
+  readonly dpLocal?: number | undefined;
+  readonly enableSharedExpertDp?: boolean | undefined;
+  readonly enableEplb?: boolean | undefined;
+  readonly numRedundantExperts?: number | undefined;
+  readonly totalRanks: number;
+  readonly cardGiB: number;
+  readonly u: number;
+  readonly weightGiB: number;
+  readonly kvGiB: number;
+  readonly runtimeGiB: number;
+  readonly oomStatus: DeployOverlayOomStatus;
+  readonly headroomOverflow: boolean;
+  readonly headroomRisk: boolean;
+  readonly q1Blocked: boolean;
+  readonly visibleDevices?: number[] | undefined;
+}
 
-  const cardId = typeof obj.c === "string" ? (obj.c as AscendCalcCardId) : null;
-  if (!cardId || !ALLOWED_CARD_IDS.has(cardId)) return null;
+function encodeCorePoolWire(
+  pool: Pick<
+    CorePoolFields,
+    | "cardId"
+    | "tp"
+    | "pp"
+    | "dp"
+    | "ep"
+    | "totalRanks"
+    | "cardGiB"
+    | "u"
+    | "weightGiB"
+    | "kvGiB"
+    | "runtimeGiB"
+    | "oomStatus"
+  > & {
+    readonly headroomOverflow?: boolean | undefined;
+    readonly headroomRisk?: boolean | undefined;
+    readonly q1Blocked?: boolean | undefined;
+    readonly visibleDevices?: readonly number[] | undefined;
+  },
+  extra?: Record<string, unknown>,
+): Record<string, unknown> {
+  return {
+    ...extra,
+    c: pool.cardId,
+    tp: pool.tp,
+    pp: pool.pp,
+    dp: pool.dp,
+    ep: pool.ep ? 1 : 0,
+    r: pool.totalRanks,
+    cg: pool.cardGiB,
+    u: Number(pool.u.toFixed(4)),
+    w: roundGiB(pool.weightGiB),
+    kv: roundGiB(pool.kvGiB),
+    rt: roundGiB(pool.runtimeGiB),
+    oom: pool.oomStatus,
+    ...(pool.headroomOverflow ? { ho: 1 } : {}),
+    ...(pool.headroomRisk ? { hr: 1 } : {}),
+    ...(pool.q1Blocked ? { qb: 1 } : {}),
+    ...(pool.visibleDevices && pool.visibleDevices.length > 0 ? { vd: [...pool.visibleDevices] } : {}),
+  };
+}
+
+function parseCorePoolWire(obj: Record<string, unknown>): CorePoolFields | null {
+  const cardId = parseWireEnum(obj.c, ALLOWED_CARD_IDS);
+  if (!cardId) return null;
   const cardSpec = CARD_TO_3D_HARDWARE_MAP[cardId];
 
   const tp = isValidDeployParallelSize(obj.tp) ? obj.tp : null;
@@ -420,19 +628,10 @@ export function parseHardwareDeployOverlay(
   const dp = isValidDeployParallelSize(obj.dp) ? obj.dp : null;
   if (tp === null || pp === null || dp === null) return null;
 
-  let pcp = 1;
-  if (obj.pcp !== undefined) {
-    if (!isValidDeployParallelSize(obj.pcp)) return null;
-    pcp = obj.pcp;
-  }
-  let dcp = 1;
-  if (obj.dcp !== undefined) {
-    if (!isValidDeployParallelSize(obj.dcp)) return null;
-    dcp = obj.dcp;
-  }
-
-  if (obj.ep !== 0 && obj.ep !== 1 && typeof obj.ep !== "boolean") return null;
-  const ep = Boolean(obj.ep);
+  const pcp = obj.pcp === undefined ? 1 : isValidDeployParallelSize(obj.pcp) ? obj.pcp : null;
+  const dcp = obj.dcp === undefined ? 1 : isValidDeployParallelSize(obj.dcp) ? obj.dcp : null;
+  const ep = parseWireBool(obj.ep);
+  if (pcp === null || dcp === null || ep === null) return null;
 
   const totalRanks = parseBoundedInt(obj.r, 1, MAX_DEPLOY_OVERLAY_RANKS);
   if (totalRanks === null || totalRanks !== tp * pp * dp * pcp) return null;
@@ -440,33 +639,41 @@ export function parseHardwareDeployOverlay(
   const isLegacy950CardGiB = cardSpec.cardId === "950dt-128g" && obj.cg === 128;
   if (obj.cg !== cardSpec.rankHbmGiB && !isLegacy950CardGiB) return null;
 
-  if (typeof obj.u !== "number" || !Number.isFinite(obj.u) || obj.u < 0.1 || obj.u > 0.99) return null;
-  const u = Number(obj.u.toFixed(4));
+  const u = parseBoundedFloat(obj.u, 0.1, 0.99, 4);
+  if (u === null) return null;
 
   const weightGiB = parseBoundedGib(obj.w);
   const kvGiB = parseBoundedGib(obj.kv);
   const runtimeGiB = parseBoundedGib(obj.rt);
-  if (weightGiB === null || kvGiB === null || runtimeGiB === null) return null;
+  const oomStatus = parseWireEnum(obj.oom, ALLOWED_OOM_STATUSES);
+  if (weightGiB === null || kvGiB === null || runtimeGiB === null || !oomStatus) return null;
 
-  const oomStatus = typeof obj.oom === "string" ? (obj.oom as DeployOverlayOomStatus) : null;
-  if (!oomStatus || !ALLOWED_OOM_STATUSES.has(oomStatus)) return null;
-
-  let headroomOverflow = false;
-  if (obj.ho !== undefined) {
-    if (obj.ho !== 0 && obj.ho !== 1 && typeof obj.ho !== "boolean") return null;
-    headroomOverflow = Boolean(obj.ho);
+  const headroomOverflow = parseOptionalWireBool(obj.ho, false);
+  const headroomRisk = parseOptionalWireBool(obj.hr, oomStatus === "headroom_risk");
+  const q1Blocked = parseOptionalWireBool(obj.qb, false);
+  const enableSharedExpertDp = parseOptionalWireBool(obj.sd, false);
+  const enableEplb = parseOptionalWireBool(obj.eb, false);
+  if (
+    headroomOverflow === null ||
+    headroomRisk === null ||
+    q1Blocked === null ||
+    enableSharedExpertDp === null ||
+    enableEplb === null
+  ) {
+    return null;
   }
 
-  let headroomRisk = oomStatus === "headroom_risk";
-  if (obj.hr !== undefined) {
-    if (obj.hr !== 0 && obj.hr !== 1 && typeof obj.hr !== "boolean") return null;
-    headroomRisk = Boolean(obj.hr);
+  let dpLocal: number | undefined;
+  if (obj.dl !== undefined) {
+    const dl = parseBoundedInt(obj.dl, 1, dp);
+    if (dl === null || dp % dl !== 0 || dl * tp * pp * pcp > cardSpec.ranksPerNode) return null;
+    dpLocal = dl;
   }
-
-  let q1Blocked = false;
-  if (obj.qb !== undefined) {
-    if (obj.qb !== 0 && obj.qb !== 1 && typeof obj.qb !== "boolean") return null;
-    q1Blocked = Boolean(obj.qb);
+  let numRedundantExperts: number | undefined;
+  if (obj.re !== undefined) {
+    const re = parseBoundedInt(obj.re, 0, 4096);
+    if (re === null) return null;
+    if (re > 0) numRedundantExperts = re;
   }
 
   let visibleDevices: number[] | undefined;
@@ -483,131 +690,18 @@ export function parseHardwareDeployOverlay(
     visibleDevices = parsedVd;
   }
 
-  const calc: Record<string, unknown> = {};
-  if (obj.dl !== undefined) {
-    const dl = parseBoundedInt(obj.dl, 1, dp);
-    if (dl === null || dp % dl !== 0 || dl * tp * pp * pcp > cardSpec.ranksPerNode) return null;
-    calc.dpLocal = dl;
-  }
-  if (pcp !== 1) calc.pcp = pcp;
-  if (dcp !== 1) calc.dcp = dcp;
-  if (obj.bs !== undefined) {
-    const bs = parseBoundedInt(obj.bs, 16, 1024);
-    if (bs === null) return null;
-    calc.blockSize = bs;
-  }
-  if (obj.sd !== undefined) {
-    if (obj.sd !== 0 && obj.sd !== 1 && typeof obj.sd !== "boolean") return null;
-    if (obj.sd) calc.enableSharedExpertDp = true;
-  }
-  if (obj.eb !== undefined) {
-    if (obj.eb !== 0 && obj.eb !== 1 && typeof obj.eb !== "boolean") return null;
-    if (obj.eb) calc.enableEplb = true;
-  }
-  if (obj.re !== undefined) {
-    const re = parseBoundedInt(obj.re, 0, 4096);
-    if (re === null) return null;
-    if (re > 0) calc.numRedundantExperts = re;
-  }
-  if (obj.st !== undefined) {
-    const st = parseBoundedInt(obj.st, 1, 64);
-    if (st === null) return null;
-    calc.numSpecTokens = st;
-  }
-  if (obj.sc !== undefined) {
-    const sc = sanitizeSpeculativeConfigRecord(obj.sc);
-    if (!sc) return null;
-    calc.speculativeConfig = sc;
-  }
-  if (obj.sm !== undefined) {
-    if (obj.sm !== "static" && obj.sm !== "reconcile") return null;
-    calc.subMode = obj.sm;
-  }
-  if (obj.mn !== undefined) {
-    const safeMn = sanitizeCliModelName(obj.mn);
-    if (!safeMn) return null;
-    calc.cliModelName = safeMn;
-  }
-  if (obj.pr !== undefined) {
-    if (typeof obj.pr !== "string" || !ALLOWED_PRECISIONS.has(obj.pr as WeightPrecision)) return null;
-    calc.weightPrecision = obj.pr;
-  }
-  if (obj.dt !== undefined) {
-    if (obj.dt === "fp16" || obj.dt === "float16") calc.activationDtype = "float16";
-    else if (obj.dt === "bf16" || obj.dt === "bfloat16") calc.activationDtype = "bfloat16";
-    else return null;
-  }
-  if (obj.kd !== undefined) {
-    if (typeof obj.kd !== "string" || !ALLOWED_KV_DTYPES.has(obj.kd as KvCacheDtype)) return null;
-    calc.kvCacheDtype = obj.kd;
-  }
-  if (obj.nz !== undefined) {
-    if (obj.nz !== 0 && obj.nz !== 1 && obj.nz !== 2) return null;
-    calc.weightNzMode = obj.nz;
-  }
-  if (obj.aml !== undefined) {
-    if (obj.aml !== "auto" && obj.aml !== "-1") return null;
-    calc.autoMaxModelLen = obj.aml;
-  }
-  if (obj.ml !== undefined) {
-    const ml = parseBoundedInt(obj.ml, 1, 1_048_576);
-    if (ml === null) return null;
-    if (!calc.autoMaxModelLen) calc.maxModelLen = ml;
-  }
-  if (obj.al !== undefined) {
-    if (obj.al !== 0 && obj.al !== 1 && typeof obj.al !== "boolean") return null;
-    if (obj.al) calc.allowLongMaxModelLen = true;
-  }
-  if (obj.hb !== undefined) {
-    const hb = parseBoundedInt(obj.hb, 1, 65_536);
-    if (hb === null) return null;
-    calc.hcclBuffsizeMiB = hb;
-  }
-  if (obj.bt !== undefined) {
-    const bt = parseBoundedInt(obj.bt, 1, 1_048_576);
-    if (bt === null) return null;
-    calc.maxNumBatchedTokens = bt;
-  }
-  if (obj.ms !== undefined) {
-    const ms = parseBoundedInt(obj.ms, 1, 65_536);
-    if (ms === null) return null;
-    calc.maxNumSeqs = ms;
-  }
-  if (obj.cm !== undefined) {
-    if (typeof obj.cm !== "string" || !ALLOWED_CUDAGRAPH_MODES.has(obj.cm as CudaGraphMode)) return null;
-    calc.cudagraphMode = obj.cm;
-  }
-  if (obj.v2 !== undefined) {
-    if (obj.v2 !== 0 && obj.v2 !== 1 && typeof obj.v2 !== "boolean") return null;
-    calc.useV2ModelRunner = Boolean(obj.v2);
-  }
-  if (obj.pf !== undefined) {
-    const pf = parseBoundedInt(obj.pf, 1, 1_048_576);
-    if (pf === null) return null;
-    calc.prefillTokens = pf;
-  }
-  if (obj.db !== undefined) {
-    const db = parseBoundedInt(obj.db, 1, 65_536);
-    if (db === null) return null;
-    calc.decodeBatchSize = db;
-  }
-  if (obj.dc !== undefined) {
-    const dc = parseBoundedInt(obj.dc, 1, 1_048_576);
-    if (dc === null) return null;
-    calc.decodeContextLen = dc;
-  }
-  if (obj.vr !== undefined) {
-    if (!isAscendTargetVersion(obj.vr)) return null;
-    calc.version = obj.vr;
-  }
-
   return {
-    modelKey,
     cardId,
     tp,
     pp,
     dp,
+    pcp,
+    dcp,
     ep,
+    ...(dpLocal !== undefined ? { dpLocal } : {}),
+    ...(enableSharedExpertDp ? { enableSharedExpertDp: true } : {}),
+    ...(enableEplb ? { enableEplb: true } : {}),
+    ...(numRedundantExperts !== undefined ? { numRedundantExperts } : {}),
     totalRanks,
     cardGiB: isLegacy950CardGiB ? 128 : cardSpec.rankHbmGiB,
     u,
@@ -615,12 +709,87 @@ export function parseHardwareDeployOverlay(
     kvGiB,
     runtimeGiB,
     oomStatus,
-    ...(headroomOverflow ? { headroomOverflow: true } : {}),
-    ...(headroomRisk ? { headroomRisk: true } : {}),
-    ...(q1Blocked ? { q1Blocked: true } : {}),
+    headroomOverflow,
+    headroomRisk,
+    q1Blocked,
     ...(visibleDevices ? { visibleDevices } : {}),
+  };
+}
+
+export function encodeHardwareDeployOverlay(payload: HardwareDeployOverlayPayload): string {
+  const wire = encodeCorePoolWire(payload, { v: 1, m: payload.modelKey });
+  if (payload.calc) encodeCalcRoundTripWire(payload.calc, wire);
+  return encodeBase64UrlUtf8(JSON.stringify(wire));
+}
+
+function buildLegacyOverlayFromPool(
+  modelKey: DeployOverlayModelKey,
+  pool: Pick<
+    CorePoolFields,
+    | "cardId"
+    | "tp"
+    | "pp"
+    | "dp"
+    | "ep"
+    | "totalRanks"
+    | "cardGiB"
+    | "u"
+    | "weightGiB"
+    | "kvGiB"
+    | "runtimeGiB"
+    | "oomStatus"
+  > & {
+    readonly headroomOverflow?: boolean | undefined;
+    readonly headroomRisk?: boolean | undefined;
+    readonly q1Blocked?: boolean | undefined;
+    readonly visibleDevices?: readonly number[] | undefined;
+  },
+  calc: Record<string, unknown>,
+): HardwareDeployOverlayPayload {
+  return {
+    modelKey,
+    cardId: pool.cardId,
+    tp: pool.tp,
+    pp: pool.pp,
+    dp: pool.dp,
+    ep: pool.ep,
+    totalRanks: pool.totalRanks,
+    cardGiB: pool.cardGiB,
+    u: pool.u,
+    weightGiB: pool.weightGiB,
+    kvGiB: pool.kvGiB,
+    runtimeGiB: pool.runtimeGiB,
+    oomStatus: pool.oomStatus,
+    ...(pool.headroomOverflow ? { headroomOverflow: true } : {}),
+    ...(pool.headroomRisk ? { headroomRisk: true } : {}),
+    ...(pool.q1Blocked ? { q1Blocked: true } : {}),
+    ...(pool.visibleDevices ? { visibleDevices: pool.visibleDevices } : {}),
     ...(Object.keys(calc).length > 0 ? { calc: calc as HardwareDeployCalculatorRoundTrip } : {}),
   };
+}
+
+export function parseHardwareDeployOverlay(
+  raw: string | null | undefined,
+): HardwareDeployOverlayPayload | null {
+  const obj = decodeBase64UrlJsonObject(raw);
+  if (!obj || obj.v !== 1) return null;
+
+  const modelKey = parseWireEnum(obj.m, ALLOWED_MODEL_KEYS);
+  if (!modelKey) return null;
+
+  const pool = parseCorePoolWire(obj);
+  if (!pool) return null;
+
+  const calc: Record<string, unknown> = {
+    ...(pool.dpLocal !== undefined ? { dpLocal: pool.dpLocal } : {}),
+    ...(pool.pcp !== 1 ? { pcp: pool.pcp } : {}),
+    ...(pool.dcp !== 1 ? { dcp: pool.dcp } : {}),
+    ...(pool.enableSharedExpertDp ? { enableSharedExpertDp: true } : {}),
+    ...(pool.enableEplb ? { enableEplb: true } : {}),
+    ...(pool.numRedundantExperts !== undefined ? { numRedundantExperts: pool.numRedundantExperts } : {}),
+  };
+  if (!decodeCalcWireFields(obj, calc, true)) return null;
+  return buildLegacyOverlayFromPool(modelKey, pool, calc);
 }
 
 export interface HardwareRankDieSlot {
@@ -833,26 +1002,82 @@ function copySafeWikiContext(target: URLSearchParams, source?: URLSearchParams):
   }
 }
 
+function assembleHardwareDeployHref(opts: {
+  modelKey: DeployOverlayModelKey;
+  hardwareModel: Ascend3dHardwareModelId;
+  level: string;
+  encoded: string;
+  preserveParams?: URLSearchParams | undefined;
+  customModelCompact?: string | null | undefined;
+}): string {
+  const next = new URLSearchParams();
+  next.set("vendor", "ascend");
+  next.set("model", opts.hardwareModel);
+  next.set("level", opts.level);
+  next.set("deploy", opts.encoded);
+  if (!PRESET_MODEL_KEYS.has(opts.modelKey)) {
+    const safeCustom = sanitizeCompactCustomModelParam(
+      opts.customModelCompact ?? opts.preserveParams?.get("customModel"),
+    );
+    if (safeCustom) next.set("customModel", safeCustom);
+  }
+  copySafeWikiContext(next, opts.preserveParams);
+  return `#/hardware?${next.toString()}`;
+}
+
 export function buildHardwareDeployHref(
   payload: HardwareDeployOverlayPayload,
   preserveParams?: URLSearchParams,
   customModelCompact?: string | null,
 ): string {
-  const mapping = CARD_TO_3D_HARDWARE_MAP[payload.cardId];
-  const encoded = encodeHardwareDeployOverlay(payload);
-  const next = new URLSearchParams();
-  next.set("vendor", "ascend");
-  next.set("model", mapping.hardwareModel);
-  next.set("level", "2");
-  next.set("deploy", encoded);
-  if (!PRESET_MODEL_KEYS.has(payload.modelKey)) {
-    const safeCustom = sanitizeCompactCustomModelParam(
-      customModelCompact ?? preserveParams?.get("customModel"),
-    );
-    if (safeCustom) next.set("customModel", safeCustom);
+  return assembleHardwareDeployHref({
+    modelKey: payload.modelKey,
+    hardwareModel: CARD_TO_3D_HARDWARE_MAP[payload.cardId].hardwareModel,
+    level: "2",
+    encoded: encodeHardwareDeployOverlay(payload),
+    preserveParams,
+    customModelCompact,
+  });
+}
+
+const RETURN_QUERY_STR_FIELDS: readonly (readonly [
+  keyof HardwareDeployCalculatorRoundTrip,
+  string,
+  ((v: unknown) => boolean)?,
+])[] = [
+  ["weightPrecision", "precision"],
+  ["kvCacheDtype", "kv"],
+  ["weightNzMode", "nz"],
+  ["blockSize", "bs"],
+  ["numSpecTokens", "specTokens", (v) => typeof v === "number" && v > 0],
+];
+
+const RETURN_QUERY_TAIL_FIELDS: readonly (readonly [
+  keyof HardwareDeployCalculatorRoundTrip,
+  string,
+  ((v: unknown) => boolean)?,
+])[] = [
+  ["hcclBuffsizeMiB", "hcclBuff", (v) => typeof v === "number" && v >= 1 && v <= 65_536],
+  ["maxNumBatchedTokens", "batchTokens"],
+  ["maxNumSeqs", "maxSeqs"],
+  ["prefillTokens", "prefill"],
+  ["decodeBatchSize", "decodeBatch"],
+  ["decodeContextLen", "decodeCtx"],
+  ["version", "version"],
+];
+
+function applyReturnQueryFields(
+  c: HardwareDeployCalculatorRoundTrip | undefined,
+  fields: typeof RETURN_QUERY_STR_FIELDS,
+  next: URLSearchParams,
+): void {
+  if (!c) return;
+  for (const [prop, key, pred] of fields) {
+    const val = c[prop];
+    if (val === undefined) continue;
+    if (pred && !pred(val)) continue;
+    next.set(key, String(val));
   }
-  copySafeWikiContext(next, preserveParams);
-  return `#/hardware?${next.toString()}`;
 }
 
 export function buildCalculatorReturnToFromDeploy(
@@ -866,32 +1091,19 @@ export function buildCalculatorReturnToFromDeploy(
   if (c?.subMode === "reconcile") next.set("panel", "reconcile");
   if (PRESET_MODEL_KEYS.has(payload.modelKey)) {
     next.set("preset", payload.modelKey);
-    if (c?.cliModelName) {
-      const safeMn = sanitizeCliModelName(c.cliModelName);
-      if (safeMn) next.set("modelName", safeMn);
-    }
   } else {
     const safeCustom = sanitizeCompactCustomModelParam(preserveParams?.get("customModel"));
     if (safeCustom) next.set("customModel", safeCustom);
-    if (c?.cliModelName) {
-      const safeMn = sanitizeCliModelName(c.cliModelName);
-      if (safeMn) next.set("modelName", safeMn);
-    }
   }
+  const safeMn = c?.cliModelName ? sanitizeCliModelName(c.cliModelName) : undefined;
+  if (safeMn) next.set("modelName", safeMn);
   next.set("card", payload.cardId);
   if (c?.weightPrecision) next.set("precision", c.weightPrecision);
   if (c?.activationDtype === "float16") next.set("actDtype", "fp16");
   else if (c?.activationDtype === "bfloat16") next.set("actDtype", "bf16");
-  if (c?.kvCacheDtype) next.set("kv", c.kvCacheDtype);
-  if (c?.weightNzMode !== undefined) next.set("nz", String(c.weightNzMode));
-  if (c?.blockSize !== undefined) next.set("bs", String(c.blockSize));
-  if (c?.numSpecTokens !== undefined && c.numSpecTokens > 0) {
-    next.set("specTokens", String(c.numSpecTokens));
-  }
-  if (c?.speculativeConfig) {
-    const sc = sanitizeSpeculativeConfigRecord(c.speculativeConfig);
-    if (sc) next.set("specConfig", JSON.stringify(sc));
-  }
+  applyReturnQueryFields(c, RETURN_QUERY_STR_FIELDS.slice(1), next);
+  const sc = c?.speculativeConfig ? sanitizeSpeculativeConfigRecord(c.speculativeConfig) : undefined;
+  if (sc) next.set("specConfig", JSON.stringify(sc));
   next.set("tp", String(payload.tp));
   next.set("pp", String(payload.pp));
   next.set("dp", String(payload.dp));
@@ -904,31 +1116,17 @@ export function buildCalculatorReturnToFromDeploy(
   if (c?.numRedundantExperts !== undefined && c.numRedundantExperts > 0) {
     next.set("redundantExperts", String(c.numRedundantExperts));
   }
-  const fixed2 = Number(payload.u.toFixed(2));
-  next.set(
-    "u",
-    Math.abs(payload.u - fixed2) < 1e-9 ? payload.u.toFixed(2) : String(Number(payload.u.toFixed(4))),
-  );
-  if (c?.autoMaxModelLen === "auto" || c?.autoMaxModelLen === "-1") {
-    next.set("maxLen", c.autoMaxModelLen);
-  } else if (c?.maxModelLen !== undefined) {
-    next.set("maxLen", String(c.maxModelLen));
-  }
+  next.set("u", formatUtilizationParam(payload.u));
+  if (c?.autoMaxModelLen === "auto" || c?.autoMaxModelLen === "-1") next.set("maxLen", c.autoMaxModelLen);
+  else if (c?.maxModelLen !== undefined) next.set("maxLen", String(c.maxModelLen));
   if (c?.allowLongMaxModelLen) next.set("allowLongLen", "1");
-  if (c?.hcclBuffsizeMiB !== undefined && c.hcclBuffsizeMiB >= 1 && c.hcclBuffsizeMiB <= 65_536) {
-    next.set("hcclBuff", String(c.hcclBuffsizeMiB));
-  }
-  if (c?.maxNumBatchedTokens !== undefined) next.set("batchTokens", String(c.maxNumBatchedTokens));
-  if (c?.maxNumSeqs !== undefined) next.set("maxSeqs", String(c.maxNumSeqs));
+  applyReturnQueryFields(c, RETURN_QUERY_TAIL_FIELDS.slice(0, 3), next);
   if (c?.cudagraphMode) {
     next.set("cudagraph", c.cudagraphMode);
     if (c.cudagraphMode === "NONE") next.set("eager", "1");
   }
   if (c?.useV2ModelRunner !== undefined) next.set("v2", c.useV2ModelRunner ? "1" : "0");
-  if (c?.prefillTokens !== undefined) next.set("prefill", String(c.prefillTokens));
-  if (c?.decodeBatchSize !== undefined) next.set("decodeBatch", String(c.decodeBatchSize));
-  if (c?.decodeContextLen !== undefined) next.set("decodeCtx", String(c.decodeContextLen));
-  if (c?.version) next.set("version", c.version);
+  applyReturnQueryFields(c, RETURN_QUERY_TAIL_FIELDS.slice(3), next);
   return `/tools?${next.toString()}`;
 }
 
@@ -959,135 +1157,109 @@ export interface DeployModelStructuralSpec {
   readonly isCustomTemplate?: boolean | undefined;
 }
 
+type ModelSpecSeed = Pick<
+  DeployModelStructuralSpec,
+  "numLayers" | "hiddenSize" | "numHeads" | "numKvHeads" | "headDim"
+> &
+  Partial<Omit<DeployModelStructuralSpec, "modelKey" | "displayName">>;
+
+function defineModelSpec(modelKey: DeployOverlayModelKey, seed: ModelSpecSeed): DeployModelStructuralSpec {
+  return {
+    modelKey,
+    displayName: DEPLOY_MODEL_DISPLAY_NAMES[modelKey],
+    isMoe: false,
+    firstKDenseLayers: seed.isMoe ? 0 : seed.numLayers,
+    numExperts: 0,
+    topK: 0,
+    numSharedExperts: 0,
+    hasMla: false,
+    hasCsa2: false,
+    hasKda: false,
+    hasEngram: false,
+    tieWordEmbeddings: false,
+    ...seed,
+  };
+}
+
+const DEEPSEEK_V3_SEED: ModelSpecSeed = {
+  numLayers: 61,
+  hiddenSize: 7168,
+  numHeads: 128,
+  numKvHeads: 1,
+  headDim: 192,
+  isMoe: true,
+  firstKDenseLayers: 3,
+  numExperts: 256,
+  topK: 8,
+  numSharedExperts: 1,
+  hasMla: true,
+  kvLoraRank: 512,
+  qkRopeHeadDim: 64,
+};
+
+const QWEN3_30B_SEED: ModelSpecSeed = {
+  numLayers: 48,
+  hiddenSize: 2048,
+  numHeads: 32,
+  numKvHeads: 4,
+  headDim: 128,
+  isMoe: true,
+  numExperts: 128,
+  topK: 8,
+};
+
+const DENSE_32L_SEED: ModelSpecSeed = {
+  numLayers: 32,
+  hiddenSize: 4096,
+  numHeads: 32,
+  numKvHeads: 8,
+  headDim: 128,
+};
+
 export const DEPLOY_MODEL_STRUCTURAL_SPECS: Readonly<
   Record<DeployOverlayModelKey, DeployModelStructuralSpec>
 > = {
-  "qwen3-0.6b": {
-    modelKey: "qwen3-0.6b",
-    displayName: "Qwen3-0.6B",
+  "qwen3-0.6b": defineModelSpec("qwen3-0.6b", {
     numLayers: 28,
     hiddenSize: 1024,
     numHeads: 16,
     numKvHeads: 8,
     headDim: 128,
-    isMoe: false,
-    firstKDenseLayers: 28,
-    numExperts: 0,
-    topK: 0,
-    numSharedExperts: 0,
-    hasMla: false,
-    hasCsa2: false,
-    hasKda: false,
-    hasEngram: false,
     tieWordEmbeddings: true,
-  },
-  "qwen3-8b": {
-    modelKey: "qwen3-8b",
-    displayName: "Qwen3-8B",
+  }),
+  "qwen3-8b": defineModelSpec("qwen3-8b", {
     numLayers: 36,
     hiddenSize: 4096,
     numHeads: 32,
     numKvHeads: 8,
     headDim: 128,
-    isMoe: false,
-    firstKDenseLayers: 36,
-    numExperts: 0,
-    topK: 0,
-    numSharedExperts: 0,
-    hasMla: false,
-    hasCsa2: false,
-    hasKda: false,
-    hasEngram: false,
-    tieWordEmbeddings: false,
-  },
-  "qwen3-32b": {
-    modelKey: "qwen3-32b",
-    displayName: "Qwen3-32B",
+  }),
+  "qwen3-32b": defineModelSpec("qwen3-32b", {
     numLayers: 64,
     hiddenSize: 5120,
     numHeads: 64,
     numKvHeads: 8,
     headDim: 128,
-    isMoe: false,
-    firstKDenseLayers: 64,
-    numExperts: 0,
-    topK: 0,
-    numSharedExperts: 0,
-    hasMla: false,
-    hasCsa2: false,
-    hasKda: false,
-    hasEngram: false,
-    tieWordEmbeddings: false,
-  },
-  "qwen3-30b-a3b": {
-    modelKey: "qwen3-30b-a3b",
-    displayName: "Qwen3-30B-A3B",
-    numLayers: 48,
-    hiddenSize: 2048,
-    numHeads: 32,
-    numKvHeads: 4,
-    headDim: 128,
-    isMoe: true,
-    firstKDenseLayers: 0,
-    numExperts: 128,
-    topK: 8,
-    numSharedExperts: 0,
-    hasMla: false,
-    hasCsa2: false,
-    hasKda: false,
-    hasEngram: false,
-    tieWordEmbeddings: false,
-  },
-  "qwen3-235b-a22b": {
-    modelKey: "qwen3-235b-a22b",
-    displayName: "Qwen3-235B-A22B",
+  }),
+  "qwen3-30b-a3b": defineModelSpec("qwen3-30b-a3b", QWEN3_30B_SEED),
+  "qwen3-235b-a22b": defineModelSpec("qwen3-235b-a22b", {
     numLayers: 94,
     hiddenSize: 4096,
     numHeads: 64,
     numKvHeads: 4,
     headDim: 128,
     isMoe: true,
-    firstKDenseLayers: 0,
     numExperts: 128,
     topK: 8,
-    numSharedExperts: 0,
-    hasMla: false,
-    hasCsa2: false,
-    hasKda: false,
-    hasEngram: false,
-    tieWordEmbeddings: false,
-  },
-  "deepseek-v3-mla": {
-    modelKey: "deepseek-v3-mla",
-    displayName: "DeepSeek-V3 MLA 样例",
-    numLayers: 61,
-    hiddenSize: 7168,
-    numHeads: 128,
-    numKvHeads: 1,
-    headDim: 192,
-    isMoe: true,
-    firstKDenseLayers: 3,
-    numExperts: 256,
-    topK: 8,
-    numSharedExperts: 1,
-    hasMla: true,
-    kvLoraRank: 512,
-    qkRopeHeadDim: 64,
-    hasCsa2: false,
-    hasKda: false,
-    hasEngram: false,
-    tieWordEmbeddings: false,
-  },
-  "deepseek-v4-1-flash": {
-    modelKey: "deepseek-v4-1-flash",
-    displayName: "DeepSeek-V4.1-Flash",
+  }),
+  "deepseek-v3-mla": defineModelSpec("deepseek-v3-mla", DEEPSEEK_V3_SEED),
+  "deepseek-v4-1-flash": defineModelSpec("deepseek-v4-1-flash", {
     numLayers: 40,
     hiddenSize: 5120,
     numHeads: 64,
     numKvHeads: 1,
     headDim: 192,
     isMoe: true,
-    firstKDenseLayers: 0,
     numExperts: 384,
     topK: 6,
     numSharedExperts: 1,
@@ -1097,14 +1269,10 @@ export const DEPLOY_MODEL_STRUCTURAL_SPECS: Readonly<
     cedKvSourceCount: 4,
     cedKvHeadDim: 512,
     hasCsa2: true,
-    hasKda: false,
     hasEngram: true,
     engramLayerCount: 4,
-    tieWordEmbeddings: false,
-  },
-  "glm-5-3-flash": {
-    modelKey: "glm-5-3-flash",
-    displayName: "GLM-5.3-Flash",
+  }),
+  "glm-5-3-flash": defineModelSpec("glm-5-3-flash", {
     numLayers: 45,
     hiddenSize: 4096,
     numHeads: 64,
@@ -1120,151 +1288,22 @@ export const DEPLOY_MODEL_STRUCTURAL_SPECS: Readonly<
     qkRopeHeadDim: 0,
     hasCsa2: true,
     hasKda: true,
-    hasEngram: false,
-    tieWordEmbeddings: false,
-  },
-  "hybrid-kda-gqa": {
-    modelKey: "hybrid-kda-gqa",
-    displayName: "KDA+GQA 混合样例",
-    numLayers: 32,
-    hiddenSize: 4096,
-    numHeads: 32,
-    numKvHeads: 8,
-    headDim: 128,
-    isMoe: false,
-    firstKDenseLayers: 32,
-    numExperts: 0,
-    topK: 0,
-    numSharedExperts: 0,
-    hasMla: false,
-    hasCsa2: false,
-    hasKda: true,
-    hasEngram: false,
-    tieWordEmbeddings: false,
-  },
-  "csa2-sparse-mla": {
-    modelKey: "csa2-sparse-mla",
-    displayName: "CSA2 稀疏注意力样例",
-    numLayers: 61,
-    hiddenSize: 7168,
-    numHeads: 128,
-    numKvHeads: 1,
-    headDim: 192,
-    isMoe: true,
-    firstKDenseLayers: 3,
-    numExperts: 256,
-    topK: 8,
-    numSharedExperts: 1,
-    hasMla: true,
-    kvLoraRank: 512,
-    qkRopeHeadDim: 64,
-    hasCsa2: true,
-    hasKda: false,
-    hasEngram: false,
-    tieWordEmbeddings: false,
-  },
-  "engram-conditional": {
-    modelKey: "engram-conditional",
-    displayName: "Engram 条件记忆样例",
+  }),
+  "hybrid-kda-gqa": defineModelSpec("hybrid-kda-gqa", { ...DENSE_32L_SEED, hasKda: true }),
+  "csa2-sparse-mla": defineModelSpec("csa2-sparse-mla", { ...DEEPSEEK_V3_SEED, hasCsa2: true }),
+  "engram-conditional": defineModelSpec("engram-conditional", {
     numLayers: 36,
     hiddenSize: 4096,
     numHeads: 32,
     numKvHeads: 8,
     headDim: 128,
-    isMoe: false,
-    firstKDenseLayers: 36,
-    numExperts: 0,
-    topK: 0,
-    numSharedExperts: 0,
-    hasMla: false,
-    hasCsa2: false,
-    hasKda: false,
     hasEngram: true,
     engramLayerCount: 2,
-    tieWordEmbeddings: false,
-  },
-  "custom-dense": {
-    modelKey: "custom-dense",
-    displayName: "自定义稠密模型",
-    numLayers: 32,
-    hiddenSize: 4096,
-    numHeads: 32,
-    numKvHeads: 8,
-    headDim: 128,
-    isMoe: false,
-    firstKDenseLayers: 32,
-    numExperts: 0,
-    topK: 0,
-    numSharedExperts: 0,
-    hasMla: false,
-    hasCsa2: false,
-    hasKda: false,
-    hasEngram: false,
-    tieWordEmbeddings: false,
-    isCustomTemplate: true,
-  },
-  "custom-moe": {
-    modelKey: "custom-moe",
-    displayName: "自定义 MoE 模型",
-    numLayers: 48,
-    hiddenSize: 2048,
-    numHeads: 32,
-    numKvHeads: 4,
-    headDim: 128,
-    isMoe: true,
-    firstKDenseLayers: 0,
-    numExperts: 128,
-    topK: 8,
-    numSharedExperts: 0,
-    hasMla: false,
-    hasCsa2: false,
-    hasKda: false,
-    hasEngram: false,
-    tieWordEmbeddings: false,
-    isCustomTemplate: true,
-  },
-  "custom-mla": {
-    modelKey: "custom-mla",
-    displayName: "自定义 MLA 模型",
-    numLayers: 61,
-    hiddenSize: 7168,
-    numHeads: 128,
-    numKvHeads: 1,
-    headDim: 192,
-    isMoe: true,
-    firstKDenseLayers: 3,
-    numExperts: 256,
-    topK: 8,
-    numSharedExperts: 1,
-    hasMla: true,
-    kvLoraRank: 512,
-    qkRopeHeadDim: 64,
-    hasCsa2: false,
-    hasKda: false,
-    hasEngram: false,
-    tieWordEmbeddings: false,
-    isCustomTemplate: true,
-  },
-  "custom-kda": {
-    modelKey: "custom-kda",
-    displayName: "自定义线性注意力模型",
-    numLayers: 32,
-    hiddenSize: 4096,
-    numHeads: 32,
-    numKvHeads: 8,
-    headDim: 128,
-    isMoe: false,
-    firstKDenseLayers: 32,
-    numExperts: 0,
-    topK: 0,
-    numSharedExperts: 0,
-    hasMla: false,
-    hasCsa2: false,
-    hasKda: true,
-    hasEngram: false,
-    tieWordEmbeddings: false,
-    isCustomTemplate: true,
-  },
+  }),
+  "custom-dense": defineModelSpec("custom-dense", { ...DENSE_32L_SEED, isCustomTemplate: true }),
+  "custom-moe": defineModelSpec("custom-moe", { ...QWEN3_30B_SEED, isCustomTemplate: true }),
+  "custom-mla": defineModelSpec("custom-mla", { ...DEEPSEEK_V3_SEED, isCustomTemplate: true }),
+  "custom-kda": defineModelSpec("custom-kda", { ...DENSE_32L_SEED, hasKda: true, isCustomTemplate: true }),
 };
 export function resolveDeployModelStructuralSpec(
   modelKey: DeployOverlayModelKey,
@@ -1786,6 +1825,35 @@ const UNSUPPORTED_MODEL_QUANT_RE =
 const IMPLICIT_MODEL_QUANT_RE =
   /(?:^|[-_./])(?:fp8|mxfp8|int8|8bit|c8|w8a8(?:sc|c8|[_-]?dynamic|[_-]?mix|-310)?|w4a8|quant(?:ized)?)(?:$|[-_./])/i;
 
+function extractPlanMemoryOverlayStats(plan: DeployPlanReport, extraHcclBytes = 0) {
+  const wBytes = plan.stages[2].pointEstimateBytes;
+  const actBytes = plan.stages[3].pointEstimateBytes;
+  const nonTorchBytes = plan.stages[4].pointEstimateBytes + extraHcclBytes;
+  const kvBytes = Math.max(0, plan.stages[5].pointEstimateBytes - extraHcclBytes);
+  const aclBytes = plan.stages[6].pointEstimateBytes;
+  const workspace310pBytes = plan.card.halvesKvForWorkspace
+    ? Math.max(0, plan.requestedBytes - (wBytes + actBytes + nonTorchBytes + kvBytes))
+    : 0;
+  const rawOom = plan.fourQuestions.q2Capacity.oomStatus;
+  const oomStatus: DeployOverlayOomStatus =
+    rawOom !== "fits"
+      ? rawOom
+      : plan.headroomStatus === "overflow"
+        ? "headroom_overflow"
+        : plan.headroomStatus === "risk"
+          ? "headroom_risk"
+          : "fits";
+  const q1Blocked =
+    plan.fourQuestions.q1Fit.verdict === "blocked" || plan.fourQuestions.q1Fit.blockers.length > 0;
+  return {
+    wBytes,
+    kvBytes,
+    runtimeBytes: actBytes + nonTorchBytes + workspace310pBytes + aclBytes,
+    oomStatus,
+    q1Blocked,
+  };
+}
+
 export interface BuildHardwareDeployFromCommandOptions {
   readonly cardId?: AscendCalcCardId | null | undefined;
   readonly hardwareFamily?: AscendFamily | null | undefined;
@@ -1880,43 +1948,47 @@ function hasUnsupportedShellSyntaxOrMultiCommand(rawText: string): boolean {
   return serveCount !== 1;
 }
 
+const PRESET_SEGMENT_RULES: ReadonlyArray<{
+  readonly key: DeployOverlayModelKey;
+  readonly match: RegExp;
+  readonly reject?: RegExp;
+  readonly shortOnly?: true;
+}> = [
+  { key: "qwen3-0.6b", match: /(?:^|[^a-z0-9])qwen3[-_.\s]?0\.6b(?![0-9a-z])/ },
+  { key: "qwen3-30b-a3b", match: /(?:^|[^a-z0-9])qwen3[-_.\s]?30b[-_.\s]?a3b(?![0-9a-z])/ },
+  { key: "qwen3-30b-a3b", match: /(?:^|[^a-z0-9])qwen3[-_.\s]?30b(?![0-9a-z])/, shortOnly: true },
+  { key: "qwen3-235b-a22b", match: /(?:^|[^a-z0-9])qwen3[-_.\s]?235b[-_.\s]?a22b(?![0-9a-z])/ },
+  { key: "qwen3-235b-a22b", match: /(?:^|[^a-z0-9])qwen3[-_.\s]?235b(?![0-9a-z])/, shortOnly: true },
+  { key: "qwen3-32b", match: /(?:^|[^a-z0-9])qwen3[-_.\s]?32b(?![0-9a-z])/ },
+  { key: "qwen3-8b", match: /(?:^|[^a-z0-9])qwen3[-_.\s]?8b(?![0-9a-z])/ },
+  {
+    key: "deepseek-v4-1-flash",
+    match: /(?:^|[^a-z0-9])deepseek[-_.\s]?v4(?:\.\d+)?[-_.\s]?flash(?![0-9a-z])/,
+  },
+  {
+    key: "csa2-sparse-mla",
+    match: /(?:^|[^a-z0-9])deepseek[-_.\s]?v4(?:\.\d+)?(?![0-9a-z])/,
+    reject: /(?:^|[^a-z0-9])(?:qwen\d*|llama\d*)(?![0-9a-z])/,
+  },
+  {
+    key: "deepseek-v3-mla",
+    match: /(?:^|[^a-z0-9])deepseek[-_.\s]?(?:v3(?:\.1)?|r1)(?![0-9a-z.])/,
+    reject: /(?:^|[^a-z0-9])(?:qwen\d*|llama\d*|deepseek[-_.\s]?(?:v[24]|v3\.2))(?![0-9a-z])/,
+  },
+  {
+    key: "glm-5-3-flash",
+    match: /(?:^|[^a-z0-9])(?:glm[-_.\s]?5[-_.]3(?:[-_.\s]?flash)?|glm5[-_]?next(?:[-_]text)?)(?![0-9a-z])/,
+  },
+];
+
 function matchSingleDeployPresetSegment(
   segLower: string,
   allowShortMoeAlias: boolean,
 ): DeployOverlayModelKey | null {
-  if (/(?:^|[^a-z0-9])qwen3[-_.\s]?0\.6b(?![0-9a-z])/.test(segLower)) return "qwen3-0.6b";
-  if (/(?:^|[^a-z0-9])qwen3[-_.\s]?30b[-_.\s]?a3b(?![0-9a-z])/.test(segLower)) return "qwen3-30b-a3b";
-  if (allowShortMoeAlias && /(?:^|[^a-z0-9])qwen3[-_.\s]?30b(?![0-9a-z])/.test(segLower)) {
-    return "qwen3-30b-a3b";
-  }
-  if (/(?:^|[^a-z0-9])qwen3[-_.\s]?235b[-_.\s]?a22b(?![0-9a-z])/.test(segLower)) return "qwen3-235b-a22b";
-  if (allowShortMoeAlias && /(?:^|[^a-z0-9])qwen3[-_.\s]?235b(?![0-9a-z])/.test(segLower)) {
-    return "qwen3-235b-a22b";
-  }
-  if (/(?:^|[^a-z0-9])qwen3[-_.\s]?32b(?![0-9a-z])/.test(segLower)) return "qwen3-32b";
-  if (/(?:^|[^a-z0-9])qwen3[-_.\s]?8b(?![0-9a-z])/.test(segLower)) return "qwen3-8b";
-
-  if (/(?:^|[^a-z0-9])deepseek[-_.\s]?v4(?:\.\d+)?[-_.\s]?flash(?![0-9a-z])/.test(segLower)) {
-    return "deepseek-v4-1-flash";
-  }
-  if (
-    !/(?:^|[^a-z0-9])(?:qwen\d*|llama\d*)(?![0-9a-z])/.test(segLower) &&
-    /(?:^|[^a-z0-9])deepseek[-_.\s]?v4(?:\.\d+)?(?![0-9a-z])/.test(segLower)
-  ) {
-    return "csa2-sparse-mla";
-  }
-  if (
-    !/(?:^|[^a-z0-9])(?:qwen\d*|llama\d*|deepseek[-_.\s]?(?:v[24]|v3\.2))(?![0-9a-z])/.test(segLower) &&
-    /(?:^|[^a-z0-9])deepseek[-_.\s]?(?:v3(?:\.1)?|r1)(?![0-9a-z.])/.test(segLower)
-  ) {
-    return "deepseek-v3-mla";
-  }
-  if (
-    /(?:^|[^a-z0-9])(?:glm[-_.\s]?5[-_.]3(?:[-_.\s]?flash)?|glm5[-_]?next(?:[-_]text)?)(?![0-9a-z])/.test(
-      segLower,
-    )
-  ) {
-    return "glm-5-3-flash";
+  for (const rule of PRESET_SEGMENT_RULES) {
+    if (rule.shortOnly && !allowShortMoeAlias) continue;
+    if (rule.reject?.test(segLower)) continue;
+    if (rule.match.test(segLower)) return rule.key;
   }
   return null;
 }
@@ -2188,16 +2260,35 @@ export function buildHardwareDeployHrefFromCommand(
     return null;
   }
 
+  const sharedCalcOpts = {
+    ...(safeCliModelName ? { cliModelName: safeCliModelName } : {}),
+    weightPrecision,
+    ...(explicitActivationDtype ? { activationDtype: explicitActivationDtype } : {}),
+    kvCacheDtype,
+    weightNzMode,
+    ...(ci.numRedundantExperts !== undefined && ci.numRedundantExperts > 0
+      ? { numRedundantExperts: ci.numRedundantExperts }
+      : {}),
+    ...(hcclBuffsizeMiB !== undefined && hcclBuffsizeMiB > 0 ? { hcclBuffsizeMiB } : {}),
+    ...(cleanSpecConfig ? { speculativeConfig: cleanSpecConfig } : {}),
+    ...(autoMaxModelLen
+      ? { autoMaxModelLen }
+      : effInput.maxModelLen !== undefined
+        ? { maxModelLen: effInput.maxModelLen }
+        : {}),
+    ...(allowLongMaxModelLen ? { allowLongMaxModelLen: true } : {}),
+    ...(resolvedBatchedTokens !== undefined ? { maxNumBatchedTokens: resolvedBatchedTokens } : {}),
+    ...(resolvedMaxSeqs !== undefined ? { maxNumSeqs: resolvedMaxSeqs } : {}),
+    ...(effInput.cudagraphMode !== undefined ? { cudagraphMode: effInput.cudagraphMode } : {}),
+    ...(ci.useV2ModelRunner !== undefined ? { useV2ModelRunner: ci.useV2ModelRunner } : {}),
+    version,
+  };
+
   try {
     const plan = evaluateDeployPlan({
       model: modelForCalc,
-      ...(safeCliModelName ? { cliModelName: safeCliModelName } : {}),
       cardId,
-      version,
-      weightPrecision,
-      ...(explicitActivationDtype ? { activationDtype: explicitActivationDtype } : {}),
-      kvCacheDtype,
-      weightNzMode,
+      ...sharedCalcOpts,
       tpSize: tp,
       ppSize: pp,
       dpSize: dp,
@@ -2209,39 +2300,15 @@ export function buildHardwareDeployHrefFromCommand(
         ? { enableSharedExpertDp: Boolean(effInput.enableSharedExpertDp) }
         : {}),
       enableEplb,
-      ...(ci.numRedundantExperts !== undefined && ci.numRedundantExperts > 0
-        ? { numRedundantExperts: ci.numRedundantExperts }
-        : {}),
-      ...(hcclBuffsizeMiB !== undefined && hcclBuffsizeMiB > 0 ? { hcclBuffsizeMiB } : {}),
       gpuMemoryUtilization: u,
       ...(ci.blockSize !== undefined ? { blockSize: ci.blockSize } : {}),
       ...(ci.userSpecifiedBlockSize ? { userSpecifiedBlockSize: true } : {}),
       ...(ci.numSpecTokens !== undefined ? { numSpecTokens: ci.numSpecTokens } : {}),
-      ...(cleanSpecConfig ? { speculativeConfig: cleanSpecConfig } : {}),
-      ...(autoMaxModelLen
-        ? { autoMaxModelLen }
-        : effInput.maxModelLen !== undefined
-          ? { maxModelLen: effInput.maxModelLen }
-          : {}),
-      ...(allowLongMaxModelLen ? { allowLongMaxModelLen: true } : {}),
-      ...(resolvedBatchedTokens !== undefined ? { maxNumBatchedTokens: resolvedBatchedTokens } : {}),
-      ...(resolvedMaxSeqs !== undefined ? { maxNumSeqs: resolvedMaxSeqs } : {}),
-      ...(effInput.cudagraphMode !== undefined ? { cudagraphMode: effInput.cudagraphMode } : {}),
       ...(ci.cudagraphCaptureSizes !== undefined
         ? { cudagraphCaptureCount: ci.cudagraphCaptureSizes.length }
         : {}),
       enforceEager: parsed.enforceEager,
-      ...(ci.useV2ModelRunner !== undefined ? { useV2ModelRunner: ci.useV2ModelRunner } : {}),
     });
-
-    const hasQ1Blockers =
-      plan.fourQuestions.q1Fit.verdict === "blocked" ||
-      plan.fourQuestions.q1Fit.blockers.length > 0 ||
-      doctorReport.hasBlockers ||
-      doctorReport.errors.length > 0;
-    if (!options?.allowBlocked && hasQ1Blockers) {
-      return null;
-    }
 
     const extraHcclBytes =
       Math.max(
@@ -2250,23 +2317,11 @@ export function buildHardwareDeployHrefFromCommand(
       ) *
       1024 *
       1024;
-    const wBytes = plan.stages[2].pointEstimateBytes;
-    const actBytes = plan.stages[3].pointEstimateBytes;
-    const nonTorchBytes = plan.stages[4].pointEstimateBytes + extraHcclBytes;
-    const kvBytes = Math.max(0, plan.stages[5].pointEstimateBytes - extraHcclBytes);
-    const aclBytes = plan.stages[6].pointEstimateBytes;
-    const workspace310pBytes = plan.card.halvesKvForWorkspace
-      ? Math.max(0, plan.requestedBytes - (wBytes + actBytes + nonTorchBytes + kvBytes))
-      : 0;
-    const rawOom = plan.fourQuestions.q2Capacity.oomStatus;
-    const oomStatus: DeployOverlayOomStatus =
-      rawOom !== "fits"
-        ? rawOom
-        : plan.headroomStatus === "overflow"
-          ? "headroom_overflow"
-          : plan.headroomStatus === "risk"
-            ? "headroom_risk"
-            : "fits";
+    const memStats = extractPlanMemoryOverlayStats(plan, extraHcclBytes);
+    const hasQ1Blockers = memStats.q1Blocked || doctorReport.hasBlockers || doctorReport.errors.length > 0;
+    if (!options?.allowBlocked && hasQ1Blockers) {
+      return null;
+    }
 
     const maxNodeRanks = CARD_TO_3D_HARDWARE_MAP[cardId].ranksPerNode;
     const localRanks = Math.min(tp * pp * dp * pcp, maxNodeRanks);
@@ -2292,45 +2347,25 @@ export function buildHardwareDeployHrefFromCommand(
       totalRanks: tp * pp * dp * pcp,
       cardGiB: plan.card.hbmGiB,
       u,
-      weightGiB: wBytes / GIB,
-      kvGiB: kvBytes / GIB,
-      runtimeGiB: (actBytes + nonTorchBytes + workspace310pBytes + aclBytes) / GIB,
-      oomStatus,
+      weightGiB: memStats.wBytes / GIB,
+      kvGiB: memStats.kvBytes / GIB,
+      runtimeGiB: memStats.runtimeBytes / GIB,
+      oomStatus: memStats.oomStatus,
       headroomOverflow: plan.headroomStatus === "overflow",
       headroomRisk: plan.headroomStatus === "risk",
       ...(hasQ1Blockers ? { q1Blocked: true } : {}),
       ...(validVisibleDevices ? { visibleDevices: validVisibleDevices } : {}),
       calc: {
-        ...(safeCliModelName ? { cliModelName: safeCliModelName } : {}),
-        weightPrecision,
-        ...(explicitActivationDtype ? { activationDtype: explicitActivationDtype } : {}),
-        kvCacheDtype,
-        weightNzMode,
+        ...sharedCalcOpts,
         ...(parsed.dataParallelSizeLocal !== undefined ? { dpLocal: parsed.dataParallelSizeLocal } : {}),
         pcp,
         dcp,
         ...(effInput.enableSharedExpertDp ? { enableSharedExpertDp: true } : {}),
         ...(enableEplb ? { enableEplb: true } : {}),
-        ...(ci.numRedundantExperts !== undefined && ci.numRedundantExperts > 0
-          ? { numRedundantExperts: ci.numRedundantExperts }
-          : {}),
         ...(ci.userSpecifiedBlockSize && ci.blockSize !== undefined ? { blockSize: ci.blockSize } : {}),
         ...(ci.numSpecTokens !== undefined && ci.numSpecTokens > 0
           ? { numSpecTokens: ci.numSpecTokens }
           : {}),
-        ...(cleanSpecConfig ? { speculativeConfig: cleanSpecConfig } : {}),
-        ...(autoMaxModelLen
-          ? { autoMaxModelLen }
-          : effInput.maxModelLen !== undefined
-            ? { maxModelLen: effInput.maxModelLen }
-            : {}),
-        ...(allowLongMaxModelLen ? { allowLongMaxModelLen: true } : {}),
-        ...(hcclBuffsizeMiB !== undefined && hcclBuffsizeMiB > 0 ? { hcclBuffsizeMiB } : {}),
-        ...(resolvedBatchedTokens !== undefined ? { maxNumBatchedTokens: resolvedBatchedTokens } : {}),
-        ...(resolvedMaxSeqs !== undefined ? { maxNumSeqs: resolvedMaxSeqs } : {}),
-        ...(effInput.cudagraphMode !== undefined ? { cudagraphMode: effInput.cudagraphMode } : {}),
-        ...(ci.useV2ModelRunner !== undefined ? { useV2ModelRunner: ci.useV2ModelRunner } : {}),
-        version,
       },
     };
     const encoded = encodeHardwareDeployOverlay(payload);
@@ -2439,24 +2474,24 @@ export function weightAnatomyBytesToGiB(anatomy: WeightAnatomyBreakdown): Weight
   };
 }
 
+const WEIGHT_ANATOMY_KEYS = [
+  "attn",
+  "dense",
+  "routed",
+  "eplb",
+  "shared",
+  "embed",
+  "norm",
+  "scale",
+  "nz",
+  "engram",
+] as const satisfies readonly (keyof WeightAnatomyGiBV2)[];
+
 function encodePoolSliceV2Wire(
   pool: PoolOverlaySliceV2,
   anatomyMode: "all" | "first-only" | "none",
 ): Record<string, unknown> {
-  const wire: Record<string, unknown> = {
-    c: pool.cardId,
-    tp: pool.tp,
-    pp: pool.pp,
-    dp: pool.dp,
-    ep: pool.ep ? 1 : 0,
-    r: pool.totalRanks,
-    cg: pool.cardGiB,
-    u: Number(pool.u.toFixed(4)),
-    w: roundGiB(pool.weightGiB),
-    kv: roundGiB(pool.kvGiB),
-    rt: roundGiB(pool.runtimeGiB),
-    oom: pool.oomStatus,
-  };
+  const wire = encodeCorePoolWire(pool);
   if (pool.pcp > 1) wire.pcp = pool.pcp;
   if (pool.dcp > 1) wire.dcp = pool.dcp;
   if (pool.dpLocal !== undefined) wire.dl = pool.dpLocal;
@@ -2465,12 +2500,6 @@ function encodePoolSliceV2Wire(
   if (pool.enableEplb) wire.eb = 1;
   if (pool.numRedundantExperts !== undefined && pool.numRedundantExperts > 0) {
     wire.re = Math.trunc(pool.numRedundantExperts);
-  }
-  if (pool.headroomOverflow) wire.ho = 1;
-  if (pool.headroomRisk) wire.hr = 1;
-  if (pool.q1Blocked) wire.qb = 1;
-  if (pool.visibleDevices && pool.visibleDevices.length > 0) {
-    wire.vd = [...pool.visibleDevices];
   }
   if (pool.ppStageBars && pool.ppStageBars.length > 0) {
     wire.sb = pool.ppStageBars.map((bar, idx) => {
@@ -2482,69 +2511,11 @@ function encodePoolSliceV2Wire(
       const includeAn =
         bar.anatomy !== undefined && (anatomyMode === "all" || (anatomyMode === "first-only" && idx === 0));
       if (includeAn && bar.anatomy) {
-        entry.an = [
-          roundGiB(bar.anatomy.attn),
-          roundGiB(bar.anatomy.dense),
-          roundGiB(bar.anatomy.routed),
-          roundGiB(bar.anatomy.eplb),
-          roundGiB(bar.anatomy.shared),
-          roundGiB(bar.anatomy.embed),
-          roundGiB(bar.anatomy.norm),
-          roundGiB(bar.anatomy.scale),
-          roundGiB(bar.anatomy.nz),
-          roundGiB(bar.anatomy.engram),
-        ];
+        entry.an = WEIGHT_ANATOMY_KEYS.map((k) => roundGiB(bar.anatomy![k]));
       }
       return entry;
     });
   }
-  return wire;
-}
-
-function encodeCalcRoundTripWire(c: HardwareDeployCalculatorRoundTrip): Record<string, unknown> {
-  const wire: Record<string, unknown> = {};
-  if (c.subMode === "reconcile") wire.sm = "reconcile";
-  if (c.cliModelName) {
-    const safeMn = sanitizeCliModelName(c.cliModelName);
-    if (safeMn) wire.mn = safeMn;
-  }
-  if (c.weightPrecision) wire.pr = c.weightPrecision;
-  if (c.activationDtype === "float16") wire.dt = "fp16";
-  else if (c.activationDtype === "bfloat16") wire.dt = "bf16";
-  if (c.kvCacheDtype && c.kvCacheDtype !== "auto") wire.kd = c.kvCacheDtype;
-  if (c.weightNzMode !== undefined && c.weightNzMode !== 1) wire.nz = c.weightNzMode;
-  if (c.dpLocal !== undefined) wire.dl = c.dpLocal;
-  if (c.pcp !== undefined && c.pcp !== 1) wire.pcp = c.pcp;
-  if (c.dcp !== undefined && c.dcp !== 1) wire.dcp = c.dcp;
-  if (c.enableSharedExpertDp) wire.sd = 1;
-  if (c.enableEplb) wire.eb = 1;
-  if (c.numRedundantExperts !== undefined && c.numRedundantExperts > 0) {
-    wire.re = Math.trunc(c.numRedundantExperts);
-  }
-  if (c.blockSize !== undefined) wire.bs = Math.trunc(c.blockSize);
-  if (c.numSpecTokens !== undefined && c.numSpecTokens > 0) wire.st = Math.trunc(c.numSpecTokens);
-  if (c.speculativeConfig) {
-    const sc = sanitizeSpeculativeConfigRecord(c.speculativeConfig);
-    if (sc) wire.sc = sc;
-  }
-  if (c.autoMaxModelLen === "auto" || c.autoMaxModelLen === "-1") wire.aml = c.autoMaxModelLen;
-  else if (c.maxModelLen !== undefined) wire.ml = Math.trunc(c.maxModelLen);
-  if (c.allowLongMaxModelLen) wire.al = 1;
-  if (c.hcclBuffsizeMiB !== undefined && c.hcclBuffsizeMiB >= 1 && c.hcclBuffsizeMiB <= 65_536) {
-    wire.hb = Math.trunc(c.hcclBuffsizeMiB);
-  }
-  if (c.maxNumBatchedTokens !== undefined && c.maxNumBatchedTokens !== 2048) {
-    wire.bt = Math.trunc(c.maxNumBatchedTokens);
-  }
-  if (c.maxNumSeqs !== undefined && c.maxNumSeqs !== 256) wire.ms = Math.trunc(c.maxNumSeqs);
-  if (c.cudagraphMode && c.cudagraphMode !== "PIECEWISE") wire.cm = c.cudagraphMode;
-  if (c.useV2ModelRunner !== undefined) wire.v2 = c.useV2ModelRunner ? 1 : 0;
-  if (c.prefillTokens !== undefined && c.prefillTokens !== 512) wire.pf = Math.trunc(c.prefillTokens);
-  if (c.decodeBatchSize !== undefined && c.decodeBatchSize !== 16) wire.db = Math.trunc(c.decodeBatchSize);
-  if (c.decodeContextLen !== undefined && c.decodeContextLen !== 4096) {
-    wire.dc = Math.trunc(c.decodeContextLen);
-  }
-  if (c.version && c.version !== "v0.30.0") wire.vr = c.version;
   return wire;
 }
 
@@ -2607,108 +2578,14 @@ export function encodeHardwareDeployOverlayV2(payload: HardwareDeployOverlayPayl
 function parsePoolSliceV2Wire(raw: unknown): PoolOverlaySliceV2 | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const obj = raw as Record<string, unknown>;
-
-  const cardId = typeof obj.c === "string" ? (obj.c as AscendCalcCardId) : null;
-  if (!cardId || !ALLOWED_CARD_IDS.has(cardId)) return null;
-  const cardSpec = CARD_TO_3D_HARDWARE_MAP[cardId];
-
-  const tp = isValidDeployParallelSize(obj.tp) ? obj.tp : null;
-  const pp = isValidDeployParallelSize(obj.pp) ? obj.pp : null;
-  const dp = isValidDeployParallelSize(obj.dp) ? obj.dp : null;
-  if (tp === null || pp === null || dp === null) return null;
-
-  let pcp = 1;
-  if (obj.pcp !== undefined) {
-    if (!isValidDeployParallelSize(obj.pcp)) return null;
-    pcp = obj.pcp;
-  }
-  let dcp = 1;
-  if (obj.dcp !== undefined) {
-    if (!isValidDeployParallelSize(obj.dcp)) return null;
-    dcp = obj.dcp;
-  }
-
-  if (obj.ep !== 0 && obj.ep !== 1 && typeof obj.ep !== "boolean") return null;
-  const ep = Boolean(obj.ep);
-
-  const totalRanks = parseBoundedInt(obj.r, 1, MAX_DEPLOY_OVERLAY_RANKS);
-  if (totalRanks === null || totalRanks !== tp * pp * dp * pcp) return null;
-
-  const isLegacy950CardGiB = cardSpec.cardId === "950dt-128g" && obj.cg === 128;
-  if (obj.cg !== cardSpec.rankHbmGiB && !isLegacy950CardGiB) return null;
-
-  if (typeof obj.u !== "number" || !Number.isFinite(obj.u) || obj.u < 0.1 || obj.u > 0.99) return null;
-  const u = Number(obj.u.toFixed(4));
-
-  const weightGiB = parseBoundedGib(obj.w);
-  const kvGiB = parseBoundedGib(obj.kv);
-  const runtimeGiB = parseBoundedGib(obj.rt);
-  if (weightGiB === null || kvGiB === null || runtimeGiB === null) return null;
-
-  const oomStatus = typeof obj.oom === "string" ? (obj.oom as DeployOverlayOomStatus) : null;
-  if (!oomStatus || !ALLOWED_OOM_STATUSES.has(oomStatus)) return null;
+  const core = parseCorePoolWire(obj);
+  if (!core) return null;
 
   let instanceCount = 1;
   if (obj.ic !== undefined) {
     const ic = parseBoundedInt(obj.ic, 1, 256);
     if (ic === null) return null;
     instanceCount = ic;
-  }
-
-  let dpLocal: number | undefined;
-  if (obj.dl !== undefined) {
-    const dl = parseBoundedInt(obj.dl, 1, dp);
-    if (dl === null || dp % dl !== 0 || dl * tp * pp * pcp > cardSpec.ranksPerNode) return null;
-    dpLocal = dl;
-  }
-
-  let enableSharedExpertDp: boolean | undefined;
-  if (obj.sd !== undefined) {
-    if (obj.sd !== 0 && obj.sd !== 1 && typeof obj.sd !== "boolean") return null;
-    if (obj.sd) enableSharedExpertDp = true;
-  }
-
-  let enableEplb: boolean | undefined;
-  if (obj.eb !== undefined) {
-    if (obj.eb !== 0 && obj.eb !== 1 && typeof obj.eb !== "boolean") return null;
-    if (obj.eb) enableEplb = true;
-  }
-
-  let numRedundantExperts: number | undefined;
-  if (obj.re !== undefined) {
-    const re = parseBoundedInt(obj.re, 0, 4096);
-    if (re === null) return null;
-    if (re > 0) numRedundantExperts = re;
-  }
-
-  let headroomOverflow = false;
-  if (obj.ho !== undefined) {
-    if (obj.ho !== 0 && obj.ho !== 1 && typeof obj.ho !== "boolean") return null;
-    headroomOverflow = Boolean(obj.ho);
-  }
-  let headroomRisk = oomStatus === "headroom_risk";
-  if (obj.hr !== undefined) {
-    if (obj.hr !== 0 && obj.hr !== 1 && typeof obj.hr !== "boolean") return null;
-    headroomRisk = Boolean(obj.hr);
-  }
-  let q1Blocked = false;
-  if (obj.qb !== undefined) {
-    if (obj.qb !== 0 && obj.qb !== 1 && typeof obj.qb !== "boolean") return null;
-    q1Blocked = Boolean(obj.qb);
-  }
-
-  let visibleDevices: number[] | undefined;
-  if (obj.vd !== undefined) {
-    if (!Array.isArray(obj.vd) || obj.vd.length === 0 || obj.vd.length > cardSpec.ranksPerNode) return null;
-    const parsedVd: number[] = [];
-    const seenVd = new Set<number>();
-    for (const item of obj.vd) {
-      const devId = parseBoundedInt(item, 0, cardSpec.ranksPerNode - 1);
-      if (devId === null || seenVd.has(devId)) return null;
-      seenVd.add(devId);
-      parsedVd.push(devId);
-    }
-    visibleDevices = parsedVd;
   }
 
   let ppStageBars: PpStageBarV2[] | undefined;
@@ -2724,25 +2601,14 @@ function parsePoolSliceV2Wire(raw: unknown): PoolOverlaySliceV2 | null {
       if (stage === null || wGiB === null || barKvGiB === null) return null;
       let anatomy: WeightAnatomyGiBV2 | undefined;
       if (b.an !== undefined) {
-        if (!Array.isArray(b.an) || b.an.length !== 10) return null;
-        const vals: number[] = [];
-        for (const v of b.an) {
-          const parsedVal = parseBoundedGib(v);
+        if (!Array.isArray(b.an) || b.an.length !== WEIGHT_ANATOMY_KEYS.length) return null;
+        const parsedAnatomy: Record<string, number> = {};
+        for (let i = 0; i < WEIGHT_ANATOMY_KEYS.length; i += 1) {
+          const parsedVal = parseBoundedGib(b.an[i]);
           if (parsedVal === null) return null;
-          vals.push(parsedVal);
+          parsedAnatomy[WEIGHT_ANATOMY_KEYS[i]!] = parsedVal;
         }
-        anatomy = {
-          attn: vals[0]!,
-          dense: vals[1]!,
-          routed: vals[2]!,
-          eplb: vals[3]!,
-          shared: vals[4]!,
-          embed: vals[5]!,
-          norm: vals[6]!,
-          scale: vals[7]!,
-          nz: vals[8]!,
-          engram: vals[9]!,
-        };
+        anatomy = parsedAnatomy as unknown as WeightAnatomyGiBV2;
       }
       bars.push({ stage, wGiB, kvGiB: barKvGiB, ...(anatomy ? { anatomy } : {}) });
     }
@@ -2750,183 +2616,50 @@ function parsePoolSliceV2Wire(raw: unknown): PoolOverlaySliceV2 | null {
   }
 
   return {
-    cardId,
-    tp,
-    pp,
-    dp,
-    pcp,
-    dcp,
-    ep,
-    ...(dpLocal !== undefined ? { dpLocal } : {}),
-    ...(enableSharedExpertDp ? { enableSharedExpertDp: true } : {}),
-    ...(enableEplb ? { enableEplb: true } : {}),
-    ...(numRedundantExperts !== undefined ? { numRedundantExperts } : {}),
-    totalRanks,
+    cardId: core.cardId,
+    tp: core.tp,
+    pp: core.pp,
+    dp: core.dp,
+    pcp: core.pcp,
+    dcp: core.dcp,
+    ep: core.ep,
+    ...(core.dpLocal !== undefined ? { dpLocal: core.dpLocal } : {}),
+    ...(core.enableSharedExpertDp ? { enableSharedExpertDp: true } : {}),
+    ...(core.enableEplb ? { enableEplb: true } : {}),
+    ...(core.numRedundantExperts !== undefined ? { numRedundantExperts: core.numRedundantExperts } : {}),
+    totalRanks: core.totalRanks,
     instanceCount,
-    cardGiB: isLegacy950CardGiB ? 128 : cardSpec.rankHbmGiB,
-    u,
-    weightGiB,
-    kvGiB,
-    runtimeGiB,
+    cardGiB: core.cardGiB,
+    u: core.u,
+    weightGiB: core.weightGiB,
+    kvGiB: core.kvGiB,
+    runtimeGiB: core.runtimeGiB,
     ...(ppStageBars ? { ppStageBars } : {}),
-    oomStatus,
-    ...(headroomOverflow ? { headroomOverflow: true } : {}),
-    ...(headroomRisk ? { headroomRisk: true } : {}),
-    ...(q1Blocked ? { q1Blocked: true } : {}),
-    ...(visibleDevices ? { visibleDevices } : {}),
+    oomStatus: core.oomStatus,
+    ...(core.headroomOverflow ? { headroomOverflow: true } : {}),
+    ...(core.headroomRisk ? { headroomRisk: true } : {}),
+    ...(core.q1Blocked ? { q1Blocked: true } : {}),
+    ...(core.visibleDevices ? { visibleDevices: core.visibleDevices } : {}),
   };
 }
 
 function parseCalcRoundTripWire(raw: unknown): HardwareDeployCalculatorRoundTrip | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
-  const obj = raw as Record<string, unknown>;
   const calc: Record<string, unknown> = {};
-  if (obj.sm !== undefined) {
-    if (obj.sm !== "static" && obj.sm !== "reconcile") return null;
-    calc.subMode = obj.sm;
-  }
-  if (obj.mn !== undefined) {
-    const safeMn = sanitizeCliModelName(obj.mn);
-    if (!safeMn) return null;
-    calc.cliModelName = safeMn;
-  }
-  if (obj.pr !== undefined) {
-    if (typeof obj.pr !== "string" || !ALLOWED_PRECISIONS.has(obj.pr as WeightPrecision)) return null;
-    calc.weightPrecision = obj.pr;
-  }
-  if (obj.dt !== undefined) {
-    if (obj.dt === "fp16" || obj.dt === "float16") calc.activationDtype = "float16";
-    else if (obj.dt === "bf16" || obj.dt === "bfloat16") calc.activationDtype = "bfloat16";
-    else return null;
-  }
-  if (obj.kd !== undefined) {
-    if (typeof obj.kd !== "string" || !ALLOWED_KV_DTYPES.has(obj.kd as KvCacheDtype)) return null;
-    calc.kvCacheDtype = obj.kd;
-  }
-  if (obj.nz !== undefined) {
-    if (obj.nz !== 0 && obj.nz !== 1 && obj.nz !== 2) return null;
-    calc.weightNzMode = obj.nz;
-  }
-  if (obj.dl !== undefined) {
-    const dl = parseBoundedInt(obj.dl, 1, 64);
-    if (dl === null) return null;
-    calc.dpLocal = dl;
-  }
-  if (obj.pcp !== undefined) {
-    if (!isValidDeployParallelSize(obj.pcp)) return null;
-    calc.pcp = obj.pcp;
-  }
-  if (obj.dcp !== undefined) {
-    if (!isValidDeployParallelSize(obj.dcp)) return null;
-    calc.dcp = obj.dcp;
-  }
-  if (obj.sd !== undefined) {
-    if (obj.sd !== 0 && obj.sd !== 1 && typeof obj.sd !== "boolean") return null;
-    if (obj.sd) calc.enableSharedExpertDp = true;
-  }
-  if (obj.eb !== undefined) {
-    if (obj.eb !== 0 && obj.eb !== 1 && typeof obj.eb !== "boolean") return null;
-    if (obj.eb) calc.enableEplb = true;
-  }
-  if (obj.re !== undefined) {
-    const re = parseBoundedInt(obj.re, 0, 4096);
-    if (re === null) return null;
-    if (re > 0) calc.numRedundantExperts = re;
-  }
-  if (obj.bs !== undefined) {
-    const bs = parseBoundedInt(obj.bs, 16, 1024);
-    if (bs === null) return null;
-    calc.blockSize = bs;
-  }
-  if (obj.st !== undefined) {
-    const st = parseBoundedInt(obj.st, 1, 64);
-    if (st === null) return null;
-    calc.numSpecTokens = st;
-  }
-  if (obj.sc !== undefined) {
-    const sc = sanitizeSpeculativeConfigRecord(obj.sc);
-    if (!sc) return null;
-    calc.speculativeConfig = sc;
-  }
-  if (obj.aml !== undefined) {
-    if (obj.aml !== "auto" && obj.aml !== "-1") return null;
-    calc.autoMaxModelLen = obj.aml;
-  }
-  if (obj.ml !== undefined) {
-    const ml = parseBoundedInt(obj.ml, 1, 1_048_576);
-    if (ml === null) return null;
-    if (!calc.autoMaxModelLen) calc.maxModelLen = ml;
-  }
-  if (obj.al !== undefined) {
-    if (obj.al !== 0 && obj.al !== 1 && typeof obj.al !== "boolean") return null;
-    if (obj.al) calc.allowLongMaxModelLen = true;
-  }
-  if (obj.hb !== undefined) {
-    const hb = parseBoundedInt(obj.hb, 1, 65_536);
-    if (hb === null) return null;
-    calc.hcclBuffsizeMiB = hb;
-  }
-  if (obj.bt !== undefined) {
-    const bt = parseBoundedInt(obj.bt, 1, 1_048_576);
-    if (bt === null) return null;
-    calc.maxNumBatchedTokens = bt;
-  }
-  if (obj.ms !== undefined) {
-    const ms = parseBoundedInt(obj.ms, 1, 65_536);
-    if (ms === null) return null;
-    calc.maxNumSeqs = ms;
-  }
-  if (obj.cm !== undefined) {
-    if (typeof obj.cm !== "string" || !ALLOWED_CUDAGRAPH_MODES.has(obj.cm as CudaGraphMode)) return null;
-    calc.cudagraphMode = obj.cm;
-  }
-  if (obj.v2 !== undefined) {
-    if (obj.v2 !== 0 && obj.v2 !== 1 && typeof obj.v2 !== "boolean") return null;
-    calc.useV2ModelRunner = Boolean(obj.v2);
-  }
-  if (obj.pf !== undefined) {
-    const pf = parseBoundedInt(obj.pf, 1, 1_048_576);
-    if (pf === null) return null;
-    calc.prefillTokens = pf;
-  }
-  if (obj.db !== undefined) {
-    const db = parseBoundedInt(obj.db, 1, 65_536);
-    if (db === null) return null;
-    calc.decodeBatchSize = db;
-  }
-  if (obj.dc !== undefined) {
-    const dc = parseBoundedInt(obj.dc, 1, 1_048_576);
-    if (dc === null) return null;
-    calc.decodeContextLen = dc;
-  }
-  if (obj.vr !== undefined) {
-    if (!isAscendTargetVersion(obj.vr)) return null;
-    calc.version = obj.vr;
-  }
-  return calc as HardwareDeployCalculatorRoundTrip;
+  return decodeCalcWireFields(raw as Record<string, unknown>, calc, false)
+    ? (calc as HardwareDeployCalculatorRoundTrip)
+    : null;
 }
 
 export function parseHardwareDeployOverlayV2(
   raw: string | null | undefined,
 ): HardwareDeployOverlayPayloadV2 | null {
-  if (!raw) return null;
-  const decoded = decodeBase64UrlUtf8(raw);
-  if (!decoded) return null;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(decoded);
-  } catch {
-    return null;
-  }
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
-  const obj = parsed as Record<string, unknown>;
-  if (obj.v !== 2) return null;
+  const obj = decodeBase64UrlJsonObject(raw);
+  if (!obj || obj.v !== 2) return null;
 
   const mode = obj.md === "pd" ? "pd" : obj.md === "s" ? "single" : null;
-  if (!mode) return null;
-
-  const modelKey = typeof obj.m === "string" ? (obj.m as DeployOverlayModelKey) : null;
-  if (!modelKey || !ALLOWED_MODEL_KEYS.has(modelKey)) return null;
+  const modelKey = parseWireEnum(obj.m, ALLOWED_MODEL_KEYS);
+  if (!mode || !modelKey) return null;
 
   let modelDisplayName: string | undefined;
   if (obj.dn !== undefined) {
@@ -2972,25 +2705,14 @@ export function parseHardwareDeployOverlayV2(
     else return null;
   }
 
-  let kvHeadMergeRatio: number | undefined;
-  if (obj.mr !== undefined) {
-    if (typeof obj.mr !== "number" || !Number.isFinite(obj.mr) || obj.mr <= 0 || obj.mr > 64) return null;
-    kvHeadMergeRatio = Number(obj.mr.toFixed(2));
-  }
+  const kvHeadMergeRatio = obj.mr === undefined ? undefined : parseBoundedFloat(obj.mr, 0, 64, 2, true);
+  if (kvHeadMergeRatio === null) return null;
 
-  let singleReqTransferMiB: number | undefined;
-  if (obj.xm !== undefined) {
-    if (typeof obj.xm !== "number" || !Number.isFinite(obj.xm) || obj.xm < 0 || obj.xm > 1_048_576) {
-      return null;
-    }
-    singleReqTransferMiB = Number(obj.xm.toFixed(2));
-  }
+  const singleReqTransferMiB = obj.xm === undefined ? undefined : parseBoundedFloat(obj.xm, 0, 1_048_576, 2);
+  if (singleReqTransferMiB === null) return null;
 
-  let pdCrossBlocked = false;
-  if (obj.xb !== undefined) {
-    if (obj.xb !== 0 && obj.xb !== 1 && typeof obj.xb !== "boolean") return null;
-    pdCrossBlocked = Boolean(obj.xb);
-  }
+  const pdCrossBlocked = parseOptionalWireBool(obj.xb, false);
+  if (pdCrossBlocked === null) return null;
 
   return {
     v: 2,
@@ -3058,26 +2780,7 @@ export function poolSliceV2ToLegacyPayload(
       ? { numRedundantExperts: slice.numRedundantExperts }
       : {}),
   };
-  return {
-    modelKey: v2.modelKey,
-    cardId: slice.cardId,
-    tp: slice.tp,
-    pp: slice.pp,
-    dp: slice.dp,
-    ep: slice.ep,
-    totalRanks: slice.totalRanks,
-    cardGiB: slice.cardGiB,
-    u: slice.u,
-    weightGiB: slice.weightGiB,
-    kvGiB: slice.kvGiB,
-    runtimeGiB: slice.runtimeGiB,
-    oomStatus: slice.oomStatus,
-    ...(slice.headroomOverflow ? { headroomOverflow: true } : {}),
-    ...(slice.headroomRisk ? { headroomRisk: true } : {}),
-    ...(slice.q1Blocked ? { q1Blocked: true } : {}),
-    ...(slice.visibleDevices ? { visibleDevices: slice.visibleDevices } : {}),
-    ...(Object.keys(mergedCalc).length > 0 ? { calc: mergedCalc } : {}),
-  };
+  return buildLegacyOverlayFromPool(v2.modelKey, slice, mergedCalc as Record<string, unknown>);
 }
 
 /**
@@ -3102,25 +2805,7 @@ export function buildPoolOverlaySliceFromPlan(
   },
 ): PoolOverlaySliceV2 {
   const s = plan.inputSummary;
-  const wBytes = plan.stages[2].pointEstimateBytes;
-  const actBytes = plan.stages[3].pointEstimateBytes;
-  const nonTorchBytes = plan.stages[4].pointEstimateBytes;
-  const kvBytes = plan.stages[5].pointEstimateBytes;
-  const aclBytes = plan.stages[6].pointEstimateBytes;
-  const workspace310pBytes = plan.card.halvesKvForWorkspace
-    ? Math.max(0, plan.requestedBytes - (wBytes + actBytes + nonTorchBytes + kvBytes))
-    : 0;
-  const rawOom = plan.fourQuestions.q2Capacity.oomStatus;
-  const oomStatus: DeployOverlayOomStatus =
-    rawOom !== "fits"
-      ? rawOom
-      : plan.headroomStatus === "overflow"
-        ? "headroom_overflow"
-        : plan.headroomStatus === "risk"
-          ? "headroom_risk"
-          : "fits";
-  const q1Blocked =
-    plan.fourQuestions.q1Fit.verdict === "blocked" || plan.fourQuestions.q1Fit.blockers.length > 0;
+  const memStats = extractPlanMemoryOverlayStats(plan);
   const ppStageBars: PpStageBarV2[] | undefined = plan.fourQuestions.q2Capacity.ppStageSlices?.map(
     (slice) => ({
       stage: slice.stageIndex,
@@ -3147,14 +2832,14 @@ export function buildPoolOverlaySliceFromPlan(
     instanceCount: Math.max(1, Math.trunc(options?.instanceCount ?? 1)),
     cardGiB: plan.card.hbmGiB,
     u: s.gpuMemoryUtilization,
-    weightGiB: roundGiB(wBytes / GIB),
-    kvGiB: roundGiB(kvBytes / GIB),
-    runtimeGiB: roundGiB((actBytes + nonTorchBytes + workspace310pBytes + aclBytes) / GIB),
+    weightGiB: roundGiB(memStats.wBytes / GIB),
+    kvGiB: roundGiB(memStats.kvBytes / GIB),
+    runtimeGiB: roundGiB(memStats.runtimeBytes / GIB),
     ...(ppStageBars && ppStageBars.length > 0 ? { ppStageBars } : {}),
-    oomStatus,
+    oomStatus: memStats.oomStatus,
     ...(plan.headroomStatus === "overflow" ? { headroomOverflow: true } : {}),
     ...(plan.headroomStatus === "risk" ? { headroomRisk: true } : {}),
-    ...(q1Blocked ? { q1Blocked: true } : {}),
+    ...(memStats.q1Blocked ? { q1Blocked: true } : {}),
     ...(options?.visibleDevices && options.visibleDevices.length > 0
       ? { visibleDevices: options.visibleDevices }
       : {}),
@@ -3227,20 +2912,14 @@ export function buildHardwareDeployHrefV2(
   const mapping = CARD_TO_3D_HARDWARE_MAP[primary.cardId];
   const layout = computeHardwareNodeSlotLayout(primary);
   const defaultLevel = payload.mode === "pd" ? "pd-overview" : layout.nodeCount > 1 ? "cluster" : "2";
-  const encoded = encodeHardwareDeployOverlayV2(payload);
-  const next = new URLSearchParams();
-  next.set("vendor", "ascend");
-  next.set("model", mapping.hardwareModel);
-  next.set("level", defaultLevel);
-  next.set("deploy", encoded);
-  if (!PRESET_MODEL_KEYS.has(payload.modelKey)) {
-    const safeCustom = sanitizeCompactCustomModelParam(
-      customModelCompact ?? preserveParams?.get("customModel"),
-    );
-    if (safeCustom) next.set("customModel", safeCustom);
-  }
-  copySafeWikiContext(next, preserveParams);
-  return `#/hardware?${next.toString()}`;
+  return assembleHardwareDeployHref({
+    modelKey: payload.modelKey,
+    hardwareModel: mapping.hardwareModel,
+    level: defaultLevel,
+    encoded: encodeHardwareDeployOverlayV2(payload),
+    preserveParams,
+    customModelCompact,
+  });
 }
 
 export function buildCalculatorReturnToFromDeployAny(

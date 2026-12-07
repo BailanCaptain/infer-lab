@@ -5,6 +5,13 @@ import { METRICS_TRUNCATED_MARKER } from "../../sim/troubleshoot/evidenceLineMat
 import { TROUBLESHOOT_FIXTURES } from "../../sim/troubleshoot/fixtures";
 import * as logAnalyzer from "../../sim/troubleshoot/logAnalyzer";
 import { SCHEMATIC_TRACE_BADGE_TEXT } from "../../sim/troubleshoot/timelineSandbox";
+import {
+  createTroubleshootWorkerClient,
+  runGuardedTroubleshootAnalysisSync,
+  type TroubleshootWorkerRequest,
+  type TroubleshootWorkerResponse,
+  type WorkerLike,
+} from "../../sim/troubleshoot/troubleshootWorkerClient";
 import { TroubleshootHardwareStage } from "./TroubleshootHardwareStage";
 import {
   inferReconcileTpSize,
@@ -241,7 +248,7 @@ describe("TroubleshootWorkbenchView Wave 2 redesign", () => {
     expect(inferReconcileTpSize(dpCoordinatorOnly)).toBeUndefined();
   });
 
-  it("P3-4: renders idle/unmapped 3D slot badges with >= 4.5:1 WCAG AA contrast (#4e5955 on #ece9df)", () => {
+  it("P3-4: renders idle/unmapped 3D slot badges with bipolar WCAG AA tokens (no low-contrast #66716d)", () => {
     const report = logAnalyzer.analyzeTroubleshootInput(
       "2026-04-12 10:00:00 ERROR [Rank 0] RuntimeError: NPU out of memory",
     );
@@ -253,7 +260,8 @@ describe("TroubleshootWorkbenchView Wave 2 redesign", () => {
         onSelectEvidence: () => {},
       }),
     );
-    expect(stageHtml).toContain("color:#4e5955");
+    expect(stageHtml).toContain("color:var(--color-ink-muted)");
+    expect(stageHtml).toContain("background:var(--color-surface-sunken)");
     expect(stageHtml).not.toContain("color:#66716d");
   });
 
@@ -465,6 +473,15 @@ describe("TroubleshootWorkbenchView Wave 2 redesign", () => {
       return null;
     };
 
+    const findNode = (node: MiniDomNode, pred: (n: MiniDomNode) => boolean): MiniDomNode | null => {
+      if (pred(node)) return node;
+      for (const child of node.childNodes) {
+        const found = findNode(child, pred);
+        if (found) return found;
+      }
+      return null;
+    };
+
     const clickNode = (node: MiniDomNode) => {
       node.dispatchEvent({ type: "click", bubbles: true });
     };
@@ -487,6 +504,38 @@ describe("TroubleshootWorkbenchView Wave 2 redesign", () => {
           }),
         );
       });
+
+      // 0. Milestone 2 Panel A oscilloscope + causal vector + zoom + native log stream jump
+      expect(findByTestId(container, "real-fault-oscilloscope")).not.toBeNull();
+      expect(findByTestId(container, "real-trace-crosshair")).not.toBeNull();
+      expect(
+        findNode(container, (n) => (n.getAttribute("data-testid") ?? "").startsWith("causal-vector-")),
+      ).not.toBeNull();
+      expect(findByTestId(container, "troubleshoot-log-stream")).not.toBeNull();
+      const cliHighlight = findByTestId(container, "troubleshoot-cli-highlight");
+      expect(cliHighlight?.textContent.trim().length ?? 0).toBeGreaterThan(0);
+
+      const zoom2xBtn = findByTestId(container, "real-trace-zoom-2x");
+      expect(zoom2xBtn).not.toBeNull();
+      await act(async () => {
+        clickNode(zoom2xBtn!);
+      });
+      expect(zoom2xBtn?.getAttribute("aria-pressed")).toBe("true");
+
+      const rootSpanNode = findNode(container, (n) =>
+        (n.getAttribute("data-testid") ?? "").startsWith("osc-root-span-"),
+      );
+      expect(rootSpanNode).not.toBeNull();
+      await act(async () => {
+        clickNode(rootSpanNode!);
+      });
+      const activeLogLine = findNode(
+        container,
+        (n) =>
+          (n.getAttribute("data-testid") ?? "").startsWith("log-line-") &&
+          n.getAttribute("data-active") === "true",
+      );
+      expect(activeLogLine).not.toBeNull();
 
       // 1. Click 3D card button -> syncs back to sharedWorkbenchEnvStore with source="troubleshoot"
       const a3Btn = findByTestId(container, "troubleshoot-3d-model-a3-die64g");
@@ -587,6 +636,22 @@ describe("TroubleshootWorkbenchView Wave 2 redesign", () => {
       expect(findByTestId(container, "troubleshoot-summary-bar")?.getAttribute("data-status-tone")).toBe(
         "is-neutral",
       );
+
+      // 7. Milestone 2 Panel B: switch to timeline -> Ghost Overlay toggle + bubble compression readout + crosshair
+      const timelineTabBtn = findByTestId(container, "troubleshoot-tab-timeline");
+      expect(timelineTabBtn).not.toBeNull();
+      await act(async () => {
+        clickNode(timelineTabBtn!);
+      });
+      expect(findByTestId(container, "timeline-crosshair")).not.toBeNull();
+      const ghostToggleBtn = findByTestId(container, "timeline-ghost-toggle");
+      expect(ghostToggleBtn).not.toBeNull();
+      await act(async () => {
+        clickNode(ghostToggleBtn!);
+      });
+      expect(ghostToggleBtn?.getAttribute("aria-pressed")).toBe("true");
+      expect(findByTestId(container, "timeline-ghost-layer")).not.toBeNull();
+      expect(findByTestId(container, "timeline-ghost-delta")).not.toBeNull();
     } finally {
       if (root) {
         await act(async () => {
@@ -600,5 +665,77 @@ describe("TroubleshootWorkbenchView Wave 2 redesign", () => {
       g.HTMLElement = saved.HTMLElement;
       g.IS_REACT_ACT_ENVIRONMENT = saved.IS_REACT_ACT_ENVIRONMENT;
     }
+  });
+
+  it("Milestone 2: zero-SAB persistent Worker client transfers ArrayBuffer, drops stale seq frames, and falls back to sync on error", async () => {
+    const received: Array<{ msg: TroubleshootWorkerRequest; transfer?: Transferable[] | undefined }> = [];
+    let mockWorker!: WorkerLike;
+    const client = createTroubleshootWorkerClient(() => {
+      mockWorker = {
+        onmessage: null,
+        onerror: null,
+        postMessage(msg, transfer) {
+          received.push({ msg, transfer });
+        },
+        terminate() {},
+      };
+      return mockWorker;
+    });
+
+    const p1 = client.analyze("[Rank 0] ERROR first stale log");
+    const p2 = client.analyze("[Rank 3] ERROR EZ9999 latest log");
+    expect(received).toHaveLength(2);
+    expect(received[0]!.msg.seq).toBe(1);
+    expect(received[1]!.msg.seq).toBe(2);
+    expect(received[0]!.msg.buffer).toBeInstanceOf(ArrayBuffer);
+    expect(received[0]!.transfer).toEqual([received[0]!.msg.buffer]);
+
+    // Respond out-of-order: seq=1 arrives after seq=2 was issued -> strictly discarded (resolves null)
+    const bundle1 = runGuardedTroubleshootAnalysisSync("[Rank 0] ERROR first stale log", "worker");
+    const bundle2 = runGuardedTroubleshootAnalysisSync("[Rank 3] ERROR EZ9999 latest log", "worker");
+    const resp1: TroubleshootWorkerResponse = { seq: 1, ok: true, bundle: bundle1 };
+    const resp2: TroubleshootWorkerResponse = { seq: 2, ok: true, bundle: bundle2 };
+    mockWorker.onmessage?.({ data: resp1 });
+    mockWorker.onmessage?.({ data: resp2 });
+
+    expect(await p1).toBeNull();
+    const res2 = await p2;
+    expect(res2?.seq).toBe(2);
+    expect(res2?.bundle.engine).toBe("worker");
+
+    // Simulate worker crash -> pending request degrades seamlessly to sync without throwing
+    const p3 = client.analyze("[Rank 1] ERROR fallback log");
+    mockWorker.onerror?.(new Error("worker crashed"));
+    const res3 = await p3;
+    expect(res3?.bundle.engine).toBe("sync");
+    client.dispose();
+  });
+
+  it("Milestone 2: Panel A oscilloscope + Panel B Ghost Overlay restore cleanly from dual-track URL capsule in SSR", () => {
+    const htmlPanelA = renderToStaticMarkup(
+      createElement(TroubleshootWorkbenchView, {
+        mode: "full",
+        initialPresetId: "multi-rank-hccl-rank3-fault",
+      }),
+    );
+    expect(htmlPanelA).toContain('data-testid="real-fault-oscilloscope"');
+    expect(htmlPanelA).toContain('data-testid="real-trace-crosshair"');
+    expect(htmlPanelA).toContain('data-testid="troubleshoot-log-stream"');
+    expect(htmlPanelA).toContain('data-testid="troubleshoot-cli-highlight"');
+    expect(htmlPanelA).toContain('data-testid="troubleshoot-engine-pill"');
+
+    const htmlPanelB = renderToStaticMarkup(
+      createElement(TroubleshootWorkbenchView, {
+        mode: "full",
+        isActive: true,
+        searchParams: new URLSearchParams(
+          "tab=troubleshoot&panel=timeline&scenario=rank-straggler-hccl&ghost=1&zoom=4",
+        ),
+      }),
+    );
+    expect(htmlPanelB).toContain('data-testid="timeline-ghost-toggle"');
+    expect(htmlPanelB).toContain('data-testid="timeline-ghost-layer"');
+    expect(htmlPanelB).toContain('data-testid="timeline-ghost-delta"');
+    expect(htmlPanelB).toContain('data-testid="timeline-crosshair"');
   });
 });

@@ -1,5 +1,6 @@
 import type { KeyboardEvent, ReactNode, Ref } from "react";
 import { useMemo } from "react";
+import "../../design/lab-specimen.css";
 
 export type EduSandboxMode = "sandbox" | "svg";
 export type EduBadgeTone = "default" | "accent" | "warn" | "danger";
@@ -60,18 +61,6 @@ export interface WikiEduSandboxShellProps {
   readonly useTokenVariables?: boolean | undefined;
 }
 
-const STATIC_BTN_IDLE_STYLE = {
-  background: "#ffffff",
-  borderColor: "#d8d8cf",
-  color: "#17211f",
-} as const;
-
-const STATIC_BTN_ACTIVE_STYLE = {
-  background: "#17211f",
-  borderColor: "#17211f",
-  color: "#ffffff",
-} as const;
-
 const STATIC_BTN_IDLE_TOKEN_STYLE = {
   background: "var(--color-surface-elevated)",
   borderColor: "var(--color-line)",
@@ -86,10 +75,15 @@ const STATIC_BTN_ACTIVE_TOKEN_STYLE = {
 
 export function eduBtnStyle(active: boolean, kind: "dark" | "teal" | "accent" = "teal") {
   if (!active) {
-    return { background: "#ffffff", borderColor: "#d8d8cf", color: "#17211f" } as const;
+    return STATIC_BTN_IDLE_TOKEN_STYLE;
   }
-  const bg = kind === "dark" ? "#17211f" : kind === "accent" ? "#e85b32" : "#087f73";
-  return { background: bg, borderColor: bg, color: "#ffffff" } as const;
+  const bg =
+    kind === "dark"
+      ? "var(--color-ink)"
+      : kind === "accent"
+        ? "var(--color-accent)"
+        : "var(--color-reader-accent)";
+  return { background: bg, borderColor: bg, color: "var(--color-ink-inverse)" } as const;
 }
 
 const NON_TEXT_INPUT_TYPES = new Set(["range", "button", "checkbox", "radio", "reset", "submit"]);
@@ -136,12 +130,13 @@ export function WikiEduSandboxShell({
   detailsSummary,
   detailsContent,
   extraRootAttrs,
-  useTokenVariables = false,
+  useTokenVariables = true,
 }: WikiEduSandboxShellProps) {
   const html = useMemo(() => ({ __html: safeSvg }), [safeSvg]);
   const isSvg = mode === "svg";
-  const idleBtnStyle = useTokenVariables ? STATIC_BTN_IDLE_TOKEN_STYLE : STATIC_BTN_IDLE_STYLE;
-  const activeBtnStyle = useTokenVariables ? STATIC_BTN_ACTIVE_TOKEN_STYLE : STATIC_BTN_ACTIVE_STYLE;
+  const idleBtnStyle = STATIC_BTN_IDLE_TOKEN_STYLE;
+  const activeBtnStyle = STATIC_BTN_ACTIVE_TOKEN_STYLE;
+  void useTokenVariables;
 
   const handleRootKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;

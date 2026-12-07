@@ -35,7 +35,7 @@ function BeatStrip({ beats }: { beats: { at: number; label: string }[] }) {
       {beats.map((b) => (
         <span
           key={b.label}
-          className="shrink-0 whitespace-nowrap rounded-field border border-line px-1.5 text-caption text-ink-faint data-[active=1]:border-accent data-[active=1]:text-accent"
+          className="shrink-0 whitespace-nowrap rounded-field border border-line bg-surface-sunken/60 px-1.5 text-caption text-ink-faint tabular-nums data-[active=1]:border-accent data-[active=1]:bg-accent-soft data-[active=1]:text-accent"
         >
           {b.label}
         </span>
@@ -46,7 +46,7 @@ function BeatStrip({ beats }: { beats: { at: number; label: string }[] }) {
 
 const btnBase =
   "inline-flex h-8 w-8 items-center justify-center rounded-field border active:scale-[0.97] disabled:opacity-40";
-const btnGhost = `${btnBase} border-line bg-surface-elevated text-ink hover:border-line-strong`;
+const btnGhost = `${btnBase} border-line bg-surface-elevated text-ink hover:border-line-strong hover:bg-surface-sunken`;
 const btnPrimary = `${btnBase} border-accent bg-accent text-ink-inverse hover:bg-accent-hover`;
 
 export function PlaybackBar({ variant = "overlay" }: { variant?: "overlay" | "bar" }) {
@@ -60,8 +60,8 @@ export function PlaybackBar({ variant = "overlay" }: { variant?: "overlay" | "ba
     <div
       className={
         variant === "bar"
-          ? "flex h-14 items-center gap-2 rounded-card border border-line bg-surface-elevated px-3 shadow-card"
-          : "absolute inset-x-0 bottom-0 flex h-14 items-center gap-2 border-line border-t bg-surface/95 px-3"
+          ? "flex h-14 items-center gap-2 rounded-card border border-line bg-surface-elevated px-3 text-ink shadow-card"
+          : "absolute inset-x-0 bottom-0 flex h-14 items-center gap-2 border-line border-t bg-surface/95 px-3 text-ink backdrop-blur-sm"
       }
     >
       <button type="button" className={btnGhost} data-testid="first" onClick={a.first} aria-label="第一步">
@@ -107,11 +107,11 @@ export function PlaybackBar({ variant = "overlay" }: { variant?: "overlay" | "ba
         </div>
       </div>
       {step?.beats && <BeatStrip beats={step.beats} />}
-      <span className="mono w-14 text-label text-ink-muted">
+      <span className="mono w-14 text-right text-label text-ink-muted tabular-nums">
         {stepIndex + 1}/{count}
       </span>
       <select
-        className="mono h-8 rounded-field border border-line bg-surface-elevated px-2 text-label"
+        className="mono h-8 rounded-field border border-line bg-surface-elevated px-2 text-ink text-label tabular-nums"
         value={speed}
         onChange={(e) => a.setSpeed(Number(e.target.value))}
         aria-label="倍速"
@@ -123,7 +123,7 @@ export function PlaybackBar({ variant = "overlay" }: { variant?: "overlay" | "ba
           </option>
         ))}
       </select>
-      <span className="ml-2 truncate text-compact" data-testid="step-title">
+      <span className="ml-2 truncate text-compact text-ink" data-testid="step-title">
         {step?.title ?? "—"}
       </span>
       <button

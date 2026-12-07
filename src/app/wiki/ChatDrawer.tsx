@@ -625,7 +625,7 @@ export function ChatPane({
           </small>
           {busy ? (
             <button type="button" aria-label="停止回答" onClick={stop}>
-              <Square size={16} />
+              <Square size={16} aria-hidden="true" />
             </button>
           ) : (
             <button
@@ -634,7 +634,7 @@ export function ChatPane({
               aria-label="发送"
               disabled={isBackendUnavailable || (!input.trim() && !pendingAttachment)}
             >
-              <ArrowUp size={18} />
+              <ArrowUp size={18} aria-hidden="true" />
             </button>
           )}
         </div>

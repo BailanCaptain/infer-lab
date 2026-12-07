@@ -1,4 +1,4 @@
-import { type KeyboardEvent, useId, useMemo, useState } from "react";
+import { type KeyboardEvent, type PointerEvent, useId, useMemo, useRef, useState } from "react";
 import { eduBtnStyle, type InteractiveDiagramProps, WikiEduSandboxShell } from "./WikiEduSandboxShell";
 
 export const ROOFLINE_MATMUL_INTENSITY_APPROVED_SHA256 =
@@ -128,6 +128,32 @@ function mapLogY(tops: number): number {
   const t = (Math.log10(clamped) - Math.log10(1.2)) / (Math.log10(1100) - Math.log10(1.2));
   return Math.round(176 - t * 142);
 }
+
+/** 将 Roofline 对数横坐标反向映射回词元行数 M，并在脊点附近提供磁吸阻尼卡点。 */
+export function resolveRooflineMRowsFromLogX(
+  svgX: number,
+  precision: RooflinePrecision,
+): { readonly mRows: number; readonly snappedRidge: boolean } {
+  const ridgeM = precision === "W8A8" ? 235 : 222;
+  const ridgeState = computeRooflineMatmulState(ridgeM, precision);
+  const ridgeX = mapLogX(ridgeState.ridgePoint);
+  if (Math.abs(svgX - ridgeX) <= 7) {
+    return { mRows: ridgeM, snappedRidge: true };
+  }
+  const t = Math.min(1, Math.max(0, (svgX - 46) / 310));
+  const targetIntensity = 0.8 * (1000 / 0.8) ** t;
+  let lo = 1;
+  let hi = 512;
+  while (lo < hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (computeRooflineMatmulState(mid, precision).intensity < targetIntensity) lo = mid + 1;
+    else hi = mid;
+  }
+  const prevM = Math.max(1, lo - 1);
+  const currDiff = Math.abs(computeRooflineMatmulState(lo, precision).intensity - targetIntensity);
+  const prevDiff = Math.abs(computeRooflineMatmulState(prevM, precision).intensity - targetIntensity);
+  return { mRows: prevDiff < currDiff ? prevM : lo, snappedRidge: false };
+}
 export interface RooflineMatmulInteractiveProps extends InteractiveDiagramProps {
   readonly initialMode?: RooflineDiagramMode | undefined;
   readonly initialMRows?: number | undefined;
@@ -148,6 +174,9 @@ export function RooflineMatmulInteractive({
   const [mode, setMode] = useState<RooflineDiagramMode>(initialMode);
   const [mRows, setMRows] = useState<number>(initialMRows);
   const [precision, setPrecision] = useState<RooflinePrecision>(initialPrecision);
+  const [draggingDot, setDraggingDot] = useState(false);
+  const [ridgeSnapped, setRidgeSnapped] = useState(false);
+  const svgRef = useRef<SVGSVGElement | null>(null);
   const sliderId = useId();
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const mAxis = `${id}-${uid}-rf-axis`;
@@ -218,11 +247,70 @@ export function RooflineMatmulInteractive({
   const startY = mapLogY(0.8 * SCHEMATIC_BW_TBS);
   const dotX = mapLogX(state.intensity);
   const dotY = mapLogY(state.achievedTops);
-  const dotColor = state.isComputeBound ? "#087f73" : state.mRows === 1 ? "#b54237" : "#9a4b86";
+  const dotColor = state.isComputeBound
+    ? "var(--color-token)"
+    : state.mRows === 1
+      ? "var(--color-danger)"
+      : "var(--color-comm)";
   const calloutX = Math.min(296, Math.max(108, dotX));
-  const calloutY = dotY > 112 ? dotY - 14 : Math.min(168, dotY + 22);
+  const calloutY = dotY > 112 ? dotY - 16 : Math.min(168, dotY + 24);
 
   const ridgeM = state.precision === "W8A8" ? 235 : 222;
+  const isAtRidge = state.mRows === ridgeM && (ridgeSnapped || draggingDot);
+
+  const clientXToSvgX = (clientX: number): number => {
+    const svg = svgRef.current;
+    if (!svg) return dotX;
+    const ctm = typeof svg.getScreenCTM === "function" ? svg.getScreenCTM() : null;
+    if (ctm && ctm.a !== 0) return (clientX - ctm.e) / ctm.a;
+    const rect = svg.getBoundingClientRect();
+    return rect.width > 0 ? ((clientX - rect.left) / rect.width) * 380 : dotX;
+  };
+
+  const applyDraggedPoint = (clientX: number) => {
+    const { mRows: nextM, snappedRidge } = resolveRooflineMRowsFromLogX(clientXToSvgX(clientX), precision);
+    setMode("sandbox");
+    setRidgeSnapped(snappedRidge);
+    setMRows(nextM);
+  };
+
+  const handleDotPointerDown = (event: PointerEvent<SVGGElement>) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setDraggingDot(true);
+    applyDraggedPoint(event.clientX);
+  };
+
+  const handleDotPointerMove = (event: PointerEvent<SVGGElement>) => {
+    if (!draggingDot) return;
+    event.preventDefault();
+    applyDraggedPoint(event.clientX);
+  };
+
+  const handleDotPointerEnd = (event: PointerEvent<SVGGElement>) => {
+    if (!draggingDot) return;
+    setDraggingDot(false);
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+  };
+
+  const handleDotKeyDown = (event: KeyboardEvent<SVGGElement>) => {
+    const step = event.shiftKey ? 16 : 1;
+    let next: number | null = null;
+    if (event.key === "ArrowRight" || event.key === "ArrowUp") next = state.mRows + step;
+    else if (event.key === "ArrowLeft" || event.key === "ArrowDown") next = state.mRows - step;
+    else if (event.key === "Home") next = 1;
+    else if (event.key === "End") next = 512;
+    if (next !== null) {
+      event.preventDefault();
+      event.stopPropagation();
+      const clamped = Math.min(512, Math.max(1, next));
+      setRidgeSnapped(clamped === ridgeM);
+      applyM(clamped);
+    }
+  };
   const isSinglePreset = mode === "sandbox" && state.mRows === 1 && state.precision === "BF16";
   const isWatershedPreset = mode === "sandbox" && state.mRows === ridgeM;
   const isPrefillPreset = mode === "sandbox" && state.mRows === 512;
@@ -430,6 +518,7 @@ export function RooflineMatmulInteractive({
           </div>
 
           <svg
+            ref={svgRef}
             viewBox="0 0 380 204"
             width="380"
             height="204"
@@ -447,16 +536,24 @@ export function RooflineMatmulInteractive({
                 markerHeight="6"
                 orient="auto"
               >
-                <path d="M0,1 L9,5 L0,9 z" fill="#66716d" />
+                <path d="M0,1 L9,5 L0,9 z" fill="var(--color-ink-muted)" />
               </marker>
             </defs>
-            <rect x="38" y="18" width="326" height="162" rx="8" fill="#fbfaf6" stroke="#d8d8cf" />
+            <rect
+              x="38"
+              y="18"
+              width="326"
+              height="162"
+              rx="8"
+              fill="var(--color-surface)"
+              stroke="var(--color-line)"
+            />
             <line
               x1="46"
               y1="176"
               x2="358"
               y2="176"
-              stroke="#66716d"
+              stroke="var(--color-ink-muted)"
               strokeWidth="1.4"
               markerEnd={`url(#${mAxis})`}
             />
@@ -465,7 +562,7 @@ export function RooflineMatmulInteractive({
               y1="176"
               x2="46"
               y2="24"
-              stroke="#66716d"
+              stroke="var(--color-ink-muted)"
               strokeWidth="1.4"
               markerEnd={`url(#${mAxis})`}
             />
@@ -475,30 +572,92 @@ export function RooflineMatmulInteractive({
               y1={roofY}
               x2={ridgeX}
               y2="176"
-              stroke="#d8d8cf"
-              strokeWidth="1.4"
+              stroke={isAtRidge ? "var(--color-reader-accent)" : "var(--color-line-strong)"}
+              strokeWidth={isAtRidge ? "1.8" : "1.4"}
               strokeDasharray="4 3"
             />
             <path
               d={`M ${startX} ${startY} L ${ridgeX} ${roofY} L 356 ${roofY}`}
               fill="none"
-              stroke={state.precision === "W8A8" ? "#9a4b86" : "#4c65b6"}
+              stroke={state.precision === "W8A8" ? "var(--color-comm)" : "var(--color-kv)"}
               strokeWidth="2.8"
               strokeLinecap="round"
             />
+            <line
+              x1={dotX}
+              y1={dotY}
+              x2={dotX}
+              y2="176"
+              stroke={dotColor}
+              strokeWidth="1.2"
+              strokeDasharray="3 3"
+              opacity={draggingDot ? 0.9 : 0.45}
+            />
 
-            <circle cx={dotX} cy={dotY} r="7" fill={dotColor} stroke="#ffffff" strokeWidth="2" />
-            <text x="56" y="38" fontSize="12" fontWeight="700" fill="#b54237">
+            <g
+              className="wiki-tank-drag-handle"
+              style={{ cursor: "ew-resize" }}
+              role="slider"
+              tabIndex={0}
+              data-testid="roofline-dot-drag-handle"
+              data-dragging={draggingDot ? "true" : "false"}
+              data-detent={isAtRidge ? "true" : "false"}
+              aria-label="左右拖拽 Roofline 工作点沿带宽斜坡爬升越过脊点"
+              aria-orientation="horizontal"
+              aria-valuemin={1}
+              aria-valuemax={512}
+              aria-valuenow={state.mRows}
+              aria-valuetext={`M=${state.mRows}, 算术强度 ${state.intensity} ${state.unitLabel}`}
+              onPointerDown={handleDotPointerDown}
+              onPointerMove={handleDotPointerMove}
+              onPointerUp={handleDotPointerEnd}
+              onPointerCancel={handleDotPointerEnd}
+              onKeyDown={handleDotKeyDown}
+            >
+              <circle cx={dotX} cy={dotY} r="18" fill="transparent" />
+              <circle
+                cx={dotX}
+                cy={dotY}
+                r={draggingDot ? "12" : "10"}
+                fill={dotColor}
+                fillOpacity={draggingDot || isAtRidge ? "0.22" : "0.12"}
+              />
+              <circle
+                className="wiki-tank-handle-pill"
+                cx={dotX}
+                cy={dotY}
+                r="7.5"
+                fill={isAtRidge ? "var(--color-reader-accent)" : dotColor}
+                stroke="var(--color-surface-elevated)"
+                strokeWidth="2"
+              />
+            </g>
+
+            <text x="56" y="38" fontSize="12" fontWeight="700" fill="var(--color-danger)">
               带宽斜坡
             </text>
-            <text x="354" y={roofY - 8} textAnchor="end" fontSize="12" fontWeight="700" fill="#087f73">
+            <text
+              x="354"
+              y={roofY - 8}
+              textAnchor="end"
+              fontSize="12"
+              fontWeight="700"
+              fill="var(--color-token)"
+            >
               算力平顶
             </text>
-            <text x={ridgeX} y="194" textAnchor="middle" fontSize="12" fill="#66716d">
+            <text x={ridgeX} y="194" textAnchor="middle" fontSize="12" fill="var(--color-ink-muted)">
               {`脊点 ${state.ridgePoint}`}
             </text>
-            <text x={calloutX} y={calloutY} textAnchor="middle" fontSize="12" fontWeight="700" fill="#17211f">
-              {`M=${state.mRows} (${state.intensity})`}
+            <text
+              x={calloutX}
+              y={calloutY}
+              textAnchor="middle"
+              fontSize="12"
+              fontWeight="700"
+              fill="var(--color-ink)"
+            >
+              {`↔ M=${state.mRows} (${state.intensity})`}
             </text>
           </svg>
         </div>

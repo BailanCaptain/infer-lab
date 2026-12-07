@@ -491,7 +491,7 @@ export function TokenBpeInteractive({
                 markerHeight="6"
                 orient="auto"
               >
-                <path d="M0,1 L9,5 L0,9 z" fill="#087f73" />
+                <path d="M0,1 L9,5 L0,9 z" fill="var(--color-token)" />
               </marker>
               <marker
                 id={mAmber}
@@ -502,7 +502,7 @@ export function TokenBpeInteractive({
                 markerHeight="6"
                 orient="auto"
               >
-                <path d="M0,1 L9,5 L0,9 z" fill="#c78300" />
+                <path d="M0,1 L9,5 L0,9 z" fill="var(--color-weight)" />
               </marker>
             </defs>
 
@@ -514,7 +514,7 @@ export function TokenBpeInteractive({
                 const px = cxOf(parent);
                 const py = yOf(parent.tier);
                 const isFresh = !sim.isLookupStep && parent.createdAtMerge === sim.step;
-                const stroke = isFresh ? "#087f73" : "#4c65b6";
+                const stroke = isFresh ? "var(--color-token)" : "var(--color-kv)";
                 return (
                   <g key={`wire-${parent.nodeId}`}>
                     <path
@@ -539,8 +539,16 @@ export function TokenBpeInteractive({
               const boxW = node.tier === 0 ? leafW : Math.min(168, leafW + node.tier * 22);
               const isRoot = rootIds.has(node.nodeId);
               const isFresh = !sim.isLookupStep && node.createdAtMerge === sim.step && sim.step > 0;
-              const fill = isFresh ? "#ddf4ef" : isRoot ? "#fff4cf" : "#fbfaf6";
-              const stroke = isFresh ? "#087f73" : isRoot ? "#c78300" : "#d8d8cf";
+              const fill = isFresh
+                ? "var(--color-token-soft)"
+                : isRoot
+                  ? "var(--color-weight-soft)"
+                  : "var(--color-surface)";
+              const stroke = isFresh
+                ? "var(--color-token)"
+                : isRoot
+                  ? "var(--color-weight)"
+                  : "var(--color-line)";
               return (
                 <g key={node.nodeId}>
                   <rect
@@ -553,7 +561,14 @@ export function TokenBpeInteractive({
                     stroke={stroke}
                     strokeWidth={isRoot || isFresh ? "1.8" : "1.3"}
                   />
-                  <text x={cx} y={ny + 22} textAnchor="middle" fontSize="12" fontWeight="700" fill="#17211f">
+                  <text
+                    x={cx}
+                    y={ny + 22}
+                    textAnchor="middle"
+                    fontSize="12"
+                    fontWeight="700"
+                    fill="var(--color-ink)"
+                  >
                     {node.ruleId ? `R${node.ruleId}:${node.label}` : `0x${node.label}`}
                   </text>
                 </g>
@@ -568,11 +583,18 @@ export function TokenBpeInteractive({
                   width="490"
                   height="34"
                   rx="7"
-                  fill="#fff0e9"
-                  stroke="#b54237"
+                  fill="var(--color-danger-soft)"
+                  stroke="var(--color-danger)"
                   strokeDasharray="4 3"
                 />
-                <text x="285" y="214" textAnchor="middle" fontSize="12" fontWeight="700" fill="#b54237">
+                <text
+                  x="285"
+                  y="214"
+                  textAnchor="middle"
+                  fontSize="12"
+                  fontWeight="700"
+                  fill="var(--color-danger-ink)"
+                >
                   {`停止合并：${sim.stoppedEarlyReason}`}
                 </text>
               </g>
@@ -581,7 +603,7 @@ export function TokenBpeInteractive({
             <path
               className={`wiki-edu-wire${sim.isLookupStep ? " is-flow" : ""}`}
               d="M 556 122 L 592 122"
-              stroke={sim.isLookupStep ? "#c78300" : "#087f73"}
+              stroke={sim.isLookupStep ? "var(--color-weight)" : "var(--color-token)"}
               markerEnd={`url(#${sim.isLookupStep ? mAmber : mTeal})`}
             />
 
@@ -591,14 +613,14 @@ export function TokenBpeInteractive({
               width="226"
               height="202"
               rx="10"
-              fill={sim.isLookupStep ? "#fff4cf" : "#fbfaf6"}
-              stroke={sim.isLookupStep ? "#c78300" : "#d8d8cf"}
+              fill={sim.isLookupStep ? "var(--color-weight-soft)" : "var(--color-surface)"}
+              stroke={sim.isLookupStep ? "var(--color-weight)" : "var(--color-line)"}
               strokeWidth="1.6"
             />
-            <text x="711" y="48" textAnchor="middle" fontSize="13" fontWeight="700" fill="#17211f">
+            <text x="711" y="48" textAnchor="middle" fontSize="13" fontWeight="700" fill="var(--color-ink)">
               {sim.isLookupStep ? "词表映射结果" : "当前序列片段"}
             </text>
-            <text x="711" y="70" textAnchor="middle" fontSize="12" fill="#66716d">
+            <text x="711" y="70" textAnchor="middle" fontSize="12" fill="var(--color-ink-muted)">
               {`剩余 ${remainCount} 块（${sim.rawHexBytes.join(" ")}）`}
             </text>
             {sim.isLookupStep ? (
@@ -610,8 +632,8 @@ export function TokenBpeInteractive({
                     width="194"
                     height="40"
                     rx="7"
-                    fill="#ffffff"
-                    stroke="#c78300"
+                    fill="var(--color-surface-elevated)"
+                    stroke="var(--color-weight)"
                     strokeWidth="1.4"
                   />
                   <text
@@ -620,7 +642,7 @@ export function TokenBpeInteractive({
                     textAnchor="middle"
                     fontSize="12"
                     fontWeight="700"
-                    fill="#17211f"
+                    fill="var(--color-ink)"
                   >
                     {`「${rn.label}」→ 示意编号 ${sim.tokenIds[idx]}`}
                   </text>
@@ -628,16 +650,31 @@ export function TokenBpeInteractive({
               ))
             ) : (
               <g>
-                <rect x="614" y="92" width="194" height="62" rx="7" fill="#ddf4ef" stroke="#087f73" />
-                <text x="711" y="118" textAnchor="middle" fontSize="12" fontWeight="700" fill="#087f73">
+                <rect
+                  x="614"
+                  y="92"
+                  width="194"
+                  height="62"
+                  rx="7"
+                  fill="var(--color-token-soft)"
+                  stroke="var(--color-token)"
+                />
+                <text
+                  x="711"
+                  y="118"
+                  textAnchor="middle"
+                  fontSize="12"
+                  fontWeight="700"
+                  fill="var(--color-token-ink)"
+                >
                   {sim.activeRootNodes.map((n) => n.label).join(" ")}
                 </text>
-                <text x="711" y="140" textAnchor="middle" fontSize="12" fill="#66716d">
+                <text x="711" y="140" textAnchor="middle" fontSize="12" fill="var(--color-ink-muted)">
                   {`第 ${sim.maxStep} 步查词表映射编号`}
                 </text>
               </g>
             )}
-            <text x="711" y="210" textAnchor="middle" fontSize="12" fill="#66716d">
+            <text x="711" y="210" textAnchor="middle" fontSize="12" fill="var(--color-ink-muted)">
               256 单字节兜底零未知词
             </text>
           </svg>

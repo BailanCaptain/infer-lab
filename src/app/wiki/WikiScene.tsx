@@ -16,6 +16,15 @@ import {
   SWIGLU_SECONDS,
   swigluTimeline,
 } from "./scene-compute-data";
+import {
+  acquireCanvasSlot,
+  captureCanvasDataUrl,
+  clearFrozenSnapshot,
+  releaseCanvasSlot,
+  setCanvasSlotPinned,
+  touchCanvasSlot,
+} from "./scene-engine/canvasSlotPool";
+import { createFrameFuse, isFusedOnDemand, probeGpuTier } from "./scene-engine/gpuFuse";
 import { dpRequestFrame } from "./scene-hardware-story";
 import { INFERENCE_LESSONS, inferenceFrame, inferenceTeaching } from "./scene-inference";
 import { SCENE_LESSONS, type SceneLessonId, sceneAnchorIds } from "./scene-lessons";
@@ -121,8 +130,15 @@ export function WikiScene({ id, section }: { id: SceneLessonId; section?: number
   const workbench = useRef<HTMLDivElement>(null);
   const host = useRef<HTMLDivElement>(null);
   const readingHost = useRef<HTMLDivElement>(null);
+  const rangeRef = useRef<HTMLInputElement>(null);
+  const timeTextRef = useRef<HTMLSpanElement>(null);
   const view = useRef<View | null>(null);
+  const wakeMountRef = useRef<(() => void) | null>(null);
+  const semanticKeyRef = useRef("");
+  const slotIdRef = useRef(`scene-${id}-${section ?? "all"}`);
+  slotIdRef.current = `scene-${id}-${section ?? "all"}`;
   useEffect(() => {
+    setCanvasSlotPinned(slotIdRef.current, expanded);
     if (!expanded) return;
     const overflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
@@ -144,13 +160,81 @@ export function WikiScene({ id, section }: { id: SceneLessonId; section?: number
       ? requestJourneyPosition(seconds)
       : clipPosition(seconds, lesson.steps.length, latest.current.fixedStep, hardware, latest.current.total);
   };
-  const seek = (seconds: number) => {
+  const computeSemanticKey = (nextStep: number, nextProgress: number) => {
+    if (mechanism && nextStep >= 2 && nextStep <= 4) {
+      return [0, 1]
+        .map((card) => {
+          const read = cpReadFrame(nextStep, nextProgress, card);
+          return `${read.phase}:${read.position}:${read.consumed}:${read.scored}:${read.weighted}`;
+        })
+        .join("|");
+    }
+    if (collective) {
+      const f = collectiveFrame(nextStep, nextProgress);
+      return `${f.action}:${f.arrived}:${f.applied}`;
+    }
+    if (inference) {
+      const f = inferenceFrame(nextStep, nextProgress);
+      return `${f.phase}:${f.landed}:${f.settled}:${Math.floor(f.local * 8)}`;
+    }
+    if (mechanism && nextStep === 1) {
+      const norm = spNormalization(nextProgress);
+      const projection = spProjection(nextProgress);
+      return `${mechanismFrame(1, nextProgress).phase}:${norm.rows[0]}:${norm.landed === 1}:${norm.divided === 1}:${projection.row}`;
+    }
+    if (spatial) {
+      const calculation = nextStep === 1 ? matmulTimeline(nextProgress) : swigluTimeline(nextProgress);
+      return `${calculation.phase}:${calculation.active}:${calculation.made}:${calculation.added}`;
+    }
+    if (id === "token-flow") {
+      const req = requestState(nextStep, nextProgress);
+      return [
+        req.section,
+        req.phase,
+        req.handoff.phase,
+        req.work === 1,
+        req.stream?.done,
+        req.stream?.generation?.layers,
+        req.stream?.generation?.checked,
+      ].join(":");
+    }
+    if (hardware) {
+      const p =
+        nextStep === 1
+          ? dpRequestFrame(nextProgress).stage
+          : parallelPhase(nextProgress, nextStep === 2).phase;
+      return `${nextStep}:${p}`;
+    }
+    if (residual) {
+      return `${nextStep}:${residualMotion(nextStep, nextProgress).phase}`;
+    }
+    return `${nextStep}:${phaseAt(nextProgress)}`;
+  };
+  const syncScrubberDom = (nextTime: number, nextStep: number, nextProgress: number) => {
+    if (rangeRef.current) {
+      rangeRef.current.value = String(nextTime);
+      const label = lesson.steps[nextStep]?.label ?? "";
+      rangeRef.current.setAttribute("aria-valuetext", `${label}，${Math.round(nextProgress * 100)}%`);
+    }
+    if (timeTextRef.current) {
+      timeTextRef.current.textContent = `${Math.floor(nextTime)} / ${latest.current.total}s`;
+    }
+  };
+  const seek = (seconds: number, forceCommit = false) => {
     const next = locate(seconds);
     position.current = next.time;
-    setTime(next.time);
-    if (next.time === total) setPlaying(false);
+    syncScrubberDom(next.time, next.step, next.progress);
+    touchCanvasSlot(slotIdRef.current);
+    if (!view.current) wakeMountRef.current?.();
     view.current?.update(next.step, latest.current.rank);
     view.current?.animate(next.progress);
+    const nextKey = computeSemanticKey(next.step, next.progress);
+    const hitBoundary = next.time === 0 || next.time === latest.current.total;
+    if (forceCommit || hitBoundary || nextKey !== semanticKeyRef.current) {
+      semanticKeyRef.current = nextKey;
+      setTime(next.time);
+    }
+    if (next.time === latest.current.total) setPlaying(false);
   };
   // biome-ignore lint/correctness/useExhaustiveDependencies: chapter links seek once; playback must not re-seek on every frame.
   useEffect(() => {
@@ -176,12 +260,16 @@ export function WikiScene({ id, section }: { id: SceneLessonId; section?: number
       setStatus("error");
     };
     element.addEventListener("webglcontextlost", lost, true);
-    const teardown = (resetStatus: boolean) => {
+    const slotId = slotIdRef.current;
+    const teardown = (resetStatus: boolean, releasePool = true, preserveSnapshot = false) => {
       if (!mounted && !mountAbort && !activeView) return;
       disposing = true;
       mounted = false;
       mountAbort?.abort();
       mountAbort = null;
+      if (releasePool) {
+        releaseCanvasSlot(slotId, preserveSnapshot);
+      }
       const previous = activeView;
       activeView = null;
       view.current = null;
@@ -197,6 +285,7 @@ export function WikiScene({ id, section }: { id: SceneLessonId; section?: number
     const startMount = () => {
       if (effectDisposed || mounted || mountAbort) return;
       mounted = true;
+      clearFrozenSnapshot(element);
       const controller = new AbortController();
       mountAbort = controller;
       setStatus("loading");
@@ -278,9 +367,20 @@ export function WikiScene({ id, section }: { id: SceneLessonId; section?: number
           mountAbort = null;
           activeView = result;
           view.current = result;
+          acquireCanvasSlot({
+            id: slotId,
+            host: element,
+            pinned: expandedRef.current,
+            captureSnapshot: () => captureCanvasDataUrl(element),
+            evict: () => {
+              setPlaying(false);
+              teardown(true, false, false);
+            },
+          });
           const next = locate(position.current);
           result.update(next.step, latest.current.rank);
           result.animate(next.progress);
+          syncScrubberDom(next.time, next.step, next.progress);
           setStatus("ready");
         })
         .catch(() => {
@@ -294,6 +394,7 @@ export function WikiScene({ id, section }: { id: SceneLessonId; section?: number
           }
         });
     };
+    wakeMountRef.current = startMount;
     let preloadIntersecting = false;
     const preloadObserver = new IntersectionObserver(
       (entries) => {
@@ -309,7 +410,7 @@ export function WikiScene({ id, section }: { id: SceneLessonId; section?: number
         const entry = entries.at(-1);
         if (!entry) return;
         if (!entry.isIntersecting && !preloadIntersecting && !expandedRef.current) {
-          teardown(true);
+          teardown(true, true, true);
         }
       },
       { rootMargin: "1500px 0px" },
@@ -318,26 +419,37 @@ export function WikiScene({ id, section }: { id: SceneLessonId; section?: number
     keepaliveObserver.observe(element);
     return () => {
       effectDisposed = true;
+      wakeMountRef.current = null;
       preloadObserver.disconnect();
       keepaliveObserver.disconnect();
       element.removeEventListener("webglcontextlost", lost, true);
-      teardown(false);
+      teardown(false, true, false);
     };
   }, [id, attempt, section]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: locate uses the current section ref; time is advanced independently by the player.
   useEffect(() => {
+    const next = locate(position.current);
     view.current?.update(step, rank);
-    view.current?.animate(locate(position.current).progress);
+    view.current?.animate(next.progress);
+    syncScrubberDom(next.time, next.step, next.progress);
   }, [step, rank, lesson.steps.length, hardware, total]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: locate reads the latest fixed section without restarting the animation loop.
   useEffect(() => {
     if (!playing || status !== "ready") return;
     let frame = 0,
       last = 0,
-      published = 0,
-      publishedRead = "",
+      publishedRead = semanticKeyRef.current,
       visible = false;
-    const frameTimes: number[] = [];
+    const frameRing = new Float64Array(120);
+    const frameSort = new Float64Array(120);
+    let ringLen = 0;
+    let ringIdx = 0;
+    let ringSum = 0;
+    const fuse = createFrameFuse(probeGpuTier(), (tier) => {
+      if (host.current) host.current.dataset.gpuTier = tier;
+    });
+    if (host.current) host.current.dataset.gpuTier = fuse.getTier();
+    let lastDraw = 0;
     const tick = (now: number) => {
       frame = 0;
       if (!visible || document.hidden) {
@@ -347,64 +459,44 @@ export function WikiScene({ id, section }: { id: SceneLessonId; section?: number
       if (!last) last = now;
       // Keep wall-clock speed on slow frames; visibility changes reset last separately.
       if (now > last) {
-        frameTimes.push(now - last);
-        if (frameTimes.length > 120) frameTimes.shift();
-        position.current = Math.min(total, position.current + ((now - last) / 1000) * speed);
+        const dt = now - last;
+        // On L2 fused software rasterizers, cap live playback draws to ~15 FPS to keep UI responsive.
+        if (isFusedOnDemand(fuse.getTier()) && lastDraw && now - lastDraw < 66) {
+          frame = requestAnimationFrame(tick);
+          return;
+        }
+        lastDraw = now;
+        if (ringLen === frameRing.length) {
+          ringSum -= frameRing[ringIdx]!;
+        } else {
+          ringLen += 1;
+        }
+        frameRing[ringIdx] = dt;
+        ringSum += dt;
+        ringIdx = (ringIdx + 1) % frameRing.length;
+        position.current = Math.min(total, position.current + (dt / 1000) * speed);
         last = now;
+        const drawStart = performance.now();
         const next = locate(position.current);
         view.current?.update(next.step, latest.current.rank);
         view.current?.animate(next.progress);
-        // Publish semantic read transitions immediately; a throttled caption must
-        // not name the previous K/V row after the 3D cursor has moved on.
-        let readKey =
-          mechanism && next.step >= 2 && next.step <= 4
-            ? [0, 1]
-                .map((card) => {
-                  const read = cpReadFrame(next.step, next.progress, card);
-                  return `${read.phase}:${read.position}:${read.consumed}:${read.scored}:${read.weighted}`;
-                })
-                .join("|")
-            : "";
-        if (collective) {
-          const f = collectiveFrame(next.step, next.progress);
-          readKey = `${f.action}:${f.arrived}:${f.applied}`;
-        }
-        if (inference) {
-          const f = inferenceFrame(next.step, next.progress);
-          readKey = `${f.phase}:${f.landed}:${f.settled}:${Math.floor(f.local * 8)}`;
-        }
-        if (mechanism && next.step === 1) {
-          const norm = spNormalization(next.progress),
-            projection = spProjection(next.progress);
-          readKey = `${mechanismFrame(1, next.progress).phase}:${norm.rows[0]}:${norm.landed === 1}:${norm.divided === 1}:${projection.row}`;
-        }
-        if (spatial) {
-          const calculation = next.step === 1 ? matmulTimeline(next.progress) : swigluTimeline(next.progress);
-          readKey = `${calculation.phase}:${calculation.active}:${calculation.made}:${calculation.added}`;
-        }
-        if (id === "token-flow") {
-          const request = requestState(next.step, next.progress);
-          readKey = [
-            request.section,
-            request.phase,
-            request.handoff.phase,
-            request.work === 1,
-            request.stream?.done,
-            request.stream?.generation?.layers,
-            request.stream?.generation?.checked,
-          ].join(":");
-        }
-        if (now - published > 120 || readKey !== publishedRead || next.time === total) {
-          if (host.current && frameTimes.length > 10) {
-            const average = frameTimes.reduce((sum, value) => sum + value, 0) / frameTimes.length;
+        fuse.recordFrame(performance.now() - drawStart);
+        syncScrubberDom(next.time, next.step, next.progress);
+        // Zero React commits between discrete semantic transitions; publish only when
+        // caption/readout semantics change or playback completes.
+        const readKey = computeSemanticKey(next.step, next.progress);
+        if (readKey !== publishedRead || next.time === total) {
+          if (host.current && ringLen > 10) {
+            const average = ringSum / ringLen;
             host.current.dataset.playbackFps = (1000 / average).toFixed(1);
-            host.current.dataset.playbackP95 = [...frameTimes]
-              .sort((a, b) => a - b)
-              [Math.floor(frameTimes.length * 0.95)]!.toFixed(1);
+            for (let i = 0; i < ringLen; i++) frameSort[i] = frameRing[i]!;
+            const slice = frameSort.subarray(0, ringLen);
+            slice.sort();
+            host.current.dataset.playbackP95 = slice[Math.floor(ringLen * 0.95)]!.toFixed(1);
           }
-          setTime(next.time);
-          published = now;
+          semanticKeyRef.current = readKey;
           publishedRead = readKey;
+          setTime(next.time);
         }
         if (next.time === total) {
           setPlaying(false);
@@ -541,6 +633,22 @@ export function WikiScene({ id, section }: { id: SceneLessonId; section?: number
                 type="button"
                 key={item.label}
                 aria-pressed={step === index}
+                style={
+                  collective
+                    ? step === index
+                      ? {
+                          background:
+                            "color-mix(in oklab, var(--color-reader-accent) 18%, var(--scene-surface))",
+                          borderColor: "var(--color-reader-accent)",
+                          color: "var(--scene-ink)",
+                        }
+                      : {
+                          background: "var(--scene-surface)",
+                          borderColor: "var(--scene-line)",
+                          color: "var(--scene-ink)",
+                        }
+                    : undefined
+                }
                 onClick={() => {
                   if (hardware || collective) {
                     latest.current.fixedStep = index;
@@ -562,11 +670,15 @@ export function WikiScene({ id, section }: { id: SceneLessonId; section?: number
             className="wiki-scene-play"
             disabled={status !== "ready"}
             onClick={(event) => {
-              if (position.current >= total) seek(0);
-              if (!playing)
+              if (position.current >= total) seek(0, true);
+              if (!playing) {
+                touchCanvasSlot(slotIdRef.current);
                 event.currentTarget
                   .closest(journey ? ".wiki-scene-workbench" : ".wiki-scene-player")
                   ?.scrollIntoView({ block: "start", behavior: "instant" });
+              } else {
+                setTime(position.current);
+              }
               setPlaying(!playing);
             }}
           >
@@ -574,16 +686,19 @@ export function WikiScene({ id, section }: { id: SceneLessonId; section?: number
             {playing ? "暂停" : time >= total ? "重新播放" : "连续播放"}
           </button>
           <input
+            ref={rangeRef}
             type="range"
             min={0}
             max={total}
             step={0.05}
-            value={time}
+            defaultValue={time}
             aria-label="图解播放进度"
             aria-valuetext={`${current.label}，${Math.round(progress * 100)}%`}
             onChange={(event) => seek(Number(event.target.value))}
+            onPointerUp={() => setTime(position.current)}
+            onBlur={() => setTime(position.current)}
           />
-          <span className="wiki-scene-time">
+          <span ref={timeTextRef} className="wiki-scene-time">
             {Math.floor(time)} / {total}s
           </span>
           <select
@@ -651,6 +766,11 @@ export function WikiScene({ id, section }: { id: SceneLessonId; section?: number
                 ref={host}
                 className="wiki-scene-canvas"
                 role="group"
+                style={
+                  inference || collective
+                    ? { background: "var(--scene-paper)", color: "var(--scene-ink)" }
+                    : undefined
+                }
                 aria-label={
                   inference && step === 7
                     ? "多请求调度时间轴"
@@ -716,7 +836,14 @@ export function WikiScene({ id, section }: { id: SceneLessonId; section?: number
               </button>
             </div>
           </div>
-          <div className="wiki-scene-explanation">
+          <div
+            className="wiki-scene-explanation"
+            style={{
+              background: "var(--scene-paper)",
+              color: "var(--scene-ink)",
+              borderColor: "var(--scene-line)",
+            }}
+          >
             {collective && (
               <CollectiveReadout
                 kind={step}

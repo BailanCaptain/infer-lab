@@ -21,8 +21,8 @@ for (const destination of [
 ]) {
   test(`首次进入${destination.label}时先切换页面，不等待代码下载`, async ({ page }) => {
     await page.goto("/#/hardware");
-    const hardware = page.frameLocator(".experience-frame");
-    await expect(hardware.locator("body")).toHaveAttribute("data-platform", "ascend");
+    const hardware = page.locator(".experience-frame");
+    await expect(hardware.locator(".hw-root")).toHaveAttribute("data-platform", "ascend");
     await expect(hardware.locator("#loading")).toBeHidden();
     let release!: () => void;
     const download = new Promise<void>((resolve) => {
@@ -86,11 +86,10 @@ test("四个入口来回切换，记录导航与内容就绪时间", async ({ pa
     if (target === "主章节") await expect(page.getByTestId("wiki-body")).toBeVisible();
     if (target === "首页")
       await expect(page.getByTestId("city-scene")).toHaveAttribute("data-scene-ready", "true");
-    if (target === "模型")
-      await expect(page.frameLocator(".experience-frame").locator("#play")).toBeEnabled();
+    if (target === "模型") await expect(page.locator(".experience-frame").locator("#play")).toBeEnabled();
     if (target === "硬件") {
-      const hardware = page.frameLocator(".experience-frame");
-      await expect(hardware.locator("body")).toHaveAttribute("data-platform", "ascend");
+      const hardware = page.locator(".experience-frame");
+      await expect(hardware.locator(".hw-root")).toHaveAttribute("data-platform", "ascend");
       await expect(hardware.locator("#loading")).toBeHidden();
     }
     const events = await page.evaluate(() =>

@@ -31,6 +31,7 @@ export function OptimizationReadout({
     <aside
       className="wiki-inference-readout wiki-optimization-readout"
       aria-label={`${lesson.label} 当前讲解`}
+      style={{ fontVariantNumeric: "tabular-nums" }}
     >
       <nav className="wiki-inference-chapters" aria-label={`${lesson.label} 图解阶段`}>
         {lesson.stages.map((name, i) => (

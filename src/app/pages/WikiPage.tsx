@@ -38,6 +38,14 @@ import {
   DiagramSnapshot,
   hrefOfSource,
 } from "../wiki/CompiledHastView";
+import {
+  clearHighlight,
+  getHighlight,
+  matchProbeSymbol,
+  publishHighlight,
+  subscribeHighlight,
+} from "../wiki/highlightBus";
+import { LabSpecimen, resolveLabSpecimenVariant } from "../wiki/LabSpecimen";
 import { hasPageToc, type PageHeading, PageTocFab, PageTocSide, readHeadings } from "../wiki/PageToc";
 import { requestOpenQuickSearch } from "../wiki/QuickSearch";
 import { ReaderResizeHandle } from "../wiki/ReaderResizeHandle";
@@ -303,6 +311,29 @@ export function WikiPage() {
   openDiagramRef.current = (diagramId: string, trigger: HTMLElement | null) => {
     if (!displayPageId) return;
     openEvidence(trigger);
+    const probe = getHighlight();
+    if (probe?.diagramId === diagramId && typeof probe.pinIndex === "number") {
+      void evidenceController.openForDiagram(displayPageId, revision, diagramId, probe.pinIndex);
+      return;
+    }
+    if (probe?.symbol) {
+      const targetSymbol = probe.symbol;
+      void ensurePageEvidence(displayPageId)
+        .then((pack) => {
+          const group = pack.diagrams.find((d) => d.diagramId === diagramId);
+          const matched = group?.pins.find((pin) =>
+            pin.symbols.some((sym) => matchProbeSymbol(sym, targetSymbol)),
+          );
+          return evidenceController.openForDiagram(
+            displayPageId,
+            revision,
+            diagramId,
+            matched?.pinIndex ?? 0,
+          );
+        })
+        .catch(() => evidenceController.openForDiagram(displayPageId, revision, diagramId, 0));
+      return;
+    }
     void evidenceController.openForDiagram(displayPageId, revision, diagramId, 0);
   };
   const openDiagramEvidence = useCallback((diagramId: string, trigger: HTMLElement | null) => {
@@ -897,9 +928,47 @@ export const Article = memo(function Article({
     };
     el.addEventListener("beforematch", onBeforeMatch);
     el.addEventListener("toggle", onToggle, true);
+    let probeTimer: ReturnType<typeof setTimeout> | null = null;
+    const onPointerOver = (event: MouseEvent) => {
+      const code = (event.target as Element | null)?.closest?.(":not(pre) > code");
+      if (!code || !el.contains(code)) return;
+      const text = code.textContent?.trim() ?? "";
+      if (text.length < 2 || text.length > 64) return;
+      if (probeTimer !== null) clearTimeout(probeTimer);
+      probeTimer = setTimeout(() => {
+        probeTimer = null;
+        publishHighlight({ source: "prose", symbol: text });
+      }, 140);
+    };
+    const onPointerOut = (event: MouseEvent) => {
+      const code = (event.target as Element | null)?.closest?.(":not(pre) > code");
+      if (!code || !el.contains(code)) return;
+      if (probeTimer !== null) {
+        clearTimeout(probeTimer);
+        probeTimer = null;
+      }
+      clearHighlight("prose");
+    };
+    el.addEventListener("mouseover", onPointerOver);
+    el.addEventListener("mouseout", onPointerOut);
+
+    const unsubscribeProbe = subscribeHighlight((probe) => {
+      const symbol = probe?.symbol;
+      const codes = el.querySelectorAll<HTMLElement>(":not(pre) > code");
+      for (const code of codes) {
+        const hit = Boolean(symbol && matchProbeSymbol(code.textContent ?? "", symbol));
+        if (hit) code.dataset.probeHit = "true";
+        else delete code.dataset.probeHit;
+      }
+    });
+
     return () => {
+      if (probeTimer !== null) clearTimeout(probeTimer);
       el.removeEventListener("beforematch", onBeforeMatch);
       el.removeEventListener("toggle", onToggle, true);
+      el.removeEventListener("mouseover", onPointerOver);
+      el.removeEventListener("mouseout", onPointerOut);
+      unsubscribeProbe();
     };
   }, [onPrewarmEvidence]);
   // 整页的算式块标签栏对齐（CalcBlock.tsx）：换页、正文变宽变窄、字体就绪后各量一次
@@ -1063,6 +1132,10 @@ export const Article = memo(function Article({
       </header>
 
       <div className="wiki-body" data-testid="wiki-body" ref={bodyRef}>
+        {(() => {
+          const specimenVariant = resolveLabSpecimenVariant(page.id);
+          return specimenVariant ? <LabSpecimen variant={specimenVariant} /> : null;
+        })()}
         <DiagramPageContext.Provider value={page.id}>
           <DiagramEvidenceContext.Provider value={onOpenDiagram}>
             <DiagramSnapshot.Provider value={diagrams}>{markdown}</DiagramSnapshot.Provider>

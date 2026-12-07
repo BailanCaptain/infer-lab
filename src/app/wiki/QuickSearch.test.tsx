@@ -632,4 +632,138 @@ describe("Wiki 快捷搜索状态机与视图（Task 751 第 2 短轮）", () =>
       expect(items[0]?.route, invalidTpQuery).not.toContain("tp=4");
     }
   });
+
+  it("Omnibox > 指令模式：支持 > theme / basalt / porcelain 双极主题切换与工作台直达（不触发知识库检索）", async () => {
+    const { createQuickSearchController, matchQuickSearchCommands, QuickSearchDialog } = QuickSearchModule;
+    const searchSpy = vi.fn(async () => []);
+    const navigated: string[] = [];
+    const themeCalls: string[] = [];
+    let focusRestored = 0;
+
+    // 1. 纯 > 列出全部常用指令
+    expect(matchQuickSearchCommands(">").length).toBeGreaterThanOrEqual(8);
+
+    const ctl = createQuickSearchController({
+      search: searchSpy,
+      getPages: () => [],
+      onNavigate: (target) => navigated.push(target),
+      onApplyTheme: (mode) => {
+        themeCalls.push(mode);
+      },
+      onRestoreFocus: () => {
+        focusRestored += 1;
+      },
+    });
+
+    // 2. > theme / > basalt / > porcelain 执行主题切换并归还焦点，绝不触发路由跳转
+    for (const [cmd, expectedMode] of [
+      ["> theme", "toggle"],
+      ["> basalt", "basalt"],
+      ["> porcelain", "porcelain"],
+    ] as const) {
+      ctl.openSearch();
+      await ctl.setQuery(cmd);
+      expect(ctl.getState().status, cmd).toBe("ready");
+      expect(ctl.getState().items[0]?.typeLabel, cmd).toBe("指令");
+      expect(ctl.handleKeyDown({ key: "Enter", preventDefault: () => {} }), cmd).toBe(true);
+      expect(themeCalls.at(-1), cmd).toBe(expectedMode);
+      expect(ctl.getState().open, cmd).toBe(false);
+    }
+    expect(searchSpy).not.toHaveBeenCalled();
+    expect(navigated).toEqual([]);
+    expect(focusRestored).toBe(3);
+
+    // 3. > tools / > doctor / > calc / > radar / > troubleshoot 直达对应工作台路由
+    for (const [cmd, expectedRoute] of [
+      ["> tools", "/tools"],
+      ["> doctor", "/tools?tab=doctor"],
+      ["> calc", "/tools?tab=calculator"],
+      ["> radar", "/tools?tab=knobs"],
+      ["> troubleshoot", "/tools?tab=troubleshoot"],
+    ] as const) {
+      ctl.openSearch();
+      await ctl.setQuery(cmd);
+      expect(ctl.getState().items[0]?.route, cmd).toBe(expectedRoute);
+      expect(ctl.handleKeyDown({ key: "Enter", preventDefault: () => {} }), cmd).toBe(true);
+      expect(navigated.at(-1), cmd).toBe(expectedRoute);
+    }
+
+    // 4. SSR 渲染指令徽章与未命中指令提示
+    ctl.openSearch();
+    await ctl.setQuery("> doctor");
+    const cmdHtml = renderToStaticMarkup(
+      createElement(QuickSearchDialog, {
+        state: ctl.getState(),
+        onQueryChange: () => {},
+        onSelectIndex: () => {},
+        onPickItem: () => {},
+        onRetry: () => {},
+        onClose: () => {},
+        onInputKeyDown: () => {},
+      }),
+    );
+    expect(cmdHtml).toContain('data-testid="wiki-quick-search-command-badge"');
+    expect(cmdHtml).toContain("指令");
+    expect(cmdHtml).not.toContain('data-testid="wiki-quick-search-intent-card"');
+  });
+
+  it("Omnibox 智能意图识别：命中 vllm serve/--tensor-parallel-size 或 EI0002/HCCL/Traceback 时顶部浮现脱敏一键直达卡", () => {
+    const { detectOmniboxIntent, QuickSearchDialog } = QuickSearchModule;
+
+    // 1. CLI 参数与 vllm serve 命令 -> Config Doctor 动作卡（含密钥与 IP 脱敏）
+    const cmdCard = detectOmniboxIntent(
+      "HF_TOKEN=hf_Secret999 vllm serve Qwen/Qwen3-32B --tensor-parallel-size 4 --api-key TOPSECRET --host 10.1.2.3",
+    );
+    expect(cmdCard?.kind).toBe("doctor");
+    expect(cmdCard?.title).toBe("送入配置体检 Config Doctor →");
+    expect(cmdCard?.route).toContain("tab=doctor");
+    expect(cmdCard?.route).not.toContain("TOPSECRET");
+    expect(cmdCard?.route).not.toContain("hf_Secret999");
+    expect(cmdCard?.route).not.toContain("10.1.2.3");
+
+    const tpCard = detectOmniboxIntent("--tensor-parallel-size 8");
+    expect(tpCard?.kind).toBe("doctor");
+    expect(tpCard?.title).toBe("送入配置体检 Config Doctor →");
+
+    // 2. EI0002 / HCCL / Traceback -> 排障示波器动作卡
+    for (const errInput of [
+      "EI0002",
+      "HCCL timeout",
+      "Traceback (most recent call last):\n  RuntimeError: EI0002 notify wait timeout host 10.2.3.4",
+    ]) {
+      const errCard = detectOmniboxIntent(errInput);
+      expect(errCard?.kind, errInput).toBe("troubleshoot");
+      expect(errCard?.title, errInput).toBe("送入排障示波器 →");
+      expect(errCard?.route, errInput).toContain("tab=troubleshoot");
+      if (errCard?.handoffLogText) {
+        expect(errCard.handoffLogText).not.toContain("10.2.3.4");
+      }
+    }
+
+    // 3. 普通词条不误浮现意图卡
+    expect(detectOmniboxIntent("RoPE 旋转位置编码")).toBeNull();
+
+    // 4. QuickSearchDialog 顶部渲染一键直达动作卡
+    const intentHtml = renderToStaticMarkup(
+      createElement(QuickSearchDialog, {
+        state: {
+          open: true,
+          query: "Traceback (most recent call last): EI0002 HCCL",
+          status: "ready",
+          items: [],
+          selectedIndex: 0,
+          error: "",
+        },
+        onQueryChange: () => {},
+        onSelectIndex: () => {},
+        onPickItem: () => {},
+        onRetry: () => {},
+        onClose: () => {},
+        onInputKeyDown: () => {},
+      }),
+    );
+    expect(intentHtml).toContain('data-testid="wiki-quick-search-intent-card"');
+    expect(intentHtml).toContain('data-intent-kind="troubleshoot"');
+    expect(intentHtml).toContain("送入排障示波器 →");
+  });
 });

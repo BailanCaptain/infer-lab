@@ -45,7 +45,12 @@ const ENTRANCES = [
 ] as const;
 
 export function resolveSiteNavCurrent(pathname: string): string {
-  if (pathname === "/chapters" || pathname.startsWith("/chapters/") || pathname.startsWith("/wiki")) {
+  if (
+    pathname === "/chapters" ||
+    pathname.startsWith("/chapters/") ||
+    pathname.startsWith("/wiki") ||
+    pathname === "/dev/atelier"
+  ) {
     return "/wiki";
   }
   if (pathname.startsWith("/tools")) return "/tools";
@@ -85,6 +90,7 @@ export function SiteNav() {
             key={to}
             to={targetTo}
             aria-label={label}
+            title={detail}
             className={cls || undefined}
             aria-current={active ? "page" : undefined}
             onClick={
@@ -100,18 +106,15 @@ export function SiteNav() {
                 : undefined
             }
           >
-            <Icon size={20} aria-hidden="true" />
-            <span>
-              <strong>
-                {title}
-                {badge && (
-                  <span className="site-nav-tag" aria-hidden="true">
-                    {badge}
-                  </span>
-                )}
-              </strong>
-              <small>{detail}</small>
-            </span>
+            <Icon size={15} strokeWidth={1.75} aria-hidden="true" />
+            <strong>
+              {title}
+              {badge && (
+                <span className="site-nav-tag" aria-hidden="true">
+                  {badge}
+                </span>
+              )}
+            </strong>
           </Link>
         );
       })}

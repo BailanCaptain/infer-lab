@@ -1,129 +1,78 @@
-import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { expect, it } from "vitest";
 
-it("站内演示保留母版计算与几何，适配入口、布局、字体并移除临时调试", () => {
-  const root = "public/experiences";
-  const manifest = JSON.parse(readFileSync(join(root, "manifest.json"), "utf8")) as {
-    files: { path: string; bytes: number; sourceSha256: string; sha256: string }[];
+it("已彻底清剿重复 Three.js、重复字体包与 manifest，全站唯一共享 three 且零 iframe 外壳", () => {
+  const pubRoot = "public/experiences";
+  expect(existsSync(join(pubRoot, "vendor"))).toBe(false);
+  expect(existsSync(join(pubRoot, "fonts"))).toBe(false);
+  expect(existsSync(join(pubRoot, "manifest.json"))).toBe(false);
+  expect(existsSync(join(pubRoot, "typography.css"))).toBe(false);
+  expect(existsSync(join(pubRoot, "font-families.css"))).toBe(false);
+  expect(existsSync(join(pubRoot, "reader-palette.css"))).toBe(false);
+  expect(existsSync(join(pubRoot, "index.html"))).toBe(false);
+  expect(existsSync(join(pubRoot, "assets/atlas-a2-study.glb"))).toBe(false);
+  expect(existsSync(join(pubRoot, "glm-flow/legacy"))).toBe(false);
+  expect(existsSync("scripts/sync-experiences.mjs")).toBe(false);
+  expect(existsSync("scripts/experience-performance.mjs")).toBe(false);
+  expect(existsSync("scripts/model-release.mjs")).toBe(false);
+
+  // 确认 public/experiences/ 下零重复 .woff2 字体与零重复 three.module.js
+  const remainingPublicFiles = readdirSync(pubRoot, { recursive: true }).map((p) =>
+    String(p).replace(/\\/g, "/"),
+  );
+  expect(remainingPublicFiles.filter((p) => p.endsWith(".woff2"))).toEqual([]);
+  expect(remainingPublicFiles.filter((p) => /three\.module/i.test(p))).toEqual([]);
+
+  // 共享设计令牌已迁入 src/design/ 并被 tokens.css 直接引入
+  expect(existsSync("src/design/font-families.css")).toBe(true);
+  expect(existsSync("src/design/reader-palette.css")).toBe(true);
+  const tokensCss = readFileSync("src/design/tokens.css", "utf8");
+  expect(tokensCss).toContain('@import "./font-families.css";');
+  expect(tokensCss).toContain('@import "./reader-palette.css";');
+  expect(tokensCss).not.toContain("public/experiences/");
+
+  // 主站唯一共享 three 依赖，ExperiencePage.tsx 零 <iframe>
+  const pkg = JSON.parse(readFileSync("package.json", "utf8")) as {
+    dependencies: Record<string, string>;
   };
-  expect(manifest.files.length).toBeGreaterThan(200);
-  const changed: string[] = [];
-  for (const entry of manifest.files) {
-    const bytes = readFileSync(join(root, entry.path));
-    expect(bytes.length, entry.path).toBe(entry.bytes);
-    expect(createHash("sha256").update(bytes).digest("hex"), entry.path).toBe(entry.sha256);
-    if (entry.sha256 !== entry.sourceSha256) changed.push(entry.path);
-  }
-  expect(changed.sort()).toEqual([
-    "fonts/jetbrains-mono/400.css",
-    "fonts/jetbrains-mono/500.css",
-    "fonts/jetbrains-mono/700.css",
-    "glm-flow/master/arch-draw.js",
-    "glm-flow/master/arch.html",
-    "glm-flow/master/chapter.html",
-    "glm-flow/master/flow-colors.js",
-    "glm-flow/master/flow-layout.js",
-    "glm-flow/master/flow-look.js",
-    "glm-flow/master/flow.html",
-    "glm-flow/master/lesson-data.js",
-    "glm-flow/master/model-layout.js",
-    "glm-flow/master/model.html",
-    "glm-flow/master/play.js",
-    "glm-flow/master/segments-rest.js",
-    "glm-flow/master/segments.js",
-    "glm-flow/master/truth-layout.js",
-    "glm-flow/master/truth-spec.js",
-    "glm-flow/master/truth-view.js",
-    "qwen-flow/master/index.html",
-    "qwen-flow/master/qwen-arch.js",
-    "qwen-flow/master/qwen-layout.js",
-    "qwen-flow/master/qwen-spec.js",
-    "qwen-flow/master/qwen-stage.js",
-    "whole/index.html",
-    "whole/viewer.js",
-  ]);
-  expect(existsSync(join(root, "index.html"))).toBe(false);
-  expect(existsSync(join(root, "assets/atlas-a2-study.glb"))).toBe(false);
-  expect(existsSync(join(root, "hardware-site.css"))).toBe(true);
-  expect(existsSync(join(root, "glm-flow/master/flow-tune.js"))).toBe(false);
+  expect(pkg.dependencies.three).toBeDefined();
+  expect(pkg.dependencies["@fontsource/noto-sans-sc"]).toBeDefined();
+  expect(pkg.dependencies["@fontsource-variable/inter"]).toBeDefined();
+  expect(pkg.dependencies["@fontsource/jetbrains-mono"]).toBeDefined();
+
+  const expPage = readFileSync("src/app/pages/ExperiencePage.tsx", "utf8");
+  expect(expPage).not.toMatch(/<iframe\b/i);
+  expect(expPage).toContain('import("../../../experiences/hardware/index.js")');
+  expect(expPage).toContain('import("../../../experiences/qwen-flow/index.js")');
+  expect(expPage).toContain('import("../../../experiences/glm-flow/index.js")');
+
+  // 连续权重数据与官方模型配置仍完整保留
+  expect(existsSync(join(pubRoot, "glm-flow/reference/official-config.json"))).toBe(true);
   for (const file of ["l00.bin", "l03.bin", "l04.bin", "ends.bin", "chain.json"]) {
-    expect(manifest.files.some((entry) => entry.path === `glm-flow/master/demo/continuous/${file}`)).toBe(
-      true,
-    );
-  }
-});
-
-it("演示复用的中文字体与主站安装版本一致", () => {
-  const viewer = "public/experiences/vendor/fonts";
-  const shell = "node_modules/@fontsource/noto-sans-sc";
-  for (const weight of [400, 700]) {
-    const css = readFileSync(join(viewer, `${weight}.css`), "utf8");
-    expect(css).toBe(readFileSync(join(shell, `${weight}.css`), "utf8"));
-    for (const [, path] of css.matchAll(/url\(\.\/([^)]*\.woff2)\)/g)) {
-      const hash = (root: string) =>
-        createHash("sha256")
-          .update(readFileSync(join(root, path)))
-          .digest("hex");
-      expect(hash(viewer), path).toBe(hash(shell));
-    }
-  }
-});
-
-it("每个演示文档独立加载共享字体，字体样式及 WOFF2 资产可离线解析", () => {
-  const root = "public/experiences";
-  for (const path of [
-    "whole/index.html",
-    "glm-flow/master/chapter.html",
-    "glm-flow/master/model.html",
-    "glm-flow/master/flow.html",
-    "glm-flow/master/arch.html",
-    "qwen-flow/master/index.html",
-  ]) {
-    const html = readFileSync(join(root, path), "utf8");
-    expect(html, path).toMatch(/<link rel="stylesheet" href="(?:\.\.\/)+typography\.css">/);
-    expect(html, path).not.toMatch(/["']Microsoft YaHei["'],sans-serif/);
-  }
-  const visited = new Set<string>();
-  function checkStylesheet(path: string) {
-    if (visited.has(path)) return;
-    visited.add(path);
-    const css = readFileSync(path, "utf8");
-    for (const [, relative] of css.matchAll(/@import\s+["']([^"']+)["']/g)) {
-      checkStylesheet(resolve(dirname(path), relative));
-    }
-    for (const [, relative] of css.matchAll(/url\(["']?([^)'"\s]+\.woff2)["']?\)/g)) {
-      expect(existsSync(resolve(dirname(path), relative)), relative).toBe(true);
-    }
-  }
-  checkStylesheet(resolve(root, "typography.css"));
-  for (const family of ["inter", "jetbrains-mono"]) {
-    expect(existsSync(join(root, "fonts", family, "LICENSE")), family).toBe(true);
+    expect(existsSync(join(pubRoot, "glm-flow/master/demo/continuous", file)), file).toBe(true);
   }
 });
 
 it("三维模型直接启用精修定稿，对齐 MTP 末列输入、MLA 低秩缓存说明与全段播放契约", async () => {
-  const root = "public/experiences";
-  expect(existsSync(join(root, "glm-flow/legacy"))).toBe(false);
-  const readerTheme = readFileSync(join(root, "reader-theme.css"), "utf8");
-  expect(readerTheme).toContain("p.sub");
-  expect(readerTheme).not.toMatch(/:is\(\.sub\b/);
-  const flowLook = readFileSync(join(root, "glm-flow/master/flow-look.js"), "utf8");
+  const glmDir = "experiences/glm-flow";
+  const flowLook = readFileSync(join(glmDir, "flow-look.js"), "utf8");
   expect(flowLook).toContain("addArrowBatch");
   expect(flowLook).toContain("setRecv");
-  const playJs = readFileSync(join(root, "glm-flow/master/play.js"), "utf8");
+  expect(flowLook).toMatch(/from\s+["']three["']/);
+  expect(flowLook).not.toContain("vendor/build/three");
+  const playJs = readFileSync(join(glmDir, "play.js"), "utf8");
   expect(playJs).toContain("op.token !== undefined");
   expect(playJs).toContain("B[bid + '/0']");
   expect(playJs).toContain("...beat.op.lesson.reads, ...beat.op.lesson.params");
   const cfg = JSON.parse(
-    readFileSync(join(root, "glm-flow/reference/official-config.json"), "utf8"),
+    readFileSync("public/experiences/glm-flow/reference/official-config.json", "utf8"),
   ).text_config;
   const [{ modelSpec }, { layoutModel }, { layerSpec }] = await Promise.all([
-    import(pathToFileURL(resolve(root, "glm-flow/master/model-spec.js")).href),
-    import(pathToFileURL(resolve(root, "glm-flow/master/model-layout.js")).href),
-    import(pathToFileURL(resolve(root, "glm-flow/master/truth-spec.js")).href),
+    import(pathToFileURL(resolve(glmDir, "model-spec.js")).href),
+    import(pathToFileURL(resolve(glmDir, "model-layout.js")).href),
+    import(pathToFileURL(resolve(glmDir, "truth-spec.js")).href),
   ]);
   const layout = layoutModel(modelSpec(cfg, 6));
   const em = layout.B.e_mtp;
@@ -139,11 +88,8 @@ it("三维模型直接启用精修定稿，对齐 MTP 末列输入、MLA 低秩�
   expect(kvStep.merged).not.toContain("省 64 倍显存");
 });
 
-it("全部九套硬件三维 GLB 资产登记在案，具备合法二进制头与分层语义节点", () => {
+it("全部九套硬件三维 GLB 资产完整保留，具备合法二进制头与分层语义节点", () => {
   const root = "public/experiences";
-  const manifest = JSON.parse(readFileSync(join(root, "manifest.json"), "utf8")) as {
-    files: { path: string; bytes: number; sha256: string }[];
-  };
   const expected: [string, string, number][] = [
     ["whole/assets/cabinet-42u.glb", "rack", 1],
     ["whole/assets/atlas-800t-a2.glb", "npu", 8],
@@ -156,10 +102,7 @@ it("全部九套硬件三维 GLB 资产登记在案，具备合法二进制头�
     ["whole/assets/h100-nvl-pcie.glb", "gpu", 4],
   ];
   for (const [relPath, accelKind, accelCount] of expected) {
-    expect(
-      manifest.files.some((entry) => entry.path === relPath),
-      relPath,
-    ).toBe(true);
+    expect(existsSync(join(root, relPath)), relPath).toBe(true);
     const buf = readFileSync(join(root, relPath));
     expect(buf.readUInt32LE(0), relPath).toBe(0x46546c67);
     expect(buf.readUInt32LE(4), relPath).toBe(2);
@@ -554,10 +497,9 @@ it("九套硬件 GLB 在闭合与展开态（65% / 100%）无子部件穿模、�
 });
 
 it("三维矿物色盘与二维架构令牌 1:1 对齐，激活/权重保持严格明度极性且镜头颜色跟随输出张量", async () => {
-  const root = "public/experiences";
-  const paletteCss = readFileSync(join(root, "reader-palette.css"), "utf8");
+  const paletteCss = readFileSync("src/design/reader-palette.css", "utf8");
   const { ACCENTS, PALETTES } = (await import(
-    pathToFileURL(resolve(root, "glm-flow/master/flow-colors.js")).href
+    pathToFileURL(resolve("experiences/glm-flow/flow-colors.js")).href
   )) as {
     ACCENTS: Record<string, string>;
     PALETTES: { user: Record<string, [string, string]> };
@@ -576,14 +518,14 @@ it("三维矿物色盘与二维架构令牌 1:1 对齐，激活/权重保持严�
   for (const [key, [act, wt]] of Object.entries(PALETTES.user)) {
     expect(srgbToLum(act), `${key} activation fuller than weight`).toBeLessThan(srgbToLum(wt) - 0.08);
   }
-  const playJs = readFileSync(join(root, "glm-flow/master/play.js"), "utf8");
+  const playJs = readFileSync("experiences/glm-flow/play.js", "utf8");
   expect(playJs).not.toContain("bNow.lesson.comp");
   expect(playJs).toContain("activeComp = outId ? B[id(s, outId)]?.comp : null;");
   expect(playJs).toContain("wName: p0.X.t.name, xName: p0.W.t.name");
 });
 
 it("全套八款硬件演示的延伸阅读 Wiki 路由均真实存在，杜绝 404 断链", () => {
-  const viewerJs = readFileSync("public/experiences/whole/viewer.js", "utf8");
+  const viewerJs = readFileSync("experiences/hardware/viewer.js", "utf8");
   const wikiFiles = readdirSync("wiki", { recursive: true })
     .map((p) => String(p).replace(/\\/g, "/"))
     .filter((p) => p.endsWith(".md") && !p.startsWith("_drafts/") && !p.startsWith("raw/"));
@@ -600,15 +542,15 @@ it("全套八款硬件演示的延伸阅读 Wiki 路由均真实存在，杜绝 
   expect(missing).toEqual([]);
 });
 
-it("Qwen3-8B 与 Qwen3-30B-A3B 四视图母版满足规格、无重叠几何与零调试残留契约", async () => {
-  const root = "public/experiences";
-  const html = readFileSync(join(root, "qwen-flow/master/index.html"), "utf8");
-  expect(html).toContain("../../reader-theme.css");
-  expect(html).not.toMatch(/tunebar|tunepop|input\[type="color"\]|pal=|heads=/i);
+it("Qwen3-8B 与 Qwen3-30B-A3B 四视图原生模块满足规格、无重叠几何与零调试残留契约", async () => {
+  const qwenDir = "experiences/qwen-flow";
+  const stageJs = readFileSync(join(qwenDir, "qwen-stage.js"), "utf8");
+  expect(stageJs).toMatch(/from\s+["']three["']/);
+  expect(stageJs).not.toMatch(/tunebar|tunepop|input\[type="color"\]|pal=|heads=/i);
 
   const [{ QWEN_MODELS, QWEN_SEGMENTS }, { layoutQwenLayer, layoutQwenModel }] = await Promise.all([
-    import(pathToFileURL(resolve(root, "qwen-flow/master/qwen-spec.js")).href),
-    import(pathToFileURL(resolve(root, "qwen-flow/master/qwen-layout.js")).href),
+    import(pathToFileURL(resolve(qwenDir, "qwen-spec.js")).href),
+    import(pathToFileURL(resolve(qwenDir, "qwen-layout.js")).href),
   ]);
 
   expect(QWEN_MODELS["8b"]).toMatchObject({
@@ -664,25 +606,13 @@ it("Qwen3-8B 与 Qwen3-30B-A3B 四视图母版满足规格、无重叠几何与�
   }
 });
 
-it("D.1–D.4: Qwen3 时间轴边界定位、QK-Norm/MoE 数学连线、二维懒加载 Three.js 与 WebGL 资源释放契约", async () => {
-  const root = "public/experiences";
-  const html = readFileSync(join(root, "qwen-flow/master/index.html"), "utf8");
-  const stageJs = readFileSync(join(root, "qwen-flow/master/qwen-stage.js"), "utf8");
-  const viewerJs = readFileSync(join(root, "whole/viewer.js"), "utf8");
-
-  // D.1: locateTime uses strict < on segment & beat boundaries (no <= off-by-one on segStarts[n-1])
-  expect(html).not.toMatch(/elapsed\s*<=\s*segStarts\[i\]\s*\+\s*d/);
-  expect(html).not.toMatch(/rem\s*<=\s*s\.beats\[b\]\.dur/);
-
-  // D.3: index.html does NOT statically import qwen-stage.js (2D arch view stays Three.js-free), and syncs variant via postMessage
-  expect(html).not.toMatch(/import\s*\{\s*mountQwenStage\s*\}\s*from\s*['"]\.\/qwen-stage\.js['"]/);
-  expect(html).toMatch(/import\(\s*['"]\.\/qwen-stage\.js['"]\s*\)/);
-  expect(html).toContain("qwen-experience:variant-change");
+it("D.1–D.4: Qwen3 QK-Norm/MoE 数学连线、共享 three 与原生 WebGL 资源释放契约", async () => {
+  const qwenDir = "experiences/qwen-flow";
+  const stageJs = readFileSync(join(qwenDir, "qwen-stage.js"), "utf8");
+  const viewerJs = readFileSync("experiences/hardware/viewer.js", "utf8");
 
   // D.2: Exact mathematical dataflow edges in layoutQwenLayer
-  const { layoutQwenLayer } = await import(
-    pathToFileURL(resolve(root, "qwen-flow/master/qwen-layout.js")).href
-  );
+  const { layoutQwenLayer } = await import(pathToFileURL(resolve(qwenDir, "qwen-layout.js")).href);
   const dense = layoutQwenLayer("8b");
   const moe = layoutQwenLayer("30b-a3b");
 
@@ -706,31 +636,11 @@ it("D.1–D.4: Qwen3 时间轴边界定位、QK-Norm/MoE 数学连线、二维�
   expect(moeEdges).toContain("topk_prob->ffn_out");
   expect(moeEdges).not.toContain("topk_prob->moe_gu");
 
-  // R3.6 & R3.8: parent->child set-variant command in index.html & post-await viewerDisposed guard in whole/viewer.js
-  expect(html).toContain("set-variant");
-  expect(viewerJs).toMatch(/await Promise\.all[\s\S]{0,120}viewerDisposed/);
-
-  // R2.6 & P3: arch ready order, 1e-9 beat tolerance, clockRaf cancel, dispose message, & whole/viewer.js ready postMessage
-  const archReadyIdx = html.indexOf("window.__arch = { ready: true");
-  const archNotifyIdx = html.indexOf(
-    "notifyParent('qwen-experience:ready'",
-    archReadyIdx > 0 ? archReadyIdx : 0,
-  );
-  expect(archReadyIdx).toBeGreaterThan(0);
-  expect(archNotifyIdx).toBeGreaterThan(archReadyIdx);
-  expect(html).toContain("1e-9");
-  expect(html).toContain("pagehide");
-  expect(viewerJs).toContain("__wholeReady");
-  expect(viewerJs).toContain("infer-lab-experience");
-
-  // D.4: WebGL disposal in qwen-stage.js & whole/viewer.js
+  // D.4: WebGL disposal & shared `three` in experiences/qwen-flow/qwen-stage.js & experiences/hardware/viewer.js
   expect(stageJs).toMatch(/\.dispose\?\.\(\)/);
   expect(stageJs).toMatch(/forceContextLoss\?\.\(\)/);
-  const removeIdx = stageJs.indexOf("removeEventListener('webglcontextlost'");
-  const forceLossIdx = stageJs.indexOf("forceContextLoss");
-  expect(removeIdx).toBeGreaterThan(0);
-  expect(forceLossIdx).toBeGreaterThan(removeIdx);
-
+  expect(viewerJs).toMatch(/from\s+["']three["']/);
+  expect(viewerJs).toMatch(/await Promise\.all[\s\S]{0,120}viewerDisposed/);
   expect(viewerJs).toMatch(/isInstancedMesh[\s\S]{0,60}\.dispose\?\.\(\)/);
   expect(viewerJs).toMatch(/envRT[\s\S]*dispose\(\)/);
 });

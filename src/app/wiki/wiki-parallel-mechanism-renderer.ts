@@ -1,10 +1,15 @@
 import * as T from "three";
-import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { Line2 } from "three/addons/lines/Line2.js";
 import { LineGeometry } from "three/addons/lines/LineGeometry.js";
 import { LineMaterial } from "three/addons/lines/LineMaterial.js";
-import { scenePalette } from "./scene-palette";
+import {
+  bindPointerPick,
+  createManagedSceneRenderer,
+  createOrbitCamera,
+  createShadedBoxGeometry,
+  type PointerPickTarget,
+  syncOrthoFrustum,
+} from "./scene-engine/rendererLifecycle";
 import { parallelHardware } from "./scene-parallel-hardware";
 import {
   CP_FOCUS,
@@ -81,54 +86,33 @@ export async function mountParallelMechanism(
   if (signal.aborted) return null;
   const hardware = await parallelHardware(kind, signal);
   if (!hardware) return null;
-  const rawPalette = scenePalette(host),
-    palette = { ...rawPalette, data: MINERAL.cobalt, weight: MINERAL.coral, result: MINERAL.jade },
-    scene = new T.Scene(),
+  const managed = createManagedSceneRenderer(host, {
+    minHardwareDpr: 1.5,
+    envIntensity: [0.4, 0.48],
+    lights: {
+      hemi: { sky: [0xfffdf8, 0xdbe6e3], ground: [0xd4cfc2, 0x1b2421], intensity: [1.35, 1.5] },
+      key: { color: [0xfffcf5, 0xf2f7f5], intensity: [1.65, 1.65], position: [-6, 11, 14] },
+      rim: { color: [0xe6eef8, 0x9bb8c4], intensity: [0.55, 0.65], position: [9, 5, -8] },
+    },
+  });
+  const { scene, renderer } = managed;
+  let rawPalette = managed.getPalette();
+  const palette = { ...rawPalette, data: MINERAL.cobalt, weight: MINERAL.coral, result: MINERAL.jade },
     root = new T.Group();
   root.add(hardware.group);
-  scene.add(root, new T.HemisphereLight(0xfffdf8, 0xd4cfc2, 1.35));
-  const light = new T.DirectionalLight(0xfffcf5, 1.65);
-  light.position.set(-6, 11, 14);
-  const rim = new T.DirectionalLight(0xe6eef8, 0.55);
-  rim.position.set(9, 5, -8);
-  scene.add(light, rim);
-  const renderer = new T.WebGLRenderer({ alpha: true, antialias: true });
-  renderer.setPixelRatio(Math.min(Math.max(devicePixelRatio || 1, 1.5), 2));
-  renderer.toneMapping = T.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.06;
-  const pmrem = new T.PMREMGenerator(renderer);
-  const envScene = new RoomEnvironment();
-  const envRT = pmrem.fromScene(envScene, 0.04);
-  scene.environment = envRT.texture;
-  envScene.dispose();
-  pmrem.dispose();
-  renderer.domElement.setAttribute("aria-hidden", "true");
+  scene.add(root);
   const overlay = document.createElement("div");
   overlay.className = "wiki-mechanism-labels";
   host.append(renderer.domElement, overlay);
-  const camera = new T.OrthographicCamera(-8, 8, 6.4, -6.4, 0.1, 100);
-  const controls = new OrbitControls(camera, renderer.domElement);
-  controls.enablePan = controls.enableZoom = false;
-  controls.minPolarAngle = 1.12;
-  controls.maxPolarAngle = 1.4;
-  controls.minAzimuthAngle = -0.05;
-  controls.maxAzimuthAngle = 0.2;
-  controls.rotateSpeed = 0.28;
-  const epTileGeometry = new T.BoxGeometry(1, 1, 1);
-  {
-    const nrm = epTileGeometry.getAttribute("normal");
-    const colors = new Float32Array(nrm.count * 3);
-    for (let i = 0; i < nrm.count; i++) {
-      const nx = nrm.getX(i),
-        ny = nrm.getY(i),
-        nz = nrm.getZ(i);
-      const shade = nz > 0.5 ? 1.0 : ny > 0.5 ? 0.87 : Math.abs(nx) > 0.5 ? 0.78 : 0.72;
-      colors[i * 3] = shade;
-      colors[i * 3 + 1] = shade;
-      colors[i * 3 + 2] = shade;
-    }
-    epTileGeometry.setAttribute("color", new T.BufferAttribute(colors, 3));
-  }
+  const { camera, controls } = createOrbitCamera(renderer.domElement, {
+    frustum: [8, 6.4],
+    polar: [1.12, 1.4],
+    azimuth: [-0.05, 0.2],
+    rotateSpeed: 0.28,
+  });
+  const epTileGeometry = createShadedBoxGeometry(1, 1, 1, (nx, ny, nz) =>
+    nz > 0.5 ? 1.0 : ny > 0.5 ? 0.87 : Math.abs(nx) > 0.5 ? 0.78 : 0.72,
+  );
   const socketGeometry = new T.BufferGeometry().setFromPoints([
     v(-0.38, 0.5, 0.5),
     v(-0.5, 0.5, 0.5),
@@ -143,18 +127,12 @@ export async function mountParallelMechanism(
     v(0.5, -0.5, 0.5),
     v(0.38, -0.5, 0.5),
   ]);
-  const resources: (T.BufferGeometry | T.Material | T.WebGLRenderTarget)[] = [
-    epTileGeometry,
-    socketGeometry,
-    envRT,
-  ];
   const captions: Caption[] = [];
-  const pickTargets: { object: T.Object3D; action: () => void }[] = [];
+  const pickTargets: PointerPickTarget[] = [];
   const pick = (object: T.Object3D, action: () => void) => {
     pickTargets.push({ object, action });
   };
   const sphereGeometry = new T.SphereGeometry(1, 16, 12);
-  resources.push(sphereGeometry);
   const orb = (color: string, radius = 0.16) => {
     const m = new T.MeshStandardMaterial({
       color,
@@ -163,7 +141,6 @@ export async function mountParallelMechanism(
       roughness: 0.28,
       metalness: 0.18,
     });
-    resources.push(m);
     const mesh = new T.Mesh(sphereGeometry, m);
     mesh.scale.setScalar(radius);
     mesh.visible = false;
@@ -171,20 +148,16 @@ export async function mountParallelMechanism(
     return mesh;
   };
   let progress = 0,
-    disposed = false,
     width = 1,
     height = 1;
-  const material = (color: string, opacity = 1) => {
-    const m = new T.MeshBasicMaterial({
+  const material = (color: string, opacity = 1) =>
+    new T.MeshBasicMaterial({
       color,
       vertexColors: true,
       transparent: true,
       opacity,
       toneMapped: false,
     }) as unknown as T.MeshStandardMaterial;
-    resources.push(m);
-    return m;
-  };
   const label = (text: string, parent: T.Object3D, point: T.Vector3, kind = "name", visible = () => true) => {
     const el = document.createElement("span");
     el.className = `wiki-mechanism-label ${kind}`;
@@ -246,6 +219,7 @@ export async function mountParallelMechanism(
     const c = captions.find((c) => c.el === t.title)!;
     c.point.set(-t.cells.length * 0.42 - 0.55, 0, 0.3);
   };
+  // Filled mineral tiles stay light-mixed so dark ink #17211f stays legible on both porcelain and basalt.
   const paper = new T.Color("#fbfaf6");
   const pulseAnchor = new T.Color(WIRE.jade);
   const pulseCell = (
@@ -276,9 +250,10 @@ export async function mountParallelMechanism(
     }
     t.cells.forEach((cell, i) => {
       const val = values[i] ?? "";
-      if (val === "") cell.material.color.set("#f0f1ec");
-      else if (val === "遮蔽") cell.material.color.set("#e9ece7");
-      else if (typeof val === "number" && val === 0) cell.material.color.set("#f4f5f0");
+      if (val === "") cell.material.color.set(rawPalette.isBasalt ? "#252e2b" : "#f0f1ec");
+      else if (val === "遮蔽") cell.material.color.set(rawPalette.isBasalt ? "#2b3532" : "#e9ece7");
+      else if (typeof val === "number" && val === 0)
+        cell.material.color.set(rawPalette.isBasalt ? "#242d2a" : "#f4f5f0");
       else if (typeof val === "number" && val < 0) {
         const norm = Math.min(1, Math.abs(val) / Math.max(maxNeg, 0.5));
         cell.material.color.set("#bcc4ca").lerp(paper, 0.48 - 0.4 * norm);
@@ -308,7 +283,6 @@ export async function mountParallelMechanism(
       toneMapped: false,
     });
     const item = new Line2(g, m);
-    resources.push(g, m);
     root.add(item);
     return item;
   };
@@ -329,20 +303,22 @@ export async function mountParallelMechanism(
       opacity: 0.55,
       toneMapped: false,
     });
-    resources.push(m);
     const frame = new T.LineSegments(socketGeometry, m);
     frame.position.copy(point);
     frame.scale.set(count * (size + 0.045) + 0.12, size * 0.68 + 0.14, 0.5);
     parent.add(frame);
     return frame;
   };
+  const bracketLines: Line2[] = [];
+  const bracketColor = () => (rawPalette.isBasalt ? "#869a92" : "#2c3836");
   // A shallow open bracket preserves the matrix boundary without a backplate hiding cells.
   const bracket = (x: number, top: number, bottom: number, halfWidth: number, _color: string) => {
-    const stroke = "#2c3836";
+    const stroke = bracketColor();
     const width = 2.05;
     const tick = 0.21;
     const left = line(stroke, false, width),
       right = line(stroke, false, width);
+    bracketLines.push(left, right);
     connect(left, [
       v(x - halfWidth + tick, top, 0.22),
       v(x - halfWidth, top, 0.22),
@@ -468,7 +444,7 @@ export async function mountParallelMechanism(
     const tint = typeof color === "string" ? () => color : color;
     t.outlines.forEach((wire) => {
       wire.scale.x = 0.15 + 0.85 * unfold;
-      wire.material.color.set("#2c3836");
+      wire.material.color.set(bracketColor());
       wire.visible = (wire.parent?.scale.x ?? 1) > 0.35;
     });
     const colRange = Array.from({ length: t.cols }, (_, col) => {
@@ -508,9 +484,9 @@ export async function mountParallelMechanism(
       cell.scale.x = t.cellWidth * (0.15 + 0.85 * unfold);
       cell.scale.z = (r === focus ? 0.06 : 0.05) + (r === focus ? 0.16 : 0.13) * written;
       if (value === "") {
-        cell.material.color.set("#f0f1ec");
+        cell.material.color.set(rawPalette.isBasalt ? "#252e2b" : "#f0f1ec");
       } else if (typeof value === "number" && value === 0) {
-        cell.material.color.set("#f4f5f0");
+        cell.material.color.set(rawPalette.isBasalt ? "#242d2a" : "#f4f5f0");
       } else if (typeof value === "number" && value < 0) {
         const maxN = Math.max(t.cols === 2 ? colRange[c]!.maxNeg : globalMaxNeg, 0.5);
         const norm = Math.min(1, Math.abs(value) / maxN);
@@ -1127,7 +1103,7 @@ export async function mountParallelMechanism(
                 : 1;
           l.position.y = -0.65 * (1 - l.scale.y);
           l.position.x = phase === 4 ? -0.85 * span(f.local, 0, 0.08) : 0;
-          l.material.color.set(phase === 2 ? rowWires[g]! : "#2c3836");
+          l.material.color.set(phase === 2 ? rowWires[g]! : bracketColor());
         });
       });
       shapeLabels.forEach((l) => {
@@ -2491,7 +2467,7 @@ export async function mountParallelMechanism(
   }
   const projected = new T.Vector3();
   const render = () => {
-    if (disposed) return;
+    if (managed.isDisposed()) return;
     const started = performance.now();
     scene.updateMatrixWorld(true);
     camera.updateMatrixWorld();
@@ -2579,105 +2555,45 @@ export async function mountParallelMechanism(
     controls.update();
     render();
   };
-  const resize = () => {
-    width = Math.max(1, host.clientWidth);
-    height = Math.max(1, host.clientHeight);
+  managed.setResizeHandler((nextWidth, nextHeight) => {
+    width = nextWidth;
+    height = nextHeight;
     for (const caption of captions) caption.halfWidth = undefined;
     const base = strategy ? strategy.camera.half : kind === 0 ? 6.1 : kind === 4 ? 6.4 : 7.6;
-    const half = Math.max(base, (8 * height) / width);
-    camera.top = half;
-    camera.bottom = -half;
-    camera.left = (-half * width) / height;
-    camera.right = (half * width) / height;
-    camera.updateProjectionMatrix();
+    syncOrthoFrustum(camera, width, height, Math.max(base, (8 * height) / width));
     renderer.setSize(width, height);
     animate(progress);
-  };
-  const observer = new ResizeObserver(resize);
-  observer.observe(host);
+  });
+  managed.onTheme((nextPalette) => {
+    rawPalette = nextPalette;
+    hardware.updateTheme(rawPalette.isBasalt);
+    const nextBracket = bracketColor();
+    for (const l of bracketLines) l.material.color.set(nextBracket);
+    animate(progress);
+  });
   controls.addEventListener("change", render);
-  const raycaster = new T.Raycaster();
-  const pointer = new T.Vector2();
-  let downAt: { x: number; y: number } | null = null;
-  const hitTarget = (event: PointerEvent) => {
-    if (!pickTargets.length) return null;
-    const rect = renderer.domElement.getBoundingClientRect();
-    if (!rect.width || !rect.height) return null;
-    pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
-    pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
-    raycaster.setFromCamera(pointer, camera);
-    const active = pickTargets.filter(({ object }) => {
-      for (let p: T.Object3D | null = object; p; p = p.parent) if (!p.visible) return false;
-      return true;
-    });
-    if (!active.length) return null;
-    const hits = raycaster.intersectObjects(
-      active.map((t) => t.object),
-      true,
-    );
-    if (!hits.length) return null;
-    const hit = hits[0]!.object;
-    return (
-      active.find(({ object }) => {
-        for (let p: T.Object3D | null = hit; p; p = p.parent) if (p === object) return true;
-        return false;
-      }) ?? null
-    );
-  };
-  const onPointerDown = (event: PointerEvent) => {
-    downAt = { x: event.clientX, y: event.clientY };
-  };
-  let hoverRaf = 0;
-  let pendingMove: PointerEvent | null = null;
-  const onPointerMove = (event: PointerEvent) => {
-    if (!pickTargets.length) return;
-    if (event.buttons !== 0) {
-      renderer.domElement.style.cursor = "grabbing";
-      return;
-    }
-    pendingMove = event;
-    if (hoverRaf) return;
-    hoverRaf = requestAnimationFrame(() => {
-      hoverRaf = 0;
-      if (disposed || !pendingMove) return;
-      renderer.domElement.style.cursor = hitTarget(pendingMove) ? "pointer" : "grab";
-      pendingMove = null;
-    });
-  };
-  const onPointerUp = (event: PointerEvent) => {
-    if (!downAt) return;
-    const moved = Math.hypot(event.clientX - downAt.x, event.clientY - downAt.y);
-    downAt = null;
-    if (moved > 5) return;
-    hitTarget(event)?.action();
-  };
-  renderer.domElement.addEventListener("pointerdown", onPointerDown);
-  renderer.domElement.addEventListener("pointermove", onPointerMove);
-  renderer.domElement.addEventListener("pointerup", onPointerUp);
+  const unbindPick = bindPointerPick({
+    domElement: renderer.domElement,
+    camera,
+    targets: pickTargets,
+    isDisposed: managed.isDisposed,
+    idleCursor: "grab",
+  });
   host.dataset.mechanism = ["PP", "SP", "PCP", "DCP", "Ring", "TP", "DP", "EP"][kind]!;
   reset();
-  resize();
+  managed.syncSize();
   return {
     update() {},
     animate,
     reset,
     dispose() {
-      disposed = true;
-      cancelAnimationFrame(hoverRaf);
-      observer.disconnect();
-      renderer.domElement.removeEventListener("pointerdown", onPointerDown);
-      renderer.domElement.removeEventListener("pointermove", onPointerMove);
-      renderer.domElement.removeEventListener("pointerup", onPointerUp);
-      controls.dispose();
+      unbindPick();
+      hardware.group.removeFromParent();
       hardware.dispose();
-      resources.forEach((r) => {
-        r.dispose();
+      managed.dispose({
+        controls,
+        extraResources: [epTileGeometry, socketGeometry, sphereGeometry],
       });
-      renderer.dispose();
-      try {
-        renderer.forceContextLoss();
-      } catch {}
-      renderer.domElement.remove();
       overlay.remove();
     },
   };

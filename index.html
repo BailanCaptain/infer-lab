@@ -1,11 +1,23 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="porcelain">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="color-scheme" content="light" />
+    <meta name="color-scheme" content="light dark" />
     <meta name="description" content="按主题学习大模型推理：模型计算、推理过程、vLLM 与 Ascend 架构、硬件、并行与工程实践。" />
     <title>大模型推理 · AI Infra</title>
+    <script>
+      (() => {
+        try {
+          const stored = window.localStorage.getItem("infer-lab-theme");
+          const theme = stored === "basalt" || stored === "porcelain" ? stored : "porcelain";
+          document.documentElement.dataset.theme = theme;
+          document.documentElement.style.colorScheme = theme === "basalt" ? "dark" : "light";
+        } catch {
+          document.documentElement.dataset.theme = "porcelain";
+        }
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

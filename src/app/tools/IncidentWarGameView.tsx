@@ -328,7 +328,8 @@ export function IncidentWarGameView({
               style={{
                 borderColor: "color-mix(in srgb, var(--color-token) 42%, var(--color-line))",
                 background: "var(--color-token-soft)",
-                color: "var(--color-token)",
+                color: "var(--color-token-ink)",
+                fontVariantNumeric: "tabular-nums",
               }}
             >
               已通关 {passedIds.size} / {WARGAME_SCENARIOS.length} 关
@@ -472,6 +473,7 @@ export function IncidentWarGameView({
             margin: 0,
             overflowX: "auto",
             fontFamily: "var(--font-mono)",
+            fontVariantNumeric: "tabular-nums",
             fontSize: 13,
             lineHeight: 1.55,
             background: "var(--color-canvas)",
@@ -703,12 +705,16 @@ export function IncidentWarGameView({
                 borderRadius: "var(--radius-field)",
                 border: `1px solid ${chk.passed ? "color-mix(in srgb, var(--color-token) 42%, var(--color-line))" : "color-mix(in srgb, var(--color-danger) 42%, var(--color-line))"}`,
                 background: chk.passed
-                  ? "color-mix(in srgb, var(--color-token-soft) 45%, var(--color-surface-elevated))"
-                  : "color-mix(in srgb, var(--color-danger) 7%, var(--color-surface-elevated))",
+                  ? "color-mix(in srgb, var(--color-token-soft) 52%, var(--color-surface-elevated))"
+                  : "color-mix(in srgb, var(--color-danger-soft) 56%, var(--color-surface-elevated))",
+                fontVariantNumeric: "tabular-nums",
               }}
             >
               <strong
-                style={{ color: chk.passed ? "var(--color-token)" : "var(--color-danger)", fontSize: 13.5 }}
+                style={{
+                  color: chk.passed ? "var(--color-token-ink)" : "var(--color-danger-ink)",
+                  fontSize: 13.5,
+                }}
               >
                 {chk.passed ? "✓" : "✗"} {chk.label}
               </strong>
@@ -731,7 +737,7 @@ export function IncidentWarGameView({
             background: "color-mix(in srgb, var(--color-token-soft) 32%, var(--color-surface-elevated))",
           }}
         >
-          <strong style={{ fontSize: 15, color: "var(--color-token)" }}>
+          <strong style={{ fontSize: 15, color: "var(--color-token-ink)" }}>
             通关复盘卡 · 上游源码锚点与知识库深潜
           </strong>
           <p style={{ margin: 0, fontSize: 14, color: "var(--color-ink)" }}>

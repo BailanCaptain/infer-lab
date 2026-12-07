@@ -129,6 +129,11 @@
   margin: 30px 0 38px;
   scroll-margin-top: 110px;
 }
+:root[data-theme="basalt"] .wiki-scene {
+  --scene-result: #58b99d;
+  --scene-weight: #e0a84c;
+  --scene-data: #7ca4eb;
+}
 .wiki-scene figcaption {
   padding: 0 0 19px;
 }
@@ -947,7 +952,8 @@
   display: none;
 }
 .wiki-compute-label.number strong {
-  font: 14px var(--font-mono);
+  color: #17211f;
+  font: 600 14px var(--font-mono);
   background: transparent;
 }
 .wiki-compute-label.operand strong {
@@ -963,7 +969,8 @@
   font-weight: 700;
 }
 .wiki-compute-label:where(.number)[data-active="true"] strong {
-  color: var(--color-ink-inverse);
+  color: #17211f;
+  font-weight: 800;
 }
 .wiki-compute-inspector {
   padding: 16px 20px 18px;
@@ -997,7 +1004,7 @@
   font-size: var(--text-compact);
 }
 .wiki-compute-choices button[aria-pressed="true"] {
-  color: var(--scene-paper);
+  color: var(--color-ink-inverse);
   background: var(--scene-result);
 }
 .wiki-compute-formula {
@@ -1373,7 +1380,7 @@
 .wiki-scene[data-spatial] .wiki-compute-label.ffn-matrix-number strong {
   padding: 0;
   background: none;
-  color: var(--scene-ink);
+  color: #17211f;
   font: 600 14px / 1 var(--font-mono);
 }
 .wiki-compute-label.ffn-matrix-number[data-selected="false"] {
@@ -1517,7 +1524,7 @@
   position: absolute;
   transform: translate(-50%, -50%);
   white-space: nowrap;
-  color: #31483e;
+  color: var(--scene-ink);
   line-height: 1.3;
   text-align: center;
 }
@@ -1528,18 +1535,18 @@
   font-size: 14px;
   font-weight: 650;
   padding: 2px 4px;
-  background: color-mix(in srgb, var(--color-surface, #edf1e7) 92%, transparent);
+  background: color-mix(in oklab, var(--scene-surface) 92%, transparent);
   border-radius: 4px;
 }
 .wiki-residual-label.title[data-active="true"] {
-  color: #244d43;
+  color: var(--color-reader-accent);
 }
 .wiki-residual-label.number {
   font:
     600 19px "Inter Variable",
     sans-serif;
-  color: #fff;
-  text-shadow: 0 1px 2px #203d4060;
+  color: #17211f;
+  text-shadow: none;
 }
 .wiki-residual-label.number.miniature {
   font-size: 12px;
@@ -1557,20 +1564,21 @@
 }
 .wiki-residual-label.caption {
   font-size: 13px;
-  color: #52675b;
+  color: var(--scene-muted);
 }
 .wiki-residual-label.focus {
   font-size: 15px;
   font-weight: 650;
   padding: 4px 18px;
-  background: #f8faf4ed;
-  border: 1px solid #d2dccd;
+  color: var(--scene-ink);
+  background: color-mix(in oklab, var(--scene-surface) 94%, transparent);
+  border: 1px solid var(--scene-line);
   border-radius: 7px;
 }
 .wiki-residual-label.operator {
   font-size: 28px;
   font-weight: 500;
-  color: #637b6b;
+  color: var(--scene-muted);
 }
 .wiki-residual-key {
   position: absolute;
@@ -1579,7 +1587,7 @@
   bottom: 17px;
   text-align: center;
   font-size: var(--text-compact);
-  color: #607366;
+  color: var(--scene-muted);
   pointer-events: none;
 }
 .wiki-scene[data-residual] .wiki-scene-equation {
@@ -1590,9 +1598,9 @@
 .wiki-scene[data-residual] .wiki-residual-example-note {
   margin-top: 28px;
   padding-top: 16px;
-  border-top: 1px solid #d6dfd2;
+  border-top: 1px solid var(--scene-line);
   font-size: var(--text-compact);
-  color: #6b796e;
+  color: var(--scene-muted);
 }
 @container (max-width: 760px) {
   .wiki-scene[data-residual] .wiki-scene-canvas,
@@ -1681,7 +1689,7 @@
   opacity: 0.65;
 }
 .wiki-mechanism-chapters button[aria-pressed="true"] {
-  color: #fff;
+  color: var(--color-ink-inverse);
   background: var(--scene-result);
   border-color: var(--scene-result);
 }
@@ -1755,7 +1763,7 @@
 .wiki-mechanism-label.channel {
   font-size: 12px;
   font-weight: 600;
-  color: #5c6662;
+  color: var(--scene-muted);
 }
 .wiki-mechanism-labels {
   position: absolute;
@@ -1771,7 +1779,7 @@
   white-space: normal;
   overflow-wrap: break-word;
   text-align: center;
-  color: #1f2825;
+  color: var(--scene-ink);
   line-height: 1.4;
 }
 .wiki-mechanism-label[hidden],
@@ -1782,48 +1790,49 @@
   font-size: 13.5px;
   font-weight: 600;
   padding: 1px 6px;
-  background: #ffffffeb;
-  border: 1px solid #d8d8cf;
+  color: var(--scene-ink);
+  background: color-mix(in oklab, var(--scene-surface) 92%, transparent);
+  border: 1px solid var(--scene-line);
   border-radius: 5px;
 }
 .wiki-mechanism-label.card-chip {
   font: 600 10.5px / 1.25 var(--font-mono);
   padding: 1px 4px;
-  color: #17211f;
-  background: #fffffff0;
-  border: 1px solid #c8ccc4;
+  color: var(--scene-ink);
+  background: color-mix(in oklab, var(--scene-surface) 94%, transparent);
+  border: 1px solid var(--scene-line);
   border-radius: 3px;
-  box-shadow: 0 1px 2px rgba(23, 33, 31, 0.08);
+  box-shadow: 0 1px 2px color-mix(in oklab, var(--scene-ink) 10%, transparent);
 }
 .wiki-mechanism-label.expert-pill {
   font: 700 11.5px / 1.25 var(--font-mono);
   padding: 2px 7px;
-  color: #3a4f93;
-  background: #e8edff;
-  border: 1px solid #8ea2df;
+  color: var(--color-kv-ink, #3a4f93);
+  background: color-mix(in oklab, var(--color-kv, #85a9ec) 16%, var(--scene-surface));
+  border: 1px solid color-mix(in oklab, var(--color-kv, #85a9ec) 48%, var(--scene-line));
   border-radius: 999px;
 }
 .wiki-mechanism-label.expert-pill.remote {
-  color: #7a3a6a;
-  background: #f7e7f2;
-  border-color: #cca0be;
+  color: var(--color-comm-ink, #7a3a6a);
+  background: color-mix(in oklab, var(--color-comm, #a44a84) 16%, var(--scene-surface));
+  border-color: color-mix(in oklab, var(--color-comm, #a44a84) 48%, var(--scene-line));
 }
 .wiki-mechanism-label.bridge-pill {
   font: 600 11.5px / 1.3 var(--font-sans);
   padding: 2px 10px;
-  color: #2f3b37;
-  background: #fffffff5;
-  border: 1px solid #d8d8cf;
+  color: var(--scene-ink);
+  background: color-mix(in oklab, var(--scene-surface) 96%, transparent);
+  border: 1px solid var(--scene-line);
   border-radius: 999px;
 }
 .wiki-mechanism-label.heading {
   font-size: 16px;
   font-weight: 650;
-  color: #1b2421;
+  color: var(--scene-ink);
 }
 .wiki-mechanism-label.note {
   font-size: 12.5px;
-  color: #4f5955;
+  color: var(--scene-muted);
 }
 .wiki-mechanism-label.value {
   width: auto;
@@ -1842,11 +1851,11 @@
   font-size: 13.5px;
 }
 .wiki-mechanism-label.value.pp-context-value {
-  color: #263330;
+  color: #17211f;
   font-weight: 600;
 }
 .wiki-mechanism-label.value[data-zero="true"] {
-  color: #74807b;
+  color: var(--scene-muted);
   font-weight: 500;
 }
 .wiki-scene-canvas[data-mechanism="EP"] .wiki-mechanism-label.value {
@@ -1865,13 +1874,13 @@
   font-size: 13px;
   padding: 4px 10px;
   border-radius: 5px;
-  color: #2c3733;
-  background: #fbfaf6f2;
-  border: 1px solid #e4e0d5;
+  color: var(--scene-ink);
+  background: color-mix(in oklab, var(--scene-paper) 95%, transparent);
+  border: 1px solid var(--scene-line);
 }
 .wiki-mechanism-label.operator {
   font-size: 25px;
-  color: #2f3b37;
+  color: var(--scene-ink);
 }
 /* Ring retains two Q/K/V panels; give their decimal results room before the side copy crowds them. */
 @container (max-width: 1100px) {
@@ -2052,7 +2061,7 @@
 }
 .wiki-strategy-label.card[data-active="true"] {
   background: var(--scene-result);
-  color: white;
+  color: var(--color-ink-inverse);
 }
 .wiki-scene[data-kind="parallel-strategy"] .wiki-scene-workbench[data-expanded] .wiki-scene-canvas {
   height: max(640px, calc(100dvh - 130px));

@@ -67,8 +67,12 @@ export async function mountCollectiveScene(host: HTMLDivElement, signal: AbortSi
   }
 
   const deckY = -2.52;
-  RANKS.forEach((r) => {
-    const deck = kit.box(V(xs[r]!, deckY, -0.2), V(3.26, 3.82, 0.08), "#f1eee6");
+  const decks = RANKS.map((r) => {
+    const deck = kit.box(
+      V(xs[r]!, deckY, -0.2),
+      V(3.26, 3.82, 0.08),
+      kit.getPalette().isBasalt ? "#212927" : "#f1eee6",
+    );
     deck.material.opacity = 0.88;
     const hw = 1.63,
       hh = 1.91;
@@ -95,6 +99,7 @@ export async function mountCollectiveScene(host: HTMLDivElement, signal: AbortSi
       1.7,
     );
     anchor.material.opacity = 0.48;
+    return deck;
   });
 
   // Elevate rank pills onto the physical NPU cards, well above the HCCS flight corridor.
@@ -372,6 +377,12 @@ export async function mountCollectiveScene(host: HTMLDivElement, signal: AbortSi
     host.dataset.result = f.output.map((r) => r.map((v) => v ?? "_").join(",")).join(";");
     kit.render();
   };
+
+  kit.onTheme((nextPalette) => {
+    const deckColor = nextPalette.isBasalt ? "#212927" : "#f1eee6";
+    for (const deck of decks) deck.material.color.set(deckColor);
+    animate(lastProgress);
+  });
 
   return {
     update(step: number) {

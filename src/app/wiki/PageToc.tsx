@@ -199,7 +199,7 @@ function Popover({
       onKeyDown={onListKeys}
     >
       <div className="wiki-pagetoc-title">
-        本页目录 <small className="wiki-pagetoc-count">{count} 节</small>
+        本页目录 <small className="wiki-pagetoc-count num">{count} 节</small>
       </div>
       <TocList {...list} onPick={onClose} />
     </nav>
@@ -224,7 +224,7 @@ export function PageTocFab(props: Props) {
         title="本页目录"
         onClick={() => setOpen((o) => !o)}
       >
-        <ListTree size={14} /> <span className="wiki-fab-label">本页目录</span>
+        <ListTree size={14} aria-hidden="true" /> <span className="wiki-fab-label">本页目录</span>
       </button>
       {open && (
         <Popover

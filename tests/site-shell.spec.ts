@@ -20,7 +20,7 @@ test("硬件各入口复用已认可的整机母版并支持返回知识库", as
   page.on("pageerror", (error) => errors.push(error.message));
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto("/#/hardware");
-  const whole = page.frameLocator('iframe[title="硬件 3D · 机柜与整机"]');
+  const whole = page.locator('.experience-frame[aria-label="硬件 3D · 机柜与整机"]');
   await expect(whole.locator("#loading")).toBeHidden({ timeout: 60000 });
   await whole.getByRole("button", { name: "NVIDIA", exact: true }).click();
   await expect(whole.locator("#title")).toHaveText("NVIDIA DGX H100");
@@ -39,11 +39,11 @@ test("硬件各入口复用已认可的整机母版并支持返回知识库", as
   await expect(page).toHaveURL(/#\/\?section=toc$/);
 
   await page.goto("/#/hardware?view=npu");
-  await expect(page.locator(".experience-frame")).toHaveAttribute("src", /whole\/index.html\?/);
-  const npu = page.frameLocator(".experience-frame");
+  const npu = page.locator(".experience-frame");
+  await expect(npu).toHaveAttribute("data-ready", "true", { timeout: 60000 });
   await expect(npu.locator("#loading")).toBeHidden({ timeout: 60000 });
-  await expect(npu.locator("body")).toHaveAttribute("data-platform", "ascend");
-  await expect(npu.locator("body")).toHaveAttribute("data-level", "3");
+  await expect(npu.locator(".hw-root")).toHaveAttribute("data-platform", "ascend");
+  await expect(npu.locator(".hw-root")).toHaveAttribute("data-level", "3");
   const canvas = await npu.locator("canvas").boundingBox();
   const panel = await npu.locator(".panel").boundingBox();
   expect(canvas!.x + canvas!.width).toBeLessThanOrEqual(panel!.x);
@@ -57,7 +57,7 @@ test("硬件各入口复用已认可的整机母版并支持返回知识库", as
 test("窄屏硬件的说明与控件不遮挡画布", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/#/hardware?view=npu");
-  const hardware = page.frameLocator(".experience-frame");
+  const hardware = page.locator(".experience-frame");
   await expect(hardware.locator("#loading")).toBeHidden({ timeout: 60000 });
   const canvas = await hardware.locator("canvas").boundingBox();
   const panel = await hardware.locator(".panel").boundingBox();

@@ -27,7 +27,7 @@ export function DropReceiptView({ receipt }: { receipt: DropReceipt }) {
   const complete = reads.filter((r) => coverage(r.id) === r.length).length;
   return (
     <section className="wiki-drop-receipt" aria-label="原文与跨页复核记录">
-      <p>
+      <p className="num">
         原文与旧页覆盖 {complete}/{reads.length}；复核 {receipt.checks.length}/{receipt.requiredChecks.length}{" "}
         项。
       </p>
@@ -138,7 +138,7 @@ export function DropReceiptView({ receipt }: { receipt: DropReceipt }) {
       )}
       <details>
         <summary>查看本批上下文用量</summary>
-        <p>
+        <p className="num">
           材料与任务输入 {receipt.inputs.length} 次；峰值{" "}
           {size(Math.max(0, ...receipt.inputs.map((i) => i.bytes)))}
           ；累计 {size(receipt.inputs.reduce((n, i) => n + i.bytes, 0))}；同次重叠材料去重{" "}

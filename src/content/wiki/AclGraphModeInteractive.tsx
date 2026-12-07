@@ -1,4 +1,4 @@
-import { type KeyboardEvent, useId, useMemo, useState } from "react";
+import { type KeyboardEvent, type PointerEvent, useId, useMemo, useRef, useState } from "react";
 import { eduBtnStyle, type InteractiveDiagramProps, WikiEduSandboxShell } from "./WikiEduSandboxShell";
 
 export const ACL_CAPTURE_MODES = ["NONE", "PIECEWISE", "FULL_DECODE_ONLY", "FULL_AND_PIECEWISE"] as const;
@@ -189,6 +189,41 @@ function clampUtilization(raw: number): number {
   return Math.min(MAX_UTILIZATION, Math.max(MIN_UTILIZATION, Math.round(raw * 100) / 100));
 }
 
+export function computeAclSafeCeilingUtilization(
+  captureMode: AclCaptureMode,
+  profileId: AclHardwareProfileId = "qwen3-8b",
+): number | null {
+  if (!computeAclGraphBudgetMetrics(captureMode, MAX_UTILIZATION, profileId).isCaptureOom) {
+    return null;
+  }
+  for (let uPct = Math.round(MAX_UTILIZATION * 100); uPct >= Math.round(MIN_UTILIZATION * 100); uPct -= 1) {
+    if (!computeAclGraphBudgetMetrics(captureMode, uPct / 100, profileId).isCaptureOom) {
+      return Number((uPct / 100).toFixed(2));
+    }
+  }
+  return null;
+}
+
+export function snapUtilizationWithMagneticDetent(
+  rawU: number,
+  safeCeilingU: number | null,
+  minU: number,
+  maxU: number,
+): { readonly utilization: number; readonly snapped: boolean } {
+  const clamped = Math.min(maxU, Math.max(minU, rawU));
+  if (safeCeilingU !== null) {
+    const lowerBand = 0.006;
+    const upperBand = Math.min(0.012, Math.max(0.004, (maxU - safeCeilingU) * 0.65));
+    if (clamped >= safeCeilingU - lowerBand && clamped <= safeCeilingU + upperBand) {
+      return { utilization: safeCeilingU, snapped: true };
+    }
+  }
+  return {
+    utilization: Math.min(maxU, Math.max(minU, Math.round(clamped * 100) / 100)),
+    snapped: false,
+  };
+}
+
 function computeAclGraphBudgetMetrics(
   captureMode: AclCaptureMode,
   rawUtilization: number,
@@ -321,11 +356,11 @@ function renderSvgExecLane(kind: BatchExecPath, laneY: number, arrowId: string) 
           width="404"
           height="40"
           rx="7"
-          fill="#ddf4ef"
-          stroke="#087f73"
+          fill="var(--color-token-soft)"
+          stroke="var(--color-token)"
           strokeWidth="1.5"
         />
-        <text x="228" y={textY} textAnchor="middle" fontSize="12.5" fontWeight="700" fill="#17211f">
+        <text x="228" y={textY} textAnchor="middle" fontSize="12.5" fontWeight="700" fill="var(--color-ink)">
           1 次整图连续重放：线性 → 注意力 → FFN（0 空泡）
         </text>
       </g>
@@ -340,11 +375,11 @@ function renderSvgExecLane(kind: BatchExecPath, laneY: number, arrowId: string) 
           width="132"
           height="40"
           rx="6"
-          fill="#e8edff"
-          stroke="#4c65b6"
+          fill="var(--color-kv-soft)"
+          stroke="var(--color-kv)"
           strokeWidth="1.4"
         />
-        <text x="92" y={textY} textAnchor="middle" fontSize="12" fontWeight="700" fill="#17211f">
+        <text x="92" y={textY} textAnchor="middle" fontSize="12" fontWeight="700" fill="var(--color-ink)">
           子图 1 · 线性
         </text>
         <line
@@ -352,7 +387,7 @@ function renderSvgExecLane(kind: BatchExecPath, laneY: number, arrowId: string) 
           y1={midY}
           x2="174"
           y2={midY}
-          stroke="#4c65b6"
+          stroke="var(--color-kv)"
           strokeWidth="1.6"
           markerEnd={`url(#${arrowId})`}
         />
@@ -362,12 +397,12 @@ function renderSvgExecLane(kind: BatchExecPath, laneY: number, arrowId: string) 
           width="104"
           height="40"
           rx="6"
-          fill="#fff4cf"
-          stroke="#c78300"
+          fill="var(--color-weight-soft)"
+          stroke="var(--color-weight)"
           strokeWidth="1.4"
           strokeDasharray="4 3"
         />
-        <text x="228" y={textY} textAnchor="middle" fontSize="12" fontWeight="700" fill="#17211f">
+        <text x="228" y={textY} textAnchor="middle" fontSize="12" fontWeight="700" fill="var(--color-ink)">
           注意力切口
         </text>
         <line
@@ -375,7 +410,7 @@ function renderSvgExecLane(kind: BatchExecPath, laneY: number, arrowId: string) 
           y1={midY}
           x2="296"
           y2={midY}
-          stroke="#4c65b6"
+          stroke="var(--color-kv)"
           strokeWidth="1.6"
           markerEnd={`url(#${arrowId})`}
         />
@@ -385,11 +420,11 @@ function renderSvgExecLane(kind: BatchExecPath, laneY: number, arrowId: string) 
           width="132"
           height="40"
           rx="6"
-          fill="#e8edff"
-          stroke="#4c65b6"
+          fill="var(--color-kv-soft)"
+          stroke="var(--color-kv)"
           strokeWidth="1.4"
         />
-        <text x="364" y={textY} textAnchor="middle" fontSize="12" fontWeight="700" fill="#17211f">
+        <text x="364" y={textY} textAnchor="middle" fontSize="12" fontWeight="700" fill="var(--color-ink)">
           子图 2 · FFN
         </text>
       </g>
@@ -403,11 +438,11 @@ function renderSvgExecLane(kind: BatchExecPath, laneY: number, arrowId: string) 
         width="76"
         height="40"
         rx="6"
-        fill="#fff4cf"
-        stroke="#c78300"
+        fill="var(--color-weight-soft)"
+        stroke="var(--color-weight)"
         strokeWidth="1.4"
       />
-      <text x="64" y={textY} textAnchor="middle" fontSize="12" fontWeight="700" fill="#17211f">
+      <text x="64" y={textY} textAnchor="middle" fontSize="12" fontWeight="700" fill="var(--color-ink)">
         算子 1
       </text>
       <rect
@@ -416,12 +451,19 @@ function renderSvgExecLane(kind: BatchExecPath, laneY: number, arrowId: string) 
         width="74"
         height="40"
         rx="6"
-        fill="#fff0e9"
-        stroke="#b54237"
+        fill="var(--color-danger-soft)"
+        stroke="var(--color-danger)"
         strokeWidth="1.3"
         strokeDasharray="4 3"
       />
-      <text x="145" y={textY} textAnchor="middle" fontSize="12" fontWeight="700" fill="#b54237">
+      <text
+        x="145"
+        y={textY}
+        textAnchor="middle"
+        fontSize="12"
+        fontWeight="700"
+        fill="var(--color-danger-ink)"
+      >
         空泡
       </text>
       <rect
@@ -430,11 +472,11 @@ function renderSvgExecLane(kind: BatchExecPath, laneY: number, arrowId: string) 
         width="80"
         height="40"
         rx="6"
-        fill="#fff4cf"
-        stroke="#c78300"
+        fill="var(--color-weight-soft)"
+        stroke="var(--color-weight)"
         strokeWidth="1.4"
       />
-      <text x="228" y={textY} textAnchor="middle" fontSize="12" fontWeight="700" fill="#17211f">
+      <text x="228" y={textY} textAnchor="middle" fontSize="12" fontWeight="700" fill="var(--color-ink)">
         算子 2
       </text>
       <rect
@@ -443,12 +485,19 @@ function renderSvgExecLane(kind: BatchExecPath, laneY: number, arrowId: string) 
         width="74"
         height="40"
         rx="6"
-        fill="#fff0e9"
-        stroke="#b54237"
+        fill="var(--color-danger-soft)"
+        stroke="var(--color-danger)"
         strokeWidth="1.3"
         strokeDasharray="4 3"
       />
-      <text x="311" y={textY} textAnchor="middle" fontSize="12" fontWeight="700" fill="#b54237">
+      <text
+        x="311"
+        y={textY}
+        textAnchor="middle"
+        fontSize="12"
+        fontWeight="700"
+        fill="var(--color-danger-ink)"
+      >
         空泡
       </text>
       <rect
@@ -457,11 +506,11 @@ function renderSvgExecLane(kind: BatchExecPath, laneY: number, arrowId: string) 
         width="76"
         height="40"
         rx="6"
-        fill="#fff4cf"
-        stroke="#c78300"
+        fill="var(--color-weight-soft)"
+        stroke="var(--color-weight)"
         strokeWidth="1.4"
       />
-      <text x="392" y={textY} textAnchor="middle" fontSize="12" fontWeight="700" fill="#17211f">
+      <text x="392" y={textY} textAnchor="middle" fontSize="12" fontWeight="700" fill="var(--color-ink)">
         算子 3
       </text>
     </g>
@@ -491,10 +540,17 @@ export function AclGraphModeInteractive({
   const [profileId, setProfileId] = useState<AclHardwareProfileId>(initialProfile);
   const [captureMode, setCaptureMode] = useState<AclCaptureMode>(initialCaptureMode);
   const [utilization, setUtilization] = useState<number>(initialUtilization);
+  const [isDraggingRuler, setIsDraggingRuler] = useState(false);
+  const [detentActive, setDetentActive] = useState(false);
+  const svgRef = useRef<SVGSVGElement | null>(null);
   const sliderId = useId();
   const state = useMemo(
     () => computeAclGraphSandboxState(captureMode, utilization, profileId),
     [captureMode, utilization, profileId],
+  );
+  const safeCeilingU = useMemo(
+    () => computeAclSafeCeilingUtilization(captureMode, profileId),
+    [captureMode, profileId],
   );
 
   const selectProfile = (next: AclHardwareProfileId) => {
@@ -570,6 +626,77 @@ export function AclGraphModeInteractive({
   const totalDemandH = Number(Math.min(tankH, state.captureDemandGiB * pxPerGiB).toFixed(1));
   const transientH = Number(Math.max(0, totalDemandH - steadyH).toFixed(1));
   const demandEndY = Number((tankTop + totalDemandH).toFixed(1));
+  const safeCeilingY =
+    safeCeilingU !== null ? Number((tankTop + (1 - safeCeilingU) * tankH).toFixed(1)) : null;
+  const isAtDetent =
+    safeCeilingU !== null &&
+    Math.abs(state.utilization - safeCeilingU) < 0.004 &&
+    (detentActive || isDraggingRuler);
+
+  const clientYToRawU = (clientY: number): number => {
+    const svg = svgRef.current;
+    if (!svg) return state.utilization;
+    const ctm = typeof svg.getScreenCTM === "function" ? svg.getScreenCTM() : null;
+    let svgY: number;
+    if (ctm && ctm.d !== 0) {
+      svgY = (clientY - ctm.f) / ctm.d;
+    } else {
+      const rect = svg.getBoundingClientRect();
+      svgY = rect.height > 0 ? ((clientY - rect.top) / rect.height) * 272 : budgetY;
+    }
+    return 1 - (svgY - tankTop) / tankH;
+  };
+
+  const applyDraggedPointer = (clientY: number) => {
+    const rawU = clientYToRawU(clientY);
+    const { utilization: nextU, snapped } = snapUtilizationWithMagneticDetent(
+      rawU,
+      safeCeilingU,
+      MIN_UTILIZATION,
+      MAX_UTILIZATION,
+    );
+    setMode("sandbox");
+    setDetentActive(snapped);
+    setUtilization(nextU);
+  };
+
+  const handleRulerPointerDown = (event: PointerEvent<SVGGElement>) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setIsDraggingRuler(true);
+    applyDraggedPointer(event.clientY);
+  };
+
+  const handleRulerPointerMove = (event: PointerEvent<SVGGElement>) => {
+    if (!isDraggingRuler) return;
+    event.preventDefault();
+    applyDraggedPointer(event.clientY);
+  };
+
+  const handleRulerPointerEnd = (event: PointerEvent<SVGGElement>) => {
+    if (!isDraggingRuler) return;
+    setIsDraggingRuler(false);
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+  };
+
+  const handleRulerKeyDown = (event: KeyboardEvent<SVGGElement>) => {
+    const step = event.shiftKey ? 0.05 : 0.01;
+    let next: number | null = null;
+    if (event.key === "ArrowUp" || event.key === "ArrowRight") next = state.utilization + step;
+    else if (event.key === "ArrowDown" || event.key === "ArrowLeft") next = state.utilization - step;
+    else if (event.key === "Home") next = MIN_UTILIZATION;
+    else if (event.key === "End") next = MAX_UTILIZATION;
+    if (next !== null) {
+      event.preventDefault();
+      event.stopPropagation();
+      const clamped = clampUtilization(next);
+      setDetentActive(safeCeilingU !== null && Math.abs(clamped - safeCeilingU) < 0.004);
+      selectUtilization(clamped);
+    }
+  };
   const isSafePreset = mode === "sandbox" && Math.abs(state.utilization - 0.82) < 0.005;
   const isOomRepro =
     mode === "sandbox" &&
@@ -739,6 +866,7 @@ export function AclGraphModeInteractive({
     >
       <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
         <svg
+          ref={svgRef}
           viewBox="0 0 840 272"
           width="840"
           height="272"
@@ -756,7 +884,7 @@ export function AclGraphModeInteractive({
               markerHeight="6"
               orient="auto"
             >
-              <path d="M0,1 L9,5 L0,9 z" fill="#4c65b6" />
+              <path d="M0,1 L9,5 L0,9 z" fill="var(--color-kv)" />
             </marker>
             <pattern
               id={hatchId}
@@ -765,13 +893,17 @@ export function AclGraphModeInteractive({
               patternUnits="userSpaceOnUse"
               patternTransform="rotate(45)"
             >
-              <rect width="6" height="6" fill={state.isCaptureOom ? "#fff0e9" : "#f7e7f2"} />
+              <rect
+                width="6"
+                height="6"
+                fill={state.isCaptureOom ? "var(--color-accent-soft)" : "var(--color-comm-soft)"}
+              />
               <line
                 x1="0"
                 y1="0"
                 x2="0"
                 y2="6"
-                stroke={state.isCaptureOom ? "#b54237" : "#9a4b86"}
+                stroke={state.isCaptureOom ? "var(--color-accent)" : "var(--color-comm)"}
                 strokeWidth="2.2"
               />
             </pattern>
@@ -783,37 +915,37 @@ export function AclGraphModeInteractive({
             width="434"
             height="256"
             rx="10"
-            fill="#fbfaf6"
-            stroke="#d8d8cf"
+            fill="var(--color-surface)"
+            stroke="var(--color-line)"
             strokeWidth="1.4"
           />
-          <text x="26" y="32" fontSize="13" fontWeight="700" fill="#17211f">
+          <text x="26" y="32" fontSize="13" fontWeight="700" fill="var(--color-ink)">
             ① 执行轨道：算子下发 vs 图重放
           </text>
-          <text x="430" y="32" textAnchor="end" fontSize="12" fontWeight="700" fill="#087f73">
+          <text x="430" y="32" textAnchor="end" fontSize="12" fontWeight="700" fill="var(--color-token)">
             {state.speedBadge}
           </text>
 
-          <text x="26" y="62" fontSize="12" fontWeight="700" fill="#17211f">
+          <text x="26" y="62" fontSize="12" fontWeight="700" fill="var(--color-ink)">
             纯 Decode 步
           </text>
-          <text x="430" y="62" textAnchor="end" fontSize="12" fill="#66716d">
+          <text x="430" y="62" textAnchor="end" fontSize="12" fill="var(--color-ink-muted)">
             {execPathShortLabel(state.decodePath)}
           </text>
           {renderSvgExecLane(state.decodePath, 70, arrowId)}
 
-          <text x="26" y="142" fontSize="12" fontWeight="700" fill="#17211f">
+          <text x="26" y="142" fontSize="12" fontWeight="700" fill="var(--color-ink)">
             混合 / Prefill 步
           </text>
-          <text x="430" y="142" textAnchor="end" fontSize="12" fill="#66716d">
+          <text x="430" y="142" textAnchor="end" fontSize="12" fill="var(--color-ink-muted)">
             {execPathShortLabel(state.mixedPath)}
           </text>
           {renderSvgExecLane(state.mixedPath, 150, arrowId)}
 
-          <text x="26" y="220" fontSize="12" fill="#66716d">
+          <text x="26" y="220" fontSize="12" fill="var(--color-ink-muted)">
             v0.30.0 另含 FULL 及 BreakableACLGraph / XliteGraph
           </text>
-          <text x="26" y="242" fontSize="12" fill="#66716d">
+          <text x="26" y="242" fontSize="12" fill="var(--color-ink-muted)">
             默认上限 min(seqs×query, 512) · 流超限报 207008
           </text>
 
@@ -823,12 +955,12 @@ export function AclGraphModeInteractive({
             width="374"
             height="256"
             rx="10"
-            fill={state.isCaptureOom ? "#fff0e9" : "#fbfaf6"}
-            stroke={state.isCaptureOom ? "#b54237" : "#d8d8cf"}
-            strokeWidth="1.5"
+            fill={state.isCaptureOom ? "var(--color-accent-soft)" : "var(--color-surface)"}
+            stroke={state.isCaptureOom ? "var(--color-accent)" : "var(--color-line)"}
+            strokeWidth={state.isCaptureOom ? "1.8" : "1.5"}
           />
-          <text x="472" y="32" fontSize="13" fontWeight="700" fill="#17211f">
-            ② 910B3 水箱 (可见 60.96G) 与录图侧尺
+          <text x="472" y="32" fontSize="13" fontWeight="700" fill="var(--color-ink)">
+            ② 910B3 水箱 (可见 60.96G) · 可拖拽 u 切割尺
           </text>
 
           <rect
@@ -836,8 +968,8 @@ export function AclGraphModeInteractive({
             y={tankTop}
             width="120"
             height={headroomH}
-            fill="#ffffff"
-            stroke="#d8d8cf"
+            fill="var(--color-surface-elevated)"
+            stroke="var(--color-line)"
             strokeWidth="1.2"
           />
           <rect
@@ -845,8 +977,8 @@ export function AclGraphModeInteractive({
             y={budgetY}
             width="120"
             height={kvH}
-            fill="#e8edff"
-            stroke="#4c65b6"
+            fill="var(--color-kv-soft)"
+            stroke="var(--color-kv)"
             strokeWidth="1.3"
           />
           <rect
@@ -854,8 +986,8 @@ export function AclGraphModeInteractive({
             y={fixedTopY}
             width="120"
             height={fixedH}
-            fill="#ece9df"
-            stroke="#d8d8cf"
+            fill="var(--color-surface-sunken)"
+            stroke="var(--color-line)"
             strokeWidth="1.2"
           />
           <rect
@@ -865,7 +997,7 @@ export function AclGraphModeInteractive({
             height={tankH}
             rx="6"
             fill="none"
-            stroke={state.isCaptureOom ? "#b54237" : "#66716d"}
+            stroke={state.isCaptureOom ? "var(--color-accent)" : "var(--color-line-strong)"}
             strokeWidth="1.6"
           />
 
@@ -875,7 +1007,7 @@ export function AclGraphModeInteractive({
             textAnchor="middle"
             fontSize="12"
             fontWeight="700"
-            fill="#17211f"
+            fill="var(--color-ink)"
           >
             KV 缓存池
           </text>
@@ -885,7 +1017,7 @@ export function AclGraphModeInteractive({
             textAnchor="middle"
             fontSize="12"
             fontWeight="700"
-            fill="#4c65b6"
+            fill="var(--color-kv-ink)"
           >
             {`${state.kvPoolGiB.toFixed(2)} GiB`}
           </text>
@@ -896,12 +1028,19 @@ export function AclGraphModeInteractive({
               textAnchor="middle"
               fontSize="12"
               fontWeight="700"
-              fill="#66716d"
+              fill="var(--color-ink-muted)"
             >
               {`非 KV ${state.nonKvFixedGiB.toFixed(2)}G`}
             </text>
           ) : (
-            <text x="532" y="254" textAnchor="middle" fontSize="12" fontWeight="700" fill="#66716d">
+            <text
+              x="532"
+              y="254"
+              textAnchor="middle"
+              fontSize="12"
+              fontWeight="700"
+              fill="var(--color-ink-muted)"
+            >
               {`非 KV ${state.nonKvFixedGiB.toFixed(2)}G`}
             </text>
           )}
@@ -912,8 +1051,8 @@ export function AclGraphModeInteractive({
             width="38"
             height={tankH}
             rx="5"
-            fill="#ffffff"
-            stroke="#d8d8cf"
+            fill="var(--color-surface-elevated)"
+            stroke="var(--color-line)"
             strokeWidth="1.2"
           />
           {steadyH > 0 && (
@@ -923,8 +1062,8 @@ export function AclGraphModeInteractive({
               width="38"
               height={steadyH}
               rx="3"
-              fill={state.isCaptureOom ? "#b54237" : "#9a4b86"}
-              stroke={state.isCaptureOom ? "#b54237" : "#9a4b86"}
+              fill={state.isCaptureOom ? "var(--color-accent)" : "var(--color-comm)"}
+              stroke={state.isCaptureOom ? "var(--color-accent)" : "var(--color-comm)"}
             />
           )}
           {transientH > 0 && (
@@ -934,31 +1073,135 @@ export function AclGraphModeInteractive({
               width="38"
               height={transientH}
               fill={`url(#${hatchId})`}
-              stroke={state.isCaptureOom ? "#b54237" : "#9a4b86"}
+              stroke={state.isCaptureOom ? "var(--color-accent)" : "var(--color-comm)"}
               strokeWidth="1.1"
               strokeDasharray="3 2"
             />
           )}
-          <line
-            x1="466"
-            y1={budgetY}
-            x2="654"
-            y2={budgetY}
-            stroke="#e85b32"
-            strokeWidth="2"
-            strokeDasharray="5 3"
-          />
+          {state.isCaptureOom && demandEndY > budgetY && (
+            <rect
+              x="472"
+              y={budgetY}
+              width="174"
+              height={Math.max(4, demandEndY - budgetY)}
+              rx="3"
+              className="wiki-tank-oom-tension"
+              fill="var(--color-accent)"
+              fillOpacity="0.18"
+              stroke="var(--color-accent)"
+              strokeWidth="1.2"
+              strokeDasharray="3 2"
+            />
+          )}
+          {safeCeilingY !== null && (
+            <g>
+              <line
+                x1="466"
+                y1={safeCeilingY}
+                x2="650"
+                y2={safeCeilingY}
+                stroke="var(--color-reader-accent)"
+                strokeWidth={isAtDetent ? "1.6" : "1.1"}
+                strokeDasharray="2 3"
+                opacity={isDraggingRuler || isAtDetent ? 0.95 : 0.6}
+              />
+              <polygon
+                points={`464,${safeCeilingY} 469,${safeCeilingY - 4} 474,${safeCeilingY} 469,${safeCeilingY + 4}`}
+                fill="var(--color-reader-accent)"
+                opacity={isDraggingRuler || isAtDetent ? 1 : 0.72}
+              />
+            </g>
+          )}
           {totalDemandH > 0 && (
-            <line x1="604" y1={demandEndY} x2="652" y2={demandEndY} stroke="#17211f" strokeWidth="1.5" />
+            <line
+              x1="604"
+              y1={demandEndY}
+              x2="652"
+              y2={demandEndY}
+              stroke="var(--color-ink)"
+              strokeWidth="1.5"
+            />
           )}
 
-          <text x="662" y="68" fontSize="12" fontWeight="700" fill="#17211f">
+          <g
+            className="wiki-tank-drag-handle"
+            role="slider"
+            tabIndex={0}
+            data-testid="acl-u-drag-handle"
+            data-dragging={isDraggingRuler ? "true" : "false"}
+            data-detent={isAtDetent ? "true" : "false"}
+            data-tension={state.isCaptureOom ? "true" : "false"}
+            aria-label="直接上下拖拽调节显存利用率 u 水位切割尺"
+            aria-orientation="vertical"
+            aria-valuemin={MIN_UTILIZATION}
+            aria-valuemax={MAX_UTILIZATION}
+            aria-valuenow={state.utilization}
+            aria-valuetext={`u=${state.utilization.toFixed(2)}${state.isCaptureOom ? "，已刺破录图安全线 OOM" : isAtDetent ? "，已磁吸至安全上限卡点" : ""}`}
+            onPointerDown={handleRulerPointerDown}
+            onPointerMove={handleRulerPointerMove}
+            onPointerUp={handleRulerPointerEnd}
+            onPointerCancel={handleRulerPointerEnd}
+            onKeyDown={handleRulerKeyDown}
+          >
+            <rect x="462" y={budgetY - 12} width="194" height="24" fill="transparent" />
+            <line
+              x1="466"
+              y1={budgetY}
+              x2="654"
+              y2={budgetY}
+              stroke={
+                isAtDetent && !state.isCaptureOom ? "var(--color-reader-accent)" : "var(--color-accent)"
+              }
+              strokeWidth={isDraggingRuler || state.isCaptureOom ? "2.6" : "2"}
+              strokeDasharray={state.isCaptureOom ? undefined : "5 3"}
+            />
+            <rect
+              className="wiki-tank-handle-pill"
+              x="488"
+              y={budgetY - 11}
+              width="88"
+              height="22"
+              rx="11"
+              fill={
+                state.isCaptureOom
+                  ? "var(--color-accent)"
+                  : isAtDetent
+                    ? "var(--color-reader-accent)"
+                    : "var(--color-surface-elevated)"
+              }
+              stroke={
+                state.isCaptureOom
+                  ? "var(--color-surface-elevated)"
+                  : isAtDetent
+                    ? "var(--color-surface-elevated)"
+                    : "var(--color-accent)"
+              }
+              strokeWidth="1.5"
+            />
+            <text
+              x="532"
+              y={budgetY + 4}
+              textAnchor="middle"
+              fontSize="12"
+              fontWeight="700"
+              fill={state.isCaptureOom || isAtDetent ? "var(--color-ink-inverse)" : "var(--color-ink)"}
+            >
+              {`↕ u=${state.utilization.toFixed(2)}`}
+            </text>
+          </g>
+
+          <text x="662" y="68" fontSize="12" fontWeight="700" fill="var(--color-ink)">
             {`留白 1−u：${state.headroomGiB.toFixed(2)} GiB`}
           </text>
-          <text x="662" y="102" fontSize="12" fontWeight="700" fill="#9a4b86">
+          <text x="662" y="102" fontSize="12" fontWeight="700" fill="var(--color-comm-ink)">
             {`稳态图：${state.steadyGraphGiB.toFixed(2)}G（${state.basisTag}）`}
           </text>
-          <text x="662" y="130" fontSize="12" fill={state.transientOverheadGiB > 0 ? "#b54237" : "#66716d"}>
+          <text
+            x="662"
+            y="130"
+            fontSize="12"
+            fill={state.transientOverheadGiB > 0 ? "var(--color-accent)" : "var(--color-ink-muted)"}
+          >
             {state.transientOverheadGiB > 0
               ? `分配器+FIA：+${state.transientOverheadGiB.toFixed(2)}G`
               : "分配器尖峰：未叠加"}
@@ -968,17 +1211,33 @@ export function AclGraphModeInteractive({
             y="164"
             fontSize="12"
             fontWeight="700"
-            fill={state.isCaptureOom ? "#b54237" : "#087f73"}
+            fill={state.isCaptureOom ? "var(--color-accent)" : "var(--color-token)"}
           >
             {state.isCaptureOom
               ? `缺口 −${Math.abs(state.marginGiB).toFixed(2)} GiB`
               : `富余 +${state.marginGiB.toFixed(2)} GiB`}
           </text>
-          <text x="662" y="198" fontSize="12" fill="#e85b32" fontWeight="700">
+          <text x="662" y="198" fontSize="12" fill="var(--color-accent)" fontWeight="700">
             {`预算 u=${state.utilization.toFixed(2)} (${state.budgetGiB.toFixed(2)}G)`}
           </text>
-          <text x="662" y="232" fontSize="12" fill={state.isCaptureOom ? "#b54237" : "#66716d"}>
-            {state.isCaptureOom ? "状态：侧尺刺破预算线!" : "状态：侧尺稳居留白内"}
+          <text
+            x="662"
+            y="232"
+            fontSize="12"
+            fontWeight={state.isCaptureOom || isAtDetent ? "700" : "500"}
+            fill={
+              state.isCaptureOom
+                ? "var(--color-accent)"
+                : isAtDetent
+                  ? "var(--color-reader-accent)"
+                  : "var(--color-ink-muted)"
+            }
+          >
+            {state.isCaptureOom
+              ? "状态：侧尺刺破预算线!"
+              : isAtDetent && safeCeilingU !== null
+                ? `卡点：磁吸安全上限 ${safeCeilingU.toFixed(2)}`
+                : "状态：拖拽水箱切割尺"}
           </text>
         </svg>
 
@@ -987,7 +1246,11 @@ export function AclGraphModeInteractive({
             type="button"
             className="wiki-edu-fix-btn"
             data-testid="acl-apply-remediation"
-            style={{ background: "#b54237", borderColor: "#b54237", color: "#ffffff" }}
+            style={{
+              background: "var(--color-accent)",
+              borderColor: "var(--color-accent)",
+              color: "var(--color-ink-inverse)",
+            }}
             onClick={applySafeRemediation}
           >
             {state.remediation.maxSafeUtilization !== null

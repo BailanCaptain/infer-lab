@@ -10,7 +10,11 @@ function tokenBtnStyle(active: boolean, kind: "dark" | "teal" | "accent" = "teal
     } as const;
   }
   const bg =
-    kind === "dark" ? "var(--color-ink)" : kind === "accent" ? "var(--color-accent)" : "var(--color-token)";
+    kind === "dark"
+      ? "var(--color-ink)"
+      : kind === "accent"
+        ? "var(--color-accent)"
+        : "var(--color-reader-accent)";
   return {
     background: bg,
     borderColor: bg,
@@ -346,19 +350,19 @@ export interface CpInterleaveSlotsInteractiveProps extends InteractiveDiagramPro
 
 const RANK_SWATCHES: readonly { readonly bg: string; readonly border: string }[] = [
   {
-    bg: "color-mix(in srgb, var(--color-rank0) 15%, var(--color-surface-elevated))",
+    bg: "color-mix(in oklab, var(--color-rank0) 16%, var(--color-surface-elevated))",
     border: "var(--color-rank0)",
   },
   {
-    bg: "color-mix(in srgb, var(--color-rank1) 15%, var(--color-surface-elevated))",
+    bg: "color-mix(in oklab, var(--color-rank1) 16%, var(--color-surface-elevated))",
     border: "var(--color-rank1)",
   },
   {
-    bg: "color-mix(in srgb, var(--color-rank2) 15%, var(--color-surface-elevated))",
+    bg: "color-mix(in oklab, var(--color-rank2) 16%, var(--color-surface-elevated))",
     border: "var(--color-rank2)",
   },
   {
-    bg: "color-mix(in srgb, var(--color-rank3) 15%, var(--color-surface-elevated))",
+    bg: "color-mix(in oklab, var(--color-rank3) 16%, var(--color-surface-elevated))",
     border: "var(--color-rank3)",
   },
 ];

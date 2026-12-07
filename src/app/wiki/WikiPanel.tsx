@@ -301,9 +301,9 @@ function WikiPanelView({
         onClick={() => openPanel()}
       >
         {/* 桌面上缩成图标时字只给读屏（wiki.css 的按钮道），按钮的名字始终是「问知识库」 */}
-        <MessageSquare size={14} /> <span className="wiki-fab-label">问知识库</span>
+        <MessageSquare size={14} aria-hidden="true" /> <span className="wiki-fab-label">问知识库</span>
         {pending > 0 && (
-          <span className="wiki-panel-badge" title={`${pending} 份变更待审`}>
+          <span className="wiki-panel-badge num" title={`${pending} 份变更待审`}>
             {pending}
           </span>
         )}
@@ -358,7 +358,9 @@ function WikiPanelView({
                     onClick={() => openPanel(t.id)}
                   >
                     {t.label}
-                    {t.id === "review" && pending > 0 && <span className="wiki-panel-badge">{pending}</span>}
+                    {t.id === "review" && pending > 0 && (
+                      <span className="wiki-panel-badge num">{pending}</span>
+                    )}
                   </button>
                 ))}
             </div>
@@ -381,7 +383,7 @@ function WikiPanelView({
                 void loadReviews(true);
               }}
             >
-              <RefreshCw size={14} className={refreshing ? "is-spinning" : undefined} />
+              <RefreshCw size={14} aria-hidden="true" className={refreshing ? "is-spinning" : undefined} />
             </button>
           )}
           <button
@@ -395,7 +397,7 @@ function WikiPanelView({
               closePanel();
             }}
           >
-            <X size={15} />
+            <X size={15} aria-hidden="true" />
           </button>
         </div>
       </header>

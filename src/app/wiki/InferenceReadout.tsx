@@ -33,7 +33,11 @@ export function InferenceReadout({
     teaching = inferenceTeaching(kind, progress);
   const row = Math.min(7, Math.floor(f.local * 8));
   return (
-    <aside className="wiki-inference-readout" aria-label={`${lesson.label} 当前讲解`}>
+    <aside
+      className="wiki-inference-readout"
+      aria-label={`${lesson.label} 当前讲解`}
+      style={{ fontVariantNumeric: "tabular-nums" }}
+    >
       <nav className="wiki-inference-chapters" aria-label={`${lesson.label} 图解阶段`}>
         {lesson.stages.map((name, i) => (
           <button

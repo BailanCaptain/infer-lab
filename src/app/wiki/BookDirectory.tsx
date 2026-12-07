@@ -1,19 +1,15 @@
-import { ArrowRight, ChevronDown } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { ArrowRight, ChevronDown, Search, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
-import wikiHomePanoramaSvg from "../../../wiki/diagrams/wiki-home-panorama.svg?raw";
-import { sanitizeDiagram } from "../../content/wiki/diagram-sanitize";
 import { pageDisplayTitle, splitPageTitle } from "../../content/wiki/param-display";
 import type { RegistryEntry } from "../../content/wiki/schema";
 import { EvidenceLegend } from "../../content/wiki/Term";
 import { CORE_26_SET, groupTocByAct, type TocPart } from "../../content/wiki/toc";
 import { FIRST_PAGE_ID } from "./readingProgressStore";
 import { WikiViewSwitch } from "./WikiCausalGraphView";
+import "../../design/book-directory.css";
 
 export { FIRST_PAGE_ID };
-
-/** 首页全景图画布尺寸（与 wiki/diagrams/wiki-home-panorama.yaml 严格一致） */
-const HOME_PANORAMA_VIEWBOX = { width: 1120, height: 412 } as const;
 
 export interface HomePanoramaNode {
   readonly id: string;
@@ -25,7 +21,7 @@ export interface HomePanoramaNode {
   readonly h: number;
 }
 
-/** 与 wiki/diagrams/wiki-home-panorama.svg 各节点框像素坐标 1:1 对齐的可点击热点 */
+/** 全链路 13 个核心锚点（与三轨架构文字索引 1:1 对齐） */
 export const HOME_PANORAMA_NODES: readonly HomePanoramaNode[] = [
   {
     id: "hf-model-anatomy",
@@ -146,6 +142,12 @@ export const HOME_PANORAMA_NODES: readonly HomePanoramaNode[] = [
   },
 ];
 
+const ARCHITECTURE_TRACKS = [
+  { num: "01", label: "冷启动建池", nodes: HOME_PANORAMA_NODES.slice(0, 4) },
+  { num: "02", label: "单请求执行", nodes: HOME_PANORAMA_NODES.slice(4, 9) },
+  { num: "03", label: "硬件与排障", nodes: HOME_PANORAMA_NODES.slice(9, 13) },
+] as const;
+
 /** 含内嵌 3D `wiki-scene` 的页面（与磁盘 `wiki/concepts/*.md` 保持一致） */
 const PAGE_3D_IDS: ReadonlySet<string> = new Set([
   "attention-qkv",
@@ -205,19 +207,31 @@ const ACT_SHORT_LABEL: Readonly<Record<string, string>> = {
   "pavilion-reference": "参数字典",
 };
 
+type DirectoryScope = "core-26" | "all" | "params";
+
+function matchesEntryQuery(entry: RegistryEntry, q: string): boolean {
+  if (!q) return true;
+  const fields = [
+    entry.id,
+    entry.title,
+    pageDisplayTitle(entry),
+    entry.summary,
+    ...(entry.aliases ?? []),
+    ...(entry.legacyIds ?? []),
+  ];
+  return fields.some((field) => field.toLocaleLowerCase().includes(q));
+}
+
 function SyllabusRow({
   entry,
   index,
-  showCoreBadge,
   onPrefetchPage,
 }: {
   entry: RegistryEntry;
   index: number;
-  showCoreBadge: boolean;
   onPrefetchPage?: ((id: string) => void) | undefined;
 }) {
   const { lead, hook } = splitPageTitle(entry);
-  const isCore = CORE_26_SET.has(entry.id);
   const has3D = PAGE_3D_IDS.has(entry.id);
   const has2D = PAGE_2D_SANDBOX_IDS.has(entry.id);
   return (
@@ -234,38 +248,46 @@ function SyllabusRow({
           <strong className="wiki-chapter-link-lead">{lead}</strong>
           {hook && <span className="wiki-chapter-link-hook">：{hook}</span>}
         </span>
+        <span className="bd-syllabus-leader" aria-hidden="true" />
         <span className="wiki-syllabus-tags">
-          {showCoreBadge && isCore && <span className="wiki-syllabus-pill is-core">必读</span>}
           {has3D && <span className="wiki-syllabus-pill is-3d">3D</span>}
-          {has2D && <span className="wiki-syllabus-pill is-2d">2D 沙盘</span>}
+          {has2D && <span className="wiki-syllabus-pill is-2d">2D</span>}
           <ArrowRight size={13} aria-hidden="true" />
         </span>
       </Link>
     </li>
   );
 }
+
 function SyllabusChapter({
   part,
   chapterNum,
   coreOnly,
+  filterQuery,
   onPrefetchPage,
 }: {
   part: TocPart<RegistryEntry>;
   chapterNum: string;
   coreOnly: boolean;
+  filterQuery: string;
   onPrefetchPage?: ((id: string) => void) | undefined;
 }) {
+  const isFiltering = filterQuery.length > 0;
   const sections = part.sections
     .map((sec) => ({
       ...sec,
-      pages: coreOnly ? sec.pages.filter((p) => CORE_26_SET.has(p.id)) : sec.pages,
+      pages: sec.pages.filter((p) => {
+        if (isFiltering) return matchesEntryQuery(p, filterQuery);
+        return coreOnly ? CORE_26_SET.has(p.id) : true;
+      }),
     }))
     .filter((sec) => sec.pages.length > 0);
   const totalCount = sections.reduce((sum, sec) => sum + sec.pages.length, 0);
   if (totalCount === 0) return null;
 
-  const mainlineSections = coreOnly ? sections : sections.filter((sec) => sec.track !== "advanced");
-  const advancedSections = coreOnly ? [] : sections.filter((sec) => sec.track === "advanced");
+  const mainlineSections =
+    coreOnly || isFiltering ? sections : sections.filter((sec) => sec.track !== "advanced");
+  const advancedSections = coreOnly || isFiltering ? [] : sections.filter((sec) => sec.track === "advanced");
   const mainlinePages = mainlineSections.flatMap((sec) => sec.pages);
   const advancedCount = advancedSections.reduce((sum, sec) => sum + sec.pages.length, 0);
   const advancedNames = advancedSections
@@ -273,7 +295,6 @@ function SyllabusChapter({
     .filter(Boolean)
     .join(" · ");
 
-  // 若章节全由 advanced 组成（如 RFork 专题），直接平铺呈现不空置主区
   const primaryPages =
     mainlinePages.length > 0 ? mainlinePages : advancedSections.flatMap((sec) => sec.pages);
   const foldedAdvanced = mainlinePages.length > 0 ? advancedSections : [];
@@ -283,26 +304,21 @@ function SyllabusChapter({
       <header className="wiki-syllabus-chapter-head">
         <span className="wiki-chapter-num">{chapterNum}</span>
         <h3>{part.title}</h3>
-        <small className="wiki-chapter-count">{coreOnly ? `${totalCount} 篇必读` : `${totalCount} 篇`}</small>
+        <small className="wiki-chapter-count">
+          {isFiltering ? `${totalCount} 篇匹配` : coreOnly ? `${totalCount} 篇核心` : `${totalCount} 篇`}
+        </small>
       </header>
       <p className="wiki-syllabus-chapter-blurb">{part.blurb}</p>
       <ol className="wiki-syllabus-list">
         {primaryPages.map((entry, idx) => (
-          <SyllabusRow
-            key={entry.id}
-            entry={entry}
-            index={idx}
-            showCoreBadge={!coreOnly}
-            onPrefetchPage={onPrefetchPage}
-          />
+          <SyllabusRow key={entry.id} entry={entry} index={idx} onPrefetchPage={onPrefetchPage} />
         ))}
       </ol>
       {foldedAdvanced.length > 0 && (
         <details className="wiki-syllabus-advanced reader-topic-more">
           <summary>
             <span>
-              同章进阶专题（{advancedCount} 篇）
-              {advancedNames ? ` · ${advancedNames}` : ""}
+              进阶专题（{advancedCount} 篇）{advancedNames ? ` · ${advancedNames}` : ""}
             </span>
             <ChevronDown size={14} aria-hidden="true" />
           </summary>
@@ -312,13 +328,7 @@ function SyllabusChapter({
                 {sec.title && <h4 className="wiki-syllabus-subsec-title">{sec.title}</h4>}
                 <ol className="wiki-syllabus-list">
                   {sec.pages.map((entry, idx) => (
-                    <SyllabusRow
-                      key={entry.id}
-                      entry={entry}
-                      index={idx}
-                      showCoreBadge={true}
-                      onPrefetchPage={onPrefetchPage}
-                    />
+                    <SyllabusRow key={entry.id} entry={entry} index={idx} onPrefetchPage={onPrefetchPage} />
                   ))}
                 </ol>
               </div>
@@ -333,23 +343,34 @@ function SyllabusChapter({
 function ParamDictionaryChapter({
   part,
   chapterNum,
+  filterQuery,
   onPrefetchPage,
 }: {
   part: TocPart<RegistryEntry>;
   chapterNum: string;
+  filterQuery: string;
   onPrefetchPage?: ((id: string) => void) | undefined;
 }) {
-  const total = part.sections.reduce((sum, sec) => sum + sec.pages.length, 0);
+  const isFiltering = filterQuery.length > 0;
+  const sections = part.sections
+    .map((sec) => ({
+      ...sec,
+      pages: isFiltering ? sec.pages.filter((p) => matchesEntryQuery(p, filterQuery)) : sec.pages,
+    }))
+    .filter((sec) => sec.pages.length > 0);
+  const total = sections.reduce((sum, sec) => sum + sec.pages.length, 0);
+  if (total === 0) return null;
+
   return (
     <article className="wiki-param-dict reader-topic" data-testid={`chapter-card-${part.id}`}>
       <header className="wiki-syllabus-chapter-head">
         <span className="wiki-chapter-num">{chapterNum}</span>
         <h3>{part.title}</h3>
-        <small className="wiki-chapter-count">{total} 项现役</small>
+        <small className="wiki-chapter-count">{isFiltering ? `${total} 项匹配` : `${total} 项现役`}</small>
       </header>
       <p className="wiki-syllabus-chapter-blurb">{part.blurb}</p>
       <div className="wiki-param-dict-groups">
-        {part.sections.map((sec) => (
+        {sections.map((sec) => (
           <div key={sec.title} className="wiki-param-dict-group">
             {sec.title && <h4 className="wiki-param-dict-group-title">{sec.title}</h4>}
             <ul className="wiki-param-dict-grid">
@@ -383,6 +404,7 @@ function ParamDictionaryChapter({
     </article>
   );
 }
+
 /** 根据当前书架范围开关与路由 mode 派生传递给 WikiViewSwitch 的模式（切回「全部章节」时清除原 core-26） */
 export function resolveLandingSwitchMode(
   coreOnly: boolean,
@@ -410,33 +432,84 @@ export function Landing({
   embedded?: boolean | undefined;
   onPrefetchPage?: ((id: string) => void) | undefined;
 }) {
-  const [coreOnly, setCoreOnly] = useState(initialCoreOnly ?? mode === "core-26");
+  const [scope, setScope] = useState<DirectoryScope>(() => {
+    if (mode === "params") return "params";
+    if (initialCoreOnly || mode === "core-26") return "core-26";
+    return "all";
+  });
+  const [filterText, setFilterText] = useState("");
+  const filterInputRef = useRef<HTMLInputElement>(null);
+
   useEffect(() => {
-    if (mode === "core-26") setCoreOnly(true);
-    else if (mode === "all") setCoreOnly(false);
+    if (mode === "core-26") setScope("core-26");
+    else if (mode === "params") setScope("params");
+    else if (mode === "all") setScope("all");
   }, [mode]);
-  const panoramaMarkup = useMemo(
-    () => sanitizeDiagram(wikiHomePanoramaSvg, "home-panorama") ?? wikiHomePanoramaSvg,
-    [],
-  );
+
+  useEffect(() => {
+    if (!embedded) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      event.preventDefault();
+      filterInputRef.current?.focus();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [embedded]);
+
+  const filterQuery = filterText.trim().toLocaleLowerCase();
+  const isFiltering = filterQuery.length > 0;
+  const coreOnly = scope === "core-26" && !isFiltering;
+
   const partNumberById = useMemo(
     () => new Map(toc.map((part, idx) => [part.id, String(idx + 1).padStart(2, "0")])),
     [toc],
   );
   const actGroups = useMemo(() => groupTocByAct(toc), [toc]);
+
   const visibleActGroups = useMemo(
     () =>
       actGroups
         .map(({ act, parts }) => ({
           act,
           parts: parts.filter((part) => {
+            if (isFiltering) {
+              return part.sections.some((sec) => sec.pages.some((p) => matchesEntryQuery(p, filterQuery)));
+            }
+            if (scope === "params") {
+              return part.id === "params";
+            }
             const pages = part.sections.flatMap((sec) => sec.pages);
-            return coreOnly ? pages.some((p) => CORE_26_SET.has(p.id)) : pages.length > 0;
+            return scope === "core-26" ? pages.some((p) => CORE_26_SET.has(p.id)) : pages.length > 0;
           }),
         }))
         .filter((group) => group.parts.length > 0),
-    [actGroups, coreOnly],
+    [actGroups, scope, isFiltering, filterQuery],
   );
+
+  const matchCount = useMemo(() => {
+    if (!isFiltering) return 0;
+    return toc.reduce(
+      (sum, part) =>
+        sum +
+        part.sections.reduce(
+          (s, sec) => s + sec.pages.filter((p) => matchesEntryQuery(p, filterQuery)).length,
+          0,
+        ),
+      0,
+    );
+  }, [toc, isFiltering, filterQuery]);
+
   const coreCount = useMemo(
     () =>
       toc.reduce(
@@ -451,7 +524,7 @@ export function Landing({
     [toc],
   );
 
-  const switchMode = resolveLandingSwitchMode(coreOnly, mode);
+  const switchMode = resolveLandingSwitchMode(scope === "core-26", scope === "params" ? "params" : mode);
 
   const scrollToAct = (actId: string) => {
     const target = document.getElementById(`home-${actId}`);
@@ -473,7 +546,7 @@ export function Landing({
               </span>
               <span className="reader-collection-note">
                 四幕主线与两馆 · {toc.length} 章 · {count} 篇 · 主基线 v0.30.0
-                {coreOnly ? ` · 当前仅显示 ${coreCount} 篇必读` : ""}
+                {scope === "core-26" ? ` · 当前仅显示 ${coreCount} 篇核心` : ""}
               </span>
             </div>
             <div className="wiki-colophon-controls">
@@ -489,21 +562,30 @@ export function Landing({
               <fieldset className="wiki-core-toggle" aria-label="书架范围切换" data-testid="wiki-core-toggle">
                 <button
                   type="button"
-                  className={`wiki-core-toggle-btn${coreOnly ? " is-active" : ""}`}
-                  aria-pressed={coreOnly}
+                  className={`wiki-core-toggle-btn${scope === "core-26" ? " is-active" : ""}`}
+                  aria-pressed={scope === "core-26"}
                   data-testid="wiki-toggle-core26"
-                  onClick={() => setCoreOnly(true)}
+                  onClick={() => setScope("core-26")}
                 >
-                  只看 {coreCount || 26} 篇必读
+                  核心 {coreCount || 26} 篇
                 </button>
                 <button
                   type="button"
-                  className={`wiki-core-toggle-btn${!coreOnly ? " is-active" : ""}`}
-                  aria-pressed={!coreOnly}
+                  className={`wiki-core-toggle-btn${scope === "all" ? " is-active" : ""}`}
+                  aria-pressed={scope === "all"}
                   data-testid="wiki-toggle-all"
-                  onClick={() => setCoreOnly(false)}
+                  onClick={() => setScope("all")}
                 >
-                  全部章节
+                  全书 {count} 篇
+                </button>
+                <button
+                  type="button"
+                  className={`wiki-core-toggle-btn${scope === "params" ? " is-active" : ""}`}
+                  aria-pressed={scope === "params"}
+                  data-testid="wiki-toggle-params"
+                  onClick={() => setScope("params")}
+                >
+                  参数索引
                 </button>
               </fieldset>
               <WikiViewSwitch activeView="directory" focusId={focusId} mode={switchMode} />
@@ -514,51 +596,49 @@ export function Landing({
         </header>
       )}
 
+      {/* 三轨全链路文字索引（取代打架的白框静态全景 SVG，直印纸面） */}
       <section
         id="book-panorama"
-        className="wiki-home-panorama"
+        className="bd-ledger-map"
         data-testid="wiki-home-panorama"
-        aria-label="大模型与昇腾推理全链路可点击全景图"
+        aria-label="大模型与昇腾推理全链路索引"
       >
-        {embedded && (
-          <div className="wiki-section-kicker">
-            <span className="eyebrow">ARCHITECTURE MAP</span>
-            <span className="wiki-section-kicker-note">全链路导航 · 点击任意环节直达对应核心页</span>
-          </div>
-        )}
-        <div className="wiki-home-panorama-stage">
-          <div
-            className="wiki-home-panorama-svg"
-            // biome-ignore lint/security/noDangerouslySetInnerHtml: 经正向白名单 sanitizeDiagram 清洗的静态仓库 SVG 资产
-            dangerouslySetInnerHTML={{ __html: panoramaMarkup }}
-          />
-          {HOME_PANORAMA_NODES.map((node) => (
-            <Link
-              key={node.id}
-              className="wiki-pano-hotspot"
-              to={`/wiki/${node.id}`}
-              title={node.title}
-              aria-label={`进入「${node.label}」：${node.title}`}
-              data-testid={`panorama-node-${node.id}`}
-              style={{
-                left: `${(node.x / HOME_PANORAMA_VIEWBOX.width) * 100}%`,
-                top: `${(node.y / HOME_PANORAMA_VIEWBOX.height) * 100}%`,
-                width: `${(node.w / HOME_PANORAMA_VIEWBOX.width) * 100}%`,
-                height: `${(node.h / HOME_PANORAMA_VIEWBOX.height) * 100}%`,
-              }}
-              onMouseEnter={() => onPrefetchPage?.(node.id)}
-              onFocus={() => onPrefetchPage?.(node.id)}
-            >
-              <span className="wiki-pano-hotspot-label">{node.label}</span>
-            </Link>
+        <div className="bd-ledger-map-head">
+          <span className="bd-ledger-map-kicker">ARCHITECTURE INDEX · 全链路十三站</span>
+          <span className="bd-ledger-map-note">按请求生命周期与昇腾系统分层编排，点击直达</span>
+        </div>
+        <div className="bd-tracks">
+          {ARCHITECTURE_TRACKS.map((track) => (
+            <div key={track.num} className="bd-track-row">
+              <span className="bd-track-label">
+                <span className="bd-track-num">{track.num}</span>
+                <span>{track.label}</span>
+              </span>
+              <ol className="bd-track-nodes">
+                {track.nodes.map((node, idx) => (
+                  <li key={node.id} className="bd-track-item">
+                    {idx > 0 && (
+                      <span className="bd-track-sep" aria-hidden="true">
+                        →
+                      </span>
+                    )}
+                    <Link
+                      className="bd-track-link"
+                      to={`/wiki/${node.id}`}
+                      title={node.title}
+                      data-testid={`panorama-node-${node.id}`}
+                      onMouseEnter={() => onPrefetchPage?.(node.id)}
+                      onFocus={() => onPrefetchPage?.(node.id)}
+                    >
+                      {node.label}
+                    </Link>
+                  </li>
+                ))}
+              </ol>
+            </div>
           ))}
         </div>
-        {!embedded && (
-          <div className="wiki-home-panorama-caption">
-            <span>全链路导航图 · 点击任意环节直达对应核心页</span>
-            <span>冷启动线 · 请求执行线 · 硬件与多卡底座</span>
-          </div>
-        )}
+
         {embedded && (
           <section
             className="wiki-fasttrack-bar"
@@ -567,7 +647,7 @@ export function Landing({
           >
             <div className="wiki-fasttrack-lead">
               <span className="wiki-onboarding-tag is-primary">速查直通</span>
-              <span>赶新模型上线、算显存账或线上救火，直接切入：</span>
+              <span>赶新模型上线、算显存账或线上救火：</span>
             </div>
             <div className="wiki-fasttrack-links">
               <Link
@@ -607,8 +687,7 @@ export function Landing({
             </div>
             <p>
               以主流 <code>Qwen3-8B</code>（Dense GQA）与 <code>Qwen3-30B-A3B</code>
-              （MoE）作统一算账标尺，无真机也能纸笔复算；异构 <code>GLM-5.3-Flash</code> 与{" "}
-              <code>DeepSeek-V4.1</code> 收在底部全案馆不挡主线。
+              （MoE）作统一算账标尺，无真机也能纸笔复算。
             </p>
             <div className="wiki-onboarding-links">
               <Link
@@ -631,24 +710,14 @@ export function Landing({
               、镜像起服清单与显存账，或粘贴线上报错堆栈定位根因。
             </p>
             <div className="wiki-onboarding-links">
-              <Link
-                className="wiki-onboarding-action"
-                to="/wiki/hf-model-anatomy"
-                onMouseEnter={() => onPrefetchPage?.("hf-model-anatomy")}
-                onFocus={() => onPrefetchPage?.("hf-model-anatomy")}
-              >
+              <Link className="wiki-onboarding-action" to="/wiki/hf-model-anatomy">
                 读懂模型与上线 <ArrowRight size={12} aria-hidden="true" />
               </Link>
-              <Link
-                className="wiki-onboarding-action"
-                to="/wiki/inference-troubleshooting"
-                onMouseEnter={() => onPrefetchPage?.("inference-troubleshooting")}
-                onFocus={() => onPrefetchPage?.("inference-troubleshooting")}
-              >
+              <Link className="wiki-onboarding-action" to="/wiki/inference-troubleshooting">
                 排障总分诊台 <ArrowRight size={12} aria-hidden="true" />
               </Link>
               <Link className="wiki-onboarding-action" to="/tools">
-                三站工作台与 8 关练兵场 <ArrowRight size={12} aria-hidden="true" />
+                部署与排障工作台 <ArrowRight size={12} aria-hidden="true" />
               </Link>
             </div>
           </div>
@@ -658,59 +727,133 @@ export function Landing({
       {embedded && (
         <section
           id="book-directory"
-          className="wiki-directory-toolbar"
+          className="bd-catalog-rail"
           data-testid="book-directory-bar"
-          aria-label="全书目录导航与筛选"
+          aria-label="全书目录导航与即时筛选"
         >
-          <div className="wiki-directory-head-row">
-            <div className="wiki-directory-title-group">
-              <h2 className="wiki-directory-heading">全书目录</h2>
-              <span className="wiki-directory-meta">
-                {toc.length} 章 · {coreOnly ? `当前仅显示 ${coreCount} 篇必读` : `${count} 篇`}
-              </span>
+          <div className="bd-catalog-rail-main">
+            <div className="bd-catalog-left">
+              <h2 className="bd-catalog-title">全书目录</h2>
+              <div className="bd-filter-box">
+                <Search size={13} className="bd-filter-icon" aria-hidden="true" />
+                <input
+                  ref={filterInputRef}
+                  type="search"
+                  className="bd-filter-input"
+                  data-testid="book-directory-filter"
+                  aria-label="即时筛选全书目录"
+                  placeholder={`筛选全书 ${count} 篇主题、参数或报错码…`}
+                  value={filterText}
+                  onChange={(e) => setFilterText(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") {
+                      if (filterText) {
+                        e.stopPropagation();
+                        setFilterText("");
+                      } else {
+                        e.currentTarget.blur();
+                      }
+                    }
+                  }}
+                />
+                {filterText ? (
+                  <button
+                    type="button"
+                    className="bd-filter-clear"
+                    aria-label="清空目录筛选"
+                    onClick={() => {
+                      setFilterText("");
+                      filterInputRef.current?.focus();
+                    }}
+                  >
+                    <X size={12} aria-hidden="true" />
+                  </button>
+                ) : (
+                  <span className="bd-filter-kbd" aria-hidden="true">
+                    /
+                  </span>
+                )}
+              </div>
+              {isFiltering && (
+                <span className="bd-filter-count" role="status">
+                  命中 {matchCount} 篇
+                </span>
+              )}
             </div>
-            <div className="wiki-directory-toolbar-end">
-              <fieldset className="wiki-core-toggle" aria-label="书架范围切换" data-testid="wiki-core-toggle">
+
+            <div className="bd-catalog-right">
+              <fieldset className="wiki-core-toggle" aria-label="目录范围切换" data-testid="wiki-core-toggle">
                 <button
                   type="button"
-                  className={`wiki-core-toggle-btn${coreOnly ? " is-active" : ""}`}
-                  aria-pressed={coreOnly}
+                  className={`wiki-core-toggle-btn${scope === "core-26" && !isFiltering ? " is-active" : ""}`}
+                  aria-pressed={scope === "core-26" && !isFiltering}
                   data-testid="wiki-toggle-core26"
-                  onClick={() => setCoreOnly(true)}
+                  onClick={() => {
+                    setFilterText("");
+                    setScope("core-26");
+                  }}
                 >
-                  只看 {coreCount || 26} 篇必读
+                  核心 {coreCount || 26} 篇
                 </button>
                 <button
                   type="button"
-                  className={`wiki-core-toggle-btn${!coreOnly ? " is-active" : ""}`}
-                  aria-pressed={!coreOnly}
+                  className={`wiki-core-toggle-btn${scope === "all" && !isFiltering ? " is-active" : ""}`}
+                  aria-pressed={scope === "all" && !isFiltering}
                   data-testid="wiki-toggle-all"
-                  onClick={() => setCoreOnly(false)}
+                  onClick={() => {
+                    setFilterText("");
+                    setScope("all");
+                  }}
                 >
-                  全部章节
+                  全书 {count} 篇
+                </button>
+                <button
+                  type="button"
+                  className={`wiki-core-toggle-btn${scope === "params" && !isFiltering ? " is-active" : ""}`}
+                  aria-pressed={scope === "params" && !isFiltering}
+                  data-testid="wiki-toggle-params"
+                  onClick={() => {
+                    setFilterText("");
+                    setScope("params");
+                  }}
+                >
+                  参数索引
                 </button>
               </fieldset>
               <WikiViewSwitch activeView="directory" focusId={focusId} mode={switchMode} />
             </div>
           </div>
-          <nav className="wiki-act-jumps" aria-label="四幕快捷跳转">
-            {visibleActGroups.map(({ act }) => (
-              <button
-                key={act.id}
-                type="button"
-                className="wiki-act-jump-chip"
-                onClick={() => scrollToAct(act.id)}
-              >
-                {ACT_SHORT_LABEL[act.id] ?? act.title}
-              </button>
-            ))}
-          </nav>
+
+          {!isFiltering && visibleActGroups.length > 1 && (
+            <nav className="bd-act-strip" aria-label="篇章快捷跳转">
+              {visibleActGroups.map(({ act }) => (
+                <button
+                  key={act.id}
+                  type="button"
+                  className="wiki-act-jump-chip"
+                  onClick={() => scrollToAct(act.id)}
+                >
+                  {ACT_SHORT_LABEL[act.id] ?? act.title}
+                </button>
+              ))}
+            </nav>
+          )}
         </section>
       )}
 
       <div className="wiki-monograph" data-testid="knowledge-topics">
+        {isFiltering && visibleActGroups.length === 0 && (
+          <div className="bd-empty-filter" role="status">
+            <span>
+              未在 {count} 篇条目中找到「{filterText.trim()}」
+            </span>
+            <button type="button" onClick={() => setFilterText("")}>
+              清除筛选
+            </button>
+          </div>
+        )}
+
         {visibleActGroups.map(({ act, parts: visibleParts }) => {
-          // 四大主线幕（第一幕–第四幕）：统一 240px 左书脊 + 1fr 右开本目录
           if (act.kind === "act") {
             const spine = ACT_SPINE_META[act.id];
             return (
@@ -739,6 +882,7 @@ export function Landing({
                       part={part}
                       chapterNum={partNumberById.get(part.id) ?? ""}
                       coreOnly={coreOnly}
+                      filterQuery={filterQuery}
                       onPrefetchPage={onPrefetchPage}
                     />
                   ))}
@@ -747,7 +891,6 @@ export function Landing({
             );
           }
 
-          // 独立全案馆（10 · cases + 11 · rfork）：对称双栏全案专卷
           if (act.id === "pavilion-cases") {
             return (
               <section
@@ -768,6 +911,7 @@ export function Landing({
                         part={part}
                         chapterNum={partNumberById.get(part.id) ?? ""}
                         coreOnly={coreOnly}
+                        filterQuery={filterQuery}
                         onPrefetchPage={onPrefetchPage}
                       />
                     </div>
@@ -777,7 +921,6 @@ export function Landing({
             );
           }
 
-          // 速查字典馆（12 · params 三列等宽词典 + 13 · references 实测档案）
           return (
             <section
               key={act.id}
@@ -797,6 +940,7 @@ export function Landing({
                       key={part.id}
                       part={part}
                       chapterNum={partNumberById.get(part.id) ?? "11"}
+                      filterQuery={filterQuery}
                       onPrefetchPage={onPrefetchPage}
                     />
                   ) : (
@@ -805,6 +949,7 @@ export function Landing({
                       part={part}
                       chapterNum={partNumberById.get(part.id) ?? "12"}
                       coreOnly={coreOnly}
+                      filterQuery={filterQuery}
                       onPrefetchPage={onPrefetchPage}
                     />
                   ),
@@ -814,6 +959,26 @@ export function Landing({
           );
         })}
       </div>
+
+      {embedded && coreOnly && (
+        <aside className="bd-volumes-bridge" aria-label="展开全书与参数索引">
+          <div className="bd-volumes-copy">
+            <strong>另有进阶专题、独立全案馆与现役参数索引</strong>
+            <span>
+              当前呈现 {coreCount || 26} 篇精装核心主线；可随时切至全书 {count} 篇，或按 <kbd>/</kbd>{" "}
+              即时检索任意主题与配置项。
+            </span>
+          </div>
+          <div className="bd-volumes-actions">
+            <button type="button" className="bd-volume-btn" onClick={() => setScope("all")}>
+              展开全书 {count} 篇 <ArrowRight size={13} aria-hidden="true" />
+            </button>
+            <button type="button" className="bd-volume-btn" onClick={() => setScope("params")}>
+              打开参数索引 <ArrowRight size={13} aria-hidden="true" />
+            </button>
+          </div>
+        </aside>
+      )}
 
       <footer className="wiki-footer-colophon" data-testid="wiki-footer-colophon">
         <section className="wiki-conventions" aria-label="阅读约定与硬件覆盖范围">
@@ -835,8 +1000,8 @@ export function Landing({
           <div className="wiki-convention-item">
             <span className="wiki-convention-num">03</span>
             <p>
-              <strong>快捷检索与离线证据：</strong>随时按 <kbd>Ctrl+K</kbd>{" "}
-              全站检索概念、参数或报错码，右下角按钮唤出问答助手与离线源码证据包。
+              <strong>快捷检索与离线证据：</strong>随时按 <kbd>Ctrl+K</kbd> 全站检索概念、参数或报错码，按{" "}
+              <kbd>/</kbd> 即时过滤目录，右下角唤出问答助手与离线源码证据。
             </p>
           </div>
         </section>

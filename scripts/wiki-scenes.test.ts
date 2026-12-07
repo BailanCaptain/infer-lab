@@ -17,9 +17,11 @@ import { MATMUL_OUTPUT, modelTeaching, requestTeaching } from "../src/app/wiki/s
 import { modelSpec } from "../src/app/wiki/wiki-data-renderer";
 import { compactComputation, type PartBlock, tokenFocus } from "../src/app/wiki/wiki-scene-layout";
 
-const root = `${process.cwd()}/public/experiences/glm-flow/`;
-const moduleAt = (file: string) => import(pathToFileURL(`${root}master/${file}.js`).href);
-const config = JSON.parse(readFileSync(`${root}reference/official-config.json`, "utf8")).text_config;
+const moduleAt = (file: string) =>
+  import(pathToFileURL(`${process.cwd()}/experiences/glm-flow/${file}.js`).href);
+const config = JSON.parse(
+  readFileSync(`${process.cwd()}/public/experiences/glm-flow/reference/official-config.json`, "utf8"),
+).text_config;
 
 describe("continuous scene timeline", () => {
   it("fixed chapter clips never advance to a different concept", () => {
@@ -142,7 +144,7 @@ describe("wiki scenes use the published master's tensors", () => {
       moduleAt("truth-spec"),
       moduleAt("flow-layout"),
       moduleAt("flow-look"),
-      import(pathToFileURL(`${root}../vendor/build/three.module.js`).href),
+      import("three"),
     ]);
     const layout = flow.layoutFlow(truth.layerSpec(config, 6, 0));
     const blocks: PartBlock[] = layout.blocks.map(flow.toWorld);

@@ -3,11 +3,11 @@
 }
 .wiki-scene[data-kind="inference-mechanism"] .wiki-scene-canvas {
   height: 800px;
-  background: #fbfaf6;
+  background: var(--scene-paper);
 }
 .wiki-scene[data-kind="inference-mechanism"] .wiki-scene-explanation {
   padding: 24px 22px;
-  background: #fbfaf6;
+  background: var(--scene-paper);
 }
 .wiki-inference-labels {
   position: absolute;
@@ -18,7 +18,7 @@
   position: absolute;
   transform: translate(-50%, -50%);
   white-space: nowrap;
-  color: #1b2421;
+  color: var(--scene-ink);
   text-align: center;
   font-size: 13.5px;
   line-height: 1.3;
@@ -29,28 +29,28 @@
 }
 .wiki-inference-label.name {
   font-weight: 650;
-  background: #fcfcfaeb;
-  border: 1px solid #dce0da;
+  background: color-mix(in oklab, var(--scene-surface) 92%, transparent);
+  border: 1px solid var(--scene-line);
   padding: 2px 6px;
   border-radius: 5px;
 }
 .wiki-inference-label.hardware {
   font-weight: 650;
   font-size: 13.5px;
-  color: #24302c;
-  background: #fcfcfaf2;
-  border: 1px solid #d5dbd3;
+  color: var(--scene-ink);
+  background: color-mix(in oklab, var(--scene-surface) 95%, transparent);
+  border: 1px solid var(--scene-line);
   padding: 3px 11px;
   border-radius: 999px;
-  box-shadow: 0 2px 8px rgba(23, 33, 31, 0.05);
+  box-shadow: 0 2px 8px color-mix(in oklab, var(--scene-ink) 8%, transparent);
 }
 .wiki-inference-label.region {
   font-size: 13.5px;
   font-weight: 650;
   letter-spacing: 0.02em;
-  color: #24302c;
-  background: #fcfcfaec;
-  border: 1px solid #d5dbd3;
+  color: var(--scene-ink);
+  background: color-mix(in oklab, var(--scene-surface) 92%, transparent);
+  border: 1px solid var(--scene-line);
   padding: 2px 9px;
   border-radius: 6px;
 }
@@ -58,8 +58,8 @@
   transform: translate(-100%, -50%);
   font-size: 12.5px;
   font-weight: 650;
-  color: #25302c;
-  background: #fcfcfad9;
+  color: var(--scene-ink);
+  background: color-mix(in oklab, var(--scene-surface) 86%, transparent);
   padding: 1px 5px;
   border-radius: 4px;
 }
@@ -73,38 +73,39 @@
   text-shadow: none;
 }
 .wiki-inference-label.value.muted {
-  color: #5b6763;
+  color: var(--scene-muted);
   font-weight: 550;
   text-shadow: none;
 }
 .wiki-inference-label.value[data-zero="true"] {
-  color: #6b7672;
+  color: var(--scene-muted);
   font-weight: 550;
 }
 .wiki-inference-label.unit {
   color: white;
   font-size: 13px;
   font-weight: 700;
-  background: rgba(23, 33, 31, 0.68);
+  background: rgba(23, 33, 31, 0.78);
+  border: 1px solid color-mix(in oklab, var(--scene-line) 55%, transparent);
   padding: 2px 7px;
   border-radius: 4px;
 }
 .wiki-inference-label.equation {
   padding: 6px 13px;
-  background: #fbfaf6f2;
-  border: 1px solid #dcd8ce;
+  background: color-mix(in oklab, var(--scene-paper) 95%, transparent);
+  border: 1px solid var(--scene-line);
   border-radius: 6px;
   font-size: 13.5px;
   font-weight: 600;
-  color: #1b2421;
+  color: var(--scene-ink);
 }
 .wiki-inference-label.status {
   font-size: 13px;
   font-weight: 600;
-  color: #2b3834;
+  color: var(--scene-ink);
 }
 .wiki-inference-label.status[data-free="true"] {
-  color: #6c7571;
+  color: var(--scene-muted);
 }
 .wiki-inference-label.fraction {
   font-size: 19px;
@@ -114,19 +115,19 @@
 .wiki-inference-label.rank-pill {
   font-size: 12.5px;
   font-weight: 700;
-  color: #17211f;
-  background: #fbfaf6f5;
-  border: 1.5px solid #2c3836;
+  color: var(--scene-ink);
+  background: color-mix(in oklab, var(--scene-surface) 96%, transparent);
+  border: 1.5px solid var(--scene-muted);
   padding: 2px 9px;
   border-radius: 999px;
   font-variant-numeric: tabular-nums lining-nums;
-  box-shadow: 0 2px 6px rgba(23, 33, 31, 0.06);
+  box-shadow: 0 2px 6px color-mix(in oklab, var(--scene-ink) 8%, transparent);
 }
 .wiki-inference-label.subhead {
   font-size: 11.5px;
   font-weight: 650;
-  color: #3b4945;
-  background: #fbfaf6e6;
+  color: var(--scene-muted);
+  background: color-mix(in oklab, var(--scene-paper) 90%, transparent);
   padding: 1px 5px;
   border-radius: 4px;
   font-variant-numeric: tabular-nums lining-nums;
@@ -134,9 +135,9 @@
 .wiki-inference-label.operator {
   font-size: 16px;
   font-weight: 750;
-  color: #17211f;
-  background: #fbfaf6f2;
-  border: 1px solid #cfc9bc;
+  color: var(--scene-ink);
+  background: color-mix(in oklab, var(--scene-surface) 95%, transparent);
+  border: 1px solid var(--scene-line);
   padding: 0 5px;
   border-radius: 4px;
 }
@@ -152,10 +153,10 @@
   gap: 7px;
   padding: 9px 7px;
   border: 0;
-  border-bottom: 1px solid #e2dfd5;
+  border-bottom: 1px solid var(--scene-line);
   border-radius: 4px 4px 0 0;
   background: transparent;
-  color: #626d68;
+  color: var(--scene-muted);
   font: inherit;
   font-size: 13px;
   text-align: left;
@@ -166,13 +167,13 @@
   opacity: 0.72;
 }
 .wiki-inference-chapters button[aria-pressed="true"] {
-  color: #1b5748;
-  border-color: #286151;
-  background: #eaf3ef;
+  color: var(--color-reader-accent);
+  border-color: var(--color-reader-accent);
+  background: color-mix(in oklab, var(--color-reader-accent) 14%, var(--scene-surface));
   font-weight: 650;
 }
 .wiki-inference-eyebrow {
-  color: #66716d;
+  color: var(--scene-muted);
   font-size: 11px;
   letter-spacing: 0.1em;
 }
@@ -181,24 +182,24 @@
   font-size: 22px;
   line-height: 1.4;
   letter-spacing: -0.025em;
-  color: #17211f;
+  color: var(--scene-ink);
 }
 .wiki-inference-readout p {
   margin: 10px 0;
   font-size: 14px;
   line-height: 1.85;
-  color: #35413d;
+  color: var(--scene-ink);
 }
 .wiki-inference-current {
   min-height: 225px;
 }
 .wiki-inference-ledger {
   padding-top: 18px;
-  border-top: 1px solid #e2dfd5;
+  border-top: 1px solid var(--scene-line);
 }
 .wiki-inference-ledger strong {
   font-size: 14px;
-  color: #17211f;
+  color: var(--scene-ink);
 }
 .wiki-inference-readout dl {
   margin: 14px 0;
@@ -208,16 +209,16 @@
   justify-content: space-between;
   gap: 10px;
   padding: 9px 0;
-  border-bottom: 1px solid #ece9df;
+  border-bottom: 1px solid var(--scene-line);
   font-size: 13px;
 }
 .wiki-inference-readout dt {
-  color: #66716d;
+  color: var(--scene-muted);
 }
 .wiki-inference-readout dd {
   margin: 0;
   text-align: right;
-  color: #1b2421;
+  color: var(--scene-ink);
   font-variant-numeric: tabular-nums lining-nums;
 }
 .wiki-inference-readout .wiki-inference-number {
@@ -229,7 +230,7 @@
 .wiki-inference-vector {
   font-variant-numeric: tabular-nums lining-nums;
   font-weight: 650;
-  color: #1f5f4e;
+  color: var(--color-reader-accent);
 }
 .wiki-inference-share {
   display: flex;
@@ -260,38 +261,39 @@
 }
 .wiki-inference-part span {
   font-size: 12px;
-  color: #66716d;
+  color: var(--scene-muted);
 }
 .wiki-inference-part b {
   font-size: 21px;
   font-weight: 500;
+  color: var(--scene-ink);
 }
 .wiki-inference-part small {
   font-size: 12px;
-  color: #66716d;
+  color: var(--scene-muted);
 }
 .wiki-inference-readout .wiki-inference-outcome {
   padding-left: 12px;
-  border-left: 2px solid #286151;
+  border-left: 2px solid var(--color-reader-accent);
   margin-top: 20px;
-  color: #2a463d;
+  color: var(--scene-ink);
 }
 .wiki-inference-readout details {
-  border-top: 1px solid #e2dfd5;
+  border-top: 1px solid var(--scene-line);
   margin-top: 20px;
   padding-top: 14px;
   font-size: 13px;
 }
 .wiki-inference-readout summary {
   cursor: pointer;
-  color: #4b5a55;
+  color: var(--scene-muted);
 }
 .wiki-inference-readout.wiki-cache-readout {
   display: block;
 }
 .wiki-cache-readout .wiki-cache-premise {
   margin: 0 0 24px;
-  color: #4f5d58;
+  color: var(--scene-muted);
 }
 .wiki-cache-steps {
   list-style: none;
@@ -309,14 +311,14 @@
   border: 0;
   padding: 9px 0;
   background: transparent;
-  color: #66716d;
+  color: var(--scene-muted);
   text-align: left;
   font: inherit;
   font-size: 14px;
   cursor: pointer;
 }
 .wiki-cache-steps button[aria-pressed="true"] {
-  color: #1b2421;
+  color: var(--scene-ink);
   font-weight: 650;
 }
 .wiki-cache-steps span {
@@ -324,17 +326,17 @@
   place-items: center;
   width: 25px;
   height: 25px;
-  border: 1px solid #d8d5ca;
+  border: 1px solid var(--scene-line);
   border-radius: 50%;
   font-size: 12px;
 }
 .wiki-cache-steps :where([aria-pressed="true"]) span {
-  background: #286151;
-  border-color: #286151;
-  color: white;
+  background: var(--color-reader-accent);
+  border-color: var(--color-reader-accent);
+  color: var(--color-ink-inverse);
 }
 .wiki-cache-current {
-  border-top: 1px solid #e2dfd5;
+  border-top: 1px solid var(--scene-line);
   padding-top: 22px;
   min-height: 220px;
 }
@@ -342,6 +344,7 @@
   margin: 0 0 12px;
   font-size: 22px;
   line-height: 1.45;
+  color: var(--scene-ink);
 }
 .wiki-cache-count {
   display: flex;
@@ -354,28 +357,28 @@
   place-items: center;
   width: 38px;
   height: 34px;
-  border-bottom: 2px solid #e2dfd5;
-  color: #626d68;
+  border-bottom: 2px solid var(--scene-line);
+  color: var(--scene-muted);
 }
 .wiki-cache-count [data-selected] {
-  background: #eaf3ef;
-  border-color: #286151;
-  color: #1b2421;
+  background: color-mix(in oklab, var(--color-reader-accent) 16%, var(--scene-surface));
+  border-color: var(--color-reader-accent);
+  color: var(--scene-ink);
   font-weight: 700;
 }
 .wiki-cache-count small {
   width: 100%;
-  color: #626d68;
+  color: var(--scene-muted);
 }
 .wiki-cache-readout .wiki-cache-answer {
   padding-left: 12px;
-  border-left: 2px solid #286151;
+  border-left: 2px solid var(--color-reader-accent);
   margin-top: 26px;
-  color: #2a463d;
+  color: var(--scene-ink);
 }
 .wiki-cache-owners b {
   font-size: 32px;
-  color: #82547b;
+  color: var(--color-comm-ink, #82547b);
 }
 .wiki-scene[data-kind="inference-mechanism"] .wiki-scene-workbench[data-expanded] .wiki-scene-canvas {
   height: calc(100vh - 155px);
@@ -386,7 +389,7 @@
   }
   .wiki-scene[data-kind="inference-mechanism"] .wiki-scene-explanation {
     border-left: 0;
-    border-top: 1px solid #e2dfd5;
+    border-top: 1px solid var(--scene-line);
   }
   .wiki-inference-readout {
     display: grid;

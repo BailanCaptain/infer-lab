@@ -1,4 +1,4 @@
-import { type KeyboardEvent, useId, useMemo, useState } from "react";
+import { type KeyboardEvent, type PointerEvent, useId, useMemo, useRef, useState } from "react";
 import { eduBtnStyle, type InteractiveDiagramProps, WikiEduSandboxShell } from "./WikiEduSandboxShell";
 
 export const CHUNKED_BUDGET_OPTIONS = [512, 1024, 2048, 4096] as const;
@@ -92,6 +92,29 @@ export function computeChunkedPrefillPlan(
 
 /** 固定共享时间轴标尺：按最薄预算 (512) + 32 并发 + K=3 的最慢 TTFT 封顶，保证调小预算时首字点真实右移 */
 const FIXED_AXIS_REF_UNITS = computeChunkedPrefillPlan(512, 32, 3).totalTtftUnits;
+const GANTT_AXIS_X0 = 84;
+const GANTT_AXIS_W = 640;
+
+/** 根据甘特轨拖拽横坐标吸附到最近的单步批预算档位（512 / 1024 / 2048 / 4096）。 */
+export function resolveChunkedBudgetFromGanttX(
+  svgX: number,
+  decodeConcurrency: DecodeConcurrencyOption,
+  specDraftK: SpecDraftOption,
+): ChunkedBudgetOption {
+  let bestBudget: ChunkedBudgetOption = CHUNKED_BUDGET_OPTIONS[0];
+  let bestDist = Number.POSITIVE_INFINITY;
+  for (const opt of CHUNKED_BUDGET_OPTIONS) {
+    const p = computeChunkedPrefillPlan(opt, decodeConcurrency, specDraftK);
+    const firstEndX =
+      GANTT_AXIS_X0 + Math.min(1, p.slices[0]!.stepCostUnits / FIXED_AXIS_REF_UNITS) * GANTT_AXIS_W;
+    const dist = Math.abs(svgX - firstEndX);
+    if (dist < bestDist) {
+      bestDist = dist;
+      bestBudget = opt;
+    }
+  }
+  return bestBudget;
+}
 
 export interface ChunkedPrefillInteractiveProps extends InteractiveDiagramProps {
   readonly initialMode?: ChunkedDiagramMode | undefined;
@@ -117,6 +140,8 @@ export function ChunkedPrefillInteractive({
   const [decodeConcurrency, setDecodeConcurrency] =
     useState<DecodeConcurrencyOption>(initialDecodeConcurrency);
   const [specDraftK, setSpecDraftK] = useState<SpecDraftOption>(initialSpecDraftK);
+  const [draggingCut, setDraggingCut] = useState(false);
+  const svgRef = useRef<SVGSVGElement | null>(null);
   const sliderId = useId();
   const plan = useMemo(
     () => computeChunkedPrefillPlan(budget, decodeConcurrency, specDraftK),
@@ -175,8 +200,8 @@ export function ChunkedPrefillInteractive({
   const colGap = plan.chunkCount > 8 ? 4 : 8;
   const slotTotalW = 800;
   const colW = (slotTotalW - (plan.chunkCount - 1) * colGap) / plan.chunkCount;
-  const axisX0 = 84;
-  const axisW = 640;
+  const axisX0 = GANTT_AXIS_X0;
+  const axisW = GANTT_AXIS_W;
   let accUnits = 0;
   const timeSegments = plan.slices.map((s) => {
     const x0 = axisX0 + (accUnits / FIXED_AXIS_REF_UNITS) * axisW;
@@ -184,7 +209,57 @@ export function ChunkedPrefillInteractive({
     const x1 = axisX0 + Math.min(1, accUnits / FIXED_AXIS_REF_UNITS) * axisW;
     return { slice: s, x0, x1, w: Math.max(4, x1 - x0) };
   });
+  const firstStepEndX = timeSegments[0]?.x1 ?? axisX0;
   const endX = timeSegments[timeSegments.length - 1]?.x1 ?? axisX0;
+
+  const clientXToSvgX = (clientX: number): number => {
+    const svg = svgRef.current;
+    if (!svg) return firstStepEndX;
+    const ctm = typeof svg.getScreenCTM === "function" ? svg.getScreenCTM() : null;
+    if (ctm && ctm.a !== 0) return (clientX - ctm.e) / ctm.a;
+    const rect = svg.getBoundingClientRect();
+    return rect.width > 0 ? ((clientX - rect.left) / rect.width) * 840 : firstStepEndX;
+  };
+
+  const applyDraggedCut = (clientX: number) => {
+    const nextBudget = resolveChunkedBudgetFromGanttX(clientXToSvgX(clientX), decodeConcurrency, specDraftK);
+    applyBudget(nextBudget);
+  };
+
+  const handleCutPointerDown = (event: PointerEvent<SVGGElement>) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setDraggingCut(true);
+    applyDraggedCut(event.clientX);
+  };
+
+  const handleCutPointerMove = (event: PointerEvent<SVGGElement>) => {
+    if (!draggingCut) return;
+    event.preventDefault();
+    applyDraggedCut(event.clientX);
+  };
+
+  const handleCutPointerEnd = (event: PointerEvent<SVGGElement>) => {
+    if (!draggingCut) return;
+    setDraggingCut(false);
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+  };
+
+  const handleCutKeyDown = (event: KeyboardEvent<SVGGElement>) => {
+    let nextIdx: number | null = null;
+    if (event.key === "ArrowRight" || event.key === "ArrowUp") nextIdx = Math.min(3, budgetIdx + 1);
+    else if (event.key === "ArrowLeft" || event.key === "ArrowDown") nextIdx = Math.max(0, budgetIdx - 1);
+    else if (event.key === "Home") nextIdx = 0;
+    else if (event.key === "End") nextIdx = 3;
+    if (nextIdx !== null) {
+      event.preventDefault();
+      event.stopPropagation();
+      applyBudget(CHUNKED_BUDGET_OPTIONS[nextIdx]!);
+    }
+  };
 
   return (
     <WikiEduSandboxShell
@@ -348,6 +423,7 @@ export function ChunkedPrefillInteractive({
     >
       <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
         <svg
+          ref={svgRef}
           viewBox="0 0 840 246"
           width="840"
           height="246"
@@ -365,7 +441,7 @@ export function ChunkedPrefillInteractive({
               markerHeight="6"
               orient="auto"
             >
-              <path d="M0,1 L9,5 L0,9 z" fill="#e85b32" />
+              <path d="M0,1 L9,5 L0,9 z" fill="var(--color-accent)" />
             </marker>
           </defs>
 
@@ -375,14 +451,14 @@ export function ChunkedPrefillInteractive({
             width="820"
             height="114"
             rx="9"
-            fill="#fbfaf6"
-            stroke="#d8d8cf"
+            fill="var(--color-surface)"
+            stroke="var(--color-line)"
             strokeWidth="1.3"
           />
-          <text x="20" y="28" fontSize="12.5" fontWeight="700" fill="#17211f">
+          <text x="20" y="28" fontSize="12.5" fontWeight="700" fill="var(--color-ink)">
             ① 上轨：每步批预算槽位（Decode 优先 + Prefill + 剩余空槽）
           </text>
-          <text x="820" y="28" textAnchor="end" fontSize="12" fontWeight="700" fill="#4c65b6">
+          <text x="820" y="28" textAnchor="end" fontSize="12" fontWeight="700" fill="var(--color-kv-ink)">
             {`B=${plan.budget} · 共 ${plan.chunkCount} 步`}
           </text>
 
@@ -397,16 +473,24 @@ export function ChunkedPrefillInteractive({
             const slackH = Math.max(0, boxH - decH - prefH);
             return (
               <g key={s.stepIndex}>
-                {slackH > 0 && <rect x={x} y={boxY} width={colW} height={slackH} fill="#ece9df" />}
+                {slackH > 0 && (
+                  <rect x={x} y={boxY} width={colW} height={slackH} fill="var(--color-surface-sunken)" />
+                )}
                 <rect
                   x={x}
                   y={boxY + slackH}
                   width={colW}
                   height={prefH}
-                  fill={isDecodeStalled && idx === 0 ? "#fff0e9" : "#e8edff"}
+                  fill={isDecodeStalled && idx === 0 ? "var(--color-accent-soft)" : "var(--color-kv-soft)"}
                 />
                 {decH > 0 && (
-                  <rect x={x} y={boxY + slackH + prefH} width={colW} height={decH} fill="#ddf4ef" />
+                  <rect
+                    x={x}
+                    y={boxY + slackH + prefH}
+                    width={colW}
+                    height={decH}
+                    fill="var(--color-token-soft)"
+                  />
                 )}
                 <rect
                   x={x}
@@ -415,21 +499,35 @@ export function ChunkedPrefillInteractive({
                   height={boxH}
                   rx="5"
                   fill="none"
-                  stroke={s.emitsFirstToken ? "#e85b32" : "#4c65b6"}
+                  stroke={s.emitsFirstToken ? "var(--color-accent)" : "var(--color-kv)"}
                   strokeWidth={s.emitsFirstToken ? "1.8" : "1.3"}
                 />
                 {colW >= 42 && (
                   <>
-                    <text x={cx} y="62" textAnchor="middle" fontSize="12" fontWeight="700" fill="#17211f">
+                    <text
+                      x={cx}
+                      y="62"
+                      textAnchor="middle"
+                      fontSize="12"
+                      fontWeight="700"
+                      fill="var(--color-ink)"
+                    >
                       {`S${s.stepIndex}`}
                     </text>
-                    <text x={cx} y="83" textAnchor="middle" fontSize="12" fontWeight="700" fill="#4c65b6">
+                    <text
+                      x={cx}
+                      y="83"
+                      textAnchor="middle"
+                      fontSize="12"
+                      fontWeight="700"
+                      fill="var(--color-kv-ink)"
+                    >
                       {`${s.prefillTokens}`}
                     </text>
                   </>
                 )}
                 {colW >= 54 && (
-                  <text x={cx} y="112" textAnchor="middle" fontSize="12" fill="#66716d">
+                  <text x={cx} y="112" textAnchor="middle" fontSize="12" fill="var(--color-ink-muted)">
                     {plan.chunkCount <= 4 ? `D${s.decodeTokens}·余${slack}` : `D${s.decodeTokens}`}
                   </text>
                 )}
@@ -443,12 +541,12 @@ export function ChunkedPrefillInteractive({
             width="820"
             height="108"
             rx="9"
-            fill="#fbfaf6"
-            stroke="#d8d8cf"
-            strokeWidth="1.3"
+            fill="var(--color-surface)"
+            stroke={isDecodeStalled ? "var(--color-accent)" : "var(--color-line)"}
+            strokeWidth={isDecodeStalled ? "1.6" : "1.3"}
           />
-          <text x="20" y="150" fontSize="12.5" fontWeight="700" fill="#17211f">
-            ② 下轨：统一标尺模拟耗时轴（调小预算 → 绿色步变窄更顺，橙色首字点真实右移）
+          <text x="20" y="150" fontSize="12.5" fontWeight="700" fill="var(--color-ink)">
+            ② 下轨：统一标尺模拟耗时轴 · 拖拽首步预算切割边界
           </text>
           <text
             x="820"
@@ -456,7 +554,7 @@ export function ChunkedPrefillInteractive({
             textAnchor="end"
             fontSize="12"
             fontWeight="700"
-            fill={isDecodeStalled ? "#b54237" : "#087f73"}
+            fill={isDecodeStalled ? "var(--color-accent)" : "var(--color-token)"}
           >
             {hasDecodeUsers ? `峰值步成本 ${plan.peakStepUnits}` : "老请求 ITL 无样本"}
           </text>
@@ -466,12 +564,12 @@ export function ChunkedPrefillInteractive({
             y1="231"
             x2={axisX0 + axisW}
             y2="231"
-            stroke="#d8d8cf"
+            stroke="var(--color-line)"
             strokeWidth="1.2"
             strokeDasharray="4 3"
           />
 
-          <text x="20" y="181" fontSize="12" fontWeight="700" fill="#17211f">
+          <text x="20" y="181" fontSize="12" fontWeight="700" fill="var(--color-ink)">
             老请求
           </text>
           {!hasDecodeUsers ? (
@@ -482,8 +580,8 @@ export function ChunkedPrefillInteractive({
                 width={Math.max(180, endX - axisX0)}
                 height="26"
                 rx="5"
-                fill="#ece9df"
-                stroke="#d8d8cf"
+                fill="var(--color-surface-sunken)"
+                stroke="var(--color-line)"
                 strokeDasharray="5 3"
               />
               <text
@@ -491,7 +589,7 @@ export function ChunkedPrefillInteractive({
                 y="181"
                 textAnchor="middle"
                 fontSize="12"
-                fill="#66716d"
+                fill="var(--color-ink-muted)"
               >
                 D = 0：无在跑老请求（ITL 无样本）
               </text>
@@ -508,21 +606,32 @@ export function ChunkedPrefillInteractive({
                       width={w}
                       height="26"
                       rx="4"
-                      fill={highCost ? "#fff0e9" : "#ddf4ef"}
-                      stroke={highCost ? "#b54237" : "#087f73"}
+                      fill={highCost ? "var(--color-accent-soft)" : "var(--color-token-soft)"}
+                      stroke={highCost ? "var(--color-accent)" : "var(--color-token)"}
                       strokeWidth="1.3"
                     />
-                    <circle cx={x1} cy="176" r="4" fill={highCost ? "#b54237" : "#087f73"} />
+                    <circle
+                      cx={x1}
+                      cy="176"
+                      r="4"
+                      fill={highCost ? "var(--color-accent)" : "var(--color-token)"}
+                    />
                   </g>
                 );
               })}
-              <text x={Math.min(754, endX + 10)} y="181" fontSize="12" fontWeight="700" fill="#087f73">
+              <text
+                x={Math.min(754, endX + 10)}
+                y="181"
+                fontSize="12"
+                fontWeight="700"
+                fill="var(--color-token)"
+              >
                 吐字点
               </text>
             </g>
           )}
 
-          <text x="20" y="220" fontSize="12" fontWeight="700" fill="#17211f">
+          <text x="20" y="220" fontSize="12" fontWeight="700" fill="var(--color-ink)">
             新长文
           </text>
           {timeSegments.map(({ slice, x0, w }) => (
@@ -533,8 +642,8 @@ export function ChunkedPrefillInteractive({
                 width={w}
                 height="26"
                 rx="4"
-                fill={slice.emitsFirstToken ? "#fff0e9" : "#e8edff"}
-                stroke={slice.emitsFirstToken ? "#e85b32" : "#4c65b6"}
+                fill={slice.emitsFirstToken ? "var(--color-accent-soft)" : "var(--color-kv-soft)"}
+                stroke={slice.emitsFirstToken ? "var(--color-accent)" : "var(--color-kv)"}
                 strokeWidth="1.4"
               />
               {w >= 54 && (
@@ -544,7 +653,7 @@ export function ChunkedPrefillInteractive({
                   textAnchor="middle"
                   fontSize="12"
                   fontWeight="700"
-                  fill="#17211f"
+                  fill="var(--color-ink)"
                 >
                   {`${slice.stepCostUnits}`}
                 </text>
@@ -556,13 +665,72 @@ export function ChunkedPrefillInteractive({
             y1="215"
             x2={Math.min(746, endX + 18)}
             y2="215"
-            stroke="#e85b32"
+            stroke="var(--color-accent)"
             strokeWidth="1.8"
             markerEnd={`url(#${mFirstTok})`}
           />
-          <text x={Math.min(754, endX + 24)} y="220" fontSize="12" fontWeight="700" fill="#e85b32">
+          <text
+            x={Math.min(754, endX + 24)}
+            y="220"
+            fontSize="12"
+            fontWeight="700"
+            fill="var(--color-accent)"
+          >
             {`首字S${plan.chunkCount}`}
           </text>
+
+          <g
+            className="wiki-tank-drag-handle"
+            style={{ cursor: "ew-resize" }}
+            role="slider"
+            tabIndex={0}
+            data-testid="chunked-budget-drag-handle"
+            data-dragging={draggingCut ? "true" : "false"}
+            data-tension={isDecodeStalled ? "true" : "false"}
+            aria-label="左右拖拽首步批预算切割边界调节 max_num_batched_tokens"
+            aria-orientation="horizontal"
+            aria-valuemin={CHUNKED_BUDGET_OPTIONS[0]}
+            aria-valuemax={CHUNKED_BUDGET_OPTIONS[CHUNKED_BUDGET_OPTIONS.length - 1]}
+            aria-valuenow={plan.budget}
+            aria-valuetext={`批预算 ${plan.budget} tokens，切分 ${plan.chunkCount} 步`}
+            onPointerDown={handleCutPointerDown}
+            onPointerMove={handleCutPointerMove}
+            onPointerUp={handleCutPointerEnd}
+            onPointerCancel={handleCutPointerEnd}
+            onKeyDown={handleCutKeyDown}
+          >
+            <rect x={firstStepEndX - 14} y="156" width="28" height="78" fill="transparent" />
+            <line
+              x1={firstStepEndX}
+              y1="158"
+              x2={firstStepEndX}
+              y2="234"
+              stroke={isDecodeStalled ? "var(--color-accent)" : "var(--color-reader-accent)"}
+              strokeWidth={draggingCut ? "2.6" : "2"}
+              strokeDasharray={draggingCut ? undefined : "4 2"}
+            />
+            <rect
+              className="wiki-tank-handle-pill"
+              x={Math.min(726, Math.max(88, firstStepEndX - 42))}
+              y="186"
+              width="84"
+              height="20"
+              rx="10"
+              fill={isDecodeStalled ? "var(--color-accent)" : "var(--color-reader-accent)"}
+              stroke="var(--color-surface-elevated)"
+              strokeWidth="1.4"
+            />
+            <text
+              x={Math.min(768, Math.max(130, firstStepEndX))}
+              y="200"
+              textAnchor="middle"
+              fontSize="12"
+              fontWeight="700"
+              fill="var(--color-ink-inverse)"
+            >
+              {`↔ B=${plan.budget}`}
+            </text>
+          </g>
         </svg>
 
         <div className="wiki-edu-dual-grid">

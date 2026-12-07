@@ -31,7 +31,11 @@ function RequestReadoutContent({ state: s, sizing = false }: { state: RequestSta
   const received = stream?.clientText ?? (s.returned.length ? "先" : "");
   const transfer = requestTransfer(s.section, s.phase);
   return (
-    <section className="wiki-request-readout" aria-label="R1 实时数据">
+    <section
+      className="wiki-request-readout"
+      aria-label="R1 实时数据"
+      style={{ fontVariantNumeric: "tabular-nums" }}
+    >
       <div className="wiki-request-transfer">
         <strong>{transfer.title}</strong>
         <p>{transfer.detail}</p>

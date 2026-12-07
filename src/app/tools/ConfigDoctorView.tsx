@@ -246,7 +246,7 @@ const UPGRADE_SEVERITY_META: Readonly<
     short: "硬阻断",
     cardCls: "is-error",
     borderColor: "var(--color-danger)",
-    targetBg: "color-mix(in srgb, var(--color-danger) 8%, var(--color-surface-elevated))",
+    targetBg: "color-mix(in srgb, var(--color-danger-soft) 72%, var(--color-surface-elevated))",
   },
   "silent-noop": {
     label: "静默零读取 silent-noop",
@@ -305,31 +305,165 @@ function isConcreteModelHintKey(val: string | undefined): val is Exclude<ModelHi
   );
 }
 
+interface InlineDiffToken {
+  readonly text: string;
+  readonly changed: boolean;
+}
+
+function diffInlineCliTokens(
+  delLine: string,
+  addLine: string,
+): { delTokens: InlineDiffToken[]; addTokens: InlineDiffToken[] } {
+  const a = delLine.split(/(\s+)/);
+  const b = addLine.split(/(\s+)/);
+  if (a.length * b.length > 2400) {
+    return {
+      delTokens: [{ text: delLine, changed: true }],
+      addTokens: [{ text: addLine, changed: true }],
+    };
+  }
+  const m = a.length;
+  const n = b.length;
+  const dp: Uint16Array[] = Array.from({ length: m + 1 }, () => new Uint16Array(n + 1));
+  for (let i = m - 1; i >= 0; i -= 1) {
+    const row = dp[i]!;
+    const nextRow = dp[i + 1]!;
+    for (let j = n - 1; j >= 0; j -= 1) {
+      row[j] = a[i] === b[j] ? (nextRow[j + 1] ?? 0) + 1 : Math.max(nextRow[j] ?? 0, row[j + 1] ?? 0);
+    }
+  }
+  const delTokens: InlineDiffToken[] = [];
+  const addTokens: InlineDiffToken[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < m && j < n) {
+    if (a[i] === b[j]) {
+      delTokens.push({ text: a[i]!, changed: false });
+      addTokens.push({ text: b[j]!, changed: false });
+      i += 1;
+      j += 1;
+    } else if ((dp[i + 1]?.[j] ?? 0) >= (dp[i]?.[j + 1] ?? 0)) {
+      delTokens.push({ text: a[i]!, changed: a[i]!.trim().length > 0 });
+      i += 1;
+    } else {
+      addTokens.push({ text: b[j]!, changed: b[j]!.trim().length > 0 });
+      j += 1;
+    }
+  }
+  while (i < m) {
+    delTokens.push({ text: a[i]!, changed: a[i]!.trim().length > 0 });
+    i += 1;
+  }
+  while (j < n) {
+    addTokens.push({ text: b[j]!, changed: b[j]!.trim().length > 0 });
+    j += 1;
+  }
+  return { delTokens, addTokens };
+}
+
 function CommandDiffPreview({
   lines,
   testId,
+  copyText,
+  copyTestId,
+  copyLabel = "一键复制推荐处方",
 }: {
   lines: readonly CommandDiffLine[];
   testId?: string | undefined;
+  copyText?: string | undefined;
+  copyTestId?: string | undefined;
+  copyLabel?: string | undefined;
 }) {
+  const [copied, setCopied] = useState(false);
   if (lines.length === 0) return null;
+
+  const pairedTokens = new Map<number, InlineDiffToken[]>();
+  for (let idx = 0; idx < lines.length - 1; idx += 1) {
+    const cur = lines[idx]!;
+    const nxt = lines[idx + 1]!;
+    if (cur.kind === "del" && nxt.kind === "add" && !pairedTokens.has(idx)) {
+      const { delTokens, addTokens } = diffInlineCliTokens(cur.text, nxt.text);
+      pairedTokens.set(idx, delTokens);
+      pairedTokens.set(idx + 1, addTokens);
+    }
+  }
+
   const seenCounts = new Map<string, number>();
+  const handleCopy = async () => {
+    if (!copyText) return;
+    const ok = await copyTextToClipboard(copyText);
+    if (ok) {
+      setCopied(true);
+      if (typeof window !== "undefined") {
+        window.setTimeout(() => setCopied(false), 1600);
+      }
+    }
+  };
+
   return (
-    <pre className="wt-diff-box" data-testid={testId}>
-      {lines.map((line) => {
-        const prefix = line.kind === "del" ? "- " : line.kind === "add" ? "+ " : "  ";
-        const cls = line.kind === "del" ? "wt-diff-del" : line.kind === "add" ? "wt-diff-add" : "wt-diff-ctx";
-        const baseKey = `${line.kind}:${line.text}`;
-        const occ = seenCounts.get(baseKey) ?? 0;
-        seenCounts.set(baseKey, occ + 1);
-        return (
-          <span key={`${baseKey}#${occ}`} className={`wt-diff-line ${cls}`}>
-            {prefix}
-            {line.text}
+    <div className="wt-doc-rx-wrap">
+      <div className="wt-doc-rx-bar">
+        <div className="wt-doc-rx-legend">
+          <span className="wt-doc-rx-pill is-del">− 原始冲突 / 静默失效</span>
+          <span className="wt-doc-rx-arrow" aria-hidden="true">
+            →
           </span>
-        );
-      })}
-    </pre>
+          <span className="wt-doc-rx-pill is-add">+ 安全推荐处方</span>
+        </div>
+        {copyText && (
+          <button
+            type="button"
+            className="wt-doc-compact-btn"
+            data-testid={copyTestId ?? "doctor-copy-prescription"}
+            onClick={() => void handleCopy()}
+          >
+            {copied ? "已复制推荐处方 ✓" : copyLabel}
+          </button>
+        )}
+      </div>
+      <pre className="wt-doc-rx-box" data-testid={testId}>
+        {lines.map((line, idx) => {
+          const prefix = line.kind === "del" ? "- " : line.kind === "add" ? "+ " : "  ";
+          const tokens = pairedTokens.get(idx);
+          const cls =
+            line.kind === "del"
+              ? `is-del${tokens ? "" : " is-whole"}`
+              : line.kind === "add"
+                ? "is-add"
+                : "is-ctx";
+          const baseKey = `${line.kind}:${line.text}`;
+          const occ = seenCounts.get(baseKey) ?? 0;
+          seenCounts.set(baseKey, occ + 1);
+          const lineKey = `${baseKey}#${occ}`;
+          const tokCounts = new Map<string, number>();
+          return (
+            <span key={lineKey} className={`wt-doc-rx-line ${cls}`}>
+              {prefix}
+              {tokens
+                ? tokens.map((tok) => {
+                    const tokBase = `${lineKey}:${tok.changed ? "1" : "0"}:${tok.text}`;
+                    const tokOcc = tokCounts.get(tokBase) ?? 0;
+                    tokCounts.set(tokBase, tokOcc + 1);
+                    const tokKey = `${tokBase}#${tokOcc}`;
+                    if (!tok.changed) {
+                      return <span key={tokKey}>{tok.text}</span>;
+                    }
+                    return line.kind === "del" ? (
+                      <del key={tokKey} className="wt-doc-rx-tok-del">
+                        {tok.text}
+                      </del>
+                    ) : (
+                      <ins key={tokKey} className="wt-doc-rx-tok-add">
+                        {tok.text}
+                      </ins>
+                    );
+                  })
+                : line.text}
+            </span>
+          );
+        })}
+      </pre>
+    </div>
   );
 }
 
@@ -365,7 +499,13 @@ function SafeAutofixDiffCard({
             </li>
           ))}
         </ul>
-        <CommandDiffPreview lines={singlePlan.diffLines} testId="doctor-safe-autofix-diff" />
+        <CommandDiffPreview
+          lines={singlePlan.diffLines}
+          testId="doctor-safe-autofix-diff"
+          copyText={singlePlan.fixedCommand}
+          copyTestId="doctor-copy-safe-fix"
+          copyLabel="一键复制安全处方"
+        />
         <p className="wt-doc-diff-note">
           仅修改上述确定性 [C] 冲突项，保留健康参数、Docker 包装、&amp;&amp;
           链、注释及未知参数；套用后支持一键撤销。
@@ -401,13 +541,25 @@ function SafeAutofixDiffCard({
         {pdPlan.prefill.hasChanges && (
           <>
             <div className="wt-doc-diff-scope-label">Prefill Diff</div>
-            <CommandDiffPreview lines={pdPlan.prefill.diffLines} testId="doctor-safe-autofix-diff-prefill" />
+            <CommandDiffPreview
+              lines={pdPlan.prefill.diffLines}
+              testId="doctor-safe-autofix-diff-prefill"
+              copyText={pdPlan.prefill.fixedCommand}
+              copyTestId="doctor-copy-safe-fix-prefill"
+              copyLabel="复制 Prefill 处方"
+            />
           </>
         )}
         {pdPlan.decode.hasChanges && (
           <>
             <div className="wt-doc-diff-scope-label">Decode Diff</div>
-            <CommandDiffPreview lines={pdPlan.decode.diffLines} testId="doctor-safe-autofix-diff-decode" />
+            <CommandDiffPreview
+              lines={pdPlan.decode.diffLines}
+              testId="doctor-safe-autofix-diff-decode"
+              copyText={pdPlan.decode.fixedCommand}
+              copyTestId="doctor-copy-safe-fix-decode"
+              copyLabel="复制 Decode 处方"
+            />
           </>
         )}
         <p className="wt-doc-diff-note">
@@ -751,7 +903,13 @@ function UpgradeRadarPanel({
               </div>
               {report.recommendedSingleCommand && (
                 <>
-                  <CommandDiffPreview lines={singleDiff} testId="doctor-upgrade-diff-single" />
+                  <CommandDiffPreview
+                    lines={singleDiff}
+                    testId="doctor-upgrade-diff-single"
+                    copyText={report.recommendedSingleCommand}
+                    copyTestId="doctor-upgrade-copy-single"
+                    copyLabel="一键复制升级处方"
+                  />
                   <details className="wt-doc-collapsible">
                     <summary className="wt-doc-collapsible-summary">
                       <span className="wt-doc-collapsible-summary-meta">展开查看完整目标命令草稿</span>
@@ -779,13 +937,25 @@ function UpgradeRadarPanel({
                   {prefillDiff.length > 0 && (
                     <>
                       <div className="wt-doc-diff-scope-label">Prefill 升级 Diff</div>
-                      <CommandDiffPreview lines={prefillDiff} testId="doctor-upgrade-diff-prefill" />
+                      <CommandDiffPreview
+                        lines={prefillDiff}
+                        testId="doctor-upgrade-diff-prefill"
+                        copyText={report.recommendedPdCommands.prefillCommand}
+                        copyTestId="doctor-upgrade-copy-prefill"
+                        copyLabel="复制 Prefill 处方"
+                      />
                     </>
                   )}
                   {decodeDiff.length > 0 && (
                     <>
                       <div className="wt-doc-diff-scope-label">Decode 升级 Diff</div>
-                      <CommandDiffPreview lines={decodeDiff} testId="doctor-upgrade-diff-decode" />
+                      <CommandDiffPreview
+                        lines={decodeDiff}
+                        testId="doctor-upgrade-diff-decode"
+                        copyText={report.recommendedPdCommands.decodeCommand}
+                        copyTestId="doctor-upgrade-copy-decode"
+                        copyLabel="复制 Decode 处方"
+                      />
                     </>
                   )}
                   <details className="wt-doc-collapsible">
@@ -825,6 +995,60 @@ function UpgradeRadarPanel({
 interface ScopedRewriteRow {
   scopeLabel?: string | undefined;
   row: EffectiveRewriteRow;
+}
+
+function SilentRewritePrescriptionCard({ rows }: { rows: readonly ScopedRewriteRow[] }) {
+  const [copied, setCopied] = useState(false);
+  const silentRows = rows.filter((item) => item.row.kind === "silent-rewrite");
+  if (silentRows.length === 0) return null;
+
+  const summarySnippet = silentRows
+    .map(
+      ({ scopeLabel, row }) => `${scopeLabel ? `[${scopeLabel}] ` : ""}${row.param}: ${row.effectiveValue}`,
+    )
+    .join("\n");
+
+  const handleCopy = async () => {
+    const ok = await copyTextToClipboard(summarySnippet);
+    if (ok) {
+      setCopied(true);
+      if (typeof window !== "undefined") {
+        window.setTimeout(() => setCopied(false), 1600);
+      }
+    }
+  };
+
+  return (
+    <section className="wt-doc-rx-card" data-testid="doctor-prescription-diff">
+      <div className="wt-doc-diff-head">
+        <h3 className="wt-doc-diff-title">静默改写 / 失效参数行内处方对照（{silentRows.length} 项）</h3>
+        <button
+          type="button"
+          className="wt-doc-compact-btn"
+          data-testid="doctor-copy-rewrite-prescription"
+          onClick={() => void handleCopy()}
+        >
+          {copied ? "已复制生效处方 ✓" : "一键复制生效处方"}
+        </button>
+      </div>
+      <div className="wt-doc-rx-pairs">
+        {silentRows.map(({ scopeLabel, row }) => (
+          <div
+            key={`${scopeLabel ?? "single"}-${row.param}-${row.ruleId ?? "sr"}-${row.effectiveValue}`}
+            className="wt-doc-rx-pair"
+          >
+            {scopeLabel && <span className="wt-badge-scope">{scopeLabel}</span>}
+            <code className="wt-code-inline">{row.param}</code>
+            <del className="wt-doc-rx-tok-del">{row.userInput}</del>
+            <span className="wt-doc-rx-arrow" aria-hidden="true">
+              →
+            </span>
+            <ins className="wt-doc-rx-tok-add">{row.effectiveValue}</ins>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
 }
 
 function EffectiveRewritesTable({ rows }: { rows: readonly ScopedRewriteRow[] }) {
@@ -3203,6 +3427,8 @@ export function ConfigDoctorView({
             onApplySingle={(cmd, count) => handleApplySingleAutofix(cmd, `安全修复 ${count} 项`)}
             onApplyPd={(pre, dec, count) => handleApplyPdAutofix(pre, dec, `P/D 安全修复 ${count} 项`)}
           />
+
+          <SilentRewritePrescriptionCard rows={scopedRewrites} />
 
           {effectiveMode === "full" && upgradeRadarReport && (
             <UpgradeRadarPanel

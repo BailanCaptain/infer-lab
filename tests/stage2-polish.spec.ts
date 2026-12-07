@@ -147,11 +147,11 @@ test("2. Wiki 代码块双动作按钮（送去体检 / 看 3D 切分）与 Conf
   await open3dBtn.click();
 
   await expect(page).toHaveURL(/#\/hardware\?.*deploy=.*fromTools=doctor/);
-  const hwFrame = page.frameLocator("iframe");
+  const hwFrame = page.locator(".experience-frame");
   const rank1Pill = hwFrame.getByTestId("deploy-rank-pill-1");
   await expect(rank1Pill).toBeVisible({ timeout: 30_000 });
   await rank1Pill.click();
-  await expect(hwFrame.locator("body")).toContainText("单卡权重与缓存切分卡");
+  await expect(hwFrame).toContainText("单卡权重与缓存切分卡");
   await page.screenshot({ path: join(EVIDENCE_DIR, "02-hardware-rank-shard-card.png") });
 
   const backToDoctor = page.getByTestId("experience-back-link");

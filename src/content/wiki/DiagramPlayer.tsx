@@ -1,4 +1,13 @@
-import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  type PointerEvent,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { ease, opacityAt, type Point, parseFade, parseKeys, pointAlong, pointAt } from "./animTimeline";
 
 export type { Point };
@@ -83,6 +92,27 @@ export function resumeFrom(
   return saved;
 }
 
+/** 连续搓盘进度映射到关键步与帧内比例，靠近整数关键步时提供磁吸阻尼卡点。 */
+export function snapScrubProgress(
+  rawProgress: number,
+  last: number,
+  snapThreshold = 0.09,
+): { readonly progress: number; readonly step: number; readonly localU: number; readonly snapped: boolean } {
+  if (last <= 0) return { progress: 0, step: 0, localU: 0, snapped: true };
+  const clamped = Math.min(last, Math.max(0, rawProgress));
+  const nearest = Math.round(clamped);
+  if (Math.abs(clamped - nearest) <= snapThreshold) {
+    return { progress: nearest, step: nearest, localU: 0, snapped: true };
+  }
+  const base = Math.min(last - 1, Math.floor(clamped));
+  return {
+    progress: Number(clamped.toFixed(3)),
+    step: base,
+    localU: Number((clamped - base).toFixed(3)),
+    snapped: false,
+  };
+}
+
 /**
  * 每张图播到第几格、是否在连播、是否正在飞，按图 id 记在组件外面。
  * 知识页正文每重渲染一次（快照刷新、面板开合、dev 下 wiki 文件变动），图就会整个重新挂载；
@@ -103,8 +133,14 @@ export function DiagramPlayer({
   const [step, setStep] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [scrubbing, setScrubbing] = useState(false);
+  const [scrubDetent, setScrubDetent] = useState(true);
   // 重新挂载前有一步没飞完：挂好后补飞
   const [pending, setPending] = useState(false);
+  const scrubTrackRef = useRef<HTMLDivElement | null>(null);
+  const scrubFillRef = useRef<HTMLSpanElement | null>(null);
+  const scrubThumbRef = useRef<HTMLSpanElement | null>(null);
+  const scrubProgressRef = useRef(0);
   // 每次开飞、暂停、换格都换一个代号；旧的那一趟看到代号变了就停
   const run = useRef(0);
   // 刚按下播放：第一步马上发，不先停一拍
@@ -159,6 +195,13 @@ export function DiagramPlayer({
     [id],
   );
 
+  const syncScrubVisual = useCallback((progress: number, totalLast: number) => {
+    scrubProgressRef.current = progress;
+    const pct = totalLast > 0 ? Math.min(100, Math.max(0, (progress / totalLast) * 100)) : 0;
+    if (scrubFillRef.current) scrubFillRef.current.style.width = `${pct.toFixed(2)}%`;
+    if (scrubThumbRef.current) scrubThumbRef.current.style.left = `${pct.toFixed(2)}%`;
+  }, []);
+
   // 裁到当前这一格；所有块回到箭头上的静止位置
   useLayoutEffect(() => {
     const s = root();
@@ -171,7 +214,8 @@ export function DiagramPlayer({
     for (const p of s.querySelectorAll("g.wiki-anim-payload")) p.removeAttribute("transform");
     for (const e of s.querySelectorAll<SVGElement>("[data-show],[data-hide],[data-fade]"))
       e.style.removeProperty("opacity");
-  }, [bands, step, root]);
+    syncScrubVisual(step, Math.max(0, bands.length - 1));
+  }, [bands, step, root, syncScrubVisual]);
 
   /** 第 k 格的块从源块飞到目的块；被打断返回 false */
   const fly = useCallback(
@@ -220,6 +264,7 @@ export function DiagramPlayer({
             );
           }
           for (const t of timed) t.e.style.opacity = String(opacityAt(t.show, t.hide, t.fade, u));
+          syncScrubVisual(k + u, Math.max(0, bands.length - 1));
         };
         place(0);
         const t0 = performance.now();
@@ -244,7 +289,50 @@ export function DiagramPlayer({
         };
         requestAnimationFrame(tick);
       }),
-    [groups],
+    [groups, bands.length, syncScrubVisual],
+  );
+
+  const poseBandAt = useCallback(
+    (bandIdx: number, localU: number) => {
+      const s = root();
+      const b = bands[bandIdx];
+      const g = groups()[bandIdx];
+      if (!s || !b || !g) return;
+      const [x, y, w, h] = b.box;
+      s.setAttribute("viewBox", `${x} ${y} ${w} ${h}`);
+      s.setAttribute("width", String(w));
+      s.setAttribute("height", String(h));
+      for (const p of s.querySelectorAll("g.wiki-anim-payload")) p.removeAttribute("transform");
+      for (const e of s.querySelectorAll<SVGElement>("[data-show],[data-hide],[data-fade]")) {
+        e.style.removeProperty("opacity");
+      }
+      if (localU <= 0) return;
+      for (const m of g.querySelectorAll<SVGGElement>("g.wiki-anim-move")) {
+        const route = m.querySelector("path.wiki-anim-route");
+        const pay = m.querySelector<SVGGElement>("g.wiki-anim-payload");
+        const rect = pay?.querySelector("rect");
+        if (!route || !pay || !rect) continue;
+        const n = (a: string) => Number(rect.getAttribute(a) ?? 0);
+        const center = { x: n("x") + n("width") / 2, y: n("y") + n("height") / 2 };
+        const points = parseRoute(route.getAttribute("d") ?? "");
+        const keys = parseKeys(m.getAttribute("data-keys"), points.length);
+        const p = keys ? pointAt(points, keys, localU) : pointAlong(points, ease(localU));
+        pay.setAttribute(
+          "transform",
+          `translate(${(p.x - center.x).toFixed(1)} ${(p.y - center.y).toFixed(1)})`,
+        );
+      }
+      const at = (e: Element, a: string) => {
+        const v = e.getAttribute(a);
+        return v === null ? null : Number(v);
+      };
+      for (const e of g.querySelectorAll<SVGElement>("[data-show],[data-hide],[data-fade]")) {
+        e.style.opacity = String(
+          opacityAt(at(e, "data-show"), at(e, "data-hide"), parseFade(e.getAttribute("data-fade")), localU),
+        );
+      }
+    },
+    [bands, groups, root],
   );
 
   const last = bands.length - 1;
@@ -294,7 +382,58 @@ export function DiagramPlayer({
     setPlaying(false);
     setBusy(false);
   };
+
+  const applyScrubClientX = (clientX: number) => {
+    const track = scrubTrackRef.current;
+    if (!track || last <= 0) return;
+    const rect = track.getBoundingClientRect();
+    const ratio = rect.width > 0 ? Math.min(1, Math.max(0, (clientX - rect.left) / rect.width)) : 0;
+    const snapped = snapScrubProgress(ratio * last, last);
+    setScrubDetent(snapped.snapped);
+    syncScrubVisual(snapped.progress, last);
+    if (snapped.step !== step) setStep(snapped.step);
+    poseBandAt(snapped.step, snapped.localU);
+  };
+
+  const handleScrubPointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    stop();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setScrubbing(true);
+    applyScrubClientX(event.clientX);
+  };
+
+  const handleScrubPointerMove = (event: PointerEvent<HTMLDivElement>) => {
+    if (!scrubbing) return;
+    event.preventDefault();
+    applyScrubClientX(event.clientX);
+  };
+
+  const handleScrubPointerEnd = (event: PointerEvent<HTMLDivElement>) => {
+    if (!scrubbing) return;
+    setScrubbing(false);
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+  };
+
+  const handleScrubKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    let nextStep: number | null = null;
+    if (event.key === "ArrowRight" || event.key === "ArrowUp") nextStep = Math.min(last, step + 1);
+    else if (event.key === "ArrowLeft" || event.key === "ArrowDown") nextStep = Math.max(0, step - 1);
+    else if (event.key === "Home") nextStep = 0;
+    else if (event.key === "End") nextStep = last;
+    if (nextStep !== null) {
+      event.preventDefault();
+      stop();
+      setScrubDetent(true);
+      setStep(nextStep);
+    }
+  };
+
   const ui = controlState(step, last, busy, playing);
+  const initialPct = last > 0 ? Math.min(100, Math.max(0, (step / last) * 100)) : 0;
   return (
     <fieldset className="wiki-anim-controls" aria-label="分步播放">
       <button
@@ -339,6 +478,92 @@ export function DiagramPlayer({
       >
         下一步
       </button>
+      <div
+        ref={scrubTrackRef}
+        role="slider"
+        tabIndex={0}
+        data-testid="diagram-player-scrubber"
+        data-scrubbing={scrubbing ? "true" : "false"}
+        data-detent={scrubDetent ? "true" : "false"}
+        aria-label="连续搓盘时间轴进度（靠近关键步自动磁吸）"
+        aria-valuemin={1}
+        aria-valuemax={bands.length}
+        aria-valuenow={step + 1}
+        aria-valuetext={`第 ${step + 1} / ${bands.length} 格：${bands[step]?.title ?? ""}`}
+        onPointerDown={handleScrubPointerDown}
+        onPointerMove={handleScrubPointerMove}
+        onPointerUp={handleScrubPointerEnd}
+        onPointerCancel={handleScrubPointerEnd}
+        onKeyDown={handleScrubKeyDown}
+        style={{
+          position: "relative",
+          flex: "1 1 140px",
+          minWidth: 120,
+          maxWidth: 240,
+          height: 24,
+          display: "flex",
+          alignItems: "center",
+          cursor: "ew-resize",
+          touchAction: "none",
+          userSelect: "none",
+        }}
+      >
+        <span
+          aria-hidden="true"
+          style={{
+            position: "relative",
+            width: "100%",
+            height: 4,
+            borderRadius: 999,
+            background: "var(--color-line)",
+          }}
+        >
+          <span
+            ref={scrubFillRef}
+            style={{
+              position: "absolute",
+              left: 0,
+              top: 0,
+              bottom: 0,
+              width: `${initialPct}%`,
+              borderRadius: 999,
+              background: "var(--color-comm)",
+            }}
+          />
+          {bands.map((_, idx) => (
+            <span
+              // biome-ignore lint/suspicious/noArrayIndexKey: 分镜步序号稳定不变
+              key={idx}
+              style={{
+                position: "absolute",
+                top: "50%",
+                left: `${last > 0 ? (idx / last) * 100 : 0}%`,
+                width: 6,
+                height: 6,
+                borderRadius: "50%",
+                transform: "translate(-50%, -50%)",
+                background: idx <= step ? "var(--color-comm)" : "var(--color-surface-elevated)",
+                border: "1px solid var(--color-line-strong)",
+              }}
+            />
+          ))}
+          <span
+            ref={scrubThumbRef}
+            style={{
+              position: "absolute",
+              top: "50%",
+              left: `${initialPct}%`,
+              width: 13,
+              height: 13,
+              borderRadius: "50%",
+              transform: "translate(-50%, -50%)",
+              background: scrubDetent ? "var(--color-comm)" : "var(--color-accent)",
+              border: "2px solid var(--color-surface-elevated)",
+              boxShadow: "0 1px 3px rgba(0, 0, 0, 0.24)",
+            }}
+          />
+        </span>
+      </div>
       <span className="wiki-anim-count" aria-hidden="true">
         {step + 1} / {bands.length}
       </span>

@@ -96,7 +96,7 @@ function Row({
   return (
     <div className="wiki-status-row">
       <dt>{label}</dt>
-      <dd className={tone ? `is-${tone}` : undefined}>{children}</dd>
+      <dd className={tone ? `num is-${tone}` : "num"}>{children}</dd>
     </div>
   );
 }

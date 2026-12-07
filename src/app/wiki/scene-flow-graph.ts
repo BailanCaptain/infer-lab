@@ -44,11 +44,17 @@ export function narrowFlowSpec(spec: FlowSpec): FlowSpec {
 
 /** Persistent objects and paths: animation moves payloads, never replaces the diagram. */
 export function createFlowGraph(spec: FlowSpec, palette: Palette, overlay: HTMLElement) {
+  let activePalette = palette;
+  const dpr = typeof window !== "undefined" ? Math.min(window.devicePixelRatio || 1, 2) : 1;
   const group = new T.Group();
   const geometry = new T.BoxGeometry(1, 1, 1);
   const ownedGeometries: T.BufferGeometry[] = [geometry];
   const materials: T.Material[] = [];
   const textures: T.Texture[] = [];
+  const themedMaterials: {
+    mat: T.MeshLambertMaterial;
+    role: "weight" | "board" | "metal" | "chip" | "result" | "data";
+  }[] = [];
   const nodes = new Map<
     string,
     {
@@ -58,13 +64,22 @@ export function createFlowGraph(spec: FlowSpec, palette: Palette, overlay: HTMLE
       point: T.Vector3;
       texture: T.CanvasTexture;
       ctx: CanvasRenderingContext2D;
+      logicalWidth: number;
+      logicalHeight: number;
       signature: string;
+      lastValues?: string[] | undefined;
+      lastActive: number[];
     }
   >();
   const annotations: { node: HTMLElement; point: T.Vector3 }[] = [];
-  const material = (color: string, opacity = 1) => {
+  const material = (
+    color: string,
+    opacity = 1,
+    role?: "weight" | "board" | "metal" | "chip" | "result" | "data",
+  ) => {
     const m = new T.MeshLambertMaterial({ color, transparent: opacity < 1, opacity });
     materials.push(m);
+    if (role) themedMaterials.push({ mat: m, role });
     return m;
   };
   const box = (x: number, y: number, z: number, w: number, h: number, d: number, mat: T.Material) => {
@@ -77,18 +92,19 @@ export function createFlowGraph(spec: FlowSpec, palette: Palette, overlay: HTMLE
   for (const n of spec.nodes) {
     const w = n.width ?? 2.6,
       h = Math.max(n.height ?? 1.1, (n.rows ?? 1) <= 4 ? (n.rows ?? 1) * 0.52 : 0);
+    const logicalWidth = Math.round(w * 150);
+    const logicalHeight = Math.round(h * 150);
     const canvas = document.createElement("canvas");
-    canvas.width = Math.round(w * 150);
-    canvas.height = Math.round(h * 150);
+    canvas.width = Math.round(logicalWidth * dpr);
+    canvas.height = Math.round(logicalHeight * dpr);
     const ctx = canvas.getContext("2d")!;
     const texture = new T.CanvasTexture(canvas);
     texture.colorSpace = T.SRGBColorSpace;
     textures.push(texture);
-    const face = new T.MeshBasicMaterial({ map: texture });
+    const face = new T.MeshBasicMaterial({ map: texture, toneMapped: false });
     materials.push(face);
-    const side = material(
-      n.kind === "weight" ? palette.weight : n.kind === "workers" ? palette.board : palette.metal,
-    );
+    const sideRole = n.kind === "weight" ? "weight" : n.kind === "workers" ? "board" : "metal";
+    const side = material(activePalette[sideRole], 1, sideRole);
     const mesh = new T.Mesh(geometry, [side, side, side, side, face, side]);
     mesh.position.set(n.x, n.y, 0);
     mesh.scale.set(w, h, n.kind === "weight" ? 0.55 : 0.28);
@@ -102,8 +118,8 @@ export function createFlowGraph(spec: FlowSpec, palette: Palette, overlay: HTMLE
         for (let c = 0; c < 4; c++) {
           const x = n.x + ((c - 1.5) * w) / 4,
             y = n.y + ((0.5 - r) * h) / 2;
-          box(x, y, 0.3, w / 4 - 0.12, h / 2 - 0.12, 0.12, material(palette.board));
-          box(x, y, 0.42, w / 4 - 0.28, h / 2 - 0.25, 0.09, material(palette.chip));
+          box(x, y, 0.3, w / 4 - 0.12, h / 2 - 0.12, 0.12, material(activePalette.board, 1, "board"));
+          box(x, y, 0.42, w / 4 - 0.28, h / 2 - 0.25, 0.09, material(activePalette.chip, 1, "chip"));
         }
     }
     const label = document.createElement("div");
@@ -118,7 +134,18 @@ export function createFlowGraph(spec: FlowSpec, palette: Palette, overlay: HTMLE
     overlay.append(label);
     const point = new T.Vector3(n.x, n.y + (n.labelBelow ? -1 : 1) * (h / 2 + 0.18), 0.5);
     annotations.push({ node: label, point });
-    nodes.set(n.id, { spec: n, mesh, label, point, texture, ctx, signature: "" });
+    nodes.set(n.id, {
+      spec: n,
+      mesh,
+      label,
+      point,
+      texture,
+      ctx,
+      logicalWidth,
+      logicalHeight,
+      signature: "",
+      lastActive: [],
+    });
   }
   const paint = (id: string, values?: string[], active: number[] = []) => {
     const node = nodes.get(id)!;
@@ -126,24 +153,30 @@ export function createFlowGraph(spec: FlowSpec, palette: Palette, overlay: HTMLE
       rows = n.rows ?? 1,
       cols = n.cols ?? 1;
     const texts = values ?? n.values ?? [];
-    const signature = `${texts.join("|")}:${active.join(",")}`;
+    const signature = `${activePalette.theme}:${texts.join("|")}:${active.join(",")}`;
     if (signature === node.signature) return;
     node.signature = signature;
+    node.lastValues = values;
+    node.lastActive = active;
     node.label.dataset.values = texts.join(",");
-    const { ctx, texture } = node,
-      cw = ctx.canvas.width / cols,
-      ch = ctx.canvas.height / rows;
+    const { ctx, texture, logicalWidth, logicalHeight } = node,
+      cw = logicalWidth / cols,
+      ch = logicalHeight / rows;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const selectedFill = activePalette.isBasalt ? "#58b99d" : activePalette.result;
+    const weightFill = activePalette.isBasalt ? "#3d2c29" : activePalette.weightSoft;
+    const weightBorder = activePalette.isBasalt ? "#de8f84" : activePalette.weight;
     for (let r = 0; r < rows; r++)
       for (let c = 0; c < cols; c++) {
         const i = r * cols + c,
           selected = active.includes(i);
-        ctx.fillStyle = selected ? palette.result : n.kind === "weight" ? palette.weightSoft : palette.paper;
+        ctx.fillStyle = selected ? selectedFill : n.kind === "weight" ? weightFill : activePalette.paper;
         ctx.fillRect(c * cw, r * ch, cw, ch);
-        ctx.strokeStyle = n.kind === "weight" ? palette.weight : palette.wire;
+        ctx.strokeStyle = n.kind === "weight" ? weightBorder : activePalette.wire;
         ctx.lineWidth = 1.5;
         ctx.strokeRect(c * cw + 1, r * ch + 1, cw - 2, ch - 2);
         const value = texts[i] ?? "";
-        ctx.fillStyle = selected ? palette.paper : palette.ink;
+        ctx.fillStyle = selected ? activePalette.paper : activePalette.ink;
         ctx.font = `600 ${Math.min(ch * 0.7, cw / (value.length * 0.6 + 1))}px monospace`;
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
@@ -199,7 +232,7 @@ export function createFlowGraph(spec: FlowSpec, palette: Palette, overlay: HTMLE
     const curve = new T.QuadraticBezierCurve3(from, control, to);
     const geo = new T.TubeGeometry(curve, 24, 0.018, 4, false);
     ownedGeometries.push(geo);
-    const lineMaterial = material(palette.wire, 0.65);
+    const lineMaterial = material(activePalette.wire, 0.65);
     const line = new T.Mesh(geo, lineMaterial);
     group.add(line);
     const arrowGeo = new T.ConeGeometry(0.08, 0.2, 5);
@@ -208,12 +241,15 @@ export function createFlowGraph(spec: FlowSpec, palette: Palette, overlay: HTMLE
     arrow.position.copy(curve.getPoint(0.92));
     arrow.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), curve.getTangent(0.92).normalize());
     group.add(arrow);
+    const packetRole = edge.result ? "result" : "data";
     const packets = Array.from({ length: 3 }, () =>
-      box(0, 0, 0, 0.13, 0.09, 0.16, material(edge.result ? palette.result : palette.data)),
+      box(0, 0, 0, 0.13, 0.09, 0.16, material(activePalette[packetRole], 1, packetRole)),
     );
     return { edge, curve, line, arrow, lineMaterial, packets };
   });
+  let lastProgress = 0;
   const animate = (progress: number) => {
+    lastProgress = progress;
     const active = new Set<string>();
     const activities = new Map<string, string>();
     for (const path of paths) {
@@ -222,7 +258,15 @@ export function createFlowGraph(spec: FlowSpec, palette: Palette, overlay: HTMLE
       const moving = !edge.context && t >= 0 && t < 1;
       const cellRoute = edge.fromCell !== undefined || edge.toCell !== undefined;
       line.visible = arrow.visible = !cellRoute || moving;
-      lineMaterial.color.set(moving ? (edge.result ? palette.result : palette.data) : palette.wire);
+      lineMaterial.color.set(
+        moving
+          ? edge.result
+            ? activePalette.isBasalt
+              ? "#58b99d"
+              : activePalette.result
+            : activePalette.data
+          : activePalette.wire,
+      );
       lineMaterial.opacity = edge.context ? 0.16 : moving ? 1 : 0.5;
       if (moving) {
         active.add(edge.from);
@@ -249,10 +293,22 @@ export function createFlowGraph(spec: FlowSpec, palette: Palette, overlay: HTMLE
     }
   };
   const projected = new T.Vector3();
+  const updatePalette = (next: Palette) => {
+    activePalette = next;
+    for (const { mat, role } of themedMaterials) {
+      mat.color.set(role === "result" && next.isBasalt ? "#58b99d" : next[role]);
+    }
+    for (const [id, n] of nodes) {
+      n.signature = "";
+      paint(id, n.lastValues, n.lastActive);
+    }
+    animate(lastProgress);
+  };
   return {
     group,
     paint,
     animate,
+    updatePalette,
     label(id: string, title: string, detail?: string) {
       const n = nodes.get(id)!;
       n.label.querySelector("strong")!.textContent = title;

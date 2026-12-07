@@ -1,10 +1,23 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { getTheme, getThemePalette, subscribeTheme } from "../../design/theme";
 import type { AscendCalcCardId } from "../../sim/modelspec/deployCalculator";
 import type { LogAnalysisReport } from "../../sim/troubleshoot/logAnalyzer";
+import {
+  acquireStudioEnvironment,
+  createContactShadowPlate,
+  loadOwnedGlbScene,
+  releaseStudioEnvironment,
+} from "../wiki/scene-engine/assetPool";
+import {
+  createFrameFuse,
+  type GpuTier,
+  isFusedOnDemand,
+  probeGpuTier,
+  recommendedDpr,
+} from "../wiki/scene-engine/gpuFuse";
 import {
   type DerivedHardwareFaultFrame,
   type DerivedLinkFaultMark,
@@ -29,49 +42,49 @@ const STATE_PALETTE: Readonly<Record<SlotDieVisualState, StagePaletteEntry>> = {
     fill: 0xb54237,
     edge: 0x7c231b,
     height: 0.62,
-    badgeBg: "#fff0e9",
-    badgeBorder: "#b54237",
-    badgeText: "#8f291f",
+    badgeBg: "color-mix(in oklab, #b54237 15%, var(--color-surface))",
+    badgeBorder: "color-mix(in oklab, #b54237 68%, var(--color-line))",
+    badgeText: "color-mix(in oklab, #b54237 78%, var(--color-ink))",
   },
   "confirmed-cascade": {
     fill: 0x9a4b86,
     edge: 0x6e2d5e,
     height: 0.38,
-    badgeBg: "#f7e7f2",
-    badgeBorder: "#9a4b86",
-    badgeText: "#732e62",
+    badgeBg: "color-mix(in oklab, #9a4b86 15%, var(--color-surface))",
+    badgeBorder: "color-mix(in oklab, #9a4b86 64%, var(--color-line))",
+    badgeText: "color-mix(in oklab, #9a4b86 76%, var(--color-ink))",
   },
   "unattributed-timeout": {
     fill: 0xc78300,
     edge: 0x8c5b00,
     height: 0.34,
-    badgeBg: "#fff4cf",
-    badgeBorder: "#c78300",
-    badgeText: "#7d5100",
+    badgeBg: "color-mix(in oklab, #c78300 15%, var(--color-surface))",
+    badgeBorder: "color-mix(in oklab, #c78300 66%, var(--color-line))",
+    badgeText: "color-mix(in oklab, #c78300 72%, var(--color-ink))",
   },
   participating: {
     fill: 0x087f73,
     edge: 0x065a52,
     height: 0.15,
-    badgeBg: "#ddf4ef",
-    badgeBorder: "#087f73",
-    badgeText: "#065c53",
+    badgeBg: "color-mix(in oklab, var(--color-reader-accent) 14%, var(--color-surface))",
+    badgeBorder: "color-mix(in oklab, var(--color-reader-accent) 62%, var(--color-line))",
+    badgeText: "color-mix(in oklab, var(--color-reader-accent) 82%, var(--color-ink))",
   },
   idle: {
     fill: 0xc8cbc0,
     edge: 0x8f968e,
     height: 0.05,
-    badgeBg: "#ece9df",
-    badgeBorder: "#c4c6bc",
-    badgeText: "#4e5955",
+    badgeBg: "var(--color-surface-sunken)",
+    badgeBorder: "var(--color-line)",
+    badgeText: "var(--color-ink-muted)",
   },
   unmapped: {
     fill: 0xd4d5cb,
     edge: 0x9aa39d,
     height: 0.05,
-    badgeBg: "#ece9df",
-    badgeBorder: "#c4c6bc",
-    badgeText: "#4e5955",
+    badgeBg: "var(--color-surface-sunken)",
+    badgeBorder: "var(--color-line)",
+    badgeText: "var(--color-ink-muted)",
   },
 };
 
@@ -937,6 +950,7 @@ export function TroubleshootHardwareStage({
   const [hasActivated, setHasActivated] = useState(false);
   const [assetReady, setAssetReady] = useState<string | null>(null);
   const [webglUnavailable, setWebglUnavailable] = useState(false);
+  const [gpuTier, setGpuTier] = useState<GpuTier>("L0");
 
   const rootRef = useRef<HTMLDivElement | null>(null);
   const canvasHostRef = useRef<HTMLDivElement | null>(null);
@@ -1033,7 +1047,6 @@ export function TroubleshootHardwareStage({
     let rafId = 0;
 
     const scene = new T.Scene();
-    scene.background = new T.Color("#ece9df");
     let renderer: T.WebGLRenderer;
     try {
       renderer = new T.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
@@ -1043,9 +1056,12 @@ export function TroubleshootHardwareStage({
       return;
     }
     setWebglUnavailable(false);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.6));
-    renderer.toneMapping = T.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.15;
+    const initialTier = probeGpuTier(renderer);
+    setGpuTier(initialTier);
+    host.dataset.gpuTier = initialTier;
+    renderer.setPixelRatio(Math.min(recommendedDpr(initialTier), 1.6));
+    renderer.toneMapping = T.AgXToneMapping;
+    renderer.toneMappingExposure = 1.1;
     renderer.domElement.style.width = "100%";
     renderer.domElement.style.height = "100%";
     renderer.domElement.style.display = "block";
@@ -1064,36 +1080,85 @@ export function TroubleshootHardwareStage({
     controls.maxDistance = 10.5;
     controls.maxPolarAngle = Math.PI * 0.47;
 
-    scene.add(new T.HemisphereLight("#fff8e6", "#7a8c7d", 2.15));
-    const keyLight = new T.DirectionalLight("#fff1d6", 2.8);
+    const hemi = new T.HemisphereLight("#fff8e6", "#7a8c7d", 2.0);
+    const keyLight = new T.DirectionalLight("#fff1d6", 2.55);
     keyLight.position.set(-7, 15, 10);
-    scene.add(keyLight);
-    const fillLight = new T.DirectionalLight("#dae6f2", 1.35);
+    const fillLight = new T.DirectionalLight("#dae6f2", 1.25);
     fillLight.position.set(10, 9, -7);
-    scene.add(fillLight);
+    scene.add(hemi, keyLight, fillLight);
 
-    const ground = new T.Mesh(
-      new T.PlaneGeometry(36, 36),
-      new T.MeshStandardMaterial({ color: "#e6e4da", roughness: 1 }),
-    );
+    const groundMat = new T.MeshStandardMaterial({ color: "#e6e4da", roughness: 1, metalness: 0 });
+    const ground = new T.Mesh(new T.PlaneGeometry(36, 36), groundMat);
     ground.rotation.x = -Math.PI / 2;
     ground.position.y = -0.06;
     scene.add(ground);
+
+    const contactShadow = createContactShadowPlate(6.6, 5.6, getTheme());
+    contactShadow.mesh.position.set(0, -0.052, 0);
+    scene.add(contactShadow.mesh);
 
     const serverGroup = new T.Group();
     const overlayGroup = new T.Group();
     scene.add(serverGroup);
     scene.add(overlayGroup);
 
+    const frameFuse = createFrameFuse(initialTier, (nextTier) => {
+      if (disposed) return;
+      setGpuTier(nextTier);
+      host.dataset.gpuTier = nextTier;
+      renderer.setPixelRatio(Math.min(recommendedDpr(nextTier), 1.6));
+      if (isFusedOnDemand(nextTier)) {
+        controls.enableDamping = false;
+        scene.environment = null;
+      }
+    });
+
     const requestRender = () => {
       if (disposed || rafId) return;
       rafId = window.requestAnimationFrame(() => {
         rafId = 0;
         if (disposed) return;
+        const start = performance.now();
         controls.update();
         renderer.render(scene, camera);
+        frameFuse.recordFrame(performance.now() - start);
       });
     };
+
+    const syncStageTheme = () => {
+      if (disposed) return;
+      const mode = getTheme();
+      const isBasalt = mode === "basalt";
+      const pal = getThemePalette();
+      scene.background = new T.Color(isBasalt ? pal.canvas : pal.surfaceSunken);
+      groundMat.color.set(isBasalt ? "#181f1d" : "#e6e4da");
+      hemi.color.set(isBasalt ? "#cfdcd8" : "#fff8e6");
+      hemi.groundColor.set(isBasalt ? "#1a2320" : "#7a8c7d");
+      hemi.intensity = isBasalt ? 1.55 : 2.0;
+      keyLight.color.set(isBasalt ? "#eef5f2" : "#fff1d6");
+      keyLight.intensity = isBasalt ? 2.15 : 2.55;
+      fillLight.color.set(isBasalt ? "#7ba3b8" : "#dae6f2");
+      fillLight.intensity = isBasalt ? 1.05 : 1.25;
+      renderer.toneMappingExposure = isBasalt ? 1.06 : 1.1;
+      contactShadow.updateTheme(mode);
+      if (!isFusedOnDemand(frameFuse.getTier())) {
+        scene.environment = acquireStudioEnvironment(renderer, mode);
+        scene.environmentIntensity = isBasalt ? 0.5 : 0.38;
+      } else {
+        scene.environment = null;
+      }
+      requestRender();
+    };
+    syncStageTheme();
+    const unsubTheme = subscribeTheme(syncStageTheme);
+    let themeObserver: MutationObserver | null = null;
+    if (typeof MutationObserver !== "undefined" && document.documentElement) {
+      themeObserver = new MutationObserver(syncStageTheme);
+      themeObserver.observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ["data-theme"],
+      });
+    }
 
     controls.addEventListener("change", requestRender);
 
@@ -1145,11 +1210,13 @@ export function TroubleshootHardwareStage({
     };
     renderer.domElement.addEventListener("pointerup", onPointerUp);
 
-    controls.enableDamping = !(
-      typeof window !== "undefined" &&
-      typeof window.matchMedia === "function" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    );
+    controls.enableDamping =
+      !isFusedOnDemand(initialTier) &&
+      !(
+        typeof window !== "undefined" &&
+        typeof window.matchMedia === "function" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      );
 
     const handles: SceneHandles = {
       scene,
@@ -1170,15 +1237,19 @@ export function TroubleshootHardwareStage({
 
     return () => {
       disposed = true;
+      unsubTheme();
+      themeObserver?.disconnect();
       if (rafId) window.cancelAnimationFrame(rafId);
       if (resizeRafId) window.cancelAnimationFrame(resizeRafId);
       ro.disconnect();
       renderer.domElement.removeEventListener("pointerup", onPointerUp);
       controls.dispose();
+      contactShadow.dispose();
       disposeObjectTree(serverGroup);
       disposeObjectTree(overlayGroup);
       ground.geometry.dispose();
-      (ground.material as T.Material).dispose();
+      groundMat.dispose();
+      releaseStudioEnvironment(renderer);
       renderer.dispose();
       handlesRef.current = null;
     };
@@ -1188,6 +1259,7 @@ export function TroubleshootHardwareStage({
     const handles = handlesRef.current;
     if (!hasActivated || !handles) return;
     let cancelled = false;
+    const controller = new AbortController();
 
     handles.activeAssetReady = false;
     handles.fittedBbox = null;
@@ -1201,17 +1273,17 @@ export function TroubleshootHardwareStage({
     setAssetReady(null);
 
     const url = `${import.meta.env.BASE_URL}experiences/whole/assets/${hardwareModel}.glb`;
-    new GLTFLoader().load(
-      url,
-      (gltf) => {
+    void loadOwnedGlbScene(url, controller.signal)
+      .then((loadedScene) => {
+        if (!loadedScene) return;
         if (cancelled || handlesRef.current !== handles) {
-          disposeObjectTree(gltf.scene);
+          disposeObjectTree(loadedScene);
           return;
         }
         disposeObjectTree(handles.serverGroup);
         handles.serverGroup.clear();
 
-        const root = gltf.scene.children[0] ?? gltf.scene;
+        const root = loadedScene.children[0] ?? loadedScene;
         const parts: T.Object3D[] = [];
         root.traverse((obj) => {
           if (obj.userData?.kind) parts.push(obj);
@@ -1247,7 +1319,7 @@ export function TroubleshootHardwareStage({
             keptMats.add(mat);
           }
         });
-        gltf.scene.traverse((obj) => {
+        loadedScene.traverse((obj) => {
           const mesh = obj as T.Mesh;
           if (!mesh.isMesh) return;
           if (!obj.visible || mesh.geometry) {
@@ -1291,9 +1363,8 @@ export function TroubleshootHardwareStage({
         syncAndFitStageOverlay(handles, cur.frame, cur.selectedRank, false);
         handles.renderer.render(handles.scene, handles.camera);
         setAssetReady(hardwareModel);
-      },
-      undefined,
-      () => {
+      })
+      .catch(() => {
         if (cancelled || handlesRef.current !== handles) return;
         handles.activeAssetReady = false;
         handles.fittedBbox = null;
@@ -1305,11 +1376,11 @@ export function TroubleshootHardwareStage({
         handles.overlayGroup.clear();
         handles.requestRender();
         setAssetReady("error");
-      },
-    );
+      });
 
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, [hasActivated, hardwareModel]);
 
@@ -1339,6 +1410,7 @@ export function TroubleshootHardwareStage({
       data-mapping-mode={frame.mappingMode}
       data-step-index={frame.activeStage.index}
       data-reduced-motion={reducedMotion ? "true" : "false"}
+      data-gpu-tier={gpuTier}
       data-scene-ready={
         webglUnavailable
           ? "webgl-fallback"
@@ -1389,7 +1461,7 @@ export function TroubleshootHardwareStage({
             minHeight: 290,
             borderRadius: "var(--radius-card)",
             border: "1px solid var(--color-line)",
-            background: "#ece9df",
+            background: "var(--color-surface-sunken)",
             overflow: "hidden",
           }}
         >
@@ -1409,7 +1481,7 @@ export function TroubleshootHardwareStage({
                 justifyContent: "center",
                 gap: 6,
                 padding: "18px 20px",
-                background: "#ece9df",
+                background: "var(--color-surface-sunken)",
                 color: "var(--color-ink)",
                 fontSize: "13px",
                 lineHeight: 1.5,
@@ -1432,7 +1504,7 @@ export function TroubleshootHardwareStage({
                 justifyContent: "center",
                 gap: 6,
                 padding: "18px 20px",
-                background: "#ece9df",
+                background: "var(--color-surface-sunken)",
                 color: "var(--color-ink)",
                 fontSize: "13px",
                 lineHeight: 1.5,
@@ -1450,7 +1522,7 @@ export function TroubleshootHardwareStage({
               data-testid="troubleshoot-3d-reset-view"
               disabled={assetReady !== hardwareModel}
               onClick={handleResetCamera}
-              style={{ position: "absolute", top: 8, right: 8, background: "rgba(252,251,247,0.9)" }}
+              style={{ position: "absolute", top: 8, right: 8, background: "var(--color-surface-elevated)" }}
             >
               复位视角
             </button>
@@ -1594,7 +1666,7 @@ export function TroubleshootHardwareStage({
                   setPlaying(false);
                   setStepIndex(Number(e.target.value));
                 }}
-                style={{ flex: "1 1 110px", accentColor: "#087f73" }}
+                style={{ flex: "1 1 110px", accentColor: "var(--color-reader-accent)" }}
               />
             </div>
 
@@ -1608,39 +1680,45 @@ export function TroubleshootHardwareStage({
                 border: "1px solid var(--color-line)",
                 background: "var(--color-canvas)",
                 fontSize: "12px",
-                color: "#46514d",
+                color: "var(--color-ink-muted)",
               }}
             >
               <div style={{ display: "flex", flexWrap: "wrap", gap: "4px 10px" }}>
                 <span>
-                  <strong style={{ color: "#9b2c23" }}>■</strong> 首错真凶卡
+                  <strong style={{ color: "color-mix(in oklab, #b54237 78%, var(--color-ink))" }}>■</strong>{" "}
+                  首错真凶卡
                 </span>
                 <span>
-                  <strong style={{ color: "#7d356b" }}>■</strong> 次生等待超时
+                  <strong style={{ color: "color-mix(in oklab, #9a4b86 78%, var(--color-ink))" }}>■</strong>{" "}
+                  次生等待超时
                 </span>
                 <span>
-                  <strong style={{ color: "#8c5b00" }}>■</strong> 待核超时 / 建链拒连
+                  <strong style={{ color: "color-mix(in oklab, #c78300 78%, var(--color-ink))" }}>■</strong>{" "}
+                  待核超时 / 建链拒连
                 </span>
                 <span>
-                  <strong style={{ color: "#066157" }}>■</strong> 参与运行
+                  <strong style={{ color: "var(--color-reader-accent)" }}>■</strong> 参与运行
                 </span>
                 <span>
-                  <strong style={{ color: "#525e59" }}>□</strong> 未参与 / 可见待命
+                  <strong style={{ color: "var(--color-ink-muted)" }}>□</strong> 未参与 / 可见待命
                 </span>
               </div>
               <div style={{ display: "flex", flexWrap: "wrap", gap: "4px 10px" }}>
                 <span>
-                  <strong style={{ color: "#8f291f" }}>✕</strong> RoCE 物理端口断链
+                  <strong style={{ color: "color-mix(in oklab, #b54237 78%, var(--color-ink))" }}>✕</strong>{" "}
+                  RoCE 物理端口断链
                 </span>
                 <span>
-                  <strong style={{ color: "#b53328" }}>◎</strong> 网卡绑定 / 路由异常
+                  <strong style={{ color: "color-mix(in oklab, #c84b3e 78%, var(--color-ink))" }}>◎</strong>{" "}
+                  网卡绑定 / 路由异常
                 </span>
                 <span>
-                  <strong style={{ color: "#92400e" }}>◆</strong> 传输/Ranktable 初始化异常（EI0004 / EI0009 /
-                  EJ0001）
+                  <strong style={{ color: "color-mix(in oklab, #c78300 78%, var(--color-ink))" }}>◆</strong>{" "}
+                  传输/Ranktable 初始化异常（EI0004 / EI0009 / EJ0001）
                 </span>
                 <span>
-                  <strong style={{ color: "#7d356b" }}>⌒</strong> 示意等待依赖
+                  <strong style={{ color: "color-mix(in oklab, #9a4b86 78%, var(--color-ink))" }}>⌒</strong>{" "}
+                  示意等待依赖
                 </span>
               </div>
             </div>

@@ -1,29 +1,23 @@
 import "../../design/tools.css";
 import "./TroubleshootWorkbenchView.css";
-import { type MouseEvent, useEffect, useId, useMemo, useRef, useState } from "react";
+import { type MouseEvent, type PointerEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import { sourceUrl } from "../../content/wiki/index";
 import { parseRepoRef } from "../../content/wiki/schema";
 import type { WikiToolSpec } from "../../content/wiki/toolFence";
-import { parseAscendStartupLog } from "../../sim/modelspec/startupLogParser";
 import type { AscendTargetVersion } from "../../sim/rules";
-import {
-  guardMalformedMetricLinesForAnalyzer,
-  hasMetricsTruncatedMarker,
-  isMetricSampleLine,
-} from "../../sim/troubleshoot/evidenceLineMatcher";
 import {
   getTroubleshootFixture,
   TROUBLESHOOT_FIXTURES,
   type TroubleshootFixture,
 } from "../../sim/troubleshoot/fixtures";
-import {
-  analyzeTroubleshootInput,
-  type CascadeCausalState,
-  type FirstFaultConfidence,
-  type LogAnalysisReport,
-  type LogDiagnosisFinding,
-  type RankSource,
-  type TroubleshootSeverity,
+import type {
+  CascadeCausalState,
+  FaultTimelineEvent,
+  FirstFaultConfidence,
+  LogAnalysisReport,
+  LogDiagnosisFinding,
+  RankSource,
+  TroubleshootSeverity,
 } from "../../sim/troubleshoot/logAnalyzer";
 import {
   getTimelineScenario,
@@ -35,6 +29,13 @@ import {
   type TimelineSnapshot,
   type TimelineSpan,
 } from "../../sim/troubleshoot/timelineSandbox";
+import {
+  isTroubleshootWorkerSupported,
+  runGuardedTroubleshootAnalysisSync,
+  type TroubleshootAnalysisBundle,
+  type TroubleshootMalformedMetricsInfo,
+  troubleshootWorkerClient,
+} from "../../sim/troubleshoot/troubleshootWorkerClient";
 import { WARGAME_SCENARIOS, type WarGameScenario } from "../../sim/wargame/scenarios";
 import { useOptionalWikiAssistant } from "../wiki/assistant-context";
 import { ToolDeepLinkById } from "./ToolDeepLinkChip";
@@ -44,6 +45,7 @@ import { sharedWorkbenchEnvStore, useSharedWorkbenchEnv } from "./workbenchConte
 import {
   buildTroubleshootChatAnalysis,
   buildTroubleshootQueryParams,
+  buildTroubleshootShareLink,
   copyTextToClipboard,
   hasExplicitTroubleshootQueryParams,
   matchExactTroubleshootFixtureId,
@@ -267,38 +269,50 @@ function resolvePrimaryKnobLinkForReport(report: LogAnalysisReport): ContextualK
   };
 }
 
-interface MalformedMetricsInfo {
-  readonly malformedCount: number;
-  readonly neutralizedCount: number;
-  readonly sampleLine: string | null;
-}
+type OscilloscopeZoom = 1 | 2 | 4;
 
-function inspectMalformedMetricLines(rawInput: string, guardedText: string): MalformedMetricsInfo {
-  if (!rawInput) {
-    return { malformedCount: 0, neutralizedCount: 0, sampleLine: null };
-  }
-  const rawLines = rawInput.split(/\r?\n/);
-  const guardedLines = guardedText === rawInput ? null : guardedText.split(/\r?\n/);
-  let malformedCount = 0;
-  let neutralizedCount = 0;
-  let sampleLine: string | null = null;
+const OSCILLOSCOPE_ZOOMS: readonly OscilloscopeZoom[] = [1, 2, 4];
 
-  for (let i = 0; i < rawLines.length; i += 1) {
-    const rawLine = rawLines[i] ?? "";
-    const trimmed = rawLine.trim();
-    const wasNeutralized = guardedLines !== null && guardedLines[i] !== rawLine;
-    if (wasNeutralized) {
-      neutralizedCount += 1;
+const CLI_TOKEN_RE =
+  /(\b[A-Z][A-Z0-9_]{2,}=[^\s'"]+|\B--[a-zA-Z0-9][a-zA-Z0-9._-]*(?:=[^\s'"]+)?|\b(?:EI|EZ|EH|EC)\d{4}\b|\|\s*grep\b|\|\s*awk\b|\|\s*tail\b|\|\s*head\b)/g;
+
+function HighlightedCliCommand({ command }: { command: string }) {
+  const parts: Array<{ offset: number; text: string; kind: "plain" | "env" | "flag" | "err" | "pipe" }> = [];
+  let lastIndex = 0;
+  CLI_TOKEN_RE.lastIndex = 0;
+  let match = CLI_TOKEN_RE.exec(command);
+  while (match !== null) {
+    if (match.index > lastIndex) {
+      parts.push({ offset: lastIndex, text: command.slice(lastIndex, match.index), kind: "plain" });
     }
-    const isVllmMetricAttempt = trimmed.startsWith("vllm:") && !isMetricSampleLine(rawLine);
-    if (wasNeutralized || isVllmMetricAttempt) {
-      malformedCount += 1;
-      if (sampleLine === null) {
-        sampleLine = trimmed.length > 96 ? `${trimmed.slice(0, 93)}...` : trimmed;
-      }
-    }
+    const token = match[0];
+    const kind = token.startsWith("--")
+      ? "flag"
+      : token.startsWith("|")
+        ? "pipe"
+        : /^(?:EI|EZ|EH|EC)\d{4}$/.test(token)
+          ? "err"
+          : "env";
+    parts.push({ offset: match.index, text: token, kind });
+    lastIndex = match.index + token.length;
+    match = CLI_TOKEN_RE.exec(command);
   }
-  return { malformedCount, neutralizedCount, sampleLine };
+  if (lastIndex < command.length) {
+    parts.push({ offset: lastIndex, text: command.slice(lastIndex), kind: "plain" });
+  }
+  return (
+    <code className="wt-ts-cmd-block" data-testid="troubleshoot-cli-highlight">
+      {parts.map((part) =>
+        part.kind === "plain" ? (
+          part.text
+        ) : (
+          <span key={`${part.offset}-${part.kind}`} className={`wt-cli-tok is-${part.kind}`}>
+            {part.text}
+          </span>
+        ),
+      )}
+    </code>
+  );
 }
 
 const SPAN_ROLE_STYLE: Readonly<
@@ -307,13 +321,13 @@ const SPAN_ROLE_STYLE: Readonly<
   compute: {
     fill: "var(--color-weight-soft)",
     stroke: "var(--color-weight)",
-    text: "var(--color-ink)",
+    text: "var(--color-weight-ink)",
     legend: "NPU 计算",
   },
   comm: {
     fill: "var(--color-comm-soft)",
     stroke: "var(--color-comm)",
-    text: "var(--color-comm)",
+    text: "var(--color-comm-ink)",
     legend: "HCCL 通信",
   },
   host: {
@@ -325,31 +339,31 @@ const SPAN_ROLE_STYLE: Readonly<
   kv: {
     fill: "var(--color-kv-soft)",
     stroke: "var(--color-kv)",
-    text: "var(--color-kv)",
+    text: "var(--color-kv-ink)",
     legend: "KV 块池",
   },
   proxy: {
     fill: "var(--color-token-soft)",
     stroke: "var(--color-token)",
-    text: "var(--color-token)",
+    text: "var(--color-token-ink)",
     legend: "代理透传",
   },
   output: {
     fill: "var(--color-token-soft)",
     stroke: "var(--color-token)",
-    text: "var(--color-token)",
+    text: "var(--color-token-ink)",
     legend: "流式输出/完成",
   },
   "wait-bubble": {
     fill: "var(--color-canvas)",
     stroke: "var(--color-line-strong)",
-    text: "#46514d",
+    text: "var(--color-ink-2)",
     legend: "空泡 / 等待阻塞",
   },
   fault: {
-    fill: "var(--color-accent-soft)",
+    fill: "var(--color-danger-soft)",
     stroke: "var(--color-danger)",
-    text: "#8f291f",
+    text: "var(--color-danger-ink)",
     legend: "故障 / 瓶颈热点",
   },
 };
@@ -446,10 +460,11 @@ function FirstFaultVerdictCard({
     if (collateralLines.some((ev) => ev.lineNumber === highlightedLineNumber) && detailsRef.current) {
       detailsRef.current.open = true;
     }
+    if (typeof hostRef.current.querySelector !== "function") return;
     const target = hostRef.current.querySelector<HTMLElement>(
       `[data-evidence-line="${highlightedLineNumber}"]`,
     );
-    target?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    target?.scrollIntoView({ behavior: "auto", block: "nearest" });
   }, [highlightedLineNumber, collateralLines]);
 
   const hasProvenance =
@@ -749,7 +764,7 @@ function DiagnosisFindingCard({
             {cmdCopied ? "已复制命令" : "复制命令"}
           </button>
         </div>
-        <code className="wt-ts-cmd-block">{finding.nextEvidenceCmd}</code>
+        <HighlightedCliCommand command={finding.nextEvidenceCmd} />
         <div className="wt-ts-experiment-row">
           <strong>最小区分实验：</strong>
           {finding.experimentStep}
@@ -824,12 +839,491 @@ function DiagnosisFindingCard({
   );
 }
 
+function formatDeltaMs(deltaMs: number): string {
+  const abs = Math.abs(deltaMs);
+  const sign = deltaMs >= 0 ? "+" : "-";
+  if (abs < 1000) return `${sign}${Math.round(abs)} ms`;
+  if (abs < 60_000) return `${sign}${(abs / 1000).toFixed(2)} s`;
+  return `${sign}${(abs / 60_000).toFixed(1)} min`;
+}
+
+function RealFaultOscilloscopeSvg({
+  report,
+  highlightedLineNumber,
+  onSelectSpan,
+}: {
+  report: LogAnalysisReport;
+  highlightedLineNumber: number | null;
+  onSelectSpan: (rank: number | null, lineNumber: number) => void;
+}) {
+  const markerId = useId().replace(/:/g, "");
+  const [zoom, setZoom] = useState<OscilloscopeZoom>(1);
+  const crosshairLineRef = useRef<SVGLineElement | null>(null);
+  const crosshairLabelRef = useRef<SVGTextElement | null>(null);
+  const svgRef = useRef<SVGSVGElement | null>(null);
+
+  const events = useMemo<readonly FaultTimelineEvent[]>(() => {
+    const raw = report.firstFaultVerdict.timelineEvents ?? [];
+    return raw.filter((ev) => ev.rank !== null);
+  }, [report.firstFaultVerdict.timelineEvents]);
+
+  if (events.length === 0) return null;
+
+  const rankSet = new Set<number>(report.detectedRanks);
+  for (const ev of events) {
+    if (ev.rank !== null) rankSet.add(ev.rank);
+  }
+  const ranks = [...rankSet].sort((a, b) => a - b);
+  if (ranks.length === 0) return null;
+
+  const validTimes = events
+    .map((ev) => ev.timestampMs)
+    .filter((t): t is number => typeof t === "number" && Number.isFinite(t));
+  const useRealTime = validTimes.length >= 2;
+  const minT = useRealTime ? Math.min(...validTimes) : Math.min(...events.map((ev) => ev.lineNumber));
+  const maxT = useRealTime ? Math.max(...validTimes) : Math.max(...events.map((ev) => ev.lineNumber));
+  const spanT = Math.max(1, maxT - minT);
+
+  const labelW = 112;
+  const basePlotW = 640;
+  const plotW = basePlotW * zoom;
+  const rightPad = 24;
+  const totalW = labelW + plotW + rightPad;
+  const headerH = 26;
+  const laneH = 40;
+  const plotBottom = headerH + ranks.length * laneH;
+  const totalH = plotBottom + 8;
+
+  const posPctOf = (ev: FaultTimelineEvent): number => {
+    if (useRealTime && ev.timestampMs !== null) {
+      return 6 + ((ev.timestampMs - minT) / spanT) * 84;
+    }
+    return 6 + ((ev.lineNumber - minT) / spanT) * 84;
+  };
+  const xOfPct = (pct: number) => labelW + (pct / 100) * plotW;
+
+  const rootEvent =
+    events.find((ev) => ev.kind === "root-cause" && ev.rank === report.firstFaultVerdict.rank) ??
+    events.find((ev) => ev.kind === "root-cause") ??
+    events[0]!;
+  const cascadeEvents = events.filter(
+    (ev) => ev.id !== rootEvent.id && (ev.kind === "confirmed-cascade" || ev.kind === "unattributed-cascade"),
+  );
+
+  const rankRowIndex = new Map<number, number>(ranks.map((r, i) => [r, i]));
+
+  const updateCrosshair = (clientX: number | null) => {
+    const lineEl = crosshairLineRef.current;
+    const textEl = crosshairLabelRef.current;
+    const svgEl = svgRef.current;
+    if (!lineEl || !textEl || !svgEl) return;
+    if (clientX === null) {
+      lineEl.setAttribute("visibility", "hidden");
+      textEl.setAttribute("visibility", "hidden");
+      return;
+    }
+    const rect = svgEl.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const viewX = ((clientX - rect.left) / rect.width) * totalW;
+    if (viewX < labelW || viewX > labelW + plotW) {
+      lineEl.setAttribute("visibility", "hidden");
+      textEl.setAttribute("visibility", "hidden");
+      return;
+    }
+    const pct = Math.max(0, Math.min(100, ((viewX - labelW) / plotW) * 100));
+    const normFrac = Math.max(0, Math.min(1, (pct - 6) / 84));
+    const readout = useRealTime ? formatDeltaMs(normFrac * spanT) : `L${Math.round(minT + normFrac * spanT)}`;
+    lineEl.setAttribute("x1", viewX.toFixed(1));
+    lineEl.setAttribute("x2", viewX.toFixed(1));
+    lineEl.setAttribute("visibility", "visible");
+    textEl.setAttribute("x", Math.min(totalW - 60, Math.max(labelW + 6, viewX + 6)).toFixed(1));
+    textEl.textContent = readout;
+    textEl.setAttribute("visibility", "visible");
+  };
+
+  const handlePointerMove = (e: PointerEvent<SVGSVGElement>) => {
+    updateCrosshair(e.clientX);
+  };
+
+  const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    if (!e.ctrlKey && !e.shiftKey) return;
+    e.preventDefault();
+    const curIdx = OSCILLOSCOPE_ZOOMS.indexOf(zoom);
+    if (e.deltaY < 0 && curIdx < OSCILLOSCOPE_ZOOMS.length - 1) {
+      setZoom(OSCILLOSCOPE_ZOOMS[curIdx + 1]!);
+    } else if (e.deltaY > 0 && curIdx > 0) {
+      setZoom(OSCILLOSCOPE_ZOOMS[curIdx - 1]!);
+    }
+  };
+
+  const rootRow = rankRowIndex.get(rootEvent.rank!) ?? 0;
+  const rootX = xOfPct(posPctOf(rootEvent));
+  const rootY = headerH + rootRow * laneH + laneH * 0.5;
+
+  return (
+    <section className="wt-ts-osc-card" data-testid="real-fault-oscilloscope">
+      <div className="wt-ts-osc-head">
+        <div className="wt-ts-osc-title-group">
+          <span className="wt-badge-judgment is-error">多卡因果示波器</span>
+          <strong className="wt-ts-osc-title">
+            首错 Rank {rootEvent.rank} → {cascadeEvents.length} 路次生传染连线
+          </strong>
+          <span className="wt-ts-osc-hint">点击任意事件块 0ms 直跳下方日志原行</span>
+        </div>
+        <div className="wt-ts-osc-zoom-bar" role="toolbar" aria-label="示波器时间轴缩放">
+          {OSCILLOSCOPE_ZOOMS.map((z) => (
+            <button
+              key={z}
+              type="button"
+              className={`wt-ts-zoom-btn ${zoom === z ? "is-active" : ""}`}
+              data-testid={`real-trace-zoom-${z}x`}
+              aria-pressed={zoom === z}
+              onClick={() => setZoom(z)}
+            >
+              {z}×
+            </button>
+          ))}
+          {zoom !== 1 && (
+            <button
+              type="button"
+              className="wt-ts-zoom-btn"
+              data-testid="real-trace-zoom-reset"
+              onClick={() => setZoom(1)}
+            >
+              复位
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="wt-ts-tl-svg-wrap" onWheel={handleWheel}>
+        <svg
+          ref={svgRef}
+          className="wt-ts-tl-svg wt-ts-osc-svg"
+          viewBox={`0 0 ${totalW} ${totalH}`}
+          width={zoom > 1 ? totalW : "100%"}
+          role="img"
+          aria-label="多卡首错与次生超时因果传染示波器"
+          onPointerMove={handlePointerMove}
+          onPointerLeave={() => updateCrosshair(null)}
+        >
+          <defs>
+            <marker
+              id={`causal-arrow-${markerId}`}
+              viewBox="0 0 10 10"
+              refX="8"
+              refY="5"
+              markerWidth="6"
+              markerHeight="6"
+              orient="auto-start-reverse"
+            >
+              <path d="M 1 1 L 9 5 L 1 9 z" fill="var(--color-accent)" />
+            </marker>
+          </defs>
+
+          {/* Time ticks */}
+          {[0, 25, 50, 75, 100].map((pct) => {
+            const x = xOfPct(pct);
+            const frac = Math.max(0, Math.min(1, (pct - 6) / 84));
+            const tickText = useRealTime
+              ? pct === 0
+                ? "t₀"
+                : formatDeltaMs(frac * spanT)
+              : `L${Math.round(minT + frac * spanT)}`;
+            return (
+              <g key={`rtick-${pct}`}>
+                <text
+                  x={x}
+                  y={16}
+                  textAnchor="middle"
+                  fill="var(--color-ink-muted)"
+                  style={{ fontFamily: "var(--font-mono)", fontSize: "10.5px", fontWeight: 600 }}
+                >
+                  {tickText}
+                </text>
+                <line
+                  x1={x}
+                  y1={headerH}
+                  x2={x}
+                  y2={plotBottom - 2}
+                  stroke="var(--color-line)"
+                  strokeDasharray="2 3"
+                  strokeWidth={1}
+                />
+              </g>
+            );
+          })}
+
+          {/* Rank lanes */}
+          {ranks.map((rank, idx) => {
+            const y = headerH + idx * laneH;
+            const isPrimaryRank = rank === rootEvent.rank;
+            return (
+              <g key={`rlane-${rank}`}>
+                <rect
+                  x={0}
+                  y={y}
+                  width={totalW}
+                  height={laneH - 4}
+                  rx={6}
+                  fill={
+                    isPrimaryRank
+                      ? "var(--color-danger-soft)"
+                      : idx % 2 === 0
+                        ? "var(--color-surface)"
+                        : "var(--color-canvas)"
+                  }
+                  fillOpacity={isPrimaryRank ? 0.45 : 1}
+                  stroke="var(--color-line)"
+                  strokeWidth={0.8}
+                />
+                <text
+                  x={10}
+                  y={y + 22}
+                  fill={isPrimaryRank ? "var(--color-danger-ink)" : "var(--color-ink)"}
+                  style={{ fontFamily: "var(--font-mono)", fontSize: "12px", fontWeight: 700 }}
+                >
+                  {`Rank ${rank}${isPrimaryRank ? " ★" : ""}`}
+                </text>
+              </g>
+            );
+          })}
+
+          {/* Causal Contagion Vector Lines: First-Fault Rank -> Secondary Cascade Timeout Ranks */}
+          {cascadeEvents.map((ce) => {
+            const cRow = rankRowIndex.get(ce.rank!) ?? 0;
+            const cx = xOfPct(posPctOf(ce));
+            const cy = headerH + cRow * laneH + laneH * 0.5;
+            const midX = (rootX + cx) * 0.5;
+            const deltaText =
+              useRealTime && rootEvent.timestampMs !== null && ce.timestampMs !== null
+                ? formatDeltaMs(ce.timestampMs - rootEvent.timestampMs)
+                : `L${rootEvent.lineNumber}→L${ce.lineNumber}`;
+            return (
+              <g key={`causal-${ce.id}`} data-testid={`causal-vector-r${rootEvent.rank}-r${ce.rank}`}>
+                <path
+                  d={`M ${rootX + 18} ${rootY} C ${midX} ${rootY}, ${midX} ${cy}, ${Math.max(rootX + 26, cx - 4)} ${cy}`}
+                  fill="none"
+                  stroke="var(--color-accent)"
+                  strokeWidth={1.6}
+                  strokeDasharray="4 2"
+                  markerEnd={`url(#causal-arrow-${markerId})`}
+                />
+                <text
+                  x={midX}
+                  y={(rootY + cy) * 0.5 - 4}
+                  textAnchor="middle"
+                  fill="var(--color-accent)"
+                  style={{ fontFamily: "var(--font-mono)", fontSize: "10px", fontWeight: 700 }}
+                >
+                  {deltaText}
+                </text>
+              </g>
+            );
+          })}
+
+          {/* Event Spans */}
+          {events.map((ev) => {
+            const row = rankRowIndex.get(ev.rank!) ?? 0;
+            const y = headerH + row * laneH;
+            const sx = xOfPct(posPctOf(ev));
+            const isRoot = ev.id === rootEvent.id || ev.kind === "root-cause";
+            const isSelected = highlightedLineNumber === ev.lineNumber;
+            const spanW = Math.max(84, Math.min(180, ev.signalTag.length * 7.5 + 36));
+            const clampedX = Math.min(totalW - rightPad - spanW, sx);
+            return (
+              // biome-ignore lint/a11y/useSemanticElements: SVG <g> cannot use HTML <button>
+              <g
+                key={ev.id}
+                className={`wt-ts-tl-span ${isSelected ? "is-selected" : ""}`}
+                data-testid={
+                  isRoot ? `osc-root-span-L${ev.lineNumber}` : `osc-cascade-span-L${ev.lineNumber}`
+                }
+                role="button"
+                tabIndex={0}
+                aria-label={`Rank ${ev.rank} L${ev.lineNumber} ${ev.signalTag}`}
+                onClick={() => onSelectSpan(ev.rank, ev.lineNumber)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    onSelectSpan(ev.rank, ev.lineNumber);
+                  }
+                }}
+              >
+                <title>{`L${ev.lineNumber} [Rank ${ev.rank}] ${ev.rawLine}`}</title>
+                <rect
+                  x={clampedX}
+                  y={y + 6}
+                  width={spanW}
+                  height={24}
+                  rx={5}
+                  fill={isRoot ? "var(--color-danger-soft)" : "var(--color-weight-soft)"}
+                  stroke={
+                    isSelected ? "var(--color-ink)" : isRoot ? "var(--color-danger)" : "var(--color-weight)"
+                  }
+                  strokeWidth={isSelected ? 2.2 : 1.4}
+                />
+                <text
+                  x={clampedX + 7}
+                  y={y + 22}
+                  fill={isRoot ? "var(--color-danger-ink)" : "var(--color-weight-ink)"}
+                  style={{ fontFamily: "var(--font-mono)", fontSize: "11px", fontWeight: 700 }}
+                >
+                  {`L${ev.lineNumber} ${ev.signalTag.slice(0, 14)}`}
+                </text>
+              </g>
+            );
+          })}
+
+          {/* Imperative Cross-Rank Vertical Alignment Crosshair (0 React re-renders) */}
+          <line
+            ref={crosshairLineRef}
+            data-testid="real-trace-crosshair"
+            x1={labelW}
+            y1={headerH}
+            x2={labelW}
+            y2={plotBottom}
+            stroke="var(--color-reader-accent)"
+            strokeWidth={1.2}
+            strokeDasharray="3 2"
+            visibility="hidden"
+            pointerEvents="none"
+          />
+          <text
+            ref={crosshairLabelRef}
+            x={labelW + 6}
+            y={headerH + 12}
+            fill="var(--color-reader-accent)"
+            visibility="hidden"
+            pointerEvents="none"
+            style={{ fontFamily: "var(--font-mono)", fontSize: "10.5px", fontWeight: 700 }}
+          />
+        </svg>
+      </div>
+    </section>
+  );
+}
+
+function NativeLogStreamViewer({
+  rawInput,
+  report,
+  highlightedLineNumber,
+  onSelectLine,
+}: {
+  rawInput: string;
+  report: LogAnalysisReport;
+  highlightedLineNumber: number | null;
+  onSelectLine: (lineNumber: number) => void;
+}) {
+  const listRef = useRef<HTMLOListElement | null>(null);
+  const [showAllLines, setShowAllLines] = useState(false);
+
+  const lines = useMemo(() => (rawInput ? rawInput.split(/\r?\n/) : []), [rawInput]);
+
+  const roleByLine = useMemo(() => {
+    const map = new Map<number, "root" | "cascade">();
+    for (const ev of report.firstFaultVerdict.primaryEvidenceLines) {
+      map.set(ev.lineNumber, ev.kind === "root-cause" ? "root" : "cascade");
+    }
+    for (const ev of report.firstFaultVerdict.timelineEvents ?? []) {
+      if (!map.has(ev.lineNumber)) {
+        map.set(ev.lineNumber, ev.kind === "root-cause" ? "root" : "cascade");
+      }
+    }
+    return map;
+  }, [report.firstFaultVerdict.primaryEvidenceLines, report.firstFaultVerdict.timelineEvents]);
+
+  useEffect(() => {
+    if (highlightedLineNumber === null || !listRef.current) return;
+    if (typeof listRef.current.querySelector !== "function") return;
+    const row = listRef.current.querySelector<HTMLElement>(`[data-log-line="${highlightedLineNumber}"]`);
+    if (row && typeof row.scrollIntoView === "function") {
+      row.scrollIntoView({ behavior: "auto", block: "center" });
+    }
+  }, [highlightedLineNumber]);
+
+  if (lines.length === 0) return null;
+
+  const isLarge = lines.length > 400 && !showAllLines;
+  const visibleIndices = isLarge
+    ? (() => {
+        const set = new Set<number>();
+        for (let i = 0; i < Math.min(40, lines.length); i += 1) set.add(i);
+        for (let i = Math.max(0, lines.length - 40); i < lines.length; i += 1) set.add(i);
+        for (const ln of roleByLine.keys()) {
+          for (let d = -6; d <= 6; d += 1) {
+            const idx = ln - 1 + d;
+            if (idx >= 0 && idx < lines.length) set.add(idx);
+          }
+        }
+        if (highlightedLineNumber !== null) {
+          for (let d = -6; d <= 6; d += 1) {
+            const idx = highlightedLineNumber - 1 + d;
+            if (idx >= 0 && idx < lines.length) set.add(idx);
+          }
+        }
+        return [...set].sort((a, b) => a - b);
+      })()
+    : lines.map((_, idx) => idx);
+
+  return (
+    <section className="wt-ts-log-stream-card" data-testid="troubleshoot-log-stream-card">
+      <div className="wt-ts-osc-head">
+        <div className="wt-ts-osc-title-group">
+          <strong className="wt-ts-osc-title">原始日志流（原生支持 Ctrl+F · 共 {lines.length} 行）</strong>
+          {highlightedLineNumber !== null && (
+            <span className="wt-ts-parse-pill is-accent" data-testid="log-stream-active-pill">
+              当前定位 L{highlightedLineNumber}
+            </span>
+          )}
+        </div>
+        {isLarge && (
+          <button type="button" className="wt-ts-zoom-btn" onClick={() => setShowAllLines(true)}>
+            展开全部 {lines.length} 行（全量 Ctrl+F）
+          </button>
+        )}
+      </div>
+      <ol ref={listRef} className="wt-ts-log-stream" data-testid="troubleshoot-log-stream">
+        {visibleIndices.map((idx) => {
+          const lineNo = idx + 1;
+          const role = roleByLine.get(lineNo);
+          const isActive = highlightedLineNumber === lineNo;
+          return (
+            <li
+              key={`log-L${lineNo}`}
+              data-testid={`log-line-${lineNo}`}
+              data-log-line={lineNo}
+              data-active={isActive ? "true" : "false"}
+              className={`wt-ts-log-line${role === "root" ? " is-root" : role === "cascade" ? " is-cascade" : ""}${isActive ? " is-active-line" : ""}`}
+            >
+              <button
+                type="button"
+                className="wt-ts-log-ln"
+                aria-label={`定位到第 ${lineNo} 行`}
+                onClick={() => onSelectLine(lineNo)}
+              >
+                {lineNo}
+              </button>
+              <span className="wt-ts-log-text">{lines[idx] || " "}</span>
+            </li>
+          );
+        })}
+      </ol>
+    </section>
+  );
+}
+
 function RealLogAnalyzerPanel({
   report,
   canReconcile,
   hasStartupLines,
   metricsTruncated,
   malformedMetrics,
+  analysisEngine,
+  analysisElapsedMs,
+  isAnalyzing,
+  initialHighlightedLine = null,
+  onFocusedLocationChange,
   synced3dCardId,
   on3dCardIdChange,
   activeFixtureId,
@@ -854,7 +1348,12 @@ function RealLogAnalyzerPanel({
   canReconcile: boolean;
   hasStartupLines: boolean;
   metricsTruncated: boolean;
-  malformedMetrics: MalformedMetricsInfo;
+  malformedMetrics: TroubleshootMalformedMetricsInfo;
+  analysisEngine: "worker" | "sync";
+  analysisElapsedMs: number;
+  isAnalyzing: boolean;
+  initialHighlightedLine?: number | null;
+  onFocusedLocationChange?: ((rank: number | null, lineNumber: number | null) => void) | undefined;
   synced3dCardId: ReturnType<typeof normalizeTroubleshoot3dCardId>;
   on3dCardIdChange: (nextCardId: ReturnType<typeof normalizeTroubleshoot3dCardId>) => void;
   activeFixtureId: string;
@@ -878,17 +1377,24 @@ function RealLogAnalyzerPanel({
   const idPrefix = useId();
   const activeFixture = TROUBLESHOOT_FIXTURES.find((f) => f.id === activeFixtureId);
   const [selected3dRank, setSelected3dRank] = useState<number | null>(null);
-  const [highlightedLineNumber, setHighlightedLineNumber] = useState<number | null>(null);
+  const [highlightedLineNumber, setHighlightedLineNumber] = useState<number | null>(initialHighlightedLine);
   const [stageFallbackNotice, setStageFallbackNotice] = useState<{
     rank: number;
     lineNumber: number | null;
     lineText: string | null;
   } | null>(null);
 
+  useEffect(() => {
+    if (initialHighlightedLine !== null) {
+      setHighlightedLineNumber(initialHighlightedLine);
+    }
+  }, [initialHighlightedLine]);
+
   const resetSelection = () => {
     setSelected3dRank(null);
     setHighlightedLineNumber(null);
     setStageFallbackNotice(null);
+    onFocusedLocationChange?.(null, null);
   };
   const handleFixtureClick = (fixtureId: string) => {
     resetSelection();
@@ -943,6 +1449,7 @@ function RealLogAnalyzerPanel({
   const handle3dSelectEvidence = (rank: number, lineNumber: number | null) => {
     setSelected3dRank(rank);
     setHighlightedLineNumber(lineNumber);
+    onFocusedLocationChange?.(rank, lineNumber);
     if (lineNumber === null) {
       setStageFallbackNotice({
         rank,
@@ -965,6 +1472,13 @@ function RealLogAnalyzerPanel({
       lineNumber,
       lineText: matchedRaw,
     });
+  };
+
+  const handleOscilloscopeJump = (rank: number | null, lineNumber: number) => {
+    if (rank !== null) setSelected3dRank(rank);
+    setHighlightedLineNumber(lineNumber);
+    onFocusedLocationChange?.(rank, lineNumber);
+    setStageFallbackNotice(null);
   };
 
   return (
@@ -1031,6 +1545,11 @@ function RealLogAnalyzerPanel({
               {report.visibleDevices && report.visibleDevices.length > 0 && (
                 <span className="wt-ts-parse-pill is-accent">VISIBLE={report.visibleDevices.join(",")}</span>
               )}
+              <span className="wt-ts-parse-pill" data-testid="troubleshoot-engine-pill">
+                {isAnalyzing
+                  ? "Worker 解析中…"
+                  : `${analysisEngine === "worker" ? "Worker" : "Sync"} ${analysisElapsedMs.toFixed(1)}ms`}
+              </span>
               {(malformedMetrics.malformedCount > 0 || metricsTruncated) && (
                 <span className="wt-ts-parse-pill is-warn">
                   /metrics 降级保护
@@ -1238,6 +1757,14 @@ function RealLogAnalyzerPanel({
             />
           )}
 
+          {report.inputKind !== "metrics" && (
+            <RealFaultOscilloscopeSvg
+              report={report}
+              highlightedLineNumber={highlightedLineNumber}
+              onSelectSpan={handleOscilloscopeJump}
+            />
+          )}
+
           <MetricsSnapshotBar report={report} />
 
           {report.inputKind !== "metrics" &&
@@ -1308,6 +1835,18 @@ function RealLogAnalyzerPanel({
               </div>
             )}
           </section>
+
+          {report.inputKind !== "metrics" && rawInput.trim().length > 0 && (
+            <NativeLogStreamViewer
+              rawInput={rawInput}
+              report={report}
+              highlightedLineNumber={highlightedLineNumber}
+              onSelectLine={(lineNo) => {
+                setHighlightedLineNumber(lineNo);
+                onFocusedLocationChange?.(selected3dRank, lineNo);
+              }}
+            />
+          )}
         </div>
       </div>
     </div>
@@ -1352,8 +1891,24 @@ function fitSpanLabel(label: string, spanWidthPx: number): string | null {
   return charCount >= 2 && trimmed.length >= 2 ? `${trimmed}…` : null;
 }
 
+function computeBubbleTotal(snap: TimelineSnapshot): number {
+  let total = 0;
+  for (const lane of snap.lanes) {
+    for (const span of lane.spans) {
+      if (span.role === "wait-bubble" || span.role === "fault") {
+        total += Math.max(0, span.end - span.start);
+      }
+    }
+  }
+  return total;
+}
+
 function SchematicSwimlaneSvg({
   snapshot,
+  ghostSnapshot,
+  ghostOn,
+  zoom,
+  onZoomChange,
   selectedSpanId,
   hoveredSpan,
   selectedSpan,
@@ -1363,6 +1918,10 @@ function SchematicSwimlaneSvg({
   onHoverSpan,
 }: {
   snapshot: TimelineSnapshot;
+  ghostSnapshot?: TimelineSnapshot | null;
+  ghostOn?: boolean;
+  zoom: OscilloscopeZoom;
+  onZoomChange: (next: OscilloscopeZoom) => void;
   selectedSpanId: string | null;
   hoveredSpan: TimelineSpan | null;
   selectedSpan: TimelineSpan | null;
@@ -1371,8 +1930,13 @@ function SchematicSwimlaneSvg({
   onSelectSpan: (span: TimelineSpan) => void;
   onHoverSpan: (span: TimelineSpan | null) => void;
 }) {
+  const arrowId = useId().replace(/:/g, "");
+  const svgRef = useRef<SVGSVGElement | null>(null);
+  const crosshairLineRef = useRef<SVGLineElement | null>(null);
+  const crosshairTextRef = useRef<SVGTextElement | null>(null);
+
   const labelW = 160;
-  const plotW = 720;
+  const plotW = 720 * zoom;
   const rightPad = 24;
   const totalW = labelW + plotW + rightPad;
   const laneH = 52;
@@ -1409,36 +1973,158 @@ function SchematicSwimlaneSvg({
 
   const inspectedSpan = hoveredSpan ?? selectedSpan;
 
+  const bubbleCompression = useMemo(() => {
+    if (!ghostOn || !ghostSnapshot) return null;
+    const faultBubble = computeBubbleTotal(snapshot);
+    const fixedBubble = computeBubbleTotal(ghostSnapshot);
+    const saved = Math.max(0, faultBubble - fixedBubble);
+    const pct = faultBubble > 0 ? Math.round((saved / faultBubble) * 100) : 0;
+    return { saved, pct, faultBubble, fixedBubble };
+  }, [ghostOn, ghostSnapshot, snapshot]);
+
+  // Identify schematic causal links from a fault span to dependent wait-bubble spans in peer lanes
+  const causalLinks = useMemo(() => {
+    const faultAnchors: Array<{ laneIdx: number; span: TimelineSpan }> = [];
+    snapshot.lanes.forEach((lane, laneIdx) => {
+      for (const span of lane.spans) {
+        if (span.role === "fault") faultAnchors.push({ laneIdx, span });
+      }
+    });
+    const primary = faultAnchors[0];
+    if (!primary) return [];
+    const links: Array<{ fromLane: number; fromAt: number; toLane: number; toAt: number; id: string }> = [];
+    snapshot.lanes.forEach((lane, laneIdx) => {
+      if (laneIdx === primary.laneIdx) return;
+      const dep = lane.spans.find((s) => s.role === "wait-bubble" && s.end > primary.span.start);
+      if (dep) {
+        links.push({
+          id: `${primary.span.id}->${dep.id}`,
+          fromLane: primary.laneIdx,
+          fromAt: primary.span.start + Math.min(8, (primary.span.end - primary.span.start) * 0.25),
+          toLane: laneIdx,
+          toAt: Math.max(primary.span.start + 4, dep.start + 2),
+        });
+      }
+    });
+    return links;
+  }, [snapshot.lanes]);
+
+  const updateCrosshair = (clientX: number | null) => {
+    const lineEl = crosshairLineRef.current;
+    const textEl = crosshairTextRef.current;
+    const svgEl = svgRef.current;
+    if (!lineEl || !textEl || !svgEl) return;
+    if (clientX === null) {
+      lineEl.setAttribute("visibility", "hidden");
+      textEl.setAttribute("visibility", "hidden");
+      return;
+    }
+    const rect = svgEl.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const viewX = ((clientX - rect.left) / rect.width) * totalW;
+    if (viewX < labelW || viewX > labelW + plotW) {
+      lineEl.setAttribute("visibility", "hidden");
+      textEl.setAttribute("visibility", "hidden");
+      return;
+    }
+    const pct = Math.max(0, Math.min(100, ((viewX - labelW) / plotW) * 100));
+    lineEl.setAttribute("x1", viewX.toFixed(1));
+    lineEl.setAttribute("x2", viewX.toFixed(1));
+    lineEl.setAttribute("visibility", "visible");
+    textEl.setAttribute("x", Math.min(totalW - 56, Math.max(labelW + 6, viewX + 6)).toFixed(1));
+    textEl.textContent = `${pct.toFixed(0)}%`;
+    textEl.setAttribute("visibility", "visible");
+  };
+
   return (
     <div className="wt-ts-tl-stage-card" data-testid="schematic-swimlane-svg">
       <div className="wt-ts-tl-stage-head">
         <div className="wt-ts-tl-stage-title-group">
           <span className={`wt-badge-judgment ${counterfactualOn ? "is-warn" : "is-error"}`}>
-            {counterfactualOn ? "对策验证态" : "故障现象态"}
+            {ghostOn ? "幽灵叠影对比" : counterfactualOn ? "对策验证态" : "故障现象态"}
           </span>
           <strong className="wt-ts-tl-state-title">{snapshot.stateLabel}</strong>
+          {bubbleCompression && (
+            <span className="wt-ts-parse-pill is-accent" data-testid="timeline-ghost-delta">
+              空泡压缩 -{bubbleCompression.pct}%（Δ-{bubbleCompression.saved} 相对格）
+            </span>
+          )}
         </div>
-        <div className="wt-ts-schematic-badge" data-testid="schematic-trace-badge" role="note">
-          <span>「{SCHEMATIC_TRACE_BADGE_TEXT}」</span>
+        <div className="wt-ts-osc-right-tools">
+          <div className="wt-ts-osc-zoom-bar" role="toolbar" aria-label="时序轴缩放">
+            {OSCILLOSCOPE_ZOOMS.map((z) => (
+              <button
+                key={z}
+                type="button"
+                className={`wt-ts-zoom-btn ${zoom === z ? "is-active" : ""}`}
+                data-testid={`timeline-zoom-${z}x`}
+                aria-pressed={zoom === z}
+                onClick={() => onZoomChange(z)}
+              >
+                {z}×
+              </button>
+            ))}
+            {zoom !== 1 && (
+              <button
+                type="button"
+                className="wt-ts-zoom-btn"
+                data-testid="timeline-zoom-reset"
+                onClick={() => onZoomChange(1)}
+              >
+                复位
+              </button>
+            )}
+          </div>
+          <div className="wt-ts-schematic-badge" data-testid="schematic-trace-badge" role="note">
+            <span>「{SCHEMATIC_TRACE_BADGE_TEXT}」</span>
+          </div>
         </div>
       </div>
 
       <div className="wt-section-meta">{snapshot.relativeAxisCaption}</div>
 
-      <div className="wt-ts-tl-svg-wrap">
+      <div
+        className="wt-ts-tl-svg-wrap"
+        onWheel={(e) => {
+          if (!e.ctrlKey && !e.shiftKey) return;
+          e.preventDefault();
+          const curIdx = OSCILLOSCOPE_ZOOMS.indexOf(zoom);
+          if (e.deltaY < 0 && curIdx < OSCILLOSCOPE_ZOOMS.length - 1) {
+            onZoomChange(OSCILLOSCOPE_ZOOMS[curIdx + 1]!);
+          } else if (e.deltaY > 0 && curIdx > 0) {
+            onZoomChange(OSCILLOSCOPE_ZOOMS[curIdx - 1]!);
+          }
+        }}
+      >
         <svg
+          ref={svgRef}
           className="wt-ts-tl-svg"
           viewBox={`0 0 ${totalW} ${totalH}`}
-          width="100%"
+          width={zoom > 1 ? totalW : "100%"}
           role="img"
           aria-label={`${SCHEMATIC_TRACE_BADGE_TEXT}：${snapshot.stateLabel}`}
+          onPointerMove={(e) => updateCrosshair(e.clientX)}
+          onPointerLeave={() => updateCrosshair(null)}
         >
+          <defs>
+            <marker
+              id={`tl-causal-${arrowId}`}
+              viewBox="0 0 10 10"
+              refX="8"
+              refY="5"
+              markerWidth="6"
+              markerHeight="6"
+              orient="auto-start-reverse"
+            >
+              <path d="M 1 1 L 9 5 L 1 9 z" fill="var(--color-accent)" />
+            </marker>
+          </defs>
           {/* Dedicated Top Annotation Lane: markers live here and NEVER overlap swimlane bars */}
           <rect x={0} y={0} width={totalW} height={annoLaneH} rx={8} fill="var(--color-canvas)" />
           <text
             x={12}
             y={Math.min(annoLaneH - 10, 22)}
-            fill="#46514d"
+            fill="var(--color-ink-2)"
             style={{ fontFamily: "var(--font-sans)", fontSize: "12px", fontWeight: 700 }}
           >
             关键里程碑轨道
@@ -1454,7 +2140,7 @@ function SchematicSwimlaneSvg({
                   x={x}
                   y={annoLaneH + 17}
                   textAnchor="middle"
-                  fill="#46514d"
+                  fill="var(--color-ink-2)"
                   style={{ fontFamily: "var(--font-mono)", fontSize: "11.5px", fontWeight: 700 }}
                 >
                   {tick.label}
@@ -1498,7 +2184,7 @@ function SchematicSwimlaneSvg({
                 <text
                   x={12}
                   y={y + 37}
-                  fill="#46514d"
+                  fill="var(--color-ink-muted)"
                   style={{ fontFamily: "var(--font-sans)", fontSize: "11.5px" }}
                 >
                   {lane.sublabel}
@@ -1510,7 +2196,11 @@ function SchematicSwimlaneSvg({
           {/* Vertical dashed marker lines rendered BEHIND spans so they never cross span text */}
           {laidOutMarkers.map(({ marker, mx }) => {
             const color =
-              marker.tone === "fault" ? "#a63228" : marker.tone === "fixed" ? "#087f73" : "#2b627f";
+              marker.tone === "fault"
+                ? "var(--color-danger)"
+                : marker.tone === "fixed"
+                  ? "var(--color-token)"
+                  : "var(--color-kv)";
             return (
               <line
                 key={`line-${marker.at}-${marker.label}`}
@@ -1564,7 +2254,8 @@ function SchematicSwimlaneSvg({
                         height={32}
                         rx={6}
                         fill={roleStyle.fill}
-                        stroke={isSelected ? "#17211f" : roleStyle.stroke}
+                        fillOpacity={ghostOn ? 0.55 : 1}
+                        stroke={isSelected ? "var(--color-ink)" : roleStyle.stroke}
                         strokeWidth={isSelected ? 2.2 : 1.3}
                         strokeDasharray={span.role === "wait-bubble" ? "4 3" : undefined}
                       />
@@ -1590,10 +2281,88 @@ function SchematicSwimlaneSvg({
             );
           })}
 
+          {/* Ghost Overlay: Fixed-State spans overlaid in the SAME coordinate system */}
+          {ghostOn && ghostSnapshot && (
+            <g data-testid="timeline-ghost-layer" pointerEvents="none">
+              {ghostSnapshot.lanes.map((gLane, idx) => {
+                const y = lanesTopY + idx * laneH;
+                return gLane.spans.map((gSpan) => {
+                  const gx = xOf(gSpan.start);
+                  const gw = Math.max(8, xOf(gSpan.end) - gx);
+                  return (
+                    <rect
+                      key={`ghost-${gLane.id}-${gSpan.id}`}
+                      x={gx}
+                      y={y + 11}
+                      width={gw}
+                      height={24}
+                      rx={4}
+                      fill="var(--color-token)"
+                      fillOpacity={0.22}
+                      stroke="var(--color-token)"
+                      strokeWidth={1.6}
+                      strokeDasharray="4 2"
+                    />
+                  );
+                });
+              })}
+            </g>
+          )}
+
+          {/* Schematic Causal Contagion Vector Lines */}
+          {!counterfactualOn &&
+            causalLinks.map((lnk) => {
+              const x1 = xOf(lnk.fromAt);
+              const y1 = lanesTopY + lnk.fromLane * laneH + 23;
+              const x2 = xOf(lnk.toAt);
+              const y2 = lanesTopY + lnk.toLane * laneH + 23;
+              const cx = (x1 + x2) * 0.5;
+              return (
+                <path
+                  key={`tlink-${lnk.id}`}
+                  d={`M ${x1} ${y1} C ${cx} ${y1}, ${cx} ${y2}, ${x2} ${y2}`}
+                  fill="none"
+                  stroke="var(--color-accent)"
+                  strokeWidth={1.5}
+                  strokeDasharray="4 2"
+                  markerEnd={`url(#tl-causal-${arrowId})`}
+                  pointerEvents="none"
+                />
+              );
+            })}
+
+          {/* Imperative Cross-Rank Vertical Alignment Crosshair */}
+          <line
+            ref={crosshairLineRef}
+            data-testid="timeline-crosshair"
+            x1={labelW}
+            y1={annoLaneH}
+            x2={labelW}
+            y2={plotBottom}
+            stroke="var(--color-reader-accent)"
+            strokeWidth={1.2}
+            strokeDasharray="3 2"
+            visibility="hidden"
+            pointerEvents="none"
+          />
+          <text
+            ref={crosshairTextRef}
+            x={labelW + 6}
+            y={lanesTopY + 13}
+            fill="var(--color-reader-accent)"
+            visibility="hidden"
+            pointerEvents="none"
+            style={{ fontFamily: "var(--font-mono)", fontSize: "10.5px", fontWeight: 700 }}
+          />
+
           {/* Dedicated Top Annotation Lane Pills (zero overlap with swimlane bars) */}
           {laidOutMarkers.map(({ marker, pillX, pillW, pillText, row }) => {
             const fill =
-              marker.tone === "fault" ? "#a63228" : marker.tone === "fixed" ? "#1d5d4e" : "#2b5b75";
+              marker.tone === "fault"
+                ? "var(--color-danger)"
+                : marker.tone === "fixed"
+                  ? "var(--color-token)"
+                  : "var(--color-kv)";
             const pillY = 6 + row * markerRowPitch;
             return (
               <g key={`pill-${marker.at}-${marker.label}`}>
@@ -1602,7 +2371,7 @@ function SchematicSwimlaneSvg({
                   x={pillX + pillW * 0.5}
                   y={pillY + 13.5}
                   textAnchor="middle"
-                  fill="#ffffff"
+                  fill="var(--color-ink-inverse)"
                   stroke="none"
                   style={{ fontFamily: "var(--font-sans)", fontSize: "11px", fontWeight: 700 }}
                 >
@@ -1663,13 +2432,21 @@ function SchematicSwimlaneSvg({
 function SchematicTimelinePanel({
   scenarioId,
   step,
+  ghostOverlay,
+  zoom,
   onSelectScenario,
   onStepChange,
+  onGhostOverlayChange,
+  onZoomChange,
 }: {
   scenarioId: TimelineScenarioId;
   step: number;
+  ghostOverlay: boolean;
+  zoom: OscilloscopeZoom;
   onSelectScenario: (nextId: TimelineScenarioId) => void;
   onStepChange: (nextStep: number) => void;
+  onGhostOverlayChange: (next: boolean) => void;
+  onZoomChange: (next: OscilloscopeZoom) => void;
 }) {
   const idPrefix = useId();
   const counterfactualOn = step > 0;
@@ -1679,16 +2456,17 @@ function SchematicTimelinePanel({
 
   const scenario = useMemo(() => getTimelineScenario(scenarioId), [scenarioId]);
   const snapshot = useMemo(
-    () => getTimelineSnapshot(scenario.id, counterfactualOn),
-    [scenario.id, counterfactualOn],
+    () => getTimelineSnapshot(scenario.id, !ghostOverlay && counterfactualOn),
+    [scenario.id, counterfactualOn, ghostOverlay],
   );
+  const fixedSnapshot = useMemo(() => getTimelineSnapshot(scenario.id, true), [scenario.id]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: Clear stale selected/hovered span whenever scenario or step changes via URL/Back/Forward.
   useEffect(() => {
     setSelectedSpan(null);
     setHoveredSpan(null);
     setCmdCopied(false);
-  }, [scenario.id, counterfactualOn]);
+  }, [scenario.id, counterfactualOn, ghostOverlay]);
 
   const handleSelectScenario = (nextId: TimelineScenarioId) => {
     onSelectScenario(nextId);
@@ -1708,7 +2486,7 @@ function SchematicTimelinePanel({
 
   return (
     <div className="wt-section wt-ts-tl-root" data-testid="troubleshoot-panel-b">
-      {/* Compact Top Bar: 6 Scenario Pills + Prominent Fault <-> Counterfactual Toggle */}
+      {/* Compact Top Bar: 6 Scenario Pills + Counterfactual & Ghost Overlay Controls */}
       <div className="wt-ts-tl-top-bar">
         <div className="wt-ts-tl-scenarios">
           {TIMELINE_SCENARIOS.map((item) => {
@@ -1727,36 +2505,59 @@ function SchematicTimelinePanel({
           })}
         </div>
 
-        <label
-          className={`wt-ts-tl-cf-switch ${counterfactualOn ? "is-on" : ""}`}
-          htmlFor={`${idPrefix}-cf-toggle`}
-        >
-          <input
-            id={`${idPrefix}-cf-toggle`}
-            type="checkbox"
-            data-testid="counterfactual-toggle"
-            checked={counterfactualOn}
-            onChange={(e) => {
-              onStepChange(e.target.checked ? 1 : 0);
-              setSelectedSpan(null);
-              setHoveredSpan(null);
-            }}
-          />
-          <span>
-            {counterfactualOn
-              ? `对策已开启 · ${scenario.counterfactualLabel}`
-              : "开启对策验证（Counterfactual 对比）"}
-          </span>
-        </label>
+        <div className="wt-ts-tl-mode-controls">
+          <button
+            type="button"
+            className={`wt-ts-chip ${ghostOverlay ? "is-active" : ""}`}
+            data-testid="timeline-ghost-toggle"
+            aria-pressed={ghostOverlay}
+            onClick={() => onGhostOverlayChange(!ghostOverlay)}
+          >
+            {ghostOverlay ? "幽灵叠影对比：开" : "幽灵叠影对比"}
+          </button>
+
+          <label
+            className={`wt-ts-tl-cf-switch ${counterfactualOn ? "is-on" : ""}`}
+            htmlFor={`${idPrefix}-cf-toggle`}
+          >
+            <input
+              id={`${idPrefix}-cf-toggle`}
+              type="checkbox"
+              data-testid="counterfactual-toggle"
+              checked={counterfactualOn}
+              onChange={(e) => {
+                onStepChange(e.target.checked ? 1 : 0);
+                if (e.target.checked) onGhostOverlayChange(false);
+                setSelectedSpan(null);
+                setHoveredSpan(null);
+              }}
+            />
+            <span>
+              {counterfactualOn
+                ? `对策已开启 · ${scenario.counterfactualLabel}`
+                : "开启对策验证（Counterfactual 对比）"}
+            </span>
+          </label>
+        </div>
       </div>
 
-      {/* 100% Full-Width SVG Canvas + Span Inspector */}
+      {/* 100% Full-Width Oscilloscope SVG Canvas + Span Inspector */}
       <SchematicSwimlaneSvg
         snapshot={snapshot}
+        ghostSnapshot={fixedSnapshot}
+        ghostOn={ghostOverlay}
+        zoom={zoom}
+        onZoomChange={onZoomChange}
         selectedSpanId={selectedSpan?.id ?? null}
         hoveredSpan={hoveredSpan}
         selectedSpan={selectedSpan}
-        defaultCallout={counterfactualOn ? scenario.counterfactualSummary : snapshot.bottleneckCallout}
+        defaultCallout={
+          ghostOverlay
+            ? `叠印虚线绿块为「${scenario.counterfactualLabel}」后的对策态轨迹，直观对比空泡压缩差。`
+            : counterfactualOn
+              ? scenario.counterfactualSummary
+              : snapshot.bottleneckCallout
+        }
         counterfactualOn={counterfactualOn}
         onSelectSpan={setSelectedSpan}
         onHoverSpan={setHoveredSpan}
@@ -1796,7 +2597,7 @@ function SchematicTimelinePanel({
               {cmdCopied ? "已复制命令" : "复制命令"}
             </button>
           </div>
-          <code className="wt-ts-cmd-block">{scenario.nextStepCmd}</code>
+          <HighlightedCliCommand command={scenario.nextStepCmd} />
           <p className="wt-finding-remediation wt-ts-tl-callout">
             <strong>
               {counterfactualOn ? `对策机制 · ${scenario.counterfactualLabel}：` : "对策预告："}
@@ -1923,6 +2724,10 @@ export function TroubleshootWorkbenchView({
   const [activePanel, setActivePanel] = useState<ActiveWorkbenchPanel>(initialQuery?.panel ?? defaultPanel);
   const [scenarioId, setScenarioId] = useState<TimelineScenarioId>(initialScenario.id);
   const [timelineStep, setTimelineStep] = useState<number>(initialQuery?.step ?? 0);
+  const [ghostOverlay, setGhostOverlay] = useState<boolean>(initialQuery?.ghost ?? false);
+  const [timelineZoom, setTimelineZoom] = useState<OscilloscopeZoom>(initialQuery?.zoom ?? 1);
+  const [focusedRank, setFocusedRank] = useState<number | null>(initialQuery?.rank ?? null);
+  const [focusedLine, setFocusedLine] = useState<number | null>(initialQuery?.line ?? null);
   const [linkCopied, setLinkCopied] = useState<boolean>(false);
   const [shareNotice, setShareNotice] = useState<string | null>(null);
 
@@ -1984,6 +2789,10 @@ export function TroubleshootWorkbenchView({
     setRawInput(nextFixture.content);
     setScenarioId(getTimelineScenario(parsed.scenarioId ?? initialPresetId).id);
     setTimelineStep(parsed.step ?? 0);
+    setGhostOverlay(parsed.ghost ?? false);
+    setTimelineZoom(parsed.zoom ?? 1);
+    setFocusedRank(parsed.rank ?? null);
+    setFocusedLine(parsed.line ?? null);
     setShareNotice(null);
   }, [isTroubleshootRouteActive, searchParams, locationKey, defaultPanel, initialPresetId]);
 
@@ -1995,7 +2804,9 @@ export function TroubleshootWorkbenchView({
       activePanel === defaultPanel &&
       exactFixtureId === defaultFixture.id &&
       scenarioId === defaultScenario.id &&
-      timelineStep === 0;
+      timelineStep === 0 &&
+      !ghostOverlay &&
+      timelineZoom === 1;
 
     if (isAtDefault && !hasExplicitTroubleshootQueryParams(searchParams)) return;
 
@@ -2007,6 +2818,8 @@ export function TroubleshootWorkbenchView({
               panel: "timeline",
               scenarioId,
               step: timelineStep,
+              ...(ghostOverlay ? { ghost: true } : {}),
+              ...(timelineZoom !== 1 ? { zoom: timelineZoom } : {}),
               ...(exactFixtureId && exactFixtureId !== defaultFixture.id
                 ? { fixtureId: exactFixtureId }
                 : {}),
@@ -2019,6 +2832,8 @@ export function TroubleshootWorkbenchView({
               fixtureId: exactFixtureId,
               ...(scenarioId !== defaultScenario.id ? { scenarioId } : {}),
               ...(timelineStep > 0 ? { step: timelineStep } : {}),
+              ...(ghostOverlay ? { ghost: true } : {}),
+              ...(timelineZoom !== 1 ? { zoom: timelineZoom } : {}),
             },
             searchParams,
           );
@@ -2039,29 +2854,53 @@ export function TroubleshootWorkbenchView({
     scenarioId,
     defaultScenario.id,
     timelineStep,
+    ghostOverlay,
+    timelineZoom,
   ]);
 
-  // Single guarded analysis pass (eliminates 3x execution and quadratic Prometheus regex backtracking)
-  const guardedAnalysis = useMemo(() => {
-    const guardedText = guardMalformedMetricLinesForAnalyzer(rawInput);
-    const report = analyzeTroubleshootInput(guardedText);
-    const startupParse = rawInput.trim().length > 0 ? parseAscendStartupLog(rawInput) : null;
-    const hasStartupLines = (startupParse?.matchedLines.length ?? 0) > 0;
-    const canReconcile =
-      rawInput.trim().length > 0 &&
-      (hasStartupLines ||
-        report.findings.some((f) => f.category === "memory") ||
-        report.metrics.kvCacheUsageRatio !== undefined);
-    const metricsTruncated = hasMetricsTruncatedMarker(rawInput);
-    const malformedMetrics = inspectMalformedMetricLines(rawInput, guardedText);
-    return {
-      report,
-      hasStartupLines,
-      canReconcile,
-      metricsTruncated,
-      malformedMetrics,
+  // Persistent zero-SAB Web Worker off-thread analyzer in browser; exact 1x synchronous fallback in SSR/Vitest
+  const workerSupported = isTroubleshootWorkerSupported();
+  const syncAnalysis = useMemo(
+    () => (workerSupported ? null : runGuardedTroubleshootAnalysisSync(rawInput, "sync")),
+    [workerSupported, rawInput],
+  );
+  const [workerAnalysis, setWorkerAnalysis] = useState<TroubleshootAnalysisBundle | null>(() =>
+    workerSupported ? runGuardedTroubleshootAnalysisSync(rawInput, "sync") : null,
+  );
+  const [isAnalyzing, setIsAnalyzing] = useState<boolean>(false);
+  const workerHasHydratedRef = useRef<boolean>(workerSupported);
+  const workerLastInputRef = useRef<string>(rawInput);
+
+  useEffect(() => {
+    if (!workerSupported) return;
+    if (workerHasHydratedRef.current && workerLastInputRef.current === rawInput) return;
+    let cancelled = false;
+    setIsAnalyzing(true);
+    void troubleshootWorkerClient
+      .analyze(rawInput)
+      .then((res) => {
+        if (cancelled || res === null) return;
+        workerHasHydratedRef.current = true;
+        workerLastInputRef.current = rawInput;
+        setWorkerAnalysis(res.bundle);
+        setIsAnalyzing(false);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        const fallback = runGuardedTroubleshootAnalysisSync(rawInput, "sync");
+        workerHasHydratedRef.current = true;
+        workerLastInputRef.current = rawInput;
+        setWorkerAnalysis(fallback);
+        setIsAnalyzing(false);
+      });
+    return () => {
+      cancelled = true;
     };
-  }, [rawInput]);
+  }, [workerSupported, rawInput]);
+
+  const guardedAnalysis = workerSupported
+    ? (workerAnalysis ?? runGuardedTroubleshootAnalysisSync(rawInput, "sync"))
+    : (syncAnalysis as TroubleshootAnalysisBundle);
 
   const suggestedWarGame = useMemo(
     () => (!embedded ? matchSuggestedWarGameCase(guardedAnalysis.report, rawInput) : null),
@@ -2095,36 +2934,59 @@ export function TroubleshootWorkbenchView({
   };
 
   const handleCopyShareLink = () => {
-    const shareParams =
-      currentPanel === "timeline"
-        ? buildTroubleshootQueryParams(
-            {
-              panel: "timeline",
-              scenarioId,
-              step: timelineStep,
-              ...(exactFixtureId ? { fixtureId: exactFixtureId } : {}),
-            },
-            searchParams,
-          )
-        : buildTroubleshootQueryParams(
-            {
-              panel: "logs",
-              ...(exactFixtureId ? { fixtureId: exactFixtureId } : {}),
-              ...(scenarioId !== defaultScenario.id ? { scenarioId } : {}),
-              ...(timelineStep > 0 ? { step: timelineStep } : {}),
-            },
-            searchParams,
-          );
+    const firstFinding = guardedAnalysis.report.findings[0];
+    const codeMatch =
+      firstFinding?.title.match(/\b(E[A-Z]\d{4}|HCCL_E_[A-Z_]+|ACL_ERROR_[A-Z_]+)\b/) ??
+      rawInput.match(/\b(E[A-Z]\d{4})\b/);
+    const primaryErrTag =
+      codeMatch?.[1] ??
+      firstFinding?.ruleId ??
+      (guardedAnalysis.report.firstFaultVerdict.rank !== null
+        ? `RANK${guardedAnalysis.report.firstFaultVerdict.rank}`
+        : undefined);
+    const activeRank = focusedRank ?? guardedAnalysis.report.firstFaultVerdict.rank ?? undefined;
+    const activeLine =
+      focusedLine ??
+      guardedAnalysis.report.firstFaultVerdict.primaryEvidenceLines[0]?.lineNumber ??
+      undefined;
     const baseToolsUrl =
       typeof window !== "undefined"
         ? `${window.location.origin}${window.location.pathname}#/tools`
         : "http://localhost/#/tools";
-    const url = `${baseToolsUrl}?${shareParams.toString()}`;
+    const { url } = buildTroubleshootShareLink(
+      currentPanel === "timeline"
+        ? {
+            panel: "timeline",
+            ver: sharedEnv.version,
+            soc: sharedEnv.hardwareFamily,
+            ...(primaryErrTag ? { err: primaryErrTag } : {}),
+            model: sharedEnv.modelPresetId,
+            scenarioId,
+            step: timelineStep,
+            ...(ghostOverlay ? { ghost: true } : {}),
+            ...(timelineZoom !== 1 ? { zoom: timelineZoom } : {}),
+            ...(exactFixtureId ? { fixtureId: exactFixtureId } : {}),
+          }
+        : {
+            panel: "logs",
+            ver: sharedEnv.version,
+            soc: sharedEnv.hardwareFamily,
+            ...(primaryErrTag ? { err: primaryErrTag } : {}),
+            model: sharedEnv.modelPresetId,
+            ...(exactFixtureId ? { fixtureId: exactFixtureId } : {}),
+            ...(scenarioId !== defaultScenario.id ? { scenarioId } : {}),
+            ...(timelineStep > 0 ? { step: timelineStep } : {}),
+            ...(activeRank !== undefined ? { rank: activeRank } : {}),
+            ...(activeLine !== undefined ? { line: activeLine } : {}),
+          },
+      searchParams,
+      baseToolsUrl,
+    );
     const isCustomLogPanel = currentPanel === "logs" && !exactFixtureId && rawInput.trim().length > 0;
     void copyTextToClipboard(url).then((copied) => {
       if (copied) {
         setShareNotice(
-          isCustomLogPanel ? "已复制排障视图入口链接（为保护现场隐私，自定义粘贴日志不会写入 URL）。" : null,
+          isCustomLogPanel ? "已复制双轨状态胶囊链接（为保护现场隐私，自定义粘贴日志不会写入 URL）。" : null,
         );
         setLinkCopied(true);
         setTimeout(() => setLinkCopied(false), 1800);
@@ -2378,6 +3240,14 @@ export function TroubleshootWorkbenchView({
           hasStartupLines={guardedAnalysis.hasStartupLines}
           metricsTruncated={guardedAnalysis.metricsTruncated}
           malformedMetrics={guardedAnalysis.malformedMetrics}
+          analysisEngine={guardedAnalysis.engine}
+          analysisElapsedMs={guardedAnalysis.elapsedMs}
+          isAnalyzing={isAnalyzing}
+          initialHighlightedLine={focusedLine}
+          onFocusedLocationChange={(rank, lineNumber) => {
+            setFocusedRank(rank);
+            setFocusedLine(lineNumber);
+          }}
           synced3dCardId={synced3dCardId}
           on3dCardIdChange={handle3dCardIdChange}
           activeFixtureId={exactFixtureId ?? ""}
@@ -2402,8 +3272,12 @@ export function TroubleshootWorkbenchView({
         <SchematicTimelinePanel
           scenarioId={scenarioId}
           step={timelineStep}
+          ghostOverlay={ghostOverlay}
+          zoom={timelineZoom}
           onSelectScenario={setScenarioId}
           onStepChange={setTimelineStep}
+          onGhostOverlayChange={setGhostOverlay}
+          onZoomChange={setTimelineZoom}
         />
       )}
     </div>

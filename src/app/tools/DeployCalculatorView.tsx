@@ -343,9 +343,9 @@ function fmtGiBRange(lowBytes: number, highBytes: number): string {
 }
 
 const EVIDENCE_META: Record<CalcEvidenceLevel, { tag: string; color: string; bg: string }> = {
-  C: { tag: "[C] 源码实证", color: "var(--color-ev-source)", bg: "var(--color-kv-soft)" },
-  D: { tag: "[D] 公式推导", color: "var(--color-ev-derived)", bg: "var(--color-token-soft)" },
-  I: { tag: "[I] 工程区间", color: "var(--color-ev-inference)", bg: "var(--color-weight-soft)" },
+  C: { tag: "[C] 源码实证", color: "var(--color-kv-ink)", bg: "var(--color-kv-soft)" },
+  D: { tag: "[D] 公式推导", color: "var(--color-token-ink)", bg: "var(--color-token-soft)" },
+  I: { tag: "[I] 工程区间", color: "var(--color-weight-ink)", bg: "var(--color-weight-soft)" },
 };
 
 const RECON_STATUS_META: Record<
@@ -354,26 +354,26 @@ const RECON_STATUS_META: Record<
 > = {
   "within-interval": {
     label: "区间内吻合",
-    color: "var(--color-token)",
+    color: "var(--color-token-ink)",
     bg: "var(--color-token-soft)",
     border: "color-mix(in srgb, var(--color-token) 40%, var(--color-line))",
   },
   "above-interval": {
     label: "高于预测上界",
-    color: "var(--color-warning)",
+    color: "var(--color-weight-ink)",
     bg: "var(--color-weight-soft)",
     border: "color-mix(in srgb, var(--color-weight) 45%, var(--color-line))",
   },
   "below-interval": {
     label: "低于预测下界",
-    color: "var(--color-kv)",
+    color: "var(--color-kv-ink)",
     bg: "var(--color-kv-soft)",
     border: "color-mix(in srgb, var(--color-kv) 40%, var(--color-line))",
   },
   "oom-risk": {
     label: "OOM 风险",
-    color: "var(--color-danger)",
-    bg: "color-mix(in srgb, var(--color-danger) 12%, var(--color-surface-elevated))",
+    color: "var(--color-danger-ink)",
+    bg: "var(--color-danger-soft)",
     border: "color-mix(in srgb, var(--color-danger) 48%, var(--color-line))",
   },
   missing: {
@@ -683,7 +683,14 @@ function HbmStackedBar({ plan, compact = false }: { plan: DeployPlanReport; comp
       }}
     >
       <div
-        style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: 6, fontSize: 13.5 }}
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          justifyContent: "space-between",
+          gap: 6,
+          fontSize: 13.5,
+          fontVariantNumeric: "tabular-nums",
+        }}
       >
         <strong>
           单卡 HBM {plan.card.hbmGiB} GiB 账目拆解（u = {plan.inputSummary.gpuMemoryUtilization.toFixed(2)} →
@@ -756,6 +763,7 @@ function HbmStackedBar({ plan, compact = false }: { plan: DeployPlanReport; comp
           gap: "6px 14px",
           fontSize: 13.5,
           color: "var(--color-ink-muted)",
+          fontVariantNumeric: "tabular-nums",
         }}
       >
         {segs.map((s) => (
@@ -860,7 +868,7 @@ function RooflineSvgChart({ roofline, compact = false }: { roofline: RooflineAna
       label: `Decode KV (${roofline.decodeKvAttnIntensityFlopsPerByte.toFixed(1)})`,
       xVal: roofline.decodeKvAttnIntensityFlopsPerByte,
       yVal: roofline.decodeKvAttnAchievedTflops,
-      color: "#4c65b6",
+      color: "var(--color-kv)",
       dy: -12,
     },
     {
@@ -868,7 +876,7 @@ function RooflineSvgChart({ roofline, compact = false }: { roofline: RooflineAna
       label: `Decode GEMM (${roofline.decodeLinearIntensityFlopsPerByte.toFixed(1)})`,
       xVal: roofline.decodeLinearIntensityFlopsPerByte,
       yVal: roofline.decodeLinearAchievedTflops,
-      color: "#c78300",
+      color: "var(--color-weight)",
       dy: 20,
     },
     {
@@ -876,7 +884,7 @@ function RooflineSvgChart({ roofline, compact = false }: { roofline: RooflineAna
       label: `Prefill (${roofline.prefillIntensityFlopsPerByte.toFixed(0)})`,
       xVal: roofline.prefillIntensityFlopsPerByte,
       yVal: roofline.prefillAchievedTflops,
-      color: "#087f73",
+      color: "var(--color-token)",
       dy: -11,
     },
   ];
@@ -893,7 +901,13 @@ function RooflineSvgChart({ roofline, compact = false }: { roofline: RooflineAna
             ? `Roofline 对照图：Prefill 脊点 ${roofline.prefillRidgePointFlopsPerByte.toFixed(1)} FLOP/B，Decode 脊点 ${roofline.decodeRidgePointFlopsPerByte.toFixed(1)} FLOP/B`
             : `Roofline 对照图：脊点 ${roofline.ridgePointFlopsPerByte.toFixed(1)} FLOP/B`
         }
-        style={{ display: "block", maxWidth: width, height: "auto", background: "transparent" }}
+        style={{
+          display: "block",
+          maxWidth: width,
+          height: "auto",
+          background: "transparent",
+          fontVariantNumeric: "tabular-nums",
+        }}
       >
         {xTicks.map((t) => (
           <g key={t}>
@@ -902,7 +916,7 @@ function RooflineSvgChart({ roofline, compact = false }: { roofline: RooflineAna
               x2={logX(t)}
               y1={padT}
               y2={padT + plotH}
-              stroke="#d8d8cf"
+              stroke="var(--color-line)"
               strokeDasharray="3 4"
             />
             <text
@@ -910,21 +924,27 @@ function RooflineSvgChart({ roofline, compact = false }: { roofline: RooflineAna
               y={padT + plotH + 18}
               textAnchor="middle"
               fontSize="13.5"
-              fill="#66716d"
+              fill="var(--color-ink-muted)"
               fontFamily="var(--font-mono)"
             >
               {t}
             </text>
           </g>
         ))}
-        <line x1={padL} x2={padL + plotW} y1={padT + plotH} y2={padT + plotH} stroke="#66716d" />
-        <line x1={padL} x2={padL} y1={padT} y2={padT + plotH} stroke="#66716d" />
+        <line
+          x1={padL}
+          x2={padL + plotW}
+          y1={padT + plotH}
+          y2={padT + plotH}
+          stroke="var(--color-ink-muted)"
+        />
+        <line x1={padL} x2={padL} y1={padT} y2={padT + plotH} stroke="var(--color-ink-muted)" />
         <line
           x1={ridgeX}
           x2={ridgeX}
           y1={padT}
           y2={padT + plotH}
-          stroke="#b54237"
+          stroke="var(--color-danger)"
           strokeDasharray="5 4"
           strokeWidth="1.5"
         />
@@ -935,7 +955,7 @@ function RooflineSvgChart({ roofline, compact = false }: { roofline: RooflineAna
               x2={prefillRidgeX}
               y1={padT}
               y2={padT + plotH}
-              stroke="#087f73"
+              stroke="var(--color-token)"
               strokeDasharray="4 4"
               strokeWidth="1.3"
               strokeOpacity="0.75"
@@ -944,13 +964,13 @@ function RooflineSvgChart({ roofline, compact = false }: { roofline: RooflineAna
               d={prefillRoofPath}
               data-testid="roofline-prefill-ceiling"
               fill="none"
-              stroke="#087f73"
+              stroke="var(--color-token)"
               strokeWidth="2.2"
               strokeDasharray="6 4"
             />
           </>
         )}
-        <path d={roofPath} fill="none" stroke="#17211f" strokeWidth="2.4" />
+        <path d={roofPath} fill="none" stroke="var(--color-ink)" strokeWidth="2.4" />
         {hasSplitRoof && (
           <text
             x={prefillRidgeLabelX}
@@ -958,9 +978,9 @@ function RooflineSvgChart({ roofline, compact = false }: { roofline: RooflineAna
             textAnchor={ridgeLabelAnchor}
             fontSize="12.5"
             fontWeight="700"
-            fill="#087f73"
+            fill="var(--color-token)"
             paintOrder="stroke"
-            stroke="#fbfaf6"
+            stroke="var(--color-surface-elevated)"
             strokeWidth={3.5}
             strokeLinejoin="round"
           >
@@ -973,9 +993,9 @@ function RooflineSvgChart({ roofline, compact = false }: { roofline: RooflineAna
           textAnchor={ridgeLabelAnchor}
           fontSize={hasSplitRoof ? "12.5" : "13.5"}
           fontWeight="700"
-          fill="#b54237"
+          fill="var(--color-danger)"
           paintOrder="stroke"
-          stroke="#fbfaf6"
+          stroke="var(--color-surface-elevated)"
           strokeWidth={3.5}
           strokeLinejoin="round"
         >
@@ -988,10 +1008,10 @@ function RooflineSvgChart({ roofline, compact = false }: { roofline: RooflineAna
             x={padL + 6}
             y={prefillPeakLabelY}
             fontSize="12.5"
-            fill="#087f73"
+            fill="var(--color-token)"
             fontWeight="700"
             paintOrder="stroke"
-            stroke="#fbfaf6"
+            stroke="var(--color-surface-elevated)"
             strokeWidth={3.5}
             strokeLinejoin="round"
           >
@@ -1004,10 +1024,10 @@ function RooflineSvgChart({ roofline, compact = false }: { roofline: RooflineAna
           x={padL + 6}
           y={decodePeakLabelY}
           fontSize={hasSplitRoof ? "12.5" : "13.5"}
-          fill="#17211f"
+          fill="var(--color-ink)"
           fontWeight="600"
           paintOrder="stroke"
-          stroke="#fbfaf6"
+          stroke="var(--color-surface-elevated)"
           strokeWidth={3.5}
           strokeLinejoin="round"
         >
@@ -1031,7 +1051,7 @@ function RooflineSvgChart({ roofline, compact = false }: { roofline: RooflineAna
                 data-point-id={pt.id}
                 data-achieved-tflops={pt.yVal.toFixed(1)}
                 fill={pt.color}
-                stroke="#fbfaf6"
+                stroke="var(--color-surface-elevated)"
                 strokeWidth="2"
               />
               <text
@@ -1042,7 +1062,7 @@ function RooflineSvgChart({ roofline, compact = false }: { roofline: RooflineAna
                 fontWeight="700"
                 fill={pt.color}
                 paintOrder="stroke"
-                stroke="#fbfaf6"
+                stroke="var(--color-surface-elevated)"
                 strokeWidth={3.5}
                 strokeLinejoin="round"
               >
@@ -1051,7 +1071,13 @@ function RooflineSvgChart({ roofline, compact = false }: { roofline: RooflineAna
             </g>
           );
         })}
-        <text x={padL + plotW / 2} y={height - 6} textAnchor="middle" fontSize="13.5" fill="#66716d">
+        <text
+          x={padL + plotW / 2}
+          y={height - 6}
+          textAnchor="middle"
+          fontSize="13.5"
+          fill="var(--color-ink-muted)"
+        >
           算术强度（FLOP / Byte，对数轴）
         </text>
         <text
@@ -1059,7 +1085,7 @@ function RooflineSvgChart({ roofline, compact = false }: { roofline: RooflineAna
           y={padT + plotH / 2}
           textAnchor="middle"
           fontSize="13.5"
-          fill="#66716d"
+          fill="var(--color-ink-muted)"
           transform={`rotate(-90 16 ${padT + plotH / 2})`}
         >
           {roofline.prefillPrecisionLabel.includes("INT") || roofline.computePrecisionLabel.includes("INT")
@@ -1109,10 +1135,22 @@ function MetricTile({
       }}
     >
       <span style={{ fontSize: 13.5, color: "var(--color-ink-muted)" }}>{label}</span>
-      <strong style={{ fontSize: 18, lineHeight: 1.3, color: accentColor, fontFamily: "var(--font-mono)" }}>
+      <strong
+        style={{
+          fontSize: 18,
+          lineHeight: 1.3,
+          color: accentColor,
+          fontFamily: "var(--font-mono)",
+          fontVariantNumeric: "tabular-nums",
+        }}
+      >
         {value}
       </strong>
-      {sub && <span style={{ fontSize: 13, color: "var(--color-ink-muted)" }}>{sub}</span>}
+      {sub && (
+        <span style={{ fontSize: 13, color: "var(--color-ink-muted)", fontVariantNumeric: "tabular-nums" }}>
+          {sub}
+        </span>
+      )}
     </div>
   );
 }
@@ -2387,7 +2425,14 @@ function SevenStageSection({ plan }: { plan: DeployPlanReport }) {
                       background: isOpen ? "var(--color-canvas)" : "transparent",
                     }}
                   >
-                    <td style={{ padding: "9px 12px", fontFamily: "var(--font-mono)", fontWeight: 700 }}>
+                    <td
+                      style={{
+                        padding: "9px 12px",
+                        fontFamily: "var(--font-mono)",
+                        fontVariantNumeric: "tabular-nums",
+                        fontWeight: 700,
+                      }}
+                    >
                       S{st.stageIndex}
                     </td>
                     <td style={{ padding: "9px 12px", fontWeight: 600 }}>{st.title}</td>
@@ -2396,6 +2441,7 @@ function SevenStageSection({ plan }: { plan: DeployPlanReport }) {
                         padding: "9px 12px",
                         textAlign: "right",
                         fontFamily: "var(--font-mono)",
+                        fontVariantNumeric: "tabular-nums",
                         fontWeight: 700,
                       }}
                     >
@@ -2406,6 +2452,7 @@ function SevenStageSection({ plan }: { plan: DeployPlanReport }) {
                         padding: "9px 12px",
                         textAlign: "right",
                         fontFamily: "var(--font-mono)",
+                        fontVariantNumeric: "tabular-nums",
                         color: "var(--color-ink-muted)",
                       }}
                     >
@@ -2787,7 +2834,14 @@ function ReconcileLogSection({
               return (
                 <tr key={it.id} style={{ borderBottom: "1px solid var(--color-line)" }}>
                   <td style={{ padding: "9px 12px", fontWeight: 600 }}>{it.title}</td>
-                  <td style={{ padding: "9px 12px", textAlign: "right", fontFamily: "var(--font-mono)" }}>
+                  <td
+                    style={{
+                      padding: "9px 12px",
+                      textAlign: "right",
+                      fontFamily: "var(--font-mono)",
+                      fontVariantNumeric: "tabular-nums",
+                    }}
+                  >
                     [{it.unit === "tokens" ? it.predictedLow.toLocaleString() : it.predictedLow.toFixed(2)},{" "}
                     {it.unit === "tokens" ? it.predictedHigh.toLocaleString() : it.predictedHigh.toFixed(2)}]{" "}
                     {it.unit === "tokens" ? "tok" : "GiB"}
@@ -2797,12 +2851,20 @@ function ReconcileLogSection({
                       padding: "9px 12px",
                       textAlign: "right",
                       fontFamily: "var(--font-mono)",
+                      fontVariantNumeric: "tabular-nums",
                       fontWeight: 700,
                     }}
                   >
                     {formatReconcileValue(it.measured, it.unit)}
                   </td>
-                  <td style={{ padding: "9px 12px", textAlign: "right", fontFamily: "var(--font-mono)" }}>
+                  <td
+                    style={{
+                      padding: "9px 12px",
+                      textAlign: "right",
+                      fontFamily: "var(--font-mono)",
+                      fontVariantNumeric: "tabular-nums",
+                    }}
+                  >
                     {formatReconcileDelta(it.delta, it.unit)}
                   </td>
                   <td style={{ padding: "9px 12px" }}>

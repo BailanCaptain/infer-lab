@@ -1,0 +1,896 @@
+/* ==========================================================================
+   精装书扉页双频目录样式（BookDirectory · Porcelain Day & Basalt Night）
+   严格承接全站双极语义 Token，严禁裸写浅色背景或彩色胶囊噪音。
+   ========================================================================== */
+
+.wiki-landing {
+  max-width: 1120px;
+  margin: 0 auto;
+  color: var(--color-ink);
+}
+
+/* ---------- 1. 三轨全链路文字索引（取代白框静态全景 SVG） ---------- */
+
+.bd-ledger-map {
+  margin: 0 0 40px;
+  padding: 0 0 24px;
+  border-bottom: 1px solid var(--color-line);
+}
+
+.bd-ledger-map-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 20px;
+  margin: 0 0 18px;
+}
+
+.bd-ledger-map-kicker {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--color-reader-accent, var(--color-accent));
+}
+
+.bd-ledger-map-note {
+  font-size: 13px;
+  color: var(--color-ink-muted);
+}
+
+.bd-tracks {
+  display: grid;
+  grid-template-columns: 1fr;
+  border-top: 1px solid var(--color-line);
+}
+
+.bd-track-row {
+  display: grid;
+  grid-template-columns: 148px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 12px 24px;
+  padding: 13px 0;
+  border-bottom: 1px solid color-mix(in oklab, var(--color-line) 70%, transparent);
+}
+
+.bd-track-row:last-child {
+  border-bottom: 0;
+}
+
+.bd-track-label {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--color-ink-muted);
+  white-space: nowrap;
+}
+
+.bd-track-num {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-ink-faint);
+}
+
+.bd-track-nodes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bd-track-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.bd-track-sep {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--color-ink-faint);
+  user-select: none;
+}
+
+.bd-track-link {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 3px 2px;
+  color: var(--color-ink);
+  font-size: 13.5px;
+  font-weight: 500;
+  text-decoration: none;
+  border-bottom: 1px solid transparent;
+  transition:
+    color 140ms ease,
+    border-color 140ms ease;
+}
+
+.bd-track-link:hover,
+.bd-track-link:focus-visible {
+  color: var(--color-reader-accent, var(--color-accent));
+  border-bottom-color: var(--color-reader-accent, var(--color-accent));
+  outline-offset: 3px;
+}
+
+/* 速查直通（极克制单行） */
+.wiki-landing .wiki-fasttrack-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 18px;
+  margin-top: 14px;
+  padding: 14px 0 0;
+  border-top: 1px solid color-mix(in oklab, var(--color-line) 72%, transparent);
+}
+
+.wiki-landing .wiki-fasttrack-lead {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--color-ink-muted);
+}
+
+.wiki-landing .wiki-fasttrack-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+}
+
+.wiki-landing .wiki-onboarding-tag {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-reader-accent, var(--color-accent));
+}
+
+.wiki-landing .wiki-onboarding-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 0;
+  color: var(--color-ink);
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
+  border-bottom: 1px solid color-mix(in oklab, var(--color-line) 85%, transparent);
+  transition:
+    color 140ms ease,
+    border-color 140ms ease;
+}
+
+.wiki-landing .wiki-onboarding-action:hover {
+  color: var(--color-reader-accent, var(--color-accent));
+  border-bottom-color: var(--color-reader-accent, var(--color-accent));
+}
+
+/* ---------- 2. 44px 单行吸顶编目轨（双频：/ 瞬时过滤 + 视图切换） ---------- */
+
+.bd-catalog-rail {
+  position: sticky;
+  top: var(--header-height, var(--reader-header-height, 44px));
+  z-index: 20;
+  margin: 0 -12px 36px;
+  padding: 8px 12px;
+  background: color-mix(in oklab, var(--color-canvas) 90%, transparent);
+  backdrop-filter: blur(12px);
+  border-top: 1px solid var(--color-line);
+  border-bottom: 1px solid var(--color-line);
+}
+
+.bd-catalog-rail-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  min-height: 32px;
+}
+
+.bd-catalog-left {
+  display: flex;
+  flex: 1 1 320px;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.bd-catalog-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--color-ink);
+  white-space: nowrap;
+}
+
+.bd-filter-box {
+  position: relative;
+  display: flex;
+  flex: 1 1 220px;
+  max-width: 340px;
+  align-items: center;
+}
+
+.bd-filter-icon {
+  position: absolute;
+  left: 9px;
+  color: var(--color-ink-faint);
+  pointer-events: none;
+}
+
+.bd-filter-input {
+  width: 100%;
+  height: 30px;
+  padding: 0 54px 0 28px;
+  border: 1px solid var(--color-line);
+  border-radius: 6px;
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1;
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease;
+}
+
+.bd-filter-input::placeholder {
+  color: var(--color-ink-faint);
+}
+
+.bd-filter-input:focus {
+  outline: none;
+  border-color: var(--color-reader-accent, var(--color-accent));
+  background: var(--color-surface-elevated);
+}
+
+.bd-filter-kbd {
+  position: absolute;
+  right: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border: 1px solid var(--color-line);
+  border-radius: 4px;
+  background: var(--color-surface-sunken);
+  color: var(--color-ink-faint);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1;
+  pointer-events: none;
+}
+
+.bd-filter-clear {
+  position: absolute;
+  right: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--color-ink-muted);
+  cursor: pointer;
+}
+
+.bd-filter-clear:hover {
+  color: var(--color-ink);
+  background: var(--color-surface-sunken);
+}
+
+.bd-filter-count {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-ink-muted);
+  white-space: nowrap;
+}
+
+.bd-catalog-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+
+.wiki-landing .wiki-core-toggle {
+  display: inline-flex;
+  align-items: center;
+  margin: 0;
+  padding: 2px;
+  border: 1px solid var(--color-line);
+  border-radius: 7px;
+  background: var(--color-surface-sunken);
+  gap: 2px;
+}
+
+.wiki-landing .wiki-core-toggle-btn {
+  appearance: none;
+  border: 0;
+  border-radius: 5px;
+  padding: 4px 10px;
+  background: transparent;
+  color: var(--color-ink-muted);
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.4;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
+}
+
+.wiki-landing .wiki-core-toggle-btn:hover {
+  color: var(--color-ink);
+}
+
+.wiki-landing .wiki-core-toggle-btn.is-active {
+  background: var(--color-surface-elevated);
+  color: var(--color-reader-accent, var(--color-accent));
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+
+.bd-act-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  margin-top: 7px;
+  padding-top: 7px;
+  border-top: 1px solid color-mix(in oklab, var(--color-line) 55%, transparent);
+}
+
+.wiki-landing .wiki-act-jump-chip {
+  appearance: none;
+  padding: 2px 0;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  background: transparent;
+  color: var(--color-ink-muted);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    color 140ms ease,
+    border-color 140ms ease;
+}
+
+.wiki-landing .wiki-act-jump-chip:hover {
+  color: var(--color-reader-accent, var(--color-accent));
+  border-bottom-color: var(--color-reader-accent, var(--color-accent));
+}
+
+/* ---------- 3. 四幕精装开本（Asymmetric Hardcover Folio） ---------- */
+
+.wiki-landing .wiki-monograph {
+  display: flex;
+  flex-direction: column;
+  gap: 52px;
+}
+
+.wiki-landing .wiki-ledger-act {
+  display: grid;
+  grid-template-columns: 232px minmax(0, 1fr);
+  gap: 24px 44px;
+  align-items: start;
+  padding-top: 28px;
+  border-top: 1px solid var(--color-line);
+  scroll-margin-top: calc(var(--header-height, 44px) + 64px);
+}
+
+.wiki-landing .wiki-ledger-act:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.wiki-landing .wiki-ledger-spine {
+  position: sticky;
+  top: calc(var(--header-height, 44px) + 88px);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wiki-landing .wiki-ledger-roman {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--color-reader-accent, var(--color-accent));
+}
+
+.wiki-landing .wiki-ledger-title {
+  margin: 0;
+  font-family: "Source Han Serif SC", "Noto Serif SC", "Noto Serif CJK SC", "Songti SC", var(--font-sans);
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: 0.01em;
+  color: var(--color-ink);
+}
+
+.wiki-landing .wiki-ledger-thesis {
+  margin: 2px 0 0;
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: var(--color-ink-muted);
+}
+
+.wiki-landing .wiki-ledger-companion {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  align-self: flex-start;
+  margin-top: 6px;
+  padding-bottom: 2px;
+  color: var(--color-reader-accent, var(--color-accent));
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: none;
+  border-bottom: 1px solid
+    color-mix(in oklab, var(--color-reader-accent, var(--color-accent)) 35%, transparent);
+  transition: border-color 140ms ease;
+}
+
+.wiki-landing .wiki-ledger-companion:hover {
+  border-bottom-color: var(--color-reader-accent, var(--color-accent));
+}
+
+.wiki-landing .wiki-ledger-chapters {
+  display: flex;
+  flex-direction: column;
+  gap: 30px;
+  min-width: 0;
+}
+
+/* ---------- 章节与精装点线书目行 ---------- */
+
+.wiki-landing .wiki-syllabus-chapter {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.wiki-landing .wiki-syllabus-chapter-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid color-mix(in oklab, var(--color-line) 78%, transparent);
+}
+
+.wiki-landing .wiki-chapter-num {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-reader-accent, var(--color-accent));
+}
+
+.wiki-landing .wiki-syllabus-chapter-head h3 {
+  margin: 0;
+  font-size: 15.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--color-ink);
+}
+
+.wiki-landing .wiki-chapter-count {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-ink-faint);
+  white-space: nowrap;
+}
+
+.wiki-landing .wiki-syllabus-chapter-blurb {
+  margin: 8px 0 12px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--color-ink-muted);
+}
+
+.wiki-landing .wiki-syllabus-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.wiki-landing .wiki-syllabus-item {
+  border-bottom: 1px solid color-mix(in oklab, var(--color-line) 42%, transparent);
+}
+
+.wiki-landing .wiki-syllabus-item:last-child {
+  border-bottom: 0;
+}
+
+.wiki-landing .wiki-syllabus-link {
+  display: grid;
+  grid-template-columns: 26px minmax(0, auto) minmax(16px, 1fr) auto;
+  align-items: baseline;
+  gap: 0 10px;
+  padding: 8px 6px;
+  margin: 0 -6px;
+  border-radius: 6px;
+  color: var(--color-ink);
+  text-decoration: none;
+  transition: background-color 130ms ease;
+}
+
+.wiki-landing .wiki-syllabus-link:hover {
+  background: color-mix(in oklab, var(--color-surface-sunken) 70%, transparent);
+}
+
+.wiki-landing .wiki-syllabus-index {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-ink-faint);
+}
+
+.wiki-landing .wiki-syllabus-title {
+  min-width: 0;
+  font-size: 14.5px;
+  line-height: 1.5;
+  overflow-wrap: break-word;
+}
+
+.wiki-landing .wiki-chapter-link-lead {
+  font-weight: 600;
+  color: var(--color-ink);
+}
+
+.wiki-landing .wiki-syllabus-link:hover .wiki-chapter-link-lead {
+  color: var(--color-reader-accent, var(--color-accent));
+}
+
+.wiki-landing .wiki-chapter-link-hook {
+  font-weight: 400;
+  color: var(--color-ink-muted);
+}
+
+/* 精装书目录点线引线 */
+.bd-syllabus-leader {
+  align-self: center;
+  height: 1px;
+  border-bottom: 1px dotted color-mix(in oklab, var(--color-line) 85%, transparent);
+  min-width: 12px;
+}
+
+.wiki-landing .wiki-syllabus-tags {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-ink-faint);
+  white-space: nowrap;
+}
+
+.wiki-landing .wiki-syllabus-pill {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  padding: 1px 5px;
+  border-radius: 3px;
+  border: 1px solid var(--color-line);
+  background: transparent;
+  color: var(--color-ink-muted);
+}
+
+.wiki-landing .wiki-syllabus-pill.is-3d {
+  color: var(--color-reader-accent, var(--color-accent));
+  border-color: color-mix(in oklab, var(--color-reader-accent, var(--color-accent)) 35%, var(--color-line));
+}
+
+.wiki-landing .wiki-syllabus-pill.is-2d {
+  color: var(--color-kv, var(--color-ink-muted));
+  border-color: color-mix(in oklab, var(--color-kv, var(--color-line)) 32%, var(--color-line));
+}
+
+.wiki-landing .wiki-syllabus-link svg {
+  opacity: 0.45;
+  transition:
+    transform 140ms ease,
+    opacity 140ms ease;
+}
+
+.wiki-landing .wiki-syllabus-link:hover svg {
+  opacity: 1;
+  transform: translateX(2px);
+  color: var(--color-reader-accent, var(--color-accent));
+}
+
+/* 进阶折叠卷 */
+.wiki-landing .wiki-syllabus-advanced {
+  margin-top: 10px;
+  border-top: 1px dashed color-mix(in oklab, var(--color-line) 75%, transparent);
+  padding-top: 8px;
+}
+
+.wiki-landing .wiki-syllabus-advanced > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 2px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--color-ink-muted);
+  cursor: pointer;
+  list-style: none;
+}
+
+.wiki-landing .wiki-syllabus-advanced > summary::-webkit-details-marker {
+  display: none;
+}
+
+.wiki-landing .wiki-syllabus-advanced > summary:hover {
+  color: var(--color-reader-accent, var(--color-accent));
+}
+
+.wiki-landing .wiki-syllabus-advanced[open] > summary svg {
+  transform: rotate(180deg);
+}
+
+.wiki-landing .wiki-syllabus-advanced-body {
+  padding-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.wiki-landing .wiki-syllabus-subsec-title {
+  margin: 0 0 6px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--color-ink-faint);
+}
+
+/* ---------- 4. 独立全案馆 & 参数索引馆 & 折叠分卷引导 ---------- */
+
+.wiki-landing .wiki-pavilion-folio,
+.wiki-landing .wiki-pavilion-reference {
+  padding-top: 28px;
+  border-top: 1px solid var(--color-line);
+  scroll-margin-top: calc(var(--header-height, 44px) + 64px);
+}
+
+.wiki-landing .wiki-pavilion-head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 22px;
+}
+
+.wiki-landing .wiki-pavilion-blurb {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--color-ink-muted);
+}
+
+.wiki-landing .wiki-folio-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 28px 40px;
+}
+
+.wiki-landing .wiki-folio-card {
+  min-width: 0;
+}
+
+.wiki-landing .wiki-param-dict-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.wiki-landing .wiki-param-dict-group-title {
+  margin: 0 0 10px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-ink-muted);
+}
+
+.wiki-landing .wiki-param-dict-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(236px, 1fr));
+  gap: 6px 12px;
+}
+
+.wiki-landing .wiki-param-dict-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid color-mix(in oklab, var(--color-line) 78%, transparent);
+  border-radius: 6px;
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  text-decoration: none;
+  transition:
+    border-color 130ms ease,
+    background-color 130ms ease;
+}
+
+.wiki-landing .wiki-param-dict-chip:hover {
+  border-color: var(--color-reader-accent, var(--color-accent));
+  background: var(--color-surface-elevated);
+}
+
+.wiki-landing .wiki-param-dict-ident {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wiki-landing .wiki-param-dict-ns {
+  color: var(--color-ink-faint);
+}
+
+.wiki-landing .wiki-param-dict-leaf {
+  font-weight: 600;
+  color: var(--color-ink);
+}
+
+/* 核心 26 篇视图底部的静谧分卷切换带 */
+.bd-volumes-bridge {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+  margin-top: 40px;
+  padding: 18px 20px;
+  border: 1px solid var(--color-line);
+  border-radius: 8px;
+  background: color-mix(in oklab, var(--color-surface) 72%, transparent);
+}
+
+.bd-volumes-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.bd-volumes-copy strong {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-ink);
+}
+
+.bd-volumes-copy span {
+  font-size: 12.5px;
+  color: var(--color-ink-muted);
+}
+
+.bd-volumes-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.bd-volume-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 13px;
+  border: 1px solid var(--color-line);
+  border-radius: 6px;
+  background: var(--color-surface-elevated);
+  color: var(--color-ink);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    border-color 140ms ease,
+    color 140ms ease;
+}
+
+.bd-volume-btn:hover {
+  border-color: var(--color-reader-accent, var(--color-accent));
+  color: var(--color-reader-accent, var(--color-accent));
+}
+
+/* 空过滤结果 */
+.bd-empty-filter {
+  padding: 36px 20px;
+  text-align: center;
+  border: 1px dashed var(--color-line);
+  border-radius: 8px;
+  color: var(--color-ink-muted);
+  font-size: 14px;
+}
+
+.bd-empty-filter button {
+  margin-left: 10px;
+  padding: 4px 10px;
+  border: 1px solid var(--color-line);
+  border-radius: 5px;
+  background: var(--color-surface-elevated);
+  color: var(--color-ink);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+/* ---------- 5. 响应式适配 ---------- */
+
+@media (max-width: 900px) {
+  .bd-track-row {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+
+  .wiki-landing .wiki-ledger-act {
+    grid-template-columns: 1fr;
+    gap: 18px;
+  }
+
+  .wiki-landing .wiki-ledger-spine {
+    position: static;
+  }
+
+  .wiki-landing .wiki-folio-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .bd-catalog-rail {
+    margin: 0 -16px 28px;
+    padding: 8px 16px;
+  }
+
+  .wiki-landing .wiki-syllabus-link {
+    grid-template-columns: 24px minmax(0, 1fr) auto;
+  }
+
+  .bd-syllabus-leader {
+    display: none;
+  }
+
+  .bd-filter-kbd {
+    display: none;
+  }
+}

@@ -3,35 +3,46 @@
    知识库正文、文档、已验收的独立演示也都不在这里：它们没有工具类，盯着它们还会
    让每次发布都触发整页重载。新增放工具类的目录时在这里补一行 @source。 */
 @import "tailwindcss" source(none);
-@import "../../public/experiences/font-families.css";
-@import "../../public/experiences/reader-palette.css";
+@import "./font-families.css";
+@import "./reader-palette.css";
 @source "../../src";
 @source "../../index.html";
 
 /* ============================================================
-   设计真相源（与 DESIGN.md 一致）。组件里只写语义 token 类，禁裸色。
-   2026-09-06 改为浅色暖底：页面浅色，课程轨道是深色内嵌面板。
+   全站双极光学设计真相源（Porcelain 暖宣纸昼 × Basalt 玄武岩夜）
+   核心契约：
+   - --header-height: 44px
+   - --color-canvas: 昼 #f5f2ea / 夜 #131716（首页 3D 天空雾效零接缝融底）
+   - --color-reader-accent: 矿绿 昼 #286151 / 夜 #58b99d（统管全站导航与聚焦）
+   - --color-accent: 信号朱砂 昼 #d9532f / 夜 #ef6b48（仅用于播放游标与越界告警）
    ============================================================ */
 @theme {
+  /* 壳层几何契约 */
+  --header-height: 44px;
+
   /* 主章节与探索页共用表面；模型与硬件的语义颜色由各自场景保留。 */
   --color-reader-paper: var(--reader-paper);
   --color-reader-sidebar: var(--reader-sidebar);
-  --color-reader-accent: var(--reader-accent);
+  --color-reader-accent: #286151;
+  --color-reader-accent-hover: #1d4b3e;
   --color-reader-active: var(--reader-active);
   --color-reader-line: var(--reader-line);
-  /* 页面表面：暖白四档 */
-  --color-canvas: #f5f2ea;
-  --color-surface-sunken: #ece9df;
-  --color-surface: #fbfaf6;
-  --color-surface-elevated: #ffffff;
-  --color-surface-floating: #ffffff;
-  --color-line: #d8d8cf;
-  --color-line-strong: #b8bcb5;
 
-  /* 文字四档 */
+  /* Porcelain 暖宣纸昼 · 页面表面四档 */
+  --color-canvas: #f5f2ea;
+  --color-surface-sunken: oklch(0.935 0.011 92);
+  --color-surface: oklch(0.982 0.006 94);
+  --color-surface-elevated: oklch(0.996 0.003 95);
+  --color-surface-floating: oklch(0.998 0.002 95);
+  --color-glass: color-mix(in oklab, var(--color-canvas) 88%, transparent);
+  --color-line: oklch(0.875 0.011 94);
+  --color-line-strong: oklch(0.768 0.015 158);
+
+  /* Porcelain 暖宣纸昼 · 文字四档（满足 WCAG AA >= 4.5:1） */
   --color-ink: #17211f;
-  --color-ink-muted: #66716d;
-  --color-ink-faint: #8a928f;
+  --color-ink-2: oklch(0.365 0.014 176);
+  --color-ink-muted: #53605c;
+  --color-ink-faint: #6f7a76;
   --color-ink-inverse: #ffffff;
 
   /* 深色内嵌面板（课程轨道）：在浅色页面里成块出现 */
@@ -42,25 +53,36 @@
   --color-rail-text: #aab3af;
   --color-rail-muted: #82908a;
 
-  /* 2D 交互沙盘播放头/步骤强调色（全站 .knowledge-reader 主界面在 knowledge-reader.css 中覆写为墨绿 --color-reader-accent #286151） */
-  --color-accent: #e85b32;
-  --color-accent-hover: #c84725;
-  --color-accent-soft: #fff0e9;
+  /* 信号朱砂（仅用于 2D 播放游标与越界告警；全站 .knowledge-reader 导航聚焦走 --color-reader-accent） */
+  --color-accent: #d9532f;
+  --color-accent-hover: #b84120;
+  --color-accent-soft: oklch(0.946 0.028 32);
 
-  /* 对象身份色（正文与图共用） */
-  --color-token: #087f73; /* Token / 激活 = 青 */
-  --color-token-soft: #ddf4ef;
-  --color-weight: #c78300; /* 权重 / 计算 = 琥珀 */
-  --color-weight-soft: #fff4cf;
+  /* 对象身份色（OKLCH 感知均匀色度，正文与图共用） */
+  --color-token: oklch(0.515 0.095 182);
+  --color-token-ink: oklch(0.375 0.078 182);
+  --color-token-soft: oklch(0.944 0.026 182);
+
+  --color-weight: oklch(0.625 0.132 76);
+  --color-weight-ink: oklch(0.415 0.098 74);
+  --color-weight-soft: oklch(0.952 0.032 82);
+
   --color-matrix-input: #8c9fcc;
   --color-matrix-output: #79aaa1;
   --color-matrix-parameter: #d8b882;
-  --color-kv: #4c65b6; /* KV Cache / 显存 = 蓝 */
-  --color-kv-soft: #e8edff;
-  --color-comm: #9a4b86; /* 通信 / collective = 紫 */
-  --color-comm-soft: #f7e7f2;
-  --color-control: #66716d; /* 控制面 / 调度 = 灰 */
-  --color-danger: #b54237; /* 错误 / 禁配 = 红 */
+
+  --color-kv: oklch(0.515 0.118 264);
+  --color-kv-ink: oklch(0.385 0.095 264);
+  --color-kv-soft: oklch(0.944 0.026 264);
+
+  --color-comm: oklch(0.525 0.112 332);
+  --color-comm-ink: oklch(0.395 0.092 332);
+  --color-comm-soft: oklch(0.946 0.024 332);
+
+  --color-control: #586561;
+  --color-danger: oklch(0.525 0.152 28);
+  --color-danger-ink: oklch(0.415 0.132 28);
+  --color-danger-soft: oklch(0.946 0.028 28);
 
   /* 并行维度色（沿用并行策略图片包） */
   --color-tp: #2f7fd6;
@@ -78,28 +100,32 @@
   --color-rank3: #4b8a62;
 
   /* 证据等级 */
-  --color-ev-official: #3c7d51;
-  --color-ev-source: #2f6fb8;
-  --color-ev-derived: #087f73;
-  --color-ev-assumption: #936300;
-  --color-ev-inference: #b08a00;
-  --color-ev-measured: #7a4a9e;
+  --color-ev-official: #326f47;
+  --color-ev-source: #2962a6;
+  --color-ev-derived: #087267;
+  --color-ev-assumption: #8a5b00;
+  --color-ev-inference: #8f6e00;
+  --color-ev-measured: #6f4291;
   --color-ev-conflict: #b54237;
 
   /* 状态色 */
-  --color-success: #3c7d51;
-  --color-warning: #936300;
-  --color-info: #4c65b6;
+  --color-success: oklch(0.495 0.098 152);
+  --color-success-ink: oklch(0.365 0.085 152);
+  --color-success-soft: oklch(0.945 0.026 152);
+  --color-warning: oklch(0.475 0.105 74);
+  --color-info: oklch(0.495 0.112 260);
 
   /* 字体 */
   --font-sans: var(--journey-font-sans);
   --font-display: var(--journey-font-sans);
+  --font-editorial:
+    "Source Han Serif SC", "Noto Serif SC", "Noto Serif CJK SC", "Iowan Old Style", "Palatino Linotype",
+    "Georgia", "Songti SC", "STSong", "SimSun", serif;
   --font-journey-title: var(--journey-font-title);
   --color-journey-seal: #a34e39;
   --color-journey-seal-ink: #f1e7d6;
   --color-journey-ink-muted: #526157;
   --color-journey-ink-faint: #5b685f;
-  /* 等宽字体没有中文字形：接上正文的中文字体，否则 Windows 上代码里的「层」「卷积」落到新宋体 */
   --font-mono: var(--journey-font-mono);
 
   /* 与嵌入页面共用字阶：12px 仅用于短编号，正文与控件使用更大字号。 */
@@ -131,19 +157,29 @@
   --radius-floating: 24px;
 
   /* 阴影：轻 */
-  --shadow-card: 0 5px 18px rgba(23, 33, 31, 0.07);
-  --shadow-floating: 0 18px 50px rgba(23, 33, 31, 0.14);
-  --shadow-glow: 0 8px 22px rgba(232, 91, 50, 0.2);
+  --shadow-card: 0 1px 3px oklch(0.22 0.01 178 / 0.05), 0 6px 18px oklch(0.22 0.01 178 / 0.06);
+  --shadow-floating: 0 4px 12px oklch(0.22 0.01 178 / 0.08), 0 18px 46px oklch(0.22 0.01 178 / 0.14);
+  --shadow-glow: 0 6px 20px oklch(0.45 0.08 168 / 0.22);
 }
 
 :root {
-  color-scheme: light;
-  /* Inline knowledge scenes: exact #fbfaf6 warm-white card surface matching .wiki-diagram SVGs. */
+  color-scheme: light dark;
+  --header-height: 44px;
+  --font-editorial:
+    "Source Han Serif SC", "Noto Serif SC", "Noto Serif CJK SC", "Iowan Old Style", "Palatino Linotype",
+    "Georgia", "Songti SC", "STSong", "SimSun", serif;
+  --color-canvas: #f5f2ea;
+  --color-reader-accent: #286151;
+  --color-reader-accent-hover: #1d4b3e;
+  --color-accent: #d9532f;
+  --color-accent-hover: #b84120;
+
+  /* Inline knowledge scenes: exact warm-white card surface matching .wiki-diagram SVGs. */
   --scene-paper: #fbfaf6;
   --scene-surface: #ffffff;
   --scene-ink: #17211f;
-  --scene-muted: #5b6763;
-  --scene-line: #d8d8cf;
+  --scene-muted: #53605c;
+  --scene-line: #d8d6ce;
   --scene-data: #c78300;
   --scene-result: #087f73;
   --scene-board: #dfe3dd;
@@ -165,6 +201,92 @@
   --scene-embed-soft: #cce0ec;
 }
 
+/* ============================================================
+   Basalt 玄武岩夜 · 全站双极光学暗色主题（OKLCH 感知等亮低眩光）
+   ============================================================ */
+:root[data-theme="basalt"],
+[data-theme="basalt"] {
+  color-scheme: dark;
+
+  /* 表面四档：深暖玄武岩，零纯黑刺眼反差 */
+  --color-canvas: #131716;
+  --color-surface-sunken: oklch(0.155 0.008 172);
+  --color-surface: oklch(0.202 0.009 172);
+  --color-surface-elevated: oklch(0.238 0.011 172);
+  --color-surface-floating: oklch(0.264 0.012 172);
+  --color-glass: color-mix(in oklab, var(--color-canvas) 84%, transparent);
+  --color-line: oklch(0.305 0.012 172);
+  --color-line-strong: oklch(0.42 0.016 168);
+
+  /* 文字四档 */
+  --color-ink: oklch(0.936 0.008 95);
+  --color-ink-2: oklch(0.822 0.01 110);
+  --color-ink-muted: oklch(0.715 0.012 162);
+  --color-ink-faint: oklch(0.565 0.012 162);
+  --color-ink-inverse: #0e1513;
+
+  /* 主站阅读器矿绿 & 信号朱砂（精确跨模块契约） */
+  --color-reader-paper: #161b19;
+  --color-reader-sidebar: #101413;
+  --color-reader-accent: #58b99d;
+  --color-reader-accent-hover: #74cfb4;
+  --color-reader-active: oklch(0.278 0.034 168);
+  --color-reader-line: oklch(0.305 0.012 172);
+
+  --color-accent: #ef6b48;
+  --color-accent-hover: #f58667;
+  --color-accent-soft: oklch(0.278 0.044 30);
+
+  /* 对象身份色（夜间高可读低荧光） */
+  --color-token: oklch(0.725 0.104 182);
+  --color-token-ink: oklch(0.845 0.08 182);
+  --color-token-soft: oklch(0.272 0.036 182);
+
+  --color-weight: oklch(0.755 0.128 78);
+  --color-weight-ink: oklch(0.855 0.095 80);
+  --color-weight-soft: oklch(0.285 0.042 78);
+
+  --color-kv: oklch(0.725 0.115 264);
+  --color-kv-ink: oklch(0.845 0.085 264);
+  --color-kv-soft: oklch(0.278 0.04 264);
+
+  --color-comm: oklch(0.735 0.115 332);
+  --color-comm-ink: oklch(0.85 0.088 332);
+  --color-comm-soft: oklch(0.282 0.038 332);
+
+  --color-control: oklch(0.68 0.014 168);
+  --color-danger: oklch(0.695 0.155 28);
+  --color-danger-ink: oklch(0.845 0.108 28);
+  --color-danger-soft: oklch(0.285 0.048 28);
+
+  --color-success: oklch(0.72 0.105 152);
+  --color-success-ink: oklch(0.845 0.082 152);
+  --color-success-soft: oklch(0.272 0.036 152);
+  --color-warning: oklch(0.825 0.105 78);
+  --color-info: oklch(0.74 0.11 260);
+
+  --color-journey-seal: #df775d;
+  --color-journey-seal-ink: #161b19;
+  --color-journey-ink-muted: #98a49f;
+  --color-journey-ink-faint: #75827d;
+
+  /* 阴影：夜间更深沉 */
+  --shadow-card: 0 1px 3px oklch(0.06 0.01 172 / 0.36), 0 8px 22px oklch(0.06 0.01 172 / 0.28);
+  --shadow-floating: 0 6px 16px oklch(0.05 0.01 172 / 0.48), 0 22px 48px oklch(0.05 0.01 172 / 0.42);
+  --shadow-glow: 0 6px 22px oklch(0.65 0.11 168 / 0.26);
+
+  /* Inline scenes dark alignment */
+  --scene-paper: #191f1d;
+  --scene-surface: #212826;
+  --scene-ink: #eae7df;
+  --scene-muted: #9aa5a0;
+  --scene-line: #2f3a36;
+  --scene-board: #232c29;
+  --scene-metal: #2b3532;
+  --scene-chip: #323e3a;
+  --scene-wire: #73827c;
+}
+
 html,
 body,
 #root {
@@ -180,18 +302,21 @@ body {
   line-height: var(--text-body--line-height);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+  transition:
+    background-color 220ms ease,
+    color 220ms ease;
 }
 
-/* 显示体：很重、字距收紧 */
+/* 显示体：克制字重、紧密字距 */
 .display {
   font-family: var(--font-display);
   font-weight: 800;
   letter-spacing: -0.04em;
 }
 
-/* 眉题：强调色（主站 .knowledge-reader 下为森绿，独立沙盘为 --color-accent）等宽大写小字 */
+/* 眉题：强调色等宽大写小字 */
 .eyebrow {
-  color: var(--color-accent);
+  color: var(--color-reader-accent);
   font-family: var(--font-mono);
   font-size: var(--text-micro);
   font-weight: 700;
@@ -209,13 +334,13 @@ kbd,
 }
 
 ::selection {
-  background: #f5b8a5;
+  background: color-mix(in oklab, var(--color-reader-accent) 26%, var(--color-canvas));
   color: var(--color-ink);
 }
 
-/* 全局焦点环：2px accent */
+/* 全局焦点环：全站统一走矿绿 --color-reader-accent */
 :focus-visible {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-reader-accent);
   outline-offset: 2px;
 }
 

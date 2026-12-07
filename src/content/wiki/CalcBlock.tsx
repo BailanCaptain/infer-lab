@@ -9,16 +9,46 @@ import { type CalcRow, isNumericResult, splitExpr } from "./calc";
  */
 /**
  * 同一页的算式块标签栏一样宽，各块算式栏的起点上下对齐（P3 验收：two-node 相邻三块的算式栏起点各不相同）。
- * 每块先按自己最长的标签定宽（wiki.css 的 fit-content(34%)），量出最宽的一块，再把整页的标签栏
- * 统一成这个宽度（--wiki-calc-label）。正文宽度变了（窗口、问答栏开合）或字体换好后要重新量。
+ * 为消除首屏/缩放重测时的二次回流抖动（CLS）：
+ * - 不再先 removeProperty("--wiki-calc-label") 制造回弹闪跳，而是通过 Range 直接读取每个标签的自然文本宽度 + paddingRight，
+ *   并按所在 `.wiki-calc-grid` 宽度的 34% 上限收敛（与 wiki.css `fit-content(34%)` 完全一致）；
+ * - 仅当计算出的整数像素宽度确实变化时才写入 `--wiki-calc-label`，零无效样式写回。
  */
 export function alignCalcLabels(root: HTMLElement): void {
-  root.style.removeProperty("--wiki-calc-label");
+  const labels = root.querySelectorAll<HTMLElement>(".wiki-calc-row > .wiki-calc-label");
+  if (labels.length === 0) return;
+
+  const canRange = typeof document !== "undefined" && typeof document.createRange === "function";
+  const range = canRange ? document.createRange() : null;
   let widest = 0;
-  for (const label of root.querySelectorAll<HTMLElement>(".wiki-calc-row > .wiki-calc-label")) {
-    widest = Math.max(widest, label.getBoundingClientRect().width);
+
+  for (const label of labels) {
+    const grid = label.closest<HTMLElement>(".wiki-calc-grid");
+    const gridWidth = grid ? grid.getBoundingClientRect().width : 0;
+    const maxCap = gridWidth > 0 ? gridWidth * 0.34 : Number.POSITIVE_INFINITY;
+    let naturalWidth = 0;
+    if (range && label.firstChild) {
+      range.selectNodeContents(label);
+      const textWidth = range.getBoundingClientRect().width;
+      const padRight =
+        typeof getComputedStyle === "function"
+          ? Number.parseFloat(getComputedStyle(label).paddingRight) || 28
+          : 28;
+      naturalWidth = textWidth > 0 ? textWidth + padRight : 0;
+    }
+    if (naturalWidth <= 0) {
+      naturalWidth = label.getBoundingClientRect().width;
+    }
+    const clamped = Math.min(naturalWidth, maxCap);
+    if (clamped > widest) widest = clamped;
   }
-  if (widest > 0) root.style.setProperty("--wiki-calc-label", `${Math.ceil(widest)}px`);
+
+  if (widest > 0) {
+    const nextPx = `${Math.ceil(widest)}px`;
+    if (root.style.getPropertyValue("--wiki-calc-label") !== nextPx) {
+      root.style.setProperty("--wiki-calc-label", nextPx);
+    }
+  }
 }
 
 export function CalcBlock({ rows, title = "" }: { rows: CalcRow[]; title?: string }) {

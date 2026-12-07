@@ -77,7 +77,11 @@ function CPReadoutContent({ kind, progress }: { kind: number; progress: number }
   if (kind === 3 && first.phase >= 2) {
     const merge = dcpMergeFrame(progress);
     return (
-      <aside className="wiki-cp-readout" aria-label="同一个查询的两份答案怎样合并">
+      <aside
+        className="wiki-cp-readout"
+        aria-label="同一个查询的两份答案怎样合并"
+        style={{ fontVariantNumeric: "tabular-nums" }}
+      >
         <strong>
           {merge.enabled
             ? "同一个 Q7：按本卡算出的 Z = exp(LSE) 合成一份"
@@ -129,7 +133,11 @@ function CPReadoutContent({ kind, progress }: { kind: number; progress: number }
           ? ringMotion(progress).assign === 1
           : frame.split === 1;
     return (
-      <aside className="wiki-cp-readout" aria-label="先认识输入与位置分工">
+      <aside
+        className="wiki-cp-readout"
+        aria-label="先认识输入与位置分工"
+        style={{ fontVariantNumeric: "tabular-nums" }}
+      >
         <strong>
           {kind === 3 ? "当前任务：用历史生成下一个 token" : "当前任务：同一句话的一层 attention"}
         </strong>
@@ -158,7 +166,11 @@ function CPReadoutContent({ kind, progress }: { kind: number; progress: number }
     );
   }
   return (
-    <aside className="wiki-cp-readout" aria-label="当前查询怎样读取历史">
+    <aside
+      className="wiki-cp-readout"
+      aria-label="当前查询怎样读取历史"
+      style={{ fontVariantNumeric: "tabular-nums" }}
+    >
       <strong>{kind === 3 ? "同一个 Q7，分读两份历史" : "一直追踪：卡0 的 Q7，卡1 的 Q5"}</strong>
       <div className="wiki-attention-path">
         <span>Q 查询</span>

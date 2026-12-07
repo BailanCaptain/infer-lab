@@ -1,7 +1,10 @@
 import * as T from "three";
-import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { pointAlongComputePath } from "./scene-compute-motion";
-import { scenePalette } from "./scene-palette";
+import {
+  createManagedSceneRenderer,
+  createOrbitCamera,
+  syncOrthoFrustum,
+} from "./scene-engine/rendererLifecycle";
 import {
   residualEase as ease,
   RESIDUAL_EXAMPLE as ex,
@@ -26,27 +29,27 @@ const routeColors = ["#85a9ec", "#e0948b", "#a698dc", "#78c8b0"];
 /** The depth axis is the residual-stream axis. Only equal channel coordinates are reduced. */
 export function mountResidualScene(host: HTMLDivElement, step: number, signal: AbortSignal) {
   if (signal.aborted) return null;
-  const cssPalette = scenePalette(host),
-    palette = {
-      ...cssPalette,
-      paper: "#fbfaf6",
-      ink: cssPalette.ink || "#17211f",
+  const managed = createManagedSceneRenderer(host, {
+    clearPaper: true,
+    envIntensity: [0.36, 0.45],
+    lights: {
+      hemi: { sky: [0xffffff, 0xdbe6e3], ground: [0xc6c9ba, 0x1b2421], intensity: [2.4, 1.85] },
+      key: { color: [0xffffff, 0xf2f7f5], intensity: [2, 1.65], position: [-7, 9, 18] },
+    },
+  });
+  const { scene, renderer } = managed;
+  const initPalette = managed.getPalette();
+  const palette = {
+      ...initPalette,
+      paper: initPalette.paper,
+      ink: initPalette.ink || "#17211f",
       data: "#85a9ec",
       weight: "#e0948b",
       result: "#78c8b0",
       line: "#6f7a75",
     },
-    scene = new T.Scene(),
     root = new T.Group();
-  scene.background = new T.Color(palette.paper);
-  scene.add(root, new T.HemisphereLight(0xffffff, 0xc6c9ba, 2.4));
-  const light = new T.DirectionalLight(0xffffff, 2);
-  light.position.set(-7, 9, 18);
-  scene.add(light);
-  const renderer = new T.WebGLRenderer({ alpha: true, antialias: true });
-  renderer.setClearColor(palette.paper, 1);
-  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
-  renderer.domElement.setAttribute("aria-hidden", "true");
+  scene.add(root);
   const stage = document.createElement("div"),
     overlay = document.createElement("div"),
     key = document.createElement("div");
@@ -58,28 +61,20 @@ export function mountResidualScene(host: HTMLDivElement, step: number, signal: A
   host.append(stage);
   host.dataset.compute = "residual";
   host.dataset.step = String(step);
-  const camera = new T.OrthographicCamera(-8, 8, 7, -7, 0.1, 100);
-  const controls = new OrbitControls(camera, renderer.domElement);
-  controls.enablePan = controls.enableZoom = false;
-  controls.rotateSpeed = 0.3;
-  controls.minPolarAngle = 1.14;
-  controls.maxPolarAngle = 1.4;
-  controls.minAzimuthAngle = 0.03;
-  controls.maxAzimuthAngle = 0.28;
+  const { camera, controls } = createOrbitCamera(renderer.domElement, {
+    frustum: [8, 7],
+    polar: [1.14, 1.4],
+    azimuth: [0.03, 0.28],
+    rotateSpeed: 0.3,
+  });
   const box = new T.BoxGeometry(1, 1, 1),
     edge = new T.EdgesGeometry(box);
-  const materials: T.Material[] = [],
-    geometries: T.BufferGeometry[] = [box, edge],
-    labels: Label[] = [];
+  const labels: Label[] = [];
   let width = 1,
     height = 1,
-    progress = 0,
-    disposed = false;
-  const mat = (color: string) => {
-    const m = new T.MeshStandardMaterial({ color, roughness: 0.7, metalness: 0.04, transparent: true });
-    materials.push(m);
-    return m;
-  };
+    progress = 0;
+  const mat = (color: string) =>
+    new T.MeshStandardMaterial({ color, roughness: 0.7, metalness: 0.04, transparent: true });
   const label = (
     text: string,
     parent: T.Object3D,
@@ -118,7 +113,6 @@ export function mountResidualScene(host: HTMLDivElement, step: number, signal: A
         transparent: true,
         opacity: 0.78,
       });
-      materials.push(outlineMat);
       const outline = new T.LineSegments(edge, outlineMat);
       outline.scale.setScalar(1.015);
       mesh.add(outline);
@@ -146,7 +140,7 @@ export function mountResidualScene(host: HTMLDivElement, step: number, signal: A
     item.cells.forEach((cell, i) => {
       const empty = values?.[i] === "?";
       cell.material.opacity = Math.max(0, amount) * (empty ? 0.24 : 1);
-      item.numbers[i]!.style.color = palette.ink;
+      item.numbers[i]!.style.color = empty ? palette.ink : "#17211f";
       if (values)
         item.numbers[i]!.textContent =
           typeof values[i] === "number" ? fmt(values[i] as number) : String(values[i]);
@@ -165,11 +159,9 @@ export function mountResidualScene(host: HTMLDivElement, step: number, signal: A
     const geometry = new T.BufferGeometry();
     let maxPts = 5;
     geometry.setAttribute("position", new T.Float32BufferAttribute(new Float32Array(maxPts * 3), 3));
-    geometries.push(geometry);
     const material = dashed
       ? new T.LineDashedMaterial({ color, transparent: true, opacity, dashSize: 0.12, gapSize: 0.1 })
       : new T.LineBasicMaterial({ color, transparent: true, opacity });
-    materials.push(material);
     const line = new T.Line(geometry, material);
     root.add(line);
     return (a: T.Vector3, b: T.Vector3, amount = opacity, bend = 0, via?: T.Vector3[]) => {
@@ -254,7 +246,6 @@ export function mountResidualScene(host: HTMLDivElement, step: number, signal: A
     edge,
     new T.LineBasicMaterial({ color: palette.line, transparent: true, opacity: 0.48 }),
   );
-  materials.push(sourceFrame.material);
   sourceFrame.position.set(-5.65, 3.57, 0);
   sourceFrame.scale.set(2.8, 3.4, 1.2);
   root.add(sourceFrame);
@@ -689,7 +680,7 @@ export function mountResidualScene(host: HTMLDivElement, step: number, signal: A
   }
   const project = new T.Vector3();
   function render() {
-    if (disposed) return;
+    if (managed.isDisposed()) return;
     renderer.render(scene, camera);
     for (const item of labels) {
       const active = item.parent.visible && item.visible();
@@ -707,24 +698,22 @@ export function mountResidualScene(host: HTMLDivElement, step: number, signal: A
     controls.update();
     render();
   };
-  const resize = () => {
-    width = Math.max(1, stage.clientWidth);
-    height = Math.max(1, stage.clientHeight);
+  managed.setResizeHandler((nextWidth, nextHeight) => {
+    width = nextWidth;
+    height = nextHeight;
     renderer.setSize(width, height);
-    const half = Math.max(6.65, (7.55 * height) / width);
-    camera.left = (-half * width) / height;
-    camera.right = -camera.left;
-    camera.top = half;
-    camera.bottom = -half;
-    camera.updateProjectionMatrix();
+    syncOrthoFrustum(camera, width, height, Math.max(6.65, (7.55 * height) / width));
     stage.dataset.compact = String(width < 560);
     render();
-  };
+  }, stage);
+  managed.onTheme((nextPalette) => {
+    palette.paper = nextPalette.paper;
+    palette.ink = nextPalette.ink;
+    animate(progress);
+  });
   controls.addEventListener("change", render);
-  const observer = new ResizeObserver(resize);
-  observer.observe(stage);
   reset();
-  resize();
+  managed.syncSize();
   animate(0);
   return {
     update() {},
@@ -734,19 +723,7 @@ export function mountResidualScene(host: HTMLDivElement, step: number, signal: A
     },
     reset,
     dispose() {
-      disposed = true;
-      observer.disconnect();
-      controls.dispose();
-      materials.forEach((m) => {
-        m.dispose();
-      });
-      geometries.forEach((g) => {
-        g.dispose();
-      });
-      renderer.dispose();
-      try {
-        renderer.forceContextLoss();
-      } catch {}
+      managed.dispose({ controls, extraResources: [box, edge], removeCanvas: false });
       stage.remove();
       delete host.dataset.compute;
     },

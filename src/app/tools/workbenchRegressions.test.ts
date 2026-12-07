@@ -989,14 +989,14 @@ describe("GPT-6.2-Astra Cross-Workbench Audit Regressions (P1 & P2)", () => {
     expect(ngramCli).not.toContain('"method":"mtp"');
 
     // Round-10 P2-5: Shipped viewer.js rank-0 readout matches Calculator on omitted n_routed_experts (42 MoE / 288 exp) and empty layout arrays (45L / 288 exp)
-    const viewerSrc = readFileSync("public/experiences/whole/viewer.js", "utf8");
+    const viewerSrc = readFileSync("experiences/hardware/viewer.js", "utf8");
     const startIdx = viewerSrc.indexOf("const DEPLOY_MODEL_SPECS=");
     const endIdx = viewerSrc.indexOf("function computeDeployRankShard");
     const resolveCode = viewerSrc.slice(startIdx, endIdx);
     const evalViewerCustom = (customJson: string) => {
       const fn = new Function(
         "rawJson",
-        `const location={search:'?customModel='+encodeURIComponent(rawJson)};const window={parent:null};${resolveCode};return resolveCustomSpecOverride(DEPLOY_MODEL_SPECS['custom-mla']);`,
+        `const entry=new URLSearchParams('?customModel='+encodeURIComponent(rawJson));const window={parent:null};${resolveCode};return resolveCustomSpecOverride(DEPLOY_MODEL_SPECS['custom-mla']);`,
       );
       return fn(customJson) as {
         L: number;
@@ -2578,15 +2578,15 @@ describe("GPT-6.2-Astra Cross-Workbench Audit Regressions (P1 & P2)", () => {
     expect(slot3Frame.rankUnits.find((u) => u.rank === 3)?.state).toBe("root-cause");
 
     // R19-P1-1: Shipped viewer.js parseDeployParam decodes >1024-char strict3d64 param instead of returning null
-    const viewerSrc = readFileSync("public/experiences/whole/viewer.js", "utf8");
+    const viewerSrc = readFileSync("experiences/hardware/viewer.js", "utf8");
     const specsStart = viewerSrc.indexOf("const DEPLOY_CARDS={");
-    const parseEnd = viewerSrc.indexOf("const entry=new URLSearchParams(");
+    const parseEnd = viewerSrc.indexOf("const deploySession=parseDeployParam(");
     expect(specsStart).toBeGreaterThan(0);
     expect(parseEnd).toBeGreaterThan(specsStart);
     const makeViewerEnv = new Function(
       "customModelJson",
       `
-      const location = { search: customModelJson ? ('?customModel=' + encodeURIComponent(customModelJson)) : '' };
+      const entry = new URLSearchParams(customModelJson ? ('?customModel=' + encodeURIComponent(customModelJson)) : '');
       const window = { parent: null };
       ${viewerSrc.slice(specsStart, parseEnd)}
       return { parseDeployParam, computeDeployRankShard };

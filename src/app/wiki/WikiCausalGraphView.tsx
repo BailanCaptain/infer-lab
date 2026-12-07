@@ -523,12 +523,14 @@ function CausalNeighborCard({
   isRead,
   tone,
   onSelectFocus,
+  onHoverChange,
 }: {
   item: CausalNeighborItem;
   target: RegistryEntry | undefined;
   isRead: boolean;
   tone: "foundation" | "dependent" | "sibling";
   onSelectFocus: (id: string) => void;
+  onHoverChange?: ((id: string | null) => void) | undefined;
 }) {
   const shortTitle = target ? compactPageTitle(target) : item.id;
   const fullTitle = target ? pageDisplayTitle(target) : item.id;
@@ -539,12 +541,16 @@ function CausalNeighborCard({
       data-testid={`causal-card-${item.id}`}
       data-relation-kind={item.kind}
       title={fullTitle}
+      onMouseEnter={() => onHoverChange?.(item.id)}
+      onMouseLeave={() => onHoverChange?.(null)}
     >
       <div className="wiki-graph-card-head-row">
         <button
           type="button"
           className="wiki-graph-card-focus"
           data-testid={`causal-focus-${item.id}`}
+          onFocus={() => onHoverChange?.(item.id)}
+          onBlur={() => onHoverChange?.(null)}
           onClick={() => onSelectFocus(item.id)}
         >
           <span>
@@ -574,11 +580,13 @@ function CausalFlowWiresSvg({
   focusId,
   leftIds,
   rightIds,
+  hoveredId,
 }: {
   stageElRef: { readonly current: HTMLDivElement | null };
   focusId: string;
   leftIds: readonly string[];
   rightIds: readonly string[];
+  hoveredId: string | null;
 }) {
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const leftMark = `${uid}-arrow-kv`;
@@ -741,16 +749,25 @@ function CausalFlowWiresSvg({
       </defs>
       {activeLeft.map((seg) => {
         const dx = Math.max(14, (seg.x1 - seg.x0) * 0.52);
+        const isHot = hoveredId === seg.id;
+        const dimmed = hoveredId !== null && !isHot;
         return (
-          <g key={`l-${seg.id}`}>
-            <circle cx={seg.x0} cy={seg.y0} r="2.6" fill="var(--color-kv)" opacity="0.78" />
+          <g key={`l-${seg.id}`} opacity={dimmed ? 0.26 : 1}>
+            <circle
+              cx={seg.x0}
+              cy={seg.y0}
+              r={isHot ? "3.4" : "2.8"}
+              fill="var(--color-kv)"
+              stroke="var(--color-surface-elevated)"
+              strokeWidth="1.2"
+            />
             <path
               d={`M ${seg.x0} ${seg.y0} C ${seg.x0 + dx} ${seg.y0}, ${seg.x1 - dx} ${seg.y1}, ${seg.x1} ${seg.y1}`}
               fill="none"
               stroke="var(--color-kv)"
-              strokeWidth="1.9"
-              strokeDasharray="4.5 3.5"
-              opacity="0.82"
+              strokeWidth={isHot ? "2.6" : "1.8"}
+              strokeDasharray={isHot ? undefined : "4.5 3.5"}
+              opacity={isHot ? 1 : 0.84}
               markerEnd={`url(#${leftMark})`}
             />
           </g>
@@ -758,15 +775,24 @@ function CausalFlowWiresSvg({
       })}
       {activeRight.map((seg) => {
         const dx = Math.max(14, (seg.x1 - seg.x0) * 0.52);
+        const isHot = hoveredId === seg.id;
+        const dimmed = hoveredId !== null && !isHot;
         return (
-          <g key={`r-${seg.id}`}>
-            <circle cx={seg.x0} cy={seg.y0} r="2.6" fill="var(--color-token)" opacity="0.85" />
+          <g key={`r-${seg.id}`} opacity={dimmed ? 0.26 : 1}>
+            <circle
+              cx={seg.x0}
+              cy={seg.y0}
+              r={isHot ? "3.4" : "2.8"}
+              fill="var(--color-token)"
+              stroke="var(--color-surface-elevated)"
+              strokeWidth="1.2"
+            />
             <path
               d={`M ${seg.x0} ${seg.y0} C ${seg.x0 + dx} ${seg.y0}, ${seg.x1 - dx} ${seg.y1}, ${seg.x1} ${seg.y1}`}
               fill="none"
               stroke="var(--color-token)"
-              strokeWidth="2.0"
-              opacity="0.88"
+              strokeWidth={isHot ? "2.7" : "1.9"}
+              opacity={isHot ? 1 : 0.88}
               markerEnd={`url(#${rightMark})`}
             />
           </g>
@@ -795,12 +821,14 @@ function CausalFlowStage({
 }) {
   const [showAllLeft, setShowAllLeft] = useState(false);
   const [showAllRight, setShowAllRight] = useState(false);
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
   const stageElRef = useRef<HTMLDivElement>(null);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: Reset secondary expansion whenever user switches focus node.
   useEffect(() => {
     setShowAllLeft(false);
     setShowAllRight(false);
+    setHoveredId(null);
   }, [focusPage.id]);
 
   const leftSplit = useMemo(
@@ -824,13 +852,14 @@ function CausalFlowStage({
           focusId={focusPage.id}
           leftIds={leftSplit.shown.map((x) => x.id)}
           rightIds={rightSplit.shown.map((x) => x.id)}
+          hoveredId={hoveredId}
         />
         <div className="wiki-graph-triad" data-testid="wiki-causal-triad">
           <section className="wiki-graph-col is-foundations" data-testid="causal-col-foundations">
             <header className="wiki-graph-col-head">
               <div className="wiki-graph-col-title-row">
                 <span className="wiki-graph-col-pill is-foundation">① 看不懂？先补这几篇</span>
-                <span className="wiki-graph-col-count">{causal.foundations.length}</span>
+                <span className="wiki-graph-col-count num">{causal.foundations.length}</span>
               </div>
             </header>
             {leftSplit.shown.length > 0 ? (
@@ -843,6 +872,7 @@ function CausalFlowStage({
                     isRead={canonicalReadIds.has(item.id)}
                     tone="foundation"
                     onSelectFocus={onSelectFocus}
+                    onHoverChange={setHoveredId}
                   />
                 ))}
               </ul>
@@ -901,7 +931,7 @@ function CausalFlowStage({
             <header className="wiki-graph-col-head">
               <div className="wiki-graph-col-title-row">
                 <span className="wiki-graph-col-pill is-dependent">② 读懂后，解锁这些进阶</span>
-                <span className="wiki-graph-col-count">{causal.dependents.length}</span>
+                <span className="wiki-graph-col-count num">{causal.dependents.length}</span>
               </div>
             </header>
             {rightSplit.shown.length > 0 ? (
@@ -914,6 +944,7 @@ function CausalFlowStage({
                     isRead={canonicalReadIds.has(item.id)}
                     tone="dependent"
                     onSelectFocus={onSelectFocus}
+                    onHoverChange={setHoveredId}
                   />
                 ))}
               </ul>
@@ -1752,7 +1783,7 @@ export function WikiCausalGraphPanel({
           <div className="wiki-graph-title-inline">
             <h1>学习路线与知识因果图</h1>
             <div className="wiki-graph-progress-card" data-testid="core26-progress">
-              <div className="wiki-graph-progress-head">
+              <div className="wiki-graph-progress-head num">
                 <strong>
                   Core-26 主线已点亮 {coreProgress.completed} / {coreProgress.total}
                 </strong>

@@ -1,8 +1,13 @@
 import * as T from "three";
-import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { Line2 } from "three/addons/lines/Line2.js";
 import { LineGeometry } from "three/addons/lines/LineGeometry.js";
 import { LineMaterial } from "three/addons/lines/LineMaterial.js";
+import { type ContactShadowPlate, createContactShadowPlate } from "./scene-engine/assetPool";
+import {
+  createManagedSceneRenderer,
+  createOrbitCamera,
+  syncOrthoFrustum,
+} from "./scene-engine/rendererLifecycle";
 import { createExpertAssembly, expertSlot } from "./scene-expert-assembly";
 import {
   dpDeployment,
@@ -13,7 +18,6 @@ import {
   epIntroduction,
 } from "./scene-hardware-story";
 import { createMatrixMesh } from "./scene-matrix-mesh";
-import { scenePalette } from "./scene-palette";
 import { parallelHardware } from "./scene-parallel-hardware";
 import { expertAssignments, parallelPhase, parallelTransfer } from "./scene-playback";
 import { setWidePolylinePoints } from "./scene-polyline";
@@ -49,37 +53,41 @@ export async function mountParallelScene(
     return null;
   }
   const machines = hardware.map((h) => h!);
-  const palette = scenePalette(host),
-    scene = new T.Scene();
-  const renderer = new T.WebGLRenderer({ alpha: true, antialias: true });
-  renderer.setPixelRatio(Math.min(Math.max(devicePixelRatio || 1, 1.5), 2));
-  renderer.domElement.setAttribute("aria-hidden", "true");
+  const managed = createManagedSceneRenderer(host, {
+    minHardwareDpr: 1.5,
+    envIntensity: [0.38, 0.48],
+    lights: {
+      hemi: { sky: [0xfffdf8, 0xdbe6e3], ground: [0xb7c5b2, 0x1b2421], intensity: [2.1, 1.75] },
+      key: { color: [0xfffcf5, 0xf2f7f5], intensity: [1.95, 1.7], position: [-5, 8, 15] },
+    },
+  });
+  const { scene, renderer } = managed;
+  const palette = managed.getPalette();
   const overlay = document.createElement("div");
   overlay.className = "wiki-strategy-labels";
   host.append(renderer.domElement, overlay);
-  const camera = new T.OrthographicCamera(-7, 7, 6.6, -6.6, 0.1, 100);
-  const controls = new OrbitControls(camera, renderer.domElement);
-  controls.enableZoom = controls.enablePan = false;
-  controls.minPolarAngle = 1.26;
-  controls.maxPolarAngle = 1.4;
-  controls.minAzimuthAngle = -0.035;
-  controls.maxAzimuthAngle = 0.09;
-  controls.rotateSpeed = 0.23;
-  scene.add(new T.HemisphereLight(0xffffff, 0xb7c5b2, 2.3));
-  const light = new T.DirectionalLight(0xffffff, 2.1);
-  light.position.set(-5, 8, 15);
-  scene.add(light);
+  const { camera, controls } = createOrbitCamera(renderer.domElement, {
+    frustum: [7, 6.6],
+    polar: [1.26, 1.4],
+    azimuth: [-0.035, 0.09],
+    rotateSpeed: 0.23,
+  });
   const geometry = new T.BoxGeometry(1, 1, 1);
-  const materials: T.Material[] = [],
-    lines: Line2[] = [];
-  const captions: { node: HTMLElement; point: T.Vector3; parent: T.Object3D }[] = [];
+  const lines: Line2[] = [];
+  const captions: {
+    node: HTMLElement;
+    point: T.Vector3;
+    parent: T.Object3D;
+    anchor: string;
+    lastTransform: string;
+  }[] = [];
   const matrices: ReturnType<typeof createMatrixMesh>[] = [];
+  const contactShadows: ContactShadowPlate[] = [];
   let step = 0,
     selected = 0,
     progress = 0,
     width = 1,
-    height = 1,
-    disposed = false;
+    height = 1;
   const label = (
     text: string,
     point: T.Vector3,
@@ -90,17 +98,19 @@ export async function mountParallelScene(
     const node = document.createElement(rank === undefined ? "span" : "button");
     node.className = `wiki-strategy-label ${kind}`;
     node.textContent = text;
+    node.style.left = "0px";
+    node.style.top = "0px";
     if (rank !== undefined) {
       node.setAttribute("aria-label", `选择 rank ${rank}`);
       node.onclick = () => onSelect(rank);
     }
     overlay.append(node);
-    captions.push({ node, point, parent });
+    const anchor = kind.split(" ").includes("expert") ? "translate(-100%, -50%)" : "translate(-50%, -50%)";
+    captions.push({ node, point, parent, anchor, lastTransform: "" });
     return node;
   };
   const cube = (parent: T.Object3D, at: T.Vector3, size: T.Vector3, color: string) => {
-    const material = new T.MeshLambertMaterial({ color });
-    materials.push(material);
+    const material = new T.MeshStandardMaterial({ color, roughness: 0.62, metalness: 0.06 });
     const m = new T.Mesh(geometry, material);
     m.position.copy(at);
     m.scale.copy(size);
@@ -125,7 +135,6 @@ export async function mountParallelScene(
       opacity: dashed ? 0.55 : 0.9,
       depthTest: !dashed,
     });
-    materials.push(material);
     const l = new Line2(g, material);
     scene.add(l);
     lines.push(l);
@@ -158,6 +167,10 @@ export async function mountParallelScene(
     h.group.scale.setScalar(0.64);
     h.group.position.set(group ? 2.65 : -2.65, 3.1, -1.4);
     h.group.rotation.x = 0.35;
+    const shadowPlate = createContactShadowPlate(8.8, 5.4, palette.theme);
+    shadowPlate.mesh.position.set(0, -0.05, 0);
+    h.group.add(shadowPlate.mesh);
+    contactShadows.push(shadowPlate);
     scene.add(h.group);
     h.group.updateMatrixWorld(true);
     label(
@@ -1078,19 +1091,25 @@ export async function mountParallelScene(
   };
   const projected = new T.Vector3();
   const render = () => {
-    if (disposed) return;
+    if (managed.isDisposed()) return;
     camera.updateMatrixWorld();
     scene.updateMatrixWorld(true);
     renderer.render(scene, camera);
-    captions.forEach(({ node, point, parent }) => {
+    captions.forEach((entry) => {
+      const { node, point, parent, anchor } = entry;
       if (node.hidden) return;
       let visible = true;
       for (let p: T.Object3D | null = parent; p; p = p.parent) if (!p.visible) visible = false;
       node.style.display = visible ? "" : "none";
       if (!visible) return;
       projected.copy(point).applyMatrix4(parent.matrixWorld).project(camera);
-      node.style.left = `${((projected.x + 1) * width) / 2}px`;
-      node.style.top = `${((1 - projected.y) * height) / 2}px`;
+      const x = ((projected.x + 1) * width) / 2;
+      const y = ((1 - projected.y) * height) / 2;
+      const nextTransform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) ${anchor}`;
+      if (entry.lastTransform !== nextTransform) {
+        entry.lastTransform = nextTransform;
+        node.style.transform = nextTransform;
+      }
     });
     matrices.forEach((m) => {
       m.renderLabels(camera, width, height);
@@ -1157,57 +1176,50 @@ export async function mountParallelScene(
     controls.update();
     render();
   };
-  const resize = () => {
-    width = Math.max(1, host.clientWidth);
-    height = Math.max(1, host.clientHeight);
-    const half = Math.max(6.1, (6.7 * height) / width);
-    camera.top = half;
-    camera.bottom = -half;
-    camera.left = (-half * width) / height;
-    camera.right = (half * width) / height;
-    camera.updateProjectionMatrix();
+  managed.setResizeHandler((nextWidth, nextHeight) => {
+    width = nextWidth;
+    height = nextHeight;
+    syncOrthoFrustum(camera, width, height, Math.max(6.1, (6.7 * height) / width));
     renderer.setSize(width, height);
     lines.forEach((l) => {
       l.material.resolution.set(width, height);
     });
     render();
-  };
-  const observer = new ResizeObserver(resize);
-  observer.observe(host);
+  });
+  managed.onTheme((nextPalette) => {
+    Object.assign(palette, nextPalette);
+    contactShadows.forEach((plate) => {
+      plate.updateTheme(nextPalette.theme);
+    });
+    animate(progress);
+  });
   controls.addEventListener("change", render);
   host.dataset.asset = "atlas-800t-a2.glb:npu×16";
   reset();
-  resize();
+  managed.syncSize();
   animate(0);
   return {
     update,
     animate,
     reset,
     dispose() {
-      disposed = true;
-      observer.disconnect();
-      controls.dispose();
-      machines.forEach((h) => {
-        h.dispose();
+      contactShadows.forEach((plate) => {
+        plate.mesh.removeFromParent();
+        plate.dispose();
       });
       expertTiles.forEach((e) => {
+        e.mesh.removeFromParent();
         e.dispose();
       });
+      machines.forEach((h) => {
+        h.group.removeFromParent();
+        h.dispose();
+      });
       matrices.forEach((m) => {
-        m.dispose();
-        m.mesh.geometry.dispose();
-        m.mesh.material.dispose();
-      });
-      lines.forEach((l) => {
-        l.geometry.dispose();
-      });
-      materials.forEach((m) => {
+        m.group.removeFromParent();
         m.dispose();
       });
-      geometry.dispose();
-      renderer.dispose();
-      renderer.forceContextLoss();
-      renderer.domElement.remove();
+      managed.dispose({ controls, extraResources: [geometry] });
       overlay.remove();
     },
   };

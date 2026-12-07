@@ -125,9 +125,13 @@ describe("Direction 3A · AscendKnobRadarView & dual-habitat integration", () =>
     );
     expect(minefieldHtml).toContain("返回主章节 · ascend-config-system");
     expect(minefieldHtml).toContain('href="/wiki/ascend-config-system"');
-    expect(minefieldHtml).toContain("🔴 启动阻断");
-    expect(minefieldHtml).toContain("🟠 静默重置/失效");
-    expect(minefieldHtml).toContain("🟡 性能反噬陷阱");
+    expect(minefieldHtml).toContain("启动阻断");
+    expect(minefieldHtml).toContain("静默重置/失效");
+    expect(minefieldHtml).toContain("性能反噬陷阱");
+    expect(minefieldHtml).toContain("wt-kr-sev-glyph is-blocker");
+    expect(minefieldHtml).toContain("wt-kr-sev-glyph is-silent-reset");
+    expect(minefieldHtml).toContain("wt-kr-sev-glyph is-perf-trap");
+    expect(minefieldHtml).not.toMatch(/[🔴🟠🟡🟢]/u);
     expect(minefieldHtml).toContain('class="wt-kr-strike"');
     expect(minefieldHtml).toContain("一键修复：");
     expect(minefieldHtml).toContain('data-testid="knob-fix-all"');

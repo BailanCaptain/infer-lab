@@ -107,6 +107,5 @@ const router = createHashRouter([
 ]);
 
 export function App() {
-  // Leaving an active 3D iframe must commit the destination immediately.
-  return <RouterProvider router={router} useTransitions={false} />;
+  return <RouterProvider router={router} />;
 }

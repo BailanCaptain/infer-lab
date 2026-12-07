@@ -412,7 +412,7 @@ export function SpeculativeDecodingInteractive({
             markerHeight="6"
             orient="auto"
           >
-            <path d="M0,1 L9,5 L0,9 z" fill="#087f73" />
+            <path d="M0,1 L9,5 L0,9 z" fill="var(--color-token)" />
           </marker>
           <marker
             id={mRed}
@@ -423,7 +423,7 @@ export function SpeculativeDecodingInteractive({
             markerHeight="6"
             orient="auto"
           >
-            <path d="M0,1 L9,5 L0,9 z" fill="#b54237" />
+            <path d="M0,1 L9,5 L0,9 z" fill="var(--color-danger)" />
           </marker>
           <marker
             id={mMuted}
@@ -434,27 +434,27 @@ export function SpeculativeDecodingInteractive({
             markerHeight="6"
             orient="auto"
           >
-            <path d="M0,1 L9,5 L0,9 z" fill="#66716d" />
+            <path d="M0,1 L9,5 L0,9 z" fill="var(--color-ink-muted)" />
           </marker>
         </defs>
 
-        <text x="16" y="20" fontSize="12.5" fontWeight="700" fill="#17211f">
+        <text x="16" y="20" fontSize="12.5" fontWeight="700" fill="var(--color-ink)">
           Greedy (K=3) 错开一格核对：第 i 格的预测对比第 i+1 格的草稿候选
         </text>
-        <text x="824" y="20" textAnchor="end" fontSize="12" fontWeight="700" fill="#087f73">
+        <text x="824" y="20" textAnchor="end" fontSize="12" fontWeight="700" fill="var(--color-token)">
           {state.branchLabel}
         </text>
 
-        <text x="16" y="56" fontSize="12" fontWeight="700" fill="#66716d">
+        <text x="16" y="56" fontSize="12" fontWeight="700" fill="var(--color-ink-muted)">
           ① 送入主模型
         </text>
-        <text x="16" y="102" fontSize="12" fill="#66716d">
+        <text x="16" y="102" fontSize="12" fill="var(--color-ink-muted)">
           错位比对
         </text>
-        <text x="16" y="148" fontSize="12" fontWeight="700" fill="#66716d">
+        <text x="16" y="148" fontSize="12" fontWeight="700" fill="var(--color-ink-muted)">
           ② 主模型预测
         </text>
-        <text x="16" y="204" fontSize="12" fontWeight="700" fill="#66716d">
+        <text x="16" y="204" fontSize="12" fontWeight="700" fill="var(--color-ink-muted)">
           ③ 落盘与 KV
         </text>
 
@@ -474,8 +474,14 @@ export function SpeculativeDecodingInteractive({
                 width={boxW}
                 height="38"
                 rx="7"
-                fill={invalidInput ? "#ece9df" : isConfirmed ? "#ddf4ef" : "#fbfaf6"}
-                stroke={invalidInput ? "#d8d8cf" : "#087f73"}
+                fill={
+                  invalidInput
+                    ? "var(--color-surface-sunken)"
+                    : isConfirmed
+                      ? "var(--color-token-soft)"
+                      : "var(--color-surface)"
+                }
+                stroke={invalidInput ? "var(--color-line)" : "var(--color-token)"}
                 strokeWidth="1.4"
                 strokeDasharray={isConfirmed ? undefined : "4 3"}
               />
@@ -485,7 +491,7 @@ export function SpeculativeDecodingInteractive({
                 textAnchor="middle"
                 fontSize="12"
                 fontWeight="700"
-                fill={invalidInput ? "#66716d" : "#17211f"}
+                fill={invalidInput ? "var(--color-ink-muted)" : "var(--color-ink)"}
               >
                 {`位${slot.pos}「${slot.inputWord}」${isConfirmed ? "·定" : `·猜${idx}`}`}
               </text>
@@ -498,25 +504,25 @@ export function SpeculativeDecodingInteractive({
                 rx="7"
                 fill={
                   step < 2
-                    ? "#fbfaf6"
+                    ? "var(--color-surface)"
                     : isDiscardPred
-                      ? "#ece9df"
+                      ? "var(--color-surface-sunken)"
                       : isMismatchPred
-                        ? "#fff0e9"
+                        ? "var(--color-danger-soft)"
                         : isBonusPred
-                          ? "#ddf4ef"
-                          : "#fff4cf"
+                          ? "var(--color-token-soft)"
+                          : "var(--color-weight-soft)"
                 }
                 stroke={
                   step < 2
-                    ? "#d8d8cf"
+                    ? "var(--color-line)"
                     : isDiscardPred
-                      ? "#d8d8cf"
+                      ? "var(--color-line)"
                       : isMismatchPred
-                        ? "#b54237"
+                        ? "var(--color-danger)"
                         : isBonusPred
-                          ? "#087f73"
-                          : "#c78300"
+                          ? "var(--color-token)"
+                          : "var(--color-weight)"
                 }
                 strokeWidth="1.5"
               />
@@ -526,7 +532,7 @@ export function SpeculativeDecodingInteractive({
                 textAnchor="middle"
                 fontSize="12"
                 fontWeight="700"
-                fill={isDiscardPred ? "#66716d" : "#17211f"}
+                fill={isDiscardPred ? "var(--color-ink-muted)" : "var(--color-ink)"}
               >
                 {step < 2
                   ? "等待一次前向"
@@ -547,21 +553,21 @@ export function SpeculativeDecodingInteractive({
                 rx="7"
                 fill={
                   step < 3
-                    ? "#fbfaf6"
+                    ? "var(--color-surface)"
                     : slot.committedWord
                       ? isMismatchPred
-                        ? "#fff4cf"
-                        : "#ddf4ef"
-                      : "#fff0e9"
+                        ? "var(--color-weight-soft)"
+                        : "var(--color-token-soft)"
+                      : "var(--color-danger-soft)"
                 }
                 stroke={
                   step < 3
-                    ? "#d8d8cf"
+                    ? "var(--color-line)"
                     : slot.committedWord
                       ? isMismatchPred
-                        ? "#c78300"
-                        : "#087f73"
-                      : "#b54237"
+                        ? "var(--color-weight)"
+                        : "var(--color-token)"
+                      : "var(--color-danger)"
                 }
                 strokeWidth="1.3"
                 strokeDasharray={step >= 3 && !slot.committedWord ? "4 2" : undefined}
@@ -572,7 +578,13 @@ export function SpeculativeDecodingInteractive({
                 textAnchor="middle"
                 fontSize="12"
                 fontWeight="700"
-                fill={step < 3 ? "#66716d" : slot.committedWord ? "#17211f" : "#b54237"}
+                fill={
+                  step < 3
+                    ? "var(--color-ink-muted)"
+                    : slot.committedWord
+                      ? "var(--color-ink)"
+                      : "var(--color-danger-ink)"
+                }
               >
                 {step < 3
                   ? `待核对 KV 位 ${slot.pos}`
@@ -585,7 +597,7 @@ export function SpeculativeDecodingInteractive({
                 y="216"
                 textAnchor="middle"
                 fontSize="12"
-                fill={invalidInput ? "#b54237" : "#66716d"}
+                fill={invalidInput ? "var(--color-danger-ink)" : "var(--color-ink-muted)"}
               >
                 {step < 3
                   ? "单次前向写入"
@@ -603,10 +615,24 @@ export function SpeculativeDecodingInteractive({
             const xPred = startX + idx * colStep;
             const midX = (xCand + xPred) / 2;
             const stroke =
-              slot.verdict === "hit" ? "#087f73" : slot.verdict === "mismatch" ? "#b54237" : "#66716d";
+              slot.verdict === "hit"
+                ? "var(--color-token)"
+                : slot.verdict === "mismatch"
+                  ? "var(--color-danger)"
+                  : "var(--color-ink-muted)";
             const marker = slot.verdict === "hit" ? mTeal : slot.verdict === "mismatch" ? mRed : mMuted;
             const pillFill =
-              slot.verdict === "hit" ? "#ddf4ef" : slot.verdict === "mismatch" ? "#fff0e9" : "#ece9df";
+              slot.verdict === "hit"
+                ? "var(--color-token-soft)"
+                : slot.verdict === "mismatch"
+                  ? "var(--color-danger-soft)"
+                  : "var(--color-surface-sunken)";
+            const textFill =
+              slot.verdict === "hit"
+                ? "var(--color-token-ink)"
+                : slot.verdict === "mismatch"
+                  ? "var(--color-danger-ink)"
+                  : "var(--color-ink-muted)";
             return (
               <g key={`cmp-${slot.pos}`}>
                 <path
@@ -627,7 +653,7 @@ export function SpeculativeDecodingInteractive({
                   stroke={stroke}
                   strokeWidth="1.2"
                 />
-                <text x={midX} y="101" textAnchor="middle" fontSize="12" fontWeight="700" fill={stroke}>
+                <text x={midX} y="101" textAnchor="middle" fontSize="12" fontWeight="700" fill={textFill}>
                   {slot.compareBadge}
                 </text>
               </g>
@@ -639,7 +665,7 @@ export function SpeculativeDecodingInteractive({
             <path
               className="wiki-edu-wire is-flow"
               d={`M ${startX + 3 * colStep} 162 L ${startX + 3 * colStep} 178`}
-              stroke="#087f73"
+              stroke="var(--color-token)"
               strokeWidth="1.8"
               markerEnd={`url(#${mTeal})`}
             />
@@ -652,8 +678,20 @@ export function SpeculativeDecodingInteractive({
           width="808"
           height="40"
           rx="8"
-          fill={step >= 4 ? (state.discardedKvCount > 0 ? "#fff4cf" : "#ddf4ef") : "#fbfaf6"}
-          stroke={step >= 4 ? (state.discardedKvCount > 0 ? "#c78300" : "#087f73") : "#d8d8cf"}
+          fill={
+            step >= 4
+              ? state.discardedKvCount > 0
+                ? "var(--color-weight-soft)"
+                : "var(--color-token-soft)"
+              : "var(--color-surface)"
+          }
+          stroke={
+            step >= 4
+              ? state.discardedKvCount > 0
+                ? "var(--color-weight)"
+                : "var(--color-token)"
+              : "var(--color-line)"
+          }
           strokeWidth="1.4"
         />
         <text
@@ -662,7 +700,7 @@ export function SpeculativeDecodingInteractive({
           textAnchor="middle"
           fontSize="12"
           fontWeight="700"
-          fill={step >= 4 ? "#17211f" : "#66716d"}
+          fill={step >= 4 ? "var(--color-ink)" : "var(--color-ink-muted)"}
         >
           {step < 4
             ? "第 ④ 步汇总本轮净写词数，并把最后一个已确认词交给下轮草稿继续连猜 3 词"

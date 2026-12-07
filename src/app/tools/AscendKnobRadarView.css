@@ -3,6 +3,42 @@
    Warm-Mineral 设计语义样式，严格复用 tokens.css / tools.css 变量，零裸霓虹色
    ========================================================================== */
 
+/* ---------- Precision Geometric Severity Indicators (Colorblind-Friendly) ---------- */
+
+.wt-kr-sev-glyph {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+  vertical-align: middle;
+}
+
+.wt-kr-sev-glyph.is-blocker {
+  border-radius: 1.5px;
+  background: var(--color-danger);
+  box-shadow: 0 0 0 1.5px color-mix(in oklab, var(--color-danger) 28%, transparent);
+}
+
+.wt-kr-sev-glyph.is-silent-reset {
+  width: 7px;
+  height: 7px;
+  border-radius: 1px;
+  background: var(--color-accent);
+  transform: rotate(45deg);
+}
+
+.wt-kr-sev-glyph.is-perf-trap {
+  width: 9px;
+  height: 8px;
+  background: var(--color-weight);
+  clip-path: polygon(50% 6%, 96% 94%, 4% 94%);
+}
+
+.wt-kr-sev-glyph.is-synergy {
+  border-radius: 999px;
+  background: var(--color-token);
+}
+
 /* ---------- Slim Standalone Header & Single-Line Preset Strip ---------- */
 
 .wt-kr-slim-header {
@@ -64,9 +100,9 @@
   gap: 5px;
   padding: 5px 11px;
   border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--color-danger) 48%, var(--color-line));
-  background: color-mix(in srgb, var(--color-danger) 9%, var(--color-surface-elevated));
-  color: #942b22;
+  border: 1px solid color-mix(in oklab, var(--color-danger) 48%, var(--color-line));
+  background: var(--color-danger-soft);
+  color: var(--color-danger-ink);
   font-family: var(--font-sans);
   font-size: 13px;
   font-weight: 700;
@@ -261,7 +297,7 @@
     border-radius: 10px;
     border: 1px solid transparent;
     background: transparent;
-    color: #46514d;
+    color: var(--color-ink-2);
     font-family: var(--font-sans);
     font-size: 13px;
     font-weight: 700;
@@ -323,7 +359,7 @@
   border-radius: 999px;
   border: 1px solid var(--color-line);
   background: var(--color-surface);
-  color: #46514d;
+  color: var(--color-ink-2);
   font-family: var(--font-sans);
   font-size: 12.5px;
   font-weight: 700;
@@ -351,7 +387,7 @@
   font-variant-numeric: tabular-nums;
   font-size: 12px;
   font-weight: 700;
-  color: #46514d;
+  color: var(--color-ink-2);
   padding: 2px 8px;
   border-radius: 999px;
   background: var(--color-surface-sunken);
@@ -444,7 +480,7 @@
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   font-size: 11.5px;
-  color: #46514d;
+  color: var(--color-ink-2);
   padding: 1px 6px;
   border-radius: 5px;
   background: var(--color-surface-sunken);
@@ -465,7 +501,7 @@
   border-radius: 999px;
   border: 1px solid var(--color-line);
   background: var(--color-surface);
-  color: #46514d;
+  color: var(--color-ink-2);
   font-size: 11.5px;
   font-weight: 700;
   line-height: 18px;
@@ -478,46 +514,45 @@
 }
 
 .wt-kr-badge.is-entry-env {
-  border-color: color-mix(in srgb, var(--color-comm) 38%, var(--color-line));
+  border-color: color-mix(in oklab, var(--color-comm) 38%, var(--color-line));
   background: var(--color-comm-soft);
-  color: #7d386c;
+  color: var(--color-comm-ink);
 }
 
 .wt-kr-badge.is-entry-json {
-  border-color: color-mix(in srgb, var(--color-kv) 38%, var(--color-line));
+  border-color: color-mix(in oklab, var(--color-kv) 38%, var(--color-line));
   background: var(--color-kv-soft);
-  color: #39509c;
+  color: var(--color-kv-ink);
 }
 
-/* WCAG AA >= 6.4:1 contrast on #ddf4ef (fixes previous 4.25:1) */
 .wt-kr-badge.is-entry-cli {
-  border-color: color-mix(in srgb, var(--color-token) 45%, var(--color-line));
+  border-color: color-mix(in oklab, var(--color-token) 45%, var(--color-line));
   background: var(--color-token-soft);
-  color: #056057;
+  color: var(--color-token-ink);
 }
 
 .wt-kr-badge.is-life-active {
-  border-color: color-mix(in srgb, var(--color-token) 38%, var(--color-line));
-  background: color-mix(in srgb, var(--color-token-soft) 55%, var(--color-surface-elevated));
-  color: #056057;
+  border-color: color-mix(in oklab, var(--color-token) 38%, var(--color-line));
+  background: color-mix(in oklab, var(--color-token-soft) 72%, var(--color-surface-elevated));
+  color: var(--color-token-ink);
 }
 
 .wt-kr-badge.is-life-main {
-  border-color: color-mix(in srgb, var(--color-kv) 40%, var(--color-line));
+  border-color: color-mix(in oklab, var(--color-kv) 40%, var(--color-line));
   background: var(--color-kv-soft);
-  color: #39509c;
+  color: var(--color-kv-ink);
 }
 
 .wt-kr-badge.is-life-v030 {
-  border-color: color-mix(in srgb, var(--color-weight) 45%, var(--color-line));
+  border-color: color-mix(in oklab, var(--color-weight) 45%, var(--color-line));
   background: var(--color-weight-soft);
-  color: #734c00;
+  color: var(--color-weight-ink);
 }
 
 .wt-kr-badge.is-life-trap {
-  border-color: color-mix(in srgb, var(--color-danger) 45%, var(--color-line));
-  background: color-mix(in srgb, var(--color-danger) 10%, var(--color-surface-elevated));
-  color: #942b22;
+  border-color: color-mix(in oklab, var(--color-danger) 45%, var(--color-line));
+  background: var(--color-danger-soft);
+  color: var(--color-danger-ink);
 }
 
 .wt-kr-knob-summary {
@@ -693,26 +728,26 @@
 }
 
 .wt-kr-active-pill.is-retired {
-  border-color: color-mix(in srgb, var(--color-danger) 45%, var(--color-line));
-  background: color-mix(in srgb, var(--color-danger) 8%, var(--color-surface-elevated));
-  color: #942b22;
+  border-color: color-mix(in oklab, var(--color-danger) 45%, var(--color-line));
+  background: var(--color-danger-soft);
+  color: var(--color-danger-ink);
 }
 
 .wt-kr-strike {
   text-decoration: line-through;
-  color: #545f5b;
+  color: var(--color-ink-muted);
 }
 
 .wt-kr-effective-val {
   font-weight: 700;
-  color: #734c00;
+  color: var(--color-weight-ink);
 }
 
 .wt-kr-pill-remove {
   appearance: none;
   border: none;
   background: transparent;
-  color: #46514d;
+  color: var(--color-ink-2);
   font-family: var(--font-mono);
   font-size: 13px;
   font-weight: 700;

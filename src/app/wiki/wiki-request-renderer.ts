@@ -1,6 +1,10 @@
 import * as T from "three";
-import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { scenePalette } from "./scene-palette";
+import {
+  createManagedSceneRenderer,
+  createOrbitCamera,
+  disposeThreeTree,
+  syncOrthoFrustum,
+} from "./scene-engine/rendererLifecycle";
 import {
   REQUEST_EDGES,
   REQUEST_HANDOFF_LABELS,
@@ -48,19 +52,23 @@ const logits = [
 /** One scene, one persistent architecture. Data trays unfold from their actual owning module. */
 export async function mountRequestScene(host: HTMLDivElement, signal: AbortSignal) {
   if (signal.aborted) return null;
-  const colors = scenePalette(host),
+  const managed = createManagedSceneRenderer(host, {
+    clearPaper: true,
+    envIntensity: [0.36, 0.45],
+    lights: {
+      hemi: { sky: [0xffffff, 0xdbe6e3], ground: [0xb9c5b8, 0x1b2421], intensity: [2.1, 1.65] },
+      key: { color: [0xffffff, 0xf2f7f5], intensity: [2, 1.65], position: [-8, 10, 18] },
+    },
+  });
+  const { scene, renderer } = managed;
+  let colors = managed.getPalette(),
     paperHex = colors.paper || "#fbfaf6",
-    borderColor = "#6d7873",
-    wireIdle = "#6d7873",
     wireActive = colors.result || "#087f73",
+    themeVersion = 0;
+  const borderColor = "#6d7873",
+    wireIdle = "#6d7873",
     weightMineral = "#e0948b",
-    weightSoftMineral = "#efc5bf",
-    scene = new T.Scene();
-  scene.background = new T.Color(paperHex);
-  const renderer = new T.WebGLRenderer({ antialias: true, alpha: true });
-  renderer.setClearColor(paperHex, 1);
-  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
-  renderer.domElement.setAttribute("aria-hidden", "true");
+    weightSoftMineral = "#efc5bf";
   const overlay = document.createElement("div");
   overlay.className = "wiki-request-labels";
   const location = document.createElement("div");
@@ -69,28 +77,20 @@ export async function mountRequestScene(host: HTMLDivElement, signal: AbortSigna
   legend.className = "wiki-request-key";
   legend.textContent = "厚片：模型权重　薄片：本次数据　?：待验证";
   host.append(renderer.domElement, overlay, location, legend);
-  scene.add(new T.HemisphereLight(0xffffff, 0xb9c5b8, 2.1));
-  const light = new T.DirectionalLight(0xffffff, 2);
-  light.position.set(-8, 10, 18);
-  scene.add(light);
-  const camera = new T.OrthographicCamera(-9, 9, 8, -8, 0.1, 100);
-  const controls = new OrbitControls(camera, renderer.domElement);
-  controls.enableZoom = controls.enablePan = false;
-  controls.rotateSpeed = 0.35;
-  controls.minAzimuthAngle = -0.13;
-  controls.maxAzimuthAngle = 0.26;
-  controls.minPolarAngle = 1.38;
-  controls.maxPolarAngle = 1.56;
+  const { camera, controls } = createOrbitCamera(renderer.domElement, {
+    frustum: [9, 8],
+    polar: [1.38, 1.56],
+    azimuth: [-0.13, 0.26],
+    rotateSpeed: 0.35,
+  });
   const geometry = new T.BoxGeometry(1, 1, 1);
-  const resources: (T.Material | T.BufferGeometry | T.Texture)[] = [geometry];
-  const focusResources: (T.Material | T.BufferGeometry | T.Texture)[] = [];
+  const sharedGeometries = new Set<T.BufferGeometry>([geometry]);
+  const sheetRepainters: (() => void)[] = [];
+  const dataSheetBackings: T.Mesh<T.BoxGeometry, T.MeshStandardMaterial>[] = [];
+  const embedChips: T.Mesh<T.BoxGeometry, T.MeshStandardMaterial>[] = [];
   let buildingFocus = false;
-  const keep = <U extends T.Material | T.BufferGeometry | T.Texture>(resource: U): U => {
-    (buildingFocus ? focusResources : resources).push(resource);
-    return resource;
-  };
   const material = (color: string, opacity = 1) =>
-    keep(new T.MeshStandardMaterial({ color, roughness: 0.7, transparent: opacity < 1, opacity }));
+    new T.MeshStandardMaterial({ color, roughness: 0.7, transparent: opacity < 1, opacity });
   const box = (parent: T.Object3D, at: T.Vector3, size: T.Vector3, color: string, opacity = 1) => {
     const mesh = new T.Mesh(geometry, material(color, opacity));
     mesh.position.copy(at);
@@ -99,12 +99,10 @@ export async function mountRequestScene(host: HTMLDivElement, signal: AbortSigna
     return mesh;
   };
   const line = (parent: T.Object3D, points: T.Vector3[], color = colors.line, dashed = false) => {
-    const g = keep(new T.BufferGeometry().setFromPoints(points));
-    const m = keep(
-      dashed
-        ? new T.LineDashedMaterial({ color, dashSize: 0.12, gapSize: 0.08 })
-        : new T.LineBasicMaterial({ color }),
-    );
+    const g = new T.BufferGeometry().setFromPoints(points);
+    const m = dashed
+      ? new T.LineDashedMaterial({ color, dashSize: 0.12, gapSize: 0.08 })
+      : new T.LineBasicMaterial({ color });
     const path = new T.Line(g, m);
     path.computeLineDistances();
     parent.add(path);
@@ -114,9 +112,11 @@ export async function mountRequestScene(host: HTMLDivElement, signal: AbortSigna
       const direction = end.clone().sub(previous).normalize();
       const normal = new T.Vector3(-direction.y, direction.x, 0).multiplyScalar(0.1);
       const back = end.clone().addScaledVector(direction, -0.2);
-      const arrow = keep(
-        new T.BufferGeometry().setFromPoints([back.clone().add(normal), end, back.clone().sub(normal)]),
-      );
+      const arrow = new T.BufferGeometry().setFromPoints([
+        back.clone().add(normal),
+        end,
+        back.clone().sub(normal),
+      ]);
       parent.add(new T.Line(arrow, m));
     }
     return path;
@@ -155,19 +155,26 @@ export async function mountRequestScene(host: HTMLDivElement, signal: AbortSigna
     group.position.set(x, y, z);
     parent.add(group);
     const depth = weight ? 0.85 : 0.2;
-    if (!receiver)
-      box(group, point(0, 0, -depth / 2), point(width, height, depth), weight ? weightMineral : wireActive);
+    if (!receiver) {
+      const backing = box(
+        group,
+        point(0, 0, -depth / 2),
+        point(width, height, depth),
+        weight ? weightMineral : wireActive,
+      );
+      if (!weight && !inFocus) dataSheetBackings.push(backing);
+    }
     const canvas = document.createElement("canvas");
     canvas.width = resolution;
     canvas.height = Math.max(96, Math.round((resolution * height) / width));
     const ctx = canvas.getContext("2d")!;
-    const texture = keep(new T.CanvasTexture(canvas));
+    const texture = new T.CanvasTexture(canvas);
     texture.colorSpace = T.SRGBColorSpace;
     texture.generateMipmaps = false;
     texture.minFilter = T.LinearFilter;
     const face = new T.Mesh(
-      keep(new T.PlaneGeometry(width, height)),
-      keep(new T.MeshBasicMaterial({ map: texture, transparent: false })),
+      new T.PlaneGeometry(width, height),
+      new T.MeshBasicMaterial({ map: texture, transparent: false, toneMapped: false }),
     );
     face.position.z = 0.01;
     group.add(face);
@@ -176,11 +183,13 @@ export async function mountRequestScene(host: HTMLDivElement, signal: AbortSigna
     let signature = "";
     let painted = values;
     let identities = requestCells(values);
+    let lastActive: number[] = [];
     const paint = (rows: string[][], active: number[] = [], identity = requestCells(rows)) => {
-      const next = JSON.stringify([rows, active, identity]);
+      const next = `${themeVersion}:${JSON.stringify([rows, active, identity])}`;
       if (next === signature) return;
       signature = next;
       painted = rows;
+      lastActive = active;
       identities = identity;
       const rh = canvas.height / rows.length,
         cols = rows[0]!.length,
@@ -219,13 +228,21 @@ export async function mountRequestScene(host: HTMLDivElement, signal: AbortSigna
           const selected = active.includes(r * cols + c);
           const meta = identities[r * cols + c]!;
           const color = weight ? weightMineral : (dataColors[meta.tone] ?? borderColor);
-          const tint = new T.Color(color).lerp(
-            new T.Color(paperHex),
-            receiver ? 0.9 : selected ? 0.42 : 0.72,
-          );
+          const mix = colors.isBasalt
+            ? receiver
+              ? 0.86
+              : selected
+                ? 0.56
+                : 0.76
+            : receiver
+              ? 0.9
+              : selected
+                ? 0.42
+                : 0.72;
+          const tint = new T.Color(color).lerp(new T.Color(paperHex), mix);
           ctx.fillStyle = `#${tint.getHexString()}`;
           ctx.fillRect(c * cw + 2, r * rh + 2, cw - 4, rh - 4);
-          ctx.strokeStyle = receiver ? color : "#7f8a84";
+          ctx.strokeStyle = receiver ? color : colors.isBasalt ? "#4a5954" : "#7f8a84";
           ctx.lineWidth = receiver ? 4 : 2.2;
           ctx.strokeRect(c * cw + 2, r * rh + 2, cw - 4, rh - 4);
           if (!weight && meta.identity) {
@@ -247,11 +264,12 @@ export async function mountRequestScene(host: HTMLDivElement, signal: AbortSigna
       texture.needsUpdate = true;
     };
     paint(values);
+    if (!inFocus) sheetRepainters.push(() => paint(painted, lastActive, identities));
     const result = { group, paint, width, height, values: () => painted, cells: () => identities };
     if (buildingFocus && !focusEntry) focusEntry = result;
     return result;
   };
-  const baseEdge = keep(new T.EdgesGeometry(geometry));
+  const baseEdge = new T.EdgesGeometry(geometry);
   const modules = new Map<
     RequestNode,
     {
@@ -269,7 +287,7 @@ export async function mountRequestScene(host: HTMLDivElement, signal: AbortSigna
     const base = box(group, point(0, 0, -0.35), point(2.55, 1.25, 0.4), colors.board || "#dfe3dd");
     const border = new T.LineSegments(
       baseEdge,
-      keep(new T.LineBasicMaterial({ color: borderColor, transparent: true, opacity: 0.78 })),
+      new T.LineBasicMaterial({ color: borderColor, transparent: true, opacity: 0.78 }),
     );
     border.scale.setScalar(1.01);
     base.add(border);
@@ -283,11 +301,13 @@ export async function mountRequestScene(host: HTMLDivElement, signal: AbortSigna
         );
     if (node.id === "embed")
       for (let i = 0; i < 8; i++)
-        box(
-          group,
-          point(-1 + (i % 4) * 0.65, -0.65 - Math.floor(i / 4) * 0.16, 0.05),
-          point(0.42, 0.12, 0.2),
-          colors.chip || "#242d2a",
+        embedChips.push(
+          box(
+            group,
+            point(-1 + (i % 4) * 0.65, -0.65 - Math.floor(i / 4) * 0.16, 0.05),
+            point(0.42, 0.12, 0.2),
+            colors.chip || "#242d2a",
+          ),
         );
     const data = sheet(
       group,
@@ -434,15 +454,13 @@ export async function mountRequestScene(host: HTMLDivElement, signal: AbortSigna
   scene.add(receiving);
   const slots: Sheet[] = [];
   const receiverFrame = new T.LineLoop(
-    keep(
-      new T.BufferGeometry().setFromPoints([
-        point(-0.5, -0.5),
-        point(0.5, -0.5),
-        point(0.5, 0.5),
-        point(-0.5, 0.5),
-      ]),
-    ),
-    keep(new T.LineBasicMaterial({ color: colors.result, transparent: true })),
+    new T.BufferGeometry().setFromPoints([
+      point(-0.5, -0.5),
+      point(0.5, -0.5),
+      point(0.5, 0.5),
+      point(-0.5, 0.5),
+    ]),
+    new T.LineBasicMaterial({ color: colors.result, transparent: true }),
   );
   receiving.add(receiverFrame);
   let receiverTitle: Label | undefined;
@@ -484,9 +502,8 @@ export async function mountRequestScene(host: HTMLDivElement, signal: AbortSigna
       wireIdle,
     );
   const build = (s: RequestState) => {
+    disposeThreeTree(focus, { skipGeometries: sharedGeometries });
     focus.clear();
-    for (const resource of focusResources) resource.dispose();
-    focusResources.length = 0;
     for (let i = labels.length - 1; i >= 0; i--)
       if (labels[i]!.focus) {
         labels[i]!.element.remove();
@@ -1792,23 +1809,35 @@ export async function mountRequestScene(host: HTMLDivElement, signal: AbortSigna
     controls.update();
     render();
   };
-  const resize = () => {
-    width = Math.max(1, host.clientWidth);
-    height = Math.max(1, host.clientHeight);
+  managed.setResizeHandler((nextWidth, nextHeight) => {
+    width = Math.max(1, nextWidth);
+    height = Math.max(1, nextHeight);
     const halfWidth = Math.max(8.2, (7.6 * width) / height),
       halfHeight = (halfWidth * height) / width;
-    camera.left = -halfWidth;
-    camera.right = halfWidth;
-    camera.top = halfHeight;
-    camera.bottom = -halfHeight;
-    camera.updateProjectionMatrix();
+    syncOrthoFrustum(camera, width, height, halfHeight);
     renderer.setSize(width, height);
     reset();
-  };
-  const observer = new ResizeObserver(resize);
-  observer.observe(host);
+  });
+  managed.onTheme((nextPalette) => {
+    colors = nextPalette;
+    paperHex = colors.paper || "#fbfaf6";
+    wireActive = colors.result || "#087f73";
+    dataColors[4] = wireActive;
+    themeVersion += 1;
+    receiverFrame.material.color.set(wireActive);
+    for (const chip of embedChips) chip.material.color.set(colors.chip || "#242d2a");
+    for (const backing of dataSheetBackings) backing.material.color.set(wireActive);
+    for (const repaint of sheetRepainters) repaint();
+    if (current) {
+      current = "";
+      animate(progress);
+    } else {
+      for (const module of modules.values()) module.base.material.color.set(colors.board || "#dfe3dd");
+      render();
+    }
+  });
   controls.addEventListener("change", render);
-  resize();
+  managed.syncSize();
   return {
     update(next: number) {
       section = next;
@@ -1816,17 +1845,7 @@ export async function mountRequestScene(host: HTMLDivElement, signal: AbortSigna
     animate,
     reset,
     dispose() {
-      observer.disconnect();
-      controls.dispose();
-      focusResources.forEach((r) => {
-        r.dispose();
-      });
-      resources.forEach((r) => {
-        r.dispose();
-      });
-      renderer.dispose();
-      renderer.forceContextLoss();
-      renderer.domElement.remove();
+      managed.dispose({ controls, extraResources: [geometry, baseEdge] });
       overlay.remove();
       location.remove();
       legend.remove();

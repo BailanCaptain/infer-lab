@@ -501,5 +501,31 @@ describe("WikiCausalGraphView 有向因果三栏、Core-26 进度与参数爆炸
     expect(collapsedHtml).toContain("当前已无更多核心进阶页；下方保留 2 条源码问答/PR 记录");
     expect(collapsedHtml).not.toContain('data-testid="causal-card-src-ref-a"');
     expect(collapsedHtml).toContain('role="tab" aria-selected="true" tabindex="0"');
+
+    // 双极语义变量门禁：星图三种视图渲染输出中不得残留裸写 #hex 颜色
+    for (const mode of ["core-26", "all", "params"] as const) {
+      const modeHtml = renderToStaticMarkup(
+        createElement(
+          MemoryRouter,
+          null,
+          createElement(WikiCausalGraphPanel, {
+            pages: allPages,
+            toc: allToc,
+            graphReady: true,
+            edges,
+            requestedFocusId: mode === "params" ? "core-cli-params" : "gqa",
+            filter: mode,
+            nodeQuery: "",
+            roamTrail: [],
+            rawReadIds: [],
+            onChangeFilter: () => {},
+            onChangeNodeQuery: () => {},
+            onSelectFocus: () => {},
+            onToggleRead: () => {},
+          }),
+        ),
+      );
+      expect(modeHtml.match(/#[0-9a-fA-F]{3,8}\b/g), `raw hex in ${mode}`).toBeNull();
+    }
   });
 });

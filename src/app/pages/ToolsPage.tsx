@@ -1,6 +1,5 @@
 import "../../design/tools.css";
 import "../tools/AscendKnobRadarView.css";
-import { ArrowLeft } from "lucide-react";
 import {
   Component,
   type ComponentType,
@@ -14,7 +13,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { Link, useLocation, useSearchParams } from "react-router";
+import { useLocation, useSearchParams } from "react-router";
 import { ASCEND_KNOB_CATALOG } from "../../sim/knobs";
 import { importDeployScripts } from "../../sim/modelspec/scriptImporter";
 import { isAscendTargetVersion } from "../../sim/rules";
@@ -551,31 +550,19 @@ export function ToolsPage() {
   const backTo = backTarget.hash
     ? { pathname: backTarget.pathname, hash: backTarget.hash }
     : backTarget.pathname;
+  const backLabel = backTarget.fromPage ? `返回主章节 · ${backTarget.fromPage}` : "返回主章节";
 
   const isTabMounted = (tab: ActiveToolTab) => activeTab === tab || visitedTabs.has(tab);
 
   return (
     <main id="main-content" className="wt-workbench" data-testid="tools-workbench" tabIndex={-1}>
-      <header className="wt-workbench-head">
-        <div className="wt-workbench-heading">
-          <span className="wt-workbench-eyebrow">昇腾确定性验证工作台 · VLLM-ASCEND V0.30.0 / MAIN</span>
-          <h1 className="wt-workbench-title">部署与排障工作台</h1>
-          <p className="wt-workbench-desc">
-            一套共享机器上下文串联上线三站（算容量 → 配参与体检 → 查故障），右侧附 {WARGAME_SCENARIOS.length}{" "}
-            关真实生产故障无卡练兵场。
-          </p>
-        </div>
-        <Link className="wt-workbench-back" to={backTo} data-testid="tools-back-to-wiki">
-          <ArrowLeft size={15} aria-hidden="true" />
-          <span>{backTarget.fromPage ? `返回主章节 · ${backTarget.fromPage}` : "返回主章节"}</span>
-        </Link>
-      </header>
-
       <WorkbenchTopShell
         activeTab={activeTab}
         lastCommandSubTab={lastCommandSubTab}
         sharedEnv={sharedEnv}
         unmappedNote={unmappedNote}
+        backTo={backTo}
+        backLabel={backLabel}
         onUpdateEnv={handleUpdateSharedEnv}
         onSelectTab={handleSelectNavTab}
         onDispatchUniversalInput={handleDispatchUniversalInput}

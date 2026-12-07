@@ -59,7 +59,7 @@ describe("WS2: 新增预设模型键、单卡权重/KV切分透视与单命令�
       expect(returnTo).toContain("fromPage=moe");
     }
 
-    const viewerJs = readFileSync("public/experiences/whole/viewer.js", "utf8");
+    const viewerJs = readFileSync("experiences/hardware/viewer.js", "utf8");
     expect(viewerJs).toContain("'qwen3-32b':'Qwen3-32B'");
     expect(viewerJs).toContain("'qwen3-235b-a22b':'Qwen3-235B-A22B'");
     expect(viewerJs).toContain("单卡权重与缓存切分卡");
@@ -345,7 +345,7 @@ describe("WS2: 新增预设模型键、单卡权重/KV切分透视与单命令�
 
   it("Red-Team #6: hardwareDeployOverlay 与 whole/viewer.js 同步满足 EP 商余切分、纯稠密 PP 段、零维 RoPE MLA 与 PCP 通信语义", () => {
     // 提取 whole/viewer.js 中的纯计算函数以在单测中与 TypeScript 单真源做逐项等价校验
-    const viewerSrc = readFileSync("public/experiences/whole/viewer.js", "utf8");
+    const viewerSrc = readFileSync("experiences/hardware/viewer.js", "utf8");
     const startIdx = viewerSrc.indexOf("const DEPLOY_MODEL_SPECS={");
     const endIdx = viewerSrc.indexOf("const DEPLOY_OOM_LABELS={");
     expect(startIdx).toBeGreaterThan(0);
@@ -353,7 +353,7 @@ describe("WS2: 新增预设模型键、单卡权重/KV切分透视与单命令�
     const makeViewerCompute = new Function(
       "customModelJson",
       `
-      const location = { search: customModelJson ? ('?customModel=' + encodeURIComponent(customModelJson)) : '' };
+      const entry = new URLSearchParams(customModelJson ? ('?customModel=' + encodeURIComponent(customModelJson)) : '');
       const window = { parent: null };
       ${viewerSrc.slice(startIdx, endIdx)}
       return computeDeployRankShard;
@@ -665,16 +665,16 @@ describe("WS2: 新增预设模型键、单卡权重/KV切分透视与单命令�
   });
 
   it("S2 Bugs 2A–2D：支持 1..64 并行档位、DeepSeek-V4.1-Flash/GLM-5.3-Flash + export 前导、阻断红柱透视、自定义混合层掩码与 PCP 弧线双端一致", () => {
-    const viewerSrc = readFileSync("public/experiences/whole/viewer.js", "utf8");
+    const viewerSrc = readFileSync("experiences/hardware/viewer.js", "utf8");
     const specsStart = viewerSrc.indexOf("const DEPLOY_CARDS={");
-    const parseEnd = viewerSrc.indexOf("const entry=new URLSearchParams(");
+    const parseEnd = viewerSrc.indexOf("const deploySession=parseDeployParam(");
     expect(specsStart).toBeGreaterThan(0);
     expect(parseEnd).toBeGreaterThan(specsStart);
 
     const makeViewerEnv = new Function(
       "customModelJson",
       `
-      const location = { search: customModelJson ? ('?customModel=' + encodeURIComponent(customModelJson)) : '' };
+      const entry = new URLSearchParams(customModelJson ? ('?customModel=' + encodeURIComponent(customModelJson)) : '');
       const window = { parent: null };
       ${viewerSrc.slice(specsStart, parseEnd)}
       return { parseDeployParam, computeDeployRankShard, computeDeployArcs };
@@ -851,13 +851,13 @@ describe("WS2: 新增预设模型键、单卡权重/KV切分透视与单命令�
   });
 
   it("Red-Team B1 P1-1, P1-2, P2-5, P2-7, P2-8, P3-2 & P3-3: DeepSeek-V4.1-Flash/GLM-5.3-Flash checkpoint weights, PP>L, visibleDevices, qwen3_next interval, strict wire schema & 100% TS/JS copy parity", () => {
-    const viewerSrc = readFileSync("public/experiences/whole/viewer.js", "utf8");
+    const viewerSrc = readFileSync("experiences/hardware/viewer.js", "utf8");
     const specsStart = viewerSrc.indexOf("const DEPLOY_CARDS={");
-    const parseEnd = viewerSrc.indexOf("const entry=new URLSearchParams(");
+    const parseEnd = viewerSrc.indexOf("const deploySession=parseDeployParam(");
     const makeViewerEnv = new Function(
       "customModelJson",
       `
-      const location = { search: customModelJson ? ('?customModel=' + encodeURIComponent(customModelJson)) : '' };
+      const entry = new URLSearchParams(customModelJson ? ('?customModel=' + encodeURIComponent(customModelJson)) : '');
       const window = { parent: null };
       ${viewerSrc.slice(specsStart, parseEnd)}
       return { parseDeployParam, computeDeployRankShard };

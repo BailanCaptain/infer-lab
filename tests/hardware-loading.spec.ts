@@ -6,17 +6,18 @@ test("硬件只加载当前平台，已访问平台切换时复用模型", async
     if (request.url().endsWith(".glb")) models.push(request.url().split("/").at(-1)!);
   });
   await page.goto("/#/hardware");
-  const hardware = page.frameLocator(".experience-frame");
-  await expect(hardware.locator("body")).toHaveAttribute("data-platform", "ascend");
+  const hardware = page.locator(".experience-frame");
+  const hwRoot = hardware.locator(".hw-root");
+  await expect(hwRoot).toHaveAttribute("data-platform", "ascend");
   await expect(hardware.locator("#loading")).toBeHidden();
   expect(models.sort()).toEqual(["atlas-800t-a2.glb", "cabinet-42u.glb"]);
   await hardware.getByRole("button", { name: "NVIDIA", exact: true }).click();
-  await expect(hardware.locator("body")).toHaveAttribute("data-platform", "nvidia");
+  await expect(hwRoot).toHaveAttribute("data-platform", "nvidia");
   await expect(hardware.locator("#loading")).toBeHidden();
   await hardware.getByRole("button", { name: "华为 ASCEND", exact: true }).click();
-  await expect(hardware.locator("body")).toHaveAttribute("data-platform", "ascend");
+  await expect(hwRoot).toHaveAttribute("data-platform", "ascend");
   await hardware.getByRole("button", { name: "NVIDIA", exact: true }).click();
-  await expect(hardware.locator("body")).toHaveAttribute("data-platform", "nvidia");
+  await expect(hwRoot).toHaveAttribute("data-platform", "nvidia");
   expect(models.sort()).toEqual(["atlas-800t-a2.glb", "cabinet-42u.glb", "dgx-h100.glb"]);
 });
 
@@ -27,12 +28,13 @@ test("另一平台加载失败可以重试，不必刷新整个页面", async ({
     else await route.continue();
   });
   await page.goto("/#/hardware");
-  const hardware = page.frameLocator(".experience-frame");
-  await expect(hardware.locator("body")).toHaveAttribute("data-platform", "ascend");
+  const hardware = page.locator(".experience-frame");
+  const hwRoot = hardware.locator(".hw-root");
+  await expect(hwRoot).toHaveAttribute("data-platform", "ascend");
   await hardware.getByRole("button", { name: "NVIDIA", exact: true }).click();
   await expect(hardware.locator("#loading b")).toHaveText("模型载入失败");
   await hardware.getByRole("button", { name: "重试加载", exact: true }).click();
-  await expect(hardware.locator("body")).toHaveAttribute("data-platform", "nvidia");
+  await expect(hwRoot).toHaveAttribute("data-platform", "nvidia");
   await expect(hardware.locator("#loading")).toBeHidden();
   expect(attempts).toBe(2);
 });
@@ -44,9 +46,10 @@ test("昇腾四款机型按需懒加载，并支持从机柜连续深入到第�
   });
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto("/#/hardware");
-  const hardware = page.frameLocator(".experience-frame");
+  const hardware = page.locator(".experience-frame");
+  const hwRoot = hardware.locator(".hw-root");
   await expect(hardware.locator("#loading")).toBeHidden();
-  await expect(hardware.locator("body")).toHaveAttribute("data-model", "atlas-800t-a2");
+  await expect(hwRoot).toHaveAttribute("data-model", "atlas-800t-a2");
   expect(models.sort()).toEqual(["atlas-800t-a2.glb", "cabinet-42u.glb"]);
 
   // Dock and step-note should not overlap vertically
@@ -57,25 +60,25 @@ test("昇腾四款机型按需懒加载，并支持从机柜连续深入到第�
   // Switch across new Ascend models and verify on-demand loading
   await hardware.locator('[data-model-key="atlas-800i-a3"]').click();
   await expect(hardware.locator("#loading")).toBeHidden();
-  await expect(hardware.locator("body")).toHaveAttribute("data-model", "atlas-800i-a3");
+  await expect(hwRoot).toHaveAttribute("data-model", "atlas-800i-a3");
   await expect(hardware.locator("#title")).toHaveText("华为 Atlas 800I A3");
   expect(models).toContain("atlas-800i-a3.glb");
 
   await hardware.locator('[data-model-key="atlas-800-3000"]').click();
   await expect(hardware.locator("#loading")).toBeHidden();
-  await expect(hardware.locator("body")).toHaveAttribute("data-model", "atlas-800-3000");
+  await expect(hwRoot).toHaveAttribute("data-model", "atlas-800-3000");
   await expect(hardware.locator("#title")).toHaveText("华为 Atlas 800 (型号 3000)");
   expect(models).toContain("atlas-800-3000.glb");
 
   await hardware.locator('[data-model-key="ascend-950dt"]').click();
   await expect(hardware.locator("#loading")).toBeHidden();
-  await expect(hardware.locator("body")).toHaveAttribute("data-model", "ascend-950dt");
+  await expect(hwRoot).toHaveAttribute("data-model", "ascend-950dt");
   await expect(hardware.locator("#title")).toHaveText("昇腾 950DT 架构节点");
   expect(models).toContain("ascend-950dt.glb");
 
   // Enter Level 4 (封装晶粒) and verify 3D pin callouts
   await hardware.locator('[data-level="4"]').click();
-  await expect(hardware.locator("body")).toHaveAttribute("data-level", "4");
+  await expect(hwRoot).toHaveAttribute("data-level", "4");
   await expect(hardware.locator("#title")).toContainText("昇腾 950DT 白皮书 UMA 封装示意");
   await expect(hardware.locator("#callouts .callout-tag")).toHaveCount(4);
 });
@@ -87,17 +90,18 @@ test("NVIDIA 四机型谱系按需加载并支持五层封装晶粒透视与平�
   });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/#/hardware?vendor=nvidia");
-  const hardware = page.frameLocator(".experience-frame");
+  const hardware = page.locator(".experience-frame");
+  const hwRoot = hardware.locator(".hw-root");
   await expect(hardware.locator("#loading")).toBeHidden();
-  await expect(hardware.locator("body")).toHaveAttribute("data-platform", "nvidia");
-  await expect(hardware.locator("body")).toHaveAttribute("data-model", "dgx-h100");
+  await expect(hwRoot).toHaveAttribute("data-platform", "nvidia");
+  await expect(hwRoot).toHaveAttribute("data-model", "dgx-h100");
   await expect(hardware.locator("#modelpicker")).toBeVisible();
   await expect(hardware.locator("#modelgrid button")).toHaveCount(4);
   expect(models.sort()).toEqual(["cabinet-42u.glb", "dgx-h100.glb"]);
 
   await hardware.locator('[data-model-key="dgx-b200"]').click();
   await expect(hardware.locator("#loading")).toBeHidden();
-  await expect(hardware.locator("body")).toHaveAttribute("data-model", "dgx-b200");
+  await expect(hwRoot).toHaveAttribute("data-model", "dgx-b200");
   await expect(hardware.locator("#title")).toHaveText("NVIDIA DGX B200");
   await expect(hardware.locator('#wikilinks a[href="/#/wiki/tensor-parallel"]')).toBeVisible();
   await hardware.locator('[data-level="1"]').click();
@@ -108,20 +112,20 @@ test("NVIDIA 四机型谱系按需加载并支持五层封装晶粒透视与平�
   const glbRequestsBeforeFlip = models.length;
   await hardware.getByRole("button", { name: "华为 ASCEND", exact: true }).click();
   await expect(hardware.locator("#loading")).toBeHidden();
-  await expect(hardware.locator("body")).toHaveAttribute("data-platform", "ascend");
-  await expect(hardware.locator("body")).toHaveAttribute("data-model", "atlas-800t-a2");
+  await expect(hwRoot).toHaveAttribute("data-platform", "ascend");
+  await expect(hwRoot).toHaveAttribute("data-model", "atlas-800t-a2");
   expect(models).toContain("atlas-800t-a2.glb");
 
   await hardware.getByRole("button", { name: "NVIDIA", exact: true }).click();
   await expect(hardware.locator("#loading")).toBeHidden();
-  await expect(hardware.locator("body")).toHaveAttribute("data-platform", "nvidia");
-  await expect(hardware.locator("body")).toHaveAttribute("data-model", "dgx-b200");
+  await expect(hwRoot).toHaveAttribute("data-platform", "nvidia");
+  await expect(hwRoot).toHaveAttribute("data-model", "dgx-b200");
   await expect(hardware.locator("#title")).toHaveText("NVIDIA DGX B200");
   expect(models.length).toBe(glbRequestsBeforeFlip + 1); // only atlas-800t-a2.glb loaded once; dgx-b200 reused from cache
 
   await hardware.locator('[data-model-key="gb200-nvl72"]').click();
   await expect(hardware.locator("#loading")).toBeHidden();
-  await expect(hardware.locator("body")).toHaveAttribute("data-model", "gb200-nvl72");
+  await expect(hwRoot).toHaveAttribute("data-model", "gb200-nvl72");
   await expect(hardware.locator("#title")).toHaveText("NVIDIA GB200 NVL72 计算托盘");
   await expect(hardware.locator('#wikilinks a[href="/#/wiki/expert-parallel"]')).toBeVisible();
   await hardware.locator('[data-level="2"]').click();
@@ -132,7 +136,7 @@ test("NVIDIA 四机型谱系按需加载并支持五层封装晶粒透视与平�
 
   await hardware.locator('[data-model-key="h100-nvl-pcie"]').click();
   await expect(hardware.locator("#loading")).toBeHidden();
-  await expect(hardware.locator("body")).toHaveAttribute("data-model", "h100-nvl-pcie");
+  await expect(hwRoot).toHaveAttribute("data-model", "h100-nvl-pcie");
   await expect(hardware.locator("#status")).toContainText("H100 NVL PCIe");
   await expect(hardware.locator("#facts")).toContainText("每对 2×94 GB");
   await expect(hardware.locator("#facts")).toContainText("16-pin 12V-2x6 / 12VHPWR");
@@ -152,7 +156,7 @@ test("NVIDIA 四机型谱系按需加载并支持五层封装晶粒透视与平�
 
   // Enter Level 4 (封装晶粒) on H100 NVL PCIe and verify 4 callout tags + L4 dataflow teaching bar + real Wiki jump
   await hardware.locator('[data-level="4"]').click();
-  await expect(hardware.locator("body")).toHaveAttribute("data-level", "4");
+  await expect(hwRoot).toHaveAttribute("data-level", "4");
   await expect(hardware.locator("#title")).toContainText("H100 NVL PCIe");
   await expect(hardware.locator("#callouts .callout-tag")).toHaveCount(4);
   await expect(hardware.locator("#dieflowbar")).toBeVisible();

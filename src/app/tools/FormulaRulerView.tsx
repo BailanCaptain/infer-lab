@@ -219,14 +219,15 @@ function RulerQ1BlockersBanner({
       style={{
         padding: "8px 12px",
         borderRadius: "var(--radius-field)",
-        border: "1px solid var(--color-comm)",
-        background: "var(--color-accent-soft)",
+        border: "1px solid var(--color-danger)",
+        background: "var(--color-danger-soft)",
         color: "var(--color-ink)",
         fontSize: 13,
         lineHeight: 1.5,
+        fontVariantNumeric: "tabular-nums",
       }}
     >
-      <strong style={{ color: "var(--color-comm)" }}>
+      <strong style={{ color: "var(--color-danger-ink)" }}>
         配置硬阻塞（{blockers.length} 项 · 无法直接启动）：{top.title}
       </strong>
       {" — "}
@@ -1033,7 +1034,7 @@ function ColdStartBudgetLens({ plan }: { plan: DeployPlanReport }) {
           }}
         />
       </div>
-      <div className="fr-budget-legend">
+      <div className="fr-budget-legend" style={{ fontVariantNumeric: "tabular-nums" }}>
         <span className="fr-budget-legend-item">
           <span className="fr-budget-swatch" style={{ background: "var(--color-weight)" }} />
           权重 {fmtGiB(wBytes)}
@@ -1660,7 +1661,7 @@ export function FormulaRulerView({
       </details>
 
       <footer className="fr-footer">
-        <span className="fr-footer-meta">
+        <span className="fr-footer-meta" style={{ fontVariantNumeric: "tabular-nums" }}>
           当前配置：{plan.spec.name} · {plan.card.shortName} ·{" "}
           {plan.inputSummary.effectiveWeightPrecision.toUpperCase()} · TP={plan.inputSummary.tpSize} · u=
           {plan.inputSummary.gpuMemoryUtilization.toFixed(2)}

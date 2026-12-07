@@ -697,14 +697,16 @@ function dataParallel(kit: StrategyKit): StrategyContent {
 
 function expertParallel(kit: StrategyKit): StrategyContent {
   const { ports, grid, paintGrid, header, footer } = kit;
-  const palette = { data: "#85a9ec", result: "#78c8b0" };
-  const weightColor = "#e0948b";
-  const sharedColor = "#a8cfc3";
-  const lineData = "#4e69bd";
-  const lineWeight = "#b5564d";
-  const lineResult = "#12826c";
-  const intraArcColor = "#4e69bd";
-  const crossArcColor = "#a44a84";
+  const palette = MINERAL;
+  const {
+    weight: weightColor,
+    shared: sharedColor,
+    lineData,
+    lineWeight,
+    lineResult,
+    lineCross: crossArcColor,
+  } = MINERAL;
+  const intraArcColor = lineData;
   const slateTones = ["#586470", "#74818e", "#4b5661", "#8a96a3"];
   const winnerIndexByExpert = new Map(EP_EXPERTS.map((e, idx) => [e.expert, idx]));
   const dieColor = new T.Color();
@@ -714,7 +716,7 @@ function expertParallel(kit: StrategyKit): StrategyContent {
     label(`服务器${b} · 卡${b * 8}–${b * 8 + 7}`, kit.root, v(x * 0.86, 5.56, 0.25), "name");
   });
   const above = (card: number, dx = 0) => ports[card]!.clone().add(v(dx, 0.42, 0.2));
-  const slotX = (expert: number) => (expert % 18 === 1 ? 0.3 : expert % 18 === 0 && expert > 0 ? -0.3 : -0.3);
+  const slotX = (expert: number) => (expert % 18 === 1 ? 0.3 : -0.3);
   const H0 = v(-4.55, -2.75, 0.5);
   const hidden = grid("DP0 每卡同持 hidden · [4,4]", H0, palette.data, {
     cols: 4,

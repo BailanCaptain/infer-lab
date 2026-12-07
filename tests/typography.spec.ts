@@ -72,26 +72,24 @@ test("GLM 嵌套画布和硬件正文加载同一套中西文字体", async ({ p
       failedFonts.push(response.url());
   });
   await page.goto("/#/model");
-  const chapter = page.frameLocator(".experience-frame");
+  const chapter = page.locator(".experience-frame");
   await expect(chapter.locator("#play")).toBeEnabled({ timeout: 60000 });
-  for (const body of [chapter.locator("body"), chapter.frameLocator("#right iframe").locator("body")]) {
-    await expect(body).toHaveCSS("font-family", /Inter Variable.*Noto Sans SC/);
-    await expect
-      .poll(() =>
-        body.evaluate(async (element) => {
-          await element.ownerDocument.fonts.ready;
-          return [...element.ownerDocument.fonts]
-            .filter((font) => font.status === "loaded")
-            .map((font) => font.family);
-        }),
-      )
-      .toEqual(expect.arrayContaining(["Inter Variable", "Noto Sans SC"]));
+  for (const target of [chapter, chapter.locator("#stage")]) {
+    await expect(target).toHaveCSS("font-family", /Inter Variable.*Noto Sans SC/);
   }
+  await expect
+    .poll(() =>
+      page.evaluate(async () => {
+        await document.fonts.ready;
+        return [...document.fonts].filter((font) => font.status === "loaded").map((font) => font.family);
+      }),
+    )
+    .toEqual(expect.arrayContaining(["Inter Variable", "Noto Sans SC"]));
   await page.screenshot({ path: "test-results/typography-glm.png" });
   await page.goto("/#/hardware");
-  const hardware = page.frameLocator(".experience-frame");
+  const hardware = page.locator(".experience-frame");
   await expect(hardware.locator("#loading")).toBeHidden({ timeout: 60000 });
-  await expect(hardware.locator("body")).toHaveCSS("font-family", /Inter Variable.*Noto Sans SC/);
+  await expect(hardware.locator(".hw-root")).toHaveCSS("font-family", /Inter Variable.*Noto Sans SC/);
   await expect(hardware.locator("#diagram svg").first()).toHaveCSS("font-family", /Noto Sans SC/);
   for (const selector of [".vendors button", ".dock button b", ".viewtools button"]) {
     expect(

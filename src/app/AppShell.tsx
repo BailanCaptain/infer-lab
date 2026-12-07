@@ -1,7 +1,8 @@
-import { BookOpen } from "lucide-react";
-import { type CSSProperties, useEffect, useState, useSyncExternalStore } from "react";
+import { BookOpen, Moon, Sun } from "lucide-react";
+import { type CSSProperties, useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { Link, Outlet, ScrollRestoration, useLocation } from "react-router";
 import { getReaderState, subscribeReader } from "../content/wiki/index";
+import { DEFAULT_THEME, getTheme, subscribeTheme, toggleTheme } from "../design/theme";
 import city from "./intro/city.json";
 import { SiteNav } from "./SiteNav";
 import { useWikiAssistant, WikiAssistantProvider } from "./wiki/assistant-context";
@@ -20,6 +21,11 @@ function AppShellView({ reader, isHome }: { reader: boolean; isHome: boolean }) 
   const { pathname, search } = useLocation();
   const { pages, revision, mode } = useSyncExternalStore(subscribeReader, getReaderState, getReaderState);
   const assistant = useWikiAssistant();
+  const theme = useSyncExternalStore(subscribeTheme, getTheme, () => DEFAULT_THEME);
+  const isDark = theme === "basalt";
+  const handleToggleTheme = useCallback(() => {
+    toggleTheme();
+  }, []);
   const [quickSearchSlot, setQuickSearchSlot] = useState<HTMLDivElement | null>(null);
   const [homeScrolled, setHomeScrolled] = useState(false);
 
@@ -28,7 +34,7 @@ function AppShellView({ reader, isHome }: { reader: boolean; isHome: boolean }) 
       setHomeScrolled(false);
       return;
     }
-    const update = () => setHomeScrolled(window.scrollY > 36);
+    const update = () => setHomeScrolled(window.scrollY > 24);
     update();
     window.addEventListener("scroll", update, { passive: true });
     return () => window.removeEventListener("scroll", update);
@@ -38,10 +44,13 @@ function AppShellView({ reader, isHome }: { reader: boolean; isHome: boolean }) 
   const panelClass =
     reader && assistant.panel !== "closed" ? ` is-panel-open is-panel-${assistant.panel}` : "";
   const homeClass = reader && isHome ? ` is-home-merged${homeScrolled ? " is-home-scrolled" : ""}` : "";
+  const legacyJourneyStyle = showHeader
+    ? ({ "--journey-paper": city.palette.sky, "--journey-ink": city.palette.ink } as CSSProperties)
+    : undefined;
   return (
     <div
       className={`min-h-full bg-canvas text-ink${reader ? ` knowledge-reader${homeClass}${panelClass}` : showHeader ? " journey-shell" : ""}`}
-      style={{ "--journey-paper": city.palette.sky, "--journey-ink": city.palette.ink } as CSSProperties}
+      style={legacyJourneyStyle}
     >
       {/*
        * 换页时重置滚动位置。react-router 的 hash 路由不会自己做这件事：从一页的底部点链接
@@ -74,7 +83,7 @@ function AppShellView({ reader, isHome }: { reader: boolean; isHome: boolean }) 
                 }
               }}
             >
-              <BookOpen size={22} strokeWidth={1.6} aria-hidden="true" />
+              <BookOpen size={16} strokeWidth={1.75} aria-hidden="true" />
               <span>
                 AI Infra<small>大模型推理</small>
               </span>
@@ -86,6 +95,21 @@ function AppShellView({ reader, isHome }: { reader: boolean; isHome: boolean }) 
                 className="reader-quick-search-slot"
               />
               <SiteNav />
+              <button
+                type="button"
+                className="reader-theme-toggle"
+                data-testid="theme-toggle"
+                aria-pressed={isDark}
+                aria-label={isDark ? "切换暖宣纸昼模式" : "切换玄武岩夜模式"}
+                title={isDark ? "当前：玄武岩夜 · 点击切换暖宣纸昼" : "当前：暖宣纸昼 · 点击切换玄武岩夜"}
+                onClick={handleToggleTheme}
+              >
+                {isDark ? (
+                  <Sun size={14} strokeWidth={1.8} aria-hidden="true" />
+                ) : (
+                  <Moon size={14} strokeWidth={1.8} aria-hidden="true" />
+                )}
+              </button>
             </div>
           </header>
         </>
@@ -147,6 +171,7 @@ export function AppShell() {
     isHome ||
     pathname.startsWith("/wiki") ||
     pathname.startsWith("/tools") ||
+    pathname === "/dev/atelier" ||
     ["/model", "/hardware"].includes(pathname);
   return (
     <WikiAssistantProvider active={reader}>

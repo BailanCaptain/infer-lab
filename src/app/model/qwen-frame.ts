@@ -16,13 +16,6 @@ export type ModelEdition = "qwen3-8b" | "glm-5-3-flash";
 export type QwenVariant = "8b" | "30b-a3b";
 export type ModelViewId = "play" | "model" | "layer" | "arch";
 
-export const GLM_VIEW_PATHS: Record<ModelViewId, string> = {
-  play: "chapter.html",
-  model: "model.html",
-  layer: "flow.html",
-  arch: "arch.html",
-};
-
 /** 合法的 GLM 旧深链段号（1..40 整数） */
 export function parseLegacyGlmSegment(params: URLSearchParams): number | null {
   const raw = params.get("segment")?.trim();
@@ -75,7 +68,7 @@ function computeSinglePoolNodeCount(overlay: HardwareDeployOverlayAny): number {
 
 /**
  * 严格校验硬件 3D 的 `level` 参数（0..4，以及配合合法部署透视的 `cluster` / `pd-overview`）：
- * 若传入小数、负数、越界、NaN 或与当前部署模式不匹配的宏层级，一律回退 0，杜绝脏参数穿透进 `whole/index.html`；
+ * 若传入小数、负数、越界、NaN 或与当前部署模式不匹配的宏层级，一律回退 0，杜绝脏参数穿透进硬件模块；
  * 未显式指定 `level` 时：合法 PD v2 默认 `"pd-overview"`、多机单池 v2 默认 `"cluster"`、其余合法 `deploy` 默认 `2`。
  */
 export function parseHardwareLevel(
@@ -401,40 +394,49 @@ export function appendFromPageToExperienceRoute(route: string, currentId?: strin
   return `${pathname}?${nextQuery}${hashPart}`;
 }
 
-export function buildExperienceIframeSrc({
-  baseUrl,
+/** 构建原生模型体验模块的干净参数对象（用于 `mountQwenExperience` / `mountGlmExperience`） */
+export function buildModelExperienceParams({
   edition,
   variant,
   viewId,
   segment,
   step,
+  layer,
 }: {
-  baseUrl: string;
   edition: ModelEdition;
   variant: QwenVariant;
   viewId: ModelViewId;
-  segment?: number | null;
-  step?: number | null;
-}): string {
+  segment?: number | null | undefined;
+  step?: number | null | undefined;
+  layer?: string | null | undefined;
+}): URLSearchParams {
+  const next = new URLSearchParams();
+  next.set("site", "1");
   if (edition === "glm-5-3-flash") {
-    const file = GLM_VIEW_PATHS[viewId];
-    const segQuery = viewId === "play" && segment ? `&segment=${segment}` : "";
-    return `${baseUrl}experiences/glm-flow/master/${file}?site=1${segQuery}`;
+    if (
+      viewId === "play" &&
+      typeof segment === "number" &&
+      Number.isInteger(segment) &&
+      segment >= 1 &&
+      segment <= 40
+    ) {
+      next.set("segment", String(segment));
+    }
+    if (viewId === "layer" && layer && /^(0|3|4)$/.test(layer)) {
+      next.set("layer", layer);
+    }
+    return next;
   }
-  const stepQuery =
-    viewId === "play" && typeof step === "number" && Number.isInteger(step) && step >= 1 && step <= 16
-      ? `&step=${step}`
-      : "";
-  return `${baseUrl}experiences/qwen-flow/master/index.html?view=${viewId}&site=1&variant=${variant}${stepQuery}`;
+  next.set("view", viewId);
+  next.set("variant", variant);
+  if (viewId === "play" && typeof step === "number" && Number.isInteger(step) && step >= 1 && step <= 16) {
+    next.set("step", String(step));
+  }
+  return next;
 }
 
-export function buildHardwareExperienceIframeSrc({
-  baseUrl,
-  params,
-}: {
-  baseUrl: string;
-  params: URLSearchParams;
-}): string {
+/** 校验并构建原生硬件 3D 模块的干净参数对象（用于 `mountHardwareExperience`） */
+export function buildHardwareExperienceParams(params: URLSearchParams): URLSearchParams {
   const deployOverlay = parseHardwareDeployOverlayAny(params.get("deploy"));
   const primaryOverlay = deployOverlay ? extractPrimaryOverlayPayload(deployOverlay) : null;
   const hardwareModule = params.get("view") === "npu";
@@ -454,36 +456,48 @@ export function buildHardwareExperienceIframeSrc({
       : selectedCardId && vendor === "ascend"
         ? getHardwareModelMapping(selectedCardId).hardwareModel
         : null;
-  const modelParam = effectiveModel ? `&model=${effectiveModel}` : "";
   const level = parseHardwareLevel(params, hardwareModule, deployOverlay !== null, deployOverlay);
   const rearAllowed =
     level === "cluster" || level === "pd-overview" || (typeof level === "number" && level <= 2);
-  const rearParam = params.get("rear") === "1" && rearAllowed ? "&rear=1" : "";
   const rawFlow = params.get("flow");
-  const flowParam =
-    level === 4 && (rawFlow === "decode" || rawFlow === "l2" || rawFlow === "interconnect")
-      ? `&flow=${rawFlow}`
-      : "";
-  const poolParam =
-    deployOverlay &&
-    isHardwareDeployOverlayV2(deployOverlay) &&
-    deployOverlay.mode === "pd" &&
-    (rawPool === "prefill" || rawPool === "decode")
-      ? `&pool=${rawPool}`
-      : "";
   const rawNode = params.get("node")?.trim();
   const parsedNode = rawNode && /^\d+$/.test(rawNode) ? Number(rawNode) : -1;
-  const nodeParam =
-    deployOverlay && Number.isSafeInteger(parsedNode) && parsedNode >= 0 && parsedNode <= 511
-      ? `&node=${parsedNode}`
-      : "";
-  const deployParam = deployOverlay ? `&deploy=${encodeHardwareDeployOverlayAny(deployOverlay)}` : "";
   const safeCustomModel =
     primaryOverlay && primaryOverlay.modelKey.startsWith("custom-")
       ? sanitizeCompactCustomModelParam(params.get("customModel"))
       : null;
-  const customModelParam = safeCustomModel ? `&customModel=${encodeURIComponent(safeCustomModel)}` : "";
-  return `${baseUrl}experiences/whole/index.html?site=1&vendor=${vendor}&level=${level}${rearParam}${flowParam}${modelParam}${poolParam}${nodeParam}${deployParam}${customModelParam}`;
+
+  const next = new URLSearchParams();
+  next.set("site", "1");
+  next.set("vendor", vendor);
+  next.set("level", String(level));
+  if (params.get("rear") === "1" && rearAllowed) {
+    next.set("rear", "1");
+  }
+  if (level === 4 && (rawFlow === "decode" || rawFlow === "l2" || rawFlow === "interconnect")) {
+    next.set("flow", rawFlow);
+  }
+  if (effectiveModel) {
+    next.set("model", effectiveModel);
+  }
+  if (
+    deployOverlay &&
+    isHardwareDeployOverlayV2(deployOverlay) &&
+    deployOverlay.mode === "pd" &&
+    (rawPool === "prefill" || rawPool === "decode")
+  ) {
+    next.set("pool", rawPool);
+  }
+  if (deployOverlay && Number.isSafeInteger(parsedNode) && parsedNode >= 0 && parsedNode <= 511) {
+    next.set("node", String(parsedNode));
+  }
+  if (deployOverlay) {
+    next.set("deploy", encodeHardwareDeployOverlayAny(deployOverlay));
+  }
+  if (safeCustomModel) {
+    next.set("customModel", safeCustomModel);
+  }
+  return next;
 }
 
 function preserveContextParams(
@@ -571,108 +585,7 @@ export function buildModelSwitchTo({
   return `${base}?${next.toString()}`;
 }
 
-export interface ExperienceLoadingElementLike {
-  hidden?: boolean;
-  querySelector?: (selectors: string) => unknown;
-}
-
-export interface ExperienceFrameWindowLike {
-  document?: {
-    getElementById?: (id: string) => ExperienceLoadingElementLike | null;
-  } | null;
-  __chapter?: { state?: { ready?: boolean }; send?: (msg: { cmd: string }) => void };
-  __truth?: { ready?: boolean };
-  __arch?: { ready?: boolean };
-  __wholeReady?: boolean;
-}
-
-/**
- * 判断 3D 体验 iframe 是否真实就绪：
- * - 硬件页（whole/index.html）支持 `__wholeReady === true` 或必含 `#loading` 节点已隐藏/显示重试按钮；
- * - 模型页分别检查 `__chapter.state.ready` / `__arch.ready` / `__truth.ready`。
- */
-export function isExperienceFrameReady(
-  win: ExperienceFrameWindowLike | null | undefined,
-  kind: "model" | "hardware",
-  viewId: string,
-): boolean {
-  if (!win) return false;
-  if (kind === "hardware") {
-    if (win.__wholeReady === true) return true;
-    const loading = win.document?.getElementById?.("loading");
-    if (!loading) return false;
-    if (loading.hidden) return true;
-    // Reveal immediately if hardware loading failed and displays the retry button.
-    return Boolean(loading.querySelector?.("button:not([hidden])"));
-  }
-  if (viewId === "play") return win.__chapter?.state?.ready === true;
-  if (viewId === "arch") return win.__arch?.ready === true;
-  return win.__truth?.ready === true;
-}
-
-/**
- * 安全探测 iframe 就绪态：读取 contentWindow / document 抛出异常（如跨域或尚未同源就绪）时
- * 一律返回 `{ ready: false }`，绝不将异常帧误标为 ready。
- */
-export function safeCheckExperienceFrameReady(
-  getWindow: () => ExperienceFrameWindowLike | null | undefined,
-  kind: "model" | "hardware",
-  viewId: string,
-): { ready: true; win: ExperienceFrameWindowLike } | { ready: false } {
-  try {
-    const win = getWindow();
-    if (win && isExperienceFrameReady(win, kind, viewId)) {
-      return { ready: true, win };
-    }
-  } catch {
-    return { ready: false };
-  }
-  return { ready: false };
-}
-
-export type ExperienceFrameMessage =
-  | { type: "variant-change"; variant: QwenVariant; viewId?: ModelViewId | undefined }
-  | { type: "ready"; viewId?: ModelViewId | "hardware" | undefined; variant?: QwenVariant | undefined };
-
-/** 解析同源体验子帧发来的 `postMessage`（严格白名单校验 `variant` 与 `viewId`） */
-export function parseExperienceFrameMessage(data: unknown): ExperienceFrameMessage | null {
-  if (!data || typeof data !== "object") return null;
-  const rec = data as Record<string, unknown>;
-  const rawType = rec.type;
-  const rawSource = rec.source;
-  const rawVariant = rec.variant;
-  const rawView = rec.viewId;
-  const validVariant: QwenVariant | undefined =
-    rawVariant === "8b" || rawVariant === "30b-a3b" ? rawVariant : undefined;
-  const validView: ModelViewId | undefined =
-    rawView === "play" || rawView === "model" || rawView === "layer" || rawView === "arch"
-      ? rawView
-      : undefined;
-
-  if (
-    rawType === "qwen-experience:variant-change" ||
-    (rawSource === "infer-lab-experience" && rawType === "variant-change")
-  ) {
-    if (!validVariant) return null;
-    return {
-      type: "variant-change",
-      variant: validVariant,
-      ...(validView ? { viewId: validView } : {}),
-    };
-  }
-
-  if (rawType === "qwen-experience:ready" || (rawSource === "infer-lab-experience" && rawType === "ready")) {
-    return {
-      type: "ready",
-      ...(validView ? { viewId: validView } : rawView === "hardware" ? { viewId: "hardware" } : {}),
-      ...(validVariant ? { variant: validVariant } : {}),
-    };
-  }
-
-  return null;
-}
-
-/** 将子帧内部切换的 Qwen3 变体写回父页查询参数（保留其余上下文参数） */
+/** 将舞台内部切换的 Qwen3 变体写回父页查询参数（保留其余上下文参数） */
 export function syncQwenVariantSearchParams(params: URLSearchParams, variant: QwenVariant): URLSearchParams {
   const next = new URLSearchParams(params);
   if (variant === "8b" && !params.has("variant")) {
@@ -681,217 +594,4 @@ export function syncQwenVariantSearchParams(params: URLSearchParams, variant: Qw
     next.set("variant", variant);
   }
   return next;
-}
-
-export interface InPlaceVariantSyncState {
-  baseIdentity: string;
-  variant: QwenVariant;
-  domKey: string;
-  initialSrc: string;
-  urlSynced: boolean;
-  originLocationKey?: string | undefined;
-}
-
-/**
- * 解析同源子帧就地变体切换状态（如 `play` 内 `8b -> 30b-a3b`）：
- * - 当同一子帧仍挂载且同一视图未变时，复用初始 `domKey` / `initialSrc` 避免重载 WebGL 舞台；
- * - 一旦切换到其他视图（如 `play -> arch`）或子帧被卸载，立即失效，确保再次回到 `play` 时使用最新 `variant=30b-a3b` 构建 `src`，绝不回退到旧 `8b`；
- * - 当用户通过顶部导航（如回到无 `?variant=` 的默认 `/#/model`）或前进/后退将 `qwenVariant` 改回 `8b` 时，清除绑定并返回 `syncChildVariant`，通知复用的子帧立即切回目标变体。
- */
-export function resolveInPlaceVariantSync(params: {
-  state: InPlaceVariantSyncState | null;
-  kind: "model" | "hardware";
-  edition: ModelEdition;
-  baseIdentity: string;
-  qwenVariant: QwenVariant;
-  locationKey?: string | undefined;
-  mountedKeys: readonly string[];
-  computedSrc: string;
-  defaultFrameKey: string;
-}): {
-  nextState: InPlaceVariantSyncState | null;
-  src: string;
-  frameKey: string;
-  syncChildVariant?: QwenVariant | undefined;
-} {
-  const {
-    state,
-    kind,
-    edition,
-    baseIdentity,
-    qwenVariant,
-    locationKey,
-    mountedKeys,
-    computedSrc,
-    defaultFrameKey,
-  } = params;
-
-  if (!state || kind !== "model" || edition !== "qwen3-8b") {
-    return { nextState: null, src: computedSrc, frameKey: defaultFrameKey };
-  }
-
-  if (state.baseIdentity !== baseIdentity || !mountedKeys.includes(state.domKey)) {
-    return { nextState: null, src: computedSrc, frameKey: defaultFrameKey };
-  }
-
-  if (!state.urlSynced) {
-    if (
-      state.originLocationKey !== undefined &&
-      locationKey !== undefined &&
-      locationKey !== state.originLocationKey &&
-      state.variant !== qwenVariant
-    ) {
-      return {
-        nextState: null,
-        src: computedSrc,
-        frameKey: defaultFrameKey,
-        syncChildVariant: qwenVariant,
-      };
-    }
-    const nextState: InPlaceVariantSyncState =
-      state.variant === qwenVariant ? { ...state, urlSynced: true } : state;
-    return {
-      nextState,
-      src: state.initialSrc,
-      frameKey: state.domKey,
-    };
-  }
-
-  if (state.variant !== qwenVariant) {
-    return {
-      nextState: null,
-      src: computedSrc,
-      frameKey: defaultFrameKey,
-      syncChildVariant: qwenVariant,
-    };
-  }
-
-  return {
-    nextState: state,
-    src: state.initialSrc,
-    frameKey: state.domKey,
-  };
-}
-
-export interface ExperienceReadyProbeOptions {
-  expectedSeq: number;
-  getCurrentSeq: () => number;
-  isActiveTarget: () => boolean;
-  checkReady: () => boolean;
-  onReady: () => void;
-  onTimeout: () => void;
-  pollIntervalMs?: number | undefined;
-  slowPollIntervalMs?: number | undefined;
-  timeoutMs?: number | undefined;
-  setIntervalFn?: ((cb: () => void, ms: number) => number) | undefined;
-  clearIntervalFn?: ((id: number) => void) | undefined;
-  setTimeoutFn?: ((cb: () => void, ms: number) => number) | undefined;
-  clearTimeoutFn?: ((id: number) => void) | undefined;
-}
-
-export interface ExperienceReadyProbeHandle {
-  notifyMessageReady: (seq?: number) => void;
-  dispose: () => void;
-}
-
-/**
- * 统一管理体验子帧的 32ms 就绪探测与超时上限：
- * - 超时触发时立即清除高频 32ms 轮询定时器，杜绝后台高频空转；
- * - 超时后若当前切换序号（`expectedSeq`）未变，仍接受迟到的 `postMessage` 就绪通知（及可选低频兜底探测）从 `timed-out` 自动恢复到 `ready`。
- */
-export function createExperienceReadyProbe(opts: ExperienceReadyProbeOptions): ExperienceReadyProbeHandle {
-  const {
-    expectedSeq,
-    getCurrentSeq,
-    isActiveTarget,
-    checkReady,
-    onReady,
-    onTimeout,
-    pollIntervalMs = 32,
-    slowPollIntervalMs = 0,
-    timeoutMs = 4500,
-    setIntervalFn = (cb, ms) => window.setInterval(cb, ms),
-    clearIntervalFn = (id) => window.clearInterval(id),
-    setTimeoutFn = (cb, ms) => window.setTimeout(cb, ms),
-    clearTimeoutFn = (id) => window.clearTimeout(id),
-  } = opts;
-
-  let disposed = false;
-  let committed = false;
-  let intervalId = 0;
-  let slowIntervalId = 0;
-  let timeoutId = 0;
-
-  const stopFastInterval = () => {
-    if (intervalId) {
-      clearIntervalFn(intervalId);
-      intervalId = 0;
-    }
-  };
-
-  const stopSlowInterval = () => {
-    if (slowIntervalId) {
-      clearIntervalFn(slowIntervalId);
-      slowIntervalId = 0;
-    }
-  };
-
-  const stopTimeout = () => {
-    if (timeoutId) {
-      clearTimeoutFn(timeoutId);
-      timeoutId = 0;
-    }
-  };
-
-  const isStale = (seq?: number): boolean =>
-    disposed ||
-    committed ||
-    !isActiveTarget() ||
-    getCurrentSeq() !== expectedSeq ||
-    (seq !== undefined && seq !== expectedSeq);
-
-  const tryCommit = (seq?: number): boolean => {
-    if (isStale(seq)) return true;
-    if (!checkReady()) return false;
-    committed = true;
-    stopFastInterval();
-    stopSlowInterval();
-    stopTimeout();
-    onReady();
-    return true;
-  };
-
-  if (!tryCommit()) {
-    intervalId = setIntervalFn(() => {
-      if (tryCommit()) {
-        stopFastInterval();
-      }
-    }, pollIntervalMs);
-
-    timeoutId = setTimeoutFn(() => {
-      timeoutId = 0;
-      stopFastInterval();
-      if (isStale()) return;
-      onTimeout();
-      if (slowPollIntervalMs > 0 && !isStale()) {
-        slowIntervalId = setIntervalFn(() => {
-          if (tryCommit()) {
-            stopSlowInterval();
-          }
-        }, slowPollIntervalMs);
-      }
-    }, timeoutMs);
-  }
-
-  return {
-    notifyMessageReady(seq?: number) {
-      tryCommit(seq);
-    },
-    dispose() {
-      disposed = true;
-      stopFastInterval();
-      stopSlowInterval();
-      stopTimeout();
-    },
-  };
 }

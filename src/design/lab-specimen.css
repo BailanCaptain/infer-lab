@@ -1,0 +1,462 @@
+/* ==========================================================================
+   LAB SPECIMEN 物理围栏推演匣 + 四向探针聚光 + 源码语义着色 + Term 卡片防裁切
+   严格双极 OKLCH 语义变量（porcelain 昼 / basalt 夜），零裸浅色块。
+   ========================================================================== */
+
+/* ---------- 1. LAB SPECIMEN 凹槽推演匣 ---------- */
+
+.ls-trench {
+  margin: 24px 0 30px;
+  max-width: min(980px, 100%);
+  border: 1px solid var(--color-line);
+  border-radius: 12px;
+  background: var(--color-surface-sunken);
+  color: var(--color-ink);
+  overflow: hidden;
+  transition: border-color 140ms ease;
+}
+
+.ls-trench[data-modified="true"] {
+  border-color: color-mix(in oklab, var(--color-accent) 65%, var(--color-line));
+}
+
+.ls-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--color-line);
+  background: color-mix(in oklab, var(--color-surface) 82%, transparent);
+}
+
+.ls-head-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+
+.ls-nameplate {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: 4px;
+  border: 1px solid color-mix(in oklab, var(--color-reader-accent) 36%, var(--color-line));
+  background: color-mix(in oklab, var(--color-reader-accent) 10%, var(--color-surface-elevated));
+  color: var(--color-reader-accent);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.ls-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--color-ink);
+}
+
+.ls-scope-note {
+  font-size: 12px;
+  color: var(--color-ink-muted);
+}
+
+.ls-controls-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.ls-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin: 0;
+  padding: 2px;
+  border: 1px solid var(--color-line);
+  border-radius: 6px;
+  background: var(--color-surface-sunken);
+}
+
+.ls-seg-label {
+  padding: 0 5px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--color-ink-faint);
+  text-transform: uppercase;
+}
+
+.ls-seg-btn {
+  appearance: none;
+  padding: 3px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--color-ink-muted);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.ls-seg-btn:hover {
+  color: var(--color-ink);
+}
+
+.ls-seg-btn[aria-pressed="true"] {
+  background: var(--color-surface-elevated);
+  color: var(--color-reader-accent);
+  font-weight: 700;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+
+/* 偏离基线信号朱砂橙警戒条 */
+.ls-deviation-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 7px 16px;
+  border-bottom: 1px solid color-mix(in oklab, var(--color-accent) 42%, var(--color-line));
+  background: color-mix(in oklab, var(--color-accent) 13%, var(--color-surface));
+  color: var(--color-accent);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.ls-deviation-bar[hidden] {
+  display: none;
+}
+
+.ls-reset-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border: 1px solid var(--color-accent);
+  border-radius: 5px;
+  background: var(--color-surface-elevated);
+  color: var(--color-accent);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ls-reset-btn:hover {
+  background: var(--color-accent);
+  color: var(--color-ink-inverse);
+}
+
+.ls-body {
+  padding: 14px 16px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* 匣内活体推演叙述行（与权威正文物理隔离） */
+.ls-prose-box {
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--color-line);
+  border-radius: 8px;
+  background: var(--color-surface);
+  font-size: 14.5px;
+  line-height: 1.85;
+  color: var(--color-ink);
+}
+
+/* 安全防劫持活数字（必须点击解锁或 Alt+拖拽） */
+.ls-scrub {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+  padding: 0 6px;
+  margin: 0 2px;
+  border-radius: 4px;
+  border: 1px dashed color-mix(in oklab, var(--color-reader-accent) 55%, var(--color-line));
+  background: color-mix(in oklab, var(--color-reader-accent) 9%, var(--color-surface-elevated));
+  color: var(--color-reader-accent);
+  font-family: var(--font-mono);
+  font-size: 13.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.45;
+  cursor: pointer;
+  user-select: text;
+  transition:
+    border-color 120ms ease,
+    background-color 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.ls-scrub[data-armed="true"],
+.ls-scrub[data-dragging="true"] {
+  border-style: solid;
+  border-color: var(--color-reader-accent);
+  background: color-mix(in oklab, var(--color-reader-accent) 16%, var(--color-surface-elevated));
+  box-shadow: 0 0 0 2px color-mix(in oklab, var(--color-reader-accent) 24%, transparent);
+  cursor: ew-resize;
+  user-select: none;
+}
+
+.ls-scrub[data-modified="true"] {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+  background: color-mix(in oklab, var(--color-accent) 11%, var(--color-surface-elevated));
+}
+
+.ls-scrub-hint {
+  font-size: 10.5px;
+  opacity: 0.72;
+}
+
+.ls-output-val {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 1:1 横截面显存条 + 3 指标 */
+.ls-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.ls-metric-card {
+  padding: 9px 12px;
+  border: 1px solid var(--color-line);
+  border-radius: 8px;
+  background: var(--color-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ls-metric-label {
+  font-size: 11.5px;
+  color: var(--color-ink-muted);
+}
+
+.ls-metric-val {
+  font-family: var(--font-mono);
+  font-size: 16px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-ink);
+}
+
+.ls-metric-sub {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--color-ink-muted);
+}
+
+.ls-bar-track {
+  position: relative;
+  display: flex;
+  height: 28px;
+  border-radius: 6px;
+  border: 1px solid var(--color-line);
+  overflow: hidden;
+  background: var(--color-surface-elevated);
+}
+
+.ls-bar-seg {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-ink-inverse);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.ls-bar-cut {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--color-accent);
+  pointer-events: none;
+}
+
+/* 匣内 CLI 命令带 */
+.ls-cli-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-line);
+  border-radius: 8px;
+  background: var(--color-surface);
+}
+
+.ls-cli-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--color-ink-muted);
+}
+
+.ls-cli-code {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--color-ink);
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.ls-copy-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border: 1px solid var(--color-line);
+  border-radius: 5px;
+  background: var(--color-surface-elevated);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.ls-copy-btn:hover {
+  border-color: var(--color-reader-accent);
+  color: var(--color-reader-accent);
+}
+
+/* ---------- 2. 四向探针聚光与源码轻量语法着色 ---------- */
+
+.wiki-body code[data-probe-hit="true"] {
+  background: color-mix(in oklab, var(--color-reader-accent) 20%, var(--color-surface-elevated));
+  box-shadow: 0 0 0 1px color-mix(in oklab, var(--color-reader-accent) 48%, transparent);
+}
+
+.wiki-evpane-row[data-symbol-hit="true"] {
+  background: color-mix(in oklab, var(--color-reader-accent) 12%, transparent);
+  box-shadow: inset 2px 0 0 var(--color-reader-accent);
+}
+
+.wiki-ev-tok-kw {
+  color: var(--color-comm);
+  font-weight: 600;
+}
+
+.wiki-ev-tok-str {
+  color: var(--color-token);
+}
+
+.wiki-ev-tok-num {
+  color: var(--color-weight);
+  font-variant-numeric: tabular-nums;
+}
+
+.wiki-ev-tok-cmt {
+  color: var(--color-ink-faint);
+  font-style: italic;
+}
+
+.wiki-ev-tok-sym {
+  padding: 0 2px;
+  border-radius: 3px;
+  background: color-mix(in oklab, var(--color-accent) 18%, transparent);
+  color: var(--color-ink);
+  font-weight: 700;
+}
+
+/* ---------- 3. Term 词条微卡片防裁切翻转 ---------- */
+
+.wiki-term-card.is-flip-top {
+  top: auto;
+  bottom: calc(100% + 8px);
+}
+
+.wiki-term-card.is-align-right {
+  left: auto;
+  right: 0;
+}
+
+/* ---------- 4. 2D 显存水箱直接操纵手柄与磁吸/越界张力 ---------- */
+
+.wiki-tank-drag-handle {
+  cursor: ns-resize;
+  touch-action: none;
+  user-select: none;
+  outline: none;
+}
+
+.wiki-tank-drag-handle .wiki-tank-handle-pill {
+  transition:
+    filter 140ms ease,
+    stroke-width 140ms ease;
+}
+
+.wiki-tank-drag-handle:hover .wiki-tank-handle-pill,
+.wiki-tank-drag-handle[data-dragging="true"] .wiki-tank-handle-pill {
+  filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.22));
+}
+
+.wiki-tank-drag-handle:focus-visible .wiki-tank-handle-pill {
+  stroke: var(--color-reader-accent);
+  stroke-width: 2.2;
+}
+
+.wiki-tank-drag-handle[data-detent="true"] .wiki-tank-handle-pill {
+  filter: drop-shadow(0 0 5px color-mix(in oklab, var(--color-reader-accent) 55%, transparent));
+}
+
+.wiki-tank-drag-handle[data-tension="true"] .wiki-tank-handle-pill {
+  filter: drop-shadow(0 0 6px color-mix(in oklab, var(--color-accent) 65%, transparent));
+}
+
+@keyframes wiki-tank-tension-pulse {
+  0%,
+  100% {
+    opacity: 0.72;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.wiki-tank-oom-tension {
+  animation: wiki-tank-tension-pulse 1.35s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wiki-tank-oom-tension {
+    animation: none;
+  }
+}
+
+@media (max-width: 720px) {
+  .ls-metrics {
+    grid-template-columns: 1fr;
+  }
+}

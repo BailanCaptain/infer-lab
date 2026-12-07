@@ -145,7 +145,7 @@ test("辅助探索可以从全书目录进入并返回全书目录", async ({ pa
     .getByRole("link", { name: "模型", exact: true })
     .click();
   await expect(page).toHaveURL(/\/model$/);
-  await expect(page.frameLocator(".experience-frame").locator("#play")).toBeEnabled({ timeout: 60000 });
+  await expect(page.locator(".experience-frame").locator("#play")).toBeEnabled({ timeout: 60000 });
   await page.getByRole("link", { name: "返回主章节", exact: true }).click();
   await expect(page).toHaveURL(/#\/\?section=toc$/);
   await expect(page.getByTestId("knowledge-topics")).toBeVisible();
@@ -154,7 +154,7 @@ test("辅助探索可以从全书目录进入并返回全书目录", async ({ pa
     .getByRole("link", { name: "硬件", exact: true })
     .click();
   await expect(page).toHaveURL(/\/hardware$/);
-  await expect(page.frameLocator(".experience-frame").locator("#loading")).toBeHidden({ timeout: 60000 });
+  await expect(page.locator(".experience-frame").locator("#loading")).toBeHidden({ timeout: 60000 });
   await page.getByRole("link", { name: "返回主章节", exact: true }).click();
   await expect(page).toHaveURL(/#\/\?section=toc$/);
   await expect(page.getByTestId("knowledge-topics")).toBeVisible();

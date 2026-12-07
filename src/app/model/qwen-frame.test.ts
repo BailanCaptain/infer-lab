@@ -16,19 +16,18 @@ import {
 } from "./hardwareDeployOverlay";
 import {
   appendFromPageToExperienceRoute,
-  buildExperienceIframeSrc,
-  buildHardwareExperienceIframeSrc,
+  buildHardwareExperienceParams,
+  buildModelExperienceParams,
   buildModelSwitchTo,
   buildModelTabTo,
-  isExperienceFrameReady,
   parseHardwareLevel,
   parseQwenStep,
   resolveExperienceBackTarget,
   resolveExperienceWikiContextLink,
   resolveModelEdition,
   resolveQwenVariant,
-  safeCheckExperienceFrameReady,
   sanitizeAnchor,
+  syncQwenVariantSearchParams,
 } from "./qwen-frame";
 
 describe("qwen-frame 路由与状态解析", () => {
@@ -126,34 +125,40 @@ describe("qwen-frame 路由与状态解析", () => {
     expect(appendFromPageToExperienceRoute("/model?view=play", undefined)).toBe("/model?view=play");
   });
 
-  it("buildExperienceIframeSrc 与顶栏切换链接保留 fromPage/fromAnchor 且正确路由双模型", () => {
+  it("buildModelExperienceParams 与顶栏切换链接保留 fromPage/fromAnchor 且正确路由双模型", () => {
     expect(
-      buildExperienceIframeSrc({
-        baseUrl: "/",
+      buildModelExperienceParams({
         edition: "qwen3-8b",
         variant: "8b",
         viewId: "play",
-      }),
-    ).toBe("/experiences/qwen-flow/master/index.html?view=play&site=1&variant=8b");
+      }).toString(),
+    ).toBe("site=1&view=play&variant=8b");
 
     expect(
-      buildExperienceIframeSrc({
-        baseUrl: "/",
+      buildModelExperienceParams({
         edition: "qwen3-8b",
         variant: "30b-a3b",
         viewId: "layer",
-      }),
-    ).toBe("/experiences/qwen-flow/master/index.html?view=layer&site=1&variant=30b-a3b");
+      }).toString(),
+    ).toBe("site=1&view=layer&variant=30b-a3b");
 
     expect(
-      buildExperienceIframeSrc({
-        baseUrl: "/",
+      buildModelExperienceParams({
         edition: "glm-5-3-flash",
         variant: "8b",
         viewId: "play",
         segment: 28,
-      }),
-    ).toBe("/experiences/glm-flow/master/chapter.html?site=1&segment=28");
+      }).toString(),
+    ).toBe("site=1&segment=28");
+
+    expect(
+      buildModelExperienceParams({
+        edition: "glm-5-3-flash",
+        variant: "8b",
+        viewId: "layer",
+        layer: "3",
+      }).toString(),
+    ).toBe("site=1&layer=3");
 
     const params = new URLSearchParams("view=play&fromPage=attention-qkv&fromAnchor=gqa&variant=30b-a3b");
     const tabHref = buildModelTabTo({
@@ -202,401 +207,17 @@ describe("qwen-frame 路由与状态解析", () => {
     expect(switchExplicit30b).toContain("fromPage=moe");
   });
 
-  it("isExperienceFrameReady 与 safeCheckExperienceFrameReady 杜绝缺失 #loading 或异常 iframe 污染 readyKeys", () => {
-    // 硬件页：空窗口或 SPA 回退/错误 HTML（无 #loading 节点）必须返回 false
-    expect(isExperienceFrameReady(null, "hardware", "hardware")).toBe(false);
-    expect(isExperienceFrameReady(undefined, "hardware", "hardware")).toBe(false);
-    expect(isExperienceFrameReady({ document: { getElementById: () => null } }, "hardware", "hardware")).toBe(
-      false,
+  it("syncQwenVariantSearchParams 保留其余查询参数并按需写回 variant", () => {
+    const synced30b = syncQwenVariantSearchParams(new URLSearchParams("view=play&fromPage=moe"), "30b-a3b");
+    expect(synced30b.get("variant")).toBe("30b-a3b");
+    expect(synced30b.get("fromPage")).toBe("moe");
+    const syncedDefault8b = syncQwenVariantSearchParams(new URLSearchParams("view=play"), "8b");
+    expect(syncedDefault8b.has("variant")).toBe(false);
+    const syncedExplicit8b = syncQwenVariantSearchParams(
+      new URLSearchParams("view=play&variant=30b-a3b"),
+      "8b",
     );
-
-    // 硬件页：#loading 仍在加载且未出现重试按钮 -> false
-    expect(
-      isExperienceFrameReady(
-        {
-          document: {
-            getElementById: (id) => (id === "loading" ? { hidden: false, querySelector: () => null } : null),
-          },
-        },
-        "hardware",
-        "hardware",
-      ),
-    ).toBe(false);
-
-    // 硬件页：#loading 已隐藏，或显式渲染了重试按钮 -> true
-    expect(
-      isExperienceFrameReady(
-        {
-          document: {
-            getElementById: (id) => (id === "loading" ? { hidden: true, querySelector: () => null } : null),
-          },
-        },
-        "hardware",
-        "hardware",
-      ),
-    ).toBe(true);
-    expect(
-      isExperienceFrameReady(
-        {
-          document: {
-            getElementById: (id) =>
-              id === "loading"
-                ? { hidden: false, querySelector: (sel) => (sel === "button:not([hidden])" ? {} : null) }
-                : null,
-          },
-        },
-        "hardware",
-        "hardware",
-      ),
-    ).toBe(true);
-
-    // 模型页按视图分别检查 __chapter / __arch / __truth
-    expect(isExperienceFrameReady({ __chapter: { state: { ready: true } } }, "model", "play")).toBe(true);
-    expect(isExperienceFrameReady({ __chapter: { state: { ready: false } } }, "model", "play")).toBe(false);
-    expect(isExperienceFrameReady({ __arch: { ready: true } }, "model", "arch")).toBe(true);
-    expect(isExperienceFrameReady({ __truth: { ready: true } }, "model", "model")).toBe(true);
-    expect(isExperienceFrameReady({ __truth: { ready: false } }, "model", "layer")).toBe(false);
-
-    // 跨域/异常/未就绪 iframe 抛错时绝不返回 ready: true
-    expect(
-      safeCheckExperienceFrameReady(
-        () => {
-          throw new Error("Blocked a frame with origin");
-        },
-        "hardware",
-        "hardware",
-      ),
-    ).toEqual({ ready: false });
-    expect(
-      safeCheckExperienceFrameReady(
-        () => ({
-          document: {
-            getElementById: () => {
-              throw new Error("SecurityError");
-            },
-          },
-        }),
-        "hardware",
-        "hardware",
-      ),
-    ).toEqual({ ready: false });
-    const readyWin = { __arch: { ready: true } };
-    expect(safeCheckExperienceFrameReady(() => readyWin, "model", "arch")).toEqual({
-      ready: true,
-      win: readyWin,
-    });
-  });
-
-  it("D.3: 解析子帧 variant-change / ready 消息以同步顶栏 URL，并在超时后停止 32ms 轮询且仍接受同代迟到 ready 消息", async () => {
-    const mod = (await import("./qwen-frame")) as Record<string, unknown>;
-    const parseMsg = mod.parseExperienceFrameMessage as
-      | ((data: unknown) => { type: string; variant?: string } | null)
-      | undefined;
-    const syncParams = mod.syncQwenVariantSearchParams as
-      | ((params: URLSearchParams, variant: "8b" | "30b-a3b") => URLSearchParams)
-      | undefined;
-    const createProbe = mod.createExperienceReadyProbe as
-      | ((opts: {
-          expectedSeq: number;
-          getCurrentSeq: () => number;
-          isActiveTarget: () => boolean;
-          checkReady: () => boolean;
-          onReady: () => void;
-          onTimeout: () => void;
-          pollIntervalMs?: number;
-          timeoutMs?: number;
-          setIntervalFn: (cb: () => void, ms: number) => number;
-          clearIntervalFn: (id: number) => void;
-          setTimeoutFn: (cb: () => void, ms: number) => number;
-          clearTimeoutFn: (id: number) => void;
-        }) => { notifyMessageReady: (seq?: number) => void; dispose: () => void })
-      | undefined;
-
-    expect(typeof parseMsg).toBe("function");
-    expect(typeof syncParams).toBe("function");
-    expect(typeof createProbe).toBe("function");
-
-    expect(parseMsg!({ type: "qwen-experience:variant-change", variant: "30b-a3b" })).toEqual({
-      type: "variant-change",
-      variant: "30b-a3b",
-    });
-    expect(parseMsg!({ type: "qwen-experience:variant-change", variant: "evil" })).toBeNull();
-    expect(parseMsg!({ type: "qwen-experience:ready", viewId: "arch", variant: "30b-a3b" })).toMatchObject({
-      type: "ready",
-      variant: "30b-a3b",
-    });
-
-    const synced = syncParams!(new URLSearchParams("view=play&fromPage=moe"), "30b-a3b");
-    expect(synced.get("variant")).toBe("30b-a3b");
-    const layerTab = buildModelTabTo({
-      base: "/model",
-      viewId: "layer",
-      edition: "qwen3-8b",
-      params: synced,
-    });
-    expect(layerTab).toContain("view=layer");
-    expect(layerTab).toContain("variant=30b-a3b");
-
-    // Verify 32ms ready-poll stops at timeout while late ready message for active seq still succeeds
-    let pollCb: (() => void) | null = null;
-    let timeoutCb: (() => void) | null = null;
-    let clearedIntervals = 0;
-    let readyCount = 0;
-    let timeoutCount = 0;
-    let frameReady = false;
-    let currentSeq = 7;
-
-    const probe = createProbe!({
-      expectedSeq: 7,
-      getCurrentSeq: () => currentSeq,
-      isActiveTarget: () => true,
-      checkReady: () => frameReady,
-      onReady: () => {
-        readyCount += 1;
-      },
-      onTimeout: () => {
-        timeoutCount += 1;
-      },
-      setIntervalFn: (cb) => {
-        pollCb = cb;
-        return 101;
-      },
-      clearIntervalFn: (id) => {
-        if (id === 101) {
-          clearedIntervals += 1;
-          pollCb = null;
-        }
-      },
-      setTimeoutFn: (cb) => {
-        timeoutCb = cb;
-        return 202;
-      },
-      clearTimeoutFn: () => {
-        timeoutCb = null;
-      },
-    });
-
-    expect(pollCb).not.toBeNull();
-    // Fire timeout -> must clear the 32ms interval immediately!
-    timeoutCb!();
-    expect(timeoutCount).toBe(1);
-    expect(clearedIntervals).toBe(1);
-    expect(pollCb).toBeNull();
-
-    // Late message for active seq=7 when frame becomes ready -> still commits ready!
-    frameReady = true;
-    probe.notifyMessageReady();
-    expect(readyCount).toBe(1);
-
-    // Stale seq must never commit
-    currentSeq = 8;
-    probe.notifyMessageReady();
-    expect(readyCount).toBe(1);
-    probe.dispose();
-
-    // R2.6: infer-lab-experience ready message (whole/viewer.js), __wholeReady check, & slow background recovery after timeout
-    expect(parseMsg!({ source: "infer-lab-experience", type: "ready" })).toMatchObject({
-      type: "ready",
-    });
-    expect(isExperienceFrameReady({ __wholeReady: true } as never, "hardware", "hardware")).toBe(true);
-
-    let slowPollCb: (() => void) | null = null;
-    let slowReady = false;
-    let slowCommitted = 0;
-    const slowProbe = createProbe!({
-      expectedSeq: 11,
-      getCurrentSeq: () => 11,
-      isActiveTarget: () => true,
-      checkReady: () => slowReady,
-      onReady: () => {
-        slowCommitted += 1;
-      },
-      onTimeout: () => {},
-      ...({ slowPollIntervalMs: 500 } as Record<string, unknown>),
-      setIntervalFn: (cb, ms) => {
-        if (ms === 500) slowPollCb = cb;
-        return ms === 500 ? 303 : 301;
-      },
-      clearIntervalFn: () => {},
-      setTimeoutFn: (cb) => {
-        timeoutCb = cb;
-        return 302;
-      },
-      clearTimeoutFn: () => {},
-    });
-    timeoutCb!();
-    expect(slowPollCb).not.toBeNull();
-    slowReady = true;
-    slowPollCb!();
-    expect(slowCommitted).toBe(1);
-    slowProbe.dispose();
-  });
-
-  it("R2.6b: play 内 8b -> 30b-a3b 后执行 play -> arch -> play 往返时，重新挂载的 play 子帧必须构建 variant=30b-a3b 而绝不复用旧 8b src", async () => {
-    const { resolveInPlaceVariantSync, buildExperienceIframeSrc } = await import("./qwen-frame");
-
-    const playSrc8b = buildExperienceIframeSrc({
-      baseUrl: "/",
-      edition: "qwen3-8b",
-      variant: "8b",
-      viewId: "play",
-      segment: null,
-    });
-    const playSrc30b = buildExperienceIframeSrc({
-      baseUrl: "/",
-      edition: "qwen3-8b",
-      variant: "30b-a3b",
-      viewId: "play",
-      segment: null,
-    });
-    const archSrc30b = buildExperienceIframeSrc({
-      baseUrl: "/",
-      edition: "qwen3-8b",
-      variant: "30b-a3b",
-      viewId: "arch",
-      segment: null,
-    });
-
-    // 1. User clicks 30b-a3b inside play (mounted as playSrc8b): even if setSearchParams flushes one render later, keeps domKey=playSrc8b without reload
-    const initialState = {
-      baseIdentity: "model:qwen3-8b:play:0",
-      variant: "30b-a3b" as const,
-      domKey: playSrc8b,
-      initialSrc: playSrc8b,
-      urlSynced: false,
-    };
-    const preUrlFlush = resolveInPlaceVariantSync({
-      state: initialState,
-      kind: "model",
-      edition: "qwen3-8b",
-      baseIdentity: "model:qwen3-8b:play:0",
-      qwenVariant: "8b",
-      mountedKeys: [playSrc8b],
-      computedSrc: playSrc8b,
-      defaultFrameKey: playSrc8b,
-    });
-    expect(preUrlFlush.frameKey).toBe(playSrc8b);
-    expect(preUrlFlush.src).toBe(playSrc8b);
-    expect(preUrlFlush.nextState?.urlSynced).toBe(false);
-
-    // 2. URL catches up to variant=30b-a3b while still in play: marks urlSynced=true and preserves mounted playSrc8b in place
-    const syncedPlay = resolveInPlaceVariantSync({
-      state: preUrlFlush.nextState,
-      kind: "model",
-      edition: "qwen3-8b",
-      baseIdentity: "model:qwen3-8b:play:0",
-      qwenVariant: "30b-a3b",
-      mountedKeys: [playSrc8b],
-      computedSrc: playSrc30b,
-      defaultFrameKey: playSrc30b,
-    });
-    expect(syncedPlay.frameKey).toBe(playSrc8b);
-    expect(syncedPlay.src).toBe(playSrc8b);
-    expect(syncedPlay.nextState?.urlSynced).toBe(true);
-
-    // 3. Switch play -> arch: baseIdentity changes -> state immediately clears to null and loads archSrc30b
-    const onArch = resolveInPlaceVariantSync({
-      state: syncedPlay.nextState,
-      kind: "model",
-      edition: "qwen3-8b",
-      baseIdentity: "model:qwen3-8b:arch:0",
-      qwenVariant: "30b-a3b",
-      mountedKeys: [playSrc8b, archSrc30b],
-      computedSrc: archSrc30b,
-      defaultFrameKey: archSrc30b,
-    });
-    expect(onArch.nextState).toBeNull();
-    expect(onArch.src).toBe(archSrc30b);
-
-    // 4. Switch arch -> play (play iframe was unmounted and remounts): MUST build playSrc30b (variant=30b-a3b), NEVER stale playSrc8b!
-    const backToPlay = resolveInPlaceVariantSync({
-      state: onArch.nextState,
-      kind: "model",
-      edition: "qwen3-8b",
-      baseIdentity: "model:qwen3-8b:play:0",
-      qwenVariant: "30b-a3b",
-      mountedKeys: [archSrc30b],
-      computedSrc: playSrc30b,
-      defaultFrameKey: playSrc30b,
-    });
-    expect(backToPlay.nextState).toBeNull();
-    expect(backToPlay.src).toBe(playSrc30b);
-    expect(backToPlay.src).toContain("variant=30b-a3b");
-    expect(backToPlay.frameKey).toBe(playSrc30b);
-  });
-
-  it("R3.6: 从默认 /#/model 帧内切到 30b-a3b 后点击顶部导航回到无 query 的 /#/model 时，必须显式触发 syncChildVariant='8b' 使复用子帧复位回 8B", async () => {
-    const { resolveInPlaceVariantSync, buildExperienceIframeSrc } = await import("./qwen-frame");
-    const playSrc8b = buildExperienceIframeSrc({
-      baseUrl: "/",
-      edition: "qwen3-8b",
-      variant: "8b",
-      viewId: "play",
-      segment: null,
-    });
-    const playSrc30b = buildExperienceIframeSrc({
-      baseUrl: "/",
-      edition: "qwen3-8b",
-      variant: "30b-a3b",
-      viewId: "play",
-      segment: null,
-    });
-
-    // Subcase A: URL synced to variant=30b-a3b, then user clicks top-nav "模型" (/model -> qwenVariant="8b", locationKey="nav-reset")
-    const synced30b = {
-      baseIdentity: "model:qwen3-8b:play:0",
-      variant: "30b-a3b" as const,
-      domKey: playSrc8b,
-      initialSrc: playSrc8b,
-      urlSynced: true,
-      originLocationKey: "loc-1",
-    };
-    const resetRes = resolveInPlaceVariantSync({
-      state: synced30b,
-      kind: "model",
-      edition: "qwen3-8b",
-      baseIdentity: "model:qwen3-8b:play:0",
-      qwenVariant: "8b",
-      locationKey: "nav-reset",
-      mountedKeys: [playSrc8b],
-      computedSrc: playSrc8b,
-      defaultFrameKey: playSrc8b,
-    } as never) as unknown as {
-      nextState: unknown;
-      src: string;
-      frameKey: string;
-      syncChildVariant?: string;
-    };
-    expect(resetRes.nextState).toBeNull();
-    expect(resetRes.frameKey).toBe(playSrc8b);
-    expect(resetRes.syncChildVariant).toBe("8b");
-
-    // Subcase B: Even if urlSynced was still false on originLocationKey="loc-1" and user navigated to a new locationKey="nav-reset" without ?variant=
-    const unsynced30b = {
-      baseIdentity: "model:qwen3-8b:play:0",
-      variant: "30b-a3b" as const,
-      domKey: playSrc8b,
-      initialSrc: playSrc8b,
-      urlSynced: false,
-      originLocationKey: "loc-1",
-    };
-    const resetUnsynced = resolveInPlaceVariantSync({
-      state: unsynced30b,
-      kind: "model",
-      edition: "qwen3-8b",
-      baseIdentity: "model:qwen3-8b:play:0",
-      qwenVariant: "8b",
-      locationKey: "nav-reset",
-      mountedKeys: [playSrc8b],
-      computedSrc: playSrc8b,
-      defaultFrameKey: playSrc8b,
-    } as never) as unknown as {
-      nextState: unknown;
-      syncChildVariant?: string;
-    };
-    expect(resetUnsynced.nextState).toBeNull();
-    expect(resetUnsynced.syncChildVariant).toBe("8b");
-    expect(playSrc30b).not.toBe(playSrc8b);
+    expect(syncedExplicit8b.get("variant")).toBe("8b");
   });
 
   it("Track 3C (#9): deploy 参数紧凑编解码与严格防篡改范围校验", () => {
@@ -899,89 +520,68 @@ describe("qwen-frame 路由与状态解析", () => {
     // 省略 level 时合法 deploy 默认展开 level=2；篡改 deploy 回退 level=0 且不透传
     const paramsNoLevel = new URLSearchParams(`deploy=${hwParams.get("deploy")}`);
     expect(parseHardwareLevel(paramsNoLevel, false)).toBe(2);
-    const iframeSrc = buildHardwareExperienceIframeSrc({ baseUrl: "/", params: paramsNoLevel });
-    expect(iframeSrc).toContain("level=2");
-    expect(iframeSrc).toContain("model=atlas-800i-a3");
-    expect(iframeSrc).toContain(`deploy=${hwParams.get("deploy")}`);
+    const nativeHwParams = buildHardwareExperienceParams(paramsNoLevel);
+    expect(nativeHwParams.get("level")).toBe("2");
+    expect(nativeHwParams.get("model")).toBe("atlas-800i-a3");
+    expect(nativeHwParams.get("deploy")).toBe(hwParams.get("deploy"));
 
-    const tamperedSrc = buildHardwareExperienceIframeSrc({
-      baseUrl: "/",
-      params: new URLSearchParams("deploy=tampered_bad_payload"),
-    });
-    expect(tamperedSrc).toBe("/experiences/whole/index.html?site=1&vendor=ascend&level=0");
+    const tamperedParams = buildHardwareExperienceParams(new URLSearchParams("deploy=tampered_bad_payload"));
+    expect(tamperedParams.toString()).toBe("site=1&vendor=ascend&level=0");
 
     // 背面视角深链 rear=1 仅在 level<=2 时透传，level=3/4 及非法值被过滤
-    const rearSrc = buildHardwareExperienceIframeSrc({
-      baseUrl: "/",
-      params: new URLSearchParams("vendor=ascend&model=atlas-800i-a3&level=1&rear=1"),
-    });
-    expect(rearSrc).toBe(
-      "/experiences/whole/index.html?site=1&vendor=ascend&level=1&rear=1&model=atlas-800i-a3",
-    );
-    const rearL0Src = buildHardwareExperienceIframeSrc({
-      baseUrl: "/",
-      params: new URLSearchParams("vendor=nvidia&model=h100-nvl-pcie&level=0&rear=1"),
-    });
-    expect(rearL0Src).toBe(
-      "/experiences/whole/index.html?site=1&vendor=nvidia&level=0&rear=1&model=h100-nvl-pcie",
-    );
-    const rearL2Src = buildHardwareExperienceIframeSrc({
-      baseUrl: "/",
-      params: new URLSearchParams("vendor=ascend&model=atlas-800i-a3&level=2&rear=1"),
-    });
-    expect(rearL2Src).toBe(
-      "/experiences/whole/index.html?site=1&vendor=ascend&level=2&rear=1&model=atlas-800i-a3",
-    );
-    const rearL3Src = buildHardwareExperienceIframeSrc({
-      baseUrl: "/",
-      params: new URLSearchParams("vendor=ascend&model=atlas-800i-a3&level=3&rear=1"),
-    });
-    expect(rearL3Src).toBe("/experiences/whole/index.html?site=1&vendor=ascend&level=3&model=atlas-800i-a3");
-    const rearL4Src = buildHardwareExperienceIframeSrc({
-      baseUrl: "/",
-      params: new URLSearchParams("vendor=ascend&model=atlas-800i-a3&level=4&rear=1"),
-    });
-    expect(rearL4Src).toBe("/experiences/whole/index.html?site=1&vendor=ascend&level=4&model=atlas-800i-a3");
-    const rearNpuViewSrc = buildHardwareExperienceIframeSrc({
-      baseUrl: "/",
-      params: new URLSearchParams("vendor=ascend&view=npu&rear=1"),
-    });
-    expect(rearNpuViewSrc).toBe("/experiences/whole/index.html?site=1&vendor=ascend&level=3");
-    const badRearSrc = buildHardwareExperienceIframeSrc({
-      baseUrl: "/",
-      params: new URLSearchParams("vendor=ascend&level=1&rear=bad"),
-    });
-    expect(badRearSrc).toBe("/experiences/whole/index.html?site=1&vendor=ascend&level=1");
+    expect(
+      buildHardwareExperienceParams(
+        new URLSearchParams("vendor=ascend&model=atlas-800i-a3&level=1&rear=1"),
+      ).toString(),
+    ).toBe("site=1&vendor=ascend&level=1&rear=1&model=atlas-800i-a3");
+    expect(
+      buildHardwareExperienceParams(
+        new URLSearchParams("vendor=nvidia&model=h100-nvl-pcie&level=0&rear=1"),
+      ).toString(),
+    ).toBe("site=1&vendor=nvidia&level=0&rear=1&model=h100-nvl-pcie");
+    expect(
+      buildHardwareExperienceParams(
+        new URLSearchParams("vendor=ascend&model=atlas-800i-a3&level=2&rear=1"),
+      ).toString(),
+    ).toBe("site=1&vendor=ascend&level=2&rear=1&model=atlas-800i-a3");
+    expect(
+      buildHardwareExperienceParams(
+        new URLSearchParams("vendor=ascend&model=atlas-800i-a3&level=3&rear=1"),
+      ).toString(),
+    ).toBe("site=1&vendor=ascend&level=3&model=atlas-800i-a3");
+    expect(
+      buildHardwareExperienceParams(
+        new URLSearchParams("vendor=ascend&model=atlas-800i-a3&level=4&rear=1"),
+      ).toString(),
+    ).toBe("site=1&vendor=ascend&level=4&model=atlas-800i-a3");
+    expect(
+      buildHardwareExperienceParams(new URLSearchParams("vendor=ascend&view=npu&rear=1")).toString(),
+    ).toBe("site=1&vendor=ascend&level=3");
+    expect(
+      buildHardwareExperienceParams(new URLSearchParams("vendor=ascend&level=1&rear=bad")).toString(),
+    ).toBe("site=1&vendor=ascend&level=1");
 
     // L4 晶粒层数据流深链 flow 仅在 level=4 且命中白名单 (decode|l2|interconnect) 时透传
-    const flowL4Decode = buildHardwareExperienceIframeSrc({
-      baseUrl: "/",
-      params: new URLSearchParams("vendor=ascend&model=ascend-950dt&level=4&flow=l2"),
-    });
-    expect(flowL4Decode).toBe(
-      "/experiences/whole/index.html?site=1&vendor=ascend&level=4&flow=l2&model=ascend-950dt",
-    );
-    const flowL4Interconnect = buildHardwareExperienceIframeSrc({
-      baseUrl: "/",
-      params: new URLSearchParams("vendor=nvidia&model=dgx-b200&level=4&flow=interconnect"),
-    });
-    expect(flowL4Interconnect).toBe(
-      "/experiences/whole/index.html?site=1&vendor=nvidia&level=4&flow=interconnect&model=dgx-b200",
-    );
-    const flowL2Ignored = buildHardwareExperienceIframeSrc({
-      baseUrl: "/",
-      params: new URLSearchParams("vendor=ascend&model=atlas-800t-a2&level=2&flow=decode"),
-    });
-    expect(flowL2Ignored).toBe(
-      "/experiences/whole/index.html?site=1&vendor=ascend&level=2&model=atlas-800t-a2",
-    );
-    const flowBadIgnored = buildHardwareExperienceIframeSrc({
-      baseUrl: "/",
-      params: new URLSearchParams("vendor=ascend&model=atlas-800t-a2&level=4&flow=invalid"),
-    });
-    expect(flowBadIgnored).toBe(
-      "/experiences/whole/index.html?site=1&vendor=ascend&level=4&model=atlas-800t-a2",
-    );
+    expect(
+      buildHardwareExperienceParams(
+        new URLSearchParams("vendor=ascend&model=ascend-950dt&level=4&flow=l2"),
+      ).toString(),
+    ).toBe("site=1&vendor=ascend&level=4&flow=l2&model=ascend-950dt");
+    expect(
+      buildHardwareExperienceParams(
+        new URLSearchParams("vendor=nvidia&model=dgx-b200&level=4&flow=interconnect"),
+      ).toString(),
+    ).toBe("site=1&vendor=nvidia&level=4&flow=interconnect&model=dgx-b200");
+    expect(
+      buildHardwareExperienceParams(
+        new URLSearchParams("vendor=ascend&model=atlas-800t-a2&level=2&flow=decode"),
+      ).toString(),
+    ).toBe("site=1&vendor=ascend&level=2&model=atlas-800t-a2");
+    expect(
+      buildHardwareExperienceParams(
+        new URLSearchParams("vendor=ascend&model=atlas-800t-a2&level=4&flow=invalid"),
+      ).toString(),
+    ).toBe("site=1&vendor=ascend&level=4&model=atlas-800t-a2");
 
     // 顶栏返回：章节优先 > deploy 跳回算账台还原全部参数（并保留旁侧 Wiki 返回入口）
     expect(resolveExperienceBackTarget(hwParams, { id: "05" })).toEqual({
@@ -1058,13 +658,9 @@ describe("qwen-frame 路由与状态解析", () => {
       customJson,
     );
     const customHwParams = new URLSearchParams(customHref.slice("#/hardware?".length));
-    const customIframeSrc = buildHardwareExperienceIframeSrc({
-      baseUrl: "/",
-      params: customHwParams,
-    });
-    const iframeUrlParams = new URLSearchParams(customIframeSrc.split("?")[1] ?? "");
-    expect(iframeUrlParams.get("customModel")).not.toBeNull();
-    expect(JSON.parse(iframeUrlParams.get("customModel")!)).toMatchObject({
+    const nativeCustomParams = buildHardwareExperienceParams(customHwParams);
+    expect(nativeCustomParams.get("customModel")).not.toBeNull();
+    expect(JSON.parse(nativeCustomParams.get("customModel")!)).toMatchObject({
       model_type: "qwen3",
       hidden_size: 2048,
       num_hidden_layers: 24,
@@ -1136,41 +732,37 @@ describe("qwen-frame 路由与状态解析", () => {
 
     // 仅在 Qwen play 视图透传合法 &step=，layer/model/arch 与 GLM 不透传
     expect(
-      buildExperienceIframeSrc({
-        baseUrl: "/",
+      buildModelExperienceParams({
         edition: "qwen3-8b",
         variant: "8b",
         viewId: "play",
         step: 6,
-      }),
-    ).toBe("/experiences/qwen-flow/master/index.html?view=play&site=1&variant=8b&step=6");
+      }).toString(),
+    ).toBe("site=1&view=play&variant=8b&step=6");
     expect(
-      buildExperienceIframeSrc({
-        baseUrl: "/",
+      buildModelExperienceParams({
         edition: "qwen3-8b",
         variant: "30b-a3b",
         viewId: "play",
         step: 12,
-      }),
-    ).toBe("/experiences/qwen-flow/master/index.html?view=play&site=1&variant=30b-a3b&step=12");
+      }).toString(),
+    ).toBe("site=1&view=play&variant=30b-a3b&step=12");
     expect(
-      buildExperienceIframeSrc({
-        baseUrl: "/",
+      buildModelExperienceParams({
         edition: "qwen3-8b",
         variant: "8b",
         viewId: "layer",
         step: 6,
-      }),
-    ).toBe("/experiences/qwen-flow/master/index.html?view=layer&site=1&variant=8b");
+      }).toString(),
+    ).toBe("site=1&view=layer&variant=8b");
     expect(
-      buildExperienceIframeSrc({
-        baseUrl: "/",
+      buildModelExperienceParams({
         edition: "qwen3-8b",
         variant: "8b",
         viewId: "play",
         step: 0,
-      }),
-    ).toBe("/experiences/qwen-flow/master/index.html?view=play&site=1&variant=8b");
+      }).toString(),
+    ).toBe("site=1&view=play&variant=8b");
 
     // 顶栏视图切换与 Qwen 8B <-> 30B-A3B 架构切换保留 step，切至 GLM 不透传 Qwen step
     const stepParams = new URLSearchParams("view=play&step=12&fromPage=mlp-residual-norm");
@@ -1311,14 +903,13 @@ describe("qwen-frame 路由与状态解析", () => {
     expect(parseHardwareLevel(new URLSearchParams(`level=pd-overview&deploy=${encodedCluster}`), false)).toBe(
       0,
     );
-    const clusterSrc = buildHardwareExperienceIframeSrc({
-      baseUrl: "/",
-      params: new URLSearchParams(`deploy=${encodedCluster}&rear=1&node=1`),
-    });
-    expect(clusterSrc).toContain("level=cluster");
-    expect(clusterSrc).toContain("rear=1");
-    expect(clusterSrc).toContain("node=1");
-    expect(clusterSrc).toContain(`deploy=${encodedCluster}`);
+    const clusterNativeParams = buildHardwareExperienceParams(
+      new URLSearchParams(`deploy=${encodedCluster}&rear=1&node=1`),
+    );
+    expect(clusterNativeParams.get("level")).toBe("cluster");
+    expect(clusterNativeParams.get("rear")).toBe("1");
+    expect(clusterNativeParams.get("node")).toBe("1");
+    expect(clusterNativeParams.get("deploy")).toBe(encodedCluster);
 
     const pdV2: HardwareDeployOverlayPayloadV2 = {
       v: 2,
@@ -1370,19 +961,17 @@ describe("qwen-frame 路由与状态解析", () => {
       "pd-overview",
     );
     expect(parseHardwareLevel(new URLSearchParams(`level=cluster&deploy=${encodedPd}`), false)).toBe(0);
-    const pdSrc = buildHardwareExperienceIframeSrc({
-      baseUrl: "/",
-      params: new URLSearchParams(`deploy=${encodedPd}&pool=decode`),
-    });
-    expect(pdSrc).toContain("level=pd-overview");
-    expect(pdSrc).toContain("pool=decode");
-    expect(pdSrc).toContain("model=atlas-800t-a2");
-    expect(pdSrc).toContain(`deploy=${encodedPd}`);
-    const pdPrefillSrc = buildHardwareExperienceIframeSrc({
-      baseUrl: "/",
-      params: new URLSearchParams(`deploy=${encodedPd}&pool=prefill`),
-    });
-    expect(pdPrefillSrc).toContain("model=atlas-800i-a3");
+    const pdNativeParams = buildHardwareExperienceParams(
+      new URLSearchParams(`deploy=${encodedPd}&pool=decode`),
+    );
+    expect(pdNativeParams.get("level")).toBe("pd-overview");
+    expect(pdNativeParams.get("pool")).toBe("decode");
+    expect(pdNativeParams.get("model")).toBe("atlas-800t-a2");
+    expect(pdNativeParams.get("deploy")).toBe(encodedPd);
+    const pdPrefillParams = buildHardwareExperienceParams(
+      new URLSearchParams(`deploy=${encodedPd}&pool=prefill`),
+    );
+    expect(pdPrefillParams.get("model")).toBe("atlas-800i-a3");
     expect(
       resolveExperienceWikiContextLink({
         kind: "hardware",
@@ -1394,12 +983,12 @@ describe("qwen-frame 路由与状态解析", () => {
     );
 
     // Verify viewer.js parses v2 single + PD, builds per-node arcs for Node #1 (R8..R15), and computes rear RoCE exits
-    const viewerSrc = readFileSync("public/experiences/whole/viewer.js", "utf8");
+    const viewerSrc = readFileSync("experiences/hardware/viewer.js", "utf8");
     const specsStart = viewerSrc.indexOf("const DEPLOY_CARDS={");
-    const parseEnd = viewerSrc.indexOf("const entry=new URLSearchParams(");
+    const parseEnd = viewerSrc.indexOf("const deploySession=parseDeployParam(");
     const viewerEnv = new Function(
       `
-      const location = { search: '' };
+      const entry = new URLSearchParams('');
       const window = { parent: null };
       ${viewerSrc.slice(specsStart, parseEnd)}
       return { parseDeployParam, computeDeployRankShard, computeDeployArcsForNode, computeRearCrossNodeExits };

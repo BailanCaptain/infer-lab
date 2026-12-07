@@ -172,29 +172,37 @@ interface KnobUndoSnapshot {
 const EMPTY_STRING_SET: ReadonlySet<string> = new Set();
 
 const SEVERITY_META: Readonly<
-  Record<KnobFindingSeverity, { badge: string; cardCls: string; badgeCls: string }>
+  Record<KnobFindingSeverity, { badge: string; cardCls: string; badgeCls: string; glyphCls: string }>
 > = {
   blocker: {
-    badge: "🔴 启动阻断",
+    badge: "启动阻断",
     cardCls: "is-blocker",
     badgeCls: "is-error",
+    glyphCls: "is-blocker",
   },
   "silent-reset": {
-    badge: "🟠 静默重置/失效",
+    badge: "静默重置/失效",
     cardCls: "is-silent-reset",
     badgeCls: "is-silent-rewrite",
+    glyphCls: "is-silent-reset",
   },
   "perf-trap": {
-    badge: "🟡 性能反噬陷阱",
+    badge: "性能反噬陷阱",
     cardCls: "is-perf-trap",
     badgeCls: "is-warn",
+    glyphCls: "is-perf-trap",
   },
   synergy: {
-    badge: "🟢 协同增益",
+    badge: "协同增益",
     cardCls: "is-synergy",
     badgeCls: "is-life-active",
+    glyphCls: "is-synergy",
   },
 };
+
+function SeverityGlyph({ severity }: { severity: KnobFindingSeverity }) {
+  return <span className={`wt-kr-sev-glyph ${SEVERITY_META[severity].glyphCls}`} aria-hidden="true" />;
+}
 
 function formatKnobValue(val: string | number | boolean): string {
   if (typeof val === "boolean") return val ? "true" : "false";
@@ -829,7 +837,10 @@ function KnobFindingCard({
       data-severity={finding.severity}
     >
       <div className="wt-finding-head">
-        <span className={`wt-badge-judgment ${meta.badgeCls}`}>{meta.badge}</span>
+        <span className={`wt-badge-judgment ${meta.badgeCls}`}>
+          <SeverityGlyph severity={finding.severity} />
+          <span>{meta.badge}</span>
+        </span>
         <span className="wt-badge-evidence">[{finding.evidenceLevel}]</span>
         <h4 className="wt-finding-title">{finding.title}</h4>
       </div>
@@ -1478,9 +1489,9 @@ export function AscendKnobRadarView({
 
   const mobileBagIssueSuffix =
     result.blockers.length > 0
-      ? ` · 🔴${result.blockers.length}`
+      ? ` · 阻断 ${result.blockers.length}`
       : result.silentResets.length + result.perfTraps.length > 0
-        ? ` · ⚠${result.silentResets.length + result.perfTraps.length}`
+        ? ` · 告警 ${result.silentResets.length + result.perfTraps.length}`
         : "";
 
   return (
@@ -1995,16 +2006,20 @@ export function AscendKnobRadarView({
           <div className={`wt-kr-radar-summary ${radarSummaryCls}`} data-testid="knob-radar-summary">
             <div className="wt-kr-stat-pills">
               <span className="wt-stat-pill is-error" data-testid="knob-count-blocker">
-                🔴 阻断 {result.blockers.length}
+                <SeverityGlyph severity="blocker" />
+                <span>阻断 {result.blockers.length}</span>
               </span>
               <span className="wt-stat-pill is-rewrite" data-testid="knob-count-silent-reset">
-                🟠 静默重置 {result.silentResets.length}
+                <SeverityGlyph severity="silent-reset" />
+                <span>静默重置 {result.silentResets.length}</span>
               </span>
               <span className="wt-stat-pill is-warn" data-testid="knob-count-perf-trap">
-                🟡 陷阱 {result.perfTraps.length}
+                <SeverityGlyph severity="perf-trap" />
+                <span>陷阱 {result.perfTraps.length}</span>
               </span>
               <span className="wt-stat-pill" data-testid="knob-count-synergy">
-                🟢 协同 {result.synergies.length}
+                <SeverityGlyph severity="synergy" />
+                <span>协同 {result.synergies.length}</span>
               </span>
             </div>
             <div className="wt-kr-verdict-actions">

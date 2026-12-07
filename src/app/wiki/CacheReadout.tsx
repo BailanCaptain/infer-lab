@@ -25,7 +25,11 @@ export function CacheReadout({ progress, onSeek }: { progress: number; onSeek: (
           ? "A 已结束并归还块 2、9；块 7 因请求 B 仍在使用（引用数 1）而继续保留。"
           : "A、B 都已结束，块 7、2、9 的引用计数全部归零，均回到空闲池等待下次分配。";
   return (
-    <aside className="wiki-inference-readout wiki-cache-readout" aria-label="KV cache 当前讲解">
+    <aside
+      className="wiki-inference-readout wiki-cache-readout"
+      aria-label="KV cache 当前讲解"
+      style={{ fontVariantNumeric: "tabular-nums" }}
+    >
       <p className="wiki-cache-premise">{premise}</p>
       <ol className="wiki-cache-steps" start={start + 1} aria-label="当前播放阶段">
         {lesson.stages.slice(start, start + 3).map((label, index) => (

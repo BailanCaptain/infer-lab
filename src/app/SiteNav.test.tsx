@@ -58,4 +58,10 @@ describe("SiteNav 全站导航与部署与排障入口", () => {
     const fallbackHtml = renderNavAt("/");
     expect(fallbackHtml).toContain(`href="/wiki/${FIRST_PAGE_ID}"`);
   });
+
+  it("采用单行精密顶栏结构，不再渲染双行副标题 <small>", () => {
+    const html = renderNavAt("/wiki/request-overview");
+    expect(html).not.toContain("<small>");
+    expect(html).toContain('title="算卡数、检命令、查报错"');
+  });
 });

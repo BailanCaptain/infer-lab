@@ -1,9 +1,17 @@
 import * as T from "three";
-import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { Line2 } from "three/addons/lines/Line2.js";
 import { LineGeometry } from "three/addons/lines/LineGeometry.js";
 import { LineMaterial } from "three/addons/lines/LineMaterial.js";
+import { createContactShadowPlate } from "./scene-engine/assetPool";
+import {
+  bindPointerPick,
+  createManagedSceneRenderer,
+  createOrbitCamera,
+  createShadedBoxGeometry,
+  type PointerPickTarget,
+  type ScenePalette,
+  syncOrthoFrustum,
+} from "./scene-engine/rendererLifecycle";
 import { numberText } from "./scene-inference";
 import { parallelHardware } from "./scene-parallel-hardware";
 import { setWidePolylinePoints } from "./scene-polyline";
@@ -20,7 +28,6 @@ export const INK = {
   bracket: "#2c3836",
   empty: "#f2f1eb",
 };
-const PAPER = new T.Color("#fbfaf6");
 export const crispEdgeColor = (src: T.Color | string) => new T.Color(src).offsetHSL(0, 0.1, -0.25);
 export const wireTone = (src: T.Color | string) => {
   const c = new T.Color(src);
@@ -46,9 +53,20 @@ export async function inferenceSceneKit(
   const narrowViewport = window.matchMedia("(max-width: 650px)").matches;
   const compactCache = spatialCache && narrowViewport;
   const compactCore = spatialCore && narrowViewport;
-  host.style.background = "#fbfaf6";
-  const root = new T.Group(),
-    scene = new T.Scene();
+  const managed = createManagedSceneRenderer(host, {
+    syncHostBackground: true,
+    envIntensity: [0.4, 0.48],
+    lights: {
+      hemi: { sky: [0xfffcf5, 0xdbe6e3], ground: [0xb8b4a8, 0x1a2421], intensity: [1.85, 1.55] },
+      key: { color: [0xfffdf8, 0xf2f7f5], intensity: [1.85, 1.6], position: [-5, 9, 18] },
+    },
+  });
+  const { scene, renderer } = managed;
+  let palette = managed.getPalette();
+  const paperColor = new T.Color(palette.paper);
+  const emptyCellColor = new T.Color(palette.isBasalt ? "#262f2c" : INK.empty);
+  const emptyMemColor = new T.Color(palette.isBasalt ? "#2c3633" : "#dad6ca");
+  const root = new T.Group();
   hardware.group.position.set(0, hardwareKind === 9 ? 3.2 : hardwareKind === 5 ? 5.35 : 4.5, -1.5);
   hardware.group.scale.setScalar(hardwareKind === 9 ? 3.2 : kind === 2 ? 0.78 : 0.85);
   if (spatialCollective) {
@@ -74,55 +92,31 @@ export async function inferenceSceneKit(
     payload.visible = false;
   });
   root.add(hardware.group);
-  scene.add(root, new T.HemisphereLight(0xfffcf5, 0xb8b4a8, 1.85));
-  const light = new T.DirectionalLight(0xfffdf8, 1.85);
-  light.position.set(-5, 9, 18);
-  scene.add(light);
-  const renderer = new T.WebGLRenderer({ alpha: true, antialias: true });
-  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
-  renderer.toneMapping = T.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.06;
-  renderer.domElement.setAttribute("aria-hidden", "true");
-  const pmrem = new T.PMREMGenerator(renderer);
-  const envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
-  scene.environment = envRT.texture;
-  scene.environmentIntensity = 0.35;
-  pmrem.dispose();
+  const contactShadow = createContactShadowPlate(hardware.boards === 2 ? 17.5 : 9.4, 6.2, palette.theme);
+  contactShadow.mesh.position.set(0, -0.04, 0);
+  hardware.group.add(contactShadow.mesh);
+  scene.add(root);
   const overlay = document.createElement("div");
   overlay.className = "wiki-inference-labels";
   host.append(renderer.domElement, overlay);
-  const camera = new T.OrthographicCamera(-8, 8, 8, -8, 0.1, 100);
-  const controls = new OrbitControls(camera, renderer.domElement);
-  controls.enablePan = controls.enableZoom = false;
-  controls.minPolarAngle = compactCache ? 0.5 : spatialStage ? 0.72 : 1.24;
-  controls.maxPolarAngle = compactCache ? 0.65 : spatialCache ? 1.03 : spatialCore ? 1.06 : 1.48;
-  controls.minAzimuthAngle = spatialCache ? 0.05 : spatialCore ? -0.36 : -0.09;
-  controls.maxAzimuthAngle = compactCache ? 0.16 : spatialCache ? 0.65 : spatialCore ? 0.46 : 0.12;
-  controls.rotateSpeed = 0.24;
+  const { camera, controls } = createOrbitCamera(renderer.domElement, {
+    frustum: [8, 8],
+    polar: [
+      compactCache ? 0.5 : spatialStage ? 0.72 : 1.24,
+      compactCache ? 0.65 : spatialCache ? 1.03 : spatialCore ? 1.06 : 1.48,
+    ],
+    azimuth: [
+      spatialCache ? 0.05 : spatialCore ? -0.36 : -0.09,
+      compactCache ? 0.16 : spatialCache ? 0.65 : spatialCore ? 0.46 : 0.12,
+    ],
+    rotateSpeed: 0.24,
+  });
   const geometry = new T.BoxGeometry(1, 1, 1);
-  const tileGeometry = new T.BoxGeometry(1, 1, 1);
-  {
-    const nrm = tileGeometry.getAttribute("normal");
-    const colors = new Float32Array(nrm.count * 3);
-    for (let i = 0; i < nrm.count; i++) {
-      const nx = nrm.getX(i),
-        ny = nrm.getY(i),
-        nz = nrm.getZ(i);
-      const shade = nz > 0.5 ? 1.0 : ny > 0.5 ? 0.89 : Math.abs(nx) > 0.5 ? 0.8 : 0.73;
-      colors[i * 3] = shade;
-      colors[i * 3 + 1] = shade;
-      colors[i * 3 + 2] = shade;
-    }
-    tileGeometry.setAttribute("color", new T.BufferAttribute(colors, 3));
-  }
+  const tileGeometry = createShadedBoxGeometry(1, 1, 1, (nx, ny, nz) =>
+    nz > 0.5 ? 1.0 : ny > 0.5 ? 0.89 : Math.abs(nx) > 0.5 ? 0.8 : 0.73,
+  );
   const cellEdges = new T.EdgesGeometry(geometry);
-  const resources: (T.BufferGeometry | T.Material | T.WebGLRenderTarget)[] = [
-    geometry,
-    tileGeometry,
-    cellEdges,
-    envRT,
-  ];
-  const pickTargets: { target: T.Object3D; action: () => void }[] = [];
+  const pickTargets: PointerPickTarget[] = [];
   const labels: {
     el: HTMLSpanElement;
     parent: T.Object3D;
@@ -130,25 +124,78 @@ export async function inferenceSceneKit(
     w?: number | undefined;
     h?: number | undefined;
     textCache?: string | undefined;
+    anchor?: string | undefined;
+    lastTransform?: string | undefined;
+    themeKey?: string | undefined;
   }[] = [];
-  const emptyMemColor = new T.Color("#dad6ca");
   const lines: Line2[] = [];
   const memoryViews: (() => void)[] = [];
-  const memoryInstances: T.InstancedMesh[] = [];
   let width = 1,
-    height = 1,
-    disposed = false;
+    height = 1;
+  const BOXED_LABEL_CLASSES = [
+    "name",
+    "hardware",
+    "region",
+    "row",
+    "equation",
+    "rank-pill",
+    "subhead",
+    "operator",
+  ] as const;
+  const syncLabelTheme = (item: (typeof labels)[number]) => {
+    const { el } = item;
+    const key = `${palette.theme}:${el.dataset.zero ?? ""}:${el.dataset.free ?? ""}:${el.classList.contains("muted") ? "1" : "0"}`;
+    if (item.themeKey === key) return;
+    item.themeKey = key;
+    if (!palette.isBasalt) {
+      el.style.removeProperty("background");
+      el.style.removeProperty("border-color");
+      el.style.removeProperty("color");
+      return;
+    }
+    if (el.classList.contains("unit")) return;
+    if (el.classList.contains("value")) {
+      el.style.removeProperty("background");
+      el.style.removeProperty("border-color");
+      if (el.dataset.zero === "true") {
+        el.style.color = palette.muted;
+      } else if (el.classList.contains("muted")) {
+        el.style.color = palette.ink;
+      } else {
+        // Non-zero values sit on bright mineral-filled tensor tiles; keep dark ink for high contrast.
+        el.style.color = "#17211f";
+      }
+      return;
+    }
+    if (el.classList.contains("status")) {
+      el.style.removeProperty("background");
+      el.style.removeProperty("border-color");
+      el.style.color = el.dataset.free === "true" ? palette.muted : palette.ink;
+      return;
+    }
+    const isBoxed = BOXED_LABEL_CLASSES.some((cls) => el.classList.contains(cls));
+    if (isBoxed) {
+      el.style.background = "color-mix(in oklab, var(--scene-surface) 92%, transparent)";
+      el.style.borderColor = el.classList.contains("rank-pill") ? "var(--scene-muted)" : "var(--scene-line)";
+      el.style.color = el.classList.contains("subhead") ? palette.muted : palette.ink;
+      return;
+    }
+    el.style.color = palette.ink;
+  };
   const label = (text: string, point: T.Vector3, type = "name", parent: T.Object3D = root) => {
     const el = document.createElement("span");
     el.className = `wiki-inference-label ${type}`;
     el.textContent = text;
+    el.style.left = "0px";
+    el.style.top = "0px";
     overlay.append(el);
-    labels.push({ el, point, parent });
+    const entry = { el, point, parent };
+    syncLabelTheme(entry);
+    labels.push(entry);
     return el;
   };
   const box = (point: T.Vector3, size: T.Vector3, color: string, parent: T.Object3D = root) => {
     const material = new T.MeshStandardMaterial({ color, roughness: 0.65, transparent: true });
-    resources.push(material);
     const mesh = new T.Mesh(geometry, material);
     mesh.position.copy(point);
     mesh.scale.copy(size);
@@ -168,7 +215,6 @@ export async function inferenceSceneKit(
       opacity: 0.7,
       toneMapped: false,
     });
-    resources.push(material, edgeMat);
     const mesh = new T.Mesh(tileGeometry, material);
     mesh.position.copy(point);
     mesh.scale.copy(size);
@@ -199,7 +245,6 @@ export async function inferenceSceneKit(
       });
     const line = new Line2(g, m);
     m.resolution.set(width, height);
-    resources.push(g, m);
     parent.add(line);
     lines.push(line);
     setWidePolylinePoints(line, points);
@@ -305,19 +350,19 @@ export async function inferenceSceneKit(
             : options.focus !== undefined && options.focus !== r;
         const edgeMat = cell.userData.edgeMat as T.LineBasicMaterial;
         if (isRecv) {
-          cell.material.color.set(baseHex).lerp(PAPER, 0.7);
+          cell.material.color.set(baseHex).lerp(paperColor, 0.7);
           cell.material.opacity = 0.96;
           cell.scale.z = 0.13;
           edgeMat.color.copy(wireTone(baseHex));
           edgeMat.opacity = 0.86;
         } else if (empty) {
-          cell.material.color.set(INK.empty);
+          cell.material.color.copy(emptyCellColor);
           cell.material.opacity = 0.9;
           cell.scale.z = 0.08;
-          edgeMat.color.set("#c7cbc3");
+          edgeMat.color.set(palette.isBasalt ? "#3d4a45" : "#c7cbc3");
           edgeMat.opacity = 0.52;
         } else {
-          cell.material.color.set(baseHex).lerp(PAPER, muted ? 0.48 : 0.08);
+          cell.material.color.set(baseHex).lerp(paperColor, muted ? 0.48 : 0.08);
           cell.material.opacity = 0.98;
           cell.scale.z = 0.22;
           edgeMat.color.copy(crispEdgeColor(baseHex));
@@ -390,7 +435,6 @@ export async function inferenceSceneKit(
         vertexColors: true,
         toneMapped: false,
       });
-      resources.push(material);
       const mesh = new T.InstancedMesh(tileGeometry, material, indices.length);
       const hbmOffset = spatialCore ? hbmSlots[slot % hbmSlots.length]! : null;
       mesh.position
@@ -405,7 +449,6 @@ export async function inferenceSceneKit(
               ),
         );
       hardware.group.add(mesh);
-      memoryInstances.push(mesh);
       const transform = new T.Matrix4(),
         position = new T.Vector3(),
         scale = new T.Vector3(),
@@ -445,66 +488,15 @@ export async function inferenceSceneKit(
     chip.material.emissive.set(active ? color : "#000000");
     chip.material.opacity = active ? (spatialCore ? 0.28 : 0.4) : spatialCore ? 0.0 : 0.12;
   };
-  const pick = (target: T.Object3D, action: () => void) => {
-    pickTargets.push({ target, action });
+  const pick = (object: T.Object3D, action: () => void) => {
+    pickTargets.push({ object, action });
   };
-  const raycaster = new T.Raycaster();
-  const pointer = new T.Vector2();
-  let downX = 0,
-    downY = 0;
-  const isVisibleInHierarchy = (o: T.Object3D | null): boolean => {
-    for (let p = o; p; p = p.parent) if (!p.visible) return false;
-    return true;
-  };
-  const hitPick = (event: PointerEvent) => {
-    if (!pickTargets.length) return undefined;
-    const rect = renderer.domElement.getBoundingClientRect();
-    if (!rect.width || !rect.height) return undefined;
-    pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
-    pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
-    raycaster.setFromCamera(pointer, camera);
-    let best: (typeof pickTargets)[number] | undefined;
-    let bestDist = Infinity;
-    for (const entry of pickTargets) {
-      if (!isVisibleInHierarchy(entry.target)) continue;
-      for (const hit of raycaster.intersectObject(entry.target, true)) {
-        if (!(hit.object as T.Mesh).isMesh || !isVisibleInHierarchy(hit.object)) continue;
-        if (hit.distance < bestDist) {
-          bestDist = hit.distance;
-          best = entry;
-        }
-      }
-    }
-    return best;
-  };
-  const onPointerDown = (event: PointerEvent) => {
-    downX = event.clientX;
-    downY = event.clientY;
-  };
-  let hoverRaf = 0;
-  let pendingMove: PointerEvent | null = null;
-  const onPointerMove = (event: PointerEvent) => {
-    if (!pickTargets.length) return;
-    if (event.buttons !== 0) {
-      renderer.domElement.style.cursor = "grabbing";
-      return;
-    }
-    pendingMove = event;
-    if (hoverRaf) return;
-    hoverRaf = requestAnimationFrame(() => {
-      hoverRaf = 0;
-      if (disposed || !pendingMove) return;
-      renderer.domElement.style.cursor = hitPick(pendingMove) ? "pointer" : "";
-      pendingMove = null;
-    });
-  };
-  const onPointerUp = (event: PointerEvent) => {
-    if (Math.hypot(event.clientX - downX, event.clientY - downY) > 5) return;
-    hitPick(event)?.action();
-  };
-  renderer.domElement.addEventListener("pointerdown", onPointerDown);
-  renderer.domElement.addEventListener("pointermove", onPointerMove);
-  renderer.domElement.addEventListener("pointerup", onPointerUp);
+  const unbindPick = bindPointerPick({
+    domElement: renderer.domElement,
+    camera,
+    targets: pickTargets,
+    isDisposed: managed.isDisposed,
+  });
   const hardwareTransfer = () => {
     const line = wire([V(0, 0), V(0, 0)], INK.blue);
     const packet = box(V(0, 0), V(0.16, 0.16, 0.16), INK.blue);
@@ -562,7 +554,7 @@ export async function inferenceSceneKit(
   };
   const projected = new T.Vector3();
   const render = () => {
-    if (disposed) return;
+    if (managed.isDisposed()) return;
     const started = performance.now();
     memoryViews.forEach((update) => {
       update();
@@ -577,7 +569,16 @@ export async function inferenceSceneKit(
       if (item.el.hidden !== !visible) item.el.hidden = !visible;
       if (visible && item.el.textContent) shown.push(item);
     }
+    // Pass 1: pure DOM read batch (only measure non-value labels whose text or viewport changed)
     for (const item of shown) {
+      if (item.anchor === undefined) {
+        const inlineTransform = item.el.style.transform;
+        item.anchor = inlineTransform.startsWith("translate(0")
+          ? "translate(0, -50%)"
+          : item.el.classList.contains("row")
+            ? "translate(-100%, -50%)"
+            : "translate(-50%, -50%)";
+      }
       if (item.el.classList.contains("value")) continue;
       const text = item.el.textContent ?? "";
       if (item.w === undefined || item.textCache !== text) {
@@ -586,17 +587,20 @@ export async function inferenceSceneKit(
         item.h = item.el.offsetHeight;
       }
     }
+    // Pass 2: pure GPU compositor writes via translate3d (0 layout reflow)
     for (const item of shown) {
+      syncLabelTheme(item);
       projected.copy(item.point);
       item.parent.localToWorld(projected).project(camera);
       let x = ((projected.x + 1) * width) / 2;
       let y = ((1 - projected.y) * height) / 2;
+      const anchor = item.anchor ?? "translate(-50%, -50%)";
       if (!item.el.classList.contains("value") && (x < 140 || x > width - 140 || y < 38 || y > height - 38)) {
         const w = item.w ?? 0;
         const h = item.h ?? 0;
         if (w > 0 && h > 0) {
           const pad = 4;
-          if (item.el.style.transform.startsWith("translate(0")) {
+          if (anchor.startsWith("translate(0")) {
             x = Math.max(pad, Math.min(Math.max(pad, width - w - pad), x));
           } else if (item.el.classList.contains("row")) {
             x = Math.max(w + pad, Math.min(width - pad, x));
@@ -606,8 +610,11 @@ export async function inferenceSceneKit(
           y = Math.max(h / 2 + pad, Math.min(Math.max(h / 2 + pad, height - h / 2 - pad), y));
         }
       }
-      item.el.style.left = `${x.toFixed(2)}px`;
-      item.el.style.top = `${y.toFixed(2)}px`;
+      const nextTransform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) ${anchor}`;
+      if (item.lastTransform !== nextTransform) {
+        item.lastTransform = nextTransform;
+        item.el.style.transform = nextTransform;
+      }
     }
     host.dataset.drawCalls = String(renderer.info.render.calls);
     host.dataset.triangles = String(renderer.info.render.triangles);
@@ -629,9 +636,9 @@ export async function inferenceSceneKit(
     controls.update();
     render();
   };
-  const resize = () => {
-    width = Math.max(1, host.clientWidth);
-    height = Math.max(1, host.clientHeight);
+  managed.setResizeHandler((nextWidth, nextHeight) => {
+    width = nextWidth;
+    height = nextHeight;
     const half = compactCache
       ? Math.max(7.9, (5.2 * height) / width)
       : spatialCore
@@ -639,23 +646,28 @@ export async function inferenceSceneKit(
         : spatialCollective
           ? Math.max(6.85, (7.95 * height) / width)
           : Math.max(8.8, (8.4 * height) / width);
-    camera.top = half;
-    camera.bottom = -half;
-    camera.left = (-half * width) / height;
-    camera.right = (half * width) / height;
-    camera.updateProjectionMatrix();
+    syncOrthoFrustum(camera, width, height, half);
     renderer.setSize(width, height);
     lines.forEach((l) => {
       l.material.resolution.set(width, height);
     });
     for (const item of labels) item.w = undefined;
     render();
-  };
-  const observer = new ResizeObserver(resize);
-  observer.observe(host);
+  });
+  const themeHooks: ((next: ScenePalette) => void)[] = [];
+  managed.onTheme((nextPalette) => {
+    palette = nextPalette;
+    paperColor.set(palette.paper);
+    emptyCellColor.set(palette.isBasalt ? "#262f2c" : INK.empty);
+    emptyMemColor.set(palette.isBasalt ? "#2c3633" : "#dad6ca");
+    contactShadow.updateTheme(palette.theme);
+    for (const item of labels) syncLabelTheme(item);
+    for (const hook of themeHooks) hook(palette);
+    render();
+  });
   controls.addEventListener("change", render);
   reset();
-  resize();
+  managed.syncSize();
   return {
     compactCache,
     compactCore,
@@ -672,29 +684,20 @@ export async function inferenceSceneKit(
     hardwareTransfer,
     plane,
     transfer,
+    getPalette: managed.getPalette,
+    onTheme(fn: (next: ScenePalette) => void) {
+      themeHooks.push(fn);
+    },
     render,
     reset,
     dispose() {
-      disposed = true;
-      cancelAnimationFrame(hoverRaf);
-      host.style.removeProperty("background");
-      renderer.domElement.removeEventListener("pointerdown", onPointerDown);
-      renderer.domElement.removeEventListener("pointermove", onPointerMove);
-      renderer.domElement.removeEventListener("pointerup", onPointerUp);
-      observer.disconnect();
-      controls.dispose();
+      themeHooks.length = 0;
+      unbindPick();
+      contactShadow.mesh.removeFromParent();
+      contactShadow.dispose();
+      hardware.group.removeFromParent();
       hardware.dispose();
-      memoryInstances.forEach((instance) => {
-        instance.dispose();
-      });
-      resources.forEach((r) => {
-        r.dispose();
-      });
-      renderer.dispose();
-      try {
-        renderer.forceContextLoss();
-      } catch {}
-      renderer.domElement.remove();
+      managed.dispose({ controls, extraResources: [geometry, tileGeometry, cellEdges] });
       overlay.remove();
     },
   };

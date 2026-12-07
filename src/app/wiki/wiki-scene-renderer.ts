@@ -1,5 +1,4 @@
 import * as T from "three";
-import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import {
   COMPUTE_INPUT,
   COMPUTE_OUTPUT,
@@ -17,8 +16,12 @@ import {
   swigluTimeline,
 } from "./scene-compute-data";
 import { cellSurfacePoint, pointAlongComputePath } from "./scene-compute-motion";
+import {
+  createManagedSceneRenderer,
+  createOrbitCamera,
+  disposeThreeTree,
+} from "./scene-engine/rendererLifecycle";
 import { type LabelRect, placeSceneCellLabel, placeSceneLabel } from "./scene-label-layout";
-import { scenePalette } from "./scene-palette";
 import {
   SWIGLU_START,
   SWIGLU_STRUCTURE,
@@ -51,11 +54,20 @@ export async function mountWikiModel(
   seekProgress: (p: number) => void,
 ) {
   if (signal.aborted) return null;
-  const cssPalette = scenePalette(host),
-    palette = {
-      ...cssPalette,
-      paper: "#fbfaf6",
-      ink: cssPalette.ink || "#17211f",
+  const managed = createManagedSceneRenderer(host, {
+    clearPaper: true,
+    envIntensity: [0.36, 0.45],
+    lights: {
+      hemi: { sky: [0xffffff, 0xdbe6e3], ground: [0xc6c5b5, 0x1b2421], intensity: [1.8, 1.55] },
+      key: { color: [0xffffff, 0xf2f7f5], intensity: [1.5, 1.5], position: [-8, 12, 20] },
+    },
+  });
+  const { scene, renderer } = managed;
+  const initPalette = managed.getPalette();
+  const palette = {
+      ...initPalette,
+      paper: initPalette.paper,
+      ink: initPalette.ink || "#17211f",
       line: "#7c8782",
       norm: ["#85a9ec", "#c8dbf8"] as [string, string],
       weight: "#e0948b",
@@ -63,13 +75,7 @@ export async function mountWikiModel(
       result: "#78c8b0",
       data: "#9c8cc8",
     },
-    accentWire = "#3d8f79",
-    scene = new T.Scene();
-  scene.background = new T.Color(palette.paper);
-  const renderer = new T.WebGLRenderer({ antialias: true, alpha: true });
-  renderer.setClearColor(palette.paper, 1);
-  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
-  renderer.domElement.setAttribute("aria-hidden", "true");
+    accentWire = "#3d8f79";
   const stage = document.createElement("div"),
     overlay = document.createElement("div"),
     inspector = document.createElement("div");
@@ -85,22 +91,16 @@ export async function mountWikiModel(
   host.append(stage);
   readingHost.append(inspector);
   host.dataset.compute = "spatial";
-  const camera = new T.OrthographicCamera(-10, 10, 8, -8, 0.1, 200);
-  const controls = new OrbitControls(camera, renderer.domElement);
-  controls.enableZoom = controls.enablePan = false;
-  controls.rotateSpeed = 0.45;
-  controls.minPolarAngle = 0.35;
-  controls.maxPolarAngle = Math.PI * 0.75;
-  scene.add(new T.HemisphereLight(0xffffff, 0xc6c5b5, 1.8));
-  const light = new T.DirectionalLight(0xffffff, 1.5);
-  light.position.set(-8, 12, 20);
-  scene.add(light);
+  const { camera, controls } = createOrbitCamera(renderer.domElement, {
+    frustum: [10, 8, 200],
+    polar: [0.35, Math.PI * 0.75],
+    rotateSpeed: 0.45,
+  });
   const content = new T.Group();
   scene.add(content);
   const box = new T.BoxGeometry(1, 1, 1),
     edges = new T.EdgesGeometry(box);
-  const geometries: T.BufferGeometry[] = [box, edges],
-    materials: T.Material[] = [];
+  const sharedGeometries = new Set<T.BufferGeometry>([box, edges]);
   const captions: Caption[] = [],
     pickable: T.Object3D[] = [],
     animations: ((p: number) => void)[] = [];
@@ -120,7 +120,7 @@ export async function mountWikiModel(
   let lastReadout = "";
   const positive = new T.Color(palette.result),
     negative = new T.Color(palette.data),
-    paper = new T.Color(palette.paper);
+    tilePaper = new T.Color("#fbfaf6");
 
   const cell = (value: number, point: T.Vector3, size: T.Vector3, color = palette.result): Cell => {
     const material = new T.MeshStandardMaterial({
@@ -129,7 +129,6 @@ export async function mountWikiModel(
       metalness: 0.04,
       transparent: true,
     });
-    materials.push(material);
     const mesh = new T.Mesh(box, material);
     mesh.position.copy(point);
     mesh.scale.copy(size);
@@ -137,12 +136,11 @@ export async function mountWikiModel(
     return { mesh, value, point: point.clone() };
   };
   const colorCell = (c: Cell, active: boolean, amount = 1, value = c.value) => {
-    c.mesh.material.color.copy(value < 0 ? negative : positive).lerp(paper, active ? 0.02 : 0.38);
+    c.mesh.material.color.copy(value < 0 ? negative : positive).lerp(tilePaper, active ? 0.02 : 0.38);
     c.mesh.material.opacity = 0.14 + 0.86 * amount;
   };
   const frame = (point: T.Vector3, size: T.Vector3, color = palette.line) => {
     const material = new T.LineBasicMaterial({ color, transparent: true, opacity: 0.7 });
-    materials.push(material);
     const item = new T.LineSegments(edges, material);
     item.position.copy(point);
     item.scale.copy(size);
@@ -164,8 +162,6 @@ export async function mountWikiModel(
   const line = (points: T.Vector3[], color: string) => {
     const geometry = new T.BufferGeometry().setFromPoints(points),
       material = new T.LineBasicMaterial({ color });
-    geometries.push(geometry);
-    materials.push(material);
     const item = new T.Line(geometry, material);
     content.add(item);
     return item;
@@ -343,7 +339,7 @@ export async function mountWikiModel(
             c.mesh.position.z = T.MathUtils.lerp(c.point.z, 3.85, collapse);
             colorCell(c, true, arrival * (1 - collapse));
             c.mesh.scale.set(1.02 * arrival, 1.06 * arrival, 0.23 * (1 - collapse * 0.9));
-            c.mesh.material.color.lerp(paper, c.value === 0 ? 0.65 : 0);
+            c.mesh.material.color.lerp(tilePaper, c.value === 0 ? 0.65 : 0);
           });
         }
       }
@@ -548,7 +544,6 @@ export async function mountWikiModel(
     const slab = (value: number, at: T.Vector3, size: T.Vector3, color = palette.result) => {
       const c = cell(value, at, size, color);
       const material = new T.LineBasicMaterial({ color: palette.ink, transparent: true, opacity: 0.22 });
-      materials.push(material);
       c.mesh.add(new T.LineSegments(edges, material));
       return c;
     };
@@ -618,7 +613,7 @@ export async function mountWikiModel(
         ];
         const returnLine = line([v(0, 0, 0), v(1, 0, 0)], palette.result);
         const paint = (c: Cell, color: string, current: boolean, selected = true) => {
-          c.mesh.material.color.set(color).lerp(paper, current ? 0.22 : selected ? 0.58 : 0.88);
+          c.mesh.material.color.set(color).lerp(tilePaper, current ? 0.22 : selected ? 0.58 : 0.84);
           c.mesh.material.opacity = 1;
           (c.mesh.children[0] as T.LineSegments<T.EdgesGeometry, T.LineBasicMaterial>).material.opacity =
             current ? 0.65 : selected ? 0.28 : 0.12;
@@ -848,7 +843,9 @@ export async function mountWikiModel(
           lane.result.mesh.visible = expanded && t.returning < 1;
           [lane.input, lane.factor, lane.result].forEach((cell, i) => {
             const value = [c.before, c.factor, c.shapeValue][i]!;
-            cell.mesh.material.color.copy(value < 0 ? negative : positive).lerp(paper, active ? 0.25 : 0.65);
+            cell.mesh.material.color
+              .copy(value < 0 ? negative : positive)
+              .lerp(tilePaper, active ? 0.25 : 0.65);
             cell.mesh.material.opacity = 1;
           });
           setText(lane.labels[0]!, fmt(c.before));
@@ -902,7 +899,7 @@ export async function mountWikiModel(
         if (node.startsWith("W_") || node === "n") {
           c.mesh.material.color
             .set(node === "n" ? palette.norm[0] : palette.weight)
-            .lerp(paper, active ? 0 : 0.28);
+            .lerp(tilePaper, active ? 0 : 0.28);
           c.mesh.material.opacity = active ? 1 : 0.5;
         } else colorCell(c, active, ready ? 1 : 0.03);
         // The full weight grid unfolds, so retain its outline rather than a duplicate matrix underneath.
@@ -1264,23 +1261,26 @@ export async function mountWikiModel(
     render();
   };
   const clear = () => {
+    disposeThreeTree(content, { skipGeometries: sharedGeometries });
     content.clear();
     captions.length = pickable.length = animations.length = 0;
     overlay.replaceChildren();
-    for (const g of geometries.splice(2)) g.dispose();
-    for (const m of materials.splice(0)) m.dispose();
   };
-  const resize = () => {
-    width = Math.max(1, stage.clientWidth);
-    height = Math.max(1, stage.clientHeight);
+  managed.setResizeHandler((nextWidth, nextHeight) => {
+    width = nextWidth;
+    height = nextHeight;
     renderer.setSize(width, height);
     if (step >= 0) {
       reset();
       animate(progress);
     }
-  };
-  const observer = new ResizeObserver(resize);
-  observer.observe(stage);
+  }, stage);
+  managed.onTheme((nextPalette) => {
+    palette.paper = nextPalette.paper;
+    palette.ink = nextPalette.ink;
+    if (step >= 0) animate(progress);
+    else render();
+  });
   const raycaster = new T.Raycaster();
   let downX = 0,
     downY = 0;
@@ -1318,7 +1318,7 @@ export async function mountWikiModel(
   renderer.domElement.addEventListener("pointerdown", pointerDown);
   renderer.domElement.addEventListener("pointerup", pointerUp);
   controls.addEventListener("change", render);
-  resize();
+  managed.syncSize();
   return {
     update(next: number) {
       if (next === step) return;
@@ -1341,13 +1341,10 @@ export async function mountWikiModel(
     animate,
     reset,
     dispose() {
-      observer.disconnect();
-      controls.dispose();
+      renderer.domElement.removeEventListener("pointerdown", pointerDown);
+      renderer.domElement.removeEventListener("pointerup", pointerUp);
       clear();
-      box.dispose();
-      edges.dispose();
-      renderer.dispose();
-      renderer.forceContextLoss();
+      managed.dispose({ controls, extraResources: [box, edges], removeCanvas: false });
       stage.remove();
       inspector.remove();
       delete host.dataset.compute;

@@ -113,6 +113,9 @@
   color: var(--scene-weight);
   border-color: var(--scene-weight);
 }
+:where(.wiki-request-label) strong[data-port] {
+  --port-opacity: 1;
+}
 :where(.wiki-request-label) strong[data-port]::before {
   content: "A";
   display: inline-block;
@@ -124,7 +127,7 @@
   font-size: 12px;
   line-height: 18px;
   vertical-align: 1px;
-  opacity: var(--port-opacity, 1);
+  opacity: var(--port-opacity);
 }
 :where(.wiki-request-label) strong[data-port="output"]::before {
   content: "B";
@@ -159,7 +162,7 @@
 .wiki-request-cell {
   position: absolute;
   transform: translate(-50%, -50%);
-  color: #213e31;
+  color: var(--scene-ink);
   font-size: 15px;
   font-weight: 600;
   line-height: 18px;

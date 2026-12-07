@@ -189,7 +189,7 @@ export function WikiToolBlock({ source }: { source: string }) {
       </header>
       {spec.summary && <p className="wiki-tool-summary">{spec.summary}</p>}
       <p className="wiki-tool-note">
-        交互工具容器已挂载（<code>{spec.tool}</code>），将在 Wave 3/4 接入完整交互面板。
+        交互工具容器已挂载（<code>{spec.tool}</code>），当前视图暂未注册该工具的独立面板。
       </p>
     </section>
   );

@@ -1,32 +1,31 @@
 import * as T from "three";
-import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { getTheme } from "../../design/theme";
+import { loadOwnedGlbScene } from "./scene-engine/assetPool";
+import { createShadedBoxGeometry, disposeThreeTree } from "./scene-engine/rendererLifecycle";
+import { subscribeSceneTheme } from "./scene-palette";
 
 /** GLM EP16: 288 routed experts per MoE layer, 18 resident on each card. */
 export const EXPERTS_PER_CARD = 18;
 
 /** The same dismantled Atlas NPU modules as TP/DP/EP, in an eight-slot teaching chassis. */
 export async function parallelHardware(kind: number, signal: AbortSignal, allCards = false) {
-  const gltf = await new GLTFLoader().loadAsync(
+  const glbScene = await loadOwnedGlbScene(
     `${import.meta.env.BASE_URL}experiences/whole/assets/atlas-800t-a2.glb`,
+    signal,
   );
-  const resources = new Set<T.BufferGeometry | T.Material>();
-  const instances: T.InstancedMesh[] = [];
+  if (!glbScene) return null;
+  const detached: T.BufferGeometry[] = [];
   const originals: T.Object3D[] = [];
-  gltf.scene.traverse((object) => {
+  glbScene.traverse((object) => {
     if (object.userData.kind === "npu") originals.push(object);
-    if (object instanceof T.Mesh) {
-      resources.add(object.geometry);
-      for (const m of Array.isArray(object.material) ? object.material : [object.material]) resources.add(m);
-    }
   });
+  const group = new T.Group();
+  let unsubTheme: (() => void) | undefined;
   const dispose = () => {
-    instances.forEach((instance) => {
-      instance.dispose();
-    });
-    resources.forEach((r) => {
-      r.dispose();
-    });
+    unsubTheme?.();
+    unsubTheme = undefined;
+    disposeThreeTree([glbScene, group], { extraResources: detached });
   };
   if (signal.aborted) {
     dispose();
@@ -39,31 +38,42 @@ export async function parallelHardware(kind: number, signal: AbortSignal, allCar
   // DP, EP and P/D span two machines; other mechanisms use one machine or one NPU.
   const boards = kind === 6 || kind === 7 || kind === 10 ? 2 : 1;
   const isolated = kind === 9;
-  const group = new T.Group();
   group.position.set(0, boards === 2 ? 2.85 : 1.8, -1.6);
   group.rotation.x = 0.35;
   group.scale.setScalar(boards === 2 ? 0.86 : 1.3);
-  const mat = (color: string, opacity = 1, pbr: { metalness?: number; roughness?: number } = {}) => {
-    const m = new T.MeshStandardMaterial({
+  const mat = (color: string, opacity = 1, pbr: { metalness?: number; roughness?: number } = {}) =>
+    new T.MeshStandardMaterial({
       color,
       metalness: pbr.metalness ?? 0.08,
       roughness: pbr.roughness ?? 0.62,
       transparent: opacity < 1,
       opacity,
     });
-    resources.add(m);
-    return m;
-  };
   const isParallel = kind <= 7;
-  // Light architectural silver-stone chassis tray so hardware sits airily on #fbfaf6 warm-white paper.
-  const metal = mat("#e5e8e6", 1, { metalness: 0.2, roughness: 0.5 }),
-    board = mat("#eff1ef", 1, { metalness: 0.05, roughness: 0.84 }),
-    dark = mat("#b4bcba", 1, { metalness: 0.12, roughness: 0.6 }),
-    accent = mat(isParallel ? "#9bb0c7" : "#c79b4b", 1, { metalness: 0.16, roughness: 0.48 });
+  const chassisPalette = (basalt: boolean) => ({
+    metal: basalt ? "#2d3734" : "#e5e8e6",
+    board: basalt ? "#222b28" : "#eff1ef",
+    dark: basalt ? "#3d4a46" : "#b4bcba",
+    accent: isParallel ? (basalt ? "#607c99" : "#9bb0c7") : basalt ? "#b88c42" : "#c79b4b",
+  });
+  const initChassis = chassisPalette(getTheme() === "basalt");
+  // Architectural silver-stone (porcelain) / basalt-slate (basalt) chassis tray synced to theme polarity.
+  const metal = mat(initChassis.metal, 1, { metalness: 0.2, roughness: 0.5 }),
+    board = mat(initChassis.board, 1, { metalness: 0.05, roughness: 0.84 }),
+    dark = mat(initChassis.dark, 1, { metalness: 0.12, roughness: 0.6 }),
+    accent = mat(initChassis.accent, 1, { metalness: 0.16, roughness: 0.48 });
+  const updateTheme = (basalt: boolean) => {
+    const next = chassisPalette(basalt);
+    metal.color.set(next.metal);
+    board.color.set(next.board);
+    dark.color.set(next.dark);
+    accent.color.set(next.accent);
+  };
+  unsubTheme = subscribeSceneTheme((theme) => {
+    updateTheme(theme === "basalt");
+  });
   const box = (size: [number, number, number], position: [number, number, number], material: T.Material) => {
-    const g = new T.BoxGeometry(...size);
-    resources.add(g);
-    const m = new T.Mesh(g, material);
+    const m = new T.Mesh(new T.BoxGeometry(...size), material);
     m.position.set(...position);
     group.add(m);
     return m;
@@ -111,7 +121,6 @@ export async function parallelHardware(kind: number, signal: AbortSignal, allCar
           let next = pbrClones.get(old);
           if (!next) {
             next = old.clone();
-            resources.add(next);
             pbrClones.set(old, next);
           }
           return next;
@@ -143,41 +152,25 @@ export async function parallelHardware(kind: number, signal: AbortSignal, allCar
       opacity: isolated ? 0.0 : 0.14,
       depthWrite: false,
     });
-    resources.add(chipMat);
     const chip = box([0.52, 0.03, 0.56], [x, moduleTop + 0.04, z], chipMat) as T.Mesh<
       T.BoxGeometry,
       T.MeshStandardMaterial
     >;
     chips.push(chip);
     const isCache = kind === 3;
-    const geometry = isParallel ? new T.BoxGeometry(0.132, 0.096, 0.11) : new T.BoxGeometry(0.18, 0.16, 0.18);
-    if (isParallel) {
-      const nrm = geometry.getAttribute("normal");
-      const colors = new Float32Array(nrm.count * 3);
-      for (let k = 0; k < nrm.count; k++) {
-        const nx = nrm.getX(k),
-          ny = nrm.getY(k),
-          nz = nrm.getZ(k);
-        const shade = ny > 0.5 ? 1.06 : nz > 0.5 ? 0.85 : Math.abs(nx) > 0.5 ? 0.69 : 0.62;
-        colors[k * 3] = shade;
-        colors[k * 3 + 1] = shade;
-        colors[k * 3 + 2] = shade;
-      }
-      geometry.setAttribute("color", new T.BufferAttribute(colors, 3));
-    }
-    resources.add(geometry);
+    const geometry = isParallel
+      ? createShadedBoxGeometry(0.132, 0.096, 0.11, (nx, ny, nz) =>
+          ny > 0.5 ? 1.06 : nz > 0.5 ? 0.85 : Math.abs(nx) > 0.5 ? 0.69 : 0.62,
+        )
+      : new T.BoxGeometry(0.18, 0.16, 0.18);
     const payloadMat = isParallel
-      ? (() => {
-          const m = new T.MeshBasicMaterial({
-            color: "#ffffff",
-            vertexColors: true,
-            transparent: kind === 2,
-            opacity: 1,
-            toneMapped: false,
-          });
-          resources.add(m);
-          return m;
-        })()
+      ? new T.MeshBasicMaterial({
+          color: "#ffffff",
+          vertexColors: true,
+          transparent: kind === 2,
+          opacity: 1,
+          toneMapped: false,
+        })
       : mat("#495d7d", 1, { metalness: 0.14, roughness: 0.44 });
     const payload = new T.InstancedMesh(
       geometry,
@@ -185,6 +178,7 @@ export async function parallelHardware(kind: number, signal: AbortSignal, allCar
       kind === 0 ? 32 : kind === 6 ? 16 + EXPERTS_PER_CARD : kind === 7 ? EXPERTS_PER_CARD : 16,
     );
     const matrix = new T.Matrix4();
+    const tmpColor = new T.Color();
     // DP and EP carry one cube per resident expert (6 × 3) so the count on the card is literal.
     const expertStart = kind === 6 ? 16 : kind === 7 ? 0 : Infinity;
     const slateTones = ["#586470", "#74818e", "#4b5661", "#8a96a3"];
@@ -206,19 +200,18 @@ export async function parallelHardware(kind: number, signal: AbortSignal, allCar
       );
       if (kind === 6) {
         const slate = slateTones[((i % 4) + Math.floor(i / 4) + index) % 4]!;
-        payload.setColorAt(i, new T.Color(i < 16 ? slate : index < 8 ? "#85a9ec" : "#e0948b"));
+        payload.setColorAt(i, tmpColor.set(i < 16 ? slate : index < 8 ? "#85a9ec" : "#e0948b"));
       } else if (kind === 7) {
         const step = ((j % 6) + Math.floor(j / 6) + index) % 4;
-        payload.setColorAt(i, new T.Color(slateTones[step]!));
+        payload.setColorAt(i, tmpColor.set(slateTones[step]!));
       } else if (isCache) {
-        payload.setColorAt(i, new T.Color(i % 4 < 2 ? "#e0948b" : "#78c8b0"));
+        payload.setColorAt(i, tmpColor.set(i % 4 < 2 ? "#e0948b" : "#78c8b0"));
       } else if (isParallel) {
         const step = ((i % 4) + Math.floor(i / 4) + index) % 4;
-        payload.setColorAt(i, new T.Color(slateTones[step]!));
+        payload.setColorAt(i, tmpColor.set(slateTones[step]!));
       }
     }
     group.add(payload);
-    instances.push(payload);
     payloads.push(payload);
     points.push(new T.Vector3(x, moduleTop + 0.75, z));
     if (kind === 0)
@@ -235,7 +228,7 @@ export async function parallelHardware(kind: number, signal: AbortSignal, allCar
       point.x -= 4.1;
     });
     let hostSource: T.Object3D | undefined;
-    gltf.scene.traverse((part) => {
+    glbScene.traverse((part) => {
       if (part.userData.kind === "host") hostSource = part;
     });
     if (!hostSource) {
@@ -286,11 +279,11 @@ export async function parallelHardware(kind: number, signal: AbortSignal, allCar
       p.dispose();
     });
     if (!merged) continue;
-    resources.add(merged);
     meshes.forEach((m) => {
+      detached.push(m.geometry);
       m.removeFromParent();
     });
     group.add(new T.Mesh(merged, material));
   }
-  return { group, points, payloads, chips, dispose, boards, boardCenters, hostPoint };
+  return { group, points, payloads, chips, dispose, updateTheme, boards, boardCenters, hostPoint };
 }

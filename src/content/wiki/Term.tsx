@@ -1,14 +1,10 @@
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { findByAlias } from "./index";
 import { pageDisplayTitle } from "./param-display";
 
 /**
  * 七档证据等级，定义抄自 PLAN.md §1.4，是全站唯一来源。
- *
- * `short` 用在有横向空间的地方（页面头部、图例）——学习者第一眼就该知道
- * 这页的结论可信到什么程度；只有空间紧的地方（悬停卡、聊天回答）才退化成
- * 单个字母 + tooltip。孤零零一个 "C" 对没读过规则的人等于没有信息。
  */
 export const EVIDENCE_LEVELS_INFO = [
   { level: "S", short: "官方文档", long: "官方文档或论文直接支持" },
@@ -27,13 +23,14 @@ const EVIDENCE_SHORT: Record<string, string> = Object.fromEntries(
   EVIDENCE_LEVELS_INFO.map((e) => [e.level, e.short]),
 );
 
+const HOVER_ENTER_MS = 140;
+const HOVER_LEAVE_GRACE_MS = 80;
+
 /**
- * 术语悬停卡。id 命中 registry 才渲染成可交互元素；命中不到就退化成纯文本，
- * 不给学习者一个点了没反应的链接。
- *
- * 链接走路由的 <Link>，和正文里的站内链接一样：原生 <a href="#/wiki/…"> 只改 hash，hash 路由
- * 把它当成后退（POP），ScrollRestoration 于是去「恢复」位置，读者落在新页面的末尾（P3 验收：
- * 从 glm-5-3-flash 的「接着看」点阅读指南，停在 scrollY 2986）。
+ * 术语悬停卡：
+ * - 140ms Hover Intent 防阅读误触闪屏；
+ * - 80ms 移入卡片宽限期，鼠标从词条移到卡片内阅读绝不瞬间消失；
+ * - 视口上下/左右边缘碰撞自动翻转，杜绝裁切；Esc 立即关闭。
  */
 export function Term({
   id,
@@ -47,30 +44,116 @@ export function Term({
   children?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
+  const [flipTop, setFlipTop] = useState(false);
+  const [alignRight, setAlignRight] = useState(false);
+  const wrapRef = useRef<HTMLSpanElement | null>(null);
+  const cardRef = useRef<HTMLSpanElement | null>(null);
+  const enterTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const leaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const cardId = useId();
   const page = findByAlias(id);
+
+  const clearTimers = useCallback(() => {
+    if (enterTimerRef.current !== null) {
+      clearTimeout(enterTimerRef.current);
+      enterTimerRef.current = null;
+    }
+    if (leaveTimerRef.current !== null) {
+      clearTimeout(leaveTimerRef.current);
+      leaveTimerRef.current = null;
+    }
+  }, []);
+
+  const scheduleOpen = useCallback(() => {
+    if (leaveTimerRef.current !== null) {
+      clearTimeout(leaveTimerRef.current);
+      leaveTimerRef.current = null;
+    }
+    if (open) return;
+    if (enterTimerRef.current !== null) clearTimeout(enterTimerRef.current);
+    enterTimerRef.current = setTimeout(() => {
+      enterTimerRef.current = null;
+      setOpen(true);
+    }, HOVER_ENTER_MS);
+  }, [open]);
+
+  const scheduleClose = useCallback(() => {
+    if (enterTimerRef.current !== null) {
+      clearTimeout(enterTimerRef.current);
+      enterTimerRef.current = null;
+    }
+    if (leaveTimerRef.current !== null) clearTimeout(leaveTimerRef.current);
+    leaveTimerRef.current = setTimeout(() => {
+      leaveTimerRef.current = null;
+      setOpen(false);
+    }, HOVER_LEAVE_GRACE_MS);
+  }, []);
+
+  useEffect(() => () => clearTimers(), [clearTimers]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        clearTimers();
+        setOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, clearTimers]);
+
+  useLayoutEffect(() => {
+    if (!open || !wrapRef.current || typeof window === "undefined") return;
+    const rect = wrapRef.current.getBoundingClientRect();
+    const cardHeight = cardRef.current?.offsetHeight ?? 150;
+    const cardWidth = cardRef.current?.offsetWidth ?? 288;
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const spaceAbove = rect.top;
+    setFlipTop(spaceBelow < cardHeight + 16 && spaceAbove > spaceBelow);
+    setAlignRight(rect.left + cardWidth > window.innerWidth - 16 && rect.right > cardWidth);
+  }, [open]);
 
   if (!page) {
     if (import.meta.env.DEV) console.warn(`<Term> 未知 id：${id}`);
     return <>{children ?? id}</>;
   }
 
+  const cardClass = ["wiki-term-card", flipTop ? "is-flip-top" : "", alignRight ? "is-align-right" : ""]
+    .filter(Boolean)
+    .join(" ");
+
   return (
-    <span className="wiki-term-wrap">
+    <span ref={wrapRef} className="wiki-term-wrap">
       <Link
         className="wiki-term"
         to={`/wiki/${page.id}`}
         title={title}
         aria-describedby={open ? cardId : undefined}
-        onMouseEnter={() => setOpen(true)}
-        onMouseLeave={() => setOpen(false)}
-        onFocus={() => setOpen(true)}
-        onBlur={() => setOpen(false)}
+        onMouseEnter={scheduleOpen}
+        onMouseLeave={scheduleClose}
+        onFocus={() => {
+          clearTimers();
+          setOpen(true);
+        }}
+        onBlur={scheduleClose}
       >
         {children ?? pageDisplayTitle(page)}
       </Link>
       {open && (
-        <span className="wiki-term-card" role="tooltip" id={cardId}>
+        <span
+          ref={cardRef}
+          className={cardClass}
+          role="tooltip"
+          id={cardId}
+          onMouseEnter={() => {
+            if (leaveTimerRef.current !== null) {
+              clearTimeout(leaveTimerRef.current);
+              leaveTimerRef.current = null;
+            }
+          }}
+          onMouseLeave={scheduleClose}
+        >
           <span className="wiki-term-card-head">
             <strong>{pageDisplayTitle(page)}</strong>
             <EvidenceBadge level={page.evidence} />

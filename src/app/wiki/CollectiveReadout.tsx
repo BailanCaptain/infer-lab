@@ -23,7 +23,11 @@ export function CollectiveReadout({
   const move = (action: number) =>
     onSeek(action < 0 ? 0 : action >= steps.length ? 1 : (4 + action * 3.6) / collectiveSeconds(kind));
   return (
-    <aside className="wiki-inference-readout wiki-collective-readout" aria-label={`${lesson.name} 当前讲解`}>
+    <aside
+      className="wiki-inference-readout wiki-collective-readout"
+      aria-label={`${lesson.name} 当前讲解`}
+      style={{ fontVariantNumeric: "tabular-nums" }}
+    >
       <div className="wiki-inference-current">
         <span className="wiki-inference-eyebrow">
           {lesson.name} · {lesson.rule}

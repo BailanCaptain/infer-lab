@@ -38,7 +38,11 @@ export function SPReadout({ progress }: { progress: number }) {
     return { away: false, text: f.phase === 0 || f.phase === 1 ? "部分和" : "4 通道" };
   };
   return (
-    <aside className="wiki-sp-readout" aria-label="SP 当前数据怎样改变">
+    <aside
+      className="wiki-sp-readout"
+      aria-label="SP 当前数据怎样改变"
+      style={{ fontVariantNumeric: "tabular-nums" }}
+    >
       <strong>{introducing ? "完整序列：一句话的四行" : titles[f.phase]}</strong>
       {!introducing && (
         <section className="wiki-sp-ownership" aria-label="行的归属">

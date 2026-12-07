@@ -140,8 +140,77 @@ function useScrollHint(safe: string | null) {
   };
 }
 
-function clampScale(next: number): number {
-  return Math.min(3, Math.max(0.5, Math.round(next * 100) / 100));
+export interface LightboxView {
+  readonly scale: number;
+  readonly x: number;
+  readonly y: number;
+}
+
+export interface LightboxBounds {
+  readonly stageWidth: number;
+  readonly stageHeight: number;
+  readonly canvasWidth: number;
+  readonly canvasHeight: number;
+}
+
+export function clampLightboxScale(next: number): number {
+  return Math.min(4, Math.max(0.5, Math.round(next * 1000) / 1000));
+}
+
+/** 按舞台与画布尺寸夹紧平移边界，防止拖拽或偏心缩出时将整张 SVG 移出视口。 */
+export function clampLightboxView(view: LightboxView, bounds?: LightboxBounds | null): LightboxView {
+  const scale = clampLightboxScale(view.scale);
+  if (
+    !bounds ||
+    bounds.stageWidth <= 0 ||
+    bounds.stageHeight <= 0 ||
+    bounds.canvasWidth <= 0 ||
+    bounds.canvasHeight <= 0
+  ) {
+    return { scale, x: view.x, y: view.y };
+  }
+  const scaledW = bounds.canvasWidth * scale;
+  const scaledH = bounds.canvasHeight * scale;
+  const slackX = Math.min(80, bounds.stageWidth * 0.12);
+  const slackY = Math.min(80, bounds.stageHeight * 0.12);
+  const maxPanX =
+    scaledW > bounds.stageWidth
+      ? (scaledW - bounds.stageWidth) / 2 + slackX
+      : Math.max(0, (bounds.stageWidth - scaledW) / 2);
+  const maxPanY =
+    scaledH > bounds.stageHeight
+      ? (scaledH - bounds.stageHeight) / 2 + slackY
+      : Math.max(0, (bounds.stageHeight - scaledH) / 2);
+  return {
+    scale,
+    x: Math.round(Math.min(maxPanX, Math.max(-maxPanX, view.x)) * 100) / 100,
+    y: Math.round(Math.min(maxPanY, Math.max(-maxPanY, view.y)) * 100) / 100,
+  };
+}
+
+/** 以鼠标光标为锚点的指数光学缩放，确保缩放前后光标下方画布点位零漂移并受边界夹紧保护。 */
+export function zoomLightboxAroundPoint(
+  view: LightboxView,
+  rawNextScale: number,
+  cursorX: number,
+  cursorY: number,
+  centerX: number,
+  centerY: number,
+  bounds?: LightboxBounds | null,
+): LightboxView {
+  const nextScale = clampLightboxScale(rawNextScale);
+  if (nextScale === view.scale) return clampLightboxView(view, bounds);
+  const ratio = nextScale / view.scale;
+  const px = cursorX - centerX;
+  const py = cursorY - centerY;
+  return clampLightboxView(
+    {
+      scale: nextScale,
+      x: Math.round((px - (px - view.x) * ratio) * 100) / 100,
+      y: Math.round((py - (py - view.y) * ratio) * 100) / 100,
+    },
+    bounds,
+  );
 }
 
 function svgIntrinsicWidth(svg: string | undefined): number | null {
@@ -177,32 +246,88 @@ function DiagramLightbox({
   scopeId: string;
   onClose: () => void;
 }) {
-  const [scale, setScale] = useState(1);
-  const [offset, setOffset] = useState({ x: 0, y: 0 });
+  const [view, setView] = useState<LightboxView>({ scale: 1, x: 0, y: 0 });
   const [dragging, setDragging] = useState(false);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const canvasRef = useRef<HTMLDivElement | null>(null);
   const dragStartRef = useRef<{ x: number; y: number; ox: number; oy: number } | null>(null);
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
   const safeLightbox = useMemo(() => sanitizeDiagram(svg, `${id}::${scopeId}-lb`), [svg, id, scopeId]);
   const html = useMemo(() => ({ __html: safeLightbox ?? "" }), [safeLightbox]);
+
+  const measureBounds = (): LightboxBounds | null => {
+    const stage = stageRef.current;
+    const canvas = canvasRef.current;
+    if (!stage || !canvas) return null;
+    return {
+      stageWidth: stage.clientWidth,
+      stageHeight: stage.clientHeight,
+      canvasWidth: canvas.offsetWidth,
+      canvasHeight: canvas.offsetHeight,
+    };
+  };
+
+  const zoomAtCenter = (factor: number) => {
+    const bounds = measureBounds();
+    setView((prev) => zoomLightboxAroundPoint(prev, prev.scale * factor, 0, 0, 0, 0, bounds));
+  };
+
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const rawDelta = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 240 : e.deltaY;
+      const clampedDelta = Math.max(-220, Math.min(220, rawDelta));
+      const factor = Math.exp(-clampedDelta * 0.0022);
+      const rect = stage.getBoundingClientRect();
+      const centerX = rect.left + rect.width / 2;
+      const centerY = rect.top + rect.height / 2;
+      const canvas = canvasRef.current;
+      const bounds: LightboxBounds | null = canvas
+        ? {
+            stageWidth: rect.width,
+            stageHeight: rect.height,
+            canvasWidth: canvas.offsetWidth,
+            canvasHeight: canvas.offsetHeight,
+          }
+        : null;
+      setView((prev) =>
+        zoomLightboxAroundPoint(prev, prev.scale * factor, e.clientX, e.clientY, centerX, centerY, bounds),
+      );
+    };
+    stage.addEventListener("wheel", onWheel, { passive: false });
+    return () => stage.removeEventListener("wheel", onWheel);
+  }, []);
 
   useEffect(() => {
     closeBtnRef.current?.focus();
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const onKeyDown = (e: KeyboardEvent) => {
+      const stage = stageRef.current;
+      const canvas = canvasRef.current;
+      const bounds: LightboxBounds | null =
+        stage && canvas
+          ? {
+              stageWidth: stage.clientWidth,
+              stageHeight: stage.clientHeight,
+              canvasWidth: canvas.offsetWidth,
+              canvasHeight: canvas.offsetHeight,
+            }
+          : null;
       if (e.key === "Escape") {
         e.preventDefault();
         onClose();
       } else if (e.key === "+" || e.key === "=") {
         e.preventDefault();
-        setScale((s) => clampScale(s + 0.25));
+        setView((prev) => zoomLightboxAroundPoint(prev, prev.scale * 1.25, 0, 0, 0, 0, bounds));
       } else if (e.key === "-") {
         e.preventDefault();
-        setScale((s) => clampScale(s - 0.25));
+        setView((prev) => zoomLightboxAroundPoint(prev, prev.scale / 1.25, 0, 0, 0, 0, bounds));
       } else if (e.key === "0") {
         e.preventDefault();
-        setScale(1);
-        setOffset({ x: 0, y: 0 });
+        setView({ scale: 1, x: 0, y: 0 });
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -235,7 +360,7 @@ function DiagramLightbox({
             type="button"
             className="wiki-diagram-lightbox-btn"
             aria-label="缩小"
-            onClick={() => setScale((s) => clampScale(s - 0.25))}
+            onClick={() => zoomAtCenter(1 / 1.25)}
           >
             −
           </button>
@@ -243,18 +368,15 @@ function DiagramLightbox({
             type="button"
             className="wiki-diagram-lightbox-btn"
             aria-label="重置为 1:1"
-            onClick={() => {
-              setScale(1);
-              setOffset({ x: 0, y: 0 });
-            }}
+            onClick={() => setView({ scale: 1, x: 0, y: 0 })}
           >
-            {Math.round(scale * 100)}%
+            {Math.round(view.scale * 100)}%
           </button>
           <button
             type="button"
             className="wiki-diagram-lightbox-btn"
             aria-label="放大"
-            onClick={() => setScale((s) => clampScale(s + 0.25))}
+            onClick={() => zoomAtCenter(1.25)}
           >
             +
           </button>
@@ -270,27 +392,51 @@ function DiagramLightbox({
         </div>
       </div>
       <div
+        ref={stageRef}
+        role="application"
+        aria-label="可缩放拖拽的大图画布"
         className="wiki-diagram-lightbox-stage"
         data-dragging={dragging || undefined}
-        onWheel={(e) => {
-          e.preventDefault();
-          const delta = e.deltaY < 0 ? 0.15 : -0.15;
-          setScale((s) => clampScale(s + delta));
+        onDoubleClick={(e) => {
+          const stage = stageRef.current;
+          if (!stage) return;
+          if (Math.abs(view.scale - 1) > 0.08) {
+            setView({ scale: 1, x: 0, y: 0 });
+            return;
+          }
+          const rect = stage.getBoundingClientRect();
+          const bounds = measureBounds();
+          setView((prev) =>
+            zoomLightboxAroundPoint(
+              prev,
+              2,
+              e.clientX,
+              e.clientY,
+              rect.left + rect.width / 2,
+              rect.top + rect.height / 2,
+              bounds,
+            ),
+          );
         }}
         onPointerDown={(e) => {
           if (e.button !== 0) return;
           e.currentTarget.setPointerCapture(e.pointerId);
           setDragging(true);
-          dragStartRef.current = { x: e.clientX, y: e.clientY, ox: offset.x, oy: offset.y };
+          dragStartRef.current = { x: e.clientX, y: e.clientY, ox: view.x, oy: view.y };
         }}
         onPointerMove={(e) => {
           const start = dragStartRef.current;
           if (!start) return;
-          setOffset({ x: start.ox + (e.clientX - start.x), y: start.oy + (e.clientY - start.y) });
+          const nextX = start.ox + (e.clientX - start.x);
+          const nextY = start.oy + (e.clientY - start.y);
+          const bounds = measureBounds();
+          setView((prev) => clampLightboxView({ ...prev, x: nextX, y: nextY }, bounds));
         }}
         onPointerUp={(e) => {
           if (dragStartRef.current) {
-            e.currentTarget.releasePointerCapture(e.pointerId);
+            if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+              e.currentTarget.releasePointerCapture(e.pointerId);
+            }
             dragStartRef.current = null;
             setDragging(false);
           }
@@ -301,13 +447,18 @@ function DiagramLightbox({
         }}
       >
         <div
+          ref={canvasRef}
           className="wiki-diagram-lightbox-canvas"
-          style={{ transform: `translate3d(${offset.x}px, ${offset.y}px, 0) scale(${scale})` }}
+          style={{
+            transform: `translate3d(${view.x}px, ${view.y}px, 0) scale(${view.scale})`,
+            transformOrigin: "center center",
+            willChange: dragging ? "transform" : undefined,
+          }}
           // biome-ignore lint/security/noDangerouslySetInnerHtml: sanitizeDiagram 按白名单重建并隔离作用域 id
           dangerouslySetInnerHTML={html}
         />
       </div>
-      <p className="wiki-diagram-lightbox-tip">滚轮或 + / − 缩放 · 按住拖拽平移 · Esc 关闭</p>
+      <p className="wiki-diagram-lightbox-tip">滚轮光标锚定缩放 · 双击 2× · 按住拖拽平移 · Esc 关闭</p>
     </div>,
     document.body,
   );

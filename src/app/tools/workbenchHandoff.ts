@@ -235,118 +235,182 @@ export interface CalculatorQueryOverrides {
   version?: AscendTargetVersion | undefined;
 }
 
-export function parseCalculatorQueryParams(params: URLSearchParams): CalculatorQueryOverrides {
-  const out: CalculatorQueryOverrides = {};
+function parseStrictBoundedInt(
+  raw: string | null,
+  min: number,
+  max: number,
+  trim = false,
+): number | undefined {
+  const s = trim ? raw?.trim() : raw;
+  if (!s || !/^\d+$/.test(s)) return undefined;
+  const n = Number(s);
+  return Number.isSafeInteger(n) && n >= min && n <= max ? n : undefined;
+}
 
-  const topo = params.get("topology")?.trim();
-  if (topo === "pd" || topo === "colocated") {
-    out.topology = topo;
-  }
+function parseQueryBoolTri(raw: string | null, trimLower = false): boolean | undefined {
+  const v = trimLower ? raw?.trim().toLowerCase() : raw;
+  if (v === "1" || v === "true") return true;
+  if (v === "0" || v === "false") return false;
+  return undefined;
+}
 
-  const panel = params.get("panel");
-  if (panel === "static" || panel === "script" || panel === "reconcile") {
-    out.subMode = panel;
-  }
+interface QueryFieldCodec<T extends object> {
+  readonly queryKey: string;
+  readonly parse: (params: URLSearchParams, out: T) => void;
+  readonly write: (input: T, next: URLSearchParams) => void;
+}
 
-  const preset = params.get("preset")?.trim();
-  if (preset && ALLOWED_PRESETS.has(preset)) {
-    out.presetId = preset;
-  }
-
-  const rawModelName = params.get("modelName");
-  if (rawModelName !== null) {
-    const safeMn = sanitizeCliModelName(rawModelName);
-    if (safeMn) out.cliModelName = safeMn;
-  }
-
-  const card = params.get("card")?.trim() as AscendCalcCardId | undefined;
-  if (card && ALLOWED_CARDS.has(card)) {
-    out.cardId = card;
-  }
-
-  const precision = params.get("precision")?.trim() as WeightPrecision | undefined;
-  if (precision && ALLOWED_PRECISIONS.has(precision)) {
-    out.weightPrecision = precision;
-  }
-
-  const actDtype = params.get("actDtype")?.trim().toLowerCase();
-  if (actDtype === "fp16" || actDtype === "float16") {
-    out.activationDtype = "float16";
-  } else if (actDtype === "bf16" || actDtype === "bfloat16") {
-    out.activationDtype = "bfloat16";
-  }
-
-  const kv = params.get("kv")?.trim() as KvCacheDtype | undefined;
-  if (kv && ALLOWED_KV_DTYPES.has(kv)) {
-    out.kvCacheDtype = kv;
-  }
-
-  const nzRaw = params.get("nz");
-  if (nzRaw === "0" || nzRaw === "1" || nzRaw === "2") {
-    out.weightNzMode = Number(nzRaw) as 0 | 1 | 2;
-  }
-
-  const parseParallel = (key: string): number | undefined => {
-    const raw = params.get(key);
-    if (!raw || !/^\d+$/.test(raw)) return undefined;
-    const n = Number(raw);
-    return isValidParallelSize(n) ? n : undefined;
+function queryEnumCodec<T extends object, K extends keyof T, V extends string>(
+  queryKey: string,
+  prop: K,
+  allowed: ReadonlySet<V>,
+  opts?: { trim?: boolean; omitOnWrite?: V; writeOnly?: V; shouldWrite?: (input: T) => boolean },
+): QueryFieldCodec<T> {
+  const trim = opts?.trim ?? true;
+  return {
+    queryKey,
+    parse(params, out) {
+      const raw = trim ? params.get(queryKey)?.trim() : params.get(queryKey);
+      if (raw && allowed.has(raw as V)) (out as Record<string, unknown>)[prop as string] = raw;
+    },
+    write(input, next) {
+      if (opts?.shouldWrite && !opts.shouldWrite(input)) return;
+      const val = input[prop] as V | undefined;
+      if (!val || !allowed.has(val)) return;
+      if (opts?.omitOnWrite !== undefined && val === opts.omitOnWrite) return;
+      if (opts?.writeOnly !== undefined && val !== opts.writeOnly) return;
+      next.set(queryKey, val);
+    },
   };
+}
 
-  const tp = parseParallel("tp");
-  const pp = parseParallel("pp");
-  const dp = parseParallel("dp");
-  const pcp = parseParallel("pcp");
-  const dcp = parseParallel("dcp");
-  if (tp !== undefined) out.tpSize = tp;
-  if (pp !== undefined) out.ppSize = pp;
-  if (dp !== undefined) out.dpSize = dp;
-  const dpLocal = parseParallel("dpLocal");
-  if (dpLocal !== undefined && (dp === undefined || (dpLocal <= dp && dp % dpLocal === 0))) {
-    out.dpLocalSize = dpLocal;
-  }
-  if (pcp !== undefined) out.pcpSize = pcp;
-  if (dcp !== undefined) out.dcpSize = dcp;
-
-  const ep = params.get("ep");
-  if (ep === "1" || ep === "true") out.enableEp = true;
-  else if (ep === "0" || ep === "false") out.enableEp = false;
-  const sharedEpDp = params.get("sharedEpDp")?.trim().toLowerCase();
-  if (sharedEpDp === "1" || sharedEpDp === "true") out.enableSharedExpertDp = true;
-  const eplb = params.get("eplb")?.trim().toLowerCase();
-  if (eplb === "1" || eplb === "true") out.enableEplb = true;
-  const eplbRedRaw = params.get("eplbRedundant")?.trim();
-  if (eplbRedRaw && /^\d+$/.test(eplbRedRaw)) {
-    const red = Number(eplbRedRaw);
-    if (Number.isSafeInteger(red) && red >= 1 && red <= 4096) out.numRedundantExperts = red;
-  }
-
-  const uRaw = params.get("u");
-  if (uRaw && /^\d*(?:\.\d+)?$/.test(uRaw)) {
-    const u = Number(uRaw);
-    if (Number.isFinite(u) && u >= 0.1 && u <= 0.99) {
-      out.gpuMemoryUtilization = Number(u.toFixed(4));
-    }
-  }
-
-  const parseBoundedInt = (key: string, min: number, max: number): number | undefined => {
-    const raw = params.get(key);
-    if (!raw || !/^\d+$/.test(raw)) return undefined;
-    const n = Number(raw);
-    return Number.isSafeInteger(n) && n >= min && n <= max ? n : undefined;
+function queryIntCodec<T extends object, K extends keyof T>(
+  queryKey: string,
+  prop: K,
+  min: number,
+  max: number,
+  opts?: { trim?: boolean; writeMode?: "validated" | "trunc" },
+): QueryFieldCodec<T> {
+  const writeMode = opts?.writeMode ?? "validated";
+  return {
+    queryKey,
+    parse(params, out) {
+      const n = parseStrictBoundedInt(params.get(queryKey), min, max, opts?.trim);
+      if (n !== undefined) (out as Record<string, unknown>)[prop as string] = n;
+    },
+    write(input, next) {
+      const v = input[prop] as number | undefined;
+      if (v === undefined) return;
+      if (writeMode === "trunc") {
+        next.set(queryKey, String(Math.trunc(v)));
+      } else if (Number.isSafeInteger(v) && v >= min && v <= max) {
+        next.set(queryKey, String(v));
+      }
+    },
   };
+}
 
-  const bs = parseBoundedInt("bs", 16, 1024);
-  if (bs !== undefined) out.blockSize = bs;
-  const specTokens = parseBoundedInt("specTokens", 1, 64);
-  if (specTokens !== undefined) out.numSpecTokens = specTokens;
-  const rawSpecCfg = params.get("specConfig")?.trim();
-  if (rawSpecCfg && rawSpecCfg.length <= 2048) {
-    try {
-      const cleanSpec = sanitizeSpeculativeConfigRecord(JSON.parse(rawSpecCfg));
-      if (cleanSpec) {
-        out.speculativeConfig = cleanSpec;
-        const cfgSt = cleanSpec.num_speculative_tokens;
+function queryBoolCodec<T extends object, K extends keyof T>(
+  queryKey: string,
+  prop: K,
+  mode: "tri" | "flag",
+  trimLower = false,
+): QueryFieldCodec<T> {
+  return {
+    queryKey,
+    parse(params, out) {
+      const b = parseQueryBoolTri(params.get(queryKey), trimLower);
+      if (mode === "tri" ? b !== undefined : b === true) {
+        (out as Record<string, unknown>)[prop as string] = b;
+      }
+    },
+    write(input, next) {
+      const v = input[prop] as boolean | undefined;
+      if (mode === "tri") {
+        if (v !== undefined) next.set(queryKey, v ? "1" : "0");
+      } else if (v) {
+        next.set(queryKey, "1");
+      }
+    },
+  };
+}
+
+function runQueryCodecsParse<T extends object>(
+  codecs: readonly QueryFieldCodec<T>[],
+  params: URLSearchParams,
+): T {
+  const out = {} as T;
+  for (const codec of codecs) codec.parse(params, out);
+  return out;
+}
+
+function runQueryCodecsWrite<T extends object>(
+  codecs: readonly QueryFieldCodec<T>[],
+  input: T,
+  next: URLSearchParams,
+): URLSearchParams {
+  for (const codec of codecs) codec.write(input, next);
+  return next;
+}
+
+const ALLOWED_CALC_TOPOLOGIES = new Set<"colocated" | "pd">(["colocated", "pd"]);
+const ALLOWED_CALC_SUBMODES = new Set<"static" | "script" | "reconcile">(["static", "script", "reconcile"]);
+
+const CALCULATOR_QUERY_CODECS: readonly QueryFieldCodec<CalculatorQueryOverrides>[] = [
+  queryEnumCodec("topology", "topology", ALLOWED_CALC_TOPOLOGIES, { writeOnly: "pd" }),
+  queryEnumCodec("panel", "subMode", ALLOWED_CALC_SUBMODES, { trim: false, omitOnWrite: "static" }),
+  queryEnumCodec("preset", "presetId", ALLOWED_PRESETS),
+  {
+    queryKey: "modelName",
+    parse(params, out) {
+      const raw = params.get("modelName");
+      const safe = raw !== null ? sanitizeCliModelName(raw) : undefined;
+      if (safe) out.cliModelName = safe;
+    },
+    write(input, next) {
+      const safe = input.cliModelName ? sanitizeCliModelName(input.cliModelName) : undefined;
+      if (safe) next.set("modelName", safe);
+    },
+  },
+  queryEnumCodec("card", "cardId", ALLOWED_CARDS),
+  queryEnumCodec("precision", "weightPrecision", ALLOWED_PRECISIONS),
+  {
+    queryKey: "actDtype",
+    parse(params, out) {
+      const v = params.get("actDtype")?.trim().toLowerCase();
+      if (v === "fp16" || v === "float16") out.activationDtype = "float16";
+      else if (v === "bf16" || v === "bfloat16") out.activationDtype = "bfloat16";
+    },
+    write(input, next) {
+      if (input.activationDtype === "float16") next.set("actDtype", "fp16");
+      else if (input.activationDtype === "bfloat16") next.set("actDtype", "bf16");
+    },
+  },
+  queryEnumCodec("kv", "kvCacheDtype", ALLOWED_KV_DTYPES),
+  {
+    queryKey: "nz",
+    parse(params, out) {
+      const raw = params.get("nz");
+      if (raw === "0" || raw === "1" || raw === "2") out.weightNzMode = Number(raw) as 0 | 1 | 2;
+    },
+    write(input, next) {
+      if (input.weightNzMode === 0 || input.weightNzMode === 1 || input.weightNzMode === 2) {
+        next.set("nz", String(input.weightNzMode));
+      }
+    },
+  },
+  queryIntCodec("bs", "blockSize", 16, 1024),
+  queryIntCodec("specTokens", "numSpecTokens", 1, 64),
+  {
+    queryKey: "specConfig",
+    parse(params, out) {
+      const raw = params.get("specConfig")?.trim();
+      if (!raw || raw.length > 2048) return;
+      try {
+        const clean = sanitizeSpeculativeConfigRecord(JSON.parse(raw));
+        if (!clean) return;
+        out.speculativeConfig = clean;
+        const cfgSt = clean.num_speculative_tokens;
         if (
           out.numSpecTokens === undefined &&
           typeof cfgSt === "number" &&
@@ -356,50 +420,114 @@ export function parseCalculatorQueryParams(params: URLSearchParams): CalculatorQ
         ) {
           out.numSpecTokens = cfgSt;
         }
+      } catch {
+        // Ignore malformed specConfig query param
       }
-    } catch {
-      // Ignore malformed specConfig query param
-    }
-  }
-  const rawMaxLen = params.get("maxLen")?.trim().toLowerCase();
-  if (rawMaxLen === "auto" || rawMaxLen === "-1") {
-    out.autoMaxModelLen = rawMaxLen;
-  } else {
-    const maxLen = parseBoundedInt("maxLen", 1, 1_048_576);
-    if (maxLen !== undefined) out.maxModelLen = maxLen;
-  }
-  const allowLong = params.get("allowLongLen")?.trim().toLowerCase();
-  if (allowLong === "1" || allowLong === "true") {
-    out.allowLongMaxModelLen = true;
-  }
-  const hcclBuff = parseBoundedInt("hcclBuff", 1, 65_536);
-  if (hcclBuff !== undefined) out.hcclBuffsizeMiB = hcclBuff;
-  const batchTokens = parseBoundedInt("batchTokens", 1, 1_048_576);
-  if (batchTokens !== undefined) out.maxNumBatchedTokens = batchTokens;
-  const maxSeqs = parseBoundedInt("maxSeqs", 1, 65_536);
-  if (maxSeqs !== undefined) out.maxNumSeqs = maxSeqs;
-  const prefill = parseBoundedInt("prefill", 1, 1_048_576);
-  if (prefill !== undefined) out.prefillTokens = prefill;
-  const decodeBatch = parseBoundedInt("decodeBatch", 1, 65_536);
-  if (decodeBatch !== undefined) out.decodeBatchSize = decodeBatch;
-  const decodeCtx = parseBoundedInt("decodeCtx", 1, 1_048_576);
-  if (decodeCtx !== undefined) out.decodeContextLen = decodeCtx;
+    },
+    write(input, next) {
+      const clean = input.speculativeConfig
+        ? sanitizeSpeculativeConfigRecord(input.speculativeConfig)
+        : undefined;
+      if (clean) next.set("specConfig", JSON.stringify(clean));
+    },
+  },
+  queryIntCodec("tp", "tpSize", 1, 64),
+  queryIntCodec("pp", "ppSize", 1, 64),
+  queryIntCodec("dp", "dpSize", 1, 64),
+  {
+    queryKey: "dpLocal",
+    parse(params, out) {
+      const dl = parseStrictBoundedInt(params.get("dpLocal"), 1, 64);
+      if (dl !== undefined && (out.dpSize === undefined || (dl <= out.dpSize && out.dpSize % dl === 0))) {
+        out.dpLocalSize = dl;
+      }
+    },
+    write(input, next) {
+      if (input.dpSize === undefined || !isValidParallelSize(input.dpSize)) return;
+      const effTp = input.tpSize !== undefined && isValidParallelSize(input.tpSize) ? input.tpSize : 1;
+      const effPp = input.ppSize !== undefined && isValidParallelSize(input.ppSize) ? input.ppSize : 1;
+      const effPcp = input.pcpSize !== undefined && isValidParallelSize(input.pcpSize) ? input.pcpSize : 1;
+      const dl = input.dpLocalSize;
+      const maxNodeRanks = input.cardId === "a3-die64g" ? 16 : 8;
+      if (
+        dl !== undefined &&
+        Number.isSafeInteger(dl) &&
+        dl >= 1 &&
+        dl <= input.dpSize &&
+        input.dpSize % dl === 0 &&
+        dl * effTp * effPp * effPcp <= maxNodeRanks
+      ) {
+        next.set("dpLocal", String(dl));
+      }
+    },
+  },
+  queryIntCodec("pcp", "pcpSize", 1, 64),
+  queryIntCodec("dcp", "dcpSize", 1, 64),
+  queryBoolCodec("ep", "enableEp", "tri", false),
+  queryBoolCodec("sharedEpDp", "enableSharedExpertDp", "flag", true),
+  queryBoolCodec("eplb", "enableEplb", "flag", true),
+  queryIntCodec("eplbRedundant", "numRedundantExperts", 1, 4096, { trim: true }),
+  {
+    queryKey: "u",
+    parse(params, out) {
+      const raw = params.get("u");
+      if (!raw || !/^\d*(?:\.\d+)?$/.test(raw)) return;
+      const u = Number(raw);
+      if (Number.isFinite(u) && u >= 0.1 && u <= 0.99) out.gpuMemoryUtilization = Number(u.toFixed(4));
+    },
+    write(input, next) {
+      if (input.gpuMemoryUtilization === undefined) return;
+      const fixed2 = Number(input.gpuMemoryUtilization.toFixed(2));
+      next.set(
+        "u",
+        Math.abs(input.gpuMemoryUtilization - fixed2) < 1e-9
+          ? input.gpuMemoryUtilization.toFixed(2)
+          : String(Number(input.gpuMemoryUtilization.toFixed(4))),
+      );
+    },
+  },
+  {
+    queryKey: "maxLen",
+    parse(params, out) {
+      const raw = params.get("maxLen")?.trim().toLowerCase();
+      if (raw === "auto" || raw === "-1") {
+        out.autoMaxModelLen = raw;
+      } else {
+        const n = parseStrictBoundedInt(params.get("maxLen"), 1, 1_048_576);
+        if (n !== undefined) out.maxModelLen = n;
+      }
+    },
+    write(input, next) {
+      if (input.autoMaxModelLen === "auto" || input.autoMaxModelLen === "-1") {
+        next.set("maxLen", input.autoMaxModelLen);
+      } else if (input.maxModelLen !== undefined) {
+        next.set("maxLen", String(Math.trunc(input.maxModelLen)));
+      }
+    },
+  },
+  queryBoolCodec("allowLongLen", "allowLongMaxModelLen", "flag", true),
+  queryIntCodec("hcclBuff", "hcclBuffsizeMiB", 1, 65_536),
+  queryIntCodec("batchTokens", "maxNumBatchedTokens", 1, 1_048_576, { writeMode: "trunc" }),
+  queryIntCodec("maxSeqs", "maxNumSeqs", 1, 65_536, { writeMode: "trunc" }),
+  queryEnumCodec("cudagraph", "cudagraphMode", ALLOWED_CUDAGRAPH_MODES),
+  queryBoolCodec("eager", "enforceEager", "tri", false),
+  queryIntCodec("prefill", "prefillTokens", 1, 1_048_576, { writeMode: "trunc" }),
+  queryIntCodec("decodeBatch", "decodeBatchSize", 1, 65_536, { writeMode: "trunc" }),
+  queryIntCodec("decodeCtx", "decodeContextLen", 1, 1_048_576, { writeMode: "trunc" }),
+  {
+    queryKey: "version",
+    parse(params, out) {
+      const v = params.get("version");
+      if (isAscendTargetVersion(v)) out.version = v;
+    },
+    write(input, next) {
+      if (isAscendTargetVersion(input.version)) next.set("version", input.version);
+    },
+  },
+];
 
-  const cudagraph = params.get("cudagraph")?.trim() as CudaGraphMode | undefined;
-  if (cudagraph && ALLOWED_CUDAGRAPH_MODES.has(cudagraph)) {
-    out.cudagraphMode = cudagraph;
-  }
-
-  const eager = params.get("eager");
-  if (eager === "1" || eager === "true") out.enforceEager = true;
-  else if (eager === "0" || eager === "false") out.enforceEager = false;
-
-  const version = params.get("version");
-  if (isAscendTargetVersion(version)) {
-    out.version = version;
-  }
-
-  return out;
+export function parseCalculatorQueryParams(params: URLSearchParams): CalculatorQueryOverrides {
+  return runQueryCodecsParse(CALCULATOR_QUERY_CODECS, params);
 }
 
 export function buildCalculatorQueryParams(
@@ -409,129 +537,7 @@ export function buildCalculatorQueryParams(
   const next = new URLSearchParams();
   next.set("tab", "calculator");
   preserveWikiBackParams(next, preserve);
-  if (input.topology === "pd") next.set("topology", "pd");
-  if (input.subMode && input.subMode !== "static") next.set("panel", input.subMode);
-  if (input.presetId && ALLOWED_PRESETS.has(input.presetId)) next.set("preset", input.presetId);
-  if (input.cliModelName) {
-    const safeMn = sanitizeCliModelName(input.cliModelName);
-    if (safeMn) next.set("modelName", safeMn);
-  }
-  if (input.cardId && ALLOWED_CARDS.has(input.cardId)) next.set("card", input.cardId);
-  if (input.weightPrecision && ALLOWED_PRECISIONS.has(input.weightPrecision)) {
-    next.set("precision", input.weightPrecision);
-  }
-  if (input.activationDtype === "float16") {
-    next.set("actDtype", "fp16");
-  } else if (input.activationDtype === "bfloat16") {
-    next.set("actDtype", "bf16");
-  }
-  if (input.kvCacheDtype && ALLOWED_KV_DTYPES.has(input.kvCacheDtype)) {
-    next.set("kv", input.kvCacheDtype);
-  }
-  if (input.weightNzMode === 0 || input.weightNzMode === 1 || input.weightNzMode === 2) {
-    next.set("nz", String(input.weightNzMode));
-  }
-  if (
-    input.blockSize !== undefined &&
-    Number.isSafeInteger(input.blockSize) &&
-    input.blockSize >= 16 &&
-    input.blockSize <= 1024
-  ) {
-    next.set("bs", String(input.blockSize));
-  }
-  if (
-    input.numSpecTokens !== undefined &&
-    Number.isSafeInteger(input.numSpecTokens) &&
-    input.numSpecTokens >= 1 &&
-    input.numSpecTokens <= 64
-  ) {
-    next.set("specTokens", String(input.numSpecTokens));
-  }
-  if (input.speculativeConfig) {
-    const cleanSpec = sanitizeSpeculativeConfigRecord(input.speculativeConfig);
-    if (cleanSpec) {
-      next.set("specConfig", JSON.stringify(cleanSpec));
-    }
-  }
-  const effTp = input.tpSize !== undefined && isValidParallelSize(input.tpSize) ? input.tpSize : 1;
-  const effPp = input.ppSize !== undefined && isValidParallelSize(input.ppSize) ? input.ppSize : 1;
-  const effPcp = input.pcpSize !== undefined && isValidParallelSize(input.pcpSize) ? input.pcpSize : 1;
-  if (input.tpSize !== undefined && isValidParallelSize(input.tpSize)) {
-    next.set("tp", String(input.tpSize));
-  }
-  if (input.ppSize !== undefined && isValidParallelSize(input.ppSize)) {
-    next.set("pp", String(input.ppSize));
-  }
-  if (input.dpSize !== undefined && isValidParallelSize(input.dpSize)) {
-    next.set("dp", String(input.dpSize));
-    const explicitDl = input.dpLocalSize;
-    const maxNodeRanks = input.cardId === "a3-die64g" ? 16 : 8;
-    if (
-      explicitDl !== undefined &&
-      Number.isSafeInteger(explicitDl) &&
-      explicitDl >= 1 &&
-      explicitDl <= input.dpSize &&
-      input.dpSize % explicitDl === 0 &&
-      explicitDl * effTp * effPp * effPcp <= maxNodeRanks
-    ) {
-      next.set("dpLocal", String(explicitDl));
-    }
-  }
-  if (input.pcpSize !== undefined && isValidParallelSize(input.pcpSize)) {
-    next.set("pcp", String(input.pcpSize));
-  }
-  if (input.dcpSize !== undefined && isValidParallelSize(input.dcpSize)) {
-    next.set("dcp", String(input.dcpSize));
-  }
-  if (input.enableEp !== undefined) next.set("ep", input.enableEp ? "1" : "0");
-  if (input.enableSharedExpertDp) next.set("sharedEpDp", "1");
-  if (input.enableEplb) next.set("eplb", "1");
-  if (
-    input.numRedundantExperts !== undefined &&
-    Number.isSafeInteger(input.numRedundantExperts) &&
-    input.numRedundantExperts >= 1 &&
-    input.numRedundantExperts <= 4096
-  ) {
-    next.set("eplbRedundant", String(input.numRedundantExperts));
-  }
-  if (input.gpuMemoryUtilization !== undefined) {
-    const fixed2 = Number(input.gpuMemoryUtilization.toFixed(2));
-    next.set(
-      "u",
-      Math.abs(input.gpuMemoryUtilization - fixed2) < 1e-9
-        ? input.gpuMemoryUtilization.toFixed(2)
-        : String(Number(input.gpuMemoryUtilization.toFixed(4))),
-    );
-  }
-  if (input.autoMaxModelLen === "auto" || input.autoMaxModelLen === "-1") {
-    next.set("maxLen", input.autoMaxModelLen);
-  } else if (input.maxModelLen !== undefined) {
-    next.set("maxLen", String(Math.trunc(input.maxModelLen)));
-  }
-  if (input.allowLongMaxModelLen) {
-    next.set("allowLongLen", "1");
-  }
-  if (
-    input.hcclBuffsizeMiB !== undefined &&
-    Number.isSafeInteger(input.hcclBuffsizeMiB) &&
-    input.hcclBuffsizeMiB >= 1 &&
-    input.hcclBuffsizeMiB <= 65_536
-  ) {
-    next.set("hcclBuff", String(input.hcclBuffsizeMiB));
-  }
-  if (input.maxNumBatchedTokens !== undefined) {
-    next.set("batchTokens", String(Math.trunc(input.maxNumBatchedTokens)));
-  }
-  if (input.maxNumSeqs !== undefined) next.set("maxSeqs", String(Math.trunc(input.maxNumSeqs)));
-  if (input.cudagraphMode && ALLOWED_CUDAGRAPH_MODES.has(input.cudagraphMode)) {
-    next.set("cudagraph", input.cudagraphMode);
-  }
-  if (input.enforceEager !== undefined) next.set("eager", input.enforceEager ? "1" : "0");
-  if (input.prefillTokens !== undefined) next.set("prefill", String(Math.trunc(input.prefillTokens)));
-  if (input.decodeBatchSize !== undefined) next.set("decodeBatch", String(Math.trunc(input.decodeBatchSize)));
-  if (input.decodeContextLen !== undefined) next.set("decodeCtx", String(Math.trunc(input.decodeContextLen)));
-  if (isAscendTargetVersion(input.version)) next.set("version", input.version);
-  return next;
+  return runQueryCodecsWrite(CALCULATOR_QUERY_CODECS, input, next);
 }
 
 export interface ToolsBackTarget {
@@ -654,33 +660,46 @@ export interface CalculatorScriptHandoffPayload {
   readonly sourceLabel: string;
 }
 
-export function createWorkbenchHandoffStore() {
-  let doctorSeq = 0;
-  let reconcileSeq = 0;
-  let troubleshootSeq = 0;
-  let knobsSeq = 0;
-  let calculatorConfigSeq = 0;
-  let calculatorScriptSeq = 0;
-  let doctorPayload: DoctorHandoffPayload | null = null;
-  let reconcilePayload: ReconcileHandoffPayload | null = null;
-  let troubleshootPayload: TroubleshootHandoffPayload | null = null;
-  let knobsPayload: KnobsHandoffPayload | null = null;
-  let calculatorConfigPayload: CalculatorConfigHandoffPayload | null = null;
-  let calculatorScriptPayload: CalculatorScriptHandoffPayload | null = null;
-  const listeners = new Set<() => void>();
+function createHandoffChannel<T extends { readonly seq: number }>(notify: () => void) {
+  let seq = 0;
+  let payload: T | null = null;
+  return {
+    get: () => payload,
+    send(input: Omit<T, "seq">): T {
+      seq += 1;
+      payload = { ...input, seq } as T;
+      notify();
+      return payload;
+    },
+    consume(lastConsumedSeq = 0): T | null {
+      if (!payload || payload.seq <= lastConsumedSeq) return null;
+      const next = payload;
+      payload = null;
+      return next;
+    },
+  };
+}
 
+export function createWorkbenchHandoffStore() {
+  const listeners = new Set<() => void>();
   const notify = () => {
     for (const listener of listeners) listener();
   };
+  const doctor = createHandoffChannel<DoctorHandoffPayload>(notify);
+  const reconcile = createHandoffChannel<ReconcileHandoffPayload>(notify);
+  const troubleshoot = createHandoffChannel<TroubleshootHandoffPayload>(notify);
+  const knobs = createHandoffChannel<KnobsHandoffPayload>(notify);
+  const calculatorConfig = createHandoffChannel<CalculatorConfigHandoffPayload>(notify);
+  const calculatorScript = createHandoffChannel<CalculatorScriptHandoffPayload>(notify);
 
   return {
     getState: () => ({
-      doctorPayload,
-      reconcilePayload,
-      troubleshootPayload,
-      knobsPayload,
-      calculatorConfigPayload,
-      calculatorScriptPayload,
+      doctorPayload: doctor.get(),
+      reconcilePayload: reconcile.get(),
+      troubleshootPayload: troubleshoot.get(),
+      knobsPayload: knobs.get(),
+      calculatorConfigPayload: calculatorConfig.get(),
+      calculatorScriptPayload: calculatorScript.get(),
     }),
     subscribe: (listener: () => void) => {
       listeners.add(listener);
@@ -688,82 +707,18 @@ export function createWorkbenchHandoffStore() {
         listeners.delete(listener);
       };
     },
-    sendToDoctor(input: Omit<DoctorHandoffPayload, "seq">): DoctorHandoffPayload {
-      doctorSeq += 1;
-      doctorPayload = { ...input, seq: doctorSeq };
-      notify();
-      return doctorPayload;
-    },
-    consumeDoctor(lastConsumedSeq = 0): DoctorHandoffPayload | null {
-      if (!doctorPayload || doctorPayload.seq <= lastConsumedSeq) return null;
-      const next = doctorPayload;
-      doctorPayload = null;
-      return next;
-    },
-    sendToReconcile(input: Omit<ReconcileHandoffPayload, "seq">): ReconcileHandoffPayload {
-      reconcileSeq += 1;
-      reconcilePayload = { ...input, seq: reconcileSeq };
-      notify();
-      return reconcilePayload;
-    },
-    consumeReconcile(lastConsumedSeq = 0): ReconcileHandoffPayload | null {
-      if (!reconcilePayload || reconcilePayload.seq <= lastConsumedSeq) return null;
-      const next = reconcilePayload;
-      reconcilePayload = null;
-      return next;
-    },
-    sendToTroubleshoot(input: Omit<TroubleshootHandoffPayload, "seq">): TroubleshootHandoffPayload {
-      troubleshootSeq += 1;
-      troubleshootPayload = { ...input, seq: troubleshootSeq };
-      notify();
-      return troubleshootPayload;
-    },
-    consumeTroubleshoot(lastConsumedSeq = 0): TroubleshootHandoffPayload | null {
-      if (!troubleshootPayload || troubleshootPayload.seq <= lastConsumedSeq) return null;
-      const next = troubleshootPayload;
-      troubleshootPayload = null;
-      return next;
-    },
-    sendToKnobs(input: Omit<KnobsHandoffPayload, "seq">): KnobsHandoffPayload {
-      knobsSeq += 1;
-      knobsPayload = { ...input, seq: knobsSeq };
-      notify();
-      return knobsPayload;
-    },
-    consumeKnobs(lastConsumedSeq = 0): KnobsHandoffPayload | null {
-      if (!knobsPayload || knobsPayload.seq <= lastConsumedSeq) return null;
-      const next = knobsPayload;
-      knobsPayload = null;
-      return next;
-    },
-    sendToCalculatorConfig(
-      input: Omit<CalculatorConfigHandoffPayload, "seq">,
-    ): CalculatorConfigHandoffPayload {
-      calculatorConfigSeq += 1;
-      calculatorConfigPayload = { ...input, seq: calculatorConfigSeq };
-      notify();
-      return calculatorConfigPayload;
-    },
-    consumeCalculatorConfig(lastConsumedSeq = 0): CalculatorConfigHandoffPayload | null {
-      if (!calculatorConfigPayload || calculatorConfigPayload.seq <= lastConsumedSeq) return null;
-      const next = calculatorConfigPayload;
-      calculatorConfigPayload = null;
-      return next;
-    },
-    sendToCalculatorScript(
-      input: Omit<CalculatorScriptHandoffPayload, "seq">,
-    ): CalculatorScriptHandoffPayload {
-      calculatorScriptSeq += 1;
-      calculatorScriptPayload = { ...input, seq: calculatorScriptSeq };
-      notify();
-      return calculatorScriptPayload;
-    },
-    consumeCalculatorScript(lastConsumedSeq = 0): CalculatorScriptHandoffPayload | null {
-      if (!calculatorScriptPayload || calculatorScriptPayload.seq <= lastConsumedSeq) return null;
-      const next = calculatorScriptPayload;
-      calculatorScriptPayload = null;
-      return next;
-    },
+    sendToDoctor: doctor.send,
+    consumeDoctor: doctor.consume,
+    sendToReconcile: reconcile.send,
+    consumeReconcile: reconcile.consume,
+    sendToTroubleshoot: troubleshoot.send,
+    consumeTroubleshoot: troubleshoot.consume,
+    sendToKnobs: knobs.send,
+    consumeKnobs: knobs.consume,
+    sendToCalculatorConfig: calculatorConfig.send,
+    consumeCalculatorConfig: calculatorConfig.consume,
+    sendToCalculatorScript: calculatorScript.send,
+    consumeCalculatorScript: calculatorScript.consume,
   };
 }
 
@@ -861,16 +816,35 @@ function clampSliceBoundsCodePointSafe(str: string, start: number, end: number):
   return [s, Math.max(s, e)];
 }
 
-export function encodeDoctorCommandParam(text: string): string {
-  if (hasInvalidDoctorCommandChars(text)) {
-    throw new RangeError("Doctor command parameter contains disallowed NUL or lone surrogate character.");
-  }
-  const bytes = new TextEncoder().encode(text);
+function bytesToBase64Url(bytes: Uint8Array): string {
   let binary = "";
   for (let i = 0; i < bytes.length; i += 1) {
     binary += String.fromCharCode(bytes[i]!);
   }
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function base64UrlToBytes(encoded: string): Uint8Array | null {
+  if (!encoded || !/^[A-Za-z0-9_-]+$/.test(encoded) || encoded.length % 4 === 1) return null;
+  const padLen = (4 - (encoded.length % 4)) % 4;
+  const b64 = `${encoded.replace(/-/g, "+").replace(/_/g, "/")}${"=".repeat(padLen)}`;
+  try {
+    const binary = atob(b64);
+    const out = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) {
+      out[i] = binary.charCodeAt(i);
+    }
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+export function encodeDoctorCommandParam(text: string): string {
+  if (hasInvalidDoctorCommandChars(text)) {
+    throw new RangeError("Doctor command parameter contains disallowed NUL or lone surrogate character.");
+  }
+  return bytesToBase64Url(new TextEncoder().encode(text));
 }
 
 export function decodeDoctorCommandParam(
@@ -879,15 +853,9 @@ export function decodeDoctorCommandParam(
 ): string | null {
   const trimmed = encoded.trim();
   if (!trimmed || trimmed.length > maxEncodedChars) return null;
-  if (!/^[A-Za-z0-9_-]+$/.test(trimmed) || trimmed.length % 4 === 1) return null;
-  const padLen = (4 - (trimmed.length % 4)) % 4;
-  const b64 = `${trimmed.replace(/-/g, "+").replace(/_/g, "/")}${"=".repeat(padLen)}`;
+  const bytes = base64UrlToBytes(trimmed);
+  if (!bytes) return null;
   try {
-    const binary = atob(b64);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i += 1) {
-      bytes[i] = binary.charCodeAt(i);
-    }
     const decoded = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
     const cleaned = stripBoundedHtmlComments(
       stripDiagnosticControlAndInvisibleChars(stripTerminalControlSequences(decoded)),
@@ -922,27 +890,28 @@ export interface DoctorQueryOverrides {
   sharedDecodeCommand?: string | undefined;
 }
 
+const DOCTOR_TRAIT_BOOL_KEYS = ["isMoe", "useMla", "sfaDcpReplicatedIndexer", "hasKda"] as const;
+
+const DOCTOR_TRAIT_INT_LIMITS = [
+  ["numExperts", 16_384],
+  ["numExpertsPerTok", 1_024],
+  ["numAttentionHeads", 4_096],
+  ["numKvHeads", 4_096],
+  ["headDim", 4_096],
+  ["linearNumHeads", 65_536],
+] as const;
+
 function sanitizeDoctorTraitOverride(raw: unknown): DoctorModelTraitOverride | undefined {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
   const r = raw as Record<string, unknown>;
   const out: DoctorModelTraitOverride = {};
-  if (typeof r.isMoe === "boolean") out.isMoe = r.isMoe;
-  if (typeof r.useMla === "boolean") out.useMla = r.useMla;
-  if (typeof r.sfaDcpReplicatedIndexer === "boolean") {
-    out.sfaDcpReplicatedIndexer = r.sfaDcpReplicatedIndexer;
+  for (const key of DOCTOR_TRAIT_BOOL_KEYS) {
+    if (typeof r[key] === "boolean") out[key] = r[key];
   }
-  const posInt = (v: unknown, max: number): number | undefined =>
-    typeof v === "number" && Number.isSafeInteger(v) && v >= 1 && v <= max ? v : undefined;
-  const ne = posInt(r.numExperts, 16_384);
-  if (ne !== undefined) out.numExperts = ne;
-  const nept = posInt(r.numExpertsPerTok, 1_024);
-  if (nept !== undefined) out.numExpertsPerTok = nept;
-  const nah = posInt(r.numAttentionHeads, 4_096);
-  if (nah !== undefined) out.numAttentionHeads = nah;
-  const nkvh = posInt(r.numKvHeads, 4_096);
-  if (nkvh !== undefined) out.numKvHeads = nkvh;
-  const hd = posInt(r.headDim, 4_096);
-  if (hd !== undefined) out.headDim = hd;
+  for (const [key, max] of DOCTOR_TRAIT_INT_LIMITS) {
+    const v = r[key];
+    if (typeof v === "number" && Number.isSafeInteger(v) && v >= 1 && v <= max) out[key] = v;
+  }
   if (
     typeof r.modelType === "string" &&
     r.modelType.trim().length > 0 &&
@@ -951,9 +920,6 @@ function sanitizeDoctorTraitOverride(raw: unknown): DoctorModelTraitOverride | u
   ) {
     out.modelType = r.modelType.trim();
   }
-  if (typeof r.hasKda === "boolean") out.hasKda = r.hasKda;
-  const lnh = posInt(r.linearNumHeads, 65_536);
-  if (lnh !== undefined) out.linearNumHeads = lnh;
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
@@ -987,83 +953,66 @@ export function matchExactDoctorPresetId(input: {
   return singlePool.find((p) => p.command === input.commandText)?.id;
 }
 
+const DOCTOR_QUERY_CODECS: readonly QueryFieldCodec<DoctorQueryOverrides>[] = [
+  queryEnumCodec("topology", "topology", ALLOWED_DOCTOR_TOPOLOGIES),
+  queryEnumCodec("preset", "presetId", ALLOWED_DOCTOR_PRESETS),
+  queryEnumCodec("hw", "hardwareFamily", ALLOWED_HARDWARE_FAMILIES),
+  queryEnumCodec("dhw", "decodeHardwareFamily", ALLOWED_HARDWARE_FAMILIES, {
+    shouldWrite: (input) => input.topology === "pd",
+  }),
+  queryEnumCodec("ver", "version", ALLOWED_RULE_VERSIONS),
+  queryEnumCodec("fromVer", "fromVersion", ALLOWED_UPGRADE_FROM_VERSIONS),
+  queryEnumCodec("hint", "modelHint", ALLOWED_DOCTOR_HINTS),
+  queryBoolCodec("roce", "crossNodeRoce", "tri", true),
+];
+
+function decodeSafeDoctorCmdParam(raw: string | null): string | null {
+  if (raw === null) return null;
+  const decoded = decodeDoctorCommandParam(raw);
+  if (decoded === null) return null;
+  const safe = sanitizeDiagnosticText(stripTerminalControlSequences(decoded)).sanitized;
+  return safe.trim() ? safe : null;
+}
+
 export function parseDoctorQueryParams(
   params: URLSearchParams,
   fullUrlLength?: number,
 ): DoctorQueryOverrides {
-  const out: DoctorQueryOverrides = {};
-  const topology = params.get("topology")?.trim() as "single" | "pd" | undefined;
-  if (topology && ALLOWED_DOCTOR_TOPOLOGIES.has(topology)) out.topology = topology;
-
-  const preset = params.get("preset")?.trim();
-  if (preset && ALLOWED_DOCTOR_PRESETS.has(preset)) out.presetId = preset;
-
-  const hw = params.get("hw")?.trim() as AscendFamily | undefined;
-  if (hw && ALLOWED_HARDWARE_FAMILIES.has(hw)) out.hardwareFamily = hw;
-
-  const dhw = params.get("dhw")?.trim() as AscendFamily | undefined;
-  if (dhw && ALLOWED_HARDWARE_FAMILIES.has(dhw)) out.decodeHardwareFamily = dhw;
-
-  const ver = params.get("ver")?.trim() as AscendTargetVersion | undefined;
-  if (ver && ALLOWED_RULE_VERSIONS.has(ver)) out.version = ver;
-
-  const fromVer = params.get("fromVer")?.trim() as LegacyUpgradeFromVersion | undefined;
-  if (fromVer && ALLOWED_UPGRADE_FROM_VERSIONS.has(fromVer)) out.fromVersion = fromVer;
-
-  const hint = params.get("hint")?.trim() as DoctorModelHintKey | undefined;
-  if (hint && ALLOWED_DOCTOR_HINTS.has(hint)) out.modelHint = hint;
-
-  const roce = params.get("roce")?.trim().toLowerCase();
-  if (roce === "1" || roce === "true") out.crossNodeRoce = true;
-  else if (roce === "0" || roce === "false") out.crossNodeRoce = false;
-
+  const out = runQueryCodecsParse(DOCTOR_QUERY_CODECS, params);
   const withinShareBudget =
     (fullUrlLength === undefined || fullUrlLength <= MAX_WORKBENCH_SHARE_URL_CHARS) &&
     params.toString().length <= MAX_WORKBENCH_SHARE_URL_CHARS;
+  if (!withinShareBudget) return out;
 
-  if (withinShareBudget) {
-    const rawMid = params.get("mid")?.trim();
-    if (rawMid && ALLOWED_PRESETS.has(rawMid)) {
-      out.sharedModelId = rawMid;
-    }
-    const rawTraits = params.get("traits");
-    if (rawTraits !== null) {
-      const decodedTraits = decodeDoctorCommandParam(rawTraits, 512);
-      if (decodedTraits) {
-        try {
-          const parsedTraits = sanitizeDoctorTraitOverride(JSON.parse(decodedTraits));
-          if (parsedTraits) out.sharedTraitOverride = parsedTraits;
-        } catch {
-          // Ignore malformed traits param
-        }
+  const rawMid = params.get("mid")?.trim();
+  if (rawMid && ALLOWED_PRESETS.has(rawMid)) out.sharedModelId = rawMid;
+
+  const rawTraits = params.get("traits");
+  if (rawTraits !== null) {
+    const decodedTraits = decodeDoctorCommandParam(rawTraits, 512);
+    if (decodedTraits) {
+      try {
+        const parsedTraits = sanitizeDoctorTraitOverride(JSON.parse(decodedTraits));
+        if (parsedTraits) out.sharedTraitOverride = parsedTraits;
+      } catch {
+        // Ignore malformed traits param
       }
     }
-    const rawPcmd = params.get("pcmd");
-    const rawDcmd = params.get("dcmd");
-    if (rawPcmd !== null && rawDcmd !== null) {
-      const pcmd = decodeDoctorCommandParam(rawPcmd);
-      const dcmd = decodeDoctorCommandParam(rawDcmd);
-      if (pcmd !== null && dcmd !== null) {
-        const safePcmd = sanitizeDiagnosticText(stripTerminalControlSequences(pcmd)).sanitized;
-        const safeDcmd = sanitizeDiagnosticText(stripTerminalControlSequences(dcmd)).sanitized;
-        if (safePcmd.trim() && safeDcmd.trim()) {
-          out.sharedPrefillCommand = safePcmd;
-          out.sharedDecodeCommand = safeDcmd;
-          if (!out.topology) out.topology = "pd";
-        }
-      }
-    } else {
-      const rawCmd = params.get("cmd");
-      if (rawCmd !== null) {
-        const cmd = decodeDoctorCommandParam(rawCmd);
-        if (cmd !== null) {
-          const safeCmd = sanitizeDiagnosticText(stripTerminalControlSequences(cmd)).sanitized;
-          if (safeCmd.trim()) {
-            out.sharedCommand = safeCmd;
-            if (!out.topology) out.topology = "single";
-          }
-        }
-      }
+  }
+
+  if (params.has("pcmd") && params.has("dcmd")) {
+    const safePcmd = decodeSafeDoctorCmdParam(params.get("pcmd"));
+    const safeDcmd = decodeSafeDoctorCmdParam(params.get("dcmd"));
+    if (safePcmd !== null && safeDcmd !== null) {
+      out.sharedPrefillCommand = safePcmd;
+      out.sharedDecodeCommand = safeDcmd;
+      if (!out.topology) out.topology = "pd";
+    }
+  } else {
+    const safeCmd = decodeSafeDoctorCmdParam(params.get("cmd"));
+    if (safeCmd !== null) {
+      out.sharedCommand = safeCmd;
+      if (!out.topology) out.topology = "single";
     }
   }
   return out;
@@ -1081,25 +1030,7 @@ export function buildDoctorQueryParams(
   const next = new URLSearchParams();
   next.set("tab", "doctor");
   preserveWikiBackParams(next, preserve);
-  if (input.topology && ALLOWED_DOCTOR_TOPOLOGIES.has(input.topology)) next.set("topology", input.topology);
-  if (input.presetId && ALLOWED_DOCTOR_PRESETS.has(input.presetId)) next.set("preset", input.presetId);
-  if (input.hardwareFamily && ALLOWED_HARDWARE_FAMILIES.has(input.hardwareFamily)) {
-    next.set("hw", input.hardwareFamily);
-  }
-  if (
-    input.topology === "pd" &&
-    input.decodeHardwareFamily &&
-    ALLOWED_HARDWARE_FAMILIES.has(input.decodeHardwareFamily)
-  ) {
-    next.set("dhw", input.decodeHardwareFamily);
-  }
-  if (input.version && ALLOWED_RULE_VERSIONS.has(input.version)) next.set("ver", input.version);
-  if (input.fromVersion && ALLOWED_UPGRADE_FROM_VERSIONS.has(input.fromVersion)) {
-    next.set("fromVer", input.fromVersion);
-  }
-  if (input.modelHint && ALLOWED_DOCTOR_HINTS.has(input.modelHint)) next.set("hint", input.modelHint);
-  if (input.crossNodeRoce !== undefined) next.set("roce", input.crossNodeRoce ? "1" : "0");
-  return next;
+  return runQueryCodecsWrite(DOCTOR_QUERY_CODECS, input, next);
 }
 
 export type DoctorShareLinkResult =
@@ -1114,6 +1045,61 @@ export type DoctorShareLinkResult =
       ok: false;
       reason: string;
     };
+
+interface DoctorCommandValidationMessages {
+  emptyRaw: string;
+  invalidRaw: string;
+  overMaxRaw: (len: number) => string;
+  emptySanitized?: string;
+  invalidSanitized: string;
+  overMaxSanitized: (len: number) => string;
+}
+
+function validateAndSanitizeDoctorCommands(
+  rawInputs: readonly string[],
+  opts: {
+    trimSanitized?: boolean;
+    checkPostNeutralization?: boolean;
+    messages: DoctorCommandValidationMessages;
+  },
+): { ok: true; sanitized: string[]; redactionCount: number } | { ok: false; reason: string } {
+  const { messages, trimSanitized = false, checkPostNeutralization = false } = opts;
+  const stripped = rawInputs.map((s) => stripTerminalControlSequences(s));
+  for (const raw of stripped) {
+    if (!raw.trim()) return { ok: false, reason: messages.emptyRaw };
+  }
+  for (const raw of stripped) {
+    if (hasInvalidDoctorCommandChars(raw)) return { ok: false, reason: messages.invalidRaw };
+  }
+  for (const raw of stripped) {
+    const len = measureMaxCharOrUtf8Bytes(raw);
+    if (len > MAX_DOCTOR_COMMAND_CHARS) return { ok: false, reason: messages.overMaxRaw(len) };
+  }
+  const results = stripped.map((raw) => sanitizeDiagnosticText(raw));
+  const sanitized = results.map((r) => (trimSanitized ? r.sanitized.trim() : r.sanitized));
+  for (const cmd of sanitized) {
+    if (!cmd.trim() || !stripBoundedHtmlComments(cmd).trim()) {
+      return { ok: false, reason: messages.emptySanitized ?? messages.emptyRaw };
+    }
+  }
+  for (const cmd of sanitized) {
+    if (hasInvalidDoctorCommandChars(cmd)) return { ok: false, reason: messages.invalidSanitized };
+  }
+  for (const cmd of sanitized) {
+    const wireLen = measureMaxCharOrUtf8Bytes(cmd);
+    const effectiveLen = checkPostNeutralization
+      ? Math.max(wireLen, measurePostNeutralizationLength(cmd, true))
+      : wireLen;
+    if (effectiveLen > MAX_DOCTOR_COMMAND_CHARS) {
+      return { ok: false, reason: messages.overMaxSanitized(effectiveLen) };
+    }
+  }
+  return {
+    ok: true,
+    sanitized,
+    redactionCount: results.reduce((sum, r) => sum + r.redactionCount, 0),
+  };
+}
 
 export function buildDoctorShareLink(
   input: {
@@ -1170,96 +1156,40 @@ export function buildDoctorShareLink(
   let redactionCount = 0;
   if (!matchedPresetId) {
     params.delete("preset");
-    if (input.topology === "pd") {
-      const rawPre = stripTerminalControlSequences(input.prefillCommandText ?? "");
-      const rawDec = stripTerminalControlSequences(input.decodeCommandText ?? "");
-      if (!rawPre.trim() || !rawDec.trim()) {
-        return {
-          ok: false,
-          reason: "P/D 双实例联检需同时填写 Prefill 与 Decode 启动命令后再复制体检分享链接。",
-        };
-      }
-      if (hasInvalidDoctorCommandChars(rawPre) || hasInvalidDoctorCommandChars(rawDec)) {
-        return {
-          ok: false,
-          reason: "启动命令包含非法控制字符（NUL 或孤立 UTF-16 代理项），已拒绝生成分享链接。",
-        };
-      }
-      if (
-        measureMaxCharOrUtf8Bytes(rawPre) > MAX_DOCTOR_COMMAND_CHARS ||
-        measureMaxCharOrUtf8Bytes(rawDec) > MAX_DOCTOR_COMMAND_CHARS
-      ) {
-        return {
-          ok: false,
-          reason: `启动命令超过长度上限（${MAX_DOCTOR_COMMAND_CHARS} 字符），为避免截断改变体检结论，已拒绝生成分享链接。`,
-        };
-      }
-      const sanPre = sanitizeDiagnosticText(rawPre);
-      const sanDec = sanitizeDiagnosticText(rawDec);
-      if (
-        !sanPre.sanitized.trim() ||
-        !sanDec.sanitized.trim() ||
-        !stripBoundedHtmlComments(sanPre.sanitized).trim() ||
-        !stripBoundedHtmlComments(sanDec.sanitized).trim()
-      ) {
-        return {
-          ok: false,
-          reason: "P/D 双实例联检需同时填写 Prefill 与 Decode 启动命令后再复制体检分享链接。",
-        };
-      }
-      if (hasInvalidDoctorCommandChars(sanPre.sanitized) || hasInvalidDoctorCommandChars(sanDec.sanitized)) {
-        return {
-          ok: false,
-          reason: "脱敏后命令包含非法控制字符（NUL 或孤立 UTF-16 代理项），已拒绝生成分享链接。",
-        };
-      }
-      if (
-        measureMaxCharOrUtf8Bytes(sanPre.sanitized) > MAX_DOCTOR_COMMAND_CHARS ||
-        measureMaxCharOrUtf8Bytes(sanDec.sanitized) > MAX_DOCTOR_COMMAND_CHARS
-      ) {
-        return {
-          ok: false,
-          reason: `脱敏后命令超过长度上限（${MAX_DOCTOR_COMMAND_CHARS} 字符），已拒绝生成分享链接。`,
-        };
-      }
-      redactionCount = sanPre.redactionCount + sanDec.redactionCount;
-      params.set("pcmd", encodeDoctorCommandParam(sanPre.sanitized));
-      params.set("dcmd", encodeDoctorCommandParam(sanDec.sanitized));
+    const isPd = input.topology === "pd";
+    const validated = validateAndSanitizeDoctorCommands(
+      isPd ? [input.prefillCommandText ?? "", input.decodeCommandText ?? ""] : [input.commandText],
+      {
+        messages: isPd
+          ? {
+              emptyRaw: "P/D 双实例联检需同时填写 Prefill 与 Decode 启动命令后再复制体检分享链接。",
+              invalidRaw: "启动命令包含非法控制字符（NUL 或孤立 UTF-16 代理项），已拒绝生成分享链接。",
+              overMaxRaw: () =>
+                `启动命令超过长度上限（${MAX_DOCTOR_COMMAND_CHARS} 字符），为避免截断改变体检结论，已拒绝生成分享链接。`,
+              invalidSanitized:
+                "脱敏后命令包含非法控制字符（NUL 或孤立 UTF-16 代理项），已拒绝生成分享链接。",
+              overMaxSanitized: () =>
+                `脱敏后命令超过长度上限（${MAX_DOCTOR_COMMAND_CHARS} 字符），已拒绝生成分享链接。`,
+            }
+          : {
+              emptyRaw: "当前启动命令为空，请先输入 vllm serve 命令后再复制体检分享链接。",
+              invalidRaw: "当前启动命令包含非法控制字符（NUL 或孤立 UTF-16 代理项），已拒绝生成分享链接。",
+              overMaxRaw: (len) =>
+                `当前命令长度为 ${len}，超过单次体检上限（${MAX_DOCTOR_COMMAND_CHARS}），拒绝截断生成链接。`,
+              invalidSanitized:
+                "脱敏后命令包含非法控制字符（NUL 或孤立 UTF-16 代理项），已拒绝生成分享链接。",
+              overMaxSanitized: () =>
+                `脱敏后命令超过上限（${MAX_DOCTOR_COMMAND_CHARS} 字符），已拒绝生成分享链接。`,
+            },
+      },
+    );
+    if (!validated.ok) return validated;
+    redactionCount = validated.redactionCount;
+    if (isPd) {
+      params.set("pcmd", encodeDoctorCommandParam(validated.sanitized[0]!));
+      params.set("dcmd", encodeDoctorCommandParam(validated.sanitized[1]!));
     } else {
-      const rawCmd = stripTerminalControlSequences(input.commandText);
-      if (!rawCmd.trim()) {
-        return { ok: false, reason: "当前启动命令为空，请先输入 vllm serve 命令后再复制体检分享链接。" };
-      }
-      if (hasInvalidDoctorCommandChars(rawCmd)) {
-        return {
-          ok: false,
-          reason: "当前启动命令包含非法控制字符（NUL 或孤立 UTF-16 代理项），已拒绝生成分享链接。",
-        };
-      }
-      if (measureMaxCharOrUtf8Bytes(rawCmd) > MAX_DOCTOR_COMMAND_CHARS) {
-        return {
-          ok: false,
-          reason: `当前命令长度为 ${measureMaxCharOrUtf8Bytes(rawCmd)}，超过单次体检上限（${MAX_DOCTOR_COMMAND_CHARS}），拒绝截断生成链接。`,
-        };
-      }
-      const san = sanitizeDiagnosticText(rawCmd);
-      if (!san.sanitized.trim() || !stripBoundedHtmlComments(san.sanitized).trim()) {
-        return { ok: false, reason: "当前启动命令为空，请先输入 vllm serve 命令后再复制体检分享链接。" };
-      }
-      if (hasInvalidDoctorCommandChars(san.sanitized)) {
-        return {
-          ok: false,
-          reason: "脱敏后命令包含非法控制字符（NUL 或孤立 UTF-16 代理项），已拒绝生成分享链接。",
-        };
-      }
-      if (measureMaxCharOrUtf8Bytes(san.sanitized) > MAX_DOCTOR_COMMAND_CHARS) {
-        return {
-          ok: false,
-          reason: `脱敏后命令超过上限（${MAX_DOCTOR_COMMAND_CHARS} 字符），已拒绝生成分享链接。`,
-        };
-      }
-      redactionCount = san.redactionCount;
-      params.set("cmd", encodeDoctorCommandParam(san.sanitized));
+      params.set("cmd", encodeDoctorCommandParam(validated.sanitized[0]!));
     }
   }
 
@@ -1276,7 +1206,45 @@ export function buildDoctorShareLink(
   return { ok: true, url, params, redactionCount, usesPresetOnly: Boolean(matchedPresetId) };
 }
 
-export const TROUBLESHOOT_SHARE_QUERY_KEYS = ["panel", "fixture", "scenario", "step"] as const;
+export const TROUBLESHOOT_SHARE_QUERY_KEYS = [
+  "panel",
+  "fixture",
+  "scenario",
+  "step",
+  "ghost",
+  "zoom",
+  "ver",
+  "soc",
+  "err",
+  "model",
+  "rank",
+  "line",
+  "cap",
+] as const;
+
+export const TROUBLESHOOT_CAPSULE_PREFIX = "v2_" as const;
+export const MAX_TROUBLESHOOT_CAPSULE_CHARS = 256;
+const ALLOWED_TIMELINE_ZOOMS = new Set<1 | 2 | 4>([1, 2, 4]);
+const SAFE_ERR_TAG_RE = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,47}$/;
+const SAFE_MODEL_TAG_RE = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,47}$/;
+
+function sanitizeTroubleshootTag(raw: string | null | undefined, re: RegExp): string | undefined {
+  const clean = stripTerminalControlSequences(raw ?? "").trim();
+  if (!clean || !re.test(clean)) return undefined;
+  if (sanitizeDiagnosticText(clean).redactionCount > 0) return undefined;
+  return clean;
+}
+
+export function computeCrc16Ccitt(bytes: Uint8Array): number {
+  let crc = 0xffff;
+  for (let i = 0; i < bytes.length; i += 1) {
+    crc ^= (bytes[i]! & 0xff) << 8;
+    for (let bit = 0; bit < 8; bit += 1) {
+      crc = (crc & 0x8000) !== 0 ? ((crc << 1) ^ 0x1021) & 0xffff : (crc << 1) & 0xffff;
+    }
+  }
+  return crc;
+}
 
 export function hasExplicitTroubleshootQueryParams(params?: URLSearchParams): boolean {
   if (!params) return false;
@@ -1292,52 +1260,300 @@ export interface TroubleshootQueryOverrides {
   fixtureId?: string | undefined;
   scenarioId?: TimelineScenarioId | undefined;
   step?: number | undefined;
+  ghost?: boolean | undefined;
+  zoom?: 1 | 2 | 4 | undefined;
+  ver?: AscendTargetVersion | undefined;
+  soc?: AscendFamily | undefined;
+  err?: string | undefined;
+  model?: string | undefined;
+  rank?: number | undefined;
+  line?: number | undefined;
+}
+
+type TroubleshootCapsuleRecord = Partial<Record<string, unknown>>;
+
+interface TroubleshootFieldCodec {
+  readonly prop: keyof TroubleshootQueryOverrides;
+  readonly queryKey: string;
+  readonly capsuleKey: string;
+  readonly inShareHeader?: true;
+  readonly normalize: (raw: unknown) => unknown;
+  readonly parseQuery: (raw: string | null, out: TroubleshootQueryOverrides) => void;
+  readonly writeQuery: (norm: TroubleshootQueryOverrides, next: URLSearchParams) => void;
+  readonly toCapsule: (val: unknown) => unknown;
+  readonly fromCapsule: (raw: unknown) => unknown;
+}
+
+const tsEnumCodec = <K extends keyof TroubleshootQueryOverrides, V extends string>(
+  prop: K,
+  queryKey: string,
+  capsuleKey: string,
+  allowed: ReadonlySet<V>,
+  inShareHeader?: true,
+): TroubleshootFieldCodec => ({
+  prop,
+  queryKey,
+  capsuleKey,
+  ...(inShareHeader ? { inShareHeader: true as const } : {}),
+  normalize: (v) => (typeof v === "string" && allowed.has(v as V) ? v : undefined),
+  parseQuery: (raw, out) => {
+    const s = raw?.trim();
+    if (s && allowed.has(s as V)) (out as Record<string, unknown>)[prop] = s;
+  },
+  writeQuery: (norm, next) => {
+    const v = norm[prop];
+    if (typeof v === "string") next.set(queryKey, v);
+  },
+  toCapsule: (v) => v,
+  fromCapsule: (v) => (typeof v === "string" ? v : undefined),
+});
+
+const tsIntCodec = <K extends keyof TroubleshootQueryOverrides>(
+  prop: K,
+  queryKey: string,
+  capsuleKey: string,
+  min: number,
+  max: number,
+  inShareHeader?: true,
+): TroubleshootFieldCodec => ({
+  prop,
+  queryKey,
+  capsuleKey,
+  ...(inShareHeader ? { inShareHeader: true as const } : {}),
+  normalize: (v) =>
+    typeof v === "number" && Number.isSafeInteger(v) && v >= min && v <= max ? v : undefined,
+  parseQuery: (raw, out) => {
+    const n = parseStrictBoundedInt(raw, min, max, true);
+    if (n !== undefined) (out as Record<string, unknown>)[prop] = n;
+  },
+  writeQuery: (norm, next) => {
+    const v = norm[prop];
+    if (v !== undefined) next.set(queryKey, String(v));
+  },
+  toCapsule: (v) => v,
+  fromCapsule: (v) => (typeof v === "number" ? v : undefined),
+});
+
+const tsTagCodec = <K extends keyof TroubleshootQueryOverrides>(
+  prop: K,
+  queryKey: string,
+  capsuleKey: string,
+  re: RegExp,
+): TroubleshootFieldCodec => ({
+  prop,
+  queryKey,
+  capsuleKey,
+  inShareHeader: true,
+  normalize: (v) => (typeof v === "string" ? sanitizeTroubleshootTag(v, re) : undefined),
+  parseQuery: (raw, out) => {
+    const clean = sanitizeTroubleshootTag(raw, re);
+    if (clean) (out as Record<string, unknown>)[prop] = clean;
+  },
+  writeQuery: (norm, next) => {
+    const v = norm[prop];
+    if (typeof v === "string") next.set(queryKey, v);
+  },
+  toCapsule: (v) => v,
+  fromCapsule: (v) => (typeof v === "string" ? v : undefined),
+});
+
+const TROUBLESHOOT_FIELD_CODECS: readonly TroubleshootFieldCodec[] = [
+  {
+    ...tsEnumCodec("panel", "panel", "p", ALLOWED_TROUBLESHOOT_PANELS, true),
+    toCapsule: (v) => (v === "timeline" ? "t" : "l"),
+    fromCapsule: (v) => (v === "t" ? "timeline" : v === "l" ? "logs" : undefined),
+  },
+  tsEnumCodec("fixtureId", "fixture", "f", ALLOWED_TROUBLESHOOT_FIXTURES, true),
+  tsEnumCodec("scenarioId", "scenario", "s", ALLOWED_TIMELINE_SCENARIOS, true),
+  tsIntCodec("step", "step", "st", 0, MAX_TROUBLESHOOT_TIMELINE_STEP, true),
+  {
+    prop: "ghost",
+    queryKey: "ghost",
+    capsuleKey: "g",
+    normalize: (v) => (v === true ? true : undefined),
+    parseQuery: (raw, out) => {
+      const b = parseQueryBoolTri(raw, true);
+      if (b === true) out.ghost = true;
+      else if (b === false) delete out.ghost;
+    },
+    writeQuery: (norm, next) => {
+      if (norm.ghost) next.set("ghost", "1");
+    },
+    toCapsule: (v) => (v ? 1 : undefined),
+    fromCapsule: (v) => (v === 1 ? true : undefined),
+  },
+  {
+    prop: "zoom",
+    queryKey: "zoom",
+    capsuleKey: "z",
+    normalize: (v) => (typeof v === "number" && ALLOWED_TIMELINE_ZOOMS.has(v as 1 | 2 | 4) ? v : undefined),
+    parseQuery: (raw, out) => {
+      const z = raw?.trim();
+      if (z === "1" || z === "2" || z === "4") out.zoom = Number(z) as 1 | 2 | 4;
+    },
+    writeQuery: (norm, next) => {
+      if (norm.zoom !== undefined && norm.zoom !== 1) next.set("zoom", String(norm.zoom));
+    },
+    toCapsule: (v) => (v !== 1 ? v : undefined),
+    fromCapsule: (v) => (v === 1 || v === 2 || v === 4 ? v : undefined),
+  },
+  {
+    ...tsEnumCodec("ver", "ver", "v", ALLOWED_RULE_VERSIONS, true),
+    parseQuery: (raw, out) => {
+      const v = raw?.trim();
+      if (isAscendTargetVersion(v)) out.ver = v;
+    },
+  },
+  tsEnumCodec("soc", "soc", "hw", ALLOWED_HARDWARE_FAMILIES, true),
+  tsTagCodec("err", "err", "e", SAFE_ERR_TAG_RE),
+  tsTagCodec("model", "model", "m", SAFE_MODEL_TAG_RE),
+  tsIntCodec("rank", "rank", "r", 0, 4095),
+  tsIntCodec("line", "line", "ln", 1, 1_000_000),
+];
+
+const TROUBLESHOOT_QUERY_ORDER = [
+  "panel",
+  "ver",
+  "soc",
+  "err",
+  "model",
+  "fixtureId",
+  "scenarioId",
+  "step",
+  "ghost",
+  "zoom",
+  "rank",
+  "line",
+] as const;
+
+const TROUBLESHOOT_CODEC_BY_PROP = new Map(TROUBLESHOOT_FIELD_CODECS.map((c) => [c.prop, c]));
+
+function normalizeTroubleshootOverrides(input: TroubleshootQueryOverrides): TroubleshootQueryOverrides {
+  const out: Record<string, unknown> = {};
+  for (const codec of TROUBLESHOOT_FIELD_CODECS) {
+    const val = codec.normalize(input[codec.prop]);
+    if (val !== undefined) out[codec.prop] = val;
+  }
+  return out as TroubleshootQueryOverrides;
+}
+
+function encodeCapsuleRecord(record: TroubleshootCapsuleRecord): string {
+  const payloadBytes = new TextEncoder().encode(JSON.stringify(record));
+  const crc = computeCrc16Ccitt(payloadBytes);
+  const framed = new Uint8Array(2 + payloadBytes.length);
+  framed[0] = (crc >> 8) & 0xff;
+  framed[1] = crc & 0xff;
+  framed.set(payloadBytes, 2);
+  return `${TROUBLESHOOT_CAPSULE_PREFIX}${bytesToBase64Url(framed)}`;
+}
+
+export function encodeTroubleshootCapsule(overrides: TroubleshootQueryOverrides): string | null {
+  const norm = normalizeTroubleshootOverrides(overrides);
+  const record: TroubleshootCapsuleRecord = {};
+  for (const codec of TROUBLESHOOT_FIELD_CODECS) {
+    const v = norm[codec.prop];
+    if (v === undefined) continue;
+    const wire = codec.toCapsule(v);
+    if (wire !== undefined) record[codec.capsuleKey] = wire;
+  }
+  if (Object.keys(record).length === 0) return null;
+
+  const trimmed: TroubleshootCapsuleRecord = { ...record };
+  for (const dropKey of [null, "m", "e"] as const) {
+    if (dropKey) delete trimmed[dropKey];
+    const encoded = encodeCapsuleRecord(trimmed);
+    if (encoded.length <= MAX_TROUBLESHOOT_CAPSULE_CHARS) return encoded;
+  }
+  return null;
+}
+
+export function decodeTroubleshootCapsule(raw: string | null | undefined): TroubleshootQueryOverrides | null {
+  const trimmed = raw?.trim() ?? "";
+  if (
+    !trimmed ||
+    !trimmed.startsWith(TROUBLESHOOT_CAPSULE_PREFIX) ||
+    trimmed.length > MAX_TROUBLESHOOT_CAPSULE_CHARS
+  ) {
+    return null;
+  }
+  const bytes = base64UrlToBytes(trimmed.slice(TROUBLESHOOT_CAPSULE_PREFIX.length));
+  if (!bytes || bytes.length < 4) return null;
+  const expectedCrc = ((bytes[0]! & 0xff) << 8) | (bytes[1]! & 0xff);
+  const payload = bytes.subarray(2);
+  if (computeCrc16Ccitt(payload) !== expectedCrc) return null;
+
+  try {
+    const parsed = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(payload)) as Record<
+      string,
+      unknown
+    >;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    const candidate: Record<string, unknown> = {};
+    for (const codec of TROUBLESHOOT_FIELD_CODECS) {
+      candidate[codec.prop] = codec.fromCapsule(parsed[codec.capsuleKey]);
+    }
+    const norm = normalizeTroubleshootOverrides(candidate as TroubleshootQueryOverrides);
+    return Object.keys(norm).length > 0 ? norm : null;
+  } catch {
+    return null;
+  }
 }
 
 export function parseTroubleshootQueryParams(params: URLSearchParams): TroubleshootQueryOverrides {
-  const out: TroubleshootQueryOverrides = {};
-  const panel = params.get("panel")?.trim() as "logs" | "timeline" | undefined;
-  if (panel && ALLOWED_TROUBLESHOOT_PANELS.has(panel)) out.panel = panel;
-
-  const fixture = params.get("fixture")?.trim();
-  if (fixture && ALLOWED_TROUBLESHOOT_FIXTURES.has(fixture)) out.fixtureId = fixture;
-
-  const scenario = params.get("scenario")?.trim() as TimelineScenarioId | undefined;
-  if (scenario && ALLOWED_TIMELINE_SCENARIOS.has(scenario)) out.scenarioId = scenario;
-
-  const stepRaw = params.get("step")?.trim();
-  if (stepRaw && /^\d+$/.test(stepRaw)) {
-    const n = Number(stepRaw);
-    if (Number.isSafeInteger(n) && n >= 0 && n <= MAX_TROUBLESHOOT_TIMELINE_STEP) {
-      out.step = n;
-    }
+  // Track 2: decode CRC16-verified capsule first (if present), then let explicit plaintext header override
+  const out: TroubleshootQueryOverrides = { ...(decodeTroubleshootCapsule(params.get("cap")) ?? {}) };
+  for (const codec of TROUBLESHOOT_FIELD_CODECS) {
+    codec.parseQuery(params.get(codec.queryKey), out);
   }
   return out;
+}
+
+function writeTroubleshootParams(
+  norm: TroubleshootQueryOverrides,
+  next: URLSearchParams,
+  shareHeaderOnly: boolean,
+): void {
+  for (const prop of TROUBLESHOOT_QUERY_ORDER) {
+    const codec = TROUBLESHOOT_CODEC_BY_PROP.get(prop)!;
+    if (shareHeaderOnly && !codec.inShareHeader) continue;
+    codec.writeQuery(norm, next);
+  }
 }
 
 export function buildTroubleshootQueryParams(
   input: TroubleshootQueryOverrides,
   preserve?: URLSearchParams,
 ): URLSearchParams {
+  const norm = normalizeTroubleshootOverrides(input);
   const next = new URLSearchParams();
   next.set("tab", "troubleshoot");
   preserveWikiBackParams(next, preserve);
-  if (input.panel && ALLOWED_TROUBLESHOOT_PANELS.has(input.panel)) next.set("panel", input.panel);
-  if (input.fixtureId && ALLOWED_TROUBLESHOOT_FIXTURES.has(input.fixtureId)) {
-    next.set("fixture", input.fixtureId);
-  }
-  if (input.scenarioId && ALLOWED_TIMELINE_SCENARIOS.has(input.scenarioId)) {
-    next.set("scenario", input.scenarioId);
-  }
-  if (
-    input.step !== undefined &&
-    Number.isSafeInteger(input.step) &&
-    input.step >= 0 &&
-    input.step <= MAX_TROUBLESHOOT_TIMELINE_STEP
-  ) {
-    next.set("step", String(input.step));
-  }
+  writeTroubleshootParams(norm, next, false);
   return next;
+}
+
+export interface TroubleshootShareLinkResult {
+  readonly url: string;
+  readonly params: URLSearchParams;
+  readonly capsule: string | null;
+}
+
+export function buildTroubleshootShareLink(
+  input: TroubleshootQueryOverrides,
+  preserve?: URLSearchParams,
+  baseUrl = "http://localhost/#/tools",
+): TroubleshootShareLinkResult {
+  const norm = normalizeTroubleshootOverrides(input);
+  const params = new URLSearchParams();
+  // Track 1: Plaintext human-readable semantic header for incident chat readability
+  params.set("tab", "troubleshoot");
+  preserveWikiBackParams(params, preserve);
+  writeTroubleshootParams(norm, params, true);
+
+  // Track 2: Compact CRC16-protected state capsule (<= 256 chars) preserving full overrides
+  const capsule = encodeTroubleshootCapsule(norm);
+  if (capsule) params.set("cap", capsule);
+  return { url: `${baseUrl}?${params.toString()}`, params, capsule };
 }
 
 export type DeployChatAnalysisPayload = Extract<ChatAnalysisPayload, { kind: "deploy" }> & {
@@ -1431,41 +1647,26 @@ function sanitizeStructuralJsonLeaves(value: unknown, maxDepth = MAX_JSON_VALIDA
     { src: value, dst: rootOut as Record<string, unknown> | unknown[], depth: 0 },
   ];
 
+  const visitValue = (val: unknown, depth: number): unknown => {
+    if (typeof val === "string") return cleanLeaf(val);
+    if (!val || typeof val !== "object") return val;
+    if (depth + 1 > maxDepth) {
+      throw new RangeError("Structural JSON exceeded maximum nesting depth.");
+    }
+    const child: Record<string, unknown> | unknown[] = Array.isArray(val) ? [] : {};
+    stack.push({ src: val, dst: child, depth: depth + 1 });
+    return child;
+  };
+
   while (stack.length > 0) {
     const { src, dst, depth } = stack.pop()!;
     if (Array.isArray(src)) {
       const dstArr = dst as unknown[];
-      for (let i = 0; i < src.length; i += 1) {
-        const item = src[i];
-        if (typeof item === "string") {
-          dstArr[i] = cleanLeaf(item);
-        } else if (item && typeof item === "object") {
-          if (depth + 1 > maxDepth) {
-            throw new RangeError("Structural JSON exceeded maximum nesting depth.");
-          }
-          const child: Record<string, unknown> | unknown[] = Array.isArray(item) ? [] : {};
-          dstArr[i] = child;
-          stack.push({ src: item, dst: child, depth: depth + 1 });
-        } else {
-          dstArr[i] = item;
-        }
-      }
+      for (let i = 0; i < src.length; i += 1) dstArr[i] = visitValue(src[i], depth);
     } else {
       const dstObj = dst as Record<string, unknown>;
       for (const [k, v] of Object.entries(src as Record<string, unknown>)) {
-        if (v === undefined) continue;
-        if (typeof v === "string") {
-          dstObj[k] = cleanLeaf(v);
-        } else if (v && typeof v === "object") {
-          if (depth + 1 > maxDepth) {
-            throw new RangeError("Structural JSON exceeded maximum nesting depth.");
-          }
-          const child: Record<string, unknown> | unknown[] = Array.isArray(v) ? [] : {};
-          dstObj[k] = child;
-          stack.push({ src: v, dst: child, depth: depth + 1 });
-        } else {
-          dstObj[k] = v;
-        }
+        if (v !== undefined) dstObj[k] = visitValue(v, depth);
       }
     }
   }
@@ -1634,71 +1835,67 @@ export function buildDeployChatAnalysis(input: {
     input.gpuMemoryUtilization !== undefined && Number.isFinite(input.gpuMemoryUtilization)
       ? Math.min(0.99, Math.max(0.1, Number(input.gpuMemoryUtilization.toFixed(4))))
       : undefined;
-  const tpSize = clampInt(input.tpSize, 1, 256);
-  const ppSize = clampInt(input.ppSize, 1, 256);
-  const dpSize = clampInt(input.dpSize, 1, 256);
-  const dpLocalSize = clampInt(input.dpLocalSize, 1, 256);
-  const pcpSize = clampInt(input.pcpSize, 1, 256);
-  const dcpSize = clampInt(input.dcpSize, 1, 256);
   const maxModelLen = clampInt(input.maxModelLen, 1, 1_048_576);
-  const maxNumBatchedTokens = clampInt(input.maxNumBatchedTokens, 1, 1_048_576);
-  const maxNumSeqs = clampInt(input.maxNumSeqs, 1, 65_536);
-  const decodeBatchSize = clampInt(input.decodeBatchSize, 1, 65_536);
-  const prefillTokens = clampInt(input.prefillTokens, 1, 1_048_576);
-  const decodeContextLen = clampInt(input.decodeContextLen, 1, 1_048_576);
 
-  return {
+  const out: Record<string, unknown> = {
     kind: "deploy",
     model,
     cardId: input.cardId,
-    ...(input.version ? { version: input.version } : {}),
-    ...(input.weightPrecision && ALLOWED_PRECISIONS.has(input.weightPrecision)
-      ? { weightPrecision: input.weightPrecision }
-      : {}),
-    ...(input.activationDtype === "bfloat16" || input.activationDtype === "float16"
-      ? { activationDtype: input.activationDtype }
-      : {}),
-    ...(input.kvCacheDtype && ALLOWED_KV_DTYPES.has(input.kvCacheDtype)
-      ? { kvCacheDtype: input.kvCacheDtype }
-      : {}),
-    ...(input.weightNzMode !== undefined ? { weightNzMode: input.weightNzMode } : {}),
-    ...(input.blockSize !== undefined ? { blockSize: Math.trunc(input.blockSize) } : {}),
-    ...(input.userSpecifiedBlockSize !== undefined
-      ? { userSpecifiedBlockSize: input.userSpecifiedBlockSize }
-      : {}),
-    ...(tpSize !== undefined ? { tpSize } : {}),
-    ...(ppSize !== undefined ? { ppSize } : {}),
-    ...(dpSize !== undefined ? { dpSize } : {}),
-    ...(dpLocalSize !== undefined ? { dpLocalSize } : {}),
-    ...(pcpSize !== undefined ? { pcpSize } : {}),
-    ...(dcpSize !== undefined ? { dcpSize } : {}),
-    ...(input.enableEp !== undefined ? { enableEp: input.enableEp } : {}),
-    ...(input.enableEplb !== undefined ? { enableEplb: input.enableEplb } : {}),
-    ...(input.engramCpuOffload !== undefined ? { engramCpuOffload: input.engramCpuOffload } : {}),
-    ...(input.useV2ModelRunner !== undefined ? { useV2ModelRunner: input.useV2ModelRunner } : {}),
-    ...(input.userSpecifiedUseV2ModelRunner !== undefined
-      ? { userSpecifiedUseV2ModelRunner: input.userSpecifiedUseV2ModelRunner }
-      : {}),
-    ...(input.numSpecTokens !== undefined ? { numSpecTokens: Math.trunc(input.numSpecTokens) } : {}),
-    ...(cleanSpecCfg ? { speculativeConfig: cleanSpecCfg } : {}),
-    ...(clampedUtil !== undefined ? { gpuMemoryUtilization: clampedUtil } : {}),
-    ...(input.autoMaxModelLen === "auto" || input.autoMaxModelLen === "-1"
-      ? { autoMaxModelLen: input.autoMaxModelLen }
-      : maxModelLen !== undefined
-        ? { maxModelLen }
-        : {}),
-    ...(input.allowLongMaxModelLen ? { allowLongMaxModelLen: true } : {}),
-    ...(input.hcclBuffsizeMiB !== undefined && input.hcclBuffsizeMiB > 0
-      ? { hcclBuffsizeMiB: Math.trunc(input.hcclBuffsizeMiB) }
-      : {}),
-    ...(maxNumBatchedTokens !== undefined ? { maxNumBatchedTokens } : {}),
-    ...(maxNumSeqs !== undefined ? { maxNumSeqs } : {}),
-    ...(input.cudagraphMode ? { cudagraphMode: input.cudagraphMode } : {}),
-    ...(input.enforceEager !== undefined ? { enforceEager: input.enforceEager } : {}),
-    ...(decodeBatchSize !== undefined ? { decodeBatchSize } : {}),
-    ...(prefillTokens !== undefined ? { prefillTokens } : {}),
-    ...(decodeContextLen !== undefined ? { decodeContextLen } : {}),
   };
+  if (input.version) out.version = input.version;
+  if (input.weightPrecision && ALLOWED_PRECISIONS.has(input.weightPrecision)) {
+    out.weightPrecision = input.weightPrecision;
+  }
+  if (input.activationDtype === "bfloat16" || input.activationDtype === "float16") {
+    out.activationDtype = input.activationDtype;
+  }
+  if (input.kvCacheDtype && ALLOWED_KV_DTYPES.has(input.kvCacheDtype)) {
+    out.kvCacheDtype = input.kvCacheDtype;
+  }
+  for (const key of [
+    "weightNzMode",
+    "userSpecifiedBlockSize",
+    "enableEp",
+    "enableEplb",
+    "engramCpuOffload",
+    "useV2ModelRunner",
+    "userSpecifiedUseV2ModelRunner",
+    "enforceEager",
+  ] as const) {
+    if (input[key] !== undefined) out[key] = input[key];
+  }
+  for (const key of ["blockSize", "numSpecTokens"] as const) {
+    if (input[key] !== undefined) out[key] = Math.trunc(input[key]);
+  }
+  for (const [key, lo, hi] of [
+    ["tpSize", 1, 256],
+    ["ppSize", 1, 256],
+    ["dpSize", 1, 256],
+    ["dpLocalSize", 1, 256],
+    ["pcpSize", 1, 256],
+    ["dcpSize", 1, 256],
+    ["maxNumBatchedTokens", 1, 1_048_576],
+    ["maxNumSeqs", 1, 65_536],
+    ["decodeBatchSize", 1, 65_536],
+    ["prefillTokens", 1, 1_048_576],
+    ["decodeContextLen", 1, 1_048_576],
+  ] as const) {
+    const v = clampInt(input[key], lo, hi);
+    if (v !== undefined) out[key] = v;
+  }
+  if (cleanSpecCfg) out.speculativeConfig = cleanSpecCfg;
+  if (clampedUtil !== undefined) out.gpuMemoryUtilization = clampedUtil;
+  if (input.autoMaxModelLen === "auto" || input.autoMaxModelLen === "-1") {
+    out.autoMaxModelLen = input.autoMaxModelLen;
+  } else if (maxModelLen !== undefined) {
+    out.maxModelLen = maxModelLen;
+  }
+  if (input.allowLongMaxModelLen) out.allowLongMaxModelLen = true;
+  if (input.hcclBuffsizeMiB !== undefined && input.hcclBuffsizeMiB > 0) {
+    out.hcclBuffsizeMiB = Math.trunc(input.hcclBuffsizeMiB);
+  }
+  if (input.cudagraphMode) out.cudagraphMode = input.cudagraphMode;
+  return out as DeployChatAnalysisPayload;
 }
 
 /** Generic non-rule errors / exceptions / tracebacks kept behind primary rule evidence. */
@@ -2029,6 +2226,16 @@ function neutralizeSpuriousGapMatches(
   return out.length <= maxLineChars ? out : sliceCodePointSafe(out, maxLineChars);
 }
 
+function forEachRegexMatch(re: RegExp, text: string, onMatch: (m: RegExpExecArray) => unknown): void {
+  re.lastIndex = 0;
+  let m = re.exec(text);
+  while (m !== null) {
+    if (onMatch(m) === false) break;
+    if (m[0].length === 0) re.lastIndex += 1;
+    m = re.exec(text);
+  }
+}
+
 function compactOverlongLine(line: string, maxLineChars = 3600): string {
   if (line.length <= maxLineChars) return line;
   const marker = " ...[单行中段省略]... ";
@@ -2079,28 +2286,19 @@ function compactOverlongLine(line: string, maxLineChars = 3600): string {
   // Tier 0: scan full unsliced line for decisive error codes, skipping metadata ID fields
   // (`port=`, `pid=`, `rank=`, etc.) so counters never exhaust budget before `retCode: 507015`.
   const deferredTier0Tail = new Map<string, { index: number; tok: string; subKey: string; prio: number }>();
-  TIER0_FAST_SCAN_RE.lastIndex = 0;
-  let m = TIER0_FAST_SCAN_RE.exec(line);
-  while (m !== null) {
+  forEachRegexMatch(TIER0_FAST_SCAN_RE, line, (m) => {
     const tok = m[0];
     const isNumericCode = /^\d+$/.test(tok);
     const prefix = isNumericCode ? line.slice(Math.max(0, m.index - 28), m.index) : "";
-    if (isNumericCode && METADATA_NUMERIC_ID_LABEL_RE.test(prefix)) {
-      if (tok.length === 0) TIER0_FAST_SCAN_RE.lastIndex += 1;
-      m = TIER0_FAST_SCAN_RE.exec(line);
-      continue;
-    }
+    if (isNumericCode && METADATA_NUMERIC_ID_LABEL_RE.test(prefix)) return;
     const isExplicitFault = !isNumericCode || EXPLICIT_FAULT_LABEL_PREFIX_RE.test(prefix);
     const subKey = isExplicitFault ? "fault" : "bare";
     const prio = isExplicitFault ? 0 : 1;
     const perTokCap = DECISIVE_ERROR_CODE_RE.test(tok) ? 3 : 2;
     if (!pushCandidate(m.index, tok, 0, perTokCap, subKey, prio)) {
-      const dKey = `${tok.toLowerCase()}|${subKey}`;
-      deferredTier0Tail.set(dKey, { index: m.index, tok, subKey, prio });
+      deferredTier0Tail.set(`${tok.toLowerCase()}|${subKey}`, { index: m.index, tok, subKey, prio });
     }
-    if (tok.length === 0) TIER0_FAST_SCAN_RE.lastIndex += 1;
-    m = TIER0_FAST_SCAN_RE.exec(line);
-  }
+  });
   for (const hit of deferredTier0Tail.values()) {
     candidates.push({
       s: Math.max(0, hit.index - 140),
@@ -2112,48 +2310,34 @@ function compactOverlongLine(line: string, maxLineChars = 3600): string {
     });
   }
   if (/aclnn/i.test(line) && /failed/i.test(line)) {
-    ACLNN_OP_WORD_RE.lastIndex = 0;
-    let am = ACLNN_OP_WORD_RE.exec(line);
-    while (am !== null) {
+    forEachRegexMatch(ACLNN_OP_WORD_RE, line, (am) => {
       const end = am.index + am[0].length;
       const failWin = /failed/i.exec(line.slice(end, end + 200));
       if (failWin) {
         pushCandidate(am.index, am[0], 0, 2, "aclnn-op", 0);
         pushCandidate(end + failWin.index, failWin[0], 0, 2, "aclnn-fail", 0);
       }
-      if (am[0].length === 0) ACLNN_OP_WORD_RE.lastIndex += 1;
-      am = ACLNN_OP_WORD_RE.exec(line);
-    }
+    });
   }
   for (const rule of TIER0_GAP_RULES) {
     if (!rule.gate.test(line)) continue;
-    rule.re.lastIndex = 0;
-    m = rule.re.exec(line);
-    while (m !== null) {
+    forEachRegexMatch(rule.re, line, (m) => {
       pushCandidate(m.index, m[0], 0, 2, "gap", 0);
-      if (m[0].length === 0) rule.re.lastIndex += 1;
-      m = rule.re.exec(line);
-    }
+    });
   }
 
   // Tier 1: wait cascades, remaining CANN/HCCL codes, and Python exceptions (first exception promoted to Tier 0).
   let sawFirstException = false;
   let tier1Accepted = 0;
-  TIER1_SCAN_RE.lastIndex = 0;
-  m = TIER1_SCAN_RE.exec(line);
-  while (m !== null) {
+  forEachRegexMatch(TIER1_SCAN_RE, line, (m) => {
     const tok = m[0];
     const isException = /(?:Error|Exception)\b/.test(tok);
     const tier: 0 | 1 = isException && !sawFirstException ? 0 : 1;
     if (isException) sawFirstException = true;
     if (tier === 0 || tier1Accepted < 48) {
-      if (pushCandidate(m.index, tok, tier, 2) && tier === 1) {
-        tier1Accepted += 1;
-      }
+      if (pushCandidate(m.index, tok, tier, 2) && tier === 1) tier1Accepted += 1;
     }
-    if (tok.length === 0) TIER1_SCAN_RE.lastIndex += 1;
-    m = TIER1_SCAN_RE.exec(line);
-  }
+  });
 
   // Preserve failure-semantics gate words (prioritizing unconditional `disconnected` / `broken` / `timeout`
   // over completion-gated `err` / `fail` so `err completed ... disconnected` preserves `disconnected`).
@@ -2189,17 +2373,12 @@ function compactOverlongLine(line: string, maxLineChars = 3600): string {
         line,
       ))
   ) {
-    BENIGN_SUPPRESSION_TOKEN_RE.lastIndex = 0;
-    let bm = BENIGN_SUPPRESSION_TOKEN_RE.exec(line);
     let keptBenign = 0;
-    while (bm !== null && keptBenign < 4) {
+    forEachRegexMatch(BENIGN_SUPPRESSION_TOKEN_RE, line, (bm) => {
       benignSpans.push([Math.max(0, bm.index - 4), Math.min(line.length, bm.index + bm[0].length + 4)]);
-      if (pushCandidate(bm.index, bm[0], 0, 2, "benign-guard", -1)) {
-        keptBenign += 1;
-      }
-      if (bm[0].length === 0) BENIGN_SUPPRESSION_TOKEN_RE.lastIndex += 1;
-      bm = BENIGN_SUPPRESSION_TOKEN_RE.exec(line);
-    }
+      if (pushCandidate(bm.index, bm[0], 0, 2, "benign-guard", -1)) keptBenign += 1;
+      return keptBenign < 4;
+    });
     if (lineIsBenignSuppressed && keptBenign === 0) {
       BENIGN_LOG_LEVEL_TOKEN_RE.lastIndex = 0;
       const lm = BENIGN_LOG_LEVEL_TOKEN_RE.exec(line);
@@ -2212,32 +2391,30 @@ function compactOverlongLine(line: string, maxLineChars = 3600): string {
 
   // Tier 2: generic severity / traceback tokens (bounded so 1MB `ERROR ` storms finish in milliseconds).
   let tier2Accepted = 0;
-  TIER2_NON_ERROR_SCAN_RE.lastIndex = 0;
-  m = TIER2_NON_ERROR_SCAN_RE.exec(line);
-  while (m !== null && tier2Accepted < 16) {
+  forEachRegexMatch(TIER2_NON_ERROR_SCAN_RE, line, (m) => {
     if (pushCandidate(m.index, m[0], 2, 2)) tier2Accepted += 1;
-    if (m[0].length === 0) TIER2_NON_ERROR_SCAN_RE.lastIndex += 1;
-    m = TIER2_NON_ERROR_SCAN_RE.exec(line);
-  }
+    return tier2Accepted < 16;
+  });
   let bareErrors = 0;
-  BARE_ERROR_TOKEN_RE.lastIndex = 0;
-  m = BARE_ERROR_TOKEN_RE.exec(line);
-  while (m !== null && bareErrors < 2) {
+  forEachRegexMatch(BARE_ERROR_TOKEN_RE, line, (m) => {
     if (pushCandidate(m.index, m[0], 2, 2)) bareErrors += 1;
-    if (m[0].length === 0) BARE_ERROR_TOKEN_RE.lastIndex += 1;
-    m = BARE_ERROR_TOKEN_RE.exec(line);
-  }
+    return bareErrors < 2;
+  });
+
+  const addSpans = (b: IncrementalSpanBudget, spans: ReadonlyArray<readonly [number, number]>): boolean => {
+    let allFit = true;
+    for (const [s, e] of spans) {
+      if (!b.tryAdd(s, e)) allFit = false;
+    }
+    return allFit;
+  };
 
   // Fast path: if wide head + tail + identity + all deduplicated candidate spans fit, return directly.
   const wideBudget = new IncrementalSpanBudget(line.length, maxLineChars, marker.length);
   let allWideFit =
     wideBudget.tryAdd(0, headLen) && wideBudget.tryAdd(Math.max(0, line.length - tailLen), line.length);
-  for (const [s, e] of coreSpans) {
-    if (!wideBudget.tryAdd(s, e)) allWideFit = false;
-  }
-  for (const [s, e] of domainSpans) {
-    if (!wideBudget.tryAdd(s, e)) allWideFit = false;
-  }
+  if (!addSpans(wideBudget, coreSpans)) allWideFit = false;
+  if (!addSpans(wideBudget, domainSpans)) allWideFit = false;
   for (const cand of candidates) {
     if (!wideBudget.tryAdd(cand.s, cand.e)) {
       allWideFit = false;
@@ -2266,26 +2443,16 @@ function compactOverlongLine(line: string, maxLineChars = 3600): string {
   const tightHead = maxLineChars <= 600 ? Math.min(72, headLen) : Math.min(240, headLen);
   const tightTail = maxLineChars <= 600 ? Math.min(64, tailLen) : Math.min(240, tailLen);
   if (lineIsBenignSuppressed) {
-    for (const [s, e] of coreSpans) {
-      tightBudget.tryAdd(s, e);
-    }
-    for (const [s, e] of benignSpans) {
-      tightBudget.tryAdd(s, e);
-    }
+    addSpans(tightBudget, coreSpans);
+    addSpans(tightBudget, benignSpans);
     tightBudget.tryAdd(0, tightHead);
     tightBudget.tryAdd(Math.max(0, line.length - tightTail), line.length);
-    for (const [s, e] of domainSpans) {
-      tightBudget.tryAdd(s, e);
-    }
+    addSpans(tightBudget, domainSpans);
   } else {
     tightBudget.tryAdd(0, tightHead);
     tightBudget.tryAdd(Math.max(0, line.length - tightTail), line.length);
-    for (const [s, e] of coreSpans) {
-      tightBudget.tryAdd(s, e);
-    }
-    for (const [s, e] of domainSpans) {
-      tightBudget.tryAdd(s, e);
-    }
+    addSpans(tightBudget, coreSpans);
+    addSpans(tightBudget, domainSpans);
   }
   for (const grp of splitGroups) {
     tightBudget.tryAddAll(
@@ -2301,8 +2468,8 @@ function compactOverlongLine(line: string, maxLineChars = 3600): string {
   let bounded = neutralizeSpuriousGapMatches(line, tightBudget.render(line, marker), marker, maxLineChars);
   if (lineIsBenignSuppressed && !isBenignSuppressedDiagnosticLine(bounded)) {
     const safeSuppressedBudget = new IncrementalSpanBudget(line.length, maxLineChars, marker.length);
-    for (const [s, e] of benignSpans) safeSuppressedBudget.tryAdd(s, e);
-    for (const [s, e] of coreSpans) safeSuppressedBudget.tryAdd(s, e);
+    addSpans(safeSuppressedBudget, benignSpans);
+    addSpans(safeSuppressedBudget, coreSpans);
     safeSuppressedBudget.tryAdd(0, Math.min(48, tightHead));
     bounded = neutralizeSpuriousGapMatches(
       line,
@@ -2548,24 +2715,18 @@ export function truncateTroubleshootLog(
     : 0;
 
   const parseLineDomain = (raw: string): { host: string; instance: string; group: string; key: string } => {
-    const cleanTag = (m: RegExpExecArray | null, dropKey = true): string => {
+    const extractTag = (re: RegExp): string => {
+      const m = re.exec(raw);
+      re.lastIndex = 0;
       if (!m) return "";
       let v = m[0].trim();
-      if (dropKey) {
-        const sep = /(?:[:=\s]|[-_])/.exec(v);
-        if (sep) v = v.slice(sep.index + sep[0].length);
-      }
+      const sep = /(?:[:=\s]|[-_])/.exec(v);
+      if (sep) v = v.slice(sep.index + sep[0].length);
       return v.replace(/^['"\s]+|['"\]\s]+$/g, "").toLowerCase();
     };
-    const hm = HOST_TAG_SPAN_RE.exec(raw);
-    HOST_TAG_SPAN_RE.lastIndex = 0;
-    const im = INSTANCE_TAG_SPAN_RE.exec(raw);
-    INSTANCE_TAG_SPAN_RE.lastIndex = 0;
-    const gm = GROUP_TAG_SPAN_RE.exec(raw);
-    GROUP_TAG_SPAN_RE.lastIndex = 0;
-    const host = cleanTag(hm);
-    const instance = cleanTag(im);
-    const group = cleanTag(gm);
+    const host = extractTag(HOST_TAG_SPAN_RE);
+    const instance = extractTag(INSTANCE_TAG_SPAN_RE);
+    const group = extractTag(GROUP_TAG_SPAN_RE);
     return { host, instance, group, key: `${host}|${instance}|${group}` };
   };
   const areDomainsCompatible = (
@@ -2591,40 +2752,28 @@ export function truncateTroubleshootLog(
     const oomRank = extractRank(oomRaw);
     const oomDom = lineDomains[oomIdx]!;
     const oomTs = extractTimestamp(oomRaw).timestampMs;
-    let bestSpan: { lo: number; hi: number; anchorIdx: number; bytes: number } | null = null;
-    let bridgeChars = lines[oomIdx]!.length;
-    for (let k = oomIdx - 1; k >= 0; k -= 1) {
-      bridgeChars += lines[k]!.length + 1;
-      if (bridgeChars > ascBridgeMaxChars) break;
-      if (bucket[k] === BUCKET_CONTEXT && isAscendScopeContextLine(rawLines[k]!)) {
-        const candRank = extractRank(rawLines[k]!);
-        if (oomRank !== null && candRank !== null && oomRank !== candRank) continue;
-        if (!areDomainsCompatible(oomDom, lineDomains[k]!)) continue;
-        const candTs = extractTimestamp(rawLines[k]!).timestampMs;
-        if (oomTs !== null && candTs !== null) {
-          const delta = oomTs - candTs;
-          if (delta < -5000 || delta > 600_000) continue;
-        }
-        bestSpan = { lo: k, hi: oomIdx, anchorIdx: k, bytes: bridgeChars };
-        break;
+    const isMatchingAscendAnchor = (k: number): boolean => {
+      if (bucket[k] !== BUCKET_CONTEXT || !isAscendScopeContextLine(rawLines[k]!)) return false;
+      const candRank = extractRank(rawLines[k]!);
+      if (oomRank !== null && candRank !== null && oomRank !== candRank) return false;
+      if (!areDomainsCompatible(oomDom, lineDomains[k]!)) return false;
+      const candTs = extractTimestamp(rawLines[k]!).timestampMs;
+      if (oomTs !== null && candTs !== null) {
+        const delta = oomTs - candTs;
+        if (delta < -5000 || delta > 600_000) return false;
       }
-    }
-    let fwdChars = lines[oomIdx]!.length;
-    for (let k = oomIdx + 1; k < total; k += 1) {
-      fwdChars += lines[k]!.length + 1;
-      if (fwdChars > ascBridgeMaxChars) break;
-      if (bestSpan && fwdChars >= bestSpan.bytes) break;
-      if (bucket[k] === BUCKET_CONTEXT && isAscendScopeContextLine(rawLines[k]!)) {
-        const candRank = extractRank(rawLines[k]!);
-        if (oomRank !== null && candRank !== null && oomRank !== candRank) continue;
-        if (!areDomainsCompatible(oomDom, lineDomains[k]!)) continue;
-        const candTs = extractTimestamp(rawLines[k]!).timestampMs;
-        if (oomTs !== null && candTs !== null) {
-          const delta = oomTs - candTs;
-          if (delta < -5000 || delta > 600_000) continue;
+      return true;
+    };
+    let bestSpan: { lo: number; hi: number; anchorIdx: number; bytes: number } | null = null;
+    for (const dir of [-1, 1] as const) {
+      let chars = lines[oomIdx]!.length;
+      for (let k = oomIdx + dir; k >= 0 && k < total; k += dir) {
+        chars += lines[k]!.length + 1;
+        if (chars > ascBridgeMaxChars || (bestSpan && chars >= bestSpan.bytes)) break;
+        if (isMatchingAscendAnchor(k)) {
+          bestSpan = { lo: Math.min(k, oomIdx), hi: Math.max(k, oomIdx), anchorIdx: k, bytes: chars };
+          break;
         }
-        bestSpan = { lo: oomIdx, hi: k, anchorIdx: k, bytes: fwdChars };
-        break;
       }
     }
     return bestSpan ? { lo: bestSpan.lo, hi: bestSpan.hi, anchorIdx: bestSpan.anchorIdx } : null;
@@ -2756,71 +2905,64 @@ export function truncateTroubleshootLog(
     }
   };
 
-  // Pass 1: Head + ALL rule evidence + generic faults + stage/warn + Tail (keeps every metric line too).
-  const pass1: Array<[number, number]> = [
-    [0, Math.min(total - 1, 59)],
-    [Math.max(0, total - 80), total - 1],
-  ];
-  for (let i = 0; i < total; i += 1) {
-    const b = bucket[i]!;
-    if (b === BUCKET_PRIMARY) {
-      const tb = collectBackwardTracebackIndices(rawLines, i);
-      const lo = tb.length > 0 ? Math.min(i - 3, tb[tb.length - 1]!) : i - 3;
-      const ascSpan = findAscendScopeSpanForOom(i);
-      pass1.push([
-        Math.max(0, ascSpan ? Math.min(lo, ascSpan.lo) : lo),
-        Math.min(total - 1, ascSpan ? Math.max(i + 4, ascSpan.hi) : i + 4),
-      ]);
-      pushPidRankIntervals(i, pass1);
-    } else if (b === BUCKET_CASCADE) {
-      pass1.push([Math.max(0, i - 3), Math.min(total - 1, i + 4)]);
-      pushPidRankIntervals(i, pass1);
-    } else if (b === BUCKET_GENERIC_FAULT) {
-      pass1.push([Math.max(0, i - 3), Math.min(total - 1, i + 4)]);
-    } else if (b === BUCKET_CONTEXT || b === BUCKET_STAGE_WARN) {
-      pass1.push([Math.max(0, i - 2), Math.min(total - 1, i + 2)]);
-    } else if (b === BUCKET_CONSUMED_METRIC || b === BUCKET_UNCONSUMED_METRIC) {
-      pass1.push([i, i]);
+  // Pass 1 (all rule evidence + metrics + stage/warn) and Pass 2 (consumed metrics + primary/context/cascade/generic).
+  for (const cfg of [
+    {
+      headEnd: 59,
+      tailLen: 80,
+      priAfter: 4,
+      casBefore: 3,
+      casAfter: 4,
+      genBefore: 3,
+      genAfter: 4,
+      full: true,
+    },
+    {
+      headEnd: 35,
+      tailLen: 55,
+      priAfter: 3,
+      casBefore: 2,
+      casAfter: 2,
+      genBefore: 2,
+      genAfter: 3,
+      full: false,
+    },
+  ] as const) {
+    const pass: Array<[number, number]> = [
+      [0, Math.min(total - 1, cfg.headEnd)],
+      [Math.max(0, total - cfg.tailLen), total - 1],
+    ];
+    for (let i = 0; i < total; i += 1) {
+      const b = bucket[i]!;
+      if (b === BUCKET_PRIMARY) {
+        const tb = collectBackwardTracebackIndices(rawLines, i);
+        const lo = tb.length > 0 ? Math.min(i - 3, tb[tb.length - 1]!) : i - 3;
+        const ascSpan = findAscendScopeSpanForOom(i);
+        pass.push([
+          Math.max(0, ascSpan ? Math.min(lo, ascSpan.lo) : lo),
+          Math.min(total - 1, ascSpan ? Math.max(i + cfg.priAfter, ascSpan.hi) : i + cfg.priAfter),
+        ]);
+        pushPidRankIntervals(i, pass);
+      } else if (b === BUCKET_CASCADE) {
+        pass.push([Math.max(0, i - cfg.casBefore), Math.min(total - 1, i + cfg.casAfter)]);
+        pushPidRankIntervals(i, pass);
+      } else if (b === BUCKET_GENERIC_FAULT) {
+        pass.push([Math.max(0, i - cfg.genBefore), Math.min(total - 1, i + cfg.genAfter)]);
+      } else if (cfg.full && (b === BUCKET_CONTEXT || b === BUCKET_STAGE_WARN)) {
+        pass.push([Math.max(0, i - 2), Math.min(total - 1, i + 2)]);
+      } else if (
+        b === BUCKET_CONSUMED_METRIC ||
+        (cfg.full ? b === BUCKET_UNCONSUMED_METRIC : b === BUCKET_CONTEXT)
+      ) {
+        pass.push([i, i]);
+      }
     }
-  }
-  const assembled1 = assembleIntervals(lines, pass1);
-  if (measureStrLen(assembled1) + markerOverheadIfCompacted <= maxChars) {
-    return hadCompactedConsumedMetric
-      ? appendMetricsTruncatedMarkerBounded(assembled1, maxChars, enforceBytes)
-      : assembled1;
-  }
-
-  // Pass 2: Head + ALL consumed metrics + ALL primary/context/cascade/generic faults + Tail
-  // (drops noisy histogram buckets / stage chatter while preserving 100% of consumed metric aggregates).
-  const pass2: Array<[number, number]> = [
-    [0, Math.min(total - 1, 35)],
-    [Math.max(0, total - 55), total - 1],
-  ];
-  for (let i = 0; i < total; i += 1) {
-    const b = bucket[i]!;
-    if (b === BUCKET_CONSUMED_METRIC || b === BUCKET_CONTEXT) {
-      pass2.push([i, i]);
-    } else if (b === BUCKET_PRIMARY) {
-      const tb = collectBackwardTracebackIndices(rawLines, i);
-      const lo = tb.length > 0 ? Math.min(i - 3, tb[tb.length - 1]!) : i - 3;
-      const ascSpan = findAscendScopeSpanForOom(i);
-      pass2.push([
-        Math.max(0, ascSpan ? Math.min(lo, ascSpan.lo) : lo),
-        Math.min(total - 1, ascSpan ? Math.max(i + 3, ascSpan.hi) : i + 3),
-      ]);
-      pushPidRankIntervals(i, pass2);
-    } else if (b === BUCKET_CASCADE) {
-      pass2.push([Math.max(0, i - 2), Math.min(total - 1, i + 2)]);
-      pushPidRankIntervals(i, pass2);
-    } else if (b === BUCKET_GENERIC_FAULT) {
-      pass2.push([Math.max(0, i - 2), Math.min(total - 1, i + 3)]);
+    const assembled = assembleIntervals(lines, pass);
+    if (measureStrLen(assembled) + markerOverheadIfCompacted <= maxChars) {
+      return hadCompactedConsumedMetric
+        ? appendMetricsTruncatedMarkerBounded(assembled, maxChars, enforceBytes)
+        : assembled;
     }
-  }
-  const assembled2 = assembleIntervals(lines, pass2);
-  if (measureStrLen(assembled2) + markerOverheadIfCompacted <= maxChars) {
-    return hadCompactedConsumedMetric
-      ? appendMetricsTruncatedMarkerBounded(assembled2, maxChars, enforceBytes)
-      : assembled2;
   }
 
   // Pass 3 (flood / storm): reserve primary rule evidence, traceback headers, rank/device context,
@@ -2947,32 +3089,25 @@ export function truncateTroubleshootLog(
   const sigCounts = new Map<string, number>();
   const pickedPrimaries: number[] = [];
 
-  const getCanonicalPrimaryFamily = (ruleBucket: string): string => {
-    switch (ruleBucket) {
-      case "aicore":
-      case "r13-code":
-        return "r13-aicore";
-      case "aclnn":
-      case "aclnn-code":
-      case "aclnn-fail":
-        return "r14-aclnn";
-      case "dev-env":
-      case "dev-code":
-      case "soc-version":
-        return "r20-dev";
-      case "ifname-init":
-      case "ifname-net":
-      case "ifname-env":
-      case "rasocket":
-      case "roce-down":
-        return "r17-ifname";
-      case "soc-310p":
-      case "gqa-c8":
-        return "r5-soc";
-      default:
-        return ruleBucket;
-    }
+  const PRIMARY_FAMILY_MAP: Readonly<Record<string, string>> = {
+    aicore: "r13-aicore",
+    "r13-code": "r13-aicore",
+    aclnn: "r14-aclnn",
+    "aclnn-code": "r14-aclnn",
+    "aclnn-fail": "r14-aclnn",
+    "dev-env": "r20-dev",
+    "dev-code": "r20-dev",
+    "soc-version": "r20-dev",
+    "ifname-init": "r17-ifname",
+    "ifname-net": "r17-ifname",
+    "ifname-env": "r17-ifname",
+    rasocket: "r17-ifname",
+    "roce-down": "r17-ifname",
+    "soc-310p": "r5-soc",
+    "gqa-c8": "r5-soc",
   };
+  const getCanonicalPrimaryFamily = (ruleBucket: string): string =>
+    PRIMARY_FAMILY_MAP[ruleBucket] ?? ruleBucket;
 
   interface PrimaryEntry {
     idx: number;
@@ -3136,14 +3271,34 @@ export function truncateTroubleshootLog(
     }
   }
 
+  const pickBySig = (
+    targetBucket: number,
+    capPerSig: number,
+    makeSig: (idx: number) => string,
+    opts?: {
+      limit?: number;
+      filter?: (idx: number) => boolean;
+      onPick?: (idx: number) => void;
+    },
+  ) => {
+    const capLimit = opts?.limit ?? budget;
+    for (let i = 0; i < total; i += 1) {
+      if (bucket[i] !== targetBucket || pickedSet.has(i)) continue;
+      if (opts?.filter && !opts.filter(i)) continue;
+      const sig = makeSig(i);
+      const seen = sigCounts.get(sig) ?? 0;
+      if (seen >= capPerSig) continue;
+      if (tryPick(i, capLimit)) {
+        sigCounts.set(sig, seen + 1);
+        opts?.onPick?.(i);
+      }
+    }
+  };
+  const makeCascadeSig = (i: number) =>
+    `cas|${extractRank(lines[i]!) ?? "none"}|${lines[i]!.replace(/\d+/g, "#").slice(0, 120)}`;
+
   // Phase 1B-rest: 1 cascade line per remaining `(rank, sig)`.
-  for (let i = 0; i < total; i += 1) {
-    if (bucket[i] !== BUCKET_CASCADE || pickedSet.has(i)) continue;
-    const rankKey = extractRank(lines[i]!) ?? "none";
-    const sig = `cas|${rankKey}|${lines[i]!.replace(/\d+/g, "#").slice(0, 120)}`;
-    if ((sigCounts.get(sig) ?? 0) >= 1) continue;
-    if (tryPick(i)) sigCounts.set(sig, 1);
-  }
+  pickBySig(BUCKET_CASCADE, 1, makeCascadeSig);
 
   // Phase 1C: remaining primary rule evidence across distinct (rank, bucket, code/head/mid/tail shape, cap 4/sig).
   for (const entry of primaryEntries) {
@@ -3170,22 +3325,16 @@ export function truncateTroubleshootLog(
   }
 
   // Phase 3: Rank / device / lifecycle context (`ASCEND_RT_VISIBLE_DEVICES`, Ascend context, then OOM stage milestones).
-  for (let i = 0; i < total; i += 1) {
-    if (bucket[i] !== BUCKET_CONTEXT || !isVisibleDevicesContextLine(rawLines[i]!)) continue;
-    const sig = `vd|${lines[i]!.trim().slice(0, 120)}`;
-    const seen = sigCounts.get(sig) ?? 0;
-    if (seen >= 4) continue;
-    if (tryPick(i)) sigCounts.set(sig, seen + 1);
-  }
+  pickBySig(BUCKET_CONTEXT, 4, (i) => `vd|${lines[i]!.trim().slice(0, 120)}`, {
+    filter: (i) => isVisibleDevicesContextLine(rawLines[i]!),
+  });
   const milestoneCap = Math.min(budget, currentEstimate() + Math.floor(budget * 0.16));
-  for (let i = 0; i < total; i += 1) {
-    if (bucket[i] !== BUCKET_CONTEXT || pickedSet.has(i)) continue;
-    const rankKey = extractRank(lines[i]!) ?? "none";
-    const sig = `ctx|${rankKey}|${lines[i]!.replace(/\d+/g, "#").slice(0, 96)}`;
-    const seen = sigCounts.get(sig) ?? 0;
-    if (seen >= 2) continue;
-    if (tryPick(i, milestoneCap)) sigCounts.set(sig, seen + 1);
-  }
+  pickBySig(
+    BUCKET_CONTEXT,
+    2,
+    (i) => `ctx|${extractRank(lines[i]!) ?? "none"}|${lines[i]!.replace(/\d+/g, "#").slice(0, 96)}`,
+    { limit: milestoneCap },
+  );
 
   // Phase 4: Consumed Prometheus metric samples — keep ALL samples whenever they fit in remaining budget;
   // otherwise keep representative samples per family and emit `METRICS_TRUNCATED_MARKER`.
@@ -3226,36 +3375,18 @@ export function truncateTroubleshootLog(
 
   // Phase 5: Cascade rule evidence (`EI0002`, `EI0006`, `Watchdog`, `EngineCoreProc died`), keyed by rank.
   const cascadeHeadroom = Math.max(currentEstimate(), budget - Math.floor(budget * 0.24));
-  for (let i = 0; i < total; i += 1) {
-    if (bucket[i] !== BUCKET_CASCADE) continue;
-    const rankKey = extractRank(lines[i]!) ?? "none";
-    const sig = `cas|${rankKey}|${lines[i]!.replace(/\d+/g, "#").slice(0, 120)}`;
-    const seen = sigCounts.get(sig) ?? 0;
-    if (seen >= 4) continue;
-    if (tryPick(i, cascadeHeadroom)) sigCounts.set(sig, seen + 1);
-  }
+  pickBySig(BUCKET_CASCADE, 4, makeCascadeSig, { limit: cascadeHeadroom });
 
   // Phase 6: Head (14%) & Tail (28%) context windows.
-  const headBudget = Math.floor(budget * 0.14);
-  let usedHead = 0;
-  for (let i = 0; i < total; i += 1) {
-    const cost = lines[i]!.length + 1;
-    if (usedHead + cost > headBudget) break;
-    if (pickedSet.has(i) || tryPick(i)) {
-      usedHead += cost;
-    } else {
-      break;
-    }
-  }
-  const tailBudget = Math.floor(budget * 0.28);
-  let usedTail = 0;
-  for (let i = total - 1; i >= 0; i -= 1) {
-    const cost = lines[i]!.length + 1;
-    if (usedTail + cost > tailBudget) break;
-    if (pickedSet.has(i) || tryPick(i)) {
-      usedTail += cost;
-    } else {
-      break;
+  for (const [start, step, cap] of [
+    [0, 1, Math.floor(budget * 0.14)],
+    [total - 1, -1, Math.floor(budget * 0.28)],
+  ] as const) {
+    let used = 0;
+    for (let i = start; i >= 0 && i < total; i += step) {
+      const cost = lines[i]!.length + 1;
+      if (used + cost > cap || (!pickedSet.has(i) && !tryPick(i))) break;
+      used += cost;
     }
   }
 
@@ -3267,18 +3398,18 @@ export function truncateTroubleshootLog(
 
   // Phase 8: Remaining budget goes to generic errors/exceptions, then stage/warning lines.
   for (const targetBucket of [BUCKET_GENERIC_FAULT, BUCKET_STAGE_WARN] as const) {
-    for (let i = 0; i < total; i += 1) {
-      if (bucket[i] !== targetBucket || pickedSet.has(i)) continue;
-      const sig = `g${targetBucket}|${lines[i]!.replace(/\d+/g, "#").slice(0, 120)}`;
-      const seen = sigCounts.get(sig) ?? 0;
-      if (seen >= 3) continue;
-      if (tryPick(i)) {
-        sigCounts.set(sig, seen + 1);
-        if (targetBucket === BUCKET_GENERIC_FAULT) {
-          tryPick(i + 1);
-        }
-      }
-    }
+    pickBySig(
+      targetBucket,
+      3,
+      (i) => `g${targetBucket}|${lines[i]!.replace(/\d+/g, "#").slice(0, 120)}`,
+      targetBucket === BUCKET_GENERIC_FAULT
+        ? {
+            onPick: (i) => {
+              tryPick(i + 1);
+            },
+          }
+        : undefined,
+    );
   }
 
   const droppedConsumedMetric = hadCompactedConsumedMetric || pickedConsumedCount < totalConsumedMetrics;
@@ -3340,22 +3471,8 @@ export function truncateTroubleshootLog(
       if (contextCount > 2 && lastExcessContextPos >= 0) dropAt = lastExcessContextPos;
     }
     if (dropAt === -1) {
-      const dropRank = (b: number): number =>
-        b === 0
-          ? 7
-          : b === BUCKET_STAGE_WARN
-            ? 6
-            : b === BUCKET_UNCONSUMED_METRIC
-              ? 5
-              : b === BUCKET_GENERIC_FAULT
-                ? 4
-                : b === BUCKET_CONTEXT
-                  ? 3
-                  : b === BUCKET_CASCADE
-                    ? 2
-                    : b === BUCKET_PRIMARY
-                      ? 1
-                      : 0;
+      const BUCKET_DROP_RANK = [7, 0, 1, 3, 2, 5, 4, 6] as const;
+      const dropRank = (b: number): number => BUCKET_DROP_RANK[b] ?? 0;
       dropAt = keptIndices.length - 1;
       let worstRank = dropRank(bucket[keptIndices[dropAt]!]!);
       for (let pos = keptIndices.length - 2; pos >= 0; pos -= 1) {
@@ -3410,84 +3527,41 @@ export interface BuildDoctorChatAnalysisInput {
 export function buildDoctorChatAnalysisWithReason(
   input: BuildDoctorChatAnalysisInput,
 ): DoctorChatAnalysisResult {
-  const rawCommand = stripTerminalControlSequences(input.command);
-  if (!rawCommand.trim()) {
-    return { ok: false, reason: "当前启动命令为空，无法生成配置体检分析载荷。" };
-  }
-  if (hasInvalidDoctorCommandChars(rawCommand)) {
-    return {
-      ok: false,
-      reason: "当前启动命令包含非法控制字符（NUL 或孤立 UTF-16 代理项），已拒绝生成分析载荷。",
-    };
-  }
-  if (measureMaxCharOrUtf8Bytes(rawCommand) > MAX_DOCTOR_COMMAND_CHARS) {
-    return {
-      ok: false,
-      reason: `当前命令长度为 ${measureMaxCharOrUtf8Bytes(rawCommand)}，超过单次体检上限（${MAX_DOCTOR_COMMAND_CHARS}），拒绝静默截断分析。`,
-    };
-  }
-  const command = sanitizeDiagnosticText(rawCommand).sanitized.trim();
-  if (!command || !stripBoundedHtmlComments(command).trim()) {
-    return { ok: false, reason: "脱敏及清理注释后启动命令为空，无法生成配置体检分析载荷。" };
-  }
-  if (hasInvalidDoctorCommandChars(command)) {
-    return {
-      ok: false,
-      reason: "脱敏后命令包含非法控制字符（NUL 或孤立 UTF-16 代理项），已拒绝生成分析载荷。",
-    };
-  }
-  const commandWireLen = measureMaxCharOrUtf8Bytes(command);
-  const commandServerLen = measurePostNeutralizationLength(command, true);
-  if (commandWireLen > MAX_DOCTOR_COMMAND_CHARS || commandServerLen > MAX_DOCTOR_COMMAND_CHARS) {
-    return {
-      ok: false,
-      reason: `脱敏及安全转义后命令长度为 ${Math.max(commandWireLen, commandServerLen)}，超过上限（${MAX_DOCTOR_COMMAND_CHARS}），已拒绝静默截断分析。`,
-    };
-  }
+  const primary = validateAndSanitizeDoctorCommands([input.command], {
+    trimSanitized: true,
+    checkPostNeutralization: true,
+    messages: {
+      emptyRaw: "当前启动命令为空，无法生成配置体检分析载荷。",
+      invalidRaw: "当前启动命令包含非法控制字符（NUL 或孤立 UTF-16 代理项），已拒绝生成分析载荷。",
+      overMaxRaw: (len) =>
+        `当前命令长度为 ${len}，超过单次体检上限（${MAX_DOCTOR_COMMAND_CHARS}），拒绝静默截断分析。`,
+      emptySanitized: "脱敏及清理注释后启动命令为空，无法生成配置体检分析载荷。",
+      invalidSanitized: "脱敏后命令包含非法控制字符（NUL 或孤立 UTF-16 代理项），已拒绝生成分析载荷。",
+      overMaxSanitized: (len) =>
+        `脱敏及安全转义后命令长度为 ${len}，超过上限（${MAX_DOCTOR_COMMAND_CHARS}），已拒绝静默截断分析。`,
+    },
+  });
+  if (!primary.ok) return primary;
+  const command = primary.sanitized[0]!;
 
   let decodeCommand = "";
   if (input.decodeCommand !== undefined) {
-    const rawDecode = stripTerminalControlSequences(input.decodeCommand);
-    if (!rawDecode.trim()) {
-      return {
-        ok: false,
-        reason: "Decode 启动命令在清除空白或控制序列后为空，已拒绝生成配置体检分析载荷。",
-      };
-    }
-    if (hasInvalidDoctorCommandChars(rawDecode)) {
-      return {
-        ok: false,
-        reason: "Decode 启动命令包含非法控制字符（NUL 或孤立 UTF-16 代理项），已拒绝生成分析载荷。",
-      };
-    }
-    if (measureMaxCharOrUtf8Bytes(rawDecode) > MAX_DOCTOR_COMMAND_CHARS) {
-      return {
-        ok: false,
-        reason: `Decode 启动命令长度为 ${measureMaxCharOrUtf8Bytes(rawDecode)}，超过单次体检上限（${MAX_DOCTOR_COMMAND_CHARS}），拒绝静默截断分析。`,
-      };
-    }
-    const sanDecode = sanitizeDiagnosticText(rawDecode).sanitized.trim();
-    if (!sanDecode || !stripBoundedHtmlComments(sanDecode).trim()) {
-      return {
-        ok: false,
-        reason: "脱敏及清理注释后 Decode 启动命令为空，已拒绝生成配置体检分析载荷。",
-      };
-    }
-    if (hasInvalidDoctorCommandChars(sanDecode)) {
-      return {
-        ok: false,
-        reason: "脱敏后 Decode 启动命令包含非法控制字符，已拒绝生成分析载荷。",
-      };
-    }
-    const decodeWireLen = measureMaxCharOrUtf8Bytes(sanDecode);
-    const decodeServerLen = measurePostNeutralizationLength(sanDecode, true);
-    if (decodeWireLen > MAX_DOCTOR_COMMAND_CHARS || decodeServerLen > MAX_DOCTOR_COMMAND_CHARS) {
-      return {
-        ok: false,
-        reason: `脱敏及安全转义后 Decode 启动命令长度为 ${Math.max(decodeWireLen, decodeServerLen)}，超过上限（${MAX_DOCTOR_COMMAND_CHARS}），已拒绝静默截断分析。`,
-      };
-    }
-    decodeCommand = sanDecode;
+    const dec = validateAndSanitizeDoctorCommands([input.decodeCommand], {
+      trimSanitized: true,
+      checkPostNeutralization: true,
+      messages: {
+        emptyRaw: "Decode 启动命令在清除空白或控制序列后为空，已拒绝生成配置体检分析载荷。",
+        invalidRaw: "Decode 启动命令包含非法控制字符（NUL 或孤立 UTF-16 代理项），已拒绝生成分析载荷。",
+        overMaxRaw: (len) =>
+          `Decode 启动命令长度为 ${len}，超过单次体检上限（${MAX_DOCTOR_COMMAND_CHARS}），拒绝静默截断分析。`,
+        emptySanitized: "脱敏及清理注释后 Decode 启动命令为空，已拒绝生成配置体检分析载荷。",
+        invalidSanitized: "脱敏后 Decode 启动命令包含非法控制字符，已拒绝生成分析载荷。",
+        overMaxSanitized: (len) =>
+          `脱敏及安全转义后 Decode 启动命令长度为 ${len}，超过上限（${MAX_DOCTOR_COMMAND_CHARS}），已拒绝静默截断分析。`,
+      },
+    });
+    if (!dec.ok) return dec;
+    decodeCommand = dec.sanitized[0]!;
   }
 
   const rawModelId = input.modelId?.trim();

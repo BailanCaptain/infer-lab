@@ -142,11 +142,8 @@ test("reused model demonstrations open at the requested segment", async ({ page 
     const link = page.locator(`a[href*="/model?view=play&segment=${segment}"]`).first();
     await expect(link).toBeVisible();
     await link.click();
-    await expect(page.locator("iframe.experience-frame")).toHaveAttribute(
-      "src",
-      new RegExp(`segment=${segment}`),
-    );
-    await expect(page.frameLocator("iframe.experience-frame").locator("body")).toContainText(
+    await expect(page).toHaveURL(new RegExp(`segment=${segment}`));
+    await expect(page.locator(".experience-frame")).toContainText(
       segment === 14 ? "状态更新与读出" : segment === 28 ? "先压缩" : "注意力分数",
     );
   }

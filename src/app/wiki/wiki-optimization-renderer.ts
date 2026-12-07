@@ -14,6 +14,7 @@ import {
   SCHEDULE_STARTS,
   scheduleState,
 } from "./scene-optimization";
+import { scenePalette, subscribeSceneTheme } from "./scene-palette";
 import { setWidePolylinePoints } from "./scene-polyline";
 import { quantSvgScene } from "./wiki-quant-svg";
 
@@ -153,11 +154,21 @@ function layoutScene(k: InferenceKit) {
   return step;
 }
 
-function offloadScene(k: InferenceKit) {
+function offloadScene(k: InferenceKit, isBasalt: () => boolean, onThemeSync: (fn: () => void) => void) {
   k.label("NPU 板", V(-3.5, 7), "region");
   k.label("主机板 · CPU 与内存条", V(3.7, 7), "region");
-  k.plane("设备显存", V(-3.6, -0.6, -0.3), V(5.9, 7.9, 0.08));
-  k.plane("CPU 主机内存", V(3.6, -0.6, -0.3), V(5.9, 7.9, 0.08));
+  const devPlane = k.plane("设备显存", V(-3.6, -0.6, -0.3), V(5.9, 7.9, 0.08));
+  const cpuPlane = k.plane("CPU 主机内存", V(3.6, -0.6, -0.3), V(5.9, 7.9, 0.08));
+  const syncPlanes = () => {
+    const color = isBasalt() ? "#232d2a" : "#ebe8df";
+    const opacity = isBasalt() ? 0.62 : 0.48;
+    for (const plane of [devPlane, cpuPlane]) {
+      plane.material.color.set(color);
+      plane.material.opacity = opacity;
+    }
+  };
+  syncPlanes();
+  onThemeSync(syncPlanes);
   k.ownership(0, V(-3.6, 2.7), "");
   k.ownership(-1, V(3.6, 2.7), "");
   const gpu = [0, 1].map((i) =>
@@ -289,6 +300,8 @@ function offloadScene(k: InferenceKit) {
 }
 
 function scheduleScene(host: HTMLDivElement) {
+  let isBasalt = scenePalette(host).isBasalt;
+  let lastP = 0;
   const ns = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(ns, "svg");
   svg.setAttribute("viewBox", "0 0 720 800");
@@ -323,8 +336,8 @@ function scheduleScene(host: HTMLDivElement) {
         width: 114,
         height: 58,
         rx: 6,
-        fill: "#edf1e8",
-        stroke: "#d3dece",
+        fill: isBasalt ? "#232c29" : "#edf1e8",
+        stroke: isBasalt ? "#34413d" : "#d3dece",
       }),
       text: make("text", { x: x + 57, y: 211 + r * 77, "text-anchor": "middle", class: "schedule-value" }),
       sub: make("text", { x: x + 57, y: 232 + r * 77, "text-anchor": "middle", class: "schedule-note" }),
@@ -336,7 +349,14 @@ function scheduleScene(host: HTMLDivElement) {
   make("text", { x: 24, y: 443, class: "schedule-note" }, "本步预算");
   const budgets = Array.from({ length: 4 }, (_, s) =>
     Array.from({ length: 8 }, (_, i) =>
-      make("rect", { x: 142 + s * 136 + i * 14, y: 423, width: 11, height: 22, rx: 2, fill: "#e2e9dc" }),
+      make("rect", {
+        x: 142 + s * 136 + i * 14,
+        y: 423,
+        width: 11,
+        height: 22,
+        rx: 2,
+        fill: isBasalt ? "#28322f" : "#e2e9dc",
+      }),
     ),
   );
   make("text", { x: 42, y: 519, class: "schedule-title" }, "C 的历史按位置延续");
@@ -347,11 +367,15 @@ function scheduleScene(host: HTMLDivElement) {
       width: 37,
       height: 42,
       rx: 4,
-      fill: "#edf1e8",
-      stroke: "#cbd9c8",
+      fill: isBasalt ? "#232c29" : "#edf1e8",
+      stroke: isBasalt ? "#34413d" : "#cbd9c8",
     });
-    make("text", { x: 60.5 + i * 43, y: 576, "text-anchor": "middle", class: "schedule-row" }, String(i));
-    return rect;
+    const text = make(
+      "text",
+      { x: 60.5 + i * 43, y: 576, "text-anchor": "middle", class: "schedule-row" },
+      String(i),
+    );
+    return { rect, text };
   });
   make("text", { x: 42, y: 619, class: "schedule-note" }, "位置 0–13：提示词历史");
   make("text", { x: 594, y: 619, class: "schedule-note" }, "14：y₀");
@@ -362,19 +386,26 @@ function scheduleScene(host: HTMLDivElement) {
     "横轴按调度步划分；实际每步耗时由计算、历史与通信决定。",
   );
   const animate = (p: number) => {
+    lastP = p;
     const f = scheduleState(p);
     focus.setAttribute("x", String(135 + f.step * 136));
     focus.setAttribute("opacity", f.phase === 0 ? "0" : "1");
+    const emptyFill = isBasalt ? "#232c29" : "#f1efe8";
+    const plannedFill = isBasalt ? "#263933" : "#e5efe9";
+    const idleStroke = isBasalt ? "#34413d" : "#d5d3c9";
+    const idleBudget = isBasalt ? "#28322f" : "#e2e9dc";
+    const idleHist = isBasalt ? "#232c29" : "#edf1e8";
+    const histStroke = isBasalt ? "#34413d" : "#cbd9c8";
     cells.forEach((rows, s) => {
       rows.forEach((cell, r) => {
         const scheduled = s < f.planned,
           done = s < f.completed,
           color = r === 2 ? INK.gold : INK.blue;
-        cell.rect.setAttribute("fill", done ? color : scheduled ? "#e5efe9" : "#f1efe8");
-        cell.rect.setAttribute("stroke", done ? (r === 2 ? "#bc6c63" : "#5d82c7") : "#d5d3c9");
+        cell.rect.setAttribute("fill", done ? color : scheduled ? plannedFill : emptyFill);
+        cell.rect.setAttribute("stroke", done ? (r === 2 ? "#bc6c63" : "#5d82c7") : idleStroke);
         cell.rect.setAttribute("stroke-dasharray", scheduled && !done ? "4 3" : "none");
         cell.text.textContent = scheduled ? `${r === 2 ? SCHEDULE_C[s] : 1} 个位置` : "";
-        cell.text.setAttribute("style", `fill:${done ? "#17211f" : "#315343"}`);
+        cell.text.setAttribute("style", `fill:${done ? "#17211f" : isBasalt ? "#eae7df" : "#315343"}`);
         cell.sub.textContent = scheduled
           ? r === 2
             ? s < 3
@@ -384,19 +415,22 @@ function scheduleScene(host: HTMLDivElement) {
               ? "已推进"
               : "已排，待执行"
           : "";
-        cell.sub.setAttribute("style", `fill:${done ? "#24332f" : "#626d68"}`);
+        cell.sub.setAttribute("style", `fill:${done ? "#24332f" : isBasalt ? "#9aa5a0" : "#626d68"}`);
       });
     });
     budgets.forEach((row, s) => {
       row.forEach((rect, i) => {
         rect.setAttribute(
           "fill",
-          s < f.planned ? (i < 2 ? INK.blue : i < 2 + SCHEDULE_C[s]! ? INK.gold : "#e2e9dc") : "#e2e9dc",
+          s < f.planned ? (i < 2 ? INK.blue : i < 2 + SCHEDULE_C[s]! ? INK.gold : idleBudget) : idleBudget,
         );
       });
     });
-    history.forEach((rect, i) => {
-      rect.setAttribute("fill", i < f.prefix || (i === 14 && f.completed === 4) ? "#a7c8af" : "#edf1e8");
+    history.forEach(({ rect, text }, i) => {
+      const filled = i < f.prefix || (i === 14 && f.completed === 4);
+      rect.setAttribute("fill", filled ? "#a7c8af" : idleHist);
+      rect.setAttribute("stroke", filled ? "#74a480" : histStroke);
+      text.setAttribute("style", `fill:${filled ? "#17211f" : "var(--scene-ink)"}`);
     });
     output.textContent = f.firstToken
       ? "C 的第一个回答 y₀ 已交付"
@@ -406,10 +440,15 @@ function scheduleScene(host: HTMLDivElement) {
           ? "C 提示词未结束：本步采样不交付"
           : "C 等待提示词计算；A、B 已在生成";
   };
+  const unsubTheme = subscribeSceneTheme(() => {
+    isBasalt = scenePalette(host).isBasalt;
+    animate(lastP);
+  });
   return {
     animate,
     reset() {},
     dispose() {
+      unsubTheme();
       svg.remove();
     },
   };
@@ -424,7 +463,8 @@ export async function mountOptimizationScene(
   let animate: (p: number) => void,
     reset: () => void,
     dispose: () => void,
-    render = () => {};
+    render = () => {},
+    lastP = 0;
   if (kind === 1 || kind === 3) {
     const view = kind === 1 ? quantSvgScene(host, onSeek) : scheduleScene(host);
     animate = view.animate;
@@ -433,12 +473,21 @@ export async function mountOptimizationScene(
   } else {
     const kit = await inferenceSceneKit(host, 0, signal, kind === 2 ? 8 : 9);
     if (!kit) return null;
-    animate = (kind === 0 ? layoutScene : offloadScene)(kit);
+    const themeSyncs: (() => void)[] = [];
+    const onThemeSync = (fn: () => void) => {
+      themeSyncs.push(fn);
+    };
+    animate = kind === 0 ? layoutScene(kit) : offloadScene(kit, () => kit.getPalette().isBasalt, onThemeSync);
     reset = kit.reset;
-    dispose = kit.dispose;
     render = kit.render;
+    kit.onTheme(() => {
+      for (const fn of themeSyncs) fn();
+      animate(lastP);
+    });
+    dispose = kit.dispose;
   }
   const update = (p: number) => {
+    lastP = p;
     animate(p);
     const f = optimizationFrame(kind, p);
     host.dataset.phase = String(f.phase);

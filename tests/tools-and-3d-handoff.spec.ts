@@ -3,13 +3,12 @@ import { expect, type Page, test } from "@playwright/test";
 
 const ARTIFACT_DIR = "C:/Users/-/.gemini/antigravity/brain/6a54db33-33f4-4b3b-ad52-d60f487de913";
 
-async function waitForHardwareIframeReady(page: Page) {
-  const frameEl = page.locator("iframe.experience-frame").first();
-  await expect(frameEl).toBeVisible({ timeout: 30_000 });
-  await expect(frameEl).toHaveAttribute("data-ready", "true", { timeout: 45_000 });
-  const frame = frameEl.contentFrame();
+async function waitForHardwareExperienceReady(page: Page) {
+  const frame = page.locator(".experience-frame").first();
+  await expect(frame).toBeVisible({ timeout: 30_000 });
+  await expect(frame).toHaveAttribute("data-ready", "true", { timeout: 45_000 });
   await expect(frame.locator("#deploy-banner")).toBeVisible({ timeout: 20_000 });
-  return { frameEl, frame };
+  return { frameEl: frame, frame };
 }
 
 test.describe("Search S1 & Five Workbenches -> 3D Hardware Overlay E2E", () => {
@@ -64,7 +63,7 @@ test.describe("Search S1 & Five Workbenches -> 3D Hardware Overlay E2E", () => {
     expect(href).toContain("deploy=");
 
     await open3dLink.click();
-    const { frame } = await waitForHardwareIframeReady(page);
+    const { frame } = await waitForHardwareExperienceReady(page);
 
     await expect(frame.locator("#deploy-banner")).toContainText(/TP=?16/);
     await expect(frame.locator("#deploy-banner")).toContainText("16/16");
@@ -96,7 +95,7 @@ test.describe("Search S1 & Five Workbenches -> 3D Hardware Overlay E2E", () => {
     await expect(page.getByTestId("calc-tp-16")).toHaveClass(/is-active/);
   });
 
-  test("(c) Custom config.json (hybrid KDA + Engram) -> 3D handoff forwards customModel into iframe", async ({
+  test("(c) Custom config.json (hybrid KDA + Engram) -> 3D handoff forwards customModel into native stage", async ({
     page,
   }) => {
     test.setTimeout(120_000);
@@ -139,9 +138,8 @@ test.describe("Search S1 & Five Workbenches -> 3D Hardware Overlay E2E", () => {
     await expect(open3dLink).toBeVisible();
     await open3dLink.click();
 
-    const { frameEl, frame } = await waitForHardwareIframeReady(page);
-    const iframeSrc = await frameEl.getAttribute("src");
-    expect(iframeSrc).toContain("customModel=");
+    const { frame } = await waitForHardwareExperienceReady(page);
+    expect(page.url()).toContain("customModel=");
 
     const rank0Tag = frame.locator('.deploy-rank-tag[data-rank="0"]');
     if ((await rank0Tag.count()) > 0) {
@@ -175,7 +173,7 @@ test.describe("Search S1 & Five Workbenches -> 3D Hardware Overlay E2E", () => {
     await expect(doctor3dBtn).toBeVisible();
     await doctor3dBtn.click();
 
-    const { frame } = await waitForHardwareIframeReady(page);
+    const { frame } = await waitForHardwareExperienceReady(page);
     await expect(frame.locator("#deploy-banner")).toContainText("DeepSeek-V4.1-Flash");
     await expect(frame.locator("#deploy-banner")).toContainText(/TP=?8/);
 
@@ -185,7 +183,7 @@ test.describe("Search S1 & Five Workbenches -> 3D Hardware Overlay E2E", () => {
 
     // Reload 3D page and verify session-persisted Doctor return still restores our command
     await page.reload();
-    await waitForHardwareIframeReady(page);
+    await waitForHardwareExperienceReady(page);
     await page.getByTestId("experience-back-link").click();
     await expect(page.getByTestId("doctor-cmd-input")).toHaveValue(/DeepSeek-V4\.1-Flash/);
   });

@@ -140,7 +140,7 @@ function attentionScene(k: InferenceKit) {
   return step;
 }
 
-function cacheScene(k: InferenceKit) {
+function cacheScene(k: InferenceKit, isBasalt: () => boolean, onThemeSync: (fn: () => void) => void) {
   // One spatial cache, above its native NPU: the expanded cells are the data itself.
   const positions = k.compactCache
     ? [V(1.8, 0.1, 3.7), V(-2.4, 0.1, -1.3), V(1.8, 0.1, -1.3)]
@@ -170,8 +170,8 @@ function cacheScene(k: InferenceKit) {
   const groupPositions = [4, 5, 6, 7].map((position, i) => {
     const label = k.label(String(position), V((i - 1.5) * 0.48, -1.45, 0.16), "status", table.group);
     if (position === 6) {
-      label.style.background = "#d4e7d1";
-      label.style.borderBottom = "2px solid #44866c";
+      label.style.background = "color-mix(in oklab, var(--color-reader-accent) 22%, var(--scene-surface))";
+      label.style.borderBottom = "2px solid var(--color-reader-accent)";
       label.style.padding = "1px 3px";
     }
     return label;
@@ -199,7 +199,7 @@ function cacheScene(k: InferenceKit) {
   });
   for (const m of [table, r2, row, ...pools]) m.group.rotation.x = -Math.PI / 2;
   const floors = positions.map((point) =>
-    k.box(point.clone().add(V(0, -0.28, 0)), V(3.35, 0.4, 3.45), "#d3ded1"),
+    k.box(point.clone().add(V(0, -0.28, 0)), V(3.35, 0.4, 3.45), isBasalt() ? "#252f2c" : "#d3ded1"),
   );
   const channelNames = ["K₀", "K₁", "V₀", "V₁"];
   const rowHeaders = channelNames.map((name, c) =>
@@ -221,8 +221,11 @@ function cacheScene(k: InferenceKit) {
   const poolFloor = k.box(
     V(0, -0.55, (poolFront - 3.2) / 2),
     V(poolWidth * 2, 0.08, poolFront + 3.2),
-    "#cad6c5",
+    isBasalt() ? "#2a3833" : "#cad6c5",
   );
+  onThemeSync(() => {
+    poolFloor.material.color.set(isBasalt() ? "#2a3833" : "#cad6c5");
+  });
   poolFloor.material.opacity = 0.14;
   poolFloor.material.depthWrite = false;
   const boundary = k.wire([...poolCorners, poolCorners[0]!], INK.green);
@@ -386,9 +389,11 @@ function cacheScene(k: InferenceKit) {
         label.style.visibility = i === 1 && f.phase > 0 && !sharing ? "visible" : "hidden";
         const selected = f.phase === 1 ? Math.round(lookupRow) === j : j === 2;
         label.style.fontWeight = selected ? "700" : "500";
-        label.style.color = selected ? "#17211f" : "#626d68";
+        label.style.color = selected ? "var(--scene-ink)" : "var(--scene-muted)";
       });
-      floors[i]!.material.color.set(own.refs[i] ? "#e5efe9" : "#efede5");
+      floors[i]!.material.color.set(
+        own.refs[i] ? (isBasalt() ? "#293a34" : "#e5efe9") : isBasalt() ? "#222927" : "#efede5",
+      );
       const ownerText =
         own.refs[i] === 2
           ? "A、B 共用"
@@ -401,15 +406,25 @@ function cacheScene(k: InferenceKit) {
   };
 }
 
-function pdScene(k: InferenceKit) {
+function pdScene(k: InferenceKit, isBasalt: () => boolean, onThemeSync: (fn: () => void) => void) {
   const data = [
     Array.from({ length: 2 }, (_, j) => kvRow(j)),
     Array.from({ length: 2 }, (_, j) => kvRow(j + 2)),
   ];
   k.label("P · prefill 实例", V(-1.65, 6.75), "hardware");
   k.label("D · decode 实例", V(5.35, 6.75), "hardware");
-  k.plane("源显存 · 传输期间保留", V(-4, -1.65, -0.35), V(6.3, 6.5, 0.16));
-  k.plane("目的显存 · 先分配再接收", V(4, -1.65, -0.35), V(6.3, 6.5, 0.16));
+  const srcPlane = k.plane("源显存 · 传输期间保留", V(-4, -1.65, -0.35), V(6.3, 6.5, 0.16));
+  const dstPlane = k.plane("目的显存 · 先分配再接收", V(4, -1.65, -0.35), V(6.3, 6.5, 0.16));
+  const syncPlanes = () => {
+    const color = isBasalt() ? "#232d2a" : "#ebe8df";
+    const opacity = isBasalt() ? 0.62 : 0.48;
+    for (const plane of [srcPlane, dstPlane]) {
+      plane.material.color.set(color);
+      plane.material.opacity = opacity;
+    }
+  };
+  syncPlanes();
+  onThemeSync(syncPlanes);
   const sources = [7, 12].map((b, i) =>
     k.matrix(`P #${b}`, data[i]!, V(-4, i ? -3.35 : -0.8), INK.blue, 0.75, [`p${i * 2}`, `p${i * 2 + 1}`]),
   );
@@ -481,7 +496,12 @@ function pdScene(k: InferenceKit) {
   };
 }
 
-function coreScene(k: InferenceKit, onSeek?: (p: number) => void) {
+function coreScene(
+  k: InferenceKit,
+  isBasalt: () => boolean,
+  onThemeSync: (fn: () => void) => void,
+  onSeek?: (p: number) => void,
+) {
   // Enlarged real 910B NPU package as stage: 4 HBM rim pedestals + translucent etched AIC/AIV die zones over the real SoC.
   const deckTint = (pos: T.Vector3, size: T.Vector3, color: string, opacity: number) => {
     const m = k.box(pos, size, color);
@@ -492,13 +512,16 @@ function coreScene(k: InferenceKit, onSeek?: (p: number) => void) {
   const hbmY = 1.48;
   const dieY = 0.14;
   const hbmZ = -4.35;
+  const hbmDecks: T.Mesh<T.BoxGeometry, T.MeshStandardMaterial>[] = [];
   for (const [cx, cw, tone] of [
     [-5.05, 2.05, INK.blue],
     [-1.8, 2.25, INK.gold],
     [1.8, 2.05, INK.green],
     [5.05, 2.05, INK.green],
   ] as const) {
-    deckTint(V(cx, hbmY - 0.14, hbmZ), V(cw, 0.12, 2.15), "#fcfcfa", 0.72);
+    hbmDecks.push(
+      deckTint(V(cx, hbmY - 0.14, hbmZ), V(cw, 0.12, 2.15), isBasalt() ? "#242d2a" : "#fcfcfa", 0.72),
+    );
     const hw = cw / 2;
     const hd = 1.08;
     const rim = k.wire(
@@ -525,8 +548,14 @@ function coreScene(k: InferenceKit, onSeek?: (p: number) => void) {
     lead.material.opacity = 0.6;
   }
 
-  deckTint(V(-3.55, dieY, 1.65), V(5.9, 0.08, 6.0), "#f5f0e7", 0.34);
-  deckTint(V(3.65, dieY, 1.65), V(5.4, 0.08, 6.0), "#e9f2ef", 0.34);
+  const aicDeck = deckTint(V(-3.55, dieY, 1.65), V(5.9, 0.08, 6.0), isBasalt() ? "#2e2824" : "#f5f0e7", 0.34);
+  const aivDeck = deckTint(V(3.65, dieY, 1.65), V(5.4, 0.08, 6.0), isBasalt() ? "#22302c" : "#e9f2ef", 0.34);
+  onThemeSync(() => {
+    const hbmColor = isBasalt() ? "#242d2a" : "#fcfcfa";
+    for (const deck of hbmDecks) deck.material.color.set(hbmColor);
+    aicDeck.material.color.set(isBasalt() ? "#2e2824" : "#f5f0e7");
+    aivDeck.material.color.set(isBasalt() ? "#22302c" : "#e9f2ef");
+  });
   const terraceRim = (center: T.Vector3, w: number, d: number, y: number, color = INK.green) => {
     const corners = [
       V(center.x - w / 2, y, center.z - d / 2),
@@ -868,8 +897,22 @@ export async function mountInferenceScene(
 ) {
   const kit = await inferenceSceneKit(host, kind, signal);
   if (!kit) return null;
-  const update = kind === 3 ? coreScene(kit, onSeek) : [attentionScene, cacheScene, pdScene][kind]!(kit);
+  let lastProgress = 0;
+  const isBasalt = () => kit.getPalette().isBasalt;
+  const themeSyncs: (() => void)[] = [];
+  const onThemeSync = (fn: () => void) => {
+    themeSyncs.push(fn);
+  };
+  const update =
+    kind === 3
+      ? coreScene(kit, isBasalt, onThemeSync, onSeek)
+      : kind === 1
+        ? cacheScene(kit, isBasalt, onThemeSync)
+        : kind === 0
+          ? attentionScene(kit)
+          : pdScene(kit, isBasalt, onThemeSync);
   const animate = (p: number) => {
+    lastProgress = p;
     update(p);
     const frame = inferenceFrame(kind, p);
     host.dataset.phase = String(frame.phase);
@@ -884,6 +927,15 @@ export async function mountInferenceScene(
           : "pending";
     kit.render();
   };
+  kit.onTheme(() => {
+    for (const fn of themeSyncs) fn();
+    update(lastProgress);
+  });
   animate(0);
-  return { update() {}, animate, reset: kit.reset, dispose: kit.dispose };
+  return {
+    update() {},
+    animate,
+    reset: kit.reset,
+    dispose: kit.dispose,
+  };
 }

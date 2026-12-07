@@ -342,7 +342,7 @@ export function DropPane({
               本批模型：{current.selection.provider} / {current.selection.model}
             </p>
           )}
-          <p>
+          <p className="num">
             {current.sources.length} 份资料 · {current.calls.length} 次模型调用
             {current.selection?.provider && current.selection.provider !== "claude"
               ? ` · 已记录输出 ${current.calls.reduce((n, c) => n + (c.usage?.output_tokens ?? 0), 0)} tokens`

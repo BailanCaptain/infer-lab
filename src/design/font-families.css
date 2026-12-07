@@ -1,0 +1,19 @@
+/* Shared by the React shell and every native experience module. */
+:root {
+  --journey-font-sans:
+    "Inter Variable", "Inter", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  --journey-font-title:
+    "Source Han Serif SC", "Noto Serif SC", "Noto Serif CJK SC", "Songti SC", "Noto Sans SC",
+    "Inter Variable", "PingFang SC", "Microsoft YaHei", "STSong", serif;
+  --journey-font-mono:
+    "JetBrains Mono", "Cascadia Code", "SF Mono", "Menlo", "Consolas", "Noto Sans SC", "PingFang SC",
+    "Microsoft YaHei", ui-monospace, monospace;
+  /* Reading and controls share this scale across the shell and embedded scenes. */
+  --journey-text-micro: 12px;
+  --journey-text-caption: 13px;
+  --journey-text-label: 14px;
+  --journey-text-compact: 15px;
+  --journey-text-body: 16px;
+  --journey-text-prose: 18px;
+  --journey-text-lead: 20px;
+}

@@ -1,7 +1,9 @@
-import * as T from "three";
-import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import {
+  createManagedSceneRenderer,
+  createOrbitCamera,
+  syncOrthoFrustum,
+} from "./scene-engine/rendererLifecycle";
 import { createFlowGraph, type FlowSpec, ffnSpec, narrowFlowSpec } from "./scene-flow-graph";
-import { scenePalette } from "./scene-palette";
 import { residualFrame } from "./scene-residual-data";
 import { MATMUL_INPUT, MATMUL_WEIGHT, modelTeaching } from "./scene-teaching";
 
@@ -313,26 +315,23 @@ export function sceneNodeValues(kind: "model-compute", step: number, p: number):
 
 export async function mountDataScene(host: HTMLDivElement, kind: "model-compute", signal: AbortSignal) {
   if (signal.aborted) return null;
-  const palette = scenePalette(host),
-    scene = new T.Scene();
-  scene.add(new T.HemisphereLight(palette.paper, palette.board, 1.4));
-  const light = new T.DirectionalLight(palette.paper, 1.6);
-  light.position.set(-4, 7, 12);
-  scene.add(light);
-  const camera = new T.OrthographicCamera(-9, 9, 5, -5, 0.1, 100);
-  const renderer = new T.WebGLRenderer({ antialias: true, alpha: true });
-  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
-  renderer.domElement.setAttribute("aria-hidden", "true");
+  const managed = createManagedSceneRenderer(host, {
+    envIntensity: [0.36, 0.45],
+    lights: {
+      hemi: { sky: [0xfffdf8, 0xdbe6e3], ground: [0xb7c5b2, 0x1b2421], intensity: [1.4, 1.5] },
+      key: { color: [0xfffcf5, 0xf2f7f5], intensity: [1.6, 1.6], position: [-4, 7, 12] },
+    },
+  });
+  const { scene, renderer } = managed;
   host.append(renderer.domElement);
   const overlay = document.createElement("div");
   overlay.className = "wiki-flow-labels";
   host.append(overlay);
-  const controls = new OrbitControls(camera, renderer.domElement);
-  controls.enableZoom = controls.enablePan = false;
-  controls.minPolarAngle = Math.PI * 0.4;
-  controls.maxPolarAngle = Math.PI * 0.6;
-  controls.minAzimuthAngle = -0.2;
-  controls.maxAzimuthAngle = 0.2;
+  const { camera, controls } = createOrbitCamera(renderer.domElement, {
+    frustum: [9, 5],
+    polar: [Math.PI * 0.4, Math.PI * 0.6],
+    azimuth: [-0.2, 0.2],
+  });
   let step = -1,
     progress = 0,
     width = 1,
@@ -377,7 +376,7 @@ export async function mountDataScene(host: HTMLDivElement, kind: "model-compute"
     graph?.dispose();
     graph = undefined;
     const spec = modelSpec(step);
-    graph = createFlowGraph(narrow ? narrowFlowSpec(spec) : spec, palette, overlay);
+    graph = createFlowGraph(narrow ? narrowFlowSpec(spec) : spec, managed.getPalette(), overlay);
     scene.add(graph.group);
     host.dataset.nodes = spec.nodes.map((n) => n.id).join(",");
     host.dataset.edges = spec.edges.map((e) => `${e.from}>${e.to}`).join(",");
@@ -390,26 +389,23 @@ export async function mountDataScene(host: HTMLDivElement, kind: "model-compute"
     controls.update();
     render();
   };
-  const resize = () => {
-    width = Math.max(host.clientWidth, 1);
-    height = Math.max(host.clientHeight, 1);
+  managed.setResizeHandler((nextWidth, nextHeight) => {
+    width = nextWidth;
+    height = nextHeight;
     const changed = narrow !== width < 500;
     narrow = width < 500;
-    const viewHeight = height;
     const half = narrow ? Math.max(7, (4.4 * height) / width) : Math.max(4.8, (8.5 * height) / width);
-    camera.top = half;
-    camera.bottom = -half;
-    camera.left = (-half * width) / viewHeight;
-    camera.right = (half * width) / viewHeight;
-    camera.updateProjectionMatrix();
+    syncOrthoFrustum(camera, width, height, half);
     renderer.setSize(width, height);
     if (changed && step >= 0) build();
     reset();
-  };
-  const observer = new ResizeObserver(resize);
-  observer.observe(host);
+  });
+  managed.onTheme((nextPalette) => {
+    graph?.updatePalette(nextPalette);
+    render();
+  });
   controls.addEventListener("change", render);
-  resize();
+  managed.syncSize();
   return {
     update(next: number) {
       if (next !== step) {
@@ -420,12 +416,8 @@ export async function mountDataScene(host: HTMLDivElement, kind: "model-compute"
     animate,
     reset,
     dispose() {
-      observer.disconnect();
-      controls.dispose();
       graph?.dispose();
-      renderer.dispose();
-      renderer.forceContextLoss();
-      renderer.domElement.remove();
+      managed.dispose({ controls });
       overlay.remove();
     },
   };

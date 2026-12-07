@@ -11,11 +11,16 @@ import { useNavigate } from "react-router";
 import { retrieve } from "../../content/wiki/index";
 import type { Hit, RetrieveOptions } from "../../content/wiki/retrieve";
 import type { RegistryEntry } from "../../content/wiki/schema";
+import { applyTheme, getTheme, type ThemeMode, toggleTheme } from "../../design/theme";
 import {
   buildHardwareDeployHrefFromCommand,
   matchDeployPresetModelKey,
 } from "../model/hardwareDeployOverlay";
-import { buildDoctorShareLink, sanitizeDiagnosticText } from "../tools/workbenchHandoff";
+import {
+  buildDoctorShareLink,
+  sanitizeDiagnosticText,
+  workbenchHandoffStore,
+} from "../tools/workbenchHandoff";
 
 const TYPE_LABEL: Record<string, string> = {
   concept: "概念",
@@ -25,9 +30,25 @@ const TYPE_LABEL: Record<string, string> = {
   pr: "PR",
   tool: "工具",
   "3d": "3D",
+  cmd: "指令",
 };
 
 export type QuickSearchStatus = "idle" | "loading" | "ready" | "error";
+
+export type QuickSearchCommandAction = {
+  readonly kind: "theme";
+  readonly mode: "toggle" | ThemeMode;
+};
+
+export interface OmniboxIntentCard {
+  readonly id: string;
+  readonly kind: "doctor" | "troubleshoot";
+  readonly badge: string;
+  readonly title: string;
+  readonly summary: string;
+  readonly route: string;
+  readonly handoffLogText?: string | undefined;
+}
 
 export interface QuickSearchItem {
   id: string;
@@ -38,6 +59,7 @@ export interface QuickSearchItem {
   evidence: string;
   how: Hit["how"];
   route?: string | undefined;
+  commandAction?: QuickSearchCommandAction | undefined;
 }
 
 export interface QuickSearchState {
@@ -60,6 +82,7 @@ export interface QuickSearchDeps {
   search: (query: string, opts?: RetrieveOptions) => Promise<Hit[]>;
   getPages: () => readonly Pick<RegistryEntry, "id" | "type">[];
   onNavigate: (id: string) => void;
+  onApplyTheme?: (mode: "toggle" | ThemeMode) => void;
   onRestoreFocus?: () => void;
   limit?: number;
 }
@@ -163,6 +186,194 @@ function stripHashPrefix(href: string | null): string | null {
   return href.startsWith("#") ? href.slice(1) : href;
 }
 
+interface OmniboxCommandSpec {
+  readonly id: string;
+  readonly keywords: readonly string[];
+  readonly title: string;
+  readonly summary: string;
+  readonly route?: string | undefined;
+  readonly commandAction?: QuickSearchCommandAction | undefined;
+}
+
+const OMNIBOX_COMMANDS: readonly OmniboxCommandSpec[] = [
+  {
+    id: "cmd:theme-toggle",
+    keywords: ["theme", "toggle", "主题", "昼夜", "dark", "light"],
+    title: "> theme — 切换主题（暖宣纸昼 Porcelain ↔ 玄武岩夜 Basalt）",
+    summary: "一键在暖宣纸昼与玄武岩夜双极主题之间切换并持久化偏好",
+    commandAction: { kind: "theme", mode: "toggle" },
+  },
+  {
+    id: "cmd:theme-basalt",
+    keywords: ["basalt", "theme basalt", "dark", "night", "玄武岩", "夜间", "暗色"],
+    title: "> basalt — 切换至玄武岩夜（Basalt 暗色主题）",
+    summary: "启用低眩光深暖玄武岩夜间双极主题",
+    commandAction: { kind: "theme", mode: "basalt" },
+  },
+  {
+    id: "cmd:theme-porcelain",
+    keywords: ["porcelain", "theme porcelain", "light", "day", "暖宣纸", "昼", "浅色"],
+    title: "> porcelain — 切换至暖宣纸昼（Porcelain 浅色主题）",
+    summary: "启用暖宣纸纸面日间双极主题",
+    commandAction: { kind: "theme", mode: "porcelain" },
+  },
+  {
+    id: "cmd:tools",
+    keywords: ["tools", "workbench", "工作台", "工具"],
+    title: "> tools — 打开工程工作台",
+    summary: "进入算容量、配置体检、调优开关雷达与故障排查全站工程台",
+    route: "/tools",
+  },
+  {
+    id: "cmd:doctor",
+    keywords: ["doctor", "config", "体检", "配置体检"],
+    title: "> doctor — 配置体检 Config Doctor",
+    summary: "静态校验 vllm serve 命令参数冲突、静默改写与 P/D 联检",
+    route: "/tools?tab=doctor",
+  },
+  {
+    id: "cmd:calc",
+    keywords: ["calc", "calculator", "算账", "算容量", "显存"],
+    title: "> calc — 部署算账台 Deploy Calculator",
+    summary: "7 级冷启动显存账目、并发容量与 Roofline 算力瓶颈推演",
+    route: "/tools?tab=calculator",
+  },
+  {
+    id: "cmd:radar",
+    keywords: ["radar", "knobs", "开关", "雷达", "调优"],
+    title: "> radar — 调优开关雷达 Ascend Knob Radar",
+    summary: "按吞吐 / 延迟 / 显存目标筛选 vLLM-Ascend 核心开关与联动风险",
+    route: "/tools?tab=knobs",
+  },
+  {
+    id: "cmd:troubleshoot",
+    keywords: ["troubleshoot", "logs", "timeline", "排障", "示波器", "故障"],
+    title: "> troubleshoot — 排障示波器 Troubleshoot Workbench",
+    summary: "粘贴多卡日志定位真实首错 Rank、剥离连坐超时与时序回放",
+    route: "/tools?tab=troubleshoot",
+  },
+  {
+    id: "cmd:wargame",
+    keywords: ["wargame", "incident", "闯关", "实战"],
+    title: "> wargame — 故障实战通关场 Incident WarGame",
+    summary: "8 关真实故障场景防逃课判卷与源码锚点复盘",
+    route: "/tools?tab=wargame",
+  },
+];
+
+export function isOmniboxCommandQuery(rawQuery: string): boolean {
+  const trimmed = rawQuery.trim();
+  return trimmed.startsWith(">") || trimmed.startsWith("＞");
+}
+
+export function matchQuickSearchCommands(rawQuery: string): QuickSearchItem[] {
+  if (!isOmniboxCommandQuery(rawQuery)) return [];
+  const body = rawQuery.trim().slice(1).trim().toLowerCase();
+  const matched = !body
+    ? OMNIBOX_COMMANDS
+    : OMNIBOX_COMMANDS.map((spec, idx) => {
+        const hay = `${spec.title} ${spec.summary} ${spec.keywords.join(" ")}`.toLowerCase();
+        const tokens = body.split(/\s+/);
+        if (!tokens.every((tok) => hay.includes(tok))) return null;
+        let rank = 3;
+        if (spec.keywords.some((k) => k.toLowerCase() === body)) rank = 0;
+        else if (spec.keywords.some((k) => k.toLowerCase().startsWith(body))) rank = 1;
+        else if (spec.keywords.some((k) => k.toLowerCase().includes(body))) rank = 2;
+        return { spec, rank, idx };
+      })
+        .filter((x): x is { spec: OmniboxCommandSpec; rank: number; idx: number } => x !== null)
+        .sort((a, b) => a.rank - b.rank || a.idx - b.idx)
+        .map((x) => x.spec);
+  const activeTheme = getTheme();
+  return matched.map((spec) => {
+    const isCurrentTheme =
+      spec.commandAction?.kind === "theme" && spec.commandAction.mode !== "toggle"
+        ? spec.commandAction.mode === activeTheme
+        : false;
+    return {
+      id: spec.id,
+      title: spec.title,
+      type: "cmd",
+      typeLabel: TYPE_LABEL.cmd ?? "指令",
+      summary: isCurrentTheme ? `${spec.summary}（当前已启用）` : spec.summary,
+      evidence: "",
+      how: "exact",
+      route: spec.route,
+      commandAction: spec.commandAction,
+    };
+  });
+}
+
+export function detectOmniboxIntent(rawQuery: string): OmniboxIntentCard | null {
+  const q = rawQuery.trim();
+  if (!q || isOmniboxCommandQuery(q)) return null;
+
+  const hasHardErrorSignal =
+    /\b(?:ei0002|ei0006|ei0004|ei0009|ej0001|507015)\b|traceback\s*\(most recent call last\)|\btraceback\b|runtimeerror|outofmemoryerror|notify\s+wait\s+execute\s+timeout/i.test(
+      q,
+    );
+  const hasHcclSignal = /(?:^|[^a-z0-9])hccl(?:$|[^a-z0-9_]|_)/i.test(q);
+  const hasCliSignal =
+    /\bvllm\s+serve\b|(?:--)?tensor[-_]parallel[-_]size\b|^(?:-tp|--tp)(?:\s|=|:|$)|--gpu-memory-utilization\b|--max-model-len\b|--max-num-batched-tokens\b|--enable-expert-parallel\b/i.test(
+      q,
+    );
+
+  if (hasHardErrorSignal || (!hasCliSignal && hasHcclSignal)) {
+    const { sanitized } = sanitizeDiagnosticText(q);
+    const isPastedSnippet =
+      sanitized.includes("\n") ||
+      /traceback|runtimeerror|error|exception|rank\s*\d/i.test(sanitized) ||
+      sanitized.length >= 24;
+    const fixtureRoute = /\b(?:ei0002|ei0006|507015)\b/i.test(q)
+      ? "/tools?tab=troubleshoot&fixture=multi-rank-hccl-rank3-fault"
+      : hasHcclSignal
+        ? "/tools?tab=troubleshoot&fixture=pure-hccl-timeout-no-primary"
+        : "/tools?tab=troubleshoot";
+    return {
+      id: "intent:troubleshoot",
+      kind: "troubleshoot",
+      badge: "报错特征识别",
+      title: "送入排障示波器 →",
+      summary: isPastedSnippet
+        ? "自动脱敏并载入报错上下文，剥离连坐超时、定位真实首错 Rank"
+        : "命中昇腾报错 / 集合通信特征，打开排障示波器对照首错根因",
+      route: isPastedSnippet ? "/tools?tab=troubleshoot" : fixtureRoute,
+      handoffLogText: isPastedSnippet ? sanitized : undefined,
+    };
+  }
+
+  if (hasCliSignal) {
+    const isBareKeyword = /^vllm\s+serve$/i.test(q);
+    const { sanitized } = sanitizeDiagnosticText(q);
+    let doctorRoute = "/tools?tab=doctor";
+    if (!isBareKeyword) {
+      const cmdForDoctor = /\bvllm\s+serve\b/i.test(sanitized)
+        ? sanitized
+        : `vllm serve Qwen/Qwen3-32B ${sanitized.startsWith("-") ? sanitized : `--${sanitized}`}`;
+      const shareRes = buildDoctorShareLink({
+        topology: "single",
+        hardwareFamily: "A2",
+        version: "v0.30.0",
+        modelHint: "auto",
+        commandText: cmdForDoctor,
+      });
+      if (shareRes.ok) {
+        doctorRoute = `/tools?${shareRes.params.toString()}`;
+      }
+    }
+    return {
+      id: "intent:doctor",
+      kind: "doctor",
+      badge: "启动参数识别",
+      title: "送入配置体检 Config Doctor →",
+      summary: "自动脱敏密钥与 IP，静态检查 TP/PP/EP 冲突、静默失效参数与推荐处方 Diff",
+      route: doctorRoute,
+    };
+  }
+
+  return null;
+}
+
 /**
  * 针对明确的报错特征码、核心 CLI 参数或预设模型名生成最多 2 条具名直达项（`工具` / `3D`）。
  * 仅作为列表候选项供用户按 Enter 或点击跳转，绝不自动重定向。
@@ -240,6 +451,28 @@ export function matchQuickSearchActionItems(rawQuery: string): QuickSearchItem[]
         "故障排查工作台：甄别多卡 EI0006 超时假象与真凶 Rank",
         "自动比对各卡报错时间线，防止误把等待超时的从属卡当成根因",
         "/tools?tab=troubleshoot&fixture=multi-rank-hccl-rank3-fault",
+      ),
+    );
+  }
+  if (/\bei0002\b/i.test(q) && actions.length < 2) {
+    actions.push(
+      makeActionItem(
+        "action:troubleshoot-ei0002",
+        "tool",
+        "排障示波器：诊断 EI0002 集合通信建链 / P2P 超时",
+        "定位多卡建链超时、IP/端口不通或 Ranktable 初始化阻断",
+        "/tools?tab=troubleshoot&fixture=multi-rank-hccl-rank3-fault",
+      ),
+    );
+  }
+  if (/\btraceback\b/i.test(q) && actions.length < 2) {
+    actions.push(
+      makeActionItem(
+        "action:troubleshoot-traceback",
+        "tool",
+        "排障示波器：解析 Python Traceback 与昇腾算子栈帧",
+        "自动脱敏凭据并提取首错 Rank、底层错误码与最小收敛处方",
+        "/tools?tab=troubleshoot",
       ),
     );
   }
@@ -543,6 +776,11 @@ export function createQuickSearchController(deps: QuickSearchDeps) {
       emit({ query: rawQuery, status: "idle", items: [], selectedIndex: 0, error: "" });
       return;
     }
+    if (isOmniboxCommandQuery(trimmed)) {
+      const cmdItems = matchQuickSearchCommands(trimmed);
+      emit({ query: rawQuery, status: "ready", items: cmdItems, selectedIndex: 0, error: "" });
+      return;
+    }
     emit({ query: rawQuery, status: "loading", items: [], selectedIndex: 0, error: "" });
     try {
       const hits = await deps.search(trimmed, { limit: deps.limit ?? 8 });
@@ -604,6 +842,17 @@ export function createQuickSearchController(deps: QuickSearchDeps) {
     if (!state.open || state.status !== "ready") return;
     const item = state.items[index];
     if (!item) return;
+    if (item.commandAction?.kind === "theme") {
+      if (deps.onApplyTheme) {
+        deps.onApplyTheme(item.commandAction.mode);
+      } else if (item.commandAction.mode === "toggle") {
+        toggleTheme();
+      } else {
+        applyTheme(item.commandAction.mode);
+      }
+      closeSearch({ restoreFocus: true });
+      return;
+    }
     closeSearch({ restoreFocus: false });
     deps.onNavigate(item.route ?? item.id);
   };
@@ -675,6 +924,7 @@ export interface QuickSearchDialogProps {
   onQueryChange: (query: string) => void;
   onSelectIndex: (index: number) => void;
   onPickItem: (index: number) => void;
+  onPickIntent?: ((card: OmniboxIntentCard) => void) | undefined;
   onRetry: () => void;
   onClose: () => void;
   onInputKeyDown: (event: ReactKeyboardEvent<HTMLInputElement>) => void;
@@ -688,11 +938,14 @@ export function QuickSearchDialog({
   onQueryChange,
   onSelectIndex,
   onPickItem,
+  onPickIntent,
   onRetry,
   onClose,
   onInputKeyDown,
 }: QuickSearchDialogProps) {
   const hasReadyItems = state.status === "ready" && state.items.length > 0;
+  const intentCard = state.status !== "idle" ? detectOmniboxIntent(state.query) : null;
+  const isCmdMode = isOmniboxCommandQuery(state.query);
   const activeOptionId =
     hasReadyItems && state.items[state.selectedIndex]
       ? `wiki-quick-search-option-${state.items[state.selectedIndex]!.id}`
@@ -748,7 +1001,7 @@ export function QuickSearchDialog({
             aria-autocomplete="list"
             aria-label="搜索知识库全文"
             data-testid="wiki-quick-search-input"
-            placeholder="搜索概念、参数、CLI 开关或正文关键词…"
+            placeholder="搜索词条、输入 > 切换主题/直达工作台，或粘贴 vllm serve / 报错日志…"
             value={state.query}
             onChange={(event) => onQueryChange(event.target.value)}
             onKeyDown={onInputKeyDown}
@@ -759,13 +1012,92 @@ export function QuickSearchDialog({
         </div>
 
         <div className="wiki-quick-search-body">
+          {intentCard && (
+            <button
+              type="button"
+              data-testid="wiki-quick-search-intent-card"
+              data-intent-kind={intentCard.kind}
+              data-intent-route={intentCard.route}
+              onClick={() => onPickIntent?.(intentCard)}
+              style={{
+                width: "100%",
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "stretch",
+                gap: 4,
+                marginBottom: 8,
+                padding: "10px 12px",
+                borderRadius: "var(--radius-field)",
+                border: `1px solid ${
+                  intentCard.kind === "troubleshoot"
+                    ? "color-mix(in oklab, var(--color-danger) 46%, var(--color-line))"
+                    : "color-mix(in oklab, var(--color-reader-accent) 48%, var(--color-line))"
+                }`,
+                background:
+                  intentCard.kind === "troubleshoot" ? "var(--color-danger-soft)" : "var(--color-token-soft)",
+                color: "var(--color-ink)",
+                font: "inherit",
+                textAlign: "left",
+                cursor: "pointer",
+              }}
+            >
+              <span
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 8,
+                }}
+              >
+                <strong
+                  style={{
+                    fontSize: "var(--text-compact)",
+                    fontWeight: 700,
+                    color:
+                      intentCard.kind === "troubleshoot"
+                        ? "var(--color-danger-ink)"
+                        : "var(--color-token-ink)",
+                  }}
+                >
+                  {intentCard.title}
+                </strong>
+                <span
+                  style={{
+                    padding: "1px 7px",
+                    borderRadius: 999,
+                    border: "1px solid var(--color-line)",
+                    background: "var(--color-surface-elevated)",
+                    color: "var(--color-ink-2)",
+                    fontSize: "var(--text-micro)",
+                    fontWeight: 600,
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {intentCard.badge}
+                </span>
+              </span>
+              <span
+                style={{
+                  fontSize: "var(--text-label)",
+                  lineHeight: 1.45,
+                  color: "var(--color-ink-muted)",
+                }}
+              >
+                {intentCard.summary}
+              </span>
+            </button>
+          )}
+
           {state.status === "idle" && (
             <p className="wiki-quick-search-hint">
-              输入关键词检索全库标题、别名、摘要与正文（如{" "}
-              <code className="wiki-quick-search-code">RoPE</code>、
+              输入关键词检索全库（如 <code className="wiki-quick-search-code">RoPE</code>、
               <code className="wiki-quick-search-code">W8A8</code>、
               <code className="wiki-quick-search-code">AllReduce</code>、
-              <code className="wiki-quick-search-code">--enforce-eager</code>）。
+              <code className="wiki-quick-search-code">--enforce-eager</code>），输入{" "}
+              <code className="wiki-quick-search-code">&gt; theme</code> /{" "}
+              <code className="wiki-quick-search-code">&gt; doctor</code> /{" "}
+              <code className="wiki-quick-search-code">&gt; calc</code> 执行全站指令，或直接粘贴启动命令 /
+              报错堆栈。
             </p>
           )}
 
@@ -791,7 +1123,9 @@ export function QuickSearchDialog({
 
           {state.status === "ready" && state.items.length === 0 && (
             <p className="wiki-quick-search-hint" role="status">
-              {`未找到与「${state.query.trim()}」匹配的页面，可尝试缩写、参数名或相近术语。`}
+              {isCmdMode
+                ? "未匹配到指令，可尝试 > theme、> basalt、> porcelain、> doctor、> calc、> radar、> troubleshoot。"
+                : `未找到与「${state.query.trim()}」匹配的页面，可尝试缩写、参数名或相近术语。`}
             </p>
           )}
 
@@ -825,10 +1159,21 @@ export function QuickSearchDialog({
                           className={`wiki-quick-search-type${
                             item.type === "tool" ? " is-tool" : item.type === "3d" ? " is-3d" : ""
                           }`}
+                          style={
+                            item.type === "cmd"
+                              ? {
+                                  background: "var(--color-kv-soft)",
+                                  color: "var(--color-kv-ink)",
+                                  fontWeight: 600,
+                                }
+                              : undefined
+                          }
                           data-testid={
                             item.type === "tool" || item.type === "3d"
                               ? "wiki-quick-search-action-badge"
-                              : undefined
+                              : item.type === "cmd"
+                                ? "wiki-quick-search-command-badge"
+                                : undefined
                           }
                         >
                           {item.typeLabel}
@@ -851,7 +1196,10 @@ export function QuickSearchDialog({
             <kbd>↑</kbd> <kbd>↓</kbd> 选择
           </span>
           <span>
-            <kbd>↵</kbd> 打开页面
+            <kbd>↵</kbd> 执行 / 打开
+          </span>
+          <span>
+            <kbd>&gt;</kbd> 指令模式
           </span>
           <span>
             <kbd>Esc</kbd> 关闭
@@ -1029,6 +1377,17 @@ export function WikiQuickSearch({
             onQueryChange={(q) => void controller.setQuery(q)}
             onSelectIndex={(idx) => controller.selectIndex(idx)}
             onPickItem={(idx) => controller.pickItem(idx)}
+            onPickIntent={(card) => {
+              if (card.handoffLogText) {
+                workbenchHandoffStore.sendToTroubleshoot({
+                  logText: card.handoffLogText,
+                  sourceLabel: "⌘K Omnibox",
+                });
+              }
+              controller.closeSearch({ restoreFocus: false });
+              afterNavRef.current?.();
+              navigate(card.route);
+            }}
             onRetry={() => {
               inputRef.current?.focus({ preventScroll: true });
               void controller.retry();

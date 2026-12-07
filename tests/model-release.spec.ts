@@ -1,15 +1,13 @@
-import { expect, type FrameLocator, test } from "@playwright/test";
+import { expect, type Locator, test } from "@playwright/test";
 
-async function expectReleaseControls(frame: FrameLocator) {
+async function expectReleaseControls(frame: Locator) {
   await expect
     .soft(frame.locator('#tunebar, #tunepop, input[type="color"]'))
     .toHaveCount(0, { timeout: 1000 });
   await expect
     .soft(frame.locator('#views a[href*="pal="], #views a[href*="heads="]'))
     .toHaveCount(0, { timeout: 1000 });
-  await expect
-    .soft(frame.locator("body"))
-    .not.toContainText(/临时调色|一条条往下排|MTP 的颜色还没选/, { timeout: 1000 });
+  await expect.soft(frame).not.toContainText(/临时调色|一条条往下排|MTP 的颜色还没选/, { timeout: 1000 });
 }
 
 test("GLM-5.3-Flash 异构旗舰保留 40 段播放与分层探索，旧深链自动回落且四个视图均无调试控件", async ({
@@ -24,10 +22,10 @@ test("GLM-5.3-Flash 异构旗舰保留 40 段播放与分层探索，旧深链�
     "aria-current",
     "page",
   );
-  const chapter = page.frameLocator(".experience-frame");
+  const chapter = page.locator(".experience-frame");
   await expect(chapter.locator(".seg")).toHaveCount(40);
   await expectReleaseControls(chapter);
-  const stage = chapter.frameLocator("#stage");
+  const stage = chapter.locator("#stage");
   await expect(stage.locator("canvas")).toBeVisible({ timeout: 60_000 });
   await expectReleaseControls(stage);
 
@@ -70,19 +68,17 @@ test("GLM-5.3-Flash 异构旗舰保留 40 段播放与分层探索，旧深链�
 
   const tabs = page.getByRole("navigation", { name: "演示视图" });
   await tabs.getByRole("link", { name: "整个模型", exact: true }).click();
-  const model = page.frameLocator(".experience-frame");
+  const model = page.locator(".experience-frame");
   await expect(model.locator("#views")).toBeVisible();
   await expectReleaseControls(model);
   await model.getByRole("link", { name: "一层", exact: true }).click();
   await model.getByRole("link", { name: "L04", exact: true }).click();
   await expect(model.locator("#title")).toContainText("L04");
   await expect(model.locator("canvas")).toBeVisible();
-  await model.getByRole("link", { name: "单层页", exact: true }).click();
-  await expect(model.locator("html")).toHaveAttribute("data-site", "true");
-  await expect(model.locator("canvas")).toBeVisible();
+  await expect(model.locator('[data-site="true"]').first()).toBeAttached();
 
   await tabs.getByRole("link", { name: "单层结构", exact: true }).click();
-  const layer = page.frameLocator(".experience-frame");
+  const layer = page.locator(".experience-frame");
   await expect(layer.locator("#title")).toContainText("L00");
   await expectReleaseControls(layer);
   await layer.getByRole("link", { name: "L03 MLA + MoE", exact: true }).click();
@@ -94,7 +90,7 @@ test("GLM-5.3-Flash 异构旗舰保留 40 段播放与分层探索，旧深链�
   await page.screenshot({ path: "test-results/model-release-layer.png" });
 
   await tabs.getByRole("link", { name: "二维架构", exact: true }).click();
-  const arch = page.frameLocator(".experience-frame");
+  const arch = page.locator(".experience-frame");
   await expect(arch.locator("svg").first()).toBeVisible();
   await expectReleaseControls(arch);
   await arch.locator('.box[data-comp="embed"]').first().click();
@@ -107,7 +103,7 @@ test("GLM-5.3-Flash 异构旗舰保留 40 段播放与分层探索，旧深链�
     "aria-current",
     "page",
   );
-  const deepChapter = page.frameLocator(".experience-frame");
+  const deepChapter = page.locator(".experience-frame");
   await expect(deepChapter.locator("#s28")).toHaveClass(/cur/, { timeout: 60_000 });
   expect(errors).toEqual([]);
 });
@@ -125,7 +121,7 @@ test("默认 /model 进入标准基座 Qwen3-8B，四视图可交互、支持 30
     "page",
   );
 
-  const playFrame = page.frameLocator(".experience-frame");
+  const playFrame = page.locator(".experience-frame");
   await expect(playFrame.locator(".seg")).toHaveCount(16);
   await expect(playFrame.locator("canvas")).toBeVisible({ timeout: 60_000 });
   await expectReleaseControls(playFrame);
@@ -147,18 +143,18 @@ test("默认 /model 进入标准基座 Qwen3-8B，四视图可交互、支持 30
 
   const tabs = page.getByRole("navigation", { name: "演示视图" });
   await tabs.getByRole("link", { name: "整个模型", exact: true }).click();
-  const modelFrame = page.frameLocator(".experience-frame");
+  const modelFrame = page.locator(".experience-frame");
   await expect(modelFrame.locator("canvas")).toBeVisible({ timeout: 60_000 });
   await expectReleaseControls(modelFrame);
 
   await tabs.getByRole("link", { name: "单层结构", exact: true }).click();
-  const layerFrame = page.frameLocator(".experience-frame");
+  const layerFrame = page.locator(".experience-frame");
   await expect(layerFrame.locator("canvas")).toBeVisible({ timeout: 60_000 });
   await expect(layerFrame.locator("#title")).toContainText("单层结构");
   await expectReleaseControls(layerFrame);
 
   await tabs.getByRole("link", { name: "二维架构", exact: true }).click();
-  const archFrame = page.frameLocator(".experience-frame");
+  const archFrame = page.locator(".experience-frame");
   await expect(archFrame.locator("svg").first()).toBeVisible();
   await expectReleaseControls(archFrame);
   await archFrame.locator('.box[data-comp="embed"]').first().click();
@@ -183,9 +179,10 @@ test("默认 /model 进入标准基座 Qwen3-8B，四视图可交互、支持 30
 
   // Narrow viewport adaptation (390px)
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/experiences/qwen-flow/master/index.html?view=model");
-  await expect(page.locator("canvas")).toBeVisible();
-  const qTitleBox = await page.locator("#title").boundingBox();
+  await page.goto("/#/model?view=model");
+  const narrowModel = page.locator(".experience-frame");
+  await expect(narrowModel.locator("canvas")).toBeVisible();
+  const qTitleBox = await narrowModel.locator("#title").boundingBox();
   expect(qTitleBox?.width ?? 0).toBeGreaterThan(240);
   expect(qTitleBox?.height ?? 999).toBeLessThan(120);
   expect(errors).toEqual([]);
@@ -201,24 +198,26 @@ test("旧浏览器调色和 pal 参数不能改变定稿颜色", async ({ page }
     );
   });
   await page.goto("/#/model?model=glm-5-3-flash");
-  const chapter = page.frameLocator(".experience-frame");
+  const chapter = page.locator(".experience-frame");
   await expect
     .soft(chapter.locator('#map [data-row="col:embed"]'))
     .toHaveCSS("background-color", "rgb(187, 210, 223)");
   await expect
     .soft(chapter.locator('#map [data-row="col:expand"]'))
     .toHaveCSS("background-color", "rgb(214, 201, 220)");
-  await page.goto("/experiences/glm-flow/master/arch.html?pal=tailwind");
-  await expect(page.locator("svg").first()).toBeVisible();
-  await expect(page.locator('[data-comp="embed"] rect[data-role="wt"]').first()).toHaveAttribute(
+  await page.goto("/#/model?model=glm-5-3-flash&view=arch&pal=tailwind");
+  const archFrame = page.locator(".experience-frame");
+  await expect(archFrame.locator("svg").first()).toBeVisible();
+  await expect(archFrame.locator('[data-comp="embed"] rect[data-role="wt"]').first()).toHaveAttribute(
     "stroke",
     /#9cb0bd/i,
   );
-  await expect(page.locator('line[data-comp="resid"]').first()).toHaveAttribute("stroke", /#8d7b94/i);
+  await expect(archFrame.locator('line[data-comp="resid"]').first()).toHaveAttribute("stroke", /#8d7b94/i);
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/experiences/glm-flow/master/model.html?view=whole");
-  await expect(page.locator("canvas")).toBeVisible();
-  const titleBox = await page.locator("#title").boundingBox();
+  await page.goto("/#/model?model=glm-5-3-flash&view=model");
+  const narrowGlm = page.locator(".experience-frame");
+  await expect(narrowGlm.locator("canvas")).toBeVisible();
+  const titleBox = await narrowGlm.locator("#title").boundingBox();
   expect(titleBox?.width ?? 0).toBeGreaterThan(240);
   expect(titleBox?.height ?? 999).toBeLessThan(120);
   expect(errors).toEqual([]);

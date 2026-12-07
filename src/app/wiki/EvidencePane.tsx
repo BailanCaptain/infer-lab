@@ -1,10 +1,116 @@
 import { AlertCircle, Check, Copy, ExternalLink, FileCode2, FileText, RefreshCw } from "lucide-react";
-import { useState, useSyncExternalStore } from "react";
+import { Fragment, type ReactNode, useState, useSyncExternalStore } from "react";
 import {
   type createEvidenceViewController,
   type EvidenceEntry,
   resolveActiveEvidence,
 } from "../../content/wiki/evidence-schema";
+import {
+  clearHighlight,
+  getHighlight,
+  matchProbeSymbol,
+  normalizeProbeSymbol,
+  publishHighlight,
+  subscribeHighlight,
+} from "./highlightBus";
+import "../../design/lab-specimen.css";
+
+const SOURCE_KEYWORDS = new Set([
+  "def",
+  "class",
+  "return",
+  "if",
+  "elif",
+  "else",
+  "for",
+  "while",
+  "in",
+  "import",
+  "from",
+  "as",
+  "with",
+  "try",
+  "except",
+  "finally",
+  "raise",
+  "assert",
+  "yield",
+  "async",
+  "await",
+  "pass",
+  "break",
+  "continue",
+  "lambda",
+  "and",
+  "or",
+  "not",
+  "is",
+  "None",
+  "True",
+  "False",
+  "self",
+  "cls",
+  "const",
+  "let",
+  "var",
+  "struct",
+  "void",
+  "int",
+  "float",
+  "bool",
+  "auto",
+  "typename",
+  "template",
+  "namespace",
+]);
+
+const SOURCE_TOKEN_RE =
+  /(#.*$|\/\/.*$|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\b0x[0-9a-fA-F]+\b|\b\d+(?:\.\d+)?\b|\b[A-Za-z_][A-Za-z0-9_]*\b)/g;
+
+function renderHighlightedLine(
+  text: string,
+  highlightSyntax: boolean,
+  symbolSet: ReadonlySet<string>,
+): ReactNode {
+  if (!highlightSyntax && symbolSet.size === 0) return text;
+  const parts: ReactNode[] = [];
+  let lastIndex = 0;
+  SOURCE_TOKEN_RE.lastIndex = 0;
+  let match = SOURCE_TOKEN_RE.exec(text);
+  while (match !== null) {
+    const start = match.index;
+    const token = match[0];
+    if (start > lastIndex) {
+      parts.push(text.slice(lastIndex, start));
+    }
+    let cls: string | null = null;
+    if (highlightSyntax && (token.startsWith("#") || token.startsWith("//"))) {
+      cls = "wiki-ev-tok-cmt";
+    } else if (highlightSyntax && (token.startsWith('"') || token.startsWith("'"))) {
+      cls = "wiki-ev-tok-str";
+    } else if (highlightSyntax && token[0]! >= "0" && token[0]! <= "9") {
+      cls = "wiki-ev-tok-num";
+    } else if (symbolSet.has(normalizeProbeSymbol(token))) {
+      cls = "wiki-ev-tok-sym";
+    } else if (highlightSyntax && SOURCE_KEYWORDS.has(token)) {
+      cls = "wiki-ev-tok-kw";
+    }
+    if (cls) {
+      parts.push(
+        <span key={start} className={cls}>
+          {token}
+        </span>,
+      );
+    } else {
+      parts.push(<Fragment key={start}>{token}</Fragment>);
+    }
+    lastIndex = start + token.length;
+    match = SOURCE_TOKEN_RE.exec(text);
+  }
+  if (lastIndex === 0) return text;
+  if (lastIndex < text.length) parts.push(text.slice(lastIndex));
+  return parts;
+}
 
 export type EvidenceViewController = ReturnType<typeof createEvidenceViewController>;
 
@@ -97,11 +203,21 @@ export function EvidencePane({
   controller: EvidenceViewController;
 }) {
   const state = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
+  const probe = useSyncExternalStore(subscribeHighlight, getHighlight, getHighlight);
   const active = resolveActiveEvidence(state);
   const entry = active.entry;
   const sourceNumber = state.target?.kind === "source" ? state.target.sourceIndex + 1 : undefined;
   const totalSources = state.pack?.pageSources.length ?? 0;
   const rangeSummary = entry ? formatRangeSummary(entry) : null;
+  const activeSymbols = new Set<string>();
+  for (const sym of active.selectedPin?.symbols ?? []) {
+    const norm = normalizeProbeSymbol(sym);
+    if (norm) activeSymbols.add(norm);
+  }
+  if (probe?.symbol) {
+    const norm = normalizeProbeSymbol(probe.symbol);
+    if (norm) activeSymbols.add(norm);
+  }
 
   return (
     <div
@@ -224,7 +340,24 @@ export function EvidencePane({
                         title={pin.ref}
                         className={`wiki-evpane-pin${selected ? " is-selected" : ""}`}
                         aria-pressed={selected}
-                        onClick={() => controller.selectPin(pin.pinIndex)}
+                        onMouseEnter={() =>
+                          publishHighlight({
+                            source: "evidence",
+                            symbol: pin.symbols[0] ?? null,
+                            diagramId: active.diagramGroup?.diagramId,
+                            pinIndex: pin.pinIndex,
+                          })
+                        }
+                        onMouseLeave={() => clearHighlight("evidence")}
+                        onClick={() => {
+                          controller.selectPin(pin.pinIndex);
+                          publishHighlight({
+                            source: "evidence",
+                            symbol: pin.symbols[0] ?? null,
+                            diagramId: active.diagramGroup?.diagramId,
+                            pinIndex: pin.pinIndex,
+                          });
+                        }}
                       >
                         {pin.symbols.join(" / ")} · {fileAndRange}
                       </button>
@@ -282,12 +415,24 @@ export function EvidencePane({
 
               {(entry.kind === "repo" || entry.kind === "raw") && entry.status === "ok" && (
                 <div className="wiki-evpane-codebox" data-testid="evidence-lines">
-                  {entry.lines.map((line) => (
-                    <div key={line.number} className="wiki-evpane-row" data-line={line.number}>
-                      <span className="wiki-evpane-ln">{line.number}</span>
-                      <span className="wiki-evpane-code">{line.text}</span>
-                    </div>
-                  ))}
+                  {entry.lines.map((line) => {
+                    const isSymbolHit =
+                      activeSymbols.size > 0 &&
+                      [...activeSymbols].some((sym) => matchProbeSymbol(line.text, sym));
+                    return (
+                      <div
+                        key={line.number}
+                        className="wiki-evpane-row"
+                        data-line={line.number}
+                        data-symbol-hit={isSymbolHit ? "true" : undefined}
+                      >
+                        <span className="wiki-evpane-ln">{line.number}</span>
+                        <span className="wiki-evpane-code">
+                          {renderHighlightedLine(line.text, entry.kind === "repo", activeSymbols)}
+                        </span>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>

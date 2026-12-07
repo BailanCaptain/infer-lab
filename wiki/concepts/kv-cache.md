@@ -12,6 +12,8 @@ aliases:
   - 历史状态
   - 键值缓存
   - KV 显存
+legacyAnchors:
+  怎么开与开销边界: 常用启动配方与显存观测
 chapters:
   - '02'
 sources:
@@ -33,6 +35,7 @@ sources:
   - 'vllm-ascend@c09d3e20:vllm_ascend/quantization/configs/modelslim_config.py#L725-L744'
   - 'vllm-ascend@c09d3e20:vllm_ascend/attention/attention_c8_mxfp.py#L181-L192'
   - 'raw:sha256-db0aa5f4bce49076d38bcfb2b8989e17e966c146a35d96e9f005c6f608e5b0a2.md#L1-L1317'
+  - 'raw:sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md#L705-L1030'
 verified:
   - releases/v0.30.0
 evidence: C
@@ -47,13 +50,15 @@ relations:
     kind: builds-on
     note: Prefill 建立提示词历史并产出首个生成词，Decode 每步在已有缓存上只补算新位置
 contradicts: []
-updated: '2026-12-02'
+updated: '2026-12-07'
 origin: gap
 rawSources:
   - >-
     raw/sha256-2a28422539646c75979505776b955f43b90df34b9bea504dc8c318c36f21b2ed.md
   - >-
     raw/sha256-db0aa5f4bce49076d38bcfb2b8989e17e966c146a35d96e9f005c6f608e5b0a2.md
+  - >-
+    raw/sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md
 ---
 
 ## KV cache 是什么？
@@ -143,6 +148,16 @@ file: kv-cache-fig-qwen3-scaling
 - **KV 容量只看注意力层与 KV 头，不看总参数量**：`Qwen3-30B-A3B` 虽有 `30.5B` 参数和 `48` 层，但 `128` 个路由专家只占权重、不占逐词 KV。由于 $n_{\text{kv}} = 4$ 减半，整模每词反而比 `8B` 省三分之一（`96 KiB` vs `144 KiB`）。
 - **`C8` 量化压低主存储字节**：长上下文叠加高并发令 BF16 缓存冲破百 GiB 时，昇腾 `C8` [KV cache 量化](kv-cache-quantization.md)可将主 K/V 从 `2 B` 压向 `1 B`（表中 `72 / 48 KiB/tok` 为按 `1 B` 主体计算的理想压缩值；具体启用门槛与 `MXFP8` 缩放因子开销见下方速查表）。
 
+对照真机落池容量：上表单 token 字节与 `B = 32 × 32K` 均为**公式静态推导**；落到 `Ascend 910B3`（`CANN 9.1.0`、`v0.30.0`，进程可见总显存基数 `60.96 GiB`）启动实测中，扣除权重、激活峰值、`non_torch` 与图显存后的实际可用 KV 池容量如下（完整七级扣减见 [KV cache 显存预算](kv-cache-memory-profiling.md) 与 [Ascend 910B3 实测基线](../sources/ascend-910b3-measured-baseline.md)）：
+
+| `Ascend 910B3` 实测拓扑（`v0.30.0`） | 显存比例 `u` | 每卡权重占存 | 每卡可用 KV 池 | 全实例 KV 容量（`tokens`） |
+| --- | --- | --- | --- | --- |
+| `Qwen3-8B` · `TP = 1` | `0.85` | `15.29 GiB` | **`36.29 GiB`** | **`264,192`**（`32K` 并发上限 `8.06×`） |
+| `Qwen3-8B` · `TP = 4` | `0.85` | `3.84 GiB` | **`47.35 GiB`** | **`1,379,200`** |
+| `Qwen3-8B` · `TP = 8` | `0.85` | `1.94 GiB` | **`49.27 GiB`** | **`2,869,888`** |
+| `Qwen3-30B-A3B` · `TP = 4 + EP = 4` | `0.88` | `14.27 GiB` | **`38.73 GiB`** | **`1,692,032`** |
+| `Qwen3-30B-A3B` · `DP = 2 + TP = 4 + EP = 8` | `0.88` | `7.52 GiB` | **`45.21 GiB`** | **`3,950,336`**（双 DP 合计） |
+
 ```wiki-tool
 tool: formula-ruler
 mode: kv-token-bytes
@@ -204,7 +219,13 @@ file: kv-cache-fig-computed-vs-text
 
 ## 不是每种 attention 都存完整的 K、V
 
-**前文核算的是标准 GQA：每层、每个 KV 头、每个位置各存一条 `k` 和一条 `v`，且带 [RoPE](rope.md#在推理引擎里旋转发生在哪一步) 的模型会在写进缓存前先把 `k` 旋转好，后续读出即用。** 现代模型为了进一步压低容量或读取带宽衍生出多类变体，引擎把这些跨步保留的状态统称为 KV cache 纳入同一块池管理（定量对比见[四种注意力的代价](attention-cost.md)与[缓存规格](kv-cache-spec.md)）：
+**前文核算的是标准 GQA：每层、每个 KV 头、每个位置各存一条 `k` 和一条 `v`，且带 [RoPE](rope.md#在推理引擎里旋转发生在哪一步) 的模型会在写进缓存前先把 `k` 旋转好，后续读出即用。** 把前面讲完的 Prefill / Decode 数据流、昇腾 5D 物理块池布局，与五条正交减压路线合在一张全景蓝图里，能一眼看清每项优化到底砍在公式的哪一项上：
+
+```wiki-diagram
+file: kv-cache-fig-ascend-layout-and-relief
+```
+
+现代模型为了进一步压低容量或读取带宽衍生出多类变体，引擎把这些跨步保留的状态统称为 KV cache 纳入同一块池管理（定量对比见[四种注意力的代价](attention-cost.md)与[缓存规格](kv-cache-spec.md)）：
 
 | 机制与对应规格 | 缓存里实际存什么 | 容量随长度 $t$ | 单步读取随长度 $t$ | 核心取舍与边界 |
 | --- | --- | --- | --- | --- |
@@ -228,6 +249,31 @@ file: kv-cache-fig-myths
 - **“开了缓存，生成结果会和从头重算不一样。”** 数学上严格等价；工程上 Prefill 与 Decode 走分块与逐词两套算子，浮点累加顺序差异偶尔在临界处改变采样结果（判别与固定方法见[批不变性](batch-invariance.md#为什么末位会跟着批变同一个和分几份来加)）。
 - **“关闭 Prefix Caching 就没有 KV cache；请求结束会清零显存池。”** 同请求跨步缓存常驻开启，`--enable-prefix-caching` 只管跨请求共享；全命中上限锁在 `num_tokens - 1` 至少重算末词以取 `logits`。请求结束只释放块引用，HBM 数值原地留待复用或覆写。
 
+## 常用启动配方与显存观测
+
+同请求跨步 KV cache 常驻开启，无需额外开关；线上可按负载调节的是跨请求前缀复用（`--enable-prefix-caching`，`v0.30.0` 对生成类模型未显式传参时默认开启）、缓存精度（`--kv-cache-dtype`）与物理块长（`--block-size`，昇腾默认 `128`）。
+
+1. **标准 BF16 在线服务（默认 `block-size = 128` + 跨请求前缀复用）**：
+
+```bash
+export VLLM_USE_MODELSCOPE=True
+vllm serve Qwen/Qwen3-8B \
+  --gpu-memory-utilization 0.85 \
+  --block-size 128 \
+  --enable-prefix-caching
+```
+
+2. **ModelSlim `C8` 量化检查点启用 INT8 KV 缓存**（须使用 `quant_model_description.json` 含 `"kv_cache_type": "C8"` 的校准量化权重，切勿直接对 BF16 权重单开 `--kv-cache-dtype int8`）：
+
+```bash
+vllm serve /path/to/Qwen3-8B-w8a8-c8 \
+  --quantization ascend \
+  --kv-cache-dtype int8 \
+  --gpu-memory-utilization 0.85
+```
+
+启动核验要点：在启动日志中对照 `Available KV cache memory` 与 `NPU KV cache size: ... tokens` 两行输出，核对可用池容量是否与 `60.96 GiB × u` 扣减权重、激活峰值、`non_torch` 与图显存后的预期一致；如需压低跨请求重算或冷前缀驱逐开销，再叠加 [Prefix Caching](prefix-caching.md) 或 [KV cache CPU 卸载](kv-cache-cpu-offload.md)。
+
 ## 生产边界与防坑速查表
 
 | 边界项 / 常见踩坑 | 触发条件与精确约束（`v0.30.0` 主基线） | 失败表现与工程处置 |
@@ -241,13 +287,10 @@ file: kv-cache-fig-myths
 
 ## 对照源码
 
-### 怎么开与开销边界
-
-同请求跨步 KV cache 常驻开启，无需开关；跨请求复用由 `--enable-prefix-caching` 控制（`v0.30.0` 对生成类 hybrid 模型未显式传参时默认开启）[C13]，缓存精度由 `--kv-cache-dtype`（`CacheConfig.cache_dtype`）控制[C14]。需按负载权衡开启的是跨请求 Prefix Caching、CPU 卸载与投机候选预留（详见[KV 量化](kv-cache-quantization.md)）。
-
 ### 源码位置
 
-- **原理与模型参数来源**：PagedAttention 论文定义跨步历史复用与按需分页分配[S1]；DeepSeek-V2 论文给出 MLA 潜向量联合压缩[S2]；`Qwen3-8B` 与 `Qwen3-30B-A3B` 结构维度取自官方 `config.json`[S3][S4]，离线核验底稿见快照[S18]。
-- **标准注意力规格、形状与写入（`v0.30.0`）**：上游 `FullAttentionSpec` 定义页字节数，`Attention` 因昇腾后端声明 `forward_includes_kv_cache_update = True` 跳过外部更新[C5][C6]；昇腾 `AscendAttentionBackend` 定义默认与 `LBHNC`/`HND` 轴序、`C8`/`C8_MXFP` 量化与 `reshape_and_cache` 跨层共享拦截[C7][C8]，底层由 `DeviceOperator` 分发至 `npu_scatter_pa_kv_cache`（A2/A3/A5）或 `_npu_reshape_and_cache`（310P）[C9]。
+- **四版本演进对账**：`v0.30.0`、`v0.32.0rc`、`v0.34.0` 与 `main` 四个窗口内的默认轴序与写槽算子、MRV2 接管与物理移除 `worker/v1/`、`request.get_max_cache_hit_length()` 收口及 `glm5next` 独立 `draft_groups` 演进详见**上方版本切片**。
+- **原理、模型参数与 `910B3` 真机实测来源**：PagedAttention 论文定义跨步历史复用与按需分页分配[S1]；DeepSeek-V2 论文给出 MLA 潜向量联合压缩[S2]；`Qwen3-8B` 与 `Qwen3-30B-A3B` 结构维度取自官方 `config.json`[S3][S4]，离线核验底稿见快照[S18]；`Ascend 910B3`（`v0.30.0`、`CANN 9.1.0`）`Qwen3-8B`（`TP=1/4/8`）与 `Qwen3-30B-A3B`（`TP4+EP4`、`DP2+TP4+EP8`）启动日志实测可用 KV 容量见真机快照[M19]。
+- **标准注意力规格、形状、开关与写入（`v0.30.0`）**：上游 `FullAttentionSpec` 定义页字节数，`Attention` 因昇腾后端声明 `forward_includes_kv_cache_update = True` 跳过外部更新[C5][C6]；跨请求前缀复用默认开关与 `--kv-cache-dtype` 定义见 `arg_utils.py` 与 `cache.py`[C13][C14]；昇腾 `AscendAttentionBackend` 定义默认与 `LBHNC`/`HND` 轴序、`C8`/`C8_MXFP` 量化与 `reshape_and_cache` 跨层共享拦截[C7][C8]，底层由 `DeviceOperator` 分发至 `npu_scatter_pa_kv_cache`（A2/A3/A5）或 `_npu_reshape_and_cache`（310P）[C9]。
 - **量化校验、前缀上限与跨层共享**：ModelSlim `C8`、`C8_MXFP`（`512` 块长）与 `enable_kv_nz` 校验分别位于 `ascend_config.py`、`modelslim_config.py` 与 `attention_c8_mxfp.py`[C15][C16][C17]；`KVCacheManager.get_computed_blocks` 将全命中上限锁在 `request.num_tokens - 1`[C11]，`Scheduler` 维护 `num_computed_tokens` 与 `all_token_ids`[C12]，`NPUModelRunner` 跳过跨层共享消费层规格[C10]。
-- **数值推导与待核项**：3 位置 / 4 维与 `B = 4` 分块及 `B = 32` 并发规模为教学对照设定[A]；位置前向次数比值公式、`Qwen3-8B`（`144 KiB/tok`、`32K` 占 `4.5 GiB`、`B=32` 占 `144 GiB`、`C8` 理想 `72 GiB`、`MXFP8` `74.25 KiB/tok`）与 `Qwen3-30B-A3B`（整模 `96 KiB/tok`、`TP=4/8` 每卡 `24 KiB/tok`、`MXFP8` `49.5 KiB/tok`）均由模型配置与源码公式严格推出[D]；长上下文 Decode 受 HBM 带宽主导由单步通读量与算术强度归纳得出[I]。待核：Prefill 与 Decode 浮点累加顺序差异触发采样分叉的概率需真机实测对比。
+- **数值推导与待核项**：3 位置 / 4 维与 `B = 4` 分块及 `B = 32` 并发规模为教学对照设定[A]；位置前向次数比值公式、`Qwen3-8B`（`144 KiB/tok`、`32K` 占 `4.5 GiB`、`B=32` 占 `144 GiB`、`C8` 理想 `72 GiB`、`MXFP8` `74.25 KiB/tok`）与 `Qwen3-30B-A3B`（整模 `96 KiB/tok`、`TP=4/8` 每卡 `24 KiB/tok`、`MXFP8` `49.5 KiB/tok`）均由模型配置与源码公式严格推出[D]；长上下文 Decode 受 HBM 带宽主导由单步通读量与算术强度归纳得出[I]。待核：Prefill 与 Decode 浮点累加顺序差异触发采样分叉的概率暂无本站 `Ascend 910B3` 真机实测对比。

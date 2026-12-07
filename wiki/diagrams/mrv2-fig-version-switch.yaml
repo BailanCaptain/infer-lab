@@ -8,5 +8,5 @@ pins:
     symbols: [_patched_use_v2_model_runner, VLLM_USE_V2_MODEL_RUNNER]
   - source: vllm-ascend@8b228fa5:vllm_ascend/mrv2_utils.py#L99-L149
     symbols: [use_v2_model_runner, apply_v2_model_runner_config_patch]
-  - source: vllm-ascend@7f89bbb5:vllm_ascend/worker/worker.py#L670-L698
+  - source: vllm-ascend@4fdaeb39:vllm_ascend/worker/worker.py#L682-L698
     symbols: [_make_model_runner, MMEncoderModelRunner]

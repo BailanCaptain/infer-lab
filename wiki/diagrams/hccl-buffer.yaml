@@ -1,33 +1,21 @@
-layout: figure
+mode: native-svg
 id: hccl-buffer
-caption: 示意：本卡参加三个独立的底层通信域，每个色块代表该域的整套缓冲（含收发），不是单向容量。逻辑组可能复用底层域，不能用逻辑组数推实际占用；KV cache 使用剩余预算。卡数和组数不是具体部署。
-size: [900, 432]
-frames:
-  - { at: [24, 54], size: [250, 340], label: 一张卡的设备内存 }
-  - { at: [470, 54], size: [406, 92], label: 域 1 · 机内 4 张卡 }
-  - { at: [470, 178], size: [406, 92], label: 域 2 · 跨机 2 张卡 }
-  - { at: [470, 302], size: [406, 92], label: 域 3 · 全部 8 张卡 }
-items:
-  - { at: [42, 78], size: [214, 56], text: 权重, sub: 一直住在这里, tone: weight }
-  - { at: [42, 146], size: [214, 34], text: 域 1 的整套缓冲, tone: comm }
-  - { at: [42, 186], size: [214, 34], text: 域 2 的整套缓冲, tone: comm }
-  - { at: [42, 226], size: [214, 34], text: 域 3 的整套缓冲, tone: comm }
-  - { at: [42, 274], size: [214, 104], text: KV cache, sub: 只能用剩下的, tone: kv }
-  - { at: [486, 80], size: [86, 44], text: 本卡, tone: comm }
-  - { at: [582, 80], size: [86, 44], text: 卡 2, tone: ink, style: plain }
-  - { at: [678, 80], size: [86, 44], text: 卡 3, tone: ink, style: plain }
-  - { at: [774, 80], size: [86, 44], text: 卡 4, tone: ink, style: plain }
-  - { at: [486, 204], size: [86, 44], text: 本卡, tone: comm }
-  - { at: [582, 204], size: [150, 44], text: 对面机器的卡, tone: ink, style: plain }
-  - { at: [486, 328], size: [86, 44], text: 本卡, tone: comm }
-rows:
-  - { at: [582, 328], count: 7, w: 34, h: 44, gap: 6, tone: ink, faded: [0, 1, 2, 3, 4, 5, 6] }
-links:
-  - { from: [470, 100], to: [278, 163], via: [[440, 100], [440, 163]], tone: comm }
-  - { from: [470, 224], to: [278, 203], via: [[416, 224], [416, 203]], tone: comm }
-  - { from: [470, 348], to: [278, 243], via: [[392, 348], [392, 243]], tone: comm }
-texts:
-  - { at: [450, 26], text: 示意：三个独立底层通信域，各画出整套缓冲, anchor: middle, strong: true }
+caption: HCCL buffer 逐域配置分派、四元组注册表去重与 HBM 双向拉扯架构（v0.30.0 主基线）：上区串联 GroupCoordinatorPatch 五分支分派、_HCCL_PG_REGISTRY 三隔离域去重与 libhccl.so 收发双份常驻 non_torch 显存；中区对照上限挤压（before_create 快照扣减 KV 预算及 Ascend 910B3 真机 non_torch 跳变，非纯 HCCL 单项）与下限硬拦截（MC2 DispatchFFNCombine 读 HCCL_BUFFSIZE 按 (m×k×topK×1B)×3 + 10 MiB 校验）；底部横切汇总逐域优先级、HCCL_BUFFSIZE_EP 全仓零读取、DP CPU Gloo 同步与四版本演进。
+size: [1160, 824]
 pins:
-  - source: vllm-ascend@c09d3e20:vllm_ascend/utils.py#L1241-L1289
-    symbols: [create_hccl_pg_options, get_hccl_config_for_pg_options]
+  - source: 'vllm-ascend@c09d3e20:vllm_ascend/utils.py#L73-L77'
+    symbols: ['_DEFAULT_BUFFER_SIZE', '_MIN_DP_BUFFER_SIZE', 'SLEEP_LIFECYCLE_ANCHOR_BUFFER_SIZE', '_DYNAMIC_EPLB_BUFFER_SIZE']
+  - source: 'vllm-ascend@c09d3e20:vllm_ascend/utils.py#L1241-L1289'
+    symbols: ['create_hccl_pg_options', 'get_hccl_config_for_pg_options', 'calculate_dp_buffer_size']
+  - source: 'vllm-ascend@c09d3e20:vllm_ascend/patch/worker/patch_distributed.py#L31-L170'
+    symbols: ['_HCCL_PG_REGISTRY', '_resolve_reuse_domain', 'GroupCoordinatorPatch']
+  - source: 'vllm-ascend@c09d3e20:vllm_ascend/patch/worker/_hccl_pg_registry.py#L60-L135'
+    symbols: ['make_hccl_pg_key', 'HcclPgRegistry']
+  - source: 'vllm-ascend@c09d3e20:vllm_ascend/worker/worker.py#L567-L625'
+    symbols: ['determine_available_memory']
+  - source: 'vllm@ced6857a:vllm/utils/mem_utils.py#L285-L320'
+    symbols: ['MemoryProfilingResult', 'non_torch_increase']
+  - source: 'vllm-ascend@c09d3e20:csrc/mc2/dispatch_ffn_combine/op_host/dispatch_ffn_combine_tiling.cpp#L63-L85'
+    symbols: ['GetMaxWindowSize', 'HCCL_BUFFSIZE']
+  - source: 'vllm-ascend@c09d3e20:csrc/mc2/dispatch_ffn_combine/op_host/dispatch_ffn_combine_tiling.cpp#L285-L295'
+    symbols: ['OP_TILING_CHECK']

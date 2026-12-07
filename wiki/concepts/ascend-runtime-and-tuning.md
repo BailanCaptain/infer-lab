@@ -113,16 +113,16 @@ updated: '2026-12-06'
 
 | 运行时层级 | 谁在执行与消费配置 | 核心调优入口 | 解决什么问题 / 深入专页 |
 |---|---|---|---|
-| **① 宿主机 OS 内核与主机分配器** | Linux 内核调度器与主机内存子系统（须宿主机 root 设置） | `scaling_governor=performance`、`vm.swappiness=0`、`kernel.numa_balancing=0`、`kernel.sched_migration_cost_ns`、`LD_PRELOAD=libtcmalloc.so` | 压制 ARM 多路服务器降频、Swap 抖动与跨 NUMA 页迁移；主机大页详参[主机内存与大页](host-memory-and-hugepages.md) |
+| **① 宿主机 OS 内核与主机分配器** | 宿主机 Linux 内核（须宿主机 root 设置，跨容器共享）+ 服务进程用户态动态链接器（容器内导出 `LD_PRELOAD`，不跨容器透传） | 宿主机：`scaling_governor=performance`、`vm.swappiness=0`、`kernel.numa_balancing=0`、`kernel.sched_migration_cost_ns`；容器进程：`LD_PRELOAD=libtcmalloc.so` | 压制 ARM 多路服务器降频、Swap 抖动、跨 NUMA 页迁移与主机多线程分配锁竞争；主机大页详参[主机内存与大页](host-memory-and-hugepages.md) |
 | **② 容器设备栈与驱动 HAL** | Docker/K8s 设备透传 + 宿主机驱动库 `libascend_hal.so` | `/dev/davinci*`、`/dev/davinci_manager`、`/dev/devmm_svm`、`/dev/hisi_hdc`、`npu-smi info` | 打通容器与物理卡、核对可见显存差额与僵尸进程、区分 Runtime 返回码 |
 | **③ Host→Device 算子下发与缓存** | `torch_npu` 下发线程、CANN Runtime 与 `NPUWorker` | `TASK_QUEUE_ENABLE`、`CPU_AFFINITY_CONF`、`ACL_OP_INIT_MODE`、`VLLM_LOGGING_LEVEL=INFO`、`.pyc` 预编译 | 消除小批 Decode 的 CPU 喂活气泡、压低冷启动懒加载耗时、杜绝 `DEBUG` 热路径开销；绑核详参[CPU 绑核](cpu-binding.md) |
 | **④ 设备 HBM 缓存分配器** | `torch_npu` `NPUCachingAllocator`（设备侧） | `PYTORCH_NPU_ALLOC_CONF`（`expandable_segments:True` vs `max_split_size_mb`） | 解决变长 Prefill 碎块与双流提前归还，避开睡眠模式与 RL 剥离顺序坑；基础见[设备显存](device-memory.md) |
 | **⑤ 多卡 HCCL 通信与三层超时** | `libhccl.so`、芯片向量核/通信核与多进程 RPC | `HCCL_OP_EXPANSION_MODE`、`HCCL_BUFFSIZE`、`HCCL_INTRA_ROCE_ENABLE`、`HCCL_RDMA_TC/SL`、三层超时变量 | 选对通信展开核、对齐交换机无损队列、分清 RPC/建链/执行三套闹钟；详参[CANN 与 HCCL](cann-hccl.md)与[HCCL 缓冲](hccl-buffer.md) |
 
-下面这张总图把最容易踩坑的三条核心运行期链路——三档算子下发队列、虚拟段跨流显存复用与多卡通信展开选路——放在同一视野里对照：
+下面这张五层运行时全景蓝图把各层的进程边界、无状态控制逻辑与常驻显存/缓冲状态（`STATE`），以及每个关键环境变量和三套超时闹钟的真实落点画在同一视野里：
 
 ```wiki-diagram
-file: ascend-task-queue-pipeline
+file: ascend-runtime-five-layer-arch
 ```
 
 ## 为什么推理时延常卡在 CPU 喂活，而不是芯片算得慢
@@ -152,6 +152,12 @@ $$T_{\text{step}} \ge \max\!\left(\sum_{i=1}^{M} T_{\text{host},i},\; \sum_{i=1}
 | **`0`** | **撤掉传送带**：Python 主线程亲自做完分块计算与底层接口下发（芯片执行本身仍是异步的） | 线上出算子崩溃时，配合 `ASCEND_LAUNCH_BLOCKING=1` 强迫每步等芯片算完，精准揪出报错 Python 行号；另注意 `main` 分支开启 `--enable-fault-tolerance` 时平台会强设 `0` | 彻底失去主机后台重叠，吞吐暴跌，**非容错模式严禁留在生产压测脚本里** |
 | **`1`** | **一级异步队列（官方镜像默认）**：主线程把算子塞进队列就返回，后台线程专门负责调用 **ACLNN**（AscendCL Neural Network，昇腾新一代单算子接口）下发 | 绝大多数线上部署的稳态基线，**完全兼容 [ACL Graph](acl-graph.md) 静态图录播** | 若模型算子极碎且未录图，后台消费速度仍追不上芯片时偶尔残留少量空等气泡 |
 | **`2`** | **二级异步下发流水线**：在一级队列之上加了两级线程负载均衡与线程唤醒优化，在受支持的二进制算子路径上压榨多核 CPU 喂活吞吐 | 纯单算子模式（`--enforce-eager`）、显存余量宽裕、且剖析确认严重卡在 CPU 下发的场景（净收益须按真实业务压测核验） | **① `torch_npu` 在 NPU 图捕获期间硬拒绝档位 `2`，会直接抛 `RuntimeError`（`v0.34.0` 调优指南已明文记录）；② 超前积压拉长在途激活显存寿命，显存紧张时反致频繁回收或显存溢出（OOM）** |
+
+在全景蓝图之下，下面这张机制图把最容易踩坑的三条核心运行期链路拉近对照——三档算子下发队列的微观时序泳道、虚拟段跨流显存复用与多卡通信展开选路：
+
+```wiki-diagram
+file: ascend-task-queue-pipeline
+```
 
 很多人容易把 `TASK_QUEUE_ENABLE=2` 当成“免费性能开关”，结果踩出两类截然不同的坑：
 - **显存为何会跟着涨？** 异步队列跑得太超前时，Python 代码早已执行完 `y = op(x)` 并顺手 `del x` 释放了变量名，但芯片上的 `op` 其实还在传送带后半段排队没轮到算。显存分配器绝不敢把 `x` 的地盘回收覆盖，只能一边死守旧激活、一边给后面超前入队的算子划新地盘。队列越深，同时“活着”的中间张量就越多，一旦撞上显存天花板触发同步回收等待，吞吐不仅没涨反而暴跌。

@@ -5,9 +5,9 @@ versions:
   - releases/v0.32.0rc
   - releases/v0.34.0
   - main
-updated: "2026-12-03"
+updated: "2026-12-07"
 summary: >-
-  四个活跃版本都坚持独立硬件插件架构与 3 组 6 入口清单；最核心的演进是运行器从 v0.30.0 的一代默认、经 v0.32.0rc 的二代默认兼黑名单回退，在 v0.34.0 与 main 彻底移除一代运行器并将补丁文件从 65 份收敛到 53 份。
+  四个活跃版本都坚持独立硬件插件架构与 3 组 6 入口清单；最核心的演进是运行器从 v0.30.0 的一代默认、经 v0.32.0rc 的二代默认兼黑名单回退，在 v0.34.0 与 main 彻底移除一代运行器并将补丁文件从 65 份收敛到 54 / 56 份。
 matrix:
   - aspect: 硬件能力档案 HardwareProfile
     cells:
@@ -25,14 +25,14 @@ matrix:
     cells:
       releases/v0.30.0: "共 `65` 份：`patch/platform` 32 份 + `patch/worker` 19 份 + `patch/worker/patch_v2` 14 份"
       releases/v0.32.0rc: "主目录 `68` 份（`patch/platform` 35 + `patch/worker` 33，`patch_v2/` 已并入主目录），另含 `patch/worker/patch_v1` 4 份（递归共 `72` 份）"
-      releases/v0.34.0: "收敛至 `53` 份：`patch/platform` 24 份 + `patch/worker` 29 份（`patch_v1/` 随一代退役删除）"
-      main: "同 `v0.34.0`，维持 `53` 份（`platform` 24 + `worker` 29）"
+      releases/v0.34.0: "收敛至 `54` 份：`patch/platform` 25 份 + `patch/worker` 29 份（`patch_v1/` 随一代退役删除）"
+      main: "微调至 `56` 份：`patch/platform` 25 份 + `patch/worker` 31 份（增异步输出/空权重/外部权重过滤补丁，删 routed experts 捕获补丁）"
   - aspect: 插件入口清单与通用加载器
     cells:
       releases/v0.30.0: "`setup.py` 声明 3 组 6 入口；指标入口指向 `observability:get_metric_provider`；连接器登记 KV 与权重传输"
       releases/v0.32.0rc: "维持 3 组 6 入口；指标入口迁至 `observability.ms_metrics:get_metric_provider`；连接器新增 `ec_transfer` [C3]"
       releases/v0.34.0: "维持 3 组 6 入口；`register_model_loader` 在 `netloader` 与 `rfork` 外新增 `bigtensorloader`"
-      main: "同 `v0.34.0`，延续 3 组 6 入口、`ec_transfer` 与 `bigtensorloader` [C7][C8]"
+      main: "同 `v0.34.0`，延续 3 组 6 入口、`ec_transfer` 与 `bigtensorloader` [C7]"
   - aspect: 昇腾定制模型注册规模
     cells:
       releases/v0.30.0: "`models/__init__.py` 执行 `29` 条 `ModelRegistry.register_model` 注册调用"
@@ -41,7 +41,7 @@ matrix:
       main: "同 `v0.34.0`，维持 `40` 条注册调用"
 notes: |
   ### 升级关注点
-  - 上表 `patch_*.py` 与 `register_model` 数量均按对应 commit 目录树与代码静态清点，代表代码库中维护的补丁与注册条目规模，不等于单次启动全部执行的数量 [D]。
+  - 上表 `patch_*.py` 与 `register_model` 数量均按对应活跃 commit 目录树与代码静态清点，代表代码库中维护的补丁与注册条目规模，不等于单次启动全部执行的数量 [D]。
   - 从 `v0.30.0` 升级至 `v0.32.0rc` 时，运行器默认切为二代（仅特定特性自动回退一代）；升至 `v0.34.0` 或 `main` 后，一代运行器目录与 `patch_v1/` 已彻底删除，依赖 `VLLM_USE_V2_MODEL_RUNNER=0` 的旧脚本需提前验证二代兼容性。
   - 历史 `GLM-5.3-Flash` 双机 16 卡算例（旧分支 `db701c1f` 的 `59` 份补丁、A0–A4 异构接管与 A2 Dockerfile 离线补丁细节）已独立归档至 [GLM-5.3-Flash 昇腾运行时分册](glm-5-3-flash-ascend-runtime.md)。
 sources:
@@ -49,10 +49,9 @@ sources:
   - "vllm-ascend@c09d3e20:vllm_ascend/patch/platform/patch_use_v2_model_runner.py#L18-L42"
   - "vllm-ascend@8b228fa5:vllm_ascend/__init__.py#L52-L118"
   - "vllm-ascend@8b228fa5:vllm_ascend/mrv2_utils.py#L99-L149"
-  - "vllm-ascend@7f89bbb5:vllm_ascend/device/hardware_profile.py#L215-L240"
-  - "vllm-ascend@7f89bbb5:vllm_ascend/worker/worker.py#L676-L698"
-  - "vllm-ascend@9228f19e:vllm_ascend/__init__.py#L52-L119"
-  - "vllm-ascend@9228f19e:setup.py#L506-L517"
+  - "vllm-ascend@4fdaeb39:vllm_ascend/device/hardware_profile.py#L215-L240"
+  - "vllm-ascend@4fdaeb39:vllm_ascend/worker/worker.py#L682-L698"
+  - "vllm-ascend@d9945916:vllm_ascend/__init__.py#L52-L119"
 verified:
   - releases/v0.30.0
   - releases/v0.32.0rc

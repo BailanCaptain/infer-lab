@@ -6,6 +6,7 @@ legacyAnchors:
   放到-glm-双机主线没开它开了要搬多少: 生产边界与防坑速查表
   异构混合模型边界多缓存组抢占容量与旧版接口门槛glm-双机对照: 生产边界与防坑速查表
   异构五组缓存的主机卸载块数与多组限制: 生产边界与防坑速查表
+  怎么开与核验要点: 开箱启动配方与核验要点
 summary: >-
   在宿主机内存里为已算好的 KV cache 多存一份冷前缀副本，显存页被淘汰后异步搬回以省掉重算。本页基于 v0.30.0 讲清搬回与重算的带宽盈亏账、页与段切分、三流异步同步及私有锁页与共享 mmap 两种主机布局。
 aliases:
@@ -36,6 +37,8 @@ sources:
   - 'vllm@ced6857a:vllm/distributed/kv_transfer/kv_connector/v1/offloading/scheduler.py#L1901-L1930'
   - 'vllm@ced6857a:vllm/v1/core/sched/scheduler.py#L1195-L1230'
   - 'https://github.com/vllm-project/vllm-ascend/pull/13389'
+  - 'vllm@ced6857a:docs/features/kv_offloading_usage.md#L1-L85'
+  - 'vllm@ced6857a:vllm/config/vllm.py#L1038-L1066'
 verified:
   - releases/v0.30.0
 evidence: C
@@ -65,7 +68,7 @@ relations:
     kind: alternative-to
     note: 同样把 KV 存到主机，但在抢占那一刻只存被抢占的那条请求
 contradicts: []
-updated: '2026-12-03'
+updated: '2026-12-07'
 origin: gap
 rawSources:
   - >-
@@ -132,6 +135,8 @@ file: kv-cache-cpu-offload-cost
 - **长前缀更利于搬回。** 全注意力的历史打分开销随长度增长，长序列下实际预填充速率会下降，持平带宽随之降低；稀疏或线性注意力则须按目标长度的实测速率核算。
 - **短前缀更偏向重算。** 搬回会让请求挂起至少一个调度步；几十个 token 的短开头顺手塞进本步重算往往比挂起等待更快。
 - **有效带宽必须实测。** 传输流要和计算流、其他请求的 D2H 保存共抢总线与显存带宽，不能直接拿 PCIe 理论峰值代入；实现本身不做这笔盈亏判定，只要主机有匹配段就发起搬回。
+
+> **实测口径边界**：上表 `16 GiB/s` 有效带宽、`16,384` 位置/s 重算速率、`31.25 ms` vs `250 ms` 与 `2 GiB/s`（`Qwen3-8B` `2.25 GiB/s`）持平线均为**公式静态推导与教学示意**。**本机 KV CPU Offload（含锁页张量与共享 `mmap` 路径）的 PCIe 有效拷贝吞吐、DRAM 命中率与端到端 TTFT 收益暂无本站 `Ascend 910B3` 真机实测记录**，上线前须按目标机型与实际并发实测核定。
 
 ## 什么时候存，什么时候搬回？
 
@@ -202,6 +207,16 @@ file: kv-cache-cpu-offload-fig-host-swap
 
 > **异构多组模型专项对照**：双机 `GLM-5.3-Flash`（5 个异构缓存组、12 层稀疏 MLA + 34 层 KDA）在历史绑定快照上的被抢占释放口径（`7.47–7.53 GiB` 池容量 ≠ 实际有效传输字节）与三道代码阻断点，已独立归档至 [GLM-5.3-Flash 分册五：本机分级卸载](glm-5-3-flash-pd-and-offload.md#本机分级卸载cpu-同步栅栏逐层节奏与稀疏卸载门槛)。
 
+### 与同族卸载及外部 KV 缓存的分工边界
+
+| 机制 / 方案 | 存储作用域与触发时机 | 与本页 `OffloadingConnector` 的核心区别 |
+| --- | --- | --- |
+| **本页（KV cache CPU offload）** | 本机 CPU DRAM（及可选本地次级存储）；算满前缀段即异步备份 | 整段挂起搬回、服务本实例内任意同前缀请求；不跨节点共享 |
+| **[逐层搬入卸载](kv-cache-layerwise-offload.md)** | 逐层异步拉取命中 KV，用第 $L$ 层前向掩盖第 $L+1$ 层搬入 | 解决整趟搬回挂起等待过长的问题，以逐层流水替代整段等待 |
+| **[稀疏 KV 卸载](kv-cache-sparse-offload.md)** | 长上下文 Decode 期按索引只把高频稀疏历史块搬回 NPU | 服务超长单请求解码而非公共前缀复用，关注按需选块搬运 |
+| **[抢占 CPU 卸载](recompute-cpu-offload.md)** | 本机 CPU DRAM；仅在请求被显存挤出抢占的瞬间暂存该条请求 | 专供单请求抢占恢复，不按内容哈希向其他同前缀请求共享 |
+| **[LMCache](lmcache.md) / [UCM](ucm.md)** | 跨实例共享的外部二级缓存服务（`--kv-offloading-backend lmcache` 或独立池） | 突破单机内存与多副本孤岛，代价是引入跨进程/跨节点网络传输与独立集群运维 |
+
 ## 常见误解
 
 - **「显存满了才往 CPU 搬。」** 错。保存计划按凑满可保存边界与策略触发，不等显存满；提前存完的段在显存页回收后才能直接复用。
@@ -210,37 +225,49 @@ file: kv-cache-cpu-offload-fig-host-swap
 - **「CPU offload 就是抢占时把那条请求存到主机。」** 不是一回事。本页是平时算完前缀段就存、按内容哈希给任何同开头请求复用；[抢占 CPU 卸载](recompute-cpu-offload.md)（`PreemptOffloadConnector`）是在抢占瞬间专存被逐出请求并在恢复时还给它。
 - **「Decode 新生成的词也会自动存进主机。」** 错。`offload_prompt_only` 默认 `true`，只备份提示词部分，须显式关闭才会保存生成阶段凑满的段。
 
+## 开箱启动配方与核验要点
+
+在 `v0.30.0` 主基线上，开启本机 CPU 卸载有两条等价入口（底层均由 `vllm_ascend` 将上游 `CPUOffloadingSpec` / `TieringOffloadingSpec` 覆盖为昇腾原生 DMA 实现）：
+
+1. **快捷参数入口（推荐起步）**：直接指定 `--kv-offloading-size`（单位 GiB，表示当前并行执行组的合计主机预算）与默认 `--kv-offloading-backend native`，引擎会自动展开为 `OffloadingConnector`、`kv_role: kv_both` 与对应的 `cpu_bytes_to_use`（若改为 `--kv-offloading-backend lmcache` 则切至外部 `LMCacheMPConnector`）：
+
+```bash
+export VLLM_USE_MODELSCOPE=True
+vllm serve Qwen/Qwen3-8B \
+  --gpu-memory-utilization 0.85 \
+  --kv-offloading-size 8 \
+  --kv-offloading-backend native
+```
+
+2. **细粒度 JSON 入口（定制段大小、淘汰策略或多层共享 `mmap`）**：需要调节 `blocks_per_chunk`、`eviction_policy`（`lru` / `arc`）、`offload_prompt_only` 或切换 `TieringOffloadingSpec` 时，显式传入 `--kv-transfer-config`：
+
+```bash
+export VLLM_USE_MODELSCOPE=True
+vllm serve Qwen/Qwen3-8B \
+  --gpu-memory-utilization 0.85 \
+  --kv-transfer-config '{"kv_connector":"OffloadingConnector","kv_role":"kv_both","kv_connector_extra_config":{"spec_name":"CPUOffloadingSpec","cpu_bytes_to_use":8589934592,"blocks_per_chunk":1}}'
+```
+
+上线核验要点：
+- **启动预算与锁页余量**：先核对宿主机 `free -h` 可用内存与容器 `ulimit -l` 锁页配额，确保同机所有 DP 实例的 `cpu_bytes_to_use` 之和留足系统余量；确认启动日志无 `cpu_bytes_to_use` 缺失或 `blocks_per_chunk`/`block_size` 冲突报错。
+- **有效带宽与命中复核**：用带长公共系统提示词的并发压测，先刷满并驱逐显存前缀池，再重发同前缀请求，确认触发异步搬回而非全量重算，并按实测搬回耗时核算是否跨过盈亏平衡带宽。
+
 ## 生产边界与防坑速查表
 
 | 边界项 / 常见踩坑 | 触发条件与精确约束（`v0.30.0` 主基线） | 失败表现与工程处置 |
 | --- | --- | --- |
-| **`cpu_bytes_to_use` 预算口径误算** | 该参数表示当前执行组（`PP × TP × PCP`）**合计**主机预算；同机部署多个 DP 实例时各自独立消耗 | 若按单卡预算乘以卡数叠加超限会引发宿主机 OOM；部署前按同机总 DP 实例数封顶 |
+| **`cpu_bytes_to_use` / `--kv-offloading-size` 预算误算** | 二者均表示当前并行执行组（`PP × TP × PCP`）**合计**主机预算；同机多 DP 实例各自独立消耗 | 按单卡乘以卡数叠加超限会触发宿主机 OOM；部署前按同机总 DP 实例数封顶 |
 | **`blocks_per_chunk` 与 `block_size` 同传** | `kv_connector_extra_config` 中只能二选一（默认 `blocks_per_chunk = 1`），且传 `block_size` 须为设备块长整数倍且各组块长一致 | 同时传入或非整除在启动期直接抛 `ValueError` / 断言失败 |
 | **旧版 `num_cpu_blocks` 写法照抄** | `v0.30.0` 原生 `OffloadingConnector` 使用字节预算 `cpu_bytes_to_use`，不再以 `num_cpu_blocks` 计段数 | 缺少 `cpu_bytes_to_use` 启动直接抛异常；切勿混抄旧指南字段 |
 | **`TieringOffloadingSpec` 配 `store_threshold >= 2`** | 多层卸载共享 `mmap` 路径在 `v0.34.0+` 显式禁止频率过滤阈值 `>= 2` | 启动抛 `ValueError`；需过滤低频前缀请用纯 CPU 路径或保持默认 |
-| **有效带宽低于持平门槛或前缀零复用** | 无公共前缀的纯随机短输入，或 H2D 实测带宽低于「每位置字节 × Prefill 速率」 | 白付 D2H 拷贝与总线争用开销、端到端变慢；先按 `TransferResult` 实测有效带宽与命中率再开 |
-| **混淆 `SimpleCPUOffloadConnector` 与 `PreemptOffloadConnector`** | `SimpleCPUOffloadConnector` 在 `v0.34.0` 已移除；`PreemptOffloadConnector` 专供抢占恢复 | 生产统一选 `OffloadingConnector`；不要混用三者的配置字段 |
+| **有效带宽低于持平门槛或前缀零复用** | 无公共前缀的纯随机短输入，或 H2D 实测带宽低于「每位置字节 × Prefill 速率」 | 白付 D2H 拷贝与总线争用开销、端到端变慢；先实测有效拷贝带宽与前缀命中率再开 |
+| **误开 `VLLM_USE_SIMPLE_KV_OFFLOAD` 或混用三类连接器** | 昇腾侧在 `v0.34.0` 已移除 `SimpleCPUOffloadConnector`（即使上游环境变量判断仍在）；`PreemptOffloadConnector` 专供抢占恢复 | 昇腾部署切勿开启 `VLLM_USE_SIMPLE_KV_OFFLOAD`，统一选 `OffloadingConnector`（详见上方版本切片） |
 
 ## 对照源码
 
-### 怎么开与核验要点
-
-`v0.30.0` 通用入口为 `OffloadingConnector`（`vllm_ascend` 将上游 `CPUOffloadingSpec` 与 `TieringOffloadingSpec` 覆盖为 NPU 原生实现，默认 `spec_name` 可省，显式写出便于与多层路径区分）[S1][C2][C3]：
-
-```bash
---kv-transfer-config '{
-  "kv_connector": "OffloadingConnector",
-  "kv_role": "kv_both",
-  "kv_connector_extra_config": {
-    "spec_name": "CPUOffloadingSpec",
-    "cpu_bytes_to_use": 8589934592,
-    "blocks_per_chunk": 1
-  }
-}'
-```
-
 ### 源码位置
 
-- **官方指南与昇腾原生实现（`v0.30.0`）**：CPU-only 与多层共享 `mmap` 路径见官方指南[S1]，原生重构背景见 PR #13389[S13]；昇腾注册表覆盖 `OffloadingConnector`、`CPUOffloadingSpec` 与 `TieringOffloadingSpec` 见 `kv_transfer/__init__.py`[C2]，Spec 定义与按页字节视图双流拷贝见 `native/npu.py`、`native/cpu_npu.py` 与 `native/offloading_connector.py`[C3][C4][C5]。
-- **上游调度计划、容量换算与挂起状态**：执行组字节预算换算见 `vllm/v1/kv_offload/cpu/spec.py`[C6]；`offload_prompt_only` 默认 `True` 见 `base.py`[C7]；`blocks_per_chunk` 与 `block_size` 互斥校验见 `offloading/config.py`[C8]；入场外部查找、保存计划生成与请求结束时未完源页保护见 `offloading/scheduler.py`[C9][C10][C11]；请求挂起 `WAITING_FOR_REMOTE_KVS` 见 `scheduler.py`[C12]。
-- **推导与待核边界**：`4,096` 位置前缀 `512 MiB / 16 GiB/s = 31.25 ms`、重算 `250 ms`、持平 `2 GiB/s`（`Qwen3-8B` 为 `576 MiB` / `2.25 GiB/s`）及 `1 GiB` 存 `128` 段均为公式静态推导[D]，`16 GiB/s` 与 `16,384` 位置/s 及 3D 场景 `2` 页示例为教学设定[A]。待核：昇腾 `NPUTieringOffloadingSpec` 经共享 `mmap` 与文件系统次级层的实测 H2D 带宽与端到端延迟收益需按目标机型与磁盘并发实测[I]。
+- **四版本演进对账**：`v0.30.0`、`v0.32.0rc`、`v0.34.0` 与 `main` 四个窗口内的昇腾注册入口、`SimpleCPUOffloadConnector` 移除、`NPUTieringOffloadingSpec` 拒绝 `store_threshold >= 2` 与上游 `store_triggers` 演进详见**上方版本切片**。
+- **官方指南与昇腾原生实现（`v0.30.0`）**：昇腾 CPU-only 与多层共享 `mmap` 路径见昇腾指南[S1]，上游单层/多层配置参考见 `kv_offloading_usage.md`[S14]，原生重构背景见 PR #13389[S13]；昇腾注册表覆盖 `OffloadingConnector`、`CPUOffloadingSpec` 与 `TieringOffloadingSpec` 见 `kv_transfer/__init__.py`[C2]，Spec 定义与按页字节视图双流拷贝（`SingleDirectionNPUOffloadingHandler`）见 `native/npu.py`、`native/cpu_npu.py` 与 `native/offloading_connector.py`[C3][C4][C5]。
+- **上游快捷参数、调度计划与挂起状态**：`--kv-offloading-size` 与 `--kv-offloading-backend` 自动展开为 `OffloadingConnector` 或 `LMCacheMPConnector` 见 `vllm/config/vllm.py`[C15]；执行组字节预算换算见 `vllm/v1/kv_offload/cpu/spec.py`[C6]；`offload_prompt_only` 默认 `True` 见 `base.py`[C7]；`blocks_per_chunk` 与 `block_size` 互斥校验见 `offloading/config.py`[C8]；入场外部查找、保存计划生成与请求结束时未完源页保护见 `offloading/scheduler.py`[C9][C10][C11]；请求挂起 `WAITING_FOR_REMOTE_KVS` 见 `scheduler.py`[C12]。
+- **推导与实测边界**：`4,096` 位置前缀 `512 MiB / 16 GiB/s = 31.25 ms`、重算 `250 ms`、持平 `2 GiB/s`（`Qwen3-8B` 为 `576 MiB` / `2.25 GiB/s`）及 `1 GiB` 存 `128` 段均为公式静态推导[D]，`16 GiB/s` 与 `16,384` 位置/s 及 3D 场景 `2` 页示例为教学设定[A]。实测边界：本机 KV CPU Offload（含 `NPUOffloadingSpec` 锁页张量与 `NPUTieringOffloadingSpec` 共享 `mmap` 次级层）的实测 PCIe H2D/D2H 有效带宽、DRAM 命中率与端到端 TTFT 收益暂无本站 `Ascend 910B3` 真机实测记录，须按目标机型实测核定[I]。

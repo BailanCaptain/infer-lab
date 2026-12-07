@@ -58,6 +58,7 @@ sources:
   - 'vllm@ced6857a:vllm/entrypoints/openai/completion/protocol.py#L358-L542'
   - 'vllm@ced6857a:vllm/entrypoints/openai/chat_completion/serving.py#L1168-L1292'
   - 'vllm@ced6857a:vllm/config/model.py#L2137-L2139'
+  - 'raw:sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md#L705-L1390'
 verified:
   - releases/v0.30.0
 evidence: C
@@ -75,14 +76,17 @@ relations:
     kind: builds-on
     note: Qwen3-8B 等标准模型的分组查询头共享 K、V 头，直接决定两阶段每位置读写缓存的字节数与注意力算术强度
 contradicts: []
-updated: '2026-12-03'
+updated: '2026-12-07'
 legacyAnchors:
   异构混合层与双机-mtp-对照kda--稀疏-mla--glm-全案: 同样-4-行输入为什么只取-1-行或取-4-行-logits
+  怎么开与请求参数边界: 常用部署配方与请求参数边界
 rawSources:
   - >-
     raw/sha256-08c5c80fd562026f77c85a102ffd4cedae609ed7d2c5faa5498ec73d556ed625.md
   - >-
     raw/sha256-25219c3037f780c50966b146e2d9ae82e574fdca65a6362f6dec23d8d7a1bfea.md
+  - >-
+    raw/sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md
 ---
 
 ## 回答的第一个字出来之前，模型在算什么？
@@ -91,13 +95,13 @@ rawSources:
 
 先立住贯穿本页的两个基础词。提示词经分词器切分后变成一串离散编号（[token](token.md)），每个 token 占序列里的一个**位置**；**历史**则是模型为已算位置留在设备显存（HBM，高带宽显存）里的中间状态，供后续位置查阅。在 `Qwen3-8B` 这类标准 Transformer 中，每层通过 [attention](attention-qkv.md)（注意力）融合上下文：当前位置拿查询 `Q` 与自己及前文的键 `K` 打分，再按权重汇总值 `V`。因此每个算过的位置都会在各层存下一对 `K`、`V` 向量，合称 [KV cache](kv-cache.md)。混合线性注意力模型还会多出一类原地更新的定长状态，细节见[线性注意力](linear-attention.md)。
 
-承接[敲下回车之后](request-journey.md)与[穿过模型全景](request-overview.md)的主线，下图按时间从左到右展开最干净的普通生成路径（不分块、不命中前缀缓存、不开投机候选，也不额外索取提示词概率）：
+承接[敲下回车之后](request-journey.md)与[穿过模型全景](request-overview.md)的主线，下面这张全景图直接并排展开 Prefill 并行建档与 Decode 逐词续写的物理分化，并串联 vLLM V1 统一进度差混批、昇腾 ACLGraph 派发分流与 910B3 真机标尺：
 
 ```wiki-diagram
 file: prefill
 ```
 
-顺着图中的三步推进，能一次看清两阶段的交接边界：
+顺着图中的两阶段推进，能一次看清交接边界：
 
 - **第 1 步（Prefill）：已知位置并排进门，因果掩码守住顺序。** 提示词 `x₀..x₃` 共 4 个 token 在请求到达时就已全部确定，无需拆成 4 次串行调用，直接拼成 4 行张量一次走完所有层。并排计算绝不等于偷看后文：注意力层的 **causal mask**（因果掩码，见[因果掩码限定历史范围](attention-qkv.md#因果掩码限定每个位置能访问的历史)）会遮住右上角未来位置。于是位置 `i` 只能读 `0..i`——`x₀` 只看自己，只有末尾 `x₃` 读齐了整句 `x₀..x₃`。
 - **只有最后一行送去选词，当场产出首词 `y₀`。** 走完最后一层得到 4 行隐藏向量 `h₀..h₃` 后，执行器通过 `logits_indices` **只切出最后一行 `h₃`**，送进输出头 `lm_head`（把隐藏向量映射到词表分数 `logits`）并采样，直接选出第 1 个输出 token `y₀`。前 3 行 `h₀..h₂` 这一步只负责把位置 `0..2` 的 `K`、`V` 写入缓存，不参与选词。
@@ -126,19 +130,32 @@ file: prefill-fig-compute-vs-bw
 
 $$I_{\text{BF16}}(M) = \frac{2MNK}{2(MK + KN + MN)} = \frac{1}{\frac{1}{M} + \frac{1}{4096} + \frac{1}{4096}}$$
 
-下表并列对照 `Qwen3-8B` 在 `N = 2048` 提示词 Prefill、单条 Decode（`M = 1`）与 `12` 条并发 Decode（`M = 12`）下的核心指标。数值均按静态张量形状推导，未计入算子工作区与跨卡通信，实机瓶颈须结合剖析确认：
+下表并列对照 `Qwen3-8B` 在 `N = 2048` 提示词 Prefill、单条 Decode（`M = 1`）与 `12` 条并发 Decode（`M = 12`）下的核心指标（按静态张量形状推导，未计入算子工作区与跨卡通信）：
 
-| 运行阶段与批宽（`Qwen3-8B` BF16） | 全层权重理想读取 | `q_proj` 算术强度 $I_{\text{BF16}}$ | 全层 HBM `KV cache` 读写 | `lm_head` 输出分数张量（FP32，32 位单精度浮点） | 典型硬件受限倾向 |
+| 运行阶段与批宽（`Qwen3-8B` BF16，公式静态推导） | 全层权重理想读取 | `q_proj` 算术强度 $I_{\text{BF16}}$ | 全层 HBM `KV cache` 读写 | `lm_head` 输出分数张量（FP32，32 位单精度浮点） | 典型硬件受限倾向 |
 | --- | --- | --- | --- | --- | --- |
 | **Prefill（`N = 2048` 整段）** | `15.26 GiB` 读 1 遍复用 `2048` 行 | **`1024.0 FLOP/B`**（若 `N=6000` 达 `1526.8`） | 批量写入 `2048 × 144 KiB = 288.0 MiB` | `logits_indices` 切末行：`[1, 151936] ≈ 0.58 MiB`（省去全算 `1.16 GiB`） | 远高于硬件脊点（`~120–270`），偏 **[Cube 矩阵核](ai-core.md)算力受限** |
 | **单请求 Decode（`M = 1`）** | `15.26 GiB` 仍须整套通读 1 遍 | **`1.00 FLOP/B`** | 读历史 `288.0 MiB` + 写新格 `144.0 KiB` | 单行输出：`[1, 151936] ≈ 0.58 MiB` | 深陷 **HBM 权重 + KV 带宽受限** |
 | **拼批 Decode（`M = 12` 条同长历史）** | `15.26 GiB` 由 12 条请求分摊 | **`11.93 FLOP/B`**（单条的约 12 倍） | 读独立历史 `12 × 288 MiB = 3.38 GiB` | 12 行输出：`[12, 151936] ≈ 6.96 MiB` | 权重带宽摊薄，但仍处带宽斜坡且独立 KV 读取增至单路的 12 倍（`×12`） |
 
+### Ascend 910B3 真机 TTFT / TPOT 实测标尺
+
+落到真实 `Ascend 910B3`（`CANN 9.1.0`、`v0.30.0`，完整环境与口径见 [Ascend 910B3 真机实测基线](../sources/ascend-910b3-measured-baseline.md)），几组代表性混部与 PD 拆池的 TTFT（偏 Prefill + 排队）和 TPOT（偏 Decode）实测如下：
+
+| 模型与实测配置（`Ascend 910B3`） | `c = 1` TTFT / TPOT (`ms`) | `c = 16` TTFT / TPOT (`ms`) | 计量边界说明 |
+| --- | ---: | ---: | --- |
+| `Qwen3-8B` · `TP=1`（`u=0.85`，Graph） | `73.24` / **`78.54`** | `222.17` / `80.77` | `/v1/chat/completions`（`24~40` 输入词，中位数）；并发扩 `16×` 时 TPOT 仅增 `+2.84%` |
+| `Qwen3-8B` · `TP=2` 混部（Graph） vs `2P+2D`（Eager） | `125.84` / `87.12` vs **`763.42` / `150.59`** | `467.10` / `89.94` vs `2,343.86` / `160.15` | `/v1/completions`（均值 `262` 输入词）；PD 侧同时叠加 Eager 与代理二次建流 |
+| `Qwen3-30B-A3B` · `TP4+EP4` 混部 vs `4P+4D`（Eager） | `331.10` / **`77.90`** vs **`728.07` / `307.83`** | `591.19` / `84.40` vs `3,064.87` / `325.09` | 同上八卡口径，4P4D 在均匀短输入下未能发挥拆池优势且受 Eager 拖累 |
+
+> [!NOTE]
+> **实测红线诚实说明**：`TP=1` 与八卡采用不同接口与输入长度，不可跨行作单变量 A/B；此外，**不同提示词长度扫参的 TTFT 增长曲线、混批时不同 `max_num_batched_tokens` 对 Decode ITL 的抬升量，以及开启 `prompt_logprobs` 的实测 TTFT 增量，暂无本站 `Ascend 910B3` 真机实测**。
+
 从上表和剖面图能读出两头截然相反的工程处境：
 
-- **Prefill 怕“一步太宽”卡住全场，所以要设每步预算并分块。** 假设实例上已有 `12` 条请求正在 Decode（每步合占 `12` 个位置），此时闯进前面那条 `6,000` token 的新提示词。如果不设单步位置上限，这一步就要硬算 `6,000 + 12 = 6,012` 个位置，耗时比前后两步（`12` 和 `13` 个位置）暴涨上百倍。一方面，新请求自己的 **TTFT**（Time To First Token，首词时延；服务端与客户端/首可见字符 `TTFC` 的口径分层见[敲下回车之后](request-journey.md#第一程敲下回车到首字上屏ttfb--ttft--ttfc--ttfa-各量哪一段)）随提示词拉长；另一方面，那 `12` 条同批 Decode 请求也被迫陪等这一大步算完才能拿到下一个词。为此，vLLM 用 `--max-num-batched-tokens` 设定每步 token 预算，超出剩余预算的长提示词自动切到后续轮次接力——这就是 [chunked prefill](chunked-prefill.md)（分块预填充）。以每步预算 `2,048` 个位置（示意）为例，在 `12` 条普通 Decode 持续在跑时，`6,000` 个提示词位置的三步切分账如下：
+- **Prefill 怕“一步太宽”卡住全场，所以要设每步预算并分块。** 假设实例上已有 `12` 条请求正在 Decode（每步合占 `12` 个位置），此时闯进前面那条 `6,000` token 的新提示词。如果不设单步位置上限，这一步就要硬算 `6,000 + 12 = 6,012` 个位置，耗时比前后两步（`12` 和 `13` 个位置）暴涨上百倍。一方面，新请求自己的 **TTFT**（Time To First Token，首词时延；服务端与客户端/首可见字符 `TTFC` 的口径分层见[敲下回车之后](request-journey.md#第一程敲下回车到首字上屏ttfb--ttft--ttfc--ttfa-各量哪一段)）随提示词拉长；另一方面，那 `12` 条同批 Decode 请求也被迫陪等这一大步算完才能拿到下一个词。为此，vLLM 用 `--max-num-batched-tokens` 设定每步 token 预算，超出剩余预算的长提示词自动切到后续轮次接力——这就是 [chunked prefill](chunked-prefill.md)（分块预填充）。以每步预算 `2,048` 个位置（公式静态推导示意）为例，在 `12` 条普通 Decode 持续在跑时，`6,000` 个提示词位置的三步切分账如下：
 
-| 引擎步序号 | 12 条在跑 Decode 先占 | 留给新请求 Prefill 的位置数 | 新请求累计已算进度 | 本步末尾是否产出新请求首词 |
+| 引擎步序号（教学示意） | 12 条在跑 Decode 先占 | 留给新请求 Prefill 的位置数 | 新请求累计已算进度 | 本步末尾是否产出新请求首词 |
 | --- | --- | --- | --- | --- |
 | 第 1 步 | `12 × 1 = 12` | $2048 - 12 = \mathbf{2036}$ | `2,036 / 6,000` | 否（中间分块采样结果丢弃） |
 | 第 2 步 | `12 × 1 = 12` | $2048 - 12 = \mathbf{2036}$ | `4,072 / 6,000` | 否（中间分块采样结果丢弃） |
@@ -217,7 +234,33 @@ file: prefill-flow
 
 在单卡 `Qwen3-8B`（在线默认预算 `2,048`）上，当 `12` 条普通 Decode 正在跑（占 `12` 格）时混入 `6,000` token 新提示词，首段分得 `2,036` 格、总宽拉满 `2,048`，整批贴 `ChunkedPrefill` 标签——在 `FULL_DECODE_ONLY` 下退回 Eager；后续两段继续无缝读取前段留下的 `KV cache`（见[历史状态跨段延续](chunked-prefill.md#历史状态必须跨段延续)）。若是在双机 MoE 部署下，任一 **DP**（数据并行）组混入宽 Prefill 跨过 `128` 门槛还会将对端组一并压回 Eager 并触发跨机通信切路（实录见[GLM 跨组拖宽效应](glm-5-3-flash-ascend-runtime.md#双机-cpu-绑核性能剖析与-glm5-教程同文件分叉)与[并发页](concurrent-requests.md#第-4-站-moe-通信6048-个-token-把两台机器一起推过-128-的门槛)）。注意分块能力只允许跨轮计算，不会放宽 `max_model_len` 上限。
 
-此外还有三类可选调度变体：一是显式传 `--no-enable-chunked-prefill` 关闭分块（此时预算小于 `max_model_len` 会直接报错）；二是设 `--long-prefill-token-threshold` 单独压低单条长提示词每步配额（默认 `0` 不限）；三是启用昇腾可选的[短请求优先](short-request-first.md)等扩展调度器。
+此外还有三类可选调度变体：一是显式传 `--no-enable-chunked-prefill` 关闭分块（此时预算小于 `max_model_len` 会直接报错）；二是设 `--long-prefill-token-threshold` 单独压低单条长提示词每步配额（默认 `0` 不限，`v0.32.0rc+` 新增自适应选项见上方版本切片）；三是启用昇腾可选的[短请求优先](short-request-first.md)等扩展调度器。
+
+## 常用部署配方与请求参数边界
+
+Prefill 无需手动开启；未显式传参时，`EngineArgs` 按模型分块能力自动开启 `--enable-chunked-prefill` 与 `--enable-prefix-caching`。上线前建议把启动命令贴进[配置体检器](#/tools?tab=doctor)与[旋钮雷达](#/tools?tab=radar)排查预算与图模式冲突。
+
+### 配方一：单卡低 ITL 分块混部（压低单条长提示词步宽）
+
+```bash
+vllm serve Qwen/Qwen3-8B \
+  --max-num-batched-tokens 2048 \
+  --long-prefill-token-threshold 1024 \
+  --gpu-memory-utilization 0.85 \
+  --max-model-len 32768
+```
+
+### 配方二：4 卡 MoE 标准混部（保持默认分块与前缀缓存）
+
+```bash
+vllm serve Qwen/Qwen3-30B-A3B \
+  --tensor-parallel-size 4 \
+  --enable-expert-parallel \
+  --gpu-memory-utilization 0.85 \
+  --max-model-len 32768
+```
+
+- **`prompt_logprobs` 边界**：逐请求传整数或 `None`（默认 `None`）；`0` 仅留真实词评分、`k > 0` 最多返 `k + 1` 项（受 `--max-logprobs` 默认 `20` 限制）、`-1` 需覆盖全词表；开启后自动派生 `skip_reading_prefix_cache = True`，且 HTTP 流式接口拒绝正数/`-1`（`echo=true` 会派生开启提示词投影）。
 
 ## 常见误解
 
@@ -236,25 +279,19 @@ file: prefill-fig-myths
 
 ## 生产边界与防坑速查表
 
-| 边界项 / 常见踩坑 | 触发条件与精确约束（`v0.30.0` 主基线） | 失败表现与工程处置 |
-| --- | --- | --- |
-| **提示词恰好等于 `max_model_len` 或为空** | 生成任务（`runner_type == "generate"`）至少须给输出留 `1` 个位置，不允许空提示词或 `len(prompt) >= max_model_len` | 输入校验直接拦截报 `longer than the maximum model length` 或 `cannot be empty`；调用前核对模板展开后总 token 数 |
-| **手动关闭分块却没调大预算** | 传入 `--no-enable-chunked-prefill` 且显式 `max_num_batched_tokens < max_model_len` | 启动校验直接抛 `ValueError: max_num_batched_tokens (...) is smaller than max_model_len (...)`；常规场景保持分块开启 |
-| **`prompt_logprobs = 0` 以为“零开销”** | 哪怕只传 `0`，前 `N - 1` 行仍须全量过 `lm_head` 并做词表归一化，且默认令 `skip_reading_prefix_cache = True` 跳过前缀复用 | 长提示词下触发 GB 级 FP32 logits 峰值并抬高 TTFT；仅诊断时按请求开启，避免线上全局透传 |
-| **流式接口叠加 `prompt_logprobs` 或 `echo`** | HTTP 拒绝 `stream=true` 配 `prompt_logprobs > 0` 或 `-1`；`echo=true` 会自动派生开启提示词投影；传 `-1` 须 `--max-logprobs >= vocab_size` | 报错 `` `prompt_logprobs` are not available when `stream=True`. `` 或超 `--max-logprobs` 拒绝；需要完整提示词评分请改用 `stream=false` |
-| **宽混合批打断 `FULL_DECODE_ONLY` 与拉高 `ITL`** | 长提示词混入同批会打破 `uniform_decode` 并撑大单步耗时 | 结合 `--max-num-batched-tokens`、`--long-prefill-token-threshold` 控宽，或切换 [PD 分离](pd-disaggregation.md)隔离两阶段 |
+| 风险级别 | 边界项 / 常见踩坑 | 触发条件与精确约束（`v0.30.0` 主基线） | 失败表现与工程处置 |
+| --- | --- | --- | --- |
+| 🔴 严重 | **提示词恰好等于 `max_model_len` 或为空** | 生成任务（`runner_type == "generate"`）至少须给输出留 `1` 个位置，不允许空提示词或 `len(prompt) >= max_model_len` | 输入校验直接拦截报 `longer than the maximum model length` 或 `cannot be empty`；调用前核对模板展开后总 token 数 |
+| 🔴 严重 | **手动关闭分块却没调大预算** | 传入 `--no-enable-chunked-prefill` 且显式 `max_num_batched_tokens < max_model_len` | 启动校验直接抛 `ValueError: max_num_batched_tokens (...) is smaller than max_model_len (...)`；常规场景保持分块开启 |
+| 🟡 中高 | **`prompt_logprobs = 0` 以为“零开销”** | 哪怕只传 `0`，前 `N - 1` 行仍须全量过 `lm_head` 并做词表归一化，且默认令 `skip_reading_prefix_cache = True` 跳过前缀复用 | 长提示词下触发 GB 级 FP32 logits 峰值并抬高 TTFT；仅诊断时按请求开启，避免线上全局透传 |
+| 🟡 中高 | **流式接口叠加 `prompt_logprobs` 或 `echo`** | HTTP 拒绝 `stream=true` 配 `prompt_logprobs > 0` 或 `-1`；`echo=true` 会自动派生开启提示词投影；传 `-1` 须 `--max-logprobs >= vocab_size` | 报错 `` `prompt_logprobs` are not available when `stream=True`. `` 或超 `--max-logprobs` 拒绝；需要完整提示词评分请改用 `stream=false` |
+| 🟢 运维 | **宽混合批打断 `FULL_DECODE_ONLY` 与拉高 `ITL`** | 长提示词混入同批会打破 `uniform_decode` 并撑大单步耗时 | 结合 `--max-num-batched-tokens`、`--long-prefill-token-threshold` 控宽，或切换 [PD 分离](pd-disaggregation.md)隔离两阶段 |
 
 ## 对照源码
 
-### 怎么开与请求参数边界
-
-Prefill 无需手动开启；`v0.30.0` 主基线下影响两阶段批宽与执行形态的核心入口如下：
-
-- **默认推导与预算**：未显式传参时，`EngineArgs` 按模型分块能力自动开启 `--enable-chunked-prefill` 与 `--enable-prefix-caching`[C10]；`--max-num-batched-tokens` 与 `--long-prefill-token-threshold`（默认 `0`）控制步宽与单条上限，关闭分块且预算 `< max_model_len` 在 `verify_max_model_len` 抛 `ValueError`[C9]；空提示词或长度满 `max_model_len` 在 `InputProcessor` 拦截[C11]。
-- **`prompt_logprobs` 边界**：逐请求整数或 `None`（默认 `None`）[C22]，`0` 仅留真实词评分、`k > 0` 最多返 `k + 1` 项（受 `--max-logprobs` 默认 `20` 限制）、`-1` 需覆盖全词表；自动派生 `skip_reading_prefix_cache = True`[C25]；HTTP 流式拒绝正数/`-1`，`echo=true` 可派生开启，并将 `-inf` 夹到 `-9999.0`[C29]。
-
 ### 源码位置
 
-- **单步循环、指标与统一调度（`v0.30.0`）**：`EngineCore.step` 与指标定义[S1][C4]；`Scheduler.schedule` 无阶段进度差公式与 `running`/`waiting` 分派[C5]；前缀块哈希身份涵盖前块、token、LoRA、多模态与 `cache_salt`[C26]。
+- **版本演进汇总**：`v0.30.0` 至 `main` 四版自适应长提示词阈值、MRV1 物理移除与 `PromptLogprobsWorker` 统一路径见上方版本切片。
+- **单步循环、预算校验与统一调度（`v0.30.0`）**：`EngineCore.step` 与指标定义[S1][C4]；`Scheduler.schedule` 无阶段进度差公式与 `running`/`waiting` 分派[C5]；`EngineArgs` 默认推导、`verify_max_model_len` 校验与 `InputProcessor` 空/超长拦截[C9][C10][C11]；前缀块哈希身份涵盖前块、token、LoRA、多模态与 `cache_salt`[C26]。
 - **昇腾状态标签、整图派发、末行切片与提示词概率**：`AscendAttentionState` 与 `_build_attn_state`[C18]；`FULL_DECODE_ONLY` / `PIECEWISE` 派发与 `uniform_decode`[C13][C21]；`logits_indices` 末行切片与分块中间段 `discard_requests_mask` / RNG 偏移回拨 `4`[C16][C20]；`prompt_logprobs` 四模式分路与分块聚合[C24]。
-- **数值推导与待核项**：`Qwen3-8B` / `Qwen3-30B-A3B` 规格取自官方 `config.json`[S2][S3]；`q_proj` 算术强度（`1024.0` / `1.00` / `11.93 FLOP/B`）、`288 MiB` 缓存、`0.58 MiB` vs `1.16 GiB` 分数张量与 `2036 + 2036 + 1928` 分块切分由张量形状严格推出[D]；6 词示意评分与单次理想读写模型为教学设定[A]，算力/带宽瓶颈倾向由 Roofline 归纳得出[I]。待核：特定昇腾机型上不同批预算对同批 Decode `ITL` 的实测抬升与开启 `prompt_logprobs` 的实测 `TTFT` 增量。
+- **910B3 真机实测、数值推导与待核项**：`Qwen3-8B` / `Qwen3-30B-A3B` 规格取自官方 `config.json`[S2][S3]；`Ascend 910B3` 单卡与八卡混部 / PD 拆池 TTFT & TPOT 实测采自真机压测归档[M31]；`q_proj` 算术强度（`1024.0` / `1.00` / `11.93 FLOP/B`）、`288 MiB` 缓存、`0.58 MiB` vs `1.16 GiB` 分数张量与 `2036 + 2036 + 1928` 分块切分由张量形状严格推出[D]；6 词示意评分与单次理想读写模型为教学设定[A]，算力/带宽瓶颈倾向由 Roofline 归纳得出，提示词长度扫参 TTFT 曲线与开启 `prompt_logprobs` 实测增量暂无本站 `910B3` 真机实测[I]。

@@ -5,7 +5,7 @@ versions:
   - releases/v0.32.0rc
   - releases/v0.34.0
   - main
-updated: "2026-12-03"
+updated: "2026-12-07"
 summary: >-
   V1 引擎的核心时延直方图（TTFT / ITL / 单请求 TPOT）与 MFU 估算接口在四版本间保持稳定；主要演进集中在 v0.32.0rc 起上游 buckets.py 新增 overrides 自定义分桶覆写、loggers.py 新增 vllm:prompt_tokens_cached_by_source，以及 v0.34.0+ 进一步把 performance_mode == "interactivity" 联动到更多调度与编译路径。
 matrix:
@@ -44,9 +44,9 @@ sources:
   - "vllm@62d4bc3c:vllm/v1/metrics/loggers.py#L770-L960"
   - "vllm@62d4bc3c:vllm/v1/metrics/buckets.py#L206-L235"
   - "vllm@62d4bc3c:vllm/v1/metrics/perf.py#L89-L145"
-  - "vllm@c410543d:vllm/v1/metrics/loggers.py#L775-L968"
-  - "vllm@c410543d:vllm/v1/metrics/buckets.py#L206-L235"
-  - "vllm@c410543d:vllm/v1/metrics/perf.py#L90-L145"
+  - "vllm@65ada0c4:vllm/v1/metrics/loggers.py#L790-L975"
+  - "vllm@65ada0c4:vllm/v1/metrics/buckets.py#L206-L235"
+  - "vllm@65ada0c4:vllm/v1/metrics/perf.py#L89-L145"
 verified:
   - releases/v0.30.0
   - releases/v0.32.0rc

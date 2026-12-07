@@ -33,20 +33,16 @@ sources:
   - 'vllm@ced6857a:vllm/v1/engine/core.py#L589-L620'
   - 'vllm@ced6857a:vllm/v1/core/sched/scheduler.py#L561-L675'
   - 'vllm@ced6857a:vllm/v1/core/sched/scheduler.py#L728-L810'
-  - 'vllm@ced6857a:vllm/v1/core/sched/scheduler.py#L854-L872'
   - 'vllm@ced6857a:vllm/v1/core/sched/scheduler.py#L1159-L1181'
   - 'vllm@ced6857a:vllm/v1/core/sched/scheduler.py#L1477-L1519'
   - 'vllm@ced6857a:vllm/v1/core/sched/scheduler.py#L2117-L2188'
   - 'vllm@ced6857a:vllm/v1/core/sched/utils.py#L94-L136'
-  - 'vllm@ced6857a:vllm/v1/request.py#L364-L388'
-  - 'vllm@ced6857a:vllm/config/scheduler.py#L42-L86'
   - 'vllm@ced6857a:vllm/engine/arg_utils.py#L2701-L2760'
   - 'vllm-ascend@c09d3e20:vllm_ascend/platform.py#L231-L245'
   - 'vllm-ascend@c09d3e20:vllm_ascend/platform.py#L1056-L1147'
-  - 'vllm-ascend@c09d3e20:vllm_ascend/platform.py#L1379-L1408'
-  - 'vllm-ascend@c09d3e20:vllm_ascend/utils.py#L1482-L1553'
   - 'vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L1058-L1106'
   - 'vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L1279-L1463'
+  - 'raw:sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md#L718-L751'
 verified:
   - releases/v0.30.0
 evidence: C
@@ -61,9 +57,10 @@ relations:
     kind: builds-on
     note: 沿用单次引擎迭代的「调度 → 前向 → 采样 → 停止检查」四步闭环，将其扩展到多请求动态进出
 contradicts: []
-updated: '2026-12-03'
+updated: '2026-12-07'
 legacyAnchors:
   静态批处理为什么会白烧算力三笔硬浪费与单步迭代破局: 静态整批等待浪费在哪里每步怎样退旧补新
+  怎么开与核心观测旋钮: 开箱启动配方与核心观测旋钮
 ---
 
 **Continuous Batching（连续批处理，论文中也称 iteration-level scheduling，迭代级调度）把批处理的重组粒度从「整批请求同进同出」细化到「每一次前向迭代（step）」。每一步开头重新挑选请求并一维无填充拼接本步待算 token；每一步末尾立即让生成完毕的请求退场释放 `KV cache`，并在下一步补入等待中的新请求。**
@@ -84,17 +81,17 @@ file: continuous-batching-plate-revolving-bar
 file: continuous-batching-static-vs-iter
 ```
 
-对照上图左栏的示意（`R1` 提示词 2 个位置、只生成 2 个词就撞上结束符 `EOS`（End of Sequence）；`R2` 提示词 5 个位置、要生成 4 步才完结；新请求 `R3` 在 `t=2` 到达），静态批处理的三重浪费一目了然：
+对照上图上栏的等比例甘特示意（`R1` 提示词 2 个位置、输出 2 个词就撞上结束符 `EOS`（End of Sequence）；`R2` 提示词 5 个位置、要生成 4 步才完结；新请求 `R3` 提示词 3 个位置、输出 2 词并于 `t=2` 到达），静态批处理共拖长至 `6` 步，三笔硬浪费同时显现：
 
-1. **短提示词补 `<pad>` 白跑乘加**：为了凑齐二维矩形宽度，`R1` 被迫在提示词末尾塞入 3 个无意义的 `<pad>` 占位符向 `R2` 对齐，既白占显存，又让矩阵乘法在无效位置上空耗算力。
-2. **短请求撞上 `EOS` 后陪跑空转**：`R1` 生成第 2 个词命中 `eos_token_id` 后早已完成使命，却因为二维批次形状锁死而退不出去，只能在后续迭代中继续空转陪跑，它占住的 `KV cache` 也无法归还。
-3. **新请求队头阻塞（Head-of-Line Blocking）**：`R3` 在 `t=2` 就已到达引擎门口，明明 `R1` 已经停笔，却必须干等到 `R2` 把最后一步跑完才能进场，首词延迟（TTFT）被慢请求无端拖长。
+1. **短提示词补 `<pad>` 白跑乘加**：为了凑齐二维矩形宽度，`R1` 在 `t=1` 被迫塞入 3 个无意义的 `<pad>` 占位符向 `R2` 对齐，既白占显存，又让矩阵乘法在无效位置上空耗算力。
+2. **短请求撞上 `EOS` 后陪跑空转**：`R1` 在 `t=2` 生成第 2 个词命中 `eos_token_id` 后早已完成使命，却因为二维批次形状锁死而退不出去，只能在 `t=3`、`t=4` 继续空转陪跑，占住的 `KV cache` 也无法归还。
+3. **新请求队头阻塞（Head-of-Line Blocking）**：`R3` 在 `t=2` 就已到达引擎门口，明明 `R1` 已经停笔，却必须干等到 `t=4` 末 `R2` 把整批跑完，才在 `t=5` 随第二批进场，首词延迟（TTFT）被慢请求无端拖长。
 
-由 Orca（OSDI'22）提出并被 vLLM 作为核心底座落地的 **Continuous Batching**，正是如上图右栏那样把整批等待拆成围绕 `EngineCore.step()` 的单步迭代——**每步末尾退旧补新**，配合**一维无填充拼接（1D Ragged Batching）**：
+由 Orca（OSDI'22）提出并被 vLLM 作为核心底座落地的 **Continuous Batching**，正是如上图下栏那样把整批等待拆成围绕 `EngineCore.step()` 的单步迭代——**每步末尾退旧补新**，配合**一维无填充拼接（1D Ragged Batching）**，将同样的三条请求压缩到 `4` 步全部收尾（直接省下 `t=5..6` 两步长尾）：
 
-- **步首动态选人（`Scheduler.schedule`）**：每一步只决定「本步让哪些请求各算几个 token」（记入字典 `num_scheduled_tokens`）。在 `t=2` 步末，`update_from_output` 调用 `check_stop` 发现 `R1` 命中 `eos_token_id`，当场释放 `R1` 的缓存块并将它移出在跑列表；到了 `t=3` 步首，新请求 `R3` 立刻补位，与正在逐词生成的 `R2` 混在同一批执行。
-- **一维紧致拼接（`_prepare_inputs` 零 `<pad>` 拼批）**：Worker 不再构造 `[batch_size, max_seq_len]` 二维矩阵，而是把本步入选请求的待算 token 头尾相接，拍平成长度为 `total_num_scheduled_tokens` 的一维紧致序列。例如 `t=1` 将 `R1` 的 2 个提示词和 `R2` 的 5 个提示词拼成长 `[7]`；`t=3` 将 `R2` 的 1 个生成词与 `R3` 的 3 个提示词拼成长 `[4]`。
-  请求边界由一维前缀和数组 `query_start_loc`（如 `t=3` 为 `[0, 1, 4]`）与位置数组 `positions` 标记：线性层与前馈网络（MLP）对所有行做紧凑矩阵乘，注意力算子按 `query_start_loc` 切回各自请求、只读各自历史缓存，请求之间**零 `<pad>` 填充**。
+- **步首动态选人（`Scheduler.schedule`）**：每一步只决定「本步让哪些请求各算几个 token」（记入字典 `num_scheduled_tokens`）。在 `t=2` 步末，`update_from_output` 调用 `check_stop` 发现 `R1` 命中 `eos_token_id`，当场释放 `R1` 的缓存块并将它移出在跑列表；到了 `t=3` 步首，新请求 `R3` 立刻补入空槽，与正在逐词生成的 `R2` 混在同一批执行，并在 `t=4` 末与 `R2` 同步释块退场。
+- **一维紧致拼接（`_prepare_inputs` 零 `<pad>` 拼批）**：Worker 不再构造 `[batch_size, max_seq_len]` 二维矩阵，而是把本步入选请求的待算 token 头尾相接，拍平成长度为 `total_num_scheduled_tokens` 的一维紧致序列。如图下栏底轨所示：`t=1` 将 `R1` 的 2 个提示词和 `R2` 的 5 个提示词拼成长 `[7]`（`query_start_loc = [0, 2, 7]`）；`t=3` 将 `R2` 的 1 个生成词与 `R3` 的 3 个提示词拼成长 `[4]`（`query_start_loc = [0, 1, 4]`）。
+  线性层与前馈网络（MLP）对所有行做紧凑矩阵乘，注意力算子按 `query_start_loc` 与位置数组 `positions` 切回各自请求、只读各自历史缓存，请求之间**零 `<pad>` 填充**。
 
 | 对比维度 | 静态批处理（Static Batching） | 连续批处理（Continuous Batching，vLLM V1） |
 | --- | --- | --- |
@@ -181,7 +178,28 @@ file: continuous-batching-fig-ascend-padding
 | --- | --- | --- |
 | **`recompute_scheduler_enable: true`** | [`RecomputeScheduler`](recompute-scheduler.md) / `AsyncRecomputeScheduler` | **仅限 P/D 分离（预填充与解码分离）的 D 节点**（`kv_role="kv_consumer"`）；混部模式直接抛 `ValueError`，P 节点告警忽略。可配 [`PreemptOffloadConnector`](recompute-cpu-offload.md) 将被抢占 KV 暂存至主机内存（DRAM）免重算 |
 | **`batch_job_sched_config.enabled: true`** | [`BatchJobAwareScheduler`](batch-job-aware-scheduler.md) / `BatchJobAwareAsyncScheduler` | 面向离线/大批量并发防抢占抖动：限制活跃作业数 `max_jobs` 并预留安全块水位 `reserve_margin_blocks`；与 [`short_request_first_config`](short-request-first.md) 互斥 |
-| **`profiling_chunk_config.enabled: true`** | [`ProfilingChunkScheduler`](../params/profiling-chunk-config.md) | 仅在流水线并行 `PP > 1` 下按耗时拟合动态分块尺寸，与 [`enable_balance_scheduling`](balance-scheduling.md) 互斥（`v0.34.0+` 已移除，见文末版本切片） |
+| **`profiling_chunk_config.enabled: true`** | [`ProfilingChunkScheduler`](../params/profiling-chunk-config.md) | 仅在流水线并行 `PP > 1` 下按耗时拟合动态分块尺寸，与 [`enable_balance_scheduling`](balance-scheduling.md) 互斥（`v0.34.0+` 已移除，见上方版本切片） |
+
+### Ascend 910B3 并发扩展实测标尺与相邻机制分工
+
+在 `Ascend 910B3`（`CANN 9.1.0`、`Qwen3-8B` `TP=1`、`--gpu-memory-utilization 0.85`、`max_model_len=32768`、`INFO` 干净态）上，vLLM V1 连续批处理把多条并发请求装进同一步前向分摊权重带宽的效果可以直接从实测数据看到（完整八组实录见 [Ascend 910B3 实测基线](../sources/ascend-910b3-measured-baseline.md)）：
+
+| 并发请求数 (`c`) | 总输出吞吐 (`tok/s`) | 相对 `c=1` 吞吐倍数 | 中位 TTFT (`ms`) | 中位 TPOT (`ms`) | 单用户速率 (`tok/s`) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `c=1` | `12.73` | `1.00×` | `73.24` | `78.54` | `12.73` |
+| `c=4` | `50.04` | `3.93×` | `161.14` | `79.28` | `12.61` |
+| **`c=16`** | **`195.28`** | **`15.34×`** | `222.17` | **`80.77`** (`+2.84%`) | `12.38` |
+
+并发从 `1` 推高到 `16` 时，每步只多算少量激活并分摊同一份 `15.29 GiB` 权重读取，单用户中位 TPOT 仅微增 `+2.23 ms`（`+2.84%`），整卡输出吞吐跃升 **`15.34×`**。须明确口径边界：**上述为 vLLM V1 连续批处理下的多并发实测；静态批处理与连续批处理的同机 A/B 对比目前暂无本站 `Ascend 910B3` 真机实测**（上文 `R1/R2/R3` 6 步对 4 步时间轴与 `20` 块微缩池均属机制教学示意）。
+
+连续批处理位于推理引擎的调度与拼批交界处，与四篇相邻机制页各司其职、互不重复：
+
+| 相邻页面 | 负责的核心问题 | 与本页的分工界线 |
+| --- | --- | --- |
+| [Scheduler](vllm-scheduler.md) | 调度器内部类结构、预算闭环钩子与状态机源码 | 本页聚焦「为什么按步退旧补新、一维紧拼与抢占直觉」，不重复拆调度器全量方法树 |
+| [Chunked prefill](chunked-prefill.md) | 长提示词单步切块策略与 TTFT / ITL 权衡 | 当单条新请求提示词超过 `max_num_batched_tokens` 时，由分块预填充在多步内接力喂完 |
+| [PagedAttention](paged-attention.md) | 物理块分页、`block_table` 间接寻址与防碎片 | 本页说明完结即释块和缺块触发抢占，物理块池寻址与昇腾 FIA 读块归分页专页 |
+| [异步调度](async-scheduling.md) | 主机 CPU 排步与 NPU 计算流跨步重叠 | 本页拆清单步内的选人与拼批逻辑，跨步隐藏 CPU 调度气泡归异步调度专页 |
 
 ## 常见误解
 
@@ -196,6 +214,32 @@ file: continuous-batching-four-myths
 - **“`--max-num-seqs` 调得越大，并发越高、吞吐就一定越高。”** 错。盲目拉高并发槽位会让过多请求同时进入 `running` 并每步 `+1` 吞噬 KV 块；总需求撞破块池容量后，会陷入「跨块缺槽 → `PREEMPTED` 释放 → 重算 Prefill」的连环抢占抖动，有效吞吐反而断崖下跌。
 - **“发生抢占时，vLLM 默认会把 KV cache 换出（Swap）到 CPU 内存。”** 错。那是早期 V0 的做法；vLLM V1 默认直接走 `RECOMPUTE`（释放物理块、`num_computed_tokens` 归零、排回 `waiting` 队首重算）。若需把抢占 KV 暂存 CPU 内存，必须显式配置 `KVConnector`（如 P/D D 节点的 `PreemptOffloadConnector`）。
 
+## 开箱启动配方与核心观测旋钮
+
+连续批处理与一维无填充拼批是 vLLM V1 `EngineCore` 的默认执行底座，无需额外开关；线上调优的核心是结合卡显存与延迟目标显式设定 `--max-num-batched-tokens`、`--max-num-seqs` 与 `--gpu-memory-utilization`，避免大显存昇腾卡落回 `2048` 默认预算或盲目扩并发诱发抢占抖动。
+
+**配方一：大显存昇腾卡在线高吞吐基线**（显式覆盖初始化前守卫落回的 `2048` 预算，释放长上下文与混批吞吐）：
+
+```bash
+vllm serve /models/Qwen3-8B \
+  --max-num-batched-tokens 8192 \
+  --max-num-seqs 256 \
+  --gpu-memory-utilization 0.85 \
+  --max-model-len 32768
+```
+
+**配方二：低吐字延迟（稳态 ITL）与防抢占保守基线**（收紧单步批预算与并发槽位，防止长生成请求同批跨块吃光 KV 块池）：
+
+```bash
+vllm serve /models/Qwen3-8B \
+  --max-num-batched-tokens 2048 \
+  --max-num-seqs 64 \
+  --gpu-memory-utilization 0.85 \
+  --max-model-len 16384
+```
+
+**核心观测旋钮**：上线后重点对照服务指标中的 `vllm:num_requests_running`（当前在跑槽位）、`vllm:num_requests_waiting`（排队深度）以及 `num_preemptions` / `EngineCoreEventType.PREEMPTED`（抢占次数）；若在跑数长期打满且抢占计数持续抬升，优先适当压低 `--max-num-seqs` 或抬高 `--gpu-memory-utilization`，再视前缀复用率配合 [Prefix Caching](prefix-caching.md) 减压。
+
 ## 生产边界与防坑速查表
 
 | 边界项 / 常见踩坑 | 触发条件与精确约束（`v0.30.0` 主基线） | 失败表现与工程处置 |
@@ -208,13 +252,10 @@ file: continuous-batching-four-myths
 
 ## 对照源码
 
-### 怎么开与核心观测旋钮
-
-连续批处理与一维无填充拼批是 vLLM V1 `EngineCore` 的默认执行底座，无需开关。调优重点在 `--max-num-batched-tokens`、`--max-num-seqs`、`--gpu-memory-utilization` 三旋钮，以及监控 `num_preemptions` 与 `EngineCoreEventType.PREEMPTED` 抢占计数。
-
 ### 源码位置
 
-- **论文与官方设计依据**：vLLM SOSP'23 论文结合分页块消除 `<pad>` 与外部碎片[S1]；Sarathi-Serve 阐述 Decode 优先与分块 Prefill 同批混跑折中[S2]；上游与昇腾文档定义 `RECOMPUTE` 抢占、图回放及 `PreemptOffloadConnector`[S3][S5]。
-- **V1 核心调度、抢占与步末停机回收（`v0.30.0`）**：`EngineCore.step` 驱动单步循环[C7]；`Scheduler.schedule` 先扫 `running` 再扫 `waiting`[C8][C10]，`waiting` 缺块 `break` 不抢占[C11]，`running` 缺块 LIFO 弹出并调 `_preempt_request`[C9][C12]；步末 `update_from_output` 调 `check_stop` 判终态并立即释块[C13][C14]。
-- **昇腾默认预算、扩展调度器与一维图补齐**：`get_batch_defaults` 与 `NPUPlatform.get_device_total_memory` 初始化守卫决定在线 `2048` / `256` 默认值[C17][C18]；`NPUPlatform` 校验扩展调度器[C19]；`NPUModelRunner` 完成一维无填充拼批与 `ACLGraph` 档位补齐[C22][C23]。
-- **算例口径**：`Qwen3-8B` 每 token `144 KiB`、每块 `18 MiB`（`20` 块 `360 MiB`）由模型配置精确推出[D]；`token_budget = 8` 三步与 `20` 块微缩池为教学设定[A]；过高 `max_num_seqs` 诱发抢占抖动属工程归纳[I]。
+- **论文与官方设计依据**：vLLM SOSP'23 论文结合分页块消除 `<pad>` 与外部碎片[S1]；Sarathi-Serve 阐述 Decode 优先与分块 Prefill 同批混跑折中[S2]；上游优化与架构文档定义 `RECOMPUTE` 抢占与 V1 统一调度循环[S3][S4]；昇腾文档说明 `ACLGraph` 图回放与 `PreemptOffloadConnector` 抢占卸载[S5][S6]。
+- **V1 核心调度、抢占与步末停机回收（`v0.30.0`）**：`EngineCore.step` 驱动单步迭代闭环[C7]；`Scheduler.schedule` 先扫 `running` 续跑、再按余量接纳 `waiting`[C8]，`running` 缺块 LIFO 弹出并调 `_preempt_request` 置 `PREEMPTED` 退回队首[C9][C11]，`waiting` 缺块 `break` 不抢老单[C10]；步末 `update_from_output` 调 `check_stop` 判终态并立即归还 KV 块[C12][C13]。
+- **昇腾默认预算、扩展调度器与一维图补齐**：`get_batch_defaults` 与 `NPUPlatform.get_device_total_memory` 初始化前 `NotImplementedError` 守卫决定在线 `2048` / `256` 默认值[C14][C15]；`NPUPlatform` 校验并装配可插拔 `scheduler_config` 扩展调度器[C16]；`NPUModelRunner` 完成一维无填充拼批、`query_start_loc` 边界构造与 `ACLGraph` 档位补齐（尾部 `slot_mapping = -1`）[C17][C18]。
+- **跨四版本演进（`v0.30.0` → `v0.32.0rc` → `v0.34.0` → `main`）**：MRV2 自 `v0.32.0rc` 起默认接管一维拼批与图补齐、`v0.34.0` 起物理移除 MRV1 并移除 `profiling_chunk_config` 扩展调度器，以及四版本延续 LIFO `RECOMPUTE` 抢占与 `2048` 预算守卫的源码锚点详见上方版本切片。
+- **真机实测与算例口径**：`Ascend 910B3`（`Qwen3-8B` `TP=1`、`u=0.85`、`INFO` 干净态）在 `c=1 / 4 / 16` 并发下的实测吞吐与延迟（`12.73 → 50.04 → 195.28 tok/s`，`TPOT` `78.54 → 80.77 ms`）见真机实测摘录[M19]。`Qwen3-8B` 每 token `144 KiB`、每块 `18 MiB`（`20` 块 `360 MiB`）由模型配置精确推出[D]；`R1/R2/R3` 6 步对 4 步时间轴、`token_budget = 8` 三步与 `20` 块微缩池均为机制教学示意[A]；静态批处理与连续批处理的同机 A/B 对比暂无本站 `Ascend 910B3` 真机实测，过高 `max_num_seqs` 诱发抢占抖动属工程归纳[I]。

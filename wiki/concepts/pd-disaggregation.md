@@ -232,9 +232,9 @@ file: pd-fig-910b3-short-prompt-and-eager-trap
 | 配置（`Ascend 910B3`，均匀 `262`-tok 输入 / `128`-tok 输出） | `c=1` TTFT / TPOT（`ms`） | `c=16` TTFT / TPOT（`ms`） | `c=16` 总吞吐（`tok/s`） | 关键对照变化 |
 | --- | ---: | ---: | ---: | --- |
 | `Qwen3-8B` · `TP=2` 混部 Graph（`u=0.85`） | `125.84` / `87.12` | `467.10` / `89.94` | `171.13` | 混部基线（4 卡 `TP=4` 为 `167.30 tok/s`） |
-| `Qwen3-8B` · `2P+2D`（双端 `--enforce-eager`） | **`763.42`** / **`150.59`** | `2,343.86` / `160.15` | `88.53` | `c=1` TTFT **`6.07×`**、TPOT **`1.729×`**；吞吐降 `47.08%` |
+| `Qwen3-8B` · `2P+2D`（双端 `--enforce-eager`） | **`763.42`** / **`150.59`** | `2,343.86` / `160.15` | `88.53` | `c=1` 较 `TP=2` TTFT **`6.07×`**、TPOT **`1.729×`**；吞吐较 4 卡 `TP=4` 降 `47.08%`（较 `TP=2` 降 `48.27%`） |
 | `Qwen3-30B-A3B` · `TP=4+EP=4` 混部 Graph（`u=0.88`） | `331.10` / `77.90` | `591.19` / `84.40` | `179.70` | 四卡基线（8 卡 `DP2+TP4+EP8` 为 `149.45 tok/s`） |
-| `Qwen3-30B-A3B` · `4P+4D`（双端 `--enforce-eager`） | **`728.07`** / **`307.83`** | `3,064.87` / `325.09` | `45.59` | `c=1` TTFT **`2.20×`**、TPOT **`3.952×`**；吞吐较 8 卡 `EP8` 降 `69.50%` |
+| `Qwen3-30B-A3B` · `4P+4D`（双端 `--enforce-eager`） | **`728.07`** / **`307.83`** | `3,064.87` / `325.09` | `45.59` | `c=1` 较 `TP4+EP4` TTFT **`2.20×`**、TPOT **`3.952×`**；吞吐较 8 卡 `EP8` 降 `69.50%` |
 
 这组真机对照给出三条工程判据：
 
@@ -249,7 +249,7 @@ file: pd-fig-910b3-short-prompt-and-eager-trap
 - **「P 算完会把 KV 主动推给 D。」** 错。主力 `MooncakeConnectorV1` / `V2(Pull)` 是 D 端主动按地址直读，P 端发送线程只答元数据；只有换成 `MooncakeLayerwiseConnector` 或 `v0.34.0+` 的 `MooncakePushConnector` 才是 P 推。
 - **「P 采出的第 1 个 token 会交给 D 直接返回给用户。」** 错。它只用来让 P 按长度上限结束交棒，无人读取；无论纯注意力还是混合模型，均由 D 算出末位并采样对外首词。
 - **「角色写成 `kv_both` 最省事，P/D 都能跑。」** 错。`MooncakeConnectorV1` 用字符串判断角色，`kv_both` 启动不报错但请求永久挂死；`MooncakeConnectorV2` 在启动期即抛 `ValueError` 拒绝 `kv_both`。
-- **「只要拆成 PD 分离，吞吐和延迟就一定更好。」** 错。短输入、小集群拆池或叠加 `--enforce-eager` 时，半数 NPU 锁定 P 池与两跳代理反而令 `Ascend 910B3` 吞吐下降 `47%–69.5%`、TTFT 放大 `2.2×–6.1×`。
+- **「只要拆成 PD 分离，吞吐和延迟就一定更好。」** 错。短输入、小集群拆池或叠加 `--enforce-eager` 时，半数 NPU 锁定 P 池与两跳代理反而令 `Ascend 910B3` 吞吐较同卡数混部基线下降 `47.1%–69.5%`（4 卡 `2P+2D` 较 `TP=4`、8 卡 `4P+4D` 较 `EP=8`）、`c=1` TTFT 放大 `2.2×–6.1×`。
 - **「P 唯一生成的那个 token 万一抽到结束符（EOS），交接就会静默失效。」** 错。官方示例代理同时把 `min_tokens` 与 `max_tokens` 设为 `1`，采样期会自动屏蔽所有停止 token，不会提前抽到结束符。
 
 想无卡实战演练 P/D 分离的跨实例参数纠错，可前往 [故障实战闯关 · CASE-06（Mooncake P/D TP/角色与 C8 失配）](#/tools?tab=wargame&case=pd-mooncake-kv-mismatch&fromPage=pd-disaggregation) 或 [CASE-08（双机 Atlas A3 MC2 窗口与通信错绑）](#/tools?tab=wargame&case=a3-pd-mc2-buffsize-ifname-trap&fromPage=pd-disaggregation)。
@@ -293,7 +293,7 @@ python3 examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py \
 | **`recompute_scheduler_enable` 角色误配** | 仅允许在 PD 分离的 D 节点（`kv_consumer`）启用 | 误配到 P 节点（`kv_producer`）会告警并静默覆写回 `False`；在 PD 混部或其他角色开启则直接抛 `ValueError` |
 | **`kv_both` 误配给 Mooncake V1 / V2** | V1 按字符串分流致请求永久卡死；V2 在调度与 worker 均强制单一角色 | V2 实机复现 `ValueError: Mooncake worker requires exactly one KV transfer role, got 'kv_both'`；P/D 必须分设 `kv_producer`/`kv_consumer` |
 | **握手端口与随机端口段碰撞** | 昇腾传输在 `[20000, 20000 + 每机卡数 × 1000)` 随机占端口，同机双实例 `kv_port` 须错开 | 8 卡机 `kv_port` 建议 `>= 28000`，避免 ZMQ（轻量消息队列）`ZMQError: Address already in use` |
-| **短输入小集群硬拆 + 关图模式** | 无长短混合尖刺且叠加 `--enforce-eager`、关前缀缓存时，半数 NPU 锁定 P 池空转 | 910B3 实测吞吐降 `47%–69.5%`、48 层 MoE TPOT 达 `3.952×`；小集群短输入优先混部 + Graph |
+| **短输入小集群硬拆 + 关图模式** | 无长短混合尖刺且叠加 `--enforce-eager`、关前缀缓存时，半数 NPU 锁定 P 池空转 | 910B3 实测吞吐较同卡数混部基线降 `47.1%–69.5%`、48 层 MoE TPOT 达 `3.952×`；小集群短输入优先混部 + Graph |
 | **D 端抢占与 P 端押块超时** | V1 抢占不自动重拉旧 P 块；D 失联时 P 源块押至 `VLLM_MOONCAKE_ABORT_REQUEST_TIMEOUT`（默认 `480 s`）且不可被 P 抢占 | 长解码高并发需配 [RecomputeScheduler](recompute-scheduler.md) 或评估 D2RH / `v0.34.0+` V2 心跳租约 |
 | **NIXL 跨轮复用与 Mooncake 混用** | NIXL 动态租约（`30s/5s/20s`）与双向设备复用为上游 CUDA 路径，且路由层须保证下轮前缀一致 | 勿将 NIXL 参数或 480 s D 留块 TTL 直接套用到昇腾 Mooncake V1 |
 

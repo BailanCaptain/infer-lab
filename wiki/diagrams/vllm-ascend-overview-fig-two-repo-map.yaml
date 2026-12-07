@@ -10,5 +10,5 @@ pins:
     symbols: [_HARDWARE_PROFILES, HardwareProfile, AscendDeviceType, HardwareCapability]
   - source: 'vllm-ascend@c09d3e20:vllm_ascend/patch/platform/__init__.py#L17-L56'
     symbols: [patch_use_v2_model_runner, patch_engine_core, STANDARD_MAMBA_PATCH]
-  - source: 'vllm-ascend@9228f19e:vllm_ascend/__init__.py#L55-L118'
+  - source: 'vllm-ascend@d9945916:vllm_ascend/__init__.py#L55-L118'
     symbols: [_ensure_global_patch, register_connector, register_model_loader, register_model]

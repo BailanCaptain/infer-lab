@@ -152,7 +152,7 @@ vllm serve /path/to/Qwen3-8B \
     --compilation-config '{"cudagraph_mode":"FULL_DECODE_ONLY"}'
 ```
 
-- **为什么这样配**：`--max-model-len 40960` 留足 `> 35000` 余量，装得下 `max_out_len=32768` 加输入提示词；`--gpu-memory-utilization 0.85` 避开 `v0.30.0` 默认 `0.92` 在录图期触发显存耗尽的风险（`910B3` 单卡仍有 `264,192` token KV 余量）；`FULL_DECODE_ONLY` 保持与 `npugraph_ex` 兼容；不开启 `VLLM_LOGGING_LEVEL=DEBUG`，避免每步显存查询拖慢 `TTFT`。
+- **为什么这样配**：`--max-model-len 40960` 留足 `> 35000` 余量，装得下 `max_out_len=32768` 加输入提示词；`--gpu-memory-utilization 0.85` 避开 `v0.30.0` 默认 `0.92` 在录图期触发显存耗尽的风险（按 `910B3` 单卡 `32K` 实测参考，同水位下可用 KV 池为 `264,192` tokens，改配 `40960` 时以实机启动日志为准）；`FULL_DECODE_ONLY` 保持与 `npugraph_ex` 兼容；不开启 `VLLM_LOGGING_LEVEL=DEBUG`，避免每步显存查询拖慢 `TTFT`。
 
 ### 2. AISBench 正式精度验收与性能汇总
 

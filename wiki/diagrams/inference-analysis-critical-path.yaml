@@ -1,32 +1,12 @@
-layout: figure
+mode: native-svg
 id: inference-analysis-critical-path
-caption: 计算与跨卡通信并发的示意时间线，两组使用同一比例。通信使用独立准备的数据，所以能与本次计算重叠。计算由 6 ms 缩短为 4 ms，下一段仍须等通信到 8 ms 结束。
-size: [880, 450]
-frames:
-  - { at: [24, 66], size: [832, 146], label: 优化前 }
-  - { at: [24, 260], size: [832, 146], label: 只加速本卡计算以后 }
-items:
-  - { at: [150, 90], size: [420, 38], text: 本卡计算：0–6 ms, tone: weight, style: solid }
-  - { at: [360, 154], size: [350, 38], text: 通信：3–8 ms, tone: comm, style: solid }
-  - { at: [150, 284], size: [280, 38], text: 本卡计算：0–4 ms, tone: weight, style: solid }
-  - { at: [360, 348], size: [350, 38], text: 通信：3–8 ms, tone: comm, style: solid }
-links:
-  - { from: [150, 36], to: [710, 36] }
-  - { from: [710, 50], to: [710, 410], ends: none, dashed: true }
-  - { from: [710, 173], to: [764, 173], tone: token }
-  - { from: [710, 367], to: [764, 367], tone: token }
-texts:
-  - { at: [150, 23], text: '0', anchor: middle, size: 14 }
-  - { at: [360, 23], text: '3', anchor: middle, size: 14 }
-  - { at: [430, 23], text: '4', anchor: middle, size: 14 }
-  - { at: [570, 23], text: '6', anchor: middle, size: 14 }
-  - { at: [710, 23], text: 8 ms, anchor: middle, size: 14 }
-  - { at: [45, 114], text: 计算, size: 14 }
-  - { at: [45, 178], text: 通信, size: 14 }
-  - { at: [45, 308], text: 计算, size: 14 }
-  - { at: [45, 372], text: 通信, size: 14 }
-  - { at: [798, 155], text: 下一段, anchor: middle, strong: true, size: 14 }
-  - { at: [798, 194], text: 8 ms 才开始, anchor: middle, size: 13 }
-  - { at: [798, 349], text: 下一段, anchor: middle, strong: true, size: 14 }
-  - { at: [798, 388], text: 仍在 8 ms, anchor: middle, size: 13 }
-  - { at: [440, 438], text: 不把重叠时间重复相加；先找最后满足的依赖, anchor: middle, size: 14 }
+caption: >-
+  昇腾多轨性能剖析时间轴（MindStudio Insight 五轨）与关键路径重叠示意：上层解剖 Host Python 调度、CANN ACL 下发、Task Queue 任务队列、NPU AI Core 计算流与 HCCL 通信流之间的异步入队因果及三类气泡（主机下发气泡、非连续 KV 整池 Slice 搬运、串行 AllReduce 零重叠）；中层按 0–8 ms 同比例时间尺呈现 0–6 ms 计算与 3–8 ms 独立通信重叠及“只加速非关键计算至 4 ms 仍卡在 8 ms 汇合点”的反直觉结论；底层汇总 torch_npu.profiler / msprof / msserviceprofiler 分工及 Ascend 910B3 真机实测标本。
+size: [1160, 766]
+pins:
+  - source: 'vllm@ced6857a:vllm/v1/engine/core.py#L630-L715'
+    symbols: [step_with_batch_queue, execute_model]
+  - source: 'vllm-ascend@c09d3e20:vllm_ascend/worker/worker.py#L1230-L1260'
+    symbols: [profile, TorchNPUProfilerWrapper]
+  - source: 'vllm-ascend@c09d3e20:vllm_ascend/profiler/torch_npu_profiler.py#L29-L77'
+    symbols: [TorchNPUProfilerWrapper, ProfilerLevel, PipeUtilization, with_modules]

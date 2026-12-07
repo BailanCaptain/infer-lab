@@ -1,0 +1,261 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 824" width="1160" height="824" role="img" aria-label="PagedAttention 主机块表调度到昇腾 NPU 原地分页读写全景：顶部双行图例区分角色与数据流向；上区展示请求连续逻辑块视图、主机 CPU KVCacheManager 与 BlockPool 双向队列账本以及每步下发的 slot_mapping 与 block_table 元数据；中区呈现 NPU 侧 reshape_and_cache 离散落槽写入、非连续 HBM 物理 KV 块池（含 910B3 切池实测与非连续视图提示）与昇腾主力 FIA 算子原地跨块读取；底部横切汇总默认 128 块长原因、512 与混合模型对齐护栏、910B3 实测红线声明与四版本演进" font-family="'Inter Variable','Noto Sans SC','PingFang SC','Microsoft YaHei',system-ui,sans-serif">
+  <title>PagedAttention 主机块表调度到昇腾 NPU 原地分页读写全景（v0.30.0 主基线）</title>
+  <desc>T1 架构与块表映射蓝图：上区串联逻辑块序列、Host CPU BlockPool（null_block、LIFO/LRU 双向空闲链表、APC 满块共享）与每步打包下发的 slot_mapping 和 block_table；中区正交路由到 NPU 写路径（DeviceOperator.reshape_and_cache）、离散等长物理 KV 块池（[2, num_blocks, block_size, n_kv, d_h]，含 910B3 真机实测块数与 as_strided 非连续视图提示）及读路径（npu_fused_infer_attention_score 原地跨块读取与独立 PagedAttention 分支门控）；底部横切汇总 128 默认块长对齐、512 C8_MXFP 护栏、实测红线声明与四版本演进。</desc>
+  <defs>
+    <marker id="pa-arr-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M0 1.5L8.5 5L0 8.5Z" fill="#4c65b6"/>
+    </marker>
+    <marker id="pa-arr-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M0 1.5L8.5 5L0 8.5Z" fill="#c78300"/>
+    </marker>
+    <marker id="pa-arr-plum" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M0 1.5L8.5 5L0 8.5Z" fill="#9a4b86"/>
+    </marker>
+    <marker id="pa-arr-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M0 1.5L8.5 5L0 8.5Z" fill="#087f73"/>
+    </marker>
+  </defs>
+
+  <!-- Title and Two-Row Semantic Legend Bar -->
+  <text x="16" y="25" font-size="16" font-weight="700" fill="#17211f">PagedAttention 主机块表调度到昇腾 NPU 原地分页读写全景（v0.30.0 主基线）</text>
+  <text x="1144" y="25" text-anchor="end" font-size="12.5" fill="#66716d">逻辑块号 → block_table / slot_mapping → reshape_and_cache 写入 → FIA 跨块读取</text>
+
+  <rect x="16" y="34" width="1128" height="48" rx="7" fill="#ece9df" fill-opacity="0.55" stroke="#d8d8cf" stroke-width="1"/>
+  <!-- Legend Row 1: Component Roles -->
+  <text x="28" y="53" font-size="12" font-weight="700" fill="#17211f">模块角色：</text>
+  <rect x="96" y="42" width="16" height="12" rx="3" fill="#e8edff" stroke="#4c65b6" stroke-width="1.3"/>
+  <text x="118" y="53" font-size="12" fill="#3a4f93">请求逻辑块视图</text>
+  <rect x="224" y="42" width="16" height="12" rx="3" fill="#ddf4ef" stroke="#087f73" stroke-width="1.3"/>
+  <text x="246" y="53" font-size="12" fill="#065f56">主机块池账本 STATE</text>
+  <rect x="384" y="42" width="16" height="12" rx="3" fill="#fff4cf" stroke="#c78300" stroke-width="1.3"/>
+  <text x="406" y="53" font-size="12" fill="#936300">地址元数据与写入核</text>
+  <rect x="538" y="42" width="16" height="12" rx="3" fill="#fff0e9" stroke="#b54237" stroke-width="1.3" stroke-dasharray="3 2"/>
+  <text x="560" y="53" font-size="12" fill="#8f3229">非连续 HBM 物理块池</text>
+  <rect x="706" y="42" width="16" height="12" rx="3" fill="#f7e7f2" stroke="#9a4b86" stroke-width="1.3"/>
+  <text x="728" y="53" font-size="12" fill="#7a3a6a">FIA 跨块读计算核</text>
+
+  <!-- Legend Row 2: Flow Semantics -->
+  <text x="28" y="73" font-size="12" font-weight="700" fill="#17211f">连线语义：</text>
+  <line x1="96" y1="69" x2="122" y2="69" stroke="#4c65b6" stroke-width="2" marker-end="url(#pa-arr-blue)"/>
+  <text x="128" y="73" font-size="12" fill="#3a4f93">按需借块与元数据打包</text>
+  <line x1="274" y1="69" x2="300" y2="69" stroke="#c78300" stroke-width="2" marker-end="url(#pa-arr-amber)"/>
+  <text x="306" y="73" font-size="12" fill="#936300">slot_mapping 离散落槽写入</text>
+  <line x1="484" y1="69" x2="510" y2="69" stroke="#9a4b86" stroke-width="2" marker-end="url(#pa-arr-plum)"/>
+  <text x="516" y="73" font-size="12" fill="#7a3a6a">block_table 原地跨块寻址读</text>
+  <line x1="696" y1="69" x2="722" y2="69" stroke="#087f73" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#pa-arr-teal)"/>
+  <text x="728" y="73" font-size="12" fill="#065f56">块号队列归还与零拷贝共享</text>
+
+  <!-- Row A: Host CPU Scheduling, BlockPool Ledger, and Per-Step Address Metadata (y=96..340) -->
+  <!-- Left Domain: Logical Request Blocks (x=16..340) -->
+  <rect x="16" y="96" width="324" height="244" rx="10" fill="#e8edff" fill-opacity="0.26" stroke="#4c65b6" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <text x="28" y="116" font-size="13.5" font-weight="700" fill="#3a4f93">1. 请求逻辑块序列（连续视角）</text>
+
+  <rect x="28" y="128" width="300" height="94" rx="6" fill="#ffffff" stroke="#4c65b6" stroke-width="1.3"/>
+  <text x="38" y="147" font-size="12.5" font-weight="700" fill="#3a4f93">Req A（218 tok · block_size=128）</text>
+  <rect x="38" y="156" width="136" height="34" rx="4" fill="#fff4cf" stroke="#c78300" stroke-width="1.2"/>
+  <text x="106" y="177" text-anchor="middle" font-size="12" font-weight="700" fill="#936300">Log 0：公共前缀</text>
+  <rect x="182" y="156" width="136" height="34" rx="4" fill="#e8edff" stroke="#4c65b6" stroke-width="1.2"/>
+  <text x="250" y="177" text-anchor="middle" font-size="12" fill="#3a4f93">Log 1：尾余 38</text>
+  <text x="38" y="210" font-size="12" fill="#4d5652" font-family="'JetBrains Mono','Noto Sans SC','PingFang SC','Microsoft YaHei',monospace">块表行：block_table[A] = [1, 3]</text>
+
+  <rect x="28" y="230" width="300" height="98" rx="6" fill="#ffffff" stroke="#4c65b6" stroke-width="1.3"/>
+  <text x="38" y="249" font-size="12.5" font-weight="700" fill="#3a4f93">Req B（198 tok · 同系统提示词）</text>
+  <rect x="38" y="258" width="136" height="34" rx="4" fill="#fff4cf" stroke="#c78300" stroke-width="1.2"/>
+  <text x="106" y="279" text-anchor="middle" font-size="12" font-weight="700" fill="#936300">Log 0：命中 APC</text>
+  <rect x="182" y="258" width="136" height="34" rx="4" fill="#ddf4ef" stroke="#087f73" stroke-width="1.2"/>
+  <text x="250" y="279" text-anchor="middle" font-size="12" fill="#065f56">Log 1：尾余 58</text>
+  <text x="38" y="313" font-size="12" fill="#4d5652" font-family="'JetBrains Mono','Noto Sans SC','PingFang SC','Microsoft YaHei',monospace">块表行：block_table[B] = [1, 5]</text>
+
+  <!-- Arrow Corridor 1 (x=340..388) -->
+  <line x1="342" y1="218" x2="386" y2="218" stroke="#4c65b6" stroke-width="2.2" marker-end="url(#pa-arr-blue)"/>
+  <text x="364" y="208" text-anchor="middle" font-size="12" font-weight="700" fill="#3a4f93">按需</text>
+  <text x="364" y="235" text-anchor="middle" font-size="12" fill="#66716d">借块</text>
+
+  <!-- Middle Domain: Host CPU KVCacheManager and BlockPool (x=388..770) -->
+  <rect x="388" y="96" width="382" height="244" rx="10" fill="#ddf4ef" fill-opacity="0.34" stroke="#087f73" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <text x="400" y="116" font-size="13.5" font-weight="700" fill="#065f56">2. 主机侧 KVCacheManager &amp; BlockPool STATE</text>
+
+  <rect x="400" y="128" width="358" height="64" rx="6" fill="#ffffff" stroke="#087f73" stroke-width="1.3"/>
+  <text x="412" y="147" font-size="12" font-weight="700" fill="#065f56" font-family="'JetBrains Mono','Noto Sans SC','PingFang SC','Microsoft YaHei',monospace">allocate_slots() → get_new_blocks / touch</text>
+  <text x="412" y="165" font-size="12" fill="#4d5652">• 0 号块永久弹出作 null_block（占位 / 滑窗淘汰）</text>
+  <text x="412" y="183" font-size="12" fill="#4d5652">• 满块登哈希共享（ref_cnt≥1），尾块独占可写</text>
+
+  <rect x="400" y="200" width="358" height="62" rx="6" fill="#ddf4ef" stroke="#087f73" stroke-width="1.2"/>
+  <text x="412" y="218" font-size="12" font-weight="700" fill="#065f56">free_block_queue 双向队列（仅改 CPU 元数据）</text>
+  <rect x="410" y="226" width="164" height="28" rx="4" fill="#ffffff" stroke="#087f73" stroke-width="1"/>
+  <text x="492" y="244" text-anchor="middle" font-size="12" fill="#17211f">队头 LIFO：无哈希尾块</text>
+  <rect x="584" y="226" width="164" height="28" rx="4" fill="#ffffff" stroke="#c78300" stroke-width="1"/>
+  <text x="666" y="244" text-anchor="middle" font-size="12" fill="#936300">队尾 LRU：已哈希满块</text>
+
+  <rect x="400" y="270" width="358" height="58" rx="6" fill="#ffffff" stroke="#b8bcb5" stroke-width="1.2"/>
+  <text x="412" y="290" font-size="12" font-weight="700" fill="#17211f">与 HBM 张量彻底解耦（启动一次切池，运行期 0 申请）</text>
+  <text x="412" y="311" font-size="12" fill="#66716d">块余量耗尽由调度器排队或抢占，不擦除 HBM 旧值</text>
+
+  <!-- Arrow Corridor 2 (x=770..816) -->
+  <line x1="772" y1="218" x2="814" y2="218" stroke="#4c65b6" stroke-width="2.2" marker-end="url(#pa-arr-blue)"/>
+  <text x="793" y="208" text-anchor="middle" font-size="12" font-weight="700" fill="#3a4f93">打包</text>
+  <text x="793" y="235" text-anchor="middle" font-size="12" fill="#66716d">下发</text>
+
+  <!-- Right Domain: Per-Step Address Metadata (x=816..1144) -->
+  <rect x="816" y="96" width="328" height="244" rx="10" fill="#fff4cf" fill-opacity="0.34" stroke="#c78300" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <text x="828" y="116" font-size="13.5" font-weight="700" fill="#936300">3. 每步下发 NPU 的两张地址元数据</text>
+
+  <rect x="828" y="128" width="304" height="94" rx="6" fill="#fff4cf" stroke="#c78300" stroke-width="1.3"/>
+  <text x="838" y="148" font-size="12.5" font-weight="700" fill="#936300">slot_mapping（写路径 · 一维物理槽号）</text>
+  <text x="838" y="168" font-size="12" font-weight="700" fill="#17211f" font-family="'JetBrains Mono','Noto Sans SC','PingFang SC','Microsoft YaHei',monospace">slot = block_id × B + offset</text>
+  <text x="838" y="188" font-size="12" fill="#4d5652">例：Req A 落块 #3 偏移 90 → slot=474</text>
+  <text x="838" y="208" font-size="12" fill="#66716d">仅对本步新算 token 写 1 格，零全池搬移</text>
+
+  <rect x="828" y="230" width="304" height="98" rx="6" fill="#ffffff" stroke="#9a4b86" stroke-width="1.4"/>
+  <text x="838" y="250" font-size="12.5" font-weight="700" fill="#7a3a6a">block_table（读路径 · 二维整数页表）</text>
+  <text x="838" y="270" font-size="12" fill="#17211f" font-family="'JetBrains Mono','Noto Sans SC','PingFang SC','Microsoft YaHei',monospace">[num_reqs, max_blocks_per_req]</text>
+  <text x="838" y="290" font-size="12" fill="#4d5652">每行按逻辑序给出物理块号（如 [1, 3]）</text>
+  <text x="838" y="310" font-size="12" fill="#66716d">配 seq_lens_list 直传昇腾注意力核</text>
+
+  <!-- Corridor 1 Return Arrow: Request Completion Frees Blocks to BlockPool -->
+  <line x1="342" y1="286" x2="386" y2="286" stroke="#087f73" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#pa-arr-teal)"/>
+  <text x="364" y="276" text-anchor="middle" font-size="12" font-weight="700" fill="#065f56">结束</text>
+  <text x="364" y="304" text-anchor="middle" font-size="12" fill="#66716d">归还</text>
+
+  <!-- Bridge Band: Orthogonal Write and Read Metadata Routing (y=340..402) -->
+  <path d="M 910 340 L 910 368 L 190 368 L 190 400" fill="none" stroke="#c78300" stroke-width="2.2" marker-end="url(#pa-arr-amber)"/>
+  <rect x="410" y="357" width="300" height="22" rx="11" fill="#ffffff" stroke="#c78300" stroke-width="1"/>
+  <text x="560" y="372" text-anchor="middle" font-size="12" font-weight="700" fill="#936300">slot_mapping 逐 token 定位离散物理槽号</text>
+
+  <path d="M 1046 340 L 1046 400" fill="none" stroke="#9a4b86" stroke-width="2.2" marker-end="url(#pa-arr-plum)"/>
+  <rect x="954" y="359" width="184" height="22" rx="11" fill="#ffffff" stroke="#9a4b86" stroke-width="1"/>
+  <text x="1046" y="374" text-anchor="middle" font-size="12" font-weight="700" fill="#7a3a6a">block_table + block_size</text>
+
+  <!-- Row B: NPU Write Path, Non-Contiguous HBM Physical Pool, and FIA Read Path (y=402..674) -->
+  <!-- Left Domain: Write Path reshape_and_cache (x=16..364) -->
+  <rect x="16" y="402" width="348" height="272" rx="10" fill="#fff4cf" fill-opacity="0.30" stroke="#c78300" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <text x="28" y="422" font-size="13.5" font-weight="700" fill="#936300">4. 写路径：DeviceOperator.reshape_and_cache</text>
+
+  <rect x="28" y="434" width="324" height="68" rx="6" fill="#ffffff" stroke="#c78300" stroke-width="1.3"/>
+  <text x="38" y="454" font-size="12.5" font-weight="700" fill="#936300">输入本步新算 K / V 张量 + slot_mapping</text>
+  <text x="38" y="473" font-size="12" fill="#4d5652">按槽号直接散写到对应物理块偏移槽位</text>
+  <text x="38" y="492" font-size="12" fill="#66716d">Prefill 与 Decode 统一走同一散写核</text>
+
+  <rect x="28" y="510" width="324" height="70" rx="6" fill="#fff4cf" stroke="#c78300" stroke-width="1.2"/>
+  <text x="38" y="530" font-size="12.5" font-weight="700" fill="#936300">C8 INT8 量化缓存写路径（可选）</text>
+  <text x="38" y="549" font-size="12" fill="#4d5652">先 _quantize_kv_to_int8 再 _reshape_and_cache</text>
+  <text x="38" y="568" font-size="12" fill="#8f3229" font-weight="700">强制断言校验 block_size % 32 == 0</text>
+
+  <rect x="28" y="588" width="324" height="76" rx="6" fill="#ece9df" stroke="#66716d" stroke-width="1.2"/>
+  <text x="38" y="608" font-size="12" font-weight="700" fill="#17211f">Ascend 910B3 真机切池实测（u=0.85/0.88）</text>
+  <text x="38" y="628" font-size="12" fill="#4d5652">• Qwen3-8B TP=1：36.29 GiB → 2,064 块</text>
+  <text x="38" y="648" font-size="12" fill="#4d5652">• 30B-A3B TP4+EP4：38.73 GiB (169万 tok)</text>
+
+  <!-- Arrow B_L to B_M (x=364..404) -->
+  <line x1="366" y1="536" x2="402" y2="536" stroke="#c78300" stroke-width="2.2" marker-end="url(#pa-arr-amber)"/>
+  <text x="384" y="526" text-anchor="middle" font-size="12" font-weight="700" fill="#936300">散写</text>
+  <text x="384" y="554" text-anchor="middle" font-size="12" fill="#66716d">入槽</text>
+
+  <!-- Middle Domain: Non-Contiguous HBM Physical KV Pool (x=404..756) -->
+  <rect x="404" y="402" width="352" height="272" rx="10" fill="#fff0e9" fill-opacity="0.34" stroke="#b54237" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <text x="416" y="422" font-size="13.5" font-weight="700" fill="#8f3229">5. NPU HBM 物理 KV 块池（离散等长抽屉）</text>
+
+  <rect x="416" y="434" width="328" height="44" rx="6" fill="#ffffff" stroke="#b54237" stroke-width="1.2"/>
+  <text x="426" y="452" font-size="12" font-weight="700" fill="#8f3229" font-family="'JetBrains Mono','Noto Sans SC','PingFang SC','Microsoft YaHei',monospace">[2, num_blocks, block_size, n_kv, d_h]</text>
+  <text x="426" y="470" font-size="12" fill="#66716d">VLLM_KV_CACHE_LAYOUT=LBHNC/HND 可切轴序</text>
+
+  <!-- 8-Block Teaching Pool Grid -->
+  <rect x="416" y="486" width="328" height="112" rx="6" fill="#fff0e9" fill-opacity="0.55" stroke="#b54237" stroke-width="1.2"/>
+  <rect x="424" y="494" width="72" height="44" rx="5" fill="#ece9df" stroke="#66716d" stroke-width="1.2"/>
+  <text x="460" y="512" text-anchor="middle" font-size="12" font-weight="700" fill="#17211f">#0 null</text>
+  <text x="460" y="530" text-anchor="middle" font-size="12" fill="#4d5652">保留占位</text>
+
+  <rect x="504" y="494" width="72" height="44" rx="5" fill="#fff4cf" stroke="#c78300" stroke-width="1.4"/>
+  <text x="540" y="512" text-anchor="middle" font-size="12" font-weight="700" fill="#936300">#1 共享</text>
+  <text x="540" y="530" text-anchor="middle" font-size="12" fill="#936300">A&amp;B r=2</text>
+
+  <rect x="584" y="494" width="72" height="44" rx="5" fill="#ffffff" stroke="#9aa3a0" stroke-width="1.2" stroke-dasharray="3 2"/>
+  <text x="620" y="512" text-anchor="middle" font-size="12" font-weight="700" fill="#66716d">#2 空闲</text>
+  <text x="620" y="530" text-anchor="middle" font-size="12" fill="#66716d">LRU 候选</text>
+
+  <rect x="664" y="494" width="72" height="44" rx="5" fill="#e8edff" stroke="#4c65b6" stroke-width="1.3"/>
+  <text x="700" y="512" text-anchor="middle" font-size="12" font-weight="700" fill="#3a4f93">#3 Req A</text>
+  <text x="700" y="530" text-anchor="middle" font-size="12" fill="#3a4f93">尾余 38</text>
+
+  <rect x="424" y="546" width="72" height="44" rx="5" fill="#ffffff" stroke="#9aa3a0" stroke-width="1.2" stroke-dasharray="3 2"/>
+  <text x="460" y="564" text-anchor="middle" font-size="12" font-weight="700" fill="#66716d">#4 空闲</text>
+  <text x="460" y="582" text-anchor="middle" font-size="12" fill="#66716d">可即借</text>
+
+  <rect x="504" y="546" width="72" height="44" rx="5" fill="#ddf4ef" stroke="#087f73" stroke-width="1.3"/>
+  <text x="540" y="564" text-anchor="middle" font-size="12" font-weight="700" fill="#065f56">#5 Req B</text>
+  <text x="540" y="582" text-anchor="middle" font-size="12" fill="#065f56">尾余 58</text>
+
+  <rect x="584" y="546" width="72" height="44" rx="5" fill="#ffffff" stroke="#9aa3a0" stroke-width="1.2" stroke-dasharray="3 2"/>
+  <text x="620" y="564" text-anchor="middle" font-size="12" font-weight="700" fill="#66716d">#6 空闲</text>
+  <text x="620" y="582" text-anchor="middle" font-size="12" fill="#66716d">可即借</text>
+
+  <rect x="664" y="546" width="72" height="44" rx="5" fill="#ffffff" stroke="#9aa3a0" stroke-width="1.2" stroke-dasharray="3 2"/>
+  <text x="700" y="564" text-anchor="middle" font-size="12" font-weight="700" fill="#66716d">#7 空闲</text>
+  <text x="700" y="582" text-anchor="middle" font-size="12" fill="#66716d">可即借</text>
+
+  <rect x="416" y="606" width="328" height="58" rx="6" fill="#ffffff" stroke="#b54237" stroke-width="1.2" stroke-dasharray="3 2"/>
+  <text x="426" y="626" font-size="12" font-weight="700" fill="#8f3229">910B3 非连续视图提示（as_strided）</text>
+  <text x="426" y="647" font-size="12" fill="#4d5652">默认共享视图使 K/V 非连续，Eager 触发整池 Slice</text>
+
+  <!-- Arrow B_M to B_R (x=756..796) -->
+  <line x1="758" y1="536" x2="794" y2="536" stroke="#9a4b86" stroke-width="2.2" marker-end="url(#pa-arr-plum)"/>
+  <text x="776" y="526" text-anchor="middle" font-size="12" font-weight="700" fill="#7a3a6a">原地</text>
+  <text x="776" y="554" text-anchor="middle" font-size="12" fill="#66716d">跨块读</text>
+
+  <!-- Right Domain: FIA Read Path (x=796..1144) -->
+  <rect x="796" y="402" width="348" height="272" rx="10" fill="#f7e7f2" fill-opacity="0.28" stroke="#9a4b86" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <text x="808" y="422" font-size="13.5" font-weight="700" fill="#7a3a6a">6. 读路径：昇腾主力 FIA 原地跨块计算</text>
+
+  <rect x="808" y="434" width="324" height="84" rx="6" fill="#f7e7f2" stroke="#9a4b86" stroke-width="1.3"/>
+  <text x="818" y="454" font-size="12.5" font-weight="700" fill="#7a3a6a">npu_fused_infer_attention_score（FIA）</text>
+  <text x="818" y="473" font-size="12" fill="#4d5652">直收 block_table + block_size + seq_lens</text>
+  <text x="818" y="491" font-size="12" fill="#4d5652">按页表原地索引物理块，绝不拼回连续张量</text>
+  <text x="818" y="508" font-size="12" fill="#66716d">注：SFA 稀疏注意力同样原生走 block_table</text>
+
+  <rect x="808" y="526" width="324" height="68" rx="6" fill="#ffffff" stroke="#4c65b6" stroke-width="1.2"/>
+  <text x="818" y="545" font-size="12.5" font-weight="700" fill="#3a4f93">同名算子 PagedAttention 仅作特定分支</text>
+  <text x="818" y="564" font-size="12" fill="#4d5652">需无投机 + FULL_DECODE_ONLY + pa_shape_list</text>
+  <text x="818" y="583" font-size="12" fill="#66716d">未见同名算子 ≠ 分页失效（主力在 FIA）</text>
+
+  <rect x="808" y="600" width="324" height="64" rx="6" fill="#ffffff" stroke="#087f73" stroke-width="1.2"/>
+  <text x="818" y="619" font-size="12.5" font-weight="700" fill="#065f56">单块字节与末块浪费硬上界（推导）</text>
+  <text x="818" y="637" font-size="12" fill="#4d5652">Qwen3-8B 18 MiB/块 · 30B-A3B TP4 3 MiB/块</text>
+  <text x="818" y="654" font-size="12" fill="#66716d">单序列内部浪费 ≤ B−1 格（默认 ≤ 127 格）</text>
+
+  <!-- Row C: Cross-Cutting Ascend Alignment, Guardrails, Honesty Red Line, and Evolution (y=690..810) -->
+  <!-- Card 1: Why Ascend Defaults to block_size 128 -->
+  <rect x="16" y="690" width="270" height="120" rx="8" fill="#ffffff" stroke="#4c65b6" stroke-width="1.3"/>
+  <rect x="16" y="690" width="270" height="5" rx="2" fill="#4c65b6"/>
+  <text x="28" y="715" font-size="13" font-weight="700" fill="#3a4f93">为什么昇腾默认 block_size=128</text>
+  <text x="28" y="738" font-size="12" fill="#4d5652">• 对齐 AI Core 突发 DMA 与 NZ 分形</text>
+  <text x="28" y="758" font-size="12" fill="#4d5652">• 满足 C8 INT8 32 倍数硬断言</text>
+  <text x="28" y="778" font-size="12" fill="#4d5652">• 块表列宽缩至 16 块长时的 1/8</text>
+  <text x="28" y="798" font-size="12" fill="#4d5652">• 开 APC/分块时自动将非 128 改回</text>
+
+  <!-- Card 2: When block_size Becomes 512 or Model-Aligned -->
+  <rect x="302" y="690" width="270" height="120" rx="8" fill="#ffffff" stroke="#b54237" stroke-width="1.3"/>
+  <rect x="302" y="690" width="270" height="5" rx="2" fill="#b54237"/>
+  <text x="314" y="715" font-size="13" font-weight="700" fill="#8f3229">何时抬升 512 或按模型对齐</text>
+  <text x="314" y="738" font-size="12" fill="#4d5652">• A5 C8_MXFP 强制 512 整数倍</text>
+  <text x="314" y="758" font-size="12" fill="#4d5652">• 错传非 512 倍数直接抛 ValueError</text>
+  <text x="314" y="778" font-size="12" fill="#4d5652">• deepseek_v4 限定 {32, 64, 128}</text>
+  <text x="314" y="798" font-size="12" fill="#4d5652">• Attention+Mamba 交由混合组对齐</text>
+
+  <!-- Card 3: 910B3 Honesty Red Line -->
+  <rect x="588" y="690" width="270" height="120" rx="8" fill="#ffffff" stroke="#087f73" stroke-width="1.3"/>
+  <rect x="588" y="690" width="270" height="5" rx="2" fill="#087f73"/>
+  <text x="600" y="715" font-size="13" font-weight="700" fill="#065f56">实测口径与红线诚实声明</text>
+  <text x="600" y="738" font-size="12" fill="#4d5652">• 8 块池与 10 GiB 账本为教学示意</text>
+  <text x="600" y="758" font-size="12" fill="#4d5652">• 910B3 已实测 2,064 块 / 1,678 块</text>
+  <text x="600" y="778" font-size="12" fill="#4d5652">• 16/64/128/512 扫参暂无 910B3 实测</text>
+  <text x="600" y="798" font-size="12" fill="#4d5652">• 在线碎片率统计暂无本站实测</text>
+
+  <!-- Card 4: Four-Version Evolution -->
+  <rect x="874" y="690" width="270" height="120" rx="8" fill="#ffffff" stroke="#c78300" stroke-width="1.3"/>
+  <rect x="874" y="690" width="270" height="5" rx="2" fill="#c78300"/>
+  <text x="886" y="715" font-size="13" font-weight="700" fill="#936300">四版本演进（v0.30 → main）</text>
+  <text x="886" y="738" font-size="12" fill="#4d5652">• 上游默认块长：v0.34 起 16 → 64</text>
+  <text x="886" y="758" font-size="12" fill="#4d5652">• 昇腾未传参仍稳定收口至 128</text>
+  <text x="886" y="778" font-size="12" fill="#4d5652">• v0.32rc 起内核块长接口加 spec</text>
+  <text x="886" y="798" font-size="12" fill="#4d5652">• BlockPool LIFO/LRU 语义不变</text>
+</svg>

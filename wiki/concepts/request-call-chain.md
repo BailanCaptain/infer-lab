@@ -128,7 +128,7 @@ file: request-call-chain
 - **ZMQ（API server ↔ 每个 `EngineCore`）**：ZMQ（ZeroMQ，轻量级进程间消息库）支持同机 **IPC**（本地进程间通信）和跨机 **TCP** 网络传输，消息采用 **msgpack**（紧凑二进制序列化格式）打包。API server 开一发（`ROUTER`）一收（`PULL`）两个口子，`EngineCore` 用两个后台线程专管收发，主线程只跑不停转圈的忙循环——取请求、排一步、交回结果。
 - **共享内存队列（`EngineCore` ↔ 本机多个 `Worker`）**：共享内存让同机进程直接读写同一片主机内存，不经过网络（容器 `/dev/shm` 与大页底座见[宿主机内存底座与静态大页](host-memory-and-hugepages.md#容器---shm-sizedevshmmemlock-与宿主机内核稳态四件套)）。`MultiprocExecutor` 把「要调的方法名与参数」写进广播队列一次，本组所有 `Worker` 同时读到同一份调度清单；回程时每个 `Worker` 各有一条响应队列，常规生成调用指定单一 `output_rank`（单段流水线即组内 0 号 `Worker`）回传，执行器只读那一路（公开 Python RPC 则默认收齐各 Worker 结果）。
 - **HCCL（`Worker` ↔ `Worker`，搬运张量）**：HCCL（昇腾集合通信库）负责芯片之间的高速张量交换——机内 TP 卡间在每层合并隐藏向量，开启 EP 时全部参与卡在 MoE 层互相派发与收回 token。
-- **gloo（进程间对齐控制小数字）**：gloo 是 PyTorch 自带的 CPU 集合通信后端，适合传输极小的控制信息。多 DP 组场景里它用在两处：各 `EngineCore` 每 32 步交换一次“本组是否还有未完成请求”，全空才一起停步；对应 `Worker` 在每步开算前经 `_sync_metadata_across_dp` 对齐“本步算多宽、走不走静态图”（开启 `dp_allreduce_on_npu` 时改走 HCCL，默认关闭）。
+- **gloo（进程间对齐控制小数字）**：gloo 是 PyTorch 自带的 CPU 集合通信后端，适合传输极小的控制信息。多 DP 组场景里它用在两处：各 `EngineCore` 每 32 步交换一次“本组是否还有未完成请求”，全空才一起停步；对应 `Worker` 在每步开算前经 `_sync_metadata_across_dp` 通过 DP 组的 CPU 通信域（`gloo`）对齐“本步算多宽、走不走静态图”。
 
 一条请求走完一个新 token 的数据往返因此一目了然：去程走 `ZMQ → 共享内存广播`，算中穿插 `gloo` 步宽对齐与 `HCCL` 张量通信，回程由 `output_rank` 经 `共享内存响应队列 → ZMQ` 回到 API server。
 
@@ -169,7 +169,7 @@ vLLM 是主框架，`vllm-ascend` 是装在它上面的硬件插件，不单独�
 
 ## 七站逐站：从哪个函数进，往下调谁
 
-下图把七站的主干函数与跨进程交接串在一起：竖向箭头是同进程先后调用，横向箭头是跨进程交接。
+下图左栏给出七站入口、日志前缀与认站速查梯，右栏沿四条进程生命线展开跨进程双 RPC 调用、卡间集合通信与流式推字时序（实线为跨进程下发，虚线为结果回传或卡间同步）：
 
 ```wiki-diagram
 file: request-call-chain-functions

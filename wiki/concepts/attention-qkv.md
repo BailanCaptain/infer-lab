@@ -8,6 +8,7 @@ legacyAnchors:
   异构注意力变体稀疏-mla-与线性-kda-各改了哪一步: 标准主干走读qwen3-8b-的-32q8kv-gqa-与逐头-qk-norm
   三种形式对照: 标准主干走读qwen3-8b-的-32q8kv-gqa-与逐头-qk-norm
   会报什么错: 生产边界与防坑速查表
+  怎么开: 昇腾执行契约与相邻页分工
 summary: >-
   attention 让每个位置按内容相关度从自己和前面的位置取信息。本页先用 3 位置 4 维小例手算 Q/K/V 打分、1/√d 缩放、softmax、因果掩码与多头，
   再通过八位置 3D 场景与标准 Qwen3-8B（32Q:8KV、head_dim=128、逐头 QK-Norm）走通全链路。
@@ -64,6 +65,9 @@ sources:
   - 'vllm-ascend@c09d3e20:vllm_ascend/attention/attention_v1.py#L632-L636'
   - 'vllm-ascend@c09d3e20:vllm_ascend/attention/context_parallel/sfa_cp.py#L1845-L1860'
   - 'raw:sha256-7d2c441832b6dfd0350ca61862c6d7bd0be162c67d8d213eafe23d8cd5a0483d.md#L1-L845'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/attention/attention_v1.py#L897-L954'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/attention/attention_v1.py#L1158-L1200'
+  - 'raw:sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md#L294-L703'
 verified:
   - releases/v0.30.0
 evidence: C
@@ -78,13 +82,15 @@ relations:
     kind: builds-on
     note: Q/K/V 线性投影、点积打分和输出投影都遵循矩阵乘与权重切分规则
 contradicts: []
-updated: '2026-12-02'
+updated: '2026-12-07'
 origin: gap
 rawSources:
   - >-
     raw/sha256-3d6d4a9ab058b825bb78d7cab17c0079b051acbb2a61e64fc6a9648dc9758460.md
   - >-
     raw/sha256-7d2c441832b6dfd0350ca61862c6d7bd0be162c67d8d213eafe23d8cd5a0483d.md
+  - >-
+    raw/sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md
 ---
 
 ## attention 是什么？
@@ -302,22 +308,25 @@ $$\text{MultiHead}(X) = \text{Concat}(\text{head}_1, \dots, \text{head}_h) W_O, 
 
 ## 标准主干走读：Qwen3-8B 的 `32Q:8KV` GQA 与逐头 QK-Norm
 
-在全站 `v0.30.0` 标准主基线下，**`Qwen3-8B`** 全 `36` 层全部使用标准分组查询注意力（GQA），紧接上一站[矩阵乘与权重](matmul-and-weights.md#权重要占多少字节设备显存和主机内存怎么分开记)拆出的单层注意力投影账（`q_proj` `[4096, 4096]`、`k_proj`/`v_proj` 各 `[4096, 1024]`、`o_proj` `[4096, 4096]`），是理解生产模型注意力形状的标准标尺（交互演示见[模型探索 3D 第 5 步：逐头 QK-Norm](#/model?view=play&step=5)）。下图把单层从无偏置投影、逐头 `q_norm`/`k_norm` + 旋转位置编码（RoPE）、`V` 旁路直通到缩放点积与 `o_proj` 的完整流向收在一张图里：
+在全站 `v0.30.0` 标准主基线下，**`Qwen3-8B`** 全 `36` 层全部使用标准分组查询注意力（GQA），紧接上一站[矩阵乘与权重](matmul-and-weights.md#权重要占多少字节设备显存和主机内存怎么分开记)拆出的单层注意力投影账（`q_proj` `[4096, 4096]`、`k_proj`/`v_proj` 各 `[4096, 1024]`、`o_proj` `[4096, 4096]`），是理解生产模型注意力形状的标准标尺（交互演示见[模型探索 3D 第 5 步：逐头 QK-Norm](#/model?view=play&step=5)）。下面这张全链路蓝图从合并 `QKVParallelLinear` 投影出发，一路串联逐头 `q_norm`/`k_norm` + RoPE、`V` 旁路直通、reshape_and_cache 写槽、昇腾 FIA 原地跨块计算到 `RowParallelLinear` 输出投影与多卡 TP 归约：
 
 ```wiki-diagram
 file: attention-qkv-fig-qwen3-gqa-qknorm
 ```
 
-- **头数配比与无偏置投影**：隐藏宽度 `4096`，每层 `32` 个查询头（Q 头）、`8` 个键值头（KV 头，每 `4` 个 Q 头共享 `1` 组 K/V，即 `4:1` 分组），每头宽度 $d_h = 128$；`q_proj`、`k_proj`、`v_proj` 与 `o_proj` 均无偏置（`bias = false`）。在 vLLM 实现中，`q_proj`、`k_proj`、`v_proj` 会合并为一次 `qkv_proj` 矩阵乘后再按头切开。
-- **逐头 QK-Norm 与 V 旁路**：`Q`、`K` 投影后先各自过 `128` 维逐头均方根归一化（RMSNorm，通过按均方根缩放拉稳数值尺度）——同层内所有 Q 头共享一套 `q_norm` `[128]` 增益，所有 K 头共享另一套独立的 `k_norm` `[128]` 增益（两者互不共用，详见 [Q/K Norm](mlp-residual-norm.md#qk-norm先按头归一化再加入位置)），**之后**再施加旋转位置编码 [RoPE](rope.md)；`V` 既不做归一化也不做旋转，直接写入 KV cache 并参与加权汇合。
-- **缩放打分与昇腾算子回写**：单头缩放系数固定为 $1/\sqrt{128} \approx 0.0884$；新 `K`/`V` 写入单一 `128`-token 物理块缓存组后，`AscendAttentionBackend` 按阶段调用昇腾融合推理注意力算子 **FIA**（Fused Infer Attention，见 [Ascend FlashAttention](ascend-flash-attention.md)）或分页解码算子 **PA**（[PagedAttention](paged-attention.md)），使用右下对齐因果掩码模式（`sparse_mode = 3`）完成打分与汇合，再经 `o_proj` 回到 `[T, 4096]` 单残差流。
+- **头数配比与无偏置合并投影**：隐藏宽度 `4096`，每层 `32` 个查询头（Q 头）、`8` 个键值头（KV 头，每 `4` 个 Q 头共享 `1` 组 K/V，即 `4:1` 分组），每头宽度 $d_h = 128$；`q_proj`、`k_proj`、`v_proj` 与 `o_proj` 均无偏置（`bias = false`）。在 vLLM 实现中，三套投影合并为一次 `QKVParallelLinear`（`qkv_proj`）矩阵乘按列切头后再拆三路，末尾由 `RowParallelLinear`（`o_proj`）汇回隐藏宽并在 `TP > 1` 时发起跨卡 All-Reduce。
+- **逐头 QK-Norm 与 V 旁路**：`Q`、`K` 投影后先各自过 `128` 维逐头均方根归一化（RMSNorm，通过按均方根缩放拉稳数值尺度）——同层内所有 Q 头共享一套 `q_norm` `[128]` 增益，所有 K 头共享另一套独立的 `k_norm` `[128]` 增益（两者互不共用，详见 [Q/K Norm](mlp-residual-norm.md#qk-norm先按头归一化再加入位置)），**之后**再施加旋转位置编码 [RoPE](rope.md)；`V` 既不做归一化也不做旋转，直接按槽写入 KV cache 并参与加权汇合。
+- **缩放打分与昇腾算子回写**：单头缩放系数固定为 $1/\sqrt{128} \approx 0.0884$；新 `K`/`V` 经 reshape_and_cache 写入单一 `128`-token 物理块缓存组后，`AscendAttentionBackend` 按阶段调用昇腾融合推理注意力算子 **FIA**（`npu_fused_infer_attention_score`，见 [Ascend FlashAttention](ascend-flash-attention.md)）或分页解码算子 **PA**（[PagedAttention](paged-attention.md)），使用右下对齐因果掩码模式（`sparse_mode = 3`）完成打分与汇合，再经 `o_proj` 回到 `[T, 4096]` 单残差流。
 
 | `Qwen3-8B` 单层注意力步骤（`TP=1`，本步 $T$ 个 token） | 形状变化 | 关键设定 |
 | --- | --- | --- |
 | `Q` / `K` / `V` 无偏置合并投影（`qkv_proj`） | `[T, 4096]` → `Q [T, 32, 128]`、`K/V [T, 8, 128]` | `32` Q 头 : `8` KV 头（`4:1` GQA），无偏置 |
 | 逐头 `q_norm` / `k_norm` + 全维 RoPE | `Q [T, 32, 128]`、`K [T, 8, 128]` | 先做 128 维逐头 RMSNorm，再按位置旋转；`V` 旁路直通 |
-| 缩放点积 + 因果掩码 + 加权汇合 | 输出 `[T, 32, 128]` → 拼接 `[T, 4096]` | 缩放 $1/\sqrt{128} \approx 0.0884$，因果 `sparse_mode = 3` |
-| 输出投影 `o_proj` | `[T, 4096]` → `[T, 4096]` | 无偏置，交回单残差流 |
+| reshape_and_cache + FIA 缩放因果汇合 | 输出 `[T, 32, 128]` → 拼接 `[T, 4096]` | 缩放 $1/\sqrt{128} \approx 0.0884$，因果 `sparse_mode = 3` |
+| 输出投影 `o_proj`（`TP > 1` 接 All-Reduce） | `[T, 4096]` → `[T, 4096]` | 无偏置，交回单残差流 |
+
+> [!NOTE]
+> **Ascend 910B3 真机实测锚点与红线说明**：在 `Ascend 910B3`（`Qwen3-8B`、36 层、`u=0.75`）两步 Eager Decode 剖析中，真正执行注意力打分与加权汇合的 `108` 次 **FIA** 核合计仅耗时 **`2.356 ms`**（片上融合在线 Softmax 免去中间分数表落盘；完整剖面见 [Ascend 910B3 真机实测基线](../sources/ascend-910b3-measured-baseline.md)）。除该组 Eager 剖析实录外，**不同序列长度下昇腾 FIA / PA 算子的实机 HBM 读写量与时延扫参曲线暂无本站 `Ascend 910B3` 真机实测**；前文 3 位置 4 维与 8 位置 4 通道均属教学示意。
 
 若模型为了压缩超长上下文而采用潜向量压缩（[MLA](mla.md)）、轻量索引器挑块（[稀疏注意力](sparse-attention.md)）或定长递推状态（[线性注意力](linear-attention.md)），就会偏离这套标准全历史 GQA 路线；以双机 `GLM-5.3-Flash`（`34` 层 KDA 线性注意力 + `11` 层零维 NoPE 稀疏 MLA、缩放 $1/\sqrt{256}=0.0625$）为代表的完整异构解剖，已独立归档至[GLM-5.3-Flash 分册一：异构混合注意力全景](glm-5-3-flash-attention-and-dsa.md#异构混合注意力全景34-层-kda-与-11-层稀疏-mla-如何分工)。
 
@@ -339,30 +348,37 @@ file: attn-qkv-fig-myths
 - **「attention 里的 softmax 和采样时的 softmax 是一回事。」** 公式相同，前者在位置轴上分配「读各历史位置多少」，后者在词表轴上给出「下一个 token 选谁的概率」。
 - **「看到一层里投影出了 q、k、v，就一定是标准逐位置 softmax 注意力。」** 不一定；潜向量压缩（[MLA](mla.md)）或门控线性注意力（如 [KDA](linear-attention.md)）也会显式投影出 `q`、`k`、`v`，但缓存形态与是否逐位置 softmax 完全不同。
 
+## 昇腾执行契约与相邻页分工
+
+attention 随模型前向自动执行，没有独立的开关；头数、每头宽度、是否带 QK-Norm 与缩放系数均由模型配置与模型类定义决定。部署核对并行切分与图模式兼容性时，可配合[配置体检器](#/tools?tab=doctor)与[旋钮雷达](#/tools?tab=radar)预检。
+
+- **标准 `Qwen3-8B` 建层与前向**：`Qwen3Attention` 按 `config.json`（`32` Q 头、`8` KV 头、`head_dim = 128`）构造合并的 `qkv_proj`、独立的 `q_norm` / `k_norm`（`RMSNorm(head_dim)`）、`rotary_emb`、`Attention` 与无偏置 `o_proj`；前向严格按「`qkv_proj` 拆三路 → 逐头 `q_norm`/`k_norm` → `rotary_emb` → `self.attn(q, k, v)` → `o_proj`」执行。
+- **通用 `Attention` 层与昇腾掩码契约**：上游 `Attention` 接收显式 `scale` 与 `head_size_v`，默认 `attn_type = AttentionType.DECODER`；昇腾后端 `attention_v1.py` 将滑窗映射为 `sparse_mode = 4`、右下对齐因果映射为 `3`（本轮 $T$ 个查询对齐 $S$ 个键末尾，第 $r$ 行看 $0 \dots S-T+r$）、无掩码映射为 `0`（`v0.34.0+` 抽离 `_get_fia_mask_params` 并在 Eager 单词解码省去冗余掩码，见上方版本切片）；稀疏上下文并行在索引器因果筛选并重映射坐标后改传 `sparse_mode = 0`。
+
+| 注意力家族相邻页 | 聚焦边界（与本页零重复） |
+| --- | --- |
+| [RoPE](rope.md) | 拆解旋转位置编码怎样把相对距离注入 `Q`、`K` 点积及长上下文外推 |
+| [GQA](gqa.md) | 拆解 `32Q:8KV` 省 `4×` 缓存与 `TP > n_kv` 触发 KV 头复制的分水岭 |
+| [MLA](mla.md) | 拆解低秩潜向量 KV 压缩与权重吸收矩阵融合 |
+| [Ascend FlashAttention](ascend-flash-attention.md) | 拆解昇腾 FIA 片上分块、在线 Softmax 与避免中间分数表 HBM 落盘 |
+
 ## 生产边界与防坑速查表
 
 在昇腾 `v0.30.0` 主基线上排查标准注意力与 `Qwen3` 逐头 QK-Norm 路径时，优先核对以下五类边界与报错入口：
 
-| 边界项 / 常见踩坑 | 触发条件与精确约束（`v0.30.0` 主基线） | 失败表现与工程处置 |
-| --- | --- | --- |
-| **缩放系数 `scale` 必须由模型显式传入** | `Attention(num_heads, head_size, scale, ...)` 不替模型自动算 $1/\sqrt{d}$；`Qwen3Attention` 显式设 `self.head_dim ** -0.5` | 接入自定义模型或修改 `head_dim` 时若传错 `scale`，打分直接落入 Softmax 饱和区或精度崩塌，且运行期不报错 |
-| **逐头 QK-Norm 与 RoPE 顺序不可颠倒** | `Qwen3Attention` 必须先对 `q`/`k` 逐头做 128 维 RMSNorm 再旋转，且 `v` 既不做 Norm 也不做 RoPE | 若把 `q_norm`/`k_norm` 放到 RoPE 之后、误共用一套增益或误对 `v` 归一，会造成隐蔽的精度漂移 |
-| **总头数与 `TP` 并行度整除门禁** | `total_num_heads % tp_size == 0`，且 `total_num_kv_heads` 需与 `tp_size` 互相整除（`>=` 时切分，`<` 时复制） | 启动建层时在 `Qwen3Attention.__init__` 直接触发 `AssertionError`；`Qwen3-8B`（`32Q:8KV`）常用 `TP = 1 / 2 / 4 / 8` |
-| **昇腾 `sparse_mode` 掩码约定与 DCP 例外** | 通用后端 `attention_v1.py` 映射滑窗 `4`、右下对齐因果 `3`、无掩码 `0`；稀疏 DCP 重映射索引后改传 `0` | 排查因果越界时须结合元数据与索引器预裁剪判断，切勿把 `sparse_mode = 0` 一概当成关闭因果约束 |
-| **长上下文平方计算与 KV 容量上限** | 标准全注意力打分随 $T^2/2$ 增长、KV 随长度线性膨胀，融合算子（FIA/PA）省掉中间分数表 HBM 落盘但不能消除平方乘加 | 超长上下文场景需评估 [Ascend FlashAttention](ascend-flash-attention.md) 分块、上下文并行或切换到 MLA/线性混合模型 |
+| 风险级别 | 边界项 / 常见踩坑 | 触发条件与精确约束（`v0.30.0` 主基线） | 失败表现与工程处置 |
+| --- | --- | --- | --- |
+| 🔴 严重 | **缩放系数 `scale` 必须由模型显式传入** | `Attention(num_heads, head_size, scale, ...)` 不替模型自动算 $1/\sqrt{d}$；`Qwen3Attention` 显式设 `self.head_dim ** -0.5` | 接入自定义模型或修改 `head_dim` 时若传错 `scale`，打分直接落入 Softmax 饱和区或精度崩塌，且运行期不报错 |
+| 🔴 严重 | **总头数与 `TP` 并行度整除门禁** | `total_num_heads % tp_size == 0`，且 `total_num_kv_heads` 需与 `tp_size` 互相整除（`>=` 时切分，`<` 时复制） | 启动建层时在 `Qwen3Attention.__init__` 直接触发 `AssertionError`；`Qwen3-8B`（`32Q:8KV`）常用 `TP = 1 / 2 / 4 / 8` |
+| 🟡 中高 | **逐头 QK-Norm 与 RoPE 顺序不可颠倒** | `Qwen3Attention` 必须先对 `q`/`k` 逐头做 128 维 RMSNorm 再旋转，且 `v` 既不做 Norm 也不做 RoPE | 若把 `q_norm`/`k_norm` 放到 RoPE 之后、误共用一套增益或误对 `v` 归一，会造成隐蔽的精度漂移 |
+| 🟡 中高 | **昇腾 `sparse_mode` 掩码约定与 DCP 例外** | 通用后端 `attention_v1.py` 映射滑窗 `4`、右下对齐因果 `3`、无掩码 `0`；稀疏 DCP 重映射索引后改传 `0` | 排查因果越界时须结合元数据与索引器预裁剪判断，切勿把 `sparse_mode = 0` 一概当成关闭因果约束 |
+| 🟢 运维 | **长上下文平方计算与 KV 容量上限** | 标准全注意力打分随 $T^2/2$ 增长、KV 随长度线性膨胀，融合算子（FIA/PA）省掉中间分数表 HBM 落盘但不能消除平方乘加 | 超长上下文场景需评估 [Ascend FlashAttention](ascend-flash-attention.md) 分块、上下文并行或切换到 MLA/线性混合模型 |
 
 ## 对照源码
 
-### 怎么开
-
-attention 随模型前向自动执行，没有独立的开关；头数、每头宽度、是否带 QK-Norm 与缩放系数均由模型配置与模型类定义决定。
-
-- **标准 `Qwen3-8B` 建层与前向**：`Qwen3Attention` 按 `config.json`（`32` Q 头、`8` KV 头、`head_dim = 128`）[S2] 构造合并的 `qkv_proj`、独立的 `q_norm` / `k_norm`（`RMSNorm(head_dim)`）、`rotary_emb`、`Attention` 与无偏置 `o_proj`；前向严格按「`qkv_proj` 拆三路 → 逐头 `q_norm`/`k_norm` → `rotary_emb` → `self.attn(q, k, v)` → `o_proj`」执行 [C3]。
-- **通用 `Attention` 层契约**：`vllm` 的 `Attention` 接收显式 `scale` 与 `head_size_v`，默认 `attn_type = AttentionType.DECODER`（解码器自注意力），先写入 KV cache 再按头完成多头/分组查询注意力 [C4][C5]。
-- **昇腾掩码模式映射**：`vllm-ascend` 通用注意力后端 `attention_v1.py` 将滑窗映射为 `sparse_mode = 4`、因果映射为 `3`（右下对齐：本轮 $T$ 个查询对齐 $S$ 个键末尾，第 $r$ 行看 $0 \dots S-T+r$）、无掩码映射为 `0` [C6]；稀疏上下文并行路径在索引器完成因果筛选并经 `_remap_sparse_indices` 重映射坐标后改传 `sparse_mode = 0` [C7]。
-
 ### 源码位置
 
-- **论文与模型配置**：缩放点积公式、$\sqrt{d_k}$ 独立同分布方差论证、多头公式（$h=8, d_k=64$）与解码器 $-\infty$ 屏蔽见原论文第 3.1、3.2、4 节 [S1]；`Qwen3-8B` 结构参数（`36` 层、`4096` 隐藏宽、`32Q:8KV`、`head_dim=128`）见官方配置 [S2]；离线证据快照见 [S8]。
-- **核心代码入口（`v0.30.0` 基线 `vllm@ced6857a` + `vllm-ascend@c09d3e20`）**：`Qwen3Attention` 构造与前向顺序见 `vllm/model_executor/models/qwen3.py#L65-L170` [C3]；通用 `Attention` 构造与 `AttentionType` 枚举见 `vllm/model_executor/layers/attention/attention.py#L225-L258` [C4] 与 `vllm/v1/attention/backend.py#L36-L45` [C5]；昇腾 `sparse_mode` 映射与 DCP 重映射见 `vllm_ascend/attention/attention_v1.py#L632-L636` [C6] 与 `vllm_ascend/attention/context_parallel/sfa_cp.py#L1845-L1860` [C7]（四版本演进矩阵见下方合成切片）。
-- **数值出处与待核边界**：3 位置 4 维手算向量、8 位置 4 通道 3D 算例（总份数 `8`、输出 `[25, 15, 12.5, 7.5]`）与 `d=4` 误解算例为教学设定 [A]；$1/\sqrt{128} \approx 0.0884$、$e^{11.31} \approx 81{,}634$、$e^{16} \approx 8{,}886{,}111$ 与单层形状流转由模型配置与代数式推出 [D]。待核：不同序列长度下昇腾 FIA / PA 算子的实机 HBM 读写量与时延分布需在目标 NPU 环境实测。
+- **版本演进汇总**：`v0.30.0` 至 `main` 四版 `Attention`（`query_pre_quantized`）、`Qwen3Attention` 与 `_get_fia_mask_params` 演进见上方版本切片。
+- **论文与模型配置**：缩放点积公式、$\sqrt{d_k}$ 独立同分布方差论证、多头公式（$h=8, d_k=64$）与解码器 $-\infty$ 屏蔽见原论文第 3.1、3.2、4 节[S1]；`Qwen3-8B` 结构参数（`36` 层、`4096` 隐藏宽、`32Q:8KV`、`head_dim=128`）见官方配置[S2]；离线证据快照见[S8]。
+- **核心代码入口（`v0.30.0` 基线 `vllm@ced6857a` + `vllm-ascend@c09d3e20`）**：`Qwen3Attention` 构造（`QKVParallelLinear`、`RowParallelLinear`、`q_norm`/`k_norm`、`rotary_emb`）与前向顺序见 `qwen3.py`[C3]；通用 `Attention` 与 `AttentionType` 枚举见 `attention.py` 与 `backend.py`[C4][C5]；昇腾 `sparse_mode` 映射、FIA 主力调用、reshape_and_cache 写槽与 DCP 索引重映射见 `attention_v1.py` 与 `sfa_cp.py`[C6][C7][C9][C10]。
+- **真机剖析、数值出处与待核边界**：`Ascend 910B3` Eager Decode `108` 次 FIA 核合计 `2.356 ms` 采自真机剖析快照[M11]；3 位置 4 维手算向量、8 位置 4 通道 3D 算例（总份数 `8`、输出 `[25, 15, 12.5, 7.5]`）与 `d=4` 误解算例为教学设定[A]；$1/\sqrt{128} \approx 0.0884$、$e^{11.31} \approx 81{,}634$、$e^{16} \approx 8{,}886{,}111$ 与单层形状流转由模型配置与代数式推出[D]；不同序列长度下昇腾 FIA / PA 算子的实机 HBM 读写量与时延扫参曲线暂无本站 `910B3` 真机实测[I]。

@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 604" width="860" height="604" role="img" aria-label="Ascend 910B3 真机实测剖析图：左半对比 30.5B Qwen3-30B-A3B TP4+EP4 反超稠密 Qwen3-8B TP4，右半剖析八卡 DP2+TP4+EP8 显存减半但吞吐回落至 149.45 tok/s 的四大根因" font-family="var(--font-sans)">
-  <title>Ascend 910B3（v0.30.0，统一 262-token 输入与 128-token 输出）MoE 对比与八卡扩展剖析：左半展示 30.5B 总参的 Qwen3-30B-A3B（128 选 8 激活 3.3B，TP4+EP4）在 c=16 跑出 179.70 tok/s、c=1 TPOT 77.90 ms，反超同四卡稠密 Qwen3-8B TP4（167.30 tok/s / 90.57 ms）；右半剖析扩至八卡 DP2+TP4+EP8 后虽把路由专家权重精确减半（54.000÷8=6.750 GiB，叠加恒定非专家 0.7652 GiB 后单卡总权重由 14.2652 降至 7.5152 GiB，实降 47.32%）并解锁 3.95M KV 容量，但因 A2 无 LoRA 且 ep_world_size=8 &lt; 16 走 ALLGATHER（且 dp_size&gt;1 触发跨 DP gather + reduce-scatter，非 AllToAll）、c=1 空闲 DP 跑 dummy batch、c=16 每 DP 仅 8 请求且双池隔离使前缀命中从 25.49% 降至 16.99%，c≤16 总吞吐反跌至 149.45 tok/s（单卡效率 44.93→18.68 tok/s）、c=1 TPOT 升至 96.36 ms（+18.46 ms 各项子份额待逐步轨迹拆分）。</title>
+  <title>Ascend 910B3（v0.30.0，统一 262-token 输入与 128-token 输出）MoE 对比与八卡扩展剖析：左半展示 30.5B 总参的 Qwen3-30B-A3B（128 选 8 激活 3.3B，TP4+EP4）在 c=16 跑出 179.70 tok/s、c=1 TPOT 77.90 ms，反超同四卡稠密 Qwen3-8B TP4（167.30 tok/s / 90.57 ms）；右半剖析扩至八卡 DP2+TP4+EP8 后虽把路由专家权重精确减半（54.000÷8=6.750 GiB，叠加恒定非专家 0.7652 GiB 后单卡总权重由 14.2652 降至 7.5152 GiB，实降 47.32%）并解锁 3.95M KV 容量，但因 A2 无 LoRA 且 ep_world_size=8 &lt; 16 走 ALLGATHER（且 dp_size&gt;1 触发跨 DP gather + reduce-scatter，非 AllToAll）、c=1 空闲 DP 跑 dummy batch、c=16 每 DP 仅 8 请求且双池隔离使前缀命中率日志由单引擎 25.5% 变为双引擎 16.3% / 17.8%，c≤16 总吞吐反跌至 149.45 tok/s（单卡效率 44.93→18.68 tok/s）、c=1 TPOT 升至 96.36 ms（+18.46 ms 各项子份额待逐步轨迹拆分）。</title>
   <desc>HardwareProfile, CAPACITY_AND_EXPERT_DENSITY, _select_capacity_and_expert_density_moe_comm_method, ALLGATHER, MC2, all_gather, _finalize_with_dp_group, reduce_scatter, execute_dummy_batch</desc>
 
   <!-- Title Header -->
@@ -102,7 +102,7 @@
   <text x="432" y="444" font-size="13" fill="#4d5652">dp_size&gt;1 触发每层跨 DP 收集 + 归约分散</text>
   <text x="432" y="469" font-size="13" fill="#17211f"><tspan font-weight="700" fill="#7a3a6a">② c=1 陪跑：</tspan>DP0=1/DP1=0，空闲组跑占位批(dummy)</text>
   <text x="432" y="494" font-size="13" fill="#17211f"><tspan font-weight="700" fill="#7a3a6a">③ 批度稀释：</tspan>c=16 按 8/8 均分，每 DP 仅 8 请求</text>
-  <text x="432" y="519" font-size="13" fill="#17211f"><tspan font-weight="700" fill="#7a3a6a">④ 双池隔离：</tspan>前缀命中 25.49%→16.99%；绑核退全局分片</text>
+  <text x="432" y="519" font-size="13" fill="#17211f"><tspan font-weight="700" fill="#7a3a6a">④ 双池隔离：</tspan>前缀命中 25.5%→16.3%/17.8%；绑核退全局分片</text>
 
   <!-- Footer Boundary Strip -->
   <rect x="16" y="548" width="828" height="44" rx="7" fill="#f5f2ea" stroke="#b8bcb5" stroke-width="1.2"/>

@@ -5,7 +5,7 @@ versions:
   - releases/v0.32.0rc
   - releases/v0.34.0
   - main
-updated: "2026-12-03"
+updated: "2026-12-07"
 summary: >-
   四版本窗口内，Atlas A2/A3 的 BF16 与 ModelSlim INT8 W8A8、Atlas 300I DUO（310P）的 FP16/INT8 兼容后端以及 MXFP8/MXFP4/C8-MXFP 保持稳定；核心演进落在 v0.34.0：原生分块 FP8 在 A2/A3 上由静默反量化回 BF16 改为启动即抛 NotImplementedError 阻断，同时在 Ascend 950 上新增 fp8_mode: "native" 原生 128×128 分块 FP8 路径。
 matrix:
@@ -40,10 +40,10 @@ notes: |
 sources:
   - "vllm-ascend@8b228fa5:vllm_ascend/quantization/methods/w8a8/fp8_block.py#L124-L260"
   - "vllm-ascend@8b228fa5:vllm_ascend/platform.py#L412-L422"
-  - "vllm-ascend@7f89bbb5:vllm_ascend/quantization/configs/fp8_config.py#L24-L82"
-  - "vllm-ascend@7f89bbb5:vllm_ascend/quantization/methods/w8a8/fp8_block.py#L524-L668"
-  - "vllm-ascend@7f89bbb5:vllm_ascend/device/hardware_profile.py#L477-L496"
-  - "vllm-ascend@9228f19e:vllm_ascend/quantization/configs/fp8_config.py#L24-L82"
+  - "vllm-ascend@4fdaeb39:vllm_ascend/quantization/configs/fp8_config.py#L24-L82"
+  - "vllm-ascend@4fdaeb39:vllm_ascend/quantization/methods/w8a8/fp8_block.py#L524-L668"
+  - "vllm-ascend@4fdaeb39:vllm_ascend/device/hardware_profile.py#L477-L520"
+  - "vllm-ascend@d9945916:vllm_ascend/quantization/configs/fp8_config.py#L24-L82"
 verified:
   - releases/v0.30.0
   - releases/v0.32.0rc

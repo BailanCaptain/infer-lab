@@ -7,6 +7,9 @@ legacyAnchors:
   放到-glm-双机先建组再沿一个-token-看交接: 多机通信域分工与跨节点组网
   异构旗舰对照glm-双机跨节点通信域与调用统计: 多机通信域分工与跨节点组网
   双机-16-卡跨节点通信域与调用统计: 多机通信域分工与跨节点组网
+  怎么开: 开箱环境核验启动配方与建链排障
+  会报什么错: 开箱环境核验启动配方与建链排障
+  源码位置与待核边界: 源码位置
 summary: >-
   CANN 提供昇腾计算软件能力，HCCL 负责组内集合通信；先沿单机 Qwen3-8B TP=2 的 All-Reduce 走通框架请求、通信库与物理链路四层，再系统拆解四层软件栈配套、多机多通信域分工、四步设备网络预检、HIXL 端点资源与 AI QoS 流量调度边界。
 aliases:
@@ -59,14 +62,13 @@ sources:
   - 'vllm-ascend@c09d3e20:vllm_ascend/distributed/parallel_state.py#L62-L120'
   - 'vllm-ascend@c09d3e20:vllm_ascend/distributed/device_communicators/npu_communicator.py#L40-L60'
   - 'vllm-ascend@c09d3e20:vllm_ascend/ops/fused_moe/moe_utils.py#L63-L100'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/device/device_op.py#L1250-L1273'
   - 'vllm-ascend@c09d3e20:tools/ai_qos.py#L453-L473'
   - 'vllm-ascend@c09d3e20:docs/source/user_guide/feature_guide/Ai_QoS_introduction_en.md#L1-L54'
   - 'vllm-ascend@c09d3e20:vllm_ascend/distributed/kv_transfer/utils/utils.py#L18-L47'
-  - 'vllm-ascend@c09d3e20:vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/backend/base.py#L19-L40'
   - 'vllm-ascend@c09d3e20:vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/backend/memcache_backend.py#L172-L195'
   - 'vllm-ascend@c09d3e20:docs/source/getting_started/installation.md#L112-L225'
-  - 'vllm-ascend@c09d3e20:mkdocs.yml#L167-L188'
-  - 'raw:sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md#L940-L950'
+  - 'raw:sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md#L935-L950'
 verified:
   - releases/v0.30.0
 evidence: C
@@ -84,7 +86,7 @@ relations:
     kind: builds-on
     note: 先掌握 rank、通信组与 All-Reduce 等集合通信语义，再对照 CANN/HCCL 软件栈与链路实现
 contradicts: []
-updated: '2026-12-03'
+updated: '2026-12-07'
 rawSources:
   - 'raw/sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md'
 ---
@@ -185,6 +187,21 @@ file: cann-hccl-fig-stack-and-domains
 
 > **延伸对照（双机 16 卡 GLM-5.3-Flash 通信全账）**：固定双机 `2×Atlas 800 A2`（`TP8 / DP2 / EP16`、`W8A8`）下 `GLM-5.3-Flash` 的 `218` 个主干通信调用边界、R1 `32 KiB/卡` 载荷及 MC2 / AllGather 选路全账，统一归档于 [GLM-5.3-Flash 分册四](glm-5-3-flash-parallel-comm.md#双机-16-卡通信域218-个同步边界与-hccl-缓冲账)。
 
+## HCCL 调用链、算子展开模式与三层超时边界
+
+把启动建组、前向分流、算子展开、物理链路与超时护栏放到同一张全景蓝图里，可以一眼看清“代码入口、运行期状态与物理承载”之间的解耦关系：
+
+```wiki-diagram
+file: cann-hccl-flow
+```
+
+沿图从上到下把握四个关键决策点：
+
+1. **启动期三步建组与常驻 STATE 分离**：Worker 在 `_init_worker_distributed_environment` 先完成批不变性环境检查（开启批不变模式时自动置 `HCCL_DETERMINISTIC=strict`）并选定 `hccl` 后端，接着调用 `ensure_model_parallel_initialized` 切分上游 `TP / PP / DP / EP / CP` 设备组与宿主机 `cpu_group`（Gloo），最后由 `init_ascend_model_parallel` 补建昇腾扩展域（`edp`、`kvpp`、`mc2` 及睡眠清理保护锚点；`v0.32.0rc+` 新增专家 `_ETP` 重建、`v0.34.0+` 第二代模型运行器显式配置 `pp_broadcast`，完整演进见上方版本切片）。
+2. **`HCCL_OP_EXPANSION_MODE` 算子展开分流**：该环境变量控制集合通信算子在芯片上的展开执行位置——`AIV` 展开至向量核以缓解 AI CPU 调度瓶颈（官方性能调优指南及部分模型的 ACL Graph 捕获路径默认推荐）；`AI_CPU` 为通用默认路径（如 `npu_mm_reduce_scatter_base` 默认 `comm_mode="ai_cpu"`）；`HOST` 走宿主机侧展开；若设为 `CCU_SCHED`，`device_op` 会将 `npu_mm_reduce_scatter_base` 切至 `comm_mode="ccu"`。生产中应按具体模型基线选择，而非对所有混部或单机负载一刀切套用 `AIV`。
+3. **三层超时守卫与 `main` 容错覆写**：建链握手阶段受 `HCCL_CONNECT_TIMEOUT` 约束，前向集合算子执行等待受 `HCCL_EXEC_TIMEOUT` 约束，跨流事件等待受 `HCCL_EVENT_TIMEOUT` 约束。`v0.30.0`～`v0.34.0` 上三者均由环境变量显式传入；到了 `main` 分支，一旦开启容错模式，框架会依据 `additional_config.npu_op_timeout_seconds`（默认 `60s`）主动覆写 `HCCL_EXEC_TIMEOUT = T` 与 `HCCL_EVENT_TIMEOUT = T + 1`（并在 `TP > 1` 时置 `TORCH_HCCL_ASYNC_ERROR_HANDLING=0`），手工导出的后两项超时会被覆盖并打印告警（见上方版本切片）。
+4. **显存分工与本站 `Ascend 910B3` 实测边界**：每建一个 HCCL 设备通信域都会在 `libhccl.so` 侧预留独立通信缓冲，这部分 `non_torch` 显存账（`910B3` 实测单卡约 `0.03 GiB`、多卡约 `0.43 ~ 0.55 GiB`）与 MC2 `GetMaxWindowSize` 窗口计算统一归入 [HCCL 缓冲](hccl-buffer.md)。在实测口径上，本站目前仅保留 `Ascend 910B3` 单机 `TP=4` HCCS `16 MiB` 微基准数据（`MatMulV3 70.48 ~ 70.66 µs`、`hcom_allReduce_ 522.66 ~ 525.10 µs`、单步 `Computing 283.18 µs` 对未重叠通信 `1047.76 µs` 零重叠、单链 `17.63 ~ 17.93 GB/s`）；**跨机 RoCE 实测带宽、`HCCL_OP_EXPANSION_MODE`（`AIV` 与 `AI_CPU`）A/B 加速比、HIXL 端点生成与 A3 交换机 AI QoS 收益目前均暂无本站 `Ascend 910B3` 真机实测**，调优收益须以目标集群现场测量为准。
+
 ## 启动多机前，先检查哪一层网络？
 
 **先确认设备之间能到达，再检查推理进程能否按约定一起工作。** 宿主机 IP 供 SSH 登录、服务 API 与进程协调使用；每张 NPU 还有自己独立的设备网络地址。主机能互访、API 端口可达，都不能证明设备数据面互通。
@@ -228,21 +245,9 @@ file: cann-hccl-fig-qos-and-netcheck
 - **“W8A8 让所有通信字节都减半。”** TP 归约传输的是恢复后的 `BF16` 部分和（每元素仍为 `2 B`）；只有 MoE dispatch 段按 `INT8 + FP32 scale` 发送，combine 收回仍为 `BF16`。
 - **“优先级调高就能增加带宽，运行脚本就配置完交换机。”** 优先级只改变拥塞时的服务次序；`python -m tools.ai_qos` 只写本机端点并打印 `hccs qos remap` 命令，交换机仍须登录手工执行，且推理进程退出后仍保持生效直至执行 `unset` + `undo`。
 
-## 生产边界与防坑速查表
+## 开箱环境核验、启动配方与建链排障
 
-| 场景 / 常见坑点 | `v0.30.0` 主基线边界与行为 | 工程处置与核验要点 |
-| --- | --- | --- |
-| **主机可 SSH / API 可达，但 HCCL 建链超时（`EI0006` / `RaSocketConnect`）** | 宿主机管理 IP 与 NPU 设备数据面网络完全分离；对端 Rank 早退也会引发次生建链超时 | 先合并全组日志排除早退首错 Rank，再用 `hccn_tool` 逐卡核对 `UP / Success` 与跨机双向探测，核对 `HCCL_IF_IP` / `HCCL_SOCKET_IFNAME` |
-| **容器装好 CANN 仍报错或社区 Triton 覆盖 Ascend 实现** | 容器未挂载 `driver/lib64/libascend_hal.so`、漏 `source` NNAL 脚本，或 `pip` 重装覆盖 Triton 共享目录 | 按「驱动挂载 → `set_env.sh` → `pip check` → Quick Start 推理」四步验收；`CPU-only build verification` 仅验打包不验推理 |
-| **在 950DT 上沿用 A2/A3 的 RoCE `hccn_tool` 子命令** | A2（0–7）与 A3（0–15）走 RoCE `hccn_tool`；950DT 演进为 UB 网络，`v0.34.0+` 指南明示需改用 `urma_admin` / `urma_ping` | 按目标硬件代际查配套安装指南，勿把 A2/A3 的 RoCE 预检脚本直接套到 950DT |
-| **混淆整机交换机 AI QoS 与引擎内 KV `qos_priority`** | `python -m tools.ai_qos` 仅限 A3 SuperPoD（三键 `AIV/SDMA/PCIEDMA`，`AIV` 当前不生效）；KV `qos_priority` 在 `v0.30.0` 严限整数 `0–4`（PD 默认 `1`） | 交换机拥塞隔离调 `tools.ai_qos`（记着手工执行 `remap/undo`）；PD/KV 池走 `kv_connector_extra_config.qos_priority`（传布尔值或非法 JSON 直接抛 `ValueError`） |
-| **HIXL `LocalCommRes` 跨 CANN 9.1 / 9.2 混用** | CANN 9.1 依赖静态路由脚本生成单编号端点；CANN 9.2 支持自动生成或 `hixl_tool local_comm_res`（双编号输出） | 核对 `libcann_hixl.so` 与工具同版本配套，勿仅靠改文件名敷衍接入 Mooncake |
-
-## 对照源码
-
-### 怎么开
-
-**环境与 NNAL 验证**：已有 CANN 环境在目标 shell 中按如下顺序检查运行库与依赖（`v0.30.0` 发布栈钉住 CANN `9.2.0`，详见官方安装指南与 `mkdocs.yml`）[S21][C22]：
+**1. 容器环境与 NNAL 快速核验**：在已有 CANN 环境的目标 shell 中按顺序确认驱动与加速库就绪（`v0.30.0` 发布栈钉住 `CANN 9.2.0`，`v0.32.0rc+` 升至 `9.2.1`）：
 
 ```bash
 ls /usr/local/Ascend/nnal/atb/set_env.sh
@@ -252,13 +257,19 @@ source /usr/local/Ascend/nnal/atb/set_env.sh
 python -m pip check
 ```
 
-普通 HCCL 通信由 Worker 在 `_init_worker_distributed_environment` 指定 `hccl` 后端，随后调用 `ensure_model_parallel_initialized` 与 `init_ascend_model_parallel` 建立基础与扩展通信域[C11][C12][C13]：
+**2. 单机多卡 HCCL 启动参考配方**：以下以单机 `TP=4` 部署 `Qwen3-8B` 为例，显式开启 `HCCL_OP_EXPANSION_MODE="AIV"` 并设置建链与执行超时（多机部署另按现场网卡补齐 `HCCL_IF_IP` / `HCCL_SOCKET_IFNAME` / `GLOO_SOCKET_IFNAME`）：
 
-```wiki-diagram
-file: cann-hccl-flow
+```bash
+HCCL_OP_EXPANSION_MODE="AIV" \
+HCCL_CONNECT_TIMEOUT=1800 \
+HCCL_EXEC_TIMEOUT=1800 \
+vllm serve /models/Qwen3-8B \
+  --tensor-parallel-size 4 \
+  --gpu-memory-utilization 0.85 \
+  --max-model-len 8192
 ```
 
-**设备网络四步预检**（A2 遍历 `0..7`、A3 遍历 `0..15`，详见安装指南）：
+**3. 多机设备网络四步预检**：A2 遍历 `0..7`、A3 遍历 `0..15`；若目标设备为 Ascend 950DT，`v0.34.0+` 起迁移至 UB 网络预检命令 `urma_admin show` 与 `urma_ping -I <local-eid> <remote-eid>`（见上方版本切片）：
 
 ```bash
 for i in {0..7}; do hccn_tool -i "$i" -link -g; done
@@ -271,11 +282,9 @@ cat /etc/hccn.conf
 hccn_tool -i 0 -ping -g address x.x.x.x
 ```
 
-**AI QoS 与 KV `qos_priority`**：A3 集群上通过 `python -m tools.ai_qos`（`--AIV` / `--SDMA` / `--PCIEDMA`，默认 `high / low / high`；`unset` 恢复端点并打印交换机 `undo`）配置整机 VL 调度[C16][S17]；引擎内 KV 传输通过 `kv_connector_extra_config.qos_priority` 交由 `inject_qos` 写入 `ASCEND_GLOBAL_RESOURCE_CONFIG` 的顶层键 `comm_resource_config.qos`（`v0.30.0` 严限 `0–4`，PD 默认 `1`；KV 池 Memcache 后端校验并写入 `MF_DEVICE_UB_QOS`）[C18][C19][C20]。
+**4. AI QoS 与 KV `qos_priority` 开关分工**：A3 集群上通过 `python -m tools.ai_qos`（`--AIV` / `--SDMA` / `--PCIEDMA`，默认 `high / low / high`；`unset` 恢复端点并打印交换机 `undo`）配置整机 VL 调度；引擎内 KV 传输通过 `kv_connector_extra_config.qos_priority` 交由 `inject_qos` 写入 `ASCEND_GLOBAL_RESOURCE_CONFIG` 的顶层键 `comm_resource_config.qos`（`v0.30.0` 严限 `0–4` 且 PD 默认 `1`；`v0.32.0rc+` 扩至 `0–7` 且未填跳过注入，见上方版本切片；KV 池 Memcache 后端写入 `MF_DEVICE_UB_QOS`）。
 
-### 会报什么错
-
-下表汇总 HCCL 建组、传输初始化与建链阶段的高频错误特征（依据 CANN 8.0 / 9.0 官方错误码与故障排查文档）[S3][S4][S5]：
+**5. HCCL 建组、传输初始化与建链高频错误码速查**：
 
 | 错误码或套接字报错特征 | 所属阶段与直接含义 | 优先核查项 |
 |---|---|---|
@@ -286,8 +295,23 @@ hccn_tool -i 0 -ping -g address x.x.x.x
 | `EI0006`（`Getting socket times out` / `[Wait][LinkEstablish]`） | 建链握手等待阶段（区别于执行期 Notify 超时 `EI0002`） | 先合并全组日志排除对端早退首错 Rank，再排查网卡、路由与端口；执行期 `EI0002` 转[推理排障](inference-troubleshooting.md) |
 | `RaSocketConnect` `bind`/`connect` 失败或 `p2p timeout` | 本机绑定、路由不可达或对端建链超时 | 核对 `HCCL_IF_IP`（root info 建域时优先于 `HCCL_SOCKET_IFNAME`）、`GLOO_SOCKET_IFNAME` 与 `hccn_tool` 端口状态 |
 
-### 源码位置与待核边界
+## 生产边界与防坑速查表
 
-- **CANN / HCCL / HIXL 官方文档**：CANN 9.1 计算栈职责、ACL 与 All-Reduce 归约定义见华为官方文档[S1][S2]；HIXL `LocalCommRes` CANN 9.1 / 9.2 流程与 `hixl_tool` 接口说明见 HIXL 仓库文档[S6][S7][S8]。
-- **`v0.30.0` 核心代码路径**：常规行并行归约触发见 `vllm@ced6857a` `linear.py`[C9]，基础通信器 `all_reduce / all_gather` 见 `base_device_communicator.py`[C10]；`vllm-ascend@c09d3e20` 的 `NPUCommunicator` 与 MoE 变长 `async_all_to_all` 见 `npu_communicator.py` 与 `moe_utils.py`[C14][C15]。
-- **实测与待核**：`Ascend 910B3` `TP=4` HCCS `16 MiB` 微基准数据（`17.71 ~ 17.74 GB/s` 累计 transit 吞吐、`0.5251 ms` `Elapse Time`）见真机实测摘录[M23]。待核：多机网络预检、HIXL 端点生成与 A3 交换机 AI QoS 收益尚未在本项目真机环境实测，具体 EID、网卡地址与拓扑须以现场设备为准[I]。
+| 场景 / 常见坑点 | `v0.30.0` 主基线边界与行为 | 工程处置与核验要点 |
+| --- | --- | --- |
+| **主机可 SSH / API 可达，但 HCCL 建链超时（`EI0006` / `RaSocketConnect`）** | 宿主机管理 IP 与 NPU 设备数据面网络完全分离；对端 Rank 早退也会引发次生建链超时 | 先合并全组日志排除早退首错 Rank，再用 `hccn_tool` 逐卡核对 `UP / Success` 与跨机双向探测，核对 `HCCL_IF_IP` / `HCCL_SOCKET_IFNAME` |
+| **容器装好 CANN 仍报错或社区 Triton 覆盖 Ascend 实现** | 容器未挂载 `driver/lib64/libascend_hal.so`、漏 `source` NNAL 脚本，或 `pip` 重装覆盖 Triton 共享目录 | 按「驱动挂载 → `set_env.sh` → `pip check` → Quick Start 推理」四步验收；`CPU-only build verification` 仅验打包不验推理 |
+| **在 950DT 上沿用 A2/A3 的 RoCE `hccn_tool` 子命令** | A2（0–7）与 A3（0–15）走 RoCE `hccn_tool`；950DT 演进为 UB 网络，`v0.34.0+` 指南明示需改用 `urma_admin` / `urma_ping` | 按目标硬件代际查配套安装指南，勿把 A2/A3 的 RoCE 预检脚本直接套到 950DT |
+| **混淆整机交换机 AI QoS 与引擎内 KV `qos_priority`** | `python -m tools.ai_qos` 仅限 A3 SuperPoD（三键 `AIV/SDMA/PCIEDMA`，`AIV` 当前不生效）；KV `qos_priority` 在 `v0.30.0` 严限整数 `0–4`（PD 默认 `1`） | 交换机拥塞隔离调 `tools.ai_qos`（记着手工执行 `remap/undo`）；PD/KV 池走 `kv_connector_extra_config.qos_priority`（传布尔值或非法 JSON 直接抛 `ValueError`） |
+| **盲目照抄 `HCCL_OP_EXPANSION_MODE` 或在 `main` 容错模式下手调超时无效** | `v0.30.0`～`v0.34.0` 由环境透传 `HCCL_EXEC_TIMEOUT` / `HCCL_EVENT_TIMEOUT`；`CCU_SCHED` 仅在 `device_op` 中切换 `npu_mm_reduce_scatter_base` 的 `comm_mode`；`main` 容错开启后强制由 `npu_op_timeout_seconds` 覆写后两项超时 | 切换 `AIV` / `AI_CPU` / `CCU_SCHED` 前按模型基线做 A/B 验证；`main` 容错部署统一改 `additional_config.npu_op_timeout_seconds`（勿依赖外部导出被覆盖） |
+| **HIXL `LocalCommRes` 跨 CANN 9.1 / 9.2 混用** | CANN 9.1 依赖静态路由脚本生成单编号端点；CANN 9.2 支持自动生成或 `hixl_tool local_comm_res`（双编号输出） | 核对 `libcann_hixl.so` 与工具同版本配套，勿仅靠改文件名敷衍接入 Mooncake |
+
+## 对照源码
+
+### 源码位置
+
+- **CANN / HCCL / HIXL 官方文档**：CANN 9.1 计算栈职责、ACL 接口与 HCCL All-Reduce 归约定义见华为官方文档[S1][S2]；建组、传输初始化与建链高频错误码（`EI0004` / `EI0014` / `EI0009` / `EJ0001` / `EI0006`）见 CANN 8.0 / 9.0 官方错误码与排障文档[S3][S4][S5]；HIXL `LocalCommRes` CANN 9.1 / 9.2 生成机制与 `hixl_tool` 接口说明见 HIXL 仓库文档[S6][S7][S8]。
+- **`v0.30.0` 建组与常规通信路径**：`RowParallelLinear` 行并行归约入口见 `vllm@ced6857a` `linear.py`[C9]，基础设备通信器 `all_reduce / all_gather` 与上游模型并行建组见 `base_device_communicator.py` 与 `parallel_state.py`[C10][C11]；昇腾 Worker 在 `_init_worker_distributed_environment` 选定 `hccl` 后端、调用 `init_ascend_model_parallel` 扩展 `edp / kvpp / mc2` 域并挂载 `NPUCommunicator`、MoE 变长 `async_all_to_all` 与 `HCCL_OP_EXPANSION_MODE=CCU_SCHED` 切 `comm_mode="ccu"` 的实现见 `worker.py`、`parallel_state.py`、`npu_communicator.py`、`moe_utils.py` 与 `device_op.py`[C12][C13][C14][C15][C16]。
+- **安装、AI QoS 与 KV `qos_priority` 路径**：CANN 9.2.0 发布栈与 A2/A3 设备网络预检命令见官方安装指南[S21]；A3 整机交换机 `tools/ai_qos.py` 与特性说明见[C17][S18]；引擎内 `inject_qos` 写入 `ASCEND_GLOBAL_RESOURCE_CONFIG` 与 Memcache 后端写入 `MF_DEVICE_UB_QOS` 的校验逻辑见 `utils.py` 与 `memcache_backend.py`[C19][C20]。
+- **跨四版本演进（`v0.30.0` → `v0.32.0rc` → `v0.34.0` → `main`）**：CANN 栈升级至 `9.2.1`、`_ETP` 通信域重建、`inject_qos` 放宽至 `0–7` 且未填跳过注入、第二代模型运行器（MRV2）`pp_broadcast`、950DT 切换 UB `urma_admin` / `urma_ping` 预检以及 `main` 新增 `npu_op_timeout_seconds` 容错超时覆写的完整源码差异详见上方版本切片。
+- **真机实测与待核边界**：`Ascend 910B3`（`CANN 9.1.0`）单机 `TP=4` HCCS `16 MiB` 微基准数据（`MatMulV3 70.48 ~ 70.66 µs`、`hcom_allReduce_ 522.66 ~ 525.10 µs`、单步 `Computing 283.18 µs` 对未重叠通信 `1047.76 µs` 零重叠、单链 `17.63 ~ 17.93 GB/s`、累计 transit 吞吐 `17.71 ~ 17.74 GB/s`）见真机实测摘录[M22]。待核：跨机 RoCE 实测带宽、`HCCL_OP_EXPANSION_MODE`（`AIV` vs `AI_CPU`）A/B 加速比、多机网络预检、HIXL 端点生成与 A3 交换机 AI QoS 收益尚未在本项目真机环境实测，具体 EID、网卡地址与拓扑须以现场设备为准[I]。

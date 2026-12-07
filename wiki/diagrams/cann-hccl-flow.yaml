@@ -1,35 +1,16 @@
-layout: figure
+mode: native-svg
 id: cann-hccl-flow
-caption: 启动阶段先初始化 HCCL 后端与模型并行组；前向阶段再按算子进入普通通信或通算融合 MC2 等专用路径，变长全互换 All-to-All 另有切片与拼接
-size: [860, 710]
+caption: >-
+  昇腾 HCCL 通信底座全景蓝图（v0.30.0 主基线）：NPUWorker 启动期选定 hccl 后端，经 ensure_model_parallel_initialized 建立 TP/PP/DP/EP/CP 与宿主机 Gloo 控制面，再由 init_ascend_model_parallel 扩展 edp/kvpp/mc2/_ETP 域；前向阶段正交分流至普通设备通信器（All-Reduce/All-Gather/变长 All-to-All）、HCCL_OP_EXPANSION_MODE 算子展开路径（AIV/AI_CPU/HOST/CCU_SCHED）及 MC2 通算融合与 HIXL 传输，下沉机内 HCCS/UB、跨机 RoCEv2 与 950DT UB 物理平面；底层汇总三层超时与 main npu_op_timeout_seconds 覆写、hccl-buffer 显存分工、Ascend 910B3 TP=4 微基准标本与四版演进。
+size: [1160, 806]
 pins:
-  - source: vllm-ascend@c09d3e20:vllm_ascend/worker/worker.py#L1283-L1305
+  - source: 'vllm-ascend@c09d3e20:vllm_ascend/worker/worker.py#L1283-L1305'
     symbols: [_init_worker_distributed_environment, init_distributed_environment, ensure_model_parallel_initialized, init_ascend_model_parallel]
-  - source: vllm@ced6857a:vllm/distributed/device_communicators/base_device_communicator.py#L231-L290
+  - source: 'vllm@ced6857a:vllm/distributed/device_communicators/base_device_communicator.py#L231-L290'
     symbols: [all_reduce, all_gather]
-  - source: vllm-ascend@c09d3e20:vllm_ascend/ops/fused_moe/moe_utils.py#L63-L100
+  - source: 'vllm-ascend@c09d3e20:vllm_ascend/ops/fused_moe/moe_utils.py#L63-L100'
     symbols: [async_all_to_all]
-items:
-  - { at: [240, 30], size: [380, 55], text: 启动阶段 · Worker 初始化通信, sub: init_distributed_environment · hccl, tone: control }
-  - { at: [240, 115], size: [380, 55], text: 建立模型并行组, sub: 上游基础分组 → Ascend 扩展分组, tone: comm }
-  - { at: [240, 235], size: [380, 55], text: 前向阶段 · 算子需要远端数据, sub: 确定张量、参与通信组与操作, tone: token }
-  - { at: [70, 350], size: [310, 55], text: 普通设备通信器, sub: 张量 + device_group, tone: comm }
-  - { at: [540, 350], size: [260, 55], text: 通算融合 MC2 专用入口, sub: 计算与通信分块流水协同, tone: comm }
-  - { at: [30, 465], size: [215, 55], text: 全归约 / 全收集, sub: All-Reduce / All-Gather, tone: comm }
-  - { at: [280, 465], size: [210, 55], text: 变长全互换 All-to-All, sub: 先按发送维切片再交换, tone: comm }
-  - { at: [150, 560], size: [290, 55], text: torch.distributed, sub: 在指定设备组中提交 HCCL 操作, tone: comm }
-  - { at: [240, 645], size: [380, 45], text: 取得结果 · 继续本地计算, tone: token }
-links:
-  - { from: [430, 85], to: [430, 115], tone: control }
-  - { from: [430, 170], to: [430, 235], tone: control }
-  - { from: [340, 290], to: [225, 350], via: [[340, 318], [225, 318]], tone: comm }
-  - { from: [520, 290], to: [670, 350], via: [[520, 318], [670, 318]], tone: comm }
-  - { from: [160, 405], to: [137, 465], via: [[160, 435], [137, 435]], tone: comm }
-  - { from: [290, 405], to: [385, 465], via: [[290, 435], [385, 435]], tone: comm }
-  - { from: [137, 520], to: [215, 560], via: [[137, 540], [215, 540]], tone: comm }
-  - { from: [385, 520], to: [385, 560], tone: comm }
-  - { from: [295, 615], to: [295, 645], tone: token }
-  - { from: [670, 405], to: [620, 667], via: [[670, 667]], tone: token }
-texts:
-  - { at: [640, 206], text: 完成权重加载与预热后执行, note: true }
-  - { at: [398, 545], text: All-to-All 返回后按接收维拼接, note: true }
+  - source: 'vllm-ascend@c09d3e20:vllm_ascend/device/device_op.py#L1250-L1273'
+    symbols: [HCCL_OP_EXPANSION_MODE, CCU_SCHED, npu_mm_reduce_scatter_base]
+  - source: 'vllm-ascend@d9945916:vllm_ascend/platform.py#L638-L660'
+    symbols: [npu_op_timeout_seconds, HCCL_EXEC_TIMEOUT, HCCL_EVENT_TIMEOUT]

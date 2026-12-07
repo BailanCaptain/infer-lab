@@ -43,6 +43,10 @@ aliases:
   - 原生FP8
   - BF16推理
   - FP16推理
+legacyAnchors:
+  怎么开: 开箱部署配方报错拦截与开销取舍
+  会报什么错: 开箱部署配方报错拦截与开销取舍
+  开销和什么时候别开: 开箱部署配方报错拦截与开销取舍
 chapters:
   - '04'
 order: 10
@@ -85,7 +89,7 @@ verified:
   - releases/v0.30.0
 evidence: C
 contradicts: []
-updated: '2026-12-03'
+updated: '2026-12-07'
 rawSources:
   - >-
     raw/sha256-8a13605a3f78792aa6388de030d5716f3f3b9a70111131c3c3983706b9876e1b.md
@@ -254,7 +258,9 @@ file: low-prec-fig-ascend-matrix
 
 这套三段分离解释了两个高频现场困惑：
 - **为什么在 A2/A3 上拉起原生 `FP8` 检查点会意外显存溢出（OOM）？** 在 `v0.30.0` 中，虽然文件里每个量化权重只占 `1 B`（另带每块 `float32` 的 `weight_scale_inv`），但加载器在 `process_weights_after_loading` 中还原分块尺度后会释放 `weight_scale_inv`，把权重保留为 `2 B` 的 `BF16` 张量交给普通矩阵乘。结果既没有省下一半显存，也没有找回量化时已经舍去的信息。
-- **为什么 A2/A3 上的 `W8A8` 不是 `FP8`，而 950 也不是“所有层一律 1 字节”？** `W8A8` 只表示 8 位权重加 8 位激活，Atlas A2/A3 常规采用 ModelSlim `INT8` 权重与动态 `INT8` 激活（历史双机 `GLM-5.3-Flash` 的 INT8 W8A8 逐层实录见[GLM 昇腾运行时分册](glm-5-3-flash-ascend-runtime.md#双机-w8a8-逐层量化范围与-2058-vs-2081-gib-配方对照)）。而在 Ascend 950 上，除 `ignored_layers` 未量化层外，注意力吸收投影 `kv_b_proj` 与归约维不整除 `32` 的线性层同样退回约 `2 B` 的 `model_dtype`，驻留预算仍须按层核算（数据进 Cube/Vector 见 [AI Core](ai-core.md)，950 搬运与回写细节见 [950 架构页](ascend-950-architecture.md)）。
+- **为什么 A2/A3 上的 `W8A8` 不是 `FP8`，而 950 也不是“所有层一律 1 字节”？** `W8A8` 只表示 8 位权重加 8 位激活，Atlas A2/A3 常规采用 ModelSlim `INT8` 权重与动态 `INT8` 激活（历史双机 `GLM-5.3-Flash` 的 INT8 W8A8 逐层实录见[GLM 昇腾运行时分册](glm-5-3-flash-ascend-runtime.md#双机-w8a8-逐层量化范围与-2058-vs-2081-gib-配方对照)）。而在 Ascend 950 上，除 `ignored_layers` 未量化层外，注意力吸收投影 `kv_b_proj` 与归约维不整除 `32` 的线性层同样退回约 `2 B` 的 `model_dtype`，驻留预算仍须按层核算（数据进 Cube/Vector 见 [AI Core](ai-core.md)，950 搬运与回写细节见 [950 架构页](ascend-950-architecture.md)，KV 缓存低比特量化边界见 [KV cache 量化](kv-cache-quantization.md)）。
+
+> **实测口径边界**：单卡 `Ascend 910B3` 真机微基准（`M=2048, K=N=4096`，详见[Ascend 910B3 实测基线](../sources/ascend-910b3-measured-baseline.md)与 [Roofline 性能模型](roofline-and-metrics.md)）测得 BF16 整段 `320.19 µs` 对 W8A8 动态量化整段 `292.45 µs`（纯矩阵乘 `1.312×`，计入独立动态量化额外读写后整段收窄为 `1.095×`）。除此之外，前文动态范围、字节账与 `Qwen3` 权重体积均为 IEEE/OCP 标准与模型配置静态推导，**各 FP8 / `MXFP8` / `MXFP4` / `C8-MXFP` 方案在 `910B3` 或 `Ascend 950` 上的端到端吞吐、显存峰值与评测分差均暂无本站真机实测**。
 
 ## 常见误解
 
@@ -264,6 +270,39 @@ file: low-prec-fig-ascend-matrix
 - **“原生 FP8 权重包放到 A2/A3 或 310P 上也能省一半显存。”** `v0.30.0` 在 A2/A3 上会把 `fp8_block` 静默展开成 `2 B/元素` 的 `model_dtype`（通常 `BF16`），`v0.34.0` 及 `main` 直接报错拦截；`310P` 走 `COMPATIBILITY` 兼容后端（`model_dtype` 为 `FP16`，不注册 `AscendFp8Config`），原生 FP8 全程不支持。
 - **“同叫 FP4（E2M1）就能直接喂给任意 FP4 内核。”** `MXFP4`（32 项配 `E8M0`）、`NVFP4`（16 项配 `E4M3` 加全局 `FP32`）以及省去全局尺度的定制 KV 缓存，在分组粒度、尺度类型与物理打包顺序上互不兼容。
 - **“每个元素位数减半，推理速度就翻倍。”** 在线量化/反量化、块重排、通信、未量化层占比与批大小共同决定端到端耗时。
+
+## 开箱部署配方、报错拦截与开销取舍
+
+部署前先读取模型目录的量化元数据，再对照当前硬件家族的量化后端选定启动参数：
+
+- **ModelSlim 量化包（`INT8` / `MXFP8` / `MXFP4` 等）**：目录含 `quant_model_description.json`，启动传 `--quantization ascend`；预填充与解码分离（PD 分离）混合方案在描述文件中标 `"W8A8_MIX"`（定义于 `w8a8_pdmix.py`，注意注册名不是 `"W8A8_PDMIX"`），完整量化命令行选路见[量化总览](quantization.md#怎么开)。
+- **原生分块 FP8 检查点（无需离线重量化）**：`config.json` 须同时声明 `"quant_method": "fp8"`、`weight_block_size` 与 `activation_scheme: "dynamic"`。所谓“直接加载”是指免去用户离线重新导出权重，加载器在内存中仍会执行分块尺度解析与按硬件重组；不带 `weight_block_size` 的整张量级（per-tensor）或逐通道级（per-channel）FP8 文件没有这条执行路径，须改用 ModelSlim 或 LLM-Compressor 重量化。
+- **V4.1 定制状态与专家加载**：DeepInfer 固定加载器显式核对 `quant_method`、`expert_dtype`、`weight_block_size` 与 `scale_fmt`；严禁只手改 JSON 标签而不转换真实权重字节。
+
+在 Atlas A2/A3（910B/910C）上启动 ModelSlim `INT8 W8A8` 量化包：
+
+```bash
+vllm serve /path/to/Qwen3-8B-w8a8 \
+  --dtype bfloat16 \
+  --quantization ascend \
+  --gpu-memory-utilization 0.85
+```
+
+在 Atlas 300I DUO（`310P`）上启动 ModelSlim `INT8` 量化包（`310P` 不支持 `BF16`，必须显式锁定 `--dtype float16`）：
+
+```bash
+vllm serve /path/to/Qwen3-8B-w8a8 \
+  --dtype float16 \
+  --quantization ascend \
+  --gpu-memory-utilization 0.85
+```
+
+**常见报错与静默故障拦截**：
+- **原生 FP8 配置拦截（`fp8_config.py`）**：缺少 `weight_block_size` 或 `activation_scheme != "dynamic"` 时，`AscendFp8Config._verify_block_quantization()` 直接抛 `NotImplementedError`。
+- **非 950 硬件拦截与后端隔离**：在 `v0.30.0` 中，A2/A3 加载原生 `fp8_block` 不报错但会静默展开为 `model_dtype`（可能导致 HBM 翻倍 OOM）；在 `v0.34.0` 及 `main` 中，`_require_fp8_weight_matmul()` 启动即抛 `NotImplementedError` 阻断；在 `310P` 上因 `COMPATIBILITY` 后端不注册 `AscendFp8Config`，原生 FP8 配置无法走 Ascend 执行路径。
+- **静默错数（无异常退出）**：载荷与 `scale` 分组错位、转置方向反置或误按错误位域读取时，算子不会抛类型错，而会输出乱码或局部突刺；提交排障记录时应附上实际 `dtype`、分组长度、`scale` 形状与首次异常层的还原中间值。
+
+**开销和什么时候别开**：块级/通道级系数存储、加载期 `resolve_block_scales` 与 `_mx_quantize` 重排、在线激活量化以及宽累加器都会引入额外成本。当目标芯片无对应原生低比特矩阵乘（如在 A2/A3 上强跑原生 `fp8_block` 只会得到 `2 B/元素` 的浮点展开）、下游评测质量跌破红线，或转换耗时已超过省下的访存时间时，应直接选用该硬件原生高效的 `BF16`、`FP16` 或经校准的 `INT8 W8A8` 权重包。
 
 ## 生产边界与防坑速查表
 
@@ -278,24 +317,9 @@ file: low-prec-fig-ascend-matrix
 
 ## 对照源码
 
-### 怎么开
-
-部署前先读取模型目录的量化元数据，再对照当前硬件家族的量化后端：
-- **ModelSlim 量化包（`INT8` / `MXFP8` / `MXFP4` 等）**：目录含 `quant_model_description.json`，启动传 `--quantization ascend`（`310P` 必须同时显式传 `--dtype float16`，A2/A3/950 常规用 `--dtype bfloat16`）；预填充与解码分离（PD 分离）混合方案在描述文件中标 `"W8A8_MIX"`（定义于 `w8a8_pdmix.py`，注意注册名不是 `"W8A8_PDMIX"`），完整命令行（CLI）入口见[量化总览](quantization.md#怎么开)。
-- **原生分块 FP8 检查点（无需离线重量化）**：`config.json` 须同时声明 `"quant_method": "fp8"`、`weight_block_size` 与 `activation_scheme: "dynamic"`。所谓“直接加载”是指免去用户离线重新导出权重，加载器在内存中仍会执行分块尺度解析与按硬件重组；不带 `weight_block_size` 的整张量级（per-tensor）或逐通道级（per-channel）FP8 文件没有这条执行路径，须改用 ModelSlim 或 LLM-Compressor 重量化。
-- **V4.1 定制状态与专家加载**：DeepInfer 固定加载器显式核对 `quant_method`、`expert_dtype`、`weight_block_size` 与 `scale_fmt`；严禁只手改 JSON 标签而不转换真实权重字节。
-
-### 会报什么错
-
-- **原生 FP8 配置拦截（`fp8_config.py`）**：缺少 `weight_block_size` 或 `activation_scheme != "dynamic"` 时，`AscendFp8Config._verify_block_quantization()` 直接抛 `NotImplementedError`。
-- **非 950 硬件拦截与后端隔离**：在 `v0.30.0` 中，A2/A3 加载原生 `fp8_block` 不报错但会静默展开为 `model_dtype`（可能导致 HBM 翻倍 OOM）；在 `v0.34.0` 及 `main` 中，`_require_fp8_weight_matmul()` 启动即抛 `NotImplementedError` 阻断；在 `310P` 上因 `COMPATIBILITY` 后端不注册 `AscendFp8Config`，原生 FP8 配置无法走 Ascend 执行路径。
-- **静默错数（无异常退出）**：载荷与 `scale` 分组错位、转置方向反置或误按错误位域读取时，算子不会抛类型错，而会输出乱码或局部突刺；提交排障记录时应附上实际 `dtype`、分组长度、`scale` 形状与首次异常层的还原中间值。
-
-### 开销和什么时候别开
-
-块级/通道级系数存储、加载期 `resolve_block_scales` 与 `_mx_quantize` 重排、在线激活量化以及宽累加器都会引入额外成本。当目标芯片无对应原生低比特矩阵乘（如在 A2/A3 上强跑原生 `fp8_block` 只会得到 `2 B/元素` 的浮点展开）、下游评测质量跌破红线，或转换耗时已超过省下的访存时间时，应直接选用该硬件原生高效的 `BF16`、`FP16` 或经校准的 `INT8 W8A8` 权重包。
-
 ### 源码位置
+
+- **四版本演进对账**：`v0.30.0`、`v0.32.0rc`、`v0.34.0` 与 `main` 四个窗口内的 A2/A3 原生 FP8 从静默反量化转为 `_require_fp8_weight_matmul()` 阻断、Ascend 950 新增 `fp8_mode: "native"` 双轨与 `310P` 兼容后端隔离详见**上方版本切片**。
 
 | 模块与文件（主基线 `v0.30.0 c09d3e20`） | 核对内容 |
 |---|---|
@@ -312,6 +336,6 @@ file: low-prec-fig-ascend-matrix
 - DeepSeek V4.1 主 KV、索引 K 与 SWA 窗口采用不同精度的动机及量化感知训练说明见技术报告 §2.4.4 [S6]；分页字节布局与尺度计算对照 DeepInfer 固定源码 [S7]。
 - CANN `aclnnMatmul` 对 `FP16`/`BF16`/`INT8` 的算子支持见官方文档 [S8]；`FP32`/`FP16`/`BF16`、`FP8`（`E4M3` `448` vs `E5M2` `57344`）与 `NF4` 定义分别见 BFLOAT16、FP8 与 QLoRA 原论文 [S9][S10][S11]。
 - `v0.30.0` 量化指南与 310P `--dtype float16` 启动示例见官方文档 [S12][S13]；`AscendFp8Config` 块尺度校验 [C14]、`fp8_block.py` 950 重组 `MXFP8` 及 `kv_b_proj`/`in_features % 32 != 0` 回退与 A2/A3 展开 `model_dtype` [C15]、`platform.py` 与 `hardware_profile.py` 的 `STANDARD` / `COMPATIBILITY`（`310P`） / `FP8_OPTIMIZED` 硬件后端隔离 [C16][C17]、`W8A8_MXFP8` 与 `W4A4_MXFP4` 32 元素组及 `uint8` 打包 [C18][C19]、`C8-MXFP` 缓存尺度 [C20] 与 `W8A8_MIX` 仅注册 `linear` [C21] 均对照 `v0.30.0` 源码。
-- $[1, 2)$ 间距、`00111100` 双格式解码、`MXFP8` `1.03125 B/elem`、`MXFP4` `0.53125 B/elem`（较 `BF16` 省 `73.4375%`），以及 `Qwen3-8B` 单层 `o_proj` 与 `Qwen3-30B-A3B` 48 层路由专家字节对比由格式定义与模型配置推导 [D]；点积向量与离群值 `24` 为教学示意假设 [A]。OCP MX v1.0、NVIDIA 文档与 DeepInfer `774ce244` 仅作通用规范与对照快照，四版本演进矩阵（`v0.30.0` 至 `main`）见下方版本切片。
+- $[1, 2)$ 间距、`00111100` 双格式解码、`MXFP8` `1.03125 B/elem`、`MXFP4` `0.53125 B/elem`（较 `BF16` 省 `73.4375%`），以及 `Qwen3-8B` 单层 `o_proj` 与 `Qwen3-30B-A3B` 48 层路由专家字节对比由格式定义与模型配置推导 [D]；点积向量与离群值 `24` 为教学示意假设 [A]。OCP MX v1.0、NVIDIA 文档与 DeepInfer `774ce244` 仅作通用规范与对照快照，四版本演进矩阵（`v0.30.0` 至 `main`）见上方版本切片。
 
 **待核：** 910B/910C 底层全量指令级数值类型清单、各 FP8/FP4 变体的逐算子兼容矩阵，以及 `Qwen3-8B` / `Qwen3-30B-A3B` 在指定昇腾镜像上开启 `MXFP8` / `MXFP4` / `C8-MXFP` 后的实测吞吐、显存峰值与评测分差。

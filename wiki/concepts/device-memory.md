@@ -10,7 +10,11 @@ legacyAnchors:
   分片加载混合状态分流与两笔预算账: 落到标准部署单张-64-gib-npu-跑-qwen3-8b-怎样记双账
   异构旗舰对照glm-双机语言权重子账与预算余量: 落到标准部署单张-64-gib-npu-跑-qwen3-8b-怎样记双账
   ascend-910b3-真机显存对账6096-gib-可见基数non_torch-跳变与-debug-热路径税: ascend-910b3-真机显存对账6096-gib-可见基数non_torch-跳变与-debug-日志开销
-summary: CPU 一侧的主机内存和 NPU 一侧的设备内存要分别计算。模型能放进主机，不代表设备有足够空间直接执行。
+  怎么开: 冷启动预算与分配器配置配方复制即跑
+  会报什么错: 分配器报错与-cgroup-v2-现场排查
+  开销和什么时候别开: 生产边界与防坑速查表
+summary: >-
+  CPU 主机内存与昇腾 NPU HBM 显存各自独立记账，本页讲清权重一次 H2D 常驻、NPUCachingAllocator 分层管理、910B3 真机 60.96 GiB 可见基数与 non_torch 跳变，以及容器 cgroup v2 与设备 OOM 双侧分诊。
 aliases:
   - 显存
   - 设备内存
@@ -82,7 +86,7 @@ relations:
     kind: builds-on
     note: 物理 KV 缓存池占满权重与激活峰值之外的剩余显存预算
 contradicts: []
-updated: '2026-12-03'
+updated: '2026-12-07'
 origin: direct
 ---
 
@@ -119,7 +123,7 @@ file: device-memory
 
 HBM 是高带宽内存技术，容量和带宽仍要看具体硬件；部分昇腾设备使用 DDR，运行时查询 HBM 时会按支持情况转查 DDR。设备内存不足是容量问题；装得下却算得慢，还要测取数、计算和通信各花了多久，不能仅凭「用了 HBM」判断瓶颈。
 
-下面这张全景图把主机侧、设备侧以及单卡 `64 GiB` 运行 `Qwen3-8B` 的启动显存预算拆分摆在一起，方便对照下文的主机限额与排障分流：
+下面这张全景架构蓝图把整本双账与七层切分合在一幅图里：**顶层**对比主机侧 Host DRAM 与设备侧 NPU HBM 及 `NPUCachingAllocator`（`reserved` 与 `allocated` 分层、默认注入 `expandable_segments:True`）；**中区**按同比例（`1 GiB = 17 px`）上下并排对照「标称 `64 GiB` 单卡 `Qwen3-8B` 教学示意」与「`Ascend 910B3` 真机 `TP=4` 可见 `60.96 GiB` 实测切分」；**底部**横切汇总跨卡 `non_torch` 跳变、`VLLM_LOGGING_LEVEL=DEBUG` 热路径税、分配器与 UVA 门禁以及四版本预算演进：
 
 ```wiki-diagram
 file: device-memory-fig-host-vs-hbm
@@ -135,31 +139,31 @@ file: device-memory-fig-host-vs-hbm
 | token 编号、请求队列、调度状态及块号表 | 执行用输入、激活峰值、算子临时工作区 |
 | 启用卸载或 UVA（统一虚拟编址，见下文）时锁页留在主机的数据 | 已分配的物理 KV 缓存池、HCCL 缓冲与 `ACLGraph` 录图资源 |
 
-在 `v0.30.0` 主基线上，单张 `64 GiB` NPU 运行 **`Qwen3-8B`** 按四步落位。默认 `--gpu-memory-utilization 0.92` 对应实例预算 `58.88 GiB`，预算外 `1 − u` 余量 `5.12 GiB`：
+在 `v0.30.0` 主基线上，单张 `64 GiB` NPU 运行 **`Qwen3-8B`** 按四步落位（教学示意）。默认 `--gpu-memory-utilization 0.92` 对应实例预算 `58.88 GiB`，预算外 `1 − u` 余量 `5.12 GiB`：
 
 1. **主机读盘 → 一次 H2D 常驻权重**：加载器先将磁盘 `.safetensors` 读入主机页缓存与临时 CPU 张量，再逐张量 H2D 搬入 NPU HBM，落定 **`~15.25 GiB`** 常驻权重（推理期权重 H2D 为 `0`）。
 2. **启动试跑（`profile_run`）扣峰值激活与非 Torch 增量**：先用最大单步批量跑一次假输入，按 `after_profile - before_create` 量出非 Torch 增量 `non_torch_increase`。同时 `worker.py` 在 `memory_profiling` 内、图捕获前读取 `allocated_bytes.all.peak`。再用它减去 `before_profile.torch_peak` 覆写 `torch_peak_increase`，避免把图捕获池算成激活峰值。两项在本算例示意共 **`~2.74 GiB`**。
 3. **剩余预算切成物理 KV 缓存池**：扣完权重与试跑两项后，余下约 **`40.88 GiB`** 全拨给 KV 池。`Qwen3-8B` 在默认 `block_size = 128` 下每块占 **`18 MiB`**，共切出 `2,325` 块；扣除 `1` 个 `null_block`（框架预留的空哨兵块）后剩 **`2,324` 个可用块**，标准 GQA 零索引器额外副本。
 4. **切完 KV 才录 `ACLGraph`**：图捕获显存与运行期延迟缓冲由预算外 `5.12 GiB` 余量支付；请求结束归还块只回收到池内复用，设备已保留显存不会立即下降。
 
-完整的七级冷启动显存台阶、HCCL 通信域去重规则与四卡 MoE 预算推导，统一见 [KV cache 显存预算](kv-cache-memory-profiling.md)与 [NPU Worker 生命周期](npu-worker-lifecycle.md)；历史双机 16 卡异构 MoE 全案（`20.58 / 20.81 GiB` 语言权重子账、`3,855 / 3,908` 块预算与延迟创建的 `54 MiB/卡` 索引器副本）独立归档于 [GLM-5.3-Flash 昇腾运行器与显存三扣减](glm-5-3-flash-ascend-runtime.md#冷启动插件接线关键-patch-与三项显存扣减)；昇腾 950 的片上缓冲与远端访问细节见 [昇腾 950 架构](ascend-950-architecture.md)与 [远端访问与互联](ascend-950-execution-interconnect.md)。
+完整的七级冷启动显存台阶、HCCL 通信域去重与四卡 MoE 预算推导统一见 [KV cache 显存预算](kv-cache-memory-profiling.md)、[HCCL 通信缓存](hccl-buffer.md)与 [NPU Worker 生命周期](npu-worker-lifecycle.md)；历史双机 16 卡异构 MoE 全案（`20.58 / 20.81 GiB` 语言权重子账、`3,855 / 3,908` 块预算与延迟创建的 `54 MiB/卡` 索引器副本）独立归档于 [GLM-5.3-Flash 昇腾运行器与显存三扣减](glm-5-3-flash-ascend-runtime.md#冷启动插件接线关键-patch-与三项显存扣减)；昇腾 950 的片上缓冲与远端访问细节见 [昇腾 950 架构](ascend-950-architecture.md)与 [远端访问与互联](ascend-950-execution-interconnect.md)。
 
 ### Ascend 910B3 真机显存对账：60.96 GiB 可见基数、`non_torch` 跳变与 DEBUG 日志开销
 
-把上面的标称 `64 GiB` 示意算例落到 `Ascend 910B3` 真机（`v0.30.0`，完整档案见 [Ascend 910B3 真机实测基线](../sources/ascend-910b3-measured-baseline.md)）时，有三项实测口径直接决定预算对账与线上延迟测量是否准确：
+把上面的标称 `64 GiB` 示意算例落到 `Ascend 910B3` 真机（`v0.30.0`，完整档案见 [Ascend 910B3 真机实测基线](../sources/ascend-910b3-measured-baseline.md)）时，有三项实测口径直接决定预算对账与线上延迟测量是否准确（下表 `rank 0` 启动对账中，前四行 `Qwen3-8B` 采自绑定快照 `DEBUG` 启动日志，后两行 `Qwen3-30B-A3B` 采自 `INFO` 启动日志）：
 
-| 模型与并行拓扑（`INFO` 干净态） | OS 可见总显存 / 启动空闲 | `u`（请求预算） | 权重 / 卡 | 激活峰值 | `non_torch` | 可用 KV / 卡 | 图显存 |
+| 模型与并行拓扑 | OS 可见总显存 / 启动空闲 | `u`（请求预算） | 权重 / 卡 | 激活峰值 | `non_torch` | 可用 KV / 卡 | 图显存 |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | `Qwen3-8B` · `TP=1` | `60.96` / `60.57 GiB` | `0.85`（`51.81 GiB`） | `15.29 GiB` | `0.20 GiB` | **`0.03 GiB`** | `36.29 GiB` | `2.59 GiB` |
-| `Qwen3-8B` · `TP=2` | `60.96` / `60.58 GiB` | `0.85`（`51.81 GiB`） | `7.66 GiB` | `0.20 GiB` | **`0.43 GiB`** | `43.52 GiB` | `2.92 GiB` |
-| `Qwen3-8B` · `TP=4` | `60.96` / `60.58 GiB` | `0.85`（`51.81 GiB`） | `3.84 GiB` | `0.18 GiB` | **`0.43 GiB`** | `47.36 GiB` | `3.10 GiB` |
+| `Qwen3-8B` · `TP=2` | `60.96` / `60.58 GiB` | `0.85`（`51.81 GiB`） | `7.66 GiB` | `0.20 GiB` | **`0.43 GiB`** | `43.52 GiB` | `2.93 GiB` |
+| `Qwen3-8B` · `TP=4` | `60.96` / `60.58 GiB` | `0.85`（`51.81 GiB`） | `3.84 GiB` | `0.18 GiB` | **`0.43~0.44 GiB`** | `47.35 GiB` | `3.10 GiB` |
 | `Qwen3-8B` · `TP=8` | `60.96` / `60.58 GiB` | `0.85`（`51.81 GiB`） | `1.94 GiB` | `0.17 GiB` | **`0.44 GiB`** | `49.27 GiB` | `3.21 GiB` |
-| `Qwen3-30B-A3B` · `TP=4+EP=4` | `60.96` / `60.58 GiB` | `0.88`（`53.64 GiB`） | `14.27 GiB` | `0.19 GiB` | **`0.45 GiB`** | `38.73 GiB` | `2.30 GiB` |
-| `Qwen3-30B-A3B` · `DP=2+TP=4+EP=8` | `60.96` / `60.58 GiB` | `0.88`（`53.64 GiB`） | `7.52 GiB` | `0.36 GiB` | **`0.55 GiB`** | `45.21 GiB` | `2.64 GiB` |
+| `Qwen3-30B-A3B` · `TP=4+EP=4` | `60.96` / `60.58 GiB` | `0.88`（`53.64 GiB`） | `14.27 GiB` | `0.20 GiB` | **`0.45 GiB`** | `38.73 GiB` | `2.30 GiB` |
+| `Qwen3-30B-A3B` · `DP=2+TP=4+EP=8` | `60.96` / `60.58 GiB` | `0.88`（`53.64 GiB`） | `7.52 GiB` | `0.37 GiB` | **`0.55 GiB`** | `45.21 GiB` | `2.64 GiB` |
 
 1. **`60.96 GiB` OS 可见基数 vs 标称 `64.00 GiB`**：`npu-smi` 标称单卡 `65,536 MB`（`64.00 GiB`）、空载板级占用 `3,426 ~ 3,453 MB`。而 `acl.rt.get_mem_info` 暴露给操作系统的总显存固定为 **`60.96 GiB`**。自动预算 `requested_memory = total_memory × u` 乘的是 **`60.96 GiB`**（`u = 0.85` 即 `51.81 GiB`）。相差的 **`3.04 GiB`** 已在底层预留中扣在 `total_memory` 之外，手工核算绝不能再从 `60.96 GiB` 二次扣减（驱动、固件与页表细分占比无运行时独立读数）。
 2. **`non_torch` 从 `TP=1` 的 `0.03 GiB` 跳变到 `TP≥2` 的 `0.43 ~ 0.55 GiB`，且不可二次扣减**：启动快照 `init_snapshot`（即 `before_create` 基线）拍在分布式建组与加载之前。上游 `mem_utils.py` 用 **`after_profile - before_create`** 计算 `non_torch_increase`。至于激活峰值增量 `torch_peak_increase`，`worker.py` 在 `memory_profiling` 内、图捕获前读 `allocated_bytes.all.peak` 并减去 `before_profile.torch_peak`。该差值会覆写上下文退出后的默认值，避免把后续 `ACLGraph` 捕获池算成激活峰值。单卡 `TP=1` 无跨卡通信，实测 `non_torch` 仅 **`0.03 GiB`**。扩至 `TP≥2` 或叠加 `EP/DP` 后，建组到 `profile_run()` 结束间的通信域资源与运行时缓冲均落入 `non_torch_increase`。实测稠密 `TP=2/4/8` 为 **`0.43 ~ 0.44 GiB`**，`TP=4+EP=4` 为 **`0.45 GiB`**，`DP=2+TP=4+EP=8` 为 **`0.55 GiB`**。这部分已在自动 KV 预算扣过，容量规划不能重复扣减，也不应全贴单一 HCCL 标签。
-3. **`VLLM_LOGGING_LEVEL=DEBUG` 每步读取分配器计数并打印日志**：`NPUWorker.execute_model()` 每步调用 `log_memory_stats()`，默认 `INFO` 级别下直接返回。开启 `DEBUG` 后每步会读 `torch.npu.memory_reserved()` 与 `torch.npu.memory_allocated()` 并打印日志（并非每步调 `mem_get_info` 同步）。压测中 `Qwen3-8B` `TP=1/2/4/8` 分别打印 `979 / 830 / 1,660 / 3,312` 行。叠加 `ACLGraph` 地址检查后，`TP=8` `c=1` 下首 token 延迟 `TTFT` 从 `139.07 ms` 升至 **`193.98 ms`（`+54.91 ms` / `+39.48%`）**。
+3. **`VLLM_LOGGING_LEVEL=DEBUG` 每步读取分配器计数并打印日志**：`NPUWorker.execute_model()` 每步调用 `log_memory_stats()`，默认 `INFO` 级别下直接返回。开启 `DEBUG` 后每步会读 `torch.npu.memory_reserved()` 与 `torch.npu.memory_allocated()` 并打印日志（并非每步调 `mem_get_info` 同步）。压测中 `Qwen3-8B` `TP=8` 在该分支打印达 `3,312` 行。叠加 `ACLGraph` 地址检查后，`TP=8` `c=1` 下首 token 延迟 `TTFT` 从 `139.07 ms` 升至 **`193.98 ms`（`+54.91 ms` / `+39.48%`）**。
 
 ## 主机还有空闲，为什么容器里的进程先被终止？
 
@@ -167,10 +171,10 @@ file: device-memory-fig-host-vs-hbm
 
 用一个**教学示意**建立直觉：一台机器整机还有空闲，但某容器只获准使用 20 GiB 主机内存。加载权重时，这一组进程的占用逼近上限，继续申请的空间需要通过内核回收腾出来；腾不出时，就会遇到 **OOM（内存不足）**，内核可终止组内进程释放空间，具体处理还取决于申请类型。
 
-排查容器主机内存时，要分清三层概念，避免把“变慢”和“被杀”混为一谈：
+排查容器主机内存时，要分清三层概念，避免把「变慢」和「被杀」混为一谈：
 
 - **嵌套预算，不只看本容器：** 控制组可以嵌套，多个容器可以共用上层控制组的总预算。即使本容器未碰到自己的上限，上层预算用尽或整机内存耗尽时，组内进程仍会受内存压力影响；被终止的进程不一定就是造成压力的来源，因此必须分别核对**本容器、上层控制组与整机**。
-- **`memory.high`（变慢）≠ `memory.max`（强杀）：** 这里的“回收”是内核尝试腾出可再利用的主机内存，也解释了为什么**服务没死，却突然变慢**。Linux cgroup v2 的 `memory.high` 是加强回收并节流推进的边界，超过它本身不会触发 OOM killer（内核因内存不足终止进程的机制）；`memory.max` 才是硬上限，触及后又无法降低占用时才可能走到 OOM 处理。两者不能混成“超过就立刻退出”的一条线。
+- **`memory.high`（变慢）≠ `memory.max`（强杀）：** 这里的「回收」是内核尝试腾出可再利用的主机内存，也解释了为什么**服务没死，却突然变慢**。Linux cgroup v2 的 `memory.high` 是加强回收并节流推进的边界，超过它本身不会触发 OOM killer（内核因内存不足终止进程的机制）；`memory.max` 才是硬上限，触及后又无法降低占用时才可能走到 OOM 处理。两者不能混成「超过就立刻退出」的一条线。
 - **Kubernetes 里的 `request` 与 `limit`：** `request` 主要供调度器安排节点，`limit` 约束运行时用量；现场仍须核对实际生效的控制组设置，不要仅凭配置里写了 `limit` 就假定 `memory.high` 一定设成同一个值。下文涉及的字段均以 Linux cgroup v2 为范围，其他版本先核对对应接口。
 
 ## 进程突然退出，先查哪三件事？
@@ -189,9 +193,9 @@ file: device-memory-fig-oom-triage
 
 **两个高频误读与恢复验收边界：**
 
-- **`memory.events.local` 的 `oom_kill` 增加，不等于本组超限：** 它只说明本组有进程被 OOM killer 终止，仍要用匹配的内核记录区分本组限额、上层限额与整机压力；计数必须比较故障窗口前后，同一运行里的旧计数不能直接算作本次事件（字段细节见下文[会报什么错](#会报什么错)）。
+- **`memory.events.local` 的 `oom_kill` 增加，不等于本组超限：** 它只说明本组有进程被 OOM killer 终止，仍要用匹配的内核记录区分本组限额、上层限额与整机压力；计数必须比较故障窗口前后，同一运行里的旧计数不能直接算作本次事件（字段细节见下文[分配器报错与 cgroup v2 现场排查](#分配器报错与-cgroup-v2-现场排查)）。
 - **服务未死但 `high` 事件增加、回收等待变长：** 若设备单次执行耗时基本不变，先验证主机内存压力是否拖慢供给；确认上层与整机有余量后，可在隔离环境保持负载不变、仅调整这一边界做对照。回收等待下降只解释其中一段耗时，端到端延迟仍按[推理测量](inference-benchmarking.md)验收。
-- **恢复不以“重启成功”结束：** 沿[容量与恢复案例](inference-capacity-and-reliability.md)恢复原负载（含同机共享预算任务），检查成功率、答案质量、用户可见延迟与各层资源余量；全部达标才收束，若只消除 OOM 但延迟仍不达标，则继续追剩余等待。
+- **恢复不以「重启成功」结束：** 沿[容量与恢复案例](inference-capacity-and-reliability.md)恢复原负载（含同机共享预算任务），检查成功率、答案质量、用户可见延迟与各层资源余量；全部达标才收束，若只消除 OOM 但延迟仍不达标，则继续追剩余等待。
 
 ## 常见误解：能访问，就等于已经在本卡了吗？
 
@@ -201,50 +205,50 @@ file: device-memory-fig-oom-triage
 
 在支持 **MemFabric**（超节点跨机统一内存编址框架）的部署中，这类软件可把分散在多机的内存组织成可访问的池；它改变了寻址和访问方式，各处存储介质与传输路径仍然存在。预算要分清本地分配、远端访问和实际复制；支持范围受产品及软件版本限制。
 
-- **“CPU 还有内存，NPU 就不该分配失败。”** 设备分配检查的是所选卡的空间；卸载需要对应实现和数据恢复流程。
-- **“权重装得下，服务就一定能启动。”** 试跑、缓存池、通信资源及录图都还会申请空间，加载后处理也可能出现临时副本。
-- **“把多卡容量加起来，就是任意一张卡可用的池。”** 本卡分配仍受本卡约束；并行切片决定哪些数据放哪张卡，映射也不消除远端访问代价。
+- **「CPU 还有内存，NPU 就不该分配失败。」** 设备分配检查的是所选卡的空间；卸载需要对应实现和数据恢复流程。
+- **「权重装得下，服务就一定能启动。」** 试跑、缓存池、通信资源及录图都还会申请空间，加载后处理也可能出现临时副本。
+- **「把多卡容量加起来，就是任意一张卡可用的池。」** 本卡分配仍受本卡约束；并行切片决定哪些数据放哪张卡，映射也不消除远端访问代价。
 
-## 生产边界与防坑速查表
+## 冷启动预算与分配器配置配方（复制即跑）
 
-| 边界项 / 常见踩坑 | 触发条件与精确约束（`v0.30.0` 主基线） | 失败表现与工程处置 |
-| --- | --- | --- |
-| **标称 `64.00 GiB` vs OS 可见 `60.96 GiB`** | `acl.rt.get_mem_info` 返回值已扣除底层 `3.04 GiB` 系统预留，自动预算 `total × u` 乘的是 `60.96 GiB` | 手工容量核算切勿从 `60.96 GiB` 二次扣减预留，也不可拿宣传标称 `64 GB` 硬减权重 |
-| **`non_torch` 跨卡跳变与不可二次扣减** | 单卡 `TP=1` 约 `0.03 GiB`；扩至 `TP≥2` / `EP` / `DP` 后建组与通信缓冲落入 `non_torch_increase`（`0.43 ~ 0.55 GiB`） | 该项已由 `determine_available_memory` 自动扣除，容量规划不可重复扣减或全贴单一 HCCL 标签 |
-| **容器 `memory.high` 节流 vs `memory.max` 强杀与退出码 `137`** | `memory.high` 仅触发回收节流导致变慢；`memory.max` 才是硬上限；`docker kill` 同样返回 `137`，`memory.events.local` 计归属不代表本组超限 | 保留同次运行容器 ID、PID 与时间窗，联查内核 OOM 日志、上层 cgroup 与操作审计后再调预算 |
-| **`PYTORCH_NPU_ALLOC_CONF` 大小写与键冲突** | 配置值严格区分 `True` / `False`；与非默认 `max_split_size_mb` / `garbage_collection_threshold` 互斥；开启强化学习 `rl_config.enabled` 时平台主动移除 `expandable_segments` | 写错 `true` 或配冲突键会被底层分配器拒绝；启用 `sleep mode` 或强化学习场景按对应约束配置 |
-| **UVA 锁页映射双门禁与“可访问 ≠ 本卡容量”** | 须同时满足 `pinned_mem_register:True` 且避开 `triton-ascend` `3.2.1` / `3.2.2`；映射数据物理仍在主机 DRAM | 勿把锁页主机区或 MemFabric 远端池计入本卡 HBM 容量，跨总线读取仍受 PCIe / 互联带宽约束 |
-| **`VLLM_LOGGING_LEVEL=DEBUG` 每步热路径开销** | `DEBUG` 级别下 `execute_model()` 每步读取分配器计数并打日志，叠加图地址检查（`910B3` `TP=8` 实测 `TTFT +39.48%`） | 线上稳态服务与性能压测保持默认 `INFO` 级别，排障抓完采样立即关闭 `DEBUG` |
+主机与设备的双账隔离是默认执行路径的基础，无需额外开关；线上可控的两处核心入口分别是**预算比例 / 显式字节**与 **`PYTORCH_NPU_ALLOC_CONF` 设备分配器配置**。
 
-## 对照源码
+- **`PYTORCH_NPU_ALLOC_CONF` 三层默认规则**：该环境字符串在启动进程前由 `torch_npu` 缓存分配器读取（以逗号分隔 `key:value`，跨流提前复用及与 `max_split_size_mb`、睡眠模式的互斥详见[昇腾算子下发流水与运行时调优](ascend-runtime-and-tuning.md#pytorch_npu_alloc_conf跨流显存提前复用-vs-禁切大块)）。配套 `torch_npu` 构造默认关闭 `expandable_segments`；昇腾平台在有 `model_config` 且未启用 `sleep mode` 时，变量未设置即自动注入 `expandable_segments:True`；用户显式写 `expandable_segments:False` 时平台保留不覆写；已有其他项且不含 `max_split_size_mb`、`garbage_collection_threshold` 时平台追加 `expandable_segments:True`，含冲突键则不追加；启用强化学习 `rl_config.enabled` 时平台主动调 `_disable_expandable_segments()` 移除该项。修改已启动服务的外部 shell 环境不会重配内存池。
+- **自动预算 vs 显式字节**：`--gpu-memory-utilization`（`v0.30.0` 默认 `0.92`，`v0.32.0rc+` 新增设备中性别名 `device_memory_utilization`，`v0.34.0+` 改为可空解析，详见**上方版本切片**）按 `acl.rt.get_mem_info` 返回的 OS 可见总显存乘比例，启动时同步校验空闲量。显式指定 `--kv-cache-memory-bytes` 时，Worker 仍须跑完 `profile_run()` 准备模型，再跳过自动公式并叠加 KV 卸载与预算修剪（`_apply_kvpp_memory_budget`；`v0.34.0+` 另经多组缩放修正）。
 
-现场比较内存时，把加载后、试跑后、建池后、录图后与请求结束后的采样时点分开，并同时记录活动请求与空闲块。设备已用内存没有下降时，先按本页的池与引用区别判断，再沿[内存与容量排障](inference-troubleshooting.md#内存与容量先分清在哪个时点装不下)验证增长是否来自仍在使用的资源。
-
-### 怎么开
-
-**设备分配器的配置。** `PYTORCH_NPU_ALLOC_CONF` 是启动进程前设置的环境字符串，由 `torch_npu` 的缓存分配器读取；各项写成 `key:value`，用逗号分隔（计算流与通信流跨流提前复用及与 `max_split_size_mb`、睡眠模式的互斥机制详见[昇腾算子下发流水与运行时调优](ascend-runtime-and-tuning.md#pytorch_npu_alloc_conf跨流显存提前复用-vs-禁切大块)）。`expandable_segments:True` 让一段虚拟地址按需要增加物理页，减少批次尺寸略微变化时留下的零碎空间；它不增加 HBM 容量，也不代替上面的权重、激活与 KV 预算。
-
-要分清三层默认：配套 `torch_npu` `2.10.0.post2` 的构造默认是 `false`；Ascend 平台在有 `model_config` 且未启用 `sleep mode` 时，变量未设置便注入 `expandable_segments:True`；若用户已显式配置 `expandable_segments:False`，平台会保留原值而不会改回 `True`。已有其他项且不含 `max_split_size_mb`、`garbage_collection_threshold` 时，平台追加 `expandable_segments:True`；含这两个冲突键则不追加；当启用强化学习 `rl_config.enabled` 时，平台会主动调用 `_disable_expandable_segments()` 移除该项。不要把“变量已设置”误当成“平台绝不追加”。这些操作必须发生在分配器读取配置之前；修改正在运行服务的外部 shell 环境不会重配其内存池。
-
-主机／设备的区分是默认执行路径的基础，无需开关。`--gpu-memory-utilization`（`v0.30.0` 默认 `0.92`，名字里的 gpu 在此仍用于 NPU）按总设备内存取比例，启动时另检查空闲量。若显式指定 `kv_cache_memory_bytes`，Worker 仍会先跑 `profile_run()` 准备模型，但跳过自动预算公式，直接采用指定字节数并叠加 KV 卸载与预算修剪（`_apply_kvpp_memory_budget`）调整。卸载不是这个比例参数自动提供的功能。
-
-下图把本页放回冷启动显存流水线：Worker 是管理一张卡的执行进程；图捕获是把计算序列记录下来，供之后回放。代码名只标在需要定位的步骤。
+下图把本页显存扣减放回冷启动完整流水线（完整进程调用链见[请求调用链](request-call-chain.md)）：
 
 ```wiki-diagram
 file: device-memory-startup
 ```
 
-先完成设备初始化，才能查询本卡容量、建立快照；空闲检查不通过则停止启动。通过后建立通信环境与执行器、加载权重并测量，再从自动或显式预算分支汇合到缓存分配。图捕获受执行模式控制；完整进程调用链见[请求调用链](request-call-chain.md)，本图聚焦内存发生在哪一步。
+以下两条单条命令分别对应 `910B3` 稳态自动预算与显式 KV 字节预算（保持默认 `INFO` 日志避免 `DEBUG` 热路径税，生产使用请替换为实际模型路径）：
 
-### 会报什么错
+**配方 1：标准稳态启动（`u = 0.85` 留足录图余量 + 显式声明可扩展段）**
 
-分配器配置使用大小写敏感的 `True` / `False`；例如 `expandable_segments:true` 不是这里接受的拼写。未知键会报 `Unrecognized CachingAllocator option`。显式启用 `expandable_segments`，并同时设置非默认的 `max_split_size_mb` 或 `garbage_collection_threshold`，会被配套分配器拒绝；平台“不追加”的保护不会修复用户已经写出的冲突组合。地址预留能力检查失败还可能报运行时错误或回退告警，先查匹配的 `torch_npu`、CANN 与驱动，不把它归为 KV 块不够。
+```bash
+PYTORCH_NPU_ALLOC_CONF=expandable_segments:True vllm serve /models/Qwen3-8B \
+  --tensor-parallel-size 4 \
+  --gpu-memory-utilization 0.85
+```
 
-`Free memory on device ... is less than desired GPU memory utilization` 表示启动快照的空闲量低于请求份额：核对当前设备号、同卡其他进程及配置比例。`Error in memory profiling` 的对应断言则检查试跑前后空闲量关系；同时有其他进程释放显存会扰乱测量。两者检查的都是设备账。CANN 报错 `EL0004: Failed to allocate memory.`（`Memory_Allocation_Failure`，官方归因为可用内存不足）亦优先按内存与显存资源不足排查（须结合 `dmesg` / cgroup 与设备 HBM 日志区分主机内存还是设备显存，单凭 `EL0004` 不能直接判定驱动不兼容或断言设备 HBM 已耗尽）。
+**配方 2：多卡共享环境固定物理 KV 池字节数（跳过自动公式，仍跑试跑准备）**
 
-若应用没有来得及报错就退出，按上面的三步先查终止记录。确认要追主机内存后，再从平台找到故障进程所属的实际 cgroup 路径，连同上层一起读下面的文件。容器里可见的路径可能经过隔离，路径不明时由宿主机侧确认；不要拿另一容器或重建后的组代替。
+```bash
+PYTORCH_NPU_ALLOC_CONF=expandable_segments:True vllm serve /models/Qwen3-8B \
+  --tensor-parallel-size 4 \
+  --kv-cache-memory-bytes 34359738368
+```
 
-核对操作审计时，`docker kill` 默认向容器主进程发送 `SIGKILL`；使用 `--signal` 可以改发其他信号。因此，记录要包含实际命令、目标容器和执行时刻，不能仅凭脚本里出现了 `kill` 这个词就确认误杀。
+> 若切到睡眠模式（sleep mode），须按 [sleep mode 的分配器约束](sleep-mode.md#怎么开)配置，不能直接沿用 `expandable_segments:True`。上线前可用 [配置体检器](#/tools?tab=doctor) 校验显存与并行参数，或沿[内存与容量排障](inference-troubleshooting.md#内存与容量先分清在哪个时点装不下)按「加载后 / 试跑后 / 建池后 / 录图后 / 请求结束后」五个采样时点逐段对账。
+
+## 分配器报错与 cgroup v2 现场排查
+
+设备分配器配置严格区分大小写（须写 `True` / `False`，写 `expandable_segments:true` 会被拒收）；未知键报 `Unrecognized CachingAllocator option`；显式同时传 `expandable_segments:True` 与非默认 `max_split_size_mb` 或 `garbage_collection_threshold` 会被底层分配器拒绝（平台的「不追加」保护不会替用户修正已写出的冲突）。地址预留能力检查失败报运行时错或回退告警时，先查匹配的 `torch_npu`、CANN 与驱动，别归为 KV 块不够。
+
+- **三类设备显存报错**：`Free memory on device ... is less than desired GPU memory utilization` 表示启动快照空闲量低于请求份额（核对卡号、同卡进程与比例）；`Error in memory profiling` 断言检查试跑前后空闲量关系（同卡其他进程突然释放显存会扰乱测量）；CANN `EL0004: Failed to allocate memory.` 优先按可用内存/显存不足排查，须联查 `dmesg`、cgroup 与设备 HBM 日志，单凭 `EL0004` 不能直接断言驱动不兼容或 HBM 耗尽。
+- **日志单位陷阱**：加载日志 `Loading model weights took ... GB` 在源码中除以 $2^{30}$，数值实际是 **GiB**，切勿拿日志里的 GB 标签直接与十进制硬件标称相减。
+- **容器主机 cgroup v2 核查表**：确认追主机内存后，从宿主机确认故障进程所属的实际 cgroup 路径（含上层控制组），不要拿重建后的组代替；核对审计时记住 `docker kill` 默认发 `SIGKILL`（可用 `--signal` 改发其他信号），必须核对实际命令与执行时刻：
 
 | cgroup v2 记录 | 用来回答什么 | 不能单独证明什么 |
 |---|---|---|
@@ -253,19 +257,28 @@ file: device-memory-startup
 | `memory.events` / `memory.events.local` 的 `high`、`max`、`oom`、`oom_kill` 增量 | 分别看回收节流、触及硬边界、接近分配失败、进程被 OOM 终止 | `high` 增加不等于 OOM；`oom_kill` 增加不等于本组超限 |
 | `memory.stat` | 区分匿名内存、文件缓存、内核等占用，决定往哪里追 | 不能把模型文件大小或几个进程占用简单相加，当成本组完整账单 |
 
-`memory.events` 默认包含后代事件；`memory.events.local` 排除后代事件，**local 表示计数归属，不表示 OOM 起因一定在本组**。若挂载使用 `memory_localevents`，前者的统计范围也会改变，采集时要记录配置。上述计数和占用帮助缩小范围，最终仍与同一窗口的内核记录、操作事件对齐；缺日志时保留“原因未定”，不要靠单个数补出根因。
+`memory.events` 默认包含后代事件；`memory.events.local` 排除后代事件，**`local` 表示计数归属，不表示 OOM 起因一定在本组**（若挂载 `memory_localevents`，前者范围也会改变）。缺日志时保持「原因未定」，不要靠单个数补出根因。
 
-### 开销和什么时候别开
+## 生产边界与防坑速查表
 
-可扩展段需要管理虚拟地址与物理页映射，首次分配可能更慢；收益取决于实际分配形状和碎片情况。若切到睡眠模式（sleep mode）场景，按 [sleep mode 的分配器约束](sleep-mode.md#怎么开)处理，不能直接沿用 `expandable_segments:True`。
+按排查优先级从「容量核算误区」→「性能与分配器陷阱」→「启动与运行期硬拦截」排序：
 
-将数据常驻设备减少后续传输，但占用设备容量；卸载释放常驻空间，用到数据时要支付传输与同步成本。评估时分别测主机峰值、每卡峰值和传输时间。加载日志 `Loading model weights took ... GB` 在实现里用字节数除以 $2^{30}$，数值实际按 GiB 表示；不能拿日志标签的 GB 与十进制硬件规格直接相减。线上压测与稳态服务应保持默认 `INFO` 日志级别：开启 `VLLM_LOGGING_LEVEL=DEBUG` 会让 `worker.py` 在每步 `execute_model()` 中读取分配器计数 `memory_reserved()` / `memory_allocated()` 并打印日志，造成额外的每步 Host 日志开销。
+| 风险级别 | 边界项 / 常见踩坑 | 触发条件与精确约束（`v0.30.0` 主基线） | 失败表现与工程处置 |
+| --- | --- | --- | --- |
+| 容量误算 | **标称 `64.00 GiB` vs OS 可见 `60.96 GiB`** | `acl.rt.get_mem_info` 返回值已扣除底层 `3.04 GiB` 系统预留，自动预算 `total × u` 乘的是 `60.96 GiB` | 手工容量核算切勿从 `60.96 GiB` 二次扣减预留，也不可拿十进制 `64 GB` 硬减日志里的 `GB`（实为 GiB）权重 |
+| 容量误算 | **`non_torch` 跨卡跳变与不可二次扣减** | 单卡 `TP=1` 约 `0.03 GiB`；扩至 `TP≥2` / `EP` / `DP` 后建组与通信缓冲落入 `non_torch_increase`（`0.43 ~ 0.55 GiB`） | 该项已由 `determine_available_memory` 自动扣除，容量规划不可重复扣减或全贴单一 HCCL 标签 |
+| 性能退化 | **`VLLM_LOGGING_LEVEL=DEBUG` 每步热路径开销** | `DEBUG` 级别下 `execute_model()` 每步读取分配器计数并打日志，叠加图地址检查（`910B3` `TP=8` 实测 `TTFT +39.48%`） | 线上稳态服务与性能压测保持默认 `INFO` 级别，排障抓完采样立即关闭 `DEBUG` |
+| 误判归因 | **容器 `memory.high` 节流 vs `memory.max` 强杀与退出码 `137`** | `memory.high` 仅触发回收节流导致变慢；`memory.max` 才是硬上限；`docker kill` 同样返回 `137`，`memory.events.local` 计归属不代表本组超限 | 保留同次运行容器 ID、PID 与时间窗，联查内核 OOM 日志、上层 cgroup 与操作审计后再调预算 |
+| 误判归因 | **UVA 锁页映射双门禁与「可访问 ≠ 本卡容量」** | 须同时满足 `pinned_mem_register:True` 且避开 `triton-ascend` `3.2.1` / `3.2.2`；映射数据物理仍在主机 DRAM | 勿把锁页主机区或 MemFabric 远端池计入本卡 HBM 容量，跨总线读取仍受 PCIe / 互联带宽约束 |
+| 启动硬拦截 | **`PYTORCH_NPU_ALLOC_CONF` 大小写、键冲突与睡眠/RL 互斥** | 配置值严格区分 `True` / `False`；与非默认 `max_split_size_mb` / `garbage_collection_threshold` 互斥；`rl_config.enabled` 时平台主动移除 `expandable_segments` | 写错 `true` 或配冲突键会被分配器直接拒绝；启用 `sleep mode` 或强化学习按对应约束关闭可扩展段 |
+| 运行硬拦截 | **`EL0004` / 空闲不足 / `Error in memory profiling`** | 启动快照空闲低于 `total × u`、试跑期间同卡他进程释放显存扰乱断言，或主机/设备任一侧耗尽触发 `EL0004` | 联查设备空闲、`dmesg` 与 cgroup 账单分流主/设备侧，确保目标卡独占且 `u` 为录图留足 `1 − u` 余量 |
+
+## 对照源码
 
 ### 源码位置
 
+- **四版本演进对照**：`v0.30.0` → `v0.32.0rc`（新增 `device_memory_utilization` 设备中性别名、`patch_uva.py` 上移至 `patch/worker/`）→ `v0.34.0`（`gpu_memory_utilization` 改为 `float | None`、显式 `kv_cache_memory_bytes` 分支叠加 `_scale_kv_cache_memory_for_multi_group` 多组缩放）→ `main` 的逐项变化见**上方版本切片**。
 - **CANN 运行时与容器主机内存文档**：`aclrtGetMemInfo` 返回设备空闲与总字节（不支持 HBM 时转查 DDR）[S1]；`aclrtHostRegister` 映射主机地址给设备访问 [S2]；`MemFabric` 跨机内存映射实践 [S3]；CANN 9.2.0 驱动错误码 `EL0004`（`Memory_Allocation_Failure`）[S8]；Linux cgroup v2、Docker 退出码 137 / `docker kill` 与 Kubernetes 内存约束见 [S4][S5][S6]。
 - **`torch_npu` 缓存分配器配置**：`PYTORCH_NPU_ALLOC_CONF` 键解析、大小写敏感及 `expandable_segments` 与 `max_split_size_mb` / `garbage_collection_threshold` 冲突拒启固定在 `torch_npu 8751b36d` [C7]。
-- **`v0.30.0` 基线显存预算、试跑与平台注入**：`CacheConfig.gpu_memory_utilization`（默认 `0.92`）[C9]；上游 `mem_utils.py` 按 `after_profile - before_create` 计算 `non_torch_increase` [C10]；`NPUPlatform._set_pytorch_npu_alloc_env` 注入逻辑 [C11]，以及强化学习模式主动清理 `_disable_expandable_segments` [C16]；`NPUWorker.determine_available_memory`（含 `torch_peak_increase` 图捕获前覆写与显式预算分支）、`DEBUG` 每步 `log_memory_stats` 及权重按 $2^{30}$ 报 GiB 见 [C12][C13][C14]；V2 路径 `is_uva_available()` 校验 `pinned_mem_register:True` 与 `triton-ascend` 版本见 [C15]。
-- **真机实测与推导边界**：`Ascend 910B3` 真机 `60.96 GiB` OS 可见基数（与标称 `64.00 GiB` 差 `3.04 GiB`）、`TP=1..8` / MoE `non_torch` 跳变（`0.03 → 0.43 ~ 0.55 GiB`）与 `DEBUG` 热路径 `TTFT` 对照见 [M17][M18]；单卡 `64 GiB` `Qwen3-8B`（`15.25 GiB` 权重、`2.74 GiB` 试跑、`40.88 GiB / 2,324` 可用块）为标准教学示意算例 [D][A]。
-
-**待核：** `Ascend 910B3`（`v0.30.0`）单卡与八卡的 OS 可见容量、`non_torch` 与录图对账已由实测快照固化，其中 `3.04 GiB` 底层预留在驱动、固件与页表间的子项占比无独立运行时计数器；两份 CANN 官方接口文档分别适用 `9.0.0-beta.1` 和 `9.1.0`，不构成已验证组合，`MemFabric` 现行支持仍须按部署版本核对 [I]。
+- **`v0.30.0` 基线显存预算、试跑与平台注入**：`CacheConfig.gpu_memory_utilization`（默认 `0.92`）[C9]；上游 `mem_utils.py` 按 `after_profile - before_create` 计算 `non_torch_increase` [C10]；`NPUPlatform._set_pytorch_npu_alloc_env` 注入逻辑 [C11] 与强化学习模式主动清理 `_disable_expandable_segments` [C16]；`NPUWorker.determine_available_memory`（含 `torch_peak_increase` 图捕获前覆写与显式预算分支）、`DEBUG` 每步 `log_memory_stats` 及权重按 $2^{30}$ 报 GiB 见 [C12][C13][C14]；V2 路径 `is_uva_available()` 校验 `pinned_mem_register:True` 与 `triton-ascend` 版本见 [C15]。
+- **真机实测、推导与待核边界**：`Ascend 910B3` 真机 `60.96 GiB` OS 可见基数（与标称 `64.00 GiB` 差 `3.04 GiB`）、`TP=1..8` / MoE `non_torch` 跳变（`0.03 → 0.43 ~ 0.55 GiB`）与 `DEBUG` 热路径 `TTFT` 对照见 [M17][M18]；单卡 `64 GiB` `Qwen3-8B`（`15.25 GiB` 权重、`2.74 GiB` 试跑、`40.88 GiB / 2,324` 可用块）为标准教学示意与公式推导算例 [D][A]。**待核边界**：`3.04 GiB` 底层预留在驱动、固件与页表间的子项占比无独立运行时计数器；两份 CANN 官方接口文档分别适用 `9.0.0-beta.1` 和 `9.1.0`，不构成已验证组合，`MemFabric` 现行支持仍须按部署版本核对 [I]。

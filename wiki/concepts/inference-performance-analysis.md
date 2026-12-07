@@ -5,6 +5,8 @@ type: concept
 origin: direct
 legacyAnchors:
   放到-glm-双机模型的简化边界在哪里: 量化、专家分布和批次补齐怎样改变算账
+  怎么开: 采集与监控开箱配方
+  源码位置与口径核验: 源码位置
 summary: 从关键路径与屋顶线（Roofline）算术强度出发，用 msprof、torch_npu.profiler 与 MindStudio Insight 时间轴解剖主机下发、算力、显存带宽与跨卡通信四类气泡，对齐 TTFT/TTFB/TTFC 边界与 Prometheus/OTLP 监控口径。
 aliases:
   - 性能模型
@@ -49,7 +51,7 @@ sources:
   - 'https://docs.vllm.ai/en/latest/usage/metrics/'
   - 'https://github.com/prometheus/docs/blob/cc0672badce86173b9afaa95a59904576bcd6d6a/docs/practices/histograms.md'
   - 'https://github.com/prometheus/client_python/blob/e2f2bf9dcb49b8e8c0bc7fc089ff550edd9d286d/docs/content/multiprocess/_index.md'
-  - 'raw:sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md#L294-L703'
+  - 'raw:sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md#L260-L950'
   - 'vllm@ced6857a:vllm/v1/engine/core.py#L630-L715'
   - 'vllm-ascend@c09d3e20:vllm_ascend/worker/worker.py#L1230-L1260'
   - 'vllm-ascend@c09d3e20:vllm_ascend/profiler/torch_npu_profiler.py#L29-L74'
@@ -80,7 +82,7 @@ verified:
   - releases/v0.30.0
 evidence: I
 contradicts: []
-updated: '2026-12-03'
+updated: '2026-12-07'
 ---
 
 **性能分析要回答的其实只有一个朴素问题：此时此刻，计算卡到底在埋头算数，还是在干等别人把活递过来？** 很多团队看到接口慢，第一反应就是换更快的算子、加更多计算卡，结果折腾完一整周，用户体感耗时纹丝不动——原因往往是真正拖住整条流水线的那道关卡，压根不在算力上。
@@ -146,7 +148,7 @@ $$I_{\text{weight}}(T) = \frac{2 \times T \times 4096 \times 4096}{4096 \times 4
 
 看时间轴时，有两个**新手最容易踩的同步错觉**：第一，**主机（运行 Python 调度与输入准备的 CPU）把算子放进任务下发队列并立刻返回，绝不等于计算卡（NPU）已经开始算了**——卡上的执行流前面可能还排着上一批算子，或者正等着跨流事件解锁（队列与流依赖机制见[昇腾运行时与调优](ascend-runtime-and-tuning.md)）。第二，在异步批次队列（`step_with_batch_queue`）路径下，只要队列还没满、没有阻塞等待采样，引擎调用本身就会提前返回去准备下一批——因此测量时必须把**调用返回时刻、批次结果就绪时刻、请求交付完成时刻**分开记账。
 
-看下面这张教学示意时间线：一次矩阵计算从 `0 ms` 跑到 `6 ms`，另一条通信流在 `3–8 ms` 搬运之前早已备好的独立数据，不依赖本次矩阵乘的输出。下一段计算必须等两者都结束，所以最早在 `8 ms` 开工：
+下面这张多轨剖析与关键路径蓝图把两件事摆在同一视野里：上半幅按 **MindStudio Insight 五条时间轨**（Host Python → CANN ACL → Task Queue → NPU AI Core → HCCL 通信流）解剖“主机已入队 ≠ 卡上算完”以及主机下发气泡、整池 `Slice` 搬运与串行通信三类典型空泡；下半幅用 `0–8 ms` 同比例时间尺演示关键路径重叠——一次本卡计算从 `0 ms` 跑到 `6 ms`，另一条通信流在 `3–8 ms` 搬运独立备妥的数据，下一段计算必须等两者都结束、最早在 `8 ms` 开工：
 
 ```wiki-diagram
 file: inference-analysis-critical-path
@@ -157,7 +159,7 @@ file: inference-analysis-critical-path
 这套“算子流量 + 关键路径重叠”视角，能直接照出真实真机上的隐蔽坑点。取自[Ascend 910B3 真机实测基线](../sources/ascend-910b3-measured-baseline.md)的同一组 `v0.30.0` Profiler 快照里，就有两个极具教学价值的真实标本：
 
 - **切卡反而变慢的通信反噬**：单卡执行 `M=2048, K=4096, N=4096` 的 BF16 `MatMulV3` 耗时 **`256.61 µs`**，此时片上矩阵算力利用率 `aic_mac_ratio` 高达 `95.4%`、HBM 搬运流水线 `aic_mte2_ratio` 达 `82.4%`，算和搬高度重叠。切到四卡张量并行（`TP=4`）后，单卡矩阵计算确实缩到 **`70.57 µs`**（省了约 `186 µs`），可紧随其后的串行跨卡归约 `hcom_allReduce_` 吃掉了 **`522.66 ~ 525.10 µs`**（零重叠，串行总长 **`593.23 ~ 595.67 µs`**），关键路径反而拉长了一倍多。
-- **被整池拷贝吞掉的 Decode 时间**：在同机 `Qwen3-8B` Eager Decode 捕获步中，非连续共享 KV 视图触发了一次整池切片搬运 `aclnnContiguous_SliceAiCore_Slice`，单步耗掉 **`46.16 ms`**，占整步设备算子总耗时的 **`62.220%`**；而真正算注意力的 `FusedInferAttentionScore` 全步跑了 `108` 次，累计却只有 **`2.356 ms`**。不翻时间线和算子明细，很容易白费力气去折腾注意力算子。
+- **被整池拷贝吞掉的 Decode 时间**：在同机 `Qwen3-8B`（36 层）Eager 3 步采样（1 步 Prefill + 2 步 Decode）中，非连续共享 KV 视图在每个 Decode 步触发 `72` 次整池切片搬运 `aclnnContiguous_SliceAiCore_Slice`（每步耗掉 **`46.16 ms`**，2 个 Decode 步共 `144` 次、`92.31 ms`，占 3 步设备算子总耗时的 **`62.220%`**）；而真正算注意力的 `FusedInferAttentionScore` 在 3 步中累计跑了 `108` 次（`36 × 3`），总计却只有 **`2.356 ms`**。不翻时间线和算子明细，很容易白费力气去折腾注意力算子。需要说明的是，线上 `FULL` 静态图模式下的设备 kernel 剖析时间线，以及 `torch_npu.profiler`、`msprof`、`msserviceprofiler` 各自开启时的额外开销占比，目前均暂无本站 `Ascend 910B3` 真机实测数据。
 
 多卡排查还有一条铁规矩：**rank** 是分布式进程编号，同一步跨越多个 rank 时，如果某一张卡迟到，其他所有早到的卡在时间线上都会显示出一段很长的“通信耗时”——那其实是在原地干等迟到者！先比对各卡进入通信前的本地负载与就绪时刻；只有确认全员同时到达后交换依然慢，再去查网络拓扑与链路。跨机比对前务必先校时，时钟误差大于待测差异时只比本机时长与因果先后。
 
@@ -245,44 +247,30 @@ file: inference-performance-analysis-fig-metrics-lifecycle
 2. **MoE 专家触达行数不等于整批总 token 数**：混合专家模型每个 token 只激活少数几个专家，整批虽然塞进了 `512` 个 token，单个冷门专家实际只分到几个 token（瞬间跌回访存受限），而热门专家所在卡则可能严重超时变成拖慢全组的慢卡。请求分流与专家负载是两层独立问题，分别查[DP 请求路由](dp-request-routing.md)与[专家负载均衡 EPLB](eplb.md)。
 3. **静态图补齐与多词投机验证必须分账**：昇腾图模式（ACLGraph）为了命中预捕获档位会把输入向上补齐空行，多词元预测（MTP）每步会同时送验多个候选 token。对账时必须分开记录**真实有效 token 数、补齐后执行尺寸、本步送验候选数与实际接受数**；此外单步只算 `1` 个位置也未必是 Decode（例如 PD 分离交接时的单 token 提示词块），须结合提示词进度判别阶段。关于跨 DP 组对齐、7 档整图选档与异构双机实录，可回看[多请求协同](concurrent-requests.md)与[GLM 昇腾执行层分册](glm-5-3-flash-ascend-runtime.md)。
 
-## 生产边界与防坑速查表
+## 采集与监控开箱配方
 
-| 现场常见误解或踩坑现象 | 真实根因与代码边界 | 正确排查与处置动作 |
-| --- | --- | --- |
-| **“单卡利用率很高，说明已经逼近极限”** | 利用率只反映忙碌表象，可能大量消耗在等数据、静态图补齐空行或整池非连续拷贝上 | 用 `torch_npu.profiler` 对照 `aic_mac_ratio`、`aic_mte2_ratio` 与算子明细，拆分有效算力与无效搬运 |
-| **“显存还剩一半，肯定不是内存瓶颈”** | 显存容量回答“放不放得下”，HBM 带宽回答“搬得够不够快”，二者独立 | 小批 Decode 核查算术强度、有效并发宽度、历史 KV 长度与量化位宽 |
-| **“通信区间很长，该换更快的网卡”** | 多卡集合通信里包含早到卡干等迟到卡（Straggler）的时间，并非一定是网络慢 | 在 MindStudio Insight 对比全部 rank 进入通信的到达时刻，先排除 DP 偏斜、MoE 热点或 CPU 抖动 |
-| **“某个核心算子提速一倍，服务就会快一倍”** | 只有落在关键路径上的阶段才会直接缩短端到端等待，且原瓶颈消除后常出现新瓶颈 | 先在时间轴确认该算子占关键路径的比例，改完后必须关掉采集做同口径压测验收 |
-| **调 `/start_profile` 返回 `404 Not Found`** | 启动服务时未配置非空的 `--profiler-config`（旧环境变量 `VLLM_TORCH_PROFILER_DIR` 已弃用），路由根本未注册 | 启动命令补齐 `--profiler-config`，确认与 `additional_config.msmonitor_use_daemon` 不同时开启 |
-| **开启 `torch_profiler_with_stack=true` 后延迟畸高** | 昇腾 `TorchNPUProfilerWrapper` 将该选项映射为 `with_modules`（显式关闭 `with_stack`），仍会带来明显采集开销 | 日常定位保持 `"torch_profiler_with_stack": false`，且正式基准测试前务必彻底关闭采集 |
-| **PD 分离集群只向代理发了一次 `/start_profile`** | 普通 PD 负载均衡代理不会转发剖析端点（仅 EPD layerwise 示例代理支持广播） | 在 Prefill 与 Decode 实例各自配置独立输出目录，分别直连两端的 HTTP 端口启停采集并对齐时钟 |
-| **为了清日志噪声加了 `--disable-log-stats`，结果 Prometheus 引擎指标全停更** | 无自定义统计插件时，`disable_log_stats=true` 会跳过构造 `StatLoggerManager`，连带停掉默认 Prometheus 引擎收集器；且开启 OTLP 请求 span 时会在输出统计断言处失败 | 想降日志噪声请调 `VLLM_LOGGING_LEVEL` 或拉长 `VLLM_LOG_STATS_INTERVAL`，不要滥用 `--disable-log-stats` |
-| **离线调用 `llm.get_metrics()` 报 `AssertionError: Stat logging disabled`** | 离线 `LLM` 省略参数时默认将 `disable_log_stats` 设为 `true` | 必须在构造 `LLM(..., disable_log_stats=False)` 时显式开启，仅调高日志级别无效 |
-| **同时设 `VLLM_CONFIGURE_LOGGING=0` 与 `VLLM_LOGGING_CONFIG_PATH` 启动报错** | 两者语义矛盾，日志初始化直接抛出 `RuntimeError`；环境布尔值须填 `0`/`1`，非正间隔回退 `10s` | 宿主管日志时只设 `VLLM_CONFIGURE_LOGGING=0` 并取消配置文件路径；JSON 自定义时以文件内级别为准 |
-| **`--kv-cache-metrics-sample 0` 启动校验失败，或高抽样拖慢服务** | 抽样率硬校验为 `(0, 1]` 区间，停用应关闭整个 `--kv-cache-metrics`；过高抽样与 `DEBUG` 日志会加重主机负担 | 保持默认 `0.01`（1% 分配抽样），切勿为每条请求创建长期 Prometheus 标签（请求 ID 留给 OTLP span） |
-| **多 API Server 重启后 `/metrics` 计数混入脏数据，或合并日志掩盖单组拥塞** | 多前端依赖 `PROMETHEUS_MULTIPROC_DIR` 聚合；`--aggregate-engine-logging` 会把多引擎 KV 占用做算术平均（如 `80%` 与 `20%` 均成 `50%`），且多 API Server 会禁用默认周期文字统计 | 自指定多进程目录须在重启前清空，避免重复抓取同一聚合副本；查 DP 倾斜优先看分 `engine` 指标 |
+### 1. 设备算子与多轨时间轴采集（`torch_npu.profiler` / `msprof` / `msserviceprofiler`）
 
-## 对照源码
-
-### 怎么开
-
-**1. 设备算子与多轨时间轴采集（`torch_npu.profiler` / `msprof` / `msserviceprofiler`）。** 先按问题选工具：查设备算子、片上流水线占比与 CPU/NPU 气泡用内置 Ascend PyTorch Profiler（`torch_npu.profiler`）；单算子底层微秒体检用 CANN 自带的 `msprof op`；补齐服务框架请求/批次/KV 缓存关联用 `msserviceprofiler`。在 `v0.30.0` 下，将以下参数合入 `vllm serve` 启动命令（关闭 `torch_profiler_with_stack` 以压低采集扰动）[S2][C9]：
+先按定位目标选工具：查设备算子、片上流水线占比与 CPU/NPU 气泡用内置 Ascend PyTorch Profiler（`torch_npu.profiler`）；单算子底层微秒体检用 CANN 自带的 `msprof op`；补齐服务框架请求/批次/KV 缓存关联用 `msserviceprofiler`。在 `v0.30.0` 下，直接用下面这条单命令起服（关闭 `torch_profiler_with_stack` 压低采集扰动；旧环境变量 `VLLM_TORCH_PROFILER_DIR` 在 `v0.30.0` 起已移除，须用 `--profiler-config`）：
 
 ```bash
---profiler-config '{"profiler":"torch","torch_profiler_dir":"/data/profile","torch_profiler_with_stack":false}'
+vllm serve Qwen/Qwen3-8B \
+  --tensor-parallel-size 2 \
+  --profiler-config '{"profiler":"torch","torch_profiler_dir":"/data/profile","torch_profiler_with_stack":false}'
 ```
 
-服务稳定后按短窗口触发启停（地址与端口替换为实际实例；PD 分离需分别请求 P 与 D 各自端口并配置不同目录，停止后逐一核对每个 rank 产物完整）[S2][C10]：
+服务稳定后按短窗口触发启停（地址与端口替换为实际实例；PD 分离须分别请求 P 与 D 各自端口并配置不同目录，停止后核对每个 rank 产物完整；`v0.34.0+` 支持在 `/start_profile` 请求体中传 `delay_iterations` 与 `max_iterations` 精确控步，详见上方版本切片）：
 
 ```bash
 curl -X POST http://127.0.0.1:8000/start_profile
-# 在此短窗口内发送目标慢请求或稳定负载
 curl -X POST http://127.0.0.1:8000/stop_profile
 ```
 
-随后对生成的 `*ascend_pt` 目录调用 `torch_npu.profiler.profiler.analyse("<dir>")` 解析，在 `ASCEND_PROFILER_OUTPUT/` 下得到 `trace_view.json`（拖入 **MindStudio Insight** 查看多轨时间轴与气泡）、`kernel_details.csv`、`operator_details.csv`、`op_statistic.csv` 与 `step_trace_time.csv` [S2]。若需服务框架函数事件，安装配套 `msserviceprofiler` 后设置 `SERVICE_PROF_CONFIG_PATH`（自定义符号用 `PROFILING_SYMBOLS_PATH`，改符号表须重启，运行中改配置 `enable` 为 `1` 即开采），结束后执行 `msserviceprofiler parse --input-path=/path/to/run --output-path=/path/to/output` 查看 `request.csv`、`batch.csv`、`kvcache.csv` 与 `chrome_tracing.json`（缺域或符号不匹配会丢记录，切勿把空白当设备停工）[S2]。
+随后对生成的 `*ascend_pt` 目录调用 `torch_npu.profiler.profiler.analyse("<dir>")` 解析，在 `ASCEND_PROFILER_OUTPUT/` 下得到 `trace_view.json`（拖入 **MindStudio Insight** 查看五轨时间轴与气泡）、`kernel_details.csv`、`operator_details.csv`、`op_statistic.csv` 与 `step_trace_time.csv`。若需服务框架函数事件，安装配套 `msserviceprofiler` 后设置 `SERVICE_PROF_CONFIG_PATH`（自定义符号用 `PROFILING_SYMBOLS_PATH`，改符号表须重启，运行中改配置 `enable` 为 `1` 即开采），结束后执行 `msserviceprofiler parse --input-path=/path/to/run --output-path=/path/to/output` 查看 `request.csv`、`batch.csv`、`kvcache.csv` 与 `chrome_tracing.json`（缺域或符号不匹配会丢记录，切勿把空白当设备停工）。
 
-**2. 在线六项日志与统计开关。** 以下六项均为启动配置而非请求 JSON 字段（请求正文与 Uvicorn 设置另见[API Server 入口](api-server-entry.md#怎么开)）[C11][C12]：
+### 2. 在线六项日志与统计开关
+
+以下六项均为启动配置而非请求 JSON 字段（请求正文与 Uvicorn 设置另见[API Server 入口](api-server-entry.md#怎么开)）：
 
 | 入口 | 默认值 | 生效范围与关键边界 |
 | --- | --- | --- |
@@ -293,7 +281,9 @@ curl -X POST http://127.0.0.1:8000/stop_profile
 | `VLLM_LOG_STATS_INTERVAL`（环境变量） | `10.0` 秒 | 周期打印间隔（`float`，须为有限正数，非正数回退 `10.0` 秒），不控制 Prometheus 抓取周期 |
 | `--aggregate-engine-logging` | `false` | `false` 按所管 `EngineCore` 分开打印；`true` 合并显示（请求数相加、KV 占用算术平均），不改变路由与 Prometheus 标签 |
 
-**3. 离线 `LLM.get_metrics()` 快照。** 必须在创建离线 `LLM` 时传入 `disable_log_stats=False`，待本轮 `generate()` 返回后从当前进程 Prometheus 注册表取快照并自行计算两次差分与时间窗[C16]：
+### 3. 离线 `LLM.get_metrics()` 快照
+
+必须在创建离线 `LLM` 时传入 `disable_log_stats=False`，待本轮 `generate()` 返回后从当前进程 Prometheus 注册表取快照并自行计算两次差分与时间窗：
 
 ```python
 snapshot = llm.get_metrics()
@@ -301,7 +291,9 @@ for metric in snapshot:
     print(metric)  # 按类型读取 Gauge/Counter 的 value、Histogram 的 sum/count/buckets 或 Vector 的 values
 ```
 
-**4. Prometheus `/metrics` 常用指标与 PromQL 查询。** 先用 `curl http://127.0.0.1:8000/metrics` 核对实际 `HELP`、`TYPE` 与标签（默认抓取配置与 Grafana 模板见官方文档；注意示例里 `scrape_interval=5s` 非 vLLM 打印间隔，且官方模板部分面板直接对 `sum` 求 `rate`，不能误读为请求均值）[S3][C13]：
+### 4. Prometheus `/metrics` 常用指标与 PromQL 查询
+
+先用 `curl http://127.0.0.1:8000/metrics` 核对实际 `HELP`、`TYPE` 与标签（默认抓取配置与 Grafana 模板见官方文档；注意示例里 `scrape_interval=5s` 非 vLLM 打印间隔，且官方模板部分面板直接对 `sum` 求 `rate`，不能误读为请求均值）：
 
 | 指标名（省略 `vllm:` 前缀） | 类型与单位 | 读数边界 |
 | --- | --- | --- |
@@ -326,22 +318,44 @@ sum by (instance, model_name, engine) (rate(vllm:request_queue_time_seconds_sum{
 histogram_quantile(0.95, sum by (instance, model_name, engine, le) (rate(vllm:time_to_first_token_seconds_bucket{job="vllm"}[5m])))
 ```
 
-多 API Server 启动时通过 `PROMETHEUS_MULTIPROC_DIR` 聚合多前端统计（与 TP/EP 卡数无关）；若自行指定该目录，须在下次启动前清空，并避免多个前端暴露同一聚合目录时重复累加[S5]。
+多 API Server 启动时通过 `PROMETHEUS_MULTIPROC_DIR` 聚合多前端统计（与 TP/EP 卡数无关）；若自行指定该目录，须在下次启动前清空，并避免多个前端暴露同一聚合目录时重复累加。
 
-**5. KV 块保留时间抽样与 OpenTelemetry 请求追踪。** 以下选项均要求保持默认统计开启（不可配 `--disable-log-stats`）；OTLP 默认协议为 `grpc`（`4317`），切 HTTP 须显式设 `http/protobuf`（`4318`），仅设 `--collect-detailed-traces` 而漏配 `--otlp-traces-endpoint` 会触发启动校验报错（且基础请求 span 不覆盖 NPU 逐算子耗时）[S3][C15]：
+### 5. KV 块保留时间抽样与 OpenTelemetry 请求追踪
+
+以下选项均要求保持默认统计开启（不可配 `--disable-log-stats`）；OTLP 默认协议为 `grpc`（`4317`），切 HTTP 须显式设 `http/protobuf`（`4318`），仅设 `--collect-detailed-traces` 而漏配 `--otlp-traces-endpoint` 会触发启动校验报错（基础请求 span 不覆盖 NPU 逐算子耗时）：
 
 ```bash
-# KV 块按 1% 分配抽样记录保留时间（抽样率须落在 (0, 1]）
---kv-cache-metrics --kv-cache-metrics-sample 0.01
-
-# OpenTelemetry HTTP/protobuf 请求 span 上报
 export OTEL_EXPORTER_OTLP_TRACES_PROTOCOL=http/protobuf
---otlp-traces-endpoint http://127.0.0.1:4318/v1/traces
+vllm serve Qwen/Qwen3-8B \
+  --kv-cache-metrics \
+  --kv-cache-metrics-sample 0.01 \
+  --otlp-traces-endpoint http://127.0.0.1:4318/v1/traces
 ```
 
-### 源码位置与口径核验
+## 生产边界与防坑速查表
 
-- **Roofline 模型与实测基线**：Roofline 算力/带宽上限模型见 Berkeley Lab 原作者说明[S1]；`Ascend 910B3` 单卡 `MatMulV3`（`256.61 µs`，`aic_mac_ratio 95.4%`、`aic_mte2_ratio 82.4%`）、`TP=4` 串行 `hcom_allReduce_`（`522.66 ~ 525.10 µs`）及 `Qwen3-8B` Eager Decode 整池 `aclnnContiguous_SliceAiCore_Slice`（`46.16 ms`，`62.220%`）与 `FusedInferAttentionScore`（`108` 次、`2.356 ms`）取自本地固化实测快照[S6]。
-- **批次队列与昇腾剖析器**：`EngineCore.step_with_batch_queue` 异步批次队列提前返回路径见 `core.py`[C7]；`v0.30.0` 主基线昇腾 `NPUWorker.profile` 惰性初始化与 `TorchNPUProfilerWrapper`（`ProfilerLevel.Level1`、`AiCMetrics.PipeUtilization`、`with_modules` 映射与 `msmonitor_use_daemon` 互斥校验）见 `worker.py` 与 `torch_npu_profiler.py`[C8]（四版本演进由文末版本切片补充）。
-- **监控直方图与 KV 块生命周期**：累积桶聚合与分位数插值规范见 Prometheus 官方直方图实践[S4]；被抽中 KV 块的 `BlockMetricsState`（`deque(maxlen=4)`、淘汰时发布 `Lifetime / Idle / ReuseGaps`）与 `KVCacheMetricsCollector` 实现见 `kv_cache_metrics.py`[C14]。
-- **口径说明**：文中 `4096×4096` 矩阵、教学芯片 `100 TFLOP/s` 与 `1 TB/s`、`0–6 ms / 3–8 ms` 重叠、Rank 0/1 `450/600/620 ms`、Counter `100→140` 与 KV 块 `0→2→5→9 s` 为教学假设[A]，对应算术强度、时间下界与生命周期时长为静态推导[D]；四象限归因流程与可证伪实验表为本站教学编排[I]。
+| 现场常见误解或踩坑现象 | 真实根因与代码边界 | 正确排查与处置动作 |
+| --- | --- | --- |
+| **“单卡利用率很高，说明已经逼近极限”** | 利用率只反映忙碌表象，可能大量消耗在等数据、静态图补齐空行或整池非连续拷贝上 | 用 `torch_npu.profiler` 对照 `aic_mac_ratio`、`aic_mte2_ratio` 与算子明细，拆分有效算力与无效搬运 |
+| **“显存还剩一半，肯定不是内存瓶颈”** | 显存容量回答“放不放得下”，HBM 带宽回答“搬得够不够快”，二者独立 | 小批 Decode 核查算术强度、有效并发宽度、历史 KV 长度与量化位宽 |
+| **“通信区间很长，该换更快的网卡”** | 多卡集合通信里包含早到卡干等迟到卡（Straggler）的时间，并非一定是网络慢 | 在 MindStudio Insight 对比全部 rank 进入通信的到达时刻，先排除 DP 偏斜、MoE 热点或 CPU 抖动 |
+| **“某个核心算子提速一倍，服务就会快一倍”** | 只有落在关键路径上的阶段才会直接缩短端到端等待，且原瓶颈消除后常出现新瓶颈 | 先在时间轴确认该算子占关键路径的比例，改完后必须关掉采集做同口径压测验收 |
+| **调 `/start_profile` 返回 `404 Not Found`** | 启动服务时未配置非空的 `--profiler-config`（旧环境变量 `VLLM_TORCH_PROFILER_DIR` 在 `v0.30.0` 起已移除），路由根本未注册 | 启动命令补齐 `--profiler-config`，确认与 `additional_config.msmonitor_use_daemon` 不同时开启 |
+| **开启 `torch_profiler_with_stack=true` 后延迟畸高** | 昇腾 `TorchNPUProfilerWrapper` 将该选项映射为 `with_modules`（显式关闭 `with_stack`），仍会带来明显采集开销 | 日常定位保持 `"torch_profiler_with_stack": false`，且正式基准测试前务必彻底关闭采集 |
+| **PD 分离集群只向代理发了一次 `/start_profile`** | 普通 PD 负载均衡代理不会转发剖析端点（仅 EPD layerwise 示例代理支持广播） | 在 Prefill 与 Decode 实例各自配置独立输出目录，分别直连两端的 HTTP 端口启停采集并对齐时钟 |
+| **为了清日志噪声加了 `--disable-log-stats`，结果 Prometheus 引擎指标全停更** | 无自定义统计插件时，`disable_log_stats=true` 会跳过构造 `StatLoggerManager`，连带停掉默认 Prometheus 引擎收集器；且开启 OTLP 请求 span 时会在输出统计断言处失败 | 想降日志噪声请调 `VLLM_LOGGING_LEVEL` 或拉长 `VLLM_LOG_STATS_INTERVAL`，不要滥用 `--disable-log-stats` |
+| **离线调用 `llm.get_metrics()` 报 `AssertionError: Stat logging disabled`** | 离线 `LLM` 省略参数时默认将 `disable_log_stats` 设为 `true` | 必须在构造 `LLM(..., disable_log_stats=False)` 时显式开启，仅调高日志级别无效 |
+| **同时设 `VLLM_CONFIGURE_LOGGING=0` 与 `VLLM_LOGGING_CONFIG_PATH` 启动报错** | 两者语义矛盾，日志初始化直接抛出 `RuntimeError`；环境布尔值须填 `0`/`1`，非正间隔回退 `10s` | 宿主管日志时只设 `VLLM_CONFIGURE_LOGGING=0` 并取消配置文件路径；JSON 自定义时以文件内级别为准 |
+| **`--kv-cache-metrics-sample 0` 启动校验失败，或高抽样拖慢服务** | 抽样率硬校验为 `(0, 1]` 区间，停用应关闭整个 `--kv-cache-metrics`；过高抽样与 `DEBUG` 日志会加重主机负担 | 保持默认 `0.01`（1% 分配抽样），切勿为每条请求创建长期 Prometheus 标签（请求 ID 留给 OTLP span） |
+| **多 API Server 重启后 `/metrics` 计数混入脏数据，或合并日志掩盖单组拥塞** | 多前端依赖 `PROMETHEUS_MULTIPROC_DIR` 聚合；`--aggregate-engine-logging` 会把多引擎 KV 占用做算术平均（如 `80%` 与 `20%` 均成 `50%`），且多 API Server 会禁用默认周期文字统计 | 自指定多进程目录须在重启前清空，避免重复抓取同一聚合副本；查 DP 倾斜优先看分 `engine` 指标 |
+
+## 对照源码
+
+### 源码位置
+
+本节汇总 `v0.30.0` 主基线（`vllm@ced6857a` + `vllm-ascend@c09d3e20`）中对应多轨剖析器、日志统计开关、Prometheus 直方图与 KV 块抽样的源码与真机锚点（`v0.30.0` 到 `main` 的 `custom_histogram_buckets`、`StartProfileRequest` 与 `delay_iterations`/`max_iterations` 演进见上方版本切片）：
+
+- **Roofline 模型、服务剖析文档与 910B3 真机快照**：Roofline 算力/带宽上限模型见 Berkeley Lab 原作者说明[S1]；昇腾服务剖析与 `msserviceprofiler` 流程见官方剖析指南[S2]；Prometheus / OTLP 指标接口与默认抓取模板见官方指标文档[S3]、直方图聚合实践[S4]与多进程目录规范[S5]；`Ascend 910B3` 单卡 `MatMulV3`（`256.61 µs`，`aic_mac_ratio 95.4%`、`aic_mte2_ratio 82.4%`）、`TP=4` 串行 `hcom_allReduce_`（`522.66 ~ 525.10 µs`）及 `Qwen3-8B` Eager 3 步采样整池 `aclnnContiguous_SliceAiCore_Slice`（每 Decode 步 `72` 次、`46.16 ms`，2 步共 `144` 次、`92.31 ms`，占 3 步设备算子总耗时 `62.220%`）与 `FusedInferAttentionScore`（3 步共 `108` 次、`2.356 ms`）取自本地固化实测快照[M6]。
+- **批次队列与昇腾剖析器（`v0.30.0`）**：`EngineCore.step_with_batch_queue` 异步批次队列提前返回路径见 `core.py`[C7]；昇腾 `NPUWorker.profile` 惰性初始化与 `TorchNPUProfilerWrapper`（`ProfilerLevel.Level1`、`AiCMetrics.PipeUtilization`、`with_modules` 映射与 `msmonitor_use_daemon` 互斥校验）见 `worker.py`[C8] 与 `torch_npu_profiler.py`[C9]；`/start_profile` / `/stop_profile` 端点条件注册见 `api_router.py`[C10]。
+- **日志开关、监控直方图、KV 块生命周期与离线快照**：日志与统计环境变量定义见 `envs.py`[C11] 与 `logger.py`[C12]；Prometheus 指标记录与标签定义见 `loggers.py`[C13]；被抽中 KV 块的 `BlockMetricsState`（`deque(maxlen=4)`、淘汰时发布 `Lifetime / Idle / ReuseGaps`）与 `KVCacheMetricsCollector` 实现见 `kv_cache_metrics.py`[C14]；KV 抽样率 `(0, 1]` 与 OTLP 配置校验见 `observability.py`[C15]；离线 `LLM.get_metrics()` 快照入口见 `llm.py`[C16]。
+- **口径与待核边界**：文中 `4096×4096` 矩阵、教学芯片 `100 TFLOP/s` 与 `1 TB/s`、`0–6 ms / 3–8 ms` 重叠、Rank 0/1 `450/600/620 ms`、Counter `100→140` 与 KV 块 `0→2→5→9 s` 为教学假设[A]，对应算术强度、时间下界与生命周期时长为静态推导[D]；四象限归因流程与可证伪实验表为本站教学编排，且线上 `FULL` 静态图设备 kernel 时间线与 `torch_npu.profiler`/`msprof`/`msserviceprofiler` 自身采集开销占比目前暂无本站 `Ascend 910B3` 真机实测[I]。

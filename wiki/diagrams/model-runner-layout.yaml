@@ -1,45 +1,41 @@
-layout: figure
+mode: native-svg
 id: model-runner-layout
-caption: 示意例子：A 本步算 1 个 token，C 是新请求、本步算 3 个。引擎对 model runner 发两次调用。第一次调用里，runner 先按计划改好自己跨步保留的请求记录（①），拼出 4 行输入（②），跑一遍模型（③），只把每条请求最后一行（第 0、3 行）变成词表分数（④），连同计划和隐藏向量一起放进执行状态，这次调用返回空。第二次调用取出并清空执行状态（⑤），采样出 token（⑥），有「允许哪些词」时先按它压掉不许出现的词，按请求交回（⑦）。上方三样东西跨步保留，执行状态只活在两次调用之间。
-size: [900, 560]
-frames:
-  - { at: [16, 36], size: [868, 88], label: 跨步保留：不随哪一次调用清空 }
-  - { at: [16, 178], size: [868, 100], label: 第一次调用：准备并前向，这次返回空 }
-  - { at: [16, 424], size: [868, 100], label: 第二次调用：采样，返回每条请求的新 token }
-items:
-  - { at: [40, 52], size: [240, 56], text: 请求记录（持久批次）, sub: 谁坐第几行、已算到第几、块表, tone: control, style: plain }
-  - { at: [330, 52], size: [240, 56], text: KV cache, sub: 各层为算过的位置留下的历史, tone: kv, style: plain }
-  - { at: [620, 52], size: [240, 56], text: 权重, sub: 普通推理跨步复用, tone: weight, style: plain }
-  - { at: [28, 196], size: [150, 64], text: 调度计划, sub: A 算 1 个 · C 算 3 个, tone: control, style: faded }
-  - { at: [198, 196], size: [150, 64], text: 对账, sub: A 已算 5 · C 新来, tone: control }
-  - { at: [368, 196], size: [150, 64], text: 拼输入, sub: 4 行：a₅ c₀ c₁ c₂, tone: token }
-  - { at: [538, 196], size: [150, 64], text: 跑模型, sub: 4 行进，4 行出, tone: weight }
-  - { at: [708, 196], size: [164, 64], text: 选第 0、3 行, sub: 只这 2 行算词表分数, tone: token }
-  - { at: [300, 312], size: [330, 72], text: 执行状态（暂存）, sub: 计划 · 2 行词表分数 · 隐藏向量 · 元数据, tone: control }
-  - { at: [28, 442], size: [170, 64], text: 允许哪些词, sub: 可选，引擎趁前向时算, tone: control, style: faded }
-  - { at: [228, 442], size: [190, 64], text: 取出并清空, sub: 下次前向前必须取走, tone: control }
-  - { at: [448, 442], size: [190, 64], text: 采样, sub: 每行分数挑 1 个 token, tone: token }
-  - { at: [668, 442], size: [204, 64], text: 按请求交回, sub: A → a₆ · C → c₃, tone: token }
-badges:
-  - { at: [198, 196], n: 1 }
-  - { at: [368, 196], n: 2 }
-  - { at: [538, 196], n: 3 }
-  - { at: [708, 196], n: 4 }
-  - { at: [228, 442], n: 5 }
-  - { at: [448, 442], n: 6 }
-  - { at: [668, 442], n: 7 }
-links:
-  - { from: [178, 228], to: [198, 228] }
-  - { from: [348, 228], to: [368, 228] }
-  - { from: [518, 228], to: [538, 228] }
-  - { from: [688, 228], to: [708, 228] }
-  - { from: [330, 196], to: [240, 108], via: [[330, 138], [240, 138]], ends: both, tone: control, dashed: true }
-  - { from: [560, 196], to: [560, 108], ends: both, tone: kv, dashed: true }
-  - { from: [650, 108], to: [650, 196], tone: weight, dashed: true }
-  - { from: [790, 260], to: [630, 348], via: [[790, 348]], tone: control }
-  - { from: [465, 384], to: [392, 442], via: [[465, 404], [392, 404]], tone: control }
-  - { from: [113, 506], to: [543, 506], via: [[113, 536], [543, 536]], tone: control, dashed: true }
-  - { from: [418, 474], to: [448, 474] }
-  - { from: [638, 474], to: [668, 474] }
-texts:
-  - { at: [645, 378], text: 这次调用返回空，结果先留在这里, note: true }
+caption: >-
+  NPUModelRunner（v0.30.0 默认 MRV1）单步双 RPC 与持久状态架构蓝图：上区展示卡上跨步常驻的四块 STATE（持久批次 InputBatch、物理 KV Cache 池、模型权重与 ACLGraph 静态缓冲、异步账本与接受数表）；中上区展开第一次调用 execute_model() 五步主干（以示意批次 A 续算 1 词 a₅ + C 新来 3 词 c₀..c₂ 为例：单槽空检、_update_states 增量对账、_prepare_inputs 与 gloo cpu_group DP 同步、set_ascend_forward_context 跑 4 行前向、logits_indices=[0,3] 仅 2 行过 lm_head 写入 12 字段单槽并返回 None）；中间带并排呈现单槽 ExecuteModelState、引擎并行下发的允许词表掩码窗口与 v0.30.0→main MRV2 演进标尺；下区展开第二次调用 sample_tokens() 四步（取出清空、CPU FP32 掩码与采样/验证、整理结果与按需草拟、记录接受数并按请求交回 A→a₆、C→c₃）。
+size: [1160, 832]
+pins:
+  - source: 'vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L353-L385'
+    symbols:
+      - ExecuteModelState
+  - source: 'vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L823-L856'
+    symbols:
+      - _sync_metadata_across_dp
+      - cpu_group
+  - source: 'vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L959-L1005'
+    symbols:
+      - _update_states
+      - _update_states_after_model_execute
+  - source: 'vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L1279-L1310'
+    symbols:
+      - _prepare_inputs
+  - source: 'vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L2227-L2250'
+    symbols:
+      - execute_model
+      - execute_model_state
+  - source: 'vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L2540-L2720'
+    symbols:
+      - set_ascend_forward_context
+      - logits_indices
+      - compute_logits
+  - source: 'vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L2763-L2910'
+    symbols:
+      - sample_tokens
+      - apply_grammar_bitmask
+      - propose_draft_token_ids
+  - source: 'vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L4583-L4625'
+    symbols:
+      - has_mamba_layers
+      - need_accepted_tokens
+  - source: 'vllm-ascend@4fdaeb39:vllm_ascend/worker/v2/model_runner.py#L785-L820'
+    symbols:
+      - execute_model

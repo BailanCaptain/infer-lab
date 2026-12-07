@@ -5,7 +5,7 @@ versions:
   - releases/v0.32.0rc
   - releases/v0.34.0
   - main
-updated: "2026-12-02"
+updated: "2026-12-07"
 summary: >-
   标准注意力的 KV 形状、轴序切换（LBHNC/HND）与 npu_scatter_pa_kv_cache 写入路径在四版本间保持稳定；主要演进集中在 v0.32.0rc 起默认切换 MRV2（`v2/attn_utils.py` 接管默认规格组装，原 MRV1 迁至 `worker/v1/` 保留回退）、v0.34.0 物理移除 `worker/v1/` 并拆出 `request.get_max_cache_hit_length()` 与 `glm5next` 独立 `draft_groups`。
 matrix:
@@ -41,16 +41,16 @@ matrix:
       main: "延续 `draft_groups` 拆分布局"
 notes: |
   ### 升级关注点
-  - 从 `v0.30.0` 升级至 `v0.32.0rc` 后默认已切 MRV2（`worker/v1/model_runner.py` 仅作回退保留），至 `v0.34.0+` 物理移除 `worker/v1/`，KV 规格组装与 `C8_MXFP` 分配约束全部收口至 `vllm_ascend/worker/v2/attn_utils.py`[!]。
+  - 从 `v0.30.0` 升级至 `v0.32.0rc` 后默认已切 MRV2（`worker/v1/model_runner.py` 仅作回退保留），至 `v0.34.0+` 物理移除 `worker/v1/`，KV 规格组装与 `C8_MXFP` 分配约束全部收口至 `vllm_ascend/worker/v2/attn_utils.py`。
   - 异构混合模型 `GLM-5.3-Flash` 的 15 块历史绑定账与 `glm5next` 演进细则已独立归档至 [GLM 双池状态与 MTP 分册](glm-5-3-flash-kv-and-mtp.md)。
 sources:
   - "vllm-ascend@c09d3e20:vllm_ascend/attention/attention_v1.py#L108-L124"
   - "vllm-ascend@c09d3e20:vllm_ascend/device/device_op.py#L143-L173"
   - "vllm-ascend@8b228fa5:vllm_ascend/worker/v2/attn_utils.py#L235-L290"
-  - "vllm-ascend@7f89bbb5:vllm_ascend/worker/v2/attn_utils.py#L185-L240"
-  - "vllm-ascend@7f89bbb5:vllm_ascend/models/glm5next/cache_config.py#L40-L52"
+  - "vllm-ascend@4fdaeb39:vllm_ascend/worker/v2/attn_utils.py#L183-L212"
+  - "vllm-ascend@4fdaeb39:vllm_ascend/models/glm5next/cache_config.py#L40-L52"
   - "vllm@62d4bc3c:vllm/v1/core/kv_cache_manager.py#L288-L335"
-  - "vllm-ascend@9228f19e:vllm_ascend/worker/v2/attn_utils.py#L185-L240"
+  - "vllm-ascend@d9945916:vllm_ascend/worker/v2/attn_utils.py#L195-L245"
 verified:
   - releases/v0.30.0
   - releases/v0.32.0rc

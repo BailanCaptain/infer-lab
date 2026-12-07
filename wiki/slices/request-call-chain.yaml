@@ -7,7 +7,7 @@ versions:
   - main
 updated: "2026-12-06"
 summary: >-
-  前端网关、EngineCore 双 RPC 与离线/公开 RPC 契约在四版本间保持稳定；核心演进落在第 3–5 站单卡执行器：v0.30.0 默认 MRV1（worker/model_runner_v1.py），v0.32.0rc 切为默认 MRV2 并留 worker/v1/model_runner.py 兜底，v0.34.0 与 main 物理删除 worker/v1/ 全面收敛至 worker/v2/model_runner.py。
+  前端 API server、EngineCore 双 RPC 与离线/公开 RPC 契约在四版本间保持稳定；核心演进落在第 3–5 站单卡执行器：v0.30.0 默认 MRV1（worker/model_runner_v1.py），v0.32.0rc 切为默认 MRV2 并留 worker/v1/model_runner.py 兜底，v0.34.0 与 main 物理删除 worker/v1/ 全面收敛至 worker/v2/model_runner.py。
 matrix:
   - aspect: 第 3–5 站执行器与栈帧入口
     cells:

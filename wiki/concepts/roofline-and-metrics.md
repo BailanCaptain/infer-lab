@@ -20,6 +20,8 @@ aliases:
   - MFU
   - 显存带宽墙
   - 吞吐与时延
+legacyAnchors:
+  怎么开: 指标采集与压测开箱配方
 chapters:
   - '04'
 sources:
@@ -39,6 +41,7 @@ sources:
   - 'vllm@ced6857a:vllm/model_executor/models/qwen3_moe.py#L167-L213'
   - 'vllm-ascend@c09d3e20:vllm_ascend/quantization/methods/w8a8/w8a8_dynamic.py#L60-L95'
   - 'vllm-ascend@c09d3e20:vllm_ascend/platform.py#L232-L244'
+  - 'raw:sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md#L260-L292'
 verified:
   - releases/v0.30.0
 evidence: C
@@ -59,7 +62,7 @@ relations:
     kind: builds-on
     note: 复用 Qwen3-8B 与 Qwen3-30B-A3B 的总参数、激活参数与每 token KV 静态账单
 contradicts: []
-updated: '2026-12-03'
+updated: '2026-12-07'
 ---
 
 **衡量推理服务快慢，先看首字时延、吐字间隔与系统吞吐三项请求级指标，而不能只看 NPU 忙碌百分比。要进一步判断一步计算究竟卡在“算得慢”还是“搬得慢”，还要算出每搬运一字节数据能做多少次乘加运算（算术强度），放到硬件的 Roofline 屋顶折线下定位瓶颈。**
@@ -143,17 +146,27 @@ file: roofline-matmul-intensity
 | **小批 Decode（BF16，$M=16$）** | $[16, 4096] \times [4096, 4096]$ | `536.87 MFLOPs` | `32.25 MiB`（16 行共享 1 次权重） | **`15.88 FLOP/B`** | 沿带宽斜坡向上爬升，吞吐随 $M$ 近线性放大 |
 | **Prefill / 大批（BF16，$M=512$）** | $[512, 4096] \times [4096, 4096]$ | `17.18 GFLOPs` | `40.00 MiB`（权重 `32M` + 激活读写 `8M`） | **`409.60 FLOP/B`** | 越过脊点，登上 **Cube 算力平顶** |
 
-把这四个工况点画到对数坐标的 Roofline 屋顶图上，就能一眼看清各自的物理天花板。图中主折线采用 $\pi_{\text{peak}} = 320\text{ TFLOP/s}$、$\beta_{\text{HBM}} = 1.6\text{ TB/s}$、脊点 $I_{\text{ridge}} = 200\text{ FLOP/B}$ 的**教学示意标尺**；Atlas A2 / 910B 不同子型号实机标称值须按具体机型手册核对，不能混用单一数字：
+把这四个工况点画到对数坐标的 Roofline 屋顶图上，再对照右栏昇腾 `910B3` 真机在 `M=2048, K=N=4096` 大批算力墙区间的实测算子耗时，就能一眼看清“理论屋顶”与“真机实测提速”之间的落差。左上折线采用 $\pi_{\text{peak}} = 320\text{ TFLOP/s}$、$\beta_{\text{HBM}} = 1.6\text{ TB/s}$、脊点 $I_{\text{ridge}} = 200\text{ FLOP/B}$ 的**教学示意标尺**；Atlas A2 / 910B 不同子型号实机标称值须按具体机型手册核对，不能混用单一数字：
 
 ```wiki-diagram
 file: roofline-ceiling-and-shift
 ```
 
-对照上图中的四个落点与官方硬件规格，可以得出三条直接指导调优的硬结论：
+对照上图中的四个落点、右上 `910B3` 实测微基准与官方硬件规格，可以得出四条直接指导调优的硬结论：
 
 1. **单请求 Decode 极度“饥饿”，Prefill 天然吃满算力**：当 $M = 1$（BF16）时，$I \approx 1.00\text{ FLOP/B}$，远低于 `120–270 FLOP/B` 量级的硬件脊点。在 `1.6 TB/s` 示意带宽下，最高只能跑出 `1.6 TFLOP/s` 有效算力，不足 `320 TFLOP/s` 屋顶的 **`0.5%`**。反过来，处理一条 `512` 词提示词的 Prefill 时，搬一次 `32 MiB` 权重即可一口气算完 `512` 行，强度跃升至 `409.6 FLOP/B`，稳稳停在水平算力屋顶上。
 2. **`W8A8` 量化带来双重增益，但要守住卡型前提**：对小批量 Decode 启用昇腾 **ModelSlim**（昇腾模型压缩与量化工具）`W8A8` 量化（[量化选路](quantization.md)），先把权重字节从 `2 B` 砍到 `1 B`，让同批行数 $M$ 下的算术强度**右移约 2 倍**、省掉一半 HBM 搬运时间；同时低比特 INT8 / **FP8**（8 位浮点）Cube 指令把屋顶抬高约一倍（图中紫色虚线屋顶），兼顾大批 Prefill 上限。但须注意卡型边界：原生分块 FP8 权重只在昇腾 `950` 上转为 `1 B` 的 **MXFP8**（微缩放 8 位块浮点，见[低精度格式](low-precision-formats.md)），在 `Atlas A2 / A3` 上加载后会被反量化回 `2 B` 的 BF16，此时没有右移省带宽效果。
 3. **高带宽硬件左移脊点，直接抬高 Decode 斜坡**：查核已公开的[昇腾 950 架构白皮书](ascend-950-architecture.md#pr-与-dt-的规格怎样读才不串成一款产品)（以高配档仅 Cube BF16 峰值对照，不可跨档混配），`950PR`（`432 TFLOPS` ÷ `1.6 TB/s`）的矩阵乘脊点为 **`270 FLOP/B`**。推理强化型的 `950DT`（`486 TFLOPS` ÷ `4.0 TB/s`）凭借 `4 TB/s` 超高内存带宽，把脊点**左移至 `121.5 FLOP/B`**——只需一百多行有效批规模就能喂饱 Cube 屋顶，小批量 Decode 斜坡也整体抬高了 `2.5` 倍。
+4. **真机微基准实证：未融合量化算子的额外搬运会吃掉大半屋顶增益**：在单卡 `Ascend 910B3` 上对 `M = 2048, K = N = 4096`（典型 Prefill 算力墙形状）采集 3 步活跃算子耗时，可以看到纯矩阵乘与整段链路之间的显著衰减：
+
+| 精度路径与算子链路（`910B3`，`M=2048, K=N=4096`） | 关键算子实测均值（3 步活跃采样） | 硬件核心占用特征 | 相对 BF16 提速口径 |
+| --- | --- | --- | --- |
+| **BF16 基准链路**（AddRmsNorm + `MatMulV3`） | `63.58 µs`（`63.04~64.00 µs`）+ `256.61 µs`（`256.12~257.10 µs`）= **`320.19 µs`** | `AI_VECTOR_CORE / 40`（`aiv_vec_ratio 74.3%~75.2%`）；`AI_CORE / 20`（`cube_utilization 96.82%~97.01%`） | 基准 `1.000×` |
+| **W8A8 动态链路**（AddRmsNorm + DynamicQuant + `QuantBatchMatmulV3`） | `65.04 µs`（`64.74~65.26 µs`）+ `31.79 µs`（`31.28~32.80 µs`）+ `195.61 µs`（`193.56~197.34 µs`）= **`292.45 µs`** | `QuantBatchMatmulV3` 走 `MIX_AIC / 20+20`（`cube_utilization 91.17%~92.85%`）；DynamicQuant 走 `AI_VECTOR_CORE / 40` | 纯矩阵乘 **`1.312×`** → 含 DynamicQuant **`1.128×`** → 含 AddRmsNorm 整段 **`1.095×`** |
+
+单看矩阵乘，`QuantBatchMatmulV3` 相比 `MatMulV3` 省下 `61.00 µs`（`1.312×`）；但独立下发的 DynamicQuant 多出一次激活张量的 HBM 读写往返，单步就花掉 `31.79 µs`，把有效增益腰斩到 `1.128×`，连同前置 AddRmsNorm 一起算整段只剩 `1.095×`。这正印证了 Roofline 落地的一条铁律：**在算力墙附近抬高矩阵乘屋顶时，必须把前置归一化与动态量化融进同一片上流水，避免额外搬运把算术强度拖回斜坡**。
+
+> **口径边界声明**：上述 `910B3` 数据为单卡单层算子链微基准实测；**端到端推理服务在 `910B3` 上的整机 MFU、MBU 与实测显存带宽利用率本站暂无真机实测记录**。前文 `320 TFLOP/s ÷ 1.6 TB/s = 200 FLOP/B` 为教学示意标尺，`950PR`（`270 FLOP/B`）与 `950DT`（`121.5 FLOP/B`）脊点为官方架构白皮书静态规格推导。
 
 ## 从单算子放到整座模型：长上下文 KV Cache、稀疏 MoE 与立项初筛
 
@@ -189,31 +202,21 @@ file: roofline-five-myths
 - **“面板里的 ITL 和 TPOT 是一回事，随便挑一个设告警就行。”** 投机解码单步返回多个词时，`ITL` 量的是两次流式包间隔，而 `TPOT` 按总生成词数摊薄；且只生成 1 个词的请求在服务端 `vllm:request_time_per_output_token_seconds` 会记 `0.0`，与客户端排除口径不同。
 - **“引擎日志打印的 Prompt 吞吐应该和 `/metrics` 里的提示词计数速率相等。”** 周期日志（`_track_iteration_stats`）只统计本地实际计算的 `computed` 提示词（扣除前缀缓存命中与外部 KV 传入），而 Prometheus 的 `vllm:prompt_tokens`（`counter_prompt_tokens`）累加包含缓存在内的全部提示词 `total`（例如 1,000 词提示词命中 800 词前缀缓存时，周期日志仅计本地实算的 200 词，Prometheus 计满 1,000 词，并非统计丢数）。
 
-## 生产边界与防坑速查表
+## 指标采集与压测开箱配方
 
-| 边界项 / 常见踩坑 | 触发条件与精确约束（`v0.30.0` 主基线） | 失败表现与工程处置 |
-| --- | --- | --- |
-| **服务端 `TTFT` vs 客户端 `TTFB / TTFC`** | 服务端 `vllm:time_to_first_token_seconds` 止于首词产出，早于反分词、服务端事件流（**SSE**）打包与网络回传 | 切勿把网关响应头 `TTFB` 当首词时延，双端对账先统一时钟与观测点（见[敲下回车之后](request-journey.md#第一程敲下回车到首字上屏ttfb--ttft--ttfc--ttfa-各量哪一段)） |
-| **单输出词请求（$N_{\text{out}} = 1$）TPOT 对账漂移** | 服务端 `vllm:request_time_per_output_token_seconds` 记 `0.0`，压测客户端 `vllm bench serve` 将其剔除 | 做 P50/P99 对账或设置服务等级目标（**SLO**）告警前，统一过滤 $N_{\text{out}} \le 1$ 样本 |
-| **昇腾在线默认批预算回落 `2048`** | 初始化前调用 `get_device_total_memory` 受守卫拦截，未显式配置时在线默认 `max_num_batched_tokens` 回落 `2048` | 高吞吐压测前显式设置 `--max-num-batched-tokens` 或使用 `--performance-mode throughput` |
-| **原生分块 FP8 在 `Atlas A2/A3` 无省带宽收益** | 原生分块 FP8 权重在 `A2 / A3` 加载后反量化回 `2 B` BF16；仅昇腾 `950` 转 `1 B` `MXFP8` | 在 `A2 / A3` 上压低 Decode 权重搬运须采用昇腾 ModelSlim `W8A8`（INT8）配方 |
-| **长上下文独立 KV 与稀疏 MoE 强度稀释** | `4:1` GQA 非共享 KV 读取强度锁死约 `4 FLOP/B`；`30B-A3B` 32 并发下每专家仅约 `2.3` 行 | 长文 Decode 靠 `C8` 量化 / 前缀复用 / MLA 降读；大 MoE 靠 `PD` 分离加 Decode 侧大 `DP + EP` 聚批 |
-| **只看 `AICore(%)` 误判算力打满** | 等 HBM 送数与小算子 Host 下发空泡都会扭曲忙碌度读数 | 开启 `--enable-mfu-metrics` 对照 `TF/s/device` 与 `GB/s/device`，结合 trace 区分带宽墙与 Host 空泡 |
-
-## 对照源码
-
-### 怎么开
-
-启动 `Qwen3-8B` 在线服务时，可通过 `--enable-mfu-metrics` 打开每设备有效算力与显存带宽估算，并按业务侧重通过 `--performance-mode` 选择低延迟交互或高吞吐模式：
+在 `v0.30.0` 主基线上，按以下三步即可把 `Qwen3-8B` 的时延直方图与每设备算力/带宽估算指标跑通。先拉起在线服务并开启 `--enable-mfu-metrics`（显式留足显存余量，并按业务侧重在 `balanced` / `interactivity` / `throughput` 间选择性能模式）：
 
 ```bash
-# 1. 启动服务并开启 MFU 算力/带宽指标估算（默认 balanced，可选 interactivity / throughput）
 export VLLM_USE_MODELSCOPE=True
 vllm serve Qwen/Qwen3-8B \
+  --gpu-memory-utilization 0.85 \
   --enable-mfu-metrics \
   --performance-mode balanced
+```
 
-# 2. 用内置基准套件发起在线压测，同时获取客户端 TTFT / TPOT / ITL 与吞吐
+服务就绪后，用内置基准套件发起一轮可控输入/输出长度的在线压测，获取客户端视角的 `TTFT`、`TPOT`、`ITL` 与系统吞吐：
+
+```bash
 vllm bench serve \
   --backend vllm \
   --model Qwen/Qwen3-8B \
@@ -222,15 +225,35 @@ vllm bench serve \
   --input-len 512 \
   --output-len 128 \
   --num-prompts 32
-
-# 3. 抓取服务端 Prometheus 核心延迟直方图与估算算力/带宽计数器
-curl -s http://127.0.0.1:8000/metrics | grep -E \
-  'vllm:(time_to_first_token_seconds|inter_token_latency_seconds|request_time_per_output_token_seconds|e2e_request_latency_seconds|estimated_flops_per_gpu_total|estimated_read_bytes_per_gpu_total)_(count|sum)'
 ```
+
+压测期间或结束后，直接抓取服务端 `/metrics` 的核心延迟直方图与每卡算力/读字节估算计数器，与客户端结果逐项对账：
+
+```bash
+curl -s http://127.0.0.1:8000/metrics | grep -E \
+  '^vllm:((time_to_first_token_seconds|inter_token_latency_seconds|request_time_per_output_token_seconds|e2e_request_latency_seconds)_(count|sum)|estimated_(flops|read_bytes|write_bytes)_per_gpu_total)'
+```
+
+验收要点：确认 `estimated_flops_per_gpu_total` 与 `estimated_read_bytes_per_gpu_total` / `estimated_write_bytes_per_gpu_total` 随压测请求持续递增，并核对引擎周期日志中的 `TF/s/device`、`GB/s/device` 与实测算术强度比值是否与目标工况（短文 Decode 斜坡 vs 大批 Prefill 平顶）一致。
+
+## 生产边界与防坑速查表
+
+| 边界项 / 常见踩坑 | 触发条件与精确约束（`v0.30.0` 主基线） | 失败表现与工程处置 |
+| --- | --- | --- |
+| **服务端 `TTFT` vs 客户端 `TTFB / TTFC`** | 服务端 `vllm:time_to_first_token_seconds` 止于首词产出，早于反分词、服务端事件流（**SSE**）打包与网络回传 | 切勿把网关响应头 `TTFB` 当首词时延，双端对账先统一时钟与观测点（见[敲下回车之后](request-journey.md#第一程敲下回车到首字上屏ttfb--ttft--ttfc--ttfa-各量哪一段)） |
+| **单输出词请求（$N_{\text{out}} = 1$）TPOT 对账漂移** | 服务端 `vllm:request_time_per_output_token_seconds` 记 `0.0`，压测客户端 `vllm bench serve` 将其剔除 | 做 P50/P99 对账或设置服务等级目标（**SLO**）告警前，统一过滤 $N_{\text{out}} \le 1$ 样本 |
+| **昇腾在线默认批预算回落 `2048`** | 初始化前调用 `get_device_total_memory` 受守卫拦截，未显式配置时在线默认 `max_num_batched_tokens` 回落 `2048` | 高吞吐压测前显式设置 `--max-num-batched-tokens` 或使用 `--performance-mode throughput` |
+| **原生分块 FP8 在 `Atlas A2/A3` 无省带宽收益** | 原生分块 FP8 权重在 `A2 / A3` 加载后反量化回 `2 B` BF16；仅昇腾 `950` 转 `1 B` `MXFP8` | 在 `A2 / A3` 上压低 Decode 权重搬运须采用昇腾 ModelSlim `W8A8`（INT8）配方 |
+| **W8A8 未融合量化吃掉大批屋顶收益** | `910B3` `M=2048, K=N=4096` 实测独立 DynamicQuant 耗时 `31.79 µs`，把纯矩阵乘 `1.312×` 提速拉低至 `1.128×`（含 AddRmsNorm 整段仅 `1.095×`） | 启用归一化 + 量化融合算子消除激活二次 HBM 读写；勿把低比特理论峰值直接当整层端到端提速 |
+| **长上下文独立 KV 与稀疏 MoE 强度稀释** | `4:1` GQA 非共享 KV 读取强度锁死约 `4 FLOP/B`；`30B-A3B` 32 并发下每专家仅约 `2.3` 行 | 长文 Decode 靠 `C8` 量化 / 前缀复用 / MLA 降读；大 MoE 靠 `PD` 分离加 Decode 侧大 `DP + EP` 聚批 |
+| **只看 `AICore(%)` 误判算力打满** | 等 HBM 送数与小算子 Host 下发空泡都会扭曲忙碌度读数 | 开启 `--enable-mfu-metrics` 对照 `TF/s/device` 与 `GB/s/device`，结合 trace 区分带宽墙与 Host 空泡 |
+
+## 对照源码
 
 ### 源码位置
 
-- **Roofline 模型与硬件规格**：UC Berkeley Roofline 原始报告定义算术强度与双屋顶上界 [S1]；昇腾 `950PR`（`432 TFLOPS` / `1.6 TB/s`）与 `950DT`（`486 TFLOPS` / `4 TB/s`）仅 Cube BF16 峰值及显存带宽见官方白皮书 [S2]。
+- **四版本演进对账**：`v0.30.0`、`v0.32.0rc`、`v0.34.0` 与 `main` 四个窗口内的时延直方图名、`buckets.py` 自定义分桶覆写 `overrides`、`vllm:prompt_tokens_cached_by_source` 与 `PerfStats` 演进详见**上方版本切片**。
+- **Roofline 模型、硬件规格与 `910B3` 真机微基准**：UC Berkeley Roofline 原始报告定义算术强度与双屋顶上界 [S1]；昇腾 `950PR`（`432 TFLOPS` / `1.6 TB/s`）与 `950DT`（`486 TFLOPS` / `4 TB/s`）仅 Cube BF16 峰值及显存带宽见官方白皮书 [S2]；单卡 `Ascend 910B3` `M=2048, K=N=4096` 的 AddRmsNorm / `MatMulV3` vs DynamicQuant / `QuantBatchMatmulV3` 实测耗时与三层提速衰减见真机 Profiler 快照 [M16]。
 - **指标口径与官方压测指南**：`vllm bench serve` 对 `TTFT` / `ITL` / `TPOT` 定义及投机多词打包算例（`40 ms` vs `20 ms/token`）[S3]；单输出词请求记录 `0` 及双端差异说明 [S4]；昇腾 `v0.30.0` `Qwen/Qwen3-8B` 基准测试流程 [S5]。
 - **V1 引擎统计、分桶与性能模式（`v0.30.0`）**：`IterationStats` 计算首字时延、流式间隔与扣除首词的 `TPOT` [C6]；`LoggingStatLogger` 仅计本地实算 `computed` [C7]，`PrometheusStatLogger` 累加全量计数器与延迟直方图 [C8]；集中式分桶表 `buckets.py` [C9]、`PerfStats` 估算每卡 FLOPs 与读写字节 [C10]、`--performance-mode` 控制小批录图与吞吐翻倍预算 [C11]，以及昇腾初始化前总显存查询守卫 [C15]。
-- **模型结构参数与推导边界**：`Qwen3-8B` 线性层（`4096 × 4096`）[C12]、`Qwen3-30B-A3B` 稀疏专家块（`128` 选 `8`）[C13] 与昇腾 `W8A8` 动态量化 1 字节权重存储 [C14]；算术强度 $I(M)$、GQA 约 `4 FLOP/B`、`72.0 GiB` 长文 KV 读取与 MoE 每专家约 `2.3` 行均由张量形状严格推导 [D]；理想单次 HBM 读写及 `320 TFLOP/s ÷ 1.6 TB/s = 200 FLOP/B` 主图折线为教学示意标尺 [A]；非共享 KV 无法随并发 $B$ 摊薄与跨档规格不可混配为工程归纳结论 [I]。
+- **模型结构参数与推导边界**：`Qwen3-8B` 线性层（`4096 × 4096`）[C12]、`Qwen3-30B-A3B` 稀疏专家块（`128` 选 `8`）[C13] 与昇腾 `W8A8` 动态量化 1 字节权重存储 [C14]；算术强度 $I(M)$、GQA 约 `4 FLOP/B`、`72.0 GiB` 长文 KV 读取与 MoE 每专家约 `2.3` 行均由张量形状严格推导 [D]；理想单次 HBM 读写及 `320 TFLOP/s ÷ 1.6 TB/s = 200 FLOP/B` 主图折线为教学示意标尺 [A]；非共享 KV 无法随并发 $B$ 摊薄、跨档规格不可混配与端到端 910B3 MFU/MBU 暂无真机记录为工程归纳与实测边界 [I]。

@@ -4,6 +4,7 @@ title: Model Runner V2：常驻设备缓冲、异步调度与从可选到统一�
 type: concept
 legacyAnchors:
   v0300-按需开启-vs-main-彻底统一: 四版本演进从-v0300-可选v0320rc-默认到-v0340-彻底统一
+  怎么开与如何核验: 启动配方与日志核验
 summary: >-
   Model Runner V2 把每步状态从主机重排迁往固定请求行与常驻设备缓冲：以 AscendInputBuffers 预留步内切片空间、用 UVA 承载请求历史 token 编号并按索引异步收集，模块化承接 PCP 与上游控面 EPLB；v0.30.0 按环境变量开启，v0.32.0rc 切为默认并留 V1 兜底，v0.34.0 起物理移除 V1 统一为唯一路径。
 aliases:
@@ -61,18 +62,18 @@ relations:
     kind: builds-on
     note: 专家负载均衡策略与搬迁参数见该页，本页划清 MRV1 环境变量控面与 MRV2 上游控制面的互斥边界
 contradicts: []
-updated: '2026-12-03'
+updated: '2026-12-07'
 ---
 
 **Model Runner V2（简称 MRV2）**是 vLLM 与 `vllm-ascend` 新一代**单卡模型运行器**，用来替代把全部职责塞进单个大文件的第一代运行器（Model Runner V1，简称 MRV1）。它住在每张昇腾芯片（NPU）的设备执行角色 `Worker` 里，专门负责拼输入、跑前向与采样（不同于引擎核心 `EngineCore` 里跨卡广播计划的 `Executor`）。高并发把单步计算压到毫秒级后，旧版每步在主机 CPU 上反复搬动整张请求表再拷往 NPU 的准备时间很容易反超计算本身。MRV2 改走**「固定状态行、预留常驻缓冲、按索引取行」**：请求在存活期内占住固定行（例如请求 A 住第 7 行、C 住第 2 行，见 [V2 索引收集示意](npu-model-runner.md#model-runner-v2-为什么要重新组织状态)），每步只需按实际顺序索引（如 `[2, 7]`）读取并写入预分配好的设备缓冲。
 
-用一个单机张量并行（TP，把单层矩阵按列/行切给多张卡协同计算）`TP=4` 跑 **`Qwen3-8B`** 的示意小例子体会差别：假设 4 条在途请求进入逐词生成（Decode）阶段，本步各算 1 个切词单元（token），共 4 个输入位置。旧版 MRV1 要先在 CPU 大表里增删压紧请求行，再把 4 个位置的编号、位置与整批块表重新打成连续数组经主机到设备（**H2D**）拷贝送往 NPU。换成 MRV2 后，输入张量与块表基表在启动期就已常驻 NPU：CPU 每步只更新变动的序列长度计数、把本步请求行映射索引（`idx_mapping`）经 `async_copy_to_gpu` 异步拷上卡，再由设备侧轻量核就地填好前 4 格有效区间；只要满足静态图（[ACL Graph](acl-graph.md)）回放门控，就能直接沿固定显存地址回放。
+用一个单机张量并行（TP，把单层矩阵按列/行切给多张卡协同计算）`TP=4` 跑 **`Qwen3-8B`** 的教学示意例子体会差别：假设 4 条在途请求进入逐词生成（Decode）阶段，本步各算 1 个切词单元（token），共 4 个输入位置。旧版 MRV1 要先在 CPU 大表里增删压紧请求行，再把 4 个位置的编号、位置与整批块表重新打成连续数组经主机到设备（**H2D**）拷贝送往 NPU。换成 MRV2 后，输入张量与块表基表在启动期就已常驻 NPU：CPU 每步只更新变动的序列长度计数、把本步请求行映射索引（`idx_mapping`）经 `async_copy_to_gpu` 异步拷上卡，再由设备侧轻量核就地填好前 4 格有效区间；只要满足静态图（[ACL Graph](acl-graph.md)）回放门控，就能直接沿固定显存地址回放。注意：**V1 与 V2 端到端吞吐、延迟与准备耗时对比暂无本站 `Ascend 910B3` 真机实测**（[Ascend 910B3 真机实测基线](../sources/ascend-910b3-measured-baseline.md)仅收录了 PD 传输器 **`MooncakeConnectorV2`** 拒绝 `kv_both` 双角色的报错标本，请勿把传输器 V2 与本页模型运行器 MRV2 混为一谈）。
 
 ## 为什么需要从 MRV1 演进到 MRV2？
 
 先对照同一轮生成步在两代运行器里的工程分工。在 [NPUModelRunner](npu-model-runner.md)（MRV1）中，数千行逻辑集中在单体文件 `vllm_ascend/worker/model_runner_v1.py`，CPU 通过 `NPUInputBatch`（V1 主机侧持久批次表）维护全量请求行：每步先在 `_update_states` 增删改请求，再在 `_prepare_inputs` 串行打包输入编号、位置与块表拷往 NPU（见[准备输入](prepare-inputs-flow.md)）。一旦叠加预填充上下文并行（**PCP**，把长提示词切到多卡并行预填充）、专家并行负载均衡（**EPLB**，按专家热度动态搬迁混合专家 MoE 权重副本）或混合状态模型，所有特判都得挤进同一个巨型类。
 
-MRV2 把这条路径拆成职责清晰的模块目录 `vllm_ascend/worker/v2/`，直接继承上游 vLLM 的 V2 `GPUModelRunner`，只在昇腾硬件语义不同的边界做薄层子类覆写：
+MRV2 把这条路径拆成职责清晰的模块目录 `vllm_ascend/worker/v2/`，直接继承上游 vLLM 的 V2 `GPUModelRunner`，只在昇腾硬件语义不同的边界做薄层子类覆写。下图对比了两代运行器从主机准备到设备常驻缓冲的完整架构分水岭：
 
 ```wiki-diagram
 file: mrv2-fig-v1-vs-v2
@@ -114,13 +115,13 @@ file: mrv2-fig-pcp-eplb
 
 ## 四版本演进：从 v0.30.0 可选、v0.32.0rc 默认到 v0.34.0+ 彻底统一
 
-很多人读了上游 vLLM 源码后容易误判昇腾默认开的究竟是 V1 还是 V2。下图把昇腾在 `v0.30.0`、`v0.32.0rc` 与 `v0.34.0 / main` 三阶段的真实决策及 `v0.30.0` 的五类强制 MRV2 场景放在一起对照：
+很多人读了上游 vLLM 源码后容易误判昇腾默认开的究竟是 V1 还是 V2（四版本完整矩阵见上方[版本差异](#版本差异)）。下图把昇腾在 `v0.30.0`、`v0.32.0rc` 与 `v0.34.0 / main` 三阶段的真实决策及 `v0.30.0` 的五类强制 MRV2 场景放在一起对照：
 
 ```wiki-diagram
 file: mrv2-fig-version-switch
 ```
 
-- **为什么上游 `vLLM v0.30.0` 自动开，昇腾 `v0.30.0` 却默认关？** 上游 `VllmConfig.use_v2_model_runner` 在未设环境变量时会结合 `HAS_TRITON` 与不支持特性清单自动返回 `True`；而 `vllm-ascend@v0.30.0` 的 `patch_use_v2_model_runner.py` 覆写了该属性——**仅读 `VLLM_USE_V2_MODEL_RUNNER`，未设时显式返回 `False`（默认 MRV1）**。只有导出 `VLLM_USE_V2_MODEL_RUNNER=1`，`NPUWorker` 才实例化 `worker/v2/model_runner.py`。
+- **为什么上游 `vLLM v0.30.0` 自动开，昇腾 `v0.30.0` 却默认关？** 上游 `VllmConfig.use_v2_model_runner` 在未设环境变量时会结合 `HAS_TRITON` 与不支持特性清单自动返回 `True`；而 `vllm-ascend` `v0.30.0` 的 `patch_use_v2_model_runner.py` 覆写了该属性——**仅读 `VLLM_USE_V2_MODEL_RUNNER`，未设时显式返回 `False`（默认 MRV1）**。只有导出 `VLLM_USE_V2_MODEL_RUNNER=1`，`NPUWorker` 才实例化 `worker/v2/model_runner.py`。
 - **过渡期 `v0.32.0rc` 切为默认 MRV2 并留兜底**：`mrv2_utils.py` 将默认切为 MRV2，若命中 7 类黑名单特性（如 `ngram`/`suffix`/`draft_model` 投机、多模态视觉语言 **VL** 编码图、`p-eagle` 等）自动退回 `worker/v1/model_runner.py`，用户也可显式导出 `VLLM_USE_V2_MODEL_RUNNER=0` 强制回退。
 - **`v0.34.0` 与 `main` 彻底物理删除 V1**：`worker/v1/`、`mrv2_utils.py`、旧上游 `gpu_model_runner.py` 与 `VLLM_USE_V2_MODEL_RUNNER` 环境变量同步移除，`NPUWorker._make_model_runner` 无条件实例化 `worker/v2/model_runner.py`（纯多模态编码器模型另走 `MMEncoderModelRunner`，见[多模态视觉编码与特征缓存](multimodal-encoder-cache.md)）。
 
@@ -131,6 +132,26 @@ file: mrv2-fig-version-switch
 3. 开启路由专家回传（`--enable-return-routed-experts`，即训推联动路由专家回放 **R3**）；
 4. 同时开启动态分块流水线 `profiling_chunk_config` 与异步调度 `async_scheduling`；
 5. 使用 MRV2 新控面 EPLB（`--enable-eplb` 配 `load_collection_phase` / `stair_config`）。
+
+## 启动配方与日志核验
+
+在 `v0.30.0` 主基线上显式启用 Model Runner V2 并搭配上游控面 EPLB（以 4 卡 `Qwen3-30B-A3B` 为例，水位设 `0.85` 留足录图显存余量；升级至 `v0.34.0+` 后须移除 `export VLLM_USE_V2_MODEL_RUNNER=1`）：
+
+```bash
+export VLLM_USE_V2_MODEL_RUNNER=1
+vllm serve /path/to/Qwen3-30B-A3B \
+  --tensor-parallel-size 4 \
+  --enable-expert-parallel \
+  --enable-eplb \
+  --gpu-memory-utilization 0.85 \
+  --additional-config '{"eplb_config":{"load_collection_phase":"decode"}}'
+```
+
+起服后用下面一条只读命令检查日志；`v0.30.0` 下若出现 `npu model runner v2 is in developing, some features doesn't work for now.` 告警，即确认 `NPUWorker` 已成功实例化 `worker/v2/model_runner.py`：
+
+```bash
+grep -F "npu model runner v2" serve.log
+```
 
 ## 常见误解
 
@@ -152,25 +173,11 @@ file: mrv2-fig-version-switch
 
 ## 对照源码
 
-### 怎么开与如何核验
-
-```bash
-# 1. 在 v0.30.0 上显式启用 Model Runner V2（以 Qwen3-30B-A3B 开启 EPLB 为例）
-export VLLM_USE_V2_MODEL_RUNNER=1
-vllm serve /path/to/Qwen3-30B-A3B \
-    --tensor-parallel-size 4 \
-    --enable-expert-parallel \
-    --enable-eplb \
-    --additional-config '{"eplb_config":{"load_collection_phase":"decode"}}'
-
-# 2. 启动日志核验：出现下述提示说明已实例化 worker/v2/model_runner.py
-grep -E "npu model runner v2|Model Runner V2" serve.log
-```
-
-`NPUWorker.__init__` 缓存 `use_v2_model_runner` 并在 `init_device()` 按其分流实例化 `worker/v2/model_runner.py`[C2]；`v0.30.0` 下 `patch_use_v2_model_runner.py` 将该属性覆写为纯读环境变量（屏蔽上游 `VllmConfig.use_v2_model_runner` 自动开启逻辑）[C4][C18]，官方发布说明亦明确 `v0.30.0` 默认 V1、后续切换 V2[S22]。
-
 ### 源码位置
 
-- **常驻缓冲、UVA 状态与 Triton 块表（`v0.30.0`）**：`AscendInputBuffers`（`query_start_loc` 扩至 `max_num_reqs + 2` 与共享内存 `seq_lens_cpu`/`seq_lens_np`）见 `worker/v2/input_batch.py` 与上游 `gpu/input_batch.py`[C8]；`AscendRequestState`（UVA `all_token_ids` 与 `torch.from_numpy` 视图）见 `worker/v2/states.py` 与上游 `gpu/states.py`[C9]；`AscendBlockTables` Triton 槽位核见 `worker/v2/block_table.py`[C10]；共享 KV 底板与滑窗共池豁免见 `worker.py`、`v2/model_runner.py` 与 `model_runner_v1.py`[C3]。
-- **PCP、EPLB 与五类强制门控**：`AscendPCPManager` 与 `sample_tokens` 全局批还原见 `v2/pcp_manager.py` 与 `v2/model_runner.py`[C6]；`AscendEPLBController`、`patch_eplb.py` 跨 rank HIXL 共识与三平面设计文档见 `v2/eplb.py`、`patch_eplb.py` 与 `model_runner_v2_eplb.md`[C12][S21]；五类强制 MRV2 门控见 `platform.py`[C14][C16]。
-- **口径与待核项**：`TP=4` 下 4 条请求各 1 token 共 4 个输入位置与 `[2, 7]` 索引收集为教学示意[A]；`query_start_loc` 多预留 1 格边界由 `max_num_reqs + 2` 源码定义推出[D]；MRV2 相对 MRV1 的具体 CPU 准备耗时降幅随模型与批形态而异，须以同配置实机 profiling 核验[I]。
+四版本（`v0.30.0` → `v0.32.0rc` → `v0.34.0` → `main`）执行器默认翻转、7 类黑名单回退、物理删除 `worker/v1/` 与 `eplb_config` 白名单扩展演进见上方版本切片；下述基线源码均核验自 `v0.30.0`：
+
+- **切换分流与启动告警（`v0.30.0`）**：`NPUWorker.__init__` 缓存 `use_v2_model_runner` 并在 `init_device()` 分流实例化 `worker/v2/model_runner.py`（打印 `npu model runner v2 is in developing...`）[C2]；`patch_use_v2_model_runner.py` 将属性覆写为纯读环境变量，屏蔽上游自动开启逻辑[C4]，官方发布说明亦明确 `v0.30.0` 默认 V1[S22]。
+- **常驻缓冲、UVA 状态与 Triton 块表（`v0.30.0`）**：`AscendInputBuffers`（`query_start_loc` 扩至 `max_num_reqs + 2` 与共享内存 `seq_lens_cpu`/`seq_lens_np`）见 `worker/v2/input_batch.py`[C8]；`AscendRequestState`（UVA `all_token_ids` 与 `torch.from_numpy` 视图）见 `worker/v2/states.py`[C9]；`AscendBlockTables` Triton 槽位核见 `worker/v2/block_table.py`[C10]。
+- **PCP、EPLB 与五类强制门控（`v0.30.0`）**：`AscendPCPManager` 与 `sample_tokens` 全局批还原见 `v2/pcp_manager.py` 与 `v2/model_runner.py`[C6]；`AscendEPLBController`、`patch_eplb.py` 跨 rank HIXL 共识与三平面设计文档见 `v2/eplb.py` 与 `model_runner_v2_eplb.md`[C12][S21]；五类强制 MRV2 门控见 `platform.py`[C14]。
+- **口径与待核项**：`TP=4` 下 4 条请求各 1 token 共 4 个输入位置与 `[2, 7]` 索引收集为教学示意[A]；`query_start_loc` 多预留 1 格边界由 `max_num_reqs + 2` 源码定义推出[D]；MRV2 相对 MRV1 的端到端吞吐、延迟与 CPU 准备耗时降幅目前暂无本站 `Ascend 910B3` 真机实测，须以同配置实机 profiling 核验[I]。

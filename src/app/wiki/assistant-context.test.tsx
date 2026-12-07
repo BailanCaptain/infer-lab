@@ -197,6 +197,7 @@ describe("WikiAssistantProvider & WikiToolBlock", () => {
         children: [
           { path: "home", element: createElement("div", { "data-testid": "ssr-home" }) },
           { path: "wiki/:id", Component: WikiPage },
+          { path: "*", element: createElement("div", { "data-testid": "ssr-404" }) },
         ],
       },
     ]);
@@ -208,8 +209,19 @@ describe("WikiAssistantProvider & WikiToolBlock", () => {
       createElement(StaticRouterProvider, { router: homeRouter, context: homeContext }),
     );
     expect(homeHtml).toContain('data-testid="ssr-home"');
-    expect(homeHtml).not.toContain("reader-quick-search-slot");
-    expect(homeHtml).not.toContain('data-testid="chat-open"');
+    expect(homeHtml).toContain("is-home-merged");
+    expect(homeHtml).toContain("reader-quick-search-slot");
+    expect(homeHtml).toContain('data-testid="chat-open"');
+
+    const notFoundContext = await handler.query(new Request("http://localhost/no-such-route"));
+    if (notFoundContext instanceof Response) throw new Error("unexpected redirect on /no-such-route");
+    const notFoundRouter = createStaticRouter(handler.dataRoutes, notFoundContext);
+    const notFoundHtml = renderToStaticMarkup(
+      createElement(StaticRouterProvider, { router: notFoundRouter, context: notFoundContext }),
+    );
+    expect(notFoundHtml).toContain('data-testid="ssr-404"');
+    expect(notFoundHtml).not.toContain("reader-quick-search-slot");
+    expect(notFoundHtml).not.toContain('data-testid="chat-open"');
 
     const wikiContext = await handler.query(new Request("http://localhost/wiki/block-table"));
     if (wikiContext instanceof Response) throw new Error("unexpected redirect on /wiki/block-table");

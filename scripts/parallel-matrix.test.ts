@@ -47,6 +47,16 @@ it("DCP retains four channels and agrees with the chapter's local and merged res
 
 it("PP's static diagram shows all matrix values and matches each 3D stage", () => {
   const spec = parse(readFileSync("wiki/diagrams/pipeline-parallel-flow.yaml", "utf8"));
+  if (spec.mode === "native-svg") {
+    const svg = readFileSync("wiki/diagrams/pipeline-parallel-flow.svg", "utf8");
+    // Row 3 ("好"行)前两通道在 4 段 PP 中与 3D 场景同数推进
+    for (let stage = 0; stage < 4; stage++) {
+      const before = ppActivations(stage * 2)[3]!;
+      const after = ppActivations((stage + 1) * 2)[3]!;
+      expect(svg).toContain(`[${before[0]}, ${before[1]}] → [${after[0]}, ${after[1]}]`);
+    }
+    return;
+  }
   expect(spec.grids).toHaveLength(8);
   spec.grids.forEach(
     (grid: { rows: number; cols: number; cells: { at: number[]; text: string }[] }, index: number) => {

@@ -8,6 +8,9 @@ import { AppShell } from "../AppShell";
 import { WikiPage } from "../pages/WikiPage";
 import {
   createWikiAssistantController,
+  DEFAULT_EVIDENCE_PAGE_ID,
+  resolveDefaultInspectorTab,
+  resolveFallbackEvidencePageId,
   useOptionalWikiAssistant,
   useWikiAssistant,
   WikiAssistantProvider,
@@ -22,6 +25,8 @@ function Probe() {
     "data-panel": ctx.panel,
     "data-has-open-chat": String(typeof ctx.openChat === "function"),
     "data-has-open-evidence": String(typeof ctx.openEvidence === "function"),
+    "data-has-toggle-inspector": String(typeof ctx.toggleInspector === "function"),
+    "data-has-evidence-controller": String(typeof ctx.evidenceController?.openForSource === "function"),
     "data-has-register": String(typeof ctx.registerWikiHost === "function"),
   });
 }
@@ -45,7 +50,90 @@ describe("WikiAssistantProvider & WikiToolBlock", () => {
     expect(inside).toContain('data-panel="closed"');
     expect(inside).toContain('data-has-open-chat="true"');
     expect(inside).toContain('data-has-open-evidence="true"');
+    expect(inside).toContain('data-has-toggle-inspector="true"');
+    expect(inside).toContain('data-has-evidence-controller="true"');
     expect(inside).toContain('data-has-register="true"');
+  });
+
+  it("toggleInspector defaults to evidence when offline or evidence is loaded, and resolves fallback AST pages across all routes", () => {
+    expect(
+      resolveDefaultInspectorTab({
+        backendAvailable: "offline",
+        hasLoadedEvidence: false,
+        readerMode: "local",
+      }),
+    ).toBe("evidence");
+    expect(
+      resolveDefaultInspectorTab({
+        backendAvailable: "unknown",
+        hasLoadedEvidence: false,
+        readerMode: "build",
+      }),
+    ).toBe("evidence");
+    expect(
+      resolveDefaultInspectorTab({
+        backendAvailable: "online",
+        hasLoadedEvidence: true,
+        readerMode: "local",
+      }),
+    ).toBe("evidence");
+    expect(
+      resolveDefaultInspectorTab({
+        backendAvailable: "online",
+        hasLoadedEvidence: false,
+        readerMode: "local",
+      }),
+    ).toBe("chat");
+    expect(
+      resolveFallbackEvidencePageId(
+        [
+          { id: "no-src", sources: [] },
+          { id: DEFAULT_EVIDENCE_PAGE_ID, sources: ["vllm-ascend@abcdef1:worker.py#L1-L10"] },
+          { id: "paged-attention", sources: ["vllm@abcdef1:kv.py#L1-L10"] },
+        ],
+        "paged-attention",
+      ),
+    ).toBe("paged-attention");
+    expect(
+      resolveFallbackEvidencePageId([
+        { id: "no-src", sources: [] },
+        { id: DEFAULT_EVIDENCE_PAGE_ID, sources: ["vllm-ascend@abcdef1:worker.py#L1-L10"] },
+      ]),
+    ).toBe(DEFAULT_EVIDENCE_PAGE_ID);
+
+    let backend: "online" | "offline" = "offline";
+    let loaded = false;
+    let preloads = 0;
+    const chatController = createChatController({
+      storage: { getItem: () => null, setItem: () => {} },
+    });
+    const assistant = createWikiAssistantController({
+      active: true,
+      getChat: () => chatController.getState(),
+      getBackendAvailable: () => backend,
+      hasLoadedEvidence: () => loaded,
+      onPreloadEvidence: () => {
+        preloads += 1;
+      },
+    });
+    assistant.toggleInspector();
+    expect(assistant.getState().panel).toBe("evidence");
+    expect(preloads).toBe(1);
+    assistant.toggleInspector();
+    expect(assistant.getState().panel).toBe("closed");
+
+    backend = "online";
+    loaded = true;
+    assistant.toggleInspector();
+    expect(assistant.getState().panel).toBe("evidence");
+    expect(preloads).toBe(2);
+    assistant.toggleInspector();
+
+    loaded = false;
+    assistant.toggleInspector();
+    expect(assistant.getState().panel).toBe("chat");
+    expect(preloads).toBe(2);
+    chatController.dispose();
   });
 
   it("renders WikiToolBlock placeholder and invalid error state cleanly including ReactMarkdown round-trip", () => {
@@ -122,7 +210,8 @@ describe("WikiAssistantProvider & WikiToolBlock", () => {
       );
 
     expect(assistant.getState().panel).toBe("closed");
-    expect(renderPanel()).toContain('data-testid="chat-open"');
+    expect(renderPanel()).toBe("");
+    expect(renderPanel()).not.toContain('data-testid="chat-drawer"');
 
     // Open via openEvidence, close panel, unmount (active=false), remount (active=true)
     assistant.openEvidence();
@@ -135,7 +224,7 @@ describe("WikiAssistantProvider & WikiToolBlock", () => {
     assistant.setActive(true);
     expect(assistant.getState().panel).toBe("closed");
     const remountedAfterEvidence = renderPanel();
-    expect(remountedAfterEvidence).toContain('data-testid="chat-open"');
+    expect(remountedAfterEvidence).toBe("");
     expect(remountedAfterEvidence).not.toContain('data-testid="chat-drawer"');
 
     // Open via openChat, leave open when active becomes false -> panel resets to closed and does not reopen
@@ -146,7 +235,7 @@ describe("WikiAssistantProvider & WikiToolBlock", () => {
     assistant.setActive(true);
     expect(assistant.getState().panel).toBe("closed");
     const remountedAfterChat = renderPanel();
-    expect(remountedAfterChat).toContain('data-testid="chat-open"');
+    expect(remountedAfterChat).toBe("");
     expect(remountedAfterChat).not.toContain('data-testid="chat-drawer"');
 
     chatController.dispose();

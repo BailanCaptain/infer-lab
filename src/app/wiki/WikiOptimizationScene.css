@@ -4,15 +4,14 @@
   margin-top: 20px;
   font-size: 12.5px;
   color: var(--scene-muted);
-  font-variant-numeric: tabular-nums lining-nums;
 }
 .wiki-optimization-bytes span {
   display: grid;
   gap: 5px;
 }
 .wiki-optimization-bytes i {
-  height: 8px;
   display: block;
+  height: 8px;
   border-radius: 3px;
   background: #e0948b;
 }
@@ -21,9 +20,9 @@
 }
 .wiki-schedule-svg,
 .wiki-quant-svg {
+  display: block;
   width: 100%;
   height: 100%;
-  display: block;
 }
 .wiki-schedule-svg text {
   font-family: var(--font-sans);
@@ -32,29 +31,23 @@
 :where(.wiki-quant-svg text) {
   font-family: var(--font-sans);
 }
-.wiki-schedule-svg .schedule-value {
-  fill: var(--scene-ink);
-  font-weight: 650;
-  font-size: 15.5px;
+.wiki-optimization-bytes,
+.wiki-schedule-svg :is(.schedule-value, .schedule-note, .schedule-row),
+.wiki-quant-svg .quant-mono {
   font-variant-numeric: tabular-nums lining-nums;
+}
+.wiki-schedule-svg .schedule-value {
+  font: 650 15.5px var(--font-sans);
 }
 .wiki-schedule-svg .schedule-note {
   font-size: 13.5px;
   fill: var(--scene-muted);
-  font-variant-numeric: tabular-nums lining-nums;
 }
 .wiki-schedule-svg .schedule-title {
-  font-size: 19px;
-  font-weight: 650;
+  font: 650 19px var(--font-sans);
 }
 .wiki-schedule-svg .schedule-row {
-  font-size: 14.5px;
-  font-weight: 650;
-  font-variant-numeric: tabular-nums lining-nums;
-}
-.wiki-schedule-svg .schedule-line {
-  stroke: var(--scene-line);
-  stroke-width: 1;
+  font: 650 14.5px var(--font-sans);
 }
 .wiki-schedule-svg .schedule-highlight {
   fill: color-mix(in oklab, var(--scene-line) 28%, var(--scene-paper));
@@ -67,73 +60,4 @@
 }
 .wiki-quant-svg .quant-mono {
   font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums lining-nums;
-}
-
-/* Basalt night polarity overrides for W8A8 quantization SVG workbench */
-:root[data-theme="basalt"] .wiki-quant-svg rect[fill="#fbfaf6"] {
-  fill: var(--scene-surface);
-}
-:root[data-theme="basalt"] .wiki-quant-svg rect[fill="#f2efe6"] {
-  fill: color-mix(in oklab, var(--scene-paper) 72%, var(--scene-surface));
-}
-:root[data-theme="basalt"] .wiki-quant-svg rect[fill="#f4f6fb"] {
-  fill: color-mix(in oklab, var(--color-kv) 12%, var(--scene-surface));
-}
-:root[data-theme="basalt"] .wiki-quant-svg rect[fill="#ddf4ef"] {
-  fill: color-mix(in oklab, #58b99d 18%, var(--scene-surface));
-}
-:root[data-theme="basalt"] .wiki-quant-svg rect[fill="#fff4cf"] {
-  fill: color-mix(in oklab, #e0a84c 18%, var(--scene-surface));
-}
-:root[data-theme="basalt"] .wiki-quant-svg rect[fill="#e8edff"] {
-  fill: color-mix(in oklab, #7ca4eb 20%, var(--scene-surface));
-}
-:root[data-theme="basalt"] .wiki-quant-svg rect[fill="#f7e7f2"] {
-  fill: color-mix(in oklab, #c986b8 20%, var(--scene-surface));
-}
-:root[data-theme="basalt"] .wiki-quant-svg rect[fill="#fff0e9"] {
-  fill: color-mix(in oklab, #e67c6e 18%, var(--scene-surface));
-}
-:root[data-theme="basalt"] .wiki-quant-svg [stroke="#dcd8ce"] {
-  stroke: var(--scene-line);
-}
-:root[data-theme="basalt"] .wiki-quant-svg [stroke="#087f73"] {
-  stroke: #58b99d;
-}
-:root[data-theme="basalt"] .wiki-quant-svg [stroke="#c78300"] {
-  stroke: #e0a84c;
-}
-:root[data-theme="basalt"] .wiki-quant-svg [stroke="#4c65b6"] {
-  stroke: #7ca4eb;
-}
-:root[data-theme="basalt"] .wiki-quant-svg [stroke="#9a4b86"] {
-  stroke: #cf8ec0;
-}
-:root[data-theme="basalt"] .wiki-quant-svg [stroke="#b54237"] {
-  stroke: #e67c6e;
-}
-:root[data-theme="basalt"] .wiki-quant-svg text[fill="#17211f"] {
-  fill: var(--scene-ink);
-}
-:root[data-theme="basalt"] .wiki-quant-svg text[fill="#626d68"] {
-  fill: var(--scene-muted);
-}
-:root[data-theme="basalt"] .wiki-quant-svg text[fill="#065f56"] {
-  fill: #6cd0b4;
-}
-:root[data-theme="basalt"] .wiki-quant-svg text[fill="#936300"] {
-  fill: #ecc06e;
-}
-:root[data-theme="basalt"] .wiki-quant-svg text[fill="#3a4f93"] {
-  fill: #9cbcf5;
-}
-:root[data-theme="basalt"] .wiki-quant-svg text[fill="#7a3a6a"] {
-  fill: #df9fcf;
-}
-:root[data-theme="basalt"] .wiki-quant-svg text[fill="#b54237"] {
-  fill: #f08b7e;
-}
-:root[data-theme="basalt"] .wiki-quant-svg rect[fill="#c78300"] {
-  fill: #9c6500;
 }

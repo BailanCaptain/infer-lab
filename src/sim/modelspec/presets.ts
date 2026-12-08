@@ -93,4 +93,3 @@ export function getPresetSpec(id: string): ModelSpec {
   cache.set(id, spec);
   return spec;
 }
-export const DEFAULT_MODEL_ID = "qwen3-0.6b";

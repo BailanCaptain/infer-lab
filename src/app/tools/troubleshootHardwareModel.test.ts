@@ -519,7 +519,9 @@ describe("troubleshootHardwareModel — 3D Ascend Fault Replay State Derivation"
         onSelectEvidence: () => {},
       }),
     );
-    expect(html).toContain("minmax(min(100%, 280px), 1fr)");
+    expect(html).toContain('data-testid="troubleshoot-3d-slots-drawer"');
+    expect(html).not.toContain('data-testid="troubleshoot-3d-slots-drawer" open');
+    expect(html).not.toContain("grid-template-columns");
     expect(html).not.toContain("border:2px solid");
     const slot0Match = /<button\b[^>]*data-testid="troubleshoot-3d-slot-0"[^>]*>/.exec(html);
     expect(slot0Match).not.toBeNull();

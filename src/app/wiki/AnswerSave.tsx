@@ -214,7 +214,7 @@ export function AnswerSaveView({ state, actions }: { state: AnswerSaveState; act
   }
   return (
     <form
-      className="wiki-save"
+      className="w-card is-surface wiki-save"
       onSubmit={(event) => {
         event.preventDefault();
         void actions.submit();
@@ -253,7 +253,7 @@ export function AnswerSaveView({ state, actions }: { state: AnswerSaveState; act
             : "最多尝试两次；生成后需在审阅页确认才会写入知识库。"}
       </small>
       {state.error && <p role="alert">{state.error}</p>}
-      <div className="wiki-save-actions">
+      <div className="w-row">
         {state.rejectedReviewId && (
           <button type="button" onClick={actions.viewReview}>
             查看保存结果

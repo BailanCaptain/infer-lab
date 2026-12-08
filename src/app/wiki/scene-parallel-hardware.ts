@@ -3,7 +3,7 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { getTheme } from "../../design/theme";
 import { loadOwnedGlbScene } from "./scene-engine/assetPool";
 import { createShadedBoxGeometry, disposeThreeTree } from "./scene-engine/rendererLifecycle";
-import { subscribeSceneTheme } from "./scene-palette";
+import { scenePalette, subscribeSceneTheme } from "./scene-palette";
 
 /** GLM EP16: 288 routed experts per MoE layer, 18 resident on each card. */
 export const EXPERTS_PER_CARD = 18;
@@ -51,9 +51,9 @@ export async function parallelHardware(kind: number, signal: AbortSignal, allCar
     });
   const isParallel = kind <= 7;
   const chassisPalette = (basalt: boolean) => ({
-    metal: basalt ? "#2d3734" : "#e5e8e6",
-    board: basalt ? "#222b28" : "#eff1ef",
-    dark: basalt ? "#3d4a46" : "#b4bcba",
+    metal: basalt ? "#232933" : "#E6E8EC",
+    board: basalt ? "#161A20" : "#EFECE6",
+    dark: basalt ? "#333C49" : "#B6BCC4",
     accent: isParallel ? (basalt ? "#607c99" : "#9bb0c7") : basalt ? "#b88c42" : "#c79b4b",
   });
   const initChassis = chassisPalette(getTheme() === "basalt");
@@ -143,7 +143,7 @@ export async function parallelHardware(kind: number, signal: AbortSignal, allCar
     if (!selected.includes(index)) return;
     // Keep the authentic silicon SoC die + HBM stacks exposed; chip acts as a translucent compute halo.
     const chipMat = new T.MeshStandardMaterial({
-      color: "#286151",
+      color: typeof document !== "undefined" ? scenePalette(document.documentElement).chip : "#1E3A36",
       emissive: "#000000",
       emissiveIntensity: 0.45,
       roughness: 0.35,

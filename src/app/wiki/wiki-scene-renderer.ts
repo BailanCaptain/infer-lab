@@ -67,7 +67,7 @@ export async function mountWikiModel(
   const palette = {
       ...initPalette,
       paper: initPalette.paper,
-      ink: initPalette.ink || "#17211f",
+      ink: initPalette.ink || "#111315",
       line: "#7c8782",
       norm: ["#85a9ec", "#c8dbf8"] as [string, string],
       weight: "#e0948b",
@@ -120,7 +120,7 @@ export async function mountWikiModel(
   let lastReadout = "";
   const positive = new T.Color(palette.result),
     negative = new T.Color(palette.data),
-    tilePaper = new T.Color("#fbfaf6");
+    tilePaper = new T.Color(palette.paper);
 
   const cell = (value: number, point: T.Vector3, size: T.Vector3, color = palette.result): Cell => {
     const material = new T.MeshStandardMaterial({
@@ -1318,6 +1318,12 @@ export async function mountWikiModel(
   renderer.domElement.addEventListener("pointerdown", pointerDown);
   renderer.domElement.addEventListener("pointerup", pointerUp);
   controls.addEventListener("change", render);
+  managed.onTheme((next) => {
+    positive.set(next.result);
+    negative.set(next.data);
+    tilePaper.set(next.paper);
+    animate(progress);
+  });
   managed.syncSize();
   return {
     update(next: number) {

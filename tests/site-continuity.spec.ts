@@ -83,8 +83,9 @@ test("宽屏阅读使用可用宽度，常见宽图完整显示", async ({ page 
   const diagrams = await page
     .locator(".wiki-diagram-svg")
     .evaluateAll((elements) => elements.map((el) => ({ width: el.clientWidth, scroll: el.scrollWidth })));
-  console.log(JSON.stringify({ articleWidth: box.width, diagrams }));
-  expect(box.width).toBeGreaterThanOrEqual(1050);
+  const hasMarginRail = await page.locator(".wiki-reading[data-page-toc]").count();
+  console.log(JSON.stringify({ articleWidth: box.width, hasMarginRail, diagrams }));
+  expect(box.width).toBeGreaterThanOrEqual(hasMarginRail > 0 ? 860 : 1050);
   expect(diagrams.every(({ width, scroll }) => scroll <= width + 1)).toBe(true);
   await page.locator(".wiki-diagram").first().scrollIntoViewIfNeeded();
   await page.screenshot({ path: "test-results/reader-wide.png" });

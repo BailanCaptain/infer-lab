@@ -10,7 +10,13 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { getReaderState, refreshReaderSnapshot } from "../../content/wiki/index";
+import {
+  createEvidenceViewController,
+  ensurePageEvidence,
+  getReaderState,
+  refreshReaderSnapshot,
+} from "../../content/wiki/index";
+import type { RegistryEntry } from "../../content/wiki/schema";
 import {
   type BackendAvailability,
   getBackendAvailability,
@@ -35,6 +41,38 @@ export interface WikiHostRegistration {
   onQuickSearchNavigate?: (() => void) | undefined;
 }
 
+export const DEFAULT_EVIDENCE_PAGE_ID = "kv-cache-memory-profiling";
+
+/**
+ * Resolve default tab when toggling the global 420px Inspector drawer:
+ * - Static/offline builds or an already-loaded AST pin open straight to "evidence" (never an inert offline chat box).
+ * - Local authoring sessions with no pinned evidence default to "chat".
+ */
+export function resolveDefaultInspectorTab(opts: {
+  backendAvailable: BackendAvailability;
+  hasLoadedEvidence: boolean;
+  readerMode?: "build" | "local" | undefined;
+}): "evidence" | "chat" {
+  if (opts.backendAvailable === "offline" || opts.readerMode === "build" || opts.hasLoadedEvidence) {
+    return "evidence";
+  }
+  return "chat";
+}
+
+/** Pick the best available page with AST sources for cold-opening EvidencePane on any route. */
+export function resolveFallbackEvidencePageId(
+  pages: ReadonlyArray<Pick<RegistryEntry, "id" | "sources">>,
+  currentId?: string,
+): string | null {
+  if (currentId) {
+    const active = pages.find((p) => p.id === currentId && p.sources.length > 0);
+    if (active) return active.id;
+  }
+  const canonical = pages.find((p) => p.id === DEFAULT_EVIDENCE_PAGE_ID && p.sources.length > 0);
+  if (canonical) return canonical.id;
+  return pages.find((p) => p.sources.length > 0)?.id ?? null;
+}
+
 export interface WikiAssistantContextValue {
   panel: "closed" | WikiPanelTab;
   setPanel: (panel: "closed" | WikiPanelTab) => void;
@@ -44,6 +82,9 @@ export interface WikiAssistantContextValue {
   refresh: (signal?: AbortSignal) => Promise<boolean>;
   openChat: (options?: OpenChatOptions) => void;
   openEvidence: (trigger?: HTMLElement | null) => void;
+  toggleInspector: (trigger?: HTMLElement | null) => void;
+  preloadDefaultEvidence: (preferredPageId?: string) => void;
+  evidenceController: EvidenceViewController;
   registerWikiHost: (host: WikiHostRegistration | null) => () => void;
   wikiHost: WikiHostRegistration | null;
   chat: ChatState;
@@ -62,6 +103,10 @@ export interface WikiAssistantControllerState {
 export function createWikiAssistantController(deps: {
   active?: boolean | undefined;
   getChat: () => Pick<ChatState, "busy" | "send" | "setInput" | "setPendingAttachment">;
+  getBackendAvailable?: (() => BackendAvailability) | undefined;
+  getReaderMode?: (() => "build" | "local") | undefined;
+  hasLoadedEvidence?: (() => boolean) | undefined;
+  onPreloadEvidence?: (() => void) | undefined;
   lastTriggerRef?: RefObject<HTMLElement | null> | undefined;
 }) {
   let active = deps.active ?? true;
@@ -96,6 +141,9 @@ export function createWikiAssistantController(deps: {
     const chat = deps.getChat();
     if (options?.pendingAttachment && chat.setPendingAttachment) {
       chat.setPendingAttachment(options.pendingAttachment);
+      if (options.prompt !== undefined) {
+        chat.setInput(options.prompt);
+      }
       if (options.submit && !chat.busy) {
         void chat.send();
       }
@@ -117,6 +165,26 @@ export function createWikiAssistantController(deps: {
     if (active) setPanel("evidence");
   };
 
+  const toggleInspector = (trigger?: HTMLElement | null) => {
+    if (trigger !== undefined) {
+      lastTriggerRef.current = trigger ?? null;
+    }
+    if (!active) return;
+    if (state.panel !== "closed") {
+      setPanel("closed");
+      return;
+    }
+    const target = resolveDefaultInspectorTab({
+      backendAvailable: deps.getBackendAvailable?.() ?? "unknown",
+      readerMode: deps.getReaderMode?.(),
+      hasLoadedEvidence: deps.hasLoadedEvidence?.() ?? false,
+    });
+    if (target === "evidence") {
+      deps.onPreloadEvidence?.();
+    }
+    setPanel(target);
+  };
+
   return {
     getState: () => state,
     subscribe: (listener: () => void) => {
@@ -129,6 +197,7 @@ export function createWikiAssistantController(deps: {
     setPanel,
     openChat,
     openEvidence,
+    toggleInspector,
     lastTriggerRef,
   };
 }
@@ -169,6 +238,28 @@ export function WikiAssistantProvider({
   );
   const [snapshotError, setSnapshotError] = useState("");
   const [wikiHost, setWikiHost] = useState<WikiHostRegistration | null>(null);
+  const wikiHostRef = useRef<WikiHostRegistration | null>(null);
+  wikiHostRef.current = wikiHost;
+  const backendRef = useRef<BackendAvailability>(backendAvailable);
+  backendRef.current = backendAvailable;
+  const [evidenceController] = useState<EvidenceViewController>(() =>
+    createEvidenceViewController({ loadPageEvidence: ensurePageEvidence }),
+  );
+  const preloadDefaultEvidence = useCallback(
+    (preferredPageId?: string) => {
+      const st = evidenceController.getState();
+      if (st.target && st.status !== "idle") return;
+      const reader = getReaderState();
+      const targetId = resolveFallbackEvidencePageId(
+        reader.pages,
+        preferredPageId ?? wikiHostRef.current?.currentId,
+      );
+      if (targetId) {
+        void evidenceController.openForSource(targetId, reader.revision, 0);
+      }
+    },
+    [evidenceController],
+  );
   const lastTriggerRef = useRef<HTMLElement | null>(null);
   const chatRef = useRef(chat);
   chatRef.current = chat;
@@ -176,6 +267,13 @@ export function WikiAssistantProvider({
     createWikiAssistantController({
       active,
       getChat: () => chatRef.current,
+      getBackendAvailable: () => backendRef.current,
+      getReaderMode: () => getReaderState().mode,
+      hasLoadedEvidence: () => {
+        const st = evidenceController.getState();
+        return Boolean(st.target && st.status !== "idle");
+      },
+      onPreloadEvidence: () => preloadDefaultEvidence(),
       lastTriggerRef,
     }),
   );
@@ -220,12 +318,26 @@ export function WikiAssistantProvider({
       refresh,
       openChat: controller.openChat,
       openEvidence: controller.openEvidence,
+      toggleInspector: controller.toggleInspector,
+      preloadDefaultEvidence,
+      evidenceController,
       registerWikiHost,
       wikiHost,
       chat,
       lastTriggerRef,
     }),
-    [panel, controller, backendAvailable, snapshotError, refresh, registerWikiHost, wikiHost, chat],
+    [
+      panel,
+      controller,
+      backendAvailable,
+      snapshotError,
+      refresh,
+      preloadDefaultEvidence,
+      evidenceController,
+      registerWikiHost,
+      wikiHost,
+      chat,
+    ],
   );
 
   return <WikiAssistantContext.Provider value={value}>{children}</WikiAssistantContext.Provider>;

@@ -1,3 +1,4 @@
+import { reconcileAscendKnobCatalog } from "../catalog/unifiedAscendCatalog";
 import { VERIFIED_COMMITS } from "../rules";
 import type { AscendKnobSpec, KnobEntryKind, KnobRecipePreset, KnobTuningGoal } from "./types";
 
@@ -2958,21 +2959,14 @@ const CLI_CORE_KNOBS: readonly AscendKnobSpec[] = [
   },
 ];
 
-export function getRecommendedValuesForVersion(
-  spec: Pick<AscendKnobSpec, "recommendedValues" | "recommendedValuesByVersion">,
-  version: "v0.30.0" | "main",
-) {
-  return spec.recommendedValuesByVersion?.[version] ?? spec.recommendedValues;
-}
-
-export const ASCEND_KNOB_CATALOG: readonly AscendKnobSpec[] = [
+export const ASCEND_KNOB_CATALOG: readonly AscendKnobSpec[] = reconcileAscendKnobCatalog([
   ...ENV_KNOBS_PART1,
   ...ENV_KNOBS_PART2,
   ...ADDITIONAL_CONFIG_KNOBS_PART1,
   ...ADDITIONAL_CONFIG_KNOBS_PART2,
   ...ADDITIONAL_CONFIG_KNOBS_PART3,
   ...CLI_CORE_KNOBS,
-];
+]);
 
 const KNOB_BY_ID: Readonly<Record<string, AscendKnobSpec>> = Object.fromEntries(
   ASCEND_KNOB_CATALOG.map((knob) => [knob.id, knob]),

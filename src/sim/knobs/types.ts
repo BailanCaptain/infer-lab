@@ -47,9 +47,9 @@ export interface KnobSandboxContext {
   readonly soc: "A2" | "A3" | "310P" | "A5";
   readonly modelKind: "dense" | "moe" | "mla_moe" | "engram_moe";
   readonly graphMode: "FULL_AND_PIECEWISE" | "FULL_DECODE_ONLY" | "PIECEWISE" | "NONE";
-  readonly tpSize: 1 | 2 | 4 | 8 | 16;
-  readonly dpSize: 1 | 2 | 4 | 8;
-  readonly ppSize?: 1 | 2 | 4;
+  readonly tpSize: number;
+  readonly dpSize: number;
+  readonly ppSize?: number;
   readonly epEnabled: boolean;
   readonly sleepMode: boolean;
   readonly rforkEnabled: boolean;

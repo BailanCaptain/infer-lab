@@ -1,15 +1,16 @@
 // Native ShadowRoot 3D Whole-Model stage for GLM-5.3-Flash (standalone `model` view and embedded `play` stage).
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { ACCENTS, DEFAULT_PALETTE, NAMES, PAGE, arrowColor, mix } from './flow-colors.js';
+import { ACCENTS, DEFAULT_PALETTE, NAMES, arrowColor, mix } from './flow-colors.js';
 import { HEAD_GAP, ptWorld, toWorld } from './flow-layout.js';
 import { makeFlowLook } from './flow-look.js';
 import { layoutModel } from './model-layout.js';
 import { lid, modelSpec } from './model-spec.js';
 import { makeView } from './truth-view.js';
 
-const BASALT_CLEAR_HEX = '#161c1a';
-const BASALT_UPAGE_HEX = '#1a201e';
+const PORCELAIN_CLEAR_HEX = '#F7F6F2';
+const BASALT_CLEAR_HEX = '#0F1117';
+const BASALT_UPAGE_HEX = '#161A23';
 const WORDS = [
   ['春天', 105087],
   ['来了', 100325],
@@ -21,7 +22,7 @@ const WORDS = [
 const IN_ENDS = new Set(['ids', 'W_embed', 'W_embed/0', 'x0']);
 
 const pixelRatioFor = (w, h) =>
-  Math.min(Math.max(window.devicePixelRatio || 1, 2), 2.5, Math.sqrt(8500000 / Math.max(1, w * h)));
+  Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(8500000 / Math.max(1, w * h)));
 
 const escHtml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
 
@@ -45,8 +46,8 @@ export function mountGlmModelStage({
   const LEGEND = !embed;
 
   let currentTheme = theme === 'basalt' ? 'basalt' : 'porcelain';
-  const clearHexOf = (th) => (th === 'basalt' ? BASALT_CLEAR_HEX : PAGE);
-  const uPageHexOf = (th) => (th === 'basalt' ? BASALT_UPAGE_HEX : PAGE);
+  const clearHexOf = (th) => (th === 'basalt' ? BASALT_CLEAR_HEX : PORCELAIN_CLEAR_HEX);
+  const uPageHexOf = (th) => (th === 'basalt' ? BASALT_UPAGE_HEX : PORCELAIN_CLEAR_HEX);
 
   const ac = new AbortController();
   const { signal } = ac;
@@ -72,12 +73,13 @@ export function mountGlmModelStage({
   });
   renderer.setPixelRatio(pixelRatioFor(W, H));
   renderer.setSize(W, H, false);
-  renderer.setClearColor(clearHexOf(currentTheme), 0);
+  renderer.setClearColor(clearHexOf(currentTheme), 1);
   renderer.domElement.style.width = '100%';
   renderer.domElement.style.height = '100%';
   stageEl.prepend(renderer.domElement);
 
   const scene = new THREE.Scene();
+  scene.background = new THREE.Color(clearHexOf(currentTheme));
   const camera = new THREE.PerspectiveCamera(22, W / H, 1, 240000);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = false;
@@ -557,7 +559,7 @@ export function mountGlmModelStage({
       const layerTag = b.layer !== undefined ? `${b.layer >= N ? `L${b.layer} MTP` : lid(b.layer)} · ` : '';
       const axisDesc = t.deck ? { head: `${t.deck.n} 头`, expert: `${t.deck.n} 路由专家`, stream: `${t.deck.n} 路残差`, pick: `每词挑 ${t.deck.n} 专家` }[t.deck.kind] || '' : '';
       const note = [t.note, st?.title, st?.merged].filter(Boolean).join(' · ');
-      tipEl.style.borderLeftColor = ACCENTS[b.comp] || '#286151';
+      tipEl.style.borderLeftColor = ACCENTS[b.comp] || '#E04F26';
       tipEl.innerHTML =
         `<div class="tt-hd"><span class="tt-role ${role[1]}">${role[0]}</span><span class="tt-name">${escHtml(layerTag + t.name)}</span>${t.code ? `<span class="tt-code">${escHtml(t.code)}</span>` : ''}</div>` +
         `<div class="tt-dim">形状 [${t.shape.join(', ')}]${axisDesc ? ` · ${axisDesc}` : ''}</div>` +
@@ -690,7 +692,8 @@ export function mountGlmModelStage({
       currentTheme = normalized;
       const clearHex = clearHexOf(currentTheme);
       const uPageHex = uPageHexOf(currentTheme);
-      renderer.setClearColor(clearHex, 0);
+      renderer.setClearColor(clearHex, 1);
+      scene.background?.set(clearHex);
       pageCol.set(clearHex);
       look.setPage(uPageHex);
       if (player) {

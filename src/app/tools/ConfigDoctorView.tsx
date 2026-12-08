@@ -2793,24 +2793,7 @@ export function ConfigDoctorView({
           {summary && <p className="wiki-tool-summary">{summary}</p>}
         </>
       ) : (
-        <header className="wt-doc-header">
-          <div className="wt-doc-header-title-group">
-            <h2 className="wt-title">{displayTitle}</h2>
-            {summary && <span className="wt-doc-inline-label">{summary}</span>}
-          </div>
-          <div className="wt-doc-header-actions">
-            {hasIncomingUrlShareParams && !isSharedCommandFromUrl && (
-              <button
-                type="button"
-                className="wt-doc-compact-btn"
-                data-testid="doctor-clear-share-params"
-                onClick={handleClearShareParams}
-              >
-                清除分享参数
-              </button>
-            )}
-          </div>
-        </header>
+        <h2 className="sr-only">{displayTitle}</h2>
       )}
 
       {shareNotice && (
@@ -2887,7 +2870,7 @@ export function ConfigDoctorView({
         </div>
       )}
 
-      <div className="wt-doc-deck" data-testid="doctor-command-deck">
+      <div className="wt-sub-strip wt-doc-deck" data-testid="doctor-command-deck">
         <div className="wt-doc-deck-left">
           {effectiveMode === "full" && (
             <div className="wt-segmented" role="tablist" aria-label="部署拓扑模式">
@@ -3103,6 +3086,17 @@ export function ConfigDoctorView({
           >
             清空贴真实命令
           </button>
+
+          {!embedded && hasIncomingUrlShareParams && !isSharedCommandFromUrl && (
+            <button
+              type="button"
+              className="wt-doc-compact-btn"
+              data-testid="doctor-clear-share-params"
+              onClick={handleClearShareParams}
+            >
+              清除分享参数
+            </button>
+          )}
 
           {!embedded && effectiveMode === "full" && (
             <button

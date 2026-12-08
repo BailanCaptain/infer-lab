@@ -261,7 +261,6 @@ export const readingProgressStore = createReadingProgressStore();
 export const subscribeReadingProgress = readingProgressStore.subscribe;
 export const getReadIdsSnapshot = readingProgressStore.getSnapshot;
 export const markPageRead = readingProgressStore.markRead;
-export const markPageUnread = readingProgressStore.markUnread;
 export const togglePageRead = readingProgressStore.toggleRead;
 
 export function useReadingProgress(): ReadonlySet<string> {

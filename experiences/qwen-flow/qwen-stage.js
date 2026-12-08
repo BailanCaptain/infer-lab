@@ -1,15 +1,16 @@
 // Three.js WebGL 3D stage & GLM-class step-by-step visual computation lens for Qwen3-8B & Qwen3-30B-A3B.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { ACCENTS, PAGE, PALETTES, arrowColor, mix } from '../glm-flow/flow-colors.js';
+import { ACCENTS, PALETTES, arrowColor, mix } from '../glm-flow/flow-colors.js';
 import { makeFlowLook } from '../glm-flow/flow-look.js';
 import { makeView } from '../glm-flow/truth-view.js';
 import { layoutQwenLayer, layoutQwenModel, ptWorld, toWorld } from './qwen-layout.js';
 import { QWEN_MODELS, QWEN_SEGMENTS, QWEN_TOKENS, getQwenVariant, segComp } from './qwen-spec.js';
 import { RAW_6X6, getStepVisual } from './qwen-trace.js';
 
-const BASALT_CLEAR_HEX = '#161c1a';
-const BASALT_UPAGE_HEX = '#1a201e';
+const PORCELAIN_CLEAR_HEX = '#F7F6F2';
+const BASALT_CLEAR_HEX = '#0F1117';
+const BASALT_UPAGE_HEX = '#161A23';
 const srgbVec = (hex) =>
   new THREE.Vector3(...[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255));
 const DEFAULT_DIR = new THREE.Vector3(0.32, 0.24, 0.92).normalize();
@@ -140,7 +141,7 @@ export function mountQwenStage({
   const spec = QWEN_MODELS[variant];
   const data = buildSceneData(mode, variant);
   let currentTheme = rawTheme === 'basalt' ? 'basalt' : 'porcelain';
-  const pageCol = new THREE.Color(currentTheme === 'basalt' ? BASALT_CLEAR_HEX : PAGE);
+  const pageCol = new THREE.Color(currentTheme === 'basalt' ? BASALT_CLEAR_HEX : PORCELAIN_CLEAR_HEX);
   const ac = new AbortController();
   const { signal } = ac;
   host.innerHTML = '';
@@ -159,13 +160,14 @@ export function mountQwenStage({
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
   renderer.setPixelRatio(dpr);
   renderer.setSize(W, H, false);
-  renderer.setClearColor(currentTheme === 'basalt' ? BASALT_CLEAR_HEX : PAGE, 1);
+  renderer.setClearColor(currentTheme === 'basalt' ? BASALT_CLEAR_HEX : PORCELAIN_CLEAR_HEX, 1);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.domElement.style.width = '100%';
   renderer.domElement.style.height = '100%';
   host.append(renderer.domElement);
 
   const scene = new THREE.Scene();
+  scene.background = new THREE.Color(currentTheme === 'basalt' ? BASALT_CLEAR_HEX : PORCELAIN_CLEAR_HEX);
   const camera = new THREE.PerspectiveCamera(34, W / H, 0.5, 4500);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
@@ -204,13 +206,13 @@ export function mountQwenStage({
   const camBtns = mode === 'layer'
     ? `<button type="button" class="vbtn on" data-cam="whole">整层</button><button type="button" class="vbtn" data-cam="attn">注意力</button><button type="button" class="vbtn" data-cam="ffn">前馈</button><button type="button" class="vbtn" data-cam="reset">复位视角</button>`
     : `<button type="button" class="vbtn on" data-cam="whole">整模型</button><button type="button" class="vbtn" data-cam="attn">L00 注意力</button><button type="button" class="vbtn" data-cam="ffn">L00 前馈</button><button type="button" class="vbtn" data-cam="reset">复位视角</button>`;
-  viewsEl.innerHTML = `
-    <div>
+  const variantRowHtml = siteMode
+    ? ''
+    : `<div class="q-variant-row">
       <button type="button" class="vbtn ${variant === '8b' ? 'on' : ''}" data-variant="8b">8B Dense</button>
       <button type="button" class="vbtn ${variant === '30b-a3b' ? 'on' : ''}" data-variant="30b-a3b">30B-A3B MoE</button>
-    </div>
-    <div>${camBtns}</div>
-  `;
+    </div>`;
+  viewsEl.innerHTML = `${variantRowHtml}<div>${camBtns}</div>`;
   host.append(viewsEl);
 
   const legendEl = document.createElement('div');
@@ -221,7 +223,7 @@ export function mountQwenStage({
   legendEl.innerHTML =
     `<h1>${spec.name}</h1><span class="leg-rule">1 词 1 列 · 同色深浅区分激活与权重 · ⋯ 表示缩绘省略</span>` +
     legItems.map(([k, n]) => `<span class="k" style="background:linear-gradient(135deg,${P[k][0]} 52%,${P[k][1]} 52%)"></span>${n}`).join('') +
-    ` <span style="margin-left:10px;color:#52605a">KV Cache: ${spec.kvKiBPerTokenTotal} KiB/tok (${spec.kvKiBPerTokenTotal} KiB/词)</span>`;
+    ` <span style="margin-left:10px;color:var(--ink-secondary,#4E555E)">KV Cache: ${spec.kvKiBPerTokenTotal} KiB/tok (${spec.kvKiBPerTokenTotal} KiB/词)</span>`;
   host.append(legendEl);
 
   const MAJOR_IDS = mode === 'layer'
@@ -368,10 +370,11 @@ export function mountQwenStage({
 
   function applyThemeToScene(themeName) {
     const isBasalt = themeName === 'basalt';
-    const clearHex = isBasalt ? BASALT_CLEAR_HEX : PAGE;
-    const uPageHex = isBasalt ? BASALT_UPAGE_HEX : PAGE;
+    const clearHex = isBasalt ? BASALT_CLEAR_HEX : PORCELAIN_CLEAR_HEX;
+    const uPageHex = isBasalt ? BASALT_UPAGE_HEX : PORCELAIN_CLEAR_HEX;
     const uPageVec = srgbVec(uPageHex);
     renderer.setClearColor(clearHex, 1);
+    scene.background?.set(clearHex);
     pageCol.set(clearHex);
     if (typeof look.setPage === 'function') look.setPage(uPageHex);
     for (const m of batchMeshes) {
@@ -862,9 +865,9 @@ export function mountQwenStage({
       const a1 = a0 + t.phi * 4.2; // amplified angle on dial for visual clarity
       const x0 = (23 + 16 * Math.cos(a0)).toFixed(1), y0 = (23 - 16 * Math.sin(a0)).toFixed(1);
       const x1 = (23 + 16 * Math.cos(a1)).toFixed(1), y1 = (23 - 16 * Math.sin(a1)).toFixed(1);
-      const ringCol = isBasalt ? '#44534e' : '#c5d3c8';
-      const beforeCol = isBasalt ? '#98a49f' : '#7f938a';
-      const afterCol = isBasalt ? '#58b99d' : '#286151';
+      const ringCol = isBasalt ? '#343C47' : '#CAC7BE';
+      const beforeCol = isBasalt ? '#939BA8' : '#848C96';
+      const afterCol = isBasalt ? '#FF6842' : '#E04F26';
       const dial = `<svg viewBox="0 0 46 46" aria-hidden="true"><circle cx="23" cy="23" r="16" fill="none" stroke="${ringCol}" stroke-dasharray="2.2 2"/><line x1="23" y1="23" x2="${x0}" y2="${y0}" stroke="${beforeCol}" stroke-width="1.6"/><line x1="23" y1="23" x2="${x1}" y2="${y1}" stroke="${afterCol}" stroke-width="2.2"/><circle cx="${x1}" cy="${y1}" r="2.6" fill="${afterCol}"/></svg>`;
       const eqs = t.rows
         .map(([lhs, sub, res]) => `<div class="dc-row">${sq('norm')}<span class="dc-expr">${lhs}${sub ? ` <small style="color:var(--muted)">(${sub})</small>` : ''}</span><span class="dc-res">= ${res}</span></div>`)
@@ -1039,14 +1042,14 @@ export function mountQwenStage({
     const strokeOf = (hex) => (isBasalt ? liftBasalt(hex) : deep(hex));
     const vis = getStepVisual(seg.n, curBeatRef, curFracRef, spec);
     const curComp = segComp(seg, variant);
-    const compAccent = ACCENTS[curComp] || (isBasalt ? '#58b99d' : '#286151');
-    const outStroke = isBasalt ? '#9cd4c3' : deep(compAccent);
+    const compAccent = ACCENTS[curComp] || (isBasalt ? '#FF6842' : '#E04F26');
+    const outStroke = isBasalt ? '#FF6842' : deep(compAccent);
     dotcard.style.setProperty('--dot-accent', isBasalt ? liftBasalt(compAccent) : compAccent);
     dotlayer.style.setProperty('--dot-out', outStroke);
     const arrowPath = svg.querySelector('#dotarrow-path');
     if (arrowPath) {
       arrowPath.setAttribute('fill', outStroke);
-      arrowPath.setAttribute('stroke', isBasalt ? 'rgba(19,23,22,.9)' : 'rgba(252,252,250,.94)');
+      arrowPath.setAttribute('stroke', isBasalt ? 'rgba(11,13,16,.92)' : 'rgba(247,246,242,.94)');
     }
 
     // 1. Seg 1 floating BPE token badges right above token_ids [6] (evenly spaced so 6 badges never collide!)
@@ -1467,8 +1470,10 @@ export function mountQwenStage({
     syncResponsiveClasses();
     camera.aspect = W / H;
     camera.updateProjectionMatrix();
+    const nextDpr = Math.min(window.devicePixelRatio || 1, 2);
+    renderer.setPixelRatio(nextDpr);
     renderer.setSize(W, H, false);
-    look.setResolution(dpr, H);
+    look.setResolution(nextDpr, H);
     view.resize(W, H);
     if (lastSegN > 0 && activeFocusBlocks.length) {
       fitSegmentCamera(activeFocusBlocks);

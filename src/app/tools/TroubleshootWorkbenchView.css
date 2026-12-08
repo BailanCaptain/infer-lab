@@ -1,575 +1,569 @@
 /* ==========================================================================
-   Troubleshoot Workbench View — Dedicated Layout & Visual Hierarchy
-   Modes:
-     - Mode A (Log Triage): 38% sticky left rail + 62% primary right canvas (>=1100px full)
-       Collapses strictly to 1-col <1100px and inside Wiki embedded containers.
-     - Mode B (Timeline Sandbox): 100% full-width single-column SVG stage + 2-col below-chart strip
+   TroubleshootWorkbenchView — Station ③ Split-IDE, Oscilloscope & 3D Stage
    ========================================================================== */
 
-.wt-ts-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 10px 16px;
-  padding-bottom: 10px;
+.wt-ts-hairline-tab.is-active {
+  border-bottom-color: var(--color-accent);
 }
 
-.wt-ts-mode-deck {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-  flex: 0 0 auto;
-}
-
-.wt-ts-version-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 3px 9px;
-  border-radius: 999px;
-  border: 1px solid color-mix(in oklab, var(--color-accent) 32%, var(--color-line));
+.wt-ts-pane-header {
+  min-height: 28px;
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--color-line);
   background: var(--color-surface);
-  color: var(--color-accent-hover);
+  font: 600 10.5px var(--font-mono);
+  letter-spacing: 0.04em;
+  color: var(--color-ink-muted);
+}
+
+.wt-ts-micro-btn,
+.wt-ts-chip,
+.wt-ts-knob-btn,
+.wt-ts-handoff-btn,
+.wt-ts-cmd-copy-btn {
+  height: 24px;
+  padding: 0 8px;
+  font-size: 11.5px;
+}
+
+.wt-ts-chip.is-compact {
+  height: 22px;
+  padding: 0 6px;
+  font-size: 11px;
+}
+
+.wt-ts-knob-btn {
+  border-color: color-mix(in srgb, var(--color-token) 42%, var(--color-line));
+  background: var(--color-token-soft);
+  color: var(--color-token-ink);
   font-family: var(--font-mono);
-  font-size: 12px;
-  font-weight: 700;
 }
-
-.wt-ts-share-notice {
-  margin: 4px 0 0;
-  color: var(--color-ink-2);
-  font-size: 12.5px;
-}
-
-/* ---------- Mode A: Asymmetric 38% / 62% Log Triage Workspace ---------- */
 
 .wt-ts-triage-split {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 14px;
+  gap: 12px;
   align-items: start;
 }
 
-.wt-root-full .wt-ts-triage-split {
-  grid-template-columns: minmax(0, 38%) minmax(0, 62%);
-  gap: 16px;
+:where(.wt-ts-left-rail, .wt-ts-right-canvas, .wt-ts-osc-card, .wt-ts-3d-panel, .wt-ts-log-stream-card) {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
 }
 
 .wt-ts-left-rail {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  min-width: 0;
-}
-
-.wt-root-full .wt-ts-left-rail {
-  position: sticky;
-  top: 16px;
-  align-self: start;
-}
-
-.wt-ts-right-canvas {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  min-width: 0;
-}
-
-/* Slim demo banner inside left rail */
-.wt-ts-demo-banner {
-  padding: 8px 10px;
-  gap: 8px;
-}
-
-.wt-ts-demo-banner-text {
-  font-size: 12.5px;
-  line-height: 1.45;
-}
-
-.wt-ts-demo-clear-btn {
-  padding: 4px 10px;
-  font-size: 12px;
-  white-space: nowrap;
-}
-
-/* Compact log editor & live parse status strip */
-.wt-ts-editor-card {
-  gap: 8px;
-  padding: 10px 12px;
-}
-
-.wt-ts-textarea {
-  min-height: 148px;
-  font-size: 12.5px;
-  line-height: 1.5;
-}
-
-.wt-ts-parse-strip {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 5px;
-}
-
-.wt-ts-parse-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 8px;
-  border-radius: 999px;
-  border: 1px solid var(--color-line);
   background: var(--color-surface);
-  color: var(--color-ink-2);
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
 }
 
-.wt-ts-parse-pill.is-accent {
-  border-color: color-mix(in oklab, var(--color-token) 36%, var(--color-line));
-  background: var(--color-token-soft);
-  color: var(--color-token-ink);
+@media (min-width: 1100px) {
+  .wt-root-full .wt-ts-triage-split {
+    grid-template-columns: minmax(330px, 34%) minmax(0, 66%);
+    gap: 0;
+    align-items: stretch;
+    background: var(--color-canvas);
+  }
+  .wt-root-full .wt-ts-left-rail {
+    position: sticky;
+    top: var(--header-height, 44px);
+    max-height: calc(100dvh - 80px);
+    overflow-y: auto;
+    border-right: 1px solid var(--color-line);
+  }
 }
 
-.wt-ts-parse-pill.is-warn {
-  border-color: color-mix(in oklab, var(--color-weight) 50%, var(--color-line));
-  background: var(--color-weight-soft);
-  color: var(--color-weight-ink);
-}
-
-.wt-ts-degradation-notice {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding: 8px 10px;
-  border-radius: var(--radius-field);
-  border: 1px solid color-mix(in oklab, var(--color-weight) 52%, var(--color-line));
-  background: var(--color-weight-soft);
-  color: var(--color-weight-ink);
-  font-size: 12px;
-  line-height: 1.48;
-}
-
-/* 5 Primary Starter Chips + Collapsible 20-Fixture Drawer */
-.wt-ts-starter-box {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  padding: 10px 12px;
-  border-radius: var(--radius-card);
-  border: 1px solid var(--color-line);
-  background: var(--color-surface-elevated);
-}
-
-.wt-ts-starter-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-}
-
-.wt-ts-eyebrow {
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--color-ink-2);
-  letter-spacing: 0.01em;
-}
-
-.wt-ts-chip-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.wt-ts-chip {
-  appearance: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 9px;
-  border-radius: 999px;
-  border: 1px solid var(--color-line-strong);
-  background: var(--color-surface);
-  color: var(--color-ink);
-  font-family: var(--font-sans);
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1.35;
-  cursor: pointer;
-  transition:
-    border-color 140ms ease,
-    background-color 140ms ease,
-    color 140ms ease;
-}
-
-.wt-ts-chip:hover {
-  border-color: var(--color-accent);
-  background: var(--color-surface-elevated);
-}
-
-.wt-ts-chip.is-active {
-  border-color: var(--color-accent);
-  background: var(--color-accent);
-  color: var(--color-ink-inverse);
-}
-
-.wt-ts-chip.is-compact {
-  padding: 3px 8px;
-  font-size: 11.5px;
-}
-
-.wt-ts-drawer {
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-field);
+.wt-ts-right-canvas,
+.wt-ts-osc-card,
+.wt-ts-3d-panel {
   background: var(--color-canvas);
-  padding: 6px 9px;
 }
 
-.wt-ts-drawer-summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: 12.5px;
-  font-weight: 700;
-  color: var(--color-ink);
-  cursor: pointer;
-  list-style: none;
+.wt-ts-osc-card,
+.wt-ts-3d-panel {
+  height: 100%;
 }
 
-.wt-ts-drawer-summary::-webkit-details-marker {
-  display: none;
+.wt-root-embedded :where(.wt-ts-left-rail, .wt-ts-right-canvas) {
+  gap: 10px;
+  background: transparent;
 }
 
-.wt-ts-drawer-body {
-  display: flex;
-  flex-direction: column;
-  gap: 9px;
-  margin-top: 9px;
-  padding-top: 8px;
-  border-top: 1px solid var(--color-line);
-}
-
-.wt-ts-drawer-group-title {
-  font-size: 11.5px;
-  font-weight: 700;
-  color: var(--color-ink-2);
-  margin-bottom: 5px;
-}
-
-.wt-ts-fixture-note {
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.48;
-  color: var(--color-ink-2);
-}
-
-/* Compact Cross-Station Handoff & Attached-Command Card in Left Rail */
+.wt-ts-starter-strip,
 .wt-ts-handoff-card {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 10px 12px;
-  border-radius: var(--radius-card);
+  gap: 5px;
+  min-width: 0;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--color-line);
+  background: var(--color-surface);
+}
+
+.wt-ts-starter-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.wt-ts-engine-readout,
+.wt-ts-verdict-meta {
+  font: 500 10.5px var(--font-mono);
+  color: var(--color-ink-faint);
+}
+
+.wt-ts-handoff-card {
+  border-bottom: 0;
+}
+
+.wt-ts-textarea {
+  min-height: 84px;
+  max-height: 160px;
+  padding: 7px 9px;
+  font-size: 11.5px;
+  line-height: 1.46;
+}
+
+.wt-ts-intake-drawer,
+.wt-ts-drawer,
+.wt-ts-attached-cmd-details,
+.wt-ts-3d-slots-details {
   border: 1px solid var(--color-line);
-  background: var(--color-surface-elevated);
-}
-
-.wt-ts-handoff-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.wt-ts-handoff-btn {
-  padding: 5px 10px;
-  font-size: 12.5px;
-}
-
-.wt-ts-attached-cmd-details {
-  border: 1px dashed var(--color-line-strong);
-  border-radius: var(--radius-field);
-  padding: 6px 8px;
+  border-radius: 4px;
   background: var(--color-canvas);
+  padding: 4px 8px;
+
+  & > :where(.wt-ts-drawer-summary, .wt-ts-attached-cmd-summary) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--color-ink-2);
+  }
+  & > :where(.wt-ts-drawer-body, .wt-ts-attached-cmd-body, .wt-ts-3d-slots-body) {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 6px;
+  }
 }
 
-.wt-ts-attached-cmd-summary {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--color-ink-2);
-  cursor: pointer;
+/* ---------- Monospace Rank-Guttered Log Stream ---------- */
+
+.wt-ts-log-stream-card {
+  flex: 1 1 280px;
+  min-height: 240px;
+  border-bottom: 1px solid var(--color-line);
+  background: var(--color-surface);
+
+  & .wt-ts-stream-filter-btn {
+    appearance: none;
+    padding: 1px 5px;
+    border-radius: 4px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--color-ink-faint);
+    font: 600 10px var(--font-mono);
+    cursor: pointer;
+
+    &.is-active {
+      border-color: var(--color-line-strong);
+      background: var(--color-surface-sunken);
+      color: var(--color-ink);
+    }
+  }
+
+  & .wt-ts-log-stream {
+    margin: 0;
+    padding: 2px 0;
+    list-style: none;
+    flex: 1;
+    max-height: 540px;
+    overflow: auto;
+    font: 11.5px / 1.46 var(--font-mono);
+  }
 }
 
-.wt-ts-attached-cmd-body {
-  margin-top: 7px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+.wt-ts-log-line {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr);
+  gap: 8px;
+  padding: 3px 10px 3px 4px;
+  border-left: 3px solid transparent;
+  border-bottom: 1px solid color-mix(in srgb, var(--color-line) 50%, transparent);
+
+  &.is-root,
+  &.is-active-line {
+    border-left-color: var(--color-accent);
+    background: color-mix(in srgb, var(--color-accent) 10%, var(--color-surface));
+  }
+  &.is-cascade {
+    border-left-color: var(--color-comm);
+    background: color-mix(in srgb, var(--color-comm) 7%, var(--color-surface));
+  }
+  &.is-active-line {
+    outline: 1px solid var(--color-accent);
+    outline-offset: -1px;
+  }
+  & .wt-ts-log-ln {
+    appearance: none;
+    background: transparent;
+    border: 0;
+    border-right: 1px solid var(--color-line);
+    font: inherit;
+    font-size: 10.5px;
+    text-align: right;
+    color: var(--color-ink-faint);
+    padding: 0 5px 0 0;
+    cursor: pointer;
+  }
+  & .wt-ts-log-text {
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
 }
 
-/* ---------- Right Primary Canvas: Status Bar, Verdict, Provenance, Evidence ---------- */
+/* ---------- Coupled Zero-Void Oscilloscope + Compact 1-Row 3D Stage ---------- */
 
 .wt-ts-status-bar {
-  padding: 9px 12px;
-  gap: 8px 12px;
+  padding: 6px 14px;
+  border-bottom: 1px solid var(--color-line);
+  border-left: 3px solid var(--wt-bd, var(--color-line-strong));
+  background: var(--color-surface);
+
+  &.is-blocked {
+    border-left-color: var(--color-accent);
+  }
 }
 
-.wt-ts-status-headline {
-  font-size: 13.5px;
-  font-weight: 700;
-  color: var(--color-ink);
-}
-
-.wt-ts-status-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-
-/* Confidence badges cleanly separated from Severity palette (WCAG AA >= 4.5:1) */
-.wt-ts-conf-badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 8px;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 700;
-  border: 1px solid transparent;
-}
-
-.wt-ts-conf-badge.is-high {
-  background: var(--color-token-soft);
-  border-color: color-mix(in oklab, var(--color-token) 45%, var(--color-line));
-  color: var(--color-token-ink);
-}
-
-.wt-ts-conf-badge.is-medium {
-  background: var(--color-kv-soft);
-  border-color: color-mix(in oklab, var(--color-kv) 45%, var(--color-line));
-  color: var(--color-kv-ink);
-}
-
-.wt-ts-conf-badge.is-low {
-  background: var(--color-surface-sunken);
-  border-color: var(--color-line-strong);
-  color: var(--color-ink-2);
-}
-
-/* Provenance strip inside FirstFaultVerdictCard */
-.wt-ts-provenance-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  margin-top: 6px;
-}
-
-.wt-ts-prov-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 8px;
-  border-radius: 6px;
-  border: 1px solid var(--color-line);
+.wt-ts-coupled-stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  border-bottom: 1px solid var(--color-line);
   background: var(--color-canvas);
-  color: var(--color-ink-2);
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-  font-weight: 600;
+
+  .wt-root-full &.has-both {
+    grid-template-columns: minmax(0, 50%) minmax(0, 50%);
+
+    & .wt-ts-coupled-osc-cell {
+      border-right: 1px solid var(--color-line);
+    }
+  }
 }
 
-.wt-ts-prov-pill.is-mapped {
-  border-color: color-mix(in oklab, var(--color-token) 45%, var(--color-line));
-  background: var(--color-token-soft);
-  color: var(--color-token-ink);
+.wt-ts-osc-hint,
+.wt-ts-3d-mapping-note {
+  font: 11px var(--font-sans);
+  color: var(--color-ink-faint);
 }
 
-.wt-ts-prov-pill.is-caution {
-  border-color: color-mix(in oklab, var(--color-weight) 48%, var(--color-line));
-  background: var(--color-weight-soft);
-  color: var(--color-weight-ink);
+.wt-ts-3d-mapping-note {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 170px;
 }
 
-/* Evidence rows */
-.wt-ts-evidence-list {
+.wt-ts-osc-wrap {
+  padding: 8px 10px 6px;
+  flex: 0 0 auto;
+}
+
+.wt-ts-osc-events-strip {
+  gap: 5px;
+  padding: 7px 10px 9px;
+  border-top: 1px solid var(--color-line);
+  background: var(--color-surface);
+  font: 11px var(--font-mono);
+
+  & .wt-ts-osc-strip-k {
+    color: var(--color-ink-faint);
+    font: 600 10px var(--font-mono);
+    min-width: 52px;
+  }
+
+  & .wt-ts-osc-strip-link {
+    appearance: none;
+    border: 0;
+    padding: 1px 0;
+    background: transparent;
+    color: var(--color-comm);
+    font: 600 11px var(--font-mono);
+    cursor: pointer;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+
+    &.is-root {
+      color: var(--color-accent);
+    }
+  }
+}
+
+.wt-ts-osc-zoom-bar,
+.wt-ts-3d-model-tabs {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 4px;
+  background: var(--color-surface-sunken);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.wt-ts-zoom-btn,
+.wt-ts-3d-model-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--color-ink-muted);
+  font: 600 10.5px var(--font-mono);
+  padding: 2px 7px;
+  white-space: nowrap;
+  cursor: pointer;
+
+  & + & {
+    border-left: 1px solid var(--color-line);
+  }
+
+  &.is-active {
+    background: var(--tab-active-bg);
+    color: var(--tab-active-ink);
+    box-shadow: var(--tab-active-shadow);
+  }
+}
+
+.wt-ts-3d-viewport {
+  position: relative;
+  height: 312px;
+  background: var(--color-canvas);
+  border-bottom: 1px solid var(--color-line);
+  overflow: hidden;
+
+  & .wt-ts-3d-canvas-host {
+    width: 100%;
+    height: 100%;
+  }
+  & :where(.wt-ts-3d-overlay, .wt-ts-3d-fallback) {
+    position: absolute;
+    inset: 0;
+  }
+  & .wt-ts-3d-overlay {
+    pointer-events: none;
+    z-index: 3;
+  }
+  & .wt-ts-3d-reset-btn {
+    position: absolute;
+    top: 7px;
+    right: 7px;
+    z-index: 4;
+  }
+  & .wt-ts-3d-fallback {
+    z-index: 4;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 6px;
+    padding: 14px 16px;
+    background: var(--color-surface-sunken);
+    font-size: 12px;
+  }
+}
+
+.wt-ts-3d-telemetry {
+  gap: 5px;
+  padding: 5px 10px 6px;
+  background: var(--color-surface);
+
+  & .wt-ts-3d-caption {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    font-size: 11px;
+    font-weight: 600;
+  }
+  & .wt-ts-3d-caption-title {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  & .wt-ts-3d-slider {
+    flex: 1 1 64px;
+    accent-color: var(--color-accent);
+    cursor: ew-resize;
+  }
+  & .wt-ts-3d-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 9px;
+    padding-top: 4px;
+    border-top: 1px solid var(--color-line);
+    font-size: 10.5px;
+    color: var(--color-ink-muted);
+  }
+}
+
+.wt-ts-3d-slot-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--color-line);
+  border: 1px solid var(--color-line);
+  border-radius: 4px;
+  overflow: hidden;
+
+  & .wt-ts-3d-slot-btn {
+    border: 0;
+    text-align: left;
+    padding: 4px 6px;
+    font: 10.5px / 1.28 var(--font-mono);
+
+    & :where(.wt-ts-3d-slot-label, .wt-ts-3d-slot-status) {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    & .wt-ts-3d-slot-label {
+      font-weight: 700;
+    }
+    & .wt-ts-3d-slot-status {
+      font: 10.5px var(--font-sans);
+      opacity: 0.9;
+    }
+  }
+}
+
+/* ---------- Verdict 2-Column Split (Proof Chain | Surgical CLI Patch) ---------- */
+
+.wt-ts-verdict-deck {
+  gap: 0;
+  padding: 0;
+}
+
+.wt-ts-verdict-split,
+.wt-ts-verdict-single {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  background: var(--color-canvas);
+}
+
+.wt-ts-verdict-col {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  margin-top: 8px;
+  min-width: 0;
+  border-bottom: 1px solid var(--color-line);
+  background: var(--color-surface);
+
+  & .wt-ts-verdict-body {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    padding: 10px 12px 14px;
+  }
+}
+
+.wt-ts-causal-node {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 2px 0 2px 10px;
+  border-left: 2.5px solid var(--color-accent);
+
+  & .wt-ts-cascade-inline {
+    font-weight: 500;
+    color: var(--color-comm-ink);
+  }
+}
+
+.wt-ts-provenance-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  padding: 5px 8px;
+  border-radius: 4px;
+  background: var(--color-surface-sunken);
+  font: 500 11px var(--font-mono);
+  color: var(--color-ink-muted);
+}
+
+.wt-ts-tl-root {
+  gap: 10px;
+  padding: 10px 14px 18px;
+
+  .wt-root-embedded & {
+    padding: 0;
+  }
+}
+
+@media (min-width: 1100px) {
+  .wt-root-full .wt-ts-verdict-split {
+    grid-template-columns: minmax(0, 50%) minmax(0, 50%);
+
+    & > .wt-ts-verdict-col:first-child {
+      border-right: 1px solid var(--color-line);
+    }
+  }
 }
 
 .wt-ts-evidence-row {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 6px 8px;
-  padding: 6px 10px;
-  border-radius: var(--radius-field);
+  gap: 5px 8px;
+  padding: 5px 8px;
+  border-radius: 4px;
   border: 1px solid var(--color-line);
   background: var(--color-surface);
-  font-size: 13px;
-  line-height: 1.5;
-}
+  font-size: 12px;
 
-.wt-ts-evidence-row.is-highlighted-root {
-  outline: 2px solid var(--color-danger);
-  background: var(--color-danger-soft);
-}
+  &.is-highlighted-root {
+    border-left: 3px solid var(--color-accent);
+    background: color-mix(in srgb, var(--color-accent) 9%, var(--color-surface));
+  }
 
-.wt-ts-evidence-row.is-highlighted-cascade {
-  outline: 2px solid var(--color-comm);
-  background: var(--color-comm-soft);
+  &.is-highlighted-cascade {
+    border-left: 3px solid var(--color-comm);
+    background: color-mix(in srgb, var(--color-comm) 9%, var(--color-surface));
+  }
 }
 
 .wt-ts-evidence-code {
-  font-family: var(--font-mono);
-  font-size: 13px;
-  word-break: break-all;
-}
-
-/* Fallback toast when clicked 3D evidence line is outside primaryEvidenceLines */
-.wt-ts-stage-toast {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 6px 10px;
-  padding: 8px 11px;
-  border-radius: var(--radius-field);
-  border: 1px solid color-mix(in oklab, var(--color-token) 42%, var(--color-line));
-  background: var(--color-token-soft);
-  color: var(--color-token-ink);
-  font-size: 12.5px;
-  line-height: 1.5;
-}
-
-/* Honest Unknown-Crash Fallback Card (unmatchedErrorLines) */
-.wt-ts-unknown-card {
-  border-left: 4px solid var(--color-control);
-  background: var(--color-surface-elevated);
-}
-
-.wt-ts-unknown-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin-top: 10px;
-}
-
-/* Finding command block & contextual knob links */
-.wt-ts-cmd-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.wt-ts-cmd-copy-btn {
-  padding: 2px 9px;
-  font-size: 12px;
-}
-
-.wt-ts-cmd-block {
-  display: block;
-  margin-top: 4px;
-  padding: 7px 10px;
-  border-radius: var(--radius-field);
-  border: 1px solid var(--color-line);
-  background: var(--color-surface);
-  color: var(--color-ink);
-  font-family: var(--font-mono);
-  font-size: 13px;
-  line-height: 1.5;
-  overflow-x: auto;
+  font: 11.5px / 1.5 var(--font-mono);
   word-break: break-word;
 }
 
+.wt-ts-stage-toast {
+  margin: 8px 14px 0;
+}
+
+.wt-ts-unknown-card {
+  border-left: 3px solid var(--color-ink-faint);
+}
+
+.wt-ts-cmd-block,
 .wt-ts-experiment-row {
-  margin-top: 8px;
+  margin-top: 4px;
 }
 
-.wt-ts-knob-links {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  margin-top: 8px;
-}
-
-.wt-ts-knob-btn {
-  appearance: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 9px;
-  border-radius: 999px;
-  border: 1px solid color-mix(in oklab, var(--color-token) 42%, var(--color-line));
-  background: var(--color-token-soft);
-  color: var(--color-token-ink);
-  font-family: var(--font-mono);
-  font-size: 12px;
-  font-weight: 700;
-  cursor: pointer;
-  transition:
-    background-color 140ms ease,
-    border-color 140ms ease;
-}
-
-.wt-ts-knob-btn:hover {
-  background: color-mix(in oklab, var(--color-token) 22%, var(--color-token-soft));
-  border-color: var(--color-token);
-}
-
-/* ---------- Mode B: Full-Width Timeline Sandbox ---------- */
-
-.wt-ts-tl-root {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.wt-ts-tl-top-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 12px;
-  padding: 10px 12px;
-  border-radius: var(--radius-card);
-  border: 1px solid var(--color-line);
-  background: var(--color-surface-elevated);
-}
-
-.wt-ts-tl-scenarios {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-
-.wt-ts-tl-cf-switch {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 12px;
-  border-radius: 999px;
-  border: 1.5px solid var(--color-line-strong);
-  background: var(--color-canvas);
-  color: var(--color-ink);
-  font-size: 13px;
-  font-weight: 700;
-  cursor: pointer;
-  transition:
-    border-color 140ms ease,
-    background-color 140ms ease;
+.wt-cli-tok {
+  &.is-env {
+    color: var(--color-weight-ink);
+    font-weight: 600;
+  }
+  &.is-flag {
+    color: var(--color-kv);
+    font-weight: 600;
+  }
+  &.is-err {
+    color: var(--color-accent);
+    font-weight: 700;
+  }
+  &.is-pipe {
+    color: var(--color-ink-muted);
+    font-weight: 700;
+  }
 }
 
 .wt-ts-tl-cf-switch.is-on {
@@ -578,176 +572,46 @@
   color: var(--color-token-ink);
 }
 
-.wt-ts-tl-cf-switch input[type="checkbox"] {
-  accent-color: var(--color-accent);
-  width: 15px;
-  height: 15px;
-  margin: 0;
-  cursor: pointer;
-}
-
-.wt-ts-tl-stage-card {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 12px 14px;
-  border-radius: var(--radius-card);
-  border: 1px solid var(--color-line);
-  background: var(--color-surface-elevated);
-}
-
-.wt-ts-tl-stage-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 12px;
-}
-
-.wt-ts-tl-stage-title-group {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.wt-ts-tl-state-title {
-  font-size: 14.5px;
-  font-weight: 700;
-  color: var(--color-ink);
-}
-
-.wt-ts-schematic-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
-  border-radius: var(--radius-field);
-  border: 1px solid color-mix(in oklab, var(--color-weight) 52%, var(--color-line));
-  background: var(--color-weight-soft);
-  color: var(--color-weight-ink);
-  font-size: 12.5px;
-  font-weight: 700;
-}
-
 .wt-ts-tl-svg-wrap {
   width: 100%;
   overflow-x: auto;
-}
 
-.wt-ts-tl-svg {
-  display: block;
-  width: 100%;
-  height: auto;
-  min-width: 0;
+  & .wt-ts-tl-svg {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
 }
 
 .wt-ts-tl-span {
   cursor: pointer;
   outline: none;
+
+  & text {
+    stroke: none;
+    pointer-events: none;
+  }
 }
 
-.wt-ts-tl-span rect {
-  transition: filter 120ms ease;
-}
-
-.wt-ts-tl-span:hover rect,
-.wt-ts-tl-span:focus-visible rect,
-.wt-ts-tl-span.is-selected rect {
-  filter: brightness(0.95);
-}
-
-.wt-ts-tl-span text {
-  stroke: none;
-  pointer-events: none;
-}
-
-.wt-ts-tl-inspector {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px 12px;
-  padding: 8px 12px;
-  border-radius: var(--radius-field);
-  background: #17211f;
-  color: #edf3f0;
-  font-size: 13px;
-  line-height: 1.5;
-}
-
-.wt-ts-tl-inspector-meta {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  color: #b7d7cc;
-  white-space: nowrap;
-}
-
-.wt-ts-tl-legend {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 14px;
-  font-size: 12.5px;
-  color: var(--color-ink-2);
-}
-
-.wt-ts-tl-legend-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.wt-ts-tl-legend-swatch {
-  width: 12px;
-  height: 12px;
-  border-radius: 3px;
-  display: inline-block;
-}
-
-/* Below-chart 2-column evidence + command/wiki strip */
 .wt-ts-tl-details-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
-  gap: 14px;
+  gap: 10px;
   align-items: start;
-}
 
-.wt-root-embedded .wt-ts-tl-details-grid {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.wt-ts-tl-card {
-  display: flex;
-  flex-direction: column;
-  gap: 9px;
-}
-
-.wt-ts-tl-evidence-list {
-  margin: 0;
-  padding-left: 20px;
-  font-size: 13.5px;
-  line-height: 1.62;
-  color: var(--color-ink);
-}
-
-.wt-ts-tl-callout {
-  margin: 0;
-}
-
-/* ---------- Responsive Breakpoints ---------- */
-
-@media (max-width: 1099px) {
-  .wt-root-full .wt-ts-triage-split {
+  .wt-root-embedded & {
     grid-template-columns: minmax(0, 1fr);
   }
+}
 
-  .wt-root-full .wt-ts-left-rail {
-    position: static;
-  }
+@media (max-width: 1259px) {
+  .wt-root-full .wt-ts-coupled-stage.has-both {
+    grid-template-columns: minmax(0, 1fr);
 
-  .wt-ts-mode-deck {
-    justify-content: flex-start;
+    & .wt-ts-coupled-osc-cell {
+      border-right: 0;
+      border-bottom: 1px solid var(--color-line);
+    }
   }
 }
 
@@ -755,181 +619,4 @@
   .wt-ts-tl-details-grid {
     grid-template-columns: minmax(0, 1fr);
   }
-}
-
-/* ---------- High-Stress Troubleshoot Oscilloscope & Native Log Stream ---------- */
-
-.wt-ts-osc-card {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.wt-ts-osc-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 12px;
-}
-
-.wt-ts-osc-title-group {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.wt-ts-osc-title {
-  font-size: 13.5px;
-  font-weight: 700;
-  color: var(--color-ink);
-  letter-spacing: -0.01em;
-}
-
-.wt-ts-osc-hint {
-  font-size: 11.5px;
-  color: var(--color-ink-muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.wt-ts-osc-right-tools {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.wt-ts-osc-zoom-bar {
-  display: inline-flex;
-  align-items: center;
-  border: 1px solid var(--color-line);
-  border-radius: 6px;
-  background: var(--color-surface-sunken);
-  overflow: hidden;
-}
-
-.wt-ts-zoom-btn {
-  appearance: none;
-  border: none;
-  background: transparent;
-  color: var(--color-ink-2);
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  padding: 4px 8px;
-  cursor: pointer;
-}
-
-.wt-ts-zoom-btn + .wt-ts-zoom-btn {
-  border-left: 1px solid var(--color-line);
-}
-
-.wt-ts-zoom-btn:hover {
-  background: var(--color-surface);
-  color: var(--color-ink);
-}
-
-.wt-ts-zoom-btn.is-active {
-  background: var(--color-reader-accent);
-  color: var(--color-ink-inverse);
-}
-
-.wt-ts-tl-mode-controls {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-/* Native 100% selectable & Ctrl+F-searchable Log Stream Viewer */
-.wt-ts-log-stream-card {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.wt-ts-log-stream {
-  max-height: 300px;
-  overflow: auto;
-  border: 1px solid var(--color-line);
-  border-radius: 6px;
-  background: var(--color-surface-sunken);
-  font-family: var(--font-mono);
-  font-size: 12px;
-  line-height: 1.52;
-  font-variant-numeric: tabular-nums;
-  user-select: text;
-}
-
-.wt-ts-log-line {
-  display: grid;
-  grid-template-columns: 48px minmax(0, 1fr);
-  gap: 10px;
-  padding: 2px 10px 2px 6px;
-  border-left: 3px solid transparent;
-  color: var(--color-ink);
-}
-
-.wt-ts-log-line.is-root {
-  border-left-color: var(--color-accent);
-  background: color-mix(in oklab, var(--color-danger-soft) 72%, transparent);
-}
-
-.wt-ts-log-line.is-cascade {
-  border-left-color: var(--color-weight-ink);
-  background: color-mix(in oklab, var(--color-weight-soft) 64%, transparent);
-}
-
-.wt-ts-log-line.is-active-line {
-  border-left-color: var(--color-accent);
-  background: var(--color-danger-soft);
-  color: var(--color-ink);
-  outline: 1px solid color-mix(in oklab, var(--color-danger) 48%, var(--color-line));
-  outline-offset: -1px;
-}
-
-.wt-ts-log-ln {
-  appearance: none;
-  background: transparent;
-  border: none;
-  border-right: 1px solid var(--color-line);
-  font: inherit;
-  text-align: right;
-  color: var(--color-ink-faint);
-  user-select: none;
-  padding: 0 4px 0 0;
-  cursor: pointer;
-}
-
-.wt-ts-log-line.is-active-line .wt-ts-log-ln {
-  color: var(--color-accent);
-  font-weight: 700;
-}
-
-.wt-ts-log-text {
-  white-space: pre-wrap;
-  word-break: break-all;
-}
-
-/* Inline CLI parameter semantic highlight (zero layout jitter, lossless textContent) */
-.wt-cli-tok.is-env {
-  color: var(--color-weight-ink);
-  font-weight: 600;
-}
-
-.wt-cli-tok.is-flag {
-  color: var(--color-reader-accent);
-  font-weight: 600;
-}
-
-.wt-cli-tok.is-err {
-  color: var(--color-danger-ink);
-  font-weight: 700;
-}
-
-.wt-cli-tok.is-pipe {
-  color: var(--color-ink-muted);
-  font-weight: 700;
 }

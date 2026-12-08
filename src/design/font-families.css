@@ -6,7 +6,7 @@
     "Source Han Serif SC", "Noto Serif SC", "Noto Serif CJK SC", "Songti SC", "Noto Sans SC",
     "Inter Variable", "PingFang SC", "Microsoft YaHei", "STSong", serif;
   --journey-font-mono:
-    "JetBrains Mono", "Cascadia Code", "SF Mono", "Menlo", "Consolas", "Noto Sans SC", "PingFang SC",
+    "JetBrains Mono", "Noto Sans SC", "Cascadia Code", "SF Mono", "Menlo", "Consolas", "PingFang SC",
     "Microsoft YaHei", ui-monospace, monospace;
   /* Reading and controls share this scale across the shell and embedded scenes. */
   --journey-text-micro: 12px;

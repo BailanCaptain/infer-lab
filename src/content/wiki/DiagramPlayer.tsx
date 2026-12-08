@@ -439,7 +439,7 @@ export function DiagramPlayer({
       <button
         ref={prevRef}
         type="button"
-        className="wiki-anim-btn"
+        className="w-btn wiki-anim-btn"
         disabled={ui.prevDisabled}
         onClick={() => {
           pressed.current = "prev";
@@ -452,7 +452,7 @@ export function DiagramPlayer({
       <button
         ref={primaryRef}
         type="button"
-        className="wiki-anim-btn wiki-anim-primary"
+        className="w-btn is-solid wiki-anim-btn"
         onClick={() => {
           pressed.current = null;
           if (playing) return stop();
@@ -466,7 +466,7 @@ export function DiagramPlayer({
       <button
         ref={nextRef}
         type="button"
-        className="wiki-anim-btn"
+        className="w-btn wiki-anim-btn"
         disabled={ui.nextDisabled}
         aria-disabled={ui.nextBusy || undefined}
         onClick={() => {
@@ -514,7 +514,7 @@ export function DiagramPlayer({
             position: "relative",
             width: "100%",
             height: 4,
-            borderRadius: 999,
+            borderRadius: 2,
             background: "var(--color-line)",
           }}
         >
@@ -526,8 +526,8 @@ export function DiagramPlayer({
               top: 0,
               bottom: 0,
               width: `${initialPct}%`,
-              borderRadius: 999,
-              background: "var(--color-comm)",
+              borderRadius: 2,
+              background: "var(--color-accent)",
             }}
           />
           {bands.map((_, idx) => (

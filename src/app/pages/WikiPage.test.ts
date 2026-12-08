@@ -12,9 +12,9 @@ import registry from "../../content/wiki/registry.json";
 import { buildIndex, serializeSearchIndex } from "../../content/wiki/retrieve";
 import { buildToc } from "../../content/wiki/toc";
 import { ASCEND_KNOB_CATALOG, getKnobById } from "../../sim/knobs";
-import { resolveLandingSwitchMode } from "../wiki/BookDirectory";
 import { buildContextualStarters, ChatPane, createChatController } from "../wiki/ChatDrawer";
 import { EvidencePane } from "../wiki/EvidencePane";
+import { LabSpecimen, resolveLabSpecimenVariant } from "../wiki/LabSpecimen";
 import {
   createQuickSearchController,
   OPEN_QUICK_SEARCH_EVENT,
@@ -27,8 +27,8 @@ import {
   Article,
   canonicalWikiRedirectTarget,
   computeTocScrollTopAfterActivate,
-  HOME_PANORAMA_NODES,
-  Landing,
+  describeSourcePin,
+  extractSourceCitationNotes,
   MissingPage,
   PrerequisiteBar,
   resolveDirectoryDrawerState,
@@ -656,65 +656,8 @@ describe("resolvePageKnobRadarTarget：正式参数页 → 调优旋钮雷达反
   });
 });
 
-describe("V2 /#/wiki 全景首页与内页降噪", () => {
-  it("Landing SSR 渲染 Hero、13 节点可点击全景图、双轨起步条、CORE_26 开关、四幕两馆分体书架与页脚阅读约定，书架用短标题且内页 H1 保留全标题", async () => {
-    const pages = getReaderState().pages;
-    const toc = buildToc(pages);
-
-    const fullHtml = renderToStaticMarkup(
-      createElement(MemoryRouter, null, createElement(Landing, { count: pages.length, toc })),
-    );
-    expect(fullHtml).toContain('<h1 class="display">大模型推理</h1>');
-    expect(fullHtml).toContain("wiki-masthead-cta wiki-start-link");
-    expect(fullHtml).toContain('data-testid="wiki-start-link"');
-    expect(fullHtml).toContain('href="/wiki/request-overview"');
-    expect(fullHtml).toContain('data-testid="wiki-home-panorama"');
-    expect(fullHtml).toContain('data-testid="wiki-onboarding-strip"');
-    expect(fullHtml).toContain('data-testid="wiki-footer-colophon"');
-    expect(fullHtml).toContain('class="wiki-chapter-link-lead"');
-    expect(fullHtml).toContain('class="wiki-chapter-link-hook"');
-    expect(fullHtml).toContain('class="wiki-ledger-act"');
-    expect(fullHtml).toContain('class="wiki-folio-grid"');
-    expect(fullHtml).toContain('class="wiki-param-dict-grid"');
-    expect(fullHtml).toContain('data-testid="wiki-core-toggle"');
-    expect(fullHtml).toContain('data-testid="knowledge-topics"');
-    expect(fullHtml).toContain("如何理解内容的证据等级");
-
-    // 全部 13 个全景节点均输出精确热点链接
-    expect(HOME_PANORAMA_NODES).toHaveLength(13);
-    for (const node of HOME_PANORAMA_NODES) {
-      expect(fullHtml).toContain(`data-testid="panorama-node-${node.id}"`);
-      expect(fullHtml).toContain(`href="/wiki/${node.id}"`);
-    }
-
-    // 四幕 + 两馆完整分段呈现（共 12 章，原独立序幕 learning-guide 已融合进首页并退役）
-    expect(fullHtml).not.toContain('data-testid="act-prologue"');
-    for (const actId of [
-      "act-1-model",
-      "act-2-inference",
-      "act-3-scale",
-      "act-4-production",
-      "pavilion-cases",
-      "pavilion-reference",
-    ]) {
-      expect(fullHtml).toContain(`data-testid="act-${actId}"`);
-    }
-
-    // CORE_26 切换态只保留含必读页的幕，并隐藏无必读页的两个沉底馆
-    const coreHtml = renderToStaticMarkup(
-      createElement(
-        MemoryRouter,
-        null,
-        createElement(Landing, { count: pages.length, toc, initialCoreOnly: true }),
-      ),
-    );
-    expect(coreHtml).toContain('data-testid="wiki-toggle-core26"');
-    expect(coreHtml).toContain('aria-pressed="true"');
-    expect(coreHtml).toContain('data-testid="act-act-1-model"');
-    expect(coreHtml).not.toContain('data-testid="act-pavilion-cases"');
-    expect(coreHtml).not.toContain('data-testid="act-pavilion-reference"');
-
-    // 内页 H1 保持完整标题（含冒号副标题），不被 shortTitle 截断
+describe("内页标题与右轨实证降噪", () => {
+  it("内页 H1 保持完整标题（含冒号副标题），不被 shortTitle 截断", async () => {
     await ensurePage("kv-cache");
     const kvPage = getPage("kv-cache")!;
     const articleHtml = renderToStaticMarkup(
@@ -732,37 +675,38 @@ describe("V2 /#/wiki 全景首页与内页降噪", () => {
     expect(articleHtml).toContain(pageDisplayTitle(kvPage.fm));
     expect(articleHtml).toContain('class="wiki-article-meta-facts"');
     expect(articleHtml).toContain('class="wiki-article-meta-actions"');
+  });
 
-    // 合体首页嵌入态（embedded=true）：不重复封面 H1，渲染融合速查条、吸顶目录工具栏与四幕快捷跳转
-    const embeddedHtml = renderToStaticMarkup(
-      createElement(MemoryRouter, null, createElement(Landing, { count: pages.length, toc, embedded: true })),
+  it("enriches right-rail SOURCE PINS with Tufte context and extends LabSpecimen to device-memory & tensor-parallel", () => {
+    const codePin = describeSourcePin("vllm-ascend@a1b2c3d4:vllm_ascend/worker/worker_v1.py#L460-L955");
+    expect(codePin.isCode).toBe(true);
+    expect(codePin.label).toBe("worker_v1.py#L460-L955");
+    expect(codePin.meta).toBe("vllm-ascend@a1b2c3d");
+    expect(codePin.note).toContain("NPU Worker");
+
+    const rawPin = describeSourcePin(`raw:sha256-${"c".repeat(64)}.md#L12-L24`);
+    expect(rawPin.isCode).toBe(false);
+    expect(rawPin.label).toContain("#L12-L24");
+    expect(rawPin.meta).toContain("SHA-256");
+
+    const cited = extractSourceCitationNotes(
+      undefined,
+      "启动时会先按总显存与利用率上限估算预算 [C1]；随后再按单块大小切出物理池 [S2]。",
     );
-    expect(embeddedHtml).toContain('class="wiki-landing is-embedded"');
-    expect(embeddedHtml).not.toContain('<h1 class="display">大模型推理</h1>');
-    expect(embeddedHtml).toContain('data-testid="book-directory-bar"');
-    expect(embeddedHtml).toContain('class="wiki-fasttrack-bar"');
-    expect(embeddedHtml).toContain('class="wiki-act-jump-chip"');
-    expect(embeddedHtml).toContain('href="/?section=toc"');
-    expect(embeddedHtml).toContain('data-testid="act-act-1-model"');
-    expect(embeddedHtml).toContain('data-testid="act-pavilion-reference"');
+    expect(cited.get(0)).toContain("估算预算");
+    expect(cited.get(1)).toContain("物理池");
 
-    const embeddedCoreHtml = renderToStaticMarkup(
-      createElement(
-        MemoryRouter,
-        null,
-        createElement(Landing, { count: pages.length, toc, embedded: true, mode: "core-26" }),
-      ),
-    );
-    expect(embeddedCoreHtml).toContain('data-testid="book-directory-bar"');
-    expect(embeddedCoreHtml).toContain('data-testid="act-act-1-model"');
-    expect(embeddedCoreHtml).not.toContain('data-testid="act-pavilion-cases"');
-    expect(embeddedCoreHtml).not.toContain('data-testid="act-pavilion-reference"');
+    expect(resolveLabSpecimenVariant("kv-cache-memory-profiling")).toBe("kv-memory");
+    expect(resolveLabSpecimenVariant("roofline-and-metrics")).toBe("roofline");
+    expect(resolveLabSpecimenVariant("paged-attention")).toBe("paged-attention");
+    expect(resolveLabSpecimenVariant("device-memory")).toBe("device-memory");
+    expect(resolveLabSpecimenVariant("tensor-parallel")).toBe("tensor-parallel");
+    expect(resolveLabSpecimenVariant("embedding")).toBeNull();
 
-    // 从 /wiki?mode=core-26 进入后切回「全部章节」时清除 core-26，不污染星图链接；保留 params/all
-    expect(resolveLandingSwitchMode(true, undefined)).toBe("core-26");
-    expect(resolveLandingSwitchMode(true, "params")).toBe("core-26");
-    expect(resolveLandingSwitchMode(false, "core-26")).toBeUndefined();
-    expect(resolveLandingSwitchMode(false, "params")).toBe("params");
-    expect(resolveLandingSwitchMode(false, "all")).toBe("all");
+    const devMemHtml = renderToStaticMarkup(createElement(LabSpecimen, { variant: "device-memory" }));
+    expect(devMemHtml).toContain("VERNIER CALIPER · HBM3 64G ANATOMY");
+    const tpHtml = renderToStaticMarkup(createElement(LabSpecimen, { variant: "tensor-parallel" }));
+    expect(tpHtml).toContain("VERNIER CALIPER · TP WEIGHT &amp; HCCL");
+    expect(tpHtml).toContain("TP=4");
   });
 });

@@ -11,7 +11,10 @@ for (const viewport of [
     if (viewport.width <= 1024) await page.getByText("主题目录", { exact: true }).click();
     const directory = page.getByTestId("wiki-toc");
     await expect(directory).toBeVisible();
-    await directory.getByTestId("toc-models").locator("summary").click();
+    const tocInference = directory.getByTestId("toc-inference");
+    if (!(await tocInference.evaluate((el: HTMLDetailsElement) => el.open))) {
+      await tocInference.locator("summary").click();
+    }
     const bounds = (await directory.boundingBox())!;
     expect(bounds.y + bounds.height).toBeLessThanOrEqual(viewport.height);
     const pageTop = await page.evaluate(() => window.scrollY);
@@ -58,7 +61,7 @@ for (const width of [1440, 344, 359]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await home.click();
     await expect(page).toHaveURL(/\/home$/);
-    await expect(page).toHaveTitle("大模型推理之旅 · AI Infra");
+    await expect(page).toHaveTitle("infer-lab · 大模型推理之旅");
     await expect(page.getByTestId("city-scene")).toBeVisible();
     const entry = page.getByTestId("wiki-start-link");
     await expect(entry).toBeVisible();
@@ -109,11 +112,12 @@ test("直入主章节正文不加载首页 3D 模型，全文与章节翻页使�
   expect(requests.filter((url) => /\.glb(?:\?|$)|\/experiences\/.*\.html/.test(url))).toEqual([]);
   await page.screenshot({ path: "test-results/knowledge-reading-desktop.png" });
 
-  // 返回全书目录呈现全景图与四幕两馆目录
+  // 返回全书目录呈现瑞士两栏总目与核心/全集/参数词典切换
   await page.getByTestId("wiki-back-to-overview").click();
   await expect(page).toHaveURL(/#\/\?section=toc$/);
-  await expect(page.getByTestId("wiki-home-panorama")).toBeVisible();
   await expect(page.getByTestId("knowledge-topics")).toBeVisible();
+  await expect(page.getByRole("tab", { name: /核心.*篇/ })).toBeVisible();
+  await expect(page.getByRole("tab", { name: /四幕两馆/ })).toBeVisible();
   await page.screenshot({ path: "test-results/knowledge-home-desktop.png" });
 });
 
@@ -166,8 +170,9 @@ test("直达 /#/?section=toc 自动滚至目录区；浏览深处再返回（POP
   await expect(page.getByTestId("knowledge-topics")).toBeVisible();
   await expect.poll(() => page.evaluate(() => Math.round(window.scrollY))).toBeGreaterThan(400);
 
-  // 滚到更深处的第三幕，点击进入正文再浏览器后退（POP），必须恢复原深处位置而不是弹回目录顶
-  const act3Link = page.locator("#home-act-3-scale a.wiki-syllabus-link").first();
+  // 切到四幕两馆并滚到深处的第三幕，点击进入正文再浏览器后退（POP），必须恢复原深处位置而不是弹回目录顶
+  await page.getByRole("tab", { name: /四幕两馆/ }).click();
+  const act3Link = page.locator("#home-act-3-scale a.home-ledger-row").first();
   await act3Link.scrollIntoViewIfNeeded();
   const deepY = await page.evaluate(() => Math.round(window.scrollY));
   expect(deepY).toBeGreaterThan(1200);

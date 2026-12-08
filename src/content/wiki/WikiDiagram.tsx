@@ -9,11 +9,20 @@ import {
   useSyncExternalStore,
 } from "react";
 import { createPortal } from "react-dom";
+import { DEFAULT_THEME, getTheme, subscribeTheme } from "../../design/theme";
 import { DiagramPlayer } from "./DiagramPlayer";
 import { allowedAttribute, captionOf, sanitizeDiagram } from "./diagram-sanitize";
 import { resolveInteractiveDiagram } from "./interactive-diagrams";
+import { remapHexForObsidian, type SvgPaintRole, syncObsidianSvgDom } from "./svg-obsidian";
 
-export { allowedAttribute, captionOf, sanitizeDiagram };
+export {
+  allowedAttribute,
+  captionOf,
+  remapHexForObsidian,
+  type SvgPaintRole,
+  sanitizeDiagram,
+  syncObsidianSvgDom,
+};
 
 export interface ScrollHintState {
   readonly scrollable: boolean;
@@ -254,6 +263,13 @@ function DiagramLightbox({
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
   const safeLightbox = useMemo(() => sanitizeDiagram(svg, `${id}::${scopeId}-lb`), [svg, id, scopeId]);
   const html = useMemo(() => ({ __html: safeLightbox ?? "" }), [safeLightbox]);
+  const theme = useSyncExternalStore(subscribeTheme, getTheme, () => DEFAULT_THEME);
+  const isDark = theme === "basalt";
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: safeLightbox updates injected SVG DOM before dark theme remapping
+  useLayoutEffect(() => {
+    syncObsidianSvgDom(canvasRef.current, isDark);
+  }, [safeLightbox, isDark]);
 
   const measureBounds = (): LightboxBounds | null => {
     const stage = stageRef.current;
@@ -353,37 +369,27 @@ function DiagramLightbox({
         if (e.key === "Escape") onClose();
       }}
     >
-      <div className="wiki-diagram-lightbox-hud">
-        <p className="wiki-diagram-lightbox-title">{caption || id}</p>
-        <div className="wiki-diagram-lightbox-controls">
-          <button
-            type="button"
-            className="wiki-diagram-lightbox-btn"
-            aria-label="缩小"
-            onClick={() => zoomAtCenter(1 / 1.25)}
-          >
+      <div className="w-bar wiki-diagram-lightbox-hud">
+        <p className="w-title w-trunc">{caption || id}</p>
+        <div className="w-row">
+          <button type="button" className="w-btn" aria-label="缩小" onClick={() => zoomAtCenter(1 / 1.25)}>
             −
           </button>
           <button
             type="button"
-            className="wiki-diagram-lightbox-btn"
+            className="w-btn"
             aria-label="重置为 1:1"
             onClick={() => setView({ scale: 1, x: 0, y: 0 })}
           >
             {Math.round(view.scale * 100)}%
           </button>
-          <button
-            type="button"
-            className="wiki-diagram-lightbox-btn"
-            aria-label="放大"
-            onClick={() => zoomAtCenter(1.25)}
-          >
+          <button type="button" className="w-btn" aria-label="放大" onClick={() => zoomAtCenter(1.25)}>
             +
           </button>
           <button
             ref={closeBtnRef}
             type="button"
-            className="wiki-diagram-lightbox-btn wiki-diagram-lightbox-close"
+            className="w-btn"
             aria-label="关闭大图预览"
             onClick={onClose}
           >
@@ -480,10 +486,13 @@ export function WikiDiagram({
   const instanceId = useId();
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const zoomTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const theme = useSyncExternalStore(subscribeTheme, getTheme, () => DEFAULT_THEME);
+  const isDark = theme === "basalt";
   const safe = useMemo(
     () => (svg ? sanitizeDiagram(svg, `${id}::${instanceId}`) : null),
     [svg, id, instanceId],
   );
+  const hasRasterPlate = useMemo(() => Boolean(safe && /<image\b/i.test(safe)), [safe]);
   const interactive = useMemo(
     () => resolveInteractiveDiagram({ id, svg, allowInteractive }),
     [id, svg, allowInteractive],
@@ -494,6 +503,15 @@ export function WikiDiagram({
   const intrinsicWidth = useMemo(() => svgIntrinsicWidth(svg), [svg]);
   const caption = svg ? captionOf(svg) : "";
   const hint = useScrollHint(safe);
+  const InteractiveComponent = interactive?.Component;
+
+  // Apply non-destructive Obsidian Night paint remapping to static SVGs while keeping <image> plates 100% un-inverted.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: safe & InteractiveComponent determine when SVG host DOM changes
+  useLayoutEffect(() => {
+    if (InteractiveComponent) return;
+    syncObsidianSvgDom(hint.hostRef.current, isDark);
+  }, [safe, isDark, InteractiveComponent, hint.hostRef]);
+
   if (!safe) {
     // 图缺了要看得出来，不能静静地少一张图
     return (
@@ -502,7 +520,6 @@ export function WikiDiagram({
       </figure>
     );
   }
-  const InteractiveComponent = interactive?.Component;
   const figureStyle =
     !InteractiveComponent && intrinsicWidth !== null && intrinsicWidth > 0
       ? ({
@@ -520,13 +537,14 @@ export function WikiDiagram({
       style={figureStyle}
       data-diagram={id}
       data-status="ok"
+      data-plate={hasRasterPlate ? "true" : undefined}
       data-interactive={InteractiveComponent ? "true" : undefined}
       data-scrollable={hint.scrollable || undefined}
       data-at-end={hint.atEnd || undefined}
     >
       {hint.scrollable && (
         // 提示放在画布上方：读者先看到它，才不会以为图被裁了
-        <p className="wiki-diagram-hint" data-testid="diagram-scroll-hint">
+        <p className="w-tag is-border wiki-diagram-hint" data-testid="diagram-scroll-hint">
           <span aria-hidden="true">⇄</span> 图比屏幕宽，左右滑动看全图
         </p>
       )}
@@ -559,12 +577,12 @@ export function WikiDiagram({
       )}
       {caption ? <figcaption>{caption}</figcaption> : null}
       {(!InteractiveComponent || onOpenEvidence) && (
-        <div className="wiki-diagram-foot">
+        <div className="w-bar wiki-diagram-foot">
           {!InteractiveComponent && (
             <button
               ref={zoomTriggerRef}
               type="button"
-              className="wiki-diagram-zoom-btn"
+              className="w-btn"
               data-testid={`diagram-zoom-${id}`}
               onClick={() => setLightboxOpen(true)}
             >
@@ -574,7 +592,7 @@ export function WikiDiagram({
           {onOpenEvidence && (
             <button
               type="button"
-              className="wiki-diagram-evidence-btn"
+              className="w-btn"
               data-testid={`diagram-evidence-${id}`}
               onClick={(event) => onOpenEvidence(id, event.currentTarget)}
             >

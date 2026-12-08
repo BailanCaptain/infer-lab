@@ -129,9 +129,13 @@ export function WikiToolBlock({ source }: { source: string }) {
   const parsed = parseWikiToolFence(source);
   if (!parsed.ok) {
     return (
-      <section className="wiki-tool wiki-tool-invalid" data-testid="wiki-tool-invalid" role="note">
-        <header className="wiki-tool-head">
-          <span className="wiki-tool-badge">wiki-tool 语法错误</span>
+      <section
+        className="w-card is-surface wiki-tool wiki-tool-invalid"
+        data-testid="wiki-tool-invalid"
+        role="note"
+      >
+        <header className="w-bar">
+          <span className="w-tag is-mono is-border">wiki-tool 语法错误</span>
         </header>
         <ul className="wiki-tool-errors">
           {parsed.errors.map((err) => (
@@ -151,7 +155,7 @@ export function WikiToolBlock({ source }: { source: string }) {
   if (Registered) {
     return (
       <section
-        className="wiki-tool"
+        className="w-card is-surface wiki-tool"
         data-testid={`wiki-tool-${spec.tool}`}
         data-tool={spec.tool}
         data-mode={modeLabel}
@@ -159,13 +163,15 @@ export function WikiToolBlock({ source }: { source: string }) {
       >
         <Suspense
           fallback={
-            <div className="wiki-tool-loading" role="status" data-testid={`wiki-tool-loading-${spec.tool}`}>
-              <header className="wiki-tool-head">
-                <strong className="wiki-tool-title">{displayTitle}</strong>
-                <span className="wiki-tool-badge">{formatWikiToolModeBadge(spec.mode, meta.title)}</span>
+            <div className="w-col" role="status" data-testid={`wiki-tool-loading-${spec.tool}`}>
+              <header className="w-bar">
+                <strong className="w-title">{displayTitle}</strong>
+                <span className="w-tag is-mono is-border">
+                  {formatWikiToolModeBadge(spec.mode, meta.title)}
+                </span>
               </header>
-              {spec.summary && <p className="wiki-tool-summary">{spec.summary}</p>}
-              <p className="wiki-tool-note">正在按需加载交互工具面板…</p>
+              {spec.summary && <p className="w-note">{spec.summary}</p>}
+              <p className="w-note">正在按需加载交互工具面板…</p>
             </div>
           }
         >
@@ -177,18 +183,18 @@ export function WikiToolBlock({ source }: { source: string }) {
 
   return (
     <section
-      className="wiki-tool wiki-tool-placeholder"
+      className="w-card is-surface w-col wiki-tool"
       data-testid={`wiki-tool-${spec.tool}`}
       data-tool={spec.tool}
       data-mode={modeLabel}
       aria-label={displayTitle}
     >
-      <header className="wiki-tool-head">
-        <strong className="wiki-tool-title">{displayTitle}</strong>
-        <span className="wiki-tool-badge">{formatWikiToolModeBadge(spec.mode, meta.title)}</span>
+      <header className="w-bar">
+        <strong className="w-title">{displayTitle}</strong>
+        <span className="w-tag is-mono is-border">{formatWikiToolModeBadge(spec.mode, meta.title)}</span>
       </header>
-      {spec.summary && <p className="wiki-tool-summary">{spec.summary}</p>}
-      <p className="wiki-tool-note">
+      {spec.summary && <p className="w-note">{spec.summary}</p>}
+      <p className="w-note">
         交互工具容器已挂载（<code>{spec.tool}</code>），当前视图暂未注册该工具的独立面板。
       </p>
     </section>

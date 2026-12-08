@@ -163,9 +163,9 @@ export function createFlowGraph(spec: FlowSpec, palette: Palette, overlay: HTMLE
       cw = logicalWidth / cols,
       ch = logicalHeight / rows;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const selectedFill = activePalette.isBasalt ? "#58b99d" : activePalette.result;
-    const weightFill = activePalette.isBasalt ? "#3d2c29" : activePalette.weightSoft;
-    const weightBorder = activePalette.isBasalt ? "#de8f84" : activePalette.weight;
+    const selectedFill = activePalette.result;
+    const weightFill = activePalette.weightSoft;
+    const weightBorder = activePalette.weight;
     for (let r = 0; r < rows; r++)
       for (let c = 0; c < cols; c++) {
         const i = r * cols + c,
@@ -259,13 +259,7 @@ export function createFlowGraph(spec: FlowSpec, palette: Palette, overlay: HTMLE
       const cellRoute = edge.fromCell !== undefined || edge.toCell !== undefined;
       line.visible = arrow.visible = !cellRoute || moving;
       lineMaterial.color.set(
-        moving
-          ? edge.result
-            ? activePalette.isBasalt
-              ? "#58b99d"
-              : activePalette.result
-            : activePalette.data
-          : activePalette.wire,
+        moving ? (edge.result ? activePalette.result : activePalette.data) : activePalette.wire,
       );
       lineMaterial.opacity = edge.context ? 0.16 : moving ? 1 : 0.5;
       if (moving) {
@@ -296,7 +290,7 @@ export function createFlowGraph(spec: FlowSpec, palette: Palette, overlay: HTMLE
   const updatePalette = (next: Palette) => {
     activePalette = next;
     for (const { mat, role } of themedMaterials) {
-      mat.color.set(role === "result" && next.isBasalt ? "#58b99d" : next[role]);
+      mat.color.set(next[role]);
     }
     for (const [id, n] of nodes) {
       n.signature = "";

@@ -766,4 +766,231 @@ describe("Wiki 快捷搜索状态机与视图（Task 751 第 2 短轮）", () =>
     expect(intentHtml).toContain('data-intent-kind="troubleshoot"');
     expect(intentHtml).toContain("送入排障示波器 →");
   });
+
+  it("ux-13 五类范围标签（全部/知识篇章/昇腾参数/故障签名/工作台动作）与结构化 KNOB / CANN 故障签名索引", async () => {
+    const { createQuickSearchController, matchUnifiedCatalogKnobs, matchFaultSignatures, QuickSearchDialog } =
+      QuickSearchModule;
+    const navigated: string[] = [];
+
+    // 1. Unified Ascend Catalog structured knob matching
+    const hcclKnobs = matchUnifiedCatalogKnobs("HCCL_BUFFSIZE", 5);
+    expect(hcclKnobs.length).toBeGreaterThanOrEqual(1);
+    expect(hcclKnobs[0]).toMatchObject({
+      type: "knob",
+      typeLabel: "KNOB",
+      title: "HCCL_BUFFSIZE",
+    });
+    expect(hcclKnobs[0]?.route).toContain("/tools?tab=knobs");
+
+    // 2. Structured CANN / HCCL fault signature matching
+    const faultHits = matchFaultSignatures("EZ9999", 5);
+    expect(faultHits[0]).toMatchObject({
+      type: "fault",
+      typeLabel: "EZ9999",
+      meta: "ROOT CAUSE",
+    });
+    expect(matchFaultSignatures("507018")[0]?.typeLabel).toBe("507018");
+    expect(matchFaultSignatures("EL0004")[0]?.typeLabel).toBe("EL0004");
+
+    // 3. Scope tab switching in controller (knobs / faults / actions / articles)
+    const ctl = createQuickSearchController({
+      search: async () => [
+        {
+          id: "acl-graph",
+          title: "ACLGraph",
+          summary: "静态图捕获机制",
+          evidence: "C",
+          score: 10,
+          how: "exact",
+        },
+      ],
+      getPages: () => [{ id: "acl-graph", type: "feature" }],
+      onNavigate: (target) => navigated.push(target),
+    });
+
+    ctl.openSearch();
+    expect(ctl.getState().scope).toBe("all");
+
+    ctl.setScope("knobs");
+    expect(ctl.getState().scope).toBe("knobs");
+    expect(ctl.getState().status).toBe("ready");
+    expect(ctl.getState().items.length).toBeGreaterThanOrEqual(5);
+    expect(ctl.getState().items.every((it) => it.type === "knob")).toBe(true);
+
+    await ctl.setQuery("weight_nz_mode");
+    expect(ctl.getState().items[0]?.title).toContain("weight_nz_mode");
+
+    ctl.setScope("faults");
+    await ctl.setQuery("EI0002");
+    expect(ctl.getState().items[0]).toMatchObject({ type: "fault", typeLabel: "EI0002", meta: "CASCADE" });
+    ctl.pickItem(0);
+    expect(navigated[0]).toContain("/tools?tab=troubleshoot");
+
+    // 4. SSR renders all 5 scope tabs + KNOB / FAULT badges
+    ctl.openSearch("EZ9999", "faults");
+    const html = renderToStaticMarkup(
+      createElement(QuickSearchDialog, {
+        state: ctl.getState(),
+        onQueryChange: () => {},
+        onScopeChange: () => {},
+        onSelectIndex: () => {},
+        onPickItem: () => {},
+        onRetry: () => {},
+        onClose: () => {},
+        onInputKeyDown: () => {},
+      }),
+    );
+    expect(html).toContain('data-testid="wiki-quick-search-scopes"');
+    for (const scopeId of ["all", "articles", "knobs", "faults", "actions"]) {
+      expect(html).toContain(`data-testid="wiki-quick-search-scope-${scopeId}"`);
+    }
+    expect(html).toContain('data-testid="wiki-quick-search-fault-badge"');
+    expect(html).toContain("知识篇章");
+    expect(html).not.toContain("专著篇章");
+    expect(html).toContain("ROOT CAUSE");
+
+    // 5. Idle curated list surfaces 导览星图 right in top 5 quick jumps
+    ctl.openSearch("", "all");
+    const idleHtml = renderToStaticMarkup(
+      createElement(QuickSearchDialog, {
+        state: ctl.getState(),
+        onQueryChange: () => {},
+        onScopeChange: () => {},
+        onSelectIndex: () => {},
+        onPickItem: () => {},
+        onRetry: () => {},
+        onClose: () => {},
+        onInputKeyDown: () => {},
+        onQuickNavigate: () => {},
+      }),
+    );
+    expect(idleHtml).toContain("打开知识导览星图");
+  });
+
+  it("Layer 3 Ctrl+K Search-to-Ask 1-keystroke bridge: Row-0 promotion, ArrowUp/Down, Enter -> openChat, and honest offline copy", async () => {
+    const { createQuickSearchController, isConversationalAskQuery, QuickSearchDialog } = QuickSearchModule;
+
+    expect(isConversationalAskQuery("为什么 TP=8 开 full graph 会 OOM？")).toBe(true);
+    expect(isConversationalAskQuery("ACLGraph 和 PIECEWISE 有什么区别")).toBe(true);
+    expect(isConversationalAskQuery("KV cache")).toBe(false);
+    expect(isConversationalAskQuery("vllm serve /models/qwen --tensor-parallel-size 8")).toBe(false);
+
+    const asked: string[] = [];
+    const navigated: string[] = [];
+    let backendMode: "online" | "offline" = "online";
+
+    const ctl = createQuickSearchController({
+      search: async (q) =>
+        q.includes("不存在")
+          ? []
+          : [
+              {
+                id: "acl-graph",
+                title: "ACLGraph 静态图捕获",
+                summary: "FULL Decode 录图 OOM 机理与 PIECEWISE 分段降级边界",
+                evidence: "C",
+                score: 12,
+                how: "exact",
+              },
+            ],
+      getPages: () => [{ id: "acl-graph", type: "feature" }],
+      onNavigate: (target) => navigated.push(target),
+      onAskAssistant: (prompt) => asked.push(prompt),
+      getBackendAvailable: () => backendMode,
+    });
+
+    // 1. Conversational query promotes Search-to-Ask to Row 0 above matching hits
+    ctl.openSearch();
+    await ctl.setQuery("为什么 TP=8 开 full graph 会 OOM？");
+    expect(ctl.getState().status).toBe("ready");
+    expect(ctl.getState().selectedIndex).toBe(0);
+    expect(ctl.getState().items[0]).toMatchObject({
+      id: "action:ask-assistant",
+      type: "ask",
+      typeLabel: "知识问答",
+      title: "✦ 直接向知识库问答深挖：「为什么 TP=8 开 full graph 会 OOM？」",
+      summary: "综合当前篇章、AST 源码行号与真机账本生成机制分析",
+    });
+    expect(ctl.getState().items[1]?.id).toBe("acl-graph");
+
+    // 2. SSR renders plate-12 Ask Bridge card, divider, and Enter badge
+    const askHtml = renderToStaticMarkup(
+      createElement(QuickSearchDialog, {
+        state: ctl.getState(),
+        onQueryChange: () => {},
+        onScopeChange: () => {},
+        onSelectIndex: () => {},
+        onPickItem: () => {},
+        onRetry: () => {},
+        onClose: () => {},
+        onInputKeyDown: () => {},
+      }),
+    );
+    expect(askHtml).toContain('data-testid="wiki-quick-search-ask-item"');
+    expect(askHtml).toContain("知识问答");
+    expect(askHtml).toContain("匹配的篇章、参数与故障签名");
+    expect(askHtml).toContain("qs-ask-enter");
+
+    // 3. ArrowDown / ArrowUp navigation across Ask Bridge and matches + Enter -> onAskAssistant
+    const prevent = () => {};
+    ctl.handleKeyDown({ key: "ArrowDown", preventDefault: prevent });
+    expect(ctl.getState().selectedIndex).toBe(1);
+    ctl.handleKeyDown({ key: "ArrowUp", preventDefault: prevent });
+    expect(ctl.getState().selectedIndex).toBe(0);
+    ctl.handleKeyDown({ key: "Enter", preventDefault: prevent });
+    expect(ctl.getState().open).toBe(false);
+    expect(asked).toEqual(["为什么 TP=8 开 full graph 会 OOM？"]);
+    expect(navigated).toEqual([]);
+
+    // 4. Short keyword lookup keeps exact Wiki hit at Row 0 and appends Ask Bridge cleanly
+    ctl.openSearch();
+    await ctl.setQuery("ACLGraph");
+    expect(ctl.getState().items[0]?.id).toBe("acl-graph");
+    expect(ctl.getState().items.at(-1)?.id).toBe("action:ask-assistant");
+
+    // 5. Zero static hits promotes Ask Bridge to Row 0, and offline mode uses honest AST evidence copy
+    backendMode = "offline";
+    await ctl.setQuery("不存在的深水问题");
+    expect(ctl.getState().items).toHaveLength(1);
+    expect(ctl.getState().items[0]).toMatchObject({
+      id: "action:ask-assistant",
+      summary: "打开研究副驾抽屉并定位相关 AST 源码证据",
+    });
+
+    // 6. Non-article scope tabs ("knobs" / "faults" / "actions") also surface Search-to-Ask on 0-hit or conversational queries
+    backendMode = "online";
+    for (const scope of ["knobs", "faults", "actions"] as const) {
+      ctl.setScope(scope);
+      await ctl.setQuery("为什么多卡并行会触发 OOM？");
+      expect(ctl.getState().items[0]).toMatchObject({
+        id: "action:ask-assistant",
+        type: "ask",
+        typeLabel: "知识问答",
+      });
+    }
+
+    // 7. Theme command descriptions use natural Chinese (zero "Anodized Obsidian" / "Archival Alabaster")
+    const themeCmds = QuickSearchModule.matchQuickSearchCommands("> theme");
+    expect(themeCmds.length).toBeGreaterThanOrEqual(1);
+    for (const cmd of QuickSearchModule.matchQuickSearchCommands(">")) {
+      expect(cmd.title).not.toContain("Anodized Obsidian");
+      expect(cmd.title).not.toContain("Archival Alabaster");
+      expect(cmd.summary).not.toContain("Anodized Obsidian");
+      expect(cmd.summary).not.toContain("Archival Alabaster");
+    }
+    expect(themeCmds[0]?.title).toContain("切换浅色 / 深色主题");
+
+    // 8. Secret redaction: pasting vllm serve with --api-key NEVER leaks raw secret into Search-to-Ask title or prompt
+    ctl.setScope("all");
+    asked.length = 0;
+    await ctl.setQuery("vllm serve Qwen/Qwen3-8B -tp 2 --api-key sk-secret1234567890");
+    const serializedItems = JSON.stringify(ctl.getState().items);
+    expect(serializedItems).not.toContain("sk-secret1234567890");
+    const askRowIdx = ctl.getState().items.findIndex((it) => it.id === "action:ask-assistant");
+    expect(askRowIdx).toBeGreaterThan(0);
+    ctl.pickItem(askRowIdx);
+    expect(asked[0]).toBeDefined();
+    expect(asked[0]).not.toContain("sk-secret1234567890");
+    expect(asked[0]).toMatch(/REDACTED/i);
+  });
 });

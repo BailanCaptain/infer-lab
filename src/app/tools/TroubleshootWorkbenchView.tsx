@@ -1,6 +1,6 @@
 import "../../design/tools.css";
 import "./TroubleshootWorkbenchView.css";
-import { type MouseEvent, type PointerEvent, useEffect, useId, useMemo, useRef, useState } from "react";
+import { type MouseEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import { sourceUrl } from "../../content/wiki/index";
 import { parseRepoRef } from "../../content/wiki/schema";
 import type { WikiToolSpec } from "../../content/wiki/toolFence";
@@ -12,23 +12,13 @@ import {
 } from "../../sim/troubleshoot/fixtures";
 import type {
   CascadeCausalState,
-  FaultTimelineEvent,
   FirstFaultConfidence,
   LogAnalysisReport,
   LogDiagnosisFinding,
   RankSource,
   TroubleshootSeverity,
 } from "../../sim/troubleshoot/logAnalyzer";
-import {
-  getTimelineScenario,
-  getTimelineSnapshot,
-  SCHEMATIC_TRACE_BADGE_TEXT,
-  type SpanRole,
-  TIMELINE_SCENARIOS,
-  type TimelineScenarioId,
-  type TimelineSnapshot,
-  type TimelineSpan,
-} from "../../sim/troubleshoot/timelineSandbox";
+import { getTimelineScenario, type TimelineScenarioId } from "../../sim/troubleshoot/timelineSandbox";
 import {
   isTroubleshootWorkerSupported,
   runGuardedTroubleshootAnalysisSync,
@@ -40,6 +30,11 @@ import { WARGAME_SCENARIOS, type WarGameScenario } from "../../sim/wargame/scena
 import { useOptionalWikiAssistant } from "../wiki/assistant-context";
 import { ToolDeepLinkById } from "./ToolDeepLinkChip";
 import { TroubleshootHardwareStage } from "./TroubleshootHardwareStage";
+import { RealFaultOscilloscopeSvg } from "./troubleshoot/CausalOscilloscope";
+import { HighlightedCliCommand } from "./troubleshoot/HighlightedCliCommand";
+import { NativeLogStreamViewer } from "./troubleshoot/LogStreamPanel";
+import type { OscilloscopeZoom } from "./troubleshoot/oscilloscopeLayout";
+import { SchematicTimelinePanel } from "./troubleshoot/SchematicTimelinePanel";
 import { normalizeTroubleshoot3dCardId } from "./troubleshootHardwareModel";
 import { sharedWorkbenchEnvStore, useSharedWorkbenchEnv } from "./workbenchContext";
 import {
@@ -269,105 +264,6 @@ function resolvePrimaryKnobLinkForReport(report: LogAnalysisReport): ContextualK
   };
 }
 
-type OscilloscopeZoom = 1 | 2 | 4;
-
-const OSCILLOSCOPE_ZOOMS: readonly OscilloscopeZoom[] = [1, 2, 4];
-
-const CLI_TOKEN_RE =
-  /(\b[A-Z][A-Z0-9_]{2,}=[^\s'"]+|\B--[a-zA-Z0-9][a-zA-Z0-9._-]*(?:=[^\s'"]+)?|\b(?:EI|EZ|EH|EC)\d{4}\b|\|\s*grep\b|\|\s*awk\b|\|\s*tail\b|\|\s*head\b)/g;
-
-function HighlightedCliCommand({ command }: { command: string }) {
-  const parts: Array<{ offset: number; text: string; kind: "plain" | "env" | "flag" | "err" | "pipe" }> = [];
-  let lastIndex = 0;
-  CLI_TOKEN_RE.lastIndex = 0;
-  let match = CLI_TOKEN_RE.exec(command);
-  while (match !== null) {
-    if (match.index > lastIndex) {
-      parts.push({ offset: lastIndex, text: command.slice(lastIndex, match.index), kind: "plain" });
-    }
-    const token = match[0];
-    const kind = token.startsWith("--")
-      ? "flag"
-      : token.startsWith("|")
-        ? "pipe"
-        : /^(?:EI|EZ|EH|EC)\d{4}$/.test(token)
-          ? "err"
-          : "env";
-    parts.push({ offset: match.index, text: token, kind });
-    lastIndex = match.index + token.length;
-    match = CLI_TOKEN_RE.exec(command);
-  }
-  if (lastIndex < command.length) {
-    parts.push({ offset: lastIndex, text: command.slice(lastIndex), kind: "plain" });
-  }
-  return (
-    <code className="wt-ts-cmd-block" data-testid="troubleshoot-cli-highlight">
-      {parts.map((part) =>
-        part.kind === "plain" ? (
-          part.text
-        ) : (
-          <span key={`${part.offset}-${part.kind}`} className={`wt-cli-tok is-${part.kind}`}>
-            {part.text}
-          </span>
-        ),
-      )}
-    </code>
-  );
-}
-
-const SPAN_ROLE_STYLE: Readonly<
-  Record<SpanRole, { fill: string; stroke: string; text: string; legend: string }>
-> = {
-  compute: {
-    fill: "var(--color-weight-soft)",
-    stroke: "var(--color-weight)",
-    text: "var(--color-weight-ink)",
-    legend: "NPU 计算",
-  },
-  comm: {
-    fill: "var(--color-comm-soft)",
-    stroke: "var(--color-comm)",
-    text: "var(--color-comm-ink)",
-    legend: "HCCL 通信",
-  },
-  host: {
-    fill: "var(--color-surface-sunken)",
-    stroke: "var(--color-control)",
-    text: "var(--color-ink)",
-    legend: "Host 调度/下发",
-  },
-  kv: {
-    fill: "var(--color-kv-soft)",
-    stroke: "var(--color-kv)",
-    text: "var(--color-kv-ink)",
-    legend: "KV 块池",
-  },
-  proxy: {
-    fill: "var(--color-token-soft)",
-    stroke: "var(--color-token)",
-    text: "var(--color-token-ink)",
-    legend: "代理透传",
-  },
-  output: {
-    fill: "var(--color-token-soft)",
-    stroke: "var(--color-token)",
-    text: "var(--color-token-ink)",
-    legend: "流式输出/完成",
-  },
-  "wait-bubble": {
-    fill: "var(--color-canvas)",
-    stroke: "var(--color-line-strong)",
-    text: "var(--color-ink-2)",
-    legend: "空泡 / 等待阻塞",
-  },
-  fault: {
-    fill: "var(--color-danger-soft)",
-    stroke: "var(--color-danger)",
-    text: "var(--color-danger-ink)",
-    legend: "故障 / 瓶颈热点",
-  },
-};
-
 function SourceRefLink({ rawRef }: { rawRef: string }) {
   const parsed = parseRepoRef(rawRef);
   const href = parsed ? sourceUrl(parsed) : null;
@@ -480,119 +376,82 @@ function FirstFaultVerdictCard({
   return (
     <section
       ref={hostRef}
-      className={`wt-finding-card ${cardTone}`}
+      className={`wt-ts-verdict-col ${cardTone}`}
       data-testid="first-fault-verdict"
       data-first-fault-rank={firstFaultVerdict.rank === null ? "none" : String(firstFaultVerdict.rank)}
       data-confidence={firstFaultVerdict.confidence}
     >
-      <div className="wt-finding-head">
-        {isSampleDemo && <span className="wt-demo-badge">示例演练</span>}
-        <span className={`wt-ts-conf-badge ${conf.cls}`} data-testid="first-fault-confidence">
-          {conf.label}
+      <div className="wt-ts-pane-header">
+        <span className="wt-ts-pane-title">因果根因证明链</span>
+        <span className="wt-ts-verdict-meta">
+          {isSampleDemo && <span>示例 · </span>}
+          <span data-testid="first-fault-confidence">{conf.label}</span>
+          {firstFaultVerdict.rank !== null ? (
+            <span> · 首错 Rank {firstFaultVerdict.rank}</span>
+          ) : (
+            <span> · 未锁定单一首错 Rank</span>
+          )}
         </span>
-        {firstFaultVerdict.rank !== null ? (
-          <span className="wt-badge-scope">首错 Rank: {firstFaultVerdict.rank}</span>
-        ) : (
-          <span className="wt-badge-evidence">未锁定单一首错 Rank</span>
-        )}
-        {firstFaultVerdict.cascadeRanks.length > 0 && (
-          <span className="wt-badge-evidence">
-            次生连带 Rank: {firstFaultVerdict.cascadeRanks.join(" / ")}
-          </span>
-        )}
-        <h3 className="wt-finding-title">最早出错的卡（首错 Rank）判定</h3>
       </div>
 
-      {hasProvenance && (
-        <div className="wt-ts-provenance-row" data-testid="first-fault-provenance">
-          {firstFaultVerdict.cascadeCausalState !== undefined && (
-            <span
-              className={`wt-ts-prov-pill ${firstFaultVerdict.cascadeCausalState === "confirmed-after" ? "is-mapped" : "is-caution"}`}
-              data-testid="prov-cascade-state"
-            >
-              因果状态: {CASCADE_STATE_LABELS[firstFaultVerdict.cascadeCausalState]}
-            </span>
-          )}
-          {firstFaultVerdict.rankSource && (
-            <span className="wt-ts-prov-pill" data-testid="prov-rank-source">
-              Rank 来源: {RANK_SOURCE_LABELS[firstFaultVerdict.rankSource]}
-            </span>
-          )}
-          {firstFaultVerdict.slotMappable !== undefined && (
-            <span
-              className={`wt-ts-prov-pill ${firstFaultVerdict.slotMappable ? "is-mapped" : "is-caution"}`}
-              data-testid="prov-slot-mappable"
-            >
-              槽位映射: {firstFaultVerdict.slotMappable ? "可定位物理槽" : "logical-only 仅逻辑归因"}
-            </span>
-          )}
-          {report.visibleDevices && report.visibleDevices.length > 0 && (
-            <span className="wt-ts-prov-pill is-mapped" data-testid="prov-visible-devices">
-              VISIBLE_DEVICES={report.visibleDevices.join(",")}
-            </span>
-          )}
-          {firstFaultVerdict.hostTag && (
-            <span className="wt-ts-prov-pill" data-testid="prov-host-tag">
-              Host: {firstFaultVerdict.hostTag}
-            </span>
-          )}
-          {firstFaultVerdict.instanceTag && (
-            <span className="wt-ts-prov-pill" data-testid="prov-instance-tag">
-              Instance: {firstFaultVerdict.instanceTag}
-            </span>
-          )}
+      <div className="wt-ts-verdict-body">
+        <div className="wt-ts-causal-node">
+          <h3 className="wt-finding-title">
+            {firstFaultVerdict.rank !== null
+              ? `主根因：Rank ${firstFaultVerdict.rank} 最早触发硬件/运行期故障`
+              : "最早出错的卡（首错 Rank）判定"}
+            {firstFaultVerdict.cascadeRanks.length > 0 && (
+              <span className="wt-ts-cascade-inline">
+                （次生连带 Rank {firstFaultVerdict.cascadeRanks.join(" / ")}）
+              </span>
+            )}
+          </h3>
+          <p className="wt-finding-msg">{firstFaultVerdict.rationale}</p>
         </div>
-      )}
 
-      <p className="wt-finding-msg">{firstFaultVerdict.rationale}</p>
+        {hasProvenance && (
+          <div className="wt-ts-provenance-line" data-testid="first-fault-provenance">
+            {firstFaultVerdict.cascadeCausalState !== undefined && (
+              <span data-testid="prov-cascade-state">
+                因果: {CASCADE_STATE_LABELS[firstFaultVerdict.cascadeCausalState]}
+              </span>
+            )}
+            {firstFaultVerdict.rankSource && (
+              <span data-testid="prov-rank-source">
+                来源: {RANK_SOURCE_LABELS[firstFaultVerdict.rankSource]}
+              </span>
+            )}
+            {firstFaultVerdict.slotMappable !== undefined && (
+              <span data-testid="prov-slot-mappable">
+                槽位: {firstFaultVerdict.slotMappable ? "可定位物理槽" : "logical-only 仅逻辑归因"}
+              </span>
+            )}
+            {report.visibleDevices && report.visibleDevices.length > 0 && (
+              <span data-testid="prov-visible-devices">VISIBLE={report.visibleDevices.join(",")}</span>
+            )}
+            {firstFaultVerdict.hostTag && (
+              <span data-testid="prov-host-tag">Host: {firstFaultVerdict.hostTag}</span>
+            )}
+            {firstFaultVerdict.instanceTag && (
+              <span data-testid="prov-instance-tag">Inst: {firstFaultVerdict.instanceTag}</span>
+            )}
+          </div>
+        )}
 
-      {primaryVisibleLines.length > 0 && (
-        <div className="wt-ts-evidence-list">
-          {primaryVisibleLines.map((ev) => {
-            const isHighlighted = highlightedLineNumber === ev.lineNumber;
-            return (
-              <div
-                key={`ff-${ev.lineNumber}-${ev.kind}`}
-                data-evidence-line={ev.lineNumber}
-                data-highlighted={isHighlighted ? "true" : "false"}
-                className={`wt-ts-evidence-row ${isHighlighted ? "is-highlighted-root" : ""}`}
-              >
-                <span className={`wt-badge-judgment ${ev.kind === "root-cause" ? "is-error" : "is-warn"}`}>
-                  {ev.kind === "root-cause" ? "主故障" : "关键日志"}
-                </span>
-                <span className="wt-baseline-pill">
-                  L{ev.lineNumber}
-                  {ev.rank !== null ? ` · Rank ${ev.rank}` : ""}
-                  {ev.timestamp ? ` · ${ev.timestamp}` : ""}
-                </span>
-                <code className="wt-ts-evidence-code">{ev.rawLine}</code>
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      {collateralLines.length > 0 && (
-        <details
-          ref={detailsRef}
-          className="wt-collateral-details"
-          data-testid="troubleshoot-collateral-details"
-        >
-          <summary className="wt-collateral-summary" data-testid="troubleshoot-collateral-summary">
-            <span>展开查看 {collateralLines.length} 条次生连带超时 / 伴随报错行</span>
-            <span className="wt-advanced-summary-cta">点击展开</span>
-          </summary>
-          <div className="wt-collateral-body">
-            {collateralLines.map((ev) => {
+        {primaryVisibleLines.length > 0 && (
+          <div className="wt-ts-evidence-list">
+            {primaryVisibleLines.map((ev) => {
               const isHighlighted = highlightedLineNumber === ev.lineNumber;
               return (
                 <div
-                  key={`ff-col-${ev.lineNumber}-${ev.kind}`}
+                  key={`ff-${ev.lineNumber}-${ev.kind}`}
                   data-evidence-line={ev.lineNumber}
                   data-highlighted={isHighlighted ? "true" : "false"}
-                  className={`wt-ts-evidence-row ${isHighlighted ? "is-highlighted-cascade" : ""}`}
+                  className={`wt-ts-evidence-row ${isHighlighted ? "is-highlighted-root" : ""}`}
                 >
-                  <span className="wt-badge-judgment is-warn">次生超时</span>
+                  <span className={`wt-badge-judgment ${ev.kind === "root-cause" ? "is-error" : "is-warn"}`}>
+                    {ev.kind === "root-cause" ? "主故障" : "关键日志"}
+                  </span>
                   <span className="wt-baseline-pill">
                     L{ev.lineNumber}
                     {ev.rank !== null ? ` · Rank ${ev.rank}` : ""}
@@ -603,8 +462,42 @@ function FirstFaultVerdictCard({
               );
             })}
           </div>
-        </details>
-      )}
+        )}
+
+        {collateralLines.length > 0 && (
+          <details
+            ref={detailsRef}
+            className="wt-collateral-details"
+            data-testid="troubleshoot-collateral-details"
+          >
+            <summary className="wt-collateral-summary" data-testid="troubleshoot-collateral-summary">
+              <span>展开查看 {collateralLines.length} 条次生连带超时 / 伴随报错行</span>
+              <span className="wt-advanced-summary-cta">点击展开</span>
+            </summary>
+            <div className="wt-collateral-body">
+              {collateralLines.map((ev) => {
+                const isHighlighted = highlightedLineNumber === ev.lineNumber;
+                return (
+                  <div
+                    key={`ff-col-${ev.lineNumber}-${ev.kind}`}
+                    data-evidence-line={ev.lineNumber}
+                    data-highlighted={isHighlighted ? "true" : "false"}
+                    className={`wt-ts-evidence-row ${isHighlighted ? "is-highlighted-cascade" : ""}`}
+                  >
+                    <span className="wt-badge-judgment is-warn">次生超时</span>
+                    <span className="wt-baseline-pill">
+                      L{ev.lineNumber}
+                      {ev.rank !== null ? ` · Rank ${ev.rank}` : ""}
+                      {ev.timestamp ? ` · ${ev.timestamp}` : ""}
+                    </span>
+                    <code className="wt-ts-evidence-code">{ev.rawLine}</code>
+                  </div>
+                );
+              })}
+            </div>
+          </details>
+        )}
+      </div>
     </section>
   );
 }
@@ -839,480 +732,6 @@ function DiagnosisFindingCard({
   );
 }
 
-function formatDeltaMs(deltaMs: number): string {
-  const abs = Math.abs(deltaMs);
-  const sign = deltaMs >= 0 ? "+" : "-";
-  if (abs < 1000) return `${sign}${Math.round(abs)} ms`;
-  if (abs < 60_000) return `${sign}${(abs / 1000).toFixed(2)} s`;
-  return `${sign}${(abs / 60_000).toFixed(1)} min`;
-}
-
-function RealFaultOscilloscopeSvg({
-  report,
-  highlightedLineNumber,
-  onSelectSpan,
-}: {
-  report: LogAnalysisReport;
-  highlightedLineNumber: number | null;
-  onSelectSpan: (rank: number | null, lineNumber: number) => void;
-}) {
-  const markerId = useId().replace(/:/g, "");
-  const [zoom, setZoom] = useState<OscilloscopeZoom>(1);
-  const crosshairLineRef = useRef<SVGLineElement | null>(null);
-  const crosshairLabelRef = useRef<SVGTextElement | null>(null);
-  const svgRef = useRef<SVGSVGElement | null>(null);
-
-  const events = useMemo<readonly FaultTimelineEvent[]>(() => {
-    const raw = report.firstFaultVerdict.timelineEvents ?? [];
-    return raw.filter((ev) => ev.rank !== null);
-  }, [report.firstFaultVerdict.timelineEvents]);
-
-  if (events.length === 0) return null;
-
-  const rankSet = new Set<number>(report.detectedRanks);
-  for (const ev of events) {
-    if (ev.rank !== null) rankSet.add(ev.rank);
-  }
-  const ranks = [...rankSet].sort((a, b) => a - b);
-  if (ranks.length === 0) return null;
-
-  const validTimes = events
-    .map((ev) => ev.timestampMs)
-    .filter((t): t is number => typeof t === "number" && Number.isFinite(t));
-  const useRealTime = validTimes.length >= 2;
-  const minT = useRealTime ? Math.min(...validTimes) : Math.min(...events.map((ev) => ev.lineNumber));
-  const maxT = useRealTime ? Math.max(...validTimes) : Math.max(...events.map((ev) => ev.lineNumber));
-  const spanT = Math.max(1, maxT - minT);
-
-  const labelW = 112;
-  const basePlotW = 640;
-  const plotW = basePlotW * zoom;
-  const rightPad = 24;
-  const totalW = labelW + plotW + rightPad;
-  const headerH = 26;
-  const laneH = 40;
-  const plotBottom = headerH + ranks.length * laneH;
-  const totalH = plotBottom + 8;
-
-  const posPctOf = (ev: FaultTimelineEvent): number => {
-    if (useRealTime && ev.timestampMs !== null) {
-      return 6 + ((ev.timestampMs - minT) / spanT) * 84;
-    }
-    return 6 + ((ev.lineNumber - minT) / spanT) * 84;
-  };
-  const xOfPct = (pct: number) => labelW + (pct / 100) * plotW;
-
-  const rootEvent =
-    events.find((ev) => ev.kind === "root-cause" && ev.rank === report.firstFaultVerdict.rank) ??
-    events.find((ev) => ev.kind === "root-cause") ??
-    events[0]!;
-  const cascadeEvents = events.filter(
-    (ev) => ev.id !== rootEvent.id && (ev.kind === "confirmed-cascade" || ev.kind === "unattributed-cascade"),
-  );
-
-  const rankRowIndex = new Map<number, number>(ranks.map((r, i) => [r, i]));
-
-  const updateCrosshair = (clientX: number | null) => {
-    const lineEl = crosshairLineRef.current;
-    const textEl = crosshairLabelRef.current;
-    const svgEl = svgRef.current;
-    if (!lineEl || !textEl || !svgEl) return;
-    if (clientX === null) {
-      lineEl.setAttribute("visibility", "hidden");
-      textEl.setAttribute("visibility", "hidden");
-      return;
-    }
-    const rect = svgEl.getBoundingClientRect();
-    if (rect.width <= 0) return;
-    const viewX = ((clientX - rect.left) / rect.width) * totalW;
-    if (viewX < labelW || viewX > labelW + plotW) {
-      lineEl.setAttribute("visibility", "hidden");
-      textEl.setAttribute("visibility", "hidden");
-      return;
-    }
-    const pct = Math.max(0, Math.min(100, ((viewX - labelW) / plotW) * 100));
-    const normFrac = Math.max(0, Math.min(1, (pct - 6) / 84));
-    const readout = useRealTime ? formatDeltaMs(normFrac * spanT) : `L${Math.round(minT + normFrac * spanT)}`;
-    lineEl.setAttribute("x1", viewX.toFixed(1));
-    lineEl.setAttribute("x2", viewX.toFixed(1));
-    lineEl.setAttribute("visibility", "visible");
-    textEl.setAttribute("x", Math.min(totalW - 60, Math.max(labelW + 6, viewX + 6)).toFixed(1));
-    textEl.textContent = readout;
-    textEl.setAttribute("visibility", "visible");
-  };
-
-  const handlePointerMove = (e: PointerEvent<SVGSVGElement>) => {
-    updateCrosshair(e.clientX);
-  };
-
-  const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
-    if (!e.ctrlKey && !e.shiftKey) return;
-    e.preventDefault();
-    const curIdx = OSCILLOSCOPE_ZOOMS.indexOf(zoom);
-    if (e.deltaY < 0 && curIdx < OSCILLOSCOPE_ZOOMS.length - 1) {
-      setZoom(OSCILLOSCOPE_ZOOMS[curIdx + 1]!);
-    } else if (e.deltaY > 0 && curIdx > 0) {
-      setZoom(OSCILLOSCOPE_ZOOMS[curIdx - 1]!);
-    }
-  };
-
-  const rootRow = rankRowIndex.get(rootEvent.rank!) ?? 0;
-  const rootX = xOfPct(posPctOf(rootEvent));
-  const rootY = headerH + rootRow * laneH + laneH * 0.5;
-
-  return (
-    <section className="wt-ts-osc-card" data-testid="real-fault-oscilloscope">
-      <div className="wt-ts-osc-head">
-        <div className="wt-ts-osc-title-group">
-          <span className="wt-badge-judgment is-error">多卡因果示波器</span>
-          <strong className="wt-ts-osc-title">
-            首错 Rank {rootEvent.rank} → {cascadeEvents.length} 路次生传染连线
-          </strong>
-          <span className="wt-ts-osc-hint">点击任意事件块 0ms 直跳下方日志原行</span>
-        </div>
-        <div className="wt-ts-osc-zoom-bar" role="toolbar" aria-label="示波器时间轴缩放">
-          {OSCILLOSCOPE_ZOOMS.map((z) => (
-            <button
-              key={z}
-              type="button"
-              className={`wt-ts-zoom-btn ${zoom === z ? "is-active" : ""}`}
-              data-testid={`real-trace-zoom-${z}x`}
-              aria-pressed={zoom === z}
-              onClick={() => setZoom(z)}
-            >
-              {z}×
-            </button>
-          ))}
-          {zoom !== 1 && (
-            <button
-              type="button"
-              className="wt-ts-zoom-btn"
-              data-testid="real-trace-zoom-reset"
-              onClick={() => setZoom(1)}
-            >
-              复位
-            </button>
-          )}
-        </div>
-      </div>
-
-      <div className="wt-ts-tl-svg-wrap" onWheel={handleWheel}>
-        <svg
-          ref={svgRef}
-          className="wt-ts-tl-svg wt-ts-osc-svg"
-          viewBox={`0 0 ${totalW} ${totalH}`}
-          width={zoom > 1 ? totalW : "100%"}
-          role="img"
-          aria-label="多卡首错与次生超时因果传染示波器"
-          onPointerMove={handlePointerMove}
-          onPointerLeave={() => updateCrosshair(null)}
-        >
-          <defs>
-            <marker
-              id={`causal-arrow-${markerId}`}
-              viewBox="0 0 10 10"
-              refX="8"
-              refY="5"
-              markerWidth="6"
-              markerHeight="6"
-              orient="auto-start-reverse"
-            >
-              <path d="M 1 1 L 9 5 L 1 9 z" fill="var(--color-accent)" />
-            </marker>
-          </defs>
-
-          {/* Time ticks */}
-          {[0, 25, 50, 75, 100].map((pct) => {
-            const x = xOfPct(pct);
-            const frac = Math.max(0, Math.min(1, (pct - 6) / 84));
-            const tickText = useRealTime
-              ? pct === 0
-                ? "t₀"
-                : formatDeltaMs(frac * spanT)
-              : `L${Math.round(minT + frac * spanT)}`;
-            return (
-              <g key={`rtick-${pct}`}>
-                <text
-                  x={x}
-                  y={16}
-                  textAnchor="middle"
-                  fill="var(--color-ink-muted)"
-                  style={{ fontFamily: "var(--font-mono)", fontSize: "10.5px", fontWeight: 600 }}
-                >
-                  {tickText}
-                </text>
-                <line
-                  x1={x}
-                  y1={headerH}
-                  x2={x}
-                  y2={plotBottom - 2}
-                  stroke="var(--color-line)"
-                  strokeDasharray="2 3"
-                  strokeWidth={1}
-                />
-              </g>
-            );
-          })}
-
-          {/* Rank lanes */}
-          {ranks.map((rank, idx) => {
-            const y = headerH + idx * laneH;
-            const isPrimaryRank = rank === rootEvent.rank;
-            return (
-              <g key={`rlane-${rank}`}>
-                <rect
-                  x={0}
-                  y={y}
-                  width={totalW}
-                  height={laneH - 4}
-                  rx={6}
-                  fill={
-                    isPrimaryRank
-                      ? "var(--color-danger-soft)"
-                      : idx % 2 === 0
-                        ? "var(--color-surface)"
-                        : "var(--color-canvas)"
-                  }
-                  fillOpacity={isPrimaryRank ? 0.45 : 1}
-                  stroke="var(--color-line)"
-                  strokeWidth={0.8}
-                />
-                <text
-                  x={10}
-                  y={y + 22}
-                  fill={isPrimaryRank ? "var(--color-danger-ink)" : "var(--color-ink)"}
-                  style={{ fontFamily: "var(--font-mono)", fontSize: "12px", fontWeight: 700 }}
-                >
-                  {`Rank ${rank}${isPrimaryRank ? " ★" : ""}`}
-                </text>
-              </g>
-            );
-          })}
-
-          {/* Causal Contagion Vector Lines: First-Fault Rank -> Secondary Cascade Timeout Ranks */}
-          {cascadeEvents.map((ce) => {
-            const cRow = rankRowIndex.get(ce.rank!) ?? 0;
-            const cx = xOfPct(posPctOf(ce));
-            const cy = headerH + cRow * laneH + laneH * 0.5;
-            const midX = (rootX + cx) * 0.5;
-            const deltaText =
-              useRealTime && rootEvent.timestampMs !== null && ce.timestampMs !== null
-                ? formatDeltaMs(ce.timestampMs - rootEvent.timestampMs)
-                : `L${rootEvent.lineNumber}→L${ce.lineNumber}`;
-            return (
-              <g key={`causal-${ce.id}`} data-testid={`causal-vector-r${rootEvent.rank}-r${ce.rank}`}>
-                <path
-                  d={`M ${rootX + 18} ${rootY} C ${midX} ${rootY}, ${midX} ${cy}, ${Math.max(rootX + 26, cx - 4)} ${cy}`}
-                  fill="none"
-                  stroke="var(--color-accent)"
-                  strokeWidth={1.6}
-                  strokeDasharray="4 2"
-                  markerEnd={`url(#causal-arrow-${markerId})`}
-                />
-                <text
-                  x={midX}
-                  y={(rootY + cy) * 0.5 - 4}
-                  textAnchor="middle"
-                  fill="var(--color-accent)"
-                  style={{ fontFamily: "var(--font-mono)", fontSize: "10px", fontWeight: 700 }}
-                >
-                  {deltaText}
-                </text>
-              </g>
-            );
-          })}
-
-          {/* Event Spans */}
-          {events.map((ev) => {
-            const row = rankRowIndex.get(ev.rank!) ?? 0;
-            const y = headerH + row * laneH;
-            const sx = xOfPct(posPctOf(ev));
-            const isRoot = ev.id === rootEvent.id || ev.kind === "root-cause";
-            const isSelected = highlightedLineNumber === ev.lineNumber;
-            const spanW = Math.max(84, Math.min(180, ev.signalTag.length * 7.5 + 36));
-            const clampedX = Math.min(totalW - rightPad - spanW, sx);
-            return (
-              // biome-ignore lint/a11y/useSemanticElements: SVG <g> cannot use HTML <button>
-              <g
-                key={ev.id}
-                className={`wt-ts-tl-span ${isSelected ? "is-selected" : ""}`}
-                data-testid={
-                  isRoot ? `osc-root-span-L${ev.lineNumber}` : `osc-cascade-span-L${ev.lineNumber}`
-                }
-                role="button"
-                tabIndex={0}
-                aria-label={`Rank ${ev.rank} L${ev.lineNumber} ${ev.signalTag}`}
-                onClick={() => onSelectSpan(ev.rank, ev.lineNumber)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    onSelectSpan(ev.rank, ev.lineNumber);
-                  }
-                }}
-              >
-                <title>{`L${ev.lineNumber} [Rank ${ev.rank}] ${ev.rawLine}`}</title>
-                <rect
-                  x={clampedX}
-                  y={y + 6}
-                  width={spanW}
-                  height={24}
-                  rx={5}
-                  fill={isRoot ? "var(--color-danger-soft)" : "var(--color-weight-soft)"}
-                  stroke={
-                    isSelected ? "var(--color-ink)" : isRoot ? "var(--color-danger)" : "var(--color-weight)"
-                  }
-                  strokeWidth={isSelected ? 2.2 : 1.4}
-                />
-                <text
-                  x={clampedX + 7}
-                  y={y + 22}
-                  fill={isRoot ? "var(--color-danger-ink)" : "var(--color-weight-ink)"}
-                  style={{ fontFamily: "var(--font-mono)", fontSize: "11px", fontWeight: 700 }}
-                >
-                  {`L${ev.lineNumber} ${ev.signalTag.slice(0, 14)}`}
-                </text>
-              </g>
-            );
-          })}
-
-          {/* Imperative Cross-Rank Vertical Alignment Crosshair (0 React re-renders) */}
-          <line
-            ref={crosshairLineRef}
-            data-testid="real-trace-crosshair"
-            x1={labelW}
-            y1={headerH}
-            x2={labelW}
-            y2={plotBottom}
-            stroke="var(--color-reader-accent)"
-            strokeWidth={1.2}
-            strokeDasharray="3 2"
-            visibility="hidden"
-            pointerEvents="none"
-          />
-          <text
-            ref={crosshairLabelRef}
-            x={labelW + 6}
-            y={headerH + 12}
-            fill="var(--color-reader-accent)"
-            visibility="hidden"
-            pointerEvents="none"
-            style={{ fontFamily: "var(--font-mono)", fontSize: "10.5px", fontWeight: 700 }}
-          />
-        </svg>
-      </div>
-    </section>
-  );
-}
-
-function NativeLogStreamViewer({
-  rawInput,
-  report,
-  highlightedLineNumber,
-  onSelectLine,
-}: {
-  rawInput: string;
-  report: LogAnalysisReport;
-  highlightedLineNumber: number | null;
-  onSelectLine: (lineNumber: number) => void;
-}) {
-  const listRef = useRef<HTMLOListElement | null>(null);
-  const [showAllLines, setShowAllLines] = useState(false);
-
-  const lines = useMemo(() => (rawInput ? rawInput.split(/\r?\n/) : []), [rawInput]);
-
-  const roleByLine = useMemo(() => {
-    const map = new Map<number, "root" | "cascade">();
-    for (const ev of report.firstFaultVerdict.primaryEvidenceLines) {
-      map.set(ev.lineNumber, ev.kind === "root-cause" ? "root" : "cascade");
-    }
-    for (const ev of report.firstFaultVerdict.timelineEvents ?? []) {
-      if (!map.has(ev.lineNumber)) {
-        map.set(ev.lineNumber, ev.kind === "root-cause" ? "root" : "cascade");
-      }
-    }
-    return map;
-  }, [report.firstFaultVerdict.primaryEvidenceLines, report.firstFaultVerdict.timelineEvents]);
-
-  useEffect(() => {
-    if (highlightedLineNumber === null || !listRef.current) return;
-    if (typeof listRef.current.querySelector !== "function") return;
-    const row = listRef.current.querySelector<HTMLElement>(`[data-log-line="${highlightedLineNumber}"]`);
-    if (row && typeof row.scrollIntoView === "function") {
-      row.scrollIntoView({ behavior: "auto", block: "center" });
-    }
-  }, [highlightedLineNumber]);
-
-  if (lines.length === 0) return null;
-
-  const isLarge = lines.length > 400 && !showAllLines;
-  const visibleIndices = isLarge
-    ? (() => {
-        const set = new Set<number>();
-        for (let i = 0; i < Math.min(40, lines.length); i += 1) set.add(i);
-        for (let i = Math.max(0, lines.length - 40); i < lines.length; i += 1) set.add(i);
-        for (const ln of roleByLine.keys()) {
-          for (let d = -6; d <= 6; d += 1) {
-            const idx = ln - 1 + d;
-            if (idx >= 0 && idx < lines.length) set.add(idx);
-          }
-        }
-        if (highlightedLineNumber !== null) {
-          for (let d = -6; d <= 6; d += 1) {
-            const idx = highlightedLineNumber - 1 + d;
-            if (idx >= 0 && idx < lines.length) set.add(idx);
-          }
-        }
-        return [...set].sort((a, b) => a - b);
-      })()
-    : lines.map((_, idx) => idx);
-
-  return (
-    <section className="wt-ts-log-stream-card" data-testid="troubleshoot-log-stream-card">
-      <div className="wt-ts-osc-head">
-        <div className="wt-ts-osc-title-group">
-          <strong className="wt-ts-osc-title">原始日志流（原生支持 Ctrl+F · 共 {lines.length} 行）</strong>
-          {highlightedLineNumber !== null && (
-            <span className="wt-ts-parse-pill is-accent" data-testid="log-stream-active-pill">
-              当前定位 L{highlightedLineNumber}
-            </span>
-          )}
-        </div>
-        {isLarge && (
-          <button type="button" className="wt-ts-zoom-btn" onClick={() => setShowAllLines(true)}>
-            展开全部 {lines.length} 行（全量 Ctrl+F）
-          </button>
-        )}
-      </div>
-      <ol ref={listRef} className="wt-ts-log-stream" data-testid="troubleshoot-log-stream">
-        {visibleIndices.map((idx) => {
-          const lineNo = idx + 1;
-          const role = roleByLine.get(lineNo);
-          const isActive = highlightedLineNumber === lineNo;
-          return (
-            <li
-              key={`log-L${lineNo}`}
-              data-testid={`log-line-${lineNo}`}
-              data-log-line={lineNo}
-              data-active={isActive ? "true" : "false"}
-              className={`wt-ts-log-line${role === "root" ? " is-root" : role === "cascade" ? " is-cascade" : ""}${isActive ? " is-active-line" : ""}`}
-            >
-              <button
-                type="button"
-                className="wt-ts-log-ln"
-                aria-label={`定位到第 ${lineNo} 行`}
-                onClick={() => onSelectLine(lineNo)}
-              >
-                {lineNo}
-              </button>
-              <span className="wt-ts-log-text">{lines[idx] || " "}</span>
-            </li>
-          );
-        })}
-      </ol>
-    </section>
-  );
-}
-
 function RealLogAnalyzerPanel({
   report,
   canReconcile,
@@ -1484,79 +903,118 @@ function RealLogAnalyzerPanel({
   return (
     <div className="wt-section" data-testid="troubleshoot-panel-a">
       <div className="wt-ts-triage-split">
-        {/* Left Sticky Rail (38% on desktop full, 1-col <1100px / embedded) */}
-        <aside className="wt-ts-left-rail" aria-label="日志输入、样例与跨站联动">
-          {activeFixture && (
-            <div
-              className="wt-demo-banner wt-ts-demo-banner"
-              data-testid="troubleshoot-demo-banner"
-              role="status"
-            >
-              <div className="wt-demo-banner-main wt-ts-demo-banner-text">
-                <span className="wt-demo-badge">内置示例</span>
-                <span>
-                  当前展示 <strong>{activeFixture.label}</strong>，非真实服务报错。
-                </span>
-              </div>
-              <button
-                type="button"
-                className="wt-assistant-btn wt-ts-demo-clear-btn"
-                data-testid="troubleshoot-clear-input"
-                onClick={handleClearClick}
+        {/* Left Sticky Rail (34% on desktop full — Single Clean Log Stream + Collapsible Intake) */}
+        <aside className="wt-ts-left-rail" aria-label="多卡日志流与现场贴入">
+          <div className="wt-ts-starter-strip">
+            <div className="wt-ts-starter-top">
+              <span
+                className="wt-ts-eyebrow"
+                data-testid={activeFixture ? "troubleshoot-demo-banner" : undefined}
               >
-                清空并粘贴你的真实日志
-              </button>
-            </div>
-          )}
-
-          <div className="wt-editor-card wt-ts-editor-card">
-            <div className="wt-editor-head">
-              <label className="wt-editor-title" htmlFor={`${idPrefix}-log-input`}>
-                粘贴报错日志、CANN/HCCL 错误码或 /metrics
-              </label>
-              {!activeFixture && rawInput.length > 0 && (
-                <button
-                  type="button"
-                  className="wt-filter-btn"
-                  data-testid="troubleshoot-clear-input"
-                  onClick={handleClearClick}
-                >
-                  清空
-                </button>
-              )}
-            </div>
-            <textarea
-              id={`${idPrefix}-log-input`}
-              className="wt-textarea wt-ts-textarea"
-              data-testid="troubleshoot-log-input"
-              spellCheck={false}
-              placeholder="粘贴多卡交错启动日志、CANN/HCCL 报错（EZ9999 / EI0006 / exitcode -9）或 curl /metrics 快照…"
-              value={rawInput}
-              onChange={(e) => handleInputEdit(e.target.value)}
-            />
-            <div className="wt-ts-parse-strip" data-testid="troubleshoot-parse-strip">
-              <span className="wt-ts-parse-pill">{report.totalLines} 行</span>
-              <span className="wt-ts-parse-pill is-accent">{formatLabel}</span>
-              <span className="wt-ts-parse-pill">
-                {report.detectedRanks.length > 0
-                  ? `Rank ${report.detectedRanks.join(",")}`
-                  : "单进程/无 Rank"}
+                {activeFixture ? `样例: ${activeFixture.label}` : `${formatLabel} · ${report.totalLines}L`}
               </span>
-              {report.visibleDevices && report.visibleDevices.length > 0 && (
-                <span className="wt-ts-parse-pill is-accent">VISIBLE={report.visibleDevices.join(",")}</span>
-              )}
-              <span className="wt-ts-parse-pill" data-testid="troubleshoot-engine-pill">
+              <span className="wt-ts-engine-readout" data-testid="troubleshoot-engine-pill">
                 {isAnalyzing
-                  ? "Worker 解析中…"
+                  ? "解析中…"
                   : `${analysisEngine === "worker" ? "Worker" : "Sync"} ${analysisElapsedMs.toFixed(1)}ms`}
               </span>
-              {(malformedMetrics.malformedCount > 0 || metricsTruncated) && (
-                <span className="wt-ts-parse-pill is-warn">
-                  /metrics 降级保护
-                  {malformedMetrics.malformedCount > 0 ? ` (${malformedMetrics.malformedCount} 行)` : ""}
-                </span>
-              )}
+              <button
+                type="button"
+                className="wt-ts-micro-btn"
+                data-testid="troubleshoot-clear-input"
+                aria-label="清空并粘贴你的真实日志"
+                title="清空并粘贴你的真实日志"
+                onClick={handleClearClick}
+              >
+                清空
+              </button>
             </div>
+            <div className="wt-ts-chip-row">
+              {PRIMARY_STARTER_FIXTURES.map((starter) => {
+                const isActive = starter.id === activeFixtureId;
+                return (
+                  <button
+                    key={starter.id}
+                    type="button"
+                    className={`wt-ts-chip is-compact ${isActive ? "is-active" : ""}`}
+                    data-testid={`troubleshoot-fixture-${starter.id}`}
+                    onClick={() => handleFixtureClick(starter.id)}
+                  >
+                    {starter.chipLabel}
+                  </button>
+                );
+              })}
+            </div>
+            <details
+              className="wt-ts-intake-drawer"
+              open={rawInput.trim().length === 0 || undefined}
+              data-testid="troubleshoot-intake-drawer"
+            >
+              <summary className="wt-ts-drawer-summary">
+                <span>粘贴原始日志 / 全部 {TROUBLESHOOT_FIXTURES.length} 份样例 ▾</span>
+                <span className="wt-ts-engine-readout">
+                  {report.detectedRanks.length > 0 ? `Rank ${report.detectedRanks.join(",")}` : formatLabel}
+                </span>
+              </summary>
+              <div className="wt-ts-drawer-body">
+                <label className="sr-only" htmlFor={`${idPrefix}-log-input`}>
+                  粘贴报错日志、CANN/HCCL 错误码或 /metrics
+                </label>
+                <textarea
+                  id={`${idPrefix}-log-input`}
+                  className="wt-textarea wt-ts-textarea"
+                  data-testid="troubleshoot-log-input"
+                  spellCheck={false}
+                  placeholder="粘贴多卡交错启动日志、CANN/HCCL 报错（EZ9999 / EI0006 / exitcode -9）或 curl /metrics 快照…"
+                  value={rawInput}
+                  onChange={(e) => handleInputEdit(e.target.value)}
+                />
+                <div className="wt-ts-parse-strip" data-testid="troubleshoot-parse-strip">
+                  <span className="wt-ts-parse-pill">{report.totalLines} 行</span>
+                  <span className="wt-ts-parse-pill is-accent">{formatLabel}</span>
+                  {report.visibleDevices && report.visibleDevices.length > 0 && (
+                    <span className="wt-ts-parse-pill is-accent">
+                      VISIBLE={report.visibleDevices.join(",")}
+                    </span>
+                  )}
+                </div>
+                <details className="wt-ts-drawer" data-testid="troubleshoot-all-fixtures-drawer">
+                  <summary className="wt-ts-drawer-summary">
+                    <span>全部 {TROUBLESHOOT_FIXTURES.length} 份演练样例（按故障域分组）</span>
+                    <span className="wt-advanced-summary-cta">展开</span>
+                  </summary>
+                  <div className="wt-ts-drawer-body">
+                    {GROUPED_FIXTURES.map((group) => (
+                      <div key={group.title}>
+                        <div className="wt-ts-drawer-group-title">
+                          {group.title}（{group.fixtures.length}）
+                        </div>
+                        <div className="wt-ts-chip-row">
+                          {group.fixtures.map((fixture) => {
+                            const isActive = fixture.id === activeFixtureId;
+                            const testId = PRIMARY_STARTER_ID_SET.has(fixture.id)
+                              ? `troubleshoot-drawer-fixture-${fixture.id}`
+                              : `troubleshoot-fixture-${fixture.id}`;
+                            return (
+                              <button
+                                key={fixture.id}
+                                type="button"
+                                className={`wt-ts-chip is-compact ${isActive ? "is-active" : ""}`}
+                                data-testid={testId}
+                                onClick={() => handleFixtureClick(fixture.id)}
+                              >
+                                {fixture.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </details>
+              </div>
+            </details>
+
             {(malformedMetrics.malformedCount > 0 || metricsTruncated) && (
               <div
                 className="wt-ts-degradation-notice"
@@ -1566,75 +1024,26 @@ function RealLogAnalyzerPanel({
                 <strong>/metrics 解析已启用安全降级保护</strong>
                 <span>
                   {malformedMetrics.malformedCount > 0
-                    ? `检测到 ${malformedMetrics.malformedCount} 行格式异常或未闭合的 Prometheus 指标行，已跳过解析以防正则回溯${malformedMetrics.sampleLine ? `（首行样例：${malformedMetrics.sampleLine}）` : ""}。`
+                    ? `检测到 ${malformedMetrics.malformedCount} 行格式异常指标，已跳过${malformedMetrics.sampleLine ? `（${malformedMetrics.sampleLine}）` : ""}。`
                     : ""}
-                  {metricsTruncated
-                    ? "检测到日志截断标记（[infra-view] metrics truncated），当前快照可能缺少部分指标采样。"
-                    : ""}
+                  {metricsTruncated ? "检测到日志截断标记（[infra-view] metrics truncated）。" : ""}
                 </span>
               </div>
             )}
           </div>
 
-          <div className="wt-ts-starter-box">
-            <div className="wt-ts-starter-head">
-              <span className="wt-ts-eyebrow">高频演练样例（5 选 1 速切）</span>
-              <span className="wt-ts-parse-pill">共 {TROUBLESHOOT_FIXTURES.length} 份</span>
-            </div>
-            <div className="wt-ts-chip-row">
-              {PRIMARY_STARTER_FIXTURES.map((starter) => {
-                const isActive = starter.id === activeFixtureId;
-                return (
-                  <button
-                    key={starter.id}
-                    type="button"
-                    className={`wt-ts-chip ${isActive ? "is-active" : ""}`}
-                    data-testid={`troubleshoot-fixture-${starter.id}`}
-                    onClick={() => handleFixtureClick(starter.id)}
-                  >
-                    {starter.chipLabel}
-                  </button>
-                );
-              })}
-            </div>
-
-            <details className="wt-ts-drawer" data-testid="troubleshoot-all-fixtures-drawer">
-              <summary className="wt-ts-drawer-summary">
-                <span>全部 {TROUBLESHOOT_FIXTURES.length} 份演练样例（按故障域分组）</span>
-                <span className="wt-advanced-summary-cta">点击展开</span>
-              </summary>
-              <div className="wt-ts-drawer-body">
-                {GROUPED_FIXTURES.map((group) => (
-                  <div key={group.title}>
-                    <div className="wt-ts-drawer-group-title">
-                      {group.title}（{group.fixtures.length}）
-                    </div>
-                    <div className="wt-ts-chip-row">
-                      {group.fixtures.map((fixture) => {
-                        const isActive = fixture.id === activeFixtureId;
-                        const testId = PRIMARY_STARTER_ID_SET.has(fixture.id)
-                          ? `troubleshoot-drawer-fixture-${fixture.id}`
-                          : `troubleshoot-fixture-${fixture.id}`;
-                        return (
-                          <button
-                            key={fixture.id}
-                            type="button"
-                            className={`wt-ts-chip is-compact ${isActive ? "is-active" : ""}`}
-                            data-testid={testId}
-                            onClick={() => handleFixtureClick(fixture.id)}
-                          >
-                            {fixture.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </details>
-
-            {activeFixture && <p className="wt-ts-fixture-note">{activeFixture.summary}</p>}
-          </div>
+          {report.inputKind !== "metrics" && rawInput.trim().length > 0 && (
+            <NativeLogStreamViewer
+              rawInput={rawInput}
+              report={report}
+              highlightedLineNumber={highlightedLineNumber}
+              onSelectLine={(lineNo, rank) => {
+                if (rank !== null) setSelected3dRank(rank);
+                setHighlightedLineNumber(lineNo);
+                onFocusedLocationChange?.(rank ?? selected3dRank, lineNo);
+              }}
+            />
+          )}
 
           {!embedded && (
             <section className="wt-ts-handoff-card" data-testid="troubleshoot-followup-bridge">
@@ -1701,33 +1110,31 @@ function RealLogAnalyzerPanel({
           )}
         </aside>
 
-        {/* Right Primary Canvas (62% on desktop full — Verdict immediately above fold) */}
+        {/* Right Primary Canvas (66% on desktop full — Coupled Oscilloscope + 3D Stage + Verdict Deck) */}
         <div className="wt-ts-right-canvas">
           <div
-            className={`wt-summary-bar wt-ts-status-bar ${statusTone}`}
+            className={`wt-ts-status-bar ${statusTone}`}
             data-testid="troubleshoot-summary-bar"
             data-status-tone={statusTone}
           >
             <div className="wt-summary-left">
+              <span
+                className={`wt-dot ${statusTone === "is-blocked" ? "is-signal" : statusTone === "is-warn" ? "is-weight" : "is-neutral"}`}
+                aria-hidden="true"
+              />
               <span className="wt-ts-status-headline">{statusHeadline}</span>
-              <span className={`wt-stat-pill ${hasErrorFinding ? "is-error" : "is-unknown"}`}>
-                命中规则 {report.findings.length}
+              <span className="wt-ts-verdict-meta">
+                · 命中 {report.findings.length} 规则
+                {report.firstFaultVerdict.cascadeRanks.length > 0
+                  ? ` · 次生 Rank ${report.firstFaultVerdict.cascadeRanks.join("/")}`
+                  : ""}
               </span>
-              {report.firstFaultVerdict.rank !== null && (
-                <span className="wt-stat-pill is-rewrite">首错 Rank {report.firstFaultVerdict.rank}</span>
-              )}
-              {report.firstFaultVerdict.cascadeRanks.length > 0 && (
-                <span className="wt-stat-pill is-warn">
-                  次生超时 Rank {report.firstFaultVerdict.cascadeRanks.join("/")}
-                </span>
-              )}
-              {report.metrics.hasMetrics && <span className="wt-stat-pill is-unknown">/metrics 已解析</span>}
             </div>
             <div className="wt-ts-status-actions">
               {canReconcile && (
                 <button
                   type="button"
-                  className="wt-preset-btn"
+                  className="wt-preset-btn wt-ts-micro-btn"
                   data-testid="handoff-to-reconcile"
                   onClick={() => onHandoffToReconcile(rawInput, report)}
                 >
@@ -1737,7 +1144,7 @@ function RealLogAnalyzerPanel({
               {hasAssistant && (
                 <button
                   type="button"
-                  className="wt-assistant-btn"
+                  className="wt-assistant-btn wt-ts-micro-btn"
                   data-testid="troubleshoot-ask-assistant"
                   onClick={(e: MouseEvent<HTMLButtonElement>) =>
                     onAskAssistant(report, rawInput, e.currentTarget)
@@ -1749,869 +1156,107 @@ function RealLogAnalyzerPanel({
             </div>
           </div>
 
-          {report.inputKind !== "metrics" && (
-            <FirstFaultVerdictCard
-              report={report}
-              isSampleDemo={Boolean(activeFixture)}
-              highlightedLineNumber={highlightedLineNumber}
-            />
-          )}
-
-          {report.inputKind !== "metrics" && (
-            <RealFaultOscilloscopeSvg
-              report={report}
-              highlightedLineNumber={highlightedLineNumber}
-              onSelectSpan={handleOscilloscopeJump}
-            />
-          )}
-
-          <MetricsSnapshotBar report={report} />
-
           {report.inputKind !== "metrics" &&
             (report.detectedRanks.length > 0 ||
               (report.firstFaultVerdict.timelineEvents?.length ?? 0) > 0) && (
-              <>
-                <TroubleshootHardwareStage
-                  report={report}
-                  cardId={synced3dCardId}
-                  onCardIdChange={on3dCardIdChange}
-                  selectedRank={selected3dRank}
-                  onSelectEvidence={handle3dSelectEvidence}
-                />
-                {stageFallbackNotice && (
-                  <div className="wt-ts-stage-toast" data-testid="troubleshoot-3d-line-toast" role="status">
-                    <div>
-                      <strong>
-                        已定位 Rank {stageFallbackNotice.rank}
-                        {stageFallbackNotice.lineNumber !== null
-                          ? `（L${stageFallbackNotice.lineNumber}，不在首错主证据摘要内）`
-                          : "（当前槽位无对应报错原行）"}
-                      </strong>
-                      {stageFallbackNotice.lineText && (
-                        <div>
-                          <code className="wt-ts-evidence-code">{stageFallbackNotice.lineText}</code>
-                        </div>
-                      )}
-                    </div>
-                    <button
-                      type="button"
-                      className="wt-preset-btn wt-ts-cmd-copy-btn"
-                      onClick={() => setStageFallbackNotice(null)}
-                    >
-                      收起
-                    </button>
+              <div
+                className={`wt-ts-coupled-stage${(report.firstFaultVerdict.timelineEvents?.filter((ev) => ev.rank !== null).length ?? 0) > 0 ? " has-both" : ""}`}
+                data-testid="troubleshoot-coupled-stage"
+              >
+                <div className="wt-ts-coupled-osc-cell">
+                  <RealFaultOscilloscopeSvg
+                    report={report}
+                    highlightedLineNumber={highlightedLineNumber}
+                    onSelectSpan={handleOscilloscopeJump}
+                  />
+                </div>
+                <div className="wt-ts-coupled-3d-cell">
+                  <TroubleshootHardwareStage
+                    report={report}
+                    cardId={synced3dCardId}
+                    onCardIdChange={on3dCardIdChange}
+                    selectedRank={selected3dRank}
+                    onSelectEvidence={handle3dSelectEvidence}
+                  />
+                </div>
+              </div>
+            )}
+
+          {stageFallbackNotice && (
+            <div className="wt-ts-stage-toast" data-testid="troubleshoot-3d-line-toast" role="status">
+              <div>
+                <strong>
+                  已定位 Rank {stageFallbackNotice.rank}
+                  {stageFallbackNotice.lineNumber !== null
+                    ? `（L${stageFallbackNotice.lineNumber}，不在首错主证据摘要内）`
+                    : "（当前槽位无对应报错原行）"}
+                </strong>
+                {stageFallbackNotice.lineText && (
+                  <div>
+                    <code className="wt-ts-evidence-code">{stageFallbackNotice.lineText}</code>
                   </div>
                 )}
-              </>
-            )}
-
-          <section className="wt-section" data-testid="troubleshoot-findings-section">
-            <div className="wt-section-head">
-              <h3 className="wt-section-title">规则诊断与下一步取证（{report.findings.length}）</h3>
-              <span className="wt-section-meta">仅基于当前粘贴的真实日志 / 指标判定，不混入示意时序</span>
+              </div>
+              <button
+                type="button"
+                className="wt-preset-btn wt-ts-cmd-copy-btn"
+                onClick={() => setStageFallbackNotice(null)}
+              >
+                收起
+              </button>
             </div>
-
-            {report.findings.length > 0 ? (
-              <div className="wt-findings-list">
-                {report.findings.map((finding) => (
-                  <DiagnosisFindingCard
-                    key={finding.ruleId}
-                    finding={finding}
-                    onOpenKnobLink={onOpenKnobLink}
-                  />
-                ))}
-              </div>
-            ) : report.unmatchedErrorLines.length > 0 ? (
-              <UnmatchedErrorFallbackCard
-                report={report}
-                rawInput={rawInput}
-                hasAssistant={hasAssistant}
-                onAskAssistant={onAskAssistant}
-              />
-            ) : (
-              <div className="wt-empty-state">
-                当前输入未命中内置故障规则。请确认是否已粘贴包含完整 traceback、错误码（如 EI0006 / EZ9999 /
-                exitcode）或 Prometheus <code className="wt-code-inline">vllm:*</code> 指标的原始片段。
-              </div>
-            )}
-          </section>
-
-          {report.inputKind !== "metrics" && rawInput.trim().length > 0 && (
-            <NativeLogStreamViewer
-              rawInput={rawInput}
-              report={report}
-              highlightedLineNumber={highlightedLineNumber}
-              onSelectLine={(lineNo) => {
-                setHighlightedLineNumber(lineNo);
-                onFocusedLocationChange?.(selected3dRank, lineNo);
-              }}
-            />
           )}
-        </div>
-      </div>
-    </div>
-  );
-}
 
-const RELATIVE_TICKS = [
-  { pos: 0, label: "t₀" },
-  { pos: 25, label: "t₁" },
-  { pos: 50, label: "t₂" },
-  { pos: 75, label: "t₃" },
-  { pos: 100, label: "t₄" },
-] as const;
+          <div className="wt-ts-verdict-deck">
+            <MetricsSnapshotBar report={report} />
 
-function estimateTextWidthPx(text: string, cjkPx = 12, asciiPx = 7.5): number {
-  let total = 0;
-  for (const ch of text) {
-    total += ch.charCodeAt(0) > 0x7f ? cjkPx : asciiPx;
-  }
-  return total;
-}
-
-function fitSpanLabel(label: string, spanWidthPx: number): string | null {
-  if (spanWidthPx < 46) return null;
-  const avail = spanWidthPx - 14;
-  if (avail < 32) return null;
-
-  if (estimateTextWidthPx(label) <= avail) return label;
-
-  const budget = avail - 12;
-  let used = 0;
-  let out = "";
-  let charCount = 0;
-  for (const ch of label) {
-    const w = ch.charCodeAt(0) > 0x7f ? 12 : 7.5;
-    if (used + w > budget) break;
-    out += ch;
-    used += w;
-    charCount += 1;
-  }
-  const trimmed = out.trimEnd();
-  return charCount >= 2 && trimmed.length >= 2 ? `${trimmed}…` : null;
-}
-
-function computeBubbleTotal(snap: TimelineSnapshot): number {
-  let total = 0;
-  for (const lane of snap.lanes) {
-    for (const span of lane.spans) {
-      if (span.role === "wait-bubble" || span.role === "fault") {
-        total += Math.max(0, span.end - span.start);
-      }
-    }
-  }
-  return total;
-}
-
-function SchematicSwimlaneSvg({
-  snapshot,
-  ghostSnapshot,
-  ghostOn,
-  zoom,
-  onZoomChange,
-  selectedSpanId,
-  hoveredSpan,
-  selectedSpan,
-  defaultCallout,
-  counterfactualOn,
-  onSelectSpan,
-  onHoverSpan,
-}: {
-  snapshot: TimelineSnapshot;
-  ghostSnapshot?: TimelineSnapshot | null;
-  ghostOn?: boolean;
-  zoom: OscilloscopeZoom;
-  onZoomChange: (next: OscilloscopeZoom) => void;
-  selectedSpanId: string | null;
-  hoveredSpan: TimelineSpan | null;
-  selectedSpan: TimelineSpan | null;
-  defaultCallout: string;
-  counterfactualOn: boolean;
-  onSelectSpan: (span: TimelineSpan) => void;
-  onHoverSpan: (span: TimelineSpan | null) => void;
-}) {
-  const arrowId = useId().replace(/:/g, "");
-  const svgRef = useRef<SVGSVGElement | null>(null);
-  const crosshairLineRef = useRef<SVGLineElement | null>(null);
-  const crosshairTextRef = useRef<SVGTextElement | null>(null);
-
-  const labelW = 160;
-  const plotW = 720 * zoom;
-  const rightPad = 24;
-  const totalW = labelW + plotW + rightPad;
-  const laneH = 52;
-
-  const xOf = (pct: number) => labelW + (pct / 100) * plotW;
-
-  const sortedMarkers = [...snapshot.markers].sort((a, b) => a.at - b.at);
-  const rowEnds: number[] = [];
-  const laidOutMarkers = sortedMarkers.map((marker) => {
-    const mx = xOf(marker.at);
-    const pillText = `▲ ${marker.label}`;
-    const pillW = Math.min(280, Math.max(96, Math.ceil(estimateTextWidthPx(pillText, 11.5, 7) + 20)));
-    const clampedX = Math.max(labelW, Math.min(totalW - rightPad - pillW, mx - pillW * 0.5));
-    const right = clampedX + pillW;
-
-    let row = rowEnds.findIndex((endX) => clampedX >= endX + 10);
-    if (row === -1) {
-      row = rowEnds.length;
-      rowEnds.push(right);
-    } else {
-      rowEnds[row] = right;
-    }
-
-    return { marker, mx, pillX: clampedX, pillW, pillText, row };
-  });
-
-  const markerRowPitch = 24;
-  const markerRows = Math.max(1, rowEnds.length);
-  const annoLaneH = 12 + markerRows * markerRowPitch;
-  const axisBarH = 24;
-  const lanesTopY = annoLaneH + axisBarH;
-  const plotBottom = lanesTopY + snapshot.lanes.length * laneH;
-  const totalH = plotBottom + 8;
-
-  const inspectedSpan = hoveredSpan ?? selectedSpan;
-
-  const bubbleCompression = useMemo(() => {
-    if (!ghostOn || !ghostSnapshot) return null;
-    const faultBubble = computeBubbleTotal(snapshot);
-    const fixedBubble = computeBubbleTotal(ghostSnapshot);
-    const saved = Math.max(0, faultBubble - fixedBubble);
-    const pct = faultBubble > 0 ? Math.round((saved / faultBubble) * 100) : 0;
-    return { saved, pct, faultBubble, fixedBubble };
-  }, [ghostOn, ghostSnapshot, snapshot]);
-
-  // Identify schematic causal links from a fault span to dependent wait-bubble spans in peer lanes
-  const causalLinks = useMemo(() => {
-    const faultAnchors: Array<{ laneIdx: number; span: TimelineSpan }> = [];
-    snapshot.lanes.forEach((lane, laneIdx) => {
-      for (const span of lane.spans) {
-        if (span.role === "fault") faultAnchors.push({ laneIdx, span });
-      }
-    });
-    const primary = faultAnchors[0];
-    if (!primary) return [];
-    const links: Array<{ fromLane: number; fromAt: number; toLane: number; toAt: number; id: string }> = [];
-    snapshot.lanes.forEach((lane, laneIdx) => {
-      if (laneIdx === primary.laneIdx) return;
-      const dep = lane.spans.find((s) => s.role === "wait-bubble" && s.end > primary.span.start);
-      if (dep) {
-        links.push({
-          id: `${primary.span.id}->${dep.id}`,
-          fromLane: primary.laneIdx,
-          fromAt: primary.span.start + Math.min(8, (primary.span.end - primary.span.start) * 0.25),
-          toLane: laneIdx,
-          toAt: Math.max(primary.span.start + 4, dep.start + 2),
-        });
-      }
-    });
-    return links;
-  }, [snapshot.lanes]);
-
-  const updateCrosshair = (clientX: number | null) => {
-    const lineEl = crosshairLineRef.current;
-    const textEl = crosshairTextRef.current;
-    const svgEl = svgRef.current;
-    if (!lineEl || !textEl || !svgEl) return;
-    if (clientX === null) {
-      lineEl.setAttribute("visibility", "hidden");
-      textEl.setAttribute("visibility", "hidden");
-      return;
-    }
-    const rect = svgEl.getBoundingClientRect();
-    if (rect.width <= 0) return;
-    const viewX = ((clientX - rect.left) / rect.width) * totalW;
-    if (viewX < labelW || viewX > labelW + plotW) {
-      lineEl.setAttribute("visibility", "hidden");
-      textEl.setAttribute("visibility", "hidden");
-      return;
-    }
-    const pct = Math.max(0, Math.min(100, ((viewX - labelW) / plotW) * 100));
-    lineEl.setAttribute("x1", viewX.toFixed(1));
-    lineEl.setAttribute("x2", viewX.toFixed(1));
-    lineEl.setAttribute("visibility", "visible");
-    textEl.setAttribute("x", Math.min(totalW - 56, Math.max(labelW + 6, viewX + 6)).toFixed(1));
-    textEl.textContent = `${pct.toFixed(0)}%`;
-    textEl.setAttribute("visibility", "visible");
-  };
-
-  return (
-    <div className="wt-ts-tl-stage-card" data-testid="schematic-swimlane-svg">
-      <div className="wt-ts-tl-stage-head">
-        <div className="wt-ts-tl-stage-title-group">
-          <span className={`wt-badge-judgment ${counterfactualOn ? "is-warn" : "is-error"}`}>
-            {ghostOn ? "幽灵叠影对比" : counterfactualOn ? "对策验证态" : "故障现象态"}
-          </span>
-          <strong className="wt-ts-tl-state-title">{snapshot.stateLabel}</strong>
-          {bubbleCompression && (
-            <span className="wt-ts-parse-pill is-accent" data-testid="timeline-ghost-delta">
-              空泡压缩 -{bubbleCompression.pct}%（Δ-{bubbleCompression.saved} 相对格）
-            </span>
-          )}
-        </div>
-        <div className="wt-ts-osc-right-tools">
-          <div className="wt-ts-osc-zoom-bar" role="toolbar" aria-label="时序轴缩放">
-            {OSCILLOSCOPE_ZOOMS.map((z) => (
-              <button
-                key={z}
-                type="button"
-                className={`wt-ts-zoom-btn ${zoom === z ? "is-active" : ""}`}
-                data-testid={`timeline-zoom-${z}x`}
-                aria-pressed={zoom === z}
-                onClick={() => onZoomChange(z)}
-              >
-                {z}×
-              </button>
-            ))}
-            {zoom !== 1 && (
-              <button
-                type="button"
-                className="wt-ts-zoom-btn"
-                data-testid="timeline-zoom-reset"
-                onClick={() => onZoomChange(1)}
-              >
-                复位
-              </button>
-            )}
-          </div>
-          <div className="wt-ts-schematic-badge" data-testid="schematic-trace-badge" role="note">
-            <span>「{SCHEMATIC_TRACE_BADGE_TEXT}」</span>
-          </div>
-        </div>
-      </div>
-
-      <div className="wt-section-meta">{snapshot.relativeAxisCaption}</div>
-
-      <div
-        className="wt-ts-tl-svg-wrap"
-        onWheel={(e) => {
-          if (!e.ctrlKey && !e.shiftKey) return;
-          e.preventDefault();
-          const curIdx = OSCILLOSCOPE_ZOOMS.indexOf(zoom);
-          if (e.deltaY < 0 && curIdx < OSCILLOSCOPE_ZOOMS.length - 1) {
-            onZoomChange(OSCILLOSCOPE_ZOOMS[curIdx + 1]!);
-          } else if (e.deltaY > 0 && curIdx > 0) {
-            onZoomChange(OSCILLOSCOPE_ZOOMS[curIdx - 1]!);
-          }
-        }}
-      >
-        <svg
-          ref={svgRef}
-          className="wt-ts-tl-svg"
-          viewBox={`0 0 ${totalW} ${totalH}`}
-          width={zoom > 1 ? totalW : "100%"}
-          role="img"
-          aria-label={`${SCHEMATIC_TRACE_BADGE_TEXT}：${snapshot.stateLabel}`}
-          onPointerMove={(e) => updateCrosshair(e.clientX)}
-          onPointerLeave={() => updateCrosshair(null)}
-        >
-          <defs>
-            <marker
-              id={`tl-causal-${arrowId}`}
-              viewBox="0 0 10 10"
-              refX="8"
-              refY="5"
-              markerWidth="6"
-              markerHeight="6"
-              orient="auto-start-reverse"
-            >
-              <path d="M 1 1 L 9 5 L 1 9 z" fill="var(--color-accent)" />
-            </marker>
-          </defs>
-          {/* Dedicated Top Annotation Lane: markers live here and NEVER overlap swimlane bars */}
-          <rect x={0} y={0} width={totalW} height={annoLaneH} rx={8} fill="var(--color-canvas)" />
-          <text
-            x={12}
-            y={Math.min(annoLaneH - 10, 22)}
-            fill="var(--color-ink-2)"
-            style={{ fontFamily: "var(--font-sans)", fontSize: "12px", fontWeight: 700 }}
-          >
-            关键里程碑轨道
-          </text>
-          <line x1={0} y1={annoLaneH} x2={totalW} y2={annoLaneH} stroke="var(--color-line)" strokeWidth={1} />
-
-          {/* Dimensionless relative grid ticks */}
-          {RELATIVE_TICKS.map((tick) => {
-            const x = xOf(tick.pos);
-            return (
-              <g key={tick.label}>
-                <text
-                  x={x}
-                  y={annoLaneH + 17}
-                  textAnchor="middle"
-                  fill="var(--color-ink-2)"
-                  style={{ fontFamily: "var(--font-mono)", fontSize: "11.5px", fontWeight: 700 }}
-                >
-                  {tick.label}
-                </text>
-                <line
-                  x1={x}
-                  y1={lanesTopY}
-                  x2={x}
-                  y2={plotBottom - 4}
-                  stroke="var(--color-line)"
-                  strokeDasharray="3 4"
-                  strokeWidth={1}
+            <div className={report.inputKind !== "metrics" ? "wt-ts-verdict-split" : "wt-ts-verdict-single"}>
+              {report.inputKind !== "metrics" && (
+                <FirstFaultVerdictCard
+                  report={report}
+                  isSampleDemo={Boolean(activeFixture)}
+                  highlightedLineNumber={highlightedLineNumber}
                 />
-              </g>
-            );
-          })}
+              )}
 
-          {/* Lane backgrounds & left titles */}
-          {snapshot.lanes.map((lane, idx) => {
-            const y = lanesTopY + idx * laneH;
-            return (
-              <g key={`bg-${lane.id}`}>
-                <rect
-                  x={0}
-                  y={y}
-                  width={totalW}
-                  height={laneH - 6}
-                  rx={8}
-                  fill={idx % 2 === 0 ? "var(--color-surface)" : "var(--color-canvas)"}
-                  stroke="var(--color-line)"
-                  strokeWidth={0.8}
-                />
-                <text
-                  x={12}
-                  y={y + 20}
-                  fill="var(--color-ink)"
-                  style={{ fontFamily: "var(--font-sans)", fontSize: "13px", fontWeight: 700 }}
-                >
-                  {lane.label}
-                </text>
-                <text
-                  x={12}
-                  y={y + 37}
-                  fill="var(--color-ink-muted)"
-                  style={{ fontFamily: "var(--font-sans)", fontSize: "11.5px" }}
-                >
-                  {lane.sublabel}
-                </text>
-              </g>
-            );
-          })}
+              <section className="wt-ts-verdict-col" data-testid="troubleshoot-findings-section">
+                <div className="wt-ts-pane-header">
+                  <span className="wt-ts-pane-title">
+                    手术刀 CLI 修复与下一步取证（{report.findings.length}）
+                  </span>
+                  <span className="wt-ts-verdict-meta">基于真实日志确定性匹配</span>
+                </div>
 
-          {/* Vertical dashed marker lines rendered BEHIND spans so they never cross span text */}
-          {laidOutMarkers.map(({ marker, mx }) => {
-            const color =
-              marker.tone === "fault"
-                ? "var(--color-danger)"
-                : marker.tone === "fixed"
-                  ? "var(--color-token)"
-                  : "var(--color-kv)";
-            return (
-              <line
-                key={`line-${marker.at}-${marker.label}`}
-                x1={mx}
-                y1={annoLaneH}
-                x2={mx}
-                y2={plotBottom - 4}
-                stroke={color}
-                strokeWidth={1.6}
-                strokeDasharray="5 3"
-              />
-            );
-          })}
-
-          {/* Interactive spans */}
-          {snapshot.lanes.map((lane, idx) => {
-            const y = lanesTopY + idx * laneH;
-            return (
-              <g key={`spans-${lane.id}`}>
-                {lane.spans.map((span) => {
-                  const sx = xOf(span.start);
-                  const sw = Math.max(12, xOf(span.end) - sx);
-                  const roleStyle = SPAN_ROLE_STYLE[span.role];
-                  const isSelected = selectedSpanId === span.id;
-                  const fitted = fitSpanLabel(span.label, sw);
-                  return (
-                    // biome-ignore lint/a11y/useSemanticElements: SVG <g> cannot use HTML <button>
-                    <g
-                      key={span.id}
-                      className={`wt-ts-tl-span ${isSelected ? "is-selected" : ""}`}
-                      role="button"
-                      tabIndex={0}
-                      aria-label={`${span.label}：${span.detail}`}
-                      onClick={() => onSelectSpan(span)}
-                      onMouseEnter={() => onHoverSpan(span)}
-                      onMouseLeave={() => onHoverSpan(null)}
-                      onFocus={() => onHoverSpan(span)}
-                      onBlur={() => onHoverSpan(null)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" || e.key === " ") {
-                          e.preventDefault();
-                          onSelectSpan(span);
-                        }
-                      }}
-                    >
-                      <title>{`${span.label}：${span.detail}`}</title>
-                      <rect
-                        x={sx}
-                        y={y + 7}
-                        width={sw}
-                        height={32}
-                        rx={6}
-                        fill={roleStyle.fill}
-                        fillOpacity={ghostOn ? 0.55 : 1}
-                        stroke={isSelected ? "var(--color-ink)" : roleStyle.stroke}
-                        strokeWidth={isSelected ? 2.2 : 1.3}
-                        strokeDasharray={span.role === "wait-bubble" ? "4 3" : undefined}
-                      />
-                      {fitted && (
-                        <text
-                          x={sx + 7}
-                          y={y + 27}
-                          fill={roleStyle.text}
-                          stroke="none"
-                          style={{
-                            fontFamily: "var(--font-sans)",
-                            fontSize: "12px",
-                            fontWeight: 600,
-                          }}
-                        >
-                          {fitted}
-                        </text>
-                      )}
-                    </g>
-                  );
-                })}
-              </g>
-            );
-          })}
-
-          {/* Ghost Overlay: Fixed-State spans overlaid in the SAME coordinate system */}
-          {ghostOn && ghostSnapshot && (
-            <g data-testid="timeline-ghost-layer" pointerEvents="none">
-              {ghostSnapshot.lanes.map((gLane, idx) => {
-                const y = lanesTopY + idx * laneH;
-                return gLane.spans.map((gSpan) => {
-                  const gx = xOf(gSpan.start);
-                  const gw = Math.max(8, xOf(gSpan.end) - gx);
-                  return (
-                    <rect
-                      key={`ghost-${gLane.id}-${gSpan.id}`}
-                      x={gx}
-                      y={y + 11}
-                      width={gw}
-                      height={24}
-                      rx={4}
-                      fill="var(--color-token)"
-                      fillOpacity={0.22}
-                      stroke="var(--color-token)"
-                      strokeWidth={1.6}
-                      strokeDasharray="4 2"
+                <div className="wt-ts-verdict-body">
+                  {report.findings.length > 0 ? (
+                    <div className="wt-findings-list">
+                      {report.findings.map((finding) => (
+                        <DiagnosisFindingCard
+                          key={finding.ruleId}
+                          finding={finding}
+                          onOpenKnobLink={onOpenKnobLink}
+                        />
+                      ))}
+                    </div>
+                  ) : report.unmatchedErrorLines.length > 0 ? (
+                    <UnmatchedErrorFallbackCard
+                      report={report}
+                      rawInput={rawInput}
+                      hasAssistant={hasAssistant}
+                      onAskAssistant={onAskAssistant}
                     />
-                  );
-                });
-              })}
-            </g>
-          )}
-
-          {/* Schematic Causal Contagion Vector Lines */}
-          {!counterfactualOn &&
-            causalLinks.map((lnk) => {
-              const x1 = xOf(lnk.fromAt);
-              const y1 = lanesTopY + lnk.fromLane * laneH + 23;
-              const x2 = xOf(lnk.toAt);
-              const y2 = lanesTopY + lnk.toLane * laneH + 23;
-              const cx = (x1 + x2) * 0.5;
-              return (
-                <path
-                  key={`tlink-${lnk.id}`}
-                  d={`M ${x1} ${y1} C ${cx} ${y1}, ${cx} ${y2}, ${x2} ${y2}`}
-                  fill="none"
-                  stroke="var(--color-accent)"
-                  strokeWidth={1.5}
-                  strokeDasharray="4 2"
-                  markerEnd={`url(#tl-causal-${arrowId})`}
-                  pointerEvents="none"
-                />
-              );
-            })}
-
-          {/* Imperative Cross-Rank Vertical Alignment Crosshair */}
-          <line
-            ref={crosshairLineRef}
-            data-testid="timeline-crosshair"
-            x1={labelW}
-            y1={annoLaneH}
-            x2={labelW}
-            y2={plotBottom}
-            stroke="var(--color-reader-accent)"
-            strokeWidth={1.2}
-            strokeDasharray="3 2"
-            visibility="hidden"
-            pointerEvents="none"
-          />
-          <text
-            ref={crosshairTextRef}
-            x={labelW + 6}
-            y={lanesTopY + 13}
-            fill="var(--color-reader-accent)"
-            visibility="hidden"
-            pointerEvents="none"
-            style={{ fontFamily: "var(--font-mono)", fontSize: "10.5px", fontWeight: 700 }}
-          />
-
-          {/* Dedicated Top Annotation Lane Pills (zero overlap with swimlane bars) */}
-          {laidOutMarkers.map(({ marker, pillX, pillW, pillText, row }) => {
-            const fill =
-              marker.tone === "fault"
-                ? "var(--color-danger)"
-                : marker.tone === "fixed"
-                  ? "var(--color-token)"
-                  : "var(--color-kv)";
-            const pillY = 6 + row * markerRowPitch;
-            return (
-              <g key={`pill-${marker.at}-${marker.label}`}>
-                <rect x={pillX} y={pillY} width={pillW} height={19} rx={9.5} fill={fill} />
-                <text
-                  x={pillX + pillW * 0.5}
-                  y={pillY + 13.5}
-                  textAnchor="middle"
-                  fill="var(--color-ink-inverse)"
-                  stroke="none"
-                  style={{ fontFamily: "var(--font-sans)", fontSize: "11px", fontWeight: 700 }}
-                >
-                  {pillText}
-                </text>
-              </g>
-            );
-          })}
-        </svg>
-      </div>
-
-      <div
-        className="wt-ts-tl-inspector"
-        data-testid={selectedSpan ? "timeline-selected-span" : "timeline-span-inspector"}
-        role="status"
-      >
-        {inspectedSpan ? (
-          <>
-            <span>
-              <strong>
-                {hoveredSpan ? "悬停检视" : "当前选中片段"}「{inspectedSpan.label}」：
-              </strong>
-              {inspectedSpan.detail}
-            </span>
-            <span className="wt-ts-tl-inspector-meta">
-              相对进度 {inspectedSpan.start}% → {inspectedSpan.end}%
-            </span>
-          </>
-        ) : (
-          <>
-            <span>
-              <strong>{counterfactualOn ? "对策效果读图：" : "瓶颈读图提示："}</strong>
-              {defaultCallout}
-            </span>
-            <span className="wt-ts-tl-inspector-meta">悬停或点击任意色块查看窄片段明细</span>
-          </>
-        )}
-      </div>
-
-      <div className="wt-ts-tl-legend">
-        {(["compute", "comm", "host", "kv", "output", "wait-bubble", "fault"] as const).map((role) => (
-          <span key={role} className="wt-ts-tl-legend-item">
-            <span
-              className="wt-ts-tl-legend-swatch"
-              style={{
-                background: SPAN_ROLE_STYLE[role].fill,
-                border: `1.5px solid ${SPAN_ROLE_STYLE[role].stroke}`,
-              }}
-            />
-            <span>{SPAN_ROLE_STYLE[role].legend}</span>
-          </span>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function SchematicTimelinePanel({
-  scenarioId,
-  step,
-  ghostOverlay,
-  zoom,
-  onSelectScenario,
-  onStepChange,
-  onGhostOverlayChange,
-  onZoomChange,
-}: {
-  scenarioId: TimelineScenarioId;
-  step: number;
-  ghostOverlay: boolean;
-  zoom: OscilloscopeZoom;
-  onSelectScenario: (nextId: TimelineScenarioId) => void;
-  onStepChange: (nextStep: number) => void;
-  onGhostOverlayChange: (next: boolean) => void;
-  onZoomChange: (next: OscilloscopeZoom) => void;
-}) {
-  const idPrefix = useId();
-  const counterfactualOn = step > 0;
-  const [selectedSpan, setSelectedSpan] = useState<TimelineSpan | null>(null);
-  const [hoveredSpan, setHoveredSpan] = useState<TimelineSpan | null>(null);
-  const [cmdCopied, setCmdCopied] = useState<boolean>(false);
-
-  const scenario = useMemo(() => getTimelineScenario(scenarioId), [scenarioId]);
-  const snapshot = useMemo(
-    () => getTimelineSnapshot(scenario.id, !ghostOverlay && counterfactualOn),
-    [scenario.id, counterfactualOn, ghostOverlay],
-  );
-  const fixedSnapshot = useMemo(() => getTimelineSnapshot(scenario.id, true), [scenario.id]);
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Clear stale selected/hovered span whenever scenario or step changes via URL/Back/Forward.
-  useEffect(() => {
-    setSelectedSpan(null);
-    setHoveredSpan(null);
-    setCmdCopied(false);
-  }, [scenario.id, counterfactualOn, ghostOverlay]);
-
-  const handleSelectScenario = (nextId: TimelineScenarioId) => {
-    onSelectScenario(nextId);
-    onStepChange(0);
-    setSelectedSpan(null);
-    setHoveredSpan(null);
-  };
-
-  const handleCopyTimelineCmd = () => {
-    void copyTextToClipboard(scenario.nextStepCmd).then((ok) => {
-      if (ok) {
-        setCmdCopied(true);
-        setTimeout(() => setCmdCopied(false), 1600);
-      }
-    });
-  };
-
-  return (
-    <div className="wt-section wt-ts-tl-root" data-testid="troubleshoot-panel-b">
-      {/* Compact Top Bar: 6 Scenario Pills + Counterfactual & Ghost Overlay Controls */}
-      <div className="wt-ts-tl-top-bar">
-        <div className="wt-ts-tl-scenarios">
-          {TIMELINE_SCENARIOS.map((item) => {
-            const isActive = item.id === scenario.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                className={`wt-ts-chip ${isActive ? "is-active" : ""}`}
-                data-testid={`timeline-scenario-${item.id}`}
-                onClick={() => handleSelectScenario(item.id)}
-              >
-                {item.shortLabel}
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="wt-ts-tl-mode-controls">
-          <button
-            type="button"
-            className={`wt-ts-chip ${ghostOverlay ? "is-active" : ""}`}
-            data-testid="timeline-ghost-toggle"
-            aria-pressed={ghostOverlay}
-            onClick={() => onGhostOverlayChange(!ghostOverlay)}
-          >
-            {ghostOverlay ? "幽灵叠影对比：开" : "幽灵叠影对比"}
-          </button>
-
-          <label
-            className={`wt-ts-tl-cf-switch ${counterfactualOn ? "is-on" : ""}`}
-            htmlFor={`${idPrefix}-cf-toggle`}
-          >
-            <input
-              id={`${idPrefix}-cf-toggle`}
-              type="checkbox"
-              data-testid="counterfactual-toggle"
-              checked={counterfactualOn}
-              onChange={(e) => {
-                onStepChange(e.target.checked ? 1 : 0);
-                if (e.target.checked) onGhostOverlayChange(false);
-                setSelectedSpan(null);
-                setHoveredSpan(null);
-              }}
-            />
-            <span>
-              {counterfactualOn
-                ? `对策已开启 · ${scenario.counterfactualLabel}`
-                : "开启对策验证（Counterfactual 对比）"}
-            </span>
-          </label>
-        </div>
-      </div>
-
-      {/* 100% Full-Width Oscilloscope SVG Canvas + Span Inspector */}
-      <SchematicSwimlaneSvg
-        snapshot={snapshot}
-        ghostSnapshot={fixedSnapshot}
-        ghostOn={ghostOverlay}
-        zoom={zoom}
-        onZoomChange={onZoomChange}
-        selectedSpanId={selectedSpan?.id ?? null}
-        hoveredSpan={hoveredSpan}
-        selectedSpan={selectedSpan}
-        defaultCallout={
-          ghostOverlay
-            ? `叠印虚线绿块为「${scenario.counterfactualLabel}」后的对策态轨迹，直观对比空泡压缩差。`
-            : counterfactualOn
-              ? scenario.counterfactualSummary
-              : snapshot.bottleneckCallout
-        }
-        counterfactualOn={counterfactualOn}
-        onSelectSpan={setSelectedSpan}
-        onHoverSpan={setHoveredSpan}
-      />
-
-      {/* Below-Chart 2-Column Strip (collapses to 1-col < 900px and embedded) */}
-      <div className="wt-ts-tl-details-grid">
-        <section className="wt-card wt-ts-tl-card">
-          <div className="wt-finding-head">
-            <span className="wt-badge-evidence">教学示意 [I]</span>
-            <h3 className="wt-finding-title">{scenario.title}</h3>
-          </div>
-          <p className="wt-finding-msg">{scenario.symptomSummary}</p>
-          <p className="wt-insight-meta wt-ts-tl-callout">
-            <strong>阶段边界问题：</strong>
-            {scenario.boundaryQuestion}
-          </p>
-          <div>
-            <strong className="wt-ts-eyebrow">真机排障的关键区分证据：</strong>
-            <ul className="wt-ts-tl-evidence-list">
-              {scenario.discriminatingEvidence.map((item) => (
-                <li key={item}>{item}</li>
-              ))}
-            </ul>
-          </div>
-        </section>
-
-        <section className="wt-card wt-ts-tl-card">
-          <div className="wt-ts-cmd-head">
-            <strong>建议现场取证命令：</strong>
-            <button
-              type="button"
-              className="wt-preset-btn wt-ts-cmd-copy-btn"
-              data-testid="timeline-copy-cmd"
-              onClick={handleCopyTimelineCmd}
-            >
-              {cmdCopied ? "已复制命令" : "复制命令"}
-            </button>
-          </div>
-          <HighlightedCliCommand command={scenario.nextStepCmd} />
-          <p className="wt-finding-remediation wt-ts-tl-callout">
-            <strong>
-              {counterfactualOn ? `对策机制 · ${scenario.counterfactualLabel}：` : "对策预告："}
-            </strong>
-            {scenario.counterfactualSummary}
-          </p>
-          <div className="wt-finding-footer">
-            <div className="wt-deeplinks">
-              {scenario.wikiPageIds.map((pageId) => (
-                <ToolDeepLinkById key={`${scenario.id}-wiki-${pageId}`} pageId={pageId} />
-              ))}
+                  ) : (
+                    <div className="wt-empty-state">
+                      当前输入未命中内置故障规则。请确认是否已粘贴包含完整 traceback、错误码（如 EI0006 /
+                      EZ9999 / exitcode）或 Prometheus <code className="wt-code-inline">vllm:*</code>{" "}
+                      指标的原始片段。
+                    </div>
+                  )}
+                </div>
+              </section>
             </div>
           </div>
-        </section>
+        </div>
       </div>
     </div>
   );
@@ -3124,10 +1769,42 @@ export function TroubleshootWorkbenchView({
           {summary && <p className="wiki-tool-summary">{summary}</p>}
         </>
       ) : (
-        <header className="wt-header wt-ts-header">
-          <div className="wt-header-main">
-            <div className="wt-title-row">
-              <h2 className="wt-title">{displayTitle}</h2>
+        <header className="wt-ts-header">
+          <div className="wt-ts-header-left">
+            <h2 className="wt-title sr-only">{displayTitle}</h2>
+            {effectiveMode === "full" && (
+              <div className="wt-ts-hairline-tabs" role="tablist" aria-label="排障功能切换">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={currentPanel === "logs"}
+                  className={`wt-ts-hairline-tab${currentPanel === "logs" ? " is-active" : ""}`}
+                  data-testid="troubleshoot-tab-logs"
+                  onClick={() => {
+                    setActivePanel("logs");
+                    setShareNotice(null);
+                  }}
+                >
+                  <span className="wt-dot is-signal" aria-hidden="true" />
+                  日志与 /metrics 定位
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={currentPanel === "timeline"}
+                  className={`wt-ts-hairline-tab${currentPanel === "timeline" ? " is-active" : ""}`}
+                  data-testid="troubleshoot-tab-timeline"
+                  onClick={() => {
+                    setActivePanel("timeline");
+                    setShareNotice(null);
+                  }}
+                >
+                  <span className="wt-dot is-token" aria-hidden="true" />6 类阻塞时序沙箱
+                </button>
+              </div>
+            )}
+            <span className="wt-plane-divider" aria-hidden="true" />
+            <div className="wt-ts-version-strip">
               <span className="wt-baseline-pill" data-testid="troubleshoot-ruleset-version">
                 排障规则库: v0.30.0
               </span>
@@ -3136,49 +1813,17 @@ export function TroubleshootWorkbenchView({
               </span>
             </div>
             {shareNotice && (
-              <p className="wt-ts-share-notice" data-testid="troubleshoot-share-notice" role="status">
+              <span className="wt-ts-share-notice" data-testid="troubleshoot-share-notice" role="status">
                 {shareNotice}
-              </p>
+              </span>
             )}
-            <p className="wt-subtitle">
-              {summary ??
-                "粘贴真实报错日志或 /metrics 指标，右侧首屏直出首错 Rank 判定与取证命令；或切到全宽时序沙箱对比 6 类典型阻塞。"}
-            </p>
           </div>
 
           {effectiveMode === "full" && (
             <div className="wt-ts-mode-deck">
-              <div className="wt-segmented" role="tablist" aria-label="排障功能切换">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={currentPanel === "logs"}
-                  className={`wt-seg-btn ${currentPanel === "logs" ? "is-active" : ""}`}
-                  data-testid="troubleshoot-tab-logs"
-                  onClick={() => {
-                    setActivePanel("logs");
-                    setShareNotice(null);
-                  }}
-                >
-                  日志与 /metrics 定位
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={currentPanel === "timeline"}
-                  className={`wt-seg-btn ${currentPanel === "timeline" ? "is-active" : ""}`}
-                  data-testid="troubleshoot-tab-timeline"
-                  onClick={() => {
-                    setActivePanel("timeline");
-                    setShareNotice(null);
-                  }}
-                >
-                  6 类阻塞时序沙箱
-                </button>
-              </div>
               <button
                 type="button"
-                className="wt-preset-btn"
+                className="wt-ts-micro-btn"
                 data-testid="troubleshoot-copy-share-link"
                 onClick={handleCopyShareLink}
               >

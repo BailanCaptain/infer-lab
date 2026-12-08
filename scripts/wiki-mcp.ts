@@ -3,7 +3,7 @@
  *
  * 只读双擎 MCP server（stdio）：3 个知识库工具 + 4 个确定性昇腾仿真工具。
  * 接法（Claude Code）：claude mcp add llm-wiki -- pnpm --dir <本仓库路径> -s wiki:mcp
- * 不写文件、不调模型、不联网；知识库按磁盘 mtime 惰性加载，纯仿真调用零全库 I/O。
+ * 不写文件、不调模型、不联网；直接按磁盘 markdown 与版本切片实时惰性加载（与 Vite / server 同源零漂移），纯仿真调用零全库 I/O。
  */
 import { createInterface } from "node:readline";
 import { redactSensitiveText } from "../server/tool-evidence";

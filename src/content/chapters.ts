@@ -1,5 +1,4 @@
 /** 全站课程目录；Wiki 只复用编号与标题，不参与课程正文渲染。 */
-export const COURSE_PARTS = ["导论", "模型计算层", "硬件执行层", "推理框架与机制", "工程与源码"];
 export const CHAPTERS = [
   {
     id: "00",
@@ -158,13 +157,4 @@ export const CHAPTERS = [
 ] as const;
 export function findChapter(id: string | undefined) {
   return CHAPTERS.find((chapter) => chapter.id === id);
-}
-export function chapterExperience(id: string) {
-  if (["01", "02", "03", "04", "05", "06"].includes(id)) {
-    return { to: `/chapters/${id}?experience=1`, label: "打开 GLM 计算演示" };
-  }
-  if (id === "07" || id === "08") {
-    return { to: `/chapters/${id}?experience=1&view=${id === "07" ? "npu" : "whole"}`, label: "打开硬件 3D" };
-  }
-  return undefined;
 }

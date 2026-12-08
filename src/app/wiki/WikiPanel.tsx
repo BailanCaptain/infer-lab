@@ -1,4 +1,4 @@
-import { MessageSquare, RefreshCw, X } from "lucide-react";
+import { RefreshCw, X } from "lucide-react";
 import {
   type KeyboardEvent,
   lazy,
@@ -10,7 +10,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { createEvidenceViewController } from "../../content/wiki/evidence-schema";
+import { createEvidenceViewController, ensurePageEvidence, getReaderState } from "../../content/wiki/index";
 import {
   type BackendAvailability,
   getBackendAvailability,
@@ -19,6 +19,7 @@ import {
   subscribeBackendAvailability,
   wikiRequest,
 } from "./api";
+import { resolveFallbackEvidencePageId, useOptionalWikiAssistant } from "./assistant-context";
 import { type ChatState, useChat } from "./chat-controller";
 import type { EvidenceViewController } from "./EvidencePane";
 import { ReaderResizeHandle } from "./ReaderResizeHandle";
@@ -34,10 +35,16 @@ const ReviewPane = lazy(async () => ({ default: (await import("./ReviewPane")).R
 const StatusPane = lazy(async () => ({ default: (await import("./StatusPane")).StatusPane }));
 
 export type WikiPanelTab = "chat" | "evidence" | "drop" | "review" | "status";
-const TABS: { id: WikiPanelTab; label: string; backendOnly?: boolean; authoring?: boolean }[] = [
+const TABS: {
+  id: WikiPanelTab;
+  label: string;
+  ariaLabel?: string;
+  backendOnly?: boolean;
+  authoring?: boolean;
+}[] = [
   { id: "chat", label: "问答" },
   { id: "evidence", label: "证据" },
-  { id: "drop", label: "Drop", backendOnly: true, authoring: true },
+  { id: "drop", label: "投喂", ariaLabel: "Drop", backendOnly: true, authoring: true },
   { id: "review", label: "审阅", backendOnly: true, authoring: true },
   { id: "status", label: "状态", backendOnly: true, authoring: true },
 ];
@@ -51,16 +58,16 @@ function PanelSkeleton({ id, hidden, label }: { id: string; hidden: boolean; lab
       role="tabpanel"
       aria-label={label}
       hidden={hidden}
-      className="wiki-panel-skeleton"
+      className="w-col g12 w-pad"
       data-testid={`${id}-loading`}
     >
-      <div className="wiki-panel-skeleton-card">
-        <div className="wiki-panel-skeleton-bar is-short" />
+      <div className="w-card is-surface w-col g8">
+        <div className="wiki-panel-skeleton-bar" style={{ width: "38%" }} />
         <div className="wiki-panel-skeleton-bar" />
-        <div className="wiki-panel-skeleton-bar is-mid" />
+        <div className="wiki-panel-skeleton-bar" style={{ width: "68%" }} />
       </div>
-      <div className="wiki-panel-skeleton-card">
-        <div className="wiki-panel-skeleton-bar is-mid" />
+      <div className="w-card is-surface w-col g8">
+        <div className="wiki-panel-skeleton-bar" style={{ width: "68%" }} />
         <div className="wiki-panel-skeleton-bar" />
       </div>
     </div>
@@ -151,14 +158,12 @@ function WikiPanelView({
   const [refreshing, setRefreshing] = useState(false);
   const [reconnecting, setReconnecting] = useState(false);
   const reconnectingRef = useRef(false);
+  const assistant = useOptionalWikiAssistant();
   const [fallbackEvidence] = useState(() =>
-    createEvidenceViewController({
-      loadPageEvidence: () => Promise.reject(new Error("当前环境未接入证据读取入口。")),
-    }),
+    createEvidenceViewController({ loadPageEvidence: ensurePageEvidence }),
   );
-  const activeEvidence = evidenceController ?? fallbackEvidence;
+  const activeEvidence = evidenceController ?? assistant?.evidenceController ?? fallbackEvidence;
   const tabRefs = useRef<Partial<Record<WikiPanelTab, HTMLButtonElement | null>>>({});
-  const fabRef = useRef<HTMLButtonElement>(null);
   const currentTab = useRef(tab);
   currentTab.current = tab;
   const wasOpen = useRef(open);
@@ -222,6 +227,16 @@ function WikiPanelView({
     if (open && tab === "review" && !isBackendUnavailable) void loadReviews();
   }, [open, tab, isBackendUnavailable, loadReviews]);
   useEffect(() => {
+    if (!open || tab !== "evidence") return;
+    const st = activeEvidence.getState();
+    if (st.target && st.status !== "idle") return;
+    const readerState = getReaderState();
+    const targetPageId = resolveFallbackEvidencePageId(readerState.pages, currentId);
+    if (targetPageId) {
+      void activeEvidence.openForSource(targetPageId, revision, 0);
+    }
+  }, [open, tab, activeEvidence, currentId, revision]);
+  useEffect(() => {
     if (layout && layout !== "closed") setLastTab(layout);
   }, [layout]);
   useEffect(() => {
@@ -240,7 +255,7 @@ function WikiPanelView({
       lastTriggerRef!.current = null;
       trigger.focus({ preventScroll: true });
     } else {
-      fabRef.current?.focus({ preventScroll: true });
+      document.querySelector<HTMLElement>('[data-testid="chat-open"]')?.focus({ preventScroll: true });
     }
   }, [open, lastTriggerRef]);
 
@@ -290,25 +305,9 @@ function WikiPanelView({
     tabRefs.current[next.id]?.focus();
   }
 
+  // Zero permanent bottom-right circular FABs: drawer opens from header Inspector (⌘I) or source pins.
   if (!open) {
-    return (
-      <button
-        ref={fabRef}
-        type="button"
-        className="wiki-chat-fab"
-        data-testid="chat-open"
-        title="问知识库"
-        onClick={() => openPanel()}
-      >
-        {/* 桌面上缩成图标时字只给读屏（wiki.css 的按钮道），按钮的名字始终是「问知识库」 */}
-        <MessageSquare size={14} aria-hidden="true" /> <span className="wiki-fab-label">问知识库</span>
-        {pending > 0 && (
-          <span className="wiki-panel-badge num" title={`${pending} 份变更待审`}>
-            {pending}
-          </span>
-        )}
-      </button>
-    );
+    return null;
   }
 
   return (
@@ -351,6 +350,7 @@ function WikiPanelView({
                     type="button"
                     role="tab"
                     id={tabIdOf(t.id)}
+                    aria-label={t.ariaLabel}
                     data-tier="authoring"
                     aria-controls={panelIdOf(t.id)}
                     aria-selected={tab === t.id}
@@ -359,7 +359,7 @@ function WikiPanelView({
                   >
                     {t.label}
                     {t.id === "review" && pending > 0 && (
-                      <span className="wiki-panel-badge num">{pending}</span>
+                      <span className="w-tag is-mono wiki-panel-badge num">{pending}</span>
                     )}
                   </button>
                 ))}
@@ -393,7 +393,6 @@ function WikiPanelView({
             data-testid="chat-close"
             onClick={() => {
               if (shouldStopChatOnPanelClose(tab)) chat.stop();
-              if (tab === "evidence") activeEvidence.close();
               closePanel();
             }}
           >
@@ -403,26 +402,27 @@ function WikiPanelView({
       </header>
 
       {(isOffline || isServiceDown) && (
-        <div className="wiki-panel-status">
-          <span title={revision}>
-            {mode === "build" ? "构建版本" : "知识版本"} <code>{revision.slice(0, 12)}</code>
+        <div className="w-bar wiki-panel-status">
+          <span className="w-mono" title={revision}>
+            {mode === "build" ? "构建快照" : "本地快照"} <code>{revision.slice(0, 10)}</code>
           </span>
           {isOffline ? (
-            <span className="wiki-static-mode-pill" data-testid="wiki-static-mode-pill">
+            <span className="w-tag is-border" data-testid="wiki-static-mode-pill">
               纯静态离线浏览
             </span>
           ) : (
-            <span className="wiki-service-down-actions" data-testid="wiki-service-down-banner">
-              <span className="wiki-static-mode-pill" data-testid="wiki-service-down-pill">
+            <span className="w-row" data-testid="wiki-service-down-banner">
+              <span className="w-tag is-border" data-testid="wiki-service-down-pill">
                 问答服务未启动
               </span>
               <button
                 type="button"
+                className="w-btn"
                 data-testid="wiki-reconnect-btn"
                 disabled={reconnecting}
                 onClick={() => void handleReconnect()}
               >
-                <RefreshCw size={12} className={reconnecting ? "is-spinning" : undefined} />
+                <RefreshCw size={11} className={reconnecting ? "is-spinning" : undefined} />
                 重新连接
               </button>
             </span>
@@ -439,6 +439,7 @@ function WikiPanelView({
             currentId={currentId}
             hidden={tab !== "chat"}
             onReview={openReview}
+            onOpenEvidence={() => openPanel("evidence")}
           />
         </Suspense>
       ) : (
@@ -448,7 +449,12 @@ function WikiPanelView({
         <Suspense
           fallback={<PanelSkeleton id={panelIdOf("evidence")} label="证据" hidden={tab !== "evidence"} />}
         >
-          <EvidencePane id={panelIdOf("evidence")} hidden={tab !== "evidence"} controller={activeEvidence} />
+          <EvidencePane
+            id={panelIdOf("evidence")}
+            hidden={tab !== "evidence"}
+            controller={activeEvidence}
+            revision={revision}
+          />
         </Suspense>
       ) : (
         <div id={panelIdOf("evidence")} role="tabpanel" hidden />

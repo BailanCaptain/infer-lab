@@ -365,7 +365,7 @@ export function WeightAnatomyCard({
         )}
       </div>
 
-      {/* Interactive Legend Grid */}
+      {/* Interactive Legend Grid — 2-line structured metric tiles (zero 1-char CJK truncation) */}
       <div className={`wt-anatomy-legend${compact ? " is-compact" : ""}`}>
         {nonZeroBuckets.map((bucket) => {
           const isFocused = focusedBucket?.key === bucket.key;
@@ -377,11 +377,17 @@ export function WeightAnatomyCard({
               onMouseEnter={() => setActiveBucketKey(bucket.key)}
               onClick={() => setActiveBucketKey(bucket.key)}
             >
-              <span className="wt-anatomy-swatch" style={{ background: bucket.color }} />
-              <span className="wt-anatomy-legend-name">{bucket.shortLabel}</span>
-              <span className="wt-anatomy-legend-val mono">{fmtGiBShort(bucket.bytes)}</span>
-              <span className="wt-anatomy-legend-pct mono">{bucket.pct.toFixed(1)}%</span>
-              <span className={`wt-ev-mini ${EVIDENCE_BADGE[bucket.evidence].cls}`}>[{bucket.evidence}]</span>
+              <span className="wt-anatomy-legend-top">
+                <span className="wt-anatomy-swatch" style={{ background: bucket.color }} />
+                <span className="wt-anatomy-legend-name">{bucket.shortLabel}</span>
+                <span className={`wt-ev-mini ${EVIDENCE_BADGE[bucket.evidence].cls}`}>
+                  [{bucket.evidence}]
+                </span>
+              </span>
+              <span className="wt-anatomy-legend-meta">
+                <span className="wt-anatomy-legend-val mono">{fmtGiBShort(bucket.bytes)}</span>
+                <span className="wt-anatomy-legend-pct mono">{bucket.pct.toFixed(1)}%</span>
+              </span>
             </button>
           );
         })}

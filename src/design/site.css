@@ -1,494 +1,385 @@
-.journey-shell {
-  --color-canvas: var(--color-surface);
-  --color-ink: var(--journey-ink);
-  --color-ink-muted: var(--color-journey-ink-muted);
-  --color-ink-faint: var(--color-journey-ink-faint);
-  --color-accent: var(--color-journey-seal);
-  --color-accent-hover: var(--journey-ink);
+/* ==========================================================================
+   Global 44px Optical Header & Fallback Shell
+   Silicon Monograph × Optical Precision Instrument (strict 4px / 8px / 12px)
+   Route styles split into home.css & quick-search.css.
+   ========================================================================== */
+
+.knowledge-reader {
+  --reader-header-height: var(--header-height, 44px);
 }
+
+/* ── Global 44px Single-Plane Optical Header ──────────────────────────────── */
+.knowledge-reader .reader-header.is-optical {
+  position: sticky;
+  top: 0;
+  z-index: 60;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 12px;
+  height: var(--header-height, 44px);
+  min-height: var(--header-height, 44px);
+  padding: 0 20px;
+  background: var(--bg-header);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.reader-header.is-optical .optical-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  justify-self: start;
+  color: var(--color-ink);
+  text-decoration: none;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.optical-monogram {
+  color: var(--color-ink);
+  flex-shrink: 0;
+}
+
+.optical-brand-name {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.optical-brand-sep,
+.optical-cal-sep {
+  color: var(--color-ink-faint);
+  font-size: 12px;
+}
+
+.optical-brand-ver {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--color-ink-muted);
+  padding: 1px 5px;
+  border-radius: var(--radius-sm, 4px);
+  background: var(--code-wash);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Center Pure-Text Hairline Tabs — zero boxes, icons, or pills */
+.knowledge-reader .reader-header.is-optical .site-optical-nav {
+  display: flex;
+  align-items: stretch;
+  justify-self: center;
+  height: var(--header-height, 44px);
+  gap: 24px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.knowledge-reader .reader-header.is-optical .site-optical-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  min-height: 100%;
+  padding: 0 2px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--color-ink-muted);
+  text-decoration: none;
+  box-shadow: none;
+  transition: color 140ms ease;
+}
+
+.site-optical-tab strong {
+  font-family: var(--font-sans);
+  font-size: 13.5px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.knowledge-reader .reader-header.is-optical .site-optical-tab:hover {
+  background: transparent;
+  color: var(--color-ink);
+}
+
+.knowledge-reader .reader-header.is-optical .site-optical-tab.active {
+  background: transparent;
+  color: var(--color-ink);
+  box-shadow: inset 0 -1.5px 0 var(--color-ink);
+}
+
+/* Right Optical Header Controls */
+.reader-header.is-optical .optical-header-tools {
+  justify-self: end;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.knowledge-reader .reader-header.is-optical .optical-tool-btn {
+  appearance: none;
+  width: auto;
+  height: 28px;
+  min-height: 28px;
+  padding: 0 9px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md, 8px);
+  background: transparent;
+  color: var(--color-ink-muted);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  backdrop-filter: none;
+  transition:
+    border-color 140ms ease,
+    color 140ms ease,
+    background-color 140ms ease;
+}
+
+.knowledge-reader .reader-header.is-optical .optical-tool-btn:hover {
+  border-color: var(--hairline-strong);
+  color: var(--color-ink);
+  background: var(--color-surface-elevated);
+  box-shadow: var(--inset-elevated);
+}
+
+.knowledge-reader .reader-header.is-optical .optical-tool-btn.is-active {
+  background: var(--tab-active-bg);
+  color: var(--tab-active-ink);
+  border-color: var(--tab-active-border);
+  box-shadow: var(--tab-active-shadow);
+}
+
+.knowledge-reader .reader-header.is-optical .optical-tool-btn.is-active .optical-kbd {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.18);
+  color: var(--tab-active-ink);
+}
+
+.knowledge-reader .reader-header.is-optical .optical-cmd-trigger {
+  min-width: 192px;
+  justify-content: space-between;
+  background: var(--color-surface-sunken);
+}
+
+.optical-cmd-placeholder {
+  color: var(--color-ink-faint);
+  font-size: 11.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.optical-kbd {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1;
+  padding: 2px 4px;
+  border-radius: var(--radius-sm, 4px);
+  border: 1px solid var(--hairline);
+  background: var(--color-surface-elevated);
+  box-shadow: var(--inset-elevated);
+  color: var(--color-ink-faint);
+}
+
+.optical-cal-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-ink);
+  flex-shrink: 0;
+}
+
+.optical-cal-label {
+  color: var(--color-ink-faint);
+  font-size: 12px;
+}
+
+.optical-cal-label.is-active {
+  color: var(--color-ink);
+  font-weight: 600;
+}
+
+/* ── Minimal 404 Fallback Shell ───────────────────────────────────────────── */
 .site-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 20px;
-  height: 68px;
-  padding: 12px 28px;
-  border-bottom: 1px solid var(--color-line);
+  gap: 16px;
+  height: 44px;
+  padding: 0 20px;
+  border-bottom: 1px solid var(--hairline);
   background: var(--color-surface);
 }
+
 .site-brand {
-  font-family: var(--font-journey-title);
-  font-size: var(--text-title);
-  letter-spacing: 0.12em;
+  font-family: var(--font-editorial);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--color-ink);
+  text-decoration: none;
 }
+
 .site-brand small {
-  display: block;
-  margin-top: 3px;
-  font: var(--text-micro) var(--font-sans);
-  letter-spacing: 0.1em;
-  color: var(--color-ink-muted);
+  margin-left: 8px;
+  font: 500 11px var(--font-mono);
+  color: var(--color-ink-faint);
 }
+
 .site-header-note {
   color: var(--color-ink-muted);
-  font-size: var(--text-label);
+  font-size: 12.5px;
 }
-.site-nav {
-  display: grid;
-  gap: 6px;
-  pointer-events: auto;
-}
-.site-nav a {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-  padding: 13px 14px;
-  border-radius: var(--radius-field);
-  color: var(--color-ink);
-}
-.site-nav svg {
-  flex: none;
-}
-.site-nav strong {
-  display: block;
-  font-size: var(--text-body);
-  font-weight: 600;
-}
-.site-nav small {
-  display: block;
-  margin-top: 3px;
-  font-size: var(--text-caption);
-  color: var(--color-ink-muted);
-}
-.site-nav a:hover {
-  background: var(--color-surface-sunken);
-}
-.site-nav a.active {
-  background: var(--journey-ink, var(--color-ink));
-  color: var(--color-ink-inverse);
-}
-.site-nav :where(a.active) small {
-  color: inherit;
-}
+
 .site-skip {
   position: fixed;
   top: -100px;
   left: 16px;
   z-index: 20;
-  padding: 12px;
+  padding: 10px 14px;
   background: var(--color-surface);
 }
+
 .site-skip:focus {
   top: 8px;
 }
+
 .site-action {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  padding: 12px 18px;
-  background: var(--color-accent);
-  color: var(--color-ink-inverse);
-  border-radius: var(--radius-field);
-  font-size: var(--text-body);
-  font-weight: 600;
+  gap: 8px;
+  padding: 10px 18px;
+  border: 1px solid var(--btn-primary-border);
+  background: var(--btn-primary-bg);
+  color: var(--btn-primary-ink);
+  box-shadow: var(--btn-primary-shadow);
+  border-radius: var(--radius-md, 8px);
+  font-size: 14px;
+  font-weight: 500;
+  text-decoration: none;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease;
 }
+
 .site-action:hover {
-  background: var(--color-accent-hover);
+  background: var(--btn-primary-hover);
 }
+
+:root[data-theme="basalt"] .knowledge-reader .reader-header.is-optical .optical-cmd-trigger {
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.36);
+}
+
+:root[data-theme="basalt"] .site-header {
+  box-shadow: var(--inset-elevated);
+}
+
 .course-content {
-  width: 100%;
-  max-width: 1200px;
-  min-width: 0;
+  max-width: 960px;
   margin: 0 auto;
-  padding: 40px clamp(24px, 4vw, 64px) 64px;
-  min-height: calc(100svh - 68px);
+  padding: 48px 24px;
 }
-.course-content h1 {
-  max-width: 800px;
-  margin: 12px 0 16px;
-  font-size: var(--text-display);
-  line-height: 1.4;
-  font-weight: 700;
-  letter-spacing: -0.03em;
-  overflow-wrap: anywhere;
-  text-wrap: pretty;
-}
-.course-content h2 {
-  font-size: var(--text-title);
-  line-height: 1.5;
-  font-weight: 700;
-}
+
 .course-question {
-  max-width: 740px;
-  margin: 0 0 24px;
+  max-width: 680px;
+  margin: 12px 0 24px;
   color: var(--color-ink-muted);
-  font-size: var(--text-lead);
-  line-height: 1.9;
+  font-size: 16px;
+  line-height: 1.75;
 }
-.experience-page {
-  display: flex;
-  flex-direction: column;
-  height: calc(100svh - 68px);
-  min-height: 640px;
-  min-width: 0;
-}
-.experience-toolbar {
-  display: flex;
-  flex: none;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 12px 24px;
-  background: var(--color-surface);
-  border-bottom: 1px solid var(--color-line);
-}
-.experience-heading a {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: var(--text-caption);
-  color: var(--color-ink-muted);
-  margin-bottom: 4px;
-}
-.experience-heading h1 {
-  font-size: var(--text-lead);
-  font-weight: 500;
-}
-.experience-toolbar-controls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-.experience-model-switch {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 3px;
-  border: 1px solid var(--color-reader-line);
-  border-radius: 6px;
-  background: var(--color-reader-sidebar);
-  max-width: 100%;
-}
-.experience-model-switch a {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 36px;
-  padding: 6px 12px;
-  border: 1px solid transparent;
-  border-radius: 4px;
-  color: var(--color-ink);
-  font-size: var(--text-compact);
-  font-weight: 500;
-  line-height: 20px;
-  text-decoration: none;
-  white-space: nowrap;
-}
-.experience-model-switch a:hover {
-  border-color: var(--color-reader-accent);
-  background: var(--color-reader-active);
-  color: var(--color-reader-accent);
-}
-.experience-model-switch a[aria-current] {
-  background: var(--color-surface);
-  border-color: var(--color-reader-accent);
-  color: var(--color-reader-accent);
-  font-weight: 600;
-  box-shadow: 0 1px 3px rgba(21, 30, 28, 0.06);
-}
-.experience-tabs {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 3px;
-  padding: 3px;
-  border: 1px solid var(--color-reader-line);
-  border-radius: 6px;
-  background: var(--color-reader-sidebar);
-}
-.experience-tabs a {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-width: 0;
-  min-height: 36px;
-  padding: 7px 12px;
-  border: 1px solid transparent;
-  border-radius: 4px;
-  color: var(--color-ink);
-  font-size: var(--text-compact);
-  font-weight: 500;
-  line-height: 20px;
-  text-decoration: none;
-  white-space: nowrap;
-}
-.experience-tabs a:hover {
-  border-color: var(--color-reader-accent);
-  background: var(--color-reader-active);
-  color: var(--color-reader-accent);
-}
-.experience-tabs a[aria-current] {
-  background: var(--color-reader-accent);
-  border-color: var(--color-reader-accent);
-  color: var(--color-ink-inverse);
-}
-.experience-viewport {
-  position: relative;
-  flex: 1;
-  min-height: 0;
-  overflow-x: auto;
-  overflow-y: hidden;
-  background: var(--color-reader-sidebar);
-}
-.experience-model .experience-viewport {
-  background-color: var(--color-canvas);
-  background-image: radial-gradient(
-    color-mix(in oklab, var(--color-reader-accent) 10%, transparent) 1px,
-    transparent 1px
-  );
-  background-size: 24px 24px;
-}
-.experience-hardware .experience-viewport {
-  background: var(--color-reader-sidebar);
-}
-.experience-frame,
-.experience-frame-outgoing {
-  position: absolute;
-  inset: 0;
-  display: block;
-  width: 100%;
-  height: 100%;
-  border: 0;
-}
-.experience-frame-outgoing {
-  z-index: 1;
-  pointer-events: none;
-  opacity: 1;
-  filter: saturate(0.9);
-  transition: filter 0.16s ease;
-}
-.experience-frame {
-  z-index: 2;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.2s cubic-bezier(0.22, 1, 0.36, 1);
-}
-.experience-frame[data-ready="true"] {
-  opacity: 1;
-  pointer-events: auto;
-}
-.experience-loading-veil,
-.experience-transition-bar {
-  position: absolute;
-  inset: 0;
-  z-index: 3;
-  pointer-events: none;
-}
-.experience-loading-veil {
-  display: grid;
-  place-items: center;
-}
-.experience-loading-veil-interactive {
-  pointer-events: auto;
-  background: color-mix(in oklab, var(--color-canvas) 62%, transparent);
-}
-.experience-retry-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 12px;
-  padding: 9px 14px 9px 16px;
-  border: 1px solid color-mix(in oklab, var(--color-reader-accent) 28%, var(--color-line));
-  border-radius: 999px;
-  background: var(--color-surface-floating);
-  box-shadow: var(--shadow-card);
-  color: var(--color-ink);
-  font-size: 13px;
-  font-weight: 500;
-}
-.experience-retry-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 12px;
-  border: 1px solid var(--color-reader-accent);
-  border-radius: 999px;
-  background: var(--color-reader-accent);
-  color: var(--color-ink-inverse);
-  font: inherit;
-  font-size: 12.5px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.experience-retry-btn:hover {
-  background: var(--color-reader-accent-hover);
-  border-color: var(--color-reader-accent-hover);
-}
-.experience-transition-bar {
-  background: color-mix(in oklab, var(--color-canvas) 14%, transparent);
-}
-.experience-hardware .experience-transition-bar {
-  background: color-mix(in oklab, var(--color-reader-sidebar) 14%, transparent);
-}
-.experience-switch-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 5px 12px;
-  border: 1px solid color-mix(in oklab, var(--color-reader-accent) 24%, var(--color-line));
-  border-radius: 999px;
-  background: var(--color-reader-active);
-  color: var(--color-reader-accent);
-  font-size: var(--text-caption);
-  font-weight: 500;
-  line-height: 1.4;
-  white-space: nowrap;
-}
-.experience-progress-track {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 2.5px;
-  overflow: hidden;
-  background: color-mix(in oklab, var(--color-reader-accent) 14%, transparent);
-}
-.experience-progress-fill {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: -35%;
-  width: 38%;
-  border-radius: 999px;
-  background: linear-gradient(90deg, transparent, var(--color-reader-accent), transparent);
-  animation: experience-progress-slide 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
-}
-.experience-loading-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 7px 14px;
-  border: 1px solid color-mix(in oklab, var(--color-reader-accent) 24%, var(--color-line));
-  border-radius: 999px;
-  background: color-mix(in oklab, var(--color-surface-floating) 94%, transparent);
-  box-shadow: var(--shadow-card);
-  color: var(--color-ink);
-  font-size: 13px;
-  font-weight: 500;
-  letter-spacing: 0.01em;
-  backdrop-filter: blur(8px);
-}
-.experience-loading-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--color-reader-accent, #286151);
-  animation: experience-dot-pulse 1s ease-in-out infinite;
-}
-@keyframes experience-progress-slide {
-  0% {
-    transform: translateX(0);
+
+/* ── Responsive Optical Header (Zero Mobile Overflow & Zero Sticky Gap) ───── */
+@media (max-width: 1120px) {
+  .knowledge-reader .reader-header.is-optical .optical-cmd-trigger {
+    min-width: auto;
   }
-  100% {
-    transform: translateX(360%);
-  }
-}
-@keyframes experience-dot-pulse {
-  0%,
-  100% {
-    opacity: 0.35;
-    transform: scale(0.85);
-  }
-  50% {
-    opacity: 1;
-    transform: scale(1.1);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .experience-frame,
-  .experience-frame-outgoing {
-    transition: none;
-  }
-  .experience-progress-fill,
-  .experience-loading-dot {
-    animation: none;
-  }
-}
-@media (max-width: 1000px) {
-  .course-content {
-    padding: 32px 28px 48px;
-  }
-}
-@media (max-width: 800px) {
-  .site-header {
-    height: 68px;
-    padding: 12px 20px;
-  }
-  .site-header-note {
+
+  .optical-cmd-placeholder {
     display: none;
   }
-  .site-nav a {
-    padding: 10px;
-    gap: 10px;
+}
+
+@media (max-width: 960px) {
+  .knowledge-reader {
+    --reader-header-height: var(--header-height, 44px);
   }
-  .site-nav strong {
-    font-size: var(--text-compact);
-  }
-  .site-nav small {
-    font-size: var(--text-micro);
-  }
-  .course-content {
-    padding: 28px 20px 44px;
-  }
-  .course-content h1 {
-    font-size: 28px;
-  }
-  .course-question {
-    font-size: var(--text-body);
-  }
-  .experience-page {
-    min-height: 720px;
-    height: calc(100svh - 230px);
-  }
-  .experience-model .experience-frame {
-    min-width: 760px;
-  }
-  .experience-toolbar {
-    padding: 12px 16px;
-    gap: 12px;
-  }
-  .experience-toolbar-controls {
-    width: 100%;
+
+  .knowledge-reader .reader-header.is-optical {
+    grid-template-columns: auto 1fr auto;
+    padding: 0 12px;
     gap: 8px;
   }
-  .experience-model-switch {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    width: 100%;
-  }
-  .experience-model-switch a {
-    min-width: 0;
-    padding: 6px 8px;
-    font-size: var(--text-label);
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .experience-tabs {
-    order: 3;
-    width: 100%;
-  }
-  .experience-tabs a {
-    padding-inline: 8px;
-  }
-}
-@media (max-width: 680px) {
-  .experience-model-role {
+
+  .optical-brand-sep,
+  .optical-brand-ver,
+  .optical-theme-switch .optical-cal-label,
+  .optical-theme-switch .optical-cal-sep,
+  .optical-inspector-btn .optical-kbd {
     display: none;
   }
-  .experience-model-switch a {
-    padding: 5px 4px;
-    font-size: 12px;
+
+  .knowledge-reader .reader-header.is-optical .site-optical-nav {
+    gap: 14px;
+  }
+}
+
+@media (max-width: 640px) {
+  .knowledge-reader {
+    --reader-header-height: var(--header-height, 44px);
+  }
+
+  .knowledge-reader .reader-header.is-optical {
+    padding: 0 10px;
+    gap: 6px;
+  }
+
+  .optical-brand-name,
+  .optical-inspector-label {
+    display: none;
+  }
+
+  .knowledge-reader .reader-header.is-optical .site-optical-nav {
+    gap: 10px;
+  }
+
+  .site-optical-tab strong {
+    font-size: 12.5px;
+    letter-spacing: 0;
+  }
+
+  .reader-header.is-optical .optical-header-tools {
+    gap: 4px;
+  }
+
+  .knowledge-reader .reader-header.is-optical .optical-tool-btn {
+    height: 26px;
+    min-height: 26px;
+    padding: 0 6px;
+    gap: 0;
+  }
+
+  .knowledge-reader .reader-header.is-optical .optical-theme-switch {
+    width: 26px;
+    justify-content: center;
+    padding: 0;
+  }
+
+  .optical-inspector-btn .optical-kbd {
+    display: inline-flex;
   }
 }

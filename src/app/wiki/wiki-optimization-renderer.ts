@@ -405,7 +405,7 @@ function scheduleScene(host: HTMLDivElement) {
         cell.rect.setAttribute("stroke", done ? (r === 2 ? "#bc6c63" : "#5d82c7") : idleStroke);
         cell.rect.setAttribute("stroke-dasharray", scheduled && !done ? "4 3" : "none");
         cell.text.textContent = scheduled ? `${r === 2 ? SCHEDULE_C[s] : 1} 个位置` : "";
-        cell.text.setAttribute("style", `fill:${done ? "#17211f" : isBasalt ? "#eae7df" : "#315343"}`);
+        cell.text.setAttribute("style", `fill:${done ? "#111315" : isBasalt ? "#ECEFF3" : "#2C3137"}`);
         cell.sub.textContent = scheduled
           ? r === 2
             ? s < 3
@@ -415,7 +415,7 @@ function scheduleScene(host: HTMLDivElement) {
               ? "已推进"
               : "已排，待执行"
           : "";
-        cell.sub.setAttribute("style", `fill:${done ? "#24332f" : isBasalt ? "#9aa5a0" : "#626d68"}`);
+        cell.sub.setAttribute("style", `fill:${done ? "#2C3137" : isBasalt ? "#9AA3AE" : "#4E555E"}`);
       });
     });
     budgets.forEach((row, s) => {
@@ -430,7 +430,7 @@ function scheduleScene(host: HTMLDivElement) {
       const filled = i < f.prefix || (i === 14 && f.completed === 4);
       rect.setAttribute("fill", filled ? "#a7c8af" : idleHist);
       rect.setAttribute("stroke", filled ? "#74a480" : histStroke);
-      text.setAttribute("style", `fill:${filled ? "#17211f" : "var(--scene-ink)"}`);
+      text.setAttribute("style", `fill:${filled ? "#111315" : "var(--scene-ink)"}`);
     });
     output.textContent = f.firstToken
       ? "C 的第一个回答 y₀ 已交付"

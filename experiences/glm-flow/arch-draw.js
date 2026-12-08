@@ -14,7 +14,7 @@ export function makeArch(cfg, P, skin = {}) {
   // the same layers with twice the words: a size that doubles is the number of words (T); one that grows from 1 to 3 is the
   // number of groups of 4 words the indexer compresses them into (T/4)
   const SPEC2={0:layerSpec(cfg,2*T,0),3:layerSpec(cfg,2*T,3),4:layerSpec(cfg,2*T,4)};
-  const {INK='#1b2421',GREY='#5c6963',LINE='#56635d',BLUE='#286151',frame=true,titleSize=17}=skin;
+  const {INK='#111315',GREY='#4E555E',LINE='#56635d',BLUE='#E04F26',frame=true,titleSize=17}=skin;
   const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;');
   const fmt=n=>n.toLocaleString('en');
   // ---- text: wrap a title into lines that fit a width (a CJK character ~ the font size, anything else ~ .55 of it)

@@ -1008,7 +1008,7 @@ function ColdStartBudgetLens({ plan }: { plan: DeployPlanReport }) {
           position: "relative",
           display: "flex",
           height: 16,
-          borderRadius: 999,
+          borderRadius: 4,
           overflow: "hidden",
           background: "var(--color-surface-sunken)",
           border: "1px solid var(--color-line)",
@@ -1364,12 +1364,12 @@ export function FormulaRulerView({
               style={{
                 display: "inline-flex",
                 alignItems: "center",
-                padding: "2px 9px",
-                borderRadius: 999,
+                padding: "2px 7px",
+                borderRadius: 4,
                 border: "1px solid var(--color-weight)",
                 background: "var(--color-weight-soft)",
                 color: "var(--color-ink)",
-                fontSize: 12,
+                fontSize: 11.5,
                 fontWeight: 600,
               }}
             >

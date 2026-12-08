@@ -41,6 +41,7 @@ test.describe("证据等级要看得懂", () => {
     await expect(tpRuler).toHaveAttribute("data-deviated", "true");
 
     await page.goto("/#/wiki/kv-cache");
+    await expect(page.getByRole("heading", { level: 1 })).toContainText(/KV cache/i);
     const kvRuler = page.getByTestId("formula-ruler-view");
     await kvRuler.scrollIntoViewIfNeeded();
     await expect(kvRuler).toHaveAttribute("data-deviated", "false");

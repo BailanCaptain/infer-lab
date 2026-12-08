@@ -109,13 +109,76 @@ export function atomicText(path: string, text: string): void {
   }
 }
 
-function alive(pid: number): boolean {
+export async function atomicTextAsync(path: string, text: string): Promise<void> {
+  const temp = `${path}.${randomUUID()}.tmp`;
+  try {
+    const fd = openSync(temp, "wx");
+    try {
+      writeFileSync(fd, text);
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+    for (let attempt = 0; ; attempt++) {
+      try {
+        renameSync(temp, path);
+        break;
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        if (attempt >= 4 || !["EPERM", "EACCES", "EBUSY"].includes(code ?? "")) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 20 * (attempt + 1)));
+      }
+    }
+  } finally {
+    rmSync(temp, { force: true });
+  }
+}
+
+export function isProcessAlive(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
   try {
     process.kill(pid, 0);
     return true;
   } catch (error) {
     return (error as NodeJS.ErrnoException).code !== "ESRCH";
   }
+}
+
+export type WorkflowLockInspection =
+  | { readonly state: "free"; readonly path: string }
+  | { readonly state: "held-live"; readonly path: string; readonly pid: number; readonly at?: string }
+  | { readonly state: "stale-dead-pid"; readonly path: string; readonly pid: number; readonly at?: string }
+  | { readonly state: "malformed"; readonly path: string; readonly raw: string };
+
+export function inspectWorkflowLock(
+  root: string,
+  checkAlive: (pid: number) => boolean = isProcessAlive,
+): WorkflowLockInspection {
+  const path = join(root, "tools/wiki-runtime/workflow.lock");
+  if (!existsSync(path)) return { state: "free", path };
+  let raw: string;
+  try {
+    raw = readFileSync(path, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { state: "free", path };
+    throw error;
+  }
+  try {
+    const parsed = JSON.parse(raw) as { pid?: unknown; at?: unknown };
+    if (typeof parsed?.pid === "number" && Number.isInteger(parsed.pid) && parsed.pid > 0) {
+      const at = typeof parsed.at === "string" ? parsed.at : undefined;
+      return checkAlive(parsed.pid)
+        ? { state: "held-live", path, pid: parsed.pid, ...(at ? { at } : {}) }
+        : { state: "stale-dead-pid", path, pid: parsed.pid, ...(at ? { at } : {}) };
+    }
+  } catch {
+    // Incomplete or non-JSON lock record.
+  }
+  return { state: "malformed", path, raw };
+}
+
+function alive(pid: number): boolean {
+  return isProcessAlive(pid);
 }
 
 /** Short JSON transactions only. Agent work must always happen outside locked(). */
@@ -214,9 +277,15 @@ export class WorkflowStore {
         if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
         if (tries >= 50) {
           let live = false;
+          let deadWithTimestamp: { pid: number; at: string } | undefined;
           try {
-            const owner = JSON.parse(readFileSync(path, "utf8"));
-            live = Number.isInteger(owner.pid) && this.isAlive(owner.pid);
+            const owner = JSON.parse(readFileSync(path, "utf8")) as { pid?: unknown; at?: unknown };
+            if (typeof owner?.pid === "number" && Number.isInteger(owner.pid) && owner.pid > 0) {
+              live = this.isAlive(owner.pid);
+              if (!live && typeof owner.at === "string" && owner.at.length > 0) {
+                deadWithTimestamp = { pid: owner.pid, at: owner.at };
+              }
+            }
           } catch (error) {
             // The owner may release between exclusive open and reading its record.
             if ((error as NodeJS.ErrnoException).code === "ENOENT" && Date.now() < deadline) continue;
@@ -227,6 +296,15 @@ export class WorkflowStore {
               await new Promise((resolve) => setTimeout(resolve, 20));
               continue;
             }
+          }
+          // Self-heal complete lock records abandoned by a crashed PID (ESRCH),
+          // while preserving incomplete/synthetic records that lack an `at` timestamp.
+          if (deadWithTimestamp && Date.now() < deadline) {
+            console.warn(
+              `[workflow] 检测到已退出进程 PID ${deadWithTimestamp.pid}（${deadWithTimestamp.at}）遗留锁，自动回收并重试。`,
+            );
+            this.recoverLock(true);
+            continue;
           }
           if (!live || Date.now() >= deadline)
             throw new Error(`工作状态锁被占用：${path}；若持锁进程已退出，先核对锁记录再清理，不自动抢锁`);

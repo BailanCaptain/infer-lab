@@ -4,6 +4,7 @@
  * ④ DeployCalculator 7 级账本 `oomStatus === "ok"` 且未暴力关图逃课；⑤ 关卡专项修复约束。
  */
 
+import { UNIFIED_VALID_TOP_LEVEL_KEYS_BY_TARGET } from "../catalog/unifiedAscendCatalog";
 import {
   normalizeShellContinuations,
   type ParsedVllmServeCommand,
@@ -21,7 +22,6 @@ import {
   VALID_ASCEND_COMPILATION_KEYS,
   VALID_ASCEND_FUSION_KEYS,
   VALID_SCHEDULER_KEYS_BY_TARGET,
-  VALID_TOP_LEVEL_KEYS_BY_TARGET,
 } from "../doctor/upgradeRadar";
 import {
   type DeployPlanInput,
@@ -140,7 +140,7 @@ function collectUnknownJsonKeys(
     }
   }
   if (parsed.additionalConfig) {
-    const validTop = VALID_TOP_LEVEL_KEYS_BY_TARGET[targetVersion];
+    const validTop = UNIFIED_VALID_TOP_LEVEL_KEYS_BY_TARGET[targetVersion];
     const validSched = VALID_SCHEDULER_KEYS_BY_TARGET[targetVersion];
     for (const [k, v] of Object.entries(parsed.additionalConfig)) {
       if (!validTop.has(k)) {
@@ -5559,7 +5559,7 @@ function validateAdditionalObjectStrict(
   tag: string,
   issues: string[],
 ): void {
-  const validTop = VALID_TOP_LEVEL_KEYS_BY_TARGET[targetVersion];
+  const validTop = UNIFIED_VALID_TOP_LEVEL_KEYS_BY_TARGET[targetVersion];
   const validSched = VALID_SCHEDULER_KEYS_BY_TARGET[targetVersion];
   for (const [k, v] of Object.entries(obj)) {
     if (!validTop.has(k)) {

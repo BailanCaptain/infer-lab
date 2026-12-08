@@ -37,16 +37,16 @@ export function buildLandmarkVolumes(raw: readonly RawLandmark[]): LandmarkVolum
     const tx = bx;
     const tyBase = bz;
     const tz = -by;
-    const halfX = sx * 0.5 + 0.45;
-    const halfZ = sy * 0.5 + 0.45;
+    const halfX = sx * 0.5 + 0.65;
+    const halfZ = sy * 0.5 + 0.65;
     const box = new THREE.Box3(
       new THREE.Vector3(tx - halfX, tyBase, tz - halfZ),
-      new THREE.Vector3(tx + halfX, tyBase + sz + 0.6, tz + halfZ),
+      new THREE.Vector3(tx + halfX, tyBase + sz + 0.9, tz + halfZ),
     );
     return {
       id: item.id,
       center: new THREE.Vector3(tx, tyBase + sz * 0.55, tz),
-      roofAnchor: new THREE.Vector3(tx, tyBase + sz + 0.85, tz),
+      roofAnchor: new THREE.Vector3(tx, tyBase + sz + 0.95, tz),
       box,
       height: sz,
     };
@@ -82,11 +82,10 @@ export function computeLandmarkCameraPose(
   minPolarAngle: number,
   maxPolarAngle: number,
 ): CameraGoal {
-  const target = homeTarget.clone().lerp(landmark.center, 0.58);
+  const target = homeTarget.clone().lerp(landmark.center, 0.56);
   const homeOffset = homePosition.clone().sub(homeTarget);
   const homeSpherical = new THREE.Spherical().setFromVector3(homeOffset);
 
-  // Subtle azimuth nudge toward the landmark's horizontal offset so its facade opens cleanly.
   const dx = landmark.center.x - homeTarget.x;
   const azNudge = THREE.MathUtils.clamp(-dx * 0.0085, -0.22, 0.22);
   const nextRadius = Math.max(22, homeSpherical.radius * 0.84);

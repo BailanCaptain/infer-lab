@@ -64,7 +64,7 @@ export function ReviewSvgAssets({
         const fileName = w.path.split("/").at(-1)!;
         const diagramName = reviewPageId(w.path).replace(/\.svg$/, "");
         return (
-          <section key={w.path} className="wiki-drop-assets">
+          <section key={w.path} className="w-card wiki-drop-assets">
             <h3>{diagramName}</h3>
             <div>
               {[
@@ -147,11 +147,11 @@ export function FileDiff({
     return merged;
   }, [readerDiagrams, parentDiagrams, diagrams]);
   return (
-    <details className={`wiki-diff-file is-${file.kind}`} open={open}>
+    <details className={`w-card is-flush wiki-diff-file is-${file.kind}`} open={open}>
       <summary>
         <ChevronRight size={13} aria-hidden="true" className="wiki-diff-caret" />
-        <span className={`wiki-diff-kind is-${file.kind}`}>{kindLabel[file.kind]}</span>
-        <code>{file.path.replace(/^wiki\//, "")}</code>
+        <span className={`w-tag is-${file.kind}`}>{kindLabel[file.kind]}</span>
+        <code className="w-trunc">{file.path.replace(/^wiki\//, "")}</code>
         <span className="wiki-diff-stat num">
           {file.added > 0 && <b className="is-add">+{file.added}</b>}
           {file.deleted > 0 && <b className="is-del">−{file.deleted}</b>}
@@ -347,16 +347,16 @@ export function ReviewPane({
   }
 
   return (
-    <div id={id} className="wiki-review" role="tabpanel" aria-label="审阅" hidden={hidden}>
+    <div id={id} className="w-pane wiki-review" role="tabpanel" aria-label="审阅" hidden={hidden}>
       {!selected ? (
-        <div className="wiki-review-list">
-          <p className="wiki-review-lead">
+        <div className="w-scroll wiki-review-list">
+          <p className="w-note">
             知识库的每次改动都先停在这里。读完、批准，它才进正式库；之后的问答用的就是新版本。
           </p>
           {eligible.length > 0 && (
-            <section className="wiki-review-bulk" aria-label="批量审阅">
-              <div className="wiki-review-bulk-selection">
-                <label className="wiki-review-select-all">
+            <section className="w-card wiki-review-bulk" aria-label="批量审阅">
+              <div className="w-bar">
+                <label className="w-btn wiki-review-select-all">
                   <input
                     ref={selectAll}
                     type="checkbox"
@@ -366,13 +366,13 @@ export function ReviewPane({
                   />
                   全选待审
                 </label>
-                <span className="wiki-review-selection-count num" aria-live="polite">
+                <span className="w-note num" aria-live="polite">
                   已选 <strong>{selectedRevisions.length}</strong> / {eligible.length} 份
                 </span>
               </div>
               <button
                 type="button"
-                className="wiki-review-bulk-publish"
+                className="w-btn is-solid"
                 disabled={busy || !selectedRevisions.length}
                 onClick={() => void approveBatch()}
               >
@@ -397,7 +397,7 @@ export function ReviewPane({
             </p>
           )}
           {!listError && !ordered.some((r) => rank[r.state] < 2) && (
-            <div className="wiki-review-complete">
+            <div className="w-card is-sunken w-row">
               <Check size={20} aria-hidden="true" />
               <div>
                 <strong>待审已清空</strong>
@@ -411,11 +411,11 @@ export function ReviewPane({
           ].map(
             (group) =>
               group.items.length > 0 && (
-                <section key={group.title}>
+                <section key={group.title} className="w-col g8">
                   <h3>
                     {group.title} · {group.items.length}
                   </h3>
-                  <ul>
+                  <ul className="w-list g8">
                     {group.items.map((r) => (
                       <li
                         key={r.id}
@@ -442,8 +442,12 @@ export function ReviewPane({
                           disabled={busy}
                           onClick={() => onSelect(r.id)}
                         >
-                          <span className={`wiki-review-chip is-${r.state}`}>{labels[r.state]}</span>
-                          <strong>{packageTitle(r.files)}</strong>
+                          <span
+                            className={`w-tag${r.state === "pending" || r.state === "publishing" ? " is-act" : r.state === "published" ? " is-tok" : ""}`}
+                          >
+                            {labels[r.state]}
+                          </span>
+                          <strong className="w-trunc">{packageTitle(r.files)}</strong>
                           <small>
                             {r.files.filter(isContentPage).length} 个正文页 · 共 {r.files.length} 个文件 ·{" "}
                             <code>{r.id.slice(0, 10)}</code>
@@ -457,14 +461,9 @@ export function ReviewPane({
           )}
         </div>
       ) : (
-        <div className="wiki-review-detail">
-          <div className="wiki-review-bar">
-            <button
-              type="button"
-              className="wiki-review-back"
-              disabled={busy}
-              onClick={() => onSelect(undefined)}
-            >
+        <div className="w-scroll">
+          <div className="w-bar">
+            <button type="button" className="w-btn" disabled={busy} onClick={() => onSelect(undefined)}>
               <ArrowLeft size={13} aria-hidden="true" /> 全部变更
             </button>
             {detail && (
@@ -479,14 +478,14 @@ export function ReviewPane({
               <AlertTriangle size={13} aria-hidden="true" /> {error}
             </p>
           )}
-          {!detail && !error && <p className="wiki-review-empty">读取变更…</p>}
+          {!detail && !error && <p className="w-card is-dashed w-note">读取变更…</p>}
           {detail && (
             <>
-              <h2 className="wiki-review-title">{packageTitle(files.map((f) => f.path))}</h2>
+              <h2 className="w-title-lg">{packageTitle(files.map((f) => f.path))}</h2>
               {detail.review.payload?.drop && (
                 <details>
                   <summary>本批资料、整合依据与未核范围</summary>
-                  <pre className="wiki-drop-report">{detail.review.payload.drop.report}</pre>
+                  <pre className="w-card w-note">{detail.review.payload.drop.report}</pre>
                 </details>
               )}
               {detail.review.payload?.drop && (
@@ -499,12 +498,14 @@ export function ReviewPane({
                 <DropReceiptView receipt={detail.review.payload.drop.receipt} />
               )}
               {detail.review.payload && <ReviewSvgAssets writes={detail.review.payload.writes} />}
-              <p className={`wiki-review-state is-${detail.review.state}`} data-testid="review-state">
+              <p className={`w-note is-${detail.review.state}`} data-testid="review-state">
                 {labels[detail.review.state]} · {detail.review.id}
               </p>
-              {detail.review.reason && <p className="wiki-review-reason">驳回原因：{detail.review.reason}</p>}
-              <div className="wiki-review-files" data-testid="review-diff">
-                {!files.length && <p className="wiki-review-empty">没有文本差异</p>}
+              {detail.review.reason && (
+                <p className="w-card is-sunken w-note">驳回原因：{detail.review.reason}</p>
+              )}
+              <div className="w-col g8" data-testid="review-diff">
+                {!files.length && <p className="w-card is-dashed w-note">没有文本差异</p>}
                 {content.length > 0 && <h3>正文页 · {content.length}</h3>}
                 {content.map((f) => (
                   <FileDiff key={f.path} file={f} open diagrams={stagedDiagrams} />
@@ -527,7 +528,7 @@ export function ReviewPane({
             </>
           )}
           {detail && ["pending", "publishing"].includes(detail.review.state) && (
-            <footer className="wiki-review-actions">
+            <footer className="w-row wiki-review-actions">
               <label>
                 驳回原因
                 <textarea
@@ -541,7 +542,7 @@ export function ReviewPane({
               </label>
               <button
                 type="button"
-                className="is-reject"
+                className="w-btn is-danger"
                 disabled={busy || !reason.trim() || detail.review.state === "publishing"}
                 onClick={() => void decide("reject")}
               >
@@ -549,7 +550,7 @@ export function ReviewPane({
               </button>
               <button
                 type="button"
-                className="is-approve"
+                className="w-btn is-solid"
                 disabled={busy}
                 onClick={() => void decide("approve")}
               >

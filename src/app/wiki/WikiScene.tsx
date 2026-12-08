@@ -1,8 +1,19 @@
-import { ArrowLeft, ArrowRight, Maximize2, Minimize2, Pause, Play, RotateCcw } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Maximize2,
+  Minimize2,
+  PanelRight,
+  Pause,
+  Play,
+  RotateCcw,
+} from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Link, useLocation } from "react-router";
 import { CollectiveReadout } from "./CollectiveReadout";
 import { CPReadout } from "./CPReadout";
+import { useOptionalDockStage } from "./dockStageContext";
 import { HardwareReadout } from "./HardwareReadout";
 import { InferenceReadout } from "./InferenceReadout";
 import { RequestReadout } from "./RequestReadout";
@@ -18,13 +29,12 @@ import {
 } from "./scene-compute-data";
 import {
   acquireCanvasSlot,
-  captureCanvasDataUrl,
   clearFrozenSnapshot,
   releaseCanvasSlot,
   setCanvasSlotPinned,
   touchCanvasSlot,
 } from "./scene-engine/canvasSlotPool";
-import { createFrameFuse, isFusedOnDemand, probeGpuTier } from "./scene-engine/gpuFuse";
+import { createFrameFuse, probeGpuTier } from "./scene-engine/gpuFuse";
 import { dpRequestFrame } from "./scene-hardware-story";
 import { INFERENCE_LESSONS, inferenceFrame, inferenceTeaching } from "./scene-inference";
 import { SCENE_LESSONS, type SceneLessonId, sceneAnchorIds } from "./scene-lessons";
@@ -127,6 +137,17 @@ export function WikiScene({ id, section }: { id: SceneLessonId; section?: number
   const [expanded, setExpanded] = useState(false);
   const expandedRef = useRef(false);
   expandedRef.current = expanded;
+  const anchor = `scene-${id}${section === undefined ? "" : `-${section}`}`;
+  const dockStage = useOptionalDockStage();
+  const registerDockTarget = dockStage?.registerTarget;
+  const dockTitle = section === undefined ? lesson.title : (lesson.steps[section]?.title ?? lesson.title);
+  useEffect(() => {
+    if (!registerDockTarget) return;
+    return registerDockTarget({ id: anchor, kind: "scene", title: dockTitle });
+  }, [registerDockTarget, anchor, dockTitle]);
+  const isDockedHere = Boolean(
+    dockStage?.docked && dockStage.activeTargetId === anchor && dockStage.stageHost,
+  );
   const workbench = useRef<HTMLDivElement>(null);
   const host = useRef<HTMLDivElement>(null);
   const readingHost = useRef<HTMLDivElement>(null);
@@ -245,9 +266,10 @@ export function WikiScene({ id, section }: { id: SceneLessonId; section?: number
       setPlaying(false);
     }
   }, [hash, journey]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: attempt intentionally retries failed dynamic imports and WebGL.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: attempt & isDockedHere remount WebGL cleanly across inline/docked portal hosts.
   useEffect(() => {
-    const element = host.current!;
+    const element = host.current;
+    if (!element) return;
     let effectDisposed = false;
     let disposing = false;
     let mounted = false;
@@ -267,19 +289,23 @@ export function WikiScene({ id, section }: { id: SceneLessonId; section?: number
       mounted = false;
       mountAbort?.abort();
       mountAbort = null;
-      if (releasePool) {
-        releaseCanvasSlot(slotId, preserveSnapshot);
-      }
       const previous = activeView;
       activeView = null;
       view.current = null;
-      try {
-        previous?.dispose();
-      } finally {
-        disposing = false;
-      }
-      if (resetStatus && !effectDisposed) {
-        setStatus((current) => (current === "error" ? current : "waiting"));
+      const finishDispose = () => {
+        try {
+          previous?.dispose();
+        } finally {
+          disposing = false;
+        }
+        if (resetStatus && !effectDisposed) {
+          setStatus((current) => (current === "error" ? current : "waiting"));
+        }
+      };
+      if (releasePool) {
+        releaseCanvasSlot(slotId, preserveSnapshot, finishDispose);
+      } else {
+        finishDispose();
       }
     };
     const startMount = () => {
@@ -371,7 +397,6 @@ export function WikiScene({ id, section }: { id: SceneLessonId; section?: number
             id: slotId,
             host: element,
             pinned: expandedRef.current,
-            captureSnapshot: () => captureCanvasDataUrl(element),
             evict: () => {
               setPlaying(false);
               teardown(true, false, false);
@@ -425,7 +450,7 @@ export function WikiScene({ id, section }: { id: SceneLessonId; section?: number
       element.removeEventListener("webglcontextlost", lost, true);
       teardown(false, true, false);
     };
-  }, [id, attempt, section]);
+  }, [id, attempt, section, isDockedHere]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: locate uses the current section ref; time is advanced independently by the player.
   useEffect(() => {
     const next = locate(position.current);
@@ -449,7 +474,6 @@ export function WikiScene({ id, section }: { id: SceneLessonId; section?: number
       if (host.current) host.current.dataset.gpuTier = tier;
     });
     if (host.current) host.current.dataset.gpuTier = fuse.getTier();
-    let lastDraw = 0;
     const tick = (now: number) => {
       frame = 0;
       if (!visible || document.hidden) {
@@ -460,12 +484,6 @@ export function WikiScene({ id, section }: { id: SceneLessonId; section?: number
       // Keep wall-clock speed on slow frames; visibility changes reset last separately.
       if (now > last) {
         const dt = now - last;
-        // On L2 fused software rasterizers, cap live playback draws to ~15 FPS to keep UI responsive.
-        if (isFusedOnDemand(fuse.getTier()) && lastDraw && now - lastDraw < 66) {
-          frame = requestAnimationFrame(tick);
-          return;
-        }
-        lastDraw = now;
         if (ringLen === frameRing.length) {
           ringSum -= frameRing[ringIdx]!;
         } else {
@@ -579,10 +597,476 @@ export function WikiScene({ id, section }: { id: SceneLessonId; section?: number
             : residual
               ? residualMotion(step, progress).phase
               : phaseAt(progress);
-  const anchor = `scene-${id}${section === undefined ? "" : `-${section}`}`;
   const request = id === "token-flow" ? requestState(step, progress) : null;
   const cue = mechanism ? mechanismCue(step, progress) : null;
   const guide = mechanism ? MECHANISM_GUIDES[step]! : null;
+  const workbenchNode = (
+    <div
+      ref={workbench}
+      className={`wiki-scene-workbench${isDockedHere ? " is-in-dock" : ""}`}
+      data-expanded={expanded || undefined}
+      data-kind={id}
+      data-cache={cache || undefined}
+      data-journey={journey || undefined}
+      data-spatial={spatial || undefined}
+      data-matmul={(spatial && section === 1) || undefined}
+      data-residual={residual || undefined}
+    >
+      {section === undefined && (
+        <nav
+          className={journey ? "wiki-request-chapters" : "wiki-scene-steps"}
+          aria-label={journey ? "请求全程阶段" : "图解步骤"}
+        >
+          {lesson.steps.map((item, index) => (
+            <button
+              type="button"
+              key={item.label}
+              aria-pressed={step === index}
+              style={
+                collective
+                  ? step === index
+                    ? {
+                        background:
+                          "color-mix(in oklab, var(--color-reader-accent) 18%, var(--scene-surface))",
+                        borderColor: "var(--color-reader-accent)",
+                        color: "var(--scene-ink)",
+                      }
+                    : {
+                        background: "var(--scene-surface)",
+                        borderColor: "var(--scene-line)",
+                        color: "var(--scene-ink)",
+                      }
+                  : undefined
+              }
+              onClick={() => {
+                if (hardware || collective) {
+                  latest.current.fixedStep = index;
+                  setMode(index);
+                  seek(0);
+                  setPlaying(true);
+                } else seek(journey ? REQUEST_JOURNEY_STARTS[index]! : index * SCENE_STEP_SECONDS);
+              }}
+            >
+              {!hardware && !collective && <span>{String(index + 1).padStart(2, "0")}</span>}
+              {item.label}
+            </button>
+          ))}
+        </nav>
+      )}
+      <div className="wiki-scene-player">
+        <button
+          type="button"
+          className="wiki-scene-play"
+          disabled={status !== "ready"}
+          onClick={(event) => {
+            if (position.current >= total) seek(0, true);
+            if (!playing) {
+              touchCanvasSlot(slotIdRef.current);
+              event.currentTarget
+                .closest(journey ? ".wiki-scene-workbench" : ".wiki-scene-player")
+                ?.scrollIntoView({ block: "start", behavior: "instant" });
+            } else {
+              setTime(position.current);
+            }
+            setPlaying(!playing);
+          }}
+        >
+          {playing ? <Pause size={14} /> : <Play size={14} />}
+          {playing ? "暂停" : time >= total ? "重新播放" : "连续播放"}
+        </button>
+        <input
+          ref={rangeRef}
+          type="range"
+          min={0}
+          max={total}
+          step={0.05}
+          defaultValue={time}
+          aria-label="图解播放进度"
+          aria-valuetext={`${current.label}，${Math.round(progress * 100)}%`}
+          onChange={(event) => seek(Number(event.target.value))}
+          onPointerUp={() => setTime(position.current)}
+          onBlur={() => setTime(position.current)}
+        />
+        <span ref={timeTextRef} className="wiki-scene-time">
+          {Math.floor(time)} / {total}s
+        </span>
+        <select
+          aria-label="播放速度"
+          value={speed}
+          onChange={(event) => setSpeed(Number(event.target.value))}
+        >
+          <option value={0.5}>0.5×</option>
+          <option value={1}>1×</option>
+          <option value={2}>2×</option>
+        </select>
+        {dockStage && !expanded && (
+          <button
+            type="button"
+            className="wiki-scene-dock"
+            data-testid={`scene-dock-${anchor}`}
+            title="停靠至右侧分屏实验台 (⌘\)"
+            aria-label={isDockedHere ? "收回正文内嵌" : "停靠实验台"}
+            onClick={() => dockStage.toggleDock(anchor)}
+          >
+            <PanelRight size={14} aria-hidden="true" />
+            <span>{isDockedHere ? "收回正文" : "停靠实验台"}</span>
+            <kbd className="wiki-kbd-chip">⌘\</kbd>
+          </button>
+        )}
+        {(mechanism || hardware || inference || collective) && !isDockedHere && (
+          <button
+            type="button"
+            className="wiki-scene-expand"
+            aria-label={expanded ? "退出放大观看" : "放大观看图解"}
+            onClick={() => {
+              if (expanded) {
+                setExpanded(false);
+              } else {
+                const figure = workbench.current?.closest("figure");
+                if (figure) figure.style.minHeight = `${figure.offsetHeight}px`;
+                setExpanded(true);
+              }
+            }}
+          >
+            {expanded ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+            {expanded ? "退出放大" : "放大观看"}
+          </button>
+        )}
+      </div>
+      {cue && (
+        <div className="wiki-mechanism-live">
+          <strong>
+            <StableSceneText text={cue.title} alternatives={textSizes.cueTitle} />
+          </strong>
+          <span>
+            <StableSceneText text={cue.detail} alternatives={textSizes.cueDetail} />
+          </span>
+        </div>
+      )}
+      {hardware && (
+        <section className="wiki-hardware-live" aria-label="当前动作与原因">
+          <strong>
+            <StableSceneText text={teaching.title} alternatives={textSizes.title} />
+          </strong>
+          <span>
+            <StableSceneText text={teaching.detail} alternatives={textSizes.detail} />
+          </span>
+        </section>
+      )}
+      <div className="wiki-scene-layout">
+        <div className="wiki-scene-visual">
+          {id === "parallel-strategy" && (
+            <aside className="wiki-scene-legend" aria-label="权重与数据图例">
+              <span className="weight">权重 · 留在显存</span>
+              <span className="activation">token 输入</span>
+              <span className="result">计算结果</span>
+              {step === 2 && <small>一串小格 = 一份向量 · 一组三层 = 一位专家</small>}
+            </aside>
+          )}
+          <div className="wiki-scene-canvas-viewport" tabIndex={mechanism ? 0 : undefined}>
+            {/* biome-ignore lint/a11y/useSemanticElements: this group contains spatial controls rather than form fields. */}
+            <div
+              ref={host}
+              className="wiki-scene-canvas"
+              role="group"
+              style={
+                inference || collective
+                  ? { background: "var(--scene-paper)", color: "var(--scene-ink)" }
+                  : undefined
+              }
+              aria-label={
+                inference && step === 7
+                  ? "多请求调度时间轴"
+                  : inference && step === 5
+                    ? "W8A8 逐通道量化与双系数还原交互图"
+                    : `${lesson.title} 可拖动旋转的三维图`
+              }
+            />
+          </div>
+          {status !== "ready" && (
+            <div className="wiki-scene-loading" role="status">
+              <span>{status === "error" ? "图解暂未载入，步骤讲解仍可阅读。" : "正在准备交互图解…"}</span>
+              {status === "error" && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    // Browsers cache rejected ES module imports until the document reloads.
+                    if (reloadModule) {
+                      location.reload();
+                      return;
+                    }
+                    setStatus("loading");
+                    setAttempt(attempt + 1);
+                  }}
+                >
+                  重新加载
+                </button>
+              )}
+            </div>
+          )}
+          <div className="wiki-scene-tools">
+            <span>
+              {inference && step === 7
+                ? "按调度步观察 · 等宽格不表示等长耗时"
+                : inference && step === 5
+                  ? "点击图中阶段卡片或任意通道 · 逐步核对量化、宽累加与双系数还原"
+                  : inference || collective
+                    ? inference && section === 1
+                      ? "拖动旋转 · 同一张 NPU，同一处缓存"
+                      : inference && section === 3
+                        ? "拖动旋转 · 点击晶粒缓冲或 GM 槽位跳步 · 直接观察核外 GM 与片上 AIC / AIV 往返"
+                        : "上方看卡内数据与收发 · 下方展开同一份内容 · 可拖动旋转"
+                    : hardware
+                      ? step === 2
+                        ? `源卡 ${rank} · 点卡号换源卡 · 全程自动播放`
+                        : `选中卡 ${rank} · 点卡号查看常驻权重`
+                      : id === "token-flow"
+                        ? "拖动轻转视角 · 当前步骤从所属模块展开"
+                        : mechanism && section === 7
+                          ? "拖动旋转 · 点击 NPU 卡或下方矩阵跳步 · 梅紫弧为跨机 RDMA，靛蓝弧为机内 HCCS"
+                          : spatial && (section === 1 || section === 2)
+                            ? "拖动旋转 · 点输出或选择通道，追踪计算关系"
+                            : "拖动旋转 · 观察数据形状与计算结果"}
+            </span>
+            <button
+              hidden={inference && (step === 5 || step === 7)}
+              type="button"
+              onClick={() => view.current?.reset()}
+              aria-label="复位图解视角"
+            >
+              <RotateCcw size={13} />
+              复位
+            </button>
+          </div>
+        </div>
+        <div
+          className="wiki-scene-explanation"
+          style={{
+            background: "var(--scene-paper)",
+            color: "var(--scene-ink)",
+            borderColor: "var(--scene-line)",
+          }}
+        >
+          {collective && (
+            <CollectiveReadout
+              kind={step}
+              progress={progress}
+              onSeek={(p) => {
+                setPlaying(false);
+                seek(p * total);
+              }}
+            />
+          )}
+          {inference && (
+            <InferenceReadout
+              kind={step}
+              progress={progress}
+              onSeek={(p) => {
+                setPlaying(false);
+                seek(p * total);
+              }}
+            />
+          )}
+          {hardware && (
+            <section className="wiki-hardware-current" aria-label="当前步骤讲解">
+              <strong className="wiki-hardware-current-title">{teaching.title}</strong>
+              <p className="wiki-hardware-current-detail">{teaching.detail}</p>
+            </section>
+          )}
+          {hardware && (
+            <HardwareReadout
+              step={step}
+              rank={rank}
+              progress={progress}
+              onSeek={(seconds) => {
+                setPlaying(false);
+                seek(seconds);
+              }}
+            />
+          )}
+          {guide && cue && (
+            <>
+              <nav className="wiki-mechanism-chapters" aria-label="并行图解阶段">
+                {mechanismChapters(step).map((chapter, i) => (
+                  <button
+                    key={chapter.label}
+                    type="button"
+                    aria-pressed={i === cue.chapter}
+                    onClick={() => {
+                      setPlaying(false);
+                      seek(chapter.start + 0.001);
+                    }}
+                  >
+                    <span>{i + 1}</span>
+                    {chapter.label}
+                  </button>
+                ))}
+              </nav>
+              {step === 1 ? (
+                <SPReadout progress={progress} />
+              ) : step >= 2 && step <= 4 ? (
+                <CPReadout kind={step} progress={progress} />
+              ) : (
+                <aside className="wiki-mechanism-object" aria-label="先认清图中对象">
+                  <strong>这张图在分什么</strong>
+                  <p>{guide.object}</p>
+                  <dl>
+                    <div>
+                      <dt>留在卡里</dt>
+                      <dd>{guide.fixed}</dd>
+                    </div>
+                    <div>
+                      <dt>跨卡传递</dt>
+                      <dd>{guide.moving}</dd>
+                    </div>
+                  </dl>
+                </aside>
+              )}
+            </>
+          )}
+          {hardware && (
+            <div className="wiki-scene-resident-summary">
+              <strong>权重：训练好的模型参数</strong>
+              <span>加载后留在卡的显存中，供不同 token 反复使用。</span>
+              {step === 2 && (
+                <span>16 张卡都有权重。每卡存有本层的 18 位专家，当前未选中的专家也留在显存中。</span>
+              )}
+              <span>{step === 2 ? "每卡 18 位专家 × 3 套权重" : "每组 W0–W7 · 每卡一片"}</span>
+              {step === 2 && (
+                <span>本次只用 8 位专家（6 张卡）；“选 0/18”表示 18 位中本次选中 0 位，权重仍在。</span>
+              )}
+            </div>
+          )}
+          <span className="wiki-compute-step" hidden={mechanism || hardware || inference || collective}>
+            {journey && <span className="wiki-request-current">{current.label} · </span>}
+            {String(spatial && section === 2 ? (phase === 0 ? 1 : phase === 3 ? 3 : 2) : phase + 1).padStart(
+              2,
+              "0",
+            )}{" "}
+            / {hardware ? (step === 1 ? "08" : "06") : spatial && section === 2 ? "03" : "04"} ·{" "}
+            {spatial && section === 2 ? "当前结构区" : "当前步骤"}
+          </span>
+          {section === undefined && !collective && (
+            <span className="wiki-scene-count">
+              {String(step + 1).padStart(2, "0")} / {String(lesson.steps.length).padStart(2, "0")}
+            </span>
+          )}
+          <h4 data-phase={phase} hidden={hardware || inference || collective}>
+            <StableSceneText
+              text={cue?.title ?? teaching.title}
+              alternatives={cue ? textSizes.cueTitle : textSizes.title}
+            />
+          </h4>
+          {cue && (
+            <p className="wiki-mechanism-action">
+              <StableSceneText text={cue.detail} alternatives={textSizes.cueDetail} />
+            </p>
+          )}
+          {request && <RequestReadout state={request} />}
+          {spatial && <div ref={readingHost} className="wiki-compute-reading" />}
+          {(spatial || mechanism) && teaching ? (
+            <details className="wiki-compute-reference" open={status === "error" ? true : undefined}>
+              <summary>{mechanism ? "数值、编号与实现说明" : "计算规则与维度"}</summary>
+              {mechanism && (
+                <>
+                  <strong>{MECHANISM_READING_KEYS[step]!.sample}</strong>
+                  <p>
+                    {MECHANISM_READING_KEYS[step]!.meaning} {MECHANISM_READING_KEYS[step]!.labels}
+                  </p>
+                </>
+              )}
+              <div className="wiki-scene-equation" data-testid="scene-equation">
+                <StableSceneText text={teaching.equation} alternatives={textSizes.equation} />
+              </div>
+              <p>{teaching.detail}</p>
+              {mechanism && <p>{MECHANISM_READING_KEYS[step]!.example}</p>}
+              <div className="wiki-scene-shape">{current.shape}</div>
+            </details>
+          ) : (
+            teaching &&
+            !inference &&
+            !collective && (
+              <div className="wiki-scene-equation" data-testid="scene-equation">
+                <StableSceneText text={teaching.equation} alternatives={textSizes.equation} />
+              </div>
+            )
+          )}
+          {!spatial && !mechanism && !hardware && !inference && !collective && (
+            <p>
+              <StableSceneText text={teaching?.detail ?? current.text} alternatives={textSizes.detail} />
+            </p>
+          )}
+          {guide && (
+            <p className="wiki-mechanism-outcome">
+              <strong>这样分工得到什么</strong>
+              {guide.outcome}
+            </p>
+          )}
+          {residual && (
+            <p className="wiki-residual-example-note">
+              本图每路为一个 token 的完整四通道示例向量；实际每路宽 4096。这里示意四路已不同的某层，第 0
+              层入口的四路是同一词向量的副本。 pre、comb、post 为给定教学系数；实际由入口计算。γ = 1，忽略 ε。
+            </p>
+          )}
+          {hardware && (
+            <details className="wiki-compute-reference wiki-scene-hardware-reference">
+              <summary>本卡权重与部署</summary>
+              <p>{current.text}</p>
+              {id === "parallel-strategy" && (
+                <section
+                  className="wiki-scene-routing wiki-scene-residency"
+                  aria-label={`rank ${rank} 的常驻权重`}
+                >
+                  <strong>卡{rank} 存的权重</strong>
+                  <span>
+                    {step === 2
+                      ? `E${rank * 18}–E${rank * 18 + 17} · 18 位完整专家 / MoE 层 · 每位 3 个矩阵`
+                      : `W${rank % 8} · ${TP_DOWN_WEIGHT.input / TP_DOWN_WEIGHT.shards} × ${TP_DOWN_WEIGHT.output} · 完整 W_down 的 1/8`}
+                  </span>
+                  <small>
+                    {step === 2
+                      ? "每位专家的 gate / up / down 权重共 24 MiB；18 位共 432 MiB（INT8 矩阵，不含缩放系数）。"
+                      : `输入维 ${(rank % 8) * (TP_DOWN_WEIGHT.input / TP_DOWN_WEIGHT.shards)}–${((rank % 8) + 1) * (TP_DOWN_WEIGHT.input / TP_DOWN_WEIGHT.shards) - 1}；卡${rank < 8 ? rank + 8 : rank - 8} 持有相同分片。每片 6 MiB（INT8 矩阵，不含缩放系数）。`}
+                  </small>
+                </section>
+              )}
+              {id === "parallel-strategy" && step === 2 && (
+                <div className="wiki-scene-routing">
+                  <strong>本次路由示意 · 源卡 {rank}</strong>
+                  <span>
+                    {expertAssignments(rank)
+                      .map((item) => `E${item.expert} → 卡${item.rank}`)
+                      .join("　")}
+                  </span>
+                </div>
+              )}
+            </details>
+          )}
+          {!spatial && <div className="wiki-scene-shape">{current.shape}</div>}
+          {section === undefined && !hardware && !journey && !collective && (
+            <div className="wiki-scene-paging">
+              <button
+                type="button"
+                disabled={step === 0}
+                onClick={() => seek((step - 1) * SCENE_STEP_SECONDS)}
+                aria-label="上一步"
+              >
+                <ArrowLeft size={16} />
+              </button>
+              <button
+                type="button"
+                disabled={step === lesson.steps.length - 1}
+                onClick={() => seek((step + 1) * SCENE_STEP_SECONDS)}
+              >
+                下一步
+                <ArrowRight size={16} />
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
   return (
     <figure
       className="wiki-scene"
@@ -622,447 +1106,38 @@ export function WikiScene({ id, section }: { id: SceneLessonId; section?: number
         {guide && <p>{guide.purpose}</p>}
         {section === undefined && <p>{lesson.intro}</p>}
       </figcaption>
-      <div ref={workbench} className="wiki-scene-workbench" data-expanded={expanded || undefined}>
-        {section === undefined && (
-          <nav
-            className={journey ? "wiki-request-chapters" : "wiki-scene-steps"}
-            aria-label={journey ? "请求全程阶段" : "图解步骤"}
-          >
-            {lesson.steps.map((item, index) => (
-              <button
-                type="button"
-                key={item.label}
-                aria-pressed={step === index}
-                style={
-                  collective
-                    ? step === index
-                      ? {
-                          background:
-                            "color-mix(in oklab, var(--color-reader-accent) 18%, var(--scene-surface))",
-                          borderColor: "var(--color-reader-accent)",
-                          color: "var(--scene-ink)",
-                        }
-                      : {
-                          background: "var(--scene-surface)",
-                          borderColor: "var(--scene-line)",
-                          color: "var(--scene-ink)",
-                        }
-                    : undefined
-                }
-                onClick={() => {
-                  if (hardware || collective) {
-                    latest.current.fixedStep = index;
-                    setMode(index);
-                    seek(0);
-                    setPlaying(true);
-                  } else seek(journey ? REQUEST_JOURNEY_STARTS[index]! : index * SCENE_STEP_SECONDS);
-                }}
-              >
-                {!hardware && !collective && <span>{String(index + 1).padStart(2, "0")}</span>}
-                {item.label}
-              </button>
-            ))}
-          </nav>
-        )}
-        <div className="wiki-scene-player">
-          <button
-            type="button"
-            className="wiki-scene-play"
-            disabled={status !== "ready"}
-            onClick={(event) => {
-              if (position.current >= total) seek(0, true);
-              if (!playing) {
-                touchCanvasSlot(slotIdRef.current);
-                event.currentTarget
-                  .closest(journey ? ".wiki-scene-workbench" : ".wiki-scene-player")
-                  ?.scrollIntoView({ block: "start", behavior: "instant" });
-              } else {
-                setTime(position.current);
-              }
-              setPlaying(!playing);
-            }}
-          >
-            {playing ? <Pause size={14} /> : <Play size={14} />}
-            {playing ? "暂停" : time >= total ? "重新播放" : "连续播放"}
-          </button>
-          <input
-            ref={rangeRef}
-            type="range"
-            min={0}
-            max={total}
-            step={0.05}
-            defaultValue={time}
-            aria-label="图解播放进度"
-            aria-valuetext={`${current.label}，${Math.round(progress * 100)}%`}
-            onChange={(event) => seek(Number(event.target.value))}
-            onPointerUp={() => setTime(position.current)}
-            onBlur={() => setTime(position.current)}
-          />
-          <span ref={timeTextRef} className="wiki-scene-time">
-            {Math.floor(time)} / {total}s
-          </span>
-          <select
-            aria-label="播放速度"
-            value={speed}
-            onChange={(event) => setSpeed(Number(event.target.value))}
-          >
-            <option value={0.5}>0.5×</option>
-            <option value={1}>1×</option>
-            <option value={2}>2×</option>
-          </select>
-          {(mechanism || hardware || inference || collective) && (
-            <button
-              type="button"
-              className="wiki-scene-expand"
-              aria-label={expanded ? "退出放大观看" : "放大观看图解"}
-              onClick={() => {
-                if (expanded) {
-                  setExpanded(false);
-                } else {
-                  const figure = workbench.current?.closest("figure");
-                  if (figure) figure.style.minHeight = `${figure.offsetHeight}px`;
-                  setExpanded(true);
-                }
-              }}
-            >
-              {expanded ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
-              {expanded ? "退出放大" : "放大观看"}
+      {isDockedHere && dockStage?.stageHost ? (
+        <>
+          <div className="wiki-scene-docked-stub" data-testid={`scene-docked-stub-${anchor}`}>
+            <span className="wiki-scene-docked-stub-label">
+              <PanelRight size={13} aria-hidden="true" />
+              <span>交互 3D 实验台已在右侧分屏运行</span>
+            </span>
+            <button type="button" className="wiki-scene-dock" onClick={() => dockStage.undock()}>
+              <span>收回正文</span>
+              <kbd className="wiki-kbd-chip">⌘\</kbd>
             </button>
+          </div>
+          {createPortal(
+            <div
+              className="wiki-scene is-docked-portal"
+              data-ready={status === "ready"}
+              data-playing={playing && status === "ready"}
+              data-kind={id}
+              data-cache={cache || undefined}
+              data-journey={journey || undefined}
+              data-spatial={spatial || undefined}
+              data-matmul={(spatial && section === 1) || undefined}
+              data-residual={residual || undefined}
+            >
+              {workbenchNode}
+            </div>,
+            dockStage.stageHost,
           )}
-        </div>
-        {cue && (
-          <div className="wiki-mechanism-live">
-            <strong>
-              <StableSceneText text={cue.title} alternatives={textSizes.cueTitle} />
-            </strong>
-            <span>
-              <StableSceneText text={cue.detail} alternatives={textSizes.cueDetail} />
-            </span>
-          </div>
-        )}
-        {hardware && (
-          <section className="wiki-hardware-live" aria-label="当前动作与原因">
-            <strong>
-              <StableSceneText text={teaching.title} alternatives={textSizes.title} />
-            </strong>
-            <span>
-              <StableSceneText text={teaching.detail} alternatives={textSizes.detail} />
-            </span>
-          </section>
-        )}
-        <div className="wiki-scene-layout">
-          <div className="wiki-scene-visual">
-            {id === "parallel-strategy" && (
-              <aside className="wiki-scene-legend" aria-label="权重与数据图例">
-                <span className="weight">权重 · 留在显存</span>
-                <span className="activation">token 输入</span>
-                <span className="result">计算结果</span>
-                {step === 2 && <small>一串小格 = 一份向量 · 一组三层 = 一位专家</small>}
-              </aside>
-            )}
-            <div className="wiki-scene-canvas-viewport" tabIndex={mechanism ? 0 : undefined}>
-              {/* biome-ignore lint/a11y/useSemanticElements: this group contains spatial controls rather than form fields. */}
-              <div
-                ref={host}
-                className="wiki-scene-canvas"
-                role="group"
-                style={
-                  inference || collective
-                    ? { background: "var(--scene-paper)", color: "var(--scene-ink)" }
-                    : undefined
-                }
-                aria-label={
-                  inference && step === 7
-                    ? "多请求调度时间轴"
-                    : inference && step === 5
-                      ? "W8A8 逐通道量化与双系数还原交互图"
-                      : `${lesson.title} 可拖动旋转的三维图`
-                }
-              />
-            </div>
-            {status !== "ready" && (
-              <div className="wiki-scene-loading" role="status">
-                <span>{status === "error" ? "图解暂未载入，步骤讲解仍可阅读。" : "正在准备交互图解…"}</span>
-                {status === "error" && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      // Browsers cache rejected ES module imports until the document reloads.
-                      if (reloadModule) {
-                        location.reload();
-                        return;
-                      }
-                      setStatus("loading");
-                      setAttempt(attempt + 1);
-                    }}
-                  >
-                    重新加载
-                  </button>
-                )}
-              </div>
-            )}
-            <div className="wiki-scene-tools">
-              <span>
-                {inference && step === 7
-                  ? "按调度步观察 · 等宽格不表示等长耗时"
-                  : inference && step === 5
-                    ? "点击图中阶段卡片或任意通道 · 逐步核对量化、宽累加与双系数还原"
-                    : inference || collective
-                      ? inference && section === 1
-                        ? "拖动旋转 · 同一张 NPU，同一处缓存"
-                        : inference && section === 3
-                          ? "拖动旋转 · 点击晶粒缓冲或 GM 槽位跳步 · 直接观察核外 GM 与片上 AIC / AIV 往返"
-                          : "上方看卡内数据与收发 · 下方展开同一份内容 · 可拖动旋转"
-                      : hardware
-                        ? step === 2
-                          ? `源卡 ${rank} · 点卡号换源卡 · 全程自动播放`
-                          : `选中卡 ${rank} · 点卡号查看常驻权重`
-                        : id === "token-flow"
-                          ? "拖动轻转视角 · 当前步骤从所属模块展开"
-                          : mechanism && section === 7
-                            ? "拖动旋转 · 点击 NPU 卡或下方矩阵跳步 · 梅紫弧为跨机 RDMA，靛蓝弧为机内 HCCS"
-                            : spatial && (section === 1 || section === 2)
-                              ? "拖动旋转 · 点输出或选择通道，追踪计算关系"
-                              : "拖动旋转 · 观察数据形状与计算结果"}
-              </span>
-              <button
-                hidden={inference && (step === 5 || step === 7)}
-                type="button"
-                onClick={() => view.current?.reset()}
-                aria-label="复位图解视角"
-              >
-                <RotateCcw size={13} />
-                复位
-              </button>
-            </div>
-          </div>
-          <div
-            className="wiki-scene-explanation"
-            style={{
-              background: "var(--scene-paper)",
-              color: "var(--scene-ink)",
-              borderColor: "var(--scene-line)",
-            }}
-          >
-            {collective && (
-              <CollectiveReadout
-                kind={step}
-                progress={progress}
-                onSeek={(p) => {
-                  setPlaying(false);
-                  seek(p * total);
-                }}
-              />
-            )}
-            {inference && (
-              <InferenceReadout
-                kind={step}
-                progress={progress}
-                onSeek={(p) => {
-                  setPlaying(false);
-                  seek(p * total);
-                }}
-              />
-            )}
-            {hardware && (
-              <section className="wiki-hardware-current" aria-label="当前步骤讲解">
-                <strong className="wiki-hardware-current-title">{teaching.title}</strong>
-                <p className="wiki-hardware-current-detail">{teaching.detail}</p>
-              </section>
-            )}
-            {hardware && (
-              <HardwareReadout
-                step={step}
-                rank={rank}
-                progress={progress}
-                onSeek={(seconds) => {
-                  setPlaying(false);
-                  seek(seconds);
-                }}
-              />
-            )}
-            {guide && cue && (
-              <>
-                <nav className="wiki-mechanism-chapters" aria-label="并行图解阶段">
-                  {mechanismChapters(step).map((chapter, i) => (
-                    <button
-                      key={chapter.label}
-                      type="button"
-                      aria-pressed={i === cue.chapter}
-                      onClick={() => {
-                        setPlaying(false);
-                        seek(chapter.start + 0.001);
-                      }}
-                    >
-                      <span>{i + 1}</span>
-                      {chapter.label}
-                    </button>
-                  ))}
-                </nav>
-                {step === 1 ? (
-                  <SPReadout progress={progress} />
-                ) : step >= 2 && step <= 4 ? (
-                  <CPReadout kind={step} progress={progress} />
-                ) : (
-                  <aside className="wiki-mechanism-object" aria-label="先认清图中对象">
-                    <strong>这张图在分什么</strong>
-                    <p>{guide.object}</p>
-                    <dl>
-                      <div>
-                        <dt>留在卡里</dt>
-                        <dd>{guide.fixed}</dd>
-                      </div>
-                      <div>
-                        <dt>跨卡传递</dt>
-                        <dd>{guide.moving}</dd>
-                      </div>
-                    </dl>
-                  </aside>
-                )}
-              </>
-            )}
-            {hardware && (
-              <div className="wiki-scene-resident-summary">
-                <strong>权重：训练好的模型参数</strong>
-                <span>加载后留在卡的显存中，供不同 token 反复使用。</span>
-                {step === 2 && (
-                  <span>16 张卡都有权重。每卡存有本层的 18 位专家，当前未选中的专家也留在显存中。</span>
-                )}
-                <span>{step === 2 ? "每卡 18 位专家 × 3 套权重" : "每组 W0–W7 · 每卡一片"}</span>
-                {step === 2 && (
-                  <span>本次只用 8 位专家（6 张卡）；“选 0/18”表示 18 位中本次选中 0 位，权重仍在。</span>
-                )}
-              </div>
-            )}
-            <span className="wiki-compute-step" hidden={mechanism || hardware || inference || collective}>
-              {journey && <span className="wiki-request-current">{current.label} · </span>}
-              {String(
-                spatial && section === 2 ? (phase === 0 ? 1 : phase === 3 ? 3 : 2) : phase + 1,
-              ).padStart(2, "0")}{" "}
-              / {hardware ? (step === 1 ? "08" : "06") : spatial && section === 2 ? "03" : "04"} ·{" "}
-              {spatial && section === 2 ? "当前结构区" : "当前步骤"}
-            </span>
-            {section === undefined && !collective && (
-              <span className="wiki-scene-count">
-                {String(step + 1).padStart(2, "0")} / {String(lesson.steps.length).padStart(2, "0")}
-              </span>
-            )}
-            <h4 data-phase={phase} hidden={hardware || inference || collective}>
-              <StableSceneText
-                text={cue?.title ?? teaching.title}
-                alternatives={cue ? textSizes.cueTitle : textSizes.title}
-              />
-            </h4>
-            {cue && (
-              <p className="wiki-mechanism-action">
-                <StableSceneText text={cue.detail} alternatives={textSizes.cueDetail} />
-              </p>
-            )}
-            {request && <RequestReadout state={request} />}
-            {spatial && <div ref={readingHost} className="wiki-compute-reading" />}
-            {(spatial || mechanism) && teaching ? (
-              <details className="wiki-compute-reference" open={status === "error" ? true : undefined}>
-                <summary>{mechanism ? "数值、编号与实现说明" : "计算规则与维度"}</summary>
-                {mechanism && (
-                  <>
-                    <strong>{MECHANISM_READING_KEYS[step]!.sample}</strong>
-                    <p>
-                      {MECHANISM_READING_KEYS[step]!.meaning} {MECHANISM_READING_KEYS[step]!.labels}
-                    </p>
-                  </>
-                )}
-                <div className="wiki-scene-equation" data-testid="scene-equation">
-                  <StableSceneText text={teaching.equation} alternatives={textSizes.equation} />
-                </div>
-                <p>{teaching.detail}</p>
-                {mechanism && <p>{MECHANISM_READING_KEYS[step]!.example}</p>}
-                <div className="wiki-scene-shape">{current.shape}</div>
-              </details>
-            ) : (
-              teaching &&
-              !inference &&
-              !collective && (
-                <div className="wiki-scene-equation" data-testid="scene-equation">
-                  <StableSceneText text={teaching.equation} alternatives={textSizes.equation} />
-                </div>
-              )
-            )}
-            {!spatial && !mechanism && !hardware && !inference && !collective && (
-              <p>
-                <StableSceneText text={teaching?.detail ?? current.text} alternatives={textSizes.detail} />
-              </p>
-            )}
-            {guide && (
-              <p className="wiki-mechanism-outcome">
-                <strong>这样分工得到什么</strong>
-                {guide.outcome}
-              </p>
-            )}
-            {residual && (
-              <p className="wiki-residual-example-note">
-                本图每路为一个 token 的完整四通道示例向量；实际每路宽 4096。这里示意四路已不同的某层，第 0
-                层入口的四路是同一词向量的副本。 pre、comb、post 为给定教学系数；实际由入口计算。γ = 1，忽略
-                ε。
-              </p>
-            )}
-            {hardware && (
-              <details className="wiki-compute-reference wiki-scene-hardware-reference">
-                <summary>本卡权重与部署</summary>
-                <p>{current.text}</p>
-                {id === "parallel-strategy" && (
-                  <section
-                    className="wiki-scene-routing wiki-scene-residency"
-                    aria-label={`rank ${rank} 的常驻权重`}
-                  >
-                    <strong>卡{rank} 存的权重</strong>
-                    <span>
-                      {step === 2
-                        ? `E${rank * 18}–E${rank * 18 + 17} · 18 位完整专家 / MoE 层 · 每位 3 个矩阵`
-                        : `W${rank % 8} · ${TP_DOWN_WEIGHT.input / TP_DOWN_WEIGHT.shards} × ${TP_DOWN_WEIGHT.output} · 完整 W_down 的 1/8`}
-                    </span>
-                    <small>
-                      {step === 2
-                        ? "每位专家的 gate / up / down 权重共 24 MiB；18 位共 432 MiB（INT8 矩阵，不含缩放系数）。"
-                        : `输入维 ${(rank % 8) * (TP_DOWN_WEIGHT.input / TP_DOWN_WEIGHT.shards)}–${((rank % 8) + 1) * (TP_DOWN_WEIGHT.input / TP_DOWN_WEIGHT.shards) - 1}；卡${rank < 8 ? rank + 8 : rank - 8} 持有相同分片。每片 6 MiB（INT8 矩阵，不含缩放系数）。`}
-                    </small>
-                  </section>
-                )}
-                {id === "parallel-strategy" && step === 2 && (
-                  <div className="wiki-scene-routing">
-                    <strong>本次路由示意 · 源卡 {rank}</strong>
-                    <span>
-                      {expertAssignments(rank)
-                        .map((item) => `E${item.expert} → 卡${item.rank}`)
-                        .join("　")}
-                    </span>
-                  </div>
-                )}
-              </details>
-            )}
-            {!spatial && <div className="wiki-scene-shape">{current.shape}</div>}
-            {section === undefined && !hardware && !journey && !collective && (
-              <div className="wiki-scene-paging">
-                <button
-                  type="button"
-                  disabled={step === 0}
-                  onClick={() => seek((step - 1) * SCENE_STEP_SECONDS)}
-                  aria-label="上一步"
-                >
-                  <ArrowLeft size={16} />
-                </button>
-                <button
-                  type="button"
-                  disabled={step === lesson.steps.length - 1}
-                  onClick={() => seek((step + 1) * SCENE_STEP_SECONDS)}
-                >
-                  下一步
-                  <ArrowRight size={16} />
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
+        </>
+      ) : (
+        workbenchNode
+      )}
       <p className="wiki-scene-note">
         {id === "model-compute"
           ? section === 2

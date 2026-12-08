@@ -157,6 +157,6 @@ export function hardwareDiagram(host, { level, model, spec, selected }, onPick) 
     ];
     note = '连线仅表示功能协作关系，不声称未经核验的板内走线拓扑。点击框体或三维部件可独立观察。';
   }
-  const selId = level === 4 ? 'level:4' : selected ? `kind:${selected.kind}` : null;
+  const selId = level < 2 ? `level:${level}` : level === 4 ? 'level:4' : selected ? `kind:${selected.kind}` : null;
   drawDiagram(host, { title, note, nodes, edges, height, selected: selId ? { id: selId } : null, onPick });
 }

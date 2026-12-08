@@ -1,13 +1,10 @@
 /**
- * 本页目录（2026-09-27 定稿，方案 A）：长页（H2 ≥ 4）跳着看，短页不渲染。
- *
- * 宽屏：正文右侧 sticky 导航；放不下时（容器查询，见 wiki.css）退成右下角「本页目录」按钮 + 浮层。
+ * 本页目录：长页（H2 ≥ 4）在正文右侧提供 sticky 大纲导航，短页不渲染。
  *
  * 标题和 id 从渲染好的正文里读：id 只由 anchors.ts 生成一次，这里不再算第二遍。
  * 跳转走和正文锚点链接同一条路：改 hash，由阅读页的 hash 副作用滚过去。
  */
-import { ListTree } from "lucide-react";
-import { type KeyboardEvent, type RefObject, useCallback, useEffect, useId, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router";
 import { fragmentId } from "../../content/wiki/anchors";
 
@@ -117,127 +114,12 @@ function TocList({ pageId, pathname, headings, active, scrollTo, onPick }: ListP
   );
 }
 
-/** 浮层的开关：Esc 关并把焦点还给按钮，点外面关，打开时焦点落到当前小节 */
-function usePopover(button: RefObject<HTMLButtonElement | null>, pop: RefObject<HTMLElement | null>) {
-  const [open, setOpen] = useState(false);
-  const close = useCallback(
-    (restoreFocus: boolean) => {
-      setOpen(false);
-      if (restoreFocus) button.current?.focus();
-    },
-    [button],
-  );
-  useEffect(() => {
-    if (!open) return;
-    const target =
-      pop.current?.querySelector<HTMLElement>("[aria-current]") ?? pop.current?.querySelector("a");
-    target?.focus();
-    const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key === "Escape") close(true);
-    };
-    const onDown = (e: PointerEvent) => {
-      const t = e.target as Node;
-      if (!pop.current?.contains(t) && !button.current?.contains(t)) close(false);
-    };
-    document.addEventListener("keydown", onKey);
-    document.addEventListener("pointerdown", onDown);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.removeEventListener("pointerdown", onDown);
-    };
-  }, [open, close, pop, button]);
-  return { open, setOpen, close };
-}
-
-/** 浮层里上下方向键在条目间移动，Home/End 到头尾 */
-function onListKeys(e: KeyboardEvent<HTMLElement>) {
-  const links = [...e.currentTarget.querySelectorAll<HTMLElement>("a")];
-  const i = links.indexOf(document.activeElement as HTMLElement);
-  const next =
-    e.key === "ArrowDown"
-      ? links[Math.min(i + 1, links.length - 1)]
-      : e.key === "ArrowUp"
-        ? links[Math.max(i - 1, 0)]
-        : e.key === "Home"
-          ? links[0]
-          : e.key === "End"
-            ? links[links.length - 1]
-            : undefined;
-  if (!next) return;
-  e.preventDefault();
-  next.focus();
-}
-
 type Props = {
   pageId: string;
   pathname?: string;
   headings: PageHeading[];
   scrollTo: (hash: string) => void;
 };
-
-function Popover({
-  id,
-  popRef,
-  list,
-  onClose,
-  className,
-}: {
-  id: string;
-  popRef: RefObject<HTMLElement | null>;
-  list: Omit<ListProps, "onPick">;
-  onClose: () => void;
-  className: string;
-}) {
-  const count = list.headings.filter((h) => h.level === 2).length;
-  return (
-    <nav
-      id={id}
-      ref={popRef}
-      className={`wiki-pagetoc-pop ${className}`}
-      aria-label="本页目录"
-      data-testid="pagetoc-pop"
-      onKeyDown={onListKeys}
-    >
-      <div className="wiki-pagetoc-title">
-        本页目录 <small className="wiki-pagetoc-count num">{count} 节</small>
-      </div>
-      <TocList {...list} onPick={onClose} />
-    </nav>
-  );
-}
-
-/** 放不下右侧导航时：右下角按钮，叠在「问知识库」上方（桌面上是按钮道里的圆形图标，见 wiki.css） */
-export function PageTocFab(props: Props) {
-  const id = useId();
-  const button = useRef<HTMLButtonElement>(null);
-  const pop = useRef<HTMLElement>(null);
-  const { open, setOpen, close } = usePopover(button, pop);
-  const active = useActiveHeading(props.headings);
-  return (
-    <div className="wiki-pagetoc-float" data-testid="pagetoc-fab">
-      <button
-        ref={button}
-        type="button"
-        className="wiki-pagetoc-fab"
-        aria-expanded={open}
-        aria-controls={id}
-        title="本页目录"
-        onClick={() => setOpen((o) => !o)}
-      >
-        <ListTree size={14} aria-hidden="true" /> <span className="wiki-fab-label">本页目录</span>
-      </button>
-      {open && (
-        <Popover
-          id={id}
-          popRef={pop}
-          className="is-float"
-          list={{ ...props, active }}
-          onClose={() => close(false)}
-        />
-      )}
-    </div>
-  );
-}
 
 /** 宽屏：正文右侧 sticky 导航 */
 export function PageTocSide(props: Props) {

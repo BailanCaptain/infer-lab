@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 test("手机首页文字不小于 10px，操作文字不小于 12px", async ({ page }) => {
   await page.setViewportSize({ width: 359, height: 646 });
   await page.goto("/#/wiki");
-  for (const selector of [".city-eyebrow", ".city-footer", ".reader-topic p"]) {
+  for (const selector of [".home-cover-kicker", ".home-metric-lbl", ".home-ledger-title"]) {
     expect(
       await page
         .locator(selector)
@@ -24,7 +24,12 @@ test("手机首页文字不小于 10px，操作文字不小于 12px", async ({ p
 test("主章节导航与正文说明保持可读对比度", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto("/#/chapters");
-  for (const selector of [".city-description", ".city-footer", ".reader-topic > p", ".wiki-start-link"]) {
+  for (const selector of [
+    ".home-cover-thesis",
+    ".home-cover-subtitle",
+    ".home-ledger-title",
+    ".wiki-start-link",
+  ]) {
     const contrast = await page
       .locator(selector)
       .first()

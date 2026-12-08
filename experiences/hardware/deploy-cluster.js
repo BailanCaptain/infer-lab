@@ -871,7 +871,7 @@ export function createDeployMacroController(ctx) {
         };
         labelsHost.append(tag);
         entryRef.tagEl = tag;
-        entryRef.tickEl = makeTickEl(linesSvg, role === 'prefill' ? '#286151' : '#4c65b6');
+        entryRef.tickEl = makeTickEl(linesSvg, role === 'prefill' ? '#0B877D' : '#3658D8');
 
         // HBM comparison callout anchored cleanly below/front of the representative column
         const colBadge = document.createElement('div');

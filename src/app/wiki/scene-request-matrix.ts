@@ -5,7 +5,6 @@ export const REQUEST_TOKENS = [
   ["帮我", "写", "一封", "邮件"],
   ["解释", "一下", "缓存", "原理"],
 ] as const;
-export const MATRIX_ROWS = 4;
 export const MATRIX_CHANNELS = 6;
 export const EP_FOCUS_ROW = 2;
 export const requestIds = (owner: number) => REQUEST_TOKENS[owner]!.map((_, row) => 101 + owner * 100 + row);

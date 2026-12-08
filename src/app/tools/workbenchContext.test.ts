@@ -69,29 +69,59 @@ describe("workbenchContext: universal paste classifier, command derivation & sha
     expect(logPrefixed.context.epEnabled).toBe(true);
     expect(logPrefixed.context.modelKind).toBe("moe");
 
-    const unmapped = deriveKnobContextFromCommand(
-      "vllm serve /models/Qwen3-8B -tp 6 -pp 8",
+    // Arbitrary positive TP/PP/DP/EP integers (e.g. TP=6, PP=8, DP=3) propagate losslessly without union truncation
+    const arbitrary = deriveKnobContextFromCommand(
+      "vllm serve /models/Qwen3-30B-A3B -tp 6 -pp 8 -dp 3 --enable-expert-parallel",
       BASELINE_KNOB_CONTEXT,
     );
-    expect(unmapped.context.tpSize).toBe(1);
-    expect(unmapped.unmappedNotes.length).toBe(2);
-    expect(unmapped.unmappedNotes.join(" ")).toContain("TP=6");
-    expect(unmapped.unmappedNotes.join(" ")).toContain("PP=8");
+    expect(arbitrary.context.tpSize).toBe(6);
+    expect(arbitrary.context.ppSize).toBe(8);
+    expect(arbitrary.context.dpSize).toBe(3);
+    expect(arbitrary.topology).toEqual({ tpSize: 6, ppSize: 8, dpSize: 3, epSize: 18 });
+    expect(arbitrary.unmappedNotes).toEqual([]);
+    expect(arbitrary.derivedLabels).toContain("TP=6");
+    expect(arbitrary.derivedLabels).toContain("PP=8");
+    expect(arbitrary.derivedLabels).toContain("DP=3");
   });
 
-  it("maps shared workbench env across tabs and flags unmapped TP when jumping to knobs", () => {
+  it("backs shared workbench env with Zustand and preserves arbitrary positive TP/PP/DP/EP across tabs", () => {
     const store = createSharedWorkbenchEnvStore();
     store.update({ cardId: "a3-die64g", version: "main", modelPresetId: "qwen3-30b-a3b", tpSize: 4 });
     expect(store.getState().hardwareFamily).toBe("A3");
+    expect(store.store.getState().env.tpSize).toBe(4);
 
     const toKnobs = buildSharedTabParams("knobs", store.getState());
     expect(toKnobs.params).toEqual({ ver: "main", soc: "A3", model: "moe", tp: "4" });
     expect(toKnobs.unmappedNote).toBeNull();
 
-    store.update({ tpSize: 6 });
-    const unmappedKnobs = buildSharedTabParams("knobs", store.getState());
-    expect(unmappedKnobs.params.tp).toBeUndefined();
-    expect(unmappedKnobs.unmappedNote).toContain("TP=6");
+    // Arbitrary valid positive integers (TP=6, PP=8, DP=3, EP=18) pass losslessly across calculator & knobs
+    store.update({ tpSize: 6, ppSize: 8, dpSize: 3, epSize: 18 });
+    const arbitraryKnobs = buildSharedTabParams("knobs", store.getState());
+    expect(arbitraryKnobs.params).toEqual({
+      ver: "main",
+      soc: "A3",
+      model: "moe",
+      tp: "6",
+      pp: "8",
+      dp: "3",
+      ep: "18",
+    });
+    expect(arbitraryKnobs.unmappedNote).toBeNull();
+
+    const arbitraryCalc = buildSharedTabParams("calculator", store.getState());
+    expect(arbitraryCalc.params).toEqual({
+      card: "a3-die64g",
+      preset: "qwen3-30b-a3b",
+      tp: "6",
+      pp: "8",
+      dp: "3",
+      ep: "18",
+    });
+
+    // Invalid non-positive numbers are safely rejected without corrupting existing state
+    store.update({ tpSize: 0, ppSize: -2 });
+    expect(store.getState().tpSize).toBe(6);
+    expect(store.getState().ppSize).toBe(8);
 
     // Mirror updates do not bump userEditSeq; explicit applyUserEnvChange tracks seq and touchedKeys
     expect(store.getLastUserPatch().seq).toBe(0);

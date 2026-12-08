@@ -1,61 +1,6 @@
 /* ==========================================================================
-   ConfigDoctorView Dedicated Stylesheet (Phase 2 Wave 2)
-   Scoped strictly to ConfigDoctorView; desktop 46%/54% split ONLY in .wt-root-full.
+   ConfigDoctorView — Station ②-A Geometry & Prescription CLI Diff
    ========================================================================== */
-
-/* ---------- Compact Header & Single-Row Command Deck ---------- */
-
-.wt-doc-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 12px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--color-line);
-}
-
-.wt-doc-header-title-group {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.wt-doc-header-title-group .wt-doc-inline-label {
-  white-space: normal;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.wt-doc-header-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-
-.wt-doc-deck {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 10px;
-  padding: 8px 10px;
-  border-radius: var(--radius-card);
-  border: 1px solid var(--color-line);
-  background: var(--color-canvas);
-}
-
-.wt-doc-deck-left,
-.wt-doc-deck-right {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 8px;
-  min-width: 0;
-}
 
 .wt-doc-inline-field {
   display: inline-flex;
@@ -65,678 +10,163 @@
   max-width: 100%;
 }
 
-.wt-doc-inline-label {
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--color-ink-2);
-  white-space: nowrap;
-}
-
 .wt-doc-select {
-  height: 32px;
-  padding: 0 9px;
-  border-radius: var(--radius-field);
-  border: 1px solid var(--color-line-strong);
-  background: var(--color-surface-elevated);
-  color: var(--color-ink);
-  font-family: var(--font-sans);
-  font-size: 12.5px;
+  height: 28px;
+  padding: 0 8px;
+  font-size: 12px;
   font-weight: 600;
   max-width: 100%;
-  cursor: pointer;
 }
 
 .wt-doc-preset-select {
-  max-width: 260px;
+  max-width: 240px;
   text-overflow: ellipsis;
 }
-
-.wt-doc-compact-btn {
-  appearance: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 32px;
-  padding: 0 10px;
-  border-radius: var(--radius-field);
-  border: 1px solid var(--color-line-strong);
-  background: var(--color-surface-elevated);
-  color: var(--color-ink);
-  font-family: var(--font-sans);
-  font-size: 12.5px;
-  font-weight: 600;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: none;
-}
-
-.wt-doc-compact-btn:hover {
-  border-color: var(--color-accent);
-  background: var(--color-accent-soft);
-  color: var(--color-accent-hover);
-}
-
-.wt-doc-compact-btn.is-primary {
-  border-color: var(--color-accent-hover);
-  background: var(--color-accent);
-  color: var(--color-ink-inverse);
-}
-
-.wt-doc-compact-btn.is-primary:hover {
-  background: var(--color-accent-hover);
-  color: var(--color-ink-inverse);
-}
-
-/* Inline secondary options (<details data-testid="doctor-secondary-options">) */
 
 .wt-doc-adv-popover {
   position: relative;
   display: inline-block;
-}
 
-.wt-doc-adv-summary {
-  list-style: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 32px;
-  padding: 0 10px;
-  border-radius: var(--radius-field);
-  border: 1px solid var(--color-line-strong);
-  background: var(--color-surface-elevated);
-  color: var(--color-ink-2);
-  font-size: 12.5px;
-  font-weight: 600;
-  white-space: nowrap;
-  cursor: pointer;
-  user-select: none;
-}
-
-.wt-doc-adv-summary::-webkit-details-marker {
-  display: none;
-}
-
-.wt-doc-adv-summary:hover,
-.wt-doc-adv-popover[open] > .wt-doc-adv-summary {
-  border-color: var(--color-accent);
-  background: var(--color-accent-soft);
-  color: var(--color-accent-hover);
+  &[open] > .wt-doc-adv-summary,
+  & > .wt-doc-adv-summary:hover {
+    border-color: var(--color-accent);
+    background: var(--color-accent-soft);
+    color: var(--color-accent-hover);
+  }
 }
 
 .wt-doc-adv-badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: var(--color-accent);
-  color: var(--color-ink-inverse);
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
-  font-size: 11px;
-  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid var(--tab-active-border);
+  background: var(--tab-active-bg);
+  color: var(--tab-active-ink);
+  box-shadow: var(--tab-active-shadow);
+  font: 700 10.5px var(--font-mono);
 }
 
 .wt-doc-adv-panel {
   margin-top: 6px;
   padding: 10px 12px;
-  border-radius: var(--radius-card);
-  border: 1px solid color-mix(in srgb, var(--color-accent) 42%, var(--color-line));
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-line-strong);
   background: var(--color-surface-elevated);
   box-shadow: var(--shadow-floating);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px 14px;
+  gap: 8px 12px;
 }
-
-.wt-root-full .wt-doc-adv-panel {
-  position: absolute;
-  left: 0;
-  top: 100%;
-  z-index: 30;
-  min-width: 340px;
-  max-width: min(520px, calc(100vw - 40px));
-}
-
-/* ---------- 46% / 54% Desktop Split (Standalone .wt-root-full ONLY) ---------- */
 
 .wt-doc-split {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  min-width: 0;
-}
-
-.wt-root-full .wt-doc-split {
-  display: grid;
-  grid-template-columns: minmax(0, 46%) minmax(0, 54%);
-  gap: 14px;
-  align-items: start;
-}
-
-.wt-doc-workbench {
-  display: flex;
-  flex-direction: column;
   gap: 10px;
   min-width: 0;
 }
 
-.wt-doc-rail {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  min-width: 0;
-}
-
-.wt-root-full .wt-doc-rail {
-  position: sticky;
-  top: 16px;
-  align-self: start;
-}
-
-/* ---------- Left Column: Editors, PD Swap & Live Parse Strip ---------- */
-
-.wt-doc-editor-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  min-width: 0;
-}
-
-.wt-doc-editor-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
+@media (min-width: 1100px) {
+  .wt-root-full .wt-doc-adv-panel {
+    position: absolute;
+    left: 0;
+    top: 100%;
+    z-index: 30;
+    min-width: 340px;
+    max-width: min(520px, calc(100vw - 40px));
+  }
+  .wt-root-full .wt-doc-split {
+    display: grid;
+    grid-template-columns: minmax(0, 45%) minmax(0, 55%);
+    gap: 0;
+    align-items: stretch;
+    border-bottom: 1px solid var(--color-line);
+  }
+  .wt-root-full .wt-doc-findings-scroll {
+    max-height: 600px;
+    overflow-y: auto;
+    padding-right: 3px;
+  }
 }
 
 .wt-doc-textarea {
-  min-height: 230px;
+  min-height: 310px;
 }
 
 .wt-doc-textarea-pd {
-  min-height: 155px;
+  min-height: 175px;
 }
 
-.wt-doc-parse-strip {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  padding: 9px 11px;
-  border-radius: var(--radius-field);
-  border: 1px solid var(--color-line);
-  background: var(--color-canvas);
-  font-size: 12.5px;
-}
-
-.wt-doc-parse-chips {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 5px 6px;
-}
-
-.wt-doc-parse-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 8px;
-  border-radius: 999px;
-  border: 1px solid var(--color-line);
-  background: var(--color-surface-elevated);
-  color: var(--color-ink);
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
-  font-size: 11.5px;
-  font-weight: 600;
-}
-
-.wt-doc-parse-chip.is-warn {
-  border-color: color-mix(in oklab, var(--color-weight) 45%, var(--color-line));
-  background: var(--color-weight-soft);
-  color: var(--color-weight-ink);
-}
-
-.wt-doc-parse-chip.is-info {
-  border-color: color-mix(in oklab, var(--color-accent) 40%, var(--color-line));
-  background: var(--color-accent-soft);
-  color: var(--color-accent-hover);
-}
-
-.wt-doc-parse-degrade-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px 8px;
-  padding-top: 6px;
-  border-top: 1px dashed var(--color-line);
-  color: var(--color-ink-2);
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-.wt-doc-autosplit-banner {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 9px 12px;
-  border-radius: var(--radius-field);
-  border: 1px solid color-mix(in srgb, var(--color-accent) 50%, var(--color-line));
-  background: var(--color-accent-soft);
-  color: var(--color-accent-hover);
-  font-size: 12.5px;
-  font-weight: 600;
-}
-
-/* ---------- Right Column: Unified Verdict, Filter Pills, Diff Cards & Footer ---------- */
-
-.wt-doc-verdict-card {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 11px 13px;
-  border-radius: var(--radius-card);
-  border: 1px solid var(--color-line);
-  background: var(--color-surface-elevated);
-}
-
-.wt-doc-verdict-card.is-pass {
-  border-color: color-mix(in srgb, var(--color-token) 42%, var(--color-line));
-  background: color-mix(in srgb, var(--color-token-soft) 32%, var(--color-surface-elevated));
-}
-
-.wt-doc-verdict-card.is-blocked {
-  border-color: color-mix(in srgb, var(--color-danger) 45%, var(--color-line));
-  background: color-mix(in srgb, var(--color-danger) 6%, var(--color-surface-elevated));
-}
-
-.wt-doc-verdict-top {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.wt-doc-verdict-tools {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-
-.wt-doc-boundary-line {
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.45;
-  color: var(--color-ink-2);
-}
-
-.wt-doc-filter-pills {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 5px;
-}
-
-.wt-doc-filter-pill {
-  appearance: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  border: 1px solid var(--color-line);
+.wt-doc-parse-strip,
+.wt-doc-actions-footer {
   background: var(--color-surface-sunken);
-  color: var(--color-ink-2);
-  font-family: var(--font-sans);
-  font-variant-numeric: tabular-nums;
   font-size: 12px;
-  font-weight: 700;
-  cursor: pointer;
-  transition: none;
-}
-
-.wt-doc-filter-pill:hover {
-  border-color: var(--color-line-strong);
-  color: var(--color-ink);
-}
-
-.wt-doc-filter-pill.is-error {
-  border-color: color-mix(in oklab, var(--color-danger) 36%, var(--color-line));
-  background: var(--color-danger-soft);
-  color: var(--color-danger-ink);
-}
-
-.wt-doc-filter-pill.is-rewrite {
-  border-color: color-mix(in oklab, var(--color-token) 40%, var(--color-line));
-  background: var(--color-token-soft);
-  color: var(--color-token-ink);
-}
-
-.wt-doc-filter-pill.is-warn {
-  border-color: color-mix(in oklab, var(--color-weight) 42%, var(--color-line));
-  background: var(--color-weight-soft);
-  color: var(--color-weight-ink);
-}
-
-.wt-doc-filter-pill.is-unknown {
-  border-color: var(--color-line-strong);
-  background: var(--color-surface-sunken);
-  color: var(--color-ink-2);
-}
-
-.wt-doc-filter-pill.is-active {
-  border-color: var(--color-accent-hover);
-  background: var(--color-accent);
-  color: var(--color-ink-inverse);
-}
-
-.wt-doc-diff-card {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 11px 13px;
-  border-radius: var(--radius-card);
-  border: 1px solid color-mix(in srgb, var(--color-accent) 45%, var(--color-line));
-  background: color-mix(in srgb, var(--color-accent-soft) 45%, var(--color-surface-elevated));
-}
-
-.wt-doc-diff-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.wt-doc-diff-title {
-  margin: 0;
-  font-size: 13.5px;
-  font-weight: 800;
-  color: var(--color-ink);
-}
-
-.wt-doc-diff-changes {
-  margin: 0;
-  padding-left: 18px;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  font-size: 12.5px;
-  color: var(--color-ink);
-}
-
-.wt-doc-diff-note {
-  margin: 0;
-  font-size: 12px;
-  color: var(--color-ink-2);
-}
-
-.wt-doc-diff-scope-label {
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--color-ink);
-  margin: 2px 0 0;
-}
-
-/* ---------- Inline Prescription CLI Diff (0ms, High-Contrast Porcelain & Basalt) ---------- */
-
-.wt-doc-rx-wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.wt-doc-rx-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px 10px;
-}
-
-.wt-doc-rx-legend {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  font-size: 11.5px;
-  font-weight: 700;
-}
-
-.wt-doc-rx-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 7px;
-  border-radius: 6px;
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
-}
-
-.wt-doc-rx-pill.is-del {
-  border: 1px solid color-mix(in oklab, var(--color-danger) 46%, var(--color-line));
-  background: var(--color-danger-soft);
-  color: var(--color-danger-ink);
-  text-decoration: line-through;
-}
-
-.wt-doc-rx-pill.is-add {
-  border: 1px solid color-mix(in oklab, var(--color-reader-accent) 48%, var(--color-line));
-  background: var(--color-token-soft);
-  color: var(--color-token-ink);
 }
 
 .wt-doc-rx-box {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  margin: 0;
-  padding: 8px 10px;
-  border-radius: var(--radius-field);
-  border: 1px solid var(--color-line-strong);
-  background: var(--color-surface-sunken);
-  color: var(--color-ink);
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
-  font-size: 12.5px;
-  line-height: 1.55;
-  overflow-x: auto;
+  border-color: var(--color-line-strong);
+
+  & .wt-doc-rx-line {
+    display: block;
+    padding: 2px 8px;
+    border-radius: 4px;
+    border-left: 3px solid transparent;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+
+    &.is-del.is-whole {
+      text-decoration: line-through;
+    }
+  }
 }
 
-.wt-doc-rx-line {
-  display: block;
-  padding: 2px 8px;
-  border-radius: 4px;
-  border-left: 3px solid transparent;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.wt-doc-rx-line.is-del {
+:where(.wt-doc-rx-line, .wt-doc-rx-pill).is-del,
+.wt-doc-rx-tok-del {
   border-left-color: var(--color-danger);
   background: var(--color-danger-soft);
   color: var(--color-danger-ink);
 }
 
-.wt-doc-rx-line.is-del.is-whole {
-  text-decoration: line-through;
-}
-
-.wt-doc-rx-line.is-add {
-  border-left-color: var(--color-reader-accent);
+:where(.wt-doc-rx-line, .wt-doc-rx-pill).is-add,
+.wt-doc-rx-tok-add {
+  border-left-color: var(--color-token);
   background: var(--color-token-soft);
   color: var(--color-token-ink);
   font-weight: 600;
 }
 
-.wt-doc-rx-line.is-ctx {
-  color: var(--color-ink-muted);
-}
-
-.wt-doc-rx-tok-del {
-  padding: 0 3px;
-  border-radius: 3px;
-  background: color-mix(in oklab, var(--color-danger) 24%, var(--color-danger-soft));
-  color: var(--color-danger-ink);
+.wt-doc-rx-tok-del,
+.wt-doc-rx-pill.is-del {
   text-decoration: line-through;
-  font-weight: 700;
 }
 
+.wt-doc-rx-tok-del,
 .wt-doc-rx-tok-add {
   padding: 0 3px;
   border-radius: 3px;
-  background: color-mix(in oklab, var(--color-reader-accent) 26%, var(--color-token-soft));
-  color: var(--color-token-ink);
-  text-decoration: none;
   font-weight: 700;
 }
 
-.wt-doc-rx-card {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 11px 13px;
-  border-radius: var(--radius-card);
-  border: 1px solid color-mix(in oklab, var(--color-reader-accent) 44%, var(--color-line));
-  background: var(--color-surface-elevated);
-}
-
-.wt-doc-rx-pairs {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+.wt-doc-rx-line.is-ctx,
+.wt-doc-rx-arrow {
+  color: var(--color-ink-muted);
 }
 
 .wt-doc-rx-pair {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 8px;
-  padding: 7px 9px;
-  border-radius: var(--radius-field);
+  padding: 6px 8px;
+  border-radius: 4px;
   border: 1px solid var(--color-line);
   background: var(--color-surface-sunken);
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
-  font-size: 12px;
-  line-height: 1.5;
+  font: 12px / 1.45 var(--font-mono);
 }
 
-.wt-doc-rx-arrow {
-  color: var(--color-ink-muted);
-  font-weight: 700;
-}
+.wt-root-full > .wt-doc-collapsible {
+  margin: 0 16px 12px;
 
-.wt-doc-findings-scroll {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.wt-root-full .wt-doc-findings-scroll {
-  max-height: 540px;
-  overflow-y: auto;
-  padding-right: 3px;
-}
-
-.wt-doc-actions-footer {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px 12px;
-  border-radius: var(--radius-card);
-  border: 1px solid var(--color-line);
-  background: var(--color-canvas);
-}
-
-.wt-doc-actions-primary,
-.wt-doc-actions-secondary {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 7px;
-}
-
-.wt-doc-actions-secondary {
-  padding-top: 6px;
-  border-top: 1px dashed var(--color-line);
-}
-
-.wt-doc-actions-label {
-  font-size: 11.5px;
-  font-weight: 700;
-  color: var(--color-ink-2);
-  margin-right: 2px;
-}
-
-/* ---------- Below-the-Fold Collapsible Heavy Tables ---------- */
-
-.wt-doc-collapsible {
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-card);
-  background: var(--color-surface-elevated);
-  padding: 10px 14px;
-}
-
-.wt-doc-collapsible-summary {
-  list-style: none;
-  cursor: pointer;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px 12px;
-  user-select: none;
-}
-
-.wt-doc-collapsible-summary::-webkit-details-marker {
-  display: none;
-}
-
-.wt-doc-collapsible-title {
-  font-size: 14px;
-  font-weight: 800;
-  color: var(--color-ink);
-}
-
-.wt-doc-collapsible-summary-meta {
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
-  font-size: 12px;
-  color: var(--color-ink-2);
-}
-
-.wt-doc-collapsible-body {
-  margin-top: 10px;
-}
-
-/* ---------- Responsive Collapse (<= 1099px) ---------- */
-
-@media (max-width: 1099px) {
-  .wt-root-full .wt-doc-split {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .wt-root-full .wt-doc-rail {
-    position: static;
-  }
-
-  .wt-root-full .wt-doc-findings-scroll {
-    max-height: none;
-    overflow: visible;
-    padding-right: 0;
-  }
-
-  .wt-root-full .wt-doc-adv-panel {
-    position: static;
-    min-width: 0;
-    max-width: 100%;
-    box-shadow: none;
+  & .wt-doc-collapsible-body {
+    margin-top: 8px;
   }
 }
 
@@ -745,12 +175,10 @@
     max-width: 100%;
     flex: 1 1 200px;
   }
-
   .wt-doc-textarea {
-    min-height: 170px;
+    min-height: 200px;
   }
-
   .wt-doc-textarea-pd {
-    min-height: 130px;
+    min-height: 140px;
   }
 }

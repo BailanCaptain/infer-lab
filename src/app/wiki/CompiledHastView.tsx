@@ -976,16 +976,50 @@ export interface CompiledHastViewProps {
   root: CompiledNode;
   page: Pick<RegistryEntry, "id" | "sources">;
   onOpenSource?: ((sourceIndex: number, trigger: HTMLElement | null) => void) | undefined;
+  /** Optional inline interactive specimen inserted strictly after the opening prose (never above Paragraph 1). */
+  afterOpeningSlot?: ReactNode | undefined;
+}
+
+/**
+ * Find the root child index right after the opening intro paragraphs (at most 2 paragraphs,
+ * always before the first h2, and never at index 0) so Paragraph 1 always opens above the fold.
+ */
+function findAfterOpeningInsertIndex(children: readonly CompiledNode[] | undefined): number {
+  if (!children || children.length === 0) return -1;
+  let seenParagraphs = 0;
+  let lastLeadIndex = -1;
+  for (let i = 0; i < children.length; i++) {
+    const child = children[i];
+    if (!child || child.type !== "element" || !child.tagName) continue;
+    if (child.tagName === "h2") {
+      if (lastLeadIndex >= 0) return lastLeadIndex + 1;
+      // Allow an initial opening <h2> (e.g. device-memory, tensor-parallel) before counting lead <p> paragraphs.
+      continue;
+    }
+    if (child.tagName === "p") {
+      seenParagraphs += 1;
+      lastLeadIndex = i;
+      if (seenParagraphs >= 2) return i + 1;
+    } else if (seenParagraphs === 0 && (child.tagName === "ul" || child.tagName === "ol")) {
+      lastLeadIndex = i;
+    }
+  }
+  return lastLeadIndex >= 0 ? lastLeadIndex + 1 : -1;
 }
 
 /**
  * 零克隆、零 unified/ReactMarkdown 运行时依赖的只读 HAST 直接渲染器。
  */
-export function CompiledHastView({ root, page, onOpenSource }: CompiledHastViewProps) {
-  const renderChildren = (parent: CompiledNode, filterTableWs: boolean): ReactNode[] => {
+export function CompiledHastView({ root, page, onOpenSource, afterOpeningSlot }: CompiledHastViewProps) {
+  const renderChildren = (parent: CompiledNode, filterTableWs: boolean, insertSlotAt = -1): ReactNode[] => {
     const out: ReactNode[] = [];
     const countsByTag = new Map<string, number>();
-    for (const child of parent.children ?? []) {
+    const list = parent.children ?? [];
+    for (let idx = 0; idx < list.length; idx++) {
+      if (afterOpeningSlot && idx === insertSlotAt) {
+        out.push(<Fragment key="after-opening-slot">{afterOpeningSlot}</Fragment>);
+      }
+      const child = list[idx]!;
       let key: string | undefined;
       if (child.type === "element" && child.tagName) {
         const count = countsByTag.get(child.tagName) ?? 0;
@@ -999,6 +1033,9 @@ export function CompiledHastView({ root, page, onOpenSource }: CompiledHastViewP
       }
       out.push(rendered);
     }
+    if (afterOpeningSlot && insertSlotAt >= list.length) {
+      out.push(<Fragment key="after-opening-slot">{afterOpeningSlot}</Fragment>);
+    }
     return out;
   };
 
@@ -1007,7 +1044,8 @@ export function CompiledHastView({ root, page, onOpenSource }: CompiledHastViewP
       return node.value;
     }
     if (node.type === "root") {
-      const childProp = collapseChildren(renderChildren(node, false));
+      const insertAt = afterOpeningSlot ? findAfterOpeningInsertIndex(node.children) : -1;
+      const childProp = collapseChildren(renderChildren(node, false, insertAt));
       return createElement(Fragment, key !== undefined ? { key } : null, childProp);
     }
     if (node.type !== "element" || !node.tagName) {

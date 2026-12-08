@@ -42,7 +42,7 @@ export function mountResidualScene(host: HTMLDivElement, step: number, signal: A
   const palette = {
       ...initPalette,
       paper: initPalette.paper,
-      ink: initPalette.ink || "#17211f",
+      ink: initPalette.ink || "#111315",
       data: "#85a9ec",
       weight: "#e0948b",
       result: "#78c8b0",
@@ -140,7 +140,7 @@ export function mountResidualScene(host: HTMLDivElement, step: number, signal: A
     item.cells.forEach((cell, i) => {
       const empty = values?.[i] === "?";
       cell.material.opacity = Math.max(0, amount) * (empty ? 0.24 : 1);
-      item.numbers[i]!.style.color = empty ? palette.ink : "#17211f";
+      item.numbers[i]!.style.color = empty ? palette.ink : "#111315";
       if (values)
         item.numbers[i]!.textContent =
           typeof values[i] === "number" ? fmt(values[i] as number) : String(values[i]);

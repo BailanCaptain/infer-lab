@@ -411,8 +411,8 @@ function pdScene(k: InferenceKit, isBasalt: () => boolean, onThemeSync: (fn: () 
     Array.from({ length: 2 }, (_, j) => kvRow(j)),
     Array.from({ length: 2 }, (_, j) => kvRow(j + 2)),
   ];
-  k.label("P · prefill 实例", V(-1.65, 6.75), "hardware");
-  k.label("D · decode 实例", V(5.35, 6.75), "hardware");
+  k.label("P · prefill 实例", V(-4, 7.75), "hardware");
+  k.label("D · decode 实例", V(4, 7.75), "hardware");
   const srcPlane = k.plane("源显存 · 传输期间保留", V(-4, -1.65, -0.35), V(6.3, 6.5, 0.16));
   const dstPlane = k.plane("目的显存 · 先分配再接收", V(4, -1.65, -0.35), V(6.3, 6.5, 0.16));
   const syncPlanes = () => {

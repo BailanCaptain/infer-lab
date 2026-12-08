@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowRight, X } from "lucide-react";
+import { ArrowDown, ArrowRight, Network, X } from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -13,22 +13,12 @@ import { ensurePage, getReaderState, subscribeReader } from "../../content/wiki/
 import { pageShortTitle } from "../../content/wiki/param-display";
 import { resolveCanonicalPageId } from "../../content/wiki/schema";
 import { buildToc } from "../../content/wiki/toc";
+import { UNIFIED_ASCEND_CATALOG } from "../../sim/catalog";
 import city from "../intro/city.json";
-import type { CityScene } from "../intro/cityScene";
-import { FIRST_PAGE_ID, Landing } from "../wiki/BookDirectory";
-import { useLastReadPageId } from "../wiki/readingProgressStore";
-import "../../design/city.css";
-
-interface LandmarkProjection {
-  readonly id: string;
-  readonly x: number;
-  readonly y: number;
-  readonly visible: boolean;
-}
-
-type ExtendedCityScene = CityScene & {
-  focusLandmark?: ((id: string | null) => void) | undefined;
-};
+import type { CityScene, LandmarkProjection } from "../intro/cityScene";
+import { type LedgerMode, MonographLedger } from "../intro/MonographLedger";
+import { FIRST_PAGE_ID, useLastReadPageId } from "../wiki/readingProgressStore";
+import "../../design/home.css";
 
 interface LandmarkBookLink {
   readonly actId: string;
@@ -82,20 +72,20 @@ const ORDERED_LANDMARKS = LANDMARK_ORDER.map((id) => city.landmarks.find((l) => 
   (l): l is (typeof city.landmarks)[number] => Boolean(l),
 );
 
-/** 记录已在当前会话中访问过的首页历史条目 key，避免浏览器后退 POP 时覆盖 ScrollRestoration */
+/** Track visited Home location keys so browser Back (POP) preserves ScrollRestoration. */
 const visitedHomeLocationKeys = new Set<string>();
 
 export function HomePage() {
   const heroRef = useRef<HTMLElement>(null);
-  const host = useRef<HTMLDivElement>(null);
-  const entrance = useRef<HTMLAnchorElement>(null);
+  const hostRef = useRef<HTMLDivElement>(null);
+  const entranceRef = useRef<HTMLAnchorElement>(null);
   const directorySectionRef = useRef<HTMLDivElement>(null);
-  const sceneRef = useRef<ExtendedCityScene | undefined>(undefined);
+  const sceneRef = useRef<CityScene | undefined>(undefined);
   const heroVisibleRef = useRef(true);
   const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const leaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [sceneStatus, setSceneStatus] = useState<"loading" | "ready" | "error">("loading");
   const [touring, setTouring] = useState(false);
   const [activeLandmarkId, setActiveLandmarkId] = useState<string | null>(null);
   const [pinnedLandmarkId, setPinnedLandmarkId] = useState<string | null>(null);
@@ -108,15 +98,43 @@ export function HomePage() {
   const pinnedRef = useRef<string | null>(null);
   pinnedRef.current = pinnedLandmarkId;
 
+  const location = useLocation();
+  const navigationType = useNavigationType();
+  const { pages, skipped } = useSyncExternalStore(subscribeReader, getReaderState, getReaderState);
+  const toc = useMemo(() => buildToc(pages), [pages]);
+  const rawLastReadId = useLastReadPageId();
+  const catalogParamCount = UNIFIED_ASCEND_CATALOG.length;
+
+  const resumeEntry = useMemo(() => {
+    if (!rawLastReadId) return undefined;
+    const canonical = resolveCanonicalPageId(pages, rawLastReadId, skipped);
+    if (!canonical) return undefined;
+    return pages.find((p) => p.id === canonical);
+  }, [rawLastReadId, pages, skipped]);
+
+  const primaryTargetId = resumeEntry?.id ?? FIRST_PAGE_ID;
+  const primaryLabel = resumeEntry ? `继续阅读 · ${pageShortTitle(resumeEntry)}` : "从第 01 篇开始读";
+
+  const searchParams = useMemo(() => new URLSearchParams(location.search), [location.search]);
+  const sectionParam = searchParams.get("section");
+  const rawMode = searchParams.get("mode");
+  const modeParam: LedgerMode | undefined =
+    rawMode === "core-26" || rawMode === "all" || rawMode === "params" ? rawMode : undefined;
+
+  const prefetchPage = useCallback((targetId: string | undefined) => {
+    if (!targetId) return;
+    void ensurePage(targetId).catch(() => {});
+  }, []);
+
   const applyPlacardTransform = useCallback((proj: LandmarkProjection | null) => {
     const anchorEl = placardAnchorRef.current;
     if (!anchorEl || !proj) return;
-    const hostEl = host.current;
+    const hostEl = hostRef.current;
     const stageWidth = hostEl?.clientWidth ?? 1000;
     const hostRect = hostEl?.getBoundingClientRect();
     const visibleRightEdge = hostRect ? Math.min(stageWidth, window.innerWidth - hostRect.left) : stageWidth;
-    const alignRight = proj.x > visibleRightEdge - 276;
-    const placeBelow = proj.y < 210;
+    const alignRight = proj.x > visibleRightEdge - 284;
+    const placeBelow = proj.y < 218;
     anchorEl.style.transform = `translate3d(${Math.round(proj.x)}px, ${Math.round(proj.y)}px, 0)`;
     anchorEl.classList.toggle("is-below", placeBelow);
     const cardEl = placardCardRef.current;
@@ -127,7 +145,7 @@ export function HomePage() {
   }, []);
 
   const syncSceneSuspend = useCallback(() => {
-    const hoverOrFocus = Boolean(entrance.current?.matches(":hover, :focus"));
+    const hoverOrFocus = Boolean(entranceRef.current?.matches(":hover, :focus"));
     sceneRef.current?.suspend(!heroVisibleRef.current || hoverOrFocus);
   }, []);
 
@@ -148,7 +166,7 @@ export function HomePage() {
     setPinnedLandmarkId(null);
     setActiveLandmarkId(null);
     setPlacardVisibleId(null);
-    sceneRef.current?.focusLandmark?.(null);
+    sceneRef.current?.focusLandmark(null);
   }, [clearTimers]);
 
   const focusLandmarkId = useCallback(
@@ -156,7 +174,7 @@ export function HomePage() {
       clearTimers();
       setActiveLandmarkId(id);
       if (pin) setPinnedLandmarkId(id);
-      sceneRef.current?.focusLandmark?.(id);
+      sceneRef.current?.focusLandmark(id);
     },
     [clearTimers],
   );
@@ -171,7 +189,7 @@ export function HomePage() {
     hoverTimerRef.current = setTimeout(() => {
       hoverTimerRef.current = null;
       setActiveLandmarkId(id);
-      sceneRef.current?.focusLandmark?.(id);
+      sceneRef.current?.focusLandmark(id);
     }, 90);
   }, []);
 
@@ -187,43 +205,16 @@ export function HomePage() {
         projectionRef.current = null;
         setActiveLandmarkId(null);
         setPlacardVisibleId(null);
-        sceneRef.current?.focusLandmark?.(null);
+        sceneRef.current?.focusLandmark(null);
       }
     }, 150);
-  }, []);
-
-  const location = useLocation();
-  const navigationType = useNavigationType();
-  const { pages, skipped } = useSyncExternalStore(subscribeReader, getReaderState, getReaderState);
-  const toc = useMemo(() => buildToc(pages), [pages]);
-  const rawLastReadId = useLastReadPageId();
-
-  const resumeEntry = useMemo(() => {
-    if (!rawLastReadId) return undefined;
-    const canonical = resolveCanonicalPageId(pages, rawLastReadId, skipped);
-    if (!canonical) return undefined;
-    return pages.find((p) => p.id === canonical);
-  }, [rawLastReadId, pages, skipped]);
-
-  const primaryTargetId = resumeEntry?.id ?? FIRST_PAGE_ID;
-  const primaryLabel = resumeEntry ? `继续阅读 · ${pageShortTitle(resumeEntry)}` : "开始阅读 · 第 01 篇";
-
-  const searchParams = useMemo(() => new URLSearchParams(location.search), [location.search]);
-  const sectionParam = searchParams.get("section");
-  const focusParam = searchParams.get("focus") ?? undefined;
-  const rawMode = searchParams.get("mode");
-  const modeParam = rawMode === "core-26" || rawMode === "all" || rawMode === "params" ? rawMode : undefined;
-
-  const prefetchPage = useCallback((targetId: string | undefined) => {
-    if (!targetId) return;
-    void ensurePage(targetId).catch(() => {});
   }, []);
 
   const scrollToElement = useCallback((element: HTMLElement | null, behavior: ScrollBehavior = "smooth") => {
     if (!element) return;
     const header = document.querySelector<HTMLElement>(".reader-header");
     const headerHeight = header ? header.getBoundingClientRect().height : 44;
-    const top = Math.max(0, window.scrollY + element.getBoundingClientRect().top - headerHeight - 4);
+    const top = Math.max(0, window.scrollY + element.getBoundingClientRect().top - headerHeight - 8);
     window.scrollTo({ top, behavior });
   }, []);
 
@@ -268,57 +259,58 @@ export function HomePage() {
   }, [syncSceneSuspend]);
 
   useEffect(() => {
-    document.title = "大模型推理之旅 · AI Infra";
+    document.title = "infer-lab · 大模型推理之旅";
     let cancelled = false;
     let interacted = false;
-    let scene: ExtendedCityScene | undefined;
+    let scene: CityScene | undefined;
+
     import("../intro/cityScene")
       .then(({ createCityScene }) => {
-        if (cancelled || !host.current) return;
-        const callbacks = {
+        if (cancelled || !hostRef.current) return;
+        scene = createCityScene(hostRef.current, {
           onLoad: () => {
-            setStatus("ready");
+            if (cancelled) return;
+            setSceneStatus("ready");
             if (!interacted) setTouring(scene?.tour(true) ?? false);
           },
           onProgress: () => {},
-          onError: () => setStatus("error"),
+          onError: () => {
+            if (!cancelled) setSceneStatus("error");
+          },
           onInteract: () => {
             interacted = true;
-            setTouring(false);
+            if (!cancelled) setTouring(false);
           },
-          onLandmarkSelect: (id: string | null) => {
+          onLandmarkSelect: (id) => {
             if (cancelled) return;
             clearTimers();
             if (id) {
               setActiveLandmarkId(id);
               setPinnedLandmarkId(id);
-              scene?.focusLandmark?.(id);
+              scene?.focusLandmark(id);
             } else if (activeLandmarkRef.current !== null) {
               projectionRef.current = null;
               setActiveLandmarkId(null);
               setPinnedLandmarkId(null);
               setPlacardVisibleId(null);
-              scene?.focusLandmark?.(null);
+              scene?.focusLandmark(null);
             }
           },
-          onLandmarkProject: (proj: LandmarkProjection | null) => {
+          onLandmarkProject: (proj) => {
             if (cancelled) return;
             projectionRef.current = proj;
             const nextVisibleId = proj?.visible ? proj.id : null;
             setPlacardVisibleId((prev) => (prev === nextVisibleId ? prev : nextVisibleId));
             applyPlacardTransform(proj);
           },
-        };
-        scene = createCityScene(
-          host.current,
-          callbacks as Parameters<typeof createCityScene>[1],
-        ) as ExtendedCityScene;
+        });
         sceneRef.current = scene;
         syncSceneSuspend();
       })
       .catch(() => {
-        if (!cancelled) setStatus("error");
+        if (!cancelled) setSceneStatus("error");
       });
+
     return () => {
       cancelled = true;
       clearTimers();
@@ -347,10 +339,10 @@ export function HomePage() {
   }, [showPlacard, placardVisibleId, applyPlacardTransform]);
 
   return (
-    <main className="home-merged" id="main-content" tabIndex={-1} aria-label="大模型推理之旅与全书目录">
-      <section className="inference-journey" ref={heroRef} aria-label="大模型推理之旅封面">
-        <div className="city-stage" ref={host} data-testid="city-scene" />
-        <div className="city-atmosphere" />
+    <main className="home-monograph" id="main-content" tabIndex={-1} aria-label="大模型推理之旅首页与目录">
+      <section className="city-cover-hero" ref={heroRef} aria-label="大模型推理之旅三维算力之城封面">
+        <div className="city-stage" ref={hostRef} data-testid="city-scene" />
+        <div className="city-atmosphere" aria-hidden="true" />
 
         {showPlacard && activeLandmark && activeBookLink && (
           <div className="city-placard-layer" aria-live="polite">
@@ -392,7 +384,7 @@ export function HomePage() {
                     onMouseEnter={() => prefetchPage(activeBookLink.pageId)}
                     onFocus={() => prefetchPage(activeBookLink.pageId)}
                   >
-                    <span>查看对应章节</span>
+                    <span>查看对应篇章</span>
                     <ArrowRight size={12} aria-hidden="true" />
                   </Link>
                   <button
@@ -413,116 +405,131 @@ export function HomePage() {
         )}
 
         <header className="city-intro">
-          <p className="city-eyebrow">A JOURNEY INTO AI INFRA · V0.30.0</p>
-          <h1>
-            大模型<span>推理之旅</span>
+          <p className="home-cover-kicker">INFER-LAB · VLLM &amp; VLLM-ASCEND · v0.30 → main</p>
+          <h1 className="home-cover-title">
+            <span className="home-cover-title-line">大模型</span>
+            <span className="home-cover-title-line">推理之旅</span>
+            <span className="home-cover-subtitle">从一次矩阵乘加，走进昇腾多卡推理的真实世界</span>
           </h1>
-          <p className="city-description">
-            从一次计算，
-            <br />
-            走进大模型推理的世界。
+          <p className="home-cover-thesis">
+            顺着一条请求穿过分词、PagedAttention 块表、达芬奇矩阵核与 HCCL
+            跨卡通信——每处机制都可对照源码、动手拆解与验算。
           </p>
-          <div className="city-actions">
-            <Link
-              className="city-enter wiki-start-link"
-              to={`/wiki/${primaryTargetId}`}
-              data-testid="wiki-start-link"
-              ref={entrance}
-              onMouseEnter={() => {
-                syncSceneSuspend();
-                prefetchPage(primaryTargetId);
-              }}
-              onMouseLeave={syncSceneSuspend}
-              onFocus={() => {
-                syncSceneSuspend();
-                prefetchPage(primaryTargetId);
-              }}
-              onBlur={syncSceneSuspend}
-            >
-              <span>{primaryLabel}</span>
-              <ArrowRight size={17} strokeWidth={1.6} aria-hidden="true" />
-            </Link>
-            <button
-              type="button"
-              className="city-toc-jump"
-              data-testid="home-jump-directory"
-              onClick={handleJumpDirectory}
-            >
-              <span>浏览目录</span>
-              <ArrowDown size={15} strokeWidth={1.6} aria-hidden="true" />
-            </button>
+
+          <div className="home-cover-actions">
+            <div className="home-cover-actions-row">
+              <Link
+                className="home-btn-primary wiki-start-link"
+                to={`/wiki/${primaryTargetId}`}
+                data-testid="wiki-start-link"
+                ref={entranceRef}
+                onMouseEnter={() => {
+                  syncSceneSuspend();
+                  prefetchPage(primaryTargetId);
+                }}
+                onMouseLeave={syncSceneSuspend}
+                onFocus={() => {
+                  syncSceneSuspend();
+                  prefetchPage(primaryTargetId);
+                }}
+                onBlur={syncSceneSuspend}
+              >
+                <span>{primaryLabel}</span>
+                <ArrowRight size={15} strokeWidth={1.75} aria-hidden="true" />
+              </Link>
+              <button
+                type="button"
+                className="home-btn-hairline"
+                data-testid="home-jump-directory"
+                onClick={handleJumpDirectory}
+              >
+                <span>浏览目录</span>
+                <ArrowDown size={13} strokeWidth={1.75} aria-hidden="true" />
+              </button>
+            </div>
+            <div className="home-cover-actions-row is-secondary">
+              <Link
+                className="home-btn-ghost home-btn-graph"
+                to="/wiki?view=graph"
+                data-testid="home-open-causal-graph"
+              >
+                <Network size={14} strokeWidth={1.75} aria-hidden="true" />
+                <span>导览星图</span>
+              </Link>
+              <span className="home-action-sep" aria-hidden="true">
+                ·
+              </span>
+              <Link className="home-btn-ghost" to="/tools?tab=troubleshoot">
+                部署算账与排障 →
+              </Link>
+            </div>
           </div>
         </header>
 
         <div className="city-footer-bar">
-          {status === "ready" && (
-            <nav className="city-landmark-legend" aria-label="算力之城六大地标图例">
-              <span className="city-legend-prefix">LANDMARKS</span>
-              {ORDERED_LANDMARKS.map((landmark, idx) => {
-                const isActive = activeLandmarkId === landmark.id;
-                return (
-                  <span key={landmark.id} className="city-legend-item">
-                    {idx > 0 && (
-                      <span className="city-legend-dot" aria-hidden="true">
-                        ·
-                      </span>
-                    )}
-                    <button
-                      type="button"
-                      className="city-legend-btn"
-                      aria-pressed={isActive}
-                      data-testid={`city-legend-${landmark.id}`}
-                      onMouseEnter={() => handleLegendEnter(landmark.id)}
-                      onMouseLeave={handleLegendLeave}
-                      onFocus={() => handleLegendEnter(landmark.id)}
-                      onBlur={handleLegendLeave}
-                      onClick={() => {
-                        if (pinnedLandmarkId === landmark.id) {
-                          clearLandmark();
-                        } else {
-                          focusLandmarkId(landmark.id, true);
-                        }
-                      }}
-                    >
-                      {landmark.title}
-                    </button>
-                  </span>
-                );
-              })}
-            </nav>
-          )}
+          <nav className="city-landmark-legend" aria-label="算力之城六大地标图例">
+            <span className="city-legend-prefix">LANDMARKS</span>
+            {ORDERED_LANDMARKS.map((landmark, idx) => {
+              const isActive = activeLandmarkId === landmark.id;
+              return (
+                <span key={landmark.id} className="city-legend-item">
+                  {idx > 0 && (
+                    <span className="city-legend-dot" aria-hidden="true">
+                      ·
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    className="city-legend-btn"
+                    aria-pressed={isActive}
+                    data-testid={`city-legend-${landmark.id}`}
+                    onMouseEnter={() => handleLegendEnter(landmark.id)}
+                    onMouseLeave={handleLegendLeave}
+                    onFocus={() => handleLegendEnter(landmark.id)}
+                    onBlur={handleLegendLeave}
+                    onClick={() => {
+                      if (pinnedLandmarkId === landmark.id) {
+                        clearLandmark();
+                      } else {
+                        focusLandmarkId(landmark.id, true);
+                      }
+                    }}
+                  >
+                    {landmark.title}
+                  </button>
+                </span>
+              );
+            })}
+          </nav>
+
           <div className="city-footer">
-            <span>
-              四幕两馆 · {toc.length} 章 · {pages.length} 篇 · 主基线 v0.30.0
+            <span className="home-metric-lbl">
+              四幕两馆 · {toc.length} 章 · {pages.length} 篇 · {catalogParamCount} 项昇腾参数 · v0.30.0 → main
             </span>
-            {status === "ready" ? (
+            {sceneStatus === "ready" ? (
               <span className="city-interaction-hint">
                 {touring ? "拖动旋转沙盘 · 点选地标看展签" : "拖动换个角度 · Esc 复位全景"}
               </span>
             ) : (
               <span role="status">
-                {status === "loading" ? "正在展开城市…" : "场景暂未载入，仍可开始阅读"}
+                {sceneStatus === "loading" ? "正在展开算力之城…" : "场景暂未载入，仍可开始阅读"}
               </span>
             )}
           </div>
         </div>
       </section>
 
-      <div
-        id="home-directory-section"
-        ref={directorySectionRef}
-        className="home-directory-body"
-        data-testid="home-directory-section"
-      >
-        <Landing
-          count={pages.length}
-          toc={toc}
-          focusId={focusParam}
-          mode={modeParam}
-          initialCoreOnly={modeParam === undefined ? true : modeParam === "core-26"}
-          embedded
-          onPrefetchPage={prefetchPage}
-        />
+      <div className="home-cover-wrap">
+        <div id="home-directory-section" ref={directorySectionRef} data-testid="home-directory-section">
+          <MonographLedger
+            pages={pages}
+            toc={toc}
+            initialMode={modeParam}
+            locationKey={location.key}
+            restoreSavedMode={navigationType === "POP"}
+            onPrefetchPage={prefetchPage}
+          />
+        </div>
       </div>
     </main>
   );

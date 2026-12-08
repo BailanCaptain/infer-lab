@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { createStore, type StoreApi } from "zustand/vanilla";
 import { parseVllmServeCommand } from "../../sim/doctor/cliParser";
 import { ASCEND_KNOB_CATALOG, type KnobSandboxContext } from "../../sim/knobs";
 import type { AscendCalcCardId } from "../../sim/modelspec/deployCalculator";
@@ -6,6 +7,23 @@ import type { AscendFamily, AscendTargetVersion } from "../../sim/rules";
 import { cardIdToHardwareFamily } from "./workbenchHandoff";
 
 export type WorkbenchRouteTab = "calculator" | "doctor" | "knobs" | "troubleshoot" | "wargame";
+
+/** 任意有效正整数并行度上限（解除旧 1/2/4/8 离散枚举截断，保留安全界限） */
+export const MAX_WORKBENCH_TOPOLOGY_INT = 512;
+
+export function parsePositiveTopologyInt(value: unknown, max = MAX_WORKBENCH_TOPOLOGY_INT): number | null {
+  const num =
+    typeof value === "number" ? value : typeof value === "string" ? Number(value.trim()) : Number.NaN;
+  if (!Number.isSafeInteger(num) || num < 1 || num > max) return null;
+  return num;
+}
+
+export interface ExactWorkbenchTopology {
+  readonly tpSize: number;
+  readonly ppSize: number;
+  readonly dpSize: number;
+  readonly epSize: number | null;
+}
 
 /** 全站入门标尺默认上下文（Qwen3-8B @ Atlas A2），用于参数页着陆与空白调优态 */
 export const BASELINE_KNOB_CONTEXT: KnobSandboxContext = {
@@ -29,6 +47,9 @@ export interface SharedWorkbenchEnv {
   version: AscendTargetVersion;
   modelPresetId: string;
   tpSize: number;
+  ppSize: number;
+  dpSize: number;
+  epSize: number | null;
   lastCommandText: string;
   lastCommandSource: string;
 }
@@ -39,6 +60,9 @@ const DEFAULT_SHARED_ENV: SharedWorkbenchEnv = {
   version: "v0.30.0",
   modelPresetId: "qwen3-8b",
   tpSize: 1,
+  ppSize: 1,
+  dpSize: 1,
+  epSize: null,
   lastCommandText: "",
   lastCommandSource: "",
 };
@@ -49,10 +73,6 @@ const FAMILY_TO_DEFAULT_CARD: Readonly<Record<AscendFamily, AscendCalcCardId>> =
   "310P": "310p-24g",
   A5: "950dt-128g",
 };
-
-const VALID_KNOB_TP = new Set<KnobSandboxContext["tpSize"]>([1, 2, 4, 8, 16]);
-const VALID_KNOB_DP = new Set<KnobSandboxContext["dpSize"]>([1, 2, 4, 8]);
-const VALID_KNOB_PP = new Set<NonNullable<KnobSandboxContext["ppSize"]>>([1, 2, 4]);
 
 export function familyToDefaultCardId(family: AscendFamily): AscendCalcCardId {
   return FAMILY_TO_DEFAULT_CARD[family] ?? "a2-64g";
@@ -68,6 +88,7 @@ export function inferKnobModelKindFromPreset(presetId: string): KnobSandboxConte
 
 export interface CommandDerivedKnobResult {
   readonly context: KnobSandboxContext;
+  readonly topology: ExactWorkbenchTopology;
   readonly derivedLabels: readonly string[];
   readonly unmappedNotes: readonly string[];
   readonly matchedModel: string | null;
@@ -88,8 +109,9 @@ export function normalizeUniversalServeCommand(raw: string): string {
 }
 
 /**
- * 从真实 vllm serve 命令反向推导 KnobSandboxContext，只映射能从命令确定解析出的维度；
- * 超出旋钮沙盘离散枚举范围的值（如 TP=6 / PP=8 / FULL）明确记录到 unmappedNotes，不静默回落。
+ * 从真实 vllm serve 命令反向推导 KnobSandboxContext 与完整正整数拓扑（TP/PP/DP/EP）。
+ * 支持任意合法正整数（如 TP=6 / PP=8 / DP=6 / EP=12），不做有损枚举截断；
+ * 仅对非法非正整数或未识别图模式诚实写入 unmappedNotes。
  */
 export function deriveKnobContextFromCommand(
   commandText: string,
@@ -97,40 +119,60 @@ export function deriveKnobContextFromCommand(
 ): CommandDerivedKnobResult {
   const trimmed = normalizeUniversalServeCommand(commandText);
   if (!trimmed) {
-    return { context: baseContext, derivedLabels: [], unmappedNotes: [], matchedModel: null };
+    return {
+      context: baseContext,
+      topology: {
+        tpSize: baseContext.tpSize,
+        ppSize: baseContext.ppSize ?? 1,
+        dpSize: baseContext.dpSize,
+        epSize: baseContext.epEnabled ? baseContext.tpSize * baseContext.dpSize : null,
+      },
+      derivedLabels: [],
+      unmappedNotes: [],
+      matchedModel: null,
+    };
   }
   const parsed = parseVllmServeCommand(trimmed);
   const c = parsed.couplingInput;
   const derivedLabels: string[] = [];
   const unmappedNotes: string[] = [];
 
-  let tpSize = baseContext.tpSize;
+  let tpSize: number = baseContext.tpSize;
   if (c.tpSize !== undefined) {
-    if (VALID_KNOB_TP.has(c.tpSize as KnobSandboxContext["tpSize"])) {
-      tpSize = c.tpSize as KnobSandboxContext["tpSize"];
+    const validTp = parsePositiveTopologyInt(c.tpSize);
+    if (validTp !== null) {
+      tpSize = validTp;
       derivedLabels.push(`TP=${tpSize}`);
     } else {
-      unmappedNotes.push(`命令为 TP=${c.tpSize}（旋钮引擎仅支持 1/2/4/8/16，暂保留 TP=${tpSize}）`);
+      unmappedNotes.push(
+        `命令中 TP=${c.tpSize} 不是有效正整数（1..${MAX_WORKBENCH_TOPOLOGY_INT}），暂保留 TP=${tpSize}`,
+      );
     }
   }
 
-  let dpSize = baseContext.dpSize;
+  let dpSize: number = baseContext.dpSize;
   if (c.dpSize !== undefined) {
-    if (VALID_KNOB_DP.has(c.dpSize as KnobSandboxContext["dpSize"])) {
-      dpSize = c.dpSize as KnobSandboxContext["dpSize"];
+    const validDp = parsePositiveTopologyInt(c.dpSize);
+    if (validDp !== null) {
+      dpSize = validDp;
       derivedLabels.push(`DP=${dpSize}`);
     } else {
-      unmappedNotes.push(`命令为 DP=${c.dpSize}（旋钮引擎仅支持 1/2/4/8，暂保留 DP=${dpSize}）`);
+      unmappedNotes.push(
+        `命令中 DP=${c.dpSize} 不是有效正整数（1..${MAX_WORKBENCH_TOPOLOGY_INT}），暂保留 DP=${dpSize}`,
+      );
     }
   }
 
-  let ppSize: NonNullable<KnobSandboxContext["ppSize"]> = baseContext.ppSize ?? 1;
+  let ppSize: number = baseContext.ppSize ?? 1;
   if (c.ppSize !== undefined) {
-    if (VALID_KNOB_PP.has(c.ppSize as NonNullable<KnobSandboxContext["ppSize"]>)) {
-      ppSize = c.ppSize as NonNullable<KnobSandboxContext["ppSize"]>;
+    const validPp = parsePositiveTopologyInt(c.ppSize);
+    if (validPp !== null) {
+      ppSize = validPp;
       derivedLabels.push(`PP=${ppSize}`);
     } else {
-      unmappedNotes.push(`命令为 PP=${c.ppSize}（旋钮引擎仅支持 1/2/4，暂保留 PP=${ppSize}）`);
+      unmappedNotes.push(
+        `命令中 PP=${c.ppSize} 不是有效正整数（1..${MAX_WORKBENCH_TOPOLOGY_INT}），暂保留 PP=${ppSize}`,
+      );
     }
   }
 
@@ -196,13 +238,14 @@ export function deriveKnobContextFromCommand(
   const rforkEnabled = isRforkLoad ? true : isFullServeCmd ? false : baseContext.rforkEnabled;
   if (rforkEnabled) derivedLabels.push("RFork=开");
 
+  const epSize = epEnabled ? tpSize * dpSize : null;
   const nextContext: KnobSandboxContext = {
     ...baseContext,
     modelKind,
     graphMode,
-    tpSize,
-    dpSize,
-    ppSize,
+    tpSize: tpSize as KnobSandboxContext["tpSize"],
+    dpSize: dpSize as KnobSandboxContext["dpSize"],
+    ppSize: ppSize as NonNullable<KnobSandboxContext["ppSize"]>,
     epEnabled,
     sleepMode,
     rforkEnabled,
@@ -210,7 +253,13 @@ export function deriveKnobContextFromCommand(
     pdRole,
   };
 
-  return { context: nextContext, derivedLabels, unmappedNotes, matchedModel: parsed.model };
+  return {
+    context: nextContext,
+    topology: { tpSize, ppSize, dpSize, epSize },
+    derivedLabels,
+    unmappedNotes,
+    matchedModel: parsed.model,
+  };
 }
 
 export type UniversalInputKind = "config-json" | "serve-command" | "logs-or-metrics" | "knob-query";
@@ -341,19 +390,25 @@ export function classifyUniversalWorkbenchInput(rawText: string): UniversalInput
   };
 }
 
-/** 切站时携带共享环境参数，同时返回无法精确映射的诚实说明 */
+/** 切站时无损携带共享环境与任意合法正整数并行拓扑（TP/PP/DP/EP） */
 export function buildSharedTabParams(
   targetTab: WorkbenchRouteTab,
   env: SharedWorkbenchEnv,
 ): { params: Record<string, string>; unmappedNote: string | null } {
+  const safeTp = parsePositiveTopologyInt(env.tpSize);
+  const safePp = parsePositiveTopologyInt(env.ppSize);
+  const safeDp = parsePositiveTopologyInt(env.dpSize);
+  const safeEp = env.epSize !== null ? parsePositiveTopologyInt(env.epSize) : null;
+
   if (targetTab === "calculator") {
     const params: Record<string, string> = {
       card: env.cardId,
       preset: env.modelPresetId,
     };
-    if (env.tpSize >= 1 && env.tpSize <= 64) {
-      params.tp = String(env.tpSize);
-    }
+    if (safeTp !== null) params.tp = String(safeTp);
+    if (safePp !== null && safePp > 1) params.pp = String(safePp);
+    if (safeDp !== null && safeDp > 1) params.dp = String(safeDp);
+    if (safeEp !== null) params.ep = String(safeEp);
     return { params, unmappedNote: null };
   }
   if (targetTab === "doctor") {
@@ -371,13 +426,11 @@ export function buildSharedTabParams(
       soc: env.hardwareFamily,
       model: inferKnobModelKindFromPreset(env.modelPresetId),
     };
-    let unmappedNote: string | null = null;
-    if (VALID_KNOB_TP.has(env.tpSize as KnobSandboxContext["tpSize"])) {
-      params.tp = String(env.tpSize);
-    } else if (env.tpSize > 1) {
-      unmappedNote = `当前 TP=${env.tpSize} 不在旋钮枚举（1/2/4/8/16）中，已保留原 TP 并提示核对`;
-    }
-    return { params, unmappedNote };
+    if (safeTp !== null) params.tp = String(safeTp);
+    if (safePp !== null && safePp > 1) params.pp = String(safePp);
+    if (safeDp !== null && safeDp > 1) params.dp = String(safeDp);
+    if (safeEp !== null) params.ep = String(safeEp);
+    return { params, unmappedNote: null };
   }
   return { params: {}, unmappedNote: null };
 }
@@ -391,82 +444,140 @@ export interface SharedWorkbenchUserPatch {
   readonly touchedKeys: ReadonlySet<keyof SharedWorkbenchEnv>;
 }
 
-export function createSharedWorkbenchEnvStore() {
-  let state: SharedWorkbenchEnv = { ...DEFAULT_SHARED_ENV };
-  const touchedKeys = new Set<keyof SharedWorkbenchEnv>();
-  let lastUserPatch: SharedWorkbenchUserPatch = {
-    seq: 0,
-    source: "topbar",
-    patch: {},
-    touchedKeys: new Set(),
+interface WorkbenchEnvZustandState {
+  env: SharedWorkbenchEnv;
+  touchedKeys: ReadonlySet<keyof SharedWorkbenchEnv>;
+  lastUserPatch: SharedWorkbenchUserPatch;
+}
+
+export interface SharedWorkbenchEnvStoreApi {
+  readonly store: StoreApi<WorkbenchEnvZustandState>;
+  getState: () => SharedWorkbenchEnv;
+  getLastUserPatch: () => SharedWorkbenchUserPatch;
+  subscribe: (listener: () => void) => () => void;
+  update: (patch: Partial<SharedWorkbenchEnv>) => SharedWorkbenchEnv;
+  applyUserEnvChange: (
+    patch: Partial<SharedWorkbenchEnv>,
+    source?: SharedEnvChangeSource,
+  ) => SharedWorkbenchEnv;
+  reset: () => void;
+}
+
+function sanitizeEnvPatch(
+  prev: SharedWorkbenchEnv,
+  patch: Partial<SharedWorkbenchEnv>,
+): { next: SharedWorkbenchEnv; normalizedPatch: Partial<SharedWorkbenchEnv> } {
+  let nextCardId = patch.cardId ?? prev.cardId;
+  let nextFamily = patch.hardwareFamily ?? prev.hardwareFamily;
+  if (patch.cardId && !patch.hardwareFamily) {
+    nextFamily = cardIdToHardwareFamily(patch.cardId);
+  } else if (patch.hardwareFamily && !patch.cardId && patch.hardwareFamily !== prev.hardwareFamily) {
+    nextCardId = familyToDefaultCardId(patch.hardwareFamily);
+  }
+
+  const nextTp =
+    patch.tpSize !== undefined ? (parsePositiveTopologyInt(patch.tpSize) ?? prev.tpSize) : prev.tpSize;
+  const nextPp =
+    patch.ppSize !== undefined ? (parsePositiveTopologyInt(patch.ppSize) ?? prev.ppSize) : prev.ppSize;
+  const nextDp =
+    patch.dpSize !== undefined ? (parsePositiveTopologyInt(patch.dpSize) ?? prev.dpSize) : prev.dpSize;
+  const nextEp =
+    patch.epSize === null
+      ? null
+      : patch.epSize !== undefined
+        ? (parsePositiveTopologyInt(patch.epSize) ?? prev.epSize)
+        : prev.epSize;
+
+  const normalizedPatch: Partial<SharedWorkbenchEnv> = {
+    ...patch,
+    ...(patch.cardId || patch.hardwareFamily ? { cardId: nextCardId, hardwareFamily: nextFamily } : {}),
+    ...(patch.tpSize !== undefined ? { tpSize: nextTp } : {}),
+    ...(patch.ppSize !== undefined ? { ppSize: nextPp } : {}),
+    ...(patch.dpSize !== undefined ? { dpSize: nextDp } : {}),
+    ...(patch.epSize !== undefined ? { epSize: nextEp } : {}),
   };
-  const listeners = new Set<() => void>();
-  const emit = () => {
-    for (const l of listeners) l();
+
+  const next: SharedWorkbenchEnv = {
+    ...prev,
+    ...normalizedPatch,
+    cardId: nextCardId,
+    hardwareFamily: nextFamily,
+    tpSize: nextTp,
+    ppSize: nextPp,
+    dpSize: nextDp,
+    epSize: nextEp,
   };
+  return { next, normalizedPatch };
+}
+
+export function createSharedWorkbenchEnvStore(): SharedWorkbenchEnvStoreApi {
+  const initialState = (): WorkbenchEnvZustandState => ({
+    env: { ...DEFAULT_SHARED_ENV },
+    touchedKeys: new Set<keyof SharedWorkbenchEnv>(),
+    lastUserPatch: {
+      seq: 0,
+      source: "topbar",
+      patch: {},
+      touchedKeys: new Set<keyof SharedWorkbenchEnv>(),
+    },
+  });
+
+  const store = createStore<WorkbenchEnvZustandState>(initialState);
 
   const applyPatchInternal = (
     patch: Partial<SharedWorkbenchEnv>,
     isUserEdit: boolean,
     source: SharedEnvChangeSource = "topbar",
   ): SharedWorkbenchEnv => {
-    let nextCardId = patch.cardId ?? state.cardId;
-    let nextFamily = patch.hardwareFamily ?? state.hardwareFamily;
-    if (patch.cardId && !patch.hardwareFamily) {
-      nextFamily = cardIdToHardwareFamily(patch.cardId);
-    } else if (patch.hardwareFamily && !patch.cardId && patch.hardwareFamily !== state.hardwareFamily) {
-      nextCardId = familyToDefaultCardId(patch.hardwareFamily);
-    }
-    const next: SharedWorkbenchEnv = {
-      ...state,
-      ...patch,
-      cardId: nextCardId,
-      hardwareFamily: nextFamily,
-    };
+    const current = store.getState();
+    const prev = current.env;
+    const { next, normalizedPatch } = sanitizeEnvPatch(prev, patch);
     const envFieldsChanged =
-      next.cardId !== state.cardId ||
-      next.hardwareFamily !== state.hardwareFamily ||
-      next.version !== state.version ||
-      next.modelPresetId !== state.modelPresetId;
+      next.cardId !== prev.cardId ||
+      next.hardwareFamily !== prev.hardwareFamily ||
+      next.version !== prev.version ||
+      next.modelPresetId !== prev.modelPresetId;
+    const topologyChanged =
+      next.tpSize !== prev.tpSize ||
+      next.ppSize !== prev.ppSize ||
+      next.dpSize !== prev.dpSize ||
+      next.epSize !== prev.epSize;
     const changed =
       envFieldsChanged ||
-      next.tpSize !== state.tpSize ||
-      next.lastCommandText !== state.lastCommandText ||
-      next.lastCommandSource !== state.lastCommandSource;
+      topologyChanged ||
+      next.lastCommandText !== prev.lastCommandText ||
+      next.lastCommandSource !== prev.lastCommandSource;
 
     if (!changed && !(isUserEdit && source === "topbar")) {
-      return state;
+      return prev;
     }
-    state = next;
-    if (isUserEdit && (source === "topbar" || envFieldsChanged)) {
-      const effectivePatch: Partial<SharedWorkbenchEnv> = {
-        ...patch,
-        ...(patch.cardId ? { cardId: nextCardId, hardwareFamily: nextFamily } : {}),
-        ...(patch.hardwareFamily ? { cardId: nextCardId, hardwareFamily: nextFamily } : {}),
-      };
-      for (const key of Object.keys(effectivePatch) as Array<keyof SharedWorkbenchEnv>) {
-        if (effectivePatch[key] !== undefined) touchedKeys.add(key);
+
+    if (isUserEdit && (source === "topbar" || envFieldsChanged || topologyChanged)) {
+      const nextTouched = new Set(current.touchedKeys);
+      for (const key of Object.keys(normalizedPatch) as Array<keyof SharedWorkbenchEnv>) {
+        if (normalizedPatch[key] !== undefined) nextTouched.add(key);
       }
-      lastUserPatch = {
-        seq: lastUserPatch.seq + 1,
-        source,
-        patch: effectivePatch,
-        touchedKeys: new Set(touchedKeys),
-      };
+      store.setState({
+        env: next,
+        touchedKeys: nextTouched,
+        lastUserPatch: {
+          seq: current.lastUserPatch.seq + 1,
+          source,
+          patch: normalizedPatch,
+          touchedKeys: new Set(nextTouched),
+        },
+      });
+    } else {
+      store.setState({ env: next });
     }
-    emit();
-    return state;
+    return store.getState().env;
   };
 
   return {
-    getState: (): SharedWorkbenchEnv => state,
-    getLastUserPatch: (): SharedWorkbenchUserPatch => lastUserPatch,
-    subscribe: (listener: () => void) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    store,
+    getState: (): SharedWorkbenchEnv => store.getState().env,
+    getLastUserPatch: (): SharedWorkbenchUserPatch => store.getState().lastUserPatch,
+    subscribe: (listener: () => void) => store.subscribe(() => listener()),
     /** Passive URL/metadata mirror into the shared env bar without triggering cross-view overwrite */
     update(patch: Partial<SharedWorkbenchEnv>): SharedWorkbenchEnv {
       return applyPatchInternal(patch, false, "topbar");
@@ -479,10 +590,7 @@ export function createSharedWorkbenchEnvStore() {
       return applyPatchInternal(patch, true, source);
     },
     reset(): void {
-      state = { ...DEFAULT_SHARED_ENV };
-      touchedKeys.clear();
-      lastUserPatch = { seq: 0, source: "topbar", patch: {}, touchedKeys: new Set() };
-      emit();
+      store.setState(initialState(), true);
     },
   };
 }

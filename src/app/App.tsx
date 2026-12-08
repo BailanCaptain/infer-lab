@@ -89,11 +89,6 @@ const router = createHashRouter([
       ...(import.meta.env.DEV
         ? [
             {
-              path: "dev/spike-c",
-              HydrateFallback: () => null,
-              lazy: async () => ({ Component: (await import("./pages/dev/SpikeCPage")).SpikeCPage }),
-            },
-            {
               path: "dev/wiki-specimen",
               HydrateFallback: () => null,
               lazy: async () => ({

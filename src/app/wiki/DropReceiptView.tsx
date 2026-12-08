@@ -26,7 +26,7 @@ export function DropReceiptView({ receipt }: { receipt: DropReceipt }) {
   const reads = receipt.resources.filter((r) => receipt.requiredReads.includes(r.id));
   const complete = reads.filter((r) => coverage(r.id) === r.length).length;
   return (
-    <section className="wiki-drop-receipt" aria-label="原文与跨页复核记录">
+    <section className="w-card w-note" aria-label="原文与跨页复核记录">
       <p className="num">
         原文与旧页覆盖 {complete}/{reads.length}；复核 {receipt.checks.length}/{receipt.requiredChecks.length}{" "}
         项。

@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, w
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { deserialize, serialize } from "node:v8";
+import { compilePagesIncrementally } from "../scripts/lab/incrementalCache";
 import { buildRegistry, renderIndex } from "../scripts/wiki/build";
 import { compileMarkdown } from "../scripts/wiki/compile-markdown";
 import { diagramRefs, loadDiagrams } from "../scripts/wiki/diagrams";
@@ -19,7 +20,7 @@ import {
 import { readRawSnapshot } from "../scripts/wiki/raw";
 import { listReviewSummaries } from "../scripts/wiki/review";
 import { fileStamp, localFile } from "../scripts/wiki/review-files";
-import { atomicText, digest, WorkflowStore } from "../scripts/wiki/workflow";
+import { atomicText, atomicTextAsync, digest, WorkflowStore } from "../scripts/wiki/workflow";
 import { deriveParamDisplayTitle } from "../src/content/wiki/param-display";
 import { buildIndex, serializeSearchIndex } from "../src/content/wiki/retrieve";
 import {
@@ -31,12 +32,31 @@ import {
 } from "../src/content/wiki/schema";
 import { SLICE_DIR } from "../src/content/wiki/slices";
 
-/** Each new request observes one complete publication; an interrupted publication is unavailable. */
-export function readKnowledgeSnapshot(root: string) {
-  return new WorkflowStore(root).locked(() => readKnowledgeSnapshotInLock(root));
+/**
+ * Lock-free optimistic read: observes one complete immutable publication without ever acquiring
+ * `workflow.lock`. Retries briefly if a concurrent writer flips files mid-read; still refuses
+ * interrupted `publishing` reviews (503).
+ */
+async function readConsistentSnapshot(root: string, policy: InvalidPagePolicy): Promise<Snapshot> {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    try {
+      return cachedSnapshot(root, policy);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      const transient = msg.includes("在读取时改变") && attempt < 3;
+      if (!transient) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 25 * (attempt + 1)));
+    }
+  }
+  return cachedSnapshot(root, policy);
 }
 
-/** Caller must hold WorkflowStore.locked; shared by reads and atomic result publication checks. */
+/** Each new request observes one complete publication lock-free; an interrupted publication is unavailable. */
+export function readKnowledgeSnapshot(root: string) {
+  return readConsistentSnapshot(root, "reject");
+}
+
+/** Caller already holds WorkflowStore.locked; shared by atomic result publication checks. */
 export function readKnowledgeSnapshotInLock(root: string) {
   return cachedSnapshot(root, "reject");
 }
@@ -57,6 +77,7 @@ const snapshots = new Map<string, { stamp: string; snapshot: Snapshot }>();
 const implementation = digest(
   [
     "server/snapshot.ts",
+    "scripts/lab/incrementalCache.ts",
     "scripts/wiki/compile-markdown.ts",
     "scripts/wiki/build.ts",
     "scripts/wiki/diagrams.ts",
@@ -254,8 +275,15 @@ function collectSnapshot(root: string, policy: InvalidPagePolicy) {
   const sliceFiles = kept.flatMap((r) =>
     r.sliceEntry ? [{ file: r.sliceEntry.file, text: r.sliceEntry.raw }] : [],
   );
-  const compiledPages = Object.fromEntries(
-    kept.map((r) => [r.page.file, compileMarkdown(r.page.body.trim(), r.page.fm.legacyAnchors)]),
+  const { compiledPages } = compilePagesIncrementally(
+    root,
+    implementation,
+    kept.map((r) => ({
+      file: r.page.file,
+      body: r.page.body.trim(),
+      legacyAnchors: r.page.fm.legacyAnchors,
+    })),
+    compileMarkdown,
   );
   const bodyByFile = new Map(kept.map((r) => [r.page.file, r.page.body.trim()]));
   const baseRegistry = buildRegistry(pages);
@@ -315,9 +343,9 @@ export type KnowledgeSnapshot = Awaited<ReturnType<typeof readKnowledgeSnapshot>
 
 const readerSnapshots = new WeakMap<Snapshot, ReturnType<typeof readerSnapshotSchema.parse>>();
 
-/** Shared payload for static builds and the live reader API. Invalid pages are skipped, not fatal. */
+/** Shared lock-free payload for static builds and the live reader API. Invalid pages are skipped, not fatal. */
 export async function readReaderSnapshot(root: string) {
-  const snapshot = await new WorkflowStore(root).locked(() => cachedSnapshot(root, "skip"));
+  const snapshot = await readConsistentSnapshot(root, "skip");
   const cached = readerSnapshots.get(snapshot);
   if (cached) return cached;
   const reader = readerSnapshotSchema.parse({
@@ -336,9 +364,9 @@ export type LockedEvidenceSnapshot = {
   files: Snapshot["files"];
 };
 
-/** Read-only locked view bound to the exact same reader snapshot revision without adding excerpts to GET /api/wiki/pages. */
+/** Read-only lock-free view bound to the exact same reader snapshot revision without adding excerpts to GET /api/wiki/pages. */
 export async function readLockedEvidenceSnapshot(root: string): Promise<LockedEvidenceSnapshot> {
-  const snapshot = await new WorkflowStore(root).locked(() => cachedSnapshot(root, "skip"));
+  const snapshot = await readConsistentSnapshot(root, "skip");
   return {
     revision: snapshot.revision,
     registry: snapshot.registry,
@@ -347,9 +375,9 @@ export async function readLockedEvidenceSnapshot(root: string): Promise<LockedEv
   };
 }
 
-/** Single-lock read for build/dev plugin so reader manifest and evidence lock never observe torn revisions. */
+/** Single lock-free consistent read for build/dev plugin so reader manifest and evidence lock never observe torn revisions. */
 export async function readReaderSnapshotWithEvidenceLock(root: string) {
-  const snapshot = await new WorkflowStore(root).locked(() => cachedSnapshot(root, "skip"));
+  const snapshot = await readConsistentSnapshot(root, "skip");
   let reader = readerSnapshots.get(snapshot);
   if (!reader) {
     reader = readerSnapshotSchema.parse({
@@ -393,7 +421,8 @@ export async function materializeSnapshot(root: string, snapshot: KnowledgeSnaps
     }
     return undefined;
   };
-  const cached = await store.locked(readCached);
+  // Lock-free fast check for already-materialized immutable snapshot directory.
+  const cached = readCached();
   if (cached) return cached;
   if (relative(resolve(root, base), resolve(staging)) !== name) {
     throw new Error("快照暂存目录越界");
@@ -404,7 +433,7 @@ export async function materializeSnapshot(root: string, snapshot: KnowledgeSnaps
     for (const { file, text } of snapshot.files) {
       const path = localFile(staging, file);
       mkdirSync(dirname(path), { recursive: true });
-      atomicText(path, text);
+      await atomicTextAsync(path, text);
     }
     verifySnapshot(root, staging, snapshot);
     return await store.locked(() => {

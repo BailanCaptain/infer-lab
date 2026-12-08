@@ -12,6 +12,7 @@ import { retrieve } from "../../content/wiki/index";
 import type { Hit, RetrieveOptions } from "../../content/wiki/retrieve";
 import type { RegistryEntry } from "../../content/wiki/schema";
 import { applyTheme, getTheme, type ThemeMode, toggleTheme } from "../../design/theme";
+import { UNIFIED_ASCEND_CATALOG, type UnifiedAscendParamEntry } from "../../sim/catalog";
 import {
   buildHardwareDeployHrefFromCommand,
   matchDeployPresetModelKey,
@@ -21,6 +22,9 @@ import {
   sanitizeDiagnosticText,
   workbenchHandoffStore,
 } from "../tools/workbenchHandoff";
+import type { BackendAvailability } from "./api";
+import { useOptionalWikiAssistant } from "./assistant-context";
+import "../../design/quick-search.css";
 
 const TYPE_LABEL: Record<string, string> = {
   concept: "概念",
@@ -31,14 +35,35 @@ const TYPE_LABEL: Record<string, string> = {
   tool: "工具",
   "3d": "3D",
   cmd: "指令",
+  knob: "KNOB",
+  fault: "故障",
+  ask: "知识问答",
 };
+
+export type QuickSearchScope = "all" | "articles" | "knobs" | "faults" | "actions";
+
+export const QUICK_SEARCH_SCOPES: ReadonlyArray<{
+  readonly id: QuickSearchScope;
+  readonly label: string;
+}> = [
+  { id: "all", label: "全部" },
+  { id: "articles", label: "知识篇章" },
+  { id: "knobs", label: "昇腾参数" },
+  { id: "faults", label: "故障签名" },
+  { id: "actions", label: "工作台动作" },
+];
 
 export type QuickSearchStatus = "idle" | "loading" | "ready" | "error";
 
-export type QuickSearchCommandAction = {
-  readonly kind: "theme";
-  readonly mode: "toggle" | ThemeMode;
-};
+export type QuickSearchCommandAction =
+  | {
+      readonly kind: "theme";
+      readonly mode: "toggle" | ThemeMode;
+    }
+  | {
+      readonly kind: "ask";
+      readonly prompt: string;
+    };
 
 export interface OmniboxIntentCard {
   readonly id: string;
@@ -58,6 +83,7 @@ export interface QuickSearchItem {
   summary: string;
   evidence: string;
   how: Hit["how"];
+  meta?: string | undefined;
   route?: string | undefined;
   commandAction?: QuickSearchCommandAction | undefined;
 }
@@ -65,6 +91,7 @@ export interface QuickSearchItem {
 export interface QuickSearchState {
   open: boolean;
   query: string;
+  scope?: QuickSearchScope | undefined;
   status: QuickSearchStatus;
   items: QuickSearchItem[];
   selectedIndex: number;
@@ -83,8 +110,39 @@ export interface QuickSearchDeps {
   getPages: () => readonly Pick<RegistryEntry, "id" | "type">[];
   onNavigate: (id: string) => void;
   onApplyTheme?: (mode: "toggle" | ThemeMode) => void;
+  onAskAssistant?: ((prompt: string) => void) | undefined;
+  getBackendAvailable?: (() => BackendAvailability) | undefined;
   onRestoreFocus?: () => void;
   limit?: number;
+}
+
+const CONVERSATIONAL_ASK_RE =
+  /(?:[?？]|为什么|怎么|如何|报错|区别|原因|排查|\boom\b|原理是什么|能不能|会不会)/i;
+
+/** Detect natural-language/interrogative queries that should promote Search-to-Ask to Row 0. */
+export function isConversationalAskQuery(query: string): boolean {
+  const trimmed = query.trim();
+  if (trimmed.length < 6) return false;
+  if (/^vllm\s+serve\s+\S/i.test(trimmed)) return false;
+  return CONVERSATIONAL_ASK_RE.test(trimmed);
+}
+
+function buildSearchToAskItem(query: string, backendAvailable?: BackendAvailability): QuickSearchItem {
+  const isOffline = backendAvailable === "offline";
+  const safeQuery = sanitizeDiagnosticText(query).sanitized;
+  return {
+    id: "action:ask-assistant",
+    title: `✦ 直接向知识库问答深挖：「${safeQuery}」`,
+    type: "ask",
+    typeLabel: "知识问答",
+    summary: isOffline
+      ? "打开研究副驾抽屉并定位相关 AST 源码证据"
+      : "综合当前篇章、AST 源码行号与真机账本生成机制分析",
+    evidence: "",
+    how: "exact",
+    meta: "↵",
+    commandAction: { kind: "ask", prompt: safeQuery },
+  };
 }
 
 export const OPEN_QUICK_SEARCH_EVENT = "wiki:open-quick-search";
@@ -198,23 +256,23 @@ interface OmniboxCommandSpec {
 const OMNIBOX_COMMANDS: readonly OmniboxCommandSpec[] = [
   {
     id: "cmd:theme-toggle",
-    keywords: ["theme", "toggle", "主题", "昼夜", "dark", "light"],
-    title: "> theme — 切换主题（暖宣纸昼 Porcelain ↔ 玄武岩夜 Basalt）",
-    summary: "一键在暖宣纸昼与玄武岩夜双极主题之间切换并持久化偏好",
+    keywords: ["theme", "toggle", "主题", "昼夜", "dark", "light", "浅色", "深色"],
+    title: "> theme — 切换浅色 / 深色主题",
+    summary: "一键在浅色日间与深色夜间主题之间切换并记住当前偏好",
     commandAction: { kind: "theme", mode: "toggle" },
   },
   {
     id: "cmd:theme-basalt",
-    keywords: ["basalt", "theme basalt", "dark", "night", "玄武岩", "夜间", "暗色"],
-    title: "> basalt — 切换至玄武岩夜（Basalt 暗色主题）",
-    summary: "启用低眩光深暖玄武岩夜间双极主题",
+    keywords: ["basalt", "obsidian", "theme basalt", "dark", "night", "玄武岩", "深色", "夜间", "暗色"],
+    title: "> basalt — 切换至深色模式（暖玄武岩夜间主题）",
+    summary: "启用低眩光暖玄武岩深色夜间界面",
     commandAction: { kind: "theme", mode: "basalt" },
   },
   {
     id: "cmd:theme-porcelain",
-    keywords: ["porcelain", "theme porcelain", "light", "day", "暖宣纸", "昼", "浅色"],
-    title: "> porcelain — 切换至暖宣纸昼（Porcelain 浅色主题）",
-    summary: "启用暖宣纸纸面日间双极主题",
+    keywords: ["porcelain", "alabaster", "theme porcelain", "light", "day", "暖宣纸", "浅色", "日间"],
+    title: "> porcelain — 切换至浅色模式（暖宣纸日间主题）",
+    summary: "启用柔和暖宣纸浅色日间界面",
     commandAction: { kind: "theme", mode: "porcelain" },
   },
   {
@@ -753,10 +811,355 @@ export function matchQuickSearchActionItems(rawQuery: string): QuickSearchItem[]
   return [];
 }
 
+export interface FaultSignatureSpec {
+  readonly code: string;
+  readonly role: string;
+  readonly title: string;
+  readonly summary: string;
+  readonly keywords: readonly string[];
+  readonly route: string;
+}
+
+export const FAULT_SIGNATURE_CATALOG: readonly FaultSignatureSpec[] = [
+  {
+    code: "EI0002",
+    role: "CASCADE",
+    title: "HCCL Notify wait execute timeout（群卡假死级联）",
+    summary: "次生症状：Ranks 0/1/2 等待已崩溃的 Rank 3 AllReduce 同步超时，勿盲调超时阈值",
+    keywords: ["ei0002", "hccl", "notify wait", "timeout", "allreduce", "cascade", "连坐"],
+    route: "/tools?tab=troubleshoot&fixture=multi-rank-hccl-rank3-fault",
+  },
+  {
+    code: "EZ9999",
+    role: "ROOT CAUSE",
+    title: "Inner Error / NPU OOM during capture_model() ACLGraph",
+    summary: "首错真凶：录图池击穿 1−u 余量或底层算子失败，优先回溯最早时间戳 Rank",
+    keywords: ["ez9999", "oom", "aclgraph", "capture_model", "root cause", "首错", "录图"],
+    route: "/tools?tab=troubleshoot&fixture=real-910b3-u090-aclgraph-oom",
+  },
+  {
+    code: "507015",
+    role: "ROOT CAUSE",
+    title: "AICore Execution / Runtime Stream Sync Error",
+    summary: "昇腾核执行异常或显存越界首错码，先剥离同批连坐 EI0002 再定位原始栈帧",
+    keywords: ["507015", "aicore", "runtime", "stream sync", "root cause"],
+    route: "/tools?tab=troubleshoot&fixture=multi-rank-hccl-rank3-fault",
+  },
+  {
+    code: "507018",
+    role: "ACLGRAPH",
+    title: "ACLGraph Capture / Device Task Allocation Failed",
+    summary: "静态图捕获期驱动显存不足，降低 gpu_memory_utilization 或切换 PIECEWISE 图模式",
+    keywords: ["507018", "aclgraph", "capture", "memory", "piecewise"],
+    route: "/tools?tab=troubleshoot&fixture=post-kv-aclgraph-oom",
+  },
+  {
+    code: "EL0004",
+    role: "RUNTIME",
+    title: "ACL Runtime Device Memory Allocation Failed",
+    summary: "单卡 HBM 分配失败，核查权重加载期、profile_run 激活峰值与 KV 块池水位",
+    keywords: ["el0004", "acl", "runtime", "malloc", "hbm", "oom"],
+    route: "/tools?tab=troubleshoot&fixture=real-910b3-u090-aclgraph-oom",
+  },
+  {
+    code: "EI0006",
+    role: "CASCADE",
+    title: "HCCL Collective Wait / Socket Transport Timeout",
+    summary: "集合通信等待或跨机 RoCE 建链超时，排查慢卡掉队与同组首错 Rank",
+    keywords: ["ei0006", "hccl", "roce", "socket", "timeout", "cascade"],
+    route: "/tools?tab=troubleshoot&fixture=pure-hccl-timeout-no-primary",
+  },
+  {
+    code: "107030",
+    role: "OOM",
+    title: "NPU HBM Out of Memory Capacity",
+    summary: "单卡 HBM 空间不足，检查 TP/PP 切分档位、W8A8 量化与 max_model_len 上限",
+    keywords: ["107030", "oom", "hbm", "memory", "显存"],
+    route: "/tools?tab=troubleshoot&fixture=real-910b3-u090-aclgraph-oom",
+  },
+  {
+    code: "161002",
+    role: "ACLNN",
+    title: "ACLNN Operator Shape / Dtype Compatibility Fault",
+    summary: "底层算子输入精度或形状不合法（如 310P BF16 / 非法 NZ 组合），先走 Config Doctor 核验",
+    keywords: ["161002", "aclnn", "dtype", "bf16", "310p", "shape"],
+    route: "/tools?tab=doctor",
+  },
+  {
+    code: "EH9999",
+    role: "HCCL",
+    title: "HCCL Transport / RaSocketConnect Route Unreachable",
+    summary: "跨机通信域网卡路由或 HCCL_IF_IP 配置错误导致建链中断",
+    keywords: ["eh9999", "hccl", "rasocketconnect", "network", "roce"],
+    route: "/tools?tab=troubleshoot&fixture=pure-hccl-timeout-no-primary",
+  },
+  {
+    code: "KV-PREEMPT",
+    role: "METRICS",
+    title: "KV Cache Preemption Storm（/metrics 抢占雪崩）",
+    summary: "num_preemptions_total 持续攀升触发重算风暴，收紧并发或调大 KV 块余量",
+    keywords: ["kv-preempt", "preemption", "metrics", "抢占", "kv cache"],
+    route: "/tools?tab=troubleshoot&fixture=metrics-kv-preemption",
+  },
+];
+
+const FEATURED_KNOB_NAMES: readonly string[] = [
+  "--gpu-memory-utilization",
+  "HCCL_BUFFSIZE",
+  "weight_nz_mode",
+  "enable_super_kernel",
+  "enable_fused_mc2",
+  "VLLM_ASCEND_ENABLE_NZ",
+  "--kv-cache-dtype",
+  "--compilation-config",
+];
+
+function formatCatalogKnobMeta(entry: UnifiedAscendParamEntry): string {
+  const def = entry.defaultByVersion["v0.30.0"] ?? entry.defaultByVersion.main;
+  if (def !== null && def !== undefined) {
+    const raw = String(def);
+    return `default ${raw.length > 14 ? `${raw.slice(0, 12)}…` : raw}`;
+  }
+  if (entry.statusByVersion["v0.30.0"] === "absent" && entry.statusByVersion.main === "supported") {
+    return "main only";
+  }
+  if (entry.statusByVersion["v0.30.0"] === "retired") {
+    return "retired";
+  }
+  return "v0.30→main";
+}
+
+function catalogEntryToQuickSearchItem(entry: UnifiedAscendParamEntry): QuickSearchItem {
+  const displayTitle = entry.cliFlag ?? entry.envVar ?? entry.name;
+  const route = entry.knobId
+    ? `/tools?tab=knobs&q=${encodeURIComponent(entry.name)}`
+    : `/wiki/${entry.wikiParamPageId ?? entry.wikiPageId}`;
+  return {
+    id: `knob:${entry.canonicalName}`,
+    title: displayTitle,
+    type: "knob",
+    typeLabel: "KNOB",
+    summary: entry.summaryZh,
+    evidence: "",
+    how: "exact",
+    meta: formatCatalogKnobMeta(entry),
+    route,
+  };
+}
+
+function faultSpecToQuickSearchItem(spec: FaultSignatureSpec): QuickSearchItem {
+  return {
+    id: `fault:${spec.code.toLowerCase()}`,
+    title: `${spec.code} · ${spec.title}`,
+    type: "fault",
+    typeLabel: spec.code,
+    summary: spec.summary,
+    evidence: "",
+    how: "exact",
+    meta: spec.role,
+    route: spec.route,
+  };
+}
+
+export function matchUnifiedCatalogKnobs(
+  rawQuery: string,
+  limit = 12,
+  opts?: { readonly strictIdentifierOnly?: boolean },
+): QuickSearchItem[] {
+  const q = rawQuery.trim().toLowerCase();
+  if (!q) {
+    const featured: QuickSearchItem[] = [];
+    const seen = new Set<string>();
+    for (const key of FEATURED_KNOB_NAMES) {
+      const k = key.toLowerCase();
+      const hit = UNIFIED_ASCEND_CATALOG.find(
+        (e) => e.name.toLowerCase() === k || e.cliFlag?.toLowerCase() === k || e.envVar?.toLowerCase() === k,
+      );
+      if (hit && !seen.has(hit.canonicalName)) {
+        seen.add(hit.canonicalName);
+        featured.push(catalogEntryToQuickSearchItem(hit));
+      }
+    }
+    for (const entry of UNIFIED_ASCEND_CATALOG) {
+      if (featured.length >= limit) break;
+      if (!seen.has(entry.canonicalName)) {
+        seen.add(entry.canonicalName);
+        featured.push(catalogEntryToQuickSearchItem(entry));
+      }
+    }
+    return featured.slice(0, limit);
+  }
+
+  const normalizedQ = q.replace(/^--/, "").replace(/-/g, "_");
+  const isStrict = opts?.strictIdentifierOnly === true;
+  if (isStrict && (q.length < 4 || /\s/.test(q) || /[^\x20-\x7e]/.test(q))) {
+    return [];
+  }
+
+  const scored: Array<{ entry: UnifiedAscendParamEntry; rank: number; idx: number }> = [];
+  for (let idx = 0; idx < UNIFIED_ASCEND_CATALOG.length; idx++) {
+    const entry = UNIFIED_ASCEND_CATALOG[idx];
+    if (!entry) continue;
+    const keys = [
+      entry.name,
+      entry.cliFlag ?? "",
+      entry.envVar ?? "",
+      entry.additionalConfigPath ?? "",
+      ...(entry.cliAliases ?? []),
+    ]
+      .filter(Boolean)
+      .map((s) => s.toLowerCase());
+    const normKeys = keys.map((k) => k.replace(/^--/, "").replace(/-/g, "_"));
+
+    let rank = 99;
+    if (keys.some((k) => k === q) || normKeys.some((k) => k === normalizedQ)) {
+      rank = 0;
+    } else if (keys.some((k) => k.startsWith(q)) || normKeys.some((k) => k.startsWith(normalizedQ))) {
+      rank = 1;
+    } else if (
+      !isStrict &&
+      (keys.some((k) => k.includes(q)) || normKeys.some((k) => k.includes(normalizedQ)))
+    ) {
+      rank = 2;
+    } else if (!isStrict && entry.summaryZh.toLowerCase().includes(q)) {
+      rank = 3;
+    }
+    if (rank < 99) {
+      scored.push({ entry, rank, idx });
+    }
+  }
+
+  return scored
+    .sort((a, b) => a.rank - b.rank || a.idx - b.idx)
+    .slice(0, limit)
+    .map((s) => catalogEntryToQuickSearchItem(s.entry));
+}
+
+export function matchFaultSignatures(
+  rawQuery: string,
+  limit = 10,
+  opts?: { readonly strictCodeOnly?: boolean },
+): QuickSearchItem[] {
+  const q = rawQuery.trim().toLowerCase();
+  if (!q) {
+    return FAULT_SIGNATURE_CATALOG.slice(0, limit).map(faultSpecToQuickSearchItem);
+  }
+  const isStrict = opts?.strictCodeOnly === true;
+  const scored: Array<{ spec: FaultSignatureSpec; rank: number; idx: number }> = [];
+  for (let idx = 0; idx < FAULT_SIGNATURE_CATALOG.length; idx++) {
+    const spec = FAULT_SIGNATURE_CATALOG[idx];
+    if (!spec) continue;
+    const code = spec.code.toLowerCase();
+    let rank = 99;
+    if (code === q || new RegExp(`\\b${code.replace("-", "[-_]")}\\b`, "i").test(q)) {
+      rank = 0;
+    } else if (!isStrict && code.startsWith(q)) {
+      rank = 1;
+    } else if (
+      !isStrict &&
+      (spec.keywords.some((kw) => kw.includes(q) || q.includes(kw)) ||
+        spec.title.toLowerCase().includes(q) ||
+        spec.summary.toLowerCase().includes(q))
+    ) {
+      rank = 2;
+    }
+    if (rank < 99) scored.push({ spec, rank, idx });
+  }
+  return scored
+    .sort((a, b) => a.rank - b.rank || a.idx - b.idx)
+    .slice(0, limit)
+    .map((s) => faultSpecToQuickSearchItem(s.spec));
+}
+
+const CURATED_ARTICLE_ITEMS: readonly QuickSearchItem[] = [
+  {
+    id: "kv-cache-memory-profiling",
+    title: "KV Cache 显存预算：冷启动第 7 步逐项扣算",
+    type: "concept",
+    typeLabel: "篇章",
+    summary: "七级冷启动 HBM 瀑布、60.96 GiB 真机基数与可拖拽游标卡尺",
+    evidence: "C",
+    how: "exact",
+    meta: "v0.30→main",
+    route: "/wiki/kv-cache-memory-profiling",
+  },
+  {
+    id: "acl-graph",
+    title: "ACLGraph 静态图捕获与 1−u 余量生死线",
+    type: "feature",
+    typeLabel: "篇章",
+    summary: "FULL Decode 录图 OOM 机理与 PIECEWISE 分段降级边界",
+    evidence: "C",
+    how: "exact",
+    meta: "LAB",
+    route: "/wiki/acl-graph",
+  },
+  {
+    id: "one-request",
+    title: "一条请求 R1：从分词到流式吐字的完整芯片旅程",
+    type: "concept",
+    typeLabel: "3D",
+    summary: "三维动态演进 Prefill / KV Cache / Decode 与硬件流水线",
+    evidence: "C",
+    how: "exact",
+    meta: "3D",
+    route: "/wiki/one-request",
+  },
+  {
+    id: "glm-5-3-flash",
+    title: "GLM-5.3-Flash 架构解析：45 层 KDA / MLA 与 MoE",
+    type: "concept",
+    typeLabel: "3D",
+    summary: "混合线性注意力 + 潜向量压缩 + 128 选 8 稀疏路由三维解构",
+    evidence: "C",
+    how: "exact",
+    meta: "3D",
+    route: "/wiki/glm-5-3-flash",
+  },
+  {
+    id: "pd-disaggregation",
+    title: "PD 分离架构与 Mooncake 跨池 KV 传输",
+    type: "feature",
+    typeLabel: "篇章",
+    summary: "Prefill/Decode 双池配比、TP 整除约束与 HCCS/RoCE 传输开销",
+    evidence: "C",
+    how: "exact",
+    meta: "3D",
+    route: "/wiki/pd-disaggregation",
+  },
+];
+
+function getScopeIdleItems(scope: QuickSearchScope): QuickSearchItem[] {
+  if (scope === "articles") return [...CURATED_ARTICLE_ITEMS];
+  if (scope === "knobs") return matchUnifiedCatalogKnobs("", 10);
+  if (scope === "faults") return matchFaultSignatures("", 10);
+  if (scope === "actions") {
+    return [
+      ...matchQuickSearchCommands(">"),
+      makeActionItem(
+        "action:studio-hardware",
+        "3d",
+        "3D 硬件探索：Atlas 800T A2 / 800I A3 整机与模组拆解",
+        "交互式机柜抽出、节点拓扑、单卡权重与 KV 切分可视化",
+        "/hardware",
+      ),
+      makeActionItem(
+        "action:studio-model",
+        "3d",
+        "3D 模型探索：Qwen3 / GLM-5.3-Flash 前向张量流",
+        "逐拍观察 Embedding、Attention、MoE 路由与采样计算流",
+        "/model",
+      ),
+    ];
+  }
+  return [];
+}
+
 export function createQuickSearchController(deps: QuickSearchDeps) {
   let state: QuickSearchState = {
     open: false,
     query: "",
+    scope: "all",
     status: "idle",
     items: [],
     selectedIndex: 0,
@@ -769,19 +1172,61 @@ export function createQuickSearchController(deps: QuickSearchDeps) {
     for (const listener of listeners) listener();
   };
 
-  const runQuery = async (rawQuery: string): Promise<void> => {
+  const runQuery = async (rawQuery: string, scopeOverride?: QuickSearchScope): Promise<void> => {
+    const scope: QuickSearchScope = scopeOverride ?? state.scope ?? "all";
     const trimmed = rawQuery.trim();
     const seq = ++requestSeq;
     if (!trimmed) {
-      emit({ query: rawQuery, status: "idle", items: [], selectedIndex: 0, error: "" });
+      if (scope === "all") {
+        emit({ query: rawQuery, scope, status: "idle", items: [], selectedIndex: 0, error: "" });
+      } else {
+        emit({
+          query: rawQuery,
+          scope,
+          status: "ready",
+          items: getScopeIdleItems(scope),
+          selectedIndex: 0,
+          error: "",
+        });
+      }
       return;
     }
     if (isOmniboxCommandQuery(trimmed)) {
       const cmdItems = matchQuickSearchCommands(trimmed);
-      emit({ query: rawQuery, status: "ready", items: cmdItems, selectedIndex: 0, error: "" });
+      emit({ query: rawQuery, scope, status: "ready", items: cmdItems, selectedIndex: 0, error: "" });
       return;
     }
-    emit({ query: rawQuery, status: "loading", items: [], selectedIndex: 0, error: "" });
+    const withScopedAskEscapeHatch = (scopedItems: QuickSearchItem[]): QuickSearchItem[] => {
+      if (
+        deps.onAskAssistant &&
+        trimmed.length >= 2 &&
+        (scopedItems.length === 0 || isConversationalAskQuery(trimmed))
+      ) {
+        return [buildSearchToAskItem(trimmed, deps.getBackendAvailable?.()), ...scopedItems];
+      }
+      return scopedItems;
+    };
+
+    if (scope === "knobs") {
+      const knobItems = withScopedAskEscapeHatch(matchUnifiedCatalogKnobs(trimmed, 12));
+      emit({ query: rawQuery, scope, status: "ready", items: knobItems, selectedIndex: 0, error: "" });
+      return;
+    }
+    if (scope === "faults") {
+      const faultItems = withScopedAskEscapeHatch(matchFaultSignatures(trimmed, 10));
+      emit({ query: rawQuery, scope, status: "ready", items: faultItems, selectedIndex: 0, error: "" });
+      return;
+    }
+    if (scope === "actions") {
+      const actionItems = matchQuickSearchActionItems(trimmed);
+      const cmdMatches = matchQuickSearchCommands(`>${trimmed}`);
+      const seen = new Set(actionItems.map((x) => x.id));
+      const merged = withScopedAskEscapeHatch([...actionItems, ...cmdMatches.filter((c) => !seen.has(c.id))]);
+      emit({ query: rawQuery, scope, status: "ready", items: merged, selectedIndex: 0, error: "" });
+      return;
+    }
+
+    emit({ query: rawQuery, scope, status: "loading", items: [], selectedIndex: 0, error: "" });
     try {
       const hits = await deps.search(trimmed, { limit: deps.limit ?? 8 });
       if (seq !== requestSeq || !state.open) return;
@@ -798,6 +1243,19 @@ export function createQuickSearchController(deps: QuickSearchDeps) {
           how: h.how,
         };
       });
+      if (scope === "articles") {
+        let articleItems = wikiItems;
+        if (deps.onAskAssistant && trimmed.length >= 2) {
+          const askItem = buildSearchToAskItem(trimmed, deps.getBackendAvailable?.());
+          articleItems =
+            isConversationalAskQuery(trimmed) || articleItems.length === 0
+              ? [askItem, ...articleItems]
+              : [...articleItems, askItem];
+        }
+        emit({ status: "ready", items: articleItems, selectedIndex: 0, error: "" });
+        return;
+      }
+
       const actionItems = matchQuickSearchActionItems(trimmed);
       const isLiteralServeCmd = /^vllm\s+serve\s+\S/i.test(trimmed);
       const isBareErrorCodeWithoutTitleHit =
@@ -810,6 +1268,37 @@ export function createQuickSearchController(deps: QuickSearchDeps) {
       } else {
         items = [...wikiItems, ...actionItems];
       }
+
+      // Surface first-class structured Ascend knobs & CANN fault signatures in "all" scope
+      // without duplicating already-present param pages or troubleshoot action cards.
+      const existingParamNames = new Set(
+        wikiItems
+          .filter((w) => w.type === "param")
+          .flatMap((w) => [w.id.toLowerCase(), w.title.toLowerCase().replace(/^--/, "").replace(/-/g, "_")]),
+      );
+      const hasTroubleshootAction = actionItems.some((a) => a.id.startsWith("action:troubleshoot-"));
+      const extraFaults = hasTroubleshootAction
+        ? []
+        : matchFaultSignatures(trimmed, 2, { strictCodeOnly: true });
+      const extraKnobs = isLiteralServeCmd
+        ? []
+        : matchUnifiedCatalogKnobs(trimmed, 3, { strictIdentifierOnly: true }).filter((k) => {
+            const norm = k.title.toLowerCase().replace(/^--/, "").replace(/-/g, "_");
+            return !existingParamNames.has(norm) && !existingParamNames.has(norm.replace(/_/g, "-"));
+          });
+      if (extraFaults.length > 0 || extraKnobs.length > 0) {
+        items = [...items, ...extraFaults, ...extraKnobs];
+      }
+
+      if (deps.onAskAssistant && trimmed.length >= 2) {
+        const askItem = buildSearchToAskItem(trimmed, deps.getBackendAvailable?.());
+        if (!isLiteralServeCmd && (isConversationalAskQuery(trimmed) || items.length === 0)) {
+          items = [askItem, ...items];
+        } else {
+          items = [...items, askItem];
+        }
+      }
+
       emit({ status: "ready", items, selectedIndex: 0, error: "" });
     } catch (error) {
       if (seq !== requestSeq || !state.open) return;
@@ -822,13 +1311,26 @@ export function createQuickSearchController(deps: QuickSearchDeps) {
     }
   };
 
-  const openSearch = (initialQuery = "") => {
+  const openSearch = (initialQuery = "", initialScope: QuickSearchScope = "all") => {
     requestSeq++;
     const trimmed = initialQuery.trim();
-    emit({ open: true, query: initialQuery, status: "idle", items: [], selectedIndex: 0, error: "" });
+    emit({
+      open: true,
+      query: initialQuery,
+      scope: initialScope,
+      status: initialScope === "all" ? "idle" : "ready",
+      items: initialScope === "all" ? [] : getScopeIdleItems(initialScope),
+      selectedIndex: 0,
+      error: "",
+    });
     if (trimmed) {
-      void runQuery(initialQuery);
+      void runQuery(initialQuery, initialScope);
     }
+  };
+
+  const setScope = (nextScope: QuickSearchScope) => {
+    if (!state.open || (state.scope ?? "all") === nextScope) return;
+    void runQuery(state.query, nextScope);
   };
 
   const closeSearch = ({ restoreFocus = true }: { restoreFocus?: boolean } = {}) => {
@@ -853,6 +1355,12 @@ export function createQuickSearchController(deps: QuickSearchDeps) {
       closeSearch({ restoreFocus: true });
       return;
     }
+    if (item.commandAction?.kind === "ask") {
+      const prompt = item.commandAction.prompt;
+      closeSearch({ restoreFocus: false });
+      deps.onAskAssistant?.(prompt);
+      return;
+    }
     closeSearch({ restoreFocus: false });
     deps.onNavigate(item.route ?? item.id);
   };
@@ -868,6 +1376,7 @@ export function createQuickSearchController(deps: QuickSearchDeps) {
     openSearch,
     closeSearch,
     setQuery: (nextQuery: string) => runQuery(nextQuery),
+    setScope,
     selectIndex: (index: number) => {
       if (state.status !== "ready") return;
       if (index >= 0 && index < state.items.length && index !== state.selectedIndex) {
@@ -922,9 +1431,11 @@ export interface QuickSearchDialogProps {
   inputRef?: React.RefObject<HTMLInputElement | null>;
   listRef?: React.RefObject<HTMLDivElement | null>;
   onQueryChange: (query: string) => void;
+  onScopeChange?: ((scope: QuickSearchScope) => void) | undefined;
   onSelectIndex: (index: number) => void;
   onPickItem: (index: number) => void;
   onPickIntent?: ((card: OmniboxIntentCard) => void) | undefined;
+  onQuickNavigate?: ((route: string) => void) | undefined;
   onRetry: () => void;
   onClose: () => void;
   onInputKeyDown: (event: ReactKeyboardEvent<HTMLInputElement>) => void;
@@ -936,13 +1447,16 @@ export function QuickSearchDialog({
   inputRef,
   listRef,
   onQueryChange,
+  onScopeChange,
   onSelectIndex,
   onPickItem,
   onPickIntent,
+  onQuickNavigate,
   onRetry,
   onClose,
   onInputKeyDown,
 }: QuickSearchDialogProps) {
+  const activeScope: QuickSearchScope = state.scope ?? "all";
   const hasReadyItems = state.status === "ready" && state.items.length > 0;
   const intentCard = state.status !== "idle" ? detectOmniboxIntent(state.query) : null;
   const isCmdMode = isOmniboxCommandQuery(state.query);
@@ -1001,104 +1515,168 @@ export function QuickSearchDialog({
             aria-autocomplete="list"
             aria-label="搜索知识库全文"
             data-testid="wiki-quick-search-input"
-            placeholder="搜索词条、输入 > 切换主题/直达工作台，或粘贴 vllm serve / 报错日志…"
+            placeholder="输入篇章、CLI 参数 (--gpu-memory-utilization)、故障码 (EI0002) 或 > 指令…"
             value={state.query}
             onChange={(event) => onQueryChange(event.target.value)}
-            onKeyDown={onInputKeyDown}
+            onKeyDown={(event) => {
+              if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+                const idx = Number(event.key) - 1;
+                const scopeSpec = QUICK_SEARCH_SCOPES[idx];
+                if (scopeSpec && onScopeChange) {
+                  event.preventDefault();
+                  onScopeChange(scopeSpec.id);
+                  return;
+                }
+              }
+              onInputKeyDown(event);
+            }}
           />
           <button type="button" className="wiki-quick-search-esc" onClick={onClose} aria-label="关闭快捷搜索">
             Esc
           </button>
         </div>
 
+        <div
+          className="qs-scope-tabs"
+          role="tablist"
+          aria-label="搜索范围筛选"
+          data-testid="wiki-quick-search-scopes"
+        >
+          {QUICK_SEARCH_SCOPES.map((tab, idx) => {
+            const selected = activeScope === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                tabIndex={selected ? 0 : -1}
+                data-testid={`wiki-quick-search-scope-${tab.id}`}
+                className={`qs-scope-tab${selected ? " is-active" : ""}`}
+                onClick={() => {
+                  onScopeChange?.(tab.id);
+                  inputRef?.current?.focus({ preventScroll: true });
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
+                    event.preventDefault();
+                    const dir = event.key === "ArrowRight" ? 1 : -1;
+                    const next =
+                      QUICK_SEARCH_SCOPES[
+                        (idx + dir + QUICK_SEARCH_SCOPES.length) % QUICK_SEARCH_SCOPES.length
+                      ];
+                    if (next) onScopeChange?.(next.id);
+                  }
+                }}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+
         <div className="wiki-quick-search-body">
           {intentCard && (
             <button
               type="button"
+              className={`qs-intent-card${intentCard.kind === "troubleshoot" ? " is-fault" : ""}`}
               data-testid="wiki-quick-search-intent-card"
               data-intent-kind={intentCard.kind}
               data-intent-route={intentCard.route}
               onClick={() => onPickIntent?.(intentCard)}
-              style={{
-                width: "100%",
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "stretch",
-                gap: 4,
-                marginBottom: 8,
-                padding: "10px 12px",
-                borderRadius: "var(--radius-field)",
-                border: `1px solid ${
-                  intentCard.kind === "troubleshoot"
-                    ? "color-mix(in oklab, var(--color-danger) 46%, var(--color-line))"
-                    : "color-mix(in oklab, var(--color-reader-accent) 48%, var(--color-line))"
-                }`,
-                background:
-                  intentCard.kind === "troubleshoot" ? "var(--color-danger-soft)" : "var(--color-token-soft)",
-                color: "var(--color-ink)",
-                font: "inherit",
-                textAlign: "left",
-                cursor: "pointer",
-              }}
             >
-              <span
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: 8,
-                }}
-              >
-                <strong
-                  style={{
-                    fontSize: "var(--text-compact)",
-                    fontWeight: 700,
-                    color:
-                      intentCard.kind === "troubleshoot"
-                        ? "var(--color-danger-ink)"
-                        : "var(--color-token-ink)",
-                  }}
-                >
-                  {intentCard.title}
-                </strong>
-                <span
-                  style={{
-                    padding: "1px 7px",
-                    borderRadius: 999,
-                    border: "1px solid var(--color-line)",
-                    background: "var(--color-surface-elevated)",
-                    color: "var(--color-ink-2)",
-                    fontSize: "var(--text-micro)",
-                    fontWeight: 600,
-                    whiteSpace: "nowrap",
-                  }}
-                >
-                  {intentCard.badge}
-                </span>
+              <span className="qs-intent-head">
+                <strong className="qs-intent-title">{intentCard.title}</strong>
+                <span className="qs-intent-badge">{intentCard.badge}</span>
               </span>
-              <span
-                style={{
-                  fontSize: "var(--text-label)",
-                  lineHeight: 1.45,
-                  color: "var(--color-ink-muted)",
-                }}
-              >
-                {intentCard.summary}
-              </span>
+              <span className="qs-intent-summary">{intentCard.summary}</span>
             </button>
           )}
 
           {state.status === "idle" && (
-            <p className="wiki-quick-search-hint">
-              输入关键词检索全库（如 <code className="wiki-quick-search-code">RoPE</code>、
-              <code className="wiki-quick-search-code">W8A8</code>、
-              <code className="wiki-quick-search-code">AllReduce</code>、
-              <code className="wiki-quick-search-code">--enforce-eager</code>），输入{" "}
-              <code className="wiki-quick-search-code">&gt; theme</code> /{" "}
-              <code className="wiki-quick-search-code">&gt; doctor</code> /{" "}
-              <code className="wiki-quick-search-code">&gt; calc</code> 执行全站指令，或直接粘贴启动命令 /
-              报错堆栈。
-            </p>
+            <div className="qs-idle-panel">
+              <p className="wiki-quick-search-hint">
+                输入关键词检索全库（如 <code className="wiki-quick-search-code">RoPE</code>、
+                <code className="wiki-quick-search-code">W8A8</code>、
+                <code className="wiki-quick-search-code">AllReduce</code>、
+                <code className="wiki-quick-search-code">--enforce-eager</code>），输入{" "}
+                <code className="wiki-quick-search-code">&gt; theme</code> /{" "}
+                <code className="wiki-quick-search-code">&gt; doctor</code> /{" "}
+                <code className="wiki-quick-search-code">&gt; calc</code> 执行全站指令，或直接粘贴启动命令 /
+                报错堆栈。
+              </p>
+              <div className="qs-idle-presets">
+                {[
+                  { label: "KV Cache", q: "kv-cache" },
+                  { label: "HCCL Buffer", q: "hccl" },
+                  { label: "--gpu-memory-utilization", q: "--gpu-memory-utilization" },
+                  { label: "> doctor", q: "> doctor" },
+                  { label: "> theme", q: "> theme" },
+                ].map((preset) => (
+                  <button
+                    key={preset.q}
+                    type="button"
+                    className="qs-preset-chip"
+                    onClick={() => onQueryChange(preset.q)}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+              {onQuickNavigate && (
+                <div className="qs-curated-list">
+                  <p className="qs-curated-heading">常用直达</p>
+                  {[
+                    {
+                      badge: "星图",
+                      kind: "3d",
+                      title: "打开知识导览星图 · 206 篇因果星象全景与上下游依赖",
+                      meta: "导览星图",
+                      route: "/wiki?view=graph",
+                    },
+                    {
+                      badge: "篇章",
+                      kind: "doc",
+                      title: "KV Cache 显存预算：冷启动第 7 步逐项扣算",
+                      meta: "v0.30→main",
+                      route: "/wiki/kv-cache-memory-profiling",
+                    },
+                    {
+                      badge: "3D",
+                      kind: "3d",
+                      title: "一条请求 R1：从分词到流式吐字的完整旅程",
+                      meta: "3D STUDIO",
+                      route: "/wiki/one-request",
+                    },
+                    {
+                      badge: "KNOB",
+                      kind: "knob",
+                      title: "--gpu-memory-utilization · 圈定 u·M_total 预算线与 1−u 录图余量",
+                      meta: "default 0.9",
+                      route: "/tools?tab=knobs&q=gpu_memory_utilization",
+                    },
+                    {
+                      badge: "EI0002",
+                      kind: "fault",
+                      title: "EI0002 · HCCL Notify wait execute timeout（群卡假死级联）",
+                      meta: "CASCADE",
+                      route: "/tools?tab=troubleshoot&fixture=multi-rank-hccl-rank3-fault",
+                    },
+                  ].map((entry) => (
+                    <button
+                      key={entry.route}
+                      type="button"
+                      className="qs-curated-row"
+                      onClick={() => onQuickNavigate(entry.route)}
+                    >
+                      <span className={`qs-curated-badge is-${entry.kind}`}>{entry.badge}</span>
+                      <span className="qs-curated-title">{entry.title}</span>
+                      <span className="qs-curated-meta">{entry.meta}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           )}
 
           {state.status === "loading" && (
@@ -1125,7 +1703,7 @@ export function QuickSearchDialog({
             <p className="wiki-quick-search-hint" role="status">
               {isCmdMode
                 ? "未匹配到指令，可尝试 > theme、> basalt、> porcelain、> doctor、> calc、> radar、> troubleshoot。"
-                : `未找到与「${state.query.trim()}」匹配的页面，可尝试缩写、参数名或相近术语。`}
+                : `未找到与「${sanitizeDiagnosticText(state.query.trim()).sanitized}」匹配的页面，可尝试缩写、参数名或相近术语。`}
             </p>
           )}
 
@@ -1139,52 +1717,89 @@ export function QuickSearchDialog({
             >
               {state.items.map((item, idx) => {
                 const selected = idx === state.selectedIndex;
+                const isAskBridge = item.type === "ask";
+                const showMatchesDivider =
+                  idx === 1 && state.items[0]?.type === "ask" && state.items.length > 1;
                 return (
-                  <button
-                    key={item.id}
-                    id={`wiki-quick-search-option-${item.id}`}
-                    type="button"
-                    tabIndex={-1}
-                    role="option"
-                    aria-selected={selected}
-                    data-testid="wiki-quick-search-item"
-                    className={`wiki-quick-search-item${selected ? " is-selected" : ""}`}
-                    onMouseEnter={() => onSelectIndex(idx)}
-                    onClick={() => onPickItem(idx)}
-                  >
-                    <span className="wiki-quick-search-item-head">
-                      <strong className="wiki-quick-search-title">{item.title}</strong>
-                      <span className="wiki-quick-search-badges">
-                        <span
-                          className={`wiki-quick-search-type${
-                            item.type === "tool" ? " is-tool" : item.type === "3d" ? " is-3d" : ""
-                          }`}
-                          style={
-                            item.type === "cmd"
-                              ? {
-                                  background: "var(--color-kv-soft)",
-                                  color: "var(--color-kv-ink)",
-                                  fontWeight: 600,
-                                }
-                              : undefined
-                          }
-                          data-testid={
-                            item.type === "tool" || item.type === "3d"
-                              ? "wiki-quick-search-action-badge"
-                              : item.type === "cmd"
-                                ? "wiki-quick-search-command-badge"
-                                : undefined
-                          }
-                        >
-                          {item.typeLabel}
+                  <div key={item.id} className="qs-option-wrap" role="presentation">
+                    {showMatchesDivider && (
+                      <p className="qs-matches-divider" aria-hidden="true">
+                        匹配的篇章、参数与故障签名
+                      </p>
+                    )}
+                    <button
+                      id={`wiki-quick-search-option-${item.id}`}
+                      type="button"
+                      tabIndex={-1}
+                      role="option"
+                      aria-selected={selected}
+                      data-testid={isAskBridge ? "wiki-quick-search-ask-item" : "wiki-quick-search-item"}
+                      className={`wiki-quick-search-item${isAskBridge ? " is-ask-bridge" : ""}${selected ? " is-selected" : ""}`}
+                      onMouseEnter={() => onSelectIndex(idx)}
+                      onClick={() => onPickItem(idx)}
+                    >
+                      {isAskBridge ? (
+                        <span className="qs-ask-row">
+                          <span className="wiki-quick-search-type is-ask">{item.typeLabel}</span>
+                          <span className="qs-ask-copy">
+                            <strong className="wiki-quick-search-title">{item.title}</strong>
+                            {item.summary && (
+                              <span className="wiki-quick-search-summary">{item.summary}</span>
+                            )}
+                          </span>
+                          <kbd className="qs-ask-enter">↵</kbd>
                         </span>
-                        {item.evidence ? (
-                          <span className="wiki-quick-search-ev">{`[${item.evidence}]`}</span>
-                        ) : null}
-                      </span>
-                    </span>
-                    {item.summary && <span className="wiki-quick-search-summary">{item.summary}</span>}
-                  </button>
+                      ) : (
+                        <>
+                          <span className="wiki-quick-search-item-head">
+                            <strong className="wiki-quick-search-title">{item.title}</strong>
+                            <span className="wiki-quick-search-badges">
+                              <span
+                                className={`wiki-quick-search-type${
+                                  item.type === "tool"
+                                    ? " is-tool"
+                                    : item.type === "3d"
+                                      ? " is-3d"
+                                      : item.type === "knob"
+                                        ? " is-knob"
+                                        : item.type === "fault"
+                                          ? " is-fault"
+                                          : ""
+                                }`}
+                                style={
+                                  item.type === "cmd"
+                                    ? {
+                                        background: "var(--color-kv-soft)",
+                                        color: "var(--color-kv-ink)",
+                                        fontWeight: 600,
+                                      }
+                                    : undefined
+                                }
+                                data-testid={
+                                  item.type === "tool" || item.type === "3d"
+                                    ? "wiki-quick-search-action-badge"
+                                    : item.type === "cmd"
+                                      ? "wiki-quick-search-command-badge"
+                                      : item.type === "knob"
+                                        ? "wiki-quick-search-knob-badge"
+                                        : item.type === "fault"
+                                          ? "wiki-quick-search-fault-badge"
+                                          : undefined
+                                }
+                              >
+                                {item.typeLabel}
+                              </span>
+                              {item.meta ? <span className="wiki-quick-search-meta">{item.meta}</span> : null}
+                              {item.evidence ? (
+                                <span className="wiki-quick-search-ev">{`[${item.evidence}]`}</span>
+                              ) : null}
+                            </span>
+                          </span>
+                          {item.summary && <span className="wiki-quick-search-summary">{item.summary}</span>}
+                        </>
+                      )}
+                    </button>
+                  </div>
                 );
               })}
             </div>
@@ -1193,10 +1808,10 @@ export function QuickSearchDialog({
 
         <footer className="wiki-quick-search-foot" aria-hidden="true">
           <span>
-            <kbd>↑</kbd> <kbd>↓</kbd> 选择
+            <kbd>↑</kbd> <kbd>↓</kbd> 移动
           </span>
           <span>
-            <kbd>↵</kbd> 执行 / 打开
+            <kbd>↵</kbd> 发起问答 / 直达
           </span>
           <span>
             <kbd>&gt;</kbd> 指令模式
@@ -1222,6 +1837,9 @@ export function WikiQuickSearch({
   onAfterNavigate?: (() => void) | undefined;
 }) {
   const navigate = useNavigate();
+  const assistant = useOptionalWikiAssistant();
+  const assistantRef = useRef(assistant);
+  assistantRef.current = assistant;
   const pagesRef = useRef(pages);
   pagesRef.current = pages;
   const afterNavRef = useRef(onAfterNavigate);
@@ -1242,6 +1860,17 @@ export function WikiQuickSearch({
         afterNavRef.current?.();
         navigate(target.startsWith("/") ? target : `/wiki/${target}`);
       },
+      onAskAssistant: (prompt) => {
+        const ctx = assistantRef.current;
+        if (!ctx) return;
+        if (ctx.backendAvailable === "offline") {
+          ctx.preloadDefaultEvidence(ctx.wikiHost?.currentId);
+          ctx.openEvidence();
+          return;
+        }
+        ctx.openChat({ prompt, submit: true });
+      },
+      getBackendAvailable: () => assistantRef.current?.backendAvailable ?? "unknown",
       onRestoreFocus: () => {
         const target =
           returnFocusRef.current && document.contains(returnFocusRef.current)
@@ -1350,16 +1979,15 @@ export function WikiQuickSearch({
     <button
       ref={triggerBtnRef}
       type="button"
-      className="reader-quick-search-trigger"
+      className="reader-quick-search-trigger optical-tool-btn optical-cmd-trigger"
       data-testid="wiki-quick-search-trigger"
       aria-label="打开全库快捷搜索"
       aria-haspopup="dialog"
       aria-expanded={state.open}
       onClick={(event) => openFromTrigger(event.currentTarget)}
     >
-      <Search size={15} aria-hidden="true" />
-      <span>搜索全文</span>
-      <kbd>{shortcutHint}</kbd>
+      <span className="optical-cmd-placeholder">检索源码、参数、故障码…</span>
+      <kbd className="optical-kbd">{shortcutHint}</kbd>
     </button>
   );
 
@@ -1375,6 +2003,7 @@ export function WikiQuickSearch({
             inputRef={inputRef}
             listRef={listRef}
             onQueryChange={(q) => void controller.setQuery(q)}
+            onScopeChange={(scope) => controller.setScope(scope)}
             onSelectIndex={(idx) => controller.selectIndex(idx)}
             onPickItem={(idx) => controller.pickItem(idx)}
             onPickIntent={(card) => {
@@ -1387,6 +2016,11 @@ export function WikiQuickSearch({
               controller.closeSearch({ restoreFocus: false });
               afterNavRef.current?.();
               navigate(card.route);
+            }}
+            onQuickNavigate={(route) => {
+              controller.closeSearch({ restoreFocus: false });
+              afterNavRef.current?.();
+              navigate(route);
             }}
             onRetry={() => {
               inputRef.current?.focus({ preventScroll: true });

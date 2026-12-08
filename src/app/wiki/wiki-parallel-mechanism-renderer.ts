@@ -219,8 +219,7 @@ export async function mountParallelMechanism(
     const c = captions.find((c) => c.el === t.title)!;
     c.point.set(-t.cells.length * 0.42 - 0.55, 0, 0.3);
   };
-  // Filled mineral tiles stay light-mixed so dark ink #17211f stays legible on both porcelain and basalt.
-  const paper = new T.Color("#fbfaf6");
+  const paper = new T.Color(rawPalette.paper);
   const pulseAnchor = new T.Color(WIRE.jade);
   const pulseCell = (
     cell: T.Mesh<T.BoxGeometry, T.MeshStandardMaterial>,
@@ -2518,8 +2517,8 @@ export async function mountParallelMechanism(
     const frame = mechanismFrame(kind, p);
     hardware.chips.forEach((chip, i) => {
       const lit = strategy ? strategy.glow(i, p) : !(kind === 0 && frame.stage !== i);
-      const accentColor = strategy?.glowColor?.(i, p) ?? "#246e5b";
-      chip.material.color.set(lit ? accentColor : "#286151");
+      const accentColor = strategy?.glowColor?.(i, p) ?? rawPalette.result;
+      chip.material.color.set(lit ? accentColor : rawPalette.chip);
       chip.material.emissive.set(lit ? accentColor : "#000000");
       chip.material.emissiveIntensity = lit ? 0.72 : 0;
       chip.material.opacity = lit ? 0.34 : 0.04;
@@ -2566,6 +2565,7 @@ export async function mountParallelMechanism(
   });
   managed.onTheme((nextPalette) => {
     rawPalette = nextPalette;
+    paper.set(nextPalette.paper);
     hardware.updateTheme(rawPalette.isBasalt);
     const nextBracket = bracketColor();
     for (const l of bracketLines) l.material.color.set(nextBracket);

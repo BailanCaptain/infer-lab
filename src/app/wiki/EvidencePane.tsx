@@ -169,7 +169,7 @@ function CopyRefButton({ value }: { value: string }) {
   return (
     <button
       type="button"
-      className="wiki-evpane-copy"
+      className="w-btn is-mono"
       data-testid="evidence-copy-ref"
       title="复制文件路径引用"
       onClick={() => {
@@ -193,14 +193,26 @@ function CopyRefButton({ value }: { value: string }) {
   );
 }
 
+const CURATED_EVIDENCE_PINS: ReadonlyArray<{
+  readonly pageId: string;
+  readonly label: string;
+  readonly sub: string;
+}> = [
+  { pageId: "kv-cache-memory-profiling", label: "HBM 七级预算", sub: "worker_v1.py" },
+  { pageId: "paged-attention", label: "PagedAttention 块表", sub: "kv_cache_manager.py" },
+  { pageId: "acl-graph", label: "ACLGraph 捕获与回放", sub: "model_runner_v1.py" },
+];
+
 export function EvidencePane({
   id,
   hidden,
   controller,
+  revision,
 }: {
   id: string;
   hidden: boolean;
   controller: EvidenceViewController;
+  revision?: string | undefined;
 }) {
   const state = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
   const probe = useSyncExternalStore(subscribeHighlight, getHighlight, getHighlight);
@@ -222,58 +234,66 @@ export function EvidencePane({
   return (
     <div
       id={id}
-      className="wiki-evpane"
+      className="w-pane"
       role="tabpanel"
       aria-label="证据"
       data-testid="evidence-pane"
       hidden={hidden}
     >
-      <div className="wiki-evpane-bar">
-        <span className="wiki-evpane-title">
+      <div className="w-head w-bar">
+        <span className="w-title">
           <FileCode2 size={14} aria-hidden="true" />
           <span>离线源码与原文证据</span>
         </span>
         {sourceNumber !== undefined && totalSources > 0 && (
-          <span className="wiki-evpane-counter" data-testid="evidence-source-index">
+          <span className="w-tag is-mono" data-testid="evidence-source-index">
             来源 #{sourceNumber} / {totalSources}
           </span>
         )}
         {state.target?.kind === "diagram" && active.diagramGroup && active.diagramGroup.pins.length > 0 && (
-          <span className="wiki-evpane-counter" data-testid="evidence-pin-index">
+          <span className="w-tag is-mono" data-testid="evidence-pin-index">
             图符号 #{(active.selectedPin?.pinIndex ?? 0) + 1} / {active.diagramGroup.pins.length}
           </span>
         )}
       </div>
 
-      <div className="wiki-evpane-scroll">
+      <div className="w-scroll">
         {(state.status === "idle" || !state.target) && (
-          <div className="wiki-evpane-empty" data-testid="evidence-empty">
-            <span className="eyebrow">OFFLINE EVIDENCE</span>
-            <strong className="wiki-evpane-empty-title">点按角标或来源列表，就地核对固定源码</strong>
-            <p className="wiki-evpane-empty-hint">
-              点击正文中的编号角标（如 <code>[C1]</code>、<code>[S1]</code>
-              ）、配图右下角「对照源码」或文末「查看来源」条目，即可在此核对固定提交的真实行号摘录或已存原文快照。
+          <div className="w-card w-col g8" data-testid="evidence-empty">
+            <span className="eyebrow">OFFLINE EVIDENCE · AST LINEAGE</span>
+            <strong className="w-title">就地核对固定提交源码与原文快照</strong>
+            <p className="w-note">
+              在任意页面可直接点选下方核心源码锚点，或在知识库正文点击{" "}
+              <code className="w-tag is-mono">[C1]</code>、<code className="w-tag is-mono">[S1]</code>{" "}
+              与配图「对照源码」，立即检视四版本固定提交行号。
             </p>
-            <div className="wiki-evpane-empty-ways" aria-hidden="true">
-              <span>
-                <code>[C1]</code> 正文与算式角标
-              </span>
-              <span>
-                <code>对照源码</code> 配图符号锚点
-              </span>
-            </div>
+            {revision && (
+              <div className="w-col" data-testid="evidence-curated-pins">
+                {CURATED_EVIDENCE_PINS.map((pin) => (
+                  <button
+                    key={pin.pageId}
+                    type="button"
+                    className="w-btn is-mono"
+                    onClick={() => void controller.openForSource(pin.pageId, revision, 0)}
+                  >
+                    <span>{pin.label}</span>
+                    <span className="w-tag is-faint">{pin.sub}</span>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
         {state.status === "loading" && state.target && (
-          <div className="wiki-evpane-loading" role="status" data-testid="evidence-loading">
-            <span className="wiki-evpane-loading-label">正在读取当前页面的离线证据摘录…</span>
-            <div className="wiki-evpane-loading-box" aria-hidden="true">
-              <div className="wiki-evpane-loading-head">
+          <div className="w-col g12" role="status" data-testid="evidence-loading">
+            <span className="w-note">正在读取当前页面的离线证据摘录…</span>
+            <div className="w-card is-flush" aria-hidden="true">
+              <div className="w-head w-col g8">
                 <span className="wiki-panel-skeleton-bar is-short" />
                 <span className="wiki-panel-skeleton-bar is-mid" />
               </div>
-              <div className="wiki-evpane-loading-lines">
+              <div className="w-col g8 w-pad">
                 <span className="wiki-panel-skeleton-bar" />
                 <span className="wiki-panel-skeleton-bar is-mid" />
                 <span className="wiki-panel-skeleton-bar" />
@@ -283,14 +303,14 @@ export function EvidencePane({
         )}
 
         {state.status === "error" && (
-          <div className="wiki-evpane-error" role="alert" data-testid="evidence-error">
+          <div className="w-col g12" role="alert" data-testid="evidence-error">
             <p className="wiki-panel-error">
               <AlertCircle size={15} aria-hidden="true" />
               <span>{state.error || "证据资料加载失败，请检查连接后重试。"}</span>
             </p>
             <button
               type="button"
-              className="wiki-evpane-retry"
+              className="w-btn is-solid"
               data-testid="evidence-retry"
               onClick={() => void controller.retry()}
             >
@@ -302,30 +322,55 @@ export function EvidencePane({
         {state.status === "ready" &&
           state.target?.kind === "diagram" &&
           (!active.diagramGroup || active.diagramGroup.pins.length === 0) && (
-            <div className="wiki-evpane-card" data-testid="evidence-diagram-empty">
-              <strong className="wiki-evpane-card-title">该示意图未绑定源码符号定位（pins）</strong>
-              <p className="wiki-evpane-card-desc">
+            <div className="w-card w-col g8" data-testid="evidence-diagram-empty">
+              <strong className="w-title">该示意图未绑定源码符号定位（pins）</strong>
+              <p className="w-note">
                 这张教学图用于表达结构或运算关系，未声明独立的源码行锚点；如需核对本页事实出处，可点击正文角标或文末「查看来源」列表。
               </p>
-              {active.diagramGroup?.caption && (
-                <span className="wiki-evpane-muted">{active.diagramGroup.caption}</span>
-              )}
+              {active.diagramGroup?.caption && <span className="w-note">{active.diagramGroup.caption}</span>}
             </div>
           )}
 
         {state.status === "ready" && state.target && state.target.kind !== "diagram" && !entry && (
-          <div className="wiki-evpane-card" data-testid="evidence-unavailable">
-            <strong className="wiki-evpane-card-title">未找到对应来源记录</strong>
-            <p className="wiki-evpane-card-desc">当前页面证据包中不存在该编号的来源条目。</p>
+          <div className="w-card w-col g8" data-testid="evidence-unavailable">
+            <strong className="w-title">未找到对应来源记录</strong>
+            <p className="w-note">当前页面证据包中不存在该编号的来源条目。</p>
           </div>
         )}
 
         {state.status === "ready" && entry && (
-          <div className="wiki-evpane-detail">
+          <div className="w-col g12">
+            {state.target?.kind === "source" && state.pack && state.pack.pageSources.length > 1 && (
+              <nav className="w-row" data-testid="evidence-source-switcher" aria-label="切换本页其他来源">
+                {(() => {
+                  const seen = new Map<string, number>();
+                  const items = state.pack.pageSources.slice(0, 6).map((srcRef, sourceIndex) => {
+                    const occ = (seen.get(srcRef) ?? 0) + 1;
+                    seen.set(srcRef, occ);
+                    return { key: occ > 1 ? `${srcRef}##${occ}` : srcRef, sourceIndex };
+                  });
+                  return items.map((item) => {
+                    const activeSrc =
+                      state.target?.kind === "source" && state.target.sourceIndex === item.sourceIndex;
+                    return (
+                      <button
+                        key={item.key}
+                        type="button"
+                        className={`w-btn is-mono${activeSrc ? " is-active" : ""}`}
+                        aria-pressed={activeSrc}
+                        onClick={() => controller.selectSource(item.sourceIndex)}
+                      >
+                        [{item.sourceIndex + 1}]
+                      </button>
+                    );
+                  });
+                })()}
+              </nav>
+            )}
             {active.diagramGroup && active.diagramGroup.pins.length > 0 && (
-              <div className="wiki-evpane-pins" data-testid="evidence-pins">
-                <span className="wiki-evpane-pins-label">图来源（{active.diagramGroup.caption}）</span>
-                <div className="wiki-evpane-pins-list">
+              <div className="w-card w-col" data-testid="evidence-pins">
+                <span className="w-note">图来源（{active.diagramGroup.caption}）</span>
+                <div className="w-row">
                   {active.diagramGroup.pins.map((pin) => {
                     const selected = active.selectedPin?.pinIndex === pin.pinIndex;
                     const afterColon = pin.ref.includes(":")
@@ -338,7 +383,7 @@ export function EvidencePane({
                         type="button"
                         data-testid={`evidence-pin-${pin.pinIndex}`}
                         title={pin.ref}
-                        className={`wiki-evpane-pin${selected ? " is-selected" : ""}`}
+                        className={`w-btn is-mono${selected ? " is-active" : ""}`}
                         aria-pressed={selected}
                         onMouseEnter={() =>
                           publishHighlight({
@@ -368,36 +413,40 @@ export function EvidencePane({
             )}
 
             <div
-              className={`wiki-evpane-frame${
+              className={`w-card is-flush wiki-evpane-frame${
                 (entry.kind === "repo" || entry.kind === "raw") && entry.status === "ok" ? " has-code" : ""
               }`}
             >
-              <div className="wiki-evpane-meta">
-                <div className="wiki-evpane-badges">
-                  <span className={`wiki-evpane-kind is-${entry.kind}`}>{kindLabelOf(entry)}</span>
+              <div className="w-head w-col">
+                <div className="w-row">
+                  <span
+                    className={`w-tag is-mono ${entry.kind === "repo" ? "is-kv" : entry.kind === "raw" ? "is-tok" : ""}`}
+                  >
+                    {kindLabelOf(entry)}
+                  </span>
                   {entry.kind === "repo" && (
-                    <span className="wiki-evpane-commit">
+                    <span className="w-tag is-mono">
                       {entry.repo}@{entry.commit.slice(0, 8)}
                     </span>
                   )}
                   {entry.kind === "repo" &&
                     (entry.versionRefs.length > 0 ? (
                       entry.versionRefs.map((ver) => (
-                        <span key={ver} className="wiki-evpane-ver" data-testid="evidence-version">
+                        <span key={ver} className="w-tag is-mono is-act" data-testid="evidence-version">
                           {ver}
                         </span>
                       ))
                     ) : (
-                      <span className="wiki-evpane-ver is-muted">固定提交</span>
+                      <span className="w-tag is-mono is-faint">固定提交</span>
                     ))}
                 </div>
                 {active.selectedPin && (
-                  <span className="wiki-evpane-symbols" data-testid="evidence-pin-symbols">
+                  <span className="w-mono w-bold" data-testid="evidence-pin-symbols">
                     定位符号：{active.selectedPin.symbols.join("、")}
                   </span>
                 )}
-                <div className="wiki-evpane-path-row">
-                  <code className="wiki-evpane-path">
+                <div className="w-bar">
+                  <code className="w-mono">
                     {entry.kind === "repo"
                       ? entry.path
                       : entry.kind === "raw"
@@ -407,7 +456,7 @@ export function EvidencePane({
                   {entry.kind !== "url" && <CopyRefButton value={entry.ref} />}
                 </div>
                 {rangeSummary && (
-                  <span className="wiki-evpane-range" data-testid="evidence-range">
+                  <span className="w-mono w-note" data-testid="evidence-range">
                     {rangeSummary}
                   </span>
                 )}
@@ -438,50 +487,40 @@ export function EvidencePane({
             </div>
 
             {entry.kind === "url" && (
-              <div className="wiki-evpane-card" data-testid="evidence-external">
-                <strong className="wiki-evpane-card-title">
+              <div className="w-card w-col g8" data-testid="evidence-external">
+                <strong className="w-title">
                   <FileText size={15} aria-hidden="true" /> 外部参考网页（无本地离线快照）
                 </strong>
-                <p className="wiki-evpane-card-desc">
+                <p className="w-note">
                   该来源为外部网页链接，知识库未保存其本地离线快照，也不会在阅读时自动联网抓取未知网页内容。
                 </p>
-                <a className="wiki-evpane-extbtn" href={entry.externalHref} target="_blank" rel="noreferrer">
+                <a className="w-btn is-solid" href={entry.externalHref} target="_blank" rel="noreferrer">
                   打开外部来源 <ExternalLink size={13} aria-hidden="true" />
                 </a>
               </div>
             )}
 
             {entry.status === "unavailable" && (
-              <div className="wiki-evpane-card is-unavailable" data-testid="evidence-unavailable">
-                <strong className="wiki-evpane-card-title">离线摘录暂不可用</strong>
-                <p className="wiki-evpane-card-desc">
+              <div className="w-card w-col g8 is-warn-bar" data-testid="evidence-unavailable">
+                <strong className="w-title">离线摘录暂不可用</strong>
+                <p className="w-note">
                   {UNAVAILABLE_REASON_TEXT[entry.reason] ?? "该来源当前无法在本地核对。"}
                 </p>
-                <code className="wiki-evpane-rawref">{entry.ref}</code>
+                <code className="w-mono w-note">{entry.ref}</code>
               </div>
             )}
 
-            <div className="wiki-evpane-foot">
+            <div className="w-row">
               {entry.kind === "repo" &&
                 (entry.externalHref ? (
-                  <a
-                    className="wiki-evpane-extlink"
-                    href={entry.externalHref}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
+                  <a className="w-link" href={entry.externalHref} target="_blank" rel="noreferrer">
                     在 GitHub 查看固定提交 <ExternalLink size={13} aria-hidden="true" />
                   </a>
                 ) : (
-                  <span className="wiki-evpane-muted">未配置外部代码仓库地址</span>
+                  <span className="w-note">未配置外部代码仓库地址</span>
                 ))}
               {entry.kind === "raw" && entry.rawViewerHref && (
-                <a
-                  className="wiki-evpane-extlink"
-                  href={entry.rawViewerHref}
-                  target="_blank"
-                  rel="noreferrer"
-                >
+                <a className="w-link" href={entry.rawViewerHref} target="_blank" rel="noreferrer">
                   打开独立原文快照页 <ExternalLink size={13} aria-hidden="true" />
                 </a>
               )}

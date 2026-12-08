@@ -1,6 +1,8 @@
 import type { KeyboardEvent, ReactNode, Ref } from "react";
-import { useMemo } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import "../../design/lab-specimen.css";
+import { DEFAULT_THEME, getTheme, subscribeTheme } from "../../design/theme";
+import { syncObsidianSvgDom } from "./svg-obsidian";
 
 export type EduSandboxMode = "sandbox" | "svg";
 export type EduBadgeTone = "default" | "accent" | "warn" | "danger";
@@ -134,6 +136,25 @@ export function WikiEduSandboxShell({
 }: WikiEduSandboxShellProps) {
   const html = useMemo(() => ({ __html: safeSvg }), [safeSvg]);
   const isSvg = mode === "svg";
+  const theme = useSyncExternalStore(subscribeTheme, getTheme, () => DEFAULT_THEME);
+  const isDark = theme === "basalt";
+  const staticHostRef = useRef<HTMLDivElement | null>(null);
+  const assignStaticHostRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      staticHostRef.current = node;
+      if (typeof scrollRef === "function") {
+        scrollRef(node);
+      } else if (scrollRef && typeof scrollRef === "object") {
+        (scrollRef as { current: HTMLDivElement | null }).current = node;
+      }
+    },
+    [scrollRef],
+  );
+  // biome-ignore lint/correctness/useExhaustiveDependencies: safeSvg and isSvg dictate when static SVG DOM remounts
+  useLayoutEffect(() => {
+    if (!isSvg) return;
+    syncObsidianSvgDom(staticHostRef.current, isDark);
+  }, [isSvg, safeSvg, isDark]);
   const idleBtnStyle = STATIC_BTN_IDLE_TOKEN_STYLE;
   const activeBtnStyle = STATIC_BTN_ACTIVE_TOKEN_STYLE;
   void useTokenVariables;
@@ -150,26 +171,26 @@ export function WikiEduSandboxShell({
   return (
     <section
       aria-label={kickerTitle}
-      className="wiki-diagram-interactive wiki-edu-card"
+      className="w-card is-flush is-surface w-col wiki-diagram-interactive wiki-edu-card"
       data-testid="interactive-diagram-root"
       data-diagram-id={id}
       data-mode={mode}
       onKeyDown={handleRootKeyDown}
       {...extraRootAttrs}
     >
-      <div className="wiki-edu-head">
-        <div className="wiki-edu-head-left">
-          <div className="wiki-edu-kicker">
-            <span className="wiki-edu-pill-tag">{formatSandboxKickerTag(kickerTag)}</span>
+      <div className="w-head w-bar is-surface">
+        <div className="w-col wiki-edu-head-left">
+          <div className="w-row w-note w-bold">
+            <span className="w-tag is-border">{formatSandboxKickerTag(kickerTag)}</span>
             <span>{kickerTitle}</span>
           </div>
           <p className="wiki-edu-question">{question}</p>
         </div>
-        <div className="wiki-edu-mode-actions">
+        <div className="w-row">
           {isSvg && (
             <button
               type="button"
-              className="wiki-edu-static-toggle"
+              className="w-btn"
               data-testid="diagram-mode-sandbox"
               aria-pressed={!isSvg}
               style={idleBtnStyle}
@@ -180,7 +201,7 @@ export function WikiEduSandboxShell({
           )}
           <button
             type="button"
-            className="wiki-edu-static-toggle"
+            className="w-btn"
             data-testid="diagram-mode-svg"
             aria-pressed={isSvg}
             style={isSvg ? activeBtnStyle : idleBtnStyle}
@@ -192,7 +213,7 @@ export function WikiEduSandboxShell({
       </div>
 
       <div
-        className="wiki-diagram-toolbar wiki-edu-controls"
+        className="w-bar wiki-diagram-toolbar wiki-edu-controls"
         role="toolbar"
         aria-label={toolbarLabel}
         onKeyDown={onToolbarKeyDown}
@@ -205,7 +226,7 @@ export function WikiEduSandboxShell({
           <div
             key="svg"
             className="wiki-diagram-svg"
-            ref={scrollRef}
+            ref={assignStaticHostRef}
             onScroll={onScroll}
             {...(scrollable ? { tabIndex: 0, role: "group", "aria-label": caption || id } : {})}
             // biome-ignore lint/security/noDangerouslySetInnerHtml: safeSvg 已由共用 sanitizeDiagram 白名单清洗并按实例隔离内部 id
@@ -218,17 +239,29 @@ export function WikiEduSandboxShell({
         )}
       </div>
 
-      <output className="wiki-edu-footer" data-testid="diagram-step-readout" aria-live="polite">
-        <div className="wiki-edu-takeaway">
-          <div className="wiki-edu-takeaway-main">
-            <span className={`wiki-edu-takeaway-badge tone-${takeawayTone}`}>{takeawayBadge}</span>
-            <span className="wiki-edu-takeaway-text">{takeaway}</span>
+      <output className="w-col g8 wiki-edu-footer" data-testid="diagram-step-readout" aria-live="polite">
+        <div className="w-bar">
+          <div className="w-row wiki-edu-takeaway-main">
+            <span
+              className={`w-tag ${
+                takeawayTone === "accent"
+                  ? "is-act"
+                  : takeawayTone === "warn"
+                    ? "is-wt"
+                    : takeawayTone === "danger"
+                      ? "is-bad"
+                      : "is-tok"
+              }`}
+            >
+              {takeawayBadge}
+            </span>
+            <span>{takeaway}</span>
           </div>
-          <span className="wiki-edu-kpi">{kpi}</span>
+          <span className="w-tag is-mono is-border">{kpi}</span>
         </div>
         <details className="wiki-edu-details">
           <summary>{detailsSummary}</summary>
-          <div className="wiki-edu-details-body">{detailsContent}</div>
+          <div className="w-card w-note wiki-edu-details-body">{detailsContent}</div>
         </details>
       </output>
     </section>

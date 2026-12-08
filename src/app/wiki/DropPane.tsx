@@ -102,7 +102,7 @@ export function DropPane({
 
   if (isOffline) {
     return (
-      <section id={id} role="tabpanel" aria-label="Drop 资料" hidden={hidden} className="wiki-drop">
+      <section id={id} role="tabpanel" aria-label="Drop 资料" hidden={hidden} className="w-scroll wiki-drop">
         <p role="status" className="wiki-chat-reading" data-testid="drop-static-offline-notice">
           {STATIC_OFFLINE_HINT}
         </p>
@@ -183,7 +183,7 @@ export function DropPane({
     await load();
   }
   return (
-    <section id={id} role="tabpanel" aria-label="Drop 资料" hidden={hidden} className="wiki-drop">
+    <section id={id} role="tabpanel" aria-label="Drop 资料" hidden={hidden} className="w-scroll wiki-drop">
       <p>把资料交给知识库。校对清单后开始处理，整合结果由你整组审阅、批准。</p>
       {error && (
         <p role="alert" className="wiki-panel-error">
@@ -334,7 +334,7 @@ export function DropPane({
         </form>
       )}
       {current && (
-        <div className="wiki-drop-progress">
+        <div className="w-card w-note">
           <h3>{dropStates[current.state]}</h3>
           <p role="status">{formatDropStage(current.stage, current.sources)}</p>
           {current.selection && (

@@ -1193,8 +1193,8 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
 
   function setCard(name, allH, oneH, formH, key) {
     const segComp = activeComp || (cur ? (cur.rows?.some(r => r.includes('kda')) ? 'kda' : cur.rows?.some(r => r.includes('attn')) ? 'attn' : cur.rows?.some(r => r.includes('expert')) ? 'expert' : cur.rows?.some(r => r.includes('dense')) ? 'dense' : cur.rows?.some(r => r.includes('norm')) ? 'norm' : cur.rows?.some(r => r.includes('embed') || r.includes('lm_head') || r.includes('pick') || r.includes('text')) ? 'embed' : 'resid') : 'kda');
-    const outStroke = deep(ACCENTS[segComp] || '#286151');
-    card.style.setProperty('--dot-accent', ACCENTS[segComp] || '#286151');
+    const outStroke = deep(ACCENTS[segComp] || '#E04F26');
+    card.style.setProperty('--dot-accent', ACCENTS[segComp] || '#E04F26');
     layer.style.setProperty('--dot-out', outStroke);
     const arrowHead = svg.querySelector('#dotarrow-path'); if (arrowHead) arrowHead.setAttribute('fill', outStroke);
     const sig = `${name}|${allH}|${oneH}|${formH}|${CW}|${shortStage() ? 1 : 0}`;
@@ -2580,7 +2580,7 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
     if (!record || record.layer !== l) throw Error('Missing layer boundary ' + l);
     const padS = microStage() ? '6px 10px' : '9px 13px', fsS = microStage() ? '11px' : '12.5px';
     sentence.style.cssText = 'display:block;position:absolute;box-sizing:border-box;transform:none;left:10px;top:10px;max-width:min(350px,calc(100% - 20px));white-space:normal;padding:' + padS + ';background:rgba(255,255,254,.97);border:1px solid #cbd4c9;border-top:3px solid ' + (ACCENTS.resid || '#6f5e76') + ';border-radius:10px;box-shadow:0 8px 22px rgba(21,30,28,.09);font-size:' + fsS + ';line-height:1.58;z-index:9';
-    sentence.innerHTML = `<b>${lid(l)} · 连续前向计算</b>　<span style="color:#52605a">春天 · 第 1 路 · 第 1 个数</span><br>层输入 <b style="font-family:var(--journey-font-mono)">${fmt(record.inputSample, 4)}</b> → 本层输出 <b style="font-family:var(--journey-font-mono)">${fmt(record.outputSample, 4)}</b>　·　<span style="color:#286151;font-weight:600">${u >= 1 ? '本层已完成' : st.title}</span><br><span style="font-size:11.5px;color:#52605a">直接读取 ${lid(l - 1)} 输出，写回后交给 ${l === 44 ? '最终归一化' : lid(l + 1)}。</span>`;
+    sentence.innerHTML = `<b>${lid(l)} · 连续前向计算</b>　<span style="color:var(--ink-secondary,#4E555E)">春天 · 第 1 路 · 第 1 个数</span><br>层输入 <b style="font-family:var(--mono,var(--journey-font-mono))">${fmt(record.inputSample, 4)}</b> → 本层输出 <b style="font-family:var(--mono,var(--journey-font-mono))">${fmt(record.outputSample, 4)}</b>　·　<span style="color:var(--signal,#E04F26);font-weight:600">${u >= 1 ? '本层已完成' : st.title}</span><br><span style="font-size:11.5px;color:var(--ink-secondary,#4E555E)">直接读取 ${lid(l - 1)} 输出，写回后交给 ${l === 44 ? '最终归一化' : lid(l + 1)}。</span>`;
     const sr = sentence.getBoundingClientRect(), sw = sr.width || 320, sh0 = sr.height || 86;
     const litCol = [B[lid(l) + ':residual_in'], B[lid(l) + ':residual_out']].filter(Boolean).map(screenBox).map(clipScreen).filter(q => q[2] > q[0] + 1 && q[3] > q[1] + 1);
     const lbx = litCol.length ? unionBoxes(litCol) : [stageW * .4, stageH * .2, stageW * .6, stageH * .8];
@@ -2683,7 +2683,7 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
     sentence.innerHTML = `<div style="display:flex;align-items:center;flex-wrap:wrap;gap:4px 2px">${chips}${op.append || op.cycle ? `<span class="appended-token" style="display:inline-flex;flex-direction:column;align-items:center;padding:3px 9px;margin-left:4px;border-radius:6px;background:${emCol};border:1.6px solid ${deep(emCol)};font-weight:700;opacity:${op.append && u < .78 ? .34 : 1}"><span>新 token</span><small style="font:600 10.5px var(--journey-font-mono)">${next}</small></span>` : ''}</div>`
       + `<div style="font-size:12px;color:#4e5c56;margin-top:5px">${op.append || op.cycle ? `序列长度 <b>${op.append && u < .78 ? '6 → 7' : '7'}</b>；教学示例 ID，非模型真实预测。` : isDone ? '6 个词已全部转为词表编号 [6]，与下方 6 列一一对齐，下一步进入词表查表。' : `正在分词第 <b>${op.token + 1}/6</b> 位：<b>${wordOf(op.token)} → ID ${ids[op.token]}</b>，沿线落入编号张量第 ${op.token + 1} 格。`}</div>`;
     if (op.cycle) {
-      sentence.innerHTML += `<div style="font-size:12px;margin-top:3px;color:#286151"><b>快进一轮 · 结构回顾 ${Math.min(5, Math.floor(u * 5) + 1)}/5</b>：${['新编号入列', '查同一张词表', '依次穿过 45 层', '输出头打分', '再次采样选词'][Math.min(4, Math.floor(u * 5))]}</div>`;
+      sentence.innerHTML += `<div style="font-size:12px;margin-top:3px;color:var(--signal,#E04F26)"><b>快进一轮 · 结构回顾 ${Math.min(5, Math.floor(u * 5) + 1)}/5</b>：${['新编号入列', '查同一张词表', '依次穿过 45 层', '输出头打分', '再次采样选词'][Math.min(4, Math.floor(u * 5))]}</div>`;
       const ck0 = Math.min(4, Math.floor(u * 5)), cl0 = Math.max(0, Math.min(44, Math.floor((u * 5 - 2) * 45)));
       const cycIds = [['ids'], ['W_embed', 'x0'], ['L00:residual_out', lid(cl0) + ':residual_out'], ['h_final', 'W_head', 'logits'], ['probs', 'next_id']][ck0];
       const cycBs = visBoxes(cycIds.map(x => B[x]).filter(Boolean).map(spanBlock).map(screenBox));
@@ -2934,7 +2934,7 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
     const linePool = [...lxs, lx];
     if (chainBs.length >= 2) {
       const hops = Math.min(chainBs.length - 1, linePool.length + 1);
-      let activeLine = lo, activeCol = '#286151', activeFrom = null, activeTo = null;
+      let activeLine = lo, activeCol = '#E04F26', activeFrom = null, activeTo = null;
       for (let i = 0; i < hops; i++) {
         const bA = chainBs[i], bB = chainBs[i === hops - 1 ? chainBs.length - 1 : i + 1];
         const lineEl = i === hops - 1 ? lo : linePool[i];
@@ -2997,19 +2997,19 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
     if (!isDone) {
       if (g.sweepSpine) {
         const curL = Math.min(44, Math.floor(u * 45));
-        liveSub = `<span style="color:#286151">正在扫过主干：<b>${lid(curL)} / L44</b></span>`;
+        liveSub = `<span style="color:var(--signal,#E04F26)">正在扫过主干：<b>${lid(curL)} / L44</b></span>`;
         liveKey = 'sp' + curL; runnerTxt = lid(curL);
       } else if (g.sweepWords) {
         const jw = Math.min(words.length - 1, Math.floor(u * words.length));
-        liveSub = `<span style="color:#286151">当前高亮词列：<b>第 ${jw + 1}/6 列 · ${wordOf(jw)}</b></span>`;
+        liveSub = `<span style="color:var(--signal,#E04F26)">当前高亮词列：<b>第 ${jw + 1}/6 列 · ${wordOf(jw)}</b></span>`;
         liveKey = 'wd' + jw; runnerTxt = `${wordOf(jw)} · [4096]`;
       } else if (g.sweepHeads) {
         const hh = Math.min(63, Math.floor(u * 64));
-        liveSub = `<span style="color:#286151">当前高亮切分头：<b>第 ${hh + 1}/64 头 · [128 维]</b></span>`;
+        liveSub = `<span style="color:var(--signal,#E04F26)">当前高亮切分头：<b>第 ${hh + 1}/64 头 · [128 维]</b></span>`;
         liveKey = 'hd' + hh; runnerTxt = `头 #${hh + 1}`;
       } else if (g.sweepLayer !== undefined) {
         const stepsL = M.layers[g.sweepLayer]?.steps || [], kL = Math.min(stepsL.length - 1, Math.floor(u * stepsL.length));
-        if (stepsL[kL]) { liveSub = `<span style="color:#286151">层内推进（${kL + 1}/${stepsL.length}）：<b>${stepsL[kL].title}</b></span>`; liveKey = 'ly' + kL; runnerTxt = stepsL[kL].title }
+        if (stepsL[kL]) { liveSub = `<span style="color:var(--signal,#E04F26)">层内推进（${kL + 1}/${stepsL.length}）：<b>${stepsL[kL].title}</b></span>`; liveKey = 'ly' + kL; runnerTxt = stepsL[kL].title }
       }
     }
     const anchorBs = [...new Set([...chain, ...(g.aux || [])])].map(x => B[id(s, x)]).filter(Boolean);
@@ -3380,6 +3380,11 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
   function setPageColor(hex) {
     if (disposed) return;
     PAGE_COLOR.set(hex);
+    const arrowHead = svg.querySelector('#dotarrow-path');
+    if (arrowHead) {
+      const isDark = PAGE_COLOR.r + PAGE_COLOR.g + PAGE_COLOR.b < 0.9;
+      arrowHead.setAttribute('stroke', isDark ? 'rgba(11,13,16,.92)' : 'rgba(247,246,242,.94)');
+    }
     prevLitKey = '';
     if (cur) {
       apply(cur, t, false);

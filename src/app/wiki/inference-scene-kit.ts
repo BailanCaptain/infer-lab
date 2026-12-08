@@ -163,7 +163,7 @@ export async function inferenceSceneKit(
         el.style.color = palette.ink;
       } else {
         // Non-zero values sit on bright mineral-filled tensor tiles; keep dark ink for high contrast.
-        el.style.color = "#17211f";
+        el.style.color = "#111315";
       }
       return;
     }
@@ -484,7 +484,7 @@ export async function inferenceSceneKit(
   const compute = (index: number, active: boolean, color = INK.green) => {
     const chip = hardware.chips[index];
     if (!chip) return;
-    chip.material.color.set(active ? color : "#286151");
+    chip.material.color.set(active ? color : palette.chip);
     chip.material.emissive.set(active ? color : "#000000");
     chip.material.opacity = active ? (spatialCore ? 0.28 : 0.4) : spatialCore ? 0.0 : 0.12;
   };

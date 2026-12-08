@@ -20,11 +20,12 @@ const WIKI_CHANGED = "wiki:changed";
 const moduleId = "virtual:wiki-reader-snapshot";
 const resolvedId = `\0${moduleId}`;
 const pagePrefix = "virtual:wiki-reader-page/";
+const diagramPrefix = "virtual:wiki-reader-diagram/";
 const indexPrefix = "virtual:wiki-reader-index/";
 const graphPrefix = "virtual:wiki-reader-graph/";
 const evidencePrefix = "virtual:wiki-reader-evidence/";
 
-/** Embed metadata, bodies and identity from one locked read; never import a stale registry separately. */
+/** Embed metadata, bodies and identity from one consistent lock-free read; deduplicate shared SVGs across chunks. */
 export function wikiReaderPlugin(): Plugin {
   let root = process.cwd();
   let outDir = resolve(root, "dist");
@@ -37,6 +38,7 @@ export function wikiReaderPlugin(): Plugin {
     string,
     {
       pages: Map<string, string>;
+      diagrams: Map<string, string>;
       searchIndex: string;
       searchIndexJson: string;
       graph: string;
@@ -54,6 +56,7 @@ export function wikiReaderPlugin(): Plugin {
     resolveId(id) {
       return id === moduleId ||
         id.startsWith(pagePrefix) ||
+        id.startsWith(diagramPrefix) ||
         id.startsWith(indexPrefix) ||
         id.startsWith(graphPrefix) ||
         id.startsWith(evidencePrefix)
@@ -64,6 +67,12 @@ export function wikiReaderPlugin(): Plugin {
       if (id.startsWith(`\0${pagePrefix}`)) {
         const [revision, page] = id.slice(pagePrefix.length + 1).split("/");
         const source = revisions.get(revision!)?.pages.get(page!);
+        if (!source) throw new Error("知识库版本已更新，请刷新页面。");
+        return source;
+      }
+      if (id.startsWith(`\0${diagramPrefix}`)) {
+        const [revision, diagramId] = id.slice(diagramPrefix.length + 1).split("/");
+        const source = revisions.get(revision!)?.diagrams.get(diagramId!);
         if (!source) throw new Error("知识库版本已更新，请刷新页面。");
         return source;
       }
@@ -86,18 +95,40 @@ export function wikiReaderPlugin(): Plugin {
         // 与 HTTP 中间件共用同一个进程内异步缓存服务（同键在途去重，不阻塞事件循环）。
         const pack = await getPageEvidenceCached(root, entry.lockedEvidence, page!);
         if (!pack) throw new Error("未找到对应知识库页面。");
-        return `export default JSON.parse(${JSON.stringify(JSON.stringify(pack))});`;
+        return `export default ${JSON.stringify(pack)};`;
       }
       if (id !== resolvedId) return;
       const { reader: snapshot, locked } = await readReaderSnapshotWithEvidenceLock(root);
       lockedEvidenceSnapshot = locked;
-      // 同一把锁读出的 reader 与 evidence 快照共享 pageTexts；分片异步计算并预热证据白名单缓存。
+      // 同一份无锁一致性快照共享 pageTexts；分片异步计算并预热证据白名单缓存。
       lockedPublishedRawPaths = await publishedRawPathsAsync(root, locked);
       const texts = new Map(snapshot.pageTexts.map((page) => [page.file, page]));
+      const diagramById = new Map(snapshot.diagrams.map((d) => [d.id, d.svg]));
+      const pageRefsMap = new Map<string, string[]>();
+      const diagramRefCount = new Map<string, number>();
+      for (const page of snapshot.registry.pages) {
+        const { text } = texts.get(page.file)!;
+        const uniqueRefs = [...new Set(diagramRefs(text))].filter((ref) => diagramById.has(ref));
+        pageRefsMap.set(page.id, uniqueRefs);
+        for (const ref of uniqueRefs) {
+          diagramRefCount.set(ref, (diagramRefCount.get(ref) ?? 0) + 1);
+        }
+      }
+      // Deduplicate any SVG referenced by >= 2 pages into its own shared virtual module (zero duplicate chunk bytes).
+      const sharedDiagramModules = new Map<string, string>();
+      for (const [diagId, count] of diagramRefCount) {
+        if (count >= 2) {
+          sharedDiagramModules.set(diagId, `export default ${JSON.stringify(diagramById.get(diagId)!)};`);
+        }
+      }
       const modules = new Map<string, string>();
       const loaders = snapshot.registry.pages.map((page) => {
         const { text, compiled } = texts.get(page.file)!;
-        const refs = new Set(diagramRefs(text));
+        const refs = pageRefsMap.get(page.id) ?? [];
+        const sharedRefs = refs.filter((ref) => sharedDiagramModules.has(ref));
+        const inlineDiagrams = refs
+          .filter((ref) => !sharedDiagramModules.has(ref))
+          .map((ref) => ({ id: ref, svg: diagramById.get(ref)! }));
         // Keep compiled Markdown as data so Vite does not transform its entire tree as JavaScript.
         const payload = JSON.stringify({
           revision: snapshot.revision,
@@ -108,9 +139,25 @@ export function wikiReaderPlugin(): Plugin {
           ...(page.rawSources ? { rawSources: page.rawSources } : {}),
           relations: page.relations,
           backlinks: page.backlinks,
-          diagrams: snapshot.diagrams.filter((d) => refs.has(d.id)),
+          diagrams: inlineDiagrams,
         });
-        modules.set(page.id, `export default JSON.parse(${JSON.stringify(payload)});`);
+        if (sharedRefs.length > 0) {
+          const imports = sharedRefs
+            .map(
+              (ref, idx) =>
+                `import _d${idx} from ${JSON.stringify(`${diagramPrefix}${snapshot.revision}/${ref}`)};`,
+            )
+            .join("\n");
+          const sharedEntries = sharedRefs
+            .map((ref, idx) => `{id:${JSON.stringify(ref)},svg:_d${idx}}`)
+            .join(",");
+          modules.set(
+            page.id,
+            `${imports}\nconst _p=JSON.parse(${JSON.stringify(payload)});_p.diagrams=[..._p.diagrams,${sharedEntries}];export default _p;`,
+          );
+        } else {
+          modules.set(page.id, `export default JSON.parse(${JSON.stringify(payload)});`);
+        }
         return `${JSON.stringify(page.id)}:()=>import(${JSON.stringify(`${pagePrefix}${snapshot.revision}/${page.id}`)}).then(m=>m.default)`;
       });
       const lightRegistry = {
@@ -131,9 +178,10 @@ export function wikiReaderPlugin(): Plugin {
       lockedGraph = { revision: snapshot.revision, json: graphPayload };
       revisions.set(snapshot.revision, {
         pages: modules,
-        searchIndex: `export default JSON.parse(${JSON.stringify(indexPayload)});`,
+        diagrams: sharedDiagramModules,
+        searchIndex: `export default ${indexPayload};`,
         searchIndexJson: indexPayload,
-        graph: `export default JSON.parse(${JSON.stringify(graphPayload)});`,
+        graph: `export default ${graphPayload};`,
         graphJson: graphPayload,
         lockedEvidence: locked,
       });

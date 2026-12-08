@@ -3,25 +3,26 @@ import { QUANT, quantState } from "./scene-optimization";
 const NS = "http://www.w3.org/2000/svg";
 
 const TONE = {
-  paper: "#fbfaf6",
-  sunken: "#f2efe6",
-  line: "#dcd8ce",
-  ink: "#17211f",
-  muted: "#626d68",
-  token: "#087f73",
-  tokenSoft: "#ddf4ef",
-  tokenInk: "#065f56",
-  weight: "#c78300",
-  weightSoft: "#fff4cf",
-  weightInk: "#936300",
-  kv: "#4c65b6",
-  kvSoft: "#e8edff",
-  kvInk: "#3a4f93",
-  comm: "#9a4b86",
-  commSoft: "#f7e7f2",
-  commInk: "#7a3a6a",
-  danger: "#b54237",
-  dangerSoft: "#fff0e9",
+  paper: "var(--scene-surface)",
+  sunken: "var(--color-surface-sunken)",
+  line: "var(--scene-line)",
+  ink: "var(--scene-ink)",
+  muted: "var(--scene-muted)",
+  token: "var(--color-token)",
+  tokenSoft: "var(--color-token-soft)",
+  tokenInk: "var(--color-token-ink)",
+  weight: "var(--color-weight)",
+  weightSoft: "var(--color-weight-soft)",
+  weightInk: "var(--color-weight-ink)",
+  kv: "var(--color-kv)",
+  kvSoft: "var(--color-kv-soft)",
+  kvFaint: "color-mix(in oklab, var(--color-kv) 10%, var(--scene-surface))",
+  kvInk: "var(--color-kv-ink)",
+  comm: "var(--color-comm)",
+  commSoft: "var(--color-comm-soft)",
+  commInk: "var(--color-comm-ink)",
+  danger: "var(--color-danger)",
+  dangerSoft: "var(--color-danger-soft)",
 };
 
 function el<K extends keyof SVGElementTagNameMap>(
@@ -573,7 +574,7 @@ export function quantSvgScene(host: HTMLDivElement, onSeek?: (p: number) => void
     chRows.forEach((row, i) => {
       const active = f.phase === 3 && f.channel === i && f.products <= i;
       const done = i < f.products;
-      row.rowBg.setAttribute("fill", active ? TONE.kvSoft : done ? "#f4f6fb" : TONE.sunken);
+      row.rowBg.setAttribute("fill", active ? TONE.kvSoft : done ? TONE.kvFaint : TONE.sunken);
       row.rowBg.setAttribute("stroke", active ? TONE.kv : "transparent");
       row.qxText.textContent = f.activation ? String(QUANT.qx[i]) : "—";
       row.qwText.textContent = f.weights ? String(QUANT.qw[i]) : "—";

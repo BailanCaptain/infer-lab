@@ -216,20 +216,6 @@ export function resolveToolDeepLink(
   };
 }
 
-export function resolveToolDeepLinks(
-  refs: readonly { pageId: string; anchor?: string | undefined; label?: string | undefined }[],
-): ResolvedToolDeepLink[] {
-  const seen = new Set<string>();
-  const out: ResolvedToolDeepLink[] = [];
-  for (const ref of refs) {
-    const resolved = resolveToolDeepLink(ref.pageId, { anchor: ref.anchor, label: ref.label });
-    if (seen.has(resolved.href)) continue;
-    seen.add(resolved.href);
-    out.push(resolved);
-  }
-  return out;
-}
-
 export function runSingleConfigDoctorWithLinks(
   commandText: string,
   opts: Omit<SingleDoctorOptions, "resolveDeepLink">,

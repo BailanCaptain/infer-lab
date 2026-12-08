@@ -2,7 +2,12 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { allowedAttribute, captionOf, decodeXmlEntities } from "./diagram-sanitize";
-import { createScrollHintController, type ScrollHintHostLike, WikiDiagram } from "./WikiDiagram";
+import {
+  createScrollHintController,
+  remapHexForObsidian,
+  type ScrollHintHostLike,
+  WikiDiagram,
+} from "./WikiDiagram";
 
 interface MiniAttr {
   name: string;
@@ -418,5 +423,29 @@ describe("WikiDiagram 正向属性值语法、标题解码与 ReviewPane 统一�
     expect(controller.hostRef.current).toBeNull();
     expect(controller.getSnapshot()).toEqual({ scrollable: false, atEnd: false });
     unsubscribe();
+  });
+
+  it("Obsidian Night 语义 SVG 映射保持纸白转深底、徽章白字可读、语义通道高亮且 .webp PLATE 不被反相", () => {
+    // 纸白卡片 -> Obsidian 表层，但徽章内白色文字保持高对比白色
+    expect(remapHexForObsidian("#ffffff", "fill-shape")).toBe("#111418");
+    expect(remapHexForObsidian("#fbfaf6", "fill-shape")).toBe("#111418");
+    expect(remapHexForObsidian("#ffffff", "fill-text")).toBe("#FCFBF9");
+    expect(remapHexForObsidian("#17211f", "fill-text")).toBe("#ECEFF3");
+    expect(remapHexForObsidian("#4d5652", "fill-text")).toBe("#B4BDC8");
+    // 语义填充底色转为低饱和暗底，主色线转为可读高亮
+    expect(remapHexForObsidian("#ddf4ef", "fill-shape")).toBe("#102B29");
+    expect(remapHexForObsidian("#087f73", "stroke")).toBe("#38D6C4");
+    expect(remapHexForObsidian("#4c65b6", "stroke")).toBe("#7293FF");
+    // 非十六进制色值（var / none / url）原样透传
+    expect(remapHexForObsidian("none", "fill-shape")).toBeNull();
+    expect(remapHexForObsidian("url(#grad)", "fill-shape")).toBeNull();
+    expect(remapHexForObsidian("var(--color-ink)", "stroke")).toBeNull();
+
+    // 含 .webp <image> 的 PLATE 示意图标记 data-plate="true" 且保留原生 href
+    const plateSvg =
+      '<svg viewBox="0 0 960 540"><title>硬件实景底图</title><image href="./wiki-illustrations/demo.webp" width="960" height="540"/><circle cx="100" cy="100" r="14" fill="#c95b3c"/><text x="100" y="105" fill="#ffffff">1</text></svg>';
+    const html = renderToStaticMarkup(createElement(WikiDiagram, { id: "plate-test", svg: plateSvg }));
+    expect(html).toContain('data-plate="true"');
+    expect(html).toContain('href="./wiki-illustrations/demo.webp"');
   });
 });

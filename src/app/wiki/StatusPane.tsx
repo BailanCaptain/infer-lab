@@ -94,7 +94,7 @@ function Row({
   tone?: "ok" | "warn" | undefined;
 }) {
   return (
-    <div className="wiki-status-row">
+    <div className="w-bar wiki-status-row">
       <dt>{label}</dt>
       <dd className={tone ? `num is-${tone}` : "num"}>{children}</dd>
     </div>
@@ -192,7 +192,7 @@ function ModelPicker({
         parsedHarnessArgs.join(" ") === (models.harnessCommand?.args ?? []).join(" ")));
   return (
     <form
-      className="wiki-model-settings"
+      className="w-col g8 wiki-model-settings"
       onSubmit={async (event) => {
         event.preventDefault();
         if (busy) return;
@@ -405,13 +405,13 @@ function ModelPicker({
           </label>
         </>
       )}
-      <p className="wiki-status-note">
+      <p className="w-note">
         {providerNote(provider)}
         列表为常用选项，实际可用性取决于你的账户或本地服务。保存不调用模型，正在运行的任务不受影响。问答、存入
         Wiki、导入整合、缺口判定与夜间模型任务都使用此选择。
       </p>
       <button
-        className="wiki-model-save"
+        className="w-btn is-solid"
         type="submit"
         disabled={busy || !model.trim() || (provider === "harness" && !harnessCmd.trim()) || unchanged}
       >
@@ -456,7 +456,7 @@ export function StatusPane({
   const n = status?.nightly;
   const t = status?.todo;
   return (
-    <div id={id} className="wiki-status" data-testid="status-pane" role="tabpanel" hidden={hidden}>
+    <div id={id} className="w-scroll wiki-status" data-testid="status-pane" role="tabpanel" hidden={hidden}>
       {error && (
         <p role="alert" className="wiki-chat-error">
           {error}
@@ -470,10 +470,7 @@ export function StatusPane({
           </section>
           <section>
             <h3>运行方式</h3>
-            <p
-              className={`wiki-status-verdict ${n?.spendsMoney ? "is-warn" : "is-ok"}`}
-              data-testid="status-spend"
-            >
+            <p className={`w-card ${n?.spendsMoney ? "is-warn" : "is-ok"}`} data-testid="status-spend">
               {status.mode === "production"
                 ? "正式运行：每晚自动处理待办、检查知识关系和内容变化，生成的知识变更等你审批。"
                 : n?.spendsMoney
@@ -485,12 +482,12 @@ export function StatusPane({
           <section>
             <h3>{status.mode === "production" ? "模型用量" : "模型预算"}</h3>
             {status.models.chatProvider === "codex" && (
-              <p className="wiki-status-note">
+              <p className="w-note">
                 GPT 调用使用本机 Codex 的 ChatGPT 账户额度，已调用 {status.models.codexCalls ?? 0}{" "}
                 次；下方美元账目仅统计 Claude，不代表 GPT 免费。
               </p>
             )}
-            <p className="wiki-status-note">
+            <p className="w-note">
               {status.mode === "production"
                 ? "测试额度已取消：本项目不再限制金额、调用次数或每晚处理数量，仍记录模型用量。模型服务商的账户额度和限流仍然适用。缺少来源或实测数据时，会保留缺口等补证据。"
                 : "共享预算用于问答、保存回答等调用。Drop 需你主动启动，单独记账，不受这里的暂停、调用次数或金额上限约束。"}
@@ -510,7 +507,7 @@ export function StatusPane({
                 </Row>
               </dl>
             ) : (
-              <p className="wiki-status-note">还没有建账本，问答用不了。</p>
+              <p className="w-note">还没有建账本，问答用不了。</p>
             )}
           </section>
 
@@ -545,7 +542,7 @@ export function StatusPane({
                 </Row>
               )}
             </dl>
-            <p className="wiki-status-note">
+            <p className="w-note">
               Claude 的美元费用和 Codex 的 token 用量分别记账；实际作答模型从 9 月 23
               日晚这次改动起才记，更早的调用不计入上面的次数。模型不可用时会报错，不自动切换接入方式。
             </p>
@@ -574,7 +571,7 @@ export function StatusPane({
                 </Row>
               </dl>
             ) : (
-              <p className="wiki-status-note">没有夜间维护配置。</p>
+              <p className="w-note">没有夜间维护配置。</p>
             )}
           </section>
 
@@ -586,7 +583,7 @@ export function StatusPane({
               </Row>
               <Row label="等你审的变更" tone={t?.pendingReviews ? "warn" : undefined}>
                 {t?.pendingReviews ? (
-                  <button type="button" className="wiki-status-link" onClick={onOpenReview}>
+                  <button type="button" className="w-link" onClick={onOpenReview}>
                     {t.pendingReviews} 份，去审阅
                   </button>
                 ) : (
@@ -606,7 +603,7 @@ export function StatusPane({
             {!!t?.missingTerms.length && (
               <details>
                 <summary>缺哪些术语入口</summary>
-                <p className="wiki-status-terms">{t.missingTerms.join("、")}</p>
+                <p className="w-row">{t.missingTerms.join("、")}</p>
               </details>
             )}
             {!!t?.termEntries?.length && (
@@ -646,7 +643,7 @@ export function StatusPane({
             )}
           </section>
 
-          <p className="wiki-status-note">
+          <p className="w-note">
             上方模型选择对整个 Wiki 生效。
             {status.mode === "production"
               ? "正式运行已取消测试额度；资料投喂仍由你主动启动，待审知识变更在审阅页确认。"

@@ -1,3 +1,4 @@
+import { UNIFIED_VALID_TOP_LEVEL_KEYS_BY_TARGET } from "../catalog/unifiedAscendCatalog";
 import { type EvidenceLevel, isV032OrLater, isV034OrMain } from "../rules/types";
 import {
   type UpgradeTargetVersion,
@@ -25,7 +26,6 @@ import {
   VALID_SHORT_REQUEST_FIRST_KEYS,
   VALID_SPARSE_KV_OFFLOAD_KEYS_BY_TARGET,
   VALID_STAIR_KEYS,
-  VALID_TOP_LEVEL_KEYS_BY_TARGET,
   VALID_XLITE_GRAPH_KEYS,
 } from "./ascendConfigSchemaKeys";
 import {
@@ -66,7 +66,6 @@ export {
   VALID_SHORT_REQUEST_FIRST_KEYS,
   VALID_SPARSE_KV_OFFLOAD_KEYS_BY_TARGET,
   VALID_STAIR_KEYS,
-  VALID_TOP_LEVEL_KEYS_BY_TARGET,
   VALID_XLITE_GRAPH_KEYS,
 };
 
@@ -718,7 +717,7 @@ function evaluateAdditionalConfigItems(
   toVersion: UpgradeTargetVersion,
   out: UpgradeRadarItem[],
 ): void {
-  const validTopLevel = VALID_TOP_LEVEL_KEYS_BY_TARGET[toVersion];
+  const validTopLevel = UNIFIED_VALID_TOP_LEVEL_KEYS_BY_TARGET[toVersion];
   const strictSources = getStrictSchemaSources(toVersion);
   const fromCommit = UPGRADE_RADAR_COMMITS[fromVersion];
   const toCommit = UPGRADE_RADAR_COMMITS[toVersion];
@@ -1972,7 +1971,7 @@ function buildRecommendedCommand(
   }
 
   // Strip removed & unknown top-level keys
-  const validTopLevel = VALID_TOP_LEVEL_KEYS_BY_TARGET[toVersion];
+  const validTopLevel = UNIFIED_VALID_TOP_LEVEL_KEYS_BY_TARGET[toVersion];
   for (const k of Object.keys(nextAdditional)) {
     const knownRemoved = Object.hasOwn(ALL_KNOWN_REMOVED_TOP_LEVEL_KEYS, k)
       ? ALL_KNOWN_REMOVED_TOP_LEVEL_KEYS[k]

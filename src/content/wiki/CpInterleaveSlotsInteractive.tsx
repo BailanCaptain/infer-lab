@@ -49,7 +49,6 @@ export type CpPresetId = (typeof CP_PRESET_IDS)[number];
 
 export type CpSandboxMode = "sandbox" | "svg";
 
-export const CP_LOGICAL_POSITIONS = [0, 1, 2, 3, 4, 5, 6, 7] as const;
 export const CP_MAX_WINDOW_START = 56;
 export const CP_REAL_PHYSICAL_BLOCK_SIZE = 16;
 export const CP_MAIN_KV_BYTES_PER_TOK_LAYER = 1024;

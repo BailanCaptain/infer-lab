@@ -310,37 +310,68 @@ export function IncidentWarGameView({
 
   return (
     <section
-      className={`wt-root ${embedded ? "wt-root-embedded" : "wt-root-full"}`}
+      className={`wt-root wt-wg-root ${embedded ? "wt-root-embedded" : "wt-root-full"}`}
       data-testid="wargame-view"
       data-active-case={scenario.id}
       data-topology={scenario.topology}
     >
-      <header className="wt-header">
-        <div className="wt-header-main">
-          <div className="wt-title-row">
-            <h2 className="wt-title">{title ?? "生产故障实战通关场"}</h2>
-            <span className="wt-baseline-pill">
-              {WARGAME_SCENARIOS.length} 关真凭实据演练 · [C] 源码 / [M] 实测
-            </span>
-            <span
-              className={`wt-stat-pill ${passedIds.size === WARGAME_SCENARIOS.length ? "is-known" : ""}`}
-              data-testid="wargame-progress-badge"
-              style={{
-                borderColor: "color-mix(in srgb, var(--color-token) 42%, var(--color-line))",
-                background: "var(--color-token-soft)",
-                color: "var(--color-token-ink)",
-                fontVariantNumeric: "tabular-nums",
-              }}
-            >
-              已通关 {passedIds.size} / {WARGAME_SCENARIOS.length} 关
-            </span>
-          </div>
-          <p className="wt-subtitle">
-            {summary ??
-              "先看真实故障日志或 /metrics 指标 → 选出首错卡与根因 → 亲手改对启动命令并通过确定性防逃课判卷，通关后解锁源码行号与知识库复盘卡。"}
-          </p>
+      <h2 className="sr-only">{title ?? "生产故障实战通关场"}</h2>
+      {summary && <p className="sr-only">{summary}</p>}
+
+      {/* Single 36px Hairline Sub-Strip: 8 Case Tabs + Progress + Actions */}
+      <div className="wt-sub-strip">
+        <div className="wt-hairline-tabs" role="tablist" aria-label="选择生产故障关卡">
+          {WARGAME_SCENARIOS.map((item, idx) => {
+            const selected = item.id === scenario.id;
+            const cleared = passedIds.has(item.id);
+            return (
+              <button
+                key={item.id}
+                ref={(el) => {
+                  caseTabRefs.current[idx] = el;
+                }}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                tabIndex={selected ? 0 : -1}
+                className={`wt-hairline-tab${selected ? " is-active" : ""}`}
+                data-testid={`wargame-case-tab-${item.id}`}
+                onClick={() => setActiveCaseId(item.id)}
+                onKeyDown={(e) => {
+                  let targetIdx: number | null = null;
+                  if (e.key === "ArrowRight" || e.key === "ArrowDown") {
+                    targetIdx = (idx + 1) % WARGAME_SCENARIOS.length;
+                  } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
+                    targetIdx = (idx - 1 + WARGAME_SCENARIOS.length) % WARGAME_SCENARIOS.length;
+                  } else if (e.key === "Home") {
+                    targetIdx = 0;
+                  } else if (e.key === "End") {
+                    targetIdx = WARGAME_SCENARIOS.length - 1;
+                  }
+                  if (targetIdx === null || !WARGAME_SCENARIOS[targetIdx]) return;
+                  e.preventDefault();
+                  setActiveCaseId(WARGAME_SCENARIOS[targetIdx]!.id);
+                  caseTabRefs.current[targetIdx]?.focus();
+                }}
+              >
+                <span className={`wt-preset-dot ${cleared ? "is-healthy" : "is-pitfall"}`} />
+                <span className="mono">
+                  {item.order}. {item.code} [{item.evidenceBadge}]
+                </span>
+                {cleared && (
+                  <span className="wt-pass-banner" title="已通关">
+                    ✓
+                  </span>
+                )}
+              </button>
+            );
+          })}
         </div>
-        <div className="wt-header-actions">
+
+        <div className="wt-sub-strip-right">
+          <span className="wt-baseline-pill is-token" data-testid="wargame-progress-badge">
+            已通关 {passedIds.size} / {WARGAME_SCENARIOS.length} 关
+          </span>
           <button
             type="button"
             className="wt-preset-btn"
@@ -369,409 +400,276 @@ export function IncidentWarGameView({
                 })
               }
             >
-              向知识库助手请教思路
+              请教助手
             </button>
           )}
         </div>
-      </header>
+      </div>
 
       {shareFallbackNotice && (
-        <div className="wt-demo-banner" data-testid="wargame-share-fallback" role="status">
+        <div className="wt-handoff-banner" data-testid="wargame-share-fallback" role="status">
           <span>{shareFallbackNotice}</span>
         </div>
       )}
 
-      {/* 8 关切换栏 */}
-      <div className="wt-presets" role="tablist" aria-label="选择生产故障关卡">
-        {WARGAME_SCENARIOS.map((item, idx) => {
-          const selected = item.id === scenario.id;
-          const cleared = passedIds.has(item.id);
-          return (
-            <button
-              key={item.id}
-              ref={(el) => {
-                caseTabRefs.current[idx] = el;
-              }}
-              type="button"
-              role="tab"
-              aria-selected={selected}
-              tabIndex={selected ? 0 : -1}
-              className={`wt-preset-btn${selected ? " is-active" : ""}`}
-              data-testid={`wargame-case-tab-${item.id}`}
-              onClick={() => setActiveCaseId(item.id)}
-              onKeyDown={(e) => {
-                let targetIdx: number | null = null;
-                if (e.key === "ArrowRight" || e.key === "ArrowDown") {
-                  targetIdx = (idx + 1) % WARGAME_SCENARIOS.length;
-                } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
-                  targetIdx = (idx - 1 + WARGAME_SCENARIOS.length) % WARGAME_SCENARIOS.length;
-                } else if (e.key === "Home") {
-                  targetIdx = 0;
-                } else if (e.key === "End") {
-                  targetIdx = WARGAME_SCENARIOS.length - 1;
-                }
-                if (targetIdx === null || !WARGAME_SCENARIOS[targetIdx]) return;
-                e.preventDefault();
-                setActiveCaseId(WARGAME_SCENARIOS[targetIdx]!.id);
-                caseTabRefs.current[targetIdx]?.focus();
-              }}
-            >
-              <span className={`wt-preset-dot ${cleared ? "is-healthy" : "is-pitfall"}`} />
-              <span>
-                {item.order}. {item.code} [{item.evidenceBadge}]
-              </span>
-              {cleared && (
-                <span style={{ color: "var(--color-token)", fontWeight: 700 }} title="已通关">
-                  ✓
+      <div className="wt-wg-ide-grid">
+        <aside className="wt-wg-left-pane">
+          <div className="wt-wg-mission-block" data-testid="wargame-mission-card">
+            <div className="wt-meta-strip">
+              <span className="wt-baseline-pill">{scenario.code}</span>
+              <span className="wt-baseline-pill">[{scenario.evidenceBadge}] 证据链</span>
+              {scenario.provenanceLabel && (
+                <span className="wt-baseline-pill" data-testid="wargame-provenance-pill">
+                  {scenario.provenanceLabel}
                 </span>
               )}
-            </button>
-          );
-        })}
-      </div>
-
-      {/* 关卡态势与必守防逃课边界 */}
-      <div
-        className="wt-card"
-        data-testid="wargame-mission-card"
-        style={{ display: "flex", flexDirection: "column", gap: 8 }}
-      >
-        <div className="wt-section-head">
-          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
-            <span className="wt-baseline-pill">{scenario.code}</span>
-            <h3 className="wt-section-title">{scenario.title}</h3>
-            <span className="wt-baseline-pill">[{scenario.evidenceBadge}] 证据链</span>
-            {scenario.provenanceLabel && (
-              <span className="wt-baseline-pill" data-testid="wargame-provenance-pill">
-                {scenario.provenanceLabel}
-              </span>
-            )}
-            <span className="wt-baseline-pill">{scenario.cardLabel}</span>
+              <span className="wt-baseline-pill">{scenario.cardLabel}</span>
+            </div>
+            <h3 className="wt-title">{scenario.title}</h3>
+            <p className="wt-subtitle">{scenario.subtitle}</p>
+            <div className="wt-wg-constraints">
+              <strong>通关必守约束：</strong>
+              <ul>
+                {scenario.missionConstraints.map((rule) => (
+                  <li key={rule}>{rule}</li>
+                ))}
+              </ul>
+            </div>
           </div>
-          <span className="wt-section-meta">{scenario.subtitle}</span>
-        </div>
-        <div style={{ fontSize: 13.5, color: "var(--color-ink-muted)" }}>
-          <strong style={{ color: "var(--color-ink)" }}>通关必守约束：</strong>
-          <ul style={{ margin: "4px 0 0", paddingLeft: 20 }}>
-            {scenario.missionConstraints.map((rule) => (
-              <li key={rule}>{rule}</li>
-            ))}
-          </ul>
-        </div>
-      </div>
 
-      {/* 第一步：现场日志 / /metrics 快照 */}
-      <div className="wt-section">
-        <div className="wt-section-head">
-          <h3 className="wt-section-title">第一步 · 研判现场日志与指标（{scenario.telemetryTitle}）</h3>
-          <span className="wt-section-meta">基线：{scenario.version}</span>
-        </div>
-        <pre
-          className="wt-card"
-          data-testid="wargame-telemetry"
-          style={{
-            margin: 0,
-            overflowX: "auto",
-            fontFamily: "var(--font-mono)",
-            fontVariantNumeric: "tabular-nums",
-            fontSize: 13,
-            lineHeight: 1.55,
-            background: "var(--color-canvas)",
-            color: "var(--color-ink)",
-            whiteSpace: "pre-wrap",
-          }}
-        >
-          {scenario.telemetryText}
-        </pre>
-      </div>
+          <div className="wt-wg-telemetry-block">
+            <div className="wt-wg-pane-header">
+              <span className="wt-wg-pane-title">
+                <span className="wt-dot is-signal" aria-hidden="true" />
+                STEP 01 · 研判现场日志与指标（{scenario.telemetryTitle}）
+              </span>
+              <span className="wt-section-meta mono">基线 {scenario.version}</span>
+            </div>
+            <pre className="wt-wg-telemetry-pre" data-testid="wargame-telemetry">
+              {scenario.telemetryText}
+            </pre>
+          </div>
+        </aside>
 
-      {/* 第二步：4 选 1 根因/首错单选题 */}
-      <div className="wt-section">
-        <div className="wt-section-head">
-          <h3 className="wt-section-title">第二步 · 锁定真正首错与根因（4 选 1 单选）</h3>
-        </div>
-        <div className="wt-card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-          <div style={{ fontWeight: 600, color: "var(--color-ink)" }}>{scenario.question.prompt}</div>
-          <div
-            role="radiogroup"
-            aria-label={scenario.question.prompt}
-            style={{ display: "flex", flexDirection: "column", gap: 8 }}
-          >
-            {scenario.question.options.map((opt) => {
-              const checked = currentDraft.selectedOptionId === opt.id;
-              return (
-                <label
-                  key={opt.id}
-                  data-testid={`wargame-option-${opt.id}`}
-                  style={{
-                    display: "flex",
-                    alignItems: "flex-start",
-                    gap: 10,
-                    padding: "10px 12px",
-                    borderRadius: "var(--radius-field)",
-                    border: `1px solid ${checked ? "var(--color-accent)" : "var(--color-line)"}`,
-                    background: checked ? "var(--color-accent-soft)" : "var(--color-surface)",
-                    cursor: "pointer",
-                  }}
-                >
-                  <input
-                    type="radio"
-                    name={`${idPrefix}-quiz-${scenario.id}`}
-                    checked={checked}
-                    onChange={() => updateCurrentDraft({ selectedOptionId: opt.id })}
-                    style={{ marginTop: 4, accentColor: "var(--color-accent)" }}
-                  />
-                  <span>
-                    <strong style={{ marginRight: 6 }}>{opt.id}.</strong>
-                    {opt.label}
+        <div className="wt-wg-right-pane">
+          <div className="wt-card">
+            <div className="wt-section-head">
+              <span className="wt-wg-pane-title">STEP 02 · 锁定真正首错与根因（4 选 1 单选）</span>
+            </div>
+            <div className="wt-section-title">{scenario.question.prompt}</div>
+            <div role="radiogroup" aria-label={scenario.question.prompt} className="wt-section">
+              {scenario.question.options.map((opt) => {
+                const checked = currentDraft.selectedOptionId === opt.id;
+                return (
+                  <label
+                    key={opt.id}
+                    data-testid={`wargame-option-${opt.id}`}
+                    className={`wt-wg-option${checked ? " is-checked" : ""}`}
+                  >
+                    <input
+                      type="radio"
+                      name={`${idPrefix}-quiz-${scenario.id}`}
+                      checked={checked}
+                      onChange={() => updateCurrentDraft({ selectedOptionId: opt.id })}
+                    />
+                    <span>
+                      <strong className="mono">{opt.id}.</strong> {opt.label}
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="wt-card">
+            <div className="wt-section-head">
+              <span className="wt-wg-pane-title">
+                STEP 03 · 动手修复启动命令（{scenario.topology === "pd" ? "P/D 分离双命令" : "单实例命令"}）
+              </span>
+              <span className="wt-section-meta">unknownFlags 必须为 0</span>
+            </div>
+            <div className={`wt-editor-grid${scenario.topology === "pd" ? " wt-editor-grid-pd" : ""}`}>
+              <div className="wt-editor-card">
+                <div className="wt-editor-head">
+                  <label className="wt-editor-title" htmlFor={`${idPrefix}-cmd-primary`}>
+                    {scenario.topology === "pd" ? "Prefill 实例启动命令" : "vllm serve 启动命令"}
+                  </label>
+                  <span className={`wt-editor-role${scenario.topology === "pd" ? " is-prefill" : ""}`}>
+                    {scenario.topology === "pd"
+                      ? `Prefill · ${scenario.hardwareFamily}`
+                      : scenario.hardwareFamily}
                   </span>
-                </label>
-              );
-            })}
-          </div>
-        </div>
-      </div>
-
-      {/* 第三步：修复启动命令编辑器（单实例 / P/D 双实例） */}
-      <div className="wt-section">
-        <div className="wt-section-head">
-          <h3 className="wt-section-title">
-            第三步 · 动手修复启动命令（{scenario.topology === "pd" ? "P/D 分离双命令" : "单实例命令"}）
-          </h3>
-          <span className="wt-section-meta">严防拼错参数（unknownFlags 必须为 0）</span>
-        </div>
-        <div className={`wt-editor-grid${scenario.topology === "pd" ? " wt-editor-grid-pd" : ""}`}>
-          <div className="wt-editor-card">
-            <div className="wt-editor-head">
-              <label className="wt-editor-title" htmlFor={`${idPrefix}-cmd-primary`}>
-                {scenario.topology === "pd" ? "Prefill 实例启动命令" : "vllm serve 启动命令"}
-              </label>
-              <span className={`wt-editor-role${scenario.topology === "pd" ? " is-prefill" : ""}`}>
-                {scenario.topology === "pd"
-                  ? `Prefill · ${scenario.hardwareFamily}`
-                  : scenario.hardwareFamily}
-              </span>
-            </div>
-            <textarea
-              id={`${idPrefix}-cmd-primary`}
-              className="wt-textarea"
-              data-testid="wargame-cmd-input"
-              spellCheck={false}
-              value={currentDraft.commandText}
-              onChange={(e) => updateCurrentDraft({ commandText: e.target.value })}
-            />
-          </div>
-
-          {scenario.topology === "pd" && (
-            <div className="wt-editor-card">
-              <div className="wt-editor-head">
-                <label className="wt-editor-title" htmlFor={`${idPrefix}-cmd-decode`}>
-                  Decode 实例启动命令
-                </label>
-                <span className="wt-editor-role is-decode">
-                  Decode · {scenario.decodeHardwareFamily ?? scenario.hardwareFamily}
-                </span>
+                </div>
+                <textarea
+                  id={`${idPrefix}-cmd-primary`}
+                  className="wt-textarea"
+                  data-testid="wargame-cmd-input"
+                  spellCheck={false}
+                  value={currentDraft.commandText}
+                  onChange={(e) => updateCurrentDraft({ commandText: e.target.value })}
+                />
               </div>
-              <textarea
-                id={`${idPrefix}-cmd-decode`}
-                className="wt-textarea"
-                data-testid="wargame-decode-cmd-input"
-                spellCheck={false}
-                value={currentDraft.decodeCommandText}
-                onChange={(e) => updateCurrentDraft({ decodeCommandText: e.target.value })}
-              />
-            </div>
-          )}
-        </div>
-      </div>
 
-      {/* 按需点开的 3 级渐进提示（默认全部折叠，不提前剧透） */}
-      <div className="wt-section" data-testid="wargame-hints-section">
-        <div className="wt-section-head">
-          <h3 className="wt-section-title">
-            卡壳了？按需点开 3 级渐进提示（{currentDraft.revealedHints} / 3 已展开）
-          </h3>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-            {[1, 2, 3].map((lvl) => {
-              const unlocked = currentDraft.revealedHints >= lvl;
-              const canClick = currentDraft.revealedHints + 1 >= lvl;
-              return (
-                <button
-                  key={lvl}
-                  type="button"
-                  className={`wt-filter-btn${unlocked ? " is-active" : ""}`}
-                  data-testid={`wargame-hint-btn-${lvl}`}
-                  disabled={!canClick}
-                  onClick={() => {
-                    if (currentDraft.revealedHints < lvl) {
-                      updateCurrentDraft({ revealedHints: lvl });
-                    }
-                  }}
-                >
-                  {unlocked ? `提示 ${lvl} ✓` : `点开提示 ${lvl}`}
-                </button>
-              );
-            })}
+              {scenario.topology === "pd" && (
+                <div className="wt-editor-card">
+                  <div className="wt-editor-head">
+                    <label className="wt-editor-title" htmlFor={`${idPrefix}-cmd-decode`}>
+                      Decode 实例启动命令
+                    </label>
+                    <span className="wt-editor-role is-decode">
+                      Decode · {scenario.decodeHardwareFamily ?? scenario.hardwareFamily}
+                    </span>
+                  </div>
+                  <textarea
+                    id={`${idPrefix}-cmd-decode`}
+                    className="wt-textarea"
+                    data-testid="wargame-decode-cmd-input"
+                    spellCheck={false}
+                    value={currentDraft.decodeCommandText}
+                    onChange={(e) => updateCurrentDraft({ decodeCommandText: e.target.value })}
+                  />
+                </div>
+              )}
+            </div>
           </div>
-        </div>
-        {currentDraft.revealedHints > 0 && (
+
+          <div className="wt-card" data-testid="wargame-hints-section">
+            <div className="wt-section-head">
+              <span className="wt-wg-pane-title">
+                3 级渐进提示（{currentDraft.revealedHints} / 3 已展开）
+              </span>
+              <div className="wt-filter-row">
+                {[1, 2, 3].map((lvl) => {
+                  const unlocked = currentDraft.revealedHints >= lvl;
+                  const canClick = currentDraft.revealedHints + 1 >= lvl;
+                  return (
+                    <button
+                      key={lvl}
+                      type="button"
+                      className={`wt-filter-btn${unlocked ? " is-active" : ""}`}
+                      data-testid={`wargame-hint-btn-${lvl}`}
+                      disabled={!canClick}
+                      onClick={() => {
+                        if (currentDraft.revealedHints < lvl) {
+                          updateCurrentDraft({ revealedHints: lvl });
+                        }
+                      }}
+                    >
+                      {unlocked ? `提示 ${lvl} ✓` : `点开提示 ${lvl}`}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            {currentDraft.revealedHints > 0 && (
+              <div className="wt-section" data-testid="wargame-hints-list">
+                {scenario.hints.slice(0, currentDraft.revealedHints).map((hintText, idx) => (
+                  <div
+                    key={hintText}
+                    data-testid={`wargame-hint-item-${idx + 1}`}
+                    className="wt-finding-remediation"
+                  >
+                    {hintText}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
           <div
-            className="wt-card"
-            data-testid="wargame-hints-list"
-            style={{ display: "flex", flexDirection: "column", gap: 8 }}
+            className={`wt-summary-bar${
+              currentDraft.lastResult && !isVerdictStale
+                ? currentDraft.lastResult.passed
+                  ? " is-pass"
+                  : " is-blocked"
+                : ""
+            }`}
+            data-testid="wargame-judge-bar"
           >
-            {scenario.hints.slice(0, currentDraft.revealedHints).map((hintText, idx) => (
-              <div
-                key={hintText}
-                data-testid={`wargame-hint-item-${idx + 1}`}
-                style={{
-                  padding: "8px 12px",
-                  borderRadius: "var(--radius-field)",
-                  border: "1px solid var(--color-line)",
-                  background: "var(--color-canvas)",
-                  fontSize: 13.5,
-                }}
-              >
-                {hintText}
-              </div>
-            ))}
+            <div className="wt-summary-left">
+              {currentDraft.lastResult ? (
+                isVerdictStale ? (
+                  <span className="wt-baseline-pill is-warn" data-testid="wargame-verdict-stale">
+                    草稿已修改，请点击右侧「提交判卷」重新验证
+                  </span>
+                ) : currentDraft.lastResult.passed ? (
+                  <span className="wt-pass-banner" data-testid="wargame-verdict-pass">
+                    ✓ 恭喜通关！6 项确定性防逃课校验全部通过（oomStatus={currentDraft.lastResult.oomStatus}）
+                  </span>
+                ) : (
+                  <span className="wt-blocked-banner" data-testid="wargame-verdict-fail">
+                    ✗ 尚未通关：通过 {currentDraft.lastResult.checks.filter((c) => c.passed).length} /{" "}
+                    {currentDraft.lastResult.checks.length} 项校验（请对照下方逐项清单修正）
+                  </span>
+                )
+              ) : (
+                <span className="wt-section-meta">
+                  完成根因单选与命令修改后，点击右侧按钮执行 6 维确定性联合判卷
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              className="wt-assistant-btn"
+              data-testid="wargame-submit-btn"
+              onClick={handleSubmitJudge}
+            >
+              提交判卷（验证根因 + 命令）
+            </button>
           </div>
-        )}
-      </div>
 
-      {/* 提交确定性判卷与逐项 checks 清单 */}
-      <div
-        className={`wt-summary-bar${
-          currentDraft.lastResult && !isVerdictStale
-            ? currentDraft.lastResult.passed
-              ? " is-pass"
-              : " is-blocked"
-            : ""
-        }`}
-        data-testid="wargame-judge-bar"
-      >
-        <div className="wt-summary-left">
-          {currentDraft.lastResult ? (
-            isVerdictStale ? (
-              <span
-                style={{ fontWeight: 600, color: "var(--color-warning)" }}
-                data-testid="wargame-verdict-stale"
-              >
-                ⚠️ 草稿已修改（下方仍为上一版提交记录），请点击右侧「提交判卷」重新验证当前命令
-              </span>
-            ) : currentDraft.lastResult.passed ? (
-              <span className="wt-pass-banner" data-testid="wargame-verdict-pass">
-                ✓ 恭喜通关！6 项确定性防逃课校验全部通过（oomStatus={currentDraft.lastResult.oomStatus}）
-              </span>
-            ) : (
-              <span className="wt-blocked-banner" data-testid="wargame-verdict-fail">
-                ✗ 尚未通关：通过 {currentDraft.lastResult.checks.filter((c) => c.passed).length} /{" "}
-                {currentDraft.lastResult.checks.length} 项校验（请对照下方逐项清单修正）
-              </span>
-            )
+          {currentDraft.lastResult && (
+            <div className="wt-card" data-testid="wargame-checks-list">
+              <strong className="wt-section-title">逐项防逃课判卷清单（6 维门禁）</strong>
+              {currentDraft.lastResult.checks.map((chk) => (
+                <div
+                  key={chk.id}
+                  data-testid={`wargame-check-${chk.id}`}
+                  data-passed={chk.passed ? "true" : "false"}
+                  className={`wt-wg-check-row ${chk.passed ? "is-passed" : "is-failed"}`}
+                >
+                  <strong>
+                    {chk.passed ? "✓" : "✗"} {chk.label}
+                  </strong>
+                  <span>{chk.detail}</span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {unlockedDebrief ? (
+            <div className="wt-card wt-finding-card is-pass" data-testid="wargame-debrief-card">
+              <strong className="wt-pass-banner">通关复盘卡 · 上游源码锚点与知识库深潜</strong>
+              <p className="wt-finding-msg">
+                <strong>核心铁律：</strong>
+                {unlockedDebrief.takeaway}
+              </p>
+              <p className="wt-section-meta">
+                <strong>故障因果链：</strong>
+                {unlockedDebrief.rootCauseChain}
+              </p>
+              <div className="wt-section">
+                <strong>核验源码位置：</strong>
+                {unlockedDebrief.sourceAnchors.map((a) => (
+                  <div key={a.ref} className="wt-section-meta">
+                    <SourceAnchorLink rawRef={a.ref} /> — {a.note}
+                  </div>
+                ))}
+              </div>
+              <div className="wt-deeplinks">
+                <strong>关联章节：</strong>
+                {unlockedDebrief.wikiRefs.map((w) => (
+                  <ToolDeepLinkById key={w.pageId} pageId={w.pageId} anchor={w.anchor} label={w.label} />
+                ))}
+              </div>
+            </div>
           ) : (
-            <span style={{ fontWeight: 600, color: "var(--color-ink-muted)" }}>
-              完成上方根因单选与命令修改后，点击右侧按钮执行确定性联合判卷
-            </span>
+            <div className="wt-empty-state" data-testid="wargame-debrief-locked">
+              源码锚点与知识库复盘卡暂未解锁：同时答对根因单选并通过全部命令防逃课校验后自动展开。
+            </div>
           )}
         </div>
-        <button
-          type="button"
-          className="wt-assistant-btn"
-          data-testid="wargame-submit-btn"
-          onClick={handleSubmitJudge}
-        >
-          提交判卷（验证根因 + 命令）
-        </button>
       </div>
-
-      {currentDraft.lastResult && (
-        <div
-          className="wt-card"
-          data-testid="wargame-checks-list"
-          style={{ display: "flex", flexDirection: "column", gap: 8 }}
-        >
-          <strong style={{ fontSize: 14, color: "var(--color-ink)" }}>逐项防逃课判卷清单（6 维门禁）</strong>
-          {currentDraft.lastResult.checks.map((chk) => (
-            <div
-              key={chk.id}
-              data-testid={`wargame-check-${chk.id}`}
-              data-passed={chk.passed ? "true" : "false"}
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                gap: 2,
-                padding: "8px 12px",
-                borderRadius: "var(--radius-field)",
-                border: `1px solid ${chk.passed ? "color-mix(in srgb, var(--color-token) 42%, var(--color-line))" : "color-mix(in srgb, var(--color-danger) 42%, var(--color-line))"}`,
-                background: chk.passed
-                  ? "color-mix(in srgb, var(--color-token-soft) 52%, var(--color-surface-elevated))"
-                  : "color-mix(in srgb, var(--color-danger-soft) 56%, var(--color-surface-elevated))",
-                fontVariantNumeric: "tabular-nums",
-              }}
-            >
-              <strong
-                style={{
-                  color: chk.passed ? "var(--color-token-ink)" : "var(--color-danger-ink)",
-                  fontSize: 13.5,
-                }}
-              >
-                {chk.passed ? "✓" : "✗"} {chk.label}
-              </strong>
-              <span style={{ fontSize: 13, color: "var(--color-ink-muted)" }}>{chk.detail}</span>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* 通关后解锁的源码锚点与 Wiki 章节复盘卡 */}
-      {unlockedDebrief ? (
-        <div
-          className="wt-card"
-          data-testid="wargame-debrief-card"
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            gap: 10,
-            borderColor: "color-mix(in srgb, var(--color-token) 45%, var(--color-line))",
-            background: "color-mix(in srgb, var(--color-token-soft) 32%, var(--color-surface-elevated))",
-          }}
-        >
-          <strong style={{ fontSize: 15, color: "var(--color-token-ink)" }}>
-            通关复盘卡 · 上游源码锚点与知识库深潜
-          </strong>
-          <p style={{ margin: 0, fontSize: 14, color: "var(--color-ink)" }}>
-            <strong>核心铁律：</strong>
-            {unlockedDebrief.takeaway}
-          </p>
-          <p style={{ margin: 0, fontSize: 13.5, color: "var(--color-ink-muted)" }}>
-            <strong style={{ color: "var(--color-ink)" }}>故障因果链：</strong>
-            {unlockedDebrief.rootCauseChain}
-          </p>
-          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-            <strong style={{ fontSize: 13.5, color: "var(--color-ink)" }}>核验源码位置：</strong>
-            {unlockedDebrief.sourceAnchors.map((a) => (
-              <div key={a.ref} style={{ fontSize: 13, color: "var(--color-ink-muted)" }}>
-                <SourceAnchorLink rawRef={a.ref} /> — {a.note}
-              </div>
-            ))}
-          </div>
-          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
-            <strong style={{ fontSize: 13.5, color: "var(--color-ink)" }}>关联章节：</strong>
-            {unlockedDebrief.wikiRefs.map((w) => (
-              <ToolDeepLinkById key={w.pageId} pageId={w.pageId} anchor={w.anchor} label={w.label} />
-            ))}
-          </div>
-        </div>
-      ) : (
-        <div
-          className="wt-card"
-          data-testid="wargame-debrief-locked"
-          style={{ background: "var(--color-canvas)", color: "var(--color-ink-muted)", fontSize: 13.5 }}
-        >
-          🔒 源码锚点与知识库复盘卡暂未解锁：同时答对根因单选并通过全部命令防逃课校验后自动展开。
-        </div>
-      )}
     </section>
   );
 }

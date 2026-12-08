@@ -417,6 +417,7 @@ describe("ChatDrawer 会话早期持久化与卸载刷盘", () => {
         backendAvailable: "service-down" as never,
         hidden: false,
         onReview: () => {},
+        onOpenEvidence: () => {},
       }),
     );
     expect(serviceDownHtml).toContain(
@@ -424,6 +425,24 @@ describe("ChatDrawer 会话早期持久化与卸载刷盘", () => {
     );
     expect(serviceDownHtml).not.toContain("当前为纯静态离线浏览模式");
     expect(serviceDownHtml).toMatch(/data-testid="chat-send"[^>]*disabled=""/);
+    expect(serviceDownHtml).not.toContain('data-testid="chat-starter-list"');
+    expect(serviceDownHtml).toContain('data-testid="chat-offline-guide"');
+    expect(serviceDownHtml).toContain('data-testid="chat-guide-open-evidence"');
+    expect(serviceDownHtml).toContain('data-testid="chat-guide-open-search"');
+
+    const onlineEmptyHtml = renderToStaticMarkup(
+      createElement(ChatDrawerModule.ChatPane, {
+        id: "wiki-panel-chat",
+        chat: state,
+        backendAvailable: "online" as never,
+        hidden: false,
+        onReview: () => {},
+      }),
+    );
+    expect(onlineEmptyHtml).toContain("SOURCE-GROUNDED COPILOT");
+    expect(onlineEmptyHtml).toContain('data-testid="chat-starter-list"');
+    expect(onlineEmptyHtml).toContain("wiki-chat-starter-idx");
+    expect(onlineEmptyHtml).not.toContain('data-testid="chat-offline-guide"');
   });
 
   it("[R5-P2-5] ChatPane 在失败消息带 rawDraft 或 retryAttachment 时渲染「重试发送」按钮并在离线/繁忙态禁用", () => {

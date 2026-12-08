@@ -1,7 +1,7 @@
 import path from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 
-const ARTIFACT_DIR = "C:/Users/-/.gemini/antigravity/brain/6a54db33-33f4-4b3b-ad52-d60f487de913";
+const ARTIFACT_DIR = path.join(process.cwd(), "test-results", "evidence", "tools-handoff");
 
 async function waitForHardwareExperienceReady(page: Page) {
   const frame = page.locator(".experience-frame").first();

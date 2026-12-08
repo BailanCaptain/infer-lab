@@ -416,4 +416,66 @@ describe("CompiledHastView direct HAST renderer", () => {
     expect(ipv6Check.sanitized).toContain("<REDACTED_IP>");
     expect(ipv6Check.sanitized).toContain("[<REDACTED_IP>]:29661");
   });
+
+  it("afterOpeningSlot 永远插在开篇段落之后、首个二级标题之前，确保第一段不被交互实验台挤下折屏", () => {
+    const markdown = [
+      "这是第一段开篇核心结论，必须紧跟在 H1 下方立即出现。",
+      "",
+      "这是第二段背景说明，帮助读者建立直觉。",
+      "",
+      "## 显存分解",
+      "",
+      "后续章节正文。",
+    ].join("\n");
+    const compiled = deepFreeze(compileMarkdown(markdown, samplePage.legacyAnchors) as CompiledNode);
+    const html = renderToStaticMarkup(
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(CompiledHastView, {
+          root: compiled,
+          page: samplePage,
+          afterOpeningSlot: createElement("div", { "data-testid": "specimen-slot" }, "HBM_SPECIMEN"),
+        }),
+      ),
+    );
+    const p1Pos = html.indexOf("这是第一段开篇核心结论");
+    const p2Pos = html.indexOf("这是第二段背景说明");
+    const slotPos = html.indexOf('data-testid="specimen-slot"');
+    const h2Pos = html.indexOf("显存分解");
+    expect(p1Pos).toBeGreaterThan(-1);
+    expect(p2Pos).toBeGreaterThan(p1Pos);
+    expect(slotPos).toBeGreaterThan(p2Pos);
+    expect(h2Pos).toBeGreaterThan(slotPos);
+
+    // Regression for #95: articles starting with an opening ## H2 (like device-memory & tensor-parallel)
+    // still mount afterOpeningSlot strictly after their lead paragraphs without dropping the slot.
+    const h2FirstMd = [
+      "## 先看全局直觉",
+      "",
+      "开篇首段解释权重分摊。",
+      "",
+      "## 通信开销",
+      "",
+      "第二章正文。",
+    ].join("\n");
+    const h2Compiled = deepFreeze(compileMarkdown(h2FirstMd, samplePage.legacyAnchors) as CompiledNode);
+    const h2Html = renderToStaticMarkup(
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(CompiledHastView, {
+          root: h2Compiled,
+          page: samplePage,
+          afterOpeningSlot: createElement("div", { "data-testid": "specimen-slot-h2" }, "TP_SPECIMEN"),
+        }),
+      ),
+    );
+    const leadPos = h2Html.indexOf("开篇首段解释权重分摊");
+    const h2SlotPos = h2Html.indexOf('data-testid="specimen-slot-h2"');
+    const nextH2Pos = h2Html.indexOf("通信开销");
+    expect(leadPos).toBeGreaterThan(-1);
+    expect(h2SlotPos).toBeGreaterThan(leadPos);
+    expect(nextH2Pos).toBeGreaterThan(h2SlotPos);
+  });
 });

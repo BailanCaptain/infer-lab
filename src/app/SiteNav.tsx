@@ -1,4 +1,3 @@
-import { BookOpen, Box, Cpu, House, Wrench } from "lucide-react";
 import { useMemo, useSyncExternalStore } from "react";
 import { Link, useLocation } from "react-router";
 import { getReaderState, subscribeReader } from "../content/wiki/index";
@@ -7,50 +6,45 @@ import { FIRST_PAGE_ID, useLastReadPageId } from "./wiki/readingProgressStore";
 import { isPlainPrimaryLinkClick } from "./wiki/WikiLink";
 
 const ENTRANCES = [
-  { to: "/home", label: "首页", title: "首页", detail: "展开大模型推理之旅", icon: House, kind: "home" },
+  {
+    to: "/home",
+    label: "首页",
+    display: "首页",
+    detail: "回到大模型推理之旅首页",
+    kind: "home",
+  },
   {
     to: "/wiki",
     label: "主章节",
-    title: "主章节",
-    detail: "按主题阅读完整内容",
-    icon: BookOpen,
+    display: "知识库",
+    detail: "按主题浏览完整知识库",
     kind: "wiki",
   },
   {
     to: "/model",
     label: "模型",
-    title: "模型探索",
-    detail: "观察 Qwen3 与 GLM 的计算过程",
-    icon: Box,
+    display: "模型",
+    detail: "模型探索 · 观察 Qwen3 与 GLM 的计算过程",
     kind: "3d",
-    badge: "3D",
   },
   {
     to: "/hardware",
     label: "硬件",
-    title: "硬件探索",
-    detail: "从机柜走进芯片",
-    icon: Cpu,
+    display: "硬件",
+    detail: "硬件探索 · 从机柜走进芯片",
     kind: "3d",
-    badge: "3D",
   },
   {
     to: "/tools",
     label: "部署与排障",
-    title: "部署与排障",
+    display: "工作台",
     detail: "算卡数、检命令、查报错",
-    icon: Wrench,
     kind: "workbench",
   },
 ] as const;
 
 export function resolveSiteNavCurrent(pathname: string): string {
-  if (
-    pathname === "/chapters" ||
-    pathname.startsWith("/chapters/") ||
-    pathname.startsWith("/wiki") ||
-    pathname === "/dev/atelier"
-  ) {
+  if (pathname === "/chapters" || pathname.startsWith("/chapters/") || pathname.startsWith("/wiki")) {
     return "/wiki";
   }
   if (pathname.startsWith("/tools")) return "/tools";
@@ -71,13 +65,13 @@ export function SiteNav() {
   const isHome = current === "/home";
 
   return (
-    <nav className="site-nav" aria-label="全站导航">
+    <nav className="site-nav site-optical-nav" aria-label="全站导航">
       {ENTRANCES.map((item) => {
-        const { to, label, title, detail, icon: Icon, kind } = item;
-        const badge = "badge" in item ? item.badge : undefined;
+        const { to, label, display, detail, kind } = item;
         const active = current === to;
         const targetTo = kind === "wiki" ? wikiTargetTo : to;
         const cls = [
+          "site-optical-tab",
           active ? "active" : "",
           kind === "home" ? "is-nav-home" : "",
           kind === "3d" ? "is-nav-3d" : "",
@@ -91,7 +85,7 @@ export function SiteNav() {
             to={targetTo}
             aria-label={label}
             title={detail}
-            className={cls || undefined}
+            className={cls}
             aria-current={active ? "page" : undefined}
             onClick={
               kind === "home" && isHome
@@ -106,15 +100,7 @@ export function SiteNav() {
                 : undefined
             }
           >
-            <Icon size={15} strokeWidth={1.75} aria-hidden="true" />
-            <strong>
-              {title}
-              {badge && (
-                <span className="site-nav-tag" aria-hidden="true">
-                  {badge}
-                </span>
-              )}
-            </strong>
+            <strong>{display}</strong>
           </Link>
         );
       })}

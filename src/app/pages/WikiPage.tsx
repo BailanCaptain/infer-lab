@@ -1,4 +1,14 @@
-import { ArrowLeft, ArrowRight, BookOpen, ChevronDown, ListTree, Network, Search } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  BookOpen,
+  ChevronDown,
+  ListTree,
+  Network,
+  PanelRight,
+  Search,
+  X,
+} from "lucide-react";
 import {
   type JSX,
   lazy,
@@ -15,7 +25,6 @@ import {
 import { Link, Navigate, useLocation, useNavigate, useParams } from "react-router";
 import { alignCalcLabels } from "../../content/wiki/CalcBlock";
 import {
-  createEvidenceViewController,
   ensurePage,
   ensurePageEvidence,
   findByAlias,
@@ -25,7 +34,13 @@ import {
 } from "../../content/wiki/index";
 import { pageDisplayTitle, pageShortTitle, splitPageTitle } from "../../content/wiki/param-display";
 import { groupRelations, prerequisiteRelations } from "../../content/wiki/relations";
-import { type CompiledNode, type RegistryEntry, resolveCanonicalPageId } from "../../content/wiki/schema";
+import {
+  type CompiledNode,
+  parseRawRef,
+  parseRepoRef,
+  type RegistryEntry,
+  resolveCanonicalPageId,
+} from "../../content/wiki/schema";
 import { EvidenceBadge, Term } from "../../content/wiki/Term";
 import { buildToc } from "../../content/wiki/toc";
 import { ASCEND_KNOB_CATALOG, type AscendKnobSpec, resolveKnobLifecycle } from "../../sim/knobs";
@@ -38,6 +53,7 @@ import {
   DiagramSnapshot,
   hrefOfSource,
 } from "../wiki/CompiledHastView";
+import { DockStageProvider, useOptionalDockStage } from "../wiki/dockStageContext";
 import {
   clearHighlight,
   getHighlight,
@@ -46,17 +62,18 @@ import {
   subscribeHighlight,
 } from "../wiki/highlightBus";
 import { LabSpecimen, resolveLabSpecimenVariant } from "../wiki/LabSpecimen";
-import { hasPageToc, type PageHeading, PageTocFab, PageTocSide, readHeadings } from "../wiki/PageToc";
+import { hasPageToc, type PageHeading, PageTocSide, readHeadings } from "../wiki/PageToc";
 import { requestOpenQuickSearch } from "../wiki/QuickSearch";
 import { ReaderResizeHandle } from "../wiki/ReaderResizeHandle";
 import { markPageRead, setLastReadPageId } from "../wiki/readingProgressStore";
-import { WikiCausalGraphView, WikiViewSwitch } from "../wiki/WikiCausalGraphView";
+import { isOfflineAskMode, WikiAskDock } from "../wiki/WikiAskDock";
+import { WikiCausalGraphView } from "../wiki/WikiCausalGraphView";
 import { canonicalWikiRedirectTarget, expandAncestorDetails, scrollToWikiFragment } from "../wiki/WikiLink";
+import { WikiSelectionToolbar } from "../wiki/WikiSelectionToolbar";
 import "katex/dist/katex.min.css";
 import "../../design/tools.css";
 import "../../design/wiki.css";
 
-export { HOME_PANORAMA_NODES, type HomePanoramaNode, Landing } from "../wiki/BookDirectory";
 export { canonicalWikiRedirectTarget } from "../wiki/WikiLink";
 
 /** 与 scripts/wiki/build.ts 的显示名保持一致；漏一个页型会把原始字符串印在页面上 */
@@ -277,11 +294,95 @@ export function WikiPage() {
     if (target) navigate(target, { replace: true });
   }, [id, isRetiredGuideRoute, canonicalId, location, navigate]);
   const assistant = useWikiAssistant();
-  const { panel, snapshotError, openEvidence, registerWikiHost } = assistant;
-  const evidenceController = useMemo(
-    () => createEvidenceViewController({ loadPageEvidence: ensurePageEvidence }),
-    [],
+  const {
+    panel,
+    setPanel,
+    backendAvailable,
+    snapshotError,
+    openChat,
+    openEvidence,
+    evidenceController,
+    registerWikiHost,
+    chat,
+  } = assistant;
+  const closePanelOnDock = useCallback(() => {
+    if (panel !== "closed") setPanel("closed");
+  }, [panel, setPanel]);
+
+  return (
+    <DockStageProvider pageId={activeId} onWillDock={closePanelOnDock}>
+      <WikiPageInner
+        id={id}
+        activeId={activeId}
+        canonicalId={canonicalId}
+        isRetiredGuideRoute={isRetiredGuideRoute}
+        location={location}
+        pages={pages}
+        revision={revision}
+        mode={mode}
+        diagrams={diagrams}
+        skipped={skipped}
+        panel={panel}
+        backendAvailable={backendAvailable}
+        snapshotError={snapshotError}
+        openChat={openChat}
+        openEvidence={openEvidence}
+        setPendingAttachment={chat.setPendingAttachment}
+        evidenceController={evidenceController}
+        registerWikiHost={registerWikiHost}
+      />
+    </DockStageProvider>
   );
+}
+
+function WikiPageInner({
+  id,
+  activeId,
+  canonicalId,
+  isRetiredGuideRoute,
+  location,
+  pages,
+  revision,
+  mode,
+  diagrams,
+  skipped,
+  panel,
+  backendAvailable,
+  snapshotError,
+  openChat,
+  openEvidence,
+  setPendingAttachment,
+  evidenceController,
+  registerWikiHost,
+}: {
+  id: string | undefined;
+  activeId: string | undefined;
+  canonicalId: string | undefined;
+  isRetiredGuideRoute: boolean;
+  location: ReturnType<typeof useLocation>;
+  pages: RegistryEntry[];
+  revision: string;
+  mode: "build" | "local";
+  diagrams: Map<string, string>;
+  skipped: ReadonlySet<string>;
+  panel: ReturnType<typeof useWikiAssistant>["panel"];
+  backendAvailable: ReturnType<typeof useWikiAssistant>["backendAvailable"];
+  snapshotError: string;
+  openChat: ReturnType<typeof useWikiAssistant>["openChat"];
+  openEvidence: ReturnType<typeof useWikiAssistant>["openEvidence"];
+  setPendingAttachment: ReturnType<typeof useWikiAssistant>["chat"]["setPendingAttachment"];
+  evidenceController: ReturnType<typeof useWikiAssistant>["evidenceController"];
+  registerWikiHost: ReturnType<typeof useWikiAssistant>["registerWikiHost"];
+}) {
+  const dockStage = useOptionalDockStage();
+  const undockStage = dockStage?.undock;
+  const isDocked = Boolean(dockStage?.docked);
+  const [articleHeadings, setArticleHeadings] = useState<PageHeading[]>([]);
+  useEffect(() => {
+    if (panel !== "closed" && isDocked) {
+      undockStage?.();
+    }
+  }, [panel, isDocked, undockStage]);
   const [directoryQuery, setDirectoryQuery] = useState("");
   const [directoryOpen, setDirectoryOpen] = useState(false);
   const [pageError, setPageError] = useState("");
@@ -296,8 +397,17 @@ export function WikiPage() {
   const isTransitioningPage = Boolean(id && !rawPage && knownPage && !pageError && lastLoadedPageRef.current);
   const page = rawPage ?? (isTransitioningPage ? lastLoadedPageRef.current : undefined);
   const displayPageId = page?.fm.id ?? activeId;
+  const prevDisplayPageIdRef = useRef<string | undefined>(displayPageId);
   useEffect(() => {
-    evidenceController.syncContext(displayPageId, revision);
+    const prevId = prevDisplayPageIdRef.current;
+    prevDisplayPageIdRef.current = displayPageId;
+    if (!displayPageId) return;
+    const ev = evidenceController.getState();
+    // Only reset/re-sync evidence when actively switching between two Wiki articles or when revision changes,
+    // so pins opened on /wiki or other routes persist smoothly across route transitions.
+    if (ev.pageId === displayPageId || (prevId && prevId !== displayPageId)) {
+      evidenceController.syncContext(displayPageId, revision);
+    }
   }, [displayPageId, revision, evidenceController]);
   const openSourceEvidence = useCallback(
     (sourceIndex: number, trigger: HTMLElement | null) => {
@@ -339,6 +449,48 @@ export function WikiPage() {
   const openDiagramEvidence = useCallback((diagramId: string, trigger: HTMLElement | null) => {
     openDiagramRef.current(diagramId, trigger);
   }, []);
+  const handleOpenPageEvidence = useCallback(
+    (trigger?: HTMLElement | null) => {
+      if (displayPageId) {
+        openEvidence(trigger);
+        void evidenceController.openForSource(displayPageId, revision, 0);
+      } else {
+        openEvidence(trigger);
+      }
+    },
+    [displayPageId, revision, evidenceController, openEvidence],
+  );
+  const handleAskSelection = useCallback(
+    (payload: {
+      quote: string;
+      sectionTitle: string;
+      citationTitle: string;
+      sourceIndex: number;
+      attachment: NonNullable<Parameters<NonNullable<typeof setPendingAttachment>>[0]>;
+      trigger: HTMLElement | null;
+    }) => {
+      if (isOfflineAskMode(backendAvailable, mode)) {
+        setPendingAttachment?.(payload.attachment);
+        if (displayPageId && page && page.fm.sources.length > 0) {
+          openSourceEvidence(payload.sourceIndex, payload.trigger);
+        } else {
+          openEvidence(payload.trigger);
+        }
+        return;
+      }
+      openChat({ pendingAttachment: payload.attachment, trigger: payload.trigger });
+    },
+    [
+      backendAvailable,
+      mode,
+      setPendingAttachment,
+      displayPageId,
+      page,
+      openSourceEvidence,
+      openEvidence,
+      openChat,
+    ],
+  );
   useLayoutEffect(
     () =>
       registerWikiHost({
@@ -503,13 +655,19 @@ export function WikiPage() {
     document.title = `${activeDisplayTitle ?? "大模型推理"} · AI Infra`;
   }, [activeDisplayTitle, shouldRedirectToHomeToc]);
 
+  const h2Sections = useMemo(
+    () => articleHeadings.filter((h) => h.level === 2).slice(0, 8),
+    [articleHeadings],
+  );
+  const hasDockableTargets = (dockStage?.targets.length ?? 0) > 0;
+
   if (shouldRedirectToHomeToc) {
     return <Navigate to={tocRedirectTo} replace />;
   }
 
   return (
     <div className="reader-content">
-      <div className={`wiki-shell is-panel-${panel}`}>
+      <div className={`wiki-shell is-panel-${panel}${isDocked ? " is-docked" : ""}`}>
         <details
           className="reader-directory"
           open={desktop || directoryOpen}
@@ -522,19 +680,75 @@ export function WikiPage() {
             主题目录
             <ChevronDown size={15} aria-hidden="true" />
           </summary>
+          {isDocked && (
+            <nav className="wiki-toc-mini-rail" aria-label="分屏章节快捷锚点">
+              <button
+                type="button"
+                className="wiki-toc-mini-btn is-expand"
+                data-testid="wiki-dock-exit-rail"
+                title="退出分屏实验台并展开目录 (⌘\)"
+                aria-label="退出分屏实验台并展开目录"
+                onClick={() => dockStage?.undock()}
+              >
+                ⇥
+              </button>
+              <button
+                type="button"
+                className="wiki-toc-mini-btn"
+                title="全库检索 (⌘K)"
+                aria-label="全库检索"
+                onClick={(event) => requestOpenQuickSearch({ origin: event.currentTarget })}
+              >
+                <Search size={13} aria-hidden="true" />
+              </button>
+              <span className="wiki-toc-mini-sep" aria-hidden="true" />
+              {h2Sections.map((h, idx) => (
+                <button
+                  key={h.id}
+                  type="button"
+                  className="wiki-toc-mini-btn"
+                  title={h.text}
+                  onClick={() => scrollToWikiFragment(`#${h.id}`)}
+                >
+                  {String(idx + 1).padStart(2, "0")}
+                </button>
+              ))}
+            </nav>
+          )}
           <div className="reader-directory-body">
-            <div className="wiki-toc-head">
+            <div className="w-bar wiki-toc-head">
               <Link className="reader-overview" to="/?section=toc" onClick={() => setDirectoryOpen(false)}>
-                全部主题 <span>{pages.length} 篇</span>
+                全部主题 <span>{pages.length}</span>
               </Link>
-              <WikiViewSwitch
-                activeView={id ? "article" : isGraphView ? "graph" : "directory"}
-                focusId={canonicalId ?? graphFocusParam}
-                mode={graphModeParam}
-                compact
-                testId="wiki-toc-view-switch"
-                onNavigate={() => setDirectoryOpen(false)}
-              />
+              <div className="w-row">
+                <Link
+                  className={`w-btn wiki-toc-dock-btn${isGraphView ? " is-active" : ""}`}
+                  to={
+                    canonicalId || graphFocusParam
+                      ? `/wiki?view=graph&focus=${encodeURIComponent(canonicalId ?? graphFocusParam ?? "")}`
+                      : "/wiki?view=graph"
+                  }
+                  data-testid="wiki-toc-view-switch"
+                  title="打开知识导览星图"
+                  onClick={() => setDirectoryOpen(false)}
+                >
+                  <Network size={12} aria-hidden="true" />
+                  <span>导览星图</span>
+                </Link>
+                {hasDockableTargets && (
+                  <button
+                    type="button"
+                    className="w-btn wiki-toc-dock-btn"
+                    data-testid="wiki-toc-dock-toggle"
+                    title={isDocked ? "收起分屏实验台 (⌘\\)" : "停靠实验台 (⌘\\)"}
+                    onClick={() => dockStage?.toggleDock()}
+                  >
+                    <PanelRight size={12} aria-hidden="true" />
+                    <span>{isDocked ? "收回" : "分屏"}</span>
+                    <kbd className="w-tag is-mono is-border wiki-kbd-chip">⌘\</kbd>
+                  </button>
+                )}
+              </div>
             </div>
             <nav ref={tocNav} className="wiki-toc" data-testid="wiki-toc" aria-label="知识库目录">
               <div className="wiki-toc-search">
@@ -568,13 +782,13 @@ export function WikiPage() {
                   </button>
                 )}
                 {query && (
-                  <div className="wiki-toc-search-meta">
+                  <div className="w-bar">
                     <small role="status">
                       {matchingIds.size ? `${matchingIds.size} 个匹配页面` : "没有匹配的页面"}
                     </small>
                     <button
                       type="button"
-                      className="wiki-toc-fullsearch-btn"
+                      className="w-btn"
                       data-testid="wiki-toc-open-fullsearch"
                       onClick={(event) => {
                         requestOpenQuickSearch({
@@ -694,42 +908,25 @@ export function WikiPage() {
           )}
           {page && !pageError && (
             <>
-              <nav className="reader-breadcrumb" aria-label="当前位置">
-                <Link
-                  className="reader-breadcrumb-overview"
-                  to="/?section=toc"
-                  data-testid="wiki-back-to-overview"
-                >
-                  <ArrowLeft size={13} aria-hidden="true" />
-                  <span>全书目录</span>
-                </Link>
-                <span>/</span>
-                <span>{activePart?.title}</span>
-                {activeSection?.title && (
-                  <>
-                    <span>/</span>
-                    <span>{activeSection.title}</span>
-                  </>
-                )}
-                <span>/</span>
-                <span
-                  aria-current="page"
-                  title={pageDisplayTitle(page.fm)}
-                  style={{ minWidth: 0, overflowWrap: "anywhere" }}
-                >
-                  {pageShortTitle(page.fm)}
-                </span>
-              </nav>
               <Article
                 key={page.fm.id}
                 page={page.fm}
                 body={page.body}
                 compiled={page.compiled}
                 diagrams={diagrams}
+                activePartTitle={activePart?.title}
+                activeSectionTitle={activeSection?.title}
                 isTransitioning={isTransitioningPage}
+                backendAvailable={backendAvailable}
+                readerMode={mode}
+                hideAskDock={panel !== "closed" || isDocked || isGraphView}
+                onHeadingsChange={setArticleHeadings}
                 onPrewarmEvidence={prewarmCurrentEvidence}
                 onOpenSource={openSourceEvidence}
                 onOpenDiagram={openDiagramEvidence}
+                onOpenChat={openChat}
+                onOpenPageEvidence={handleOpenPageEvidence}
+                onAskSelection={handleAskSelection}
               />
               <nav className="reader-pagination" aria-label="章节翻页">
                 {orderedPages[currentIndex - 1] ? (
@@ -770,6 +967,44 @@ export function WikiPage() {
             </>
           )}
         </main>
+        {isDocked && dockStage && (
+          <aside className="wiki-dock-stage" data-testid="wiki-dock-stage" aria-label="分屏交互实验台">
+            <header className="wiki-dock-topbar">
+              <div className="wiki-dock-tabs" role="tablist" aria-label="已停靠实验台切换">
+                {dockStage.targets.map((target) => {
+                  const active = target.id === dockStage.activeTargetId;
+                  return (
+                    <button
+                      key={target.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      className={`wiki-dock-tab${active ? " is-active" : ""}`}
+                      onClick={() => dockStage.dockTarget(target.id)}
+                    >
+                      <span className="wiki-dock-tab-kind">
+                        {target.kind === "specimen" ? "CALIPER" : target.kind === "scene" ? "3D" : "FIG"}
+                      </span>
+                      <span className="wiki-dock-tab-title">{target.title}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <button
+                type="button"
+                className="wiki-dock-close-btn"
+                data-testid="wiki-dock-close"
+                title="退出分屏实验台 (⌘\)"
+                onClick={() => dockStage.undock()}
+              >
+                <span>收起分屏</span>
+                <kbd className="wiki-kbd-chip">⌘\</kbd>
+                <X size={13} aria-hidden="true" />
+              </button>
+            </header>
+            <div className="wiki-dock-stage-body" ref={dockStage.setStageHost} />
+          </aside>
+        )}
       </div>
     </div>
   );
@@ -795,34 +1030,246 @@ export function MissingPage({ id, skipped }: { id: string; skipped: ReadonlySet<
   );
 }
 
+export interface MarginSourcePin {
+  readonly index: number;
+  readonly ref: string;
+  readonly label: string;
+  readonly note: string;
+  readonly meta: string;
+  readonly isCode: boolean;
+}
+
+const SOURCE_PATH_HINTS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/worker_v1|npu_worker|\/worker\.py/i, "NPU Worker · 显存剖析与执行主环"],
+  [/model_runner/i, "ModelRunner · 前向与 ACLGraph 回放"],
+  [/kv_cache_manager|block_pool|block_table/i, "Paged KV 块表与物理块池管理"],
+  [/ascend_config|compilation_config|\/config\.py/i, "昇腾配置体系与参数约束"],
+  [/kv_connector|mooncake|llmdatadist|nixl/i, "PD 分离与跨实例 KV 传输连接器"],
+  [/distributed|communicator|parallel_state|hccl/i, "HCCL 集合通信与并行拓扑域"],
+  [/quantization|quant|w8a8|w4a8|fp8/i, "昇腾低比特量化与权重反量化"],
+  [/spec_decode|mtp|eagle/i, "投机解码 / MTP 校验流水线"],
+  [/attention|mla|flash_attn|paged_attn/i, "注意力算子与 MLA / GQA 后端"],
+  [/compilation|acl_graph|torchair|piecewise/i, "ACLGraph / 图编译捕获优化"],
+  [/fused_moe|\/ops\/|custom_ops/i, "昇腾自定义融合算子与 MoE 路由"],
+  [/scheduler|preempt/i, "连续批调度与抢占排班逻辑"],
+  [/engine\/|core\.py|async_llm/i, "EngineCore 请求调度主循环"],
+  [/rfork|weight_loader|model_loader/i, "模型权重加载与零拷贝快载"],
+  [/platform\.py|ascend_platform/i, "昇腾 NPU 平台适配与特性门控"],
+  [/patch\//i, "vllm-ascend 补丁层与运行时接管"],
+];
+
+/** Describe an AST / raw / URL source pin with human-readable domain context & monospace range. */
+export function describeSourcePin(ref: string): Omit<MarginSourcePin, "index" | "ref"> {
+  const repo = parseRepoRef(ref);
+  if (repo) {
+    const file = repo.path.split("/").at(-1) ?? repo.path;
+    const range =
+      repo.lineStart !== undefined
+        ? repo.lineEnd !== undefined && repo.lineEnd !== repo.lineStart
+          ? `#L${repo.lineStart}-L${repo.lineEnd}`
+          : `#L${repo.lineStart}`
+        : "";
+    const hint = SOURCE_PATH_HINTS.find(([re]) => re.test(repo.path))?.[1];
+    const dir = repo.path.split("/").slice(-2, -1)[0];
+    const note = hint ?? (dir ? `${dir} 模块实现与源码核验` : `${repo.repo} 固定提交源码`);
+    return {
+      label: `${file}${range}`,
+      note,
+      meta: `${repo.repo}@${repo.commit.slice(0, 7)}`,
+      isCode: true,
+    };
+  }
+  const raw = parseRawRef(ref);
+  if (raw) {
+    const hash = /sha256-([a-f0-9]{8})/.exec(raw.path)?.[1] ?? "snapshot";
+    const range = raw.lineEnd > raw.lineStart ? `#L${raw.lineStart}-L${raw.lineEnd}` : `#L${raw.lineStart}`;
+    return {
+      label: `raw:${hash}${range}`,
+      note: "已核验官方文档 / 实测基准原文快照",
+      meta: "SHA-256 离线快照",
+      isCode: false,
+    };
+  }
+  try {
+    const u = new URL(ref);
+    const host = u.hostname.replace(/^www\./, "");
+    const tail = u.pathname.split("/").filter(Boolean).slice(-2).join("/");
+    const note =
+      host === "github.com"
+        ? "GitHub 上游 PR / Issue 变更记录"
+        : host.includes("vllm")
+          ? "vLLM 官方架构与参数文档"
+          : host.includes("hiascend") || host.includes("huawei")
+            ? "昇腾 CANN / MindStudio 官方手册"
+            : host.includes("arxiv.org")
+              ? "原始论文推导与方法出处"
+              : "外部技术资料与原始参考";
+    return {
+      label: tail ? `${host}/${tail}` : host,
+      note,
+      meta: host,
+      isCode: false,
+    };
+  } catch {
+    return {
+      label: ref.length > 36 ? `${ref.slice(0, 34)}…` : ref,
+      note: "本页引用出处",
+      meta: "参考来源",
+      isCode: false,
+    };
+  }
+}
+
+function collectCompiledTextBlocks(node: CompiledNode | undefined, out: string[]): void {
+  if (!node || out.length > 160) return;
+  if (typeof node === "string") return;
+  if (node.tagName === "p" || node.tagName === "li") {
+    const chunks: string[] = [];
+    const walk = (n: CompiledNode) => {
+      if (typeof n === "string") {
+        chunks.push(n);
+        return;
+      }
+      if (n.type === "text" && typeof n.value === "string") {
+        chunks.push(n.value);
+        return;
+      }
+      if (Array.isArray(n.children)) {
+        for (const c of n.children) walk(c as CompiledNode);
+      }
+    };
+    walk(node);
+    const line = chunks.join("").replace(/\s+/g, " ").trim();
+    if (line.includes("[")) out.push(line);
+    return;
+  }
+  if (Array.isArray(node.children)) {
+    for (const child of node.children) collectCompiledTextBlocks(child as CompiledNode, out);
+  }
+}
+
+/** Extract concise Tufte margin commentary for cited sources (`[C1]`, `[S2]`, `[M3]`...) from prose. */
+export function extractSourceCitationNotes(
+  compiled: CompiledNode | undefined,
+  body: string,
+): Map<number, string> {
+  const notes = new Map<number, string>();
+  const blocks: string[] = [];
+  if (compiled) {
+    collectCompiledTextBlocks(compiled, blocks);
+  } else if (body) {
+    for (const line of body.split("\n")) {
+      if (/\[[SCDAIM!]\d+\]/.test(line)) blocks.push(line);
+    }
+  }
+  const citeRe = /\[[SCDAIM!](\d+)\]/g;
+  for (const block of blocks) {
+    const clean = block
+      .replace(/^\s*[-*+]\s+/, "")
+      .replace(/`([^`]+)`/g, "$1")
+      .replace(/\*\*([^*]+)\*\*/g, "$1")
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+      .replace(/\s+/g, " ")
+      .trim();
+    let match = citeRe.exec(clean);
+    while (match !== null) {
+      const idx = Number(match[1]) - 1;
+      if (idx >= 0 && !notes.has(idx)) {
+        const before = clean
+          .slice(0, match.index)
+          .replace(/\[[SCDAIM!]\d+\]/g, "")
+          .trim();
+        const segment = before
+          .split(/[。！？；;]/)
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .at(-1);
+        if (segment && segment.length >= 6) {
+          notes.set(idx, segment.length > 44 ? `${segment.slice(0, 42)}…` : segment);
+        }
+      }
+      match = citeRe.exec(clean);
+    }
+    citeRe.lastIndex = 0;
+  }
+  return notes;
+}
+
 export const Article = memo(function Article({
   page,
   body,
   compiled,
   diagrams,
+  activePartTitle,
+  activeSectionTitle,
   isTransitioning = false,
+  backendAvailable = "unknown",
+  readerMode = "build",
+  hideAskDock = false,
+  onHeadingsChange,
   onPrewarmEvidence,
   onOpenSource,
   onOpenDiagram,
+  onOpenChat,
+  onOpenPageEvidence,
+  onAskSelection,
 }: {
   page: RegistryEntry;
   body: string;
   compiled?: CompiledNode | undefined;
   /** 图跟着同一份知识快照传下来，不另起一次订阅 */
   diagrams: Map<string, string>;
+  activePartTitle?: string | undefined;
+  activeSectionTitle?: string | undefined;
   isTransitioning?: boolean | undefined;
+  backendAvailable?: ReturnType<typeof useWikiAssistant>["backendAvailable"] | undefined;
+  readerMode?: "build" | "local" | undefined;
+  hideAskDock?: boolean | undefined;
+  onHeadingsChange?: ((headings: PageHeading[]) => void) | undefined;
   onPrewarmEvidence?: (() => void) | undefined;
   onOpenSource?: ((sourceIndex: number, trigger: HTMLElement | null) => void) | undefined;
   onOpenDiagram?: ((diagramId: string, trigger: HTMLElement | null) => void) | undefined;
+  onOpenChat?: ReturnType<typeof useWikiAssistant>["openChat"] | undefined;
+  onOpenPageEvidence?: ((trigger?: HTMLElement | null) => void) | undefined;
+  onAskSelection?:
+    | ((payload: {
+        quote: string;
+        sectionTitle: string;
+        citationTitle: string;
+        sourceIndex: number;
+        attachment: NonNullable<ReturnType<typeof useWikiAssistant>["chat"]["pendingAttachment"]>;
+        trigger: HTMLElement | null;
+      }) => void)
+    | undefined;
 }) {
   // hash 路由下 `#/wiki/<id>#锚点` 的锚点在 location.hash。跨页链接、页内链接、直接打开
   // 带锚点的地址都走这里；换页时新正文和标题 id 已在同一次提交里渲染好。
   const { hash } = useLocation();
   const hasContent = Boolean(body || compiled);
+  const [selectionToolbarActive, setSelectionToolbarActive] = useState(false);
   const [fallbackCommitSeq, setFallbackCommitSeq] = useState(0);
   const handleFallbackRendered = useCallback(() => {
     setFallbackCommitSeq((n) => n + 1);
   }, []);
+  const colophonRef = useRef<HTMLDivElement>(null);
+  const [openPopover, setOpenPopover] = useState<"prereqs" | "aliases" | "toc" | null>(null);
+  useEffect(() => {
+    if (!openPopover) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (colophonRef.current && !colophonRef.current.contains(event.target as Node)) {
+        setOpenPopover(null);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpenPopover(null);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [openPopover]);
   // 本页目录的条目从渲染好的正文里读（id 由 anchors.ts 生成），在绘制前拿到，不闪一下
   const bodyRef = useRef<HTMLDivElement>(null);
   const [headings, setHeadings] = useState<PageHeading[]>([]);
@@ -906,8 +1353,10 @@ export const Article = memo(function Article({
   // biome-ignore lint/correctness/useExhaustiveDependencies: body、compiled 与 fallbackCommitSeq 变化均代表正文 DOM 更新，需重读标题锚点
   useLayoutEffect(() => {
     const el = bodyRef.current;
-    setHeadings(el && hasContent ? readHeadings(el) : []);
-  }, [body, compiled, hasContent, fallbackCommitSeq]);
+    const next = el && hasContent ? readHeadings(el) : [];
+    setHeadings(next);
+    onHeadingsChange?.(next);
+  }, [body, compiled, hasContent, fallbackCommitSeq, onHeadingsChange]);
   // 页内查找命中默认收起的「对照源码」等折叠区内部节点时，响应 beforematch 自动展开；
   // 展开「对照源码」或「查看来源」折叠区时提前预热本页离线证据包，点按 [C1] 等角标零等待秒开。
   useEffect(() => {
@@ -1006,21 +1455,36 @@ export const Article = memo(function Article({
     () => ({ id: page.id, legacyAnchors: page.legacyAnchors, sources: page.sources }),
     [page.id, page.legacyAnchors, page.sources],
   );
+  const specimenVariant = resolveLabSpecimenVariant(page.id);
+  const specimenSlot = useMemo(
+    () => (specimenVariant ? <LabSpecimen variant={specimenVariant} /> : null),
+    [specimenVariant],
+  );
   // TOC state and hash navigation must not parse or remount the article again.
   const markdown = useMemo(() => {
     if (compiled) {
-      return <CompiledHastView root={compiled} page={articlePage} onOpenSource={onOpenSource} />;
+      return (
+        <CompiledHastView
+          root={compiled}
+          page={articlePage}
+          onOpenSource={onOpenSource}
+          afterOpeningSlot={specimenSlot}
+        />
+      );
     }
     if (!body) return null;
     if (resolvedFallbackMarkdown) {
       const Resolved = resolvedFallbackMarkdown;
       return (
-        <Resolved
-          body={body}
-          page={articlePage}
-          onOpenSource={onOpenSource}
-          onRendered={handleFallbackRendered}
-        />
+        <>
+          <Resolved
+            body={body}
+            page={articlePage}
+            onOpenSource={onOpenSource}
+            onRendered={handleFallbackRendered}
+          />
+          {specimenSlot}
+        </>
       );
     }
     return (
@@ -1031,12 +1495,40 @@ export const Article = memo(function Article({
           onOpenSource={onOpenSource}
           onRendered={handleFallbackRendered}
         />
+        {specimenSlot}
       </Suspense>
     );
-  }, [articlePage, body, compiled, handleFallbackRendered, onOpenSource]);
+  }, [articlePage, body, compiled, handleFallbackRendered, onOpenSource, specimenSlot]);
   // 只给长页（H2 ≥ 4）；短页一屏半就读完，导航只是噪音
   const withToc = hasPageToc(headings);
+  const h2Count = useMemo(() => headings.filter((h) => h.level === 2).length, [headings]);
   const tocProps = { pageId: page.id, headings, scrollTo: scrollToWikiFragment };
+  const prereqItems = useMemo(
+    () => prerequisiteRelations(page.relations).filter((item) => Boolean(findByAlias(item.id))),
+    [page.relations],
+  );
+  const marginSources = useMemo(() => {
+    const citedNotes = extractSourceCitationNotes(compiled, body);
+    const pins: MarginSourcePin[] = [];
+    for (let i = 0; i < page.sources.length; i++) {
+      const ref = page.sources[i]!;
+      const info = describeSourcePin(ref);
+      pins.push({
+        index: i,
+        ref,
+        label: info.label,
+        note: citedNotes.get(i) ?? info.note,
+        meta: info.meta,
+        isCode: info.isCode,
+      });
+    }
+    // Prefer code AST pins first in the right margin, keeping original source index intact.
+    const sorted = [...pins].sort((a, b) => Number(b.isCode) - Number(a.isCode) || a.index - b.index);
+    return sorted.slice(0, 5);
+  }, [page.sources, compiled, body]);
+  // Show the 240px right margin rail (outline + clickable AST source pins) only on multi-section monograph pages
+  // so short reference pages (like /wiki/embedding) retain full uncramped width without a blank ghost column.
+  const hasMarginRail = withToc;
   const knobTarget = useMemo(
     () =>
       resolvePageKnobRadarTarget({
@@ -1051,91 +1543,214 @@ export const Article = memo(function Article({
   const article = (
     <article className="wiki-article">
       <header className="wiki-article-head">
-        <div className="wiki-article-meta">
-          <div className="wiki-article-meta-facts">
-            <span className="wiki-type">{TYPE_LABEL[page.type] ?? page.type}</span>
-            <EvidenceBadge level={page.evidence} variant="full" />
-            {page.verified.length > 0 && (
-              <>
-                <span className="wiki-article-meta-sep" aria-hidden="true">
-                  ·
-                </span>
-                <span
-                  className="wiki-versions"
-                  data-testid="wiki-versions"
-                  title="这页已经对着这些版本的源码核过；没列出的版本还没人对过，不代表不成立"
-                >
-                  已核对 {versionOrder(page.verified).map(versionLabel).join(" · ")}
-                </span>
-              </>
-            )}
-            {page.type === "source" && (
-              <>
-                <span className="wiki-article-meta-sep" aria-hidden="true">
-                  ·
-                </span>
-                <span
-                  className={`wiki-origin is-${page.origin}`}
-                  data-testid="wiki-origin"
-                  title="生产入口，与事实证据等级分开记录"
-                >
-                  {
-                    {
-                      seed: "源码提取",
-                      drop: "资料投喂",
-                      chat: "问答沉淀",
-                      pr: "PR 整理",
-                      gap: "缺口补充",
-                      direct: "直接撰写",
-                    }[page.origin]
-                  }
-                </span>
-              </>
-            )}
-            <span className="wiki-article-meta-sep" aria-hidden="true">
-              ·
-            </span>
-            <span className="wiki-updated">更新于 {page.updated}</span>
-          </div>
-          <div className="wiki-article-meta-actions">
+        {/* Single 32px Swiss Hairline Colophon — keeps Paragraph 1 above y <= 250–270px */}
+        <div className="w-bar wiki-colophon-bar" ref={colophonRef}>
+          <nav className="reader-breadcrumb" aria-label="当前位置">
             <Link
-              className="wiki-chip wiki-article-graph-link"
-              data-testid="article-open-graph"
-              to={`/wiki?view=graph&focus=${encodeURIComponent(page.id)}`}
+              className="reader-breadcrumb-overview"
+              to="/?section=toc"
+              data-testid="wiki-back-to-overview"
             >
-              <Network size={12} aria-hidden="true" />
-              在星图中查看前后因果
+              全书目录
             </Link>
-            {knobTarget && (
-              <Link
-                className="wiki-chip wiki-article-graph-link"
-                data-testid="article-open-knob-radar"
-                to={knobTarget.to}
-                title={`在调优旋钮雷达中预装 ${knobTarget.knobName}，检查互斥组合与静默失效`}
-              >
-                去旋钮雷达试配互斥 →
-              </Link>
+            {activePartTitle && (
+              <>
+                <span className="wiki-colophon-slash" aria-hidden="true">
+                  /
+                </span>
+                <span className="w-trunc wiki-colophon-crumb">{activePartTitle}</span>
+              </>
             )}
+            {activeSectionTitle && (
+              <>
+                <span className="wiki-colophon-slash" aria-hidden="true">
+                  /
+                </span>
+                <span className="w-trunc wiki-colophon-crumb is-section">{activeSectionTitle}</span>
+              </>
+            )}
+          </nav>
+
+          <div className="wiki-article-meta">
+            <div className="wiki-article-meta-facts">
+              <span className="w-tag is-border wiki-type">{TYPE_LABEL[page.type] ?? page.type}</span>
+              <EvidenceBadge level={page.evidence} variant="full" />
+              {page.verified.length > 0 && (
+                <>
+                  <span className="wiki-article-meta-sep" aria-hidden="true">
+                    ·
+                  </span>
+                  <span
+                    className="wiki-versions"
+                    data-testid="wiki-versions"
+                    title={`更新于 ${page.updated} · 已对着这些版本的源码核对`}
+                  >
+                    {versionOrder(page.verified).map(versionLabel).join(" · ")}
+                  </span>
+                </>
+              )}
+              {page.type === "source" && (
+                <>
+                  <span className="wiki-article-meta-sep" aria-hidden="true">
+                    ·
+                  </span>
+                  <span
+                    className={`wiki-origin is-${page.origin}`}
+                    data-testid="wiki-origin"
+                    title="生产入口，与事实证据等级分开记录"
+                  >
+                    {
+                      {
+                        seed: "源码提取",
+                        drop: "资料投喂",
+                        chat: "问答沉淀",
+                        pr: "PR 整理",
+                        gap: "缺口补充",
+                        direct: "直接撰写",
+                      }[page.origin]
+                    }
+                  </span>
+                </>
+              )}
+            </div>
+
+            <div className="wiki-article-meta-actions">
+              {prereqItems.length > 0 && (
+                <button
+                  type="button"
+                  className="wiki-colophon-pop-btn"
+                  data-testid="colophon-prereqs-btn"
+                  aria-expanded={openPopover === "prereqs"}
+                  onClick={() => setOpenPopover((cur) => (cur === "prereqs" ? null : "prereqs"))}
+                >
+                  先读 ({prereqItems.length}) ▾
+                </button>
+              )}
+              {page.aliases.length > 0 && (
+                <button
+                  type="button"
+                  className="wiki-colophon-pop-btn"
+                  data-testid="colophon-aliases-btn"
+                  aria-expanded={openPopover === "aliases"}
+                  onClick={() => setOpenPopover((cur) => (cur === "aliases" ? null : "aliases"))}
+                >
+                  参数/别名 ({page.aliases.length}) ▾
+                </button>
+              )}
+              {withToc && (
+                <button
+                  type="button"
+                  className="wiki-colophon-pop-btn is-narrow-toc-btn"
+                  data-testid="colophon-toc-btn"
+                  aria-expanded={openPopover === "toc"}
+                  onClick={() => setOpenPopover((cur) => (cur === "toc" ? null : "toc"))}
+                >
+                  大纲 ({h2Count}) ▾
+                </button>
+              )}
+              <Link
+                className="wiki-colophon-link"
+                data-testid="article-open-graph"
+                to={`/wiki?view=graph&focus=${encodeURIComponent(page.id)}`}
+                title="在导览星图中查看前后因果"
+              >
+                <Network size={11} aria-hidden="true" />
+                <span>导览星图</span>
+              </Link>
+              {knobTarget && (
+                <Link
+                  className="wiki-colophon-link is-knob-link"
+                  data-testid="article-open-knob-radar"
+                  to={knobTarget.to}
+                  title={`在调优旋钮雷达中预装 ${knobTarget.knobName}，检查互斥组合与静默失效`}
+                >
+                  去旋钮雷达试配互斥 →
+                </Link>
+              )}
+            </div>
           </div>
+
+          {openPopover === "prereqs" && prereqItems.length > 0 && (
+            <section className="w-card wiki-colophon-popover" aria-label="先读基础前置概念">
+              <div className="w-bar wiki-colophon-pop-head">
+                <span>PREREQUISITE GRAPH ({prereqItems.length})</span>
+                <button
+                  type="button"
+                  className="wiki-colophon-pop-close"
+                  aria-label="关闭先读浮层"
+                  onClick={() => setOpenPopover(null)}
+                >
+                  ✕
+                </button>
+              </div>
+              <PrerequisiteBar page={page} />
+            </section>
+          )}
+
+          {openPopover === "aliases" && page.aliases.length > 0 && (
+            <section className="w-card wiki-colophon-popover" aria-label="别名与参数名索引">
+              <div className="w-bar wiki-colophon-pop-head">
+                <span>ALIASES &amp; INDEXED KNOBS ({page.aliases.length})</span>
+                <button
+                  type="button"
+                  className="wiki-colophon-pop-close"
+                  aria-label="关闭别名浮层"
+                  onClick={() => setOpenPopover(null)}
+                >
+                  ✕
+                </button>
+              </div>
+              <div className="w-row">
+                {page.aliases.map((alias) => (
+                  <code key={alias} className="w-tag is-mono is-border">
+                    {alias}
+                  </code>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {openPopover === "toc" && withToc && (
+            <section className="w-card wiki-colophon-popover is-toc-popover" aria-label="本页章节大纲">
+              <div className="w-bar wiki-colophon-pop-head">
+                <span>SECTION OUTLINE ({h2Count})</span>
+                <button
+                  type="button"
+                  className="wiki-colophon-pop-close"
+                  aria-label="关闭大纲浮层"
+                  onClick={() => setOpenPopover(null)}
+                >
+                  ✕
+                </button>
+              </div>
+              <ol className="wiki-pagetoc-list">
+                {headings.map((h) => (
+                  <li key={h.id} className={`is-h${h.level}`}>
+                    <a
+                      href={`#${h.id}`}
+                      className="wiki-pagetoc-link"
+                      onClick={(event) => {
+                        event.preventDefault();
+                        scrollToWikiFragment(`#${h.id}`);
+                        setOpenPopover(null);
+                      }}
+                    >
+                      {h.text}
+                    </a>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          )}
         </div>
-        <h1 className="display" style={{ overflowWrap: "anywhere" }}>
+
+        <h1 className="display wiki-article-title" style={{ overflowWrap: "anywhere" }}>
           {pageDisplayTitle(page)}
         </h1>
         <p className="wiki-summary">{page.summary}</p>
-        {page.aliases.length > 0 && (
-          <details className="wiki-aliases" key={page.id}>
-            <summary>别名与参数名（{page.aliases.length}）</summary>
-            <p>{page.aliases.join("、")}</p>
-          </details>
-        )}
-        <PrerequisiteBar page={page} />
       </header>
 
       <div className="wiki-body" data-testid="wiki-body" ref={bodyRef}>
-        {(() => {
-          const specimenVariant = resolveLabSpecimenVariant(page.id);
-          return specimenVariant ? <LabSpecimen variant={specimenVariant} /> : null;
-        })()}
         <DiagramPageContext.Provider value={page.id}>
           <DiagramEvidenceContext.Provider value={onOpenDiagram}>
             <DiagramSnapshot.Provider value={diagrams}>{markdown}</DiagramSnapshot.Provider>
@@ -1199,17 +1814,74 @@ export const Article = memo(function Article({
           </ul>
         </section>
       )}
+
+      {onOpenChat && onOpenPageEvidence && (
+        <WikiAskDock
+          page={page}
+          hidden={hideAskDock}
+          dimmed={selectionToolbarActive}
+          backendAvailable={backendAvailable}
+          readerMode={readerMode}
+          bodyRef={bodyRef}
+          onOpenChat={onOpenChat}
+          onOpenEvidence={onOpenPageEvidence}
+        />
+      )}
+
+      {onAskSelection && (
+        <WikiSelectionToolbar
+          bodyRef={bodyRef}
+          pageTitle={pageDisplayTitle(page)}
+          pageSourcesCount={page.sources.length}
+          onActiveChange={setSelectionToolbarActive}
+          onAskSelection={onAskSelection}
+          onOpenSource={(idx, trigger) => onOpenSource?.(idx, trigger)}
+        />
+      )}
     </article>
   );
-  // 正文与右侧导航并排；放不下时（wiki.css 的容器查询）导航收起、改用右下角按钮。
-  // 外框短页也套着：长短页结构相同，量完标题后加上导航时正文不会被卸载重挂
+  // Archival Folio: prose + quiet right margin rail (outline + clickable AST source pins). Zero floating FABs!
   return (
     <div className="wiki-reading-frame" data-transitioning={isTransitioning || undefined}>
-      <div className="wiki-reading" data-page-toc={withToc || undefined}>
+      <div className="wiki-reading" data-page-toc={hasMarginRail || undefined}>
         {article}
-        {withToc && <PageTocSide {...tocProps} />}
+        {hasMarginRail && (
+          <aside
+            className="wiki-margin-rail"
+            aria-label="本页大纲与源码实证"
+            onMouseEnter={() => onPrewarmEvidence?.()}
+          >
+            {withToc && <PageTocSide {...tocProps} />}
+            {marginSources.length > 0 && (
+              <section className="wiki-margin-pins" aria-label="源码实证锚点">
+                <div className="w-bar wiki-pagetoc-title">
+                  <span>SOURCE PINS</span>
+                  <span className="num">{page.sources.length}</span>
+                </div>
+                <div className="w-col">
+                  {marginSources.map((pin) => (
+                    <button
+                      key={`${pin.index}-${pin.ref}`}
+                      type="button"
+                      className="w-btn wiki-margin-pin-btn"
+                      title={`${pin.note} (${pin.ref})`}
+                      onClick={(event) => onOpenSource?.(pin.index, event.currentTarget)}
+                    >
+                      <span className="wiki-margin-pin-note">
+                        <span className="w-tag is-faint">[{pin.index + 1}]</span>
+                        <span>{pin.note}</span>
+                      </span>
+                      <span className="w-mono w-trunc wiki-margin-pin-text">
+                        ◈ {pin.label} · {pin.meta}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </section>
+            )}
+          </aside>
+        )}
       </div>
-      {withToc && <PageTocFab {...tocProps} />}
     </div>
   );
 });

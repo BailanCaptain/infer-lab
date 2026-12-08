@@ -1,4 +1,11 @@
 import {
+  UNIFIED_KNOWN_NO_ARG_BOOL_FLAGS,
+  UNIFIED_MAIN_ONLY_TOP_LEVEL_KEYS,
+  UNIFIED_SUBCONFIG_FIELD_TYPES,
+  UNIFIED_TOP_LEVEL_FIELD_TYPES,
+  UNIFIED_VALID_TOP_LEVEL_KEYS_BY_TARGET,
+} from "../catalog/unifiedAscendCatalog";
+import {
   type ActivationScheme,
   type CouplingCheckInput,
   type CudaGraphMode,
@@ -9,10 +16,7 @@ import {
   type RuleVersion,
 } from "../rules/types";
 import {
-  ASCEND_SUBCONFIG_FIELD_TYPES,
-  ASCEND_TOP_LEVEL_FIELD_TYPES,
   type AscendFieldPrimitiveSpec,
-  MAIN_ONLY_TOP_LEVEL_KEYS,
   type UpgradeTargetVersion,
   VALID_ASCEND_COMPILATION_KEYS,
   VALID_ASCEND_FUSION_KEYS,
@@ -34,7 +38,6 @@ import {
   VALID_SHORT_REQUEST_FIRST_KEYS,
   VALID_SPARSE_KV_OFFLOAD_KEYS_BY_TARGET,
   VALID_STAIR_KEYS,
-  VALID_TOP_LEVEL_KEYS_BY_TARGET,
   VALID_XLITE_GRAPH_KEYS,
 } from "./ascendConfigSchemaKeys";
 
@@ -2545,35 +2548,7 @@ function stripShellRedirections(tokens: readonly string[]): string[] {
   return out;
 }
 
-const KNOWN_NO_ARG_BOOL_FLAGS: ReadonlySet<string> = new Set([
-  "--disable-log-requests",
-  "--enable-log-requests",
-  "--no-enable-log-requests",
-  "--disable-log-stats",
-  "--disable-uvicorn-access-log",
-  "--disable-fastapi-docs",
-  "--disable-frontend-multiprocessing",
-  "--disable-custom-all-reduce",
-  "--disable-sliding-window",
-  "--disable-mm-preprocessor-cache",
-  "--disable-hybrid-kv-cache-manager",
-  "--disable-cascade-attn",
-  "--enable-auto-tool-choice",
-  "--enable-reasoning",
-  "--enable-chunked-local-attn",
-  "--enable-prompt-embeds",
-  "--enable-multimodal",
-  "--enable-eplb",
-  "--no-enable-eplb",
-  "--enable-dbo",
-  "--no-enable-dbo",
-  "--enable-dp-attention",
-  "--no-enable-dp-attention",
-  "--async-scheduling",
-  "--no-async-scheduling",
-  "--skip-tokenizer-init",
-  "--headless",
-]);
+const KNOWN_NO_ARG_BOOL_FLAGS: ReadonlySet<string> = UNIFIED_KNOWN_NO_ARG_BOOL_FLAGS;
 
 function isLikelyModelArg(token: string): boolean {
   if (token.includes("/") || token.includes("\\")) return true;
@@ -4654,7 +4629,9 @@ export function parseVllmServeCommand(
 
   // Extract --additional-config fields
   if (additionalConfig) {
-    const presentMainOnly = MAIN_ONLY_TOP_LEVEL_KEYS.filter((k) => Object.hasOwn(additionalConfig, k));
+    const presentMainOnly = UNIFIED_MAIN_ONLY_TOP_LEVEL_KEYS.filter((k) =>
+      Object.hasOwn(additionalConfig, k),
+    );
     if (presentMainOnly.length > 0) {
       couplingInput.mainOnlyAdditionalConfigKeys = presentMainOnly;
     }
@@ -4663,8 +4640,11 @@ export function parseVllmServeCommand(
     if (!isRfork) {
       const hasExplicitTarget = options?.version !== undefined;
       const validTopKeys = hasExplicitTarget
-        ? VALID_TOP_LEVEL_KEYS_BY_TARGET[targetSchemaVersion]
-        : new Set([...VALID_TOP_LEVEL_KEYS_BY_TARGET["v0.30.0"], ...VALID_TOP_LEVEL_KEYS_BY_TARGET.main]);
+        ? UNIFIED_VALID_TOP_LEVEL_KEYS_BY_TARGET[targetSchemaVersion]
+        : new Set([
+            ...UNIFIED_VALID_TOP_LEVEL_KEYS_BY_TARGET["v0.30.0"],
+            ...UNIFIED_VALID_TOP_LEVEL_KEYS_BY_TARGET.main,
+          ]);
       if (
         isV034OrMain(version) &&
         !vllmOmniAvailable &&
@@ -4675,7 +4655,7 @@ export function parseVllmServeCommand(
       }
       const ruleHandledTopKeys = new Set<string>(
         version === "v0.30.0"
-          ? MAIN_ONLY_TOP_LEVEL_KEYS
+          ? UNIFIED_MAIN_ONLY_TOP_LEVEL_KEYS
           : vllmOmniAvailable
             ? []
             : ["profiling_chunk_config"],
@@ -5444,10 +5424,10 @@ export function parseVllmServeCommand(
       validateRecordFieldTypes(
         effectiveAdditional as Record<string, unknown>,
         "additional_config",
-        ASCEND_TOP_LEVEL_FIELD_TYPES,
+        UNIFIED_TOP_LEVEL_FIELD_TYPES,
         diagnostics,
       );
-      for (const [subName, fieldSpecs] of Object.entries(ASCEND_SUBCONFIG_FIELD_TYPES)) {
+      for (const [subName, fieldSpecs] of Object.entries(UNIFIED_SUBCONFIG_FIELD_TYPES)) {
         if (subName === "stair_config") {
           const eplb = effectiveAdditional.eplb_config;
           if (isRecord(eplb) && isRecord(eplb.stair_config)) {

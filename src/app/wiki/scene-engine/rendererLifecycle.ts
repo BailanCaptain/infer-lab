@@ -2,7 +2,7 @@ import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { scenePalette, subscribeSceneTheme } from "../scene-palette";
 import { acquireStudioEnvironment, releaseStudioEnvironment } from "./assetPool";
-import { type GpuTier, isFusedOnDemand, probeGpuTier, recommendedDpr } from "./gpuFuse";
+import { type GpuTier, isFusedOnDemand, probeGpuTier } from "./gpuFuse";
 
 export type ScenePalette = ReturnType<typeof scenePalette>;
 export type DualTone = readonly [porcelain: number, basalt: number];
@@ -132,10 +132,13 @@ export function createManagedSceneRenderer(
   const renderer = new T.WebGLRenderer({ alpha: opts.alpha ?? true, antialias: opts.antialias ?? true });
   const gpuTier = probeGpuTier(renderer);
   const fused = isFusedOnDemand(gpuTier);
-  const baseDpr = recommendedDpr(gpuTier);
+  // 2x Retina pixelRatio invariant across all WikiScene optical instruments.
+  const retinaDpr = typeof window !== "undefined" ? Math.min(window.devicePixelRatio || 1, 2) : 1;
   const floored =
-    opts.minHardwareDpr !== undefined && !fused ? Math.max(baseDpr, opts.minHardwareDpr) : baseDpr;
-  renderer.setPixelRatio(opts.maxPixelRatio !== undefined ? Math.min(floored, opts.maxPixelRatio) : floored);
+    opts.minHardwareDpr !== undefined && !fused ? Math.max(retinaDpr, opts.minHardwareDpr) : retinaDpr;
+  renderer.setPixelRatio(
+    opts.maxPixelRatio !== undefined ? Math.min(floored, opts.maxPixelRatio) : Math.min(floored, 2),
+  );
   renderer.toneMapping = T.AgXToneMapping;
   renderer.domElement.setAttribute("aria-hidden", "true");
   host.dataset.gpuTier = gpuTier;
@@ -173,7 +176,7 @@ export function createManagedSceneRenderer(
     host.dataset.theme = palette.theme;
     if (opts.syncHostBackground) host.style.background = palette.paper;
     if (opts.clearPaper) {
-      const paper = palette.paper || "#fbfaf6";
+      const paper = palette.paper || (palette.isBasalt ? "#0F1117" : "#F7F6F2");
       scene.background = new T.Color(paper);
       renderer.setClearColor(paper, 1);
     }

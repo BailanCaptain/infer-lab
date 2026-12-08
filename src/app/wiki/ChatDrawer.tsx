@@ -1,4 +1,16 @@
-import { ArrowUp, BookOpen, Check, Copy, RotateCcw, Sparkles, Square, X } from "lucide-react";
+import {
+  ArrowRight,
+  ArrowUp,
+  BookOpen,
+  Check,
+  Copy,
+  FileCode2,
+  RotateCcw,
+  Search,
+  Sparkles,
+  Square,
+  X,
+} from "lucide-react";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { QUALITY_LABELS } from "../../content/wiki/answer-quality";
 import { findByAlias } from "../../content/wiki/index";
@@ -14,6 +26,7 @@ import {
 import { ChatMarkdown } from "./ChatMarkdown";
 import type { ChatState, PendingChatAttachment } from "./chat-controller";
 import type { Msg, TraceVersions, TraceView } from "./chat-history";
+import { requestOpenQuickSearch } from "./QuickSearch";
 import { WikiContentLink } from "./WikiLink";
 
 export {
@@ -152,6 +165,68 @@ function modelNotice(m: ModelView): string {
   return `本轮换了模型：${lead}，改由 ${m.answeredBy ?? "另一个模型"} 作答。`;
 }
 
+export function isQuoteAttachment(attachment: PendingChatAttachment | null | undefined): boolean {
+  return Boolean(attachment && !attachment.analysis && attachment.title.startsWith("引用自 "));
+}
+
+export function parseQuotedUserMessage(text: string): {
+  quote?: { citation: string; body: string } | undefined;
+  question: string;
+} {
+  const match = /\n\n>\s+([^\n]+)\n（出处：([^）]+)）\s*$/.exec(text);
+  if (!match) return { question: text };
+  const body = match[1]?.trim() ?? "";
+  const citation = match[2]?.trim() ?? "";
+  const leading = text.slice(0, match.index).trim();
+  if (!body || !citation) return { question: text };
+  return {
+    quote: { citation, body },
+    question: leading === citation ? "请结合本篇与源码解释这段机制。" : leading,
+  };
+}
+
+function PendingQuoteChip({
+  attachment,
+  onDismiss,
+}: {
+  attachment: PendingChatAttachment;
+  onDismiss?: (() => void) | undefined;
+}) {
+  return (
+    <div className="wiki-chat-quote-chip" data-testid="chat-quote-chip">
+      <span className="wiki-chat-quote-chip-text" title={`${attachment.title}：“${attachment.summary}”`}>
+        <strong>{attachment.title}</strong>：“{attachment.summary}”
+      </span>
+      {onDismiss && (
+        <button
+          type="button"
+          className="wiki-chat-quote-dismiss"
+          data-testid="chat-dismiss-attachment"
+          aria-label="移除引用片段"
+          title="移除引用片段（保留已敲草稿）"
+          onClick={onDismiss}
+        >
+          <X size={12} aria-hidden="true" />
+        </button>
+      )}
+    </div>
+  );
+}
+
+function UserMessageContent({ text }: { text: string }) {
+  const parsed = parseQuotedUserMessage(text);
+  if (!parsed.quote) return <>{text}</>;
+  return (
+    <div className="wiki-chat-user-quoted">
+      <div className="wiki-chat-user-quote-card" data-testid="chat-user-quote">
+        <span className="wiki-chat-user-quote-meta">{parsed.quote.citation}</span>
+        <span className="wiki-chat-user-quote-body">“{parsed.quote.body}”</span>
+      </div>
+      {parsed.question && <div className="wiki-chat-user-question">{parsed.question}</div>}
+    </div>
+  );
+}
+
 function PendingAttachmentCard({
   attachment,
   onDismiss,
@@ -172,31 +247,26 @@ function PendingAttachmentCard({
   };
 
   return (
-    <div className="wiki-chat-attachment" data-testid="chat-pending-attachment">
-      <div className="wiki-chat-attachment-head">
-        <div className="wiki-chat-attachment-meta">
-          <strong>{attachment.title}</strong>
-          <small>
+    <div className="w-card w-col wiki-chat-attachment" data-testid="chat-pending-attachment">
+      <div className="w-bar">
+        <div className="w-col">
+          <strong className="w-title">{attachment.title}</strong>
+          <small className="w-note">
             {attachment.summary}
             {attachment.redactionCount && attachment.redactionCount > 0
               ? ` · 已脱敏 ${attachment.redactionCount} 处敏感凭据/内网地址`
               : " · 仅驻留内存，发送前不写本机存储"}
           </small>
         </div>
-        <div className="wiki-chat-attachment-actions">
-          <button
-            type="button"
-            className="wiki-chat-attachment-btn"
-            data-testid="chat-copy-attachment"
-            onClick={handleCopy}
-          >
+        <div className="w-row">
+          <button type="button" className="w-btn" data-testid="chat-copy-attachment" onClick={handleCopy}>
             {copied ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
             <span>{copied ? "已复制" : "复制诊断摘要"}</span>
           </button>
           {onDismiss && (
             <button
               type="button"
-              className="wiki-chat-attachment-dismiss"
+              className="wiki-panel-icon"
               data-testid="chat-dismiss-attachment"
               aria-label="移除诊断附件"
               title="移除诊断附件（保留已敲草稿）"
@@ -263,7 +333,7 @@ function CopyReplyButton({ text }: { text: string }) {
   return (
     <button
       type="button"
-      className="wiki-chat-copy-reply"
+      className="w-btn"
       data-testid="chat-copy-reply"
       onClick={() => {
         const mark = (next: "ok" | "err") => {
@@ -293,6 +363,7 @@ export function ChatPane({
   currentId,
   hidden,
   onReview,
+  onOpenEvidence,
 }: {
   id: string;
   chat: ChatState;
@@ -300,6 +371,7 @@ export function ChatPane({
   currentId?: string | undefined;
   hidden: boolean;
   onReview: (id: string) => void;
+  onOpenEvidence?: (() => void) | undefined;
 }) {
   const storeBackendAvailable = useSyncExternalStore(
     subscribeBackendAvailability,
@@ -342,28 +414,51 @@ export function ChatPane({
     msgs.at(-1)?.role === "agent" &&
     msgs.at(-1)?.status === "complete";
   const log = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const follow = useRef(true);
+  const quoteAttachment = isQuoteAttachment(pendingAttachment) ? pendingAttachment : null;
+  const diagnosticAttachment = pendingAttachment && !quoteAttachment ? pendingAttachment : null;
   useEffect(() => {
     if (hidden || !msgs.length || !follow.current || !log.current) return;
     log.current.scrollTop = log.current.scrollHeight;
   }, [msgs, hidden]);
+  const prevHiddenRef = useRef(true);
+  const prevAttachmentRef = useRef<PendingChatAttachment | null | undefined>(null);
+  useEffect(() => {
+    const becameVisible = prevHiddenRef.current && !hidden;
+    const attachmentArrived = pendingAttachment !== null && pendingAttachment !== prevAttachmentRef.current;
+    prevHiddenRef.current = hidden;
+    prevAttachmentRef.current = pendingAttachment;
+    if (hidden || isBackendUnavailable) return;
+    if (!becameVisible && !attachmentArrived) return;
+    const raf = requestAnimationFrame(() => {
+      inputRef.current?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [hidden, isBackendUnavailable, pendingAttachment]);
   return (
-    <div id={id} className="wiki-chat" role="tabpanel" aria-label="问答" hidden={hidden}>
-      <div className="wiki-chat-heading">
+    <div id={id} className="w-pane wiki-chat" role="tabpanel" aria-label="问答" hidden={hidden}>
+      <div className="w-head w-bar">
         <span
-          className="wiki-chat-context-pill"
+          className="w-tag is-border wiki-chat-context-pill"
           data-testid="chat-context-pill"
           title={currentTitle ?? "全站知识库检索与问答"}
         >
           <BookOpen size={13} aria-hidden="true" />
-          <span>{shortCurrentTitle ? `当前阅读：${shortCurrentTitle}` : "全库知识问答"}</span>
+          <span className="w-trunc">
+            {shortCurrentTitle ? `当前阅读：${shortCurrentTitle}` : "全库知识问答"}
+          </span>
         </span>
-        <div className="wiki-chat-heading-actions">
-          {storageError && <small role="status">{storageError}</small>}
+        <div className="w-row">
+          {storageError && (
+            <small className="w-note" role="status">
+              {storageError}
+            </small>
+          )}
           {msgs.length > 0 && clear && (
             <button
               type="button"
-              className="wiki-chat-clear-btn"
+              className="w-btn"
               data-testid="chat-clear"
               disabled={busy}
               title="清空当前对话记录并开启新话题"
@@ -386,7 +481,7 @@ export function ChatPane({
         </p>
       )}
       <div
-        className="wiki-chat-log"
+        className="w-scroll wiki-chat-log"
         data-testid="chat-log"
         ref={log}
         onScroll={() => {
@@ -395,28 +490,68 @@ export function ChatPane({
         }}
       >
         {msgs.length === 0 && (
-          <div className="wiki-chat-empty">
-            <span className="wiki-chat-eyebrow">
-              <Sparkles size={13} aria-hidden="true" /> 对照源码与已核实词条
-            </span>
-            <strong>
+          <div className="w-col g12 wiki-chat-empty">
+            <span className="eyebrow">SOURCE-GROUNDED COPILOT</span>
+            <h2 className="wiki-chat-empty-title">
               把机制问透彻，
               <br />
               把报错查到底。
-            </strong>
-            <p className="wiki-chat-hint">
-              每一条结论均对照已核实页面与固定版本源码；也可直接粘贴异常堆栈，自动关联社区讨论。
+            </h2>
+            <p className="w-note">
+              每条结论均对照已核实词条与四版本固定提交源码；直接粘贴 CANN / HCCL 报错堆栈，自动关联社区讨论。
             </p>
-            {!isBackendUnavailable && (
-              <ul data-testid="chat-starter-list">
-                {starters.map((q) => (
+            {!isBackendUnavailable ? (
+              <ul className="w-list wiki-chat-starters" data-testid="chat-starter-list">
+                {starters.map((q, idx) => (
                   <li key={q}>
-                    <button type="button" disabled={busy} onClick={() => void send(q)}>
-                      {q}
+                    <button
+                      type="button"
+                      className="wiki-chat-starter-row"
+                      disabled={busy}
+                      onClick={() => void send(q)}
+                    >
+                      <span className="w-mono wiki-chat-starter-idx num">
+                        {String(idx + 1).padStart(2, "0")}
+                      </span>
+                      <span className="wiki-chat-starter-q">{q}</span>
+                      <ArrowRight size={13} aria-hidden="true" className="wiki-chat-starter-arrow" />
                     </button>
                   </li>
                 ))}
               </ul>
+            ) : (
+              <div className="w-col g8 wiki-chat-offline-guide" data-testid="chat-offline-guide">
+                <span className="eyebrow">{isOffline ? "OFFLINE READ MODE" : "LOCAL ENGINE STANDBY"}</span>
+                <p className="w-note">
+                  {isOffline
+                    ? "当前为纯静态离线构建，206 篇图解词条、交互卡尺、源码证据与参数工作台均已完整就绪。"
+                    : "在本地终端运行 pnpm dev:all 即可启用流式源码问答、报错溯源与知识入库；离线期间所有源码证据与检索照常可用。"}
+                </p>
+                <div className="w-col wiki-chat-guide-actions">
+                  {onOpenEvidence && (
+                    <button
+                      type="button"
+                      className="wiki-chat-starter-row"
+                      data-testid="chat-guide-open-evidence"
+                      onClick={onOpenEvidence}
+                    >
+                      <FileCode2 size={13} aria-hidden="true" />
+                      <span className="wiki-chat-starter-q">切换至「证据」查阅当前页 AST 源码</span>
+                      <ArrowRight size={13} aria-hidden="true" className="wiki-chat-starter-arrow" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="wiki-chat-starter-row"
+                    data-testid="chat-guide-open-search"
+                    onClick={(event) => requestOpenQuickSearch({ origin: event.currentTarget })}
+                  >
+                    <Search size={13} aria-hidden="true" />
+                    <span className="wiki-chat-starter-q">按 Ctrl+K 全站检索 206 篇知识库与参数</span>
+                    <ArrowRight size={13} aria-hidden="true" className="wiki-chat-starter-arrow" />
+                  </button>
+                </div>
+              </div>
             )}
           </div>
         )}
@@ -473,16 +608,16 @@ export function ChatPane({
                 </p>
               ) : null
             ) : (
-              m.text
+              <UserMessageContent text={m.text} />
             )}
             {m.role === "agent" &&
               (m.status === "failed" || m.status === "interrupted") &&
               (m.retryAttachment !== undefined || m.rawDraft !== undefined) &&
               retryFailedMessage && (
-                <div className="wiki-chat-attachment-actions">
+                <div className="w-row">
                   <button
                     type="button"
-                    className="wiki-chat-attachment-btn"
+                    className="w-btn"
                     data-testid="chat-retry-failed"
                     disabled={busy || isBackendUnavailable}
                     onClick={() => void retryFailedMessage(m.key)}
@@ -531,7 +666,7 @@ export function ChatPane({
               <div className="wiki-chat-card-footer">
                 {((m.role === "agent" && (m.status === "complete" || Boolean(m.answerId))) ||
                   (m.quality?.status === "checked" && m.quality.decision.satisfied === true)) && (
-                  <div className="wiki-chat-msg-actions" data-testid="chat-msg-actions">
+                  <div className="w-row wiki-chat-msg-actions" data-testid="chat-msg-actions">
                     {m.role === "agent" && (m.status === "complete" || Boolean(m.answerId)) && m.text && (
                       <CopyReplyButton text={m.text} />
                     )}
@@ -572,13 +707,13 @@ export function ChatPane({
           </div>
         ))}
         {showFollowupPills && (
-          <div className="wiki-chat-followups" data-testid="chat-followups">
-            <span className="wiki-chat-followups-label">
+          <div className="w-col" data-testid="chat-followups">
+            <span className="w-row w-note w-bold">
               <Sparkles size={12} aria-hidden="true" /> 追问当前篇章
             </span>
-            <div className="wiki-chat-followups-list">
+            <div className="w-row">
               {followups.map((q) => (
-                <button key={q} type="button" disabled={busy} onClick={() => void send(q)}>
+                <button key={q} type="button" className="w-btn" disabled={busy} onClick={() => void send(q)}>
                   {q}
                 </button>
               ))}
@@ -587,9 +722,9 @@ export function ChatPane({
         )}
       </div>
 
-      {pendingAttachment && (
+      {diagnosticAttachment && (
         <PendingAttachmentCard
-          attachment={pendingAttachment}
+          attachment={diagnosticAttachment}
           onDismiss={setPendingAttachment ? () => setPendingAttachment(null) : undefined}
         />
       )}
@@ -598,7 +733,14 @@ export function ChatPane({
         className="wiki-chat-input"
         onSubmit={(e) => handleChatFormSubmit(e, isBackendUnavailable, () => void send())}
       >
+        {quoteAttachment && (
+          <PendingQuoteChip
+            attachment={quoteAttachment}
+            onDismiss={setPendingAttachment ? () => setPendingAttachment(null) : undefined}
+          />
+        )}
         <textarea
+          ref={inputRef}
           value={input}
           aria-label="输入问题"
           data-testid="chat-input"
@@ -609,14 +751,16 @@ export function ChatPane({
                 ? SERVICE_DOWN_CHAT_HINT
                 : busy
                   ? "回答中…"
-                  : "问一个概念，或粘贴异常 / traceback"
+                  : quoteAttachment
+                    ? "围绕上方引用片段继续追问机制、源码或边界…"
+                    : "问一个概念，或粘贴异常 / traceback"
           }
           rows={2}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => handleChatInputKeyDown(e, isBackendUnavailable, () => void send())}
         />
-        <div className="wiki-chat-compose-foot">
-          <small>
+        <div className="w-bar wiki-chat-compose-foot">
+          <small className="w-note">
             {isOffline
               ? "可使用 Ctrl+K 全站检索知识库"
               : isServiceDown
@@ -624,17 +768,18 @@ export function ChatPane({
                 : "Enter 发送 · Shift + Enter 换行"}
           </small>
           {busy ? (
-            <button type="button" aria-label="停止回答" onClick={stop}>
-              <Square size={16} aria-hidden="true" />
+            <button type="button" className="wiki-chat-stop-btn" aria-label="停止回答" onClick={stop}>
+              <Square size={12} aria-hidden="true" />
             </button>
           ) : (
             <button
               type="submit"
+              className="wiki-chat-send-btn"
               data-testid="chat-send"
               aria-label="发送"
               disabled={isBackendUnavailable || (!input.trim() && !pendingAttachment)}
             >
-              <ArrowUp size={18} aria-hidden="true" />
+              <ArrowUp size={15} aria-hidden="true" />
             </button>
           )}
         </div>

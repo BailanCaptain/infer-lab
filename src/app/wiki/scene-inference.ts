@@ -151,14 +151,6 @@ export const ATTENTION_GROUPS = [
   [1, 3, 5, 7],
 ];
 export const ATTENTION_OUTPUT = attentionSum([0, 1, 2, 3, 4, 5, 6, 7], true);
-export function attentionMerge(progress: number) {
-  const f = inferenceFrame(0, progress);
-  return {
-    enabled: f.phase === 5,
-    travels: [span(f.local, 0.15, 0.42), span(f.local, 0.5, 0.77)],
-    added: f.phase === 5 ? Number(f.local >= 0.46) + Number(f.local >= 0.82) : 0,
-  };
-}
 export const KV_BLOCKS = [7, 2, 9];
 export const kvSlot = (position: number) => KV_BLOCKS[Math.floor(position / 4)]! * 4 + (position % 4);
 export const kvRow = (position: number) => [position, position + 1, position + 2, position + 3];

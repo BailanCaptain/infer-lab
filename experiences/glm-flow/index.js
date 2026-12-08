@@ -1,6 +1,6 @@
 // Native Vite-bundled Open ShadowRoot entry for GLM-5.3-Flash (play / model / layer / arch).
 import { makeArch } from './arch-draw.js';
-import { ACCENTS, loadPalette, mix } from './flow-colors.js';
+import { loadPalette } from './flow-colors.js';
 import { CHAPTER, IO, PARTS, SEGMENTS, durationOf } from './segments.js';
 import { ARCH_CSS, BASALT_CSS, CHAPTER_CSS, SHARED_THEME_CSS, STAGE_CSS } from './styles.js';
 import { layerSpec } from './truth-spec.js';
@@ -31,14 +31,14 @@ async function loadFullConfig(baseUrl) {
 const nn = (n) => String(n).padStart(2, '0');
 const SITE_STEP_ALIAS = { mix_ffn: 'mix_attn', collapse_ffn: 'collapse_attn', write_ffn: 'write_attn' };
 
-function buildChapterMarkup(cfg, built, P) {
+function buildChapterMarkup(cfg, built) {
   const box = (t, row, n, comp) =>
-    `<div class="box" data-row="${row}" data-n="${n}" style="background:${mix(P[comp][0], '#fcfcfa', 0.34)};border-color:${mix(P[comp][0], ACCENTS[comp] || '#4a5852', 0.44)}">${t}</div>`;
+    `<div class="box" data-row="${row}" data-n="${n}" data-comp="${comp}">${t}</div>`;
   const pair = (a, b) => `<div class="pair">${a}<span class="or">或</span>${b}</div>`;
   const arr = '<span class="arr">→</span>';
   const mrow = (lab, ...bs) => `<div class="mrow"><span class="mlab">${lab}</span>${bs.join(arr)}</div>`;
   const mapHtml =
-    `<div id="map"><div class="mh"><b>本章地图</b><span>40 段 · 点方框跳到对应讲解</span></div>` +
+    `<div id="map"><div class="mh"><b>ARCHITECTURE MAP · 本章地图</b><span>40 段实算 · 点击直达</span></div>` +
     mrow('输入', box('词 → 编号', 'col:text', 3, 'embed'), box('查词表', 'col:embed', 4, 'embed'), box('复制成 4 路', 'col:expand', 5, 'resid')) +
     `<div class="mlayer"><div class="top"><b>每一层 × ${cfg.num_hidden_layers}</b>三种层：${[
       [8, 'KDA + 稠密 ×3'],
@@ -87,7 +87,7 @@ function mountPlayView({ host, rootEl, cfg, theme, params, baseUrl, onReady }) {
   const { signal } = ac;
   const built = new Map(SEGMENTS.map((s) => [s.n, s]));
   const P = loadPalette();
-  const ARCH = makeArch(cfg, P, { BLUE: '#286151', LINE: '#56635d', INK: '#1b2421', GREY: '#5c6963', frame: false, titleSize: 14.5 });
+  const ARCH = makeArch(cfg, P, { BLUE: '#E04F26', LINE: '#56635d', INK: '#1b2421', GREY: '#5c6963', frame: false, titleSize: 14.5 });
   const SPECS = new Map();
   const specOf = (l) => {
     if (!SPECS.has(l)) SPECS.set(l, layerSpec(cfg, 6, l));
@@ -121,7 +121,7 @@ function mountPlayView({ host, rootEl, cfg, theme, params, baseUrl, onReady }) {
   const bar = $('#bar');
   const stageEl = $('#stage');
 
-  scroll.innerHTML = buildChapterMarkup(cfg, built, P);
+  scroll.innerHTML = buildChapterMarkup(cfg, built);
   for (const el of $$('#map .box, #map .kind')) el.classList.toggle('todo', !built.has(+el.dataset.n));
 
   bar.innerHTML =
@@ -597,19 +597,36 @@ export async function mountGlmExperience(host, opts = {}) {
     });
   }
 
+  const applyTheme = (nextTheme) => {
+    if (disposed) return;
+    const normalized = nextTheme === 'basalt' ? 'basalt' : 'porcelain';
+    if (normalized === currentTheme) return;
+    currentTheme = normalized;
+    glmRoot.dataset.theme = currentTheme;
+    glmRoot.style.colorScheme = currentTheme === 'basalt' ? 'dark' : 'light';
+    activeCtrl?.setTheme?.(currentTheme);
+  };
+
+  const syncFromHostTheme = () => {
+    const attr = typeof document !== 'undefined' ? document.documentElement?.dataset?.theme : undefined;
+    if (attr === 'basalt' || attr === 'porcelain') applyTheme(attr);
+  };
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('infer-theme-change', syncFromHostTheme, { signal: mountAc.signal });
+  }
+  let themeObserver = null;
+  if (typeof MutationObserver === 'function' && typeof document !== 'undefined' && document.documentElement) {
+    themeObserver = new MutationObserver(syncFromHostTheme);
+    themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  }
+
   return {
-    setTheme(nextTheme) {
-      if (disposed) return;
-      const normalized = nextTheme === 'basalt' ? 'basalt' : 'porcelain';
-      if (normalized === currentTheme) return;
-      currentTheme = normalized;
-      glmRoot.dataset.theme = currentTheme;
-      glmRoot.style.colorScheme = currentTheme === 'basalt' ? 'dark' : 'light';
-      activeCtrl?.setTheme?.(currentTheme);
-    },
+    setTheme: applyTheme,
     dispose() {
       if (disposed) return;
       disposed = true;
+      themeObserver?.disconnect();
+      themeObserver = null;
       mountAc.abort();
       unmountActive();
       styleEl.remove();

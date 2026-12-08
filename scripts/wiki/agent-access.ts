@@ -23,7 +23,14 @@ import {
 import { MODEL_PRESETS } from "../../src/sim/modelspec/presets";
 import { parseAscendStartupLog, reconcileStartupLog } from "../../src/sim/modelspec/startupLogParser";
 import { analyzeTroubleshootInput } from "../../src/sim/troubleshoot/logAnalyzer";
-import { composeRawMarkdownWithSlice, loadPages, loadVersionSlices } from "./pages";
+import { buildRegistry } from "./build";
+import {
+  composeRawMarkdownWithSlice,
+  composeWikiPage,
+  loadPages,
+  loadVersionSlices,
+  PAGE_DIRS,
+} from "./pages";
 
 /**
  * 给站外的 agent（Claude Code、Codex、任何 MCP 客户端）用的只读入口。
@@ -126,14 +133,48 @@ export function makeAgentWiki(pages: AgentPage[]): AgentWiki {
 
 export type AgentWikiSource = AgentWiki | (() => AgentWiki);
 
-function readAgentPagesFromDisk(
-  root: string,
-  registry = registrySchema.parse(
-    JSON.parse(readFileSync(join(root, "src/content/wiki/registry.json"), "utf8")),
-  ),
-): AgentPage[] {
+/**
+ * Live zero-divergence wiki loader shared by MCP (`wiki:mcp`) and `wiki:find`.
+ * Builds registry metadata, backlinks, and version-sliced bodies directly from
+ * live `wiki/{concepts,features,params,sources,prs}/*.md` + `wiki/_slices/*.yaml`
+ * (the exact same producer pipeline as `server/snapshot.ts`), falling back to
+ * static `registry.json` only if live page directories do not exist in a fixture.
+ */
+function readLiveAgentPagesFromDisk(root: string): AgentPage[] {
   const wikiRoot = join(root, "wiki");
-  const bodyByFile = new Map(loadPages(wikiRoot).pages.map((p) => [p.file, p.body.trim()]));
+  const hasLiveWikiDirs = PAGE_DIRS.some((dir) => existsSync(join(wikiRoot, dir)));
+  if (hasLiveWikiDirs) {
+    const { pages: rawLoaded } = loadPages(wikiRoot, { includeSlices: false });
+    if (rawLoaded.length > 0) {
+      const { slices } = loadVersionSlices(wikiRoot);
+      const composed = rawLoaded.map((page) => {
+        const rawText = readFileSync(join(wikiRoot, page.file), "utf8");
+        const sliceEntry = slices.get(page.fm.id);
+        const composedPage = sliceEntry ? composeWikiPage(page, sliceEntry.slice) : page;
+        const effectiveText = sliceEntry
+          ? composeRawMarkdownWithSlice(page.file, rawText, sliceEntry.slice)
+          : rawText;
+        return { composedPage, effectiveText, body: composedPage.body.trim() };
+      });
+      const registry = buildRegistry(composed.map((c) => c.composedPage));
+      const byFile = new Map(composed.map((c) => [c.composedPage.file, c]));
+      return registry.pages.map((entry) => {
+        const item = byFile.get(entry.file);
+        const body = item?.body ?? "";
+        const effectiveText = item?.effectiveText ?? "";
+        const derived = deriveParamDisplayTitle(entry, body);
+        return {
+          ...entry,
+          ...(derived !== entry.title ? { displayTitle: derived } : {}),
+          text: effectiveText,
+          indexText: item ? body : effectiveText,
+        };
+      });
+    }
+  }
+  const registry = registrySchema.parse(
+    JSON.parse(readFileSync(join(root, "src/content/wiki/registry.json"), "utf8")),
+  );
   const { slices } = loadVersionSlices(wikiRoot);
   return registry.pages.map((page) => {
     const rawText = readFileSync(join(wikiRoot, page.file), "utf8");
@@ -141,56 +182,63 @@ function readAgentPagesFromDisk(
     const effectiveText = sliceEntry
       ? composeRawMarkdownWithSlice(page.file, rawText, sliceEntry.slice)
       : rawText;
-    const body = bodyByFile.get(page.file) ?? "";
-    const derived = deriveParamDisplayTitle(page, body);
+    const derived = deriveParamDisplayTitle(page, effectiveText);
     return {
       ...page,
       ...(derived !== page.title ? { displayTitle: derived } : {}),
       text: effectiveText,
-      indexText: bodyByFile.has(page.file) ? body : effectiveText,
+      indexText: effectiveText,
     };
   });
 }
 
-/** 从磁盘上的派生物建：registry.json 给元数据，页面文件给完整文本，检索索引与浏览器端保持一致（剥离 YAML frontmatter + 派生参数 displayTitle） */
-export function loadAgentWiki(root: string): AgentWiki {
-  return makeAgentWiki(readAgentPagesFromDisk(root));
+function computeLiveWikiStamp(root: string): string {
+  const wikiRoot = join(root, "wiki");
+  const parts: string[] = [];
+  for (const dir of PAGE_DIRS) {
+    const fullDir = join(wikiRoot, dir);
+    if (!existsSync(fullDir)) continue;
+    for (const name of readdirSync(fullDir)
+      .filter((n) => n.endsWith(".md"))
+      .sort()) {
+      const st = statSync(join(fullDir, name));
+      parts.push(`${dir}/${name}:${st.mtimeMs}:${st.size}`);
+    }
+  }
+  const slicesDir = join(wikiRoot, SLICE_DIR);
+  if (existsSync(slicesDir)) {
+    for (const name of readdirSync(slicesDir)
+      .filter((n) => n.endsWith(".yaml"))
+      .sort()) {
+      const st = statSync(join(slicesDir, name));
+      parts.push(`${SLICE_DIR}/${name}:${st.mtimeMs}:${st.size}`);
+    }
+  }
+  if (parts.length === 0) {
+    const regPath = join(root, "src/content/wiki/registry.json");
+    if (existsSync(regPath)) {
+      const regStat = statSync(regPath);
+      parts.push(`reg:${regStat.mtimeMs}:${regStat.size}`);
+    }
+  }
+  return parts.join("|");
 }
 
-/** 按 registry.json、各页面正文与外部版本切片 mtime+size 惰性加载缓存：纯 initialize / tools/list / sim 工具调用零全库文件 I/O */
+/** 从磁盘实时构建只读知识视图：与 Vite / server/snapshot.ts 同源，不依赖可能过期的 registry.json */
+export function loadAgentWiki(root: string): AgentWiki {
+  return makeAgentWiki(readLiveAgentPagesFromDisk(root));
+}
+
+/** 按磁盘 markdown 与外部版本切片 mtime+size 惰性加载缓存：编辑或新增页面立即生效，纯仿真调用零全库 I/O */
 export function createCachedAgentWikiLoader(root: string): () => AgentWiki {
-  let cached: { stamp: string; files: string[]; wiki: AgentWiki } | undefined;
-  const regPath = join(root, "src/content/wiki/registry.json");
-  const slicesDir = join(root, "wiki", SLICE_DIR);
-  const computeStamp = (files: readonly string[]): string => {
-    const regStat = statSync(regPath);
-    const parts = [`reg:${regStat.mtimeMs}:${regStat.size}`];
-    for (const rel of files) {
-      const st = statSync(join(root, "wiki", rel));
-      parts.push(`${rel}:${st.mtimeMs}:${st.size}`);
-    }
-    if (existsSync(slicesDir)) {
-      for (const name of readdirSync(slicesDir)
-        .filter((n) => n.endsWith(".yaml"))
-        .sort()) {
-        const st = statSync(join(slicesDir, name));
-        parts.push(`${SLICE_DIR}/${name}:${st.mtimeMs}:${st.size}`);
-      }
-    }
-    return parts.join("|");
-  };
+  let cached: { stamp: string; wiki: AgentWiki } | undefined;
   return () => {
-    if (cached) {
-      const regStat = statSync(regPath);
-      if (cached.stamp.startsWith(`reg:${regStat.mtimeMs}:${regStat.size}|`)) {
-        const nextStamp = computeStamp(cached.files);
-        if (nextStamp === cached.stamp) return cached.wiki;
-      }
+    const nextStamp = computeLiveWikiStamp(root);
+    if (cached && cached.stamp === nextStamp) {
+      return cached.wiki;
     }
-    const registry = registrySchema.parse(JSON.parse(readFileSync(regPath, "utf8")));
-    const files = registry.pages.map((p) => p.file);
-    const wiki = makeAgentWiki(readAgentPagesFromDisk(root, registry));
-    cached = { stamp: computeStamp(files), files, wiki };
+    const wiki = makeAgentWiki(readLiveAgentPagesFromDisk(root));
+    cached = { stamp: nextStamp, wiki };
     return wiki;
   };
 }

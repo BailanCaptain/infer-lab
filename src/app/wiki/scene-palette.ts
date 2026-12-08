@@ -1,72 +1,73 @@
 import { getTheme, subscribeTheme, type ThemeMode } from "../../design/theme";
 
 const BASALT_DEFAULTS = {
-  paper: "#1a201e",
-  canvas: "#131716",
-  ink: "#eae7df",
-  muted: "#9aa5a0",
-  line: "#2f3a36",
-  data: "#7ca4eb",
-  result: "#58b99d",
-  board: "#26302d",
-  metal: "#34413d",
-  chip: "#2b3b36",
-  memory: "#30413c",
-  weight: "#de8f84",
-  weightSoft: "#4e3330",
-  wire: "#556862",
-  resid: ["#7ca4eb", "#243147"] as [string, string],
-  norm: ["#6cc7ad", "#1f3c34"] as [string, string],
-  kda: ["#a596de", "#302b47"] as [string, string],
-  dense: ["#de8f84", "#472e2b"] as [string, string],
-  embed: ["#d7a95f", "#403420"] as [string, string],
+  paper: "#0F1117",
+  canvas: "#0F1117",
+  ink: "#E6E8EC",
+  muted: "#939BA8",
+  line: "#272E3B",
+  data: "#7293FF",
+  result: "#38D6C4",
+  board: "#1C212C",
+  metal: "#272E3B",
+  chip: "#1E3A36",
+  memory: "#4666D8",
+  weight: "#F0B24A",
+  weightSoft: "#2D2312",
+  wire: "#666F7D",
+  resid: ["#7293FF", "#161E38"] as [string, string],
+  norm: ["#38D6C4", "#102B29"] as [string, string],
+  kda: ["#CC7AFF", "#2A1836"] as [string, string],
+  dense: ["#F0B24A", "#2D2312"] as [string, string],
+  embed: ["#F0B24A", "#2D2312"] as [string, string],
 };
 
 const PORCELAIN_DEFAULTS = {
-  paper: "#fbfaf6",
-  canvas: "#f5f2ea",
-  ink: "#17211f",
-  muted: "#54615d",
-  line: "#d8d6ce",
-  data: "#85a9ec",
-  result: "#087f73",
-  board: "#eff1ef",
-  metal: "#e5e8e6",
-  chip: "#286151",
-  memory: "#495d7d",
-  weight: "#e0948b",
-  weightSoft: "#f1ccc7",
-  wire: "#7c8782",
-  resid: ["#85a9ec", "#dce7fa"] as [string, string],
-  norm: ["#78c8b0", "#d8f1e9"] as [string, string],
-  kda: ["#9d8ad9", "#e7e1f7"] as [string, string],
-  dense: ["#e0948b", "#f6dfdc"] as [string, string],
-  embed: ["#c79b4b", "#f4ead4"] as [string, string],
+  paper: "#F7F6F2",
+  canvas: "#F7F6F2",
+  ink: "#111315",
+  muted: "#4E555E",
+  line: "#DAD8D0",
+  data: "#3658D8",
+  result: "#0B877D",
+  board: "#EFECE6",
+  metal: "#D6D8DC",
+  chip: "#1E3A36",
+  memory: "#3658D8",
+  weight: "#C07A10",
+  weightSoft: "#FDF4E3",
+  wire: "#6E7681",
+  resid: ["#3658D8", "#EBEEF9"] as [string, string],
+  norm: ["#0B877D", "#E6F5F3"] as [string, string],
+  kda: ["#8F3AB8", "#F5ECFA"] as [string, string],
+  dense: ["#C07A10", "#FDF4E3"] as [string, string],
+  embed: ["#C07A10", "#FDF4E3"] as [string, string],
 };
 
-/** CSS tokens are the single source for the article's 2D and 3D colors, with porcelain/basalt parity. */
+/** Only allow pure #RRGGBB / rgb() CSS values into Three.js Color constructors (never lab()/oklch()). */
+const THREE_SAFE_COLOR_RE = /^(?:#(?:[0-9a-f]{3}|[0-9a-f]{6})|rgb\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*\))$/i;
+
+const STALE_LIGHT_HEXES = new Set(["#fbfaf6", "#f5f2ea", "#f7f6f2", "#fcfbf9", "#17211f", "#111315"]);
+
+/** CSS tokens are the single source for the article's 2D and 3D colors, with Alabaster/Obsidian parity. */
 export function scenePalette(host: HTMLElement) {
   const theme: ThemeMode = getTheme();
   const isBasalt = theme === "basalt";
   const defaults = isBasalt ? BASALT_DEFAULTS : PORCELAIN_DEFAULTS;
   const css = typeof getComputedStyle === "function" ? getComputedStyle(host) : null;
-  const read = (name: string, fallback: string) => {
-    const raw = css?.getPropertyValue(`--scene-${name}`).trim();
-    if (!raw) return fallback;
-    // Guard against stale light-only scene tokens when active theme is basalt.
-    if (
-      isBasalt &&
-      (raw.toLowerCase() === "#fbfaf6" || raw.toLowerCase() === "#f5f2ea" || raw.toLowerCase() === "#17211f")
-    ) {
-      return fallback;
-    }
-    return raw;
+  const sanitize = (raw: string | undefined, fallback: string) => {
+    const val = raw?.trim();
+    if (!val || !THREE_SAFE_COLOR_RE.test(val)) return fallback;
+    if (isBasalt && STALE_LIGHT_HEXES.has(val.toLowerCase())) return fallback;
+    return val;
   };
+  const read = (name: string, fallback: string) =>
+    sanitize(css?.getPropertyValue(`--scene-${name}`), fallback);
   return {
     theme,
     isBasalt,
     paper: read("paper", defaults.paper),
-    canvas: css?.getPropertyValue("--color-canvas").trim() || defaults.canvas,
+    canvas: sanitize(css?.getPropertyValue("--color-canvas"), defaults.canvas),
     ink: read("ink", defaults.ink),
     muted: read("muted", defaults.muted),
     line: read("line", defaults.line),

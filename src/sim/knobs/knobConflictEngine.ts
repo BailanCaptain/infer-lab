@@ -1,4 +1,10 @@
 import {
+  ASCEND_IMPLEMENTED_KV_CACHE_DTYPES,
+  evaluateUnifiedCouplingPredicates,
+  evaluateUnifiedSilentRewrites,
+  UPSTREAM_KV_CACHE_DTYPES_BY_VERSION,
+} from "../catalog/unifiedAscendCatalog";
+import {
   classifyEnvVar,
   isV032OrLater,
   isV034OrMain,
@@ -701,45 +707,7 @@ function isValidJsonKnobPayload(
   return true;
 }
 
-const BASE_KV_CACHE_DTYPES = [
-  "auto",
-  "float16",
-  "bfloat16",
-  "int8",
-  "mxfp8",
-  "fp8",
-  "fp8_e4m3",
-  "fp8_e5m2",
-  "fp8_inc",
-  "fp8_ds_mla",
-  "nvfp4_ds_mla",
-  "turboquant_k8v4",
-  "turboquant_4bit_nc",
-  "turboquant_k3v4_nc",
-  "turboquant_3bit_nc",
-  "int4_per_token_head",
-  "int8_per_token_head",
-  "fp8_per_token_head",
-  "nvfp4",
-  "nvfp4_4over6",
-] as const;
-
-const V034_MAIN_KV_CACHE_DTYPES: ReadonlySet<string> = new Set([
-  ...BASE_KV_CACHE_DTYPES,
-  "octave_k3v4",
-  "octave_k3v3",
-  "octave_k3v3_compact",
-  "ultraquant_4bit",
-]);
-
-export const UPSTREAM_KV_CACHE_DTYPES_BY_VERSION: Readonly<
-  Record<KnobSandboxContext["version"], ReadonlySet<string>>
-> = {
-  "v0.30.0": new Set(BASE_KV_CACHE_DTYPES),
-  "v0.32.0rc": new Set(BASE_KV_CACHE_DTYPES),
-  "v0.34.0": V034_MAIN_KV_CACHE_DTYPES,
-  main: V034_MAIN_KV_CACHE_DTYPES,
-};
+export { UPSTREAM_KV_CACHE_DTYPES_BY_VERSION };
 
 export function isAllowedEnumValue(
   spec: AscendKnobSpec,
@@ -778,17 +746,6 @@ export function isAllowedEnumValue(
       ];
   return candidates.some((rv) => rv.value === rawVal);
 }
-
-const ASCEND_IMPLEMENTED_KV_CACHE_DTYPES: ReadonlySet<string> = new Set([
-  "auto",
-  "float16",
-  "bfloat16",
-  "int8",
-  "fp8",
-  "fp8_e4m3",
-  "mxfp8",
-  "turboquant_4bit_nc",
-]);
 
 function isStrippedInCommandOutput(
   spec: AscendKnobSpec,
@@ -2991,7 +2948,6 @@ function evaluateConfigPreconditionsAndSynergies(state: EngineEvalState): void {
     npugraphEx,
     staticKernel,
     superKernel,
-    fusedLevel,
     effectiveNz,
   } = state;
 
@@ -3406,42 +3362,8 @@ function evaluateConfigPreconditionsAndSynergies(state: EngineEvalState): void {
     });
   }
 
-  // 15e. MC2 hierarchy comm + enable_fused_mc2 mutex
-  const hierarchySelected =
-    selections.cfg_mc2_comm_alg === "hierarchy" ||
-    parseBoolLike(selections.cfg_enable_mc2_hierarchy_comm) === true;
-  if (hierarchySelected && fusedLevel > 0) {
-    findings.push({
-      id: "rule-mc2-hierarchy-fused-mutex",
-      severity: "blocker",
-      title: "MC2 层次化通信（hierarchy）与 enable_fused_mc2 严格互斥（启动 ValueError）",
-      detail: "_validate_mc2_comm_alg 禁止同时开启 hierarchy 通信与 Fused MC2。",
-      affectedKnobIds: ["cfg_mc2_comm_alg", "cfg_enable_mc2_hierarchy_comm", "cfg_enable_fused_mc2"],
-      sources: [`vllm-ascend@${VA030}:vllm_ascend/ascend_config.py#L1005-L1010`],
-      evidenceLevel: "C",
-      fixAction: {
-        label: "关闭 enable_fused_mc2=0 以保留 hierarchy 通信",
-        nextSelections: { cfg_enable_fused_mc2: 0 },
-      },
-    });
-  }
-
-  // 15f. Scheduler PD role guards
-  if (parseBoolLike(selections.cfg_balance_scheduling) === true && context.pdRole !== "none") {
-    findings.push({
-      id: "rule-balance-scheduling-pd-blocker",
-      severity: "blocker",
-      title: "enable_balance_scheduling 仅支持 PD 混部（在 PD 拆池 P/D 节点启动抛 ValueError）",
-      detail: "platform.py#L1037-L1045 禁止在 kv_producer / kv_consumer 上启用均衡调度。",
-      affectedKnobIds: ["cfg_balance_scheduling"],
-      sources: [`vllm-ascend@${VA030}:vllm_ascend/platform.py#L1037-L1045`],
-      evidenceLevel: "C",
-      fixAction: {
-        label: "关闭 enable_balance_scheduling",
-        nextSelections: { cfg_balance_scheduling: false },
-      },
-    });
-  }
+  // 15e & 15f-balance are delegated directly to single-source UNIFIED_COUPLING_PREDICATES in evaluateKnobRecipe().
+  // 15f. Scheduler PD role guards (recompute_scheduler_enable)
 
   if (parseBoolLike(selections.cfg_recompute_scheduler) === true) {
     if (context.pdRole === "none") {
@@ -4097,6 +4019,44 @@ export function evaluateKnobRecipe(
   evaluateFusedMc2AndCommRules(state);
   evaluateRuntimeAndEnvTraps(state);
   evaluateConfigPreconditionsAndSynergies(state);
+
+  // Execute single-source UNIFIED_COUPLING_PREDICATES & UNIFIED_SILENT_REWRITE_RULES in production
+  const unifiedCtx = {
+    version: context.version,
+    soc: context.soc,
+    modelKind: context.modelKind,
+    graphMode: context.graphMode,
+    tpSize: context.tpSize,
+    dpSize: context.dpSize,
+    ppSize: context.ppSize ?? 1,
+    epEnabled: context.epEnabled,
+    sleepMode: context.sleepMode,
+    rforkEnabled: context.rforkEnabled,
+    loraEnabled: context.loraEnabled,
+    pdRole: context.pdRole,
+    selections,
+  };
+  const existingFindingIds = new Set(findings.map((f) => f.id));
+  for (const uf of evaluateUnifiedCouplingPredicates(unifiedCtx)) {
+    if (!uf.knobRuleId || existingFindingIds.has(uf.knobRuleId)) continue;
+    existingFindingIds.add(uf.knobRuleId);
+    findings.push({
+      id: uf.knobRuleId,
+      severity: uf.severity,
+      title: uf.title,
+      detail: uf.detail,
+      affectedKnobIds: uf.affectedKnobIds,
+      sources: uf.sources,
+      evidenceLevel: "C",
+      ...(uf.fixAction ? { fixAction: uf.fixAction } : {}),
+    });
+  }
+  for (const srMatch of evaluateUnifiedSilentRewrites(unifiedCtx)) {
+    if (!srMatch.knobId || !Object.hasOwn(selections, srMatch.knobId)) continue;
+    if (!silentOverrides.has(srMatch.knobId)) {
+      recordSilentOverride(silentOverrides, srMatch.knobId, srMatch.rule.toEffectiveValue, srMatch.rule.id);
+    }
+  }
 
   const activeKnobs: ActiveKnobEntry[] = [];
   for (const spec of ASCEND_KNOB_CATALOG) {

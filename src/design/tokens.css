@@ -9,126 +9,126 @@
 @source "../../index.html";
 
 /* ============================================================
-   全站双极光学设计真相源（Porcelain 暖宣纸昼 × Basalt 玄武岩夜）
-   核心契约：
-   - --header-height: 44px
-   - --color-canvas: 昼 #f5f2ea / 夜 #131716（首页 3D 天空雾效零接缝融底）
-   - --color-reader-accent: 矿绿 昼 #286151 / 夜 #58b99d（统管全站导航与聚焦）
-   - --color-accent: 信号朱砂 昼 #d9532f / 夜 #ef6b48（仅用于播放游标与越界告警）
+   Silicon Monograph × Optical Precision Instrument
+   Optical Truth Source:
+   - Day (porcelain): Archival Alabaster (#F7F6F2 / #FCFBF9 / #111315)
+   - Night (basalt): 4-Stratum Anodized Basalt (#0B0D11 / #0F1117 / #161A23 / #1C212C / #222836)
+   - Achromatic chrome (zero hospital green); Signal Vermilion (#E04F26 / #FF6842)
+     reserved strictly for playheads, armed scrubbers, and fault beacons.
+   - Pure #RRGGBB hex tokens for every semantic & --scene-* variable (Three.js safe).
+   - 3 strict radii only: 4px (--radius-sm) / 8px (--radius-md) / 12px (--radius-lg).
    ============================================================ */
 @theme {
-  /* 壳层几何契约 */
+  /* Shell geometry */
   --header-height: 44px;
 
-  /* 主章节与探索页共用表面；模型与硬件的语义颜色由各自场景保留。 */
-  --color-reader-paper: var(--reader-paper);
-  --color-reader-sidebar: var(--reader-sidebar);
-  --color-reader-accent: #286151;
-  --color-reader-accent-hover: #1d4b3e;
-  --color-reader-active: var(--reader-active);
-  --color-reader-line: var(--reader-line);
+  /* Reader & shared surfaces */
+  --color-reader-paper: #fcfbf9;
+  --color-reader-sidebar: #f7f6f2;
+  --color-reader-accent: #111315;
+  --color-reader-accent-hover: #2c3137;
+  --color-reader-active: #efece6;
+  --color-reader-line: #e2e0da;
 
-  /* Porcelain 暖宣纸昼 · 页面表面四档 */
-  --color-canvas: #f5f2ea;
-  --color-surface-sunken: oklch(0.935 0.011 92);
-  --color-surface: oklch(0.982 0.006 94);
-  --color-surface-elevated: oklch(0.996 0.003 95);
-  --color-surface-floating: oklch(0.998 0.002 95);
-  --color-glass: color-mix(in oklab, var(--color-canvas) 88%, transparent);
-  --color-line: oklch(0.875 0.011 94);
-  --color-line-strong: oklch(0.768 0.015 158);
+  /* Archival Alabaster (Day) — 4 surface strata */
+  --color-canvas: #f7f6f2;
+  --color-surface-sunken: #efece6;
+  --color-surface: #fcfbf9;
+  --color-surface-elevated: #ffffff;
+  --color-surface-floating: #ffffff;
+  --color-glass: rgba(247, 246, 242, 0.88);
+  --color-line: #e2e0da;
+  --color-line-strong: #c9c6be;
 
-  /* Porcelain 暖宣纸昼 · 文字四档（满足 WCAG AA >= 4.5:1） */
-  --color-ink: #17211f;
-  --color-ink-2: oklch(0.365 0.014 176);
-  --color-ink-muted: #53605c;
-  --color-ink-faint: #6f7a76;
-  --color-ink-inverse: #ffffff;
+  /* Archival Alabaster (Day) — optical ink hierarchy */
+  --color-ink: #111315;
+  --color-ink-2: #2c3137;
+  --color-ink-muted: #4e555e;
+  --color-ink-faint: #848c96;
+  --color-ink-inverse: #fcfbf9;
 
-  /* 深色内嵌面板（课程轨道）：在浅色页面里成块出现 */
-  --color-rail: #17211f;
-  --color-rail-hover: #22302c;
-  --color-rail-active: #2a3733;
-  --color-rail-line: #394541;
-  --color-rail-text: #aab3af;
-  --color-rail-muted: #82908a;
+  /* Dark inset rail */
+  --color-rail: #12151c;
+  --color-rail-hover: #161a23;
+  --color-rail-active: #1c212c;
+  --color-rail-line: #272e3b;
+  --color-rail-text: #c3c9d2;
+  --color-rail-muted: #939ba8;
 
-  /* 信号朱砂（仅用于 2D 播放游标与越界告警；全站 .knowledge-reader 导航聚焦走 --color-reader-accent） */
-  --color-accent: #d9532f;
-  --color-accent-hover: #b84120;
-  --color-accent-soft: oklch(0.946 0.028 32);
+  /* Precision Signal Vermilion — ONLY playheads, scrubbers, fault beacons */
+  --color-accent: #e04f26;
+  --color-accent-hover: #c23e1a;
+  --color-accent-soft: #fcece7;
 
-  /* 对象身份色（OKLCH 感知均匀色度，正文与图共用） */
-  --color-token: oklch(0.515 0.095 182);
-  --color-token-ink: oklch(0.375 0.078 182);
-  --color-token-soft: oklch(0.944 0.026 182);
+  /* 5 Calibrated Semantic Telemetry Channels (Day) */
+  --color-token: #0b877d;
+  --color-token-ink: #07635b;
+  --color-token-soft: #e6f5f3;
 
-  --color-weight: oklch(0.625 0.132 76);
-  --color-weight-ink: oklch(0.415 0.098 74);
-  --color-weight-soft: oklch(0.952 0.032 82);
+  --color-weight: #c07a10;
+  --color-weight-ink: #8e5808;
+  --color-weight-soft: #fdf4e3;
 
-  --color-matrix-input: #8c9fcc;
-  --color-matrix-output: #79aaa1;
-  --color-matrix-parameter: #d8b882;
+  --color-matrix-input: #3658d8;
+  --color-matrix-output: #0b877d;
+  --color-matrix-parameter: #c07a10;
 
-  --color-kv: oklch(0.515 0.118 264);
-  --color-kv-ink: oklch(0.385 0.095 264);
-  --color-kv-soft: oklch(0.944 0.026 264);
+  --color-kv: #3658d8;
+  --color-kv-ink: #243fa6;
+  --color-kv-soft: #ebeef9;
 
-  --color-comm: oklch(0.525 0.112 332);
-  --color-comm-ink: oklch(0.395 0.092 332);
-  --color-comm-soft: oklch(0.946 0.024 332);
+  --color-comm: #8f3ab8;
+  --color-comm-ink: #6a278c;
+  --color-comm-soft: #f5ecfa;
 
-  --color-control: #586561;
-  --color-danger: oklch(0.525 0.152 28);
-  --color-danger-ink: oklch(0.415 0.132 28);
-  --color-danger-soft: oklch(0.946 0.028 28);
+  --color-control: #4e555e;
+  --color-danger: #c92a2a;
+  --color-danger-ink: #9b1c1c;
+  --color-danger-soft: #fcecec;
 
-  /* 并行维度色（沿用并行策略图片包） */
-  --color-tp: #2f7fd6;
-  --color-pp: #e0862a;
-  --color-dp: #3c9a5f;
-  --color-ep: #a24fc9;
-  --color-cp: #1f9fae;
-  --color-pcp: #d96f26;
-  --color-dcp: #c9459f;
+  /* Parallelism dimension palette */
+  --color-tp: #3658d8;
+  --color-pp: #c07a10;
+  --color-dp: #0b877d;
+  --color-ep: #8f3ab8;
+  --color-cp: #0d7a8c;
+  --color-pcp: #e04f26;
+  --color-dcp: #b83a8a;
 
-  /* rank 轮转色 */
-  --color-rank0: #2c879b;
-  --color-rank1: #6965b5;
-  --color-rank2: #b77730;
-  --color-rank3: #4b8a62;
+  /* Rank cycle */
+  --color-rank0: #0b877d;
+  --color-rank1: #3658d8;
+  --color-rank2: #c07a10;
+  --color-rank3: #8f3ab8;
 
-  /* 证据等级 */
-  --color-ev-official: #326f47;
-  --color-ev-source: #2962a6;
-  --color-ev-derived: #087267;
-  --color-ev-assumption: #8a5b00;
-  --color-ev-inference: #8f6e00;
-  --color-ev-measured: #6f4291;
-  --color-ev-conflict: #b54237;
+  /* Evidence tiers */
+  --color-ev-official: #0b877d;
+  --color-ev-source: #3658d8;
+  --color-ev-derived: #07635b;
+  --color-ev-assumption: #8e5808;
+  --color-ev-inference: #8e5808;
+  --color-ev-measured: #8f3ab8;
+  --color-ev-conflict: #c92a2a;
 
-  /* 状态色 */
-  --color-success: oklch(0.495 0.098 152);
-  --color-success-ink: oklch(0.365 0.085 152);
-  --color-success-soft: oklch(0.945 0.026 152);
-  --color-warning: oklch(0.475 0.105 74);
-  --color-info: oklch(0.495 0.112 260);
+  /* Status */
+  --color-success: #0b877d;
+  --color-success-ink: #07635b;
+  --color-success-soft: #e6f5f3;
+  --color-warning: #c07a10;
+  --color-info: #3658d8;
 
-  /* 字体 */
+  /* 4-Script Typography */
   --font-sans: var(--journey-font-sans);
   --font-display: var(--journey-font-sans);
-  --font-editorial:
-    "Source Han Serif SC", "Noto Serif SC", "Noto Serif CJK SC", "Iowan Old Style", "Palatino Linotype",
-    "Georgia", "Songti SC", "STSong", "SimSun", serif;
+  --font-editorial: "Noto Serif SC", "Source Han Serif SC", "Noto Serif CJK SC", "Songti SC", Georgia, serif;
   --font-journey-title: var(--journey-font-title);
-  --color-journey-seal: #a34e39;
-  --color-journey-seal-ink: #f1e7d6;
-  --color-journey-ink-muted: #526157;
-  --color-journey-ink-faint: #5b685f;
+  --color-journey-seal: #e04f26;
+  --color-journey-seal-ink: #fcfbf9;
+  --color-journey-ink-muted: #4e555e;
+  --color-journey-ink-faint: #848c96;
   --font-mono: var(--journey-font-mono);
 
-  /* 与嵌入页面共用字阶：12px 仅用于短编号，正文与控件使用更大字号。 */
+  /* Shared typographic scale */
   --text-micro: var(--journey-text-micro);
   --text-micro--line-height: 18px;
   --text-caption: var(--journey-text-caption);
@@ -140,7 +140,7 @@
   --text-body: var(--journey-text-body);
   --text-body--line-height: 26px;
   --text-prose: var(--journey-text-prose);
-  --text-prose--line-height: 34px;
+  --text-prose--line-height: 32px;
   --text-lead: var(--journey-text-lead);
   --text-lead--line-height: 30px;
   --text-title: 20px;
@@ -148,143 +148,235 @@
   --text-display: 34px;
   --text-display--line-height: 40px;
   --text-hero: 48px;
-  --text-hero--line-height: 52px;
+  --text-hero--line-height: 54px;
 
-  /* 圆角三档 + 一档小 */
-  --radius-field: 10px;
-  --radius-card: 16px;
-  --radius-panel: 24px;
-  --radius-floating: 24px;
+  /* 3 strict radii only (4px / 8px / 12px) */
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-field: 8px;
+  --radius-card: 12px;
+  --radius-panel: 12px;
+  --radius-floating: 12px;
 
-  /* 阴影：轻 */
-  --shadow-card: 0 1px 3px oklch(0.22 0.01 178 / 0.05), 0 6px 18px oklch(0.22 0.01 178 / 0.06);
-  --shadow-floating: 0 4px 12px oklch(0.22 0.01 178 / 0.08), 0 18px 46px oklch(0.22 0.01 178 / 0.14);
-  --shadow-glow: 0 6px 20px oklch(0.45 0.08 168 / 0.22);
+  /* Optical elevation */
+  --shadow-card: 0 1px 2px rgba(17, 19, 21, 0.05), 0 8px 24px rgba(17, 19, 21, 0.06);
+  --shadow-floating: 0 18px 48px rgba(17, 19, 21, 0.12), 0 1px 2px rgba(17, 19, 21, 0.06);
+  --shadow-glow: 0 8px 24px rgba(17, 19, 21, 0.1);
 }
 
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
   --header-height: 44px;
-  --font-editorial:
-    "Source Han Serif SC", "Noto Serif SC", "Noto Serif CJK SC", "Iowan Old Style", "Palatino Linotype",
-    "Georgia", "Songti SC", "STSong", "SimSun", serif;
-  --color-canvas: #f5f2ea;
-  --color-reader-accent: #286151;
-  --color-reader-accent-hover: #1d4b3e;
-  --color-accent: #d9532f;
-  --color-accent-hover: #b84120;
+  --reader-header-height: 44px;
+  --inspector-width: 420px;
+  --font-editorial: "Noto Serif SC", "Source Han Serif SC", "Noto Serif CJK SC", "Songti SC", Georgia, serif;
 
-  /* Inline knowledge scenes: exact warm-white card surface matching .wiki-diagram SVGs. */
-  --scene-paper: #fbfaf6;
-  --scene-surface: #ffffff;
-  --scene-ink: #17211f;
-  --scene-muted: #53605c;
-  --scene-line: #d8d6ce;
-  --scene-data: #c78300;
-  --scene-result: #087f73;
-  --scene-board: #dfe3dd;
-  --scene-metal: #e9ebe6;
-  --scene-chip: #242d2a;
-  --scene-memory: #4c65b6;
-  --scene-weight: #b87a00;
-  --scene-weight-soft: #b6c4d9;
-  --scene-wire: #7f8983;
-  --scene-resid: #c3aecc;
-  --scene-resid-soft: #e4d8ea;
-  --scene-norm: #cec8b7;
-  --scene-norm-soft: #e5e1d6;
-  --scene-kda: #8cc2b1;
-  --scene-kda-soft: #cae3db;
-  --scene-dense: #a5c19c;
-  --scene-dense-soft: #d4e4cf;
-  --scene-embed: #99bcd1;
-  --scene-embed-soft: #cce0ec;
+  /* Optical helper strata (Day — Archival Alabaster) */
+  --hairline: rgba(17, 19, 21, 0.09);
+  --hairline-strong: rgba(17, 19, 21, 0.18);
+  --code-wash: rgba(17, 19, 21, 0.045);
+  --bg-header: rgba(247, 246, 242, 0.88);
+  --bg-backdrop: rgba(17, 19, 21, 0.28);
+  --signal-wash: rgba(224, 79, 38, 0.1);
+  --inset-elevated: inset 0 1px 0 rgba(255, 255, 255, 0.75);
+
+  --color-canvas: #f7f6f2;
+  --color-surface: #fcfbf9;
+  --color-surface-sunken: #efece6;
+  --color-surface-elevated: #ffffff;
+  --color-surface-floating: #ffffff;
+  --color-glass: rgba(247, 246, 242, 0.88);
+  --color-line: #e2e0da;
+  --color-line-strong: #c9c6be;
+
+  --color-ink: #111315;
+  --color-ink-2: #2c3137;
+  --color-ink-muted: #4e555e;
+  --color-ink-faint: #848c96;
+  --color-ink-inverse: #fcfbf9;
+
+  --color-reader-paper: #fcfbf9;
+  --color-reader-sidebar: #f7f6f2;
+  --color-reader-accent: #111315;
+  --color-reader-accent-hover: #2c3137;
+  --color-reader-active: #efece6;
+  --color-reader-line: #e2e0da;
+
+  --color-accent: #e04f26;
+  --color-accent-hover: #c23e1a;
+  --color-accent-soft: #fcece7;
+
+  /* Semantic Primary CTA, Active Keycap Tab & Etched Disabled Tokens (Day) */
+  --btn-primary-bg: #141619;
+  --btn-primary-hover: #262a30;
+  --btn-primary-ink: #fcfbf9;
+  --btn-primary-border: #141619;
+  --btn-primary-shadow: 0 1px 2px rgba(17, 19, 21, 0.14);
+
+  --tab-active-bg: #141619;
+  --tab-active-ink: #fcfbf9;
+  --tab-active-border: #141619;
+  --tab-active-shadow: 0 1px 2px rgba(17, 19, 21, 0.12);
+
+  --btn-disabled-bg: rgba(17, 19, 21, 0.04);
+  --btn-disabled-ink: #848c96;
+  --btn-disabled-border: rgba(17, 19, 21, 0.1);
+
+  /* Pure #RRGGBB Scene Tokens for Production Three.js / WikiScene Renderers (Day) */
+  --scene-paper: #f7f6f2;
+  --scene-surface: #fcfbf9;
+  --scene-ink: #111315;
+  --scene-muted: #4e555e;
+  --scene-line: #dad8d0;
+  --scene-data: #3658d8;
+  --scene-result: #0b877d;
+  --scene-board: #efece6;
+  --scene-metal: #d6d8dc;
+  --scene-chip: #1e3a36;
+  --scene-memory: #3658d8;
+  --scene-weight: #c07a10;
+  --scene-weight-soft: #fdf4e3;
+  --scene-wire: #6e7681;
+  --scene-resid: #3658d8;
+  --scene-resid-soft: #ebeef9;
+  --scene-norm: #0b877d;
+  --scene-norm-soft: #e6f5f3;
+  --scene-kda: #8f3ab8;
+  --scene-kda-soft: #f5ecfa;
+  --scene-dense: #c07a10;
+  --scene-dense-soft: #fdf4e3;
+  --scene-embed: #c07a10;
+  --scene-embed-soft: #fdf4e3;
 }
 
 /* ============================================================
-   Basalt 玄武岩夜 · 全站双极光学暗色主题（OKLCH 感知等亮低眩光）
+   4-Stratum Anodized Basalt (Night — data-theme="basalt")
+   Pure #RRGGBB hex tokens for every surface, ink, channel & --scene-*
+   Depth strata: Sunken #0B0D11 < Canvas #0F1117 < Sidebar #12151C
+                 < Surface #161A23 < Elevated #1C212C < Floating #222836
    ============================================================ */
 :root[data-theme="basalt"],
 [data-theme="basalt"] {
   color-scheme: dark;
 
-  /* 表面四档：深暖玄武岩，零纯黑刺眼反差 */
-  --color-canvas: #131716;
-  --color-surface-sunken: oklch(0.155 0.008 172);
-  --color-surface: oklch(0.202 0.009 172);
-  --color-surface-elevated: oklch(0.238 0.011 172);
-  --color-surface-floating: oklch(0.264 0.012 172);
-  --color-glass: color-mix(in oklab, var(--color-canvas) 84%, transparent);
-  --color-line: oklch(0.305 0.012 172);
-  --color-line-strong: oklch(0.42 0.016 168);
+  --hairline: rgba(255, 255, 255, 0.085);
+  --hairline-strong: rgba(255, 255, 255, 0.16);
+  --code-wash: rgba(255, 255, 255, 0.055);
+  --bg-header: rgba(15, 17, 23, 0.86);
+  --bg-backdrop: rgba(6, 8, 12, 0.62);
+  --signal-wash: rgba(255, 104, 66, 0.14);
+  --inset-elevated: inset 0 1px 0 rgba(255, 255, 255, 0.08);
 
-  /* 文字四档 */
-  --color-ink: oklch(0.936 0.008 95);
-  --color-ink-2: oklch(0.822 0.01 110);
-  --color-ink-muted: oklch(0.715 0.012 162);
-  --color-ink-faint: oklch(0.565 0.012 162);
-  --color-ink-inverse: #0e1513;
+  /* Surface strata — 4-Stratum Anodized Basalt (true recessed trough -> raised glass) */
+  --color-surface-sunken: #0b0d11;
+  --color-canvas: #0f1117;
+  --color-surface: #161a23;
+  --color-surface-elevated: #1c212c;
+  --color-surface-floating: #222836;
+  --color-glass: rgba(22, 26, 35, 0.86);
+  --color-line: #272e3b;
+  --color-line-strong: #394254;
 
-  /* 主站阅读器矿绿 & 信号朱砂（精确跨模块契约） */
-  --color-reader-paper: #161b19;
-  --color-reader-sidebar: #101413;
-  --color-reader-accent: #58b99d;
-  --color-reader-accent-hover: #74cfb4;
-  --color-reader-active: oklch(0.278 0.034 168);
-  --color-reader-line: oklch(0.305 0.012 172);
+  /* Calm anti-halation warm archival silver-ivory ink hierarchy */
+  --color-ink: #e6e8ec;
+  --color-ink-2: #c3c9d2;
+  --color-ink-muted: #939ba8;
+  --color-ink-faint: #666f7d;
+  --color-ink-inverse: #0f1117;
 
-  --color-accent: #ef6b48;
-  --color-accent-hover: #f58667;
-  --color-accent-soft: oklch(0.278 0.044 30);
+  /* Reader surfaces — Distinct slate sidebar & elevated paper */
+  --color-reader-paper: #161a23;
+  --color-reader-sidebar: #12151c;
+  --color-reader-accent: #e6e8ec;
+  --color-reader-accent-hover: #f5f3ee;
+  --color-reader-active: #1c212c;
+  --color-reader-line: #272e3b;
 
-  /* 对象身份色（夜间高可读低荧光） */
-  --color-token: oklch(0.725 0.104 182);
-  --color-token-ink: oklch(0.845 0.08 182);
-  --color-token-soft: oklch(0.272 0.036 182);
+  /* Satin Champagne-Titanium Primary CTA, Anodized Gunmetal Keycap Tabs & Etched Disabled (Night) */
+  --btn-primary-bg: #dddad1;
+  --btn-primary-hover: #e8e5dc;
+  --btn-primary-ink: #111318;
+  --btn-primary-border: rgba(255, 255, 255, 0.35);
+  --btn-primary-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 4px 14px rgba(0, 0, 0, 0.38);
 
-  --color-weight: oklch(0.755 0.128 78);
-  --color-weight-ink: oklch(0.855 0.095 80);
-  --color-weight-soft: oklch(0.285 0.042 78);
+  --tab-active-bg: #252c3a;
+  --tab-active-ink: #f0eee8;
+  --tab-active-border: rgba(255, 255, 255, 0.16);
+  --tab-active-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 1px 3px rgba(0, 0, 0, 0.3);
 
-  --color-kv: oklch(0.725 0.115 264);
-  --color-kv-ink: oklch(0.845 0.085 264);
-  --color-kv-soft: oklch(0.278 0.04 264);
+  --btn-disabled-bg: rgba(255, 255, 255, 0.045);
+  --btn-disabled-ink: #666f7d;
+  --btn-disabled-border: rgba(255, 255, 255, 0.08);
 
-  --color-comm: oklch(0.735 0.115 332);
-  --color-comm-ink: oklch(0.85 0.088 332);
-  --color-comm-soft: oklch(0.282 0.038 332);
+  /* Signal Vermilion */
+  --color-accent: #ff6842;
+  --color-accent-hover: #ff8364;
+  --color-accent-soft: #311a14;
 
-  --color-control: oklch(0.68 0.014 168);
-  --color-danger: oklch(0.695 0.155 28);
-  --color-danger-ink: oklch(0.845 0.108 28);
-  --color-danger-soft: oklch(0.285 0.048 28);
+  /* 5 Calibrated Semantic Telemetry Channels (Night) */
+  --color-token: #38d6c4;
+  --color-token-ink: #7ce8dc;
+  --color-token-soft: #102b29;
 
-  --color-success: oklch(0.72 0.105 152);
-  --color-success-ink: oklch(0.845 0.082 152);
-  --color-success-soft: oklch(0.272 0.036 152);
-  --color-warning: oklch(0.825 0.105 78);
-  --color-info: oklch(0.74 0.11 260);
+  --color-weight: #f0b24a;
+  --color-weight-ink: #f8ce82;
+  --color-weight-soft: #2d2312;
 
-  --color-journey-seal: #df775d;
-  --color-journey-seal-ink: #161b19;
-  --color-journey-ink-muted: #98a49f;
-  --color-journey-ink-faint: #75827d;
+  --color-kv: #7293ff;
+  --color-kv-ink: #a3b8ff;
+  --color-kv-soft: #161e38;
 
-  /* 阴影：夜间更深沉 */
-  --shadow-card: 0 1px 3px oklch(0.06 0.01 172 / 0.36), 0 8px 22px oklch(0.06 0.01 172 / 0.28);
-  --shadow-floating: 0 6px 16px oklch(0.05 0.01 172 / 0.48), 0 22px 48px oklch(0.05 0.01 172 / 0.42);
-  --shadow-glow: 0 6px 22px oklch(0.65 0.11 168 / 0.26);
+  --color-comm: #cc7aff;
+  --color-comm-ink: #e1acff;
+  --color-comm-soft: #2a1836;
 
-  /* Inline scenes dark alignment */
-  --scene-paper: #191f1d;
-  --scene-surface: #212826;
-  --scene-ink: #eae7df;
-  --scene-muted: #9aa5a0;
-  --scene-line: #2f3a36;
-  --scene-board: #232c29;
-  --scene-metal: #2b3532;
-  --scene-chip: #323e3a;
-  --scene-wire: #73827c;
+  --color-control: #939ba8;
+  --color-danger: #ff5c5c;
+  --color-danger-ink: #ff9494;
+  --color-danger-soft: #331618;
+
+  --color-success: #38d6c4;
+  --color-success-ink: #7ce8dc;
+  --color-success-soft: #102b29;
+  --color-warning: #f0b24a;
+  --color-info: #7293ff;
+
+  --color-journey-seal: #ff6842;
+  --color-journey-seal-ink: #0f1117;
+  --color-journey-ink-muted: #939ba8;
+  --color-journey-ink-faint: #666f7d;
+
+  /* Elevation */
+  --shadow-card: 0 2px 6px rgba(0, 0, 0, 0.36), 0 10px 28px rgba(0, 0, 0, 0.34);
+  --shadow-floating: 0 22px 56px rgba(0, 0, 0, 0.58), 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-glow: 0 8px 26px rgba(0, 0, 0, 0.45);
+
+  /* Pure #RRGGBB Scene Tokens for Production Three.js / WikiScene Renderers (Night) */
+  --scene-paper: #0f1117;
+  --scene-surface: #161a23;
+  --scene-ink: #e6e8ec;
+  --scene-muted: #939ba8;
+  --scene-line: #272e3b;
+  --scene-data: #7293ff;
+  --scene-result: #38d6c4;
+  --scene-board: #1c212c;
+  --scene-metal: #272e3b;
+  --scene-chip: #1e3a36;
+  --scene-memory: #4666d8;
+  --scene-weight: #f0b24a;
+  --scene-weight-soft: #2d2312;
+  --scene-wire: #666f7d;
+  --scene-resid: #7293ff;
+  --scene-resid-soft: #161e38;
+  --scene-norm: #38d6c4;
+  --scene-norm-soft: #102b29;
+  --scene-kda: #cc7aff;
+  --scene-kda-soft: #2a1836;
+  --scene-dense: #f0b24a;
+  --scene-dense-soft: #2d2312;
+  --scene-embed: #f0b24a;
+  --scene-embed-soft: #2d2312;
 }
 
 html,
@@ -300,45 +392,64 @@ body {
   font-family: var(--font-sans);
   font-size: var(--text-body);
   line-height: var(--text-body--line-height);
+  font-feature-settings:
+    "cv02" 1,
+    "cv03" 1,
+    "cv04" 1;
   -webkit-font-smoothing: antialiased;
-  text-rendering: optimizeLegibility;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: auto;
   transition:
-    background-color 220ms ease,
-    color 220ms ease;
+    background-color 200ms ease,
+    color 200ms ease;
 }
 
-/* 显示体：克制字重、紧密字距 */
 .display {
   font-family: var(--font-display);
-  font-weight: 800;
-  letter-spacing: -0.04em;
+  font-weight: 700;
+  letter-spacing: -0.03em;
 }
 
-/* 眉题：强调色等宽大写小字 */
 .eyebrow {
-  color: var(--color-reader-accent);
+  color: var(--color-ink-faint);
   font-family: var(--font-mono);
   font-size: var(--text-micro);
-  font-weight: 700;
-  letter-spacing: 0.12em;
+  font-weight: 600;
+  letter-spacing: 0.11em;
   text-transform: uppercase;
 }
 
-/* 数字、shape、rank、来源号：等宽 + tabular */
+/* Tabular mono + ligatures disabled to avoid DirectWrite CJK overprint and `--` solid bar artifacts */
 .num,
 code,
+pre,
 kbd,
 .mono {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
+  font-variant-ligatures: none;
+  font-feature-settings:
+    "liga" 0,
+    "calt" 0;
+  text-rendering: auto;
+}
+
+/* Harmonize KaTeX baseline scale with 17px CJK/Latin monograph prose */
+.katex {
+  font-size: 1.04em;
 }
 
 ::selection {
-  background: color-mix(in oklab, var(--color-reader-accent) 26%, var(--color-canvas));
+  background: rgba(17, 19, 21, 0.14);
   color: var(--color-ink);
 }
 
-/* 全局焦点环：全站统一走矿绿 --color-reader-accent */
+:root[data-theme="basalt"] ::selection,
+[data-theme="basalt"] ::selection {
+  background: rgba(230, 232, 236, 0.18);
+  color: var(--color-ink);
+}
+
 :focus-visible {
   outline: 2px solid var(--color-reader-accent);
   outline-offset: 2px;

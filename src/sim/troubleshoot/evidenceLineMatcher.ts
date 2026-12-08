@@ -266,11 +266,6 @@ export function getVllmMetricSampleName(raw: string): string | null {
   return parsePrometheusMetricLine(raw, true)?.name ?? null;
 }
 
-/** True for ANY valid finite Prometheus metric sample line (regardless of prefix), strictly O(N). */
-export function isAnyPrometheusMetricLine(raw: string): boolean {
-  return parsePrometheusMetricLine(raw, false) !== null;
-}
-
 /**
  * True for ANY line accepted by `logAnalyzer.PROM_METRIC_LINE_RE` (including `NaN`/`Inf`/`-Inf`
  * samples), verified in strict O(N) time without regex backtracking.
@@ -594,11 +589,6 @@ export function measurePostNeutralizationLength(text: string, enforceBytes: bool
   return /[^\x00-\x7f]/.test(neutralized)
     ? Math.max(neutralized.length, getUtf8ByteLength(neutralized))
     : neutralized.length;
-}
-
-export function estimateDiagnosticNeutralizationOverhead(text: string): number {
-  const neutralizedLen = measurePostNeutralizationLength(text, false);
-  return Math.max(0, neutralizedLen - text.length);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1162,11 +1152,6 @@ export function findSplitRulePredicateGroups(raw: string): SplitRulePredicateHit
     if (matched) groups.push(matched.hits);
   }
   return groups;
-}
-
-/** Flat `[index, length]` hits across all matching split rules. */
-export function findSplitRulePredicateHits(raw: string): SplitRulePredicateHit[] {
-  return findSplitRulePredicateGroups(raw).flat();
 }
 
 /** Rule 3 wait cascades + Rule 17 link-establish timeouts (EI0006 floods): rule evidence, storm-prone. */

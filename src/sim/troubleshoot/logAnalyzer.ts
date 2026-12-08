@@ -344,8 +344,6 @@ const SHORT_DATE_TS_RE =
 const TIME_ONLY_TS_RE =
   /(?<![0-9:])(\d{2}):(\d{2}):(\d{2})(?:[.,](\d{1,9}(?:\.\d{1,6})?))?([Zz]|[+-](?:[01]\d|2[0-3]):?[0-5]\d)?(?![0-9A-Za-z])/;
 
-export const LOG_TIMESTAMP_PATTERNS: readonly RegExp[] = [FULL_TS_RE, SHORT_DATE_TS_RE, TIME_ONLY_TS_RE];
-
 const PEER_RANK_PHRASE_SRC = String.raw`(?<!\b(?:host|node|instance|group|name|id|tag|worker|user|env)\s*[:=]\s*['"]?)\b(?:wait(?:ing)?\s+(?:for\s+|on\s+)|(?:peer|remote|target|dst|src|source|root|other|dest(?:ination)?|to|from)(?:\s+|_))(?:\[\s*(?:global_?rank|remote_?[Rr]ank|rank)\s*[:=#]?\s*(\d+)\s*\]|(?:global_?rank|remote_?[Rr]ank|peer_?rank|target_?rank|dst_?rank|src_?rank|rank)(?:\s*[:=#\[]\s*|\s*)(\d+)\b)|\b(?:peer|remote|target|dst|src)[Rr]ank\s*[:=#]\s*(\d+)\b|\bRank\s+(\d+)\s+failed\s+to\s+pass\s+monitoredBarrier\b`;
 const PEER_RANK_PHRASE_RE = new RegExp(PEER_RANK_PHRASE_SRC, "gi");
 const PEER_RANK_CAPTURE_RE = new RegExp(PEER_RANK_PHRASE_SRC, "i");

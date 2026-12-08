@@ -1,13 +1,15 @@
-import { Check, Copy, FlaskConical, RotateCcw } from "lucide-react";
+import { Check, Copy, PanelRight, RotateCcw } from "lucide-react";
 import {
   type KeyboardEvent,
   type PointerEvent,
+  type ReactNode,
   useCallback,
   useEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 import {
   type AscendCalcCardId,
   buildCurrentPlanCliHint,
@@ -16,17 +18,25 @@ import {
   GIB,
   MIB,
 } from "../../sim/modelspec/deployCalculator";
+import { useOptionalDockStage } from "./dockStageContext";
 import { clearHighlight, publishHighlight } from "./highlightBus";
 import "../../design/lab-specimen.css";
 
 export const SIMULATED_CLI_HEADER = "# [simulated: 自定义推演值，非官方默认基线]";
 
-export type LabSpecimenVariant = "kv-memory" | "roofline" | "paged-attention";
+export type LabSpecimenVariant =
+  | "kv-memory"
+  | "roofline"
+  | "paged-attention"
+  | "device-memory"
+  | "tensor-parallel";
 
 export function resolveLabSpecimenVariant(pageId: string): LabSpecimenVariant | null {
   if (pageId === "kv-cache-memory-profiling") return "kv-memory";
   if (pageId === "roofline-and-metrics") return "roofline";
   if (pageId === "paged-attention") return "paged-attention";
+  if (pageId === "device-memory") return "device-memory";
+  if (pageId === "tensor-parallel") return "tensor-parallel";
   return null;
 }
 
@@ -147,10 +157,10 @@ interface SafeScrubbableProps {
 }
 
 /**
- * 安全防劫持活数字：
- * - 裸左键拖动默认保留原生划词复制；
- * - 必须先单击解锁（armed）或按住 Alt 拖动才进入搓盘；
- * - 连续拖动期间零 React Commit，直接刷新自身文本与外部叶子 DOM ref，松手后才同步离散 state。
+ * Machined Vernier Scrubber:
+ * - Direct horizontal drag-scrubbing with >=4px drag-intent threshold (zero dashed ◇ arming ceremony);
+ * - Gentle click nudge (-1 step on left 40%, +1 step on right 60%) + full keyboard spinbutton control;
+ * - Zero React commits during active scrub drag; syncs leaf DOM refs at 60fps and commits on release.
  */
 function SafeScrubbableNumber({
   label,
@@ -160,13 +170,13 @@ function SafeScrubbableNumber({
   min,
   max,
   step,
-  pixelsPerStep = 9,
+  pixelsPerStep = 7,
   format,
   onScrubLive,
   onCommit,
   onResetAll,
 }: SafeScrubbableProps) {
-  const [armed, setArmed] = useState(false);
+  const pointerActiveRef = useRef(false);
   const draggingRef = useRef(false);
   const startXRef = useRef(0);
   const startValRef = useRef(value);
@@ -176,33 +186,26 @@ function SafeScrubbableNumber({
 
   liveValRef.current = value;
 
-  useEffect(() => {
-    if (!armed) return;
-    const onDocDown = (event: globalThis.PointerEvent) => {
-      if (rootRef.current && !rootRef.current.contains(event.target as Node)) {
-        setArmed(false);
-      }
-    };
-    document.addEventListener("pointerdown", onDocDown);
-    return () => document.removeEventListener("pointerdown", onDocDown);
-  }, [armed]);
-
   const handlePointerDown = (event: PointerEvent<HTMLSpanElement>) => {
     if (event.button !== 0) return;
-    const canDragNow = armed || event.altKey;
-    if (!canDragNow) return;
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
-    draggingRef.current = true;
-    rootRef.current?.setAttribute("data-dragging", "true");
+    event.currentTarget.focus({ preventScroll: true });
+    pointerActiveRef.current = true;
+    draggingRef.current = false;
     startXRef.current = event.clientX;
     startValRef.current = liveValRef.current;
     publishHighlight({ source: "specimen", symbol: probeSymbol });
   };
 
   const handlePointerMove = (event: PointerEvent<HTMLSpanElement>) => {
-    if (!draggingRef.current) return;
+    if (!pointerActiveRef.current) return;
     const dx = event.clientX - startXRef.current;
+    if (!draggingRef.current && Math.abs(dx) >= 4) {
+      draggingRef.current = true;
+      rootRef.current?.setAttribute("data-dragging", "true");
+    }
+    if (!draggingRef.current) return;
     const factor = event.shiftKey ? 0.25 : 1;
     const next = clampAndSnap(startValRef.current + (dx / pixelsPerStep) * factor * step, min, max, step);
     if (next !== liveValRef.current) {
@@ -214,25 +217,32 @@ function SafeScrubbableNumber({
   };
 
   const stopDrag = (event: PointerEvent<HTMLSpanElement>) => {
-    if (!draggingRef.current) return;
+    if (!pointerActiveRef.current) return;
+    pointerActiveRef.current = false;
+    const wasDragging = draggingRef.current;
     draggingRef.current = false;
     rootRef.current?.removeAttribute("data-dragging");
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
-    onCommit(liveValRef.current);
+    if (wasDragging) {
+      onCommit(liveValRef.current);
+      return;
+    }
+    // Gentle single-click nudge (-1 left half, +1 right half) without requiring double ceremony.
+    const rect = event.currentTarget.getBoundingClientRect();
+    const dir = rect.width > 0 && event.clientX - rect.left < rect.width * 0.42 ? -1 : 1;
+    const next = clampAndSnap(startValRef.current + dir * step, min, max, step);
+    if (next !== liveValRef.current) {
+      liveValRef.current = next;
+      onCommit(next);
+    }
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLSpanElement>) => {
     if (event.key === "Escape") {
       event.preventDefault();
-      setArmed(false);
       onResetAll();
-      return;
-    }
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      setArmed((v) => !v);
       return;
     }
     const mult = event.shiftKey ? 5 : 1;
@@ -263,23 +273,14 @@ function SafeScrubbableNumber({
       role="spinbutton"
       tabIndex={0}
       className="ls-scrub"
-      data-armed={armed ? "true" : undefined}
       data-modified={isModified ? "true" : undefined}
-      aria-label={`${label}（单击解锁或按住 Alt 拖动调节，Shift 精调，双击或 Esc 复位为 ${format(baseline)}）`}
+      aria-label={`${label}（水平拖拽或方向键微调，Shift 精调，双击或 Esc 复位为 ${format(baseline)}）`}
       aria-valuemin={min}
       aria-valuemax={max}
       aria-valuenow={value}
       aria-valuetext={format(value)}
-      title={
-        armed
-          ? `已解锁：左右拖动调节 ${label}（Shift 0.25× 精调 · 双击/Esc 复位）`
-          : `单击解锁或按住 Alt 拖动调节 ${label}（默认保留划词复制）`
-      }
-      onClick={(event) => {
-        if (!event.altKey) setArmed(true);
-      }}
+      title={`左右拖拽或方向键调节 ${label}（Shift 精调 · 双击/Esc 复位）`}
       onDoubleClick={() => {
-        setArmed(false);
         onCommit(baseline);
       }}
       onMouseEnter={() => publishHighlight({ source: "specimen", symbol: probeSymbol })}
@@ -291,11 +292,45 @@ function SafeScrubbableNumber({
       onKeyDown={handleKeyDown}
     >
       <span ref={valSpanRef}>{format(value)}</span>
-      <span className="ls-scrub-hint" aria-hidden="true">
-        {armed ? "↔" : "◇"}
-      </span>
     </span>
   );
+}
+
+function useSpecimenDock(targetId: string, title: string) {
+  const dockStage = useOptionalDockStage();
+  const registerDockTarget = dockStage?.registerTarget;
+  const toggleDockTarget = dockStage?.toggleDock;
+  useEffect(() => {
+    if (!registerDockTarget) return;
+    return registerDockTarget({ id: targetId, kind: "specimen", title });
+  }, [registerDockTarget, targetId, title]);
+  const isDockedHere = Boolean(
+    dockStage?.docked && dockStage.activeTargetId === targetId && dockStage.stageHost,
+  );
+  const toggleDock = useCallback(() => {
+    toggleDockTarget?.(targetId);
+  }, [toggleDockTarget, targetId]);
+  const project = (content: ReactNode) => {
+    if (isDockedHere && dockStage?.stageHost) {
+      return (
+        <>
+          <div className="ls-docked-stub" data-testid="lab-specimen-docked-stub">
+            <span className="ls-docked-stub-label">
+              <PanelRight size={13} aria-hidden="true" />
+              <span>{title} 已停靠至右侧分屏实验台</span>
+            </span>
+            <button type="button" className="ls-dock-btn" onClick={toggleDock}>
+              <span>收回正文</span>
+              <kbd className="wiki-kbd-chip">⌘\</kbd>
+            </button>
+          </div>
+          {createPortal(content, dockStage.stageHost)}
+        </>
+      );
+    }
+    return content;
+  };
+  return { canDock: Boolean(dockStage), isDockedHere, toggleDock, project };
 }
 
 const CARD_OPTIONS: ReadonlyArray<{ readonly id: AscendCalcCardId; readonly label: string }> = [
@@ -304,11 +339,77 @@ const CARD_OPTIONS: ReadonlyArray<{ readonly id: AscendCalcCardId; readonly labe
   { id: "310p-24g", label: "310P · 24G" },
 ];
 
-function KvMemoryLabSpecimen() {
-  const [state, setState] = useState<LabSpecimenState>(SPECIMEN_BASELINE);
+interface KvSpecimenPreset {
+  readonly targetId: string;
+  readonly dockTitle: string;
+  readonly nameplate: string;
+  readonly ariaLabel: string;
+  readonly baseline: LabSpecimenState;
+}
+
+const KV_SPECIMEN_PRESETS: Record<"kv-memory" | "device-memory" | "tensor-parallel", KvSpecimenPreset> = {
+  "kv-memory": {
+    targetId: "specimen-kv-memory",
+    dockTitle: "HBM 显存游标卡尺",
+    nameplate: "VERNIER CALIPER · HBM 1:1",
+    ariaLabel: "HBM 显存预算游标卡尺",
+    baseline: SPECIMEN_BASELINE,
+  },
+  "device-memory": {
+    targetId: "specimen-device-memory",
+    dockTitle: "单卡 HBM3 显存解剖卡尺",
+    nameplate: "VERNIER CALIPER · HBM3 64G ANATOMY",
+    ariaLabel: "单卡 HBM3 显存占用分层游标卡尺",
+    baseline: {
+      modelId: "qwen3-8b",
+      cardId: "a2-64g",
+      tpSize: 1,
+      gpuMemoryUtilization: 0.9,
+      maxModelLen: 8192,
+      maxNumBatchedTokens: 4096,
+    },
+  },
+  "tensor-parallel": {
+    targetId: "specimen-tensor-parallel",
+    dockTitle: "TP 权重切分与 HCCL 卡尺",
+    nameplate: "VERNIER CALIPER · TP WEIGHT & HCCL",
+    ariaLabel: "Tensor Parallel 单卡权重切分与 HCCL 显存游标卡尺",
+    baseline: {
+      modelId: "qwen3-30b-a3b",
+      cardId: "a2-64g",
+      tpSize: 4,
+      gpuMemoryUtilization: 0.88,
+      maxModelLen: 16384,
+      maxNumBatchedTokens: 4096,
+    },
+  },
+};
+
+function isStateModifiedFromBaseline(state: LabSpecimenState, baseline: LabSpecimenState): boolean {
+  return (
+    state.modelId !== baseline.modelId ||
+    state.cardId !== baseline.cardId ||
+    state.tpSize !== baseline.tpSize ||
+    Math.abs(state.gpuMemoryUtilization - baseline.gpuMemoryUtilization) > 0.001 ||
+    state.maxModelLen !== baseline.maxModelLen ||
+    state.maxNumBatchedTokens !== baseline.maxNumBatchedTokens
+  );
+}
+
+function KvMemoryLabSpecimen({
+  mode = "kv-memory",
+}: {
+  readonly mode?: "kv-memory" | "device-memory" | "tensor-parallel" | undefined;
+}) {
+  const preset = KV_SPECIMEN_PRESETS[mode];
+  const [state, setState] = useState<LabSpecimenState>(preset.baseline);
   const [copied, setCopied] = useState(false);
   const stateRef = useRef<LabSpecimenState>(state);
   stateRef.current = state;
+  useEffect(() => {
+    setState(preset.baseline);
+  }, [preset]);
+  const dock = useSpecimenDock(preset.targetId, preset.dockTitle);
 
   const trenchRef = useRef<HTMLElement | null>(null);
   const deviationBarRef = useRef<HTMLDivElement | null>(null);
@@ -328,60 +429,68 @@ function KvMemoryLabSpecimen() {
   const cliCodeRef = useRef<HTMLElement | null>(null);
   const liveCliRef = useRef<string>("");
 
-  const metrics = useMemo(() => computeLabSpecimenMetrics(state), [state]);
+  const metrics = useMemo(() => {
+    const raw = computeLabSpecimenMetrics(state);
+    return { ...raw, isModified: isStateModifiedFromBaseline(state, preset.baseline) };
+  }, [state, preset]);
   liveCliRef.current = metrics.cliCommand;
 
   /** 连续搓盘期间零 React Commit：直写叶子节点与 1:1 显存横截面条 */
-  const syncLiveDom = useCallback((draft: LabSpecimenState) => {
-    const m = computeLabSpecimenMetrics(draft);
-    liveCliRef.current = m.cliCommand;
-    if (trenchRef.current) {
-      trenchRef.current.dataset.modified = m.isModified ? "true" : "false";
-    }
-    if (deviationBarRef.current) {
-      deviationBarRef.current.hidden = !m.isModified;
-    }
-    if (budgetTextRef.current) budgetTextRef.current.textContent = `${m.requestedBudgetGiB.toFixed(2)} GiB`;
-    if (headroomTextRef.current) headroomTextRef.current.textContent = `${m.headroomGiB.toFixed(2)} GiB`;
-    if (kvProseTextRef.current) {
-      kvProseTextRef.current.textContent = m.isOom ? "OOM（0.00 GiB）" : `${m.kvPoolGiB.toFixed(2)} GiB`;
-    }
-    if (kvValRef.current) {
-      kvValRef.current.textContent = m.isOom ? "OOM 缺口" : `${m.kvPoolGiB.toFixed(2)} GiB`;
-      kvValRef.current.style.color = m.isOom ? "var(--color-danger)" : "var(--color-kv)";
-    }
-    if (blocksSubRef.current) {
-      blocksSubRef.current.textContent = m.isOom
-        ? "预算不足以建立 KV 块池"
-        : `${m.usableBlocks.toLocaleString()} 块 × ${m.blockSize} tok`;
-    }
-    if (concValRef.current) {
-      concValRef.current.textContent = m.isOom ? "0 路" : `${m.maxConcurrency.toFixed(1)}×`;
-    }
-    if (headroomValRef.current) {
-      headroomValRef.current.textContent = `${m.headroomGiB.toFixed(2)} GiB`;
-      headroomValRef.current.style.color = m.isHeadroomTight ? "var(--color-accent)" : "var(--color-token)";
-    }
-    if (aclSubRef.current) {
-      aclSubRef.current.textContent = `ACLGraph 需 ~${m.aclGraphGiB.toFixed(2)} GiB`;
-    }
-    const total = Math.max(0.01, m.totalHbmGiB);
-    const pct = (v: number) => `${Math.max(0, Math.min(100, (v / total) * 100)).toFixed(2)}%`;
-    if (barWRef.current) barWRef.current.style.width = pct(m.weightsGiB);
-    if (barActRef.current) barActRef.current.style.width = pct(m.activationGiB);
-    if (barHcclRef.current) barHcclRef.current.style.width = pct(m.hcclGiB);
-    if (barKvRef.current) barKvRef.current.style.width = m.isOom ? "0%" : pct(m.kvPoolGiB);
-    if (barCutRef.current) barCutRef.current.style.left = `${(draft.gpuMemoryUtilization * 100).toFixed(1)}%`;
-    if (cliCodeRef.current) cliCodeRef.current.textContent = formatSimulatedCliCommand(m.cliCommand);
-  }, []);
+  const syncLiveDom = useCallback(
+    (draft: LabSpecimenState) => {
+      const m = computeLabSpecimenMetrics(draft);
+      const modified = isStateModifiedFromBaseline(draft, preset.baseline);
+      liveCliRef.current = m.cliCommand;
+      if (trenchRef.current) {
+        trenchRef.current.dataset.modified = modified ? "true" : "false";
+      }
+      if (deviationBarRef.current) {
+        deviationBarRef.current.hidden = !modified;
+      }
+      if (budgetTextRef.current) budgetTextRef.current.textContent = `${m.requestedBudgetGiB.toFixed(2)} GiB`;
+      if (headroomTextRef.current) headroomTextRef.current.textContent = `${m.headroomGiB.toFixed(2)} GiB`;
+      if (kvProseTextRef.current) {
+        kvProseTextRef.current.textContent = m.isOom ? "OOM（0.00 GiB）" : `${m.kvPoolGiB.toFixed(2)} GiB`;
+      }
+      if (kvValRef.current) {
+        kvValRef.current.textContent = m.isOom ? "OOM 缺口" : `${m.kvPoolGiB.toFixed(2)} GiB`;
+        kvValRef.current.style.color = m.isOom ? "var(--color-danger)" : "var(--color-kv)";
+      }
+      if (blocksSubRef.current) {
+        blocksSubRef.current.textContent = m.isOom
+          ? "预算不足以建立 KV 块池"
+          : `${m.usableBlocks.toLocaleString()} 块 × ${m.blockSize} tok`;
+      }
+      if (concValRef.current) {
+        concValRef.current.textContent = m.isOom ? "0 路" : `${m.maxConcurrency.toFixed(1)}×`;
+      }
+      if (headroomValRef.current) {
+        headroomValRef.current.textContent = `${m.headroomGiB.toFixed(2)} GiB`;
+        headroomValRef.current.style.color = m.isHeadroomTight ? "var(--color-accent)" : "var(--color-token)";
+      }
+      if (aclSubRef.current) {
+        aclSubRef.current.textContent = `ACLGraph 需 ~${m.aclGraphGiB.toFixed(2)} GiB`;
+      }
+      const total = Math.max(0.01, m.totalHbmGiB);
+      const pct = (v: number) => `${Math.max(0, Math.min(100, (v / total) * 100)).toFixed(2)}%`;
+      if (barWRef.current) barWRef.current.style.width = pct(m.weightsGiB);
+      if (barActRef.current) barActRef.current.style.width = pct(m.activationGiB);
+      if (barHcclRef.current) barHcclRef.current.style.width = pct(m.hcclGiB);
+      if (barKvRef.current) barKvRef.current.style.width = m.isOom ? "0%" : pct(m.kvPoolGiB);
+      if (barCutRef.current)
+        barCutRef.current.style.left = `${(draft.gpuMemoryUtilization * 100).toFixed(1)}%`;
+      if (cliCodeRef.current) cliCodeRef.current.textContent = formatSimulatedCliCommand(m.cliCommand);
+    },
+    [preset],
+  );
 
   const updatePatch = useCallback((patch: Partial<LabSpecimenState>) => {
     setState((prev) => ({ ...prev, ...patch }));
   }, []);
 
   const resetBaseline = useCallback(() => {
-    setState(SPECIMEN_BASELINE);
-  }, []);
+    setState(preset.baseline);
+  }, [preset]);
 
   const handleCopyCli = () => {
     const payload = formatSimulatedCliCommand(liveCliRef.current);
@@ -400,14 +509,15 @@ function KvMemoryLabSpecimen() {
   const kvPct = metrics.isOom
     ? 0
     : Math.min(100 - wPct - actPct - hcclPct, (metrics.kvPoolGiB / total) * 100);
+  const quarterGiB = Math.round(total / 4);
 
-  return (
+  const caliperNode = (
     <section
       ref={trenchRef}
-      className="ls-trench"
+      className={`ls-trench${dock.isDockedHere ? " is-in-dock" : ""}`}
       data-testid="lab-specimen-root"
       data-modified={metrics.isModified ? "true" : "false"}
-      aria-label="KV 显存预算交互推演匣"
+      aria-label={preset.ariaLabel}
       onKeyDown={(event) => {
         if (event.key === "Escape" && metrics.isModified) {
           event.preventDefault();
@@ -417,16 +527,14 @@ function KvMemoryLabSpecimen() {
     >
       <header className="ls-head">
         <div className="ls-head-left">
-          <span className="ls-nameplate">
-            <FlaskConical size={12} aria-hidden="true" />
-            LAB SPECIMEN
+          <span className="ls-nameplate">{preset.nameplate}</span>
+          <span className="ls-title">
+            {metrics.plan.spec.name} · {metrics.plan.card.shortName} · TP={state.tpSize}
           </span>
-          <span className="ls-title">KV 显存预算推演匣（物理隔离区 · 权威正文在下方保持静态只读）</span>
         </div>
 
         <div className="ls-controls-strip">
           <fieldset className="ls-seg" aria-label="推演模型">
-            <span className="ls-seg-label">Model</span>
             {(["qwen3-8b", "qwen3-30b-a3b"] as const).map((mid) => (
               <button
                 key={mid}
@@ -446,7 +554,6 @@ function KvMemoryLabSpecimen() {
           </fieldset>
 
           <fieldset className="ls-seg" aria-label="推演卡型">
-            <span className="ls-seg-label">NPU</span>
             {CARD_OPTIONS.map((c) => (
               <button
                 key={c.id}
@@ -474,6 +581,20 @@ function KvMemoryLabSpecimen() {
               </button>
             ))}
           </fieldset>
+
+          {dock.canDock && (
+            <button
+              type="button"
+              className="ls-dock-btn"
+              data-testid="lab-specimen-dock-btn"
+              title="停靠至右侧分屏实验台 (⌘\)"
+              onClick={dock.toggleDock}
+            >
+              <PanelRight size={12} aria-hidden="true" />
+              <span>{dock.isDockedHere ? "收回" : "Dock ↗"}</span>
+              <kbd className="wiki-kbd-chip">⌘\</kbd>
+            </button>
+          )}
         </div>
       </header>
 
@@ -484,7 +605,7 @@ function KvMemoryLabSpecimen() {
         role="status"
         hidden={!metrics.isModified}
       >
-        <span>Δ 非基准推演 · 当前数值为自定义试算（非官方 v0.30.0 静态基线）</span>
+        <span>Δ 自定义推演 · 已偏离 v0.30.0 基线</span>
         <button
           type="button"
           className="ls-reset-btn"
@@ -492,69 +613,127 @@ function KvMemoryLabSpecimen() {
           onClick={resetBaseline}
         >
           <RotateCcw size={11} aria-hidden="true" />
-          <span>Esc 一键复位</span>
+          <span>Esc 复位</span>
         </button>
       </div>
 
       <div className="ls-body">
-        <p className="ls-prose-box">
-          在 <strong>{metrics.plan.spec.name}</strong> × <strong>{metrics.plan.card.shortName}</strong>（
-          <code>TP={state.tpSize}</code>）下，单击解锁（或按住 <kbd>Alt</kbd> 拖拽）系数{" "}
-          <SafeScrubbableNumber
-            label="显存利用率 u"
-            probeSymbol="gpu_memory_utilization"
-            value={state.gpuMemoryUtilization}
-            baseline={SPECIMEN_BASELINE.gpuMemoryUtilization}
-            min={0.5}
-            max={0.98}
-            step={0.01}
-            format={(v) => `u = ${v.toFixed(2)}`}
-            onScrubLive={(gpuMemoryUtilization) => syncLiveDom({ ...stateRef.current, gpuMemoryUtilization })}
-            onCommit={(gpuMemoryUtilization) => updatePatch({ gpuMemoryUtilization })}
-            onResetAll={resetBaseline}
-          />{" "}
-          划出账内预算{" "}
-          <output ref={budgetTextRef} className="ls-output-val">
-            {metrics.requestedBudgetGiB.toFixed(2)} GiB
-          </output>
-          ，余下{" "}
-          <output ref={headroomTextRef} className="ls-output-val">
-            {metrics.headroomGiB.toFixed(2)} GiB
-          </output>{" "}
-          作为 <code>1 − u</code> 录图护城河；单步批预算{" "}
-          <SafeScrubbableNumber
-            label="单步最大批预算 max_num_batched_tokens"
-            probeSymbol="max_num_batched_tokens"
-            value={state.maxNumBatchedTokens}
-            baseline={SPECIMEN_BASELINE.maxNumBatchedTokens}
-            min={512}
-            max={16384}
-            step={512}
-            format={(v) => `B = ${v.toLocaleString()}`}
-            onScrubLive={(maxNumBatchedTokens) => syncLiveDom({ ...stateRef.current, maxNumBatchedTokens })}
-            onCommit={(maxNumBatchedTokens) => updatePatch({ maxNumBatchedTokens })}
-            onResetAll={resetBaseline}
-          />{" "}
-          与最大上下文{" "}
-          <SafeScrubbableNumber
-            label="最大上下文长度 max_model_len"
-            probeSymbol="max_model_len"
-            value={state.maxModelLen}
-            baseline={SPECIMEN_BASELINE.maxModelLen}
-            min={2048}
-            max={65536}
-            step={2048}
-            format={(v) => `L = ${v.toLocaleString()}`}
-            onScrubLive={(maxModelLen) => syncLiveDom({ ...stateRef.current, maxModelLen })}
-            onCommit={(maxModelLen) => updatePatch({ maxModelLen })}
-            onResetAll={resetBaseline}
-          />{" "}
-          下，最终可用 KV 物理块池为{" "}
-          <output ref={kvProseTextRef} className="ls-output-val">
-            {metrics.isOom ? "OOM（0.00 GiB）" : `${metrics.kvPoolGiB.toFixed(2)} GiB`}
-          </output>
-          。
-        </p>
+        <fieldset className="ls-scrub-strip" aria-label="直接横向拖拽调节显存参数">
+          <span className="ls-scrub-field">
+            <SafeScrubbableNumber
+              label="显存利用率 u"
+              probeSymbol="gpu_memory_utilization"
+              value={state.gpuMemoryUtilization}
+              baseline={preset.baseline.gpuMemoryUtilization}
+              min={0.5}
+              max={0.98}
+              step={0.01}
+              format={(v) => `u = ${v.toFixed(2)}`}
+              onScrubLive={(gpuMemoryUtilization) =>
+                syncLiveDom({ ...stateRef.current, gpuMemoryUtilization })
+              }
+              onCommit={(gpuMemoryUtilization) => updatePatch({ gpuMemoryUtilization })}
+              onResetAll={resetBaseline}
+            />
+            <span className="ls-scrub-meta">
+              预算{" "}
+              <output ref={budgetTextRef} className="ls-output-val">
+                {metrics.requestedBudgetGiB.toFixed(2)} GiB
+              </output>
+              {" · "}1−u{" "}
+              <output ref={headroomTextRef} className="ls-output-val">
+                {metrics.headroomGiB.toFixed(2)} GiB
+              </output>
+            </span>
+          </span>
+          <span className="ls-scrub-field">
+            <SafeScrubbableNumber
+              label="单步最大批预算 max_num_batched_tokens"
+              probeSymbol="max_num_batched_tokens"
+              value={state.maxNumBatchedTokens}
+              baseline={preset.baseline.maxNumBatchedTokens}
+              min={512}
+              max={16384}
+              step={512}
+              format={(v) => `B = ${v.toLocaleString()}`}
+              onScrubLive={(maxNumBatchedTokens) => syncLiveDom({ ...stateRef.current, maxNumBatchedTokens })}
+              onCommit={(maxNumBatchedTokens) => updatePatch({ maxNumBatchedTokens })}
+              onResetAll={resetBaseline}
+            />
+            <span className="ls-scrub-meta">tok/step</span>
+          </span>
+          <span className="ls-scrub-field">
+            <SafeScrubbableNumber
+              label="最大上下文长度 max_model_len"
+              probeSymbol="max_model_len"
+              value={state.maxModelLen}
+              baseline={preset.baseline.maxModelLen}
+              min={2048}
+              max={65536}
+              step={2048}
+              format={(v) => `L = ${v.toLocaleString()}`}
+              onScrubLive={(maxModelLen) => syncLiveDom({ ...stateRef.current, maxModelLen })}
+              onCommit={(maxModelLen) => updatePatch({ maxModelLen })}
+              onResetAll={resetBaseline}
+            />
+            <span className="ls-scrub-meta">
+              → M_KV{" "}
+              <output ref={kvProseTextRef} className="ls-output-val">
+                {metrics.isOom ? "OOM（0.00 GiB）" : `${metrics.kvPoolGiB.toFixed(2)} GiB`}
+              </output>
+            </span>
+          </span>
+        </fieldset>
+
+        <div className="ls-ruler-wrap">
+          <div className="ls-ruler-scale" aria-hidden="true">
+            <span style={{ left: "0%" }}>0</span>
+            <span style={{ left: "25%" }}>{quarterGiB} GiB</span>
+            <span style={{ left: "50%" }}>{quarterGiB * 2} GiB</span>
+            <span style={{ left: "75%" }}>{quarterGiB * 3} GiB</span>
+            <span style={{ left: "100%" }}>{Math.round(total)} GiB</span>
+          </div>
+          <div className="ls-bar-track" role="img" aria-label="单卡显存 1:1 比例切分条">
+            <div
+              ref={barWRef}
+              className="ls-bar-seg"
+              style={{ width: `${wPct.toFixed(2)}%`, background: "var(--color-weight)" }}
+              title="常驻权重"
+            >
+              {wPct > 12 ? "权重" : ""}
+            </div>
+            <div
+              ref={barActRef}
+              className="ls-bar-seg"
+              style={{ width: `${actPct.toFixed(2)}%`, background: "var(--color-token)" }}
+              title="试跑激活峰"
+            >
+              {actPct > 10 ? "激活" : ""}
+            </div>
+            <div
+              ref={barHcclRef}
+              className="ls-bar-seg"
+              style={{ width: `${hcclPct.toFixed(2)}%`, background: "var(--color-comm)" }}
+              title="HCCL/非 Torch"
+            >
+              {hcclPct > 10 ? "HCCL" : ""}
+            </div>
+            <div
+              ref={barKvRef}
+              className="ls-bar-seg"
+              style={{ width: `${kvPct.toFixed(2)}%`, background: "var(--color-kv)" }}
+              title="Paged KV 块池"
+            >
+              {kvPct > 12 ? "KV 块池" : ""}
+            </div>
+            <div
+              ref={barCutRef}
+              className="ls-bar-cut"
+              style={{ left: `${(state.gpuMemoryUtilization * 100).toFixed(1)}%` }}
+              aria-hidden="true"
+            />
+          </div>
+        </div>
 
         <div className="ls-metrics">
           <div className="ls-metric-card">
@@ -596,50 +775,9 @@ function KvMemoryLabSpecimen() {
           </div>
         </div>
 
-        <div className="ls-bar-track" role="img" aria-label="单卡显存 1:1 比例切分条">
-          <div
-            ref={barWRef}
-            className="ls-bar-seg"
-            style={{ width: `${wPct.toFixed(2)}%`, background: "var(--color-weight)" }}
-            title="常驻权重"
-          >
-            {wPct > 12 ? "权重" : ""}
-          </div>
-          <div
-            ref={barActRef}
-            className="ls-bar-seg"
-            style={{ width: `${actPct.toFixed(2)}%`, background: "var(--color-token)" }}
-            title="试跑激活峰"
-          >
-            {actPct > 10 ? "激活" : ""}
-          </div>
-          <div
-            ref={barHcclRef}
-            className="ls-bar-seg"
-            style={{ width: `${hcclPct.toFixed(2)}%`, background: "var(--color-comm)" }}
-            title="HCCL/非 Torch"
-          >
-            {hcclPct > 10 ? "HCCL" : ""}
-          </div>
-          <div
-            ref={barKvRef}
-            className="ls-bar-seg"
-            style={{ width: `${kvPct.toFixed(2)}%`, background: "var(--color-kv)" }}
-            title="Paged KV 块池"
-          >
-            {kvPct > 12 ? "KV 块池" : ""}
-          </div>
-          <div
-            ref={barCutRef}
-            className="ls-bar-cut"
-            style={{ left: `${(state.gpuMemoryUtilization * 100).toFixed(1)}%` }}
-            aria-hidden="true"
-          />
-        </div>
-
         <div className="ls-cli-bar">
           <div className="ls-cli-top">
-            <span>SIMULATED CLI（复制自动附非基线注释头）</span>
+            <span>SIMULATED CLI</span>
             <button
               type="button"
               className="ls-copy-btn"
@@ -647,7 +785,7 @@ function KvMemoryLabSpecimen() {
               onClick={handleCopyCli}
             >
               {copied ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
-              <span>{copied ? "已复制（含注释）" : "复制推演命令"}</span>
+              <span>{copied ? "已复制" : "复制 CLI"}</span>
             </button>
           </div>
           <pre className="ls-cli-code">
@@ -657,6 +795,8 @@ function KvMemoryLabSpecimen() {
       </div>
     </section>
   );
+
+  return dock.project(caliperNode);
 }
 
 export interface RooflineSpecimenState {
@@ -722,6 +862,7 @@ function RooflineLabSpecimen() {
   const [copied, setCopied] = useState(false);
   const stateRef = useRef<RooflineSpecimenState>(state);
   stateRef.current = state;
+  const dock = useSpecimenDock("specimen-roofline", "Roofline 算术强度标尺");
 
   const trenchRef = useRef<HTMLElement | null>(null);
   const deviationBarRef = useRef<HTMLDivElement | null>(null);
@@ -791,14 +932,14 @@ function RooflineLabSpecimen() {
     }
   };
 
-  return (
+  const caliperNode = (
     <section
       ref={trenchRef}
-      className="ls-trench"
+      className={`ls-trench${dock.isDockedHere ? " is-in-dock" : ""}`}
       data-testid="lab-specimen-root"
       data-variant="roofline"
       data-modified={m.isModified ? "true" : "false"}
-      aria-label="Roofline 算术强度交互推演匣"
+      aria-label="Roofline 算术强度游标卡尺"
       onKeyDown={(event) => {
         if (event.key === "Escape" && m.isModified) {
           event.preventDefault();
@@ -808,15 +949,13 @@ function RooflineLabSpecimen() {
     >
       <header className="ls-head">
         <div className="ls-head-left">
-          <span className="ls-nameplate">
-            <FlaskConical size={12} aria-hidden="true" />
-            LAB SPECIMEN
+          <span className="ls-nameplate">VERNIER CALIPER · ROOFLINE</span>
+          <span className="ls-title">
+            {state.chip === "950dt" ? "昇腾 950DT" : "Atlas 800T A2"} · {state.precision}
           </span>
-          <span className="ls-title">Roofline 算术强度推演匣（物理隔离区 · 权威正文在下方保持静态只读）</span>
         </div>
         <div className="ls-controls-strip">
           <fieldset className="ls-seg" aria-label="芯片带宽标尺">
-            <span className="ls-seg-label">NPU</span>
             {(["a2", "950dt"] as const).map((chip) => (
               <button
                 key={chip}
@@ -830,7 +969,6 @@ function RooflineLabSpecimen() {
             ))}
           </fieldset>
           <fieldset className="ls-seg" aria-label="矩阵精度">
-            <span className="ls-seg-label">Prec</span>
             {(["BF16", "W8A8"] as const).map((precision) => (
               <button
                 key={precision}
@@ -843,6 +981,19 @@ function RooflineLabSpecimen() {
               </button>
             ))}
           </fieldset>
+          {dock.canDock && (
+            <button
+              type="button"
+              className="ls-dock-btn"
+              data-testid="lab-specimen-dock-btn"
+              title="停靠至右侧分屏实验台 (⌘\)"
+              onClick={dock.toggleDock}
+            >
+              <PanelRight size={12} aria-hidden="true" />
+              <span>{dock.isDockedHere ? "收回" : "Dock ↗"}</span>
+              <kbd className="wiki-kbd-chip">⌘\</kbd>
+            </button>
+          )}
         </div>
       </header>
       <div
@@ -852,7 +1003,7 @@ function RooflineLabSpecimen() {
         role="status"
         hidden={!m.isModified}
       >
-        <span>Δ 非基准推演 · 当前数值为自定义试算（非官方 v0.30.0 静态基线）</span>
+        <span>Δ 自定义推演 · 已偏离 v0.30.0 基线</span>
         <button
           type="button"
           className="ls-reset-btn"
@@ -860,64 +1011,86 @@ function RooflineLabSpecimen() {
           onClick={resetBaseline}
         >
           <RotateCcw size={11} aria-hidden="true" />
-          <span>Esc 一键复位</span>
+          <span>Esc 复位</span>
         </button>
       </div>
       <div className="ls-body">
-        <p className="ls-prose-box">
-          在 <strong>{state.chip === "950dt" ? "昇腾 950DT" : "Atlas 800T A2"}</strong> ×{" "}
-          <strong>{state.precision}</strong> 下，单击解锁（或按住 <kbd>Alt</kbd> 拖拽）批词元行数{" "}
-          <SafeScrubbableNumber
-            label="批词元行数 M"
-            probeSymbol="max_num_batched_tokens"
-            value={state.mRows}
-            baseline={ROOFLINE_SPECIMEN_BASELINE.mRows}
-            min={1}
-            max={512}
-            step={1}
-            format={(v) => `M = ${v}`}
-            onScrubLive={(mRows) => syncLiveDom({ ...stateRef.current, mRows })}
-            onCommit={(mRows) => updatePatch({ mRows })}
-            onResetAll={resetBaseline}
-          />
-          、投影维度{" "}
-          <SafeScrubbableNumber
-            label="投影维度 H"
-            probeSymbol="hidden_size"
-            value={state.hiddenDim}
-            baseline={ROOFLINE_SPECIMEN_BASELINE.hiddenDim}
-            min={2048}
-            max={8192}
-            step={1024}
-            format={(v) => `H = ${v}`}
-            onScrubLive={(hiddenDim) => syncLiveDom({ ...stateRef.current, hiddenDim })}
-            onCommit={(hiddenDim) => updatePatch({ hiddenDim })}
-            onResetAll={resetBaseline}
-          />{" "}
-          与目标上下文{" "}
-          <SafeScrubbableNumber
-            label="目标上下文长度 max_model_len"
-            probeSymbol="max_model_len"
-            value={state.kvLen}
-            baseline={ROOFLINE_SPECIMEN_BASELINE.kvLen}
-            min={512}
-            max={32768}
-            step={512}
-            format={(v) => `L = ${v.toLocaleString()}`}
-            onScrubLive={(kvLen) => syncLiveDom({ ...stateRef.current, kvLen })}
-            onCommit={(kvLen) => updatePatch({ kvLen })}
-            onResetAll={resetBaseline}
-          />
-          ，当前单层投影算术强度为{" "}
-          <output ref={proseIntensityRef} className="ls-output-val">
-            {`${m.intensity.toFixed(1)} ${m.unitLabel}`}
-          </output>
-          ，落入{" "}
-          <output ref={proseRegimeRef} className="ls-output-val">
-            {m.isComputeBound ? "算力平顶区" : "HBM 带宽斜坡区"}
-          </output>
-          。
-        </p>
+        <fieldset className="ls-scrub-strip" aria-label="直接横向拖拽调节 Roofline 参数">
+          <span className="ls-scrub-field">
+            <SafeScrubbableNumber
+              label="批词元行数 M"
+              probeSymbol="max_num_batched_tokens"
+              value={state.mRows}
+              baseline={ROOFLINE_SPECIMEN_BASELINE.mRows}
+              min={1}
+              max={512}
+              step={1}
+              format={(v) => `M = ${v}`}
+              onScrubLive={(mRows) => syncLiveDom({ ...stateRef.current, mRows })}
+              onCommit={(mRows) => updatePatch({ mRows })}
+              onResetAll={resetBaseline}
+            />
+            <span className="ls-scrub-meta">tokens/step</span>
+          </span>
+          <span className="ls-scrub-field">
+            <SafeScrubbableNumber
+              label="投影维度 H"
+              probeSymbol="hidden_size"
+              value={state.hiddenDim}
+              baseline={ROOFLINE_SPECIMEN_BASELINE.hiddenDim}
+              min={2048}
+              max={8192}
+              step={1024}
+              format={(v) => `H = ${v}`}
+              onScrubLive={(hiddenDim) => syncLiveDom({ ...stateRef.current, hiddenDim })}
+              onCommit={(hiddenDim) => updatePatch({ hiddenDim })}
+              onResetAll={resetBaseline}
+            />
+            <span className="ls-scrub-meta">hidden</span>
+          </span>
+          <span className="ls-scrub-field">
+            <SafeScrubbableNumber
+              label="目标上下文长度 max_model_len"
+              probeSymbol="max_model_len"
+              value={state.kvLen}
+              baseline={ROOFLINE_SPECIMEN_BASELINE.kvLen}
+              min={512}
+              max={32768}
+              step={512}
+              format={(v) => `L = ${v.toLocaleString()}`}
+              onScrubLive={(kvLen) => syncLiveDom({ ...stateRef.current, kvLen })}
+              onCommit={(kvLen) => updatePatch({ kvLen })}
+              onResetAll={resetBaseline}
+            />
+            <span className="ls-scrub-meta">
+              → I{" "}
+              <output
+                ref={proseIntensityRef}
+                className="ls-output-val"
+              >{`${m.intensity.toFixed(1)} ${m.unitLabel}`}</output>
+              {" · "}
+              <output ref={proseRegimeRef} className="ls-output-val">
+                {m.isComputeBound ? "算力平顶区" : "HBM 带宽斜坡区"}
+              </output>
+            </span>
+          </span>
+        </fieldset>
+        <div className="ls-bar-track" role="img" aria-label="HBM 搬运中权重与激活流量比例条">
+          <div
+            ref={barWRef}
+            className="ls-bar-seg"
+            style={{ width: `${m.weightSharePct.toFixed(2)}%`, background: "var(--color-weight)" }}
+          >
+            {m.weightSharePct > 18 ? "权重搬运" : ""}
+          </div>
+          <div
+            ref={barActRef}
+            className="ls-bar-seg"
+            style={{ width: `${m.actSharePct.toFixed(2)}%`, background: "var(--color-token)" }}
+          >
+            {m.actSharePct > 14 ? "激活" : ""}
+          </div>
+        </div>
         <div className="ls-metrics">
           <div className="ls-metric-card">
             <span className="ls-metric-label">单步算术强度 I</span>
@@ -951,25 +1124,9 @@ function RooflineLabSpecimen() {
             </span>
           </div>
         </div>
-        <div className="ls-bar-track" role="img" aria-label="HBM 搬运中权重与激活流量比例条">
-          <div
-            ref={barWRef}
-            className="ls-bar-seg"
-            style={{ width: `${m.weightSharePct.toFixed(2)}%`, background: "var(--color-weight)" }}
-          >
-            {m.weightSharePct > 18 ? "权重搬运" : ""}
-          </div>
-          <div
-            ref={barActRef}
-            className="ls-bar-seg"
-            style={{ width: `${m.actSharePct.toFixed(2)}%`, background: "var(--color-token)" }}
-          >
-            {m.actSharePct > 14 ? "激活" : ""}
-          </div>
-        </div>
         <div className="ls-cli-bar">
           <div className="ls-cli-top">
-            <span>SIMULATED CLI（复制自动附非基线注释头）</span>
+            <span>SIMULATED CLI</span>
             <button
               type="button"
               className="ls-copy-btn"
@@ -977,7 +1134,7 @@ function RooflineLabSpecimen() {
               onClick={handleCopyCli}
             >
               {copied ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
-              <span>{copied ? "已复制（含注释）" : "复制推演命令"}</span>
+              <span>{copied ? "已复制" : "复制 CLI"}</span>
             </button>
           </div>
           <pre className="ls-cli-code">
@@ -987,6 +1144,8 @@ function RooflineLabSpecimen() {
       </div>
     </section>
   );
+
+  return dock.project(caliperNode);
 }
 
 export interface PagedSpecimenState {
@@ -1059,6 +1218,7 @@ function PagedAttentionLabSpecimen() {
   const [copied, setCopied] = useState(false);
   const stateRef = useRef<PagedSpecimenState>(state);
   stateRef.current = state;
+  const dock = useSpecimenDock("specimen-paged-attention", "PagedAttention 块表标尺");
 
   const trenchRef = useRef<HTMLElement | null>(null);
   const deviationBarRef = useRef<HTMLDivElement | null>(null);
@@ -1120,14 +1280,14 @@ function PagedAttentionLabSpecimen() {
     }
   };
 
-  return (
+  const caliperNode = (
     <section
       ref={trenchRef}
-      className="ls-trench"
+      className={`ls-trench${dock.isDockedHere ? " is-in-dock" : ""}`}
       data-testid="lab-specimen-root"
       data-variant="paged-attention"
       data-modified={m.isModified ? "true" : "false"}
-      aria-label="PagedAttention 物理块表与内部碎片交互推演匣"
+      aria-label="PagedAttention 物理块表游标卡尺"
       onKeyDown={(event) => {
         if (event.key === "Escape" && m.isModified) {
           event.preventDefault();
@@ -1137,13 +1297,8 @@ function PagedAttentionLabSpecimen() {
     >
       <header className="ls-head">
         <div className="ls-head-left">
-          <span className="ls-nameplate">
-            <FlaskConical size={12} aria-hidden="true" />
-            LAB SPECIMEN
-          </span>
-          <span className="ls-title">
-            PagedAttention 物理块表推演匣（物理隔离区 · 权威正文在下方保持静态只读）
-          </span>
+          <span className="ls-nameplate">VERNIER CALIPER · PAGED BLOCKS</span>
+          <span className="ls-title">Qwen3-8B (BF16) · block_size={state.blockSize}</span>
         </div>
         <div className="ls-controls-strip">
           <fieldset className="ls-seg" aria-label="物理块大小 block_size">
@@ -1161,7 +1316,6 @@ function PagedAttentionLabSpecimen() {
             ))}
           </fieldset>
           <fieldset className="ls-seg" aria-label="前缀缓存开关">
-            <span className="ls-seg-label">Prefix</span>
             {([true, false] as const).map((enablePrefixCaching) => (
               <button
                 key={String(enablePrefixCaching)}
@@ -1174,6 +1328,19 @@ function PagedAttentionLabSpecimen() {
               </button>
             ))}
           </fieldset>
+          {dock.canDock && (
+            <button
+              type="button"
+              className="ls-dock-btn"
+              data-testid="lab-specimen-dock-btn"
+              title="停靠至右侧分屏实验台 (⌘\)"
+              onClick={dock.toggleDock}
+            >
+              <PanelRight size={12} aria-hidden="true" />
+              <span>{dock.isDockedHere ? "收回" : "Dock ↗"}</span>
+              <kbd className="wiki-kbd-chip">⌘\</kbd>
+            </button>
+          )}
         </div>
       </header>
       <div
@@ -1183,7 +1350,7 @@ function PagedAttentionLabSpecimen() {
         role="status"
         hidden={!m.isModified}
       >
-        <span>Δ 非基准推演 · 当前数值为自定义试算（非官方 v0.30.0 静态基线）</span>
+        <span>Δ 自定义推演 · 已偏离 v0.30.0 基线</span>
         <button
           type="button"
           className="ls-reset-btn"
@@ -1191,64 +1358,94 @@ function PagedAttentionLabSpecimen() {
           onClick={resetBaseline}
         >
           <RotateCcw size={11} aria-hidden="true" />
-          <span>Esc 一键复位</span>
+          <span>Esc 复位</span>
         </button>
       </div>
       <div className="ls-body">
-        <p className="ls-prose-box">
-          以 <strong>Qwen3-8B (BF16)</strong> × <code>block_size={state.blockSize}</code>{" "}
-          核算，单击解锁（或按住 <kbd>Alt</kbd> 拖拽）并发请求{" "}
-          <SafeScrubbableNumber
-            label="并发请求数 max_num_seqs"
-            probeSymbol="max_num_seqs"
-            value={state.numSeqs}
-            baseline={PAGED_SPECIMEN_BASELINE.numSeqs}
-            min={1}
-            max={256}
-            step={1}
-            format={(v) => `N = ${v}`}
-            onScrubLive={(numSeqs) => syncLiveDom({ ...stateRef.current, numSeqs })}
-            onCommit={(numSeqs) => updatePatch({ numSeqs })}
-            onResetAll={resetBaseline}
-          />
-          、平均序列长度{" "}
-          <SafeScrubbableNumber
-            label="平均序列长度"
-            probeSymbol="max_model_len"
-            value={state.seqLen}
-            baseline={PAGED_SPECIMEN_BASELINE.seqLen}
-            min={256}
-            max={16384}
-            step={64}
-            format={(v) => `L = ${v.toLocaleString()}`}
-            onScrubLive={(seqLen) => syncLiveDom({ ...stateRef.current, seqLen })}
-            onCommit={(seqLen) => updatePatch({ seqLen })}
-            onResetAll={resetBaseline}
-          />{" "}
-          与公共前缀{" "}
-          <SafeScrubbableNumber
-            label="公共系统前缀长度"
-            probeSymbol="enable_prefix_caching"
-            value={state.sharedPrefix}
-            baseline={PAGED_SPECIMEN_BASELINE.sharedPrefix}
-            min={0}
-            max={4096}
-            step={128}
-            format={(v) => `P = ${v.toLocaleString()}`}
-            onScrubLive={(sharedPrefix) => syncLiveDom({ ...stateRef.current, sharedPrefix })}
-            onCommit={(sharedPrefix) => updatePatch({ sharedPrefix })}
-            onResetAll={resetBaseline}
-          />
-          ，实际仅占{" "}
-          <output ref={proseBlocksRef} className="ls-output-val">
-            {`${m.physicalBlocks.toLocaleString()} 块`}
-          </output>
-          ，单条请求内部尾块浪费严格收敛在{" "}
-          <output ref={proseWasteRef} className="ls-output-val">
-            {`${m.tailWasteTokensPerSeq} tok`}
-          </output>
-          （&lt; 1 块）。
-        </p>
+        <fieldset className="ls-scrub-strip" aria-label="直接横向拖拽调节 PagedAttention 参数">
+          <span className="ls-scrub-field">
+            <SafeScrubbableNumber
+              label="并发请求数 max_num_seqs"
+              probeSymbol="max_num_seqs"
+              value={state.numSeqs}
+              baseline={PAGED_SPECIMEN_BASELINE.numSeqs}
+              min={1}
+              max={256}
+              step={1}
+              format={(v) => `N = ${v}`}
+              onScrubLive={(numSeqs) => syncLiveDom({ ...stateRef.current, numSeqs })}
+              onCommit={(numSeqs) => updatePatch({ numSeqs })}
+              onResetAll={resetBaseline}
+            />
+            <span className="ls-scrub-meta">seqs</span>
+          </span>
+          <span className="ls-scrub-field">
+            <SafeScrubbableNumber
+              label="平均序列长度"
+              probeSymbol="max_model_len"
+              value={state.seqLen}
+              baseline={PAGED_SPECIMEN_BASELINE.seqLen}
+              min={256}
+              max={16384}
+              step={64}
+              format={(v) => `L = ${v.toLocaleString()}`}
+              onScrubLive={(seqLen) => syncLiveDom({ ...stateRef.current, seqLen })}
+              onCommit={(seqLen) => updatePatch({ seqLen })}
+              onResetAll={resetBaseline}
+            />
+            <span className="ls-scrub-meta">avg tok</span>
+          </span>
+          <span className="ls-scrub-field">
+            <SafeScrubbableNumber
+              label="公共系统前缀长度"
+              probeSymbol="enable_prefix_caching"
+              value={state.sharedPrefix}
+              baseline={PAGED_SPECIMEN_BASELINE.sharedPrefix}
+              min={0}
+              max={4096}
+              step={128}
+              format={(v) => `P = ${v.toLocaleString()}`}
+              onScrubLive={(sharedPrefix) => syncLiveDom({ ...stateRef.current, sharedPrefix })}
+              onCommit={(sharedPrefix) => updatePatch({ sharedPrefix })}
+              onResetAll={resetBaseline}
+            />
+            <span className="ls-scrub-meta">
+              →{" "}
+              <output
+                ref={proseBlocksRef}
+                className="ls-output-val"
+              >{`${m.physicalBlocks.toLocaleString()} 块`}</output>
+              {" · 尾块余 "}
+              <output
+                ref={proseWasteRef}
+                className="ls-output-val"
+              >{`${m.tailWasteTokensPerSeq} tok`}</output>
+            </span>
+          </span>
+        </fieldset>
+        <div className="ls-bar-track" role="img" aria-label="物理块池中共享前缀、私有有效块与尾块碎片比例条">
+          <div
+            ref={barSharedRef}
+            className="ls-bar-seg"
+            style={{ width: `${m.sharedBarPct.toFixed(2)}%`, background: "var(--color-token)" }}
+          >
+            {m.sharedBarPct > 12 ? "共享前缀" : ""}
+          </div>
+          <div
+            ref={barActiveRef}
+            className="ls-bar-seg"
+            style={{ width: `${m.activeBarPct.toFixed(2)}%`, background: "var(--color-kv)" }}
+          >
+            {m.activeBarPct > 18 ? "私有有效 KV 块" : ""}
+          </div>
+          <div
+            ref={barWasteRef}
+            className="ls-bar-seg"
+            style={{ width: `${m.wasteBarPct.toFixed(2)}%`, background: "var(--color-weight)" }}
+          >
+            {m.wasteBarPct > 12 ? "尾碎片" : ""}
+          </div>
+        </div>
         <div className="ls-metrics">
           <div className="ls-metric-card">
             <span className="ls-metric-label">实际占用物理块</span>
@@ -1278,32 +1475,9 @@ function PagedAttentionLabSpecimen() {
             </span>
           </div>
         </div>
-        <div className="ls-bar-track" role="img" aria-label="物理块池中共享前缀、私有有效块与尾块碎片比例条">
-          <div
-            ref={barSharedRef}
-            className="ls-bar-seg"
-            style={{ width: `${m.sharedBarPct.toFixed(2)}%`, background: "var(--color-token)" }}
-          >
-            {m.sharedBarPct > 12 ? "共享前缀" : ""}
-          </div>
-          <div
-            ref={barActiveRef}
-            className="ls-bar-seg"
-            style={{ width: `${m.activeBarPct.toFixed(2)}%`, background: "var(--color-kv)" }}
-          >
-            {m.activeBarPct > 18 ? "私有有效 KV 块" : ""}
-          </div>
-          <div
-            ref={barWasteRef}
-            className="ls-bar-seg"
-            style={{ width: `${m.wasteBarPct.toFixed(2)}%`, background: "var(--color-weight)" }}
-          >
-            {m.wasteBarPct > 12 ? "尾碎片" : ""}
-          </div>
-        </div>
         <div className="ls-cli-bar">
           <div className="ls-cli-top">
-            <span>SIMULATED CLI（复制自动附非基线注释头）</span>
+            <span>SIMULATED CLI</span>
             <button
               type="button"
               className="ls-copy-btn"
@@ -1311,7 +1485,7 @@ function PagedAttentionLabSpecimen() {
               onClick={handleCopyCli}
             >
               {copied ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
-              <span>{copied ? "已复制（含注释）" : "复制推演命令"}</span>
+              <span>{copied ? "已复制" : "复制 CLI"}</span>
             </button>
           </div>
           <pre className="ls-cli-code">
@@ -1321,6 +1495,8 @@ function PagedAttentionLabSpecimen() {
       </div>
     </section>
   );
+
+  return dock.project(caliperNode);
 }
 
 export function LabSpecimen({
@@ -1330,5 +1506,5 @@ export function LabSpecimen({
 }) {
   if (variant === "roofline") return <RooflineLabSpecimen />;
   if (variant === "paged-attention") return <PagedAttentionLabSpecimen />;
-  return <KvMemoryLabSpecimen />;
+  return <KvMemoryLabSpecimen key={variant} mode={variant} />;
 }

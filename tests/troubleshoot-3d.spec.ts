@@ -1,8 +1,14 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, type Locator, test } from "@playwright/test";
 
 const SHOT_DIR = process.env.TROUBLESHOOT_SHOT_DIR || "test-results/troubleshoot-3d-shots";
+
+async function ensureDetailsOpen(details: Locator) {
+  if ((await details.getAttribute("open")) === null) {
+    await details.locator(":scope > summary").click();
+  }
+}
 
 test.describe("Troubleshoot Workbench 3D Hardware Fault Replay", () => {
   test("replays Rank 3 OOM -> Rank 0/1/2 cascade on A2, links back to log lines, clears on pure EI0006, and fits mobile viewport", async ({
@@ -71,7 +77,8 @@ test.describe("Troubleshoot Workbench 3D Hardware Fault Replay", () => {
     await page.waitForTimeout(250);
     await stage.screenshot({ path: join(SHOT_DIR, "03-stage4-cascade-complete.png") });
 
-    // 4. Click Rank 1 card button -> opens collateral <details> and highlights L6
+    // 4. Expand slots drawer & click Rank 1 card button -> opens collateral <details> and highlights L6
+    await ensureDetailsOpen(page.getByTestId("troubleshoot-3d-slots-drawer"));
     await page.getByTestId("troubleshoot-3d-slot-1").click();
     const details = page.getByTestId("troubleshoot-collateral-details");
     await expect(details).toHaveJSProperty("open", true);
@@ -79,10 +86,8 @@ test.describe("Troubleshoot Workbench 3D Hardware Fault Replay", () => {
     await expect(line6).toHaveAttribute("data-highlighted", "true");
 
     // 5. Switch to pure EI0006 timeout fixture -> clears root-cause highlight
-    const fixturesDrawer = page.getByTestId("troubleshoot-all-fixtures-drawer");
-    if ((await fixturesDrawer.getAttribute("open")) === null) {
-      await fixturesDrawer.locator(":scope > summary").click();
-    }
+    await ensureDetailsOpen(page.getByTestId("troubleshoot-intake-drawer"));
+    await ensureDetailsOpen(page.getByTestId("troubleshoot-all-fixtures-drawer"));
     await page.getByTestId("troubleshoot-fixture-pure-hccl-timeout-no-primary").click();
     await expect(page.getByTestId("troubleshoot-3d-slot-0")).toHaveAttribute(
       "data-slot-state",
@@ -188,6 +193,7 @@ test.describe("Troubleshoot Workbench 3D Hardware Fault Replay", () => {
     await expect(stage).toHaveAttribute("data-scene-ready", "webgl-fallback");
     await expect(page.getByTestId("troubleshoot-3d-webgl-fallback")).toBeVisible();
 
+    await ensureDetailsOpen(page.getByTestId("troubleshoot-intake-drawer"));
     const logInput = page.getByTestId("troubleshoot-log-input");
     await logInput.fill(
       [
@@ -199,6 +205,7 @@ test.describe("Troubleshoot Workbench 3D Hardware Fault Replay", () => {
     await expect(stage).toHaveAttribute("data-mapping-mode", "single-node-mapped");
     await expect(page.getByTestId("troubleshoot-3d-slot-0")).toHaveAttribute("data-slot-state", "idle");
     await expect(page.getByTestId("troubleshoot-3d-slot-4")).toHaveAttribute("data-slot-state", "root-cause");
+    await ensureDetailsOpen(page.getByTestId("troubleshoot-3d-slots-drawer"));
     await page.getByTestId("troubleshoot-3d-slot-4").click();
     await expect(page.locator('[data-evidence-line="2"]')).toHaveAttribute("data-highlighted", "true");
   });

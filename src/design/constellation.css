@@ -1,0 +1,943 @@
+/**
+ * Knowledge Constellation Galaxy Observatory (Silicon Monograph × Optical Astronomical Atlas).
+ * Imported exclusively by WikiCausalGraphView.tsx.
+ * Full-viewport unbound observatory shell, floating 44px frosted-glass command bar,
+ * soft radial nebula clouds, zero-ellipsis haloed LOD labels, and dual-theme porcelain/basalt optics.
+ */
+
+/* ---------- 1. Full-Viewport Unbound Shell Override ---------- */
+@media (min-width: 1025px) {
+  .wiki-shell:has([data-constellation-immersive="true"]) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .wiki-shell:has([data-constellation-immersive="true"]) > .reader-directory {
+    display: none;
+  }
+  .wiki-shell:not(.is-panel-closed):has([data-constellation-immersive="true"]) {
+    padding-right: var(--reader-assistant-size, 420px);
+  }
+}
+
+.wiki-main:has([data-constellation-immersive="true"]) {
+  padding: 0;
+  max-width: none;
+  width: 100%;
+}
+
+/* ---------- 2. Observatory Root & Stage Containers ---------- */
+.constellation-observatory {
+  position: relative;
+  width: 100%;
+  min-height: calc(100dvh - var(--header-height, 44px));
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  display: flex;
+  flex-direction: column;
+}
+
+.constellation-observatory[data-active-mode="all"] {
+  height: calc(100dvh - var(--header-height, 44px));
+  min-height: 580px;
+  overflow: hidden;
+}
+
+/* Subtle astronomical optical depth vignette on canvas (0 hard boxes) */
+.constellation-canvas-host {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  overflow: hidden;
+  background:
+    radial-gradient(
+      64% 58% at 50% 48%,
+      color-mix(in srgb, var(--color-kv) 3.5%, transparent),
+      transparent 72%
+    ),
+    var(--color-canvas);
+}
+
+:root[data-theme="basalt"] .constellation-canvas-host {
+  background:
+    radial-gradient(58% 54% at 50% 46%, color-mix(in srgb, var(--color-kv) 7%, transparent), transparent 72%),
+    radial-gradient(
+      42% 38% at 22% 28%,
+      color-mix(in srgb, var(--color-token) 4.5%, transparent),
+      transparent 70%
+    ),
+    radial-gradient(
+      42% 38% at 78% 72%,
+      color-mix(in srgb, var(--color-accent) 4%, transparent),
+      transparent 70%
+    ),
+    var(--color-canvas);
+}
+
+.constellation-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.constellation-stage.is-compact {
+  height: 292px;
+  border-bottom: 1px solid var(--color-line);
+  background:
+    radial-gradient(58% 72% at 50% 50%, color-mix(in srgb, var(--color-kv) 4%, transparent), transparent 75%),
+    var(--color-canvas);
+}
+
+.constellation-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+
+.constellation-stage.is-panning .constellation-svg,
+.constellation-stage.is-dragging-node .constellation-svg {
+  cursor: grabbing;
+}
+
+/* ---------- 3. SVG Celestial Optics (Nebulae, Filaments, Stars, Halos) ---------- */
+.constellation-nebula-cloud {
+  opacity: 0.068;
+  pointer-events: none;
+  transition: opacity 220ms ease;
+}
+
+:root[data-theme="basalt"] .constellation-nebula-cloud {
+  opacity: 0.115;
+}
+
+.constellation-nebula-group.is-selected .constellation-nebula-cloud {
+  opacity: 0.115;
+}
+
+:root[data-theme="basalt"] .constellation-nebula-group.is-selected .constellation-nebula-cloud {
+  opacity: 0.165;
+}
+
+.constellation-nebula-group.is-dimmed .constellation-nebula-cloud {
+  opacity: 0.022;
+}
+
+.constellation-nebula-watermark {
+  font-family: var(--font-sans);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  fill: var(--color-ink-faint);
+  opacity: 0.72;
+  pointer-events: none;
+  paint-order: stroke fill;
+  stroke: var(--color-canvas);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+  transition:
+    fill 160ms ease,
+    opacity 160ms ease;
+}
+
+.constellation-nebula-watermark:hover,
+.constellation-nebula-group.is-selected .constellation-nebula-watermark {
+  fill: var(--color-ink-2);
+  opacity: 1;
+}
+
+.constellation-nebula-group.is-dimmed .constellation-nebula-watermark {
+  opacity: 0.34;
+}
+
+.constellation-ambient-web {
+  opacity: 0.105;
+  pointer-events: none;
+  transition: opacity 180ms ease;
+}
+
+:root[data-theme="basalt"] .constellation-ambient-web {
+  opacity: 0.135;
+}
+
+.constellation-ambient-web.is-dimmed {
+  opacity: 0.032;
+}
+
+:root[data-theme="basalt"] .constellation-ambient-web.is-dimmed {
+  opacity: 0.04;
+}
+
+.constellation-star-node {
+  cursor: pointer;
+  transition: opacity 150ms ease;
+  outline: none;
+}
+
+.constellation-star-node:focus-visible circle:nth-of-type(2) {
+  stroke: var(--color-accent);
+  stroke-width: 2;
+}
+
+.constellation-star-label {
+  font-family: var(--font-sans);
+  font-weight: 500;
+  fill: var(--color-ink-2);
+  paint-order: stroke fill;
+  stroke: var(--color-canvas);
+  stroke-width: 3.5px;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+.constellation-star-label.is-neighbor {
+  font-weight: 600;
+  fill: var(--color-ink);
+}
+
+.constellation-star-label.is-active {
+  font-weight: 700;
+  fill: var(--color-ink);
+  stroke-width: 4.2px;
+}
+
+/* ---------- 4. Unified Floating 44px Frosted-Glass Command Bar ---------- */
+.constellation-topbar {
+  position: relative;
+  z-index: 16;
+  height: 44px;
+  padding: 0 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid var(--color-line);
+  background: var(--color-glass, color-mix(in srgb, var(--color-surface) 86%, transparent));
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: var(--inset-elevated, none);
+  flex-shrink: 0;
+}
+
+.constellation-observatory[data-active-mode="all"] .constellation-topbar {
+  position: absolute;
+  top: 12px;
+  left: 14px;
+  right: 14px;
+  height: 44px;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 10px;
+  box-shadow:
+    var(--inset-elevated, inset 0 1px 0 rgba(255, 255, 255, 0.35)),
+    0 8px 28px rgba(15, 17, 23, 0.08);
+}
+
+:root[data-theme="basalt"] .constellation-observatory[data-active-mode="all"] .constellation-topbar {
+  box-shadow:
+    var(--inset-elevated, inset 0 1px 0 rgba(255, 255, 255, 0.08)),
+    0 12px 32px rgba(0, 0, 0, 0.42);
+}
+
+.constellation-observatory:not([data-active-mode="all"]) .constellation-topbar {
+  position: sticky;
+  top: var(--header-height, 44px);
+}
+
+.constellation-topbar-left,
+.constellation-topbar-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-shrink: 0;
+}
+
+.constellation-back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  color: var(--color-ink-muted);
+  font: 500 12px / 1 var(--font-sans);
+  text-decoration: none;
+  white-space: nowrap;
+  transition:
+    color 140ms ease,
+    background 140ms ease,
+    border-color 140ms ease;
+}
+
+.constellation-back-link:hover {
+  color: var(--color-ink);
+  background: var(--color-surface-sunken);
+  border-color: var(--color-line);
+}
+
+.constellation-title-sep {
+  width: 1px;
+  height: 16px;
+  background: var(--color-line-strong);
+  flex-shrink: 0;
+}
+
+.constellation-heading {
+  margin: 0;
+  font: 650 13.5px / 1 var(--font-sans);
+  color: var(--color-ink);
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.constellation-stats-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--color-line);
+  background: var(--color-surface-sunken);
+  color: var(--color-ink-muted);
+  font: 500 11px / 1 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.constellation-stats-badge strong {
+  color: var(--color-ink);
+  font-weight: 600;
+}
+
+/* Center Segmented Mode Switch */
+.constellation-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  margin: 0;
+  border: 1px solid var(--color-line);
+  border-radius: 7px;
+  background: var(--color-surface-sunken);
+  flex-shrink: 0;
+}
+
+.constellation-mode-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--color-ink-muted);
+  font: 500 12px / 1 var(--font-sans);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background 140ms ease,
+    color 140ms ease,
+    border-color 140ms ease,
+    box-shadow 140ms ease;
+}
+
+.constellation-mode-btn:hover {
+  color: var(--color-ink);
+}
+
+.constellation-mode-btn.is-active {
+  background: var(--tab-active-bg, var(--color-ink));
+  color: var(--tab-active-ink, var(--color-ink-inverse));
+  border-color: var(--tab-active-border, transparent);
+  box-shadow: var(--tab-active-shadow, 0 1px 2px rgba(0, 0, 0, 0.12));
+  font-weight: 600;
+}
+
+/* Inline Search Capsule (fixes wrapped <Search /> icon permanently) */
+.constellation-search-wrap {
+  position: relative;
+}
+
+.constellation-search-box {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 6px;
+  height: 28px;
+  width: 196px;
+  padding: 0 8px;
+  border: 1px solid var(--color-line);
+  border-radius: 6px;
+  background: var(--color-surface-sunken);
+  color: var(--color-ink-muted);
+  transition:
+    border-color 140ms ease,
+    width 180ms ease,
+    background 140ms ease;
+}
+
+.constellation-search-box:focus-within {
+  width: 236px;
+  border-color: var(--color-line-strong);
+  background: var(--color-surface-elevated);
+  color: var(--color-ink);
+}
+
+.constellation-search-icon {
+  flex: 0 0 auto;
+  display: block;
+  color: var(--color-ink-faint);
+}
+
+.constellation-search-box input {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  background: transparent;
+  color: var(--color-ink);
+  font: 400 12px / 1 var(--font-sans);
+  outline: none;
+}
+
+.constellation-search-box input::placeholder {
+  color: var(--color-ink-faint);
+}
+
+.constellation-search-clear {
+  appearance: none;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--color-ink-muted);
+  cursor: pointer;
+}
+
+.constellation-search-clear:hover {
+  color: var(--color-ink);
+  background: var(--color-line);
+}
+
+/* Live Search Quick-Jump Dropdown inside Galaxy Mode */
+.constellation-search-dropdown {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  width: 310px;
+  max-height: 300px;
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 10px;
+  background: var(--color-surface-floating, var(--color-surface-elevated));
+  box-shadow:
+    var(--inset-elevated, none),
+    0 14px 36px rgba(0, 0, 0, 0.22);
+  z-index: 30;
+}
+
+.constellation-search-hit {
+  appearance: none;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-ink);
+  font: 500 12px / 1.3 var(--font-sans);
+  text-align: left;
+  cursor: pointer;
+}
+
+.constellation-search-hit:hover,
+.constellation-search-hit.is-active {
+  background: var(--color-surface-sunken);
+  border-color: var(--color-line);
+}
+
+.constellation-search-hit-meta {
+  font: 500 10.5px / 1 var(--font-mono);
+  color: var(--color-ink-faint);
+  white-space: nowrap;
+}
+
+/* Zoom & Reset Group */
+.constellation-zoom-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  margin: 0;
+  border: 1px solid var(--color-line);
+  border-radius: 6px;
+  background: var(--color-surface-sunken);
+}
+
+.constellation-icon-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 24px;
+  min-width: 24px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--color-ink-muted);
+  font: 500 11.5px / 1 var(--font-sans);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background 120ms ease,
+    color 120ms ease;
+}
+
+.constellation-icon-btn:hover {
+  background: var(--color-surface-elevated);
+  color: var(--color-ink);
+}
+
+/* ---------- 5. Floating Bottom-Left 6-Nebula Filter & Edge Legend Bar ---------- */
+.constellation-nebula-bar {
+  position: absolute;
+  left: 14px;
+  bottom: 14px;
+  z-index: 14;
+  max-width: calc(100% - 384px);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 7px 10px;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 10px;
+  background: var(--color-glass, color-mix(in srgb, var(--color-surface) 86%, transparent));
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow:
+    var(--inset-elevated, none),
+    0 8px 24px rgba(15, 17, 23, 0.08);
+}
+
+:root[data-theme="basalt"] .constellation-nebula-bar {
+  box-shadow:
+    var(--inset-elevated, inset 0 1px 0 rgba(255, 255, 255, 0.08)),
+    0 12px 28px rgba(0, 0, 0, 0.42);
+}
+
+.constellation-nebula-chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.constellation-nebula-chip {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--color-ink-2);
+  font: 500 11.5px / 1 var(--font-sans);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease;
+}
+
+.constellation-nebula-chip:hover {
+  background: var(--color-surface-sunken);
+  border-color: var(--color-line);
+  color: var(--color-ink);
+}
+
+.constellation-nebula-chip.is-active {
+  background: var(--tab-active-bg, var(--color-surface-elevated));
+  color: var(--tab-active-ink, var(--color-ink));
+  border-color: var(--tab-active-border, var(--color-line-strong));
+  box-shadow: var(--tab-active-shadow, none);
+  font-weight: 600;
+}
+
+.constellation-nebula-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.constellation-nebula-count {
+  font: 500 10.5px / 1 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  opacity: 0.72;
+}
+
+.constellation-legend-sep {
+  width: 1px;
+  height: 14px;
+  background: var(--color-line-strong);
+}
+
+.constellation-edge-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font: 500 11px / 1 var(--font-sans);
+  color: var(--color-ink-muted);
+  white-space: nowrap;
+}
+
+.constellation-edge-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.constellation-edge-legend-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.constellation-edge-legend-item.is-up .constellation-edge-legend-dot {
+  background: var(--color-kv);
+}
+
+.constellation-edge-legend-item.is-down .constellation-edge-legend-dot {
+  background: var(--color-token);
+}
+
+.constellation-edge-legend-item.is-conflict .constellation-edge-legend-dot {
+  background: var(--color-accent);
+}
+
+/* ---------- 6. Floating Bottom-Right Frosted-Glass Specimen Card (340px) ---------- */
+.constellation-specimen-card {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  z-index: 15;
+  width: 340px;
+  max-height: calc(100% - 86px);
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 12px;
+  background: var(--color-glass, color-mix(in srgb, var(--color-surface-elevated) 90%, transparent));
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow:
+    var(--inset-elevated, none),
+    0 12px 34px rgba(15, 17, 23, 0.12);
+  overflow: hidden;
+}
+
+:root[data-theme="basalt"] .constellation-specimen-card {
+  box-shadow:
+    var(--inset-elevated, inset 0 1px 0 rgba(255, 255, 255, 0.08)),
+    0 16px 40px rgba(0, 0, 0, 0.48);
+}
+
+.constellation-specimen-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 14px 8px;
+}
+
+.constellation-specimen-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.constellation-specimen-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.constellation-specimen-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 4px;
+  border: 1px solid var(--color-line);
+  background: var(--color-surface-sunken);
+  color: var(--color-ink-muted);
+  font: 500 10.5px / 1 var(--font-mono);
+}
+
+.constellation-specimen-badge.is-core {
+  border-color: color-mix(in srgb, var(--color-accent) 42%, var(--color-line));
+  color: var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent) 9%, var(--color-surface));
+  font-weight: 600;
+}
+
+.constellation-specimen-body {
+  padding: 0 14px 12px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.constellation-specimen-title {
+  margin: 0;
+  font: 650 15px / 1.35 var(--font-sans);
+  color: var(--color-ink);
+  overflow-wrap: anywhere;
+}
+
+.constellation-specimen-summary {
+  margin: 0;
+  font: 400 12.5px / 1.55 var(--font-sans);
+  color: var(--color-ink-2);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.constellation-neighbor-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.constellation-neighbor-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font: 600 11px / 1 var(--font-sans);
+  color: var(--color-ink-muted);
+}
+
+.constellation-neighbor-heading.is-up {
+  color: var(--color-kv);
+}
+
+.constellation-neighbor-heading.is-down {
+  color: var(--color-token);
+}
+
+.constellation-neighbor-heading.is-conflict {
+  color: var(--color-accent);
+}
+
+.constellation-neighbor-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.constellation-neighbor-chip {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 4px 8px;
+  border: 1px solid var(--color-line);
+  border-radius: 5px;
+  background: var(--color-surface);
+  color: var(--color-ink-2);
+  font: 500 11.5px / 1.25 var(--font-sans);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 120ms ease,
+    background 120ms ease,
+    color 120ms ease;
+}
+
+.constellation-neighbor-chip:hover {
+  border-color: var(--color-line-strong);
+  background: var(--color-surface-elevated);
+  color: var(--color-ink);
+}
+
+.constellation-neighbor-chip.is-up {
+  border-left: 2px solid var(--color-kv);
+}
+
+.constellation-neighbor-chip.is-down {
+  border-left: 2px solid var(--color-token);
+}
+
+.constellation-neighbor-chip.is-conflict {
+  border-left: 2px solid var(--color-accent);
+}
+
+.constellation-specimen-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--color-line);
+  background: color-mix(in srgb, var(--color-surface-sunken) 62%, transparent);
+}
+
+.constellation-specimen-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 6px;
+  border: 1px solid var(--btn-primary-border, transparent);
+  background: var(--btn-primary-bg, var(--color-ink));
+  color: var(--btn-primary-ink, var(--color-ink-inverse));
+  box-shadow: var(--btn-primary-shadow, none);
+  font: 600 12px / 1 var(--font-sans);
+  text-decoration: none;
+  white-space: nowrap;
+  transition:
+    opacity 140ms ease,
+    background 140ms ease;
+}
+
+.constellation-specimen-cta:hover {
+  background: var(--btn-primary-hover, var(--btn-primary-bg, var(--color-ink)));
+  opacity: 0.94;
+}
+
+.constellation-specimen-reopen {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  z-index: 15;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 8px;
+  background: var(--color-glass, var(--color-surface-elevated));
+  backdrop-filter: blur(12px);
+  color: var(--color-ink);
+  font: 500 12px / 1 var(--font-sans);
+  cursor: pointer;
+}
+
+/* Floating Status Toast */
+.constellation-status-banner {
+  position: absolute;
+  top: 66px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 15;
+  margin: 0;
+  padding: 6px 12px;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 8px;
+  background: var(--color-surface-elevated);
+  color: var(--color-ink-2);
+  font: 500 12px / 1.4 var(--font-sans);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
+}
+
+/* ---------- 7. Secondary Deck for Core-26 & Params Modes ---------- */
+.constellation-mode-deck {
+  width: 100%;
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 20px 24px 64px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* ---------- 8. Responsive Breakpoints ---------- */
+@media (max-width: 1120px) {
+  .constellation-stats-badge {
+    display: none;
+  }
+  .constellation-nebula-bar {
+    max-width: calc(100% - 28px);
+  }
+}
+
+@media (max-width: 860px) {
+  .constellation-observatory[data-active-mode="all"] .constellation-topbar {
+    position: relative;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: auto;
+    padding: 8px 12px;
+    border-radius: 0;
+    border-inline: 0;
+    border-top: 0;
+    flex-wrap: wrap;
+  }
+  .constellation-search-box,
+  .constellation-search-box:focus-within {
+    width: 160px;
+  }
+  .constellation-nebula-bar {
+    position: relative;
+    left: auto;
+    bottom: auto;
+    max-width: none;
+    margin: 0 12px 8px;
+  }
+  .constellation-specimen-card {
+    position: relative;
+    right: auto;
+    bottom: auto;
+    width: auto;
+    max-height: none;
+    margin: 0 12px 12px;
+  }
+  .constellation-observatory[data-active-mode="all"] {
+    height: auto;
+    overflow: visible;
+  }
+  .constellation-observatory[data-active-mode="all"] .constellation-canvas-host {
+    height: 62vh;
+    min-height: 420px;
+  }
+}

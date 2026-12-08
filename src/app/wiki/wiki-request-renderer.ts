@@ -62,7 +62,7 @@ export async function mountRequestScene(host: HTMLDivElement, signal: AbortSigna
   });
   const { scene, renderer } = managed;
   let colors = managed.getPalette(),
-    paperHex = colors.paper || "#fbfaf6",
+    paperHex = colors.paper || "#FCFBF9",
     wireActive = colors.result || "#087f73",
     themeVersion = 0;
   const borderColor = "#6d7873",
@@ -1820,7 +1820,7 @@ export async function mountRequestScene(host: HTMLDivElement, signal: AbortSigna
   });
   managed.onTheme((nextPalette) => {
     colors = nextPalette;
-    paperHex = colors.paper || "#fbfaf6";
+    paperHex = colors.paper || "#FCFBF9";
     wireActive = colors.result || "#087f73";
     dataColors[4] = wireActive;
     themeVersion += 1;

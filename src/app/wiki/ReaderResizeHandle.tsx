@@ -144,7 +144,7 @@ export function createResizeSession({
 /** Resize the existing column without remounting the article, chat or 3D canvases. */
 export function ReaderResizeHandle({ side }: { side: "directory" | "assistant" }) {
   const handle = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(side === "directory" ? 240 : 540);
+  const [width, setWidth] = useState(side === "directory" ? 224 : 420);
   const variable = `--reader-${side}-width`;
   const storageKey = `infra-reader-${side}-width`;
   const columnSelector = side === "directory" ? ".reader-directory" : ".wiki-panel";
@@ -182,11 +182,11 @@ export function ReaderResizeHandle({ side }: { side: "directory" | "assistant" }
       return { min: 320, max: Math.max(320, vw) };
     }
     const dirEl = shell.querySelector<HTMLElement>(".reader-directory");
-    const dirW = dirEl ? dirEl.getBoundingClientRect().width : 240;
+    const dirW = dirEl ? dirEl.getBoundingClientRect().width : 224;
     const shellW = shell.clientWidth || vw;
-    // 与 knowledge-reader.css 的 --reader-assistant-size 上限一致（保留至少 480px 正文 + 双侧 62px 留白）
-    const maxDocked = Math.max(320, Math.min(1100, Math.floor(shellW - dirW - 480 - 124)));
-    return { min: 320, max: maxDocked };
+    // 与 knowledge-reader.css 的 --reader-assistant-size 上限一致（保留至少 520px 正文 + 留白）
+    const maxDocked = Math.max(340, Math.min(820, Math.floor(shellW - dirW - 560)));
+    return { min: 340, max: maxDocked };
   };
 
   const sessionRef = useRef<ReturnType<typeof createResizeSession> | null>(null);

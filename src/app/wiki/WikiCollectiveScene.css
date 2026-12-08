@@ -1,105 +1,68 @@
-.wiki-scene[data-kind="collective-communication"] .wiki-scene-layout {
-  grid-template-columns: minmax(0, 1fr) 300px;
+.wiki-scene[data-kind="collective-communication"] {
+  & .wiki-scene-canvas {
+    background: radial-gradient(
+      ellipse at 45% 30%,
+      var(--scene-paper),
+      color-mix(in oklab, var(--scene-paper) 92%, var(--scene-line))
+    );
+  }
+  & .wiki-scene-explanation {
+    background: var(--scene-surface);
+  }
+  & .wiki-scene-steps {
+    gap: 6px;
+    padding: 18px 22px;
+  }
+  & .wiki-scene-steps button {
+    flex: 0 1 auto;
+    padding: 10px 13px;
+    border: 1px solid var(--scene-line);
+    border-radius: 5px;
+    font-size: 13px;
+  }
+  & .wiki-scene-workbench[data-expanded] .wiki-scene-canvas {
+    height: calc(100vh - 230px);
+  }
 }
-.wiki-scene[data-kind="collective-communication"] .wiki-scene-canvas {
-  height: 800px;
-  background: radial-gradient(
-    ellipse at 45% 30%,
-    var(--scene-paper),
-    color-mix(in oklab, var(--scene-paper) 92%, var(--scene-line))
-  );
-}
-.wiki-scene[data-kind="collective-communication"] .wiki-scene-explanation {
-  padding: 24px 22px;
-  background: var(--scene-surface);
-}
-.wiki-scene[data-kind="collective-communication"] .wiki-scene-steps {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 18px 22px;
-}
-.wiki-collective-turns {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin: 22px 0;
-  gap: 10px;
-}
-.wiki-collective-turns button,
-.wiki-collective-rounds button {
-  padding: 7px 10px;
-  border: 1px solid var(--scene-line);
-  background: var(--scene-surface);
-  color: var(--color-reader-accent);
-  border-radius: 4px;
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-.wiki-collective-turns button:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-.wiki-collective-turns span {
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  color: var(--scene-ink);
-}
-.wiki-collective-rounds {
-  display: flex;
+:is(.wiki-collective-turns, .wiki-collective-rounds) {
   gap: 8px;
   margin-bottom: 20px;
 }
-.wiki-collective-rounds button[aria-pressed="true"] {
+.wiki-collective-turns {
+  margin-top: 22px;
+  gap: 10px;
+}
+:is(.wiki-collective-turns, .wiki-collective-rounds) button {
+  padding: 7px 10px;
+  border: 1px solid var(--scene-line);
+  border-radius: 4px;
+  background: var(--scene-surface);
+  font-size: 12px;
+}
+.wiki-collective-turns span {
+  font-size: 12px;
+}
+:is(.wiki-collective-rounds, .wiki-scene[data-kind="collective-communication"] .wiki-scene-steps)
+  button[aria-pressed="true"] {
   background: color-mix(in oklab, var(--color-reader-accent) 16%, var(--scene-surface));
   border-color: var(--color-reader-accent);
   color: var(--scene-ink);
 }
-.wiki-scene[data-kind="collective-communication"] .wiki-scene-steps button {
-  flex: 0 1 auto;
-  padding: 10px 13px;
-  border: 1px solid var(--scene-line);
-  border-radius: 5px;
-  font-size: 13px;
-}
 .wiki-scene[data-kind="collective-communication"] .wiki-scene-steps button[aria-pressed="true"] {
-  background: color-mix(in oklab, var(--color-reader-accent) 16%, var(--scene-surface));
-  border-color: var(--color-reader-accent);
   color: var(--color-reader-accent);
 }
 .wiki-collective-transfer {
-  display: grid;
   gap: 7px;
   padding: 15px 0;
-  border-bottom: 1px solid var(--scene-line);
   font-size: 13px;
 }
-.wiki-collective-transfer span,
-.wiki-collective-transfer small {
+.wiki-collective-transfer :is(span, small) {
   color: var(--scene-muted);
 }
 .wiki-collective-transfer b {
   font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-reader-accent);
-}
-.wiki-scene[data-kind="collective-communication"] .wiki-scene-workbench[data-expanded] .wiki-scene-canvas {
-  height: calc(100vh - 230px);
-}
-@media (max-width: 1200px) {
-  .wiki-scene[data-kind="collective-communication"] .wiki-scene-layout {
-    grid-template-columns: 1fr;
-  }
-  .wiki-scene[data-kind="collective-communication"] .wiki-scene-explanation {
-    border-left: 0;
-    border-top: 1px solid var(--scene-line);
-  }
 }
 @media (max-width: 650px) {
-  .wiki-scene[data-kind="collective-communication"] .wiki-scene-canvas-viewport {
-    overflow-x: auto;
-  }
   .wiki-scene[data-kind="collective-communication"] .wiki-scene-canvas {
     min-width: 650px;
   }

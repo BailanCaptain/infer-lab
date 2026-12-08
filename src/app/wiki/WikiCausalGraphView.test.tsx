@@ -7,6 +7,12 @@ import type { RegistryEntry, WikiGraphEdge } from "../../content/wiki/schema";
 import { buildToc, CORE_26_IDS } from "../../content/wiki/toc";
 import { Article } from "../pages/WikiPage";
 import {
+  buildConstellationLayout,
+  CONSTELLATION_H,
+  CONSTELLATION_W,
+  classifyConstellationSpotlight,
+} from "./causalConstellationLayout";
+import {
   computeCore26Progress,
   createReadingProgressStore,
   READING_PROGRESS_STORAGE_KEY,
@@ -19,7 +25,6 @@ import {
   resolveGraphFocus,
   resolveUrlGraphMode,
   WikiCausalGraphPanel,
-  WikiViewSwitch,
 } from "./WikiCausalGraphView";
 
 function makeEntry(
@@ -258,7 +263,8 @@ describe("WikiCausalGraphView 有向因果三栏、Core-26 进度与参数爆炸
       );
 
     const initialHtml = renderPanel();
-    expect(initialHtml).toContain("Core-26 主线已点亮 2 / 26");
+    expect(initialHtml).toContain('data-constellation-immersive="true"');
+    expect(initialHtml).toContain("Core 2/26");
     expect(initialHtml).toContain('data-testid="focus-node-kv-cache"');
     expect(initialHtml).toContain('data-testid="focus-core26-badge"');
     expect(initialHtml).toContain("K/V 由投影矩阵乘算出");
@@ -316,35 +322,6 @@ describe("WikiCausalGraphView 有向因果三栏、Core-26 进度与参数爆炸
     expect(articleHtml).toContain('data-testid="article-open-graph"');
     expect(articleHtml).toContain('href="/wiki?view=graph&amp;focus=acl-graph"');
 
-    const switchHtml = renderToStaticMarkup(
-      createElement(
-        MemoryRouter,
-        null,
-        createElement(WikiViewSwitch, { activeView: "graph", focusId: "acl-graph" }),
-      ),
-    );
-    expect(switchHtml).toContain('href="/?section=toc"');
-    expect(switchHtml).toContain('href="/wiki?view=graph&amp;focus=acl-graph"');
-
-    // Directory round-trip preserves explicit graph mode & focus
-    const modeSwitchHtml = renderToStaticMarkup(
-      createElement(
-        MemoryRouter,
-        null,
-        createElement(WikiViewSwitch, { activeView: "graph", focusId: "acl-graph", mode: "params" }),
-      ),
-    );
-    expect(modeSwitchHtml).toContain('href="/?section=toc&amp;mode=params&amp;focus=acl-graph"');
-    expect(modeSwitchHtml).toContain('href="/wiki?view=graph&amp;mode=params&amp;focus=acl-graph"');
-    const dirReturnHtml = renderToStaticMarkup(
-      createElement(
-        MemoryRouter,
-        null,
-        createElement(WikiViewSwitch, { activeView: "directory", focusId: "acl-graph", mode: "params" }),
-      ),
-    );
-    expect(dirReturnHtml).toContain('href="/wiki?view=graph&amp;mode=params&amp;focus=acl-graph"');
-
     // 验证重构后的三视图切换与折叠噪点控制：
     // 1) core-26 必读路线呈现排序步骤卡 + 推荐下一篇 + 关键词即时筛选
     const roadmapHtml = renderToStaticMarkup(
@@ -373,7 +350,7 @@ describe("WikiCausalGraphView 有向因果三栏、Core-26 进度与参数爆炸
     expect(roadmapHtml).toContain('data-testid="roadmap-inspect-kv-cache"');
     expect(roadmapHtml).not.toContain('data-testid="wiki-causal-triad"');
 
-    // 2) all 模式（连线因果图）呈现 SVG 连线、章选切换器与折叠旁支按钮，不再首屏堆砌 26 张长卡墙
+    // 2) all 模式（星系全景）呈现全视口星图、底部 6 星云筛选条与右侧浮窗详情卡（不再堆砌底部 12 章药丸墙）
     const flowRealHtml = renderToStaticMarkup(
       createElement(
         MemoryRouter,
@@ -395,9 +372,11 @@ describe("WikiCausalGraphView 有向因果三栏、Core-26 进度与参数爆炸
         }),
       ),
     );
-    expect(flowRealHtml).toContain('class="wiki-causal-wires"');
-    expect(flowRealHtml).toContain('data-testid="causal-chapter-picker"');
+    expect(flowRealHtml).toContain('data-constellation-immersive="true"');
+    expect(flowRealHtml).toContain('data-testid="constellation-nebula-bar"');
+    expect(flowRealHtml).toContain('data-testid="constellation-specimen-bar"');
     expect(flowRealHtml).toContain('data-testid="toggle-extra-dependents"');
+    expect(flowRealHtml).not.toContain('data-testid="causal-chapter-picker"');
 
     // 3) params 模式呈现左右分栏调参影响速查并置顶核心调参枢纽
     const paramExplorerHtml = renderToStaticMarkup(
@@ -426,7 +405,7 @@ describe("WikiCausalGraphView 有向因果三栏、Core-26 进度与参数爆炸
     expect(paramExplorerHtml).toContain("#/tools?tab=doctor");
   });
 
-  it("enforces params-mode focus filtering, URL mode restoration on Back, and strict secondary folding", () => {
+  it("enforces params-mode focus filtering, URL mode restoration on Back, and strict secondary folding", async () => {
     const pages: RegistryEntry[] = [
       makeEntry({ id: "core-cli-params", title: "核心参数", type: "param" }),
       makeEntry({ id: "gqa", title: "GQA 分组查询注意力", type: "concept" }),
@@ -454,13 +433,13 @@ describe("WikiCausalGraphView 有向因果三栏、Core-26 进度与参数爆炸
     expect(emptyParamFocus.focusId).toBeUndefined();
     expect(emptyParamFocus.missingRequestedId).toBeUndefined();
 
-    // P2-1: 浏览器后退至无 mode/focus 的 ?view=graph 应恢复 core-26；无 mode 但带 focus=gqa 时切至 all
-    expect(resolveUrlGraphMode(new URLSearchParams("view=graph"))).toBe("core-26");
+    // 进入 ?view=graph 未显式指定 mode 时默认展示「星系全景」(all)；显式 mode 参数严格保留
+    expect(resolveUrlGraphMode(new URLSearchParams("view=graph"))).toBe("all");
     expect(resolveUrlGraphMode(new URLSearchParams("view=graph&focus=gqa"))).toBe("all");
+    expect(resolveUrlGraphMode(new URLSearchParams("view=graph&mode=core-26"))).toBe("core-26");
     expect(resolveUrlGraphMode(new URLSearchParams("view=graph&mode=params&focus=acl-graph"))).toBe("params");
 
-    // P3-7 & P3-8: 当某侧仅有 <=4 条 source/pr 次要档案、无核心条目时，首屏保持折叠并仍提供展开按钮，
-    // 且展开后 SVG 连线数与卡片数保持 1:1 匹配（不截断在第 4 条）
+    // 浮窗详情卡对超出 5 条的邻接前置/进阶星标默认折叠并提供展开按钮
     const manyPrimary = Array.from({ length: 6 }, (_, idx) =>
       makeEntry({ id: `core-prereq-${idx}`, title: `核心前置 ${idx}`, type: "concept" }),
     );
@@ -498,9 +477,8 @@ describe("WikiCausalGraphView 有向因果三栏、Core-26 进度与参数爆炸
       ),
     );
     expect(collapsedHtml).toContain('data-testid="toggle-extra-dependents"');
-    expect(collapsedHtml).toContain("当前已无更多核心进阶页；下方保留 2 条源码问答/PR 记录");
-    expect(collapsedHtml).not.toContain('data-testid="causal-card-src-ref-a"');
-    expect(collapsedHtml).toContain('role="tab" aria-selected="true" tabindex="0"');
+    expect(collapsedHtml).toContain('data-testid="constellation-specimen-bar"');
+    expect(collapsedHtml).toContain('data-testid="constellation-nebula-bar"');
 
     // 双极语义变量门禁：星图三种视图渲染输出中不得残留裸写 #hex 颜色
     for (const mode of ["core-26", "all", "params"] as const) {
@@ -526,6 +504,62 @@ describe("WikiCausalGraphView 有向因果三栏、Core-26 进度与参数爆炸
         ),
       );
       expect(modeHtml.match(/#[0-9a-fA-F]{3,8}\b/g), `raw hex in ${mode}`).toBeNull();
+      expect(modeHtml).toContain('data-testid="wiki-constellation-stage"');
     }
+
+    // Obsidian-grade 6-sector constellation layout across real 206-page snapshot
+    const realState = getReaderState();
+    const realToc = buildToc(realState.pages);
+    const realGraph = await ensureWikiGraph();
+    const layout = buildConstellationLayout(
+      realState.pages,
+      realToc,
+      realGraph.edges,
+      new Set(["core-cli-params", "acl-graph"]),
+    );
+    expect(layout.nodes).toHaveLength(realState.pages.length);
+    expect(layout.sectors).toHaveLength(6);
+    expect(layout.edges.length).toBeGreaterThan(200);
+    for (const node of layout.nodes) {
+      expect(node.x).toBeGreaterThanOrEqual(40);
+      expect(node.x).toBeLessThanOrEqual(CONSTELLATION_W - 40);
+      expect(node.y).toBeGreaterThanOrEqual(30);
+      expect(node.y).toBeLessThanOrEqual(CONSTELLATION_H - 30);
+    }
+    const spot = classifyConstellationSpotlight("kv-cache", layout.edges);
+    expect(spot).not.toBeNull();
+    expect(spot!.upstreamIds.size + spot!.downstreamIds.size).toBeGreaterThan(2);
+
+    const realConstellationHtml = renderToStaticMarkup(
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(WikiCausalGraphPanel, {
+          pages: realState.pages,
+          toc: realToc,
+          graphReady: true,
+          edges: realGraph.edges,
+          requestedFocusId: "kv-cache",
+          filter: "all",
+          nodeQuery: "",
+          roamTrail: [],
+          rawReadIds: [],
+          onChangeFilter: () => {},
+          onChangeNodeQuery: () => {},
+          onSelectFocus: () => {},
+          onToggleRead: () => {},
+        }),
+      ),
+    );
+    expect(realConstellationHtml).toContain("知识导览星图");
+    expect(realConstellationHtml).toContain("星系全景");
+    expect(realConstellationHtml).toContain('data-testid="constellation-specimen-bar"');
+    expect(realConstellationHtml).toContain('data-testid="constellation-nebula-bar"');
+    expect(realConstellationHtml).toContain('data-testid="constellation-node-kv-cache"');
+    expect(realConstellationHtml).toContain("第一幕 · 穿过模型");
+    expect(realConstellationHtml).toContain("参数与参考馆");
+    expect(
+      realConstellationHtml.match(/(?:fill|stroke|color|background)\s*[=:]\s*["']?#[0-9a-fA-F]{3,8}\b/gi),
+    ).toBeNull();
   });
 });

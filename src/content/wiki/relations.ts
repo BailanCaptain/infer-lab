@@ -1,4 +1,4 @@
-import type { Backlink, Relation, RelationKind } from "./schema";
+import type { Backlink, Relation } from "./schema";
 
 export interface RelationNode {
   id: string;
@@ -119,10 +119,3 @@ export function neighborhood(relations: Relation[], backlinks: Backlink[]): Neig
   for (const b of backlinks) put(b.kind, b.from, b.note);
   return out;
 }
-
-export const RELATION_TITLES: Record<RelationKind, string> = {
-  "builds-on": "建立在",
-  "variant-of": "属于",
-  "conflicts-with": "互斥于",
-  "alternative-to": "替代",
-};

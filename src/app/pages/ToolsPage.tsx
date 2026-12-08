@@ -29,6 +29,7 @@ import {
   buildSharedTabParams,
   classifyUniversalWorkbenchInput,
   normalizeUniversalServeCommand,
+  parsePositiveTopologyInt,
   type SharedWorkbenchEnv,
   sharedWorkbenchEnvStore,
   useSharedWorkbenchEnv,
@@ -281,7 +282,10 @@ export function ToolsPage() {
     const hw = searchParams.get("hw") ?? searchParams.get("soc");
     const ver = searchParams.get("ver") ?? searchParams.get("version");
     const preset = searchParams.get("preset");
-    const tpRaw = searchParams.get("tp");
+    const tpNum = parsePositiveTopologyInt(searchParams.get("tp"));
+    const ppNum = parsePositiveTopologyInt(searchParams.get("pp"));
+    const dpNum = parsePositiveTopologyInt(searchParams.get("dp"));
+    const epNum = parsePositiveTopologyInt(searchParams.get("ep"));
     if (
       card === "a2-64g" ||
       card === "a2-32g" ||
@@ -309,12 +313,10 @@ export function ToolsPage() {
     ) {
       patch.modelPresetId = preset;
     }
-    if (tpRaw) {
-      const tpNum = Number(tpRaw);
-      if (Number.isSafeInteger(tpNum) && tpNum >= 1 && tpNum <= 64) {
-        patch.tpSize = tpNum;
-      }
-    }
+    if (tpNum !== null) patch.tpSize = tpNum;
+    if (ppNum !== null) patch.ppSize = ppNum;
+    if (dpNum !== null) patch.dpSize = dpNum;
+    if (epNum !== null) patch.epSize = epNum;
     if (Object.keys(patch).length > 0) {
       sharedWorkbenchEnvStore.update(patch);
     }
@@ -555,7 +557,13 @@ export function ToolsPage() {
   const isTabMounted = (tab: ActiveToolTab) => activeTab === tab || visitedTabs.has(tab);
 
   return (
-    <main id="main-content" className="wt-workbench" data-testid="tools-workbench" tabIndex={-1}>
+    <main
+      id="main-content"
+      className="wt-workbench"
+      data-testid="tools-workbench"
+      data-active-tab={activeTab}
+      tabIndex={-1}
+    >
       <WorkbenchTopShell
         activeTab={activeTab}
         lastCommandSubTab={lastCommandSubTab}

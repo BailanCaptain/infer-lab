@@ -45,6 +45,7 @@ import {
   deriveKnobContextFromCommand,
   familyToDefaultCardId,
   inferKnobModelKindFromPreset,
+  parsePositiveTopologyInt,
   sharedWorkbenchEnvStore,
 } from "./workbenchContext";
 import {
@@ -633,19 +634,19 @@ export function resolveInitialRadarState(
       context = { ...context, graphMode: graph };
     }
 
-    const tpRaw = Number(searchParams.get("tp")?.trim());
-    if (tpRaw === 1 || tpRaw === 2 || tpRaw === 4 || tpRaw === 8 || tpRaw === 16) {
-      context = { ...context, tpSize: tpRaw };
+    const tpParsed = parsePositiveTopologyInt(searchParams.get("tp"));
+    if (tpParsed !== null) {
+      context = { ...context, tpSize: tpParsed as KnobSandboxContext["tpSize"] };
     }
 
-    const dpRaw = Number(searchParams.get("dp")?.trim());
-    if (dpRaw === 1 || dpRaw === 2 || dpRaw === 4 || dpRaw === 8) {
-      context = { ...context, dpSize: dpRaw };
+    const dpParsed = parsePositiveTopologyInt(searchParams.get("dp"));
+    if (dpParsed !== null) {
+      context = { ...context, dpSize: dpParsed as KnobSandboxContext["dpSize"] };
     }
 
-    const ppRaw = Number(searchParams.get("pp")?.trim());
-    if (ppRaw === 1 || ppRaw === 2 || ppRaw === 4) {
-      context = { ...context, ppSize: ppRaw };
+    const ppParsed = parsePositiveTopologyInt(searchParams.get("pp"));
+    if (ppParsed !== null) {
+      context = { ...context, ppSize: ppParsed as NonNullable<KnobSandboxContext["ppSize"]> };
     }
 
     const pd = searchParams.get("pd")?.trim();
@@ -1518,25 +1519,11 @@ export function AscendKnobRadarView({
           {summary && <p className="wiki-tool-summary">{summary}</p>}
         </>
       ) : (
-        <header className="wt-kr-slim-header">
-          <h2 className="wt-title">{displayTitle}</h2>
-          {assistant && (
-            <div className="wt-header-actions">
-              <button
-                type="button"
-                className="wt-assistant-btn"
-                data-testid="knob-ask-assistant"
-                onClick={handleAskAssistant}
-              >
-                问知识库助手
-              </button>
-            </div>
-          )}
-        </header>
+        <h2 className="sr-only">{displayTitle}</h2>
       )}
 
-      {/* Row 1: Single-Line Compact Recipe Preset Strip */}
-      <section className="wt-kr-preset-strip" aria-label="场景配方预设">
+      {/* Single-Line Compact Hairline Recipe Sub-Strip */}
+      <section className="wt-sub-strip wt-kr-preset-strip" aria-label="场景配方预设">
         <div className="wt-kr-preset-select-group">
           <label className="wt-kr-preset-select-label" htmlFor={`${idPrefix}-preset-select`}>
             典型配方
@@ -1575,6 +1562,16 @@ export function AscendKnobRadarView({
               onClick={() => handleSelectPreset(minefieldPreset)}
             >
               排雷靶场
+            </button>
+          )}
+          {!embedded && assistant && (
+            <button
+              type="button"
+              className="wt-assistant-btn"
+              data-testid="knob-ask-assistant"
+              onClick={handleAskAssistant}
+            >
+              问知识库助手
             </button>
           )}
         </div>
@@ -1721,7 +1718,12 @@ export function AscendKnobRadarView({
                   }));
                 }}
               >
-                {TP_OPTIONS.map((n) => (
+                {(TP_OPTIONS.includes(context.tpSize)
+                  ? TP_OPTIONS
+                  : ([...TP_OPTIONS, context.tpSize].sort(
+                      (a, b) => a - b,
+                    ) as readonly KnobSandboxContext["tpSize"][])
+                ).map((n) => (
                   <option key={n} value={n}>
                     TP = {n}
                   </option>
@@ -1744,7 +1746,12 @@ export function AscendKnobRadarView({
                   }));
                 }}
               >
-                {DP_OPTIONS.map((n) => (
+                {(DP_OPTIONS.includes(context.dpSize)
+                  ? DP_OPTIONS
+                  : ([...DP_OPTIONS, context.dpSize].sort(
+                      (a, b) => a - b,
+                    ) as readonly KnobSandboxContext["dpSize"][])
+                ).map((n) => (
                   <option key={n} value={n}>
                     DP = {n}
                   </option>
@@ -1767,11 +1774,19 @@ export function AscendKnobRadarView({
                   }));
                 }}
               >
-                {PP_OPTIONS.map((n) => (
-                  <option key={n} value={n}>
-                    PP = {n}
-                  </option>
-                ))}
+                {(() => {
+                  const activePp = context.ppSize ?? 1;
+                  const opts = PP_OPTIONS.includes(activePp)
+                    ? PP_OPTIONS
+                    : ([...PP_OPTIONS, activePp].sort((a, b) => a - b) as readonly NonNullable<
+                        KnobSandboxContext["ppSize"]
+                      >[]);
+                  return opts.map((n) => (
+                    <option key={n} value={n}>
+                      PP = {n}
+                    </option>
+                  ));
+                })()}
               </select>
             </label>
 

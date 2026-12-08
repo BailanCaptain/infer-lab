@@ -1,7 +1,7 @@
 import { ArrowLeft, BookOpen, Box, Layers, Network, Play, RotateCw } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
-import "../../design/experience-shell.css";
+import "../../design/studio.css";
 import { getTheme, subscribeTheme } from "../../design/theme";
 import type { MountExperienceOptions, MountedExperience } from "../experiences/types";
 import {
@@ -306,6 +306,9 @@ export function ExperiencePage({ kind }: { kind: "model" | "hardware" }) {
             </div>
             <h1>{kind === "model" ? "模型探索" : "硬件探索"}</h1>
           </div>
+          {kind === "hardware" && (
+            <span className="studio-telemetry-chip">42U CABINET · 5-LEVEL DISASSEMBLY</span>
+          )}
           {kind === "model" && (
             <div className="experience-toolbar-controls">
               <nav className="experience-model-switch" aria-label="模型架构切换">

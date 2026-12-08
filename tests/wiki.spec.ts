@@ -14,7 +14,6 @@ import { checkAnswerCitations } from "../server/citations";
 test.describe("知识库阅读页", () => {
   test("目录列出页面，点开能读正文", async ({ page }) => {
     await page.goto("/#/wiki");
-    await expect(page.getByTestId("wiki-home-panorama")).toBeVisible();
     await expect(page.getByTestId("knowledge-topics")).toBeVisible();
     await expect(page.getByTestId("wiki-toc")).toBeHidden();
 
@@ -64,7 +63,7 @@ test.describe("知识库阅读页", () => {
 
     await page.goto("/#/wiki/learning-guide");
     await expect(page).toHaveURL(/#\/\?section=toc$/);
-    await expect(page.getByTestId("wiki-home-panorama")).toBeVisible();
+    await expect(page.getByTestId("knowledge-topics")).toBeVisible();
   });
 
   test("页头写明这页对过哪几个版本：V2 四版窗口并存，没列出的就是还没人对过", async ({ page }) => {
@@ -1296,37 +1295,29 @@ test.describe("P3 最终验收：桌面", () => {
   });
 
   for (const width of [1280, 1440, 1920]) {
-    test(`${width} 宽：右下角的「问知识库」「本页目录」按钮不压正文栏`, async ({ page }) => {
+    test(`${width} 宽：顶部 Inspector 入口清晰且零右下角悬浮 FAB 压正文栏`, async ({ page }) => {
       await open(page, "glm-5-3-flash-two-node", width);
       const article = await page.locator("article.wiki-article").boundingBox();
       const right = (article?.x ?? 0) + (article?.width ?? 0);
-      const fabs = [page.getByTestId("chat-open"), page.locator(".wiki-pagetoc-fab")];
-      let seen = 0;
-      for (const fab of fabs) {
-        if (!(await fab.isVisible())) continue;
-        seen++;
-        const box = await fab.boundingBox();
-        expect(
-          box?.x ?? 0,
-          `${width} 宽下按钮左边缘 ${box?.x}，正文栏右边缘 ${right}`,
-        ).toBeGreaterThanOrEqual(right + 4);
-        expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(width);
-      }
-      expect(seen).toBeGreaterThan(0);
-      // 右侧本页目录（宽度够时常驻）也不被按钮压住：按钮在目录底边下方，两块不相交
+      // 永久右下角悬浮圆形 FAB 已彻底取消
+      await expect(page.locator(".wiki-pagetoc-fab")).toHaveCount(0);
+      await expect(page.locator(".wiki-chat-fab")).toHaveCount(0);
+      // Inspector 抽屉入口收进 44px 顶部导航栏，不与正文或右侧目录重叠
+      const inspectorBtn = page.getByTestId("chat-open");
+      await expect(inspectorBtn).toBeVisible();
+      const chatBox = (await inspectorBtn.boundingBox())!;
+      expect(chatBox.y + chatBox.height).toBeLessThanOrEqual(52);
+      expect(chatBox.x + chatBox.width).toBeLessThanOrEqual(width);
+      // 宽度 >= 1360px 时右侧大纲栏常驻且位于正文栏右侧不重叠
       const side = page.getByTestId("pagetoc-side");
-      if (await side.isVisible()) {
+      if (width >= 1360) {
+        await expect(side).toBeVisible();
         const s = (await side.boundingBox())!;
-        const chat = (await page.getByTestId("chat-open").boundingBox())!;
-        const apart =
-          chat.x >= s.x + s.width ||
-          chat.y >= s.y + s.height ||
-          chat.x + chat.width <= s.x ||
-          chat.y + chat.height <= s.y;
-        expect(apart, `目录 ${JSON.stringify(s)} 与按钮 ${JSON.stringify(chat)} 重叠`).toBe(true);
+        expect(s.x, `${width} 宽下右侧目录左边缘 ${s.x}，正文栏右边缘 ${right}`).toBeGreaterThanOrEqual(
+          right + 4,
+        );
+        expect(s.x + s.width).toBeLessThanOrEqual(width);
       }
-      // 按钮缩成图标时名字还在，读屏和测试都按名字找得到
-      await expect(page.getByRole("button", { name: "问知识库" })).toBeVisible();
     });
   }
 

@@ -12,12 +12,17 @@ import {
   type TroubleshootWorkerResponse,
   type WorkerLike,
 } from "../../sim/troubleshoot/troubleshootWorkerClient";
-import { TroubleshootHardwareStage } from "./TroubleshootHardwareStage";
+import {
+  normalizeThreeHexColor,
+  STAGE_OPTICAL_PALETTES,
+  TroubleshootHardwareStage,
+} from "./TroubleshootHardwareStage";
 import {
   inferReconcileTpSize,
   TroubleshootWorkbenchView,
   WikiTroubleshootWorkbenchBlock,
 } from "./TroubleshootWorkbenchView";
+import { computeOscilloscopeLayout } from "./troubleshoot/oscilloscopeLayout";
 import { normalizeTroubleshoot3dCardId } from "./troubleshootHardwareModel";
 import { sharedWorkbenchEnvStore } from "./workbenchContext";
 import { workbenchHandoffStore } from "./workbenchHandoff";
@@ -737,5 +742,52 @@ describe("TroubleshootWorkbenchView Wave 2 redesign", () => {
     expect(htmlPanelB).toContain('data-testid="timeline-ghost-layer"');
     expect(htmlPanelB).toContain('data-testid="timeline-ghost-delta"');
     expect(htmlPanelB).toContain('data-testid="timeline-crosshair"');
+  });
+
+  it("Silicon Monograph Slice 4: rejects CSS lab()/oklch() in normalizeThreeHexColor and lays out collision-free per-lane delta tags", () => {
+    expect(normalizeThreeHexColor("lab(95.4 -0.3 2.8)", 0xf7f6f2)).toBe(0xf7f6f2);
+    expect(normalizeThreeHexColor("oklch(0.935 0.011 92)", 0x0f1117)).toBe(0x0f1117);
+    expect(normalizeThreeHexColor("color-mix(in oklab, #fff 50%, #000)", 0xefece6)).toBe(0xefece6);
+    expect(normalizeThreeHexColor("#E04F26", 0x000000)).toBe(0xe04f26);
+    expect(normalizeThreeHexColor("#abc", 0x000000)).toBe(0xaabbcc);
+    expect(normalizeThreeHexColor("rgb(15, 17, 23)", 0xffffff)).toBe(0x0f1117);
+    expect(STAGE_OPTICAL_PALETTES.porcelain.bgCanvas).toBe(0xf7f6f2);
+    expect(STAGE_OPTICAL_PALETTES.basalt.bgCanvas).toBe(0x0f1117);
+    expect(STAGE_OPTICAL_PALETTES.basalt.bgSunken).toBe(0x0b0d11);
+    expect(STAGE_OPTICAL_PALETTES.porcelain.signal).toBe(0xe04f26);
+    expect(STAGE_OPTICAL_PALETTES.basalt.signal).toBe(0xff6842);
+
+    const multiRankHtml = renderToStaticMarkup(
+      createElement(TroubleshootWorkbenchView, {
+        mode: "full",
+        initialPresetId: "multi-rank-hccl-rank3-fault",
+      }),
+    );
+    expect(multiRankHtml).toContain("Δ TIMEOUT");
+    expect(multiRankHtml).toContain("paint-order:stroke fill");
+    expect(multiRankHtml).toContain('data-testid="troubleshoot-coupled-stage"');
+    // Verify each cascade lane delta tag occupies a strictly distinct Y row (zero overlap)
+    const deltaYMatches = [...multiRankHtml.matchAll(/<text[^>]*y="([0-9.]+)"[^>]*>\+1\.5 min<\/text>/g)].map(
+      (m) => Number(m[1]),
+    );
+    expect(deltaYMatches.length).toBeGreaterThanOrEqual(2);
+    expect(new Set(deltaYMatches).size).toBe(deltaYMatches.length);
+
+    // Wave 2 #42 P2-3: verify NO two oscilloscope span rects overlap on any lane (incl. L5 vs L10 on Rank 0)
+    const multiRankFixture = TROUBLESHOOT_FIXTURES.find((f) => f.id === "multi-rank-hccl-rank3-fault")!;
+    const multiReport = runGuardedTroubleshootAnalysisSync(multiRankFixture.content).report;
+    const oscLayout = computeOscilloscopeLayout(multiReport, 1);
+    expect(oscLayout).not.toBeNull();
+    const spans = [...oscLayout!.spanLayoutById.values()];
+    expect(spans.length).toBeGreaterThanOrEqual(4);
+    for (let i = 0; i < spans.length; i += 1) {
+      for (let j = i + 1; j < spans.length; j += 1) {
+        const a = spans[i]!;
+        const b = spans[j]!;
+        const overlapX = a.x < b.x + b.w && b.x < a.x + a.w;
+        const overlapY = a.y < b.y + b.h && b.y < a.y + a.h;
+        expect(overlapX && overlapY).toBe(false);
+      }
+    }
   });
 });

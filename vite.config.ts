@@ -50,6 +50,11 @@ export default defineConfig({
       },
     },
   },
+  // vite preview（PLAYWRIGHT_PREVIEW=1）对齐纯静态 GitHub Pages 语义，不继承 server.proxy，避免对未启动的 127.0.0.1:8790 打印 ECONNREFUSED
+  preview: {
+    host: "127.0.0.1",
+    proxy: {},
+  },
   build: {
     target: "es2022",
     chunkSizeWarningLimit: 1500,

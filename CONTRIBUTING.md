@@ -56,7 +56,7 @@ pnpm build          # 生产构建
 如果改动涉及前端页面、工作台或 3D 交互，请一并运行相关 Playwright 用例：
 
 ```bash
-PLAYWRIGHT_PREVIEW=1 npx playwright test tests/stage2-polish.spec.ts tests/wiki-search.spec.ts tests/tools-and-3d-handoff.spec.ts
+PLAYWRIGHT_PREVIEW=1 npx playwright test tests/intro.spec.ts tests/site-shell.spec.ts tests/workbench-contracts.spec.ts tests/wiki-search.spec.ts tests/tools-and-3d-handoff.spec.ts
 ```
 
 代码格式使用 Biome 统一检查，可直接运行 `pnpm format` 自动格式化。
@@ -65,4 +65,4 @@ PLAYWRIGHT_PREVIEW=1 npx playwright test tests/stage2-polish.spec.ts tests/wiki-
 
 ## 四、开源协议
 
-向本仓库提交的所有贡献默认遵循项目根目录的 **[Apache-2.0 许可证](LICENSE)**。
+向本仓库提交的所有贡献默认遵循项目根目录的 **[MIT 许可证](LICENSE)**。

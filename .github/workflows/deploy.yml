@@ -20,8 +20,28 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: pnpm }
       - run: pnpm install --frozen-lockfile
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends fonts-noto-cjk
-      - run: npx playwright install --with-deps chromium
+      - name: Cache Playwright browsers
+        id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - name: Install CJK font & Playwright Chromium
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends fonts-noto-cjk
+          if [ "${{ steps.pw-cache.outputs.cache-hit }}" != "true" ]; then
+            npx playwright install --with-deps chromium
+          else
+            npx playwright install-deps chromium
+          fi
+      - name: Cache cloned source repos
+        uses: actions/cache@v4
+        with:
+          path: tools/repos
+          key: wiki-repos-${{ runner.os }}-${{ hashFiles('wiki/seeds/**') }}
+          restore-keys: |
+            wiki-repos-${{ runner.os }}-
       - run: pnpm check
       - run: pnpm wiki:svg-geometry
       - run: pnpm wiki:clone --seeds wiki/seeds/vllm-ascend-code.yaml

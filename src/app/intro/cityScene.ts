@@ -133,8 +133,24 @@ interface TrackedCityMaterials {
 }
 
 /**
+ * Detect CPU software WebGL rasterizers (SwiftShader / llvmpipe / Software) so CI VMs without GPUs
+ * render fast enough without penalizing real hardware GPUs (which keep full 2048px shadows & 2x Retina DPR).
+ */
+function isSoftwareWebGLRenderer(renderer: THREE.WebGLRenderer): boolean {
+  try {
+    const gl = renderer.getContext();
+    const debugInfo = gl.getExtension("WEBGL_debug_renderer_info");
+    const unmasked = debugInfo ? gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL) : null;
+    const label = String(unmasked ?? gl.getParameter(gl.RENDERER) ?? "");
+    return /SwiftShader|llvmpipe|Software/i.test(label);
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Haute art-direction 3D Inference City viewer (`compute-city.glb`):
- * - Dual-theme Studio PMREM IBL + ACESFilmic tone mapping + 2048px PCFSoftShadowMap + 2x Retina DPR
+ * - Dual-theme Studio PMREM IBL + ACESFilmic tone mapping + 2048px PCFShadowMap + 2x Retina DPR
  * - Soft Contact AO + seamless paper-mist / velvet-night horizon dissolve (0.00 seam)
  * - Direct 3D landmark ray-picking, critically damped camera focus, and 0 rAF idle/offscreen freeze
  */
@@ -147,6 +163,7 @@ export function createCityScene(host: HTMLDivElement, callbacks: CitySceneCallba
   scene.fog = fog;
 
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+  const softwareRasterizer = isSoftwareWebGLRenderer(renderer);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.autoUpdate = false;
   renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -210,7 +227,8 @@ export function createCityScene(host: HTMLDivElement, callbacks: CitySceneCallba
   sun.position.set(-36, 44, 24);
   sun.target.position.set(2, 0, -10);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
+  const shadowMapSize = softwareRasterizer ? 512 : 2048;
+  sun.shadow.mapSize.set(shadowMapSize, shadowMapSize);
   Object.assign(sun.shadow.camera, { left: -48, right: 48, top: 48, bottom: -48, near: 2, far: 135 });
   sun.shadow.camera.updateProjectionMatrix();
   sun.shadow.normalBias = 0.05;
@@ -652,7 +670,7 @@ export function createCityScene(host: HTMLDivElement, callbacks: CitySceneCallba
     height = Math.max(1, bounds.height);
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(softwareRasterizer ? 1 : Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(width, height, false);
     renderer.domElement.style.width = "100%";
     renderer.domElement.style.height = "100%";

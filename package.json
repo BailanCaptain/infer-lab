@@ -1,7 +1,7 @@
 {
   "name": "infer-lab",
   "version": "0.1.0",
-  "description": "Interactive LLM inference handbook, 2D/3D visual lab, and deterministic vLLM/vLLM-Ascend troubleshooting workbench.",
+  "description": "《大模型推理之旅》：面向 vLLM 与 vLLM-Ascend 的源码级交互知识库、2D/3D 可视化实验室与昇腾多卡部署排障工作台。",
   "homepage": "https://bailancaptain.github.io/infer-lab/",
   "keywords": [
     "llm-inference",
@@ -122,7 +122,7 @@
     "vitest": "^5.0.0",
     "yaml": "^2.9.0"
   },
-  "license": "Apache-2.0",
+  "license": "MIT",
   "repository": {
     "type": "git",
     "url": "https://github.com/BailanCaptain/infer-lab.git"

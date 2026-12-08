@@ -1,516 +1,815 @@
-// Deterministic visual computation trace for all 16 steps of Qwen3-8B (Dense) and Qwen3-30B-A3B (MoE).
-// Drives GLM-class step-by-step cell pairing, curved stems (lw/lx/lo), gliding runners, drop reticles, and 6-word sweeps.
-import { QWEN_TOKENS } from './qwen-spec.js';
+// Deterministic GLM-class visual computation trace for all 16 steps of Qwen3-8B (Dense) & Qwen3-30B-A3B (MoE).
+// 100% backed by qwen-demo-data.js (zero wordShift hacks, zero fake 0-tails, strict pick->pull->mul->sum->place->sweep->done).
+import {
+  ROPE_PAIR0_K,
+  ROPE_PAIR0_OMEGA,
+  computeQwenMoeHandCalc,
+  getQwenDemoData,
+} from './qwen-demo-data.js';
+import { QWEN_MODELS, QWEN_TOKENS } from './qwen-spec.js';
 
-export function computeQwenMoeHandCalc() {
-  const logits = new Float32Array(128);
-  for (let e = 0; e < 128; e++) logits[e] = -1.6 + ((e * 17) % 13) * 0.05;
-  const featured = [
-    [19, 3.4, [0.42, -0.18]],
-    [57, 2.95, [0.31, 0.24]],
-    [4, 2.65, [-0.15, 0.36]],
-    [83, 2.4, [0.28, 0.12]],
-    [102, 2.15, [-0.22, 0.19]],
-    [36, 1.95, [0.16, -0.25]],
-    [121, 1.8, [0.25, 0.08]],
-    [68, 1.65, [-0.1, 0.21]],
-  ];
-  const sliceMap = new Map();
-  for (const [id, l, sl] of featured) {
-    logits[id] = l;
-    sliceMap.set(id, sl);
-  }
-  let maxL = -Infinity;
-  for (let i = 0; i < 128; i++) if (logits[i] > maxL) maxL = logits[i];
-  let sumExp = 0;
-  const exps = new Float32Array(128);
-  for (let i = 0; i < 128; i++) {
-    exps[i] = Math.exp(logits[i] - maxL);
-    sumExp += exps[i];
-  }
-  const probs = new Float32Array(128);
-  for (let i = 0; i < 128; i++) probs[i] = exps[i] / sumExp;
-  const ids = Array.from({ length: 128 }, (_, i) => i)
-    .sort((a, b) => probs[b] - probs[a] || a - b)
-    .slice(0, 8);
-  let top8RawSum = 0;
-  for (const id of ids) top8RawSum += probs[id];
-  let c0 = 0;
-  let c1 = 0;
-  const picks = ids.map((id, idx) => {
-    const p = probs[id];
-    const w = p / top8RawSum;
-    const sl = sliceMap.get(id) || [0, 0];
-    const w0 = w * sl[0];
-    const w1 = w * sl[1];
-    c0 += w0;
-    c1 += w1;
-    return { rank: idx + 1, id, logit: logits[id], prob: p, weight: w, sl, weighted: [w0, w1] };
-  });
-  return { top8RawSum, picks, combined: [c0, c1] };
-}
-
+export { computeQwenMoeHandCalc };
 export const MOE_HAND_CALC = computeQwenMoeHandCalc();
 
-export const RAW_6X6 = [
-  [1.42, null, null, null, null, null],
-  [0.65, 1.58, null, null, null, null],
-  [0.48, 0.92, 1.74, null, null, null],
-  [0.31, 0.74, 1.15, 1.52, null, null],
-  [0.26, 0.68, 1.08, 0.94, 1.66, null],
-  [0.22, 0.84, 1.36, 0.62, 1.12, 1.48],
-];
-
-export const PROBS_6X6 = RAW_6X6.map((row, i) => {
-  const valid = row.slice(0, i + 1);
-  const mx = Math.max(...valid);
-  const ex = valid.map((v) => Math.exp(v - mx));
-  const s = ex.reduce((a, b) => a + b, 0);
-  return row.map((_, j) => (j <= i ? ex[j] / s : 0));
-});
+const _d8 = getQwenDemoData('8b');
+export const RAW_6X6 = _d8.scoresMasked[0].map((row, i) =>
+  row.map((v, j) => (j <= i ? Math.round(v * 100) / 100 : null)),
+);
+export const PROBS_6X6 = _d8.probsAttn[0].map((sm) => Array.from(sm.probs));
 
 export const sgn = (v, d = 3) => (v >= 0 ? `+${v.toFixed(d)}` : `−${Math.abs(v).toFixed(d)}`);
 const wLbl = (j) => `第 ${j + 1} 词「${QWEN_TOKENS[j].text}」`;
-const sweepWord = (u) => (u >= 0.84 ? 5 : Math.min(5, Math.floor((u / 0.84) * 6)));
+const clamp01 = (v) => Math.max(0, Math.min(1, v));
+const sweepIdx = (u, n = 6) => Math.min(n - 1, Math.floor(clamp01(u) * n));
+const ansReady = (ph, pu) =>
+  ph === 'place' || ph === 'sweep' || ph === 'done' || (ph === 'sum' && pu >= 0.45);
 
-// Deterministic per-word scalar sample so sweeping across 6 words updates live numbers cleanly
-function wordShift(base, j, step = 0.09) {
-  const delta = [0.24, -0.17, 0.13, -0.21, 0.08, 0][j] || 0;
-  return base + delta * (step / 0.09);
+function split2(f, aPh, bPh, cut = 0.5) {
+  return f < cut ? [aPh, clamp01(f / cut)] : [bPh, clamp01((f - cut) / (1 - cut))];
 }
 
-// Standard 3-beat phase mapper: Beat 0 (pick -> pull -> op), Beat 1 (sum -> place), Beat 2 (6-word sweep -> done)
-function stdPhase(beatIdx, f) {
+function split3(f, aPh, bPh, cPh, c1 = 0.34, c2 = 0.68) {
+  if (f < c1) return [aPh, clamp01(f / c1)];
+  if (f < c2) return [bPh, clamp01((f - c1) / (c2 - c1))];
+  return [cPh, clamp01((f - c2) / (1 - c2))];
+}
+
+function dotRows(wVec, xVec, prods) {
+  return [0, 1, 2, 3].map((i) => [sgn(wVec[i], 3), sgn(xVec[i], 3), sgn(prods[i], 4)]);
+}
+
+function buildRmsNormVisual(segN, beatIdx, f, spec, demo) {
+  const isFfn = segN === 11;
+  const H = spec.hidden;
+  const srcId = isFfn ? 'residual_mid' : 'residual_in';
+  const gId = isFfn ? 'gamma_ffn' : 'gamma_attn';
+  const dstId = isFfn ? 'x_ffn' : 'x_attn';
+  const srcName = isFfn ? 'res₁' : 'X₀';
+  const dstName = isFfn ? 'X_ffn' : 'X_n';
+  const gName = isFfn ? 'γ₂' : 'γ₁';
+  const srcArr = isFfn ? demo.res1 : demo.X0;
+  const lnArr = isFfn ? demo.ln2 : demo.ln1;
+  const gVec = isFfn ? demo.gamma2 : demo.gamma1;
+
+  let ph = 'pick';
+  let pu = f;
+  let j = 5;
+  let sqMode = false;
+  let frontEntry = { id: dstId, mode: 'empty', axis: 0 };
+
   if (beatIdx === 0) {
-    if (f < 0.24) return ['pick', f / 0.24];
-    if (f < 0.62) return ['pull', (f - 0.24) / 0.38];
-    return ['op', (f - 0.62) / 0.38];
+    ph = 'pick';
+    sqMode = true;
+  } else if (beatIdx === 1) {
+    [ph, pu] = split2(f, 'pull', 'mul', 0.45);
+    sqMode = true;
+  } else if (beatIdx === 2) {
+    ph = 'sum';
+    sqMode = true;
+  } else if (beatIdx === 3) {
+    [ph, pu] = split2(f, 'mul', 'sum', 0.5);
+  } else if (beatIdx === 4) {
+    ph = 'place';
+    frontEntry = { id: dstId, mode: 'single', col: 5, frac: f, axis: 0 };
+  } else {
+    [ph, pu] = split2(f, 'sweep', 'done', 0.82);
+    j = ph === 'sweep' ? sweepIdx(pu, 6) : 5;
+    frontEntry = ph === 'sweep' ? { id: dstId, mode: 'sweep', col: j, frac: pu, axis: 0 } : { id: dstId, mode: 'full', axis: 0 };
   }
-  if (beatIdx === 1) {
-    if (f < 0.44) return ['sum', f / 0.44];
-    return ['place', (f - 0.44) / 0.56];
-  }
-  return f < 0.84 ? ['sweep', f / 0.84] : ['done', (f - 0.84) / 0.16];
-}
 
-// Single-beat compact phase mapper for multi-stage segments (Seg 4, 5, 10, 12, 15)
-function subPhase(f) {
-  if (f < 0.03) return ['pick', f / 0.03];
-  if (f < 0.48) return ['op', (f - 0.03) / 0.45];
-  if (f < 0.82) return ['place', (f - 0.48) / 0.34];
-  return ['done', (f - 0.82) / 0.18];
+  const xVec = srcArr[j];
+  const ln = lnArr[j];
+  const ready = ansReady(ph, pu);
+  const rmsTxt = ln.rms.toFixed(3);
+  const y0Txt = sgn(ln.out[0], 3);
+
+  return {
+    focusWord: j,
+    phase: ph,
+    phaseU: pu,
+    title: `${isFfn ? '11 · 前馈前' : '03 · 注意力前'} RMSNorm · ${wLbl(j)}`,
+    wholeHtml: `<i>整块</i>${srcName} <b>[6, ${H}]</b> ÷ rms ⊙ ${gName} <b>[${H}]</b> → ${dstName} <b>[6, ${H}]</b>`,
+    oneHtml: sqMode
+      ? `<i>先求 rms</i>${wLbl(j)} <b>[${H}]</b> 逐维平方求均值 + 10⁻⁶ 再开方（主干原值保留）`
+      : `<i>${ph === 'sweep' ? '6词独立归一' : '除以 rms 乘 γ'}</i>本词 rms = <b>${rmsTxt}</b>，每通道 ÷ ${rmsTxt} × ${gName}`,
+    pill: sqMode
+      ? { pre: 'rms(', swX: 'resid', mid: ') = √(mean(x²)+ε) = ', val: ready ? rmsTxt : '?' }
+      : { pre: '', swX: 'resid', mid: ` ÷ ${rmsTxt} × `, swW: 'norm', post: ' = ', val: ready ? y0Txt : '?' },
+    stems: {
+      w: sqMode ? null : { id: gId, rowFrac: 0.25, valText: gVec[0].toFixed(3), comp: 'norm' },
+      x: { id: srcId, col: j, valText: sgn(xVec[0], 3), comp: 'resid' },
+      o: { id: dstId, col: j, dropText: y0Txt, comp: 'norm' },
+    },
+    dims: [[dstId, 'words', '6 个词'], [dstId, 'cols', `每词 ${H} 维`]],
+    front: [frontEntry],
+    weightFocus: sqMode ? [] : [{ id: gId, rowFrac: [0.15, 0.35] }],
+    tray: {
+      kind: 'pairs',
+      compW: sqMode ? 'resid' : 'norm',
+      compX: 'resid',
+      op: sqMode ? '²' : '×',
+      singleSq: sqMode,
+      rows: sqMode
+        ? [0, 1, 2, 3].map((c) => [`${sgn(xVec[c], 3)}²`, '', ln.squares[c].toFixed(4)])
+        : [0, 1, 2, 3].map((c) => [`${sgn(xVec[c], 3)}÷${rmsTxt}`, `${gName}=${gVec[c].toFixed(3)}`, sgn(ln.out[c], 3)]),
+      ellipsis: sqMode
+        ? `⋮ 其余 ${H - 4} 维平方均值 = ${ln.restSqMean.toFixed(4)} → 总 mean(x²) = ${ln.meanSq.toFixed(4)}`
+        : `⋮ 其余 ${H - 4} 维共用本词 rms = ${rmsTxt} 乘各自 ${gName}`,
+      sumLabel: sqMode ? '均方根 rms' : `${dstName}[${j}, 0]`,
+      sumVal: ready ? (sqMode ? rmsTxt : y0Txt) : '?',
+      sumHtml: sqMode
+        ? `√(${ln.meanSq.toFixed(4)} + 10⁻⁶) = <b>${ready ? rmsTxt : '?'}</b> · 右侧主干 ${srcName} 无损旁路`
+        : `本词 <b>rms = ${rmsTxt}</b> → ${dstName}[${j}, 0] = <b>${ready ? y0Txt : '?'}</b>（主干保留原值）`,
+    },
+  };
 }
 
 export function getStepVisual(segN, beatIdx, beatFrac, spec) {
   const H = spec.hidden;
+  const I = spec.intermediate || spec.moeIntermediate;
   const isMoe = spec.ffnKind === 'moe';
+  const compFfn = isMoe ? 'expert' : 'dense';
   const r = spec.gqaRatio;
   const nKV = spec.numKvHeads;
-  const f = Math.max(0, Math.min(1, beatFrac));
+  const f = clamp01(beatFrac);
+  const demo = getQwenDemoData(spec.variant);
 
   switch (segN) {
     case 1: {
-      const j = beatIdx === 0 ? 0 : beatIdx === 1 ? Math.min(5, Math.floor(f * 6)) : 5;
+      let j = 0;
+      let ph = 'pick';
+      let pu = f;
+      let upto = -1;
+      let frontEntry = { id: 'token_ids', mode: 'empty', axis: 0 };
+      if (beatIdx === 0) {
+        ph = 'pick';
+        j = 0;
+        upto = -1;
+      } else if (beatIdx === 1) {
+        [ph, pu] = split2(f, 'pull', 'place', 0.42);
+        j = 0;
+        upto = ph === 'place' ? 0 : -1;
+        frontEntry = ph === 'place' ? { id: 'token_ids', mode: 'single', col: 0, frac: pu, axis: 0 } : { id: 'token_ids', mode: 'empty', axis: 0 };
+      } else if (beatIdx === 2) {
+        ph = 'place';
+        j = f < 0.5 ? 1 : 2;
+        pu = (f * 2) % 1;
+        upto = j;
+        frontEntry = { id: 'token_ids', mode: 'prefix', col: j, frac: pu, axis: 0 };
+      } else if (beatIdx === 3) {
+        ph = 'sweep';
+        j = 3 + sweepIdx(f, 3);
+        pu = (f * 3) % 1;
+        upto = j;
+        frontEntry = { id: 'token_ids', mode: 'sweep', col: j, frac: (j + pu) / 6, axis: 0 };
+      } else {
+        ph = 'done';
+        j = 5;
+        upto = 5;
+        frontEntry = { id: 'token_ids', mode: 'full', axis: 0 };
+      }
       const tk = QWEN_TOKENS[j];
-      const [ph, pu] = beatIdx === 0 ? ['pick', f] : beatIdx === 1 ? ['place', (f * 6) % 1] : ['done', f];
+      const ready = ansReady(ph, pu);
       return {
         focusWord: j,
         phase: ph,
         phaseU: pu,
-        title: `01 · 输入分词 · ${wLbl(j)} → #${tk.id}`,
-        wholeHtml: `<i>整块</i>原句 6 词 → <b>token_ids [6]</b>（1 词占 1 列）`,
-        oneHtml: `<i>当前</i>「${tk.text}」查 151,936 词表 → 整数编号 <b>#${tk.id}</b> 落入第 ${j + 1} 列`,
-        pill: { pre: 'BPE(', swX: 'embed', mid: `「${tk.text}」) → `, val: String(tk.id) },
+        title: `01 · 输入分词 · ${wLbl(j)} → ${ready ? `#${tk.id}` : '?'}`,
+        wholeHtml: `<i>整块</i>原句 6 词 → <b>token_ids [6]</b>（1 词占 1 列，共 151,936 BPE 词表）`,
+        oneHtml: `<i>当前</i>「${tk.text}」按 Qwen3 词表查出整数编号 <b>${ready ? `#${tk.id}` : '待查…'}</b> → 第 ${j + 1} 列`,
+        pill: { pre: 'BPE(', swX: 'embed', mid: `「${tk.text}」) → `, val: ready ? `#${tk.id}` : '?' },
         stems: {
           w: null,
           x: { tokChip: j, valText: tk.text, comp: 'embed' },
-          o: { id: 'token_ids', col: j, dropText: String(tk.id), comp: 'embed' },
+          o: { id: 'token_ids', col: j, dropText: `#${tk.id}`, comp: 'embed' },
         },
         dims: [['token_ids', 'words', '6 个词编号']],
+        front: [frontEntry],
+        weightFocus: [],
         tray: {
           kind: 'tok_chips',
-          upto: beatIdx === 0 ? -1 : beatIdx === 1 ? j : 5,
+          upto,
           active: j,
-          sumHtml: `6 列词元编号就位 → 准备按行号索引词嵌入表 <b>E [151936, ${H}]</b>`,
+          sumHtml: `已落位 <b>${Math.max(0, upto + 1)}/6</b> 列编号 → 准备按行号索引词嵌入表 <b>E [151936, ${H}]</b>`,
         },
       };
     }
 
     case 2: {
-      const [ph, pu] = stdPhase(beatIdx, f);
-      const j = ph === 'sweep' ? sweepWord(pu) : 5;
+      let ph = 'pick';
+      let pu = f;
+      let j = 5;
+      let isHandoff = false;
+      let frontEmb = { id: 'embed_out', mode: 'empty', axis: 0 };
+      let frontRes = { id: 'residual_in', mode: 'empty', axis: 0 };
+      if (beatIdx === 0) {
+        ph = 'pick';
+      } else if (beatIdx === 1) {
+        [ph, pu] = split2(f, 'pull', 'mul', 0.5);
+      } else if (beatIdx === 2) {
+        [ph, pu] = split2(f, 'sum', 'place', 0.35);
+        if (ph === 'place') frontEmb = { id: 'embed_out', mode: 'single', col: 5, frac: pu, axis: 0 };
+      } else if (beatIdx === 3) {
+        ph = 'sweep';
+        j = sweepIdx(f, 6);
+        frontEmb = { id: 'embed_out', mode: 'sweep', col: j, frac: f, axis: 0 };
+      } else if (beatIdx === 4) {
+        isHandoff = true;
+        [ph, pu] = split2(f, 'pull', 'place', 0.35);
+        frontEmb = { id: 'embed_out', mode: 'full', axis: 0 };
+        frontRes = ph === 'place' ? { id: 'residual_in', mode: 'sweep', col: sweepIdx(pu, 6), frac: pu, axis: 0 } : { id: 'residual_in', mode: 'empty', axis: 0 };
+      } else {
+        isHandoff = true;
+        ph = 'done';
+        frontEmb = { id: 'embed_out', mode: 'full', axis: 0 };
+        frontRes = { id: 'residual_in', mode: 'full', axis: 0 };
+      }
       const tk = QWEN_TOKENS[j];
-      const c0 = wordShift(0.6, j);
-      const c1 = wordShift(-0.8, j, -0.07);
-      const ready = ph === 'sum' || ph === 'place' || ph === 'sweep' || ph === 'done';
+      const vec = demo.X0[j];
+      const rowFrac = clamp01(tk.id / 151936);
+      const ready = ansReady(ph, pu);
       return {
         focusWord: j,
         phase: ph,
         phaseU: pu,
-        title: `02 · 词表查表 · ${wLbl(j)} #${tk.id}`,
-        wholeHtml: `<i>整块</i>ids <b>[6]</b> 查表 E <b>[151936, ${H}]</b> → X₀ <b>[6, ${H}]</b>`,
-        oneHtml: `<i>${ph === 'sweep' ? '横扫' : '正在算'}</i>按编号 <b>#${tk.id}</b> 直取 E 第 ${tk.id} 行 → 第 ${j + 1} 列（0 次乘法）`,
-        pill: { pre: 'E[', swW: 'embed', mid: ', ', swX: 'embed', post: ` #${tk.id}] = `, val: ready ? sgn(c0, 3) : '?' },
-        stems: {
-          w: { id: 'W_embed', rowFrac: 0.62, valText: sgn(c0, 3), comp: 'embed' },
-          x: { id: 'token_ids', col: j, valText: `#${tk.id}`, comp: 'embed' },
-          o: beatIdx >= 2 && f > 0.55
-            ? { id: 'residual_in', col: j, dropText: sgn(c0, 2), comp: 'resid' }
-            : { id: 'embed_out', col: j, dropText: sgn(c0, 3), comp: 'embed' },
-        },
+        title: isHandoff ? `02 · 交接单路残差入口 · X₀ → residual_in` : `02 · 词表查表 · ${wLbl(j)} #${tk.id}`,
+        wholeHtml: `<i>整块</i>ids <b>[6]</b> 查表 E <b>[151936, ${H}]</b> → X₀ <b>[6, ${H}]</b> → L00 主干`,
+        oneHtml: isHandoff
+          ? `<i>主干交接</i>6 列词向量沿顶部主干送入第 0 层单路残差起点 residual_in`
+          : `<i>${ph === 'sweep' ? '6词直取' : '按行号查表'}</i>直取 E 第 <b>${tk.id}</b> 行 → X₀ 第 ${j + 1} 列（0 次乘法）`,
+        pill: isHandoff
+          ? { pre: 'copy(', swX: 'embed', mid: ' X₀) → ', val: ready ? `residual_in ${sgn(vec[0], 3)}` : '?' }
+          : { pre: 'E[', swW: 'embed', mid: ', ', swX: 'embed', post: ` #${tk.id}] = `, val: ready ? sgn(vec[0], 3) : '?' },
+        stems: isHandoff
+          ? {
+              w: null,
+              x: { id: 'embed_out', col: j, valText: sgn(vec[0], 3), comp: 'embed' },
+              o: { id: 'residual_in', col: j, dropText: sgn(vec[0], 3), comp: 'resid' },
+            }
+          : {
+              w: { id: 'W_embed', rowFrac, valText: sgn(vec[0], 3), comp: 'embed' },
+              x: { id: 'token_ids', col: j, valText: `#${tk.id}`, comp: 'embed' },
+              o: { id: 'embed_out', col: j, dropText: sgn(vec[0], 3), comp: 'embed' },
+            },
         dims: [['embed_out', 'words', '6 个词'], ['embed_out', 'cols', `每词 ${H} 维`]],
+        front: [frontEmb, frontRes],
+        weightFocus: isHandoff ? [] : [{ id: 'W_embed', rowFrac: [Math.max(0, rowFrac - 0.04), Math.min(1, rowFrac + 0.04)] }],
         tray: {
           kind: 'pairs',
           compW: 'embed',
           compX: 'embed',
           op: '→',
-          rows: [
-            [`E[#${tk.id}, 0]`, `第 ${j + 1} 列 c₀`, sgn(c0, 3)],
-            [`E[#${tk.id}, 1]`, `第 ${j + 1} 列 c₁`, sgn(c1, 3)],
-            [`E[#${tk.id}, 2]`, `第 ${j + 1} 列 c₂`, sgn(wordShift(0.31, j), 3)],
-            [`E[#${tk.id}, ${H - 1}]`, `第 ${j + 1} 列末维`, sgn(wordShift(0.5, j), 3)],
-          ],
-          ellipsis: `⋮ 其余 ${H - 4} 维整行直取（与 LM Head 不共享权重）`,
-          sumHtml: `抽出 <b>[${H}]</b> 词向量落入 X₀ 第 ${j + 1} 列，并送入右侧单路残差主干`,
+          rows: [0, 1, 2, 3].map((c) => [`E[#${tk.id}, ${c}]`, `X₀[${j}, ${c}]`, sgn(vec[c], 3)]),
+          ellipsis: `⋮ 其余 ${H - 4} 维同为整行直取（独立词表，tie_word_embeddings=false）`,
+          sumLabel: `X₀[${j}, 0]`,
+          sumVal: ready ? sgn(vec[0], 3) : '?',
+          sumHtml: isHandoff
+            ? `6 列 <b>[6, ${H}]</b> 落稳于右侧单路残差主干 residual_in`
+            : `按行号 <b>#${tk.id}</b> 抽出完整 [${H}] 词向量 → 第 ${j + 1} 列`,
         },
       };
     }
 
     case 3:
-    case 11: {
-      const isFfn = segN === 11;
-      const srcId = isFfn ? 'residual_mid' : 'residual_in';
-      const gId = isFfn ? 'gamma_ffn' : 'gamma_attn';
-      const dstId = isFfn ? 'x_ffn' : 'x_attn';
-      const x0 = isFfn ? 0.74 : 0.6;
-      const x1 = isFfn ? -0.54 : -0.8;
-      const rms = isFfn ? 0.648 : 0.65;
-      const g0 = isFfn ? 1.02 : 1.04;
-      const g1 = isFfn ? 0.98 : 0.96;
-      const [ph, pu] = stdPhase(beatIdx, f);
-      const j = ph === 'sweep' ? sweepWord(pu) : 5;
-      const vx0 = wordShift(x0, j, 0.06);
-      const vx1 = wordShift(x1, j, -0.05);
-      const y0 = (vx0 / rms) * g0;
-      const y1 = (vx1 / rms) * g1;
-      const sqMode = beatIdx === 0 && f < 0.62;
-      return {
-        focusWord: j,
-        phase: ph,
-        phaseU: pu,
-        title: `${isFfn ? '11 · 前馈前' : '03 · 注意力前'} RMSNorm · ${wLbl(j)}`,
-        wholeHtml: `<i>整块</i>${isFfn ? 'res₁' : 'X₀'} <b>[6, ${H}]</b> ÷ rms ⊙ ${isFfn ? 'γ₂' : 'γ₁'} <b>[${H}]</b> → ${isFfn ? 'X_ffn' : 'X_n'} <b>[6, ${H}]</b>`,
-        oneHtml: sqMode
-          ? `<i>先求 rms</i>${wLbl(j)} <b>[${H}]</b> 逐维平方求均方根 → <b>rms = ${rms.toFixed(3)}</b>`
-          : `<i>${ph === 'sweep' ? '横扫' : '再缩放'}</i>每个数 ÷ ${rms.toFixed(3)} × ${isFfn ? 'γ₂' : 'γ₁'} → 尺度拉齐（右侧主干原值保留）`,
-        pill: sqMode
-          ? { pre: 'rms(', swX: 'resid', mid: ') = √(mean(x²)+ε) = ', val: f > 0.42 ? rms.toFixed(3) : '?' }
-          : { pre: '', swX: 'resid', mid: ` ÷ ${rms.toFixed(3)} × `, swW: 'norm', post: ' = ', val: beatIdx >= 1 || f > 0.8 ? sgn(y0, 3) : '?' },
-        stems: {
-          w: sqMode ? null : { id: gId, rowFrac: 0.25, valText: g0.toFixed(2), comp: 'norm' },
-          x: { id: srcId, col: j, valText: sgn(vx0, 3), comp: 'resid' },
-          o: { id: dstId, col: j, dropText: sgn(y0, 3), comp: 'norm' },
-        },
-        dims: [[dstId, 'words', '6 个词'], [dstId, 'cols', `每词 ${H} 维`]],
-        tray: {
-          kind: 'pairs',
-          compW: sqMode ? 'resid' : 'norm',
-          compX: 'resid',
-          op: sqMode ? '²' : '×',
-          singleSq: sqMode,
-          rows: sqMode
-            ? [
-                [`${sgn(vx0, 3)}²`, '', (vx0 * vx0).toFixed(4)],
-                [`${sgn(vx1, 3)}²`, '', (vx1 * vx1).toFixed(4)],
-                [`+0.310²`, '', '0.0961'],
-                [`−0.450²`, '', '0.2025'],
-              ]
-            : [
-                [`${sgn(vx0, 2)}÷${rms.toFixed(2)}`, `γ=${g0.toFixed(2)}`, sgn(y0, 3)],
-                [`${sgn(vx1, 2)}÷${rms.toFixed(2)}`, `γ=${g1.toFixed(2)}`, sgn(y1, 3)],
-                [`+0.31÷${rms.toFixed(2)}`, `γ=1.01`, sgn((0.31 / rms) * 1.01, 3)],
-                [`−0.45÷${rms.toFixed(2)}`, `γ=0.99`, sgn((-0.45 / rms) * 0.99, 3)],
-              ],
-          ellipsis: `⋮ 其余 ${H - 4} 维共用本词 rms = ${rms.toFixed(3)}`,
-          sumHtml: `均方根 <b>rms = ${rms.toFixed(3)}</b> · 主干 ${isFfn ? 'res₁' : 'X₀'} 无损旁路直通`,
-        },
-      };
-    }
+    case 11:
+      return buildRmsNormVisual(segN, beatIdx, f, spec, demo);
 
     case 4: {
-      const isKV = beatIdx === 1;
-      const isSweep = beatIdx >= 2;
-      const [ph, pu] = isSweep ? (f < 0.84 ? ['sweep', f / 0.84] : ['done', 1]) : subPhase(f);
-      const j = ph === 'sweep' ? sweepWord(pu) : 5;
-      const hIdx = ph === 'sweep' ? Math.min(31, Math.floor(pu * 32)) : 0;
-      const kvIdx = Math.floor(hIdx / r);
-      const outVal = isKV ? wordShift(1.2, j, 0.08) : wordShift(1.8, j, 0.11);
+      // 8 beats: B0-B2 Q (32 heads), B3-B4 K (nKV heads), B5-B6 V (nKV heads), B7 done
+      let branch = 'Q';
+      let ph = 'pick';
+      let pu = f;
+      let j = 5;
+      let headIdx = 0;
+      let fQ = { id: 'Q', mode: 'empty', axis: 0 };
+      let fK = { id: 'K', mode: 'empty', axis: 0 };
+      let fV = { id: 'V', mode: 'empty', axis: 0 };
+
+      if (beatIdx === 0) {
+        [ph, pu] = split2(f, 'pick', 'pull', 0.45);
+      } else if (beatIdx === 1) {
+        [ph, pu] = split2(f, 'mul', 'sum', 0.55);
+      } else if (beatIdx === 2) {
+        [ph, pu] = split2(f, 'place', 'sweep', 0.35);
+        j = ph === 'sweep' ? sweepIdx(pu, 6) : 5;
+        headIdx = ph === 'sweep' ? sweepIdx((pu * 6) % 1, 32) : 0;
+        fQ = ph === 'place' ? { id: 'Q', mode: 'single', col: 5, head: 0, frac: pu, axis: 0 } : { id: 'Q', mode: 'sweep', col: j, head: headIdx, frac: pu, axis: 0 };
+      } else if (beatIdx === 3) {
+        branch = 'K';
+        [ph, pu] = split3(f, 'pull', 'mul', 'sum', 0.3, 0.65);
+        fQ = { id: 'Q', mode: 'full', axis: 0 };
+      } else if (beatIdx === 4) {
+        branch = 'K';
+        [ph, pu] = split2(f, 'place', 'sweep', 0.35);
+        j = ph === 'sweep' ? sweepIdx(pu, 6) : 5;
+        headIdx = ph === 'sweep' ? sweepIdx((pu * 6) % 1, nKV) : 0;
+        fQ = { id: 'Q', mode: 'full', axis: 0 };
+        fK = ph === 'place' ? { id: 'K', mode: 'single', col: 5, head: 0, frac: pu, axis: 0 } : { id: 'K', mode: 'sweep', col: j, head: headIdx, frac: pu, axis: 0 };
+      } else if (beatIdx === 5) {
+        branch = 'V';
+        [ph, pu] = split3(f, 'pull', 'mul', 'sum', 0.3, 0.65);
+        fQ = { id: 'Q', mode: 'full', axis: 0 };
+        fK = { id: 'K', mode: 'full', axis: 0 };
+      } else if (beatIdx === 6) {
+        branch = 'V';
+        [ph, pu] = split2(f, 'place', 'sweep', 0.35);
+        j = ph === 'sweep' ? sweepIdx(pu, 6) : 5;
+        headIdx = ph === 'sweep' ? sweepIdx((pu * 6) % 1, nKV) : 0;
+        fQ = { id: 'Q', mode: 'full', axis: 0 };
+        fK = { id: 'K', mode: 'full', axis: 0 };
+        fV = ph === 'place' ? { id: 'V', mode: 'single', col: 5, head: 0, frac: pu, axis: 0 } : { id: 'V', mode: 'sweep', col: j, head: headIdx, frac: pu, axis: 0 };
+      } else {
+        branch = 'V';
+        ph = 'done';
+        fQ = { id: 'Q', mode: 'full', axis: 0 };
+        fK = { id: 'K', mode: 'full', axis: 0 };
+        fV = { id: 'V', mode: 'full', axis: 0 };
+      }
+
+      const wId = branch === 'Q' ? 'W_q' : branch === 'K' ? 'W_k' : 'W_v';
+      const wMat = branch === 'Q' ? demo.Wq : branch === 'K' ? demo.Wk : demo.Wv;
+      const outArr = branch === 'Q' ? demo.Q : branch === 'K' ? demo.K : demo.V;
+      const totH = branch === 'Q' ? 32 : nKV;
+      const xVec = demo.Xn[j];
+      const wRow = wMat[headIdx][0];
+      const bd = outArr[j][headIdx].d0;
+      const ready = ansReady(ph, pu);
+      const ansTxt = sgn(bd.total, 3);
+
       return {
         focusWord: j,
-        focusHead: isKV ? kvIdx : hIdx,
+        focusHead: headIdx,
         phase: ph,
         phaseU: pu,
-        title: `04 · GQA 投影 · ${wLbl(j)} · ${isKV ? `共享 KV 头 ${kvIdx}/${nKV}` : `查询头 Q${hIdx}/32`}`,
+        title: `04 · GQA 投影 (${branch}) · ${wLbl(j)} · ${branch}头 ${headIdx}/${totH}`,
         wholeHtml: `<i>整块</i>X_n <b>[6, ${H}]</b> → Q <b>[6, 32, 128]</b> · K,V <b>[6, ${nKV}, 128]</b>（${r}Q:1KV）`,
-        oneHtml: isKV
-          ? `<i>K/V 分组</i>X_n × W_k/W_v → 仅投出 <b>${nKV}</b> 个 KV 头（每 ${r} 个 Q 头共读 1 组 KV）`
-          : `<i>${ph === 'sweep' ? '32头横扫' : '点积'}</i>X_n <b>[${H}]</b> · W_q 头 ${hIdx} 列 → <b>1</b> 个数`,
-        pill: {
-          pre: 'dot(',
-          swW: 'attn',
-          mid: isKV ? ' W_k, ' : ' W_q, ',
-          swX: 'norm',
-          post: ' X_n) = ',
-          val: ph === 'pick' ? '?' : sgn(outVal, 3),
-        },
+        oneHtml: `<i>${branch} 投影</i>X_n[${j}] · ${wId}[头 ${headIdx}] 逐维乘加（前 4 项 + 其余 ${H - 4} 维和）`,
+        pill: { pre: 'dot(', swW: 'attn', mid: ` ${wId}, `, swX: 'norm', post: ' X_n) = ', val: ready ? ansTxt : '?' },
         stems: {
-          w: { id: isKV ? 'W_k' : 'W_q', head: isKV ? kvIdx : hIdx, valText: isKV ? '+0.42' : '+0.58', comp: 'attn' },
-          x: { id: 'x_attn', col: j, valText: '+0.960', comp: 'norm' },
-          o: { id: isKV ? 'K' : 'Q', col: j, head: isKV ? kvIdx : hIdx, dropText: sgn(outVal, 3), comp: 'attn' },
+          w: { id: wId, head: headIdx, valText: sgn(wRow[0], 3), comp: 'attn' },
+          x: { id: 'x_attn', col: j, valText: sgn(xVec[0], 3), comp: 'norm' },
+          o: { id: branch, col: j, head: headIdx, dropText: ansTxt, comp: 'attn' },
         },
-        dims: [['Q', 'words', '6 个词'], ['Q', 'depth', '32 头 × 128'], ['K', 'depth', `${nKV} KV头 (${r}:1)`]],
+        dims: [['Q', 'words', '6 个词'], ['Q', 'depth', '32 头 × 128'], [branch === 'V' ? 'V' : 'K', 'depth', `${nKV} KV头 (${r}:1)`]],
+        front: [fQ, fK, fV],
+        weightFocus: [{ id: wId, head: headIdx }],
         tray: {
           kind: 'pairs',
           compW: 'attn',
           compX: 'norm',
           op: '×',
-          rows: isKV
-            ? [
-                ['+0.420', '+0.960', '+0.4032'],
-                ['−0.350', '−1.182', '+0.4137'],
-                ['+0.280', '+0.496', '+0.1389'],
-                ['+0.310', '+0.788', '+0.2442'],
-              ]
-            : [
-                ['+0.580', '+0.960', '+0.5568'],
-                ['−0.620', '−1.182', '+0.7328'],
-                ['+0.410', '+0.496', '+0.2034'],
-                ['+0.390', '+0.788', '+0.3070'],
-              ],
-          ellipsis: `⋮ 其余 ${H - 4} 对乘积相加`,
-          sumHtml: isKV
-            ? `${H} 对乘加 = <b>${sgn(outVal, 3)}</b> · K/V 仅 ${nKV} 头，源头省 <b>${r}×</b> KV 显存`
-            : `${H} 对乘加 = <b>${sgn(outVal, 3)}</b> · 32 头共 32×128 = 4096 维`,
+          rows: dotRows(wRow, xVec, bd.prods),
+          ellipsis: `⋮ 其余 ${H - 4} 对乘加和 = ${sgn(bd.rest, 4)}`,
+          sumLabel: `${branch}[${j}, h=${headIdx}, d=0]`,
+          sumVal: ready ? ansTxt : '?',
+          sumHtml: `前4项(${sgn(bd.head4, 3)}) + 余项(${sgn(bd.rest, 3)}) = <b>${ready ? ansTxt : '?'}</b> · ${branch === 'Q' ? '32 查询头' : `仅 ${nKV} KV头省 ${r}× 显存`}`,
         },
       };
     }
 
     case 5: {
-      const isK = beatIdx === 1;
-      const isSweep = beatIdx >= 2;
-      const [ph, pu] = isSweep ? (f < 0.84 ? ['sweep', f / 0.84] : ['done', 1]) : subPhase(f);
-      const j = ph === 'sweep' ? sweepWord(pu) : 5;
-      const hIdx = ph === 'sweep' ? Math.min(31, Math.floor(pu * 32)) : 0;
-      const kvIdx = Math.floor(hIdx / r);
-      const rms = isK ? 0.75 : 1.5;
-      const outV = isK ? wordShift(1.6, j, 0.07) : wordShift(1.2, j, 0.08);
+      // 6 beats: B0-B2 Q_norm, B3-B4 K_norm (V bypass), B5 done
+      let isK = false;
+      let ph = 'pick';
+      let pu = f;
+      let j = 5;
+      let headIdx = 0;
+      let fQn = { id: 'Q_norm', mode: 'empty', axis: 0 };
+      let fKn = { id: 'K_norm', mode: 'empty', axis: 0 };
+      if (beatIdx === 0) {
+        [ph, pu] = split2(f, 'pick', 'pull', 0.45);
+      } else if (beatIdx === 1) {
+        [ph, pu] = split2(f, 'mul', 'sum', 0.5);
+      } else if (beatIdx === 2) {
+        [ph, pu] = split2(f, 'place', 'sweep', 0.35);
+        j = ph === 'sweep' ? sweepIdx(pu, 6) : 5;
+        headIdx = ph === 'sweep' ? sweepIdx((pu * 6) % 1, 32) : 0;
+        fQn = ph === 'place' ? { id: 'Q_norm', mode: 'single', col: 5, head: 0, frac: pu, axis: 0 } : { id: 'Q_norm', mode: 'sweep', col: j, head: headIdx, frac: pu, axis: 0 };
+      } else if (beatIdx === 3) {
+        isK = true;
+        [ph, pu] = split3(f, 'pull', 'mul', 'sum', 0.3, 0.65);
+        fQn = { id: 'Q_norm', mode: 'full', axis: 0 };
+      } else if (beatIdx === 4) {
+        isK = true;
+        [ph, pu] = split2(f, 'place', 'sweep', 0.35);
+        j = ph === 'sweep' ? sweepIdx(pu, 6) : 5;
+        headIdx = ph === 'sweep' ? sweepIdx((pu * 6) % 1, nKV) : 0;
+        fQn = { id: 'Q_norm', mode: 'full', axis: 0 };
+        fKn = ph === 'place' ? { id: 'K_norm', mode: 'single', col: 5, head: 0, frac: pu, axis: 0 } : { id: 'K_norm', mode: 'sweep', col: j, head: headIdx, frac: pu, axis: 0 };
+      } else {
+        isK = true;
+        ph = 'done';
+        fQn = { id: 'Q_norm', mode: 'full', axis: 0 };
+        fKn = { id: 'K_norm', mode: 'full', axis: 0 };
+      }
+      const rawVec = isK ? demo.K[j][headIdx].vec : demo.Q[j][headIdx].vec;
+      const nObj = isK ? demo.Knorm[j][headIdx] : demo.Qnorm[j][headIdx];
+      const gVec = isK ? demo.kNormGamma : demo.qNormGamma;
+      const rmsTxt = nObj.rms.toFixed(3);
+      const outTxt = sgn(nObj.out[0], 3);
+      const ready = ansReady(ph, pu);
+      const gId = isK ? 'k_norm' : 'q_norm';
       return {
         focusWord: j,
-        focusHead: isK ? kvIdx : hIdx,
+        focusHead: headIdx,
         phase: ph,
         phaseU: pu,
-        title: `05 · 逐头 QK-Norm · ${wLbl(j)} · ${isK ? `K 头 ${kvIdx}` : `Q 头 ${hIdx}`}`,
+        title: `05 · 逐头 QK-Norm · ${wLbl(j)} · ${isK ? `K 头 ${headIdx}/${nKV}` : `Q 头 ${headIdx}/32`}`,
         wholeHtml: `<i>整块</i>Q/K 每头 <b>[128]</b> 独立 ÷ rms ⊙ γ_q/γ_k <b>[128]</b>（V 原值直通）`,
-        oneHtml: `<i>${isK ? 'K 头归一' : 'Q 头归一'}</i>仅在本头 <b>128</b> 维内求 rms=${rms.toFixed(2)}，抑止深层注意力打分爆炸`,
-        pill: {
-          pre: '',
-          swX: 'attn',
-          mid: ` ÷ ${rms.toFixed(2)} × `,
-          swW: 'norm',
-          post: isK ? ' γ_k = ' : ' γ_q = ',
-          val: ph === 'pick' ? '?' : sgn(outV, 3),
-        },
+        oneHtml: `<i>${isK ? 'K 头归一' : 'Q 头归一'}</i>本头 128 维 rms = <b>${rmsTxt}</b>，共享增益 ${gId}，抑止深层注意力漂移`,
+        pill: { pre: '', swX: 'attn', mid: ` ÷ ${rmsTxt} × `, swW: 'norm', post: isK ? ' γ_k = ' : ' γ_q = ', val: ready ? outTxt : '?' },
         stems: {
-          w: { id: isK ? 'k_norm' : 'q_norm', rowFrac: 0.5, valText: '1.00', comp: 'norm' },
-          x: { id: isK ? 'K' : 'Q', col: j, head: isK ? kvIdx : hIdx, valText: isK ? '+1.20' : '+1.80', comp: 'attn' },
-          o: { id: isK ? 'K_norm' : 'Q_norm', col: j, head: isK ? kvIdx : hIdx, dropText: sgn(outV, 3), comp: 'norm' },
+          w: { id: gId, rowFrac: 0.5, valText: gVec[0].toFixed(3), comp: 'norm' },
+          x: { id: isK ? 'K' : 'Q', col: j, head: headIdx, valText: sgn(rawVec[0], 3), comp: 'attn' },
+          o: { id: isK ? 'K_norm' : 'Q_norm', col: j, head: headIdx, dropText: outTxt, comp: 'norm' },
         },
         dims: [['Q_norm', 'words', '6 个词'], ['Q_norm', 'depth', '32 头各 128 维']],
         bypassV: true,
+        front: [fQn, fKn],
+        weightFocus: [{ id: gId, colFrac: [0.15, 0.35] }],
         tray: {
           kind: 'pairs',
           compW: 'norm',
           compX: 'attn',
           op: '×',
-          rows: isK
-            ? [
-                ['+1.20 ÷ 0.75', 'γ_k=1.00', '+1.600'],
-                ['+0.90 ÷ 0.75', 'γ_k=1.00', '+1.200'],
-                ['−0.60 ÷ 0.75', 'γ_k=1.02', '−0.816'],
-                ['+0.45 ÷ 0.75', 'γ_k=0.98', '+0.588'],
-              ]
-            : [
-                ['+1.80 ÷ 1.50', 'γ_q=1.00', '+1.200'],
-                ['−2.40 ÷ 1.50', 'γ_q=1.00', '−1.600'],
-                ['+0.90 ÷ 1.50', 'γ_q=1.01', '+0.606'],
-                ['−1.20 ÷ 1.50', 'γ_q=0.99', '−0.792'],
-              ],
-          ellipsis: `⋮ 其余 124 维共用本头 rms = ${rms.toFixed(2)}`,
-          sumHtml: `Qwen3 标志设计：RoPE 前逐头锁幅 · 下方 <b>V 跳过此步原值直通</b>`,
+          rows: [0, 1, 2, 3].map((d) => [`${sgn(rawVec[d], 3)}÷${rmsTxt}`, `${isK ? 'γ_k' : 'γ_q'}=${gVec[d].toFixed(3)}`, sgn(nObj.out[d], 3)]),
+          ellipsis: `⋮ 其余 124 维共用本头 rms = ${rmsTxt}（同层跨头共享 1 套 [128] 增益）`,
+          sumLabel: `${isK ? 'K̂' : 'Q̂'}[${j}, h=${headIdx}, d=0]`,
+          sumVal: ready ? outTxt : '?',
+          sumHtml: `本头归一输出 = <b>${ready ? outTxt : '?'}</b> · 下方 <b>V 跳过 QK-Norm 原值直通</b>`,
         },
       };
     }
 
     case 6: {
-      const [ph, pu] = stdPhase(beatIdx, f);
-      const j = ph === 'sweep' ? sweepWord(pu) : 5;
-      const phi = j * 0.0316; // pos * (10^6)^(-32/128) = pos * 0.03162 rad
+      // 6 beats: B0 pos=0 zero-rotation pick, B1 Q_norm pos=5 rotate, B2 Q_rope place+sweep, B3 K_norm pos=5 rotate, B4 K_rope place+sweep, B5 done
+      let isK = false;
+      let j = 5;
+      let headIdx = 0;
+      let ph = 'pick';
+      let pu = f;
+      let fQr = { id: 'Q_rope', mode: 'empty', axis: 0 };
+      let fKr = { id: 'K_rope', mode: 'empty', axis: 0 };
+      if (beatIdx === 0) {
+        j = 0; // Explicitly demonstrate pos=0 zero rotation!
+        ph = 'pick';
+      } else if (beatIdx === 1) {
+        j = 5;
+        [ph, pu] = split3(f, 'pull', 'mul', 'sum', 0.3, 0.65);
+      } else if (beatIdx === 2) {
+        [ph, pu] = split2(f, 'place', 'sweep', 0.32);
+        j = ph === 'sweep' ? sweepIdx(pu, 6) : 5;
+        headIdx = ph === 'sweep' ? sweepIdx((pu * 6) % 1, 32) : 0;
+        fQr = ph === 'place' ? { id: 'Q_rope', mode: 'single', col: 5, head: 0, frac: pu, axis: 0 } : { id: 'Q_rope', mode: 'sweep', col: j, head: headIdx, frac: pu, axis: 0 };
+      } else if (beatIdx === 3) {
+        isK = true;
+        j = 5;
+        [ph, pu] = split3(f, 'pull', 'mul', 'sum', 0.3, 0.65);
+        fQr = { id: 'Q_rope', mode: 'full', axis: 0 };
+      } else if (beatIdx === 4) {
+        isK = true;
+        [ph, pu] = split2(f, 'place', 'sweep', 0.32);
+        j = ph === 'sweep' ? sweepIdx(pu, 6) : 5;
+        headIdx = ph === 'sweep' ? sweepIdx((pu * 6) % 1, nKV) : 0;
+        fQr = { id: 'Q_rope', mode: 'full', axis: 0 };
+        fKr = ph === 'place' ? { id: 'K_rope', mode: 'single', col: 5, head: 0, frac: pu, axis: 0 } : { id: 'K_rope', mode: 'sweep', col: j, head: headIdx, frac: pu, axis: 0 };
+      } else {
+        isK = true;
+        j = 5;
+        ph = 'done';
+        fQr = { id: 'Q_rope', mode: 'full', axis: 0 };
+        fKr = { id: 'K_rope', mode: 'full', axis: 0 };
+      }
+      const inVec = isK ? demo.Knorm[j][headIdx].out : demo.Qnorm[j][headIdx].out;
+      const outVec = isK ? demo.Krope[j][headIdx] : demo.Qrope[j][headIdx];
+      // NeoX half-split pair 0: (d_k, d_{k+64}) represented by (inVec[0], inVec[4])
+      const aIn = inVec[0];
+      const bIn = inVec[4];
+      const aOut = outVec[0];
+      const bOut = outVec[4];
+      const phi = j * ROPE_PAIR0_OMEGA;
       const cs = Math.cos(phi);
       const sn = Math.sin(phi);
-      const q0 = 1.2 * cs - -1.6 * sn;
-      const q1 = 1.2 * sn + -1.6 * cs;
-      const isK = beatIdx === 1 && f > 0.55;
+      const normVal = Math.hypot(aIn, bIn);
+      const ready = ansReady(ph, pu);
+      const vSym = isK ? 'K̂' : 'Q̂';
       return {
         focusWord: j,
+        focusHead: headIdx,
         phase: ph,
         phaseU: pu,
-        title: `06 · 2D RoPE 旋转 · pos=${j}「${QWEN_TOKENS[j].text}」`,
-        wholeHtml: `<i>整块</i>每头 128 维配成 <b>64 对</b>二维向量，按 φ = pos·(10⁶)^(-2k/128) 旋转`,
-        oneHtml: `<i>pos=${j}</i>φ=${phi.toFixed(3)} rad (cos=${cs.toFixed(3)}, sin=${sn.toFixed(3)}) · 模长恒为 <b>2.000</b>`,
-        pill: {
-          pre: 'rot₂D(',
-          swX: 'norm',
-          mid: `, pos=${j}·θ) = `,
-          val: ph === 'pick' ? '?' : `[${sgn(q0, 2)}, ${sgn(q1, 2)}]`,
-        },
+        title: `06 · NeoX 2D RoPE (${isK ? 'K' : 'Q'}) · pos=${j}「${QWEN_TOKENS[j].text}」`,
+        wholeHtml: `<i>整块</i>每头 128 维按 NeoX 半区配成 <b>64 对 (d_k, d_{k+64})</b> 旋转（θ=10⁶，V 不转）`,
+        oneHtml: `<i>pos=${j}</i>${vSym} 对 (d_${ROPE_PAIR0_K}, d_${ROPE_PAIR0_K + 64}) 转角 φ=<b>${phi.toFixed(3)} rad</b>（cos=${cs.toFixed(3)}, sin=${sn.toFixed(3)}）`,
+        pill: { pre: `rot₂D(${vSym}`, swX: 'norm', mid: `, pos=${j}) = `, val: ready ? `[${sgn(aOut, 2)}, ${sgn(bOut, 2)}]` : '?' },
         stems: {
           w: null,
-          x: { id: isK ? 'K_norm' : 'Q_norm', col: j, head: 0, valText: '[+1.20,−1.60]', comp: 'norm' },
-          o: { id: isK ? 'K_rope' : 'Q_rope', col: j, head: 0, dropText: sgn(q0, 3), comp: 'attn' },
+          x: { id: isK ? 'K_norm' : 'Q_norm', col: j, head: headIdx, valText: `[${sgn(aIn, 2)},${sgn(bIn, 2)}]`, comp: 'norm' },
+          o: { id: isK ? 'K_rope' : 'Q_rope', col: j, head: headIdx, dropText: sgn(aOut, 3), comp: 'attn' },
         },
-        dims: [['Q_rope', 'words', 'pos 0..5'], ['Q_rope', 'depth', '64 对 × 32 头']],
+        dims: [['Q_rope', 'words', 'pos 0..5'], ['Q_rope', 'depth', '64 NeoX对 × 32头']],
+        front: [fQr, fKr],
+        weightFocus: [],
         tray: {
           kind: 'rope',
           phi,
           pos: j,
-          qIn: [1.2, -1.6],
-          qOut: [q0, q1],
+          vecLabel: vSym,
+          pairLabel: `NeoX 半维对 (d_${ROPE_PAIR0_K}, d_${ROPE_PAIR0_K + 64})`,
+          qIn: [aIn, bIn],
+          qOut: [aOut, bOut],
           rows: [
-            ['1.20·cos−(−1.60)·sin', '', sgn(q0, 3)],
-            ['1.20·sin+(−1.60)·cos', '', sgn(q1, 3)],
+            [`${sgn(aIn, 2)}·cos − (${sgn(bIn, 2)})·sin`, `d_${ROPE_PAIR0_K}`, ready ? sgn(aOut, 3) : '?'],
+            [`${sgn(aIn, 2)}·sin + (${sgn(bIn, 2)})·cos`, `d_${ROPE_PAIR0_K + 64}`, ready ? sgn(bOut, 3) : '?'],
           ],
-          sumHtml: `旋转前后模长 <b>√(q₀²+q₁²) = 2.000</b> · θ=1,000,000 原生支持长上下文`,
+          sumHtml: `旋转前后模长恒为 <b>${normVal.toFixed(3)}</b> · ${j === 0 ? 'pos=0 转角 0° 原样保持' : `${isK ? '已旋转 K′ 准备写入缓存' : '与 K′ 点积只剩相对位置差'}`}`,
         },
       };
     }
 
     case 7: {
-      const [ph, pu] = stdPhase(beatIdx, f);
-      const j = ph === 'sweep' ? sweepWord(pu) : 5;
+      // 5 beats: B0 pick, B1 pull->mul pair real K'/V vectors, B2 sum->place, B3 sweep 6 words, B4 done
+      let ph = 'pick';
+      let pu = f;
+      let j = 5;
+      let headIdx = 0;
+      let fKv = { id: 'kv_cache', mode: 'empty', axis: 0 };
+      if (beatIdx === 0) {
+        ph = 'pick';
+      } else if (beatIdx === 1) {
+        [ph, pu] = split2(f, 'pull', 'mul', 0.5);
+      } else if (beatIdx === 2) {
+        [ph, pu] = split2(f, 'sum', 'place', 0.4);
+        if (ph === 'place') fKv = { id: 'kv_cache', mode: 'single', col: 5, head: 0, frac: pu, axis: 0 };
+      } else if (beatIdx === 3) {
+        ph = 'sweep';
+        j = sweepIdx(f, 6);
+        headIdx = sweepIdx((f * 6) % 1, nKV);
+        fKv = { id: 'kv_cache', mode: 'sweep', col: j, head: headIdx, frac: f, axis: 0 };
+      } else {
+        ph = 'done';
+        fKv = { id: 'kv_cache', mode: 'full', axis: 0 };
+      }
+      const kVec = demo.Krope[j][headIdx];
+      const vVec = demo.V[j][headIdx].vec;
       const kibLayer = spec.kvBytesPerTokenLayer / 1024;
+      const ready = ansReady(ph, pu);
+      const packedTxt = `[${sgn(kVec[0], 2)}, ${sgn(vVec[0], 2)}]`;
       return {
         focusWord: j,
+        focusHead: headIdx,
         phase: ph,
         phaseU: pu,
-        title: `07 · 写入 KV Cache · ${wLbl(j)} 槽位`,
+        title: `07 · 写入 KV Cache · ${wLbl(j)} (${kibLayer} KiB/层)`,
         wholeHtml: `<i>整块</i>K′ <b>[6, ${nKV}, 128]</b> + V <b>[6, ${nKV}, 128]</b> → <b>KV [6, 2, ${nKV}, 128]</b>`,
-        oneHtml: `<i>单词字节账</i>2(K+V)×${nKV}头×128×2B = <b>${kibLayer} KiB/词/层</b> · ${spec.numLayers} 层共 <b>${spec.kvKiBPerTokenTotal} KiB/词</b>`,
-        pill: {
-          pre: 'pack(',
-          swW: 'attn',
-          mid: ' K′, ',
-          swX: 'attn',
-          post: ` V) → `,
-          val: `${spec.kvKiBPerTokenTotal} KiB/词`,
-        },
+        oneHtml: `<i>真实向量落槽</i>K′[${j},${headIdx}]=<b>${sgn(kVec[0], 3)}</b> 与直通 V[${j},${headIdx}]=<b>${sgn(vVec[0], 3)}</b> 成对写入，${spec.numLayers}层共 <b>${spec.kvKiBPerTokenTotal} KiB/词</b>`,
+        pill: { pre: 'pack(', swW: 'attn', mid: ' K′, ', swX: 'attn', post: ' V) → ', val: ready ? packedTxt : '?' },
         stems: {
-          w: { id: 'K_rope', col: j, head: 0, valText: "K'₀[+1.44]", comp: 'attn' },
-          x: { id: 'V', col: j, head: 0, valText: 'V₀[+0.45]', comp: 'attn' },
-          o: { id: 'kv_cache', col: j, head: 0, dropText: `${kibLayer} KiB`, comp: 'attn' },
+          w: { id: 'K_rope', col: j, head: headIdx, valText: `K'${headIdx}[${sgn(kVec[0], 2)}]`, comp: 'attn' },
+          x: { id: 'V', col: j, head: headIdx, valText: `V${headIdx}[${sgn(vVec[0], 2)}]`, comp: 'attn' },
+          o: { id: 'kv_cache', col: j, head: headIdx, dropText: packedTxt, comp: 'attn' },
         },
         dims: [['kv_cache', 'words', '6 个历史槽'], ['kv_cache', 'depth', `${nKV} KV头 (${r}Q共读)`]],
+        front: [fKv],
+        weightFocus: [],
         tray: {
           kind: 'bars',
           bars: [
-            [`本模型 (${r}:1)`, spec.kvKiBPerTokenTotal / 576, `${spec.kvKiBPerTokenTotal} KiB/词`],
-            ['标准 MHA (1:1)', 1.0, `${spec.kvKiBPerTokenTotal * r} KiB/词`],
-            ['当前 6 词总计', Math.min(1, (spec.kvKiBPerTokenTotal * 6) / 1024), `${spec.kvKiBPerTokenTotal * 6} KiB`],
+            [`K′₀ / V₀ 通道 0`, 0.78, ready ? `${sgn(kVec[0], 2)} | ${sgn(vVec[0], 2)}` : '打包中…'],
+            [`本模型 (${r}:1 GQA)`, spec.kvKiBPerTokenTotal / 768, `${spec.kvKiBPerTokenTotal} KiB/词`],
+            [`标准 MHA (1:1)`, (spec.kvKiBPerTokenTotal * r) / 768, `${spec.kvKiBPerTokenTotal * r} KiB/词`],
+            [`当前 ${j + 1}/6 词总计`, Math.min(1, (spec.kvKiBPerTokenTotal * (j + 1)) / 1024), `${spec.kvKiBPerTokenTotal * (j + 1)} KiB`],
           ],
-          sumHtml: `GQA ${r}:1 使 KV 显存直降 <b>${r}×</b> · 增量 Decode 直接读历史槽免重算`,
+          sumHtml: `单层 <b>${spec.kvBytesPerTokenLayer} B/词</b> · GQA ${r}:1 省 <b>${r}×</b> KV 显存 · Decode 免重算历史`,
         },
       };
     }
 
     case 8: {
-      const [ph, pu] = stdPhase(beatIdx, f);
-      const qRow = ph === 'sweep' ? sweepWord(pu) : 5;
-      const topScore = RAW_6X6[qRow][qRow].toFixed(2);
+      // 6 beats: B0 pick->pull Q'0 & K'0, B1 mul->sum (5,5) dot/sqrt(128), B2 place (5,5) & prefix row 5 cols 0..5,
+      // B3 switch Q'1 sharing SAME K'0 (GQA!), B4 sweep rows 0..5 + mask j>i, B5 done
+      let qHead = 0;
+      let qRow = 5;
+      let kCol = 5;
+      let ph = 'pick';
+      let pu = f;
+      let revealMode = 'none';
+      let fSc = { id: 'attn_scores', mode: 'empty', axis: 0 };
+      if (beatIdx === 0) {
+        [ph, pu] = split2(f, 'pick', 'pull', 0.45);
+      } else if (beatIdx === 1) {
+        [ph, pu] = split2(f, 'mul', 'sum', 0.55);
+      } else if (beatIdx === 2) {
+        [ph, pu] = split2(f, 'place', 'sweep', 0.35);
+        kCol = ph === 'place' ? 5 : sweepIdx(pu, 6);
+        revealMode = ph === 'place' ? 'single' : 'row5';
+        fSc = ph === 'place'
+          ? { id: 'attn_scores', mode: 'single', row: 5, col: 5, head: 0, frac: pu, axis: 0 }
+          : { id: 'attn_scores', mode: 'prefix', row: 5, col: kCol, head: 0, frac: pu, axis: 0 };
+      } else if (beatIdx === 3) {
+        qHead = 1; // Same KV head 0 (floor(1/r) === 0)!
+        [ph, pu] = split2(f, 'mul', 'sum', 0.5);
+        revealMode = 'row5';
+        fSc = { id: 'attn_scores', mode: 'single', row: 5, col: 5, head: 1, frac: ph === 'sum' ? pu : 0, axis: 0 };
+      } else if (beatIdx === 4) {
+        ph = 'sweep';
+        qRow = sweepIdx(f, 6);
+        kCol = qRow;
+        qHead = sweepIdx((f * 6) % 1, 32);
+        revealMode = 'upToRow';
+        fSc = { id: 'attn_scores', mode: 'sweep', row: qRow, col: kCol, head: qHead, frac: f, axis: 0 };
+      } else {
+        ph = 'done';
+        revealMode = 'all';
+        fSc = { id: 'attn_scores', mode: 'full', axis: 0 };
+      }
+      const kvHead = Math.floor(qHead / r);
+      const qv = demo.Qrope[qRow][qHead];
+      const kv = demo.Krope[kCol][kvHead];
+      const cell = demo.scoresRaw[qHead][qRow][kCol];
+      const ready = ansReady(ph, pu);
+      const scTxt = sgn(cell.score, 2);
+      const mat6 = demo.scoresMasked[qHead].map((row, ri) =>
+        row.map((val, ci) => {
+          if (ci > ri) return null;
+          if (revealMode === 'none') return undefined;
+          if (revealMode === 'single') return ri === 5 && ci === 5 ? val : undefined;
+          if (revealMode === 'row5') return ri === 5 && ci <= kCol ? val : undefined;
+          if (revealMode === 'upToRow') return ri <= qRow ? val : undefined;
+          return val;
+        }),
+      );
+      const usePairs = beatIdx === 1 || beatIdx === 3;
       return {
         focusWord: qRow,
+        focusHead: qHead,
         phase: ph,
         phaseU: pu,
-        title: `08 · GQA 打分 + 因果掩码 · 查询${wLbl(qRow)}`,
+        title: `08 · GQA 打分 (${r}Q:1KV) · Q′${qHead}×K′${kvHead} · (${wLbl(qRow)}→键${kCol})`,
         wholeHtml: `<i>整块</i>Q′ <b>[32, 6, 128]</b> 共读 K′ <b>[${nKV}, 6, 128]</b> ÷ √128 → S <b>[32, 6, 6]</b>`,
-        oneHtml: `<i>分组 g=⌊h/${r}⌋</i>Q₀..Q_${r - 1} 零复制共读 K′₀；未来位置 <b>j &gt; ${qRow}</b> 置 <b>−∞</b>`,
-        pill: {
-          pre: '(',
-          swX: 'attn',
-          mid: ' Q′ · ',
-          swW: 'attn',
-          post: ') ÷ √128 = ',
-          val: ph === 'pick' ? '?' : `+${topScore}`,
-        },
+        oneHtml: qHead === 1
+          ? `<i>同组共读</i>Q′₁ 与 Q′₀ 零复制共读同一个 <b>K′₀</b>，因 Q′₁ 不同而算出独立打分`
+          : `<i>因果点积</i>S_${qHead}[${qRow},${kCol}] = (Q′·K′)/√128；上三角未来位置 j&gt;i 置 <b>−∞</b>`,
+        pill: { pre: '(', swX: 'attn', mid: ` Q′${qHead}·`, swW: 'attn', post: ` K′${kvHead})÷√128 = `, val: ready ? scTxt : '?' },
         stems: {
-          w: { id: 'kv_cache', col: qRow, head: 0, valText: "K'₀", comp: 'attn' },
-          x: { id: 'Q_rope', col: qRow, head: 0, valText: "Q'₀", comp: 'attn' },
-          o: { id: 'attn_scores', col: qRow, head: 0, dropText: `+${topScore}`, comp: 'attn' },
+          w: { id: 'kv_cache', col: kCol, head: kvHead, valText: sgn(kv[0], 2), comp: 'attn' },
+          x: { id: 'Q_rope', col: qRow, head: qHead, valText: sgn(qv[0], 2), comp: 'attn' },
+          o: { id: 'attn_scores', row: qRow, col: kCol, head: qHead, dropText: scTxt, comp: 'attn' },
         },
         dims: [['attn_scores', 'words', '6 查询 × 6 键'], ['attn_scores', 'depth', '32 头因果矩阵']],
-        tray: {
-          kind: 'grid6',
-          mode: 'scores',
-          activeRow: qRow,
-          sumHtml: `下三角 j≤${qRow} 实算缩放点积 · 上三角 <b>−∞</b> 严格屏蔽未来词`,
-        },
+        front: [fSc],
+        weightFocus: [{ id: 'Q_rope', head: qHead }, { id: 'kv_cache', head: kvHead }],
+        tray: usePairs
+          ? {
+              kind: 'pairs',
+              compW: 'attn',
+              compX: 'attn',
+              op: '×',
+              rows: dotRows(kv, qv, cell.prods4),
+              ellipsis: `⋮ 其余 124 维点积和 = ${sgn(cell.rest124, 3)} → 总点积 ${sgn(cell.dot128, 3)} ÷ 11.314`,
+              sumLabel: `S_${qHead}[${qRow}, ${kCol}]`,
+              sumVal: ready ? scTxt : '?',
+              sumHtml: `缩放点积 = <b>${ready ? scTxt : '?'}</b> · Q′₀..Q′_${r - 1} 全组共读 <b>K′₀</b>`,
+            }
+          : {
+              kind: 'grid6',
+              mode: 'scores',
+              matrix: mat6,
+              activeRow: revealMode === 'none' ? 0 : qRow,
+              activeCol: revealMode === 'none' ? -1 : kCol,
+              sumHtml: `下三角实算缩放点积 · 上三角 <b>−∞</b> 严格屏蔽未来词 · Q′${qHead} 共读 K′${kvHead}`,
+            },
       };
     }
 
     case 9: {
-      const [ph, pu] = stdPhase(beatIdx, f);
-      const qRow = ph === 'sweep' ? sweepWord(pu) : 5;
-      const pRow = PROBS_6X6[qRow];
+      // 6 beats: B0 pick->pull row 5 scores, B1 mul->sum Softmax P[5], B2 mul->sum 6-row P*V, B3 place col 5, B4 sweep pos=0..5 (pos=0 == 1.00*V0!), B5 done
+      let ph = 'pick';
+      let pu = f;
+      let qRow = 5;
+      let headIdx = 0;
+      let isPvMode = false;
+      let fPv = { id: 'attn_pv', mode: 'empty', axis: 0 };
+      if (beatIdx === 0) {
+        [ph, pu] = split2(f, 'pick', 'pull', 0.45);
+      } else if (beatIdx === 1) {
+        [ph, pu] = split2(f, 'mul', 'sum', 0.5);
+      } else if (beatIdx === 2) {
+        isPvMode = true;
+        [ph, pu] = split2(f, 'mul', 'sum', 0.55);
+      } else if (beatIdx === 3) {
+        isPvMode = true;
+        ph = 'place';
+        fPv = { id: 'attn_pv', mode: 'single', col: 5, head: 0, frac: f, axis: 0 };
+      } else if (beatIdx === 4) {
+        isPvMode = true;
+        ph = 'sweep';
+        qRow = sweepIdx(f, 6);
+        headIdx = sweepIdx((f * 6) % 1, 32);
+        fPv = { id: 'attn_pv', mode: 'sweep', col: qRow, head: headIdx, frac: f, axis: 0 };
+      } else {
+        isPvMode = true;
+        ph = 'done';
+        fPv = { id: 'attn_pv', mode: 'full', axis: 0 };
+      }
+      const kvHead = Math.floor(headIdx / r);
+      const sm = demo.probsAttn[headIdx][qRow];
+      const pRow = sm.probs;
+      const ctxObj = demo.attnCtx[qRow][headIdx];
+      const ctxVal = ctxObj.vec[0];
+      const ready = ansReady(ph, pu);
+      const ctxTxt = sgn(ctxVal, 3);
+      const pvRows = ctxObj.termsD0.slice(0, 4).map((t) => [
+        `p(${QWEN_TOKENS[t.j].text})=${t.prob.toFixed(3)}`,
+        `V${kvHead}[${t.j}]=${sgn(t.vVal, 3)}`,
+        sgn(t.prod, 4),
+      ]);
+      const restPv = ctxObj.termsD0.slice(4).reduce((s, t) => s + t.prod, 0);
       const bars = QWEN_TOKENS.map((t, k) => [
         `${t.text}(p${k})`,
         pRow[k],
-        k > qRow ? '0.00(掩码)' : pRow[k].toFixed(2),
+        k > qRow ? '0.00(掩码)' : `${(pRow[k] * 100).toFixed(1)}%`,
       ]);
       return {
         focusWord: qRow,
+        focusHead: headIdx,
         phase: ph,
         phaseU: pu,
-        title: `09 · Softmax 概率与 P·V 合头 · ${wLbl(qRow)}`,
+        title: `09 · ${isPvMode ? 'P·V 加权求和与 32 头拼接' : '逐行 Softmax 概率'} · ${wLbl(qRow)}`,
         wholeHtml: `<i>整块</i>Softmax(S) <b>[32, 6, 6]</b> × V <b>[${nKV}, 6, 128]</b> → 拼接 <b>[6, 4096]</b>`,
-        oneHtml: `<i>逐行归一</i>可见前缀概率和 <b>Σp = 1.00</b>（−∞ → 0），加权求和 V₀ 后 32 头合拢`,
-        pill: {
-          pre: 'Σ Softmax(',
-          swX: 'attn',
-          mid: ') · ',
-          swW: 'attn',
-          post: ' V = ',
-          val: ph === 'pick' ? '?' : '+0.412',
-        },
+        oneHtml: isPvMode
+          ? `<i>${qRow === 0 ? 'pos=0 仅看自己' : `汇聚 0..${qRow} 历史 V`}</i>Σ_{j=0..${qRow}} P[${qRow},j]·V${kvHead}[j] → 32 头拼齐 4096 维`
+          : `<i>逐行 Softmax</i>减去行最大值取 exp 再除以行和 <b>${sm.sum.toFixed(3)}</b>，可见前缀 Σp = 1.00`,
+        pill: isPvMode
+          ? { pre: 'Σ P[', swX: 'attn', mid: `] · `, swW: 'attn', post: ` V${kvHead} = `, val: ready ? ctxTxt : '?' }
+          : { pre: 'Softmax(', swX: 'attn', mid: ` S[${qRow}]) → p_self = `, val: ready ? pRow[qRow].toFixed(3) : '?' },
         stems: {
-          w: { id: 'kv_cache', col: qRow, head: 0, valText: 'V₀[+0.45]', comp: 'attn' },
-          x: { id: 'attn_scores', col: qRow, head: 0, valText: `p=${pRow[qRow].toFixed(2)}`, comp: 'attn' },
-          o: { id: 'attn_pv', col: qRow, head: 0, dropText: '+0.412', comp: 'attn' },
+          w: isPvMode ? { id: 'kv_cache', col: qRow, head: kvHead, valText: `V${kvHead}[${sgn(demo.V[qRow][kvHead].vec[0], 2)}]`, comp: 'attn' } : null,
+          x: { id: 'attn_scores', row: qRow, col: qRow, head: headIdx, valText: `p=${pRow[qRow].toFixed(2)}`, comp: 'attn' },
+          o: { id: 'attn_pv', col: qRow, head: headIdx, dropText: ctxTxt, comp: 'attn' },
         },
         dims: [['attn_pv', 'words', '6 个词'], ['attn_pv', 'depth', '32 头拼为 4096']],
-        tray: {
-          kind: 'bars',
-          bars,
-          sumHtml: `32 个头的 128 维输出沿通道拼齐 → <b>Ctx [6, 4096]</b>`,
-        },
+        front: [fPv],
+        weightFocus: [{ id: 'kv_cache', head: kvHead }],
+        tray: isPvMode
+          ? {
+              kind: 'pairs',
+              compW: 'attn',
+              compX: 'attn',
+              op: '×',
+              rows: pvRows,
+              ellipsis: ctxObj.termsD0.length > 4 ? `⋮ 其余 ${ctxObj.termsD0.length - 4} 项加权和 = ${sgn(restPv, 4)}` : `共 ${qRow + 1} 个可见历史位置（j>${qRow} 权重严格为 0）`,
+              sumLabel: `Ctx[${qRow}, h=0, d=0]`,
+              sumVal: ready ? ctxTxt : '?',
+              sumHtml: `精确加权和 = <b>${ready ? ctxTxt : '?'}</b> · 32 头×128 拼齐为 <b>[6, 4096]</b>`,
+            }
+          : {
+              kind: 'bars',
+              bars,
+              sumHtml: `行最大值 ${sm.max.toFixed(2)} · Σexp = ${sm.sum.toFixed(3)} · 可见前缀概率和严格 = <b>1.000</b>`,
+            },
       };
     }
 
     case 10: {
-      const isAdd = beatIdx >= 1;
-      const isSweep = beatIdx >= 2;
-      const [ph, pu] = isSweep ? (f < 0.84 ? ['sweep', f / 0.84] : ['done', 1]) : subPhase(f);
-      const j = ph === 'sweep' ? sweepWord(pu) : 5;
-      const attn0 = wordShift(0.14, j, 0.03);
-      const x0 = wordShift(0.6, j, 0.06);
-      const res0 = x0 + attn0;
+      // 6 beats: B0-B2 W_o -> attn_out, B3-B4 residual_in + attn_out -> residual_mid, B5 done
+      let isAdd = false;
+      let ph = 'pick';
+      let pu = f;
+      let j = 5;
+      let fAo = { id: 'attn_out', mode: 'empty', axis: 0 };
+      let fRm = { id: 'residual_mid', mode: 'empty', axis: 0 };
+      if (beatIdx === 0) {
+        [ph, pu] = split2(f, 'pick', 'pull', 0.45);
+      } else if (beatIdx === 1) {
+        [ph, pu] = split2(f, 'mul', 'sum', 0.55);
+      } else if (beatIdx === 2) {
+        [ph, pu] = split2(f, 'place', 'sweep', 0.35);
+        j = ph === 'sweep' ? sweepIdx(pu, 6) : 5;
+        fAo = ph === 'place' ? { id: 'attn_out', mode: 'single', col: 5, frac: pu, axis: 0 } : { id: 'attn_out', mode: 'sweep', col: j, frac: pu, axis: 0 };
+      } else if (beatIdx === 3) {
+        isAdd = true;
+        [ph, pu] = split3(f, 'pull', 'mul', 'sum', 0.3, 0.65);
+        fAo = { id: 'attn_out', mode: 'full', axis: 0 };
+      } else if (beatIdx === 4) {
+        isAdd = true;
+        [ph, pu] = split2(f, 'place', 'sweep', 0.35);
+        j = ph === 'sweep' ? sweepIdx(pu, 6) : 5;
+        fAo = { id: 'attn_out', mode: 'full', axis: 0 };
+        fRm = ph === 'place' ? { id: 'residual_mid', mode: 'single', col: 5, frac: pu, axis: 0 } : { id: 'residual_mid', mode: 'sweep', col: j, frac: pu, axis: 0 };
+      } else {
+        isAdd = true;
+        ph = 'done';
+        fAo = { id: 'attn_out', mode: 'full', axis: 0 };
+        fRm = { id: 'residual_mid', mode: 'full', axis: 0 };
+      }
+      const ctxVec = demo.Ctx[j];
+      const bd0 = demo.attnOut[j].bds[0];
+      const attnVec = demo.attnOut[j].vec;
+      const x0Vec = demo.X0[j];
+      const r1Vec = demo.res1[j];
+      const ready = ansReady(ph, pu);
+      const outTxt = sgn(isAdd ? r1Vec[0] : attnVec[0], 3);
       return {
         focusWord: j,
         phase: ph,
@@ -520,438 +819,807 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
           ? `<i>整块</i>主干 X₀ <b>[6, ${H}]</b> + Attn <b>[6, ${H}]</b> → res₁ <b>[6, ${H}]</b>`
           : `<i>整块</i>Ctx <b>[6, 4096]</b> × W_o <b>[4096, ${H}]</b> → Attn <b>[6, ${H}]</b>`,
         oneHtml: isAdd
-          ? `<i>逐维相加</i>右侧旁路 X₀ 与注意力增量直接相加写回单路主干（无 mHC 4 路混合）`
-          : `<i>跨头融合</i>32 头拼接的 4096 维与 W_o 点积映射回隐藏维 <b>${H}</b>`,
+          ? `<i>逐维相加</i>右侧无损旁路 X₀[${j}] 与注意力增量直接相加写回单路主干`
+          : `<i>跨头融合</i>32 头拼接向量 Ctx[${j}] 与 W_o 逐维乘加回隐藏维 <b>${H}</b>`,
         pill: isAdd
-          ? { pre: '', swW: 'resid', mid: ' X₀ + ', swX: 'attn', post: ' Attn = ', val: ph === 'pick' ? '?' : sgn(res0, 3) }
-          : { pre: 'dot(', swW: 'attn', mid: ' W_o, ', swX: 'attn', post: ' Ctx) = ', val: ph === 'pick' ? '?' : sgn(attn0, 3) },
+          ? { pre: '', swW: 'resid', mid: ' X₀ + ', swX: 'attn', post: ' Attn = ', val: ready ? outTxt : '?' }
+          : { pre: 'dot(', swW: 'attn', mid: ' W_o, ', swX: 'attn', post: ' Ctx) = ', val: ready ? outTxt : '?' },
         stems: isAdd
           ? {
-              w: { id: 'residual_in', col: j, valText: sgn(x0, 3), comp: 'resid' },
-              x: { id: 'attn_out', col: j, valText: sgn(attn0, 3), comp: 'attn' },
-              o: { id: 'residual_mid', col: j, dropText: sgn(res0, 3), comp: 'resid' },
+              w: { id: 'residual_in', col: j, valText: sgn(x0Vec[0], 3), comp: 'resid' },
+              x: { id: 'attn_out', col: j, valText: sgn(attnVec[0], 3), comp: 'attn' },
+              o: { id: 'residual_mid', col: j, dropText: outTxt, comp: 'resid' },
             }
           : {
-              w: { id: 'W_o', rowFrac: 0.35, valText: '+0.22', comp: 'attn' },
-              x: { id: 'attn_pv', col: j, head: 0, valText: '+0.412', comp: 'attn' },
-              o: { id: 'attn_out', col: j, dropText: sgn(attn0, 3), comp: 'attn' },
+              w: { id: 'W_o', rowFrac: 0.25, valText: sgn(demo.Wo[0][0], 3), comp: 'attn' },
+              x: { id: 'attn_pv', col: j, head: 0, valText: sgn(ctxVec[0], 3), comp: 'attn' },
+              o: { id: 'attn_out', col: j, dropText: outTxt, comp: 'attn' },
             },
         dims: [['residual_mid', 'words', '6 个词'], ['residual_mid', 'cols', `单路 ${H} 维`]],
+        front: [fAo, fRm],
+        weightFocus: isAdd ? [] : [{ id: 'W_o', rowFrac: [0.15, 0.35], colFrac: [0.15, 0.35] }],
         tray: {
           kind: 'pairs',
           compW: isAdd ? 'resid' : 'attn',
           compX: 'attn',
           op: isAdd ? '+' : '×',
           rows: isAdd
-            ? [
-                [sgn(x0, 3), sgn(attn0, 3), sgn(res0, 3)],
-                ['−0.800', '+0.260', '−0.540'],
-                ['+0.310', '−0.090', '+0.220'],
-                ['−0.450', '+0.150', '−0.300'],
-              ]
-            : [
-                ['+0.220', '+0.412', '+0.0906'],
-                ['−0.180', '−0.310', '+0.0558'],
-                ['+0.150', '+0.240', '+0.0360'],
-                ['−0.120', '+0.353', '−0.0424'],
-              ],
-          ellipsis: `⋮ 其余 ${isAdd ? H - 4 : 4092} 维`,
+            ? [0, 1, 2, 3].map((c) => [sgn(x0Vec[c], 3), sgn(attnVec[c], 3), sgn(r1Vec[c], 3)])
+            : dotRows(demo.Wo[0], ctxVec, bd0.prods),
+          ellipsis: isAdd ? `⋮ 其余 ${H - 4} 维逐元素对应相加` : `⋮ 其余 4092 对乘加和 = ${sgn(bd0.rest, 4)}`,
+          sumLabel: isAdd ? `res₁[${j}, 0]` : `Attn[${j}, 0]`,
+          sumVal: ready ? outTxt : '?',
           sumHtml: isAdd
-            ? `注意力半层闭环完成 → <b>res₁ = ${sgn(res0, 3)}</b> 留在主干进入前馈半层`
-            : `4096 对乘加 = <b>${sgn(attn0, 3)}</b> · 准备向右汇入单路残差`,
+            ? `res₁[${j},0] = <b>${ready ? outTxt : '?'}</b> · 留在单路主干供前馈半层读取`
+            : `前4项(${sgn(bd0.head4, 3)}) + 余项(${sgn(bd0.rest, 3)}) = <b>${ready ? outTxt : '?'}</b>`,
         },
       };
     }
 
     case 12: {
       if (isMoe) {
-        const [ph, pu] = beatIdx === 2 && f < 0.84 ? ['sweep', f / 0.84] : subPhase(f);
-        const j = ph === 'sweep' ? sweepWord(pu) : 5;
-        const p0 = MOE_HAND_CALC.picks[0];
-        const p1 = MOE_HAND_CALC.picks[1];
-        const p2 = MOE_HAND_CALC.picks[2];
-        const p3 = MOE_HAND_CALC.picks[3];
+        // 10 beats for 30B-A3B 128-choose-8 Sparse MoE (0 shared experts, norm_topk_prob=true):
+        // B0: W_router * x_ffn -> router_logits (pick->pull->mul->sum)
+        // B1: router_logits place->sweep
+        // B2: FP32 Softmax Top-8 indices -> topk_idx (mul->sum->place)
+        // B3: Top-8 renorm (sum w = 1) -> topk_prob (mul->sum->place)
+        // B4: 8/128 active W_moe_gu * x_ffn -> moe_gu (pull->mul->sum)
+        // B5: moe_gu place->sweep across 8 active experts
+        // B6: Per-expert SwiGLU moe_gu -> moe_h (mul->sum->place)
+        // B7: W_moe_down * moe_h -> moe_down (pull->mul->sum)
+        // B8: moe_down place->sweep across 8 active experts
+        // B9: Weighted sum moe_down * topk_prob -> ffn_out (mul->sum->place->sweep)
+        let ph = 'pick';
+        let pu = f;
+        let j = 5;
+        let kPick = 0;
+        const full = (id) => ({ id, mode: 'full' });
+        const empty = (id) => ({ id, mode: 'empty' });
+        let fRl = empty('router_logits');
+        let fTi = empty('topk_idx');
+        let fTp = empty('topk_prob');
+        let fGu = empty('moe_gu');
+        let fMh = empty('moe_h');
+        let fMd = empty('moe_down');
+        let fOut = empty('ffn_out');
+
         if (beatIdx === 0) {
+          [ph, pu] = f < 0.22 ? ['pick', f / 0.22] : f < 0.48 ? ['pull', (f - 0.22) / 0.26] : f < 0.78 ? ['mul', (f - 0.48) / 0.3] : ['sum', (f - 0.78) / 0.22];
+        } else if (beatIdx === 1) {
+          [ph, pu] = split2(f, 'place', 'sweep', 0.35);
+          j = ph === 'sweep' ? sweepIdx(pu, 6) : 5;
+          fRl = ph === 'place' ? { id: 'router_logits', mode: 'single', row: 5, frac: pu, axis: 'row' } : { id: 'router_logits', mode: 'sweep', row: j, frac: pu, axis: 'row' };
+        } else if (beatIdx === 2) {
+          [ph, pu] = split3(f, 'mul', 'sum', 'place', 0.35, 0.7);
+          fRl = full('router_logits');
+          fTi = ph === 'place' ? { id: 'topk_idx', mode: 'sweep', row: 5, frac: pu, axis: 'row' } : empty('topk_idx');
+        } else if (beatIdx === 3) {
+          [ph, pu] = split3(f, 'mul', 'sum', 'place', 0.35, 0.7);
+          fRl = full('router_logits');
+          fTi = full('topk_idx');
+          fTp = ph === 'place' ? { id: 'topk_prob', mode: 'sweep', row: 5, frac: pu, axis: 'row' } : empty('topk_prob');
+        } else if (beatIdx === 4) {
+          [ph, pu] = split3(f, 'pull', 'mul', 'sum', 0.3, 0.68);
+          kPick = sweepIdx(f, 8);
+          fRl = full('router_logits');
+          fTi = full('topk_idx');
+          fTp = full('topk_prob');
+        } else if (beatIdx === 5) {
+          [ph, pu] = split2(f, 'place', 'sweep', 0.32);
+          kPick = ph === 'sweep' ? sweepIdx(pu, 8) : 0;
+          fRl = full('router_logits');
+          fTi = full('topk_idx');
+          fTp = full('topk_prob');
+          fGu = ph === 'place'
+            ? { id: 'moe_gu', mode: 'single', row: 5, head: 0, frac: pu, axis: 'row' }
+            : { id: 'moe_gu', mode: 'sweep', row: 5, head: kPick, frac: pu, axis: 'head' };
+        } else if (beatIdx === 6) {
+          [ph, pu] = split3(f, 'mul', 'sum', 'place', 0.34, 0.66);
+          kPick = ph === 'place' ? sweepIdx(pu, 8) : 0;
+          fRl = full('router_logits');
+          fTi = full('topk_idx');
+          fTp = full('topk_prob');
+          fGu = full('moe_gu');
+          fMh = ph === 'place' ? { id: 'moe_h', mode: 'sweep', row: 5, head: kPick, frac: pu, axis: 'head' } : empty('moe_h');
+        } else if (beatIdx === 7) {
+          [ph, pu] = split3(f, 'pull', 'mul', 'sum', 0.3, 0.68);
+          kPick = sweepIdx(f, 8);
+          fRl = full('router_logits');
+          fTi = full('topk_idx');
+          fTp = full('topk_prob');
+          fGu = full('moe_gu');
+          fMh = full('moe_h');
+        } else if (beatIdx === 8) {
+          [ph, pu] = split2(f, 'place', 'sweep', 0.32);
+          kPick = ph === 'sweep' ? sweepIdx(pu, 8) : 0;
+          fRl = full('router_logits');
+          fTi = full('topk_idx');
+          fTp = full('topk_prob');
+          fGu = full('moe_gu');
+          fMh = full('moe_h');
+          fMd = ph === 'place'
+            ? { id: 'moe_down', mode: 'single', col: 5, head: 0, frac: pu }
+            : { id: 'moe_down', mode: 'sweep', col: 5, head: kPick, frac: pu, axis: 'head' };
+        } else {
+          [ph, pu] = f < 0.25 ? ['mul', f / 0.25] : f < 0.5 ? ['sum', (f - 0.25) / 0.25] : f < 0.72 ? ['place', (f - 0.5) / 0.22] : ['sweep', (f - 0.72) / 0.28];
+          j = ph === 'sweep' ? sweepIdx(pu, 6) : 5;
+          fRl = full('router_logits');
+          fTi = full('topk_idx');
+          fTp = full('topk_prob');
+          fGu = full('moe_gu');
+          fMh = full('moe_h');
+          fMd = full('moe_down');
+          fOut = ph === 'place'
+            ? { id: 'ffn_out', mode: 'single', col: 5, frac: pu }
+            : ph === 'sweep'
+              ? { id: 'ffn_out', mode: 'sweep', col: j, frac: pu }
+              : empty('ffn_out');
+        }
+
+        const moeTok = demo.moePerToken[j];
+        const pk = moeTok.picks[kPick];
+        const xVec = demo.Xffn[j];
+        const ready = ansReady(ph, pu);
+        const fronts = [fRl, fTi, fTp, fGu, fMh, fMd, fOut];
+
+        if (beatIdx <= 1) {
+          const rBd = pk.routerBd;
+          const outTxt = sgn(rBd.total, 2);
           return {
             focusWord: j,
             phase: ph,
             phaseU: pu,
-            title: `12 · 128选8 路由重归一 · ${wLbl(j)}`,
-            wholeHtml: `<i>整块</i>X_ffn × W_router <b>[2048, 128]</b> → Top-8 重归一 <b>Σw = 1.0000</b>`,
-            oneHtml: `<i>FP32 Softmax</i>Top-8 原始和 <b>${MOE_HAND_CALC.top8RawSum.toFixed(4)}</b> → 逐项 ÷ 该和使 Σw=1.0`,
-            pill: {
-              pre: 'Top8(Softmax(',
-              swX: 'norm',
-              mid: ' · ',
-              swW: 'router',
-              post: ')) ÷ 0.7526 = ',
-              val: ph === 'pick' ? '?' : p0.weight.toFixed(3),
-            },
+            title: `12 · 路由器打分 (128 专家) · ${wLbl(j)} → 专家 #${pk.id}`,
+            wholeHtml: `<i>整块</i>X_ffn <b>[6, 2048]</b> × W_router <b>[2048, 128]</b> → logits <b>[6, 128]</b>`,
+            oneHtml: `<i>打分</i>末词特征与 128 个专家路由向量逐维点积，专家 #${pk.id} 得分领先`,
+            pill: { pre: 'dot(', swW: 'router', mid: ` W_r[#${pk.id}], `, swX: 'norm', post: ' X_ffn) = ', val: ready ? outTxt : '?' },
             stems: {
-              w: { id: 'W_router', rowFrac: 0.3, valText: `#${p0.id}`, comp: 'router' },
-              x: { id: 'x_ffn', col: j, valText: '+1.165', comp: 'norm' },
-              o: { id: 'topk_prob', row: j, dropText: p0.weight.toFixed(3), comp: 'router' },
+              w: { id: 'W_router', rowFrac: 0.22, valText: sgn(rBd.w[0], 3), comp: 'router' },
+              x: { id: 'x_ffn', col: j, valText: sgn(xVec[0], 3), comp: 'norm' },
+              o: { id: 'router_logits', row: j, dropText: outTxt, comp: 'router' },
             },
-            dims: [['W_router', 'cols', '128 专家打分'], ['topk_prob', 'words', 'Top-8 权重']],
+            dims: [['W_router', 'cols', '128 个专家路由列'], ['router_logits', 'words', '6 词独立打分']],
+            front: fronts,
+            weightFocus: [{ id: 'W_router', colFrac: [0.1, 0.24] }],
             tray: {
-              kind: 'bars',
-              bars: [
-                [`#${p0.id} (p=${p0.prob.toFixed(2)})`, p0.weight / 0.35, `w=${p0.weight.toFixed(4)}`],
-                [`#${p1.id} (p=${p1.prob.toFixed(2)})`, p1.weight / 0.35, `w=${p1.weight.toFixed(4)}`],
-                [`#${p2.id} (p=${p2.prob.toFixed(2)})`, p2.weight / 0.35, `w=${p2.weight.toFixed(4)}`],
-                [`#${p3.id}..#${MOE_HAND_CALC.picks[7].id}`, 0.82, '其余5专家'],
-              ],
-              sumHtml: `norm_topk_prob=true：<b>÷ ${MOE_HAND_CALC.top8RawSum.toFixed(4)} → Σw_k = 1.0000</b>（0 共享专家）`,
+              kind: 'pairs',
+              compW: 'router',
+              compX: 'norm',
+              op: '×',
+              rows: dotRows(rBd.w, xVec, rBd.prods),
+              ellipsis: `⋮ 其余 2044 对乘加和 = ${sgn(rBd.rest, 3)}`,
+              sumLabel: `router_logit[${j}, #${pk.id}]`,
+              sumVal: ready ? outTxt : '?',
+              sumHtml: `路由原始分 = <b>${ready ? outTxt : '?'}</b> · 其余 127 个专家同步打分`,
             },
           };
         }
-        if (beatIdx === 1) {
-          const kPick = Math.min(7, Math.floor(f * 8));
-          const pk = MOE_HAND_CALC.picks[kPick];
+
+        if (beatIdx === 2 || beatIdx === 3) {
+          const isProb = beatIdx === 3;
+          const outVal = isProb ? `${(pk.weight * 100).toFixed(1)}%` : `#${pk.id}`;
+          return {
+            focusWord: j,
+            phase: ph,
+            phaseU: pu,
+            title: `12 · ${isProb ? 'Top-8 权重重归一 (Σw=1)' : 'FP32 Softmax 选出 Top-8 编号'} · ${wLbl(j)}`,
+            wholeHtml: isProb
+              ? `<i>整块</i>Top-8 原始概率和 <b>${moeTok.top8RawSum.toFixed(4)}</b> → 逐项相除使 <b>Σw = 1.0000</b>`
+              : `<i>整块</i>128 维 logits 经 FP32 Softmax 取前 8 编号写入 <b>topk_idx [6, 8]</b>`,
+            oneHtml: isProb
+              ? `<i>重归一</i>w₁ = ${pk.prob.toFixed(4)} ÷ ${moeTok.top8RawSum.toFixed(4)} = <b>${pk.weight.toFixed(4)}</b>（norm_topk_prob=true）`
+              : `<i>纯路由</i>选出 <b>8/128</b> 个专家，其余 120 专家零计算（0 共享专家）`,
+            pill: isProb
+              ? { pre: 'w₁ = p₁ ÷ Σp_top8 = ', swW: 'router', mid: ' ', val: ready ? pk.weight.toFixed(4) : '?' }
+              : { pre: 'Top8(Softmax(', swX: 'router', mid: ' logits)) → ', val: ready ? `#${pk.id} 等 8 位` : '?' },
+            stems: {
+              w: null,
+              x: { id: 'router_logits', row: j, valText: sgn(pk.logit, 2), comp: 'router' },
+              o: { id: isProb ? 'topk_prob' : 'topk_idx', row: j, dropText: outVal, comp: 'router' },
+            },
+            dims: [['topk_idx', 'words', '6 词 × 8 槽'], ['topk_prob', 'cols', 'Σw=1.0 权重']],
+            front: fronts,
+            weightFocus: [],
+            tray: isProb
+              ? {
+                  kind: 'bars',
+                  bars: moeTok.picks.slice(0, 6).map((p) => [`专家 #${p.id}`, p.weight / 0.25, ready ? `w=${p.weight.toFixed(4)} (${(p.weight * 100).toFixed(1)}%)` : '归一中…']),
+                  sumHtml: `Top-8 原始概率和 ${moeTok.top8RawSum.toFixed(4)} → 归一化后 8 项权重和严格 = <b>1.0000</b>`,
+                }
+              : {
+                  kind: 'moe_chips',
+                  picks: moeTok.picks,
+                  activeIdx: 0,
+                  sumHtml: ready
+                    ? `命中 8 专家: <b>${moeTok.picks.map((p) => `#${p.id}`).join(', ')}</b> · 激活率仅 6.25%`
+                    : `正在对 128 维路由分数做 FP32 Softmax 并排序挑选 Top-8…`,
+                },
+          };
+        }
+
+        if (beatIdx === 4 || beatIdx === 5) {
+          const outTxt = sgn(pk.eGate[0], 3);
+          return {
+            focusWord: j,
+            focusHead: pk.slab,
+            phase: ph,
+            phaseU: pu,
+            title: `12 · 激活 8/128 专家 gate|up · 专家 #${pk.id} (槽 ${kPick + 1}/8)`,
+            wholeHtml: `<i>整块</i>仅唤醒 <b>8/128</b> 专家 W_moe_gu [2048, 1536] → moe_gu <b>[6, 8, 1536]</b>`,
+            oneHtml: `<i>稀疏执行</i>topk_idx 路由至专家 #${pk.id}（单专家 I_moe=768），其余 120 切片休眠`,
+            pill: { pre: `E_#${pk.id} dot(`, swW: 'expert', mid: ' W_gu, ', swX: 'norm', post: ' X_ffn) = ', val: ready ? outTxt : '?' },
+            stems: {
+              w: { id: 'W_moe_gu', head: pk.slab, rowFrac: 0.25, valText: sgn(pk.wGuGate[0], 3), comp: 'expert' },
+              x: { id: 'x_ffn', col: j, valText: sgn(xVec[0], 3), comp: 'norm' },
+              x2: { id: 'topk_idx', row: j, valText: `#${pk.id}`, comp: 'router' },
+              o: { id: 'moe_gu', row: j, col: 0, head: kPick, dropText: outTxt, comp: 'expert' },
+            },
+            dims: [['W_moe_gu', 'depth', '128 池仅唤醒 8 切片'], ['moe_gu', 'depth', '8 槽 × 1536']],
+            front: fronts,
+            weightFocus: [{ id: 'W_moe_gu', head: pk.slab, expertSlabs: moeTok.slabs }],
+            tray: {
+              kind: 'pairs',
+              compW: 'expert',
+              compX: 'norm',
+              op: '×',
+              rows: dotRows(pk.wGuGate, xVec, pk.gateBd.prods),
+              ellipsis: `⋮ 其余 2044 对乘加和 = ${sgn(pk.gateBd.rest, 4)}（同专家 up₀ = ${sgn(pk.eUp[0], 3)}）`,
+              sumLabel: `E_#${pk.id} gate₀`,
+              sumVal: ready ? outTxt : '?',
+              sumHtml: `专家 #${pk.id} gate₀ = <b>${ready ? outTxt : '?'}</b> · 8 个专家并行算出 [6, 8, 1536]`,
+            },
+          };
+        }
+
+        if (beatIdx === 6) {
+          const outTxt = sgn(pk.eH[0], 3);
           return {
             focusWord: j,
             focusHead: kPick,
             phase: ph,
             phaseU: pu,
-            title: `12 · 稀疏唤醒 8/128 专家 · 当前 #${pk.id}`,
-            wholeHtml: `<i>整块</i>仅唤醒 Top-8 专家执行 SwiGLU <b>[I_moe=768]</b>（120 专家零计算）`,
-            oneHtml: `<i>第 ${kPick + 1}/8 份</i>读取专家 <b>#${pk.id}</b> 切片 → 输出 <b>[${sgn(pk.sl[0], 2)}, ${sgn(pk.sl[1], 2)}]</b>`,
-            pill: {
-              pre: 'SwiGLU_',
-              swW: 'expert',
-              mid: `#${pk.id}(`,
-              swX: 'router',
-              post: ') = ',
-              val: sgn(pk.sl[0], 2),
-            },
+            title: `12 · 专家内部 SwiGLU · 专家 #${pk.id} (槽 ${kPick + 1}/8)`,
+            wholeHtml: `<i>整块</i>moe_gu <b>[6, 8, 1536]</b> 拆为 gate/up 各 768 维 → moe_h <b>[6, 8, 768]</b>`,
+            oneHtml: `<i>逐维门控</i>专家 #${pk.id} 计算 SiLU(${sgn(pk.eGate[0], 2)}) × ${sgn(pk.eUp[0], 2)}（无 ±10 截断）`,
+            pill: { pre: 'SiLU(', swW: 'expert', mid: ' g) ⊙ ', swX: 'expert', post: ' u = ', val: ready ? outTxt : '?' },
             stems: {
-              w: { id: 'W_moe_gu', head: kPick, valText: `#${pk.id}`, comp: 'expert' },
-              x: { id: 'topk_idx', row: j, valText: `idx=${pk.id}`, comp: 'router' },
-              o: { id: 'moe_h', row: j, head: kPick, dropText: sgn(pk.sl[0], 2), comp: 'expert' },
+              w: null,
+              x: { id: 'moe_gu', row: j, col: 0, head: kPick, valText: sgn(pk.eGate[0], 2), comp: 'expert' },
+              o: { id: 'moe_h', row: j, col: 0, head: kPick, dropText: outTxt, comp: 'expert' },
             },
-            dims: [['W_moe_gu', 'depth', '128 专家池'], ['moe_h', 'depth', '仅算 8 份']],
+            dims: [['moe_h', 'depth', '8 槽 × 768 隐藏维']],
+            front: fronts,
+            weightFocus: [],
             tray: {
-              kind: 'moe_chips',
-              picks: MOE_HAND_CALC.picks,
-              activeIdx: kPick,
-              sumHtml: `激活参数比 <b>8/128 = 6.25%</b> · 无常驻共享专家支路`,
+              kind: 'pairs',
+              compW: 'expert',
+              compX: 'expert',
+              op: '×',
+              rows: [0, 1, 2, 3].map((m) => [`SiLU(${sgn(pk.eGate[m], 2)})=${sgn(pk.eSilu[m], 2)}`, sgn(pk.eUp[m], 2), sgn(pk.eH[m], 3)]),
+              ellipsis: `⋮ 其余 764 维逐通道门控（每专家 I_moe = 768）`,
+              sumLabel: `moe_h[${j}, #${pk.id}, 0]`,
+              sumVal: ready ? outTxt : '?',
+              sumHtml: `专家 #${pk.id} 门控激活 = <b>${ready ? outTxt : '?'}</b> · 准备经 W_moe_down 压回 2048 维`,
             },
           };
         }
-        const comb0 = wordShift(MOE_HAND_CALC.combined[0], j, 0.03);
+
+        if (beatIdx === 7 || beatIdx === 8) {
+          const outTxt = sgn(pk.eDown[0], 3);
+          return {
+            focusWord: j,
+            focusHead: pk.slab,
+            phase: ph,
+            phaseU: pu,
+            title: `12 · 专家降维 W_moe_down → moe_down · 专家 #${pk.id} (槽 ${kPick + 1}/8)`,
+            wholeHtml: `<i>整块</i>moe_h <b>[6, 8, 768]</b> × W_moe_down <b>[768, 2048]</b> → moe_down <b>[6, 8, 2048]</b>`,
+            oneHtml: `<i>独立降维</i>仅使用命中的 8 个专家降维切片，产出 8 份独立的 2048 维候选输出`,
+            pill: { pre: `E_#${pk.id} dot(`, swW: 'expert', mid: ' W_dn, ', swX: 'expert', post: ' h) = ', val: ready ? outTxt : '?' },
+            stems: {
+              w: { id: 'W_moe_down', head: pk.slab, rowFrac: 0.25, valText: sgn(pk.wDn0[0], 3), comp: 'expert' },
+              x: { id: 'moe_h', row: j, col: 0, head: kPick, valText: sgn(pk.eH[0], 3), comp: 'expert' },
+              o: { id: 'moe_down', col: j, head: kPick, dropText: outTxt, comp: 'expert' },
+            },
+            dims: [['W_moe_down', 'depth', '同 8 个命中专家切片'], ['moe_down', 'depth', '8 份 × 2048 输出']],
+            front: fronts,
+            weightFocus: [{ id: 'W_moe_down', head: pk.slab, expertSlabs: moeTok.slabs }],
+            tray: {
+              kind: 'pairs',
+              compW: 'expert',
+              compX: 'expert',
+              op: '×',
+              rows: dotRows(pk.wDn0, pk.eH, pk.downBd.prods),
+              ellipsis: `⋮ 其余 764 对乘加和 = ${sgn(pk.downBd.rest, 4)}`,
+              sumLabel: `E_#${pk.id}(x)[0]`,
+              sumVal: ready ? outTxt : '?',
+              sumHtml: `专家 #${pk.id} 输出 = <b>${ready ? outTxt : '?'}</b> · 8 份输出全部落入 moe_down 待加权合并`,
+            },
+          };
+        }
+
+        // Beat 9: Weighted combine moe_down + topk_prob -> ffn_out
+        const comb0 = moeTok.combined[0];
+        const outTxt = sgn(comb0, 4);
+        const first4Sum = moeTok.picks.slice(0, 4).reduce((s, p) => s + p.weighted[0], 0);
+        const rest4Sum = comb0 - first4Sum;
         return {
           focusWord: j,
           phase: ph,
           phaseU: pu,
-          title: `12 · 8 专家加权归约 · ${wLbl(j)}`,
-          wholeHtml: `<i>整块</i>Σ_{k=1..8} w_k · E_k(x) → <b>ffn_out [6, 2048]</b>`,
-          oneHtml: `<i>${ph === 'sweep' ? '6词横扫' : '加权求和'}</i>8 份专家输出各乘重归一权重 w_k 相加（0 共享专家）`,
-          pill: {
-            pre: 'Σ₈ ',
-            swX: 'router',
-            mid: ' w_k · ',
-            swW: 'expert',
-            post: ' E_k = ',
-            val: sgn(comb0, 4),
-          },
+          title: `12 · Top-8 加权归约 Σ w_k·E_k(x) · ${wLbl(j)}`,
+          wholeHtml: `<i>整块</i>moe_down <b>[6, 8, 2048]</b> × topk_prob <b>[6, 8]</b> → ffn_out <b>[6, 2048]</b>`,
+          oneHtml: `<i>加权合并</i>按重归一权重（Σw=1.0）加权合并 8 份专家输出（0 共享专家，无需额外加法）`,
+          pill: { pre: 'Σ ', swW: 'router', mid: ' w_k · ', swX: 'expert', post: ' E_k(x) = ', val: ready ? outTxt : '?' },
           stems: {
-            w: { id: 'moe_h', row: j, head: 0, valText: sgn(p0.sl[0], 2), comp: 'expert' },
-            x: { id: 'topk_prob', row: j, valText: p0.weight.toFixed(3), comp: 'router' },
-            o: { id: 'ffn_out', col: j, dropText: sgn(comb0, 3), comp: 'expert' },
+            w: { id: 'topk_prob', row: j, valText: `w₁=${moeTok.picks[0].weight.toFixed(3)}`, comp: 'router' },
+            x: { id: 'moe_down', col: j, head: 0, valText: sgn(moeTok.picks[0].eDown[0], 3), comp: 'expert' },
+            o: { id: 'ffn_out', col: j, dropText: outTxt, comp: 'expert' },
           },
-          dims: [['ffn_out', 'words', '6 个词'], ['ffn_out', 'cols', '每词 2048 维']],
+          dims: [['ffn_out', 'words', '6 个词'], ['ffn_out', 'cols', '2048 维 MoE 输出']],
+          front: fronts,
+          weightFocus: [],
           tray: {
             kind: 'pairs',
-            compW: 'expert',
-            compX: 'router',
+            compW: 'router',
+            compX: 'expert',
             op: '×',
-            rows: [
-              [`E_#${p0.id} ${sgn(p0.sl[0], 2)}`, `w=${p0.weight.toFixed(3)}`, sgn(p0.weighted[0], 4)],
-              [`E_#${p1.id} ${sgn(p1.sl[0], 2)}`, `w=${p1.weight.toFixed(3)}`, sgn(p1.weighted[0], 4)],
-              [`E_#${p2.id} ${sgn(p2.sl[0], 2)}`, `w=${p2.weight.toFixed(3)}`, sgn(p2.weighted[0], 4)],
-              [`E_#${p3.id} ${sgn(p3.sl[0], 2)}`, `w=${p3.weight.toFixed(3)}`, sgn(p3.weighted[0], 4)],
-            ],
-            ellipsis: `⋮ 其余 4 个命中专家 (#102, #36, #121, #68) 同累加`,
-            sumHtml: `8 份 w_k·E_k 归约和 = <b>${sgn(comb0, 4)}</b>（0 共享专家）`,
+            rows: moeTok.picks.slice(0, 4).map((p) => [`w(#${p.id})=${p.weight.toFixed(4)}`, sgn(p.eDown[0], 3), sgn(p.weighted[0], 4)]),
+            ellipsis: `⋮ 其余 4 位专家 (${moeTok.picks.slice(4).map((p) => `#${p.id}`).join(',')}) 加权和 = ${sgn(rest4Sum, 4)}`,
+            sumLabel: `MoE_out[${j}, 0]`,
+            sumVal: ready ? outTxt : '?',
+            sumHtml: `前4专家(${sgn(first4Sum, 4)}) + 后4专家(${sgn(rest4Sum, 4)}) = <b>${ready ? outTxt : '?'}</b> · 0 共享专家`,
           },
         };
       }
 
-      // 8B Dense SwiGLU
-      const [ph, pu] = beatIdx === 2 && f < 0.84 ? ['sweep', f / 0.84] : subPhase(f);
-      const j = ph === 'sweep' ? sweepWord(pu) : 5;
+      // 8B Dense SwiGLU (8 beats: B0-B1 W_gate->gate_ffn, B2-B3 W_up->up_ffn, B4-B5 SiLU(gate)*up->h_ffn, B6-B7 W_down->ffn_out)
+      let ph = 'pick';
+      let pu = f;
+      let j = 5;
+      const full = (id, axis) => ({ id, mode: 'full', axis });
+      const empty = (id, axis) => ({ id, mode: 'empty', axis });
+      let fG = empty('gate_ffn', 'row');
+      let fU = empty('up_ffn', 'row');
+      let fH = empty('h_ffn', 'row');
+      let fO = empty('ffn_out', 'col');
       if (beatIdx === 0) {
+        [ph, pu] = f < 0.22 ? ['pick', f / 0.22] : f < 0.48 ? ['pull', (f - 0.22) / 0.26] : f < 0.78 ? ['mul', (f - 0.48) / 0.3] : ['sum', (f - 0.78) / 0.22];
+      } else if (beatIdx === 1) {
+        [ph, pu] = split2(f, 'place', 'sweep', 0.34);
+        j = ph === 'sweep' ? sweepIdx(pu, 6) : 5;
+        fG = ph === 'place' ? { id: 'gate_ffn', mode: 'single', row: 5, frac: pu, axis: 'row' } : { id: 'gate_ffn', mode: 'sweep', row: j, frac: pu, axis: 'row' };
+      } else if (beatIdx === 2) {
+        [ph, pu] = split3(f, 'pull', 'mul', 'sum', 0.3, 0.68);
+        fG = full('gate_ffn', 'row');
+      } else if (beatIdx === 3) {
+        [ph, pu] = split2(f, 'place', 'sweep', 0.34);
+        j = ph === 'sweep' ? sweepIdx(pu, 6) : 5;
+        fG = full('gate_ffn', 'row');
+        fU = ph === 'place' ? { id: 'up_ffn', mode: 'single', row: 5, frac: pu, axis: 'row' } : { id: 'up_ffn', mode: 'sweep', row: j, frac: pu, axis: 'row' };
+      } else if (beatIdx === 4) {
+        [ph, pu] = split3(f, 'pull', 'mul', 'sum', 0.28, 0.66);
+        fG = full('gate_ffn', 'row');
+        fU = full('up_ffn', 'row');
+      } else if (beatIdx === 5) {
+        [ph, pu] = split2(f, 'place', 'sweep', 0.34);
+        j = ph === 'sweep' ? sweepIdx(pu, 6) : 5;
+        fG = full('gate_ffn', 'row');
+        fU = full('up_ffn', 'row');
+        fH = ph === 'place' ? { id: 'h_ffn', mode: 'single', row: 5, frac: pu, axis: 'row' } : { id: 'h_ffn', mode: 'sweep', row: j, frac: pu, axis: 'row' };
+      } else if (beatIdx === 6) {
+        [ph, pu] = split3(f, 'pull', 'mul', 'sum', 0.3, 0.68);
+        fG = full('gate_ffn', 'row');
+        fU = full('up_ffn', 'row');
+        fH = full('h_ffn', 'row');
+      } else {
+        [ph, pu] = f < 0.32 ? ['place', f / 0.32] : f < 0.8 ? ['sweep', (f - 0.32) / 0.48] : ['done', (f - 0.8) / 0.2];
+        j = ph === 'sweep' ? sweepIdx(pu, 6) : 5;
+        fG = full('gate_ffn', 'row');
+        fU = full('up_ffn', 'row');
+        fH = full('h_ffn', 'row');
+        fO = ph === 'place'
+          ? { id: 'ffn_out', mode: 'single', col: 5, frac: pu, axis: 'col' }
+          : ph === 'sweep'
+            ? { id: 'ffn_out', mode: 'sweep', col: j, frac: pu, axis: 'col' }
+            : full('ffn_out', 'col');
+      }
+
+      const df = demo.denseFfn[j];
+      const xVec = demo.Xffn[j];
+      const ready = ansReady(ph, pu);
+      const fronts = [fG, fU, fH, fO];
+
+      if (beatIdx <= 1 || beatIdx === 2 || beatIdx === 3) {
+        const isUp = beatIdx >= 2;
+        const wRow = isUp ? demo.Wup[0] : demo.Wgate[0];
+        const bd = isUp ? df.upBd0 : df.gateBd0;
+        const outTxt = sgn(bd.total, 3);
+        const wId = isUp ? 'W_up' : 'W_gate';
+        const oId = isUp ? 'up_ffn' : 'gate_ffn';
         return {
           focusWord: j,
           phase: ph,
           phaseU: pu,
-          title: `12 · SwiGLU 升维投影 · ${wLbl(j)}`,
-          wholeHtml: `<i>整块</i>X_ffn <b>[6, 4096]</b> × W_gate, W_up → <b>[6, 12288]</b>（3× 升维）`,
-          oneHtml: `<i>双路点积</i>同一输入同时投出门控支路 gate 与内容支路 up`,
-          pill: { pre: 'dot(', swW: 'dense', mid: ' W_gate, ', swX: 'norm', post: ' X_ffn) = ', val: ph === 'pick' ? '?' : '+1.200' },
+          title: `12 · SwiGLU ${isUp ? '内容升维 W_up' : '门控升维 W_gate'} · ${wLbl(j)}`,
+          wholeHtml: `<i>整块</i>X_ffn <b>[6, ${H}]</b> × ${wId} <b>[${H}, ${I}]</b> → ${isUp ? 'up' : 'gate'} <b>[6, ${I}]</b> (3×升维)`,
+          oneHtml: `<i>${isUp ? '内容支路' : '门控支路'}</i>X_ffn[${j}] 与 ${wId} 第 0 列逐维点积，产出 12,288 维中间表示`,
+          pill: { pre: 'dot(', swW: 'dense', mid: ` ${wId}, `, swX: 'norm', post: ' X_ffn) = ', val: ready ? outTxt : '?' },
           stems: {
-            w: { id: 'W_gate', rowFrac: 0.35, valText: '+0.48', comp: 'dense' },
-            x: { id: 'x_ffn', col: j, valText: '+1.165', comp: 'norm' },
-            o: { id: 'gate_ffn', row: j, dropText: '+1.200', comp: 'dense' },
+            w: { id: wId, rowFrac: 0.35, valText: sgn(wRow[0], 3), comp: 'dense' },
+            x: { id: 'x_ffn', col: j, valText: sgn(xVec[0], 3), comp: 'norm' },
+            o: { id: oId, row: j, col: 0, dropText: outTxt, comp: 'dense' },
           },
-          dims: [['gate_ffn', 'cols', '中间维 12288'], ['gate_ffn', 'words', '6 个词']],
+          dims: [[oId, 'words', '6 行 (6词)'], [oId, 'cols', `${I} 维 (3×升维)`]],
+          front: fronts,
+          weightFocus: [{ id: wId, colFrac: [0.16, 0.34] }],
           tray: {
             kind: 'pairs',
             compW: 'dense',
             compX: 'norm',
             op: '×',
-            rows: [
-              ['+0.480', '+1.165', '+0.5592'],
-              ['−0.390', '−0.817', '+0.3186'],
-              ['+0.320', '+0.520', '+0.1664'],
-              ['+0.250', '+0.623', '+0.1558'],
-            ],
-            ellipsis: '⋮ 其余 4092 对乘加 → gate₀ = +1.200, up₀ = +0.800',
-            sumHtml: `升维至 <b>12,288</b> 维双支路（100% 稠密全激活）`,
+            rows: dotRows(wRow, xVec, bd.prods),
+            ellipsis: `⋮ 其余 ${H - 4} 对乘加和 = ${sgn(bd.rest, 4)}`,
+            sumLabel: `${isUp ? 'up' : 'gate'}[${j}, 0]`,
+            sumVal: ready ? outTxt : '?',
+            sumHtml: `前4项(${sgn(bd.head4, 3)}) + 余项(${sgn(bd.rest, 3)}) = <b>${ready ? outTxt : '?'}</b>`,
           },
         };
       }
-      if (beatIdx === 1) {
+
+      if (beatIdx === 4 || beatIdx === 5) {
+        const outTxt = sgn(df.h[0], 3);
         return {
           focusWord: j,
           phase: ph,
           phaseU: pu,
-          title: `12 · SiLU(gate) ⊙ up 门控相乘 · ${wLbl(j)}`,
-          wholeHtml: `<i>整块</i>gate <b>[6, 12288]</b> ⊙ up <b>[6, 12288]</b> → h <b>[6, 12288]</b>`,
-          oneHtml: `<i>逐维门控</i>SiLU(g) = g·σ(g) 无截断门控逐元素乘 up（对比 GLM ±10 限幅）`,
-          pill: { pre: 'SiLU(', swW: 'dense', mid: ' gate) × ', swX: 'dense', post: ' up = ', val: ph === 'pick' ? '?' : '+0.738' },
+          title: `12 · SwiGLU 门控激活 SiLU(gate)⊙up · ${wLbl(j)}`,
+          wholeHtml: `<i>整块</i>SiLU(gate) <b>[6, ${I}]</b> ⊙ up <b>[6, ${I}]</b> → h_ffn <b>[6, ${I}]</b>`,
+          oneHtml: `<i>逐维门控</i>每维算 gate·σ(gate) 并乘对应 up 通道（标准 SwiGLU 无 ±10 截断）`,
+          pill: { pre: 'SiLU(', swW: 'dense', mid: ' g) ⊙ ', swX: 'dense', post: ' u = ', val: ready ? outTxt : '?' },
           stems: {
-            w: { id: 'gate_ffn', row: j, valText: '+1.200', comp: 'dense' },
-            x: { id: 'up_ffn', row: j, valText: '+0.800', comp: 'dense' },
-            o: { id: 'h_ffn', row: j, dropText: '+0.738', comp: 'dense' },
+            w: { id: 'gate_ffn', row: j, col: 0, valText: sgn(df.gate[0], 2), comp: 'dense' },
+            x: { id: 'up_ffn', row: j, col: 0, valText: sgn(df.up[0], 2), comp: 'dense' },
+            o: { id: 'h_ffn', row: j, col: 0, dropText: outTxt, comp: 'dense' },
           },
-          dims: [['h_ffn', 'cols', '12288 维逐对相乘']],
+          dims: [['h_ffn', 'words', '6 个词'], ['h_ffn', 'cols', `${I} 维门控特征`]],
+          front: fronts,
+          weightFocus: [],
           tray: {
             kind: 'pairs',
             compW: 'dense',
             compX: 'dense',
             op: '×',
-            rows: [
-              ['SiLU(+1.20)', 'up=+0.80', '+0.738'],
-              ['SiLU(−0.50)', 'up=+1.10', '−0.208'],
-              ['SiLU(+0.90)', 'up=−0.40', '−0.256'],
-              ['SiLU(+1.50)', 'up=+0.60', '+0.736'],
-            ],
-            ellipsis: '⋮ 其余 12,284 个通道同一位置一一相乘',
-            sumHtml: `门控激活完成 → 准备乘 <b>W_down [12288, 4096]</b> 压回隐藏维`,
+            rows: [0, 1, 2, 3].map((m) => [`SiLU(${sgn(df.gate[m], 2)})=${sgn(df.siluGate[m], 2)}`, sgn(df.up[m], 2), sgn(df.h[m], 3)]),
+            ellipsis: `⋮ 其余 ${I - 4} 维逐通道门控激活`,
+            sumLabel: `h_ffn[${j}, 0]`,
+            sumVal: ready ? outTxt : '?',
+            sumHtml: `h_ffn[${j},0] = <b>${ready ? outTxt : '?'}</b> · 准备经 W_down 压回 ${H} 维`,
           },
         };
       }
-      const dOut = wordShift(-0.12, j, -0.03);
+
+      const dBd = df.downBd0;
+      const outTxt = sgn(dBd.total, 3);
       return {
         focusWord: j,
         phase: ph,
         phaseU: pu,
-        title: `12 · W_down 降维输出 · ${wLbl(j)}`,
-        wholeHtml: `<i>整块</i>h <b>[6, 12288]</b> × W_down <b>[12288, 4096]</b> → FFN <b>[6, 4096]</b>`,
-        oneHtml: `<i>${ph === 'sweep' ? '6词横扫' : '点积降维'}</i>12,288 维点积压回 4,096 维隐藏空间`,
-        pill: { pre: 'dot(', swW: 'dense', mid: ' W_down, ', swX: 'dense', post: ' h) = ', val: sgn(dOut, 3) },
+        title: `12 · 降维投影 W_down → ffn_out · ${wLbl(j)}`,
+        wholeHtml: `<i>整块</i>h_ffn <b>[6, ${I}]</b> × W_down <b>[${I}, ${H}]</b> → ffn_out <b>[6, ${H}]</b>`,
+        oneHtml: `<i>压回隐藏维</i>12,288 维门控特征与 W_down 逐维乘加，映射回残差维度 <b>${H}</b>`,
+        pill: { pre: 'dot(', swW: 'dense', mid: ' W_down, ', swX: 'dense', post: ' h_ffn) = ', val: ready ? outTxt : '?' },
         stems: {
-          w: { id: 'W_down', rowFrac: 0.4, valText: '−0.24', comp: 'dense' },
-          x: { id: 'h_ffn', row: j, valText: '+0.738', comp: 'dense' },
-          o: { id: 'ffn_out', col: j, dropText: sgn(dOut, 3), comp: 'dense' },
+          w: { id: 'W_down', rowFrac: 0.35, valText: sgn(demo.Wdown[0][0], 3), comp: 'dense' },
+          x: { id: 'h_ffn', row: j, col: 0, valText: sgn(df.h[0], 3), comp: 'dense' },
+          o: { id: 'ffn_out', col: j, dropText: outTxt, comp: 'dense' },
         },
-        dims: [['ffn_out', 'words', '6 个词'], ['ffn_out', 'cols', '每词 4096 维']],
+        dims: [['ffn_out', 'words', '6 个词'], ['ffn_out', 'cols', `压回 ${H} 维`]],
+        front: fronts,
+        weightFocus: [{ id: 'W_down', rowFrac: [0.22, 0.42] }],
         tray: {
           kind: 'pairs',
           compW: 'dense',
           compX: 'dense',
           op: '×',
-          rows: [
-            ['−0.240', '+0.738', '−0.1771'],
-            ['+0.190', '−0.208', '−0.0395'],
-            ['−0.150', '−0.256', '+0.0384'],
-            ['+0.079', '+0.736', '+0.0582'],
-          ],
-          ellipsis: '⋮ 其余 12,284 对乘加',
-          sumHtml: `12,288 对乘加 = <b>${sgn(dOut, 3)}</b> · 写入 ffn_out [6, 4096]`,
+          rows: dotRows(demo.Wdown[0], df.h, dBd.prods),
+          ellipsis: `⋮ 其余 ${I - 4} 对乘加和 = ${sgn(dBd.rest, 4)}`,
+          sumLabel: `ffn_out[${j}, 0]`,
+          sumVal: ready ? outTxt : '?',
+          sumHtml: `前4项(${sgn(dBd.head4, 3)}) + 余项(${sgn(dBd.rest, 3)}) = <b>${ready ? outTxt : '?'}</b>`,
         },
       };
     }
 
     case 13: {
-      const [ph, pu] = stdPhase(beatIdx, f);
-      const j = ph === 'sweep' ? sweepWord(pu) : 5;
-      const ffn0 = isMoe ? MOE_HAND_CALC.combined[0] : -0.12;
-      const ffn1 = isMoe ? MOE_HAND_CALC.combined[1] : 0.31;
-      const r0 = wordShift(0.74, j, 0.05);
-      const out0 = r0 + ffn0;
-      const out1 = -0.54 + ffn1;
-      const fComp = isMoe ? 'expert' : 'dense';
+      // 5 beats: B0 pick->pull, B1 mul->sum, B2 place col 5, B3 sweep 0..5, B4 done
+      let ph = 'pick';
+      let pu = f;
+      let j = 5;
+      let fResOut = { id: 'residual_out', mode: 'empty' };
+      if (beatIdx === 0) {
+        [ph, pu] = split2(f, 'pick', 'pull', 0.45);
+      } else if (beatIdx === 1) {
+        [ph, pu] = split2(f, 'mul', 'sum', 0.55);
+      } else if (beatIdx === 2) {
+        ph = 'place';
+        fResOut = { id: 'residual_out', mode: 'single', col: 5, frac: f };
+      } else if (beatIdx === 3) {
+        ph = 'sweep';
+        j = sweepIdx(f, 6);
+        fResOut = { id: 'residual_out', mode: 'sweep', col: j, frac: f };
+      } else {
+        ph = 'done';
+        fResOut = { id: 'residual_out', mode: 'full' };
+      }
+      const r1 = demo.res1[j];
+      const fo = demo.ffnOut[j];
+      const r2 = demo.res2[j];
+      const ready = ansReady(ph, pu);
+      const outTxt = sgn(r2[0], 3);
       return {
         focusWord: j,
         phase: ph,
         phaseU: pu,
-        title: `13 · 单路残差相加② · ${wLbl(j)}`,
-        wholeHtml: `<i>整块</i>res₁ <b>[6, ${H}]</b> + FFN <b>[6, ${H}]</b> → X₁ <b>[6, ${H}]</b>`,
-        oneHtml: `<i>${ph === 'sweep' ? '6词横扫' : '本层出口'}</i>前馈增量向右汇入单路主干，形状与本层入口 X₀ 完全一致`,
-        pill: {
-          pre: '',
-          swW: 'resid',
-          mid: ' res₁ + ',
-          swX: fComp,
-          post: ' FFN = ',
-          val: ph === 'pick' ? '?' : sgn(out0, 3),
-        },
+        title: `13 · 残差相加②与单层输出 · ${wLbl(j)}`,
+        wholeHtml: `<i>整块</i>主干 res₁ <b>[6, ${H}]</b> + ${isMoe ? 'MoE' : 'FFN'} <b>[6, ${H}]</b> → X₁ <b>[6, ${H}]</b>`,
+        oneHtml: `<i>单路闭环</i>res₁[${j}] 与前馈输出逐维相加，形状与入口 X₀ 严格一致`,
+        pill: { pre: '', swW: 'resid', mid: ' res₁ + ', swX: compFfn, post: ` ${isMoe ? 'MoE' : 'FFN'} = `, val: ready ? outTxt : '?' },
         stems: {
-          w: { id: 'residual_mid', col: j, valText: sgn(r0, 3), comp: 'resid' },
-          x: { id: 'ffn_out', col: j, valText: sgn(ffn0, 3), comp: fComp },
-          o: { id: 'residual_out', col: j, dropText: sgn(out0, 3), comp: 'resid' },
+          w: { id: 'residual_mid', col: j, valText: sgn(r1[0], 3), comp: 'resid' },
+          x: { id: 'ffn_out', col: j, valText: sgn(fo[0], 3), comp: compFfn },
+          o: { id: 'residual_out', col: j, dropText: outTxt, comp: 'resid' },
         },
-        dims: [['residual_out', 'words', '6 个词'], ['residual_out', 'cols', `L00 出口 ${H} 维`]],
+        dims: [['residual_out', 'words', '6 个词'], ['residual_out', 'cols', `单路 ${H} 维出口`]],
+        front: [fResOut],
+        weightFocus: [],
         tray: {
           kind: 'pairs',
           compW: 'resid',
-          compX: fComp,
+          compX: compFfn,
           op: '+',
-          rows: [
-            [sgn(r0, 3), sgn(ffn0, 3), sgn(out0, 3)],
-            ['−0.540', sgn(ffn1, 3), sgn(out1, 3)],
-            ['+0.220', '+0.085', '+0.305'],
-            ['−0.300', '−0.042', '−0.342'],
-          ],
-          ellipsis: `⋮ 其余 ${H - 4} 维逐元素相加`,
-          sumHtml: `L00 完整输出 <b>X₁ = ${sgn(out0, 3)}</b> → 交接至同构层堆叠 L01`,
+          rows: [0, 1, 2, 3].map((c) => [sgn(r1[c], 3), sgn(fo[c], 3), sgn(r2[c], 3)]),
+          ellipsis: `⋮ 其余 ${H - 4} 维逐元素相加写回单路主干`,
+          sumLabel: `X₁[${j}, 0]`,
+          sumVal: ready ? outTxt : '?',
+          sumHtml: `X₁[${j},0] = <b>${ready ? outTxt : '?'}</b> · 第 0 层计算完毕，直接送入第 1 层`,
         },
       };
     }
 
     case 14: {
-      const segU = (beatIdx + f) / 3;
-      const maxL = spec.numLayers - 1;
-      const curL = Math.max(1, Math.min(maxL, Math.round(segU * maxL)));
-      const slabIdx = Math.min(11, Math.floor(segU * 12));
-      const dstSlab = slabIdx === 0 ? 'layer_stack' : `layer_stack_${slabIdx}`;
-      const cumKv = Math.round(((curL + 1) * spec.kvBytesPerTokenLayer) / 1024);
+      // 5 beats: B0 pick->pull entering L01, B1 sweep early, B2 sweep mid, B3 sweep->place final, B4 done
+      const numL = spec.numLayers;
+      const numSlabs = 12;
+      const stackIds = Array.from({ length: numSlabs }, (_, i) => (i === 0 ? 'layer_stack' : `layer_stack_${i}`));
+      let ph = 'pick';
+      let pu = f;
+      let prog = 0;
+      if (beatIdx === 0) {
+        [ph, pu] = split2(f, 'pick', 'pull', 0.45);
+        prog = 0.02 * f;
+      } else if (beatIdx === 1) {
+        ph = 'sweep';
+        prog = 0.02 + f * 0.31;
+      } else if (beatIdx === 2) {
+        ph = 'sweep';
+        prog = 0.33 + f * 0.33;
+      } else if (beatIdx === 3) {
+        [ph, pu] = split2(f, 'sweep', 'place', 0.72);
+        prog = 0.66 + f * 0.34;
+      } else {
+        ph = 'done';
+        prog = 1;
+      }
+      const curL = Math.min(numL - 1, Math.max(0, Math.round(prog * (numL - 1))));
+      const slabFloat = prog * numSlabs;
+      const activeSlab = Math.min(numSlabs - 1, Math.floor(slabFloat));
+      const activeId = stackIds[activeSlab];
+      const front = stackIds.map((sid, idx) => {
+        if (ph === 'done' || idx < activeSlab) return { id: sid, mode: 'full' };
+        if (beatIdx === 0) return { id: sid, mode: 'empty' };
+        if (idx === activeSlab) {
+          const localFrac = clamp01(slabFloat - idx);
+          return { id: sid, mode: 'sweep', frac: Math.max(0.08, localFrac) };
+        }
+        return { id: sid, mode: 'empty' };
+      });
+      const kvLayerKiB = spec.kvBytesPerTokenLayer / 1024;
+      const cumKv = Math.round((curL + 1) * kvLayerKiB);
+      const totalKv = spec.kvKiBPerTokenTotal;
+      const lVec = demo.layerTrail[curL][5];
+      const ready = ph !== 'pick' && ph !== 'pull';
       return {
         focusWord: 5,
-        phase: beatIdx === 0 ? 'pick' : beatIdx === 1 ? 'sweep' : 'done',
-        phaseU: f,
-        title: `14 · 全同构层堆叠 · 当前穿过 L${String(curL).padStart(2, '0')} / L${maxL}`,
-        wholeHtml: `<i>整块</i>L00 → L01 → … → <b>L${maxL}</b>（共 ${spec.numLayers} 层 100% 同构拓扑）`,
-        oneHtml: `<i>逐层精炼</i>每层独立权重 + 独立 KV 槽；累计 KV = <b>${cumKv} / ${spec.kvKiBPerTokenTotal} KiB/词</b>`,
-        pill: {
-          pre: 'L',
-          swX: 'resid',
-          mid: `00..${String(curL).padStart(2, '0')}(X) → `,
-          val: `X_${curL + 1} [6, ${H}]`,
-        },
+        phase: ph,
+        phaseU: pu,
+        title: `14 · ${numL} 层全同构堆叠 · 当前 L${String(curL).padStart(2, '0')} / L${numL - 1}`,
+        wholeHtml: `<i>全同构</i>${numL} 层均为 <b>${isMoe ? 'GQA 8:1 + 128选8 MoE (0稠密层)' : 'GQA 4:1 + 稠密 SwiGLU'}</b>，无异构混排`,
+        oneHtml: `<i>逐层精炼</i>L${String(curL).padStart(2, '0')} 末词通道0 = <b>${sgn(lVec[0], 3)}</b>；每层独立权重与 ${kvLayerKiB} KiB/词 KV Cache`,
+        pill: { pre: `L00 → … → L${String(curL).padStart(2, '0')} `, swX: 'resid', mid: ' X[5,0] = ', val: ready ? sgn(lVec[0], 3) : '?' },
         stems: {
           w: null,
-          x: { id: 'residual_out', col: 5, valText: 'X₁', comp: 'resid' },
-          o: { id: dstSlab, col: 5, dropText: `L${String(curL).padStart(2, '0')}`, comp: 'resid' },
+          x: { id: 'residual_out', col: 5, valText: sgn(demo.res2[5][0], 3), comp: 'resid' },
+          o: { id: activeId, col: 5, dropText: `L${String(curL).padStart(2, '0')}`, comp: 'resid' },
         },
-        dims: [['layer_stack', 'words', `${spec.numLayers} 层同构`]],
+        dims: [['layer_stack', 'cols', `${numL} 层同构堆叠`]],
+        front,
+        weightFocus: [],
         tray: {
           kind: 'cascade',
+          numLayers: numL,
           curL,
-          numLayers: spec.numLayers,
-          isMoe,
           cumKv,
-          totalKv: spec.kvKiBPerTokenTotal,
-          sumHtml: isMoe
-            ? `48 层全部为 GQA 8:1 + 128选8 MoE（<b>0 稠密层 · 无异构混排</b>）`
-            : `36 层全部为 GQA 4:1 + SwiGLU（<b>无线性注意力混排</b>）`,
+          totalKv,
+          sumHtml: `已过 <b>${curL + 1}/${numL}</b> 层 · 累计 KV Cache <b>${cumKv} / ${totalKv} KiB/词</b>（6词合计 ${cumKv * 6} KiB）`,
         },
       };
     }
 
     case 15: {
-      const isNorm = beatIdx === 0;
-      const [ph, pu] = isNorm ? subPhase(f) : beatIdx === 1 ? subPhase(f) : ['done', f];
+      // 6 beats: B0 pick->pull layer_stack_11 + gamma_final, B1 mul->sum Final RMSNorm, B2 place->sweep final_norm,
+      // B3 pull->mul W_lm_head * final_norm[5], B4 sum->place logits, B5 done
+      let isLm = false;
+      let ph = 'pick';
+      let pu = f;
+      let j = 5;
+      let fNorm = { id: 'final_norm', mode: 'empty' };
+      let fLogits = { id: 'logits', mode: 'empty' };
+      if (beatIdx === 0) {
+        [ph, pu] = split2(f, 'pick', 'pull', 0.45);
+      } else if (beatIdx === 1) {
+        [ph, pu] = split2(f, 'mul', 'sum', 0.52);
+      } else if (beatIdx === 2) {
+        [ph, pu] = split2(f, 'place', 'sweep', 0.35);
+        j = ph === 'sweep' ? sweepIdx(pu, 6) : 5;
+        fNorm = ph === 'place' ? { id: 'final_norm', mode: 'single', col: 5, frac: pu } : { id: 'final_norm', mode: 'sweep', col: j, frac: pu };
+      } else if (beatIdx === 3) {
+        isLm = true;
+        [ph, pu] = split2(f, 'pull', 'mul', 0.48);
+        fNorm = { id: 'final_norm', mode: 'full' };
+      } else if (beatIdx === 4) {
+        isLm = true;
+        [ph, pu] = split2(f, 'sum', 'place', 0.45);
+        fNorm = { id: 'final_norm', mode: 'full' };
+        fLogits = ph === 'place' ? { id: 'logits', mode: 'sweep', col: 0, frac: pu } : { id: 'logits', mode: 'empty' };
+      } else {
+        isLm = true;
+        ph = 'done';
+        fNorm = { id: 'final_norm', mode: 'full' };
+        fLogits = { id: 'logits', mode: 'full' };
+      }
+
+      const ready = ansReady(ph, pu);
+      if (!isLm) {
+        const xN = demo.XN[j];
+        const fn = demo.finalNorm[j];
+        const rmsTxt = fn.rms.toFixed(3);
+        const outTxt = sgn(fn.out[0], 3);
+        return {
+          focusWord: j,
+          phase: ph,
+          phaseU: pu,
+          title: `15 · 末层 RMSNorm (γ_final) · ${wLbl(j)}`,
+          wholeHtml: `<i>整块</i>末层输出 X_${spec.numLayers} <b>[6, ${H}]</b> 经独立 γ_f 统一最终尺度 → final_norm <b>[6, ${H}]</b>`,
+          oneHtml: `<i>最后归一</i>从 layer_stack_11 读取 X_${spec.numLayers}[${j}]，rms_f = <b>${rmsTxt}</b>，逐通道除以 rms_f 并乘 γ_f`,
+          pill: { pre: '(X_N ÷ ', swX: 'resid', mid: ` ${rmsTxt}) × `, swW: 'norm', post: ' γ_f = ', val: ready ? outTxt : '?' },
+          stems: {
+            w: { id: 'gamma_final', rowFrac: 0.25, valText: demo.gammaFinal[0].toFixed(3), comp: 'norm' },
+            x: { id: 'layer_stack_11', col: j, valText: sgn(xN[0], 3), comp: 'resid' },
+            o: { id: 'final_norm', col: j, dropText: outTxt, comp: 'norm' },
+          },
+          dims: [['final_norm', 'words', '仅末词「存」送 LM Head']],
+          front: [fNorm, fLogits],
+          weightFocus: [{ id: 'gamma_final', rowFrac: [0.15, 0.35] }],
+          tray: {
+            kind: 'pairs',
+            compW: 'norm',
+            compX: 'resid',
+            op: '×',
+            rows: [0, 1, 2, 3].map((c) => [`${sgn(xN[c], 3)}÷${rmsTxt}`, `γ_f=${demo.gammaFinal[c].toFixed(3)}`, sgn(fn.out[c], 3)]),
+            ellipsis: `⋮ 其余 ${H - 4} 维共用末层 rms_f = ${rmsTxt}`,
+            sumLabel: `final_norm[${j}, 0]`,
+            sumVal: ready ? outTxt : '?',
+            sumHtml: `末层归一输出 = <b>${ready ? outTxt : '?'}</b> · 接下来仅抽取第 6 列末词「存」打分`,
+          },
+        };
+      }
+
+      const xLast = demo.finalNorm[5].out;
+      const top0 = demo.lmHead[0];
+      const outTxt = sgn(top0.total, 2);
       return {
         focusWord: 5,
         phase: ph,
         phaseU: pu,
-        title: isNorm ? `15 · 末层 RMSNorm · 锁定末词「存」` : `15 · 独立 LM Head 打分 · 151,936 词`,
-        wholeHtml: isNorm
-          ? `<i>整块</i>X_${spec.numLayers} <b>[6, ${H}]</b> → X_norm <b>[6, ${H}]</b> → 只取第 6 列 <b>[1, ${H}]</b>`
-          : `<i>整块</i>X_norm[5] <b>[1, ${H}]</b> × W_head <b>[${H}, 151936]</b> → logits <b>[1, 151936]</b>`,
-        oneHtml: isNorm
-          ? `<i>只算末列</i>Prefill 前 5 列无需算词表打分，仅抽取末词「存」送入输出头`
-          : `<i>非绑定权重</i>tie_word_embeddings=false，与输入词表 E 完全独立`,
-        pill: isNorm
-          ? { pre: 'RMSNorm(', swX: 'resid', mid: ')[5] = ', val: '+0.840' }
-          : { pre: 'dot(', swW: 'embed', mid: ' W_head, ', swX: 'norm', post: ' X_norm[5]) = ', val: '+8.42' },
-        stems: isNorm
-          ? {
-              w: null,
-              x: { id: 'final_norm', col: 5, rowFrac: 0.15, valText: 'X_N[5]', comp: 'resid' },
-              o: { id: 'final_norm', col: 5, rowFrac: 0.75, dropText: '+0.840', comp: 'norm' },
-            }
-          : {
-              w: { id: 'W_lm_head', rowFrac: 0.32, valText: 'w_带宽', comp: 'embed' },
-              x: { id: 'final_norm', col: 5, valText: '+0.840', comp: 'norm' },
-              o: { id: 'logits', col: 0, dropText: '+8.42', comp: 'embed' },
-            },
-        dims: [['final_norm', 'words', '只抽第 6 列'], ['logits', 'cols', '151,936 候选词']],
+        title: `15 · 独立 LM Head (不绑定词表) → 「${top0.token}」`,
+        wholeHtml: `<i>整块</i>仅取末词 final_norm[5] <b>[1, ${H}]</b> × W_lm_head <b>[${H}, 151,936]</b> → logits`,
+        oneHtml: `<i>独立权重</i>tie_word_embeddings=false（与入口 E 不共享）；候选「${top0.token}」点积领先`,
+        pill: { pre: 'dot(', swW: 'embed', mid: ' W_head[带宽], ', swX: 'norm', post: ' X_norm[5]) = ', val: ready ? outTxt : '?' },
+        stems: {
+          w: { id: 'W_lm_head', rowFrac: 0.25, valText: sgn(top0.wVec[0], 3), comp: 'embed' },
+          x: { id: 'final_norm', col: 5, valText: sgn(xLast[0], 3), comp: 'norm' },
+          o: { id: 'logits', col: 0, dropText: outTxt, comp: 'embed' },
+        },
+        dims: [['W_lm_head', 'cols', '151,936 独立输出列'], ['logits', 'cols', '全词表原始打分']],
+        front: [fNorm, fLogits],
+        weightFocus: [{ id: 'W_lm_head', colFrac: [0.12, 0.28] }],
         tray: {
           kind: 'pairs',
           compW: 'embed',
           compX: 'norm',
           op: '×',
-          rows: isNorm
-            ? [
-                ['+0.899 ÷ 0.92', 'γ_f=1.02', '+0.997'],
-                ['−0.381 ÷ 0.92', 'γ_f=0.98', '−0.406'],
-                ['+0.750 ÷ 0.92', 'γ_f=1.03', '+0.840'],
-                ['+0.410 ÷ 0.92', 'γ_f=1.00', '+0.446'],
-              ]
-            : [
-                ['w_「带宽」', 'X_norm[5]', '+8.42'],
-                ['w_「算力」', 'X_norm[5]', '+7.84'],
-                ['w_「优化」', 'X_norm[5]', '+7.48'],
-                ['w_「调度」', 'X_norm[5]', '+6.91'],
-              ],
-          ellipsis: isNorm ? `⋮ 其余 ${H - 4} 维（仅取第 6 词列）` : '⋮ 其余 151,932 个候选词同步点积打分',
-          sumHtml: isNorm
-            ? `末词「存」已汇聚前 5 词上下文 → 送入独立 <b>W_head</b>`
-            : `全词表最高示意分：<b>「带宽」+8.42</b> · 「算力」+7.84`,
+          rows: dotRows(top0.wVec, xLast, top0.prods),
+          ellipsis: `⋮ 其余 ${H - 4} 对乘加和 = ${sgn(top0.rest, 3)}（其余 151,935 词并行打分）`,
+          sumLabel: `logit(「${top0.token}」)`,
+          sumVal: ready ? outTxt : '?',
+          sumHtml: `前4项(${sgn(top0.head4, 3)}) + 余项(${sgn(top0.rest, 3)}) = <b>${ready ? outTxt : '?'}</b> · 次高「算力」+7.84`,
         },
       };
     }
 
     default: {
-      const [ph, pu] = stdPhase(beatIdx, f);
+      // Seg 16 (5 beats): B0 pick->pull raw logits, B1 mul exp(z-max), B2 sum / sumExp revealing probs, B3 place 「带宽」, B4 done Decode loop
+      let ph = 'pick';
+      let pu = f;
+      let fProbs = { id: 'probs_next', mode: 'empty' };
+      if (beatIdx === 0) {
+        [ph, pu] = split2(f, 'pick', 'pull', 0.45);
+      } else if (beatIdx === 1) {
+        ph = 'mul';
+      } else if (beatIdx === 2) {
+        ph = 'sum';
+      } else if (beatIdx === 3) {
+        ph = 'place';
+        fProbs = { id: 'probs_next', mode: 'sweep', col: 0, frac: f };
+      } else {
+        ph = 'done';
+        fProbs = { id: 'probs_next', mode: 'full' };
+      }
+      const ready = ansReady(ph, pu);
+      const top = demo.lmProbs[0];
+      const topPct = `${(top.prob * 100).toFixed(1)}%`;
+      const showExp = beatIdx >= 1;
+      const bars = demo.lmProbs.map((c) => {
+        if (!showExp) return [`「${c.token}」`, (c.logit - 5.5) / 3.5, `z = ${sgn(c.logit, 2)}`];
+        if (!ready) return [`「${c.token}」`, c.expVal, `exp = ${c.expVal.toFixed(3)}`];
+        return [`「${c.token}」`, c.prob / 0.45, `${(c.prob * 100).toFixed(1)}%`];
+      });
+      if (ready) bars.push(['其余 151,932 词', demo.lmRestProb / 0.45, `${(demo.lmRestProb * 100).toFixed(1)}%`]);
+
       return {
         focusWord: 5,
         phase: ph,
         phaseU: pu,
-        title: `16 · Softmax 选词与增量 Decode 循环`,
-        wholeHtml: `<i>整块</i>Softmax(logits <b>[1, 151936]</b>) → Argmax 选出新词 → 单步 Decode`,
-        oneHtml: `<i>闭环交接</i>下一轮仅输入 <b>1 个新词</b>，历史 6 词直接复用全层常驻 KV Cache`,
-        pill: {
-          pre: 'Argmax(Softmax(',
-          swX: 'embed',
-          mid: ')) → ',
-          val: '「带宽」(0.41)',
-        },
+        title: `16 · Softmax 选词与增量 Decode · ${ready ? `→「${top.token}」(${topPct})` : '计算中'}`,
+        wholeHtml: `<i>整块</i>logits <b>[1, 151,936]</b> 经减最大值取 exp 并归一 → 选出下一词进入单步 Decode`,
+        oneHtml: beatIdx === 0
+          ? `<i>读取原始分</i>最高分「带宽」+8.42、次高「算力」+7.84（尚未转为概率）`
+          : beatIdx === 1
+            ? `<i>稳定指数化</i>各候选分减去 max=+8.42 后取 exp：exp(0)=1.000，exp(−0.58)=0.560…`
+            : `<i>全词表归一</i>除以全池 Σexp = <b>${demo.totalExpDenom.toFixed(3)}</b>，按 Argmax 选出「${top.token}」(${topPct})`,
+        pill: { pre: 'Argmax(Softmax(', swX: 'embed', mid: ' logits)) = ', val: ready ? `「${top.token}」${topPct}` : '?' },
         stems: {
           w: null,
-          x: { id: 'logits', col: 0, valText: '+8.42', comp: 'embed' },
-          o: { id: 'probs_next', col: 0, dropText: '带宽 0.41', comp: 'embed' },
+          x: { id: 'logits', col: 0, valText: sgn(top.logit, 2), comp: 'embed' },
+          o: { id: 'probs_next', col: 0, dropText: `「${top.token}」`, comp: 'embed' },
         },
-        dims: [['logits', 'cols', '151,936 分数'], ['probs_next', 'cols', '选出 1 新词']],
+        dims: [['probs_next', 'cols', '下一词概率分布']],
+        front: [fProbs],
+        weightFocus: [],
         tray: {
           kind: 'bars',
-          bars: [
-            ['「带宽」+8.42', 0.41 / 0.45, '41.0% ✓'],
-            ['「算力」+7.84', 0.23 / 0.45, '23.0%'],
-            ['「优化」+7.48', 0.16 / 0.45, '16.0%'],
-            ['其余词合计', 0.2 / 0.45, '20.0%'],
-          ],
-          sumHtml: `Prefill(6词) 完成 → 转入 <b>Decode(每次1词 + 读 ${spec.kvKiBPerTokenTotal * 6} KiB KV Cache)</b>`,
+          bars,
+          sumHtml: ready
+            ? `新词 <b>「${top.token}」</b> (#${top.id}, ${topPct}) 接回句尾进入单步 Decode，复用全层 KV Cache`
+            : beatIdx === 0
+              ? `等待对 151,936 个候选词原始分数执行数值稳定 Softmax…`
+              : `正在计算 exp(z − 8.42) 并汇总全词表分母 Σexp = ${demo.totalExpDenom.toFixed(3)}…`,
         },
       };
     }
   }
 }
 
-export function getStepLens(segN, beatIdx, beatFrac, spec) {
+export function getStepLens(segN, beatIdx = 0, beatFrac = 1, spec = QWEN_MODELS['8b']) {
   return getStepVisual(segN, beatIdx, beatFrac, spec);
 }

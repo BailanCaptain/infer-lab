@@ -103,21 +103,43 @@ function buildSceneData(mode, variant) {
 function labelSpecFor(b, mode) {
   const cx = (b.x0 + b.x1) * 0.5;
   const cy = (b.y0 + b.y1) * 0.5;
-  if (b.id === 'token_ids' || b.id === 'W_embed') return { x: b.x0 - 3.2, y: cy, z: 0.4, cls: 'rr' };
+  if (b.id === 'token_ids') return { x: cx, y: b.y1 + 2.8, z: 0.4, cls: 't' };
+  if (b.id === 'W_embed') return { x: cx, y: b.y0 - 2.8, z: 0.4, cls: 'b' };
   if (b.id === 'embed_out') return { x: cx, y: b.y0 - 2.6, z: 0.4, cls: 'b' };
-  if (b.id === 'layer_stack') return { x: cx, y: b.y1 + 3.2, z: 0.4, cls: 't' };
+  if (b.id === 'layer_stack') return { x: cx, y: b.y1 + 3.0, z: 0.4, cls: 't' };
+  if (b.id === 'layer_stack_11') return { x: cx, y: b.y0 - 2.6, z: 0.4, cls: 'b' };
   if (b.id === 'W_lm_head') return { x: cx, y: b.y0 - 3.0, z: 0.4, cls: 'b' };
-  if (b.id === 'final_norm' || b.id === 'logits' || b.id === 'probs_next') return { x: b.x1 + 3.6, y: cy, z: 0.4, cls: 'r' };
+  if (b.id === 'gamma_final') return { x: cx, y: b.y1 + 2.4, z: 0.4, cls: 't' };
+  if (b.id === 'final_norm' || b.id === 'logits' || b.id === 'probs_next') return { x: b.x1 + 3.4, y: cy, z: 0.4, cls: 'r' };
   if (b.id === 'residual_in' || b.id === 'residual_mid' || b.id === 'residual_out') return { x: b.x1 + 3.4, y: cy, z: 0.4, cls: 'r' };
   if (b.id === 'x_attn' || b.id === 'x_ffn') return { x: cx, y: b.y1 + 2.6, z: 0.4, cls: 't' };
+  if (b.id === 'gamma_attn' || b.id === 'gamma_ffn') return { x: cx, y: b.y0 - 2.4, z: 0.4, cls: 'b' };
   if (b.id === 'q_norm' || b.id === 'k_norm') return { x: cx, y: b.y0 - 2.2, z: 0.4, cls: 'b' };
+  if (b.id === 'W_q' || b.id === 'W_k' || b.id === 'W_v') return { x: cx, y: b.y1 + 2.4, z: b.z0 * 0.25, cls: 't' };
   if (b.id === 'Q' || b.id === 'Q_norm') return { x: cx, y: b.y1 + 2.8, z: b.z0 * 0.35, cls: 't' };
   if (b.id === 'K' || b.id === 'K_norm') return { x: cx, y: b.y1 + 2.4, z: b.z0 * 0.35, cls: 't' };
+  if (b.id === 'V') return { x: cx, y: b.y0 - 2.4, z: b.z0 * 0.25, cls: 'b' };
   if (b.id === 'Q_rope' || b.id === 'K_rope') {
     return { x: mode === 'layer' ? b.x1 + 3.2 : cx, y: mode === 'layer' ? cy : b.y1 + 2.8, z: 0.4, cls: mode === 'layer' ? 'r' : 't' };
   }
-  return { x: b.x0 - 3.2, y: cy, z: 0.4, cls: 'rr' };
+  if (b.id === 'W_o' || b.id === 'W_down' || b.id === 'W_moe_down') return { x: cx, y: b.y0 - 2.6, z: 0.4, cls: 'b' };
+  if (b.id === 'attn_out' || b.id === 'ffn_out') return { x: cx, y: b.y0 - 2.6, z: 0.4, cls: 'b' };
+  if (b.id === 'W_gate' || b.id === 'W_up' || b.id === 'W_router' || b.id === 'W_moe_gu') {
+    return { x: cx, y: b.y1 + 2.4, z: b.z0 * 0.2, cls: 't' };
+  }
+  if (b.id === 'gate_ffn' || b.id === 'up_ffn' || b.id === 'h_ffn' || b.id === 'moe_gu' || b.id === 'moe_h' || b.id === 'moe_down') {
+    return { x: cx, y: b.y1 + 2.0, z: 0.4, cls: 't' };
+  }
+  if (b.id === 'router_logits' || b.id === 'topk_idx' || b.id === 'topk_prob') {
+    return { x: b.x1 + 2.6, y: cy, z: 0.4, cls: 'r' };
+  }
+  if (b.id === 'kv_cache') return { x: cx, y: b.y1 + 2.8, z: 0.4, cls: 't' };
+  if (b.id === 'attn_scores') return { x: cx, y: b.y1 + 2.4, z: 0.4, cls: 't' };
+  if (b.id === 'attn_pv') return { x: cx, y: b.y0 - 2.8, z: 0.4, cls: 'b' };
+  return { x: cx, y: b.y1 + 2.2, z: 0.4, cls: 't' };
 }
+
+const beatsForSeg = (seg, variant) => (variant === '30b-a3b' && seg?.beats30b ? seg.beats30b : seg?.beats || []);
 
 export function parseQwenStageStep(raw) {
   const text = typeof raw === 'number' ? String(raw) : String(raw ?? '').trim();
@@ -153,6 +175,7 @@ export function mountQwenStage({
 
   const syncResponsiveClasses = () => {
     host.classList.toggle('short', H < 500);
+    host.classList.toggle('narrow', W < 700);
     host.classList.toggle('micro', W < 540);
   };
   syncResponsiveClasses();
@@ -234,8 +257,8 @@ export function mountQwenStage({
     'W_q', 'Q', 'q_norm', 'Q_norm', 'Q_rope', 'W_k', 'K', 'k_norm', 'K_norm', 'K_rope', 'W_v', 'V',
     'kv_cache', 'attn_scores', 'attn_pv', 'W_o', 'attn_out', 'residual_mid',
     'gamma_ffn', 'x_ffn', 'W_gate', 'W_up', 'gate_ffn', 'up_ffn', 'h_ffn', 'W_down',
-    'W_router', 'router_logits', 'topk_idx', 'topk_prob', 'W_moe_gu', 'moe_gu', 'moe_h', 'W_moe_down',
-    'ffn_out', 'residual_out', 'layer_stack', 'final_norm', 'W_lm_head', 'logits', 'probs_next',
+    'W_router', 'router_logits', 'topk_idx', 'topk_prob', 'W_moe_gu', 'moe_gu', 'moe_h', 'W_moe_down', 'moe_down',
+    'ffn_out', 'residual_out', 'layer_stack', 'layer_stack_11', 'gamma_final', 'final_norm', 'W_lm_head', 'logits', 'probs_next',
   ]);
 
   const labelEntries = [];
@@ -247,12 +270,51 @@ export function mountQwenStage({
       const eel = view.label(`<span class="elide-pill" title="${b.elided}">⋯ <i>${shortTag}</i></span>`, ep, 'c trunc', true);
       elidedEntries.push({ id: b.id, group: b.group, el: eel });
     }
-    if (b.id.startsWith('layer_stack_') || !DETAIL_IDS.has(b.id)) continue;
+    if ((b.id.startsWith('layer_stack_') && b.id !== 'layer_stack_11') || !DETAIL_IDS.has(b.id)) continue;
     const sp = labelSpecFor(b, mode);
     const hintHtml = b.dimHint ? `<em class="dim-hint">${b.dimHint}</em>` : '';
     const el = view.label(`<b>${b.label}</b> <i>${b.shapeText}</i>${hintHtml}`, view.V(sp.x, sp.y, sp.z), sp.cls, true);
     labelEntries.push({ id: b.id, group: b.group, major: MAJOR_IDS.has(b.id), el });
   }
+
+  // 3D pooled overlay meshes: active MoE expert slab highlight frames + exact single-cell landing markers
+  const highlightGroup = new THREE.Group();
+  scene.add(highlightGroup);
+  const hlUnitGeo = new THREE.BoxGeometry(1, 1, 1);
+  const hlEdgeGeo = new THREE.EdgesGeometry(hlUnitGeo);
+  const ownedHlMaterials = [];
+  const mkHighlightBox = (fillOpacity, edgeOpacity) => {
+    const fillMat = new THREE.MeshBasicMaterial({
+      color: '#E04F26',
+      transparent: true,
+      opacity: fillOpacity,
+      depthWrite: false,
+      toneMapped: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+    });
+    const edgeMat = new THREE.LineBasicMaterial({
+      color: '#E04F26',
+      transparent: true,
+      opacity: edgeOpacity,
+      toneMapped: false,
+    });
+    ownedHlMaterials.push(fillMat, edgeMat);
+    const mesh = new THREE.Mesh(hlUnitGeo, fillMat);
+    const edges = new THREE.LineSegments(hlEdgeGeo, edgeMat);
+    mesh.add(edges);
+    mesh.visible = false;
+    mesh.renderOrder = 6;
+    edges.renderOrder = 7;
+    highlightGroup.add(mesh);
+    return { mesh, edges, fillMat, edgeMat };
+  };
+  const expertHighlightPool = Array.from({ length: 16 }, () => mkHighlightBox(0.24, 0.94));
+  const singleCellPool = Array.from({ length: 8 }, () => mkHighlightBox(0.92, 0.96));
+  const hideAll3DHighlights = () => {
+    for (const h of expertHighlightPool) h.mesh.visible = false;
+    for (const h of singleCellPool) h.mesh.visible = false;
+  };
 
   // GLM-class Computation Lens Layer (.dotlayer): curved Bezier stems (lw/lx/lo), pins, runners, reticle, dims, #dotcard & #dotpill
   const dotlayer = document.createElement('div');
@@ -290,16 +352,22 @@ export function mountQwenStage({
 
   const lw = makeLine('dl w');
   const lx = makeLine('dl x');
+  const lw2 = makeLine('dl w');
+  const lx2 = makeLine('dl x');
   const lo = makeLine('dl o');
   const DIMS = Array.from({ length: 4 }, () => ({ p: makeLine('dl dim', false), t: mkDiv('dot-dim') }));
   const pinW = mkDiv('dot-anchor');
   const pinX = mkDiv('dot-anchor');
+  const pinW2 = mkDiv('dot-anchor');
+  const pinX2 = mkDiv('dot-anchor');
   const targetCell = mkDiv(
     'dot-target',
     '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M1.4 4.9V1.4H4.9M9.1 1.4H12.6V4.9M12.6 9.1V12.6H9.1M4.9 12.6H1.4V9.1" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   );
   const runW = mkDiv('dot-cell badge');
   const runX = mkDiv('dot-cell badge');
+  const runW2 = mkDiv('dot-cell badge');
+  const runX2 = mkDiv('dot-cell badge');
   const dropCell = mkDiv('dot-cell badge drop');
   const bypassPill = mkDiv('q-bypass-pill', 'V 原值直通');
 
@@ -352,6 +420,7 @@ export function mountQwenStage({
       }
     }
   }
+  if (!segOrderByBlock.has('moe_down')) segOrderByBlock.set('moe_down', 12);
 
   let dirty = true;
   let rafId = 0;
@@ -367,6 +436,8 @@ export function mountQwenStage({
   let cardState = null;
   let pillState = null;
   let targetState = null;
+  let camAnim = null;
+  let userMovedCam = false;
 
   function applyThemeToScene(themeName) {
     const isBasalt = themeName === 'basalt';
@@ -441,13 +512,27 @@ export function mountQwenStage({
     let x = (b.x0 + b.x1) * 0.5;
     let y = (b.y0 + b.y1) * 0.5;
     const z = specObj.head !== undefined ? slabZ(b, specObj.head) : b.z1;
-    if (specObj.col !== undefined && b.div[0] === 6) {
-      x = b.x0 + ((specObj.col + 0.5) / 6) * (b.x1 - b.x0);
-    }
-    if (specObj.row !== undefined && b.div[1] === 6) {
-      y = b.y1 - ((specObj.row + 0.5) / 6) * (b.y1 - b.y0);
-    } else if (specObj.rowFrac !== undefined) {
-      y = b.y1 - clamp01(specObj.rowFrac) * (b.y1 - b.y0);
+    if (b.orient === 'row' && b.div[1] > 1) {
+      const wRow = specObj.row ?? specObj.col;
+      if (wRow !== undefined) {
+        const rr = Math.max(0, Math.min(b.div[1] - 1, wRow));
+        y = b.y1 - ((rr + 0.5) / b.div[1]) * (b.y1 - b.y0);
+      } else if (specObj.rowFrac !== undefined) {
+        y = b.y1 - clamp01(specObj.rowFrac) * (b.y1 - b.y0);
+      }
+      if (specObj.row !== undefined && specObj.col !== undefined && b.div[0] > 1) {
+        const cc = Math.max(0, Math.min(b.div[0] - 1, specObj.col));
+        x = b.x0 + ((cc + 0.5) / b.div[0]) * (b.x1 - b.x0);
+      }
+    } else {
+      if (specObj.col !== undefined && b.div[0] === 6) {
+        x = b.x0 + ((specObj.col + 0.5) / 6) * (b.x1 - b.x0);
+      }
+      if (specObj.row !== undefined && b.div[1] === 6) {
+        y = b.y1 - ((specObj.row + 0.5) / 6) * (b.y1 - b.y0);
+      } else if (specObj.rowFrac !== undefined) {
+        y = b.y1 - clamp01(specObj.rowFrac) * (b.y1 - b.y0);
+      }
     }
     return px3(x, y, z);
   }
@@ -620,8 +705,63 @@ export function mountQwenStage({
 
   const _fitC = new THREE.Vector3();
   const _fitQ = new THREE.Vector3();
-  function fitSubRect(box, subRect, pad = 0.88) {
-    if (!box || W <= 0 || H <= 0) return;
+  const _camOff0 = new THREE.Vector3();
+  const _camOff1 = new THREE.Vector3();
+  const _camDir = new THREE.Vector3();
+  const _camTgt = new THREE.Vector3();
+
+  function applyCamPose(p, t) {
+    camera.position.copy(p);
+    controls.target.copy(t);
+    camera.lookAt(controls.target);
+    camera.updateMatrixWorld(true);
+    controls.update();
+  }
+
+  function startCamAnim(toP, toT, dur = 720, instant = false) {
+    if (instant || !firstFrameFired || camera.position.distanceToSquared(toP) + controls.target.distanceToSquared(toT) < 0.04) {
+      camAnim = null;
+      applyCamPose(toP, toT);
+      return;
+    }
+    camAnim = {
+      fromP: camera.position.clone(),
+      fromT: controls.target.clone(),
+      toP: toP.clone(),
+      toT: toT.clone(),
+      t0: performance.now(),
+      dur,
+    };
+  }
+
+  function stepCamAnim(now) {
+    if (!camAnim) return false;
+    const rawU = clamp01((now - camAnim.t0) / Math.max(1, camAnim.dur));
+    const e = rawU * rawU * (3 - 2 * rawU);
+    _camTgt.lerpVectors(camAnim.fromT, camAnim.toT, e);
+    _camOff0.subVectors(camAnim.fromP, camAnim.fromT);
+    _camOff1.subVectors(camAnim.toP, camAnim.toT);
+    const d0 = Math.max(1, _camOff0.length());
+    const d1 = Math.max(1, _camOff1.length());
+    _camOff0.divideScalar(d0);
+    _camOff1.divideScalar(d1);
+    _camDir.lerpVectors(_camOff0, _camOff1, e);
+    if (_camDir.lengthSq() < 1e-6) _camDir.copy(_camOff1);
+    else _camDir.normalize();
+    const dist = Math.exp(Math.log(d0) + (Math.log(d1) - Math.log(d0)) * e);
+    camera.position.copy(_camTgt).addScaledVector(_camDir, dist);
+    controls.target.copy(_camTgt);
+    camera.lookAt(controls.target);
+    camera.updateMatrixWorld(true);
+    controls.update();
+    if (rawU >= 1) camAnim = null;
+    return true;
+  }
+
+  function computeFitPose(box, subRect, pad = 0.88) {
+    if (!box || W <= 0 || H <= 0) return null;
+    const origP = camera.position.clone();
+    const origT = controls.target.clone();
     const [rx0, ry0, rx1, ry1] = subRect;
     const rw = Math.max(80, rx1 - rx0);
     const rh = Math.max(80, ry1 - ry0);
@@ -655,14 +795,17 @@ export function mountQwenStage({
     camera.updateMatrixWorld(true);
     const q = _fitC.copy(c).project(camera);
     const back = view.V(ndcCx - q.x, ndcCy - q.y, q.z).unproject(camera).sub(c);
+    const toP = camera.position.clone();
+    const toT = c.clone();
     if ([back.x, back.y, back.z].every(Number.isFinite)) {
-      camera.position.sub(back);
-      controls.target.copy(c).sub(back);
-    } else {
-      controls.target.copy(c);
+      toP.sub(back);
+      toT.sub(back);
     }
+    camera.position.copy(origP);
+    controls.target.copy(origT);
     camera.lookAt(controls.target);
-    controls.update();
+    camera.updateMatrixWorld(true);
+    return { p: toP, t: toT };
   }
 
   const cardWidthOf = () => (W < 540 ? Math.min(358, W - 16) : W < 740 ? 306 : 348);
@@ -687,7 +830,7 @@ export function mountQwenStage({
     return bb ? Math.max(minPx, Math.min(H - 96, H - bb[1])) : minPx;
   }
 
-  function fitSegmentCamera(blocks) {
+  function fitSegmentCamera(blocks, instant = false) {
     if (!blocks || !blocks.length) return;
     const box = {
       x0: Math.min(...blocks.map((b) => b.x0)) - 6,
@@ -698,14 +841,19 @@ export function mountQwenStage({
       z1: 1.5,
     };
     const cw = cardWidthOf();
-    if (W < 540) {
-      fitSubRect(box, [8, 4, W - 8, Math.max(68, H - 132)], 0.72);
-    } else {
-      const right3D = Math.max(180, Math.min(W * 0.58, W - cw - 54));
-      const left3D = W > 1180 ? 54 : 20;
-      const bot3D = Math.max(120, H - barSafeBottom(18));
-      fitSubRect(box, [left3D, 18, right3D, bot3D], 0.84);
-    }
+    const pose = W < 540
+      ? computeFitPose(box, [8, 4, W - 8, Math.max(68, H - 132)], 0.72)
+      : computeFitPose(
+          box,
+          [
+            W > 960 ? 136 : 84,
+            18,
+            Math.max(180, Math.min(W * 0.56, W - cw - 86)),
+            Math.max(120, H - barSafeBottom(18)),
+          ],
+          0.84,
+        );
+    if (pose) startCamAnim(pose.p, pose.t, 720, instant);
   }
 
   function hideLensOverlay() {
@@ -714,6 +862,8 @@ export function mountQwenStage({
     targetState = null;
     hideLine(lw);
     hideLine(lx);
+    hideLine(lw2);
+    hideLine(lx2);
     hideLine(lo);
     for (const d of DIMS) {
       hideLine(d.p);
@@ -721,9 +871,13 @@ export function mountQwenStage({
     }
     pinW.style.display = 'none';
     pinX.style.display = 'none';
+    pinW2.style.display = 'none';
+    pinX2.style.display = 'none';
     targetCell.style.display = 'none';
     runW.style.display = 'none';
     runX.style.display = 'none';
+    runW2.style.display = 'none';
+    runX2.style.display = 'none';
     dropCell.style.display = 'none';
     bypassPill.style.display = 'none';
     for (const w of colWordNodes) w.hidden = true;
@@ -744,10 +898,21 @@ export function mountQwenStage({
     }
   }
 
-  function setCamPreset(key) {
+  function setCamPreset(key, instant = false) {
     activeCamKey = key === 'reset' ? 'whole' : key;
+    userMovedCam = false;
     const box = data.groupBoxes[activeCamKey] || data.bounds;
+    const origP = camera.position.clone();
+    const origT = controls.target.clone();
     view.fit(box, DEFAULT_DIR, 0.9, [0, 0], false, activeCamKey === 'whole' ? 0.94 : 0.88);
+    const toP = camera.position.clone();
+    const toT = controls.target.clone();
+    if (!instant && firstFrameFired) {
+      applyCamPose(origP, origT);
+      startCamAnim(toP, toT, 650, false);
+    } else {
+      camAnim = null;
+    }
     viewsEl.querySelectorAll('button[data-cam]').forEach((b) => {
       b.classList.toggle('on', b.dataset.cam === activeCamKey);
     });
@@ -756,23 +921,31 @@ export function mountQwenStage({
     scheduleFrame();
   }
 
-  function showWhole() {
+  function showWhole(instant = false) {
     lastSegN = -1;
     curSegRef = null;
     activeFocusBlocks = [];
     activeKeepSet = null;
+    hideAll3DHighlights();
+    const isPlay = mode === 'play';
     for (const b of data.blocks) {
+      const axis = b.orient === 'row' ? 1 : 0;
       look.dimOne(b.id, 0);
-      look.setRecv(b.id, 0);
       look.focus(b.id, null, 0);
-      look.grow(b.id, null, 1, 0);
+      if (isPlay && b.kind === 'data' && b.id !== 'token_ids') {
+        look.setRecv(b.id, 0);
+        look.grow(b.id, 0, 0, axis);
+      } else {
+        look.setRecv(b.id, 0);
+        look.grow(b.id, null, 1, axis);
+      }
     }
     arrowBatch.syncDim(() => true, pageCol, 0);
     hideLensOverlay();
     dotcard.style.display = 'none';
     dotpill.style.display = 'none';
     host.classList.remove('inseg');
-    setCamPreset('whole');
+    setCamPreset('whole', instant);
     syncLabelVisibility(null);
     dirty = true;
     scheduleFrame();
@@ -784,11 +957,32 @@ export function mountQwenStage({
     if (seg.n === 10) return [['attn_out'], ['residual_mid']];
     if (seg.n === 12) {
       return variant === '30b-a3b'
-        ? [['router_logits', 'topk_idx', 'topk_prob'], ['moe_gu', 'moe_h'], ['ffn_out']]
+        ? [['router_logits', 'topk_idx', 'topk_prob'], ['moe_gu', 'moe_h'], ['moe_down', 'ffn_out']]
         : [['gate_ffn', 'up_ffn'], ['h_ffn'], ['ffn_out']];
     }
     if (seg.n === 15) return [['final_norm'], ['logits']];
     return null;
+  }
+
+  function placeHighlightBox(slot, cx, cy, cz, sx, sy, sz, hex, fillOp, edgeOp) {
+    if (!slot) return;
+    slot.mesh.position.set(cx, cy, cz);
+    slot.mesh.scale.set(Math.max(0.08, sx), Math.max(0.08, sy), Math.max(0.08, sz));
+    slot.fillMat.color.set(hex);
+    slot.fillMat.opacity = fillOp;
+    slot.edgeMat.color.set(hex);
+    slot.edgeMat.opacity = edgeOp;
+    slot.mesh.visible = true;
+  }
+
+  function slabZRange(b, h = 0) {
+    const Hn = b.div?.[2] || 1;
+    const clampedH = Math.max(0, Math.min(Hn - 1, h));
+    if (Hn <= 1) return [b.z0, b.z1];
+    const pitch = (b.z1 - b.z0) / Hn;
+    const thick = pitch / (1 + (b.headGap || 0));
+    const zTop = b.z1 - clampedH * pitch;
+    return [zTop - thick, zTop];
   }
 
   function applyBlockWriteProgress(b, prog) {
@@ -812,13 +1006,202 @@ export function mountQwenStage({
     }
   }
 
+  function applyFrontEntry(b, entry, focusCol, singleIdxRef) {
+    const axis = b.orient === 'row' ? 1 : 0;
+    const modeKind = entry.mode || 'full';
+    const frac = clamp01(entry.frac ?? 1);
+    if (modeKind === 'empty') {
+      look.setRecv(b.id, 1);
+      look.grow(b.id, 0, 0, axis);
+      return;
+    }
+    if (modeKind === 'full') {
+      look.setRecv(b.id, 0);
+      look.grow(b.id, null, 1, axis);
+      return;
+    }
+    if (modeKind === 'single') {
+      look.setRecv(b.id, 1);
+      look.grow(b.id, 0, 0, axis);
+      if (frac <= 0.02 || singleIdxRef.i >= singleCellPool.length) return;
+      const xW = b.x1 - b.x0;
+      const yH = b.y1 - b.y0;
+      let cx0 = b.x0;
+      let cx1 = b.x1;
+      let cy0 = b.y0;
+      let cy1 = b.y1;
+      if (b.orient === 'row' && b.div[1] > 1) {
+        const rr = Math.max(0, Math.min(b.div[1] - 1, entry.row ?? entry.col ?? focusCol));
+        cy1 = b.y1 - (rr / b.div[1]) * yH;
+        cy0 = b.y1 - ((rr + 1) / b.div[1]) * yH;
+        cx1 = b.x0 + xW * Math.max(0.22, frac);
+      } else {
+        const col = entry.col ?? focusCol;
+        const hasCols = b.div[0] > 1;
+        const hasRows = b.div[1] > 1 && entry.row !== undefined;
+        cx0 = hasCols ? b.x0 + (Math.max(0, Math.min(b.div[0] - 1, col)) / b.div[0]) * xW : b.x0;
+        cx1 = hasCols ? b.x0 + ((Math.max(0, Math.min(b.div[0] - 1, col)) + 1) / b.div[0]) * xW : b.x1;
+        if (hasRows) {
+          const rr = Math.max(0, Math.min(b.div[1] - 1, entry.row));
+          cy1 = b.y1 - (rr / b.div[1]) * yH;
+          cy0 = b.y1 - ((rr + 1) / b.div[1]) * yH;
+        } else if (entry.rowFrac !== undefined) {
+          const rf = clamp01(entry.rowFrac);
+          const span = Math.max(yH * 0.14, yH / Math.max(1, Math.min(8, b.div[1])));
+          const midY = b.y1 - rf * yH;
+          cy0 = Math.max(b.y0, midY - span * 0.5);
+          cy1 = Math.min(b.y1, midY + span * 0.5);
+        } else {
+          cy0 = b.y1 - (b.y1 - b.y0) * Math.max(0.18, frac);
+        }
+      }
+      const [z0, z1] = entry.head !== undefined ? slabZRange(b, entry.head) : [b.z0, b.z1];
+      const hex = P[b.comp]?.[0] || '#E04F26';
+      placeHighlightBox(
+        singleCellPool[singleIdxRef.i++],
+        (cx0 + cx1) * 0.5,
+        (cy0 + cy1) * 0.5,
+        (z0 + z1) * 0.5,
+        (cx1 - cx0) * 1.03,
+        (cy1 - cy0) * 1.03,
+        (z1 - z0) + 0.14,
+        hex,
+        0.55 + 0.35 * frac,
+        0.96,
+      );
+      return;
+    }
+    // 'prefix' or 'sweep'
+    if (modeKind === 'prefix' && b.div[1] > 1 && entry.row !== undefined && b.orient !== 'row') {
+      look.setRecv(b.id, 1);
+      look.grow(b.id, 0, 0, axis);
+      if (singleIdxRef.i >= singleCellPool.length) return;
+      const xW = b.x1 - b.x0;
+      const yH = b.y1 - b.y0;
+      const rr = Math.max(0, Math.min(b.div[1] - 1, entry.row));
+      const cSpan = Math.min(b.div[0], Math.max(0.15, (entry.col ?? 0) + Math.max(0.15, frac)));
+      const cx0 = b.x0;
+      const cx1 = b.x0 + (cSpan / b.div[0]) * xW;
+      const cy1 = b.y1 - (rr / b.div[1]) * yH;
+      const cy0 = b.y1 - ((rr + 1) / b.div[1]) * yH;
+      const [z0, z1] = slabZRange(b, entry.head ?? 0);
+      const hex = P[b.comp]?.[0] || '#E04F26';
+      placeHighlightBox(
+        singleCellPool[singleIdxRef.i++],
+        (cx0 + cx1) * 0.5,
+        (cy0 + cy1) * 0.5,
+        (z0 + z1) * 0.5,
+        (cx1 - cx0) * 1.02,
+        (cy1 - cy0) * 1.04,
+        (z1 - z0) + 0.14,
+        hex,
+        0.84,
+        0.96,
+      );
+      return;
+    }
+    look.setRecv(b.id, 1);
+    look.grow(b.id, null, 1, axis);
+    const isRow = entry.axis === 'row' || (entry.axis !== 'col' && b.orient === 'row');
+    const nW = isRow ? Math.max(1, b.div[1]) : Math.max(1, b.div[0]);
+    const nS = Math.max(1, b.div[2]);
+    if (entry.axis === 'head' && nS > 1) {
+      const hPos = clamp01(frac) * nS;
+      const hIdx = Math.min(nS - 1, Math.floor(hPos));
+      look.grow(b.id, hIdx, Math.max(0.04, hPos - hIdx), axis);
+      return;
+    }
+    if (modeKind === 'prefix') {
+      const wIdx = Math.max(0, Math.min(nW - 1, (isRow ? entry.row : entry.col) ?? focusCol));
+      const sIdx = Math.max(0, Math.min(nS - 1, entry.head ?? (nS - 1)));
+      const chFrac = isRow && entry.col !== undefined && b.div[0] > 1
+        ? clamp01((entry.col + frac) / b.div[0])
+        : Math.max(0.04, frac);
+      look.front(b.id, isRow ? 4 : 5, wIdx, sIdx, Math.max(0.04, chFrac), 0);
+      return;
+    }
+    // 'sweep': smooth frontier across words 0..nW-1 (and slabs 0..nS-1)
+    if (frac <= 0.005) {
+      look.grow(b.id, 0, 0, axis);
+      return;
+    }
+    if (frac >= 0.995) {
+      look.setRecv(b.id, 0);
+      look.grow(b.id, null, 1, axis);
+      return;
+    }
+    const wCont = frac * nW;
+    const wIdx = Math.min(nW - 1, Math.floor(wCont));
+    const wRem = wCont - wIdx;
+    const sCont = wRem * nS;
+    const sIdx = Math.min(nS - 1, Math.floor(sCont));
+    const chFrac = Math.max(0.04, sCont - sIdx);
+    look.front(b.id, isRow ? 4 : 5, wIdx, sIdx, chFrac, 0);
+  }
+
+  function fracBand(val, span = 0.14) {
+    if (Array.isArray(val) && val.length >= 2) {
+      const a = clamp01(val[0]);
+      const b = Math.max(a + 0.04, clamp01(val[1]));
+      return [a, b];
+    }
+    if (typeof val === 'number' && Number.isFinite(val)) {
+      const c = clamp01(val);
+      return [Math.max(0, c - span * 0.5), Math.min(1, c + span * 0.5)];
+    }
+    return null;
+  }
+
+  function applyWeightFocus(b, wf, activeHeadHint, expertIdxRef) {
+    if (!b || !wf) return;
+    const colB = fracBand(wf.colFrac, 0.16);
+    const rowB = fracBand(wf.rowFrac, 0.16);
+    const x0 = colB ? colB[0] * b.div[0] : 0;
+    const x1 = colB ? Math.max(x0 + 0.08, colB[1] * b.div[0]) : b.div[0];
+    const y0 = rowB ? rowB[0] * b.div[1] : 0;
+    const y1 = rowB ? Math.max(y0 + 0.08, rowB[1] * b.div[1]) : b.div[1];
+    const hasHead = wf.head !== undefined && b.div[2] > 1;
+    const z0 = hasHead ? Math.max(0, Math.min(b.div[2] - 1, wf.head)) : 0;
+    const z1 = hasHead ? z0 + 0.999 : b.div[2];
+    const isSubSlice = hasHead || Boolean(rowB) || Boolean(colB);
+    if (isSubSlice) {
+      look.dimOne(b.id, 0.68);
+      look.focus(b.id, [[x0, y0, z0], [x1, y1, z1]], 0);
+    } else if (Array.isArray(wf.expertSlabs) && wf.expertSlabs.length > 0) {
+      look.dimOne(b.id, 0.62);
+      look.focus(b.id, null, 0);
+    }
+    if (Array.isArray(wf.expertSlabs) && wf.expertSlabs.length > 0 && b.div[2] > 1) {
+      const primarySlab = wf.head ?? activeHeadHint ?? wf.expertSlabs[0];
+      const baseHex = P[b.comp]?.[0] || '#D4722C';
+      const sigHex = currentTheme === 'basalt' ? '#FF6842' : '#E04F26';
+      for (const rawSlab of wf.expertSlabs) {
+        if (expertIdxRef.i >= expertHighlightPool.length) break;
+        const si = Math.max(0, Math.min(b.div[2] - 1, Math.round(rawSlab)));
+        const [sz0, sz1] = slabZRange(b, si);
+        const isPrimary = si === primarySlab;
+        placeHighlightBox(
+          expertHighlightPool[expertIdxRef.i++],
+          (b.x0 + b.x1) * 0.5,
+          (b.y0 + b.y1) * 0.5,
+          (sz0 + sz1) * 0.5,
+          (b.x1 - b.x0) + 0.52,
+          (b.y1 - b.y0) + 0.52,
+          (sz1 - sz0) + 0.18,
+          isPrimary ? sigHex : baseHex,
+          isPrimary ? 0.34 : 0.2,
+          isPrimary ? 1.0 : 0.9,
+        );
+      }
+    }
+  }
+
   function buildTrayHtml(vis) {
     const t = vis.tray;
     if (!t) return '';
     const ph = vis.phase;
-    const pu = vis.phaseU;
-    const reveal = ph === 'pick' ? 0.35 : ph === 'pull' ? 0.55 + 0.45 * ease(pu) : 1;
-    const showRes = ph !== 'pick' && (ph !== 'pull' || pu > 0.45);
+    const pu = clamp01(vis.phaseU ?? 0);
+    const reveal = ph === 'pick' ? 0.35 : ph === 'pull' ? 0.45 + 0.55 * ease(pu) : 1;
     const sq = (comp, isWeight = false) => {
       const hex = onCard(P[comp]?.[isWeight ? 1 : 0] || P.attn[0]);
       return `<i class="dc-sq" style="background:${hex};border-color:${deep(hex)}"></i>`;
@@ -829,14 +1212,14 @@ export function mountQwenStage({
         const cls = idx === t.active ? 'dc-chip on' : idx <= t.upto ? 'dc-chip' : 'dc-chip dim';
         return `<span class="${cls}">${tk.text} → #${tk.id}</span>`;
       }).join('');
-      return `<div class="dc-chips">${chips}</div><div class="dc-sum">${t.sumHtml}</div>`;
+      return `<div class="dc-chips">${chips}</div><div class="dc-sum active">${t.sumHtml}</div>`;
     }
 
     if (t.kind === 'moe_chips') {
       const chips = t.picks
         .map((p, idx) => `<span class="dc-chip ${idx === t.activeIdx ? 'on' : ''}">#${p.id} w=${p.weight.toFixed(2)}</span>`)
         .join('');
-      return `<div class="dc-chips">${chips}<span class="dc-chip dim">其余 120 专家休眠 (0 FLOPs)</span></div><div class="dc-sum">${t.sumHtml}</div>`;
+      return `<div class="dc-chips">${chips}<span class="dc-chip dim">其余 120 专家休眠 (0 FLOPs)</span></div><div class="dc-sum active">${t.sumHtml}</div>`;
     }
 
     if (t.kind === 'cascade') {
@@ -847,7 +1230,7 @@ export function mountQwenStage({
       const pct = Math.min(100, Math.round(((t.curL + 1) / t.numLayers) * 100));
       return `<div class="dc-chips" style="align-items:center">${chips}</div>
         <div class="dc-bar-row"><span class="dc-bar-lbl">KV 累积</span><div class="dc-bar-trk"><div class="dc-bar-fill" style="width:${pct}%"></div></div><span class="dc-bar-val">${t.cumKv}/${t.totalKv} KiB</span></div>
-        <div class="dc-sum">${t.sumHtml}</div>`;
+        <div class="dc-sum active">${t.sumHtml}</div>`;
     }
 
     if (t.kind === 'bars') {
@@ -859,31 +1242,37 @@ export function mountQwenStage({
           return `<div class="dc-bar-row"><span class="dc-bar-lbl">${lbl}</span><div class="dc-bar-trk"><div class="dc-bar-fill" style="width:${wPct}%"></div></div><span class="dc-bar-val">${valTxt}</span></div>`;
         })
         .join('');
-      return `${rows}<div class="dc-sum">${t.sumHtml}</div>`;
+      return `${rows}<div class="dc-sum active">${t.sumHtml}</div>`;
     }
 
     if (t.kind === 'grid6') {
-      const rIdx = t.activeRow;
+      const rIdx = t.activeRow ?? 5;
+      const cLim = t.activeCol;
+      const mat = t.matrix || RAW_6X6;
       const hd = ['<span>Q\\K</span>', ...QWEN_TOKENS.map((w) => `<span class="hd">${w.text}</span>`)].join('');
       const rowIndices = W < 540 ? [rIdx] : H < 500 ? [0, 2, rIdx] : [0, 1, 2, 3, 4, 5];
       const body = [...new Set(rowIndices)]
         .map((i) => {
           const cells = [0, 1, 2, 3, 4, 5]
             .map((j) => {
-              if (j > i) return `<span class="mask">−∞</span>`;
-              return `<span class="${i === rIdx ? 'hi' : ''}">${RAW_6X6[i][j].toFixed(2)}</span>`;
+              const val = mat[i]?.[j];
+              if (j > i || val === null) return `<span class="mask">−∞</span>`;
+              if (val === undefined) return `<span class="wait">·</span>`;
+              const cls = i === rIdx ? (j === cLim ? 'hi now' : 'hi') : '';
+              return `<span class="${cls}">${Number(val).toFixed(2)}</span>`;
             })
             .join('');
           return `<span class="hd">${QWEN_TOKENS[i].text}</span>${cells}`;
         })
         .join('');
-      return `<div class="dc-grid6">${hd}${body}</div><div class="dc-sum">${t.sumHtml}</div>`;
+      return `<div class="dc-grid6">${hd}${body}</div><div class="dc-sum active">${t.sumHtml}</div>`;
     }
 
     if (t.kind === 'rope') {
       const isBasalt = currentTheme === 'basalt';
       const a0 = Math.atan2(-t.qIn[1], t.qIn[0]);
-      const a1 = a0 + t.phi * 4.2; // amplified angle on dial for visual clarity
+      const rotAmt = ph === 'pick' ? 0 : ph === 'pull' ? ease(pu) * 0.35 : ph === 'op' || ph === 'mul' ? 0.35 + ease(pu) * 0.65 : 1;
+      const a1 = a0 + t.phi * 4.2 * rotAmt;
       const x0 = (23 + 16 * Math.cos(a0)).toFixed(1), y0 = (23 - 16 * Math.sin(a0)).toFixed(1);
       const x1 = (23 + 16 * Math.cos(a1)).toFixed(1), y1 = (23 - 16 * Math.sin(a1)).toFixed(1);
       const ringCol = isBasalt ? '#343C47' : '#CAC7BE';
@@ -891,24 +1280,62 @@ export function mountQwenStage({
       const afterCol = isBasalt ? '#FF6842' : '#E04F26';
       const dial = `<svg viewBox="0 0 46 46" aria-hidden="true"><circle cx="23" cy="23" r="16" fill="none" stroke="${ringCol}" stroke-dasharray="2.2 2"/><line x1="23" y1="23" x2="${x0}" y2="${y0}" stroke="${beforeCol}" stroke-width="1.6"/><line x1="23" y1="23" x2="${x1}" y2="${y1}" stroke="${afterCol}" stroke-width="2.2"/><circle cx="${x1}" cy="${y1}" r="2.6" fill="${afterCol}"/></svg>`;
       const eqs = t.rows
-        .map(([lhs, sub, res]) => `<div class="dc-row">${sq('norm')}<span class="dc-expr">${lhs}${sub ? ` <small style="color:var(--muted)">(${sub})</small>` : ''}</span><span class="dc-res">= ${res}</span></div>`)
+        .map(([lhs, sub, res]) => `<div class="dc-row">${sq('norm')}<span class="dc-expr">${lhs}${sub ? ` <small style="color:var(--muted)">(${sub})</small>` : ''}</span><span class="dc-res">${ph === 'pick' ? '= ?' : `= ${res}`}</span></div>`)
         .join('');
-      return `<div class="dc-rope">${dial}<div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:3px">${eqs}</div></div><div class="dc-sum">${t.sumHtml}</div>`;
+      return `<div class="dc-rope">${dial}<div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:3px">${eqs}</div></div><div class="dc-sum ${ph === 'sum' || ph === 'place' || ph === 'sweep' || ph === 'done' ? 'active' : ''}">${t.sumHtml}</div>`;
     }
 
-    // Default 'pairs' visual tray
-    const maxR = W < 540 ? 1 : H < 500 ? 3 : t.rows.length;
-    const rowsHtml = t.rows
-      .slice(0, maxR)
+    // 5-phase physical operator engine for 'pairs' (pick -> pull -> mul/op -> sum collapse -> place/sweep/done)
+    const maxR = W < 540 ? 2 : H < 500 ? 3 : t.rows.length;
+    const shownRows = t.rows.slice(0, maxR);
+    const collapse = ph === 'sum' ? ease(pu) : 0;
+    const rowsHtml = shownRows
       .map(([wTxt, xTxt, resTxt], idx) => {
-        const stag = clamp01((reveal - idx * 0.08) / 0.75);
-        return `<div class="dc-row" style="opacity:${(0.28 + 0.72 * stag).toFixed(2)}">${
-          t.singleSq ? sq(t.compX) : `${sq(t.compW, true)}<span class="dc-op">${t.op}</span>${sq(t.compX)}`
-        }<span class="dc-expr">${wTxt}${xTxt ? ` ${t.op} ${xTxt}` : ''}</span><span class="dc-res">${showRes ? `= ${resTxt}` : '…'}</span></div>`;
+        let op = 1;
+        let tx = 0;
+        let ty = 0;
+        let sc = 1;
+        let showProd = true;
+        let opHi = false;
+        if (ph === 'pick') {
+          op = 0.34;
+          tx = -8;
+          showProd = false;
+        } else if (ph === 'pull') {
+          const st = clamp01((ease(pu) * 1.35 - idx * 0.16) / 0.65);
+          op = 0.36 + 0.64 * st;
+          tx = (1 - st) * -10;
+          showProd = false;
+        } else if (ph === 'mul' || ph === 'op') {
+          const st = clamp01((pu * 1.45 - idx * 0.15) / 0.55);
+          op = 0.72 + 0.28 * st;
+          sc = 0.96 + 0.04 * st;
+          showProd = st > 0.28;
+          opHi = st > 0.12;
+        } else if (ph === 'sum') {
+          op = 1 - collapse * 0.44;
+          ty = collapse * (shownRows.length - idx) * 6.5;
+          sc = 1 - collapse * 0.05;
+          showProd = true;
+        } else {
+          op = 0.92;
+        }
+        const style = `opacity:${op.toFixed(2)};transform:translate(${tx.toFixed(1)}px,${ty.toFixed(1)}px) scale(${sc.toFixed(3)})`;
+        const opCls = opHi ? 'dc-op hi' : 'dc-op';
+        return `<div class="dc-row" style="${style}">${
+          t.singleSq ? sq(t.compX) : `${sq(t.compW, true)}<span class="${opCls}">${t.op}</span>${sq(t.compX)}`
+        }<span class="dc-expr">${wTxt}${xTxt ? ` ${t.op} ${xTxt}` : ''}</span><span class="dc-res${showProd && (ph === 'mul' || ph === 'op' || ph === 'sum') ? ' hi' : ''}">${showProd ? `= ${resTxt}` : '…'}</span></div>`;
       })
       .join('');
-    const ell = t.ellipsis ? `<div class="dc-ellipsis">${t.ellipsis}</div>` : '';
-    return `${rowsHtml}${ell}<div class="dc-sum">${t.sumHtml}</div>`;
+    const ell = t.ellipsis ? `<div class="dc-ellipsis" style="opacity:${(1 - collapse * 0.55).toFixed(2)}">${t.ellipsis}</div>` : '';
+    const sumReady = ph === 'place' || ph === 'sweep' || ph === 'done' || (ph === 'sum' && pu >= 0.42);
+    const sumPendingTxt = ph === 'pick'
+      ? `${t.sumLabel || '等待对齐输入'} = <b>?</b>`
+      : ph === 'pull'
+        ? `${t.sumLabel || '送入操作数'} = <b>?</b>`
+        : `${t.sumLabel || '逐通道乘积累加中'} …`;
+    const sumCls = sumReady ? 'dc-sum active' : 'dc-sum pending';
+    return `${rowsHtml}${ell}<div class="${sumCls}">${sumReady ? t.sumHtml : sumPendingTxt}</div>`;
   }
 
   function buildPillHtml(pillSpec) {
@@ -920,7 +1347,6 @@ export function mountQwenStage({
       ? `<i class="sw col" style="background:${onCard(P[pillSpec.swX]?.[0] || P.attn[0])}"></i>`
       : '';
     if (pillSpec.swW && pillSpec.swX && pillSpec.post !== undefined) {
-      // Check order: if pre is empty and mid starts with ' ÷ ' or ' w_k' or ' X₀', swX may come first
       const xFirst = pillSpec.pre === '' && (pillSpec.mid.includes('÷') || pillSpec.mid.includes('w_k'));
       return xFirst
         ? `${pillSpec.pre}${swX}${pillSpec.mid}${swW}${pillSpec.post}<b>${pillSpec.val}</b>`
@@ -929,14 +1355,15 @@ export function mountQwenStage({
     return `${pillSpec.pre || ''}${swW}${swX}${pillSpec.mid || ''}<b>${pillSpec.val}</b>`;
   }
 
-  function focusSegment(seg, beatIdx = 0, beatFrac = 1) {
-    if (!seg) return showWhole();
+  function focusSegment(seg, beatIdx = 0, beatFrac = 1, instantCam = false) {
+    if (!seg) return showWhole(instantCam);
     const segChanged = seg.n !== lastSegN;
     lastSegN = seg.n;
     curSegRef = seg;
     curBeatRef = beatIdx;
     curFracRef = clamp01(beatFrac);
     host.classList.add('inseg');
+    viewsEl.querySelectorAll('button[data-cam]').forEach((btn) => btn.classList.remove('on'));
 
     const keep = new Set(seg.focusIds);
     const writes = new Set(seg.writeIds || []);
@@ -945,6 +1372,14 @@ export function mountQwenStage({
     for (const rId of recvs) keep.add(rId);
     if (keep.has('topk_prob')) keep.add('topk_idx');
     if (writes.has('topk_prob')) writes.add('topk_idx');
+    if (variant === '30b-a3b' && seg.n === 12 && data.B.moe_down) {
+      keep.add('moe_down');
+      writes.add('moe_down');
+    }
+    if (seg.n === 15 && data.B.gamma_final) {
+      keep.add('gamma_final');
+      reads.add('gamma_final');
+    }
     if (keep.has('layer_stack')) {
       for (const sid of data.stackIds) {
         keep.add(sid);
@@ -955,23 +1390,74 @@ export function mountQwenStage({
 
     const vis = getStepVisual(seg.n, beatIdx, curFracRef, spec);
     const focusCol = vis.focusWord ?? 5;
-    const groups = writeGroupsFor(seg);
-    const nBeats = Math.max(1, seg.beats.length);
+    const segBeats = beatsForSeg(seg, variant);
+    const nBeats = Math.max(1, segBeats.length);
     const segProg = (beatIdx + curFracRef) / nBeats;
+    const groups = writeGroupsFor(seg);
+
+    hideAll3DHighlights();
+    const singleIdxRef = { i: 0 };
+    const expertIdxRef = { i: 0 };
+
+    const frontMap = new Map();
+    if (Array.isArray(vis.front)) {
+      for (const entry of vis.front) {
+        if (entry?.id) frontMap.set(entry.id, entry);
+      }
+    }
+
+    const weightFocusMap = new Map();
+    if (Array.isArray(vis.weightFocus)) {
+      for (const wf of vis.weightFocus) {
+        if (wf?.id) weightFocusMap.set(wf.id, wf);
+      }
+    } else {
+      for (const st of [vis.stems?.w, vis.stems?.w2]) {
+        if (st?.id && data.B[st.id]?.kind === 'weight' && !weightFocusMap.has(st.id)) {
+          const wf = { id: st.id };
+          if (st.head !== undefined) wf.head = st.head;
+          if (st.rowFrac !== undefined) wf.rowFrac = [Math.max(0, st.rowFrac - 0.08), Math.min(1, st.rowFrac + 0.08)];
+          weightFocusMap.set(st.id, wf);
+        }
+      }
+    }
 
     for (const b of data.blocks) {
       const hit = keep.has(b.id);
       const ownerSeg = segOrderByBlock.get(b.id) || 0;
       const axis = b.orient === 'row' ? 1 : 0;
-      look.dimOne(b.id, hit ? 0 : 0.82);
+      look.dimOne(b.id, hit ? 0 : 0.62);
+      look.focus(b.id, null, 0);
 
-      if ((reads.has(b.id) || writes.has(b.id)) && b.kind === 'data' && vis.phase !== 'done') {
-        const box = b.orient === 'row'
-          ? [[0, focusCol, 0], [1e9, focusCol + 1, 1e9]]
-          : [[focusCol, 0, 0], [focusCol + 1, 1e9, 1e9]];
-        look.focus(b.id, box, 0.2);
-      } else {
-        look.focus(b.id, null, 0);
+      // Weight slice & MoE expert slab focus (GLM-parity: uDim=0.68, uDimIn=0 -> active slice at 100% + focusStroke)
+      const wf = weightFocusMap.get(b.id);
+      if (wf && vis.phase !== 'done') {
+        applyWeightFocus(b, wf, vis.stems?.w?.head, expertIdxRef);
+      } else if (reads.has(b.id) && b.kind === 'data' && vis.phase !== 'done') {
+        const stemMatch = [vis.stems?.x, vis.stems?.x2, vis.stems?.w].find((s) => s?.id === b.id);
+        const rHead = stemMatch?.head;
+        const z0 = rHead !== undefined && b.div[2] > 1 ? Math.max(0, Math.min(b.div[2] - 1, rHead)) : 0;
+        const z1 = rHead !== undefined && b.div[2] > 1 ? z0 + 0.999 : b.div[2];
+        let box;
+        if (b.orient === 'row') {
+          const rRow = Math.max(0, Math.min(b.div[1] - 1, stemMatch?.row ?? stemMatch?.col ?? focusCol));
+          box = [[0, rRow, z0], [b.div[0], rRow + 1, z1]];
+        } else if (b.id === 'attn_scores' && stemMatch?.row !== undefined) {
+          const qRow = Math.max(0, Math.min(b.div[1] - 1, stemMatch.row));
+          box = [[0, qRow, z0], [b.div[0], qRow + 1, z1]];
+        } else {
+          const rCol = Math.max(0, Math.min(b.div[0] - 1, stemMatch?.col ?? focusCol));
+          box = [[rCol, 0, z0], [rCol + 1, b.div[1], z1]];
+        }
+        look.dimOne(b.id, 0.68);
+        look.focus(b.id, box, 0);
+      }
+
+      // Explicit per-block frontier from vis.front takes top priority
+      const fEntry = frontMap.get(b.id);
+      if (fEntry) {
+        applyFrontEntry(b, fEntry, focusCol, singleIdxRef);
+        continue;
       }
 
       if (recvs.has(b.id) && !writes.has(b.id)) {
@@ -988,37 +1474,48 @@ export function mountQwenStage({
       if (seg.n === 14 && data.stackIds.length > 0) {
         const sIdx = data.stackIds.indexOf(b.id);
         if (sIdx >= 0) {
-          const sweep = clamp01((segProg - 0.14) / 0.72) * data.stackIds.length - sIdx;
+          const sweep = clamp01((segProg - 0.1) / 0.8) * data.stackIds.length - sIdx;
           applyBlockWriteProgress(b, clamp01(sweep));
           continue;
         }
       }
       if (groups) {
         const gi = groups.findIndex((g) => g.includes(b.id));
-        if (gi >= 0 && gi < beatIdx) applyBlockWriteProgress(b, 1);
-        else if (gi > beatIdx) { look.setRecv(b.id, 0); look.grow(b.id, 0, 0, axis); }
+        const gFrac = nBeats / groups.length;
+        const gStart = gi * gFrac;
+        const gEnd = (gi + 1) * gFrac;
+        const pos = beatIdx + curFracRef;
+        if (gi >= 0 && pos >= gEnd - 0.02) applyBlockWriteProgress(b, 1);
+        else if (gi >= 0 && pos < gStart) { look.setRecv(b.id, 1); look.grow(b.id, 0, 0, axis); }
         else {
-          const gProg = curFracRef < 0.3 ? 0 : curFracRef < 0.92 ? (curFracRef - 0.3) / 0.62 : 1;
-          applyBlockWriteProgress(b, gProg);
+          const u = clamp01((pos - gStart) / Math.max(0.2, gEnd - gStart));
+          applyFrontEntry(b, { id: b.id, mode: u < 0.2 ? 'empty' : 'sweep', frac: clamp01((u - 0.2) / 0.78) }, focusCol, singleIdxRef);
         }
-      } else if (nBeats >= 3) {
-        if (beatIdx === 0) applyBlockWriteProgress(b, 0);
-        else if (beatIdx === 1) applyBlockWriteProgress(b, curFracRef < 0.42 ? 0 : 0.22);
-        else applyBlockWriteProgress(b, curFracRef < 0.84 ? 0.22 + (curFracRef / 0.84) * 0.78 : 1);
+      } else if (vis.phase === 'pick' || vis.phase === 'pull' || vis.phase === 'mul' || vis.phase === 'op' || vis.phase === 'sum') {
+        look.setRecv(b.id, 1);
+        look.grow(b.id, 0, 0, axis);
+      } else if (vis.phase === 'place') {
+        applyFrontEntry(b, { id: b.id, mode: 'single', col: focusCol, frac: ease(vis.phaseU) }, focusCol, singleIdxRef);
+      } else if (vis.phase === 'sweep') {
+        applyFrontEntry(b, { id: b.id, mode: 'sweep', frac: vis.phaseU }, focusCol, singleIdxRef);
       } else {
-        applyBlockWriteProgress(b, clamp01((segProg - 0.25) / 0.65));
+        look.setRecv(b.id, 0);
+        look.grow(b.id, null, 1, axis);
       }
     }
 
     activeKeepSet = keep;
-    arrowBatch.syncDim((it) => keep.has(it.from) && keep.has(it.to), pageCol, 0.85);
+    arrowBatch.syncDim((it) => keep.has(it.from) && keep.has(it.to), pageCol, 0.82);
 
     if (segChanged) {
+      userMovedCam = false;
       const camIds = new Set(seg.cameraIds || seg.focusIds);
       if (camIds.has('topk_prob')) camIds.add('topk_idx');
+      if (variant === '30b-a3b' && seg.n === 12 && data.B.moe_down) camIds.add('moe_down');
+      if (seg.n === 15 && data.B.gamma_final) camIds.add('gamma_final');
       if (camIds.has('layer_stack')) for (const sid of data.stackIds) camIds.add(sid);
       activeFocusBlocks = data.blocks.filter((b) => camIds.has(b.id));
-      fitSegmentCamera(activeFocusBlocks);
+      fitSegmentCamera(activeFocusBlocks, instantCam);
     }
 
     dirty = true;
@@ -1114,8 +1611,8 @@ export function mountQwenStage({
     const pillGap = W < 540 ? 4 : 6;
     const totalH = ch + pillGap + ph;
 
-    // 3. Compute active 3D union screenBox and dock #dotcard + #dotpill right beside/below it (gap = 18..28px)
-    const stemBlockIds = [vis.stems?.w?.id, vis.stems?.x?.id, vis.stems?.o?.id].filter((id) => id && data.B[id]);
+    // 3. Compute active 3D union screenBox and dock #dotcard + #dotpill with clear stem room & label protection
+    const stemBlockIds = [vis.stems?.w?.id, vis.stems?.x?.id, vis.stems?.w2?.id, vis.stems?.x2?.id, vis.stems?.o?.id].filter((id) => id && data.B[id]);
     const activeBlocks = (stemBlockIds.length ? stemBlockIds : seg.focusIds)
       .map((id) => data.B[id])
       .filter(Boolean);
@@ -1140,7 +1637,7 @@ export function mountQwenStage({
     const full3DBox = allKeepBoxes.length ? unionOf(allKeepBoxes) : anchorBox;
 
     const edge = W < 540 ? 8 : 12;
-    const dockGap = W < 540 ? 12 : 22;
+    const dockGap = W >= 740 ? 64 : W >= 540 ? 44 : 12;
     const hasFab = Boolean(siteMode);
     const fabBox = hasFab ? [W - 76, H - 66, W, H] : null;
     const barRect = barBox();
@@ -1154,7 +1651,7 @@ export function mountQwenStage({
     }
     const activeLabelBoxes = (view.labels || [])
       .filter((l) => l.vis && l.rect)
-      .map((l) => [l.rect.left - 3, l.rect.top - 3, l.rect.right + 3, l.rect.bottom + 3]);
+      .map((l) => [l.rect.left - 10, l.rect.top - 10, l.rect.right + 10, l.rect.bottom + 10]);
 
     const acy = (anchorBox[1] + anchorBox[3]) * 0.5;
     const acx = (anchorBox[0] + anchorBox[2]) * 0.5;
@@ -1163,15 +1660,17 @@ export function mountQwenStage({
 
     const cands = [];
     if (W < 540) {
-      // On narrow mobile, #dotpill sits 4px ABOVE #dotcard facing the 3D blocks directly!
       const bandTop = Math.max(full3DBox[3] + dockGap + ph + pillGap, botBound - ch);
       cands.push([clampX(acx - cw * 0.5), Math.max(edge + ph + pillGap, Math.min(botBound - ch, bandTop))]);
       cands.push([clampX(acx - cw * 0.5), Math.max(edge + ph + pillGap, Math.min(botBound - ch, full3DBox[3] + dockGap + ph + pillGap))]);
     } else {
-      const xCols = new Set([anchorBox[2] + dockGap, full3DBox[2] + dockGap, anchorBox[0] - dockGap - cw, full3DBox[0] - dockGap - cw]);
+      const xCols = new Set([anchorBox[2] + dockGap, full3DBox[2] + dockGap, anchorBox[2] + 92, full3DBox[2] + 92, anchorBox[0] - dockGap - cw, full3DBox[0] - dockGap - cw]);
       for (const bBox of allKeepBoxes) {
         xCols.add(bBox[2] + dockGap);
         xCols.add(bBox[0] - dockGap - cw);
+      }
+      for (const lBox of activeLabelBoxes) {
+        xCols.add(lBox[2] + 10);
       }
       for (const rx of xCols) {
         const cxClamped = clampX(rx);
@@ -1195,8 +1694,9 @@ export function mountQwenStage({
       const hitLbl = activeLabelBoxes.reduce((s, b) => s + overArea(uBox, b), 0);
       const gKeep = allKeepBoxes.length ? Math.min(...allKeepBoxes.map((b) => rectGap(cBox, b))) : rectGap(cBox, anchorBox);
       const gStem = actBoxes.length ? Math.min(...actBoxes.map((b) => rectGap(cBox, b))) : gKeep;
-      const distPen = gKeep < 12 ? (12 - gKeep) * 180 : gKeep <= 46 ? Math.abs(gKeep - 22) * 10 : 8000 + (gKeep - 46) * 400;
-      const score = hit3D * 600 + (hitFab + hitBar + hitViews) * 1e6 + hitLbl * 8 + distPen + Math.min(180, gStem) * 1.4 + Math.abs(cy0 + ch * 0.5 - acy) * 0.25;
+      const shortStemPen = gStem < 56 ? (56 - gStem) * 42 : 0;
+      const distPen = gKeep < 16 ? (16 - gKeep) * 210 : gKeep <= 104 ? Math.abs(gKeep - dockGap) * 4 : 6000 + (gKeep - 104) * 300;
+      const score = hit3D * 600 + (hitFab + hitBar + hitViews) * 1e6 + hitLbl * 2400 + distPen + shortStemPen + Math.min(200, gStem) * 0.9 + Math.abs(cy0 + ch * 0.5 - acy) * 0.25;
       if (!best || score < best.score) best = { x: cx0, y: cy0, score };
     }
 
@@ -1258,7 +1758,7 @@ export function mountQwenStage({
         .map((l) => [l.rect.left - 3, l.rect.top - 2, l.rect.right + 3, l.rect.bottom + 2]);
     const lineDraw = vis.phase === 'pick' ? Math.max(0.9, ease(vis.phaseU * 2.2)) : 1;
 
-    // 4. Curved read stems (lw, lx) & output arrow (lo) with perimeter detours around #dotcard + #dotpill
+    // 4. Curved read stems (lw, lx, lw2, lx2) & output arrow (lo) with perimeter detours around #dotcard + #dotpill
     const w3 = slicePoint2D(vis.stems?.w);
     if (w3 && w3[2]) {
       const wCol = strokeOf(onCard(P[vis.stems.w.comp]?.[1] || P.attn[1]));
@@ -1283,8 +1783,33 @@ export function mountQwenStage({
       pinX.style.top = `${Math.round(x3[1])}px`;
     }
 
+    const w23 = slicePoint2D(vis.stems?.w2);
+    if (w23 && w23[2]) {
+      const w2Col = strokeOf(onCard(P[vis.stems.w2.comp]?.[1] || P.attn[1]));
+      const dockW2 = pillBorderDock(elemPort(swRowEl, 0.36), w23);
+      lw2.style.stroke = w2Col;
+      syncLine(lw2, routeBezier(w23, dockW2, stemHard, curLabelBoxes(), 1), lineDraw, 0.9, false);
+      pinW2.style.background = w2Col;
+      pinW2.style.display = 'block';
+      pinW2.style.left = `${Math.round(w23[0])}px`;
+      pinW2.style.top = `${Math.round(w23[1])}px`;
+    }
+
+    const x23 = slicePoint2D(vis.stems?.x2);
+    if (x23 && x23[2]) {
+      const x2Col = strokeOf(onCard(P[vis.stems.x2.comp]?.[0] || P.attn[0]));
+      const dockX2 = pillBorderDock(elemPort(swColEl, 0.62), x23);
+      lx2.style.stroke = x2Col;
+      syncLine(lx2, routeBezier(x23, dockX2, stemHard, curLabelBoxes(), -1), lineDraw, 0.9, false);
+      pinX2.style.background = x2Col;
+      pinX2.style.display = 'block';
+      pinX2.style.left = `${Math.round(x23[0])}px`;
+      pinX2.style.top = `${Math.round(x23[1])}px`;
+    }
+
     const o3 = slicePoint2D(vis.stems?.o);
     const showOut = vis.phase === 'sum' ? ease(vis.phaseU * 1.5) : vis.phase === 'place' || vis.phase === 'sweep' || vis.phase === 'done' ? 1 : 0;
+    targetCell.classList.toggle('pulse', vis.phase === 'pick' || vis.phase === 'place');
     if (o3 && o3[2] && !ptInBox(o3, cardHard) && !ptInBox(o3, pillState)) {
       const oHex = onCard(P[vis.stems.o.comp]?.[0] || compAccent);
       const oStroke = strokeOf(oHex);
@@ -1299,14 +1824,19 @@ export function mountQwenStage({
       }
     }
 
-    // Hide any .l / .trunc label crossed by active lw/lx/lo stems or overlapped by target reticle (using exact DOM rects)
-    const activeLines = [lw, lx, lo].filter((ln) => ln.style.display === 'block' && ln._pts.length >= 2);
+    // Preserve active .l.seg tensor labels (pill-backed above .dotlines); only hide .trunc pills hit by reticle/stems
+    const activeLines = [lw, lx, lw2, lx2, lo].filter((ln) => ln.style.display === 'block' && ln._pts.length >= 2);
     const liveDomLabelBoxes = [];
     for (const l of view.labels || []) {
       const el = l.el;
       if (!el || el.classList.contains('off') || el.style.display === 'none' || el.offsetWidth <= 0) continue;
       const dr = el.getBoundingClientRect();
       const lb = [dr.left - hr.left - 3, dr.top - hr.top - 2, dr.right - hr.left + 3, dr.bottom - hr.top + 2];
+      const isSegLabel = el.classList.contains('seg') && !el.classList.contains('trunc');
+      if (isSegLabel) {
+        liveDomLabelBoxes.push(lb);
+        continue;
+      }
       const hitTarget = targetState && overArea(lb, targetState) > 0;
       const hitStem = activeLines.some((ln) => {
         for (let i = 1; i < ln._pts.length; i++) {
@@ -1341,10 +1871,10 @@ export function mountQwenStage({
       }
     }
 
-    // 6. Place runner & drop badges with full padded bounding-box collision avoidance
+    // 6. Place runner & drop badges with relaxed perpendicular fallback so badges stay visible even on compact stems
     const badgeAvoid = [
-      [cardState[0] - 5, cardState[1] - 5, cardState[2] + 5, cardState[3] + 5],
-      [pillState[0] - 5, pillState[1] - 5, pillState[2] + 5, pillState[3] + 5],
+      [cardState[0] - 4, cardState[1] - 4, cardState[2] + 4, cardState[3] + 4],
+      [pillState[0] - 4, pillState[1] - 4, pillState[2] + 4, pillState[3] + 4],
       ...(barRect ? [barRect] : []),
       ...(viewsBox ? [viewsBox] : []),
       ...(targetState ? [targetState] : []),
@@ -1352,44 +1882,89 @@ export function mountQwenStage({
       ...bypassRects,
       ...liveDomLabelBoxes,
     ];
+    const placedBadges = [];
     const placeBadgeOnLine = (badgeEl, line, baseFrac, text, bg, stroke) => {
-      if (!line || line.style.display !== 'block' || line._len < 42 || !text) return;
+      if (!line || line.style.display !== 'block' || line._len < 24 || !text) return;
       badgeEl.textContent = text;
       badgeEl.style.background = bg;
       badgeEl.style.borderColor = stroke;
       badgeEl.style.left = '0px';
       badgeEl.style.top = '0px';
       badgeEl.style.display = 'block';
-      const hw = Math.max(18, (badgeEl.offsetWidth || 44) * 0.5 + 5);
-      const hh = Math.max(12, (badgeEl.offsetHeight || 20) * 0.5 + 4);
-      const baseS = line._len * baseFrac;
-      for (const ds of [0, -14, 14, -28, 28, -42, 42]) {
-        const s = Math.max(hw + 4, Math.min(line._len - hw - 4, baseS + ds));
-        const [bx, by] = pointAtLen(line, s);
-        const rBox = [bx - hw, by - hh, bx + hw, by + hh];
-        if (rBox[0] < 6 || rBox[2] > W - 6 || rBox[1] < 6 || rBox[3] > botBound) continue;
-        if (badgeAvoid.some((ob) => overArea(rBox, ob) > 0)) continue;
+      const hw = Math.max(16, (badgeEl.offsetWidth || 40) * 0.5 + 3);
+      const hh = Math.max(11, (badgeEl.offsetHeight || 19) * 0.5 + 3);
+      const baseS = line._len * clamp01(baseFrac);
+      const commitBadge = (bx, by, rBox) => {
         badgeAvoid.push(rBox);
+        placedBadges.push(rBox);
         badgeEl.style.left = `${Math.round(bx)}px`;
         badgeEl.style.top = `${Math.round(by)}px`;
-        return;
+        return true;
+      };
+      const tryPlace = (bx, by) => {
+        const rBox = [bx - hw, by - hh, bx + hw, by + hh];
+        if (rBox[0] < 4 || rBox[2] > W - 4 || rBox[1] < 4 || rBox[3] > botBound) return false;
+        if (badgeAvoid.some((ob) => overArea(rBox, ob) > 0)) return false;
+        return commitBadge(bx, by, rBox);
+      };
+      for (const ds of [0, -14, 14, -28, 28, -42, 42]) {
+        const s = Math.max(4, Math.min(line._len - 4, baseS + ds));
+        const [bx, by] = pointAtLen(line, s);
+        if (tryPlace(bx, by)) return;
+      }
+      // Perpendicular fallback around midpoint so runners never vanish on short stems
+      const sMid = Math.max(4, Math.min(line._len - 4, baseS));
+      const pA = pointAtLen(line, Math.max(0, sMid - 4));
+      const pB = pointAtLen(line, Math.min(line._len, sMid + 4));
+      const dx = pB[0] - pA[0], dy = pB[1] - pA[1];
+      const mag = Math.hypot(dx, dy) || 1;
+      const nx = -dy / mag, ny = dx / mag;
+      const [mx, my] = pointAtLen(line, sMid);
+      for (const off of [16, -16, 26, -26]) {
+        if (tryPlace(mx + nx * off, my + ny * off)) return;
+      }
+      // Last-resort pinned near stem while strictly avoiding card, pill, bar, and previously placed badges
+      const hardOnly = [cardState, pillState, ...(barRect ? [barRect] : []), ...placedBadges];
+      for (const ds of [0, -22, 22, -40, 40]) {
+        const s = Math.max(4, Math.min(line._len - 4, baseS + ds));
+        const [sx, sy] = pointAtLen(line, s);
+        for (const off of [0, 20, -20, 36, -36, 52, -52]) {
+          const bx = Math.max(hw + 4, Math.min(W - hw - 4, sx + nx * off));
+          const by = Math.max(hh + 4, Math.min(botBound - hh - 4, sy + ny * off));
+          const rBox = [bx - hw, by - hh, bx + hw, by + hh];
+          if (!hardOnly.some((ob) => overArea(rBox, ob) > 0)) {
+            commitBadge(bx, by, rBox);
+            return;
+          }
+        }
       }
       badgeEl.style.display = 'none';
     };
 
-    if (vis.phase === 'pull' || vis.phase === 'op' || vis.phase === 'sweep') {
+    if (vis.phase === 'pull' || vis.phase === 'mul' || vis.phase === 'op' || vis.phase === 'sweep') {
+      const uRun = vis.phase === 'pull' ? ease(vis.phaseU) : (vis.phaseU * 1.4) % 1;
       if (w3 && w3[2]) {
         const bgW = onCard(P[vis.stems.w.comp]?.[1] || P.attn[1]);
-        placeBadgeOnLine(runW, lw, 0.24 + ((vis.phaseU * 1.4) % 1) * 0.52, vis.stems.w.valText, bgW, deep(bgW));
+        placeBadgeOnLine(runW, lw, 0.2 + uRun * 0.6, vis.stems.w.valText, bgW, deep(bgW));
       }
       if (x3 && x3[2]) {
         const bgX = onCard(P[vis.stems.x.comp]?.[0] || P.attn[0]);
-        placeBadgeOnLine(runX, lx, 0.28 + ((vis.phaseU * 1.4 + 0.28) % 1) * 0.5, vis.stems.x.valText, bgX, deep(bgX));
+        placeBadgeOnLine(runX, lx, 0.24 + ((uRun + 0.22) % 1) * 0.56, vis.stems.x.valText, bgX, deep(bgX));
+      }
+      if (w23 && w23[2]) {
+        const bgW2 = onCard(P[vis.stems.w2.comp]?.[1] || P.attn[1]);
+        placeBadgeOnLine(runW2, lw2, 0.22 + ((uRun + 0.35) % 1) * 0.56, vis.stems.w2.valText, bgW2, deep(bgW2));
+      }
+      if (x23 && x23[2]) {
+        const bgX2 = onCard(P[vis.stems.x2.comp]?.[0] || P.attn[0]);
+        placeBadgeOnLine(runX2, lx2, 0.26 + ((uRun + 0.48) % 1) * 0.54, vis.stems.x2.valText, bgX2, deep(bgX2));
       }
     }
     if ((vis.phase === 'place' || vis.phase === 'sweep') && o3 && o3[2]) {
       const bgO = onCard(P[vis.stems.o.comp]?.[0] || compAccent);
-      const dFrac = vis.phase === 'place' ? clamp01(0.2 + vis.phaseU * 0.62) : 0.52;
+      const dFrac = vis.phase === 'place'
+        ? clamp01(0.14 + ease(vis.phaseU) * 0.76)
+        : clamp01(0.16 + ease((vis.phaseU * 6) % 1) * 0.72);
       placeBadgeOnLine(dropCell, lo, dFrac, vis.stems.o.dropText, bgO, deep(bgO));
     }
 
@@ -1483,6 +2058,10 @@ export function mountQwenStage({
       setCamPreset(btn.dataset.cam);
     }
   }, { signal });
+  controls.addEventListener('start', () => {
+    camAnim = null;
+    userMovedCam = true;
+  });
   controls.addEventListener('change', () => { dirty = true; scheduleFrame(); });
   const onVisChange = () => {
     if (document.hidden && rafId) { cancelAnimationFrame(rafId); rafId = 0; }
@@ -1506,7 +2085,7 @@ export function mountQwenStage({
     look.setResolution(nextDpr, H);
     view.resize(W, H);
     if (lastSegN > 0 && activeFocusBlocks.length) {
-      fitSegmentCamera(activeFocusBlocks);
+      fitSegmentCamera(activeFocusBlocks, true);
     } else {
       const box = data.groupBoxes[activeCamKey] || data.bounds;
       view.fit(box, DEFAULT_DIR, 0.9, [0, 0], false, activeCamKey === 'whole' ? 0.94 : 0.88);
@@ -1516,14 +2095,18 @@ export function mountQwenStage({
   });
   ro.observe(host);
 
-  setCamPreset('whole');
-
   const resolvedInitialStep = parseQwenStageStep(initialStep);
   if (mode === 'play' && resolvedInitialStep > 0) {
     const initSeg = QWEN_SEGMENTS[resolvedInitialStep - 1];
     if (initSeg) {
-      focusSegment(initSeg, Math.max(0, initSeg.beats.length - 1), 1);
+      focusSegment(initSeg, 0, 0, true);
+    } else {
+      showWhole(true);
     }
+  } else if (mode === 'play') {
+    showWhole(true);
+  } else {
+    setCamPreset('whole', true);
   }
 
   function setTheme(nextTheme) {
@@ -1539,8 +2122,9 @@ export function mountQwenStage({
   function frame() {
     rafId = 0;
     if (disposed || document.hidden) return;
+    const camMoving = stepCamAnim(performance.now());
     const moved = controls.update();
-    if (moved || dirty) {
+    if (camMoving || moved || dirty) {
       renderer.render(scene, camera);
       view.place();
       view.hideUnderUI(['title', 'legend', 'views', 'bar', 'webgl-lost']);
@@ -1552,7 +2136,7 @@ export function mountQwenStage({
         if (onFirstFrame) onFirstFrame();
       }
     }
-    if (moved || dirty) scheduleFrame();
+    if (camMoving || camAnim || moved || dirty) scheduleFrame();
   }
   scheduleFrame();
 
@@ -1566,6 +2150,7 @@ export function mountQwenStage({
     dispose() {
       if (disposed) return;
       disposed = true;
+      camAnim = null;
       if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
       ac.abort();
       ro.disconnect();
@@ -1591,6 +2176,9 @@ export function mountQwenStage({
       };
       for (const m of batchMeshes) disposeMeshObj(m);
       disposeMeshObj(arrowBatch.mesh);
+      hlUnitGeo.dispose?.();
+      hlEdgeGeo.dispose?.();
+      for (const mat of ownedHlMaterials) mat.dispose?.();
       for (const tex of textures) tex.dispose?.();
       look.dispose?.();
       renderer.forceContextLoss?.();

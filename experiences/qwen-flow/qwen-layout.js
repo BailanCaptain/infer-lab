@@ -836,6 +836,26 @@ export function layoutQwenLayer(rawVariant = '8b', { offsetX = 0, offsetY = 0 } 
       headGap: SLAB_GAP,
       deck: { kind: 'head', n: 24 },
     });
+    const edown = add({
+      id: 'moe_down',
+      label: '8 专家 down_proj 输出',
+      shapeText: `[6, 8, 2048]`,
+      dimHint: '各命中专家独立压回 2048 维',
+      comp: 'expert',
+      kind: 'data',
+      orient: 'col',
+      group: 'ffn',
+      x0: Wdn.x1 + clearX(eDepth) - 2,
+      y0: Wdn.y0,
+      w: Tw,
+      h: hH,
+      d: pickDepth,
+      div: [T, cells(H), 8],
+      cut: [1, 0, 1],
+      alt: 'z',
+      headGap: SLAB_GAP,
+      deck: { kind: 'head', n: 8 },
+    });
     fout = add({
       id: 'ffn_out',
       label: 'MoE 加权和 (0 共享)',
@@ -892,14 +912,15 @@ export function layoutQwenLayer(rawVariant = '8b', { offsetX = 0, offsetY = 0 } 
       ],
       { w: 1.5 },
     );
-    arrow('moe_h', 'ffn_out', [
+    arrow('moe_h', 'moe_down', [
       [eh.x1 + PAD, cy(eh)],
       [xMoeCorridor, cy(eh)],
-      [xMoeCorridor, fout.y0 - 8],
-      [cx(fout) - 2.4, fout.y0 - 8],
-      [cx(fout) - 2.4, fout.y0 - PAD],
+      [xMoeCorridor, edown.y0 - 8],
+      [cx(edown), edown.y0 - 8],
+      [cx(edown), edown.y0 - PAD],
     ]);
-    across(Wdn, fout);
+    across(Wdn, edown);
+    across(edown, fout);
     arrow(
       'topk_prob',
       'ffn_out',
@@ -1056,10 +1077,15 @@ export function layoutQwenModel(rawVariant = '8b') {
     const id = i === 0 ? 'layer_stack' : `layer_stack_${i}`;
     const sb = add({
       id,
-      label: i === 0 ? `L01..L${spec.numLayers - 1} 同构堆叠 (${stackCount} 层)` : `L${String(layerIdx).padStart(2, '0')}`,
+      label:
+        i === 0
+          ? `L01..L${spec.numLayers - 1} 同构堆叠 (${stackCount} 层)`
+          : i === shownSlabs - 1
+            ? `末层 L${spec.numLayers - 1} 输出`
+            : `L${String(layerIdx).padStart(2, '0')}`,
       shapeText: `${spec.numLayers} 层同构 · ${spec.ffnKind === 'moe' ? 'GQA 8:1 + 128选8 MoE' : 'GQA 4:1 + SwiGLU'}`,
       elided: i === shownSlabs - 2 ? `中间省略至 L${spec.numLayers - 1} ⋯` : null,
-      comp: i % 2 === 0 ? 'attn' : stackComp,
+      comp: stackComp,
       kind: 'data',
       orient: 'col',
       group: 'stack',
@@ -1107,6 +1133,22 @@ export function layoutQwenModel(rawVariant = '8b') {
     d: DEPTH,
     div: [T, cells(H), 1],
     cut: [1, 0, 0],
+  });
+  const gFinal = add({
+    id: 'gamma_final',
+    label: 'γ_f 末层缩放',
+    shapeText: `[${H}]`,
+    comp: 'norm',
+    kind: 'weight',
+    orient: 'rod',
+    group: 'output',
+    x0: outX - P_GAP - 1.8,
+    y0: fNorm.y0,
+    w: 1.8,
+    h: hH,
+    d: 1.8,
+    div: [1, cells(H), 1],
+    cut: [0, 0, 0],
   });
   const Whead = add({
     id: 'W_lm_head',
@@ -1166,11 +1208,16 @@ export function layoutQwenModel(rawVariant = '8b') {
     [
       [lastStack.x1 + PAD, cy(lastStack)],
       [lastStack.x1 + 16, cy(lastStack)],
-      [lastStack.x1 + 16, cy(fNorm)],
-      [fNorm.x0 - PAD, cy(fNorm)],
+      [lastStack.x1 + 16, fNorm.y0 - 10],
+      [cx(fNorm), fNorm.y0 - 10],
+      [cx(fNorm), fNorm.y0 - PAD],
     ],
     { comp: 'resid', spine: true },
   );
+  arrow('gamma_final', 'final_norm', [[gFinal.x1 + PAD, cy(fNorm)], [fNorm.x0 - PAD, cy(fNorm)]], {
+    comp: 'norm',
+    w: 1.5,
+  });
   arrow(
     'final_norm',
     'logits',

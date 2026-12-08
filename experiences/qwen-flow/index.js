@@ -178,8 +178,11 @@ p.sub{color:var(--ink-secondary);font-size:12.6px;line-height:1.58;margin:0 0 10
 #bar .now{flex:1;min-width:120px;font-size:12px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink-primary)}
 #bar .now i{font:700 10.8px var(--mono);font-style:normal;color:var(--signal);margin-right:5px}
 #bar .say{font-size:11.6px;color:var(--ink-secondary);min-height:17px;margin:5px 0 6px;line-height:1.42}
-#prog{height:5px;background:var(--bg-recess);border:1px solid var(--hairline);border-radius:2px;margin:6px 0 3px;position:relative;cursor:ew-resize;overflow:hidden}
-#prog i{position:absolute;left:0;top:0;bottom:0;background:var(--signal);border-radius:1px}
+#prog{height:18px;padding:6px 0;margin:2px 0 1px;position:relative;cursor:ew-resize;touch-action:none;user-select:none}
+#prog .prog-track{position:relative;height:6px;background:var(--bg-recess);border:1px solid var(--hairline);border-radius:3px;overflow:hidden}
+#prog-fill{position:absolute;left:0;top:0;bottom:0;background:var(--signal);border-radius:2px;pointer-events:none}
+#prog-ticks{position:absolute;inset:0;pointer-events:none}
+#prog-ticks u{position:absolute;top:0;bottom:0;width:1.5px;background:var(--bg-elevated);opacity:.82;text-decoration:none}
 #time{font:500 11px var(--mono);color:var(--ink-tertiary);font-variant-numeric:tabular-nums;font-variant-ligatures:none}
 #bar .k{font:500 10.5px var(--mono);color:var(--ink-tertiary)}
 #right:has(#bar) #stage>#legend{
@@ -192,7 +195,11 @@ p.sub{color:var(--ink-secondary);font-size:12.6px;line-height:1.58;margin:0 0 10
   box-shadow:0 4px 16px rgba(15,17,23,.06)
 }
 
-.l{position:absolute;white-space:nowrap;font-size:12px;line-height:1.32;color:var(--ink-primary);pointer-events:none;text-shadow:0 0 4px var(--bg-canvas),0 0 6px var(--bg-canvas)}
+.l{position:absolute;white-space:nowrap;font-size:12px;line-height:1.32;color:var(--ink-primary);pointer-events:none;text-shadow:0 0 4px var(--bg-canvas),0 0 6px var(--bg-canvas);z-index:4}
+.l.seg{background:color-mix(in srgb,var(--bg-canvas) 84%,transparent);padding:1px 5px;border-radius:4px;z-index:6;backdrop-filter:blur(3px)}
+#stage.narrow .l.seg{font-size:10.2px;line-height:1.18;padding:0.5px 4px}
+#stage.narrow .l.seg i{font-size:9.4px}
+#stage.narrow .l.seg .dim-hint{display:none}
 .l.t{transform:translate(-50%,-100%)}.l.b{transform:translate(-50%,0)}.l.c{transform:translate(-50%,-50%)}.l.rr{transform:translate(-100%,-50%)}.l.r{transform:translate(0,-50%)}.l.tl{transform:translate(0,-100%)}.l.tr{transform:translate(-100%,-100%)}.l.off{display:none!important}
 .l b{font-weight:700;color:var(--ink-primary)}.l i{font-style:normal;color:var(--ink-secondary);font-size:11px;font-family:var(--mono);font-variant-numeric:tabular-nums}
 .l .dim-hint{display:block;font-style:normal;font-size:10px;color:var(--ink-tertiary);font-weight:500}
@@ -207,7 +214,9 @@ p.sub{color:var(--ink-secondary);font-size:12.6px;line-height:1.58;margin:0 0 10
 .dotlines path.dl.dim{stroke:var(--ink-tertiary);stroke-width:1.25;stroke-dasharray:3.2 2.4}
 .dot-dim{position:absolute;display:none;white-space:nowrap;font:600 10.8px/1.25 var(--mono);color:var(--ink-primary);background:var(--bg-elevated);border:1px solid var(--hairline-strong);padding:1.5px 6px;border-radius:4px;z-index:4}
 .dot-anchor{position:absolute;display:none;width:7px;height:7px;transform:translate(-50%,-50%);border:1.5px solid var(--bg-elevated);border-radius:50%;z-index:5}
-.dot-target{position:absolute;display:none;width:14px;height:14px;transform:translate(-50%,-50%);border-radius:3px;background:var(--bg-elevated);box-shadow:0 0 0 2px color-mix(in srgb,var(--bg-canvas) 90%,transparent),0 2px 6px rgba(17,19,21,.15);z-index:5}
+.dot-target{position:absolute;display:none;width:15px;height:15px;transform:translate(-50%,-50%);border-radius:3px;background:var(--bg-elevated);box-shadow:0 0 0 2px color-mix(in srgb,var(--bg-canvas) 90%,transparent),0 2px 6px rgba(17,19,21,.15);z-index:5}
+.dot-target.pulse{animation:q-reticle-pulse 1.05s ease-in-out infinite}
+@keyframes q-reticle-pulse{0%,100%{transform:translate(-50%,-50%) scale(1)}50%{transform:translate(-50%,-50%) scale(1.24)}}
 .dot-target svg{display:block;width:100%;height:100%}
 .dot-cell{position:absolute;display:none;transform:translate(-50%,-50%);width:13px;height:13px;border-radius:3px;border:1.3px solid;z-index:7;color:#111315}
 .dot-cell.badge{width:auto;height:auto;min-width:16px;padding:1.5px 6px;border-radius:4px;font:600 10.6px/14px var(--mono);color:#111315;white-space:nowrap;font-variant-numeric:tabular-nums}
@@ -298,13 +307,17 @@ svg text.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
 @media(max-width:720px){#shell{padding:10px 10px 110px}.arch-header{padding:10px 12px 9px;margin-bottom:10px}.arch-top-row{gap:8px}.arch-title-group h1{font-size:16px;line-height:1.25}.arch-title-group p{font-size:11.5px}.arch-metrics{gap:5px;margin-top:8px}.metric-chip{padding:5px 8px}.arch-ctrl-sep{display:none}#inspector:not(.has-selection){display:none}#inspector{left:10px;right:10px;bottom:12px;padding:8px 12px;gap:6px;font-size:11.8px}}
 
 .dot-tray{margin-top:6px;padding-top:6px;border-top:1px dashed var(--hairline-strong);display:flex;flex-direction:column;gap:3.5px}
-.dc-row{display:flex;align-items:center;gap:5px;font:500 11.2px/1.36 var(--mono);color:var(--ink-primary);font-variant-numeric:tabular-nums;font-variant-ligatures:none}
+.dc-row{display:flex;align-items:center;gap:5px;font:500 11.2px/1.36 var(--mono);color:var(--ink-primary);font-variant-numeric:tabular-nums;font-variant-ligatures:none;will-change:transform,opacity}
 .dc-sq{display:inline-block;width:10px;height:10px;border-radius:2px;border:1.2px solid;flex:none}
 .dc-op{color:var(--ink-tertiary);font-weight:700;font-size:10.8px}
+.dc-op.hi{color:var(--signal)}
 .dc-expr{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dc-res{font-weight:700;color:var(--ink-primary);margin-left:auto;white-space:nowrap}
+.dc-res.hi{color:var(--signal)}
 .dc-ellipsis{font:500 10.6px/1.28 var(--sans);color:var(--ink-tertiary);padding-left:15px}
-.dc-sum{margin-top:2px;padding:4px 7px;border-radius:4px;background:var(--bg-recess);border:1px solid var(--hairline-strong);font:600 11px/1.38 var(--sans);color:var(--ink-primary)}
+.dc-sum{margin-top:2px;padding:4px 7px;border-radius:4px;background:var(--bg-recess);border:1px solid var(--hairline-strong);font:600 11px/1.38 var(--sans);color:var(--ink-primary);transition:border-color 140ms ease,background 140ms ease}
+.dc-sum.pending{color:var(--ink-secondary);border-style:dashed}
+.dc-sum.active{border-color:color-mix(in srgb,var(--dot-accent,var(--signal)) 55%,var(--hairline-strong));background:color-mix(in srgb,var(--dot-accent,var(--signal)) 7%,var(--bg-recess))}
 .dc-sum b{font:700 11.4px var(--mono);color:var(--ink-primary)}
 .dc-bar-row{display:flex;align-items:center;gap:7px;font:600 10.6px/1.3 var(--mono);font-variant-numeric:tabular-nums}
 .dc-bar-lbl{flex:0 0 auto;color:var(--ink-secondary);white-space:nowrap;font-family:var(--sans)}
@@ -315,7 +328,9 @@ svg text.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
 .dc-grid6 span{padding:1.5px 2px;border-radius:3px;border:1px solid var(--hairline);background:var(--bg-canvas);color:var(--ink-secondary)}
 .dc-grid6 span.hd{background:var(--bg-recess);font-family:var(--sans);font-weight:700;color:var(--ink-primary)}
 .dc-grid6 span.mask{background:var(--bg-recess);color:var(--ink-tertiary);border-style:dashed}
+.dc-grid6 span.wait{background:var(--bg-recess);color:var(--ink-tertiary);opacity:.55}
 .dc-grid6 span.hi{background:var(--ch-token-wash);border-color:var(--ch-token);color:var(--ch-token);font-weight:700}
+.dc-grid6 span.hi.now{background:var(--signal);border-color:var(--signal);color:#fff}
 .dc-rope{display:flex;align-items:center;gap:9px}
 .dc-rope svg{width:46px;height:46px;flex:none;background:var(--bg-canvas);border:1px solid var(--hairline-strong);border-radius:50%}
 .dc-chips{display:flex;flex-wrap:wrap;gap:3.5px}
@@ -482,6 +497,13 @@ function loadQwenStage() {
   return stageModPromise;
 }
 
+const beatsOf = (seg, v) => (v === '30b-a3b' && Array.isArray(seg?.beats30b) ? seg.beats30b : seg?.beats || []);
+const summaryOf = (seg, v) => (v === '30b-a3b' && seg?.summary30b ? seg.summary30b : seg?.summary || '');
+const durOf = (seg, v) => {
+  const bs = beatsOf(seg, v);
+  return bs.length ? bs.reduce((a, b) => a + (b.dur || 1), 0) : segDuration(seg);
+};
+
 export async function mountQwenExperience(host, opts = {}) {
   const params = opts.params instanceof URLSearchParams ? opts.params : new URLSearchParams();
   const rawView = opts.viewId;
@@ -489,7 +511,8 @@ export async function mountQwenExperience(host, opts = {}) {
   const siteMode = opts.siteMode !== false;
   let variant = getQwenVariant(params.get('variant'));
   let currentTheme = opts.theme === 'basalt' ? 'basalt' : 'porcelain';
-  let preservedStep = parseStepParam(params.get('step'));
+  const initStepParam = parseStepParam(params.get('step'));
+  let preservedPlay = { seg: initStepParam, normProg: 0, playing: false, autoNext: false };
 
   const mountAc = new AbortController();
   const shadow = host.shadowRoot ?? host.attachShadow({ mode: 'open' });
@@ -517,7 +540,7 @@ export async function mountQwenExperience(host, opts = {}) {
   let activeArch = null;
   let activeCleanup = null;
   let bootAc = null;
-  let livePlaySeg = preservedStep;
+  let livePlayState = { ...preservedPlay };
 
   const notifyReady = () => {
     if (disposed || readyFired) return;
@@ -549,7 +572,7 @@ export async function mountQwenExperience(host, opts = {}) {
     if (disposed) return false;
     const nv = getQwenVariant(next);
     if (nv === variant) return true;
-    if (viewId === 'play') preservedStep = livePlaySeg;
+    if (viewId === 'play') preservedPlay = { ...livePlayState };
     variant = nv;
     if (notify) {
       opts.onVariantChange?.(variant);
@@ -649,11 +672,12 @@ export async function mountQwenExperience(host, opts = {}) {
       const segs = QWEN_SEGMENTS.filter((s) => s.part === p.id)
         .map((s) => {
           const flow = variant === '30b-a3b' ? s.flow30b : s.flow8b;
-          const beatsHtml = s.beats.map((b, bi) => `<li data-seg="${s.n}" data-beat="${bi}">${b.text}</li>`).join('');
+          const sBeats = beatsOf(s, variant);
+          const beatsHtml = sBeats.map((b, bi) => `<li data-seg="${s.n}" data-beat="${bi}">${b.text}</li>`).join('');
           return `<article class="seg" id="s${s.n}" data-n="${s.n}">
             <div class="hd" data-jump="${s.n}"><span class="n">${String(s.n).padStart(2, '0')}</span><span class="t">${s.title}</span></div>
             <div class="flow">${flow.map((f) => `<span>${f}</span>`).join('<em>→</em>')}</div>
-            <p>${s.summary}</p>
+            <p>${summaryOf(s, variant)}</p>
             <ol class="beats">${beatsHtml}</ol>
             <div class="go"><button type="button" class="btn primary" data-play="${s.n}">▶ 播放本段</button><button type="button" class="btn" data-show="${s.n}">看算完状态</button></div>
           </article>`;
@@ -678,20 +702,33 @@ export async function mountQwenExperience(host, opts = {}) {
       ${partsHtml}
     `;
 
+    const segStarts = [];
+    const segDurs = [];
+    let totalDur = 0;
+    for (const s of QWEN_SEGMENTS) {
+      const d = durOf(s, variant);
+      segStarts.push(totalDur);
+      segDurs.push(d);
+      totalDur += d;
+    }
+    const totalDuration = totalDur || TOTAL_DURATION;
+
     bar.innerHTML = `
       <div class="r">
         <button type="button" class="btn primary" id="play">▶ 播放</button>
+        <button type="button" class="btn" id="replay" title="重播本段">↺</button>
         <button type="button" class="btn" id="prev">上一段</button>
         <div class="now" id="bar-now"><i>00</i>整模型总览</div>
-        <span id="time">00:00 / ${fmtTime(TOTAL_DURATION)}</span>
+        <span id="time">00:00 / ${fmtTime(totalDuration)}</span>
       </div>
-      <div id="prog"><i id="prog-fill" style="width:0%"></i></div>
+      <div id="prog" role="slider" aria-label="播放进度"><div class="prog-track"><i id="prog-fill" style="width:0%"></i><span id="prog-ticks"></span></div></div>
       <div class="say" id="bar-say">点击任意段落或「播放」，观察单路残差、GQA、QK-Norm、RoPE 与前馈计算。</div>
       <div class="r">
         <span class="k">速度</span>
         <button type="button" class="btn speed" data-spd="0.5">0.5×</button>
         <button type="button" class="btn speed on" data-spd="1">1×</button>
         <button type="button" class="btn speed" data-spd="2">2×</button>
+        <button type="button" class="btn" id="auto-next" title="播完本段后自动进入下一段">连播</button>
         <span style="flex:1"></span>
         <button type="button" class="btn" id="whole">看整个模型</button>
         <button type="button" class="btn primary" id="next">继续 →</button>
@@ -704,16 +741,23 @@ export async function mountQwenExperience(host, opts = {}) {
     let elapsed = 0;
     let curSpeed = 1;
     let playing = false;
+    let autoNext = Boolean(preservedPlay.autoNext);
     let lastTs = 0;
     let clockRaf = 0;
-    livePlaySeg = 0;
 
-    const segStarts = [];
-    let acc = 0;
-    for (const s of QWEN_SEGMENTS) {
-      segStarts.push(acc);
-      acc += segDuration(s);
-    }
+    const autoBtn = $id('auto-next');
+    if (autoBtn) autoBtn.classList.toggle('on', autoNext);
+
+    const updateLiveState = () => {
+      const segD = curSeg > 0 ? segDurs[curSeg - 1] || 1 : totalDuration;
+      const segOff = curSeg > 0 ? Math.max(0, Math.min(segD, elapsed - segStarts[curSeg - 1])) : elapsed;
+      livePlayState = {
+        seg: curSeg,
+        normProg: segD > 0 ? Math.max(0, Math.min(1, segOff / segD)) : 0,
+        playing,
+        autoNext,
+      };
+    };
 
     const pause = () => {
       playing = false;
@@ -723,11 +767,35 @@ export async function mountQwenExperience(host, opts = {}) {
       }
       const playBtn = $id('play');
       if (playBtn) playBtn.textContent = '▶ 播放';
+      updateLiveState();
     };
     activeCleanup = pause;
 
+    let lastTicksSeg = -1;
+    function syncProgTicks() {
+      if (lastTicksSeg === curSeg) return;
+      lastTicksSeg = curSeg;
+      const ticksEl = $id('prog-ticks');
+      if (!ticksEl) return;
+      if (curSeg > 0) {
+        const seg = QWEN_SEGMENTS[curSeg - 1];
+        const bs = beatsOf(seg, variant);
+        const sd = segDurs[curSeg - 1] || 1;
+        let acc = 0;
+        const marks = [];
+        for (let i = 0; i < bs.length - 1; i++) {
+          acc += bs[i].dur || 1;
+          marks.push(`<u style="left:${((acc / sd) * 100).toFixed(2)}%"></u>`);
+        }
+        ticksEl.innerHTML = marks.join('');
+      } else {
+        const marks = segStarts.slice(1).map((st) => `<u style="left:${((st / totalDuration) * 100).toFixed(2)}%"></u>`);
+        ticksEl.innerHTML = marks.join('');
+      }
+    }
+
     let lastSyncedSeg = 0;
-    function syncUI(beatFrac = curBeatFrac) {
+    function syncUI(beatFrac = curBeatFrac, instantCam = false) {
       curBeatFrac = beatFrac;
       $$('.seg').forEach((el) => el.classList.toggle('cur', Number(el.dataset.n) === curSeg));
       $$('.mbox').forEach((el) => el.classList.toggle('cur', Number(el.dataset.n) === curSeg));
@@ -747,42 +815,61 @@ export async function mountQwenExperience(host, opts = {}) {
           }
         }
       }
+      syncProgTicks();
       const seg = QWEN_SEGMENTS[curSeg - 1] || null;
+      const segBeats = seg ? beatsOf(seg, variant) : [];
       const barNow = $id('bar-now');
       const barSay = $id('bar-say');
       const timeEl = $id('time');
       const progFill = $id('prog-fill');
       if (barNow) barNow.innerHTML = seg ? `<i>${String(seg.n).padStart(2, '0')}</i>${seg.title}` : '<i>00</i>整模型总览';
-      if (barSay) barSay.textContent = seg ? seg.beats[curBeat]?.text || seg.summary : '整模型总览：可拖拽旋转，或点击段落聚焦计算。';
-      if (timeEl) timeEl.textContent = `${fmtTime(elapsed)} / ${fmtTime(TOTAL_DURATION)}`;
-      if (progFill) progFill.style.width = `${Math.min(100, (elapsed / TOTAL_DURATION) * 100)}%`;
-      livePlaySeg = curSeg;
+      if (barSay) barSay.textContent = seg ? segBeats[curBeat]?.text || summaryOf(seg, variant) : '整模型总览：可拖拽旋转，或点击段落聚焦计算。';
+      if (seg) {
+        const sd = segDurs[curSeg - 1] || 1;
+        const segElap = Math.max(0, Math.min(sd, elapsed - segStarts[curSeg - 1]));
+        if (timeEl) timeEl.textContent = `${fmtTime(segElap)} / ${fmtTime(sd)}`;
+        if (progFill) progFill.style.width = `${Math.min(100, (segElap / sd) * 100)}%`;
+      } else {
+        if (timeEl) timeEl.textContent = `${fmtTime(elapsed)} / ${fmtTime(totalDuration)}`;
+        if (progFill) progFill.style.width = `${Math.min(100, (elapsed / totalDuration) * 100)}%`;
+      }
+      updateLiveState();
       if (activeStage) {
-        if (seg) activeStage.focusSegment(seg, curBeat, beatFrac);
-        else activeStage.showWhole();
+        if (seg) activeStage.focusSegment(seg, curBeat, beatFrac, instantCam);
+        else activeStage.showWhole(instantCam);
       }
     }
 
     const BEAT_EPS = 1e-9;
-    function locateTime(t) {
-      elapsed = Math.max(0, Math.min(TOTAL_DURATION, t));
+    function locateInSeg(segN, segSec, instantCam = false) {
+      const idx = Math.max(0, Math.min(QWEN_SEGMENTS.length - 1, segN - 1));
+      const s = QWEN_SEGMENTS[idx];
+      const sd = segDurs[idx] || 1;
+      const clampedSec = Math.max(0, Math.min(sd, segSec));
+      curSeg = s.n;
+      elapsed = segStarts[idx] + clampedSec;
+      const bs = beatsOf(s, variant);
+      let rem = clampedSec;
+      curBeat = 0;
+      let bf = 0;
+      for (let b = 0; b < bs.length; b++) {
+        const bd = bs[b].dur || 1;
+        if (rem < bd - BEAT_EPS || b === bs.length - 1) {
+          curBeat = b;
+          bf = Math.min(1, Math.max(0, rem / bd));
+          break;
+        }
+        rem = Math.max(0, rem - bd);
+      }
+      syncUI(bf, instantCam);
+    }
+
+    function locateTime(t, instantCam = false) {
+      elapsed = Math.max(0, Math.min(totalDuration, t));
       for (let i = 0; i < QWEN_SEGMENTS.length; i++) {
-        const s = QWEN_SEGMENTS[i];
-        const d = segDuration(s);
+        const d = segDurs[i];
         if (elapsed < segStarts[i] + d - BEAT_EPS || i === QWEN_SEGMENTS.length - 1) {
-          curSeg = s.n;
-          let rem = Math.max(0, elapsed - segStarts[i]);
-          curBeat = 0;
-          let bf = 0;
-          for (let b = 0; b < s.beats.length; b++) {
-            if (rem < s.beats[b].dur - BEAT_EPS || b === s.beats.length - 1) {
-              curBeat = b;
-              bf = Math.min(1, Math.max(0, rem / s.beats[b].dur));
-              break;
-            }
-            rem = Math.max(0, rem - s.beats[b].dur);
-          }
-          syncUI(bf);
+          locateInSeg(QWEN_SEGMENTS[i].n, elapsed - segStarts[i], instantCam);
           return;
         }
       }
@@ -792,31 +879,47 @@ export async function mountQwenExperience(host, opts = {}) {
       if (!playing || disposed) return;
       const dt = (lastTs ? Math.min(0.12, (ts - lastTs) / 1000) : 0.016) * curSpeed;
       lastTs = ts;
-      if (elapsed + dt >= TOTAL_DURATION) {
-        locateTime(TOTAL_DURATION);
+      const idx = Math.max(0, curSeg - 1);
+      const segEnd = segStarts[idx] + segDurs[idx];
+      const nextT = elapsed + dt;
+      if (nextT >= segEnd) {
+        if (autoNext && curSeg < QWEN_SEGMENTS.length) {
+          locateInSeg(curSeg + 1, 0);
+          clockRaf = requestAnimationFrame(tick);
+          return;
+        }
+        locateInSeg(curSeg, segDurs[idx]);
         pause();
         return;
       }
-      locateTime(elapsed + dt);
+      locateInSeg(curSeg, nextT - segStarts[idx]);
       clockRaf = requestAnimationFrame(tick);
     }
 
-    function startPlay(fromSeg = null) {
+    function startPlay(fromSeg = null, restart = false) {
       if (clockRaf) {
         cancelAnimationFrame(clockRaf);
         clockRaf = 0;
       }
       if (fromSeg !== null) {
-        elapsed = segStarts[fromSeg - 1] ?? 0;
-        locateTime(elapsed);
-      } else if (curSeg === 0 || elapsed >= TOTAL_DURATION - 0.05) {
-        elapsed = 0;
-        locateTime(0);
+        locateInSeg(fromSeg, 0);
+      } else if (curSeg === 0) {
+        locateInSeg(1, 0);
+      } else if (restart) {
+        locateInSeg(curSeg, 0);
+      } else {
+        const sd = segDurs[curSeg - 1] || 1;
+        const segElap = elapsed - segStarts[curSeg - 1];
+        if (segElap >= sd - 0.15) {
+          const nextSeg = curSeg < QWEN_SEGMENTS.length ? curSeg + 1 : 1;
+          locateInSeg(nextSeg, 0);
+        }
       }
       playing = true;
       lastTs = 0;
       const playBtn = $id('play');
       if (playBtn) playBtn.textContent = '⏸ 暂停';
+      updateLiveState();
       clockRaf = requestAnimationFrame(tick);
     }
 
@@ -825,7 +928,6 @@ export async function mountQwenExperience(host, opts = {}) {
       (ev) => {
         const vbtn = ev.target.closest('button[data-variant]');
         if (vbtn) {
-          pause();
           applyVariantSwitch(vbtn.dataset.variant, { notify: true });
           return;
         }
@@ -839,8 +941,7 @@ export async function mountQwenExperience(host, opts = {}) {
         if (showEl) {
           pause();
           const n = Number(showEl.dataset.show);
-          const seg = QWEN_SEGMENTS[n - 1];
-          locateTime((segStarts[n - 1] ?? 0) + (seg ? segDuration(seg) - 0.01 : 0));
+          locateInSeg(n, segDurs[n - 1] ?? 0);
           return;
         }
         const beatEl = ev.target.closest('.beats li');
@@ -849,15 +950,26 @@ export async function mountQwenExperience(host, opts = {}) {
           const n = Number(beatEl.dataset.seg);
           const bi = Number(beatEl.dataset.beat);
           const seg = QWEN_SEGMENTS[n - 1];
-          let t = segStarts[n - 1] ?? 0;
-          for (let i = 0; i < bi; i++) t += seg.beats[i].dur;
-          locateTime(t + 0.05);
+          const bs = beatsOf(seg, variant);
+          let t = 0;
+          for (let i = 0; i < bi; i++) t += bs[i]?.dur || 1;
+          locateInSeg(n, t + 0.02);
         }
       },
       { signal },
     );
 
     $id('play')?.addEventListener('click', () => (playing ? pause() : startPlay()), { signal });
+    $id('replay')?.addEventListener('click', () => startPlay(curSeg || 1, true), { signal });
+    $id('auto-next')?.addEventListener(
+      'click',
+      () => {
+        autoNext = !autoNext;
+        $id('auto-next')?.classList.toggle('on', autoNext);
+        updateLiveState();
+      },
+      { signal },
+    );
     const speedBtns = bar.querySelectorAll?.('.speed') ?? shadow.querySelectorAll('.speed');
     for (const btn of speedBtns) {
       btn.addEventListener(
@@ -887,7 +999,7 @@ export async function mountQwenExperience(host, opts = {}) {
       () => {
         const n = Math.max(1, (curSeg || 1) - 1);
         pause();
-        locateTime(segStarts[n - 1]);
+        locateInSeg(n, 0);
       },
       { signal },
     );
@@ -899,24 +1011,65 @@ export async function mountQwenExperience(host, opts = {}) {
       },
       { signal },
     );
-    $id('prog')?.addEventListener(
-      'click',
-      (ev) => {
-        const r = ev.currentTarget.getBoundingClientRect();
-        const frac = Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width));
-        locateTime(frac * TOTAL_DURATION);
-      },
-      { signal },
-    );
 
-    const initStep = parseStepParam(preservedStep);
-    const initSeg = initStep > 0 ? QWEN_SEGMENTS[initStep - 1] : null;
-    if (initSeg) {
-      curSeg = initStep;
-      curBeat = Math.max(0, initSeg.beats.length - 1);
-      curBeatFrac = 1;
-      elapsed = (segStarts[initStep - 1] ?? 0) + Math.max(0, segDuration(initSeg) - 0.01);
-      syncUI(1);
+    const progEl = $id('prog');
+    if (progEl) {
+      let dragging = false;
+      let justDragged = false;
+      const scrubTo = (clientX, targetEl = progEl) => {
+        const r = (targetEl || progEl).getBoundingClientRect();
+        if (!(r.width > 0)) return;
+        const frac = Math.min(1, Math.max(0, (clientX - r.left) / r.width));
+        if (curSeg > 0) locateInSeg(curSeg, frac * (segDurs[curSeg - 1] || 1));
+        else locateTime(frac * totalDuration);
+      };
+      progEl.addEventListener(
+        'click',
+        (ev) => {
+          if (justDragged) {
+            justDragged = false;
+            return;
+          }
+          scrubTo(ev.clientX, ev.currentTarget || progEl);
+        },
+        { signal },
+      );
+      progEl.addEventListener(
+        'pointerdown',
+        (ev) => {
+          dragging = true;
+          justDragged = true;
+          pause();
+          try { progEl.setPointerCapture(ev.pointerId); } catch {}
+          scrubTo(ev.clientX, ev.currentTarget || progEl);
+        },
+        { signal },
+      );
+      progEl.addEventListener(
+        'pointermove',
+        (ev) => {
+          if (!dragging) return;
+          scrubTo(ev.clientX, ev.currentTarget || progEl);
+        },
+        { signal },
+      );
+      const endDrag = (ev) => {
+        if (!dragging) return;
+        dragging = false;
+        try { progEl.releasePointerCapture(ev.pointerId); } catch {}
+      };
+      progEl.addEventListener('pointerup', endDrag, { signal });
+      progEl.addEventListener('pointercancel', endDrag, { signal });
+    }
+
+    const restore = { ...preservedPlay };
+    preservedPlay = { seg: restore.seg, normProg: 0, playing: false, autoNext: restore.autoNext };
+    const initStep = parseStepParam(restore.seg);
+    if (initStep > 0) {
+      const sd = segDurs[initStep - 1] || 1;
+      locateInSeg(initStep, restore.normProg * sd, true);
+    } else {
+      syncUI(0, true);
     }
 
     const seq = bootSeq;
@@ -933,14 +1086,14 @@ export async function mountQwenExperience(host, opts = {}) {
           siteMode,
           initialStep: curSeg,
           onVariantChange: (v) => {
-            pause();
             applyVariantSwitch(v, { notify: true });
           },
           onReload: () => boot(),
           onFirstFrame: notifyReady,
         });
-        if (curSeg > 0 || elapsed > 0) locateTime(elapsed);
-        else syncUI(0);
+        if (curSeg > 0) locateInSeg(curSeg, elapsed - segStarts[curSeg - 1], true);
+        else syncUI(0, true);
+        if (restore.playing) startPlay();
       })
       .catch(() => {
         // Ignore aborted dynamic-import errors during rapid navigation or teardown.

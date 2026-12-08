@@ -133,16 +133,25 @@ interface TrackedCityMaterials {
 }
 
 /**
- * Detect CPU software WebGL rasterizers (SwiftShader / llvmpipe / Software) so CI VMs without GPUs
- * render fast enough without penalizing real hardware GPUs (which keep full 2048px shadows & 2x Retina DPR).
+ * Detect CPU software WebGL rasterizers (SwiftShader / llvmpipe / Lavapipe / Software) BEFORE constructing
+ * THREE.WebGLRenderer so headless GPU-less VMs skip 4x MSAA, 9-tap PCF shadows, dual PMREM cubemaps, and
+ * 90-frame damped camera glides — while real hardware GPUs remain 100% unchanged.
  */
-function isSoftwareWebGLRenderer(renderer: THREE.WebGLRenderer): boolean {
+function detectSoftwareWebGL(): boolean {
   try {
-    const gl = renderer.getContext();
+    const probe = document.createElement("canvas");
+    const gl =
+      (probe.getContext("webgl2", { failIfMajorPerformanceCaveat: false }) as
+        | WebGL2RenderingContext
+        | WebGLRenderingContext
+        | null) ??
+      (probe.getContext("webgl", { failIfMajorPerformanceCaveat: false }) as WebGLRenderingContext | null);
+    if (!gl) return false;
     const debugInfo = gl.getExtension("WEBGL_debug_renderer_info");
     const unmasked = debugInfo ? gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL) : null;
-    const label = String(unmasked ?? gl.getParameter(gl.RENDERER) ?? "");
-    return /SwiftShader|llvmpipe|Software/i.test(label);
+    const label = `${String(unmasked ?? "")} ${String(gl.getParameter(gl.RENDERER) ?? "")}`;
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+    return /SwiftShader|llvmpipe|Lavapipe|Subzero|Software|Mesa OffScreen/i.test(label);
   } catch {
     return false;
   }
@@ -162,9 +171,14 @@ export function createCityScene(host: HTMLDivElement, callbacks: CitySceneCallba
   scene.background = initialBg.clone();
   scene.fog = fog;
 
-  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
-  const softwareRasterizer = isSoftwareWebGLRenderer(renderer);
-  renderer.shadowMap.enabled = true;
+  const softwareRasterizer = detectSoftwareWebGL();
+  host.dataset.softwareRasterizer = softwareRasterizer ? "true" : "false";
+
+  const renderer = new THREE.WebGLRenderer({
+    antialias: !softwareRasterizer,
+    powerPreference: "high-performance",
+  });
+  renderer.shadowMap.enabled = !softwareRasterizer;
   renderer.shadowMap.autoUpdate = false;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -174,10 +188,12 @@ export function createCityScene(host: HTMLDivElement, callbacks: CitySceneCallba
   renderer.domElement.setAttribute("aria-label", "推理之旅算力之城三维沙盘，拖动旋转视角，点选地标查看展签");
   host.replaceChildren(renderer.domElement);
 
-  const pmremTargets: Record<ThemeMode, THREE.WebGLRenderTarget> = {
-    porcelain: buildStudioPmrem(renderer, "porcelain"),
-    basalt: buildStudioPmrem(renderer, "basalt"),
-  };
+  const pmremTargets: Record<ThemeMode, THREE.WebGLRenderTarget> | null = softwareRasterizer
+    ? null
+    : {
+        porcelain: buildStudioPmrem(renderer, "porcelain"),
+        basalt: buildStudioPmrem(renderer, "basalt"),
+      };
   // Apply PMREM IBL selectively to reflective architectural materials (dark glass, metal, fan, water)
   // rather than globally to matte concrete/asphalt, preserving 100% specular sheen at ~4x lower fragment cost.
 
@@ -226,9 +242,10 @@ export function createCityScene(host: HTMLDivElement, callbacks: CitySceneCallba
   const sun = new THREE.DirectionalLight(0xfff1d6, 2.75);
   sun.position.set(-36, 44, 24);
   sun.target.position.set(2, 0, -10);
-  sun.castShadow = true;
-  const shadowMapSize = softwareRasterizer ? 512 : 2048;
-  sun.shadow.mapSize.set(shadowMapSize, shadowMapSize);
+  sun.castShadow = !softwareRasterizer;
+  if (!softwareRasterizer) {
+    sun.shadow.mapSize.set(2048, 2048);
+  }
   Object.assign(sun.shadow.camera, { left: -48, right: 48, top: 48, bottom: -48, near: 2, far: 135 });
   sun.shadow.camera.updateProjectionMatrix();
   sun.shadow.normalBias = 0.05;
@@ -330,7 +347,7 @@ export function createCityScene(host: HTMLDivElement, callbacks: CitySceneCallba
   let dirty = true;
   let lastFrame = 0;
   let lastTourFrame = 0;
-  const tourInterval = 1000 / 30;
+  const tourInterval = softwareRasterizer ? 1000 / 12 : 1000 / 30;
   let renderCount = 0;
   let width = 1;
   let height = 1;
@@ -371,7 +388,7 @@ export function createCityScene(host: HTMLDivElement, callbacks: CitySceneCallba
       scene.background = canvasColor.clone();
     }
     fog.color.copy(canvasColor);
-    const envTex = pmremTargets[currentMode].texture;
+    const envTex = pmremTargets ? pmremTargets[currentMode].texture : null;
     aoMat.map = aoTextures[currentMode];
     aoMat.opacity = isDark ? 0.54 : 0.22;
     aoMat.needsUpdate = true;
@@ -595,7 +612,7 @@ export function createCityScene(host: HTMLDivElement, callbacks: CitySceneCallba
         stopTransition();
         return;
       }
-      if (reducedMotion()) {
+      if (reducedMotion() || softwareRasterizer) {
         stopTransition();
         camera.position.copy(homePosition);
         controls.target.copy(homeTarget);
@@ -625,7 +642,7 @@ export function createCityScene(host: HTMLDivElement, callbacks: CitySceneCallba
       controls.minPolarAngle,
       controls.maxPolarAngle,
     );
-    if (reducedMotion()) {
+    if (reducedMotion() || softwareRasterizer) {
       stopTransition();
       camera.position.copy(pose.position);
       controls.target.copy(pose.target);
@@ -800,8 +817,8 @@ export function createCityScene(host: HTMLDivElement, callbacks: CitySceneCallba
           meshName.includes("water") ||
           meshName.includes("signal") ||
           meshName.includes("light");
-        item.castShadow = !isDistant && !isFlatGround;
-        item.receiveShadow = !isDistant;
+        item.castShadow = !softwareRasterizer && !isDistant && !isFlatGround;
+        item.receiveShadow = !softwareRasterizer && !isDistant;
         const mats = Array.isArray(item.material) ? item.material : [item.material];
         for (const mat of mats) {
           if (!(mat instanceof THREE.MeshStandardMaterial)) continue;
@@ -832,7 +849,9 @@ export function createCityScene(host: HTMLDivElement, callbacks: CitySceneCallba
       });
       scene.add(model);
       applyTheme();
-      renderer.shadowMap.needsUpdate = true;
+      if (!softwareRasterizer) {
+        renderer.shadowMap.needsUpdate = true;
+      }
       host.dataset.sceneReady = "true";
       callbacks.onLoad();
       invalidate();
@@ -983,8 +1002,10 @@ export function createCityScene(host: HTMLDivElement, callbacks: CitySceneCallba
       tracked.stone.clear();
       tracked.originals.clear();
       scene.environment = null;
-      pmremTargets.porcelain.dispose();
-      pmremTargets.basalt.dispose();
+      if (pmremTargets) {
+        pmremTargets.porcelain.dispose();
+        pmremTargets.basalt.dispose();
+      }
       aoTextures.porcelain.dispose();
       aoTextures.basalt.dispose();
       pulseInstanced.dispose();
@@ -998,6 +1019,7 @@ export function createCityScene(host: HTMLDivElement, callbacks: CitySceneCallba
       delete host.dataset.sceneReady;
       delete host.dataset.cameraPosition;
       delete host.dataset.themeMode;
+      delete host.dataset.softwareRasterizer;
     },
   };
 }

@@ -126,7 +126,7 @@ function buildRmsNormVisual(segN, beatIdx, f, spec, demo) {
 
 export function getStepVisual(segN, beatIdx, beatFrac, spec) {
   const H = spec.hidden;
-  const I = spec.intermediate || spec.moeIntermediate;
+  const I = spec.intermediate;
   const isMoe = spec.ffnKind === 'moe';
   const compFfn = isMoe ? 'expert' : 'dense';
   const r = spec.gqaRatio;
@@ -368,8 +368,10 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
     }
 
     case 5: {
-      // 6 beats: B0-B2 Q_norm, B3-B4 K_norm (V bypass), B5 done
+      // 6 beats: B0 Q rms pick->pull (sqMode, no spoiler), B1 Q rms sum -> scale mul/sum, B2 Q_norm place->sweep,
+      // B3 K rms sum -> scale mul/sum (V bypass), B4 K_norm place->sweep, B5 done
       let isK = false;
+      let sqMode = false;
       let ph = 'pick';
       let pu = f;
       let j = 5;
@@ -377,9 +379,16 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
       let fQn = { id: 'Q_norm', mode: 'empty', axis: 0 };
       let fKn = { id: 'K_norm', mode: 'empty', axis: 0 };
       if (beatIdx === 0) {
+        sqMode = true;
         [ph, pu] = split2(f, 'pick', 'pull', 0.45);
       } else if (beatIdx === 1) {
-        [ph, pu] = split2(f, 'mul', 'sum', 0.5);
+        if (f < 0.46) {
+          sqMode = true;
+          ph = 'sum';
+          pu = clamp01(f / 0.46);
+        } else {
+          [ph, pu] = split2((f - 0.46) / 0.54, 'mul', 'sum', 0.5);
+        }
       } else if (beatIdx === 2) {
         [ph, pu] = split2(f, 'place', 'sweep', 0.35);
         j = ph === 'sweep' ? sweepIdx(pu, 6) : 5;
@@ -387,8 +396,13 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
         fQn = ph === 'place' ? { id: 'Q_norm', mode: 'single', col: 5, head: 0, frac: pu, axis: 0 } : { id: 'Q_norm', mode: 'sweep', col: j, head: headIdx, frac: pu, axis: 0 };
       } else if (beatIdx === 3) {
         isK = true;
-        [ph, pu] = split3(f, 'pull', 'mul', 'sum', 0.3, 0.65);
         fQn = { id: 'Q_norm', mode: 'full', axis: 0 };
+        if (f < 0.36) {
+          sqMode = true;
+          [ph, pu] = split2(f / 0.36, 'pull', 'sum', 0.42);
+        } else {
+          [ph, pu] = split2((f - 0.36) / 0.64, 'mul', 'sum', 0.5);
+        }
       } else if (beatIdx === 4) {
         isK = true;
         [ph, pu] = split2(f, 'place', 'sweep', 0.35);
@@ -416,27 +430,38 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
         phaseU: pu,
         title: `05 · 逐头 QK-Norm · ${wLbl(j)} · ${isK ? `K 头 ${headIdx}/${nKV}` : `Q 头 ${headIdx}/32`}`,
         wholeHtml: `<i>整块</i>Q/K 每头 <b>[128]</b> 独立 ÷ rms ⊙ γ_q/γ_k <b>[128]</b>（V 原值直通）`,
-        oneHtml: `<i>${isK ? 'K 头归一' : 'Q 头归一'}</i>本头 128 维 rms = <b>${rmsTxt}</b>，共享增益 ${gId}，抑止深层注意力漂移`,
-        pill: { pre: '', swX: 'attn', mid: ` ÷ ${rmsTxt} × `, swW: 'norm', post: isK ? ' γ_k = ' : ' γ_q = ', val: ready ? outTxt : '?' },
+        oneHtml: sqMode
+          ? `<i>先求本头 rms</i>对 ${isK ? 'K' : 'Q'} 头 ${headIdx} 的 128 维逐维平方求均值 + 10⁻⁶ 再开方（V 原值直通）`
+          : `<i>${isK ? 'K 头归一' : 'Q 头归一'}</i>本头 128 维 rms = <b>${rmsTxt}</b>，共享增益 ${gId}，抑止深层注意力漂移`,
+        pill: sqMode
+          ? { pre: `rms(${isK ? 'K' : 'Q'}_h`, swX: 'attn', mid: ') = √(mean(x²)+ε) = ', val: ready ? rmsTxt : '?' }
+          : { pre: '', swX: 'attn', mid: ` ÷ ${rmsTxt} × `, swW: 'norm', post: isK ? ' γ_k = ' : ' γ_q = ', val: ready ? outTxt : '?' },
         stems: {
-          w: { id: gId, rowFrac: 0.5, valText: gVec[0].toFixed(3), comp: 'norm' },
+          w: sqMode ? null : { id: gId, rowFrac: 0.5, colFrac: 0.25, valText: gVec[0].toFixed(3), comp: 'norm' },
           x: { id: isK ? 'K' : 'Q', col: j, head: headIdx, valText: sgn(rawVec[0], 3), comp: 'attn' },
           o: { id: isK ? 'K_norm' : 'Q_norm', col: j, head: headIdx, dropText: outTxt, comp: 'norm' },
         },
         dims: [['Q_norm', 'words', '6 个词'], ['Q_norm', 'depth', '32 头各 128 维']],
         bypassV: true,
         front: [fQn, fKn],
-        weightFocus: [{ id: gId, colFrac: [0.15, 0.35] }],
+        weightFocus: sqMode ? [] : [{ id: gId, colFrac: [0.15, 0.35] }],
         tray: {
           kind: 'pairs',
-          compW: 'norm',
+          compW: sqMode ? 'attn' : 'norm',
           compX: 'attn',
-          op: '×',
-          rows: [0, 1, 2, 3].map((d) => [`${sgn(rawVec[d], 3)}÷${rmsTxt}`, `${isK ? 'γ_k' : 'γ_q'}=${gVec[d].toFixed(3)}`, sgn(nObj.out[d], 3)]),
-          ellipsis: `⋮ 其余 124 维共用本头 rms = ${rmsTxt}（同层跨头共享 1 套 [128] 增益）`,
-          sumLabel: `${isK ? 'K̂' : 'Q̂'}[${j}, h=${headIdx}, d=0]`,
-          sumVal: ready ? outTxt : '?',
-          sumHtml: `本头归一输出 = <b>${ready ? outTxt : '?'}</b> · 下方 <b>V 跳过 QK-Norm 原值直通</b>`,
+          op: sqMode ? '²' : '×',
+          singleSq: sqMode,
+          rows: sqMode
+            ? [0, 1, 2, 3].map((d) => [`${sgn(rawVec[d], 3)}²`, '', nObj.squares[d].toFixed(4)])
+            : [0, 1, 2, 3].map((d) => [`${sgn(rawVec[d], 3)}÷${rmsTxt}`, `${isK ? 'γ_k' : 'γ_q'}=${gVec[d].toFixed(3)}`, sgn(nObj.out[d], 3)]),
+          ellipsis: sqMode
+            ? `⋮ 其余 124 维平方均值 = ${nObj.restSqMean.toFixed(4)} → 总 mean(x²) = ${nObj.meanSq.toFixed(4)}`
+            : `⋮ 其余 124 维共用本头 rms = ${rmsTxt}（同层跨头共享 1 套 [128] 增益）`,
+          sumLabel: sqMode ? `本头 rms` : `${isK ? 'K̂' : 'Q̂'}[${j}, h=${headIdx}, d=0]`,
+          sumVal: ready ? (sqMode ? rmsTxt : outTxt) : '?',
+          sumHtml: sqMode
+            ? `√(${nObj.meanSq.toFixed(4)} + 10⁻⁶) = <b>${ready ? rmsTxt : '?'}</b> · 下方 <b>V 跳过 QK-Norm 原值直通</b>`
+            : `本头归一输出 = <b>${ready ? outTxt : '?'}</b> · 下方 <b>V 跳过 QK-Norm 原值直通</b>`,
         },
       };
     }
@@ -482,11 +507,11 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
       }
       const inVec = isK ? demo.Knorm[j][headIdx].out : demo.Qnorm[j][headIdx].out;
       const outVec = isK ? demo.Krope[j][headIdx] : demo.Qrope[j][headIdx];
-      // NeoX half-split pair 0: (d_k, d_{k+64}) represented by (inVec[0], inVec[4])
-      const aIn = inVec[0];
-      const bIn = inVec[4];
-      const aOut = outVec[0];
-      const bOut = outVec[4];
+      // Literal 128-dim NeoX half-split pair (d_k, d_{k+64}) at (ROPE_PAIR0_K, ROPE_PAIR0_K + 64)
+      const aIn = inVec[ROPE_PAIR0_K];
+      const bIn = inVec[ROPE_PAIR0_K + 64];
+      const aOut = outVec[ROPE_PAIR0_K];
+      const bOut = outVec[ROPE_PAIR0_K + 64];
       const phi = j * ROPE_PAIR0_OMEGA;
       const cs = Math.cos(phi);
       const sn = Math.sin(phi);
@@ -759,7 +784,7 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
               op: '×',
               rows: pvRows,
               ellipsis: ctxObj.termsD0.length > 4 ? `⋮ 其余 ${ctxObj.termsD0.length - 4} 项加权和 = ${sgn(restPv, 4)}` : `共 ${qRow + 1} 个可见历史位置（j>${qRow} 权重严格为 0）`,
-              sumLabel: `Ctx[${qRow}, h=0, d=0]`,
+              sumLabel: `Ctx[${qRow}, h=${headIdx}, d=0]`,
               sumVal: ready ? ctxTxt : '?',
               sumHtml: `精确加权和 = <b>${ready ? ctxTxt : '?'}</b> · 32 头×128 拼齐为 <b>[6, 4096]</b>`,
             }
@@ -831,7 +856,7 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
               o: { id: 'residual_mid', col: j, dropText: outTxt, comp: 'resid' },
             }
           : {
-              w: { id: 'W_o', rowFrac: 0.25, valText: sgn(demo.Wo[0][0], 3), comp: 'attn' },
+              w: { id: 'W_o', rowFrac: 0.25, colFrac: 0.25, valText: sgn(demo.Wo[0][0], 3), comp: 'attn' },
               x: { id: 'attn_pv', col: j, head: 0, valText: sgn(ctxVec[0], 3), comp: 'attn' },
               o: { id: 'attn_out', col: j, dropText: outTxt, comp: 'attn' },
             },
@@ -941,7 +966,16 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
             ? { id: 'moe_down', mode: 'single', col: 5, head: 0, frac: pu }
             : { id: 'moe_down', mode: 'sweep', col: 5, head: kPick, frac: pu, axis: 'head' };
         } else {
-          [ph, pu] = f < 0.25 ? ['mul', f / 0.25] : f < 0.5 ? ['sum', (f - 0.25) / 0.25] : f < 0.72 ? ['place', (f - 0.5) / 0.22] : ['sweep', (f - 0.72) / 0.28];
+          [ph, pu] =
+            f < 0.22
+              ? ['mul', f / 0.22]
+              : f < 0.44
+                ? ['sum', (f - 0.22) / 0.22]
+                : f < 0.62
+                  ? ['place', (f - 0.44) / 0.18]
+                  : f < 0.82
+                    ? ['sweep', (f - 0.62) / 0.2]
+                    : ['done', (f - 0.82) / 0.18];
           j = ph === 'sweep' ? sweepIdx(pu, 6) : 5;
           fRl = full('router_logits');
           fTi = full('topk_idx');
@@ -953,7 +987,9 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
             ? { id: 'ffn_out', mode: 'single', col: 5, frac: pu }
             : ph === 'sweep'
               ? { id: 'ffn_out', mode: 'sweep', col: j, frac: pu }
-              : empty('ffn_out');
+              : ph === 'done'
+                ? full('ffn_out')
+                : empty('ffn_out');
         }
 
         const moeTok = demo.moePerToken[j];
@@ -974,7 +1010,7 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
             oneHtml: `<i>打分</i>末词特征与 128 个专家路由向量逐维点积，专家 #${pk.id} 得分领先`,
             pill: { pre: 'dot(', swW: 'router', mid: ` W_r[#${pk.id}], `, swX: 'norm', post: ' X_ffn) = ', val: ready ? outTxt : '?' },
             stems: {
-              w: { id: 'W_router', rowFrac: 0.22, valText: sgn(rBd.w[0], 3), comp: 'router' },
+              w: { id: 'W_router', rowFrac: 0.22, colFrac: 0.17, valText: sgn(rBd.w[0], 3), comp: 'router' },
               x: { id: 'x_ffn', col: j, valText: sgn(xVec[0], 3), comp: 'norm' },
               o: { id: 'router_logits', row: j, dropText: outTxt, comp: 'router' },
             },
@@ -1245,7 +1281,7 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
           oneHtml: `<i>${isUp ? '内容支路' : '门控支路'}</i>X_ffn[${j}] 与 ${wId} 第 0 列逐维点积，产出 12,288 维中间表示`,
           pill: { pre: 'dot(', swW: 'dense', mid: ` ${wId}, `, swX: 'norm', post: ' X_ffn) = ', val: ready ? outTxt : '?' },
           stems: {
-            w: { id: wId, rowFrac: 0.35, valText: sgn(wRow[0], 3), comp: 'dense' },
+            w: { id: wId, rowFrac: 0.35, colFrac: 0.25, valText: sgn(wRow[0], 3), comp: 'dense' },
             x: { id: 'x_ffn', col: j, valText: sgn(xVec[0], 3), comp: 'norm' },
             o: { id: oId, row: j, col: 0, dropText: outTxt, comp: 'dense' },
           },
@@ -1456,18 +1492,26 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
     }
 
     case 15: {
-      // 6 beats: B0 pick->pull layer_stack_11 + gamma_final, B1 mul->sum Final RMSNorm, B2 place->sweep final_norm,
-      // B3 pull->mul W_lm_head * final_norm[5], B4 sum->place logits, B5 done
+      // 6 beats: B0 pick->pull layer_stack_11 (sqMode, no rms spoiler), B1 rms sum -> scale mul/sum with gamma_final,
+      // B2 place->sweep final_norm, B3 pull->mul W_lm_head * final_norm[5], B4 sum->place logits, B5 done
       let isLm = false;
+      let sqMode = false;
       let ph = 'pick';
       let pu = f;
       let j = 5;
       let fNorm = { id: 'final_norm', mode: 'empty' };
       let fLogits = { id: 'logits', mode: 'empty' };
       if (beatIdx === 0) {
+        sqMode = true;
         [ph, pu] = split2(f, 'pick', 'pull', 0.45);
       } else if (beatIdx === 1) {
-        [ph, pu] = split2(f, 'mul', 'sum', 0.52);
+        if (f < 0.46) {
+          sqMode = true;
+          ph = 'sum';
+          pu = clamp01(f / 0.46);
+        } else {
+          [ph, pu] = split2((f - 0.46) / 0.54, 'mul', 'sum', 0.5);
+        }
       } else if (beatIdx === 2) {
         [ph, pu] = split2(f, 'place', 'sweep', 0.35);
         j = ph === 'sweep' ? sweepIdx(pu, 6) : 5;
@@ -1500,32 +1544,44 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
           phaseU: pu,
           title: `15 · 末层 RMSNorm (γ_final) · ${wLbl(j)}`,
           wholeHtml: `<i>整块</i>末层输出 X_${spec.numLayers} <b>[6, ${H}]</b> 经独立 γ_f 统一最终尺度 → final_norm <b>[6, ${H}]</b>`,
-          oneHtml: `<i>最后归一</i>从 layer_stack_11 读取 X_${spec.numLayers}[${j}]，rms_f = <b>${rmsTxt}</b>，逐通道除以 rms_f 并乘 γ_f`,
-          pill: { pre: '(X_N ÷ ', swX: 'resid', mid: ` ${rmsTxt}) × `, swW: 'norm', post: ' γ_f = ', val: ready ? outTxt : '?' },
+          oneHtml: sqMode
+            ? `<i>先求末层 rms</i>对 layer_stack_11 末词 X_${spec.numLayers}[${j}] 全部 ${H} 维求平方均值 + 10⁻⁶ 再开方`
+            : `<i>最后归一</i>从 layer_stack_11 读取 X_${spec.numLayers}[${j}]，rms_f = <b>${rmsTxt}</b>，逐通道除以 rms_f 并乘 γ_f`,
+          pill: sqMode
+            ? { pre: 'rms(X_N', swX: 'resid', mid: ') = √(mean(x²)+ε) = ', val: ready ? rmsTxt : '?' }
+            : { pre: '(X_N ÷ ', swX: 'resid', mid: ` ${rmsTxt}) × `, swW: 'norm', post: ' γ_f = ', val: ready ? outTxt : '?' },
           stems: {
-            w: { id: 'gamma_final', rowFrac: 0.25, valText: demo.gammaFinal[0].toFixed(3), comp: 'norm' },
+            w: sqMode ? null : { id: 'gamma_final', rowFrac: 0.25, valText: demo.gammaFinal[0].toFixed(3), comp: 'norm' },
             x: { id: 'layer_stack_11', col: j, valText: sgn(xN[0], 3), comp: 'resid' },
             o: { id: 'final_norm', col: j, dropText: outTxt, comp: 'norm' },
           },
           dims: [['final_norm', 'words', '仅末词「存」送 LM Head']],
           front: [fNorm, fLogits],
-          weightFocus: [{ id: 'gamma_final', rowFrac: [0.15, 0.35] }],
+          weightFocus: sqMode ? [] : [{ id: 'gamma_final', rowFrac: [0.15, 0.35] }],
           tray: {
             kind: 'pairs',
-            compW: 'norm',
+            compW: sqMode ? 'resid' : 'norm',
             compX: 'resid',
-            op: '×',
-            rows: [0, 1, 2, 3].map((c) => [`${sgn(xN[c], 3)}÷${rmsTxt}`, `γ_f=${demo.gammaFinal[c].toFixed(3)}`, sgn(fn.out[c], 3)]),
-            ellipsis: `⋮ 其余 ${H - 4} 维共用末层 rms_f = ${rmsTxt}`,
-            sumLabel: `final_norm[${j}, 0]`,
-            sumVal: ready ? outTxt : '?',
-            sumHtml: `末层归一输出 = <b>${ready ? outTxt : '?'}</b> · 接下来仅抽取第 6 列末词「存」打分`,
+            op: sqMode ? '²' : '×',
+            singleSq: sqMode,
+            rows: sqMode
+              ? [0, 1, 2, 3].map((c) => [`${sgn(xN[c], 3)}²`, '', fn.squares[c].toFixed(4)])
+              : [0, 1, 2, 3].map((c) => [`${sgn(xN[c], 3)}÷${rmsTxt}`, `γ_f=${demo.gammaFinal[c].toFixed(3)}`, sgn(fn.out[c], 3)]),
+            ellipsis: sqMode
+              ? `⋮ 其余 ${H - 4} 维平方均值 = ${fn.restSqMean.toFixed(4)} → 总 mean(x²) = ${fn.meanSq.toFixed(4)}`
+              : `⋮ 其余 ${H - 4} 维共用末层 rms_f = ${rmsTxt}`,
+            sumLabel: sqMode ? '末层 rms_f' : `final_norm[${j}, 0]`,
+            sumVal: ready ? (sqMode ? rmsTxt : outTxt) : '?',
+            sumHtml: sqMode
+              ? `√(${fn.meanSq.toFixed(4)} + 10⁻⁶) = <b>${ready ? rmsTxt : '?'}</b> · 随后逐维 ÷ rms_f × γ_f`
+              : `末层归一输出 = <b>${ready ? outTxt : '?'}</b> · 接下来仅抽取第 6 列末词「存」打分`,
           },
         };
       }
 
       const xLast = demo.finalNorm[5].out;
       const top0 = demo.lmHead[0];
+      const top1 = demo.lmHead[1];
       const outTxt = sgn(top0.total, 2);
       return {
         focusWord: 5,
@@ -1534,9 +1590,9 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
         title: `15 · 独立 LM Head (不绑定词表) → 「${top0.token}」`,
         wholeHtml: `<i>整块</i>仅取末词 final_norm[5] <b>[1, ${H}]</b> × W_lm_head <b>[${H}, 151,936]</b> → logits`,
         oneHtml: `<i>独立权重</i>tie_word_embeddings=false（与入口 E 不共享）；候选「${top0.token}」点积领先`,
-        pill: { pre: 'dot(', swW: 'embed', mid: ' W_head[带宽], ', swX: 'norm', post: ' X_norm[5]) = ', val: ready ? outTxt : '?' },
+        pill: { pre: 'dot(', swW: 'embed', mid: ` W_head[${top0.token}], `, swX: 'norm', post: ' X_norm[5]) = ', val: ready ? outTxt : '?' },
         stems: {
-          w: { id: 'W_lm_head', rowFrac: 0.25, valText: sgn(top0.wVec[0], 3), comp: 'embed' },
+          w: { id: 'W_lm_head', rowFrac: 0.25, colFrac: 0.2, valText: sgn(top0.wVec[0], 3), comp: 'embed' },
           x: { id: 'final_norm', col: 5, valText: sgn(xLast[0], 3), comp: 'norm' },
           o: { id: 'logits', col: 0, dropText: outTxt, comp: 'embed' },
         },
@@ -1552,7 +1608,7 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
           ellipsis: `⋮ 其余 ${H - 4} 对乘加和 = ${sgn(top0.rest, 3)}（其余 151,935 词并行打分）`,
           sumLabel: `logit(「${top0.token}」)`,
           sumVal: ready ? outTxt : '?',
-          sumHtml: `前4项(${sgn(top0.head4, 3)}) + 余项(${sgn(top0.rest, 3)}) = <b>${ready ? outTxt : '?'}</b> · 次高「算力」+7.84`,
+          sumHtml: `前4项(${sgn(top0.head4, 3)}) + 余项(${sgn(top0.rest, 3)}) = <b>${ready ? outTxt : '?'}</b> · 次高「${top1.token}」${sgn(top1.total, 2)}`,
         },
       };
     }
@@ -1577,14 +1633,17 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
       }
       const ready = ansReady(ph, pu);
       const top = demo.lmProbs[0];
+      const runnerUp = demo.lmProbs[1];
+      const minCand = demo.lmProbs[demo.lmProbs.length - 1].logit - 1.2;
+      const logitSpan = Math.max(0.5, top.logit - minCand);
       const topPct = `${(top.prob * 100).toFixed(1)}%`;
       const showExp = beatIdx >= 1;
       const bars = demo.lmProbs.map((c) => {
-        if (!showExp) return [`「${c.token}」`, (c.logit - 5.5) / 3.5, `z = ${sgn(c.logit, 2)}`];
+        if (!showExp) return [`「${c.token}」`, clamp01((c.logit - minCand) / logitSpan), `z = ${sgn(c.logit, 2)}`];
         if (!ready) return [`「${c.token}」`, c.expVal, `exp = ${c.expVal.toFixed(3)}`];
-        return [`「${c.token}」`, c.prob / 0.45, `${(c.prob * 100).toFixed(1)}%`];
+        return [`「${c.token}」`, clamp01(c.prob / Math.max(0.38, top.prob * 1.1)), `${(c.prob * 100).toFixed(1)}%`];
       });
-      if (ready) bars.push(['其余 151,932 词', demo.lmRestProb / 0.45, `${(demo.lmRestProb * 100).toFixed(1)}%`]);
+      if (ready) bars.push(['其余 151,932 词', clamp01(demo.lmRestProb / Math.max(0.38, top.prob * 1.1)), `${(demo.lmRestProb * 100).toFixed(1)}%`]);
 
       return {
         focusWord: 5,
@@ -1593,9 +1652,9 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
         title: `16 · Softmax 选词与增量 Decode · ${ready ? `→「${top.token}」(${topPct})` : '计算中'}`,
         wholeHtml: `<i>整块</i>logits <b>[1, 151,936]</b> 经减最大值取 exp 并归一 → 选出下一词进入单步 Decode`,
         oneHtml: beatIdx === 0
-          ? `<i>读取原始分</i>最高分「带宽」+8.42、次高「算力」+7.84（尚未转为概率）`
+          ? `<i>读取原始分</i>最高分「${top.token}」${sgn(top.logit, 2)}、次高「${runnerUp.token}」${sgn(runnerUp.logit, 2)}（尚未转为概率）`
           : beatIdx === 1
-            ? `<i>稳定指数化</i>各候选分减去 max=+8.42 后取 exp：exp(0)=1.000，exp(−0.58)=0.560…`
+            ? `<i>稳定指数化</i>减去 max=${sgn(top.logit, 2)} 取 exp：exp(0)=1.000，exp(${(runnerUp.logit - top.logit).toFixed(2)})=${runnerUp.expVal.toFixed(3)}…`
             : `<i>全词表归一</i>除以全池 Σexp = <b>${demo.totalExpDenom.toFixed(3)}</b>，按 Argmax 选出「${top.token}」(${topPct})`,
         pill: { pre: 'Argmax(Softmax(', swX: 'embed', mid: ' logits)) = ', val: ready ? `「${top.token}」${topPct}` : '?' },
         stems: {
@@ -1613,7 +1672,7 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
             ? `新词 <b>「${top.token}」</b> (#${top.id}, ${topPct}) 接回句尾进入单步 Decode，复用全层 KV Cache`
             : beatIdx === 0
               ? `等待对 151,936 个候选词原始分数执行数值稳定 Softmax…`
-              : `正在计算 exp(z − 8.42) 并汇总全词表分母 Σexp = ${demo.totalExpDenom.toFixed(3)}…`,
+              : `正在计算 exp(z − ${top.logit.toFixed(2)}) 并汇总全词表 151,936 项分母 Σexp = ${demo.totalExpDenom.toFixed(3)}…`,
         },
       };
     }

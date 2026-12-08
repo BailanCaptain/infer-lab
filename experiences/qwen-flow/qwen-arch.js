@@ -1504,7 +1504,28 @@ function buildMetrics(spec, acc) {
   ];
 }
 
-export function renderQwenArch(host, { variant: rawVariant = '8b', theme: rawTheme = 'porcelain', onVariantChange } = {}) {
+function stepForMeta(m) {
+  if (!m) return 0;
+  const t = `${m.title || ''} ${m.src || ''} ${m.panel || ''}`;
+  if (/输入分词|Tokenizer/.test(t)) return 1;
+  if (/embed_tokens|单路标准残差主干初始化|单路残差流入口/.test(t)) return 2;
+  if (/input_layernorm|RMSNorm 1|x_attn|GQA 注意力子层输入/.test(t)) return 3;
+  if (/q_proj|k_proj|v_proj|Q 投影|K 投影|V 投影|V 支路|Value 支路旁路规则|分组注意力子层/.test(t)) return 4;
+  if (/q_norm|k_norm/.test(t)) return 5;
+  if (/apply_rotary_pos_emb|RoPE/.test(t)) return 6;
+  if (/KV Cache|kv_cache/.test(t)) return 7;
+  if (/Scaled Dot-Product|分组缩放点积注意力/.test(t)) return 9;
+  if (/o_proj|GQA 注意力输出|注意力子层输出|注意力段残差相加|残差相加 ①/.test(t)) return 10;
+  if (/post_attention_layernorm|RMSNorm 2|x_ffn|MLP 输入|MoE 子层输入/.test(t)) return 11;
+  if (/gate_proj|up_proj|down_proj|SiLU|SwiGLU|W_router|Qwen3MoeRouter|Softmax 选路|Softmax Top-|选中专家|专家输出归约|路由专家|稠密前馈|MoE 前馈|稀疏混合专家|ffn_out/.test(t)) return 12;
+  if (/前馈段残差相加|残差相加 ②/.test(t)) return 13;
+  if (/全同构|第 L\d+ 层/.test(t)) return 14;
+  if (/model\.norm|lm_head|最终 RMSNorm|最终归一化|输出投影层/.test(t)) return 15;
+  if (/采样|Decode|logits|Logits/.test(t)) return 16;
+  return 0;
+}
+
+export function renderQwenArch(host, { variant: rawVariant = '8b', theme: rawTheme = 'porcelain', siteMode = false, onVariantChange, onNavigate } = {}) {
   const variant = getQwenVariant(rawVariant);
   const spec = QWEN_MODELS[variant];
   const acc = computeAccounting(spec);
@@ -1565,6 +1586,14 @@ export function renderQwenArch(host, { variant: rawVariant = '8b', theme: rawThe
 
   let { ctx, legendHtml, svgHtml } = buildThemedSvgAndLegend(currentTheme);
 
+  const variantSwitchHtml = siteMode
+    ? ''
+    : `        <div class="arch-variant-group" role="group" aria-label="Qwen3 变体切换">
+          <button type="button" class="var-btn ${variant === '8b' ? 'active' : ''}" data-variant="8b">Qwen3-8B (Dense)</button>
+          <button type="button" class="var-btn ${variant === '30b-a3b' ? 'active' : ''}" data-variant="30b-a3b">Qwen3-30B-A3B (MoE)</button>
+        </div>
+        <span class="arch-ctrl-sep" aria-hidden="true"></span>`;
+
   host.innerHTML = `
 <div id="shell">
   <header class="arch-header">
@@ -1574,11 +1603,7 @@ export function renderQwenArch(host, { variant: rawVariant = '8b', theme: rawThe
         <p id="arch-sub">${esc(subText)}</p>
       </div>
       <div class="arch-controls">
-        <div class="arch-variant-group" role="group" aria-label="Qwen3 变体切换">
-          <button type="button" class="var-btn ${variant === '8b' ? 'active' : ''}" data-variant="8b">Qwen3-8B (Dense)</button>
-          <button type="button" class="var-btn ${variant === '30b-a3b' ? 'active' : ''}" data-variant="30b-a3b">Qwen3-30B-A3B (MoE)</button>
-        </div>
-        <span class="arch-ctrl-sep" aria-hidden="true"></span>
+${variantSwitchHtml}
         <button type="button" class="zoom-btn active" data-zoom="fit">适应窗口</button>
         <button type="button" class="zoom-btn" data-zoom="actual">100%</button>
         <button type="button" class="zoom-btn" data-zoom="large">125%</button>
@@ -1606,7 +1631,10 @@ export function renderQwenArch(host, { variant: rawVariant = '8b', theme: rawThe
     <span class="ins-shape" id="ins-shape"></span>
     <span class="ins-detail" id="ins-detail">点击 (a) 主干中的子模块可直接定位至右侧展开子图</span>
   </div>
-  <span class="ins-src" id="ins-src">${esc(srcAnchor)}</span>
+  <div class="ins-actions">
+    <button type="button" class="jump-btn ins-jump" id="ins-jump" hidden>▶ 在 3D 计算演示中观看此步</button>
+    <span class="ins-src" id="ins-src">${esc(srcAnchor)}</span>
+  </div>
 </aside>`;
 
   const ac = new AbortController();
@@ -1620,6 +1648,8 @@ export function renderQwenArch(host, { variant: rawVariant = '8b', theme: rawThe
   const insShape = host.querySelector('#ins-shape');
   const insDetail = host.querySelector('#ins-detail');
   const insSrc = host.querySelector('#ins-src');
+  const insJump = host.querySelector('#ins-jump');
+  let activeJumpStep = 0;
 
   function showMeta(nid) {
     const m = ctx.nodeRegistry.get(nid);
@@ -1630,6 +1660,24 @@ export function renderQwenArch(host, { variant: rawVariant = '8b', theme: rawThe
     insShape.textContent = m.shape || '';
     insDetail.textContent = m.detail || '';
     insSrc.textContent = m.src || 'config.json';
+    const step = m.step || stepForMeta(m);
+    activeJumpStep = step;
+    if (insJump) {
+      if (step > 0 && typeof onNavigate === 'function') {
+        insJump.hidden = false;
+        insJump.textContent = `▶ 在 3D 计算演示中观看第 ${String(step).padStart(2, '0')} 步`;
+      } else {
+        insJump.hidden = true;
+      }
+    }
+  }
+
+  if (insJump) {
+    insJump.addEventListener('click', () => {
+      if (activeJumpStep > 0 && typeof onNavigate === 'function') {
+        onNavigate(`/model?model=qwen3-8b&variant=${variant}&view=play&step=${activeJumpStep}`);
+      }
+    }, { signal });
   }
 
   function flashPanel(panelId) {
@@ -1661,6 +1709,8 @@ export function renderQwenArch(host, { variant: rawVariant = '8b', theme: rawThe
       for (const b of page.querySelectorAll('.box.selected')) b.classList.remove('selected');
       if (lockedNid && lockedNid === box.dataset.nid) {
         lockedNid = null;
+        activeJumpStep = 0;
+        if (insJump) insJump.hidden = true;
         inspector.classList.remove('has-selection');
       } else {
         lockedNid = box.dataset.nid || null;
@@ -1671,9 +1721,9 @@ export function renderQwenArch(host, { variant: rawVariant = '8b', theme: rawThe
     if (jumpEl) flashPanel(jumpEl.dataset.jumpTarget);
   }, { signal });
 
-  for (const btn of host.querySelectorAll('.jump-btn')) {
+  for (const btn of host.querySelectorAll('.jump-btn[data-jump]')) {
     btn.addEventListener('click', () => {
-      for (const b of host.querySelectorAll('.jump-btn')) b.classList.remove('active');
+      for (const b of host.querySelectorAll('.jump-btn[data-jump]')) b.classList.remove('active');
       btn.classList.add('active');
       flashPanel(btn.dataset.jump);
     }, { signal });

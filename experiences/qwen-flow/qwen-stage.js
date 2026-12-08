@@ -228,7 +228,7 @@ export function mountQwenStage({
   viewsEl.id = 'views';
   const camBtns = mode === 'layer'
     ? `<button type="button" class="vbtn on" data-cam="whole">整层</button><button type="button" class="vbtn" data-cam="attn">注意力</button><button type="button" class="vbtn" data-cam="ffn">前馈</button><button type="button" class="vbtn" data-cam="reset">复位视角</button>`
-    : `<button type="button" class="vbtn on" data-cam="whole">整模型</button><button type="button" class="vbtn" data-cam="attn">L00 注意力</button><button type="button" class="vbtn" data-cam="ffn">L00 前馈</button><button type="button" class="vbtn" data-cam="reset">复位视角</button>`;
+    : `<button type="button" class="vbtn on" data-cam="whole">整模型</button><button type="button" class="vbtn" data-cam="input">输入词表</button><button type="button" class="vbtn" data-cam="attn">L00 注意力</button><button type="button" class="vbtn" data-cam="ffn">L00 前馈</button><button type="button" class="vbtn" data-cam="output">末层输出</button><button type="button" class="vbtn" data-cam="reset">复位视角</button>`;
   const variantRowHtml = siteMode
     ? ''
     : `<div class="q-variant-row">
@@ -523,10 +523,14 @@ export function mountQwenStage({
       if (specObj.row !== undefined && specObj.col !== undefined && b.div[0] > 1) {
         const cc = Math.max(0, Math.min(b.div[0] - 1, specObj.col));
         x = b.x0 + ((cc + 0.5) / b.div[0]) * (b.x1 - b.x0);
+      } else if (specObj.colFrac !== undefined) {
+        x = b.x0 + clamp01(specObj.colFrac) * (b.x1 - b.x0);
       }
     } else {
       if (specObj.col !== undefined && b.div[0] === 6) {
         x = b.x0 + ((specObj.col + 0.5) / 6) * (b.x1 - b.x0);
+      } else if (specObj.colFrac !== undefined) {
+        x = b.x0 + clamp01(specObj.colFrac) * (b.x1 - b.x0);
       }
       if (specObj.row !== undefined && b.div[1] === 6) {
         y = b.y1 - ((specObj.row + 0.5) / 6) * (b.y1 - b.y0);
@@ -886,13 +890,15 @@ export function mountQwenStage({
 
   function syncLabelVisibility(keepSet = null) {
     const majorOnly = lastSegN < 0 && activeCamKey === 'whole';
+    const groupMatches = (e) =>
+      e.group === activeCamKey || (activeCamKey === 'output' && (e.id === 'layer_stack_11' || e.group === 'stack'));
     for (const e of labelEntries) {
-      const show = keepSet ? keepSet.has(e.id) : majorOnly ? e.major : e.group === activeCamKey;
+      const show = keepSet ? keepSet.has(e.id) : majorOnly ? e.major : groupMatches(e);
       e.el.classList.toggle('seg', Boolean(keepSet && show));
       e.el.classList.toggle('off', !show);
     }
     for (const e of elidedEntries) {
-      const show = keepSet ? keepSet.has(e.id) : majorOnly ? true : e.group === activeCamKey;
+      const show = keepSet ? keepSet.has(e.id) : majorOnly ? true : groupMatches(e);
       e.el.classList.toggle('seg', Boolean(keepSet && show));
       e.el.classList.toggle('off', !show);
     }
@@ -1270,15 +1276,25 @@ export function mountQwenStage({
 
     if (t.kind === 'rope') {
       const isBasalt = currentTheme === 'basalt';
-      const a0 = Math.atan2(-t.qIn[1], t.qIn[0]);
+      // Standard Cartesian angle (cos right, -sin up in SVG y-down): applyNeoxRope rotates CCW by +phi
+      const a0 = Math.atan2(t.qIn[1], t.qIn[0]);
       const rotAmt = ph === 'pick' ? 0 : ph === 'pull' ? ease(pu) * 0.35 : ph === 'op' || ph === 'mul' ? 0.35 + ease(pu) * 0.65 : 1;
-      const a1 = a0 + t.phi * 4.2 * rotAmt;
+      const dPhi = t.phi * rotAmt;
+      const a1 = a0 + dPhi;
       const x0 = (23 + 16 * Math.cos(a0)).toFixed(1), y0 = (23 - 16 * Math.sin(a0)).toFixed(1);
       const x1 = (23 + 16 * Math.cos(a1)).toFixed(1), y1 = (23 - 16 * Math.sin(a1)).toFixed(1);
       const ringCol = isBasalt ? '#343C47' : '#CAC7BE';
       const beforeCol = isBasalt ? '#939BA8' : '#848C96';
       const afterCol = isBasalt ? '#FF6842' : '#E04F26';
-      const dial = `<svg viewBox="0 0 46 46" aria-hidden="true"><circle cx="23" cy="23" r="16" fill="none" stroke="${ringCol}" stroke-dasharray="2.2 2"/><line x1="23" y1="23" x2="${x0}" y2="${y0}" stroke="${beforeCol}" stroke-width="1.6"/><line x1="23" y1="23" x2="${x1}" y2="${y1}" stroke="${afterCol}" stroke-width="2.2"/><circle cx="${x1}" cy="${y1}" r="2.6" fill="${afterCol}"/></svg>`;
+      let arcSvg = '';
+      if (Math.abs(dPhi) > 0.03) {
+        const ax0 = (23 + 9.5 * Math.cos(a0)).toFixed(1), ay0 = (23 - 9.5 * Math.sin(a0)).toFixed(1);
+        const ax1 = (23 + 9.5 * Math.cos(a1)).toFixed(1), ay1 = (23 - 9.5 * Math.sin(a1)).toFixed(1);
+        const largeArc = Math.abs(dPhi) > Math.PI ? 1 : 0;
+        const sweepFlag = dPhi >= 0 ? 0 : 1;
+        arcSvg = `<path d="M${ax0} ${ay0} A9.5 9.5 0 ${largeArc} ${sweepFlag} ${ax1} ${ay1}" fill="none" stroke="${afterCol}" stroke-width="1.4" stroke-opacity="0.72"/>`;
+      }
+      const dial = `<svg viewBox="0 0 46 46" aria-hidden="true"><circle cx="23" cy="23" r="16" fill="none" stroke="${ringCol}" stroke-dasharray="2.2 2"/>${arcSvg}<line x1="23" y1="23" x2="${x0}" y2="${y0}" stroke="${beforeCol}" stroke-width="1.6"/><line x1="23" y1="23" x2="${x1}" y2="${y1}" stroke="${afterCol}" stroke-width="2.2"/><circle cx="${x1}" cy="${y1}" r="2.6" fill="${afterCol}"/></svg>`;
       const eqs = t.rows
         .map(([lhs, sub, res]) => `<div class="dc-row">${sq('norm')}<span class="dc-expr">${lhs}${sub ? ` <small style="color:var(--muted)">(${sub})</small>` : ''}</span><span class="dc-res">${ph === 'pick' ? '= ?' : `= ${res}`}</span></div>`)
         .join('');
@@ -2049,6 +2065,139 @@ export function mountQwenStage({
     rafId = requestAnimationFrame(frame);
   }
 
+  // GLM-parity 3D hover/click tensor inspector for solo model & layer views
+  const tipEl = mode !== 'play' ? document.createElement('div') : null;
+  if (tipEl) {
+    tipEl.id = 'tensor-tip';
+    tipEl.hidden = true;
+    host.append(tipEl);
+    const raycaster = new THREE.Raycaster();
+    const pointerNdc = new THREE.Vector2();
+    const hitPt = new THREE.Vector3();
+    const hitBoxes = data.blocks.map((b) => ({
+      b,
+      box: new THREE.Box3(
+        new THREE.Vector3(b.x0, b.y0, b.z0),
+        new THREE.Vector3(b.x1, b.y1, b.z1),
+      ),
+    }));
+    let hoveredId = null;
+    let lockedId = null;
+    let downPos = null;
+
+    const formatTensorMeta = (b) => {
+      const roleText = b.id === 'kv_cache'
+        ? '推理 KV 缓存'
+        : b.kind === 'weight'
+          ? '常驻权重张量'
+          : '流动激活张量';
+      const shapePart = (b.shapeText || '').split('→').pop() || '';
+      const nums = shapePart
+        .replace(/,/g, '')
+        .match(/\d+/g)
+        ?.map(Number)
+        .filter((n) => Number.isFinite(n) && n > 0) || [];
+      let sizeStr = '';
+      if (nums.length > 0 && !b.id.startsWith('layer_stack')) {
+        const elems = nums.reduce((a, v) => a * v, 1);
+        const isInt = b.id === 'token_ids' || b.id === 'topk_idx';
+        const isFp32 = b.id === 'W_router' || b.id === 'router_logits' || b.id === 'topk_prob';
+        const bytes = elems * (isInt || isFp32 ? 4 : 2);
+        const dtype = isInt ? 'INT32' : isFp32 ? 'FP32' : 'BF16';
+        const fmtB = bytes >= 1e9 ? `${(bytes / 1e9).toFixed(2)} GB` : bytes >= 1e6 ? `${(bytes / 1e6).toFixed(2)} MB` : bytes >= 1e3 ? `${(bytes / 1e3).toFixed(1)} KB` : `${bytes} B`;
+        const fmtE = elems >= 1e9 ? `${(elems / 1e9).toFixed(2)}B` : elems >= 1e6 ? `${(elems / 1e6).toFixed(2)}M` : elems >= 1e3 ? `${(elems / 1e3).toFixed(1)}K` : `${elems}`;
+        sizeStr = `${fmtE} 元素 · ${dtype} ≈ ${fmtB}`;
+      }
+      const extra = b.elided || b.dimHint || '';
+      return `<div class="tt-h"><b>${b.label}</b><span class="tt-role">${roleText}</span></div>` +
+        `<div class="tt-shape">${b.shapeText || ''}</div>` +
+        (sizeStr ? `<div class="tt-meta">${sizeStr}</div>` : '') +
+        (extra ? `<div class="tt-note">${extra}</div>` : '');
+    };
+
+    const setInspectBlock = (b, ev = null) => {
+      const nextId = b ? b.id : null;
+      if (hoveredId && hoveredId !== nextId) {
+        look.focus(hoveredId, null, 0);
+      }
+      hoveredId = nextId;
+      if (!b) {
+        tipEl.hidden = true;
+        dirty = true;
+        scheduleFrame();
+        return;
+      }
+      look.focus(b.id, [[0, 0, 0], b.div], 0);
+      tipEl.innerHTML = formatTensorMeta(b);
+      tipEl.hidden = false;
+      if (ev) {
+        const r = host.getBoundingClientRect();
+        const lx = ev.clientX - r.left + 14;
+        const ly = ev.clientY - r.top + 14;
+        const tw = tipEl.offsetWidth || 220;
+        const th = tipEl.offsetHeight || 74;
+        tipEl.style.left = `${Math.max(8, Math.min(W - tw - 8, lx))}px`;
+        tipEl.style.top = `${Math.max(8, Math.min(H - th - 48, ly))}px`;
+      }
+      dirty = true;
+      scheduleFrame();
+    };
+
+    const pickBlock = (ev) => {
+      const r = renderer.domElement.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) return null;
+      pointerNdc.x = ((ev.clientX - r.left) / r.width) * 2 - 1;
+      pointerNdc.y = -((ev.clientY - r.top) / r.height) * 2 + 1;
+      raycaster.setFromCamera(pointerNdc, camera);
+      let best = null;
+      let bestDist = Infinity;
+      for (const item of hitBoxes) {
+        if (raycaster.ray.intersectBox(item.box, hitPt)) {
+          const d = hitPt.distanceToSquared(camera.position);
+          if (d < bestDist) {
+            bestDist = d;
+            best = item.b;
+          }
+        }
+      }
+      return best;
+    };
+
+    renderer.domElement.addEventListener('pointermove', (ev) => {
+      if (lockedId) return;
+      const b = pickBlock(ev);
+      if ((b?.id || null) !== hoveredId) {
+        setInspectBlock(b, ev);
+      } else if (b && !tipEl.hidden) {
+        const r = host.getBoundingClientRect();
+        const tw = tipEl.offsetWidth || 220;
+        const th = tipEl.offsetHeight || 74;
+        tipEl.style.left = `${Math.max(8, Math.min(W - tw - 8, ev.clientX - r.left + 14))}px`;
+        tipEl.style.top = `${Math.max(8, Math.min(H - th - 48, ev.clientY - r.top + 14))}px`;
+      }
+    }, { signal });
+    renderer.domElement.addEventListener('pointerdown', (ev) => {
+      downPos = [ev.clientX, ev.clientY];
+    }, { signal });
+    renderer.domElement.addEventListener('pointerup', (ev) => {
+      if (!downPos) return;
+      const dist = Math.hypot(ev.clientX - downPos[0], ev.clientY - downPos[1]);
+      downPos = null;
+      if (dist > 5) return;
+      const b = pickBlock(ev);
+      if (b && lockedId !== b.id) {
+        lockedId = b.id;
+        setInspectBlock(b, ev);
+      } else {
+        lockedId = null;
+        setInspectBlock(null);
+      }
+    }, { signal });
+    renderer.domElement.addEventListener('pointerleave', () => {
+      if (!lockedId) setInspectBlock(null);
+    }, { signal });
+  }
+
   viewsEl.addEventListener('click', (ev) => {
     const btn = ev.target.closest('button');
     if (!btn) return;
@@ -2127,7 +2276,7 @@ export function mountQwenStage({
     if (camMoving || moved || dirty) {
       renderer.render(scene, camera);
       view.place();
-      view.hideUnderUI(['title', 'legend', 'views', 'bar', 'webgl-lost']);
+      view.hideUnderUI(['title', 'legend', 'views', 'bar', 'tensor-tip', 'webgl-lost']);
       deoverlapElidedLabels();
       renderComputationLens();
       dirty = false;

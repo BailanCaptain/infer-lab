@@ -233,7 +233,6 @@ p.sub{color:var(--ink-secondary);font-size:12.6px;line-height:1.58;margin:0 0 10
 #legend h1{display:inline;font-size:12px;margin:0 8px 0 0;color:var(--ink-primary)}
 #legend .k{display:inline-block;width:11px;height:11px;border-radius:2px;border:1px solid var(--hairline-strong);margin:0 4px -1px 8px}
 #legend .leg-rule{font-size:11px;color:var(--ink-tertiary);margin-right:8px}
-.tok-strip{display:none!important}
 .tok-badge{position:absolute;display:none;transform:translate(-50%,-100%);font:600 10.6px/1.2 var(--sans);color:var(--ink-primary);background:var(--bg-elevated);border:1px solid var(--hairline-strong);border-radius:4px;padding:2px 6px;text-align:center;z-index:5;white-space:nowrap}
 .tok-badge i{display:block;font:600 9.2px/1.15 var(--mono);color:var(--ink-tertiary);font-style:normal}
 .tok-badge.active{border-color:var(--signal);border-width:1.5px;background:var(--bg-elevated);color:var(--signal)}
@@ -250,6 +249,13 @@ p.sub{color:var(--ink-secondary);font-size:12.6px;line-height:1.58;margin:0 0 10
 .dot-formula .sw.row{width:22px;height:8px}
 .dot-formula .sw.col{width:8px;height:16px}
 .dot-formula .sw.sq{width:11px;height:11px}
+#tensor-tip{position:absolute;z-index:12;pointer-events:none;max-width:280px;background:color-mix(in srgb,var(--bg-elevated) 96%,transparent);backdrop-filter:blur(8px);border:1px solid var(--hairline-strong);border-left:2.5px solid var(--signal);border-radius:6px;padding:7px 10px;color:var(--ink-primary);font:11.5px/1.42 var(--sans);box-shadow:0 8px 22px rgba(17,19,21,.14)}
+#tensor-tip[hidden]{display:none}
+#tensor-tip .tt-h{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#tensor-tip .tt-role{font:600 10px/1.2 var(--sans);color:var(--ink-secondary);background:var(--bg-recess);border:1px solid var(--hairline);border-radius:3px;padding:1px 5px;white-space:nowrap}
+#tensor-tip .tt-shape{font:600 11.2px/1.35 var(--mono);color:var(--signal);margin-top:3px}
+#tensor-tip .tt-meta{font:500 10.6px/1.35 var(--mono);color:var(--ink-secondary);margin-top:2px}
+#tensor-tip .tt-note{font:10.6px/1.35 var(--sans);color:var(--ink-tertiary);margin-top:2px}
 #webgl-lost{position:absolute;inset:0;display:grid;place-items:center;background:color-mix(in srgb,var(--bg-canvas) 94%,transparent);z-index:20}
 #webgl-lost[hidden]{display:none}
 .lost-box{max-width:340px;background:var(--bg-elevated);border:1px solid var(--hairline-strong);border-radius:8px;padding:18px 20px;text-align:center;color:var(--ink-primary)}
@@ -302,6 +308,10 @@ svg text.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
 #inspector .ins-title{font-weight:650;color:var(--arch-ink)}
 #inspector .ins-shape{font-family:var(--mono);font-size:11.2px;color:var(--arch-ink-2);font-weight:600}
 #inspector .ins-detail{color:var(--arch-ink-2);font-size:11.8px}
+#inspector .ins-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex:none}
+#inspector .ins-jump{background:var(--signal);border-color:var(--signal);color:#fff;font-weight:600}
+#inspector .ins-jump:hover{filter:brightness(1.06);background:var(--signal);border-color:var(--signal);color:#fff}
+#inspector .ins-jump[hidden]{display:none}
 #inspector .ins-src{font-family:var(--mono);font-size:10.8px;color:var(--arch-muted);white-space:nowrap}
 @media(max-width:900px){#shell{padding:12px 10px 92px}#page svg{width:1360px;max-width:none}}
 @media(max-width:720px){#shell{padding:10px 10px 110px}.arch-header{padding:10px 12px 9px;margin-bottom:10px}.arch-top-row{gap:8px}.arch-title-group h1{font-size:16px;line-height:1.25}.arch-title-group p{font-size:11.5px}.arch-metrics{gap:5px;margin-top:8px}.metric-chip{padding:5px 8px}.arch-ctrl-sep{display:none}#inspector:not(.has-selection){display:none}#inspector{left:10px;right:10px;bottom:12px;padding:8px 12px;gap:6px;font-size:11.8px}}
@@ -590,7 +600,9 @@ export async function mountQwenExperience(host, opts = {}) {
     activeArch = renderQwenArch(archHost, {
       variant,
       theme: currentTheme,
+      siteMode,
       onVariantChange: (v) => applyVariantSwitch(v, { notify: true }),
+      onNavigate: opts.onNavigate,
     });
     queueMicrotask(notifyReady);
   }

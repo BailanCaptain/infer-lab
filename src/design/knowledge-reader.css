@@ -8,8 +8,8 @@
 .knowledge-reader {
   --reader-header-height: var(--header-height, 44px);
   --reader-gutter: 24px;
-  --reader-spread-width: calc(var(--wiki-measure, 1080px) + 268px);
-  --reader-directory-size: clamp(196px, var(--reader-directory-width, 224px), min(320px, 24vw));
+  --reader-spread-width: calc(var(--wiki-article-measure, 1080px) + var(--wiki-rail-total, 268px));
+  --reader-directory-size: clamp(196px, var(--reader-directory-width, 240px), min(320px, 24vw));
   --reader-assistant-size: clamp(340px, var(--reader-assistant-width, 420px), min(640px, calc(100% - 320px)));
   --wiki-panel-width: var(--reader-assistant-size);
   min-height: 100vh;
@@ -49,7 +49,7 @@
 /* ---------- 3-State Adaptive Folio Shell ---------- */
 .wiki-shell {
   display: grid;
-  grid-template-columns: var(--reader-directory-size, 224px) minmax(0, 1fr);
+  grid-template-columns: var(--reader-directory-size, 240px) minmax(0, 1fr);
   min-height: calc(100vh - var(--reader-header-height, 44px));
   background: var(--color-canvas);
 }
@@ -219,6 +219,156 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+}
+/* Slim 5px custom scrollbars on reader rails & inspector panes (Chromium/Safari WebKit + Firefox fallback) */
+@supports not selector(::-webkit-scrollbar) {
+  :is(
+    .reader-directory,
+    .reader-directory-body,
+    .wiki-toc,
+    .wiki-margin-rail,
+    .wiki-dock-stage-body,
+    .wiki-panel,
+    .w-scroll
+  ) {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-line-strong) transparent;
+  }
+}
+:is(
+  .reader-directory,
+  .reader-directory-body,
+  .wiki-toc,
+  .wiki-margin-rail,
+  .wiki-dock-stage-body,
+  .wiki-panel,
+  .w-scroll
+)::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+:is(
+  .reader-directory,
+  .reader-directory-body,
+  .wiki-toc,
+  .wiki-margin-rail,
+  .wiki-dock-stage-body,
+  .wiki-panel,
+  .w-scroll
+)::-webkit-scrollbar-track {
+  background: transparent;
+}
+:is(
+  .reader-directory,
+  .reader-directory-body,
+  .wiki-toc,
+  .wiki-margin-rail,
+  .wiki-dock-stage-body,
+  .wiki-panel,
+  .w-scroll
+)::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--color-ink) 18%, transparent);
+  border-radius: 4px;
+}
+:is(
+  .reader-directory,
+  .reader-directory-body,
+  .wiki-toc,
+  .wiki-margin-rail,
+  .wiki-dock-stage-body,
+  .wiki-panel,
+  .w-scroll
+)::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--color-ink) 34%, transparent);
+}
+/* ---------- Widescreen (2K / 4K) Flush-Left Sidebar, Centered Spread & Dock Scaling ---------- */
+@media (min-width: 1720px) {
+  .knowledge-reader {
+    --reader-gutter: 32px;
+    --reader-directory-size: clamp(220px, var(--reader-directory-width, 284px), min(380px, 24vw));
+    --reader-assistant-size: clamp(
+      360px,
+      var(--reader-assistant-width, 460px),
+      min(700px, calc(100% - 360px))
+    );
+  }
+  .knowledge-reader:has(.wiki-shell) {
+    --reader-assistant-size: clamp(
+      360px,
+      var(--reader-assistant-width, 460px),
+      min(700px, calc(100% - var(--reader-directory-size) - 600px))
+    );
+  }
+  .wiki-shell.is-docked {
+    grid-template-columns: 44px 580px minmax(0, 1fr);
+    & .wiki-main {
+      max-width: 580px;
+      padding: 12px 26px 68px;
+    }
+    & .wiki-article-head h1 {
+      font-size: 30px;
+    }
+    & .wiki-body {
+      font-size: 16.5px;
+      line-height: 1.78;
+    }
+  }
+  .wiki-dock-topbar {
+    height: 42px;
+    padding: 0 16px;
+  }
+  :is(.wiki-dock-tab, .wiki-dock-close-btn) {
+    height: 30px;
+    padding: 0 10px;
+    font-size: 13px;
+  }
+  .wiki-dock-tab-kind {
+    font-size: 11px;
+  }
+}
+@media (min-width: 2200px) {
+  .knowledge-reader {
+    --reader-gutter: 40px;
+    --reader-directory-size: clamp(240px, var(--reader-directory-width, 320px), min(420px, 24vw));
+    --reader-assistant-size: clamp(
+      380px,
+      var(--reader-assistant-width, 500px),
+      min(760px, calc(100% - 400px))
+    );
+  }
+  .knowledge-reader:has(.wiki-shell) {
+    --reader-assistant-size: clamp(
+      380px,
+      var(--reader-assistant-width, 500px),
+      min(760px, calc(100% - var(--reader-directory-size) - 660px))
+    );
+  }
+  .wiki-shell.is-docked {
+    grid-template-columns: 44px 640px minmax(0, 1fr);
+    & .wiki-main {
+      max-width: 640px;
+      padding: 14px 30px 72px;
+    }
+    & .wiki-article-head h1 {
+      font-size: 32px;
+    }
+    & .wiki-body {
+      font-size: 17.5px;
+      line-height: 1.8;
+    }
+  }
+  .wiki-dock-topbar {
+    height: 46px;
+    padding: 0 18px;
+  }
+  :is(.wiki-dock-tab, .wiki-dock-close-btn) {
+    height: 32px;
+    padding: 0 12px;
+    font-size: 14px;
+  }
+  .wiki-dock-tab-kind {
+    font-size: 11.5px;
+  }
 }
 /* ---------- Column Resize Handles & Responsive Stack ---------- */
 .reader-resize-handle {

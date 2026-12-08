@@ -34,23 +34,23 @@ const SITE_STEP_ALIAS = { mix_ffn: 'mix_attn', collapse_ffn: 'collapse_attn', wr
 function buildChapterMarkup(cfg, built) {
   const box = (t, row, n, comp) =>
     `<div class="box" data-row="${row}" data-n="${n}" data-comp="${comp}">${t}</div>`;
-  const pair = (a, b) => `<div class="pair">${a}<span class="or">或</span>${b}</div>`;
-  const arr = '<span class="arr">→</span>';
-  const mrow = (lab, ...bs) => `<div class="mrow"><span class="mlab">${lab}</span>${bs.join(arr)}</div>`;
+  const pair = (a, b) => `<div class="pair">${a}${b}</div>`;
+  const arr = '<span class="arr" aria-hidden="true">→</span>';
+  const mrow = (cls, lab, ...bs) => `<div class="mrow ${cls}"><span class="mlab">${lab}</span>${bs.join(arr)}</div>`;
   const mapHtml =
     `<div id="map"><div class="mh"><b>ARCHITECTURE MAP · 本章地图</b><span>40 段实算 · 点击直达</span></div>` +
-    mrow('输入', box('词 → 编号', 'col:text', 3, 'embed'), box('查词表', 'col:embed', 4, 'embed'), box('复制成 4 路', 'col:expand', 5, 'resid')) +
-    `<div class="mlayer"><div class="top"><b>每一层 × ${cfg.num_hidden_layers}</b>三种层：${[
-      [8, 'KDA + 稠密 ×3'],
-      [26, 'MLA + MoE ×11'],
-      [20, 'KDA + MoE ×31'],
+    mrow('mrow-in', '输入', box('词→编号', 'col:text', 3, 'embed'), box('查词表', 'col:embed', 4, 'embed'), box('复制成 4 路', 'col:expand', 5, 'resid')) +
+    `<div class="mlayer"><div class="top"><b>每一层 × ${cfg.num_hidden_layers}</b><div class="kinds">${[
+      [8, 'KDA+稠密 ×3'],
+      [26, 'MLA+MoE ×11'],
+      [20, 'KDA+MoE ×31'],
     ]
       .map(([n, t]) => `<span class="kind" data-n="${n}">${t}</span>`)
-      .join('')}</div>` +
-    mrow('上半层', box('合成 1 路', 'mhc', 9, 'resid'), box('RMSNorm', 'norm', 10, 'norm'), pair(box('KDA', 'attn-kda', 11, 'kda'), box('MLA', 'attn-attn', 28, 'attn')), box('写回 4 路', 'write', 16, 'resid')) +
-    mrow('下半层', box('合成 1 路', 'mhc2', 17, 'resid'), box('RMSNorm', 'norm2', 17, 'norm'), pair(box('稠密', 'ffn-dense', 18, 'dense'), box('MoE', 'ffn-expert', 22, 'expert')), box('写回 4 路', 'write2', 19, 'resid')) +
+      .join('')}</div></div>` +
+    mrow('mrow-layer', '上半层', box('合成 1 路', 'mhc', 9, 'resid'), box('RMSNorm', 'norm', 10, 'norm'), pair(box('KDA', 'attn-kda', 11, 'kda'), box('MLA', 'attn-attn', 28, 'attn')), box('写回 4 路', 'write', 16, 'resid')) +
+    mrow('mrow-layer', '下半层', box('合成 1 路', 'mhc2', 17, 'resid'), box('RMSNorm', 'norm2', 17, 'norm'), pair(box('稠密', 'ffn-dense', 18, 'dense'), box('MoE', 'ffn-expert', 22, 'expert')), box('写回 4 路', 'write2', 19, 'resid')) +
     `</div>` +
-    mrow('输出', box('4 路取平均', 'col:hc_head', 34, 'resid'), box('RMSNorm', 'col:norm', 34, 'norm'), box('输出头', 'col:lm_head', 36, 'embed'), box('选词', 'col:pick', 37, 'embed')) +
+    mrow('mrow-out', '输出', box('4 路取平均', 'col:hc_head', 34, 'resid'), box('RMSNorm', 'col:norm', 34, 'norm'), box('输出头', 'col:lm_head', 36, 'embed'), box('选词', 'col:pick', 37, 'embed')) +
     `</div>`;
 
   let html =
@@ -114,7 +114,7 @@ function mountPlayView({ host, rootEl, cfg, theme, params, baseUrl, onReady }) {
     return `<svg viewBox="0 0 ${p.w + 8} ${p.h + 8}" width="${Math.round((p.w + 8) * k)}" role="img">${p.svg}</svg>`;
   };
 
-  rootEl.innerHTML = '<div id="app"><div id="left"><div id="scroll"></div><div id="bar"></div></div><div id="right"><div id="stage"></div></div></div>';
+  rootEl.innerHTML = '<div id="app"><div id="left"><div id="scroll"></div></div><div id="right"><div id="stage"></div><div id="bar"></div></div></div>';
   const $ = (sel) => rootEl.querySelector(sel);
   const $$ = (sel) => rootEl.querySelectorAll(sel);
   const scroll = $('#scroll');

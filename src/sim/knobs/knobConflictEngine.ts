@@ -1741,7 +1741,7 @@ function evaluateSleepAndMemoryRules(state: EngineEvalState): void {
       sources: [
         `vllm-ascend@${VA030}:vllm_ascend/worker/worker.py#L279-L299`,
         `vllm-ascend@${VA030}:vllm_ascend/ascend_config.py#L615`,
-        `infer-lab@${MEASURED_DOC_COMMIT}:docs/benchmarks/2026-11-23-ascend-910b3-measured-evidence.md#L50`,
+        `infra-lab@${MEASURED_DOC_COMMIT}:docs/benchmarks/2026-11-23-ascend-910b3-measured-evidence.md#L50`,
       ],
       evidenceLevel: "M",
       fixAction: {
@@ -2456,7 +2456,7 @@ function evaluateRuntimeAndEnvTraps(state: EngineEvalState): void {
         `vllm@${V030}:vllm/envs.py#L834`,
         `vllm-ascend@${VA030}:vllm_ascend/worker/worker.py#L762-L772`,
         `vllm-ascend@${VA030}:vllm_ascend/compilation/acl_graph.py#L275-L282`,
-        `infer-lab@${MEASURED_DOC_COMMIT}:docs/benchmarks/2026-11-23-ascend-910b3-measured-evidence.md#L49`,
+        `infra-lab@${MEASURED_DOC_COMMIT}:docs/benchmarks/2026-11-23-ascend-910b3-measured-evidence.md#L49`,
       ],
       evidenceLevel: "M",
       fixAction: {
@@ -3906,7 +3906,7 @@ function evaluateConfigPreconditionsAndSynergies(state: EngineEvalState): void {
         `vllm-ascend@${VA030}:vllm_ascend/compilation/graph_fusion_pass_manager.py#L58-L63`,
         `vllm-ascend@${VA030}:vllm_ascend/compilation/passes/norm_quant_fusion_pass.py#L349-L386`,
         `vllm-ascend@${VAMAIN}:vllm_ascend/compilation/passes/norm_quant_fusion_pass.py#L413-L457`,
-        `infer-lab@${MEASURED_DOC_COMMIT}:docs/benchmarks/2026-11-23-ascend-910b3-measured-evidence.md#L19`,
+        `infra-lab@${MEASURED_DOC_COMMIT}:docs/benchmarks/2026-11-23-ascend-910b3-measured-evidence.md#L19`,
       ],
       evidenceLevel: "M",
     });
@@ -3930,7 +3930,7 @@ function evaluateConfigPreconditionsAndSynergies(state: EngineEvalState): void {
       affectedKnobIds: ["cfg_weight_nz_mode", "env_pytorch_npu_alloc_conf"],
       sources: [
         `vllm-ascend@${VA030}:vllm_ascend/worker/worker.py#L279-L299`,
-        `infer-lab@${MEASURED_DOC_COMMIT}:docs/benchmarks/2026-11-23-ascend-910b3-measured-evidence.md#L50`,
+        `infra-lab@${MEASURED_DOC_COMMIT}:docs/benchmarks/2026-11-23-ascend-910b3-measured-evidence.md#L50`,
       ],
       evidenceLevel: "M",
     });

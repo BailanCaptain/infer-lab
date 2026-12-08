@@ -1,4 +1,4 @@
-# infer-lab 总体架构与演进基线（大模型推理可视化实验室 · vLLM-Ascend 主线）
+# infra-lab 总体架构与演进基线（大模型推理可视化实验室 · vLLM-Ascend 主线）
 
 ## 一、当前产品形态（Stage 3 正式基线）
 

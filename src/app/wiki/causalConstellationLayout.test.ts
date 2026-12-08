@@ -72,34 +72,42 @@ describe("Force-Directed Knowledge Galaxy Layout Engine (causalConstellationLayo
     }
     expect(minPairDist).toBeGreaterThanOrEqual(14);
 
-    // 4. 3-tier stellar sizing obeys super-hub > bridge > satellite hierarchy
+    // 4. 3-Magnitude Star Optics obeys Mag-1 super-hub > Mag-2 bridge > Mag-3 satellite
     const superHubs = layoutA.nodes.filter((n) => n.tier === "super-hub");
     const bridges = layoutA.nodes.filter((n) => n.tier === "bridge");
     const satellites = layoutA.nodes.filter((n) => n.tier === "satellite");
-    expect(superHubs.length).toBeGreaterThanOrEqual(26);
+    expect(superHubs.length).toBeGreaterThanOrEqual(30);
+    // Every single one of the 6 constellations must shine with >= 3 Mag-1 Alpha Anchor stars
+    for (const sec of layoutA.sectors) {
+      const sectorAlphas = superHubs.filter((n) => n.sectorId === sec.spec.id);
+      expect(sectorAlphas.length, `sector ${sec.spec.id} alpha anchors`).toBeGreaterThanOrEqual(3);
+    }
     expect(bridges.length).toBeGreaterThan(10);
     expect(satellites.length).toBeGreaterThan(10);
     for (const n of superHubs) {
       expect(n.r).toBeGreaterThanOrEqual(6.5);
-      expect(n.r).toBeLessThanOrEqual(10.5);
+      expect(n.r).toBeLessThanOrEqual(9.1);
     }
     for (const n of bridges) {
-      expect(n.r).toBeGreaterThanOrEqual(4.2);
-      expect(n.r).toBeLessThanOrEqual(6.0);
+      expect(n.r).toBeGreaterThanOrEqual(3.6);
+      expect(n.r).toBeLessThanOrEqual(5.5);
     }
     for (const n of satellites) {
-      expect(n.r).toBeGreaterThanOrEqual(2.6);
-      expect(n.r).toBeLessThanOrEqual(3.8);
+      expect(n.r).toBeGreaterThanOrEqual(1.9);
+      expect(n.r).toBeLessThanOrEqual(2.6);
     }
 
-    // 5. Hub-centrality correlation: high-degree super-hubs sit closer to the galaxy core than satellites
+    // 5. Galactic ring stratification: Mag-1 Core-26 Alpha stars sit on the luminous inner rim while Mag-3 dust satellites orbit outer halos
     const avgDistToCenter = (xs: typeof layoutA.nodes) =>
       xs.reduce((acc, n) => acc + Math.hypot(n.x - CONSTELLATION_CX, n.y - CONSTELLATION_CY), 0) /
       Math.max(1, xs.length);
-    const topHubs = [...layoutA.nodes].sort((a, b) => b.degree - a.degree).slice(0, 24);
-    const lowDegSatellites = [...layoutA.nodes].sort((a, b) => a.degree - b.degree).slice(0, 60);
-    expect(avgDistToCenter(topHubs)).toBeLessThan(avgDistToCenter(lowDegSatellites));
     expect(avgDistToCenter(superHubs)).toBeLessThan(avgDistToCenter(satellites));
+
+    // 5b. Sparse constellation skeleton (kills the 1,034-edge cobweb) + Core-26 main-sequence trajectory
+    expect(layoutA.skeletonEdgeIndices.length).toBeGreaterThan(40);
+    expect(layoutA.skeletonEdgeIndices.length).toBeLessThanOrEqual(115);
+    expect(layoutA.coreTrajectoryPath.length).toBeGreaterThan(40);
+    expect(layoutA.coreTrajectoryPath).not.toContain("NaN");
 
     // 6. Nebula cloud centroids & radii are finite and grounded inside canvas
     for (const sec of layoutA.sectors) {

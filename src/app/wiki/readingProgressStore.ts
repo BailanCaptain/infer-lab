@@ -2,8 +2,10 @@ import { useSyncExternalStore } from "react";
 import { type RegistryEntry, resolveCanonicalPageId } from "../../content/wiki/schema";
 import { CORE_26_SET } from "../../content/wiki/toc";
 
-export const READING_PROGRESS_STORAGE_KEY = "infer-lab:wiki-read:v1";
-export const LAST_READ_STORAGE_KEY = "infer-lab:wiki-last-read:v1";
+export const READING_PROGRESS_STORAGE_KEY = "infra-lab:wiki-read:v1";
+const LEGACY_READING_PROGRESS_STORAGE_KEY = "infer-lab:wiki-read:v1";
+export const LAST_READ_STORAGE_KEY = "infra-lab:wiki-last-read:v1";
+const LEGACY_LAST_READ_STORAGE_KEY = "infer-lab:wiki-last-read:v1";
 
 /** 首页第 01 篇开门入口页 id（放于轻量 store 模块，避免 SiteNav 静态拖入 BookDirectory 与全景 SVG） */
 export const FIRST_PAGE_ID = "request-overview";
@@ -43,7 +45,9 @@ function parseStoredRaw(raw: string | null): Set<string> {
 function tryReadStoredIds(storage: ReadingProgressStorageLike | null): Set<string> | null {
   if (!storage) return null;
   try {
-    return parseStoredRaw(storage.getItem(READING_PROGRESS_STORAGE_KEY));
+    return parseStoredRaw(
+      storage.getItem(READING_PROGRESS_STORAGE_KEY) ?? storage.getItem(LEGACY_READING_PROGRESS_STORAGE_KEY),
+    );
   } catch {
     return null;
   }
@@ -281,7 +285,7 @@ export interface LastReadPageStore {
 function tryReadLastReadId(storage: ReadingProgressStorageLike | null): string | null | undefined {
   if (!storage) return undefined;
   try {
-    const raw = storage.getItem(LAST_READ_STORAGE_KEY);
+    const raw = storage.getItem(LAST_READ_STORAGE_KEY) ?? storage.getItem(LEGACY_LAST_READ_STORAGE_KEY);
     if (!raw) return null;
     const trimmed = raw.trim();
     return trimmed.length > 0 ? trimmed : null;
@@ -294,8 +298,12 @@ function writeLastReadId(storage: ReadingProgressStorageLike | null, id: string 
   if (!storage) return false;
   try {
     if (id === null) {
-      if (typeof storage.removeItem === "function") storage.removeItem(LAST_READ_STORAGE_KEY);
-      else storage.setItem(LAST_READ_STORAGE_KEY, "");
+      if (typeof storage.removeItem === "function") {
+        storage.removeItem(LAST_READ_STORAGE_KEY);
+        storage.removeItem(LEGACY_LAST_READ_STORAGE_KEY);
+      } else {
+        storage.setItem(LAST_READ_STORAGE_KEY, "");
+      }
     } else {
       storage.setItem(LAST_READ_STORAGE_KEY, id);
     }

@@ -1,11 +1,46 @@
 import { pageShortTitle } from "../../content/wiki/param-display";
 import type { RegistryEntry, TocPartId, WikiGraphEdge } from "../../content/wiki/schema";
-import { CORE_26_SET, type TocPart } from "../../content/wiki/toc";
+import { CORE_26_IDS, CORE_26_SET, type TocPart } from "../../content/wiki/toc";
 
-export const CONSTELLATION_W = 1280;
-export const CONSTELLATION_H = 760;
-export const CONSTELLATION_CX = 640;
-export const CONSTELLATION_CY = 380;
+export const CONSTELLATION_W = 1680;
+export const CONSTELLATION_H = 960;
+export const CONSTELLATION_CX = 840;
+export const CONSTELLATION_CY = 480;
+/** Maximum distance for resting Core-26 trajectory arcs (prevents 750px straight cross-center chords). */
+export const CORE_26_TRAJECTORY_MAX_DIST = 380;
+
+/**
+ * Explicit zero-truncation semantic callsigns for every Core-26 star (exact order of CORE_26_IDS).
+ * Used by Core26OrbitalStage and concise galaxy star labels — zero mid-word slicing, zero "...".
+ */
+export const CORE_26_ORBITAL_LABELS: Readonly<Record<string, string>> = {
+  "request-overview": "穿过模型全景",
+  "ascend-model-onboarding": "新模型上线",
+  "hf-model-anatomy": "HF 目录配置",
+  quantization: "W8A8 量化",
+  "ascend-env-and-serve": "容器起服清单",
+  token: "Token 与分词",
+  "attention-qkv": "Attention QKV",
+  gqa: "GQA",
+  prefill: "Prefill & Decode",
+  "kv-cache": "KV Cache",
+  "continuous-batching": "Continuous Batch",
+  "paged-attention": "PagedAttention",
+  "chunked-prefill": "Chunked Prefill",
+  "roofline-and-metrics": "Roofline 判读",
+  "hardware-devices": "昇腾硬件体系",
+  "ai-core": "AI Core",
+  "ascend-flash-attention": "FlashAttention",
+  "low-precision-formats": "低精度格式",
+  "collective-communication": "HCCL 通信",
+  "tensor-parallel": "Tensor Parallel",
+  "pipeline-parallel": "Pipeline Parallel",
+  "data-parallel": "Data Parallel",
+  "expert-parallel": "Expert Parallel",
+  "npu-worker-lifecycle": "NPUWorker 启动",
+  "kv-cache-memory-profiling": "KV 显存预算",
+  "core-cli-params": "核心 CLI 参数",
+};
 
 export type ConstellationSectorId =
   | "act-1-model"
@@ -33,8 +68,8 @@ export interface ConstellationSectorSpec {
 }
 
 /**
- * 6 organic Nebula Gravity Wells arranged in a balanced golden-ratio / hexagonal
- * celestial field across 1280×760 — no rigid stadium oval perimeter.
+ * 6 balanced Constellation Systems framing a luminous astronomical core across 1680×960.
+ * Wells sit ~18% closer inward than the perimeter so high-cross-degree hubs weave a spiral core.
  */
 export const CONSTELLATION_SECTORS: readonly ConstellationSectorSpec[] = [
   {
@@ -43,11 +78,11 @@ export const CONSTELLATION_SECTORS: readonly ConstellationSectorSpec[] = [
     chipLabel: "第一幕 · 模型",
     title: "第一幕 · 穿过模型",
     partIds: ["models"],
-    wellX: 258,
-    wellY: 224,
+    wellX: 385,
+    wellY: 295,
     labelDirX: -0.78,
     labelDirY: -0.62,
-    colorVar: "var(--color-token)",
+    colorVar: "var(--cosmos-s-model, var(--color-token))",
   },
   {
     id: "act-2-inference",
@@ -55,11 +90,11 @@ export const CONSTELLATION_SECTORS: readonly ConstellationSectorSpec[] = [
     chipLabel: "第二幕 · 推理引擎",
     title: "第二幕 · 推理机制与引擎",
     partIds: ["inference", "execution"],
-    wellX: 584,
-    wellY: 196,
+    wellX: 840,
+    wellY: 255,
     labelDirX: 0.0,
     labelDirY: -1.0,
-    colorVar: "var(--color-kv)",
+    colorVar: "var(--cosmos-s-infer, var(--color-kv))",
   },
   {
     id: "act-3-scale",
@@ -67,11 +102,11 @@ export const CONSTELLATION_SECTORS: readonly ConstellationSectorSpec[] = [
     chipLabel: "第三幕 · 硬件并行",
     title: "第三幕 · 昇腾硬件与并行",
     partIds: ["hardware", "distributed", "disaggregation"],
-    wellX: 902,
-    wellY: 234,
+    wellX: 1285,
+    wellY: 295,
     labelDirX: 0.78,
     labelDirY: -0.62,
-    colorVar: "var(--color-weight)",
+    colorVar: "var(--cosmos-s-scale, var(--color-weight))",
   },
   {
     id: "act-4-production",
@@ -79,11 +114,11 @@ export const CONSTELLATION_SECTORS: readonly ConstellationSectorSpec[] = [
     chipLabel: "第四幕 · 调优排障",
     title: "第四幕 · 上线调优与排障",
     partIds: ["onboarding", "performance"],
-    wellX: 836,
-    wellY: 516,
+    wellX: 1260,
+    wellY: 650,
     labelDirX: 0.45,
     labelDirY: 0.85,
-    colorVar: "var(--color-accent)",
+    colorVar: "var(--cosmos-s-prod, var(--color-accent))",
   },
   {
     id: "pavilion-cases",
@@ -91,11 +126,11 @@ export const CONSTELLATION_SECTORS: readonly ConstellationSectorSpec[] = [
     chipLabel: "实战馆 · 全案",
     title: "实战馆",
     partIds: ["cases", "rfork"],
-    wellX: 548,
-    wellY: 566,
+    wellX: 840,
+    wellY: 695,
     labelDirX: 0.0,
     labelDirY: 1.0,
-    colorVar: "var(--color-comm)",
+    colorVar: "var(--cosmos-s-cases, var(--color-comm))",
   },
   {
     id: "pavilion-reference",
@@ -103,11 +138,11 @@ export const CONSTELLATION_SECTORS: readonly ConstellationSectorSpec[] = [
     chipLabel: "参数参考馆",
     title: "参数与参考馆",
     partIds: ["params", "references"],
-    wellX: 244,
-    wellY: 512,
+    wellX: 405,
+    wellY: 650,
     labelDirX: -0.78,
     labelDirY: 0.62,
-    colorVar: "var(--color-ink-muted)",
+    colorVar: "var(--cosmos-s-ref, var(--color-ink-muted))",
   },
 ] as const;
 
@@ -151,11 +186,22 @@ export interface ConstellationEdge {
   readonly path: string;
 }
 
+export interface FieldDustStar {
+  readonly x: number;
+  readonly y: number;
+  readonly r: number;
+  readonly opacity: number;
+}
+
 export interface ConstellationLayout {
   readonly nodes: readonly ConstellationNode[];
   readonly nodesById: ReadonlyMap<string, ConstellationNode>;
   readonly edges: readonly ConstellationEdge[];
+  /** Sparse primary causal constellation skeleton (~85–110 edges) — zero 1,034-edge hairball. */
   readonly ambientPath: string;
+  readonly skeletonEdgeIndices: readonly number[];
+  /** Luminous Core-26 Main-Sequence Orbital Trajectory (#01 -> ... -> #26). */
+  readonly coreTrajectoryPath: string;
   readonly sectors: readonly ConstellationNebulaCluster[];
 }
 
@@ -172,10 +218,10 @@ export interface SpotlightNeighborhood {
 }
 
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
-const PAD_X = 68;
-const PAD_Y = 66;
+const PAD_X = 78;
+const PAD_Y = 74;
 const SIM_STEPS = 120;
-const MIN_NODE_GAP_FLOOR = 15.2;
+const MIN_NODE_GAP_FLOOR = 16.5;
 
 /** Deterministic FNV-1a hash mapped to [0, 1). Zero Math.random() anywhere. */
 function hashUnit(seed: string): number {
@@ -187,11 +233,22 @@ function hashUnit(seed: string): number {
   return ((h >>> 0) % 100000) / 100000;
 }
 
+/** Deterministic faint magnitude-6 field dust pinpricks across the 1680×960 planetarium dome. */
+export const FIELD_DUST_STARS: readonly FieldDustStar[] = Array.from({ length: 96 }, (_, i) => {
+  const x = Number((28 + hashUnit(`dust:x:${i}`) * (CONSTELLATION_W - 56)).toFixed(1));
+  const y = Number((24 + hashUnit(`dust:y:${i}`) * (CONSTELLATION_H - 48)).toFixed(1));
+  const r = Number((0.65 + hashUnit(`dust:r:${i}`) * 0.95).toFixed(2));
+  const opacity = Number((0.14 + hashUnit(`dust:o:${i}`) * 0.28).toFixed(2));
+  return { x, y, r, opacity };
+});
+
 /**
  * Clean semantic star label with ZERO mid-word ellipsis truncation (`…` / `...`).
  * Uses `pageShortTitle` directly; for dot-qualified parameter names takes the clean leaf identifier.
  */
 export function formatStarLabel(entry: RegistryEntry): string {
+  const orbitalCallsign = CORE_26_ORBITAL_LABELS[entry.id];
+  if (orbitalCallsign) return orbitalCallsign;
   const short = pageShortTitle(entry).trim();
   if (entry.type === "param") {
     const dotIdx = short.lastIndexOf(".");
@@ -218,7 +275,7 @@ export function computeFilamentPath(
   y0: number,
   x1: number,
   y1: number,
-  options?: { readonly trimStart?: number; readonly trimEnd?: number },
+  options?: { readonly trimStart?: number; readonly trimEnd?: number; readonly curvature?: number },
 ): string {
   const dx = x1 - x0;
   const dy = y1 - y0;
@@ -242,7 +299,7 @@ export function computeFilamentPath(
   const ny = ux;
   const toCenterDot = (CONSTELLATION_CX - mx) * nx + (CONSTELLATION_CY - my) * ny;
   const sign = toCenterDot >= 0 ? 1 : -1;
-  const bend = Math.min(44, dist * 0.125) * sign;
+  const bend = Math.min(44, dist * (options?.curvature ?? 0.125)) * sign;
   const cx = mx + nx * bend;
   const cy = my + ny * bend;
 
@@ -255,21 +312,25 @@ function clamp(min: number, max: number, v: number): number {
 
 function computeStarRadiusAndTier(params: {
   isCore: boolean;
+  isSectorAlpha: boolean;
   isParamHub: boolean;
-  isParamLeaf: boolean;
+  isSatelliteType: boolean;
   degree: number;
-  crossSectorDegree: number;
 }): { readonly tier: ConstellationStarTier; readonly r: number } {
-  const { isCore, isParamHub, isParamLeaf, degree, crossSectorDegree } = params;
-  if (isCore || degree >= 16) {
-    const r = clamp(6.5, 10.5, 5.2 + Math.sqrt(Math.max(1, degree)) * 0.88 + (isCore ? 0.65 : 0));
+  const { isCore, isSectorAlpha, isParamHub, isSatelliteType, degree } = params;
+  // Mag-1 Core-26 & Per-Sector Top-3 Alpha Anchor Stars (r = 6.5..9.0px)
+  if (isCore || isSectorAlpha) {
+    const base = isCore ? 6.2 : 6.0;
+    const r = clamp(6.5, isCore ? 9.0 : 8.4, base + Math.sqrt(Math.max(1, degree)) * 0.5);
     return { tier: "super-hub", r: Number(r.toFixed(1)) };
   }
-  if (!isParamLeaf && (isParamHub || degree >= 9 || crossSectorDegree >= 4)) {
-    const r = clamp(4.2, 6.0, 3.4 + Math.sqrt(Math.max(1, degree)) * 0.56);
+  // Mag-2 Mechanism Stars (concept / feature / guide / case / param hubs, r = 3.6..5.4px)
+  if (!isSatelliteType || isParamHub) {
+    const r = clamp(3.6, 5.4, 3.45 + Math.sqrt(Math.max(0, degree)) * 0.42);
     return { tier: "bridge", r: Number(r.toFixed(1)) };
   }
-  const r = clamp(2.6, 3.8, 2.45 + Math.sqrt(Math.max(0, degree)) * 0.34);
+  // Mag-3 Parameter leaves & reference/source/PR satellites (r = 1.9..2.5px)
+  const r = clamp(1.9, 2.5, 1.9 + Math.min(0.6, Math.sqrt(Math.max(0, degree)) * 0.16));
   return { tier: "satellite", r: Number(r.toFixed(1)) };
 }
 
@@ -390,29 +451,67 @@ export function buildConstellationLayout(
     CONSTELLATION_SECTORS.map((s, idx) => [s.id, idx]),
   );
 
+  // Promote top-3 highest-degree hubs in EVERY sector (including 实战馆 & 参数与参考馆) to Mag-1 Alpha Anchor Stars
+  const sectorAlphaIndices = new Set<number>();
+  for (const spec of CONSTELLATION_SECTORS) {
+    const idxs = [...(sectorIndices.get(spec.id) ?? [])];
+    idxs.sort((a, b) => {
+      const pa = pages[a]!;
+      const pb = pages[b]!;
+      const aPrimary = pa.type === "source" || pa.type === "pr" || pa.origin === "chat" ? 0 : 1;
+      const bPrimary = pb.type === "source" || pb.type === "pr" || pb.origin === "chat" ? 0 : 1;
+      if (aPrimary !== bPrimary) return bPrimary - aPrimary;
+      if (degreeArr[a] !== degreeArr[b]) return degreeArr[b]! - degreeArr[a]!;
+      return (pageOrder.get(pa.id) ?? 9999) - (pageOrder.get(pb.id) ?? 9999);
+    });
+    for (const idx of idxs.slice(0, 3)) {
+      sectorAlphaIndices.add(idx);
+    }
+  }
+
   for (let i = 0; i < n; i++) {
     const p = pages[i]!;
     const spec = resolvedSpecs[i]!;
     const isCore = CORE_26_SET.has(p.id);
+    const isSectorAlpha = sectorAlphaIndices.has(i);
     const isParamHub = paramHubIds.has(p.id);
-    const isParamLeaf = p.type === "param" && !isParamHub;
+    const isSatelliteType =
+      (p.type === "param" && !isParamHub) || p.type === "source" || p.type === "pr" || p.origin === "chat";
     const isParam = p.type === "param" || isParamHub;
     const deg = degreeArr[i]!;
     const crossDeg = crossDegreeArr[i]!;
     const { tier, r } = computeStarRadiusAndTier({
       isCore,
+      isSectorAlpha,
       isParamHub,
-      isParamLeaf,
+      isSatelliteType,
       degree: deg,
-      crossSectorDegree: crossDeg,
     });
     isCoreArr[i] = isCore ? 1 : 0;
     isParamArr[i] = isParam ? 1 : 0;
     radiusArr[i] = r;
     tierArr[i] = tier;
     sectorCodeArr[i] = sectorCodeMap.get(spec.id) ?? 0;
-    wellXArr[i] = spec.wellX;
-    wellYArr[i] = spec.wellY;
+
+    // Gentle astronomical inner-ring hubPull (0.18..0.34) for cross-sector bridge hubs eliminates hollow donut hole
+    const toCenterX = CONSTELLATION_CX - spec.wellX;
+    const toCenterY = CONSTELLATION_CY - spec.wellY;
+    const toCenterLen = Math.hypot(toCenterX, toCenterY) || 1;
+    const uxCenter = toCenterX / toCenterLen;
+    const uyCenter = toCenterY / toCenterLen;
+    const bridgePull =
+      tier === "satellite"
+        ? 0
+        : crossDeg >= 2
+          ? clamp(0.18, 0.34, 0.14 + Math.min(8, crossDeg) * 0.025)
+          : tier === "super-hub"
+            ? 0.14
+            : 0.05;
+    const rimShift = tier === "satellite" ? -42 : tier === "super-hub" ? 28 : 0;
+    const targetWellX = spec.wellX + toCenterX * bridgePull + uxCenter * rimShift;
+    const targetWellY = spec.wellY + toCenterY * bridgePull + uyCenter * rimShift;
+    wellXArr[i] = clamp(PAD_X + 40, CONSTELLATION_W - PAD_X - 40, targetWellX);
+    wellYArr[i] = clamp(PAD_Y + 34, CONSTELLATION_H - PAD_Y - 34, targetWellY);
   }
 
   // Deterministic Vogel spiral initialization per nebula (Core/Super-Hubs innermost, satellites fanned out)
@@ -434,18 +533,24 @@ export function buildConstellationLayout(
     for (let k = 0; k < list.length; k++) {
       const idx = list[k]!;
       const p = pages[idx]!;
-      const angle = baseAngle + k * GOLDEN_ANGLE + (hashUnit(`${p.id}:ang`) - 0.5) * 0.25;
-      const dist = k === 0 ? 10 : 18 + Math.sqrt(k) * 24.5;
-      // High-degree cross-sector hubs start subtly nudged toward the galactic center
-      const hubPull = clamp(0, 0.34, crossDegreeArr[idx]! * 0.032 + (isCoreArr[idx] ? 0.08 : 0));
-      const sx = spec.wellX + (CONSTELLATION_CX - spec.wellX) * hubPull + Math.cos(angle) * dist;
-      const sy = spec.wellY + (CONSTELLATION_CY - spec.wellY) * hubPull + Math.sin(angle) * dist * 0.84;
+      const angle = baseAngle + k * GOLDEN_ANGLE + (hashUnit(`${p.id}:ang`) - 0.5) * 0.28;
+      const tier = tierArr[idx]!;
+      const dist =
+        tier === "super-hub"
+          ? k === 0
+            ? 14
+            : 26 + Math.sqrt(k) * 32
+          : tier === "bridge"
+            ? 42 + Math.sqrt(k) * 31
+            : 74 + Math.sqrt(k) * 28;
+      const sx = wellXArr[idx]! + Math.cos(angle) * dist * 1.12;
+      const sy = wellYArr[idx]! + Math.sin(angle) * dist * 0.76;
       px[idx] = clamp(PAD_X, CONSTELLATION_W - PAD_X, sx);
       py[idx] = clamp(PAD_Y, CONSTELLATION_H - PAD_Y, sy);
     }
   }
 
-  // Flatten edge arrays for zero-GC inner simulation loop
+  // Flatten edge arrays for zero-GC inner simulation loop (gentle cross-sector springs prevent central clumping)
   const edgeCount = dedupEdges.length;
   const edgeU = new Int32Array(edgeCount);
   const edgeV = new Int32Array(edgeCount);
@@ -457,20 +562,20 @@ export function buildConstellationLayout(
     edgeV[e] = item.v;
     const isConflictOrAlt = item.kind === "conflicts-with" || item.kind === "alternative-to";
     if (item.sameSector) {
-      edgeK[e] = isConflictOrAlt ? 0.008 : 0.0155;
-      edgeRest[e] = isConflictOrAlt ? 76 : 54;
+      edgeK[e] = isConflictOrAlt ? 0.007 : 0.015;
+      edgeRest[e] = isConflictOrAlt ? 96 : 68;
     } else {
-      edgeK[e] = isConflictOrAlt ? 0.0028 : 0.0046;
-      edgeRest[e] = isConflictOrAlt ? 148 : 132;
+      edgeK[e] = isConflictOrAlt ? 0.0009 : 0.0014;
+      edgeRest[e] = isConflictOrAlt ? 290 : 250;
     }
   }
 
-  // Multi-body force-directed solver with simulated annealing over 120 steps (~10ms cold)
+  // Multi-body force-directed solver with simulated annealing over 120 steps (~12ms cold)
   for (let step = 0; step < SIM_STEPS; step++) {
     const progress = step / SIM_STEPS;
     const temp = 1 - progress;
     const alpha = 0.08 + 0.92 * temp * temp;
-    const maxStepDisp = 4.5 + 22 * alpha;
+    const maxStepDisp = 5 + 24 * alpha;
 
     fx.fill(0);
     fy.fill(0);
@@ -485,7 +590,7 @@ export function buildConstellationLayout(
       for (let j = i + 1; j < n; j++) {
         let dx = px[j]! - xi;
         const sameSec = secI === sectorCodeArr[j]!;
-        const cutoff = sameSec ? 210 : 155;
+        const cutoff = sameSec ? 250 : 225;
         if (dx > cutoff || dx < -cutoff) continue;
         let dy = py[j]! - yi;
         if (dy > cutoff || dy < -cutoff) continue;
@@ -500,17 +605,19 @@ export function buildConstellationLayout(
         const d = Math.sqrt(d2);
         const invD = 1 / d;
 
-        // Coulomb inverse-square repulsion (slightly stronger across nebula boundaries to keep clouds distinct)
-        const kRep = sameSec ? 1320 : 1580;
-        let force = kRep / (d2 > 95 ? d2 : 95);
+        // Stronger cross-constellation repulsion preserves crisp dark interstellar lanes
+        const kRep = sameSec ? 1680 : 2550;
+        let force = kRep / (d2 > 110 ? d2 : 110);
 
-        // Short-range steric separation prevents any overlapping or crowded star pairs
+        // Short-range steric separation keeps Core-26 Alpha stars breathable & zero overlap
         const minSep =
           coreI && isCoreArr[j]!
-            ? Math.max(30, ri + radiusArr[j]! + 15)
-            : Math.max(19, ri + radiusArr[j]! + 10.5);
+            ? Math.max(46, ri + radiusArr[j]! + 26)
+            : coreI || isCoreArr[j]!
+              ? Math.max(30, ri + radiusArr[j]! + 15)
+              : Math.max(21, ri + radiusArr[j]! + 11.5);
         if (d < minSep) {
-          force += (minSep - d) * 0.72;
+          force += (minSep - d) * 0.78;
         }
 
         const fScale = force * invD;
@@ -539,26 +646,17 @@ export function buildConstellationLayout(
       fy[v] = fy[v]! - fvy;
     }
 
-    // 3. Organic Nebula Gravity Wells + Hub Galactic Centrality Pull
+    // 3. Dedicated Constellation Gravity Wells (zero central clumping — 6 distinct luminous systems)
     const maxStepDisp2 = maxStepDisp * maxStepDisp;
     for (let i = 0; i < n; i++) {
-      const deg = degreeArr[i]!;
-      const crossDeg = crossDegreeArr[i]!;
-      // Bridges with strong cross-nebula edges feel lighter home-well gravity so they settle on interstellar corridors
-      const wellGravity = clamp(0.011, 0.032, 0.03 - crossDeg * 0.0022 - (isCoreArr[i] ? 0.004 : 0));
+      const tier = tierArr[i]!;
+      const wellGravity = tier === "super-hub" ? 0.044 : tier === "bridge" ? 0.036 : 0.032;
       fx[i] = fx[i]! + (wellXArr[i]! - px[i]!) * wellGravity;
-      fy[i] = fy[i]! + (wellYArr[i]! - py[i]!) * wellGravity * 1.12;
-
-      // High-degree super-hubs & Core-26 feel gentle attraction toward the luminous galactic core
-      const hubCentrality = clamp(0, 0.018, Math.max(0, deg - 5) * 0.00075 + (isCoreArr[i] ? 0.0042 : 0));
-      if (hubCentrality > 0) {
-        fx[i] = fx[i]! + (CONSTELLATION_CX - px[i]!) * hubCentrality;
-        fy[i] = fy[i]! + (CONSTELLATION_CY - py[i]!) * hubCentrality;
-      }
+      fy[i] = fy[i]! + (wellYArr[i]! - py[i]!) * wellGravity * 1.16;
 
       // Integrate velocity with damping + annealing clamp
-      const nvx = (vx[i]! + fx[i]! * alpha) * 0.8;
-      const nvy = (vy[i]! + fy[i]! * alpha) * 0.8;
+      const nvx = (vx[i]! + fx[i]! * alpha) * 0.78;
+      const nvy = (vy[i]! + fy[i]! * alpha) * 0.78;
       const speed2 = nvx * nvx + nvy * nvy;
       if (speed2 > maxStepDisp2) {
         const scale = maxStepDisp / Math.sqrt(speed2);
@@ -574,8 +672,8 @@ export function buildConstellationLayout(
     }
   }
 
-  // Exact deterministic minimum-separation polish (guarantees minDist >= 15px across all N=206 stars)
-  for (let pass = 0; pass < 22; pass++) {
+  // Exact deterministic minimum-separation polish (guarantees minDist >= 16px across all N=206 stars)
+  for (let pass = 0; pass < 24; pass++) {
     let anyOverlap = false;
     for (let i = 0; i < n; i++) {
       for (let j = i + 1; j < n; j++) {
@@ -584,7 +682,7 @@ export function buildConstellationLayout(
         let d2 = dx * dx + dy * dy;
         const minDist = Math.max(
           MIN_NODE_GAP_FLOOR,
-          radiusArr[i]! + radiusArr[j]! + (isCoreArr[i] && isCoreArr[j] ? 10 : 7.5),
+          radiusArr[i]! + radiusArr[j]! + (isCoreArr[i] && isCoreArr[j] ? 18 : 9),
         );
         if (d2 >= minDist * minDist) continue;
         anyOverlap = true;
@@ -597,10 +695,10 @@ export function buildConstellationLayout(
         const push = (minDist - d) * 0.52;
         const ux = dx / d;
         const uy = dy / d;
-        px[i] = clamp(54, CONSTELLATION_W - 54, px[i]! - ux * push);
-        py[i] = clamp(50, CONSTELLATION_H - 50, py[i]! - uy * push);
-        px[j] = clamp(54, CONSTELLATION_W - 54, px[j]! + ux * push);
-        py[j] = clamp(50, CONSTELLATION_H - 50, py[j]! + uy * push);
+        px[i] = clamp(60, CONSTELLATION_W - 60, px[i]! - ux * push);
+        py[i] = clamp(54, CONSTELLATION_H - 54, py[i]! - uy * push);
+        px[j] = clamp(60, CONSTELLATION_W - 60, px[j]! + ux * push);
+        py[j] = clamp(54, CONSTELLATION_H - 54, py[j]! + uy * push);
       }
     }
     if (!anyOverlap) break;
@@ -633,9 +731,8 @@ export function buildConstellationLayout(
     nodesById.set(node.id, node);
   }
 
-  // Build curved quadratic Bézier filaments + single batched ambient path
+  // Build curved quadratic Bézier filaments (full graph retained for 1-hop spotlighting)
   const constellationEdges: ConstellationEdge[] = new Array(edgeCount);
-  const ambientSegments: string[] = new Array(edgeCount);
   for (let e = 0; e < edgeCount; e++) {
     const item = dedupEdges[e]!;
     const a = nodes[item.u]!;
@@ -650,8 +747,62 @@ export function buildConstellationLayout(
       sameSector: item.sameSector,
       path,
     };
-    ambientSegments[e] = path;
   }
+
+  // Sparse Primary Constellation Skeleton (~85-110 backbone links total — zero 1,034-edge cobweb)
+  // Pick at most 1 strongest intra-constellation causal link per Mag-1 / Mag-2 star (plus top cross-bridges)
+  const skeletonPicked = new Set<number>();
+  const bestIntraByNode = new Int32Array(n).fill(-1);
+  const bestIntraScore = new Float64Array(n).fill(-1);
+  for (let e = 0; e < edgeCount; e++) {
+    const item = dedupEdges[e]!;
+    if (!item.sameSector || item.kind === "conflicts-with" || item.kind === "alternative-to") continue;
+    const u = item.u;
+    const v = item.v;
+    const uTier = tierArr[u]!;
+    const vTier = tierArr[v]!;
+    // Skip satellite-to-satellite clutter; attach satellites only to Core/bridge hubs if needed
+    if (uTier === "satellite" && vTier === "satellite") continue;
+    const dist = Math.hypot(px[v]! - px[u]!, py[v]! - py[u]!);
+    const score =
+      (isCoreArr[v] ? 40 : 0) +
+      (isCoreArr[u] ? 24 : 0) +
+      (vTier === "bridge" ? 14 : 0) +
+      Math.min(20, degreeArr[v]!) -
+      dist * 0.08;
+    if (score > bestIntraScore[u]!) {
+      bestIntraScore[u] = score;
+      bestIntraByNode[u] = e;
+    }
+  }
+
+  const skeletonCandidates: Array<{ readonly edgeIdx: number; readonly priority: number }> = [];
+  for (let i = 0; i < n; i++) {
+    const eIdx = bestIntraByNode[i]!;
+    if (eIdx < 0 || skeletonPicked.has(eIdx)) continue;
+    // Prioritize Mag-1 Core-26 and Mag-2 Mechanism stars first; allow high-degree satellites only if budget remains
+    const tierBonus = tierArr[i] === "super-hub" ? 300 : tierArr[i] === "bridge" ? 180 : 40;
+    skeletonPicked.add(eIdx);
+    skeletonCandidates.push({ edgeIdx: eIdx, priority: tierBonus + degreeArr[i]! });
+  }
+  skeletonCandidates.sort((a, b) => b.priority - a.priority);
+  const skeletonEdgeIndices = skeletonCandidates.slice(0, 108).map((c) => c.edgeIdx);
+  const ambientPath = skeletonEdgeIndices.map((idx) => constellationEdges[idx]!.path).join(" ");
+
+  // Luminous Core-26 Local & Adjacent Trajectory (only spans dist <= CORE_26_TRAJECTORY_MAX_DIST — zero 750px chords)
+  const coreNodesOrdered = CORE_26_IDS.map((id) => nodesById.get(id)).filter(
+    (node): node is ConstellationNode => Boolean(node),
+  );
+  const coreTrajectorySegs: string[] = [];
+  for (let i = 0; i < coreNodesOrdered.length - 1; i++) {
+    const a = coreNodesOrdered[i]!;
+    const b = coreNodesOrdered[i + 1]!;
+    if (Math.hypot(b.x - a.x, b.y - a.y) > CORE_26_TRAJECTORY_MAX_DIST) continue;
+    coreTrajectorySegs.push(
+      computeFilamentPath(a.x, a.y, b.x, b.y, { trimStart: a.r + 3, trimEnd: b.r + 3, curvature: 0.14 }),
+    );
+  }
+  const coreTrajectoryPath = coreTrajectorySegs.join(" ");
 
   // Compute organic radial Nebula Cloud centroids & quiet perimeter watermark positions
   const sectors: ConstellationNebulaCluster[] = CONSTELLATION_SECTORS.map((spec) => {
@@ -662,10 +813,10 @@ export function buildConstellationLayout(
         count: 0,
         cx: spec.wellX,
         cy: spec.wellY,
-        rx: 150,
-        ry: 115,
+        rx: 210,
+        ry: 155,
         labelX: spec.wellX,
-        labelY: clamp(32, CONSTELLATION_H - 22, spec.wellY + spec.labelDirY * 120),
+        labelY: clamp(46, CONSTELLATION_H - 34, spec.wellY + spec.labelDirY * 155),
         labelAnchor: spec.labelDirX < -0.2 ? "start" : spec.labelDirX > 0.2 ? "end" : "middle",
       };
     }
@@ -693,21 +844,21 @@ export function buildConstellationLayout(
     }
     const stdX = Math.sqrt(varX / idxs.length);
     const stdY = Math.sqrt(varY / idxs.length);
-    const rx = clamp(128, 255, stdX * 1.95 + 64);
-    const ry = clamp(104, 198, stdY * 1.95 + 56);
+    const rx = clamp(175, 315, stdX * 2.0 + 78);
+    const ry = clamp(130, 235, stdY * 2.0 + 68);
 
     const isTopHalf = spec.labelDirY < 0;
     const labelAnchor: "start" | "middle" | "end" =
       spec.labelDirX < -0.2 ? "start" : spec.labelDirX > 0.55 ? "end" : "middle";
     const labelX =
       labelAnchor === "start"
-        ? clamp(54, 220, cx - rx * 0.52)
+        ? clamp(76, 260, cx - rx * 0.48)
         : labelAnchor === "end"
-          ? clamp(CONSTELLATION_W - 280, CONSTELLATION_W - 84, cx + rx * 0.45)
-          : clamp(220, CONSTELLATION_W - 360, cx);
+          ? clamp(CONSTELLATION_W - 280, CONSTELLATION_W - 76, cx + rx * 0.45)
+          : clamp(320, CONSTELLATION_W - 360, cx);
     const labelY = isTopHalf
-      ? clamp(62, 108, minY - 22)
-      : clamp(CONSTELLATION_H - 94, CONSTELLATION_H - 64, maxY + 26);
+      ? clamp(72, 128, minY - 26)
+      : clamp(CONSTELLATION_H - 104, CONSTELLATION_H - 64, maxY + 30);
 
     return {
       spec,
@@ -726,7 +877,9 @@ export function buildConstellationLayout(
     nodes,
     nodesById,
     edges: constellationEdges,
-    ambientPath: ambientSegments.join(" "),
+    ambientPath,
+    skeletonEdgeIndices,
+    coreTrajectoryPath,
     sectors,
   };
 

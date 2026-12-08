@@ -176,7 +176,7 @@
   --hairline: rgba(17, 19, 21, 0.09);
   --hairline-strong: rgba(17, 19, 21, 0.18);
   --code-wash: rgba(17, 19, 21, 0.045);
-  --bg-header: rgba(247, 246, 242, 0.88);
+  --bg-header: rgba(247, 246, 242, 0.97);
   --bg-backdrop: rgba(17, 19, 21, 0.28);
   --signal-wash: rgba(224, 79, 38, 0.1);
   --inset-elevated: inset 0 1px 0 rgba(255, 255, 255, 0.75);
@@ -263,7 +263,7 @@
   --hairline: rgba(255, 255, 255, 0.085);
   --hairline-strong: rgba(255, 255, 255, 0.16);
   --code-wash: rgba(255, 255, 255, 0.055);
-  --bg-header: rgba(15, 17, 23, 0.86);
+  --bg-header: rgba(15, 17, 23, 0.97);
   --bg-backdrop: rgba(6, 8, 12, 0.62);
   --signal-wash: rgba(255, 104, 66, 0.14);
   --inset-elevated: inset 0 1px 0 rgba(255, 255, 255, 0.08);
@@ -377,6 +377,36 @@
   --scene-dense-soft: #2d2312;
   --scene-embed: #f0b24a;
   --scene-embed-soft: #2d2312;
+}
+
+@media (min-width: 1720px) {
+  :root {
+    --header-height: 50px;
+    --reader-header-height: 50px;
+    --inspector-width: 460px;
+    --text-micro--line-height: 20px;
+    --text-caption--line-height: 22px;
+    --text-label--line-height: 24px;
+    --text-compact--line-height: 26px;
+    --text-body--line-height: 29px;
+    --text-prose--line-height: 34px;
+    --text-lead--line-height: 34px;
+  }
+}
+
+@media (min-width: 2200px) {
+  :root {
+    --header-height: 56px;
+    --reader-header-height: 56px;
+    --inspector-width: 500px;
+    --text-micro--line-height: 22px;
+    --text-caption--line-height: 24px;
+    --text-label--line-height: 26px;
+    --text-compact--line-height: 28px;
+    --text-body--line-height: 32px;
+    --text-prose--line-height: 37px;
+    --text-lead--line-height: 38px;
+  }
 }
 
 html,

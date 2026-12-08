@@ -1,8 +1,8 @@
 ---
-title: infer-lab Wiki Handbook
+title: infra-lab Wiki Handbook
 updated: 2026-11-19
 ---
-# infer-lab Wiki Handbook
+# infra-lab Wiki Handbook
 
 这是 `wiki/` 的入库与阅读协议。程序按下面六个 H2 切片，把「页面格式 + 提取」给提取 agent、「页面格式 + 整合」给整合 agent、「Lint」给 lint 脚本作对照；写页角色同时收到 [正式写作标准](../docs/wiki-writing-standard.md) 全文，教学规范只在该标准维护。只读页、不写页的角色不拿整片「页面格式」，只拿其中两个 H3：问答 agent 拿「读页约定 + 可引来源 + 查询」，覆盖判定 agent 拿「读页约定 + 覆盖判定」（切法见 `scripts/wiki/handbook.ts`）。给人看的运维说明在 [docs/HANDOFF-LLM-WIKI.md](../docs/HANDOFF-LLM-WIKI.md)。
 
@@ -294,7 +294,7 @@ RFork 专章属于三级版本基线契约的**显式例外 A**，已重锚至�
 
 `sources` 每项四种写法：
 
-- `repo@commit:path#L起-L止` —— 源码。已注册 repo 为 `vllm-ascend`、`vllm`、`rfork`，工作树在 `seeds/*.yaml`、blob 链接在 `src/content/wiki/index.ts` 的 `REPO_GITHUB`。`rfork` 指同事仓库 `yangsonglin13/vllm-ascend`（不是用户本人的仓库），源码支持 C，不代表社区官方认可，也不把其 `docs/` 冒标为 S。引本仓库自己的代码（`infer-lab@…`）**尚未支持**。commit 是钉住的短 hash。
+- `repo@commit:path#L起-L止` —— 源码。已注册 repo 为 `vllm-ascend`、`vllm`、`rfork`，工作树在 `seeds/*.yaml`、blob 链接在 `src/content/wiki/index.ts` 的 `REPO_GITHUB`。`rfork` 指同事仓库 `yangsonglin13/vllm-ascend`（不是用户本人的仓库），源码支持 C，不代表社区官方认可，也不把其 `docs/` 冒标为 S。引本仓库自己的代码（`infra-lab@…`）**尚未支持**。commit 是钉住的短 hash。
 - `repo@commit:docs/source/<路径>.md#L起-L止` —— **官方文档的本地副本**。官网 <https://docs.vllm.ai/projects/ascend/> 就是这个目录渲染出来的，读本地文件与读官网内容同源，且能给出行号。
 - `https://docs.vllm.ai/projects/ascend/en/<版本>/<路径>.html` —— 官方文档的线上地址。
 - `raw:sha256-<64 位小写 hash>.md#L起-L止` —— 已归档的本地材料，行号必填且从 1 开始，单行可省略止行。只接受不可变快照，不接受任意路径或旧文件别名。parser 只在 schema 定义，lint / audit 按快照原文的实际行数核对；末尾换行不另算一行。本地问答服务开启时，读者点击引用可查看原文和定位行号，HTML 作为纯文本显示；纯静态站点构建同步支持 `raw:` 引用预览兜底（包 2 `041` 已落盘复审）。

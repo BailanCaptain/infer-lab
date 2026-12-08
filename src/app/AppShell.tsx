@@ -147,7 +147,7 @@ function AppShellView({ reader, isHome }: { reader: boolean; isHome: boolean }) 
                 />
                 <rect x="9.5" y="9.5" width="4" height="4" fill="var(--color-accent)" />
               </svg>
-              <span className="optical-brand-name">infer-lab</span>
+              <span className="optical-brand-name">infra-lab</span>
               <span className="optical-brand-sep" aria-hidden="true">
                 ·
               </span>

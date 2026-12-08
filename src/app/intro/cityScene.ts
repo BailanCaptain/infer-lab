@@ -691,9 +691,13 @@ export function createCityScene(host: HTMLDivElement, callbacks: CitySceneCallba
     renderer.setSize(width, height, false);
     renderer.domElement.style.width = "100%";
     renderer.domElement.style.height = "100%";
-    homePosition
-      .copy(homeTarget)
-      .add(new THREE.Vector3(...city.camera.offset).multiplyScalar(Math.max(1, 0.9 / camera.aspect)));
+    const aspectScale =
+      camera.aspect < 0.9
+        ? Math.max(1, 0.9 / camera.aspect)
+        : !softwareRasterizer && camera.aspect > 1.55
+          ? Math.max(0.85, 1 - (camera.aspect - 1.55) * 0.45)
+          : 1;
+    homePosition.copy(homeTarget).add(new THREE.Vector3(...city.camera.offset).multiplyScalar(aspectScale));
     if (!initialized || (!userMoved && !controls.autoRotate && !activeLandmark && !transitionActive)) {
       camera.position.copy(homePosition);
       controls.target.copy(homeTarget);

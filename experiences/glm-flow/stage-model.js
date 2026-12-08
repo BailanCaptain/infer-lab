@@ -471,7 +471,7 @@ export function mountGlmModelStage({
     lod();
     place();
     clampVocab();
-    hideUnderUI(['title', 'legend', 'views', 'hint', 'dotcard', 'dotpill', 'dotsentence', 'tensor-tip']);
+    hideUnderUI(['title', 'legend', 'views', 'hint', 'dotcard', 'dotpill', 'dotsentence', 'tensor-tip', 'bar']);
     if (onAfterRender) onAfterRender();
     if (!firstFrameFired) {
       firstFrameFired = true;

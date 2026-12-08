@@ -35,7 +35,12 @@ import {
   type Relation,
 } from "../../content/wiki/schema";
 import { buildToc, CORE_26_IDS, CORE_26_SET, type TocPart } from "../../content/wiki/toc";
-import { CausalConstellationStage, type ConstellationCameraHandle } from "./CausalConstellationStage";
+import {
+  CausalConstellationStage,
+  type ConstellationCameraHandle,
+  Core26OrbitalStage,
+  ParamBlastRadiusAstrolabe,
+} from "./CausalConstellationStage";
 import {
   buildConstellationLayout,
   CONSTELLATION_SECTORS,
@@ -79,37 +84,47 @@ export function isParamBlastRadiusPage(page: Pick<RegistryEntry, "id" | "type">)
 const CORE_26_STAGES: ReadonlyArray<{
   readonly id: string;
   readonly title: string;
+  readonly shortTitle: string;
   readonly subtitle: string;
   readonly ids: readonly string[];
   readonly offset: number;
+  readonly colorVar: string;
 }> = [
   {
     id: "stage-1",
     title: "第一站 · 起步与模型基础",
+    shortTitle: "01 起步与模型",
     subtitle: "一次请求流转、HF 目录解剖、量化选型与最小起服命令",
     ids: CORE_26_IDS.slice(0, 6),
     offset: 1,
+    colorVar: "var(--cosmos-s-model)",
   },
   {
     id: "stage-2",
     title: "第二站 · 单卡注意力与 KV 调度",
+    shortTitle: "02 注意力与 KV",
     subtitle: "QKV 计算、GQA 降缓存、KV Cache 容量账与分页/连续批调度",
     ids: CORE_26_IDS.slice(6, 13),
     offset: 7,
+    colorVar: "var(--cosmos-s-infer)",
   },
   {
     id: "stage-3",
     title: "第三站 · 昇腾硬件、算子与通信基座",
+    shortTitle: "03 昇腾硬件与算子",
     subtitle: "Roofline 瓶颈判读、A2/A3/310P/950 架构、AI Core 与 HCCL 原语",
     ids: CORE_26_IDS.slice(13, 19),
     offset: 14,
+    colorVar: "var(--cosmos-s-scale)",
   },
   {
     id: "stage-4",
     title: "第四站 · 多卡并行与冷启动调参",
+    shortTitle: "04 多卡并行与调参",
     subtitle: "TP / PP / DP / EP 四维切分、冷启动 7 级显存账与核心 CLI 参数",
     ids: CORE_26_IDS.slice(19, 26),
     offset: 20,
+    colorVar: "var(--cosmos-s-prod)",
   },
 ];
 
@@ -611,6 +626,62 @@ function FloatingSpecimenCard({
   );
 }
 
+function GalaxyPanoramicGuideCard({
+  pageCount,
+  edgeCount,
+  pagesById,
+  onPickHub,
+}: {
+  readonly pageCount: number;
+  readonly edgeCount: number;
+  readonly pagesById: ReadonlyMap<string, RegistryEntry>;
+  readonly onPickHub: (id: string) => void;
+}) {
+  const quickHubs = useMemo(() => {
+    const curated = ["kv-cache", "paged-attention", "acl-graph"];
+    return curated.map((id) => pagesById.get(id)).filter((entry): entry is RegistryEntry => Boolean(entry));
+  }, [pagesById]);
+
+  return (
+    <aside
+      className="constellation-specimen-card is-guide"
+      data-testid="constellation-specimen-bar"
+      aria-label="全景星图导览"
+    >
+      <div className="constellation-specimen-head">
+        <div className="constellation-specimen-badges">
+          <span className="constellation-specimen-badge is-core">星象全景</span>
+          <span className="constellation-specimen-badge">
+            {pageCount} 篇 · {edgeCount.toLocaleString()} 边
+          </span>
+        </div>
+      </div>
+      <div className="constellation-specimen-body">
+        <p className="constellation-guide-copy">
+          悬停星标预览 1-hop 因果弧，点击锁定详情；滚轮缩放或拖拽星标微调拓扑，点击空白星空返回全景。
+        </p>
+        {quickHubs.length > 0 && (
+          <div className="constellation-guide-hubs">
+            <span className="constellation-guide-label">快速聚焦枢纽</span>
+            <div className="constellation-neighbor-chips">
+              {quickHubs.map((entry) => (
+                <button
+                  key={entry.id}
+                  type="button"
+                  className="constellation-neighbor-chip is-down"
+                  onClick={() => onPickHub(entry.id)}
+                >
+                  {cleanShortName(entry)}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    </aside>
+  );
+}
+
 function Core26RoadmapView({
   pagesById,
   nodeQuery,
@@ -628,28 +699,38 @@ function Core26RoadmapView({
 }) {
   const recommendedId = CORE_26_IDS.find((id) => pagesById.has(id) && !canonicalReadIds.has(id));
   const trimmed = nodeQuery.trim();
-  const visibleCount = useMemo(
+
+  const stageSections = useMemo(
     () =>
-      CORE_26_IDS.filter((id) => {
-        const entry = pagesById.get(id);
-        return entry ? matchesSearchQuery(entry, nodeQuery) : false;
-      }).length,
-    [pagesById, nodeQuery],
+      CORE_26_STAGES.map((stage) => {
+        const items = stage.ids
+          .map((id, idx) => ({ id, orderNum: stage.offset + idx, entry: pagesById.get(id) }))
+          .filter((item): item is { id: string; orderNum: number; entry: RegistryEntry } =>
+            Boolean(item.entry && matchesSearchQuery(item.entry, nodeQuery)),
+          );
+        const readInStage = stage.ids.filter((id) => canonicalReadIds.has(id)).length;
+        return { stage, items, readInStage, totalInStage: stage.ids.length };
+      }).filter((sec) => sec.items.length > 0),
+    [pagesById, nodeQuery, canonicalReadIds],
   );
 
+  const visibleCount = stageSections.reduce((acc, s) => acc + s.items.length, 0);
+
   return (
-    <section className="w-col g12" data-testid="wiki-core26-roadmap" aria-label="Core-26 主线脉络">
-      <div className="w-bar">
-        <p className="w-note">
-          按由浅入深依赖排好 <strong>26 篇核心主线</strong>
-          ；点选任意卡片「在星图中定位」即可切回全景聚焦其因果邻域。
+    <section className="wiki-roadmap-shell" data-testid="wiki-core26-roadmap" aria-label="Core-26 主线脉络">
+      <div className="wiki-roadmap-intro">
+        <p className="wiki-roadmap-intro-copy">
+          按由浅入深工程依赖编排 <strong>26 篇核心主线</strong>，分为 4
+          大进阶站；点击上方星轨或任意卡片即可定位因果邻域。
         </p>
-        <div className="w-row w-note">
-          <span>
-            {trimmed ? `匹配 ${visibleCount} / ${CORE_26_IDS.length} 篇` : `共 ${CORE_26_IDS.length} 篇主干`}
+        <div className="wiki-roadmap-intro-meta">
+          <span className="wiki-roadmap-count">
+            {trimmed
+              ? `匹配 ${visibleCount} / ${CORE_26_IDS.length} 篇`
+              : `共 ${CORE_26_IDS.length} 篇核心主干`}
           </span>
           {trimmed && (
-            <button type="button" className="w-btn" onClick={onClearQuery}>
+            <button type="button" className="wiki-roadmap-ghost-btn" onClick={onClearQuery}>
               清空筛选
             </button>
           )}
@@ -661,61 +742,104 @@ function Core26RoadmapView({
           Core-26 主线中没有匹配「{trimmed}」的文章，可切换到「星系全景」在全库中查找。
         </p>
       ) : (
-        <div className="wiki-roadmap-grid">
-          {CORE_26_STAGES.flatMap((stage) => {
-            const stageShort = stage.title.split("·")[1]?.trim() ?? stage.title;
-            return stage.ids
-              .map((id, idx) => ({ id, orderNum: stage.offset + idx, stageShort, entry: pagesById.get(id) }))
-              .filter(
-                (item): item is { id: string; orderNum: number; stageShort: string; entry: RegistryEntry } =>
-                  Boolean(item.entry && matchesSearchQuery(item.entry, nodeQuery)),
-              );
-          }).map(({ id, orderNum, stageShort, entry }) => {
-            const isRead = canonicalReadIds.has(id);
-            const isNext = id === recommendedId;
+        <div className="wiki-roadmap-chapters">
+          {stageSections.map(({ stage, items, readInStage, totalInStage }) => {
+            const pct = totalInStage > 0 ? Math.round((readInStage / totalInStage) * 100) : 0;
             return (
-              <article
-                key={id}
-                className={`w-card w-col wiki-roadmap-card${isRead ? " is-read" : ""}${isNext ? " is-next" : ""}`}
-                data-testid={`roadmap-node-${id}`}
-                title={pageDisplayTitle(entry)}
+              <section
+                key={stage.id}
+                className="wiki-roadmap-chapter"
+                data-testid={`roadmap-stage-${stage.id}`}
               >
-                <div className="w-bar">
-                  <span className="w-mono w-note">
-                    #{String(orderNum).padStart(2, "0")} · {stageShort}
-                  </span>
-                  <button
-                    type="button"
-                    className={`w-btn${isRead ? " is-read" : ""}${isNext ? " is-solid" : ""}`}
-                    onClick={() => onToggleRead(id)}
-                    title={isRead ? "点击标为未读" : "点击标为已读"}
+                <header className="wiki-roadmap-chapter-head">
+                  <div className="wiki-roadmap-chapter-title-wrap">
+                    <span
+                      className="wiki-roadmap-chapter-dot"
+                      style={{ background: stage.colorVar }}
+                      aria-hidden="true"
+                    />
+                    <div className="wiki-roadmap-chapter-text">
+                      <h2 className="wiki-roadmap-chapter-title">{stage.title}</h2>
+                      <p className="wiki-roadmap-chapter-sub">{stage.subtitle}</p>
+                    </div>
+                  </div>
+                  <div
+                    className="wiki-roadmap-chapter-meter"
+                    title={`${stage.title} 阅读进度 ${readInStage}/${totalInStage}`}
                   >
-                    {isRead ? "✓ 已读" : isNext ? "▶ 下一篇" : "待读"}
-                  </button>
+                    <span className="wiki-roadmap-chapter-ratio">
+                      {readInStage} / {totalInStage} 已读
+                    </span>
+                    <span className="wiki-roadmap-meter-track" aria-hidden="true">
+                      <span
+                        className="wiki-roadmap-meter-fill"
+                        style={{ width: `${pct}%`, background: stage.colorVar }}
+                      />
+                    </span>
+                  </div>
+                </header>
+
+                <div className="wiki-roadmap-grid">
+                  {items.map(({ id, orderNum, entry }) => {
+                    const isRead = canonicalReadIds.has(id);
+                    const isNext = id === recommendedId;
+                    return (
+                      <article
+                        key={id}
+                        className={`wiki-roadmap-card${isRead ? " is-read" : ""}${isNext ? " is-next" : ""}`}
+                        data-testid={`roadmap-node-${id}`}
+                        title={pageDisplayTitle(entry)}
+                      >
+                        <div className="wiki-roadmap-card-top">
+                          <span className="wiki-roadmap-card-index">{String(orderNum).padStart(2, "0")}</span>
+                          <button
+                            type="button"
+                            className={`wiki-roadmap-status${isRead ? " is-read" : isNext ? " is-next" : ""}`}
+                            onClick={() => onToggleRead(id)}
+                            title={isRead ? "点击标为未读" : "点击标为已读"}
+                          >
+                            {isRead ? "✓ 已读" : isNext ? "▶ 下一篇" : "待读"}
+                          </button>
+                        </div>
+                        <h3 className="wiki-roadmap-card-title">{cleanShortName(entry)}</h3>
+                        <p className="wiki-roadmap-card-summary">{entry.summary}</p>
+                        <footer className="wiki-roadmap-card-foot">
+                          <button
+                            type="button"
+                            className="wiki-roadmap-ghost-btn"
+                            data-testid={`roadmap-inspect-${id}`}
+                            onClick={() => onInspectInFlow(id)}
+                          >
+                            <Network size={12} aria-hidden="true" />
+                            <span>星图定位</span>
+                          </button>
+                          <Link className="wiki-roadmap-read-link" to={`/wiki/${id}`}>
+                            <span>阅读全文</span>
+                            <ArrowRight size={12} aria-hidden="true" />
+                          </Link>
+                        </footer>
+                      </article>
+                    );
+                  })}
                 </div>
-                <h4 className="w-title">{cleanShortName(entry)}</h4>
-                <p className="w-note">{entry.summary}</p>
-                <div className="w-row">
-                  <button
-                    type="button"
-                    className="w-btn"
-                    data-testid={`roadmap-inspect-${id}`}
-                    onClick={() => onInspectInFlow(id)}
-                  >
-                    <Network size={12} aria-hidden="true" />
-                    星图定位
-                  </button>
-                  <Link className="w-link is-micro" to={`/wiki/${id}`}>
-                    阅读全文 <ArrowRight size={12} aria-hidden="true" />
-                  </Link>
-                </div>
-              </article>
+              </section>
             );
           })}
         </div>
       )}
     </section>
   );
+}
+
+type ParamCategoryId = "all" | "hub" | "compile" | "kv" | "legacy";
+
+function matchesParamCategory(entry: RegistryEntry, cat: ParamCategoryId): boolean {
+  if (cat === "all") return true;
+  if (cat === "hub") return PARAM_HUB_IDS.has(entry.id);
+  const text = `${entry.id} ${entry.title} ${entry.summary}`;
+  if (cat === "compile") return /acl-graph|npugraph|compilation|super_kernel|fuse|graph/i.test(text);
+  if (cat === "kv") return /kv|cache|memory|hccl|offload|pcp|dcp|sfa|buffer/i.test(text);
+  return /旧版|已移除|历史回退|v0\.23\.0|曾用于/.test(text);
 }
 
 function ParamBlastRadiusView({
@@ -740,152 +864,250 @@ function ParamBlastRadiusView({
   onClearQuery: () => void;
   detailPaneRef?: ((el: HTMLElement | null) => void) | undefined;
 }) {
+  const [category, setCategory] = useState<ParamCategoryId>("all");
+
+  const allParamPages = useMemo(
+    () => pages.filter((p) => isParamBlastRadiusPage(p) && matchesSearchQuery(p, nodeQuery)),
+    [pages, nodeQuery],
+  );
+
+  const categoryCounts = useMemo(
+    () => ({
+      all: allParamPages.length,
+      hub: allParamPages.filter((p) => matchesParamCategory(p, "hub")).length,
+      compile: allParamPages.filter((p) => matchesParamCategory(p, "compile")).length,
+      kv: allParamPages.filter((p) => matchesParamCategory(p, "kv")).length,
+      legacy: allParamPages.filter((p) => matchesParamCategory(p, "legacy")).length,
+    }),
+    [allParamPages],
+  );
+
   const paramItems = useMemo(() => {
-    const matched = pages.filter((p) => isParamBlastRadiusPage(p) && matchesSearchQuery(p, nodeQuery));
-    const hubs = matched.filter((p) => PARAM_HUB_IDS.has(p.id));
-    const leaves = matched.filter((p) => !PARAM_HUB_IDS.has(p.id));
-    return { hubs, leaves, total: matched.length };
-  }, [pages, nodeQuery]);
+    const filtered = allParamPages.filter((p) => matchesParamCategory(p, category));
+    const hubs = filtered.filter((p) => PARAM_HUB_IDS.has(p.id));
+    const leaves = filtered.filter((p) => !PARAM_HUB_IDS.has(p.id));
+    return { hubs, leaves, total: filtered.length };
+  }, [allParamPages, category]);
 
   const activeMeta = focusPage ? deriveParamQuickMeta(focusPage) : undefined;
-  const linkedMechanisms = useMemo(() => {
-    const combined = [...causal.foundations, ...causal.dependents];
-    const primary = combined.filter((x) => !isSecondaryReferenceEntry(pagesById.get(x.id)));
-    return (primary.length > 0 ? primary : combined).slice(0, 8);
-  }, [causal.foundations, causal.dependents, pagesById]);
+
+  const astrolabeData = useMemo(() => {
+    const toItem = (item: CausalNeighborItem) => {
+      const target = pagesById.get(item.id);
+      return {
+        id: item.id,
+        label: target ? cleanShortName(target) : item.id,
+        note: item.note,
+        kind: item.kind,
+      };
+    };
+    const prioritizeList = (xs: readonly CausalNeighborItem[]) => {
+      const primary = xs.filter((x) => !isSecondaryReferenceEntry(pagesById.get(x.id)));
+      const secondary = xs.filter((x) => isSecondaryReferenceEntry(pagesById.get(x.id)));
+      return [...primary, ...secondary].map(toItem);
+    };
+    return {
+      foundations: prioritizeList(causal.foundations),
+      dependents: prioritizeList(causal.dependents),
+      siblings: causal.siblings.map(toItem),
+    };
+  }, [causal.foundations, causal.dependents, causal.siblings, pagesById]);
+
+  const linkedMechanismRows = useMemo(() => {
+    const rows: Array<{
+      readonly id: string;
+      readonly label: string;
+      readonly role: "up" | "down";
+      readonly roleLabel: string;
+      readonly note: string;
+    }> = [];
+    const seen = new Set<string>();
+    for (const item of astrolabeData.foundations) {
+      if (seen.has(item.id)) continue;
+      seen.add(item.id);
+      rows.push({ id: item.id, label: item.label, role: "up", roleLabel: "前置机制", note: item.note });
+    }
+    for (const item of astrolabeData.dependents) {
+      if (seen.has(item.id)) continue;
+      seen.add(item.id);
+      rows.push({ id: item.id, label: item.label, role: "down", roleLabel: "牵动下游", note: item.note });
+    }
+    return rows.slice(0, 10);
+  }, [astrolabeData.foundations, astrolabeData.dependents]);
+
+  const categoryTabs: ReadonlyArray<{
+    readonly id: ParamCategoryId;
+    readonly label: string;
+    readonly count: number;
+  }> = [
+    { id: "all", label: "全部", count: categoryCounts.all },
+    { id: "hub", label: "核心枢纽", count: categoryCounts.hub },
+    { id: "compile", label: "图编译与算子", count: categoryCounts.compile },
+    { id: "kv", label: "KV 与显存", count: categoryCounts.kv },
+    { id: "legacy", label: "历史迁移", count: categoryCounts.legacy },
+  ];
 
   return (
     <section className="wiki-param-explorer" data-testid="wiki-param-explorer" aria-label="调参影响半径速查">
-      <div className="w-card w-col">
-        <div className="w-bar">
-          <strong>启动参数与开关（{paramItems.total}）</strong>
-          {nodeQuery.trim() && (
-            <button type="button" className="w-btn" onClick={onClearQuery}>
-              清空
-            </button>
-          )}
-        </div>
-        {paramItems.total === 0 ? (
-          <p className="w-note">未找到匹配该关键词的参数项，请换一个标志位或概念词。</p>
-        ) : (
-          <div className="w-col g8">
-            {paramItems.hubs.length > 0 && (
-              <div className="w-col">
-                <span className="w-note">核心调参枢纽（优先排查）</span>
-                <ul className="w-list">
-                  {paramItems.hubs.map((entry) => {
-                    const selected = entry.id === focusPage?.id;
-                    const meta = deriveParamQuickMeta(entry);
-                    return (
-                      <li key={entry.id}>
-                        <button
-                          type="button"
-                          className={`w-bar wiki-param-item-btn${selected ? " is-active" : ""}`}
-                          data-testid={`graph-node-${entry.id}`}
-                          aria-pressed={selected}
-                          title={pageDisplayTitle(entry)}
-                          onClick={() => onSelectFocus(entry.id)}
-                        >
-                          <code className="w-mono">{meta.flag}</code>
-                          <span className="w-tag">{meta.tag}</span>
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
-            )}
-            {paramItems.leaves.length > 0 && (
-              <div className="w-col">
-                <span className="w-note">细粒度 CLI / additional_config 参数</span>
-                <ul className="w-list">
-                  {paramItems.leaves.map((entry) => {
-                    const selected = entry.id === focusPage?.id;
-                    const meta = deriveParamQuickMeta(entry);
-                    return (
-                      <li key={entry.id}>
-                        <button
-                          type="button"
-                          className={`w-bar wiki-param-item-btn${selected ? " is-active" : ""}`}
-                          data-testid={`graph-node-${entry.id}`}
-                          aria-pressed={selected}
-                          title={pageDisplayTitle(entry)}
-                          onClick={() => onSelectFocus(entry.id)}
-                        >
-                          <code className="w-mono">{meta.flag}</code>
-                          <span className="w-tag">{meta.tag}</span>
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
+      {/* Left Sticky Parameter Directory */}
+      <aside className="wiki-param-directory" aria-label="参数目录索引">
+        <div className="wiki-param-dir-head">
+          <div className="wiki-param-dir-title-row">
+            <h2 className="wiki-param-dir-title">启动参数与开关</h2>
+            <span className="wiki-param-dir-count">{paramItems.total}</span>
+            {nodeQuery.trim() && (
+              <button type="button" className="wiki-roadmap-ghost-btn" onClick={onClearQuery}>
+                清空
+              </button>
             )}
           </div>
-        )}
-      </div>
+          <fieldset className="wiki-param-cat-pills" aria-label="参数类别筛选">
+            {categoryTabs.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                className={`wiki-param-cat-pill${category === tab.id ? " is-active" : ""}`}
+                data-testid={`param-cat-${tab.id}`}
+                aria-pressed={category === tab.id}
+                onClick={() => setCategory(tab.id)}
+              >
+                <span>{tab.label}</span>
+                <span className="wiki-param-cat-num">{tab.count}</span>
+              </button>
+            ))}
+          </fieldset>
+        </div>
 
-      {focusPage && activeMeta && (
-        <div ref={detailPaneRef} className="w-card w-col g8" data-testid={`focus-node-${focusPage.id}`}>
-          <div className="w-bar">
-            <code className="w-mono w-bold">{activeMeta.flag}</code>
-            <div className="w-row">
-              <span className="w-tag is-wt">{activeMeta.tag}</span>
+        <div className="wiki-param-dir-scroll">
+          {paramItems.total === 0 ? (
+            <p className="w-note" style={{ padding: "12px 6px" }}>
+              未找到匹配的参数项，请切换类别或清除搜索词。
+            </p>
+          ) : (
+            <>
+              {paramItems.hubs.length > 0 && (
+                <div className="wiki-param-group">
+                  <div className="wiki-param-group-label">核心调参枢纽（优先排查）</div>
+                  <ul className="wiki-param-list">
+                    {paramItems.hubs.map((entry) => {
+                      const selected = entry.id === focusPage?.id;
+                      const meta = deriveParamQuickMeta(entry);
+                      return (
+                        <li key={entry.id}>
+                          <button
+                            type="button"
+                            className={`wiki-param-item-btn${selected ? " is-active" : ""}`}
+                            data-testid={`graph-node-${entry.id}`}
+                            aria-pressed={selected}
+                            title={pageDisplayTitle(entry)}
+                            onClick={() => onSelectFocus(entry.id)}
+                          >
+                            <code className="wiki-param-item-flag">{meta.flag}</code>
+                            <span className="wiki-param-item-tag">{meta.tag}</span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              )}
+
+              {paramItems.leaves.length > 0 && (
+                <div className="wiki-param-group">
+                  <div className="wiki-param-group-label">细粒度 CLI / additional_config 参数</div>
+                  <ul className="wiki-param-list">
+                    {paramItems.leaves.map((entry) => {
+                      const selected = entry.id === focusPage?.id;
+                      const meta = deriveParamQuickMeta(entry);
+                      return (
+                        <li key={entry.id}>
+                          <button
+                            type="button"
+                            className={`wiki-param-item-btn${selected ? " is-active" : ""}`}
+                            data-testid={`graph-node-${entry.id}`}
+                            aria-pressed={selected}
+                            title={pageDisplayTitle(entry)}
+                            onClick={() => onSelectFocus(entry.id)}
+                          >
+                            <code className="wiki-param-item-flag">{meta.flag}</code>
+                            <span className="wiki-param-item-tag">{meta.tag}</span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      </aside>
+
+      {/* Right Parameter Blast-Radius Dossier */}
+      {focusPage && activeMeta ? (
+        <div ref={detailPaneRef} className="wiki-param-dossier" data-testid={`focus-node-${focusPage.id}`}>
+          <header className="wiki-param-dossier-head">
+            <div className="wiki-param-dossier-ident">
+              <code className="wiki-param-dossier-flag">{activeMeta.flag}</code>
+              {pageDisplayTitle(focusPage) !== activeMeta.flag && (
+                <span className="wiki-param-dossier-subtitle">{pageDisplayTitle(focusPage)}</span>
+              )}
+            </div>
+            <div className="wiki-param-dossier-badges">
+              <span className="wiki-param-badge">{activeMeta.tag}</span>
               {CORE_26_SET.has(focusPage.id) && (
-                <span className="w-tag is-act" data-testid="focus-core26-badge">
+                <span className="wiki-param-badge is-core" data-testid="focus-core26-badge">
                   Core-26
                 </span>
               )}
             </div>
-          </div>
-          {pageDisplayTitle(focusPage) !== activeMeta.flag && (
-            <div className="w-note">{pageDisplayTitle(focusPage)}</div>
-          )}
+          </header>
 
-          <div>
-            <div className="w-note" style={{ marginBottom: 6 }}>
-              直接牵动的底层机制（点选在星图中定位）：
+          {/* Top Half: Dedicated Radial Ego-Centric Parameter Blast-Radius Astrolabe */}
+          <ParamBlastRadiusAstrolabe
+            focusId={focusPage.id}
+            flag={activeMeta.flag}
+            tag={activeMeta.tag}
+            foundations={astrolabeData.foundations}
+            dependents={astrolabeData.dependents}
+            siblings={astrolabeData.siblings}
+            onInspectNode={onInspectInFlow}
+          />
+
+          {/* Bottom Half: Unified 联动机制影响表 (1-row-per-mechanism) */}
+          <div className="wiki-param-section">
+            <div className="wiki-param-section-head">
+              <h3>联动机制影响表</h3>
+              <span className="wiki-param-section-hint">点击机制名称可在星系全景中定位其 1-hop 因果邻域</span>
             </div>
-            {linkedMechanisms.length > 0 ? (
-              <>
-                <div className="w-row">
-                  {linkedMechanisms.map((item) => {
-                    const target = pagesById.get(item.id);
-                    const label = target ? cleanShortName(target) : item.id;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        className="w-btn"
-                        data-testid={`causal-focus-${item.id}`}
-                        title={item.note}
-                        onClick={() => onInspectInFlow(item.id)}
-                      >
-                        {label}
-                      </button>
-                    );
-                  })}
-                </div>
-                <ul className="wiki-param-impact-notes">
-                  {linkedMechanisms.slice(0, 4).map((item) => {
-                    const target = pagesById.get(item.id);
-                    return (
-                      <li key={`note-${item.id}`}>
-                        <strong>{target ? cleanShortName(target) : item.id}</strong>：{item.note}
-                      </li>
-                    );
-                  })}
-                </ul>
-              </>
+            {linkedMechanismRows.length > 0 ? (
+              <ul className="wiki-param-impact-table">
+                {linkedMechanismRows.map((row) => (
+                  <li key={row.id} className="wiki-param-impact-row">
+                    <button
+                      type="button"
+                      className={`wiki-param-mech-link is-${row.role}`}
+                      data-testid={`causal-focus-${row.id}`}
+                      title={`在星图中定位 ${row.label}`}
+                      onClick={() => onInspectInFlow(row.id)}
+                    >
+                      <span>{row.label}</span>
+                    </button>
+                    <span className={`wiki-param-dir-tag is-${row.role}`}>{row.roleLabel}</span>
+                    <span className="wiki-param-impact-note">{row.note}</span>
+                  </li>
+                ))}
+              </ul>
             ) : (
               <p className="w-note">{focusPage.summary}</p>
             )}
           </div>
 
-          <div className="wiki-param-trap-box w-col" data-testid="causal-sub-siblings">
-            <div>{activeMeta.trap}</div>
+          {/* Refined Pitfall & Conflict Banner */}
+          <div className="wiki-param-trap-box" data-testid="causal-sub-siblings">
+            <div className="wiki-param-trap-text">{activeMeta.trap}</div>
             {causal.siblings.length > 0 && (
-              <div className="w-row">
+              <div className="wiki-param-conflict-list">
                 {causal.siblings.map((item) => {
                   const target = pagesById.get(item.id);
                   const label = target ? cleanShortName(target) : item.id;
@@ -893,12 +1115,14 @@ function ParamBlastRadiusView({
                     <button
                       key={item.id}
                       type="button"
-                      className="w-btn"
+                      className="wiki-param-conflict-btn"
                       data-relation-kind={item.kind}
                       onClick={() => onInspectInFlow(item.id)}
                     >
-                      {item.kind === "conflicts-with" ? "互斥 · " : "替代 · "}
-                      {label}：{item.note}
+                      <strong>{item.kind === "conflicts-with" ? "互斥" : "替代"}</strong>
+                      <span>
+                        {label}：{item.note}
+                      </span>
                     </button>
                   );
                 })}
@@ -906,22 +1130,35 @@ function ParamBlastRadiusView({
             )}
           </div>
 
-          <div className="w-bar">
-            <div className="w-row">
-              <button type="button" className="w-btn" onClick={() => onInspectInFlow(focusPage.id)}>
+          <footer className="wiki-param-dossier-foot">
+            <div className="wiki-param-foot-left">
+              <button
+                type="button"
+                className="wiki-roadmap-ghost-btn"
+                onClick={() => onInspectInFlow(focusPage.id)}
+              >
                 <Network size={13} aria-hidden="true" />
-                星图定位
+                <span>星图全景定位</span>
               </button>
-              <Link className="w-link is-micro" to={`/wiki/${focusPage.id}`}>
-                阅读全文 <ArrowRight size={13} aria-hidden="true" />
+              <Link className="wiki-roadmap-read-link" to={`/wiki/${focusPage.id}`}>
+                <span>阅读源码全文</span>
+                <ArrowRight size={13} aria-hidden="true" />
               </Link>
             </div>
             <a className="constellation-specimen-cta" href={activeMeta.toolHref}>
               <Wrench size={13} aria-hidden="true" />
-              {activeMeta.toolLabel}
+              <span>{activeMeta.toolLabel}</span>
             </a>
-          </div>
+          </footer>
         </div>
+      ) : (
+        <section
+          className="constellation-param-astrolabe is-empty"
+          data-testid="wiki-constellation-stage"
+          aria-label="参数影响星盘（无匹配项）"
+        >
+          <p className="w-note">当前快照中未包含可分析的参数节点。</p>
+        </section>
       )}
     </section>
   );
@@ -942,6 +1179,7 @@ export interface WikiCausalGraphPanelProps {
   readonly onChangeFilter: (next: GraphFilterMode) => void;
   readonly onChangeNodeQuery: (next: string) => void;
   readonly onSelectFocus: (id: string, scrollStage?: boolean) => void;
+  readonly onClearFocus?: (() => void) | undefined;
   readonly onInspectInFlow?: ((id: string) => void) | undefined;
   readonly onToggleRead: (id: string) => void;
   readonly onRetryGraph?: (() => void) | undefined;
@@ -963,6 +1201,7 @@ export function WikiCausalGraphPanel({
   onChangeFilter,
   onChangeNodeQuery,
   onSelectFocus,
+  onClearFocus,
   onInspectInFlow,
   onToggleRead,
   onRetryGraph,
@@ -971,8 +1210,15 @@ export function WikiCausalGraphPanel({
   const cameraRef = useRef<ConstellationCameraHandle | null>(null);
   const [activeSectorId, setActiveSectorId] = useState<ConstellationSectorId | null>(null);
   const [hoveredChipId, setHoveredChipId] = useState<string | null>(null);
+  const [pinnedFocus, setPinnedFocus] = useState(() => Boolean(requestedFocusId?.trim()));
   const [specimenOpen, setSpecimenOpen] = useState(true);
   const [searchFocused, setSearchFocused] = useState(false);
+
+  useEffect(() => {
+    const hasExplicit = Boolean(requestedFocusId?.trim());
+    setPinnedFocus(hasExplicit);
+    if (hasExplicit) setSpecimenOpen(true);
+  }, [requestedFocusId]);
 
   const pagesById = useMemo(() => new Map(pages.map((p) => [p.id, p])), [pages]);
   const coreProgress = useMemo(
@@ -1015,8 +1261,23 @@ export function WikiCausalGraphPanel({
       .slice(0, 10);
   }, [pages, nodeQuery, filter]);
 
+  const coreLabelsById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const id of CORE_26_IDS) {
+      const entry = pagesById.get(id);
+      if (entry) map.set(id, cleanShortName(entry));
+    }
+    return map;
+  }, [pagesById]);
+
+  const recommendedCoreId = useMemo(
+    () => CORE_26_IDS.find((id) => pagesById.has(id) && !coreProgress.canonicalReadIds.has(id)),
+    [pagesById, coreProgress.canonicalReadIds],
+  );
+
   const inspectInFlow = useCallback(
     (id: string) => {
+      setPinnedFocus(true);
       setSpecimenOpen(true);
       setActiveSectorId(null);
       if (onInspectInFlow) {
@@ -1032,6 +1293,7 @@ export function WikiCausalGraphPanel({
 
   const handleSelectStar = useCallback(
     (id: string) => {
+      setPinnedFocus(true);
       setSpecimenOpen(true);
       setHoveredChipId(null);
       onSelectFocus(id, false);
@@ -1039,8 +1301,15 @@ export function WikiCausalGraphPanel({
     [onSelectFocus],
   );
 
+  const handleClearStarFocus = useCallback(() => {
+    setPinnedFocus(false);
+    setHoveredChipId(null);
+    onClearFocus?.();
+  }, [onClearFocus]);
+
   const handleSelectNeighbor = useCallback(
     (id: string) => {
+      setPinnedFocus(true);
       setSpecimenOpen(true);
       setHoveredChipId(null);
       onSelectFocus(id, false);
@@ -1177,36 +1446,41 @@ export function WikiCausalGraphPanel({
             )}
           </div>
 
-          <fieldset className="constellation-zoom-group" aria-label="星图缩放控制">
-            <button
-              type="button"
-              className="constellation-icon-btn"
-              aria-label="放大星图"
-              title="放大星图"
-              onClick={() => cameraRef.current?.zoomIn()}
-            >
-              <Plus size={13} aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              className="constellation-icon-btn"
-              aria-label="缩小星图"
-              title="缩小星图"
-              onClick={() => cameraRef.current?.zoomOut()}
-            >
-              <Minus size={13} aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              className="constellation-icon-btn"
-              aria-label="重置星图视角"
-              title="重置视角与星标位移"
-              onClick={() => cameraRef.current?.resetView()}
-            >
-              <RotateCcw size={12} aria-hidden="true" />
-              <span>重置</span>
-            </button>
-          </fieldset>
+          {filter === "all" && (
+            <fieldset className="constellation-zoom-group" aria-label="星图缩放控制">
+              <button
+                type="button"
+                className="constellation-icon-btn"
+                aria-label="放大星图"
+                title="放大星图"
+                onClick={() => cameraRef.current?.zoomIn()}
+              >
+                <Plus size={13} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                className="constellation-icon-btn"
+                aria-label="缩小星图"
+                title="缩小星图"
+                onClick={() => cameraRef.current?.zoomOut()}
+              >
+                <Minus size={13} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                className="constellation-icon-btn"
+                aria-label="重置星图视角"
+                title="重置视角与星标位移"
+                onClick={() => {
+                  handleClearStarFocus();
+                  cameraRef.current?.resetView();
+                }}
+              >
+                <RotateCcw size={12} aria-hidden="true" />
+                <span>重置</span>
+              </button>
+            </fieldset>
+          )}
         </div>
       </header>
 
@@ -1225,13 +1499,14 @@ export function WikiCausalGraphPanel({
             graphReady={graphReady}
             filter="all"
             nodeQuery={nodeQuery}
-            focusId={focusId}
+            focusId={pinnedFocus ? focusId : undefined}
             activeSectorId={activeSectorId}
             externalHoverId={hoveredChipId}
             immersive
             paramHubIds={PARAM_HUB_IDS}
             canonicalReadIds={coreProgress.canonicalReadIds}
             onSelectFocus={handleSelectStar}
+            onClearFocus={handleClearStarFocus}
             onSelectSector={setActiveSectorId}
             cameraRef={cameraRef}
           />
@@ -1283,8 +1558,8 @@ export function WikiCausalGraphPanel({
             </div>
           </nav>
 
-          {/* Floating Bottom-Right Frosted-Glass Specimen Card (340px) */}
-          {focusPage && specimenOpen && (
+          {/* Floating Bottom-Right Dark-Velvet Glass Specimen Card (pinned) or Compact Galaxy Guide (panoramic) */}
+          {pinnedFocus && focusPage && specimenOpen ? (
             <FloatingSpecimenCard
               focusPage={focusPage}
               sectorLabel={focusSectorLabel}
@@ -1295,89 +1570,72 @@ export function WikiCausalGraphPanel({
               onHoverNeighbor={setHoveredChipId}
               onCenterNode={(id) => cameraRef.current?.focusNode(id)}
               onToggleRead={onToggleRead}
-              onClose={() => setSpecimenOpen(false)}
+              onClose={handleClearStarFocus}
+            />
+          ) : (
+            <GalaxyPanoramicGuideCard
+              pageCount={pages.length}
+              edgeCount={uniqueEdgeCount}
+              pagesById={pagesById}
+              onPickHub={handleSelectNeighbor}
             />
           )}
-
-          {focusPage && !specimenOpen && (
-            <button
-              type="button"
-              className="constellation-specimen-reopen"
-              data-testid="constellation-specimen-bar"
-              onClick={() => setSpecimenOpen(true)}
-            >
-              <span>{cleanShortName(focusPage)}</span>
-              <ArrowRight size={12} aria-hidden="true" />
-            </button>
-          )}
         </div>
-      ) : (
+      ) : filter === "core-26" ? (
         <>
-          <CausalConstellationStage
-            pages={pages}
-            toc={toc}
-            edges={edges}
-            graphReady={graphReady}
-            filter={filter}
-            nodeQuery={nodeQuery}
-            focusId={focusId}
-            activeSectorId={activeSectorId}
-            externalHoverId={hoveredChipId}
-            immersive={false}
-            paramHubIds={PARAM_HUB_IDS}
+          <Core26OrbitalStage
+            stages={CORE_26_STAGES}
+            labelsById={coreLabelsById}
             canonicalReadIds={coreProgress.canonicalReadIds}
-            onSelectFocus={(id) => onSelectFocus(id, false)}
-            onSelectSector={setActiveSectorId}
-            cameraRef={cameraRef}
+            recommendedId={recommendedCoreId}
+            activeId={focusId}
+            onSelectNode={inspectInFlow}
           />
-
-          <div className="constellation-mode-deck">
-            {filter === "core-26" && (
-              <Core26RoadmapView
-                pagesById={pagesById}
-                nodeQuery={nodeQuery}
-                canonicalReadIds={coreProgress.canonicalReadIds}
-                onToggleRead={onToggleRead}
-                onInspectInFlow={inspectInFlow}
-                onClearQuery={() => onChangeNodeQuery("")}
-              />
+          <div className="constellation-mode-deck is-core26">
+            <Core26RoadmapView
+              pagesById={pagesById}
+              nodeQuery={nodeQuery}
+              canonicalReadIds={coreProgress.canonicalReadIds}
+              onToggleRead={onToggleRead}
+              onInspectInFlow={inspectInFlow}
+              onClearQuery={() => onChangeNodeQuery("")}
+            />
+          </div>
+        </>
+      ) : (
+        <div className="constellation-mode-deck is-params">
+          <div data-testid="wiki-causal-stage">
+            {!graphReady && !graphError && (
+              <p className="w-card is-surface w-note" role="status">
+                正在载入当前版本的参数关联图谱…
+              </p>
             )}
-
-            {filter === "params" && (
-              <div data-testid="wiki-causal-stage">
-                {!graphReady && !graphError && (
-                  <p className="w-card is-surface w-note" role="status">
-                    正在载入当前版本的参数关联图谱…
-                  </p>
-                )}
-                {graphError && (
-                  <div className="w-card is-surface w-bar wiki-graph-error" role="alert">
-                    <span>{graphError}</span>
-                    {onRetryGraph && (
-                      <button type="button" className="w-btn is-danger" onClick={onRetryGraph}>
-                        重试载入图谱
-                      </button>
-                    )}
-                  </div>
-                )}
-                {graphReady && (
-                  <ParamBlastRadiusView
-                    pages={pages}
-                    pagesById={pagesById}
-                    focusPage={focusPage}
-                    causal={causal}
-                    nodeQuery={nodeQuery}
-                    canonicalReadIds={coreProgress.canonicalReadIds}
-                    onSelectFocus={(id) => onSelectFocus(id, true)}
-                    onInspectInFlow={inspectInFlow}
-                    onClearQuery={() => onChangeNodeQuery("")}
-                    detailPaneRef={onParamDetailEl}
-                  />
+            {graphError && (
+              <div className="w-card is-surface w-bar wiki-graph-error" role="alert">
+                <span>{graphError}</span>
+                {onRetryGraph && (
+                  <button type="button" className="w-btn is-danger" onClick={onRetryGraph}>
+                    重试载入图谱
+                  </button>
                 )}
               </div>
             )}
+            {graphReady && (
+              <ParamBlastRadiusView
+                pages={pages}
+                pagesById={pagesById}
+                focusPage={focusPage}
+                causal={causal}
+                nodeQuery={nodeQuery}
+                canonicalReadIds={coreProgress.canonicalReadIds}
+                onSelectFocus={(id) => onSelectFocus(id, true)}
+                onInspectInFlow={inspectInFlow}
+                onClearQuery={() => onChangeNodeQuery("")}
+                detailPaneRef={onParamDetailEl}
+              />
+            )}
           </div>
-        </>
+        </div>
       )}
     </div>
   );
@@ -1481,6 +1739,7 @@ export function WikiCausalGraphView({ initialFocusParam }: { initialFocusParam?:
       nextParams.set("view", "graph");
       nextParams.set("mode", nextMode);
       if (nextFocusId) nextParams.set("focus", nextFocusId);
+      else nextParams.delete("focus");
       const searchStr = nextParams.toString();
       lastSelfSyncedSearchRef.current = searchStr;
       navigate(
@@ -1502,9 +1761,18 @@ export function WikiCausalGraphView({ initialFocusParam }: { initialFocusParam?:
     [pages, skipped, navigateGraphParams],
   );
 
+  const clearUrlFocus = useCallback(() => {
+    navigateGraphParams(filterRef.current, undefined, false, true);
+  }, [navigateGraphParams]);
+
   const handleChangeFilter = useCallback(
     (nextFilter: GraphFilterMode) => {
       setFilter(nextFilter);
+      if (nextFilter === "all") {
+        // Switching back to 星系全景 opens in luminous Panoramic Overview unless a specific star is clicked
+        navigateGraphParams("all", undefined, false, true);
+        return;
+      }
       let nextFocus = effectiveFocus;
       if (nextFocus) {
         const currentEntry = pages.find((p) => p.id === nextFocus);
@@ -1548,6 +1816,7 @@ export function WikiCausalGraphView({ initialFocusParam }: { initialFocusParam?:
       onChangeFilter={handleChangeFilter}
       onChangeNodeQuery={setNodeQuery}
       onSelectFocus={updateUrlFocus}
+      onClearFocus={clearUrlFocus}
       onInspectInFlow={handleInspectInFlow}
       onToggleRead={handleToggleRead}
       onRetryGraph={() => setRetryTick((n) => n + 1)}

@@ -130,7 +130,8 @@ interface PendingDoctor3dReturn {
   } | null;
 }
 
-const DOCTOR_3D_RETURN_STORAGE_KEY = "infer-lab:doctor-3d-return";
+const DOCTOR_3D_RETURN_STORAGE_KEY = "infra-lab:doctor-3d-return";
+const LEGACY_DOCTOR_3D_RETURN_STORAGE_KEY = "infer-lab:doctor-3d-return";
 
 let pendingDoctor3dReturnSeq = 0;
 let pendingDoctor3dReturn: PendingDoctor3dReturn | null = null;
@@ -153,6 +154,7 @@ function consumePendingDoctor3dReturn(): PendingDoctor3dReturn | null {
     try {
       if (typeof window !== "undefined" && window.sessionStorage) {
         window.sessionStorage.removeItem(DOCTOR_3D_RETURN_STORAGE_KEY);
+        window.sessionStorage.removeItem(LEGACY_DOCTOR_3D_RETURN_STORAGE_KEY);
       }
     } catch {
       // ignore
@@ -161,8 +163,11 @@ function consumePendingDoctor3dReturn(): PendingDoctor3dReturn | null {
   }
   try {
     if (typeof window !== "undefined" && window.sessionStorage) {
-      const raw = window.sessionStorage.getItem(DOCTOR_3D_RETURN_STORAGE_KEY);
+      const raw =
+        window.sessionStorage.getItem(DOCTOR_3D_RETURN_STORAGE_KEY) ??
+        window.sessionStorage.getItem(LEGACY_DOCTOR_3D_RETURN_STORAGE_KEY);
       window.sessionStorage.removeItem(DOCTOR_3D_RETURN_STORAGE_KEY);
+      window.sessionStorage.removeItem(LEGACY_DOCTOR_3D_RETURN_STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw) as PendingDoctor3dReturn;
         if (parsed && typeof parsed === "object" && typeof parsed.commandText === "string") {

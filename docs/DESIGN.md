@@ -1,5 +1,5 @@
 ---
-name: infer-lab
+name: infra-lab
 description: 大模型推理可视化实验室（vLLM-Ascend 主线）的设计真相源。frontmatter 是机器可读 token，正文是应用规则。改视觉先改 src/design/tokens.css 与本文件，禁止在组件里造色。
 mode: light-only
 visual-density: 5
@@ -47,7 +47,7 @@ rounded:
   floating: 24px
 ---
 
-# infer-lab 设计真相源
+# infra-lab 设计真相源
 
 本文件的 YAML frontmatter 是机器可读视觉令牌，与 `src/design/tokens.css` 保持单一真相源一致；组件只使用语义 token，禁止散落裸色值或高饱和冷调霓虹色。
 

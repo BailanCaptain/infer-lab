@@ -1825,3 +1825,725 @@
   ) {
   box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35);
 }
+
+/* ---------- 11. Slim 5px Arrowless Custom Scrollbars Across All Workbench Panes ---------- */
+
+:where(
+  .wt-ts-left-rail,
+  .wt-ts-log-stream,
+  .wt-doc-findings-scroll,
+  .wt-kr-radar-col,
+  .wt-table-wrap,
+  .wt-ts-tl-svg-wrap,
+  .wt-wg-telemetry-pre,
+  .wt-textarea,
+  .wt-intake-textarea,
+  .wt-resolver-json-input,
+  .wt-diff-box,
+  .wt-pd-cli-pre,
+  .wt-doc-rx-box,
+  .wt-kr-code-pre,
+  .wt-ts-cmd-block
+)::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+:where(
+  .wt-ts-left-rail,
+  .wt-ts-log-stream,
+  .wt-doc-findings-scroll,
+  .wt-kr-radar-col,
+  .wt-table-wrap,
+  .wt-ts-tl-svg-wrap,
+  .wt-wg-telemetry-pre,
+  .wt-textarea,
+  .wt-intake-textarea,
+  .wt-resolver-json-input,
+  .wt-diff-box,
+  .wt-pd-cli-pre,
+  .wt-doc-rx-box,
+  .wt-kr-code-pre,
+  .wt-ts-cmd-block
+)::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+:where(
+  .wt-ts-left-rail,
+  .wt-ts-log-stream,
+  .wt-doc-findings-scroll,
+  .wt-kr-radar-col,
+  .wt-table-wrap,
+  .wt-ts-tl-svg-wrap,
+  .wt-wg-telemetry-pre,
+  .wt-textarea,
+  .wt-intake-textarea,
+  .wt-resolver-json-input,
+  .wt-diff-box,
+  .wt-pd-cli-pre,
+  .wt-doc-rx-box,
+  .wt-kr-code-pre,
+  .wt-ts-cmd-block
+)::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-ink) 18%, transparent);
+}
+
+:where(
+  .wt-ts-left-rail,
+  .wt-ts-log-stream,
+  .wt-doc-findings-scroll,
+  .wt-kr-radar-col,
+  .wt-table-wrap,
+  .wt-ts-tl-svg-wrap,
+  .wt-wg-telemetry-pre,
+  .wt-textarea,
+  .wt-intake-textarea,
+  .wt-resolver-json-input,
+  .wt-diff-box,
+  .wt-pd-cli-pre,
+  .wt-doc-rx-box,
+  .wt-kr-code-pre,
+  .wt-ts-cmd-block
+)::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--color-ink) 34%, transparent);
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  :where(
+    .wt-ts-left-rail,
+    .wt-ts-log-stream,
+    .wt-doc-findings-scroll,
+    .wt-kr-radar-col,
+    .wt-table-wrap,
+    .wt-ts-tl-svg-wrap,
+    .wt-wg-telemetry-pre,
+    .wt-textarea,
+    .wt-intake-textarea,
+    .wt-resolver-json-input,
+    .wt-diff-box,
+    .wt-pd-cli-pre,
+    .wt-doc-rx-box,
+    .wt-kr-code-pre,
+    .wt-ts-cmd-block
+  ) {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-line-strong) transparent;
+  }
+}
+
+/* ---------- 12. Widescreen 2K / 4K Workbench Scaling (>= 1720px & >= 2200px) ---------- */
+
+@media (min-width: 1720px) {
+  .wt-root {
+    font-size: 15px;
+    line-height: 1.56;
+  }
+
+  .wt-plane-bar {
+    min-height: 46px;
+    padding: 0 22px;
+  }
+
+  .wt-sub-strip,
+  .wt-ts-header {
+    min-height: 42px;
+    padding: 0 22px;
+  }
+
+  .wt-station-chain,
+  .wt-hairline-tabs,
+  .wt-ts-hairline-tabs {
+    gap: 20px;
+  }
+
+  .wt-station-btn,
+  .wt-cmd-mode-btn {
+    height: 46px;
+    font-size: 14px;
+    gap: 6px;
+  }
+
+  .wt-hairline-tab,
+  .wt-ts-hairline-tab {
+    height: 42px;
+    font-size: 13.5px;
+  }
+
+  .wt-station-step,
+  .wt-cmd-mode-label {
+    font-size: 11.5px;
+  }
+
+  .wt-workbench-back,
+  .wt-shared-env-hint {
+    font-size: 13.5px;
+  }
+
+  .wt-shared-select {
+    height: 30px;
+    padding: 0 9px;
+    font-size: 12.5px;
+    max-width: 215px;
+  }
+
+  .wt-kbd {
+    font-size: 11px;
+    line-height: 17px;
+    padding: 0 5px;
+  }
+
+  .wt-title {
+    font-size: 17px;
+  }
+
+  :where(
+    .wt-editor-title,
+    .wt-section-title,
+    .wt-finding-title,
+    .wt-insight-title,
+    .wt-case-card-title,
+    .wt-calc-panel-eyebrow,
+    .wt-advanced-group-title,
+    .wt-advanced-summary-title,
+    .wt-anatomy-title,
+    .wt-notice-deferred-title,
+    .wt-pd-pool-title,
+    .wt-doc-diff-title,
+    .wt-doc-collapsible-title,
+    .wt-doc-diff-scope-label,
+    .wt-ts-status-headline,
+    .wt-ts-tl-state-title
+  ) {
+    font-size: 14.5px;
+  }
+
+  :where(
+    .wt-subtitle,
+    .wt-section-meta,
+    .wt-insight-meta,
+    .wt-calc-panel-meta,
+    .wt-calc-smart-hint,
+    .wt-advanced-summary-meta,
+    .wt-anatomy-provenance,
+    .wt-anatomy-stage-context,
+    .wt-script-chip-label,
+    .wt-resolver-cat-label,
+    .wt-resolver-note,
+    .wt-resolver-drop-hint,
+    .wt-resolver-l3-notice,
+    .wt-pd-hbm-note,
+    .wt-pd-mechanism-copy,
+    .wt-doc-boundary-line,
+    .wt-doc-diff-note,
+    .wt-ts-share-notice,
+    .fr-footer-meta,
+    .wt-pane-loading,
+    .wt-empty-state
+  ) {
+    font-size: 13.5px;
+  }
+
+  :where(
+    .wt-case-card-hw,
+    .wt-doc-collapsible-summary-meta,
+    .wt-ts-eyebrow,
+    .wt-ts-drawer-group-title,
+    .wt-ts-tl-inspector-meta
+  ) {
+    font-size: 12px;
+  }
+
+  .wt-seg-btn,
+  :where(
+    .wt-preset-btn,
+    .wt-filter-btn,
+    .wt-undo-btn,
+    .wt-open-workbench,
+    .wt-ev-legend-trigger,
+    .wt-3d-overflow-link,
+    .wt-intake-toggle,
+    .wt-code-fence-btn,
+    .wt-doc-compact-btn,
+    .wt-doc-adv-summary,
+    .wt-kr-minefield-btn,
+    .wt-kr-only-selected-btn,
+    .wt-kr-val-pill,
+    .wt-kr-expand-btn,
+    .wt-kr-fix-btn,
+    .wt-assistant-btn,
+    .wt-ts-micro-btn,
+    .wt-ts-chip,
+    .wt-ts-knob-btn,
+    .wt-ts-tl-cf-switch
+  ) {
+    padding: 5px 11px;
+    font-size: 13.5px;
+  }
+
+  :where(
+    .wt-baseline-pill,
+    .wt-stat-pill,
+    .wt-badge-evidence,
+    .wt-badge-judgment,
+    .wt-badge-scope,
+    .wt-ev-pill,
+    .wt-ev-mini,
+    .wt-env-pill,
+    .wt-deferred-tag,
+    .wt-rewrite-kind,
+    .wt-legacy-badge,
+    .wt-script-chip,
+    .wt-demo-badge,
+    .wt-editor-role,
+    .wt-calc-arch-tag,
+    .wt-calc-dense-tag,
+    .wt-anatomy-total-pill,
+    .wt-anatomy-tag,
+    .wt-verdict-estimate-pill,
+    .wt-verdict-estimate-badge,
+    .wt-boundary-badge,
+    .wt-resolver-badge,
+    .wt-resolver-status,
+    .wt-resolver-cat-code,
+    .wt-pd-replica-pill,
+    .wt-pd-layerwise-pill,
+    .wt-pd-check-chip,
+    .wt-insight-step,
+    .wt-doc-parse-chip,
+    .wt-doc-filter-pill,
+    .wt-doc-rx-pill,
+    .wt-kr-match-pill,
+    .wt-kr-knob-subpath,
+    .wt-kr-badge,
+    .wt-kr-active-pill,
+    .wt-ts-version-pill,
+    .wt-ts-parse-pill,
+    .wt-ts-3d-hw-tag,
+    .wt-ts-3d-step-badge,
+    .wt-ts-schematic-badge
+  ) {
+    padding: 2px 7px;
+    font-size: 12px;
+    line-height: 19px;
+  }
+
+  :where(
+    .wt-presets-label,
+    .wt-field-label,
+    .wt-doc-inline-label,
+    .wt-doc-actions-label,
+    .wt-kr-preset-select-label,
+    .fr-control-label,
+    .wt-verdict-label,
+    .wt-verdict-sub,
+    .wt-advanced-summary-cta,
+    .wt-kr-context-summary-hint
+  ) {
+    font-size: 13px;
+  }
+
+  .wt-select,
+  .wt-doc-select,
+  .wt-input {
+    height: 34px;
+    padding: 0 11px;
+    font-size: 14px;
+  }
+
+  .wt-checkbox-label,
+  .wt-finding-remediation,
+  .wt-table,
+  .wt-wg-constraints,
+  :where(
+    .wt-summary-bar,
+    .wt-handoff-banner,
+    .wt-ev-legend-bar,
+    .wt-doc-autosplit-banner,
+    .wt-kr-focus-banner,
+    .wt-kr-replacement-hint,
+    .wt-ts-degradation-notice,
+    .wt-ts-stage-toast,
+    .wt-ts-tl-inspector,
+    .wt-boundary-strip,
+    .wt-resolver-guess-callout,
+    .wt-calc-inline-alert,
+    .wt-resolver-error,
+    .wt-wg-check-row
+  ) {
+    font-size: 13.5px;
+  }
+
+  .wt-finding-msg,
+  .wt-doc-diff-changes,
+  .wt-ts-tl-evidence-list,
+  .wt-wg-option {
+    font-size: 14px;
+    line-height: 1.58;
+  }
+
+  .wt-table th,
+  .wt-table td {
+    padding: 8px 11px;
+  }
+
+  .wt-table th {
+    font-size: 12px;
+  }
+
+  :where(
+    .wt-textarea,
+    .wt-intake-textarea,
+    .wt-resolver-json-input,
+    .wt-diff-box,
+    .wt-pd-cli-pre,
+    .wt-doc-rx-box,
+    .wt-kr-code-pre,
+    .wt-ts-cmd-block,
+    .wt-wg-telemetry-pre
+  ) {
+    font-size: 13.5px;
+    line-height: 1.6;
+  }
+
+  .wt-code-inline,
+  .wt-source-link,
+  .wt-source-link-plain,
+  .wt-deeplink {
+    font-size: 12.5px;
+  }
+
+  .wt-verdict-value,
+  .wt-insight-value {
+    font-size: 17px;
+  }
+
+  .wt-anatomy-legend-name,
+  .wt-anatomy-legend-val,
+  .wt-anatomy-inspector-desc,
+  .wt-anatomy-inspector-val,
+  .wt-resolver-guess-desc,
+  .wt-resolver-guess-clues,
+  .wt-ts-tl-callout,
+  .fr-takeaway {
+    font-size: 13.5px;
+  }
+
+  .wt-anatomy-legend-pct,
+  .wt-anatomy-pp-pill,
+  .wt-anatomy-table-name,
+  .wt-pd-hbm-leg-item,
+  .wt-ts-tl-legend-item,
+  .fr-budget-legend-item,
+  .wt-intake-status,
+  .wt-boundary-details,
+  .wt-boundary-details-summary,
+  .wt-boundary-field-list,
+  .wt-pd-pool-more {
+    font-size: 12.5px;
+  }
+
+  .fr-equation {
+    font-size: 14.5px;
+  }
+
+  .wt-wg-pane-title,
+  .wt-ts-pane-title {
+    font-size: 12.5px;
+  }
+
+  .wt-pareto-hero-headline {
+    font-size: 16.5px;
+  }
+
+  .wt-pareto-hero-diag,
+  .wt-pareto-eliminated {
+    font-size: 13.5px;
+  }
+
+  .wt-pareto-hbm-row,
+  .wt-pareto-hbm-val,
+  .wt-pareto-slider-val,
+  .wt-pareto-pick-main {
+    font-size: 13px;
+  }
+
+  .wt-pareto-pick-tag,
+  .wt-pareto-pick-metrics,
+  .wt-pareto-kvblocks-badge {
+    font-size: 12px;
+  }
+
+  .wt-root-full
+    :where(
+      .wt-calc-col-left,
+      .wt-doc-workbench,
+      .wt-kr-explorer-col,
+      .wt-calc-col-right,
+      .wt-doc-rail,
+      .wt-kr-radar-col
+    ) {
+    padding: 16px 20px;
+  }
+
+  .wt-wg-right-pane {
+    padding: 16px 22px 24px;
+  }
+
+  :where(
+    .wt-card,
+    .wt-editor-card,
+    .wt-finding-card,
+    .wt-insight-card,
+    .wt-kpi-card,
+    .wt-case-card,
+    .wt-calc-control-card,
+    .wt-anatomy-card,
+    .wt-pd-pool-card,
+    .wt-pd-hbm-box,
+    .wt-doc-verdict-card,
+    .wt-kr-filter-panel,
+    .wt-kr-knob-card,
+    .wt-kr-radar-summary,
+    .wt-kr-active-box,
+    .wt-kr-finding-card,
+    .wt-kr-output-card,
+    .wt-ts-tl-stage-card,
+    .fr-stage-card
+  ) {
+    padding: 13px 16px;
+    gap: 10px;
+  }
+}
+
+@media (min-width: 2200px) {
+  .wt-root {
+    font-size: 16.5px;
+  }
+
+  .wt-plane-bar {
+    min-height: 52px;
+    padding: 0 28px;
+  }
+
+  .wt-sub-strip,
+  .wt-ts-header {
+    min-height: 46px;
+    padding: 0 28px;
+  }
+
+  .wt-station-chain,
+  .wt-hairline-tabs,
+  .wt-ts-hairline-tabs {
+    gap: 24px;
+  }
+
+  .wt-station-btn,
+  .wt-cmd-mode-btn {
+    height: 52px;
+    font-size: 15px;
+  }
+
+  .wt-hairline-tab,
+  .wt-ts-hairline-tab {
+    height: 46px;
+    font-size: 14.5px;
+  }
+
+  .wt-station-step,
+  .wt-cmd-mode-label {
+    font-size: 12.5px;
+  }
+
+  .wt-shared-select {
+    height: 34px;
+    padding: 0 11px;
+    font-size: 13.5px;
+    max-width: 248px;
+  }
+
+  .wt-title {
+    font-size: 18.5px;
+  }
+
+  :where(
+    .wt-editor-title,
+    .wt-section-title,
+    .wt-finding-title,
+    .wt-insight-title,
+    .wt-case-card-title,
+    .wt-calc-panel-eyebrow,
+    .wt-advanced-group-title,
+    .wt-advanced-summary-title,
+    .wt-anatomy-title,
+    .wt-notice-deferred-title,
+    .wt-pd-pool-title,
+    .wt-doc-diff-title,
+    .wt-doc-collapsible-title,
+    .wt-doc-diff-scope-label,
+    .wt-ts-status-headline,
+    .wt-ts-tl-state-title
+  ) {
+    font-size: 16px;
+  }
+
+  :where(
+    .wt-subtitle,
+    .wt-section-meta,
+    .wt-insight-meta,
+    .wt-calc-panel-meta,
+    .wt-calc-smart-hint,
+    .wt-advanced-summary-meta,
+    .wt-anatomy-provenance,
+    .wt-anatomy-stage-context,
+    .wt-script-chip-label,
+    .wt-resolver-cat-label,
+    .wt-resolver-note,
+    .wt-resolver-drop-hint,
+    .wt-resolver-l3-notice,
+    .wt-pd-hbm-note,
+    .wt-pd-mechanism-copy,
+    .wt-doc-boundary-line,
+    .wt-doc-diff-note,
+    .wt-ts-share-notice,
+    .fr-footer-meta
+  ) {
+    font-size: 14.5px;
+  }
+
+  .wt-seg-btn,
+  :where(
+    .wt-preset-btn,
+    .wt-filter-btn,
+    .wt-undo-btn,
+    .wt-open-workbench,
+    .wt-ev-legend-trigger,
+    .wt-3d-overflow-link,
+    .wt-intake-toggle,
+    .wt-code-fence-btn,
+    .wt-doc-compact-btn,
+    .wt-doc-adv-summary,
+    .wt-kr-minefield-btn,
+    .wt-kr-only-selected-btn,
+    .wt-kr-val-pill,
+    .wt-kr-expand-btn,
+    .wt-kr-fix-btn,
+    .wt-assistant-btn,
+    .wt-ts-micro-btn,
+    .wt-ts-chip,
+    .wt-ts-knob-btn,
+    .wt-ts-tl-cf-switch
+  ) {
+    padding: 6px 13px;
+    font-size: 14.5px;
+  }
+
+  :where(
+    .wt-baseline-pill,
+    .wt-stat-pill,
+    .wt-badge-evidence,
+    .wt-badge-judgment,
+    .wt-badge-scope,
+    .wt-ev-pill,
+    .wt-ev-mini,
+    .wt-env-pill,
+    .wt-deferred-tag,
+    .wt-rewrite-kind,
+    .wt-legacy-badge,
+    .wt-script-chip,
+    .wt-demo-badge,
+    .wt-editor-role,
+    .wt-calc-arch-tag,
+    .wt-calc-dense-tag,
+    .wt-anatomy-total-pill,
+    .wt-anatomy-tag,
+    .wt-verdict-estimate-pill,
+    .wt-verdict-estimate-badge,
+    .wt-boundary-badge,
+    .wt-resolver-badge,
+    .wt-resolver-status,
+    .wt-resolver-cat-code,
+    .wt-pd-replica-pill,
+    .wt-pd-layerwise-pill,
+    .wt-pd-check-chip,
+    .wt-insight-step,
+    .wt-doc-parse-chip,
+    .wt-doc-filter-pill,
+    .wt-doc-rx-pill,
+    .wt-kr-match-pill,
+    .wt-kr-knob-subpath,
+    .wt-kr-badge,
+    .wt-kr-active-pill,
+    .wt-ts-version-pill,
+    .wt-ts-parse-pill,
+    .wt-ts-3d-hw-tag,
+    .wt-ts-3d-step-badge,
+    .wt-ts-schematic-badge
+  ) {
+    font-size: 13px;
+    line-height: 20px;
+  }
+
+  .wt-select,
+  .wt-doc-select,
+  .wt-input {
+    height: 38px;
+    padding: 0 12px;
+    font-size: 15px;
+  }
+
+  .wt-finding-msg,
+  .wt-doc-diff-changes,
+  .wt-ts-tl-evidence-list,
+  .wt-wg-option {
+    font-size: 15px;
+  }
+
+  :where(
+    .wt-textarea,
+    .wt-intake-textarea,
+    .wt-resolver-json-input,
+    .wt-diff-box,
+    .wt-pd-cli-pre,
+    .wt-doc-rx-box,
+    .wt-kr-code-pre,
+    .wt-ts-cmd-block,
+    .wt-wg-telemetry-pre
+  ) {
+    font-size: 14.5px;
+  }
+
+  .wt-verdict-value,
+  .wt-insight-value {
+    font-size: 19px;
+  }
+
+  .wt-wg-pane-title,
+  .wt-ts-pane-title {
+    font-size: 13.5px;
+  }
+
+  .wt-pareto-hero-headline {
+    font-size: 18px;
+  }
+
+  .wt-pareto-hbm-row,
+  .wt-pareto-hbm-val,
+  .wt-pareto-slider-val,
+  .wt-pareto-pick-main {
+    font-size: 14px;
+  }
+
+  .wt-root-full
+    :where(
+      .wt-calc-col-left,
+      .wt-doc-workbench,
+      .wt-kr-explorer-col,
+      .wt-calc-col-right,
+      .wt-doc-rail,
+      .wt-kr-radar-col
+    ) {
+    padding: 18px 24px;
+  }
+}

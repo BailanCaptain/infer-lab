@@ -61,7 +61,7 @@ for (const width of [1440, 344, 359]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await home.click();
     await expect(page).toHaveURL(/\/home$/);
-    await expect(page).toHaveTitle("infer-lab · 大模型推理之旅");
+    await expect(page).toHaveTitle("infra-lab · 大模型推理之旅");
     await expect(page.getByTestId("city-scene")).toBeVisible();
     const entry = page.getByTestId("wiki-start-link");
     await expect(entry).toBeVisible();

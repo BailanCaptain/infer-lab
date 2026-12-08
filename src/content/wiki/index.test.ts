@@ -83,7 +83,7 @@ describe("读取器", () => {
   });
 
   it("sourceUrl 对未知 repo 返回 null，不猜 URL", () => {
-    const ref = parseRepoRef("infer-lab@abc1234:src/x.ts#L1-L2");
+    const ref = parseRepoRef("infra-lab@abc1234:src/x.ts#L1-L2");
     expect(sourceUrl(ref!)).toBeNull();
   });
 

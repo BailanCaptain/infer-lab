@@ -35,7 +35,7 @@
   z-index: 1;
   height: calc(100svh - var(--header-height, 44px));
   min-height: 600px;
-  max-height: 860px;
+  max-height: min(92svh, 1220px);
   overflow: hidden;
   background: var(--color-canvas);
 }
@@ -266,6 +266,91 @@
 .home-btn-ghost:hover {
   color: var(--color-ink);
   background: var(--color-surface);
+}
+
+/* ── 2×2 Four-Act Architectural Index Grid ────────────────────────────────── */
+.home-cover-acts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+  max-width: 504px;
+  margin-top: 22px;
+  pointer-events: auto;
+}
+
+.home-act-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md, 8px);
+  background: color-mix(in srgb, var(--color-surface) 76%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: var(--inset-elevated);
+  text-decoration: none;
+  color: var(--color-ink);
+  min-width: 0;
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease,
+    transform 140ms ease;
+}
+
+.home-act-card:hover {
+  border-color: var(--hairline-strong);
+  background: color-mix(in srgb, var(--color-surface-elevated) 92%, transparent);
+  transform: translateY(-1px);
+}
+
+.home-act-head {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  min-width: 0;
+}
+
+.home-act-num {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--color-accent);
+  flex-shrink: 0;
+}
+
+.home-act-title {
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-ink);
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.home-act-arrow {
+  margin-left: auto;
+  color: var(--color-ink-faint);
+  flex-shrink: 0;
+  transition:
+    color 140ms ease,
+    transform 140ms ease;
+}
+
+.home-act-card:hover .home-act-arrow {
+  color: var(--color-ink);
+  transform: translateX(2px);
+}
+
+.home-act-scope {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--color-ink-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* ── Swiss Hairline Landmark Specimen Popover ─────────────────────────────── */
@@ -853,6 +938,317 @@
   border-color: var(--color-line-strong);
 }
 
+/* ── Widescreen 2K / 4K Scaling (>= 1720px, >= 1800px & >= 2200px) ────────── */
+@media (min-width: 1720px) {
+  .city-intro {
+    max-width: clamp(560px, 34vw, 760px);
+    padding: clamp(32px, 4.5svh, 64px) clamp(28px, 4vw, 64px) clamp(124px, 13svh, 168px)
+      clamp(44px, 5vw, 92px);
+  }
+
+  .home-cover-kicker {
+    font-size: 12.5px;
+    margin-bottom: 20px;
+  }
+
+  .home-cover-title {
+    font-size: clamp(42px, 3.6vw, 76px);
+    margin-bottom: 18px;
+  }
+
+  .home-cover-subtitle {
+    font-size: clamp(16.5px, 1.15vw, 22px);
+    margin-top: 16px;
+  }
+
+  .home-cover-thesis {
+    font-size: clamp(16px, 0.95vw, 18.5px);
+    line-height: 1.76;
+    max-width: 580px;
+    margin-bottom: 28px;
+  }
+
+  .home-btn-primary,
+  .home-btn-hairline {
+    min-height: 44px;
+    font-size: 15px;
+    padding: 0 20px;
+  }
+
+  .home-btn-ghost {
+    min-height: 40px;
+    font-size: 14.5px;
+    padding: 0 12px;
+  }
+
+  .home-cover-acts {
+    max-width: 600px;
+    gap: 12px;
+    margin-top: 28px;
+  }
+
+  .home-act-card {
+    padding: 13px 15px;
+    gap: 5px;
+  }
+
+  .home-act-num {
+    font-size: 11.5px;
+  }
+
+  .home-act-title {
+    font-size: 15px;
+  }
+
+  .home-act-scope {
+    font-size: 12.5px;
+  }
+
+  .city-footer-bar {
+    inset: auto clamp(44px, 5vw, 92px) 22px;
+    gap: 12px;
+  }
+
+  .city-legend-prefix {
+    font-size: 11.5px;
+  }
+
+  .city-legend-btn {
+    font-size: 14px;
+    padding: 4px 8px;
+  }
+
+  .city-footer {
+    font-size: 12.5px;
+    padding-top: 12px;
+  }
+
+  .home-cover-wrap {
+    max-width: clamp(1220px, 82vw, 1820px);
+    padding: 0 44px 88px;
+  }
+
+  .home-ledger-section {
+    padding-top: 40px;
+  }
+
+  .home-ledger-tab {
+    font-size: 15px;
+    padding: 6px 12px;
+  }
+
+  .home-ledger-graph-link {
+    height: 32px;
+    padding: 0 12px;
+    font-size: 14px;
+  }
+
+  .home-ledger-count,
+  .home-ledger-act-count {
+    font-size: 12.5px;
+  }
+
+  .home-ledger-filter {
+    height: 34px;
+    width: 340px;
+    padding: 0 12px;
+  }
+
+  .home-ledger-filter input {
+    font-size: 14px;
+  }
+
+  .home-ledger-grid {
+    column-gap: 60px;
+    row-gap: 4px;
+  }
+
+  .home-ledger-row {
+    padding: 10px 8px;
+    gap: 12px;
+  }
+
+  .home-ledger-num {
+    font-size: 13px;
+    min-width: 66px;
+  }
+
+  .home-ledger-title {
+    font-size: 16.5px;
+  }
+
+  .home-micro-tag {
+    font-size: 11.5px;
+    padding: 2px 6px;
+  }
+
+  .home-ledger-act-roman {
+    font-size: 12.5px;
+  }
+
+  .home-ledger-act-title {
+    font-size: 19.5px;
+  }
+
+  .home-ledger-act-blurb {
+    font-size: 14px;
+  }
+
+  .home-ledger-act-link {
+    font-size: 13.5px;
+    padding: 4px 10px;
+  }
+}
+
+@media (min-width: 1800px) {
+  .city-stage,
+  .city-placard-layer {
+    inset: 0 -2vw 0 15vw;
+  }
+
+  .city-atmosphere {
+    background:
+      linear-gradient(
+        90deg,
+        var(--color-canvas) 0%,
+        var(--color-canvas) 22%,
+        color-mix(in oklab, var(--color-canvas) 92%, transparent) 32%,
+        color-mix(in oklab, var(--color-canvas) 44%, transparent) 42%,
+        transparent 54%,
+        transparent 92%,
+        color-mix(in oklab, var(--color-canvas) 82%, transparent) 97.5%,
+        var(--color-canvas) 100%
+      ),
+      linear-gradient(
+        180deg,
+        color-mix(in oklab, var(--color-canvas) 60%, transparent) 0%,
+        transparent 13%,
+        transparent 76%,
+        color-mix(in oklab, var(--color-canvas) 74%, transparent) 90%,
+        var(--color-canvas) 100%
+      );
+  }
+
+  :root[data-theme="basalt"] .city-atmosphere {
+    background:
+      linear-gradient(
+        90deg,
+        #0f1117 0%,
+        #0f1117 22%,
+        rgba(15, 17, 23, 0.92) 32%,
+        rgba(15, 17, 23, 0.44) 42%,
+        rgba(15, 17, 23, 0) 54%,
+        rgba(15, 17, 23, 0) 91%,
+        rgba(15, 17, 23, 0.82) 97%,
+        #0f1117 100%
+      ),
+      linear-gradient(
+        180deg,
+        rgba(15, 17, 23, 0.62) 0%,
+        rgba(15, 17, 23, 0) 13%,
+        rgba(15, 17, 23, 0) 76%,
+        rgba(15, 17, 23, 0.78) 90%,
+        #0f1117 100%
+      ),
+      radial-gradient(ellipse 72% 76% at 62% 50%, rgba(15, 17, 23, 0) 58%, rgba(15, 17, 23, 0.52) 100%);
+  }
+}
+
+@media (min-width: 2200px) {
+  .home-cover-kicker {
+    font-size: 13.5px;
+  }
+
+  .home-btn-primary,
+  .home-btn-hairline {
+    min-height: 48px;
+    font-size: 16px;
+    padding: 0 22px;
+  }
+
+  .home-btn-ghost {
+    font-size: 15.5px;
+  }
+
+  .home-cover-acts {
+    max-width: 680px;
+    gap: 14px;
+    margin-top: 32px;
+  }
+
+  .home-act-card {
+    padding: 15px 17px;
+  }
+
+  .home-act-num {
+    font-size: 12.5px;
+  }
+
+  .home-act-title {
+    font-size: 16.5px;
+  }
+
+  .home-act-scope {
+    font-size: 13.5px;
+  }
+
+  .city-legend-btn {
+    font-size: 15px;
+  }
+
+  .city-footer {
+    font-size: 13.5px;
+  }
+
+  .home-ledger-tab {
+    font-size: 16px;
+    padding: 7px 14px;
+  }
+
+  .home-ledger-graph-link {
+    height: 36px;
+    padding: 0 14px;
+    font-size: 15px;
+  }
+
+  .home-ledger-filter {
+    height: 38px;
+    width: 380px;
+  }
+
+  .home-ledger-filter input {
+    font-size: 15px;
+  }
+
+  .home-ledger-num {
+    font-size: 14px;
+    min-width: 72px;
+  }
+
+  .home-ledger-title {
+    font-size: 18px;
+  }
+
+  .home-micro-tag {
+    font-size: 12.5px;
+  }
+
+  .home-ledger-act-title {
+    font-size: 21px;
+  }
+
+  .home-ledger-act-blurb {
+    font-size: 15px;
+  }
+}
+
+/* Keep cover uncluttered on short laptop heights */
+@media (max-height: 700px) {
+  .home-cover-acts {
+    display: none;
+  }
+}
+
 /* ── Home Responsive Breakpoints ──────────────────────────────────────────── */
 @media (max-width: 1024px) {
   .city-cover-hero {
@@ -961,6 +1357,7 @@
     gap: 6px;
   }
 
+  .home-cover-acts,
   .city-landmark-legend,
   .city-interaction-hint,
   .city-placard-layer {

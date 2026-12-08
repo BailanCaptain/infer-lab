@@ -650,7 +650,7 @@ describe("Wave 3/4 interactive tools SSR & honest deep-link gate", () => {
       ).toString(),
     ).toBe("tab=wargame&fromPage=acl-graph&case=910b3-u090-aclgraph-oom");
 
-    // 4. Storage persistence (`infer-lab:wargame:v1`) & graceful no-storage fallback
+    // 4. Storage persistence (`infra-lab:wargame:v1`) & graceful no-storage fallback
     expect(readWarGamePassedIds(null).size).toBe(0);
     const memStore = new Map<string, string>();
     const mockStorage = {

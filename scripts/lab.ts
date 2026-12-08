@@ -1,7 +1,7 @@
 /**
  * pnpm lab <build | check | verify | sync | serve | mcp | status> [--dry-run] [--json]
  *
- * Unified incremental DAG orchestrator over infer-lab's verification, snapshot,
+ * Unified incremental DAG orchestrator over infra-lab's verification, snapshot,
  * build, and MCP tooling. Preserves all legacy `wiki:*` scripts while providing
  * topological dependency ordering, lock-free status telemetry, and timing reports.
  */
@@ -181,7 +181,7 @@ export const LAB_COMMAND_TARGETS: Readonly<Record<"build" | "check" | "verify" |
 function printHelp(): void {
   console.log(
     [
-      "infer-lab unified DAG CLI — pnpm lab <command> [flags]",
+      "infra-lab unified DAG CLI — pnpm lab <command> [flags]",
       "",
       "Commands:",
       "  build    Topological check:deps -> wiki:build -> snapshot:warm -> typecheck -> vite build",

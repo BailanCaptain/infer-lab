@@ -14,6 +14,30 @@
   --journey-text-label: 14px;
   --journey-text-compact: 15px;
   --journey-text-body: 16px;
-  --journey-text-prose: 18px;
-  --journey-text-lead: 20px;
+  --journey-text-prose: 17px;
+  --journey-text-lead: 19px;
+}
+
+@media (min-width: 1720px) {
+  :root {
+    --journey-text-micro: 13.5px;
+    --journey-text-caption: 14.5px;
+    --journey-text-label: 15.5px;
+    --journey-text-compact: 16.5px;
+    --journey-text-body: 18px;
+    --journey-text-prose: 19px;
+    --journey-text-lead: 22px;
+  }
+}
+
+@media (min-width: 2200px) {
+  :root {
+    --journey-text-micro: 14.5px;
+    --journey-text-caption: 15.5px;
+    --journey-text-label: 16.5px;
+    --journey-text-compact: 17.5px;
+    --journey-text-body: 19.5px;
+    --journey-text-prose: 20.5px;
+    --journey-text-lead: 24px;
+  }
 }

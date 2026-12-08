@@ -667,6 +667,26 @@ export function mountQwenStage({
 
   const cardWidthOf = () => (W < 540 ? Math.min(358, W - 16) : W < 740 ? 306 : 348);
 
+  function barBox() {
+    const rootNode = host?.getRootNode?.();
+    const bEl = rootNode && typeof rootNode.getElementById === 'function' ? rootNode.getElementById('bar') : null;
+    if (!bEl || bEl.hidden || bEl.style.display === 'none') return null;
+    const br = bEl.getBoundingClientRect();
+    if (!(br.width > 0 && br.height > 0)) return null;
+    const hr = host.getBoundingClientRect();
+    const l = br.left - hr.left;
+    const t = br.top - hr.top;
+    const r = br.right - hr.left;
+    const b = br.bottom - hr.top;
+    if (r <= 4 || l >= W - 4 || b <= 4 || t >= H - 4) return null;
+    return [l - 8, t - 12, r + 8, b + 8];
+  }
+
+  function barSafeBottom(minPx = 12) {
+    const bb = barBox();
+    return bb ? Math.max(minPx, Math.min(H - 96, H - bb[1])) : minPx;
+  }
+
   function fitSegmentCamera(blocks) {
     if (!blocks || !blocks.length) return;
     const box = {
@@ -683,7 +703,8 @@ export function mountQwenStage({
     } else {
       const right3D = Math.max(180, Math.min(W * 0.58, W - cw - 54));
       const left3D = W > 1180 ? 54 : 20;
-      fitSubRect(box, [left3D, 18, right3D, H - 18], 0.84);
+      const bot3D = Math.max(120, H - barSafeBottom(18));
+      fitSubRect(box, [left3D, 18, right3D, bot3D], 0.84);
     }
   }
 
@@ -1122,6 +1143,9 @@ export function mountQwenStage({
     const dockGap = W < 540 ? 12 : 22;
     const hasFab = Boolean(siteMode);
     const fabBox = hasFab ? [W - 76, H - 66, W, H] : null;
+    const barRect = barBox();
+    const botSafe = barSafeBottom(edge);
+    const botBound = Math.max(edge + 64, H - botSafe);
     const hr0 = host.getBoundingClientRect();
     let viewsBox = null;
     if (viewsEl && viewsEl.offsetWidth > 0 && viewsEl.offsetHeight > 0) {
@@ -1135,14 +1159,14 @@ export function mountQwenStage({
     const acy = (anchorBox[1] + anchorBox[3]) * 0.5;
     const acx = (anchorBox[0] + anchorBox[2]) * 0.5;
     const clampX = (x) => Math.max(edge, Math.min(W - edge - cw, x));
-    const clampY = (y) => Math.max(edge, Math.min(Math.max(edge, H - edge - totalH), y));
+    const clampY = (y) => Math.max(edge, Math.min(Math.max(edge, botBound - totalH), y));
 
     const cands = [];
     if (W < 540) {
       // On narrow mobile, #dotpill sits 4px ABOVE #dotcard facing the 3D blocks directly!
-      const bandTop = Math.max(full3DBox[3] + dockGap + ph + pillGap, H - edge - ch);
-      cands.push([clampX(acx - cw * 0.5), Math.max(edge + ph + pillGap, Math.min(H - edge - ch, bandTop))]);
-      cands.push([clampX(acx - cw * 0.5), Math.max(edge + ph + pillGap, Math.min(H - edge - ch, full3DBox[3] + dockGap + ph + pillGap))]);
+      const bandTop = Math.max(full3DBox[3] + dockGap + ph + pillGap, botBound - ch);
+      cands.push([clampX(acx - cw * 0.5), Math.max(edge + ph + pillGap, Math.min(botBound - ch, bandTop))]);
+      cands.push([clampX(acx - cw * 0.5), Math.max(edge + ph + pillGap, Math.min(botBound - ch, full3DBox[3] + dockGap + ph + pillGap))]);
     } else {
       const xCols = new Set([anchorBox[2] + dockGap, full3DBox[2] + dockGap, anchorBox[0] - dockGap - cw, full3DBox[0] - dockGap - cw]);
       for (const bBox of allKeepBoxes) {
@@ -1152,7 +1176,7 @@ export function mountQwenStage({
       for (const rx of xCols) {
         const cxClamped = clampX(rx);
         cands.push([cxClamped, clampY(acy - totalH * 0.45)]);
-        for (let y = edge; y <= Math.max(edge, H - edge - totalH); y += 22) {
+        for (let y = edge; y <= Math.max(edge, botBound - totalH); y += 22) {
           cands.push([cxClamped, clampY(y)]);
         }
       }
@@ -1166,12 +1190,13 @@ export function mountQwenStage({
       const cBox = [cx0, cy0, cx0 + cw, cy0 + ch];
       const hit3D = allKeepBoxes.reduce((s, b) => s + overArea(uBox, b), 0);
       const hitFab = fabBox ? overArea(uBox, fabBox) : 0;
+      const hitBar = barRect ? overArea(uBox, barRect) : 0;
       const hitViews = viewsBox ? overArea(uBox, viewsBox) : 0;
       const hitLbl = activeLabelBoxes.reduce((s, b) => s + overArea(uBox, b), 0);
       const gKeep = allKeepBoxes.length ? Math.min(...allKeepBoxes.map((b) => rectGap(cBox, b))) : rectGap(cBox, anchorBox);
       const gStem = actBoxes.length ? Math.min(...actBoxes.map((b) => rectGap(cBox, b))) : gKeep;
       const distPen = gKeep < 12 ? (12 - gKeep) * 180 : gKeep <= 46 ? Math.abs(gKeep - 22) * 10 : 8000 + (gKeep - 46) * 400;
-      const score = hit3D * 600 + (hitFab + hitViews) * 1e6 + hitLbl * 8 + distPen + Math.min(180, gStem) * 1.4 + Math.abs(cy0 + ch * 0.5 - acy) * 0.25;
+      const score = hit3D * 600 + (hitFab + hitBar + hitViews) * 1e6 + hitLbl * 8 + distPen + Math.min(180, gStem) * 1.4 + Math.abs(cy0 + ch * 0.5 - acy) * 0.25;
       if (!best || score < best.score) best = { x: cx0, y: cy0, score };
     }
 
@@ -1184,14 +1209,15 @@ export function mountQwenStage({
 
     let pillX = cardX;
     let pillY = W < 540 ? Math.max(4, cardY - pillGap - ph) : cardY + ch + pillGap;
-    if (W >= 540 && (pillY + ph > H - 6 || (fabBox && overArea([pillX, pillY, pillX + pw, pillY + ph], fabBox) > 0))) {
-      if (fabBox && pillX + pw > fabBox[0] - 4 && cardX <= fabBox[0] - pw - 4) {
+    const pillHitsBar = (px0, py0) => (barRect ? overArea([px0, py0, px0 + pw, py0 + ph], barRect) > 0 : false);
+    if (W >= 540 && (pillY + ph > botBound || pillHitsBar(pillX, pillY) || (fabBox && overArea([pillX, pillY, pillX + pw, pillY + ph], fabBox) > 0))) {
+      if (fabBox && !pillHitsBar(Math.max(edge, fabBox[0] - pw - 6), pillY) && pillX + pw > fabBox[0] - 4 && cardX <= fabBox[0] - pw - 4 && pillY + ph <= botBound) {
         pillX = Math.max(edge, fabBox[0] - pw - 6);
       } else if (cardY - pillGap - ph >= 6) {
         pillY = cardY - pillGap - ph;
       } else {
         pillX = Math.max(edge, Math.min(W - pw - (fabBox ? 80 : 8), cardX));
-        pillY = Math.max(4, H - ph - 6);
+        pillY = Math.max(4, botBound - ph);
       }
     }
     dotpill.style.left = `${Math.round(pillX)}px`;
@@ -1202,7 +1228,7 @@ export function mountQwenStage({
       gapTo3D: allKeepBoxes.length ? Math.min(...allKeepBoxes.map((b) => rectGap(cardState, b))) : rectGap(cardState, anchorBox),
       over3D: allKeepBoxes.reduce((s, b) => s + overArea(cardState, b) + overArea(pillState, b), 0),
     };
-    view.hideUnderUI(['title', 'legend', 'views', 'dotcard', 'dotpill', 'webgl-lost']);
+    view.hideUnderUI(['title', 'legend', 'views', 'dotcard', 'dotpill', 'bar', 'webgl-lost']);
 
     const hr = host.getBoundingClientRect();
     const pillRect = dotpill.getBoundingClientRect();
@@ -1302,13 +1328,16 @@ export function mountQwenStage({
     if (vis.bypassV && data.B.V && W >= 520) {
       const vb = data.B.V;
       const [vx, vy, vok] = px3((vb.x0 + vb.x1) * 0.5, vb.y0 - 2.8, 0.3);
-      if (vok && !ptInBox([vx, vy], cardState) && !ptInBox([vx, vy], pillState)) {
-        bypassPill.style.display = 'block';
+      if (vok && !ptInBox([vx, vy], cardState) && !ptInBox([vx, vy], pillState) && (!barRect || !ptInBox([vx, vy], barRect))) {
         const bx = Math.round(Math.max(48, Math.min(W - 48, vx)));
-        const by = Math.round(Math.min(H - 18, vy + 8));
-        bypassPill.style.left = `${bx}px`;
-        bypassPill.style.top = `${by}px`;
-        bypassRects.push([bx - 42, by - 13, bx + 42, by + 13]);
+        const by = Math.round(Math.min(botBound - 14, vy + 8));
+        const bRect = [bx - 42, by - 13, bx + 42, by + 13];
+        if (!barRect || overArea(bRect, barRect) === 0) {
+          bypassPill.style.display = 'block';
+          bypassPill.style.left = `${bx}px`;
+          bypassPill.style.top = `${by}px`;
+          bypassRects.push(bRect);
+        }
       }
     }
 
@@ -1316,6 +1345,7 @@ export function mountQwenStage({
     const badgeAvoid = [
       [cardState[0] - 5, cardState[1] - 5, cardState[2] + 5, cardState[3] + 5],
       [pillState[0] - 5, pillState[1] - 5, pillState[2] + 5, pillState[3] + 5],
+      ...(barRect ? [barRect] : []),
       ...(viewsBox ? [viewsBox] : []),
       ...(targetState ? [targetState] : []),
       ...tokBoxes,
@@ -1337,7 +1367,7 @@ export function mountQwenStage({
         const s = Math.max(hw + 4, Math.min(line._len - hw - 4, baseS + ds));
         const [bx, by] = pointAtLen(line, s);
         const rBox = [bx - hw, by - hh, bx + hw, by + hh];
-        if (rBox[0] < 6 || rBox[2] > W - 6 || rBox[1] < 6 || rBox[3] > H - 6) continue;
+        if (rBox[0] < 6 || rBox[2] > W - 6 || rBox[1] < 6 || rBox[3] > botBound) continue;
         if (badgeAvoid.some((ob) => overArea(rBox, ob) > 0)) continue;
         badgeAvoid.push(rBox);
         badgeEl.style.left = `${Math.round(bx)}px`;
@@ -1423,7 +1453,7 @@ export function mountQwenStage({
         const mx = (p0[0] + p1[0]) * 0.5 + nx * (tw * 0.5 + 5) - tw * 0.5;
         const my = (p0[1] + p1[1]) * 0.5 + ny * (th * 0.5 + 4) - th * 0.5;
         const tBox = [mx - 3, my - 2, mx + tw + 3, my + th + 2];
-        if (tBox[0] < 6 || tBox[2] > W - 6 || tBox[1] < 6 || tBox[3] > H - 6 || occupied.some((ob) => overArea(tBox, ob) > 0)) {
+        if (tBox[0] < 6 || tBox[2] > W - 6 || tBox[1] < 6 || tBox[3] > botBound || occupied.some((ob) => overArea(tBox, ob) > 0)) {
           d.t.style.display = 'none';
           return;
         }
@@ -1513,7 +1543,7 @@ export function mountQwenStage({
     if (moved || dirty) {
       renderer.render(scene, camera);
       view.place();
-      view.hideUnderUI(['title', 'legend', 'views', 'webgl-lost']);
+      view.hideUnderUI(['title', 'legend', 'views', 'bar', 'webgl-lost']);
       deoverlapElidedLabels();
       renderComputationLens();
       dirty = false;

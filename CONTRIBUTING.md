@@ -1,6 +1,6 @@
-# 参与贡献（Contributing to infer-lab）
+# 参与贡献（Contributing to infra-lab）
 
-感谢你对 **infer-lab** 的关注！无论是指出一条过时的参数默认值、补充一条 `vllm-ascend` 排障规则、修复前端交互体验，还是完善概念页与图示，都非常欢迎通过 Issue 或 Pull Request 参与共建。
+感谢你对 **infra-lab** 的关注！无论是指出一条过时的参数默认值、补充一条 `vllm-ascend` 排障规则、修复前端交互体验，还是完善概念页与图示，都非常欢迎通过 Issue 或 Pull Request 参与共建。
 
 ---
 

@@ -16,7 +16,8 @@ import { useOptionalWikiAssistant } from "../wiki/assistant-context";
 import { ToolDeepLinkById } from "./ToolDeepLinkChip";
 import { copyTextToClipboard, preserveWikiBackParams, sanitizeDiagnosticText } from "./workbenchHandoff";
 
-export const WARGAME_PROGRESS_STORAGE_KEY = "infer-lab:wargame:v1";
+export const WARGAME_PROGRESS_STORAGE_KEY = "infra-lab:wargame:v1";
+const LEGACY_WARGAME_PROGRESS_STORAGE_KEY = "infer-lab:wargame:v1";
 
 export interface WarGameStorageLike {
   getItem(key: string): string | null;
@@ -53,7 +54,8 @@ export function readWarGamePassedIds(
 ): Set<WarGameScenarioId> {
   if (!storage) return new Set();
   try {
-    const raw = storage.getItem(WARGAME_PROGRESS_STORAGE_KEY);
+    const raw =
+      storage.getItem(WARGAME_PROGRESS_STORAGE_KEY) ?? storage.getItem(LEGACY_WARGAME_PROGRESS_STORAGE_KEY);
     if (!raw) return new Set();
     const parsed: unknown = JSON.parse(raw);
     const list = Array.isArray(parsed)

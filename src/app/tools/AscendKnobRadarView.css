@@ -275,3 +275,74 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+@media (min-width: 1720px) {
+  .wt-kr-context-details .wt-kr-context-summary {
+    padding: 9px 20px;
+    font-size: 14px;
+  }
+
+  .wt-kr-context-details .wt-kr-context-summary-pills {
+    gap: 8px;
+    font-size: 13px;
+  }
+
+  .wt-kr-flag-chip {
+    height: 30px;
+    padding: 0 10px;
+    font-size: 13px;
+  }
+
+  .wt-kr-knob-card .wt-kr-knob-name,
+  .wt-kr-knob-card .wt-kr-knob-summary {
+    font-size: 14px;
+  }
+
+  .wt-kr-val-code {
+    font-size: 12.5px;
+  }
+
+  .wt-root-full .wt-kr-knob-list {
+    grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
+    gap: 12px;
+  }
+
+  .wt-kr-code-pre {
+    max-height: 360px;
+  }
+}
+
+@media (min-width: 2200px) {
+  .wt-kr-context-details .wt-kr-context-summary {
+    padding: 11px 24px;
+    font-size: 15px;
+  }
+
+  .wt-kr-context-details .wt-kr-context-summary-pills {
+    font-size: 14px;
+  }
+
+  .wt-kr-flag-chip {
+    height: 34px;
+    padding: 0 12px;
+    font-size: 14px;
+  }
+
+  .wt-kr-knob-card .wt-kr-knob-name,
+  .wt-kr-knob-card .wt-kr-knob-summary {
+    font-size: 15px;
+  }
+
+  .wt-kr-val-code {
+    font-size: 13.5px;
+  }
+
+  .wt-root-full .wt-kr-knob-list {
+    grid-template-columns: repeat(auto-fill, minmax(370px, 1fr));
+    gap: 14px;
+  }
+
+  .wt-kr-code-pre {
+    max-height: 420px;
+  }
+}

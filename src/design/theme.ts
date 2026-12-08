@@ -1,6 +1,7 @@
 export type ThemeMode = "porcelain" | "basalt";
 
-export const THEME_STORAGE_KEY = "infer-lab-theme";
+export const THEME_STORAGE_KEY = "infra-lab-theme";
+const LEGACY_THEME_STORAGE_KEY = "infer-lab-theme";
 export const THEME_CHANGE_EVENT = "infer-theme-change";
 export const DEFAULT_THEME: ThemeMode = "porcelain";
 
@@ -130,7 +131,8 @@ export function isThemeMode(value: unknown): value is ThemeMode {
 function readStoredTheme(): ThemeMode | null {
   if (typeof window === "undefined") return null;
   try {
-    const raw = window.localStorage.getItem(THEME_STORAGE_KEY);
+    const raw =
+      window.localStorage.getItem(THEME_STORAGE_KEY) ?? window.localStorage.getItem(LEGACY_THEME_STORAGE_KEY);
     return isThemeMode(raw) ? raw : null;
   } catch {
     return null;

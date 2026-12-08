@@ -9,8 +9,12 @@ import { getPresetSpec, MODEL_PRESETS } from "../../sim/modelspec/presets";
 import type { ModelSpec } from "../../sim/modelspec/types";
 import { evaluateCalculatorModelGate } from "./workbenchHandoff";
 
-export const TARGET_MACHINE_STORAGE_KEY = "infer-lab:target-machine:v1";
-export const TARGET_MACHINE_PAGE_STORAGE_PREFIX = "infer-lab:target-machine:page:";
+export const TARGET_MACHINE_STORAGE_KEY = "infra-lab:target-machine:v1";
+export const TARGET_MACHINE_PAGE_STORAGE_PREFIX = "infra-lab:target-machine:page:";
+
+function resolveLegacyTargetMachineKey(storageKey: string): string | null {
+  return storageKey.startsWith("infra-lab:") ? `infer-lab:${storageKey.slice("infra-lab:".length)}` : null;
+}
 export const MAX_CUSTOM_HF_CONFIG_BYTES = 64 * 1024;
 export const CUSTOM_INFERENCE_BADGE_TEXT = "自定义推演态（静态推导，非实测）";
 export const DEFAULT_RULER_BASELINE_MODEL = "qwen3-8b";
@@ -241,7 +245,8 @@ function hydrateStateFromStorage(
 ): TargetMachineState {
   if (!storage) return DEFAULT_TARGET_MACHINE_STATE;
   try {
-    const raw = storage.getItem(storageKey);
+    const legacyKey = resolveLegacyTargetMachineKey(storageKey);
+    const raw = storage.getItem(storageKey) ?? (legacyKey ? storage.getItem(legacyKey) : null);
     if (!raw) return DEFAULT_TARGET_MACHINE_STATE;
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
@@ -454,6 +459,8 @@ export function createTargetMachineStore(
       state = { ...DEFAULT_TARGET_MACHINE_STATE };
       try {
         storage?.removeItem(storageKey);
+        const legacyKey = resolveLegacyTargetMachineKey(storageKey);
+        if (legacyKey) storage?.removeItem(legacyKey);
       } catch {
         // Ignore privacy mode exceptions.
       }

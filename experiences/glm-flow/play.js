@@ -112,7 +112,22 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
   syncCompactLabelStyles();
 
   const microStage = () => stageW < 500 && stageH < 380;
-  const cutRect = r => r && (r.left < 4 || r.top < 4 || r.right > stageW - 4 || r.bottom > stageH - 4);
+  const barBox = () => {
+    const r = host?.getRootNode?.();
+    const bEl = r && typeof r.getElementById === 'function' ? r.getElementById('bar') : null;
+    if (!bEl || bEl.hidden || bEl.style.display === 'none') return null;
+    const br = bEl.getBoundingClientRect();
+    if (!(br.width > 0 && br.height > 0)) return null;
+    const hr = host.getBoundingClientRect();
+    const l = br.left - hr.left, t = br.top - hr.top, ri = br.right - hr.left, bo = br.bottom - hr.top;
+    if (ri <= 4 || l >= stageW - 4 || bo <= 4 || t >= stageH - 4) return null;
+    return [l - 8, t - 12, ri + 8, bo + 8];
+  };
+  const safeBottom = (minPx = 4) => {
+    const bb = barBox();
+    return bb ? Math.max(minPx, Math.min(stageH - 64, stageH - bb[1])) : minPx;
+  };
+  const cutRect = r => r && (r.left < 4 || r.top < 4 || r.right > stageW - 4 || r.bottom > stageH - safeBottom(4));
   function clip() {
     if (!cur) return;
     for (const e of segLabels.get(cur.n)) {
@@ -961,8 +976,9 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
     runner.style.borderColor = deep(bg);
     runner.style.display = 'block';
     const dw = (runner._cw || (runner._cw = runner.offsetWidth || 44)) / 2 + 4, dh = 13;
-    const L = line._len, avoid = [pillState, cardState, ...sourceBoxes.values(), ...activeSegLabelBoxes(3, 2, true)].filter(Boolean);
-    const hits = p0 => p0.x - dw < 5 || p0.x + dw > stageW - 5 || p0.y - dh < 5 || p0.y + dh > stageH - 5
+    const botSafe = safeBottom(5), barRect = barBox();
+    const L = line._len, avoid = [pillState, cardState, barRect, ...sourceBoxes.values(), ...activeSegLabelBoxes(3, 2, true)].filter(Boolean);
+    const hits = p0 => p0.x - dw < 5 || p0.x + dw > stageW - 5 || p0.y - dh < 5 || p0.y + dh > stageH - botSafe
       || avoid.some(([l, t0, r0, b0]) => p0.x + dw > l && p0.x - dw < r0 && p0.y + dh > t0 && p0.y - dh < b0);
     let sDock = Math.min(L * .4, Math.max(dw, dh) + 4);
     for (; sDock < L * .85; sDock += 6) if (!hits(pointAtLen(line, sDock))) break;
@@ -980,7 +996,7 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
       pt = clearPt;
     }
     const op = prog < .12 ? prog / .12 : prog > .84 ? (.96 - prog) / .12 : 1;
-    put(runner, [Math.max(dw + 5, Math.min(stageW - dw - 5, pt.x)), Math.max(dh + 5, Math.min(stageH - dh - 5, pt.y))], op);
+    put(runner, [Math.max(dw + 5, Math.min(stageW - dw - 5, pt.x)), Math.max(dh + 5, Math.min(stageH - dh - botSafe, pt.y))], op);
   }
   function dropAlongArrow(element, v, from, to) {
     if (lo.style.display !== 'block' || lo._len <= 10) {
@@ -990,8 +1006,9 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
     const L = lo._len;
     element.style.display = 'block';
     const dw = (element._cw || (element._cw = element.offsetWidth || 28)) / 2 + 4, dh = 14;
-    const avoid = [pillState, cardState, ...sourceBoxes.values(), ...activeSegLabelBoxes(3, 2, true)].filter(Boolean);
-    const hits = p0 => p0.x - dw < 5 || p0.x + dw > stageW - 5 || p0.y - dh < 5 || p0.y + dh > stageH - 5
+    const botSafe = safeBottom(5), barRect = barBox();
+    const avoid = [pillState, cardState, barRect, ...sourceBoxes.values(), ...activeSegLabelBoxes(3, 2, true)].filter(Boolean);
+    const hits = p0 => p0.x - dw < 5 || p0.x + dw > stageW - 5 || p0.y - dh < 5 || p0.y + dh > stageH - botSafe
       || avoid.some(([l, t0, r0, b0]) => p0.x + dw > l && p0.x - dw < r0 && p0.y + dh > t0 && p0.y - dh < b0);
     let sDock = Math.min(L * .42, Math.max(dw, dh) + 2);
     for (; sDock < L * .78; sDock += 6) if (!hits(pointAtLen(lo, sDock))) break;
@@ -1026,6 +1043,8 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
     const obstacles = [[x - 8, y - 8, x + 8, y + 8]];
     if (cardState) obstacles.push(cardState);
     if (pillState) obstacles.push(pillState);
+    const barRect = barBox();
+    if (barRect) obstacles.push(barRect);
     for (let i = 0; i < layer.children.length; i++) {
       const dEl = layer.children[i];
       if (dEl.style.display !== 'block' || !dEl.classList.contains('drop') || !dEl.textContent) continue;
@@ -1043,9 +1062,10 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
     const activeLinePts = ALL_LINES.filter(p => p.style.display === 'block' && p._pts?.length >= 2 && +(p.style.opacity || 1) >= .1).map(p => p._pts);
     const dx1 = hw + 15, dx2 = hw + 32, dy1 = hh + 13, dy2 = hh + 28;
     const offsets = [[dx1, 0], [-dx1, 0], [0, dy1], [0, -dy1], [dx1, dy1], [-dx1, dy1], [dx1, -dy1], [-dx1, -dy1], [dx2, 0], [-dx2, 0], [0, dy2], [0, -dy2], [dx2, dy1], [-dx2, dy1], [dx2, -dy1], [-dx2, -dy1]];
+    const botSafe = safeBottom(4);
     for (const [dx, dy] of offsets) {
       const cx = x + dx, cy = y + dy, l = cx - hw, r0 = cx + hw, t0 = cy - hh, b0 = cy + hh;
-      if (l < 4 || r0 > stageW - 4 || t0 < 4 || b0 > stageH - 4) continue;
+      if (l < 4 || r0 > stageW - 4 || t0 < 4 || b0 > stageH - botSafe) continue;
       if (obstacles.some(([ol, ot, or, ob]) => l < or + 2 && r0 > ol - 2 && t0 < ob + 2 && b0 > ot - 2)) continue;
       const padBox = [l - 3, t0 - 3, r0 + 3, b0 + 3];
       if (activeLinePts.some(pts => pts.slice(1).some((p, i) => segHitsBox(pts[i], p, padBox)))) continue;
@@ -1077,7 +1097,8 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
     if (below.length) {
       const reserve = Math.min(34, (geo?.ph || 26) + tabGap() + 2);
       const topB = Math.min(...below.map(b => b[1]));
-      for (const candY of [Math.min(stageH - edgeOf() - h - reserve, topB - reserve - h), Math.min(stageH - edgeOf() - h - reserve, y + Math.max(0, fullH - h))]) {
+      const botMax = stageH - Math.max(edgeOf(), safeBottom(edgeOf())) - h - reserve;
+      for (const candY of [Math.min(botMax, topB - reserve - h), Math.min(botMax, y + Math.max(0, fullH - h))]) {
         if (candY > y && noWorse(candY)) return candY;
       }
     }
@@ -1089,10 +1110,10 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
     return y;
   };
   function spotAt(spot, [x0, y0, x1, y1], h) {
-    const cy = (y0 + y1) / 2, cx = (x0 + x1) / 2, W = stageW, H0 = stageH, ed = edgeOf(), dg = 14, ug = 6;
-    const within = (x, y) => { const X = Math.max(ed, Math.min(W - ed - CW, x)), Y = Math.max(ed, Math.min(H0 - ed - h, y)); return { x: X, y: Y, moved: Math.hypot(X - x, Y - y) } };
+    const cy = (y0 + y1) / 2, cx = (x0 + x1) / 2, W = stageW, H0 = stageH, ed = edgeOf(), botEd = Math.max(ed, safeBottom(ed)), dg = 14, ug = 6;
+    const within = (x, y) => { const X = Math.max(ed, Math.min(W - ed - CW, x)), Y = Math.max(ed, Math.min(Math.max(ed, H0 - botEd - h), y)); return { x: X, y: Y, moved: Math.hypot(X - x, Y - y) } };
     if (typeof spot === 'object') return spot.abs ? within(spot.x, spot.y) : within(cx + spot.dx, cy + spot.dy);
-    if (spot.length === 2 && spot === spot.toUpperCase()) return { x: spot[1] === 'L' ? ed : Math.max(ed, W - ed - CW), y: spot[0] === 'T' ? ed : Math.max(ed, H0 - ed - h), moved: 0 };
+    if (spot.length === 2 && spot === spot.toUpperCase()) return { x: spot[1] === 'L' ? ed : Math.max(ed, W - ed - CW), y: spot[0] === 'T' ? ed : Math.max(ed, H0 - botEd - h), moved: 0 };
     const [x, y] = { r: [x1 + GAP, cy - h * .35], l: [x0 - GAP - CW, cy - h * .35], rt: [x1 + GAP, y0], lt: [x0 - GAP - CW, y0],
       rb: [x1 + GAP, y1 - h], lb: [x0 - GAP - CW, y1 - h], u: [cx - CW / 2, y0 - ug - h], d: [cx - CW / 2, y1 + GAP],
       ru: [x1 + dg, y0 - ug - h], lu: [x0 - dg - CW, y0 - ug - h], rd: [x1 + dg, y1 + dg], ld: [x0 - dg - CW, y1 + dg] }[spot];
@@ -1137,6 +1158,7 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
     }
     if (!at.length) return 'TL';
     const fab = isSiteMode ? [stageW - 74, stageH - 64, stageW, stageH] : null;
+    const barRect = barBox();
     const across = (cl, x, y) => {
       const hitX = cl.filter(p => p[0] > x - 14 && p[0] < x + CW + 14);
       if (!hitX.length) return 0;
@@ -1162,7 +1184,8 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
         + visBls.reduce((v, n) => v + overArea(fullBox, n), 0) * 28
         + pts.filter(([u, v]) => u > cardBody[0] - 4 && u < cardBody[2] + 4 && v > cardBody[1] - 4 && v < cardBody[3] + 4).length * 1e7
         + moved * 3 + gapPen + anchorDist + across(cl, x, y) * 2500 + wireCross
-        + (fab ? overArea(fullBox, fab) * 1e6 : 0);
+        + (fab ? overArea(fullBox, fab) * 1e6 : 0)
+        + (barRect ? overArea(fullBox, barRect) * 1e6 : 0);
     };
     const a0 = at[0].a, acx = (a0[0] + a0[2]) / 2, acy = (a0[1] + a0[3]) / 2;
     const unionSubj = unionBoxes(at.map(e => e.subj)), multi = bis.length > 1;
@@ -1175,8 +1198,8 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
       if (sU < best.score) best = { sp: spObj, score: sU };
     }
     if (best.score >= 800) {
-      const ed = edgeOf();
-      for (let x = ed; x <= stageW - ed - CW; x += 18) for (let y = ed; y <= stageH - ed - h; y += 18) {
+      const ed = edgeOf(), botEd = Math.max(ed, safeBottom(ed));
+      for (let x = ed; x <= stageW - ed - CW; x += 18) for (let y = ed; y <= stageH - botEd - h; y += 18) {
         const spObj = multi ? { abs: true, x, y } : { dx: x - acx, dy: y - acy };
         const score = at.reduce((v, e) => v + scoreAt(e, x, y, 0), 0);
         if (score < best.score) best = { sp: spObj, score };
@@ -1226,8 +1249,8 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
 
   function placeCard(x, y, h, o, toward, avoid = [], upright = false, pins = [], names = null) {
     if (!names) names = activeSegLabelBoxes(2, 2, true);
-    const W = stageW, H0 = stageH, ed = edgeOf(), tb = tabGap();
-    h = Math.min(h, Math.max(60, H0 - 2 * ed));
+    const W = stageW, H0 = stageH, ed = edgeOf(), botEd = Math.max(ed, safeBottom(ed)), tb = tabGap();
+    h = Math.min(h, Math.max(60, H0 - ed - botEd));
     put(card, [x, y], o); card.style.transform = 'none'; card.style.height = h + 'px';
     cardState = [x, y, x + CW, y + h];
     const { pw, ph } = geo, [tx, ty] = toward, dx = (tx - (x + CW / 2)) / (CW / 2), dy = (ty - (y + h / 2)) / (h / 2);
@@ -1238,16 +1261,20 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
     const baseWays = upright ? [vert(sy), vert(-sy), side(sx), side(-sx)] : Math.abs(dy) > Math.abs(dx) ? [vert(sy), side(sx), vert(-sy), side(-sx)] : [side(sx), vert(sy), vert(-sy), side(-sx)];
     const ways = [...baseWays, [x, y + h + tb], [x, y - tb - ph], [x + CW - pw, y + h + tb], [x + CW - pw, y - tb - ph]];
     const fab = isSiteMode ? [W - 74, H0 - 64, W, H0] : null;
+    const barRect = barBox();
     const cardPad = Math.max(3, tb - 2);
+    const pillBot = Math.max(4, safeBottom(4));
     let best = null;
     for (const [px0, py0] of ways) {
-      const X0 = cl(px0, 4, W - 4 - pw), Y0 = cl(py0, 4, H0 - 4 - ph), box = [X0, Y0, X0 + pw, Y0 + ph];
+      const X0 = cl(px0, 4, W - 4 - pw), Y0 = cl(py0, 4, Math.max(4, H0 - pillBot - ph)), box = [X0, Y0, X0 + pw, Y0 + ph];
       const hitCard = overArea(box, [x - cardPad, y - cardPad, x + CW + cardPad, y + h + cardPad]);
       const hitFab = fab ? overArea(box, fab) : 0;
+      const hitBar = barRect ? overArea(box, barRect) : 0;
       const on = pins.filter(inPic).filter(([a, b]) => a > box[0] - 8 && a < box[2] + 8 && b > box[1] - 8 && b < box[3] + 8).length * 1e7
         + names.reduce((v, b) => v + overArea(box, b), 0) * 1e5
         + avoid.reduce((v, b) => v + overArea(box, b), 0) + (hitCard > 0 ? 1e9 : 0) + hitCard * 1e6
         + (hitFab > 0 ? 5e8 + hitFab * 1e6 : 0)
+        + (hitBar > 0 ? 5e8 + hitBar * 1e6 : 0)
         + (crosses([(box[0] + box[2]) / 2, (box[1] + box[3]) / 2], toward, [x + 8, y + 8, x + CW - 8, y + h - 8]) ? 3e4 : 0);
       if (!best || on < best.on) best = { box, on };
       if (!on) break;
@@ -1259,7 +1286,7 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
 
   function tabLeftOf(blocks, pts, o) {
     const x1 = Math.min(...blocks.map(b => screenBox(b)[0])) - 28, ys = pts.map(p => p[1]).sort((a, b) => a - b);
-    const X0 = Math.max(4, x1 - geo.pw), Y0 = Math.max(4, Math.min(stageH - 4 - geo.ph, (ys[0] + ys.at(-1)) / 2 - geo.ph / 2));
+    const X0 = Math.max(4, x1 - geo.pw), Y0 = Math.max(4, Math.min(Math.max(4, stageH - safeBottom(4) - geo.ph), (ys[0] + ys.at(-1)) / 2 - geo.ph / 2));
     put(pill, [X0, Y0], o); pill.style.transform = 'none';
     pillState = [X0, Y0, X0 + geo.pw, Y0 + geo.ph];
     return pillState;
@@ -1292,10 +1319,10 @@ export function attachPlayer({ look, B, WB, M, ARROWS, arrowBatch, ELIDED_GAPS, 
   const ptInBox = ([x, y], [l, t0, r, d]) => x > l && x < r && y > t0 && y < d;
   const ptsClearBoxes = (pts, boxes, startGrace = 3, endGrace = 1.2) => {
     if (pts.length < 2) return true;
-    const s0 = pts[0];
+    const s0 = pts[0], botSafe = safeBottom(2);
     for (let i = 1; i < pts.length; i++) {
       const a = pts[i - 1], b = pts[i];
-      if (b[0] < 2 || b[0] > stageW - 2 || b[1] < 2 || b[1] > stageH - 2) return false;
+      if (b[0] < 2 || b[0] > stageW - 2 || b[1] < 2 || b[1] > stageH - botSafe) return false;
       let p0 = a, p1 = b;
       if (i === 1 && startGrace > 0) {
         const L = Math.hypot(b[0] - s0[0], b[1] - s0[1]);

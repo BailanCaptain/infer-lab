@@ -18,7 +18,7 @@ import { loadPages, parsePage } from "./pages";
 const tmpRoots: string[] = [];
 
 function makeTempRepo(): string {
-  const root = mkdtempSync(join(tmpdir(), "infer-lab-slices-"));
+  const root = mkdtempSync(join(tmpdir(), "infra-lab-slices-"));
   tmpRoots.push(root);
   mkdirSync(join(root, "wiki/concepts"), { recursive: true });
   mkdirSync(join(root, "wiki/params"), { recursive: true });

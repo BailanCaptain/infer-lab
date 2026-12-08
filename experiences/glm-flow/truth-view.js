@@ -151,12 +151,16 @@ export function makeView({ host, W: initW, H: initH, camera, controls }) {
     return r.width > 0 && r.height > 0 ? r : null;
   };
   const overUI = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
-  function hideUnderUI(ids = ['title', 'legend', 'views', 'hint', 'dotcard', 'dotpill', 'dotsentence']) {
+  const overStage = (r, hr) => r && r.right > hr.left + 4 && r.left < hr.right - 4 && r.bottom > hr.top + 4 && r.top < hr.bottom - 4;
+  function hideUnderUI(ids = ['title', 'legend', 'views', 'hint', 'dotcard', 'dotpill', 'dotsentence', 'bar']) {
     const hr = host.getBoundingClientRect();
     const us = [];
     for (let i = 0; i < ids.length; i++) {
-      const r = visRect(queryById(ids[i]));
-      if (r) us.push({ left: r.left - hr.left, right: r.right - hr.left, top: r.top - hr.top, bottom: r.bottom - hr.top });
+      const id = ids[i];
+      const r = visRect(queryById(id));
+      if (!r || !overStage(r, hr)) continue;
+      const pad = id === 'bar' ? 6 : 0;
+      us.push({ left: r.left - hr.left - pad, right: r.right - hr.left + pad, top: r.top - hr.top - pad, bottom: r.bottom - hr.top + pad });
     }
     for (let i = 0; i < labels.length; i++) {
       const l = labels[i];
@@ -178,8 +182,11 @@ export function makeView({ host, W: initW, H: initH, camera, controls }) {
     if (!own) lastFit = [box, dir, margin, shift];
     if (!(W > 0 && H > 0) || !box) return;
     const sh = Math.max(.08, (own ? 1 : shrink) * zoom);
-    const hr = host.getBoundingClientRect(), t0 = topBand(), lgr = visRect(queryById('legend'));
-    let top = t0 > 0 ? t0 + 6 : 0, bot = lgr ? lgr.top - hr.top - 6 : H;
+    const hr = host.getBoundingClientRect(), t0 = topBand();
+    const lgrRaw = visRect(queryById('legend')), lgr = overStage(lgrRaw, hr) ? lgrRaw : null;
+    const barRaw = visRect(queryById('bar')), bar = overStage(barRaw, hr) ? barRaw : null;
+    let top = t0 > 0 ? t0 + 6 : 0;
+    let bot = Math.min(lgr ? lgr.top - hr.top - 6 : H, bar ? bar.top - hr.top - 12 : H);
     if (!(bot - top >= Math.max(24, H * .18))) {
       top = Math.max(0, Math.min(top, H * .28));
       bot = Math.min(H, Math.max(bot, top + Math.max(24, H * .44)));

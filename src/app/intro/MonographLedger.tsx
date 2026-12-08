@@ -119,7 +119,8 @@ function matchesQuery(page: RegistryEntry, q: string): boolean {
     .every((tok) => hay.includes(tok));
 }
 
-const LEDGER_MODE_STORAGE_KEY = "infer-lab:ledger-mode";
+const LEDGER_MODE_STORAGE_KEY = "infra-lab:ledger-mode";
+const LEGACY_LEDGER_MODE_STORAGE_KEY = "infer-lab:ledger-mode";
 const savedLedgerModeByKey = new Map<string, LedgerMode>();
 let lastSavedLedgerMode: LedgerMode | null = null;
 
@@ -130,7 +131,9 @@ function isLedgerMode(value: unknown): value is LedgerMode {
 function readStoredLedgerMode(): LedgerMode | null {
   try {
     if (typeof window === "undefined" || !window.sessionStorage) return null;
-    const raw = window.sessionStorage.getItem(LEDGER_MODE_STORAGE_KEY);
+    const raw =
+      window.sessionStorage.getItem(LEDGER_MODE_STORAGE_KEY) ??
+      window.sessionStorage.getItem(LEGACY_LEDGER_MODE_STORAGE_KEY);
     return isLedgerMode(raw) ? raw : null;
   } catch {
     return null;

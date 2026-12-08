@@ -72,6 +72,49 @@ const ORDERED_LANDMARKS = LANDMARK_ORDER.map((id) => city.landmarks.find((l) => 
   (l): l is (typeof city.landmarks)[number] => Boolean(l),
 );
 
+interface CoverActCard {
+  readonly num: string;
+  readonly title: string;
+  readonly scope: string;
+  readonly to: string;
+  readonly prefetchId?: string | undefined;
+  readonly testId: string;
+}
+
+const COVER_ACT_INDEX: readonly CoverActCard[] = [
+  {
+    num: "I",
+    title: "穿过模型",
+    scope: "Token · QKV / GQA / MLA · MoE · SwiGLU",
+    to: "/wiki/attention-qkv",
+    prefetchId: "attention-qkv",
+    testId: "home-act-card-1",
+  },
+  {
+    num: "II",
+    title: "推理引擎",
+    scope: "PagedAttention 块表 · 连续批处理 · 7 级显存账",
+    to: "/wiki/kv-cache-memory-profiling",
+    prefetchId: "kv-cache-memory-profiling",
+    testId: "home-act-card-2",
+  },
+  {
+    num: "III",
+    title: "昇腾并行",
+    scope: "达芬奇 AI Core · HCCL 通信 · TP / EP / PD 分离",
+    to: "/wiki/tensor-parallel",
+    prefetchId: "tensor-parallel",
+    testId: "home-act-card-3",
+  },
+  {
+    num: "IV",
+    title: "算账排障",
+    scope: "Pareto 配参 · 249 项参数体检 · 3D 故障回放",
+    to: "/tools?tab=calculator",
+    testId: "home-act-card-4",
+  },
+];
+
 /** Track visited Home location keys so browser Back (POP) preserves ScrollRestoration. */
 const visitedHomeLocationKeys = new Set<string>();
 
@@ -259,7 +302,7 @@ export function HomePage() {
   }, [syncSceneSuspend]);
 
   useEffect(() => {
-    document.title = "infer-lab · 大模型推理之旅";
+    document.title = "infra-lab · 大模型推理之旅";
     let cancelled = false;
     let interacted = false;
     let scene: CityScene | undefined;
@@ -405,7 +448,7 @@ export function HomePage() {
         )}
 
         <header className="city-intro">
-          <p className="home-cover-kicker">INFER-LAB · VLLM &amp; VLLM-ASCEND · v0.30 → main</p>
+          <p className="home-cover-kicker">INFRA-LAB · VLLM &amp; VLLM-ASCEND · v0.30 → main</p>
           <h1 className="home-cover-title">
             <span className="home-cover-title-line">大模型</span>
             <span className="home-cover-title-line">推理之旅</span>
@@ -464,6 +507,26 @@ export function HomePage() {
               </Link>
             </div>
           </div>
+
+          <nav className="home-cover-acts" aria-label="四幕架构导览索引">
+            {COVER_ACT_INDEX.map((act) => (
+              <Link
+                key={act.num}
+                className="home-act-card"
+                to={act.to}
+                data-testid={act.testId}
+                onMouseEnter={() => prefetchPage(act.prefetchId)}
+                onFocus={() => prefetchPage(act.prefetchId)}
+              >
+                <span className="home-act-head">
+                  <span className="home-act-num">{act.num}</span>
+                  <strong className="home-act-title">{act.title}</strong>
+                  <ArrowRight className="home-act-arrow" size={12} strokeWidth={1.75} aria-hidden="true" />
+                </span>
+                <span className="home-act-scope">{act.scope}</span>
+              </Link>
+            ))}
+          </nav>
         </header>
 
         <div className="city-footer-bar">

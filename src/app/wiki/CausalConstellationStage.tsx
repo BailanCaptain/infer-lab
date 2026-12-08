@@ -1,16 +1,19 @@
 import { type PointerEvent, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { RegistryEntry, WikiGraphEdge } from "../../content/wiki/schema";
-import type { TocPart } from "../../content/wiki/toc";
+import { CORE_26_IDS, type TocPart } from "../../content/wiki/toc";
 import {
   buildConstellationLayout,
   CONSTELLATION_CX,
   CONSTELLATION_CY,
   CONSTELLATION_H,
   CONSTELLATION_W,
+  CORE_26_ORBITAL_LABELS,
+  CORE_26_TRAJECTORY_MAX_DIST,
   type ConstellationNode,
   type ConstellationSectorId,
   classifyConstellationSpotlight,
   computeFilamentPath,
+  FIELD_DUST_STARS,
 } from "./causalConstellationLayout";
 
 export interface ConstellationCameraHandle {
@@ -35,6 +38,7 @@ export interface CausalConstellationStageProps {
   readonly paramHubIds: ReadonlySet<string>;
   readonly canonicalReadIds: ReadonlySet<string>;
   readonly onSelectFocus: (id: string) => void;
+  readonly onClearFocus?: (() => void) | undefined;
   readonly onSelectSector?: ((sectorId: ConstellationSectorId | null) => void) | undefined;
   readonly onHoverNode?: ((id: string | null) => void) | undefined;
   readonly onZoomChange?: ((zoom: number) => void) | undefined;
@@ -96,6 +100,7 @@ export function CausalConstellationStage({
   paramHubIds,
   canonicalReadIds,
   onSelectFocus,
+  onClearFocus,
   onSelectSector,
   onHoverNode,
   onZoomChange,
@@ -114,12 +119,20 @@ export function CausalConstellationStage({
   const [isPanning, setIsPanning] = useState(false);
 
   const glideRafRef = useRef<number>(0);
-  const panDragRef = useRef<{ active: boolean; startX: number; startY: number; panX: number; panY: number }>({
+  const panDragRef = useRef<{
+    active: boolean;
+    startX: number;
+    startY: number;
+    panX: number;
+    panY: number;
+    moved: boolean;
+  }>({
     active: false,
     startX: 0,
     startY: 0,
     panX: 0,
     panY: 0,
+    moved: false,
   });
   const nodeDragRef = useRef<{
     active: boolean;
@@ -373,23 +386,44 @@ export function CausalConstellationStage({
     [graphReady, activeId, layout.edges],
   );
 
-  // Live ambient web path (0ms fast-path when no star has been dragged; live recompute during/after drag)
+  // Live sparse constellation skeleton path (recomputes only ~100 backbone edges on drag — kills 1,034-edge cobweb)
   const ambientPath = useMemo(() => {
     if (!livePosMap) return layout.ambientPath;
     const segs: string[] = [];
-    for (const e of layout.edges) {
+    for (const idx of layout.skeletonEdgeIndices) {
+      const e = layout.edges[idx];
+      if (!e) continue;
       const a = livePosMap.get(e.from);
       const b = livePosMap.get(e.to);
       if (!a || !b) continue;
-      segs.push(computeFilamentPath(a.x, a.y, b.x, b.y));
+      segs.push(computeFilamentPath(a.x, a.y, b.x, b.y, { curvature: 0.08 }));
     }
     return segs.join(" ");
-  }, [livePosMap, layout.ambientPath, layout.edges]);
+  }, [livePosMap, layout.ambientPath, layout.skeletonEdgeIndices, layout.edges]);
+
+  // Live Core-26 Local & Adjacent Trajectory (skips > 380px cross-center straight jumps)
+  const coreTrajectoryPath = useMemo(() => {
+    if (!livePosMap) return layout.coreTrajectoryPath;
+    const pts: Point2D[] = [];
+    for (const id of CORE_26_IDS) {
+      const p = livePosMap.get(id);
+      if (p) pts.push(p);
+    }
+    if (pts.length < 2) return "";
+    const segs: string[] = [];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i]!;
+      const b = pts[i + 1]!;
+      if (Math.hypot(b.x - a.x, b.y - a.y) > CORE_26_TRAJECTORY_MAX_DIST) continue;
+      segs.push(computeFilamentPath(a.x, a.y, b.x, b.y, { curvature: 0.14 }));
+    }
+    return segs.join(" ");
+  }, [livePosMap, layout.coreTrajectoryPath]);
 
   // 4-Level Continuous Zoom Semantic LOD + Greedy Screen-Space AABB Collision Culling (ZERO ellipsis)
   const labelScale = 1 / Math.max(0.75, camera.zoom) ** 0.36;
-  const baseFontSize = 10.6 * labelScale;
-  const activeFontSize = 12.2 * labelScale;
+  const baseFontSize = 11.4 * labelScale;
+  const activeFontSize = 12.8 * labelScale;
 
   const visibleLabelIds = useMemo(() => {
     const zoom = camera.zoom;
@@ -430,12 +464,12 @@ export function CausalConstellationStage({
         candidates.push({ node, pos, priority: 520 + node.degree, isHero: true });
       } else if (isMatched) {
         if (zoom < 1.15) {
-          // Level 1: Core-26 & highest-degree Super-Hubs (~18 labels)
+          // Level 1: All Mag-1 Alpha Stars across ALL 6 sectors (Core-26 + top-3 hubs per sector)
           if (node.tier === "super-hub") {
             candidates.push({
               node,
               pos,
-              priority: 220 + (node.isCore ? 45 : 0) + node.degree * 1.4,
+              priority: 225 + (node.isCore ? 34 : 38) + node.degree * 1.4,
               isHero: false,
             });
           }
@@ -466,7 +500,7 @@ export function CausalConstellationStage({
     // Exact world-space AABB collision culling (label <text> already renders in world SVG coordinates!)
     const placed: Array<{ x0: number; y0: number; x1: number; y1: number }> = [];
     const accepted = new Set<string>();
-    const ambientCap = zoom >= 1.8 ? 105 : zoom >= 1.15 ? 44 : 18;
+    const ambientCap = zoom >= 1.8 ? 115 : zoom >= 1.15 ? 58 : 36;
     let ambientCount = 0;
 
     for (const { node, pos, priority, isHero } of candidates) {
@@ -538,6 +572,7 @@ export function CausalConstellationStage({
       startY: e.clientY,
       panX: cameraStateRef.current.panX,
       panY: cameraStateRef.current.panY,
+      moved: false,
     };
   };
 
@@ -564,6 +599,9 @@ export function CausalConstellationStage({
 
     if (panDragRef.current.active) {
       const pd = panDragRef.current;
+      if (!pd.moved && Math.hypot(e.clientX - pd.startX, e.clientY - pd.startY) >= DRAG_CLICK_THRESHOLD_PX) {
+        pd.moved = true;
+      }
       const { scale } = getSvgProjection(svg);
       const dx = (e.clientX - pd.startX) / scale;
       const dy = (e.clientY - pd.startY) / scale;
@@ -591,8 +629,12 @@ export function CausalConstellationStage({
     }
 
     if (panDragRef.current.active) {
+      const wasMoved = panDragRef.current.moved;
       panDragRef.current.active = false;
       setIsPanning(false);
+      if (!wasMoved) {
+        onClearFocus?.();
+      }
     }
   };
 
@@ -651,7 +693,7 @@ export function CausalConstellationStage({
             markerHeight="5.5"
             orient="auto"
           >
-            <path d="M1 1.4 L7 4 L1 6.6 z" fill="var(--color-kv)" />
+            <path d="M1 1.4 L7 4 L1 6.6 z" fill="var(--cosmos-up)" />
           </marker>
           <marker
             id={arrowDownId}
@@ -662,7 +704,7 @@ export function CausalConstellationStage({
             markerHeight="5.5"
             orient="auto"
           >
-            <path d="M1 1.4 L7 4 L1 6.6 z" fill="var(--color-token)" />
+            <path d="M1 1.4 L7 4 L1 6.6 z" fill="var(--cosmos-down)" />
           </marker>
           <marker
             id={arrowConflictId}
@@ -673,11 +715,71 @@ export function CausalConstellationStage({
             markerHeight="5.5"
             orient="auto"
           >
-            <path d="M1 1.4 L7 4 L1 6.6 z" fill="var(--color-accent)" />
+            <path d="M1 1.4 L7 4 L1 6.6 z" fill="var(--cosmos-conflict)" />
           </marker>
         </defs>
 
         <g transform={transformAttr}>
+          {/* Layer 0: Deep-Cosmos Celestial Astrolabe Grid & Deterministic Background Star Dust */}
+          <g className="constellation-astrolabe-layer" pointerEvents="none">
+            <ellipse
+              cx={CONSTELLATION_CX}
+              cy={CONSTELLATION_CY}
+              rx={245}
+              ry={146}
+              className="constellation-astrolabe-ring"
+            />
+            <ellipse
+              cx={CONSTELLATION_CX}
+              cy={CONSTELLATION_CY}
+              rx={495}
+              ry={292}
+              className="constellation-astrolabe-ring"
+            />
+            <ellipse
+              cx={CONSTELLATION_CX}
+              cy={CONSTELLATION_CY}
+              rx={745}
+              ry={430}
+              className="constellation-astrolabe-ring is-outer"
+            />
+            <path
+              d={`M ${CONSTELLATION_CX - 760} ${CONSTELLATION_CY + 250} Q ${CONSTELLATION_CX} ${CONSTELLATION_CY - 80} ${CONSTELLATION_CX + 760} ${CONSTELLATION_CY - 250}`}
+              className="constellation-astrolabe-ecliptic"
+            />
+            {Array.from({ length: 36 }, (_, k) => k * 10).map((deg) => {
+              const angle = (deg * Math.PI) / 180;
+              const isMajor = deg % 30 === 0;
+              const innerRx = isMajor ? 724 : 736;
+              const innerRy = isMajor ? 418 : 425;
+              const outerRx = isMajor ? 756 : 748;
+              const outerRy = isMajor ? 436 : 432;
+              const x1 = Number((CONSTELLATION_CX + Math.cos(angle) * innerRx).toFixed(1));
+              const y1 = Number((CONSTELLATION_CY + Math.sin(angle) * innerRy).toFixed(1));
+              const x2 = Number((CONSTELLATION_CX + Math.cos(angle) * outerRx).toFixed(1));
+              const y2 = Number((CONSTELLATION_CY + Math.sin(angle) * outerRy).toFixed(1));
+              return (
+                <line
+                  key={`az-${deg}`}
+                  x1={x1}
+                  y1={y1}
+                  x2={x2}
+                  y2={y2}
+                  className={`constellation-astrolabe-tick${isMajor ? " is-major" : ""}`}
+                />
+              );
+            })}
+            {FIELD_DUST_STARS.map((dust) => (
+              <circle
+                key={`dust-${dust.x}-${dust.y}`}
+                cx={dust.x}
+                cy={dust.y}
+                r={dust.r}
+                opacity={dust.opacity}
+                className="constellation-field-dust"
+              />
+            ))}
+          </g>
           {/* Layer 1: 6 Organic Soft Radial Nebula Clouds + Quiet Typographic Watermarks */}
           <g className="constellation-nebulae">
             {layout.sectors.map((sec) => {
@@ -710,14 +812,24 @@ export function CausalConstellationStage({
             })}
           </g>
 
-          {/* Layer 2: Single Batched Ambient Celestial Filament Web */}
+          {/* Layer 2: Sparse Constellation Skeleton (~100 backbone edges) + Core-26 Main-Sequence Trajectory */}
           {ambientPath && (
             <path
               d={ambientPath}
               fill="none"
-              stroke="var(--color-ink-faint)"
+              stroke="var(--cosmos-skeleton)"
               strokeWidth={ambientStrokeWidth}
               className={`constellation-ambient-web${hasSpotlight ? " is-dimmed" : ""}`}
+            />
+          )}
+          {coreTrajectoryPath && (
+            <path
+              d={coreTrajectoryPath}
+              fill="none"
+              stroke="var(--cosmos-trajectory)"
+              strokeWidth={Number((1.05 / Math.sqrt(Math.max(0.8, camera.zoom))).toFixed(2))}
+              strokeDasharray="4 4.5"
+              className={`constellation-core-trajectory${hasSpotlight ? " is-dimmed" : ""}`}
             />
           )}
 
@@ -749,10 +861,10 @@ export function CausalConstellationStage({
 
                 const stroke =
                   role === "upstream"
-                    ? "var(--color-kv)"
+                    ? "var(--cosmos-up)"
                     : role === "downstream"
-                      ? "var(--color-token)"
-                      : "var(--color-accent)";
+                      ? "var(--cosmos-down)"
+                      : "var(--cosmos-conflict)";
                 const markerEnd =
                   role === "upstream"
                     ? `url(#${arrowUpId})`
@@ -798,32 +910,37 @@ export function CausalConstellationStage({
               const isRead = canonicalReadIds.has(node.id);
               const isSuperHub = node.tier === "super-hub";
 
-              let opacity = 0.92;
+              const isSatellite = node.tier === "satellite";
+              const isBridge = node.tier === "bridge";
+
+              // Panoramic Overview: zero ghost-dimming! All 6 constellations shine with 3-magnitude depth.
+              let opacity = isSuperHub ? 0.98 : isBridge ? 0.9 : camera.zoom >= 1.45 ? 0.78 : 0.58;
               if (spotlight) {
                 if (isActive || isExtHover || isNeighbor) opacity = 1;
-                else if (queryNorm && isMatched) opacity = 0.78;
+                else if (queryNorm && isMatched) opacity = 0.84;
                 else opacity = isMatched ? 0.22 : 0.1;
               } else if (!isMatched) {
                 opacity = 0.14;
               }
 
               const fill = isActive
-                ? "var(--color-ink)"
+                ? "var(--cosmos-active-star)"
                 : isConflict
-                  ? "var(--color-accent)"
+                  ? "var(--cosmos-conflict)"
                   : isUp
-                    ? "var(--color-kv)"
+                    ? "var(--cosmos-up)"
                     : isDown
-                      ? "var(--color-token)"
+                      ? "var(--cosmos-down)"
                       : node.colorVar;
 
               const renderR = isActive
-                ? node.r + 1.6
+                ? node.r + 1.8
                 : isExtHover
-                  ? node.r + 1.3
+                  ? node.r + 1.4
                   : isNeighbor
-                    ? node.r + 0.7
+                    ? node.r + 0.8
                     : node.r;
+              const spikeArm = Number((renderR * (isActive ? 2.45 : 2.1)).toFixed(1));
 
               return (
                 <a
@@ -833,7 +950,7 @@ export function CausalConstellationStage({
                   data-star-id={node.id}
                   data-star-tier={node.tier}
                   data-testid={`constellation-node-${node.id}`}
-                  className={`constellation-star-node${isActive ? " is-active" : ""}${isNeighbor ? " is-neighbor" : ""}${isSuperHub ? " is-super-hub" : ""}`}
+                  className={`constellation-star-node${isActive ? " is-active" : ""}${isNeighbor ? " is-neighbor" : ""}${isSuperHub ? " is-super-hub" : ""}${isSatellite ? " is-satellite" : ""}`}
                   style={{ opacity }}
                   tabIndex={isActive || node.isCore || isNeighbor ? 0 : -1}
                   aria-label={`${node.title}（${node.sectorLabel}）`}
@@ -871,41 +988,62 @@ export function CausalConstellationStage({
                   {/* Generous invisible pointer hit target */}
                   <circle cx={pos.x} cy={pos.y} r={Math.max(10, renderR + 5)} fill="transparent" />
 
-                  {/* Outer diffraction halo ring for Super-Hubs & Active/Focused star */}
-                  {(isActive || isExtHover || isSuperHub) && (
-                    <circle
-                      cx={pos.x}
-                      cy={pos.y}
-                      r={isActive || isExtHover ? renderR + 5.8 : renderR + 3.2}
-                      fill="none"
-                      stroke={isActive || isExtHover ? "var(--color-accent)" : fill}
-                      strokeWidth={isActive || isExtHover ? "1.45" : "0.75"}
-                      strokeDasharray={
-                        isActive ? undefined : isSuperHub && !node.isCore ? "2 2.5" : undefined
-                      }
-                      opacity={isActive || isExtHover ? 0.94 : 0.36}
-                    />
+                  {/* Mag-1 Alpha double concentric orbital rings & 4-point compass diffraction spikes (✦) */}
+                  {(isSuperHub || isActive || isExtHover) && (
+                    <>
+                      <circle
+                        cx={pos.x}
+                        cy={pos.y}
+                        r={isActive || isExtHover ? renderR + 7.2 : renderR + 4.4}
+                        fill="none"
+                        stroke={isActive || isExtHover ? "var(--cosmos-trajectory)" : fill}
+                        strokeWidth={isActive || isExtHover ? "1.35" : "0.75"}
+                        strokeDasharray={
+                          isActive ? undefined : isSuperHub && !node.isCore ? "2.5 2.5" : undefined
+                        }
+                        opacity={isActive || isExtHover ? 0.92 : 0.44}
+                      />
+                      {isSuperHub && !isActive && (
+                        <circle
+                          cx={pos.x}
+                          cy={pos.y}
+                          r={renderR + 2.1}
+                          fill="none"
+                          stroke={fill}
+                          strokeWidth="0.55"
+                          opacity="0.34"
+                        />
+                      )}
+                      <path
+                        d={`M ${(pos.x - spikeArm).toFixed(1)} ${pos.y.toFixed(1)} L ${(pos.x + spikeArm).toFixed(1)} ${pos.y.toFixed(1)} M ${pos.x.toFixed(1)} ${(pos.y - spikeArm).toFixed(1)} L ${pos.x.toFixed(1)} ${(pos.y + spikeArm).toFixed(1)}`}
+                        stroke={isActive ? "var(--cosmos-active-star)" : fill}
+                        strokeWidth={isActive ? "1.05" : "0.8"}
+                        strokeLinecap="round"
+                        opacity={isActive || isExtHover ? 0.88 : 0.56}
+                        pointerEvents="none"
+                      />
+                    </>
                   )}
 
-                  {/* Luminous star core */}
+                  {/* Luminous / Mineral Jewel Star Core */}
                   <circle
                     cx={pos.x}
                     cy={pos.y}
                     r={renderR}
                     fill={fill}
-                    stroke={isRead ? "var(--color-canvas)" : "var(--color-canvas)"}
-                    strokeWidth={isRead ? "1.6" : isActive ? "1.4" : "0.65"}
-                    filter={isActive || isExtHover ? `url(#${glowFilterId})` : undefined}
+                    stroke={isRead ? "var(--cosmos-down)" : "var(--cosmos-star-sep)"}
+                    strokeWidth={isRead ? "1.7" : isActive ? "1.5" : "0.85"}
+                    filter={isActive || isExtHover || isSuperHub ? `url(#${glowFilterId})` : undefined}
                   />
 
-                  {/* Subtle inner specular pinprick on read or Core-26 super-hubs */}
-                  {(isRead || isActive) && renderR >= 4 && (
+                  {/* Crisp inner specular separation dot on Mag-1 / Active / Read stars */}
+                  {(isSuperHub || isRead || isActive) && renderR >= 3.8 && (
                     <circle
                       cx={pos.x}
                       cy={pos.y}
-                      r={Math.max(1.4, renderR * 0.28)}
-                      fill="var(--color-canvas)"
-                      opacity={isActive ? 0.9 : 0.72}
+                      r={Math.max(1.5, renderR * 0.32)}
+                      fill="var(--cosmos-star-pin)"
+                      opacity={isActive ? 0.98 : 0.9}
                     />
                   )}
                 </a>
@@ -939,6 +1077,695 @@ export function CausalConstellationStage({
               );
             })}
           </g>
+        </g>
+      </svg>
+    </section>
+  );
+}
+
+export interface Core26OrbitalStageGroup {
+  readonly id: string;
+  readonly shortTitle: string;
+  readonly ids: readonly string[];
+  readonly offset: number;
+  readonly colorVar: string;
+}
+
+export interface Core26OrbitalStageProps {
+  readonly stages: readonly Core26OrbitalStageGroup[];
+  readonly labelsById: ReadonlyMap<string, string>;
+  readonly canonicalReadIds: ReadonlySet<string>;
+  readonly recommendedId: string | undefined;
+  readonly activeId?: string | undefined;
+  readonly onSelectNode: (id: string) => void;
+}
+
+/**
+ * Tab 2 Dedicated Full-Width Core-26 4-Station Orbital Main-Sequence Constellation Map.
+ * Uses explicit zero-chopping CORE_26_ORBITAL_LABELS callsigns spread across x = 68..1612
+ * with a 4-tier staggered vertical layout so 0 labels truncate and 0 labels collide.
+ */
+export function Core26OrbitalStage({
+  stages,
+  labelsById,
+  canonicalReadIds,
+  recommendedId,
+  activeId,
+  onSelectNode,
+}: Core26OrbitalStageProps) {
+  const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const glowId = `${uid}-orb-glow`;
+
+  const W = 1680;
+  const H = 276;
+  const startX = 68;
+  const endX = 1612;
+  const totalCount = stages.reduce((acc, s) => acc + s.ids.length, 0) || 26;
+  const stepX = totalCount > 1 ? (endX - startX) / (totalCount - 1) : 0;
+
+  interface OrbitalStar {
+    readonly id: string;
+    readonly orderNum: number;
+    readonly label: string;
+    readonly x: number;
+    readonly y: number;
+    readonly tierSlot: 0 | 1 | 2 | 3;
+    readonly colorVar: string;
+    readonly isRead: boolean;
+    readonly isNext: boolean;
+    readonly isActive: boolean;
+  }
+
+  const stageBands: Array<{
+    readonly id: string;
+    readonly shortTitle: string;
+    readonly x0: number;
+    readonly x1: number;
+    readonly dividerX: number | null;
+    readonly colorVar: string;
+    readonly readCount: number;
+    readonly total: number;
+  }> = [];
+  const stars: OrbitalStar[] = [];
+
+  let globalIdx = 0;
+  for (let sIdx = 0; sIdx < stages.length; sIdx++) {
+    const st = stages[sIdx]!;
+    const bandStartIdx = globalIdx;
+    let readCount = 0;
+
+    for (let i = 0; i < st.ids.length; i++) {
+      const id = st.ids[i]!;
+      const orderNum = st.offset + i;
+      const x = Number((startX + globalIdx * stepX).toFixed(1));
+      // Smooth continuous sinusoidal orbital wave along the horizontal horizon (y=142)
+      const phase = (globalIdx / Math.max(1, totalCount - 1)) * Math.PI * 3.0;
+      const y = Number((142 + Math.sin(phase) * 24).toFixed(1));
+      const isRead = canonicalReadIds.has(id);
+      if (isRead) readCount += 1;
+      const label = CORE_26_ORBITAL_LABELS[id] ?? labelsById.get(id) ?? id;
+      const tierSlot = (globalIdx % 4) as 0 | 1 | 2 | 3;
+      stars.push({
+        id,
+        orderNum,
+        label,
+        x,
+        y,
+        tierSlot,
+        colorVar: st.colorVar,
+        isRead,
+        isNext: id === recommendedId,
+        isActive: id === activeId,
+      });
+      globalIdx += 1;
+    }
+
+    const bandEndIdx = Math.max(bandStartIdx, globalIdx - 1);
+    const firstX = startX + bandStartIdx * stepX;
+    const lastX = startX + bandEndIdx * stepX;
+    const dividerX = sIdx > 0 ? Number((firstX - stepX * 0.5).toFixed(1)) : null;
+
+    stageBands.push({
+      id: st.id,
+      shortTitle: st.shortTitle,
+      x0: Number((sIdx === 0 ? startX - 24 : firstX - stepX * 0.38).toFixed(1)),
+      x1: Number((sIdx === stages.length - 1 ? endX + 24 : lastX + stepX * 0.38).toFixed(1)),
+      dividerX,
+      colorVar: st.colorVar,
+      readCount,
+      total: st.ids.length,
+    });
+  }
+
+  const basePathSegs: string[] = [];
+  const completedPathSegs: string[] = [];
+  for (let i = 0; i < stars.length - 1; i++) {
+    const a = stars[i]!;
+    const b = stars[i + 1]!;
+    const mx = Number(((a.x + b.x) * 0.5).toFixed(1));
+    const seg = `M ${a.x} ${a.y} C ${mx} ${a.y} ${mx} ${b.y} ${b.x} ${b.y}`;
+    basePathSegs.push(seg);
+    if (a.isRead && (b.isRead || b.isNext)) {
+      completedPathSegs.push(seg);
+    }
+  }
+
+  return (
+    <section
+      className="constellation-orbital-stage"
+      data-testid="wiki-constellation-stage"
+      aria-label="Core-26 四站主线星轨"
+    >
+      <svg
+        className="constellation-orbital-svg"
+        viewBox={`0 0 ${W} ${H}`}
+        preserveAspectRatio="xMidYMid meet"
+        role="img"
+        aria-label={`Core-26 主线星轨，共 ${stars.length} 颗核心星标`}
+      >
+        <defs>
+          <filter id={glowId} x="-80%" y="-80%" width="260%" height="260%">
+            <feGaussianBlur stdDeviation="2.6" result="blur" />
+            <feMerge>
+              <feMergeNode in="blur" />
+              <feMergeNode in="SourceGraphic" />
+            </feMerge>
+          </filter>
+        </defs>
+
+        {/* Engraved Astrolabe orbital horizon & subtle field dust */}
+        <g pointerEvents="none">
+          <line x1={32} y1={142} x2={W - 32} y2={142} className="constellation-astrolabe-ring" />
+          <ellipse cx={W * 0.5} cy={142} rx={800} ry={96} className="constellation-astrolabe-ring" />
+          {FIELD_DUST_STARS.slice(0, 42).map((d) => (
+            <circle
+              key={`od-${d.x}-${d.y}`}
+              cx={Number(((d.x / CONSTELLATION_W) * W).toFixed(1))}
+              cy={Number(((d.y / CONSTELLATION_H) * H).toFixed(1))}
+              r={d.r}
+              opacity={d.opacity * 0.78}
+              className="constellation-field-dust"
+            />
+          ))}
+        </g>
+
+        {/* 4 Station Orbit Headers & Meridian Dividers */}
+        {stageBands.map((band) => (
+          <g key={band.id}>
+            {band.dividerX !== null && (
+              <line
+                x1={band.dividerX}
+                y1={20}
+                x2={band.dividerX}
+                y2={H - 18}
+                className="constellation-orbital-divider"
+              />
+            )}
+            <circle cx={band.x0 + 8} cy={26} r={4} fill={band.colorVar} />
+            <text x={band.x0 + 19} y={30} className="constellation-orbital-station-title">
+              {band.shortTitle}
+            </text>
+            <text x={band.x1 - 6} y={30} textAnchor="end" className="constellation-orbital-station-meta">
+              {band.readCount}/{band.total}
+            </text>
+          </g>
+        ))}
+
+        {/* Main-Sequence Orbital Curve */}
+        {basePathSegs.length > 0 && (
+          <path d={basePathSegs.join(" ")} fill="none" className="constellation-orbital-track" />
+        )}
+        {completedPathSegs.length > 0 && (
+          <path
+            d={completedPathSegs.join(" ")}
+            fill="none"
+            className="constellation-orbital-track is-read"
+            filter={`url(#${glowId})`}
+          />
+        )}
+
+        {/* 26 Core Stars with 4-Tier Collision-Free Staggered Callsigns */}
+        {stars.map((s) => {
+          const r = s.isNext ? 8.0 : s.isActive ? 7.5 : s.isRead ? 6.6 : 5.8;
+          // 4-tier stagger: 0 = high-above, 1 = near-below, 2 = near-above, 3 = far-below (247px gap on same Y!)
+          const isAbove = s.tierSlot === 0 || s.tierSlot === 2;
+          const isFar = s.tierSlot === 0 || s.tierSlot === 3;
+          const labelY =
+            s.tierSlot === 0
+              ? Math.min(72, s.y - r - 42)
+              : s.tierSlot === 2
+                ? Math.min(104, s.y - r - 18)
+                : s.tierSlot === 1
+                  ? Math.max(182, s.y + r + 24)
+                  : Math.max(228, s.y + r + 50);
+          const idxY = isAbove ? labelY - 13 : labelY + 13;
+          const leaderStartY = isAbove ? s.y - r - 3 : s.y + r + 3;
+          const leaderEndY = isAbove ? labelY + 5 : labelY - 12;
+          const fill = s.isNext ? "var(--cosmos-trajectory)" : s.isRead ? "var(--cosmos-down)" : s.colorVar;
+          const spike = Number((r * 2.15).toFixed(1));
+          return (
+            <a
+              key={s.id}
+              href={`#/wiki?view=graph&focus=${encodeURIComponent(s.id)}`}
+              className={`constellation-orbital-star${s.isNext ? " is-next" : ""}${s.isRead ? " is-read" : ""}`}
+              data-testid={`orbital-node-${s.id}`}
+              aria-label={`主线第 ${s.orderNum} 篇：${s.label}`}
+              onClick={(e) => {
+                e.preventDefault();
+                onSelectNode(s.id);
+              }}
+            >
+              <circle cx={s.x} cy={s.y} r={16} fill="transparent" />
+              {isFar && (
+                <line
+                  x1={s.x}
+                  y1={Number(leaderStartY.toFixed(1))}
+                  x2={s.x}
+                  y2={Number(leaderEndY.toFixed(1))}
+                  className="constellation-orbital-leader"
+                />
+              )}
+              {(s.isNext || s.isActive) && (
+                <>
+                  <circle
+                    cx={s.x}
+                    cy={s.y}
+                    r={r + 6.8}
+                    fill="none"
+                    stroke="var(--cosmos-trajectory)"
+                    strokeWidth="1.45"
+                    strokeDasharray="3 2.5"
+                    className="constellation-orbital-beacon"
+                  />
+                  <path
+                    d={`M ${(s.x - spike).toFixed(1)} ${s.y} L ${(s.x + spike).toFixed(1)} ${s.y} M ${s.x} ${(s.y - spike).toFixed(1)} L ${s.x} ${(s.y + spike).toFixed(1)}`}
+                    stroke="var(--cosmos-trajectory)"
+                    strokeWidth="0.95"
+                    opacity="0.88"
+                  />
+                </>
+              )}
+              <circle
+                cx={s.x}
+                cy={s.y}
+                r={r}
+                fill={fill}
+                stroke="var(--cosmos-star-sep)"
+                strokeWidth="1.6"
+                filter={s.isNext || s.isRead || s.isActive ? `url(#${glowId})` : undefined}
+              />
+              <circle
+                cx={s.x}
+                cy={s.y}
+                r={Math.max(1.7, r * 0.34)}
+                fill="var(--cosmos-star-pin)"
+                opacity={s.isRead || s.isNext ? 0.96 : 0.78}
+              />
+              <text
+                x={s.x}
+                y={Number(labelY.toFixed(1))}
+                textAnchor="middle"
+                className="constellation-orbital-label"
+              >
+                {s.label}
+              </text>
+              <text
+                x={s.x}
+                y={Number(idxY.toFixed(1))}
+                textAnchor="middle"
+                className="constellation-orbital-num"
+              >
+                {String(s.orderNum).padStart(2, "0")}
+              </text>
+            </a>
+          );
+        })}
+      </svg>
+    </section>
+  );
+}
+
+export interface ParamAstrolabeItem {
+  readonly id: string;
+  readonly label: string;
+  readonly note: string;
+  readonly kind?: string | undefined;
+}
+
+export interface ParamBlastRadiusAstrolabeProps {
+  readonly focusId: string;
+  readonly flag: string;
+  readonly tag: string;
+  readonly foundations: readonly ParamAstrolabeItem[];
+  readonly dependents: readonly ParamAstrolabeItem[];
+  readonly siblings: readonly ParamAstrolabeItem[];
+  readonly onInspectNode: (id: string) => void;
+}
+
+/** Natural multi-line SVG <tspan> wrapper — NEVER truncates or adds "...". */
+function splitSvgLines(text: string, maxUnits: number): readonly string[] {
+  let units = 0;
+  for (let i = 0; i < text.length; i++) {
+    units += text.charCodeAt(i) > 0x2e80 ? 1.0 : 0.56;
+  }
+  if (units <= maxUnits) return [text];
+
+  // Prefer natural separator split (" / ", " 与 ", "：", " ") near midpoint
+  const mid = Math.floor(text.length * 0.52);
+  let bestSplit = -1;
+  let bestDist = Number.POSITIVE_INFINITY;
+  for (let i = 3; i < text.length - 3; i++) {
+    const ch = text[i];
+    if (ch === " " || ch === "/" || ch === "、" || ch === "：" || ch === "与") {
+      const dist = Math.abs(i - mid);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestSplit = ch === " " || ch === "/" ? i : i + 1;
+      }
+    }
+  }
+  if (bestSplit > 0) {
+    const first = text.slice(0, bestSplit).trim();
+    const second = text
+      .slice(bestSplit)
+      .replace(/^[\s/]+/, "")
+      .trim();
+    if (first && second) return [first, second];
+  }
+  return [text];
+}
+
+/**
+ * Tab 3 Dedicated Radial Ego-Centric Parameter Blast-Radius Astrolabe.
+ * Generous 1160×368 viewBox with zero "..." truncation and multi-line <tspan> center flag.
+ */
+export function ParamBlastRadiusAstrolabe({
+  focusId,
+  flag,
+  tag,
+  foundations,
+  dependents,
+  siblings,
+  onInspectNode,
+}: ParamBlastRadiusAstrolabeProps) {
+  const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const glowId = `${uid}-param-glow`;
+  const arrowUpId = `${uid}-p-up`;
+  const arrowDownId = `${uid}-p-dn`;
+  const arrowRiskId = `${uid}-p-rk`;
+
+  const W = 1160;
+  const H = 372;
+  const cx = 580;
+  const cy = 164;
+
+  const shownFoundations = foundations.slice(0, 6);
+  const shownDependents = dependents.slice(0, 6);
+  const shownSiblings = siblings.slice(0, 4);
+
+  const fanPoints = (count: number, side: "left" | "right") => {
+    const out: Point2D[] = [];
+    if (count === 0) return out;
+    const minAngle = -0.64;
+    const maxAngle = 0.56;
+    for (let i = 0; i < count; i++) {
+      const t = count === 1 ? 0.45 : i / (count - 1);
+      const a = minAngle + t * (maxAngle - minAngle);
+      const rx = 226 + (i % 2 === 0 ? 14 : -10);
+      const ry = 136;
+      const x = side === "left" ? cx - Math.cos(a) * rx : cx + Math.cos(a) * rx;
+      const y = cy + Math.sin(a) * ry;
+      out.push({ x: Number(x.toFixed(1)), y: Number(y.toFixed(1)) });
+    }
+    return out;
+  };
+
+  const leftPts = fanPoints(shownFoundations.length, "left");
+  const rightPts = fanPoints(shownDependents.length, "right");
+  const bottomPts = shownSiblings.map((_, i) => {
+    const spread = Math.min(620, Math.max(240, (shownSiblings.length - 1) * 210));
+    const t = shownSiblings.length === 1 ? 0.5 : i / (shownSiblings.length - 1);
+    return {
+      x: Number((cx - spread * 0.5 + t * spread).toFixed(1)),
+      y: 306,
+    };
+  });
+
+  // Clean 2-line split for compound flags like "--max-num-batched-tokens / --max-model-len" (ZERO "...")
+  const centerFlagLines = flag.includes(" / ")
+    ? flag
+        .split(" / ")
+        .map((part) => part.trim())
+        .filter(Boolean)
+    : splitSvgLines(flag, 26);
+
+  return (
+    <section
+      className="constellation-param-astrolabe"
+      data-testid="wiki-constellation-stage"
+      aria-label={`参数 ${flag} 因果影响半径星盘`}
+    >
+      <svg
+        className="constellation-param-svg"
+        viewBox={`0 0 ${W} ${H}`}
+        preserveAspectRatio="xMidYMid meet"
+        role="img"
+        aria-label={`${flag} 因果影响半径，包含 ${shownFoundations.length} 项前置机制、${shownDependents.length} 项牵动指标与 ${shownSiblings.length} 项风险约束`}
+      >
+        <defs>
+          <filter id={glowId} x="-80%" y="-80%" width="260%" height="260%">
+            <feGaussianBlur stdDeviation="2.8" result="blur" />
+            <feMerge>
+              <feMergeNode in="blur" />
+              <feMergeNode in="SourceGraphic" />
+            </feMerge>
+          </filter>
+          <marker
+            id={arrowUpId}
+            viewBox="0 0 8 8"
+            refX="6.5"
+            refY="4"
+            markerWidth="5.5"
+            markerHeight="5.5"
+            orient="auto"
+          >
+            <path d="M1 1.4 L7 4 L1 6.6 z" fill="var(--cosmos-up)" />
+          </marker>
+          <marker
+            id={arrowDownId}
+            viewBox="0 0 8 8"
+            refX="6.5"
+            refY="4"
+            markerWidth="5.5"
+            markerHeight="5.5"
+            orient="auto"
+          >
+            <path d="M1 1.4 L7 4 L1 6.6 z" fill="var(--cosmos-down)" />
+          </marker>
+          <marker
+            id={arrowRiskId}
+            viewBox="0 0 8 8"
+            refX="6.5"
+            refY="4"
+            markerWidth="5.5"
+            markerHeight="5.5"
+            orient="auto"
+          >
+            <path d="M1 1.4 L7 4 L1 6.6 z" fill="var(--cosmos-conflict)" />
+          </marker>
+        </defs>
+
+        {/* Concentric Engraved Astrolabe Range Rings + Quadrant Headers */}
+        <g pointerEvents="none">
+          <circle cx={cx} cy={cy} r={82} className="constellation-astrolabe-ring" />
+          <circle cx={cx} cy={cy} r={168} className="constellation-astrolabe-ring" />
+          <ellipse cx={cx} cy={cy} rx={322} ry={154} className="constellation-astrolabe-ring is-outer" />
+          <line x1={cx - 350} y1={cy} x2={cx + 350} y2={cy} className="constellation-astrolabe-tick" />
+          <line x1={cx} y1={24} x2={cx} y2={H - 26} className="constellation-astrolabe-tick" />
+          <text x={30} y={30} className="constellation-param-quadrant is-up">
+            前置与底层机制 ({foundations.length})
+          </text>
+          <text x={W - 30} y={30} textAnchor="end" className="constellation-param-quadrant is-down">
+            牵动的性能与容量 ({dependents.length})
+          </text>
+          <text x={cx} y={H - 12} textAnchor="middle" className="constellation-param-quadrant is-conflict">
+            {siblings.length > 0 ? `互斥 / 替代与覆盖风险 (${siblings.length})` : "无直接互斥参数"}
+          </text>
+        </g>
+
+        {/* Upstream Foundation Rays & Stars (Left — 325px margin, ZERO truncation) */}
+        {shownFoundations.map((item, idx) => {
+          const pt = leftPts[idx]!;
+          const d = computeFilamentPath(pt.x, pt.y, cx, cy, { trimStart: 9, trimEnd: 22, curvature: 0.1 });
+          const lines = splitSvgLines(item.label, 22);
+          return (
+            <a
+              key={`pf-${item.id}`}
+              href={`#/wiki?view=graph&focus=${encodeURIComponent(item.id)}`}
+              className="constellation-param-orbit-node"
+              aria-label={`前置机制：${item.label}`}
+              onClick={(e) => {
+                e.preventDefault();
+                onInspectNode(item.id);
+              }}
+            >
+              <path
+                d={d}
+                fill="none"
+                stroke="var(--cosmos-up)"
+                strokeWidth="1.6"
+                markerEnd={`url(#${arrowUpId})`}
+                opacity="0.86"
+              />
+              <circle cx={pt.x} cy={pt.y} r={14} fill="transparent" />
+              <circle
+                cx={pt.x}
+                cy={pt.y}
+                r={6.4}
+                fill="var(--cosmos-up)"
+                stroke="var(--cosmos-star-sep)"
+                strokeWidth="1.6"
+              />
+              <circle cx={pt.x} cy={pt.y} r={2.2} fill="var(--cosmos-star-pin)" />
+              <text
+                x={pt.x - 14}
+                y={lines.length > 1 ? pt.y - 3 : pt.y + 4.5}
+                textAnchor="end"
+                className="constellation-param-node-label"
+              >
+                {lines.map((line, lIdx) => (
+                  <tspan key={`${item.id}-l-${line}`} x={pt.x - 14} dy={lIdx === 0 ? 0 : 15}>
+                    {line}
+                  </tspan>
+                ))}
+              </text>
+            </a>
+          );
+        })}
+
+        {/* Downstream Dependent Rays & Stars (Right — 325px margin, ZERO truncation) */}
+        {shownDependents.map((item, idx) => {
+          const pt = rightPts[idx]!;
+          const d = computeFilamentPath(cx, cy, pt.x, pt.y, { trimStart: 22, trimEnd: 11, curvature: 0.1 });
+          const lines = splitSvgLines(item.label, 22);
+          return (
+            <a
+              key={`pd-${item.id}`}
+              href={`#/wiki?view=graph&focus=${encodeURIComponent(item.id)}`}
+              className="constellation-param-orbit-node"
+              aria-label={`牵动下游：${item.label}`}
+              onClick={(e) => {
+                e.preventDefault();
+                onInspectNode(item.id);
+              }}
+            >
+              <path
+                d={d}
+                fill="none"
+                stroke="var(--cosmos-down)"
+                strokeWidth="1.6"
+                markerEnd={`url(#${arrowDownId})`}
+                opacity="0.88"
+              />
+              <circle cx={pt.x} cy={pt.y} r={14} fill="transparent" />
+              <circle
+                cx={pt.x}
+                cy={pt.y}
+                r={6.4}
+                fill="var(--cosmos-down)"
+                stroke="var(--cosmos-star-sep)"
+                strokeWidth="1.6"
+              />
+              <circle cx={pt.x} cy={pt.y} r={2.2} fill="var(--cosmos-star-pin)" />
+              <text
+                x={pt.x + 14}
+                y={lines.length > 1 ? pt.y - 3 : pt.y + 4.5}
+                textAnchor="start"
+                className="constellation-param-node-label"
+              >
+                {lines.map((line, lIdx) => (
+                  <tspan key={`${item.id}-r-${line}`} x={pt.x + 14} dy={lIdx === 0 ? 0 : 15}>
+                    {line}
+                  </tspan>
+                ))}
+              </text>
+            </a>
+          );
+        })}
+
+        {/* Bottom Conflict / Sibling Risk Arcs (ZERO truncation) */}
+        {shownSiblings.map((item, idx) => {
+          const pt = bottomPts[idx]!;
+          const d = computeFilamentPath(cx, cy, pt.x, pt.y, { trimStart: 24, trimEnd: 11, curvature: 0.12 });
+          const prefix = item.kind === "conflicts-with" ? "互斥 · " : "替代 · ";
+          const fullLabel = `${prefix}${item.label}`;
+          return (
+            <a
+              key={`ps-${item.id}`}
+              href={`#/wiki?view=graph&focus=${encodeURIComponent(item.id)}`}
+              className="constellation-param-orbit-node"
+              aria-label={`风险项：${fullLabel}`}
+              onClick={(e) => {
+                e.preventDefault();
+                onInspectNode(item.id);
+              }}
+            >
+              <path
+                d={d}
+                fill="none"
+                stroke="var(--cosmos-conflict)"
+                strokeWidth="1.65"
+                strokeDasharray="4 3"
+                markerEnd={`url(#${arrowRiskId})`}
+                opacity="0.9"
+              />
+              <circle cx={pt.x} cy={pt.y} r={14} fill="transparent" />
+              <circle
+                cx={pt.x}
+                cy={pt.y}
+                r={6}
+                fill="var(--cosmos-conflict)"
+                stroke="var(--cosmos-star-sep)"
+                strokeWidth="1.6"
+              />
+              <text
+                x={pt.x}
+                y={pt.y + 19}
+                textAnchor="middle"
+                className="constellation-param-node-label is-conflict"
+              >
+                {fullLabel}
+              </text>
+            </a>
+          );
+        })}
+
+        {/* Central Selected Parameter Ego Star with 2-Line <tspan> Flag */}
+        <g data-testid={`param-astrolabe-center-${focusId}`}>
+          <circle
+            cx={cx}
+            cy={cy}
+            r={25}
+            fill="none"
+            stroke="var(--cosmos-trajectory)"
+            strokeWidth="1.2"
+            opacity="0.54"
+          />
+          <circle
+            cx={cx}
+            cy={cy}
+            r={18.5}
+            fill="none"
+            stroke="var(--cosmos-trajectory)"
+            strokeWidth="0.65"
+            opacity="0.36"
+          />
+          <path
+            d={`M ${cx - 30} ${cy} L ${cx + 30} ${cy} M ${cx} ${cy - 30} L ${cx} ${cy + 30}`}
+            stroke="var(--cosmos-trajectory)"
+            strokeWidth="1.05"
+            opacity="0.74"
+          />
+          <circle
+            cx={cx}
+            cy={cy}
+            r={13}
+            fill="var(--cosmos-trajectory)"
+            stroke="var(--cosmos-star-sep)"
+            strokeWidth="2.2"
+            filter={`url(#${glowId})`}
+          />
+          <circle cx={cx} cy={cy} r={4.6} fill="var(--cosmos-star-pin)" />
+          <text x={cx} y={cy - 24} textAnchor="middle" className="constellation-param-center-tag">
+            {tag}
+          </text>
+          <text x={cx} y={cy + 38} textAnchor="middle" className="constellation-param-center-flag">
+            {centerFlagLines.map((line, lIdx) => (
+              <tspan key={`cf-${line}`} x={cx} dy={lIdx === 0 ? 0 : 17}>
+                {line}
+              </tspan>
+            ))}
+          </text>
         </g>
       </svg>
     </section>

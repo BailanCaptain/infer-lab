@@ -561,5 +561,106 @@ describe("WikiCausalGraphView 有向因果三栏、Core-26 进度与参数爆炸
     expect(
       realConstellationHtml.match(/(?:fill|stroke|color|background)\s*[=:]\s*["']?#[0-9a-fA-F]{3,8}\b/gi),
     ).toBeNull();
+
+    // 4) Panoramic Overview Entry (?view=graph without ?focus=): zero 85% dimming, compact guide bar, astrolabe & Core-26 trajectory
+    const panoramicHtml = renderToStaticMarkup(
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(WikiCausalGraphPanel, {
+          pages: realState.pages,
+          toc: realToc,
+          graphReady: true,
+          edges: realGraph.edges,
+          requestedFocusId: undefined,
+          filter: "all",
+          nodeQuery: "",
+          roamTrail: [],
+          rawReadIds: [],
+          onChangeFilter: () => {},
+          onChangeNodeQuery: () => {},
+          onSelectFocus: () => {},
+          onToggleRead: () => {},
+        }),
+      ),
+    );
+    expect(panoramicHtml).toContain('data-testid="constellation-specimen-bar"');
+    expect(panoramicHtml).toContain("快速聚焦枢纽");
+    expect(panoramicHtml).toContain("constellation-core-trajectory");
+    expect(panoramicHtml).not.toContain("constellation-active-edges");
+    expect(
+      panoramicHtml.match(/(?:fill|stroke|color|background)\s*[=:]\s*["']?#[0-9a-fA-F]{3,8}\b/gi),
+    ).toBeNull();
+
+    // 5) Tab 2 (core-26): renders dedicated 4-station orbital stage + 4 chapter sections & hides irrelevant zoom controls
+    const core26FullHtml = renderToStaticMarkup(
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(WikiCausalGraphPanel, {
+          pages: realState.pages,
+          toc: realToc,
+          graphReady: true,
+          edges: realGraph.edges,
+          requestedFocusId: undefined,
+          filter: "core-26",
+          nodeQuery: "",
+          roamTrail: [],
+          rawReadIds: ["request-overview"],
+          onChangeFilter: () => {},
+          onChangeNodeQuery: () => {},
+          onSelectFocus: () => {},
+          onToggleRead: () => {},
+        }),
+      ),
+    );
+    expect(core26FullHtml).toContain("constellation-orbital-stage");
+    expect(core26FullHtml).toContain('data-testid="roadmap-stage-stage-1"');
+    expect(core26FullHtml).toContain('data-testid="roadmap-stage-stage-4"');
+    expect(core26FullHtml).toContain("PagedAttention");
+    expect(core26FullHtml).toContain("Continuous Batch");
+    expect(core26FullHtml).toContain("HF 目录配置");
+    expect(core26FullHtml).not.toContain("PagedAttenti<");
+    expect(core26FullHtml).not.toContain('aria-label="放大星图"');
+    expect(
+      core26FullHtml.match(/(?:fill|stroke|color|background)\s*[=:]\s*["']?#[0-9a-fA-F]{3,8}\b/gi),
+    ).toBeNull();
+
+    // 6) Tab 3 (params): renders radial blast-radius astrolabe + category pills + unified mechanism impact table & hides zoom controls
+    const paramsFullHtml = renderToStaticMarkup(
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(WikiCausalGraphPanel, {
+          pages: realState.pages,
+          toc: realToc,
+          graphReady: true,
+          edges: realGraph.edges,
+          requestedFocusId: "core-cli-params",
+          filter: "params",
+          nodeQuery: "",
+          roamTrail: [],
+          rawReadIds: [],
+          onChangeFilter: () => {},
+          onChangeNodeQuery: () => {},
+          onSelectFocus: () => {},
+          onToggleRead: () => {},
+        }),
+      ),
+    );
+    expect(paramsFullHtml).toContain("constellation-param-astrolabe");
+    expect(paramsFullHtml).toContain('data-testid="param-cat-hub"');
+    expect(paramsFullHtml).toContain("联动机制影响表");
+    expect(paramsFullHtml).toContain("--max-num-batched-tokens");
+    expect(paramsFullHtml).toContain("--max-model-len");
+    // Zero premature "..." truncation inside ParamBlastRadiusAstrolabe SVG
+    const paramSvgMatch = paramsFullHtml.match(/<svg class="constellation-param-svg"[\s\S]*?<\/svg>/);
+    expect(paramSvgMatch).not.toBeNull();
+    expect(paramSvgMatch![0]).not.toContain("…");
+    expect(paramSvgMatch![0]).not.toContain("...");
+    expect(paramsFullHtml).not.toContain('aria-label="放大星图"');
+    expect(
+      paramsFullHtml.match(/(?:fill|stroke|color|background)\s*[=:]\s*["']?#[0-9a-fA-F]{3,8}\b/gi),
+    ).toBeNull();
   });
 });

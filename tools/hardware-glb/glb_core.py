@@ -772,7 +772,7 @@ def export_glb(root: NodeBuilder, out_path: pathlib.Path) -> Dict:
         bin_blob += b"\x00" * pad_bin
 
     gltf = {
-        "asset": {"version": "2.0", "generator": "infer-lab hardware-glb 2.0"},
+        "asset": {"version": "2.0", "generator": "infra-lab hardware-glb 2.0"},
         "scene": 0,
         "scenes": [{"name": "Scene", "nodes": [root_idx]}],
         "nodes": nodes_json,

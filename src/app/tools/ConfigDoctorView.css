@@ -182,3 +182,64 @@
     min-height: 140px;
   }
 }
+
+@media (min-width: 1720px) {
+  .wt-doc-select {
+    height: 32px;
+    padding: 0 10px;
+    font-size: 13.5px;
+  }
+
+  .wt-doc-preset-select {
+    max-width: 320px;
+  }
+
+  .wt-doc-adv-badge {
+    font-size: 12px;
+    padding: 2px 6px;
+  }
+
+  .wt-doc-parse-strip,
+  .wt-doc-actions-footer {
+    font-size: 13.5px;
+  }
+
+  .wt-doc-rx-pair {
+    padding: 8px 10px;
+    font-size: 13.5px;
+  }
+
+  .wt-doc-textarea {
+    min-height: 360px;
+  }
+
+  .wt-root-full .wt-doc-findings-scroll {
+    max-height: 760px;
+  }
+}
+
+@media (min-width: 2200px) {
+  .wt-doc-select {
+    height: 36px;
+    padding: 0 12px;
+    font-size: 14.5px;
+  }
+
+  .wt-doc-preset-select {
+    max-width: 380px;
+  }
+
+  .wt-doc-parse-strip,
+  .wt-doc-actions-footer,
+  .wt-doc-rx-pair {
+    font-size: 14.5px;
+  }
+
+  .wt-doc-textarea {
+    min-height: 420px;
+  }
+
+  .wt-root-full .wt-doc-findings-scroll {
+    max-height: 880px;
+  }
+}

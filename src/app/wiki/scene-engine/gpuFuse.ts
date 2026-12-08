@@ -2,7 +2,8 @@ import type * as T from "three";
 
 export type GpuTier = "L0" | "L1" | "L2" | "L3";
 
-const SESSION_KEY = "infer-lab-gpu-tier";
+const SESSION_KEY = "infra-lab-gpu-tier";
+const LEGACY_SESSION_KEY = "infer-lab-gpu-tier";
 const SOFTWARE_RENDERER_RE = /swiftshader|llvmpipe|microsoft basic render|software|mesa offscreen|lavapipe/i;
 
 /** 45fps ceiling (22.22ms/frame) over 12 consecutive slow frames triggers step-down fusion. */
@@ -14,7 +15,8 @@ let cachedProbeTier: GpuTier | null = null;
 function readSessionTier(): GpuTier | null {
   if (typeof window === "undefined") return null;
   try {
-    const raw = window.sessionStorage.getItem(SESSION_KEY);
+    const raw =
+      window.sessionStorage.getItem(SESSION_KEY) ?? window.sessionStorage.getItem(LEGACY_SESSION_KEY);
     if (raw === "L0" || raw === "L1" || raw === "L2" || raw === "L3") return raw;
   } catch {
     // Ignore restricted sessionStorage environments.

@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { planClone, worktreeDir } from "./clone";
 import { parseSeeds } from "./ingest";
@@ -164,6 +164,98 @@ describe("planClone", () => {
     } finally {
       rmSync(upstream, { recursive: true, force: true });
       rmSync(ws, { recursive: true, force: true });
+    }
+  });
+
+  it("缓存的 tools/repos 整体跨目录迁移（模拟 infer-lab → infra-lab 更名）后，wiki-clone 自动修复工作树绝对路径与未注册残留目录", () => {
+    const upstream = mkdtempSync(join(tmpdir(), "wiki-clone-reloc-up-"));
+    const oldWs = mkdtempSync(join(tmpdir(), "wiki-clone-infer-lab-"));
+    const newWs = mkdtempSync(join(tmpdir(), "wiki-clone-infra-lab-"));
+    const cloneScript = resolve(process.cwd(), "scripts/wiki-clone.ts");
+    const tsxCli = resolve(process.cwd(), "node_modules/tsx/dist/cli.mjs");
+    try {
+      execFileSync("git", ["init", "-q", "-b", "main", upstream]);
+      execFileSync("git", ["-C", upstream, "config", "user.email", "t@example.com"]);
+      execFileSync("git", ["-C", upstream, "config", "user.name", "t"]);
+
+      writeFileSync(join(upstream, "v1.py"), "v1\n");
+      execFileSync("git", ["-C", upstream, "add", "-A"]);
+      execFileSync("git", ["-C", upstream, "commit", "-q", "-m", "v1"]);
+      const relSha = execFileSync("git", ["-C", upstream, "rev-parse", "HEAD"], {
+        encoding: "utf8",
+      }).trim();
+
+      writeFileSync(join(upstream, "v2.py"), "v2\n");
+      execFileSync("git", ["-C", upstream, "add", "-A"]);
+      execFileSync("git", ["-C", upstream, "commit", "-q", "-m", "v2"]);
+      const mainSha = execFileSync("git", ["-C", upstream, "rev-parse", "HEAD"], {
+        encoding: "utf8",
+      }).trim();
+
+      const seedsContent = [
+        "repos:",
+        "  demo:",
+        `    url: "file://${upstream.replace(/\\/g, "/")}"`,
+        "    path: tools/repos/demo",
+        "    refs:",
+        `      main: "${mainSha.slice(0, 8)}"`,
+        `      releases/v0.30.0: "${relSha.slice(0, 8)}"`,
+        "features: []",
+        "",
+      ].join("\n");
+
+      // 1. 先在旧路径（模拟 /work/infer-lab/infer-lab）首次执行 wiki-clone，生成带旧绝对路径的工作树
+      const oldSeeds = join(oldWs, "seeds.yaml");
+      writeFileSync(oldSeeds, seedsContent, "utf8");
+      execFileSync(process.execPath, [tsxCli, cloneScript, "--seeds", oldSeeds], {
+        cwd: oldWs,
+        stdio: "pipe",
+      });
+
+      const oldWtDotGit = readFileSync(join(oldWs, "tools/repos/demo@releases-v0.30.0/.git"), "utf8");
+      expect(oldWtDotGit.replace(/\\/g, "/")).toContain(oldWs.replace(/\\/g, "/"));
+
+      // 2. 将整个 tools/repos 缓存复制到新路径（模拟 actions/cache 恢复到 /work/infra-lab/infra-lab）并销毁旧路径
+      cpSync(join(oldWs, "tools/repos"), join(newWs, "tools/repos"), { recursive: true });
+      rmSync(oldWs, { recursive: true, force: true });
+
+      // 3. 在新路径再次执行 wiki-clone：必须无缝修复重定位工作树并成功退出 0
+      const newSeeds = join(newWs, "seeds.yaml");
+      writeFileSync(newSeeds, seedsContent, "utf8");
+      execFileSync(process.execPath, [tsxCli, cloneScript, "--seeds", newSeeds], {
+        cwd: newWs,
+        stdio: "pipe",
+      });
+
+      const repairedDotGit = readFileSync(join(newWs, "tools/repos/demo@releases-v0.30.0/.git"), "utf8");
+      expect(repairedDotGit.replace(/\\/g, "/")).toContain(newWs.replace(/\\/g, "/"));
+      const wtHead = execFileSync(
+        "git",
+        ["-C", join(newWs, "tools/repos/demo@releases-v0.30.0"), "rev-parse", "HEAD"],
+        {
+          encoding: "utf8",
+        },
+      ).trim();
+      expect(wtHead).toBe(relSha);
+
+      // 4. 额外校验未注册残留目录兜底：若目标目录已被损坏成非 worktree 孤儿目录，wiki-clone 清理并重建成功
+      const brokenDir = join(newWs, "tools/repos/demo@releases-v0.30.0");
+      rmSync(brokenDir, { recursive: true, force: true });
+      execFileSync("git", ["-C", join(newWs, "tools/repos/demo"), "worktree", "prune"]);
+      mkdirSync(brokenDir, { recursive: true });
+      writeFileSync(join(brokenDir, "orphan.txt"), "stale\n");
+      execFileSync(process.execPath, [tsxCli, cloneScript, "--seeds", newSeeds], {
+        cwd: newWs,
+        stdio: "pipe",
+      });
+      const rebuiltHead = execFileSync("git", ["-C", brokenDir, "rev-parse", "HEAD"], {
+        encoding: "utf8",
+      }).trim();
+      expect(rebuiltHead).toBe(relSha);
+    } finally {
+      rmSync(upstream, { recursive: true, force: true });
+      rmSync(oldWs, { recursive: true, force: true });
+      rmSync(newWs, { recursive: true, force: true });
     }
   });
 });

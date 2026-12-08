@@ -39,8 +39,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: tools/repos
-          key: wiki-repos-${{ runner.os }}-${{ hashFiles('wiki/seeds/**') }}
+          key: wiki-repos-v2-${{ runner.os }}-${{ github.repository }}-${{ hashFiles('wiki/seeds/**') }}
           restore-keys: |
+            wiki-repos-v2-${{ runner.os }}-${{ github.repository }}-
             wiki-repos-${{ runner.os }}-
       - run: pnpm check
       - run: pnpm wiki:svg-geometry

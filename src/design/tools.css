@@ -1281,6 +1281,7 @@
 
 .wt-anatomy-bar,
 .wt-pd-hbm-track {
+  position: relative;
   display: flex;
   width: 100%;
   height: 12px;

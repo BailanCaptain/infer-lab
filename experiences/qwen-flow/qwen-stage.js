@@ -933,18 +933,12 @@ export function mountQwenStage({
     activeFocusBlocks = [];
     activeKeepSet = null;
     hideAll3DHighlights();
-    const isPlay = mode === 'play';
     for (const b of data.blocks) {
       const axis = b.orient === 'row' ? 1 : 0;
       look.dimOne(b.id, 0);
       look.focus(b.id, null, 0);
-      if (isPlay && b.kind === 'data' && b.id !== 'token_ids') {
-        look.setRecv(b.id, 0);
-        look.grow(b.id, 0, 0, axis);
-      } else {
-        look.setRecv(b.id, 0);
-        look.grow(b.id, null, 1, axis);
-      }
+      look.setRecv(b.id, 0);
+      look.grow(b.id, null, 1, axis);
     }
     arrowBatch.syncDim(() => true, pageCol, 0);
     hideLensOverlay();
@@ -1171,10 +1165,10 @@ export function mountQwenStage({
     const z1 = hasHead ? z0 + 0.999 : b.div[2];
     const isSubSlice = hasHead || Boolean(rowB) || Boolean(colB);
     if (isSubSlice) {
-      look.dimOne(b.id, 0.68);
+      look.dimOne(b.id, 0.34);
       look.focus(b.id, [[x0, y0, z0], [x1, y1, z1]], 0);
     } else if (Array.isArray(wf.expertSlabs) && wf.expertSlabs.length > 0) {
-      look.dimOne(b.id, 0.62);
+      look.dimOne(b.id, 0.34);
       look.focus(b.id, null, 0);
     }
     if (Array.isArray(wf.expertSlabs) && wf.expertSlabs.length > 0 && b.div[2] > 1) {
@@ -1440,12 +1434,11 @@ export function mountQwenStage({
 
     for (const b of data.blocks) {
       const hit = keep.has(b.id);
-      const ownerSeg = segOrderByBlock.get(b.id) || 0;
       const axis = b.orient === 'row' ? 1 : 0;
-      look.dimOne(b.id, hit ? 0 : 0.62);
+      look.dimOne(b.id, hit ? 0 : 0.56);
       look.focus(b.id, null, 0);
 
-      // Weight slice & MoE expert slab focus (GLM-parity: uDim=0.68, uDimIn=0 -> active slice at 100% + focusStroke)
+      // Weight slice & MoE expert slab focus (keep vibrant semantic color while highlighting active slice + focusStroke)
       const wf = weightFocusMap.get(b.id);
       if (wf && vis.phase !== 'done') {
         applyWeightFocus(b, wf, vis.stems?.w?.head, expertIdxRef);
@@ -1465,7 +1458,7 @@ export function mountQwenStage({
           const rCol = Math.max(0, Math.min(b.div[0] - 1, stemMatch?.col ?? focusCol));
           box = [[rCol, 0, z0], [rCol + 1, b.div[1], z1]];
         }
-        look.dimOne(b.id, 0.68);
+        look.dimOne(b.id, 0.38);
         look.focus(b.id, box, 0);
       }
 
@@ -1483,8 +1476,7 @@ export function mountQwenStage({
       }
       if (!writes.has(b.id)) {
         look.setRecv(b.id, 0);
-        if (ownerSeg > seg.n) look.grow(b.id, 0, 0, axis);
-        else look.grow(b.id, null, 1, axis);
+        look.grow(b.id, null, 1, axis);
         continue;
       }
       if (seg.n === 14 && data.stackIds.length > 0) {

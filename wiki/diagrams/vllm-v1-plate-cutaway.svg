@@ -7,14 +7,14 @@
 
   <!-- 零交叉垂直引线与双环靶点 -->
   <!-- 1 -> API SERVER 顶部剖面 -->
-  <line x1="248" y1="112" x2="248" y2="206" stroke="#087f73" stroke-width="1.6"/>
-  <circle cx="248" cy="206" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
-  <circle cx="248" cy="206" r="2.5" fill="#087f73"/>
+  <line x1="248" y1="112" x2="236" y2="268" stroke="#087f73" stroke-width="1.6"/>
+  <circle cx="236" cy="268" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
+  <circle cx="236" cy="268" r="2.5" fill="#087f73"/>
 
   <!-- 2 -> ENGINE CORE WAITING / RUNNING 调度仓 -->
-  <line x1="508" y1="112" x2="508" y2="216" stroke="#c78300" stroke-width="1.6"/>
-  <circle cx="508" cy="216" r="5.5" fill="#ffffff" stroke="#c78300" stroke-width="2"/>
-  <circle cx="508" cy="216" r="2.5" fill="#c78300"/>
+  <line x1="508" y1="112" x2="468" y2="290" stroke="#c78300" stroke-width="1.6"/>
+  <circle cx="468" cy="290" r="5.5" fill="#ffffff" stroke="#c78300" stroke-width="2"/>
+  <circle cx="468" cy="290" r="2.5" fill="#c78300"/>
 
   <!-- 3 -> NPU WORKER 顶盖 -->
   <line x1="718" y1="112" x2="718" y2="265" stroke="#4c65b6" stroke-width="1.6"/>
@@ -22,14 +22,14 @@
   <circle cx="718" cy="265" r="2.5" fill="#4c65b6"/>
 
   <!-- 4 -> ZMQ IPC 双向轻消息管道 -->
-  <line x1="380" y1="474" x2="380" y2="360" stroke="#9a4b86" stroke-width="1.6"/>
-  <circle cx="380" cy="360" r="5.5" fill="#ffffff" stroke="#9a4b86" stroke-width="2"/>
-  <circle cx="380" cy="360" r="2.5" fill="#9a4b86"/>
+  <line x1="380" y1="474" x2="398" y2="262" stroke="#9a4b86" stroke-width="1.6"/>
+  <circle cx="398" cy="262" r="5.5" fill="#ffffff" stroke="#9a4b86" stroke-width="2"/>
+  <circle cx="398" cy="262" r="2.5" fill="#9a4b86"/>
 
   <!-- 5 -> NPU WORKER HBM 显存抽屉 -->
-  <line x1="732" y1="474" x2="732" y2="378" stroke="#4c65b6" stroke-width="1.6"/>
-  <circle cx="732" cy="378" r="5.5" fill="#ffffff" stroke="#4c65b6" stroke-width="2"/>
-  <circle cx="732" cy="378" r="2.5" fill="#4c65b6"/>
+  <line x1="732" y1="474" x2="636" y2="286" stroke="#4c65b6" stroke-width="1.6"/>
+  <circle cx="636" cy="286" r="5.5" fill="#ffffff" stroke="#4c65b6" stroke-width="2"/>
+  <circle cx="636" cy="286" r="2.5" fill="#4c65b6"/>
 
   <!-- 顶部开放式无边框矢量编号直标（标题 15px，说明 13.5px） -->
   <g id="callout-frontend">

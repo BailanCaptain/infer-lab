@@ -2,18 +2,18 @@
   <title>热门专家窗口排长龙堵死全组 vs 热度天平增开副本与均衡挪位：直观理解稀疏 MoE 跨卡木桶短板与在线重均衡机制。</title>
   <desc>关联源码符号：dynamic_eplb, load_collection_phase, stair_config, AscendEPLBController, resolve_ascend_eplb_communicator, AscendEplbState</desc>
   <image href="./wiki-illustrations/eplb-clinic-clone-routing-scene.webp" x="40" y="128" width="820" height="383" preserveAspectRatio="xMidYMid meet"/>
-  <line x1="138" y1="112" x2="138" y2="312" stroke="#c95b3c" stroke-width="1.6"/>
-  <circle cx="138" cy="312" r="5.5" fill="#ffffff" stroke="#c95b3c" stroke-width="2"/>
-  <circle cx="138" cy="312" r="2.5" fill="#c95b3c"/>
-  <line x1="663" y1="112" x2="663" y2="189" stroke="#c78300" stroke-width="1.6"/>
-  <circle cx="663" cy="189" r="5.5" fill="#ffffff" stroke="#c78300" stroke-width="2"/>
-  <circle cx="663" cy="189" r="2.5" fill="#c78300"/>
-  <line x1="663" y1="112" x2="663" y2="289" stroke="#087f73" stroke-width="1.6"/>
-  <circle cx="663" cy="289" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
-  <circle cx="663" cy="289" r="2.5" fill="#087f73"/>
-  <line x1="319" y1="523" x2="319" y2="404" stroke="#c95b3c" stroke-width="1.6"/>
-  <circle cx="319" cy="404" r="5.5" fill="#ffffff" stroke="#c95b3c" stroke-width="2"/>
-  <circle cx="319" cy="404" r="2.5" fill="#c95b3c"/>
+  <line x1="138" y1="112" x2="192" y2="336" stroke="#c95b3c" stroke-width="1.6"/>
+  <circle cx="192" cy="336" r="5.5" fill="#ffffff" stroke="#c95b3c" stroke-width="2"/>
+  <circle cx="192" cy="336" r="2.5" fill="#c95b3c"/>
+  <line x1="663" y1="112" x2="624" y2="198" stroke="#c78300" stroke-width="1.6"/>
+  <circle cx="624" cy="198" r="5.5" fill="#ffffff" stroke="#c78300" stroke-width="2"/>
+  <circle cx="624" cy="198" r="2.5" fill="#c78300"/>
+  <line x1="663" y1="112" x2="598" y2="356" stroke="#087f73" stroke-width="1.6"/>
+  <circle cx="598" cy="356" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
+  <circle cx="598" cy="356" r="2.5" fill="#087f73"/>
+  <line x1="319" y1="523" x2="372" y2="305" stroke="#c95b3c" stroke-width="1.6"/>
+  <circle cx="372" cy="305" r="5.5" fill="#ffffff" stroke="#c95b3c" stroke-width="2"/>
+  <circle cx="372" cy="305" r="2.5" fill="#c95b3c"/>
   <line x1="712" y1="523" x2="712" y2="388" stroke="#9a4b86" stroke-width="1.6"/>
   <circle cx="712" cy="388" r="5.5" fill="#ffffff" stroke="#9a4b86" stroke-width="2"/>
   <circle cx="712" cy="388" r="2.5" fill="#9a4b86"/>

@@ -160,7 +160,7 @@ describe("svg-obsidian DOM remapper", () => {
     expect(t3.style.fill ?? "").toBe("");
   });
 
-  it("mounts soft museum parchment mat behind cutaway.webp plates in Obsidian Night without overwriting its fill or affecting scene.webp", () => {
+  it("floats both cutaway.webp and scene.webp plates directly on Obsidian Night without a legacy cream mat", () => {
     const imgCut = new MiniEl("image", {
       href: "./wiki-illustrations/worker-memory-seven-stages-cutaway.webp",
       x: "90",
@@ -181,14 +181,8 @@ describe("svg-obsidian DOM remapper", () => {
     ]);
 
     syncObsidianSvgDom(cutawayHost as unknown as HTMLElement, true);
-    const mat = cutawayHost.querySelector('[data-obsidian-plate-mat="1"]');
-    expect(mat).not.toBeNull();
-    expect(mat?.getAttribute("fill")).toBe("#E8E4DC");
-    // Regression guard for #73 [P1-1]: vector pass must never overwrite the mat's style.fill to dark charcoal (#302C23).
-    expect(mat?.style.fill ?? "").toBe("");
-    expect(mat?.style.stroke ?? "").toBe("");
-    expect(mat?.dataset.obsidianFill).toBeUndefined();
-    // Ordinary non-mat light rects with the same hex still remap cleanly to Obsidian charcoal.
+    expect(cutawayHost.querySelector('[data-obsidian-plate-mat="1"]')).toBeNull();
+    // Ordinary light rects with #E8E4DC still remap cleanly to Obsidian charcoal.
     expect((ordinaryCard.style.fill ?? "").toLowerCase()).not.toBe("");
     expect((ordinaryCard.style.fill ?? "").toLowerCase()).not.toBe("#e8e4dc");
     // Reverts cleanly in Day mode

@@ -12,9 +12,9 @@
   <circle cx="186" cy="293" r="2.5" fill="#087f73"/>
 
   <!-- 2 -> 中央以太交换机 SWITCH 剖面 -->
-  <line x1="440" y1="118" x2="440" y2="358" stroke="#9a4b86" stroke-width="1.6"/>
-  <circle cx="440" cy="358" r="5.5" fill="#ffffff" stroke="#9a4b86" stroke-width="2"/>
-  <circle cx="440" cy="358" r="2.5" fill="#9a4b86"/>
+  <line x1="440" y1="118" x2="450" y2="386" stroke="#9a4b86" stroke-width="1.6"/>
+  <circle cx="450" cy="386" r="5.5" fill="#ffffff" stroke="#9a4b86" stroke-width="2"/>
+  <circle cx="450" cy="386" r="2.5" fill="#9a4b86"/>
 
   <!-- 3 -> NODE 1 板内黄铜 HCCS 互联总线通道 -->
   <line x1="649" y1="118" x2="649" y2="293" stroke="#c78300" stroke-width="1.6"/>
@@ -22,14 +22,14 @@
   <circle cx="649" cy="293" r="2.5" fill="#c78300"/>
 
   <!-- 4 -> NODE 0 梅紫 RoCE 设备网口 -->
-  <line x1="353" y1="520" x2="353" y2="358" stroke="#9a4b86" stroke-width="1.6"/>
-  <circle cx="353" cy="358" r="5.5" fill="#ffffff" stroke="#9a4b86" stroke-width="2"/>
-  <circle cx="353" cy="358" r="2.5" fill="#9a4b86"/>
+  <line x1="353" y1="520" x2="368" y2="352" stroke="#9a4b86" stroke-width="1.6"/>
+  <circle cx="368" cy="352" r="5.5" fill="#ffffff" stroke="#9a4b86" stroke-width="2"/>
+  <circle cx="368" cy="352" r="2.5" fill="#9a4b86"/>
 
   <!-- 5 -> NODE 1 远端 8 卡 NPU 阵列 -->
-  <line x1="688" y1="520" x2="688" y2="370" stroke="#4c65b6" stroke-width="1.6"/>
-  <circle cx="688" cy="370" r="5.5" fill="#ffffff" stroke="#4c65b6" stroke-width="2"/>
-  <circle cx="688" cy="370" r="2.5" fill="#4c65b6"/>
+  <line x1="688" y1="520" x2="655" y2="360" stroke="#4c65b6" stroke-width="1.6"/>
+  <circle cx="655" cy="360" r="5.5" fill="#ffffff" stroke="#4c65b6" stroke-width="2"/>
+  <circle cx="655" cy="360" r="2.5" fill="#4c65b6"/>
 
   <!-- 顶部开放式无边框矢量编号直标（标题 15px，说明 13.5px） -->
   <g id="callout-node0">

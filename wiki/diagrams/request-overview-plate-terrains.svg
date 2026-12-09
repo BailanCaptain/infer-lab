@@ -3,39 +3,39 @@
   <desc>关联源码符号：step, schedule, execute_model, num_computed_tokens, kv_cache, attn_metadata, logits_indices, compute_logits, check_stop, update, decode_next</desc>
 
   <!-- 紧裁透明底等距拆解剖面主图（1200x338 -> 840x237，零外框直浮画布） -->
-  <image href="./wiki-illustrations/request-three-terrains-cutaway.webp" x="30" y="148" width="840" height="237" preserveAspectRatio="xMidYMid meet"/>
+  <image href="./wiki-illustrations/request-three-terrains-cutaway.webp" x="30" y="124" width="840" height="286" preserveAspectRatio="xMidYMid meet"/>
 
   <!-- 顶部三条零交叉垂直引线（避开原图顶部 HOST CPU / HBM / AI CORE 英文铭牌） -->
   <!-- 1 -> Host CPU 门禁与调度平台 -->
-  <line x1="235" y1="118" x2="235" y2="238" stroke="#087f73" stroke-width="1.6"/>
-  <circle cx="235" cy="238" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
-  <circle cx="235" cy="238" r="2.5" fill="#087f73"/>
+  <line x1="235" y1="118" x2="286" y2="290" stroke="#087f73" stroke-width="1.6"/>
+  <circle cx="286" cy="290" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
+  <circle cx="286" cy="290" r="2.5" fill="#087f73"/>
 
   <!-- 2 -> HBM 琥珀色权重柜（位于 HBM 字样左侧） -->
-  <line x1="396" y1="118" x2="396" y2="222" stroke="#c78300" stroke-width="1.6"/>
-  <circle cx="396" cy="222" r="5.5" fill="#ffffff" stroke="#c78300" stroke-width="2"/>
-  <circle cx="396" cy="222" r="2.5" fill="#c78300"/>
+  <line x1="396" y1="118" x2="412" y2="218" stroke="#c78300" stroke-width="1.6"/>
+  <circle cx="412" cy="218" r="5.5" fill="#ffffff" stroke="#c78300" stroke-width="2"/>
+  <circle cx="412" cy="218" r="2.5" fill="#c78300"/>
 
   <!-- 3 -> AI Core 右侧计算阵列（位于 AI CORE 字样右侧） -->
-  <line x1="786" y1="118" x2="786" y2="222" stroke="#087f73" stroke-width="1.6"/>
-  <circle cx="786" cy="222" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
-  <circle cx="786" cy="222" r="2.5" fill="#087f73"/>
+  <line x1="786" y1="118" x2="610" y2="266" stroke="#087f73" stroke-width="1.6"/>
+  <circle cx="610" cy="266" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
+  <circle cx="610" cy="266" r="2.5" fill="#087f73"/>
 
   <!-- 底部三条零交叉垂直引线（避开原图底部 KV CACHE / NPU 英文铭牌） -->
   <!-- 4 -> 入口编号砖块 0, 2, 2 -->
-  <line x1="88" y1="416" x2="88" y2="322" stroke="#4c65b6" stroke-width="1.6"/>
-  <circle cx="88" cy="322" r="5.5" fill="#ffffff" stroke="#4c65b6" stroke-width="2"/>
-  <circle cx="88" cy="322" r="2.5" fill="#4c65b6"/>
+  <line x1="88" y1="416" x2="192" y2="256" stroke="#4c65b6" stroke-width="1.6"/>
+  <circle cx="192" cy="256" r="5.5" fill="#ffffff" stroke="#4c65b6" stroke-width="2"/>
+  <circle cx="192" cy="256" r="2.5" fill="#4c65b6"/>
 
   <!-- 5 -> HBM 蓝色 KV CACHE 叠层托盘右侧 -->
-  <line x1="532" y1="416" x2="532" y2="306" stroke="#4c65b6" stroke-width="1.6"/>
-  <circle cx="532" cy="306" r="5.5" fill="#ffffff" stroke="#4c65b6" stroke-width="2"/>
-  <circle cx="532" cy="306" r="2.5" fill="#4c65b6"/>
+  <line x1="532" y1="416" x2="468" y2="224" stroke="#4c65b6" stroke-width="1.6"/>
+  <circle cx="468" cy="224" r="5.5" fill="#ffffff" stroke="#4c65b6" stroke-width="2"/>
+  <circle cx="468" cy="224" r="2.5" fill="#4c65b6"/>
 
   <!-- 6 -> HBM 到 AI Core 四通道数据搬运带 -->
-  <line x1="636" y1="416" x2="636" y2="312" stroke="#9a4b86" stroke-width="1.6"/>
-  <circle cx="636" cy="312" r="5.5" fill="#ffffff" stroke="#9a4b86" stroke-width="2"/>
-  <circle cx="636" cy="312" r="2.5" fill="#9a4b86"/>
+  <line x1="636" y1="416" x2="506" y2="288" stroke="#9a4b86" stroke-width="1.6"/>
+  <circle cx="506" cy="288" r="5.5" fill="#ffffff" stroke="#9a4b86" stroke-width="2"/>
+  <circle cx="506" cy="288" r="2.5" fill="#9a4b86"/>
 
   <!-- 顶部开放式无边框矢量编号直标（标题 15px，说明 13.5px） -->
   <g id="callout-host-cpu">

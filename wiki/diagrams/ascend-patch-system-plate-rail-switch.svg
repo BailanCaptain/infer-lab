@@ -2,21 +2,21 @@
   <title>不拆原站房的外挂黄铜扳道器：直观理解 vllm-ascend 如何在运行期用两阶段猴子补丁无侵入接管上游 vLLM 关键路径。</title>
   <desc>关联源码符号：patch_use_v2_model_runner, patch_engine_core, STANDARD_MAMBA_PATCH, STANDARD_WORKER_PATCHES, patch_distributed, patch_rejection_sampler</desc>
   <image href="./wiki-illustrations/ascend-patch-rail-switch-scene.webp" x="40" y="128" width="820" height="322" preserveAspectRatio="xMidYMid meet"/>
-  <line x1="171" y1="112" x2="171" y2="218" stroke="#4c65b6" stroke-width="1.6"/>
-  <circle cx="171" cy="218" r="5.5" fill="#ffffff" stroke="#4c65b6" stroke-width="2"/>
-  <circle cx="171" cy="218" r="2.5" fill="#4c65b6"/>
-  <line x1="630" y1="112" x2="630" y2="270" stroke="#c78300" stroke-width="1.6"/>
-  <circle cx="630" cy="270" r="5.5" fill="#ffffff" stroke="#c78300" stroke-width="2"/>
-  <circle cx="630" cy="270" r="2.5" fill="#c78300"/>
-  <line x1="762" y1="112" x2="762" y2="257" stroke="#087f73" stroke-width="1.6"/>
-  <circle cx="762" cy="257" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
-  <circle cx="762" cy="257" r="2.5" fill="#087f73"/>
-  <line x1="368" y1="462" x2="368" y2="205" stroke="#c95b3c" stroke-width="1.6"/>
-  <circle cx="368" cy="205" r="5.5" fill="#ffffff" stroke="#c95b3c" stroke-width="2"/>
-  <circle cx="368" cy="205" r="2.5" fill="#c95b3c"/>
-  <line x1="639" y1="462" x2="639" y2="328" stroke="#9a4b86" stroke-width="1.6"/>
-  <circle cx="639" cy="328" r="5.5" fill="#ffffff" stroke="#9a4b86" stroke-width="2"/>
-  <circle cx="639" cy="328" r="2.5" fill="#9a4b86"/>
+  <line x1="171" y1="112" x2="232" y2="222" stroke="#4c65b6" stroke-width="1.6"/>
+  <circle cx="232" cy="222" r="5.5" fill="#ffffff" stroke="#4c65b6" stroke-width="2"/>
+  <circle cx="232" cy="222" r="2.5" fill="#4c65b6"/>
+  <line x1="630" y1="112" x2="598" y2="326" stroke="#c78300" stroke-width="1.6"/>
+  <circle cx="598" cy="326" r="5.5" fill="#ffffff" stroke="#c78300" stroke-width="2"/>
+  <circle cx="598" cy="326" r="2.5" fill="#c78300"/>
+  <line x1="762" y1="112" x2="712" y2="248" stroke="#087f73" stroke-width="1.6"/>
+  <circle cx="712" cy="248" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
+  <circle cx="712" cy="248" r="2.5" fill="#087f73"/>
+  <line x1="368" y1="462" x2="348" y2="278" stroke="#c95b3c" stroke-width="1.6"/>
+  <circle cx="348" cy="278" r="5.5" fill="#ffffff" stroke="#c95b3c" stroke-width="2"/>
+  <circle cx="348" cy="278" r="2.5" fill="#c95b3c"/>
+  <line x1="639" y1="462" x2="642" y2="355" stroke="#9a4b86" stroke-width="1.6"/>
+  <circle cx="642" cy="355" r="5.5" fill="#ffffff" stroke="#9a4b86" stroke-width="2"/>
+  <circle cx="642" cy="355" r="2.5" fill="#9a4b86"/>
   <g id="callout-1">
     <circle cx="24" cy="28" r="12" fill="#4c65b6"/>
     <text x="24" y="32.5" text-anchor="middle" font-size="12.5" font-weight="700" fill="#ffffff">1</text>

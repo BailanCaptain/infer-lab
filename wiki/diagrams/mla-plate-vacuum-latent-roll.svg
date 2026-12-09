@@ -5,12 +5,12 @@
   <line x1="220" y1="112" x2="220" y2="255" stroke="#c95b3c" stroke-width="1.6"/>
   <circle cx="220" cy="255" r="5.5" fill="#ffffff" stroke="#c95b3c" stroke-width="2"/>
   <circle cx="220" cy="255" r="2.5" fill="#c95b3c"/>
-  <line x1="540" y1="112" x2="540" y2="246" stroke="#c78300" stroke-width="1.6"/>
-  <circle cx="540" cy="246" r="5.5" fill="#ffffff" stroke="#c78300" stroke-width="2"/>
-  <circle cx="540" cy="246" r="2.5" fill="#c78300"/>
-  <line x1="671" y1="112" x2="671" y2="238" stroke="#087f73" stroke-width="1.6"/>
-  <circle cx="671" cy="238" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
-  <circle cx="671" cy="238" r="2.5" fill="#087f73"/>
+  <line x1="540" y1="112" x2="566" y2="366" stroke="#c78300" stroke-width="1.6"/>
+  <circle cx="566" cy="366" r="5.5" fill="#ffffff" stroke="#c78300" stroke-width="2"/>
+  <circle cx="566" cy="366" r="2.5" fill="#c78300"/>
+  <line x1="671" y1="112" x2="718" y2="314" stroke="#087f73" stroke-width="1.6"/>
+  <circle cx="718" cy="314" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
+  <circle cx="718" cy="314" r="2.5" fill="#087f73"/>
   <line x1="270" y1="562" x2="270" y2="432" stroke="#c95b3c" stroke-width="1.6"/>
   <circle cx="270" cy="432" r="5.5" fill="#ffffff" stroke="#c95b3c" stroke-width="2"/>
   <circle cx="270" cy="432" r="2.5" fill="#c95b3c"/>

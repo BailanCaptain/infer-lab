@@ -12,9 +12,9 @@
   <circle cx="190" cy="268" r="2.5" fill="#087f73"/>
 
   <!-- 2 -> 2. STATIC KERNEL 顶部预编译瓦片 -->
-  <line x1="482" y1="112" x2="482" y2="234" stroke="#c78300" stroke-width="1.6"/>
-  <circle cx="482" cy="234" r="5.5" fill="#ffffff" stroke="#c78300" stroke-width="2"/>
-  <circle cx="482" cy="234" r="2.5" fill="#c78300"/>
+  <line x1="482" y1="112" x2="456" y2="278" stroke="#c78300" stroke-width="1.6"/>
+  <circle cx="456" cy="278" r="5.5" fill="#ffffff" stroke="#c78300" stroke-width="2"/>
+  <circle cx="456" cy="278" r="2.5" fill="#c78300"/>
 
   <!-- 3 -> 3. SUPER KERNEL 舱内合并大核块 -->
   <line x1="725" y1="112" x2="725" y2="215" stroke="#4c65b6" stroke-width="1.6"/>

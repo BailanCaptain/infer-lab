@@ -8,13 +8,13 @@
   <circle cx="137" cy="248" r="5.5" fill="#ffffff" stroke="#4c65b6" stroke-width="2"/>
   <circle cx="137" cy="248" r="2.5" fill="#4c65b6"/>
 
-  <line x1="348" y1="112" x2="315" y2="202" stroke="#b54237" stroke-width="1.6"/>
-  <circle cx="315" cy="202" r="5.5" fill="#ffffff" stroke="#b54237" stroke-width="2"/>
-  <circle cx="315" cy="202" r="2.5" fill="#b54237"/>
+  <line x1="348" y1="112" x2="346" y2="212" stroke="#b54237" stroke-width="1.6"/>
+  <circle cx="346" cy="212" r="5.5" fill="#ffffff" stroke="#b54237" stroke-width="2"/>
+  <circle cx="346" cy="212" r="2.5" fill="#b54237"/>
 
-  <line x1="636" y1="112" x2="548" y2="266" stroke="#c78300" stroke-width="1.6"/>
-  <circle cx="548" cy="266" r="5.5" fill="#ffffff" stroke="#c78300" stroke-width="2"/>
-  <circle cx="548" cy="266" r="2.5" fill="#c78300"/>
+  <line x1="636" y1="112" x2="548" y2="300" stroke="#c78300" stroke-width="1.6"/>
+  <circle cx="548" cy="300" r="5.5" fill="#ffffff" stroke="#c78300" stroke-width="2"/>
+  <circle cx="548" cy="300" r="2.5" fill="#c78300"/>
 
   <line x1="360" y1="522" x2="434" y2="392" stroke="#c78300" stroke-width="1.6"/>
   <circle cx="434" cy="392" r="5.5" fill="#ffffff" stroke="#c78300" stroke-width="2"/>

@@ -8,8 +8,8 @@
   <!-- ==================== CRISP NON-CROSSING LEADER LINES & RING DOTS ==================== -->
   <!-- 1: Tactile mechanical Enter keystroke & chat monitor (left) -->
   <path d="M 126 92 L 126 322" fill="none" stroke="#087f73" stroke-width="1.8"/>
-  <circle cx="126" cy="322" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
-  <circle cx="126" cy="322" r="2.5" fill="#087f73"/>
+  <circle cx="148" cy="342" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
+  <circle cx="148" cy="342" r="2.5" fill="#087f73"/>
 
   <!-- 2: Teal HTTP/SSE gateway tunnel turning packet into token cubes (top-left) -->
   <path d="M 342 92 L 342 192" fill="none" stroke="#087f73" stroke-width="1.8"/>

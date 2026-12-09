@@ -4,13 +4,13 @@
 
   <image href="./wiki-illustrations/op-to-aicore-cutaway.webp" x="40" y="130" width="780" height="317" preserveAspectRatio="xMidYMid meet"/>
 
-  <line x1="150" y1="114" x2="150" y2="177" stroke="#c78300" stroke-width="1.6"/>
-  <circle cx="150" cy="177" r="5.5" fill="#ffffff" stroke="#c78300" stroke-width="2"/>
-  <circle cx="150" cy="177" r="2.5" fill="#c78300"/>
+  <line x1="150" y1="114" x2="202" y2="242" stroke="#c78300" stroke-width="1.6"/>
+  <circle cx="202" cy="242" r="5.5" fill="#ffffff" stroke="#c78300" stroke-width="2"/>
+  <circle cx="202" cy="242" r="2.5" fill="#c78300"/>
 
-  <line x1="462" y1="114" x2="462" y2="272" stroke="#4c65b6" stroke-width="1.6"/>
-  <circle cx="462" cy="272" r="5.5" fill="#ffffff" stroke="#4c65b6" stroke-width="2"/>
-  <circle cx="462" cy="272" r="2.5" fill="#4c65b6"/>
+  <line x1="462" y1="114" x2="506" y2="326" stroke="#4c65b6" stroke-width="1.6"/>
+  <circle cx="506" cy="326" r="5.5" fill="#ffffff" stroke="#4c65b6" stroke-width="2"/>
+  <circle cx="506" cy="326" r="2.5" fill="#4c65b6"/>
 
   <line x1="664" y1="114" x2="664" y2="244" stroke="#087f73" stroke-width="1.6"/>
   <circle cx="664" cy="244" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
@@ -20,9 +20,9 @@
   <circle cx="314" cy="336" r="5.5" fill="#ffffff" stroke="#c78300" stroke-width="2"/>
   <circle cx="314" cy="336" r="2.5" fill="#c78300"/>
 
-  <line x1="712" y1="476" x2="712" y2="371" stroke="#4c65b6" stroke-width="1.6"/>
-  <circle cx="712" cy="371" r="5.5" fill="#ffffff" stroke="#4c65b6" stroke-width="2"/>
-  <circle cx="712" cy="371" r="2.5" fill="#4c65b6"/>
+  <line x1="712" y1="476" x2="678" y2="318" stroke="#4c65b6" stroke-width="1.6"/>
+  <circle cx="678" cy="318" r="5.5" fill="#ffffff" stroke="#4c65b6" stroke-width="2"/>
+  <circle cx="678" cy="318" r="2.5" fill="#4c65b6"/>
 
   <g id="callout-tiling">
     <circle cx="20" cy="26" r="11" fill="#c78300"/>

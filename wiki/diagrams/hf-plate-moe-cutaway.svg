@@ -7,9 +7,9 @@
 
   <!-- Leader Lines & Clean Ring Target Dots (Zero Crossing, Zero Header Cut) -->
   <!-- 1: Top-Col 1 -> EMBED 3D Slab (clear left of EMBED header) -->
-  <polyline points="66,92 66,247 94,247" fill="none" stroke="#4c65b6" stroke-width="1.7"/>
-  <circle cx="94" cy="247" r="6" fill="#ffffff" stroke="#4c65b6" stroke-width="2"/>
-  <circle cx="94" cy="247" r="2.8" fill="#4c65b6"/>
+  <polyline points="66,92 66,268 144,268" fill="none" stroke="#4c65b6" stroke-width="1.7"/>
+  <circle cx="144" cy="268" r="6" fill="#ffffff" stroke="#4c65b6" stroke-width="2"/>
+  <circle cx="144" cy="268" r="2.8" fill="#4c65b6"/>
 
   <!-- 2: Top-Col 2 -> 32Q:4KV Blue GQA Drawers (clear right of 32Q:4KV header) -->
   <line x1="334" y1="92" x2="310" y2="306" stroke="#b54237" stroke-width="1.7"/>
@@ -22,9 +22,9 @@
   <circle cx="506" cy="282" r="2.8" fill="#087f73"/>
 
   <!-- 4: Top-Col 4 -> Unlit Resident Brown Expert Pool (667, 224) -->
-  <line x1="720" y1="92" x2="667" y2="224" stroke="#c78300" stroke-width="1.7"/>
-  <circle cx="667" cy="224" r="6" fill="#ffffff" stroke="#c78300" stroke-width="2"/>
-  <circle cx="667" cy="224" r="2.8" fill="#c78300"/>
+  <line x1="720" y1="92" x2="638" y2="255" stroke="#c78300" stroke-width="1.7"/>
+  <circle cx="638" cy="255" r="6" fill="#ffffff" stroke="#c78300" stroke-width="2"/>
+  <circle cx="638" cy="255" r="2.8" fill="#c78300"/>
 
   <!-- 5: Bottom-Col 1 -> 32Q Attention Projection Wires (210, 367) -->
   <line x1="185" y1="538" x2="210" y2="367" stroke="#4c65b6" stroke-width="1.7"/>
@@ -37,9 +37,9 @@
   <circle cx="386" cy="318" r="2.8" fill="#087f73"/>
 
   <!-- 7: Bottom-Col 3 -> LM_HEAD Slab (routed cleanly right of bottom LM_HEAD & tie wire) -->
-  <polyline points="866,538 866,359 820,359" fill="none" stroke="#4c65b6" stroke-width="1.7"/>
-  <circle cx="820" cy="359" r="6" fill="#ffffff" stroke="#4c65b6" stroke-width="2"/>
-  <circle cx="820" cy="359" r="2.8" fill="#4c65b6"/>
+  <polyline points="866,538 866,265 756,265" fill="none" stroke="#4c65b6" stroke-width="1.7"/>
+  <circle cx="756" cy="265" r="6" fill="#ffffff" stroke="#4c65b6" stroke-width="2"/>
+  <circle cx="756" cy="265" r="2.8" fill="#4c65b6"/>
 
   <!-- Top Open Band: 4 Borderless Callouts -->
   <g>

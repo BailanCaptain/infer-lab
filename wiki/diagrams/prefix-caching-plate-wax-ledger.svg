@@ -2,15 +2,15 @@
   <title>全员重抄厚卷宗 vs 共享火漆档案柜：直观展示链式块哈希前缀缓存如何省去公共前缀的重复计算与重复显存占用。</title>
   <desc>关联源码符号：generate_block_hash_extra_keys, hash_block_tokens, find_longest_cache_hit, touch, ref_cnt</desc>
   <image href="./wiki-illustrations/prefix-caching-wax-ledger-scene.webp" x="40" y="128" width="820" height="362" preserveAspectRatio="xMidYMid meet"/>
-  <line x1="171" y1="112" x2="171" y2="258" stroke="#c95b3c" stroke-width="1.6"/>
-  <circle cx="171" cy="258" r="5.5" fill="#ffffff" stroke="#c95b3c" stroke-width="2"/>
-  <circle cx="171" cy="258" r="2.5" fill="#c95b3c"/>
+  <line x1="171" y1="112" x2="234" y2="286" stroke="#c95b3c" stroke-width="1.6"/>
+  <circle cx="234" cy="286" r="5.5" fill="#ffffff" stroke="#c95b3c" stroke-width="2"/>
+  <circle cx="234" cy="286" r="2.5" fill="#c95b3c"/>
   <line x1="573" y1="112" x2="573" y2="215" stroke="#9a4b86" stroke-width="1.6"/>
   <circle cx="573" cy="215" r="5.5" fill="#ffffff" stroke="#9a4b86" stroke-width="2"/>
   <circle cx="573" cy="215" r="2.5" fill="#9a4b86"/>
-  <line x1="729" y1="112" x2="729" y2="251" stroke="#087f73" stroke-width="1.6"/>
-  <circle cx="729" cy="251" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
-  <circle cx="729" cy="251" r="2.5" fill="#087f73"/>
+  <line x1="729" y1="112" x2="694" y2="288" stroke="#087f73" stroke-width="1.6"/>
+  <circle cx="694" cy="288" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
+  <circle cx="694" cy="288" r="2.5" fill="#087f73"/>
   <line x1="237" y1="502" x2="237" y2="374" stroke="#c95b3c" stroke-width="1.6"/>
   <circle cx="237" cy="374" r="5.5" fill="#ffffff" stroke="#c95b3c" stroke-width="2"/>
   <circle cx="237" cy="374" r="2.5" fill="#c95b3c"/>

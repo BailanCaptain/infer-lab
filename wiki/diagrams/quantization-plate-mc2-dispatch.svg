@@ -12,9 +12,9 @@
   <circle cx="216" cy="266" r="2.5" fill="#4c65b6"/>
 
   <!-- 2 -> 上方 DISPATCH · INT8 桥上的 INT8 数据包顶角（避开 INT8 文字） -->
-  <line x1="560" y1="116" x2="554" y2="210" stroke="#087f73" stroke-width="1.6"/>
-  <circle cx="554" cy="210" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
-  <circle cx="554" cy="210" r="2.5" fill="#087f73"/>
+  <line x1="560" y1="116" x2="444" y2="304" stroke="#087f73" stroke-width="1.6"/>
+  <circle cx="444" cy="304" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
+  <circle cx="444" cy="304" r="2.5" fill="#087f73"/>
 
   <!-- 3 -> 右侧 EXPERT NPU 的本地 W8 分组矩阵乘块下方金色侧面（避开 W8 文字） -->
   <line x1="665" y1="540" x2="665" y2="366" stroke="#c78300" stroke-width="1.6"/>

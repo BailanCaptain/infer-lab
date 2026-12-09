@@ -267,35 +267,12 @@ function restoreInlinePaint(
   delete el.dataset[origKey];
 }
 
-function syncCutawayPlateMats(svg: SVGSVGElement, isDark: boolean): void {
+function syncCutawayPlateMats(svg: SVGSVGElement): void {
+  // All 48 wiki plate WebPs (both -cutaway.webp and -scene.webp) are now native zero-halo RGBA
+  // illustrations with zero floating baked typography, so they float seamlessly on Basalt Night
+  // without a bright parchment mat rectangle. Remove any legacy mats if present.
   for (const stale of svg.querySelectorAll('[data-obsidian-plate-mat="1"]')) {
     stale.remove();
-  }
-  if (!isDark) return;
-  const images = svg.querySelectorAll("image");
-  for (const img of images) {
-    const href = img.getAttribute("href") ?? img.getAttribute("xlink:href") ?? "";
-    // Cutaway raster plates carry baked dark technical typography on transparent alpha.
-    // Mounting them on a soft low-glare museum parchment mat keeps baked labels 100% legible
-    // without X-ray inverting the raster illustration, while isometric -scene.webp plates float seamlessly.
-    if (!/cutaway\.webp/i.test(href)) continue;
-    const x = Number.parseFloat(img.getAttribute("x") ?? "0");
-    const y = Number.parseFloat(img.getAttribute("y") ?? "0");
-    const w = Number.parseFloat(img.getAttribute("width") ?? "0");
-    const h = Number.parseFloat(img.getAttribute("height") ?? "0");
-    if (!(w > 0 && h > 0)) continue;
-    const pad = 8;
-    const mat = svg.ownerDocument.createElementNS(SVG_NS, "rect");
-    mat.setAttribute("data-obsidian-plate-mat", "1");
-    mat.setAttribute("x", String(Math.max(0, x - pad)));
-    mat.setAttribute("y", String(Math.max(0, y - pad)));
-    mat.setAttribute("width", String(w + pad * 2));
-    mat.setAttribute("height", String(h + pad * 2));
-    mat.setAttribute("rx", "6");
-    mat.setAttribute("fill", "#E8E4DC");
-    mat.setAttribute("stroke", "#2D3440");
-    mat.setAttribute("stroke-width", "1");
-    img.parentNode?.insertBefore(mat, img);
   }
 }
 
@@ -304,7 +281,7 @@ export function syncObsidianSvgDom(container: HTMLElement | null, isDark: boolea
   const svg = container.querySelector("svg");
   if (!svg) return;
 
-  syncCutawayPlateMats(svg, isDark);
+  syncCutawayPlateMats(svg);
 
   const nodes = svg.querySelectorAll<SVGElement>(SVG_VECTOR_SELECTOR);
   for (const el of nodes) {

@@ -6,9 +6,9 @@
   <image href="./wiki-illustrations/speculative-mtp-cutaway.webp" x="50" y="136" width="800" height="329" preserveAspectRatio="xMidYMid meet"/>
 
   <!-- 零交叉垂直引线与双环靶点 -->
-  <line x1="136" y1="114" x2="136" y2="226" stroke="#087f73" stroke-width="1.6"/>
-  <circle cx="136" cy="226" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
-  <circle cx="136" cy="226" r="2.5" fill="#087f73"/>
+  <line x1="136" y1="114" x2="232" y2="264" stroke="#087f73" stroke-width="1.6"/>
+  <circle cx="232" cy="264" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
+  <circle cx="232" cy="264" r="2.5" fill="#087f73"/>
 
   <line x1="504" y1="114" x2="504" y2="214" stroke="#c78300" stroke-width="1.6"/>
   <circle cx="504" cy="214" r="5.5" fill="#ffffff" stroke="#c78300" stroke-width="2"/>
@@ -22,9 +22,9 @@
   <circle cx="290" cy="388" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
   <circle cx="290" cy="388" r="2.5" fill="#087f73"/>
 
-  <line x1="772" y1="484" x2="772" y2="334" stroke="#b54237" stroke-width="1.6"/>
-  <circle cx="772" cy="334" r="5.5" fill="#ffffff" stroke="#b54237" stroke-width="2"/>
-  <circle cx="772" cy="334" r="2.5" fill="#b54237"/>
+  <line x1="772" y1="484" x2="712" y2="298" stroke="#b54237" stroke-width="1.6"/>
+  <circle cx="712" cy="298" r="5.5" fill="#ffffff" stroke="#b54237" stroke-width="2"/>
+  <circle cx="712" cy="298" r="2.5" fill="#b54237"/>
 
   <g id="callout-mtp">
     <circle cx="24" cy="28" r="12" fill="#087f73"/>

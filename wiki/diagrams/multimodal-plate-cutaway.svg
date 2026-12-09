@@ -12,9 +12,9 @@
   <circle cx="414" cy="262" r="5.5" fill="#ffffff" stroke="#c78300" stroke-width="2"/>
   <circle cx="414" cy="262" r="2.5" fill="#c78300"/>
 
-  <line x1="672" y1="114" x2="672" y2="262" stroke="#087f73" stroke-width="1.6"/>
-  <circle cx="672" cy="262" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
-  <circle cx="672" cy="262" r="2.5" fill="#087f73"/>
+  <line x1="672" y1="114" x2="670" y2="352" stroke="#087f73" stroke-width="1.6"/>
+  <circle cx="670" cy="352" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
+  <circle cx="670" cy="352" r="2.5" fill="#087f73"/>
 
   <line x1="542" y1="486" x2="542" y2="310" stroke="#4c65b6" stroke-width="1.6"/>
   <circle cx="542" cy="310" r="5.5" fill="#ffffff" stroke="#4c65b6" stroke-width="2"/>

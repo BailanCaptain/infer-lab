@@ -7,9 +7,9 @@
 
   <!-- 零交叉垂直引线与双环靶点 -->
   <!-- 1 -> REQ A 逻辑块队列 BLOCK 1 -->
-  <line x1="219" y1="112" x2="219" y2="226" stroke="#087f73" stroke-width="1.6"/>
-  <circle cx="219" cy="226" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
-  <circle cx="219" cy="226" r="2.5" fill="#087f73"/>
+  <line x1="219" y1="112" x2="234" y2="266" stroke="#087f73" stroke-width="1.6"/>
+  <circle cx="234" cy="266" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
+  <circle cx="234" cy="266" r="2.5" fill="#087f73"/>
 
   <!-- 2 -> 中央黄铜 BLOCK TABLE 整数翻译盘 -->
   <line x1="440" y1="112" x2="440" y2="265" stroke="#c78300" stroke-width="1.6"/>
@@ -17,9 +17,9 @@
   <circle cx="440" cy="265" r="2.5" fill="#c78300"/>
 
   <!-- 3 -> 右上梅紫 SHARED 共享前缀抽屉 -->
-  <line x1="765" y1="112" x2="765" y2="265" stroke="#9a4b86" stroke-width="1.6"/>
-  <circle cx="765" cy="265" r="5.5" fill="#ffffff" stroke="#9a4b86" stroke-width="2"/>
-  <circle cx="765" cy="265" r="2.5" fill="#9a4b86"/>
+  <line x1="765" y1="112" x2="662" y2="266" stroke="#9a4b86" stroke-width="1.6"/>
+  <circle cx="662" cy="266" r="5.5" fill="#ffffff" stroke="#9a4b86" stroke-width="2"/>
+  <circle cx="662" cy="266" r="2.5" fill="#9a4b86"/>
 
   <!-- 4 -> 左下 REQ B 末尾按需块 BLOCK 1 -->
   <line x1="248" y1="534" x2="248" y2="405" stroke="#087f73" stroke-width="1.6"/>

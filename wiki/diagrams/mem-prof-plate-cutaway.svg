@@ -2,24 +2,24 @@
   <title>64 GiB 昇腾 HBM 七级显存预算拆解剖面</title>
   <desc>init_snapshot, requested_memory, gpu_memory_utilization, _init_worker_distributed_environment, determine_available_memory, memory_profiling, profile_run, non_torch_increase, available_kv_cache_memory_bytes, capture_model, redundancy_buffer, npugraph_memory_bytes</desc>
   <image href="./wiki-illustrations/worker-memory-seven-stages-cutaway.webp" x="90" y="130" width="720" height="432" preserveAspectRatio="xMidYMid meet"/>
-  <line x1="119" y1="114" x2="119" y2="285" stroke="#4c65b6" stroke-width="1.6"/>
-  <circle cx="119" cy="285" r="5.5" fill="#ffffff" stroke="#4c65b6" stroke-width="2"/>
-  <circle cx="119" cy="285" r="2.5" fill="#4c65b6"/>
-  <line x1="442" y1="114" x2="344" y2="256" stroke="#b54237" stroke-width="1.6"/>
-  <circle cx="344" cy="256" r="5.5" fill="#ffffff" stroke="#b54237" stroke-width="2"/>
-  <circle cx="344" cy="256" r="2.5" fill="#b54237"/>
-  <line x1="762" y1="114" x2="726" y2="229" stroke="#087f73" stroke-width="1.6"/>
-  <circle cx="726" cy="229" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
-  <circle cx="726" cy="229" r="2.5" fill="#087f73"/>
-  <line x1="262" y1="568" x2="236" y2="442" stroke="#c78300" stroke-width="1.6"/>
-  <circle cx="236" cy="442" r="5.5" fill="#ffffff" stroke="#c78300" stroke-width="2"/>
-  <circle cx="236" cy="442" r="2.5" fill="#c78300"/>
-  <line x1="448" y1="568" x2="448" y2="378" stroke="#9a4b86" stroke-width="1.6"/>
-  <circle cx="448" cy="378" r="5.5" fill="#ffffff" stroke="#9a4b86" stroke-width="2"/>
-  <circle cx="448" cy="378" r="2.5" fill="#9a4b86"/>
-  <line x1="756" y1="568" x2="736" y2="438" stroke="#4c65b6" stroke-width="1.6"/>
-  <circle cx="736" cy="438" r="5.5" fill="#ffffff" stroke="#4c65b6" stroke-width="2"/>
-  <circle cx="736" cy="438" r="2.5" fill="#4c65b6"/>
+  <line x1="119" y1="114" x2="256" y2="294" stroke="#4c65b6" stroke-width="1.6"/>
+  <circle cx="256" cy="294" r="5.5" fill="#ffffff" stroke="#4c65b6" stroke-width="2"/>
+  <circle cx="256" cy="294" r="2.5" fill="#4c65b6"/>
+  <line x1="442" y1="114" x2="424" y2="274" stroke="#b54237" stroke-width="1.6"/>
+  <circle cx="424" cy="274" r="5.5" fill="#ffffff" stroke="#b54237" stroke-width="2"/>
+  <circle cx="424" cy="274" r="2.5" fill="#b54237"/>
+  <line x1="762" y1="114" x2="612" y2="236" stroke="#087f73" stroke-width="1.6"/>
+  <circle cx="612" cy="236" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
+  <circle cx="612" cy="236" r="2.5" fill="#087f73"/>
+  <line x1="262" y1="568" x2="296" y2="428" stroke="#c78300" stroke-width="1.6"/>
+  <circle cx="296" cy="428" r="5.5" fill="#ffffff" stroke="#c78300" stroke-width="2"/>
+  <circle cx="296" cy="428" r="2.5" fill="#c78300"/>
+  <line x1="448" y1="568" x2="376" y2="416" stroke="#9a4b86" stroke-width="1.6"/>
+  <circle cx="376" cy="416" r="5.5" fill="#ffffff" stroke="#9a4b86" stroke-width="2"/>
+  <circle cx="376" cy="416" r="2.5" fill="#9a4b86"/>
+  <line x1="756" y1="568" x2="572" y2="384" stroke="#4c65b6" stroke-width="1.6"/>
+  <circle cx="572" cy="384" r="5.5" fill="#ffffff" stroke="#4c65b6" stroke-width="2"/>
+  <circle cx="572" cy="384" r="2.5" fill="#4c65b6"/>
   <g id="c1">
     <circle cx="26" cy="28" r="12" fill="#4c65b6"/>
     <text x="26" y="32.5" text-anchor="middle" font-size="12.5" font-weight="700" fill="#ffffff">1</text>

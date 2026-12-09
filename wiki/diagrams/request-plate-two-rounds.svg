@@ -8,8 +8,8 @@
   <!-- ==================== CRISP LEADER LINES & RING DOTS ==================== -->
   <!-- 1: Prefill parallel prompt [0, 2] entering upper conveyor -->
   <path d="M 165 90 L 165 205" fill="none" stroke="#087f73" stroke-width="1.8"/>
-  <circle cx="165" cy="205" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
-  <circle cx="165" cy="205" r="2.5" fill="#087f73"/>
+  <circle cx="284" cy="292" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
+  <circle cx="284" cy="292" r="2.5" fill="#087f73"/>
 
   <!-- 2: Immediate KV cache write (k0, v0, k1, v1) via central chute -->
   <path d="M 446 90 L 446 223" fill="none" stroke="#4c65b6" stroke-width="1.8"/>
@@ -18,8 +18,8 @@
 
   <!-- 3: Prefill end directly produces first output token 3 via LM_HEAD -->
   <path d="M 748 90 L 748 188 L 734 256" fill="none" stroke="#c78300" stroke-width="1.8"/>
-  <circle cx="734" cy="256" r="5.5" fill="#ffffff" stroke="#c78300" stroke-width="2"/>
-  <circle cx="734" cy="256" r="2.5" fill="#c78300"/>
+  <circle cx="480" cy="224" r="5.5" fill="#ffffff" stroke="#c78300" stroke-width="2"/>
+  <circle cx="480" cy="224" r="2.5" fill="#c78300"/>
 
   <!-- 4: Not stopped (1 < max_tokens=2), token 3 slides down to Round 2 -->
   <path d="M 226 560 L 262 405" fill="none" stroke="#4c65b6" stroke-width="1.8"/>
@@ -33,8 +33,8 @@
 
   <!-- 6: Shared W_head produces token 5 and hits max_tokens=2 STOP -->
   <path d="M 771 560 L 771 463" fill="none" stroke="#b54237" stroke-width="1.8"/>
-  <circle cx="771" cy="463" r="5.5" fill="#ffffff" stroke="#b54237" stroke-width="2"/>
-  <circle cx="771" cy="463" r="2.5" fill="#b54237"/>
+  <circle cx="662" cy="386" r="5.5" fill="#ffffff" stroke="#b54237" stroke-width="2"/>
+  <circle cx="662" cy="386" r="2.5" fill="#b54237"/>
 
   <!-- ==================== TOP OPEN TYPOGRAPHIC ANNOTATIONS ==================== -->
   <!-- Callout 1: Top-Left -->

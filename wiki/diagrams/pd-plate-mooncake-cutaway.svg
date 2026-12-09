@@ -12,9 +12,9 @@
   <circle cx="225" cy="258" r="2.5" fill="#c78300"/>
 
   <!-- 2 -> MOONCAKE RDMA 传输桥上的 KV BLOCKS -->
-  <line x1="512" y1="112" x2="512" y2="185" stroke="#9a4b86" stroke-width="1.6"/>
-  <circle cx="512" cy="185" r="5.5" fill="#ffffff" stroke="#9a4b86" stroke-width="2"/>
-  <circle cx="512" cy="185" r="2.5" fill="#9a4b86"/>
+  <line x1="512" y1="112" x2="468" y2="226" stroke="#9a4b86" stroke-width="1.6"/>
+  <circle cx="468" cy="226" r="5.5" fill="#ffffff" stroke="#9a4b86" stroke-width="2"/>
+  <circle cx="468" cy="226" r="2.5" fill="#9a4b86"/>
 
   <!-- 3 -> DECODE INSTANCE 右侧 KV MEMORY DRAWER BANK -->
   <line x1="695" y1="112" x2="695" y2="258" stroke="#4c65b6" stroke-width="1.6"/>

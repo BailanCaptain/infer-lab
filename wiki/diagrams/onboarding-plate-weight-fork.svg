@@ -12,9 +12,9 @@
   <circle cx="253" cy="284" r="2.8" fill="#4c65b6"/>
 
   <!-- 2: 950DT -> MXFP8 30GB Branch -->
-  <line x1="655" y1="100" x2="680" y2="194" stroke="#087f73" stroke-width="1.8"/>
-  <circle cx="680" cy="194" r="6" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
-  <circle cx="680" cy="194" r="2.8" fill="#087f73"/>
+  <line x1="655" y1="100" x2="600" y2="212" stroke="#087f73" stroke-width="1.8"/>
+  <circle cx="600" cy="212" r="6" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
+  <circle cx="600" cy="212" r="2.8" fill="#087f73"/>
 
   <!-- 3: 310P Red Barrier Gate (routed cleanly right of BF16 block & above 310P label) -->
   <polyline points="872,544 872,282 674,282 674,292" fill="none" stroke="#c78300" stroke-width="1.8"/>

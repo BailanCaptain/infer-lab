@@ -10,9 +10,9 @@
   <circle cx="225" cy="232" r="2.5" fill="#c95b3c"/>
 
   <!-- 2 -> 右上调度收费亭切片 -->
-  <line x1="612" y1="112" x2="612" y2="206" stroke="#087f73" stroke-width="1.6"/>
-  <circle cx="612" cy="206" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
-  <circle cx="612" cy="206" r="2.5" fill="#087f73"/>
+  <line x1="612" y1="112" x2="635" y2="265" stroke="#087f73" stroke-width="1.6"/>
+  <circle cx="635" cy="265" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
+  <circle cx="635" cy="265" r="2.5" fill="#087f73"/>
 
   <!-- 3 -> 右侧分节短车厢 -->
   <line x1="695" y1="112" x2="695" y2="245" stroke="#c78300" stroke-width="1.6"/>

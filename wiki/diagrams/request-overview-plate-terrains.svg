@@ -5,37 +5,37 @@
   <!-- 紧裁透明底等距拆解剖面主图（1200x338 -> 840x237，零外框直浮画布） -->
   <image href="./wiki-illustrations/request-three-terrains-cutaway.webp" x="30" y="124" width="840" height="286" preserveAspectRatio="xMidYMid meet"/>
 
-  <!-- 顶部三条零交叉垂直引线（避开原图顶部 HOST CPU / HBM / AI CORE 英文铭牌） -->
+  <!-- 顶部三条零交叉引线 -->
   <!-- 1 -> Host CPU 门禁与调度平台 -->
-  <line x1="235" y1="118" x2="286" y2="290" stroke="#087f73" stroke-width="1.6"/>
-  <circle cx="286" cy="290" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
-  <circle cx="286" cy="290" r="2.5" fill="#087f73"/>
+  <line x1="235" y1="118" x2="294" y2="300" stroke="#087f73" stroke-width="1.6"/>
+  <circle cx="294" cy="300" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
+  <circle cx="294" cy="300" r="2.5" fill="#087f73"/>
 
-  <!-- 2 -> HBM 琥珀色权重柜（位于 HBM 字样左侧） -->
-  <line x1="396" y1="118" x2="412" y2="218" stroke="#c78300" stroke-width="1.6"/>
-  <circle cx="412" cy="218" r="5.5" fill="#ffffff" stroke="#c78300" stroke-width="2"/>
-  <circle cx="412" cy="218" r="2.5" fill="#c78300"/>
+  <!-- 2 -> HBM 琥珀色权重柜 -->
+  <line x1="396" y1="118" x2="424" y2="218" stroke="#c78300" stroke-width="1.6"/>
+  <circle cx="424" cy="218" r="5.5" fill="#ffffff" stroke="#c78300" stroke-width="2"/>
+  <circle cx="424" cy="218" r="2.5" fill="#c78300"/>
 
-  <!-- 3 -> AI Core 右侧计算阵列（位于 AI CORE 字样右侧） -->
-  <line x1="786" y1="118" x2="610" y2="266" stroke="#087f73" stroke-width="1.6"/>
-  <circle cx="610" cy="266" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
-  <circle cx="610" cy="266" r="2.5" fill="#087f73"/>
+  <!-- 3 -> AI Core 右侧计算阵列 -->
+  <line x1="700" y1="118" x2="612" y2="262" stroke="#087f73" stroke-width="1.6"/>
+  <circle cx="612" cy="262" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
+  <circle cx="612" cy="262" r="2.5" fill="#087f73"/>
 
-  <!-- 底部三条零交叉垂直引线（避开原图底部 KV CACHE / NPU 英文铭牌） -->
-  <!-- 4 -> 入口编号砖块 0, 2, 2 -->
-  <line x1="88" y1="416" x2="192" y2="256" stroke="#4c65b6" stroke-width="1.6"/>
-  <circle cx="192" cy="256" r="5.5" fill="#ffffff" stroke="#4c65b6" stroke-width="2"/>
-  <circle cx="192" cy="256" r="2.5" fill="#4c65b6"/>
+  <!-- 底部三条零交叉引线 -->
+  <!-- 4 -> 左侧输入编号流 -->
+  <polyline points="120,416 120,258 192,258" fill="none" stroke="#4c65b6" stroke-width="1.6"/>
+  <circle cx="192" cy="258" r="5.5" fill="#ffffff" stroke="#4c65b6" stroke-width="2"/>
+  <circle cx="192" cy="258" r="2.5" fill="#4c65b6"/>
 
-  <!-- 5 -> HBM 蓝色 KV CACHE 叠层托盘右侧 -->
-  <line x1="532" y1="416" x2="468" y2="224" stroke="#4c65b6" stroke-width="1.6"/>
-  <circle cx="468" cy="224" r="5.5" fill="#ffffff" stroke="#4c65b6" stroke-width="2"/>
-  <circle cx="468" cy="224" r="2.5" fill="#4c65b6"/>
+  <!-- 5 -> HBM 蓝色 KV CACHE 叠层塔（走右中空白绕过权重塔，零交叉） -->
+  <polyline points="478,416 478,196" fill="none" stroke="#4c65b6" stroke-width="1.6"/>
+  <circle cx="478" cy="196" r="5.5" fill="#ffffff" stroke="#4c65b6" stroke-width="2"/>
+  <circle cx="478" cy="196" r="2.5" fill="#4c65b6"/>
 
-  <!-- 6 -> HBM 到 AI Core 四通道数据搬运带 -->
-  <line x1="636" y1="416" x2="506" y2="288" stroke="#9a4b86" stroke-width="1.6"/>
-  <circle cx="506" cy="288" r="5.5" fill="#ffffff" stroke="#9a4b86" stroke-width="2"/>
-  <circle cx="506" cy="288" r="2.5" fill="#9a4b86"/>
+  <!-- 6 -> HBM 到 AI Core 数据搬运带 -->
+  <line x1="636" y1="416" x2="520" y2="294" stroke="#9a4b86" stroke-width="1.6"/>
+  <circle cx="520" cy="294" r="5.5" fill="#ffffff" stroke="#9a4b86" stroke-width="2"/>
+  <circle cx="520" cy="294" r="2.5" fill="#9a4b86"/>
 
   <!-- 顶部开放式无边框矢量编号直标（标题 15px，说明 13.5px） -->
   <g id="callout-host-cpu">
@@ -62,7 +62,7 @@
     <text x="626" y="31" font-size="15" font-weight="700" fill="#17211f">AI Core · 矩阵乘计算车间</text>
     <text x="626" y="56" font-size="13.5" fill="#4d5652">算 Attention、MLP、<tspan font-family="var(--font-mono)" font-weight="700">lm_head</tspan> 与采样</text>
     <text x="626" y="79" font-size="13.5" fill="#4d5652">Prefill 一次算整段，易吃满算力上限</text>
-    <text x="626" y="102" font-size="13.5" fill="#065f56">末行打分直出新词（如图右 <tspan font-family="var(--font-mono)" font-weight="700">#3</tspan>）</text>
+    <text x="626" y="102" font-size="13.5" fill="#065f56">末行打分直出新词（图右下方出口）</text>
   </g>
 
   <!-- 底部开放式无边框矢量编号直标 -->

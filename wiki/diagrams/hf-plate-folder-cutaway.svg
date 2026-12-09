@@ -26,20 +26,20 @@
   <circle cx="390" cy="318" r="6" fill="#ffffff" stroke="#c78300" stroke-width="2"/>
   <circle cx="390" cy="318" r="2.8" fill="#c78300"/>
 
-  <!-- 5: Bottom-Col 1 -> Center Blueprint + Magnifier & Calipers (475, 272) -->
-  <line x1="235" y1="564" x2="475" y2="272" stroke="#4c65b6" stroke-width="1.7"/>
-  <circle cx="475" cy="272" r="6" fill="#ffffff" stroke="#4c65b6" stroke-width="2"/>
-  <circle cx="475" cy="272" r="2.8" fill="#4c65b6"/>
+  <!-- 5: Bottom-Col 1 -> Center Rolled Blueprint + Brass Magnifier (426, 384) -->
+  <line x1="235" y1="564" x2="426" y2="384" stroke="#4c65b6" stroke-width="1.7"/>
+  <circle cx="426" cy="384" r="6" fill="#ffffff" stroke="#4c65b6" stroke-width="2"/>
+  <circle cx="426" cy="384" r="2.8" fill="#4c65b6"/>
 
-  <!-- 6: Bottom-Col 2 -> SAFETENSORS Gold Weight Ingots in Vault (563, 403) -->
-  <line x1="485" y1="564" x2="616" y2="286" stroke="#c78300" stroke-width="1.7"/>
-  <circle cx="616" cy="286" r="6" fill="#ffffff" stroke="#c78300" stroke-width="2"/>
-  <circle cx="616" cy="286" r="2.8" fill="#c78300"/>
+  <!-- 6: Bottom-Col 2 -> SAFETENSORS Gold Weight Ingots in Vault (515, 285) -->
+  <line x1="485" y1="564" x2="515" y2="285" stroke="#c78300" stroke-width="1.7"/>
+  <circle cx="515" cy="285" r="6" fill="#ffffff" stroke="#c78300" stroke-width="2"/>
+  <circle cx="515" cy="285" r="2.8" fill="#c78300"/>
 
-  <!-- 7: Bottom-Col 3 -> INDEX Clipboard on Vault Wall (667, 350) -->
-  <line x1="720" y1="564" x2="667" y2="350" stroke="#087f73" stroke-width="1.7"/>
-  <circle cx="667" cy="350" r="6" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
-  <circle cx="667" cy="350" r="2.8" fill="#087f73"/>
+  <!-- 7: Bottom-Col 3 -> INDEX Ledger Book inside Vault Wall (616, 290) -->
+  <line x1="720" y1="564" x2="616" y2="290" stroke="#087f73" stroke-width="1.7"/>
+  <circle cx="616" cy="290" r="6" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
+  <circle cx="616" cy="290" r="2.8" fill="#087f73"/>
 
   <!-- Top Open Band: 4 Borderless Callouts -->
   <g>

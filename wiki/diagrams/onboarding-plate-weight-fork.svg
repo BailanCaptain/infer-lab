@@ -17,14 +17,14 @@
   <circle cx="600" cy="212" r="2.8" fill="#087f73"/>
 
   <!-- 3: 310P Red Barrier Gate (routed cleanly right of BF16 block & above 310P label) -->
-  <polyline points="872,544 872,282 674,282 674,292" fill="none" stroke="#c78300" stroke-width="1.8"/>
-  <circle cx="674" cy="292" r="6" fill="#ffffff" stroke="#c78300" stroke-width="2"/>
-  <circle cx="674" cy="292" r="2.8" fill="#c78300"/>
+  <polyline points="872,544 872,282 688,282 688,340" fill="none" stroke="#c78300" stroke-width="1.8"/>
+  <circle cx="688" cy="340" r="6" fill="#ffffff" stroke="#c78300" stroke-width="2"/>
+  <circle cx="688" cy="340" r="2.8" fill="#c78300"/>
 
   <!-- 4: A2/A3 -> BF16 60GB (2X) Expansion Block (clean direct line through open margin) -->
-  <line x1="420" y1="544" x2="598" y2="442" stroke="#b54237" stroke-width="2"/>
-  <circle cx="598" cy="442" r="6.5" fill="#ffffff" stroke="#b54237" stroke-width="2"/>
-  <circle cx="598" cy="442" r="3" fill="#b54237"/>
+  <line x1="420" y1="544" x2="568" y2="396" stroke="#b54237" stroke-width="2"/>
+  <circle cx="568" cy="396" r="6.5" fill="#ffffff" stroke="#b54237" stroke-width="2"/>
+  <circle cx="568" cy="396" r="3" fill="#b54237"/>
 
   <!-- Top Open Band: 2 Wide Borderless Callouts -->
   <g>

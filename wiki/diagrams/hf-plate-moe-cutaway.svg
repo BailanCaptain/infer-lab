@@ -94,7 +94,7 @@
   <g>
     <circle cx="614" cy="560" r="12" fill="#4c65b6"/>
     <text x="614" y="564.5" text-anchor="middle" font-size="12.5" font-weight="700" fill="#ffffff">7</text>
-    <text x="632" y="565" font-size="15" font-weight="700" fill="#17211f">LM_HEAD 与词表共享开关</text>
+    <text x="632" y="565" font-size="15" font-weight="700" fill="#17211f">LM_HEAD 与词表共享连线</text>
     <text x="602" y="590" font-size="13.5" fill="#4d5652">tie_word_embeddings = false</text>
     <text x="602" y="612" font-size="13.5" fill="#4d5652">8B 双表 2.32 GiB；0.6B 共享省半</text>
   </g>

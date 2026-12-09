@@ -27,9 +27,9 @@
   <circle cx="398" cy="262" r="2.5" fill="#9a4b86"/>
 
   <!-- 5 -> NPU WORKER HBM 显存抽屉 -->
-  <line x1="732" y1="474" x2="636" y2="286" stroke="#4c65b6" stroke-width="1.6"/>
-  <circle cx="636" cy="286" r="5.5" fill="#ffffff" stroke="#4c65b6" stroke-width="2"/>
-  <circle cx="636" cy="286" r="2.5" fill="#4c65b6"/>
+  <line x1="732" y1="474" x2="638" y2="224" stroke="#4c65b6" stroke-width="1.6"/>
+  <circle cx="638" cy="224" r="5.5" fill="#ffffff" stroke="#4c65b6" stroke-width="2"/>
+  <circle cx="638" cy="224" r="2.5" fill="#4c65b6"/>
 
   <!-- 顶部开放式无边框矢量编号直标（标题 15px，说明 13.5px） -->
   <g id="callout-frontend">

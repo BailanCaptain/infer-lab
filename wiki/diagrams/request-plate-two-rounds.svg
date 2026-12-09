@@ -7,32 +7,32 @@
 
   <!-- ==================== CRISP LEADER LINES & RING DOTS ==================== -->
   <!-- 1: Prefill parallel prompt [0, 2] entering upper conveyor -->
-  <path d="M 165 90 L 165 205" fill="none" stroke="#087f73" stroke-width="1.8"/>
+  <path d="M 165 90 L 165 190 L 284 292" fill="none" stroke="#087f73" stroke-width="1.8"/>
   <circle cx="284" cy="292" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
   <circle cx="284" cy="292" r="2.5" fill="#087f73"/>
 
   <!-- 2: Immediate KV cache write (k0, v0, k1, v1) via central chute -->
-  <path d="M 446 90 L 446 223" fill="none" stroke="#4c65b6" stroke-width="1.8"/>
-  <circle cx="446" cy="223" r="5.5" fill="#ffffff" stroke="#4c65b6" stroke-width="2"/>
-  <circle cx="446" cy="223" r="2.5" fill="#4c65b6"/>
+  <path d="M 446 90 L 446 308" fill="none" stroke="#4c65b6" stroke-width="1.8"/>
+  <circle cx="446" cy="308" r="5.5" fill="#ffffff" stroke="#4c65b6" stroke-width="2"/>
+  <circle cx="446" cy="308" r="2.5" fill="#4c65b6"/>
 
   <!-- 3: Prefill end directly produces first output token 3 via LM_HEAD -->
-  <path d="M 748 90 L 748 188 L 734 256" fill="none" stroke="#c78300" stroke-width="1.8"/>
-  <circle cx="480" cy="224" r="5.5" fill="#ffffff" stroke="#c78300" stroke-width="2"/>
-  <circle cx="480" cy="224" r="2.5" fill="#c78300"/>
+  <path d="M 748 90 L 748 165 L 512 208" fill="none" stroke="#c78300" stroke-width="1.8"/>
+  <circle cx="512" cy="208" r="5.5" fill="#ffffff" stroke="#c78300" stroke-width="2"/>
+  <circle cx="512" cy="208" r="2.5" fill="#c78300"/>
 
-  <!-- 4: Not stopped (1 < max_tokens=2), token 3 slides down to Round 2 -->
-  <path d="M 226 560 L 262 405" fill="none" stroke="#4c65b6" stroke-width="1.8"/>
-  <circle cx="262" cy="405" r="5.5" fill="#ffffff" stroke="#4c65b6" stroke-width="2"/>
-  <circle cx="262" cy="405" r="2.5" fill="#4c65b6"/>
+  <!-- 4: Not stopped (1 < max_tokens=2), token 3 enters Round 2 Decode loop -->
+  <path d="M 226 560 L 226 510 L 376 444" fill="none" stroke="#4c65b6" stroke-width="1.8"/>
+  <circle cx="376" cy="444" r="5.5" fill="#ffffff" stroke="#4c65b6" stroke-width="2"/>
+  <circle cx="376" cy="444" r="2.5" fill="#4c65b6"/>
 
-  <!-- 5: Round 2 Decode feeds only token 3 and reads KV cache -->
-  <path d="M 516 560 L 516 514 L 464 462" fill="none" stroke="#4c65b6" stroke-width="1.8"/>
-  <circle cx="464" cy="462" r="5.5" fill="#ffffff" stroke="#4c65b6" stroke-width="2"/>
-  <circle cx="464" cy="462" r="2.5" fill="#4c65b6"/>
+  <!-- 5: Round 2 Decode feeds only token 3 and reads KV cache vault -->
+  <path d="M 516 560 L 516 504 L 474 412" fill="none" stroke="#4c65b6" stroke-width="1.8"/>
+  <circle cx="474" cy="412" r="5.5" fill="#ffffff" stroke="#4c65b6" stroke-width="2"/>
+  <circle cx="474" cy="412" r="2.5" fill="#4c65b6"/>
 
   <!-- 6: Shared W_head produces token 5 and hits max_tokens=2 STOP -->
-  <path d="M 771 560 L 771 463" fill="none" stroke="#b54237" stroke-width="1.8"/>
+  <path d="M 771 560 L 771 450 L 662 386" fill="none" stroke="#b54237" stroke-width="1.8"/>
   <circle cx="662" cy="386" r="5.5" fill="#ffffff" stroke="#b54237" stroke-width="2"/>
   <circle cx="662" cy="386" r="2.5" fill="#b54237"/>
 

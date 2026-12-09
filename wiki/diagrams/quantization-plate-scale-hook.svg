@@ -12,9 +12,9 @@
   <circle cx="196" cy="268" r="2.5" fill="#c78300"/>
 
   <!-- 2 -> 中央标尺旁黄色 SCALE 吊牌 -->
-  <line x1="510" y1="114" x2="648" y2="262" stroke="#4c65b6" stroke-width="1.6"/>
-  <circle cx="648" cy="262" r="5.5" fill="#ffffff" stroke="#4c65b6" stroke-width="2"/>
-  <circle cx="648" cy="262" r="2.5" fill="#4c65b6"/>
+  <line x1="510" y1="114" x2="450" y2="240" stroke="#4c65b6" stroke-width="1.6"/>
+  <circle cx="450" cy="240" r="5.5" fill="#ffffff" stroke="#4c65b6" stroke-width="2"/>
+  <circle cx="450" cy="240" r="2.5" fill="#4c65b6"/>
 
   <!-- 3 -> 右上红色 127 CLIP 截断线与虚线削顶 -->
   <line x1="760" y1="94" x2="694" y2="218" stroke="#b54237" stroke-width="1.6"/>
@@ -22,9 +22,9 @@
   <circle cx="694" cy="218" r="2.5" fill="#b54237"/>
 
   <!-- 4 -> 中央变换主箭头（矩阵乘高精度保留边界） -->
-  <line x1="410" y1="538" x2="450" y2="335" stroke="#4c65b6" stroke-width="1.6"/>
-  <circle cx="450" cy="335" r="5.5" fill="#ffffff" stroke="#4c65b6" stroke-width="2"/>
-  <circle cx="450" cy="335" r="2.5" fill="#4c65b6"/>
+  <line x1="410" y1="538" x2="450" y2="355" stroke="#4c65b6" stroke-width="1.6"/>
+  <circle cx="450" cy="355" r="5.5" fill="#ffffff" stroke="#4c65b6" stroke-width="2"/>
+  <circle cx="450" cy="355" r="2.5" fill="#4c65b6"/>
 
   <!-- 5 -> 右侧 INT8 窄格阶梯柱 -->
   <line x1="660" y1="538" x2="660" y2="403" stroke="#087f73" stroke-width="1.6"/>

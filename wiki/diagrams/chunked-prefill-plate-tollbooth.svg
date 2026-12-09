@@ -10,19 +10,19 @@
   <circle cx="225" cy="232" r="2.5" fill="#c95b3c"/>
 
   <!-- 2 -> 右上调度收费亭切片 -->
-  <line x1="612" y1="112" x2="635" y2="265" stroke="#087f73" stroke-width="1.6"/>
-  <circle cx="635" cy="265" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
-  <circle cx="635" cy="265" r="2.5" fill="#087f73"/>
+  <line x1="612" y1="112" x2="592" y2="275" stroke="#087f73" stroke-width="1.6"/>
+  <circle cx="592" cy="275" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
+  <circle cx="592" cy="275" r="2.5" fill="#087f73"/>
 
   <!-- 3 -> 右侧分节短车厢 -->
-  <line x1="695" y1="112" x2="695" y2="245" stroke="#c78300" stroke-width="1.6"/>
-  <circle cx="695" cy="245" r="5.5" fill="#ffffff" stroke="#c78300" stroke-width="2"/>
-  <circle cx="695" cy="245" r="2.5" fill="#c78300"/>
+  <line x1="695" y1="112" x2="728" y2="228" stroke="#c78300" stroke-width="1.6"/>
+  <circle cx="728" cy="228" r="5.5" fill="#ffffff" stroke="#c78300" stroke-width="2"/>
+  <circle cx="728" cy="228" r="2.5" fill="#c78300"/>
 
   <!-- 4 -> 左下被堵住的 Decode 快递车群 -->
-  <line x1="235" y1="456" x2="235" y2="322" stroke="#c95b3c" stroke-width="1.6"/>
-  <circle cx="235" cy="322" r="5.5" fill="#ffffff" stroke="#c95b3c" stroke-width="2"/>
-  <circle cx="235" cy="322" r="2.5" fill="#c95b3c"/>
+  <line x1="235" y1="456" x2="196" y2="292" stroke="#c95b3c" stroke-width="1.6"/>
+  <circle cx="196" cy="292" r="5.5" fill="#ffffff" stroke="#c95b3c" stroke-width="2"/>
+  <circle cx="196" cy="292" r="2.5" fill="#c95b3c"/>
 
   <!-- 5 -> 右下顺畅混行的 Decode 快递车 -->
   <line x1="652" y1="456" x2="652" y2="324" stroke="#087f73" stroke-width="1.6"/>

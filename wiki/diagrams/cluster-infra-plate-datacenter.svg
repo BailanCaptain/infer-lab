@@ -11,7 +11,7 @@
     <line x1="696" y1="110" x2="696" y2="285" stroke="#4c65b6"/>
     <line x1="226" y1="518" x2="226" y2="380" stroke="#66716d"/>
     <line x1="556" y1="518" x2="556" y2="275" stroke="#087f73"/>
-    <line x1="762" y1="518" x2="762" y2="365" stroke="#b54237"/>
+    <line x1="762" y1="518" x2="770" y2="340" stroke="#b54237"/>
   </g>
 
   <!-- Target dots -->
@@ -21,14 +21,14 @@
     <circle cx="696" cy="285" r="5.5" stroke="#4c65b6"/>
     <circle cx="226" cy="380" r="5.5" stroke="#66716d"/>
     <circle cx="556" cy="275" r="5.5" stroke="#087f73"/>
-    <circle cx="762" cy="365" r="5.5" stroke="#b54237"/>
+    <circle cx="770" cy="340" r="5.5" stroke="#b54237"/>
   </g>
   <circle cx="193" cy="232" r="2.5" fill="#c78300"/>
   <circle cx="450" cy="215" r="2.5" fill="#9a4b86"/>
   <circle cx="696" cy="285" r="2.5" fill="#4c65b6"/>
   <circle cx="226" cy="380" r="2.5" fill="#66716d"/>
   <circle cx="556" cy="275" r="2.5" fill="#087f73"/>
-  <circle cx="762" cy="365" r="2.5" fill="#b54237"/>
+  <circle cx="770" cy="340" r="2.5" fill="#b54237"/>
 
   <!-- Numbered badges -->
   <g font-size="12.5" font-weight="700" fill="#ffffff" text-anchor="middle">

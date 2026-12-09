@@ -226,7 +226,6 @@ export function remapHexForObsidian(raw: string, role: SvgPaintRole): string | n
   return null;
 }
 
-const SVG_NS = "http://www.w3.org/2000/svg";
 const SVG_VECTOR_SELECTOR = "g, rect, path, circle, ellipse, polygon, polyline, line, text, tspan";
 const SHAPE_DESCENDANT_SELECTOR = "rect, path, circle, ellipse, polygon, polyline, line";
 

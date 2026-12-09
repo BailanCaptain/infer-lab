@@ -32,12 +32,18 @@
 
   <!-- Numbered badges -->
   <g font-size="12.5" font-weight="700" fill="#ffffff" text-anchor="middle">
-    <circle cx="24" cy="26" r="12" fill="#66716d"/><text x="24" y="30.5">1</text>
-    <circle cx="326" cy="26" r="12" fill="#c78300"/><text x="326" y="30.5">2</text>
-    <circle cx="622" cy="26" r="12" fill="#087f73"/><text x="622" y="30.5">3</text>
-    <circle cx="24" cy="520" r="12" fill="#4c65b6"/><text x="24" y="524.5">4</text>
-    <circle cx="326" cy="520" r="12" fill="#087f73"/><text x="326" y="524.5">5</text>
-    <circle cx="622" cy="520" r="12" fill="#9a4b86"/><text x="622" y="524.5">6</text>
+    <circle cx="27" cy="26" r="7.5" fill="#ffffff" stroke="#66716d" stroke-width="2.2"/>
+    <circle cx="27" cy="26" r="3.2" fill="#66716d"/>
+    <circle cx="329" cy="26" r="7.5" fill="#ffffff" stroke="#c78300" stroke-width="2.2"/>
+    <circle cx="329" cy="26" r="3.2" fill="#c78300"/>
+    <circle cx="625" cy="26" r="7.5" fill="#ffffff" stroke="#087f73" stroke-width="2.2"/>
+    <circle cx="625" cy="26" r="3.2" fill="#087f73"/>
+    <circle cx="27" cy="520" r="7.5" fill="#ffffff" stroke="#4c65b6" stroke-width="2.2"/>
+    <circle cx="27" cy="520" r="3.2" fill="#4c65b6"/>
+    <circle cx="329" cy="520" r="7.5" fill="#ffffff" stroke="#087f73" stroke-width="2.2"/>
+    <circle cx="329" cy="520" r="3.2" fill="#087f73"/>
+    <circle cx="625" cy="520" r="7.5" fill="#ffffff" stroke="#9a4b86" stroke-width="2.2"/>
+    <circle cx="625" cy="520" r="3.2" fill="#9a4b86"/>
   </g>
 
   <!-- Titles -->

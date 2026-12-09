@@ -64,6 +64,14 @@ const BROWSER_SCAN_EXPR = `(() => {
     if (Number.isFinite(fs) && fs < 11.95) {
       out.push('font-size < 12px (' + fs + 'px): "' + label + '"');
     }
+    const effScale = vw > 0 ? Math.min(1, 1080 / vw) : 1;
+    const effFs = fs * effScale;
+    if (Number.isFinite(effFs) && effFs < 10.95) {
+      out.push(
+        'effective desktop font-size < 11px (' + effFs.toFixed(1) + 'px @1080px, raw ' +
+        fs + 'px in vw=' + vw + '): "' + label + '"',
+      );
+    }
     const tb = toRootBox(t);
     if (!tb) continue;
     textBoxes.push({ label, box: tb });

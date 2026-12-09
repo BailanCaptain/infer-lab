@@ -847,9 +847,14 @@
 .wiki-body .wiki-source-check-body > :is(p, ul, ol, blockquote) {
   max-width: var(--wiki-prose-measure);
 }
-.wiki-body > :where(figure, .wiki-tool, .katex-display, p:has(> .katex:only-child)),
-.wiki-source-check-body > :where(figure, .wiki-table-scroll, pre, .wiki-tool, .wiki-calc, .katex-display) {
+.wiki-body > :where(figure, .wiki-tool),
+.wiki-source-check-body > :where(figure, .wiki-table-scroll, pre, .wiki-tool, .wiki-calc) {
   max-width: var(--wiki-measure);
+  margin-inline: auto;
+}
+.wiki-body > :where(.katex-display, .wiki-math-block),
+.wiki-source-check-body > :where(.katex-display, .wiki-math-block) {
+  max-width: min(100%, var(--wiki-prose-measure));
   margin-inline: auto;
 }
 .wiki-body > figure.wiki-scene {
@@ -990,7 +995,16 @@
 .wiki-body .katex {
   font-size: 1.04em;
 }
-.wiki-body :is(.katex-display, p:has(> .katex:only-child), blockquote p:has(> .katex:only-child)),
+.wiki-body :is(.katex-display, .wiki-math-block) {
+  display: block;
+  text-align: center;
+  overflow: auto hidden;
+  padding-block: 6px;
+}
+.wiki-body .wiki-math-block > .katex {
+  display: inline-block;
+}
+.wiki-body :is(blockquote, li, td, th) :is(.katex-display, .wiki-math-block),
 .wiki-chat-prose .katex-display {
   max-width: 100%;
   overflow: auto hidden;
@@ -1421,8 +1435,8 @@
   border-block: 1px solid var(--color-line);
   max-width: min(
     100%,
-    var(--wiki-measure),
-    max(var(--wiki-prose-measure), var(--diagram-frame-width, var(--wiki-measure)))
+    var(--wiki-article-measure),
+    max(var(--wiki-prose-measure), var(--diagram-frame-width, var(--wiki-article-measure)))
   );
 }
 .wiki-diagram-svg {
@@ -1439,8 +1453,9 @@
 }
 @media (min-width: 1024px) {
   .wiki-diagram-svg svg {
-    max-width: 100%;
-    flex-shrink: 1;
+    width: clamp(var(--diagram-min-width, 0px), 100%, var(--diagram-svg-width, 100%));
+    max-width: none;
+    flex-shrink: 0;
   }
 }
 :root[data-theme="basalt"] :is(.wiki-diagram-svg, .wiki-diagram-lightbox-canvas) > svg {
@@ -2281,7 +2296,7 @@
   :root {
     --wiki-prose-measure: 780px;
     --wiki-measure: 864px;
-    --wiki-article-measure: 1120px;
+    --wiki-article-measure: 1160px;
     --wiki-margin-rail-width: 280px;
     --wiki-reading-gap: 36px;
   }

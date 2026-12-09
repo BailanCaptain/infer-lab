@@ -259,6 +259,39 @@ function isKatexSubtree(node: HastNode): boolean {
   return node.tagName === "math" || hasClass(node, "katex") || hasClass(node, "katex-display");
 }
 
+/**
+ * 标记独占一整段的数学公式段落（例如单行 `$$...$$` 被 remark-math 解析为 `<p><span class="katex">`），
+ * 避免 CSS `:only-child` 误匹配「正文文本 + 1 个行内公式」段落导致整段突破正文栏宽。
+ */
+export function rehypeStandaloneMath() {
+  const walk = (node: HastNode) => {
+    if (node.type === "element" && node.tagName === "p") {
+      const meaningful = (node.children ?? []).filter(
+        (c) => !(c.type === "text" && /^\s*$/.test(c.value ?? "")),
+      );
+      if (
+        meaningful.length === 1 &&
+        meaningful[0]?.type === "element" &&
+        (hasClass(meaningful[0], "katex") || hasClass(meaningful[0], "katex-display"))
+      ) {
+        if (!node.properties) node.properties = {};
+        const props = node.properties;
+        const existing = Array.isArray(props.className)
+          ? props.className
+          : typeof props.className === "string"
+            ? props.className.split(/\s+/).filter(Boolean)
+            : [];
+        if (!existing.includes("wiki-math-block")) {
+          props.className = [...existing, "wiki-math-block"];
+        }
+      }
+      return;
+    }
+    for (const child of node.children ?? []) walk(child);
+  };
+  return walk;
+}
+
 /** 这些元素里的文字不动：代码自有 withBreaks 的规则，公式、脚本等不需要 */
 const SKIP_NOUN_GUARD = new Set(["pre", "code", "script", "style", "math"]);
 
@@ -761,6 +794,7 @@ export function rehypeCollapsibleSourceSection() {
 
 export const WIKI_REHYPE_PLUGINS: Options["rehypePlugins"] = [
   rehypeKatex,
+  rehypeStandaloneMath,
   rehypeCodeBreaks,
   rehypeTableLabels,
   rehypeTextGrid,

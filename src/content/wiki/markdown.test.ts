@@ -224,6 +224,19 @@ describe("知识页正文：KaTeX 数学公式渲染", () => {
     expect(compiledHtml).toBe(liveHtml);
   });
 
+  it("仅给独占一整段的单行公式加 wiki-math-block，不误伤含 1 个行内公式的正文段落", () => {
+    const md = [
+      "设两个点积相差一个标准差，权重比就是 $e$ 的分差倍。",
+      "",
+      "$$Q = X W_Q, \\quad K = X W_K, \\quad V = X W_V$$",
+      "",
+    ].join("\n");
+    const html = render(md);
+    expect(html).toContain("<p>设两个点积相差一个标准差");
+    expect(html).not.toMatch(/<p class="wiki-math-block">设两个/);
+    expect(html).toContain('<p class="wiki-math-block"><span class="katex">');
+  });
+
   it("编译快照与实时双路对上下标与多层分式输出完全一致的 KaTeX DOM 类结构", async () => {
     const { compileMarkdown } = await import("../../../scripts/wiki/compile-markdown");
     const md = [

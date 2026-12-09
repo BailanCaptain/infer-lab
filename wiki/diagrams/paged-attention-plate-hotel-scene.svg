@@ -30,8 +30,8 @@
   <circle cx="664" cy="364" r="2.5" fill="#9a4b86"/>
 
   <g id="callout-1">
-    <circle cx="28" cy="28" r="12" fill="#c95b3c"/>
-    <text x="28" y="32.5" text-anchor="middle" font-size="12.5" font-weight="700" fill="#ffffff">1</text>
+    <circle cx="31" cy="28" r="7.5" fill="#ffffff" stroke="#c95b3c" stroke-width="2.2"/>
+    <circle cx="31" cy="28" r="3.2" fill="#c95b3c"/>
     <text x="48" y="33" font-size="15" font-weight="700" fill="#17211f">传统连续套房（按最大长度锁死）</text>
     <text x="48" y="58" font-size="13.5" fill="#4d5652">不知客人住多久，只能先锁整间大房</text>
     <text x="48" y="81" font-size="13.5" fill="#4d5652">未住满的空床全程闲置（内部碎片）</text>
@@ -39,8 +39,8 @@
   </g>
 
   <g id="callout-2">
-    <circle cx="326" cy="28" r="12" fill="#c78300"/>
-    <text x="326" y="32.5" text-anchor="middle" font-size="12.5" font-weight="700" fill="#ffffff">2</text>
+    <circle cx="329" cy="28" r="7.5" fill="#ffffff" stroke="#c78300" stroke-width="2.2"/>
+    <circle cx="329" cy="28" r="3.2" fill="#c78300"/>
     <text x="346" y="33" font-size="15" font-weight="700" fill="#17211f">前台页表账本（按需派舱）</text>
     <text x="346" y="58" font-size="13.5" fill="#4d5652">记录每位旅客第 0, 1, 2 段住哪号舱</text>
     <text x="346" y="81" font-size="13.5" fill="#4d5652">物理舱位无需挨在一起，随住随续</text>
@@ -48,8 +48,8 @@
   </g>
 
   <g id="callout-3">
-    <circle cx="612" cy="28" r="12" fill="#087f73"/>
-    <text x="612" y="32.5" text-anchor="middle" font-size="12.5" font-weight="700" fill="#ffffff">3</text>
+    <circle cx="615" cy="28" r="7.5" fill="#ffffff" stroke="#087f73" stroke-width="2.2"/>
+    <circle cx="615" cy="28" r="3.2" fill="#087f73"/>
     <text x="632" y="33" font-size="15" font-weight="700" fill="#17211f">等长标准舱池 (零外部碎片)</text>
     <text x="632" y="58" font-size="13.5" fill="#4d5652">所有舱尺寸严格一致 (<tspan font-family="var(--font-mono)" font-weight="700">block_size</tspan>)</text>
     <text x="632" y="81" font-size="13.5" fill="#4d5652">任何退房空舱都能立刻派给下一位</text>
@@ -57,16 +57,16 @@
   </g>
 
   <g id="callout-4">
-    <circle cx="28" cy="556" r="12" fill="#c95b3c"/>
-    <text x="28" y="560.5" text-anchor="middle" font-size="12.5" font-weight="700" fill="#ffffff">4</text>
+    <circle cx="31" cy="556" r="7.5" fill="#ffffff" stroke="#c95b3c" stroke-width="2.2"/>
+    <circle cx="31" cy="556" r="3.2" fill="#c95b3c"/>
     <text x="48" y="561" font-size="15" font-weight="700" fill="#17211f">房间夹缝死角（外部碎片）</text>
     <text x="48" y="586" font-size="13.5" fill="#4d5652">退房时间参差不齐，留下零散窄过道</text>
     <text x="48" y="610" font-size="13.5" fill="#4d5652">总空余够大，却塞不下新来的长请求</text>
   </g>
 
   <g id="callout-5">
-    <circle cx="468" cy="556" r="12" fill="#9a4b86"/>
-    <text x="468" y="560.5" text-anchor="middle" font-size="12.5" font-weight="700" fill="#ffffff">5</text>
+    <circle cx="471" cy="556" r="7.5" fill="#ffffff" stroke="#9a4b86" stroke-width="2.2"/>
+    <circle cx="471" cy="556" r="3.2" fill="#9a4b86"/>
     <text x="488" y="561" font-size="15" font-weight="700" fill="#17211f">已满共享舱与分叉新开尾舱</text>
     <text x="488" y="586" font-size="13.5" fill="#4d5652">相同前缀只读合住同一满舱 (<tspan font-family="var(--font-mono)" font-weight="700">ref_cnt=2</tspan>)</text>
     <text x="488" y="610" font-size="13.5" fill="#4d5652">分叉续写直接另领新尾舱，免拷贝原满舱</text>

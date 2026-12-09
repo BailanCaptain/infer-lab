@@ -520,10 +520,15 @@ export function WikiDiagram({
       </figure>
     );
   }
+  const minReadableWidth =
+    intrinsicWidth !== null && intrinsicWidth > 0
+      ? Math.min(Math.ceil(intrinsicWidth), Math.round(intrinsicWidth * 0.84))
+      : null;
   const figureStyle =
-    !InteractiveComponent && intrinsicWidth !== null && intrinsicWidth > 0
+    !InteractiveComponent && intrinsicWidth !== null && intrinsicWidth > 0 && minReadableWidth !== null
       ? ({
           "--diagram-svg-width": `${Math.ceil(intrinsicWidth)}px`,
+          "--diagram-min-width": `${minReadableWidth}px`,
           "--diagram-frame-width": `${Math.max(680, Math.ceil(intrinsicWidth))}px`,
         } as CSSProperties)
       : undefined;

@@ -25,8 +25,8 @@
   <circle cx="678" cy="318" r="2.5" fill="#4c65b6"/>
 
   <g id="callout-tiling">
-    <circle cx="20" cy="26" r="11" fill="#c78300"/>
-    <text x="20" y="30.5" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">1</text>
+    <circle cx="23" cy="26" r="7.5" fill="#ffffff" stroke="#c78300" stroke-width="2.2"/>
+    <circle cx="23" cy="26" r="3.2" fill="#c78300"/>
     <text x="38" y="31" font-size="14" font-weight="700" fill="#17211f">主机侧分块规划</text>
     <text x="38" y="55" font-size="12.5" fill="#4d5652">按输入形状与片上容量切核数块长</text>
     <text x="38" y="77" font-size="12.5" fill="#4d5652">选定分块策略键，打包切分参数</text>
@@ -34,8 +34,8 @@
   </g>
 
   <g id="callout-gm">
-    <circle cx="300" cy="26" r="11" fill="#4c65b6"/>
-    <text x="300" y="30.5" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">2</text>
+    <circle cx="303" cy="26" r="7.5" fill="#ffffff" stroke="#4c65b6" stroke-width="2.2"/>
+    <circle cx="303" cy="26" r="3.2" fill="#4c65b6"/>
     <text x="318" y="31" font-size="14" font-weight="700" fill="#17211f">全局显存分块切片</text>
     <text x="318" y="55" font-size="12.5" fill="#4d5652">大张量驻全局显存，超缓存分批搬</text>
     <text x="318" y="77" font-size="12.5" fill="#4d5652">未融合算子须写出中间量再重读</text>
@@ -43,8 +43,8 @@
   </g>
 
   <g id="callout-aicore-pipe">
-    <circle cx="580" cy="26" r="11" fill="#087f73"/>
-    <text x="580" y="30.5" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">3</text>
+    <circle cx="583" cy="26" r="7.5" fill="#ffffff" stroke="#087f73" stroke-width="2.2"/>
+    <circle cx="583" cy="26" r="3.2" fill="#087f73"/>
     <text x="598" y="31" font-size="14" font-weight="700" fill="#17211f">计算核心双路缓冲</text>
     <text x="598" y="55" font-size="12" fill="#4d5652">矩阵路：一级缓存→微缓存→矩阵单元</text>
     <text x="598" y="77" font-size="12" fill="#4d5652">向量路：片上缓存→向量单元（归约）</text>
@@ -52,16 +52,16 @@
   </g>
 
   <g id="callout-stream">
-    <circle cx="20" cy="500" r="11" fill="#c78300"/>
-    <text x="20" y="504.5" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">4</text>
+    <circle cx="23" cy="500" r="7.5" fill="#ffffff" stroke="#c78300" stroke-width="2.2"/>
+    <circle cx="23" cy="500" r="3.2" fill="#c78300"/>
     <text x="38" y="505" font-size="14" font-weight="700" fill="#17211f">异步任务流下发</text>
     <text x="38" y="529" font-size="12.5" fill="#4d5652">主机把核启动描述符排进设备流后立即继续</text>
     <text x="38" y="552" font-size="12.5" fill="#936300">算子融合还能把两次独立下发合并成一次核启动</text>
   </g>
 
   <g id="callout-mte">
-    <circle cx="432" cy="500" r="11" fill="#4c65b6"/>
-    <text x="432" y="504.5" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">5</text>
+    <circle cx="435" cy="500" r="7.5" fill="#ffffff" stroke="#4c65b6" stroke-width="2.2"/>
+    <circle cx="435" cy="500" r="3.2" fill="#4c65b6"/>
     <text x="450" y="505" font-size="14" font-weight="700" fill="#17211f">搬入、计算、写出三级流水</text>
     <text x="450" y="529" font-size="12" fill="#4d5652">累加器→后处理管线→全局显存 或 片上缓存→搬出引擎→全局显存</text>
     <text x="450" y="552" font-size="12.5" fill="#3a4f93">图中写出段概括两路写出；后续仍用的残差照常回写</text>

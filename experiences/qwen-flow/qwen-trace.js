@@ -6,6 +6,12 @@ import {
   computeQwenMoeHandCalc,
   getQwenDemoData,
 } from './qwen-demo-data.js';
+import {
+  STACK_SHOWN_SLABS,
+  buildStackLayerPlan,
+  formatLayerTag,
+  stackSlabIndexForLayer,
+} from './qwen-layout.js';
 import { QWEN_MODELS, QWEN_TOKENS } from './qwen-spec.js';
 
 export { computeQwenMoeHandCalc };
@@ -17,12 +23,36 @@ export const RAW_6X6 = _d8.scoresMasked[0].map((row, i) =>
 );
 export const PROBS_6X6 = _d8.probsAttn[0].map((sm) => Array.from(sm.probs));
 
+export const SUM_REVEAL_U = 0.45;
+export const MOE_SWEEP_PICKS = [1, 3, 5, 7];
+
 export const sgn = (v, d = 3) => (v >= 0 ? `+${v.toFixed(d)}` : `−${Math.abs(v).toFixed(d)}`);
 const wLbl = (j) => `第 ${j + 1} 词「${QWEN_TOKENS[j].text}」`;
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
 const sweepIdx = (u, n = 6) => Math.min(n - 1, Math.floor(clamp01(u) * n));
+
+/** Readable word sweep: skips word 5 when word 5 already landed in `place` so it never vanishes or repeats. */
+export function sampledSweepWord(u, skipLastWord = true) {
+  const count = skipLastWord ? 5 : 6;
+  return Math.min(count - 1, Math.floor(clamp01(u) * count));
+}
+
+/**
+ * Readable multi-head sweep: steps through at most 5–6 representative (word, head) snapshots
+ * across the sweep beat (>= 0.48s dwell per snapshot, <= 2.1 Hz) instead of 39–67 Hz per-frame head thrashing.
+ */
+export function sampledSweepWordAndHead(u, totalHeads, skipLastWord = true) {
+  const steps = skipLastWord ? 5 : 6;
+  const idx = Math.min(steps - 1, Math.floor(clamp01(u) * steps));
+  const head =
+    totalHeads <= 1
+      ? 0
+      : Math.min(totalHeads - 1, Math.round((idx / Math.max(1, steps - 1)) * (totalHeads - 1)));
+  return [idx, head];
+}
+
 const ansReady = (ph, pu) =>
-  ph === 'place' || ph === 'sweep' || ph === 'done' || (ph === 'sum' && pu >= 0.45);
+  ph === 'place' || ph === 'sweep' || ph === 'done' || (ph === 'sum' && pu >= SUM_REVEAL_U);
 
 function split2(f, aPh, bPh, cut = 0.5) {
   return f < cut ? [aPh, clamp01(f / cut)] : [bPh, clamp01((f - cut) / (1 - cut))];
@@ -73,8 +103,11 @@ function buildRmsNormVisual(segN, beatIdx, f, spec, demo) {
     frontEntry = { id: dstId, mode: 'single', col: 5, frac: f, axis: 0 };
   } else {
     [ph, pu] = split2(f, 'sweep', 'done', 0.82);
-    j = ph === 'sweep' ? sweepIdx(pu, 6) : 5;
-    frontEntry = ph === 'sweep' ? { id: dstId, mode: 'sweep', col: j, frac: pu, axis: 0 } : { id: dstId, mode: 'full', axis: 0 };
+    j = ph === 'sweep' ? sampledSweepWord(pu, true) : 5;
+    frontEntry =
+      ph === 'sweep'
+        ? { id: dstId, mode: 'sweep', col: j, keepCol: 5, frac: pu, axis: 0 }
+        : { id: dstId, mode: 'full', axis: 0 };
   }
 
   const xVec = srcArr[j];
@@ -94,7 +127,7 @@ function buildRmsNormVisual(segN, beatIdx, f, spec, demo) {
       : `<i>${ph === 'sweep' ? '6词独立归一' : '除以 rms 乘 γ'}</i>本词 rms = <b>${rmsTxt}</b>，每通道 ÷ ${rmsTxt} × ${gName}`,
     pill: sqMode
       ? { pre: 'rms(', swX: 'resid', mid: ') = √(mean(x²)+ε) = ', val: ready ? rmsTxt : '?' }
-      : { pre: '', swX: 'resid', mid: ` ÷ ${rmsTxt} × `, swW: 'norm', post: ' = ', val: ready ? y0Txt : '?' },
+      : { pre: '', swX: 'resid', mid: ` ÷ ${rmsTxt} × `, swW: 'norm', post: ' = ', xFirst: true, val: ready ? y0Txt : '?' },
     stems: {
       w: sqMode ? null : { id: gId, rowFrac: 0.25, valText: gVec[0].toFixed(3), comp: 'norm' },
       x: { id: srcId, col: j, valText: sgn(xVec[0], 3), comp: 'resid' },
@@ -211,13 +244,17 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
         if (ph === 'place') frontEmb = { id: 'embed_out', mode: 'single', col: 5, frac: pu, axis: 0 };
       } else if (beatIdx === 3) {
         ph = 'sweep';
-        j = sweepIdx(f, 6);
-        frontEmb = { id: 'embed_out', mode: 'sweep', col: j, frac: f, axis: 0 };
+        j = sampledSweepWord(f, true);
+        frontEmb = { id: 'embed_out', mode: 'sweep', col: j, keepCol: 5, frac: f, axis: 0 };
       } else if (beatIdx === 4) {
         isHandoff = true;
         [ph, pu] = split2(f, 'pull', 'place', 0.35);
+        j = ph === 'place' ? sampledSweepWord(pu, false) : 0;
         frontEmb = { id: 'embed_out', mode: 'full', axis: 0 };
-        frontRes = ph === 'place' ? { id: 'residual_in', mode: 'sweep', col: sweepIdx(pu, 6), frac: pu, axis: 0 } : { id: 'residual_in', mode: 'empty', axis: 0 };
+        frontRes =
+          ph === 'place'
+            ? { id: 'residual_in', mode: 'sweep', col: j, frac: pu, axis: 0 }
+            : { id: 'residual_in', mode: 'empty', axis: 0 };
       } else {
         isHandoff = true;
         ph = 'done';
@@ -291,9 +328,13 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
         [ph, pu] = split2(f, 'mul', 'sum', 0.55);
       } else if (beatIdx === 2) {
         [ph, pu] = split2(f, 'place', 'sweep', 0.35);
-        j = ph === 'sweep' ? sweepIdx(pu, 6) : 5;
-        headIdx = ph === 'sweep' ? sweepIdx((pu * 6) % 1, 32) : 0;
-        fQ = ph === 'place' ? { id: 'Q', mode: 'single', col: 5, head: 0, frac: pu, axis: 0 } : { id: 'Q', mode: 'sweep', col: j, head: headIdx, frac: pu, axis: 0 };
+        if (ph === 'sweep') {
+          [j, headIdx] = sampledSweepWordAndHead(pu, 32, true);
+        }
+        fQ =
+          ph === 'place'
+            ? { id: 'Q', mode: 'single', col: 5, head: 0, frac: pu, axis: 0 }
+            : { id: 'Q', mode: 'sweep', col: j, head: headIdx, keepCol: 5, keepHead: 0, frac: pu, axis: 0 };
       } else if (beatIdx === 3) {
         branch = 'K';
         [ph, pu] = split3(f, 'pull', 'mul', 'sum', 0.3, 0.65);
@@ -301,10 +342,14 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
       } else if (beatIdx === 4) {
         branch = 'K';
         [ph, pu] = split2(f, 'place', 'sweep', 0.35);
-        j = ph === 'sweep' ? sweepIdx(pu, 6) : 5;
-        headIdx = ph === 'sweep' ? sweepIdx((pu * 6) % 1, nKV) : 0;
+        if (ph === 'sweep') {
+          [j, headIdx] = sampledSweepWordAndHead(pu, nKV, true);
+        }
         fQ = { id: 'Q', mode: 'full', axis: 0 };
-        fK = ph === 'place' ? { id: 'K', mode: 'single', col: 5, head: 0, frac: pu, axis: 0 } : { id: 'K', mode: 'sweep', col: j, head: headIdx, frac: pu, axis: 0 };
+        fK =
+          ph === 'place'
+            ? { id: 'K', mode: 'single', col: 5, head: 0, frac: pu, axis: 0 }
+            : { id: 'K', mode: 'sweep', col: j, head: headIdx, keepCol: 5, keepHead: 0, frac: pu, axis: 0 };
       } else if (beatIdx === 5) {
         branch = 'V';
         [ph, pu] = split3(f, 'pull', 'mul', 'sum', 0.3, 0.65);
@@ -313,11 +358,15 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
       } else if (beatIdx === 6) {
         branch = 'V';
         [ph, pu] = split2(f, 'place', 'sweep', 0.35);
-        j = ph === 'sweep' ? sweepIdx(pu, 6) : 5;
-        headIdx = ph === 'sweep' ? sweepIdx((pu * 6) % 1, nKV) : 0;
+        if (ph === 'sweep') {
+          [j, headIdx] = sampledSweepWordAndHead(pu, nKV, true);
+        }
         fQ = { id: 'Q', mode: 'full', axis: 0 };
         fK = { id: 'K', mode: 'full', axis: 0 };
-        fV = ph === 'place' ? { id: 'V', mode: 'single', col: 5, head: 0, frac: pu, axis: 0 } : { id: 'V', mode: 'sweep', col: j, head: headIdx, frac: pu, axis: 0 };
+        fV =
+          ph === 'place'
+            ? { id: 'V', mode: 'single', col: 5, head: 0, frac: pu, axis: 0 }
+            : { id: 'V', mode: 'sweep', col: j, head: headIdx, keepCol: 5, keepHead: 0, frac: pu, axis: 0 };
       } else {
         branch = 'V';
         ph = 'done';
@@ -341,6 +390,11 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
         focusHead: headIdx,
         phase: ph,
         phaseU: pu,
+        camKey: beatIdx === 7 ? 'all' : branch,
+        camFocusIds:
+          beatIdx === 7
+            ? ['x_attn', 'W_q', 'Q', 'W_k', 'K', 'W_v', 'V']
+            : ['x_attn', wId, branch],
         title: `04 · GQA 投影 (${branch}) · ${wLbl(j)} · ${branch}头 ${headIdx}/${totH}`,
         wholeHtml: `<i>整块</i>X_n <b>[6, ${H}]</b> → Q <b>[6, 32, 128]</b> · K,V <b>[6, ${nKV}, 128]</b>（${r}Q:1KV）`,
         oneHtml: `<i>${branch} 投影</i>X_n[${j}] · ${wId}[头 ${headIdx}] 逐维乘加（前 4 项 + 其余 ${H - 4} 维和）`,
@@ -391,9 +445,13 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
         }
       } else if (beatIdx === 2) {
         [ph, pu] = split2(f, 'place', 'sweep', 0.35);
-        j = ph === 'sweep' ? sweepIdx(pu, 6) : 5;
-        headIdx = ph === 'sweep' ? sweepIdx((pu * 6) % 1, 32) : 0;
-        fQn = ph === 'place' ? { id: 'Q_norm', mode: 'single', col: 5, head: 0, frac: pu, axis: 0 } : { id: 'Q_norm', mode: 'sweep', col: j, head: headIdx, frac: pu, axis: 0 };
+        if (ph === 'sweep') {
+          [j, headIdx] = sampledSweepWordAndHead(pu, 32, true);
+        }
+        fQn =
+          ph === 'place'
+            ? { id: 'Q_norm', mode: 'single', col: 5, head: 0, frac: pu, axis: 0 }
+            : { id: 'Q_norm', mode: 'sweep', col: j, head: headIdx, keepCol: 5, keepHead: 0, frac: pu, axis: 0 };
       } else if (beatIdx === 3) {
         isK = true;
         fQn = { id: 'Q_norm', mode: 'full', axis: 0 };
@@ -406,10 +464,14 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
       } else if (beatIdx === 4) {
         isK = true;
         [ph, pu] = split2(f, 'place', 'sweep', 0.35);
-        j = ph === 'sweep' ? sweepIdx(pu, 6) : 5;
-        headIdx = ph === 'sweep' ? sweepIdx((pu * 6) % 1, nKV) : 0;
+        if (ph === 'sweep') {
+          [j, headIdx] = sampledSweepWordAndHead(pu, nKV, true);
+        }
         fQn = { id: 'Q_norm', mode: 'full', axis: 0 };
-        fKn = ph === 'place' ? { id: 'K_norm', mode: 'single', col: 5, head: 0, frac: pu, axis: 0 } : { id: 'K_norm', mode: 'sweep', col: j, head: headIdx, frac: pu, axis: 0 };
+        fKn =
+          ph === 'place'
+            ? { id: 'K_norm', mode: 'single', col: 5, head: 0, frac: pu, axis: 0 }
+            : { id: 'K_norm', mode: 'sweep', col: j, head: headIdx, keepCol: 5, keepHead: 0, frac: pu, axis: 0 };
       } else {
         isK = true;
         ph = 'done';
@@ -428,6 +490,13 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
         focusHead: headIdx,
         phase: ph,
         phaseU: pu,
+        camKey: beatIdx === 5 ? 'all' : isK ? 'K' : 'Q',
+        camFocusIds:
+          beatIdx === 5
+            ? ['Q', 'K', 'V', 'q_norm', 'k_norm', 'Q_norm', 'K_norm']
+            : isK
+              ? ['K', 'k_norm', 'K_norm', 'V']
+              : ['Q', 'q_norm', 'Q_norm'],
         title: `05 · 逐头 QK-Norm · ${wLbl(j)} · ${isK ? `K 头 ${headIdx}/${nKV}` : `Q 头 ${headIdx}/32`}`,
         wholeHtml: `<i>整块</i>Q/K 每头 <b>[128]</b> 独立 ÷ rms ⊙ γ_q/γ_k <b>[128]</b>（V 原值直通）`,
         oneHtml: sqMode
@@ -435,7 +504,7 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
           : `<i>${isK ? 'K 头归一' : 'Q 头归一'}</i>本头 128 维 rms = <b>${rmsTxt}</b>，共享增益 ${gId}，抑止深层注意力漂移`,
         pill: sqMode
           ? { pre: `rms(${isK ? 'K' : 'Q'}_h`, swX: 'attn', mid: ') = √(mean(x²)+ε) = ', val: ready ? rmsTxt : '?' }
-          : { pre: '', swX: 'attn', mid: ` ÷ ${rmsTxt} × `, swW: 'norm', post: isK ? ' γ_k = ' : ' γ_q = ', val: ready ? outTxt : '?' },
+          : { pre: '', swX: 'attn', mid: ` ÷ ${rmsTxt} × `, swW: 'norm', post: isK ? ' γ_k = ' : ' γ_q = ', xFirst: true, val: ready ? outTxt : '?' },
         stems: {
           w: sqMode ? null : { id: gId, rowFrac: 0.5, colFrac: 0.25, valText: gVec[0].toFixed(3), comp: 'norm' },
           x: { id: isK ? 'K' : 'Q', col: j, head: headIdx, valText: sgn(rawVec[0], 3), comp: 'attn' },
@@ -483,9 +552,13 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
         [ph, pu] = split3(f, 'pull', 'mul', 'sum', 0.3, 0.65);
       } else if (beatIdx === 2) {
         [ph, pu] = split2(f, 'place', 'sweep', 0.32);
-        j = ph === 'sweep' ? sweepIdx(pu, 6) : 5;
-        headIdx = ph === 'sweep' ? sweepIdx((pu * 6) % 1, 32) : 0;
-        fQr = ph === 'place' ? { id: 'Q_rope', mode: 'single', col: 5, head: 0, frac: pu, axis: 0 } : { id: 'Q_rope', mode: 'sweep', col: j, head: headIdx, frac: pu, axis: 0 };
+        if (ph === 'sweep') {
+          [j, headIdx] = sampledSweepWordAndHead(pu, 32, true);
+        }
+        fQr =
+          ph === 'place'
+            ? { id: 'Q_rope', mode: 'single', col: 5, head: 0, frac: pu, axis: 0 }
+            : { id: 'Q_rope', mode: 'sweep', col: j, head: headIdx, keepCol: 5, keepHead: 0, frac: pu, axis: 0 };
       } else if (beatIdx === 3) {
         isK = true;
         j = 5;
@@ -494,10 +567,14 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
       } else if (beatIdx === 4) {
         isK = true;
         [ph, pu] = split2(f, 'place', 'sweep', 0.32);
-        j = ph === 'sweep' ? sweepIdx(pu, 6) : 5;
-        headIdx = ph === 'sweep' ? sweepIdx((pu * 6) % 1, nKV) : 0;
+        if (ph === 'sweep') {
+          [j, headIdx] = sampledSweepWordAndHead(pu, nKV, true);
+        }
         fQr = { id: 'Q_rope', mode: 'full', axis: 0 };
-        fKr = ph === 'place' ? { id: 'K_rope', mode: 'single', col: 5, head: 0, frac: pu, axis: 0 } : { id: 'K_rope', mode: 'sweep', col: j, head: headIdx, frac: pu, axis: 0 };
+        fKr =
+          ph === 'place'
+            ? { id: 'K_rope', mode: 'single', col: 5, head: 0, frac: pu, axis: 0 }
+            : { id: 'K_rope', mode: 'sweep', col: j, head: headIdx, keepCol: 5, keepHead: 0, frac: pu, axis: 0 };
       } else {
         isK = true;
         j = 5;
@@ -523,6 +600,13 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
         focusHead: headIdx,
         phase: ph,
         phaseU: pu,
+        camKey: beatIdx === 5 ? 'all' : isK ? 'K' : 'Q',
+        camFocusIds:
+          beatIdx === 5
+            ? ['Q_norm', 'K_norm', 'Q_rope', 'K_rope']
+            : isK
+              ? ['K_norm', 'K_rope']
+              : ['Q_norm', 'Q_rope'],
         title: `06 · NeoX 2D RoPE (${isK ? 'K' : 'Q'}) · pos=${j}「${QWEN_TOKENS[j].text}」`,
         wholeHtml: `<i>整块</i>每头 128 维按 NeoX 半区配成 <b>64 对 (d_k, d_{k+64})</b> 旋转（θ=10⁶，V 不转）`,
         oneHtml: `<i>pos=${j}</i>${vSym} 对 (d_${ROPE_PAIR0_K}, d_${ROPE_PAIR0_K + 64}) 转角 φ=<b>${phi.toFixed(3)} rad</b>（cos=${cs.toFixed(3)}, sin=${sn.toFixed(3)}）`,
@@ -568,9 +652,8 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
         if (ph === 'place') fKv = { id: 'kv_cache', mode: 'single', col: 5, head: 0, frac: pu, axis: 0 };
       } else if (beatIdx === 3) {
         ph = 'sweep';
-        j = sweepIdx(f, 6);
-        headIdx = sweepIdx((f * 6) % 1, nKV);
-        fKv = { id: 'kv_cache', mode: 'sweep', col: j, head: headIdx, frac: f, axis: 0 };
+        [j, headIdx] = sampledSweepWordAndHead(f, nKV, true);
+        fKv = { id: 'kv_cache', mode: 'sweep', col: j, head: headIdx, keepCol: 5, keepHead: 0, frac: f, axis: 0 };
       } else {
         ph = 'done';
         fKv = { id: 'kv_cache', mode: 'full', axis: 0 };
@@ -626,27 +709,38 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
         [ph, pu] = split2(f, 'mul', 'sum', 0.55);
       } else if (beatIdx === 2) {
         [ph, pu] = split2(f, 'place', 'sweep', 0.35);
-        kCol = ph === 'place' ? 5 : sweepIdx(pu, 6);
+        kCol = ph === 'place' ? 5 : sampledSweepWord(pu, true);
         revealMode = ph === 'place' ? 'single' : 'row5';
-        fSc = ph === 'place'
-          ? { id: 'attn_scores', mode: 'single', row: 5, col: 5, head: 0, frac: pu, axis: 0 }
-          : { id: 'attn_scores', mode: 'prefix', row: 5, col: kCol, head: 0, frac: pu, axis: 0 };
+        fSc =
+          ph === 'place'
+            ? { id: 'attn_scores', mode: 'single', row: 5, col: 5, head: 0, frac: pu, axis: 0 }
+            : { id: 'attn_scores', mode: 'prefix', row: 5, col: kCol, head: 0, keepRow: 5, keepCol: 5, frac: pu, axis: 0 };
       } else if (beatIdx === 3) {
         qHead = 1; // Same KV head 0 (floor(1/r) === 0)!
         [ph, pu] = split2(f, 'mul', 'sum', 0.5);
         revealMode = 'row5';
-        fSc = { id: 'attn_scores', mode: 'single', row: 5, col: 5, head: 1, frac: ph === 'sum' ? pu : 0, axis: 0 };
+        fSc = {
+          id: 'attn_scores',
+          mode: 'single',
+          row: 5,
+          col: 5,
+          head: 1,
+          frac: ph === 'sum' ? pu : 0.25,
+          preserve: [{ row: 5, colStart: 0, colEnd: 5, head: 0 }],
+          axis: 0,
+        };
       } else if (beatIdx === 4) {
         ph = 'sweep';
-        qRow = sweepIdx(f, 6);
+        qRow = sampledSweepWord(f, false);
         kCol = qRow;
-        qHead = sweepIdx((f * 6) % 1, 32);
+        qHead = 0; // Keep head 0 fixed during 6-row causal staircase so revealed grid6 rows never flash!
         revealMode = 'upToRow';
-        fSc = { id: 'attn_scores', mode: 'sweep', row: qRow, col: kCol, head: qHead, frac: f, axis: 0 };
+        fSc = { id: 'attn_scores', mode: 'causal', maxRow: qRow, head: 0, allHeads: false, frac: f };
       } else {
         ph = 'done';
+        qHead = 0;
         revealMode = 'all';
-        fSc = { id: 'attn_scores', mode: 'full', axis: 0 };
+        fSc = { id: 'attn_scores', mode: 'causal', maxRow: 5, head: 0, allHeads: true, frac: 1 };
       }
       const kvHead = Math.floor(qHead / r);
       const qv = demo.Qrope[qRow][qHead];
@@ -659,7 +753,7 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
           if (ci > ri) return null;
           if (revealMode === 'none') return undefined;
           if (revealMode === 'single') return ri === 5 && ci === 5 ? val : undefined;
-          if (revealMode === 'row5') return ri === 5 && ci <= kCol ? val : undefined;
+          if (revealMode === 'row5') return ri === 5 && (ci <= kCol || ci === 5) ? val : undefined;
           if (revealMode === 'upToRow') return ri <= qRow ? val : undefined;
           return val;
         }),
@@ -675,7 +769,7 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
         oneHtml: qHead === 1
           ? `<i>同组共读</i>Q′₁ 与 Q′₀ 零复制共读同一个 <b>K′₀</b>，因 Q′₁ 不同而算出独立打分`
           : `<i>因果点积</i>S_${qHead}[${qRow},${kCol}] = (Q′·K′)/√128；上三角未来位置 j&gt;i 置 <b>−∞</b>`,
-        pill: { pre: '(', swX: 'attn', mid: ` Q′${qHead}·`, swW: 'attn', post: ` K′${kvHead})÷√128 = `, val: ready ? scTxt : '?' },
+        pill: { pre: '(', swX: 'attn', mid: ` Q′${qHead}·`, swW: 'attn', post: ` K′${kvHead})÷√128 = `, xFirst: true, val: ready ? scTxt : '?' },
         stems: {
           w: { id: 'kv_cache', col: kCol, head: kvHead, valText: sgn(kv[0], 2), comp: 'attn' },
           x: { id: 'Q_rope', col: qRow, head: qHead, valText: sgn(qv[0], 2), comp: 'attn' },
@@ -729,9 +823,8 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
       } else if (beatIdx === 4) {
         isPvMode = true;
         ph = 'sweep';
-        qRow = sweepIdx(f, 6);
-        headIdx = sweepIdx((f * 6) % 1, 32);
-        fPv = { id: 'attn_pv', mode: 'sweep', col: qRow, head: headIdx, frac: f, axis: 0 };
+        [qRow, headIdx] = sampledSweepWordAndHead(f, 32, true);
+        fPv = { id: 'attn_pv', mode: 'sweep', col: qRow, head: headIdx, keepCol: 5, keepHead: 0, frac: f, axis: 0 };
       } else {
         isPvMode = true;
         ph = 'done';
@@ -766,7 +859,7 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
           ? `<i>${qRow === 0 ? 'pos=0 仅看自己' : `汇聚 0..${qRow} 历史 V`}</i>Σ_{j=0..${qRow}} P[${qRow},j]·V${kvHead}[j] → 32 头拼齐 4096 维`
           : `<i>逐行 Softmax</i>减去行最大值取 exp 再除以行和 <b>${sm.sum.toFixed(3)}</b>，可见前缀 Σp = 1.00`,
         pill: isPvMode
-          ? { pre: 'Σ P[', swX: 'attn', mid: `] · `, swW: 'attn', post: ` V${kvHead} = `, val: ready ? ctxTxt : '?' }
+          ? { pre: 'Σ P[', swX: 'attn', mid: `] · `, swW: 'attn', post: ` V${kvHead} = `, xFirst: true, val: ready ? ctxTxt : '?' }
           : { pre: 'Softmax(', swX: 'attn', mid: ` S[${qRow}]) → p_self = `, val: ready ? pRow[qRow].toFixed(3) : '?' },
         stems: {
           w: isPvMode ? { id: 'kv_cache', col: qRow, head: kvHead, valText: `V${kvHead}[${sgn(demo.V[qRow][kvHead].vec[0], 2)}]`, comp: 'attn' } : null,
@@ -810,8 +903,11 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
         [ph, pu] = split2(f, 'mul', 'sum', 0.55);
       } else if (beatIdx === 2) {
         [ph, pu] = split2(f, 'place', 'sweep', 0.35);
-        j = ph === 'sweep' ? sweepIdx(pu, 6) : 5;
-        fAo = ph === 'place' ? { id: 'attn_out', mode: 'single', col: 5, frac: pu, axis: 0 } : { id: 'attn_out', mode: 'sweep', col: j, frac: pu, axis: 0 };
+        j = ph === 'sweep' ? sampledSweepWord(pu, true) : 5;
+        fAo =
+          ph === 'place'
+            ? { id: 'attn_out', mode: 'single', col: 5, frac: pu, axis: 0 }
+            : { id: 'attn_out', mode: 'sweep', col: j, keepCol: 5, frac: pu, axis: 0 };
       } else if (beatIdx === 3) {
         isAdd = true;
         [ph, pu] = split3(f, 'pull', 'mul', 'sum', 0.3, 0.65);
@@ -819,9 +915,12 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
       } else if (beatIdx === 4) {
         isAdd = true;
         [ph, pu] = split2(f, 'place', 'sweep', 0.35);
-        j = ph === 'sweep' ? sweepIdx(pu, 6) : 5;
+        j = ph === 'sweep' ? sampledSweepWord(pu, true) : 5;
         fAo = { id: 'attn_out', mode: 'full', axis: 0 };
-        fRm = ph === 'place' ? { id: 'residual_mid', mode: 'single', col: 5, frac: pu, axis: 0 } : { id: 'residual_mid', mode: 'sweep', col: j, frac: pu, axis: 0 };
+        fRm =
+          ph === 'place'
+            ? { id: 'residual_mid', mode: 'single', col: 5, frac: pu, axis: 0 }
+            : { id: 'residual_mid', mode: 'sweep', col: j, keepCol: 5, frac: pu, axis: 0 };
       } else {
         isAdd = true;
         ph = 'done';
@@ -839,6 +938,8 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
         focusWord: j,
         phase: ph,
         phaseU: pu,
+        camKey: isAdd ? 'resid1' : 'wo',
+        camFocusIds: isAdd ? ['attn_out', 'residual_in', 'residual_mid'] : ['attn_pv', 'W_o', 'attn_out'],
         title: `10 · ${isAdd ? '单路残差相加①' : '输出投影 W_o'} · ${wLbl(j)}`,
         wholeHtml: isAdd
           ? `<i>整块</i>主干 X₀ <b>[6, ${H}]</b> + Attn <b>[6, ${H}]</b> → res₁ <b>[6, ${H}]</b>`
@@ -912,35 +1013,41 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
           [ph, pu] = f < 0.22 ? ['pick', f / 0.22] : f < 0.48 ? ['pull', (f - 0.22) / 0.26] : f < 0.78 ? ['mul', (f - 0.48) / 0.3] : ['sum', (f - 0.78) / 0.22];
         } else if (beatIdx === 1) {
           [ph, pu] = split2(f, 'place', 'sweep', 0.35);
-          j = ph === 'sweep' ? sweepIdx(pu, 6) : 5;
-          fRl = ph === 'place' ? { id: 'router_logits', mode: 'single', row: 5, frac: pu, axis: 'row' } : { id: 'router_logits', mode: 'sweep', row: j, frac: pu, axis: 'row' };
+          j = ph === 'sweep' ? sampledSweepWord(pu, true) : 5;
+          fRl =
+            ph === 'place'
+              ? { id: 'router_logits', mode: 'single', row: 5, frac: pu, axis: 'row' }
+              : { id: 'router_logits', mode: 'sweep', row: j, keepRow: 5, frac: pu, axis: 'row' };
         } else if (beatIdx === 2) {
           [ph, pu] = split3(f, 'mul', 'sum', 'place', 0.35, 0.7);
+          j = ph === 'place' ? sampledSweepWord(pu, false) : 5;
           fRl = full('router_logits');
-          fTi = ph === 'place' ? { id: 'topk_idx', mode: 'sweep', row: 5, frac: pu, axis: 'row' } : empty('topk_idx');
+          fTi = ph === 'place' ? { id: 'topk_idx', mode: 'sweep', row: j, frac: pu, axis: 'row' } : empty('topk_idx');
         } else if (beatIdx === 3) {
           [ph, pu] = split3(f, 'mul', 'sum', 'place', 0.35, 0.7);
+          j = ph === 'place' ? sampledSweepWord(pu, false) : 5;
           fRl = full('router_logits');
           fTi = full('topk_idx');
-          fTp = ph === 'place' ? { id: 'topk_prob', mode: 'sweep', row: 5, frac: pu, axis: 'row' } : empty('topk_prob');
+          fTp = ph === 'place' ? { id: 'topk_prob', mode: 'sweep', row: j, frac: pu, axis: 'row' } : empty('topk_prob');
         } else if (beatIdx === 4) {
           [ph, pu] = split3(f, 'pull', 'mul', 'sum', 0.3, 0.68);
-          kPick = sweepIdx(f, 8);
+          kPick = 0; // Complete pull -> mul -> sum on Top-1 expert before sweeping remaining experts
           fRl = full('router_logits');
           fTi = full('topk_idx');
           fTp = full('topk_prob');
         } else if (beatIdx === 5) {
           [ph, pu] = split2(f, 'place', 'sweep', 0.32);
-          kPick = ph === 'sweep' ? sweepIdx(pu, 8) : 0;
+          kPick = ph === 'sweep' ? MOE_SWEEP_PICKS[sweepIdx(pu, MOE_SWEEP_PICKS.length)] : 0;
           fRl = full('router_logits');
           fTi = full('topk_idx');
           fTp = full('topk_prob');
-          fGu = ph === 'place'
-            ? { id: 'moe_gu', mode: 'single', row: 5, head: 0, frac: pu, axis: 'row' }
-            : { id: 'moe_gu', mode: 'sweep', row: 5, head: kPick, frac: pu, axis: 'head' };
+          fGu =
+            ph === 'place'
+              ? { id: 'moe_gu', mode: 'single', row: 5, head: 0, frac: pu, axis: 'row' }
+              : { id: 'moe_gu', mode: 'sweep', row: 5, head: kPick, keepHead: 0, keepRow: 5, frac: pu, axis: 'head' };
         } else if (beatIdx === 6) {
           [ph, pu] = split3(f, 'mul', 'sum', 'place', 0.34, 0.66);
-          kPick = ph === 'place' ? sweepIdx(pu, 8) : 0;
+          kPick = ph === 'place' ? MOE_SWEEP_PICKS[sweepIdx(pu, MOE_SWEEP_PICKS.length)] : 0;
           fRl = full('router_logits');
           fTi = full('topk_idx');
           fTp = full('topk_prob');
@@ -948,7 +1055,7 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
           fMh = ph === 'place' ? { id: 'moe_h', mode: 'sweep', row: 5, head: kPick, frac: pu, axis: 'head' } : empty('moe_h');
         } else if (beatIdx === 7) {
           [ph, pu] = split3(f, 'pull', 'mul', 'sum', 0.3, 0.68);
-          kPick = sweepIdx(f, 8);
+          kPick = 0; // Complete pull -> mul -> sum on Top-1 expert before sweeping remaining experts
           fRl = full('router_logits');
           fTi = full('topk_idx');
           fTp = full('topk_prob');
@@ -956,15 +1063,16 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
           fMh = full('moe_h');
         } else if (beatIdx === 8) {
           [ph, pu] = split2(f, 'place', 'sweep', 0.32);
-          kPick = ph === 'sweep' ? sweepIdx(pu, 8) : 0;
+          kPick = ph === 'sweep' ? MOE_SWEEP_PICKS[sweepIdx(pu, MOE_SWEEP_PICKS.length)] : 0;
           fRl = full('router_logits');
           fTi = full('topk_idx');
           fTp = full('topk_prob');
           fGu = full('moe_gu');
           fMh = full('moe_h');
-          fMd = ph === 'place'
-            ? { id: 'moe_down', mode: 'single', col: 5, head: 0, frac: pu }
-            : { id: 'moe_down', mode: 'sweep', col: 5, head: kPick, frac: pu, axis: 'head' };
+          fMd =
+            ph === 'place'
+              ? { id: 'moe_down', mode: 'single', col: 5, head: 0, frac: pu }
+              : { id: 'moe_down', mode: 'sweep', col: 5, head: kPick, keepHead: 0, keepCol: 5, frac: pu, axis: 'head' };
         } else {
           [ph, pu] =
             f < 0.22
@@ -976,7 +1084,7 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
                   : f < 0.82
                     ? ['sweep', (f - 0.62) / 0.2]
                     : ['done', (f - 0.82) / 0.18];
-          j = ph === 'sweep' ? sweepIdx(pu, 6) : 5;
+          j = ph === 'sweep' ? sampledSweepWord(pu, true) : 5;
           fRl = full('router_logits');
           fTi = full('topk_idx');
           fTp = full('topk_prob');
@@ -986,7 +1094,7 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
           fOut = ph === 'place'
             ? { id: 'ffn_out', mode: 'single', col: 5, frac: pu }
             : ph === 'sweep'
-              ? { id: 'ffn_out', mode: 'sweep', col: j, frac: pu }
+              ? { id: 'ffn_out', mode: 'sweep', col: j, keepCol: 5, frac: pu }
               : ph === 'done'
                 ? full('ffn_out')
                 : empty('ffn_out');
@@ -997,6 +1105,13 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
         const xVec = demo.Xffn[j];
         const ready = ansReady(ph, pu);
         const fronts = [fRl, fTi, fTp, fGu, fMh, fMd, fOut];
+        const moeCamKey = beatIdx <= 3 ? 'router' : beatIdx <= 6 ? 'expertsGu' : 'expertsDown';
+        const moeCamFocusIds =
+          beatIdx <= 3
+            ? ['x_ffn', 'W_router', 'router_logits', 'topk_idx', 'topk_prob']
+            : beatIdx <= 6
+              ? ['x_ffn', 'topk_idx', 'W_moe_gu', 'moe_gu', 'moe_h']
+              : ['moe_h', 'W_moe_down', 'moe_down', 'topk_prob', 'ffn_out'];
 
         if (beatIdx <= 1) {
           const rBd = pk.routerBd;
@@ -1005,6 +1120,8 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
             focusWord: j,
             phase: ph,
             phaseU: pu,
+            camKey: moeCamKey,
+            camFocusIds: moeCamFocusIds,
             title: `12 · 路由器打分 (128 专家) · ${wLbl(j)} → 专家 #${pk.id}`,
             wholeHtml: `<i>整块</i>X_ffn <b>[6, 2048]</b> × W_router <b>[2048, 128]</b> → logits <b>[6, 128]</b>`,
             oneHtml: `<i>打分</i>末词特征与 128 个专家路由向量逐维点积，专家 #${pk.id} 得分领先`,
@@ -1038,6 +1155,8 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
             focusWord: j,
             phase: ph,
             phaseU: pu,
+            camKey: moeCamKey,
+            camFocusIds: moeCamFocusIds,
             title: `12 · ${isProb ? 'Top-8 权重重归一 (Σw=1)' : 'FP32 Softmax 选出 Top-8 编号'} · ${wLbl(j)}`,
             wholeHtml: isProb
               ? `<i>整块</i>Top-8 原始概率和 <b>${moeTok.top8RawSum.toFixed(4)}</b> → 逐项相除使 <b>Σw = 1.0000</b>`
@@ -1080,6 +1199,8 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
             focusHead: pk.slab,
             phase: ph,
             phaseU: pu,
+            camKey: moeCamKey,
+            camFocusIds: moeCamFocusIds,
             title: `12 · 激活 8/128 专家 gate|up · 专家 #${pk.id} (槽 ${kPick + 1}/8)`,
             wholeHtml: `<i>整块</i>仅唤醒 <b>8/128</b> 专家 W_moe_gu [2048, 1536] → moe_gu <b>[6, 8, 1536]</b>`,
             oneHtml: `<i>稀疏执行</i>topk_idx 路由至专家 #${pk.id}（单专家 I_moe=768），其余 120 切片休眠`,
@@ -1114,6 +1235,8 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
             focusHead: kPick,
             phase: ph,
             phaseU: pu,
+            camKey: moeCamKey,
+            camFocusIds: moeCamFocusIds,
             title: `12 · 专家内部 SwiGLU · 专家 #${pk.id} (槽 ${kPick + 1}/8)`,
             wholeHtml: `<i>整块</i>moe_gu <b>[6, 8, 1536]</b> 拆为 gate/up 各 768 维 → moe_h <b>[6, 8, 768]</b>`,
             oneHtml: `<i>逐维门控</i>专家 #${pk.id} 计算 SiLU(${sgn(pk.eGate[0], 2)}) × ${sgn(pk.eUp[0], 2)}（无 ±10 截断）`,
@@ -1147,6 +1270,8 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
             focusHead: pk.slab,
             phase: ph,
             phaseU: pu,
+            camKey: moeCamKey,
+            camFocusIds: moeCamFocusIds,
             title: `12 · 专家降维 W_moe_down → moe_down · 专家 #${pk.id} (槽 ${kPick + 1}/8)`,
             wholeHtml: `<i>整块</i>moe_h <b>[6, 8, 768]</b> × W_moe_down <b>[768, 2048]</b> → moe_down <b>[6, 8, 2048]</b>`,
             oneHtml: `<i>独立降维</i>仅使用命中的 8 个专家降维切片，产出 8 份独立的 2048 维候选输出`,
@@ -1182,6 +1307,8 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
           focusWord: j,
           phase: ph,
           phaseU: pu,
+          camKey: moeCamKey,
+          camFocusIds: moeCamFocusIds,
           title: `12 · Top-8 加权归约 Σ w_k·E_k(x) · ${wLbl(j)}`,
           wholeHtml: `<i>整块</i>moe_down <b>[6, 8, 2048]</b> × topk_prob <b>[6, 8]</b> → ffn_out <b>[6, 2048]</b>`,
           oneHtml: `<i>加权合并</i>按重归一权重（Σw=1.0）加权合并 8 份专家输出（0 共享专家，无需额外加法）`,
@@ -1222,26 +1349,35 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
         [ph, pu] = f < 0.22 ? ['pick', f / 0.22] : f < 0.48 ? ['pull', (f - 0.22) / 0.26] : f < 0.78 ? ['mul', (f - 0.48) / 0.3] : ['sum', (f - 0.78) / 0.22];
       } else if (beatIdx === 1) {
         [ph, pu] = split2(f, 'place', 'sweep', 0.34);
-        j = ph === 'sweep' ? sweepIdx(pu, 6) : 5;
-        fG = ph === 'place' ? { id: 'gate_ffn', mode: 'single', row: 5, frac: pu, axis: 'row' } : { id: 'gate_ffn', mode: 'sweep', row: j, frac: pu, axis: 'row' };
+        j = ph === 'sweep' ? sampledSweepWord(pu, true) : 5;
+        fG =
+          ph === 'place'
+            ? { id: 'gate_ffn', mode: 'single', row: 5, frac: pu, axis: 'row' }
+            : { id: 'gate_ffn', mode: 'sweep', row: j, keepRow: 5, frac: pu, axis: 'row' };
       } else if (beatIdx === 2) {
         [ph, pu] = split3(f, 'pull', 'mul', 'sum', 0.3, 0.68);
         fG = full('gate_ffn', 'row');
       } else if (beatIdx === 3) {
         [ph, pu] = split2(f, 'place', 'sweep', 0.34);
-        j = ph === 'sweep' ? sweepIdx(pu, 6) : 5;
+        j = ph === 'sweep' ? sampledSweepWord(pu, true) : 5;
         fG = full('gate_ffn', 'row');
-        fU = ph === 'place' ? { id: 'up_ffn', mode: 'single', row: 5, frac: pu, axis: 'row' } : { id: 'up_ffn', mode: 'sweep', row: j, frac: pu, axis: 'row' };
+        fU =
+          ph === 'place'
+            ? { id: 'up_ffn', mode: 'single', row: 5, frac: pu, axis: 'row' }
+            : { id: 'up_ffn', mode: 'sweep', row: j, keepRow: 5, frac: pu, axis: 'row' };
       } else if (beatIdx === 4) {
         [ph, pu] = split3(f, 'pull', 'mul', 'sum', 0.28, 0.66);
         fG = full('gate_ffn', 'row');
         fU = full('up_ffn', 'row');
       } else if (beatIdx === 5) {
         [ph, pu] = split2(f, 'place', 'sweep', 0.34);
-        j = ph === 'sweep' ? sweepIdx(pu, 6) : 5;
+        j = ph === 'sweep' ? sampledSweepWord(pu, true) : 5;
         fG = full('gate_ffn', 'row');
         fU = full('up_ffn', 'row');
-        fH = ph === 'place' ? { id: 'h_ffn', mode: 'single', row: 5, frac: pu, axis: 'row' } : { id: 'h_ffn', mode: 'sweep', row: j, frac: pu, axis: 'row' };
+        fH =
+          ph === 'place'
+            ? { id: 'h_ffn', mode: 'single', row: 5, frac: pu, axis: 'row' }
+            : { id: 'h_ffn', mode: 'sweep', row: j, keepRow: 5, frac: pu, axis: 'row' };
       } else if (beatIdx === 6) {
         [ph, pu] = split3(f, 'pull', 'mul', 'sum', 0.3, 0.68);
         fG = full('gate_ffn', 'row');
@@ -1249,14 +1385,14 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
         fH = full('h_ffn', 'row');
       } else {
         [ph, pu] = f < 0.32 ? ['place', f / 0.32] : f < 0.8 ? ['sweep', (f - 0.32) / 0.48] : ['done', (f - 0.8) / 0.2];
-        j = ph === 'sweep' ? sweepIdx(pu, 6) : 5;
+        j = ph === 'sweep' ? sampledSweepWord(pu, true) : 5;
         fG = full('gate_ffn', 'row');
         fU = full('up_ffn', 'row');
         fH = full('h_ffn', 'row');
         fO = ph === 'place'
           ? { id: 'ffn_out', mode: 'single', col: 5, frac: pu, axis: 'col' }
           : ph === 'sweep'
-            ? { id: 'ffn_out', mode: 'sweep', col: j, frac: pu, axis: 'col' }
+            ? { id: 'ffn_out', mode: 'sweep', col: j, keepCol: 5, frac: pu, axis: 'col' }
             : full('ffn_out', 'col');
       }
 
@@ -1264,6 +1400,13 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
       const xVec = demo.Xffn[j];
       const ready = ansReady(ph, pu);
       const fronts = [fG, fU, fH, fO];
+      const denseCamKey = beatIdx <= 3 ? 'gateUp' : beatIdx <= 5 ? 'swiglu' : 'down';
+      const denseCamFocusIds =
+        beatIdx <= 3
+          ? ['x_ffn', 'W_gate', 'W_up', 'gate_ffn', 'up_ffn']
+          : beatIdx <= 5
+            ? ['gate_ffn', 'up_ffn', 'h_ffn']
+            : ['h_ffn', 'W_down', 'ffn_out'];
 
       if (beatIdx <= 1 || beatIdx === 2 || beatIdx === 3) {
         const isUp = beatIdx >= 2;
@@ -1276,6 +1419,8 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
           focusWord: j,
           phase: ph,
           phaseU: pu,
+          camKey: denseCamKey,
+          camFocusIds: denseCamFocusIds,
           title: `12 · SwiGLU ${isUp ? '内容升维 W_up' : '门控升维 W_gate'} · ${wLbl(j)}`,
           wholeHtml: `<i>整块</i>X_ffn <b>[6, ${H}]</b> × ${wId} <b>[${H}, ${I}]</b> → ${isUp ? 'up' : 'gate'} <b>[6, ${I}]</b> (3×升维)`,
           oneHtml: `<i>${isUp ? '内容支路' : '门控支路'}</i>X_ffn[${j}] 与 ${wId} 第 0 列逐维点积，产出 12,288 维中间表示`,
@@ -1308,6 +1453,8 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
           focusWord: j,
           phase: ph,
           phaseU: pu,
+          camKey: denseCamKey,
+          camFocusIds: denseCamFocusIds,
           title: `12 · SwiGLU 门控激活 SiLU(gate)⊙up · ${wLbl(j)}`,
           wholeHtml: `<i>整块</i>SiLU(gate) <b>[6, ${I}]</b> ⊙ up <b>[6, ${I}]</b> → h_ffn <b>[6, ${I}]</b>`,
           oneHtml: `<i>逐维门控</i>每维算 gate·σ(gate) 并乘对应 up 通道（标准 SwiGLU 无 ±10 截断）`,
@@ -1340,6 +1487,8 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
         focusWord: j,
         phase: ph,
         phaseU: pu,
+        camKey: denseCamKey,
+        camFocusIds: denseCamFocusIds,
         title: `12 · 降维投影 W_down → ffn_out · ${wLbl(j)}`,
         wholeHtml: `<i>整块</i>h_ffn <b>[6, ${I}]</b> × W_down <b>[${I}, ${H}]</b> → ffn_out <b>[6, ${H}]</b>`,
         oneHtml: `<i>压回隐藏维</i>12,288 维门控特征与 W_down 逐维乘加，映射回残差维度 <b>${H}</b>`,
@@ -1381,8 +1530,8 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
         fResOut = { id: 'residual_out', mode: 'single', col: 5, frac: f };
       } else if (beatIdx === 3) {
         ph = 'sweep';
-        j = sweepIdx(f, 6);
-        fResOut = { id: 'residual_out', mode: 'sweep', col: j, frac: f };
+        j = sampledSweepWord(f, true);
+        fResOut = { id: 'residual_out', mode: 'sweep', col: j, keepCol: 5, frac: f };
       } else {
         ph = 'done';
         fResOut = { id: 'residual_out', mode: 'full' };
@@ -1423,61 +1572,71 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
     }
 
     case 14: {
-      // 5 beats: B0 pick->pull entering L01, B1 sweep early, B2 sweep mid, B3 sweep->place final, B4 done
+      // 5 beats: B0 pick->pull entering L01, B1 sweep early slabs 0..3, B2 sweep mid slabs 4..7,
+      // B3 sweep->place final slabs 8..11 (ending at L35/L47), B4 done.
+      // Every layer index strictly aligns with the 12 folded layer containers from buildStackLayerPlan!
       const numL = spec.numLayers;
-      const numSlabs = 12;
-      const stackIds = Array.from({ length: numSlabs }, (_, i) => (i === 0 ? 'layer_stack' : `layer_stack_${i}`));
+      const stackPlan = buildStackLayerPlan(numL, STACK_SHOWN_SLABS);
+      const numSlabs = stackPlan.length;
       let ph = 'pick';
       let pu = f;
-      let prog = 0;
+      let slabFloat = 0;
       if (beatIdx === 0) {
         [ph, pu] = split2(f, 'pick', 'pull', 0.45);
-        prog = 0.02 * f;
+        slabFloat = 0;
       } else if (beatIdx === 1) {
         ph = 'sweep';
-        prog = 0.02 + f * 0.31;
+        slabFloat = clamp01(f) * 4; // slabs 0..3
       } else if (beatIdx === 2) {
         ph = 'sweep';
-        prog = 0.33 + f * 0.33;
+        slabFloat = 4 + clamp01(f) * 4; // slabs 4..7
       } else if (beatIdx === 3) {
         [ph, pu] = split2(f, 'sweep', 'place', 0.72);
-        prog = 0.66 + f * 0.34;
+        slabFloat = ph === 'sweep' ? 8 + clamp01(pu) * 3 : numSlabs - 1 + clamp01(pu);
       } else {
         ph = 'done';
-        prog = 1;
+        slabFloat = numSlabs;
       }
-      const curL = Math.min(numL - 1, Math.max(0, Math.round(prog * (numL - 1))));
-      const slabFloat = prog * numSlabs;
-      const activeSlab = Math.min(numSlabs - 1, Math.floor(slabFloat));
-      const activeId = stackIds[activeSlab];
-      const front = stackIds.map((sid, idx) => {
-        if (ph === 'done' || idx < activeSlab) return { id: sid, mode: 'full' };
-        if (beatIdx === 0) return { id: sid, mode: 'empty' };
-        if (idx === activeSlab) {
-          const localFrac = clamp01(slabFloat - idx);
-          return { id: sid, mode: 'sweep', frac: Math.max(0.08, localFrac) };
+      const activeSlab = beatIdx === 0 ? 0 : Math.min(numSlabs - 1, Math.floor(slabFloat));
+      const activeSlot = stackPlan[activeSlab];
+      // Quantize displayed layer to each slab's true range end (or L01 at entry) so numbers dwell ~1.1s cleanly
+      const curL = beatIdx === 0 ? activeSlot.layerStart : activeSlot.layerEnd;
+      const verifiedSlab = stackSlabIndexForLayer(curL, numL, STACK_SHOWN_SLABS);
+      const slot = stackPlan[verifiedSlab];
+      const activeId = slot.id;
+      const prevSlot = verifiedSlab > 0 ? stackPlan[verifiedSlab - 1] : null;
+      const front = stackPlan.map((sp, idx) => {
+        if (ph === 'done' || idx < verifiedSlab) return { id: sp.id, mode: 'full' };
+        if (beatIdx === 0) return { id: sp.id, mode: 'empty' };
+        if (idx === verifiedSlab) {
+          const localFrac = ph === 'place' ? Math.max(0.18, pu) : clamp01(slabFloat - idx);
+          return { id: sp.id, mode: 'sweep', frac: Math.max(0.12, localFrac) };
         }
-        return { id: sid, mode: 'empty' };
+        return { id: sp.id, mode: 'empty' };
       });
       const kvLayerKiB = spec.kvBytesPerTokenLayer / 1024;
       const cumKv = Math.round((curL + 1) * kvLayerKiB);
       const totalKv = spec.kvKiBPerTokenTotal;
       const lVec = demo.layerTrail[curL][5];
+      const prevVec = prevSlot ? demo.layerTrail[prevSlot.layerEnd][5] : demo.res2[5];
       const ready = ph !== 'pick' && ph !== 'pull';
       return {
         focusWord: 5,
+        activeStackSlab: verifiedSlab,
         phase: ph,
         phaseU: pu,
-        title: `14 · ${numL} 层全同构堆叠 · 当前 L${String(curL).padStart(2, '0')} / L${numL - 1}`,
-        wholeHtml: `<i>全同构</i>${numL} 层均为 <b>${isMoe ? 'GQA 8:1 + 128选8 MoE (0稠密层)' : 'GQA 4:1 + 稠密 SwiGLU'}</b>，无异构混排`,
-        oneHtml: `<i>逐层精炼</i>L${String(curL).padStart(2, '0')} 末词通道0 = <b>${sgn(lVec[0], 3)}</b>；每层独立权重与 ${kvLayerKiB} KiB/词 KV Cache`,
-        pill: { pre: `L00 → … → L${String(curL).padStart(2, '0')} `, swX: 'resid', mid: ' X[5,0] = ', val: ready ? sgn(lVec[0], 3) : '?' },
+        title: `14 · ${numL} 层同构折叠容器 · 当前 ${slot.rangeText} / ${formatLayerTag(numL - 1)}`,
+        wholeHtml: `<i>全同构层容器</i>每块代表完整单层（<b>${isMoe ? 'GQA 8:1 + 128选8 MoE' : 'GQA 4:1 + SwiGLU'}</b>），非单个张量矩阵`,
+        oneHtml: `<i>逐层精炼</i>${slot.rangeText} 出口末词通道0 = <b>${sgn(lVec[0], 3)}</b>；每层独立权重与 ${kvLayerKiB} KiB/词 KV Cache`,
+        pill: { pre: `L00 → … → ${slot.rangeText} `, swX: 'layer', mid: ' X[5,0] = ', val: ready ? sgn(lVec[0], 3) : '?' },
         stems: {
           w: null,
-          x: { id: 'residual_out', col: 5, valText: sgn(demo.res2[5][0], 3), comp: 'resid' },
-          o: { id: activeId, col: 5, dropText: `L${String(curL).padStart(2, '0')}`, comp: 'resid' },
+          x: prevSlot
+            ? { id: prevSlot.id, valText: sgn(prevVec[0], 3), comp: 'layer' }
+            : { id: 'residual_out', col: 5, valText: sgn(demo.res2[5][0], 3), comp: 'resid' },
+          o: { id: activeId, dropText: slot.rangeText, comp: 'layer' },
         },
-        dims: [['layer_stack', 'cols', `${numL} 层同构堆叠`]],
+        dims: [['layer_stack', 'cols', `${numL - 1} 个同构折叠层 (L01–${formatLayerTag(numL - 1)})`]],
         front,
         weightFocus: [],
         tray: {
@@ -1486,13 +1645,13 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
           curL,
           cumKv,
           totalKv,
-          sumHtml: `已过 <b>${curL + 1}/${numL}</b> 层 · 累计 KV Cache <b>${cumKv} / ${totalKv} KiB/词</b>（6词合计 ${cumKv * 6} KiB）`,
+          sumHtml: `已过 <b>${curL + 1}/${numL}</b> 层（当前容器 <b>${slot.rangeText}</b>）· 累计 KV Cache <b>${cumKv} / ${totalKv} KiB/词</b>`,
         },
       };
     }
 
     case 15: {
-      // 6 beats: B0 pick->pull layer_stack_11 (sqMode, no rms spoiler), B1 rms sum -> scale mul/sum with gamma_final,
+      // 6 beats: B0 pick->pull final layer exit (sqMode, no rms spoiler), B1 rms sum -> scale mul/sum with gamma_final,
       // B2 place->sweep final_norm, B3 pull->mul W_lm_head * final_norm[5], B4 sum->place logits, B5 done
       let isLm = false;
       let sqMode = false;
@@ -1514,8 +1673,11 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
         }
       } else if (beatIdx === 2) {
         [ph, pu] = split2(f, 'place', 'sweep', 0.35);
-        j = ph === 'sweep' ? sweepIdx(pu, 6) : 5;
-        fNorm = ph === 'place' ? { id: 'final_norm', mode: 'single', col: 5, frac: pu } : { id: 'final_norm', mode: 'sweep', col: j, frac: pu };
+        j = ph === 'sweep' ? sampledSweepWord(pu, true) : 5;
+        fNorm =
+          ph === 'place'
+            ? { id: 'final_norm', mode: 'single', col: 5, frac: pu }
+            : { id: 'final_norm', mode: 'sweep', col: j, keepCol: 5, frac: pu };
       } else if (beatIdx === 3) {
         isLm = true;
         [ph, pu] = split2(f, 'pull', 'mul', 0.48);
@@ -1533,6 +1695,7 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
       }
 
       const ready = ansReady(ph, pu);
+      const lastLayerLbl = formatLayerTag(spec.numLayers - 1);
       if (!isLm) {
         const xN = demo.XN[j];
         const fn = demo.finalNorm[j];
@@ -1542,17 +1705,19 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
           focusWord: j,
           phase: ph,
           phaseU: pu,
+          camKey: 'finalNorm',
+          camFocusIds: ['layer_stack_11', 'gamma_final', 'final_norm'],
           title: `15 · 末层 RMSNorm (γ_final) · ${wLbl(j)}`,
-          wholeHtml: `<i>整块</i>末层输出 X_${spec.numLayers} <b>[6, ${H}]</b> 经独立 γ_f 统一最终尺度 → final_norm <b>[6, ${H}]</b>`,
+          wholeHtml: `<i>整块</i>末层 ${lastLayerLbl} 输出 X_${spec.numLayers} <b>[6, ${H}]</b> 经独立 γ_f 统一尺度 → final_norm <b>[6, ${H}]</b>`,
           oneHtml: sqMode
-            ? `<i>先求末层 rms</i>对 layer_stack_11 末词 X_${spec.numLayers}[${j}] 全部 ${H} 维求平方均值 + 10⁻⁶ 再开方`
-            : `<i>最后归一</i>从 layer_stack_11 读取 X_${spec.numLayers}[${j}]，rms_f = <b>${rmsTxt}</b>，逐通道除以 rms_f 并乘 γ_f`,
+            ? `<i>先求末层 rms</i>对末层 ${lastLayerLbl} 出口末词 X_${spec.numLayers}[${j}] 全部 ${H} 维求平方均值 + 10⁻⁶ 再开方`
+            : `<i>最后归一</i>从末层 ${lastLayerLbl} 出口读取 X_${spec.numLayers}[${j}]，rms_f = <b>${rmsTxt}</b>，逐通道 ÷ rms_f × γ_f`,
           pill: sqMode
-            ? { pre: 'rms(X_N', swX: 'resid', mid: ') = √(mean(x²)+ε) = ', val: ready ? rmsTxt : '?' }
-            : { pre: '(X_N ÷ ', swX: 'resid', mid: ` ${rmsTxt}) × `, swW: 'norm', post: ' γ_f = ', val: ready ? outTxt : '?' },
+            ? { pre: 'rms(X_N', swX: 'layer', mid: ') = √(mean(x²)+ε) = ', val: ready ? rmsTxt : '?' }
+            : { pre: '(X_N ÷ ', swX: 'layer', mid: ` ${rmsTxt}) × `, swW: 'norm', post: ' γ_f = ', xFirst: true, val: ready ? outTxt : '?' },
           stems: {
             w: sqMode ? null : { id: 'gamma_final', rowFrac: 0.25, valText: demo.gammaFinal[0].toFixed(3), comp: 'norm' },
-            x: { id: 'layer_stack_11', col: j, valText: sgn(xN[0], 3), comp: 'resid' },
+            x: { id: 'layer_stack_11', valText: sgn(xN[0], 3), comp: 'layer' },
             o: { id: 'final_norm', col: j, dropText: outTxt, comp: 'norm' },
           },
           dims: [['final_norm', 'words', '仅末词「存」送 LM Head']],
@@ -1560,8 +1725,8 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
           weightFocus: sqMode ? [] : [{ id: 'gamma_final', rowFrac: [0.15, 0.35] }],
           tray: {
             kind: 'pairs',
-            compW: sqMode ? 'resid' : 'norm',
-            compX: 'resid',
+            compW: sqMode ? 'layer' : 'norm',
+            compX: 'layer',
             op: sqMode ? '²' : '×',
             singleSq: sqMode,
             rows: sqMode
@@ -1587,6 +1752,8 @@ export function getStepVisual(segN, beatIdx, beatFrac, spec) {
         focusWord: 5,
         phase: ph,
         phaseU: pu,
+        camKey: 'lmHead',
+        camFocusIds: ['final_norm', 'W_lm_head', 'logits'],
         title: `15 · 独立 LM Head (不绑定词表) → 「${top0.token}」`,
         wholeHtml: `<i>整块</i>仅取末词 final_norm[5] <b>[1, ${H}]</b> × W_lm_head <b>[${H}, 151,936]</b> → logits`,
         oneHtml: `<i>独立权重</i>tie_word_embeddings=false（与入口 E 不共享）；候选「${top0.token}」点积领先`,

@@ -457,7 +457,7 @@ export const QWEN_SEGMENTS = [
     part: 'stack',
     shortTitle: '同构堆叠',
     title: '同构深层堆叠（36 层 / 48 层）',
-    comp: 'resid',
+    comp: 'layer',
     focusIds: ['residual_out', 'layer_stack'],
     readIds: ['residual_out'],
     writeIds: ['layer_stack'],
@@ -498,7 +498,7 @@ export const QWEN_SEGMENTS = [
     formula: (m) => `X_norm = RMSNorm(X_${m.numLayers}, γ_f),  logits = X_norm[5] · W_head[${m.hidden}, 151936]  (非绑定)`,
     summary: '从末层输出读取 X_N 并经独立 γ_f 做最终 RMSNorm，仅抽取末词「存」列乘独立输出头 W_head（tie_word_embeddings=false）给 151,936 词打分。',
     beats: [
-      { text: '点亮 final_norm 槽位，从末层出口 layer_stack_11 读取末词隐藏向量 X_N[5] 与增益 γ_f', dur: 3.6 },
+      { text: '点亮 final_norm 槽位，从右侧末层容器出口读取末词隐藏向量 X_N[5] 与增益 γ_f', dur: 3.6 },
       { text: '末层 RMSNorm：对 X_N[5] 求均方根 rms_f，逐维除以 rms_f 并乘 γ_f 统一最终尺度', dur: 4.4 },
       { text: '归一化结果写入 final_norm，并锁定第 6 列末词「存」（前 5 词无需打分预测下一词）', dur: 4.2 },
       { text: '将末词 X_norm[5] [1, H] 与独立权重 W_lm_head [H, 151936] 做逐维点积（与输入词表 E 不共享）', dur: 4.4 },

@@ -127,6 +127,7 @@ p.sub{color:var(--ink-secondary);font-size:12.6px;line-height:1.58;margin:0 0 10
 .mbox[data-comp="dense"],.mbox[data-comp="expert"],.mbox[data-comp="router"]{--dot:var(--ch-weight)}
 .mbox[data-comp="resid"]{--dot:var(--ch-comm)}
 .mbox[data-comp="norm"]{--dot:var(--ink-tertiary)}
+.mbox[data-comp="layer"]{--dot:#52606d}
 .mbox:hover{background:var(--bg-elevated);border-color:var(--ink-secondary);color:var(--ink-primary)}
 .mbox.cur{border-color:var(--signal);background:var(--bg-elevated);color:var(--signal);font-weight:650;box-shadow:0 0 0 1px color-mix(in srgb,var(--signal) 28%,transparent)}
 .mbox.cur::before{background:var(--signal);opacity:1}
@@ -237,7 +238,7 @@ p.sub{color:var(--ink-secondary);font-size:12.6px;line-height:1.58;margin:0 0 10
 .tok-badge i{display:block;font:600 9.2px/1.15 var(--mono);color:var(--ink-tertiary);font-style:normal}
 .tok-badge.active{border-color:var(--signal);border-width:1.5px;background:var(--bg-elevated);color:var(--signal)}
 #stage.inseg>#title,#stage.inseg>#legend,#stage.inseg .l:not(.seg){display:none!important}
-#dotcard{position:absolute;display:none;background:color-mix(in srgb,var(--bg-elevated) 97%,transparent);border:1px solid var(--hairline-strong);border-top:2.5px solid var(--dot-accent,var(--signal));border-radius:8px;padding:9px 13px;z-index:6;box-shadow:0 10px 28px rgba(17,19,21,.10)}
+#dotcard{position:absolute;display:none;background:color-mix(in srgb,var(--bg-elevated) 97%,transparent);border:1px solid var(--hairline-strong);border-top:2.5px solid var(--dot-accent,var(--signal));border-radius:8px;padding:9px 13px;z-index:6;box-shadow:0 10px 28px rgba(17,19,21,.10);overflow-y:auto;scrollbar-width:thin}
 .dot-tag{font:700 12.8px/1.32 var(--sans);color:var(--ink-primary)}
 .dot-shape{font:11.6px/1.46 var(--sans);color:var(--ink-secondary);margin-top:3.5px;padding-left:42px;text-indent:-42px}
 .dot-shape>i{display:inline-block;min-width:38px;padding:0 4px;margin-right:4px;text-indent:0;font-style:normal;font-weight:700;font-size:10px;color:var(--ch-token);background:var(--ch-token-wash);border-radius:3px;text-align:center;line-height:1.4}
@@ -417,7 +418,7 @@ svg text.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
 }
 @media(max-width:920px){
   #stage.inseg>#views{display:none!important}
-  #app:not(.solo){grid-template-columns:1fr;grid-template-rows:minmax(270px,48%) minmax(0,1fr)}
+  #app:not(.solo){grid-template-columns:1fr;grid-template-rows:minmax(340px,56%) minmax(0,1fr)}
   #right{grid-row:1;display:flex;flex-direction:column}
   #right>#stage{flex:1;min-height:0}
   #right>#bar{position:static;left:auto;bottom:auto;transform:none;width:auto;border-radius:0;border-width:1px 0 0;background:var(--bg-sheet);backdrop-filter:none;box-shadow:none;padding:7px 10px 8px}
@@ -427,11 +428,11 @@ svg text.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
   #stage>#title i{font-size:11.5px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
   #stage>#views{position:relative;right:auto;top:auto;margin:6px 8px 0;align-items:flex-start}
   #stage>#views div{justify-content:flex-start}
-  #app:not(.solo) #stage>#title{margin:6px 8px 0;padding:4px 9px;font-size:13.5px}
-  #app:not(.solo) #stage>#title i{display:none}
-  #app:not(.solo) #stage>#views{margin:4px 8px 0;gap:3px}
-  #app:not(.solo) #stage>#views .vbtn{padding:0 7px;font-size:10.8px}
-  #app:not(.solo) #stage>#legend{padding:4px 10px;font-size:10.5px;line-height:1.35;max-height:none}
+  #app:not(.solo) #stage>#title{display:none}
+  #app:not(.solo) #stage>#views{position:absolute;right:8px;top:6px;margin:0;gap:3px;align-items:flex-end}
+  #app:not(.solo) #stage>#views div{justify-content:flex-end}
+  #app:not(.solo) #stage>#views .vbtn{padding:0 7px;height:22px;font-size:10.4px}
+  #app:not(.solo) #stage>#legend{padding:3px 8px;font-size:10px;line-height:1.3;max-height:44px}
 }
 @media(max-width:760px){
   #scroll{padding:12px}
@@ -482,6 +483,7 @@ const QWEN_BASALT_CSS = `
 .qwen-root[data-theme="basalt"] .dotlines path.dl.o{stroke:var(--dot-out,#FF6842)}
 .qwen-root[data-theme="basalt"] #dotarrow-path,.qwen-root[data-theme="basalt"] #dotarrow path{fill:#FF6842;stroke:rgba(15,17,23,.92)}
 .qwen-root[data-theme="basalt"] #legend span[style]{color:var(--ink-secondary)!important}
+.qwen-root[data-theme="basalt"] .mbox[data-comp="layer"]{--dot:#9aa5b1}
 `;
 
 const fmtTime = (sec) => {
@@ -839,10 +841,11 @@ export async function mountQwenExperience(host, opts = {}) {
       if (seg) {
         const sd = segDurs[curSeg - 1] || 1;
         const segElap = Math.max(0, Math.min(sd, elapsed - segStarts[curSeg - 1]));
-        if (timeEl) timeEl.textContent = `${fmtTime(segElap)} / ${fmtTime(sd)}`;
+        const totalBeats = Math.max(1, segBeats.length);
+        if (timeEl) timeEl.textContent = `本段 ${fmtTime(segElap)} / ${fmtTime(sd)} · 拍 ${curBeat + 1}/${totalBeats}`;
         if (progFill) progFill.style.width = `${Math.min(100, (segElap / sd) * 100)}%`;
       } else {
-        if (timeEl) timeEl.textContent = `${fmtTime(elapsed)} / ${fmtTime(totalDuration)}`;
+        if (timeEl) timeEl.textContent = `全片 16 段 · 共 ${fmtTime(totalDuration)}`;
         if (progFill) progFill.style.width = `${Math.min(100, (elapsed / totalDuration) * 100)}%`;
       }
       updateLiveState();
@@ -958,14 +961,23 @@ export async function mountQwenExperience(host, opts = {}) {
         }
         const beatEl = ev.target.closest('.beats li');
         if (beatEl) {
-          pause();
           const n = Number(beatEl.dataset.seg);
           const bi = Number(beatEl.dataset.beat);
           const seg = QWEN_SEGMENTS[n - 1];
           const bs = beatsOf(seg, variant);
           let t = 0;
           for (let i = 0; i < bi; i++) t += bs[i]?.dur || 1;
-          locateInSeg(n, t + 0.02);
+          if (clockRaf) {
+            cancelAnimationFrame(clockRaf);
+            clockRaf = 0;
+          }
+          locateInSeg(n, t);
+          playing = true;
+          lastTs = 0;
+          const playBtn = $id('play');
+          if (playBtn) playBtn.textContent = '⏸ 暂停';
+          updateLiveState();
+          clockRaf = requestAnimationFrame(tick);
         }
       },
       { signal },
@@ -1009,9 +1021,11 @@ export async function mountQwenExperience(host, opts = {}) {
     $id('prev')?.addEventListener(
       'click',
       () => {
-        const n = Math.max(1, (curSeg || 1) - 1);
-        pause();
-        locateInSeg(n, 0);
+        if (curSeg <= 1) {
+          startPlay(1, true);
+          return;
+        }
+        startPlay(curSeg - 1);
       },
       { signal },
     );

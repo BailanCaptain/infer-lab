@@ -6,7 +6,13 @@ import { makeFlowLook } from '../glm-flow/flow-look.js';
 import { makeView } from '../glm-flow/truth-view.js';
 import { layoutQwenLayer, layoutQwenModel, ptWorld, toWorld } from './qwen-layout.js';
 import { QWEN_MODELS, QWEN_SEGMENTS, QWEN_TOKENS, getQwenVariant, segComp } from './qwen-spec.js';
-import { RAW_6X6, getStepVisual } from './qwen-trace.js';
+import { RAW_6X6, SUM_REVEAL_U, getStepVisual } from './qwen-trace.js';
+
+// Dedicated neutral architectural slate tone for folded Transformer layer containers (L01..L35 / L01..L47),
+// strictly distinct from L00's Botanical Moss-Sage green (`dense` = SwiGLU) and Ochre (`expert` = MoE).
+const LAYER_PALETTE = ['#b5bcc4', '#c5cbd3'];
+const LAYER_ACCENT = '#52606d';
+const STAGE_ACCENTS = { ...ACCENTS, layer: LAYER_ACCENT };
 
 const PORCELAIN_CLEAR_HEX = '#F7F6F2';
 const BASALT_CLEAR_HEX = '#0F1117';
@@ -108,6 +114,7 @@ function labelSpecFor(b, mode) {
   if (b.id === 'embed_out') return { x: cx, y: b.y0 - 2.6, z: 0.4, cls: 'b' };
   if (b.id === 'layer_stack') return { x: cx, y: b.y1 + 3.0, z: 0.4, cls: 't' };
   if (b.id === 'layer_stack_11') return { x: cx, y: b.y0 - 2.6, z: 0.4, cls: 'b' };
+  if (b.id.startsWith('layer_stack_')) return { x: b.x1 + 3.0, y: cy, z: 0.4, cls: 'r' };
   if (b.id === 'W_lm_head') return { x: cx, y: b.y0 - 3.0, z: 0.4, cls: 'b' };
   if (b.id === 'gamma_final') return { x: cx, y: b.y1 + 2.4, z: 0.4, cls: 't' };
   if (b.id === 'final_norm' || b.id === 'logits' || b.id === 'probs_next') return { x: b.x1 + 3.4, y: cy, z: 0.4, cls: 'r' };
@@ -176,7 +183,7 @@ export function mountQwenStage({
   const syncResponsiveClasses = () => {
     host.classList.toggle('short', H < 500);
     host.classList.toggle('narrow', W < 700);
-    host.classList.toggle('micro', W < 540);
+    host.classList.toggle('micro', W < 540 || H < 300);
   };
   syncResponsiveClasses();
 
@@ -201,8 +208,24 @@ export function mountQwenStage({
   controls.maxDistance = 1600;
 
   const look = makeFlowLook({ px: dpr, pal: 'user', minPx: 1.5, viewH: H, slabs: 'gap', lines: 'band', prism: true });
+  look.palette.layer = [...LAYER_PALETTE];
   const batchMeshes = look.addBlockBatch(scene, data.blocks);
-  const P = PALETTES.user;
+  // Suppress matrix cell-noise on folded layer containers (`kind: 'layer'`) and apply dedicated slate rim accent
+  const staticTex = batchMeshes[0]?.material?.uniforms?.uStaticTex?.value;
+  if (staticTex?.image?.data) {
+    const sArr = staticTex.image.data;
+    const accRgb = [1, 3, 5].map((k) => Number.parseInt(LAYER_ACCENT.slice(k, k + 2), 16) / 255);
+    for (let bi = 0; bi < data.blocks.length; bi++) {
+      if (data.blocks[bi].kind !== 'layer') continue;
+      const base = bi * 32;
+      sArr[base + 7] = 0; // uNoise = 0 -> smooth architectural container, not a 32x32 matrix checkerboard
+      sArr[base + 12] = accRgb[0];
+      sArr[base + 13] = accRgb[1];
+      sArr[base + 14] = accRgb[2];
+    }
+    staticTex.needsUpdate = true;
+  }
+  const P = { ...PALETTES.user, layer: [...LAYER_PALETTE] };
 
   const arrowMidZ = (a) => {
     const ends = [data.B[a.from], data.B[a.to]].filter(Boolean);
@@ -240,41 +263,70 @@ export function mountQwenStage({
 
   const legendEl = document.createElement('div');
   legendEl.id = 'legend';
-  const legItems = spec.ffnKind === 'moe'
-    ? [['embed', '词表/LM Head'], ['resid', '单路残差'], ['norm', 'RMSNorm/QK-Norm'], ['attn', 'GQA 8:1/RoPE/KV'], ['router', '128选8 Softmax路由'], ['expert', '激活专家(0共享)']]
-    : [['embed', '词表/LM Head'], ['resid', '单路残差'], ['norm', 'RMSNorm/QK-Norm'], ['attn', 'GQA 4:1/RoPE/KV'], ['dense', 'SwiGLU 稠密前馈']];
+  const layerLegendItem =
+    mode !== 'layer' ? [['layer', `同构折叠层 (L01–L${spec.numLayers - 1}，每层含Attn+FFN)`]] : [];
+  const legItems =
+    spec.ffnKind === 'moe'
+      ? [
+          ['embed', '词表/LM Head'],
+          ['resid', '单路残差'],
+          ['norm', 'RMSNorm/QK-Norm'],
+          ['attn', 'GQA 8:1/RoPE/KV'],
+          ['router', '128选8 Softmax路由'],
+          ['expert', '激活专家(0共享)'],
+          ...layerLegendItem,
+        ]
+      : [
+          ['embed', '词表/LM Head'],
+          ['resid', '单路残差'],
+          ['norm', 'RMSNorm/QK-Norm'],
+          ['attn', 'GQA 4:1/RoPE/KV'],
+          ['dense', 'SwiGLU 稠密前馈'],
+          ...layerLegendItem,
+        ];
   legendEl.innerHTML =
-    `<h1>${spec.name}</h1><span class="leg-rule">1 词 1 列 · 同色深浅区分激活与权重 · ⋯ 表示缩绘省略</span>` +
+    `<h1>${spec.name}</h1><span class="leg-rule">1 词 1 列 · 同色深浅区分激活与权重 · 中性灰块为完整同构层容器</span>` +
     legItems.map(([k, n]) => `<span class="k" style="background:linear-gradient(135deg,${P[k][0]} 52%,${P[k][1]} 52%)"></span>${n}`).join('') +
     ` <span style="margin-left:10px;color:var(--ink-secondary,#4E555E)">KV Cache: ${spec.kvKiBPerTokenTotal} KiB/tok (${spec.kvKiBPerTokenTotal} KiB/词)</span>`;
   host.append(legendEl);
 
   const MAJOR_IDS = mode === 'layer'
     ? new Set(['residual_in', 'x_attn', 'Q', 'kv_cache', 'residual_mid', 'h_ffn', 'W_moe_gu', 'residual_out'])
-    : new Set(['token_ids', 'W_embed', 'Q', 'kv_cache', 'h_ffn', 'W_moe_gu', 'layer_stack', 'final_norm', 'W_lm_head', 'probs_next']);
+    : new Set(['token_ids', 'W_embed', 'Q', 'kv_cache', 'h_ffn', 'W_moe_gu', 'layer_stack', 'layer_stack_11', 'final_norm', 'W_lm_head', 'probs_next']);
   const DETAIL_IDS = new Set([
     'token_ids', 'W_embed', 'embed_out', 'residual_in', 'gamma_attn', 'x_attn',
     'W_q', 'Q', 'q_norm', 'Q_norm', 'Q_rope', 'W_k', 'K', 'k_norm', 'K_norm', 'K_rope', 'W_v', 'V',
     'kv_cache', 'attn_scores', 'attn_pv', 'W_o', 'attn_out', 'residual_mid',
     'gamma_ffn', 'x_ffn', 'W_gate', 'W_up', 'gate_ffn', 'up_ffn', 'h_ffn', 'W_down',
     'W_router', 'router_logits', 'topk_idx', 'topk_prob', 'W_moe_gu', 'moe_gu', 'moe_h', 'W_moe_down', 'moe_down',
-    'ffn_out', 'residual_out', 'layer_stack', 'layer_stack_11', 'gamma_final', 'final_norm', 'W_lm_head', 'logits', 'probs_next',
+    'ffn_out', 'residual_out', 'layer_stack', 'layer_stack_11',
+    'gamma_final', 'final_norm', 'W_lm_head', 'logits', 'probs_next',
   ]);
 
   const labelEntries = [];
   const elidedEntries = [];
   for (const b of data.blocks) {
     if (b.elided) {
-      const shortTag = b.elided.includes('151,936') ? '151,936词' : b.elided.includes('24/128') ? '24/128片' : '省略层';
+      const shortTag = b.elided.includes('151,936')
+        ? '151,936词'
+        : b.elided.includes('24/128')
+          ? '24/128片'
+          : b.elided.includes('同构折叠')
+            ? `同构折叠 L02–L${spec.numLayers - 2}`
+            : '省略层';
       const ep = view.V((b.x0 + b.x1) * 0.5, (b.y0 + b.y1) * 0.5, 0.6);
       const eel = view.label(`<span class="elide-pill" title="${b.elided}">⋯ <i>${shortTag}</i></span>`, ep, 'c trunc', true);
       elidedEntries.push({ id: b.id, group: b.group, el: eel });
     }
-    if ((b.id.startsWith('layer_stack_') && b.id !== 'layer_stack_11') || !DETAIL_IDS.has(b.id)) continue;
+    if (!DETAIL_IDS.has(b.id) && !b.id.startsWith('layer_stack_')) continue;
     const sp = labelSpecFor(b, mode);
     const hintHtml = b.dimHint ? `<em class="dim-hint">${b.dimHint}</em>` : '';
-    const el = view.label(`<b>${b.label}</b> <i>${b.shapeText}</i>${hintHtml}`, view.V(sp.x, sp.y, sp.z), sp.cls, true);
-    labelEntries.push({ id: b.id, group: b.group, major: MAJOR_IDS.has(b.id), el });
+    const isMidStack = b.id.startsWith('layer_stack_') && !DETAIL_IDS.has(b.id);
+    const labelHtml = isMidStack
+      ? `<b>${b.label}</b>`
+      : `<b>${b.label}</b> <i>${b.shapeText}</i>${hintHtml}`;
+    const el = view.label(labelHtml, view.V(sp.x, sp.y, sp.z), sp.cls, true);
+    labelEntries.push({ id: b.id, group: b.group, major: MAJOR_IDS.has(b.id), midStack: isMidStack, el });
   }
 
   // 3D pooled overlay meshes: active MoE expert slab highlight frames + exact single-cell landing markers
@@ -310,7 +362,7 @@ export function mountQwenStage({
     return { mesh, edges, fillMat, edgeMat };
   };
   const expertHighlightPool = Array.from({ length: 16 }, () => mkHighlightBox(0.24, 0.94));
-  const singleCellPool = Array.from({ length: 8 }, () => mkHighlightBox(0.92, 0.96));
+  const singleCellPool = Array.from({ length: 16 }, () => mkHighlightBox(0.92, 0.96));
   const hideAll3DHighlights = () => {
     for (const h of expertHighlightPool) h.mesh.visible = false;
     for (const h of singleCellPool) h.mesh.visible = false;
@@ -428,16 +480,37 @@ export function mountQwenStage({
   let firstFrameFired = false;
   let activeCamKey = 'whole';
   let lastSegN = -1;
+  let lastCamSubKey = '';
   let curSegRef = null;
   let curBeatRef = 0;
   let curFracRef = 0;
   let activeFocusBlocks = [];
   let activeKeepSet = null;
+  let activeArrowKeepFn = null;
   let cardState = null;
   let pillState = null;
   let targetState = null;
   let camAnim = null;
   let userMovedCam = false;
+  const lastRouteIdx = new Map();
+  let lastDockPos = { segN: -1, x: 0, y: 0 };
+  const domCache = {
+    tag: null,
+    all: null,
+    one: null,
+    pill: null,
+    cw: 0,
+    ch: 150,
+    pw: 220,
+    ph: 30,
+    trayStructKey: null,
+    trayHtml: null,
+    trayRows: [],
+    trayEllipsis: null,
+    traySum: null,
+    traySumCls: '',
+    traySumHtml: '',
+  };
 
   function applyThemeToScene(themeName) {
     const isBasalt = themeName === 'basalt';
@@ -454,7 +527,9 @@ export function mountQwenStage({
     for (const m of look.meshes || []) {
       if (m?.material?.uniforms?.uPage?.value) m.material.uniforms.uPage.value.copy(uPageVec);
     }
-    if (activeKeepSet) {
+    if (activeArrowKeepFn) {
+      arrowBatch.syncDim(activeArrowKeepFn, pageCol, 0.85);
+    } else if (activeKeepSet) {
       arrowBatch.syncDim((it) => activeKeepSet.has(it.from) && activeKeepSet.has(it.to), pageCol, 0.85);
     } else {
       arrowBatch.syncDim(() => true, pageCol, 0);
@@ -640,7 +715,7 @@ export function mountQwenStage({
     return out;
   }
 
-  function routeBezier(fromPt, toPt, hardBoxes, softBoxes = [], bowSign = 1) {
+  function routeBezier(fromPt, toPt, hardBoxes, softBoxes = [], bowSign = 1, routeKey = null) {
     const dx = toPt[0] - fromPt[0];
     const dy = toPt[1] - fromPt[1];
     if (Math.hypot(dx, dy) < 6) return [fromPt, toPt];
@@ -683,27 +758,42 @@ export function mountQwenStage({
       roundedQuadPts([fromPt, [rightX, fromPt[1]], [rightX, toPt[1]], toPt]),
     ];
 
+    const prevIdx = routeKey ? lastRouteIdx.get(routeKey) : undefined;
     let bestPts = candidates[0];
     let bestPen = Infinity;
-    for (const pts of candidates) {
+    let bestIdx = 0;
+    for (let idx = 0; idx < candidates.length; idx++) {
+      const pts = candidates[idx];
       let pen = 0;
+      let hardHits = 0;
       for (let i = 1; i < pts.length; i++) {
         let p0 = pts[i - 1], p1 = pts[i];
         if (i === 1) p0 = [p0[0] + (p1[0] - p0[0]) * 0.35, p0[1] + (p1[1] - p0[1]) * 0.35];
         if (i === pts.length - 1) p1 = [p0[0] + (p1[0] - p0[0]) * 0.65, p0[1] + (p1[1] - p0[1]) * 0.65];
-        if (p1[0] < 4 || p1[0] > W - 4 || p1[1] < 4 || p1[1] > H - 4) pen += 1e6;
-        for (const hb of hardBoxes) if (segHitsBox(p0, p1, hb)) pen += 1e5;
+        if (p1[0] < 4 || p1[0] > W - 4 || p1[1] < 4 || p1[1] > H - 4) {
+          pen += 1e6;
+          hardHits += 1;
+        }
+        for (const hb of hardBoxes) {
+          if (segHitsBox(p0, p1, hb)) {
+            pen += 1e5;
+            hardHits += 1;
+          }
+        }
         for (const sb of softBoxes) if (segHitsBox(p0, p1, sb)) pen += 200;
       }
       let pathLen = 0;
       for (let i = 1; i < pts.length; i++) pathLen += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
       pen += pathLen * 0.08;
+      // Hysteresis: keep current clean curve choice instead of flipping sides on 1px jitter
+      if (prevIdx === idx && hardHits === 0) pen -= 160;
       if (pen < bestPen) {
         bestPen = pen;
         bestPts = pts;
+        bestIdx = idx;
       }
-      if (pen < 40) break;
     }
+    if (routeKey) lastRouteIdx.set(routeKey, bestIdx);
     return bestPts;
   }
 
@@ -834,7 +924,7 @@ export function mountQwenStage({
     return bb ? Math.max(minPx, Math.min(H - 96, H - bb[1])) : minPx;
   }
 
-  function fitSegmentCamera(blocks, instant = false) {
+  function fitSegmentCamera(blocks, instant = false, dur = 480) {
     if (!blocks || !blocks.length) return;
     const box = {
       x0: Math.min(...blocks.map((b) => b.x0)) - 6,
@@ -857,7 +947,7 @@ export function mountQwenStage({
           ],
           0.84,
         );
-    if (pose) startCamAnim(pose.p, pose.t, 720, instant);
+    if (pose) startCamAnim(pose.p, pose.t, dur, instant);
   }
 
   function hideLensOverlay() {
@@ -888,12 +978,18 @@ export function mountQwenStage({
     for (const tb of tokBadges) tb.style.display = 'none';
   }
 
-  function syncLabelVisibility(keepSet = null) {
+  function syncLabelVisibility(keepSet = null, activeStackId = null) {
     const majorOnly = lastSegN < 0 && activeCamKey === 'whole';
     const groupMatches = (e) =>
       e.group === activeCamKey || (activeCamKey === 'output' && (e.id === 'layer_stack_11' || e.group === 'stack'));
     for (const e of labelEntries) {
-      const show = keepSet ? keepSet.has(e.id) : majorOnly ? e.major : groupMatches(e);
+      let show;
+      if (keepSet) {
+        if (e.midStack) show = e.id === activeStackId;
+        else show = keepSet.has(e.id);
+      } else {
+        show = majorOnly ? e.major : !e.midStack && groupMatches(e);
+      }
       e.el.classList.toggle('seg', Boolean(keepSet && show));
       e.el.classList.toggle('off', !show);
     }
@@ -929,9 +1025,13 @@ export function mountQwenStage({
 
   function showWhole(instant = false) {
     lastSegN = -1;
+    lastCamSubKey = '';
     curSegRef = null;
     activeFocusBlocks = [];
     activeKeepSet = null;
+    activeArrowKeepFn = null;
+    lastRouteIdx.clear();
+    lastDockPos = { segN: -1, x: 0, y: 0 };
     hideAll3DHighlights();
     for (const b of data.blocks) {
       const axis = b.orient === 'row' ? 1 : 0;
@@ -1006,10 +1106,58 @@ export function mountQwenStage({
     }
   }
 
+  function placeBlockCellBox(b, { colStart = 0, colEnd = null, rowStart = 0, rowEnd = null, head = undefined, allHeads = false, fillOp = 0.85, edgeOp = 0.96 }, singleIdxRef) {
+    if (singleIdxRef.i >= singleCellPool.length) return;
+    const xW = b.x1 - b.x0;
+    const yH = b.y1 - b.y0;
+    const divX = Math.max(1, b.div[0]);
+    const divY = Math.max(1, b.div[1]);
+    const c0 = Math.max(0, Math.min(divX, colStart));
+    const c1 = Math.max(c0 + 0.08, Math.min(divX, colEnd ?? divX));
+    const r0 = Math.max(0, Math.min(divY, rowStart));
+    const r1 = Math.max(r0 + 0.08, Math.min(divY, rowEnd ?? divY));
+    const cx0 = b.x0 + (c0 / divX) * xW;
+    const cx1 = b.x0 + (c1 / divX) * xW;
+    const cy1 = b.y1 - (r0 / divY) * yH;
+    const cy0 = b.y1 - (r1 / divY) * yH;
+    const [z0, z1] = !allHeads && head !== undefined ? slabZRange(b, head) : [b.z0, b.z1];
+    const hex = P[b.comp]?.[0] || '#E04F26';
+    placeHighlightBox(
+      singleCellPool[singleIdxRef.i++],
+      (cx0 + cx1) * 0.5,
+      (cy0 + cy1) * 0.5,
+      (z0 + z1) * 0.5,
+      (cx1 - cx0) * 1.02,
+      (cy1 - cy0) * 1.02,
+      (z1 - z0) + 0.14,
+      hex,
+      fillOp,
+      edgeOp,
+    );
+  }
+
   function applyFrontEntry(b, entry, focusCol, singleIdxRef) {
     const axis = b.orient === 'row' ? 1 : 0;
     const modeKind = entry.mode || 'full';
     const frac = clamp01(entry.frac ?? 1);
+    // Preserve already-computed subregions (e.g. Seg 8 Beat 3 keeping Head 0 Row 5 while placing Head 1)
+    if (Array.isArray(entry.preserve)) {
+      for (const pr of entry.preserve) {
+        placeBlockCellBox(
+          b,
+          {
+            colStart: pr.colStart ?? 0,
+            colEnd: (pr.colEnd ?? b.div[0] - 1) + 1,
+            rowStart: pr.row ?? 0,
+            rowEnd: (pr.row ?? b.div[1] - 1) + 1,
+            head: pr.head,
+            fillOp: 0.78,
+            edgeOp: 0.94,
+          },
+          singleIdxRef,
+        );
+      }
+    }
     if (modeKind === 'empty') {
       look.setRecv(b.id, 1);
       look.grow(b.id, 0, 0, axis);
@@ -1018,6 +1166,29 @@ export function mountQwenStage({
     if (modeKind === 'full') {
       look.setRecv(b.id, 0);
       look.grow(b.id, null, 1, axis);
+      return;
+    }
+    if (modeKind === 'causal') {
+      // Lower-triangle causal mask staircase (rows 0..maxRow, cols 0..ri): upper triangle j>i stays visibly empty/masked!
+      look.setRecv(b.id, entry.allHeads ? 0 : 1);
+      look.grow(b.id, 0, 0, axis);
+      const maxRow = Math.max(0, Math.min(b.div[1] - 1, entry.maxRow ?? 5));
+      for (let ri = 0; ri <= maxRow; ri++) {
+        placeBlockCellBox(
+          b,
+          {
+            colStart: 0,
+            colEnd: ri + 1,
+            rowStart: ri,
+            rowEnd: ri + 1,
+            head: entry.head ?? 0,
+            allHeads: Boolean(entry.allHeads),
+            fillOp: ri === maxRow && !entry.allHeads ? 0.9 : 0.76,
+            edgeOp: 0.96,
+          },
+          singleIdxRef,
+        );
+      }
       return;
     }
     if (modeKind === 'single') {
@@ -1075,29 +1246,22 @@ export function mountQwenStage({
     if (modeKind === 'prefix' && b.div[1] > 1 && entry.row !== undefined && b.orient !== 'row') {
       look.setRecv(b.id, 1);
       look.grow(b.id, 0, 0, axis);
-      if (singleIdxRef.i >= singleCellPool.length) return;
-      const xW = b.x1 - b.x0;
-      const yH = b.y1 - b.y0;
       const rr = Math.max(0, Math.min(b.div[1] - 1, entry.row));
-      const cSpan = Math.min(b.div[0], Math.max(0.15, (entry.col ?? 0) + Math.max(0.15, frac)));
-      const cx0 = b.x0;
-      const cx1 = b.x0 + (cSpan / b.div[0]) * xW;
-      const cy1 = b.y1 - (rr / b.div[1]) * yH;
-      const cy0 = b.y1 - ((rr + 1) / b.div[1]) * yH;
-      const [z0, z1] = slabZRange(b, entry.head ?? 0);
-      const hex = P[b.comp]?.[0] || '#E04F26';
-      placeHighlightBox(
-        singleCellPool[singleIdxRef.i++],
-        (cx0 + cx1) * 0.5,
-        (cy0 + cy1) * 0.5,
-        (z0 + z1) * 0.5,
-        (cx1 - cx0) * 1.02,
-        (cy1 - cy0) * 1.04,
-        (z1 - z0) + 0.14,
-        hex,
-        0.84,
-        0.96,
+      const cSpan = Math.min(b.div[0], Math.max(0.18, (entry.col ?? 0) + 0.85));
+      placeBlockCellBox(
+        b,
+        { colStart: 0, colEnd: cSpan, rowStart: rr, rowEnd: rr + 1, head: entry.head ?? 0, fillOp: 0.84, edgeOp: 0.96 },
+        singleIdxRef,
       );
+      // Keep previously placed cell (e.g. (5,5)) anchored in place until prefix sweep reaches it
+      if (entry.keepCol !== undefined && cSpan < entry.keepCol + 0.95) {
+        const kr = entry.keepRow ?? rr;
+        placeBlockCellBox(
+          b,
+          { colStart: entry.keepCol, colEnd: entry.keepCol + 1, rowStart: kr, rowEnd: kr + 1, head: entry.head ?? 0, fillOp: 0.88, edgeOp: 0.96 },
+          singleIdxRef,
+        );
+      }
       return;
     }
     look.setRecv(b.id, 1);
@@ -1105,10 +1269,33 @@ export function mountQwenStage({
     const isRow = entry.axis === 'row' || (entry.axis !== 'col' && b.orient === 'row');
     const nW = isRow ? Math.max(1, b.div[1]) : Math.max(1, b.div[0]);
     const nS = Math.max(1, b.div[2]);
+    const hasKeepWord = !isRow ? entry.keepCol !== undefined : entry.keepRow !== undefined;
+    // Keep already-landed word 5 (from `place`) solidly anchored so it NEVER vanishes when `sweep` starts!
+    if (modeKind === 'sweep' && frac < 0.98 && hasKeepWord) {
+      if (isRow) {
+        placeBlockCellBox(
+          b,
+          { rowStart: entry.keepRow, rowEnd: entry.keepRow + 1, head: entry.keepHead, allHeads: entry.keepHead === undefined, fillOp: 0.86, edgeOp: 0.96 },
+          singleIdxRef,
+        );
+      } else {
+        placeBlockCellBox(
+          b,
+          { colStart: entry.keepCol, colEnd: entry.keepCol + 1, head: entry.keepHead, allHeads: entry.keepHead === undefined, fillOp: 0.86, edgeOp: 0.96 },
+          singleIdxRef,
+        );
+      }
+    }
     if (entry.axis === 'head' && nS > 1) {
-      const hPos = clamp01(frac) * nS;
+      if (frac >= 0.98) {
+        look.setRecv(b.id, 0);
+        look.grow(b.id, null, 1, axis);
+        return;
+      }
+      const startHead = entry.keepHead === 0 ? 1 : 0;
+      const hPos = startHead + clamp01(frac) * (nS - startHead);
       const hIdx = Math.min(nS - 1, Math.floor(hPos));
-      look.grow(b.id, hIdx, Math.max(0.04, hPos - hIdx), axis);
+      look.grow(b.id, hIdx, Math.max(0.08, hPos - hIdx), axis);
       return;
     }
     if (modeKind === 'prefix') {
@@ -1120,18 +1307,19 @@ export function mountQwenStage({
       look.front(b.id, isRow ? 4 : 5, wIdx, sIdx, Math.max(0.04, chFrac), 0);
       return;
     }
-    // 'sweep': smooth frontier across words 0..nW-1 (and slabs 0..nS-1)
+    // 'sweep': smooth frontier across remaining words (and slabs 0..nS-1) while keeping already-landed word 5 intact
     if (frac <= 0.005) {
       look.grow(b.id, 0, 0, axis);
       return;
     }
-    if (frac >= 0.995) {
+    if (frac >= 0.98) {
       look.setRecv(b.id, 0);
       look.grow(b.id, null, 1, axis);
       return;
     }
-    const wCont = frac * nW;
-    const wIdx = Math.min(nW - 1, Math.floor(wCont));
+    const sweepWords = hasKeepWord && nW > 1 ? nW - 1 : nW;
+    const wCont = frac * sweepWords;
+    const wIdx = Math.min(sweepWords - 1, Math.floor(wCont));
     const wRem = wCont - wIdx;
     const sCont = wRem * nS;
     const sIdx = Math.min(nS - 1, Math.floor(sCont));
@@ -1338,7 +1526,7 @@ export function mountQwenStage({
       })
       .join('');
     const ell = t.ellipsis ? `<div class="dc-ellipsis" style="opacity:${(1 - collapse * 0.55).toFixed(2)}">${t.ellipsis}</div>` : '';
-    const sumReady = ph === 'place' || ph === 'sweep' || ph === 'done' || (ph === 'sum' && pu >= 0.42);
+    const sumReady = ph === 'place' || ph === 'sweep' || ph === 'done' || (ph === 'sum' && pu >= SUM_REVEAL_U);
     const sumPendingTxt = ph === 'pick'
       ? `${t.sumLabel || '等待对齐输入'} = <b>?</b>`
       : ph === 'pull'
@@ -1348,16 +1536,115 @@ export function mountQwenStage({
     return `${rowsHtml}${ell}<div class="${sumCls}">${sumReady ? t.sumHtml : sumPendingTxt}</div>`;
   }
 
-  function buildPillHtml(pillSpec) {
+  /** Diff-guarded tray updater: updates `pairs` row opacity/transform in place without 60fps innerHTML teardown. */
+  function syncTrayDom(vis) {
+    const t = vis.tray;
+    if (!t) {
+      if (domCache.trayHtml !== '') {
+        dotTrayEl.innerHTML = '';
+        domCache.trayHtml = '';
+        domCache.trayStructKey = null;
+        return true;
+      }
+      return false;
+    }
+    if (t.kind === 'pairs') {
+      const ph = vis.phase;
+      const pu = clamp01(vis.phaseU ?? 0);
+      const maxR = W < 540 ? 2 : H < 500 ? 3 : t.rows.length;
+      const shownRows = t.rows.slice(0, maxR);
+      const structKey = JSON.stringify([maxR, t.compW, t.compX, t.op, Boolean(t.singleSq), shownRows, t.ellipsis || '']);
+      let resized = false;
+      if (domCache.trayStructKey !== structKey) {
+        dotTrayEl.innerHTML = buildTrayHtml(vis);
+        domCache.trayStructKey = structKey;
+        domCache.trayHtml = null;
+        domCache.trayRows = Array.from(dotTrayEl.querySelectorAll('.dc-row'));
+        domCache.trayEllipsis = dotTrayEl.querySelector('.dc-ellipsis');
+        domCache.traySum = dotTrayEl.querySelector('.dc-sum');
+        domCache.traySumCls = domCache.traySum?.className || '';
+        domCache.traySumHtml = domCache.traySum?.innerHTML || '';
+        resized = true;
+      } else {
+        const collapse = ph === 'sum' ? ease(pu) : 0;
+        for (let idx = 0; idx < shownRows.length; idx++) {
+          const rowEl = domCache.trayRows[idx];
+          if (!rowEl) continue;
+          const resTxt = shownRows[idx][2];
+          let op = 1, tx = 0, ty = 0, sc = 1, showProd = true, opHi = false;
+          if (ph === 'pick') {
+            op = 0.34; tx = -8; showProd = false;
+          } else if (ph === 'pull') {
+            const st = clamp01((ease(pu) * 1.35 - idx * 0.16) / 0.65);
+            op = 0.36 + 0.64 * st; tx = (1 - st) * -10; showProd = false;
+          } else if (ph === 'mul' || ph === 'op') {
+            const st = clamp01((pu * 1.45 - idx * 0.15) / 0.55);
+            op = 0.72 + 0.28 * st; sc = 0.96 + 0.04 * st; showProd = st > 0.28; opHi = st > 0.12;
+          } else if (ph === 'sum') {
+            op = 1 - collapse * 0.44; ty = collapse * (shownRows.length - idx) * 6.5; sc = 1 - collapse * 0.05; showProd = true;
+          } else {
+            op = 0.92;
+          }
+          rowEl.style.opacity = op.toFixed(2);
+          rowEl.style.transform = `translate(${tx.toFixed(1)}px,${ty.toFixed(1)}px) scale(${sc.toFixed(3)})`;
+          const opEl = rowEl.querySelector('.dc-op');
+          if (opEl) opEl.classList.toggle('hi', opHi);
+          const resEl = rowEl.querySelector('.dc-res');
+          if (resEl) {
+            const wantRes = showProd ? `= ${resTxt}` : '…';
+            if (resEl.textContent !== wantRes) resEl.textContent = wantRes;
+            resEl.classList.toggle('hi', showProd && (ph === 'mul' || ph === 'op' || ph === 'sum'));
+          }
+        }
+        if (domCache.trayEllipsis) {
+          domCache.trayEllipsis.style.opacity = (1 - collapse * 0.55).toFixed(2);
+        }
+        if (domCache.traySum) {
+          const sumReady = ph === 'place' || ph === 'sweep' || ph === 'done' || (ph === 'sum' && pu >= SUM_REVEAL_U);
+          const sumPendingTxt = ph === 'pick'
+            ? `${t.sumLabel || '等待对齐输入'} = <b>?</b>`
+            : ph === 'pull'
+              ? `${t.sumLabel || '送入操作数'} = <b>?</b>`
+              : `${t.sumLabel || '逐通道乘积累加中'} …`;
+          const wantCls = sumReady ? 'dc-sum active' : 'dc-sum pending';
+          const wantHtml = sumReady ? t.sumHtml : sumPendingTxt;
+          if (domCache.traySumCls !== wantCls) {
+            domCache.traySum.className = wantCls;
+            domCache.traySumCls = wantCls;
+          }
+          if (domCache.traySumHtml !== wantHtml) {
+            domCache.traySum.innerHTML = wantHtml;
+            domCache.traySumHtml = wantHtml;
+            resized = true;
+          }
+        }
+      }
+      return resized;
+    }
+    const nextHtml = buildTrayHtml(vis);
+    if (domCache.trayHtml !== nextHtml) {
+      dotTrayEl.innerHTML = nextHtml;
+      domCache.trayHtml = nextHtml;
+      domCache.trayStructKey = null;
+      return true;
+    }
+    return false;
+  }
+
+  function buildPillHtml(pillSpec, wIsData = false) {
     if (!pillSpec) return '';
+    const wShadeIdx = wIsData ? 0 : 1;
     const swW = pillSpec.swW
-      ? `<i class="sw row" style="background:${onCard(P[pillSpec.swW]?.[1] || P.attn[1])}"></i>`
+      ? `<i class="sw row" style="background:${onCard(P[pillSpec.swW]?.[wShadeIdx] || P.attn[wShadeIdx])}"></i>`
       : '';
     const swX = pillSpec.swX
       ? `<i class="sw col" style="background:${onCard(P[pillSpec.swX]?.[0] || P.attn[0])}"></i>`
       : '';
     if (pillSpec.swW && pillSpec.swX && pillSpec.post !== undefined) {
-      const xFirst = pillSpec.pre === '' && (pillSpec.mid.includes('÷') || pillSpec.mid.includes('w_k'));
+      const xFirst =
+        pillSpec.xFirst !== undefined
+          ? Boolean(pillSpec.xFirst)
+          : pillSpec.pre === '' && (pillSpec.mid.includes('÷') || pillSpec.mid.includes('w_k'));
       return xFirst
         ? `${pillSpec.pre}${swX}${pillSpec.mid}${swW}${pillSpec.post}<b>${pillSpec.val}</b>`
         : `${pillSpec.pre}${swW}${pillSpec.mid}${swX}${pillSpec.post}<b>${pillSpec.val}</b>`;
@@ -1396,9 +1683,9 @@ export function mountQwenStage({
         if (writes.has('layer_stack')) writes.add(sid);
       }
     }
-    syncLabelVisibility(keep);
-
     const vis = getStepVisual(seg.n, beatIdx, curFracRef, spec);
+    const activeStackId = seg.n === 14 && vis.stems?.o?.id ? vis.stems.o.id : null;
+    syncLabelVisibility(keep, activeStackId);
     const focusCol = vis.focusWord ?? 5;
     const segBeats = beatsForSeg(seg, variant);
     const nBeats = Math.max(1, segBeats.length);
@@ -1475,8 +1762,16 @@ export function mountQwenStage({
         continue;
       }
       if (!writes.has(b.id)) {
-        look.setRecv(b.id, 0);
-        look.grow(b.id, null, 1, axis);
+        const writeSegN = segOrderByBlock.get(b.id);
+        const isFutureUncomputed = b.kind !== 'weight' && writeSegN !== undefined && writeSegN > seg.n;
+        if (isFutureUncomputed) {
+          // Downstream uncomputed tensor/layer: render as empty architectural receiving slot (never pre-filled!)
+          look.setRecv(b.id, 0);
+          look.grow(b.id, 0, 0, axis);
+        } else {
+          look.setRecv(b.id, 0);
+          look.grow(b.id, null, 1, axis);
+        }
         continue;
       }
       if (seg.n === 14 && data.stackIds.length > 0) {
@@ -1513,17 +1808,40 @@ export function mountQwenStage({
     }
 
     activeKeepSet = keep;
-    arrowBatch.syncDim((it) => keep.has(it.from) && keep.has(it.to), pageCol, 0.82);
+    // Only highlight 3D arrows relevant to the current Beat (avoid cluttering the scene with double arrows)
+    const beatActiveIds = new Set(
+      [vis.stems?.w?.id, vis.stems?.x?.id, vis.stems?.w2?.id, vis.stems?.x2?.id, vis.stems?.o?.id].filter(Boolean),
+    );
+    const seg14Reached =
+      seg.n === 14 && vis.activeStackSlab !== undefined
+        ? new Set(['residual_out', ...data.stackIds.slice(0, vis.activeStackSlab + 1)])
+        : null;
+    activeArrowKeepFn = (it) => {
+      if (seg14Reached) return seg14Reached.has(it.from) && seg14Reached.has(it.to);
+      if (vis.phase === 'done') return keep.has(it.from) && keep.has(it.to);
+      if (beatActiveIds.size >= 2) return beatActiveIds.has(it.from) && beatActiveIds.has(it.to);
+      return keep.has(it.from) && keep.has(it.to);
+    };
+    arrowBatch.syncDim(activeArrowKeepFn, pageCol, 0.84);
 
+    const camSubKey = `${seg.n}:${vis.camKey || 'seg'}`;
     if (segChanged) {
       userMovedCam = false;
-      const camIds = new Set(seg.cameraIds || seg.focusIds);
-      if (camIds.has('topk_prob')) camIds.add('topk_idx');
-      if (variant === '30b-a3b' && seg.n === 12 && data.B.moe_down) camIds.add('moe_down');
-      if (seg.n === 15 && data.B.gamma_final) camIds.add('gamma_final');
-      if (camIds.has('layer_stack')) for (const sid of data.stackIds) camIds.add(sid);
+      lastRouteIdx.clear();
+      lastDockPos = { segN: -1, x: 0, y: 0 };
+    }
+    if (segChanged || (camSubKey !== lastCamSubKey && !userMovedCam)) {
+      lastCamSubKey = camSubKey;
+      const rawCamIds = vis.camFocusIds || seg.cameraIds || seg.focusIds;
+      const camIds = new Set(rawCamIds);
+      if (!vis.camFocusIds) {
+        if (camIds.has('topk_prob')) camIds.add('topk_idx');
+        if (variant === '30b-a3b' && seg.n === 12 && data.B.moe_down) camIds.add('moe_down');
+        if (seg.n === 15 && data.B.gamma_final) camIds.add('gamma_final');
+        if (camIds.has('layer_stack')) for (const sid of data.stackIds) camIds.add(sid);
+      }
       activeFocusBlocks = data.blocks.filter((b) => camIds.has(b.id));
-      fitSegmentCamera(activeFocusBlocks, instantCam);
+      fitSegmentCamera(activeFocusBlocks, instantCam, segChanged ? 480 : 420);
     }
 
     dirty = true;
@@ -1557,18 +1875,19 @@ export function mountQwenStage({
   }
 
   function renderComputationLens() {
-    hideLensOverlay();
     if (!curSegRef) {
+      hideLensOverlay();
       dotcard.style.display = 'none';
       dotpill.style.display = 'none';
       return;
     }
+    targetState = null;
     const seg = curSegRef;
     const isBasalt = currentTheme === 'basalt';
     const strokeOf = (hex) => (isBasalt ? liftBasalt(hex) : deep(hex));
     const vis = getStepVisual(seg.n, curBeatRef, curFracRef, spec);
     const curComp = segComp(seg, variant);
-    const compAccent = ACCENTS[curComp] || (isBasalt ? '#FF6842' : '#E04F26');
+    const compAccent = STAGE_ACCENTS[curComp] || (isBasalt ? '#FF6842' : '#E04F26');
     const outStroke = isBasalt ? '#FF6842' : deep(compAccent);
     dotcard.style.setProperty('--dot-accent', isBasalt ? liftBasalt(compAccent) : compAccent);
     dotlayer.style.setProperty('--dot-out', outStroke);
@@ -1579,10 +1898,12 @@ export function mountQwenStage({
     }
 
     // 1. Seg 1 floating BPE token badges right above token_ids [6] (evenly spaced so 6 badges never collide!)
+    let showedTokBadges = false;
     if (seg.n === 1 && data.B.token_ids) {
       const tb = data.B.token_ids;
       const [cxTok, topTok, ok] = px3((tb.x0 + tb.x1) * 0.5, tb.y1 + 5.8, 0.3);
       if (ok) {
+        showedTokBadges = true;
         const pitch = Math.min(54, Math.floor((W - 24) / 6));
         const baseX = Math.max(pitch * 3 + 8, Math.min(W - pitch * 3 - 8, cxTok));
         const clampedY = Math.max(28, Math.min(H - 52, topTok - 2));
@@ -1598,28 +1919,72 @@ export function mountQwenStage({
         }
       }
     }
+    if (!showedTokBadges) {
+      for (const tb of tokBadges) tb.style.display = 'none';
+    }
 
-    // 2. Populate concise header + visual compute tray + swatch formula pill
+    // 2. Diff-guarded header + visual compute tray + swatch formula pill (eliminates 60fps innerHTML teardown & reflow)
     const cw = cardWidthOf();
-    dotTagEl.textContent = vis.title;
-    dotAllEl.innerHTML = vis.wholeHtml;
-    dotOneEl.innerHTML = vis.oneHtml;
-    dotTrayEl.innerHTML = buildTrayHtml(vis);
-    dotcard.style.width = `${cw}px`;
-    dotcard.style.display = 'block';
+    const wIsData = Boolean(vis.stems?.w?.id && data.B[vis.stems.w.id]?.kind === 'data');
+    const w2IsData = Boolean(vis.stems?.w2?.id && data.B[vis.stems.w2.id]?.kind === 'data');
+    let cardDirty = cw !== domCache.cw || dotcard.style.display !== 'block';
+    if (domCache.tag !== vis.title) {
+      dotTagEl.textContent = vis.title;
+      domCache.tag = vis.title;
+      cardDirty = true;
+    }
+    if (domCache.all !== vis.wholeHtml) {
+      dotAllEl.innerHTML = vis.wholeHtml;
+      domCache.all = vis.wholeHtml;
+      cardDirty = true;
+    }
+    if (domCache.one !== vis.oneHtml) {
+      dotOneEl.innerHTML = vis.oneHtml;
+      domCache.one = vis.oneHtml;
+      cardDirty = true;
+    }
+    if (syncTrayDom(vis)) {
+      cardDirty = true;
+    }
+    if (cw !== domCache.cw) {
+      dotcard.style.width = `${cw}px`;
+      dotpill.style.maxWidth = `${cw}px`;
+      dotFormulaEl.style.whiteSpace = W < 540 ? 'normal' : 'nowrap';
+      domCache.cw = cw;
+    }
+    if (dotcard.style.display !== 'block') dotcard.style.display = 'block';
 
-    dotFormulaEl.innerHTML = buildPillHtml(vis.pill);
-    dotpill.style.maxWidth = `${cw}px`;
-    dotFormulaEl.style.whiteSpace = W < 540 ? 'normal' : 'nowrap';
-    dotpill.style.display = 'block';
+    const nextPillHtml = buildPillHtml(vis.pill, wIsData);
+    let pillDirty = cw !== domCache.cw || dotpill.style.display !== 'block';
+    if (domCache.pill !== nextPillHtml) {
+      dotFormulaEl.innerHTML = nextPillHtml;
+      domCache.pill = nextPillHtml;
+      pillDirty = true;
+    }
+    if (dotpill.style.display !== 'block') dotpill.style.display = 'block';
 
-    const ch = dotcard.offsetHeight || 150;
-    const pw = Math.min(cw, dotpill.offsetWidth || 220);
-    const ph = dotpill.offsetHeight || 30;
+    const edge = W < 540 ? 8 : 12;
     const pillGap = W < 540 ? 4 : 6;
+    const botSafe = barSafeBottom(edge);
+    const botBound = Math.max(edge + 64, H - botSafe);
+
+    if (pillDirty || cardDirty) {
+      domCache.pw = Math.min(cw, dotpill.offsetWidth || 220);
+      domCache.ph = dotpill.offsetHeight || 30;
+    }
+    const pw = Math.min(cw, domCache.pw);
+    const ph = domCache.ph;
+    const maxCardH = Math.max(76, botBound - edge - ph - pillGap - 4);
+    if (domCache.maxCardH !== maxCardH) {
+      dotcard.style.maxHeight = `${maxCardH}px`;
+      domCache.maxCardH = maxCardH;
+      cardDirty = true;
+    }
+    if (cardDirty) domCache.ch = Math.min(maxCardH, dotcard.offsetHeight || 150);
+    const ch = Math.min(maxCardH, domCache.ch);
     const totalH = ch + pillGap + ph;
 
-    // 3. Compute active 3D union screenBox and dock #dotcard + #dotpill with clear stem room & label protection
+    // 3. Compute active 3D union screenBox and dock #dotcard + #dotpill with hysteresis (no 22px grid jitter!)
     const stemBlockIds = [vis.stems?.w?.id, vis.stems?.x?.id, vis.stems?.w2?.id, vis.stems?.x2?.id, vis.stems?.o?.id].filter((id) => id && data.B[id]);
     const activeBlocks = (stemBlockIds.length ? stemBlockIds : seg.focusIds)
       .map((id) => data.B[id])
@@ -1644,13 +2009,10 @@ export function mountQwenStage({
     const anchorBox = actBoxes.length ? unionOf(actBoxes) : [W * 0.15, H * 0.2, W * 0.48, H * 0.72];
     const full3DBox = allKeepBoxes.length ? unionOf(allKeepBoxes) : anchorBox;
 
-    const edge = W < 540 ? 8 : 12;
     const dockGap = W >= 740 ? 64 : W >= 540 ? 44 : 12;
     const hasFab = Boolean(siteMode);
     const fabBox = hasFab ? [W - 76, H - 66, W, H] : null;
     const barRect = barBox();
-    const botSafe = barSafeBottom(edge);
-    const botBound = Math.max(edge + 64, H - botSafe);
     const hr0 = host.getBoundingClientRect();
     let viewsBox = null;
     if (viewsEl && viewsEl.offsetWidth > 0 && viewsEl.offsetHeight > 0) {
@@ -1667,6 +2029,10 @@ export function mountQwenStage({
     const clampY = (y) => Math.max(edge, Math.min(Math.max(edge, botBound - totalH), y));
 
     const cands = [];
+    const hasPrevDock = lastDockPos.segN === seg.n;
+    if (hasPrevDock) {
+      cands.push([clampX(lastDockPos.x), clampY(lastDockPos.y)]);
+    }
     if (W < 540) {
       const bandTop = Math.max(full3DBox[3] + dockGap + ph + pillGap, botBound - ch);
       cands.push([clampX(acx - cw * 0.5), Math.max(edge + ph + pillGap, Math.min(botBound - ch, bandTop))]);
@@ -1704,12 +2070,18 @@ export function mountQwenStage({
       const gStem = actBoxes.length ? Math.min(...actBoxes.map((b) => rectGap(cBox, b))) : gKeep;
       const shortStemPen = gStem < 56 ? (56 - gStem) * 42 : 0;
       const distPen = gKeep < 16 ? (16 - gKeep) * 210 : gKeep <= 104 ? Math.abs(gKeep - dockGap) * 4 : 6000 + (gKeep - 104) * 300;
-      const score = hit3D * 600 + (hitFab + hitBar + hitViews) * 1e6 + hitLbl * 2400 + distPen + shortStemPen + Math.min(200, gStem) * 0.9 + Math.abs(cy0 + ch * 0.5 - acy) * 0.25;
+      const moveDist = hasPrevDock ? Math.hypot(cx0 - lastDockPos.x, cy0 - lastDockPos.y) : 0;
+      const stickBonus =
+        hasPrevDock && hit3D === 0 && hitFab + hitBar + hitViews === 0
+          ? (moveDist < 2 ? -180 : moveDist * 0.45)
+          : 0;
+      const score = hit3D * 600 + (hitFab + hitBar + hitViews) * 1e6 + hitLbl * 2400 + distPen + shortStemPen + Math.min(200, gStem) * 0.9 + Math.abs(cy0 + ch * 0.5 - acy) * 0.25 + stickBonus;
       if (!best || score < best.score) best = { x: cx0, y: cy0, score };
     }
 
     const cardX = Math.round(best.x);
     const cardY = Math.round(best.y);
+    lastDockPos = { segN: seg.n, x: cardX, y: cardY };
     dotcard.style.left = `${cardX}px`;
     dotcard.style.top = `${cardY}px`;
     dotcard.style.transform = 'none';
@@ -1739,7 +2111,6 @@ export function mountQwenStage({
     view.hideUnderUI(['title', 'legend', 'views', 'dotcard', 'dotpill', 'bar', 'webgl-lost']);
 
     const hr = host.getBoundingClientRect();
-    const pillRect = dotpill.getBoundingClientRect();
     const swRowEl = dotFormulaEl.querySelector('.sw.row');
     const swColEl = dotFormulaEl.querySelector('.sw.col');
     const valBoldEl = dotFormulaEl.querySelector('b');
@@ -1765,18 +2136,23 @@ export function mountQwenStage({
         .filter((l) => l.vis && l.rect)
         .map((l) => [l.rect.left - 3, l.rect.top - 2, l.rect.right + 3, l.rect.bottom + 2]);
     const lineDraw = vis.phase === 'pick' ? Math.max(0.9, ease(vis.phaseU * 2.2)) : 1;
+    const wShadeIdx = wIsData ? 0 : 1;
+    const w2ShadeIdx = w2IsData ? 0 : 1;
 
-    // 4. Curved read stems (lw, lx, lw2, lx2) & output arrow (lo) with perimeter detours around #dotcard + #dotpill
+    // 4. Curved read stems (lw, lx, lw2, lx2) & output arrow (lo) with hysteresis routeKey & in-place updates
     const w3 = slicePoint2D(vis.stems?.w);
     if (w3 && w3[2]) {
-      const wCol = strokeOf(onCard(P[vis.stems.w.comp]?.[1] || P.attn[1]));
+      const wCol = strokeOf(onCard(P[vis.stems.w.comp]?.[wShadeIdx] || P.attn[wShadeIdx]));
       const dockW = pillBorderDock(elemPort(swRowEl, 0.28), w3);
       lw.style.stroke = wCol;
-      syncLine(lw, routeBezier(w3, dockW, stemHard, curLabelBoxes(), 1), lineDraw, 0.95, false);
+      syncLine(lw, routeBezier(w3, dockW, stemHard, curLabelBoxes(), 1, 'lw'), lineDraw, 0.95, false);
       pinW.style.background = wCol;
       pinW.style.display = 'block';
       pinW.style.left = `${Math.round(w3[0])}px`;
       pinW.style.top = `${Math.round(w3[1])}px`;
+    } else {
+      hideLine(lw);
+      pinW.style.display = 'none';
     }
 
     const x3 = slicePoint2D(vis.stems?.x);
@@ -1784,23 +2160,29 @@ export function mountQwenStage({
       const xCol = strokeOf(onCard(P[vis.stems.x.comp]?.[0] || P.attn[0]));
       const dockX = pillBorderDock(elemPort(swColEl, 0.52), x3);
       lx.style.stroke = xCol;
-      syncLine(lx, routeBezier(x3, dockX, stemHard, curLabelBoxes(), -1), lineDraw, 0.95, false);
+      syncLine(lx, routeBezier(x3, dockX, stemHard, curLabelBoxes(), -1, 'lx'), lineDraw, 0.95, false);
       pinX.style.background = xCol;
       pinX.style.display = 'block';
       pinX.style.left = `${Math.round(x3[0])}px`;
       pinX.style.top = `${Math.round(x3[1])}px`;
+    } else {
+      hideLine(lx);
+      pinX.style.display = 'none';
     }
 
     const w23 = slicePoint2D(vis.stems?.w2);
     if (w23 && w23[2]) {
-      const w2Col = strokeOf(onCard(P[vis.stems.w2.comp]?.[1] || P.attn[1]));
+      const w2Col = strokeOf(onCard(P[vis.stems.w2.comp]?.[w2ShadeIdx] || P.attn[w2ShadeIdx]));
       const dockW2 = pillBorderDock(elemPort(swRowEl, 0.36), w23);
       lw2.style.stroke = w2Col;
-      syncLine(lw2, routeBezier(w23, dockW2, stemHard, curLabelBoxes(), 1), lineDraw, 0.9, false);
+      syncLine(lw2, routeBezier(w23, dockW2, stemHard, curLabelBoxes(), 1, 'lw2'), lineDraw, 0.9, false);
       pinW2.style.background = w2Col;
       pinW2.style.display = 'block';
       pinW2.style.left = `${Math.round(w23[0])}px`;
       pinW2.style.top = `${Math.round(w23[1])}px`;
+    } else {
+      hideLine(lw2);
+      pinW2.style.display = 'none';
     }
 
     const x23 = slicePoint2D(vis.stems?.x2);
@@ -1808,11 +2190,14 @@ export function mountQwenStage({
       const x2Col = strokeOf(onCard(P[vis.stems.x2.comp]?.[0] || P.attn[0]));
       const dockX2 = pillBorderDock(elemPort(swColEl, 0.62), x23);
       lx2.style.stroke = x2Col;
-      syncLine(lx2, routeBezier(x23, dockX2, stemHard, curLabelBoxes(), -1), lineDraw, 0.9, false);
+      syncLine(lx2, routeBezier(x23, dockX2, stemHard, curLabelBoxes(), -1, 'lx2'), lineDraw, 0.9, false);
       pinX2.style.background = x2Col;
       pinX2.style.display = 'block';
       pinX2.style.left = `${Math.round(x23[0])}px`;
       pinX2.style.top = `${Math.round(x23[1])}px`;
+    } else {
+      hideLine(lx2);
+      pinX2.style.display = 'none';
     }
 
     const o3 = slicePoint2D(vis.stems?.o);
@@ -1822,14 +2207,19 @@ export function mountQwenStage({
       const oHex = onCard(P[vis.stems.o.comp]?.[0] || compAccent);
       const oStroke = strokeOf(oHex);
       targetCell.style.color = oStroke;
-      targetCell.style.display = 'block';
+      if (targetCell.style.display !== 'block') targetCell.style.display = 'block';
       targetCell.style.left = `${Math.round(o3[0])}px`;
       targetCell.style.top = `${Math.round(o3[1])}px`;
       targetState = [o3[0] - 10, o3[1] - 10, o3[0] + 10, o3[1] + 10];
       if (showOut > 0.04) {
         const dockO = pillBorderDock(elemPort(valBoldEl, 0.82), o3);
-        syncLine(lo, routeBezier(dockO, o3, stemHard, curLabelBoxes(), 1), showOut, 0.96, true);
+        syncLine(lo, routeBezier(dockO, o3, stemHard, curLabelBoxes(), 1, 'lo'), showOut, 0.96, true);
+      } else {
+        hideLine(lo);
       }
+    } else {
+      targetCell.style.display = 'none';
+      hideLine(lo);
     }
 
     // Preserve active .l.seg tensor labels (pill-backed above .dotlines); only hide .trunc pills hit by reticle/stems
@@ -1863,6 +2253,7 @@ export function mountQwenStage({
 
     // 5. Seg 5 explicit V-bypass indicator below V block (seeded into badgeAvoid so runners never touch it)
     const bypassRects = [];
+    let showedBypass = false;
     if (vis.bypassV && data.B.V && W >= 520) {
       const vb = data.B.V;
       const [vx, vy, vok] = px3((vb.x0 + vb.x1) * 0.5, vb.y0 - 2.8, 0.3);
@@ -1871,6 +2262,7 @@ export function mountQwenStage({
         const by = Math.round(Math.min(botBound - 14, vy + 8));
         const bRect = [bx - 42, by - 13, bx + 42, by + 13];
         if (!barRect || overArea(bRect, barRect) === 0) {
+          showedBypass = true;
           bypassPill.style.display = 'block';
           bypassPill.style.left = `${bx}px`;
           bypassPill.style.top = `${by}px`;
@@ -1878,8 +2270,9 @@ export function mountQwenStage({
         }
       }
     }
+    if (!showedBypass) bypassPill.style.display = 'none';
 
-    // 6. Place runner & drop badges with relaxed perpendicular fallback so badges stay visible even on compact stems
+    // 6. Place runner & drop badges monotonically (ZERO `% 1` wrap teleport) with sticky slot hysteresis
     const badgeAvoid = [
       [cardState[0] - 4, cardState[1] - 4, cardState[2] + 4, cardState[3] + 4],
       [pillState[0] - 4, pillState[1] - 4, pillState[2] + 4, pillState[3] + 4],
@@ -1892,56 +2285,73 @@ export function mountQwenStage({
     ];
     const placedBadges = [];
     const placeBadgeOnLine = (badgeEl, line, baseFrac, text, bg, stroke) => {
-      if (!line || line.style.display !== 'block' || line._len < 24 || !text) return;
-      badgeEl.textContent = text;
+      if (!line || line.style.display !== 'block' || line._len < 24 || !text) {
+        badgeEl.style.display = 'none';
+        return;
+      }
+      if (badgeEl.textContent !== text) badgeEl.textContent = text;
       badgeEl.style.background = bg;
       badgeEl.style.borderColor = stroke;
-      badgeEl.style.left = '0px';
-      badgeEl.style.top = '0px';
-      badgeEl.style.display = 'block';
+      if (badgeEl.style.display !== 'block') {
+        badgeEl.style.left = '0px';
+        badgeEl.style.top = '0px';
+        badgeEl.style.display = 'block';
+      }
       const hw = Math.max(16, (badgeEl.offsetWidth || 40) * 0.5 + 3);
       const hh = Math.max(11, (badgeEl.offsetHeight || 19) * 0.5 + 3);
       const baseS = line._len * clamp01(baseFrac);
-      const commitBadge = (bx, by, rBox) => {
-        badgeAvoid.push(rBox);
-        placedBadges.push(rBox);
-        badgeEl.style.left = `${Math.round(bx)}px`;
-        badgeEl.style.top = `${Math.round(by)}px`;
-        return true;
-      };
-      const tryPlace = (bx, by) => {
-        const rBox = [bx - hw, by - hh, bx + hw, by + hh];
-        if (rBox[0] < 4 || rBox[2] > W - 4 || rBox[1] < 4 || rBox[3] > botBound) return false;
-        if (badgeAvoid.some((ob) => overArea(rBox, ob) > 0)) return false;
-        return commitBadge(bx, by, rBox);
-      };
-      for (const ds of [0, -14, 14, -28, 28, -42, 42]) {
-        const s = Math.max(4, Math.min(line._len - 4, baseS + ds));
-        const [bx, by] = pointAtLen(line, s);
-        if (tryPlace(bx, by)) return;
-      }
-      // Perpendicular fallback around midpoint so runners never vanish on short stems
       const sMid = Math.max(4, Math.min(line._len - 4, baseS));
       const pA = pointAtLen(line, Math.max(0, sMid - 4));
       const pB = pointAtLen(line, Math.min(line._len, sMid + 4));
       const dx = pB[0] - pA[0], dy = pB[1] - pA[1];
       const mag = Math.hypot(dx, dy) || 1;
       const nx = -dy / mag, ny = dx / mag;
-      const [mx, my] = pointAtLen(line, sMid);
-      for (const off of [16, -16, 26, -26]) {
-        if (tryPlace(mx + nx * off, my + ny * off)) return;
-      }
-      // Last-resort pinned near stem while strictly avoiding card, pill, bar, and previously placed badges
-      const hardOnly = [cardState, pillState, ...(barRect ? [barRect] : []), ...placedBadges];
-      for (const ds of [0, -22, 22, -40, 40]) {
+
+      const commitBadge = (bx, by, rBox, slot) => {
+        badgeAvoid.push(rBox);
+        placedBadges.push(rBox);
+        badgeEl._lastSlot = slot;
+        badgeEl.style.left = `${Math.round(bx)}px`;
+        badgeEl.style.top = `${Math.round(by)}px`;
+        return true;
+      };
+      const evalSlot = (ds, off, avoidList) => {
         const s = Math.max(4, Math.min(line._len - 4, baseS + ds));
         const [sx, sy] = pointAtLen(line, s);
+        const bx = sx + nx * off;
+        const by = sy + ny * off;
+        const rBox = [bx - hw, by - hh, bx + hw, by + hh];
+        if (rBox[0] < 4 || rBox[2] > W - 4 || rBox[1] < 4 || rBox[3] > botBound) return false;
+        if (avoidList.some((ob) => overArea(rBox, ob) > 0)) return false;
+        return commitBadge(bx, by, rBox, [ds, off]);
+      };
+
+      // Sticky slot hysteresis: reuse previous frame's clean offset before searching discrete steps
+      if (Array.isArray(badgeEl._lastSlot) && evalSlot(badgeEl._lastSlot[0], badgeEl._lastSlot[1], badgeAvoid)) {
+        return;
+      }
+      for (const ds of [0, -14, 14, -28, 28, -42, 42]) {
+        if (evalSlot(ds, 0, badgeAvoid)) return;
+      }
+      for (const off of [16, -16, 26, -26, 38, -38]) {
+        if (evalSlot(0, off, badgeAvoid)) return;
+      }
+      const hardAndSegLabels = [cardState, pillState, ...(barRect ? [barRect] : []), ...placedBadges, ...liveDomLabelBoxes];
+      for (const ds of [0, -22, 22, -40, 40]) {
+        for (const off of [20, -20, 36, -36, 52, -52]) {
+          if (evalSlot(ds, off, hardAndSegLabels)) return;
+        }
+      }
+      const hardOnly = [cardState, pillState, ...(barRect ? [barRect] : []), ...placedBadges];
+      for (const ds of [0, -22, 22, -40, 40]) {
         for (const off of [0, 20, -20, 36, -36, 52, -52]) {
+          const s = Math.max(4, Math.min(line._len - 4, baseS + ds));
+          const [sx, sy] = pointAtLen(line, s);
           const bx = Math.max(hw + 4, Math.min(W - hw - 4, sx + nx * off));
           const by = Math.max(hh + 4, Math.min(botBound - hh - 4, sy + ny * off));
           const rBox = [bx - hw, by - hh, bx + hw, by + hh];
           if (!hardOnly.some((ob) => overArea(rBox, ob) > 0)) {
-            commitBadge(bx, by, rBox);
+            commitBadge(bx, by, rBox, [ds, off]);
             return;
           }
         }
@@ -1949,35 +2359,61 @@ export function mountQwenStage({
       badgeEl.style.display = 'none';
     };
 
-    if (vis.phase === 'pull' || vis.phase === 'mul' || vis.phase === 'op' || vis.phase === 'sweep') {
-      const uRun = vis.phase === 'pull' ? ease(vis.phaseU) : (vis.phaseU * 1.4) % 1;
+    const showRunners = vis.phase === 'pull' || vis.phase === 'mul' || vis.phase === 'op' || vis.phase === 'sweep';
+    if (showRunners) {
+      const pullFrac = (delay, steady) =>
+        vis.phase === 'pull'
+          ? 0.16 + ease(clamp01((vis.phaseU - delay) / Math.max(0.2, 1 - delay))) * (steady - 0.16)
+          : steady;
       if (w3 && w3[2]) {
-        const bgW = onCard(P[vis.stems.w.comp]?.[1] || P.attn[1]);
-        placeBadgeOnLine(runW, lw, 0.2 + uRun * 0.6, vis.stems.w.valText, bgW, deep(bgW));
+        const bgW = onCard(P[vis.stems.w.comp]?.[wShadeIdx] || P.attn[wShadeIdx]);
+        placeBadgeOnLine(runW, lw, pullFrac(0, 0.50), vis.stems.w.valText, bgW, deep(bgW));
+      } else {
+        runW.style.display = 'none';
       }
       if (x3 && x3[2]) {
         const bgX = onCard(P[vis.stems.x.comp]?.[0] || P.attn[0]);
-        placeBadgeOnLine(runX, lx, 0.24 + ((uRun + 0.22) % 1) * 0.56, vis.stems.x.valText, bgX, deep(bgX));
+        placeBadgeOnLine(runX, lx, pullFrac(0.1, 0.58), vis.stems.x.valText, bgX, deep(bgX));
+      } else {
+        runX.style.display = 'none';
       }
       if (w23 && w23[2]) {
-        const bgW2 = onCard(P[vis.stems.w2.comp]?.[1] || P.attn[1]);
-        placeBadgeOnLine(runW2, lw2, 0.22 + ((uRun + 0.35) % 1) * 0.56, vis.stems.w2.valText, bgW2, deep(bgW2));
+        const bgW2 = onCard(P[vis.stems.w2.comp]?.[w2ShadeIdx] || P.attn[w2ShadeIdx]);
+        placeBadgeOnLine(runW2, lw2, pullFrac(0.16, 0.44), vis.stems.w2.valText, bgW2, deep(bgW2));
+      } else {
+        runW2.style.display = 'none';
       }
       if (x23 && x23[2]) {
         const bgX2 = onCard(P[vis.stems.x2.comp]?.[0] || P.attn[0]);
-        placeBadgeOnLine(runX2, lx2, 0.26 + ((uRun + 0.48) % 1) * 0.54, vis.stems.x2.valText, bgX2, deep(bgX2));
+        placeBadgeOnLine(runX2, lx2, pullFrac(0.22, 0.64), vis.stems.x2.valText, bgX2, deep(bgX2));
+      } else {
+        runX2.style.display = 'none';
       }
+    } else {
+      runW.style.display = 'none';
+      runX.style.display = 'none';
+      runW2.style.display = 'none';
+      runX2.style.display = 'none';
     }
     if ((vis.phase === 'place' || vis.phase === 'sweep') && o3 && o3[2]) {
       const bgO = onCard(P[vis.stems.o.comp]?.[0] || compAccent);
-      const dFrac = vis.phase === 'place'
-        ? clamp01(0.14 + ease(vis.phaseU) * 0.76)
-        : clamp01(0.16 + ease((vis.phaseU * 6) % 1) * 0.72);
+      const dFrac = vis.phase === 'place' ? clamp01(0.18 + ease(vis.phaseU) * 0.68) : 0.56;
       placeBadgeOnLine(dropCell, lo, dFrac, vis.stems.o.dropText, bgO, deep(bgO));
+    } else {
+      dropCell.style.display = 'none';
     }
 
-    // 7. 6-word column headers above primary 6-col active block (when not Seg 1)
-    const hbId = seg.n === 1 ? null : seg.n === 2 ? 'embed_out' : (seg.writeIds || []).find((id) => data.B[id]?.orient === 'col' && data.B[id]?.div[0] === 6);
+    // 7. 6-word column headers above the current Beat's active 6-col tensor (never stranded on stale or uncomputed blocks)
+    const is6ColBlock = (id) => Boolean(id && data.B[id]?.orient === 'col' && data.B[id]?.div[0] === 6);
+    const hbId =
+      seg.n === 1
+        ? null
+        : [
+            vis.stems?.o?.id,
+            vis.stems?.x?.id,
+            vis.stems?.x2?.id,
+            ...(vis.phase === 'done' ? seg.writeIds || [] : []),
+          ].find(is6ColBlock) || null;
     const hb = hbId ? data.B[hbId] : null;
     const occupied = [...badgeAvoid];
     const lineHitsRect = (rBox) =>
@@ -1985,6 +2421,7 @@ export function mountQwenStage({
         for (let i = 1; i < ln._pts.length; i++) if (segHitsBox(ln._pts[i - 1], ln._pts[i], rBox)) return true;
         return false;
       });
+    for (const node of colWordNodes) node.hidden = true;
     if (hb && W >= 560) {
       const p0 = px3(hb.x0, hb.y1 + 1.8, 0.3);
       const p1 = px3(hb.x1, hb.y1 + 1.8, 0.3);
@@ -2005,6 +2442,10 @@ export function mountQwenStage({
     }
 
     // 8. GLM-style 3D edge dimension brackets (6 个词, 每词 4096 维, 32 头 × 128)
+    for (const d of DIMS) {
+      d.p.style.display = 'none';
+      d.t.style.display = 'none';
+    }
     if (W >= 540 && vis.dims) {
       vis.dims.slice(0, DIMS.length).forEach(([bid, axisKind, txt], idx) => {
         const b = data.B[bid];
@@ -2078,11 +2519,14 @@ export function mountQwenStage({
     let downPos = null;
 
     const formatTensorMeta = (b) => {
-      const roleText = b.id === 'kv_cache'
-        ? '推理 KV 缓存'
-        : b.kind === 'weight'
-          ? '常驻权重张量'
-          : '流动激活张量';
+      const isFoldedLayer = b.kind === 'layer' || b.id.startsWith('layer_stack');
+      const roleText = isFoldedLayer
+        ? '完整同构层容器'
+        : b.id === 'kv_cache'
+          ? '推理 KV 缓存'
+          : b.kind === 'weight'
+            ? '常驻权重张量'
+            : '流动激活张量';
       const shapePart = (b.shapeText || '').split('→').pop() || '';
       const nums = shapePart
         .replace(/,/g, '')
@@ -2090,7 +2534,11 @@ export function mountQwenStage({
         ?.map(Number)
         .filter((n) => Number.isFinite(n) && n > 0) || [];
       let sizeStr = '';
-      if (nums.length > 0 && !b.id.startsWith('layer_stack')) {
+      if (isFoldedLayer) {
+        const lCount = b.layerCount || 1;
+        const kvKiB = Math.round(lCount * (spec.kvBytesPerTokenLayer / 1024));
+        sizeStr = `内含 ${lCount} 个完整层（独立权重 + 合计 ${kvKiB} KiB/词 KV Cache）`;
+      } else if (nums.length > 0) {
         const elems = nums.reduce((a, v) => a * v, 1);
         const isInt = b.id === 'token_ids' || b.id === 'topk_idx';
         const isFp32 = b.id === 'W_router' || b.id === 'router_logits' || b.id === 'topk_prob';

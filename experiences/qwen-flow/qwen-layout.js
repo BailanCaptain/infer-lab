@@ -44,6 +44,9 @@ function mkBlock({
   group = 'layer',
   elided = null,
   dimHint = '',
+  layerStart = null,
+  layerEnd = null,
+  layerCount = null,
 }) {
   return {
     id,
@@ -55,6 +58,9 @@ function mkBlock({
     group,
     elided,
     dimHint,
+    layerStart,
+    layerEnd,
+    layerCount,
     x0,
     x1: x0 + w,
     y0,
@@ -71,6 +77,85 @@ function mkBlock({
       colsUnit: orient === 'col' && shapeText.includes('6, 6') ? 'token' : undefined,
     },
   };
+}
+
+export const STACK_SHOWN_SLABS = 12;
+
+export function formatLayerTag(n) {
+  return `L${String(n).padStart(2, '0')}`;
+}
+
+export function formatLayerRange(start, end) {
+  return start === end ? formatLayerTag(start) : `${formatLayerTag(start)}–${formatLayerTag(end)}`;
+}
+
+/**
+ * Deterministic contiguous partition of homogeneous layers L01..L(numLayers-1) onto `shownSlabs`
+ * folded layer containers: slab 0 is strictly L01, slab N-1 is strictly L(numLayers-1), and the
+ * middle slabs monotonically partition L02..L(numLayers-2) with zero overlap or skipped layers.
+ */
+export function buildStackLayerPlan(numLayers, shownSlabs = STACK_SHOWN_SLABS) {
+  const stackCount = Math.max(1, numLayers - 1);
+  const count = Math.min(stackCount, Math.max(2, shownSlabs));
+  const plan = [];
+  if (count >= stackCount) {
+    for (let i = 0; i < stackCount; i++) {
+      const l = i + 1;
+      plan.push({
+        slabIndex: i,
+        id: i === 0 ? 'layer_stack' : `layer_stack_${i}`,
+        layerStart: l,
+        layerEnd: l,
+        layerCount: 1,
+        rangeText: formatLayerTag(l),
+      });
+    }
+    return plan;
+  }
+  plan.push({
+    slabIndex: 0,
+    id: 'layer_stack',
+    layerStart: 1,
+    layerEnd: 1,
+    layerCount: 1,
+    rangeText: formatLayerTag(1),
+  });
+  const midSlabs = count - 2;
+  const midStart = 2;
+  const midEnd = numLayers - 2;
+  const midCount = midEnd - midStart + 1;
+  for (let k = 0; k < midSlabs; k++) {
+    const layerStart = midStart + Math.floor((k * midCount) / midSlabs);
+    const layerEnd = Math.max(layerStart, midStart + Math.floor(((k + 1) * midCount) / midSlabs) - 1);
+    const slabIndex = k + 1;
+    plan.push({
+      slabIndex,
+      id: `layer_stack_${slabIndex}`,
+      layerStart,
+      layerEnd,
+      layerCount: layerEnd - layerStart + 1,
+      rangeText: formatLayerRange(layerStart, layerEnd),
+    });
+  }
+  const lastL = numLayers - 1;
+  plan.push({
+    slabIndex: count - 1,
+    id: `layer_stack_${count - 1}`,
+    layerStart: lastL,
+    layerEnd: lastL,
+    layerCount: 1,
+    rangeText: formatLayerTag(lastL),
+  });
+  return plan;
+}
+
+export function stackSlabIndexForLayer(layerIdx, numLayers, shownSlabs = STACK_SHOWN_SLABS) {
+  const plan = buildStackLayerPlan(numLayers, shownSlabs);
+  const clamped = Math.max(1, Math.min(numLayers - 1, Math.round(layerIdx)));
+  for (let i = 0; i < plan.length; i++) {
+    if (clamped >= plan[i].layerStart && clamped <= plan[i].layerEnd) return i;
+  }
+  return plan.length - 1;
 }
 
 function headStackDepth(nHeads) {
@@ -1063,39 +1148,54 @@ export function layoutQwenModel(rawVariant = '8b') {
     { comp: 'resid', spine: true },
   );
 
-  // Column 2 (right of L00): Homogeneous stack L01..L(N-1)
+  // Column 2 (right of L00): Folded homogeneous Transformer layer containers L01..L(N-1)
+  // Uses dedicated neutral `comp: 'layer'` + `kind: 'layer'` (NEVER SwiGLU green `dense` or 6×2 `data` matrix grid).
   const stackX = layer.bounds.x1 + 48;
   const stackCount = spec.numLayers - 1;
-  const shownSlabs = Math.min(stackCount, 12);
+  const stackPlan = buildStackLayerPlan(spec.numLayers, STACK_SHOWN_SLABS);
+  const shownSlabs = stackPlan.length;
   const stackGap = 9;
   const slabH = Math.max(9, (layer.bounds.y1 - 40) / shownSlabs - stackGap);
-  const stackComp = spec.ffnKind === 'moe' ? 'expert' : 'dense';
+  const layerArchDesc = spec.ffnKind === 'moe' ? 'GQA 8:1 + 128选8 MoE' : 'GQA 4:1 + SwiGLU';
   const stackBlocks = [];
   for (let i = 0; i < shownSlabs; i++) {
+    const slot = stackPlan[i];
     const sy = 12 + i * (slabH + stackGap);
-    const layerIdx = i < shownSlabs - 1 ? i + 1 : spec.numLayers - 1;
-    const id = i === 0 ? 'layer_stack' : `layer_stack_${i}`;
+    const isFirst = i === 0;
+    const isLast = i === shownSlabs - 1;
+    const isMidElide = i === Math.floor(shownSlabs / 2);
     const sb = add({
-      id,
-      label:
-        i === 0
-          ? `L01..L${spec.numLayers - 1} 同构堆叠 (${stackCount} 层)`
-          : i === shownSlabs - 1
-            ? `末层 L${spec.numLayers - 1} 输出`
-            : `L${String(layerIdx).padStart(2, '0')}`,
-      shapeText: `${spec.numLayers} 层同构 · ${spec.ffnKind === 'moe' ? 'GQA 8:1 + 128选8 MoE' : 'GQA 4:1 + SwiGLU'}`,
-      elided: i === shownSlabs - 2 ? `中间省略至 L${spec.numLayers - 1} ⋯` : null,
-      comp: stackComp,
-      kind: 'data',
-      orient: 'col',
+      id: slot.id,
+      label: isFirst
+        ? `L01–${formatLayerTag(spec.numLayers - 1)} 同构折叠层 (${stackCount} 层)`
+        : isLast
+          ? `末层 ${slot.rangeText} 容器`
+          : `${slot.rangeText} 折叠层 (${slot.layerCount}层)`,
+      shapeText: isLast
+        ? `完整单层 (${layerArchDesc}) → 输出 X_${spec.numLayers}`
+        : `每层完整含 ${layerArchDesc}`,
+      dimHint: isFirst
+        ? `中性层容器（区别于左侧 L00 绿色 SwiGLU）· 每层均含 Attention + FFN`
+        : isLast
+          ? `与 L00 完全同构，出口交接末层 RMSNorm`
+          : `折叠 ${slot.layerCount} 个完整 Transformer 层`,
+      elided: isMidElide
+        ? `⋯ 折叠 L02–${formatLayerTag(spec.numLayers - 2)} (${spec.numLayers - 3} 个同构完整层)`
+        : null,
+      comp: 'layer',
+      kind: 'layer',
+      orient: 'layer',
       group: 'stack',
+      layerStart: slot.layerStart,
+      layerEnd: slot.layerEnd,
+      layerCount: slot.layerCount,
       x0: stackX,
       y0: sy,
       w: 30,
       h: slabH,
       d: DEPTH * 1.35,
-      div: [T, 2, 1],
-      cut: [1, 1, 0],
+      div: [1, 1, 1],
+      cut: [0, 0, 0],
     });
     stackBlocks.push(sb);
     if (i > 0) {
@@ -1244,5 +1344,5 @@ export function layoutQwenModel(rawVariant = '8b') {
     stack: boxOf(worldBlocks.filter((b) => b.group === 'stack')),
     output: boxOf(worldBlocks.filter((b) => b.group === 'output')),
   };
-  return { blocks: worldBlocks, arrows: worldArrows, B: worldB, bounds: worldBounds, groupBoxes, stackIds: stackBlocks.map((b) => b.id), variant, spec };
+  return { blocks: worldBlocks, arrows: worldArrows, B: worldB, bounds: worldBounds, groupBoxes, stackIds: stackBlocks.map((b) => b.id), stackPlan, variant, spec };
 }

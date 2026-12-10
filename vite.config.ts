@@ -1,11 +1,37 @@
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import { wikiReaderPlugin } from "./scripts/wiki/reader-plugin";
+
+/**
+ * 构建期裁剪 @fontsource 与 KaTeX CSS 中冗余的传统 `.woff` / `.ttf` 回退源，仅保留 `.woff2`：
+ * build.target 为 es2022，目标浏览器 100% 原生支持 WOFF2，可立减 ~20 MB 冗余构建产物并压缩 CJK CSS 体积。
+ */
+function stripLegacyFontFallbacksPlugin(): Plugin {
+  return {
+    name: "strip-legacy-font-fallbacks",
+    enforce: "pre",
+    apply: "build",
+    transform(code, id) {
+      const normalized = id.replace(/\\/g, "/");
+      const isTargetFontCss =
+        normalized.endsWith(".css") &&
+        (normalized.includes("/node_modules/@fontsource/") ||
+          normalized.includes("/node_modules/@fontsource-variable/") ||
+          normalized.includes("/node_modules/katex/"));
+      if (!isTargetFontCss || !code.includes("woff2")) return null;
+      const cleaned = code.replace(
+        /(format\(["']woff2["']\))(?:\s*,\s*url\([^)]+\)\s*format\(["'](?:woff|truetype)["']\))+/g,
+        "$1",
+      );
+      return cleaned === code ? null : { code: cleaned, map: null };
+    },
+  };
+}
 
 export default defineConfig({
   base: "./",
-  plugins: [wikiReaderPlugin(), react({ include: /\.(js|jsx|ts|tsx)$/ }), tailwindcss()],
+  plugins: [stripLegacyFontFallbacksPlugin(), wikiReaderPlugin(), react({ include: /\.(js|jsx|ts|tsx)$/ }), tailwindcss()],
   resolve: { alias: { "@": "/src" } },
   // 问答服务在 server/，dev 下经代理走同源，避免 CORS
   server: {

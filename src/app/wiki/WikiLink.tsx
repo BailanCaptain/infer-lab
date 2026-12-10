@@ -3,7 +3,28 @@ import { Link, useInRouterContext } from "react-router";
 import { fragmentId } from "../../content/wiki/anchors";
 import { findByAlias, resolvePageId, rewriteRelativeLink, routePathOf } from "../../content/wiki/index";
 import { pageDisplayTitle } from "../../content/wiki/param-display";
-import { appendFromPageToExperienceRoute } from "../model/qwen-frame";
+
+/**
+ * 为指向 3D 模型/硬件体验页的站内链接补挂 `fromPage` 溯源参数（与 `qwen-frame.ts` 保持语义完全一致，
+ * 避免 `AppShell`/`WikiLink`/`CompiledHastView` 静态引入 `qwen-frame` → `hardwareDeployOverlay` → `sim-*` 799 KB 依赖链）。
+ */
+export function appendFromPageToExperienceRoute(route: string, currentId?: string): string {
+  if (!currentId) return route;
+  const hashIdx = route.indexOf("#");
+  const withoutHash = hashIdx >= 0 ? route.slice(0, hashIdx) : route;
+  const hashPart = hashIdx >= 0 ? route.slice(hashIdx) : "";
+  const queryIdx = withoutHash.indexOf("?");
+  const pathname = queryIdx >= 0 ? withoutHash.slice(0, queryIdx) : withoutHash;
+  const queryPart = queryIdx >= 0 ? withoutHash.slice(queryIdx + 1) : "";
+
+  if (pathname !== "/model" && pathname !== "/hardware") return route;
+  const sp = new URLSearchParams(queryPart);
+  if (sp.has("fromPage")) return route;
+
+  const suffix = `fromPage=${encodeURIComponent(currentId)}`;
+  const nextQuery = queryPart ? `${queryPart}&${suffix}` : suffix;
+  return `${pathname}?${nextQuery}${hashPart}`;
+}
 
 export function expandAncestorDetails(target: Element): void {
   for (let el: Element | null = target; el; el = el.parentElement) {

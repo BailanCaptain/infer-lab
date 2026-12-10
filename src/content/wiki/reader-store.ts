@@ -91,6 +91,7 @@ export function createReaderStore(
       graph: lazy ? (undefined as ReaderGraph | undefined) : extractReaderGraph(snapshot.revision, pages),
       canonicalIdByRouteId,
       evidenceById: new Map<string, ReaderPageEvidence>(),
+      prefetchedPages: new Map<string, ReturnType<typeof readerPageSchema.parse>>(),
       byId: new Map(
         pages
           .filter((p) => texts.has(p.file))
@@ -109,6 +110,7 @@ export function createReaderStore(
     for (const listener of listeners) listener();
   };
   const pending = new Map<string, Promise<void>>();
+  const pendingPrefetch = new Map<string, Promise<ReturnType<typeof readerPageSchema.parse> | undefined>>();
   const pendingEvidence = new Map<string, Promise<ReaderPageEvidence>>();
   let pendingIndex: { revision: string; task: Promise<Index> } | undefined;
   let pendingGraph: { revision: string; task: Promise<ReaderGraph> } | undefined;
@@ -171,52 +173,103 @@ export function createReaderStore(
     warnSkipped(next.skipped);
     notify();
   };
-  const ensurePage = (id: string): Promise<void> => {
+  const commitLoadedPage = (
+    canonicalId: string,
+    revision: string,
+    fallbackFm: RegistryEntry,
+    page: ReturnType<typeof readerPageSchema.parse>,
+  ) => {
+    if (current.state.revision !== revision || current.byId.has(canonicalId)) return;
+    const latestFm = current.state.pages.find((p) => p.id === canonicalId) ?? fallbackFm;
+    if (page.revision !== revision || page.file !== latestFm.file) {
+      throw new Error("正文版本与目录不一致，请刷新知识库。");
+    }
+    const compiled =
+      page.compiled ??
+      (page.packedCompiled !== undefined ? unpackCompiledNode(page.packedCompiled) : undefined);
+    const rawSources = page.rawSources ?? latestFm.rawSources;
+    let hydratedFm: RegistryEntry = {
+      ...latestFm,
+      sources: page.sources ?? latestFm.sources,
+      relations: page.relations ?? latestFm.relations,
+      backlinks: page.backlinks ?? latestFm.backlinks,
+      ...(rawSources !== undefined ? { rawSources } : {}),
+    };
+    if (!hydratedFm.displayTitle && page.text) {
+      const derived = deriveParamDisplayTitle(hydratedFm, page.text);
+      if (derived !== hydratedFm.title) {
+        hydratedFm = { ...hydratedFm, displayTitle: derived };
+      }
+    }
+    const body = page.text ? stripFrontmatter(page.text) : "";
+    current.byId.set(canonicalId, { fm: hydratedFm, body, compiled });
+    current.prefetchedPages.delete(canonicalId);
+    const nextPages = current.state.pages.map((p) => (p.id === canonicalId ? hydratedFm : p));
+    const hasDiagramDiff = page.diagrams.some((d) => current.state.diagrams.get(d.id) !== d.svg);
+    const nextDiagrams = hasDiagramDiff
+      ? new Map([...current.state.diagrams, ...page.diagrams.map((d) => [d.id, d.svg] as const)])
+      : current.state.diagrams;
+    current.state = {
+      ...current.state,
+      pages: nextPages,
+      diagrams: nextDiagrams,
+    };
+    notify();
+  };
+
+  const fetchParsedPage = (
+    canonicalId: string,
+    revision: string,
+    fallbackFm: RegistryEntry,
+  ): Promise<ReturnType<typeof readerPageSchema.parse> | undefined> => {
+    const cached = current.prefetchedPages.get(canonicalId);
+    if (cached) return Promise.resolve(cached);
+    const key = `${revision}/${canonicalId}`;
+    const existing = pendingPrefetch.get(key);
+    if (existing) return existing;
+    const task = loadPage!(canonicalId)
+      .then((input) => {
+        if (current.state.revision !== revision || current.byId.has(canonicalId)) return undefined;
+        const parsed = readerPageSchema.parse(input);
+        const latestFm = current.state.pages.find((p) => p.id === canonicalId) ?? fallbackFm;
+        if (parsed.revision !== revision || parsed.file !== latestFm.file) {
+          throw new Error("正文版本与目录不一致，请刷新知识库。");
+        }
+        current.prefetchedPages.set(canonicalId, parsed);
+        return parsed;
+      })
+      .finally(() => pendingPrefetch.delete(key));
+    pendingPrefetch.set(key, task);
+    return task;
+  };
+
+  const ensurePage = (id: string, opts?: { readonly silent?: boolean }): Promise<void> => {
     const canonicalId = current.canonicalIdByRouteId.get(id);
     if (!canonicalId || current.byId.has(canonicalId) || !loadPage) return Promise.resolve();
     const fm = current.state.pages.find((p) => p.id === canonicalId);
     if (!fm) return Promise.resolve();
     const revision = current.state.revision;
+    if (opts?.silent) {
+      if (current.prefetchedPages.has(canonicalId)) return Promise.resolve();
+      return fetchParsedPage(canonicalId, revision, fm).then(() => {});
+    }
+    const prefetched = current.prefetchedPages.get(canonicalId);
+    if (prefetched) {
+      try {
+        commitLoadedPage(canonicalId, revision, fm, prefetched);
+        return Promise.resolve();
+      } catch (error) {
+        current.prefetchedPages.delete(canonicalId);
+        return Promise.reject(error);
+      }
+    }
     const key = `${revision}/${canonicalId}`;
     const existing = pending.get(key);
     if (existing) return existing;
-    const task = loadPage(canonicalId)
-      .then((input) => {
-        if (current.state.revision !== revision || current.byId.has(canonicalId)) return;
-        const page = readerPageSchema.parse(input);
-        const latestFm = current.state.pages.find((p) => p.id === canonicalId) ?? fm;
-        if (page.revision !== revision || page.file !== latestFm.file)
-          throw new Error("正文版本与目录不一致，请刷新知识库。");
-        const compiled =
-          page.compiled ??
-          (page.packedCompiled !== undefined ? unpackCompiledNode(page.packedCompiled) : undefined);
-        const rawSources = page.rawSources ?? latestFm.rawSources;
-        let hydratedFm: RegistryEntry = {
-          ...latestFm,
-          sources: page.sources ?? latestFm.sources,
-          relations: page.relations ?? latestFm.relations,
-          backlinks: page.backlinks ?? latestFm.backlinks,
-          ...(rawSources !== undefined ? { rawSources } : {}),
-        };
-        if (!hydratedFm.displayTitle && page.text) {
-          const derived = deriveParamDisplayTitle(hydratedFm, page.text);
-          if (derived !== hydratedFm.title) {
-            hydratedFm = { ...hydratedFm, displayTitle: derived };
-          }
-        }
-        const body = page.text ? stripFrontmatter(page.text) : "";
-        current.byId.set(canonicalId, { fm: hydratedFm, body, compiled });
-        const nextPages = current.state.pages.map((p) => (p.id === canonicalId ? hydratedFm : p));
-        const nextDiagrams =
-          page.diagrams.length > 0
-            ? new Map([...current.state.diagrams, ...page.diagrams.map((d) => [d.id, d.svg] as const)])
-            : current.state.diagrams;
-        current.state = {
-          ...current.state,
-          pages: nextPages,
-          diagrams: nextDiagrams,
-        };
-        notify();
+    const task = fetchParsedPage(canonicalId, revision, fm)
+      .then((parsed) => {
+        if (!parsed) return;
+        commitLoadedPage(canonicalId, revision, fm, parsed);
       })
       .finally(() => pending.delete(key));
     pending.set(key, task);

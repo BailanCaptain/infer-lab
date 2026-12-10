@@ -19,7 +19,11 @@ import {
   subscribeBackendAvailability,
   wikiRequest,
 } from "./api";
-import { resolveFallbackEvidencePageId, useOptionalWikiAssistant } from "./assistant-context";
+import {
+  isPureStaticDeployment,
+  resolveFallbackEvidencePageId,
+  useOptionalWikiAssistant,
+} from "./assistant-context";
 import { type ChatState, useChat } from "./chat-controller";
 import type { EvidenceViewController } from "./EvidencePane";
 import { ReaderResizeHandle } from "./ReaderResizeHandle";
@@ -205,9 +209,12 @@ function WikiPanelView({
     }
   }, [loadReviews, onRefresh]);
 
-  // 待审数要挂在入口上，所以面板没打开也要先取一次；浏览器空闲时提前预热问答与证据分片，消除首开闪白
+  // 待审数要挂在入口上，所以本地开发模式下先取一次；纯静态部署跳过必然 404 的 /api/wiki/reviews 探测。
+  // 问答与证据分片延后到首屏 load 后的空闲窗口再预热，避免首屏争抢带宽。
   useEffect(() => {
-    void loadReviews();
+    if (!isPureStaticDeployment()) {
+      void loadReviews();
+    }
     const warmReaderPanes = () => {
       void loadChatPane().catch(() => {});
       void loadEvidencePane().catch(() => {});
@@ -216,12 +223,28 @@ function WikiPanelView({
       requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
       cancelIdleCallback?: (handle: number) => void;
     };
-    if (typeof win.requestIdleCallback === "function") {
-      const idleId = win.requestIdleCallback(warmReaderPanes, { timeout: 600 });
-      return () => win.cancelIdleCallback?.(idleId);
+    let idleId: number | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const scheduleWarm = () => {
+      if (typeof win.requestIdleCallback === "function") {
+        idleId = win.requestIdleCallback(warmReaderPanes, { timeout: 2500 });
+      } else {
+        timer = setTimeout(warmReaderPanes, 1200);
+      }
+    };
+    if (typeof document !== "undefined" && document.readyState !== "complete") {
+      window.addEventListener("load", scheduleWarm, { once: true });
+      return () => {
+        window.removeEventListener("load", scheduleWarm);
+        if (idleId !== undefined) win.cancelIdleCallback?.(idleId);
+        if (timer !== undefined) clearTimeout(timer);
+      };
     }
-    const timer = setTimeout(warmReaderPanes, 140);
-    return () => clearTimeout(timer);
+    scheduleWarm();
+    return () => {
+      if (idleId !== undefined) win.cancelIdleCallback?.(idleId);
+      if (timer !== undefined) clearTimeout(timer);
+    };
   }, [loadReviews]);
   useEffect(() => {
     if (open && tab === "review" && !isBackendUnavailable) void loadReviews();

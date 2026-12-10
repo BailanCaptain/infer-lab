@@ -1,5 +1,7 @@
 import {
   type CSSProperties,
+  type RefObject,
+  useCallback,
   useEffect,
   useId,
   useLayoutEffect,
@@ -11,9 +13,295 @@ import {
 import { createPortal } from "react-dom";
 import { DEFAULT_THEME, getTheme, subscribeTheme } from "../../design/theme";
 import { DiagramPlayer } from "./DiagramPlayer";
-import { allowedAttribute, captionOf, sanitizeDiagram } from "./diagram-sanitize";
+import {
+  allowedAttribute,
+  captionOf,
+  encodeScopeToken,
+  LOCAL_ILLUSTRATION_HREF,
+  sanitizeDiagram,
+} from "./diagram-sanitize";
 import { resolveInteractiveDiagram } from "./interactive-diagrams";
 import { remapHexForObsidian, type SvgPaintRole, syncObsidianSvgDom } from "./svg-obsidian";
+
+export const PLATE_SETTLED_EVENT = "wiki:plate-settled";
+export const MAX_PLATE_AUTO_RETRIES = 2;
+const PLATE_RETRY_DELAYS_MS = [450, 1200] as const;
+
+export type PlateLoadStatus = "loading" | "ok" | "error";
+
+export interface PlateImageBoxPercent {
+  readonly left: number;
+  readonly top: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface SvgPlateImageInfo {
+  readonly href: string;
+  readonly boxPercent: PlateImageBoxPercent | null;
+}
+
+/** 从清洗后的 SVG 中提取同源 PLATE `<image href="./wiki-illustrations/...">` 路径与相对画布百分比框。 */
+export function extractSvgPlateImages(svg: string | null | undefined): SvgPlateImageInfo[] {
+  if (!svg || !/<image\b/i.test(svg)) return [];
+  const openTag = svg.match(/<svg\b[^>]*>/i)?.[0] ?? "";
+  const vbRaw = openTag.match(/\bviewBox=["']([^"']+)["']/i)?.[1];
+  let vb: [number, number, number, number] | null = null;
+  if (vbRaw) {
+    const parts = vbRaw
+      .trim()
+      .split(/[\s,]+/)
+      .map(Number);
+    if (parts.length === 4 && parts.every((n) => Number.isFinite(n)) && parts[2]! > 0 && parts[3]! > 0) {
+      vb = [parts[0]!, parts[1]!, parts[2]!, parts[3]!];
+    }
+  }
+  const results: SvgPlateImageInfo[] = [];
+  const seen = new Set<string>();
+  for (const match of svg.matchAll(/<image\b([^>]*)>/gi)) {
+    const attrs = match[1] ?? "";
+    const href = attrs.match(/\bhref=["']([^"']+)["']/i)?.[1];
+    if (!href || !LOCAL_ILLUSTRATION_HREF.test(href) || seen.has(href)) continue;
+    seen.add(href);
+    let boxPercent: PlateImageBoxPercent | null = null;
+    if (vb) {
+      const readNum = (name: string, fallback: number) => {
+        const raw = attrs.match(new RegExp(`\\b${name}=["'](-?\\d+(?:\\.\\d+)?)["']`, "i"))?.[1];
+        const parsed = raw !== undefined ? Number(raw) : fallback;
+        return Number.isFinite(parsed) ? parsed : fallback;
+      };
+      const ix = readNum("x", vb[0]);
+      const iy = readNum("y", vb[1]);
+      const iw = readNum("width", vb[2]);
+      const ih = readNum("height", vb[3]);
+      if (iw > 0 && ih > 0) {
+        const clamp = (v: number) => Math.max(0, Math.min(100, Number(v.toFixed(2))));
+        boxPercent = {
+          left: clamp(((ix - vb[0]) / vb[2]) * 100),
+          top: clamp(((iy - vb[1]) / vb[3]) * 100),
+          width: clamp((iw / vb[2]) * 100),
+          height: clamp((ih / vb[3]) * 100),
+        };
+      }
+    }
+    results.push({ href, boxPercent });
+  }
+  return results;
+}
+
+/**
+ * 复用已通过白名单清洗的 SVG 文本，仅按确定性前缀把作用域 id / url(#id) 重命名为新作用域，
+ * 避免 Lightbox 打开时再跑一遍 DOMParser + 全树克隆 + XMLSerializer。
+ */
+export function reScopeSanitizedSvg(sanitizedSvg: string, fromScopeRaw: string, toScopeRaw: string): string {
+  const fromPrefix = `wd-${encodeScopeToken(fromScopeRaw)}-`;
+  const toPrefix = `wd-${encodeScopeToken(toScopeRaw)}-`;
+  if (fromPrefix === toPrefix) return sanitizedSvg;
+  return sanitizedSvg
+    .replaceAll(`id="${fromPrefix}`, `id="${toPrefix}`)
+    .replaceAll(`id='${fromPrefix}`, `id='${toPrefix}`)
+    .replaceAll(`url(#${fromPrefix}`, `url(#${toPrefix}`);
+}
+
+const loadedPlateHrefs = new Set<string>();
+const preloadedLinkHrefs = new Set<string>();
+let activePlateLoadCount = 0;
+let plateAnimStyleInjected = false;
+
+function ensurePlateAnimStyle(): void {
+  if (plateAnimStyleInjected || typeof document === "undefined" || !document.head) return;
+  if (document.head.querySelector('style[data-wiki-plate-anim="1"]')) {
+    plateAnimStyleInjected = true;
+    return;
+  }
+  const style = document.createElement("style");
+  style.dataset.wikiPlateAnim = "1";
+  style.textContent =
+    "@keyframes wikiPlateShimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}";
+  document.head.appendChild(style);
+  plateAnimStyleInjected = true;
+}
+
+function injectHighPriorityPreload(href: string): void {
+  if (typeof document === "undefined" || !document.head || preloadedLinkHrefs.has(href)) return;
+  preloadedLinkHrefs.add(href);
+  const link = document.createElement("link");
+  link.rel = "preload";
+  link.as = "image";
+  link.href = href;
+  link.setAttribute("fetchpriority", "high");
+  document.head.appendChild(link);
+}
+
+function beginPlateLoadTrack(): () => void {
+  activePlateLoadCount += 1;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    activePlateLoadCount = Math.max(0, activePlateLoadCount - 1);
+    if (activePlateLoadCount === 0 && typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent(PLATE_SETTLED_EVENT));
+    }
+  };
+}
+
+function withRetryQuery(href: string, retryCount: number, nonce: number): string {
+  if (retryCount <= 0 && nonce <= 0) return href;
+  const sep = href.includes("?") ? "&" : "?";
+  return `${href}${sep}retry=${retryCount}-${nonce}`;
+}
+
+function usePlateImageStatus(
+  plateImages: readonly SvgPlateImageInfo[],
+  hostRef: RefObject<HTMLDivElement | null>,
+): {
+  readonly status: PlateLoadStatus;
+  readonly retryAttempt: number;
+  readonly retry: () => void;
+} {
+  const plateKey = useMemo(() => plateImages.map((item) => item.href).join("|"), [plateImages]);
+  const allKnownLoaded =
+    plateImages.length === 0 ||
+    typeof window === "undefined" ||
+    plateImages.every((item) => loadedPlateHrefs.has(item.href));
+
+  const [status, setStatus] = useState<PlateLoadStatus>(() => (allKnownLoaded ? "ok" : "loading"));
+  const [retryAttempt, setRetryAttempt] = useState(0);
+  const [manualNonce, setManualNonce] = useState(0);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: plateKey captures the exact set of plate hrefs
+  useEffect(() => {
+    if (plateImages.length === 0) {
+      setStatus("ok");
+      return;
+    }
+    if (plateImages.every((item) => loadedPlateHrefs.has(item.href))) {
+      setStatus("ok");
+      return;
+    }
+
+    ensurePlateAnimStyle();
+    setStatus("loading");
+
+    let cancelled = false;
+    let attempt = 0;
+    let retryTimer: number | undefined;
+    const activeImages: HTMLImageElement[] = [];
+    const domCleanups: Array<() => void> = [];
+    const releaseTrack = beginPlateLoadTrack();
+
+    const syncLiveSvgImages = (retryNum: number, nonce: number) => {
+      const host = hostRef.current;
+      if (!host) return;
+      const svgImages = host.querySelectorAll<SVGImageElement>("svg image");
+      for (const el of svgImages) {
+        const origHref = el.dataset.origHref ?? el.getAttribute("href") ?? "";
+        if (!origHref || !LOCAL_ILLUSTRATION_HREF.test(origHref)) continue;
+        if (!el.dataset.origHref) el.dataset.origHref = origHref;
+        const targetHref = withRetryQuery(origHref, retryNum, nonce);
+        if (el.getAttribute("href") !== targetHref) {
+          el.setAttribute("href", targetHref);
+        }
+      }
+    };
+
+    const runAttempt = (currentAttempt: number) => {
+      if (cancelled) return;
+      setRetryAttempt(currentAttempt);
+      if (currentAttempt > 0 || manualNonce > 0) {
+        syncLiveSvgImages(currentAttempt, manualNonce);
+      }
+
+      const pending = new Set(plateImages.map((item) => item.href).filter((h) => !loadedPlateHrefs.has(h)));
+      if (pending.size === 0) {
+        releaseTrack();
+        setStatus("ok");
+        return;
+      }
+
+      let failedThisAttempt = false;
+      const onAssetLoaded = (href: string) => {
+        if (cancelled) return;
+        loadedPlateHrefs.add(href);
+        pending.delete(href);
+        if (pending.size === 0) {
+          releaseTrack();
+          setStatus("ok");
+        }
+      };
+
+      const onAssetFailed = () => {
+        if (cancelled || failedThisAttempt) return;
+        failedThisAttempt = true;
+        if (currentAttempt < MAX_PLATE_AUTO_RETRIES) {
+          const delay = PLATE_RETRY_DELAYS_MS[currentAttempt] ?? 1200;
+          attempt = currentAttempt + 1;
+          retryTimer = window.setTimeout(() => runAttempt(attempt), delay);
+        } else {
+          releaseTrack();
+          setStatus("error");
+        }
+      };
+
+      for (const item of plateImages) {
+        if (loadedPlateHrefs.has(item.href)) continue;
+        const requestHref = withRetryQuery(item.href, currentAttempt, manualNonce);
+        if (currentAttempt === 0 && manualNonce === 0) {
+          injectHighPriorityPreload(item.href);
+        }
+        const img = new window.Image();
+        img.decoding = "async";
+        try {
+          (img as HTMLImageElement & { fetchPriority?: string }).fetchPriority = "high";
+        } catch {
+          // Ignore browsers without fetchPriority property support.
+        }
+        img.onload = () => onAssetLoaded(item.href);
+        img.onerror = onAssetFailed;
+        img.src = requestHref;
+        activeImages.push(img);
+        if (img.complete && img.naturalWidth > 0) {
+          onAssetLoaded(item.href);
+        }
+      }
+
+      // Also hook live SVG <image> elements so browser decode completions reflect immediately.
+      const host = hostRef.current;
+      if (host) {
+        for (const svgImg of host.querySelectorAll<SVGImageElement>("svg image")) {
+          const origHref = svgImg.dataset.origHref ?? svgImg.getAttribute("href") ?? "";
+          if (!origHref || !pending.has(origHref)) continue;
+          const handleSvgLoad = () => onAssetLoaded(origHref);
+          svgImg.addEventListener("load", handleSvgLoad, { once: true });
+          domCleanups.push(() => svgImg.removeEventListener("load", handleSvgLoad));
+        }
+      }
+    };
+
+    runAttempt(0);
+
+    return () => {
+      cancelled = true;
+      if (retryTimer !== undefined) window.clearTimeout(retryTimer);
+      for (const img of activeImages) {
+        img.onload = null;
+        img.onerror = null;
+      }
+      for (const cleanup of domCleanups) cleanup();
+      releaseTrack();
+    };
+  }, [plateKey, manualNonce, hostRef]);
+
+  const retry = useCallback(() => {
+    for (const item of plateImages) loadedPlateHrefs.delete(item.href);
+    setRetryAttempt(0);
+    setStatus("loading");
+    setManualNonce((n) => n + 1);
+  }, [plateImages]);
+
+  return { status, retryAttempt, retry };
+}
 
 export {
   allowedAttribute,
@@ -246,12 +534,14 @@ function DiagramLightbox({
   id,
   caption,
   svg,
+  safeSvg,
   scopeId,
   onClose,
 }: {
   id: string;
   caption: string;
   svg: string;
+  safeSvg?: string | null | undefined;
   scopeId: string;
   onClose: () => void;
 }) {
@@ -261,7 +551,13 @@ function DiagramLightbox({
   const canvasRef = useRef<HTMLDivElement | null>(null);
   const dragStartRef = useRef<{ x: number; y: number; ox: number; oy: number } | null>(null);
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
-  const safeLightbox = useMemo(() => sanitizeDiagram(svg, `${id}::${scopeId}-lb`), [svg, id, scopeId]);
+  const safeLightbox = useMemo(
+    () =>
+      safeSvg
+        ? reScopeSanitizedSvg(safeSvg, `${id}::${scopeId}`, `${id}::${scopeId}-lb`)
+        : sanitizeDiagram(svg, `${id}::${scopeId}-lb`),
+    [safeSvg, svg, id, scopeId],
+  );
   const html = useMemo(() => ({ __html: safeLightbox ?? "" }), [safeLightbox]);
   const theme = useSyncExternalStore(subscribeTheme, getTheme, () => DEFAULT_THEME);
   const isDark = theme === "basalt";
@@ -492,7 +788,8 @@ export function WikiDiagram({
     () => (svg ? sanitizeDiagram(svg, `${id}::${instanceId}`) : null),
     [svg, id, instanceId],
   );
-  const hasRasterPlate = useMemo(() => Boolean(safe && /<image\b/i.test(safe)), [safe]);
+  const plateImages = useMemo(() => extractSvgPlateImages(safe), [safe]);
+  const hasRasterPlate = plateImages.length > 0;
   const interactive = useMemo(
     () => resolveInteractiveDiagram({ id, svg, allowInteractive }),
     [id, svg, allowInteractive],
@@ -503,6 +800,7 @@ export function WikiDiagram({
   const intrinsicWidth = useMemo(() => svgIntrinsicWidth(svg), [svg]);
   const caption = svg ? captionOf(svg) : "";
   const hint = useScrollHint(safe);
+  const plateState = usePlateImageStatus(plateImages, hint.hostRef);
   const InteractiveComponent = interactive?.Component;
 
   // Apply non-destructive Obsidian Night paint remapping to static SVGs while keeping <image> plates 100% un-inverted.
@@ -536,13 +834,27 @@ export function WikiDiagram({
     setLightboxOpen(false);
     zoomTriggerRef.current?.focus();
   };
+  const primaryPlateBox = plateImages[0]?.boxPercent ?? null;
+  const overlayBoxStyle: CSSProperties = primaryPlateBox
+    ? {
+        position: "absolute",
+        left: `${primaryPlateBox.left}%`,
+        top: `${primaryPlateBox.top}%`,
+        width: `${primaryPlateBox.width}%`,
+        height: `${primaryPlateBox.height}%`,
+      }
+    : {
+        position: "absolute",
+        inset: "18% 8% 22% 8%",
+      };
   return (
     <figure
       className="wiki-diagram"
       style={figureStyle}
       data-diagram={id}
-      data-status="ok"
+      data-status={hasRasterPlate ? plateState.status : "ok"}
       data-plate={hasRasterPlate ? "true" : undefined}
+      data-plate-loading={hasRasterPlate && plateState.status === "loading" ? "true" : undefined}
       data-interactive={InteractiveComponent ? "true" : undefined}
       data-scrollable={hint.scrollable || undefined}
       data-at-end={hint.atEnd || undefined}
@@ -570,11 +882,89 @@ export function WikiDiagram({
               className="wiki-diagram-svg"
               ref={hint.ref}
               onScroll={hint.onScroll}
+              style={
+                hasRasterPlate
+                  ? {
+                      opacity: plateState.status === "loading" ? 0.35 : 1,
+                      transition: "opacity 220ms ease",
+                    }
+                  : undefined
+              }
               // 画布能横滚时它就是一个可聚焦的滚动区：键盘用户也要能左右看
               {...(hint.scrollable ? { tabIndex: 0, role: "group", "aria-label": caption || id } : {})}
               // biome-ignore lint/security/noDangerouslySetInnerHtml: sanitizeDiagram 按白名单重建，只留几何与排版
               dangerouslySetInnerHTML={html}
             />
+            {hasRasterPlate && plateState.status === "loading" && (
+              <div
+                className="wiki-diagram-plate-skeleton"
+                role="status"
+                aria-live="polite"
+                data-testid={`diagram-plate-loading-${id}`}
+                style={{
+                  ...overlayBoxStyle,
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 8,
+                  borderRadius: 8,
+                  border: "1px dashed var(--color-line, rgba(128,128,128,0.28))",
+                  background:
+                    "linear-gradient(90deg, var(--color-surface, rgba(128,128,128,0.08)) 25%, var(--color-surface-elevated, rgba(128,128,128,0.16)) 50%, var(--color-surface, rgba(128,128,128,0.08)) 75%)",
+                  backgroundSize: "200% 100%",
+                  animation: "wikiPlateShimmer 1.4s ease-in-out infinite",
+                  pointerEvents: "none",
+                }}
+              >
+                <span
+                  style={{
+                    fontSize: "var(--text-caption, 13px)",
+                    color: "var(--color-ink-muted, #66716d)",
+                    background: "var(--color-canvas, #f7f6f2)",
+                    padding: "4px 10px",
+                    borderRadius: 999,
+                    border: "1px solid var(--color-line, rgba(128,128,128,0.22))",
+                  }}
+                >
+                  {plateState.retryAttempt > 0
+                    ? `插图加载较慢，正在重试 (${plateState.retryAttempt}/${MAX_PLATE_AUTO_RETRIES})…`
+                    : "插图加载中…"}
+                </span>
+              </div>
+            )}
+            {hasRasterPlate && plateState.status === "error" && (
+              <div
+                className="wiki-diagram-plate-error"
+                role="alert"
+                data-testid={`diagram-plate-error-${id}`}
+                style={{
+                  ...overlayBoxStyle,
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 10,
+                  padding: 16,
+                  borderRadius: 8,
+                  border: "1px solid var(--color-line-strong, rgba(181,66,55,0.4))",
+                  background: "color-mix(in srgb, var(--color-surface, #f7f6f2) 92%, transparent)",
+                  textAlign: "center",
+                }}
+              >
+                <span style={{ fontSize: "var(--text-compact, 14px)", color: "var(--color-ink, inherit)" }}>
+                  插图加载失败（网络波动或连接中断）
+                </span>
+                <button
+                  type="button"
+                  className="w-btn"
+                  data-testid={`diagram-retry-${id}`}
+                  onClick={plateState.retry}
+                >
+                  点击重试
+                </button>
+              </div>
+            )}
           </div>
           {/* 分镜图（exchanges）一次显示一格、块沿箭头飞；普通图这里什么也不渲染 */}
           <DiagramPlayer id={id} host={hint.hostRef} svg={safe} />
@@ -607,7 +997,14 @@ export function WikiDiagram({
         </div>
       )}
       {lightboxOpen && svg && !InteractiveComponent ? (
-        <DiagramLightbox id={id} caption={caption} svg={svg} scopeId={instanceId} onClose={closeLightbox} />
+        <DiagramLightbox
+          id={id}
+          caption={caption}
+          svg={svg}
+          safeSvg={safe}
+          scopeId={instanceId}
+          onClose={closeLightbox}
+        />
       ) : null}
     </figure>
   );

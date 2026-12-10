@@ -24,7 +24,15 @@ import {
 } from "../tools/workbenchHandoff";
 import type { BackendAvailability } from "./api";
 import { useOptionalWikiAssistant } from "./assistant-context";
+import {
+  isQuickSearchShortcut,
+  OPEN_QUICK_SEARCH_EVENT,
+  type OpenQuickSearchDetail,
+  requestOpenQuickSearch,
+} from "./quickSearchEvents";
 import "../../design/quick-search.css";
+
+export { isQuickSearchShortcut, OPEN_QUICK_SEARCH_EVENT, type OpenQuickSearchDetail, requestOpenQuickSearch };
 
 const TYPE_LABEL: Record<string, string> = {
   concept: "概念",
@@ -143,30 +151,6 @@ function buildSearchToAskItem(query: string, backendAvailable?: BackendAvailabil
     meta: "↵",
     commandAction: { kind: "ask", prompt: safeQuery },
   };
-}
-
-export const OPEN_QUICK_SEARCH_EVENT = "wiki:open-quick-search";
-
-export interface OpenQuickSearchDetail {
-  query?: string | undefined;
-  origin?: HTMLElement | null | undefined;
-}
-
-export function requestOpenQuickSearch(detail: OpenQuickSearchDetail = {}): void {
-  if (typeof window === "undefined") return;
-  window.dispatchEvent(new CustomEvent<OpenQuickSearchDetail>(OPEN_QUICK_SEARCH_EVENT, { detail }));
-}
-
-export function isQuickSearchShortcut(event: {
-  key: string;
-  metaKey: boolean;
-  ctrlKey: boolean;
-  altKey: boolean;
-  shiftKey: boolean;
-}): boolean {
-  return (
-    (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "k"
-  );
 }
 
 const MODAL_TABBABLE_SELECTOR =
@@ -1825,16 +1809,24 @@ export function QuickSearchDialog({
   );
 }
 
+export interface QuickSearchOpenRequest {
+  readonly query?: string | undefined;
+  readonly origin?: HTMLElement | null | undefined;
+  readonly nonce: number;
+}
+
 export function WikiQuickSearch({
   pages,
   revision,
   slot,
   onAfterNavigate,
+  initialOpenRequest,
 }: {
   pages: readonly RegistryEntry[];
   revision: string;
   slot?: HTMLElement | null | undefined;
   onAfterNavigate?: (() => void) | undefined;
+  initialOpenRequest?: QuickSearchOpenRequest | null | undefined;
 }) {
   const navigate = useNavigate();
   const assistant = useOptionalWikiAssistant();
@@ -1903,6 +1895,16 @@ export function WikiQuickSearch({
       (document.activeElement instanceof HTMLElement ? document.activeElement : triggerBtnRef.current);
     controller.openSearch(initialQuery);
   };
+
+  const handledInitialNonceRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!initialOpenRequest || handledInitialNonceRef.current === initialOpenRequest.nonce) return;
+    handledInitialNonceRef.current = initialOpenRequest.nonce;
+    returnFocusRef.current =
+      initialOpenRequest.origin ??
+      (document.activeElement instanceof HTMLElement ? document.activeElement : triggerBtnRef.current);
+    controller.openSearch(initialOpenRequest.query ?? "");
+  }, [controller, initialOpenRequest]);
 
   useEffect(() => {
     const onWindowKeyDown = (event: KeyboardEvent) => {

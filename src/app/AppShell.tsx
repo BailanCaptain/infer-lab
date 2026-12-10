@@ -1,15 +1,108 @@
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import { Link, Outlet, ScrollRestoration, useLocation } from "react-router";
 import { getReaderState, subscribeReader } from "../content/wiki/index";
+import type { RegistryEntry } from "../content/wiki/schema";
 import { DEFAULT_THEME, getTheme, subscribeTheme, toggleTheme } from "../design/theme";
 import { SiteNav } from "./SiteNav";
 import { useWikiAssistant, WikiAssistantProvider } from "./wiki/assistant-context";
-import { WikiQuickSearch } from "./wiki/QuickSearch";
+import type { QuickSearchOpenRequest } from "./wiki/QuickSearch";
+import {
+  isQuickSearchShortcut,
+  OPEN_QUICK_SEARCH_EVENT,
+  type OpenQuickSearchDetail,
+} from "./wiki/quickSearchEvents";
 import { isPlainPrimaryLinkClick } from "./wiki/WikiLink";
 import { WikiPanel } from "./wiki/WikiPanel";
 import "../design/knowledge-reader.css";
 import "../design/wiki.css";
 import "../design/site.css";
+
+const LazyWikiQuickSearch = lazy(async () => ({
+  default: (await import("./wiki/QuickSearch")).WikiQuickSearch,
+}));
+
+function LazyQuickSearchHost({
+  pages,
+  revision,
+  slot,
+  onAfterNavigate,
+}: {
+  pages: readonly RegistryEntry[];
+  revision: string;
+  slot?: HTMLElement | null | undefined;
+  onAfterNavigate?: (() => void) | undefined;
+}) {
+  const [activated, setActivated] = useState(false);
+  const [openRequest, setOpenRequest] = useState<QuickSearchOpenRequest | null>(null);
+  const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
+  const nonceRef = useRef(0);
+
+  useLayoutEffect(() => {
+    setHeaderSlot(slot ?? document.getElementById("reader-quick-search-slot"));
+  }, [slot]);
+
+  const triggerOpen = useCallback((origin?: HTMLElement | null, query = "") => {
+    nonceRef.current += 1;
+    setOpenRequest({ origin: origin ?? null, query, nonce: nonceRef.current });
+    setActivated(true);
+  }, []);
+
+  useEffect(() => {
+    if (activated) return;
+    const onWindowKeyDown = (event: KeyboardEvent) => {
+      if (event.isComposing || event.keyCode === 229) return;
+      if (!isQuickSearchShortcut(event)) return;
+      event.preventDefault();
+      triggerOpen(document.activeElement instanceof HTMLElement ? document.activeElement : null);
+    };
+    const onOpenCustom = (event: Event) => {
+      const detail = (event as CustomEvent<OpenQuickSearchDetail>).detail;
+      triggerOpen(detail?.origin ?? null, typeof detail?.query === "string" ? detail.query.trim() : "");
+    };
+    window.addEventListener("keydown", onWindowKeyDown);
+    window.addEventListener(OPEN_QUICK_SEARCH_EVENT, onOpenCustom);
+    return () => {
+      window.removeEventListener("keydown", onWindowKeyDown);
+      window.removeEventListener(OPEN_QUICK_SEARCH_EVENT, onOpenCustom);
+    };
+  }, [activated, triggerOpen]);
+
+  const shortcutHint =
+    typeof navigator !== "undefined" && /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent)
+      ? "⌘K"
+      : "Ctrl K";
+
+  const triggerButton = (
+    <button
+      type="button"
+      className="reader-quick-search-trigger optical-tool-btn optical-cmd-trigger"
+      data-testid="wiki-quick-search-trigger"
+      aria-label="打开全库快捷搜索"
+      aria-haspopup="dialog"
+      aria-expanded={false}
+      onClick={(event) => triggerOpen(event.currentTarget)}
+    >
+      <span className="optical-cmd-placeholder">检索源码、参数、故障码…</span>
+      <kbd className="optical-kbd">{shortcutHint}</kbd>
+    </button>
+  );
+
+  const fallbackTrigger = headerSlot ? createPortal(triggerButton, headerSlot) : triggerButton;
+  if (!activated) return fallbackTrigger;
+
+  return (
+    <Suspense fallback={fallbackTrigger}>
+      <LazyWikiQuickSearch
+        pages={pages}
+        revision={revision}
+        slot={slot}
+        onAfterNavigate={onAfterNavigate}
+        initialOpenRequest={openRequest}
+      />
+    </Suspense>
+  );
+}
 
 function isHomePathname(pathname: string): boolean {
   return pathname === "/" || pathname === "/home" || pathname === "/archive/home";
@@ -225,7 +318,7 @@ function AppShellView({ reader, isHome }: { reader: boolean; isHome: boolean }) 
       <Outlet />
       {reader && (
         <>
-          <WikiQuickSearch
+          <LazyQuickSearchHost
             pages={pages}
             revision={revision}
             slot={quickSearchSlot}

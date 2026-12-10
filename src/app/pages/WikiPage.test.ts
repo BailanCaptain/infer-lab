@@ -595,6 +595,22 @@ describe("resolvePageKnobRadarTarget：正式参数页 → 调优旋钮雷达反
     expect(resolvePageKnobRadarTarget({ ...base, title: "enabled" })).toBeNull();
     expect(resolvePageKnobRadarTarget({ ...base, title: "size" })).toBeNull();
     expect(resolvePageKnobRadarTarget({ ...base, type: "concept", title: "enable_npugraph_ex" })).toBeNull();
+
+    // store-port-base 等 v0.34.0 起新增参数页即使 verified 含 releases/v0.30.0（存在性核验），也必须判定为 post-v0.30 / ver=main
+    const storePortPage = registryPage("store-port-base-3f61bb2f7c15");
+    expect(storePortPage.verified).toContain("releases/v0.30.0");
+    const storePortTarget = resolvePageKnobRadarTarget(storePortPage);
+    if (storePortTarget) {
+      expect(new URLSearchParams(storePortTarget.to.split("?")[1]).get("ver")).toBe("main");
+    }
+    const syntheticPostV030 = resolvePageKnobRadarTarget({
+      id: "store-port-base-3f61bb2f7c15",
+      type: "param",
+      title: "enable_npugraph_ex",
+      aliases: [],
+      verified: ["releases/v0.30.0", "main"],
+    });
+    expect(new URLSearchParams(syntheticPostV030!.to.split("?")[1]).get("ver")).toBe("main");
   });
 
   it("全库命中都是参数页，且旋钮要么 wikiPageId 指向本页、要么名字与标题/别名精确对上", () => {

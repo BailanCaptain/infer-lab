@@ -43,7 +43,7 @@ import {
 } from "../../content/wiki/schema";
 import { EvidenceBadge, Term } from "../../content/wiki/Term";
 import { buildToc } from "../../content/wiki/toc";
-import { ASCEND_KNOB_CATALOG, type AscendKnobSpec, resolveKnobLifecycle } from "../../sim/knobs";
+import type { AscendKnobSpec, resolveKnobLifecycle } from "../../sim/knobs";
 import { useWikiAssistant } from "../wiki/assistant-context";
 import {
   CompiledHastView,
@@ -61,18 +61,73 @@ import {
   publishHighlight,
   subscribeHighlight,
 } from "../wiki/highlightBus";
-import { LabSpecimen, resolveLabSpecimenVariant } from "../wiki/LabSpecimen";
+import type { LabSpecimenVariant } from "../wiki/LabSpecimen";
 import { hasPageToc, type PageHeading, PageTocSide, readHeadings } from "../wiki/PageToc";
-import { requestOpenQuickSearch } from "../wiki/QuickSearch";
+import { isPostV030ParamPage } from "../wiki/paramVersion";
+import { requestOpenQuickSearch } from "../wiki/quickSearchEvents";
 import { ReaderResizeHandle } from "../wiki/ReaderResizeHandle";
 import { markPageRead, setLastReadPageId } from "../wiki/readingProgressStore";
 import { isOfflineAskMode, WikiAskDock } from "../wiki/WikiAskDock";
-import { WikiCausalGraphView } from "../wiki/WikiCausalGraphView";
 import { canonicalWikiRedirectTarget, expandAncestorDetails, scrollToWikiFragment } from "../wiki/WikiLink";
 import { WikiSelectionToolbar } from "../wiki/WikiSelectionToolbar";
 import "katex/dist/katex.min.css";
 import "../../design/tools.css";
 import "../../design/wiki.css";
+
+const LazyWikiCausalGraphView = lazy(async () => ({
+  default: (await import("../wiki/WikiCausalGraphView")).WikiCausalGraphView,
+}));
+
+const LazyLabSpecimen = lazy(async () => ({
+  default: (await import("../wiki/LabSpecimen")).LabSpecimen,
+}));
+
+function resolveLabSpecimenVariantLocal(pageId: string): LabSpecimenVariant | null {
+  if (pageId === "kv-cache-memory-profiling") return "kv-memory";
+  if (pageId === "roofline-and-metrics") return "roofline";
+  if (pageId === "paged-attention") return "paged-attention";
+  if (pageId === "device-memory") return "device-memory";
+  if (pageId === "tensor-parallel") return "tensor-parallel";
+  return null;
+}
+
+/** 去掉 `scheduler_config.` / `ascend_compilation_config.` 等父路径后的叶子参数名 */
+function knobLeafName(spec: AscendKnobSpec): string {
+  return (spec.jsonPath ?? spec.name).split(".").at(-1) ?? spec.name;
+}
+
+type KnobCatalogModule = {
+  readonly ASCEND_KNOB_CATALOG: readonly AscendKnobSpec[];
+  readonly resolveKnobLifecycle: typeof resolveKnobLifecycle;
+};
+
+let resolvedKnobModule: KnobCatalogModule | undefined;
+let resolvedKnobLeafCounts: Map<string, number> | undefined;
+let knobModuleTask: Promise<KnobCatalogModule> | undefined;
+
+function loadKnobCatalogModule(): Promise<KnobCatalogModule> {
+  if (resolvedKnobModule) return Promise.resolve(resolvedKnobModule);
+  if (!knobModuleTask) {
+    knobModuleTask = import("../../sim/knobs").then((mod) => {
+      const counts = new Map<string, number>();
+      for (const spec of mod.ASCEND_KNOB_CATALOG) {
+        const leaf = knobLeafName(spec);
+        counts.set(leaf, (counts.get(leaf) ?? 0) + 1);
+      }
+      resolvedKnobLeafCounts = counts;
+      resolvedKnobModule = {
+        ASCEND_KNOB_CATALOG: mod.ASCEND_KNOB_CATALOG,
+        resolveKnobLifecycle: mod.resolveKnobLifecycle,
+      };
+      return resolvedKnobModule;
+    });
+  }
+  return knobModuleTask;
+}
+
+if (import.meta.env.MODE === "test") {
+  await loadKnobCatalogModule();
+}
 
 export { canonicalWikiRedirectTarget } from "../wiki/WikiLink";
 
@@ -192,31 +247,27 @@ export interface PageKnobRadarTarget {
   readonly knobName: string;
 }
 
-type KnobRadarPage = Pick<RegistryEntry, "id" | "type" | "title" | "aliases" | "verified">;
-
-/** 去掉 `scheduler_config.` / `ascend_compilation_config.` 等父路径后的叶子参数名 */
-const knobLeafName = (spec: AscendKnobSpec): string =>
-  (spec.jsonPath ?? spec.name).split(".").at(-1) ?? spec.name;
-
-/** 叶子名在目录中出现的次数：`enabled` 这类多个配置块共用的叶子名不足以确认参数身份 */
-const KNOB_LEAF_COUNTS = ASCEND_KNOB_CATALOG.reduce((counts, spec) => {
-  const leaf = knobLeafName(spec);
-  counts.set(leaf, (counts.get(leaf) ?? 0) + 1);
-  return counts;
-}, new Map<string, number>());
+type KnobRadarPage = Pick<RegistryEntry, "id" | "type" | "title" | "aliases" | "verified"> & {
+  readonly summary?: string | undefined;
+};
 
 /** 参数页标题或别名是否精确指向该旋钮：完整名 / JSON 路径 / CLI 旗标，或目录内唯一的 snake_case 叶子名 */
-function knobMatchesPageNames(spec: AscendKnobSpec, names: ReadonlySet<string>): boolean {
+function knobMatchesPageNames(
+  spec: AscendKnobSpec,
+  names: ReadonlySet<string>,
+  leafCounts: ReadonlyMap<string, number>,
+): boolean {
   if (names.has(spec.name)) return true;
   if (spec.jsonPath && names.has(spec.jsonPath)) return true;
   if (spec.cliFlag && names.has(spec.cliFlag)) return true;
   const leaf = knobLeafName(spec);
-  return leaf.includes("_") && KNOB_LEAF_COUNTS.get(leaf) === 1 && names.has(leaf);
+  return leaf.includes("_") && leafCounts.get(leaf) === 1 && names.has(leaf);
 }
 
-const isRetiredKnob = (spec: AscendKnobSpec) =>
-  resolveKnobLifecycle(spec, "v0.30.0") === "retired-trap" &&
-  resolveKnobLifecycle(spec, "main") === "retired-trap";
+const isRetiredKnob = (
+  spec: AscendKnobSpec,
+  resolveLifecycle: typeof resolveKnobLifecycle,
+) => resolveLifecycle(spec, "v0.30.0") === "retired-trap" && resolveLifecycle(spec, "main") === "retired-trap";
 
 function isJsonObjectText(text: string): boolean {
   if (!text.trim().startsWith("{")) return false;
@@ -254,25 +305,28 @@ function knobRadarSeedValue(spec: AscendKnobSpec): string | number | boolean {
  */
 export function resolvePageKnobRadarTarget(page: KnobRadarPage): PageKnobRadarTarget | null {
   if (page.type !== "param") return null;
+  if (!resolvedKnobModule || !resolvedKnobLeafCounts) return null;
+  const { ASCEND_KNOB_CATALOG: catalog, resolveKnobLifecycle: resolveLifecycle } = resolvedKnobModule;
+  const leafCounts = resolvedKnobLeafCounts;
   const titleOnly = new Set([page.title]);
   const names = new Set([page.title, ...page.aliases]);
-  const byPage = ASCEND_KNOB_CATALOG.filter((spec) => spec.wikiPageId === page.id);
+  const byPage = catalog.filter((spec) => spec.wikiPageId === page.id);
   const rank = (spec: AscendKnobSpec) =>
-    (knobMatchesPageNames(spec, titleOnly) ? 4 : 0) +
-    (knobMatchesPageNames(spec, names) ? 2 : 0) +
-    (isRetiredKnob(spec) ? 0 : 1);
+    (knobMatchesPageNames(spec, titleOnly, leafCounts) ? 4 : 0) +
+    (knobMatchesPageNames(spec, names, leafCounts) ? 2 : 0) +
+    (isRetiredKnob(spec, resolveLifecycle) ? 0 : 1);
   const spec =
     byPage.length > 0
       ? byPage.reduce((best, candidate) => (rank(candidate) > rank(best) ? candidate : best))
-      : ASCEND_KNOB_CATALOG.find((candidate) => knobMatchesPageNames(candidate, names));
+      : catalog.find((candidate) => knobMatchesPageNames(candidate, names, leafCounts));
   if (!spec) return null;
   const params = new URLSearchParams();
   params.set("tab", "knobs");
   params.set("fromPage", page.id);
   params.set("q", spec.name);
   params.set("sel", JSON.stringify({ [spec.id]: knobRadarSeedValue(spec) }));
-  const mainOnlyPage = page.verified.includes("main") && !page.verified.includes("releases/v0.30.0");
-  if (mainOnlyPage || resolveKnobLifecycle(spec, "v0.30.0") === "main-only") params.set("ver", "main");
+  const mainOnlyPage = isPostV030ParamPage(page);
+  if (mainOnlyPage || resolveLifecycle(spec, "v0.30.0") === "main-only") params.set("ver", "main");
   return { to: `/tools?${params.toString()}`, knobId: spec.id, knobName: spec.name };
 }
 
@@ -511,20 +565,24 @@ function WikiPageInner({
   }
   const toc = useMemo(() => buildToc(pages), [pages]);
   const query = directoryQuery.trim().toLocaleLowerCase();
-  const matchingIds = new Set(
-    pages
-      .filter((p) =>
-        [
-          p.id,
-          p.file,
-          p.title,
-          pageDisplayTitle(p),
-          pageShortTitle(p),
-          ...(p.legacyIds ?? []),
-          ...p.aliases,
-        ].some((name) => name.toLocaleLowerCase().includes(query)),
-      )
-      .map((p) => p.id),
+  const matchingIds = useMemo(
+    () =>
+      new Set(
+        pages
+          .filter((p) =>
+            [
+              p.id,
+              p.file,
+              p.title,
+              pageDisplayTitle(p),
+              pageShortTitle(p),
+              ...(p.legacyIds ?? []),
+              ...p.aliases,
+            ].some((name) => name.toLocaleLowerCase().includes(query)),
+          )
+          .map((p) => p.id),
+      ),
+    [pages, query],
   );
   const searchParams = useMemo(() => new URLSearchParams(location.search), [location.search]);
   const isGraphView = (!id || isRetiredGuideRoute) && searchParams.get("view") === "graph";
@@ -567,25 +625,34 @@ function WikiPageInner({
   }, [activeId, revision]);
   const prefetchPage = useCallback((targetId: string | undefined) => {
     if (!targetId) return;
-    void ensurePage(targetId).catch(() => {});
+    void ensurePage(targetId, { silent: true }).catch(() => {});
   }, []);
   const prewarmCurrentEvidence = useCallback(() => {
     if (!activeId) return;
     void ensurePageEvidence(activeId).catch(() => {});
   }, [activeId]);
-  const activePart = toc.find((part) =>
-    part.sections.some((section) => section.pages.some((p) => p.id === displayPageId)),
+  const activePart = useMemo(
+    () => toc.find((part) => part.sections.some((section) => section.pages.some((p) => p.id === displayPageId))),
+    [toc, displayPageId],
   );
-  const activeSection = activePart?.sections.find((section) =>
-    section.pages.some((p) => p.id === displayPageId),
+  const activeSection = useMemo(
+    () => activePart?.sections.find((section) => section.pages.some((p) => p.id === displayPageId)),
+    [activePart, displayPageId],
   );
-  const orderedPages = toc.flatMap((part) => part.sections.flatMap((section) => section.pages));
-  const currentIndex = orderedPages.findIndex((p) => p.id === displayPageId);
+  const orderedPages = useMemo(
+    () => toc.flatMap((part) => part.sections.flatMap((section) => section.pages)),
+    [toc],
+  );
+  const currentIndex = useMemo(
+    () => orderedPages.findIndex((p) => p.id === displayPageId),
+    [orderedPages, displayPageId],
+  );
 
   // 左侧目录各分组的展开状态放在这一层：换页不重挂目录，读者手动展开/收起的分组都保留。
   // 每换到一页（或目录数据到位），当前页所在分组补成展开；首页展开「指南」。
-  const tocActivePart = toc.find((part) =>
-    part.sections.some((section) => section.pages.some((p) => p.id === activeId)),
+  const tocActivePart = useMemo(
+    () => toc.find((part) => part.sections.some((section) => section.pages.some((p) => p.id === activeId))),
+    [toc, activeId],
   );
   const autoGroup = tocActivePart?.id ?? (activeId ? undefined : "models");
   const [expandedGroups, setExpandedGroups] = useState<ReadonlySet<string>>(() => new Set());
@@ -893,7 +960,17 @@ function WikiPageInner({
         </details>
 
         <main className="wiki-main" id="main-content" tabIndex={-1}>
-          {isGraphView && <WikiCausalGraphView initialFocusParam={graphFocusParam} />}
+          {isGraphView && (
+            <Suspense
+              fallback={
+                <p className="reader-loading" role="status">
+                  正在载入导览星图…
+                </p>
+              }
+            >
+              <LazyWikiCausalGraphView initialFocusParam={graphFocusParam} />
+            </Suspense>
+          )}
           {id && !isRetiredGuideRoute && !page && !knownPage && <MissingPage id={id} skipped={skipped} />}
           {id && (!page || pageError) && knownPage && (
             <p className="reader-loading" role="status">
@@ -1455,9 +1532,14 @@ export const Article = memo(function Article({
     () => ({ id: page.id, legacyAnchors: page.legacyAnchors, sources: page.sources }),
     [page.id, page.legacyAnchors, page.sources],
   );
-  const specimenVariant = resolveLabSpecimenVariant(page.id);
+  const specimenVariant = resolveLabSpecimenVariantLocal(page.id);
   const specimenSlot = useMemo(
-    () => (specimenVariant ? <LabSpecimen variant={specimenVariant} /> : null),
+    () =>
+      specimenVariant ? (
+        <Suspense fallback={null}>
+          <LazyLabSpecimen variant={specimenVariant} />
+        </Suspense>
+      ) : null,
     [specimenVariant],
   );
   // TOC state and hash navigation must not parse or remount the article again.
@@ -1529,6 +1611,20 @@ export const Article = memo(function Article({
   // Show the 240px right margin rail (outline + clickable AST source pins) only on multi-section monograph pages
   // so short reference pages (like /wiki/embedding) retain full uncramped width without a blank ghost column.
   const hasMarginRail = withToc;
+  const [knobCatalogReady, setKnobCatalogReady] = useState(() => Boolean(resolvedKnobModule));
+  useEffect(() => {
+    if (page.type !== "param" || resolvedKnobModule) return;
+    let active = true;
+    void loadKnobCatalogModule()
+      .then(() => {
+        if (active) setKnobCatalogReady(true);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [page.type]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: knobCatalogReady recomputes once the lazy param catalog loads
   const knobTarget = useMemo(
     () =>
       resolvePageKnobRadarTarget({
@@ -1537,8 +1633,9 @@ export const Article = memo(function Article({
         title: page.title,
         aliases: page.aliases,
         verified: page.verified,
+        summary: page.summary,
       }),
-    [page.id, page.type, page.title, page.aliases, page.verified],
+    [page.id, page.type, page.title, page.aliases, page.verified, page.summary, knobCatalogReady],
   );
   const article = (
     <article className="wiki-article">

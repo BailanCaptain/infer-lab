@@ -13,7 +13,6 @@ import { ensurePage, getReaderState, subscribeReader } from "../../content/wiki/
 import { pageShortTitle } from "../../content/wiki/param-display";
 import { resolveCanonicalPageId } from "../../content/wiki/schema";
 import { buildToc } from "../../content/wiki/toc";
-import { UNIFIED_ASCEND_CATALOG } from "../../sim/catalog";
 import city from "../intro/city.json";
 import type { CityScene, LandmarkProjection } from "../intro/cityScene";
 import { type LedgerMode, MonographLedger } from "../intro/MonographLedger";
@@ -115,6 +114,9 @@ const COVER_ACT_INDEX: readonly CoverActCard[] = [
   },
 ];
 
+/** Keep HomePage decoupled from the heavy 249-knob simulator catalog chunk; parity-checked in MonographLedger.test.tsx. */
+const UNIFIED_CATALOG_PARAM_COUNT = 249;
+
 /** Track visited Home location keys so browser Back (POP) preserves ScrollRestoration. */
 const visitedHomeLocationKeys = new Set<string>();
 
@@ -146,7 +148,7 @@ export function HomePage() {
   const { pages, skipped } = useSyncExternalStore(subscribeReader, getReaderState, getReaderState);
   const toc = useMemo(() => buildToc(pages), [pages]);
   const rawLastReadId = useLastReadPageId();
-  const catalogParamCount = UNIFIED_ASCEND_CATALOG.length;
+  const catalogParamCount = UNIFIED_CATALOG_PARAM_COUNT;
 
   const resumeEntry = useMemo(() => {
     if (!rawLastReadId) return undefined;
@@ -166,7 +168,7 @@ export function HomePage() {
 
   const prefetchPage = useCallback((targetId: string | undefined) => {
     if (!targetId) return;
-    void ensurePage(targetId).catch(() => {});
+    void ensurePage(targetId, { silent: true }).catch(() => {});
   }, []);
 
   const applyPlacardTransform = useCallback((proj: LandmarkProjection | null) => {

@@ -4,8 +4,11 @@ import {
   createContext,
   createElement,
   Fragment,
+  lazy,
   type ReactNode,
+  Suspense,
   useContext,
+  useEffect,
   useState,
 } from "react";
 import { Link, useInRouterContext, useNavigate } from "react-router";
@@ -27,16 +30,103 @@ import {
 } from "../../content/wiki/schema";
 import { EVIDENCE_LEVELS_INFO, EvidenceBadge } from "../../content/wiki/Term";
 import { WikiDiagram } from "../../content/wiki/WikiDiagram";
-import { parseVllmServeCommand } from "../../sim/doctor/cliParser";
+import type { parseVllmServeCommand as ParseVllmServeCommandFn } from "../../sim/doctor/cliParser";
 import type { AscendFamily, RuleVersion } from "../../sim/rules";
-import { buildHardwareDeployHrefFromCommand } from "../model/hardwareDeployOverlay";
-import { appendFromPageToExperienceRoute } from "../model/qwen-frame";
-import { copyTextToClipboard, workbenchHandoffStore } from "../tools/workbenchHandoff";
+import type { buildHardwareDeployHrefFromCommand as BuildHardwareDeployHrefFn } from "../model/hardwareDeployOverlay";
 import { DiagramPageContext } from "./page-context";
-import { isSceneLessonId, sceneAnchorIds } from "./scene-lessons";
-import { isPlainPrimaryLinkClick, scrollToWikiFragment, WikiContentLink } from "./WikiLink";
-import { WikiScene } from "./WikiScene";
+import { isPostV030ParamPage, POST_V030_COMMAND_SUBKEY_RE } from "./paramVersion";
+import type { SceneLessonId } from "./scene-lessons";
+import {
+  appendFromPageToExperienceRoute,
+  isPlainPrimaryLinkClick,
+  scrollToWikiFragment,
+  WikiContentLink,
+} from "./WikiLink";
 import { WikiToolBlock } from "./WikiToolBlock";
+
+/**
+ * Lightweight scene metadata matching `SCENE_LESSONS` step counts so articles without `wiki-scene`
+ * never eagerly load `WikiScene.tsx` + `scene-lessons.ts` (223 KB).
+ */
+const SCENE_LESSON_STEP_COUNTS: Readonly<Record<SceneLessonId, number>> = {
+  "collective-communication": 9,
+  "inference-mechanism": 8,
+  "model-compute": 4,
+  "parallel-strategy": 3,
+  "parallel-mechanism": 8,
+  "token-flow": 4,
+};
+
+function isKnownSceneLessonId(value: string): value is SceneLessonId {
+  return Object.hasOwn(SCENE_LESSON_STEP_COUNTS, value);
+}
+
+function hasValidSceneAnchor(id: SceneLessonId, section: number | undefined): boolean {
+  if (section === undefined) return true;
+  return Number.isInteger(section) && section >= 0 && section < SCENE_LESSON_STEP_COUNTS[id];
+}
+
+const LazyWikiScene = lazy(async () => ({
+  default: (await import("./WikiScene")).WikiScene,
+}));
+
+interface ServeFenceTools {
+  readonly parseVllmServeCommand: typeof ParseVllmServeCommandFn;
+  readonly buildHardwareDeployHrefFromCommand: typeof BuildHardwareDeployHrefFn;
+}
+
+let resolvedServeFenceTools: ServeFenceTools | undefined;
+let serveFenceToolsTask: Promise<ServeFenceTools> | undefined;
+
+function loadServeFenceTools(): Promise<ServeFenceTools> {
+  if (resolvedServeFenceTools) return Promise.resolve(resolvedServeFenceTools);
+  if (!serveFenceToolsTask) {
+    serveFenceToolsTask = Promise.all([
+      import("../../sim/doctor/cliParser"),
+      import("../model/hardwareDeployOverlay"),
+    ]).then(([cliMod, hwMod]) => {
+      resolvedServeFenceTools = {
+        parseVllmServeCommand: cliMod.parseVllmServeCommand,
+        buildHardwareDeployHrefFromCommand: hwMod.buildHardwareDeployHrefFromCommand,
+      };
+      return resolvedServeFenceTools;
+    });
+  }
+  return serveFenceToolsTask;
+}
+
+if (import.meta.env.MODE === "test") {
+  await loadServeFenceTools();
+}
+
+async function copyFenceTextToClipboard(text: string): Promise<boolean> {
+  if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Fall back to legacy execCommand below.
+    }
+  }
+  if (typeof document === "undefined" || !document.body) return false;
+  const textarea = document.createElement("textarea");
+  textarea.value = text;
+  textarea.setAttribute("readonly", "");
+  textarea.style.position = "fixed";
+  textarea.style.opacity = "0";
+  textarea.style.pointerEvents = "none";
+  document.body.appendChild(textarea);
+  textarea.select();
+  let ok = false;
+  try {
+    ok = document.execCommand("copy");
+  } catch {
+    ok = false;
+  } finally {
+    document.body.removeChild(textarea);
+  }
+  return ok;
+}
 
 export { DiagramPageContext };
 export const DiagramSnapshot = createContext(new Map<string, string>());
@@ -518,7 +608,8 @@ export function extractSingleVllmServeFenceCommand(
   const envPrefixLines = classified.slice(0, targetIdx).map((s) => s.cleanedRaw);
   const handoffCommand = [...envPrefixLines, targetStmt.cleanedRaw].join("\n").trim();
 
-  const parsed = parseVllmServeCommand(handoffCommand);
+  if (!resolvedServeFenceTools) return null;
+  const parsed = resolvedServeFenceTools.parseVllmServeCommand(handoffCommand);
   if (parsed.parseDiagnostics.some((d) => d.severity === "error")) return null;
   const model = parsed.model?.trim() ?? "";
   if (
@@ -550,40 +641,34 @@ function buildDoctorTargetQuery(pageId: string): string {
   return params.toString();
 }
 
-const MAIN_ONLY_PARAM_PAGE_IDS = new Set([
-  "shared-engram-31bf0d820403",
-  "quantized-all-reduce-config-3cc69e492011",
-  "kv-pool-range-debug-83e8b165addd",
-  "runtime-config-abb228bbf148",
-  "runtime-config-hot-reload-9c9ab794933a",
-  "megamoe-shared-expert-fusion-5a99901d47e6",
-  "gdn-internal-prefill-checkpoints-50f5ac80d583",
-]);
-
 export function inferFenceRuleVersion(
   commandText: string,
   pageId: string,
 ): Extract<RuleVersion, "v0.30.0" | "main"> {
   const page = pageId ? findByAlias(resolvePageId(pageId) ?? pageId) : undefined;
-  if (
-    page &&
-    ((page.verified.includes("main") && !page.verified.includes("releases/v0.30.0")) ||
-      MAIN_ONLY_PARAM_PAGE_IDS.has(page.id) ||
-      (page.type === "param" && page.summary.startsWith("main 分支新增")))
-  ) {
+  if (page && isPostV030ParamPage(page)) {
     return "main";
   }
-  const parsed = parseVllmServeCommand(commandText);
-  if (
-    (parsed.couplingInput.mainOnlyAdditionalConfigKeys?.length ?? 0) > 0 ||
-    parsed.couplingInput.enableFusedMc2 === 3
-  ) {
+  if (POST_V030_COMMAND_SUBKEY_RE.test(commandText)) {
     return "main";
+  }
+  if (resolvedServeFenceTools) {
+    const parsed = resolvedServeFenceTools.parseVllmServeCommand(commandText);
+    if (
+      (parsed.couplingInput.mainOnlyAdditionalConfigKeys?.length ?? 0) > 0 ||
+      parsed.couplingInput.enableFusedMc2 === 3
+    ) {
+      return "main";
+    }
   }
   return "v0.30.0";
 }
 
-function sendFenceCommandToDoctor(commandText: string, pageId: string): void {
+async function sendFenceCommandToDoctor(commandText: string, pageId: string): Promise<void> {
+  const [{ workbenchHandoffStore }] = await Promise.all([
+    import("../tools/workbenchHandoff"),
+    loadServeFenceTools(),
+  ]);
   workbenchHandoffStore.sendToDoctor({
     commandText,
     hardwareFamily: inferFenceHardwareFamily(commandText),
@@ -601,8 +686,9 @@ function WikiFenceDoctorRouterButton({ commandText, pageId }: { commandText: str
       className="wt-code-fence-btn is-doctor"
       data-testid="wiki-code-doctor-btn"
       onClick={() => {
-        sendFenceCommandToDoctor(commandText, pageId);
-        navigate(`/tools?${query}`);
+        void sendFenceCommandToDoctor(commandText, pageId).then(() => {
+          navigate(`/tools?${query}`);
+        });
       }}
     >
       送去体检 →
@@ -618,10 +704,11 @@ function WikiFenceDoctorFallbackButton({ commandText, pageId }: { commandText: s
       className="wt-code-fence-btn is-doctor"
       data-testid="wiki-code-doctor-btn"
       onClick={() => {
-        sendFenceCommandToDoctor(commandText, pageId);
-        if (typeof window !== "undefined") {
-          window.location.hash = `#/tools?${query}`;
-        }
+        void sendFenceCommandToDoctor(commandText, pageId).then(() => {
+          if (typeof window !== "undefined") {
+            window.location.hash = `#/tools?${query}`;
+          }
+        });
       }}
     >
       送去体检 →
@@ -639,6 +726,7 @@ function WikiFallbackCodeFence({
   pageId: string;
 }) {
   const [copied, setCopied] = useState(false);
+  const [serveToolsReady, setServeToolsReady] = useState(() => Boolean(resolvedServeFenceTools));
   const inRouter = useInRouterContext();
   const preNode = node as CompiledNode | undefined;
   const codeNode = preNode?.children?.find(
@@ -648,21 +736,42 @@ function WikiFallbackCodeFence({
   const rawClasses = Array.isArray(codeNode?.properties?.className) ? codeNode.properties.className : [];
   const langCls = rawClasses.find((c): c is string => typeof c === "string" && c.startsWith("language-"));
   const fenceLang = langCls ? langCls.slice("language-".length).toLowerCase() : null;
-  const doctorCommand = rawText ? extractSingleVllmServeFenceCommand(rawText, fenceLang) : null;
+  const mayContainVllmServe =
+    Boolean(rawText) &&
+    rawText.includes("vllm") &&
+    rawText.includes("serve") &&
+    (!fenceLang || SHELL_FENCE_LANGUAGES.has(fenceLang));
+
+  useEffect(() => {
+    if (!mayContainVllmServe || resolvedServeFenceTools) return;
+    let active = true;
+    void loadServeFenceTools()
+      .then(() => {
+        if (active) setServeToolsReady(true);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [mayContainVllmServe]);
+
+  const doctorCommand =
+    mayContainVllmServe && serveToolsReady ? extractSingleVllmServeFenceCommand(rawText, fenceLang) : null;
   const preserveParams =
     pageId && /^[a-z0-9][a-z0-9-_]{0,127}$/i.test(pageId)
       ? new URLSearchParams({ fromPage: pageId })
       : undefined;
-  const hardwareHref = doctorCommand
-    ? buildHardwareDeployHrefFromCommand(doctorCommand, {
-        hardwareFamily: inferFenceHardwareFamily(doctorCommand),
-        version: inferFenceRuleVersion(doctorCommand, pageId),
-        ...(preserveParams ? { preserveParams } : {}),
-      })
-    : null;
+  const hardwareHref =
+    doctorCommand && resolvedServeFenceTools
+      ? resolvedServeFenceTools.buildHardwareDeployHrefFromCommand(doctorCommand, {
+          hardwareFamily: inferFenceHardwareFamily(doctorCommand),
+          version: inferFenceRuleVersion(doctorCommand, pageId),
+          ...(preserveParams ? { preserveParams } : {}),
+        })
+      : null;
 
   const handleCopy = () => {
-    void copyTextToClipboard(rawText).then((ok) => {
+    void copyFenceTextToClipboard(rawText).then((ok) => {
       if (ok) {
         setCopied(true);
         setTimeout(() => setCopied(false), 1600);
@@ -718,8 +827,20 @@ export function WikiFence({ children, node }: { children?: ReactNode; node?: unk
   if (scene) {
     const [id, part] = scene.split(":");
     const section = part === undefined ? undefined : Number(part);
-    if (id && isSceneLessonId(id) && sceneAnchorIds(scene).length > 0)
-      return <WikiScene key={scene} id={id} section={section} />;
+    if (id && isKnownSceneLessonId(id) && hasValidSceneAnchor(id, section)) {
+      return (
+        <Suspense
+          key={scene}
+          fallback={
+            <p className="reader-loading" role="status">
+              正在载入 3D 交互演示…
+            </p>
+          }
+        >
+          <LazyWikiScene id={id} section={section} />
+        </Suspense>
+      );
+    }
   }
   const diagram = diagramId(node);
   if (diagram)

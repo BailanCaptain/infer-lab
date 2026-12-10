@@ -1,10 +1,13 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { allowedAttribute, captionOf, decodeXmlEntities } from "./diagram-sanitize";
+import { allowedAttribute, captionOf, decodeXmlEntities, encodeScopeToken } from "./diagram-sanitize";
 import {
   createScrollHintController,
+  extractSvgPlateImages,
   remapHexForObsidian,
+  reScopeSanitizedSvg,
+  sanitizeDiagram,
   type ScrollHintHostLike,
   WikiDiagram,
 } from "./WikiDiagram";
@@ -443,9 +446,32 @@ describe("WikiDiagram 正向属性值语法、标题解码与 ReviewPane 统一�
 
     // 含 .webp <image> 的 PLATE 示意图标记 data-plate="true" 且保留原生 href
     const plateSvg =
-      '<svg viewBox="0 0 960 540"><title>硬件实景底图</title><image href="./wiki-illustrations/demo.webp" width="960" height="540"/><circle cx="100" cy="100" r="14" fill="#c95b3c"/><text x="100" y="105" fill="#ffffff">1</text></svg>';
+      '<svg viewBox="0 0 960 540"><title>硬件实景底图</title><image href="./wiki-illustrations/demo.webp" x="48" y="108" width="864" height="324"/><circle cx="100" cy="100" r="14" fill="#c95b3c"/><text x="100" y="105" fill="#ffffff">1</text></svg>';
     const html = renderToStaticMarkup(createElement(WikiDiagram, { id: "plate-test", svg: plateSvg }));
     expect(html).toContain('data-plate="true"');
     expect(html).toContain('href="./wiki-illustrations/demo.webp"');
+
+    // extractSvgPlateImages 精确提取相对画布百分比框，并拒绝非法外部 href
+    expect(extractSvgPlateImages(plateSvg)).toEqual([
+      {
+        href: "./wiki-illustrations/demo.webp",
+        boxPercent: { left: 5, top: 20, width: 90, height: 60 },
+      },
+    ]);
+    expect(
+      extractSvgPlateImages('<svg viewBox="0 0 100 100"><image href="https://evil.example/a.webp"/></svg>'),
+    ).toEqual([]);
+
+    // reScopeSanitizedSvg 复用已清洗 SVG 仅重命名作用域前缀，无需二次 DOMParser
+    const rawScopedInput =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 40"><defs><marker id="arrow" viewBox="0 0 10 10"><path d="M0 0 L10 5 L0 10 z"/></marker></defs><path d="M0 20 L80 20" marker-end="url(#arrow)"/></svg>';
+    const scoped = sanitizeDiagram(rawScopedInput, "demo::r1")!;
+    const fromPrefix = `wd-${encodeScopeToken("demo::r1")}-`;
+    const toPrefix = `wd-${encodeScopeToken("demo::r1-lb")}-`;
+    expect(scoped).toContain(`id="${fromPrefix}arrow"`);
+    const rescoped = reScopeSanitizedSvg(scoped, "demo::r1", "demo::r1-lb");
+    expect(rescoped).toContain(`id="${toPrefix}arrow"`);
+    expect(rescoped).toContain(`marker-end="url(#${toPrefix}arrow)"`);
+    expect(rescoped).not.toContain(`id="${fromPrefix}arrow"`);
   });
 });

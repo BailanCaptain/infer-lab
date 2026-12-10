@@ -1325,8 +1325,25 @@ export interface CitationVerdict {
   reason?: string;
 }
 
-const citationMarkdownParser = unified().use(remarkParse).use(remarkGfm).use(remarkCjkFriendly);
-const chatMarkdownHastRunner = unified().use(remarkRehype);
+const createCitationMarkdownParser = () => unified().use(remarkParse).use(remarkGfm).use(remarkCjkFriendly);
+const createChatMarkdownHastRunner = () => unified().use(remarkRehype);
+
+let citationMarkdownParser: ReturnType<typeof createCitationMarkdownParser> | undefined;
+let chatMarkdownHastRunner: ReturnType<typeof createChatMarkdownHastRunner> | undefined;
+
+function getCitationMarkdownParser() {
+  if (!citationMarkdownParser) {
+    citationMarkdownParser = createCitationMarkdownParser();
+  }
+  return citationMarkdownParser;
+}
+
+function getChatMarkdownHastRunner() {
+  if (!chatMarkdownHastRunner) {
+    chatMarkdownHastRunner = createChatMarkdownHastRunner();
+  }
+  return chatMarkdownHastRunner;
+}
 
 type PositionedAstNode = MarkdownLinkAstNode & {
   value?: string;
@@ -1345,7 +1362,7 @@ export function parseCitationMarkdownAst(text: string): PositionedAstNode {
     const cached = citationAstCache.get(text);
     if (cached) return cached;
   }
-  const parsed = citationMarkdownParser.parse(text) as unknown as PositionedAstNode;
+  const parsed = getCitationMarkdownParser().parse(text) as unknown as PositionedAstNode;
   if (text.length <= 131_072) {
     if (citationAstCache.size >= 256) {
       const oldest = citationAstCache.keys().next().value;
@@ -1366,8 +1383,8 @@ function renderCitationHast(text: string): HastNode {
     const cached = citationHastCache.get(text);
     if (cached) return cached;
   }
-  const mdast = citationMarkdownParser.parse(text);
-  const hast = chatMarkdownHastRunner.runSync(mdast) as unknown as HastNode;
+  const mdast = getCitationMarkdownParser().parse(text);
+  const hast = getChatMarkdownHastRunner().runSync(mdast) as unknown as HastNode;
   if (text.length <= 131_072) {
     if (citationHastCache.size >= 256) {
       const oldest = citationHastCache.keys().next().value;

@@ -22,8 +22,17 @@ import {
   getBackendAvailability,
   isStaticOfflineError,
   requestReaderSnapshot,
+  setBackendAvailability,
   subscribeBackendAvailability,
 } from "./api";
+
+/**
+ * 纯静态线上部署（如 GitHub Pages / `vite preview` 构建产物）无后端 `/api/wiki/*` 服务，
+ * 跳过首屏必然 404 的自动探测并直接收敛为 `"offline"`；本地 `pnpm dev` 与 `vitest` 保持完整探测行为。
+ */
+export function isPureStaticDeployment(): boolean {
+  return !import.meta.env.DEV && import.meta.env.MODE !== "test";
+}
 import { type ChatState, type PendingChatAttachment, useChat } from "./chat-controller";
 import type { EvidenceViewController } from "./EvidencePane";
 import type { WikiPanelTab } from "./WikiPanel";
@@ -289,6 +298,12 @@ export function WikiAssistantProvider({
 
   useEffect(() => {
     if (!active) return;
+    if (isPureStaticDeployment()) {
+      if (getBackendAvailability() === "unknown") {
+        setBackendAvailability("offline");
+      }
+      return;
+    }
     const controller = new AbortController();
     void refresh(controller.signal).catch(() => {});
     return () => controller.abort();

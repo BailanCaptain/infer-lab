@@ -1,13 +1,10 @@
 import { ArrowRight, Network, Search, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
-import { registeredInteractiveDiagramIds } from "../../content/wiki/interactive-diagrams";
 import { pageDisplayTitle } from "../../content/wiki/param-display";
 import type { RegistryEntry } from "../../content/wiki/schema";
 import { EvidenceLegend } from "../../content/wiki/Term";
 import { CORE_26_SET, groupTocByAct, type TocPart } from "../../content/wiki/toc";
-import { resolveLabSpecimenVariant } from "../wiki/LabSpecimen";
-import { SCENE_LESSONS } from "../wiki/scene-lessons";
 
 export type LedgerMode = "core-26" | "all" | "params";
 
@@ -43,11 +40,18 @@ const MULTI_PAGE_SCENE_HOSTS: readonly string[] = [
   "tensor-parallel",
 ];
 
+/** Primary host pages of embedded `wiki-scene` lessons (kept lightweight to avoid bundling 3D data on HomePage). */
+const PRIMARY_SCENE_LESSON_PAGES: readonly string[] = [
+  "collective-communication",
+  "attention-qkv",
+  "glm-5-3-flash",
+  "pipeline-parallel",
+  "one-request",
+];
+
 /** Canonical set of all wiki pages hosting an embedded `wiki-scene` 3D module. */
 export const SCENE_3D_PAGE_IDS: ReadonlySet<string> = new Set([
-  ...Object.values(SCENE_LESSONS)
-    .map((lesson) => lesson.page)
-    .filter((id) => id !== "glm-5-3-flash-two-node"),
+  ...PRIMARY_SCENE_LESSON_PAGES,
   ...MULTI_PAGE_SCENE_HOSTS,
 ]);
 
@@ -65,10 +69,17 @@ const INTERACTIVE_DIAGRAM_HOST_BY_ID: Readonly<Record<string, string>> = {
 
 /** Canonical set of wiki pages hosting a registered 2D interactive diagram sandbox. */
 export const INTERACTIVE_DIAGRAM_PAGE_IDS: ReadonlySet<string> = new Set(
-  registeredInteractiveDiagramIds()
-    .map((diagramId) => INTERACTIVE_DIAGRAM_HOST_BY_ID[diagramId])
-    .filter((pageId): pageId is string => Boolean(pageId)),
+  Object.values(INTERACTIVE_DIAGRAM_HOST_BY_ID),
 );
+
+/** Canonical set of wiki pages hosting an inline interactive LabSpecimen caliper. */
+const LAB_SPECIMEN_PAGE_IDS: ReadonlySet<string> = new Set([
+  "kv-cache-memory-profiling",
+  "roofline-and-metrics",
+  "paged-attention",
+  "device-memory",
+  "tensor-parallel",
+]);
 
 interface LedgerRowItem {
   readonly page: RegistryEntry;
@@ -86,7 +97,7 @@ export function getLedgerMicroTags(page: Pick<RegistryEntry, "id" | "type" | "ev
   if (page.type === "param") {
     tags.push({ label: "PARAM", kind: "param" });
   }
-  if (resolveLabSpecimenVariant(page.id) !== null) {
+  if (LAB_SPECIMEN_PAGE_IDS.has(page.id)) {
     tags.push({ label: "CALIPER", kind: "caliper" });
   }
   if (SCENE_3D_PAGE_IDS.has(page.id)) {

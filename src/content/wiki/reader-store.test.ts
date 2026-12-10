@@ -513,4 +513,52 @@ describe("reader snapshot state", () => {
     expect(store.getPage("beta")?.body).toBe("Live Beta 正文");
     expect(store.getPage("alpha")?.body).toBe("Live Alpha 正文");
   });
+
+  it("silent hover prefetch caches the parsed page with zero subscriber notifications and reuses it on navigation", async () => {
+    const rev = "d".repeat(64);
+    const pageA = {
+      id: "alpha",
+      title: "Alpha",
+      type: "concept" as const,
+      summary: "Alpha summary",
+      file: "concepts/alpha.md",
+      sources: [],
+      relations: [],
+      backlinks: [],
+      evidence: "C" as const,
+      updated: "2026-12-10",
+    };
+    const loadPage = vi.fn(async () => ({
+      revision: rev,
+      file: pageA.file,
+      text: "---\nid: alpha\n---\n静默预取正文",
+      diagrams: [{ id: "diag-a", svg: '<svg viewBox="0 0 10 10"/>' }],
+    }));
+    const store = createReaderStore(
+      { revision: rev, registry: { version: 1, pages: [pageA] } },
+      loadPage,
+    );
+    const beforeState = store.getState();
+    const listener = vi.fn();
+    const unsub = store.subscribe(listener);
+
+    await store.ensurePage("alpha", { silent: true });
+    expect(loadPage).toHaveBeenCalledTimes(1);
+    expect(listener).not.toHaveBeenCalled();
+    expect(store.getState()).toBe(beforeState);
+    expect(store.getState().diagrams.size).toBe(0);
+
+    // 重复悬停不二次请求
+    await store.ensurePage("alpha", { silent: true });
+    expect(loadPage).toHaveBeenCalledTimes(1);
+    expect(listener).not.toHaveBeenCalled();
+
+    // 真实跳转直接命中缓存，零重复请求，原子提交并仅通知一次
+    await store.ensurePage("alpha");
+    expect(loadPage).toHaveBeenCalledTimes(1);
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(store.getPage("alpha")?.body).toBe("静默预取正文");
+    expect(store.getState().diagrams.get("diag-a")).toBe('<svg viewBox="0 0 10 10"/>');
+    unsub();
+  });
 });

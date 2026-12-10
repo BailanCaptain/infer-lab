@@ -7,8 +7,8 @@ import {
   extractSvgPlateImages,
   remapHexForObsidian,
   reScopeSanitizedSvg,
-  sanitizeDiagram,
   type ScrollHintHostLike,
+  sanitizeDiagram,
   WikiDiagram,
 } from "./WikiDiagram";
 

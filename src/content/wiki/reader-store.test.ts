@@ -534,10 +534,7 @@ describe("reader snapshot state", () => {
       text: "---\nid: alpha\n---\n静默预取正文",
       diagrams: [{ id: "diag-a", svg: '<svg viewBox="0 0 10 10"/>' }],
     }));
-    const store = createReaderStore(
-      { revision: rev, registry: { version: 1, pages: [pageA] } },
-      loadPage,
-    );
+    const store = createReaderStore({ revision: rev, registry: { version: 1, pages: [pageA] } }, loadPage);
     const beforeState = store.getState();
     const listener = vi.fn();
     const unsub = store.subscribe(listener);

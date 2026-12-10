@@ -31,7 +31,12 @@ function stripLegacyFontFallbacksPlugin(): Plugin {
 
 export default defineConfig({
   base: "./",
-  plugins: [stripLegacyFontFallbacksPlugin(), wikiReaderPlugin(), react({ include: /\.(js|jsx|ts|tsx)$/ }), tailwindcss()],
+  plugins: [
+    stripLegacyFontFallbacksPlugin(),
+    wikiReaderPlugin(),
+    react({ include: /\.(js|jsx|ts|tsx)$/ }),
+    tailwindcss(),
+  ],
   resolve: { alias: { "@": "/src" } },
   // 问答服务在 server/，dev 下经代理走同源，避免 CORS
   server: {

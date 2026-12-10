@@ -33,6 +33,7 @@ import {
 export function isPureStaticDeployment(): boolean {
   return !import.meta.env.DEV && import.meta.env.MODE !== "test";
 }
+
 import { type ChatState, type PendingChatAttachment, useChat } from "./chat-controller";
 import type { EvidenceViewController } from "./EvidencePane";
 import type { WikiPanelTab } from "./WikiPanel";

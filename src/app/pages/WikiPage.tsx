@@ -264,10 +264,8 @@ function knobMatchesPageNames(
   return leaf.includes("_") && leafCounts.get(leaf) === 1 && names.has(leaf);
 }
 
-const isRetiredKnob = (
-  spec: AscendKnobSpec,
-  resolveLifecycle: typeof resolveKnobLifecycle,
-) => resolveLifecycle(spec, "v0.30.0") === "retired-trap" && resolveLifecycle(spec, "main") === "retired-trap";
+const isRetiredKnob = (spec: AscendKnobSpec, resolveLifecycle: typeof resolveKnobLifecycle) =>
+  resolveLifecycle(spec, "v0.30.0") === "retired-trap" && resolveLifecycle(spec, "main") === "retired-trap";
 
 function isJsonObjectText(text: string): boolean {
   if (!text.trim().startsWith("{")) return false;
@@ -632,7 +630,8 @@ function WikiPageInner({
     void ensurePageEvidence(activeId).catch(() => {});
   }, [activeId]);
   const activePart = useMemo(
-    () => toc.find((part) => part.sections.some((section) => section.pages.some((p) => p.id === displayPageId))),
+    () =>
+      toc.find((part) => part.sections.some((section) => section.pages.some((p) => p.id === displayPageId))),
     [toc, displayPageId],
   );
   const activeSection = useMemo(

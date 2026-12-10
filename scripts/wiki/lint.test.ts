@@ -917,4 +917,48 @@ describe("legacy-anchor & invalid-wiki-tool：阻塞级门禁", () => {
       "stage2-no-ascii-diagram",
     );
   });
+
+  it("relation-cycle 阻塞检测：拦截 builds-on / variant-of 跨类型二元环与多元有向环，放行 DAG、对称互斥边及已由 relation-duplicate 报错的同类型双向边", () => {
+    const dagA = mk("a", { relations: [{ to: "b", kind: "builds-on", note: "依赖 b" }] });
+    const dagB = mk("b", { relations: [{ to: "c", kind: "variant-of", note: "属于 c" }] });
+    const dagC = mk("c", {
+      relations: [{ to: "a", kind: "alternative-to", note: "对称替代不构成有向环" }],
+    });
+    expect(splitProblems(lintPages([dagA, dagB, dagC], opts)).errors.map((p) => p.rule)).not.toContain(
+      "relation-cycle",
+    );
+
+    // 同类型双向重复边仅报 relation-duplicate，不重复叠加 relation-cycle
+    const dupVarA = mk("a", { relations: [{ to: "b", kind: "variant-of", note: "n" }] });
+    const dupVarB = mk("b", { relations: [{ to: "a", kind: "variant-of", note: "n" }] });
+    expect(lintPages([dupVarA, dupVarB], opts).map((p) => p.rule)).toEqual([
+      "relation-duplicate",
+      "relation-duplicate",
+    ]);
+
+    // 跨类型二元环：a builds-on b + b variant-of a（旧 lint 未拦截的典型反边）
+    const cyc2A = mk("a", { relations: [{ to: "b", kind: "builds-on", note: "依赖 b" }] });
+    const cyc2B = mk("b", { relations: [{ to: "a", kind: "variant-of", note: "反向 variant-of" }] });
+    const res2 = splitProblems(lintPages([cyc2A, cyc2B], opts)).errors;
+    expect(res2.some((p) => p.rule === "relation-cycle")).toBe(true);
+
+    // 混合多重二元边（既含同类型重复边又含跨类型反边）仍须报 relation-cycle
+    const mix2A = mk("a", {
+      relations: [
+        { to: "b", kind: "builds-on", note: "依赖 b" },
+        { to: "b", kind: "variant-of", note: "属于 b" },
+      ],
+    });
+    const mix2B = mk("b", { relations: [{ to: "a", kind: "builds-on", note: "反向依赖 a" }] });
+    expect(
+      splitProblems(lintPages([mix2A, mix2B], opts)).errors.some((p) => p.rule === "relation-cycle"),
+    ).toBe(true);
+
+    // 三元有向环：a -> b -> c -> a
+    const cyc3A = mk("a", { relations: [{ to: "b", kind: "builds-on", note: "依赖 b" }] });
+    const cyc3B = mk("b", { relations: [{ to: "c", kind: "builds-on", note: "依赖 c" }] });
+    const cyc3C = mk("c", { relations: [{ to: "a", kind: "builds-on", note: "依赖 a" }] });
+    const res3 = splitProblems(lintPages([cyc3A, cyc3B, cyc3C], opts)).errors;
+    expect(res3.some((p) => p.rule === "relation-cycle" && p.message.includes("3 页"))).toBe(true);
+  });
 });

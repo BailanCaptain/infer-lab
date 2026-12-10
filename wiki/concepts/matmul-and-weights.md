@@ -55,9 +55,6 @@ relations:
   - to: embedding
     kind: builds-on
     note: 先按 token 编号查出向量，再用矩阵乘在各层里反复变换它
-  - to: glm-5-3-flash-mhc-and-moe
-    kind: variant-of
-    note: GLM-5.3-Flash 按层 W8A8 混合精度清账、前三层稠密 TP8 12/6 MiB 分片、42 层 MoE 与场景 M 算术强度归档于该分册
 contradicts: []
 updated: '2026-12-02'
 rawSources:

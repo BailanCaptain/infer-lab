@@ -15,9 +15,6 @@ relations:
   - to: kv-cache-sparse-offload
     kind: builds-on
     note: 稀疏注意力（SFA）主机卸载架构与 MemFabric 共享存储作用在那一页讲，本页聚焦多实例部署时的基准 TCP 端口分配
-  - to: use-fused-overlap-75a180fff6ab
-    kind: builds-on
-    note: 同属 additional_config.sparse_kv_offload_config 子配置，分别控制解码计算路径与宿主存储端点端口
   - to: ascend-config-system
     kind: builds-on
     note: 对应 SparseKVOffloadConfig.store_port_base 字段，受 Pydantic 端口区间校验与运行时偏移上界双重保护

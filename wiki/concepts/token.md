@@ -79,9 +79,6 @@ relations:
   - to: request-overview
     kind: builds-on
     note: 承接请求全景鸟瞰的第 1 件事与第 4 件事，拆解真实模型怎样把对话渲染、切块成整数编号，又怎样把输出编号还原为文字
-  - to: glm-5-3-flash-mhc-and-moe
-    kind: variant-of
-    note: GLM-5.3-Flash 的 154,880 三段词表、ignore_merges 直查、special 属性边界与 R1 16-token 实测归档于该分册
 contradicts: []
 updated: '2026-12-07'
 rawSources:

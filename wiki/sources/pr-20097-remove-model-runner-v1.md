@@ -42,7 +42,7 @@ evidence: C
 relations:
   - to: model-runner-v2
     kind: builds-on
-    note: PR #20097 物理删除 V1 后，昇腾 NPU 唯一保留的常驻设备缓冲执行架构见 Model Runner V2 机制页
+    note: 'PR #20097 物理删除 V1 后，昇腾 NPU 唯一保留的常驻设备缓冲执行架构见 Model Runner V2 机制页'
   - to: npu-model-runner
     kind: builds-on
     note: 理解 v0.30.0 正式版默认一代 NPUModelRunner（MRV1）的两段执行与宿主重排边界，才能看懂为何最终要整体退役
@@ -51,7 +51,7 @@ relations:
     note: 从 v0.30.0 正式版升级至 v0.32.0rc、v0.34.0 与 main 时的全局破坏性变更与迁移核对清单见基线升级页
   - to: eplb
     kind: builds-on
-    note: PR #22244 清理一代独立 EPLB 调度与策略代码后，MoE 专家负载均衡统一由 V2 接入上游控面与异步迁移实现
+    note: 'PR #22244 清理一代独立 EPLB 调度与策略代码后，MoE 专家负载均衡统一由 V2 接入上游控面与异步迁移实现'
 contradicts: []
 updated: '2026-12-03'
 ---

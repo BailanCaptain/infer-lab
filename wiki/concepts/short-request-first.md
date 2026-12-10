@@ -50,9 +50,6 @@ relations:
   - to: batch-job-aware-scheduler
     kind: conflicts-with
     note: 两者在平台初始化校验中显式互斥，同开会直接抛出 ValueError 拒绝启动
-  - to: glm-5-3-flash-kv-and-mtp
-    kind: variant-of
-    note: GLM-5.3-Flash 双机 MTP 场景下的三步排队对照推演归档于分册三
 contradicts: []
 updated: '2026-12-03'
 origin: gap

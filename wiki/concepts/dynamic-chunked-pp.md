@@ -56,9 +56,6 @@ relations:
   - to: chunked-prefill
     kind: variant-of
     note: 动态分块流水线是用于 PP 部署的 prefill 分块变体，在普通 token 预算约束内，按已算进度和预计耗时进一步缩小块大小
-  - to: glm-5-3-flash-parallel-comm
-    kind: variant-of
-    note: 双机 16 卡混合注意力下固定 PP=1 拒启以及改切 PP=2 时的 4,480..8,144 块长区间与非 1:3:5:7 推演归档于该分册
 contradicts: []
 updated: '2026-12-03'
 origin: gap

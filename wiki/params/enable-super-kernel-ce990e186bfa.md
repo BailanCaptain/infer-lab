@@ -25,6 +25,9 @@ relations:
   - to: npugraph-ex
     kind: builds-on
     note: 它是 npugraph_ex → static kernel 之上的第三级，三级分工与融合边界在那一页
+  - to: enable-static-kernel-0a7b93dc8b97
+    kind: builds-on
+    note: 以 enable_static_kernel=True 为前置条件，且省略超核键时会自动跟随静态核开关同步置真
   - to: acl-graph
     kind: builds-on
     note: 第二个生效点在 ACL Graph 捕获期：将模型执行体框入 scope，录完再提交 super_kernel_optimize

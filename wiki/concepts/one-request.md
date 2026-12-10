@@ -56,18 +56,6 @@ relations:
   - to: glm-5-3-flash-two-node
     kind: builds-on
     note: 沿用官方双机 16 卡（TP8/DP2/EP16）部署前提、权重子账与 3,855/3,908 块池预算
-  - to: glm-5-3-flash-attention-and-dsa
-    kind: builds-on
-    note: 第 4 站 34 层 KDA 与 11 层稀疏 MLA 的逐头状态与 Lightning Indexer 选块细节展开在该分册
-  - to: glm-5-3-flash-mhc-and-moe
-    kind: builds-on
-    note: 第 4 站 mHC 四路残差、288 选 8 专家与 W8A8 量化账本展开在该分册
-  - to: glm-5-3-flash-parallel-comm
-    kind: builds-on
-    note: 第 4 站的 218 次通信边界、128 门槛 MC2 切换与 EP16 跨卡拓扑展开在该分册
-  - to: glm-5-3-flash-ascend-runtime
-    kind: builds-on
-    note: 第 3、4 站的 NPUModelRunner 步进、补丁接线与 7 档 ACLGraph 实录展开在该分册
   - to: vllm-scheduler
     kind: builds-on
     note: 第 2 站只走了 R1 一条请求；预算、等待队列和抢占的完整规则在调度器那一页

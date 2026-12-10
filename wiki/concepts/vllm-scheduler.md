@@ -88,9 +88,6 @@ relations:
   - to: async-scheduling
     kind: builds-on
     note: 开启异步调度时，调度器为在途结果追加输出占位，并在回调更新时按实际产出对账
-  - to: glm-5-3-flash-kv-and-mtp
-    kind: variant-of
-    note: 双机 16 卡 GLM-5.3-Flash 的 8192/32 预算、5 组借块与 20K 分块脉冲归档于该分册
 contradicts: []
 updated: '2026-12-07'
 origin: gap

@@ -11,7 +11,7 @@ import {
   dropComparisonSchema,
   type FactDispositionEntry,
 } from "../../src/content/wiki/drop";
-import { ID_RE, parseRawRef, tocPlacementSchema } from "../../src/content/wiki/schema";
+import { ID_RE, parseRawRef, TOC_PART_IDS, tocPlacementSchema } from "../../src/content/wiki/schema";
 import { parseVersionSlice } from "../../src/content/wiki/slices";
 import { runBuild } from "./build";
 import { textChunks } from "./context-window";
@@ -2677,14 +2677,23 @@ class DropSession {
             ...allPacked,
           };
           const legacyV4Key = digest(JSON.stringify(legacyV4Round0Frame));
-          const legacyTocProtocol = legacyV4Protocol.replace(
-            "toc.part 可为 guide/models/inference/hardware/distributed/disaggregation/architecture/performance/cases/references/rfork/params。",
-            "toc.part 可为 guide/models/inference/architecture/hardware/distributed/performance/serving/rfork/params/references。",
-          );
-          const legacyCandidates =
-            legacyTocProtocol !== legacyV4Protocol
-              ? [legacyV4Protocol, legacyTocProtocol]
-              : [legacyV4Protocol];
+          const currentTocClause = `toc.part 可为 ${TOC_PART_IDS.join("/")}。`;
+          const legacyTocCandidates = [
+            legacyV4Protocol,
+            legacyV4Protocol.replace(
+              currentTocClause,
+              "toc.part 可为 guide/models/inference/hardware/distributed/disaggregation/architecture/performance/cases/references/rfork/params。",
+            ),
+            legacyV4Protocol.replace(
+              currentTocClause,
+              "toc.part 可为 guide/models/inference/architecture/hardware/distributed/performance/serving/rfork/params/references。",
+            ),
+            legacyV4Protocol.replace(
+              "toc.part 可为 guide/models/inference/hardware/distributed/disaggregation/architecture/performance/cases/references/rfork/params。",
+              "toc.part 可为 guide/models/inference/architecture/hardware/distributed/performance/serving/rfork/params/references。",
+            ),
+          ];
+          const legacyCandidates = [...new Set(legacyTocCandidates)];
           if (!seenInputs.has(legacyV4Key)) {
             let cached: z.infer<typeof requestSchema> | T | undefined;
             for (const candidateProto of legacyCandidates) {
@@ -4356,7 +4365,7 @@ export async function integrateDrop(
         `${jsonOnly}
 你在整合一整批资料中的当前原文段。materials 是实际原文；notes 是导航提取记录，ref 是可引用行号。catalog 只是首页，不代表全库；用 request.catalog 翻页或 request.wikiSearch 查正文、别名和一跳关系。suggestions 是每个主题的全文检索建议，不是自动合并依据。read 填现存页面 id 请求全文；可沿新线索继续读取，无总数上限。共享图/公式/依赖页也要纳入。必要时 fetch 官方文档 URL 或 search 官方 GitHub 仓库相关讨论，讨论标明未证实。搜索摘要只用于定位，实际证据需原文。
 返回 {"read":["页id"],"fetch":[{"url":"https://...","purpose":"补何证据"}],"search":[{"repo":"vllm-project/vllm","query":"术语","purpose":"目的"}],"pages":[{"path":"concepts/stable-id.md","reason":"页面用途、独立价值、与其他目标分工","toc":{"part":"inference","section":"主题"},"evidence":["raw:...#L1-L2"],"comparisons":[{"page":"实际比较的旧页id","quote":"旧页逐字引文","reason":"重合、增量及条件"}]}],"outcome":{"kind":"integrate|covered|out-of-scope|unresolved","reason":"当前段每个主题如何处理","comparisons":[]},"question":"仅阻碍正确整合的关键歧义，否则空串","report":"知识增益、建链、冲突、未核范围","done":false}。
-需要多新概念则提出多个稳定 id，核对已有定义不重复建页。pages 仅在 done=true 时给最终完整影响范围；只允许修改 read 过的旧页；新页 id 不从文件 hash 派生。path 只能是 concepts/id.md、sources/id.md、params/id.md；来源页用 sources/，references 仅是目录 part，不是文件夹。id 只能包含小写字母、数字及单个连字符，版本 v0.10.0 在 id 中写 v0-10-0。无需知识变更时 pages=[]，说明理由。toc.part 可为 ${session.protocol === 3 ? "guide/models/inference/architecture/hardware/distributed/performance/serving/rfork/params/references" : "guide/models/inference/hardware/distributed/disaggregation/architecture/performance/cases/references/rfork/params"}。不要求逐页审批。未核事实不可当作确定替代。`,
+需要多新概念则提出多个稳定 id，核对已有定义不重复建页。pages 仅在 done=true 时给最终完整影响范围；只允许修改 read 过的旧页；新页 id 不从文件 hash 派生。path 只能是 concepts/id.md、sources/id.md、params/id.md；来源页用 sources/，references 仅是目录 part，不是文件夹。id 只能包含小写字母、数字及单个连字符，版本 v0.10.0 在 id 中写 v0-10-0。无需知识变更时 pages=[]，说明理由。toc.part 可为 ${TOC_PART_IDS.join("/")}。不要求逐页审批。未核事实不可当作确定替代。`,
         discoverySchema,
         { discoverState },
       );

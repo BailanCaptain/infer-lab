@@ -14,6 +14,8 @@ import {
   classifyConstellationSpotlight,
   computeFilamentPath,
   FIELD_DUST_STARS,
+  orientSpotlightFilament,
+  solveVisibleConstellationLabels,
 } from "./causalConstellationLayout";
 
 export interface ConstellationCameraHandle {
@@ -34,6 +36,7 @@ export interface CausalConstellationStageProps {
   readonly focusId: string | undefined;
   readonly activeSectorId?: ConstellationSectorId | null | undefined;
   readonly externalHoverId?: string | null | undefined;
+  readonly showReferenceNodes?: boolean | undefined;
   readonly immersive?: boolean | undefined;
   readonly paramHubIds: ReadonlySet<string>;
   readonly canonicalReadIds: ReadonlySet<string>;
@@ -64,16 +67,6 @@ function clampZoom(z: number): number {
   return Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Number(z.toFixed(3))));
 }
 
-/** Accurate screen-space width estimate in SVG px (accounts for wider CJK glyphs vs Latin). */
-function estimateLabelWidth(text: string, fontSize: number): number {
-  let units = 0;
-  for (let i = 0; i < text.length; i++) {
-    const code = text.charCodeAt(i);
-    units += code > 0x2e80 ? 1.02 : 0.6;
-  }
-  return units * fontSize + 10;
-}
-
 function getSvgProjection(svg: SVGSVGElement): {
   readonly scale: number;
   readonly offsetX: number;
@@ -96,6 +89,7 @@ export function CausalConstellationStage({
   focusId,
   activeSectorId = null,
   externalHoverId = null,
+  showReferenceNodes = false,
   immersive = true,
   paramHubIds,
   canonicalReadIds,
@@ -381,6 +375,39 @@ export function CausalConstellationStage({
 
   // Hovering on stage or hovering a neighbor chip in the specimen card highlights smoothly
   const activeId = hoveredId ?? focusId;
+  const activeNode = activeId ? layout.nodesById.get(activeId) : undefined;
+  const effectiveShowRef = Boolean(
+    showReferenceNodes ||
+      filter === "params" ||
+      activeNode?.isReferenceArchive ||
+      activeSectorId === "pavilion-reference",
+  );
+
+  const visibleNodeIds = useMemo(() => {
+    const out = new Set<string>();
+    for (const node of layout.nodes) {
+      if (
+        effectiveShowRef ||
+        !node.isReferenceArchive ||
+        node.id === activeId ||
+        node.id === externalHoverId ||
+        (queryNorm.length > 0 && matchedIds.has(node.id))
+      ) {
+        out.add(node.id);
+      }
+    }
+    return out;
+  }, [layout.nodes, effectiveShowRef, activeId, externalHoverId, queryNorm, matchedIds]);
+
+  const visibleSectorCounts = useMemo(() => {
+    const counts = new Map<ConstellationSectorId, number>();
+    for (const node of layout.nodes) {
+      if (!visibleNodeIds.has(node.id)) continue;
+      counts.set(node.sectorId, (counts.get(node.sectorId) ?? 0) + 1);
+    }
+    return counts;
+  }, [layout.nodes, visibleNodeIds]);
+
   const spotlight = useMemo(
     () => (graphReady ? classifyConstellationSpotlight(activeId, layout.edges) : null),
     [graphReady, activeId, layout.edges],
@@ -388,18 +415,29 @@ export function CausalConstellationStage({
 
   // Live sparse constellation skeleton path (recomputes only ~100 backbone edges on drag — kills 1,034-edge cobweb)
   const ambientPath = useMemo(() => {
-    if (!livePosMap) return layout.ambientPath;
+    if (!livePosMap && visibleNodeIds.size === layout.nodes.length) return layout.ambientPath;
     const segs: string[] = [];
     for (const idx of layout.skeletonEdgeIndices) {
       const e = layout.edges[idx];
-      if (!e) continue;
-      const a = livePosMap.get(e.from);
-      const b = livePosMap.get(e.to);
-      if (!a || !b) continue;
-      segs.push(computeFilamentPath(a.x, a.y, b.x, b.y, { curvature: 0.08 }));
+      if (!e || !visibleNodeIds.has(e.from) || !visibleNodeIds.has(e.to)) continue;
+      if (!livePosMap) {
+        segs.push(e.path);
+      } else {
+        const a = livePosMap.get(e.from);
+        const b = livePosMap.get(e.to);
+        if (!a || !b) continue;
+        segs.push(computeFilamentPath(a.x, a.y, b.x, b.y, { curvature: 0.08 }));
+      }
     }
     return segs.join(" ");
-  }, [livePosMap, layout.ambientPath, layout.skeletonEdgeIndices, layout.edges]);
+  }, [
+    livePosMap,
+    visibleNodeIds,
+    layout.nodes.length,
+    layout.ambientPath,
+    layout.skeletonEdgeIndices,
+    layout.edges,
+  ]);
 
   // Live Core-26 Local & Adjacent Trajectory (skips > 380px cross-center straight jumps)
   const coreTrajectoryPath = useMemo(() => {
@@ -420,123 +458,38 @@ export function CausalConstellationStage({
     return segs.join(" ");
   }, [livePosMap, layout.coreTrajectoryPath]);
 
-  // 4-Level Continuous Zoom Semantic LOD + Greedy Screen-Space AABB Collision Culling (ZERO ellipsis)
+  // 4-Level Continuous Zoom Semantic LOD + 1-Hop Neighbor Priority Boost + 2-Slot AABB Collision Culling
   const labelScale = 1 / Math.max(0.75, camera.zoom) ** 0.36;
-  const baseFontSize = 11.4 * labelScale;
-  const activeFontSize = 12.8 * labelScale;
 
-  const visibleLabelIds = useMemo(() => {
-    const zoom = camera.zoom;
-    const viewCenterX = CONSTELLATION_CX - camera.panX / Math.max(0.5, zoom);
-    const viewCenterY = CONSTELLATION_CY - camera.panY / Math.max(0.5, zoom);
-
-    const candidates: Array<{
-      readonly node: ConstellationNode;
-      readonly pos: Point2D;
-      readonly priority: number;
-      readonly isHero: boolean;
-    }> = [];
-
-    for (const node of layout.nodes) {
-      const pos = getPos(node);
-      const isActive = node.id === activeId;
-      const isExtHover = node.id === externalHoverId;
-      const isConflict = spotlight?.conflictIds.has(node.id) ?? false;
-      const isNeighbor = spotlight?.neighborIds.has(node.id) ?? false;
-      const isMatched = matchedIds.has(node.id);
-      const distFromView = Math.hypot(pos.x - viewCenterX, pos.y - viewCenterY);
-      const proximityBoost = Math.max(0, 24 - distFromView * 0.032);
-
-      if (isActive) {
-        candidates.push({ node, pos, priority: 1200, isHero: true });
-      } else if (isExtHover) {
-        candidates.push({ node, pos, priority: 1100, isHero: true });
-      } else if (isConflict) {
-        candidates.push({ node, pos, priority: 780 + node.degree, isHero: true });
-      } else if (isNeighbor) {
-        candidates.push({
-          node,
-          pos,
-          priority: 640 + (node.isCore ? 60 : 0) + node.degree,
-          isHero: true,
-        });
-      } else if (queryNorm.length > 0 && isMatched) {
-        candidates.push({ node, pos, priority: 520 + node.degree, isHero: true });
-      } else if (isMatched) {
-        if (zoom < 1.15) {
-          // Level 1: All Mag-1 Alpha Stars across ALL 6 sectors (Core-26 + top-3 hubs per sector)
-          if (node.tier === "super-hub") {
-            candidates.push({
-              node,
-              pos,
-              priority: 225 + (node.isCore ? 34 : 38) + node.degree * 1.4,
-              isHero: false,
-            });
-          }
-        } else if (zoom < 1.8) {
-          // Level 2: All Core-26 + degree >= 7 hubs (~42 labels)
-          if (node.isCore || node.degree >= 7 || node.tier === "super-hub") {
-            candidates.push({
-              node,
-              pos,
-              priority: 200 + (node.isCore ? 55 : 0) + node.degree * 1.4 + proximityBoost * 0.6,
-              isHero: false,
-            });
-          }
-        } else {
-          // Level 3: Progressive local neighborhood & satellite titles (~95+ labels)
-          candidates.push({
-            node,
-            pos,
-            priority: 120 + (node.isCore ? 55 : 0) + node.degree * 1.2 + proximityBoost * 1.8,
-            isHero: false,
-          });
-        }
-      }
-    }
-
-    candidates.sort((a, b) => b.priority - a.priority);
-
-    // Exact world-space AABB collision culling (label <text> already renders in world SVG coordinates!)
-    const placed: Array<{ x0: number; y0: number; x1: number; y1: number }> = [];
-    const accepted = new Set<string>();
-    const ambientCap = zoom >= 1.8 ? 115 : zoom >= 1.15 ? 58 : 36;
-    let ambientCount = 0;
-
-    for (const { node, pos, priority, isHero } of candidates) {
-      if (!isHero && ambientCount >= ambientCap) continue;
-      const isEmphasized = node.id === activeId || node.id === externalHoverId;
-      const fontSize = isEmphasized ? activeFontSize : baseFontSize;
-      const halfW = estimateLabelWidth(node.shortLabel, fontSize) * 0.5 + 3;
-      const boxH = fontSize + 5;
-      const gap = node.r + (isEmphasized ? 8.5 : 5.5) * labelScale;
-      const yBottom = pos.y - gap;
-      const box = { x0: pos.x - halfW, x1: pos.x + halfW, y0: yBottom - boxH, y1: yBottom };
-      const collides =
-        priority < 1100 &&
-        placed.some((p) => !(box.x1 < p.x0 || box.x0 > p.x1 || box.y1 < p.y0 || box.y0 > p.y1));
-      if (!collides) {
-        placed.push(box);
-        accepted.add(node.id);
-        if (!isHero) ambientCount += 1;
-      }
-    }
-    return accepted;
-  }, [
-    layout.nodes,
-    getPos,
-    activeId,
-    externalHoverId,
-    spotlight,
-    matchedIds,
-    queryNorm,
-    camera.zoom,
-    camera.panX,
-    camera.panY,
-    activeFontSize,
-    baseFontSize,
-    labelScale,
-  ]);
+  const visibleLabels = useMemo(
+    () =>
+      solveVisibleConstellationLabels({
+        nodes: layout.nodes,
+        visibleNodeIds,
+        getPos,
+        activeId,
+        externalHoverId,
+        spotlight,
+        matchedIds,
+        queryNorm,
+        zoom: camera.zoom,
+        panX: camera.panX,
+        panY: camera.panY,
+      }),
+    [
+      layout.nodes,
+      visibleNodeIds,
+      getPos,
+      activeId,
+      externalHoverId,
+      spotlight,
+      matchedIds,
+      queryNorm,
+      camera.zoom,
+      camera.panX,
+      camera.panY,
+    ],
+  );
 
   const handleSvgPointerDown = (e: PointerEvent<SVGSVGElement>) => {
     if (e.button !== 0) return;
@@ -642,15 +595,16 @@ export function CausalConstellationStage({
   const glowFilterId = `${uid}-star-glow`;
   const arrowUpId = `${uid}-arrow-up`;
   const arrowDownId = `${uid}-arrow-down`;
-  const arrowConflictId = `${uid}-arrow-conflict`;
 
   const hasSpotlight = Boolean(spotlight || activeSectorId || queryNorm.length > 0);
   const ambientStrokeWidth = Number((0.75 / Math.sqrt(Math.max(0.8, camera.zoom))).toFixed(2));
+  const hiddenRefCount = layout.nodes.length - visibleNodeIds.size;
 
   return (
     <section
       className={`constellation-stage${immersive ? " is-immersive" : " is-compact"}${isPanning ? " is-panning" : ""}${draggingNodeId ? " is-dragging-node" : ""}`}
       data-testid="wiki-constellation-stage"
+      data-reference-nodes-visible={effectiveShowRef ? "true" : "false"}
       aria-label="知识导览星图 · 星象全景"
     >
       <svg
@@ -659,7 +613,11 @@ export function CausalConstellationStage({
         viewBox={`0 0 ${CONSTELLATION_W} ${CONSTELLATION_H}`}
         preserveAspectRatio="xMidYMid meet"
         role="img"
-        aria-label={`知识导览星图，包含 ${layout.nodes.length} 个篇章节点与 ${layout.edges.length} 条因果连线`}
+        aria-label={
+          hiddenRefCount > 0
+            ? `知识导览星图，当前展示 ${visibleNodeIds.size} 个核心与机制节点（已收起 ${hiddenRefCount} 个参数与来源档案），共 ${layout.edges.length} 条因果连线`
+            : `知识导览星图，包含 ${layout.nodes.length} 个篇章节点与 ${layout.edges.length} 条因果连线`
+        }
         onPointerDown={handleSvgPointerDown}
         onPointerMove={handleSvgPointerMove}
         onPointerUp={handleSvgPointerUp}
@@ -683,7 +641,7 @@ export function CausalConstellationStage({
             </radialGradient>
           ))}
 
-          {/* Directional micro-arrowheads for 1-hop causal filaments */}
+          {/* Directional micro-arrowheads for 1-hop causal filaments (symmetric conflict/alternative edges use zero arrowheads) */}
           <marker
             id={arrowUpId}
             viewBox="0 0 8 8"
@@ -705,17 +663,6 @@ export function CausalConstellationStage({
             orient="auto"
           >
             <path d="M1 1.4 L7 4 L1 6.6 z" fill="var(--cosmos-down)" />
-          </marker>
-          <marker
-            id={arrowConflictId}
-            viewBox="0 0 8 8"
-            refX="6.8"
-            refY="4"
-            markerWidth="5.5"
-            markerHeight="5.5"
-            orient="auto"
-          >
-            <path d="M1 1.4 L7 4 L1 6.6 z" fill="var(--cosmos-conflict)" />
           </marker>
         </defs>
 
@@ -783,6 +730,8 @@ export function CausalConstellationStage({
           {/* Layer 1: 6 Organic Soft Radial Nebula Clouds + Quiet Typographic Watermarks */}
           <g className="constellation-nebulae">
             {layout.sectors.map((sec) => {
+              const visibleCount = visibleSectorCounts.get(sec.spec.id) ?? 0;
+              if (visibleCount === 0) return null;
               const isSelected = activeSectorId === sec.spec.id;
               const isDimmed = Boolean(activeSectorId && !isSelected);
               return (
@@ -805,7 +754,7 @@ export function CausalConstellationStage({
                     className="constellation-nebula-watermark"
                     style={{ fontSize: `${(11.2 * labelScale).toFixed(1)}px` }}
                   >
-                    {sec.spec.shortLabel} · {sec.count}
+                    {sec.spec.shortLabel} · {visibleCount}
                   </text>
                 </g>
               );
@@ -837,6 +786,7 @@ export function CausalConstellationStage({
           {spotlight && (
             <g className="constellation-active-edges">
               {spotlight.activeEdges.map(({ edge, role }) => {
+                if (!visibleNodeIds.has(edge.from) || !visibleNodeIds.has(edge.to)) return null;
                 const aNode = layout.nodesById.get(edge.from);
                 const bNode = layout.nodesById.get(edge.to);
                 if (!aNode || !bNode) return null;
@@ -848,15 +798,19 @@ export function CausalConstellationStage({
                   draggingNodeId === edge.from ||
                   draggingNodeId === edge.to;
 
-                // Orient arrow along semantic flow: upstream foundation -> active -> downstream dependent
-                const [sx, sy, sr, ex, ey, er] =
-                  role === "upstream"
-                    ? [bPos.x, bPos.y, bNode.r, aPos.x, aPos.y, aNode.r]
-                    : [aPos.x, aPos.y, aNode.r, bPos.x, bPos.y, bNode.r];
+                // Orient arrow along semantic flow: upstream foundation -> active -> downstream dependent;
+                // symmetric conflict/alternative edges render as non-directional dashed curves without arrowheads.
+                const oriented = orientSpotlightFilament({
+                  role,
+                  fromNode: aNode,
+                  toNode: bNode,
+                  fromPos: aPos,
+                  toPos: bPos,
+                });
 
-                const d = computeFilamentPath(sx, sy, ex, ey, {
-                  trimStart: sr + 2.5,
-                  trimEnd: er + 5.2,
+                const d = computeFilamentPath(oriented.sx, oriented.sy, oriented.ex, oriented.ey, {
+                  trimStart: oriented.trimStart,
+                  trimEnd: oriented.trimEnd,
                 });
 
                 const stroke =
@@ -865,12 +819,11 @@ export function CausalConstellationStage({
                     : role === "downstream"
                       ? "var(--cosmos-down)"
                       : "var(--cosmos-conflict)";
-                const markerEnd =
-                  role === "upstream"
+                const markerEnd = !oriented.directional
+                  ? undefined
+                  : role === "upstream"
                     ? `url(#${arrowUpId})`
-                    : role === "downstream"
-                      ? `url(#${arrowDownId})`
-                      : `url(#${arrowConflictId})`;
+                    : `url(#${arrowDownId})`;
                 const baseWidth = role === "conflict" ? 1.85 : 1.55;
                 const strokeWidth = Number(
                   (
@@ -888,6 +841,10 @@ export function CausalConstellationStage({
                     strokeWidth={strokeWidth}
                     strokeDasharray={role === "conflict" ? "4 3" : undefined}
                     markerEnd={markerEnd}
+                    data-edge-role={role}
+                    data-edge-kind={edge.kind}
+                    data-edge-start={oriented.startId}
+                    data-edge-end={oriented.endId}
                     opacity={externalHoverId && !isEmphasized ? 0.34 : 0.92}
                     filter={isEmphasized ? `url(#${glowFilterId})` : undefined}
                   />
@@ -899,6 +856,7 @@ export function CausalConstellationStage({
           {/* Layer 4: 3-Tier Stars & Optical Diffraction Halos */}
           <g className="constellation-stars">
             {layout.nodes.map((node) => {
+              if (!visibleNodeIds.has(node.id)) return null;
               const pos = getPos(node);
               const isActive = node.id === activeId;
               const isExtHover = node.id === externalHoverId;
@@ -1054,23 +1012,24 @@ export function CausalConstellationStage({
           {/* Layer 5: Zero-Ellipsis Optical Haloed Labels rendered ABOVE all stars & filaments */}
           <g className="constellation-labels" pointerEvents="none">
             {layout.nodes.map((node) => {
-              if (!visibleLabelIds.has(node.id)) return null;
+              const placed = visibleLabels.get(node.id);
+              if (!placed) return null;
               const pos = getPos(node);
               const isActive = node.id === activeId;
               const isExtHover = node.id === externalHoverId;
               const isNeighbor = spotlight?.neighborIds.has(node.id) ?? false;
               const isEmphasized = isActive || isExtHover;
-              const fontSize = isEmphasized ? activeFontSize : baseFontSize;
-              const labelY = pos.y - node.r - (isEmphasized ? 8.5 : 5.5) * labelScale;
 
               return (
                 <text
                   key={`lbl-${node.id}`}
                   x={pos.x}
-                  y={labelY}
+                  y={placed.labelY}
                   textAnchor="middle"
+                  data-label-id={node.id}
+                  data-label-side={placed.side}
                   className={`constellation-star-label${isEmphasized ? " is-active" : isNeighbor ? " is-neighbor" : ""}`}
-                  style={{ fontSize: `${fontSize.toFixed(1)}px` }}
+                  style={{ fontSize: `${placed.fontSize.toFixed(1)}px` }}
                 >
                   {node.shortLabel}
                 </text>
@@ -1452,7 +1411,6 @@ export function ParamBlastRadiusAstrolabe({
   const glowId = `${uid}-param-glow`;
   const arrowUpId = `${uid}-p-up`;
   const arrowDownId = `${uid}-p-dn`;
-  const arrowRiskId = `${uid}-p-rk`;
 
   const W = 1160;
   const H = 372;
@@ -1541,17 +1499,6 @@ export function ParamBlastRadiusAstrolabe({
             orient="auto"
           >
             <path d="M1 1.4 L7 4 L1 6.6 z" fill="var(--cosmos-down)" />
-          </marker>
-          <marker
-            id={arrowRiskId}
-            viewBox="0 0 8 8"
-            refX="6.5"
-            refY="4"
-            markerWidth="5.5"
-            markerHeight="5.5"
-            orient="auto"
-          >
-            <path d="M1 1.4 L7 4 L1 6.6 z" fill="var(--cosmos-conflict)" />
           </marker>
         </defs>
 
@@ -1673,10 +1620,10 @@ export function ParamBlastRadiusAstrolabe({
           );
         })}
 
-        {/* Bottom Conflict / Sibling Risk Arcs (ZERO truncation) */}
+        {/* Bottom Conflict / Sibling Risk Arcs (symmetric non-directional dashed curves, ZERO truncation) */}
         {shownSiblings.map((item, idx) => {
           const pt = bottomPts[idx]!;
-          const d = computeFilamentPath(cx, cy, pt.x, pt.y, { trimStart: 24, trimEnd: 11, curvature: 0.12 });
+          const d = computeFilamentPath(cx, cy, pt.x, pt.y, { trimStart: 24, trimEnd: 9, curvature: 0.12 });
           const prefix = item.kind === "conflicts-with" ? "互斥 · " : "替代 · ";
           const fullLabel = `${prefix}${item.label}`;
           return (
@@ -1696,7 +1643,6 @@ export function ParamBlastRadiusAstrolabe({
                 stroke="var(--cosmos-conflict)"
                 strokeWidth="1.65"
                 strokeDasharray="4 3"
-                markerEnd={`url(#${arrowRiskId})`}
                 opacity="0.9"
               />
               <circle cx={pt.x} cy={pt.y} r={14} fill="transparent" />

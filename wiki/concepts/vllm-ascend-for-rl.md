@@ -51,7 +51,7 @@ verified:
   - releases/v0.30.0
 evidence: C
 relations:
-  - to: one-request
+  - to: request-journey
     kind: builds-on
     note: 样本生成仍走常规推理主线；本页补齐两轮生成之间暂停、换权重与恢复的协作闭环
   - to: batch-invariance

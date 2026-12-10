@@ -60,9 +60,6 @@ relations:
   - to: short-request-first
     kind: conflicts-with
     note: 与 short_request_first_config 在平台初始化校验中显式互斥，同开启动即抛 ValueError
-  - to: glm-5-3-flash-kv-and-mtp
-    kind: variant-of
-    note: GLM-5.3-Flash 五组异构缓存场景下的准入估算偏差对照归档于分册三
 contradicts: []
 updated: '2026-12-03'
 origin: gap

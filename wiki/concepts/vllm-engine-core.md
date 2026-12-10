@@ -59,9 +59,6 @@ relations:
   - to: chunked-prefill
     kind: builds-on
     note: 长提示词拆段与 decode 混排进同一循环圈，决定了「转一圈未必交回新 token」
-  - to: glm-5-3-flash-kv-and-mtp
-    kind: variant-of
-    note: 双机 GLM-5.3-Flash 的异步 MTP 1+3 占位销账与双 EngineCore 逐圈推进见该分册
 contradicts: []
 updated: '2026-12-02'
 origin: gap

@@ -44,18 +44,6 @@ relations:
   - to: glm-5-3-flash-two-node
     kind: builds-on
     note: 先知道两台机器怎样分成两个 DP 组、16 张卡怎样组成 EP 组，再看请求怎样分到两组、两组为什么每步都要对齐
-  - to: glm-5-3-flash-kv-and-mtp
-    kind: builds-on
-    note: 场景 M 尾状态 1,501 块瞬时脉冲、抢占重入 2,167 块预检与 MTP 验稿回退的完整推导展开在该分册
-  - to: glm-5-3-flash-parallel-comm
-    kind: builds-on
-    note: 场景 M 跨 DP 对齐、128 门槛切换 AllGather（55.1 MiB → 6.09 GiB）与 EPLB 负载均衡展开在该分册
-  - to: glm-5-3-flash-pd-and-offload
-    kind: builds-on
-    note: 为避免 6,000 token 长提示词拖慢 decode 组而拆分 PD 分离的异构五组账本展开在该分册
-  - to: glm-5-3-flash-ascend-runtime
-    kind: builds-on
-    note: 7 档 ACLGraph 补齐、空闲组 dummy batch 陪跑与 MRV1 → MRV2 演进展开在该分册
   - to: collective-communication
     kind: builds-on
     note: 多请求下的通信载荷与 MoE 路径选择，建立在集合通信操作及两条通信路线的基础上

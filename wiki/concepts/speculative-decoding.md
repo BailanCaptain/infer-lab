@@ -98,9 +98,6 @@ relations:
   - to: continuous-batching
     kind: builds-on
     note: 候选占用每步 token 预算，预算紧张时优先截短候选数而非推迟整条请求
-  - to: glm-5-3-flash-kv-and-mtp
-    kind: variant-of
-    note: GLM-5.3-Flash 双机 1+3 MTP 串行 3 遍、KDA 多页选槽与历史强制 eager 归档于分册三
 contradicts: []
 updated: '2026-12-07'
 origin: direct

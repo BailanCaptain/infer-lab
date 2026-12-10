@@ -116,9 +116,6 @@ relations:
   - to: vllm-ascend-overview
     kind: builds-on
     note: 入口页对昇腾插件未改动 HTTP 请求入口主链的说明，建立在总览所述职责边界上
-  - to: glm-5-3-flash-kv-and-mtp
-    kind: variant-of
-    note: 双机 GLM-5.3-Flash 单前端汇入双 DP 组、MTP 多词 SSE 与思考/工具流补丁见该分册
 contradicts: []
 updated: '2026-12-02'
 origin: direct

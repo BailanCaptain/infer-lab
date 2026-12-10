@@ -133,9 +133,6 @@ relations:
   - to: eplb
     kind: builds-on
     note: 动态 EPLB 会让每个 Worker 再带两个子进程，这正是 MRV1 需要改 Worker 启动方式的原因
-  - to: glm-5-3-flash-ascend-runtime
-    kind: variant-of
-    note: 双机 16 卡 GLM-5.3-Flash 的 20 角色进程与 19 进程补丁装载实录归档于该分册
 contradicts: []
 updated: '2026-12-02'
 origin: gap

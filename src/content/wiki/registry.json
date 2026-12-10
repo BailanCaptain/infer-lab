@@ -883,11 +883,6 @@
           "to": "vllm-ascend-overview",
           "kind": "builds-on",
           "note": "入口页对昇腾插件未改动 HTTP 请求入口主链的说明，建立在总览所述职责边界上"
-        },
-        {
-          "to": "glm-5-3-flash-kv-and-mtp",
-          "kind": "variant-of",
-          "note": "双机 GLM-5.3-Flash 单前端汇入双 DP 组、MTP 多词 SSE 与思考/工具流补丁见该分册"
         }
       ],
       "related": [],
@@ -899,6 +894,11 @@
           "from": "streaming-output",
           "kind": "enables",
           "note": "请求先经 API server 入口建好单槽输出队列与 SSE 200 状态码边界，再由本页的增量反分词与流式推送把结果逐段送回客户端"
+        },
+        {
+          "from": "glm-5-3-flash-kv-and-mtp",
+          "kind": "has-variant",
+          "note": "本分册承接双机 GLM-5.3-Flash 单前端汇入双 DP 组、MTP 多词 SSE 与思考/工具流补丁"
         }
       ]
     },
@@ -3039,7 +3039,7 @@
           "note": "矩阵乘的每个输出数都是一长串乘积相加，加法分组决定浮点舍入结果。"
         },
         {
-          "to": "concurrent-requests",
+          "to": "continuous-batching",
           "kind": "builds-on",
           "note": "同一条请求每一步都可能和不同数量的邻居拼成动态批次，触发不同算子策略。"
         },
@@ -3191,11 +3191,6 @@
           "to": "short-request-first",
           "kind": "conflicts-with",
           "note": "与 short_request_first_config 在平台初始化校验中显式互斥，同开启动即抛 ValueError"
-        },
-        {
-          "to": "glm-5-3-flash-kv-and-mtp",
-          "kind": "variant-of",
-          "note": "GLM-5.3-Flash 五组异构缓存场景下的准入估算偏差对照归档于分册三"
         }
       ],
       "related": [],
@@ -3212,6 +3207,11 @@
           "from": "short-request-first",
           "kind": "conflicts-with",
           "note": "两者在平台初始化校验中显式互斥，同开会直接抛出 ValueError 拒绝启动"
+        },
+        {
+          "from": "glm-5-3-flash-kv-and-mtp",
+          "kind": "has-variant",
+          "note": "本分册承接 GLM-5.3-Flash 五组异构缓存场景下的准入估算偏差对照"
         }
       ]
     },
@@ -4402,26 +4402,6 @@
           "note": "先知道两台机器怎样分成两个 DP 组、16 张卡怎样组成 EP 组，再看请求怎样分到两组、两组为什么每步都要对齐"
         },
         {
-          "to": "glm-5-3-flash-kv-and-mtp",
-          "kind": "builds-on",
-          "note": "场景 M 尾状态 1,501 块瞬时脉冲、抢占重入 2,167 块预检与 MTP 验稿回退的完整推导展开在该分册"
-        },
-        {
-          "to": "glm-5-3-flash-parallel-comm",
-          "kind": "builds-on",
-          "note": "场景 M 跨 DP 对齐、128 门槛切换 AllGather（55.1 MiB → 6.09 GiB）与 EPLB 负载均衡展开在该分册"
-        },
-        {
-          "to": "glm-5-3-flash-pd-and-offload",
-          "kind": "builds-on",
-          "note": "为避免 6,000 token 长提示词拖慢 decode 组而拆分 PD 分离的异构五组账本展开在该分册"
-        },
-        {
-          "to": "glm-5-3-flash-ascend-runtime",
-          "kind": "builds-on",
-          "note": "7 档 ACLGraph 补齐、空闲组 dummy batch 陪跑与 MRV1 → MRV2 演进展开在该分册"
-        },
-        {
           "to": "collective-communication",
           "kind": "builds-on",
           "note": "多请求下的通信载荷与 MoE 路径选择，建立在集合通信操作及两条通信路线的基础上"
@@ -4443,14 +4423,24 @@
       "file": "concepts/concurrent-requests.md",
       "backlinks": [
         {
-          "from": "batch-invariance",
+          "from": "glm-5-3-flash-ascend-runtime",
           "kind": "enables",
-          "note": "同一条请求每一步都可能和不同数量的邻居拼成动态批次，触发不同算子策略。"
+          "note": "承接多请求并发场景下的 7 档 ACLGraph 补齐、空闲组 dummy batch 陪跑与 MRV1 → MRV2 演进"
         },
         {
-          "from": "lora",
+          "from": "glm-5-3-flash-kv-and-mtp",
           "kind": "enables",
-          "note": "挂着不同适配器的请求靠槽号表拼进同一个执行批，共享主干大矩阵乘。"
+          "note": "展开场景 M 尾状态 1,501 块瞬时脉冲、抢占重入 2,167 块预检与 MTP 验稿回退的完整推导"
+        },
+        {
+          "from": "glm-5-3-flash-parallel-comm",
+          "kind": "enables",
+          "note": "承接多请求场景 M 的跨 DP 对齐、128 门槛切换 AllGather（55.1 MiB → 6.09 GiB）与 EPLB 负载均衡推导"
+        },
+        {
+          "from": "glm-5-3-flash-pd-and-offload",
+          "kind": "enables",
+          "note": "承接多请求场景下为避免 6,000 token 长提示词拖慢 decode 组而拆分 PD 分离的异构五组账本"
         }
       ]
     },
@@ -4704,6 +4694,11 @@
           "note": "异步调度是在连续批处理逐迭代排步循环之上叠加的输出占位与在途批次队列机制"
         },
         {
+          "from": "batch-invariance",
+          "kind": "enables",
+          "note": "同一条请求每一步都可能和不同数量的邻居拼成动态批次，触发不同算子策略。"
+        },
+        {
           "from": "batch-job-aware-scheduler",
           "kind": "enables",
           "note": "只替换连续批处理循环里的 waiting 队列，running 推进、token 预算与请求上限保持不变"
@@ -4717,6 +4712,11 @@
           "from": "data-parallel",
           "kind": "enables",
           "note": "每个 DP 执行组内部独立运行连续批处理调度器与各自的等待、运行队列"
+        },
+        {
+          "from": "lora",
+          "kind": "enables",
+          "note": "挂着不同适配器的请求靠槽号表拼进同一个连续执行批，共享主干大矩阵乘。"
         },
         {
           "from": "paged-attention",
@@ -6192,18 +6192,19 @@
           "to": "chunked-prefill",
           "kind": "variant-of",
           "note": "动态分块流水线是用于 PP 部署的 prefill 分块变体，在普通 token 预算约束内，按已算进度和预计耗时进一步缩小块大小"
-        },
-        {
-          "to": "glm-5-3-flash-parallel-comm",
-          "kind": "variant-of",
-          "note": "双机 16 卡混合注意力下固定 PP=1 拒启以及改切 PP=2 时的 4,480..8,144 块长区间与非 1:3:5:7 推演归档于该分册"
         }
       ],
       "related": [],
       "contradicts": [],
       "updated": "2026-12-03",
       "file": "concepts/dynamic-chunked-pp.md",
-      "backlinks": []
+      "backlinks": [
+        {
+          "from": "glm-5-3-flash-parallel-comm",
+          "kind": "has-variant",
+          "note": "本分册承接双机 16 卡混合注意力下固定 PP=1 拒启以及改切 PP=2 时的 4,480..8,144 块长区间与非 1:3:5:7 推演"
+        }
+      ]
     },
     {
       "id": "dyntra-lb",
@@ -6656,11 +6657,6 @@
           "note": "将 MoE 的路由分发、两层矩阵乘与归约融合成单一通算算子"
         },
         {
-          "to": "megamoe-shared-expert-fusion-5a99901d47e6",
-          "kind": "builds-on",
-          "note": "v0.34.0 与 main 下 enable_fused_mc2=3 自动派生 megamoe_shared_expert_fusion=True"
-        },
-        {
           "to": "multistream-overlap-shared-expert-8d7558953faf",
           "kind": "conflicts-with",
           "note": "enable_fused_mc2=1（含 2/3 归一后）会自动强制关闭多流共享专家重叠"
@@ -6675,6 +6671,11 @@
           "from": "multistream-overlap-shared-expert-8d7558953faf",
           "kind": "conflicts-with",
           "note": "启用融合 MC2 时会被校验器强制关闭，通常只在未开融合 MC2 的 Decode 节点启用"
+        },
+        {
+          "from": "megamoe-shared-expert-fusion-5a99901d47e6",
+          "kind": "enables",
+          "note": "v0.34.0 与 main 下由 enable_fused_mc2=3 自动派生置真，不建议单独手写覆盖"
         }
       ]
     },
@@ -6799,11 +6800,6 @@
           "from": "enable-static-kernel-0a7b93dc8b97",
           "kind": "enables",
           "note": "强依赖 enable_npugraph_ex=True；未开启则启动期断言失败"
-        },
-        {
-          "from": "fuse-norm-quant-65db0ee6a4f3",
-          "kind": "enables",
-          "note": "挂载于 GraphFusionPassManager，无论是否开启 npugraph_ex 均在 FX 编译期触发"
         }
       ]
     },
@@ -7060,11 +7056,6 @@
           "note": "强依赖 enable_npugraph_ex=True；未开启则启动期断言失败"
         },
         {
-          "to": "enable-super-kernel-ce990e186bfa",
-          "kind": "builds-on",
-          "note": "是 enable_super_kernel 的前置条件，且省略超核键时会自动同步置真"
-        },
-        {
           "to": "acl-graph",
           "kind": "builds-on",
           "note": "仅在 FULL / FULL_DECODE_ONLY 全图解码捕获档位生效，分段模式会静默关闭"
@@ -7079,7 +7070,13 @@
       "contradicts": [],
       "updated": "2026-12-02",
       "file": "params/enable-static-kernel-0a7b93dc8b97.md",
-      "backlinks": []
+      "backlinks": [
+        {
+          "from": "enable-super-kernel-ce990e186bfa",
+          "kind": "enables",
+          "note": "以 enable_static_kernel=True 为前置条件，且省略超核键时会自动跟随静态核开关同步置真"
+        }
+      ]
     },
     {
       "id": "enable-super-kernel-ce990e186bfa",
@@ -7141,6 +7138,11 @@
           "note": "它是 npugraph_ex → static kernel 之上的第三级，三级分工与融合边界在那一页"
         },
         {
+          "to": "enable-static-kernel-0a7b93dc8b97",
+          "kind": "builds-on",
+          "note": "以 enable_static_kernel=True 为前置条件，且省略超核键时会自动跟随静态核开关同步置真"
+        },
+        {
           "to": "acl-graph",
           "kind": "builds-on",
           "note": "第二个生效点在 ACL Graph 捕获期：将模型执行体框入 scope，录完再提交 super_kernel_optimize"
@@ -7160,13 +7162,7 @@
       "contradicts": [],
       "updated": "2026-12-02",
       "file": "params/enable-super-kernel-ce990e186bfa.md",
-      "backlinks": [
-        {
-          "from": "enable-static-kernel-0a7b93dc8b97",
-          "kind": "enables",
-          "note": "是 enable_super_kernel 的前置条件，且省略超核键时会自动同步置真"
-        }
-      ]
+      "backlinks": []
     },
     {
       "id": "engine-processes",
@@ -7334,11 +7330,6 @@
           "to": "eplb",
           "kind": "builds-on",
           "note": "动态 EPLB 会让每个 Worker 再带两个子进程，这正是 MRV1 需要改 Worker 启动方式的原因"
-        },
-        {
-          "to": "glm-5-3-flash-ascend-runtime",
-          "kind": "variant-of",
-          "note": "双机 16 卡 GLM-5.3-Flash 的 20 角色进程与 19 进程补丁装载实录归档于该分册"
         }
       ],
       "related": [],
@@ -7390,6 +7381,11 @@
           "from": "vllm-ascend-overview",
           "kind": "enables",
           "note": "插件清单与补丁防重标志均驻留在单进程内存中，先看清多进程拓扑再定位插件在各进程的加载入口"
+        },
+        {
+          "from": "glm-5-3-flash-ascend-runtime",
+          "kind": "has-variant",
+          "note": "本分册承接双机 16 卡 GLM-5.3-Flash 的 20 角色进程与 19 进程补丁装载实录"
         }
       ]
     },
@@ -7823,7 +7819,7 @@
         {
           "from": "pr-20097-remove-model-runner-v1",
           "kind": "enables",
-          "note": "PR"
+          "note": "PR #22244 清理一代独立 EPLB 调度与策略代码后，MoE 专家负载均衡统一由 V2 接入上游控面与异步迁移实现"
         },
         {
           "from": "rank-transfer-limit-99529b37d91d",
@@ -8525,11 +8521,6 @@
           "note": "融合残差相加、RMSNorm 与后续激活量化，消除独立 DynamicQuant 开销"
         },
         {
-          "to": "enable-npugraph-ex-ffc890dd7afe",
-          "kind": "builds-on",
-          "note": "挂载于 GraphFusionPassManager，无论是否开启 npugraph_ex 均在 FX 编译期触发"
-        },
-        {
           "to": "quantization-methods",
           "kind": "builds-on",
           "note": "覆盖 W8A8 / W4A8 / MXFP8 激活量化融合并主动避开 W4A4"
@@ -8997,34 +8988,33 @@
           "to": "glm-5-3-flash-two-node",
           "kind": "builds-on",
           "note": "沿用双机 16 卡（TP8 / DP2 / EP16、W8A8）配置，展开昇腾平台与执行层全链路实录"
+        },
+        {
+          "to": "engine-processes",
+          "kind": "variant-of",
+          "note": "本分册承接双机 16 卡 GLM-5.3-Flash 的 20 角色进程与 19 进程补丁装载实录"
+        },
+        {
+          "to": "vllm-v1-shape",
+          "kind": "variant-of",
+          "note": "本分册承接双机 16 卡异构 GLM-5.3-Flash 的 20 进程协同、两步步进与空批次陪跑全案"
+        },
+        {
+          "to": "one-request",
+          "kind": "builds-on",
+          "note": "承接单请求主线第 3、4 站，展开 NPUModelRunner 步进、补丁接线与 7 档 ACLGraph 实录"
+        },
+        {
+          "to": "concurrent-requests",
+          "kind": "builds-on",
+          "note": "承接多请求并发场景下的 7 档 ACLGraph 补齐、空闲组 dummy batch 陪跑与 MRV1 → MRV2 演进"
         }
       ],
       "related": [],
       "contradicts": [],
       "updated": "2026-12-02",
       "file": "concepts/glm-5-3-flash-ascend-runtime.md",
-      "backlinks": [
-        {
-          "from": "concurrent-requests",
-          "kind": "enables",
-          "note": "7 档 ACLGraph 补齐、空闲组 dummy batch 陪跑与 MRV1 → MRV2 演进展开在该分册"
-        },
-        {
-          "from": "one-request",
-          "kind": "enables",
-          "note": "第 3、4 站的 NPUModelRunner 步进、补丁接线与 7 档 ACLGraph 实录展开在该分册"
-        },
-        {
-          "from": "engine-processes",
-          "kind": "has-variant",
-          "note": "双机 16 卡 GLM-5.3-Flash 的 20 角色进程与 19 进程补丁装载实录归档于该分册"
-        },
-        {
-          "from": "vllm-v1-shape",
-          "kind": "has-variant",
-          "note": "双机 16 卡异构 GLM-5.3-Flash 的 20 进程协同、两步步进与空批次陪跑全案归档于该分册"
-        }
-      ]
+      "backlinks": []
     },
     {
       "id": "glm-5-3-flash-attention-and-dsa",
@@ -9138,9 +9128,9 @@
           "note": "沿用双机 16 卡（TP8/DP2/EP16）与 3,855/3,908 块池前提展开逐层注意力账本"
         },
         {
-          "to": "glm-5-3-flash-kv-and-mtp",
+          "to": "one-request",
           "kind": "builds-on",
-          "note": "分册三进一步核算两类注意力与 MTP 草稿层在统一物理块池里的 5 缓存组分配与验稿回退"
+          "note": "承接单请求主线第 4 站，展开 34 层 KDA 与 11 层稀疏 MLA 的逐头状态与 Lightning Indexer 选块细节"
         }
       ],
       "related": [],
@@ -9149,9 +9139,9 @@
       "file": "concepts/glm-5-3-flash-attention-and-dsa.md",
       "backlinks": [
         {
-          "from": "one-request",
+          "from": "glm-5-3-flash-kv-and-mtp",
           "kind": "enables",
-          "note": "第 4 站 34 层 KDA 与 11 层稀疏 MLA 的逐头状态与 Lightning Indexer 选块细节展开在该分册"
+          "note": "承接分册一的两类注意力与 MTP 草稿层状态结构，在统一物理块池内展开 5 缓存组分配与验稿回退核算"
         }
       ]
     },
@@ -9376,6 +9366,41 @@
           "to": "kv-cache-quantization",
           "kind": "variant-of",
           "note": "承接稀疏 MLA 主缓存 1 字节假设下逻辑块重算至 1,152 token 的混合重定块推演"
+        },
+        {
+          "to": "api-server-entry",
+          "kind": "variant-of",
+          "note": "本分册承接双机 GLM-5.3-Flash 单前端汇入双 DP 组、MTP 多词 SSE 与思考/工具流补丁"
+        },
+        {
+          "to": "batch-job-aware-scheduler",
+          "kind": "variant-of",
+          "note": "本分册承接 GLM-5.3-Flash 五组异构缓存场景下的准入估算偏差对照"
+        },
+        {
+          "to": "short-request-first",
+          "kind": "variant-of",
+          "note": "本分册承接 GLM-5.3-Flash 双机 MTP 场景下的三步排队对照推演"
+        },
+        {
+          "to": "vllm-engine-core",
+          "kind": "variant-of",
+          "note": "本分册承接双机 GLM-5.3-Flash 的异步 MTP 1+3 占位销账与双 EngineCore 逐圈推进"
+        },
+        {
+          "to": "vllm-scheduler",
+          "kind": "variant-of",
+          "note": "本分册承接双机 16 卡 GLM-5.3-Flash 的 8192/32 预算、5 组借块与 20K 分块脉冲"
+        },
+        {
+          "to": "glm-5-3-flash-attention-and-dsa",
+          "kind": "builds-on",
+          "note": "承接分册一的两类注意力与 MTP 草稿层状态结构，在统一物理块池内展开 5 缓存组分配与验稿回退核算"
+        },
+        {
+          "to": "concurrent-requests",
+          "kind": "builds-on",
+          "note": "展开场景 M 尾状态 1,501 块瞬时脉冲、抢占重入 2,167 块预检与 MTP 验稿回退的完整推导"
         }
       ],
       "related": [],
@@ -9387,46 +9412,6 @@
           "from": "dspark",
           "kind": "alternative-to",
           "note": "常规自回归固定 3 步 MTP（GLM 分册三）不含块扩散马尔可夫头与置信度动态预算，两者不可混套配置"
-        },
-        {
-          "from": "concurrent-requests",
-          "kind": "enables",
-          "note": "场景 M 尾状态 1,501 块瞬时脉冲、抢占重入 2,167 块预检与 MTP 验稿回退的完整推导展开在该分册"
-        },
-        {
-          "from": "glm-5-3-flash-attention-and-dsa",
-          "kind": "enables",
-          "note": "分册三进一步核算两类注意力与 MTP 草稿层在统一物理块池里的 5 缓存组分配与验稿回退"
-        },
-        {
-          "from": "api-server-entry",
-          "kind": "has-variant",
-          "note": "双机 GLM-5.3-Flash 单前端汇入双 DP 组、MTP 多词 SSE 与思考/工具流补丁见该分册"
-        },
-        {
-          "from": "batch-job-aware-scheduler",
-          "kind": "has-variant",
-          "note": "GLM-5.3-Flash 五组异构缓存场景下的准入估算偏差对照归档于分册三"
-        },
-        {
-          "from": "short-request-first",
-          "kind": "has-variant",
-          "note": "GLM-5.3-Flash 双机 MTP 场景下的三步排队对照推演归档于分册三"
-        },
-        {
-          "from": "speculative-decoding",
-          "kind": "has-variant",
-          "note": "GLM-5.3-Flash 双机 1+3 MTP 串行 3 遍、KDA 多页选槽与历史强制 eager 归档于分册三"
-        },
-        {
-          "from": "vllm-engine-core",
-          "kind": "has-variant",
-          "note": "双机 GLM-5.3-Flash 的异步 MTP 1+3 占位销账与双 EngineCore 逐圈推进见该分册"
-        },
-        {
-          "from": "vllm-scheduler",
-          "kind": "has-variant",
-          "note": "双机 16 卡 GLM-5.3-Flash 的 8192/32 预算、5 组借块与 20K 分块脉冲归档于该分册"
         }
       ]
     },
@@ -9528,29 +9513,28 @@
           "to": "glm-5-3-flash-two-node",
           "kind": "builds-on",
           "note": "沿用双机 16 卡（TP8/DP2/EP16）W8A8 部署前提与 3,855/3,908 块预算口径"
+        },
+        {
+          "to": "token",
+          "kind": "variant-of",
+          "note": "本分册承接 GLM-5.3-Flash 的 154,880 三段词表、ignore_merges 直查、special 属性边界与 R1 16-token 实测"
+        },
+        {
+          "to": "matmul-and-weights",
+          "kind": "variant-of",
+          "note": "本分册承接 GLM-5.3-Flash 按层 W8A8 混合精度清账、前三层稠密 TP8 12/6 MiB 分片、42 层 MoE 与场景 M 算术强度"
+        },
+        {
+          "to": "one-request",
+          "kind": "builds-on",
+          "note": "承接单请求主线第 4 站，展开 mHC 四路残差、288 选 8 专家与 W8A8 量化逐层账本"
         }
       ],
       "related": [],
       "contradicts": [],
       "updated": "2026-12-02",
       "file": "concepts/glm-5-3-flash-mhc-and-moe.md",
-      "backlinks": [
-        {
-          "from": "one-request",
-          "kind": "enables",
-          "note": "第 4 站 mHC 四路残差、288 选 8 专家与 W8A8 量化账本展开在该分册"
-        },
-        {
-          "from": "matmul-and-weights",
-          "kind": "has-variant",
-          "note": "GLM-5.3-Flash 按层 W8A8 混合精度清账、前三层稠密 TP8 12/6 MiB 分片、42 层 MoE 与场景 M 算术强度归档于该分册"
-        },
-        {
-          "from": "token",
-          "kind": "has-variant",
-          "note": "GLM-5.3-Flash 的 154,880 三段词表、ignore_merges 直查、special 属性边界与 R1 16-token 实测归档于该分册"
-        }
-      ]
+      "backlinks": []
     },
     {
       "id": "glm-5-3-flash-parallel-comm",
@@ -9697,29 +9681,28 @@
           "to": "glm-5-3-flash-two-node",
           "kind": "builds-on",
           "note": "沿用 16 张卡分组与双机启动前提，汇总所有分布式通信与并行扩展推演"
+        },
+        {
+          "to": "dynamic-chunked-pp",
+          "kind": "variant-of",
+          "note": "本分册承接双机 16 卡混合注意力下固定 PP=1 拒启以及改切 PP=2 时的 4,480..8,144 块长区间与非 1:3:5:7 推演"
+        },
+        {
+          "to": "one-request",
+          "kind": "builds-on",
+          "note": "承接单请求主线第 4 站，展开 218 次通信边界、128 门槛 MC2 切换与 EP16 跨卡拓扑"
+        },
+        {
+          "to": "concurrent-requests",
+          "kind": "builds-on",
+          "note": "承接多请求场景 M 的跨 DP 对齐、128 门槛切换 AllGather（55.1 MiB → 6.09 GiB）与 EPLB 负载均衡推导"
         }
       ],
       "related": [],
       "contradicts": [],
       "updated": "2026-12-02",
       "file": "concepts/glm-5-3-flash-parallel-comm.md",
-      "backlinks": [
-        {
-          "from": "concurrent-requests",
-          "kind": "enables",
-          "note": "场景 M 跨 DP 对齐、128 门槛切换 AllGather（55.1 MiB → 6.09 GiB）与 EPLB 负载均衡展开在该分册"
-        },
-        {
-          "from": "one-request",
-          "kind": "enables",
-          "note": "第 4 站的 218 次通信边界、128 门槛 MC2 切换与 EP16 跨卡拓扑展开在该分册"
-        },
-        {
-          "from": "dynamic-chunked-pp",
-          "kind": "has-variant",
-          "note": "双机 16 卡混合注意力下固定 PP=1 拒启以及改切 PP=2 时的 4,480..8,144 块长区间与非 1:3:5:7 推演归档于该分册"
-        }
-      ]
+      "backlinks": []
     },
     {
       "id": "glm-5-3-flash-pd-and-offload",
@@ -9831,19 +9814,18 @@
           "to": "glm-5-3-flash-two-node",
           "kind": "builds-on",
           "note": "沿用双机 16 卡混部与单机 8 卡 EP8 对比账，展开全部跨实例交接与分级卸载推演"
+        },
+        {
+          "to": "concurrent-requests",
+          "kind": "builds-on",
+          "note": "承接多请求场景下为避免 6,000 token 长提示词拖慢 decode 组而拆分 PD 分离的异构五组账本"
         }
       ],
       "related": [],
       "contradicts": [],
       "updated": "2026-12-02",
       "file": "concepts/glm-5-3-flash-pd-and-offload.md",
-      "backlinks": [
-        {
-          "from": "concurrent-requests",
-          "kind": "enables",
-          "note": "为避免 6,000 token 长提示词拖慢 decode 组而拆分 PD 分离的异构五组账本展开在该分册"
-        }
-      ]
+      "backlinks": []
     },
     {
       "id": "glm-5-3-flash-two-node",
@@ -14291,9 +14273,9 @@
           "note": "先理解线性层输入向量与权重矩阵相乘的维度约定。"
         },
         {
-          "to": "concurrent-requests",
+          "to": "continuous-batching",
           "kind": "builds-on",
-          "note": "挂着不同适配器的请求靠槽号表拼进同一个执行批，共享主干大矩阵乘。"
+          "note": "挂着不同适配器的请求靠槽号表拼进同一个连续执行批，共享主干大矩阵乘。"
         },
         {
           "to": "kv-cache-memory-profiling",
@@ -14553,11 +14535,6 @@
           "to": "embedding",
           "kind": "builds-on",
           "note": "先按 token 编号查出向量，再用矩阵乘在各层里反复变换它"
-        },
-        {
-          "to": "glm-5-3-flash-mhc-and-moe",
-          "kind": "variant-of",
-          "note": "GLM-5.3-Flash 按层 W8A8 混合精度清账、前三层稠密 TP8 12/6 MiB 分片、42 层 MoE 与场景 M 算术强度归档于该分册"
         }
       ],
       "related": [],
@@ -14629,6 +14606,11 @@
           "from": "tensor-parallel",
           "kind": "enables",
           "note": "column 和 row 分别切矩阵乘的输出维和输入维"
+        },
+        {
+          "from": "glm-5-3-flash-mhc-and-moe",
+          "kind": "has-variant",
+          "note": "本分册承接 GLM-5.3-Flash 按层 W8A8 混合精度清账、前三层稠密 TP8 12/6 MiB 分片、42 层 MoE 与场景 M 算术强度"
         }
       ]
     },
@@ -14694,6 +14676,11 @@
           "to": "ascend-config-system",
           "kind": "builds-on",
           "note": "源码注释标明它是从 enable_fused_mc2=3 派生的内部字段，用户应配置 enable_fused_mc2 而非手写本键"
+        },
+        {
+          "to": "enable-fused-mc2-782bf6f2bf48",
+          "kind": "builds-on",
+          "note": "v0.34.0 与 main 下由 enable_fused_mc2=3 自动派生置真，不建议单独手写覆盖"
         }
       ],
       "related": [],
@@ -14705,11 +14692,6 @@
           "from": "multistream-overlap-shared-expert-8d7558953faf",
           "kind": "alternative-to",
           "note": "分别通过独立辅助流并行掩盖与并入 MegaMoE 算子内部两条路线加速共享专家"
-        },
-        {
-          "from": "enable-fused-mc2-782bf6f2bf48",
-          "kind": "enables",
-          "note": "v0.34.0 与 main 下 enable_fused_mc2=3 自动派生 megamoe_shared_expert_fusion=True"
         }
       ]
     },
@@ -15359,7 +15341,7 @@
         {
           "from": "pr-20097-remove-model-runner-v1",
           "kind": "enables",
-          "note": "PR"
+          "note": "PR #20097 物理删除 V1 后，昇腾 NPU 唯一保留的常驻设备缓冲执行架构见 Model Runner V2 机制页"
         },
         {
           "from": "shared-engram-31bf0d820403",
@@ -15472,11 +15454,6 @@
           "to": "mlp-residual-norm",
           "kind": "builds-on",
           "note": "专家内部就是一个门控前馈网络；MoE 在它之外加了选择和加权合并"
-        },
-        {
-          "to": "moe-comm-dispatch",
-          "kind": "builds-on",
-          "note": "昇腾四族硬件在 AllGather、MC2、MegaMoe 与 AllToAll 间的通信选路状态机与权重重切分"
         }
       ],
       "related": [],
@@ -15513,6 +15490,11 @@
           "from": "expert-parallel",
           "kind": "enables",
           "note": "MoE 解释 router 选专家与加权输出，本页解释这些专家分布到多卡后的执行"
+        },
+        {
+          "from": "moe-comm-dispatch",
+          "kind": "enables",
+          "note": "MoE 路由选专家与加权汇总决定跨卡分发与回收的张量本体，本页展开昇腾四族硬件在 AllGather、MC2、MegaMoe 与 AllToAll 间的通信选路状态机与权重重切分"
         },
         {
           "from": "multistream-overlap-shared-expert-8d7558953faf",
@@ -15629,6 +15611,11 @@
           "to": "large-scale-ep",
           "kind": "builds-on",
           "note": "多机大规模 EP 的跨机分层通信、全组按 max(tokens) 选路与跳过 DP 同步守卫都直接受本页状态机裁决"
+        },
+        {
+          "to": "moe",
+          "kind": "builds-on",
+          "note": "MoE 路由选专家与加权汇总决定跨卡分发与回收的张量本体，本页展开昇腾四族硬件在 AllGather、MC2、MegaMoe 与 AllToAll 间的通信选路状态机与权重重切分"
         }
       ],
       "related": [],
@@ -15645,11 +15632,6 @@
           "from": "megamoe-shared-expert-fusion-5a99901d47e6",
           "kind": "enables",
           "note": "enable_fused_mc2 各档位与 MoE 分发组合算子路由逻辑在那一页，本标志对应档位 3 的共享专家并入行为"
-        },
-        {
-          "from": "moe",
-          "kind": "enables",
-          "note": "昇腾四族硬件在 AllGather、MC2、MegaMoe 与 AllToAll 间的通信选路状态机与权重重切分"
         },
         {
           "from": "multistream-overlap-shared-expert-8d7558953faf",
@@ -17210,26 +17192,6 @@
           "note": "沿用官方双机 16 卡（TP8/DP2/EP16）部署前提、权重子账与 3,855/3,908 块池预算"
         },
         {
-          "to": "glm-5-3-flash-attention-and-dsa",
-          "kind": "builds-on",
-          "note": "第 4 站 34 层 KDA 与 11 层稀疏 MLA 的逐头状态与 Lightning Indexer 选块细节展开在该分册"
-        },
-        {
-          "to": "glm-5-3-flash-mhc-and-moe",
-          "kind": "builds-on",
-          "note": "第 4 站 mHC 四路残差、288 选 8 专家与 W8A8 量化账本展开在该分册"
-        },
-        {
-          "to": "glm-5-3-flash-parallel-comm",
-          "kind": "builds-on",
-          "note": "第 4 站的 218 次通信边界、128 门槛 MC2 切换与 EP16 跨卡拓扑展开在该分册"
-        },
-        {
-          "to": "glm-5-3-flash-ascend-runtime",
-          "kind": "builds-on",
-          "note": "第 3、4 站的 NPUModelRunner 步进、补丁接线与 7 档 ACLGraph 实录展开在该分册"
-        },
-        {
           "to": "vllm-scheduler",
           "kind": "builds-on",
           "note": "第 2 站只走了 R1 一条请求；预算、等待队列和抢占的完整规则在调度器那一页"
@@ -17271,6 +17233,16 @@
           "note": "在一条请求走完七站的基础上，看多条请求同时在服务里时每一站多出来的事"
         },
         {
+          "from": "glm-5-3-flash-ascend-runtime",
+          "kind": "enables",
+          "note": "承接单请求主线第 3、4 站，展开 NPUModelRunner 步进、补丁接线与 7 档 ACLGraph 实录"
+        },
+        {
+          "from": "glm-5-3-flash-attention-and-dsa",
+          "kind": "enables",
+          "note": "承接单请求主线第 4 站，展开 34 层 KDA 与 11 层稀疏 MLA 的逐头状态与 Lightning Indexer 选块细节"
+        },
+        {
           "from": "glm-5-3-flash-baseline",
           "kind": "enables",
           "note": "R1 的 4 token 示例、15 个块号与 MTP 闭环沿用单请求主线"
@@ -17281,9 +17253,14 @@
           "note": "承接示例请求 R1 的 15 块首步借用与 A6 验证更新，讲清被拒草稿在 MLA 与 KDA 里的不同回退机制"
         },
         {
-          "from": "vllm-ascend-for-rl",
+          "from": "glm-5-3-flash-mhc-and-moe",
           "kind": "enables",
-          "note": "样本生成仍走常规推理主线；本页补齐两轮生成之间暂停、换权重与恢复的协作闭环"
+          "note": "承接单请求主线第 4 站，展开 mHC 四路残差、288 选 8 专家与 W8A8 量化逐层账本"
+        },
+        {
+          "from": "glm-5-3-flash-parallel-comm",
+          "kind": "enables",
+          "note": "承接单请求主线第 4 站，展开 218 次通信边界、128 门槛 MC2 切换与 EP16 跨卡拓扑"
         }
       ]
     },
@@ -18462,7 +18439,7 @@
         {
           "to": "model-runner-v2",
           "kind": "builds-on",
-          "note": "PR"
+          "note": "PR #20097 物理删除 V1 后，昇腾 NPU 唯一保留的常驻设备缓冲执行架构见 Model Runner V2 机制页"
         },
         {
           "to": "npu-model-runner",
@@ -18477,7 +18454,7 @@
         {
           "to": "eplb",
           "kind": "builds-on",
-          "note": "PR"
+          "note": "PR #22244 清理一代独立 EPLB 调度与策略代码后，MoE 专家负载均衡统一由 V2 接入上游控面与异步迁移实现"
         }
       ],
       "related": [],
@@ -20625,6 +20602,11 @@
           "from": "roofline-and-metrics",
           "kind": "enables",
           "note": "对齐请求从 API Server 进门到 SSE 流式回传的服务端 TTFT 与客户端 TTFB / TTFC 观测口径"
+        },
+        {
+          "from": "vllm-ascend-for-rl",
+          "kind": "enables",
+          "note": "样本生成仍走常规推理主线；本页补齐两轮生成之间暂停、换权重与恢复的协作闭环"
         }
       ]
     },
@@ -23102,11 +23084,6 @@
           "to": "batch-job-aware-scheduler",
           "kind": "conflicts-with",
           "note": "两者在平台初始化校验中显式互斥，同开会直接抛出 ValueError 拒绝启动"
-        },
-        {
-          "to": "glm-5-3-flash-kv-and-mtp",
-          "kind": "variant-of",
-          "note": "GLM-5.3-Flash 双机 MTP 场景下的三步排队对照推演归档于分册三"
         }
       ],
       "related": [],
@@ -23123,6 +23100,11 @@
           "from": "batch-job-aware-scheduler",
           "kind": "conflicts-with",
           "note": "与 short_request_first_config 在平台初始化校验中显式互斥，同开启动即抛 ValueError"
+        },
+        {
+          "from": "glm-5-3-flash-kv-and-mtp",
+          "kind": "has-variant",
+          "note": "本分册承接 GLM-5.3-Flash 双机 MTP 场景下的三步排队对照推演"
         }
       ]
     },
@@ -23617,11 +23599,6 @@
           "to": "continuous-batching",
           "kind": "builds-on",
           "note": "候选占用每步 token 预算，预算紧张时优先截短候选数而非推迟整条请求"
-        },
-        {
-          "to": "glm-5-3-flash-kv-and-mtp",
-          "kind": "variant-of",
-          "note": "GLM-5.3-Flash 双机 1+3 MTP 串行 3 遍、KDA 多页选槽与历史强制 eager 归档于分册三"
         }
       ],
       "related": [],
@@ -23856,11 +23833,6 @@
           "to": "kv-cache-sparse-offload",
           "kind": "builds-on",
           "note": "稀疏注意力（SFA）主机卸载架构与 MemFabric 共享存储作用在那一页讲，本页聚焦多实例部署时的基准 TCP 端口分配"
-        },
-        {
-          "to": "use-fused-overlap-75a180fff6ab",
-          "kind": "builds-on",
-          "note": "同属 additional_config.sparse_kv_offload_config 子配置，分别控制解码计算路径与宿主存储端点端口"
         },
         {
           "to": "ascend-config-system",
@@ -24734,11 +24706,6 @@
           "to": "request-overview",
           "kind": "builds-on",
           "note": "承接请求全景鸟瞰的第 1 件事与第 4 件事，拆解真实模型怎样把对话渲染、切块成整数编号，又怎样把输出编号还原为文字"
-        },
-        {
-          "to": "glm-5-3-flash-mhc-and-moe",
-          "kind": "variant-of",
-          "note": "GLM-5.3-Flash 的 154,880 三段词表、ignore_merges 直查、special 属性边界与 R1 16-token 实测归档于该分册"
         }
       ],
       "related": [],
@@ -24800,6 +24767,11 @@
           "from": "structured-output",
           "kind": "enables",
           "note": "文法必须按分词器的多字节 token 切分判断合法性，且位图宽度对齐完整词表列数"
+        },
+        {
+          "from": "glm-5-3-flash-mhc-and-moe",
+          "kind": "has-variant",
+          "note": "本分册承接 GLM-5.3-Flash 的 154,880 三段词表、ignore_merges 直查、special 属性边界与 R1 16-token 实测"
         }
       ]
     },
@@ -25042,13 +25014,7 @@
       "contradicts": [],
       "updated": "2026-12-02",
       "file": "params/use-fused-overlap-75a180fff6ab.md",
-      "backlinks": [
-        {
-          "from": "store-port-base-3f61bb2f7c15",
-          "kind": "enables",
-          "note": "同属 additional_config.sparse_kv_offload_config 子配置，分别控制解码计算路径与宿主存储端点端口"
-        }
-      ]
+      "backlinks": []
     },
     {
       "id": "use-layerwise-b475778cd352",
@@ -25326,7 +25292,7 @@
       "evidence": "C",
       "relations": [
         {
-          "to": "one-request",
+          "to": "request-journey",
           "kind": "builds-on",
           "note": "样本生成仍走常规推理主线；本页补齐两轮生成之间暂停、换权重与恢复的协作闭环"
         },
@@ -25699,11 +25665,6 @@
           "to": "chunked-prefill",
           "kind": "builds-on",
           "note": "长提示词拆段与 decode 混排进同一循环圈，决定了「转一圈未必交回新 token」"
-        },
-        {
-          "to": "glm-5-3-flash-kv-and-mtp",
-          "kind": "variant-of",
-          "note": "双机 GLM-5.3-Flash 的异步 MTP 1+3 占位销账与双 EngineCore 逐圈推进见该分册"
         }
       ],
       "related": [],
@@ -25715,6 +25676,11 @@
           "from": "vllm-scheduler",
           "kind": "enables",
           "note": "调度器是 EngineCore 每一步开头做的第一件事；谁在什么时候调它，写在那一页"
+        },
+        {
+          "from": "glm-5-3-flash-kv-and-mtp",
+          "kind": "has-variant",
+          "note": "本分册承接双机 GLM-5.3-Flash 的异步 MTP 1+3 占位销账与双 EngineCore 逐圈推进"
         }
       ]
     },
@@ -26085,11 +26051,6 @@
           "to": "async-scheduling",
           "kind": "builds-on",
           "note": "开启异步调度时，调度器为在途结果追加输出占位，并在回调更新时按实际产出对账"
-        },
-        {
-          "to": "glm-5-3-flash-kv-and-mtp",
-          "kind": "variant-of",
-          "note": "双机 16 卡 GLM-5.3-Flash 的 8192/32 预算、5 组借块与 20K 分块脉冲归档于该分册"
         }
       ],
       "related": [],
@@ -26111,6 +26072,11 @@
           "from": "vllm-kv-block-allocation",
           "kind": "enables",
           "note": "调度器怎样决定每步算多少 token；本页只讲它向池子要块这一步"
+        },
+        {
+          "from": "glm-5-3-flash-kv-and-mtp",
+          "kind": "has-variant",
+          "note": "本分册承接双机 16 卡 GLM-5.3-Flash 的 8192/32 预算、5 组借块与 20K 分块脉冲"
         }
       ]
     },
@@ -26225,11 +26191,6 @@
           "to": "async-scheduling",
           "kind": "builds-on",
           "note": "异步调度把相邻两步的排程与前向叠在一起，解释批次队列与占位 token 记账"
-        },
-        {
-          "to": "glm-5-3-flash-ascend-runtime",
-          "kind": "variant-of",
-          "note": "双机 16 卡异构 GLM-5.3-Flash 的 20 进程协同、两步步进与空批次陪跑全案归档于该分册"
         }
       ],
       "related": [],
@@ -26271,6 +26232,11 @@
           "from": "vllm-platform-interface",
           "kind": "enables",
           "note": "先看请求调度与设备执行如何分工，再定位平台接口"
+        },
+        {
+          "from": "glm-5-3-flash-ascend-runtime",
+          "kind": "has-variant",
+          "note": "本分册承接双机 16 卡异构 GLM-5.3-Flash 的 20 进程协同、两步步进与空批次陪跑全案"
         }
       ]
     },

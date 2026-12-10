@@ -62,6 +62,15 @@ relations:
   - to: glm-5-3-flash-two-node
     kind: builds-on
     note: 沿用双机 16 卡（TP8/DP2/EP16）W8A8 部署前提与 3,855/3,908 块预算口径
+  - to: token
+    kind: variant-of
+    note: 本分册承接 GLM-5.3-Flash 的 154,880 三段词表、ignore_merges 直查、special 属性边界与 R1 16-token 实测
+  - to: matmul-and-weights
+    kind: variant-of
+    note: 本分册承接 GLM-5.3-Flash 按层 W8A8 混合精度清账、前三层稠密 TP8 12/6 MiB 分片、42 层 MoE 与场景 M 算术强度
+  - to: one-request
+    kind: builds-on
+    note: 承接单请求主线第 4 站，展开 mHC 四路残差、288 选 8 专家与 W8A8 量化逐层账本
 contradicts: []
 updated: '2026-12-02'
 ---

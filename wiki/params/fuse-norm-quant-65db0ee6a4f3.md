@@ -11,9 +11,6 @@ relations:
   - to: mlp-residual-norm
     kind: builds-on
     note: 融合残差相加、RMSNorm 与后续激活量化，消除独立 DynamicQuant 开销
-  - to: enable-npugraph-ex-ffc890dd7afe
-    kind: builds-on
-    note: 挂载于 GraphFusionPassManager，无论是否开启 npugraph_ex 均在 FX 编译期触发
   - to: quantization-methods
     kind: builds-on
     note: 覆盖 W8A8 / W4A8 / MXFP8 激活量化融合并主动避开 W4A4

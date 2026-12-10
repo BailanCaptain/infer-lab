@@ -73,6 +73,9 @@ relations:
   - to: large-scale-ep
     kind: builds-on
     note: 多机大规模 EP 的跨机分层通信、全组按 max(tokens) 选路与跳过 DP 同步守卫都直接受本页状态机裁决
+  - to: moe
+    kind: builds-on
+    note: MoE 路由选专家与加权汇总决定跨卡分发与回收的张量本体，本页展开昇腾四族硬件在 AllGather、MC2、MegaMoe 与 AllToAll 间的通信选路状态机与权重重切分
 contradicts: []
 updated: '2026-12-02'
 ---

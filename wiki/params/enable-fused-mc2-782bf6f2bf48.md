@@ -14,9 +14,6 @@ relations:
   - to: moe
     kind: builds-on
     note: 将 MoE 的路由分发、两层矩阵乘与归约融合成单一通算算子
-  - to: megamoe-shared-expert-fusion-5a99901d47e6
-    kind: builds-on
-    note: v0.34.0 与 main 下 enable_fused_mc2=3 自动派生 megamoe_shared_expert_fusion=True
   - to: multistream-overlap-shared-expert-8d7558953faf
     kind: conflicts-with
     note: enable_fused_mc2=1（含 2/3 归一后）会自动强制关闭多流共享专家重叠

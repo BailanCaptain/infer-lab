@@ -66,6 +66,9 @@ relations:
   - to: glm-5-3-flash-two-node
     kind: builds-on
     note: 沿用双机 16 卡混部与单机 8 卡 EP8 对比账，展开全部跨实例交接与分级卸载推演
+  - to: concurrent-requests
+    kind: builds-on
+    note: 承接多请求场景下为避免 6,000 token 长提示词拖慢 decode 组而拆分 PD 分离的异构五组账本
 contradicts: []
 updated: '2026-12-02'
 ---

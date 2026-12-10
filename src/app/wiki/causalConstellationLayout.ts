@@ -163,6 +163,8 @@ export interface ConstellationNode {
   readonly title: string;
   readonly shortLabel: string;
   readonly summary: string;
+  readonly pageType: RegistryEntry["type"];
+  readonly isReferenceArchive: boolean;
   readonly sectorId: ConstellationSectorId;
   readonly sectorLabel: string;
   readonly colorVar: string;
@@ -241,6 +243,16 @@ export const FIELD_DUST_STARS: readonly FieldDustStar[] = Array.from({ length: 9
   const opacity = Number((0.14 + hashUnit(`dust:o:${i}`) * 0.28).toFixed(2));
   return { x, y, r, opacity };
 });
+
+/**
+ * Identifies fine-grained parameter dictionary leaves and archive/source/PR reference entries
+ * (`pavilion-reference`, 51 entries in the 206-page corpus) that are hidden by default in Tab 1
+ * to keep the primary mechanism constellation legible, while remaining one-click toggleable.
+ */
+export function isReferenceArchiveEntry(entry: Pick<RegistryEntry, "id" | "type">): boolean {
+  if (CORE_26_SET.has(entry.id)) return false;
+  return entry.type === "param" || entry.type === "source" || entry.type === "pr";
+}
 
 /**
  * Clean semantic star label with ZERO mid-word ellipsis truncation (`…` / `...`).
@@ -715,6 +727,8 @@ export function buildConstellationLayout(
       title: entry.title,
       shortLabel: formatStarLabel(entry),
       summary: entry.summary,
+      pageType: entry.type,
+      isReferenceArchive: isReferenceArchiveEntry(entry),
       sectorId: spec.id,
       sectorLabel: spec.shortLabel,
       colorVar: spec.colorVar,
@@ -749,8 +763,8 @@ export function buildConstellationLayout(
     };
   }
 
-  // Sparse Primary Constellation Skeleton (~85-110 backbone links total — zero 1,034-edge cobweb)
-  // Pick at most 1 strongest intra-constellation causal link per Mag-1 / Mag-2 star (plus top cross-bridges)
+  // Sparse Primary Constellation Skeleton (~82 intra-sector + ~24 cross-sector bridges = ~106 edges — zero 1,034-edge cobweb)
+  // 1) Pick at most 1 strongest intra-constellation causal link per Mag-1 / Mag-2 star
   const skeletonPicked = new Set<number>();
   const bestIntraByNode = new Int32Array(n).fill(-1);
   const bestIntraScore = new Float64Array(n).fill(-1);
@@ -776,17 +790,68 @@ export function buildConstellationLayout(
     }
   }
 
-  const skeletonCandidates: Array<{ readonly edgeIdx: number; readonly priority: number }> = [];
+  const intraCandidates: Array<{ readonly edgeIdx: number; readonly priority: number }> = [];
   for (let i = 0; i < n; i++) {
     const eIdx = bestIntraByNode[i]!;
     if (eIdx < 0 || skeletonPicked.has(eIdx)) continue;
     // Prioritize Mag-1 Core-26 and Mag-2 Mechanism stars first; allow high-degree satellites only if budget remains
     const tierBonus = tierArr[i] === "super-hub" ? 300 : tierArr[i] === "bridge" ? 180 : 40;
     skeletonPicked.add(eIdx);
-    skeletonCandidates.push({ edgeIdx: eIdx, priority: tierBonus + degreeArr[i]! });
+    intraCandidates.push({ edgeIdx: eIdx, priority: tierBonus + degreeArr[i]! });
   }
-  skeletonCandidates.sort((a, b) => b.priority - a.priority);
-  const skeletonEdgeIndices = skeletonCandidates.slice(0, 108).map((c) => c.edgeIdx);
+  intraCandidates.sort((a, b) => b.priority - a.priority);
+
+  // 2) Select controlled cross-sector causal bridges (prioritize Core-26 & high-degree sector bridges, max 3 per sector pair)
+  const crossCandidates: Array<{
+    readonly edgeIdx: number;
+    readonly pairKey: string;
+    readonly u: number;
+    readonly v: number;
+    readonly score: number;
+  }> = [];
+  for (let e = 0; e < edgeCount; e++) {
+    const item = dedupEdges[e]!;
+    if (item.sameSector || item.kind === "conflicts-with" || item.kind === "alternative-to") continue;
+    const u = item.u;
+    const v = item.v;
+    const uTier = tierArr[u]!;
+    const vTier = tierArr[v]!;
+    // Keep resting cross-sector bridges focused on mechanism/core highways, not noisy param leaves
+    if (uTier === "satellite" || vTier === "satellite") continue;
+    const secA = resolvedSpecs[u]!.id;
+    const secB = resolvedSpecs[v]!.id;
+    const pairKey = secA < secB ? `${secA}|${secB}` : `${secB}|${secA}`;
+    const dist = Math.hypot(px[v]! - px[u]!, py[v]! - py[u]!);
+    const score =
+      (isCoreArr[u] && isCoreArr[v] ? 90 : isCoreArr[u] || isCoreArr[v] ? 45 : 0) +
+      (uTier === "super-hub" ? 32 : 0) +
+      (vTier === "super-hub" ? 32 : 0) +
+      (item.kind === "builds-on" ? 18 : 0) +
+      Math.min(28, degreeArr[u]! + degreeArr[v]!) * 0.7 -
+      dist * 0.04;
+    crossCandidates.push({ edgeIdx: e, pairKey, u, v, score });
+  }
+  crossCandidates.sort((a, b) => b.score - a.score);
+
+  const crossSelected: number[] = [];
+  const crossByPair = new Map<string, number>();
+  const crossByNode = new Map<number, number>();
+  const CROSS_BUDGET = 24;
+  for (const cand of crossCandidates) {
+    if (crossSelected.length >= CROSS_BUDGET) break;
+    if ((crossByPair.get(cand.pairKey) ?? 0) >= 3) continue;
+    if ((crossByNode.get(cand.u) ?? 0) >= 2 || (crossByNode.get(cand.v) ?? 0) >= 2) continue;
+    crossByPair.set(cand.pairKey, (crossByPair.get(cand.pairKey) ?? 0) + 1);
+    crossByNode.set(cand.u, (crossByNode.get(cand.u) ?? 0) + 1);
+    crossByNode.set(cand.v, (crossByNode.get(cand.v) ?? 0) + 1);
+    crossSelected.push(cand.edgeIdx);
+  }
+
+  const intraBudget = Math.max(48, 108 - crossSelected.length);
+  const skeletonEdgeIndices = [
+    ...intraCandidates.slice(0, intraBudget).map((c) => c.edgeIdx),
+    ...crossSelected,
+  ];
   const ambientPath = skeletonEdgeIndices.map((idx) => constellationEdges[idx]!.path).join(" ");
 
   // Luminous Core-26 Local & Adjacent Trajectory (only spans dist <= CORE_26_TRAJECTORY_MAX_DIST — zero 750px chords)
@@ -919,4 +984,260 @@ export function classifyConstellationSpotlight(
   }
 
   return { activeId, upstreamIds, downstreamIds, conflictIds, neighborIds, activeEdges };
+}
+
+export interface OrientedSpotlightFilament {
+  readonly sx: number;
+  readonly sy: number;
+  readonly sr: number;
+  readonly ex: number;
+  readonly ey: number;
+  readonly er: number;
+  readonly trimStart: number;
+  readonly trimEnd: number;
+  readonly directional: boolean;
+  readonly startId: string;
+  readonly endId: string;
+}
+
+/**
+ * Orients a 1-hop spotlight edge along semantic causal flow:
+ * - `upstream`: prerequisite (`toNode`) -> active (`fromNode`), solid blue arrow entering active.
+ * - `downstream`: active (`toNode`) -> dependent (`fromNode`), solid green arrow leaving active.
+ * - `conflict`: symmetric (`conflicts-with` / `alternative-to`), non-directional dashed line (`directional: false`).
+ */
+export function orientSpotlightFilament(params: {
+  readonly role: "upstream" | "downstream" | "conflict";
+  readonly fromNode: Pick<ConstellationNode, "id" | "r">;
+  readonly toNode: Pick<ConstellationNode, "id" | "r">;
+  readonly fromPos: { readonly x: number; readonly y: number };
+  readonly toPos: { readonly x: number; readonly y: number };
+}): OrientedSpotlightFilament {
+  const { role, fromNode, toNode, fromPos, toPos } = params;
+  if (role === "conflict") {
+    return {
+      sx: fromPos.x,
+      sy: fromPos.y,
+      sr: fromNode.r,
+      ex: toPos.x,
+      ey: toPos.y,
+      er: toNode.r,
+      trimStart: fromNode.r + 3.2,
+      trimEnd: toNode.r + 3.2,
+      directional: false,
+      startId: fromNode.id,
+      endId: toNode.id,
+    };
+  }
+  return {
+    sx: toPos.x,
+    sy: toPos.y,
+    sr: toNode.r,
+    ex: fromPos.x,
+    ey: fromPos.y,
+    er: fromNode.r,
+    trimStart: toNode.r + 2.5,
+    trimEnd: fromNode.r + 5.2,
+    directional: true,
+    startId: toNode.id,
+    endId: fromNode.id,
+  };
+}
+
+export type LabelPlacementSide = "above" | "below";
+
+export interface PlacedConstellationLabel {
+  readonly side: LabelPlacementSide;
+  readonly labelY: number;
+  readonly fontSize: number;
+}
+
+/** Accurate screen-space width estimate in SVG px (accounts for wider CJK glyphs vs Latin). */
+export function estimateStarLabelWidth(text: string, fontSize: number): number {
+  let units = 0;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    units += code > 0x2e80 ? 1.02 : 0.6;
+  }
+  return units * fontSize + 10;
+}
+
+export function solveVisibleConstellationLabels(params: {
+  readonly nodes: readonly ConstellationNode[];
+  readonly visibleNodeIds: ReadonlySet<string>;
+  readonly getPos: (node: ConstellationNode) => { readonly x: number; readonly y: number };
+  readonly activeId: string | undefined;
+  readonly externalHoverId: string | null | undefined;
+  readonly spotlight: SpotlightNeighborhood | null;
+  readonly matchedIds: ReadonlySet<string>;
+  readonly queryNorm: string;
+  readonly zoom: number;
+  readonly panX: number;
+  readonly panY: number;
+}): ReadonlyMap<string, PlacedConstellationLabel> {
+  const {
+    nodes,
+    visibleNodeIds,
+    getPos,
+    activeId,
+    externalHoverId,
+    spotlight,
+    matchedIds,
+    queryNorm,
+    zoom,
+    panX,
+    panY,
+  } = params;
+
+  const labelScale = 1 / Math.max(0.75, zoom) ** 0.36;
+  const baseFontSize = 11.4 * labelScale;
+  const activeFontSize = 12.8 * labelScale;
+  const viewCenterX = CONSTELLATION_CX - panX / Math.max(0.5, zoom);
+  const viewCenterY = CONSTELLATION_CY - panY / Math.max(0.5, zoom);
+
+  const candidates: Array<{
+    readonly node: ConstellationNode;
+    readonly pos: { readonly x: number; readonly y: number };
+    readonly priority: number;
+    readonly isHero: boolean;
+  }> = [];
+
+  let activeDisc: { x0: number; y0: number; x1: number; y1: number } | null = null;
+
+  for (const node of nodes) {
+    if (!visibleNodeIds.has(node.id)) continue;
+    const pos = getPos(node);
+    const isActive = node.id === activeId;
+    const isExtHover = node.id === externalHoverId;
+    const isConflict = spotlight?.conflictIds.has(node.id) ?? false;
+    const isNeighbor = spotlight?.neighborIds.has(node.id) ?? false;
+    const isMatched = matchedIds.has(node.id);
+    const distFromView = Math.hypot(pos.x - viewCenterX, pos.y - viewCenterY);
+    const proximityBoost = Math.max(0, 24 - distFromView * 0.032);
+
+    if (isActive) {
+      activeDisc = {
+        x0: pos.x - node.r - 2,
+        x1: pos.x + node.r + 2,
+        y0: pos.y - node.r - 2,
+        y1: pos.y + node.r + 2,
+      };
+      candidates.push({ node, pos, priority: 1400, isHero: true });
+    } else if (isExtHover) {
+      candidates.push({ node, pos, priority: 1300, isHero: true });
+    } else if (isConflict) {
+      candidates.push({
+        node,
+        pos,
+        priority: 980 + (node.isCore ? 80 : 0) + node.degree,
+        isHero: true,
+      });
+    } else if (isNeighbor) {
+      candidates.push({
+        node,
+        pos,
+        priority: 860 + (node.isCore ? 90 : !node.isReferenceArchive ? 40 : 0) + node.degree,
+        isHero: true,
+      });
+    } else if (queryNorm.length > 0 && isMatched) {
+      candidates.push({ node, pos, priority: 620 + node.degree, isHero: true });
+    } else if (isMatched) {
+      if (spotlight) {
+        if (node.tier === "super-hub") {
+          candidates.push({
+            node,
+            pos,
+            priority: 140 + (node.isCore ? 24 : 18) + node.degree,
+            isHero: false,
+          });
+        }
+      } else if (zoom < 1.15) {
+        if (node.tier === "super-hub") {
+          candidates.push({
+            node,
+            pos,
+            priority: 225 + (node.isCore ? 34 : 38) + node.degree * 1.4,
+            isHero: false,
+          });
+        }
+      } else if (zoom < 1.8) {
+        if (node.isCore || node.degree >= 7 || node.tier === "super-hub") {
+          candidates.push({
+            node,
+            pos,
+            priority: 200 + (node.isCore ? 55 : 0) + node.degree * 1.4 + proximityBoost * 0.6,
+            isHero: false,
+          });
+        }
+      } else {
+        candidates.push({
+          node,
+          pos,
+          priority: 120 + (node.isCore ? 55 : 0) + node.degree * 1.2 + proximityBoost * 1.8,
+          isHero: false,
+        });
+      }
+    }
+  }
+
+  candidates.sort((a, b) => b.priority - a.priority);
+
+  const overlaps = (
+    a: { x0: number; y0: number; x1: number; y1: number },
+    b: { x0: number; y0: number; x1: number; y1: number },
+  ) => !(a.x1 < b.x0 || a.x0 > b.x1 || a.y1 < b.y0 || a.y0 > b.y1);
+
+  const placed: Array<{ x0: number; y0: number; x1: number; y1: number }> = [];
+  const accepted = new Map<string, PlacedConstellationLabel>();
+  const ambientCap = spotlight ? 14 : zoom >= 1.8 ? 115 : zoom >= 1.15 ? 58 : 36;
+  let ambientCount = 0;
+
+  for (const { node, pos, priority, isHero } of candidates) {
+    if (!isHero && ambientCount >= ambientCap) continue;
+    const isEmphasized = node.id === activeId || node.id === externalHoverId;
+    const fontSize = isEmphasized ? activeFontSize : baseFontSize;
+    const halfW = estimateStarLabelWidth(node.shortLabel, fontSize) * 0.5 + (isHero ? 1 : 3);
+    const boxH = fontSize + (isHero ? 1.5 : 5);
+    const gapAbove = node.r + (isEmphasized ? 8.5 : 5.5) * labelScale;
+    const aboveLabelY = pos.y - gapAbove;
+    const aboveBox = {
+      x0: pos.x - halfW,
+      x1: pos.x + halfW,
+      y0: aboveLabelY - boxH,
+      y1: aboveLabelY,
+    };
+
+    if (priority >= 1250) {
+      placed.push(aboveBox);
+      accepted.set(node.id, { side: "above", labelY: aboveLabelY, fontSize });
+      continue;
+    }
+
+    const aboveCollides =
+      (activeDisc ? overlaps(aboveBox, activeDisc) : false) || placed.some((p) => overlaps(aboveBox, p));
+    if (!aboveCollides) {
+      placed.push(aboveBox);
+      accepted.set(node.id, { side: "above", labelY: aboveLabelY, fontSize });
+      if (!isHero) ambientCount += 1;
+      continue;
+    }
+
+    if (isHero) {
+      const topBelow = pos.y + node.r + 4.5 * labelScale;
+      const belowLabelY = topBelow + fontSize * 0.88;
+      const belowBox = {
+        x0: pos.x - halfW,
+        x1: pos.x + halfW,
+        y0: topBelow - 1,
+        y1: topBelow - 1 + boxH,
+      };
+      const belowCollides =
+        (activeDisc ? overlaps(belowBox, activeDisc) : false) || placed.some((p) => overlaps(belowBox, p));
+      if (!belowCollides) {
+        placed.push(belowBox);
+        accepted.set(node.id, { side: "below", labelY: belowLabelY, fontSize });
+      }
+    }
+  }
+  return accepted;
 }

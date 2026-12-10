@@ -67,9 +67,9 @@ relations:
   - to: glm-5-3-flash-two-node
     kind: builds-on
     note: 沿用双机 16 卡（TP8/DP2/EP16）与 3,855/3,908 块池前提展开逐层注意力账本
-  - to: glm-5-3-flash-kv-and-mtp
+  - to: one-request
     kind: builds-on
-    note: 分册三进一步核算两类注意力与 MTP 草稿层在统一物理块池里的 5 缓存组分配与验稿回退
+    note: 承接单请求主线第 4 站，展开 34 层 KDA 与 11 层稀疏 MLA 的逐头状态与 Lightning Indexer 选块细节
 contradicts: []
 updated: '2026-12-02'
 ---

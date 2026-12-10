@@ -24,6 +24,9 @@ relations:
   - to: ascend-config-system
     kind: builds-on
     note: 源码注释标明它是从 enable_fused_mc2=3 派生的内部字段，用户应配置 enable_fused_mc2 而非手写本键
+  - to: enable-fused-mc2-782bf6f2bf48
+    kind: builds-on
+    note: v0.34.0 与 main 下由 enable_fused_mc2=3 自动派生置真，不建议单独手写覆盖
 verified:
   - releases/v0.30.0
 updated: '2026-12-02'

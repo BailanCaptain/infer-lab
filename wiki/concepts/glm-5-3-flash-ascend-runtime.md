@@ -137,6 +137,18 @@ relations:
   - to: glm-5-3-flash-two-node
     kind: builds-on
     note: 沿用双机 16 卡（TP8 / DP2 / EP16、W8A8）配置，展开昇腾平台与执行层全链路实录
+  - to: engine-processes
+    kind: variant-of
+    note: 本分册承接双机 16 卡 GLM-5.3-Flash 的 20 角色进程与 19 进程补丁装载实录
+  - to: vllm-v1-shape
+    kind: variant-of
+    note: 本分册承接双机 16 卡异构 GLM-5.3-Flash 的 20 进程协同、两步步进与空批次陪跑全案
+  - to: one-request
+    kind: builds-on
+    note: 承接单请求主线第 3、4 站，展开 NPUModelRunner 步进、补丁接线与 7 档 ACLGraph 实录
+  - to: concurrent-requests
+    kind: builds-on
+    note: 承接多请求并发场景下的 7 档 ACLGraph 补齐、空闲组 dummy batch 陪跑与 MRV1 → MRV2 演进
 contradicts: []
 updated: '2026-12-02'
 ---

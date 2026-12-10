@@ -85,6 +85,15 @@ relations:
   - to: glm-5-3-flash-two-node
     kind: builds-on
     note: 沿用 16 张卡分组与双机启动前提，汇总所有分布式通信与并行扩展推演
+  - to: dynamic-chunked-pp
+    kind: variant-of
+    note: 本分册承接双机 16 卡混合注意力下固定 PP=1 拒启以及改切 PP=2 时的 4,480..8,144 块长区间与非 1:3:5:7 推演
+  - to: one-request
+    kind: builds-on
+    note: 承接单请求主线第 4 站，展开 218 次通信边界、128 门槛 MC2 切换与 EP16 跨卡拓扑
+  - to: concurrent-requests
+    kind: builds-on
+    note: 承接多请求场景 M 的跨 DP 对齐、128 门槛切换 AllGather（55.1 MiB → 6.09 GiB）与 EPLB 负载均衡推导
 contradicts: []
 updated: '2026-12-02'
 ---

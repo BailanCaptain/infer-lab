@@ -5,6 +5,8 @@ import {
   CheckCircle2,
   Circle,
   Crosshair,
+  Eye,
+  EyeOff,
   Minus,
   Network,
   Plus,
@@ -45,6 +47,7 @@ import {
   buildConstellationLayout,
   CONSTELLATION_SECTORS,
   type ConstellationSectorId,
+  isReferenceArchiveEntry,
 } from "./causalConstellationLayout";
 import { computeCore26Progress, togglePageRead, useReadingProgress } from "./readingProgressStore";
 
@@ -443,9 +446,14 @@ function FloatingSpecimenCard({
   const isParamHub = isParamBlastRadiusPage(focusPage);
 
   const prioritize = <K extends string>(items: readonly CausalNeighborItem<K>[]) => {
-    const primary = items.filter((item) => !isSecondaryReferenceEntry(pagesById.get(item.id)));
-    const secondary = items.filter((item) => isSecondaryReferenceEntry(pagesById.get(item.id)));
-    const ordered = [...primary, ...secondary];
+    const rankOf = (id: string): number => {
+      if (CORE_26_SET.has(id)) return 0;
+      const entry = pagesById.get(id);
+      if (!entry) return 2;
+      if (isReferenceArchiveEntry(entry) || isSecondaryReferenceEntry(entry)) return 2;
+      return 1;
+    };
+    const ordered = [...items].sort((a, b) => rankOf(a.id) - rankOf(b.id));
     return expandAll ? ordered : ordered.slice(0, 5);
   };
 
@@ -501,10 +509,10 @@ function FloatingSpecimenCard({
         {shownFoundations.length > 0 && (
           <div className="constellation-neighbor-group">
             <div className="constellation-neighbor-heading is-up">
-              <span>先读地基</span>
+              <span>先读地基 → 当前</span>
               <span>{causal.foundations.length}</span>
             </div>
-            <div className="constellation-neighbor-chips">
+            <div className="constellation-neighbor-chips" style={{ flexDirection: "column" }}>
               {shownFoundations.map((item) => {
                 const target = pagesById.get(item.id);
                 const label = target ? cleanShortName(target) : item.id;
@@ -515,13 +523,55 @@ function FloatingSpecimenCard({
                     className="constellation-neighbor-chip is-up"
                     data-testid={`causal-focus-${item.id}`}
                     title={`${label}：${item.note}`}
+                    style={{
+                      display: "flex",
+                      flexDirection: "column",
+                      alignItems: "stretch",
+                      gap: "2px",
+                      width: "100%",
+                      padding: "6px 9px",
+                    }}
                     onMouseEnter={() => onHoverNeighbor(item.id)}
                     onMouseLeave={() => onHoverNeighbor(null)}
                     onFocus={() => onHoverNeighbor(item.id)}
                     onBlur={() => onHoverNeighbor(null)}
                     onClick={() => onSelectNeighbor(item.id)}
                   >
-                    {label}
+                    <span
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: "6px",
+                        width: "100%",
+                      }}
+                    >
+                      <strong style={{ color: "var(--cosmos-ink)", fontWeight: 600 }}>{label}</strong>
+                      <span
+                        style={{
+                          color: "var(--cosmos-up)",
+                          fontSize: "10px",
+                          fontFamily: "var(--font-mono)",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {item.kind === "variant-of" ? "变体基座 →" : "前置 →"}
+                      </span>
+                    </span>
+                    {item.note && (
+                      <span
+                        className="constellation-neighbor-note"
+                        data-testid={`causal-note-${item.id}`}
+                        style={{
+                          color: "var(--cosmos-ink-muted)",
+                          fontSize: "11px",
+                          lineHeight: 1.42,
+                          fontWeight: 400,
+                        }}
+                      >
+                        {item.note}
+                      </span>
+                    )}
                   </button>
                 );
               })}
@@ -532,10 +582,10 @@ function FloatingSpecimenCard({
         {shownDependents.length > 0 && (
           <div className="constellation-neighbor-group">
             <div className="constellation-neighbor-heading is-down">
-              <span>牵动下游</span>
+              <span>当前 → 牵动下游</span>
               <span>{causal.dependents.length}</span>
             </div>
-            <div className="constellation-neighbor-chips">
+            <div className="constellation-neighbor-chips" style={{ flexDirection: "column" }}>
               {shownDependents.map((item) => {
                 const target = pagesById.get(item.id);
                 const label = target ? cleanShortName(target) : item.id;
@@ -546,13 +596,55 @@ function FloatingSpecimenCard({
                     className="constellation-neighbor-chip is-down"
                     data-testid={`causal-focus-${item.id}`}
                     title={`${label}：${item.note}`}
+                    style={{
+                      display: "flex",
+                      flexDirection: "column",
+                      alignItems: "stretch",
+                      gap: "2px",
+                      width: "100%",
+                      padding: "6px 9px",
+                    }}
                     onMouseEnter={() => onHoverNeighbor(item.id)}
                     onMouseLeave={() => onHoverNeighbor(null)}
                     onFocus={() => onHoverNeighbor(item.id)}
                     onBlur={() => onHoverNeighbor(null)}
                     onClick={() => onSelectNeighbor(item.id)}
                   >
-                    {label}
+                    <span
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: "6px",
+                        width: "100%",
+                      }}
+                    >
+                      <strong style={{ color: "var(--cosmos-ink)", fontWeight: 600 }}>{label}</strong>
+                      <span
+                        style={{
+                          color: "var(--cosmos-down)",
+                          fontSize: "10px",
+                          fontFamily: "var(--font-mono)",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {item.kind === "has-variant" ? "→ 衍生变体" : "→ 下游"}
+                      </span>
+                    </span>
+                    {item.note && (
+                      <span
+                        className="constellation-neighbor-note"
+                        data-testid={`causal-note-${item.id}`}
+                        style={{
+                          color: "var(--cosmos-ink-muted)",
+                          fontSize: "11px",
+                          lineHeight: 1.42,
+                          fontWeight: 400,
+                        }}
+                      >
+                        {item.note}
+                      </span>
+                    )}
                   </button>
                 );
               })}
@@ -566,7 +658,7 @@ function FloatingSpecimenCard({
               <span>互斥 / 替代</span>
               <span>{causal.siblings.length}</span>
             </div>
-            <div className="constellation-neighbor-chips">
+            <div className="constellation-neighbor-chips" style={{ flexDirection: "column" }}>
               {causal.siblings.map((item) => {
                 const target = pagesById.get(item.id);
                 const label = target ? cleanShortName(target) : item.id;
@@ -577,14 +669,55 @@ function FloatingSpecimenCard({
                     className="constellation-neighbor-chip is-conflict"
                     data-relation-kind={item.kind}
                     title={`${label}：${item.note}`}
+                    style={{
+                      display: "flex",
+                      flexDirection: "column",
+                      alignItems: "stretch",
+                      gap: "2px",
+                      width: "100%",
+                      padding: "6px 9px",
+                    }}
                     onMouseEnter={() => onHoverNeighbor(item.id)}
                     onMouseLeave={() => onHoverNeighbor(null)}
                     onFocus={() => onHoverNeighbor(item.id)}
                     onBlur={() => onHoverNeighbor(null)}
                     onClick={() => onSelectNeighbor(item.id)}
                   >
-                    {item.kind === "conflicts-with" ? "互斥 · " : "替代 · "}
-                    {label}
+                    <span
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: "6px",
+                        width: "100%",
+                      }}
+                    >
+                      <strong style={{ color: "var(--cosmos-ink)", fontWeight: 600 }}>{label}</strong>
+                      <span
+                        style={{
+                          color: "var(--cosmos-conflict)",
+                          fontSize: "10px",
+                          fontFamily: "var(--font-mono)",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {item.kind === "conflicts-with" ? "互斥" : "替代"}
+                      </span>
+                    </span>
+                    {item.note && (
+                      <span
+                        className="constellation-neighbor-note"
+                        data-testid={`causal-note-${item.id}`}
+                        style={{
+                          color: "var(--cosmos-ink-muted)",
+                          fontSize: "11px",
+                          lineHeight: 1.42,
+                          fontWeight: 400,
+                        }}
+                      >
+                        {item.note}
+                      </span>
+                    )}
                   </button>
                 );
               })}
@@ -627,11 +760,13 @@ function FloatingSpecimenCard({
 }
 
 function GalaxyPanoramicGuideCard({
+  visiblePageCount,
   pageCount,
   edgeCount,
   pagesById,
   onPickHub,
 }: {
+  readonly visiblePageCount: number;
   readonly pageCount: number;
   readonly edgeCount: number;
   readonly pagesById: ReadonlyMap<string, RegistryEntry>;
@@ -652,7 +787,8 @@ function GalaxyPanoramicGuideCard({
         <div className="constellation-specimen-badges">
           <span className="constellation-specimen-badge is-core">星象全景</span>
           <span className="constellation-specimen-badge">
-            {pageCount} 篇 · {edgeCount.toLocaleString()} 边
+            {visiblePageCount < pageCount ? `${visiblePageCount}/${pageCount} 篇` : `${pageCount} 篇`} ·{" "}
+            {edgeCount.toLocaleString()} 边
           </span>
         </div>
       </div>
@@ -1213,6 +1349,7 @@ export function WikiCausalGraphPanel({
   const [pinnedFocus, setPinnedFocus] = useState(() => Boolean(requestedFocusId?.trim()));
   const [specimenOpen, setSpecimenOpen] = useState(true);
   const [searchFocused, setSearchFocused] = useState(false);
+  const [showReferenceArchive, setShowReferenceArchive] = useState(false);
 
   useEffect(() => {
     const hasExplicit = Boolean(requestedFocusId?.trim());
@@ -1230,6 +1367,16 @@ export function WikiCausalGraphPanel({
     [requestedFocusId, filter, pages, toc, skipped],
   );
   const focusPage = focusId ? pagesById.get(focusId) : undefined;
+  const referenceArchiveCount = useMemo(
+    () => pages.filter((p) => isReferenceArchiveEntry(p)).length,
+    [pages],
+  );
+  const focusedIsReference = Boolean(pinnedFocus && focusPage && isReferenceArchiveEntry(focusPage));
+  const effectiveShowReferenceArchive =
+    showReferenceArchive || focusedIsReference || activeSectorId === "pavilion-reference";
+  const visibleTab1PageCount = effectiveShowReferenceArchive
+    ? pages.length
+    : pages.length - referenceArchiveCount;
 
   const layout = useMemo(
     () => buildConstellationLayout(pages, toc, edges, PARAM_HUB_IDS),
@@ -1277,6 +1424,10 @@ export function WikiCausalGraphPanel({
 
   const inspectInFlow = useCallback(
     (id: string) => {
+      const target = pagesById.get(id);
+      if (target && isReferenceArchiveEntry(target)) {
+        setShowReferenceArchive(true);
+      }
       setPinnedFocus(true);
       setSpecimenOpen(true);
       setActiveSectorId(null);
@@ -1288,17 +1439,21 @@ export function WikiCausalGraphPanel({
       }
       requestAnimationFrame(() => cameraRef.current?.focusNode(id));
     },
-    [onInspectInFlow, onChangeFilter, onSelectFocus],
+    [pagesById, onInspectInFlow, onChangeFilter, onSelectFocus],
   );
 
   const handleSelectStar = useCallback(
     (id: string) => {
+      const target = pagesById.get(id);
+      if (target && isReferenceArchiveEntry(target)) {
+        setShowReferenceArchive(true);
+      }
       setPinnedFocus(true);
       setSpecimenOpen(true);
       setHoveredChipId(null);
       onSelectFocus(id, false);
     },
-    [onSelectFocus],
+    [pagesById, onSelectFocus],
   );
 
   const handleClearStarFocus = useCallback(() => {
@@ -1309,18 +1464,25 @@ export function WikiCausalGraphPanel({
 
   const handleSelectNeighbor = useCallback(
     (id: string) => {
+      const target = pagesById.get(id);
+      if (target && isReferenceArchiveEntry(target)) {
+        setShowReferenceArchive(true);
+      }
       setPinnedFocus(true);
       setSpecimenOpen(true);
       setHoveredChipId(null);
       onSelectFocus(id, false);
       cameraRef.current?.focusNode(id);
     },
-    [onSelectFocus],
+    [pagesById, onSelectFocus],
   );
 
   const handleToggleSector = useCallback((sectorId: ConstellationSectorId) => {
     setActiveSectorId((prev) => {
       const next = prev === sectorId ? null : sectorId;
+      if (next === "pavilion-reference") {
+        setShowReferenceArchive(true);
+      }
       cameraRef.current?.focusNebula(next);
       return next;
     });
@@ -1350,7 +1512,10 @@ export function WikiCausalGraphPanel({
           <span className="constellation-title-sep" aria-hidden="true" />
           <h1 className="constellation-heading">知识导览星图</h1>
           <span className="constellation-stats-badge" data-testid="core26-progress">
-            {pages.length} 篇{graphReady ? ` · ${uniqueEdgeCount.toLocaleString()} 因果边` : ""} ·{" "}
+            {filter === "all" && visibleTab1PageCount < pages.length
+              ? `${visibleTab1PageCount}/${pages.length} 篇`
+              : `${pages.length} 篇`}
+            {graphReady ? ` · ${uniqueEdgeCount.toLocaleString()} 因果边` : ""} ·{" "}
             <strong>
               Core {coreProgress.completed}/{coreProgress.total}
             </strong>
@@ -1446,6 +1611,46 @@ export function WikiCausalGraphPanel({
             )}
           </div>
 
+          {filter === "all" && referenceArchiveCount > 0 && (
+            <button
+              type="button"
+              className={`constellation-nebula-chip${effectiveShowReferenceArchive ? " is-active" : ""}`}
+              data-testid="toggle-reference-nodes"
+              aria-pressed={effectiveShowReferenceArchive}
+              title={
+                effectiveShowReferenceArchive
+                  ? `隐藏 ${referenceArchiveCount} 个细粒度参数与来源档案星点，仅显示核心与机制主星`
+                  : `显示全部 ${referenceArchiveCount} 个细粒度参数与来源档案星点`
+              }
+              style={{
+                height: "28px",
+                border: "1px solid var(--cosmos-border)",
+                background: effectiveShowReferenceArchive ? undefined : "var(--cosmos-sunken)",
+              }}
+              onClick={() => {
+                if (effectiveShowReferenceArchive) {
+                  setShowReferenceArchive(false);
+                  if (activeSectorId === "pavilion-reference") {
+                    setActiveSectorId(null);
+                    cameraRef.current?.focusNebula(null);
+                  }
+                  if (focusedIsReference) {
+                    handleClearStarFocus();
+                  }
+                } else {
+                  setShowReferenceArchive(true);
+                }
+              }}
+            >
+              {effectiveShowReferenceArchive ? (
+                <Eye size={13} aria-hidden="true" />
+              ) : (
+                <EyeOff size={13} aria-hidden="true" />
+              )}
+              <span>参数与来源档案 ({referenceArchiveCount})</span>
+            </button>
+          )}
+
           {filter === "all" && (
             <fieldset className="constellation-zoom-group" aria-label="星图缩放控制">
               <button
@@ -1502,6 +1707,7 @@ export function WikiCausalGraphPanel({
             focusId={pinnedFocus ? focusId : undefined}
             activeSectorId={activeSectorId}
             externalHoverId={hoveredChipId}
+            showReferenceNodes={effectiveShowReferenceArchive}
             immersive
             paramHubIds={PARAM_HUB_IDS}
             canonicalReadIds={coreProgress.canonicalReadIds}
@@ -1521,13 +1727,19 @@ export function WikiCausalGraphPanel({
               {CONSTELLATION_SECTORS.map((spec) => {
                 const active = activeSectorId === spec.id;
                 const count = sectorCountById.get(spec.id) ?? 0;
+                const isFoldedRef = spec.id === "pavilion-reference" && !effectiveShowReferenceArchive;
                 return (
                   <button
                     key={spec.id}
                     type="button"
                     className={`constellation-nebula-chip${active ? " is-active" : ""}`}
                     aria-pressed={active}
-                    title={`聚焦${spec.shortLabel}（${count} 篇）`}
+                    title={
+                      isFoldedRef
+                        ? `展开并聚焦${spec.shortLabel}（${count} 篇）`
+                        : `聚焦${spec.shortLabel}（${count} 篇）`
+                    }
+                    style={isFoldedRef ? { opacity: 0.62 } : undefined}
                     onClick={() => handleToggleSector(spec.id)}
                   >
                     <span
@@ -1542,18 +1754,48 @@ export function WikiCausalGraphPanel({
               })}
             </fieldset>
             <span className="constellation-legend-sep" aria-hidden="true" />
-            <div className="constellation-edge-legend" aria-hidden="true">
+            <div className="constellation-edge-legend" data-testid="constellation-edge-legend">
               <span className="constellation-edge-legend-item is-up">
-                <span className="constellation-edge-legend-dot" />
-                先读地基
+                <svg width="20" height="10" viewBox="0 0 20 10" aria-hidden="true">
+                  <line x1="1" y1="5" x2="14.5" y2="5" stroke="var(--cosmos-up)" strokeWidth="1.7" />
+                  <path d="M12.5 2 L18.5 5 L12.5 8 Z" fill="var(--cosmos-up)" />
+                </svg>
+                <span>先读地基 → 当前</span>
               </span>
               <span className="constellation-edge-legend-item is-down">
-                <span className="constellation-edge-legend-dot" />
-                牵动下游
+                <svg width="20" height="10" viewBox="0 0 20 10" aria-hidden="true">
+                  <line x1="1" y1="5" x2="14.5" y2="5" stroke="var(--cosmos-down)" strokeWidth="1.7" />
+                  <path d="M12.5 2 L18.5 5 L12.5 8 Z" fill="var(--cosmos-down)" />
+                </svg>
+                <span>当前 → 牵动下游</span>
               </span>
               <span className="constellation-edge-legend-item is-conflict">
-                <span className="constellation-edge-legend-dot" />
-                互斥/替代
+                <svg width="20" height="10" viewBox="0 0 20 10" aria-hidden="true">
+                  <line
+                    x1="1"
+                    y1="5"
+                    x2="19"
+                    y2="5"
+                    stroke="var(--cosmos-conflict)"
+                    strokeWidth="1.8"
+                    strokeDasharray="4 2.5"
+                  />
+                </svg>
+                <span>互斥 / 替代</span>
+              </span>
+              <span className="constellation-edge-legend-item is-trajectory">
+                <svg width="20" height="10" viewBox="0 0 20 10" aria-hidden="true">
+                  <line
+                    x1="1"
+                    y1="5"
+                    x2="19"
+                    y2="5"
+                    stroke="var(--cosmos-trajectory)"
+                    strokeWidth="1.7"
+                    strokeDasharray="3.5 3"
+                  />
+                </svg>
+                <span>Core-26 主线星轨</span>
               </span>
             </div>
           </nav>
@@ -1574,6 +1816,7 @@ export function WikiCausalGraphPanel({
             />
           ) : (
             <GalaxyPanoramicGuideCard
+              visiblePageCount={visibleTab1PageCount}
               pageCount={pages.length}
               edgeCount={uniqueEdgeCount}
               pagesById={pagesById}

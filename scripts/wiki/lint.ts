@@ -668,6 +668,7 @@ export function lintPages(pages: WikiPage[], opts: LintOptions): PageProblem[] {
       }
     }
   }
+  problems.push(...relationCycleProblems(pages));
   problems.push(...anchorProblems(pages));
   for (const p of pages) {
     problems.push(...toolFenceProblems(p));
@@ -908,6 +909,128 @@ export function lintPages(pages: WikiPage[], opts: LintOptions): PageProblem[] {
         });
     }
   return problems;
+}
+
+function relationCycleProblems(pages: WikiPage[]): PageProblem[] {
+  const byId = new Map(pages.map((p) => [p.fm.id, p]));
+  const adj = new Map<string, string[]>();
+  for (const p of pages) {
+    const targets: string[] = [];
+    const seen = new Set<string>();
+    for (const r of p.fm.relations) {
+      if (isSymmetric(r.kind)) continue;
+      if (r.to === p.fm.id || !byId.has(r.to) || seen.has(r.to)) continue;
+      seen.add(r.to);
+      targets.push(r.to);
+    }
+    targets.sort();
+    adj.set(p.fm.id, targets);
+  }
+
+  let nextIdx = 0;
+  const index = new Map<string, number>();
+  const lowlink = new Map<string, number>();
+  const onStack = new Set<string>();
+  const stack: string[] = [];
+  const sccs: string[][] = [];
+
+  const strongconnect = (v: string) => {
+    index.set(v, nextIdx);
+    lowlink.set(v, nextIdx);
+    nextIdx += 1;
+    stack.push(v);
+    onStack.add(v);
+    for (const w of adj.get(v) ?? []) {
+      if (!index.has(w)) {
+        strongconnect(w);
+        lowlink.set(v, Math.min(lowlink.get(v)!, lowlink.get(w)!));
+      } else if (onStack.has(w)) {
+        lowlink.set(v, Math.min(lowlink.get(v)!, index.get(w)!));
+      }
+    }
+    if (lowlink.get(v) === index.get(v)) {
+      const comp: string[] = [];
+      while (true) {
+        const w = stack.pop()!;
+        onStack.delete(w);
+        comp.push(w);
+        if (w === v) break;
+      }
+      if (comp.length > 1) sccs.push(comp.sort());
+    }
+  };
+
+  for (const id of [...byId.keys()].sort()) {
+    if (!index.has(id)) strongconnect(id);
+  }
+
+  const findShortestCycle = (comp: string[]): string[] => {
+    const memberSet = new Set(comp);
+    const start = comp[0]!;
+    const queue: string[] = [];
+    const prev = new Map<string, string>();
+    for (const nxt of adj.get(start) ?? []) {
+      if (!memberSet.has(nxt)) continue;
+      if (nxt === start) return [start, start];
+      prev.set(nxt, start);
+      queue.push(nxt);
+    }
+    let head = 0;
+    while (head < queue.length) {
+      const cur = queue[head++]!;
+      for (const nxt of adj.get(cur) ?? []) {
+        if (!memberSet.has(nxt)) continue;
+        if (nxt === start) {
+          const path = [start];
+          let p: string | undefined = cur;
+          while (p && p !== start) {
+            path.push(p);
+            p = prev.get(p);
+          }
+          path.push(start);
+          return path.reverse();
+        }
+        if (!prev.has(nxt)) {
+          prev.set(nxt, cur);
+          queue.push(nxt);
+        }
+      }
+    }
+    return [...comp.slice(0, 6), comp[0]!];
+  };
+
+  const isPureSameKindReciprocal = (comp: string[]): boolean => {
+    if (comp.length !== 2) return false;
+    const [uId, vId] = comp as [string, string];
+    const uPage = byId.get(uId);
+    const vPage = byId.get(vId);
+    if (!uPage || !vPage) return false;
+    const uKinds = new Set(
+      uPage.fm.relations.filter((r) => !isSymmetric(r.kind) && r.to === vId).map((r) => r.kind),
+    );
+    const vKinds = new Set(
+      vPage.fm.relations.filter((r) => !isSymmetric(r.kind) && r.to === uId).map((r) => r.kind),
+    );
+    for (const ku of uKinds) {
+      for (const kv of vKinds) {
+        if (ku !== kv) return false;
+      }
+    }
+    return uKinds.size > 0 && vKinds.size > 0;
+  };
+
+  sccs.sort((a, b) => a[0]!.localeCompare(b[0]!));
+  return sccs
+    .filter((comp) => !isPureSameKindReciprocal(comp))
+    .map((comp) => {
+      const owner = byId.get(comp[0]!)!;
+      const cycle = findShortestCycle(comp);
+      return {
+        file: owner.file,
+        rule: "relation-cycle",
+        message: `builds-on / variant-of 存在有向环路（强连通分量 ${comp.length} 页，示例环：${cycle.join(" → ")}）——请检查反向依赖或反向 variant-of`,
+      };
+    });
 }
 
 const LOG_H2 = /^## \[\d{4}-\d{2}-\d{2}\] (ingest|build|review) \| .+$/;

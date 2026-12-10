@@ -49,7 +49,7 @@ relations:
   - to: matmul-and-weights
     kind: builds-on
     note: 矩阵乘的每个输出数都是一长串乘积相加，加法分组决定浮点舍入结果。
-  - to: concurrent-requests
+  - to: continuous-batching
     kind: builds-on
     note: 同一条请求每一步都可能和不同数量的邻居拼成动态批次，触发不同算子策略。
   - to: ops-and-kernels

@@ -74,9 +74,6 @@ relations:
   - to: async-scheduling
     kind: builds-on
     note: 异步调度把相邻两步的排程与前向叠在一起，解释批次队列与占位 token 记账
-  - to: glm-5-3-flash-ascend-runtime
-    kind: variant-of
-    note: 双机 16 卡异构 GLM-5.3-Flash 的 20 进程协同、两步步进与空批次陪跑全案归档于该分册
 verified:
   - releases/v0.30.0
 evidence: C

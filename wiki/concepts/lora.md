@@ -63,9 +63,9 @@ relations:
   - to: matmul-and-weights
     kind: builds-on
     note: 先理解线性层输入向量与权重矩阵相乘的维度约定。
-  - to: concurrent-requests
+  - to: continuous-batching
     kind: builds-on
-    note: 挂着不同适配器的请求靠槽号表拼进同一个执行批，共享主干大矩阵乘。
+    note: 挂着不同适配器的请求靠槽号表拼进同一个连续执行批，共享主干大矩阵乘。
   - to: kv-cache-memory-profiling
     kind: builds-on
     note: LoRA 显存槽位在冷启动加载与显存试跑阶段静态预扣，直接压缩后续可用 KV 块数。

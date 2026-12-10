@@ -11,9 +11,6 @@ relations:
   - to: enable-npugraph-ex-ffc890dd7afe
     kind: builds-on
     note: 强依赖 enable_npugraph_ex=True；未开启则启动期断言失败
-  - to: enable-super-kernel-ce990e186bfa
-    kind: builds-on
-    note: 是 enable_super_kernel 的前置条件，且省略超核键时会自动同步置真
   - to: acl-graph
     kind: builds-on
     note: 仅在 FULL / FULL_DECODE_ONLY 全图解码捕获档位生效，分段模式会静默关闭

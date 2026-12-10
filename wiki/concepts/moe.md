@@ -70,9 +70,6 @@ relations:
   - to: mlp-residual-norm
     kind: builds-on
     note: 专家内部就是一个门控前馈网络；MoE 在它之外加了选择和加权合并
-  - to: moe-comm-dispatch
-    kind: builds-on
-    note: 昇腾四族硬件在 AllGather、MC2、MegaMoe 与 AllToAll 间的通信选路状态机与权重重切分
 contradicts: []
 updated: '2026-12-02'
 origin: gap

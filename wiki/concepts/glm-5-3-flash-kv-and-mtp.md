@@ -83,6 +83,27 @@ relations:
   - to: kv-cache-quantization
     kind: variant-of
     note: 承接稀疏 MLA 主缓存 1 字节假设下逻辑块重算至 1,152 token 的混合重定块推演
+  - to: api-server-entry
+    kind: variant-of
+    note: 本分册承接双机 GLM-5.3-Flash 单前端汇入双 DP 组、MTP 多词 SSE 与思考/工具流补丁
+  - to: batch-job-aware-scheduler
+    kind: variant-of
+    note: 本分册承接 GLM-5.3-Flash 五组异构缓存场景下的准入估算偏差对照
+  - to: short-request-first
+    kind: variant-of
+    note: 本分册承接 GLM-5.3-Flash 双机 MTP 场景下的三步排队对照推演
+  - to: vllm-engine-core
+    kind: variant-of
+    note: 本分册承接双机 GLM-5.3-Flash 的异步 MTP 1+3 占位销账与双 EngineCore 逐圈推进
+  - to: vllm-scheduler
+    kind: variant-of
+    note: 本分册承接双机 16 卡 GLM-5.3-Flash 的 8192/32 预算、5 组借块与 20K 分块脉冲
+  - to: glm-5-3-flash-attention-and-dsa
+    kind: builds-on
+    note: 承接分册一的两类注意力与 MTP 草稿层状态结构，在统一物理块池内展开 5 缓存组分配与验稿回退核算
+  - to: concurrent-requests
+    kind: builds-on
+    note: 展开场景 M 尾状态 1,501 块瞬时脉冲、抢占重入 2,167 块预检与 MTP 验稿回退的完整推导
 contradicts: []
 updated: '2026-12-02'
 ---

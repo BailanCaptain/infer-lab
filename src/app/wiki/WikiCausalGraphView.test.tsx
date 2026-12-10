@@ -6,6 +6,7 @@ import { ensurePage, ensureWikiGraph, getPage, getReaderState } from "../../cont
 import type { RegistryEntry, WikiGraphEdge } from "../../content/wiki/schema";
 import { buildToc, CORE_26_IDS } from "../../content/wiki/toc";
 import { Article } from "../pages/WikiPage";
+import { CausalConstellationStage } from "./CausalConstellationStage";
 import {
   buildConstellationLayout,
   CONSTELLATION_H,
@@ -21,6 +22,7 @@ import {
   buildCausalNeighborhood,
   countUniqueCausalEdges,
   isParamBlastRadiusPage,
+  PARAM_HUB_IDS,
   resolveAlignedGraphEdges,
   resolveGraphFocus,
   resolveUrlGraphMode,
@@ -662,5 +664,242 @@ describe("WikiCausalGraphView 有向因果三栏、Core-26 进度与参数爆炸
     expect(
       paramsFullHtml.match(/(?:fill|stroke|color|background)\s*[=:]\s*["']?#[0-9a-fA-F]{3,8}\b/gi),
     ).toBeNull();
+  });
+
+  it("verifies SVG arrow orientation (upstream -> active -> downstream), non-directional conflict dashes, default 51 reference hiding + auto-reveal, visible notes, 4-item legend, and 0 directed cycles", async () => {
+    const realState = getReaderState();
+    const realToc = buildToc(realState.pages);
+    const realGraph = await ensureWikiGraph();
+    const layout = buildConstellationLayout(realState.pages, realToc, realGraph.edges, PARAM_HUB_IDS);
+
+    // 1) Tarjan SCC across all 206 real pages on builds-on + variant-of must find 0 cycles (size >= 2)
+    const adj = new Map<string, string[]>();
+    for (const p of realState.pages) adj.set(p.id, []);
+    for (const e of realGraph.edges) {
+      if (e.kind === "builds-on" || e.kind === "variant-of") {
+        adj.get(e.from)?.push(e.to);
+      }
+    }
+    let idxCounter = 0;
+    const idxMap = new Map<string, number>();
+    const lowMap = new Map<string, number>();
+    const onStack = new Set<string>();
+    const stack: string[] = [];
+    const cycleSccs: string[][] = [];
+    const tarjan = (v: string) => {
+      idxMap.set(v, idxCounter);
+      lowMap.set(v, idxCounter);
+      idxCounter += 1;
+      stack.push(v);
+      onStack.add(v);
+      for (const w of adj.get(v) ?? []) {
+        if (!idxMap.has(w)) {
+          tarjan(w);
+          lowMap.set(v, Math.min(lowMap.get(v)!, lowMap.get(w)!));
+        } else if (onStack.has(w)) {
+          lowMap.set(v, Math.min(lowMap.get(v)!, idxMap.get(w)!));
+        }
+      }
+      if (lowMap.get(v) === idxMap.get(v)) {
+        const comp: string[] = [];
+        while (true) {
+          const w = stack.pop()!;
+          onStack.delete(w);
+          comp.push(w);
+          if (w === v) break;
+        }
+        if (comp.length > 1) cycleSccs.push(comp);
+      }
+    };
+    for (const p of realState.pages) {
+      if (!idxMap.has(p.id)) tarjan(p.id);
+    }
+    expect(cycleSccs).toEqual([]);
+
+    // Confirm inverted edges are fixed: token no longer lists GLM as a prerequisite!
+    const tokenCausal = buildCausalNeighborhood("token", realGraph.edges);
+    expect(tokenCausal.foundations.some((f) => f.id.startsWith("glm-"))).toBe(false);
+    expect(tokenCausal.dependents.some((d) => d.id === "glm-5-3-flash-mhc-and-moe")).toBe(true);
+
+    const superKernelCausal = buildCausalNeighborhood("enable-super-kernel-ce990e186bfa", realGraph.edges);
+    expect(superKernelCausal.foundations.some((f) => f.id === "enable-static-kernel-0a7b93dc8b97")).toBe(
+      true,
+    );
+
+    const megamoeCausal = buildCausalNeighborhood(
+      "megamoe-shared-expert-fusion-5a99901d47e6",
+      realGraph.edges,
+    );
+    expect(megamoeCausal.foundations.some((f) => f.id === "enable-fused-mc2-782bf6f2bf48")).toBe(true);
+
+    const moeDispatchCausal = buildCausalNeighborhood("moe-comm-dispatch", realGraph.edges);
+    expect(moeDispatchCausal.foundations.some((f) => f.id === "moe")).toBe(true);
+
+    // 2) Default Tab 1 hides the 51 param & archive/source dots, displays toggle button (51) and 4-item legend
+    const defaultTab1Html = renderToStaticMarkup(
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(WikiCausalGraphPanel, {
+          pages: realState.pages,
+          toc: realToc,
+          graphReady: true,
+          edges: realGraph.edges,
+          requestedFocusId: "kv-cache",
+          filter: "all",
+          nodeQuery: "",
+          roamTrail: [],
+          rawReadIds: [],
+          onChangeFilter: () => {},
+          onChangeNodeQuery: () => {},
+          onSelectFocus: () => {},
+          onToggleRead: () => {},
+        }),
+      ),
+    );
+    expect(defaultTab1Html).toContain('data-reference-nodes-visible="false"');
+    expect(defaultTab1Html).toContain('data-testid="toggle-reference-nodes"');
+    expect(defaultTab1Html).toContain("参数与来源档案 (51)");
+    expect(defaultTab1Html).toContain("155/206 篇");
+    expect(defaultTab1Html).not.toContain(
+      'data-testid="constellation-node-enable-super-kernel-ce990e186bfa"',
+    );
+    expect(defaultTab1Html).not.toContain('data-testid="constellation-node-pr-20097-remove-model-runner-v1"');
+
+    // Legend explicitly distinguishes prerequisite, downstream, conflict/alternative, and Core-26 trajectory
+    expect(defaultTab1Html).toContain('data-testid="constellation-edge-legend"');
+    expect(defaultTab1Html).toContain("先读地基 → 当前");
+    expect(defaultTab1Html).toContain("当前 → 牵动下游");
+    expect(defaultTab1Html).toContain("互斥 / 替代");
+    expect(defaultTab1Html).toContain("Core-26 主线星轨");
+
+    // Visible connection reasons (`note`) rendered directly inside focus card (not hidden solely in title="")
+    expect(defaultTab1Html).toContain('class="constellation-neighbor-note"');
+    expect(defaultTab1Html).toContain('data-testid="causal-note-paged-attention"');
+
+    // 3) SVG path arrow direction on `kv-cache`:
+    //    - upstream paths end at `kv-cache` with arrow-up marker
+    //    - downstream paths start at `kv-cache` and end at downstream node with arrow-down marker
+    //    - conflict/alternative paths have NO marker-end!
+    const activeEdgeGroup = defaultTab1Html.match(/<g class="constellation-active-edges">([\s\S]*?)<\/g>/);
+    expect(activeEdgeGroup).not.toBeNull();
+    const edgePaths = [...activeEdgeGroup![1]!.matchAll(/<path\b[^>]*>/g)].map((m) => m[0]);
+    expect(edgePaths.length).toBeGreaterThan(3);
+
+    const kvNode = layout.nodesById.get("kv-cache")!;
+    let checkedUpstream = 0;
+    let checkedDownstream = 0;
+    let checkedConflict = 0;
+
+    for (const tag of edgePaths) {
+      const role = /data-edge-role="([^"]+)"/.exec(tag)?.[1];
+      const startId = /data-edge-start="([^"]+)"/.exec(tag)?.[1];
+      const endId = /data-edge-end="([^"]+)"/.exec(tag)?.[1];
+      const dAttr = /\bd="M([\d.-]+),([\d.-]+) Q[\d.-]+,[\d.-]+ ([\d.-]+),([\d.-]+)"/.exec(tag);
+      expect(dAttr, `valid bezier d on ${tag}`).not.toBeNull();
+      const sx = Number(dAttr![1]);
+      const sy = Number(dAttr![2]);
+      const ex = Number(dAttr![3]);
+      const ey = Number(dAttr![4]);
+
+      if (role === "upstream") {
+        expect(endId).toBe("kv-cache");
+        expect(startId).not.toBe("kv-cache");
+        expect(tag).toMatch(/marker-end="url\(#[^)]+-arrow-up\)"/);
+        const upNode = layout.nodesById.get(startId!)!;
+        expect(Math.hypot(sx - upNode.x, sy - upNode.y)).toBeLessThan(
+          Math.hypot(ex - upNode.x, ey - upNode.y),
+        );
+        expect(Math.hypot(ex - kvNode.x, ey - kvNode.y)).toBeLessThan(
+          Math.hypot(sx - kvNode.x, sy - kvNode.y),
+        );
+        checkedUpstream += 1;
+      } else if (role === "downstream") {
+        expect(startId).toBe("kv-cache");
+        expect(endId).not.toBe("kv-cache");
+        expect(tag).toMatch(/marker-end="url\(#[^)]+-arrow-down\)"/);
+        const downNode = layout.nodesById.get(endId!)!;
+        expect(Math.hypot(sx - kvNode.x, sy - kvNode.y)).toBeLessThan(
+          Math.hypot(ex - kvNode.x, ey - kvNode.y),
+        );
+        expect(Math.hypot(ex - downNode.x, ey - downNode.y)).toBeLessThan(
+          Math.hypot(sx - downNode.x, sy - downNode.y),
+        );
+        checkedDownstream += 1;
+      } else if (role === "conflict") {
+        expect(tag).not.toContain("marker-end=");
+        expect(tag).toContain('stroke-dasharray="4 3"');
+        checkedConflict += 1;
+      }
+    }
+    expect(checkedUpstream).toBeGreaterThan(0);
+    expect(checkedDownstream).toBeGreaterThan(0);
+    // Also verify conflict edge explicitly on `short-request-first` (conflicts-with `batch-job-aware-scheduler`)
+    const conflictStageHtml = renderToStaticMarkup(
+      createElement(CausalConstellationStage, {
+        pages: realState.pages,
+        toc: realToc,
+        edges: realGraph.edges,
+        graphReady: true,
+        filter: "all",
+        nodeQuery: "",
+        focusId: "short-request-first",
+        showReferenceNodes: false,
+        paramHubIds: PARAM_HUB_IDS,
+        canonicalReadIds: new Set<string>(),
+        onSelectFocus: () => {},
+      }),
+    );
+    const conflictEdgeMatch = conflictStageHtml.match(/<path\b[^>]*data-edge-role="conflict"[^>]*>/);
+    expect(conflictEdgeMatch).not.toBeNull();
+    expect(conflictEdgeMatch![0]).not.toContain("marker-end=");
+    expect(conflictEdgeMatch![0]).toContain('stroke-dasharray="4 3"');
+    expect(checkedConflict + 1).toBeGreaterThan(0);
+
+    // 4) Toggling showReferenceNodes={true} reveals all 51 param & archive/source dots (total 206 stars)
+    const expandedStageHtml = renderToStaticMarkup(
+      createElement(CausalConstellationStage, {
+        pages: realState.pages,
+        toc: realToc,
+        edges: realGraph.edges,
+        graphReady: true,
+        filter: "all",
+        nodeQuery: "",
+        focusId: undefined,
+        showReferenceNodes: true,
+        paramHubIds: PARAM_HUB_IDS,
+        canonicalReadIds: new Set<string>(),
+        onSelectFocus: () => {},
+      }),
+    );
+    expect(expandedStageHtml).toContain('data-reference-nodes-visible="true"');
+    expect(expandedStageHtml).toContain('data-testid="constellation-node-enable-super-kernel-ce990e186bfa"');
+    expect(expandedStageHtml).toContain('data-testid="constellation-node-pr-20097-remove-model-runner-v1"');
+
+    // 5) Navigating directly to a param or source/PR focusId automatically reveals reference nodes & full PR note!
+    const focusedSourceHtml = renderToStaticMarkup(
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(WikiCausalGraphPanel, {
+          pages: realState.pages,
+          toc: realToc,
+          graphReady: true,
+          edges: realGraph.edges,
+          requestedFocusId: "pr-20097-remove-model-runner-v1",
+          filter: "all",
+          nodeQuery: "",
+          roamTrail: [],
+          rawReadIds: [],
+          onChangeFilter: () => {},
+          onChangeNodeQuery: () => {},
+          onSelectFocus: () => {},
+          onToggleRead: () => {},
+        }),
+      ),
+    );
+    expect(focusedSourceHtml).toContain('data-reference-nodes-visible="true"');
+    expect(focusedSourceHtml).toContain('data-testid="constellation-node-pr-20097-remove-model-runner-v1"');
+    expect(focusedSourceHtml).toContain("PR #20097 物理删除 V1 后");
   });
 });

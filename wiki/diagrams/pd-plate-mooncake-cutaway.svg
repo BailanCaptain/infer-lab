@@ -3,7 +3,7 @@
   <desc>关联源码符号：KVTransferConfig, kv_connector, kv_role, is_kv_producer, is_kv_consumer, register_connector, MooncakeConnectorV1, MooncakeLayerwiseConnector, get_num_new_matched_tokens, update_state_after_alloc, build_connector_meta</desc>
 
   <!-- 紧裁透明底等距拆解剖面主图（零外层底框、零网格笼，大尺寸直浮画布） -->
-  <image href="./wiki-illustrations/pd-mooncake-cluster-cutaway.webp" x="45" y="138" width="810" height="299" preserveAspectRatio="xMidYMid meet"/>
+  <image href="./wiki-illustrations/pd-mooncake-cluster-cutaway.webp" x="140" y="138" width="620" height="299" preserveAspectRatio="xMidYMid meet"/>
 
   <!-- 零交叉垂直引线与双环靶点 -->
   <!-- 1 -> PREFILL INSTANCE 算力芯片阵列 -->
@@ -27,9 +27,9 @@
   <circle cx="260" cy="305" r="2.5" fill="#c78300"/>
 
   <!-- 5 -> DECODE INSTANCE 左侧 Decode 计算核与逐词流 -->
-  <line x1="585" y1="464" x2="585" y2="302" stroke="#087f73" stroke-width="1.6"/>
-  <circle cx="585" cy="302" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
-  <circle cx="585" cy="302" r="2.5" fill="#087f73"/>
+  <line x1="648" y1="464" x2="648" y2="326" stroke="#087f73" stroke-width="1.6"/>
+  <circle cx="648" cy="326" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
+  <circle cx="648" cy="326" r="2.5" fill="#087f73"/>
 
   <!-- 顶部开放式无边框矢量编号直标（标题 15px，说明 13.5px） -->
   <g id="callout-prefill">

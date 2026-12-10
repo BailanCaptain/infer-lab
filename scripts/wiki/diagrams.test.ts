@@ -14,6 +14,7 @@ import {
   CANONICAL_MONO_FONT,
   CANONICAL_SANS_FONT,
   normalizeNativeSvg,
+  readWebpDimensions,
   validateNativeSvg,
 } from "./native-svg";
 import { MONO, sceneCollisions, sceneOverflows } from "./scene";
@@ -479,5 +480,42 @@ it("native-svg font-family 门禁与规范化：拒绝缺少 Noto Sans SC 的字
     const okSvg = svgWithFont(okFont);
     expect(normalizeNativeSvg(okSvg)).toBe(okSvg);
     expect(validateNativeSvg(okSvg, [600, 240])).toEqual([]);
+  }
+});
+
+it("PLATE <image> 宽高比门禁：解析 VP8X WebP 真实像素并拦截 meet 留白 >1.5px 的尺寸失配", () => {
+  // 构造最小合法 VP8X WebP 头（宽 800, 高 400 -> 2:1）
+  const vp8x = Buffer.alloc(30);
+  vp8x.write("RIFF", 0, "ascii");
+  vp8x.writeUInt32LE(22, 4);
+  vp8x.write("WEBP", 8, "ascii");
+  vp8x.write("VP8X", 12, "ascii");
+  vp8x.writeUInt32LE(10, 16);
+  const wMinus1 = 800 - 1;
+  const hMinus1 = 400 - 1;
+  vp8x[24] = wMinus1 & 0xff;
+  vp8x[25] = (wMinus1 >> 8) & 0xff;
+  vp8x[26] = (wMinus1 >> 16) & 0xff;
+  vp8x[27] = hMinus1 & 0xff;
+  vp8x[28] = (hMinus1 >> 8) & 0xff;
+  vp8x[29] = (hMinus1 >> 16) & 0xff;
+  expect(readWebpDimensions(vp8x)).toEqual([800, 400]);
+
+  const f = wikiFixture();
+  try {
+    const illDir = join(f.root, "public/wiki-illustrations");
+    mkdirSync(illDir, { recursive: true });
+    writeFileSync(join(illDir, "demo-plate.webp"), vp8x);
+
+    const matchedSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 500" width="860" height="500"><image href="./wiki-illustrations/demo-plate.webp" x="30" y="50" width="800" height="400" preserveAspectRatio="xMidYMid meet"/></svg>`;
+    expect(validateNativeSvg(matchedSvg, [860, 500], { publicRoot: join(f.root, "public") })).toEqual([]);
+
+    const mismatchedSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 500" width="860" height="500"><image href="./wiki-illustrations/demo-plate.webp" x="30" y="50" width="800" height="450" preserveAspectRatio="xMidYMid meet"/></svg>`;
+    const issues = validateNativeSvg(mismatchedSvg, [860, 500], { publicRoot: join(f.root, "public") });
+    expect(issues.some((m) => m.includes("800×450") && m.includes("800×400") && m.includes("留白"))).toBe(
+      true,
+    );
+  } finally {
+    f.cleanup();
   }
 });

@@ -2,7 +2,7 @@
   <title>昇腾 950 片上两路关键通路立体剖面：其一为矩阵乘与向量融合路径（数据经 L1 → L0A/L0B 进入 CUBE 产出至 L0C，再经片上直通送进 UB 与 VECTOR，省去中间写回 GM 的逻辑往返）；其二为非连续切片路径（由多维搬运引擎 NDDMA 直接从全局内存重排搬入向量侧 UB）。</title>
   <desc>关联源码符号：HardwareCapability, QuantizationBackendFamily, process_weights_after_loading</desc>
 
-  <image href="./wiki-illustrations/ascend-950-die-cutaway.webp" x="90" y="128" width="680" height="435" preserveAspectRatio="xMidYMid meet"/>
+  <image href="./wiki-illustrations/ascend-950-die-cutaway.webp" x="98" y="128" width="663" height="435" preserveAspectRatio="xMidYMid meet"/>
 
   <line x1="194" y1="114" x2="194" y2="248" stroke="#4c65b6" stroke-width="1.6"/>
   <circle cx="194" cy="248" r="5.5" fill="#ffffff" stroke="#4c65b6" stroke-width="2"/>
@@ -12,17 +12,17 @@
   <circle cx="416" cy="268" r="5.5" fill="#ffffff" stroke="#c78300" stroke-width="2"/>
   <circle cx="416" cy="268" r="2.5" fill="#c78300"/>
 
-  <line x1="534" y1="114" x2="534" y2="338" stroke="#087f73" stroke-width="1.6"/>
-  <circle cx="534" cy="338" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
-  <circle cx="534" cy="338" r="2.5" fill="#087f73"/>
+  <path d="M 640 114 V 142 H 510 V 364" fill="none" stroke="#087f73" stroke-width="1.6"/>
+  <circle cx="510" cy="364" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
+  <circle cx="510" cy="364" r="2.5" fill="#087f73"/>
 
   <line x1="290" y1="576" x2="290" y2="364" stroke="#9a4b86" stroke-width="1.6"/>
   <circle cx="290" cy="364" r="5.5" fill="#ffffff" stroke="#9a4b86" stroke-width="2"/>
   <circle cx="290" cy="364" r="2.5" fill="#9a4b86"/>
 
-  <line x1="590" y1="576" x2="590" y2="400" stroke="#087f73" stroke-width="1.6"/>
-  <circle cx="590" cy="400" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
-  <circle cx="590" cy="400" r="2.5" fill="#087f73"/>
+  <line x1="590" y1="576" x2="590" y2="372" stroke="#087f73" stroke-width="1.6"/>
+  <circle cx="590" cy="372" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
+  <circle cx="590" cy="372" r="2.5" fill="#087f73"/>
 
   <g id="callout-hbm">
     <circle cx="23" cy="26" r="7.5" fill="#ffffff" stroke="#4c65b6" stroke-width="2.2"/>

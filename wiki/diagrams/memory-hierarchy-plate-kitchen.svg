@@ -2,16 +2,16 @@
   <title>五级存储层级厨房动线类比破冰图</title>
   <desc>determine_available_memory</desc>
 
-  <image href="./wiki-illustrations/memory-hierarchy-kitchen-scene.webp" x="60" y="140" width="780" height="358" preserveAspectRatio="xMidYMid meet"/>
+  <image href="./wiki-illustrations/memory-hierarchy-kitchen-scene.webp" x="104" y="140" width="692" height="358" preserveAspectRatio="xMidYMid meet"/>
 
   <!-- Leader lines -->
   <g fill="none" stroke-width="1.6">
     <line x1="146" y1="110" x2="222" y2="294" stroke="#66716d"/>
     <line x1="333" y1="110" x2="333" y2="262" stroke="#4c65b6"/>
     <line x1="668" y1="110" x2="535" y2="232" stroke="#9a4b86"/>
-    <line x1="434" y1="538" x2="446" y2="326" stroke="#087f73"/>
-    <line x1="559" y1="538" x2="575" y2="290" stroke="#c78300"/>
-    <line x1="726" y1="538" x2="688" y2="260" stroke="#b54237"/>
+    <path d="M 280 538 V 512 H 446 V 336" stroke="#087f73"/>
+    <line x1="559" y1="538" x2="588" y2="280" stroke="#c78300"/>
+    <line x1="726" y1="538" x2="688" y2="240" stroke="#b54237"/>
   </g>
 
   <!-- Target dots -->
@@ -19,16 +19,16 @@
     <circle cx="222" cy="294" r="5.5" stroke="#66716d"/>
     <circle cx="333" cy="262" r="5.5" stroke="#4c65b6"/>
     <circle cx="535" cy="232" r="5.5" stroke="#9a4b86"/>
-    <circle cx="446" cy="326" r="5.5" stroke="#087f73"/>
-    <circle cx="575" cy="290" r="5.5" stroke="#c78300"/>
-    <circle cx="688" cy="260" r="5.5" stroke="#b54237"/>
+    <circle cx="446" cy="336" r="5.5" stroke="#087f73"/>
+    <circle cx="588" cy="280" r="5.5" stroke="#c78300"/>
+    <circle cx="688" cy="240" r="5.5" stroke="#b54237"/>
   </g>
   <circle cx="222" cy="294" r="2.5" fill="#66716d"/>
   <circle cx="333" cy="262" r="2.5" fill="#4c65b6"/>
   <circle cx="535" cy="232" r="2.5" fill="#9a4b86"/>
-  <circle cx="446" cy="326" r="2.5" fill="#087f73"/>
-  <circle cx="575" cy="290" r="2.5" fill="#c78300"/>
-  <circle cx="688" cy="260" r="2.5" fill="#b54237"/>
+  <circle cx="446" cy="336" r="2.5" fill="#087f73"/>
+  <circle cx="588" cy="280" r="2.5" fill="#c78300"/>
+  <circle cx="688" cy="240" r="2.5" fill="#b54237"/>
 
   <!-- Numbered badges -->
   <g font-size="12.5" font-weight="700" fill="#ffffff" text-anchor="middle">

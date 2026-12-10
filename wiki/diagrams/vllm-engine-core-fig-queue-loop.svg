@@ -56,10 +56,6 @@
   <text x="106" y="288" text-anchor="middle" font-size="12" fill="#065f56">匹配停止词 · SSE 推送</text>
   <text x="106" y="307" text-anchor="middle" font-size="12" fill="#66716d">（不决定每步算谁）</text>
 
-  <!-- ZMQ Cross-Process Arrows -->
-  <line x1="198" y1="168" x2="236" y2="168" stroke="#c78300" stroke-width="2" marker-end="url(#ec-arr-a)"/>
-  <line x1="238" y1="274" x2="200" y2="274" stroke="#087f73" stroke-width="2" marker-end="url(#ec-arr-t)"/>
-
   <!-- Main Process Domain: EngineCoreProc -->
   <rect x="224" y="92" width="922" height="238" rx="10" fill="#fbfaf6" stroke="#4c65b6" stroke-width="1.5" stroke-dasharray="6 4"/>
   <text x="238" y="113" font-size="13.5" font-weight="700" fill="#3a4f93">(a) EngineCoreProc 独立进程（默认独占 CPU 进程 · 后台双线程解耦 + 主循环推进）</text>
@@ -77,6 +73,10 @@
   <text x="354" y="261" text-anchor="middle" font-size="12.5" font-weight="700" fill="#065f56">发输出后台线程（ZMQ）</text>
   <text x="354" y="283" text-anchor="middle" font-size="12" font-weight="700" font-family="var(--font-mono)" fill="#065f56">output_queue</text>
   <text x="354" y="303" text-anchor="middle" font-size="12" fill="#4d5652">推新 token ID 与 SchedulerStats</text>
+
+  <!-- ZMQ Cross-Process Arrows (drawn after process domain rect so arrowheads are never occluded) -->
+  <line x1="198" y1="168" x2="236" y2="168" stroke="#c78300" stroke-width="2" marker-end="url(#ec-arr-a)"/>
+  <line x1="238" y1="274" x2="200" y2="274" stroke="#087f73" stroke-width="2" marker-end="url(#ec-arr-t)"/>
 
   <!-- Arrows Queues <-> Main Loop -->
   <line x1="470" y1="168" x2="494" y2="168" stroke="#4c65b6" stroke-width="1.9" marker-end="url(#ec-arr-i)"/>

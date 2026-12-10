@@ -2,27 +2,27 @@
   <title>Engram 条件记忆开启主机卸载（cpu_offload=True）与跨实例共享池（v0.34.0 / main）的两级物理存储拆解</title>
   <desc>关联源码符号：AscendParallelEngramEmbedding, AscendEngram, forward, HostUvaBuffer</desc>
 
-  <image href="./wiki-illustrations/engram-dram-cutaway.webp" x="140" y="128" width="580" height="463" preserveAspectRatio="xMidYMid meet"/>
+  <image href="./wiki-illustrations/engram-dram-cutaway.webp" x="140" y="145" width="580" height="429" preserveAspectRatio="xMidYMid meet"/>
 
-  <line x1="238" y1="114" x2="238" y2="322" stroke="#4c65b6" stroke-width="1.6"/>
-  <circle cx="238" cy="322" r="5.5" fill="#ffffff" stroke="#4c65b6" stroke-width="2"/>
-  <circle cx="238" cy="322" r="2.5" fill="#4c65b6"/>
+  <line x1="254" y1="114" x2="254" y2="294" stroke="#4c65b6" stroke-width="1.6"/>
+  <circle cx="254" cy="294" r="5.5" fill="#ffffff" stroke="#4c65b6" stroke-width="2"/>
+  <circle cx="254" cy="294" r="2.5" fill="#4c65b6"/>
 
-  <line x1="432" y1="114" x2="432" y2="266" stroke="#087f73" stroke-width="1.6"/>
-  <circle cx="432" cy="266" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
-  <circle cx="432" cy="266" r="2.5" fill="#087f73"/>
+  <line x1="408" y1="114" x2="408" y2="250" stroke="#087f73" stroke-width="1.6"/>
+  <circle cx="408" cy="250" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
+  <circle cx="408" cy="250" r="2.5" fill="#087f73"/>
 
-  <line x1="496" y1="114" x2="446" y2="365" stroke="#087f73" stroke-width="1.6"/>
-  <circle cx="446" cy="365" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
-  <circle cx="446" cy="365" r="2.5" fill="#087f73"/>
+  <path d="M 620 114 V 136 H 460 V 356" fill="none" stroke="#087f73" stroke-width="1.6"/>
+  <circle cx="460" cy="356" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
+  <circle cx="460" cy="356" r="2.5" fill="#087f73"/>
 
-  <line x1="442" y1="610" x2="506" y2="466" stroke="#c78300" stroke-width="1.6"/>
-  <circle cx="506" cy="466" r="5.5" fill="#ffffff" stroke="#c78300" stroke-width="2"/>
-  <circle cx="506" cy="466" r="2.5" fill="#c78300"/>
+  <path d="M 380 610 V 586 H 624 V 434" fill="none" stroke="#c78300" stroke-width="1.6"/>
+  <circle cx="624" cy="434" r="5.5" fill="#ffffff" stroke="#c78300" stroke-width="2"/>
+  <circle cx="624" cy="434" r="2.5" fill="#c78300"/>
 
-  <line x1="554" y1="610" x2="572" y2="424" stroke="#087f73" stroke-width="1.6"/>
-  <circle cx="572" cy="424" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
-  <circle cx="572" cy="424" r="2.5" fill="#087f73"/>
+  <line x1="540" y1="610" x2="540" y2="474" stroke="#087f73" stroke-width="1.6"/>
+  <circle cx="540" cy="474" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
+  <circle cx="540" cy="474" r="2.5" fill="#087f73"/>
 
   <g id="callout-host-vault">
     <circle cx="23" cy="26" r="7.5" fill="#ffffff" stroke="#4c65b6" stroke-width="2.2"/>

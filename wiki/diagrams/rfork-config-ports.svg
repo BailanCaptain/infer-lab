@@ -71,7 +71,7 @@
   <!-- 端口连接箭头 -->
   <line x1="76" y1="92" x2="76" y2="162" stroke="#087f73" stroke-width="1.7" marker-end="url(#cfg-arr-teal)"/>
   <path d="M 275 128 L 275 67 L 312 67" fill="none" stroke="#4d5652" stroke-width="1.6" stroke-dasharray="5 3" marker-end="url(#cfg-arr-ink)"/>
-  <path d="M 624 162 L 624 67 L 588 67" fill="none" stroke="#4d5652" stroke-width="1.6" stroke-dasharray="5 3" marker-end="url(#cfg-arr-ink)"/>
+  <path d="M 625 128 L 625 67 L 588 67" fill="none" stroke="#4d5652" stroke-width="1.6" stroke-dasharray="5 3" marker-end="url(#cfg-arr-ink)"/>
   <text x="265" y="114" text-anchor="end" font-size="13" fill="#4d5652">登记 / 心跳</text>
   <text x="632" y="114" font-size="13" fill="#4d5652">借 / 续 / 还租约</text>
 

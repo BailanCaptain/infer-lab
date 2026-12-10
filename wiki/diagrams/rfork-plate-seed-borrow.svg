@@ -3,18 +3,18 @@
   <desc>关联源码符号：RForkModelLoader, register_destination, acquire_seed, transfer_from_seed, batch_transfer_sync_read, prepare_for_fallback, can_schedule_seed</desc>
 
   <!-- 紧裁透明底等距立体剖面插画（无外框、无网格笼，大尺寸直浮画布） -->
-  <image href="./wiki-illustrations/rfork-seed-borrow-cutaway.webp" x="50" y="122" width="780" height="429" preserveAspectRatio="xMidYMid meet"/>
+  <image href="./wiki-illustrations/rfork-seed-borrow-cutaway.webp" x="55" y="122" width="770" height="429" preserveAspectRatio="xMidYMid meet"/>
 
   <!-- 零交叉引线与双环靶点 -->
   <!-- 1 -> 源实例 A 高带宽显存琥珀色权重块 -->
-  <line x1="242" y1="108" x2="242" y2="266" stroke="#c78300" stroke-width="1.7"/>
-  <circle cx="242" cy="266" r="5.5" fill="#ffffff" stroke="#c78300" stroke-width="2"/>
-  <circle cx="242" cy="266" r="2.5" fill="#c78300"/>
+  <line x1="242" y1="108" x2="242" y2="248" stroke="#c78300" stroke-width="1.7"/>
+  <circle cx="242" cy="248" r="5.5" fill="#ffffff" stroke="#c78300" stroke-width="2"/>
+  <circle cx="242" cy="248" r="2.5" fill="#c78300"/>
 
   <!-- 2 -> 协调器青色控制盒 -->
-  <line x1="514" y1="108" x2="514" y2="176" stroke="#087f73" stroke-width="1.7"/>
-  <circle cx="514" cy="176" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
-  <circle cx="514" cy="176" r="2.5" fill="#087f73"/>
+  <line x1="532" y1="108" x2="532" y2="190" stroke="#087f73" stroke-width="1.7"/>
+  <circle cx="532" cy="190" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
+  <circle cx="532" cy="190" r="2.5" fill="#087f73"/>
 
   <!-- 3 -> 高速远程直读梅紫色数据通道与传输中的权重块 -->
   <path d="M 156 558 L 156 518 L 424 518 L 424 342" fill="none" stroke="#9a4b86" stroke-width="1.7"/>
@@ -27,9 +27,9 @@
   <circle cx="636" cy="408" r="2.5" fill="#4c65b6"/>
 
   <!-- 5 -> 右下角被绕过的灰色磁盘 -->
-  <line x1="794" y1="558" x2="794" y2="484" stroke="#b54237" stroke-width="1.7"/>
-  <circle cx="794" cy="484" r="5.5" fill="#ffffff" stroke="#b54237" stroke-width="2"/>
-  <circle cx="794" cy="484" r="2.5" fill="#b54237"/>
+  <line x1="770" y1="558" x2="770" y2="496" stroke="#b54237" stroke-width="1.7"/>
+  <circle cx="770" cy="496" r="5.5" fill="#ffffff" stroke="#b54237" stroke-width="2"/>
+  <circle cx="770" cy="496" r="2.5" fill="#b54237"/>
 
   <!-- 顶部开放式无边框矢量编号直标 -->
   <g id="callout-seed-a">

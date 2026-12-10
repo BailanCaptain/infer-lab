@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   ALLOWED_TAGS,
@@ -517,9 +517,35 @@ export function normalizeNativeSvg(rawSvg: string): string {
   return out;
 }
 
+/** 读取 WebP（VP8 / VP8L / VP8X）真实像素宽高；非标准/桩文件返回 null */
+export function readWebpDimensions(buf: Buffer): readonly [number, number] | null {
+  if (buf.length < 25) return null;
+  if (buf.toString("ascii", 0, 4) !== "RIFF" || buf.toString("ascii", 8, 12) !== "WEBP") return null;
+  const chunk = buf.toString("ascii", 12, 16);
+  if (chunk === "VP8X" && buf.length >= 30) {
+    const w = 1 + (buf[24]! | (buf[25]! << 8) | (buf[26]! << 16));
+    const h = 1 + (buf[27]! | (buf[28]! << 8) | (buf[29]! << 16));
+    return w > 0 && h > 0 ? [w, h] : null;
+  }
+  if (chunk === "VP8L" && buf.length >= 25 && buf[20] === 0x2f) {
+    const bits = buf.readUInt32LE(21);
+    const w = (bits & 0x3fff) + 1;
+    const h = ((bits >> 14) & 0x3fff) + 1;
+    return w > 0 && h > 0 ? [w, h] : null;
+  }
+  if (chunk === "VP8 " && buf.length >= 30 && buf[23] === 0x9d && buf[24] === 0x01 && buf[25] === 0x2a) {
+    const w = buf.readUInt16LE(26) & 0x3fff;
+    const h = buf.readUInt16LE(28) & 0x3fff;
+    return w > 0 && h > 0 ? [w, h] : null;
+  }
+  return null;
+}
+
 export interface ValidateNativeSvgOptions {
-  /** 指定静态资源目录（一般为 `<root>/public`）时，前置核验 `<image href="./wiki-illustrations/...">` 磁盘存在性 */
+  /** 指定静态资源目录（一般为 `<root>/public`）时，前置核验 `<image href="./wiki-illustrations/...">` 磁盘存在性与 WebP 宽高比 */
   publicRoot?: string;
+  /** 允许的 `preserveAspectRatio="meet"` 单边留白上限（px，默认 1.5px） */
+  maxImageLetterboxPx?: number;
 }
 
 export const MAX_NATIVE_SVG_WIDTH = 1160;
@@ -602,6 +628,31 @@ export function validateNativeSvg(
           issues.push(
             `引用的静态插画 public/${attr.value.slice(2)} 在磁盘上不存在；自动化 Drop / 纯文本模型严禁虚构 ./wiki-illustrations/ 位图路径，请改用纯矢量 native-svg（等距/分层几何路径 + 暖矿物配色）或 layout: figure 绘制`,
           );
+        } else {
+          const dims = readWebpDimensions(readFileSync(diskPath));
+          const bw = Number(getAttr(el, "width"));
+          const bh = Number(getAttr(el, "height"));
+          const par = getAttr(el, "preserveAspectRatio") ?? "xMidYMid meet";
+          if (
+            dims &&
+            Number.isFinite(bw) &&
+            bw > 0 &&
+            Number.isFinite(bh) &&
+            bh > 0 &&
+            !par.includes("none")
+          ) {
+            const [iw, ih] = dims;
+            const sc = Math.min(bw / iw, bh / ih);
+            const gapX = (bw - iw * sc) / 2;
+            const gapY = (bh - ih * sc) / 2;
+            const maxGap = Math.max(gapX, gapY);
+            const limit = options.maxImageLetterboxPx ?? 1.5;
+            if (maxGap > limit) {
+              issues.push(
+                `<image href="${attr.value}"> 尺寸 ${bw}×${bh}（比 ${(bw / bh).toFixed(3)}）与真实位图 ${iw}×${ih}（比 ${(iw / ih).toFixed(3)}）失配，meet 留白达 ${maxGap.toFixed(1)}px（上限 ${limit}px），请按真实宽高比锁死 <image> 尺寸`,
+              );
+            }
+          }
         }
       }
       if (attr.name === "id") {

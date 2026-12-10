@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 760" width="880" height="760" role="img" aria-label="同一条请求在第 1 步（Prefill）与第 2 步（Decode，常规 1 token 或投机 1+k token）沿同一主干前进，在队列来源、执行图模式与采样器三处岔口分流；开启投机解码时两路汇合后都会草拟下一轮候选。">
   <title>同一条请求在第 1 步（Prefill）与第 2 步（Decode，常规 1 token 或投机 1+k token）沿同一主干前进，在队列来源、执行图模式与采样器三处岔口分流；开启投机解码时两路汇合后都会草拟下一轮候选。</title>
   <defs><marker id="request-call-chain-branches-ah-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--color-ink, #17211f)"/></marker></defs>
-  <path d="M330 64 L223 78 L223 122" fill="none" stroke="var(--color-ink, #17211f)" stroke-width="1.4" marker-end="url(#request-call-chain-branches-ah-ink)"/>
-  <path d="M550 64 L657 78 L657 122" fill="none" stroke="var(--color-ink, #17211f)" stroke-width="1.4" marker-end="url(#request-call-chain-branches-ah-ink)"/>
+  <path d="M330 64 L320 78 L320 122" fill="none" stroke="var(--color-ink, #17211f)" stroke-width="1.4" marker-end="url(#request-call-chain-branches-ah-ink)"/>
+  <path d="M550 64 L560 78 L560 122" fill="none" stroke="var(--color-ink, #17211f)" stroke-width="1.4" marker-end="url(#request-call-chain-branches-ah-ink)"/>
   <path d="M223 180 L223 244" fill="none" stroke="var(--color-ink, #17211f)" stroke-width="1.4" marker-end="url(#request-call-chain-branches-ah-ink)"/>
   <path d="M657 180 L657 244" fill="none" stroke="var(--color-ink, #17211f)" stroke-width="1.4" marker-end="url(#request-call-chain-branches-ah-ink)"/>
   <path d="M223 302 L223 366" fill="none" stroke="var(--color-ink, #17211f)" stroke-width="1.4" marker-end="url(#request-call-chain-branches-ah-ink)"/>
@@ -41,7 +41,7 @@
   <text x="440" y="695" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="14" font-weight="700" fill="var(--color-ink, #17211f)" text-anchor="middle">按需草拟下轮候选 → 第 6 站更新结果</text>
   <text x="440" y="714" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13" font-weight="400" fill="var(--color-ink-muted, #66716d)" text-anchor="middle">无投机直接回传；有投机则草拟并在第 6 站按拒绝数回退</text>
   <text x="48" y="108" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="14" font-weight="700" fill="var(--color-ink, #17211f)">第 1 步 · Prefill</text>
-  <text x="482" y="108" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="14" font-weight="700" fill="var(--color-ink, #17211f)">第 2 步 · Decode（及可选投机验证）</text>
+  <text x="832" y="108" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="14" font-weight="700" fill="var(--color-ink, #17211f)" text-anchor="end">第 2 步 · Decode（及可选投机验证）</text>
   <text x="440" y="215" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="14" font-weight="400" fill="var(--color-ink, #17211f)" text-anchor="middle">准备输入后判断图模式，多 DP 时跨组对齐</text>
   <text x="440" y="337" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="14" font-weight="400" fill="var(--color-ink, #17211f)" text-anchor="middle">主模型前向</text>
   <text x="440" y="459" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="14" font-weight="400" fill="var(--color-ink, #17211f)" text-anchor="middle">sample_tokens 中选择采样器</text>

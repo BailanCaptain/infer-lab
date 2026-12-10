@@ -62,7 +62,7 @@ texts:
   - { at: [502, 432], text: 读失败, anchor: middle, size: 13, tone: danger }
   - { at: [626, 488], text: 清干净了, size: 13, tone: weight }
 tags:
-  - { at: [706, 468], text: 清不干净：报错终止 }
+  - { at: [706, 476], text: 清不干净：报错终止 }
 pins:
   - source: vllm-ascend@9228f19e:vllm_ascend/model_loader/rfork/rfork_loader.py#L747-L957
     symbols: [register_destination, acquire_seed, transfer_from_seed, prepare_for_fallback, _load_with_default_loader]

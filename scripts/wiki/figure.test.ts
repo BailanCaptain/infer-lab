@@ -1356,3 +1356,29 @@ it("figure 块默认使用柔和矿物浅底、1.4px 同色描边、深墨字色
   expect(svg).toContain('font-size="13"');
   expect(svg).not.toContain('font-size="11"');
 });
+
+it("箭头终点落入后绘实色元素（含 depth 叠层或 tag）内部时报错拦截，停在外边框则通过", () => {
+  const occludedByStack = figureProblems(
+    fig({
+      items: [{ at: [100, 120], size: [160, 50], text: "叠层块", depth: 3 }],
+      links: [{ from: [180, 40], to: [180, 120] }],
+    }),
+  );
+  expect(occludedByStack.some((p) => p.includes("links[0]") && p.includes("会被遮挡"))).toBe(true);
+
+  const cleanAtStackEdge = figureProblems(
+    fig({
+      items: [{ at: [100, 120], size: [160, 50], text: "叠层块", depth: 3 }],
+      links: [{ from: [180, 40], to: [180, 99] }],
+    }),
+  );
+  expect(cleanAtStackEdge).toEqual([]);
+
+  const occludedByTag = figureProblems(
+    fig({
+      tags: [{ at: [100, 140], text: "报错终止" }],
+      links: [{ from: [140, 80], to: [140, 152] }],
+    }),
+  );
+  expect(occludedByTag.some((p) => p.includes("tags[0]") && p.includes("会被遮挡"))).toBe(true);
+});

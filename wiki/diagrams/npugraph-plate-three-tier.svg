@@ -3,13 +3,13 @@
   <desc>关联源码符号：AscendCompilationConfig, enable_npugraph_ex, enable_static_kernel, enable_super_kernel, GraphFusionPassManager, fuse_norm_quant, fuse_qknorm_rope, fuse_muls_add</desc>
 
   <!-- 紧裁透明底等距拆解剖面主图（零外层底框、零网格笼，大尺寸直浮画布） -->
-  <image href="./wiki-illustrations/npugraph-three-tier-cutaway.webp" x="45" y="136" width="810" height="305" preserveAspectRatio="xMidYMid meet"/>
+  <image href="./wiki-illustrations/npugraph-three-tier-cutaway.webp" x="64" y="136" width="773" height="305" preserveAspectRatio="xMidYMid meet"/>
 
   <!-- 零交叉垂直引线与双环靶点（顶部指向三级立体主体，底部直指两道递增箭头门控，零穿字） -->
   <!-- 1 -> 1. NPUGRAPH_EX 中央融合算子节点 -->
-  <line x1="190" y1="112" x2="190" y2="268" stroke="#087f73" stroke-width="1.6"/>
-  <circle cx="190" cy="268" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
-  <circle cx="190" cy="268" r="2.5" fill="#087f73"/>
+  <line x1="190" y1="112" x2="190" y2="326" stroke="#087f73" stroke-width="1.6"/>
+  <circle cx="190" cy="326" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
+  <circle cx="190" cy="326" r="2.5" fill="#087f73"/>
 
   <!-- 2 -> 2. STATIC KERNEL 顶部预编译瓦片 -->
   <line x1="482" y1="112" x2="456" y2="278" stroke="#c78300" stroke-width="1.6"/>
@@ -17,9 +17,9 @@
   <circle cx="456" cy="278" r="2.5" fill="#c78300"/>
 
   <!-- 3 -> 3. SUPER KERNEL 舱内合并大核块 -->
-  <line x1="725" y1="112" x2="725" y2="215" stroke="#4c65b6" stroke-width="1.6"/>
-  <circle cx="725" cy="215" r="5.5" fill="#ffffff" stroke="#4c65b6" stroke-width="2"/>
-  <circle cx="725" cy="215" r="2.5" fill="#4c65b6"/>
+  <line x1="725" y1="112" x2="725" y2="240" stroke="#4c65b6" stroke-width="1.6"/>
+  <circle cx="725" cy="240" r="5.5" fill="#ffffff" stroke="#4c65b6" stroke-width="2"/>
+  <circle cx="725" cy="240" r="2.5" fill="#4c65b6"/>
 
   <!-- 4 -> 第一道依赖门控箭头 (1. NPUGRAPH_EX -> 2. STATIC KERNEL) -->
   <line x1="310" y1="472" x2="310" y2="424" stroke="#b54237" stroke-width="1.6"/>

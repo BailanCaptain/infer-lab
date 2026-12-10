@@ -2,7 +2,7 @@
   <title>蓝图复印工坊（FORK）vs 空屋开箱车间（SPAWN）：直观解释为什么 spawn 子进程会丢掉父进程里的猴子补丁与全局配置缓存，必须逐进程重新加载插件与初始化 AscendConfig。</title>
   <desc>关联源码符号：VLLM_WORKER_MULTIPROC_METHOD, _maybe_force_spawn, get_mp_context, _ensure_global_patch, register_connector, adapt_patch, init_ascend_config</desc>
 
-  <image href="./wiki-illustrations/fork-vs-spawn-workshop-scene.webp" x="40" y="130" width="820" height="398" preserveAspectRatio="xMidYMid meet"/>
+  <image href="./wiki-illustrations/fork-vs-spawn-workshop-scene.webp" x="40" y="142" width="820" height="374" preserveAspectRatio="xMidYMid meet"/>
 
   <!-- 1 -> 左上父工坊齿轮墙 -->
   <line x1="188" y1="112" x2="188" y2="246" stroke="#c78300" stroke-width="1.6"/>
@@ -20,14 +20,14 @@
   <circle cx="665" cy="310" r="2.5" fill="#4c65b6"/>
 
   <!-- 4 -> 左下分叉独立子工坊 -->
-  <line x1="262" y1="538" x2="262" y2="442" stroke="#c78300" stroke-width="1.6"/>
-  <circle cx="262" cy="442" r="5.5" fill="#ffffff" stroke="#c78300" stroke-width="2"/>
-  <circle cx="262" cy="442" r="2.5" fill="#c78300"/>
+  <line x1="304" y1="538" x2="304" y2="364" stroke="#c78300" stroke-width="1.6"/>
+  <circle cx="304" cy="364" r="5.5" fill="#ffffff" stroke="#c78300" stroke-width="2"/>
+  <circle cx="304" cy="364" r="2.5" fill="#c78300"/>
 
   <!-- 5 -> 右下搬箱重新装插件 -->
-  <line x1="680" y1="538" x2="680" y2="426" stroke="#9a4b86" stroke-width="1.6"/>
-  <circle cx="680" cy="426" r="5.5" fill="#ffffff" stroke="#9a4b86" stroke-width="2"/>
-  <circle cx="680" cy="426" r="2.5" fill="#9a4b86"/>
+  <line x1="648" y1="538" x2="648" y2="412" stroke="#9a4b86" stroke-width="1.6"/>
+  <circle cx="648" cy="412" r="5.5" fill="#ffffff" stroke="#9a4b86" stroke-width="2"/>
+  <circle cx="648" cy="412" r="2.5" fill="#9a4b86"/>
 
   <g id="callout-1">
     <circle cx="31" cy="28" r="7.5" fill="#ffffff" stroke="#c78300" stroke-width="2.2"/>

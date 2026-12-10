@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 609" width="900" height="609" role="img" aria-label="EPLB 专家负载均衡趣味微缩场景图：左侧 1 号冒热气窗口排起长队堵死统一出口栏杆，右侧上方天平重排并为热门专家增开副本窗口使四队均匀短排通行" font-family="var(--font-sans)">
   <title>热门专家窗口排长龙堵死全组 vs 热度天平增开副本与均衡挪位：直观理解稀疏 MoE 跨卡木桶短板与在线重均衡机制。</title>
   <desc>关联源码符号：dynamic_eplb, load_collection_phase, stair_config, AscendEPLBController, resolve_ascend_eplb_communicator, AscendEplbState</desc>
-  <image href="./wiki-illustrations/eplb-clinic-clone-routing-scene.webp" x="40" y="128" width="820" height="383" preserveAspectRatio="xMidYMid meet"/>
+  <image href="./wiki-illustrations/eplb-clinic-clone-routing-scene.webp" x="94" y="128" width="712" height="383" preserveAspectRatio="xMidYMid meet"/>
   <line x1="138" y1="112" x2="192" y2="336" stroke="#c95b3c" stroke-width="1.6"/>
   <circle cx="192" cy="336" r="5.5" fill="#ffffff" stroke="#c95b3c" stroke-width="2"/>
   <circle cx="192" cy="336" r="2.5" fill="#c95b3c"/>
@@ -14,9 +14,9 @@
   <line x1="319" y1="523" x2="372" y2="305" stroke="#c95b3c" stroke-width="1.6"/>
   <circle cx="372" cy="305" r="5.5" fill="#ffffff" stroke="#c95b3c" stroke-width="2"/>
   <circle cx="372" cy="305" r="2.5" fill="#c95b3c"/>
-  <line x1="712" y1="523" x2="712" y2="388" stroke="#9a4b86" stroke-width="1.6"/>
-  <circle cx="712" cy="388" r="5.5" fill="#ffffff" stroke="#9a4b86" stroke-width="2"/>
-  <circle cx="712" cy="388" r="2.5" fill="#9a4b86"/>
+  <line x1="686" y1="523" x2="686" y2="336" stroke="#9a4b86" stroke-width="1.6"/>
+  <circle cx="686" cy="336" r="5.5" fill="#ffffff" stroke="#9a4b86" stroke-width="2"/>
+  <circle cx="686" cy="336" r="2.5" fill="#9a4b86"/>
   <g id="callout-1">
     <circle cx="27" cy="28" r="7.5" fill="#ffffff" stroke="#c95b3c" stroke-width="2.2"/>
     <circle cx="27" cy="28" r="3.2" fill="#c95b3c"/>

@@ -717,6 +717,10 @@ interface Run {
   ink: InkBox[];
   /** 箭头经过的点：线可以穿过留白，不算墨，只拿来查出界 */
   points: { where: string; x: number; y: number }[];
+  /** 箭头终点：用于检测是否落入后绘实色元素内部而被 z-order 遮挡 */
+  arrowTips: { where: string; x: number; y: number }[];
+  /** 在箭头之后绘制的实色矩形（items 含叠层、bars、rows、layers、grids、tags） */
+  opaqueRects: { where: string; x: number; y: number; w: number; h: number }[];
   /** 零件自己发现的问题：字放不下、数不在坐标范围里、画出了自由画板…… */
   tight: string[];
   used: Set<FigureTone>;
@@ -1365,6 +1369,8 @@ function paint(spec: FigureSpec): Run {
     parts: [],
     ink: [],
     points: [],
+    arrowTips: [],
+    opaqueRects: [],
     tight: [],
     used: new Set(),
     hatch: false,
@@ -1495,6 +1501,9 @@ function paint(spec: FigureSpec): Run {
     if (geo.problem) r.tight.push(`${r.where}：${geo.problem}`);
     lines.push(stroke(r, id, geo.pathD, t, dashed, ends));
     for (const p of geo.samples) r.points.push({ where: r.where, x: p[0], y: p[1] });
+    if (ends === "end" || ends === "both")
+      r.arrowTips.push({ where: r.where, x: link.to[0]!, y: link.to[1]! });
+    if (ends === "both") r.arrowTips.push({ where: r.where, x: link.from[0]!, y: link.from[1]! });
   };
   for (const [i, l] of spec.links.entries()) {
     r.where = `links[${i}]`;
@@ -1529,6 +1538,7 @@ function paint(spec: FigureSpec): Run {
         if (s.text) text(r, x + 16, y + b.h / 2 + 5, s.text, { size: 13, weight: 700, fill: INK });
       }
       box(r, "长条", x, y, w, b.h);
+      r.opaqueRects.push({ where: r.where, x, y, w, h: b.h });
       x += w;
     }
     if (b.frame) {
@@ -1558,14 +1568,17 @@ function paint(spec: FigureSpec): Run {
         r.parts.push(
           `<rect x="${round(x)}" y="${y}" width="${row.w}" height="${row.h}" rx="4" fill="none" stroke="${COLOR[row.tone]}" stroke-width="1.4" stroke-dasharray="3 3"/>`,
         );
-      else if (faded.has(k))
+      else if (faded.has(k)) {
         r.parts.push(
           `<rect x="${round(x)}" y="${y}" width="${row.w}" height="${row.h}" rx="4" fill="${SURFACE}" stroke="${COLOR[row.tone]}" stroke-opacity="0.4" stroke-width="1.2"/>`,
         );
-      else
+        r.opaqueRects.push({ where: r.where, x, y, w: row.w, h: row.h });
+      } else {
         r.parts.push(
           `<rect x="${round(x)}" y="${y}" width="${row.w}" height="${row.h}" rx="4" fill="${SOFT[row.tone]}" stroke="${COLOR[row.tone]}" stroke-width="1.4"/>`,
         );
+        r.opaqueRects.push({ where: r.where, x, y, w: row.w, h: row.h });
+      }
     }
     box(r, `${row.count} 个`, row.at[0], row.at[1], row.count * (row.w + row.gap) - row.gap, row.h);
   }
@@ -1601,6 +1614,7 @@ function paint(spec: FigureSpec): Run {
       const y = y0 + k * (L.h + L.gap);
       const { attrs, ink } = look(b.tone, b.style);
       r.parts.push(`<rect x="${x}" y="${round(y)}" width="${L.width}" height="${L.h}" rx="8" ${attrs}/>`);
+      r.opaqueRects.push({ where: r.where, x, y, w: L.width, h: L.h });
       text(r, x + 18, y + L.h / 2 + 5, b.text, { size: 14, weight: 700, fill: ink, ink: false });
       if (b.sub)
         text(r, x + L.width - 18, y + L.h / 2 + 5, b.sub, { size: 13, fill: ink, anchor: "end", ink: false });
@@ -2428,8 +2442,12 @@ function paint(spec: FigureSpec): Run {
       return `<rect x="${X}" y="${Y}" width="${w}" height="${h}" rx="8" fill="${SOFT[t]}" stroke="${COLOR[t]}" stroke-width="1.4"/>`;
     };
     // 身后叠着的几份：往右上错开，最远的先画
-    for (let d = it.depth; d >= 1; d--) r.parts.push(rect(d * 7, -d * 7));
+    for (let d = it.depth; d >= 1; d--) {
+      r.parts.push(rect(d * 7, -d * 7));
+      r.opaqueRects.push({ where: r.where, x: x + d * 7, y: y - d * 7, w, h });
+    }
     r.parts.push(rect(0, 0));
+    r.opaqueRects.push({ where: r.where, x, y, w, h });
     box(r, it.text ?? "物体", x, y - it.depth * 7, w + it.depth * 7, h + it.depth * 7);
     const fill = it.style === "faded" ? DEEP[t] : INK;
     const subFill = it.style === "faded" ? DEEP[t] : t === "ink" || t === "control" ? MUTED : DEEP[t];
@@ -2491,6 +2509,7 @@ function paint(spec: FigureSpec): Run {
     r.parts.push(
       `<rect x="${x}" y="${y}" width="${round(w)}" height="24" rx="12" fill="${SOFT[g.tone]}" stroke="${COLOR[g.tone]}" stroke-width="1.4"/>`,
     );
+    r.opaqueRects.push({ where: r.where, x, y, w, h: 24 });
     text(r, x + w / 2, y + 17, g.text, {
       size: 13,
       weight: 700,
@@ -2541,11 +2560,21 @@ export function renderFigure(spec: FigureSpec): string {
  */
 export function figureProblems(spec: FigureSpec): string[] {
   const [W, H] = spec.size;
-  const { ink, points, tight } = paint(spec);
+  const { ink, points, arrowTips, opaqueRects, tight } = paint(spec);
   const out: string[] = [];
   for (const p of points)
     if (p.x < 0 || p.y < 0 || p.x > W || p.y > H)
       out.push(`${p.where}：箭头经过 (${Math.round(p.x)}, ${Math.round(p.y)})，出了画布`);
+  for (const tip of arrowTips) {
+    for (const ob of opaqueRects) {
+      if (tip.x > ob.x + 2 && tip.x < ob.x + ob.w - 2 && tip.y > ob.y + 2 && tip.y < ob.y + ob.h - 2) {
+        out.push(
+          `${tip.where}：箭头终点 (${Math.round(tip.x)}, ${Math.round(tip.y)}) 落入后绘实色元素 ${ob.where} 内部，会被遮挡`,
+        );
+        break;
+      }
+    }
+  }
   for (const b of ink)
     if (b.x < -0.5 || b.y < -0.5 || b.x + b.w > W + 0.5 || b.y + b.h > H + 0.5)
       out.push(`${b.where}：「${b.what.slice(0, 16)}」画到了画布外（画布 ${W}×${H}）`);

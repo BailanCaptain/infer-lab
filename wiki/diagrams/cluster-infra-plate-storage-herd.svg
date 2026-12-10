@@ -2,30 +2,30 @@
   <title>单出口 NAS 惊群效应 vs 并行条带存储与实例间快载</title>
   <desc>register_netloader, load_model</desc>
 
-  <image href="./wiki-illustrations/cluster-storage-herd-scene.webp" x="60" y="138" width="780" height="358" preserveAspectRatio="xMidYMid meet"/>
+  <image href="./wiki-illustrations/cluster-storage-herd-scene.webp" x="62" y="138" width="777" height="358" preserveAspectRatio="xMidYMid meet"/>
 
   <!-- Leader lines -->
   <g fill="none" stroke-width="1.6">
-    <line x1="349" y1="108" x2="349" y2="218" stroke="#b54237"/>
-    <line x1="600" y1="108" x2="600" y2="212" stroke="#4c65b6"/>
-    <line x1="230" y1="538" x2="230" y2="388" stroke="#b54237"/>
-    <line x1="590" y1="538" x2="590" y2="338" stroke="#c78300"/>
-    <line x1="720" y1="538" x2="720" y2="378" stroke="#087f73"/>
+    <line x1="349" y1="108" x2="349" y2="212" stroke="#b54237"/>
+    <line x1="616" y1="108" x2="616" y2="212" stroke="#4c65b6"/>
+    <line x1="256" y1="538" x2="256" y2="338" stroke="#b54237"/>
+    <path d="M 455 538 V 514 H 626 V 344" stroke="#c78300"/>
+    <line x1="736" y1="538" x2="736" y2="286" stroke="#087f73"/>
   </g>
 
   <!-- Target dots -->
   <g fill="#ffffff" stroke-width="2">
-    <circle cx="349" cy="218" r="5.5" stroke="#b54237"/>
-    <circle cx="600" cy="212" r="5.5" stroke="#4c65b6"/>
-    <circle cx="230" cy="388" r="5.5" stroke="#b54237"/>
-    <circle cx="590" cy="338" r="5.5" stroke="#c78300"/>
-    <circle cx="720" cy="378" r="5.5" stroke="#087f73"/>
+    <circle cx="349" cy="212" r="5.5" stroke="#b54237"/>
+    <circle cx="616" cy="212" r="5.5" stroke="#4c65b6"/>
+    <circle cx="256" cy="338" r="5.5" stroke="#b54237"/>
+    <circle cx="626" cy="344" r="5.5" stroke="#c78300"/>
+    <circle cx="736" cy="286" r="5.5" stroke="#087f73"/>
   </g>
-  <circle cx="349" cy="218" r="2.5" fill="#b54237"/>
-  <circle cx="600" cy="212" r="2.5" fill="#4c65b6"/>
-  <circle cx="230" cy="388" r="2.5" fill="#b54237"/>
-  <circle cx="590" cy="338" r="2.5" fill="#c78300"/>
-  <circle cx="720" cy="378" r="2.5" fill="#087f73"/>
+  <circle cx="349" cy="212" r="2.5" fill="#b54237"/>
+  <circle cx="616" cy="212" r="2.5" fill="#4c65b6"/>
+  <circle cx="256" cy="338" r="2.5" fill="#b54237"/>
+  <circle cx="626" cy="344" r="2.5" fill="#c78300"/>
+  <circle cx="736" cy="286" r="2.5" fill="#087f73"/>
 
   <!-- Numbered badges -->
   <g font-size="12.5" font-weight="700" fill="#ffffff" text-anchor="middle">

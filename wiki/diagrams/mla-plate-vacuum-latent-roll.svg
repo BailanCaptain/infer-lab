@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 648" width="900" height="648" role="img" aria-label="MLA 多头潜在注意力趣味微缩场景图：左侧货架被成对蓬松床垫塞满，右侧漏斗将床垫压成紧实青色真空卷筒并配独立罗盘位置环高密度入柜" font-family="var(--font-sans)">
   <title>蓬松床垫塞爆货架 vs 真空潜向量卷筒与解耦位置环：直观展示 MLA 如何用低秩联合压缩与解耦 RoPE 大幅缩减 KV 缓存体积。</title>
   <desc>关联源码符号：process_weights_after_loading, W_UK, W_UV, W_UK_T, _exec_kv_no_rope, _exec_kv_mla_nope, kv_lora_rank, qk_rope_head_dim</desc>
-  <image href="./wiki-illustrations/mla-vacuum-latent-roll-scene.webp" x="40" y="128" width="820" height="422" preserveAspectRatio="xMidYMid meet"/>
+  <image href="./wiki-illustrations/mla-vacuum-latent-roll-scene.webp" x="67" y="128" width="765" height="422" preserveAspectRatio="xMidYMid meet"/>
   <line x1="220" y1="112" x2="220" y2="255" stroke="#c95b3c" stroke-width="1.6"/>
   <circle cx="220" cy="255" r="5.5" fill="#ffffff" stroke="#c95b3c" stroke-width="2"/>
   <circle cx="220" cy="255" r="2.5" fill="#c95b3c"/>

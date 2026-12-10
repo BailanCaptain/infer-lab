@@ -58,11 +58,9 @@
 <text x="450" y="132" text-anchor="middle" font-size="12" fill="#17211f">缓存策略：两端模式必须一致</text>
 <text x="450" y="152" text-anchor="middle" font-size="12" fill="#4d5652">张量清单：核对名称、元素数与顺序</text>
 
-<line x1="312" y1="204" x2="586" y2="204" stroke="#9a4b86" stroke-width="2" marker-end="url(#nl-plum)"/>
 <text x="450" y="193" text-anchor="middle" font-size="13" font-weight="700" fill="#7a3a6a">① 先发权重矩阵（6 字节）</text>
 <text x="450" y="224" text-anchor="middle" font-size="12" fill="#66716d">临时双卡通信组卡间直传</text>
 
-<line x1="312" y1="294" x2="586" y2="294" stroke="#9a4b86" stroke-width="2" marker-end="url(#nl-plum)"/>
 <text x="450" y="283" text-anchor="middle" font-size="13" font-weight="700" fill="#7a3a6a">② 后发缩放系数（4 字节）</text>
 <text x="450" y="314" text-anchor="middle" font-size="12" fill="#66716d">按相同遍历顺序直填空位</text>
 
@@ -108,4 +106,8 @@
 <rect x="592" y="350" width="282" height="78" rx="7" fill="#ffffff" stroke="#087f73" stroke-width="1.2"/>
 <text x="733" y="378" text-anchor="middle" font-size="12.5" font-weight="700" fill="#065f56">传输异常兜底：自动回退读盘</text>
 <text x="733" y="404" text-anchor="middle" font-size="12" fill="#66716d">转默认加载器（保留多线程加速）</text>
+
+<!-- Transfer Arrows (drawn after both panels so arrowheads are never occluded) -->
+<line x1="320" y1="204" x2="578" y2="204" stroke="#9a4b86" stroke-width="2" marker-end="url(#nl-plum)"/>
+<line x1="320" y1="294" x2="578" y2="294" stroke="#9a4b86" stroke-width="2" marker-end="url(#nl-plum)"/>
 </svg>

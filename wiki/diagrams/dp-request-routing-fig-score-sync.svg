@@ -90,7 +90,7 @@
 
   <text x="168" y="302" font-family="'Inter Variable','Noto Sans SC','PingFang SC','Microsoft YaHei',system-ui,sans-serif" font-size="13" font-weight="700" text-anchor="middle" fill="#065f56">≤50% 无罚分（1×）</text>
   <text x="342" y="300" font-family="'Inter Variable','Noto Sans SC','PingFang SC','Microsoft YaHei',system-ui,sans-serif" font-size="13" font-weight="700" text-anchor="middle" fill="#065f56">线性斜坡爬升</text>
-  <text x="364" y="242" font-family="'Inter Variable','Noto Sans SC','PingFang SC','Microsoft YaHei',system-ui,sans-serif" font-size="13" font-weight="600" text-anchor="middle" fill="#065f56">满池加罚 +3×（合 4×）</text>
+  <text x="332" y="244" font-family="'Inter Variable','Noto Sans SC','PingFang SC','Microsoft YaHei',system-ui,sans-serif" font-size="13" font-weight="600" text-anchor="end" fill="#065f56">满池加罚 +3×（合 4×）</text>
 
   <!-- Right Panel: Formula + Inflight Floor Comparison -->
   <rect x="450" y="196" width="434" height="34" rx="6" fill="#ddf4ef" stroke="#087f73" stroke-width="1.3" />

@@ -88,9 +88,9 @@
   <!-- Phase 3: world_size=2 completion barrier -->
   <path d="M438 144 H452 M438 204 H452" fill="none" stroke="#b54237" stroke-width="1.4"/>
   <path d="M540 144 H576 V112" fill="none" stroke="#4c65b6" stroke-width="1.6" marker-end="url(#rco-arr-blue)"/>
-  <path d="M540 204 H606 V112" fill="none" stroke="#4c65b6" stroke-width="1.6" marker-end="url(#rco-arr-blue)"/>
+  <path d="M540 204 H638 V112" fill="none" stroke="#4c65b6" stroke-width="1.6" marker-end="url(#rco-arr-blue)"/>
   <text x="582" y="160" font-size="13.5" fill="#3a4f93">报 1/2</text>
-  <text x="612" y="218" font-size="13.5" font-weight="700" fill="#3a4f93">报 2/2</text>
+  <text x="644" y="208" font-size="13.5" font-weight="700" fill="#3a4f93">报 2/2</text>
 
   <rect x="546" y="54" width="150" height="52" rx="6" fill="#f7e7f2" stroke="#9a4b86" stroke-width="1.6"/>
   <text x="621" y="76" text-anchor="middle" font-size="13.5" font-weight="700" fill="#7a3a6a">③ 集齐全部 2 张卡</text>

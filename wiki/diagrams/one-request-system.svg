@@ -11,7 +11,7 @@
   <text x="639" y="536" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="15" font-weight="700" fill="var(--color-ink, #17211f)">1 号机（数据并行 1 组）</text>
   <path d="M245 128 L348 128" fill="none" stroke="var(--color-ink, #17211f)" stroke-width="1.4" marker-end="url(#one-request-system-ah-ink)"/>
   <path d="M544 128 L651 128" fill="none" stroke="var(--color-ink, #17211f)" stroke-width="1.4" marker-end="url(#one-request-system-ah-ink)"/>
-  <path d="M749 156 L749 246" fill="none" stroke="var(--color-ink, #17211f)" stroke-width="1.4" marker-end="url(#one-request-system-ah-ink)"/>
+  <path d="M749 156 L749 225" fill="none" stroke="var(--color-ink, #17211f)" stroke-width="1.4" marker-end="url(#one-request-system-ah-ink)"/>
   <path d="M749 314 L749 390" fill="none" stroke="var(--color-ink, #17211f)" stroke-width="1.4" marker-end="url(#one-request-system-ah-ink)"/>
   <path d="M651 417 L544 417" fill="none" stroke="var(--color-ink, #17211f)" stroke-width="1.4" marker-end="url(#one-request-system-ah-ink)"/>
   <path d="M348 417 L245 417" fill="none" stroke="var(--color-ink, #17211f)" stroke-width="1.4" marker-end="url(#one-request-system-ah-ink)"/>

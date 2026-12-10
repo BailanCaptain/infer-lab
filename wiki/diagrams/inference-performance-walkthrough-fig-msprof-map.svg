@@ -70,7 +70,7 @@
   <!-- Step 42 scheduling block (410..430 ms -> x=230..280) -->
   <rect x="230" y="162" width="50" height="40" rx="5" fill="#fff4cf" stroke="#c78300" stroke-width="1.5"/>
   <text x="255" y="187" text-anchor="middle" font-family="var(--font-mono)" font-size="13.5" font-weight="700" fill="#936300">42</text>
-  <text x="255" y="220" text-anchor="middle" font-size="13.5" fill="#936300">D:1 + N:1200</text>
+  <text x="268" y="220" text-anchor="end" font-size="13.5" fill="#936300">D:1 + N:1200</text>
 
   <!-- Async overlap during 430..620 ms -->
   <rect x="286" y="162" width="463" height="40" rx="5" fill="#ece9df" stroke="#8a928f" stroke-width="1.3" stroke-dasharray="5 3"/>
@@ -79,8 +79,7 @@
   <!-- Honest un-subdivided 620..650 ms (30 ms) interval -->
   <rect x="755" y="162" width="75" height="40" rx="5" fill="#f7e7f2" stroke="#9a4b86" stroke-width="1.5" stroke-dasharray="4 3"/>
   <text x="792" y="187" text-anchor="middle" font-family="var(--font-mono)" font-size="13.5" font-weight="700" fill="#7a3a6a">30 ms</text>
-  <line x1="792" y1="202" x2="792" y2="213" stroke="#9a4b86" stroke-width="1.4"/>
-  <text x="884" y="229" text-anchor="end" font-size="13.5" font-weight="700" fill="#7a3a6a">待细分区间（服务发送 / 代理转发 / 客户端读取）</text>
+  <text x="746" y="229" text-anchor="end" font-size="13.5" font-weight="700" fill="#7a3a6a">待细分区间（服务发送 / 代理转发 / 客户端读取）→</text>
 
   <!-- Track 3: NPU Trace (rank = 0..N) -->
   <rect x="16" y="246" width="146" height="66" rx="7" fill="#ddf4ef" stroke="#087f73" stroke-width="1.4"/>
@@ -106,7 +105,7 @@
   <text x="336" y="321" font-size="13.5" fill="#8f3229">↑ 若 450 ms 已算完，200 ms 等在返回链</text>
 
   <!-- Vertical stitching arrows showing key chain -->
-  <line x1="274" y1="202" x2="292" y2="248" stroke="#087f73" stroke-width="1.5" marker-end="url(#ipw-teal)"/>
+  <line x1="280" y1="202" x2="296" y2="248" stroke="#087f73" stroke-width="1.5" marker-end="url(#ipw-teal)"/>
   <line x1="755" y1="250" x2="770" y2="206" stroke="#9a4b86" stroke-width="1.5" marker-end="url(#ipw-plum)"/>
 
   <line x1="16" y1="344" x2="884" y2="344" stroke="#b8bcb5" stroke-width="1.4" stroke-dasharray="6 5"/>

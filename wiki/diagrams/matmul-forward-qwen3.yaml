@@ -11,17 +11,17 @@ items:
   - { at: [200, 504], size: [460, 60], text: "残差相加 → 交下一层或出口 lm_head", sub: "层间隐藏宽度保持 [T, H]，末层再投影到词表分数", tone: token }
   - { at: [200, 600], size: [460, 48], text: "全部层完成 → 采样输出下一个 token", tone: control, style: plain }
 links:
-  - { from: [430, 82], via: [[430, 118], [249, 118]], to: [249, 152] }
-  - { from: [430, 82], via: [[430, 118], [658, 118]], to: [658, 152] }
+  - { from: [430, 82], via: [[430, 112], [249, 112]], to: [249, 152] }
+  - { from: [430, 82], via: [[430, 112], [658, 112]], to: [658, 152] }
   - { from: [249, 218], to: [249, 266], tone: token }
   - { from: [249, 332], to: [249, 380], tone: token }
   - { from: [249, 446], via: [[249, 476], [430, 476]], to: [430, 504], tone: token }
   - { from: [658, 260], via: [[658, 476], [430, 476]], to: [430, 504], tone: token }
   - { from: [430, 564], to: [430, 600] }
 texts:
-  - { at: [148, 140], text: "稠密模型（Qwen3-8B）", note: true }
-  - { at: [560, 140], text: "稀疏 MoE（Qwen3-30B-A3B）", note: true }
-  - { at: [558, 340], text: "按模型架构二选一", strong: true }
+  - { at: [235, 138], text: "稠密模型（Qwen3-8B）", note: true, anchor: end }
+  - { at: [644, 138], text: "稀疏 MoE（Qwen3-30B-A3B）", note: true, anchor: end }
+  - { at: [556, 340], text: "按模型架构二选一", strong: true, anchor: middle }
 pins:
   - source: 'vllm@ced6857a:vllm/model_executor/models/qwen2.py#L81-L116'
     symbols: [Qwen2MLP, gate_up_proj, act_fn, down_proj]

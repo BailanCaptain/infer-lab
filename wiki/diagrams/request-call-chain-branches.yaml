@@ -14,8 +14,8 @@ items:
   - { at: [482, 488], size: [350, 76], text: 开启投机且带 k 个候选, sub: AscendRejectionSampler → 逐位接受或修正, tone: token }
   - { at: [214, 666], size: [452, 66], text: 按需草拟下轮候选 → 第 6 站更新结果, sub: 无投机直接回传；有投机则草拟并在第 6 站按拒绝数回退, style: plain }
 links:
-  - { from: [330, 64], to: [223, 122], via: [[223, 78]] }
-  - { from: [550, 64], to: [657, 122], via: [[657, 78]] }
+  - { from: [330, 64], to: [320, 122], via: [[320, 78]] }
+  - { from: [550, 64], to: [560, 122], via: [[560, 78]] }
   - { from: [223, 180], to: [223, 244] }
   - { from: [657, 180], to: [657, 244] }
   - { from: [223, 302], to: [223, 366] }
@@ -26,7 +26,7 @@ links:
   - { from: [657, 564], to: [550, 666], via: [[657, 636], [550, 636]] }
 texts:
   - { at: [48, 108], text: 第 1 步 · Prefill, strong: true, size: 14 }
-  - { at: [482, 108], text: 第 2 步 · Decode（及可选投机验证）, strong: true, size: 14 }
+  - { at: [832, 108], text: 第 2 步 · Decode（及可选投机验证）, strong: true, size: 14, anchor: end }
   - { at: [440, 215], text: 准备输入后判断图模式，多 DP 时跨组对齐, anchor: middle, size: 14 }
   - { at: [440, 337], text: 主模型前向, anchor: middle, size: 14 }
   - { at: [440, 459], text: sample_tokens 中选择采样器, anchor: middle, size: 14 }

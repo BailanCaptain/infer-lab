@@ -2,7 +2,7 @@
   <title>多模态视觉编码到语言主干的三级物理流水拆解：前端 CPU 先将媒体切为 PATCH GRID 并在序列中预留等长占位槽；NPU 侧对未命中可选 EC CACHE 的媒体跑完 ViT ENCODER 产出视觉嵌入（开启 ScoreEncoderCacheManager 时按空槽充足直升或热度评分在两级池间晋升）；最终按占位掩码原地覆写进 LLM TOKENS 并由 M-RoPE 注入 (T, H, W) 三维坐标。</title>
   <desc>关联源码符号：_apply_hf_processor_main, ScoreEncoderCacheManager, should_promote, AscendMRotaryEmbedding</desc>
 
-  <image href="./wiki-illustrations/multimodal-vit-cutaway.webp" x="40" y="132" width="780" height="324" preserveAspectRatio="xMidYMid meet"/>
+  <image href="./wiki-illustrations/multimodal-vit-cutaway.webp" x="124" y="132" width="612" height="324" preserveAspectRatio="xMidYMid meet"/>
 
   <line x1="194" y1="114" x2="194" y2="255" stroke="#c78300" stroke-width="1.6"/>
   <circle cx="194" cy="255" r="5.5" fill="#ffffff" stroke="#c78300" stroke-width="2"/>
@@ -12,17 +12,17 @@
   <circle cx="414" cy="262" r="5.5" fill="#ffffff" stroke="#c78300" stroke-width="2"/>
   <circle cx="414" cy="262" r="2.5" fill="#c78300"/>
 
-  <line x1="672" y1="114" x2="670" y2="352" stroke="#087f73" stroke-width="1.6"/>
-  <circle cx="670" cy="352" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
-  <circle cx="670" cy="352" r="2.5" fill="#087f73"/>
+  <line x1="646" y1="114" x2="646" y2="322" stroke="#087f73" stroke-width="1.6"/>
+  <circle cx="646" cy="322" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
+  <circle cx="646" cy="322" r="2.5" fill="#087f73"/>
 
-  <line x1="542" y1="486" x2="542" y2="310" stroke="#4c65b6" stroke-width="1.6"/>
+  <path d="M 410 486 V 466 H 542 V 310" fill="none" stroke="#4c65b6" stroke-width="1.6"/>
   <circle cx="542" cy="310" r="5.5" fill="#ffffff" stroke="#4c65b6" stroke-width="2"/>
   <circle cx="542" cy="310" r="2.5" fill="#4c65b6"/>
 
-  <line x1="622" y1="486" x2="622" y2="408" stroke="#9a4b86" stroke-width="1.6"/>
-  <circle cx="622" cy="408" r="5.5" fill="#ffffff" stroke="#9a4b86" stroke-width="2"/>
-  <circle cx="622" cy="408" r="2.5" fill="#9a4b86"/>
+  <line x1="622" y1="486" x2="622" y2="358" stroke="#9a4b86" stroke-width="1.6"/>
+  <circle cx="622" cy="358" r="5.5" fill="#ffffff" stroke="#9a4b86" stroke-width="2"/>
+  <circle cx="622" cy="358" r="2.5" fill="#9a4b86"/>
 
   <g id="callout-patch">
     <circle cx="23" cy="26" r="7.5" fill="#ffffff" stroke="#c78300" stroke-width="2.2"/>

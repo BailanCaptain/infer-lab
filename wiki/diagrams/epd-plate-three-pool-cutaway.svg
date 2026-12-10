@@ -2,15 +2,15 @@
   <title>EPD 三池物理集群与双分流拆解：示例 PROXY 按 image_url / audio_url / input_audio 识别需预编码请求送入轻量 E POOL 跑完编码器并经 EC CACHE 桥交给 P POOL，纯文本（及示例代理未匹配的仅 video_url 请求）走下方直通旁路跳过 E POOL；P POOL 运行语言 Prefill 期间配合 MooncakeLayerwise 经 KV STREAM 边算边逐层把 KV 推给 D POOL 持续吐字。</title>
   <desc>关联源码符号：ECMemcacheConnector, _get_recv_buffer_tokens, has_mm_input, forward_non_stream</desc>
 
-  <image href="./wiki-illustrations/epd-three-pool-cutaway.webp" x="40" y="130" width="780" height="314" preserveAspectRatio="xMidYMid meet"/>
+  <image href="./wiki-illustrations/epd-three-pool-cutaway.webp" x="103" y="130" width="654" height="314" preserveAspectRatio="xMidYMid meet"/>
 
   <line x1="262" y1="114" x2="262" y2="224" stroke="#c78300" stroke-width="1.6"/>
   <circle cx="262" cy="224" r="5.5" fill="#ffffff" stroke="#c78300" stroke-width="2"/>
   <circle cx="262" cy="224" r="2.5" fill="#c78300"/>
 
-  <line x1="378" y1="114" x2="378" y2="246" stroke="#9a4b86" stroke-width="1.6"/>
-  <circle cx="378" cy="246" r="5.5" fill="#ffffff" stroke="#9a4b86" stroke-width="2"/>
-  <circle cx="378" cy="246" r="2.5" fill="#9a4b86"/>
+  <line x1="378" y1="114" x2="378" y2="254" stroke="#9a4b86" stroke-width="1.6"/>
+  <circle cx="378" cy="254" r="5.5" fill="#ffffff" stroke="#9a4b86" stroke-width="2"/>
+  <circle cx="378" cy="254" r="2.5" fill="#9a4b86"/>
 
   <line x1="680" y1="114" x2="680" y2="276" stroke="#4c65b6" stroke-width="1.6"/>
   <circle cx="680" cy="276" r="5.5" fill="#ffffff" stroke="#4c65b6" stroke-width="2"/>
@@ -20,9 +20,9 @@
   <circle cx="260" cy="376" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
   <circle cx="260" cy="376" r="2.5" fill="#087f73"/>
 
-  <line x1="548" y1="476" x2="548" y2="354" stroke="#4c65b6" stroke-width="1.6"/>
-  <circle cx="548" cy="354" r="5.5" fill="#ffffff" stroke="#4c65b6" stroke-width="2"/>
-  <circle cx="548" cy="354" r="2.5" fill="#4c65b6"/>
+  <line x1="548" y1="476" x2="548" y2="268" stroke="#4c65b6" stroke-width="1.6"/>
+  <circle cx="548" cy="268" r="5.5" fill="#ffffff" stroke="#4c65b6" stroke-width="2"/>
+  <circle cx="548" cy="268" r="2.5" fill="#4c65b6"/>
 
   <g id="callout-epool">
     <circle cx="23" cy="26" r="7.5" fill="#ffffff" stroke="#c78300" stroke-width="2.2"/>

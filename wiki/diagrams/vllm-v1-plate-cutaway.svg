@@ -3,7 +3,7 @@
   <desc>关联源码符号：AsyncLLM, InputProcessor, OutputProcessor, EngineCoreClient, step, schedule, execute_model, sample_tokens, update_from_output, NPUModelRunner</desc>
 
   <!-- 紧裁透明底等距拆解剖面主图（零外层底框、零网格笼，大尺寸直浮画布） -->
-  <image href="./wiki-illustrations/vllm-v1-three-process-cutaway.webp" x="50" y="132" width="800" height="324" preserveAspectRatio="xMidYMid meet"/>
+  <image href="./wiki-illustrations/vllm-v1-three-process-cutaway.webp" x="141" y="132" width="617" height="324" preserveAspectRatio="xMidYMid meet"/>
 
   <!-- 零交叉垂直引线与双环靶点 -->
   <!-- 1 -> API SERVER 顶部剖面 -->

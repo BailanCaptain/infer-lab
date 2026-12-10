@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 588" width="900" height="588" role="img" aria-label="前缀缓存趣味微缩场景图：左侧四张书桌各自重抄三卷相同红皮厚书，右侧共享中央火漆封印卷宗柜并仅在薄本上续写差异部分" font-family="var(--font-sans)">
   <title>全员重抄厚卷宗 vs 共享火漆档案柜：直观展示链式块哈希前缀缓存如何省去公共前缀的重复计算与重复显存占用。</title>
   <desc>关联源码符号：generate_block_hash_extra_keys, hash_block_tokens, find_longest_cache_hit, touch, ref_cnt</desc>
-  <image href="./wiki-illustrations/prefix-caching-wax-ledger-scene.webp" x="40" y="128" width="820" height="362" preserveAspectRatio="xMidYMid meet"/>
+  <image href="./wiki-illustrations/prefix-caching-wax-ledger-scene.webp" x="86" y="128" width="729" height="362" preserveAspectRatio="xMidYMid meet"/>
   <line x1="171" y1="112" x2="234" y2="286" stroke="#c95b3c" stroke-width="1.6"/>
   <circle cx="234" cy="286" r="5.5" fill="#ffffff" stroke="#c95b3c" stroke-width="2"/>
   <circle cx="234" cy="286" r="2.5" fill="#c95b3c"/>

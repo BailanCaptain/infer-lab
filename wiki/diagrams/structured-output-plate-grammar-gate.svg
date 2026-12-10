@@ -5,7 +5,7 @@
   <line x1="188" y1="112" x2="188" y2="231" stroke="#c95b3c" stroke-width="1.6"/>
   <circle cx="188" cy="231" r="5.5" fill="#ffffff" stroke="#c95b3c" stroke-width="2"/>
   <circle cx="188" cy="231" r="2.5" fill="#c95b3c"/>
-  <line x1="647" y1="112" x2="647" y2="266" stroke="#c78300" stroke-width="1.6"/>
+  <path d="M 580 112 V 124 H 647 V 266" fill="none" stroke="#c78300" stroke-width="1.6"/>
   <circle cx="647" cy="266" r="5.5" fill="#ffffff" stroke="#c78300" stroke-width="2"/>
   <circle cx="647" cy="266" r="2.5" fill="#c78300"/>
   <line x1="737" y1="112" x2="737" y2="438" stroke="#087f73" stroke-width="1.6"/>

@@ -14,9 +14,9 @@
   <line x1="270" y1="501" x2="270" y2="388" stroke="#c95b3c" stroke-width="1.6"/>
   <circle cx="270" cy="388" r="5.5" fill="#ffffff" stroke="#c95b3c" stroke-width="2"/>
   <circle cx="270" cy="388" r="2.5" fill="#c95b3c"/>
-  <line x1="680" y1="501" x2="680" y2="337" stroke="#087f73" stroke-width="1.6"/>
-  <circle cx="680" cy="337" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
-  <circle cx="680" cy="337" r="2.5" fill="#087f73"/>
+  <line x1="680" y1="501" x2="680" y2="304" stroke="#087f73" stroke-width="1.6"/>
+  <circle cx="680" cy="304" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
+  <circle cx="680" cy="304" r="2.5" fill="#087f73"/>
   <g id="callout-1">
     <circle cx="27" cy="28" r="7.5" fill="#ffffff" stroke="#c95b3c" stroke-width="2.2"/>
     <circle cx="27" cy="28" r="3.2" fill="#c95b3c"/>

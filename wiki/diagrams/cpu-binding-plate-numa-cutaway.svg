@@ -2,27 +2,27 @@
   <title>服务器主板多 NUMA 拓扑与 Worker 亲和绑核拆解（以 A2 默认 topo_affinity 为例；A3 默认走 global_slice、A5 增 cluster）：以就近挂载 NPU 0–3 的 NUMA 0 起手（单节点亲和时扩入相邻 NUMA 1 允许核成池），按池内顺序切分 IRQ、主线程与 acl/release 后台线程；当宿主机具备 migratepages 且 migrate_memory=True（未启用 Engram CPU 卸载）时将已有页迁至最小核所在节点。</title>
   <desc>关联源码符号：build_cpu_pools, _build_topo_affinity_cpu_pool, bind_cpus</desc>
 
-  <image href="./wiki-illustrations/cpu-binding-numa-cutaway.webp" x="148" y="128" width="564" height="484" preserveAspectRatio="xMidYMid meet"/>
+  <image href="./wiki-illustrations/cpu-binding-numa-cutaway.webp" x="148" y="174" width="564" height="391" preserveAspectRatio="xMidYMid meet"/>
 
-  <line x1="318" y1="114" x2="318" y2="268" stroke="#087f73" stroke-width="1.6"/>
-  <circle cx="318" cy="268" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
-  <circle cx="318" cy="268" r="2.5" fill="#087f73"/>
+  <path d="M 180 114 V 148 H 332 V 276" fill="none" stroke="#087f73" stroke-width="1.6"/>
+  <circle cx="332" cy="276" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
+  <circle cx="332" cy="276" r="2.5" fill="#087f73"/>
 
-  <line x1="432" y1="114" x2="432" y2="286" stroke="#b54237" stroke-width="1.6"/>
-  <circle cx="432" cy="286" r="5.5" fill="#ffffff" stroke="#b54237" stroke-width="2"/>
-  <circle cx="432" cy="286" r="2.5" fill="#b54237"/>
+  <line x1="432" y1="114" x2="432" y2="318" stroke="#b54237" stroke-width="1.6"/>
+  <circle cx="432" cy="318" r="5.5" fill="#ffffff" stroke="#b54237" stroke-width="2"/>
+  <circle cx="432" cy="318" r="2.5" fill="#b54237"/>
 
-  <line x1="542" y1="114" x2="542" y2="268" stroke="#c78300" stroke-width="1.6"/>
-  <circle cx="542" cy="268" r="5.5" fill="#ffffff" stroke="#c78300" stroke-width="2"/>
-  <circle cx="542" cy="268" r="2.5" fill="#c78300"/>
+  <path d="M 680 114 V 148 H 554 V 316" fill="none" stroke="#c78300" stroke-width="1.6"/>
+  <circle cx="554" cy="316" r="5.5" fill="#ffffff" stroke="#c78300" stroke-width="2"/>
+  <circle cx="554" cy="316" r="2.5" fill="#c78300"/>
 
-  <line x1="318" y1="630" x2="318" y2="532" stroke="#087f73" stroke-width="1.6"/>
-  <circle cx="318" cy="532" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
-  <circle cx="318" cy="532" r="2.5" fill="#087f73"/>
+  <line x1="318" y1="630" x2="318" y2="432" stroke="#087f73" stroke-width="1.6"/>
+  <circle cx="318" cy="432" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
+  <circle cx="318" cy="432" r="2.5" fill="#087f73"/>
 
-  <line x1="542" y1="630" x2="542" y2="532" stroke="#4c65b6" stroke-width="1.6"/>
-  <circle cx="542" cy="532" r="5.5" fill="#ffffff" stroke="#4c65b6" stroke-width="2"/>
-  <circle cx="542" cy="532" r="2.5" fill="#4c65b6"/>
+  <line x1="542" y1="630" x2="542" y2="462" stroke="#4c65b6" stroke-width="1.6"/>
+  <circle cx="542" cy="462" r="5.5" fill="#ffffff" stroke="#4c65b6" stroke-width="2"/>
+  <circle cx="542" cy="462" r="2.5" fill="#4c65b6"/>
 
   <g id="callout-numa0">
     <circle cx="23" cy="26" r="7.5" fill="#ffffff" stroke="#087f73" stroke-width="2.2"/>

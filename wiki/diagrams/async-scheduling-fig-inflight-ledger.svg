@@ -119,8 +119,8 @@
   <!-- Arrow from T1 Worker -> T2 Worker (on-device valid_count) -->
   <line x1="276" y1="360" x2="292" y2="360" stroke="#087f73" stroke-width="2" marker-end="url(#asil-arr-t)"/>
 
-  <!-- Async copy stream arrow from T1 Worker -> T3 EngineCore -->
-  <path d="M 276 410 L 570 410 L 570 228" fill="none" stroke="#9a4b86" stroke-width="2" stroke-dasharray="5 3" marker-end="url(#asil-arr-p)"/>
+  <!-- Async copy stream arrow from T1 Worker -> T3 EngineCore (routed cleanly under T2 Worker) -->
+  <path d="M 232 426 L 232 437 L 570 437 L 570 228" fill="none" stroke="#9a4b86" stroke-width="2" stroke-dasharray="5 3" marker-end="url(#asil-arr-p)"/>
   <text x="582" y="320" font-size="13.5" font-weight="700" fill="#7a3a6a">异步拷贝流回传</text>
   <text x="582" y="342" font-size="13" fill="#7a3a6a">第 2 步实收 2 词</text>
 
@@ -133,6 +133,6 @@
   <text x="738" y="392" font-size="13.5" fill="#065f56">无需回退直接算</text>
 
   <!-- Bottom alignment summary bar -->
-  <rect x="14" y="444" width="870" height="44" rx="6" fill="#ece9df" stroke="#b8bcb5" stroke-width="1.2"/>
-  <text x="449" y="471" text-anchor="middle" font-size="14" font-weight="700" fill="#17211f">三处精确对齐：<tspan fill="#8f3229">EngineCore 已算 12 → 10</tspan> ｜ <tspan fill="#8f3229">输出占位 8 → 4</tspan> ｜ <tspan fill="#065f56">Worker 实际位置 8–11 → 6–9</tspan></text>
+  <rect x="14" y="448" width="870" height="44" rx="6" fill="#ece9df" stroke="#b8bcb5" stroke-width="1.2"/>
+  <text x="449" y="475" text-anchor="middle" font-size="14" font-weight="700" fill="#17211f">三处精确对齐：<tspan fill="#8f3229">EngineCore 已算 12 → 10</tspan> ｜ <tspan fill="#8f3229">输出占位 8 → 4</tspan> ｜ <tspan fill="#065f56">Worker 实际位置 8–11 → 6–9</tspan></text>
 </svg>

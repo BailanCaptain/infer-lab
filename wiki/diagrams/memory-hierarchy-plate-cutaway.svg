@@ -2,32 +2,32 @@
   <title>大模型推理五级存储层级立体拆解图</title>
   <desc>is_pin_memory_available, load_model, AscendDeviceType</desc>
 
-  <image href="./wiki-illustrations/memory-hierarchy-cutaway.webp" x="30" y="165" width="840" height="278" preserveAspectRatio="xMidYMid meet"/>
+  <image href="./wiki-illustrations/memory-hierarchy-cutaway.webp" x="131" y="165" width="638" height="278" preserveAspectRatio="xMidYMid meet"/>
 
   <!-- Leader lines -->
   <g fill="none" stroke-width="1.6">
     <line x1="131" y1="112" x2="190" y2="236" stroke="#66716d"/>
-    <polyline points="486,112 486,294 522,294" stroke="#c78300"/>
+    <line x1="486" y1="112" x2="486" y2="262" stroke="#c78300"/>
     <line x1="794" y1="112" x2="716" y2="354" stroke="#087f73"/>
-    <line x1="255" y1="498" x2="330" y2="306" stroke="#4c65b6"/>
-    <line x1="433" y1="498" x2="433" y2="328" stroke="#087f73"/>
+    <line x1="255" y1="498" x2="274" y2="326" stroke="#4c65b6"/>
+    <line x1="433" y1="498" x2="384" y2="314" stroke="#087f73"/>
     <polyline points="690,498 690,455 616,455 616,326" stroke="#9a4b86"/>
   </g>
 
   <!-- Target dots -->
   <g fill="#ffffff" stroke-width="2">
     <circle cx="190" cy="236" r="5.5" stroke="#66716d"/>
-    <circle cx="522" cy="294" r="5.5" stroke="#c78300"/>
+    <circle cx="486" cy="262" r="5.5" stroke="#c78300"/>
     <circle cx="716" cy="354" r="5.5" stroke="#087f73"/>
-    <circle cx="330" cy="306" r="5.5" stroke="#4c65b6"/>
-    <circle cx="433" cy="328" r="5.5" stroke="#087f73"/>
+    <circle cx="274" cy="326" r="5.5" stroke="#4c65b6"/>
+    <circle cx="384" cy="314" r="5.5" stroke="#087f73"/>
     <circle cx="616" cy="326" r="5.5" stroke="#9a4b86"/>
   </g>
   <circle cx="190" cy="236" r="2.5" fill="#66716d"/>
-  <circle cx="522" cy="294" r="2.5" fill="#c78300"/>
+  <circle cx="486" cy="262" r="2.5" fill="#c78300"/>
   <circle cx="716" cy="354" r="2.5" fill="#087f73"/>
-  <circle cx="330" cy="306" r="2.5" fill="#4c65b6"/>
-  <circle cx="433" cy="328" r="2.5" fill="#087f73"/>
+  <circle cx="274" cy="326" r="2.5" fill="#4c65b6"/>
+  <circle cx="384" cy="314" r="2.5" fill="#087f73"/>
   <circle cx="616" cy="326" r="2.5" fill="#9a4b86"/>
 
   <!-- Numbered badges -->

@@ -2,7 +2,7 @@
   <title>大规模专家并行（Wide-EP）双层物理拓扑拆解：上层由外部路由代理 DP PROXY 将独立用户请求分发至各自独立的 DP 0–DP 3 服务端点；下层在进入 MoE 层时，所有节点上的 NPU 卡通过跨机 WIDE EP 高速网络合组唯一专家池，按硬件与本步负载选路完成专家数据交换。</title>
   <desc>关联源码符号：select_moe_comm_method</desc>
 
-  <image href="./wiki-illustrations/large-scale-ep-cutaway.webp" x="86" y="128" width="688" height="422" preserveAspectRatio="xMidYMid meet"/>
+  <image href="./wiki-illustrations/large-scale-ep-cutaway.webp" x="125" y="128" width="609" height="422" preserveAspectRatio="xMidYMid meet"/>
 
   <line x1="200" y1="114" x2="200" y2="328" stroke="#087f73" stroke-width="1.6"/>
   <circle cx="200" cy="328" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
@@ -12,9 +12,9 @@
   <circle cx="430" cy="184" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
   <circle cx="430" cy="184" r="2.5" fill="#087f73"/>
 
-  <line x1="628" y1="114" x2="628" y2="362" stroke="#c78300" stroke-width="1.6"/>
-  <circle cx="628" cy="362" r="5.5" fill="#ffffff" stroke="#c78300" stroke-width="2"/>
-  <circle cx="628" cy="362" r="2.5" fill="#c78300"/>
+  <line x1="628" y1="114" x2="628" y2="304" stroke="#c78300" stroke-width="1.6"/>
+  <circle cx="628" cy="304" r="5.5" fill="#ffffff" stroke="#c78300" stroke-width="2"/>
+  <circle cx="628" cy="304" r="2.5" fill="#c78300"/>
 
   <line x1="364" y1="568" x2="364" y2="472" stroke="#9a4b86" stroke-width="1.6"/>
   <circle cx="364" cy="472" r="5.5" fill="#ffffff" stroke="#9a4b86" stroke-width="2"/>

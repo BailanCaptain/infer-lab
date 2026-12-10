@@ -37,7 +37,7 @@
   <!-- Cross-process arrows down to Worker -->
   <path d="M 323 116 L 323 146" fill="none" stroke="#9a4b86" stroke-width="2" marker-end="url(#kvl-comm)"/>
   <path d="M 741 116 L 741 146" fill="none" stroke="#9a4b86" stroke-width="2" marker-end="url(#kvl-comm)"/>
-  <text x="450" y="137" text-anchor="middle" font-size="13.5" font-weight="700" fill="#7a3a6a">仅传整数块号清单（调度计划）→ 8 卡 Worker 共享同一份映射</text>
+  <text x="532" y="137" text-anchor="middle" font-size="13.5" font-weight="700" fill="#7a3a6a">仅传整数块号清单（调度计划）→ 8 卡 Worker 共享同一份映射</text>
 
   <!-- Stage 2: A3 + A4 Worker HBM -->
   <text x="14" y="168" font-size="16" font-weight="700" fill="#17211f">② NPU Worker（HBM 显存池）· A3 换算地址 → A4 按层分流读写</text>

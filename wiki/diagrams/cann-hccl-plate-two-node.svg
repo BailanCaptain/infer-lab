@@ -3,7 +3,7 @@
   <desc>关联源码符号：_init_worker_distributed_environment, init_distributed_environment, ensure_model_parallel_initialized, init_ascend_model_parallel, init_model_parallel_group</desc>
 
   <!-- 紧裁透明底双机等距拆解剖面插画（1200x525 -> 800x350，零外层底框、零网格笼） -->
-  <image href="./wiki-illustrations/cann-hccl-two-node-cutaway.webp" x="50" y="138" width="800" height="350" preserveAspectRatio="xMidYMid meet"/>
+  <image href="./wiki-illustrations/cann-hccl-two-node-cutaway.webp" x="50" y="163" width="800" height="300" preserveAspectRatio="xMidYMid meet"/>
 
   <!-- 零交叉垂直引线与双环靶点 -->
   <!-- 1 -> NODE 0 机内 NPU 芯片阵列 -->
@@ -27,9 +27,9 @@
   <circle cx="368" cy="352" r="2.5" fill="#9a4b86"/>
 
   <!-- 5 -> NODE 1 远端 8 卡 NPU 阵列 -->
-  <line x1="688" y1="520" x2="715" y2="330" stroke="#4c65b6" stroke-width="1.6"/>
-  <circle cx="715" cy="330" r="5.5" fill="#ffffff" stroke="#4c65b6" stroke-width="2"/>
-  <circle cx="715" cy="330" r="2.5" fill="#4c65b6"/>
+  <line x1="688" y1="520" x2="696" y2="314" stroke="#4c65b6" stroke-width="1.6"/>
+  <circle cx="696" cy="314" r="5.5" fill="#ffffff" stroke="#4c65b6" stroke-width="2"/>
+  <circle cx="696" cy="314" r="2.5" fill="#4c65b6"/>
 
   <!-- 顶部开放式无边框矢量编号直标（标题 15px，说明 13.5px） -->
   <g id="callout-node0">

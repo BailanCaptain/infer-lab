@@ -3,13 +3,13 @@
   <desc>在线请求六站立体拆解源码锚点：create_chat_completion 接入 HTTP/SSE 流，EngineCore.step 驱动 Scheduler.schedule 分配 token_budget 并向 kv_cache_manager 分页借块，NPUModelRunner.execute_model 在昇腾 NPU 执行前向采样，OutputProcessor.process_outputs 增量反分词并回传直至 finish_reason 判停还块。</desc>
 
   <!-- Tight-cropped transparent 3D isometric cutaway floating directly on open warm paper -->
-  <image href="./wiki-illustrations/request-journey-cutaway.webp" x="60" y="126" width="780" height="420" preserveAspectRatio="xMidYMid meet"/>
+  <image href="./wiki-illustrations/request-journey-cutaway.webp" x="63" y="126" width="775" height="420" preserveAspectRatio="xMidYMid meet"/>
 
   <!-- ==================== CRISP NON-CROSSING LEADER LINES & RING DOTS ==================== -->
   <!-- 1: Tactile mechanical Enter keystroke & chat monitor (left) -->
-  <path d="M 148 92 L 148 342" fill="none" stroke="#087f73" stroke-width="1.8"/>
-  <circle cx="148" cy="342" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
-  <circle cx="148" cy="342" r="2.5" fill="#087f73"/>
+  <path d="M 140 92 L 140 356" fill="none" stroke="#087f73" stroke-width="1.8"/>
+  <circle cx="140" cy="356" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
+  <circle cx="140" cy="356" r="2.5" fill="#087f73"/>
 
   <!-- 2: Teal HTTP/SSE gateway tunnel turning packet into token cubes (top-left) -->
   <path d="M 342 92 L 342 192" fill="none" stroke="#087f73" stroke-width="1.8"/>
@@ -17,9 +17,9 @@
   <circle cx="342" cy="192" r="2.5" fill="#087f73"/>
 
   <!-- 3: Amber Continuous Batching multi-lane boarding gantry (top-center-right) -->
-  <path d="M 646 92 L 646 130 L 542 184" fill="none" stroke="#c78300" stroke-width="1.8"/>
-  <circle cx="542" cy="184" r="5.5" fill="#ffffff" stroke="#c78300" stroke-width="2"/>
-  <circle cx="542" cy="184" r="2.5" fill="#c78300"/>
+  <path d="M 646 92 L 646 130 L 526 176" fill="none" stroke="#c78300" stroke-width="1.8"/>
+  <circle cx="526" cy="176" r="5.5" fill="#ffffff" stroke="#c78300" stroke-width="2"/>
+  <circle cx="526" cy="176" r="2.5" fill="#c78300"/>
 
   <!-- 6: Plum SSE return conveyor streaming characters back to screen (bottom-left) -->
   <path d="M 218 562 L 218 516 L 310 456" fill="none" stroke="#9a4b86" stroke-width="1.8"/>
@@ -32,9 +32,9 @@
   <circle cx="456" cy="386" r="2.5" fill="#4c65b6"/>
 
   <!-- 5: Glowing Ascend NPU AI Core processor block (far right) -->
-  <path d="M 730 562 L 730 398" fill="none" stroke="#c78300" stroke-width="1.8"/>
-  <circle cx="730" cy="398" r="5.5" fill="#ffffff" stroke="#c78300" stroke-width="2"/>
-  <circle cx="730" cy="398" r="2.5" fill="#c78300"/>
+  <path d="M 730 562 L 730 368" fill="none" stroke="#c78300" stroke-width="1.8"/>
+  <circle cx="730" cy="368" r="5.5" fill="#ffffff" stroke="#c78300" stroke-width="2"/>
+  <circle cx="730" cy="368" r="2.5" fill="#c78300"/>
 
   <!-- ==================== TOP OPEN TYPOGRAPHIC ANNOTATIONS ==================== -->
   <!-- Callout 1: Top-Left -->

@@ -35,8 +35,11 @@
     <line x1="750" y1="168" x2="670" y2="116"/>
   </g>
 
-  <!-- Tier 2: Rail Leaf Switches -->
-  <text x="16" y="158" font-size="14.5" font-weight="700" fill="#7a3a6a">② 轨优化叶层（Rail Leaf · 每台节点同号卡连入同一 Rail，跨机同 Rank 一跳直达）</text>
+  <!-- Tier 2: Rail Leaf Switches (annotations flank the Clos mesh cleanly without crossing fibers) -->
+  <text x="16" y="138" font-size="14" font-weight="700" fill="#7a3a6a">② 轨优化叶层</text>
+  <text x="16" y="156" font-size="12" fill="#66716d">Rail Leaf 交换机</text>
+  <text x="884" y="138" font-size="12" font-weight="600" fill="#7a3a6a" text-anchor="end">同号卡连入同轨</text>
+  <text x="884" y="156" font-size="12" fill="#66716d" text-anchor="end">跨机一跳直达</text>
   <rect x="34" y="168" width="232" height="48" rx="7" fill="#f7e7f2" stroke="#9a4b86" stroke-width="1.6"/>
   <text x="150" y="189" font-size="13.5" font-weight="700" fill="#7a3a6a" text-anchor="middle">分轨叶交换机 #0</text>
   <text x="150" y="207" font-size="12" fill="#66716d" text-anchor="middle">专接各机 NPU #0 参数网口</text>

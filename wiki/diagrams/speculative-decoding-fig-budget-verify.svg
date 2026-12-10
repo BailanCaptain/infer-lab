@@ -34,7 +34,7 @@
 
   <!-- Rewind arrow from 9 back to 8 -->
   <path d="M 410 116 L 410 132 L 330 132" fill="none" stroke="#b54237" stroke-width="1.8" marker-end="url(#sdbv-arr-r)"/>
-  <text x="208" y="136" font-size="13.5" font-weight="700" fill="#8f3229">已算 9 → 退回 8（被拒 1 个）</text>
+  <text x="318" y="136" text-anchor="end" font-size="13.5" font-weight="700" fill="#8f3229">已算 9 → 退回 8（被拒 1 个）</text>
 
   <!-- Step t+1 row -->
   <text x="16" y="176" font-size="13.5" font-weight="700" fill="#4d5652">下步写入</text>

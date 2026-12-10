@@ -63,11 +63,11 @@
 
   <!-- Boundary line between NPU and CPU -->
   <line x1="14" y1="286" x2="886" y2="286" stroke="#b8bcb5" stroke-width="1.4" stroke-dasharray="6 4"/>
-  <text x="14" y="308" font-size="14" font-weight="700" fill="#4d5652">步末分叉：8 卡留在设备侧接续草拟 vs 仅 0 号卡交回引擎 CPU 判停</text>
+  <text x="443" y="308" text-anchor="middle" font-size="14" font-weight="700" fill="#4d5652">步末分叉：8 卡留在设备侧接续草拟 vs 仅 0 号卡交回引擎 CPU 判停</text>
 
   <!-- Arrows down -->
-  <path d="M 222 266 L 222 322" fill="none" stroke="#9a4b86" stroke-width="1.8" marker-end="url(#sg-arr-p)"/>
-  <path d="M 666 266 L 666 322" fill="none" stroke="#087f73" stroke-width="1.8" marker-end="url(#sg-arr-t)"/>
+  <path d="M 110 266 L 110 322" fill="none" stroke="#9a4b86" stroke-width="1.8" marker-end="url(#sg-arr-p)"/>
+  <path d="M 776 266 L 776 322" fill="none" stroke="#087f73" stroke-width="1.8" marker-end="url(#sg-arr-t)"/>
 
   <!-- Bottom left: Rank 0 -> EngineCore CPU -->
   <rect x="14" y="326" width="490" height="86" rx="9" fill="#ece9df" stroke="#b8bcb5" stroke-width="1.5"/>

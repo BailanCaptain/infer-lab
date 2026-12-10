@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 480" width="900" height="480" role="img" aria-label="模型里的一次运算逐层下沉（以 Qwen3 的 RMSNorm / QKV / FlashAttention / PA / RoPE / SwiGLU 及可选 MoE 为例）：先在框架层替换为 AscendRMSNorm / SiluAndMul 等昇腾实现，再路由到 torch_npu（npu_rms_norm / npu_rotary_mul / FIA）或自定义 C++ / Triton 扩展算子，最终由 CANN（ACLNN / ATB）完成 Tiling 并在设备上启动 AI Core（Cube / Vector）核函数">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 496" width="900" height="496" role="img" aria-label="模型里的一次运算逐层下沉（以 Qwen3 的 RMSNorm / QKV / FlashAttention / PA / RoPE / SwiGLU 及可选 MoE 为例）：先在框架层替换为 AscendRMSNorm / SiluAndMul 等昇腾实现，再路由到 torch_npu（npu_rms_norm / npu_rotary_mul / FIA）或自定义 C++ / Triton 扩展算子，最终由 CANN（ACLNN / ATB）完成 Tiling 并在设备上启动 AI Core（Cube / Vector）核函数">
   <title>模型里的一次运算逐层下沉（以 Qwen3 的 RMSNorm / QKV / FlashAttention / PA / RoPE / SwiGLU 及可选 MoE 为例）：先在框架层替换为 AscendRMSNorm / SiluAndMul 等昇腾实现，再路由到 torch_npu（npu_rms_norm / npu_rotary_mul / FIA）或自定义 C++ / Triton 扩展算子，最终由 CANN（ACLNN / ATB）完成 Tiling 并在设备上启动 AI Core（Cube / Vector）核函数</title>
   <defs><marker id="ops-layers-ah-control" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--color-control, #66716d)"/></marker><marker id="ops-layers-ah-token" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--color-token, #087f73)"/></marker><marker id="ops-layers-ah-kv" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--color-kv, #4c65b6)"/></marker><marker id="ops-layers-ah-comm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--color-comm, #9a4b86)"/></marker><marker id="ops-layers-ah-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--color-ink, #17211f)"/></marker></defs>
   <path d="M490 74 L490 92 L230 92 L230 110" fill="none" stroke="var(--color-control, #66716d)" stroke-width="1.4" marker-end="url(#ops-layers-ah-control)"/>
@@ -11,7 +11,7 @@
   <path d="M750 172 L750 190 L685 190 L685 206" fill="none" stroke="var(--color-kv, #4c65b6)" stroke-width="1.4" marker-end="url(#ops-layers-ah-kv)"/>
   <path d="M295 268 L295 285 L420 285 L420 302" fill="none" stroke="var(--color-comm, #9a4b86)" stroke-width="2.2" marker-end="url(#ops-layers-ah-comm)"/>
   <path d="M685 268 L685 285 L560 285 L560 302" fill="none" stroke="var(--color-comm, #9a4b86)" stroke-width="2.2" marker-end="url(#ops-layers-ah-comm)"/>
-  <path d="M490 358 L490 372" fill="none" stroke="var(--color-ink, #17211f)" stroke-width="1.4" marker-end="url(#ops-layers-ah-ink)"/>
+  <path d="M490 358 L490 374" fill="none" stroke="var(--color-ink, #17211f)" stroke-width="1.4" marker-end="url(#ops-layers-ah-ink)"/>
   <rect x="314" y="4" width="380" height="56" rx="8" fill="var(--color-weight-soft, #fff4cf)" stroke="var(--color-weight, #c78300)" stroke-width="1.4"/>
   <rect x="307" y="11" width="380" height="56" rx="8" fill="var(--color-weight-soft, #fff4cf)" stroke="var(--color-weight, #c78300)" stroke-width="1.4"/>
   <rect x="300" y="18" width="380" height="56" rx="8" fill="var(--color-weight-soft, #fff4cf)" stroke="var(--color-weight, #c78300)" stroke-width="1.4"/>
@@ -35,16 +35,16 @@
   <rect x="230" y="302" width="520" height="56" rx="8" fill="var(--color-comm-soft, #f5e6f0)" stroke="var(--color-comm, #9a4b86)" stroke-width="1.4"/>
   <text x="490" y="326" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="14" font-weight="700" fill="var(--color-ink, #17211f)" text-anchor="middle">底层算子运行库（单算子库 / 加速库）</text>
   <text x="490" y="345" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13" font-weight="400" fill="#7a3a6a" text-anchor="middle">选切分策略、排流任务、下发硬件</text>
-  <rect x="364" y="358" width="280" height="62" rx="8" fill="var(--color-control-soft, #f1efe8)" stroke="var(--color-ink, #17211f)" stroke-width="1.4"/>
-  <rect x="357" y="365" width="280" height="62" rx="8" fill="var(--color-control-soft, #f1efe8)" stroke="var(--color-ink, #17211f)" stroke-width="1.4"/>
-  <rect x="350" y="372" width="280" height="62" rx="8" fill="var(--color-control-soft, #f1efe8)" stroke="var(--color-ink, #17211f)" stroke-width="1.4"/>
-  <text x="490" y="399" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="14" font-weight="700" fill="var(--color-ink, #17211f)" text-anchor="middle">昇腾设备上的核函数</text>
-  <text x="490" y="418" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13" font-weight="400" fill="var(--color-ink-muted, #66716d)" text-anchor="middle">计算核心（矩阵单元 / 向量单元）</text>
+  <rect x="364" y="374" width="280" height="62" rx="8" fill="var(--color-control-soft, #f1efe8)" stroke="var(--color-ink, #17211f)" stroke-width="1.4"/>
+  <rect x="357" y="381" width="280" height="62" rx="8" fill="var(--color-control-soft, #f1efe8)" stroke="var(--color-ink, #17211f)" stroke-width="1.4"/>
+  <rect x="350" y="388" width="280" height="62" rx="8" fill="var(--color-control-soft, #f1efe8)" stroke="var(--color-ink, #17211f)" stroke-width="1.4"/>
+  <text x="490" y="415" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="14" font-weight="700" fill="var(--color-ink, #17211f)" text-anchor="middle">昇腾设备上的核函数</text>
+  <text x="490" y="434" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13" font-weight="400" fill="var(--color-ink-muted, #66716d)" text-anchor="middle">计算核心（矩阵单元 / 向量单元）</text>
   <text x="0" y="50" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13.5" font-weight="400" fill="var(--color-ink, #17211f)">模型</text>
   <text x="0" y="146" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13.5" font-weight="400" fill="var(--color-ink, #17211f)">换实现</text>
   <text x="0" y="242" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13.5" font-weight="400" fill="var(--color-ink, #17211f)">算子</text>
   <text x="0" y="336" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13.5" font-weight="400" fill="var(--color-ink, #17211f)">运行库</text>
-  <text x="0" y="408" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13.5" font-weight="400" fill="var(--color-ink, #17211f)">硬件</text>
-  <text x="110" y="466" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13.5" font-weight="400" fill="var(--color-ink-muted, #66716d)" font-style="italic">上面三条分派路径统一汇入两类设备算子入口</text>
-  <text x="580" y="466" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13.5" font-weight="400" fill="var(--color-ink-muted, #66716d)" font-style="italic">Python 算子调用数不等于底层硬件核函数个数</text>
+  <text x="0" y="424" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13.5" font-weight="400" fill="var(--color-ink, #17211f)">硬件</text>
+  <text x="110" y="482" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13.5" font-weight="400" fill="var(--color-ink-muted, #66716d)" font-style="italic">上面三条分派路径统一汇入两类设备算子入口</text>
+  <text x="580" y="482" font-family="'Inter Variable','Noto Sans SC',system-ui,sans-serif" font-size="13.5" font-weight="400" fill="var(--color-ink-muted, #66716d)" font-style="italic">Python 算子调用数不等于底层硬件核函数个数</text>
 </svg>

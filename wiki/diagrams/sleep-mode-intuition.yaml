@@ -31,5 +31,7 @@ links:
   - { from: [551, 396], to: [551, 502], tone: weight }
   - { from: [743, 396], to: [743, 502], tone: kv }
 texts:
-  - { at: [215, 456], text: 唤醒：拷回主机备份 + 重建缓存空间, anchor: middle, size: 13 }
-  - { at: [645, 456], text: 唤醒：先重绑权重空间，再重载权重, anchor: middle, size: 13 }
+  - { at: [218, 444], text: 唤醒：拷回主机备份, anchor: middle, size: 13 }
+  - { at: [218, 466], text: + 重建缓存空间, anchor: middle, size: 13 }
+  - { at: [647, 444], text: 唤醒：先重绑权重空间，, anchor: middle, size: 13 }
+  - { at: [647, 466], text: 再重载权重, anchor: middle, size: 13 }

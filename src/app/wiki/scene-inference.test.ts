@@ -5,13 +5,13 @@ import { describe, expect, it } from "vitest";
 import { CacheReadout } from "./CacheReadout";
 import { InferenceReadout } from "./InferenceReadout";
 import { clampSwigluGate, clampSwigluUp } from "./scene-compute-data";
-import { INFERENCE_LESSONS, inferenceFrame, inferenceTeaching } from "./scene-inference";
+import { INFERENCE_LESSONS, inferenceTeaching } from "./scene-inference";
 import { placeSceneLabel } from "./scene-label-layout";
 import { mechanismFrame, mechanismTeaching, pcpMotion } from "./scene-parallel-mechanisms";
 import { dpMotion, epMotion, strategyTeaching, TP_KIND, tpMotion } from "./scene-parallel-strategy";
 import { requestBinding, requestState } from "./scene-request-data";
 
-describe("KV cache and AI Core scene teaching contracts", () => {
+describe("KV cache and inference scene teaching contracts", () => {
   // KV 讲解按 GPT 11-11 连续版：写入阶段列 1–3 步，共享与释放阶段列 4–6 步。
   it("lists the writing steps first, then the sharing and release steps", () => {
     const stages = INFERENCE_LESSONS[1].stages;
@@ -30,19 +30,6 @@ describe("KV cache and AI Core scene teaching contracts", () => {
 
     const releaseBHtml = renderToStaticMarkup(createElement(CacheReadout, { progress: 1, onSeek: () => {} }));
     expect(releaseBHtml).toContain("再分配");
-  });
-
-  it("tightens AI Core timeline to 32s with immediate motion and exact handoff landing", () => {
-    expect(INFERENCE_LESSONS[3].seconds).toBe(32);
-    expect(inferenceFrame(3, 0.09 / 8).travel).toBeGreaterThan(0);
-    expect(inferenceFrame(3, 6.64 / 8).landed).toBe(false);
-    expect(inferenceFrame(3, 6.66 / 8).landed).toBe(true);
-
-    const coreHtml = renderToStaticMarkup(
-      createElement(InferenceReadout, { kind: 3, progress: 1, onSeek: () => {} }),
-    );
-    expect(coreHtml).not.toContain("图中长条表示计算单元");
-    expect(coreHtml).toContain("[5, 0] 已写回");
   });
 
   it("gates Attention, SP, TP, and One-Request readouts behind operand arrival and handoff settlement", () => {

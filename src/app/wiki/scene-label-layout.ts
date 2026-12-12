@@ -1,31 +1,5 @@
 export type LabelRect = { x: number; y: number; width: number; height: number };
 
-/** Attach a value to its own projected block, rather than a detached column of values. */
-export function placeSceneCellLabel(
-  block: LabelRect,
-  size: { width: number; height: number },
-  side: "left" | "right",
-  occupied: LabelRect[],
-  bounds: LabelRect,
-  wires: LabelRect[] = [],
-): LabelRect {
-  const x = side === "left" ? block.x - size.width - 8 : block.x + block.width + 8;
-  const outside = x < bounds.x || x + size.width > bounds.x + bounds.width;
-  const placed = placeSceneLabel(
-    {
-      x: outside ? block.x + (block.width - size.width) / 2 : x,
-      y: outside ? block.y - size.height - 8 : block.y + (block.height - size.height) / 2,
-      ...size,
-    },
-    [block, ...occupied],
-    bounds,
-  );
-  if (!wires.length) return placed;
-  const clearOfWires = placeSceneLabel(placed, [block, ...occupied, ...wires], bounds);
-  // Keep ownership readable when a narrow canvas cannot fit both the wire and the value beside it.
-  return Math.hypot(clearOfWires.x - placed.x, clearOfWires.y - placed.y) <= 32 ? clearOfWires : placed;
-}
-
 export function placeSceneLabel(wanted: LabelRect, occupied: LabelRect[], bounds: LabelRect): LabelRect {
   const gap = 6;
   const clamp = (x: number, y: number): LabelRect => ({

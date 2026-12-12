@@ -6,7 +6,7 @@ import { join, posix } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import ReactMarkdown from "react-markdown";
-import { sceneAnchorIds } from "../../src/app/wiki/scene-lessons";
+import { sceneAnchorIds } from "../../src/app/wiki/scene-ids";
 import { fragmentId, headingSlug, resolveLegacyAnchorTarget } from "../../src/content/wiki/anchors";
 import { CHAPTER_IDS } from "../../src/content/wiki/chapters";
 import { EVIDENCE_MARK_RE, NUMBERED_EVIDENCE_LEVELS } from "../../src/content/wiki/evidenceMarks";

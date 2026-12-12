@@ -47,12 +47,9 @@ export async function inferenceSceneKit(
   const hardware = await parallelHardware(hardwareKind, signal);
   if (!hardware) return null;
   const spatialCache = kind === 1;
-  const spatialCore = kind === 3;
   const spatialCollective = hardwareKind === 5;
-  const spatialStage = spatialCache || spatialCore;
   const narrowViewport = window.matchMedia("(max-width: 650px)").matches;
   const compactCache = spatialCache && narrowViewport;
-  const compactCore = spatialCore && narrowViewport;
   const managed = createManagedSceneRenderer(host, {
     syncHostBackground: true,
     envIntensity: [0.4, 0.48],
@@ -77,15 +74,6 @@ export async function inferenceSceneKit(
     hardware.group.rotation.set(0, 0, 0);
     hardware.group.scale.setScalar(6.8);
     hardware.group.position.set(0, -2.7 - hardware.chips[0]!.position.y * 6.8, 0);
-  } else if (spatialCore) {
-    const scale = compactCore ? 8.2 : 10.2;
-    hardware.group.rotation.set(0, 0, 0);
-    hardware.group.scale.setScalar(scale);
-    hardware.group.position.set(
-      0,
-      (compactCore ? -0.95 : -0.82) - hardware.chips[0]!.position.y * scale,
-      compactCore ? 0.35 : 0.45,
-    );
   }
   // Teaching scenes replace generic resident cubes with their own actual tensor contents.
   hardware.payloads.forEach((payload) => {
@@ -102,13 +90,10 @@ export async function inferenceSceneKit(
   const { camera, controls } = createOrbitCamera(renderer.domElement, {
     frustum: [8, 8],
     polar: [
-      compactCache ? 0.5 : spatialStage ? 0.72 : 1.24,
-      compactCache ? 0.65 : spatialCache ? 1.03 : spatialCore ? 1.06 : 1.48,
+      compactCache ? 0.5 : spatialCache ? 0.72 : 1.24,
+      compactCache ? 0.65 : spatialCache ? 1.03 : 1.48,
     ],
-    azimuth: [
-      spatialCache ? 0.05 : spatialCore ? -0.36 : -0.09,
-      compactCache ? 0.16 : spatialCache ? 0.65 : spatialCore ? 0.46 : 0.12,
-    ],
+    azimuth: [spatialCache ? 0.05 : -0.09, compactCache ? 0.16 : spatialCache ? 0.65 : 0.12],
     rotateSpeed: 0.24,
   });
   const geometry = new T.BoxGeometry(1, 1, 1);
@@ -153,7 +138,6 @@ export async function inferenceSceneKit(
       el.style.removeProperty("color");
       return;
     }
-    if (el.classList.contains("unit")) return;
     if (el.classList.contains("value")) {
       el.style.removeProperty("background");
       el.style.removeProperty("border-color");
@@ -287,7 +271,7 @@ export async function inferenceSceneKit(
           group,
         );
         cells.push(cell);
-        const number = label(numberText(value), V(0, 0, spatialStage ? 0.2 : 0.52), "value", cell);
+        const number = label(numberText(value), V(0, 0, spatialCache ? 0.2 : 0.52), "value", cell);
         number.dataset.tensor = name;
         numbers.push(number);
       });
@@ -412,17 +396,11 @@ export async function inferenceSceneKit(
     matrices: (MatrixView | { source: MatrixView; rows: readonly number[] })[],
   ) => {
     const point = (index === -1 ? hardware.hostPoint! : hardware.points[index]!).clone();
-    point.y -= index === -1 ? 0 : spatialCore ? 0.68 : 0.5;
+    point.y -= index === -1 ? 0 : 0.5;
     const columns = Math.ceil(Math.sqrt(matrices.length)),
       rows = Math.ceil(matrices.length / columns);
-    const slotWidth = spatialCore ? 0.092 : 1.08 / columns,
-      slotDepth = spatialCore ? 0.13 : 0.96 / rows;
-    const hbmSlots: [number, number][] = [
-      [-0.222, -0.145],
-      [0.222, -0.145],
-      [-0.222, 0.089],
-      [0.222, 0.089],
-    ];
+    const slotWidth = 1.08 / columns,
+      slotDepth = 0.96 / rows;
     const views = matrices.map((binding, slot) => {
       const source = "source" in binding ? binding.source : binding;
       const rowIndices = "source" in binding ? binding.rows : undefined;
@@ -436,17 +414,14 @@ export async function inferenceSceneKit(
         toneMapped: false,
       });
       const mesh = new T.InstancedMesh(tileGeometry, material, indices.length);
-      const hbmOffset = spatialCore ? hbmSlots[slot % hbmSlots.length]! : null;
       mesh.position
         .copy(point)
         .add(
-          hbmOffset
-            ? V(hbmOffset[0], 0, hbmOffset[1])
-            : V(
-                ((slot % columns) - (columns - 1) / 2) * slotWidth,
-                0,
-                (Math.floor(slot / columns) - (rows - 1) / 2) * slotDepth,
-              ),
+          V(
+            ((slot % columns) - (columns - 1) / 2) * slotWidth,
+            0,
+            (Math.floor(slot / columns) - (rows - 1) / 2) * slotDepth,
+          ),
         );
       hardware.group.add(mesh);
       const transform = new T.Matrix4(),
@@ -463,12 +438,12 @@ export async function inferenceSceneKit(
           const depth = ((rowIndices ? rowIndices.indexOf(row) : row) - (count - 1) / 2) / count;
           position.set(
             (cell.position.x / source.width) * slotWidth * 0.85,
-            filled ? (spatialCore ? 0.018 : 0.045) : 0.005,
+            filled ? 0.045 : 0.005,
             depth * slotDepth * 0.85,
           );
           scale.set(
             (cell.scale.x / source.width) * slotWidth * 0.85,
-            filled ? (spatialCore ? 0.032 : 0.09) : 0.01,
+            filled ? 0.09 : 0.01,
             (cell.scale.y / source.height) * slotDepth * 0.85,
           );
           if (!cell.visible) scale.setScalar(0);
@@ -486,7 +461,7 @@ export async function inferenceSceneKit(
     if (!chip) return;
     chip.material.color.set(active ? color : palette.chip);
     chip.material.emissive.set(active ? color : "#000000");
-    chip.material.opacity = active ? (spatialCore ? 0.28 : 0.4) : spatialCore ? 0.0 : 0.12;
+    chip.material.opacity = active ? 0.4 : 0.12;
   };
   const pick = (object: T.Object3D, action: () => void) => {
     pickTargets.push({ object, action });
@@ -626,13 +601,11 @@ export async function inferenceSceneKit(
         ? V(2, 25, 16)
         : spatialCache
           ? V(9, 17, 24)
-          : spatialCore
-            ? V(compactCore ? 2.8 : 5.4, compactCore ? 21 : 18.8, compactCore ? 19.5 : 21.5)
-            : spatialCollective
-              ? V(0.55, 4.1, 28)
-              : V(1.4, 5, 30),
+          : spatialCollective
+            ? V(0.55, 4.1, 28)
+            : V(1.4, 5, 30),
     );
-    controls.target.set(0, spatialCache ? 0.2 : spatialCore ? -0.15 : spatialCollective ? 0.25 : -0.15, 0);
+    controls.target.set(0, spatialCache ? 0.2 : spatialCollective ? 0.25 : -0.15, 0);
     controls.update();
     render();
   };
@@ -641,11 +614,9 @@ export async function inferenceSceneKit(
     height = nextHeight;
     const half = compactCache
       ? Math.max(7.9, (5.2 * height) / width)
-      : spatialCore
-        ? Math.max(8.45, (7.9 * height) / width)
-        : spatialCollective
-          ? Math.max(6.85, (7.95 * height) / width)
-          : Math.max(8.8, (8.4 * height) / width);
+      : spatialCollective
+        ? Math.max(6.85, (7.95 * height) / width)
+        : Math.max(8.8, (8.4 * height) / width);
     syncOrthoFrustum(camera, width, height, half);
     renderer.setSize(width, height);
     lines.forEach((l) => {
@@ -670,7 +641,6 @@ export async function inferenceSceneKit(
   managed.syncSize();
   return {
     compactCache,
-    compactCore,
     root,
     port,
     matrix,

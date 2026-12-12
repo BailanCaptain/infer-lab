@@ -36,39 +36,39 @@
 }
 /* ---------- Shared Scene Optical Primitives (:where = 0 specificity) ---------- */
 :where(.wiki-scene-kicker, .wiki-scene figcaption p, .wiki-scene-steps button, .wiki-scene-time),
-:where(.wiki-scene-count, .wiki-scene-dock, .wiki-scene-expand, .wiki-scene-docked-stub),
+:where(.wiki-scene-dock, .wiki-scene-expand, .wiki-scene-docked-stub),
 :where(.wiki-scene-loading, .wiki-scene-tools, .wiki-scene-note, .wiki-scene-related > span),
-:where(.wiki-scene-legend, .wiki-scene-legend small, .wiki-sp-ownership section > span),
-:where(.wiki-sp-token-rows small, .wiki-cp-readout small, .wiki-scene-routing, .wiki-scene-residency small),
+:where(.wiki-sp-ownership section > span),
+:where(.wiki-sp-token-rows small, .wiki-cp-readout small),
 :where(.wiki-mechanism-object dt, .wiki-mechanism-outcome, .wiki-compute-values, .wiki-compute-term-row),
 :where(.wiki-compute-reference, .wiki-swiglu-focus-title span, .wiki-swiglu-key, .wiki-residual-key),
-:where(.wiki-residual-example-note, .wiki-flow-label small, .wiki-compute-label small),
+:where(.wiki-residual-example-note, .wiki-compute-label small),
 :where(.wiki-compute-label.ffn-gate-effect strong, .wiki-residual-label.caption),
 :where(.wiki-residual-label.operator, .wiki-mechanism-label.channel, .wiki-mechanism-label.note),
-:where(.wiki-hardware-story nav button, .wiki-mechanism-chapters button, .wiki-scene-steps button span),
+:where(.wiki-mechanism-chapters button, .wiki-scene-steps button span),
 :where(.wiki-inference-label.status[data-free="true"], .wiki-inference-eyebrow, .wiki-cache-count small),
 :where(.wiki-inference-readout :is(dt, summary), .wiki-inference-part :is(span, small), .wiki-cache-premise),
 :where(.wiki-request-cell[data-receiver="true"], .wiki-request-unfold strong, .wiki-request-key),
 :where(.wiki-request-example, .wiki-request-conversation small, .wiki-request-readout dt) {
   color: var(--scene-muted);
 }
-:where(.wiki-scene-paging button, .wiki-scene-related a, .wiki-cp-readout em, .wiki-cp-read-operation),
-:where(.wiki-hardware-live strong, .wiki-mechanism-live strong, .wiki-dp-loads em),
-:where(.wiki-hardware-current-title, .wiki-mechanism-object > strong, .wiki-mechanism-outcome strong),
+:where(.wiki-scene-related a, .wiki-cp-readout em, .wiki-cp-read-operation),
+:where(.wiki-mechanism-live strong),
+:where(.wiki-mechanism-object > strong, .wiki-mechanism-outcome strong),
 :where(.wiki-compute-step, .wiki-compute-formula, .wiki-swiglu-focus-title strong),
-:where(.wiki-compute-label[data-active="true"] strong, .wiki-compute-label.term strong),
+:where(.wiki-compute-label[data-active="true"] strong),
 :where(.wiki-compute-label.ffn-gate-effect[data-current="true"] strong),
-:where(.ffn-structure-label[data-active="true"], .wiki-matrix-label.matrix-token[data-focus="true"]),
-:where(.wiki-strategy-label.heading, .wiki-request-location, .wiki-request-transfer > strong),
+:where(.ffn-structure-label[data-active="true"]),
+:where(.wiki-request-location, .wiki-request-transfer > strong),
 :where(.wiki-request-arrival, .wiki-request-wire summary, .wiki-request-readout > strong) {
   color: var(--scene-result);
 }
-:where(.wiki-scene-steps button, .wiki-scene-shape, .wiki-scene-paging button, .wiki-scene-note),
-:where(.wiki-scene-related, .wiki-scene-legend, .wiki-scene-legend small, .wiki-scene-loading),
-:where(.wiki-sp-readout, .wiki-cp-readout, .wiki-scene-routing, .wiki-hardware-story nav button),
-:where(.wiki-mechanism-chapters button, .wiki-scene-residency small, .wiki-mechanism-object dl),
+:where(.wiki-scene-steps button, .wiki-scene-shape, .wiki-scene-note),
+:where(.wiki-scene-related, .wiki-scene-loading),
+:where(.wiki-sp-readout, .wiki-cp-readout),
+:where(.wiki-mechanism-chapters button, .wiki-mechanism-object dl),
 :where(.wiki-mechanism-outcome, .wiki-compute-choices, .wiki-compute-choice-title),
-:where(.wiki-compute-choices select, .wiki-compute-choices button, .wiki-compute-description),
+:where(.wiki-compute-choices select, .wiki-compute-description),
 :where(.wiki-compute-reference .wiki-scene-equation, .wiki-swiglu-key, .wiki-residual-key),
 :where(.wiki-residual-example-note, .wiki-request-unfold strong, .wiki-request-location, .wiki-request-key),
 :where(.wiki-request-readout, .wiki-request-readout > strong, .wiki-request-transfer p),
@@ -76,16 +76,13 @@
 :where(.wiki-request-wire :is(p, pre)) {
   font-size: var(--text-compact);
 }
-:where(.wiki-scene-visual, .wiki-scene-loading, .wiki-scene-equation, .wiki-hardware-live),
-:where(.wiki-attention-purpose, .wiki-scene-resident-summary, .wiki-compute-choices select),
-:where(.wiki-compute-choices button, .wiki-flow-label strong, .wiki-flow-label small),
-:where(.wiki-compute-label.ffn-axis, .wiki-matrix-label.matrix-title, .wiki-strategy-label.name),
-:where(.wiki-strategy-label.request) {
+:where(.wiki-scene-visual, .wiki-scene-loading, .wiki-scene-equation),
+:where(.wiki-attention-purpose, .wiki-compute-choices select),
+:where(.wiki-compute-label.ffn-axis) {
   background: var(--scene-paper);
 }
 :where(.wiki-scene-steps, .wiki-scene-player, .wiki-scene-docked-stub, .wiki-scene-loading button),
-:where(.wiki-scene-explanation, .wiki-scene-paging button, .wiki-compute-inspector),
-:where(.wiki-compute-label.operand strong) {
+:where(.wiki-scene-explanation, .wiki-compute-inspector) {
   background: var(--scene-surface);
 }
 :where(.wiki-residual-label:is(.title, .focus), .wiki-mechanism-label:is(.name, .card-chip, .bridge-pill)),
@@ -93,19 +90,17 @@
   background: color-mix(in srgb, var(--scene-surface) 93%, transparent);
 }
 :where(.wiki-compute-label.ffn-structure-label, .wiki-mechanism-label.equation),
-:where(.wiki-inference-label:is(.equation, .subhead), .wiki-strategy-label.card) {
+:where(.wiki-inference-label:is(.equation, .subhead)) {
   background: color-mix(in srgb, var(--scene-paper) 93%, transparent);
 }
-:where(.wiki-flow-label strong, .wiki-compute-label.term strong, .wiki-strategy-label:is(.name, .request)),
-:where(.wiki-strategy-label.card, .wiki-cp-readout section) {
+:where(.wiki-cp-readout section) {
   border-radius: 3px;
 }
 :where(.wiki-scene-stable-stack, .wiki-sp-readout, .wiki-cp-readout, .wiki-sp-ownership),
 :where(.wiki-sp-ownership section, .wiki-sp-operation, .wiki-sp-token-rows, .wiki-cp-share-bar),
-:where(.wiki-cp-readout section, .wiki-cp-readout dl, .wiki-scene-routing, .wiki-hardware-live),
-:where(.wiki-mechanism-live, .wiki-attention-purpose, .wiki-scene-resident-summary),
-:where(.wiki-hardware-story, .wiki-dp-loads, .wiki-dp-loads section, .wiki-hardware-story nav),
-:where(.wiki-mechanism-chapters, .wiki-swiglu-focus-title, .wiki-flow-label, .wiki-compute-label),
+:where(.wiki-cp-readout section, .wiki-cp-readout dl),
+:where(.wiki-mechanism-live, .wiki-attention-purpose),
+:where(.wiki-mechanism-chapters, .wiki-swiglu-focus-title, .wiki-compute-label),
 :where(.wiki-scene-layout, .wiki-mechanism-object dl > div, .wiki-inference-chapters),
 :where(.wiki-inference-share span, .wiki-inference-part, .wiki-cache-steps span),
 :where(.wiki-cache-count span, .wiki-request-conversation, .wiki-request-readout dl > div),
@@ -113,7 +108,7 @@
   display: grid;
 }
 :where(.wiki-scene-steps button, .wiki-scene-player, .wiki-scene-docked-stub, .wiki-scene-tools),
-:where(.wiki-scene-related, .wiki-scene-legend, .wiki-attention-path, .wiki-hardware-story nav button),
+:where(.wiki-scene-related, .wiki-attention-path),
 :where(.wiki-mechanism-chapters button, .wiki-compute-choices, .wiki-compute-choices label),
 :where(.wiki-swiglu-key span, .wiki-cache-steps button, .wiki-request-arrival),
 :where(.wiki-collective-turns, .wiki-collective-rounds) {
@@ -121,46 +116,46 @@
   align-items: center;
 }
 :where(.wiki-scene-canvas canvas, .wiki-sp-token-rows small, .wiki-cp-readout small),
-:where(.wiki-scene-residency small, .wiki-mechanism-outcome strong, .wiki-compute-formula),
+:where(.wiki-mechanism-outcome strong, .wiki-compute-formula),
 :where(.wiki-compute-label.ffn-structure-label small, .wiki-request-anchor, .wiki-request-label strong),
 :where(.wiki-request-label small) {
   display: block;
 }
-:where(.wiki-scene-steps, .wiki-scene-player, .wiki-hardware-live, .wiki-mechanism-live),
-:where(.wiki-scene :is(.wiki-hardware-story, .wiki-swiglu-values) :is(th, td)),
+:where(.wiki-scene-steps, .wiki-scene-player, .wiki-mechanism-live),
+:where(.wiki-scene .wiki-swiglu-values :is(th, td)),
 :where(.wiki-inference-chapters button, .wiki-inference-readout dl div, .wiki-request-chapters),
 :where(.wiki-collective-transfer) {
   border-bottom: 1px solid var(--scene-line);
 }
 :where(.wiki-scene-steps button, .wiki-scene-player select, .wiki-scene-tools button),
-:where(.wiki-strategy-label.card, .wiki-inference-chapters button, .wiki-cache-steps button),
+:where(.wiki-inference-chapters button, .wiki-cache-steps button),
 :where(.wiki-request-chapters button) {
   border: 0;
   background: transparent;
 }
-:where(.wiki-scene-dock, .wiki-scene-expand, .wiki-hardware-story nav button),
+:where(.wiki-scene-dock, .wiki-scene-expand),
 :where(.wiki-mechanism-chapters button) {
   background: transparent;
 }
 :where(.wiki-scene figcaption p, .wiki-cp-readout > p, .wiki-cp-readout :is(dt, dd)),
-:where(.wiki-hardware-story :is(p, dl), .wiki-mechanism-object :is(dl, dd)),
+:where(.wiki-mechanism-object :is(dl, dd)),
 :where(.wiki-inference-readout dd, .wiki-request-readout dd) {
   margin: 0;
 }
-:where(.wiki-scene-docked-stub, .wiki-scene-tools, .wiki-scene-paging, .wiki-cp-readout dl > div),
+:where(.wiki-scene-docked-stub, .wiki-scene-tools, .wiki-cp-readout dl > div),
 :where(.wiki-compute-term-row, .wiki-inference-readout dl div, .wiki-collective-turns) {
   justify-content: space-between;
 }
 :where(.wiki-scene-player input, .wiki-compute-leaders, .wiki-cache-steps button),
 :where(.wiki-cache-count small, .wiki-request-binding),
-:where(.wiki-scene :is(.wiki-hardware-story, .wiki-swiglu-values)) {
+:where(.wiki-scene .wiki-swiglu-values) {
   width: 100%;
 }
 :where(.wiki-scene-equation, .wiki-compute-formula, .wiki-compute-values),
 :where(.wiki-request-conversation p, .wiki-request-wire pre) {
   overflow-wrap: anywhere;
 }
-:where(.wiki-compute-label:is(.number, .ffn-matrix-number) strong, .wiki-residual-label.number),
+:where(.wiki-compute-label.ffn-matrix-number strong, .wiki-residual-label.number),
 :where(.wiki-mechanism-label.value, .wiki-inference-label.value, .wiki-inference-share span) {
   color: #111315;
 }
@@ -172,86 +167,81 @@
 :where(.wiki-inference-share span, .wiki-cache-steps span, .wiki-cache-count span) {
   place-items: center;
 }
-:where(.wiki-scene-shape, .wiki-sp-operation, .wiki-mechanism-chapters, .wiki-scene-residency),
+:where(.wiki-scene-shape, .wiki-sp-operation, .wiki-mechanism-chapters),
 :where(.wiki-mechanism-outcome, .wiki-compute-inspector, .wiki-compute-reference, .wiki-cache-current),
 :where(.wiki-residual-example-note, .wiki-inference-ledger, .wiki-inference-readout details) {
   border-top: 1px solid var(--scene-line);
 }
 :where(.wiki-sp-operation, .wiki-cp-readout dl, .wiki-mechanism-chapters button span),
-:where(.wiki-matrix-label.matrix-number, .wiki-collective-turns span, .wiki-collective-transfer b),
+:where(.wiki-collective-turns span, .wiki-collective-transfer b),
 :where(.wiki-request-cell, .wiki-request-readout dd, .wiki-inference-vector, .wiki-inference-share span),
 :where(.wiki-inference-label:is(.value, .fraction, .rank-pill, .subhead)),
 :where(.wiki-inference-readout :is(dd, .wiki-inference-number)) {
   font-variant-numeric: tabular-nums lining-nums;
 }
-:where(.wiki-scene-steps button span, .wiki-scene-time, .wiki-scene-count) {
+:where(.wiki-scene-steps button span, .wiki-scene-time) {
   font: var(--text-caption) var(--font-mono);
 }
-:where(.wiki-compute-label.channel strong, .wiki-compute-label.ffn-gate-effect strong),
-:where(.wiki-flow-label small, .wiki-compute-label small, .wiki-residual-label.title.miniature),
+:where(.wiki-compute-label.ffn-gate-effect strong),
+:where(.wiki-compute-label small, .wiki-residual-label.title.miniature),
 :where(.wiki-residual-label.number.miniature, .wiki-mechanism-label.channel),
-:where(.wiki-mechanism-label.name.small, .wiki-mechanism-label.value.small, .wiki-strategy-label.card),
+:where(.wiki-mechanism-label.name.small, .wiki-mechanism-label.value.small),
 :where(.wiki-inference-part :is(span, small)) {
   font-size: 12px;
 }
 :where(.wiki-residual-label.caption, .wiki-scene-canvas[data-mechanism="EP"] .wiki-mechanism-label.value) {
   font-size: 13px;
 }
-:where(.wiki-compute-label.ffn-axis strong, .wiki-strategy-label.machine, .wiki-inference-ledger strong) {
+:where(.wiki-compute-label.ffn-axis strong, .wiki-inference-ledger strong) {
   font-size: 14px;
 }
 :where(.wiki-compute-label.ffn-gate-explanation strong, .wiki-mechanism-object > strong),
-:where(.wiki-residual-label.number[data-long="true"]:not(.miniature), .wiki-strategy-label.heading) {
+:where(.wiki-residual-label.number[data-long="true"]:not(.miniature)) {
   font-size: 16px;
 }
-:where(.wiki-strategy-label.expert, .wiki-sp-token-rows small) {
+:where(.wiki-sp-token-rows small) {
   font-size: 11px;
 }
-:where(.wiki-cp-read-result, .wiki-matrix-label.matrix-token[data-focus="true"]),
+:where(.wiki-cp-read-result),
 :where(.wiki-mechanism-label.channel, .wiki-mechanism-label.value.pp-context-value) {
   font-weight: 600;
 }
 :where(.wiki-scene-hardware-reference p, .wiki-mechanism-chapters, .wiki-request-readout dl) {
   margin-top: 12px;
 }
-:where(.wiki-hardware-current-detail, .wiki-request-arrival) {
+:where(.wiki-request-arrival) {
   margin-top: 10px;
 }
-:where(.wiki-hardware-current, .wiki-attention-purpose, .wiki-scene-resident-summary) {
+:where(.wiki-attention-purpose) {
   margin-bottom: 18px;
 }
-:where(.wiki-dp-loads, .wiki-scene-player, .wiki-scene-tools, .wiki-compute-choices) {
+:where(.wiki-scene-player, .wiki-scene-tools, .wiki-compute-choices) {
   gap: 10px;
 }
-:where(.wiki-sp-operation, .wiki-scene-routing, .wiki-scene-residency) {
+:where(.wiki-sp-operation) {
   padding: 10px 0;
 }
-:where(.wiki-residual-label.operator, .wiki-mechanism-label.operator, .wiki-strategy-label.operator) {
+:where(.wiki-residual-label.operator, .wiki-mechanism-label.operator) {
   font-size: 25px;
 }
-:where(.wiki-flow-label[data-side="below"]) {
-  transform: translate(-50%, 0);
-}
-:where(.wiki-matrix-label.matrix-token, .wiki-strategy-label.expert, .wiki-inference-label.row) {
+:where(.wiki-inference-label.row) {
   transform: translate(-100%, -50%);
 }
 :where(.wiki-scene-dock, .wiki-scene-expand, .wiki-scene-docked-stub, .wiki-scene-loading button),
-:where(.wiki-scene-paging button, .wiki-dp-loads section, .wiki-hardware-story nav button),
-:where(.wiki-mechanism-chapters button, .wiki-compute-choices :is(select, button)),
+:where(.wiki-mechanism-chapters button, .wiki-compute-choices select),
 :where(.wiki-residual-label:is(.title, .focus), .wiki-mechanism-label:is(.name, .card-chip, .bridge-pill)),
 :where(.wiki-mechanism-label:is(.equation, .expert-pill), .wiki-inference-label:is(.name, .hardware)),
-:where(.wiki-inference-label:is(.rank-pill, .operator, .row, .subhead, .unit), .wiki-inference-share span),
+:where(.wiki-inference-label:is(.rank-pill, .operator, .row, .subhead), .wiki-inference-share span),
 :where(.wiki-request-port strong, .wiki-request-label[data-input-receiving="true"]::after) {
   border-radius: var(--radius-sm, 4px);
 }
 :where(.wiki-scene-dock, .wiki-scene-expand, .wiki-scene-docked-stub, .wiki-scene-loading button),
-:where(.wiki-scene-paging button, .wiki-dp-loads section, .wiki-hardware-story nav button),
-:where(.wiki-mechanism-chapters button, .wiki-compute-choices :is(select, button)),
+:where(.wiki-mechanism-chapters button, .wiki-compute-choices select),
 :where(.wiki-residual-label.focus, .wiki-mechanism-label:is(.name, .card-chip, .bridge-pill, .equation)),
 :where(.wiki-inference-label:is(.name, .hardware, .region, .equation, .operator)) {
   border: 1px solid var(--scene-line);
 }
-:where(.wiki-scene-play, .wiki-scene-dock, .wiki-scene-expand, .wiki-scene-legend > span) {
+:where(.wiki-scene-play, .wiki-scene-dock, .wiki-scene-expand) {
   flex-shrink: 0;
 }
 .wiki-scene-workbench {
@@ -276,16 +266,16 @@
   top: 0;
   z-index: 5;
 }
-:is(.wiki-scene-stable-stack, .wiki-scene[data-matmul] .wiki-compute-description) {
+.wiki-scene-stable-stack {
   display: grid;
   min-width: 0;
   align-items: start;
 }
-:where(.wiki-scene-stable-stack, .wiki-scene[data-matmul] .wiki-compute-description) > * {
+:where(.wiki-scene-stable-stack) > * {
   grid-area: 1 / 1;
   min-width: 0;
 }
-:where(.wiki-scene-stable-stack, .wiki-scene[data-matmul] .wiki-compute-description) > [aria-hidden="true"] {
+:where(.wiki-scene-stable-stack) > [aria-hidden="true"] {
   visibility: hidden;
   pointer-events: none;
 }
@@ -408,7 +398,7 @@
 .wiki-scene-canvas[data-compute] {
   height: auto;
 }
-.wiki-scene:is([data-kind="parallel-strategy"], [data-kind="parallel-mechanism"]) .wiki-scene-canvas {
+.wiki-scene[data-kind="parallel-mechanism"] .wiki-scene-canvas {
   height: 700px;
 }
 .wiki-scene[data-kind="parallel-mechanism"] .wiki-scene-canvas:not([data-mechanism="PP"]) {
@@ -422,9 +412,6 @@
 }
 .wiki-scene[data-kind="parallel-mechanism"] .wiki-scene-workbench[data-expanded] .wiki-scene-canvas {
   height: max(560px, calc(100dvh - 108px));
-}
-.wiki-scene[data-kind="parallel-strategy"] .wiki-scene-workbench[data-expanded] .wiki-scene-canvas {
-  height: max(640px, calc(100dvh - 130px));
 }
 .wiki-scene-loading {
   position: absolute;
@@ -463,7 +450,7 @@
   .wiki-scene-explanation {
   padding: 24px 22px;
 }
-:where(.wiki-scene:not([data-matmul])) .wiki-scene-explanation {
+:where(.wiki-scene) .wiki-scene-explanation {
   contain: size;
   min-height: 0;
   overflow-y: auto;
@@ -471,17 +458,10 @@
   scrollbar-gutter: stable;
 }
 .wiki-scene-explanation :where(.wiki-scene-stable-stack) > [aria-hidden="true"],
-.wiki-scene:not([data-kind="parallel-strategy"]) .wiki-scene-count {
-  display: none;
-}
 .wiki-scene-explanation h4 {
   margin: 10px 0 14px;
   font: 600 19px / 1.5 var(--font-sans);
   min-height: 57px;
-}
-.wiki-scene[data-kind="parallel-strategy"] .wiki-scene-explanation h4 {
-  font-size: 17px;
-  min-height: 0;
 }
 .wiki-scene-explanation p {
   font: var(--text-body) / 1.85 var(--font-sans);
@@ -501,26 +481,12 @@
   padding-top: 13px;
   margin-top: auto;
 }
-.wiki-scene-paging {
-  display: flex;
-  margin-top: 18px;
-}
-.wiki-scene-paging button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-height: 30px;
-  padding: 4px 10px;
-}
 .wiki-scene .wiki-scene-note {
   line-height: 1.8;
   margin: 12px 0;
 }
-:is(.wiki-scene-related, .wiki-scene-legend) {
-  flex-wrap: wrap;
-}
 .wiki-scene-related {
+  flex-wrap: wrap;
   gap: 10px 20px;
 }
 .wiki-body .wiki-scene-related a {
@@ -528,27 +494,6 @@
   gap: 5px;
   align-items: center;
   text-decoration: none;
-}
-.wiki-scene-legend {
-  gap: 16px;
-  padding: 0 16px 6px;
-}
-.wiki-scene[data-kind="parallel-strategy"] .wiki-scene-legend {
-  padding-top: 12px;
-}
-.wiki-scene-legend span::before {
-  content: "";
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  margin-right: 5px;
-  background: var(--scene-weight);
-}
-.wiki-scene-legend .activation::before {
-  background: var(--scene-data);
-}
-.wiki-scene-legend .result::before {
-  background: var(--scene-result);
 }
 /* ---------- Parallel / Hardware / Mechanism / Compute Readouts ---------- */
 :where(.wiki-sp-readout, .wiki-cp-readout) {
@@ -618,7 +563,7 @@
   flex-wrap: wrap;
   gap: 3px 8px;
 }
-:is(.wiki-cp-readout, .wiki-dp-loads) em {
+.wiki-cp-readout em {
   font-style: normal;
   font-weight: 700;
 }
@@ -628,35 +573,20 @@
 .wiki-cp-read-operation {
   min-height: 23px;
 }
-.wiki-scene-routing {
-  grid-column: 1 / -1;
-  gap: 7px;
-}
-.wiki-scene-routing span {
-  font: var(--text-compact) / 1.9 var(--font-mono);
-}
-:is(.wiki-hardware-live, .wiki-mechanism-live) {
+.wiki-mechanism-live {
   gap: 6px;
   padding: 12px 16px;
   line-height: 1.65;
 }
-.wiki-mechanism-live,
-.wiki-scene[data-kind="parallel-strategy"] .wiki-hardware-live {
+.wiki-mechanism-live {
   display: none;
   background: var(--scene-surface);
 }
-:is(.wiki-attention-purpose, .wiki-scene-resident-summary) {
+.wiki-attention-purpose {
   gap: 5px;
   border-left: 3px solid var(--scene-result);
   padding: 12px;
   font: var(--text-compact) / 1.6 var(--font-sans);
-}
-.wiki-scene-resident-summary {
-  border-left-color: var(--scene-weight);
-}
-.wiki-scene-resident-summary strong {
-  font-size: var(--text-body);
-  color: var(--scene-weight);
 }
 .wiki-attention-path {
   gap: 7px;
@@ -666,26 +596,7 @@
   content: " →";
   color: var(--scene-result);
 }
-.wiki-hardware-story {
-  grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
-  margin-bottom: 20px;
-}
-.wiki-hardware-story dt {
-  font-weight: 650;
-  margin-top: 8px;
-}
-.wiki-hardware-story dd {
-  margin: 2px 0 0;
-}
-.wiki-dp-loads section {
-  padding: 10px;
-}
-.wiki-dp-loads section[data-chosen="true"] {
-  border-color: var(--scene-result);
-  background: var(--scene-paper);
-}
-:is(.wiki-hardware-story nav, .wiki-mechanism-chapters) {
+.wiki-mechanism-chapters {
   grid-template-columns: 1fr 1fr;
   gap: 6px;
 }
@@ -697,7 +608,7 @@
   padding-top: 0;
   border-top: 0;
 }
-:is(.wiki-hardware-story :where(nav) button, .wiki-mechanism-chapters button) {
+.wiki-mechanism-chapters button {
   gap: 6px;
   padding: 8px 6px;
   text-align: left;
@@ -706,19 +617,19 @@
 .wiki-mechanism-chapters :where(button span) {
   opacity: 0.65;
 }
-:is(.wiki-hardware-story :where(nav) button, .wiki-mechanism-chapters button)[aria-pressed="true"] {
+.wiki-mechanism-chapters button[aria-pressed="true"] {
   color: var(--color-ink-inverse);
   background: var(--scene-result);
   border-color: var(--scene-result);
 }
-.wiki-scene :is(.wiki-hardware-story table, .wiki-swiglu-values) {
+.wiki-scene .wiki-swiglu-values {
   margin: 12px 0;
   table-layout: fixed;
   font: var(--text-compact) / 1.7 var(--font-mono);
   font-variant-numeric: tabular-nums;
   border-collapse: collapse;
 }
-.wiki-scene :is(.wiki-hardware-story, .wiki-swiglu-values) :is(th, td) {
+.wiki-scene .wiki-swiglu-values :is(th, td) {
   min-width: 0;
   padding: 5px 3px;
   text-align: left;
@@ -731,18 +642,6 @@
   background: var(--scene-paper);
   color: var(--scene-result);
   font-weight: 600;
-}
-:where(.wiki-scene-residency) strong {
-  color: var(--scene-weight);
-}
-:where(.wiki-scene-residency) small {
-  line-height: 1.8;
-}
-.wiki-scene-hardware-reference {
-  margin: 8px 0 14px;
-}
-.wiki-hardware-current-title {
-  font: 600 18px / 1.6 var(--font-sans);
 }
 .wiki-mechanism-object dl > div {
   grid-template-columns: 5em 1fr;
@@ -810,13 +709,9 @@
 .wiki-compute-choices label {
   gap: 5px;
 }
-.wiki-compute-choices :is(select, button) {
+.wiki-compute-choices select {
   padding: 4px 7px;
   color: var(--scene-ink);
-}
-.wiki-compute-choices button[aria-pressed="true"] {
-  color: var(--color-ink-inverse);
-  background: var(--scene-result);
 }
 .wiki-compute-formula {
   font: 600 var(--text-body) / 1.7 var(--font-mono);
@@ -860,9 +755,6 @@
 }
 .wiki-compute-reference .wiki-scene-equation {
   padding: 10px;
-}
-.wiki-scene[data-matmul] :is(.wiki-scene-explanation h4, .wiki-compute-formula) {
-  min-height: 2lh;
 }
 .wiki-swiglu-focus-title {
   position: absolute;
@@ -912,14 +804,14 @@
   padding-top: 16px;
 }
 /* ---------- Unified 3D Floating Label Overlays ---------- */
-:where(.wiki-flow-labels, .wiki-compute-labels, .wiki-residual-labels, .wiki-mechanism-labels),
-:where(.wiki-strategy-labels, .wiki-inference-labels, .wiki-request-labels, .wiki-request-binding) {
+:where(.wiki-compute-labels, .wiki-residual-labels, .wiki-mechanism-labels),
+:where(.wiki-inference-labels, .wiki-request-labels, .wiki-request-binding) {
   position: absolute;
   inset: 0;
   pointer-events: none;
 }
-:where(.wiki-flow-label, .wiki-compute-label, .wiki-residual-label, .wiki-mechanism-label),
-:where(.wiki-matrix-label, .wiki-strategy-label, .wiki-inference-label) {
+:where(.wiki-compute-label, .wiki-residual-label, .wiki-mechanism-label),
+:where(.wiki-inference-label) {
   position: absolute;
   transform: translate(-50%, -50%);
   white-space: nowrap;
@@ -927,24 +819,10 @@
   text-align: center;
   line-height: 1.35;
 }
-:where(.wiki-compute-label, .wiki-residual-label, .wiki-mechanism-label, .wiki-matrix-label)[hidden],
-:where(.wiki-strategy-label, .wiki-inference-label)[hidden],
+:where(.wiki-compute-label, .wiki-residual-label, .wiki-mechanism-label)[hidden],
+:where(.wiki-inference-label)[hidden],
 :where(.wiki-residual-label, .wiki-mechanism-label, .wiki-inference-label, .wiki-compute-label small):empty {
   display: none;
-}
-.wiki-flow-label {
-  transform: translate(-50%, -100%);
-  gap: 3px;
-  width: max-content;
-  max-width: 142px;
-}
-:where(.wiki-flow-label) strong {
-  font: 600 14px / 1.35 var(--font-sans);
-  padding: 2px 4px;
-}
-:where(.wiki-flow-label[data-active="true"]) strong {
-  color: var(--scene-paper);
-  background: var(--scene-result);
 }
 .wiki-compute-label {
   line-height: 1.5;
@@ -959,24 +837,14 @@
 .wiki-compute-label[data-active="true"] strong {
   font-weight: 700;
 }
-.wiki-compute-label:is(.number, .ffn-matrix-number, .operand, .term) strong {
+.wiki-compute-label.ffn-matrix-number strong {
   font: 600 14px var(--font-mono);
-}
-.wiki-compute-label:is(.number, .ffn-matrix-number) strong {
   padding: 0;
   background: none;
   line-height: 1;
 }
-.wiki-compute-label:is(.number[data-active="true"], .ffn-matrix-number[data-current="true"]) strong {
+.wiki-compute-label.ffn-matrix-number[data-current="true"] strong {
   font-weight: 800;
-}
-.wiki-compute-label.operand strong {
-  padding: 1px 3px;
-}
-.wiki-compute-label.term strong {
-  border: 1px solid var(--scene-result);
-  line-height: 1.4;
-  min-width: 22px;
 }
 .wiki-compute-label.ffn-matrix-number[data-selected="false"] {
   opacity: 0.55;
@@ -1065,51 +933,12 @@
   color: var(--scene-muted);
   font-weight: 500;
 }
-.wiki-scene-canvas[data-mechanism="Ring"] .wiki-mechanism-label.value {
-  font-size: 14.5px;
-}
-.wiki-scene-canvas[data-mechanism="Ring"] .wiki-mechanism-label.value.small {
-  font-size: 12.5px;
-}
-.wiki-matrix-label {
-  pointer-events: none;
-  font: 12px / 1.4 var(--font-mono);
-}
-.wiki-matrix-label.matrix-number {
-  font: 600 12px / 1.4 var(--font-sans);
-  color: #ffffff;
-  text-shadow: 0 1px 2px rgba(17, 19, 21, 0.45);
-}
-.wiki-matrix-label.matrix-number[data-muted="true"] {
-  color: var(--scene-ink);
-  text-shadow: none;
-}
-.wiki-matrix-label.matrix-title {
-  padding: 3px 5px;
-  font: 600 14px / 1.5 var(--font-sans);
-}
-.wiki-matrix-label.matrix-token {
-  font: 13px / 1.4 var(--font-sans);
-}
-.wiki-strategy-label {
-  font: 600 13px / 1.45 var(--font-sans);
-}
-.wiki-strategy-label:is(.name, .request) {
-  padding: 3px 5px;
-}
-.wiki-strategy-label.note {
-  font: 400 12px var(--font-sans);
-}
-.wiki-strategy-label.card {
-  pointer-events: auto;
-  cursor: pointer;
-  padding: 2px 4px;
-}
-.wiki-strategy-label.card[data-active="true"] {
-  background: var(--scene-result);
-  color: var(--color-ink-inverse);
-}
 /* ---------- Container & Viewport Responsive Rules ---------- */
+@media (max-width: 700px) {
+  .wiki-scene-workbench:not([data-expanded]) .wiki-scene-player {
+    scroll-margin-top: 180px;
+  }
+}
 @media (max-width: 1200px) {
   .wiki-scene:is([data-kind="inference-mechanism"], [data-kind="collective-communication"])
     .wiki-scene-layout {
@@ -1121,7 +950,7 @@
   }
 }
 @container (max-width: 1150px) {
-  .wiki-scene-layout:has(.wiki-scene-canvas:is([data-step="2"][data-compute], [data-mechanism="Ring"])) {
+  .wiki-scene-layout:has(.wiki-scene-canvas[data-step="2"][data-compute]) {
     grid-template-columns: 1fr;
     & .wiki-scene-explanation {
       contain: none;
@@ -1133,33 +962,23 @@
       display: grid;
     }
   }
-  .wiki-scene-workbench:has(.wiki-scene-canvas[data-mechanism="Ring"]) .wiki-mechanism-live {
-    display: grid;
-  }
-  .wiki-scene-canvas[data-mechanism="Ring"] {
-    height: 560px;
-  }
 }
 @container (max-width: 900px) {
-  .wiki-scene:is([data-kind="parallel-strategy"], [data-kind="parallel-mechanism"]) .wiki-scene-layout {
+  .wiki-scene[data-kind="parallel-mechanism"] .wiki-scene-layout {
     grid-template-columns: 1fr;
   }
-  .wiki-scene:is([data-kind="parallel-strategy"], [data-kind="parallel-mechanism"]) .wiki-scene-explanation {
+  .wiki-scene[data-kind="parallel-mechanism"] .wiki-scene-explanation {
     border-width: 1px 0 0;
     contain: none;
     overflow: visible;
     scrollbar-gutter: auto;
   }
-  .wiki-scene:is([data-kind="parallel-strategy"], [data-kind="parallel-mechanism"]) .wiki-scene-player {
+  .wiki-scene[data-kind="parallel-mechanism"] .wiki-scene-player {
     flex-wrap: wrap;
   }
   .wiki-scene[data-kind="parallel-mechanism"]
-    :is(.wiki-scene-stable-stack > [aria-hidden="true"], .wiki-mechanism-live),
-  .wiki-scene[data-kind="parallel-strategy"] .wiki-hardware-live {
+    :is(.wiki-scene-stable-stack > [aria-hidden="true"], .wiki-mechanism-live) {
     display: grid;
-  }
-  .wiki-scene[data-kind="parallel-strategy"] .wiki-scene-canvas {
-    height: 620px;
   }
   .wiki-scene[data-kind="parallel-mechanism"] .wiki-scene-canvas {
     height: 560px;
@@ -1207,14 +1026,11 @@
   }
 }
 @container (max-width: 500px) {
-  .wiki-scene:not([data-kind="parallel-strategy"]) .wiki-scene-canvas {
+  .wiki-scene .wiki-scene-canvas {
     height: 560px;
   }
   .wiki-compute-stage {
     height: 450px;
-  }
-  .wiki-scene-canvas[data-compute][data-step="1"] .wiki-compute-stage {
-    height: 340px;
   }
   .wiki-scene-canvas[data-compute][data-step="2"] .wiki-compute-stage {
     height: 550px;
@@ -1228,7 +1044,7 @@
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
   }
-  .wiki-scene:is([data-kind="parallel-mechanism"], [data-kind="parallel-strategy"]) .wiki-scene-canvas {
+  .wiki-scene[data-kind="parallel-mechanism"] .wiki-scene-canvas {
     min-width: 680px;
   }
   .wiki-scene[data-residual] :is(.wiki-scene-canvas, .wiki-residual-stage) {

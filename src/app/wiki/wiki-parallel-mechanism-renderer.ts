@@ -29,7 +29,6 @@ import {
   PP_SETUP,
   pcpMotion,
   ppActivations,
-  ringMotion,
   SP_NORMALIZED,
   SP_PARTIALS,
   SP_PROJECTED,
@@ -43,14 +42,6 @@ import {
 } from "./scene-parallel-mechanisms";
 import { isStrategyKind, TP_KIND } from "./scene-parallel-strategy";
 import { setWidePolylinePoints } from "./scene-polyline";
-import {
-  RING_K,
-  RING_Q_VECTOR,
-  RING_V,
-  ringKeyVector,
-  ringValueVector,
-  ringVectorOutput,
-} from "./scene-ring-data";
 import { mountStrategyContent, type StrategyContent } from "./wiki-parallel-strategy-renderer";
 
 const v = (x: number, y: number, z = 0) => new T.Vector3(x, y, z);
@@ -553,8 +544,8 @@ export async function mountParallelMechanism(
         ? [`卡${i}${slotTag}`, `第${2 * i}、${2 * i + 1}层`]
         : kind === 1
           ? [`SP 卡${i}${slotTag}`, `权重片 W${i}`]
-          : kind === 2 || kind === 4
-            ? [`${kind === 4 ? "Ring" : "PCP"} 卡${i}${slotTag}`, `位置 ${PCP_QUERIES[i]!.join("、")}`]
+          : kind === 2
+            ? [`PCP 卡${i}${slotTag}`, `位置 ${PCP_QUERIES[i]!.join("、")}`]
             : [`DCP 卡${i}${slotTag}`, i === 0 ? "KV 0、2、4、6" : "KV 1、3、5、7"];
     if (hardware.boards === 2) {
       label(names[0]!, hardware.group, point.clone().add(v(0, -0.78, 1.04)), "card-chip");
@@ -568,7 +559,7 @@ export async function mountParallelMechanism(
     const wire = line(rowWires[i] ?? WIRE.cobalt, true);
     wire.material.depthTest = false;
     wire.renderOrder = 10;
-    const expandedX = kind === 2 || kind === 4 ? 3.8 : kind === 3 ? 3.5 : 3.7;
+    const expandedX = kind === 2 ? 3.8 : kind === 3 ? 3.5 : 3.7;
     const targetX = i ? expandedX : -expandedX;
     const end =
       kind === 0 ? v(point.x, 0.2, 0.3) : kind === 3 ? v(targetX, 0.05, 0.35) : v(targetX, -0.58, 0.4);
@@ -1788,378 +1779,6 @@ export async function mountParallelMechanism(
         hardware.payloads[g]!.visible = true;
       }
     };
-  } else if (kind === 4) {
-    const xs = [-3.8, 3.8];
-    const owner = (p: number) => (PCP_QUERIES[0]!.includes(p) ? 0 : 1);
-    const slot = (p: number) => PCP_QUERIES[owner(p)]!.indexOf(p);
-    const rowY = (r: number) => -1.35 - r * 0.64;
-    const kvCenter = (g: number) => v(xs[g]! + 0.8, -2.31, 0.5);
-    const vectorKV = (p: number) => ["κ", ...ringKeyVector(p).slice(1), ...ringValueVector(p)];
-    const fmt = (n: number) => +n.toFixed(2);
-    const sourceQ = (p: number) => v(-1, -0.8 - p * 0.53, 0.4);
-    const sourceKV = (p: number) => v(0.65, -0.8 - p * 0.53, 0.4);
-    const queryPoint = (p: number, assign: number) =>
-      sourceQ(p).lerp(v(xs[owner(p)]! - 2.15, rowY(slot(p)), 0.4), assign);
-    const kvRow = (p: number, point: T.Vector3) => {
-      const vec = vectorKV(p);
-      const t = tensor(`位置${p}`, vec, point, MINERAL.coral, 0.32);
-      t.cells.forEach((cell, d) => {
-        cell.position.x += d < 4 ? -0.08 : 0.08;
-        cell.scale.y = 0.38;
-        if (d >= 4) {
-          const val = vec[d];
-          const norm = typeof val === "number" ? Math.min(1, val / 36) : 0.6;
-          cell.material.color.set(MINERAL.jade).lerp(paper, Math.max(0.08, 0.58 - 0.5 * norm));
-          cell.userData.shadedColor = cell.material.color.clone();
-        }
-      });
-      captions.find((c) => c.el === t.title)!.point.set(2.05, 0, 0.4);
-      return t;
-    };
-    const inputs = Array.from({ length: 8 }, (_, p) => {
-      const t = tensor(
-        `${p} · ${CP_TOKENS[p]}`,
-        ["", "", "", ""],
-        v(0, -0.8 - p * 0.53, 0.4),
-        palette.data,
-        0.48,
-      );
-      captions.find((c) => c.el === t.title)!.point.set(-1.8, 0, 0.4);
-      return t;
-    });
-    const queries = Array.from({ length: 8 }, (_, p) =>
-      tensor(`位置${p}`, RING_Q_VECTOR, sourceQ(p), rowColors[owner(p)]!, 0.6),
-    );
-    const kv = Array.from({ length: 8 }, (_, p) => kvRow(p, sourceKV(p)));
-    queries.forEach((t) => {
-      captions.find((c) => c.el === t.title)!.point.set(-1.65, 0, 0.4);
-      t.numbers.forEach((el) => {
-        el.className = "wiki-mechanism-label value small";
-      });
-      t.cells.forEach((cell) => {
-        cell.scale.y = 0.4;
-      });
-    });
-    const globalTitle = label(
-      "一句话的输入 X · 每行对应一个位置",
-      root,
-      v(0, -0.12),
-      "name",
-      () => ringMotion(progress).assign < 1,
-    );
-    const cuts = [1, 3, 5].map((r) => cut(0, -0.8 - (r + 0.5) * 0.53, 1.15));
-    const globalOutline = bracket(0, -0.42, -4.85, 1.15, "#2c3836");
-    const slices = Array.from({ length: 4 }, (_, r) => slice(`段${r}`, rowWires[owner(r * 2)]!));
-    const panels = xs.map((x) => bracket(x - 0.2, -0.75, -5.9, 3.35, "#2c3836"));
-    const qHeads = xs.map((x, g) =>
-      label(
-        `卡${g}（槽${g ? 3 : 0}）· Q`,
-        root,
-        v(x - 2.15, -0.55),
-        "name",
-        () => ringMotion(progress).assign === 1,
-      ),
-    );
-    const kvHeads = xs.map((x, g) =>
-      label(
-        `K / V · 块 ${g ? "B" : "A"}`,
-        root,
-        v(x + 0.8, -0.3),
-        "name",
-        () => ringMotion(progress).assign === 1,
-      ),
-    );
-    xs.forEach((x) => {
-      const showColumns = () => {
-        const motion = ringMotion(progress);
-        return motion.project > 0 && !(motion.transfer > 0 && motion.transfer < 1);
-      };
-      label("K · 4 通道", root, v(x, -0.85), "note", showColumns);
-      label("V · 4 通道", root, v(x + 1.6, -0.85), "note", showColumns);
-    });
-    const packets = [0, 1].map((g) => {
-      const group = new T.Group();
-      root.add(group);
-      const rows = PCP_QUERIES[g]!.map((p, r) => {
-        const t = kvRow(p, v(0, 0));
-        group.add(t.group);
-        t.group.position.set(0, rowY(r) + 2.31, 0);
-        return t;
-      });
-      const name = label(`块 ${g ? "B" : "A"}`, group, v(0, 1.5, 0.4), "name");
-      return { group, rows, name };
-    });
-    const routes = xs.map((_, g) => line(rowWires[g]!, false, 2.8));
-    const receive = xs.map((_, g) =>
-      PCP_QUERIES[1 - g]!.map((_, r) => {
-        const frame = socket(root, v(xs[g]! + 0.8, rowY(r), 0.5), 8, 0.32);
-        frame.scale.set(3.08, 0.48, 0.5);
-        return frame;
-      }),
-    );
-    const terms = xs.map((x) =>
-      tensor("权重 × V · 当前四项贡献", ["", "", "", ""], v(x, -4.22, 0.8), MINERAL.jade, 0.7),
-    );
-    const accumulator = xs.map((x) => {
-      const u = tensor("内容总和", [0], v(x - 0.8, -4.95, 0.5), MINERAL.jade, 0.86);
-      const z = tensor("权重总份额", [0], v(x + 0.8, -4.95, 0.5), MINERAL.coral, 0.86);
-      [u, z].forEach((t) => {
-        captions.find((c) => c.el === t.title)!.point.set(0, -0.4, 0.4);
-      });
-      const answer = label("", root, v(x, -6.15, 0.5), "name", () => ringMotion(progress).phase > 0);
-      answer.style.whiteSpace = "pre-line";
-      return { u, z, answer };
-    });
-    const reads = xs.map(() => line(WIRE.jade, false, 2.8));
-    const queryReads = xs.map(() => line(WIRE.coral, false, 3));
-    const queryFocus = xs.map((x) => {
-      const frame = socket(root, v(x - 2.15, rowY(3), 0.4), 4, 0.6);
-      frame.scale.set(2.56, 0.48, 0.5);
-      return frame;
-    });
-    const keyFocus = xs.map((x) => {
-      const frame = socket(root, v(x + 0.8, rowY(0), 0.5), 8, 0.32);
-      frame.scale.set(3.08, 0.48, 0.5);
-      return frame;
-    });
-    const finalGroups = xs.map((_, g) => {
-      const group = new T.Group();
-      root.add(group);
-      PCP_QUERIES[g]!.forEach((p, r) => {
-        const t = tensor("", ringVectorOutput(p).map(fmt), v(0, 0), rowColors[g]!, 0.6);
-        group.add(t.group);
-        t.group.position.set(0, 0.96 - r * 0.64, 0);
-        t.numbers.forEach((el) => {
-          // The expanded output keeps its readable values throughout writeback;
-          // lettering on the departing copy would overlap those same values.
-          captions.find((c) => c.el === el)!.visible = () => false;
-        });
-      });
-      return group;
-    });
-    const writes = xs.map(() => line(WIRE.jade, false, 2.8));
-    animateContent = (p) => {
-      const f = ringMotion(p),
-        { phase, assign } = f;
-      header.textContent = [
-        f.local < 0.3
-          ? "先看输入 · 同一句话按位置分工"
-          : assign < 1
-            ? "头尾配对 · 整行输入落到各卡"
-            : "各卡由本地输入生成 Q、K、V",
-        "第1轮 · 本地 Q 读取本地 K/V 块",
-        "交换 K/V 块 · 查询和已读内容留在原卡",
-        "第2轮 · 接着读另一块，合齐同一份上下文",
-        "各位置得到完整输出 · 写回原来的卡",
-      ][phase]!;
-      footer.textContent =
-        phase === 0
-          ? assign === 0
-            ? "示意分词 · 每行保留完整的隐藏通道"
-            : assign < 1
-              ? "卡0：0、1、6、7；卡1：2、3、4、5"
-              : "本地投影（乘法未展开）→ 下一步 Q 读取第一块 K/V"
-          : "";
-      globalTitle.style.opacity = String(1 - assign);
-      cuts.forEach((c) => {
-        c.visible = phase === 0 && f.local >= 0.25 && assign < 0.25;
-      });
-      globalOutline.forEach((l) => {
-        l.visible = phase === 0;
-        l.material.opacity = 0.5 * (1 - assign);
-      });
-      panels.flat().forEach((l) => {
-        l.visible = assign === 1;
-      });
-      slices.forEach((s, r) => {
-        s.group.visible = phase === 0 && assign > 0 && assign < 1;
-        const point = (q: number) =>
-          v(0, -0.8 - q * 0.53, 0.4).lerp(v(xs[owner(q)]!, rowY(slot(q)), 0.4), assign);
-        s.group.position.copy(point(r * 2)).lerp(point(r * 2 + 1), 0.5);
-        const side = owner(r * 2) ? 1 : -1;
-        connect(s.wire, [
-          v(side * 1.1, 0.5, 0.2),
-          v(side * 1.25, 0.5, 0.2),
-          v(side * 1.25, -0.5, 0.2),
-          v(side * 1.1, -0.5, 0.2),
-        ]);
-        s.tagPoint.set(side * 2.55, 0, 0.3);
-      });
-      for (let q = 0; q < 8; q++) {
-        const g = owner(q),
-          r = slot(q),
-          t = queries[q]!,
-          k = kv[q]!;
-        const kvHome = v(xs[g]! + 0.8, rowY(r), 0.5);
-        const input = inputs[q]!;
-        input.group.visible = f.project < 1;
-        input.group.position.set(0, -0.8 - q * 0.53, 0.4).lerp(v(xs[g]!, rowY(r), 0.4), assign);
-        input.cells.forEach((c, d) => {
-          c.position.x = (d - 1.5) * 0.525;
-          c.scale.x = 0.48;
-        });
-        set(
-          input,
-          ["", "", "", ""],
-          new T.Color(palette.data).lerp(new T.Color(rowColors[g]!), span(f.local, 0.25, 0.35)).getStyle(),
-          1 - f.project,
-        );
-        input.title.textContent = assign === 0 ? `${q} · ${CP_TOKENS[q]}` : `位置${q}`;
-        input.title.style.opacity = String(1 - f.project);
-        captions.find((c) => c.el === input.title)!.point.x = (assign > 0 && g ? 1 : -1) * 1.8;
-        t.group.position.copy(queryPoint(q, assign));
-        k.group.position.copy(sourceKV(q)).lerp(kvHome, assign);
-        t.group.visible = f.project > 0;
-        const done = f.remoteWritten[r] === 1;
-        set(
-          t,
-          done ? ringVectorOutput(q).map((value) => +value.toFixed(1)) : RING_Q_VECTOR,
-          done ? MINERAL.jade : MINERAL.cobalt,
-          f.project * (phase > 0 && phase < 4 && q !== CP_FOCUS[g] ? 0.65 : 1),
-        );
-        t.title.textContent = `${done ? "O" : "Q"}${q}`;
-        t.title.style.opacity = String(f.project);
-        t.cells.forEach((cell) => {
-          pulseCell(cell, phase > 0 && q === CP_FOCUS[g]);
-        });
-        const read = cpReadFrame(kind, p, g);
-        k.group.visible = f.transfer < 1 && f.project > 0;
-        // The dimmed local block becomes the receiving slot. Label it with the
-        // incoming row before arrival so a new block never lands on old IDs.
-        k.title.textContent = phase === 0 ? "" : `位置${phase === 2 ? PCP_QUERIES[1 - g]![r] : q}`;
-        k.cells.forEach((cell) => {
-          const op = phase === 0 ? f.project : phase === 2 ? 0.18 : phase === 1 && q > read.query ? 0.18 : 1;
-          pulseCell(cell, phase === 1 && read.position === q && !read.complete, op);
-        });
-      }
-      for (let g = 0; g < 2; g++) {
-        const other = 1 - g,
-          packet = packets[g]!;
-        cardStates[g]!.textContent = assign === 0 ? "等待位置分工" : `位置 ${PCP_QUERIES[g]!.join("、")}`;
-        const a = kvCenter(g),
-          b = kvCenter(other);
-        // Route whole blocks above the expanded matrices, descending along the
-        // destination K/V column instead of crossing stationary Q rows.
-        const lane = g ? 1.4 : 2.8;
-        const route = new T.CatmullRomCurve3(
-          [a, v(a.x, lane, 1), v(b.x, lane, 1), b],
-          false,
-          "catmullrom",
-          0.12,
-        );
-        packet.group.visible = phase >= 2;
-        packet.group.position.copy(route.getPoint(f.transfer));
-        packet.name.textContent = f.transfer > 0 && f.transfer < 1 ? `块 ${g ? "B" : "A"} → 卡${other}` : "";
-        packet.rows.forEach((t, r) => {
-          const position = PCP_QUERIES[g]![r]!,
-            destinationRead = cpReadFrame(kind, p, other);
-          t.title.textContent = f.transfer === 1 ? `位置${position}` : "";
-          const opacity = phase >= 3 && position > destinationRead.query ? 0.18 : 1;
-          t.cells.forEach((cell) => {
-            pulseCell(
-              cell,
-              phase === 3 && destinationRead.position === position && !destinationRead.complete,
-              opacity,
-            );
-          });
-          t.numbers.forEach((el) => {
-            el.style.opacity = String(phase === 2 ? span(f.transfer, 0.08, 0.2) : 1);
-          });
-        });
-        routes[g]!.visible = phase === 2 && f.transfer > 0 && f.transfer < 1;
-        connect(routes[g]!, route.getPoints(44));
-        receive[g]!.forEach((s) => {
-          s.visible = phase === 2 && f.transfer < 1;
-          s.material.opacity = 0.9;
-        });
-        qHeads[g]!.textContent =
-          `卡${g}（槽${g ? 3 : 0}）· ${phase === 4 ? "O" : phase === 3 ? "Q → O" : "Q"} · 4×4`;
-        kvHeads[g]!.textContent =
-          phase === 2 && f.transfer > 0 && f.transfer < 1
-            ? ""
-            : phase === 2
-              ? `${f.transfer < 1 ? "接收" : "已接收"}块 ${other ? "B" : "A"} · K / V`
-              : `K / V · 块 ${(phase >= 3 ? other : g) ? "B" : "A"}`;
-        const read = cpReadFrame(kind, p, g),
-          q = read.query;
-        const currentBlock = read.positions;
-        const acc = accumulator[g]!;
-        [acc.u.group, acc.z.group, terms[g]!.group].forEach((o) => {
-          o.visible = phase > 0;
-        });
-        set(acc.u, [fmt(read.total.u)]);
-        set(acc.z, [fmt(read.total.z)]);
-        acc.answer.textContent =
-          phase === 0
-            ? ""
-            : phase === 2
-              ? `保留内容 ${fmt(read.total.u)}、份额 ${fmt(read.total.z)}\n${f.transfer === 1 ? "远端块已落稳，下一轮接着计算" : "等待远端块，接着计算"}`
-              : read.output === null
-                ? `Q${q} · 等待第一项累积`
-                : `${phase >= 3 ? `上轮 ${fmt(read.prior.u)} + 本块 ${fmt(read.added.u)} = ${fmt(read.total.u)}\n` : ""}内容 ${fmt(read.total.u)} ÷ 份额 ${fmt(read.total.z)} = ${fmt(read.output)}`;
-        terms[g]!.title.textContent =
-          read.weighted && !read.complete
-            ? `取用：${fmt(read.weight)} × 内容${fmt(read.value)} = ${fmt(read.product)}`
-            : `${read.block} · 四行取回的内容`;
-        set(
-          terms[g]!,
-          currentBlock.map((position) =>
-            position > q
-              ? "遮蔽"
-              : read.read.includes(position) || (position === read.position && read.weighted)
-                ? fmt(Math.exp(RING_K[position]!) * RING_V[position]!)
-                : "",
-          ),
-        );
-        terms[g]!.cells.forEach((cell, j) => {
-          const position = currentBlock[j]!,
-            added = read.read.includes(position),
-            current = position === read.position && read.weighted;
-          cell.position.z = current && !read.complete ? 0.26 : 0;
-          pulseCell(cell, current && !read.complete, position > q ? 0.22 : added || current ? 1 : 0.15);
-        });
-        const activeRow = currentBlock.indexOf(read.position),
-          x = xs[g]!;
-        queryFocus[g]!.visible = phase > 0 && phase < 4;
-        queryFocus[g]!.scale.y = 0.5;
-        keyFocus[g]!.visible = read.running && !read.complete;
-        keyFocus[g]!.position.set(x + 0.8, rowY(activeRow), 0.5);
-        queryReads[g]!.visible = read.running && !read.complete;
-        connect(queryReads[g]!, [
-          v(x - 0.88, rowY(3), 0.64),
-          v(x - 0.82, rowY(3), 0.64),
-          v(x - 0.82, rowY(activeRow), 0.64),
-          v(x - 0.74, rowY(activeRow), 0.64),
-        ]);
-        reads[g]!.visible = read.running && read.weighted && !read.complete;
-        const termX = x + (activeRow - 1.5) * 0.745;
-        connect(reads[g]!, [
-          v(x + 1.05, rowY(activeRow) - 0.26, 0.7),
-          v(x + 1.05, rowY(activeRow) - 0.32, 0.7),
-          v(x + 3.3, rowY(activeRow) - 0.32, 0.7),
-          v(x + 3.3, -3.74, 0.8),
-          v(termX, -3.74, 0.8),
-          v(termX, -3.97, 0.8),
-        ]);
-        const outputStart = v(xs[g]! - 2.15, -2.31, 0.4);
-        const outputEnd = ports[g]!.clone().add(
-          v(0, -0.5, 0).multiply(hardware.group.scale).applyQuaternion(hardware.group.quaternion),
-        );
-        const writeCurve = new T.QuadraticBezierCurve3(outputStart, v(xs[g]!, -0.2, 3.3), outputEnd);
-        finalGroups[g]!.visible = phase === 4;
-        finalGroups[g]!.position.copy(writeCurve.getPoint(f.handoff));
-        finalGroups[g]!.scale.setScalar(1 - 0.65 * f.handoff);
-        finalGroups[g]!.quaternion.identity().slerp(
-          hardware.group.quaternion
-            .clone()
-            .multiply(new T.Quaternion().setFromEuler(new T.Euler(-Math.PI / 2, 0, 0))),
-          f.handoff,
-        );
-        writes[g]!.visible = phase === 4 && f.handoff > 0 && f.handoff < 1;
-        connect(writes[g]!, writeCurve.getPoints(32));
-        hardware.payloads[g]!.visible = true;
-      }
-    };
   } else {
     const xs = [-3.5, 3.5];
     const cacheNames = xs.map((x, i) =>
@@ -2527,8 +2146,7 @@ export async function mountParallelMechanism(
       extraction[i]!.visible =
         (kind === 1 && p < 0.963 && (frame.phase > 0 || frame.local >= 0.62)) ||
         (kind === 2 && pcpMotion(p).assign > 0.2) ||
-        (kind === 3 && frame.split === 1) ||
-        (kind === 4 && ringMotion(p).assign === 1);
+        (kind === 3 && frame.split === 1);
       extraction[i]!.material.opacity = kind === 2 ? 0.28 + 0.42 * pcpMotion(p).assign : 0.68;
     });
     host.dataset.step = String(kind);
@@ -2543,7 +2161,6 @@ export async function mountParallelMechanism(
               SP_PROJECTED.map((row) => row.join(",")).join(";"),
               "o0,o1,o6,o7|o2,o3,o4,o5",
               dcpChannels(25).join(","),
-              "q7=25",
             ][kind]!
           : "pending";
     render();
@@ -2558,7 +2175,7 @@ export async function mountParallelMechanism(
     width = nextWidth;
     height = nextHeight;
     for (const caption of captions) caption.halfWidth = undefined;
-    const base = strategy ? strategy.camera.half : kind === 0 ? 6.1 : kind === 4 ? 6.4 : 7.6;
+    const base = strategy ? strategy.camera.half : kind === 0 ? 6.1 : 7.6;
     syncOrthoFrustum(camera, width, height, Math.max(base, (8 * height) / width));
     renderer.setSize(width, height);
     animate(progress);
@@ -2579,7 +2196,7 @@ export async function mountParallelMechanism(
     isDisposed: managed.isDisposed,
     idleCursor: "grab",
   });
-  host.dataset.mechanism = ["PP", "SP", "PCP", "DCP", "Ring", "TP", "DP", "EP"][kind]!;
+  host.dataset.mechanism = ["PP", "SP", "PCP", "DCP", undefined, "TP", "DP", "EP"][kind]!;
   reset();
   managed.syncSize();
   return {

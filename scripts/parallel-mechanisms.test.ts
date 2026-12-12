@@ -29,7 +29,7 @@ describe("parallel teaching examples match the chapter arithmetic", () => {
     expect(dcpMergeFrame(0.6)).toMatchObject({ enabled: false, weighted: false, complete: false });
   });
   it("chapter review seeks to the same ownership phase as the animation, including PP setup", () => {
-    for (let kind = 0; kind < 5; kind++) {
+    for (const kind of [0, 1, 2, 3]) {
       const chapters = mechanismChapters(kind);
       for (const [i, chapter] of chapters.entries()) {
         const p = (chapter.start + 0.001) / mechanismSeconds(kind);

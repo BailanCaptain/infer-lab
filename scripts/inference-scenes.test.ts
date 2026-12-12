@@ -5,8 +5,6 @@ import {
   ATTENTION_OUTPUT,
   ATTENTION_TOTAL,
   attentionSum,
-  CORE_OUTPUT,
-  CORE_PRODUCT,
   inferenceFrame,
   kvOwnership,
   kvSlot,
@@ -64,10 +62,8 @@ describe("inference teaching examples", () => {
     expect(pdHandoff(5.64 / 6).resumed).toBe(false);
     expect(pdHandoff(1).resumed).toBe(true);
   });
-  it("preserves the intermediate negative channel until Vector activation", () => {
-    expect(CORE_PRODUCT).toEqual([5, -5]);
-    expect(CORE_OUTPUT).toEqual([5, 0]);
-    for (let kind = 0; kind < 4; kind++) {
+  it("clamps input and completes every active inference lesson", () => {
+    for (const kind of [0, 1, 2, 6]) {
       expect(inferenceFrame(kind, -1).phase).toBe(0);
       expect(inferenceFrame(kind, Number.NaN).phase).toBe(0);
       expect(inferenceFrame(kind, 1).landed).toBe(true);

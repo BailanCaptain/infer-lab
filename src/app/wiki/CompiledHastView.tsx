@@ -35,7 +35,7 @@ import type { AscendFamily, RuleVersion } from "../../sim/rules";
 import type { buildHardwareDeployHrefFromCommand as BuildHardwareDeployHrefFn } from "../model/hardwareDeployOverlay";
 import { DiagramPageContext } from "./page-context";
 import { isPostV030ParamPage, POST_V030_COMMAND_SUBKEY_RE } from "./paramVersion";
-import type { SceneLessonId } from "./scene-lessons";
+import { parseScene } from "./scene-ids";
 import {
   appendFromPageToExperienceRoute,
   isPlainPrimaryLinkClick,
@@ -43,28 +43,6 @@ import {
   WikiContentLink,
 } from "./WikiLink";
 import { WikiToolBlock } from "./WikiToolBlock";
-
-/**
- * Lightweight scene metadata matching `SCENE_LESSONS` step counts so articles without `wiki-scene`
- * never eagerly load `WikiScene.tsx` + `scene-lessons.ts` (223 KB).
- */
-const SCENE_LESSON_STEP_COUNTS: Readonly<Record<SceneLessonId, number>> = {
-  "collective-communication": 9,
-  "inference-mechanism": 8,
-  "model-compute": 4,
-  "parallel-strategy": 3,
-  "parallel-mechanism": 8,
-  "token-flow": 4,
-};
-
-function isKnownSceneLessonId(value: string): value is SceneLessonId {
-  return Object.hasOwn(SCENE_LESSON_STEP_COUNTS, value);
-}
-
-function hasValidSceneAnchor(id: SceneLessonId, section: number | undefined): boolean {
-  if (section === undefined) return true;
-  return Number.isInteger(section) && section >= 0 && section < SCENE_LESSON_STEP_COUNTS[id];
-}
 
 const LazyWikiScene = lazy(async () => ({
   default: (await import("./WikiScene")).WikiScene,
@@ -825,9 +803,9 @@ export function WikiFence({ children, node }: { children?: ReactNode; node?: unk
   const onOpenDiagram = useContext(DiagramEvidenceContext);
   const scene = fenceSource(node, "wiki-scene");
   if (scene) {
-    const [id, part] = scene.split(":");
-    const section = part === undefined ? undefined : Number(part);
-    if (id && isKnownSceneLessonId(id) && hasValidSceneAnchor(id, section)) {
+    const parsed = parseScene(scene);
+    if (parsed) {
+      const { id, section } = parsed;
       return (
         <Suspense
           key={scene}

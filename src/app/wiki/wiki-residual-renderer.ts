@@ -255,6 +255,7 @@ export function mountResidualScene(host: HTMLDivElement, step: number, signal: A
     const normalized = vector(ex.normalized, "RMSNorm", palette.result, v(1.25, 3.5), 0.78);
     normalized.numbers.forEach((number) => {
       number.classList.add("miniature");
+      number.dataset.residualOutput = "0";
     });
     const sublayer = vector(
       ex.merged.map(() => 0),
@@ -441,7 +442,8 @@ export function mountResidualScene(host: HTMLDivElement, step: number, signal: A
         0.53,
       ),
     );
-    fullOut.forEach((item) => {
+    fullOut.forEach((item, i) => {
+      for (const number of item.numbers) number.dataset.residualOutput = String(i);
       routeTag(item, -1.5);
     });
     const fullDelta = vector(ex.delta, "子层输出 Δ", palette.data, v(-2.2, 5.2), 0.57);
@@ -719,6 +721,7 @@ export function mountResidualScene(host: HTMLDivElement, step: number, signal: A
     update() {},
     animate(p: number) {
       progress = p;
+      host.dataset.progress = p.toFixed(3);
       animate(progress);
     },
     reset,

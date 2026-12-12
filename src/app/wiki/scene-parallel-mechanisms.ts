@@ -12,7 +12,6 @@ import {
   strategyFrame,
   strategyTeaching,
 } from "./scene-parallel-strategy";
-import { RING_K, RING_V, ringPartial } from "./scene-ring-data";
 import type { TeachingFrame } from "./scene-teaching";
 
 export { smooth, span } from "./scene-easing";
@@ -22,7 +21,7 @@ export const mechanismSeconds = (kind: number) =>
     ? STRATEGY_SECONDS[kind]!
     : kind === 0
       ? 40
-      : kind === 1 || kind === 2 || kind === 4
+      : kind === 1 || kind === 2
         ? 48
         : MECHANISM_SECONDS;
 export const PP_SETUP = 0.24;
@@ -31,7 +30,6 @@ const MECHANISM_BOUNDARIES = [
   [0, 0.2, 0.48, 0.65, 0.83, 1],
   [0, 0.2, 0.4, 0.88, 1],
   [0, 0.2, 0.52, 0.72, 1],
-  [0, 0.22, 0.46, 0.62, 0.92, 1],
 ];
 // Ownership is shared by the split animation, card labels and the arithmetic.
 export const PARTITIONS = [
@@ -228,24 +226,6 @@ export function spProjection(p: number) {
   };
 }
 
-export function ringMotion(p: number) {
-  const f = mechanismFrame(4, p);
-  return {
-    ...f,
-    assign: f.phase === 0 ? span(f.local, 0.3, 0.78) : 1,
-    project: f.phase === 0 ? span(f.local, 0.8, 0.97) : 1,
-    transfer: f.phase < 2 ? 0 : f.phase === 2 ? span(f.local, 0.15, 0.8) : 1,
-    active: f.phase === 1 || f.phase === 3 ? 3 : -1,
-    localWritten: [0, 1, 2, 3].map((r) =>
-      f.phase < 1 ? 0 : f.phase > 1 ? 1 : span(f.local, r === 3 ? 0.88 : 0.94, 0.99),
-    ),
-    remoteWritten: [0, 1, 2, 3].map((r) =>
-      f.phase < 3 ? 0 : f.phase > 3 ? 1 : span(f.local, r === 3 ? 0.88 : 0.94, 0.99),
-    ),
-    handoff: f.phase === 4 ? span(f.local, 0.08, 0.85) : 0,
-  };
-}
-
 export function pcpMotion(progress: number) {
   const f = mechanismFrame(2, progress);
   const { phase, local } = f;
@@ -271,16 +251,9 @@ export function pcpMotion(progress: number) {
 export function cpReadFrame(kind: number, progress: number, card: number) {
   const { phase, local } = mechanismFrame(kind, progress);
   const query = kind === 3 ? 7 : CP_FOCUS[card]!;
-  const remote = kind === 4 && phase >= 3;
-  const blockCard = remote ? 1 - card : card;
-  const positions =
-    kind === 2
-      ? Array.from({ length: 8 }, (_, i) => i)
-      : kind === 3
-        ? PARTITIONS[3]!.groups[card]!
-        : PCP_QUERIES[blockCard]!;
+  const positions = kind === 2 ? Array.from({ length: 8 }, (_, i) => i) : PARTITIONS[3]!.groups[card]!;
   const valid = positions.filter((p) => p <= query);
-  const calculatePhase = kind === 2 ? 2 : remote ? 3 : 1;
+  const calculatePhase = kind === 2 ? 2 : 1;
   const running = phase === calculatePhase;
   const work = running
     ? Math.max(0, Math.min(1, (local - 0.08) / 0.78)) * valid.length
@@ -291,25 +264,19 @@ export function cpReadFrame(kind: number, progress: number, card: number) {
   const item = work - index;
   const consumed = Math.min(valid.length, index + (item >= 0.75 ? 1 : 0));
   const position = valid[index]!;
-  const weightAt = (p: number) => (kind === 2 ? 1 : kind === 3 ? (p % 2 ? 1.5 : 0.5) : Math.exp(RING_K[p]!));
-  const valueAt = (p: number) =>
-    kind === 2 ? PCP_EXAMPLE.values[p]![0]! : kind === 3 ? DCP_VALUES[p]! : RING_V[p]!;
+  const weightAt = (p: number) => (kind === 2 ? 1 : p % 2 ? 1.5 : 0.5);
+  const valueAt = (p: number) => (kind === 2 ? PCP_EXAMPLE.values[p]![0]! : DCP_VALUES[p]!);
   const sum = (indices: number[]) =>
-    kind === 4
-      ? { u: ringPartial(query, indices).numerator, z: ringPartial(query, indices).z }
-      : indices.reduce((s, p) => ({ u: s.u + weightAt(p) * valueAt(p), z: s.z + weightAt(p) }), {
-          u: 0,
-          z: 0,
-        });
-  const prior = remote ? sum(PCP_QUERIES[card]!) : { u: 0, z: 0 };
+    indices.reduce((s, p) => ({ u: s.u + weightAt(p) * valueAt(p), z: s.z + weightAt(p) }), {
+      u: 0,
+      z: 0,
+    });
   const read = valid.slice(0, consumed);
-  const added = sum(read);
-  const total = { u: prior.u + added.u, z: prior.z + added.z };
+  const total = sum(read);
   const weight = weightAt(position),
     value = valueAt(position);
   // The row being read is shown as its own term, so the running sum never looks like a stale row.
-  const earlier = sum(valid.slice(0, index));
-  const before = { u: prior.u + earlier.u, z: prior.z + earlier.z };
+  const before = sum(valid.slice(0, index));
   const current = { u: total.u - before.u, z: total.z - before.z };
   return {
     phase,
@@ -323,8 +290,6 @@ export function cpReadFrame(kind: number, progress: number, card: number) {
     read,
     running,
     complete: consumed === valid.length,
-    prior,
-    added,
     total,
     before,
     current,
@@ -335,7 +300,7 @@ export function cpReadFrame(kind: number, progress: number, card: number) {
     product: weight * value,
     scored: running && item >= 0.12,
     weighted: running && item >= 0.4,
-    block: kind === 2 ? "收齐的 K/V" : kind === 3 ? `卡${card}的历史` : `块 ${blockCard ? "B" : "A"}`,
+    block: kind === 2 ? "收齐的 K/V" : `卡${card}的历史`,
   };
 }
 
@@ -363,7 +328,6 @@ export function mechanismChapters(kind: number) {
     ["认清 token 行", "合并后分行", "各算自己的行", "收齐全部行", "接入下一次投影"],
     ["从输入看位置分工", "落卡并生成 Q/K/V", "各算自己的查询", "结果留在原卡"],
     ["分存历史", "各读本地历史", "交换局部结果", "按份额合并"],
-    ["输入落卡与投影", "先算本地块", "交换 K/V 块", "接着累积远端块", "写回各自输出"],
   ][kind]!;
   const starts =
     kind === 0
@@ -372,8 +336,8 @@ export function mechanismChapters(kind: number) {
   return names.map((label, i) => ({ label, start: starts[i]! * mechanismSeconds(kind) }));
 }
 
-export const MECHANISM_GUIDES = [
-  {
+export const MECHANISM_GUIDES: typeof STRATEGY_GUIDES = {
+  0: {
     purpose: "模型太大，一张卡装不下：把前后不同的层放到不同卡，让同一份输入依次经过它们。",
     object:
       "“今天 / 天气 / 很 / 好”各占一行，每行 8 格是一个隐藏向量。4 行合成输入矩阵 X；经过每段时，整张矩阵的行列顺序都保留。",
@@ -381,14 +345,14 @@ export const MECHANISM_GUIDES = [
     moving: "上一段算出的 4×8 隐藏状态",
     outcome: "一张卡只保存自己负责的层；这条请求仍按层的顺序计算。",
   },
-  {
+  1: {
     purpose: "让归一化这段按 token 行分工，减少重复；收齐后，两卡用各自的权重列继续投影。",
     object: "“今天 / 天气 / 很 / 好”各占一行；一行四格是四个通道。开始时，两张 TP 卡刚算完同四行的不同贡献。",
     fixed: "TP 切好的权重片",
     moving: "token 行的贡献与结果",
     outcome: "中间每卡只归一化两行；收齐后各算一列。“今天”的两个输出分别是 1.8 和 3.2。",
   },
-  {
+  2: {
     purpose: "长输入的第一次 attention 太慢：把不同位置的查询分给两张卡，同时分担计算。",
     object:
       "先看一句话的 8 行输入，再按位置分给两卡。各卡从自己的输入生成 Q/K/V；越靠后的位置，要读取的历史越多。",
@@ -396,69 +360,21 @@ export const MECHANISM_GUIDES = [
     moving: "本层计算需要的 K/V",
     outcome: "头尾搭配，让两卡各算 18 对查询–键；查询虽然分开算，能看到的历史范围不缩水。",
   },
-  {
+  3: {
     purpose: "生成下一个 token 时，历史缓存太长：两卡分着保存，各读一半，再合成同一份 attention 输出。",
     object: "一对 K、V 属于同一个历史位置：K 用来匹配，V 提供内容。两卡处理的是同一个查询。",
     fixed: "各卡自己的历史 K/V",
     moving: "局部答案与合并所需的分量",
     outcome: "历史不用在每卡重复保存；合并后的答案，等价于读取全部历史得到的答案。",
   },
-  {
-    purpose: "查询留在所属卡，让 K/V 分块经过它；每读一块，就更新同一份 attention 累积结果。",
-    object:
-      "8 个位置按头尾配对归两张卡。Q 是查询，K 用于评分，V 提供内容；每行保留4个通道，下方算式展开第0输出通道。",
-    fixed: "本卡 Q 与逐行累积结果",
-    moving: "成对的 K/V 块 A、B",
-    outcome:
-      "位置7先读 A：内容20、份额2；再读 B：内容增至200、份额增至8。200÷8得到上下文25，继续本层后续计算。",
-  },
-  STRATEGY_GUIDES[5]!,
-  STRATEGY_GUIDES[6]!,
-  STRATEGY_GUIDES[7]!,
-];
+  ...STRATEGY_GUIDES,
+};
 
 /** Plain-language narration follows landing/compute/writeback, not just a phase heading. */
 export function mechanismCue(kind: number, p: number) {
   if (isStrategyKind(kind)) return strategyCue(kind, p);
   const f = mechanismFrame(kind, p);
   const chapter = kind === 0 ? (f.setup ? 0 : f.stage + 1) : f.phase;
-  if (kind === 4) {
-    const motion = ringMotion(p);
-    const queries = CP_FOCUS;
-    if (f.phase === 0)
-      return {
-        chapter,
-        title:
-          f.local < 0.3
-            ? "先认输入：一句话的 8 个位置"
-            : motion.assign < 1
-              ? "按位置分工，整行输入一起落卡"
-              : "位置已落稳，再生成本地 Q/K/V",
-        detail:
-          f.local < 0.3
-            ? "这句话有8个示意位置。attention 要为每个位置从允许看到的前文取回上下文：Q问要读什么，K用来匹配，V提供内容。Ring让K/V分块过来，读回的上下文继续交给本层输出投影。"
-            : motion.assign < 1
-              ? "沿用头尾配对：0、1、6、7归卡0，2、3、4、5归卡1。一整行的通道一起保留，颜色与位置编号跟着输入走。"
-              : "本卡输入投影成查询 Q、键 K、值 V。K 首项 κ 是本例的匹配评分：块A为 ln(0.5)，块B为 ln(1.5)，取指数后权重是0.5、1.5。下一步先读本地块，再交换 K/V。",
-      };
-    return {
-      chapter,
-      title: [
-        "同一位置的 Q、K、V 一起归属到卡",
-        `第一轮：卡0算位置${queries[0]}，卡1算位置${queries[1]}`,
-        motion.transfer < 1 ? "Q 与累积结果留在原地，K/V 块互换" : "远端块已落稳，准备接着计算",
-        `第二轮：同一查询继续读远端块，更新已有累积`,
-        "读完两块，各位置输出留在所属卡",
-      ][chapter]!,
-      detail: [
-        "Q、K、V 各保留4个通道；同一位置的 K 行与 V 行成对交换。A 是位置0、1、6、7，B 是2、3、4、5；各卡实际由本地输入投影。",
-        "Q7、Q5 分别是位置7、5的查询。评分取指数成为权重：U 累加“权重×V”，Z 累加权重；U÷Z 才是已读内容的加权平均。珊瑚红线读 K，青绿线把 V 的贡献加入 U。",
-        "接收槽先亮，再接入同色同编号的整块。两条方向线分别表示 A→卡1、B→卡0；本地原块仍保留。此时不开始远端计算。",
-        "Q7 接着读 B 的四行；Q5 接着读 A 的0、1，跳过未来位置6、7。右侧保留上一轮累计，再逐项增加新贡献。不是平均两轮的局部答案；实际内核用稳定在线 softmax。",
-        "位置7读回上下文 [25,12.5,29,15]，第0通道是200/8=25。它将送入本层输出投影，再参与残差写回；不是给用户的文字答案。各查询仍按自己的可见范围计算。",
-      ][chapter]!,
-    };
-  }
   let title: string;
   let detail: string;
   if (kind === 0) {
@@ -622,27 +538,27 @@ export function mechanismCue(kind: number, p: number) {
   return { chapter, title, detail };
 }
 
-export const MECHANISM_READING_KEYS = [
-  {
+export const MECHANISM_READING_KEYS: typeof STRATEGY_READING_KEYS = {
+  0: {
     sample: "输入 X：4 行 × 8 通道",
     meaning:
       "每行是一个 token 的隐藏向量，四行都显示 8 个通道值；深色“好”行的前两个通道对应正文的 [1,0] 算例。",
     labels: "卡0是硬件编号，第0层是模型层号；编号从0开始。",
     example: "本图把每层简化为每个通道 +1，只演示交接；真实层计算包含 attention 和 MLP。",
   },
-  {
+  1: {
     sample: "今天 · [1, 3, 3, 1]",
     meaning: "“今天”这一行的四个通道贡献。另一张卡对同一行还有另一份贡献，需要逐格相加。",
     labels: "t0是第0个 token 的位置编号；[4,4] 表示4行、每行4个通道。",
     example: "格内数值是教学示例。切分按行，四个通道始终一起保留。",
   },
-  {
+  2: {
     sample: "位置0 · [1, 1, 0, 0]",
     meaning: "位置0的查询向量，含4个通道值。一行属于一个位置，格内数字是数值。",
     labels: "q0 / p0 / o0：位置0的查询、被读取的 K/V、输出；数字0都是位置编号。",
     example: "Q、K、V 的 [8,4] 表示8行、每行4通道。数值是可手算的 attention 示例。",
   },
-  {
+  3: {
     sample: "O₀ = [10,30,5,15] · LSE₀ = ln 2（Z₀ = 2）",
     meaning:
       "卡0的局部输出是四通道向量 [10,30,5,15]；跨卡传递对数统计 LSE₀ = ln 2，本卡由 Z₀ = exp(LSE₀) = 2 还原份额。",
@@ -650,18 +566,8 @@ export const MECHANISM_READING_KEYS = [
     example:
       "K、V 每行保留4个通道；跨卡传 O 与 LSE，合并时按本卡算出的 Z = exp(LSE) 加权四列。数值为教学示例。",
   },
-  {
-    sample: "Q=[2,0,0,0]，K=[κ,0,1,−1]",
-    meaning:
-      "一行是一个位置的四通道向量，Q、K、V 分别保留列结构。K 的 κ 表示本块的 ln(0.5) 或 ln(1.5)，数值演算展开第0输出通道。",
-    labels: "A：位置0、1、6、7；B：位置2、3、4、5。U 是加权和，Z 是指数和，输出为 U/Z。",
-    example:
-      "四通道评分为 Q·K/√4=κ，因此第0输出通道沿用正文的25；V 的其余通道分别取 v/2、v+4、40−v。小数显示四舍五入；通信线是算法方向，不是真实网络拓扑。",
-  },
-  STRATEGY_READING_KEYS[5]!,
-  STRATEGY_READING_KEYS[6]!,
-  STRATEGY_READING_KEYS[7]!,
-];
+  ...STRATEGY_READING_KEYS,
+};
 
 export function mechanismTeaching(kind: number, p: number): TeachingFrame {
   if (isStrategyKind(kind)) return strategyTeaching(kind, p);
@@ -676,21 +582,6 @@ export function mechanismTeaching(kind: number, p: number): TeachingFrame {
       ).join("\n"),
       detail:
         "All-Gather 的结果直接作为这里的输入；权重列从各自 NPU 的权重分片展开。收集全体行是这套 TP 权重布局的需要，线性投影本身仍逐 token 独立。两卡算出的输出列不相加。",
-      tensors: [],
-    };
-  }
-  if (kind === 4) {
-    const cue = mechanismCue(kind, p);
-    const equation = [0, 1]
-      .map((g) => {
-        const read = cpReadFrame(kind, p, g);
-        return `卡${g} · Q${read.query}：内容${+read.total.u.toFixed(2)} ÷ 份额${+read.total.z.toFixed(2)}${read.output === null ? "" : ` = 上下文${+read.output.toFixed(2)}`}`;
-      })
-      .join("\n");
-    return {
-      title: cue.title,
-      equation: f.phase === 4 ? "位置7：20+180=200，2+6=8\n完整输出 200/8 = 25" : equation,
-      detail: cue.detail,
       tensors: [],
     };
   }

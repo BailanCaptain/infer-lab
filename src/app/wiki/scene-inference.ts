@@ -1,11 +1,11 @@
 import { span } from "./scene-easing";
-import { OPTIMIZATION_LESSONS, offloadStageDetail, optimizationFrame } from "./scene-optimization";
+import { OFFLOAD_LESSON, offloadFrame, offloadStageDetail } from "./scene-optimization";
 import { DCP_QUERY, dcpKeyVector, dcpValueVector } from "./scene-parallel-mechanisms";
 
 export const numberText = (x: number | string) => (typeof x === "number" ? String(+x.toFixed(2)) : x);
 
-export const INFERENCE_LESSONS = [
-  {
+export const INFERENCE_LESSONS = {
+  0: {
     label: "Attention",
     title: "从匹配到上下文：每一行究竟贡献了多少？",
     seconds: 44,
@@ -18,7 +18,7 @@ export const INFERENCE_LESSONS = [
       "每条 V 的四个通道一起乘本行占比，再按通道相加。输出仍是一条四通道向量 [25, 15, 12.5, 7.5]，交给本层后续投影。",
     ],
   },
-  {
+  1: {
     label: "KV cache",
     title: "位置 6 的这一行数据，存到显存的哪里？",
     seconds: 18,
@@ -40,7 +40,7 @@ export const INFERENCE_LESSONS = [
       "B 也结束了，块 7 才能再分配。空闲不等于擦除，旧内容等到重新分配时再失效或覆盖。",
     ],
   },
-  {
+  2: {
     label: "PD 交接",
     title: "P 的历史，怎样安全地接到 D 上？",
     seconds: 52,
@@ -55,51 +55,29 @@ export const INFERENCE_LESSONS = [
       "D 的请求重新排队。纯注意力示例重算最后的 p3，采样首 token 后继续 decode；若模型含线性或状态层，还需同步交接对应状态块。",
     ],
   },
-  {
-    label: "AI Core",
-    title: "同一组数，从显存到 Cube、Vector，再写回",
-    seconds: 32,
-    note: "按本页 CANN 8.0.RC2 分离架构展示经 GM 交接的逻辑路径；缓冲位置、形状与微型矩阵均为示意，不表示芯片实物布局或最小指令尺寸。",
-    stages: [
-      "数据在 GM",
-      "搬入 L1",
-      "操作数就绪",
-      "Cube 乘加",
-      "经 GM 交接",
-      "搬进 UB",
-      "Vector 激活",
-      "写回 GM",
-    ],
-    details: [
-      "GM 是设备全局内存。输入 x 与权重 W 先在这里，AIC 负责矩阵乘，AIV 负责逐项运算。",
-      "先将 x 和 W 搬入矩阵侧 L1。GM 原数据保留，片上缓冲接住本次要用的一块。",
-      "x 进入 L0A、W 进入 L0B。只有操作数到达之后，Cube 才能开始计算。",
-      "同一行 x 分别乘 W 的两列：1×1+2×2=5；1×(−1)+2×(−2)=−5。L0C 接住完整结果 [5,−5]。",
-      "Fixpipe 输出矩阵结果到 GM 中间区。这是本例 AIC 与 AIV 的交接位置。",
-      "向量侧从 GM 把 [5,−5] 搬入 UB。这里读到的是矩阵计算的结果，尚未做激活。",
-      "Vector 做 ReLU：正数 5 保留，负数 −5 变成 0。UB 中得到 [5,0]，两个通道的对应顺序不变。",
-      "把 UB 的 [5,0] 写回 GM 输出槽。原始输入、权重、中间结果与最终输出可以逐一对照。",
-    ],
-  },
-  ...OPTIMIZATION_LESSONS,
-] as const;
+  6: OFFLOAD_LESSON,
+} as const;
+
+export function inferenceLesson(kind: number) {
+  const lesson = INFERENCE_LESSONS[kind as keyof typeof INFERENCE_LESSONS];
+  if (!lesson) throw new RangeError(`Unknown inference lesson ${kind}`);
+  return lesson;
+}
 
 export function inferenceFrame(kind: number, progress: number) {
-  if (kind >= 4) return optimizationFrame(kind - 4, progress);
-  const count = INFERENCE_LESSONS[kind]!.stages.length;
+  if (kind === 6) return offloadFrame(progress);
+  const count = inferenceLesson(kind).stages.length;
   const p = Math.min(1, Math.max(0, Number.isFinite(progress) ? progress : 0)) * count;
   const phase = Math.min(count - 1, Math.floor(p));
   const local = p - phase;
   if (kind === 1)
     return { phase, local, travel: span(local, 0, 0.9), landed: local >= 0.9, settled: local >= 0.94 };
-  if (kind === 3)
-    return { phase, local, travel: span(local, 0.04, 0.65), landed: local >= 0.65, settled: local >= 0.82 };
   return { phase, local, travel: span(local, 0.15, 0.65), landed: local >= 0.65, settled: local >= 0.82 };
 }
 
 export function inferenceTeaching(kind: number, progress: number) {
   const f = inferenceFrame(kind, progress),
-    lesson = INFERENCE_LESSONS[kind]!;
+    lesson = inferenceLesson(kind);
   let detail: string = lesson.details[f.phase]!;
   if (kind === 0 && f.phase === 3) {
     const row = Math.min(7, Math.floor(f.local * 8));
@@ -179,12 +157,3 @@ export function pdStageStatus(progress: number) {
     recomputing: f.phase === 5 && f.local >= 0.25 && !handoff.resumed,
   };
 }
-export const CORE_X = [[1, 2]];
-export const CORE_W = [
-  [1, -1],
-  [2, -2],
-];
-export const CORE_PRODUCT = CORE_W[0]!.map((_, c) =>
-  CORE_X[0]!.reduce((s, x, k) => s + x * CORE_W[k]![c]!, 0),
-);
-export const CORE_OUTPUT = CORE_PRODUCT.map((x) => Math.max(0, x));

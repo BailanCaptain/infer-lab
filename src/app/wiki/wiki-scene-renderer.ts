@@ -1,16 +1,8 @@
 import * as T from "three";
 import {
-  COMPUTE_INPUT,
-  COMPUTE_OUTPUT,
-  COMPUTE_PRODUCTS,
-  COMPUTE_WEIGHT,
-  computePhase,
   computeWindow,
   FFN,
   formatComputeProduct,
-  matmulOutputState,
-  matmulProgress,
-  matmulTimeline,
   swigluFocus,
   swigluGateState,
   swigluTimeline,
@@ -21,7 +13,7 @@ import {
   createOrbitCamera,
   disposeThreeTree,
 } from "./scene-engine/rendererLifecycle";
-import { type LabelRect, placeSceneCellLabel, placeSceneLabel } from "./scene-label-layout";
+import { type LabelRect, placeSceneLabel } from "./scene-label-layout";
 import {
   SWIGLU_START,
   SWIGLU_STRUCTURE,
@@ -37,9 +29,7 @@ type Cell = { mesh: T.Mesh<T.BoxGeometry, T.MeshStandardMaterial>; value: number
 type Caption = {
   node: HTMLElement;
   point: T.Vector3;
-  leaderPoint: T.Vector3 | undefined;
   group?: T.Object3D;
-  attachment?: { mesh: Cell["mesh"]; side: "left" | "right" };
   face?: Cell["mesh"];
   measurement?: { text: string; viewport: number; width: number; height: number };
 };
@@ -106,17 +96,11 @@ export async function mountWikiModel(
     animations: ((p: number) => void)[] = [];
   let width = 1,
     height = 1,
-    step = -1,
+    initialized = false,
     progress = 0,
-    row = 0,
     column = 0,
-    downColumn = 0,
-    spread = false;
-  let description: HTMLElement,
-    formula: HTMLElement,
-    values: HTMLElement,
-    rowSelect: HTMLSelectElement,
-    colSelect: HTMLSelectElement;
+    downColumn = 0;
+  let description: HTMLElement, formula: HTMLElement, values: HTMLElement, colSelect: HTMLSelectElement;
   let lastReadout = "";
   const positive = new T.Color(palette.result),
     negative = new T.Color(palette.data),
@@ -147,7 +131,7 @@ export async function mountWikiModel(
     content.add(item);
     return item;
   };
-  const caption = (title: string, sub: string, point: T.Vector3, kind = "", leaderPoint?: T.Vector3) => {
+  const caption = (title: string, sub: string, point: T.Vector3, kind: string) => {
     const node = document.createElement("span"),
       strong = document.createElement("strong"),
       small = document.createElement("small");
@@ -156,7 +140,7 @@ export async function mountWikiModel(
     small.textContent = sub;
     node.append(strong, small);
     overlay.append(node);
-    captions.push({ node, point, leaderPoint });
+    captions.push({ node, point });
     return node;
   };
   const line = (points: T.Vector3[], color: string) => {
@@ -185,33 +169,13 @@ export async function mountWikiModel(
     choices.className = "wiki-compute-choices";
     const title = document.createElement("strong");
     title.className = "wiki-compute-choice-title";
-    title.textContent = step === 1 ? "追踪一个输出" : "追踪一个中间通道";
+    title.textContent = "追踪一个中间通道";
     choices.append(title);
-    if (step === 1) {
-      const select = inputLabel("token", 3, (n) => {
-        seekProgress(matmulProgress(n, column, matmulTimeline(progress).local));
-      });
-      rowSelect = select.select;
-      choices.append(select.label);
-    }
-    const select = inputLabel(step === 1 ? "输出通道" : "中间通道", step === 1 ? 4 : FFN.gate.length, (n) => {
-      if (step === 1) seekProgress(matmulProgress(row, n, matmulTimeline(progress).local));
-      else column = n;
+    const select = inputLabel("中间通道", FFN.gate.length, (n) => {
+      column = n;
     });
     colSelect = select.select;
     choices.append(select.label);
-    if (step === 1) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.textContent = "保留展开";
-      button.setAttribute("aria-pressed", "false");
-      button.addEventListener("click", () => {
-        spread = !spread;
-        button.setAttribute("aria-pressed", String(spread));
-        animate(progress);
-      });
-      choices.append(button);
-    }
     description = document.createElement("p");
     description.className = "wiki-compute-description";
     formula = document.createElement("strong");
@@ -219,179 +183,36 @@ export async function mountWikiModel(
     formula.className = "wiki-compute-formula";
     values.className = "wiki-compute-values";
     inspector.append(description, formula, values, choices);
-    if (step === 2) {
-      const stack = document.createElement("div"),
-        active = document.createElement("div"),
-        sizing = document.createElement("div");
-      stack.className = sizing.className = "wiki-scene-stable-stack";
-      sizing.setAttribute("aria-hidden", "true");
-      sizing.inert = true;
-      active.append(description, formula, values);
-      const current = { description, formula, values, column, downColumn };
-      // Measure text-only alternatives once; no extra 3D scenes or per-frame layout reads.
-      for (const p of [0.19, 0.39, 0.54, 0.74, 0.98, 1]) {
-        for (const channel of FFN.gate.keys()) {
-          const sample = document.createElement("div");
-          description = current.description.cloneNode(false) as HTMLElement;
-          formula = current.formula.cloneNode(false) as HTMLElement;
-          formula.className = "wiki-compute-subformula";
-          formula.style.cssText =
-            "display:block;font:600 var(--text-compact)/1.7 var(--font-mono);min-height:46px;overflow-wrap:anywhere;";
-          values = current.values.cloneNode(false) as HTMLElement;
-          column = channel;
-          downColumn = channel % FFN.output.length;
-          lastReadout = "";
-          updateReadout(p);
-          sample.append(description, formula, values);
-          sizing.append(sample);
-        }
+    const stack = document.createElement("div"),
+      active = document.createElement("div"),
+      sizing = document.createElement("div");
+    stack.className = sizing.className = "wiki-scene-stable-stack";
+    sizing.setAttribute("aria-hidden", "true");
+    sizing.inert = true;
+    active.append(description, formula, values);
+    const current = { description, formula, values, column, downColumn };
+    // Measure text-only alternatives once; no extra 3D scenes or per-frame layout reads.
+    for (const p of [0.19, 0.39, 0.54, 0.74, 0.98, 1]) {
+      for (const channel of FFN.gate.keys()) {
+        const sample = document.createElement("div");
+        description = current.description.cloneNode(false) as HTMLElement;
+        formula = current.formula.cloneNode(false) as HTMLElement;
+        formula.className = "wiki-compute-subformula";
+        formula.style.cssText =
+          "display:block;font:600 var(--text-compact)/1.7 var(--font-mono);min-height:46px;overflow-wrap:anywhere;";
+        values = current.values.cloneNode(false) as HTMLElement;
+        column = channel;
+        downColumn = channel % FFN.output.length;
+        lastReadout = "";
+        updateReadout(p);
+        sample.append(description, formula, values);
+        sizing.append(sample);
       }
-      ({ description, formula, values, column, downColumn } = current);
-      lastReadout = "";
-      stack.append(active, sizing);
-      inspector.prepend(stack);
     }
-  };
-  const buildMatmul = () => {
-    // X: left face (token × input). W: roof (input × output). Y: front (token × output).
-    const xpos = (j: number) => (j - 1.5) * 1.48,
-      ypos = (i: number) => (1 - i) * 1.6,
-      zpos = (k: number) => 1.75 - k * 1.75;
-    const inputs: Cell[][] = [],
-      weights: Cell[][] = [],
-      outputs: Cell[][] = [],
-      products: Cell[][][] = [];
-    for (let i = 0; i < 3; i++) {
-      inputs.push(
-        COMPUTE_INPUT[i]!.map((n, k) =>
-          cell(n, v(-4.2, ypos(i), zpos(k)), v(0.16, 1.28, 1.4), palette.norm[0]),
-        ),
-      );
-      outputs.push(
-        COMPUTE_OUTPUT[i]!.map((n, j) => {
-          const c = cell(n, v(xpos(j), ypos(i), 4.1), v(1.23, 1.28, 0.22));
-          c.mesh.userData.output = [i, j];
-          pickable.push(c.mesh);
-          return c;
-        }),
-      );
-      products.push(
-        COMPUTE_PRODUCTS[i]!.map((terms, j) =>
-          terms.map((n, k) => cell(n, v(xpos(j), ypos(i), zpos(k)), v(1.02, 1.06, 0.23))),
-        ),
-      );
-    }
-    for (let k = 0; k < 3; k++)
-      weights.push(
-        COMPUTE_WEIGHT[k]!.map((n, j) =>
-          cell(n, v(xpos(j), 3.4, zpos(k)), v(1.23, 0.15, 1.4), palette.weight),
-        ),
-      );
-    frame(v(0, 0, 0), v(5.75, 4.55, 5.1)).material.opacity = 0.22;
-    caption("输入 X", "token × 输入维", v(-4.6, -3, 0));
-    caption("共享权重 W", "输入维 × 输出维", v(0, 4.6, 0));
-    caption("输出 Y", "token × 输出维", v(0, -3, 4.1));
-    const selected = frame(v(0, 0, 0), v(1.34, 1.4, 0.7), accentWire);
-    const inputRowFrame = frame(v(-4.2, ypos(0), 0), v(0.3, 1.4, 4.95), palette.norm[0]);
-    const inputNumbers = inputs.map((rr) =>
-      rr.map((c) => caption(String(c.value), "", c.point.clone().add(v(-0.13, 0, 0)), "operand")),
-    );
-    const weightNumbers = weights.map((rr) =>
-      rr.map((c) => caption(String(c.value), "", c.point.clone().add(v(0, 0.12, 0)), "operand")),
-    );
-    const path = line([v(0, 0, -2), v(0, 0, 4)], palette.result);
-    const terms = [0, 1, 2].map((k) => {
-      const point = v(0, 0, zpos(k));
-      const label = caption("", "", point, "term");
-      const relation = line([v(0, 0, 0), v(0, 0, 0), v(0, 0, 0)], palette.result);
-      return { point, label, relation };
-    });
-    const readouts = outputs.flatMap((rr, i) =>
-      rr.map((c, j) => ({
-        label: caption(String(COMPUTE_OUTPUT[i]![j]), "", c.point.clone().add(v(0, 0, 0.16)), "number"),
-        i,
-        j,
-      })),
-    );
-    animations.push((p) => {
-      const timeline = matmulTimeline(p),
-        { phase, active: activeK, arrivals, reductions, added } = timeline,
-        reduce = spread ? 0 : reductions.reduce((a, b) => a + b, 0) / 3;
-      host.dataset.contraction = reduce.toFixed(3);
-      host.dataset.activeTerm = String(activeK);
-      host.dataset.addedTerms = String(added);
-      for (let i = 0; i < 3; i++) {
-        inputs[i]!.forEach((c, k) => {
-          c.mesh.material.color.set(i === row ? palette.norm[0] : palette.norm[1]);
-          c.mesh.material.opacity = i !== row ? 0.4 : phase === 1 && k !== activeK ? 0.6 : 1;
-          inputNumbers[i]![k]!.dataset.active = String(i === row);
-        });
-        for (let j = 0; j < 4; j++) {
-          const { active, reveal } = matmulOutputState(timeline, i, j),
-            output = outputs[i]![j]!;
-          colorCell(output, active, reveal);
-          output.mesh.material.opacity = 0.07 + 0.93 * reveal;
-          output.mesh.scale.z = 0.2 + 0.35 * reveal;
-          products[i]![j]!.forEach((c, k) => {
-            const arrival = arrivals[k]!,
-              collapse = spread ? 0 : reductions[k]!;
-            c.mesh.visible = active && arrival > 0 && collapse < 1;
-            c.mesh.position.z = T.MathUtils.lerp(c.point.z, 3.85, collapse);
-            colorCell(c, true, arrival * (1 - collapse));
-            c.mesh.scale.set(1.02 * arrival, 1.06 * arrival, 0.23 * (1 - collapse * 0.9));
-            c.mesh.material.color.lerp(tilePaper, c.value === 0 ? 0.65 : 0);
-          });
-        }
-      }
-      weights.forEach((rr, k) => {
-        rr.forEach((c, j) => {
-          c.mesh.material.color.set(j === column ? palette.weight : palette.weightSoft);
-          c.mesh.material.opacity = j !== column ? 0.4 : phase === 1 && k !== activeK ? 0.6 : 1;
-          weightNumbers[k]![j]!.dataset.active = String(j === column);
-        });
-      });
-      selected.position.set(xpos(column), ypos(row), 4.1);
-      inputRowFrame.position.y = ypos(row);
-      const pathPositions = path.geometry.getAttribute("position") as T.BufferAttribute;
-      const sourceZ = spread ? zpos(activeK) : T.MathUtils.lerp(zpos(activeK), 3.85, reductions[activeK]!);
-      pathPositions.setXYZ(0, xpos(column), ypos(row), sourceZ);
-      pathPositions.setXYZ(1, xpos(column), ypos(row), 4.1);
-      pathPositions.needsUpdate = true;
-      path.geometry.computeBoundingSphere();
-      path.visible = phase === 2 && added < 3;
-      terms.forEach(({ point, label, relation }, k) => {
-        const collapse = spread ? 0 : reductions[k]!;
-        point.set(xpos(column), ypos(row) + 0.2, T.MathUtils.lerp(zpos(k), 3.85, collapse));
-        label.querySelector("strong")!.textContent = String(COMPUTE_PRODUCTS[row]![column]![k]);
-        label.hidden = arrivals[k]! < 1 || collapse > 0.08;
-        label.dataset.active = String(k === activeK);
-        const positions = relation.geometry.getAttribute("position") as T.BufferAttribute;
-        positions.setXYZ(0, -4.2, ypos(row), zpos(k));
-        positions.setXYZ(1, xpos(column), ypos(row), zpos(k));
-        positions.setXYZ(2, xpos(column), 3.4, zpos(k));
-        positions.needsUpdate = true;
-        relation.geometry.computeBoundingSphere();
-        relation.visible = (phase === 1 && k === activeK) || (phase === 3 && spread);
-      });
-      readouts.forEach(({ label, i, j }) => {
-        const { active, reveal, value } = matmulOutputState(timeline, i, j);
-        label.hidden = reveal === 0;
-        label.querySelector("strong")!.textContent = String(value);
-        label.dataset.active = String(active);
-      });
-      host.dataset.weightColumn = String(
-        weights[0]!.findIndex(
-          (c) => c.mesh.material.color.getHexString() === new T.Color(palette.weight).getHexString(),
-        ),
-      );
-      host.dataset.lineColumn = String(Math.round(pathPositions.getX(1) / 1.48 + 1.5));
-      host.dataset.lineStart = pathPositions.getZ(0).toFixed(3);
-      host.dataset.inputRow = String(Math.round(1 - inputRowFrame.position.y / 1.6));
-      host.dataset.writtenCells = readouts
-        .filter(({ label }) => !label.hidden)
-        .map(({ i, j }) => `${i},${j}`)
-        .join(";");
-    });
+    ({ description, formula, values, column, downColumn } = current);
+    lastReadout = "";
+    stack.append(active, sizing);
+    inspector.prepend(stack);
   };
   const buildSwiGLU = () => {
     const heading = document.createElement("div");
@@ -966,125 +787,80 @@ export async function mountWikiModel(
   };
 
   const updateReadout = (readProgress = progress) => {
-    const phase = computePhase(step, readProgress),
-      timeline = matmulTimeline(readProgress),
-      swiglu = swigluTimeline(readProgress),
-      focus = step === 2 ? swigluFocus(readProgress, column, downColumn) : null,
-      downReady = step === 2 ? swigluStructureState(readProgress, "delta") : false,
-      key = `${step}/${phase}/${row}/${column}/${downColumn}/${spread}/${step === 1 ? `${timeline.active}/${timeline.made}/${timeline.added}` : `${swiglu.operation}/${focus!.calculation}/${swiglu.active}/${swiglu.made}/${swiglu.added}/${swiglu.silu === 1}/${swiglu.pair === 1}/${downReady}`}`;
+    const swiglu = swigluTimeline(readProgress),
+      phase = swiglu.phase,
+      focus = swigluFocus(readProgress, column, downColumn),
+      downReady = swigluStructureState(readProgress, "delta"),
+      key = `${phase}/${column}/${downColumn}/${swiglu.operation}/${focus.calculation}/${swiglu.active}/${swiglu.made}/${swiglu.added}/${swiglu.silu === 1}/${swiglu.pair === 1}/${downReady}`;
     if (key === lastReadout) return;
     lastReadout = key;
     colSelect.value = String(column);
-    if (step === 1) {
-      rowSelect.value = String(row);
-      const terms = COMPUTE_PRODUCTS[row]![column]!;
-      const { active, made, added } = timeline;
-      const sum = terms.slice(0, added).reduce((a, b) => a + b, 0);
-      formula.textContent =
-        phase === 3
-          ? `Y[${row}, ${column}] = ${terms.join(" + ")} = ${COMPUTE_OUTPUT[row]![column]}`
-          : phase === 2
-            ? `已累加 ${added}/3 项：${terms.slice(0, added).join(" + ") || "0"} = ${sum}`
-            : phase === 1
-              ? `第 ${active + 1} 项：${COMPUTE_INPUT[row]![active]} × ${COMPUTE_WEIGHT[active]![column]} = ${active < made ? terms[active] : "…"}`
-              : `token ${row + 1} → 输出通道 ${column + 1}`;
-      const descriptions = [
-        `输入第 ${row + 1} 行 × 权重第 ${column + 1} 列，只得到输出第 ${row + 1} 行、第 ${column + 1} 列这一格。左侧框住这一行，上方亮起这一列。`,
-        `沿深度看第 ${active + 1} 层：一项输入与一项权重在交点相乘。三层分别留下三项贡献。`,
-        "三项贡献依次汇入前方这一格。深度代表的输入维被求和消去，token 行和输出列保留下来。",
-        `输出 Y[${row}, ${column}] 写入完成。${column < 3 ? "保持输入行，接着读取下一列权重。" : row < 2 ? "这一行的四格已算完，接着切换下一行输入。" : "三行、四列的十二个结果全部得到。"}`,
-      ];
-      // Share one grid cell so every phase reserves the longest explanation's height.
-      description.replaceChildren(
-        ...descriptions.map((text, index) => {
-          const item = document.createElement("span");
-          item.textContent = text;
-          item.setAttribute("aria-hidden", String(index !== phase));
-          return item;
-        }),
-      );
+    const f = focus,
+      dot = phase === 0 || phase === 3;
+    const symbol = phase === 3 ? "Δ" : f.operation === "up" ? "u" : "g";
+    if (dot) {
+      description.textContent = `${phase === 3 ? "门控后的 h" : "同一份输入 n"}的第 k 项，与 W_${f.operation} 第 ${f.column + 1} 列的第 k 行相乘。${f.input.length} 个乘积按输入顺序排成一行，相加后只写入 ${symbol}[${f.column + 1}] 这一格。其余输出列按相同规则计算。`;
+      formula.textContent = `${f.calculation === "multiply" ? `第 ${f.active + 1} 项` : `${symbol}[${f.column + 1}]`}：${f.equation}`;
       values.replaceChildren(
-        ...terms.map((n, k) => {
+        ...f.products.map((n, k) => {
           const item = document.createElement("div"),
             name = document.createElement("span"),
             equation = document.createElement("strong");
           item.className = "wiki-compute-term-row";
-          item.dataset.active = String((phase === 1 && k === active) || (phase === 2 && k === added));
-          item.dataset.done = String(phase === 3 || (phase === 2 ? k < added : k < made));
+          item.dataset.active = String(
+            (f.calculation === "multiply" || f.calculation === "sum") && k === f.active,
+          );
+          item.dataset.done = String(k < f.added);
           name.textContent = `输入维 ${k + 1}`;
-          equation.textContent = `${COMPUTE_INPUT[row]![k]} × ${COMPUTE_WEIGHT[k]![column]} = ${k < made ? n : "·"}`;
+          equation.textContent = `${formatComputeProduct(f.input[k]!, f.weights[k]![f.column]!)} = ${k < f.made ? fmt(n) : "…"}`;
           item.append(name, equation);
           return item;
         }),
       );
+      const p = document.createElement("p");
+      p.textContent =
+        phase === 3
+          ? downReady
+            ? `down 的每一列都读取全部六个 h；四列全部写回得到 [${FFN.output.map(fmt).join(", ")}]。这里还没有加残差。`
+            : f.calculation === "complete"
+              ? `down 的每一列都读取全部六个 h；当前第 ${f.column + 1} 列已算出 Δ[${f.column + 1}] = ${fmt(f.sum)}，正写回完整结构 Δ，其余列按同样规则补齐。这里还没有加残差。`
+              : `down 的每一列都读取全部六个 h；当前正计算第 ${f.column + 1} 列（Δ 其余格待写回）。这里还没有加残差。`
+          : "两路使用同一份 n，但各自读取不同权重。完整 3D 结构始终保留，放大部分从高亮格取出，结果返回原格。";
+      values.append(p);
     } else {
-      const f = focus!,
-        dot = phase === 0 || phase === 3;
-      const symbol = phase === 3 ? "Δ" : f.operation === "up" ? "u" : "g";
-      if (dot) {
-        description.textContent = `${phase === 3 ? "门控后的 h" : "同一份输入 n"}的第 k 项，与 W_${f.operation} 第 ${f.column + 1} 列的第 k 行相乘。${f.input.length} 个乘积按输入顺序排成一行，相加后只写入 ${symbol}[${f.column + 1}] 这一格。其余输出列按相同规则计算。`;
-        formula.textContent = `${f.calculation === "multiply" ? `第 ${f.active + 1} 项` : `${symbol}[${f.column + 1}]`}：${f.equation}`;
-        values.replaceChildren(
-          ...f.products.map((n, k) => {
-            const item = document.createElement("div"),
-              name = document.createElement("span"),
-              equation = document.createElement("strong");
-            item.className = "wiki-compute-term-row";
-            item.dataset.active = String(
-              (f.calculation === "multiply" || f.calculation === "sum") && k === f.active,
-            );
-            item.dataset.done = String(k < f.added);
-            name.textContent = `输入维 ${k + 1}`;
-            equation.textContent = `${formatComputeProduct(f.input[k]!, f.weights[k]![f.column]!)} = ${k < f.made ? fmt(n) : "…"}`;
-            item.append(name, equation);
-            return item;
-          }),
-        );
-        const p = document.createElement("p");
-        p.textContent =
-          phase === 3
-            ? downReady
-              ? `down 的每一列都读取全部六个 h；四列全部写回得到 [${FFN.output.map(fmt).join(", ")}]。这里还没有加残差。`
-              : f.calculation === "complete"
-                ? `down 的每一列都读取全部六个 h；当前第 ${f.column + 1} 列已算出 Δ[${f.column + 1}] = ${fmt(f.sum)}，正写回完整结构 Δ，其余列按同样规则补齐。这里还没有加残差。`
-                : `down 的每一列都读取全部六个 h；当前正计算第 ${f.column + 1} 列（Δ 其余格待写回）。这里还没有加残差。`
-            : "两路使用同一份 n，但各自读取不同权重。完整 3D 结构始终保留，放大部分从高亮格取出，结果返回原格。";
-        values.append(p);
-      } else {
-        const j = column,
-          gate = swigluGateState(readProgress),
-          silu = gate.silu,
-          selected = gate.channels[j]!;
-        description.textContent = silu
-          ? "六个 g 各自生成 sigmoid(g)，逐格相乘得到 SiLU(g)。上排是 g，中排是乘数，下排是结果；同一列配对。sigmoid(g) 在 0 到 1 之间，压小幅度、保留正负号。"
-          : "六个通道各自相乘，没有跨通道相加。通道 1 的乘数大于 1，会放大；通道 2 的负乘数接近 0，压小并翻转。其余通道也由各自乘数独立决定。";
-        formula.textContent = `${gate.complete ? "结果" : "计算中"} ${silu ? "s" : "h"}[${j + 1}]：${formatComputeProduct(selected.before, selected.factor, 3)} ${gate.complete ? `≈ ${fmt(selected.result)}` : "= …"}`;
-        const table = document.createElement("table");
-        table.className = "wiki-swiglu-values";
-        table.setAttribute("aria-label", "门控前后逐通道对照");
-        const head = table.createTHead().insertRow();
-        ["通道", silu ? "g" : "原值 u", silu ? "sigmoid" : "乘数", "结果"].forEach((text) => {
-          const th = document.createElement("th");
-          th.textContent = text;
-          head.append(th);
+      const j = column,
+        gate = swigluGateState(readProgress),
+        silu = gate.silu,
+        selected = gate.channels[j]!;
+      description.textContent = silu
+        ? "六个 g 各自生成 sigmoid(g)，逐格相乘得到 SiLU(g)。上排是 g，中排是乘数，下排是结果；同一列配对。sigmoid(g) 在 0 到 1 之间，压小幅度、保留正负号。"
+        : "六个通道各自相乘，没有跨通道相加。通道 1 的乘数大于 1，会放大；通道 2 的负乘数接近 0，压小并翻转。其余通道也由各自乘数独立决定。";
+      formula.textContent = `${gate.complete ? "结果" : "计算中"} ${silu ? "s" : "h"}[${j + 1}]：${formatComputeProduct(selected.before, selected.factor, 3)} ${gate.complete ? `≈ ${fmt(selected.result)}` : "= …"}`;
+      const table = document.createElement("table");
+      table.className = "wiki-swiglu-values";
+      table.setAttribute("aria-label", "门控前后逐通道对照");
+      const head = table.createTHead().insertRow();
+      ["通道", silu ? "g" : "原值 u", silu ? "sigmoid" : "乘数", "结果"].forEach((text) => {
+        const th = document.createElement("th");
+        th.textContent = text;
+        head.append(th);
+      });
+      gate.channels.forEach((channel, j) => {
+        const rr = table.insertRow();
+        rr.dataset.active = String(j === column);
+        [j + 1, channel.before, channel.factor, gate.complete ? channel.result : "…"].forEach((n) => {
+          rr.insertCell().textContent = String(n);
         });
-        gate.channels.forEach((channel, j) => {
-          const rr = table.insertRow();
-          rr.dataset.active = String(j === column);
-          [j + 1, channel.before, channel.factor, gate.complete ? channel.result : "…"].forEach((n) => {
-            rr.insertCell().textContent = String(n);
-          });
-        });
-        const p = document.createElement("p");
-        p.textContent =
-          "轮廓保留门控前的深度，实体显示门控后的大小。青绿为正、紫灰为负；结果格在形变完成后显示数值。示意数逐步取两位小数。";
-        values.replaceChildren(table, p);
-      }
+      });
+      const p = document.createElement("p");
+      p.textContent =
+        "轮廓保留门控前的深度，实体显示门控后的大小。青绿为正、紫灰为负；结果格在形变完成后显示数值。示意数逐步取两位小数。";
+      values.replaceChildren(table, p);
     }
-    host.dataset.selection = `${row},${column}`;
+    host.dataset.selection = `0,${column}`;
   };
   const render = () => {
-    const header = step === 2 ? 90 : 0,
+    const header = 90,
       plotHeight = Math.max(1, height - header);
     renderer.setViewport(0, 0, width, plotHeight);
     renderer.render(scene, camera);
@@ -1092,78 +868,33 @@ export async function mountWikiModel(
       point.project(camera);
       return { x: ((point.x + 1) * width) / 2, y: header + ((1 - point.y) * plotHeight) / 2 };
     };
-    const occupied: LabelRect[] = [],
-      wires: LabelRect[] = [];
-    if (step === 2) {
-      // Reserve the actual projected tensor faces, including the outlines left during unfolding.
-      for (const item of captions) {
-        const id = item.node.dataset.structureNode as SwiNode | undefined;
-        if (!id || !item.group) continue;
-        const tensor = SWIGLU_STRUCTURE[id];
-        const halfX = tensor.values[0]!.length * 0.31;
-        const halfY = tensor.values.length * 0.31;
-        const corners = [-1, 1].flatMap((x) =>
-          [-1, 1].map((y) =>
-            project(
-              v(tensor.at[0]! + x * halfX, tensor.at[1]! + y * halfY, 0.3).applyMatrix4(
-                item.group!.matrixWorld,
-              ),
+    const occupied: LabelRect[] = [];
+    // Reserve the actual projected tensor faces, including the outlines left during unfolding.
+    for (const item of captions) {
+      const id = item.node.dataset.structureNode as SwiNode | undefined;
+      if (!id || !item.group) continue;
+      const tensor = SWIGLU_STRUCTURE[id];
+      const halfX = tensor.values[0]!.length * 0.31;
+      const halfY = tensor.values.length * 0.31;
+      const corners = [-1, 1].flatMap((x) =>
+        [-1, 1].map((y) =>
+          project(
+            v(tensor.at[0]! + x * halfX, tensor.at[1]! + y * halfY, 0.3).applyMatrix4(
+              item.group!.matrixWorld,
             ),
           ),
-        );
-        const left = Math.min(...corners.map((p) => p.x)),
-          top = Math.min(...corners.map((p) => p.y));
-        occupied.push({
-          x: left - 4,
-          y: top - 4,
-          width: Math.max(...corners.map((p) => p.x)) - left + 8,
-          height: Math.max(...corners.map((p) => p.y)) - top + 8,
-        });
-      }
-    }
-    const blocks = new Map<T.Object3D, { rect: LabelRect; corners: { x: number; y: number }[] }>();
-    if (step === 1) {
-      content.traverseVisible((object) => {
-        if (object instanceof T.Line && object.userData.labelObstacle) {
-          const positions = object.geometry.getAttribute("position");
-          for (let i = 1; i < positions.count; i++) {
-            const a = project(
-              v(0, 0, 0)
-                .fromBufferAttribute(positions, i - 1)
-                .applyMatrix4(object.matrixWorld),
-            );
-            const b = project(v(0, 0, 0).fromBufferAttribute(positions, i).applyMatrix4(object.matrixWorld));
-            wires.push({
-              x: Math.min(a.x, b.x),
-              y: Math.min(a.y, b.y),
-              width: Math.max(1, Math.abs(a.x - b.x)),
-              height: Math.max(1, Math.abs(a.y - b.y)),
-            });
-          }
-        }
-        if (!(object instanceof T.Mesh) || object.material.opacity < 0.12) return;
-        let left = Infinity,
-          right = -Infinity,
-          top = Infinity,
-          bottom = -Infinity;
-        const corners: { x: number; y: number }[] = [];
-        for (const x of [-0.5, 0.5])
-          for (const y of [-0.5, 0.5])
-            for (const z of [-0.5, 0.5]) {
-              const point = project(v(x, y, z).applyMatrix4(object.matrixWorld));
-              corners.push(point);
-              left = Math.min(left, point.x);
-              right = Math.max(right, point.x);
-              top = Math.min(top, point.y);
-              bottom = Math.max(bottom, point.y);
-            }
-        const rect = { x: left, y: top, width: right - left, height: bottom - top };
-        occupied.push(rect);
-        blocks.set(object, { rect, corners });
+        ),
+      );
+      const left = Math.min(...corners.map((p) => p.x)),
+        top = Math.min(...corners.map((p) => p.y));
+      occupied.push({
+        x: left - 4,
+        y: top - 4,
+        width: Math.max(...corners.map((p) => p.x)) - left + 8,
+        height: Math.max(...corners.map((p) => p.y)) - top + 8,
       });
     }
     const links: string[] = [];
-    leaders.style.display = step === 2 ? "" : "none";
     leaders.setAttribute("viewBox", `0 0 ${width} ${height}`);
     const bounds = { x: 10, y: header + 12, width: width - 20, height: plotHeight - 46 };
     const measure = (item: Caption) => {
@@ -1187,32 +918,18 @@ export async function mountWikiModel(
       const anchor = project(p);
       let x = anchor.x,
         y = anchor.y;
-      const structureTitle = step === 2 && Boolean(node.dataset.structureNode);
-      const placeTitle = structureTitle || (step === 1 && node.className.trim() === "wiki-compute-label");
-      if (placeTitle && !item.face && !node.hidden && node.style.visibility !== "hidden") {
+      if (node.dataset.structureNode && !item.face && !node.hidden && node.style.visibility !== "hidden") {
         const size = measure(item);
-        const block = item.attachment && blocks.get(item.attachment.mesh);
-        const placed = block
-          ? placeSceneCellLabel(block.rect, size, item.attachment!.side, occupied, bounds, wires)
-          : placeSceneLabel(
-              { x: x - size.width / 2, y: y - size.height / 2, width: size.width, height: size.height },
-              occupied,
-              bounds,
-            );
+        const placed = placeSceneLabel(
+          { x: x - size.width / 2, y: y - size.height / 2, width: size.width, height: size.height },
+          occupied,
+          bounds,
+        );
         occupied.push(placed);
         x = placed.x + placed.width / 2;
         y = placed.y + placed.height / 2;
-        let from = item.leaderPoint
-          ? project(item.leaderPoint.clone().applyMatrix4((group ?? content).matrixWorld))
-          : anchor;
-        if (block) {
-          // Start on the actual block silhouette, never draw a leader through its face.
-          const distance = (corner: { x: number; y: number }) =>
-            (corner.x - Math.max(placed.x, Math.min(corner.x, placed.x + placed.width))) ** 2 +
-            (corner.y - Math.max(placed.y, Math.min(corner.y, placed.y + placed.height))) ** 2;
-          from = block.corners.reduce((a, b) => (distance(a) < distance(b) ? a : b));
-        }
-        if ((block || item.leaderPoint || structureTitle) && Math.hypot(x - from.x, y - from.y) > 8) {
+        const from = anchor;
+        if (Math.hypot(x - from.x, y - from.y) > 8) {
           const endX = Math.max(placed.x, Math.min(from.x, placed.x + placed.width)),
             endY = Math.max(placed.y, Math.min(from.y, placed.y + placed.height));
           links.push(`M${from.x},${from.y}L${endX},${endY}`);
@@ -1227,17 +944,12 @@ export async function mountWikiModel(
   const reset = () => {
     content.rotation.z = 0;
     content.updateMatrixWorld(true);
-    const target = step === 1 ? v(-0.5, 0.4, 0.6) : v(width < 900 ? 0 : -1.4, width < 900 ? -2 : 0.7, 0);
+    const target = v(width < 900 ? 0 : -1.4, width < 900 ? -2 : 0.7, 0);
     controls.target.copy(target);
-    camera.position.copy(target).add(step === 1 ? v(-11, 8, 18) : v(0, 17, 28));
+    camera.position.copy(target).add(v(0, 17, 28));
     camera.lookAt(target);
-    const aspect = width / Math.max(1, height - (step === 2 ? 90 : 0)),
-      half =
-        step === 1
-          ? Math.max(5.8, 6.6 / aspect)
-          : width < 900
-            ? Math.max(24.4, 6.6 / aspect)
-            : Math.max(10.8, 11.7 / aspect);
+    const aspect = width / Math.max(1, height - 90),
+      half = width < 900 ? Math.max(24.4, 6.6 / aspect) : Math.max(10.8, 11.7 / aspect);
     camera.left = -half * aspect;
     camera.right = half * aspect;
     camera.top = half;
@@ -1247,15 +959,10 @@ export async function mountWikiModel(
     render();
   };
   const animate = (p: number) => {
-    if (step === 1) {
-      const next = matmulTimeline(p);
-      row = next.row;
-      column = next.column;
-    }
     progress = p;
-    if (step < 0) return;
+    if (!initialized) return;
     for (const fn of animations) fn(p);
-    host.dataset.phase = String(computePhase(step, p));
+    host.dataset.phase = String(swigluTimeline(p).phase);
     host.dataset.progress = p.toFixed(3);
     updateReadout();
     render();
@@ -1270,7 +977,7 @@ export async function mountWikiModel(
     width = nextWidth;
     height = nextHeight;
     renderer.setSize(width, height);
-    if (step >= 0) {
+    if (initialized) {
       reset();
       animate(progress);
     }
@@ -1278,7 +985,7 @@ export async function mountWikiModel(
   managed.onTheme((nextPalette) => {
     palette.paper = nextPalette.paper;
     palette.ink = nextPalette.ink;
-    if (step >= 0) animate(progress);
+    if (initialized) animate(progress);
     else render();
   });
   const raycaster = new T.Raycaster();
@@ -1291,7 +998,7 @@ export async function mountWikiModel(
   const pointerUp = (e: PointerEvent) => {
     if (Math.hypot(e.clientX - downX, e.clientY - downY) > 5) return;
     const rect = renderer.domElement.getBoundingClientRect();
-    const header = step === 2 ? 90 : 0;
+    const header = 90;
     if (e.clientY - rect.top < header) return;
     raycaster.setFromCamera(
       new T.Vector2(
@@ -1302,16 +1009,15 @@ export async function mountWikiModel(
     );
     const hit = raycaster.intersectObjects(pickable.filter((object) => object.parent?.visible !== false))[0];
     if (hit) {
-      if (step === 2 && hit.object.userData.operation) {
+      if (hit.object.userData.operation) {
         const data = hit.object.userData;
         if (data.channel !== undefined) column = data.channel;
         if (data.downColumn !== undefined) downColumn = data.downColumn;
         seekProgress(SWIGLU_START[data.operation as keyof typeof SWIGLU_START]);
         return;
       }
-      if (step === 2 && hit.object.userData.down) downColumn = hit.object.userData.output[1];
-      else [row, column] = hit.object.userData.output;
-      if (step === 1) seekProgress(matmulProgress(row, column, matmulTimeline(progress).local));
+      if (hit.object.userData.down) downColumn = hit.object.userData.output[1];
+      else column = hit.object.userData.output[1];
       animate(progress);
     }
   };
@@ -1326,21 +1032,16 @@ export async function mountWikiModel(
   });
   managed.syncSize();
   return {
-    update(next: number) {
-      if (next === step) return;
-      clear();
-      step = next;
-      controls.minPolarAngle = step === 2 ? 0.65 : 0.35;
-      controls.maxPolarAngle = step === 2 ? 1.25 : Math.PI * 0.75;
-      controls.minAzimuthAngle = step === 2 ? -0.45 : -Infinity;
-      controls.maxAzimuthAngle = step === 2 ? 0.45 : Infinity;
-      row = column = 0;
-      spread = false;
-      lastReadout = "";
-      host.dataset.step = String(step);
+    update() {
+      if (initialized) return;
+      initialized = true;
+      controls.minPolarAngle = 0.65;
+      controls.maxPolarAngle = 1.25;
+      controls.minAzimuthAngle = -0.45;
+      controls.maxAzimuthAngle = 0.45;
+      host.dataset.step = "2";
       buildInspector();
-      if (step === 1) buildMatmul();
-      else buildSwiGLU();
+      buildSwiGLU();
       reset();
       animate(progress);
     },

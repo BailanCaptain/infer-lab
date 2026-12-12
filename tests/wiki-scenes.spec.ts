@@ -417,32 +417,38 @@ test("computation explanation stays attached to the animation without horizontal
 test("chapter scenes use a readable adjacent explanation and keep their rendered results", async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 654, height: 1000 });
   for (const [pageId, id, , duration] of examples) {
+    await page.setViewportSize({ width: 654, height: 1000 });
     await page.goto(`/#/wiki/${pageId}#scene-${id}`);
     const f = page.getByTestId(`scene-${id}`);
+    await f.scrollIntoViewIfNeeded();
     await expect(f).toHaveAttribute("data-ready", "true");
     await scrub(f, duration);
     const stage = (await f.locator(".wiki-scene-canvas").boundingBox())!;
     const reading = (await f.locator(".wiki-scene-explanation").boundingBox())!;
-    if (id.startsWith("token-flow")) {
-      expect(reading.y).toBeGreaterThanOrEqual(stage.y + stage.height);
-      expect(stage.width).toBeGreaterThan(500);
-    } else {
-      expect(reading.x).toBeGreaterThanOrEqual(stage.x + stage.width - 1);
-      expect(Math.abs(reading.y - stage.y)).toBeLessThan(100);
-    }
+    expect(reading.y).toBeGreaterThanOrEqual(stage.y + stage.height);
+    expect(stage.width).toBeGreaterThan(500);
+    expect(reading.width).toBeCloseTo(stage.width, 0);
     expect(await f.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
     const sizes = await f
       .locator(
-        ".wiki-compute-label strong, .wiki-flow-label strong, .wiki-request-label strong, .wiki-hardware-label.rank strong",
+        ".wiki-compute-label strong:visible, .wiki-residual-label.title:visible, .wiki-mechanism-label.name:visible, .wiki-request-label strong:visible",
       )
       .evaluateAll((nodes) => nodes.map((n) => parseFloat(getComputedStyle(n).fontSize)));
+    expect(sizes.length).toBeGreaterThan(0);
     expect(Math.min(...sizes)).toBeGreaterThanOrEqual(12);
     if (id === "model-compute-0")
-      await expect(f.locator('[data-node="out"]')).toHaveAttribute("data-values", "0.849,1.131");
-    if (id === "model-compute-3")
-      await expect(f.locator('[data-node="out"]')).toHaveAttribute("data-values", "1.5,2.5,3.5,4.5");
+      await expect(f.locator("[data-residual-output]:visible")).toHaveText(["0.4", "0.8", "0.8", "1.6"]);
+    if (id === "model-compute-3") {
+      const outputs = [
+        [1.5, 1.5, 5, 5],
+        [3, 3, 6, 6],
+        [4.5, 4.5, 7, 7],
+        [4, 2, 8, 4],
+      ];
+      for (const [i, row] of outputs.entries())
+        await expect(f.locator(`[data-residual-output="${i}"]:visible`)).toHaveText(row.map(String));
+    }
     if (id === "token-flow") {
       await expect(f.getByTestId("request-client-text")).toContainText("</think>KV cache");
       await expect(f.locator('[data-node="cache"]')).toHaveAttribute("data-values", "R1 已归还");
@@ -455,6 +461,16 @@ test("chapter scenes use a readable adjacent explanation and keep their rendered
       await scrub(f, 105);
     }
     await f.screenshot({ path: `tools/wiki-runtime/knowledge-main-rebuild/all-scenes-${id}-654.png` });
+    await page.setViewportSize({ width: 1920, height: 1000 });
+    const wideStage = (await f.locator(".wiki-scene-canvas").boundingBox())!;
+    const wideReading = (await f.locator(".wiki-scene-explanation").boundingBox())!;
+    if (id === "model-compute-2") {
+      expect(wideReading.y).toBeGreaterThanOrEqual(wideStage.y + wideStage.height);
+      expect(wideStage.width).toBeGreaterThan(850);
+    } else {
+      expect(wideReading.x).toBeGreaterThanOrEqual(wideStage.x + wideStage.width - 1);
+      expect(Math.abs(wideReading.y - wideStage.y)).toBeLessThan(100);
+    }
   }
 });
 

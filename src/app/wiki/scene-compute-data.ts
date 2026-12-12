@@ -1,37 +1,3 @@
-export const MATMUL_INPUT = [2, 1, 3];
-export const MATMUL_WEIGHT = [
-  [1, 0, 2, 1],
-  [0, 3, 1, 2],
-  [2, 1, 0, 1],
-];
-export const MATMUL_OUTPUT = MATMUL_WEIGHT[0]!.map((_, col) =>
-  MATMUL_INPUT.reduce((sum, x, row) => sum + x * MATMUL_WEIGHT[row]![col]!, 0),
-);
-// The article rounds at each step; the spatial view and the equations share that example.
-export const SWIGLU_EXAMPLE = {
-  input: [0.85, 1.13],
-  gate: [1.98, -4.24, 0.28, 1.13],
-  up: [1.13, 1.98, -1.7, -1.41],
-  silu: [1.74, -0.06, 0.16, 0.85],
-  product: [1.97, -0.12, -0.27, -1.2],
-  down: [
-    [1, 0],
-    [1, 1],
-    [-1, 1],
-    [1, -1],
-  ],
-  output: [0.92, 0.81],
-};
-
-// Article examples; SwiGLU rounds at each step exactly as the accompanying calculation.
-export const COMPUTE_INPUT = [MATMUL_INPUT, [1, 0, 2], [0, 2, 1]];
-export const COMPUTE_WEIGHT = MATMUL_WEIGHT;
-export const COMPUTE_PRODUCTS = COMPUTE_INPUT.map((row) =>
-  MATMUL_WEIGHT[0]!.map((_, j) => row.map((x, k) => x * MATMUL_WEIGHT[k]![j]!)),
-);
-export const COMPUTE_OUTPUT = COMPUTE_PRODUCTS.map((row) =>
-  row.map((terms) => terms.reduce((a, b) => a + b, 0)),
-);
 export const GATE_WEIGHT = [
   [1, -1, -1, 0, 1, 0],
   [1, -3, 1, 1, 0, 1],
@@ -75,42 +41,11 @@ export const FFN = {
   down: ffnDown,
   output: project(ffnProduct, ffnDown),
 };
-export const SPATIAL_COMPUTE_SECONDS = 24;
 export const SWIGLU_SECONDS = 32;
 export function computeWindow(p: number, a: number, b: number) {
   const t = Math.max(0, Math.min(1, (p - a) / (b - a)));
   return t * t * (3 - 2 * t);
 }
-export function computePhase(step: number, progress: number) {
-  return step === 1 ? matmulTimeline(progress).phase : swigluTimeline(progress).phase;
-}
-
-// One contribution at a time. Geometry and the adjacent readout use the same clock.
-const matmulCellRange = (index: number) => ({
-  start: index === 0 ? 0 : 0.25 + ((index - 1) * 0.75) / 11,
-  duration: index === 0 ? 0.25 : 0.75 / 11,
-});
-export function matmulProgress(row: number, column: number, local: number) {
-  const { start, duration } = matmulCellRange(row * 4 + column);
-  // A selected completed cell must remain inside its interval, not select the next cell.
-  return start + duration * Math.min(0.999999, Math.max(0, local));
-}
-export function matmulTimeline(p: number) {
-  const index = p < 0.25 ? 0 : Math.min(11, 1 + Math.floor((p - 0.25) / (0.75 / 11) + 1e-9));
-  const { start, duration } = matmulCellRange(index);
-  const local = Math.max(0, Math.min(1, (p - start) / duration));
-  const row = Math.floor(index / 4),
-    column = index % 4;
-  const phase = [0.14, 0.58, 0.86].filter((boundary) => local >= boundary).length;
-  p = local;
-  const arrivals = [0, 1, 2].map((k) => computeWindow(p, 0.14 + k * 0.13, 0.24 + k * 0.13));
-  const reductions = [0, 1, 2].map((k) => computeWindow(p, 0.58 + k * 0.08, 0.66 + k * 0.08));
-  const made = arrivals.filter((n) => n === 1).length;
-  const added = reductions.filter((n) => n === 1).length;
-  const active = phase === 1 ? Math.min(2, Math.floor((p - 0.14) / 0.13)) : Math.min(2, added);
-  return { row, column, index, local, phase, arrivals, reductions, made, added, active };
-}
-
 export function swigluTimeline(p: number) {
   const index = [0.2, 0.4, 0.55, 0.75].filter((boundary) => p >= boundary).length;
   const start = [0, 0.2, 0.4, 0.55, 0.75][index]!;
@@ -209,14 +144,3 @@ export const SWIGLU_DOWN_SUMS = FFN.output.map((_, j) => {
   });
   return sums;
 });
-
-export function matmulOutputState(timeline: ReturnType<typeof matmulTimeline>, i: number, j: number) {
-  const active = i === timeline.row && j === timeline.column;
-  const cellIndex = i * 4 + j;
-  const complete = cellIndex < timeline.index || (cellIndex === timeline.index && timeline.added === 3);
-  const reveal = active ? timeline.added / 3 : complete ? 1 : 0;
-  const value = active
-    ? COMPUTE_PRODUCTS[i]![j]!.slice(0, timeline.added).reduce((sum, term) => sum + term, 0)
-    : COMPUTE_OUTPUT[i]![j]!;
-  return { active, reveal, value };
-}

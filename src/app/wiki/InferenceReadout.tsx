@@ -1,16 +1,14 @@
 import { Link } from "react-router";
 import { CacheReadout } from "./CacheReadout";
-import { OptimizationReadout } from "./OptimizationReadout";
+import { OffloadReadout } from "./OptimizationReadout";
 import {
   ATTENTION,
   ATTENTION_GROUPS,
   ATTENTION_OUTPUT,
   ATTENTION_TOTAL,
   attentionSum,
-  CORE_OUTPUT,
-  CORE_PRODUCT,
-  INFERENCE_LESSONS,
   inferenceFrame,
+  inferenceLesson,
   inferenceTeaching,
   numberText,
   pdStageStatus,
@@ -26,9 +24,9 @@ export function InferenceReadout({
   progress: number;
   onSeek: (progress: number) => void;
 }) {
-  if (kind >= 4) return <OptimizationReadout kind={kind - 4} progress={progress} onSeek={onSeek} />;
+  if (kind === 6) return <OffloadReadout progress={progress} onSeek={onSeek} />;
   if (kind === 1) return <CacheReadout progress={progress} onSeek={onSeek} />;
-  const lesson = INFERENCE_LESSONS[kind]!,
+  const lesson = inferenceLesson(kind),
     f = inferenceFrame(kind, progress),
     teaching = inferenceTeaching(kind, progress);
   const row = Math.min(7, Math.floor(f.local * 8));
@@ -232,42 +230,6 @@ export function InferenceReadout({
             </div>
           );
         })()}
-      {kind === 3 && (
-        <div className="wiki-inference-ledger">
-          <strong>跟踪同一行的两个通道</strong>
-          <dl>
-            <div>
-              <dt>输入 x</dt>
-              <dd>[1, 2]</dd>
-            </div>
-            <div>
-              <dt>Cube 输出</dt>
-              <dd>
-                {f.phase > 3 || (f.phase === 3 && f.local >= 0.82)
-                  ? `[${CORE_PRODUCT.join(", ")}]`
-                  : "等待乘加完成"}
-              </dd>
-            </div>
-            <div>
-              <dt>Vector 输出</dt>
-              <dd>
-                {f.phase > 6 || (f.phase === 6 && f.landed) ? `[${CORE_OUTPUT.join(", ")}]` : "等待激活完成"}
-              </dd>
-            </div>
-            <div>
-              <dt>GM 最终输出</dt>
-              <dd>{f.phase === 7 && f.landed ? "[5, 0] 已写回" : "等待写回"}</dd>
-            </div>
-          </dl>
-          <p className="wiki-inference-outcome">
-            Cube 做矩阵乘加；Vector 做逐项运算。搬运和缓冲让两者拿到正确的数据。
-          </p>
-          <p>
-            GM 是设备侧全局内存；L1、L0、UB 是片上缓冲。图中立体阵列台表示 Cube 与 Vector
-            计算单元，带数值的格阵表示数据。
-          </p>
-        </div>
-      )}
     </aside>
   );
 }

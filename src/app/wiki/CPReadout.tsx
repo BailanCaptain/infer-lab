@@ -11,9 +11,7 @@ import {
   dcpMergeFrame,
   mechanismFrame,
   pcpMotion,
-  ringMotion,
 } from "./scene-parallel-mechanisms";
-import { ringVectorOutput } from "./scene-ring-data";
 
 const n = (value: number) => String(+value.toFixed(2));
 
@@ -126,12 +124,7 @@ function CPReadoutContent({ kind, progress }: { kind: number; progress: number }
   const waiting = first.phase < (kind === 2 ? 2 : 1);
   if (waiting) {
     const frame = mechanismFrame(kind, progress);
-    const landed =
-      kind === 2
-        ? pcpMotion(progress).assign === 1
-        : kind === 4
-          ? ringMotion(progress).assign === 1
-          : frame.split === 1;
+    const landed = kind === 2 ? pcpMotion(progress).assign === 1 : frame.split === 1;
     return (
       <aside
         className="wiki-cp-readout"
@@ -178,15 +171,6 @@ function CPReadoutContent({ kind, progress }: { kind: number; progress: number }
         <span>按权重取 V</span>
         <b>累加后求平均</b>
       </div>
-      {kind === 4 && (
-        <details className="wiki-compute-reference">
-          <summary>本例的匹配权重如何算出</summary>
-          <small>
-            κ 是本例的匹配评分：块A取 ln(0.5)，块B取
-            ln(1.5)，取指数后分别得到权重0.5、1.5。Q=[2,0,0,0]、K=[κ,0,1,−1]，使 Q·K/√4=κ。
-          </small>
-        </details>
-      )}
       {kind === 3 && (
         <details className="wiki-compute-reference">
           <summary>本例的匹配权重如何算出</summary>
@@ -199,29 +183,14 @@ function CPReadoutContent({ kind, progress }: { kind: number; progress: number }
       )}
       {[0, 1].map((card) => {
         const f = cpReadFrame(kind, progress, card);
-        const exchange = kind === 4 && f.phase === 2;
-        const nextBlock = card ? "A" : "B";
         return (
           <section key={card} data-card={card}>
             <b>
               卡{card}（槽{card ? 3 : 0}）· Q{f.query}
               {kind !== 3 ? `“${CP_TOKENS[f.query]}”` : ""} → {f.block}
             </b>
-            {kind === 4 && f.phase >= 2 && (
-              <small>
-                {f.phase === 2
-                  ? `保留本轮：内容 ${n(f.total.u)}，份额 ${n(f.total.z)}`
-                  : `从上轮接着算：内容 ${n(f.prior.u)}，份额 ${n(f.prior.z)}`}
-              </small>
-            )}
             <span className="wiki-cp-read-target">
-              {exchange
-                ? ringMotion(progress).transfer === 1
-                  ? `块 ${nextBlock} 已落稳 · 下一轮接着算`
-                  : `累计留在本卡 · 等待块 ${nextBlock}`
-                : f.complete
-                  ? `已读位置 ${f.read.join("、")}`
-                  : `正在读：K${f.position} / V${f.position}`}
+              {f.complete ? `已读位置 ${f.read.join("、")}` : `正在读：K${f.position} / V${f.position}`}
             </span>
             {f.running && !f.complete && (
               <span className="wiki-cp-read-operation">
@@ -265,13 +234,8 @@ function CPReadoutContent({ kind, progress }: { kind: number; progress: number }
             <span className="wiki-cp-read-result">
               {f.output === null
                 ? "第一项尚未加入"
-                : `${kind === 3 && f.complete ? "本块上下文" : f.complete && ((kind === 4 && f.phase >= 3) || kind === 2) ? "完整上下文" : "目前读回的上下文"}：${n(f.total.u)} ÷ ${n(f.total.z)} = ${n(f.output)}`}
+                : `${kind === 3 && f.complete ? "本块上下文" : f.complete && kind === 2 ? "完整上下文" : "目前读回的上下文"}：${n(f.total.u)} ÷ ${n(f.total.z)} = ${n(f.output)}`}
             </span>
-            {kind === 4 && f.phase >= 3 && f.complete && (
-              <span>
-                整行 O{f.query} ≈ [{ringVectorOutput(f.query).map(n).join(", ")}]
-              </span>
-            )}
             {kind === 3 && f.output !== null && (
               <span>
                 局部 O 四通道：[{dcpChannels(f.output).map(n).join(", ")}]；权重总份额={n(f.total.z)}
@@ -284,9 +248,7 @@ function CPReadoutContent({ kind, progress }: { kind: number; progress: number }
       <small>
         {kind === 2
           ? "四通道正交 Q/K 算例；跟踪第0输出通道。"
-          : kind === 3
-            ? "教学取评分 ln(0.5) / ln(1.5)，指数分别为0.5 / 1.5。跟踪第0输出通道。"
-            : "矩阵保留4通道；下方贡献格和除法展开第0通道，其余通道同样加权。Q/K 的四通道评分与正文标量算例相同，输出第0通道仍为25。图中输出取一位小数。"}
+          : "教学取评分 ln(0.5) / ln(1.5)，指数分别为0.5 / 1.5。跟踪第0输出通道。"}
       </small>
       {kind !== 3 && first.complete && (
         <small>其余查询也按自己的因果范围独立计算；最后各行输出保留原位置。</small>

@@ -1,21 +1,12 @@
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
-import { ffnSpec } from "../src/app/wiki/scene-flow-graph";
+import { parseScene, SCENE_SECTIONS, sceneAnchorIds } from "../src/app/wiki/scene-ids";
 import { SCENE_LESSONS } from "../src/app/wiki/scene-lessons";
-import {
-  clipPosition,
-  expertAssignments,
-  parallelPhase,
-  parallelSeconds,
-  phaseAt,
-  phaseProgress,
-  scenePosition,
-  TP_DOWN_WEIGHT,
-} from "../src/app/wiki/scene-playback";
-import { MATMUL_OUTPUT, modelTeaching, requestTeaching } from "../src/app/wiki/scene-teaching";
-import { modelSpec } from "../src/app/wiki/wiki-data-renderer";
-import { compactComputation, type PartBlock, tokenFocus } from "../src/app/wiki/wiki-scene-layout";
+import { mechanismSeconds } from "../src/app/wiki/scene-parallel-mechanisms";
+import { clipPosition, expertAssignments, phaseAt } from "../src/app/wiki/scene-playback";
+import { requestTeaching } from "../src/app/wiki/scene-teaching";
+import { type PartBlock, tokenFocus } from "../src/app/wiki/wiki-scene-layout";
 
 const moduleAt = (file: string) =>
   import(pathToFileURL(`${process.cwd()}/experiences/glm-flow/${file}.js`).href);
@@ -23,52 +14,49 @@ const config = JSON.parse(
   readFileSync(`${process.cwd()}/public/experiences/glm-flow/reference/official-config.json`, "utf8"),
 ).text_config;
 
+describe("wiki scene entry points", () => {
+  it("keeps all active section IDs aligned with the player's lesson metadata", () => {
+    for (const id of Object.keys(SCENE_SECTIONS) as (keyof typeof SCENE_SECTIONS)[]) {
+      expect(Object.keys(SCENE_LESSONS[id].steps).map(Number)).toEqual(SCENE_SECTIONS[id]);
+      for (const section of SCENE_SECTIONS[id]) {
+        expect(parseScene(`${id}:${section}`)).toEqual({ id, section });
+        expect(sceneAnchorIds(`${id}:${section}`)).toEqual([`scene-${id}-${section}`]);
+      }
+    }
+    expect(sceneAnchorIds("token-flow")).toEqual([
+      "scene-token-flow",
+      ...[0, 1, 2, 3].map((i) => `scene-token-flow-${i}`),
+    ]);
+    expect(sceneAnchorIds("collective-communication")).toEqual(["scene-collective-communication"]);
+  });
+
+  it("rejects retired sections instead of silently loading another scene", () => {
+    for (const source of [
+      "model-compute:1",
+      "parallel-mechanism:4",
+      "parallel-strategy",
+      ...[0, 1, 2].map((n) => `parallel-strategy:${n}`),
+      ...[3, 4, 5, 7].map((n) => `inference-mechanism:${n}`),
+    ]) {
+      expect(parseScene(source)).toBeUndefined();
+      expect(sceneAnchorIds(source)).toEqual([]);
+    }
+  });
+});
+
 describe("continuous scene timeline", () => {
   it("fixed chapter clips never advance to a different concept", () => {
-    for (let mode = 0; mode < 3; mode++) {
-      const duration = parallelSeconds(mode);
-      expect(clipPosition(-1, 3, mode, true)).toEqual({ time: 0, step: mode, progress: 0 });
-      expect(clipPosition(duration / 2, 3, mode, true)).toEqual({
+    for (const mode of SCENE_SECTIONS["parallel-mechanism"]) {
+      const duration = mechanismSeconds(mode);
+      expect(clipPosition(-1, mode, duration)).toEqual({ time: 0, step: mode, progress: 0 });
+      expect(clipPosition(duration / 2, mode, duration)).toEqual({
         time: duration / 2,
         step: mode,
         progress: 0.5,
       });
       for (const time of [duration, duration + 1, duration * 2])
-        expect(clipPosition(time, 3, mode, true)).toEqual({ time: duration, step: mode, progress: 1 });
+        expect(clipPosition(time, mode, duration)).toEqual({ time: duration, step: mode, progress: 1 });
     }
-  });
-  it("native computation clips can spend 24 seconds on their own calculation", () => {
-    expect(clipPosition(12, 4, 1, false, 24)).toEqual({ time: 12, step: 1, progress: 0.5 });
-    expect(clipPosition(99, 4, 2, false, 24)).toEqual({ time: 24, step: 2, progress: 1 });
-  });
-  it("introduces the input before splitting and preserves communication time", () => {
-    expect(parallelPhase(0.05).phase).toBe(0);
-    expect(parallelPhase(0.25).phase).toBe(1);
-    expect(parallelPhase(0.4).phase).toBe(2);
-    expect(parallelPhase(0.6).phase).toBe(3);
-    expect(parallelPhase(0.8).phase).toBe(4);
-    expect(parallelPhase(1)).toEqual({ phase: 5, local: 1 });
-  });
-  it("SwiGLU has two branches, limiting, gating and an output projection", () => {
-    const f = ffnSpec("4096", "2048");
-    expect(f.edges.filter((e) => e.from === "input").map((e) => e.to)).toEqual(["gate", "up"]);
-    expect(f.edges.filter((e) => e.to === "multiply").map((e) => e.from)).toEqual(["silu", "clamp"]);
-    expect(f.nodes.filter((n) => n.kind === "weight").map((n) => n.id)).toEqual(["gate", "up", "down"]);
-    const writeback = modelSpec(3);
-    for (const [from, to] of [
-      ["streams", "comb"],
-      ["delta", "post"],
-      ["mixed", "add"],
-      ["distributed", "add"],
-    ])
-      expect(writeback.edges.some((e) => e.from === from && e.to === to)).toBe(true);
-  });
-  it("the small matrix example produces four actual dot products", () => {
-    expect(MATMUL_OUTPUT).toEqual([8, 6, 5, 7]);
-    expect(modelTeaching(1, 0).tensors[2]!.rows).toEqual([["?", "?", "?", "?"]]);
-    expect(modelTeaching(1, 0.24).tensors[2]!.rows).toEqual([["8", "?", "?", "?"]]);
-    expect(modelTeaching(1, 1).tensors[2]!.rows).toEqual([["8", "6", "5", "7"]]);
-    expect(modelTeaching(2, 0.5).operators).toEqual(["⊙", "="]);
   });
   it("R1 distinguishes scheduling bookkeeping, verified output and unverified candidates", () => {
     expect(requestTeaching(0, 1).tensors[2]!.rows).toEqual([["4", "4"]]);
@@ -76,12 +64,9 @@ describe("continuous scene timeline", () => {
     expect(requestTeaching(2, 0.6).tensors[1]!.rows).toEqual([["4", "5"]]);
     expect(requestTeaching(2, 1).tensors[1]!.rows).toEqual([["4", "5", "6", "7"]]);
   });
-  it("scrubs across steps, holds the final result, and clamps invalid input", () => {
-    expect(scenePosition(12, 4)).toEqual({ time: 12, step: 1, progress: 0 });
-    expect(scenePosition(99, 4)).toEqual({ time: 48, step: 3, progress: 1 });
-    expect(scenePosition(Number.NaN, 4)).toEqual({ time: 0, step: 0, progress: 0 });
+  it("clamps negative and invalid playhead positions", () => {
+    expect(clipPosition(Number.NaN, 2, 32)).toEqual({ time: 0, step: 2, progress: 0 });
     expect(phaseAt(1)).toBe(3);
-    expect(phaseProgress(1)).toBe(1);
   });
   it("eight unique selected experts occupy six valid owner cards, including the source", () => {
     for (let source = 0; source < 16; source++) {
@@ -98,15 +83,7 @@ describe("continuous scene timeline", () => {
 });
 
 describe("wiki scenes use the published master's tensors", () => {
-  it("the displayed down-weight shards reconstruct the official dense projection", () => {
-    expect(TP_DOWN_WEIGHT.input).toBe(config.intermediate_size);
-    expect(TP_DOWN_WEIGHT.output).toBe(config.hidden_size);
-    const shardElements = (TP_DOWN_WEIGHT.input / TP_DOWN_WEIGHT.shards) * TP_DOWN_WEIGHT.output;
-    expect(shardElements * TP_DOWN_WEIGHT.shards).toBe(config.intermediate_size * config.hidden_size);
-    expect(shardElements / 1024 ** 2).toBe(6);
-    expect((3 * config.moe_intermediate_size * config.hidden_size) / 1024 ** 2).toBe(24);
-  });
-  it("every referenced tensor exists and local views retain its dimensions", async () => {
+  it("every referenced tensor exists", async () => {
     const [truth, model, flow, full] = await Promise.all([
       moduleAt("truth-spec"),
       moduleAt("model-spec"),
@@ -119,23 +96,10 @@ describe("wiki scenes use the published master's tensors", () => {
           ? flow.layoutFlow(truth.layerSpec(config, 6, 0))
           : full.layoutModel(model.modelSpec(config, 6));
       const blocks: PartBlock[] = layout.blocks.map(flow.toWorld);
-      SCENE_LESSONS[kind].steps.forEach((step, index) => {
+      for (const step of Object.values(SCENE_LESSONS[kind].steps)) {
         const selected = blocks.filter((b) => step.blocks.includes(b.id));
         expect(selected.map((b) => b.id).sort()).toEqual([...step.blocks].sort());
-        if (kind !== "model-compute") return;
-        const compact = compactComputation(selected, index);
-        if (!compact) return;
-        for (const moved of compact.blocks) {
-          const original = selected.find((b) => b.id === moved.id)!;
-          expect(moved.x1 - moved.x0).toBeCloseTo(original.x1 - original.x0);
-          expect(moved.y1 - moved.y0).toBeCloseTo(original.y1 - original.y0);
-          expect(moved.div).toEqual(original.div);
-        }
-        if (index === 1) {
-          for (const result of ["Q", "K", "V"])
-            expect(compact.arrows.some((a) => a.from === "x_attn" && a.to === result)).toBe(true);
-        }
-      });
+      }
     }
   });
 

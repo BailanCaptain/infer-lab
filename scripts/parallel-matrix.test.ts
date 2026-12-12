@@ -12,14 +12,6 @@ import {
   ppActivations,
   ppWriteProgress,
 } from "../src/app/wiki/scene-parallel-mechanisms";
-import {
-  RING_K,
-  RING_Q_VECTOR,
-  RING_V,
-  ringKeyVector,
-  ringValueVector,
-  ringVectorOutput,
-} from "../src/app/wiki/scene-ring-data";
 
 it("DCP retains four channels and agrees with the chapter's local and merged results", () => {
   expect(DCP_QUERY).toHaveLength(4);
@@ -70,31 +62,6 @@ it("PP's static diagram shows all matrix values and matches each 3D stage", () =
   );
 });
 
-describe("Ring retains full vectors without changing the chapter's scalar result", () => {
-  it("uses four-channel QK / sqrt(d) and retains every channel through masked attention", () => {
-    expect(RING_Q_VECTOR).toHaveLength(4);
-    for (let p = 0; p < 8; p++) {
-      const key = ringKeyVector(p);
-      expect(key).toHaveLength(4);
-      const score = RING_Q_VECTOR.reduce((s, q, d) => s + q * key[d]!, 0) / Math.sqrt(4);
-      expect(score).toBeCloseTo(RING_K[p]!, 12);
-      expect(ringValueVector(p)).toHaveLength(4);
-      expect(ringValueVector(p)[0]).toBe(RING_V[p]);
-    }
-    for (let q = 0; q < 8; q++) {
-      const output = ringVectorOutput(q);
-      for (let d = 0; d < 4; d++) {
-        const weights = RING_K.slice(0, q + 1).map(Math.exp);
-        const expected =
-          weights.reduce((sum, w, p) => sum + w * ringValueVector(p)[d]!, 0) /
-          weights.reduce((a, b) => a + b, 0);
-        expect(output[d]).toBeCloseTo(expected, 12);
-      }
-    }
-    expect(ringVectorOutput(7)).toEqual([25, 12.5, 29, 15]);
-  });
-});
-
 describe("PP carries the whole activation matrix", () => {
   it("preserves token rows and hidden channels through all four stages", () => {
     const input = ppActivations(0);
@@ -130,7 +97,7 @@ describe("PP carries the whole activation matrix", () => {
     expect(levels(0).every((x) => x === 0)).toBe(true);
   });
   it("unfolds the input while the opening runs, without a four-second frozen frame", () => {
-    for (const kind of [0, 2, 4]) {
+    for (const kind of [0, 2]) {
       const f = mechanismFrame(kind, 0.8 / mechanismSeconds(kind));
       expect(f.reveal).toBeGreaterThan(0);
       expect(f.reveal).toBeLessThan(1);

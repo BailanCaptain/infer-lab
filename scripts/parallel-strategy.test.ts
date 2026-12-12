@@ -1,6 +1,6 @@
+/// <reference lib="dom" />
 import { Vector3 } from "three";
 import { describe, expect, it } from "vitest";
-import { dpRequestFrame } from "../src/app/wiki/scene-hardware-story";
 import {
   cpReadFrame,
   mechanismChapters,
@@ -34,8 +34,6 @@ import {
   tpMotion,
   tpWeightSlice,
 } from "../src/app/wiki/scene-parallel-strategy";
-import { DATA_PARALLEL_SECONDS } from "../src/app/wiki/scene-playback";
-import { dpReplyState } from "../src/app/wiki/scene-request-matrix";
 import { epTransferPath } from "../src/app/wiki/wiki-parallel-strategy-renderer";
 
 describe("TP / DP / EP scenes share the PP timeline and keep hand-checkable arithmetic", () => {
@@ -97,21 +95,6 @@ describe("TP / DP / EP scenes share the PP timeline and keep hand-checkable arit
     // Reveal → copy → cut → land: no half-second window with a frozen picture.
     for (let t = 0; dpMotion(t / seconds).land < 1; t += 0.1)
       expect(state(t + 0.5), `frozen at ${t.toFixed(1)}s`).not.toBe(state(t));
-  });
-
-  it("DP (parallel-strategy page): the last step shows the computed result, reached without a frozen stretch", () => {
-    const at = (t: number) => {
-      const f = dpRequestFrame(t / DATA_PARALLEL_SECONDS);
-      return [0, 1].map((owner) => dpReplyState(f.stage, f.local, owner));
-    };
-    // Still the orange input right before the reply step; fully the result, delivered, at the end.
-    for (const s of at(0.84 * DATA_PARALLEL_SECONDS)) expect(s.result).toBe(0);
-    at(DATA_PARALLEL_SECONDS).forEach((s) => {
-      expect(s.result).toBe(1);
-      expect(s.deliver).toBe(1);
-    });
-    for (let t = 0.85 * DATA_PARALLEL_SECONDS; t + 0.5 <= DATA_PARALLEL_SECONDS; t += 0.1)
-      expect(JSON.stringify(at(t + 0.5)), `frozen at ${t.toFixed(1)}s`).not.toBe(JSON.stringify(at(t)));
   });
 
   it("EP: top-8 weights are normalized then scaled by 2.5; experts sit on card ⌊e/18⌋", () => {

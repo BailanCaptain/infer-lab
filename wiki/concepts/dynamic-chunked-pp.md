@@ -34,7 +34,7 @@ sources:
   - 'vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L1478-L1515'
   - 'vllm-ascend@c09d3e20:vllm_ascend/platform.py#L1075-L1085'
   - 'vllm-ascend@c09d3e20:vllm_ascend/platform.py#L1386-L1407'
-  - 'vllm-ascend@c09d3e20:vllm_ascend/core/profiling_chunk_predictor.py#L81-L205'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/core/profiling_chunk_predictor.py#L39-L205'
   - 'vllm-ascend@c09d3e20:vllm_ascend/core/profiling_chunk_predictor.py#L206-L466'
   - 'vllm-ascend@c09d3e20:vllm_ascend/core/scheduler_profiling_chunk.py#L133-L1038'
   - 'vllm-ascend@c09d3e20:vllm_ascend/patch/platform/patch_profiling_chunk.py#L53-L210'
@@ -155,7 +155,12 @@ file: dynamic-chunked-pp-specimen-budget
 ### 开机试跑与在线校准
 
 1. **开机冷启动试跑（1 热身 + 64 档块长）**：引擎就绪、接流量之前，调度器从 `base` 往下均匀取 `64` 种块长（外加 1 次热身丢弃），以单条从零开始、逐算子 eager（不走图回放）方式真实跑一遍 prefill 并计时，耗时通常达几十秒（属正常冷启动）。各 PP 段用预分配的空中间张量各自试跑，执行器支持 `unique_reply_rank`（指定回报卡号）时取最后一段首张卡的计时（不是含段间交接的端到端时间）。若有效点少于 `8` 个，只打告警并静默退回普通固定切块。
-2. **在线校准**：默认 `need_timing=true`，每步执行前后在卡上同步计时。用三次整批零历史样本确定目标耗时 $\tau$。从第 5 个样本起，非负最小二乘（NNLS）按 $T = a\sum C(C + H) + b\sum C + cN$ 拟合，$C$ 是本块长度，$H$ 是已有历史，$N$ 是本批请求数。默认 `max_fit_chunk=30`。只有确定目标时间和历史拟合都完成，后续回调才会通知 Worker 关闭同步计时，不能以样本序号单独判断。
+2. **在线校准**。默认 `need_timing=true`，每步执行前后都要在卡上同步计时。同一批计时数据可以派上两个用场。
+
+   - **确定目标耗时**。如果整批请求都从零开始，就用本批实测耗时更新 $\tau$。收齐三批后，以第三批的耗时为准。
+   - **拟合带历史的曲线**。每个有效批次贡献一个样本。从第 5 个样本起，预测器用非负最小二乘法（NNLS）拟合 $T = a\sum C(C + H) + b\sum C + cN$。$C$ 是本块长度，$H$ 是已有历史，$N$ 是本批请求数。首次拟合成功后，就可以用这条曲线预测块长。
+
+默认 `max_fit_chunk=30`，第 30 个样本仍参与拟合。收到**第 31 个有效样本**时，预测器停止拟合，将 `history_fitted` 置为真。后续回调检查到目标耗时也已确定，才会通过下一次调度通知 Worker 关闭同步计时。如果零历史的批次还没凑够三次，即使已有 31 个样本，计时也会继续。
 
 ### 一步里两条请求会平分目标时间吗
 
@@ -163,7 +168,16 @@ file: dynamic-chunked-pp-specimen-budget
 
 沿用开机二次曲线示意，$a=1$，其余系数为零，$\tau=10{,}000$。暂不考虑最小块长和对齐。请求 A 已有 300 个位置，理想块长约为 16；请求 B 已有 100 个位置，代入相同的目标值，得到 $\sqrt{100^2+10{,}000}-100\approx41.42$。A 的 16 个位置对应增量 $316^2-300^2=9{,}856$，调度器不会把两者之差 144 当作 B 的目标时间。
 
-预测失败时，在线校准期按原有 token 上限继续。校准结束且目标已设置时，会告警并退回固定块。源码还保留了时间值与目标不同才执行的 `break`，在上述路径中调度循环没有逐请求扣减目标时间。
+### 预测不出块长时看哪条日志？
+
+两条曲线都要解一元二次方程。二次项系数为零、判别式小于零，或算出的根不大于零时，预测器都返回 `None`。此时调度器先检查是否还在同步计时。
+
+| 预测失败时的条件 | 日志关键字 | 本次怎样排 |
+| --- | --- | --- |
+| `need_timing=true` | `Online calibration stage` | 沿用本步原有的 token 上限，继续采集样本 |
+| `need_timing=false` 且本步传入的时间等于目标耗时 | `Profiling Failed`（只告警一次） | 退回固定块，仍受剩余 token 数限制 |
+
+关闭计时后，只有传入的时间与目标耗时不同，预测失败才会触发 `break`，停止本轮循环。上面的 A、B 都用同一个已设定的目标耗时，A 的耗时不会让 B 触发这个分支。
 
 ### 换掉的是整个调度器与版本生命周期
 
@@ -184,7 +198,7 @@ file: dynamic-chunked-pp-specimen-budget
 | **`PP == 1` 或未开 chunked prefill** | `pipeline_parallel_size <= 1` 时配置层直接拦截；chunked prefill 为文档硬前提 | `PP == 1` 启动抛 `ValueError`；单段部署无需也不支持 CPP |
 | **与其他调度器冲突或静默覆盖** | 与 `enable_balance_scheduling`、`DyntraLB`（动态流量负载均衡调度）互斥；与 `BatchJobAware`（批作业感知调度）或 `SLO_limits_for_dynamic_batch`（按服务等级目标限流）同开存在后写覆盖 | 互斥项抛 `ValueError`；`BatchJobAware` 在后静默覆盖 `scheduler_cls`，勿混开 |
 | **第一代运行器 MRV1 开启异步调度失败** | `v0.30.0` 仅支持二代运行器 MRV2 搭配 `ProfilingChunkAsyncScheduler`，拒绝 MRV1 + async | 启动阶段校验报错；需异步调度时切至 MRV2 |
-| **在线校准未走完直接压测** | `need_timing` 默认 `true`，前 `30` 个样本每步做两次设备同步计时 | 未完成校准或长期留同步计时会严重拉低吞吐；上线前先灌真实流量走完校准，或验证后关闭 `need_timing` |
+| **在线校准未走完直接压测** | `need_timing` 默认 `true`，关闭前每步做两次设备同步 | 同步会拉低吞吐。先用真实流量完成校准，确认 Worker 已停止计时再压测，或验证后关闭 `need_timing` |
 | **`base` 过小退回等长切块** | `--max-num-batched-tokens` 接近 `min_chunk`（默认 `4096`） | 后续分块正根迅速触底被 `min_chunk` 顶住，失去动态拉平效果；长文场景按 2–4 倍固定块调大 `base` |
 | **升级至 `v0.32.0rc` / `v0.34.0+` 破坏性变更** | `v0.32.0rc` 触发 RFC #21304 弃用告警；`v0.34.0` 与 `main` 彻底删除 `profiling_chunk_config` | 升级 `v0.34.0+` 前务必从 `additional_config` 删除该键，避免严格配置校验启动失败 |
 
@@ -192,7 +206,7 @@ file: dynamic-chunked-pp-specimen-budget
 
 ### 怎么开与开销边界
 
-在 `v0.30.0` 中通过 `--additional-config '{"scheduler_config": {"profiling_chunk_config": {"enabled": true, "smooth_factor": 1.0, "min_chunk": 4096, "max_fit_chunk": 30}}}'` 开启，并配合 `--pipeline-parallel-size > 1` 与 `--enable-chunked-prefill`[S1][C3]。冷启动额外付出 `1 + 64` 次前向试跑，在线校准期每步付出两次设备同步直到拟合和目标时间都就绪并通知关闭计时[S1][C8][C9]。
+在 `v0.30.0` 中通过 `--additional-config '{"scheduler_config": {"profiling_chunk_config": {"enabled": true, "smooth_factor": 1.0, "min_chunk": 4096, "max_fit_chunk": 30}}}'` 开启，并配合 `--pipeline-parallel-size > 1` 与 `--enable-chunked-prefill`[S1][C3]。冷启动额外付出 `1 + 64` 次前向试跑[S1][C8]。在线校准期间每步做两次设备同步，直到 Worker 收到 `disable_profiling_timing` 标记[C6][C9]。
 
 ### 源码位置
 

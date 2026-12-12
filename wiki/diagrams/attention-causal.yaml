@@ -1,5 +1,5 @@
 mode: native-svg
 id: attention-causal
 caption: >-
-  causal mask（因果掩码）的可见范围与 KV cache 复用（数为示意）：左侧 Prefill 整段送入位置 0–2（T=3, S=3），未来位置在 softmax 前置为 -∞ 使权重归 0（如 q₁ 行由违规偷看 k₂ 16% 变为 [0.50, 0.50, 0]）；右侧 Decode 生成新位置 3（T=1, S=4），只新算 q₃ 与 k₃、v₃，前 3 列的 K、V 直接从 KV cache 读出。
+  Prefill 遮住右上角的未来位置。即使 k₂ 得分最高，q₁ 分给它的权重仍是 0。Decode 直接复用前三个位置的 KV cache。
 size: [900, 470]

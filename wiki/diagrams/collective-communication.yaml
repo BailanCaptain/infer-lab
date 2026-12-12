@@ -1,11 +1,11 @@
 layout: figure
 id: collective-communication
-caption: 两张卡各算出一份部分和，交换后都拿到对应位置之和。中间一格每列是一张收数据的卡：每块上方是两张卡同一位置的数，紫色箭头是从对方卡送来的，灰色虚线是本卡自己的那块，不用发。
+caption: 两张卡分别持有 [1, 2] 和 [10, 20]。中间沿紫色箭头看 All-Reduce 怎样按位置求和，灰色虚线表示本卡的数据。下方对照两种操作，每张卡求和后得到 2 个数，直接拼接则得到 4 个数。
 size: [600, 504]
 frames:
   - { label: 发之前：两张卡各有一份部分和, at: [8, 30], size: [584, 90] }
-  - { label: 交换：各把两块发给对方，对方加进同位置, at: [8, 158], size: [584, 210] }
-  - { label: '发之后：两张卡都是 [11, 22]', at: [8, 406], size: [584, 90] }
+  - { label: All-Reduce 求和时，每张卡把对方发来的数加到对应位置, at: [8, 158], size: [584, 210] }
+  - { label: 用最上方的两份输入分别做一次通信，每张卡会拿到什么？, at: [8, 406], size: [584, 90] }
 grids:
   # 发之前
   - { at: [60, 52], rows: 1, cols: 2, cell: [100, 30], tone: token, style: faded, label: 卡 0,
@@ -26,11 +26,11 @@ grids:
       colLabels: [卡 0, 卡 1], cells: [{ at: [0, 0], text: '2' }, { at: [0, 1], text: '20' }] }
   - { at: [340, 300], rows: 1, cols: 2, cell: [100, 30], tone: token, style: solid, label: 卡 1,
       cells: [{ at: [0, 0], text: '11' }, { at: [0, 1], text: '22' }] }
-  # 发之后
-  - { at: [60, 428], rows: 1, cols: 2, cell: [100, 30], tone: token, style: solid, label: 卡 0,
+  # 同一输入下的两种结果
+  - { at: [70, 428], rows: 1, cols: 2, cell: [60, 30], tone: token, style: solid, label: All-Reduce · 按位求和,
       cells: [{ at: [0, 0], text: '11' }, { at: [0, 1], text: '22' }] }
-  - { at: [340, 428], rows: 1, cols: 2, cell: [100, 30], tone: token, style: solid, label: 卡 1,
-      cells: [{ at: [0, 0], text: '11' }, { at: [0, 1], text: '22' }] }
+  - { at: [290, 428], rows: 1, cols: 4, cell: [60, 30], tone: comm, style: faded, label: All-Gather · 按卡号拼接,
+      cells: [{ at: [0, 0], text: '1' }, { at: [0, 1], text: '2' }, { at: [0, 2], text: '10' }, { at: [0, 3], text: '20' }] }
 links:
   # 卡 0 第 0 块：自己的 1 加上卡 1 送来的 10
   - { from: [89, 218], to: [110, 272], curve: [[89, 245], [110, 245]], tone: control, dashed: true, ends: none }

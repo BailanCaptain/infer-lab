@@ -5,16 +5,10 @@
     <marker id="cppc-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
       <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#087f73"/>
     </marker>
-    <marker id="cppc-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
-      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#c78300"/>
-    </marker>
-    <marker id="cppc-red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
-      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#b54237"/>
-    </marker>
   </defs>
 
   <!-- SECTION 1: Calibration Lifecycle -->
-  <text x="16" y="26" font-size="16" font-weight="700" fill="#17211f">一、预测曲线从哪来：开机试跑 → 在线校准 → 自动关闭同步计时</text>
+  <text x="16" y="26" font-size="16" font-weight="700" fill="#17211f">一、开机试跑后，在线校准的两项工作都完成才停计时（v0.30.0 默认设置）</text>
   <line x1="14" y1="36" x2="886" y2="36" stroke="#b8bcb5" stroke-width="1.4"/>
 
   <g stroke-width="1.5">
@@ -24,31 +18,31 @@
     <rect x="688" y="50" width="196" height="106" rx="8" fill="#ddf4ef" stroke="#087f73"/>
   </g>
   <path d="M 210 103 L 230 103" fill="none" stroke="#087f73" stroke-width="2" marker-end="url(#cppc-teal)"/>
-  <path d="M 430 103 L 450 103" fill="none" stroke="#c78300" stroke-width="2" marker-end="url(#cppc-amber)"/>
+  <path d="M437 103H449 M443 97V109" stroke="#66716d" stroke-width="2"/>
   <path d="M 662 103 L 682 103" fill="none" stroke="#087f73" stroke-width="2" marker-end="url(#cppc-teal)"/>
 
   <g font-size="14.5" font-weight="700" text-anchor="middle">
     <text x="113" y="75" fill="#3a4f93">① 开机试跑（冷启动）</text>
-    <text x="333" y="75" fill="#936300">② 在线定目标 τ</text>
-    <text x="559" y="75" fill="#7a3a6a">③ 拟合带历史曲线</text>
-    <text x="786" y="75" fill="#065f56">④ 稳定运行期</text>
+    <text x="333" y="75" fill="#936300">②a 确定目标耗时 τ</text>
+    <text x="559" y="75" fill="#7a3a6a">②b 拟合带历史的曲线</text>
+    <text x="786" y="75" fill="#065f56">③ 关闭同步计时</text>
   </g>
   <g font-size="13.5" fill="#4d5652" text-anchor="middle">
     <text x="113" y="100">1 次热身 + 64 档块长</text>
     <text x="113" y="122">各段独立空输入试算</text>
     <text x="113" y="144" font-weight="700" fill="#8f3229">&lt;8 有效点 → 退固定块</text>
 
-    <text x="333" y="100">同步计时 need_timing</text>
-    <text x="333" y="122">首块不截、每步同步计时</text>
-    <text x="333" y="144" font-weight="700" fill="#936300">攒满 3 次零历史定 τ</text>
+    <text x="333" y="100">整批请求都从零开始</text>
+    <text x="333" y="122">用本批耗时更新 τ</text>
+    <text x="333" y="144" font-weight="700" fill="#936300">第 3 批确定 τ</text>
 
-    <text x="559" y="100">第 5..30 点持续重拟</text>
-    <text x="559" y="122">v0.30.0 改非负最小二乘</text>
-    <text x="559" y="144" font-weight="700" fill="#7a3a6a">等待拟合与定目标均完成</text>
+    <text x="559" y="100">第 5 至 30 个有效样本</text>
+    <text x="559" y="122">每次用非负最小二乘拟合</text>
+    <text x="559" y="144" font-weight="700" fill="#7a3a6a">第 31 个标记拟合结束</text>
 
-    <text x="786" y="100">通知 worker 停同步计时</text>
-    <text x="786" y="122">消除步前后双同步开销</text>
-    <text x="786" y="144" font-weight="700" fill="#065f56">全面进入动态截块</text>
+    <text x="786" y="100">后续回调确认两项完成</text>
+    <text x="786" y="122">下次调度通知 Worker</text>
+    <text x="786" y="144" font-weight="700" fill="#065f56">省去每步两次同步</text>
   </g>
 
   <text x="16" y="191" font-size="16" font-weight="700" fill="#17211f">二、同一步的两条请求共用目标耗时 τ，分别预测块长</text>

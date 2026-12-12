@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 470" width="900" height="470" role="img" aria-label="因果掩码可见范围对比：左侧 Prefill 3x3 下三角权重矩阵遮蔽未来位置，右侧 Decode 单行 q3 读取前 3 列 KV cache 并新算第 4 列" font-family="var(--font-sans)">
-<title>因果掩码（Causal Mask）：Prefill 下三角屏蔽未来与 Decode 读取历史 KV Cache</title>
+<title>Prefill 遮住右上角的未来位置。即使 k₂ 得分最高，q₁ 分给它的权重仍是 0。Decode 直接复用前三个位置的 KV cache。</title>
 <desc>左图展示整段送入位置 0–2（T=3, S=3）的 3×3 注意力表，右上未来位置置 -∞ 后权重为 0；右图展示生成位置 3（T=1, S=4）只算 q3、k3、v3，k0–k2 与 v0–v2 从 KV cache 读出。</desc>
 <defs>
   <marker id="ac-indigo" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
@@ -67,9 +67,18 @@
 
 <!-- Row q1 Worked Contrast Box -->
 <rect x="30" y="324" width="396" height="78" rx="7" fill="#ffffff" stroke="#d8d8cf" stroke-width="1.2"/>
-<text x="44" y="345" font-size="12" font-weight="700" fill="#17211f">以 q₁ 行为例（缩放后原始分 [0.5, 0.5, -0.5]）：</text>
-<text x="44" y="368" font-size="12" fill="#b54237">• 不遮（违规）：[0.42, 0.42, 0.16] → 偷看未来位置 2 达 16%</text>
-<text x="44" y="390" font-size="12" fill="#065f56">• 因果掩码：[0.5, 0.5, -∞] → 权重 [0.50, 0.50, 0]（平分历史）</text>
+<g font-size="13" text-anchor="middle" fill="#17211f">
+  <text x="124" y="344" font-weight="700">q₁ 行的缩放分数</text>
+  <text x="260" y="344" font-weight="700">不遮时 k₂ 权重</text>
+  <text x="370" y="344" font-weight="700">遮住后</text>
+  <path d="M44 352 H412" stroke="#d8d8cf"/>
+  <text x="124" y="370">[0.5, 0.5, −0.5]</text>
+  <text x="124" y="391">[0.5, 0.5, 3]</text>
+  <text x="260" y="370">约 16%</text>
+  <text x="260" y="391" fill="#b54237" font-weight="700">约 86%</text>
+  <text x="370" y="370" fill="#065f56" font-weight="700">0</text>
+  <text x="370" y="391" fill="#065f56" font-weight="700">0</text>
+</g>
 
 <!-- Right Panel: Decode T=1, S=4 -->
 <rect x="456" y="46" width="428" height="368" rx="10" fill="#fbfaf6" stroke="#4c65b6" stroke-width="1.4"/>
@@ -107,7 +116,7 @@
 <text x="816" y="199" text-anchor="middle" font-family="var(--font-mono)" font-size="12" font-weight="700" fill="#065f56">k₃, v₃</text>
 
 <!-- KV Cache Reuse Arrow & Explanation Box (zero crossing with q3) -->
-<line x1="440" y1="265" x2="480" y2="265" stroke="#4c65b6" stroke-width="1.8" stroke-dasharray="5 3" marker-end="url(#ac-indigo)"/>
+<line x1="440" y1="265" x2="468" y2="265" stroke="#4c65b6" stroke-width="1.8" stroke-dasharray="5 3" marker-end="url(#ac-indigo)"/>
 
 <rect x="470" y="228" width="400" height="174" rx="8" fill="#ffffff" stroke="#d8d8cf" stroke-width="1.2"/>
 <rect x="484" y="242" width="372" height="46" rx="6" fill="#e8edff" stroke="#4c65b6" stroke-width="1.2"/>

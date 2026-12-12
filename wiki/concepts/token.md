@@ -160,7 +160,17 @@ $$N_{\text{tok}} = N_{\text{byte}} - M_{\text{char}} - M_{\text{word}} = 24 - 16
 
 ## 聊天消息：先套模板，再分词
 
-调用 `/v1/chat/completions` 时，多轮消息先经配套 Jinja 脚本 **`chat_template`** 拼成带角色边界符的格式化文本，再编码为 token 编号。以 `Qwen3-8B`（`vocab_size = 151936`、`bos_token_id = 151643`、`eos_token_id = 151645`）的 ChatML 模板为例：每条消息以 `<|im_start|>角色\n` 开头、`<|im_end|>\n`（`151645`）收尾；`add_generation_prompt=True` 时末尾自动补 `<|im_start|>assistant\n`，并由 `enable_thinking` 等模板变量控制 `<think>...</think>` 前缀。注意**占独立词表编号不等于 `special=true`**：许多思考模型将 `<|im_start|>` / `<|im_end|>` 标为 `special=true`，却把 `<think>` 作为新增词元（added token）标为 `special=false`，以便 `skip_special_tokens=true` 反分词时隐去角色控制符而保留思考标签。
+只发「推理引擎」四个字，为什么服务端会数出比两个 token 更多的位置？沿用开头的切法，「推理」和「引擎」各占一格。调用 `/v1/chat/completions` 时，聊天模板（`chat_template`）会先标明谁在说话、消息到哪里结束、接下来轮到谁回答。分词器把这些标记和正文一起编码。
+
+```wiki-diagram
+file: token-template-positions
+```
+
+在这个简化示例里，模板多占了 6 格，`prompt_len` 从 2 变成 8。每格都能在原有词表里查到编号，所以**序列多了 6 个位置，词表一行也没增加**。实际多出几格，要数所用模板和分词器最终给出的编号。
+
+以 `Qwen3-8B`（`vocab_size = 151936`、`bos_token_id = 151643`、`eos_token_id = 151645`）的 ChatML 模板为例，配套的 Jinja 脚本为每条消息加上开头 `<|im_start|>角色\n` 和结尾 `<|im_end|>\n`（其中 `<|im_end|>` 的编号为 `151645`）。`add_generation_prompt=True` 时末尾自动补 `<|im_start|>assistant\n`，并由 `enable_thinking` 等模板变量控制 `<think>...</think>` 前缀。
+
+注意**占独立词表编号不等于 `special=true`**。许多思考模型将 `<|im_start|>` / `<|im_end|>` 标为 `special=true`，却把 `<think>` 作为新增词元（added token）标为 `special=false`，以便 `skip_special_tokens=true` 反分词时隐去角色控制符而保留思考标签。
 
 普通聊天请求由前端 `API Server` 完成文本编解码。传到 `EngineCore` 后，这段提示词以整数编号参与调度和查表。进程间还会传请求 ID 和采样参数。结构化输出是个例外，引擎在未跳过分词器初始化时也能使用分词器来约束生成。下图只追踪文本与编号的转换。
 

@@ -6257,7 +6257,7 @@
         "vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L1478-L1515",
         "vllm-ascend@c09d3e20:vllm_ascend/platform.py#L1075-L1085",
         "vllm-ascend@c09d3e20:vllm_ascend/platform.py#L1386-L1407",
-        "vllm-ascend@c09d3e20:vllm_ascend/core/profiling_chunk_predictor.py#L81-L205",
+        "vllm-ascend@c09d3e20:vllm_ascend/core/profiling_chunk_predictor.py#L39-L205",
         "vllm-ascend@c09d3e20:vllm_ascend/core/profiling_chunk_predictor.py#L206-L466",
         "vllm-ascend@c09d3e20:vllm_ascend/core/scheduler_profiling_chunk.py#L133-L1038",
         "vllm-ascend@c09d3e20:vllm_ascend/patch/platform/patch_profiling_chunk.py#L53-L210",

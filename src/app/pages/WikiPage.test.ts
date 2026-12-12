@@ -14,7 +14,8 @@ import { buildToc } from "../../content/wiki/toc";
 import { ASCEND_KNOB_CATALOG, getKnobById } from "../../sim/knobs";
 import { buildContextualStarters, ChatPane, createChatController } from "../wiki/ChatDrawer";
 import { EvidencePane } from "../wiki/EvidencePane";
-import { LabSpecimen, resolveLabSpecimenVariant } from "../wiki/LabSpecimen";
+import { LabSpecimen } from "../wiki/LabSpecimen";
+import { resolveLabSpecimenVariant } from "../wiki/labSpecimenVariant";
 import {
   createQuickSearchController,
   OPEN_QUICK_SEARCH_EVENT,
@@ -714,7 +715,8 @@ describe("内页标题与右轨实证降噪", () => {
 
     expect(resolveLabSpecimenVariant("kv-cache-memory-profiling")).toBe("kv-memory");
     expect(resolveLabSpecimenVariant("roofline-and-metrics")).toBe("roofline");
-    expect(resolveLabSpecimenVariant("paged-attention")).toBe("paged-attention");
+    // The article embeds its own 16-slot pool. Do not inject a second demo.
+    expect(resolveLabSpecimenVariant("paged-attention")).toBeNull();
     expect(resolveLabSpecimenVariant("device-memory")).toBe("device-memory");
     expect(resolveLabSpecimenVariant("tensor-parallel")).toBe("tensor-parallel");
     expect(resolveLabSpecimenVariant("embedding")).toBeNull();

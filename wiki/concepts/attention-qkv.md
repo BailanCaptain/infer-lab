@@ -68,7 +68,7 @@ sources:
   - 'vllm@ced6857a:vllm/model_executor/layers/attention/attention.py#L225-L258'
   - 'vllm@ced6857a:vllm/v1/attention/backend.py#L36-L45'
   - 'vllm-ascend@c09d3e20:vllm_ascend/attention/attention_v1.py#L632-L636'
-  - 'vllm-ascend@c09d3e20:vllm_ascend/attention/context_parallel/sfa_cp.py#L1845-L1860'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/attention/context_parallel/sfa_cp.py#L1845-L1968'
   - 'raw:sha256-7d2c441832b6dfd0350ca61862c6d7bd0be162c67d8d213eafe23d8cd5a0483d.md#L1-L845'
   - 'vllm-ascend@c09d3e20:vllm_ascend/attention/attention_v1.py#L897-L954'
   - 'vllm-ascend@c09d3e20:vllm_ascend/attention/attention_v1.py#L1158-L1268'
@@ -292,6 +292,8 @@ attention 随模型前向自动执行、无独立 CLI 开关（并行度与图�
 ## 对照源码
 
 ### 源码位置
+
+看 DCP 为什么关闭第二次因果裁剪，可以在 `sfa_cp.py` 里沿 `topk_indices` 往下读。索引器已经筛掉未来位置，`_remap_sparse_indices` 又把索引换成了本地 KV 坐标。第 1964–1968 行解释了为什么此时要传 `sparse_mode=0`[C7]。
 
 - **版本演进汇总**：`v0.30.0` 至 `main` 四版 `Attention`（`query_pre_quantized`）、`Qwen3Attention` 与 `_get_fia_mask_params` 演进见上方版本切片。
 - **论文与模型配置**：缩放点积公式、$\sqrt{d_k}$ 独立同分布方差论证、多头公式（$h=8, d_k=64$）与解码器 $-\infty$ 屏蔽见原论文第 3.1、3.2、4 节[S1]；`Qwen3-8B` 结构参数（`36` 层、`4096` 隐藏宽、`32Q:8KV`、`head_dim=128`）见官方配置[S2]；离线证据快照见[S8]。

@@ -20,25 +20,10 @@ import {
 } from "../../sim/modelspec/deployCalculator";
 import { useOptionalDockStage } from "./dockStageContext";
 import { clearHighlight, publishHighlight } from "./highlightBus";
+import type { LabSpecimenVariant } from "./labSpecimenVariant";
 import "../../design/lab-specimen.css";
 
 export const SIMULATED_CLI_HEADER = "# [simulated: 自定义推演值，非官方默认基线]";
-
-export type LabSpecimenVariant =
-  | "kv-memory"
-  | "roofline"
-  | "paged-attention"
-  | "device-memory"
-  | "tensor-parallel";
-
-export function resolveLabSpecimenVariant(pageId: string): LabSpecimenVariant | null {
-  if (pageId === "kv-cache-memory-profiling") return "kv-memory";
-  if (pageId === "roofline-and-metrics") return "roofline";
-  if (pageId === "paged-attention") return "paged-attention";
-  if (pageId === "device-memory") return "device-memory";
-  if (pageId === "tensor-parallel") return "tensor-parallel";
-  return null;
-}
 
 export function formatSimulatedCliCommand(command: string): string {
   return `${SIMULATED_CLI_HEADER}\n${command.trim()}`;
@@ -1169,8 +1154,9 @@ const QWEN3_8B_KV_BYTES_PER_TOKEN = 36 * 8 * 128 * 2 * 2;
 
 export function computePagedSpecimenMetrics(state: PagedSpecimenState) {
   const blocksPerSeq = Math.ceil(state.seqLen / state.blockSize);
+  // KVCacheManager.get_computed_blocks reserves the last prompt token for logits.
   const sharedBlocks = state.enablePrefixCaching
-    ? Math.floor(Math.min(state.sharedPrefix, state.seqLen) / state.blockSize)
+    ? Math.floor(Math.min(state.sharedPrefix, state.seqLen - 1) / state.blockSize)
     : 0;
   const savedBlocks = Math.max(0, state.numSeqs - 1) * sharedBlocks;
   const unsharedBlocks = state.numSeqs * blocksPerSeq;
@@ -1213,9 +1199,9 @@ export function computePagedSpecimenMetrics(state: PagedSpecimenState) {
   };
 }
 
-function PagedAttentionLabSpecimen() {
+export function PagedAttentionLabSpecimen() {
   const [state, setState] = useState<PagedSpecimenState>(PAGED_SPECIMEN_BASELINE);
-  const [copied, setCopied] = useState(false);
+  const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "failed">("idle");
   const stateRef = useRef<PagedSpecimenState>(state);
   stateRef.current = state;
   const dock = useSpecimenDock("specimen-paged-attention", "PagedAttention 块表标尺");
@@ -1257,7 +1243,7 @@ function PagedAttentionLabSpecimen() {
     }
     if (savedValRef.current) savedValRef.current.textContent = `${next.savedBlocks.toLocaleString()} 块`;
     if (savedSubRef.current) {
-      savedSubRef.current.textContent = `前缀共享省 ${next.sharedPct.toFixed(1)}% 显存`;
+      savedSubRef.current.textContent = `节省 KV 空间 ${next.sharedPct.toFixed(1)}%`;
     }
     if (barSharedRef.current) barSharedRef.current.style.width = `${next.sharedBarPct.toFixed(2)}%`;
     if (barActiveRef.current) barActiveRef.current.style.width = `${next.activeBarPct.toFixed(2)}%`;
@@ -1270,14 +1256,14 @@ function PagedAttentionLabSpecimen() {
   }, []);
   const resetBaseline = useCallback(() => setState(PAGED_SPECIMEN_BASELINE), []);
 
-  const handleCopyCli = () => {
-    const payload = formatSimulatedCliCommand(liveCliRef.current);
-    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-      void navigator.clipboard.writeText(payload).then(() => {
-        setCopied(true);
-        setTimeout(() => setCopied(false), 1600);
-      });
+  const handleCopyCli = async () => {
+    try {
+      await navigator.clipboard.writeText(formatSimulatedCliCommand(liveCliRef.current));
+      setCopyStatus("copied");
+    } catch {
+      setCopyStatus("failed");
     }
+    setTimeout(() => setCopyStatus("idle"), 2000);
   };
 
   const caliperNode = (
@@ -1350,7 +1336,7 @@ function PagedAttentionLabSpecimen() {
         role="status"
         hidden={!m.isModified}
       >
-        <span>Δ 自定义推演 · 已偏离 v0.30.0 基线</span>
+        <span>已修改实验参数</span>
         <button
           type="button"
           className="ls-reset-btn"
@@ -1362,6 +1348,9 @@ function PagedAttentionLabSpecimen() {
         </button>
       </div>
       <div className="ls-body">
+        <p className="pmp-summary">
+          左右拖动数字或用方向键微调。假设单卡上每条提示词一样长，相同前缀已有完整块可复用。即使提示词完全相同，也要重算末词所在的块。试试关闭共享，看物理块数怎样变化。
+        </p>
         <fieldset className="ls-scrub-strip" aria-label="直接横向拖拽调节 PagedAttention 参数">
           <span className="ls-scrub-field">
             <SafeScrubbableNumber
@@ -1372,39 +1361,41 @@ function PagedAttentionLabSpecimen() {
               min={1}
               max={256}
               step={1}
-              format={(v) => `N = ${v}`}
+              format={(v) => `并发 ${v}`}
               onScrubLive={(numSeqs) => syncLiveDom({ ...stateRef.current, numSeqs })}
               onCommit={(numSeqs) => updatePatch({ numSeqs })}
               onResetAll={resetBaseline}
             />
-            <span className="ls-scrub-meta">seqs</span>
+            <span className="ls-scrub-meta">条请求</span>
           </span>
           <span className="ls-scrub-field">
             <SafeScrubbableNumber
-              label="平均序列长度"
+              label="每条序列长度"
               probeSymbol="max_model_len"
               value={state.seqLen}
               baseline={PAGED_SPECIMEN_BASELINE.seqLen}
               min={256}
               max={16384}
-              step={64}
-              format={(v) => `L = ${v.toLocaleString()}`}
+              step={8}
+              format={(v) => `每条 ${v.toLocaleString()}`}
               onScrubLive={(seqLen) => syncLiveDom({ ...stateRef.current, seqLen })}
-              onCommit={(seqLen) => updatePatch({ seqLen })}
+              onCommit={(seqLen) =>
+                updatePatch({ seqLen, sharedPrefix: Math.min(state.sharedPrefix, seqLen) })
+              }
               onResetAll={resetBaseline}
             />
-            <span className="ls-scrub-meta">avg tok</span>
+            <span className="ls-scrub-meta">词</span>
           </span>
           <span className="ls-scrub-field">
             <SafeScrubbableNumber
               label="公共系统前缀长度"
               probeSymbol="enable_prefix_caching"
               value={state.sharedPrefix}
-              baseline={PAGED_SPECIMEN_BASELINE.sharedPrefix}
+              baseline={Math.min(state.seqLen, PAGED_SPECIMEN_BASELINE.sharedPrefix)}
               min={0}
-              max={4096}
-              step={128}
-              format={(v) => `P = ${v.toLocaleString()}`}
+              max={state.seqLen}
+              step={8}
+              format={(v) => `公共前缀 ${v.toLocaleString()} 词`}
               onScrubLive={(sharedPrefix) => syncLiveDom({ ...stateRef.current, sharedPrefix })}
               onCommit={(sharedPrefix) => updatePatch({ sharedPrefix })}
               onResetAll={resetBaseline}
@@ -1448,7 +1439,7 @@ function PagedAttentionLabSpecimen() {
         </div>
         <div className="ls-metrics">
           <div className="ls-metric-card">
-            <span className="ls-metric-label">实际占用物理块</span>
+            <span className="ls-metric-label">预计占用物理块</span>
             <output ref={blocksValRef} className="ls-metric-val" style={{ color: "var(--color-kv)" }}>
               {`${m.physicalBlocks.toLocaleString()} 块`}
             </output>
@@ -1471,21 +1462,31 @@ function PagedAttentionLabSpecimen() {
               {`${m.savedBlocks.toLocaleString()} 块`}
             </output>
             <span ref={savedSubRef} className="ls-metric-sub">
-              {`前缀共享省 ${m.sharedPct.toFixed(1)}% 显存`}
+              {`节省 KV 空间 ${m.sharedPct.toFixed(1)}%`}
             </span>
           </div>
         </div>
         <div className="ls-cli-bar">
           <div className="ls-cli-top">
-            <span>SIMULATED CLI</span>
+            <span>模拟命令 · 昇腾常规配置下，16 和 64 可能被改回 128</span>
             <button
               type="button"
               className="ls-copy-btn"
               data-testid="lab-specimen-copy-cli"
               onClick={handleCopyCli}
             >
-              {copied ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
-              <span>{copied ? "已复制" : "复制 CLI"}</span>
+              {copyStatus === "copied" ? (
+                <Check size={12} aria-hidden="true" />
+              ) : (
+                <Copy size={12} aria-hidden="true" />
+              )}
+              <span>
+                {copyStatus === "copied"
+                  ? "已复制"
+                  : copyStatus === "failed"
+                    ? "请手动复制下方命令"
+                    : "复制命令"}
+              </span>
             </button>
           </div>
           <pre className="ls-cli-code">
@@ -1505,6 +1506,5 @@ export function LabSpecimen({
   readonly variant?: LabSpecimenVariant | undefined;
 }) {
   if (variant === "roofline") return <RooflineLabSpecimen />;
-  if (variant === "paged-attention") return <PagedAttentionLabSpecimen />;
   return <KvMemoryLabSpecimen key={variant} mode={variant} />;
 }

@@ -56,6 +56,9 @@ sources:
   - 'vllm@ced6857a:vllm/envs.py#L705-L932'
   - 'vllm@ced6857a:vllm/entrypoints/serve/instrumentator/health.py#L20-L33'
   - 'raw:sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md#L705-L1510'
+  - 'vllm@ced6857a:vllm/config/model.py#L2176-L2188'
+  - 'vllm@ced6857a:vllm/entrypoints/launchers/api_server/app_state.py#L49-L61'
+  - 'vllm@ced6857a:vllm/entrypoints/openai/models/serving.py#L47-L77'
 verified:
   - releases/v0.30.0
 evidence: C
@@ -348,6 +351,8 @@ curl --fail http://localhost:8000/v1/chat/completions \
 ## 对照源码
 
 ### 源码位置
+
+省略 `--served-model-name` 时，`get_served_model_name` 回退到启动时传入的模型名或路径。传入多个别名时，第一项是主名[C23]。API 服务会注册列表中的每个名字。排查基础模型的 `404` 时，先把请求里的 `model` 与 `/v1/models` 列出的 ID 逐字比对。注册和校验分别见来源 24 的 `base_model_paths` 和来源 25 的 `check_model`。
 
 本页正文以 `v0.30.0`（`vllm-ascend@c09d3e20` + `vllm@ced6857a`）为默认主基线，`v0.30.0 / v0.32.0rc / v0.34.0 / main` 四版本演进差异见上方版本切片：
 

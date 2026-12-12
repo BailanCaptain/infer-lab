@@ -1,4 +1,8 @@
-import { useId, useState } from "react";
+import { lazy, Suspense, useId, useState } from "react";
+
+const PagedLab = lazy(async () => ({
+  default: (await import("../wiki/LabSpecimen")).PagedAttentionLabSpecimen,
+}));
 
 interface ContiguousCell {
   readonly label: string;
@@ -136,7 +140,7 @@ const STEPS: readonly StepSpec[] = [
     tab: "3. D 退场后 F 共用 0 号块",
     headline:
       "D 退场腾空 3 号块后，请求 F 带着与 E 完全相同的前 4 个词进入并续写 2 个新词：F 的块表首项直接指向 0 号块（共用 ×2），新词写进 3 号块。",
-    upperVerdict: "连续存放若接纳 F，必须把相同的 4 词开头重新复制一份",
+    upperVerdict: "假设先搬移 B、排紧数据，E 和 F 的前 4 词仍各存一份",
     lowerVerdict: "E 与 F 块表首项共指 0 号满块（零复制），私有回答各写 2、3 号尾块",
     mode: "shareF",
     contiguous: [
@@ -196,6 +200,7 @@ export default function PagedMicroPoolView() {
   const uid = useId().replace(/:/g, "");
   const [stepIdx, setStepIdx] = useState(1);
   const [selectedWordIdx, setSelectedWordIdx] = useState(4);
+  const [labLoaded, setLabLoaded] = useState(false);
 
   const cur = STEPS[stepIdx]!;
   const logicalBlockIdx = Math.floor(selectedWordIdx / 4);
@@ -344,7 +349,7 @@ export default function PagedMicroPoolView() {
 
           {cur.mode === "afterAC" && (
             <text x="16" y="156" fontSize="12.5" fill="#66716d">
-              点击上方「2. 接纳 5 词请求 E」，查看请求 E 如何用两行块表跨过 1 号块直接住进 0 号块与 2 号块。
+              点击「2. 接纳 5 词请求 E」，看 E 怎样用同一行里的两个块号，找到不相邻的 0 号块和 2 号块。
             </text>
           )}
 
@@ -522,33 +527,53 @@ export default function PagedMicroPoolView() {
       </div>
 
       <div className="pmp-lookup-bar">
-        <span className="pmp-lookup-prompt">点选请求 E 的词位置核对查表寻址：</span>
+        <span className="pmp-lookup-prompt">
+          {cur.mode === "afterAC"
+            ? "请求 E 尚未入池，点选一个词接纳 E 并查表："
+            : "点选请求 E 的词位置核对查表寻址："}
+        </span>
         <div className="pmp-word-pills">
           {[0, 1, 2, 3, 4].map((wIdx) => (
             <button
               key={wIdx}
               type="button"
-              className={`pmp-word-btn${wIdx === selectedWordIdx ? " is-active" : ""}`}
+              className="pmp-word-btn"
+              aria-pressed={cur.mode !== "afterAC" && wIdx === selectedWordIdx}
               onClick={() => {
                 setSelectedWordIdx(wIdx);
-                if (stepIdx === 0) setStepIdx(1);
+                if (cur.mode === "afterAC") setStepIdx(1);
               }}
             >
               第 {wIdx + 1} 词
             </button>
           ))}
         </div>
-        <span className="pmp-lookup-result">
-          第 <strong>{selectedWordIdx + 1}</strong> 词 →{" "}
-          <strong>
-            逻辑 {logicalBlockIdx} 号块第 {slotInBlock + 1} 格
-          </strong>{" "}
-          → 查块表直读{" "}
-          <strong>
-            {mappedBlock} 号物理块第 {slotInBlock + 1} 格
-          </strong>
-        </span>
+        {cur.mode !== "afterAC" && (
+          <span className="pmp-lookup-result">
+            第 <strong>{selectedWordIdx + 1}</strong> 词 →{" "}
+            <strong>
+              逻辑 {logicalBlockIdx} 号块第 {slotInBlock + 1} 格
+            </strong>{" "}
+            → 查块表直读{" "}
+            <strong>
+              {mappedBlock} 号物理块第 {slotInBlock + 1} 格
+            </strong>
+          </span>
+        )}
       </div>
+      <details
+        className="pmp-lab"
+        onToggle={(event) => {
+          if (event.currentTarget.open) setLabLoaded(true);
+        }}
+      >
+        <summary>自由实验 · 改变块长、并发和共享前缀，看看能省多少显存</summary>
+        {labLoaded && (
+          <Suspense fallback={<p>正在加载实验…</p>}>
+            <PagedLab />
+          </Suspense>
+        )}
+      </details>
     </section>
   );
 }

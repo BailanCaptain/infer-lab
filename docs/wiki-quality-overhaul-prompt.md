@@ -71,7 +71,7 @@
    - `request-call-chain`（T1 `1160px` 三进程架构蓝图 + T2 `1160px` 七站跨进程双栏协议时序图，替代旧 `figure` 竖框）
    - `ascend-runtime-and-tuning`（新建 T1 `1160px` 昇腾五层运行时全景架构蓝图）
    - `inference-capacity-and-reliability`（T2 `1160px` 计划摘流 vs 突然故障双栏恢复时序图，升级旧 `inference-recovery-flow`）
-   - `inference-benchmarking`（T2 `1160px` 五层首响时钟边界双栏时序图，升级旧 `inference-metrics-events`）
+   - `inference-benchmarking`（T2 `1160px` 五层首响时钟边界双栏时序图，现用 `inference-specimen-events`）
    - `pipeline-parallel`（T1/T3 `1160px` 跨段移交与气泡比例时间轴图，升级 `880×1084` 旧竖图）
    - `expert-parallel`（T1 `1160px` MoE EP 分发/计算/聚合与单 8 卡故障域架构蓝图，升级 `880×1036` 旧竖图）
    - 后续按需补强 `inference-troubleshooting`、`npu-worker-lifecycle` 及剩余第三梯队专题页。

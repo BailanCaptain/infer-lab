@@ -15,7 +15,7 @@ const ACTIVE_INTERACTIVE_SANDBOXES = [
 const RETIRED_STATIC_DIAGRAMS = [
   { pageId: "gqa", diagramId: "gqa-fig-shared-kv-cost-split" },
   { pageId: "prefill", diagramId: "prefill-fig-compute-vs-bw" },
-  { pageId: "low-precision-formats", diagramId: "low-prec-fig-bit-anatomy" },
+  { pageId: "low-precision-formats", diagramId: "low-prec-specimen-bits" },
   { pageId: "ascend-model-onboarding", diagramId: "onboarding-four-gates" },
   { pageId: "tensor-layout", diagramId: "tensor-layout-fig-nd-nz-cube" },
   { pageId: "engram-conditional-memory", diagramId: "engram-fig-lookup-flow" },

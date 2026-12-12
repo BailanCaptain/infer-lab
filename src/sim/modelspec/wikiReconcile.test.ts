@@ -11,7 +11,6 @@ const WIKI_CONCEPTS_DIR = resolve(process.cwd(), "wiki/concepts");
 
 interface ParsedWikiConcept {
   verified: readonly string[];
-  body: string;
   tableRows: readonly string[][];
 }
 
@@ -45,7 +44,6 @@ function readConceptPage(slug: string): ParsedWikiConcept {
   }
   return {
     verified: Array.isArray(parsed.data.verified) ? parsed.data.verified : [],
-    body: parsed.content,
     tableRows,
   };
 }
@@ -268,16 +266,9 @@ describe("Wiki-to-Calculator Automated Parity (v0.30.0 Core Concept Pages)", () 
     expect(extractExactInt(tokRow[1]!, q8Kv.bytesPerToken)).toBe(147_456);
     expect(extractExactInt(tokRow[2]!, q30Kv.bytesPerToken)).toBe(98_304);
     expect(extractMetricFloat(tokRow[3]!, /(\d+)\s*KiB\s*\/\s*卡/)).toBe(24);
-    const tp8ReplicationLine = kvPage.body
-      .split("\n")
-      .find((line) => line.includes("边界与例外") && line.includes("TP = 8"));
-    expect(tp8ReplicationLine).toBeDefined();
-    expect(
-      extractMetricFloat(
-        tp8ReplicationLine!,
-        /`TP = 8`\s*下每卡仍驻留\s*`1`\s*个头（即\s*`(\d+)\s*KiB\/tok`）/,
-      ),
-    ).toBe(24);
+    const tp8Cell = findRow(kvPage.tableRows, "TP > n_kv")[1]!;
+    expect(tp8Cell).toMatch(/`Qwen3-30B-A3B`.*`TP = 8`.*每卡保底\s*`1`\s*头/);
+    const tp8KiB = extractMetricFloat(tp8Cell, /头\s*`(\d+)\s*KiB\/tok`/);
 
     // 2. Qwen3-8B BF16 TP=1 on Atlas A2 64 GiB (u=0.92)
     const plan8B = evaluateDeployPlan({
@@ -311,6 +302,7 @@ describe("Wiki-to-Calculator Automated Parity (v0.30.0 Core Concept Pages)", () 
     });
     expect(plan30BTp4.fourQuestions.q2Capacity.kvBytesPerTokenPerRank).toBe(24_576);
     expect(plan30BTp8.fourQuestions.q2Capacity.kvBytesPerTokenPerRank).toBe(24_576);
+    expect(tp8KiB * KIB).toBe(plan30BTp8.fourQuestions.q2Capacity.kvBytesPerTokenPerRank);
     expect(8 / q30Spec.layers[0]!.attention.numKvHeads).toBe(2);
 
     const stage12Row = findRow(memPage.tableRows, "1–2. 总显存与实例预算");

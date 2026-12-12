@@ -133,7 +133,9 @@ $$\text{Bytes}_{\text{tok, layer}} = 2 \times \max\!\left(1, \frac{n_{\text{kv}}
 file: kv-cache-fig-qwen3-scaling
 ```
 
-按二进制单位（`1 KiB = 1,024 B`、`1 MiB = 1,024 KiB`、`1 GiB = 1,024 MiB`）计算两款模型从单 token 到 `B = 32` 并发长上下文批次的显存占用：
+在单卡 `Qwen3-8B` 上，一个词刚进模型时的 BF16 向量占 `4,096 × 2 B = 8 KiB`。这份向量是临时激活，不计入 KV cache。真正留给后续词读取的是每层各 `2 KiB` 的 K 和 V，合计每层 `4 KiB`，跨 36 层才有下表的 `144 KiB`。
+
+下表按二进制单位（`1 KiB = 1,024 B`、`1 MiB = 1,024 KiB`、`1 GiB = 1,024 MiB`）计算两款模型从单 token 到 `B = 32` 并发长上下文批次的显存占用。
 
 | 核算尺度 | `Qwen3-8B`（稠密 GQA，`TP = 1`） | `Qwen3-30B-A3B`（稀疏 MoE，整模口径） | `Qwen3-30B-A3B`（`TP = 4` 每卡口径） |
 | --- | --- | --- | --- |
@@ -264,6 +266,8 @@ vllm serve /path/to/Qwen3-8B-w8a8-c8 \
 ## 对照源码
 
 ### 源码位置
+
+要核对每个词写进了哪里，沿 `reshape_and_cache` 的 `slot_mapping` 往下看。同一个槽号分别定位到 `key_cache` 和 `value_cache` 里的 K、V 两行。跨层共享的消费层会提前返回，避免覆盖共享内容。
 
 - **四版本演进对照**：`v0.30.0`、`v0.32.0rc`、`v0.34.0` 与 `main` 四个窗口内的默认轴序与写槽算子、MRV2 接管与物理移除 `worker/v1/`、`request.get_max_cache_hit_length()` 收口及 `glm5next` 独立 `draft_groups` 演进详见**上方版本切片**。
 - **原理、模型参数与 `910B3` 真机实测来源**：PagedAttention 论文定义跨步历史复用与按需分页分配[S1]；DeepSeek-V2 论文给出 MLA 潜向量联合压缩[S2]；`Qwen3-8B` 与 `Qwen3-30B-A3B` 结构维度取自官方 `config.json`[S3][S4]，离线核验底稿见快照[S18]；`Ascend 910B3`（`v0.30.0`、`CANN 9.1.0`）`Qwen3-8B`（`TP=1/4/8`）与 `Qwen3-30B-A3B`（`TP4+EP4`、`DP2+TP4+EP8`）启动日志实测可用 KV 容量见真机快照[M19]。

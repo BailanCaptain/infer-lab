@@ -169,14 +169,14 @@ const CURATED_EIGHT = [
   { id: "context-parallel-fig-interleave-slots", sha: CONTEXT_PARALLEL_FIG_INTERLEAVE_SLOTS_APPROVED_SHA256 },
 ] as const;
 
-const RETIRED_TWENTY_FIVE = [
+const STATIC_DIAGRAMS = [
   "quantization-intuition",
   "prefix-caching",
   "rfork-fig-route-and-fallback",
   "request-fig-causal-kv-mlp",
   "gqa-fig-shared-kv-cost-split",
   "continuous-batching-two-queues-trace",
-  "paged-attention-fig-waste-vs-paging",
+  "paged-attention-specimen-16slots-jam",
   "mla-intuition",
   "ascend-fa-hbm-vs-tiling",
   "eplb-cycle",
@@ -185,12 +185,12 @@ const RETIRED_TWENTY_FIVE = [
   "v030-mig-fig-checklist",
   "rfork-troubleshooting",
   "prefill-fig-compute-vs-bw",
-  "low-prec-fig-bit-anatomy",
+  "low-prec-specimen-bits",
   "onboarding-four-gates",
   "tensor-layout-fig-nd-nz-cube",
   "engram-fig-lookup-flow",
   "pd-disaggregation-intuition",
-  "moe-dispatch-fig-state-machine",
+  "moe-dispatch-specimen-state",
   "coll-comm-fig-hccs-vs-roce",
   "hccl-buffer-fig-domain-ledger",
   "tensor-parallel-two-splits",
@@ -264,8 +264,19 @@ describe("精选 8 套交互式 React 2D 注册表、SHA-256 锁定与 25 张回
     }
   });
 
-  it("全部 25 张已退役图严格返回 null 并直接渲染静态 SVG（含 4 张重绘/修复的重点静态图）", () => {
-    for (const retiredId of RETIRED_TWENTY_FIVE) {
+  it("被替换的旧图 ID 不再挂载交互", () => {
+    for (const id of [
+      "paged-attention-fig-waste-vs-paging",
+      "low-prec-fig-bit-anatomy",
+      "moe-dispatch-fig-state-machine",
+    ]) {
+      expect(resolveInteractiveDiagram({ id, svg: "<svg/>", allowInteractive: true })).toBeNull();
+    }
+  });
+
+  it("25 张现用图严格返回 null 并直接渲染静态 SVG", () => {
+    expect(STATIC_DIAGRAMS).toHaveLength(25);
+    for (const retiredId of STATIC_DIAGRAMS) {
       const rawSvg = readFileSync(resolve(process.cwd(), "wiki", "diagrams", `${retiredId}.svg`), "utf8");
       expect(
         resolveInteractiveDiagram({ id: retiredId, svg: rawSvg, allowInteractive: true }),

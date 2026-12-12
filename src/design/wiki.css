@@ -1800,7 +1800,7 @@
   color: var(--color-ink);
 }
 .pmp-step-btn.is-active,
-.pmp-word-btn.is-active {
+.pmp-word-btn[aria-pressed="true"] {
   border-color: var(--color-ink);
   background: var(--color-ink);
   color: var(--color-surface-elevated);
@@ -1838,6 +1838,14 @@
 }
 .pmp-lookup-result {
   color: var(--color-ink);
+}
+.pmp-lab > summary {
+  cursor: pointer;
+  color: var(--color-token);
+  font: 600 14px / 1.6 var(--font-sans);
+}
+.pmp-lab .ls-trench {
+  margin-block: 10px 0;
 }
 /* ---------- 5. Right Inspector Drawer: Panel, Chat, Evidence, Drop, Review & Status ---------- */
 :where(.wiki-panel-tab-group, .wiki-panel-head-actions, .wiki-diff-file > summary) {

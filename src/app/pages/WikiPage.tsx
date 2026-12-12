@@ -61,7 +61,7 @@ import {
   publishHighlight,
   subscribeHighlight,
 } from "../wiki/highlightBus";
-import type { LabSpecimenVariant } from "../wiki/LabSpecimen";
+import { resolveLabSpecimenVariant } from "../wiki/labSpecimenVariant";
 import { hasPageToc, type PageHeading, PageTocSide, readHeadings } from "../wiki/PageToc";
 import { isPostV030ParamPage } from "../wiki/paramVersion";
 import { requestOpenQuickSearch } from "../wiki/quickSearchEvents";
@@ -81,14 +81,6 @@ const LazyWikiCausalGraphView = lazy(async () => ({
 const LazyLabSpecimen = lazy(async () => ({
   default: (await import("../wiki/LabSpecimen")).LabSpecimen,
 }));
-
-function resolveLabSpecimenVariantLocal(pageId: string): LabSpecimenVariant | null {
-  if (pageId === "kv-cache-memory-profiling") return "kv-memory";
-  if (pageId === "roofline-and-metrics") return "roofline";
-  if (pageId === "device-memory") return "device-memory";
-  if (pageId === "tensor-parallel") return "tensor-parallel";
-  return null;
-}
 
 /** 去掉 `scheduler_config.` / `ascend_compilation_config.` 等父路径后的叶子参数名 */
 function knobLeafName(spec: AscendKnobSpec): string {
@@ -1653,7 +1645,7 @@ export const Article = memo(function Article({
     () => ({ id: page.id, legacyAnchors: page.legacyAnchors, sources: page.sources }),
     [page.id, page.legacyAnchors, page.sources],
   );
-  const specimenVariant = resolveLabSpecimenVariantLocal(page.id);
+  const specimenVariant = resolveLabSpecimenVariant(page.id);
   const specimenSlot = useMemo(
     () =>
       specimenVariant ? (

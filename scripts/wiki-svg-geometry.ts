@@ -16,17 +16,13 @@ import { chromium } from "@playwright/test";
 export const FROZEN_CORE_26_ALIGN_ALLOWLIST: ReadonlySet<string> = new Set([
   // CORE_26 PLATEs (frozen pending #4)
   "ascend-fa-plate-cutaway",
-  "chunked-prefill-plate-tollbooth",
   "continuous-batching-plate-revolving-bar",
-  "hardware-plate-cutaway",
   "hardware-plate-slot-die-cutaway",
   "hf-plate-folder-cutaway",
   "hf-plate-moe-cutaway",
   "mem-prof-plate-cutaway",
   "onboarding-plate-five-dims",
   "onboarding-plate-weight-fork",
-  "paged-attention-plate-cutaway",
-  "paged-attention-plate-hotel-scene",
   "quantization-plate-mc2-dispatch",
   "quantization-plate-scale-hook",
   "request-overview-plate-terrains",

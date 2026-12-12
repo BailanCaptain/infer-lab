@@ -8,7 +8,7 @@ import { getReaderState } from "../../content/wiki/index";
 import { registeredInteractiveDiagramIds } from "../../content/wiki/interactive-diagrams";
 import { UNIFIED_ASCEND_CATALOG } from "../../sim/catalog";
 import { HomePage } from "../pages/HomePage";
-import { resolveLabSpecimenVariant } from "../wiki/LabSpecimen";
+import { resolveLabSpecimenVariant } from "../wiki/labSpecimenVariant";
 import { getLedgerMicroTags, INTERACTIVE_DIAGRAM_PAGE_IDS, SCENE_3D_PAGE_IDS } from "./MonographLedger";
 
 function collectMarkdownFiles(dir: string): string[] {

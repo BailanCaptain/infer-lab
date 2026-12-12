@@ -50,7 +50,7 @@ sources:
   - 'https://www.hiascend.com/doc_center/source/zh/CANNCommunityEdition/82RC1alpha001/opdevg/ascendcbestP/CANN%E7%A4%BE%E5%8C%BA%E7%89%88%208.2.RC1.alpha001%20Ascend%20C%E6%9C%80%E4%BD%B3%E5%AE%9E%E8%B7%B5%2001.pdf'
   - 'https://e.huawei.com/cn/documents/products/computing/b0b253c4d5da4e05ba80a39e3dc65fd2'
   - 'vllm@ced6857a:vllm/distributed/parallel_state.py#L721-L805'
-  - 'vllm@ced6857a:vllm/distributed/device_communicators/base_device_communicator.py#L231-L365'
+  - 'vllm@ced6857a:vllm/distributed/device_communicators/base_device_communicator.py#L173-L365'
   - 'vllm@ced6857a:vllm/distributed/parallel_state.py#L1067-L1346'
   - 'vllm@ced6857a:vllm/config/parallel.py#L770-L815'
   - 'vllm-ascend@c09d3e20:vllm_ascend/distributed/device_communicators/npu_communicator.py#L23-L62'

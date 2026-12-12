@@ -48,7 +48,7 @@ sources:
   - 'vllm-ascend@c09d3e20:vllm_ascend/device/device_config.py#L65-L77'
   - 'vllm-ascend@c09d3e20:vllm_ascend/device/hardware_profile.py#L283-L387'
   - 'vllm-ascend@c09d3e20:vllm_ascend/models/__init__.py#L4-L102'
-  - 'vllm@ced6857a:vllm/model_executor/models/registry.py#L1318-L1423'
+  - 'vllm@ced6857a:vllm/model_executor/models/registry.py#L1217-L1526'
   - 'vllm-ascend@c09d3e20:vllm_ascend/quantization/utils.py#L140-L265'
   - 'vllm-ascend@c09d3e20:vllm_ascend/quantization/methods/w8a8/fp8_block.py#L130-L240'
   - 'vllm-ascend@c09d3e20:vllm_ascend/platform.py#L341-L350'

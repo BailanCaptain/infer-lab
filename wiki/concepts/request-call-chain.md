@@ -7,6 +7,8 @@ legacyAnchors:
   同一请求在预填充和投机验证中怎样分流: 同一请求在预填充和解码中怎样分流
   怎么开: 离线接口与三层超时配置
   会报什么错: 异常签名与命令行定站
+  常见误解: 超时参数崩溃冒泡与线上排障边界
+  生产边界与防坑速查表: 超时参数崩溃冒泡与线上排障边界
 summary: >-
   把单条生成请求的七站落回代码：前端注册输出队列与反分词器后经 ZMQ 提交给 EngineCore，EngineCore 排步并驱动 Worker 准备输入、跑前向、在前向返回空值时采样并回传 token；结合日志前缀、traceback 与三层超时定位故障站点。
 aliases:
@@ -86,13 +88,13 @@ relations:
     note: 第 3 到第 5 站跑在每张卡的 NPUWorker 内，先看清 Worker 启动如何备好权重、通信域与 KV 池
   - to: async-scheduling
     kind: builds-on
-    note: 开启异步调度后，EngineCore 走带批次队列的重叠循环；占位 token 的记账规则在那一页
+    note: 开启异步调度后，EngineCore 走带批次队列的重叠循环；占位 token 的进度记录规则在那一页
 contradicts: []
 updated: '2026-12-06'
 origin: direct
 ---
 
-**[调用链](#七站分在三种进程里)是一串函数的接力路径：A 调 B，B 再调 C。** 一条普通生成请求跑出一个切词单元（token）共经七站：前端 `API server` 进程先在本地输出处理器（`OutputProcessor`）登记输出队列与反分词器（把整数 token 编号还原成文字的组件），再通过跨进程消息把请求交给引擎核心（`EngineCore`）。`EngineCore` 每步排出调度计划，驱动每张昇腾芯片（NPU）上的设备执行器（`Worker`）准备输入、跑完逐层前向；前向未直接返回结果时再发起一次采样调用，最后把新 token 送回前端。
+[调用链](#七站分在三种进程里)是一串函数的接力路径：A 调 B，B 再调 C。一条普通生成请求跑出一个切词单元（token）共经七站：前端 `API server` 进程先在本地输出处理器（`OutputProcessor`）登记输出队列与反分词器（把整数 token 编号还原成文字的组件），再通过跨进程消息把请求交给引擎核心（`EngineCore`）；`EngineCore` 每步排出调度计划，驱动每张昇腾芯片（NPU）上的设备执行器（`Worker`）准备输入、跑完逐层前向，在前向未直接返回结果时再发起一次采样调用，最后把新 token 送回前端。
 
 先对齐上游边界：**Nginx / Envoy / 业务 API 网关**挡在 `vllm serve` 外面，不进入本页函数链路；服务级五站时序与 `TTFB/TTFT/TTFC/TTFA` 指标口径见 [敲下回车之后](request-journey.md)，进程拉起与对象归属见 [进程与执行器](engine-processes.md)，Worker 启动建组与权重加载见 [NPUWorker 生命周期](npu-worker-lifecycle.md)。**本页专讲 `v0.30.0` 主基线上七站的进程归属、四条跨进程通道、关键函数入口，以及报错或卡住时怎样凭日志前缀、traceback（Python 函数调用栈回溯）与三层超时定位故障站点。** traceback 只呈现出错进程那一刻的栈帧，跨进程交接必须把多份日志拼起来看，才能分清“前端已接单登记”与“`EngineCore` / `Worker` 真正接手执行”。
 
@@ -128,9 +130,9 @@ file: request-call-chain
 - **ZMQ（API server ↔ 每个 `EngineCore`）**：ZMQ（ZeroMQ，轻量级进程间消息库）支持同机 **IPC**（本地进程间通信）和跨机 **TCP** 网络传输，消息采用 **msgpack**（紧凑二进制序列化格式）打包。API server 开一发（`ROUTER`）一收（`PULL`）两个口子，`EngineCore` 用两个后台线程专管收发，主线程只跑不停转圈的忙循环——取请求、排一步、交回结果。
 - **共享内存队列（`EngineCore` ↔ 本机多个 `Worker`）**：共享内存让同机进程直接读写同一片主机内存，不经过网络（容器 `/dev/shm` 与大页底座见[宿主机内存底座与静态大页](host-memory-and-hugepages.md#容器---shm-sizedevshmmemlock-与宿主机内核稳态四件套)）。`MultiprocExecutor` 把「要调的方法名与参数」写进广播队列一次，本组所有 `Worker` 同时读到同一份调度清单；回程时每个 `Worker` 各有一条响应队列，常规生成调用指定单一 `output_rank`（单段流水线即组内 0 号 `Worker`）回传，执行器只读那一路（公开 Python RPC 则默认收齐各 Worker 结果）。
 - **HCCL（`Worker` ↔ `Worker`，搬运张量）**：HCCL（昇腾集合通信库）负责芯片之间的高速张量交换——机内 TP 卡间在每层合并隐藏向量，开启 EP 时全部参与卡在 MoE 层互相派发与收回 token。
-- **gloo（进程间对齐控制小数字）**：gloo 是 PyTorch 自带的 CPU 集合通信后端，适合传输极小的控制信息。多 DP 组场景里它用在两处：各 `EngineCore` 每 32 步交换一次“本组是否还有未完成请求”，全空才一起停步；对应 `Worker` 在每步开算前经 `_sync_metadata_across_dp` 通过 DP 组的 CPU 通信域（`gloo`）对齐“本步算多宽、走不走静态图”。
+- **gloo（进程间对齐控制小数字）**：gloo 是 PyTorch 自带的 CPU 集合通信后端，适合传输极小的控制信息。多 DP 组场景里它用在两处：各 `EngineCore` 每 32 步交换一次“本组是否还有未完成请求”，全空才一起停步；在需要跨组同步的 MoE 部署中，`Worker` 在每步开算前经 `_sync_metadata_across_dp` 通过 DP 组的 CPU 通信域（`gloo`）对齐“本步算多宽、走不走静态图”。稠密模型和部分分离部署的解码端可[跳过这次对齐](data-parallel.md#2-条件补齐与跳过门控)，单独开启 `--enforce-eager` 不会取消它。
 
-一条请求走完一个新 token 的数据往返因此一目了然：去程走 `ZMQ → 共享内存广播`，算中穿插 `gloo` 步宽对齐与 `HCCL` 张量通信，回程由 `output_rank` 经 `共享内存响应队列 → ZMQ` 回到 API server。
+一条请求走完一个新 token 的数据往返因此一目了然（整次 HTTP 请求生成几十上百个词就会重复走几十上百步，而每一步执行又同时服务同批排进来的所有在途请求）：去程走 `ZMQ → 共享内存广播`，计算阶段按需穿插 `gloo` 步宽对齐与 `HCCL` 张量通信，回程由 `output_rank` 经 `共享内存响应队列 → ZMQ` 回到 API server。
 
 ## 一步之内：EngineCore 给 worker 发两次调用
 
@@ -177,7 +179,7 @@ file: request-call-chain-functions
 
 - **① 入口为⑦留下接收点**：`OpenAIServingChat.create_chat_completion` 完成参数校验、聊天模板渲染与分词后，调用 `AsyncLLM.add_request` 构造 `EngineCoreRequest`，在本地 `OutputProcessor` 登记反分词器与输出队列，再经 ZMQ 发给选定的 `EngineCore`（前置校验细节见[API server 入口](api-server-entry.md)）。
 - **② 调度把队列变成步计划**：[EngineCore](vllm-engine-core.md) 收件预处理后交给 `Scheduler` 排入 `waiting`；下一圈 `Scheduler.schedule` 按 token 预算与并发上限决定本步算谁、各算几个，并调用 `KVCacheManager.allocate_slots` 向空闲块池借块（规则见[调度器](vllm-scheduler.md)与[KV 块分配](vllm-kv-block-allocation.md)）。
-- **③ 清单翻译成张量的边界**：广播清单到达每张卡的 `NPUWorker.execute_model`，记完剖析步数后立刻转交 [NPUModelRunner](npu-model-runner.md)。Runner 先同步**持久批次**（`input_batch`，跨步保存请求、块号与进度的表），本步有 token 再调用 `_prepare_inputs` 展平输入张量、换算写入槽位并构建注意力元数据（逐行算法见[准备输入](prepare-inputs-flow.md)）。
+- **③ 清单翻译成张量的边界**：广播清单到达每张卡的 `NPUWorker.execute_model`，记完剖析步数并做流水线边界检查后，立刻转交持有的 [NPUModelRunner](npu-model-runner.md)（真正拼输入、跑前向与采样都在 Runner 内完成）。Runner 先同步**持久批次**（`input_batch`，跨步保存请求、块号与进度的表），本步有 token 再调用 `_prepare_inputs` 展平输入张量、换算写入槽位并构建注意力元数据（逐行算法见[准备输入](prepare-inputs-flow.md)）。
 - **④ 前向把 logits 暂存在 Worker**：`set_ascend_forward_context` 写好本步宽度与执行上下文后进入 `_model_forward`，经静态图包装或逐算子路径走完主干各层（如 `Qwen3-8B` 36 层 GQA 或 `Qwen3-30B-A3B` 48 层 MoE），只把选中末行送入词表输出头算出 logits，存入 `ExecuteModelState` 并返回 `None`。
 - **⑤ 采样交回新 token**：`sample_tokens` 取出并清空执行状态，按需叠加语法掩码后运行采样器（或投机拒绝采样器），按请求拆回新 token 并按需草拟下一轮候选。最终由 `output_rank` 经响应队列交回 `EngineCore`；异步调度下返回带“待拷贝”句柄的输出，稍后同步给 CPU。
 - **⑥ 更新进度与归还块号**：`Scheduler.update_from_output`（异步下含 `AsyncScheduler._update_request_with_output`）按实际接受数修正进度、追加新 token 并判定停止条件。结束请求立刻调 `_free_request` 还块，并把 `finished_req_ids` 放进下一步清单通知 Worker 清理；每步增量输出同步经 ZMQ 回传前端。
@@ -193,7 +195,7 @@ file: request-call-chain-branches
 
 沿左右两列看，三个判断各管一件事：队列来源（`waiting` vs `running`）决定首次分块还是续算续块；是否含提示词计算与批次宽度是否命中档位，决定主模型走逐算子执行（eager / 分段图）还是回放静态整图（[ACL Graph](acl-graph.md)）；本步是否携带候选 token，决定调用普通采样器 `AscendSampler` 还是拒绝采样器 `AscendRejectionSampler`。开启投机解码且开异步调度时，草稿 token 留在 Worker 侧显存供下一步直接取用，不经 `EngineCore` 转手。
 
-**空闲 DP 组每一步在做什么？** 在多 DP 组配合 MoE 专家并行（EP）的部署里，当某组 `DPEngineCoreProc.run_busy_loop` 发现本组无请求、但对侧组仍在忙时，就会走空批次陪跑链：`execute_dummy_batch` → `MultiprocExecutor.execute_dummy_batch` → `NPUWorker.execute_dummy_batch` → `NPUModelRunner._dummy_run`。空批次先经 `_sync_metadata_across_dp` 与忙碌组对齐批次宽度和图模式，再跑完主干各层凑齐跨组通信成员。在空闲组 Worker 日志里看到 `_dummy_run` 属于正常陪跑，不代表它错收了真实请求。
+**空闲 DP 组每一步在做什么？** 在多 DP 组配合 MoE 专家并行（EP）的部署里，当某组 `DPEngineCoreProc.run_busy_loop` 发现本组无请求、但对侧组仍在忙时，就会走空批次陪跑链：`execute_dummy_batch` → `MultiprocExecutor.execute_dummy_batch` → `NPUWorker.execute_dummy_batch` → `NPUModelRunner._dummy_run`。在需要对齐的路径上，空批次先经 `_sync_metadata_across_dp` 与忙碌组对齐批次宽度和图模式，再跑完主干各层凑齐跨组通信成员。在空闲组 Worker 日志里看到 `_dummy_run` 属于正常陪跑，不代表它错收了真实请求。
 
 ## 离线脚本能先提交几组请求，再一起取结果吗？
 
@@ -289,15 +291,7 @@ grep -rn "ERROR" "$HOME/ascend/log/debug/plog" | head -n 30
 
 > **真机排障警示（切勿把 `VLLM_LOGGING_LEVEL=DEBUG` 留在线上）**：在 `v0.30.0` 下，`NPUWorker` 在 `execute_model` 每步开头都会调用 `log_memory_stats()`，一旦开启 `DEBUG` 就会在每步读取 `torch.npu.memory_reserved()` / `memory_allocated()`，同时 `acl_graph.py` 遍历校验输入 `data_ptr()`。在 `Ascend 910B3`（`Qwen3-8B` `TP=8`、`c=1`）真机对照中，开启 `DEBUG` 使 `TTFT` 从 **`139.07 ms` 升至 `193.98 ms`（`+39.48%`）**（详见 [Ascend 910B3 真机实测基线](../sources/ascend-910b3-measured-baseline.md)）。定位完堆栈后务必切回 `INFO`。
 
-## 常见误解
-
-- **“一次 HTTP 请求对应一次模型执行。”** 一条请求生成几十上百个词，每词至少对应一步完整执行；反过来，一步执行同时服务同车排进来的所有请求。
-- **“`Worker` 进程本身在直接算矩阵。”** `NPUWorker.execute_model` 只做剖析计步和流水线边界检查，真正拼输入、跑前向与采样的是它持有的 `NPUModelRunner`。
-- **“第 3 站以后全是 `vllm-ascend` 的代码，第 2 站全是上游 `vllm` 的代码。”** MRV1/MRV2 runner 均继承上游基类，未重写方法仍跑上游代码；反过来第 2 站虽是上游调度器，却可能跑着平台补丁替换的函数。
-- **“前端日志里报的 `EngineDeadError` 就是根因。”** 跨进程异常会逐级转报，前端只告诉你引擎挂了；原始异常在先报错的 Worker 或 `EngineCore` 日志里。
-- **“空闲 DP 组没接到请求就是闲着的。”** 开启跨组 EP 专家并行时，空闲组每步都会跑 `_dummy_run` 陪跑完整前向，日志里看到它完全正常。
-
-## 生产边界与防坑速查表
+## 超时参数、崩溃冒泡与线上排障边界
 
 | 边界项 / 高频踩坑 | 触发条件与精确约束（`v0.30.0` 主基线） | 排查顺序与工程处置 |
 | --- | --- | --- |

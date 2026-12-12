@@ -4,7 +4,8 @@ title: AISBench 与 EvalScope 实战：压测模式、指标口径对齐与精�
 type: concept
 origin: direct
 legacyAnchors:
-  常见误解: 生产边界与防坑速查表
+  常见误解: 压测与精度评测高频误判核对
+  生产边界与防坑速查表: 压测与精度评测高频误判核对
 summary: >-
   昇腾 vLLM Ascend 上用 AISBench、EvalScope 与 vllm bench serve 做性能压测与精度验收的实战指南：讲清三套工具分工、闭环与开环发压差异、双端 TTFT/TPOT/ITL 对齐、四类污染隔离与四类精度掉点排查。
 aliases:
@@ -56,10 +57,10 @@ relations:
     kind: builds-on
     note: 评测长思维链数据集时需联动调大 --max-model-len 与批预算，避免答案被截断
 contradicts: []
-updated: '2026-12-06'
+updated: '2026-12-12'
 ---
 
-**在昇腾 NPU 上把 `vllm serve` 拉起来、跑通第一条 `curl` 对话，只算过了“能跑”的门槛。真正切线上流量前，团队必须给出两份可复现的验收证据：这套部署能扛住多大流量与尾延迟？换成量化权重或升级版本后，模型答题有没有变笨？**
+在昇腾 NPU 上把 `vllm serve` 拉起来、跑通第一条 `curl` 对话，只算过了“能跑”的门槛。真正切线上流量前，团队必须给出两份可复现的验收证据：这套部署能扛住多大流量与尾延迟？换成量化权重或升级版本后，模型答题有没有变笨？
 
 [推理测量](inference-benchmarking.md)和[容量与恢复](inference-capacity-and-reliability.md)已经讲清测量公式与容量换算，这里聚焦昇腾生态最常用的三套工具——**AISBench**、**EvalScope** 与 **`vllm bench serve`**。实战里最常卡住团队的，往往不是工具装不上，而是测同一台机器却跑出两份打架的报告：客户端报的首字延迟比监控高出一截，压测期 **P99**（99% 请求不超过的尾部时延）漂亮但上线即排长队，或者同一份权重换个脚本跑 **`GSM8K`**（小学数学应用题推理评测集）分数直接腰斩。这些分歧绝大多数来自发压节奏、量尺起止点、缓存污染与评测配置，而不是引擎本身。
 
@@ -88,14 +89,14 @@ updated: '2026-12-06'
 
 ## 双端口径对齐：压测客户端与服务端 `/metrics` 为什么对不上？
 
-拿同一轮压测报告对账时，如果客户端和监控数值差了一截，十有八九不是脚本算错，而是**两套尺子的起点与终点本来就不重合**。
+拿同一轮压测报告核对时，如果客户端和监控数值差了一截，十有八九不是脚本算错，而是**两套尺子的起点与终点本来就不重合**。
 
 沿用[敲下回车之后](request-journey.md#第一程敲下回车到首字上屏ttfb--ttft--ttfc--ttfa-各量哪一段)与[推理测量](inference-benchmarking.md#先把一个请求的几种等待分开)钉死的五层首响边界，从发出请求到用户读到正式回答，时间是一层套一层叠加的：
 
 | 首响指标层 | 起点 → 终点 | 真实覆盖的环节与混用边界 |
 |---|---|---|
-| **`TTFB`**（首字节时延） | 客户端发 HTTP → 收到首个响应头或首字节 | 在 **SSE**（Server-Sent Events，服务端逐段推送流式事件）下，`API Server` 或代理一返回 `200 text/event-stream` 响应头或保活注释就停表；此时预填充往往还没算完，**`TTFB` 快不代表产出首词** |
-| **推理引擎 `TTFT`**（`vllm:time_to_first_token_seconds`） | `API Server` 收到请求 → `OutputProcessor` 收到引擎首个输出并记账 | 推理引擎标准 **TTFT**（首词元时延）：覆盖模板分词、首次排队与 NPU 预填充出首词；**早于增量反分词、SSE 打包与网络回传**，不含外部网关往返 |
+| **`TTFB`**（首字节时延） | 客户端发出 HTTP 请求 → 收到 HTTP 响应首字节 | 响应头可能早于模型输出。客户端记录的首个 SSE 事件也可能只有角色信息 |
+| **推理引擎 `TTFT`**（`vllm:time_to_first_token_seconds`） | `API Server` 收到请求 → 前端收到含首词的批次时取时，随后拆批记账 | 推理引擎标准 **TTFT**（首词元时延）：覆盖模板分词、首次排队与 NPU 预填充出首词；**早于增量反分词、SSE 打包与网络回传**，不含外部网关往返 |
 | **压测客户端 `TTFT`**（`vllm bench serve` / `AISBench` / `EvalScope`） | 压测端发出请求 → 收到首个有效流式 SSE 片段 | 在引擎 `TTFT` 之上叠加内网/反代传输、增量反分词与首包回传；在 `v0.30.0` 上游 Chat 压测端，收到首个非空 `choices` 片段即停表（即使 `delta` 只含角色而 `content` 为空），新版本已收紧过滤空增量首包（见文末版本切片） |
 | **`TTFC` / `TTFVT`**（首可见字符时延） | 用户敲回车 → 屏幕渲染出第 1 个非空可见字符 | 在压测客户端 `TTFT` 之外，还要跳过仅写角色的空首包、凑齐多字节 UTF-8 汉字，并叠加公网/业务网关与前端渲染耗时 |
 | **`TTFA`**（首答案时延） | 用户敲回车 → 屏幕出现第 1 个正式回答正文词 | 针对 `Qwen3`、`DeepSeek` 等思考模型：即便 `TTFT` 与 `TTFC` 很快进入 `<think>...</think>` 思考段，用户看到最终答案仍要等到 `TTFA` |
@@ -103,10 +104,10 @@ updated: '2026-12-06'
 看清五层首响后，再把压测客户端与服务端 Prometheus `/metrics`（指标字典见[容量与恢复](inference-capacity-and-reliability.md)）的 **TTFT**、**TPOT**（首字后每个输出词平均耗时）与 **ITL**（相邻两次输出的间隔）铺到同一条时间轴上，偏差出在哪一段一目了然：
 
 ```wiki-diagram
-file: aisbench-fig-metrics-alignment
+file: aisbench-specimen-metrics
 ```
 
-日常对账直接对照下表逐行核查差异来源：
+日常核对直接对照下表逐行核查差异来源：
 
 | 指标 | 压测客户端口径（以 `vllm bench serve` 为例） | 服务端 Prometheus `/metrics` 口径 | 常见偏差来源 |
 |---|---|---|---|
@@ -221,21 +222,21 @@ vllm bench serve \
     --burstiness 1.0 \
     --goodput ttft:2000 tpot:50
 
-# 同步抓取服务端 Prometheus 三大时延直方图做双端对账
+# 同步抓取服务端 Prometheus 三大时延直方图做双端核对
 curl -s http://127.0.0.1:8000/metrics | grep -E "time_to_first_token|inter_token_latency|time_per_output_token"
 ```
 
 - **为什么这样配**：`openai-chat` 后端在源码中默认开启流式与 `include_usage: true`，无需额外传 `--stream`；`--num-warmups 10` 用来消化首轮 ATB 缓存与建连抖动；通过 `--goodput` 直接读出满足 SLO 红线的有效吞吐，并与 `/metrics` 对照剥离网络与反代开销。
 
-## 生产边界与防坑速查表
+## 压测与精度评测高频误判核对
 
 | 高频误判 / 线上踩坑现象 | 真实根因与边界条件 | 正确验收与排障动作 |
 |---|---|---|
 | **“用 `evalscope perf --parallel 16` 测出 P99 TTFT 只有 400 ms，线上每秒来 16 个请求肯定稳”** | `--parallel 16` 是固定并发闭环压测（并非 `16 req/s` 到达率），服务一慢客户端就停发，触发协调遗漏掩盖排队放大 | 上线容量评审必须补跑开环到达率压测（如 `vllm bench serve --request-rate` + `--burstiness`，不混用过小的 `--max-concurrency`）并核对 Goodput 拐点 |
-| **“压测客户端 TTFT 比 `/metrics` 高 30 ms，是不是 vLLM 漏记了排队时间？”** | 服务端 `vllm:time_to_first_token_seconds` 从 API 前端收到请求计到首输出批记账，已覆盖排队、预填充与回传前端；多出的 30 ms 是内网/反代、反分词与首包回传 | 按 `TTFB` → 引擎 `TTFT` → 压测 `TTFT` → `TTFC`/`TTFVT` → `TTFA` 分层对齐，先查网络与反代再查引擎 |
+| **“压测客户端 TTFT 比 `/metrics` 高 30 ms，是不是 vLLM 漏记了排队时间？”** | 服务端 `vllm:time_to_first_token_seconds` 从 API 前端收到请求计到首输出批记录，已覆盖排队、预填充与回传前端；多出的 30 ms 是内网/反代、反分词与首包回传 | 按 `TTFB` → 引擎 `TTFT` → 压测 `TTFT` → `TTFC`/`TTFVT` → `TTFA` 分层对齐，先查网络与反代再查引擎 |
 | **“`evalscope perf` 漏加 `--stream`，怎么 TTFT 跟总耗时一模一样？”** | 非流式请求下服务端必须等整条回答全部生成完毕才一次返回 JSON，客户端无从区分首词与末词 | 压测在线对话服务在 `evalscope perf` 务必显式传 `--stream`，并确认反向代理关闭 `proxy_buffering` 避免攒包制造假 ITL 毛刺 |
 | **“开着 `VLLM_LOGGING_LEVEL=DEBUG` 跑压测，为什么首字时延莫名慢了一截？”** | `DEBUG` 级别会在每步执行显存查询与图输入指针校验；910B3 `TP=8 c=1` 实测单样本 `TTFT` 劣化 `+39.48%` | 正式压测一律切回默认 `INFO` 日志级别，切勿在开启 `DEBUG` 或全量 Profiler 时采出基准报告 |
-| **“多模态压测给提示词加了随机文本前缀，吞吐还是高得反常”** | 多模态视觉编码缓存按媒体内容哈希索引，仅改文本前缀无法绕过已命中的图像/视频编码结果 | 测多模态稳态算力时须更换不同图片或视频样本，并与文本前缀缓存冷暖状态分别建账 |
+| **“多模态压测给提示词加了随机文本前缀，吞吐还是高得反常”** | 多模态视觉编码缓存按媒体内容哈希索引，仅改文本前缀无法绕过已命中的图像/视频编码结果 | 测多模态稳态算力时须更换不同图片或视频样本，并与文本前缀缓存冷暖状态分别记录 |
 | **“`evalscope eval --datasets gsm8k --limit 10` 跑出 0.8，可以直接签发量化上线”** | `--limit 10` 只是 1–2 分钟的连通性冒烟测试，样本量极小不具备统计代表性 | 正式验收须跑全量 `GSM8K` / `C-Eval` / `MMLU` / `MATH-500` 等对应业务集；排除四类配置陷阱后仍掉点，再进 [msprobe 逐层精度对齐](msprobe-accuracy-debug.md) |
 | **“换了思考模型跑 `MATH-500` 或 `AIME 2024` 分数腰斩”** | 常见于 `max_out_len` 过短截断思维链（`finish_reason == "length"`），或未启用 `extract_non_reasoning_content` 导致正则误抓 `<think>` 中间数 | 将 `--max-model-len` 设至 `> 35000`、`max_out_len` 设至 `32768`，启用思维链剥离后处理器，并锁 `temperature=0` 做回归对照 |
 | **“AISBench 跑多模态 `TextVQA` 报 HTTP 400 `image_url Input should be a valid dictionary`”** | 按默认步骤下载的 `textvqa_val.json` 中保留了相对路径 `data/textvqa/train_images/...`，服务端校验不通过 | 用 `sed` 将 `textvqa_val.json` 中的相对图片前缀批量替换为容器内实际绝对路径后重跑 |

@@ -14,6 +14,8 @@ legacyAnchors:
   第三步单机-vllm-serve-最小起服务清单与三步冒烟测试: 第三道关单机-vllm-serve-最小起服务与三步冒烟闭环
   1-三套单机最小启动模板: 1-三套最小单机启动清单a2a3-单卡四卡-moe-与-310p
   2-三步递进冒烟探针与优雅停服: 2-第四道关三步递进冒烟探针与优雅停服
+  常见误解: 容器挂载与起服常见报错核对
+  生产边界与防坑速查表: 容器挂载与起服常见报错核对
 summary: >-
   按宿主机设备直通、环境变量四层甄别、最小起服务命令与三步冒烟的真实上线顺序，打通昇腾 A2/A3/310P/950DT 容器挂载、6 项退役旧开关排雷、910B3 显存余量与双机最小增补。
 aliases:
@@ -71,10 +73,10 @@ relations:
     kind: builds-on
     note: 理解敲下 vllm serve 后权重加载、显存摸底与 ACL Graph 录图的冷启动阶段耗时
 contradicts: []
-updated: '2026-12-06'
+updated: '2026-12-12'
 ---
 
-**镜像核对完了，权重目录也算清了（[新模型上线标准流程](ascend-model-onboarding.md)与[读懂 HF 模型目录](hf-model-anatomy.md)），可在昇腾服务器上真正敲下 `docker run` 和 `vllm serve` 时，最容易栽在临门一脚：进了容器却摸不到 NPU、多卡刚拉起就抛 `Bus error`、从老脚本抄来二十行 `export` 却有六项早已静默作废，或者切完 KV cache 后在录图阶段直接爆了显存。**
+镜像核对完了，权重目录也算清了（[新模型上线标准流程](ascend-model-onboarding.md)与[读懂 HF 模型目录](hf-model-anatomy.md)），可在昇腾服务器上真正敲下 `docker run` 和 `vllm serve` 时，最容易栽在临门一脚：进了容器却摸不到 NPU、多卡刚拉起就抛 `Bus error`、从老脚本抄来二十行 `export` 却有六项早已静默作废，或者切完 KV cache 后在录图阶段直接爆了显存。
 
 把一台装好驱动的昇腾主机拉成稳定对外响应的在线服务，按系统层次从底向上要依次打通**容器硬件直通、环境变量四层甄别、最小启动命令与真机余量、就绪冒烟与优雅停服**四道关。本页在全站默认 `v0.30.0` 基线下帮你把最小服务干净拉起并验通；跑通之后的完整并发调参、批预算 6 分支求值与 P/D 双实例联检，交由[昇腾 vllm serve 调参全景指南](core-cli-params.md)接力。
 
@@ -188,7 +190,7 @@ source /usr/local/Ascend/nnal/atb/set_env.sh
 - **`VLLM_WORKER_MULTIPROC_METHOD=spawn`**：决定多进程执行器（`--distributed-executor-backend mp`）用“全新拉起（`spawn`）”还是“原地分叉（`fork`）”派生子进程。在线运行 `vllm serve` 且未手设该变量时，服务入口会自动注入 `"spawn"`；但在自写 Python 离线脚本里调用 `LLM(...)` 时默认仍为 `"fork"`，一旦父进程提前碰过 NPU 上下文再 `fork`，子进程极易死锁卡死，此时必须显式设为 `spawn`。
 - **`VLLM_HOST_IP` 与 `VLLM_PORT`**：多网卡环境下固定本机通信 IP 与内部起始端口。特别注意 `VLLM_PORT` 必须是纯整数：如果在 Kubernetes 里刚好建了同名 Service，集群会自动往容器注入形如 `tcp://10.x.x.x:8000` 的环境变量，导致启动时解析端口直接抛 `ValueError`。
 
-还有两条容易忽略的运行时细节：其一，`vllm-ascend` 平台模块在导入期会自动写入 `VLLM_DISABLE_SHARED_EXPERTS_STREAM=1`，并默认把 `VLLM_USE_BREAKABLE_CUDAGRAPH` 设为 `"0"`，防止上游对部分架构自动切入可打断图；其二，**生产与压测环境严禁留着 `VLLM_LOGGING_LEVEL=DEBUG`**。在 `Ascend 910B3` 八卡真机实测中，`DEBUG` 分支每步都会触发高频显存查询与图输入指针校验，直接把单请求首字时延 TTFT 从 `139.07 ms` 拖慢到 `193.98 ms`（劣化 **`+39.48%`**，见[Ascend 910B3 真机实测基线](../sources/ascend-910b3-measured-baseline.md)）。
+还有两条容易忽略的运行时细节：其一，`vllm-ascend` 平台模块在导入期会自动写入 `VLLM_DISABLE_SHARED_EXPERTS_STREAM=1`，并默认把 `VLLM_USE_BREAKABLE_CUDAGRAPH` 设为 `"0"`，防止上游对部分架构自动切入可打断图；其二，**生产与压测环境严禁留着 `VLLM_LOGGING_LEVEL=DEBUG`**。在 `Ascend 910B3` 八卡真机实测（`TP=8`、`c=1` 单样本）中，`DEBUG` 分支每步都会触发高频显存查询与图输入指针校验，直接把单请求首字时延 TTFT 从 `139.07 ms` 拖慢到 `193.98 ms`（劣化 **`+39.48%`**，见[Ascend 910B3 真机实测基线](../sources/ascend-910b3-measured-baseline.md)）。
 
 ### 3. 插件与通信仓内实读变量（及旧变量下线大坑）
 
@@ -294,7 +296,7 @@ summary: 粘贴你的单机启动命令与卡型，即时检查精度、卡数�
 
 ### 2. 第四道关：三步递进冒烟探针与优雅停服
 
-敲下 `vllm serve` 后，后台 Worker 还要走完设备自检、权重加载、显存摸底与整图捕获四步（见[NPUWorker 启动](npu-worker-lifecycle.md)）。**必须等到终端刷出 `INFO: Application startup complete.` 与 `Uvicorn running on http://0.0.0.0:8000`**，再新开终端依次跑通三条 `curl` 探针：
+敲下 `vllm serve` 后，后台 Worker 还要走完设备自检、权重加载、显存摸底与整图捕获四步（见[NPUWorker 启动](npu-worker-lifecycle.md)）。**必须等到终端刷出 `INFO: Application startup complete.` 与 `Uvicorn running on http://0.0.0.0:8000`**，再新开终端依次跑通三条 `curl` 探针（注意 `/health` 返回 `200` 只代表引擎进程存活，必须补跑 `/v1/models` 核对注册短名与 `/v1/chat/completions` 确认非空吐字才算真正打通）：
 
 ```bash
 # 探针 1：健康检查 —— 返回 HTTP/1.1 200 OK（空响应体）代表引擎存活；崩溃返回 503
@@ -314,7 +316,7 @@ curl --fail http://localhost:8000/v1/chat/completions \
     }'
 ```
 
-测完停服时，前台按 `Ctrl+C`、后台先确认 PID 再发 `kill -2 <PID>` 触发 `SIGINT` 优雅退出，让框架拆通信组并释放 `/dev/davinci*`；切忌直接 `kill -9` 留下僵尸子进程死占 NPU 显存。
+测完停服时，前台按 `Ctrl+C`、后台先确认 PID 再发 `kill -2 <PID>` 触发 `SIGINT` 优雅退出，让框架拆通信组并释放 `/dev/davinci*`；切忌直接 `kill -9` 留下僵尸子进程占住 NPU 显存。
 
 ### 3. 从单机扩到双机：主从节点最小增补参数
 
@@ -326,27 +328,12 @@ curl --fail http://localhost:8000/v1/chat/completions \
 | 全局、本机与起始 DP 组号 | `--data-parallel-size 2 --data-parallel-size-local 1`（默认从 `0` 起） | `-dp 2 -dpl 1 --data-parallel-start-rank 1` | 声明全局 2 组、每台 1 组且副节点从 `DP1` 起步；漏 `-dpl 1` 会在单机硬起两组，漏 `--data-parallel-start-rank 1` 会争抢 `DP0` |
 | 主节点协调地址与角色 | `--data-parallel-address <node0_IP> --data-parallel-rpc-port 13389` | 同左，并追加 **`--headless`** | 副节点不监听前端 HTTP，统一由 `node0:8000` 接单分发；**跨机 RoCE 跑 MoE 严禁同时开启 `PP > 1` 与 `DP > 1`** |
 
-## 常见误解
-
-上线验收时按「宿主成对挂载 → 容器验活 → API 首单吐字」三层证据链逐级确认，最常踩的五个误区在这里一次拆清：
-
-```wiki-diagram
-file: env-serve-five-myths
-```
-
-- **「多卡容器用默认共享内存就行，切卡跟 GPU 一样写 `CUDA_VISIBLE_DEVICES`」**：错。Docker 默认 `64 MiB` `/dev/shm` 撑不住多进程队列与张量交换，多卡必须 `--shm-size=16g`；昇腾切卡只认 `ASCEND_RT_VISIBLE_DEVICES`，且 Atlas A3 双裸片每张物理卡须成对挂载两个 `/dev/davinci` 节点。
-- **「在 `v0.30.0` 里 `export VLLM_ASCEND_ENABLE_NZ=0` 就能关掉权重转 NZ」**：错。这批旧开关已从 `vllm_ascend/envs.py` 退役且运行期读取次数为 `0`，必须改传 `--additional-config '{"weight_nz_mode": 0}'`。
-- **「`curl /health` 返回 `200` 就代表模型推理完全没问题」**：错。`/health` 只检查引擎进程存活；必须补跑 `/v1/models` 核对注册名与 `/v1/chat/completions` 确认非空吐字才算打通。
-- **「`--gpu-memory-utilization` 留默认 `0.92` 或直接拉 `0.95` 能白赚更多 KV 显存」**：错。`0.92` 在 `910B3`（`60.96 GiB`）只给录图、通信与临时激活留 `4.88 GiB`，极易在录图期 OOM；首轮建议显式压到 `0.85 / 0.88`。
-- **「开发调试开着 `VLLM_LOGGING_LEVEL=DEBUG` 顺便跑个压测不影响数据」**：错。`910B3` 实测 `DEBUG` 触发每步显存查询与图输入校验，单样本 `TP=8 c=1` `TTFT` 劣化 `+39.48%`。
-
-想在无卡环境下亲手演练旧开关静默失效与容器切卡/强杀故障，可以直接体验 [故障实战闯关 · CASE-04（升级 v0.30.0 静默退化）](#/tools?tab=wargame&case=legacy-v030-silent-degrade&fromPage=ascend-env-and-serve) 或 [CASE-05（exit 137 强杀与错写 CUDA 切卡变量）](#/tools?tab=wargame&case=exit-137-cgroup-sigkill&fromPage=ascend-env-and-serve)。
-
-## 生产边界与防坑速查表
+## 容器挂载与起服常见报错核对
 
 | 现场报错或踩坑现象 | 真实根因与机制边界 | 正确处置动作 |
 | --- | --- | --- |
-| **容器启动卡没挂进来、设备枚举失败或 `torch.npu.is_available()` 为 `False`** | 漏挂宿主机驱动库（`driver/lib64`、`version.info`、`ascend_install.info`、`dcmi`），或 Atlas A3 只挂了单个 `/dev/davinci0` 漏配对裸片 | 对照硬件族补齐 `--device`（A3 成对、200I Pro 加特权与附加节点）与驱动 `-v` 挂载，先过 `npu-smi info` |
+| **容器启动卡没挂进来、设备枚举失败或 `torch.npu.is_available()` 为 `False`** | 漏挂宿主机驱动库（`driver/lib64`、`version.info`、`ascend_install.info`、`dcmi`），或 Atlas A3 只挂了单个 `/dev/davinci0` 漏配对裸片 | 对照硬件族补齐 `--device`（A3 成对、200I Pro 加特权与附加节点）与驱动 `-v` 挂载，切卡统一用 `ASCEND_RT_VISIBLE_DEVICES`，先过 `npu-smi info` |
+| **能看见设备，但进程没选中预期的卡** | 将进程选卡变量误写成 `CUDA_VISIBLE_DEVICES` 或容器可见性变量 `ASCEND_VISIBLE_DEVICES` | 用 `ASCEND_RT_VISIBLE_DEVICES` 指定进程可见设备，核对进程内重新编号后的设备顺序 |
 | **多卡启动中途抛 `Bus error` 或共享内存耗尽** | Docker 默认 `/dev/shm` 仅 `64 MiB`，无法承载多进程 Worker 队列与共享张量 | 重建容器显式传 `--shm-size=16g`（单卡最低 `1g`） |
 | **裸机或自定义镜像报 `libatb.so: cannot open shared object file`** | 只跑了 `ascend-toolkit/set_env.sh`，漏跑 `nnal/atb/set_env.sh` | 按顺序 `source` 两份脚本，或直接换用官方预构建镜像 |
 | **K8s 启动抛 `ValueError: VLLM_PORT ... appears to be a URI`** | 集群同名 Service 自动向容器注入 `VLLM_PORT=tcp://...`，而上游只接受纯整数端口 | 改名 Service、关闭自动服务链接注入，或显式覆写整数 `VLLM_PORT` |
@@ -355,6 +342,8 @@ file: env-serve-five-myths
 | **`310P` 起服报错或录图失败** | `310P` 不支持 `BF16` 也不支持 `npugraph_ex` | 显式传 `--dtype float16`、收窄 `cudagraph_capture_sizes`（或切 `PIECEWISE`）并设 `enable_npugraph_ex: false` |
 | **`curl /v1/chat/completions` 返回 `404` 或 `503`** | 省略 `--served-model-name` 致注册名为完整路径（`404`），或引擎未就绪/崩溃（`503`） | 显式传 `--served-model-name`，依次用 `/health` 与 `/v1/models` 核对状态与模型 ID |
 | **直接 `kill -9` 杀服务后显存仍被占满** | 强杀跳过 `SIGINT` 优雅退出，残留僵尸子进程未释放 `/dev/davinci*` | 用 `npu-smi info` 查残留 PID 清理；日常停服始终用 `Ctrl+C` 或 `kill -2 <PID>` |
+
+想在无卡环境下亲手演练旧开关静默失效与容器切卡/强杀故障，可以直接体验 [故障实战闯关 · CASE-04（升级 v0.30.0 静默退化）](#/tools?tab=wargame&case=legacy-v030-silent-degrade&fromPage=ascend-env-and-serve) 或 [CASE-05（exit 137 强杀与错写 CUDA 切卡变量）](#/tools?tab=wargame&case=exit-137-cgroup-sigkill&fromPage=ascend-env-and-serve)。
 
 ## 对照源码
 

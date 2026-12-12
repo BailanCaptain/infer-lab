@@ -108,7 +108,9 @@ describe("CompiledHastView direct HAST renderer", () => {
       "",
       "## 对照源码",
       "",
-      "折叠详情区 [C1]。",
+      "折叠详情区 [C1]，源码传统脚注[^2]。",
+      "",
+      "[^2]: 源码区保留传统脚注。",
     ].join("\n");
 
     const compiled = deepFreeze(compileMarkdown(markdown, samplePage.legacyAnchors) as CompiledNode);
@@ -164,11 +166,14 @@ describe("CompiledHastView direct HAST renderer", () => {
     expect(directHtml).toContain('data-testid="wiki-source-check"');
     expect(directHtml).toContain('id="old-section-anchor"');
     expect(directHtml).toContain('id="user-content-fnref-1"');
+    expect(directHtml).toContain('class="wiki-sidenote-row"');
+    expect(directHtml).toContain('id="sidenote-1"');
+    expect(directHtml).toContain('data-sidenote-id="1"');
+    expect(directHtml).toContain('id="user-content-fnref-2"');
     expect(directHtml).toContain("data-footnote-ref");
     expect(directHtml).toContain('aria-describedby="footnote-label"');
     expect(directHtml).toContain("data-footnote-backref");
-    expect(directHtml).toContain('aria-label="Back to reference 1"');
-    expect(directHtml).toContain("#user-content-fnref-1");
+    expect(directHtml).toContain("#user-content-fnref-2");
     expect(directHtml).toContain('title="外部参考文档"');
     expect(directHtml).toContain('title="KV 缓存说明"');
   });

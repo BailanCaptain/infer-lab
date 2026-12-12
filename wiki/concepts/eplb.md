@@ -3,6 +3,8 @@ id: eplb
 title: EPLB：按实测热度调整专家放在哪张卡
 type: feature
 legacyAnchors:
+  常见误解: 重新放置专家会改变输出吗
+  生产边界与防坑速查表: 启用专家重排的条件
   怎么开: 三套可直接照抄的-eplb-部署配方
   放到-glm-双机本部署没开-eplb: 代价多占的显存搬运和等待
   复杂异构实战对照glm-双机部署下的表现与估算: 代价多占的显存搬运和等待
@@ -55,6 +57,8 @@ sources:
   - 'vllm-ascend@c09d3e20:docs/source/user_guide/feature_guide/expert_parallelism_load_balancer.md#L470-L499'
   - 'raw:sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md#L954-L1014'
   - 'vllm-ascend@c09d3e20:vllm_ascend/platform.py#L965-L1018'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/ops/fused_moe/eplb.py#L7-L34'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/ops/triton/eplb.py#L26-L30'
 verified:
   - releases/v0.30.0
 evidence: C
@@ -86,7 +90,7 @@ rawSources:
 
 ## EPLB 是什么？
 
-**EPLB（Expert Parallelism Load Balancer，专家并行负载均衡）在推理运行期间统计每个专家实际接到的 token–expert 配对数，按实测热度重新安排专家存放在哪张卡上，并在支持冗余专家的硬件上为最热专家增加权重副本，使各卡承担的计算量尽量接近。**
+每张卡都放四个专家，为什么有一张卡会比其他卡忙得多？如果当前这批问题反复选中同一张卡上的两个专家，均分专家数就没有均分计算量。这正是 EPLB（Expert Parallelism Load Balancer）要解决的问题。
 
 [混合专家模型（MoE，Mixture of Experts）](moe.md)里，路由器（router）为每个 token 只挑选少数几个专家；[专家并行（EP，Expert Parallel）](expert-parallel.md)把全部专家分摊到多张 NPU 上，每层先把 token 发往目标专家所在的卡（派发，dispatch），算完再把结果送回源卡加权汇总（收回，combine）。由于后续网络层必须等全部结果返回，最慢那张卡就会拖长整层耗时。启动时按编号均匀切分，只能保证每张卡上的专家**个数**一样多，挡不住线上真实请求集中涌向少数热门专家：
 
@@ -153,7 +157,7 @@ $$\text{Imbalance} = \frac{\max_i L_i}{\bar{L}}, \qquad \bar{L} = \frac{16 + 4}{
 file: eplb
 ```
 
-但实际运行时，系统**不会**实时探测「此刻哪份副本更闲」再动态发包；每个 token 选中带副本的专家后，去往哪一份副本由发起卡的编号（在叠加张量并行时还混入专家编号）按确定性规则查表决定。示意里两卡各有一份 `E0`，恰好让每张卡优先使用本卡那份副本；因此 `E0` 的 `12` 对最终按 token 的来源卡分布拆分（设 `8` 对来自卡 0、`4` 对来自卡 1，`E1` 的 `4` 对两边各 `2` 对）：
+以下用 MRV1 举例。系统不会实时探测各副本的空闲程度。每个 token 选中带副本的专家后，去往哪一份副本由发起卡的编号（在叠加张量并行时还混入专家编号）按确定性规则查表决定。示意里两卡各有一份 `E0`，恰好让每张卡优先使用本卡那份副本；因此 `E0` 的 `12` 对最终按 token 的来源卡分布拆分（设 `8` 对来自卡 0、`4` 对来自卡 1，`E1` 的 `4` 对两边各 `2` 对）：
 
 $$S_{\text{rank}} = \frac{4 + 2}{2} = 3\text{ 个位置/卡}, \qquad \text{Imbalance}_{\text{actual}} = \frac{12}{10} = 1.2$$
 
@@ -171,7 +175,7 @@ $$S_{\text{rank}} = \frac{4 + 2}{2} = 3\text{ 个位置/卡}, \qquad \text{Imbal
 **router 输出的是逻辑专家编号（`E0` 到 `E3`），NPU 显存里按连续编号存放物理槽位（$\text{物理号} = \text{本卡槽位} + \text{卡号} \times \text{每卡槽位数}$）。每张卡、每一层 MoE 维护两张翻译表完成映射：**
 
 - **第一张表（`expert_map`）**：回答「这个逻辑专家在不在本卡、存在第几格」，不在本卡记 `-1`。本卡执行分组矩阵乘时靠它定位权重。
-- **第二张表（`log2phy`）**：回答「从本卡发出的 token 命中该专家时，应当发往哪个物理槽位」。派发（dispatch）靠它整除算出目标卡（`物理号 // 每卡槽位数`），取余算出目标卡内槽位（`物理号 % 每卡槽位数`）。
+- **MRV1 的第二张表（`log2phy`）**：回答「从本卡发出的 token 命中该专家时，应当发往哪个物理槽位」。派发（dispatch）靠它整除算出目标卡（`物理号 // 每卡槽位数`），取余算出目标卡内槽位（`物理号 % 每卡槽位数`）。
 
 下图沿用上节的 `2` 卡 × `3` 槽摆法（卡 0 放 `E0/E1/E2`，卡 1 放 `E0/E1/E3`，对应纯专家并行即 `tp_size = 1` 就近选本地副本分支），跟踪卡 1 上两个 token 的查表与发包路径：
 
@@ -207,7 +211,7 @@ $$T_{\text{cycle}} = 600_{\text{数}} + 50_{\text{算}} + 4_{\text{搬}} = 654\t
 
 一代短周期三段循环一旦遇上大跨度重排，步末等待权重传完容易拉出明显的推理尾时延毛刺。因此 **`v0.30.0` 新一代执行器（Model Runner V2）引入了全新的 STAIR 控面**（在 `v0.32.0rc` 切为默认执行器且仅留 `worker/v1` 回退，自 `v0.34.0` 物理删除 `worker/v1/` 与旧 `vllm_ascend/eplb/` 后成为全站唯一路线）：
 
-- **长滑动窗口与阶梯渐进重排（STAIR）**：由上游 `--enable-eplb` 与 `AscendEPLBController` 驱动（`v0.30.0` 启用 MRv2 须显式导出 `VLLM_USE_V2_MODEL_RUNNER=1`），平台补丁将默认策略切为 **`stair`**（默认滑窗 `window_size = 1000`、重排间隔 `step_interval = 3000`、异步重叠 `use_async = true`；设 `use_async = false` 会告警并强制改回 `true`）。它用更长窗口滤除瞬时抖动，并通过双门滞回与单轮搬运限额渐进迁移权重（详细旋钮见 [`stair_config`](../params/stair-config-cca9e594a052.md)）；同时支持 `load_collection_phase` 按步过滤采集阶段（批次内只要含预填充就整步归为 `prefill`，不做逐 token 拆账），默认关闭 `log_balancedness` 以免引入额外统计通信开销（仅排查时临时开启），且投机推理的草稿模型不会随目标模型自动注册。
+- **长滑动窗口与阶梯渐进重排（STAIR）**：由上游 `--enable-eplb` 与 `AscendEPLBController` 驱动（`v0.30.0` 启用 MRv2 须显式导出 `VLLM_USE_V2_MODEL_RUNNER=1`），平台补丁将默认策略切为 **`stair`**（默认滑窗 `window_size = 1000`、重排间隔 `step_interval = 3000`、异步重叠 `use_async = true`；设 `use_async = false` 会告警并强制改回 `true`）。它用更长窗口滤除瞬时抖动，并通过双门滞回与单轮搬运限额渐进迁移权重（详细旋钮见 [`stair_config`](../params/stair-config-cca9e594a052.md)）；同时支持 `load_collection_phase` 按步过滤采集阶段（批次内只要含预填充就整步归为 `prefill`，不做逐 token 分开统计），默认关闭 `log_balancedness` 以免引入额外统计通信开销（仅排查时临时开启），且投机推理的草稿模型不会随目标模型自动注册。
 - **全组一致性通信协商（HIXL / Gloo）**：未显式指定搬运后端（`communicator`）时，初始化阶段全体 rank 协商是否都具备昇腾直连传输库 **HIXL**（Huawei Xfer Library，高速数据面直连传输库）的相同绑定。全组齐备时走 HIXL 高速直连搬运专家权重；只要任意一张卡不可用或绑定不一致，全组自动安全回退到 CPU 通信通道 **Gloo**，并把未显式指定的 STAIR 单轮搬运限额自动收紧为 `1`，防止慢速搬运阻塞推理。若用户手动指定了 `communicator`，则跳过自动协商直接按指定后端执行。
 - **`v0.34.0+` 与 `main` EPLB v2 的动/静双模式闭环**：自 `v0.34.0` 起，昇腾在 `additional_config.eplb_config` 下新增 [`mode`](../params/mode-11ac6282423a.md)（`"dynamic"` 默认 / `"static"`）与 [`expert_placement_path`](../params/expert-placement-path-0a04e2307bf9.md)（全局 Rank 0 宿主机 `.json` 路径），打通两阶段落地：先在真实业务流量上用 `mode="dynamic"` 配 `expert_placement_path` 跑满至少两轮重排间隔，系统会在全局 Rank 0 自动原子导出全模型峰均比严格最低的最优摆放快照；再在线上稳定集群切至 `mode="static"`（仍须传 `--enable-eplb`），加载权重阶段直接由 Rank 0 广播并按快照落位，跳过运行期通信器、暂存缓冲与在线搬运抖动（`load_collection_phase` 与 `stair_config` 在静态模式下静默忽略，仅 `log_balancedness=true` 时做只读观测）。
 
@@ -293,15 +297,13 @@ vllm serve /path/to/Qwen3-30B-A3B-W8A8 \
 
 - **为什么这样配**：用于 `v0.34.0+` 与 `main` 的线上稳态集群（`v0.30.0` / `v0.32.0rc` 尚无 `mode` 与 `expert_placement_path` 字段）：仍必须传 `--enable-eplb` 开启映射表与槽位分配，但跳过运行期通信器、暂存缓冲与在线迁移抖动。示例按 Atlas A2 保持 `num_redundant_experts: 0`；若在 Atlas A3 / 950 上导入含冗余副本的快照，须保证 `num_redundant_experts`、EP 规模及模型 MoE 层数与快照完全一致，且使用 `auto` / `safetensors` / `pt` 常规加载格式。
 
-## 常见误解
+## 重新放置专家会改变输出吗
 
-- **「开了 EPLB，模型生成的结果会变。」** router 的专家选择和专家权重数值都没有改动，只是把专家挪到别的卡上算，逻辑结果完全等价（仓库正确性用例核验开关前后贪心输出逐字一致）；浮点累加顺序或批次差异可能带来极小尾数偏差。真正会篡改路由分布、破坏精度的，是压测专用开关[强制均衡（`enable_force_eplb`）](../params/enable-force-eplb-b7ec3661121f.md)，它把路由强行改成按序轮询，严禁与动态 EPLB 同开。
-- **「只要开了专家并行（EP），EPLB 就自动生效。」** EP 只负责把专家静态分摊到多张卡；EPLB 是在 EP 之上额外开启的动态均衡特性，默认关闭。
-- **「冗余专家是训练出新专家，并且会自动把活分给此刻最闲的那份。」** 冗余副本与原专家权重完全相同，逻辑专家总数不变；运行时发往哪一份副本由确定性 `log2phy` 映射表决定，不实时探测哪份更闲。
-- **「重排专家时会让整个推理服务停摆。」** 权重迁移按层异步提交、尝试与前向重叠，仅在步末落盘换表或后台规划超时未返回时短暂等待。
-- **「训练期已经有均衡偏置，推理就不需要 EPLB。」** 训练偏置面向全量语料统计且上线后冻结不变，挡不住线上单时段领域流量集中命中少数专家。
+EP 决定初始分布，EPLB 默认关闭。训练期的均衡偏置在推理时固定，线上某类问题突然增多后，仍可能产生热点。启用 EPLB 后，迁移按层异步提交，步末换表或后台规划迟到时可能需要等待。冗余副本使用相同权重，MRV1 使用 `log2phy`。MRV2 则查 1024 行的周期表，以 `(token 行号 % 1024 + EP rank + 逻辑专家编号) % 副本数` 选取副本。两者的逻辑专家数与路由器的选择保持不变。
 
-## 生产边界与防坑速查表
+仓库正确性用例比较了开关前后的贪心输出，结果逐字一致。浮点累加顺序或批次改变仍可能带来尾数偏差。压测专用的[强制均衡](../params/enable-force-eplb-b7ec3661121f.md)会改成轮询路由，不能用于精度验证或与动态 EPLB 同开。
+
+## 启用专家重排的条件
 
 | 场景 / 常见坑点 | `v0.30.0` 主基线及跨版约束 | 失败表现与工程处置 |
 | --- | --- | --- |
@@ -322,4 +324,5 @@ vllm serve /path/to/Qwen3-30B-A3B-W8A8 \
 - **配置校验、一代开关互斥与上游参数**：昇腾 `StairConfig` / `EplbConfig` 校验与 `enable_force_eplb` 互斥位于 `ascend_config.py`[C1]（互斥报错见来源 2）；平台启动守卫（一代/新一代环境变量与配置键混用拦截、`communicator` 白名单、弹性 EP 禁用与 `use_async=false` 强改 `true`）位于 `platform.py`[C20]；上游 `EPLBConfig` 默认值（`window_size=1000`、`step_interval=3000`、`num_redundant_experts=0`、`log_balancedness=False`、`use_async=True`）及 `--enable-eplb` / `num_redundant_experts` 启动校验位于 `vllm/config/parallel.py`[C14][C15]。
 - **新一代 MRv2 控面与平台补丁**：`AscendEPLBController`、`load_collection_phase` 过滤与草稿模型隔离位于 `worker/v2/eplb.py`[C3]；默认策略切 `stair`、HIXL/Gloo 全组协商及未设限额压为 `1` 位于 `patch_eplb.py`[C4]（限额收紧见来源 5）。
 - **一代执行器动态轨与量化守卫**：起始摆法、`expert_map` / `log2phy` 生成与整除校验位于 `eplb_utils.py`[C6]；一代 `600 / 50 / L` 三段计数器、独立 CPU 规划子进程与异步卡间搬运分别位于 `eplb_updator.py`[C7]、`eplb_worker.py`[C8] 与 `eplb_device_transfer_loader.py`[C9]（接收区缓冲、`dynamic_eplb` 通信组与一代执行器接线见来源 10–12）；`W4A16` 声明 `supports_eplb = False` 见 `w4a16.py`[C13]。
+- **MRV2 的副本选择**：见 `ops/fused_moe/eplb.py` 与 `ops/triton/eplb.py` 的表构造与查询[C21][C22]。
 - **官方文档与实测/推导边界**：不建议开启工况（`< 1,024` / `> 8` / `< 128`）、Atlas A2 禁冗余专家与量化矩阵见 `expert_parallelism_load_balancer.md` 前段[S16]，MRv2 参数表与 `VLLM_USE_V2_MODEL_RUNNER=1` 示例见中段[S17]，`>= 10 Gbps`、`/dev/shm` 与监控日志关键字见末段[S18]。`Qwen3-30B-A3B` 在 `EP=4 → EP=8` 路由权重减半（`14.27 → 7.52 GiB`，单专家约 `9.00 MiB`）采自 `Ascend 910B3` 真机快照[M19]；2 卡 4 专家峰均比（`1.6 → 1.0 / 1.4 → 1.2`）、4 层 `70 MiB` 示意显存及 A3/950 `EP=8` 下 `8` 冗余专家多占 `432 MiB`/卡均为基于代码公式的静态推导[D]。待核：线上真实业务流量下不同 `stair_config` 参数及动/静模式对端到端 P99 TPOT 尾时延的实机压测对照[I]。

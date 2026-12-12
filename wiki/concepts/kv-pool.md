@@ -8,6 +8,8 @@ legacyAnchors:
   异构多缓存组段长推演与跨卡键命名规则: 混合模型与多缓存组段长边界
   多缓存组段长推演与跨卡键命名规则: 混合模型与多缓存组段长边界
   只加-kv-pool不开-prefix-caching短于最长长度的-prompt-不会查询: 混合模型与多缓存组段长边界
+  常见误解: 部署约束与排障核对
+  生产边界与防坑速查表: 部署约束与排障核对
 summary: >-
   KV Pool（外部 KV 池）经 KV connector 把算完的整段前缀 KV 存入宿主机内存、SSD 或跨节点共享池；请求先查本地 prefix caching 命中，外部池只补多出的整段。讲清昇腾内置 AscendStore 的查询取整、显存登记直传、键名碰撞防坑、上游 MooncakeStoreConnector 资源归属及混合模型段长边界。
 aliases:
@@ -41,7 +43,7 @@ sources:
   - 'vllm-ascend@c09d3e20:vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/pool_scheduler.py#L596-L670'
   - 'vllm-ascend@c09d3e20:vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/metadata.py#L115-L170'
   - 'vllm-ascend@c09d3e20:vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/pool_worker.py#L1381-L1435'
-  - 'vllm-ascend@c09d3e20:vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/pool_worker.py#L3281-L3310'
+  - 'vllm-ascend@c09d3e20:vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/pool_worker.py#L3263-L3310'
   - 'vllm-ascend@c09d3e20:vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/backend/mooncake_backend.py#L65-L95'
   - 'vllm-ascend@c09d3e20:vllm_ascend/patch/platform/patch_mamba_config.py#L40-L80'
   - 'vllm@ced6857a:vllm/distributed/kv_transfer/kv_connector/v1/mooncake/store/connector.py#L125-L190'
@@ -95,9 +97,7 @@ origin: direct
 
 ## KV Pool 是什么？
 
-**KV Pool（外部 KV 池）是放在计算卡显存之外、可由多台推理实例共同访问的前缀缓存池：实例把算完的整段 [KV cache](kv-cache.md)（键值缓存）按内容指纹存进去，之后共享同一开头的请求——哪怕落到另一台实例——直接把整段搬回本地显存，跳过重复 Prefill（预填充）计算。**
-
-先理清它与本地[前缀缓存（prefix caching）](prefix-caching.md)的关系：本地 prefix caching 只能复用当前实例片上高带宽显存（**HBM**）里还没被挤掉的块；KV Pool 把这种按前缀复用的范围扩到了宿主机 **DRAM**（动态随机存取内存）、本地 **SSD**（固态硬盘）乃至多台机器拼成的共享内存池（跨机网络平面与存储底座选型见[大规模推理集群基础设施](cluster-infrastructure-and-storage.md)）。
+本地[前缀缓存（prefix caching）](prefix-caching.md)只能复用当前实例片上高带宽显存（**HBM**）里还没被挤掉的块；一旦热前缀被高并发冲掉，或者多实例路由把用户的下一轮追问分到了另一台实例，本机显存就帮不上忙了。KV Pool（外部 KV 池）把按前缀复用的范围从计算卡显存外扩到宿主机 **DRAM**（动态随机存取内存）、本地 **SSD**（固态硬盘）乃至多台机器拼成的共享内存池（跨机网络平面与存储底座选型见[大规模推理集群基础设施](cluster-infrastructure-and-storage.md)）：实例把算完的整段 [KV cache](kv-cache.md)（键值缓存）按内容指纹存进池里，之后共享同一开头的请求哪怕落到另一台实例，也能直接把整段搬回本地显存，跳过重复 Prefill（预填充）计算。
 
 实例和池之间通过 vLLM 的 **`KV connector`**（键值缓存连接器插口）衔接：调度阶段它回答「池里还能多提供几个位置」，执行阶段它负责把字节搬进搬出。**昇腾仓内自带的实现叫 `AscendStore`（配置名 `AscendStoreConnector`）**，是本页前半程主线；后文再单独拆解上游 vLLM 同门但配置互不兼容的 `MooncakeStoreConnector`。
 
@@ -117,7 +117,7 @@ file: kv-pool-intuition
 file: kv-pool-plate-tiers
 ```
 
-KV Pool 省下的依然是 **Prefill 计算**（Decode 阶段每步只算新 token，池帮不上），同时带来四笔成本：
+KV Pool 省下的依然是 **Prefill 计算**（Decode 阶段每步只算新 token，池帮不上），同时带来四项成本：
 
 - **搬运等待**：默认同步路径须等数据搬进显存后本步前向才开工；池越远、搬得越多，等待越长，须拿搬运时间对比重算时间。
 - **后台写回与内存贡献**：提示词每写满一段即在后台往池写回（Decode 生成段默认不写），并由各卡按 `global_segment_size` 贡献宿主机锁页内存（大页与 `memlock` 锁页配额见[宿主机内存与大页](host-memory-and-hugepages.md)）。
@@ -159,13 +159,15 @@ file: kv-pool
 下图沿 `v0.30.0` 非逐层同步路径，画出池有额外命中且本地分配成功时的全链路（横跨[调度器](vllm-scheduler.md)与[模型执行](npu-model-runner.md)）：
 
 ```wiki-diagram
-file: kv-pool-flow
+file: kv-pool-specimen-flow
 ```
 
-1. **查询（IPC 代查）**：默认非逐层模式下，调度器不直连存储后端，而是由每个 DP（数据并行）组第 `0` 号 worker 起一个后台线程 `LookupKeyServer`，通过本机 **IPC**（进程间通信，路径 `ipc://$VLLM_RPC_BASE_PATH/lookup_rpc_port_<n>_dp_rank<r>`）批量代查并返回一个整数命中数。
+1. **查询（IPC 代查）**：默认非逐层模式下，调度器不直连存储后端，而是由每个 DP（数据并行）组第 `0` 号 worker 起一个后台线程 `LookupKeyServer`，通过本机 **IPC**（进程间通信，路径 `ipc://$VLLM_RPC_BASE_PATH/lookup_rpc_port_<n>_dp_rank<r>`）[^lookup-rpc-port]批量代查并返回一个整数命中数。
 2. **本地借块**：调度器把外部命中位置视作已算进度，照常给请求分配本地物理块（见[KV 块分配](vllm-kv-block-allocation.md)）。
 3. **显存直传搬运**：启动期每张卡已把自己的 KV 显存区间登记给存储后端，存取时直接按「层起始地址 + 块号 × 每块跨度」传地址和长度，避免经外层软件中转。默认 `load_async = false` 走同步路径，等加载返回后本步前向才继续。
-4. **使用与后台写回**：前向照常经 `block table` 读历史并写新槽位。默认只写回提示词部分（含分块预填充每步写满的整段；Decode 生成段须显式开 `save_decode_cache`）。`wait_for_save` 先录一个 NPU 事件确认前向写完，再把段交给后台发送线程；`v0.30.0` 通过 `_previous_save_batch` 把排空等待推迟到下一步开头，并在 `handle_preemptions` 中按即将释放的请求精确等待写回，避免覆写未落盘块（后续版本因 **SWA**［滑动窗口注意力］槽位复用恢复同步排空，见文末版本差异）。
+4. **使用与后台写回**：前向照常经 `block table` 读历史并写新槽位。默认只写回提示词部分（含分块预填充每步写满的整段；Decode 生成段须显式开 `save_decode_cache`）。`v0.30.0` 非逐层路径的 `wait_for_save` 记录 NPU 事件，把任务交给后台发送线程。下一步无需统一排空队列。`handle_preemptions` 仅等待 `released_req_ids` 对应的写回完成，避免覆写未落盘块（后续版本因 **SWA**［滑动窗口注意力］槽位复用恢复同步排空，见文末版本差异）。
+
+[^lookup-rpc-port]: `lookup_rpc_port` 只是拼进本机 **ZMQ**（ZeroMQ 轻量消息队列）IPC 文件路径的编号，并非网络 TCP 端口；但同机部署多套独立服务时仍须错开该编号，并另行错开 Mooncake 握手/控制 TCP 端口。
 
 **加载失败与逐层模式边界：**
 
@@ -202,7 +204,7 @@ file: kv-pool-flow
 file: kv-pool-fig-ascendstore-tier
 ```
 
-上游 vLLM 自带的 **`MooncakeStoreConnector`** 与昇腾内置的 `AscendStoreConnector`（别名 `MooncakeConnectorStoreV1`）**不是同一个连接器**，JSON 配置与默认值均不可混用（名称对照见[Mooncake 连接器](mooncake-connector.md#kv-池里也用-mooncake按名字存取不和某个对端配对)）。
+上游 vLLM 自带的 **`MooncakeStoreConnector`** 与昇腾内置的 `AscendStoreConnector`（别名 `MooncakeConnectorStoreV1`）**不是同一个连接器**，JSON 配置与默认值均不可混用（例如 `load_async` 在上游强制为 `true`、在昇腾默认为 `false`，SSD 开关参数键也分别为 `enable_offload` 与 `enable_ssd_offload`；名称对照见[Mooncake 连接器](mooncake-connector.md#kv-池里也用-mooncake按名字存取不和某个对端配对)）。
 
 上游 Store 的 `mode` 决定由谁贡献内存池（master 只管元数据协调，不贡献数据池）：
 
@@ -230,15 +232,7 @@ $$M_{\text{embedded}} = 4 \times (8 + 1)\text{ GiB} = 36\text{ GiB}, \qquad M_{\
 
 关于双机 16 卡 `GLM-5.3-Flash`（只开 KV Pool 段长落到 `133,120` 失效、同开前缀缓存落到 `640`、以及 8 卡潜向量每块 `8,355,840 B` 单份存档配图）的完整推演，请直接查阅[GLM-5.3-Flash 分册五：跨实例共享缓存池](glm-5-3-flash-pd-and-offload.md#跨实例共享缓存池kv-pool-分卡存档与-ucm-混合状态演进)。
 
-## 常见误解
-
-- **“开了 KV Pool 就不用开本地 prefix caching。”** 对标准单组模型本地为 `0` 照样查池；但对线性混合模型，不开 prefix caching 会令线性组块长撑到 `max_model_len`，导致整条池查询失效。
-- **“池里查到了，就一定不会报错或重算。”** 查到只是计划，仍须本地借块并完成搬运；单组加载失败按 `fail` 报错终止，多组仅记错跳过回退。
-- **“接到同一个池，换权重或改 TP 切分后旧数据会自动失效。”** 键名只取末级目录名且不含 TP 总数，同名换权重或 `TP8 → TP4` 都会静默撞键读出错误 KV。
-- **“`lookup_rpc_port` 要挑一个空闲的网络 TCP 端口。”** 它只是拼进本机 **ZMQ**（ZeroMQ 轻量消息队列）IPC 文件路径的编号，不是 TCP 端口；但同机多服务时仍须避开冲突，并另行错开 Mooncake 握手/控制 TCP 端口。
-- **“上游 `MooncakeStoreConnector` 和昇腾 `MooncakeConnectorStoreV1` 可以互换配置。”** 二者是完全不同的连接器实现，`load_async` 默认值（上游强制 `true`、昇腾默认 `false`）与 SSD 参数键均不同。
-
-## 生产边界与防坑速查表
+## 部署约束与排障核对
 
 | 症状 / 高频踩坑 | 真实根因与边界条件（`v0.30.0` 主基线） | 排查顺序与工程处置 |
 | --- | --- | --- |
@@ -268,7 +262,7 @@ vllm serve /path/to/model --kv-transfer-config '{
 
 ### 源码位置与口径边界
 
-- **`AscendStoreConnector` 调度、键名与显存登记（`v0.30.0`）**：角色分派、`SupportsHMA`、`handle_preemptions` 与 `LookupKeyServer` 见 `ascend_store_connector.py`[C2][C3]；查询取整与全中留一见 `pool_scheduler.py`[C4]；`KeyMetadata` 键格式与 `prepare_value` 跨度见 `metadata.py`[C5]；显存登记、同步加载 `start_load_kv`、`_invalid_block_ids` 与 `_previous_save_batch` 延迟等待见 `pool_worker.py`[C6][C7]。
+- **`AscendStoreConnector` 调度、键名与显存登记（`v0.30.0`）**：角色分派、`SupportsHMA`、`handle_preemptions` 与 `LookupKeyServer` 见 `ascend_store_connector.py`[C2][C3]；查询取整与全中留一见 `pool_scheduler.py`[C4]；`KeyMetadata` 键格式与 `prepare_value` 跨度见 `metadata.py`[C5]；显存登记、同步加载 `start_load_kv`、`_invalid_block_ids` 与 非逐层后台写回与按请求等待见 `pool_worker.py`[C6][C7]。
 - **SSD 后端与混合模型自动 `align`**：`enable_ssd_offload` SDK 检查与绝对路径校验见 `mooncake_backend.py`[C8]；`_using_kv_store` 自动将 `mamba_cache_mode` 设为 `align` 见 `patch_mamba_config.py`[C9]。
 - **上游 `MooncakeStoreConnector`、种子与失败策略**：worker `1,280 MiB` SSD 分批预算见 `mooncake/store/worker.py`[C11]；`DEFAULT_NONE_HASH_SEED = "vllm-none-hash"` 见 `kv_cache_utils.py`[C13]；`kv_load_failure_policy` 默认 `fail` 见 `kv_transfer.py`[C14]；Mooncake SSD 架构参考见[S15]，离线快照见[S16]。
 - **口径与待核项**：`24 / 8 / 20` 查询算例与 `4 rank × (8 + 1) GiB` 为教学设定[A]；`Qwen3-8B` 单块 `18 MiB`（`TP=4` 每卡 `4.5 MiB`、`4K` 搬 `144 MiB`）与 `36 GiB → 4 GiB` 资源账由公式静态推出[D]；换权重/改 TP 撞键与抢占仅补提示词整段由源码键格式与查询逻辑归纳[I]。待核：不同存储后端（Mooncake / Memcache / Yuanrong）与 SSD 扩展在昇腾 A2/A3 上的端到端命中带宽与重算持平点须按目标集群实测。

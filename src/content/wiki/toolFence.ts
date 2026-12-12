@@ -36,6 +36,11 @@ export const KNOWN_WIKI_TOOLS = {
     defaultTab: "knobs",
     allowedModes: ["minimal", "full"] as const,
   },
+  "paged-micro-pool": {
+    title: "16 格微缩显存分页推演",
+    defaultTab: "calculator",
+    allowedModes: ["minimal"] as const,
+  },
 } as const;
 
 export type WikiToolId = keyof typeof KNOWN_WIKI_TOOLS;

@@ -6,10 +6,15 @@ origin: direct
 legacyAnchors:
   为什么启动服务前要先看模型目录: 模型目录文件地图启动时谁读哪份文件
   躲在另外四份配置文件里的首启暗坑: 按危害分级排雷目录级暗坑与上线前-5-秒自检
+  完整算账对照qwen3-8b-vs-qwen3-30b-a3b: 完整参数与显存核算对照qwen3-8b-vs-qwen3-30b-a3b
+  从静态目录账到-ascend-910b3-真机落盘为什么静态账只是下界: 从静态目录推算到-ascend-910b3-真机落盘为什么静态推算只是下界
+  常见误解: 目录字段与首启常见报错核对
+  生产边界与防坑速查表: 目录字段与首启常见报错核对
 summary: >-
-  下载几十 GiB 权重前先读懂 HF 目录五类轻量文件：分清 ModelConfig、API Server 与 NPUWorker 职责，结合 Qwen3 与 910B3 真机算清权重与 KV 账，提前排掉 A2/A3 原生 FP8 静默反量化、head_dim、截断与采样暗坑。
+  下载几十 GiB 权重前先读懂 HF 目录五类轻量文件：分清 ModelConfig、API Server 与 NPUWorker 职责，结合 Qwen3 与 910B3 真机核算权重与 KV 显存开销，提前排掉 A2/A3 原生 FP8 静默反量化、head_dim、截断与采样暗坑。
 aliases:
   - config.json
+  - ModelConfig
   - HuggingFace 模型目录
   - HF 模型目录
   - model.safetensors
@@ -56,10 +61,10 @@ relations:
     kind: builds-on
     note: tokenizer.json、tokenizer_config.json 与 chat_template 如何把对话渲染并切成 token 编号，详见 token 页
 contradicts: []
-updated: '2026-12-06'
+updated: '2026-12-12'
 ---
 
-**拉完几十 GiB 的 `.safetensors` 权重，直接敲下 `vllm serve` 却三秒报错——不是显存装不下、量化格式昇腾不认，就是服务明明跑起来了，聊两句才发现上下文被悄悄截成了 `4096`。**
+拉完几十 GiB 的 `.safetensors` 权重，直接敲下 `vllm serve` 却三秒报错——不是显存装不下、量化格式昇腾不认，就是服务明明跑起来了，聊两句才发现上下文被悄悄截成了 `4096`。
 
 其实 `vllm serve` 启动时并不会一上来就碰那些庞大的权重文件，而是先逐一解析目录顶层那几份只有几 KB 到几 MB 的纯文本 JSON 和模板。动手下载大文件前花两分钟把它们翻一遍，就能按真实上线顺序先定四件事：当前版本认不认这个模型架构、单张昇腾卡放不放得下权重与 [KV cache](kv-cache.md)（保存历史键和值向量的缓存，避免生成每个新词时重算前文）、对话接口会不会缺模板或被截短上下文，以及量化格式是否匹配手头的昇腾芯片代际。
 
@@ -136,7 +141,7 @@ file: hf-fig-headdim-trap
 
 $$i \notin \text{mlp\_only\_layers}, \quad \text{num\_experts} > 0, \quad (i + 1) \bmod \text{decoder\_sparse\_step} = 0$$
 
-`Qwen3-30B-A3B` 的 `mlp_only_layers` 为空且 `decoder_sparse_step = 1`，因此全部 `48` 层都是 MoE 层。算 MoE 账必须把**常驻总参数**和**单步激活参数**拆成两本账看：
+`Qwen3-30B-A3B` 的 `mlp_only_layers` 为空且 `decoder_sparse_step = 1`，因此全部 `48` 层都是 MoE 层。核算 MoE 资源开销必须把**常驻总参数**和**单步激活参数**分开统计：
 
 - **算力看激活参数**：每个 token 单步只点亮 `8` 个专家，激活参数只有 `3.35B`，计算量比 `Qwen3-8B` 还轻。
 - **显存看总参数**：引擎无法预知下一个词会挑中哪 `8` 个专家，因此加载时必须把全部 `128` 个专家（总参数 `30.53B`，BF16 纯权重 `56.87 GiB`）常驻在 NPU 显存里。即便放到标称 `64 GiB` 的 `Ascend 910B3`（进程可见仅 `60.96 GiB`，默认水位 `0.92` 对应预算 `56.08 GiB`），单卡也放不下 BF16 全量权重，更别提 `32 GiB` 卡。
@@ -148,7 +153,7 @@ file: hf-fig-moe-gate-and-bars
 
 ### 词表与首尾共享：vocab_size、tie_word_embeddings 与权重核对
 
-模型最前端的词嵌入查表层 `embed_tokens` 和最末端的打分输出层 `lm_head`，行数都由词表大小 `vocab_size`（记为 $V$）定死（详见 [embedding](embedding.md) 与 [lm_head](lm-head.md)）。当 `tie_word_embeddings` 为 `true` 时，首尾共用同一张 $V \times H$ 权重表，直接省下一整份输出矩阵；为 `false` 时首尾各自独立存储。
+模型最前端的词嵌入查表层 `embed_tokens` 和最末端的打分输出层 `lm_head`，行数都由词表大小 `vocab_size`（记为 $V$）决定（详见 [embedding](embedding.md) 与 [lm_head](lm-head.md)）。当 `tie_word_embeddings` 为 `true` 时，首尾共用同一张 $V \times H$ 权重表，直接省下一整份输出矩阵；为 `false` 时首尾各自独立存储。
 
 在三款 Qwen3 预设里，`Qwen3-8B` 与 `Qwen3-30B-A3B` 都是 `false`。单是首尾这两张表，在 `Qwen3-8B` 中就合占 $2 \times 151,936 \times 4,096 = 1,244,659,712$ 个参数（约 `1.24B`，BF16 下 `2.32 GiB`）。轻量级的 `Qwen3-0.6B`（`H = 1024`）则设为 `true`，省下 `155,582,464`（约 `0.16B`）参数，把总参数压到 `0.60B`（非嵌入主干 `0.44B`）。
 
@@ -189,9 +194,9 @@ file: hf-fig-rope-scaling
 file: hf-fig-dtype-and-quant
 ```
 
-### 完整算账对照：Qwen3-8B vs Qwen3-30B-A3B
+### 完整参数与显存核算对照：Qwen3-8B vs Qwen3-30B-A3B
 
-合拢算总账前，先看一眼 `Qwen3-30B-A3B` 的立体通道剖面：一个 token 从首端词嵌入进入，穿过显式 `head_dim = 128` 的 `32Q : 4KV` 注意力层后，路由器从 `128` 间常驻显存的专家机房里单步只点亮 `8` 间，最后经独立输出头打分：
+汇总整体规模前，先看一眼 `Qwen3-30B-A3B` 的立体通道剖面：一个 token 从首端词嵌入进入，穿过显式 `head_dim = 128` 的 `32Q : 4KV` 注意力层后，路由器从 `128` 间常驻显存的专家机房里单步只点亮 `8` 间，最后经独立输出头打分：
 
 ```wiki-diagram
 file: hf-plate-moe-cutaway
@@ -225,7 +230,7 @@ $$P_{\text{total}} = V \times H + L \times \bigl(P_{\text{attn}} + P_{\text{ffn}
 
 $$\text{KV}_{\text{token}} = 2 \times L \times n_{\text{kv}} \times d_h \times \text{bytes}$$
 
-把两款模型的真实数字代进去逐模块对账（`Qwen3-30B-A3B` 的 `q/o_proj` 按 `32 × 128 = 4,096` 算，显存按全部 `128` 个专家常驻计，单步计算按 `8` 个激活专家计）：
+把两款模型的真实数字代进去逐模块核对（`Qwen3-30B-A3B` 的 `q/o_proj` 按 `32 × 128 = 4,096` 算，显存按全部 `128` 个专家常驻计，单步计算按 `8` 个激活专家计）：
 
 | 拆解模块与静态指标 | `Qwen3-8B`（稠密 36 层，`H = 4,096`） | `Qwen3-30B-A3B`（稀疏 MoE 48 层，`H = 2,048`） |
 | --- | --- | --- |
@@ -241,28 +246,28 @@ $$\text{KV}_{\text{token}} = 2 \times L \times n_{\text{kv}} \times d_h \times \
 | 单层每 token BF16 KV cache | `4,096 B`（`2 × 8 × 128 × 2 B`） | `2,048 B`（`2 × 4 × 128 × 2 B`） |
 | 全模型每 token BF16 KV cache | **`144.0 KiB`**（`36` 层） | **`96.0 KiB`**（`48` 层） |
 
-#### 从静态目录账到 Ascend 910B3 真机落盘：为什么静态账只是下界？
+#### 从静态目录推算到 Ascend 910B3 真机落盘：为什么静态推算只是下界？
 
-手算完 `config.json` 后，最容易犯的一个错是拿 `56.87 GiB < 64 GiB` 就以为 `Qwen3-30B-A3B` 能在单张 `64 GiB` 昇腾卡上跑起来。对照 [Ascend 910B3 真机实测基线](../sources/ascend-910b3-measured-baseline.md)，静态目录账与真机之间隔着三道现实差额：
+手算完 `config.json` 后，最容易犯的一个错是拿 `56.87 GiB < 64 GiB` 就以为 `Qwen3-30B-A3B` 能在单张 `64 GiB` 昇腾卡上跑起来。对照 [Ascend 910B3 真机实测基线](../sources/ascend-910b3-measured-baseline.md)，静态目录推算与真机之间隔着三道现实差额：
 
 1. **可用显存基数不是标称 `64 GiB`**：`Ascend 910B3` 板卡标称 `65,536 MB`，但底层驱动与运行时预留后，进程通过 `acl.rt.get_mem_info` 看到的可用总量只有 **`60.96 GiB`**。乘以 `v0.30.0` 默认显存水位 `0.92`，单卡预算线只有 `56.08 GiB`——连 `Qwen3-30B-A3B` 的 `56.87 GiB` 纯权重都塞不下，更别提给激活峰值与 KV 池留空间。
-2. **真机加载权重略高于静态公式，且还有另外三块运行时占用**：在 `910B3` 真机上，`Qwen3-8B` 单卡实测加载权重 **`15.29 GiB`**，比静态 `15.26 GiB` 多出的 `0.03 GiB` 来自对齐与辅助张量。在 `u = 0.85` 下扣除激活峰值与 `0.03 GiB` 非 Torch 底噪后，实测切出 **`36.29 GiB`** KV 池（`264,192 tokens`），切完 KV 后录 ACL Graph 再从预算外吃掉 `2.59 GiB`。`Qwen3-30B-A3B` 扩到四卡 `TP=4+EP=4` 后，单卡实测权重 **`14.27 GiB`**，略高于 `56.87 ÷ 4 = 14.22 GiB`，因为路由和归一化等非切分张量会在各卡复制；此时多卡 HCCL 底噪 `non_torch` 涨到 `0.45 GiB`，`u = 0.88` 实测切出 `38.73 GiB` KV 池。继续扩到八卡 `DP=2+TP=4+EP=8` 后，单卡权重再腰斩至 **`7.52 GiB`**，完整七级显存账见 [KV cache 显存预算](kv-cache-memory-profiling.md) 与 [核心参数调优](core-cli-params.md)。
+2. **真机加载权重略高于静态公式，且还有另外三块运行时占用**：在 `910B3` 真机上，`Qwen3-8B` 单卡实测加载权重 **`15.29 GiB`**，比静态 `15.26 GiB` 多出的 `0.03 GiB` 来自对齐与辅助张量。在 `u = 0.85` 下扣除激活峰值与 `0.03 GiB` 非 Torch 底噪后，实测切出 **`36.29 GiB`** KV 池（`264,192 tokens`），切完 KV 后录 ACL Graph 再从预算外吃掉 `2.59 GiB`。`Qwen3-30B-A3B` 扩到四卡 `TP=4+EP=4` 后，单卡实测权重 **`14.27 GiB`**，略高于 `56.87 ÷ 4 = 14.22 GiB`，因为路由和归一化等非切分张量会在各卡复制；此时多卡 HCCL 底噪 `non_torch` 涨到 `0.45 GiB`，`u = 0.88` 实测切出 `38.73 GiB` KV 池。继续扩到八卡 `DP=2+TP=4+EP=8` 后，单卡权重再腰斩至 **`7.52 GiB`**，完整七级显存扣减明细见 [KV cache 显存预算](kv-cache-memory-profiling.md) 与 [核心参数调优](core-cli-params.md)。
 3. **非标准 GQA 架构不能硬套上面的静态公式**：遇到 **MLA** 模型（如 DeepSeek 系列），单层每 token KV 压缩为单潜向量头 `(kv_lora_rank + qk_rope_head_dim) × bytes`（全模型乘以层数 $L$），且 TP 无法切分（见 [MLA](mla.md)）；遇到混合线性注意力模型（如 KDA/Mamba），线性层按并发序列占固定递推态而非按 token 增长；多模态模型还需额外算上 `vision_config` 视觉塔权重与特征缓存；量化模型除主体权重外，还要计入分组缩放因子以及未量化层（`embed_tokens`、`lm_head` 与 `ignored_layers`）。
 
-算清静态账与真机边界，就能在开机前先定下第一版并行方案（完整切分与通信代价见 [张量并行 TP](tensor-parallel.md)、[数据并行 DP](data-parallel.md) 与 [专家并行 EP](expert-parallel.md)）：
+核准静态推算与真机边界，就能在开机前先定下第一版并行方案（完整切分与通信代价见 [张量并行 TP](tensor-parallel.md)、[数据并行 DP](data-parallel.md) 与 [专家并行 EP](expert-parallel.md)）：
 
-| 你的静态账与部署场景 | 推荐优先试的并行组合 | 背后的显存与通信考量 |
+| 你的静态规格与部署场景 | 推荐优先试的并行组合 | 背后的显存与通信考量 |
 | --- | --- | --- |
 | **单卡装得下且余量充足**（如 `910B3` 跑 `Qwen3-8B` BF16 `15.26 GiB`） | **单卡 `TP=1`**；多卡扩吞吐优先跑多副本 **`DP`**，不要盲目拉高 `TP` | 单卡零跨卡通信；`910B3` 实测 `Qwen3-8B` 拉高 `TP=1→8` 反而拖慢 `TPOT`（主要候选原因为每层跨卡 `All-Reduce` 与非连续 KV 视图整池复制，后者已在 Eager 坐实、线上 `FULL` 图重放属待测候选） |
 | **单卡装不下稠密模型**（如 `910B3` 跑 `72B` 稠密权重） | 优先先上量化（ModelSlim `W8A8`），再选机内最小够装的 **`TP=2` / `TP=4`** | 按卡数均摊权重与 `KV` 头（注意 `TP > n_kv` 时 `KV` 头会在卡间复制，不再继续省 `KV`） |
 | **稀疏混合专家模型**（如 `Qwen3-30B-A3B` BF16 `56.87 GiB`） | 多卡开启 **`--enable-expert-parallel`**（如 `TP=4+EP=4` 或 `DP=2+TP=4+EP=8`） | 路由专家按 `EP` 分散到各卡均摊大头权重，注意力层按 `DP × TP` 分组独立承接并发 |
 
-不用自己按计算器，直接在下方快速初筛台试填字段，或打开完整版 [部署算账台](#/tools?tab=calculator) 输入目标模型的 `config.json` 与并发长度，算清每张卡的权重与 KV 预算后，还能一键送入 3D 硬件装机视图（`#/hardware?deploy=...`）查看整机显存水位：
+不用自己按计算器，直接在下方快速初筛台试填字段，或打开完整版 [部署容量测算台](#/tools?tab=calculator) 输入目标模型的 `config.json` 与并发长度，算清每张卡的权重与 KV 预算后，还能一键送入 3D 硬件装机视图（`#/hardware?deploy=...`）查看整机显存水位：
 
 ```wiki-tool
 tool: deploy-calculator
 mode: quick-screen
-title: 部署算账台 · 快速初筛视图
+title: 部署容量测算台 · 快速初筛视图
 summary: 对照 config.json 的层数、隐藏维度、KV 头数与 dtype，快速初筛单卡/多卡权重与每 token KV 显存门槛。
 model: Qwen3-8B
 ```
@@ -331,11 +336,11 @@ if os.path.exists("model.safetensors.index.json"):
 
 - **核对要点**：重点盯四处——① `head_dim` 是否显式大于 `hidden_size // num_attention_heads`；② A2/A3 上是否误拿了 `"quant_method": "fp8"`（或有 `quant_model_description.json` 会自动走 `ascend`）；③ `tokenizer model_max_length` 是否小于 `max_position_embeddings` 且 `has_chat_template` 为 `True`；④ `missing` 必须为空列表 `[]`。核对无误后，下一站进入[昇腾新模型上线](ascend-model-onboarding.md)与[环境与启动](ascend-env-and-serve.md)拉起服务。
 
-## 生产边界与防坑速查表
+## 目录字段与首启常见报错核对
 
 | 上线前检查项 | 常见踩坑症状 | 根因与成立边界 | 首选修复动作 |
 | --- | --- | --- | --- |
-| `head_dim` 显式字段 | `Qwen3-30B-A3B` 预算看似充裕，上机却莫名 OOM | `H = 2048`、`n_q = 32` 但显式 `head_dim = 128`，按 `H / n_q = 64` 估算会把注意力权重与 KV cache 算少一半 | 先读显式 `head_dim > 0`，再带入 [部署算账台](#/tools?tab=calculator) 对照 `910B3` 可见 `60.96 GiB` 复核 |
+| `head_dim` 显式字段 | `Qwen3-30B-A3B` 预算看似充裕，上机却莫名 OOM | `H = 2048`、`n_q = 32` 但显式 `head_dim = 128`，按 `H / n_q = 64` 估算会把注意力权重与 KV cache 算少一半 | 先读显式 `head_dim > 0`，再带入 [部署容量测算台](#/tools?tab=calculator) 对照 `910B3` 可见 `60.96 GiB` 复核 |
 | 原生 `FP8` 量化目录 | 启动抛 `NotImplementedError`，或在 A2/A3 上权重显存翻倍 | 缺 `weight_block_size` 或非 `dynamic` 激活直接拒载；合法分块 FP8 在 `v0.30.0` 下仅 `950` 转 `MXFP8`，A2/A3 会静默反量化回 `BF16`（`v0.34.0+` 改为直接拒载） | A2/A3 改用 BF16 原版，或用 ModelSlim（`--quantization ascend`）/ `llm-compressor` 重新量化 |
 | `tokenizer_config.json` | 40K 模型聊到 4K/8K 就截断，手传大 `--max-model-len` 仍报错 | 推导长度与分词器 `model_max_length` 取小值；普通 `config.json` 无独立 `model_max_length` 键时超限抛 `ValueError` | 核对并修正 `tokenizer_config.json` 的 `model_max_length`，或确认安全后配 `VLLM_ALLOW_LONG_MAX_MODEL_LEN=1` |
 | `generation_config.json` | 不传采样参数时回复发散，或加了 `--generation-config vllm` 仍提前停 | 默认沿用出厂采样参数（`--generation-config vllm` 仅重置采样默认）；额外 `eos_token_id` 仍会与请求 `stop_token_ids` 取并集 | 统一默认采样加 `--generation-config vllm`；跳过额外停词须在请求传 `ignore_eos=True` |

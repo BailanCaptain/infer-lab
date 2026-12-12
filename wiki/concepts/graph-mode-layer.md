@@ -10,6 +10,8 @@ legacyAnchors:
   固定查询长度下的-7-档捕获宽度: 启动时录、运行时放
   这一轮回放哪一张图五条判据: 这一轮回放哪一张图：运行期判据与跨组对齐
   投机解码怎样选图对齐并刷新缓冲: 这一轮回放哪一张图：运行期判据与跨组对齐
+  常见误解: 尺寸参数互斥流资源上限与关图排查
+  生产边界与防坑速查表: 尺寸参数互斥流资源上限与关图排查
 aliases:
   - ACL Graph
   - ACLGraphWrapper
@@ -183,7 +185,7 @@ file: graph-mode-wrapper-flow
 1. **全批请求都已完成提示词计算**：不能只看本轮输入形状整齐就当成 decode，若仍有请求处在 prefill 尾块却误判成全 decode，可能读到未填好的补齐缓冲。
 2. **本轮最宽请求恰好为 $q$ 且总 token 数等于 $q \times \text{请求数}$**：两条合起来才确保每条请求查询长度严格一致（无投机时 $q = 1$）。
 3. **本轮总 token 数不超过最大捕获宽度 $T_{\max}$**，且与已捕获条目的完整描述符（含请求数、是否整齐 decode、LoRA 状态）匹配。
-4. **跨数据并行（[DP 组](data-parallel.md)）对齐**：多 DP 组之间交换批次宽度与运行模式，模式按枚举序 `NONE < PIECEWISE < FULL` 取较低值——只要有一组混入 prefill 跌到 `NONE`，其余 DP 组该轮也一起退回 eager（补齐与空闲组陪跑账见[并发请求](concurrent-requests.md#进入第-4-站之前宽度先按自己补再按对面补)）。
+4. **跨数据并行（[DP 组](data-parallel.md)）对齐**：多 DP 组之间交换批次宽度与运行模式，模式按枚举序 `NONE < PIECEWISE < FULL` 取较低值——只要有一组混入 prefill 跌到 `NONE`，其余 DP 组该轮也一起退回 eager（补齐与空闲组陪跑开销见[并发请求](concurrent-requests.md#进入第-4-站之前宽度先按自己补再按对面补)）。
 
 因此**两轮 token 总数相同，不等于回放同一张图**：例如总宽 64 的两批里，64 条纯 decode 命中 64 档整图，而混入 prefill 凑出的 64 宽在 `FULL_DECODE_ONLY` 下直接走 eager 且不按图尺寸补齐。双机 16 卡异构模型 `GLM-5.3-Flash` 的 `FULL_DECODE_ONLY` 7 档宽度（`4..128`）、五条等宽投机判据与稀疏 MLA / KDA 持久缓冲原地刷新实录见[GLM 昇腾运行时分册](glm-5-3-flash-ascend-runtime.md#持久缓冲刷新aclgraph-分档捕获与-npugraph_ex-图融合)。
 
@@ -192,7 +194,7 @@ file: graph-mode-wrapper-flow
 **编译期优化（`npugraph_ex`）与 `torch.compile` 分段图、`ACL Graph` 构成三层分工：**
 
 - **最上层（上游 `torch.compile` 分段图框架）**：分段模式下按 `splitting_ops` 切开 FX 图；昇腾纯整图档位（`FULL` / `FULL_DECODE_ONLY`）主动清空 `splitting_ops`。
-- **中间层（昇腾编译后端 `AscendCompiler`）**：开启 `enable_npugraph_ex` 时走 `npugraph_ex` 做整图融合；关闭时走本地融合管理器 `fusion_pass_compile`；`NONE` 与分段模式会主动把 `npugraph_ex` 置假。**torchair**（昇腾图引擎 GE 的 PyTorch 前端）仅在 `npugraph_ex` 导入、适配或编译的 `try` 块抛出 `ImportError` 时作为兼容退路，其他运行时异常不会通过它降级。
+- **中间层（昇腾编译后端 `AscendCompiler`）**：`NPUPlatform` 虽将 `simple_compile_backend` 设为 `"eager"` 以关闭上游默认编译路径，但实际通过 `AscendCompiler` 与 `ACLGraphWrapper` 接管编译与图回放——开启 `enable_npugraph_ex` 时走 `npugraph_ex` 做整图融合；关闭时走本地融合管理器 `fusion_pass_compile`；`NONE` 与分段模式会主动把 `npugraph_ex` 置假。**torchair**（昇腾图引擎 GE 的 PyTorch 前端）仅在 `npugraph_ex` 导入、适配或编译的 `try` 块抛出 `ImportError` 时作为兼容退路，其他运行时异常不会通过它降级。
 - **最底层（[ACL Graph](acl-graph.md)）**：将最终定型的算子序列按固定宽度录成静态图并整串回放。
 
 旁路 **xlite**（昇腾轻量级低时延图运行时）默认关闭，需在额外配置中单独开启；开启后平台会把主模型原生图档位降到 `FULL_DECODE_ONLY` 或关闭原生捕获：
@@ -212,16 +214,7 @@ file: graph-mode-layer-fig-xlite-stack
 
 两种模式都把上表结果**向上补齐到张量并行（TP）整数倍**作为实际预算。例如 `max_num_seqs = 32`、3 个投机候选、`max_num_batched_tokens >= 128` 且 `TP = 8` 时，decode-only 预算为 128：两个 DP rank 分别有 80 与 120 时按最大值 120 判定并进入（含 prefill 也不排除）；某 rank 达 160 则超预算退回原生。它限制的是**本步位置数**，不是上下文总长，也不是跨 DP 总和。Xlite 按模型架构名（`architectures`）注册支持范围（覆盖 Llama/Qwen 稠密与 MoE/VL、DeepSeek 等），且 full 模式工作区更大、无投机时官方示例建议关闭原生 ACL 图捕获以省显存。
 
-## 常见误解
-
-- **「开了图模式，整条请求都在回放图。」** 在 `FULL_DECODE_ONLY` 下，prefill 与任何混入 prefill 的轮次都走 eager；默认 `FULL_AND_PIECEWISE` 下混合轮也只回放切分后的非注意力子段。
-- **「图模式省的是计算量。」** 回放不减少模型浮点运算，省的是 Host 重复提交；补齐多出的空位反而会占用设备计算。
-- **「包装层自己决定本轮用不用图。」** `ACLGraphWrapper` 只照上游 Runner 和分派器给出的模式与描述符执行。
-- **「录图是第一条请求进来时才做的。」** 全部候选宽度都在启动期提前录完，服务期遇到未录宽度不会补录。
-- **「两轮 token 总数一样，就回放同一张图。」** 描述符还绑定请求数、是否整齐 decode 与 LoRA 状态，混合批和纯 decode 即使同宽也不共用图。
-- **「平台设了 `simple_compile_backend = "eager"` 说明昇腾没有图模式。」** 关掉的只是上游默认编译路径，昇腾通过 `AscendCompiler` 与 `ACLGraphWrapper` 接管编译与图回放。
-
-## 生产边界与防坑速查表
+## 尺寸参数互斥、流资源上限与关图排查
 
 | 症状 / 高频踩坑 | 真实根因与边界条件（`v0.30.0` 主基线） | 排查顺序与处置方式 |
 | --- | --- | --- |

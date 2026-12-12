@@ -567,7 +567,7 @@ function DiagramLightbox({
     syncObsidianSvgDom(canvasRef.current, isDark);
   }, [safeLightbox, isDark]);
 
-  const measureBounds = (): LightboxBounds | null => {
+  const measureBounds = useCallback((): LightboxBounds | null => {
     const stage = stageRef.current;
     const canvas = canvasRef.current;
     if (!stage || !canvas) return null;
@@ -577,7 +577,18 @@ function DiagramLightbox({
       canvasWidth: canvas.offsetWidth,
       canvasHeight: canvas.offsetHeight,
     };
-  };
+  }, []);
+
+  useLayoutEffect(() => {
+    const bounds = measureBounds();
+    if (!bounds?.canvasWidth || !bounds.canvasHeight) return;
+    const scale = Math.min(
+      1,
+      bounds.stageWidth / bounds.canvasWidth,
+      bounds.stageHeight / bounds.canvasHeight,
+    );
+    if (scale < 1) setView({ scale: clampLightboxScale(scale), x: 0, y: 0 });
+  }, [measureBounds]);
 
   const zoomAtCenter = (factor: number) => {
     const bounds = measureBounds();
@@ -702,7 +713,7 @@ function DiagramLightbox({
         onDoubleClick={(e) => {
           const stage = stageRef.current;
           if (!stage) return;
-          if (Math.abs(view.scale - 1) > 0.08) {
+          if (view.scale > 1.08) {
             setView({ scale: 1, x: 0, y: 0 });
             return;
           }

@@ -5,7 +5,7 @@ versions:
   - releases/v0.32.0rc
   - releases/v0.34.0
   - main
-updated: "2026-12-07"
+updated: "2026-12-12"
 summary: >-
   标准注意力的 KV 形状、轴序切换（LBHNC/HND）与 npu_scatter_pa_kv_cache 写入路径在四版本间保持稳定；主要演进集中在 v0.32.0rc 起默认切换 MRV2（`v2/attn_utils.py` 接管默认规格组装，原 MRV1 迁至 `worker/v1/` 保留回退）、v0.34.0 物理移除 `worker/v1/` 并拆出 `request.get_max_cache_hit_length()` 与 `glm5next` 独立 `draft_groups`。
 matrix:
@@ -25,8 +25,8 @@ matrix:
     cells:
       releases/v0.30.0: "`model_runner_v1` 默认跳过消费层建规格（`v2/attn_utils.py` 并存），`reshape_and_cache` 写入前拦截"
       releases/v0.32.0rc: "默认切换 MRV2，由 `worker/v2/attn_utils.py` 接管跨层跳过与规格组装（原 MRV1 迁至 `worker/v1/model_runner.py` 保留回退），写入拦截不变 [C3]"
-      releases/v0.34.0: "物理移除 `worker/v1/`，统一由 `worker/v2/attn_utils.py` 负责建规格跳过与写入拦截 [C4]"
-      main: "延续 `worker/v2/attn_utils.py` 统一建规格跳过与写入拦截 [C7]"
+      releases/v0.34.0: "物理移除 `worker/v1/`，`worker/v2/attn_utils.py` 跳过消费层建规格，写入由 `attention/attention_v1.py` 拦截 [C4]"
+      main: "延续 运行器跳过建规格、注意力后端拦截写入的分工 [C7]"
   - aspect: Prefix Caching 全命中上限判定
     cells:
       releases/v0.30.0: "`KVCacheManager.get_computed_blocks` 直接将上限设为 `request.num_tokens - 1`"

@@ -3,6 +3,10 @@ id: moe-comm-dispatch
 title: MoE 通信调度状态机与运行期权重重切分：AllGather / MC2 / Fused MC2 / MegaMoe / AllToAll 与 WeightSwitchMixin
 type: concept
 origin: direct
+legacyAnchors:
+  一笔直觉账为什么小批选-mc2大批切-alltoall: 批量怎样影响通信等待
+  常见误解: 怎样判断一层实际走了哪条路径
+  生产边界与防坑速查表: 通信路径与缓冲区如何匹配
 summary: >-
   vllm-ascend v0.30.0 将四族昇腾硬件的 MoE 通信收拢进 HardwareProfile 与 select_moe_comm_method 状态机，依动态 mc2_tokens_capacity 切换 AllGather / MC2 / MegaMoe / AllToAll，并以 WeightSwitchMixin 实现运行期权重零拷贝重切分。
 aliases:
@@ -80,7 +84,7 @@ contradicts: []
 updated: '2026-12-02'
 ---
 
-**MoE（混合专家）通信调度状态机（`select_moe_comm_method`）是推理引擎进入 MoE 层前，按硬件代际、配置和本步 token 数选择跨卡分发路径的决策组件。** 它根据昇腾芯片族、专家并行（EP）规模以及本步批长与适配开关，在 `ALLGATHER`（全收集）、`MC2`（通算协同融合通信）、`FUSED_MC2 / MegaMoe`（通算深度融合超级算子）和 `ALLTOALL`（全对全点对点交换）四条路径之间切换，解决“小批延迟卡同步、大批吞吐卡带宽”的矛盾。
+同一个混合专家模型（MoE），处理一条短请求和同时处理一批长提示词时，可能走不同的通信路径。进入 MoE 层前，`select_moe_comm_method` 会结合芯片、专家并行（EP）规模、配置和本步 token 数选择分发方式。
 
 ## 先用 4 张卡看懂：MoE 通信在发什么、为什么会选不同的路
 
@@ -101,7 +105,7 @@ updated: '2026-12-02'
 理解了“小批要低同步延迟、大批要省带宽/大缓冲”的动机，就能看懂 `v0.30.0` 为什么把四族昇腾硬件抽象进 `HardwareProfile` 与 `MoECommPolicy` 策略枚举，再由 `select_moe_comm_method` 按两道全局闸门和四条策略分支实时裁决：
 
 ```wiki-diagram
-file: moe-dispatch-fig-state-machine
+file: moe-dispatch-specimen-state
 ```
 
 先看 `v0.30.0` 对 `enable_fused_mc2` 的两步预处理。配置读取期若用户传 `0` 或 `1`，`_MEGA_MOE_SUPPORTED` 置为 `False`。若传 `=2`，则按能否导入 `cann_ops_transformer`（昇腾融合大模型算子扩展包）设置 `_MEGA_MOE_SUPPORTED`，并统一将 `self.enable_fused_mc2` 规范化为 `1`（后续 `v0.34.0+` 新增 `=3` 融合共享专家，见文末版本差异）。
@@ -141,7 +145,7 @@ file: moe-dispatch-fig-state-machine
 | **`MC2`** | `MC2CommImpl`：`npu_moe_distribute_dispatch_v2` + 分组矩阵乘 + `npu_moe_distribute_combine_v2` | 把 Dispatch/Combine 通信与片上核调度紧耦合，大幅压低小包同步时延 | **小批 Decode 主力**（占用昇腾集合通信库 HCCL 的 `HCCL_BUFFSIZE` 缓冲，见 [HCCL buffer](hccl-buffer.md)） |
 | **`FUSED_MC2` / `MegaMoe`** | `FusedMC2CommImpl`：`use_mega_moe` 为真（`=2`、有包、过门控且 `1 < EP <= 64`）走 **`CANN MegaMoe`**。否则走 `else` 分支调 `dispatch_ffn_combine`（A3 `=1` 且 `EP ≤ 32`，或 A5 `EP > 64`） | 将 Dispatch、门控上投影、SwiGLU（门控线性单元）激活、下投影与 Combine 揉进单一超级算子，支持通信计算深度流水重叠 | A3 与 950DT（`EP ≤ 64`）高吞吐融合主力。A5 `EP > 64` 开融合会跌入 `else` 分支并校验 `w1_scale_bias`。**`MegaMoe` 走对称内存 `symm buffer`，不吃 `HCCL_BUFFSIZE`** |
 
-## 一笔直觉账：为什么小批选 `MC2`，大批切 `AllToAll`？
+## 批量怎样影响通信等待
 
 用一组**示意数**算清小批 Decode 和大批 Prefill 的差别。假设一台 16 逻辑设备的 Atlas A3 集群按 **张量并行 `TP = 1`、数据并行 `DP = 16`、专家并行 `EP = 16`** 运行（`Qwen3-30B-A3B` 口径；机内与跨卡互联结构可结合[硬件 3D 互联透视](#/hardware?level=4&flow=interconnect)对照）。每 token 激活 `top_k = 8` 个专家，隐藏维 `H = 2048`，BF16（脑浮点 16 位）占 `4 KiB/token`，未开融合即 `enable_fused_mc2 = 0`。常规 `MC2` 每卡缓冲上限 `L_rank = 512` token，因 `TP = 1` 故 `mc2_tokens_capacity = 512 × 1 = 512`。下文会说明扩至 `TP = 8` 时该容量会乘以 `8` 变 `4,096`。比较链路流量前，先把**全批拼齐缓冲**、**单阶段跨卡收发量**与**均衡路由下的组平均往返**三个口径对齐（暂略 router 分数与同目的卡副本合并）：
 
@@ -160,7 +164,7 @@ $$\text{Send}_{\text{AG+RS, card}} = 2(\text{EP} - 1) B_{\text{rank}} H \cdot 2\
 
 ## 动态 `mc2_tokens_capacity` 怎样算，为什么会多跑一次 profile dummy run？
 
-请求一步步落到 MoE 通信选路的位置见[一条请求 MoE 通信选路](one-request.md#moe-通信走-mc2-还是-allgather)（历史双机固定 128 门槛与场景 M 载荷跃升账本已归档至[GLM-5.3-Flash 分册四](glm-5-3-flash-parallel-comm.md#跨机-ep16-专家分置mc2-与-allgather-选路场景-m-整批账与-eplb)）。在 `v0.30.0` 中，门槛已升级为在引擎初始化阶段由 `set_mc2_tokens_capacity` 按并行配置与算子上限动态计算：
+请求一步步落到 MoE 通信选路的位置见[一条请求 MoE 通信选路](one-request.md#moe-通信走-mc2-还是-allgather)（历史双机固定 128 门槛与场景 M 载荷变化已归档至[GLM-5.3-Flash 分册四](glm-5-3-flash-parallel-comm.md#跨机-ep16-专家分置mc2-与-allgather-选路场景-m-整批账与-eplb)）。在 `v0.30.0` 中，门槛已升级为在引擎初始化阶段由 `set_mc2_tokens_capacity` 按并行配置与算子上限动态计算：
 
 $$T_{\text{cap}} = \min\!\left(\left\lceil \frac{T_{\text{max}}}{\text{TP}} \right\rceil,\; L_{\text{rank}}\right) \times \text{TP}$$
 
@@ -188,20 +192,23 @@ file: moe-dispatch-fig-weight-switch
 3. **跨层共享内存池 + 异步拉齐**：`enable_weight_switch` 按 `(prefix, attr, device, dtype, dim, full_shape)` 复用共享 `pool` 里的同一块全量目标缓冲，避免每层私占全量显存；计算前调 `all_gather_weight` 异步发起 `all_gather_async`，与前置算子重叠。
 4. **零拷贝视图切换与自动归位**：进入 `_use_full_o_proj_weights()` 后先 `wait_weight_all_gather`，再对每个属性调用 `getattr(layer, attr_name).set_(full_tensor)` 原地改指底层存储；退出 `finally` 块时立刻 `set_(local_tensor)` 切回本地分片。
 
-## 常见误解
+## 怎样判断一层实际走了哪条路径
 
-- **「MoE 模型开了 `enable_expert_parallel` 就一定会走 `MC2`？」**：错。在 A2 上还要求每卡专家数 $\le 24$、`EP >= 16` 且当前批 token 数不超过 `mc2_tokens_capacity`；在 310P 上恒走 `ALLGATHER`；若未开 EP 或 `ep_world_size == 1`，即便叠加 LoRA 仍先命中单卡前置分支走 `ALLGATHER`，只有 `enable_expert_parallel=True` 且 `ep_world_size > 1` 时叠加 LoRA 才会被全局闸门强制切到 `ALLTOALL`。
-- **「开了 `CANN MegaMoe` 也要把 `HCCL_BUFFSIZE` 调得极大？」**：错。常规 `MC2` 消耗 `HCCL_BUFFSIZE`（且每卡上限 `512` token），而 `MegaMoe` 走的是独立 Torch 分配的对称内存 `symm buffer`，每卡上限放宽到 `16,384` token，不依赖扩大 `HCCL_BUFFSIZE`。
-- **「`WeightSwitchMixin` 每次切全量权重都会重新 `malloc` 并搬一份新显存，会导致严重碎片？」**：错。`enable_weight_switch` 通过跨层复用的 `pool` 字典缓存全量目标张量，并在 `switch_weight` 中用 `tensor.set_()` 原地切换视图指针，退出上下文后即刻释放逻辑占用供下一层复用。
-- **「950DT（A5）配了 `enable_fused_mc2=2`，主模型和 MTP 草稿层一定都会走 `MegaMoe`？」**：错。`A5` 的选择器专门拦截了不兼容量化格式的 MTP 草稿层（`is_draft_model and draft_moe_quant_type not in A5_SUPPORT_MEGA_MOE_QUANT_TYPES`），会让草稿层平滑落回 `MC2 / ALLGATHER / ALLTOALL` 而不报错崩溃；且 `MegaMoe` 本身还要满足模型隐藏维、专家中间维与量化门控，否则回落关闭。
+先看专家组。未开 EP 或 `ep_world_size == 1` 时先走 `ALLGATHER`，即使加载 LoRA 也一样。开启多卡 EP 后，LoRA 分支会选 `ALLTOALL`。再核对硬件和批长，例如 A2 的常规 MC2 路径要求每卡至多 24 个专家、`EP >= 16`，批长不超过 `mc2_tokens_capacity`。
 
-## 生产边界与防坑速查表
+检查 950DT 时要分开看主模型和 MTP 草稿层。即使 `enable_fused_mc2=2`，隐藏维、专家中间维和量化格式也要满足要求。若草稿量化类型不在 `A5_SUPPORT_MEGA_MOE_QUANT_TYPES` 内，选择器会回到 MC2、ALLGATHER 或 ALLTOALL。
+
+## 通信路径与缓冲区如何匹配
+
+常规 MC2 使用 `HCCL_BUFFSIZE`，每卡上限为 512 个 token。MegaMoe 使用 Torch 单独分配的对称内存 `symm buffer`，上限为 16,384。增大前者无法扩展后者。
+
+权重切换也有独立的存储机制。`WeightSwitchMixin` 在跨层 `pool` 中缓存全量目标张量，`switch_weight` 用 `tensor.set_()` 切换视图，离开上下文就能把这块空间交给下一层复用。
 
 | 边界项 / 常见踩坑 | 触发条件与精确约束（`v0.30.0` 主基线） | 失败表现与工程处置 |
 | --- | --- | --- |
 | **A2 上开了 EP 却没走到 `MC2`** | Atlas A2 须同时满足「每卡专家数 $\le 24$、`ep_world_size >= 16`、`num_tokens <= mc2_tokens_capacity`」 | 任一不满足静默回落 `ALLGATHER`；单机 EP8 或高密度专家无法触发 `MC2` |
 | **LoRA 叠加多卡 EP 走不了融合算子** | 已开 EP 且 `ep_world_size > 1` 同时挂载 LoRA 时，全局闸门②强制截入 `ALLTOALL`（未开 EP 或单卡先命中闸门①走 `ALLGATHER`） | 不报错但静默绕开 `MC2 / FUSED_MC2`；评估 LoRA 多卡吞吐时须按 `ALLTOALL` 核算 |
-| **`enable_fused_mc2=1` vs `=2` 混淆与 `MiniMaxM3` 拒启** | 传 `=1` 会把 `_MEGA_MOE_SUPPORTED` 置 `False` 走旧 `dispatch_ffn_combine`；传 `=2` 且装有 `cann_ops_transformer` 才进入 `MegaMoe` 门控（不达标清零归 `0`，如 `Qwen3-30B-A3B` 的 `768 < 1024`） | `MiniMaxM3` 传 `=1` 或传 `=2` 缺包会在启动校验抛 `ValidationError`（内层 `AssertionError`）；稳定用 `MegaMoe` 须传 `=2`、装包并满足 `1 < EP <= 64` |
+| **`enable_fused_mc2=1` vs `=2` 混淆与 `MiniMaxM3` 拒启** | 传 `=1` 会把 `_MEGA_MOE_SUPPORTED` 置 `False`，A3 且 `EP ≤ 32` 时可走旧 `dispatch_ffn_combine`，A5 不走融合；传 `=2` 且装有 `cann_ops_transformer` 才进入 `MegaMoe` 门控（不达标清零归 `0`，如 `Qwen3-30B-A3B` 的 `768 < 1024`） | `MiniMaxM3` 传 `=1` 或传 `=2` 缺包会在启动校验抛 `ValidationError`（内层 `AssertionError`）；稳定用 `MegaMoe` 须传 `=2`、装包并满足 `1 < EP <= 64` |
 | **A5（950DT）`EP > 64` 开融合跌入旧分支** | A5 选路器未限 `EP <= 64`，但前向入口 `use_cann_megamoe()` 要求 `1 < EP <= 64` | `EP > 64` 时 `use_mega_moe=False`，运行期跌入 `FusedMC2CommImpl` 的 `else` 分支校验 `w1_scale_bias` 调 `dispatch_ffn_combine` |
 | **常规 `MC2` 撞 `HCCL_BUFFSIZE` 与层级通信冲突** | 常规 `MC2` / 旧融合吃 `HCCL_BUFFSIZE`（每卡上限 `512` token）；`MegaMoe` 改走独立 `symm buffer`（上限 `16,384`）；融合 MC2 不可与 `hierarchy` 层级通信同开 | 缓冲不足报 `DispatchFFNCombine: HCCL_BUFFSIZE is too SMALL`；混开层级通信或层级总专家超 `512` 直接抛启动异常 |
 | **`WeightSwitchMixin` 切分轴与重入约束** | 目标线性层至多 `1` 条既有切分轴、目标维须被 `world_size` 整除、上一轮异步 `handles` 须先 `wait` | 违背任一条即抛 `RuntimeError`；常规部署通过配置开关自动挂载 `OProjWeightSwitchMixin`，无需手工调 `switch_weight` |

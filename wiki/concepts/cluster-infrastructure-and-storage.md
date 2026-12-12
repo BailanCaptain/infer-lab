@@ -3,6 +3,10 @@ id: cluster-infrastructure-and-storage
 title: 大规模推理集群基础设施：机柜、双平面网络、共享存储与权重分发
 type: concept
 origin: direct
+legacyAnchors:
+  算一笔清晰账惊群效应thundering-herd与冷启动非-io-税: 并发耗时核算惊群效应thundering-herd与冷启动非-io-开销
+  常见误解: 集群网络存储与拓扑边界核对
+  生产边界与防坑速查表: 集群网络存储与拓扑边界核对
 summary: >-
   补齐大模型推理集群的机房物理底座：从 42U 机柜功耗墙、Scale-up 与 RoCEv2 Rail-Optimized Clos 三平面隔离、昇腾 A2/A3/950DT 跨机预检与 RoCE MoE 约束，讲到四类存储惊群量化、910B3 冷启动实测及 NetLoader/RFork/拓扑调度闭环。
 aliases:
@@ -63,10 +67,10 @@ relations:
     kind: builds-on
     note: 承接 CANN/HCCL 的机内与跨机通信语义，本页向下补齐 RoCEv2 无损以太网、Rail-Optimized Leaf-Spine 与物理机房布线底座
 contradicts: []
-updated: '2026-12-06'
+updated: '2026-12-12'
 ---
 
-**单台 8 卡 Atlas A2 或 16 逻辑卡 Atlas A3 放进生产机房后，真正决定千卡推理集群稳不稳、扩容快不快的，不只是单卡算力，而是三套机房物理底座：机柜供电散热与超节点边界、物理隔离的多平面交换网络，以及抗得住百节点同时读几百 GB 权重的分布式存储体系。** 很多团队在单机把 `vllm serve` 跑得很顺，一上几十台节点就撞上“一扩容全集群卡死十几分钟”“跨机专家并行尾延迟飙升”或“突发 API 流量把远程直接内存访问（RDMA）通信拖垮”——根源几乎都藏在这三套物理底座里。
+单台 8 卡 Atlas A2 或 16 逻辑卡 Atlas A3 放进生产机房后，真正决定千卡推理集群稳不稳、扩容快不快的，不只是单卡算力，而是三套机房物理底座：机柜供电散热与超节点边界、物理隔离的多平面交换网络，以及抗得住百节点同时读几百 GB 权重的分布式存储体系。很多团队在单机把 `vllm serve` 跑得很顺，一上几十台节点就撞上“一扩容全集群卡死十几分钟”“跨机专家并行尾延迟飙升”或“突发 API 流量把远程直接内存访问（RDMA）通信拖垮”——根源几乎都藏在这三套物理底座里。
 
 把整条集群基础设施链条的分工先摆清楚：单机板卡与芯片级存储搬运归 [硬件设备](hardware-devices.md) 与 [存储层级与数据搬运](memory-hierarchy-and-data-movement.md)；HCCL 通信域与运行期超时归 [CANN 与 HCCL](cann-hccl.md) 与 [昇腾运行时与调优](ascend-runtime-and-tuning.md)；多副本网关路由与健康探针护栏归 [多实例集群部署与路由](cluster-serving.md) 与 [容量与可靠性](inference-capacity-and-reliability.md)。**本页专讲机房级的机柜、网络平面、集群存储选型与昇腾跨机基础设施预检。**
 
@@ -136,7 +140,7 @@ file: cluster-infra-plate-storage-herd
 
 > **以 DeepSeek 生产实践中的 3FS 计算存储分离为例**：将持久化共享存储独立于计算集群部署后，多个 Prefill 实例不必绑定原计算节点，就能直接从独立分布式文件系统经高速网络读取可复用的历史分页 `Block KV`（再经主机内存换入设备显存），从根本上避开单网关 NAS 的出口争抢。三层缓存归属与命中等待拆解见 [DeepSeek 生产实践](deepseek-serving-case.md#计算拆开以后为什么还把存储独立出来)。
 
-### 算一笔清晰账：惊群效应（Thundering Herd）与冷启动非 I/O 税
+### 并发耗时核算：惊群效应（Thundering Herd）与冷启动非 I/O 开销
 
 假设一次流量洪峰或滚动发版需要 **64 台节点**同时冷启动一个约 `140 GB`（示意，相当于 70B 参数 BF16 权重体积）的模型：
 
@@ -150,7 +154,7 @@ $$t_{\text{NAS-64}} = \frac{140\text{ GB} \times 64}{10\text{ GB/s}} = 896\text{
 file: cluster-infra-fig-storage-scaling
 ```
 
-还要记住一个实机事实：**读完磁盘权重只是冷启动的第一段。** 根据 [Ascend 910B3 真机实测基线](../sources/ascend-910b3-measured-baseline.md)，即便权重已在本地高速盘，冷启动仍须支付三笔不可忽略的非 I/O 时间账——八进程并发导入预编译 `.pyc` 字节码可把导入耗时从 **`24.311 s` 压到 `12.598 s`**（省 `11.713 s`），首次懒加载权重转分形排布 `npu_format_cast(NZ)` 要花 **`7.1618 s`**（二次仅 `0.0007 s`），而 `Qwen3-8B` 完整冷初始化耗时达 **`95.83 s`**（对比 [Sleep Mode](sleep-mode.md) 唤醒 `2.482 s` 快 `38.61×`）。规划集群 `startupProbe` 时，务必把「并发读盘耗时 + 导入与格式转换 + ACL Graph 录图」加总计算。
+还要记住一个实机事实：**读完磁盘权重只是冷启动的第一段。** 根据 [Ascend 910B3 真机实测基线](../sources/ascend-910b3-measured-baseline.md)，即便权重已在本地高速盘，冷启动仍须支付三项不可忽略的非 I/O 时间开销——八进程并发导入预编译 `.pyc` 字节码可把导入耗时从 **`24.311 s` 压到 `12.598 s`**（省 `11.713 s`），首次懒加载权重转分形排布 `npu_format_cast(NZ)` 要花 **`7.1618 s`**（二次仅 `0.0007 s`），而 `Qwen3-8B` 完整冷初始化耗时达 **`95.83 s`**（对比 [Sleep Mode](sleep-mode.md) 唤醒 `2.482 s` 快 `38.61×`）。规划集群 `startupProbe` 时，务必把「并发读盘耗时 + 导入与格式转换 + ACL Graph 录图」加总计算。
 
 ## 把冷启动压到秒级：权重分发、拓扑调度与跨机预检
 
@@ -187,11 +191,11 @@ for i in {0..15}; do hccn_tool -i $i -hccs_ping -g address <PEER_NPU_IP>; done
 
 - **核对要点**：① `lldp` 结果应确认同号卡接入对应 Rail Leaf；② A3 超节点须核对同并行组各卡的 `superpodid` 一致；③ 容器侧按业务面/控制面网卡显式隔离 `GLOO_SOCKET_IFNAME`、`TP_SOCKET_IFNAME` 与 `HCCL_SOCKET_IFNAME` / `HCCL_IF_IP`（完整多平面变量配置见 [CANN 与 HCCL](cann-hccl.md) 与 [环境准备与服务启动](ascend-env-and-serve.md)）。
 
-## 生产边界与防坑速查表
+## 集群网络、存储与拓扑边界核对
 
 按线上排查成本与事故爆炸半径从高到低收束六条集群物理底座红线：
 
-| 常见误解 / 生产坑点 | 事实与物理边界 | 工程处置要点 |
+| 常见误判 / 生产坑点 | 事实与物理边界 | 工程处置要点 |
 | --- | --- | --- |
 | **跨机 RoCE 跑 MoE 时同时开启 `PP > 1` 与 `DP > 1`** | `v0.30.0` 下 `MoeDistributeDispatch` 通信路径不支持跨机 RoCE 同时叠开 PP 与 DP 的组合拓扑 | 跨机 RoCE 部署 MoE 务必固定 `PP = 1` 或 `DP = 1`，或移入 A3 超节点域评估 |
 | **“单机测 NAS 读权重只要 14 秒，上线 64 台机器也差不多”** | 单机独占网关出口带宽；64 机并发冷启动均分出口并放大元数据锁竞争，纯 I/O 下界暴涨至 `~896 s`（15 分钟），叠加 `.pyc`/NZ/录图极易触发 `startupProbe` 雪崩重启 | 冷源存 OBS/S3，热启动改并行文件系统（Lustre/3FS）或本地 NVMe 预热，弹性扩容叠用 NetLoader / RFork |

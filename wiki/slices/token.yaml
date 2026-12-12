@@ -24,8 +24,8 @@ matrix:
   - aspect: 词表上下界校验与 `max_token_id`
     cells:
       releases/v0.30.0: "`InputProcessor` 拦截负数与越界编号；`HfTokenizer.max_token_id` 仍取 `max(..., tokenizer.vocab_size)`"
-      releases/v0.32.0rc: "校验下沉至 `BaseRenderer.validate_token_ids`（无 `tokenizer` 亦按 `model_vocab_size - 1` 校验）；`HfTokenizer` 修正为 `vocab_size - 1` [C3]"
-      releases/v0.34.0: "延续 `BaseRenderer.validate_token_ids` 与 `vocab_size - 1` 上界"
+      releases/v0.32.0rc: "校验下沉至 `BaseRenderer.validate_token_ids`（`tokenizer is None` 时仍跳过）；`HfTokenizer` 修正为 `vocab_size - 1` [C3]"
+      releases/v0.34.0: "`BaseRenderer.validate_token_ids` 在无 `tokenizer` 时亦强制按 `model_vocab_size - 1` 校验；延续 `vocab_size - 1` 上界 [C8]"
       main: "同 `v0.34.0`"
   - aspect: 昇腾 Worker 设备输入张量准备
     cells:
@@ -35,7 +35,7 @@ matrix:
       main: "延续 MRV2 `v2/model_runner.py` `input_buffers` 准备路径 [C7]"
 notes: |
   ### 升级关注点
-  - 从 `v0.30.0` 升级至 `v0.32.0rc+` 后，`--tokenizer-mode slow` 已移除，启动命令若显式传入会报错；无分词器路径（`skip_tokenizer_init=True`）也会由 `BaseRenderer.validate_token_ids` 强制按 `model_vocab_size - 1` 拦截越界编号；昇腾侧 `v0.32.0rc` 默认切换至 MRV2，`v0.34.0` 起物理删除 `worker/v1/`。
+  - 从 `v0.30.0` 升级至 `v0.32.0rc+` 后，`--tokenizer-mode slow` 已移除，启动命令若显式传入会报错；升级至 `v0.34.0+` 后，无分词器路径（`skip_tokenizer_init=True`）也会由 `BaseRenderer.validate_token_ids` 强制按 `model_vocab_size - 1` 拦截越界编号；昇腾侧 `v0.32.0rc` 默认切换至 MRV2，`v0.34.0` 起物理删除 `worker/v1/`。
   - `GLM-5.3-Flash` 的 `154,880` 三段词表、`ignore_merges` 与双机 DP 入口选组已归档至 [GLM 词表进出与分段采样分册](glm-5-3-flash-mhc-and-moe.md#词表进出与分段采样154880-词表并行共享-lm_head-与-mtp-验证)。
 sources:
   - "vllm@5df63a72:vllm/renderers/hf.py#L759-L805"
@@ -45,6 +45,7 @@ sources:
   - "vllm@62d4bc3c:vllm/tokenizers/registry.py#L50-L95"
   - "vllm-ascend@4fdaeb39:vllm_ascend/worker/v2/model_runner.py#L295-L330"
   - "vllm-ascend@d9945916:vllm_ascend/worker/v2/model_runner.py#L305-L340"
+  - "vllm@62d4bc3c:vllm/renderers/base.py#L453-L492"
 verified:
   - releases/v0.30.0
   - releases/v0.32.0rc

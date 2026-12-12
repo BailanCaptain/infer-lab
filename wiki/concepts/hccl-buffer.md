@@ -5,13 +5,15 @@ legacyIds:
 title: HCCL buffer：通信缓冲怎样配置与占用显存
 type: concept
 legacyAnchors:
+  常见误解: 如何从通信域估算显存占用
+  生产边界与防坑速查表: 建组失败和缓冲不足怎样区分
   放到-glm-双机本部署建了哪些组各留多大: 标准单机对照qwen3-8b-与-qwen3-30b-a3b-建哪些组
   复杂异构实战对照glm-双机建了哪些组如何折算容量: 标准单机对照qwen3-8b-与-qwen3-30b-a3b-建哪些组
   双机-16-卡混合部署建了哪些组如何折算容量: 标准单机对照qwen3-8b-与-qwen3-30b-a3b-建哪些组
   配置值怎样折算成容量参考: 标准单机对照qwen3-8b-与-qwen3-30b-a3b-建哪些组
   怎么开与开销边界: 常用部署配方复制即跑
 summary: >-
-  HCCL buffer 是昇腾集合通信库在设备 HBM 中预留的跨卡中转空间；本文讲清逐组配置分派、四元组注册表去重、MC2 窗口校验及 non_torch 增量对 KV cache 预算的真实扣减。
+  HCCL 是昇腾的集合通信库。它为跨卡交换预留显存，这部分空间越大，留给请求历史的空间就越少。
 aliases:
   - HCCL buffer
   - HCCL_BUFFSIZE
@@ -71,7 +73,7 @@ rawSources:
 
 ## HCCL buffer 是什么，通信缓冲为什么占显存？
 
-**通信组（process group）**是一组共同参与通信的加速卡，成员列表与组内编号在冷启动建组时确定，[集合通信](collective-communication.md)（如 All-Reduce、All-Gather、All-to-All）都在指定组内执行。**HCCL buffer（华为集合通信库缓冲区）是昇腾集合通信库（HCCL）在设备高带宽显存（HBM）中为跨卡交换数据预留的中转空间。**
+假设 8 张卡一起做一次求和，又分成两组各做一次求和。程序里出现了三个**通信组**，每个组都有自己的成员列表和组内编号。[集合通信](collective-communication.md)在指定组内进行。那要为这三组预留三份同样大的中转缓冲区吗？
 
 估算它的显存成本时，不能拿应用层的逻辑组数直接乘上 `200 M`。真实占用取决于两件事：**每个组拿到什么逐组配置值**，以及**底层通信域有没有被注册表复用**。下面这张全景图按「建组拦截五分支分派 → 四元组注册表去重 → 底层通信域常驻 HBM」串起全链路，并对照它带来的双向显存拉扯。
 
@@ -96,7 +98,7 @@ $$\text{可用 KV 预算} = \text{目标显存额度} - (\text{模型权重} + \
 
 ### Ascend 910B3 真机实测 `non_torch` 跳变观测
 
-在 `Ascend 910B3`（`CANN 9.1.0`、`v0.30.0`、`HCCL_BUFFSIZE` 保持默认未覆盖）真机实测中，从单卡无跨卡通信切到多卡并行后，启动日志里的 `non_torch` 显存出现清晰跳变（完整环境与拓扑账本见 [Ascend 910B3 真机实测基线](../sources/ascend-910b3-measured-baseline.md)）：
+在 `Ascend 910B3`（`CANN 9.1.0`、`v0.30.0`、`HCCL_BUFFSIZE` 保持默认未覆盖）真机实测中，从单卡无跨卡通信切到多卡并行后，启动日志里的 `non_torch` 显存出现清晰跳变（完整环境与拓扑说明见 [Ascend 910B3 真机实测基线](../sources/ascend-910b3-measured-baseline.md)）：
 
 | 模型与实测并行拓扑 | 启动态 `non_torch` 实测 | 对照含义与计量边界 |
 | --- | ---: | --- |
@@ -156,7 +158,7 @@ $$B_{\text{dp}} = \max\!\left(\left\lceil \frac{(\text{dp\_size} + 1) \times 4}{
 | **`Qwen3-8B` 单机 4 卡**（`TP=4, DP=1, PP=1`） | `world`（4 卡，`200 M`）、`tp`（4 卡，`200 M`）；两者有序成员均为 `[0,1,2,3]` 且同属 `shared` 域 | `dp`（`50 M`）、`pp / dcp / pcp`（各 `200 M`）均仅含本卡；不建 `ep` 与 `mc2` 组 |
 | **`Qwen3-30B-A3B` 单机 8 卡**（`TP=4, DP=2, EP=8`） | `world`（8 卡，`200 M`）、`tp`（4 卡，`200 M`）、`ep`（8 卡，`200 M`）、`mc2`（8 卡，留空听 `HCCL_BUFFSIZE`）、`dp`（2 卡，`50 M`） | `pp / dcp / pcp` 仅含本卡；`mc2` 未设环境变量时默认按 `200 M` 窗口 |
 
-跨机混合模型（双机 16 卡 `TP8/DP2/EP16`）的 650 M 跨卡配置折算（约合 82 个 KV 块直觉参考）与官方教程 `HCCL_BUFFSIZE=1024`（单域双向 `2 GiB` 预算）全账本留在独立全案分册中，详见[GLM-5.3-Flash 并行与通信分册](glm-5-3-flash-parallel-comm.md#双机-16-卡通信域218-个同步边界与-hccl-缓冲账)。
+跨机混合模型（双机 16 卡 `TP8/DP2/EP16`）的 650 M 跨卡配置折算（约合 82 个 KV 块直觉参考）与官方教程 `HCCL_BUFFSIZE=1024`（单域双向 `2 GiB` 预算）完整推导留在独立全案分册中，详见[GLM-5.3-Flash 并行与通信分册](glm-5-3-flash-parallel-comm.md#双机-16-卡通信域218-个同步边界与-hccl-缓冲账)。
 
 ## MC2 组为什么不按组配？
 
@@ -198,25 +200,23 @@ HCCL_BUFFSIZE=512 vllm serve /models/Qwen3-30B-A3B-w8a8 \
   --additional-config '{"enable_fused_mc2": 1}'
 ```
 
-## 常见误解
+## 如何从通信域估算显存占用
 
-- **「留了 200 M，就是这个组每次通信传 200 M。」** 错。缓冲是启动期定下的中转容量上限；单次实际搬多少字节由当步张量形状决定。
-- **「逻辑组数 × 200 M 就是进程实占通信显存。」** 错。注册表会复用满足键条件的底层域，单成员组另算，且底层收发双份与内部开销需以实机显存探测中的非 torch 增量为准。
-- **「`HCCL_BUFFSIZE` 和逐组 `hccl_buffer_size` 是一回事。」** 错。逐域 `hccl_buffer_size` 优先级高于环境变量，仅管该组；`mc2` 组特意不写该字段，从而统一听从 `HCCL_BUFFSIZE`。
-- **「设 `HCCL_BUFFSIZE_EP` 可以单独调大 EP 组缓冲。」** 错。`vllm_ascend/` 与 `csrc/` 全仓源码对 `HCCL_BUFFSIZE_EP` **零读取**，仅曾出现在个别模型教程脚本中，不能当作有效覆盖开关。
-- **「通信空闲时，HCCL 缓冲自动还给 KV cache。」** 错。底层通信域资源在生命周期内常驻 HBM，不因当前无发包就归还给 KV 池。
+配置 `200 M` 描述中转缓冲容量，单次传输量仍由张量形状决定。满足复用条件的逻辑组可以共享底层通信域，单成员组还要单独看。底层收发缓冲和内部开销以量测到的非 Torch 增量为准。即便暂时没有通信，存活的通信域也不会把这块显存交给 KV 池。
 
-## 生产边界与防坑速查表
+排查配置时先看逐域的 `hccl_buffer_size`，它优先于环境变量。`mc2` 组没有写这个字段，因此使用 `HCCL_BUFFSIZE`。
 
-| 风险级别 | 边界项 / 常见踩坑 | 触发条件与精确约束（`v0.30.0` 主基线） | 失败表现与工程处置 |
-| --- | --- | --- | --- |
-| 🔴 严重 | **融合 MC2 报 `HCCL_BUFFSIZE is too SMALL`** | `enable_fused_mc2=1` 下 `DispatchFFNCombine` 满足 $(m \times k \times \text{topK}) \times 3 + 10\text{ MiB} > \text{HCCL\_BUFFSIZE}$ | tiling 直接失败退出（注意日志写 `+ 3MB`、实际按 `+ 10 MiB` 判定）；调大 `HCCL_BUFFSIZE` 并重估剩余 KV |
-| 🔴 严重 | **盲目把 `HCCL_BUFFSIZE` 调极大** | CANN 按收发各一份为采用环境值的通信域分配双向预算（如 `1024` 对应单域 `2 GiB` 预算） | 大幅推高 `non_torch` 增量、挤压 KV 池甚至在录图或运行期 OOM；仅按窗口公式需求适度上调 |
-| 🟡 中高 | **启动时报空闲显存不足却怪 HCCL 建组** | `Free memory on device ... is less than desired GPU memory utilization` 检查发生在分布式建组**之前** | 说明启动前卡上已有残留进程或系统占用；先清理残留进程，再查 profiling 的 `non_torch` 增量 |
-| 🟡 中高 | **误用 `HCCL_BUFFSIZE_EP` 覆盖 EP 缓冲** | 全仓代码不读取 `HCCL_BUFFSIZE_EP`；常规 `ep` 组已被逐组 `Options` 固定 `200 M` | 环境变量静默失效；调整 MC2 窗口统一使用 `HCCL_BUFFSIZE` |
-| 🟡 中高 | **`HCCL_BUFFSIZE` 越界或非正整数** | `DispatchFFNCombine` 解析超 `uint16` 时打 warning 回落默认 `200 M`；CANN 要求 `>= 1` 正整数 | 统一导出纯正整数字符串（如 `200` / `512` / `1024`），且在所有 Worker 启动前生效 |
-| 🟢 运维 | **误以为还能配 dp_allreduce_on_npu** | 该选项已在 `v0.30.0` 之前移除，DP 常规同步走宿主机 CPU `gloo` | 不要在 `--additional-config` 中保留废弃字段；NPU DP 组仍按公式保底 `50 M` |
-| 🟢 运维 | **升级 `v0.34.0` / `main` 后 EPLB 组变化** | `v0.30.0` / `v0.32.0rc` 含 `dynamic_eplb = 100 M`；当前 `v0.34.0` 与 `main` 已移除 `dynamic_eplb` 专用组与常量，收口为四分支 | 监控脚本或非 torch 基线估算升级后须同步刷新口径（见上方版本切片） |
+## 建组失败和缓冲不足怎样区分
+
+| 现象或配置 | 触发条件（`v0.30.0` 主基线） | 处理方式 |
+| --- | --- | --- |
+| **融合 MC2 报 `HCCL_BUFFSIZE is too SMALL`** | `enable_fused_mc2=1` 下 `DispatchFFNCombine` 满足 $(m \times k \times \text{topK}) \times 3 + 10\text{ MiB} > \text{HCCL\_BUFFSIZE}$ | tiling 直接失败退出（注意日志写 `+ 3MB`、实际按 `+ 10 MiB` 判定）；调大 `HCCL_BUFFSIZE` 并重估剩余 KV |
+| **盲目把 `HCCL_BUFFSIZE` 调极大** | CANN 按收发各一份为采用环境值的通信域分配双向预算（如 `1024` 对应单域 `2 GiB` 预算） | 大幅推高 `non_torch` 增量、挤压 KV 池甚至在录图或运行期 OOM；仅按窗口公式需求适度上调 |
+| **启动时报空闲显存不足却怪 HCCL 建组** | `Free memory on device ... is less than desired GPU memory utilization` 检查发生在分布式建组**之前** | 说明启动前卡上已有残留进程或系统占用；先清理残留进程，再查 profiling 的 `non_torch` 增量 |
+| **误用 `HCCL_BUFFSIZE_EP` 覆盖 EP 缓冲** | 全仓代码不读取 `HCCL_BUFFSIZE_EP`；常规 `ep` 组已被逐组 `Options` 固定 `200 M` | 环境变量静默失效；调整 MC2 窗口统一使用 `HCCL_BUFFSIZE` |
+| **`HCCL_BUFFSIZE` 越界或非正整数** | `DispatchFFNCombine` 解析超 `uint16` 时打 warning 回落默认 `200 M`；CANN 要求 `>= 1` 正整数 | 统一导出纯正整数字符串（如 `200` / `512` / `1024`），且在所有 Worker 启动前生效 |
+| **误以为还能配 dp_allreduce_on_npu** | 该选项已在 `v0.30.0` 之前移除，DP 常规同步走宿主机 CPU `gloo` | 不要在 `--additional-config` 中保留废弃字段；NPU DP 组仍按公式保底 `50 M` |
+| **升级 `v0.34.0` / `main` 后 EPLB 组变化** | `v0.30.0` / `v0.32.0rc` 含 `dynamic_eplb = 100 M`；当前 `v0.34.0` 与 `main` 已移除 `dynamic_eplb` 专用组与常量，收口为四分支 | 监控脚本或非 torch 基线估算升级后须同步刷新口径（见上方版本切片） |
 
 ## 对照源码
 

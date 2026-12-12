@@ -85,7 +85,6 @@ const LazyLabSpecimen = lazy(async () => ({
 function resolveLabSpecimenVariantLocal(pageId: string): LabSpecimenVariant | null {
   if (pageId === "kv-cache-memory-profiling") return "kv-memory";
   if (pageId === "roofline-and-metrics") return "roofline";
-  if (pageId === "paged-attention") return "paged-attention";
   if (pageId === "device-memory") return "device-memory";
   if (pageId === "tensor-parallel") return "tensor-parallel";
   return null;
@@ -1348,7 +1347,18 @@ export const Article = memo(function Article({
   }, [openPopover]);
   // 本页目录的条目从渲染好的正文里读（id 由 anchors.ts 生成），在绘制前拿到，不闪一下
   const bodyRef = useRef<HTMLDivElement>(null);
+  const readingRef = useRef<HTMLDivElement>(null);
   const [headings, setHeadings] = useState<PageHeading[]>([]);
+  const [marginNotes, setMarginNotes] = useState<
+    ReadonlyArray<{
+      readonly slug: string;
+      readonly num: string;
+      readonly title: string;
+      readonly detail: string;
+      readonly refId: string;
+    }>
+  >([]);
+  const [openMarginNoteSlug, setOpenMarginNoteSlug] = useState<string | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: fallbackCommitSeq 与 diagrams.size 确保异步 Markdown/图表/3D 撑开后重新对齐锚点
   useEffect(() => {
     if (!hash || !page.id || !hasContent || isTransitioning) return;
@@ -1432,6 +1442,56 @@ export const Article = memo(function Article({
     const next = el && hasContent ? readHeadings(el) : [];
     setHeadings(next);
     onHeadingsChange?.(next);
+    if (!el || !hasContent) {
+      setMarginNotes([]);
+      setOpenMarginNoteSlug(null);
+      return;
+    }
+    const extractedNotes: Array<{
+      slug: string;
+      num: string;
+      title: string;
+      detail: string;
+      refId: string;
+    }> = [];
+    for (const noteEl of el.querySelectorAll<HTMLElement>(".wiki-sidenote")) {
+      const slug = noteEl.dataset.sidenoteId ?? "";
+      if (!slug) continue;
+      const num = noteEl.dataset.sidenoteNum ?? String(extractedNotes.length + 1);
+      const body = noteEl.querySelector(".wiki-sidenote-body");
+      if (!body) continue;
+      const bodyContainer = body.cloneNode(true) as HTMLElement;
+      // KaTeX provides MathML, TeX and visual spans for the same expression.
+      for (const formula of bodyContainer.querySelectorAll(".katex")) {
+        const tex = formula.querySelector("annotation")?.textContent;
+        if (tex) formula.replaceWith(tex);
+      }
+      const bodyText = bodyContainer.textContent?.replace(/\s+/g, " ").trim() ?? "";
+      if (!bodyText) continue;
+      const firstStrong = bodyContainer.querySelector("strong");
+      const strongText = firstStrong?.textContent?.replace(/\s+/g, " ").trim() ?? "";
+      let title = bodyText;
+      let detail = bodyText;
+      if (strongText && strongText.length <= 24 && bodyText.startsWith(strongText)) {
+        const rest = bodyText
+          .slice(strongText.length)
+          .replace(/^[：:\s—–-]+/, "")
+          .trim();
+        if (rest) {
+          title = strongText;
+          detail = rest;
+        }
+      }
+      const refBtn = el.querySelector<HTMLElement>(
+        `.wiki-sidenote-ref[data-sidenote-id="${CSS.escape(slug)}"]`,
+      );
+      const refId = refBtn?.id || `sidenote-${slug}`;
+      extractedNotes.push({ slug, num, title, detail, refId });
+    }
+    setMarginNotes(extractedNotes);
+    setOpenMarginNoteSlug(
+      extractedNotes.length > 0 && extractedNotes.length <= 4 ? extractedNotes[0]!.slug : null,
+    );
   }, [body, compiled, hasContent, fallbackCommitSeq, onHeadingsChange]);
   // 页内查找命中默认收起的「对照源码」等折叠区内部节点时，响应 beforematch 自动展开；
   // 展开「对照源码」或「查看来源」折叠区时提前预热本页离线证据包，点按 [C1] 等角标零等待秒开。
@@ -1474,8 +1534,67 @@ export const Article = memo(function Article({
       }
       clearHighlight("prose");
     };
+    const setSidenoteHover = (slug: string | null) => {
+      const scope = readingRef.current ?? el;
+      for (const node of scope.querySelectorAll<HTMLElement>("[data-sidenote-id][data-hover]")) {
+        delete node.dataset.hover;
+      }
+      if (!slug) return;
+      for (const node of scope.querySelectorAll<HTMLElement>(`[data-sidenote-id="${CSS.escape(slug)}"]`)) {
+        node.dataset.hover = "true";
+      }
+    };
+    const onSidenoteHoverIn = (event: MouseEvent) => {
+      const hit = (event.target as Element | null)?.closest?.<HTMLElement>("[data-sidenote-id]");
+      if (hit && el.contains(hit) && hit.dataset.sidenoteId) {
+        setSidenoteHover(hit.dataset.sidenoteId);
+        if (hit.classList.contains("wiki-sidenote-ref")) {
+          setOpenMarginNoteSlug(hit.dataset.sidenoteId);
+        }
+      }
+    };
+    const onSidenoteHoverOut = (event: MouseEvent) => {
+      const hit = (event.target as Element | null)?.closest?.<HTMLElement>("[data-sidenote-id]");
+      if (!hit || !el.contains(hit)) return;
+      const related = (event.relatedTarget as Element | null)?.closest?.<HTMLElement>("[data-sidenote-id]");
+      if (related && related.dataset.sidenoteId === hit.dataset.sidenoteId) return;
+      setSidenoteHover(null);
+    };
+    const onSidenoteClick = (event: MouseEvent) => {
+      const targetEl = event.target as Element | null;
+      const inlineNum = targetEl?.closest?.<HTMLElement>(".wiki-sidenote > .wiki-sidenote-num");
+      if (inlineNum && el.contains(inlineNum)) {
+        const slug = inlineNum.parentElement?.dataset.sidenoteId;
+        if (slug) {
+          const refBtn = el.querySelector<HTMLElement>(
+            `.wiki-sidenote-ref[data-sidenote-id="${CSS.escape(slug)}"]`,
+          );
+          if (refBtn?.id) scrollToWikiFragment(`#${refBtn.id}`);
+        }
+        return;
+      }
+      const btn = targetEl?.closest?.<HTMLButtonElement>("button.wiki-sidenote-ref");
+      if (!btn || !el.contains(btn)) return;
+      const slug = btn.dataset.sidenoteId;
+      if (!slug) return;
+      const note = el.querySelector<HTMLElement>(`.wiki-sidenote[data-sidenote-id="${CSS.escape(slug)}"]`);
+      if (!note) return;
+      // Without a visible margin rail the note may sit below a long paragraph or table.
+      if (!readingRef.current?.querySelector(".wiki-margin-notes")?.getClientRects().length) {
+        note.scrollIntoView({ block: "center" });
+        return;
+      }
+      const nextOpen = note.dataset.open !== "true";
+      if (nextOpen) note.dataset.open = "true";
+      else delete note.dataset.open;
+      btn.setAttribute("aria-expanded", nextOpen ? "true" : "false");
+      setOpenMarginNoteSlug(nextOpen ? slug : (prev) => (prev === slug ? null : prev));
+    };
     el.addEventListener("mouseover", onPointerOver);
     el.addEventListener("mouseout", onPointerOut);
+    el.addEventListener("mouseover", onSidenoteHoverIn);
+    el.addEventListener("mouseout", onSidenoteHoverOut);
+    el.addEventListener("click", onSidenoteClick);
 
     const unsubscribeProbe = subscribeHighlight((probe) => {
       const symbol = probe?.symbol;
@@ -1493,6 +1612,9 @@ export const Article = memo(function Article({
       el.removeEventListener("toggle", onToggle, true);
       el.removeEventListener("mouseover", onPointerOver);
       el.removeEventListener("mouseout", onPointerOut);
+      el.removeEventListener("mouseover", onSidenoteHoverIn);
+      el.removeEventListener("mouseout", onSidenoteHoverOut);
+      el.removeEventListener("click", onSidenoteClick);
       unsubscribeProbe();
     };
   }, [onPrewarmEvidence]);
@@ -1609,7 +1731,7 @@ export const Article = memo(function Article({
   }, [page.sources, compiled, body]);
   // Show the 240px right margin rail (outline + clickable AST source pins) only on multi-section monograph pages
   // so short reference pages (like /wiki/embedding) retain full uncramped width without a blank ghost column.
-  const hasMarginRail = withToc;
+  const hasMarginRail = withToc || marginNotes.length > 0;
   const [knobCatalogReady, setKnobCatalogReady] = useState(() => Boolean(resolvedKnobModule));
   useEffect(() => {
     if (page.type !== "param" || resolvedKnobModule) return;
@@ -1936,10 +2058,21 @@ export const Article = memo(function Article({
       )}
     </article>
   );
-  // Archival Folio: prose + quiet right margin rail (outline + clickable AST source pins). Zero floating FABs!
+  const setRailSidenoteHover = useCallback((slug: string | null) => {
+    const scope = readingRef.current;
+    if (!scope) return;
+    for (const node of scope.querySelectorAll<HTMLElement>("[data-sidenote-id][data-hover]")) {
+      delete node.dataset.hover;
+    }
+    if (!slug) return;
+    for (const node of scope.querySelectorAll<HTMLElement>(`[data-sidenote-id="${CSS.escape(slug)}"]`)) {
+      node.dataset.hover = "true";
+    }
+  }, []);
+  // Archival Folio: prose + quiet right margin rail (outline + page notes + clickable AST source pins). Zero floating FABs!
   return (
     <div className="wiki-reading-frame" data-transitioning={isTransitioning || undefined}>
-      <div className="wiki-reading" data-page-toc={hasMarginRail || undefined}>
+      <div className="wiki-reading" ref={readingRef} data-page-toc={hasMarginRail || undefined}>
         {article}
         {hasMarginRail && (
           <aside
@@ -1948,6 +2081,57 @@ export const Article = memo(function Article({
             onMouseEnter={() => onPrewarmEvidence?.()}
           >
             {withToc && <PageTocSide {...tocProps} />}
+            {marginNotes.length > 0 && (
+              <section
+                className="wiki-margin-notes"
+                data-testid="wiki-margin-notes"
+                aria-label="本页页边批注"
+              >
+                <div className="w-bar wiki-pagetoc-title">
+                  <span>PAGE NOTES</span>
+                  <span className="num">{marginNotes.length}</span>
+                </div>
+                <div className="wiki-margin-notes-list">
+                  {marginNotes.map((note) => {
+                    const isOpen = openMarginNoteSlug === note.slug;
+                    return (
+                      <div
+                        key={note.slug}
+                        className={`wiki-margin-note-item${isOpen ? " is-open" : ""}`}
+                        data-sidenote-id={note.slug}
+                      >
+                        <button
+                          type="button"
+                          className="wiki-margin-note-head"
+                          aria-expanded={isOpen}
+                          onMouseEnter={() => setRailSidenoteHover(note.slug)}
+                          onMouseLeave={() => setRailSidenoteHover(null)}
+                          onClick={() =>
+                            setOpenMarginNoteSlug((prev) => (prev === note.slug ? null : note.slug))
+                          }
+                        >
+                          <span className="wiki-sidenote-num">{note.num}</span>
+                          <span className="wiki-margin-note-title">{note.title}</span>
+                          <ChevronDown size={12} className="wiki-margin-note-chevron" aria-hidden="true" />
+                        </button>
+                        {isOpen && (
+                          <div className="wiki-margin-note-detail">
+                            <p>{note.detail}</p>
+                            <button
+                              type="button"
+                              className="wiki-margin-note-jump"
+                              onClick={() => scrollToWikiFragment(`#${note.refId}`)}
+                            >
+                              定位正文 [{note.num}] ↵
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
             {marginSources.length > 0 && (
               <section className="wiki-margin-pins" aria-label="源码实证锚点">
                 <div className="w-bar wiki-pagetoc-title">

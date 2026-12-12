@@ -3,9 +3,11 @@ id: context-parallel
 title: 上下文并行（CP）：怎样分位置，又怎样算完整 attention
 type: feature
 legacyAnchors:
-  放到-glm-双机这套部署开了-cp-吗: 生产边界与防坑速查表
-  异构混合模型边界glm-稀疏-mla-的-dcp-收益与三道门槛: 生产边界与防坑速查表
-  稀疏-mla-与-kda-混合层dcp-容量推演与三道门槛: 生产边界与防坑速查表
+  放到-glm-双机这套部署开了-cp-吗: pcp-与-dcp-组合部署约束与报错核对
+  异构混合模型边界glm-稀疏-mla-的-dcp-收益与三道门槛: pcp-与-dcp-组合部署约束与报错核对
+  稀疏-mla-与-kda-混合层dcp-容量推演与三道门槛: pcp-与-dcp-组合部署约束与报错核对
+  常见误解: cpsp-和-chunked-prefill-分别改变什么
+  生产边界与防坑速查表: pcp-与-dcp-组合部署约束与报错核对
 summary: >-
   长序列怎样分给多张卡，为什么会头尾配对；用同一组位置追踪 All-Gather、Ring Attention 和 Ulysses，演算局部结果怎样按 LSE 恢复完整
   attention，再对照 v0.30.0 至 main 的 Ascend PCP/DCP 三条路径、权重切分与耦合边界。
@@ -84,7 +86,7 @@ origin: direct
 
 ## 上下文并行是什么？
 
-**context parallelism（CP，上下文并行）让多张卡分担同一条长序列的不同位置，并通过通信完成这些位置之间的 attention。** attention 是让一个位置按相关程度读取其他位置的信息。文本会切成 token，一个 token 对应模型中的一行向量；计算途中产生的这些向量称为激活。按位置分工，可以减少每张加速卡负责的 token 数及相应存储。
+单条序列拉长到数万乃至十余万个位置时，单张加速卡既难以容纳整条序列的中间向量与历史缓存，也要独自承受随长度成倍攀升的注意力计算。**context parallelism**（CP，上下文并行）让多张卡分担同一条长序列的不同位置，并通过通信完成这些位置之间的 attention（让一个位置按相关程度读取其他位置的信息）。文本会切成 token，一个 token 对应模型中的一行向量；计算途中产生的这些向量称为激活。按位置分工，可以减少每张加速卡负责的 token 数及相应存储。
 
 例如一篇输入分成 8 个 token，编号 0～7（示意）。先把前 4 个位置交给卡 0，后 4 个交给卡 1。向量乘权重矩阵叫线性投影，调整自身数值尺度叫归一化，多次投影与逐元素的非线性变换组成前馈网络（MLP）；这些都可以用本位置的数据计算。到了 attention，卡 1 上的位置 7 还需要读取卡 0 的位置 0～3，通信就发生在这里。
 
@@ -123,7 +125,7 @@ attention 中，每个位置先得到三个向量：Q（query，当前查询）�
 parallel-mechanism:2
 ```
 
-连续分配仍是正确算法。头尾配对改变的是负载分布：较早的查询需要读取的位置少，较晚的查询需要读取的位置多，两者放在一张卡上可以平衡这部分工作。上面的 18/18 统计的是合法组合数，实际内核还受分块、补齐、访存和通信影响，不意味着耗时严格相等。
+Prefill 的输入位置已知，各卡可并行投影本层 Q、K、V。后段查询需要前段的 K、V，无须等前一张卡算完本层输出。因此连续分配也能算对。头尾配对改变的是负载分布：较早的查询需要读取的位置少，较晚的查询需要读取的位置多，两者放在一张卡上可以平衡这部分工作。上面的 18/18 统计的是合法组合数，实际内核还受分块、补齐、访存和通信影响，不意味着耗时严格相等。
 
 若同样 8 个位置分给 **4 张卡**，就得到“卡 0 为什么负责位置 7”的情形：卡 0 负责 0、7，卡 1 负责 1、6，卡 2 负责 2、5，卡 3 负责 3、4，每卡都是 9 对合法组合。连续分成 0～1、2～3、4～5、6～7 时，则分别是 3、7、11、15 对。卡号只是执行归属，序列位置仍保留原编号。
 
@@ -233,7 +235,7 @@ file: context-parallel-ulysses
 
 ## CP、SP 和 chunked prefill 分别改变什么？
 
-同样出现“分成几段”，对应的执行含义不同（**SP** 是序列并行 Sequence Parallel，在 TP 组内把归一化与残差按 token 切分）：
+同样出现“分成几段”或“序列并行”，对应的执行含义不同（Megatron **SP** 指序列并行 Sequence Parallel，在 TP 组内把归一化与残差按 token 切分；Ulysses 在原论文中也沿用 SP 名称，实际重排整个 attention 的位置与头布局）：
 
 | 机制 | 分工发生在哪里 | attention 如何保持完整 |
 |---|---|---|
@@ -332,19 +334,7 @@ vllm serve <MLA/SFA 模型路径> \
 
 参考昇腾早期官方指南历史快照中收录的长输入实测（`DeepSeek-R1-W8A8`、64 卡 Atlas A3、PD 分离、128K 输入）：将 P 端从 `(DP2/TP8/EP16)×2` 调整为 `(PCP2/TP8/DCP8/EP16)×2`（D 端不变），首字延迟 TTFT 由 **`73.2 s` 降至 `46.0 s`**，逐字时延 `82 ms → 83 ms` 基本持平（该项暂无本站 `Ascend 910B3` 真机实测，上线前须在目标机型与真实长上下文负载下闭环实跑验证）。反之，对于短提示词与小批次请求，序列补齐、跨卡交换与还原下标的固定开销往往高于计算分摊收益，应保持 `PCP = DCP = 1`。
 
-## 常见误解
-
-- **「所有叫 SP 的方法都和 CP 相同。」** Megatron SP 的重点是 TP 组内部分激活的分片；Ulysses 也使用 SP 名称，却重排整个 attention 的位置/头布局。判断时要看具体方法；Megatron SP 可以与 CP 组合。
-- **「开了 DCP，attention 每一步都要先把 KV 凑齐。」** decode 那一步不用，凑的是局部结果和 LSE；但 MLA 后端的分块 prefill 确实要把上下文的 KV 收齐（稀疏那条路只收被挑中的块）。反过来记成「DCP 永远不搬 KV」同样不对。
-- **「局部结果加起来或者平均一下就行。」** 各段的 softmax 分母不同，必须按 LSE 换算权重；上面那个例子的答案是 25，不是 40 也不是 20。
-- **「DCP 复用 TP 的卡，所以不用建通信组。」** 组照建，只是不新增卡；TP rank、DCP rank 和物理卡号是三个下标。
-- **「开了 DCP，每张卡的显存就除以 DCP。」** 只有按位置切的那部分历史会除；索引状态、递推状态和临时缓冲各有各的算法，有的每张卡各留一整份。
-- **「分到哪些查询，就只读哪一段历史。」** 位置越靠后要看的历史越多，本地缺的靠交换补齐，可见范围和不切时一模一样。
-- **「卡 0 必须处理最前面一段，才能让后面的卡开始算。」** prefill 的 token 输入已知，各卡从本层输入计算 Q/K/V；attention 依赖远端 K/V，不要求按物理卡顺序依次完成本层输出。头尾配对是分配负载，原始位置与因果掩码保持不变。
-- **「CP 就是 Ring，或者必须头尾配对。」** 分配位置与传输数据是两个选择；连续分配、头尾配对都可成立，Ring、All-Gather、All-to-All 等也有不同适用条件。
-- **「chunked prefill 就是把序列分给多张卡。」** 它先改变调度轮次内的输入量；设备如何合作由 TP、CP 等执行机制决定。
-
-## 生产边界与防坑速查表
+## PCP 与 DCP 组合部署约束与报错核对
 
 | 边界项 / 常见踩坑 | 触发条件与精确约束（`v0.30.0` 主基线） | 失败表现与工程处置 |
 | --- | --- | --- |
@@ -352,7 +342,7 @@ vllm serve <MLA/SFA 模型路径> \
 | **GQA / MQA 与 SFA 的 DCP 组大小约束** | GQA 在 `PCP=1` 须 `(tp // kv_heads) >= dcp` 且整除（`Qwen3-8B TP=8` 上限 `1`、`Qwen3-30B-A3B TP=8` 上限 `2`），同开 PCP+DCP 须 `PCP == DCP`；SFA 复制索引允许 `DCP ∈ {PCP, TP×PCP}` | 越界或未整除启动抛 `ValueError` / `AssertionError`；注意 `v0.34.0+` 起 GQA/MQA 开 `DCP > 1` 已改为启动硬拒绝（见上方[版本差异](#版本差异)） |
 | **PCP 权重切分与 DSA-CP / SP 耦合** | `enable_pcp_embedding_lmhead_weight_sharding` 与 `enable_pcp_o_proj_weight_sharding` 均默认 `True` 且互斥同模块 `finegrained_tp_config`；`enable_dsa_cp` 互斥 `PCP > 1` 与 MRV2；`SP + PCP` 自动将 `max_num_batched_tokens` 对齐 `TP × PCP` | 同开同模块细粒度 TP 或 `enable_dsa_cp` 启动抛 `ValueError`（或不兼容）；需混用细粒度 TP 时显式关掉对应 PCP 权重切分开关 |
 | **虚拟块防重乘与轮换粒度对齐** | 虚拟块固定按 `physical_block_size × dcp_world_size` 计算，不可再乘 PCP；`cp_kv_cache_interleave_size` 须整除块大小（PD 分离 / KV 池整块传输须等于块大小） | 照抄旧公式会多算幽灵槽位；未对齐整块传输会触发断言或就地改写告警 |
-| **异构混合模型与 KPool 索引器边界** | `v0.30.0` KPool 索引器拒绝 PCP 与 DCP（`v0.32.0rc+` 开放 PCP 仍禁 DCP）；开启前缀缓存的混合多组缓存协调器要求 `PCP = DCP = 1`；`main` 为 `kimi_linear`/`kimi_k31` 增分片索引器 | 启动抛 `NotImplementedError` 或 `AssertionError`；GLM-5.3-Flash 稀疏 MLA + KDA 三道门槛详账见[分册四](glm-5-3-flash-parallel-comm.md#高阶并行耦合边界sp细粒度-tppp-段间交接与-dcp-与-kvpp) |
+| **异构混合模型与 KPool 索引器边界** | `v0.30.0` KPool 索引器拒绝 PCP 与 DCP（`v0.32.0rc+` 开放 PCP 仍禁 DCP）；开启前缀缓存的混合多组缓存协调器要求 `PCP = DCP = 1`；`main` 为 `kimi_linear`/`kimi_k31` 增分片索引器 | 启动抛 `NotImplementedError` 或 `AssertionError`；GLM-5.3-Flash 稀疏 MLA + KDA 三道门槛明细见[分册四](glm-5-3-flash-parallel-comm.md#高阶并行耦合边界sp细粒度-tppp-段间交接与-dcp-与-kvpp) |
 | **与 `KVPP` 互斥及短序列反效果** | `decode_context_parallel_size > 1` 与 `enable_kvpp` 严格互斥；短序列/小批次的补齐、交换与合并固定开销高于收益 | 同开 KVPP 启动直接抛 `ValueError`；短请求场景保持 `PCP = DCP = 1` |
 
 ## 对照源码

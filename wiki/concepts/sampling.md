@@ -15,6 +15,8 @@ legacyAnchors:
   双机-tp8-与-mtp-候选下采样在哪一步谁来做: 标准主干走读qwen3-8b-的-b-151936-单-token-采样
   停止判断和长度上限: 什么时候停下来
   有-mtp-候选时采样变成验证: 标准主干走读qwen3-8b-的-b-151936-单-token-采样
+  常见误解: 采样参数校验与运行期边界核对
+  生产边界与防坑速查表: 采样参数校验与运行期边界核对
 summary: >-
   模型给词表里每个词打完分，sampling（采样）按请求设置从中定下一个 token。本页沿用全廊统一的 6 词教学词表手算
   temperature、softmax、top-k、top-p 与设备端指数噪声抽取，走通标准主基线 Qwen3-8B（[B, 151936]）单 token
@@ -92,7 +94,7 @@ origin: gap
 
 ## Sampling 是什么：分数出来了，下一个 token 怎么定？
 
-**Sampling（采样）是单轮生成的最后一步：上一站 [`lm_head`](lm-head.md) 为词表里每个词打出一排分数（`logits`），采样按请求参数把这排分数变成一个确定的整数 `token` 编号。既可以直接选最高分（greedy，贪心），也可以把分数换成概率分布，在头部候选中按概率抽签。**
+**Sampling（采样）**是单轮生成的最后一步：上一站 [`lm_head`](lm-head.md) 为词表里每个词打出一排分数（`logits`），采样按请求参数把这排分数变成一个确定的整数 `token` 编号——既可以直接选最高分（`greedy`，贪心），也可以把分数换成概率分布，在头部候选中按概率抽签。
 
 在普通自回归生成里，请求先走 Prefill（预填充）读完提示词并把历史写进 `KV cache`，再逐轮 Decode（每次只输入上一轮新选出的 `1` 个编号，复用历史状态续算）。采样正好夹在两轮前向计算之间：本轮前向交出一排词表分数，采样定下新编号，这个编号一方面由[分词器](token.md#生成的编号怎样变回文字)还原成文字发给用户，另一方面若未触停就成为下一轮前向的新输入。
 
@@ -140,7 +142,7 @@ $$Z = e^3 + e^2 + e^1 + e^0 + e^{-1} + e^{-2} = 20.09 + 7.39 + 2.72 + 1 + 0.37 +
 
 ### ② temperature：先除，再 softmax
 
-**每个分数先除以温度 $T$ 再算 `softmax`，任意两词的概率比等于 $e^{\Delta z / T}$：$T$ 越小分布越尖，$T$ 越大尾部越厚，且绝不改变词的排名先后。** 下图上半部分对比了 `T = 0.5 / 1 / 2` 对这 6 个词的分布重塑，下半部分对照第 ④ 步的区间数轴抽签与加速卡真实执行的指数噪声法：
+**每个分数先除以温度 $T$ 再算 `softmax`，任意两词的概率比等于 $e^{\Delta z / T}$：$T$ 越小分布越尖，$T$ 越大尾部越厚，且绝不改变词的排名先后（因此贪心结果与温度无关）。** 下图上半部分对比了 `T = 0.5 / 1 / 2` 对这 6 个词的分布重塑，下半部分对照第 ④ 步的区间数轴抽签与加速卡真实执行的指数噪声法：
 
 ```wiki-diagram
 file: sampling-fig-temp-and-axis
@@ -155,7 +157,7 @@ file: sampling-fig-temp-and-axis
 | 我 | `-1` | `0.0003` | `0.012` | `0.056` |
 | 喜欢 | `-2` | `0.00004` | `0.004` | `0.034` |
 
-工程上真去除以极小数会触发浮点溢出，因此 vLLM 仅把 `T < 1e-5`（含 `T = 0`）归零走贪心不做除法，而对 `0 < T < 0.01` 自动抬升到 `0.01` 并打印告警。
+`SamplingParams` 先检查正温度。如果 `0 < T < 0.01`，它会发出告警，把温度提高到 `0.01`，避免除以极小数引起数值问题。随后才用调整后的 `T < 1e-5` 判断是否走贪心路径。因此，合法输入中只有 `T = 0` 会跳过温度缩放，并自动关闭 `top_k`、`top_p` 和 `min_p`。
 
 ### ③ top-k 和 top-p：只留排在前面的词
 
@@ -226,7 +228,7 @@ file: sampling-flow-qwen3
 3. **双路选词**：`T = 0` 直接 `argmax`；随机路径经 Top-k / Top-p 截断、Softmax 与指数噪声除法后 `argmax`，产出 `[B, 1]`。多卡 TP 共享同一起点全局随机流，各卡选出相同编号。
 4. **仅 `output_rank` 单卡回传与 CPU 判停**：多卡下仅 `output_rank`（TP 内主卡）把 `[B, 1]` 传回 `EngineCore`（省去多余跨进程通信 IPC），由 CPU 侧 `check_stop` 依据 `eos_token_id = 151645`、`stop_token_ids` 与 `max_tokens` 决定继续下轮 Decode 还是释放 KV 块收尾。
 
-> **架构扩展（多卡同步采样与投机解码验证）**：当服务开启 MTP（多 token 预测）等投机解码时，Decode 步每条请求不再只采 `1` 行，而是用多行分数依次验证草稿候选并在全通过时多采 `1` 枚。双机 TP8 下 `8` 卡各采一遍（同设 `--seed 1024`）留本地供 MTP 草拟、仅 `0` 号卡交回引擎及 `1+3` 验证账本已归档于 [GLM 词表进出与分段采样分册](glm-5-3-flash-mhc-and-moe.md#词表进出与分段采样154880-词表并行共享-lm_head-与-mtp-验证)（通用算法见[投机解码](speculative-decoding.md)）。
+> **架构扩展（多卡同步采样与投机解码验证）**：当服务开启 MTP（多 token 预测）等投机解码时，Decode 步每条请求不再只采 `1` 行，而是用多行分数依次验证草稿候选并在全通过时多采 `1` 枚。双机 TP8 下 `8` 卡各采一遍（同设 `--seed 1024`）留本地供 MTP 草拟、仅 `0` 号卡交回引擎及 `1+3` 验证明细已归档于 [GLM 词表进出与分段采样分册](glm-5-3-flash-mhc-and-moe.md#词表进出与分段采样154880-词表并行共享-lm_head-与-mtp-验证)（通用算法见[投机解码](speculative-decoding.md)）。
 
 第一幕「穿过模型」到此完整闭环——一条请求从文本切号、查表、逐层前向一直走到了选出新词并判停。接下来欢迎切入第二幕开门页[敲下回车之后](request-journey.md)，看清多用户并发请求如何在真实在线引擎里排队、借块与流式吐字。
 
@@ -239,22 +241,14 @@ file: sampling-flow-qwen3
 - **思考预算、Logprobs、Beam Search 与昇腾快慢路径**：见[思考预算](sampling-advanced.md#思考预算thinking_token_budget怎样推动模型从思考转向回答)、[Logprobs 专题](sampling-advanced.md#logprobs-四模式扁平容器与指定编号查询)、[V1 外置 Beam Search](sampling-advanced.md#v1-外置-beam-search多路径扩展与含提示词长度惩罚)与[昇腾 NPU 采样快慢路径](sampling-advanced.md#昇腾-npu-采样快慢路径剖析v0300)。
 - **生成式评分（`/generative_scoring`）**：见[Pooling 与非自回归](pooling-and-non-ar.md#生成式评分generative_scoring与-pooling-score-的边界及概率比较)。
 
-## 常见误解
-
-- **「`logits` 就是每个词的概率，`temperature` 改的是模型算出来的分数。」** 错。`logits` 是未归一化实数；`temperature` 只在采样时做除法且不改变排名次序，因此贪心结果与温度无关。
-- **「`top_p = 0.8` 是留下词表前 80% 的词。」** 错。$p$ 是按概率从高到低累加的门槛，跨过 $p$ 的那一项也留下，实际保留词数随分布尖锐度与温度动态变化。
-- **「`temperature = 0` 时 `top_k`、`top_p` 还在起作用。」** 错。`temperature < 1e-5` 时参数对象会自动把 `top_k / top_p / min_p` 重置为关闭并走贪心；而 `0 < T < 0.01` 则抬升到 `0.01` 仍走随机。
-- **「固定了请求 `seed`，线上结果就 100% 逐字复现。」** 不一定。`seed` 只固定随机数起点；不同批大小或跨卡归约引起的浮点尾差仍可能翻转最高分（见 [batch invariance](batch-invariance.md)）。
-- **「EOS 和停止字符串都在 NPU 上判断。」** 错。EOS、`stop_token_ids` 与 `max_tokens` 在 Host CPU 侧 `EngineCore` 判停；`stop` 字符串在前端进程反分词还原文字后判断。
-
-## 生产边界与防坑速查表
+## 采样参数校验与运行期边界核对
 
 线上配置采样参数、排查输出随机性漂移或跨版本升级 MRV2 采样管线时，最易踩中的五条边界如下：
 
 | 边界项 / 常见踩坑 | 触发条件与精确约束（`v0.30.0` 主基线） | 失败表现与工程处置 |
 | --- | --- | --- |
 | **模型 `generation_config.json` 静默覆盖中性默认** | `--generation-config` 默认 `auto`，自动读取模型六项采样参数覆盖 vLLM 中性默认 | 请求省略 `top_p / top_k` 时意外继承模型截断；需中性默认时启动加 `--generation-config vllm`，或请求侧显式传关闭值 |
-| **采样参数越界与 `0 < T < 0.01` 抬升** | `temperature` 须有限且在 `[0, 2]`、`top_p ∈ (0, 1]`、`top_k >= -1`、`min_p ∈ [0, 1]`、`0 <= min_tokens <= max_tokens` | 越界在入口直接抛 `VLLMValidationError` 拒绝；`0 < T < 0.01` 静默抬至 `0.01` 并打印告警（想贪心须精确传 `0`） |
+| **采样参数越界与 `0 < T < 0.01` 抬升** | `temperature` 须有限且在 `[0, 2]`、`top_p ∈ (0, 1]`、`top_k >= -1`、`min_p ∈ [0, 1]`、`0 <= min_tokens <= max_tokens` | 越界在入口直接抛 `VLLMValidationError` 拒绝；`0 < T < 0.01` 抬至 `0.01` 并打印告警（想贪心须精确传 `0`） |
 | **混合批次破坏贪心早退** | 仅当整批全部请求均为贪心（`all_greedy`）才走 `argmax` 快路 | 只要混入 `1` 条随机请求，整批须跑完 `top_k / top_p` 排序管线，拉高该步批处理采样耗时 |
 | **离线 Python 直接改属性不重跑校验** | 直接修改已有 `SamplingParams` 对象的 `.temperature` 等字段会绕过 `__post_init__` | 不会重置 `top_p / top_k` 或检查非法值；应基于 `llm.get_default_sampling_params()` 重新构造新对象 |
 | **全局 `--seed` 32 位上限与 MRV2 迁移** | 全局 `--seed` 交由 NumPy 旧接口初始化，须落在 `[0, 2^32 - 1]`；`v0.34.0+` 物理删除旧代 MRV1（Model Runner V1）的 `vllm_ascend/sample/sampler.py`，统一收口至新一代 MRV2（Model Runner V2，`vllm-ascend` 设备侧模型运行器） | 越界种子启动即失败；升级 `v0.34.0+` 须移除任何直接引用旧 MRV1 `sample/sampler.py` 的外部代码 |

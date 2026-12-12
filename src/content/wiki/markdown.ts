@@ -792,6 +792,254 @@ export function rehypeCollapsibleSourceSection() {
   };
 }
 
+function hasFootnoteProp(props: Record<string, unknown> | undefined, camel: string, kebab: string): boolean {
+  if (!props) return false;
+  return (
+    (props[camel] !== undefined && props[camel] !== false) ||
+    (props[kebab] !== undefined && props[kebab] !== false)
+  );
+}
+
+function stripFootnoteBackrefs(nodes: HastNode[]): HastNode[] {
+  const out: HastNode[] = [];
+  for (const child of nodes) {
+    if (
+      child.type === "element" &&
+      child.tagName === "a" &&
+      hasFootnoteProp(child.properties, "dataFootnoteBackref", "data-footnote-backref")
+    ) {
+      continue;
+    }
+    if (child.type === "element" && child.children) {
+      out.push({ ...child, children: stripFootnoteBackrefs(child.children) });
+    } else {
+      out.push(child);
+    }
+  }
+  while (out.length > 0) {
+    const last = out[out.length - 1]!;
+    if (last.type === "text" && typeof last.value === "string") {
+      const trimmed = last.value.replace(/\s+$/, "");
+      if (!trimmed) {
+        out.pop();
+        continue;
+      }
+      out[out.length - 1] = { ...last, value: trimmed };
+    }
+    break;
+  }
+  return out;
+}
+
+interface ExtractedFootnote {
+  readonly rawId: string;
+  readonly slug: string;
+  readonly children: HastNode[];
+}
+
+/**
+ * 将标准 GFM 脚注（`[^note]` + `[^note]: ...`）就近提升为宽屏页边批注（`.wiki-sidenote-row`），
+ * 窄屏与分屏态由容器查询自动收拢为段落下方可点开的行内轻书签抽屉，并移除文末孤立的 Footnotes `<section>`
+ * （避免在 `## 对照源码` 之后产生多余 `<h2>` 干扰大纲与门禁）。
+ */
+export function rehypeSidenotes() {
+  return (root: HastNode) => {
+    const kids = root.children;
+    if (!kids?.length) return;
+
+    const sectionIdx = kids.findIndex(
+      (c) =>
+        c.type === "element" &&
+        c.tagName === "section" &&
+        hasFootnoteProp(c.properties, "dataFootnotes", "data-footnotes"),
+    );
+    if (sectionIdx < 0) return;
+
+    const fnSection = kids[sectionIdx]!;
+    const ol = (fnSection.children ?? []).find((c) => c.type === "element" && c.tagName === "ol");
+    if (!ol?.children?.length) return;
+
+    const footnotes = new Map<string, ExtractedFootnote>();
+    for (const item of ol.children) {
+      if (item.type !== "element" || item.tagName !== "li") continue;
+      const rawId = typeof item.properties?.id === "string" ? item.properties.id : "";
+      if (!rawId) continue;
+      const slug = rawId.replace(/^user-content-fn-/, "") || rawId;
+      const cleanedBlocks = stripFootnoteBackrefs(item.children ?? []).filter((c) => !isWhitespaceText(c));
+      // 单段边注拆去外层 <p> 以保持紧凑排版；多段或含列表时完整保留内部块结构
+      const singlePara =
+        cleanedBlocks.length === 1 && cleanedBlocks[0]?.type === "element" && cleanedBlocks[0].tagName === "p"
+          ? (cleanedBlocks[0].children ?? [])
+          : cleanedBlocks;
+      footnotes.set(rawId, { rawId, slug, children: singlePara });
+    }
+    if (footnotes.size === 0) return;
+
+    const consumedIds = new Set<string>();
+
+    const rewriteInlineRefs = (
+      node: HastNode,
+      found: Array<{ fn: ExtractedFootnote; num: string; refId: string }>,
+    ): void => {
+      const children = node.children;
+      if (!children?.length) return;
+      for (let i = 0; i < children.length; i++) {
+        const child = children[i]!;
+        if (child.type === "element" && child.tagName === "sup") {
+          const anchor = (child.children ?? []).find(
+            (c) =>
+              c.type === "element" &&
+              c.tagName === "a" &&
+              hasFootnoteProp(c.properties, "dataFootnoteRef", "data-footnote-ref"),
+          );
+          const href = typeof anchor?.properties?.href === "string" ? anchor.properties.href : "";
+          const targetRawId = href.startsWith("#") ? decodeURIComponent(href.slice(1)) : "";
+          const fn = targetRawId ? footnotes.get(targetRawId) : undefined;
+          if (anchor && fn) {
+            const num = textOf(anchor).trim() || String(found.length + 1);
+            const refId =
+              typeof anchor.properties?.id === "string" ? anchor.properties.id : `fnref-${fn.slug}-${num}`;
+            const uniqueSlug = consumedIds.has(fn.rawId) ? `${fn.slug}-${num}` : fn.slug;
+            consumedIds.add(fn.rawId);
+            const resolvedFn: ExtractedFootnote = uniqueSlug === fn.slug ? fn : { ...fn, slug: uniqueSlug };
+            found.push({ fn: resolvedFn, num, refId });
+            children[i] = {
+              type: "element",
+              tagName: "sup",
+              properties: { className: ["wiki-sidenote-sup"] },
+              children: [
+                {
+                  type: "element",
+                  tagName: "button",
+                  properties: {
+                    type: "button",
+                    id: refId,
+                    className: ["wiki-sidenote-ref"],
+                    "data-sidenote-id": resolvedFn.slug,
+                    "data-sidenote-num": num,
+                    "aria-controls": `sidenote-${resolvedFn.slug}`,
+                    "aria-expanded": "false",
+                    "aria-label": `页边批注 ${num}`,
+                  },
+                  children: [{ type: "text", value: num }],
+                },
+              ],
+            };
+            continue;
+          }
+        }
+        if (child.type === "element") {
+          rewriteInlineRefs(child, found);
+        }
+      }
+    };
+
+    const nextRootChildren: HastNode[] = [];
+    let inSourceSection = false;
+    for (let i = 0; i < kids.length; i++) {
+      if (i === sectionIdx) continue;
+      const block = kids[i]!;
+      if (isH2WithLabel(block, SOURCE_CHECK_HEADING)) {
+        inSourceSection = true;
+      }
+      if (!inSourceSection && block.type === "element" && block.tagName !== "h1" && block.tagName !== "h2") {
+        const found: Array<{ fn: ExtractedFootnote; num: string; refId: string }> = [];
+        rewriteInlineRefs(block, found);
+        if (found.length > 0) {
+          const noteCards: HastNode[] = found.map(({ fn, num }) => ({
+            type: "element",
+            tagName: "div",
+            properties: {
+              id: `sidenote-${fn.slug}`,
+              className: ["wiki-sidenote"],
+              "data-sidenote-id": fn.slug,
+              "data-sidenote-num": num,
+              "data-testid": `wiki-sidenote-${fn.slug}`,
+              role: "note",
+            },
+            children: [
+              ...(fn.rawId !== `sidenote-${fn.slug}`
+                ? [
+                    {
+                      type: "element" as const,
+                      tagName: "span",
+                      properties: {
+                        id: fn.rawId,
+                        className: ["wiki-legacy-anchor"],
+                        ariaHidden: "true",
+                      },
+                      children: [],
+                    },
+                  ]
+                : []),
+              {
+                type: "element",
+                tagName: "span",
+                properties: {
+                  className: ["wiki-sidenote-num"],
+                  "aria-hidden": "true",
+                },
+                children: [{ type: "text", value: num }],
+              },
+              {
+                type: "element",
+                tagName: "div",
+                properties: { className: ["wiki-sidenote-body"] },
+                children: fn.children,
+              },
+            ],
+          }));
+
+          nextRootChildren.push({
+            type: "element",
+            tagName: "div",
+            properties: {
+              className: ["wiki-sidenote-row"],
+              "data-testid": "wiki-sidenote-row",
+            },
+            children: [
+              {
+                type: "element",
+                tagName: "div",
+                properties: { className: ["wiki-sidenote-main"] },
+                children: [block],
+              },
+              {
+                type: "element",
+                tagName: "aside",
+                properties: {
+                  className: ["wiki-sidenote-rail"],
+                  "aria-label": "页边批注",
+                },
+                children: noteCards,
+              },
+            ],
+          });
+          continue;
+        }
+      }
+      nextRootChildren.push(block);
+    }
+
+    // 若「## 对照源码」内仍有未提升的传统脚注，仅保留未消费项；全部提升完毕则彻底移除尾部 Footnotes 节
+    const unconsumedItems = (ol.children ?? []).filter((item) => {
+      if (item.type !== "element" || item.tagName !== "li") return false;
+      const rawId = typeof item.properties?.id === "string" ? item.properties.id : "";
+      return Boolean(rawId && !consumedIds.has(rawId));
+    });
+    if (unconsumedItems.length > 0) {
+      nextRootChildren.push({
+        ...fnSection,
+        children: (fnSection.children ?? []).map((c) =>
+          c.type === "element" && c.tagName === "ol" ? { ...c, children: unconsumedItems } : c,
+        ),
+      });
+    }
+
+    root.children = nextRootChildren;
+  };
+}
+
 export const WIKI_REHYPE_PLUGINS: Options["rehypePlugins"] = [
   rehypeKatex,
   rehypeStandaloneMath,
@@ -799,6 +1047,7 @@ export const WIKI_REHYPE_PLUGINS: Options["rehypePlugins"] = [
   rehypeTableLabels,
   rehypeTextGrid,
   rehypeMythCards,
+  rehypeSidenotes,
   rehypeCollapsibleSourceSection,
 ];
 

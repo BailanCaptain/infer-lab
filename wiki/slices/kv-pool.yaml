@@ -11,7 +11,7 @@ summary: >-
 matrix:
   - aspect: "AscendStoreConnector 模块拆分与写回栅栏"
     cells:
-      releases/v0.30.0: "单目录 `ascend_store/` 承载整块与逐层路径；键格式去掉 `pcp` 为 `@dcp:<n>@…`；非逐层 `wait_for_save` 经 `_previous_save_batch` 延后至下一步开头等待，并由 `handle_preemptions` 按释放请求精确等待 [C1]"
+      releases/v0.30.0: "单目录 `ascend_store/` 承载整块与逐层路径，键格式去掉 `pcp` 为 `@dcp:<n>@…`。非逐层 `wait_for_save` 记录事件后提交后台写回，`handle_preemptions` 按 `released_req_ids` 等待 [C1]"
       releases/v0.32.0rc: "逐层逻辑独立拆入 `ascend_store/layerwise/` 与 `lookup_key.py`；为防下一分块提前复用 SWA 槽位，非逐层 `wait_for_save` 恢复同步 `request_queue.join()`；新增查询稀疏注意力（QSA）池化、SWA 块号同步与延迟释放修复 [C2][C3]"
       releases/v0.34.0: "逐层传输重构为 `layerwise/planes/` 数据面策略（`block_key.py` / `gva.py` / `cache_planner.py`），新增 `hisparse/` 稀疏池化，统一 Decode 写回与按角色查询并支持细粒度前缀匹配恢复 [C5][C6]"
       main: "同 `v0.34.0`"
@@ -29,11 +29,11 @@ matrix:
       main: "将 `mooncake/store/` 整体拆迁为独立同级包 `v1/mooncake_store/`，并支持复用 PD `TransferEngine` [C8]"
 notes: |
   ### 升级关注点
-  - 从 `v0.30.0` 升级至 `v0.32.0rc+` 后，非逐层 `wait_for_save` 恢复同步 `request_queue.join()`，写回等待从下一步开头回到本步末尾，会改变单步 profiling 耗时归属但消除 SWA 槽位竞态。
+  - 从 `v0.30.0` 升级至 `v0.32.0rc+` 后，非逐层 `wait_for_save` 在本步末尾调用 `request_queue.join()`，等待写回队列排空，防止下一分块提前复用 SWA 槽位。比较两个版本的耗时时应计入这段等待。
   - 从 `v0.34.0` 升级至 `main` 时，若脚本直接导入上游 `vllm.distributed.kv_transfer.kv_connector.v1.mooncake.store`，须同步更新为 `mooncake_store`。
   - 历史双机 16 卡 `GLM-5.3-Flash` 只开 KV Pool 段长落到 `133,120` 失效、同开前缀缓存落到 `640` 及 8 卡潜向量单份存档的完整推演，独立归档于 [GLM-5.3-Flash 分册五](glm-5-3-flash-pd-and-offload.md#跨实例共享缓存池kv-pool-分卡存档与-ucm-混合状态演进)。
 sources:
-  - "vllm-ascend@c09d3e20:vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/pool_worker.py#L3281-L3310"
+  - "vllm-ascend@c09d3e20:vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/pool_worker.py#L3263-L3310"
   - "vllm-ascend@8b228fa5:vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/layerwise/pool_worker.py#L100-L145"
   - "vllm-ascend@8b228fa5:vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/pool_worker.py#L1163-L1195"
   - "vllm@ced6857a:vllm/distributed/kv_transfer/kv_connector/v1/mooncake/store/connector.py#L125-L190"

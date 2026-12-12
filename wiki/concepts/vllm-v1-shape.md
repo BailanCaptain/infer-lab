@@ -3,6 +3,8 @@ id: vllm-v1-shape
 title: vLLM V1 的形状：请求、调度计划和执行结果怎样在组件之间循环
 type: concept
 legacyAnchors:
+  常见误解: 一次调度要把多少数据送到卡上
+  生产边界与防坑速查表: 哪些启动设置会改变执行方式
   放到-glm-双机r1-的一个-token-绕一圈: 跨节点专家并行时请求怎样绕完一步
 summary: >-
   vLLM V1 把在线推理服务拆成前端、EngineCore、Worker 三类角色：前端管文本与分词，EngineCore 每步排定调度计划并更新进度，Executor
@@ -58,6 +60,7 @@ sources:
   - 'vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L1450-L1488'
   - 'vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L3797-L3818'
   - 'raw:sha256-ab2bbd77ec992e0d762bbf590be554959f66a50bb412382e5dc353b4c83f4ab2.md#L1-L2283'
+  - 'vllm@ced6857a:vllm/v1/core/sched/scheduler.py#L1320-L1355'
 relations:
   - to: request-overview
     kind: builds-on
@@ -89,13 +92,13 @@ rawSources:
 
 ## vLLM 怎样把一条请求变成一步一步的计算？
 
-**vLLM V1（vLLM 当前主线引擎架构）把在线推理服务拆成三类角色，围成一个不断推进的循环。** **前端**（API Server，对外提供网络接口的服务入口）把用户文字切成词元编号（[token](token.md)），再把模型吐出的编号拼回文字；**EngineCore**（引擎核心）记着每条请求算到了哪里，每一步排出一份**调度计划**；**Worker**（每张加速卡对应的执行单元）按计划在卡上跑神经网络计算（**前向**）并选出下一个词元（**采样**），再把**执行结果**交回 EngineCore 更新进度。
+从发出问题到读到第一个字，请求会经过三个角色。 **前端**（API Server，对外提供网络接口的服务入口）把用户文字切成词元编号（[token](token.md)），再把模型吐出的编号拼回文字；**EngineCore**（引擎核心）记着每条请求算到了哪里，每一步排出一份**调度计划**；**Worker**（每张加速卡对应的执行单元）按计划在卡上跑神经网络计算（**前向**）并选出下一个词元（**采样**），再把**执行结果**交回 EngineCore 更新进度。
 
 这个循环每转一圈叫**一步**（step）：先排一次计划，再跑完计划里的卡上计算。已完成提示词处理的生成请求，在本步被排上且完成采样时会产出新 token；仍在排队、被抢占，或长提示词本步还没算完的请求，这一圈不会向前端吐出新词。
 
 把三类角色拆开后，前端收发网络请求、EngineCore 排下一步计划与卡上算子执行可以同时推进。代价是分到不同进程后，交接内容都要打包成消息走队列传递，并在两边各自维护请求进度。哪些角色会独立成进程，见[引擎进程](engine-processes.md)。
 
-下面这张立体拆解图画的是典型的多进程（`mp`）部署分工：左侧 API Server 管文本与分词，中央 EngineCore 维护调度账本，右侧 NPU（昇腾神经网络处理器）Worker 就地读写常驻 HBM（卡上高带宽显存）的权重与 [KV cache](kv-cache.md)（历史键值缓存）。单卡默认拓扑（`uni`）则会把 Worker 直接放进 EngineCore 同一进程内：
+下面这张立体拆解图画的是典型的多进程（`mp`）部署分工：左侧 API Server 管文本与分词，中央 EngineCore 维护请求进度和块号，右侧 NPU（昇腾神经网络处理器）Worker 就地读写常驻 HBM（卡上高带宽显存）的权重与 [KV cache](kv-cache.md)（历史键值缓存）。单卡默认拓扑（`uni`）则会把 Worker 直接放进 EngineCore 同一进程内：
 
 ```wiki-diagram
 file: vllm-v1-plate-cutaway
@@ -107,11 +110,11 @@ file: vllm-v1-plate-cutaway
 - **Scheduler**（调度器）：住在 EngineCore 里，每步拍板「本步算哪些请求、每条算几个 token、新借哪些 KV cache 块」。KV cache 保存着前面位置算出的历史键值，供后续注意力层读取；真实张量按固定大小的块留在卡上，Scheduler 手里只记整数块号。
 - **Executor**（执行器）：也住在 EngineCore 里，只负责传话——把同一份调度计划发给它管理的每个 Worker，再把执行结果收回来，本身不参与排程。
 - **Worker**：每张卡对应一个。它内部的 Model Runner（模型运行器，`v0.30.0` 昇腾主基线默认实现为 `NPUModelRunner`）负责把轻量的调度计划翻译成卡上输入张量，驱动模型前向并采样出新 token。权重和 KV cache 张量都留在卡上，只有 Worker 直接触碰。
-- **按结果更新进度**：仍由 Scheduler 完成，把新采出的 token 追加到各请求账本上，判断哪些请求到达停止条件，随后开启下一步排程。
+- **按结果更新进度**：仍由 Scheduler 完成，把新采出的 token 追加到对应请求的序列末尾，判断哪些请求到达停止条件，随后开启下一步排程。
 
 图里右侧只画出了一张卡上的 Worker 剖面；多卡并行时，同一执行组内的所有 Worker 都会收到同一份调度计划。
 
-由此可见，同一条请求在三处呈现不同形态：**前端管文本与流式收发，EngineCore 管调度账本，Worker 管卡上张量计算。** 在本页的纯文本主干例子里，EngineCore 只记 token 编号、已算位置数与块号，由 Worker 展开成输入张量。遇到多模态或向量任务时，跨进程消息也会按需携带张量：下行请求可附带预计算嵌入或多模态媒体特征（按哈希复用编码结果的机制见[多模态视觉编码与特征缓存](multimodal-encoder-cache.md)），上行结果也可返回池化（pooling，把整段序列压成单个表示向量）张量。读源码时，分辨模块归属最稳的办法就是看它在「排请求进度」还是在「跑卡上计算」。
+由此可见，同一条请求在三处呈现不同形态：**前端管文本与流式收发，EngineCore 管请求进度和块分配，Worker 管卡上张量计算。** 在本页的纯文本主干例子里，EngineCore 只记 token 编号、已算位置数与块号，由 Worker 展开成输入张量。遇到多模态或向量任务时，跨进程消息也会按需携带张量：下行请求可附带预计算嵌入或多模态媒体特征（按哈希复用编码结果的机制见[多模态视觉编码与特征缓存](multimodal-encoder-cache.md)），上行结果也可返回池化（pooling，把整段序列压成单个表示向量）张量。读源码时，分辨模块归属最稳的办法就是看它在「排请求进度」还是在「跑卡上计算」。
 
 ## 为什么拆成三种角色？代价在哪？
 
@@ -121,7 +124,7 @@ file: vllm-v1-plate-cutaway
 - **EngineCore** 要在极短时间内排出下一步计划，最怕被重活卡住主线程；
 - **Worker** 绝大部分时间都在驱动并等待加速卡完成矩阵运算。
 
-拆开之后，三者流水线交叠，更重要的是**重张量留卡不动，跨边界只传轻账本**。以 `v0.30.0` 主基线下的 **Qwen3-8B** 为例：按模型结构复算，BF16（16 位脑浮点）权重理论体积约 `15.3 GiB`（`15.256 GiB`），Atlas 800T A2（910B3）单卡实测权重占用为 `15.29 GiB`（见[910B3 实测](../sources/ascend-910b3-measured-baseline.md#算子微观剖析与全拓扑端到端账本)）。单卡 `TP=1`（张量并行度为 1，即不切分单层权重）启动后，权重与 KV 池常驻 NPU HBM；每步跨边界下发的调度计划只有请求 ID、token 编号、采样参数、本步 token 计数与新借块号，体积只有几百字节到几千字节。
+拆开之后，三者流水线交叠，更重要的是**权重和缓存留在卡上，进程间传递调度计划和结果**。以 `v0.30.0` 主基线下的 **Qwen3-8B** 为例：按模型结构复算，BF16（16 位脑浮点）权重理论体积约 `15.3 GiB`（`15.256 GiB`），Atlas 800T A2（910B3）单卡实测权重占用为 `15.29 GiB`（见[910B3 实测](../sources/ascend-910b3-measured-baseline.md#算子微观剖析与全拓扑端到端账本)）。单卡 `TP=1`（张量并行度为 1，即不切分单层权重）启动后，权重与 KV 池常驻 NPU HBM；每步跨边界下发的调度计划只有请求 ID、token 编号、采样参数、本步 token 计数与新借块号，体积只有几百字节到几千字节。
 
 拆分的代价集中在三处：
 
@@ -156,11 +159,11 @@ file: vllm-v1-shape-loop
 3. **⑥ 按结果更新。** Scheduler 把新 token 追加到各请求上并检查停止条件；结束的请求把块号还回池子，编号记进结束名单。
 4. **⑦ 送回前端。** 新 token 编号经 EngineCore 的后台线程发回前端。
 
-为什么拆成两次调用、两次之间 EngineCore 顺手做什么，见[一步之内：EngineCore 给 worker 发两次调用](request-call-chain.md#一步之内enginecore-给-worker-发两次调用)。开启异步调度时，EngineCore 不等本步结果就先排下一步，把相邻两圈叠在一起；循环分支与占位记账分别见[异步调度](async-scheduling.md)与 [EngineCore](vllm-engine-core.md)。
+为什么拆成两次调用、两次之间 EngineCore 顺手做什么，见[一步之内：EngineCore 给 worker 发两次调用](request-call-chain.md#一步之内enginecore-给-worker-发两次调用)。开启异步调度时，EngineCore 不等本步结果就先排下一步，把相邻两圈叠在一起；循环分支与占位记录分别见[异步调度](async-scheduling.md)与 [EngineCore](vllm-engine-core.md)。
 
 ## 两道边界上，每一圈交接什么？
 
-把三类角色的跨线载荷与三种执行拓扑放在一起看，整个 V1 架构就是「重权重与 KV 张量留卡不动，轻账本与差量编号跨线流转」：
+把三类角色的跨线载荷与三种执行拓扑放在一起看，整个 V1 架构就是「重权重与 KV 张量留卡不动，进程间传递调度计划与增量编号」：
 
 ```wiki-diagram
 file: vllm-v1-shape-fig-separation
@@ -170,7 +173,7 @@ file: vllm-v1-shape-fig-separation
 | --- | --- | --- | --- |
 | **边界 1 下行**（前端 → EngineCore） | `EngineCoreRequest` | 请求 ID、提示词 token 编号、采样参数、可选指定 DP（数据并行，多组引擎各自接客）组 | 多数不指定 DP 组，由前端按负载打分选组（见 [Data parallel](data-parallel.md)）；**两边都不传文字** |
 | **边界 1 上行**（EngineCore → 前端） | `EngineCoreOutputs` | 每条请求本步的新 token 编号，结束时附结束原因 | 分词、增量反分词与跨 token 停止串匹配只在前端做；EngineCore 另载分词器仅用于编译结构化输出（按语法约束采样）的语法掩码表 |
-| **边界 2 下行**（EngineCore → Worker） | `SchedulerOutput` | 首步 `scheduled_new_reqs` 带提示词、采样参数与初始块号；续步 `scheduled_cached_reqs` 只带新借块号、已算进度、`resumed_req_ids` 与 `num_output_tokens`；另附 `finished_req_ids`、本步 token 计数与投机草稿 `scheduled_spec_decode_tokens` | 此线同时是**责任边界**：过线时只定「算哪些 token、写哪些块」，卡上排布与通信归 Worker（`vllm-ascend` 主要接在线下，见[五个扩展点](vllm-ascend-overview.md#两边各管什么五个扩展点)） |
+| **边界 2 下行**（EngineCore → Worker） | `SchedulerOutput` | 首步 `scheduled_new_reqs` 带提示词、采样参数与初始块号；连续运行时 `scheduled_cached_reqs` 传新增块号、已算进度与 `num_output_tokens`，恢复请求另按执行器版本处理；另附 `finished_req_ids`、本步 token 计数与投机草稿 `scheduled_spec_decode_tokens` | 此线同时是**责任边界**：过线时只定「算哪些 token、写哪些块」，卡上排布与通信归 Worker（`vllm-ascend` 主要接在线下，见[五个扩展点](vllm-ascend-overview.md#两边各管什么五个扩展点)） |
 | **边界 2 上行**（Worker → EngineCore） | `ModelRunnerOutput` | 本步请求列表、批次行映射、每条请求新采样出的 token 编号 | 投机解码下每条请求单步可交回多个 token；未启用 KV / EC 汇总器时，常规单组仅由 `output_rank`（`TP0`）交回 |
 
 **夹在中间的 Executor 只传话，不排调度。** 它按方法名驱动 Worker 完成起设备、加载模型、报规格、查显存、建缓存、预热、前向、采样与取回草稿 token 等调用。正常生成一步主要发前向与采样两次调用（同步投机另增取回草稿，空步与池化走各自返回分支）。普通 Ascend 配置下默认三选一（完整规则见[executor 决定 Worker 是不是独立进程](engine-processes.md#executor-决定-worker-是不是独立进程)）：
@@ -183,7 +186,7 @@ file: vllm-v1-shape-fig-separation
 
 ## 哪些东西启动时建好，哪些每一圈都在变？
 
-纯文本每步之所以只传轻账本，是因为重资源在接请求前已全部就位。启动分四步收敛：先建 Executor 拉起 Worker 装本卡权重 → 收集每层缓存规格与试跑后剩余显存 → 在当前 EngineCore 收齐各 Worker 配置后取全局最小块数 `min(num_blocks)`，一次切出 KV 张量池并预热录图 → 最后才建 Scheduler 接管块号池。逐站细节见 [NPUWorker 启动](npu-worker-lifecycle.md)。
+纯文本每步之所以只需传递增量信息，是因为重资源在接请求前已全部就位。启动分四步收敛：先建 Executor 拉起 Worker 装本卡权重 → 收集每层缓存规格与试跑后剩余显存 → 在当前 EngineCore 收齐各 Worker 配置后取全局最小块数 `min(num_blocks)`，一次切出 KV 张量池并预热录图 → 最后才建 Scheduler 接管块号池。逐站细节见 [NPUWorker 启动](npu-worker-lifecycle.md)。
 
 缓存规格由模型各注意力层自己上报。在标准 **Qwen3-8B** 中，36 层同属 GQA（分组查询注意力，多个查询头共享一组键值头），报出统一块长与键值宽度，每层各自持有本层 KV 张量；遇到含滑窗注意力或线性递推状态的混合模型时，不同层族也可上报多套规格。服务就绪后，每圈只改请求进度、批次输入与历史状态；请求结束只归还块号，权重常驻复用。因此 KV cache 天然横跨两边——EngineCore 管整数块号，Worker 靠 [block table](block-table.md)（块表）把位置换算为卡上槽位。
 
@@ -218,16 +221,13 @@ file: vllm-v1-shape-fig-separation
 
 如果需要对照历史双机 16 卡异构混合模型 **GLM-5.3-Flash**（`TP8 / DP2 / EP16`、20 个角色进程、5 缓存组与 3 步 MTP 多词预测验证）的完整逐站数字，请直接阅读独立案例分册：[GLM-5.3-Flash 昇腾运行器与两步步进实录](glm-5-3-flash-ascend-runtime.md#输入打包npumodelrunner-两步步进与逐层算子映射)与[双机部署前提](glm-5-3-flash-two-node.md#部署前提)。
 
-## 常见误解
+## 一次调度要把多少数据送到卡上
 
-- **「调度器直接操作模型张量。」** 不会。模型权重和 KV cache 张量全由 Worker 管理；调度器只管请求计数与整数块号。单进程执行器只是把 Worker 放在 EngineCore 同进程内，并不改变职责分工。
-- **「Executor 在做调度。」** 不做。调度在 Scheduler 里、在 Executor 被调用前就已完成；Executor 只负责广播计划与回收结果。
-- **「三类进程靠多线程一起跑。」** 不是。前端用事件循环（`asyncio`）挂海量连接，跨进程走消息；EngineCore 主线程是普通忙循环，另配收发后台线程；同名的「异步调度」则是循环不等上步结果就提前排下一步。
-- **「同一执行组的多个 Worker 各算一部分 token。」** 不是。同一 DP 组内的多个 Worker 收到同一份计划、拼出相同的输入批次；真正切开干活在每层算子内部（TP 切注意力头与权重矩阵，EP 切专家子网）。
-- **「每一步都把请求全部历史重发给 Worker。」** 不会。普通文本请求只在首次调度发完整资料，续步只发差量；历史 KV cache 一直留在卡上。
-- **「一台机器就是一份完整模型。」** 开启跨机 EP 后，路由专家分散在跨机全部卡上，一台机器只是一个 DP 执行组，全部机器合起来才是完整模型。
+普通文本请求首次调度时会发送完整资料，连续调度时只需发送增量。抢占后恢复是例外。第一代执行器（MRV1）通过 `scheduled_cached_reqs` 的 `resumed_req_ids` 标记恢复，上一步未调度时还补发完整 token ID。第二代执行器（MRV2）把恢复请求并入 `scheduled_new_reqs`。Scheduler 在 Executor 被调用之前就已排好计划，后者负责广播和收回结果。同一执行组的 Worker 按同一份计划准备输入，再在层内分工。模型权重和历史 KV 一直由 Worker 管理，单进程执行器下也遵循这一分工。
 
-## 生产边界与防坑速查表
+前端用 `asyncio` 事件循环处理连接，EngineCore 在主循环外还有后台收发线程。异步调度描述的是相邻步之间的重叠，不能据此推断所有进程都采用相同的并发方式。跨机 EP 下，单台机器还可能只持有部分路由专家。
+
+## 哪些启动设置会改变执行方式
 
 | 边界项 / 常见踩坑 | 触发条件与精确约束（`v0.30.0` 主基线） | 失败表现与工程处置 |
 | --- | --- | --- |

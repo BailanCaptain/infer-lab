@@ -5,6 +5,9 @@ type: feature
 legacyAnchors:
   放到-glm-双机一个-token-会遇到什么: 硬件与拓扑适用范围atlas-a3-超节点网络-vs-atlas-a2-与昇腾-950
   复杂异构实战对照glm-双机部署下的表现与边界: 硬件与拓扑适用范围atlas-a3-超节点网络-vs-atlas-a2-与昇腾-950
+  哪些理解最容易带偏: 数据怎样进入对应的队列
+  常见误解: 数据怎样进入对应的队列
+  生产边界与防坑速查表: 端点与交换机配套核对与回滚边界
 summary: >-
   AI QoS 在受支持的 Atlas A3 网络上按搬运引擎（AIV / SDMA / PCIEDMA）给流量打源标签、映射虚拟通道并设置严格优先级，在共享出口拥塞时让关键通信先走；同时讲清端点与交换机两步配套、恢复边界及运维红线。
 aliases:
@@ -59,7 +62,7 @@ relations:
     note: AI QoS 仅面向 Atlas A3 拓扑与超节点交换机，需先分清板卡、逻辑设备与机内高速互联
   - to: device-memory
     kind: builds-on
-    note: 主机侧 KV 卸载搬运与设备间通信共用出口，先区分主机内存与设备显存两本账
+    note: 主机侧 KV 卸载搬运与设备间通信共用出口，先区分主机内存与设备显存两类容量池
   - to: kv-cache-cpu-offload
     kind: builds-on
     note: 主机侧 KV 换出与预取正是共享链路上与关键计算通信争用出口的后台流量来源
@@ -76,9 +79,9 @@ origin: direct
 
 ## 计算在等通信，后台搬运却占着链路，怎么办？
 
-**AI QoS（Quality of Service，服务质量）给共享网络上的不同流量安排服务先后，让计算急需的通信在拥塞时优先通过。** 它先把不同硬件搬运通道的流量放进不同的 **Virtual Lane（VL，虚拟通道）**做隔离，再由交换机决定先服务哪个通道。
+多卡推理开启主机侧 **KV cache（键值缓存）** 换出与预取后，后台把下一层历史状态提前搬回卡上的流量，会与当前层计算急需的集合通信挤在同一条共享出口上。**AI QoS**（Quality of Service，服务质量）先把不同硬件搬运通道的流量放进不同的 **Virtual Lane（VL，虚拟通道）** 做队列隔离，再由交换机决定拥塞时先服务哪个通道。
 
-下图里，卡间关键通信正送来当前层计算急需的归约结果；另一股流量在后台预取 **KV cache（键值缓存）**，把下一层才用到的历史状态提前搬到卡上。假设前者优先级高、后者低，出口刚空闲且四份数据都尚未发出：
+下图里，卡间关键通信正送来当前层计算急需的归约结果；另一股流量在后台预取 KV cache，把下一层才用到的历史状态提前搬到卡上。假设前者优先级高、后者低，出口刚空闲且四份数据都尚未发出：
 
 ```wiki-diagram
 file: ai-qos-intuition
@@ -136,13 +139,13 @@ file: ai-qos-fig-vl-priority-lanes
 
 1. **端点打标签（Host 侧驱动写固定源标签）**：按硬件通道写入源 QoS 标签——`AIV` 写标签 `4`，`PCIEDMA` 写标签 `5`，`SDMA` 写标签 `6`。
 2. **交换机合路到目标 VL**：同一通道按底层访存缓存属性拆出的 `cacheable`（初始 VL `0`）与 `noncacheable`（初始 VL `1`——注意这是硬件访存缓存属性名，并非指有无 KV cache）两路流量，经交换机映射规则（`hccs qos remap` / `hccs vl remap`）共同汇入该通道唯一的目标 VL：`AIV` 到 **VL `2`**，`PCIEDMA` 到 **VL `3`**，`SDMA` 到 **VL `4`**。
-3. **设置严格优先级（SP）**：参数 `low / middle / high` 只改变目标 VL 的优先级数值 **`1 / 2 / 3`**（`hccs sp`）。默认配置为 `AIV = high`（`3`）、`PCIEDMA = high`（`3`）、`SDMA = low`（`1`）。两队都有数据时，交换机先服务优先级更高的目标 VL。**源标签号、目标 VL 编号与优先级数值是三个独立字段，互不替代。**
+3. **设置严格优先级（SP）**：参数 `low / middle / high` 只改变目标 VL 的优先级数值 **`1 / 2 / 3`**（`hccs sp`）。默认 `--mode auto` 与 `manual` 均只读取预设等级表一次性生成配置（默认 `AIV = high`［`3`］、`PCIEDMA = high`［`3`］、`SDMA = low`［`1`］），源码中没有在线观测负载的调参循环或运行期分支；若把三类流量全部设为 `high`，同一有限带宽出口便失去先后区分。两队都有数据时，交换机先服务优先级更高的目标 VL。**源标签号、目标 VL 编号与优先级数值是三个独立字段，互不替代**（VL 编号只是通道 ID，VL `2` 并不因编号小于 VL `3` 而天然优先）。
 
 **两步配套与跨机 RoCE 分工边界**：
 
-- **端点与交换机必须成对生效**：脚本 `python -m tools.ai_qos` 只写本机 NPU 端点并把交换机命令打印在屏幕上；必须由管理员登录 **UB Switch（统一总线交换机）**执行并 `commit` 后，队列隔离与优先级才真正生效（执行分工见 [CANN/HCCL 的配置说明](cann-hccl.md#怎么开)）。
+- **端点与交换机必须成对生效，且生命周期独立于推理进程**：脚本 `python -m tools.ai_qos` 只写本机 NPU 端点驱动并把交换机命令打印在屏幕上，必须由管理员登录 **UB Switch（统一总线交换机）**执行并 `commit` 后，队列隔离与优先级才真正生效（执行分工见 [CANN/HCCL 的配置说明](cann-hccl.md#怎么开)）。配置持久化在设备驱动与交换机侧，推理进程退出不会自动关闭 QoS；恢复基线必须走端点 `unset` 与交换机 `undo` 两步。
 - **整条 `SDMA` 通道统一分级**：`v0.30.0` 的 `--SDMA` 参数同时覆盖经 SDMA 走的设备间通信与主机 KV 换出/预取（全部汇入目标 VL `4`），不再按 D2D / H2D 方向拆成两档。
-- **区别于跨机 RoCE 环境变量**：跨机以太网 RDMA 的流量类别与服务等级（`HCCL_RDMA_TC / HCCL_RDMA_SL`）、`AIV` 通信展开及建链/执行双超时（`HCCL_CONNECT_TIMEOUT / HCCL_EXEC_TIMEOUT`），归 [HCCL 运行期调优](ascend-runtime-and-tuning.md#hccl-关键运行期调优aiv-直驱-roce链路-qos-与双超时机制)管理，与本页 A3 UB 交换机 QoS 分属不同链路层。
+- **区别于跨机 RoCE 环境变量与 PD 分离 `qos_priority`**：跨机以太网 RDMA 的流量类别与服务等级（`HCCL_RDMA_TC / HCCL_RDMA_SL`）、`AIV` 通信展开及建链/执行双超时（`HCCL_CONNECT_TIMEOUT / HCCL_EXEC_TIMEOUT`），归 [HCCL 运行期调优](ascend-runtime-and-tuning.md#hccl-关键运行期调优aiv-直驱-roce链路-qos-与双超时机制)管理；引擎内跨机 KV 传输的 `qos_priority` 则属于 [PD 分离](pd-disaggregation.md) 另一配置入口，均与本页 A3 UB 交换机 QoS 的 `high / middle / low`、VL 编号和端点源标签分属不同链路层、不可相互换算。
 
 ## 硬件与拓扑适用范围：Atlas A3 超节点网络 vs Atlas A2 与昇腾 950
 
@@ -152,15 +155,7 @@ file: ai-qos-fig-vl-priority-lanes
 - **在 Atlas A2 部署上**：Atlas A2 采用机内 HCCS 与跨机 RoCE，不在本页 A3 UB 交换机 QoS 配方的支持范围内（如历史双机 A2 GLM 案例即未调用该工具，详见[昇腾平台与运行器分册](glm-5-3-flash-ascend-runtime.md)）。
 - **向昇腾 950 迁移时**：昇腾 950 的硬件调度、CCU 通信卸载与 `UB 2.0` 互联机制见[950 调度与互联](ascend-950-execution-interconnect.md)；本页核实的 A3 **DSMI**（Device System Management Interface，昇腾设备系统管理接口）工具与交换机命令不能直接当作 950 已验证配方，迁移须按目标产品文档重新核对。
 
-## 哪些理解最容易带偏？
-
-- **「`--mode auto` 会持续观察负载，自动找到最佳优先级。」** 错。工具读取预设等级表一次性生成配置，源码里既没有在线调参循环，也没有按 `auto / manual` 切换计算分支。
-- **「所有流量都设 `high`，所有请求都会更快。」** 错。同一物理出口带宽有限，全部设为同一等级就彻底失去了区分先后的意义。
-- **「VL `2` 比 VL `3` 优先，因为编号小。」** 错。VL 编号只是通道 ID，真正决定先后的是交换机严格优先级字段（`1 / 2 / 3`），必须连同映射表一起读。
-- **「推理进程退出，QoS 就一起关闭。」** 错。配置写在设备驱动与交换机侧，不与单次推理进程生命周期绑定；恢复必须走端点 `unset` 与交换机 `undo` 两步。
-- **「所有叫 QoS 的参数都能相互换算。」** 错。跨机 KV 传输的 `qos_priority` 属于另一入口（见 [PD 分离](pd-disaggregation.md)）；这里的 `high / middle / low`、VL 编号和端点源标签分属不同字段。
-
-## 生产边界与防坑速查表
+## 端点与交换机配套核对与回滚边界
 
 | 场景 / 高频踩坑 | 真实根因与边界条件（`v0.30.0` 主基线） | 核验与应对动作 |
 |---|---|---|

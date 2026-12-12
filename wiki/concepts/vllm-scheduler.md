@@ -3,6 +3,9 @@ id: vllm-scheduler
 title: Scheduler：每一步给哪些请求算几个 token
 type: concept
 legacyAnchors:
+  调度器怎样排一步还差几个--截断--借块--记账: 从请求进度到本步的块分配
+  常见误解: 请求还在排队为什么预算没用完
+  生产边界与防坑速查表: 调度受限时先检查哪个参数
   放到-glm-双机一个-dp-组里的-r1: 混合缓存与投机占位怎样消耗一步预算
   多条请求时已有请求都在-decode余量怎样给新提示词: 混合缓存与投机占位怎样消耗一步预算
   复杂异构实战对照glm-双机-5-缓存组与-mtp-13-占位: 混合缓存与投机占位怎样消耗一步预算
@@ -10,7 +13,7 @@ legacyAnchors:
   会报什么错: 开箱启动配方与参数排障速查
   开销和什么时候别开: 开箱启动配方与参数排障速查
 summary: >-
-  Scheduler 在 EngineCore 每步开头按「应算位置 − 已算位置」统一混排 prefill 与 decode：先在双预算、请求数上限和空闲 KV 块内续排 running 并处理抢占，再用余量接纳 waiting、打包增量 SchedulerOutput 并在步末销账还块。
+  Scheduler 在 EngineCore 每步开头按「应算位置 − 已算位置」统一混排 prefill 与 decode：先在双预算、请求数上限和空闲 KV 块内续排 running 并处理抢占，再用余量接纳 waiting、打包增量 SchedulerOutput 并在步末更新进度并归还空闲块。
 aliases:
   - 调度器
   - Scheduler
@@ -66,6 +69,9 @@ sources:
   - 'vllm@ced6857a:vllm/v1/engine/core.py#L2013-L2185'
   - 'vllm-ascend@c09d3e20:vllm_ascend/platform.py#L1049-L1146'
   - 'vllm-ascend@c09d3e20:vllm_ascend/patch/platform/patch_balance_schedule.py#L880-L899'
+  - 'vllm@ced6857a:vllm/v1/core/sched/scheduler.py#L1320-L1355'
+  - 'vllm@ced6857a:vllm/v1/core/sched/scheduler.py#L1627-L1669'
+  - 'vllm@ced6857a:vllm/v1/engine/output_processor.py#L698-L720'
 verified:
   - releases/v0.30.0
 evidence: C
@@ -100,7 +106,7 @@ rawSources:
 
 ## 一步要算哪些请求、各算几个 token，谁来定？
 
-**Scheduler（调度器）是 `EngineCore`（驱动请求循环的引擎进程，见[引擎循环](vllm-engine-core.md)）每一步开头运行的排班逻辑：它核算每条请求还差几个位置没算，再结合两类静态预算、并发条数上限和空闲 KV 块余量，决定本步让谁算几个输入位置、借哪些物理块，并把计划交给计算设备上的 Worker 执行。** 这里的「位置」指 token（词元编号）在整条序列里的下标（例如 4 个 token 的提示词占位置 `0..3`），注意**排入多少输入位置不等于本步交回多少输出 token**。
+一条新请求带着四个 token 进入[引擎循环](vllm-engine-core.md)，另一条请求还在生成。下一步能否让两条请求一起计算？`EngineCore` 中的 Scheduler 按输入位置分配预算。四个 token 占位置 `0..3`，即使本步把这四个位置都算完，也不代表能交回四个输出 token。
 
 调度器用同一道位置减法统一安排 prefill（首轮提示词编码，可分多步完成）与 decode（逐轮继续生成新 token）。它对每条请求只盯两个数：
 
@@ -111,10 +117,10 @@ rawSources:
 
 统一调度需要承担三类代价：先续已在运行的请求（`running` 队列），新请求（`waiting` 队列）会多等几步；长提示词被预算切段后，首个输出 token 出现更晚；KV 块不足时会抢占（暂停并收回块）部分在跑请求，留待后续补算。
 
-下面这张单步闭环架构蓝图把调度器一圈干的四件事全部铺开：上区是 `schedule()` 的双阶段排班（先给 `running` 续跑与抢占、再用余量接纳 `waiting`，并嵌入 A/B/C/D `20` 位置预算的教学示意条）与右侧常驻队列/块池账本；中区是打包增量 `SchedulerOutput` 发给 Worker 执行，并在步末由 `update_from_output()` 回写进度、判停和归还 KV 块；底栏汇总昇腾包装与退市旧键边界：
+下面这张单步闭环架构蓝图把调度器一圈干的四件事全部铺开：上区是 `schedule()` 的双阶段排班（先给 `running` 续跑与抢占、再用余量接纳 `waiting`，并嵌入 A/B/C/D `20` 位置预算的教学示意条）与右侧常驻队列与块池状态；中区是打包增量 `SchedulerOutput` 发给 Worker 执行，并在步末由 `update_from_output()` 回写进度、判停和归还 KV 块；底栏汇总昇腾包装与退市旧键边界：
 
 ```wiki-diagram
-file: token-budget
+file: scheduler-specimen-budget
 ```
 
 顺着图里的 `20` 位置教学示意（不启用投机草拟，`draft_slots = 0`）看一遍：A、B 已经在跑（`running`），各差 `1` 个位置；C、D 刚到（`waiting`），整段提示词尚未计算。调度器先给 `running` 续上差额（A、B 各用 `1` 个），再把剩余 `18` 个位置交给 C 算出首段提示词（C 余下 `9` 个位置留给下一步）；预算耗尽后，D 本步不排。
@@ -139,14 +145,14 @@ file: token-budget
 2. **长提示词首字变晚**：超过余量的提示词被拆成多步，首 token 延后，换来已有 `running` 请求不被单条长输入整步卡死。
 3. **块荒时发生抢占（Preemption / Recomputation）**：当空闲 KV 块耗尽时，暂停部分正在运行的请求、收回其全部 KV 块，已算进度归零并退回 `waiting`，待稍后重新匹配前缀缓存再补算（重算）缺失段。抢占保留已生成的 token 编号，与请求收尾的区别见[抢占不是收尾](request-teardown.md#抢占不是收尾块还了请求还在)。
 
-## 调度器怎样排一步：还差几个 → 截断 → 借块 → 记账
+## 从请求进度到本步的块分配
 
-在 `v0.30.0` 主基线下，每步开头同时初始化两本账：**调度位置预算** `token_budget`（初值 `max_num_scheduled_tokens`）与**输入容量预算** `input_budget`（初值 `max_num_batched_tokens`；开启投机草拟时每排一条请求还需额外预留 `draft_slots` 个草拟槽位，不开投机时 `draft_slots = 0`）。调度器先扫 `running` 队列，再扫 `waiting` 队列，每条请求依次过四关：
+在 `v0.30.0` 主基线下，每步开头同时设置两项上限：**调度位置预算** `token_budget`（初值 `max_num_scheduled_tokens`）与**输入容量预算** `input_budget`（初值 `max_num_batched_tokens`；开启投机草拟时每排一条请求还需额外预留 `draft_slots` 个草拟槽位，不开投机时 `draft_slots = 0`）。调度器先扫 `running` 队列，再扫 `waiting` 队列，每条请求依次过四关：
 
 1. **算差额（还差几个位置）**。用「应算位置 − 已算位置」求本步需求。`running` 请求计入待验证候选 token，开启 async scheduling（异步调度：不等上步结果就先排下一步）时再计入在途输出占位；`waiting` 请求则是全部已有 token 减已算位置（新请求为整段提示词，被抢占退回者还含已生成部分）。
 2. **按双预算与阈值截断**。先检查剩余 `input_budget` 是否还装得下 `draft_slots`，再依次受正的单条上限阈值、`token_budget`、`input_budget - draft_slots` 与单请求最大长度约束。`running` 截到 `0` 时跳过当前条；`waiting` 若关闭分块且超剩余预算，或多模态视觉编码预算（见[多模态视觉编码与特征缓存](multimodal-encoder-cache.md#encodercachemanager-如何独立于文本-prefix-caching-复用特征)）/状态对齐使其归零，则直接终止本轮常规接纳。
 3. **借 KV 块**。按「已算 + 本步要算 + 前瞻预留（lookahead）」折算所需块数。`Qwen3-8B` 这类纯注意力单缓存组模型（`FullAttentionSpec`）只核对 1 组块池；混合缓存组模型（Hybrid KV Cache Groups，例如同时含按位置线性增块的 `AttentionSpec` 与按请求定额留块的线性递推状态 `MambaSpec`）则在各组分别折算、总数不超空闲池时一次借齐（详见 [KV cache 规格](kv-cache-spec.md)）。
-4. **扣双预算、发增量清单与步末销账**。安排 $n$ 个新位置后，`token_budget` 扣 $n$，`input_budget` 扣 $n + \text{draft\_slots}$。整步排完后，调度器先打包增量 `SchedulerOutput`（新入与恢复请求放入 `scheduled_new_reqs` 传完整元数据与首套块号，已在跑请求放入 `scheduled_cached_reqs` 只传新增块号差分，大幅压缩跨进程共享内存载荷），随后不等 Worker 算完就调用 `_update_after_schedule()` 提前前移各请求的「已算位置」。待 Worker 执行完毕交回 `ModelRunnerOutput`，调度器再执行 `update_from_output()`：按投机拒稿数回退 `num_computed_tokens` 与异步占位、判定 EOS / `max_tokens` / 停止串，并对结束请求调用 `_free_request()` 归还物理块（同时排空延迟释放队列与处理外部 KV 加载失败清单）。
+4. **扣双预算、发增量清单与步末更新进度**。安排 $n$ 个新位置后，`token_budget` 扣 $n$，`input_budget` 扣 $n + \text{draft\_slots}$。整步排完后，调度器先打包增量 `SchedulerOutput`（新请求进入 `scheduled_new_reqs`，连续运行的请求通过 `scheduled_cached_reqs` 传增量。恢复请求在 MRV2 中并入新请求，在 MRV1 中走 `scheduled_cached_reqs`，用 `resumed_req_ids` 标记，若上一步未调度还会补发完整 token ID），随后不等 Worker 算完就调用 `_update_after_schedule()` 提前前移各请求的「已算位置」。待 Worker 执行完毕交回 `ModelRunnerOutput`，调度器再执行 `update_from_output()`：按投机拒稿数回退 `num_computed_tokens` 与异步占位、检查结束词元（EOS）、停止词元 ID 和长度上限（停止字符串由前端 `OutputProcessor` 在反分词时匹配），并对结束请求调用 `_free_request()` 归还物理块（同时排空延迟释放队列与处理外部 KV 加载失败清单）。
 
 把单步四关放进 `v0.30.0` 双预算体系里看，`running → waiting` 漏斗无需按 prefill / decode 切阶段（是否走 ACLGraph 昇腾静态计算图回放留给 Worker 决定），同时协调草拟槽位预算（源码里 `draft_slots` 即 `new_slots_for_drafting`：例如输入容量剩 `10`、排 `4` 新位置配 `2` 草拟槽时，调度位置余 `6` 而输入容量仅余 `4`）、抢占止损，以及下方三节将依次展开的 `256/2048 = 12.5%` 纯 decode 占比、跨 DP 组 prefill 间隔节流与昇腾 `BalanceScheduler` 覆写链：
 
@@ -217,14 +223,11 @@ $$\text{ratio}_{\text{decode}} = \frac{256 \times 1}{2048} = \mathbf{12.5\%}$$
 | [Batch Job Aware Scheduler](batch-job-aware-scheduler.md) | 按批任务与长度层级排程（与短请求优先互斥） |
 | `ProfilingChunkScheduler` | 启动时剖析 prefill 耗时决定分块大小（`v0.30.0` 异步需配 MRV2；`v0.34.0+` 已移除，见上方版本切片） |
 
-## 常见误解
+## 请求还在排队为什么预算没用完
 
-- **「昇腾上必须配 `ascend_scheduler_config` 才能开启原生调度器。」** 错。`ascend_scheduler_config` 在 `v0.30.0` 起已彻底退市，写入 `--additional-config` 会启动报错；昇腾默认直接跑上游 V1 统一 `Scheduler`（外层 `BalanceScheduler` 关闭时完全透传）。
-- **「prefill 和 decode 在调度器里是两条代码路径。」** 不是。两者共用同一道位置减法并混排同一步；分路与图模式判定发生在 Worker 侧。
-- **「一步 `2048` 或 `8192` 个 token，就是一步最多那么多条请求。」** 预算数的是位置，不是请求数；纯 decode 满载通常先撞上 `max_num_seqs` 条数上限。
-- **「预算没用满就是浪费，应该把纯 decode 塞满预算。」** 留白是给新到达长提示词做分块预填充的缓冲带，无需强行填满。
-- **「先排 `running`，所以正在生成的请求永远不会被卡住。」** 块池耗尽时，`fcfs` 抢占 `running` 队尾，`priority` 按优先级与到达时间挑选；被抢占者退回 `waiting` 队首并按前缀命中重算。
-- **「调大预算或请求数上限，吞吐一定上去。」** 预算调大会抬高启动试跑激活峰值、挤压 KV 块池并拉长混排步的 decode 时延；条数调大而块池不足只会加剧抢占抖动。
+预填和解码共用同一道位置减法，分路与图模式判定在 Worker 侧。纯解码时，并发条数可能先达到 `max_num_seqs`，多余的位置预算可供后续分块预填使用。若 KV 块已用完，即使先排 `running`，`fcfs` 仍可能抢占队尾，`priority` 则结合优先级和到达时间选择请求。
+
+调大位置预算会增加试跑激活峰值，可能挤压 KV 池并拉长混排步的解码时延。只提高并发上限又可能使抢占更频繁。`v0.30.0` 默认使用上游 V1 调度器，不要再向 `--additional-config` 写入已移除的 `ascend_scheduler_config`。
 
 ## 开箱启动配方与参数排障速查
 
@@ -273,10 +276,10 @@ vllm serve Qwen/Qwen3-30B-A3B \
 ### 报错信号与取舍边界
 
 - **配置拦截**：预算/条数为 `0`、预算小于条数、关闭分块时预算小于 `max_model_len` 均抛 `ValueError`；混合模型 `mamba_cache_mode == "align"` 关分块触断言 `Chunked prefill is required for mamba cache mode 'align'.`。
-- **抢占静默记账**：抢占不报错；`_preempt_request` 将状态置 `PREEMPTED`、`num_computed_tokens = 0`、`num_preemptions += 1` 并插回 `waiting` 队首，排查须看抢占指标与 `PREEMPTED` 事件。
+- **抢占时的状态变化**：抢占不报错；`_preempt_request` 将状态置 `PREEMPTED`、`num_computed_tokens = 0`、`num_preemptions += 1` 并插回 `waiting` 队首，排查须看抢占指标与 `PREEMPTED` 事件。
 - **权衡取舍**：先扫 `running` 保护在跑请求的代价是高负载下新请求排队更久；调小 `long_prefill_token_threshold` 可让更多新请求同批进入，代价是长提示词拆成更多步、首字更晚；增大 `max_num_batched_tokens` 会抬高启动试跑激活峰值、压缩 KV 块池并拉长混排步 decode 时延。
 
-## 生产边界与防坑速查表
+## 调度受限时先检查哪个参数
 
 | 边界项 / 常见踩坑 | 触发条件与精确约束（`v0.30.0` 主基线） | 失败表现与工程处置 |
 | --- | --- | --- |
@@ -292,9 +295,9 @@ vllm serve Qwen/Qwen3-30B-A3B \
 
 ### 源码位置
 
-本节汇总 `v0.30.0` 主基线（`vllm@ced6857a` + `vllm-ascend@c09d3e20`）中对应 V1 统一调度器双阶段排班、增量 `SchedulerOutput`、步末销账、配置校验与昇腾包装选类的入口（`v0.30.0` 到 `main` 的 `PAUSED_NEW`、`loads_only`、`local_prefill_interval` 增删与 `profiling_chunk` 移除演进见上方版本切片）：
+本节汇总 `v0.30.0` 主基线（`vllm@ced6857a` + `vllm-ascend@c09d3e20`）中对应 V1 统一调度器双阶段排班、增量 `SchedulerOutput`、步末更新进度、配置校验与昇腾包装选类的入口（`v0.30.0` 到 `main` 的 `PAUSED_NEW`、`loads_only`、`local_prefill_interval` 增删与 `profiling_chunk` 移除演进见上方版本切片）：
 
 - **模型维度、底稿与官方设计文档**：`Qwen3-8B` 单组结构维度取自官方 `config.json`[S1]；调度器离线整理底稿见快照[S2]；上游优化与预算配置指南见 `optimization.md`[S3]；昇腾 `BalanceScheduler` 覆写设计与批作业感知调度器说明见官方文档[S4][S5]。
-- **统一排步、增量输出、抢占止损与步末销账（`v0.30.0`）**：`schedule()` 双预算初始化与 `running`/`waiting` 双循环见 `scheduler.py`[C6]；`SchedulerOutput`（`scheduled_new_reqs` / `scheduled_cached_reqs`）、`_preempt_request()` 与 `_update_after_schedule()` 见 `scheduler.py`[C7]；`update_from_output()` 投机拒稿回退、停止判定与延迟释放队列排空见 `scheduler.py`[C8]；完整输入容量预检 `allocate_slots(..., full_sequence_must_fit=True)` 见 `kv_cache_manager.py`[C11]。
+- **统一排步、增量输出、抢占止损与步末更新进度（`v0.30.0`）**：`schedule()` 双预算初始化与 `running`/`waiting` 双循环见 `scheduler.py`[C6]；`SchedulerOutput`（`scheduled_new_reqs` / `scheduled_cached_reqs`）、`_preempt_request()` 与 `_update_after_schedule()` 见 `scheduler.py`[C7]；`update_from_output()` 投机拒稿回退、停止判定与延迟释放队列排空见 `scheduler.py`[C8]；完整输入容量预检 `allocate_slots(..., full_sequence_must_fit=True)` 见 `kv_cache_manager.py`[C11]。
 - **配置默认表、DP 节流与昇腾选类**：`SchedulerConfig` 校验与默认值见 `config/scheduler.py`[C9]；自动预算硬件分档与 `throughput` 翻倍见 `config/vllm.py`[C10]；`DPEngineCoreProc` 步计数节流见 `engine/core.py`[C12]；昇腾扩展调度器互斥选类与 `BalanceScheduler` 覆写链见 `vllm_ascend/platform.py`[C13] 与 `patch_balance_schedule.py`[C14]。
 - **推导与实测边界**：文中 A/B/C/D `20` 位置预算分配、DP 间隔 `3` 步排程与 `input_budget=10` 草拟扣减为教学示意[A]；`Qwen3-8B` 默认 `2048/256` 下满载 decode 占 `12.5%`、单步留白 `1,792` 与先扫 `running` 排队代价由源码规则推出[D]；本站 `Ascend 910B3` 真机实测基线暂未收录不同 `--max-num-batched-tokens`、`--long-prefill-token-threshold` 或 `--prefill-schedule-interval` 参数组合下的调度 CPU 耗时与混排尾延迟对照实测，相关权衡须在目标负载下实测确认[I]。

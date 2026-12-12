@@ -5,7 +5,7 @@ versions:
   - releases/v0.32.0rc
   - releases/v0.34.0
   - main
-updated: "2026-12-03"
+updated: "2026-12-12"
 summary: >-
   v0.30.0 保留完整的动态分块流水线（CPP），采用非负最小二乘（nnls）拟合并支持 MRV2 异步调度；v0.32.0rc 发出 RFC #21304 日落弃用告警；v0.34.0 与 main 已整体移除 CPP 全部配置、预测器、调度器与引擎补丁。
 matrix:
@@ -17,7 +17,7 @@ matrix:
       main: "维持移除状态，不可再配置 `profiling_chunk_config` [C7]"
   - aspect: "异步调度与拟合公式"
     cells:
-      releases/v0.30.0: "支持 MRV2 异步调度（`ProfilingChunkAsyncScheduler`，拒 MRV1+async）；改用 `nnls` 非负最小二乘拟合 $a\\sum C(C+H)+b\\sum C+c$ [C2][C3]"
+      releases/v0.30.0: "支持 MRV2 异步调度（`ProfilingChunkAsyncScheduler`，拒 MRV1+async）；改用 `nnls` 非负最小二乘拟合 $a\\sum C(C+H)+b\\sum C+cN$，N 为请求数 [C2][C3]"
       releases/v0.32.0rc: "延续 `ProfilingChunkAsyncScheduler` 与 `nnls` 拟合 [C5]"
       releases/v0.34.0: "已随 CPP 整体移除"
       main: "已移除"

@@ -5,6 +5,7 @@ type: feature
 legacyAnchors:
   放到-glm-双机这套部署没有开它: 混批形状改变时，哪些层仍可能产生分歧
   复杂异构实战对照glm-双机混批跨度与三处算子覆盖边界: 混批形状改变时，哪些层仍可能产生分歧
+  生产边界与防坑速查表: 生效条件与复现排障核对
 summary: >-
   温度设为 0、输入完全一样，把线上请求单独拿出来重跑却在中途分叉——因为换了同批伙伴后，矩阵乘底层改变了浮点加法的分组次序，末位舍入误差翻转了相近候选词的排序。本页讲清浮点非结合律怎样触发分叉、VLLM_BATCH_INVARIANT=1 怎样以吞吐换取固定归约顺序，以及标准模型与异构模型的验证和覆盖边界。
 aliases:
@@ -65,7 +66,7 @@ relations:
     kind: builds-on
     note: 批不变矩阵乘通过固定分块与 K 方向累加顺序消除批形状干扰，算子分块规划是理解其吞吐代价的基础。
 contradicts: []
-updated: '2026-12-03'
+updated: '2026-12-12'
 origin: direct
 ---
 
@@ -161,9 +162,9 @@ file: batch-invariance-fig-dispatch-gaps
 
 即使开关已经生效，也要把**官方验证范围**和**自定义异构模型边界**分清楚：在 `v0.30.0` 指南（整体标注为 beta）中，已完成验证的模型涵盖 `Qwen/Qwen3-1.7B`、`Qwen/Qwen3-8B`、`Qwen/Qwen3-30B-A3B`、`Qwen/Qwen3-235B-A22B`（Atlas A2 / A3 / 950PR & 950DT 均验证通过）以及混合注意力模型 `Qwen/Qwen3.5-35B-A3B`（A2 / A3 通过，950 暂不支持）。一旦换到搭载专有线性注意力核、独立稀疏后端，或模型代码绕过 `enable_custom_op()` 直接调用自编译扩展的异构模型，只开 `VLLM_BATCH_INVARIANT=1` 仍会留下未覆盖层（例如双机 `GLM-5.3-Flash` 的 `34` 层 KDA 线性注意力、`11` 层稀疏 MLA 与 `mHC` 绕过门禁的完整边界分析已独立归档至 [GLM-5.3-Flash 分册六：双机批不变性边界](glm-5-3-flash-ascend-runtime.md#双机批不变性边界与-34-层-kda--mhc-覆盖缺口)）。
 
-## 生产边界与防坑速查表
+## 生效条件与复现排障核对
 
-| 常见误区或现场症状 | 真实根因与代码边界 | 正确处理动作 |
+| 现场症状与排查项 | 真实根因与代码边界 | 正确处理动作 |
 | --- | --- | --- |
 | 设了 `temperature = 0` 与固定 `seed`，以为必然 100% 复现 | `seed` 只固定采样随机数起点，管不住前向矩阵乘因批大小切换改变浮点加法顺序导致的 logits 漂移 | 做确定性回归或排障时开启 `VLLM_BATCH_INVARIANT=1` 并配套调度限制；非贪心采样还须固定每条请求独立种子与消费顺序 |
 | 设了 `VLLM_BATCH_INVARIANT=1` 但批不变没生效 | 预编译 wheel 未必自带 AscendC 批不变算子包；若 AscendC 与 Triton 两套库都缺失，`init_batch_invariance()` 只打告警就跳过，连通信确定性环境覆写也不执行 | 启动日志确认实际加载了 `batch_invariant_ops` 或 Triton 回退；按需用匹配版本源码执行 `csrc/build_batch_invariant_ops.sh`（传 `ascend910b` / `ascend910_93` / `ascend950`）补装 |

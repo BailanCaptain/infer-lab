@@ -36,7 +36,7 @@ matrix:
 notes: |
   ### 升级迁移实务
   - **`v0.30.0 → v0.32.0rc`**：升级后无需设置环境变量即默认进入 MRV2；若业务依赖 `ngram`/`suffix`/`draft_model` 等 7 类特性会自动回退 `worker/v1/model_runner.py`，遇到回归也可临时导出 `VLLM_USE_V2_MODEL_RUNNER=0` 兜底。
-  - **`v0.32.0rc → v0.34.0 / main`**：必须从部署脚本中删除 `VLLM_USE_V2_MODEL_RUNNER=0`（以及 `=1`），否则会触发上游未知 `VLLM_` 环境变量告警或严格校验拒启；同时确认已淘汰 `DYNAMIC_EPLB` / `EXPERT_MAP_RECORD` 等旧 V1 环境变量。
+  - **`v0.32.0rc → v0.34.0 / main`**：移除 `VLLM_USE_V2_MODEL_RUNNER`。上游仍检查旧变量，值为 `1` 时警告设置多余，其他值（包括 `0`）触发 `ValueError` [C8][C9]。同时清理 `DYNAMIC_EPLB` / `EXPERT_MAP_RECORD` 等旧 V1 环境变量。
 sources:
   - "vllm-ascend@c09d3e20:vllm_ascend/patch/platform/patch_use_v2_model_runner.py#L18-L49"
   - "vllm-ascend@8b228fa5:vllm_ascend/mrv2_utils.py#L69-L149"
@@ -45,6 +45,8 @@ sources:
   - "vllm-ascend@4fdaeb39:vllm_ascend/platform.py#L112-L120"
   - "vllm-ascend@d9945916:vllm_ascend/worker/worker.py#L706-L725"
   - "vllm@65ada0c4:vllm/v1/worker/gpu/input_batch.py#L23-L55"
+  - "vllm@62d4bc3c:vllm/platforms/interface.py#L1476-L1498"
+  - "vllm@65ada0c4:vllm/platforms/interface.py#L1667-L1688"
 verified:
   - releases/v0.30.0
   - releases/v0.32.0rc

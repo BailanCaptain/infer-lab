@@ -19,7 +19,7 @@ matrix:
     cells:
       releases/v0.30.0: "`moe_mlp.py` 收敛为统一调度器，W8A8 专家路径由方案类 `apply_gmm1_act_quant` / `apply_gmm2` 分发；`shared_experts.py` 在辅助流复用 `PreparedLinearInput`"
       releases/v0.32.0rc: "延续方案类分发与共享专家辅助流重叠"
-      releases/v0.34.0: "`shared_experts.py` 新增面向 `A5` 的 `MegamoeSharedExpertFusion`，联动 `CANN_MEGAMOE_SHARED_EXPERT_FUSION` [C5]"
+      releases/v0.34.0: "`shared_experts.py` 新增面向 `A3 / A5` 的 `MegamoeSharedExpertFusion`，联动 `CANN_MEGAMOE_SHARED_EXPERT_FUSION` [C5]"
       main: "同 `v0.34.0`，延续 `MegamoeSharedExpertFusion` 融合路径"
   - aspect: 昇腾 950（`A5`）`HardwareProfile` 与 `vllm_ascend_C` 门控
     cells:
@@ -36,7 +36,7 @@ sources:
   - "vllm-ascend@c09d3e20:vllm_ascend/device/hardware_profile.py#L325-L381"
   - "vllm-ascend@8b228fa5:vllm_ascend/quantization/methods/w8a8/w8a8_dynamic.py#L60-L144"
   - "vllm-ascend@8b228fa5:vllm_ascend/device/hardware_profile.py#L350-L410"
-  - "vllm-ascend@4fdaeb39:vllm_ascend/ops/fused_moe/shared_experts.py#L175-L230"
+  - "vllm-ascend@4fdaeb39:vllm_ascend/ops/fused_moe/shared_experts.py#L175-L245"
   - "vllm-ascend@4fdaeb39:vllm_ascend/device/hardware_profile.py#L215-L570"
   - "vllm-ascend@d9945916:vllm_ascend/quantization/methods/w8a8/w8a8_dynamic.py#L95-L155"
 verified:

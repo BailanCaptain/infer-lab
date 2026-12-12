@@ -4,6 +4,7 @@ title: 推理性能分析：为什么回答到一半会停顿
 type: concept
 origin: direct
 legacyAnchors:
+  生产边界与防坑速查表: 怎样排除测量误差
   放到-glm-双机上还要看哪些变化: 一组长输入怎样拖长另一组的计算步
 summary: >-
   跟着正在流式回答的请求 D 抓出一次 240 ms 中途停顿：理清 TTFT/ITL/TPOT 业界口径，对齐客户端、调度器与芯片时间轴，做完长提示词分块 A/B 对照实验并算清首字与吐字之间的硬取舍。
@@ -58,11 +59,9 @@ contradicts: []
 updated: '2026-12-03'
 ---
 
-**推理性能分析，说白了就是两步：先拿出证据把“时间到底花在哪一段”钉死，再做一次受控实验验证改完是不是真的划算。** 这一页我们不背概念清单，直接抓一个最让人抓狂的真实画面——“自己测的时候丝滑流畅，人一多，回答说到一半突然卡住”——从头走到尾，走完记时、取证、做对照实验和算代价账的全过程。
-
 ## 同一个问题，为什么人多时回答会卡住
 
-自己一个人测试问答服务时，字一个接一个往外蹦，流畅得很；可一旦放进线上多人共用，明明问的是同一个短问题，回答却时不时突然定住一下，过会儿才接着吐字。
+只发一条短请求时，屏幕上的回答连续出现。换成多人共用，回答偶尔停顿一小段时间才继续。要判断这次停顿发生在哪里，先找两条能放在同一条时间线上比较的请求。
 
 我们把目光锁在其中一条正在回答的请求上，叫它 **D**。就在 D 顺顺当当往外吐字的时候，隔壁突然闯进来一条新请求 **N**，手里拎着一大段很长的提示词。巧得很，几乎就在 N 进门那一刻，D 停住了。直觉马上会跳出来说：“肯定是计算卡忙着替 N 读长文章，把 D 晾在一边了！”
 
@@ -78,7 +77,7 @@ file: inference-performance-intuition
 
 ## 这次到底停了多久
 
-先把 D 收到每个字的时间记下来。为了把算账讲透，下面假定我们在压测客户端能看清每个输出 token 的到达时刻；**本页出现的所有毫秒数都是教学示意，不是某台真机的实测值。**
+先记录请求 D 每个输出 token 到达压测客户端的时刻。以下假设能逐个观察 token，所有毫秒数均为教学示意。
 
 假设 D 在 `0 ms` 发出请求，一共生成 5 个输出 token，到达压测端的时刻分别是 **`300、350、410、650、700 ms`**。你看它的节奏：前两步每间隔 `50 ms`、`60 ms` 就冒一个字，第三个间隔却突然拉长到 **`240 ms`**，之后又恢复 `50 ms`。我们要破的案，就是 **`410 → 650 ms` 这 240 ms 里到底发生了什么**。
 
@@ -145,7 +144,7 @@ file: inference-performance-evidence
 file: inference-performance-ab-timeline
 ```
 
-图中深色长条是计算卡干活的时间，圆点是压测客户端收到字的时间（中间仍隔着后端处理与传输）。算一笔清清楚楚的对比账——设 $\Delta \text{ITL}_{\max}$ 是 D 最长停顿缩减量，$\Delta \text{TTFT}_N$ 是 N 首字多等的时间：
+图中深色长条是计算卡干活的时间，圆点是压测客户端收到字的时间（中间仍隔着后端处理与传输）。要比较两条请求各自的变化，设 $\Delta \text{ITL}_{\max}$ 是 D 最长停顿缩减量，$\Delta \text{TTFT}_N$ 是 N 首字多等的时间：
 
 $$\Delta \text{ITL}_{\max} = 240 - \max(50, 60, 120, 80) = 120\text{ ms}, \qquad \Delta \text{TTFT}_N = (690 - 400) - (650 - 400) = 40\text{ ms}$$
 
@@ -247,7 +246,7 @@ file: inference-performance-walkthrough-fig-msprof-map
 
 因此，在多组 MoE 部署下发现某一组的吐字突然变慢，**别急着怀疑这台机器的网卡坏了**——先看同一步里隔壁 DP 组有没有涌进超长提示词，以及为什么长请求被分到了已经更忙的那一组（排查路由偏斜见[DP 请求路由](dp-request-routing.md)）。如果想看双机 16 卡（`TP8/DP2/EP16`）历史全案里 `DP0` `6,048` token 如何把 `DP1` `28` token 一并压回 eager 并跨过 `128` 通信门槛的完整数字实录，直接查阅 [GLM-5.3-Flash 分册六：场景 M 跨组拖宽实录](glm-5-3-flash-ascend-runtime.md#双机-cpu-绑核性能剖析与-glm5-教程同文件分叉)。
 
-## 生产边界与防坑速查表
+## 怎样排除测量误差
 
 | 常见误判 / 线上陷阱 | 真实根因与边界条件 | 正确验证与处置方向 |
 | --- | --- | --- |
@@ -271,7 +270,7 @@ file: inference-performance-walkthrough-fig-msprof-map
 | `Scheduler.schedule` 返回的 `SchedulerOutput`[C1][C2] | `num_scheduled_tokens`（请求编号 → 本步位置数） | 投机解码送验的候选位置数不等于最终交付给用户的输出数 |
 | `EngineCore.step_with_batch_queue`[C3] | 调度输出与异步执行 future 的配对 | 主机提交时刻不等于计算卡真正算完的时刻 |
 | Ascend `ModelRunner` 跨组同步与执行[C6] | rank、有效输入数、补齐后尺寸与跨 DP 同步后的 `cudagraph_mode` | 补齐空位和跨组模式降级会改变实际算子宽度 |
-| `OutputProcessor.process_outputs`[C4] | `request_id`、`new_token_ids` 与前端输出队列交接 | 引擎记账早于反分词与 SSE 发送，队列入队不等于客户端收到 |
+| `OutputProcessor.process_outputs`[C4] | `request_id`、`new_token_ids` 与前端输出队列交接 | 引擎统计时间戳早于反分词与 SSE 发送，队列入队不等于客户端收到 |
 
 3. **设备执行仍有疑点时，才开短窗口 Profiler**：在 `v0.30.0` 下，给隔离环境启动命令传入 `--profiler-config '{"profiler": "torch", "torch_profiler_dir": "./prof_out"}'`（如 `vllm serve Qwen/Qwen3-8B`），Worker 在首次调用 `/start_profile` 时惰性初始化 `TorchNPUProfilerWrapper`[C7][C8]；通过 HTTP 端点圈住停顿前后几步，未配 profiler 时接口返回 404 属正常保护[S10]：
 

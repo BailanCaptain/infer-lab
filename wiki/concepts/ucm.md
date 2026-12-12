@@ -1,13 +1,15 @@
 ---
 id: ucm
-title: UCM：把算过的前缀分三层存到显存之外
+title: UCM：前缀缓存怎样从显存搬到本机内存和共享存储
 type: feature
 legacyAnchors:
+  常见误解: 两台机器能否读到同一份缓存
+  生产边界与防坑速查表: 更换权重和扩容前先检查什么
   放到-glm-双机这套部署没有开-ucm: 混合模型接入边界与验证入口
   复杂异构实战对照glm-双机为何未启用与接入边界: 混合模型接入边界与验证入口
   混合模型接入边界五组状态kda-按块留档与新-hla-路径: 混合模型接入边界与验证入口
 summary: >-
-  UCM（Unified Cache Manager，统一缓存管理器）是经 vLLM KV connector 接口接入的三层外部前缀缓存系统：将算好的前缀 KV 从显存逐级延伸至本机内存快取与共享持久存储，支持跨实例与跨重启复用。讲清它与 AscendStore KV Pool、LMCache 的分工，集中式与 P2P 两种 PD 站位、主机预算拆分、多模态 EC 复用及混合模型接入边界。
+  统一缓存管理器（UCM）让处理过的提示词前缀有机会跨实例、跨重启复用。缓存放得越远，能容纳的历史通常越多，取回它也需要时间。
 aliases:
   - UCM
   - Unified Cache Manager
@@ -79,9 +81,9 @@ origin: direct
 
 ## UCM 是什么？
 
-单靠计算卡显存里的内置[前缀缓存（prefix caching）](prefix-caching.md)，算好的长提示词既跨不出单个实例，引擎一重启也会清零；纯内存池虽然能跨实例共享，容量仍受集群 **DRAM**（宿主机动态随机存取内存）上限约束。**UCM（Unified Cache Manager，统一缓存管理器）是通过 vLLM `KV connector`（键值缓存连接器插口）接入的三层外部缓存系统。** 它把算好的前缀 [KV cache](kv-cache.md) 从显存延伸到本机内存快取，再异步落入共享文件或分布式存储（如 **NFS** 网络文件系统、**3FS** 高性能并行文件系统，底层选型见[大规模推理集群基础设施](cluster-infrastructure-and-storage.md)），让挂载同一后端的兼容实例与重启后的新进程都能取回历史前缀、跳过重复 Prefill（预填充）。
+单靠计算卡显存里的内置[前缀缓存（prefix caching）](prefix-caching.md)，算好的长提示词既跨不出单个实例，引擎一重启也会清零；纯内存池虽然能跨实例共享，容量仍受集群 **DRAM**（宿主机动态随机存取内存）上限约束。**UCM（Unified Cache Manager，统一缓存管理器）是通过 vLLM `KV connector`（键值缓存连接器插口）接入的三级缓存系统，显存本身就是第一级。** 它把算好的前缀 [KV cache](kv-cache.md) 从显存延伸到本机内存快取，再异步落入共享文件或分布式存储（如 **NFS** 网络文件系统、**3FS** 高性能并行文件系统，底层选型见[大规模推理集群基础设施](cluster-infrastructure-and-storage.md)），让挂载同一后端的兼容实例与重启后的新进程都能取回历史前缀、跳过重复 Prefill（预填充）。
 
-它与 [AscendStore KV Pool](kv-pool.md#kv-pool-是什么)、[LMCache](lmcache.md) 插在同一个 vLLM `KV connector` 插口上：模型前向与显存块分配依然完全归 vLLM 掌管，UCM 专注显存之外的多级缓存编排、持久化与淘汰。跨介质读取耗时、主机内存与存储写带宽都得算进成本账，只有「取回时间 < 重算时间」的长前缀场景才真正划算。
+它与 [AscendStore KV Pool](kv-pool.md#kv-pool-是什么)、[LMCache](lmcache.md) 插在同一个 vLLM `KV connector` 插口上：模型前向与显存块分配依然完全归 vLLM 掌管，UCM 专注显存之外的多级缓存编排、持久化与淘汰。跨介质读取耗时、主机内存与存储写带宽都会影响收益，只有「取回时间 < 重算时间」的长前缀场景才真正划算。
 
 ```wiki-diagram
 file: ucm-intuition
@@ -201,15 +203,15 @@ EC 加载失败直接向引擎抛错（不自动退回重编）；保存由每�
 
 关于双机 16 卡异构混合模型 `GLM-5.3-Flash`（手动开前缀缓存把 **KDA**［核增量线性注意力］对齐到 `640` 块长、UCM 新 **HLA**［混合线性注意力缓存路径］补丁及 `8` 机外部长上下文压测边界）的完整对照，请直接查阅[GLM-5.3-Flash 分册五：跨实例共享缓存池](glm-5-3-flash-pd-and-offload.md#跨实例共享缓存池kv-pool-分卡存档与-ucm-混合状态演进)。
 
-## 常见误解
+## 两台机器能否读到同一份缓存
 
-- **“开了 UCM，P 和 D 就一定经共享存储交接状态。”** 只有**集中式 PD** 走存储交接；**P2P PD** 仍由 Mooncake 直传当次状态，UCM 只挂在 P 侧做前缀复用。
-- **“两台机器在 YAML 里配了同一个 `/mnt/cache` 路径，就实现共享了。”** 若两端只是同名本地磁盘而非同一份 NFS / 3FS 挂载点，另一台根本查不到数据。
-- **“UCM 能同时大幅压低 Decode 的 TPOT。”** 它省的是 Prefill 计算，收益主要落在首 token 时延（TTFT），官方对比数里三种方案的 TPOT 基本一致。
-- **“同名目录换权重没关系，UCM 会自动识别。”** UCM 的 `RequestHasher` 纳入模型末级目录名、TP、数据类型与布局摘要，但**不校验权重内容哈希**；换权重或 tokenizer 必须切换命名空间或清空目录。
-- **“单机多实例都填 `cache_buffer_capacity_gb: 64`，UCM 会自动按整机限额 64 GiB。”** 外部负载均衡拉起的多个互不知情独立服务各自按 `64 GiB` 申请，整机总预算直接翻倍。
+先确认两端的 `/mnt/cache` 指向同一份 NFS 或 3FS 挂载。路径相同的两块本地盘无法共享内容。再看交接方式。集中式 PD 用存储传递状态，P2P PD 仍由 Mooncake 直传当次状态，UCM 在 P 侧复用前缀。
 
-## 生产边界与防坑速查表
+衡量收益时优先看首 token 等待时间（TTFT）。省掉的是预填计算，官方对比中三种方案的逐 token 解码时间（TPOT）很接近。
+
+## 更换权重和扩容前先检查什么
+
+`RequestHasher` 使用模型末级目录名、TP、数据类型与布局摘要，不校验权重和分词器的内容。更换任一项时，都应切换缓存命名空间或清空旧缓存。两个独立服务若各自配置 `cache_buffer_capacity_gb: 64`，整机就要为它们合计预留 128 GiB。
 
 | 症状 / 高频踩坑 | 真实根因与边界条件（`v0.30.0` 主基线） | 排查顺序与工程处置 |
 | --- | --- | --- |

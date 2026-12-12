@@ -9,6 +9,8 @@ legacyAnchors:
   pytorch_npu_alloc_conf跨流显存提前复用-vs-禁切大块: 显存分配器把碎块拼成虚拟段并让通信流提前归还
   昇腾容器设备栈四件套与-npu-smi-info-实战判读: 容器怎么连上物理卡以及-npu-smi-info-该盯哪四个数
   hccl-关键运行期调优aiv-直驱-roce链路-qos-与双超时机制: 多卡通信怎么选展开位置配网络优先级与防超时误杀
+  常见误解: 运行时调优硬边界与报错核对
+  生产边界与防坑速查表: 运行时调优硬边界与报错核对
 summary: >-
   按五层系统栈拆解昇腾 Python 层之下的运行时调优：宿主机内核、容器设备栈与 npu-smi 判读、算子下发队列与 910B3 冷启动实测、NPU 显存分配器时序，以及 HCCL 展开与三层超时边界。
 aliases:
@@ -100,10 +102,10 @@ relations:
     kind: builds-on
     note: 环境安装与 vllm_ascend/envs.py 变量表在那一页讲，本页深入底层 CANN/TorchNPU/HCCL 与内核调优
 contradicts: []
-updated: '2026-12-06'
+updated: '2026-12-12'
 ---
 
-**服务已经跑通，命令行参数也按规范配齐了，但压测时依然可能撞上三类怪现象：监控里 `AICore(%)` 不满却拖慢延迟、变长请求或多流重叠莫名触发显存溢出、多卡集群在冷启动或高负载下偶发卡死超时。**
+服务已经跑通，命令行参数也按规范配齐了，但压测时依然可能撞上三类怪现象：监控里 `AICore(%)` 不满却拖慢延迟、变长请求或多流重叠莫名触发显存溢出、多卡集群在冷启动或高负载下偶发卡死超时。
 
 这些问题都发生在 `vllm-ascend` Python 业务层之下——命令行显存与批预算调参归[核心参数调优](core-cli-params.md)，基础环境准备与插件变量表归[环境与起服务](ascend-env-and-serve.md)，而本页聚焦**五层底层系统与运行时栈**的真实机制、`Ascend 910B3` 真机证据与排雷边界。上线前想一键核查脚本有没有撞上这些底层互斥规则，直接打开[配置体检器](#/tools?tab=doctor)和[旋钮雷达](#/tools?tab=radar)。
 
@@ -139,7 +141,7 @@ file: ascend-runtime-five-layer-arch
 
 $$T_{\text{step}} \ge \max\!\left(\sum_{i=1}^{M} T_{\text{host},i},\; \sum_{i=1}^{M} T_{\text{device},i}\right)$$
 
-拿一个教学示意算例就能看清有多亏：假设一步解码包含 $M = 300$ 个均匀小算子，芯片算一个只要 $8\text{ }\mu\text{s}$（纯计算合计 $2.4\text{ ms}$），CPU 备单却要 $20\text{ }\mu\text{s}$（总下发 $6.0\text{ ms}$）。稳态下芯片每算完一单，都得白白空等 $12\text{ }\mu\text{s}$ 的**下发气泡（Host-bound 断流）**，整步时间被硬生生拉长到 $6.0\text{ ms}$——超过一半时间芯片都在摸鱼。
+拿一个教学示意算例就能看清有多亏：假设一步解码包含 $M = 300$ 个均匀小算子，芯片算一个只要 $8\text{ }\mu\text{s}$（纯计算合计 $2.4\text{ ms}$），CPU 备单却要 $20\text{ }\mu\text{s}$（总下发 $6.0\text{ ms}$）。稳态下芯片每算完一单，都得白白空等 $12\text{ }\mu\text{s}$ 的**下发气泡（Host-bound 断流）**，整步时间被直接拉长到 $6.0\text{ ms}$——超过一半时间芯片都在空等。
 
 打破这个僵局只有两条路：第一优先用 [ACL Graph 静态图录播](acl-graph.md)，把整串算子提前录成一盘录像带，解码时 CPU 只喊一嗓子“重放”；第二是在无法录图或单算子（Eager）路径上，靠宿主机内核稳定主频与后台异步队列把 CPU 喂活追上芯片节奏。
 
@@ -212,8 +214,10 @@ sysctl -w kernel.sched_migration_cost_ns=50000
 
 1. **`Health` 与温度/功耗**：正常须为 `OK`。若出现 `Warning` 或 `Alarm`，先跑 `npu-smi info -t health -i <id>` 排除光模块故障或过热降频，别在软件参数里白费功夫。
 2. **`AICore(%)`**：芯片计算核瞬时忙碌度。如果压测吞吐上不去，同时百分比长期偏低且呈锯齿抖动，十有八九卡在 **CPU 喂活断流（Host-bound 气泡）** 或多卡通信卡等。
-3. **`HBM-Usage(MB)`（或 `Memory-Usage`）**：驱动层真实划出去的板级设备显存。注意它和 vLLM 算预算用的基数不同——910B3 真机上 `npu-smi 25.5.0` 报板级总量 **`65,536 MB`**（空载已被底层占走 `3,426~3,453 MB`），而 `acl.rt.get_mem_info` 返回给进程的可用总量是 **`60.96 GiB`**（存在 `3.04 GiB` 底层预留差额）。vLLM 启动做完试跑后，会按 `--gpu-memory-utilization`（`v0.30.0` 默认 `0.92`，实战常设 `0.85~0.90`）提前把 KV 池圈好，因此空闲时稳稳占在 `90%` 上下属正常池化预留，不是显存泄漏。
+3. **`HBM-Usage(MB)`（或 `Memory-Usage`）**：驱动层真实划出去的板级设备显存。注意它和 vLLM 算预算用的基数不同——910B3 真机上 `npu-smi 25.5.0` 报板级总量 **`65,536 MB`**（空载已被底层占走 `3,426~3,453 MB`），而 `acl.rt.get_mem_info` 返回给进程的可用总量是 **`60.96 GiB`**（存在 `3.04 GiB` 底层预留差额）。vLLM V1 冷启动试跑后，会按 `--gpu-memory-utilization`（`v0.30.0` 默认 `0.92`，实战常设 `0.85~0.90`）总预算先扣掉 `non_kv_cache_memory`（含权重、激活峰值与非 PyTorch 占用），再把余额提前划成固定 KV cache 分页池[^kv-multi-group]；因此空闲时稳稳占在 `90%` 上下属正常池化预留而非显存泄漏，真实剩余请求容量要看引擎启动日志的 KV token 槽位数与实时块使用率指标。
 4. **底部 `Process` 进程表**：专门查有没有上一次强杀（`kill -9`）留下的僵尸 Worker 进程还死占显存，导致新服务启动就报显存不足。
+
+[^kv-multi-group]: **多组 KV 布局缩减分支**：遇到多组 KV 布局且未命中 `DeepSeek V4` 或共享底层存储豁免时，还会先经 `_scale_kv_cache_memory_for_multi_group` 按最大组页字节占总页字节的比例缩减预算后再划池。
 
 ## 多卡通信怎么选展开位置、配网络优先级与防超时误杀
 
@@ -233,14 +237,7 @@ sysctl -w kernel.sched_migration_cost_ns=50000
    - **HCCL 启动建链超时（`HCCL_CONNECT_TIMEOUT`，秒）**：管启动阶段各节点用 Socket 握手建通信组的最长等待，CANN 常见默认 `120` 秒；超大模型多机冷启动读盘快慢不均时，`DeepSeek-V4-Flash` 等食谱会放宽到 `1200` 秒，避免把慢热节点当失联误杀。
    - **HCCL 运行期执行超时（`HCCL_EXEC_TIMEOUT`，秒）**：管运行期硬件执行流死等对端通信同步的最长秒数，默认值随 CANN 版本、卡型与展开模式变化（例如 A3 在特定版本下 AICPU 默认 `1836` 秒、AIV 默认 `1091` 秒）；`DeepSeek-V4-Flash` 快速失败配方会将其收紧到 `204` 秒，让真正掉线的卡尽早暴露。另外在 `main` 分支开启 `--enable-fault-tolerance` 容错模式时，平台会统一读取 [`npu_op_timeout_seconds`](../params/npu-op-timeout-seconds-b0b26172f243.md)（默认 `60` 秒），主动覆盖 `HCCL_EXEC_TIMEOUT=T` 与 `HCCL_EVENT_TIMEOUT=T+1`（并强设 `TASK_QUEUE_ENABLE=0`）。
 
-## 常见误解
-
-- **“只要把 `TASK_QUEUE_ENABLE` 从默认 `1` 改成 `2`，所有昇腾推理服务都能白捡加速。”** 错。`TASK_QUEUE_ENABLE=2` 靠超前囤积在途算子掩盖 CPU 准备耗时，代价是拉长中间激活显存存活时间、推高显存峰值，在显存紧平衡时反致同步回收卡顿或 OOM；更重要的是，`torch_npu` 在 NPU 图捕获（ACL Graph）期间硬拒绝档位 `2` 并直接抛 `RuntimeError`，开启图模式必须保持 `1`（或 `0`）。
-- **“为了极致防碎片，应该把 `PYTORCH_NPU_ALLOC_CONF="expandable_segments:True,max_split_size_mb:250"` 写在一起。”** 错。`expandable_segments:True` 与 `max_split_size_mb`、`garbage_collection_threshold` 在 `torch_npu` 中底层互斥，不能同写；常规在线推理留空由框架自动注入 `expandable_segments:True` 即可。
-- **“`HCCL_OP_EXPANSION_MODE=AIV` 是万能加速器，Prefill、Decode 和 `950DT` 全配 `AIV` 最好。”** 错。通信展开位置强依赖硬件代际与业务阶段——`Kimi-K3` 在 A3 上 P 侧留空、D 侧才配 `AIV`，而 `950DT` 分离式部署双侧改配 `CCU_SCHED`。
-- **“`npu-smi info` 显示显存占了 `90%` 以上，说明服务快要爆显存了。”** 错。vLLM V1 冷启动试跑后，会从 `--gpu-memory-utilization`（`v0.30.0` 默认 `0.92`）总预算（按 `acl.rt.get_mem_info` 进程可见容量算，910B3 为 `60.96 GiB`）先扣掉 `non_kv_cache_memory`（含权重、激活峰值与非 PyTorch 占用），再把余额划成固定 KV cache 分页池；多组 KV 布局且未命中 `DeepSeek V4` 或共享底层存储豁免时，还会经 `_scale_kv_cache_memory_for_multi_group` 按最大组页字节占总页字节比例缩减后再划池。空闲时占在 `90%` 左右属正常池化预留，真实剩余请求容量要看引擎日志的 KV token 槽位数与实时块使用率指标。
-
-## 生产边界与防坑速查表
+## 运行时调优硬边界与报错核对
 
 把启动脚本推上生产前，先用[配置体检器](#/tools?tab=doctor)与[旋钮雷达](#/tools?tab=radar)扫一遍跨版本冲突，并按危害从高到低对照下表排雷：
 

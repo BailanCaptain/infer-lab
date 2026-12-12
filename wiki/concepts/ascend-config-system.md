@@ -7,6 +7,8 @@ legacyAnchors:
   复杂异构实战对照glm-双机为何一个-json-键都没传: 省略-json-时怎样核对最终生效值
   v0300-与-main-的严格校验与环境变量收口: 解析完还会被改写生效值不是你写的值
   怎么开: 常用部署配方与排障入口
+  常见误解: 配置覆写与启动校验报错核对
+  生产边界与防坑速查表: 配置覆写与启动校验报错核对
 summary: >-
   昇腾推理开关分散在通用命令行参数、--additional-config JSON 与环境变量三个入口，本页以 v0.30.0 主基线讲清 Pydantic 严格解析、进程单例缓存、平台角色改写与四版本收口演进。
 aliases:
@@ -52,7 +54,7 @@ relations:
     kind: builds-on
     note: patch 换的是名字指向谁，发生得比配置更早
 contradicts: []
-updated: '2026-12-07'
+updated: '2026-12-12'
 origin: gap
 rawSources:
   - >-
@@ -61,7 +63,7 @@ rawSources:
     raw/sha256-e33d10f727ae241a4c63517340397bd46f2b5da6eed35c991c5eb541a6ca79a9.md
 ---
 
-昇腾推理的开关分散在三个入口：vLLM 通用命令行参数、`--additional-config` 传入的 JSON 与操作系统环境变量。**`AscendConfig` 是 `vllm-ascend` 的进程内配置对象：它借助 Pydantic 把 JSON 拆成多组强类型子配置并缓存，供 Worker、调度器和算子读取。** 最终哪个值真正生效，还要经过派生校验、平台角色改写与下游消费者判断。
+启动一条 `vllm serve` 命令时，同一个昇腾特性往往看似能在命令行参数、`--additional-config` JSON 或操作系统环境变量中配置。进程内实际供 Worker、调度器和算子读取的是 `AscendConfig` 对象：它借助 Pydantic 把 JSON 拆成多组强类型子配置并写入进程级单例缓存，随后还要穿过派生校验、平台角色改写与下游消费者判断，才能定下运行时真正生效的值。
 
 ## 同一个开关，为什么有三个地方可以写
 
@@ -94,7 +96,7 @@ file: ascend-config-system-fig-pydantic-flow
 
 需要分清两件事：`extra="forbid"` 只拒绝未声明的键名，并不禁止 Pydantic 的常规类型转换（布尔字段仍由 `TypeAdapter(bool).validate_python` 解析兼容值）；并且如果同一 `VllmConfig` 命中了进程内单例缓存（未触发 `refresh` 或 `rl_config.enabled` 重建），工厂会直接复用旧实例，不会重跑校验。
 
-三路并存还有两笔隐性成本：一是**非空 `--additional-config` 整段参与编译缓存 hash**，改动看似无关的键也可能让默认编译缓存目录换名（不会主动删旧产物）；二是**旧环境变量持续退役**，分形排布（NZ）、融合注意力投影（MLAPO）、矩阵乘通信融合（MC2）与监控守护等旧变量均已收归 JSON，只留少数例外兜底。
+三路并存还有两项隐性成本：一是**非空 `--additional-config` 整段参与编译缓存 hash**，改动看似无关的键也可能让默认编译缓存目录换名（不会主动删旧产物）；二是**旧环境变量持续退役**，分形排布（NZ）、融合注意力投影（MLAPO）、矩阵乘通信融合（MC2）与监控守护等旧变量均已收归 JSON，只留少数例外兜底。
 
 ## JSON 进来以后被拆成什么
 
@@ -205,29 +207,20 @@ unset VLLM_ASCEND_ENABLE_FLASHCOMM1 && vllm serve /models/Qwen3-30B-A3B \
 
 上线前可用 [配置体检器](#/tools?tab=doctor) 一键扫描 `--additional-config` 嵌套层级与版本退市键冲突；遇到「开关写了却没效果」或升级回归时，按进程保留最终配置、安装路径与实际执行路径核对（配置已开启、功能实际触发、指标改善是三次独立核对，详见[版本与配置回归](inference-troubleshooting.md#版本与配置回归同一命令不等于同一路径)）。
 
-## 常见误解
+## 配置覆写与启动校验报错核对
 
-- **「这段 JSON 是上游 vLLM 的功能，文档该在上游。」** 上游只提供容器并把非空字典纳入配置 hash（外加写入少数后端键），平台键与校验逻辑均定义在 `vllm-ascend`。
-- **「环境变量和 JSON 是两条互不相通的路。」** `v0.30.0+` 仍对 `enable_flashcomm1` 与 `VLLM_ASCEND_ENABLE_FLASHCOMM1` 做逻辑或合并，排查时不能把两路当成绝对隔离。
-- **「取不到配置是因为 JSON 写错了。」** `RuntimeError: Ascend config is not initialized` 是缓存为空或缺守卫属性导致的调用时机错误，并非 JSON 语法或字段错。
-- **「同一个进程里配置只解析一次。」** 仅命中缓存且未触发刷新时复用；`refresh=True`、`rl_config.enabled=True`、绑定对象变更或缓存不完整都会触发重建。
-- **「拼错键名总会报错，或者从不报错。」** 进入重构时 `extra="forbid"` 会当场拒收未知键，但命中缓存跳过重建、被工厂提前消费的兼容旧键，以及检测到 `vllm_omni` 时被过滤的未知顶层键属于例外。
-- **「开了 `runtime_config_hot_reload` 就能热改所有 `AscendConfig` 开关。」** 不行：该开关只按固定 `3` 秒间隔热重载独立的可观测性控制面 `runtime_config.json`，修改 `AscendConfig` 主字段仍需重启服务。
+按「静默生效与角色覆写 → 进程缓存与哈希时机 → 启动期异常硬拦截」的排查顺序，高频配置问题与处置方式汇总如下：
 
-## 生产边界与防坑速查表
-
-按排查优先级从「静默生效/覆写」→「缓存与生效时机陷阱」→「启动期硬拦截」排序：
-
-| 风险级别 | 症状 / 高频踩坑 | 真实根因与边界条件（`v0.30.0` 主基线） | 排查顺序与处置方式 |
-| --- | --- | --- | --- |
-| 静默生效 / 覆写 | **写了 `enable_flashcomm1: false` 依然生效** | 容器或终端遗留 `VLLM_ASCEND_ENABLE_FLASHCOMM1=1` / `true`，`derive_and_validate` 对两路做逻辑或（`or`） | 先检查进程实际 `env`，`unset` 该环境变量后重启服务 |
-| 静默生效 / 覆写 | **传了旧环境变量（如 `VLLM_ASCEND_ENABLE_NZ`）毫无效果** | 旧版兼容环境变量已从 `envs.py` 退役并收归 `--additional-config` JSON 字段 | 改为在 JSON 中传对应键（如 `weight_nz_mode`、`enable_mlapo`、`enable_fused_mc2`、`msmonitor_use_daemon`） |
-| 静默生效 / 覆写 | **在 P 节点开重算调度无效果** | `NPUPlatform` 对 `kv_producer` 打告警并把字典里 `recompute_scheduler_enable` 静默写回 `False` | 仅在 PD 分离的 D 节点（`kv_consumer`）开启重算调度 |
-| 缓存与时机 | **修改终端 `export` 或原地改字典后配置没变** | `_ASCEND_CONFIG` 构造完即定型；同一 `VllmConfig` 命中缓存会跳过重建 | 重启服务，或在编程调用中传 `refresh=True` 强制重解析 |
-| 缓存与时机 | **改了一个无关 JSON 键后首次启动变慢** | 非空 `--additional-config` 整段参与 `VllmConfig.compute_hash()`，触发默认编译缓存换目录（不删旧产物） | 属预期行为，固定生产 JSON 键集合以复用编译缓存 |
-| 启动硬拦截 | **启动报 `Extra inputs are not permitted`（`ValidationError`）** | 子配置键误放到顶层、拼错键名或传了退市键（`torchair_graph_config` / `ascend_scheduler` / `dp_allreduce_on_npu` 或 `v0.34+` 的 `profiling_chunk_config`），被 `extra="forbid"` 拒收 | 对照当前版本 `ascend_config.py` 核对嵌套层级；注意装有 `vllm_omni` 时未知顶层键仅打告警不报错 |
-| 启动硬拦截 | **抛出 `RuntimeError: Ascend config is not initialized`** | 调用 `get_ascend_config()` 时进程内单例为空或未通过完整性守卫 | 属进程初始化时机错误（非 JSON 语法错），确认已先执行 `init_ascend_config` |
-| 启动硬拦截 | **派生或平台阶段直接抛 `ValueError`** | `profiling_chunk_config` 不满足 `PP > 1` / 与均衡调度互斥 / 越界；非 PD 角色开启 `recompute_scheduler_enable`；或 `v0.32.0rc+` 给 `runtime_config_hot_reload` 传非 `0/1` 整数 | 按异常信息修正角色、并行度或字段类型后再启动 |
+| 症状 / 高频踩坑 | 真实根因与边界条件（`v0.30.0` 主基线） | 排查顺序与处置方式 |
+| --- | --- | --- |
+| **写了 `enable_flashcomm1: false` 依然生效** | 容器或终端遗留 `VLLM_ASCEND_ENABLE_FLASHCOMM1=1` / `true`，`derive_and_validate` 对两路做逻辑或（`or`） | 先检查进程实际 `env`，`unset` 该环境变量后重启服务 |
+| **传了旧环境变量（如 `VLLM_ASCEND_ENABLE_NZ`）毫无效果** | 旧版兼容环境变量已从 `envs.py` 退役并收归 `--additional-config` JSON 字段 | 改为在 JSON 中传对应键（如 `weight_nz_mode`、`enable_mlapo`、`enable_fused_mc2`、`msmonitor_use_daemon`） |
+| **在 P 节点开重算调度无效果** | `NPUPlatform` 对 `kv_producer` 打告警并把字典里 `recompute_scheduler_enable` 静默写回 `False` | 仅在 PD 分离的 D 节点（`kv_consumer`）开启重算调度 |
+| **修改终端 `export` 或原地改字典后配置没变** | `_ASCEND_CONFIG` 构造完即定型；同一 `VllmConfig` 命中缓存会跳过重建 | 重启服务，或在编程调用中传 `refresh=True` 强制重解析 |
+| **改了一个无关 JSON 键后首次启动变慢** | 非空 `--additional-config` 整段参与 `VllmConfig.compute_hash()`，触发默认编译缓存换目录（不删旧产物） | 属预期行为，固定生产 JSON 键集合以复用编译缓存 |
+| **启动报 `Extra inputs are not permitted`（`ValidationError`）** | 子配置键误放到顶层、拼错键名或传了退市键（`torchair_graph_config` / `ascend_scheduler` / `dp_allreduce_on_npu` 或 `v0.34+` 的 `profiling_chunk_config`），被 `extra="forbid"` 拒收 | 对照当前版本 `ascend_config.py` 核对嵌套层级；注意装有 `vllm_omni` 时未知顶层键仅打告警不报错 |
+| **抛出 `RuntimeError: Ascend config is not initialized`** | 调用 `get_ascend_config()` 时进程内单例为空或未通过完整性守卫 | 属进程初始化时机错误（并非 JSON 语法或字段错），确认已先执行 `init_ascend_config` |
+| **派生或平台阶段直接抛 `ValueError`** | `profiling_chunk_config` 不满足 `PP > 1` / 与均衡调度互斥 / 越界；非 PD 角色开启 `recompute_scheduler_enable`；或 `v0.32.0rc+` 给 `runtime_config_hot_reload` 传非 `0/1` 整数 | 按异常信息修正角色、并行度或字段类型后再启动 |
 
 ## 对照源码
 

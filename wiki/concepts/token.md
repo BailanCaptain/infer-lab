@@ -7,14 +7,18 @@ legacyAnchors:
   r1-在入口拿到了什么: 落到标准部署与模型变体边界
   再交给某一个引擎等待调度: qwen3-8b-标准主基线151936-词表与入口交接
   glm-53-flash-双机与-r1-案例边界154880-词表与入口流转: 落到标准部署与模型变体边界
-  怎么开: 入口控制参数起步配方与报错拦截
-  会报什么错: 入口控制参数起步配方与报错拦截
-  开销和什么时候别开: 入口控制参数起步配方与报错拦截
+  怎么开: 入口分词参数与请求校验边界
+  会报什么错: 入口分词参数与请求校验边界
+  开销和什么时候别开: 入口分词参数与请求校验边界
+  入口控制参数起步配方与报错拦截: 入口分词参数与请求校验边界
+  生产边界与防坑速查表: 入口分词参数与请求校验边界
+  常见误解: 落到标准部署与模型变体边界
+  token-是什么: 文字进模型前为什么要先切成整数编号
 title: Token 与分词：从文本消息、chat_template 到模型编号序列
 type: concept
 origin: gap
 summary: >-
-  Token 是模型用整数编号表示的文本基本单元，本页从子词权衡与字节级 BPE 合并讲起，串联前端 chat_template 渲染、纯整数跨进程流转、增量反分词、Qwen3-8B 的 151936 词表双界校验与特殊控制符隔离。
+  模型用整数编号表示文本片段。输入时，分词器把一段话切成 token 并查出编号。输出时，几个编号有时要凑在一起才显示得出一个字。
 aliases:
   - 词元
   - 令牌
@@ -59,19 +63,24 @@ sources:
   - 'https://huggingface.co/Qwen/Qwen3-8B/raw/main/config.json'
   - 'vllm@ced6857a:vllm/renderers/hf.py#L263-L315'
   - 'vllm@ced6857a:vllm/renderers/hf.py#L753-L885'
-  - 'vllm@ced6857a:vllm/renderers/params.py#L170-L566'
+  - 'vllm@ced6857a:vllm/renderers/params.py#L127-L566'
   - 'vllm@ced6857a:vllm/tokenizers/registry.py#L33-L275'
   - 'vllm@ced6857a:vllm/tokenizers/hf.py#L115-L150'
   - 'vllm@ced6857a:vllm/v1/engine/input_processor.py#L440-L555'
   - 'vllm@ced6857a:vllm/v1/engine/detokenizer.py#L31-L180'
   - 'vllm@ced6857a:vllm/v1/engine/async_llm.py#L361-L525'
-  - 'vllm@ced6857a:vllm/entrypoints/openai/chat_completion/protocol.py#L310-L610'
+  - 'vllm@ced6857a:vllm/entrypoints/openai/chat_completion/protocol.py#L278-L1010'
   - 'vllm@ced6857a:vllm/v1/core/sched/utils.py#L94-L136'
   - 'vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L1279-L1470'
   - 'https://github.com/deepseek-ai/deepseek-recipe/blob/935817c66f5d6e64838f419692545f06787e485f/docs/tokenizer.md'
   - 'https://github.com/huggingface/tokenizers/blob/afaae088837b277c19f90604a1111a272838857b/tokenizers/src/models/bpe/model.rs#L475-L520'
   - 'https://github.com/huggingface/tokenizers/blob/afaae088837b277c19f90604a1111a272838857b/tokenizers/src/tokenizer/added_vocabulary.rs#L242-L316'
   - 'raw:sha256-18af2b334f83526e141288bc158cd9c96a87167e8bdc8ee60da39ec7fca173f2.md#L1-L4362'
+  - 'vllm@ced6857a:vllm/v1/engine/core.py#L135-L153'
+  - 'vllm@ced6857a:vllm/v1/structured_output/__init__.py#L67-L84'
+  - 'vllm@ced6857a:vllm/v1/engine/__init__.py#L107-L133'
+  - 'vllm@ced6857a:vllm/entrypoints/openai/chat_completion/serving.py#L570-L915'
+  - 'vllm@ced6857a:vllm/config/model.py#L695-L712'
 verified:
   - releases/v0.30.0
 evidence: C
@@ -80,75 +89,65 @@ relations:
     kind: builds-on
     note: 承接请求全景鸟瞰的第 1 件事与第 4 件事，拆解真实模型怎样把对话渲染、切块成整数编号，又怎样把输出编号还原为文字
 contradicts: []
-updated: '2026-12-07'
+updated: '2026-12-12'
 rawSources:
   - raw/sha256-18af2b334f83526e141288bc158cd9c96a87167e8bdc8ee60da39ec7fca173f2.md
   - raw/sha256-a286cea73b40ebc9285e52549c14c6266494637fdb983122a87632839080a589.md
 ---
 
-## Token 是什么？
+## 文字进模型前，为什么要先切成整数编号？
 
-**Token（词元）是模型处理文本的基本单位：一段文字在进入神经网络之前，先被切成一块块 token，每块到词表里查出一个整数编号（token ID），模型真正接收和生成的都是这一串整数编号。**
-
-在[一次请求全景鸟瞰](request-overview.md)中我们已经看到，NPU 上的矩阵乘法只认一排排浮点数，不认「推」「理」这样的汉字字符。拿一句「推理引擎怎么工作」来看，文字进门的第一步就是切块与查号：
+NPU 上的矩阵乘法只认一排排浮点数，不认「推」「理」这样的汉字字符。在[一次请求全景鸟瞰](request-overview.md)里，任何一句话进入推理服务的第一步，都是由**分词器（tokenizer）**把它切成离散片段（**token**，词元），再到**词表（vocabulary）**里逐块查出整数编号（token ID）：
 
 ```wiki-diagram
 file: token-intro
 ```
 
-负责切块和查编号的程序叫**分词器（tokenizer）**。上图用教学示意设定把句子切成「推理」「引擎」「怎么」「工作」4 块，再到**词表（vocabulary）**（即「文本单元 ↔ 整数编号」的对照字典）里查出 `[9123, 40517, 2256, 1180]`。词表在训练分词器时定死，并与采用这套映射的模型权重配套发布（目录分布见 [HuggingFace 模型目录解剖](hf-model-anatomy.md#模型目录文件地图启动时谁读哪份文件)）；推理时必须用配套词表，否则同一个编号指代的就不再是训练时那块文字。
+上图用教学示意设定把「推理引擎怎么工作」切成「推理」「引擎」「怎么」「工作」`4` 块，查出 `[9123, 40517, 2256, 1180]`。词表在训练分词器时定死，并与模型权重配套发布（目录结构见 [HuggingFace 模型目录解剖](hf-model-anatomy.md#模型目录文件地图启动时谁读哪份文件)）；不同模型家族的整数编号语义完全绑定各自词表与权重，绝不可跨模型互换，否则从[嵌入（embedding）](embedding.md)表里抽出的就是错误向量行。
 
-一块 token 不一定对应一个自然语言词语：它可以是常见词、子词片段、标点、空白，甚至半个汉字的几个字节。切出的 4 个 token 按顺序排在位置 `0`、`1`、`2`、`3`。**编号回答「这是词表里的哪一项」，位置回答「它在当前序列里排第几」**；同一个编号可在句子里反复出现，每次出现都占据独立位置。
-
-整数编号本身只是词表里的“座位号”，不能直接做加减乘除。它的下一站是[嵌入（embedding）](embedding.md)：按编号从嵌入表里抽出一行浮点数向量，再送入后续各层的[矩阵乘](matmul-and-weights.md)。阅读源码与排查长度问题时，先把下面三个概念彻底分开：
+一块 token 不一定等于一个汉字或一个英文单词：它可以是常用双字词、子词词根、标点空白，甚至只是生僻字或 emoji 的半截字节（字数与 token 数之间不存在固定换算比例）。切出的 `4` 个 token 按先后排在位置 `0`、`1`、`2`、`3`。整数编号本身只是词表里的行下标，不能直接做加减乘除，下一站要按编号去嵌入表抽出一行浮点向量再送入[矩阵乘](matmul-and-weights.md)。先把三个极易混淆的对象分开：
 
 | 对象 | 回答什么问题 | 在推理过程中怎样变化 |
 | --- | --- | --- |
-| Token ID（词元编号） | 这是词表字典里的哪一个单元？ | 离散整数；同一编号可在一条序列中重复出现多次 |
-| 序列位置（`positions`） | 这个单元出现在当前序列的第几处？ | 从 `0` 起按顺序递增，与编号数值大小毫无关系 |
-| 嵌入向量（embedding） | 模型第 1 层从哪一排浮点数开始算？ | 用编号查嵌入表得到初始向量；穿过各层后结合上下文不断变换 |
+| **Token ID（词元编号）** | 这是词表字典里的哪一项？（受词表行数 `vocab_size` 约束） | 离散整数；同一编号可在一条序列里重复出现，且编号相近不代表词义相近 |
+| **序列位置（`positions`）** | 这块文本排在当前序列第几处？（受上下文上限 `max_model_len` 约束） | 从 `0` 起连续递增，重复出现的同一编号也各自占独立位置 |
+| **嵌入向量（embedding）** | 模型第 1 层从哪一排浮点数开始计算？ | 按编号查表取出初始向量，穿过各层后融入上下文不断变换 |
 
-编号数值相近不代表词义相近，也不代表序列位置相邻。**此外，分词器记录的条目数与模型 `config.json` 的 `vocab_size` 不一定相等。** 像 `Qwen3-8B` 这类语言模型会在权重矩阵末尾预留额外行，部分多模态分词器也可能带有超出文本词表的媒体占位编号；判断编号能否合法送入模型，必须结合引擎的输入校验路径，不能只看单侧数字。
+注意分词器记录的条目数与模型 `config.json` 里的 `vocab_size` **不一定相等**：像 `Qwen3-8B` 会在权重矩阵末尾预留分词器日常切分从不产出的扩展行，而部分多模态分词器则会携带超出语言模型词表的媒体占位编号。
 
 ## 为什么不按整词或单个字切，而要切成子词？
 
-**切得越粗，词表越大且总有收不全的新词；切得越细，词表虽小但序列会拉得很长。子词（subword）分词在两者之间取平衡：高频词和常用词根整块收入词表，低频或新造词拆成更小片段。** 能否彻底避免“未知词”，还取决于最小兜底单元是否完备：下文讲的字节级 BPE 用全部 `256` 种单字节兜底，而普通字符级子词分词器遇到未收录字符仍会退回未知标记。
+词表行数 $V$ 与序列长度 $S$ 是一对互相牵制的工程变量：
 
-词表行数（记为 $V$）与序列长度（记为 $S$）需要同时权衡，因为模型首尾与中间各层的开销分别由它们决定：
+- **词表 $V$ 决定模型首尾两张大矩阵的行数**：输入端 `embed_tokens` 与输出端 [lm_head](lm-head.md) 都要给全部 $V$ 项各留一行。以 `Qwen3-8B`（$V = 151,936$，$H = 4,096$，`tie_word_embeddings = false`）为例，仅首尾两张词表矩阵就占 $2 \times 151,936 \times 4,096 \approx 1.24\text{B}$ 参数。
+- **序列长度 $S$ 决定前向处理的位置数与历史缓存规模**：标准全注意力模型的 [KV cache](kv-cache.md) 随 $S$ 线性增长（混有[线性注意力层](linear-attention.md)的架构中，线性层按请求存定长状态，需按层区分）。
 
-- **词表 $V$ 决定模型首尾两张大矩阵的行数**：输入端 `embed_tokens` 要给每个编号留一行，输出端 [lm_head](lm-head.md) 每步也要给全部 $V$ 项各算一个分数（[后文](#生成的编号怎样变回文字)细讲）。以标准主基线 `Qwen3-8B`（$V = 151,936$，$H = 4,096$，`tie_word_embeddings = false`）为例，首尾两张词表矩阵合计就占 $2 \times 151,936 \times 4,096 \approx 1.24\text{B}$ 参数。
-- **序列长度 $S$ 决定前向要处理的位置数与历史缓存规模**：每个 token 占一个位置。在 `Qwen3-8B` 这类标准全注意力模型中，历史 K/V 存入 [KV cache](kv-cache.md)，占用随 $S$ 线性增长；而包含[线性注意力层](linear-attention.md)的混合架构中，线性层按请求存固定大小状态，不能把所有层都按每位置一份估算。
+仍拿「推理引擎怎么工作」这 `8` 个汉字（UTF-8 下常用汉字每字 `3` 字节，总计 $8 \times 3 = 24$ 字节）对比四种切分粒度：
 
-还是拿「推理引擎怎么工作」这 `8` 个汉字（UTF-8 编码下常用汉字每字占 `3` 个字节，字节总量 $L_{\text{byte}} = 8 \times 3 = 24$）对比四种切分粒度：
-
-| 切分粒度 | 本句切分结果（示意） | 切出的序列长度 $S$ | 词表规模 $V$ 与未登录词表现 |
+| 切分粒度 | 本句切分结果（示意） | 切出的序列长度 $S$ | 词表规模 $V$ 与生僻词表现 |
 | --- | --- | --- | --- |
-| 按单字节切 | 24 个独立 UTF-8 字节 | `24` 个 token | 仅需 `256` 项即可拼出任意有效 UTF-8 文本，但序列膨胀 6 倍 |
-| 按单字/字符切 | `推｜理｜引｜擎｜怎｜么｜工｜作` | `8` 个 token | 需收录数万至十余万字符，序列仍偏长 |
-| 按子词切（主流方案） | `推理｜引擎｜怎么｜工作` | `4` 个 token | 十余万项（如 `Qwen3-8B` 为 `151,936`）；常见词成块、生僻字退回小片段 |
-| 按完整词/短语切 | 若恰好收录「推理引擎」则仅 `3` 块 | `3` 个 token | 词表极度膨胀，遇到新造词、专名或拼写变体只能退回未知标记 |
+| 按单字节切 | `24` 个独立 UTF-8 字节 | `24` 个 token | 仅需 `256` 项即可覆盖任意有效 UTF-8 文本，但序列拉长 `6` 倍 |
+| 按单字/字符切 | `推｜理｜引｜擎｜怎｜么｜工｜作` | `8` 个 token | 需收录数万至十余万字符，序列仍偏长，未收录字符仍退回未知符 |
+| **按子词切（主流方案）** | `推理｜引擎｜怎么｜工作` | **`4` 个 token** | 十余万项（如 `Qwen3-8B` 为 `151,936`）；高频词成整块，生僻词拆成小片段[^subword-algos] |
+| 按完整词/短语切 | 若收录「推理引擎」则仅 `3` 块 | `3` 个 token | 词表极度膨胀，遇到新造词、专名或拼写变体只能退回未知标记 |
 
-主流大语言模型普遍采用子词分词，常见三类算法学习片段的准则不同。**BPE** 从最小单元出发，按相邻共现频次逐轮向上合并（Sennrich 等人最早将其引入神经机器翻译以消除稀有词瓶颈，下一节演示）；**WordPiece** 改用提升语料似然度的比值挑选合并对；**Unigram** 则从大词表出发逐步裁剪并按概率选切分方案。遇到生僻字符时究竟退回字节还是替换成未知标记，取决于具体分词器的配置。
+[^subword-algos]: **三类子词学习算法**：**BPE** 从最小单元出发按相邻共现频次逐轮向上合并（Sennrich 等人引入神经机器翻译）；**WordPiece** 改按提升语料似然度的比值挑选合并对；**Unigram** 则从大词表出发逐步裁剪并按概率选切分路径。
 
 ## 字节级 BPE 怎样一步步切出 token？
 
-**字节级 BPE（Byte-level Byte Pair Encoding，字节对编码）以单字节为最底层原子单元。** 它先按正则规则把原文预切分成互不跨越的小段，再在每段内转为 UTF-8 字节序列，对照合并优先级表反复把最优先的相邻块并成一块，最后逐块查词表得出编号。主流中文及多语种大模型（如 `Qwen3` 系列）普遍采用这一路线。
+主流多语种大模型（如 `Qwen3` 系列）普遍采用**字节级 BPE（Byte-level Byte Pair Encoding，字节对编码）**，分三步把原始文本变成整数序列：
 
-**第一步看底层原子：UTF-8 字节。** UTF-8 编码下，ASCII 英文、数字和半角标点各占 `1` 字节，常用汉字占 `3` 字节。每字节共 $2^8 = 256$ 种取值，常记作两位十六进制数——例如「推」是 `E6 8E A8`，「理」是 `E7 90 86`。字节级 BPE 把全部 `256` 个单字节收入基础词表，因此**任何合法 UTF-8 文本（哪怕是生僻字或 emoji）最差都能退回单字节表示，无须依赖未知词标记（`<unk>`）**。
-
-**第二步看合并围栏：正则预切分（pre-tokenization）。** 合并前先按字符类别把文本切成独立小段，禁止跨段合并。常见规则如下：连续汉字与字母成段，数字按固定位数切开（`Qwen3` 按单数字切，部分模型家族按最多 `3` 位切），标点和空白单独成段，英文 `'s`/`'ll` 缩写单列，文字前紧邻的一个非换行空格或标点常并入后续段。按最多 3 位数字规则示意，「工作了2048秒。」预切成 `工作了`、`204`、`8`、`秒`、`。` 共 5 段；英文 `"hello world"` 分成 `"hello"` 与 `" world"`；「推理引擎怎么工作」8 个汉字落在同一段内。
-
-**第三步看核心循环：按合并表优先级逐对归并。** 训练分词器时，算法统计语料中最常相邻的片段并注册为合并规则，行号越靠前优先级越高（`tokenizer.json` 只保存最终词表与合并表，不含原始语料）。推理时每轮都合并当前排名最靠前的一对，每合并 1 次总块数减 1。下图用示意规则放大「推理」两个字的合并全过程：
+1. **底层原子（`256` 种 UTF-8 单字节兜底）**：UTF-8 编码下 ASCII 字符占 `1` 字节，常用汉字占 `3` 字节（如「推」为 `E6 8E A8`，「理」为 `E7 90 86`）。字节级 BPE 把全部 $2^8 = 256$ 个单字节收入基础词表，**任何合法 UTF-8 文本（含生僻字与 emoji）最差都能退回单字节表示，无需 `<unk>` 未知词标记**。
+2. **合并围栏（正则预切分 pre-tokenization）**：合并前先按字符类别切成互不跨越的小段——连续汉字与字母成段，数字按固定位数切开（`Qwen3` 按单数字切，部分模型按最多 `3` 位切），标点与空白单列，英文 `'s`/`'ll` 单列，词前紧邻的一个空格常并入后续段（如 `"hello world"` 切成 `"hello"` 与 `" world"`；按最多 3 位数字示意，「工作了2048秒。」预切成 `工作了`、`204`、`8`、`秒`、`。` 共 `5` 段）。
+3. **优先级循环合并**：训练分词器时按相邻频次生成合并表（行号越前优先级越高，`tokenizer.json` 仅存最终词表与合并表）。推理时每轮合并当前排名最高的一对相邻块，每并 `1` 次总块数减 `1`：
 
 ```wiki-diagram
 file: token-bpe
 ```
 
-顺着上图逐行核对：起点是 `E6 8E A8 E7 90 86` 共 `6` 个单字节块。第 1 轮 `E6 + 8E` 命中优先级最高的规则 1，并成 `E6 8E`（剩 `5` 块）；第 2 轮 `E7 + 90`（规则 2）优先级高于 `E6 8E + A8`（规则 3），先并出 `E7 90`（剩 `4` 块）。第 3、4 轮分别合成「推」「理」（剩 `2` 块），第 5 轮合成「推理」（剩 `1` 块）后查出示意编号 `9123`。把同一算式推广到整句 `8` 个汉字，总剩余词元数满足单步守恒：
+顺着上图追踪「推理」（`E6 8E A8 E7 90 86` 共 `6` 个单字节块）：第 1 轮 `E6 + 8E` 命中规则 1（剩 `5` 块）；第 2 轮 `E7 + 90` 优先级高于 `E6 8E + A8`，先并出 `E7 90`（剩 `4` 块）；第 3、4 轮合成「推」「理」（剩 `2` 块）；第 5 轮合成「推理」（剩 `1` 块）查得示意编号 `9123`。推广到整句 `8` 个汉字，剩余词元数满足单步守恒：
 
 $$N_{\text{tok}} = N_{\text{byte}} - M_{\text{char}} - M_{\text{word}} = 24 - 16 - 4 = 4$$
-
-各阶段块数与合并次数的对应关系如下（合并次数与编号均为教学示意）：
 
 | 处理阶段 | 序列中的当前切块状态 | 发生合并次数 | 当前剩余块数 |
 | --- | --- | --- | --- |
@@ -157,48 +156,40 @@ $$N_{\text{tok}} = N_{\text{byte}} - M_{\text{char}} - M_{\text{word}} = 24 - 16
 | 相邻单字合并成双字词 | `推理｜引擎｜怎么｜工作` 成对合并 | `4` 次 | `4` 个 token |
 | 查词表映射为整数序列 | 对照词表输出最终 `prompt_token_ids` | — | `[9123, 40517, 2256, 1180]` |
 
-如果遇到语料中极少出现的生僻字，合并会在中途停下。比如汉字「犇」的 UTF-8 编码是 `E7 8A 87`：假设合并表里只学过 `E7 + 8A` 这一条规则，没有后续与 `87` 的合并项，它最终就会停留在 `E7 8A` 和 `87` 两个 token 上——**每个 token 都只装了半个汉字的字节**，下一节讲流式反分词时就会看到它带来的直接后果。只要固定预处理规则与合并表、且关闭训练期专用的随机切分（BPE dropout / subword regularization），同一段文本每次切出的编号序列就是严格确定、可复现的。
+若遇到语料罕见的生僻字，合并会在半途停下：例如「犇」（`E7 8A 87`）若只命中 `E7 + 8A` 而无后续合并项，就会停在 `E7 8A` 和 `87` 两个“半字字节 token”上。只要锁死预切分正则与合并表并关闭训练期随机切分（BPE dropout），同一文本切出的编号序列严格确定可复现。
 
 ## 聊天消息：先套模板，再分词
 
-**调用 `/v1/chat/completions` 发送多轮聊天消息时，消息先经对话模板拼成一整段格式化文本，再交给分词器编码成 token 编号。** 这份与模型配套发布的模板叫 `chat_template`（一段 Jinja 模板脚本），负责在系统提示、对话历史与末尾助手起始处插入训练时约定的角色控制标记。
+调用 `/v1/chat/completions` 时，多轮消息先经配套 Jinja 脚本 **`chat_template`** 拼成带角色边界符的格式化文本，再编码为 token 编号。以 `Qwen3-8B`（`vocab_size = 151936`、`bos_token_id = 151643`、`eos_token_id = 151645`）的 ChatML 模板为例：每条消息以 `<|im_start|>角色\n` 开头、`<|im_end|>\n`（`151645`）收尾；`add_generation_prompt=True` 时末尾自动补 `<|im_start|>assistant\n`，并由 `enable_thinking` 等模板变量控制 `<think>...</think>` 前缀。注意**占独立词表编号不等于 `special=true`**：许多思考模型将 `<|im_start|>` / `<|im_end|>` 标为 `special=true`，却把 `<think>` 作为新增词元（added token）标为 `special=false`，以便 `skip_special_tokens=true` 反分词时隐去角色控制符而保留思考标签。
 
-模型在后训练（SFT 监督微调 / RL 强化学习）阶段见到的对话都严格遵守各自的模板标记协议，靠控制标记区分 `system`、`user` 与 `assistant`。以 `v0.30.0` 主基线标准模型 `Qwen3-8B`（`vocab_size = 151936`，`bos_token_id = 151643`，`eos_token_id = 151645`）为例，其模板遵循 ChatML 风格：每条消息以 `<|im_start|>角色名\n` 开头、`<|im_end|>\n`（`151645`）收尾。开启 `add_generation_prompt=True` 时，末尾还会自动拼上 `<|im_start|>assistant\n`，并按 `enable_thinking` 等变量控制 `<think>...</think>` 前缀。
-
-不同模型家族的模板语法与标记属性各有差异，切勿跨模型混套。还需注意一个常见细节：**“在词表里占独立编号”不等于被标为 `special=true`**。许多思考模型会把角色边界符（如 `<|im_start|>`、`<|im_end|>`）标为 `special=true`，却把 `<think>` 等推理标签作为新增词元（added token）标为 `special=false`；这直接决定反分词设 `skip_special_tokens=true` 时，哪些控制符被隐去、哪些保留给上层解析器。
-
-落到 `v0.30.0` 主基线的跨进程架构中，**只有前端 `API Server` 进程持有分词器**——它负责模板渲染、BPE 一步编码、`InputProcessor` 长度与词表校验以及出口的 `OutputProcessor` 增量反分词；跨过 ZMQ 进程边界后，`EngineCore` 与 `NPUWorker` 全程只见纯整数 `token_id` 与 `stop_token_ids`（`v0.32.0rc+` 词表校验下沉至 `BaseRenderer` 且昇腾切至 MRV2 `input_buffers`，详见上方版本切片）：
+普通聊天请求由前端 `API Server` 完成文本编解码。传到 `EngineCore` 后，这段提示词以整数编号参与调度和查表。进程间还会传请求 ID 和采样参数。结构化输出是个例外，引擎在未跳过分词器初始化时也能使用分词器来约束生成。下图只追踪文本与编号的转换。
 
 ```wiki-diagram
-file: token-fig-chat-pipeline
+file: token-specimen-chat-pipeline
 ```
 
-围绕这一主机侧闭环，日常排查长度不符与输出异常时必须守住三条铁律：
+排查对话长度与编码差异时，牢记三条主机侧规则：
 
-1. **真实输入长度（`prompt_len`）统计的是套完模板后的整条编号序列**：多轮对话的系统说明、历史问答、所有 `<|im_start|>` / `<|im_end|>` 边界符及末尾助手引导符都会进入 `prompt_token_ids`。仅对用户最后一句裸文本分词，永远算不出服务端校验的 `prompt_len`；模板渲染与编码均在主机 CPU 完成，尚未占用 NPU。
-2. **一步直出编号，避免二次编码重复塞入 BOS（序列起始符，Beginning of Sequence）**：`safe_apply_chat_template` 默认以 `tokenize=True` 直接输出扁平整数列表（并设 `return_dict=False` 兼容 Transformers v5）。若线下先用 `tokenize=False` 拿到字符串再单独调 `tokenizer.encode(...)`，务必传 `add_special_tokens=False`，否则自动补 BOS 会多塞一遍起始符导致长度与哈希错位。比对两次编码结果时，还要锁死消息正文、`tokenizer` 版本、模板文本与变量（如 `enable_thinking` / `reasoning_effort`）并关闭随机切分。
-3. **无模板目录调用对话接口会当场报错**：Transformers v4.44 起移除了硬编码默认模板。当 `resolve_chat_template` 走完四级回落仍找不到可用模板（常见于裸基座目录），`vllm` 直接抛 `ChatTemplateResolutionError` 拒绝请求（已有配套模板的模型不受影响）。
+1. **`prompt_len` 统计的是套完模板后的完整编号序列**：系统提示、历史多轮消息、全部 `<|im_start|>` / `<|im_end|>` 边界符与助手引导符均计入 `prompt_token_ids`；只数最新一句用户裸文本永远对不上服务端校验长度。
+2. **一步直出编号，防二次编码重塞 BOS（序列起始符）**：`safe_apply_chat_template` 默认以 `tokenize=True` 直出扁平 `list[int]`（未显式指定 `return_dict` 时设为 `False`，以 兼容 Transformers v5）。线下若先用 `tokenize=False` 拿文本再调 `tokenizer.encode(...)`，必须传 `add_special_tokens=False`，否则重复插入 BOS 会改变长度并令 Prefix Caching 哈希发生变化。对比两次编码还要固定消息正文、分词器版本、模板文本和模板变量。
+3. **无模板目录调对话接口直接拒收**：`resolve_chat_template` 依次尝试「显式参数/命名模板 → `tools is None` 时的 `AutoProcessor` → `AutoTokenizer` → 内置回落模板」，四级皆空（常见于裸基座目录）即抛 `ChatTemplateResolutionError`。
 
 ## 生成的编号怎样变回文字？
 
-**NPU 每轮前向算完后，由输出头 `lm_head` 给词表全部条目打分、采样器选出 1 个新编号，主机端的增量反分词器（`IncrementalDetokenizer`）再把累积编号按 UTF-8 字节流实时拼回可读文字。**
+NPU 每步经 [lm_head](lm-head.md) 打分与 [sampling](sampling.md) 选出 `1` 个新整数编号后，一边追加进上下文供下一步 Decode 使用，一边交给前端 `OutputProcessor` 的增量反分词器 `IncrementalDetokenizer.update`（快速路径走 `FastIncrementalDetokenizer.decode_next`）按 UTF-8 字节流拼回文字。
 
-打分与采样（详见 [lm_head](lm-head.md) 与 [sampling](sampling.md)）产出的只是整数 token ID；引擎将其追加进上下文充当下一轮 Decode 输入，同时由前端 `OutputProcessor` 里的 `IncrementalDetokenizer.update`（快速路径走 `FastIncrementalDetokenizer.decode_next`）增量解码。由于字节级 BPE 里单个 token 既可以是多个汉字，也可以只是生僻字的半截 UTF-8 字节，反分词器必须维护字节缓冲。沿用「推理」与生僻字「犇」（`E7 8A 87`）走一遍流式输出：
+因为单个 token 可能只装了半个汉字的字节，反分词器必须维护字节缓冲。沿用「推理」与生僻字「犇」（`E7 8A 87`）走一遍流式输出：
 
 | 第几个输出 token（示意） | 查词表还原出的字节 / 标记 | 缓冲区暂存未吐出的字节 | 客户端屏幕新增的可见文字 |
 | --- | --- | --- | --- |
 | 步 1（编号 `9123`） | `E6 8E A8 E7 90 86` | 无 | `推理` |
-| 步 2（编号 `148201`，半字片段） | `E7 8A` | `E7 8A` | 无（不足完整 UTF-8 字符，先攒着防乱码） |
-| 步 3（编号 `135`，补齐末字节） | `87` | 无 | `犇`（与暂存的 `E7 8A` 凑齐 3 字节后吐出） |
-| 步 4（`EOS 151645`，`<|im_end|>`） | 结束控制符（命中判停） | 无 | 无（默认跳过停止符文字解码，但仍写入内部 `self.token_ids`） |
+| 步 2（编号 `148201`，半字片段） | `E7 8A` | `E7 8A` | 无（不足完整 UTF-8 字符，暂存防乱码） |
+| 步 3（编号 `135`，补齐末字节） | `87` | 无 | `犇`（与暂存的 `E7 8A` 凑齐 `3` 字节后吐出） |
+| 步 4（`EOS 151645`，`<|im_end|>`） | 结束控制符（命中判停） | 无 | 无（默认跳过停止符文字解码，但仍记入内部 `self.token_ids`） |
 
-可以看到，模型一共生成了 `4` 个输出 token（内部 `self.token_ids` 完整记入 `[9123, 148201, 135, 151645]` 共 `4` 个整数），客户端流式界面上的可见文字却只更新了 `2` 次。
+这里生成了 4 个编号 `[9123, 148201, 135, 151645]`，界面却只有 2 次可见文字更新。除多字节拼字外，`check_stop_strings` 还会为匹配停止串暂扣文字。默认 `include_stop_str_in_output=False` 时，末尾停止符可记入 `skipped_stop_token_id` 和 `self.token_ids`，但不显示 `<|im_end|>`。流里还可能有角色、用量和 `[DONE]` 事件。核对输出长度要数生成的编号，不能数 [SSE 事件](streaming-output.md)。
 
-除了多字节拼字缓冲，停止条件也会让**流式文本增量**与**内部输出编号序列**脱钩。为匹配停止字符串（`stop`，由 `check_stop_strings` 判定），反分词器需按配置暂扣末尾待确认字符（见[流式输出](streaming-output.md)）。此外，当命中 `eos_token_id`（如 `Qwen3-8B` 的 `151645`）或 `stop_token_ids` 且 `include_stop_str_in_output` 为默认 `False` 时，在 `stop_terminated` 分支下 `IncrementalDetokenizer.update` 会记下 `skipped_stop_token_id`：**跳过该停止符的文字解码（不把 `<|im_end|>` 打印到屏幕），但仍把该编号追加进内部 `self.token_ids`**。因此单凭前端可见文字，无法反推完整输出编号序列。
-
-最后把三个常混的长度口径分清：**输入长度（`prompt_len`）**是套完模板后的已有 token 数；**输出上限（`max_tokens`）**约束本次最多新生成多少个 token；**上下文容量（`max_model_len`）**约束单条请求「输入 + 输出」的总长度上限（命中结束符或停止串会提前终止）。
-
-下图把上述**流式反分词字节缓冲与停止符跳字**，和下文真实模型的**词表分段与入口双边界校验**并排画在同一画布上，方便对照查阅：
+同时分清三个长度参数：**`prompt_len`** 是套完模板后的输入 token 数；**`max_tokens`** 限制本次最多新生成多少个输出 token；**`max_model_len`** 限制单条请求「输入 + 输出」的总位置上限。下图把流式字节缓冲、停止符跳字与下文词表双边界校验并排汇总：
 
 ```wiki-diagram
 file: token-fig-detokenizer-vocab-bounds
@@ -206,61 +197,28 @@ file: token-fig-detokenizer-vocab-bounds
 
 ## 落到标准部署与模型变体边界
 
-理解了通用分词与模板闭环后，下面先落到全站 `v0.30.0` 主基线的标准模型 `Qwen3-8B`，再对照 DeepSeek 协议库的特殊标记区间隔离。
-
 ### Qwen3-8B 标准主基线：151936 词表与入口交接
 
-在本站单真源预设 `Qwen3-8B` 的 `config.json` 中，核心词表字段为 `"vocab_size": 151936`、`"bos_token_id": 151643`、`"eos_token_id": 151645`（`<|im_end|>`）与 `"tie_word_embeddings": false`（交互演示见[模型探索 3D 第 1 步：输入分词](#/model?view=play&step=1)）。因为首尾词表不共享，输入 `embed_tokens` 与输出 `lm_head` 在 NPU 显存中各占一张 $151,936 \times 4,096$ 的 BF16 矩阵（单表约 `1.16 GiB`，合计 `2.32 GiB`；见 [HF 模型目录解剖](hf-model-anatomy.md#词表与首尾共享vocab_sizetie_word_embeddings-与权重核对)，`Qwen3-0.6B` 靠 `tie_word_embeddings: true` 省去一半）。
+`Qwen3-8B` 的 `config.json` 定义 `"vocab_size": 151936`、`"bos_token_id": 151643`、`"eos_token_id": 151645` 与 `"tie_word_embeddings": false`（交互演示见[模型探索 3D 第 1 步：输入分词](#/model?view=play&step=1)）：输入 `embed_tokens` 与输出 `lm_head` 在 NPU HBM 中各占一张 $151,936 \times 4,096$ 的 BF16 矩阵（单表约 `1.16 GiB`，合计 `2.32 GiB`，见 [HF 模型目录解剖](hf-model-anatomy.md#词表与首尾共享vocab_sizetie_word_embeddings-与权重核对)；`Qwen3-0.6B` 靠 `tie_word_embeddings: true` 省去一半）。
 
-`Qwen3` 系列也是上游 `vLLM` 源码注释中点名的“模型词表大于分词器词表”代表，核对编号校验时须把三组上界分开：
+`Qwen3` 也是源码中典型的“模型词表大于分词器日常编码上界”模型，入口与采样按各自用途采用不同上界：
 
-1. **分词器可发出的编号与 `tokenizer.max_token_id`**：分词器日常编码只会产出词表与新增特殊标记范围内的编号；在 `v0.30.0` 主基线的 `HfTokenizer` 中，缓存上界取词表最大编号与 `tokenizer.vocab_size` 的较大值。
-2. **模型词表大小（`model_vocab_size`）**：即 `model_config.get_vocab_size()`。`Qwen3-8B` 权重矩阵共 `151,936` 行（有效行下标 `0..151935`），末尾预留了分词器日常切分不会产出的扩展行；反过来，部分多模态分词器会带有超出语言模型词表的媒体占位编号。
-3. **请求入口与采样参数的不同上界**：在 `InputProcessor._validate_model_input` 中，`tokenizer` 存在时同时拦截负数（`min_input_id < 0`）并取两者的较大上界：
+1. **请求入口双界兼容校验**：在 `v0.30.0` 中，只有传入非空编号序列且分词器已初始化，`InputProcessor._validate_model_input` 才 拦截负数（`min_input_id < 0`），并取分词器最大编号 `tokenizer.max_token_id`（`HfTokenizer` 取词表最大 ID 与 `tokenizer.vocab_size` 较大值）和模型词表末行 `model_vocab_size - 1` 的较大上界：
 
 $$0 \le \text{token\_id} \le \max(\text{tokenizer.max\_token\_id},\; \text{model\_vocab\_size} - 1)$$
 
-越界编号会在主机 CPU 入口直接抛 `Token id … is out of vocabulary`，绝不放进 NPU 触发静默零向量。采样侧校验口径则按参数用途区分：候选白名单 `allowed_token_ids` 直接索引 logits 列，按 `0 <= id < model_config.get_vocab_size()` 校验；而 `bad_words` 由分词器编码后按 `0 <= id <= tokenizer.max_token_id` 校验。
-
-校验通过后，`AsyncLLM.add_request` 先在前端 `OutputProcessor` 登记反分词状态与输出队列，再经 ZMQ（ZeroMQ，进程间高速消息通信库）发往 `EngineCore` 等待调度。直到调度器分配好预算，昇腾 Worker 的 `NPUModelRunner._prepare_inputs` 才在 [NPU 硬件](hardware-devices.md)的[设备内存](device-memory.md)（HBM）上准备 `input_ids` 与 `positions` 张量，按[平台契约](vllm-platform-interface.md)交昇腾算子执行[嵌入查表](embedding.md)。**主机内存里的字符串、编号列表与设备 HBM 里的权重、激活、KV cache 分属两本独立账，切勿把“几个 token 整数”等同于设备显存字节数。**
+满足上述前提时，越界编号在主机入口触发 `Token id … is out of vocabulary`。跳过分词器初始化时，调用方要自行校验编号。采样侧则按用途区分：白名单 `allowed_token_ids` 直接索引 `logits` 列，按 `0 <= id < model_vocab_size` 校验；禁用词 `bad_words` 经分词器编码后按 `0 <= id <= tokenizer.max_token_id` 校验。
+2. **提示词编号的交接**：校验通过后，`AsyncLLM.add_request` 在前端登记反分词器状态并经 ZMQ 将整数序列发往 `EngineCore`；待排上预算后，昇腾 `NPUModelRunner._prepare_inputs` 才在[设备内存](device-memory.md)（HBM）构造 `input_ids` 与 `positions` 张量送入[嵌入查表](embedding.md)。注意入口只有 `4` 个 token 整数仅代表序列占 `4` 个位置，NPU 显存仍需常驻数 GiB 模型权重、分页 KV 块池与前向激活，切勿把主机整数个数当作设备显存开销。
 
 ### DeepSeek Recipe：控制标记与用户文字怎样分开
 
-同样在屏幕上显示为一串字符，模板插入的角色控制标记和用户输入的普通文字绝不应当混为一谈。以独立协议转换库 DeepSeek Recipe 为例：`render_conversation` 在渲染提示词的同时，会显式返回记录**真实控制标记字节区间**的 `special_ranges`。后续编码器只在这些区间内匹配特殊控制编号，其余普通用户文本一律跳过附加特殊词表、按常规子词切分。
+如果用户在提问正文里原样敲出某个控制标记字符串（例如请模型解释该标记的含义），怎样防止它被误当成角色切换符导致提示词注入？独立协议库 DeepSeek Recipe 的做法是在 `render_conversation` 渲染提示词时显式返回**真实控制标记字节区间 `special_ranges`**：编码器仅在这些字节区间内匹配特殊控制编号，用户普通文本一律跳过特殊词表按常规子词切分（必须绑定配套 `tokenizer`，未绑定时 Rust 侧报 `MissingTokenizer`，Python 侧抛出运行时错误。排查时逐项比较渲染文本、特殊标记区间和最终编号。输出侧隔离见[编号流与文本流](streaming-output.md#deepseek-recipe编号流与文本流的边界不同)）。至于带 `ignore_merges` 直查、`154,880` 三段式词表（18 个特殊词元、18 个普通新增词元、24 个预留行）、多个结束符与 R1 的 16 个输入编号的异构案例，见独立分册：[GLM-5.3-Flash 词表进出与分段采样](glm-5-3-flash-mhc-and-moe.md#词表进出与分段采样154880-词表并行共享-lm_head-与-mtp-验证)。
 
-举个典型排查场景：用户在提问里原样敲出某个控制标记字面量，请模型“解释这个控制符的含义”。如果接入层把渲染后的整段纯文本拿去重跑普通分词、丢掉了 `special_ranges` 边界，用户正文就会被误切成角色切换符，导致对话错乱甚至提示词注入。定位“两段看似相同的 prompt 为何结果不同”时，必须同时比对**渲染文本、特殊标记区间与最终 token ID 序列**。Recipe 编码器还要求绑定配套 `tokenizer`（未附加时 Rust 侧返回 `MissingTokenizer`，Python 侧抛运行时错误）；生成阶段如何维持控制流与文本流隔离，见[编号流与文本流](streaming-output.md#deepseek-recipe编号流与文本流的边界不同)。
+## 入口分词参数与请求校验边界
 
-需要查看带 `ignore_merges` 直查、`154,880` 三段式词表（含 `18` 个 `special=true` / `18` 个非 `special` 新增词元与 `24` 个预留行）、多结束符以及示例请求 R1 实测 16 token 对照与双机 DP 入口选组的旗舰案例，请直接看独立分册：[GLM-5.3-Flash 词表进出与分段采样](glm-5-3-flash-mhc-and-moe.md#词表进出与分段采样154880-词表并行共享-lm_head-与-mtp-验证)。
+服务启动时默认从 `model` 路径自动加载配套分词器与对话模板；需显式覆盖时使用以下两类典型启动配置：
 
-## 常见误解
-
-下图先用 `2+6=8` 格算例把「上下文长度预算」与「词表查表行数」两条正交轴拆开：
-
-```wiki-diagram
-file: token-fig-myths
-```
-
-结合上图，逐条核清七个常见误解：
-
-- **“Token 就是一个汉字或一个英文单词。”** 实际切法取决于预切分正则与 BPE 合并表：常用双字词常合为 1 个 token，生僻汉字或 emoji 则可能拆成多个半字字节 token，字数与 token 数之间不存在固定换算系数。
-- **“词表大小（`vocab_size`）就是单条请求允许输入的最大长度。”** `vocab_size`（如 `Qwen3-8B` 的 `151,936`）定义的是可选座位号空间与首尾矩阵行数；单次请求可容纳的位置总数由上下文容量 `max_model_len` 约束，重复出现的编号也要按位置逐一计数。
-- **“词表有多少行，分词器就能切出多少个日常词语。”** 词表主体是 `256` 个单字节与子词片段，末尾还包含控制标记与分词器从不产出的模型预留行（如 `Qwen3-8B` 的预留扩展行，且新增词元中并非全部标为 `special=true`）。
-- **“不同模型的分词器输出的整数可以直接互换。”** 整数编号的语义完全绑定配套词表与模型权重；跨词表混用编号会从嵌入表抽错向量行，导致输出彻底乱码。
-- **“只数最新一条用户提问，就知道请求占了多少 `prompt_len`。”** 系统提示、历史多轮消息、角色边界符和生成起始提示全部计入输入长度；线下先渲染文本再重编码若漏关 `add_special_tokens=False`，还会多塞入重复起始符。
-- **“请求只有 4 个 token，就只占几字节显存。”** 入口的 4 个整数只代表序列长度；NPU 显存还要承担常驻的模型权重、分页分配的 KV cache 块与本步前向激活，主机账与设备账不能混算。
-- **“流式接口收到 3 次推送，就代表模型生成了 3 个 token。”** 流式可见文本受多字节拼字缓冲、停止串暂扣以及默认跳过末尾停止符（`skipped_stop_token_id`）共同影响，计费与精确输出长度核对一律以内部生成的 `token_ids` 计数为准，切勿数 SSE（Server-Sent Events，服务端单向流式推送事件流）推送包数。
-
-## 入口控制参数、起步配方与报错拦截
-
-常规文本与对话服务启动时会自动加载配套分词器，无须单独开启开关；需要显式干预时，主要由下面三个入口分别控制“词表从哪加载、走哪套分词后端、对话用哪份模板”：
-
-| 控制目标 | CLI / Python 入口与默认值 | 解析优先级与适用边界 |
-| --- | --- | --- |
-| 分词器来源 | `--tokenizer` / `tokenizer=None` | 省略时跟随 `model` 路径或仓库 ID；显式指定另一目录时仅替换分词器读取路径，不改变权重来源，且词表映射必须与权重严格配套 |
-| 分词器实现 | `--tokenizer-mode` / `tokenizer_mode="auto"` | `auto` 对含 `tekken.json` 或 `tokenizer.model.v*` 的 Mistral 仓库选 `mistral`（部分内置模型在 `ModelConfig.__post_init__` 自动切至专属模式），其余回落 `hf`；`v0.30.0` 支持 `slow`（`v0.32.0rc+` 已移除，见上方版本切片） |
-| 服务对话模板 | `--chat-template` / `chat_template=None` | 优先按文件路径读取；打不开且含 `{` 或换行等 Jinja 特征时按模板字面量解析，否则查内置模板目录，仍失败即报错（不修改模型目录原文件） |
-
-**配方一：标准对话模型单卡起步（自动加载模型目录 `chat_template` 与 `Qwen3-8B` 词表）**：
+1. **标准对话模型单卡启动（自动读取模型目录 `chat_template` 与 `Qwen3-8B` 词表）**：
 
 ```bash
 vllm serve /models/Qwen3-8B \
@@ -269,7 +227,7 @@ vllm serve /models/Qwen3-8B \
   --max-model-len 32768
 ```
 
-**配方二：显式挂载自定义 Jinja 模板与多模态条目上限**（裸基座目录无内置模板或需隔离模板改动时使用）：
+2. **裸基座目录显式挂载外部 Jinja 模板**：
 
 ```bash
 vllm serve /models/Qwen3-8B-Base \
@@ -279,40 +237,20 @@ vllm serve /models/Qwen3-8B-Base \
   --max-model-len 16384
 ```
 
-在 `v0.30.0` 主基线的 `hf` 路径中，若未传 `--chat-template`，`resolve_chat_template` 按四级顺序回落：① 显式传入或命名模板 → ② `tools is None` 时尝试 `AutoProcessor` 模板 → ③ `AutoTokenizer` 模板 → ④ 预定义模型回落模板；四级皆空才抛 `ChatTemplateResolutionError`。因此“未传 `--chat-template`”不等同于“只读 `tokenizer_config.json`”。此外，`safe_apply_chat_template` 在 `tokenize=True` 且未显式指定 `return_dict` 时强制设 `return_dict=False`，以兼容 Transformers v5 默认返回 `BatchEncoding` 的行为变更，确保下游拿到扁平 `list[int]`（请求级覆盖模板与 `content` 格式见 [API 入口](api-server-entry.md#怎么开)）。
+围绕 CLI 启动参数、请求 JSON 顶层控制字段与超长截断的精确规则及高频报错如下（请求级模板与 `content` 格式另见 [API 入口](api-server-entry.md#怎么开)）：
 
-**每条请求允许携带多少多模态媒体：** 启动参数 `--limit-mm-per-prompt`（对应 `MultiModalConfig.limit_per_prompt`，默认空字典，未列出的模态上限默认取 `999`）按媒体条目数限制单条输入的模态数量（非像素数或视觉 token 数）。注意若额外开启 `enable_mm_embeds` 传入预计算的 `EmbeddingItems` / `DictEmbeddingItems`，当该模态上限配为 `0` 时存在跳过条目数校验的分支，因此不能把 `0` 泛化为禁止一切形式的嵌入输入。
-
-**对话从哪里接着生成（请求 JSON 顶层字段，不放入 `SamplingParams`）：**
-
-| 请求顶层字段 | 默认值与作用 | 优先级与互斥边界 |
+| 参数 / 字段 | 默认值与生效机制（`v0.30.0` 主基线） | 互斥关系与高频报错文案 |
 | --- | --- | --- |
-| `add_generation_prompt` | Chat 默认 `true`；在模板末尾追加助手起始引导符 | 具体插入哪些标记由模型模板决定，不改变输出 token 预算 |
-| `continue_final_message` | Chat 默认 `false`；保持最后一条消息未闭合以续写前缀 | 续写最后一条 `assistant` 消息时必须同时显式设 `add_generation_prompt=false`；两者同为 `true` 直接报错 |
-| `add_special_tokens` | Chat 默认 `false`；Completions 默认 `true` | 仅在进入文本编码路径时控制是否补 BOS 等特殊标记；`safe_apply_chat_template` 默认直接返回 token IDs，故仅把 Chat 该字段设为 `true` 不会二次补 BOS |
-| `chat_template_kwargs` | Chat 默认 `None`；向 Jinja 模板传入自定义变量 | 服务默认变量先被请求变量覆盖，再由顶层 `add_generation_prompt` / `continue_final_message` 覆写（不能仅靠在此字典塞同名键绕过顶层默认）；未传 `enable_thinking` 而传了 `reasoning_effort` 时按其是否非 `"none"` 自动推导，最终经模板声明变量过滤 |
+| **`--tokenizer` / `--tokenizer-mode`** | `tokenizer=None`（跟随 `model`）；`mode="auto"`（部分内置模型先由 `ModelConfig` 选专属模式。常规路径含 `tekken.json` / `tokenizer.model.v*` 选 `mistral`，其余回落 `hf`；`v0.30.0` 含 `slow`，`v0.32.0rc+` 已移除） | 替换分词器路径须与权重词表严格配套；未注册模式报 `No tokenizer registered for tokenizer_mode=...`；`slow` 配 `use_fast=True` 报 `Cannot use the fast tokenizer in slow tokenizer mode.` |
+| **`--chat-template`** | `None`（按四级顺序回落）；传参时先按文件路径读取，打不开且含 `{` 或换行时按 Jinja 字面量解析，否则查内置模板 | 像路径却不存在报 `appears path-like, but doesn't exist` 或 `looks like a file path, but it failed to be opened`；四级皆空抛 `ChatTemplateResolutionError` |
+| **`add_generation_prompt` / `continue_final_message`** | 请求顶层字段（不进 `SamplingParams`）：Chat 默认 `true` / `false`；请求 `chat_template_kwargs` 覆盖服务默认变量，再由两个顶层字段覆盖同名键，最后按模板声明过滤。传 `reasoning_effort` 而未传 `enable_thinking` 时，后者取 `reasoning_effort != "none"` | 续写最后一条 `assistant` 消息须显式设 `continue_final_message=true` 且 `add_generation_prompt=false`；同为 `true` 报 `Cannot set both continue_final_message and add_generation_prompt to True.` |
+| **`add_special_tokens`** | Chat 默认 `false`，Completions 默认 `true` | Chat 路径经 `safe_apply_chat_template` 一步直出 IDs，单改此项不会二次补 BOS；线下两步编码须显式传 `False` |
+| **`truncate_prompt_tokens` / `truncation_side`** | 默认均为 `None`（超长直接拒收）；正整数 $N$ 最多留 $N$ 个输入 token，`-1` 自动取满当前可用输入预算（如 `max_model_len=12`、输出 `4` → 预算 `8`）；`truncation_side=None` 时继承 `tokenizer.truncation_side`（无 `tokenizer` 时退回保留开头切片；`left` 留尾部、`right` 留开头） | 传 `0` 截空被拒，传大于可用输入预算的值或非法方向直接报错；仅文本超字符估算上界 `max_input_chars` 且显式指定方向时才按该方向预裁文本，不省主机 CPU 分词开销，多模态截断不可切碎媒体占位符 |
+| **`--limit-mm-per-prompt` / `skip_tokenizer_init`** | 按媒体条目数限流（未列模态默认 `999`）[^mm-embeds-zero]；`skip_tokenizer_init=True` 跳过分词与反分词初始化（在 `v0.30.0` 下仅适用于调用方已自行保证输入编号合法且只需收回整数编号的内部链路） | 负数或条目超限直接拒收（`image=1` 不自动拼图）；空提示词、生成任务 `prompt_len >= max_model_len` 在主机入口校验。编号越界检查还要求已初始化分词器 |
 
-**超长提示词截断（`truncate_prompt_tokens` 与 `truncation_side`）：** 两者在 Chat / Completions 请求中默认均为 `None`（超长直接拒收，绝不静默丢字）。`truncate_prompt_tokens` 取值范围为 `-1` 至 $2^{63}-1$：正整数 $N$ 最多保留 $N$ 个输入 token，`-1` 自动取当前可用输入预算，`0` 会截成空序列并在后续非空校验被拒。`truncation_side` 可设 `"left"`（丢弃左侧开头、保留尾部）或 `"right"`（丢弃右侧尾部、保留开头）；`None` 时继承 `tokenizer.truncation_side`（无 `tokenizer` 时退回保留开头的切片）。例如服务 `max_model_len = 12`、请求设输出 `4`，可用输入预算为 `8`，原编号为 `[10..19]`：设 `truncate_prompt_tokens=6` 配 `left` 得 `[14..19]`、配 `right` 得 `[10..15]`，设 `-1` 保留 `8` 个，而设 `9` 哪怕原输入更短也会因超出预算 `8` 被拒（多模态输入还须保证媒体占位符完整，输出预算取小规则见 [API 长度参考](api-server-entry.md#怎么开)）。
+`truncate_prompt_tokens` 字段范围为 `−1` 到 `2^63 − 1`，实际还受输入预算限制。假设编号为 `10…19`，输入预算为 8。设 `-1` 时，`left` 丢掉开头两个，保留 `12…19`，`right` 丢掉末尾两个，保留 `10…17`。显式要求保留 9 个会超过预算而被拒绝。
 
-**高频入口报错定位与开销取舍**：
-
-- **参数与模态冲突**：显式同设 `add_generation_prompt=True` 与 `continue_final_message=True` 报 `Cannot set both continue_final_message and add_generation_prompt to True.`；非法 `truncation_side`、小于 `-1` 或大于可用输入预算的 `truncate_prompt_tokens` 在协议/分词参数层直接拦截；`limit_mm_per_prompt` 传负数或请求媒体数超限同样拒绝（`image=1` 不会自动拼合多图）。
-- **分词器模式与模板加载失败**：未注册模式报 `No tokenizer registered for tokenizer_mode=...`；在 `v0.30.0` 中同时指定 `slow` 与 `use_fast=True` 报 `Cannot use the fast tokenizer in slow tokenizer mode.`（`v0.32.0rc+` 直接移除 `slow`）；模板参数像路径却不存在时前置校验报 `appears path-like, but doesn't exist`，加载失败报 `looks like a file path, but it failed to be opened`；四级回落均无可用模板时抛 `ChatTemplateResolutionError`。
-- **输入长度与词表越界**：`InputProcessor` 拒绝空 decoder 提示词、`prompt_len > max_model_len` 的超长提示词，以及生成任务中 `prompt_len == max_model_len`（连 1 个输出位置都没留）的请求；当输入包含负数编号或最大编号超过词表兼容上界时，报 `Token id … is out of vocabulary`。以上均属主机入口校验错误，排查时不要误归因于 NPU 算子故障。
-- **截断开销与 `skip_tokenizer_init` 边界**：开启 `truncate_prompt_tokens` 只能缩短送进 NPU 的序列，仅在文本超出字符上界估算值 `max_input_chars` 时先按显式方向预裁文本，不能完全省掉主机 CPU 分词开销，切勿依赖服务端截断去承接无限长文本上传。修改模板变量或特殊标记开关会改变 `prompt_token_ids`，压测或对比 prefix caching 命中率时必须锁死同一套模板参数；`skip_tokenizer_init=True` 仅适用于调用方已自行保证编号合法且只需收回整数编号的内部链路。
-
-## 生产边界与防坑速查表
-
-上线文本与多模态对话接口时，以下六处模板回落、BOS 重复编码、超长截断与词表越界最易踩坑：
-
-| 边界项 / 常见踩坑 | 触发条件与精确约束（`v0.30.0` 主基线） | 失败表现与工程处置 |
-| --- | --- | --- |
-| **裸基座缺少 `chat_template`** | 调用 `/v1/chat/completions` 且四级模板回落（显式参数 / `AutoProcessor` / `AutoTokenizer` / 内置回落）全空 | 启动或请求期直接抛 `ChatTemplateResolutionError`；须显式传 `--chat-template` 文件路径或 Jinja 字面量 |
-| **续写助手回复参数互斥** | 请求 JSON 顶层同时设 `add_generation_prompt=true` 与 `continue_final_message=true` | 协议层直接拒收报错；续写最后一条 `assistant` 消息必须显式配 `add_generation_prompt=false`，且不能只靠 `chat_template_kwargs` 覆盖顶层默认 |
-| **线下二次编码重复塞入 BOS** | 先以 `tokenize=False` 渲染模板字符串，再调 `tokenizer.encode` 时未关 `add_special_tokens` | 开头多出一个重复 BOS，导致 `prompt_len` 膨胀且 Prefix Caching 哈希全错；优先用一步直出编号或传 `add_special_tokens=False` |
-| **超长截断默认关闭且不省 CPU 分词** | `truncate_prompt_tokens` 默认 `None`（超长拒收）；设正数须 $\le$ 可用输入预算（`-1` 自动取满、`0` 截空被拒），且仅超字符估算上界时才预裁文本 | 切勿依赖服务端截断承接无限长文本上传；多模态截断还须保证媒体占位符不被切碎 |
-| **多模态条目上限与 `enable_mm_embeds` 例外** | `--limit-mm-per-prompt` 按媒体条目数限流（未列模态默认 `999`）；开启 `enable_mm_embeds` 传入预计算嵌入且该模态配 `0` 时存在跳过条目校验分支 | 不能把某模态设 `0` 等同于禁止一切预计算嵌入输入；排查超限错误先核对条目数而非像素数 |
-| **输入越界 / 负数编号与 `skip_tokenizer_init`** | `InputProcessor` 在进调度前拦截 `< 0` 或大于 `max(tokenizer.max_token_id, model_vocab_size - 1)` 的编号；`skip_tokenizer_init=True` 跳过分词与反分词初始化 | 越界报错属主机 CPU 校验拦截，非 NPU 故障；仅调用方自行保证编号合法且只需整数返回时才启用 `skip_tokenizer_init` |
+[^mm-embeds-zero]: **预计算多模态嵌入特例**：开启 `enable_mm_embeds` 直接传入预计算的 `EmbeddingItems` / `DictEmbeddingItems` 时，若对应模态在 `limit_mm_per_prompt` 中设为 `0`，源码存在跳过条目数校验的分支，因此 `0` 不能等同于禁止一切预计算嵌入输入。
 
 ## 对照源码
 

@@ -7,7 +7,8 @@ legacyAnchors:
   msprobe-与-runtime-guardbatch_invariant-怎么分工: 动手采集前先分层runtime-guard批不变模式与-msprobe-怎么配合
   eager-与图模式acl-graph的接入边界以及由粗到细四步法: 逐算子模式与图模式如何接入以及由粗到细四步定位法
   四类高频首分歧算子的排查指纹: 抓到首分歧算子后四类高频底层指纹
-  常见误解: 生产边界与防坑速查表
+  常见误解: 图转储扩展过滤配置与批不变对照边界
+  生产边界与防坑速查表: 图转储扩展过滤配置与批不变对照边界
   怎么开与标准采集命令: 开箱采集与可视化比对配方
   会报什么错: 典型报错速查
 summary: >-
@@ -47,7 +48,7 @@ evidence: C
 relations:
   - to: inference-correctness-troubleshooting
     kind: builds-on
-    note: 先按该页排除聊天模板、分词与采样差异并锁定同输入首分歧，再进本页做逐层张量对账
+    note: 先按该页排除聊天模板、分词与采样差异并锁定同输入首分歧，再进本页做逐层张量核对
   - to: batch-invariance
     kind: builds-on
     note: 理解批大小变动引起的浮点归约漂移与确定性核替换，再决定是否先用批不变模式做对照
@@ -178,7 +179,7 @@ tensorboard --logdir /data/msprobe_dump/vis_out --bind_all --port 6006
 | `v0.30.0+` 下安装的 `mindstudio-probe` 版本低于 `v26.2.0` | `TypeError: PrecisionDebugger.start() got an unexpected keyword argument 'scheduled_tokens'` | 升级 `mindstudio-probe >= v26.2.0` 以匹配新版每步 `scheduled_tokens` 传参 |
 | 需退回逐算子模式却误留图捕获模式 | `RuntimeError: Please enforce eager mode` | 重启 `vllm serve` 并显式追加 `--enforce-eager` |
 
-## 生产边界与防坑速查表
+## 图转储扩展、过滤配置与批不变对照边界
 
 | 常见踩坑或误判 | 真实边界与底层原因 | 正确做法 |
 |---|---|---|

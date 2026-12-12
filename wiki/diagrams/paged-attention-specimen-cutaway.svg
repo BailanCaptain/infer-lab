@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 656" width="900" height="656" role="img" aria-label="PagedAttention 分页注意力立体拆解直觉图：展示上下两条请求的连续逻辑块滑轨、中央黄铜 BLOCK TABLE 整数块表转接盘、右侧 HBM KV POOL 等长物理抽屉与右上紫色共享前缀抽屉" font-family="var(--font-sans)">
+  <title>PagedAttention 分页注意力立体拆解直觉：连续逻辑块 → 中央整数块表转接 → 离散等长物理抽屉池与相同前缀零拷贝共享</title>
+  <desc>关联源码符号：BlockPool, free_block_queue, null_block, get_new_blocks, touch, free_blocks, ref_cnt, allocate_slots, block_size</desc>
+
+  <!-- 紧裁透明底等距拆解剖面主图（严格 780x436 匹配原图真实宽高比，零裁切零留白误差） -->
+  <image href="./wiki-illustrations/paged-attention-blocks-cutaway.webp" x="60" y="118" width="780" height="436" preserveAspectRatio="xMidYMid meet"/>
+
+  <!-- 零交叉引线与双环靶点 -->
+  <!-- 1 -> 左侧上轨连续逻辑块 -->
+  <line x1="234" y1="112" x2="234" y2="275" stroke="#087f73" stroke-width="1.6"/>
+  <circle cx="234" cy="275" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
+  <circle cx="234" cy="275" r="2.5" fill="#087f73"/>
+
+  <!-- 2 -> 中央黄铜 BLOCK TABLE 整数转接盘 -->
+  <line x1="440" y1="112" x2="440" y2="274" stroke="#c78300" stroke-width="1.6"/>
+  <circle cx="440" cy="274" r="5.5" fill="#ffffff" stroke="#c78300" stroke-width="2"/>
+  <circle cx="440" cy="274" r="2.5" fill="#c78300"/>
+
+  <!-- 3 -> 右上梅紫共享前缀物理抽屉 -->
+  <line x1="742" y1="112" x2="662" y2="275" stroke="#9a4b86" stroke-width="1.6"/>
+  <circle cx="662" cy="275" r="5.5" fill="#ffffff" stroke="#9a4b86" stroke-width="2"/>
+  <circle cx="662" cy="275" r="2.5" fill="#9a4b86"/>
+
+  <!-- 4 -> 左下轨末尾按需借用块 -->
+  <line x1="248" y1="560" x2="248" y2="414" stroke="#087f73" stroke-width="1.6"/>
+  <circle cx="248" cy="414" r="5.5" fill="#ffffff" stroke="#087f73" stroke-width="2"/>
+  <circle cx="248" cy="414" r="2.5" fill="#087f73"/>
+
+  <!-- 5 -> 右下蓝色 HBM KV POOL 等长物理抽屉池 -->
+  <line x1="681" y1="560" x2="681" y2="454" stroke="#4c65b6" stroke-width="1.6"/>
+  <circle cx="681" cy="454" r="5.5" fill="#ffffff" stroke="#4c65b6" stroke-width="2"/>
+  <circle cx="681" cy="454" r="2.5" fill="#4c65b6"/>
+
+  <!-- 顶部开放式无边框矢量编号直标（完整保留原版三行细节质感，去除 REQ A/B 撞车命名） -->
+  <g id="callout-logical">
+    <circle cx="28" cy="26" r="12" fill="#087f73"/>
+    <text x="28" y="30.5" text-anchor="middle" font-size="12.5" font-weight="700" fill="#ffffff">1</text>
+    <text x="48" y="31" font-size="15" font-weight="700" fill="#17211f">连续逻辑视角 (BLOCK 0, 1, 2…)</text>
+    <text x="48" y="56" font-size="13.5" fill="#4d5652">每条请求内部按 0, 1, 2 连续编号切分历史</text>
+    <text x="48" y="79" font-size="13.5" fill="#4d5652">每块固定容纳 <tspan font-family="var(--font-mono)" font-weight="700">block_size</tspan> 个词的位置</text>
+    <text x="48" y="102" font-size="13.5" fill="#66716d">无需在进场时预猜最终会生成多长</text>
+  </g>
+
+  <g id="callout-table">
+    <circle cx="322" cy="26" r="12" fill="#c78300"/>
+    <text x="322" y="30.5" text-anchor="middle" font-size="12.5" font-weight="700" fill="#ffffff">2</text>
+    <text x="342" y="31" font-size="15" font-weight="700" fill="#17211f">整数块表转接 (BLOCK TABLE)</text>
+    <text x="342" y="56" font-size="13.5" fill="#4d5652">类比 OS 页表：记录“逻辑块号 → 物理块号”</text>
+    <text x="342" y="79" font-size="13.5" fill="#4d5652">生成新词越过块边界时按需在该行追加块号</text>
+    <text x="342" y="102" font-size="13.5" fill="#66716d">算子直读块表原地跨块寻址，零张量拼拷</text>
+  </g>
+
+  <g id="callout-shared">
+    <circle cx="602" cy="26" r="12" fill="#9a4b86"/>
+    <text x="602" y="30.5" text-anchor="middle" font-size="12.5" font-weight="700" fill="#ffffff">3</text>
+    <text x="622" y="31" font-size="15" font-weight="700" fill="#17211f">前缀零拷贝共享 (SHARED)</text>
+    <text x="622" y="56" font-size="13.5" fill="#4d5652">两条请求相同开头直接共指右上同一满块</text>
+    <text x="622" y="79" font-size="13.5" fill="#4d5652">两根连线汇入同一抽屉（引用计数记为 2）</text>
+    <text x="622" y="102" font-size="13.5" fill="#7a3a6a">省去重复显存拷贝与重复 Prefill 计算</text>
+  </g>
+
+  <!-- 底部开放式无边框矢量编号直标（完整保留原版双行细节质感） -->
+  <g id="callout-tail">
+    <circle cx="28" cy="580" r="12" fill="#087f73"/>
+    <text x="28" y="584.5" text-anchor="middle" font-size="12.5" font-weight="700" fill="#ffffff">4</text>
+    <text x="48" y="585" font-size="15" font-weight="700" fill="#17211f">按需借块与有界末块余量</text>
+    <text x="48" y="611" font-size="14" fill="#4d5652">写满上一块才领下一块，各自续写落入私有尾块</text>
+    <text x="48" y="636" font-size="14" fill="#4d5652">未用空位严格收束在最后一块（至多 <tspan font-family="var(--font-mono)" font-weight="700">block_size - 1</tspan> 格）</text>
+  </g>
+
+  <g id="callout-pool">
+    <circle cx="472" cy="580" r="12" fill="#4c65b6"/>
+    <text x="472" y="584.5" text-anchor="middle" font-size="12.5" font-weight="700" fill="#ffffff">5</text>
+    <text x="492" y="585" font-size="15" font-weight="700" fill="#17211f">等长物理块池 (HBM KV POOL · 零外部碎片)</text>
+    <text x="492" y="611" font-size="14" fill="#4d5652">整片 KV 显存预先切成尺寸一致的等长物理抽屉</text>
+    <text x="492" y="636" font-size="14" fill="#4d5652">任意散落空抽屉即借即用，块间外部夹缝彻底消失</text>
+  </g>
+</svg>

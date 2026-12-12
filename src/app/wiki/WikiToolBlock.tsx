@@ -94,6 +94,11 @@ const LazyKnobRadar = createLazyTool(async () => {
   return { default: WikiKnobRadarBlock };
 });
 
+const LazyPagedMicroPool = createLazyTool(async () => {
+  const mod = await import("../tools/PagedMicroPoolView");
+  return { default: mod.default };
+});
+
 if (import.meta.env.MODE === "test") {
   await Promise.all(pendingTestPreloads);
 }
@@ -104,6 +109,7 @@ const TOOL_REGISTRY = new Map<WikiToolId, LazyExoticComponent<ComponentType<Wiki
   ["troubleshoot-workbench", LazyTroubleshootWorkbench],
   ["formula-ruler", LazyFormulaRuler],
   ["knob-radar", LazyKnobRadar],
+  ["paged-micro-pool", LazyPagedMicroPool],
 ]);
 
 const TOOL_MODE_LABELS: Readonly<Record<string, string>> = {
@@ -153,9 +159,10 @@ export function WikiToolBlock({ source }: { source: string }) {
   const modeLabel = spec.mode ?? "default";
 
   if (Registered) {
+    const isFrameless = spec.tool === "paged-micro-pool";
     return (
       <section
-        className="w-card is-surface wiki-tool"
+        className={isFrameless ? "wiki-tool wiki-tool-frameless" : "w-card is-surface wiki-tool"}
         data-testid={`wiki-tool-${spec.tool}`}
         data-tool={spec.tool}
         data-mode={modeLabel}

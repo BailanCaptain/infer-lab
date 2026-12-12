@@ -11,7 +11,7 @@ summary: >-
 matrix:
   - aspect: 模板分词与词表上界校验
     cells:
-      releases/v0.30.0: "`safe_apply_chat_template` 保留 `return_assistant_tokens_mask=False`；`HfTokenizer` 仍取 `max(max_token_id, vocab_size)`，`InputProcessor` 校验非负与上界 [C1]"
+      releases/v0.30.0: "`safe_apply_chat_template` 保留 `return_assistant_tokens_mask=False` [C1]；`HfTokenizer` 仍取 `max(max_token_id, vocab_size)`，`InputProcessor` 校验非负与上界"
       releases/v0.32.0rc: "移除 `return_assistant_tokens_mask`；`HfTokenizer` 修正上界为 `vocab_size - 1` [C4]"
       releases/v0.34.0: "延续无 `return_assistant_tokens_mask` 与 `vocab_size - 1` 上界 [C6]"
       main: "延续 `vocab_size - 1` 上界与渲染层统一校验"

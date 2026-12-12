@@ -1,14 +1,16 @@
 ---
 id: recompute-scheduler
-title: RecomputeScheduler：D 节点块不够时，被让出的请求退回 P 重算
+title: RecomputeScheduler：解码端显存不足时，请求会怎样继续
 type: feature
 legacyAnchors:
+  常见误解: 是续块失败还是传输失败
+  生产边界与防坑速查表: 哪个节点会启用重算调度器
   放到-glm-双机主线不启用它: 混合模型与-1p1d-部署边界
   复杂异构实战对照glm-双机与-1p1d-改造分析: 混合模型与-1p1d-部署边界
   混部与-1p1d-边界多状态组释放与-d-端重算分流: 混合模型与-1p1d-部署边界
   混部与-1p1d-对照多状态组释放ep8-约束与重算分流: 混合模型与-1p1d-部署边界
 summary: >-
-  RecomputeScheduler 是 PD 分离 D 节点专用的重算调度器：当 D 节点续借 KV 块失败需要抢占在跑请求时，优先交给卸载连接器暂存主机内存稍后免重算恢复；无法保存时发出 recomputed 空结束帧由代理重投 P 节点重做 Prefill（细粒度 TP 实际分片大于 1 时保存失败直接中止）。
+  正在续写的请求有时必须让出显存。能暂存历史，就可以稍后接着算。存不下来时，能否退回预填充端重算还取决于并行配置。
 aliases:
   - RecomputeScheduler
   - AsyncRecomputeScheduler
@@ -72,16 +74,18 @@ rawSources:
 
 ## D 节点的块不够了，被让出的那条请求去哪？
 
-**`RecomputeScheduler` 是 PD 分离部署中专用于 D（解码）节点的调度器。** 当 D 节点的 KV cache（键值缓存）块池耗尽、无法为在跑请求续借新块时，它不再强行在 D 本机窄小的解码预算里重算整段历史，而是先询问卸载连接器能否把该请求状态暂存到宿主机内存稍后恢复；无法保存时，普通路径发出带 `recomputed` 标记的空结束帧，交由前置代理把请求退回 P（预填充）节点重做 Prefill；若同时启用了细粒度张量并行（`oproj` 或 `mlp` 实际分片大于 `1`），保存失败则直接中止请求。
+一条请求带来 4 个输入词元，已经答了 2 个。此时解码端需要给其他请求腾出显存，选中这条请求，让它交出保存历史的全部块。这叫抢占。
+
+`RecomputeScheduler` 会先尝试把历史暂存到主机内存。存得下，稍后取回继续生成。存不下，通常把请求送回预填充端重算。还有一种情况会直接中止，下面看三条路径各自需要什么条件。
 
 先把四个前置概念对上：
 
-- **[PD 分离](pd-disaggregation.md)**：把推理拆给两组实例，**P 节点**专做 Prefill（一次性处理输入提示词），**D 节点**接过历史状态继续 Decode（逐词生成输出，开投机解码时还会同步验证草稿词）。
+- **[PD 分离](pd-disaggregation.md)**：把推理拆给两组实例，**P 节点**专做 Prefill（处理输入提示词并建立缓存），**D 节点**接过历史状态继续 Decode（逐词生成输出，开投机解码时还会同步验证草稿词）。
 - **KV 块**：显存池里按固定长度切分的分页存储单元（见[KV 块分配](vllm-kv-block-allocation.md)）。
 - **连接器（KV connector）与代理（Proxy）**：连接器是 vLLM 负责把 KV 搬进搬出的插件；代理是挡在 P/D 集群最前面的 HTTP 请求转发网关。
 - **抢占（Preemption）**：D 上并发跑着多条生成任务，某条请求续借新块时池子空了，调度器只好从 `running` 队列挑出一条请求让出其全部 KV 块。
 
-先记牢两条工程底线：**连接器接口答应保存，不等于字节已经从显存搬完；客户端收到结束帧，也不等于引擎和外部流都完成了无损续接。** 看一个标准示意场景：被挑中的请求原问题 `4` 个 token、已答出 `2` 个 token，必须交出全部 KV 块。下图把 `v0.30.0` 下 D 节点续块失败的三路分流全景，与不开启本调度器时的本机重算放在一起对照：
+若无法暂存，默认路径发出带 `recomputed` 标记的空结束帧，由代理重投 P。若输出投影（`oproj`）或前馈网络（`mlp`）实际使用大于 1 的细粒度张量并行分片，保存失败则直接中止。连接器接受保存请求时，字节可能还没搬完。客户端收到结束帧，也不能据此认定已经无损续接。下图用先前的 4 个输入词元和 2 个输出词元，对比这三条路径和未开启该调度器时的本机重算。
 
 ```wiki-diagram
 file: recompute-scheduler-fig-d-exhaustion
@@ -111,7 +115,7 @@ $$N_{\text{steps}} = \frac{6{,}400}{64 - 60} = 1{,}600\text{ 步}$$
 
 不开投机解码的标准模型（如 `Qwen3-8B` 或 `Qwen3-30B-A3B` 的 D 节点，单请求每步占 `1` 个位置）比例完全相同：设 `max_num_seqs = max_num_batched_tokens = 64`、已有 `60` 条在跑，余量同样只剩 `4` 位，重算 `6,400` 位照样要拖满 `1,600` 步（若关闭分块预填充，甚至连本步接纳都过不去）。区别在于 `Qwen3` 属于单一 GQA（分组查询注意力）缓存组，配 `PreemptOffloadConnector` 可直接整块换出恢复，不会撞上多组混合模型的状态边界。
 
-把请求退回 P 节点也不是免费的，要付四笔账：
+请求退回 P 后，下面四项都会影响恢复时间。
 
 - **P 端输入变长**：原本只需算问题，退回后要算「原问题 + 已生成内容」（有前缀缓存命中时可扣除命中段）。
 - **再次跨机交接**：P 算完后须再走一趟 P → D 状态传输（机制见[PD 分离抢占处理](pd-disaggregation.md#抢占失败和超时怎么处理)）。
@@ -176,14 +180,13 @@ file: recompute-scheduler-flow
 
 关于双机 16 卡 `GLM-5.3-Flash`（默认混部禁开、硬拆 `1P1D` 退回 `EP8` 失去 **MC2**［昇腾通算融合专家算子］与跨 DP 同步跳过机会、以及 `67K` 长度抢占释放 `120–121` 块对照）的完整核算，请直接查阅[GLM-5.3-Flash 分册五：重算抢占与水位路由约束](glm-5-3-flash-pd-and-offload.md#重算抢占与水位路由在双机混合模型下的约束)。
 
-## 常见误解
+## 是续块失败还是传输失败
 
-- **“开启 `RecomputeScheduler` 是在 D 节点本机重算 Prefill。”** 正相反：它要避免在 D 本机窄预算里硬算，优先交给卸载连接器存主机，存不下时经代理退回 P 重算。
-- **“只要开了它，被抢占的请求就不会丢 KV。”** 只开调度器、不配 `PreemptOffloadConnector` 时，被让出请求的 KV 会全部释放并退回 P；想留住 KV 必须同时配[抢占卸载连接器](recompute-cpu-offload.md)。
-- **“在 P 节点误写了这个开关会启动报错拦住。”** 代码在 P 节点只打一条警告并就地关闭，并不会中止启动；只有混部或未配 KV 传输才会抛 `ValueError`。
-- **“退回 P 和 `kv_load_failure_policy='recompute'` 是同一个开关。”** 不是一回事：后者管从 P 拉 KV 失败时在 D 上补算缺失块（详见[PD 分离失败处理](pd-disaggregation.md#抢占失败和超时怎么处理)），本页管 D 续块耗尽时把整条请求让出或退回 P。
+D 在续写时耗尽空闲块，才会进入这里的抢占流程。只配置调度器而没有 `PreemptOffloadConnector` 时，普通路径会释放被抢占请求的 KV 并退回 P。若故障发生在从 P 拉取 KV 的阶段，`kv_load_failure_policy='recompute'` 控制的是 D 本地补算缺失块，见[传输失败处理](pd-disaggregation.md#抢占失败和超时怎么处理)。
 
-## 生产边界与防坑速查表
+## 哪个节点会启用重算调度器
+
+在 P 端误开只会收到警告，代码随后关闭该选项。混部或没有配置 KV 传输时会抛出 `ValueError`。
 
 | 症状 / 高频踩坑 | 真实根因与边界条件（`v0.30.0` 主基线） | 排查顺序与工程处置 |
 | --- | --- | --- |
@@ -198,10 +201,10 @@ file: recompute-scheduler-flow
 
 ### 怎么开与启动检查
 
-仅在 D 节点配置，推荐写入嵌套 `scheduler_config`（顶层同名键仍兼容但已标弃用）[C6]：
+仅在 D 节点配置。示例假设两端均为 TP1、DP1，请按实际拓扑填写。推荐写入嵌套 `scheduler_config`（顶层同名键仍兼容但已标弃用）[C6]。
 
 ```bash
---kv-transfer-config '{"kv_connector":"MooncakeConnectorV1","kv_role":"kv_consumer"}' \
+--kv-transfer-config '{"kv_connector":"MooncakeConnectorV1","kv_role":"kv_consumer","kv_connector_extra_config":{"prefill":{"tp_size":1,"dp_size":1},"decode":{"tp_size":1,"dp_size":1}}}' \
 --additional-config '{"scheduler_config":{"recompute_scheduler_enable":true}}'
 ```
 

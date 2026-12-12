@@ -8,6 +8,8 @@ legacyAnchors:
   投机验证怎样推进回滚并应用文法: 一个带-json-schema-的请求怎样走完五步
   思考阶段官方命令从第一个输出-token-起就约束: 思考阶段是否约束思考段由解析器与开关共同决定
   每张卡把-bitmask-作用到-logits: 4-每张卡把-bitmask-作用到-logits
+  常见误解: 后端绑定与约束生效核对
+  生产边界与防坑速查表: 后端绑定与约束生效核对
 summary: >-
   结构化输出在打分和采样之间加一道关卡：文法状态机在 CPU 上算出下一步允许的 token 位图（bitmask），将非法候选的 logits 置为 −∞ 再采样。本页以 v0.30.0 主基线与 Qwen3-8B 为例，讲清五步流水线、昇腾 V1 CPU 往返与 V2 NPU 原地 Triton 快路径、思考阶段与异步调度边界，以及六类约束配置入口。
 aliases:
@@ -124,7 +126,7 @@ relations:
     kind: builds-on
     note: 结构化输出以输出头算出的词表 logits 为输入，在采样前将非法候选置为 −∞
 contradicts: []
-updated: '2026-12-02'
+updated: '2026-12-12'
 origin: direct
 ---
 
@@ -190,7 +192,7 @@ file: structured-output
 
 ## 一个带 JSON Schema 的请求怎样走完五步？
 
-下面以 `v0.30.0` 主基线的 `Qwen3-8B`（词表宽度 `151,936`，`B = 32` 并发批）为例，拆解一条携带 `json_schema` 的请求从入口到采样推进的五个步骤。整个流程不改同批无约束请求的常规采样路径：
+下面以 `v0.30.0` 主基线的 `Qwen3-8B`（词表宽度 `151,936`，`B = 32` 并发批）为例，拆解一条携带 `json_schema` 的请求从入口到采样推进的五个步骤。结构化输出按单条请求开启而非全局开关，整个流程不改同批无约束请求的常规采样路径：
 
 ### 1. 入口：API Server 校验请求、定下后端
 
@@ -251,26 +253,18 @@ file: structured-output-fig-async-sampling
 
 文法未到合法结束位置时，bitmask 会屏蔽结束标记；到达文法终态后，该行填全 `1` 不再设限，再由引擎常规停止条件收尾。在 `v0.30.0` 主基线上，`StructuredOutputManager` 会把请求的全部停止编号（`all_stop_token_ids`）传给 `xgrammar` 覆盖 matcher 停止集合，防止额外停止符在字符串内部提前截断 JSON。但**请求取消、触达 `max_tokens` / 上下文上限、命中 `stop` 停止字符串或重复检测**均不经过文法，仍会在格式写完前截断输出。
 
-> **双机异构实战全案**：若需查看 **GLM-5.3-Flash 双机部署下的 `154,880` 词表 `24` 个空槽、`128` 行 MTP 3 草稿位图账本（`2.36 MiB` / V1 往返 `113.4 MiB`）、`154820/154827/154829` 停止编号与旧 `glm45`/`glm47` 工具解析器例外**，请直接参阅 [GLM-5.3-Flash 结构化输出与异步 MTP 位掩码边界](glm-5-3-flash-mhc-and-moe.md#结构化输出与异步-mtp-位掩码边界)。
+> **双机异构实战全案**：若需查看 **GLM-5.3-Flash 双机部署下的 `154,880` 词表 `24` 个空槽、`128` 行 MTP 3 草稿位图开销明细（`2.36 MiB` / V1 往返 `113.4 MiB`）、`154820/154827/154829` 停止编号与旧 `glm45`/`glm47` 工具解析器例外**，请直接参阅 [GLM-5.3-Flash 结构化输出与异步 MTP 位掩码边界](glm-5-3-flash-mhc-and-moe.md#结构化输出与异步-mtp-位掩码边界)。
 
-## 常见误解
+## 后端绑定与约束生效核对
 
-- **「结构化输出是整个服务的全局开关。」** 错。它按请求开启；同批无约束请求照常从全词表采样。
-- **「符合 schema 就说明内容完全正确。」** 错。它只约束语法格式，不检验事实真假；被取消、触及 `max_tokens` 或命中停止字符串时仍会留下半截 JSON。
-- **「`100 微秒` 就是文法编译时间。」** 错。那是调度器每轮检查异步编译是否完成的单次等待上限，实际编译在后台线程池进行。
-- **「`auto` 后端能在一个引擎里同时混用多种后端。」** 错。同一引擎只能绑定一个后端对象，昇腾补丁会拒绝解析到第二后端的请求；复杂 schema 混跑应显式固定 `backend`。
-- **「请求体里的 `disable_any_whitespace` / `disable_additional_properties` / `whitespace_pattern` 改了就能逐请求生效。」** 错。这三个字段在 V1 链路中未传入编译器，格式选项须通过服务启动参数 `--structured-outputs-config` 配置（逐请求禁额外属性请写在 schema 的 `"additionalProperties": false` 里）。
+在线上开启 JSON Schema、正则、语法或严格工具调用约束时，对照下表排查昇腾单后端限制、互斥校验、思考段起点与 V1 logits 往返问题：
 
-## 生产边界与防坑速查表
-
-在线上开启 JSON Schema、正则、语法或严格工具调用约束时，昇腾单后端限制、互斥校验、思考段起点与 V1 logits 往返是最常见的六类故障点：
-
-| 边界项 / 常见踩坑 | 触发条件与精确约束（`v0.30.0` 主基线） | 失败表现与工程处置 |
+| 边界项 / 常见配置项 | 触发条件与精确约束（`v0.30.0` 主基线） | 失败表现与工程处置 |
 |---|---|---|
 | **昇腾单后端限制（`auto` 混用报错）** | 引擎首个受约束请求定了 `xgrammar`，后续请求因高级特性解析到 `guidance` | 昇腾补丁直接报 `V1 structured outputs only supports one backend per engine.`；启动时显式指定 `--structured-outputs-config '{"backend": "xgrammar"}'` 或 `"guidance"` |
 | **六类约束互斥与错误关闭写法** | `structured_outputs` 六字段（`json` / `json_object` / `choice` / `regex` / `grammar` / `structural_tag`）全空、多选，或用 `json_object: false` / `choice: []` / `grammar: ""` 关闭 | 抛 `VLLMValidationError`；关闭约束应直接省略或传 `null`，并注意同传 `response_format` 与 `structured_outputs` 会按字段合并导致双约束冲突 |
 | **服务级格式开关与后端兼容限制** | `disable_any_whitespace=true` 仅限显式 `xgrammar` / `guidance`；`disable_additional_properties=true` 仅限显式 `guidance`（含 `auto` 在内均拒） | 启动校验直接报错；`outlines` 无 `json_object`/`grammar`/`structural_tag` 分支，`lm-format-enforcer` 不支持正草稿数 |
-| **请求级空白/额外属性开关静默无效** | 在单条请求 `structured_outputs` 中传 `disable_any_whitespace`、`disable_additional_properties` 或 `whitespace_pattern` | 字段仅保留未送进编译调用，不会改变输出格式；须改配服务级 `--structured-outputs-config` 或写进 schema |
+| **请求级空白/额外属性开关静默无效** | 在单条请求 `structured_outputs` 中传 `disable_any_whitespace`、`disable_additional_properties` 或 `whitespace_pattern` | 这三项在 V1 链路中未送进编译器，不会逐请求生效；格式选项须改配服务级 `--structured-outputs-config`，逐请求禁额外属性请写在 schema 的 `"additionalProperties": false` 中 |
 | **思考模型未配 `--reasoning-parser`** | 如 `Qwen3-8B` 默认开启思考但启动命令未传 `--reasoning-parser qwen3` | 第 `1` 个输出词起即受 JSON 约束，无法自由输出 `<think>`；须配解析器且保持 `enable_in_reasoning=false` |
 | **`v0.30.0` V1 大批 logits CPU 往返带宽打满** | `MRV1` 默认每步整批搬运 `32×151,936` logits 往返（约 `27.82 MiB/卡/步`） | 高并发开启约束时 Decode 时延骤增；可切 `VLLM_USE_V2_MODEL_RUNNER=1` 或升级至默认全量 MRV2 的 `v0.34.0` / `main` |
 

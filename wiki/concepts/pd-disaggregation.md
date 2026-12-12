@@ -3,13 +3,15 @@ id: pd-disaggregation
 title: PD 分离：prefill 与 decode 分给两组实例时怎样交接历史
 type: feature
 legacyAnchors:
-  放到-glm-双机拆开会怎样: 生产边界与防坑速查表
-  钉住版本里长提示词交接时-full-组会少传块: 生产边界与防坑速查表
-  把这两台机器拆成一-p-一-d: 生产边界与防坑速查表
-  五组混合状态交接与双机-1p1d-拆分推演: 生产边界与防坑速查表
-  旧版-v1-连接器对混合-full-组的块数折算偏差: 生产边界与防坑速查表
-  双机硬拆-1p1dep16-退回-ep8-与失去-mc2: 生产边界与防坑速查表
-  glm-要一起交接哪些状态: 生产边界与防坑速查表
+  放到-glm-双机拆开会怎样: 拓扑配比连接器角色与端口边界核对
+  钉住版本里长提示词交接时-full-组会少传块: 拓扑配比连接器角色与端口边界核对
+  把这两台机器拆成一-p-一-d: 拓扑配比连接器角色与端口边界核对
+  五组混合状态交接与双机-1p1d-拆分推演: 拓扑配比连接器角色与端口边界核对
+  旧版-v1-连接器对混合-full-组的块数折算偏差: 拓扑配比连接器角色与端口边界核对
+  双机硬拆-1p1dep16-退回-ep8-与失去-mc2: 拓扑配比连接器角色与端口边界核对
+  glm-要一起交接哪些状态: 拓扑配比连接器角色与端口边界核对
+  常见误解: 拓扑配比连接器角色与端口边界核对
+  生产边界与防坑速查表: 拓扑配比连接器角色与端口边界核对
 summary: >-
   将预填充（Prefill）与解码（Decode）拆给 P、D 两套独立实例并经连接器跨实例交接 KV cache，讲清标准拉取与 3D 块号映射、纯注意力与混合递推态交接点、NIXL 动态租约、EPD 编码器分离与 910B3 真机实测边界。
 aliases:
@@ -98,7 +100,7 @@ origin: direct
 
 ## 一条请求的 prefill 和 decode，为什么要交给两组机器？
 
-**PD 分离（Prefill/Decode Disaggregation）用两套独立启动的推理实例分别承担一条请求的前后两段：P 实例（`kv_producer`）负责预填充（Prefill），消化提示词并留下历史状态；D 实例（`kv_consumer`）接过这份状态，负责后续逐词解码（Decode）。** 两边各有独立的调度器与 [KV cache](kv-cache.md)（键值缓存）显存块池，中间多出一次跨实例的状态交接。
+**PD 分离（Prefill/Decode Disaggregation）** 用两套独立启动的推理实例分别承担一条请求的前后两段：P 实例（`kv_producer`）负责预填充（Prefill），消化提示词并留下历史状态；D 实例（`kv_consumer`）接过这份状态，负责后续逐词解码（Decode）。两边各有独立的调度器与 [KV cache](kv-cache.md)（键值缓存）显存块池，中间多出一次跨实例的状态交接。
 
 先对齐五个基础名词：
 
@@ -145,10 +147,10 @@ file: pd-disaggregation-intuition
 file: pd-disaggregation
 ```
 
-1. **代理发给 P**：代理把请求复制一份发给 P，标记 `do_remote_decode = True`，并把 `max_tokens` 与 `min_tokens` 都设为 `1`（确保 P 算完提示词、采出 1 个占位词后按长度上限结束，同时屏蔽停止符）。
+1. **代理发给 P**：代理把请求复制一份发给 P，标记 `do_remote_decode = True`，并把 `max_tokens` 与 `min_tokens` 都设为 `1`（确保 P 算完提示词、采出 1 个占位词后按长度上限结束，同时采样期自动屏蔽 EOS 等所有停止 token，避免抽到结束符导致交接失效）。
 2. **P 算完提示词并押块交棒**：P 按长度上限结束时，连接器挑出提示词占用的源块号，连同握手地址与端口打进 `kv_transfer_params` 交还代理，并通知 P 调度器**延迟归还这些源块**。
 3. **代理转给 D，D 借块挂起**：D 调度器看到远端已有历史，立刻从本地块池分配目的块，把请求置为 `WAITING_FOR_REMOTE_KVS`（等待远端 KV 状态）挂起、本步排 `0` token；同一 worker 照常计算其他在线请求。
-4. **D 主动拉取，不是 P 推送**：D 的后台接收线程拿着 P 的块号与显存地址簿，经传输引擎一次性批量直读各层显存块；P 的发送线程只答复地址元数据并登记收完通知，不主动推数据。
+4. **D 主动拉取，不是 P 推送**：D 的后台接收线程拿着 P 的块号与显存地址簿，经传输引擎一次性批量直读各层显存块；P 的发送线程只答复地址元数据并登记收完通知，不主动推数据（主力 `MooncakeConnectorV1` 与 `V2` 默认拉取路径均为 D 读；仅切换为 `MooncakeLayerwiseConnector` 或 `v0.34.0+` 的 `MooncakePushConnector` 时才是 P 主动推送）。
 5. **D 回报完成，P 释放源块**：无论读成功还是读失败，D 都向 P 发完成通知免得 P 永久押块；P 集齐对端通知后才把源块还回块池。
 6. **D 恢复排队，补算末位并解码**：状态到位后请求回到就绪队列，下步排上后算出首 token 并进入纯 Decode 循环。
 
@@ -242,17 +244,7 @@ file: pd-fig-910b3-short-prompt-and-eager-trap
 2. **持续 127 步劣化落在 D 端无图执行链**：`30B c=1` 后 127 步累计多出 **`29.20 s`**（单次 KV 移交无法解释持续 127 步），48 层 MoE 每层细粒度算子链失去 `ACLGraph`（昇腾静态计算图回放）后在 `2.4 GHz` ARM Host 暴露更多发射与同步开销。
 3. **诚实归因边界（非单变量 A/B）**：`2P2D` / `4P4D` 同时改变了拆池拓扑、`--enforce-eager`、关闭前缀缓存与 `max_model_len=16,384`（30B `u: 0.88→0.85`），纯 PD 与纯 Eager 各自占比仍待补齐同拓扑单变量实验拆分。
 
-> **双机 16 卡异构混合模型专项对照**：双机 Atlas 800 A2 上的 `GLM-5.3-Flash` 五组混合状态交接、旧版 V1 full 组压缩比偏差（`2,000` token `4 → 1` 块），以及两台 A2 硬拆 1P1D 导致 EP16 退回 EP8、KV 块腰斩至 `1,577` 块并失去 MC2 快路径的全套推导，已独立归档至 [GLM-5.3-Flash 分册五：双机硬拆 1P1D 与 Mooncake 五组状态交接账](glm-5-3-flash-pd-and-offload.md#双机硬拆-1p1d-与-mooncake-五组状态交接账)。想把 PD 交接放回端到端服务链路，可继续阅读 [DeepSeek 生产案例](deepseek-serving-case.md)。
-
-## 常见误解
-
-- **「P 算完会把 KV 主动推给 D。」** 错。主力 `MooncakeConnectorV1` / `V2(Pull)` 是 D 端主动按地址直读，P 端发送线程只答元数据；只有换成 `MooncakeLayerwiseConnector` 或 `v0.34.0+` 的 `MooncakePushConnector` 才是 P 推。
-- **「P 采出的第 1 个 token 会交给 D 直接返回给用户。」** 错。它只用来让 P 按长度上限结束交棒，无人读取；无论纯注意力还是混合模型，均由 D 算出末位并采样对外首词。
-- **「角色写成 `kv_both` 最省事，P/D 都能跑。」** 错。`MooncakeConnectorV1` 用字符串判断角色，`kv_both` 启动不报错但请求永久挂死；`MooncakeConnectorV2` 在启动期即抛 `ValueError` 拒绝 `kv_both`。
-- **「只要拆成 PD 分离，吞吐和延迟就一定更好。」** 错。短输入、小集群拆池或叠加 `--enforce-eager` 时，半数 NPU 锁定 P 池与两跳代理反而令 `Ascend 910B3` 吞吐较同卡数混部基线下降 `47.1%–69.5%`（4 卡 `2P+2D` 较 `TP=4`、8 卡 `4P+4D` 较 `EP=8`）、`c=1` TTFT 放大 `2.2×–6.1×`。
-- **「P 唯一生成的那个 token 万一抽到结束符（EOS），交接就会静默失效。」** 错。官方示例代理同时把 `min_tokens` 与 `max_tokens` 设为 `1`，采样期会自动屏蔽所有停止 token，不会提前抽到结束符。
-
-想无卡实战演练 P/D 分离的跨实例参数纠错，可前往 [故障实战闯关 · CASE-06（Mooncake P/D TP/角色与 C8 失配）](#/tools?tab=wargame&case=pd-mooncake-kv-mismatch&fromPage=pd-disaggregation) 或 [CASE-08（双机 Atlas A3 MC2 窗口与通信错绑）](#/tools?tab=wargame&case=a3-pd-mc2-buffsize-ifname-trap&fromPage=pd-disaggregation)。
+> **双机 16 卡异构混合模型专项对照**：双机 Atlas 800 A2 上的 `GLM-5.3-Flash` 五组混合状态交接、旧版 V1 full 组压缩比偏差（`2,000` token `4 → 1` 块），以及两台 A2 硬拆 1P1D 导致 EP16 退回 EP8、KV 块腰斩至 `1,577` 块并失去 MC2 快路径的全套推导，已独立归档至 [GLM-5.3-Flash 分册五：双机硬拆 1P1D 与 Mooncake 五组状态交接明细](glm-5-3-flash-pd-and-offload.md#双机硬拆-1p1d-与-mooncake-五组状态交接账)。想把 PD 交接放回端到端服务链路，可继续阅读 [DeepSeek 生产案例](deepseek-serving-case.md)。
 
 ## 怎么开：昇腾 P/D 启动配方与代理联调
 
@@ -284,18 +276,20 @@ python3 examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py \
 
 - **为什么这样配**：同机 8 卡下 `kv_port` 设在 `>= 28000` 并错开 P/D 端口，避开传输层 `[20000, 28000)` 随机端口段；P/D 双端采用**非对称图策略**——P 端只跑 `max_tokens=1` 预填充、几乎不命中整齐 Decode 图，配 `--enforce-eager` 可省去约 `40 s` 录图耗时与 `~3 GiB` 图显存；**D 端必须保留 `--gpu-memory-utilization 0.85` 与 `FULL_DECODE_ONLY` 静态图**（切勿像前文负向实测那样在 D 端加 `--enforce-eager` 导致持续解码步大幅劣化）；若 GQA 模型同时启用 C8（`int8`）KV 缓存量化，须将 `kv_connector` 切换为 `MooncakeLayerwiseConnector`。
 
-## 生产边界与防坑速查表
+## 拓扑配比、连接器角色与端口边界核对
 
 | 边界项 / 常见踩坑 | 触发条件与精确约束（`v0.30.0` 主基线） | 失败表现与工程处置 |
 | --- | --- | --- |
 | **非 MLA 非对称 TP 与 D 端 `PP`/`PCP` 约束** | 须满足 `prefill_tp_size % decode_tp_size == 0`、D 端 `pp_size == 1` 且 D 端 `prefill_context_parallel_size == 1` | 910B3 实测 `2 % 4 != 0` 抛配置校验报错；D 端 `PP > 1` 触发断言失败，`PCP > 1` 抛 `ValueError`（PCP 仅允许开在 P 端） |
 | **GQA + C8（`int8`）KV 量化与 `MooncakeConnector` 冲突** | GQA 模型开启 C8 量化且使用 `MooncakeConnector`（V1/V2/Pull）时，P 端保留 `bf16` 而 D 端分配 `int8` | 启动期 `_check_mooncake_c8_kv_cache_quant` 抛 `ValueError` 拦截字节错解；须关闭 C8 或改用传前量化的 `MooncakeLayerwiseConnector` |
 | **`recompute_scheduler_enable` 角色误配** | 仅允许在 PD 分离的 D 节点（`kv_consumer`）启用 | 误配到 P 节点（`kv_producer`）会告警并静默覆写回 `False`；在 PD 混部或其他角色开启则直接抛 `ValueError` |
-| **`kv_both` 误配给 Mooncake V1 / V2** | V1 按字符串分流致请求永久卡死；V2 在调度与 worker 均强制单一角色 | V2 实机复现 `ValueError: Mooncake worker requires exactly one KV transfer role, got 'kv_both'`；P/D 必须分设 `kv_producer`/`kv_consumer` |
+| **`kv_both` 误配给 Mooncake V1 / V2** | V1 按字符串分流，启动不报错但请求永久挂死；V2 在调度与 worker 均强制单一角色 | V2 实机复现 `ValueError: Mooncake worker requires exactly one KV transfer role, got 'kv_both'`；P/D 必须分设 `kv_producer`/`kv_consumer` |
 | **握手端口与随机端口段碰撞** | 昇腾传输在 `[20000, 20000 + 每机卡数 × 1000)` 随机占端口，同机双实例 `kv_port` 须错开 | 8 卡机 `kv_port` 建议 `>= 28000`，避免 ZMQ（轻量消息队列）`ZMQError: Address already in use` |
 | **短输入小集群硬拆 + 关图模式** | 无长短混合尖刺且叠加 `--enforce-eager`、关前缀缓存时，半数 NPU 锁定 P 池空转 | 910B3 实测吞吐较同卡数混部基线降 `47.1%–69.5%`、48 层 MoE TPOT 达 `3.952×`；小集群短输入优先混部 + Graph |
 | **D 端抢占与 P 端押块超时** | V1 抢占不自动重拉旧 P 块；D 失联时 P 源块押至 `VLLM_MOONCAKE_ABORT_REQUEST_TIMEOUT`（默认 `480 s`）且不可被 P 抢占 | 长解码高并发需配 [RecomputeScheduler](recompute-scheduler.md) 或评估 D2RH / `v0.34.0+` V2 心跳租约 |
 | **NIXL 跨轮复用与 Mooncake 混用** | NIXL 动态租约（`30s/5s/20s`）与双向设备复用为上游 CUDA 路径，且路由层须保证下轮前缀一致 | 勿将 NIXL 参数或 480 s D 留块 TTL 直接套用到昇腾 Mooncake V1 |
+
+想无卡实战演练 P/D 分离的跨实例参数纠错，可前往 [故障实战闯关 · CASE-06（Mooncake P/D TP/角色与 C8 失配）](#/tools?tab=wargame&case=pd-mooncake-kv-mismatch&fromPage=pd-disaggregation) 或 [CASE-08（双机 Atlas A3 MC2 窗口与通信错绑）](#/tools?tab=wargame&case=a3-pd-mc2-buffsize-ifname-trap&fromPage=pd-disaggregation)。
 
 ## 对照源码
 

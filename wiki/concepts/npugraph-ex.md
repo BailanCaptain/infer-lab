@@ -6,9 +6,13 @@ legacyAnchors:
   放到-glm-双机mtp-验证那一步用上了哪些: 视觉编码器也能编译吗？
   复杂异构实战对照glm-双机-mtp-验证中的融合与边界: 视觉编码器也能编译吗？
   捕获档编译区间与融合命中怎样分别核对: 视觉编码器也能编译吗？
-  为什么值得合中间张量也要写出再读回: 为什么值得合：910B3 真机实证与中间张量显存账
+  为什么值得合中间张量也要写出再读回: 为什么值得合910b3-真机实证与中间张量访存开销
+  为什么值得合910b3-真机实证与中间张量显存账: 为什么值得合910b3-真机实证与中间张量访存开销
   两条编译路径规则只注册一次应用的人不一样: 两条编译路径与四道门控：为什么默认开着却没生效？
-  static-kernel-与-super-kernel为选定形状提前编译: static kernel 与 super kernel：固定形状预编译、黑名单与冷启动账
+  static-kernel-与-super-kernel为选定形状提前编译: static-kernel-与-super-kernel固定形状预编译黑名单与冷启动开销
+  static-kernel-与-super-kernel固定形状预编译黑名单与冷启动账: static-kernel-与-super-kernel固定形状预编译黑名单与冷启动开销
+  常见误解: 门控静默清零冷启动编译与报错排查
+  生产边界与防坑速查表: 门控静默清零冷启动编译与报错排查
 summary: >-
   拆解昇腾编译期 FX 图融合与三级加速（npugraph_ex → static kernel → super kernel）：结合 910B3 量化链实测讲清显存往返因果、本地三类融合门槛、图模式与硬件/FA3/PCP 门控、v0.34.0 分段保留演进、缓存与视觉编码器编译边界。
 aliases:
@@ -113,9 +117,11 @@ rawSources:
     raw/sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md
 ---
 
-**在昇腾上配图编译，最容易踩的坑不是报错，而是静默空转：`enable_npugraph_ex` 在源码里明明默认是 `True`，可不传 `--compilation-config` 直接启动 `v0.30.0` 服务时，它和静态核、超核早就被后台悄悄刷回了 `False`。**
+在昇腾上配图编译，最容易踩的坑不是报错，而是静默空转：`enable_npugraph_ex` 在源码里明明默认是 `True`，可不传 `--compilation-config` 直接启动 `v0.30.0` 服务时，它和静态核、超核早就被后台悄悄刷回了 `False`。
 
-动手之前，先把全站四篇相邻页的边界划清楚：通用图档位分派与宽度补齐归 [图模式分层](graph-mode-layer.md)；运行期把设备任务次序与固定地址录成静态图反复回放归 [ACL Graph](acl-graph.md)；整卡显存水位与全局调参顺序归 [昇腾核心参数调优](core-cli-params.md)。**本页聚焦编译期「改算什么」与三级预编译加速**——相邻算子为什么值得融合、本地 FX 规则怎么匹配、`enable_npugraph_ex → enable_static_kernel → enable_super_kernel` 三级开关如何受硬件/图模式/`FA3`/`PCP` 门控（以及 `v0.34.0` 的关键放开）、冷启动编译与缓存怎么算账，最后落到视觉编码器编译与复制即跑的生产配方。
+两个相邻算子如果合并执行，中间结果就可能少写回一次。下面从这个例子看编译器怎么改计算图，以及 `enable_npugraph_ex`、`enable_static_kernel` 和 `enable_super_kernel` 各自在哪一步起作用。
+
+批次补齐见[图模式分层](graph-mode-layer.md)，运行时回放见 [ACL Graph](acl-graph.md)，整卡显存预算见[核心参数调优](core-cli-params.md)。
 
 ## 两步计算能不能合着做，再反复用？
 
@@ -129,7 +135,7 @@ rawSources:
 file: npugraph-plate-three-tier
 ```
 
-## 为什么值得合：910B3 真机实证与中间张量显存账
+## 为什么值得合：910B3 真机实证与中间张量访存开销
 
 一个[算子](ops-and-kernels.md)最终由设备上的 kernel 执行。前一个 kernel 算完把结果落回显存，下一个 kernel 再整块读出。**融合省的是这些算子边界的显存搬运与下发开销，不是数学计算量本身。**
 
@@ -138,7 +144,7 @@ file: npugraph-plate-three-tier
 - **BF16 基线**：AddRmsNorm 耗 **`63.58 µs`**，紧接 `MatMulV3` 耗 **`256.61 µs`**，两步合计 `320.19 µs`。
 - **拆开跑的 W8A8 动态量化链**：把 `MatMulV3` 换成 8 位整数矩阵乘 `QuantBatchMatmulV3`（**`195.61 µs`**），纯矩阵乘本身提速高达 **`1.312×`**。但一旦前序量化以独立算子 DynamicQuant（**`31.79 µs`**）执行，中间张量多出一趟写出与读回，瞬间把 `DynamicQuant + QuantBatchMatmulV3` 的合计提速拖低到 **`1.128×`**；连同该组 AddRmsNorm（`65.04 µs`）整段合计 `292.44 µs`（未舍入 `292.446 µs`）只剩 **`1.095×`**——将近一半的量化红利被未融合的中间读写吃掉了。
 
-注意这组真机微基准测的是**未融合量化链的额外开销本身**，具体模型融合后的端到端收益仍须在目标负载上用设备 Profiler 实测核定。为了看清中间往返到底多搬了多少字节，再拿前面的乘加 `z = x * s + y` 算一笔干净的教学示意账（设张量 `4` 行 `8` 列，BF16 每数 `2` 字节）：
+注意这组真机微基准测的是**未融合量化链的额外开销本身**，具体模型融合后的端到端收益仍须在目标负载上用设备 Profiler 实测核定。为了看清中间往返到底多搬了多少字节，再拿前面的乘加 `z = x * s + y` 做一个最小维度的教学示意推导（设张量 `4` 行 `8` 列，BF16 每数 `2` 字节）：
 
 ```wiki-diagram
 file: npugraph-ex
@@ -221,7 +227,7 @@ $$\text{RMS} = \sqrt{\frac{4^2 + 6^2}{2}} = \sqrt{26} \approx 5.10, \qquad q = \
 file: npugraph-ex-fig-three-tier-fusion
 ```
 
-## static kernel 与 super kernel：固定形状预编译、黑名单与冷启动账
+## static kernel 与 super kernel：固定形状预编译、黑名单与冷启动开销
 
 跨过上述门控后，**`static kernel`（静态核）负责把固定形状的算子二进制编译从运行期挪到启动期；`super kernel`（超核）则在 ACL 图捕获期用 `super_kernel_scope("full_model", ...)` 框住模型前向，录完后调用 `aclgraph.super_kernel_optimize`（配置 `dcci_after_kernel_end: [".*"]`）把相邻已静态编译的子核合成大核并按依赖插入同步。**
 
@@ -241,7 +247,7 @@ $$L_{\text{step}} = 1 + 1 = 2, \qquad U_{\text{static}} = 4 \times 2 = 8, \qquad
 
 ### 2. 冷启动代价、黑名单算子与多机清理边界
 
-开二级和三级加速之前，有四笔工程账必须提前算清：
+开二级和三级加速之前，有四项工程代价必须提前核清：
 
 - **冷启动多出数分钟到数十分钟**：按官方图模式指南，开启 `static kernel` 会在启动图捕获期触发静态编译，视算子数量与模型复杂度**增加数分钟至数十分钟冷启动耗时**（触发时默认可见 Python 告警 `Starting static kernel compilation, the build directory is <path>`；不出现该告警说明未开启或直接命中了静态核缓存）。一旦编译完成，运行期请求处理不再受此影响；但**修改 `enable_super_kernel` 会同步改变静态核编译配置，触发静态核缓存重建**。
 - **黑名单算子与禁用原地改写**：并非整张图里所有算子都会变成静态核或融进单个超核。`v0.30.0` 编译接口通过 `_set_static_kernel_blacklist` 显式跳过 5 类不兼容算子（`TopKV2`、`GenericBlockSparseAttn`、`QuantBatchMatmulV3`、`TransposeQuantBatchMatMul`、`QuantLightningIndexer`；`v0.34.0+` 迁至 `static_kernel.py` 并新增 `PoolKeyIndexer`）；不兼容算子还会截断 `super kernel` 合并范围。同时，外部后端刻意关闭原地改写（`inplace_pass=False`），防止 `gelu` 等算子回退 CPU 引起主机设备拷贝报错。
@@ -345,21 +351,11 @@ vllm serve /path/to/Qwen3-8B \
 
 - **为什么这样配**：先用配方 D 核对 `serve.log` 确认外部后端、静态核编译告警与超核优化有没有被图模式或硬件门控静默清零；需要定位 Dynamo 图中断或排除旧编译缓存干扰时，再用配方 E 单次复现，退出后运行 `tlparse ./torch_trace -o ./tlparse_out --latest` 生成 HTML 报告定位断图节点，排查结束务必切回 `VLLM_LOGGING_LEVEL=INFO`。
 
-## 常见误解
-
-- **「关掉 `enable_npugraph_ex` 就没融合。」** 关掉只切回本地 `fusion_pass_compile` 改图；只有 `--enforce-eager` 或图模式 `NONE` 才连编译一起关。
-- **「配置默认开就说明线上一定生效。」** `enable_npugraph_ex` 默认 `True`，但在 `v0.30.0` 与 `v0.32.0rc` 不传 `--compilation-config` 落入默认 `FULL_AND_PIECEWISE` 时会被静默刷回 `False`（`v0.34.0` 与 `main` 起分段模式才保留）；规则开启、候选注册与图中命中也是三件事。
-- **「只写了 `enable_static_kernel: true`，超核默认就是关的。」** 错。省略 `enable_super_kernel` 时，Pydantic 前置校验会让它自动跟随 `enable_static_kernel` 一起打开；想关闭超核必须显式写 `"enable_super_kernel":false`。
-- **「少两个图节点就少两次设备下发。」** 须看融合核的真实访存、片上缓冲与 Profiler 耗时，不能按图节点数反推固定加速比。
-- **「融合等于图捕获回放。」** 融合改「算什么」，ACL Graph 改「怎么提交」，两者先后协作、互不替代。
-- **「开了 `static kernel` 整张图就全是静态核。」** 仅对筛选出的捕获宽度编译，且 `TopKV2`、`QuantBatchMatmulV3` 等黑名单算子会被显式跳过；不兼容算子也会截断 `super kernel` 合并范围。
-- **「融合不改变数值。」** 融合会改变浮点加法与舍入次序，上线前必须按容差做精度验收。
-
-## 生产边界与防坑速查表
+## 门控静默清零、冷启动编译与报错排查
 
 按线上排查难度从高到低（**静默失效 → 冷启动与运行期炸雷 → 启动期硬拦截**）收束高频边界：
 
-| 风险层级与症状 | 真实根因与边界条件（`v0.30.0` 主基线） | 排查顺序与处置方式 |
+| 症状与失效阶段 | 真实根因与边界条件（`v0.30.0` 主基线） | 排查顺序与处置方式 |
 | --- | --- | --- |
 | **静默失效 · 默认启动或配了 `enable_static_kernel: true` 却毫无效果** | `v0.30.0` / `v0.32.0rc` 下不传 `-cc` 默认落入 `FULL_AND_PIECEWISE`，平台 `_setup_compile_backend` 会把 `npugraph_ex` / `static` / `super` 全部静默刷回 `False`（`v0.34.0+` 已改为分段保留） | `v0.30.0` 显式切纯整图（`FULL_DECODE_ONLY` 或 `FULL`），或升级 `v0.34.0+`；在 `op_statistic.csv` 核对 `static_kernel` 条目 |
 | **静默失效 · `310P` 传了 `enable_static_kernel` 没报错却没加速** | `310P` 缺 `NPUGRAPH_EX` 硬件能力，校验器先于依赖断言打告警并将三项静默刷回 `False` | `310P` 显式置 `enable_npugraph_ex: false` 并限缩捕获档位，不依赖三级融合 |

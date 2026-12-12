@@ -83,12 +83,14 @@
       "id": "acl-graph",
       "legacyAnchors": {
         "放到-glm-双机只给整齐的-decode-步录-7-张图": "标准主干走读：Qwen3-8B 的默认图捕获预算与回放",
-        "等宽验证怎样命中整图并刷新固定缓冲": "标准主干走读：Qwen3-8B 的默认图捕获预算与回放"
+        "等宽验证怎样命中整图并刷新固定缓冲": "标准主干走读：Qwen3-8B 的默认图捕获预算与回放",
+        "常见误解": "常见失效录图-oom-与启动报错排查",
+        "生产边界与防坑速查表": "常见失效录图-oom-与启动报错排查"
       },
       "title": "ACL Graph：捕获、批形状与重复执行",
       "type": "feature",
       "origin": "gap",
-      "summary": "ACL Graph 是昇腾在运行期把一步前向的设备任务与固定地址录成整图、之后一次提交整串回放的实现：本页拆解四档模式与三大图路径、固定缓冲与侧流事件更新、视觉编码器图装箱，并结合 910B3 真机 Dense/MoE 录图 OOM 与扩 TP 图显存实测给出避坑配方。",
+      "summary": "ACL Graph 把一串设备任务录下来，以后遇到匹配的批次就能一次提交、整串回放，减少设备等主机发指令的时间。录下来的图也会占用显存。",
       "aliases": [
         "ACLGraph",
         "ACL 图",
@@ -161,7 +163,7 @@
         {
           "to": "kv-cache-memory-profiling",
           "kind": "builds-on",
-          "note": "capture_model 录图显存由 1−u 预算外余量支付，910B3 u=0.90 捕获期 OOM 账本见该页"
+          "note": "capture_model 录图显存由 1−u 预算外余量支付，910B3 u=0.90 捕获期 OOM 明细见该页"
         },
         {
           "to": "npu-model-runner",
@@ -286,12 +288,15 @@
       "legacyAnchors": {
         "放到-glm-双机一个-token-在卡上经历什么": "混合专家单卡接力一个-token-在-vector-与-cube-间怎样交替",
         "异构-moe-单卡接力一个-token-在-vector-与-cube-间怎样交替": "混合专家单卡接力一个-token-在-vector-与-cube-间怎样交替",
-        "怎么开与开销边界": "算子选路开销边界与相邻页分工"
+        "怎么开与开销边界": "算子选路契约与相邻页分工",
+        "算子选路开销边界与相邻页分工": "算子选路契约与相邻页分工",
+        "生产边界与防坑速查表": "算子选路契约与相邻页分工",
+        "常见误解": "耦合与分离架构改变了哪一处交接"
       },
       "title": "AI Core：计算单元与数据搬运",
       "type": "concept",
       "origin": "direct",
-      "summary": "拆解昇腾 AI Core 内 Cube、Vector、Scalar 单元与各级片上缓冲（L1、L0A/B/C、UB）及搬运引擎（MTE、FixPipe）的分工；结合 Qwen3-8B 真机算子实测剖析流水重叠与量化开销，对比 910B 经核外 GM 交接与昇腾 950 片上直通差异。",
+      "summary": "昇腾 AI Core 怎样算完一层？先把输入和权重搬到芯片上的缓冲区，矩阵单元做乘加，向量单元逐项处理结果。两者怎样交接，决定了多少搬运时间能被计算覆盖。",
       "aliases": [
         "AI Core",
         "AICore",
@@ -346,7 +351,7 @@
         "vllm-ascend@c09d3e20:vllm_ascend/device/hardware_profile.py#L325-L381",
         "vllm-ascend@8b228fa5:vllm_ascend/quantization/methods/w8a8/w8a8_dynamic.py#L60-L144",
         "vllm-ascend@8b228fa5:vllm_ascend/device/hardware_profile.py#L350-L410",
-        "vllm-ascend@4fdaeb39:vllm_ascend/ops/fused_moe/shared_experts.py#L175-L230",
+        "vllm-ascend@4fdaeb39:vllm_ascend/ops/fused_moe/shared_experts.py#L175-L245",
         "vllm-ascend@4fdaeb39:vllm_ascend/device/hardware_profile.py#L215-L570",
         "vllm-ascend@d9945916:vllm_ascend/quantization/methods/w8a8/w8a8_dynamic.py#L95-L155"
       ],
@@ -391,7 +396,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-07",
+      "updated": "2026-12-12",
       "file": "concepts/ai-core.md",
       "backlinks": [
         {
@@ -430,7 +435,10 @@
       "id": "ai-qos",
       "legacyAnchors": {
         "放到-glm-双机一个-token-会遇到什么": "硬件与拓扑适用范围atlas-a3-超节点网络-vs-atlas-a2-与昇腾-950",
-        "复杂异构实战对照glm-双机部署下的表现与边界": "硬件与拓扑适用范围atlas-a3-超节点网络-vs-atlas-a2-与昇腾-950"
+        "复杂异构实战对照glm-双机部署下的表现与边界": "硬件与拓扑适用范围atlas-a3-超节点网络-vs-atlas-a2-与昇腾-950",
+        "哪些理解最容易带偏": "数据怎样进入对应的队列",
+        "常见误解": "数据怎样进入对应的队列",
+        "生产边界与防坑速查表": "端点与交换机配套核对与回滚边界"
       },
       "title": "AI QoS：共享链路拥塞时，哪类流量先走",
       "type": "feature",
@@ -506,7 +514,7 @@
         {
           "to": "device-memory",
           "kind": "builds-on",
-          "note": "主机侧 KV 卸载搬运与设备间通信共用出口，先区分主机内存与设备显存两本账"
+          "note": "主机侧 KV 卸载搬运与设备间通信共用出口，先区分主机内存与设备显存两类容量池"
         },
         {
           "to": "kv-cache-cpu-offload",
@@ -544,7 +552,8 @@
     {
       "id": "aisbench-and-evalscope",
       "legacyAnchors": {
-        "常见误解": "生产边界与防坑速查表"
+        "常见误解": "压测与精度评测高频误判核对",
+        "生产边界与防坑速查表": "压测与精度评测高频误判核对"
       },
       "title": "AISBench 与 EvalScope 实战：压测模式、指标口径对齐与精度基线评测",
       "type": "concept",
@@ -628,7 +637,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-06",
+      "updated": "2026-12-12",
       "file": "concepts/aisbench-and-evalscope.md",
       "backlinks": [
         {
@@ -747,7 +756,9 @@
         "视频和音频在前端还要处理什么": "多模态输入、Pooling 与语音入口延伸导览",
         "上传录音聊天音频和实时转写分别走哪条路": "多模态输入、Pooling 与语音入口延伸导览",
         "复杂异构实战对照glm-双机单前端入口与限制": "多 DP 部署下的单前端入口与工具选择边界",
-        "放到-glm-双机node0-上一个前端接下全部请求": "多 DP 部署下的单前端入口与工具选择边界"
+        "放到-glm-双机node0-上一个前端接下全部请求": "多 DP 部署下的单前端入口与工具选择边界",
+        "常见误解": "接口协议与前端吞吐核对",
+        "生产边界与防坑速查表": "接口协议与前端吞吐核对"
       },
       "title": "API server 入口：一个 HTTP 请求怎样变成引擎里的请求",
       "type": "concept",
@@ -887,7 +898,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-02",
+      "updated": "2026-12-12",
       "file": "concepts/api-server-entry.md",
       "backlinks": [
         {
@@ -1032,7 +1043,9 @@
     {
       "id": "ascend-950-architecture",
       "legacyAnchors": {
-        "放回-glm-双机哪些分析能用哪些事实要重查": "跨代硬件迁移对照从-atlas-a2-到昇腾-950-哪些能复用哪些要重查"
+        "放回-glm-双机哪些分析能用哪些事实要重查": "跨代硬件迁移对照从-atlas-a2-到昇腾-950-哪些能复用哪些要重查",
+        "常见误解": "跨代硬件迁移对照从-atlas-a2-到昇腾-950-哪些能复用哪些要重查",
+        "生产边界与防坑速查表": "规格解读与版本契约边界核对"
       },
       "title": "昇腾 950：一块数据怎样少绕路、少等候",
       "type": "concept",
@@ -1109,7 +1122,7 @@
         {
           "to": "device-memory",
           "kind": "builds-on",
-          "note": "主机与设备、容量与带宽、权重和 KV 的基本记账继续复用原页"
+          "note": "主机与设备、容量与带宽、权重和 KV 的基础预算划分继续复用原页"
         },
         {
           "to": "low-precision-formats",
@@ -1124,7 +1137,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-02",
+      "updated": "2026-12-12",
       "file": "concepts/ascend-950-architecture.md",
       "backlinks": [
         {
@@ -1157,7 +1170,9 @@
     {
       "id": "ascend-950-execution-interconnect",
       "legacyAnchors": {
-        "放回本站的-glm-双机该怎样使用这套分析": "跨代多卡互联对照从-atlas-a2-双层网络到昇腾-950-统一总线"
+        "放回本站的-glm-双机该怎样使用这套分析": "跨代多卡互联对照从-atlas-a2-双层网络到昇腾-950-统一总线",
+        "常见误解": "跨代多卡互联对照从-atlas-a2-双层网络到昇腾-950-统一总线",
+        "生产边界与防坑速查表": "通信卸载与互联排查边界核对"
       },
       "title": "昇腾 950：两张卡怎样接着把工作做完",
       "type": "concept",
@@ -1236,7 +1251,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-02",
+      "updated": "2026-12-12",
       "file": "concepts/ascend-950-execution-interconnect.md",
       "backlinks": [
         {
@@ -1252,7 +1267,9 @@
         "落到-glm-双机一个-json-键都没传": "省略-json-时怎样核对最终生效值",
         "复杂异构实战对照glm-双机为何一个-json-键都没传": "省略-json-时怎样核对最终生效值",
         "v0300-与-main-的严格校验与环境变量收口": "解析完还会被改写生效值不是你写的值",
-        "怎么开": "常用部署配方与排障入口"
+        "怎么开": "常用部署配方与排障入口",
+        "常见误解": "配置覆写与启动校验报错核对",
+        "生产边界与防坑速查表": "配置覆写与启动校验报错核对"
       },
       "title": "Ascend 配置：三个地方能写，哪个值真的生效",
       "type": "feature",
@@ -1329,7 +1346,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-07",
+      "updated": "2026-12-12",
       "file": "concepts/ascend-config-system.md",
       "backlinks": [
         {
@@ -1571,7 +1588,9 @@
         "第二步环境变量四层体系谁真的在代码里被读取": "第二道关环境变量四层甄别谁在代码里真被读取",
         "第三步单机-vllm-serve-最小起服务清单与三步冒烟测试": "第三道关单机-vllm-serve-最小起服务与三步冒烟闭环",
         "1-三套单机最小启动模板": "1-三套最小单机启动清单a2a3-单卡四卡-moe-与-310p",
-        "2-三步递进冒烟探针与优雅停服": "2-第四道关三步递进冒烟探针与优雅停服"
+        "2-三步递进冒烟探针与优雅停服": "2-第四道关三步递进冒烟探针与优雅停服",
+        "常见误解": "容器挂载与起服常见报错核对",
+        "生产边界与防坑速查表": "容器挂载与起服常见报错核对"
       },
       "title": "容器镜像、核心环境变量与 vllm serve 最小起服务清单",
       "type": "concept",
@@ -1656,7 +1675,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-06",
+      "updated": "2026-12-12",
       "file": "concepts/ascend-env-and-serve.md",
       "backlinks": [
         {
@@ -1674,13 +1693,20 @@
     {
       "id": "ascend-flash-attention",
       "legacyAnchors": {
-        "怎么开": "开箱启动配方与报错速查",
-        "会报什么错": "开箱启动配方与报错速查"
+        "怎么开": "算子路由配置与启动报错核对",
+        "会报什么错": "算子路由配置与启动报错核对",
+        "开箱启动配方与报错速查": "算子路由配置与启动报错核对",
+        "常用单命令启动配方复制即跑": "算子路由配置与启动报错核对",
+        "常见报错与拦截速查": "算子路由配置与启动报错核对",
+        "生产边界与防坑速查表": "算子路由配置与启动报错核对",
+        "常见误解": "昇腾注意力算子族与-v0300-选路fia--pa--早期拆算子与-fa3-各管哪一段",
+        "关键耦合红线为什么开启-fa3-必须配-piecewise-图模式": "关键耦合边界为什么开启-fa3-必须配-piecewise-图模式",
+        "四数两分块手算对账1-2--4-1-怎样在半途修正标尺": "四数两分块手算1-2--4-1-怎样在半途修正标尺"
       },
       "title": "FlashAttention 与昇腾注意力算子族：片上 Tiling、Online Softmax 与 FA / FIA / PA / FA3 选路",
       "type": "concept",
       "origin": "direct",
-      "summary": "从 Qwen3-8B 32K 注意力访存账出发，拆解片上分块（Tiling）与在线 Softmax 动态重标定怎样做到零近似且免把 N×N 分数表写回设备显存，再厘清 v0.30.0 昇腾算子族（FIA、PA、早期 PFA/IFA 与训推一致 FA3）的选路条件、PIECEWISE 图模式边界与页交错 KV 拷贝税。",
+      "summary": "从 Qwen3-8B 32K 注意力中间矩阵开销出发，拆解片上分块（Tiling）与在线 Softmax 动态重标定怎样做到零近似且免把 N×N 分数表写回设备显存，再厘清 v0.30.0 昇腾算子族（FIA、PA、早期 PFA/IFA 与训推一致 FA3）的选路条件、PIECEWISE 图模式边界与页交错 KV 拷贝开销。",
       "aliases": [
         "FlashAttention",
         "Flash Attention",
@@ -1722,7 +1748,7 @@
         "vllm-ascend@c09d3e20:docs/source/user_guide/feature_guide/flash_attention.md#L1-L160",
         "vllm-ascend@c09d3e20:docs/source/user_guide/feature_guide/graph_mode.md#L33-L46",
         "vllm-ascend@c09d3e20:vllm_ascend/platform.py#L247-L1509",
-        "vllm-ascend@c09d3e20:vllm_ascend/attention/attention_v1.py#L109-L1270",
+        "vllm-ascend@c09d3e20:vllm_ascend/attention/attention_v1.py#L109-L1789",
         "vllm-ascend@c09d3e20:vllm_ascend/attention/utils.py#L284-L735",
         "vllm-ascend@c09d3e20:vllm_ascend/attention/fa3_v1.py#L11-L144",
         "vllm-ascend@c09d3e20:vllm_ascend/_310p/attention/attention_v1.py#L120-L324",
@@ -1773,7 +1799,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-07",
+      "updated": "2026-12-12",
       "file": "concepts/ascend-flash-attention.md",
       "backlinks": [
         {
@@ -1799,7 +1825,9 @@
         "第一关为什么必须锁死五维配套": "第一关：为什么必须核对五维兼容版本？",
         "第二关怎样查模型支持状态并避开-27-篇停服桩": "第二关：怎样查模型支持状态，并避开 27 篇停止维护公告？",
         "先看支持矩阵图例再识破52-篇食谱陷阱": "先看支持矩阵图例，再分清 52 篇部署指南的维护状态",
-        "v0300-全部-25-篇活跃模型食谱分类清单": "v0.30.0 全部 25 篇仍维护的部署指南清单"
+        "v0300-全部-25-篇活跃模型食谱分类清单": "v0.30.0 全部 25 篇仍维护的部署指南清单",
+        "常见误解": "准入边界与常见上线报错核对",
+        "生产边界与防坑速查表": "准入边界与常见上线报错核对"
       },
       "title": "新模型上线标准流程：核对兼容版本、识别仍维护的部署指南与权重选型",
       "type": "concept",
@@ -1883,7 +1911,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-06",
+      "updated": "2026-12-12",
       "file": "concepts/ascend-model-onboarding.md",
       "backlinks": [
         {
@@ -1894,7 +1922,7 @@
         {
           "from": "core-cli-params",
           "kind": "enables",
-          "note": "先核对五维环境配套与模型目录静态账，再按本页五步决策顺序定启动参数"
+          "note": "先核对五维环境配套与模型目录静态开销，再按本页五步决策顺序定启动参数"
         },
         {
           "from": "rfork",
@@ -1935,7 +1963,9 @@
         "复杂异构实战对照glm-双机上哪些-patch-真的起作用": "补丁已导入为什么请求仍可能走原路径",
         "为什么非打-patch-不可代价在哪": "为什么不能全靠正式插件接口patch-的分工与四项代价",
         "两类-patch-各在什么时候哪个进程里生效": "导入时机为什么关乎生死platform-与-worker-两类补丁何时生效",
-        "会报什么错": "生产边界与防坑速查表"
+        "会报什么错": "补丁失效与版本升级报错核对",
+        "常见误解": "补丁已导入为什么请求仍可能走原路径",
+        "生产边界与防坑速查表": "补丁失效与版本升级报错核对"
       },
       "title": "Patch 机制：昇腾怎样在运行时换掉 vLLM 的函数和类",
       "type": "feature",
@@ -2023,7 +2053,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-03",
+      "updated": "2026-12-12",
       "file": "concepts/ascend-patch-system.md",
       "backlinks": [
         {
@@ -2060,7 +2090,9 @@
         "task_queue_enable0--1--2-二级异步下发流水线与两大边界": "算子下发队列与编译缓存让-cpu-喂活追上芯片节奏",
         "pytorch_npu_alloc_conf跨流显存提前复用-vs-禁切大块": "显存分配器把碎块拼成虚拟段并让通信流提前归还",
         "昇腾容器设备栈四件套与-npu-smi-info-实战判读": "容器怎么连上物理卡以及-npu-smi-info-该盯哪四个数",
-        "hccl-关键运行期调优aiv-直驱-roce链路-qos-与双超时机制": "多卡通信怎么选展开位置配网络优先级与防超时误杀"
+        "hccl-关键运行期调优aiv-直驱-roce链路-qos-与双超时机制": "多卡通信怎么选展开位置配网络优先级与防超时误杀",
+        "常见误解": "运行时调优硬边界与报错核对",
+        "生产边界与防坑速查表": "运行时调优硬边界与报错核对"
       },
       "title": "昇腾算子下发流水与运行时调优：TASK_QUEUE_ENABLE、跨流显存复用与容器设备栈",
       "type": "concept",
@@ -2185,7 +2217,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-06",
+      "updated": "2026-12-12",
       "file": "concepts/ascend-runtime-and-tuning.md",
       "backlinks": [
         {
@@ -2219,12 +2251,14 @@
         "跨机-ep-的-dbo-边界与-mtp-异步占位账": "昇腾执行链与多机-ep-的-dbo-边界",
         "昇腾跨机部署能直接照上游-dbo-命令开吗": "昇腾执行链与多机-ep-的-dbo-边界",
         "带-3-个-mtp-候选时r1-每一步怎样记占位与销账": "昇腾执行链与多机-ep-的-dbo-边界",
-        "怎么开": "常用部署配方复制即跑"
+        "怎么开": "常用部署配方复制即跑",
+        "常见误解": "联动覆写与启动冲突核对",
+        "生产边界与防坑速查表": "联动覆写与启动冲突核对"
       },
       "title": "Async scheduling：趁卡在算，先把下一步排好",
       "type": "feature",
       "origin": "direct",
-      "summary": "异步调度让 CPU 在 NPU 算这一步时提前排好下一步：调度器用输出占位记下尚未回传的 token，Worker 在设备侧原地补齐真值，结果回传再销账。讲清重叠收益、跨进程占位回填协议、投机解码乐观记账、抢占过期输出、自定义调度器异步版要求及 DBO 昇腾边界。",
+      "summary": "异步调度让 CPU 在 NPU 算这一步时提前排好下一步：调度器用输出占位记录尚未回传的 token，Worker 在设备侧原地补齐真值，结果回传后再核销占位。讲清重叠收益、跨进程占位回填协议、投机解码乐观计数、抢占过期输出、自定义调度器异步版要求及 DBO 昇腾边界。",
       "aliases": [
         "异步调度",
         "Async Scheduling",
@@ -2294,7 +2328,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-07",
+      "updated": "2026-12-12",
       "file": "concepts/async-scheduling.md",
       "backlinks": [
         {
@@ -2320,12 +2354,12 @@
         {
           "from": "npu-model-runner",
           "kind": "enables",
-          "note": "异步调度让下一轮前向与本轮采样回拷重叠，也要求 runner 在前向后补记乐观账本"
+          "note": "异步调度让下一轮前向与本轮采样回拷重叠，也要求 runner 在前向后补记乐观进度记录"
         },
         {
           "from": "request-call-chain",
           "kind": "enables",
-          "note": "开启异步调度后，EngineCore 走带批次队列的重叠循环；占位 token 的记账规则在那一页"
+          "note": "开启异步调度后，EngineCore 走带批次队列的重叠循环；占位 token 的进度记录规则在那一页"
         },
         {
           "from": "short-request-first",
@@ -2340,7 +2374,7 @@
         {
           "from": "vllm-engine-core",
           "kind": "enables",
-          "note": "批次队列打开后占位怎样记账、时间上怎样叠"
+          "note": "批次队列打开后占位怎样记录与回填、时间上怎样叠"
         },
         {
           "from": "vllm-scheduler",
@@ -2368,7 +2402,9 @@
         "kda-的昇腾实现是按上游版本注册的": "混合模型的多后端与缓存分组扩展",
         "算子注册表中的上游版本门控": "混合模型的多后端与缓存分组扩展",
         "pcp-大于-1-会被当场拒绝": "混合模型的多后端与缓存分组扩展",
-        "上下文并行-pcp-与-dcp-的分层限制": "混合模型的多后端与缓存分组扩展"
+        "上下文并行-pcp-与-dcp-的分层限制": "混合模型的多后端与缓存分组扩展",
+        "常见误解": "后端选路约束与报错核对",
+        "生产边界与防坑速查表": "后端选路约束与报错核对"
       },
       "title": "注意力后端：模型机制、状态布局与设备实现的连接",
       "type": "concept",
@@ -2515,15 +2551,18 @@
     {
       "id": "attention-cost",
       "legacyAnchors": {
-        "三类注意力在-glm-里各有什么特殊之处": "账面容量实际占用与异构混合模型边界",
-        "放到-glm-双机一个-token-走过两类层各存多少读多少": "账面容量实际占用与异构混合模型边界",
-        "单卡逐层走读34-层-kda-与-11-层稀疏-mla-各存多少读多少": "账面容量实际占用与异构混合模型边界",
-        "稀疏-mla一层挂三份缓存只有主潜向量被主-attention-读": "为什么要分开算代价落在哪里"
+        "三类注意力在-glm-里各有什么特殊之处": "逻辑容量实际占用与异构混合模型边界",
+        "放到-glm-双机一个-token-走过两类层各存多少读多少": "逻辑容量实际占用与异构混合模型边界",
+        "单卡逐层走读34-层-kda-与-11-层稀疏-mla-各存多少读多少": "逻辑容量实际占用与异构混合模型边界",
+        "稀疏-mla一层挂三份缓存只有主潜向量被主-attention-读": "为什么要分开算代价落在哪里",
+        "账面容量实际占用与异构混合模型边界": "逻辑容量实际占用与异构混合模型边界",
+        "常见误解": "容量与性能核算边界核对",
+        "生产边界与防坑速查表": "容量与性能核算边界核对"
       },
       "title": "注意力代价：容量、计算与访存",
       "type": "concept",
       "origin": "gap",
-      "summary": "历史变长时，密集注意力每步读取随长度线性增长，内容选取型稀疏注意力主读封顶但打分与缓存仍线性增长，滑动窗口与线性固定状态则把读写封在常数上界；以 Qwen3-8B 与 Qwen3-30B-A3B 算清四笔账与 Roofline 算术强度。",
+      "summary": "历史变长时，密集注意力每步读取随长度线性增长，内容选取型稀疏注意力主读封顶但打分与缓存仍线性增长，滑动窗口与线性固定状态则把读写封在常数上界；以 Qwen3-8B 与 Qwen3-30B-A3B 核算四项开销与 Roofline 算术强度。",
       "aliases": [
         "注意力代价",
         "attention cost",
@@ -2644,8 +2683,13 @@
         "复杂异构实战对照glm-稀疏-mla-与-kda-各改了哪一步": "标准主干走读qwen3-8b-的-32q8kv-gqa-与逐头-qk-norm",
         "异构注意力变体稀疏-mla-与线性-kda-各改了哪一步": "标准主干走读qwen3-8b-的-32q8kv-gqa-与逐头-qk-norm",
         "三种形式对照": "标准主干走读qwen3-8b-的-32q8kv-gqa-与逐头-qk-norm",
-        "会报什么错": "生产边界与防坑速查表",
-        "怎么开": "昇腾执行契约与相邻页分工"
+        "会报什么错": "昇腾算子执行契约与建层断言边界",
+        "怎么开": "昇腾算子执行契约与建层断言边界",
+        "昇腾执行契约与相邻页分工": "昇腾算子执行契约与建层断言边界",
+        "生产边界与防坑速查表": "昇腾算子执行契约与建层断言边界",
+        "常见误解": "多头同一个位置同时按几套方式去读",
+        "attention-是什么": "为什么光有逐行线性变换读不到上下文",
+        "qkv-从哪里来各管什么": "qkv-从哪里来为什么要除以-d"
       },
       "title": "Attention 与 Q/K/V：当前位置怎样从历史里取信息",
       "type": "concept",
@@ -2708,7 +2752,7 @@
         "vllm-ascend@c09d3e20:vllm_ascend/attention/context_parallel/sfa_cp.py#L1845-L1860",
         "raw:sha256-7d2c441832b6dfd0350ca61862c6d7bd0be162c67d8d213eafe23d8cd5a0483d.md#L1-L845",
         "vllm-ascend@c09d3e20:vllm_ascend/attention/attention_v1.py#L897-L954",
-        "vllm-ascend@c09d3e20:vllm_ascend/attention/attention_v1.py#L1158-L1200",
+        "vllm-ascend@c09d3e20:vllm_ascend/attention/attention_v1.py#L1158-L1268",
         "raw:sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md#L294-L703",
         "vllm@ced6857a:vllm/model_executor/layers/attention/attention.py#L225-L258",
         "vllm@ced6857a:vllm/model_executor/models/qwen3.py#L65-L170",
@@ -2749,7 +2793,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-07",
+      "updated": "2026-12-12",
       "file": "concepts/attention-qkv.md",
       "backlinks": [
         {
@@ -2850,7 +2894,9 @@
         "放到-glm-双机本部署没开开了会怎样": "什么时候它不起作用单组dense-模型与只数条数",
         "复杂异构实战对照glm-双机部署下的表现与边界": "什么时候它不起作用单组dense-模型与只数条数",
         "异构双机-dp2-对照场景-m-闸门判定与宽度对齐边界": "什么时候它不起作用单组dense-模型与只数条数",
-        "双机-dp2-场景推演gloo-互报闸门上限与步宽对齐边界": "什么时候它不起作用单组dense-模型与只数条数"
+        "双机-dp2-场景推演gloo-互报闸门上限与步宽对齐边界": "什么时候它不起作用单组dense-模型与只数条数",
+        "常见误解": "配置约束与互斥边界核对",
+        "生产边界与防坑速查表": "配置约束与互斥边界核对"
       },
       "title": "Balance Scheduling：一组顶满，各组一起停收新请求",
       "type": "feature",
@@ -2940,7 +2986,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-03",
+      "updated": "2026-12-12",
       "file": "concepts/balance-scheduling.md",
       "backlinks": [
         {
@@ -2974,7 +3020,8 @@
       "id": "batch-invariance",
       "legacyAnchors": {
         "放到-glm-双机这套部署没有开它": "混批形状改变时，哪些层仍可能产生分歧",
-        "复杂异构实战对照glm-双机混批跨度与三处算子覆盖边界": "混批形状改变时，哪些层仍可能产生分歧"
+        "复杂异构实战对照glm-双机混批跨度与三处算子覆盖边界": "混批形状改变时，哪些层仍可能产生分歧",
+        "生产边界与防坑速查表": "生效条件与复现排障核对"
       },
       "title": "批不变性：相同输入为何会随同批请求改变结果",
       "type": "feature",
@@ -3066,7 +3113,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-03",
+      "updated": "2026-12-12",
       "file": "concepts/batch-invariance.md",
       "backlinks": [
         {
@@ -3101,7 +3148,9 @@
       "legacyAnchors": {
         "放到-glm-双机本部署没有它场景-m-里它会多问什么": "落到单组-qwen3-与多缓存组混合模型的估算边界",
         "复杂异构实战对照glm-双机场景-m-准入与多缓存组偏差": "落到单组-qwen3-与多缓存组混合模型的估算边界",
-        "多缓存组混合模型下的准入估算偏差场景-m-对照": "落到单组-qwen3-与多缓存组混合模型的估算边界"
+        "多缓存组混合模型下的准入估算偏差场景-m-对照": "落到单组-qwen3-与多缓存组混合模型的估算边界",
+        "常见误解": "作业上限与调度器共存核对",
+        "生产边界与防坑速查表": "作业上限与调度器共存核对"
       },
       "title": "Batch-Job-Aware Scheduler：先给正在生成的请求留块，再按作业接新请求",
       "type": "feature",
@@ -3195,7 +3244,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-03",
+      "updated": "2026-12-12",
       "file": "concepts/batch-job-aware-scheduler.md",
       "backlinks": [
         {
@@ -3221,12 +3270,18 @@
         "异构旗舰对照glm-53-flash-的五张块表与块长展开": "多缓存组与两层块长分配块和内核页为什么可能不同",
         "混合模型的五张块表与两层块长展开": "多缓存组与两层块长分配块和内核页为什么可能不同",
         "放到-glm-双机r1-的-15-个块号进了哪几张表": "多缓存组与两层块长分配块和内核页为什么可能不同",
-        "r1-的-15-个块号分别写进哪几张表": "多缓存组与两层块长分配块和内核页为什么可能不同"
+        "r1-的-15-个块号分别写进哪几张表": "多缓存组与两层块长分配块和内核页为什么可能不同",
+        "为什么要一张表代价在哪": "请求里的第-p-个位置kv-该写进缓存池的哪一格",
+        "分页布局和同名算子是两回事": "表怎样随请求变化槽位每步怎样算",
+        "分配块与内核页可能不同": "大分配块到内核块的零搬运展开",
+        "表本身占多少每步花多少": "落到标准模型-qwen3-8b全层单表与-cpu--npu-双端分工",
+        "常见误解": "对照与启动断言边界",
+        "生产边界与防坑速查表": "对照与启动断言边界"
       },
       "title": "Block Table：请求里的第几个位置，落在缓存池的哪一格",
       "type": "concept",
       "origin": "gap",
-      "summary": "block table（块表）是一张整数表：一行对应批次里的一条请求，第 i 格记着它的第 i 个块在缓存池里的块号；worker 每步按它把位置换算成槽位（slot_mapping），注意力算子也按它逐块读历史。标准单组模型（如 Qwen3-8B）全层共用一张表；多缓存组混合模型则按组分表并可把大分配块零搬运展开为内核块。",
+      "summary": "块表的每一行都记着一条请求按顺序使用的缓存块号。即使这些块在显存里互不相邻，读旧位置和写新位置时也能查表找到对应的格子。",
       "aliases": [
         "Block Table",
         "BlockTable",
@@ -3250,7 +3305,7 @@
         "vllm@ced6857a:vllm/v1/worker/block_table.py#L57-L260",
         "vllm@ced6857a:vllm/v1/worker/block_table.py#L288-L410",
         "vllm@ced6857a:vllm/v1/worker/gpu_input_batch.py#L348-L550",
-        "vllm@ced6857a:vllm/v1/worker/gpu_input_batch.py#L582-L735",
+        "vllm@ced6857a:vllm/v1/worker/gpu_input_batch.py#L582-L790",
         "vllm@ced6857a:vllm/v1/worker/utils.py#L330-L390",
         "vllm@ced6857a:vllm/v1/core/kv_cache_manager.py#L35-L85",
         "vllm@ced6857a:vllm/v1/core/kv_cache_coordinator.py#L66-L120",
@@ -3263,7 +3318,7 @@
         "vllm-ascend@c09d3e20:vllm_ascend/utils.py#L1482-L1554",
         "vllm-ascend@c09d3e20:vllm_ascend/platform.py#L389-L426",
         "vllm-ascend@c09d3e20:vllm_ascend/attention/utils.py#L284-L318",
-        "vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L240-L265",
+        "vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L580-L598",
         "vllm-ascend@c09d3e20:vllm_ascend/worker/block_table.py#L22-L90",
         "vllm@ced6857a:vllm/v1/worker/block_table.py#L230-L265",
         "vllm-ascend@c09d3e20:vllm_ascend/worker/v2/block_table.py#L20-L114",
@@ -3311,7 +3366,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-03",
+      "updated": "2026-12-12",
       "file": "concepts/block-table.md",
       "backlinks": [
         {
@@ -3399,6 +3454,8 @@
         "双机-16-卡跨节点通信域与调用统计": "多机通信域分工与跨节点组网",
         "怎么开": "开箱环境核验启动配方与建链排障",
         "会报什么错": "开箱环境核验启动配方与建链排障",
+        "常见误解": "一张卡上的通信请求怎样到达另一张卡",
+        "生产边界与防坑速查表": "跨代际适配与运行期边界核对",
         "源码位置与待核边界": "源码位置"
       },
       "title": "CANN 与 HCCL：计算、通信和物理链路",
@@ -3604,7 +3661,10 @@
     {
       "id": "chunked-prefill",
       "legacyAnchors": {
-        "怎么开": "两组可直接照抄的昇腾配置配方",
+        "怎么开": "昇腾启动配置与报错边界核对",
+        "两组可直接照抄的昇腾配置配方": "昇腾启动配置与报错边界核对",
+        "生产边界与防坑速查表": "昇腾启动配置与报错边界核对",
+        "常见误解": "历史状态必须跨段延续",
         "怎么切": "怎么切每一步都是同一道减法",
         "核心权衡": "代价在哪首个-token-更晚旧历史要再读几遍",
         "异构旗舰对照glm-双机与投机步下的分块账": "落到标准部署qwen3-8b-在-2048-预算下怎样切开-6000-词",
@@ -3628,11 +3688,11 @@
       "prerequisites": [],
       "sources": [
         "https://arxiv.org/abs/2308.16369",
-        "vllm@ced6857a:docs/configuration/optimization.md#L41-L62",
+        "vllm@ced6857a:docs/configuration/optimization.md#L49-L72",
         "vllm@ced6857a:vllm/v1/core/sched/scheduler.py#L561-L685",
         "vllm@ced6857a:vllm/v1/core/sched/scheduler.py#L1066-L1095",
         "vllm@ced6857a:vllm/v1/core/sched/scheduler.py#L1520-L1550",
-        "vllm@ced6857a:vllm/v1/core/sched/scheduler.py#L340-L435",
+        "vllm@ced6857a:vllm/v1/core/sched/scheduler.py#L340-L527",
         "vllm@ced6857a:vllm/config/scheduler.py#L70-L95",
         "vllm@ced6857a:vllm/config/scheduler.py#L185-L194",
         "vllm@ced6857a:vllm/config/scheduler.py#L287-L315",
@@ -3667,8 +3727,8 @@
         "vllm@62d4bc3c:vllm/v1/core/sched/scheduler.py#L716-L785",
         "vllm-ascend@4fdaeb39:vllm_ascend/platform.py#L1780-L1815",
         "vllm-ascend@4fdaeb39:vllm_ascend/worker/v2/attn_utils.py#L638-L675",
-        "vllm@65ada0c4:vllm/config/scheduler.py#L105-L136",
-        "vllm@65ada0c4:vllm/v1/core/sched/scheduler.py#L702-L765",
+        "vllm@65ada0c4:vllm/config/scheduler.py#L104-L136",
+        "vllm@65ada0c4:vllm/v1/core/sched/scheduler.py#L702-L777",
         "vllm-ascend@d9945916:vllm_ascend/platform.py#L1850-L1885",
         "vllm-ascend@d9945916:vllm_ascend/worker/v2/attn_utils.py#L696-L732"
       ],
@@ -3708,7 +3768,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-06",
+      "updated": "2026-12-12",
       "file": "concepts/chunked-prefill.md",
       "backlinks": [
         {
@@ -3785,6 +3845,11 @@
     },
     {
       "id": "cluster-infrastructure-and-storage",
+      "legacyAnchors": {
+        "算一笔清晰账惊群效应thundering-herd与冷启动非-io-税": "并发耗时核算惊群效应thundering-herd与冷启动非-io-开销",
+        "常见误解": "集群网络存储与拓扑边界核对",
+        "生产边界与防坑速查表": "集群网络存储与拓扑边界核对"
+      },
       "title": "大规模推理集群基础设施：机柜、双平面网络、共享存储与权重分发",
       "type": "concept",
       "origin": "direct",
@@ -3872,7 +3937,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-06",
+      "updated": "2026-12-12",
       "file": "concepts/cluster-infrastructure-and-storage.md",
       "backlinks": [
         {
@@ -3909,6 +3974,10 @@
     },
     {
       "id": "cluster-serving",
+      "legacyAnchors": {
+        "常见误解": "多实例路由探针与摘流核对清单",
+        "生产边界与防坑速查表": "多实例路由探针与摘流核对清单"
+      },
       "title": "昇腾多实例集群部署与路由：DP 外部拉起、前缀感知分发与优雅摘流",
       "type": "concept",
       "origin": "direct",
@@ -3949,6 +4018,7 @@
         "vllm@ced6857a:vllm/entrypoints/launchers/cli_args.py#L130-L140",
         "vllm@ced6857a:vllm/entrypoints/serve/dev/rlhf/api_router.py#L29-L65",
         "vllm@ced6857a:vllm/config/kv_events.py#L10-L52",
+        "vllm@ced6857a:vllm/distributed/kv_events.py#L343-L481",
         "vllm-ascend@8b228fa5:examples/external_online_dp/README.md#L1-L41",
         "vllm-ascend@7f89bbb5:examples/external_online_dp/README.md#L1-L80",
         "vllm-ascend@9228f19e:examples/external_online_dp/README.md#L1-L80",
@@ -4007,7 +4077,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-03",
+      "updated": "2026-12-12",
       "file": "concepts/cluster-serving.md",
       "backlinks": [
         {
@@ -4024,7 +4094,10 @@
         "双机-16-卡混合部署一个-token-在主干-218-个边界怎样通信": "mc2",
         "从嵌入到逐层投影": "通信量里的-n-和-m-到底数什么",
         "大批输入为什么改用-reduce-scatter": "mc2",
-        "怎么开与入口对照": "通信入口映射与-hccl--缓冲专页分工",
+        "怎么开与入口对照": "通信入口映射与分布式排查边界",
+        "通信入口映射与-hccl--缓冲专页分工": "通信入口映射与分布式排查边界",
+        "生产边界与防坑速查表": "通信入口映射与分布式排查边界",
+        "常见误解": "八种操作各让每张卡得到什么",
         "源码位置与待核边界": "源码位置"
       },
       "title": "通信基础：rank 之间怎样交换和归约张量",
@@ -4073,7 +4146,7 @@
         "vllm@ced6857a:vllm/distributed/device_communicators/base_device_communicator.py#L231-L365",
         "vllm@ced6857a:vllm/distributed/parallel_state.py#L1067-L1346",
         "vllm@ced6857a:vllm/config/parallel.py#L770-L815",
-        "vllm-ascend@c09d3e20:vllm_ascend/distributed/device_communicators/npu_communicator.py#L23-L54",
+        "vllm-ascend@c09d3e20:vllm_ascend/distributed/device_communicators/npu_communicator.py#L23-L62",
         "vllm-ascend@c09d3e20:vllm_ascend/distributed/device_communicators/pyhccl.py#L105-L185",
         "vllm-ascend@c09d3e20:vllm_ascend/ops/fused_moe/moe_utils.py#L63-L100",
         "vllm-ascend@c09d3e20:vllm_ascend/patch/worker/patch_distributed.py#L39-L175",
@@ -4116,7 +4189,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-07",
+      "updated": "2026-12-12",
       "file": "concepts/collective-communication.md",
       "backlinks": [
         {
@@ -4332,6 +4405,11 @@
     },
     {
       "id": "concurrent-requests",
+      "legacyAnchors": {
+        "双机并发压测时怎样记这份账": "双机并发压测指标口径与分组记录",
+        "常见误解": "双机混合并发常见现象与排查入口",
+        "生产边界与防坑速查表": "双机混合并发常见现象与排查入口"
+      },
       "title": "多条请求：在官方双机部署上一步怎样装下它们",
       "type": "concept",
       "origin": "gap",
@@ -4447,9 +4525,11 @@
     {
       "id": "context-parallel",
       "legacyAnchors": {
-        "放到-glm-双机这套部署开了-cp-吗": "生产边界与防坑速查表",
-        "异构混合模型边界glm-稀疏-mla-的-dcp-收益与三道门槛": "生产边界与防坑速查表",
-        "稀疏-mla-与-kda-混合层dcp-容量推演与三道门槛": "生产边界与防坑速查表"
+        "放到-glm-双机这套部署开了-cp-吗": "pcp-与-dcp-组合部署约束与报错核对",
+        "异构混合模型边界glm-稀疏-mla-的-dcp-收益与三道门槛": "pcp-与-dcp-组合部署约束与报错核对",
+        "稀疏-mla-与-kda-混合层dcp-容量推演与三道门槛": "pcp-与-dcp-组合部署约束与报错核对",
+        "常见误解": "cpsp-和-chunked-prefill-分别改变什么",
+        "生产边界与防坑速查表": "pcp-与-dcp-组合部署约束与报错核对"
       },
       "title": "上下文并行（CP）：怎样分位置，又怎样算完整 attention",
       "type": "feature",
@@ -4605,7 +4685,11 @@
       "id": "continuous-batching",
       "legacyAnchors": {
         "静态批处理为什么会白烧算力三笔硬浪费与单步迭代破局": "静态整批等待浪费在哪里每步怎样退旧补新",
-        "怎么开与核心观测旋钮": "开箱启动配方与核心观测旋钮"
+        "qwen3-8b-算账推演三道调度硬闸门与-lifo-抢占重算": "qwen3-8b-推演三道调度硬闸门与-lifo-抢占重算",
+        "怎么开与核心观测旋钮": "在线启动调优与常见配置边界",
+        "开箱启动配方与核心观测旋钮": "在线启动调优与常见配置边界",
+        "生产边界与防坑速查表": "在线启动调优与常见配置边界",
+        "常见误解": "两队列状态机waiting-与-running-怎样在同一条公式下流转"
       },
       "title": "Continuous Batching：每步退旧补新、一维紧拼，打破静态批等待",
       "type": "concept",
@@ -4640,7 +4724,7 @@
         "vllm-ascend@c09d3e20:docs/source/user_guide/feature_guide/graph_mode.md#L35-L54",
         "vllm-ascend@c09d3e20:docs/source/user_guide/feature_guide/preempt_offload_connector.md#L5-L39",
         "vllm@ced6857a:vllm/v1/engine/core.py#L589-L620",
-        "vllm@ced6857a:vllm/v1/core/sched/scheduler.py#L561-L675",
+        "vllm@ced6857a:vllm/v1/core/sched/scheduler.py#L561-L870",
         "vllm@ced6857a:vllm/v1/core/sched/scheduler.py#L728-L810",
         "vllm@ced6857a:vllm/v1/core/sched/scheduler.py#L1159-L1181",
         "vllm@ced6857a:vllm/v1/core/sched/scheduler.py#L1477-L1519",
@@ -4648,10 +4732,11 @@
         "vllm@ced6857a:vllm/v1/core/sched/utils.py#L94-L136",
         "vllm@ced6857a:vllm/engine/arg_utils.py#L2701-L2760",
         "vllm-ascend@c09d3e20:vllm_ascend/platform.py#L231-L245",
-        "vllm-ascend@c09d3e20:vllm_ascend/platform.py#L1056-L1147",
+        "vllm-ascend@c09d3e20:vllm_ascend/platform.py#L1050-L1410",
         "vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L1058-L1106",
-        "vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L1279-L1463",
+        "vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L1279-L3595",
         "raw:sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md#L718-L751",
+        "vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L724-L736",
         "vllm-ascend@8b228fa5:vllm_ascend/worker/v2/model_runner.py#L880-L920",
         "vllm-ascend@8b228fa5:vllm_ascend/platform.py#L1215-L1270",
         "vllm@62d4bc3c:vllm/v1/core/sched/scheduler.py#L1850-L1895",
@@ -4685,7 +4770,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-07",
+      "updated": "2026-12-12",
       "file": "concepts/continuous-batching.md",
       "backlinks": [
         {
@@ -4763,19 +4848,22 @@
     {
       "id": "core-cli-params",
       "legacyAnchors": {
-        "五个核心旋钮到底在拉扯哪两张账单": "算透一张昇腾卡的显存账dense-与-moe-真机实测对照",
+        "五个核心旋钮到底在拉扯哪两张账单": "单卡显存构成核算dense-与-moe-真机实测对照",
+        "算透一张昇腾卡的显存账dense-与-moe-真机实测对照": "单卡显存构成核算dense-与-moe-真机实测对照",
         "为什么昇腾在线服务默认批预算是-2048拆解-6-分支求值与-sppcp-静默取整": "一步前向怎样分蛋糕单步批预算与默认-2048-破案",
         "默认批预算怎样从-2048-或-256-起步拆解-6-分支求值与-sppcp-静默取整": "一步前向怎样分蛋糕单步批预算与默认-2048-破案",
         "1-参数解析早退notimplementederror-如何把-device_memory-置零": "1-参数解析早退三档硬件表与-device_memory-归零",
         "2-未手传参数时的-6-条顺序分支": "2-6-条顺序分支与-max_num_seqs-的独立缺省求值",
         "跨子系统联动哪些组合会悄悄失效哪些会直接报错": "按危害等级排雷静默失效运行期炸雷与启动硬拦截",
         "静默改写": "1-第一档最危险不报错的静默失效与后写覆盖",
-        "静默改写规则": "1-第一档最危险不报错的静默失效与后写覆盖"
+        "静默改写规则": "1-第一档最危险不报错的静默失效与后写覆盖",
+        "常见误解": "线上调参异常与配置边界核对",
+        "生产边界与防坑速查表": "线上调参异常与配置边界核对"
       },
-      "title": "昇腾 vllm serve 调参全景指南：五步参数决策地图、显存实测账本与源码排雷",
+      "title": "昇腾 vllm serve 调参全景指南：五步参数决策地图、显存实测明细与源码排雷",
       "type": "concept",
       "origin": "direct",
-      "summary": "按真实上线顺序建立昇腾 vllm serve 完整参数决策地图：从量化与 TP/EP/PP 并行、910B3 60.96 GiB 稠密与 MoE 显存实测账本、图编译融合、批预算 6 分支求值，到静默失效与 P/D 联检排雷。",
+      "summary": "按真实上线顺序建立昇腾 vllm serve 完整参数决策地图：从量化与 TP/EP/PP 并行、910B3 60.96 GiB 稠密与 MoE 显存实测明细、图编译融合、批预算 6 分支求值，到静默失效与 P/D 联检排雷。",
       "aliases": [
         "vllm serve 核心参数",
         "核心参数调优",
@@ -4838,7 +4926,7 @@
         {
           "to": "ascend-model-onboarding",
           "kind": "builds-on",
-          "note": "先核对五维环境配套与模型目录静态账，再按本页五步决策顺序定启动参数"
+          "note": "先核对五维环境配套与模型目录静态开销，再按本页五步决策顺序定启动参数"
         },
         {
           "to": "chunked-prefill",
@@ -4848,7 +4936,7 @@
         {
           "to": "kv-cache-memory-profiling",
           "kind": "builds-on",
-          "note": "显存水位比例与启动七级扣减细节在那页展开，本页把全部影响单卡显存的参数家族放进同一张账本"
+          "note": "显存水位比例与启动七级扣减细节在那页展开，本页把全部影响单卡显存的参数家族放进同一份清单"
         },
         {
           "to": "ascend-config-system",
@@ -4868,7 +4956,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-06",
+      "updated": "2026-12-12",
       "file": "concepts/core-cli-params.md",
       "backlinks": [
         {
@@ -4903,9 +4991,12 @@
         "为什么要限制运行范围代价是什么": "不绑核时会发生什么绑核又要付出什么代价",
         "七步挑核与角色拆分如何从-cpuset-分到每个线程": "七步挑核与角色拆分从-cpuset-分到每条线程",
         "拿不到拓扑核太少换了产品会怎样": "换了机型拓扑缺失或核不够分时会怎样",
-        "怎么开": "开箱启动配方与日志排障速查",
-        "会报什么错": "开箱启动配方与日志排障速查",
-        "开销和什么时候别开": "开箱启动配方与日志排障速查"
+        "怎么开": "启动开关与日志排障核对",
+        "会报什么错": "启动开关与日志排障核对",
+        "开销和什么时候别开": "启动开关与日志排障核对",
+        "开箱启动配方与日志排障速查": "启动开关与日志排障核对",
+        "生产边界与防坑速查表": "容器与跨机型配置边界核对",
+        "常见误解": "启动开关与日志排障核对"
       },
       "title": "CPU 绑核：线程亲和性与 NUMA 局部性",
       "type": "feature",
@@ -4986,7 +5077,7 @@
         {
           "to": "device-memory",
           "kind": "builds-on",
-          "note": "绑核管的是主机内存的位置，和设备显存是两本账"
+          "note": "绑核管的是主机内存的位置，与设备显存物理隔离"
         },
         {
           "to": "npu-worker-lifecycle",
@@ -5006,7 +5097,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-07",
+      "updated": "2026-12-12",
       "file": "concepts/cpu-binding.md",
       "backlinks": [
         {
@@ -5138,7 +5229,9 @@
         "异构旗舰与三维算例对照glm-双机-dp2-对齐与陪跑": "双机 16 卡 DP2×TP8 三维走读：请求的整条派组与组内执行",
         "放到-glm-双机每台机器一个-dp-组": "双机 16 卡 DP2×TP8 三维走读：请求的整条派组与组内执行",
         "双机-16-卡混合部署dp2-宽度对齐与空闲陪跑": "双机 16 卡 DP2×TP8 三维走读：请求的整条派组与组内执行",
-        "每台机器一个-dp-组与一步五站推进": "双机 16 卡 DP2×TP8 三维走读：请求的整条派组与组内执行"
+        "每台机器一个-dp-组与一步五站推进": "双机 16 卡 DP2×TP8 三维走读：请求的整条派组与组内执行",
+        "常见误解": "多组-dp-部署边界与常见排障核对",
+        "生产边界与防坑速查表": "多组-dp-部署边界与常见排障核对"
       },
       "title": "Data parallel：请求怎样分进两组，空闲的组为什么陪跑",
       "type": "feature",
@@ -5241,7 +5334,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-06",
+      "updated": "2026-12-12",
       "file": "concepts/data-parallel.md",
       "backlinks": [
         {
@@ -5319,12 +5412,13 @@
     {
       "id": "deepseek-serving-case",
       "legacyAnchors": {
-        "放到-glm-双机哪些经验可以带走": "共置推理与分阶段资源池怎样划故障边界"
+        "放到-glm-双机哪些经验可以带走": "共置推理与分阶段资源池怎样划故障边界",
+        "生产边界与防坑速查表": "分池上线与昇腾缓存池接入核对"
       },
       "title": "DeepSeek 生产实践：一条请求怎样走过整套服务",
       "type": "concept",
       "origin": "direct",
-      "summary": "从长输入挤停在线吐字的真实痛点出发，一步步推演为什么把图片编码（E）、预填充（P）、逐字解码（D）和共享存储（3FS）拆成独立资源池，拆清缓存命中却首字仍慢的计时账与分流维度，并对照昇腾 A2/A3/950DT 落地边界。",
+      "summary": "从长输入挤停在线吐字的真实痛点出发，一步步推演为什么把图片编码（E）、预填充（P）、逐字解码（D）和共享存储（3FS）拆成独立资源池，拆清缓存命中却首字仍慢的计时明细与分流维度，并对照昇腾 A2/A3/950DT 落地边界。",
       "aliases": [
         "DeepSeek 生产实践",
         "DeepInfer",
@@ -5431,12 +5525,14 @@
     {
       "id": "deepseek-v4-1-flash",
       "legacyAnchors": {
-        "放回-glm-双机哪些知识可以共用": "跨层共享与线性状态怎样分别减少历史成本"
+        "放回-glm-双机哪些知识可以共用": "跨层共享与线性状态怎样分别减少历史成本",
+        "engram-为什么把另一笔内存账放到主机上": "engram-为什么把静态记忆表卸载到主机内存",
+        "生产边界与防坑速查表": "跨层共享昇腾缓存规格与-a3-主机卸载核对"
       },
       "title": "DeepSeek-V4.1-Flash：长历史怎样少存、少重算",
       "type": "concept",
       "origin": "direct",
-      "summary": "为什么 40 层模型读百万级长文不必把历史算 40 遍、存 40 份？顺着前半层编码、后半层共享全局键值历史与交界截断走一遍，分清少算、少存与少读，核对配置、三笔独立内存账与昇腾跨代部署。",
+      "summary": "为什么 40 层模型读百万级长文不必把历史算 40 遍、存 40 份？顺着前半层编码、后半层共享全局键值历史与交界截断走一遍，分清少算、少存与少读，核对配置、三项独立内存开销与昇腾跨代部署。",
       "aliases": [
         "DeepSeek V4.1 Flash",
         "CED",
@@ -5522,14 +5618,16 @@
         {
           "from": "engram-conditional-memory",
           "kind": "enables",
-          "note": "DeepSeek-V4.1-Flash 整机结构与 CED / CSA2 / Engram 三笔内存账的分工背景"
+          "note": "DeepSeek-V4.1-Flash 整机结构与 CED / CSA2 / Engram 三类内存开销的分工背景"
         }
       ]
     },
     {
       "id": "dev-new-model-and-custom-op",
       "legacyAnchors": {
-        "新模型接入昇腾的四道关口": "新模型接入昇腾的四个适配核查点"
+        "新模型接入昇腾的四道关口": "新模型接入昇腾的四个适配核查点",
+        "常见误解": "模型适配与算子接入常见报错核对",
+        "生产边界与防坑速查表": "模型适配与算子接入常见报错核对"
       },
       "title": "新模型适配与自定义算子开发实战：权重映射、量化注册与三条 NPU 算子路径",
       "type": "concept",
@@ -5618,7 +5716,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-03",
+      "updated": "2026-12-12",
       "file": "concepts/dev-new-model-and-custom-op.md",
       "backlinks": [
         {
@@ -5631,21 +5729,27 @@
     {
       "id": "device-memory",
       "legacyAnchors": {
-        "启动时主机读文件每卡留下自己的权重": "落到标准部署单张-64-gib-npu-跑-qwen3-8b-怎样记双账",
-        "请求到来权重复用激活和历史各有去处": "落到标准部署单张-64-gib-npu-跑-qwen3-8b-怎样记双账",
-        "启动预算显存里还要容纳权重之外的东西": "落到标准部署单张-64-gib-npu-跑-qwen3-8b-怎样记双账",
-        "放到-glm-双机先装权重再接住一个-token": "落到标准部署单张-64-gib-npu-跑-qwen3-8b-怎样记双账",
-        "分片加载混合状态分流与两笔预算账": "落到标准部署单张-64-gib-npu-跑-qwen3-8b-怎样记双账",
-        "异构旗舰对照glm-双机语言权重子账与预算余量": "落到标准部署单张-64-gib-npu-跑-qwen3-8b-怎样记双账",
-        "ascend-910b3-真机显存对账6096-gib-可见基数non_torch-跳变与-debug-热路径税": "ascend-910b3-真机显存对账6096-gib-可见基数non_torch-跳变与-debug-日志开销",
+        "启动时主机读文件每卡留下自己的权重": "落到标准部署单张-64-gib-npu-跑-qwen3-8b-怎样划分双侧空间",
+        "请求到来权重复用激活和历史各有去处": "落到标准部署单张-64-gib-npu-跑-qwen3-8b-怎样划分双侧空间",
+        "启动预算显存里还要容纳权重之外的东西": "落到标准部署单张-64-gib-npu-跑-qwen3-8b-怎样划分双侧空间",
+        "放到-glm-双机先装权重再接住一个-token": "落到标准部署单张-64-gib-npu-跑-qwen3-8b-怎样划分双侧空间",
+        "分片加载混合状态分流与两笔预算账": "落到标准部署单张-64-gib-npu-跑-qwen3-8b-怎样划分双侧空间",
+        "异构旗舰对照glm-双机语言权重子账与预算余量": "落到标准部署单张-64-gib-npu-跑-qwen3-8b-怎样划分双侧空间",
+        "落到标准部署单张-64-gib-npu-跑-qwen3-8b-怎样记双账": "落到标准部署单张-64-gib-npu-跑-qwen3-8b-怎样划分双侧空间",
+        "为什么要分开记账搬运的代价在哪里": "为什么要分开管理搬运的代价在哪里",
+        "ascend-910b3-真机显存对账6096-gib-可见基数non_torch-跳变与-debug-热路径税": "ascend-910b3-真机显存核对6096-gib-可见基数non_torch-跳变与-debug-日志开销",
+        "ascend-910b3-真机显存对账6096-gib-可见基数non_torch-跳变与-debug-日志开销": "ascend-910b3-真机显存核对6096-gib-可见基数non_torch-跳变与-debug-日志开销",
+        "常见误解能访问就等于已经在本卡了吗": "远端可访问不等于已驻留本卡-hbm",
+        "常见误解": "远端可访问不等于已驻留本卡-hbm",
         "怎么开": "冷启动预算与分配器配置配方复制即跑",
         "会报什么错": "分配器报错与-cgroup-v2-现场排查",
-        "开销和什么时候别开": "生产边界与防坑速查表"
+        "开销和什么时候别开": "双侧容量与分配器排障核对",
+        "生产边界与防坑速查表": "双侧容量与分配器排障核对"
       },
       "title": "主机内存与显存：数据现在放在哪",
       "type": "concept",
       "origin": "direct",
-      "summary": "CPU 主机内存与昇腾 NPU HBM 显存各自独立记账，本页讲清权重一次 H2D 常驻、NPUCachingAllocator 分层管理、910B3 真机 60.96 GiB 可见基数与 non_torch 跳变，以及容器 cgroup v2 与设备 OOM 双侧分诊。",
+      "summary": "CPU 主机内存与昇腾 NPU HBM 显存各自独立管理，本页讲清权重一次 H2D 常驻、NPUCachingAllocator 分层管理、910B3 真机 60.96 GiB 可见基数与 non_torch 跳变，以及容器 cgroup v2 与设备 OOM 双侧分诊。",
       "aliases": [
         "显存",
         "设备内存",
@@ -5722,7 +5826,7 @@
         {
           "to": "memory-hierarchy-and-data-movement",
           "kind": "builds-on",
-          "note": "先理解主机 DDR DRAM、PCIe DMA 锁页搬运与 3D 堆叠 HBM 的物理介质与带宽差距，再核对主机与设备两本内存账"
+          "note": "先理解主机 DDR DRAM、PCIe DMA 锁页搬运与 3D 堆叠 HBM 的物理介质与带宽差距，再核对主机与设备两侧内存空间"
         },
         {
           "to": "matmul-and-weights",
@@ -5737,7 +5841,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-07",
+      "updated": "2026-12-12",
       "file": "concepts/device-memory.md",
       "backlinks": [
         {
@@ -5753,12 +5857,12 @@
         {
           "from": "ai-qos",
           "kind": "enables",
-          "note": "主机侧 KV 卸载搬运与设备间通信共用出口，先区分主机内存与设备显存两本账"
+          "note": "主机侧 KV 卸载搬运与设备间通信共用出口，先区分主机内存与设备显存两类容量池"
         },
         {
           "from": "ascend-950-architecture",
           "kind": "enables",
-          "note": "主机与设备、容量与带宽、权重和 KV 的基本记账继续复用原页"
+          "note": "主机与设备、容量与带宽、权重和 KV 的基础预算划分继续复用原页"
         },
         {
           "from": "ascend-950-execution-interconnect",
@@ -5778,7 +5882,7 @@
         {
           "from": "cpu-binding",
           "kind": "enables",
-          "note": "绑核管的是主机内存的位置，和设备显存是两本账"
+          "note": "绑核管的是主机内存的位置，与设备显存物理隔离"
         },
         {
           "from": "graph-mode-layer",
@@ -5793,7 +5897,7 @@
         {
           "from": "host-memory-and-hugepages",
           "kind": "enables",
-          "note": "先分清主机 DRAM 与设备 HBM 两本独立内存账，再深入主机侧的页表粒度、锁页注册与分配器"
+          "note": "先分清主机 DRAM 与设备 HBM 两套独立物理空间，再深入主机侧的页表粒度、锁页注册与分配器"
         },
         {
           "from": "inference-performance-analysis",
@@ -5803,7 +5907,7 @@
         {
           "from": "kv-cache-cpu-offload",
           "kind": "enables",
-          "note": "主机内存与设备显存分属两本独立容量账，本页的主机卸载以该页划清的主机/设备内存边界为前提"
+          "note": "主机内存与设备显存分属两套独立容量预算，本页的主机卸载以该页划清的主机/设备内存边界为前提"
         },
         {
           "from": "kv-cache-memory-profiling",
@@ -5813,7 +5917,7 @@
         {
           "from": "kv-cache-sparse-offload",
           "kind": "enables",
-          "note": "稀疏 KV 卸载的容量规划与搬运代价建立在主机内存、设备内存分别记账以及 H2D 传输的基础上；卸载将主 KV 放到主机，并未消除容量约束或恢复传输成本"
+          "note": "稀疏 KV 卸载的容量规划与搬运代价建立在主机内存、设备内存独立核算以及 H2D 传输的基础上；卸载将主 KV 放到主机，并未消除容量约束或恢复传输成本"
         },
         {
           "from": "op-to-ai-core",
@@ -5877,12 +5981,14 @@
       "legacyAnchors": {
         "放到-glm-双机node0-上一个前端给两台机器派活": "不走默认打分的几种情况",
         "复杂异构实战对照glm-双机上的-dp2-路由与场景-m-对照": "不走默认打分的几种情况",
-        "双机-16-卡混合部署dp2-路由与场景-m-步宽对照": "不走默认打分的几种情况"
+        "双机-16-卡混合部署dp2-路由与场景-m-步宽对照": "不走默认打分的几种情况",
+        "常见误解": "一条新请求进来派给哪一个-dp-组",
+        "生产边界与防坑速查表": "部署模式约束与常见报错核对"
       },
       "title": "DP 请求路由：新请求派给哪一个 DP 组",
       "type": "concept",
       "origin": "gap",
-      "summary": "开启数据并行（DP）后，前端服务进程为每条新请求选定归属的 DP 组：请求头指定组号则直接派往并计入本前端在途数，否则综合在途请求兜底、队列条数与 KV 缓存占用率斜坡罚分挑出分数最小的组。本文基于 v0.30.0 主基线拆解选组优先级、计数同步滞后、偏斜代价、三种部署模式与生产防坑边界。",
+      "summary": "开启数据并行（DP）后，前端服务进程为每条新请求选定归属的 DP 组：请求头指定组号则直接派往并计入本前端在途数，否则综合在途请求兜底、队列条数与 KV 缓存占用率斜坡罚分挑出分数最小的组。本文基于 v0.30.0 主基线拆解选组优先级、计数同步滞后、偏斜代价、三种部署模式与运行边界。",
       "aliases": [
         "DP 请求路由",
         "DP routing",
@@ -6012,9 +6118,12 @@
         "猜得更多为什么不一定都值得验证": "主模型批改机制与保底修正词：为什么不是猜得越多越值得验",
         "草稿为什么既能并行又要做一点串行修正": "从 DFlash 到 DSpark：块扩散并行起草怎样补上局部连贯性",
         "两条请求怎样分三个验证名额": "置信度累乘与动态验证预算：怎样把名额留给高存活前缀",
-        "选得更多为什么实际吞吐可能更低": "算清整轮耗时盈亏账：为什么全验反而拉低每秒有效产出",
+        "选得更多为什么实际吞吐可能更低": "整轮耗时与产出盈亏核算：为什么全验反而拉低每秒有效产出",
+        "算清整轮耗时盈亏账为什么全验反而拉低每秒有效产出": "整轮耗时与产出盈亏核算为什么全验反而拉低每秒有效产出",
         "放回-glm-双机能借用什么": "常规自回归-mtp-能直接借用哪部分思路",
-        "放回固定-glm-双机与常规-mtp-能直接借用什么": "常规自回归-mtp-能直接借用哪部分思路"
+        "放回固定-glm-双机与常规-mtp-能直接借用什么": "常规自回归-mtp-能直接借用哪部分思路",
+        "常见误解": "动态验证预算配置与互斥边界核对",
+        "生产边界与防坑速查表": "动态验证预算配置与互斥边界核对"
       },
       "title": "DFlash 到 DSpark：从块扩散并行起草到马尔可夫修正与动态验证预算",
       "type": "feature",
@@ -6109,6 +6218,9 @@
     {
       "id": "dynamic-chunked-pp",
       "legacyAnchors": {
+        "单步多请求时间账与预测失败三分支": "一步里两条请求会平分目标时间吗",
+        "常见误解": "怎样判断分块有没有收益",
+        "生产边界与防坑速查表": "启用动态分块前的约束",
         "放到-glm-双机本部署没开开了会怎样": "细节曲线从哪来一步里几条请求怎样分时间",
         "复杂异构实战对照glm-双机-pp1-限制与-pp2-推演": "细节曲线从哪来一步里几条请求怎样分时间",
         "混合注意力与双机推演pp1-限制与-pp2-块长区间": "细节曲线从哪来一步里几条请求怎样分时间"
@@ -6116,7 +6228,7 @@
       "title": "动态分块流水线：按预计耗时切 prefill 块",
       "type": "feature",
       "origin": "gap",
-      "summary": "开启流水线并行（PP）时，动态分块流水线（CPP）按「已算前缀长度与本块预计耗时」动态反推 prefill 分块大小，压平各块耗时差并消除后段空等气泡；以 Qwen3-8B / Qwen3-30B-A3B 全因果模型讲清二次曲线反解、开机试跑、在线校准及 v0.32.0rc 弃用至 v0.34.0/main 移除边界。",
+      "summary": "开启流水线并行（PP）时，动态分块流水线（CPP）按「已算前缀长度与本块预计耗时」动态反推 prefill 分块大小，压平各块耗时差并减少后段空等气泡；以 Qwen3-8B / Qwen3-30B-A3B 全因果模型讲清二次曲线反解、开机试跑、在线校准及 v0.32.0rc 弃用至 v0.34.0/main 移除边界。",
       "aliases": [
         "动态分块流水线并行",
         "Dynamic Chunked PP",
@@ -6143,9 +6255,9 @@
         "vllm-ascend@c09d3e20:vllm_ascend/platform.py#L1075-L1085",
         "vllm-ascend@c09d3e20:vllm_ascend/platform.py#L1386-L1407",
         "vllm-ascend@c09d3e20:vllm_ascend/core/profiling_chunk_predictor.py#L81-L205",
-        "vllm-ascend@c09d3e20:vllm_ascend/core/profiling_chunk_predictor.py#L415-L466",
-        "vllm-ascend@c09d3e20:vllm_ascend/core/scheduler_profiling_chunk.py#L133-L275",
-        "vllm-ascend@c09d3e20:vllm_ascend/patch/platform/patch_profiling_chunk.py#L160-L210",
+        "vllm-ascend@c09d3e20:vllm_ascend/core/profiling_chunk_predictor.py#L206-L466",
+        "vllm-ascend@c09d3e20:vllm_ascend/core/scheduler_profiling_chunk.py#L133-L1038",
+        "vllm-ascend@c09d3e20:vllm_ascend/patch/platform/patch_profiling_chunk.py#L53-L210",
         "vllm-ascend@c09d3e20:vllm_ascend/worker/worker.py#L997-L1045",
         "raw:sha256-34bb1b96919a8e72d3ee9650e12a85bb9a4d699c303d2dd6c98e2abc5307ded7.md#L1-L1202",
         "vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L711-L735",
@@ -6209,6 +6321,9 @@
     {
       "id": "dyntra-lb",
       "legacyAnchors": {
+        "两边都换不动时一笔写死的吞吐账": "何时值得暂停一条请求",
+        "常见误解": "怎样验证均衡效果",
+        "生产边界与防坑速查表": "核查解码节点的触发条件",
         "放到-glm-双机本部署没开也开不了": "混合注意力与多缓存组边界",
         "复杂异构实战对照glm-双机为何未启用与块尺偏差": "混合注意力与多缓存组边界",
         "混合注意力与多缓存组调度块长与触发阈值推演": "混合注意力与多缓存组边界"
@@ -6343,14 +6458,17 @@
     {
       "id": "embedding",
       "legacyAnchors": {
-        "复杂异构实战对照": "放到标准模型qwen3-8b-的词表账与-tp2-查表",
-        "放到-glm-双机8-张卡怎么查同一张表": "放到标准模型qwen3-8b-的词表账与-tp2-查表",
-        "双机双组词表并行怎样同查一张词表": "放到标准模型qwen3-8b-的词表账与-tp2-查表"
+        "复杂异构实战对照": "放到标准模型qwen3-8b-的词表核算与-tp2-查表",
+        "放到-glm-双机8-张卡怎么查同一张表": "放到标准模型qwen3-8b-的词表核算与-tp2-查表",
+        "双机双组词表并行怎样同查一张词表": "放到标准模型qwen3-8b-的词表核算与-tp2-查表",
+        "放到标准模型qwen3-8b-的词表账与-tp2-查表": "放到标准模型qwen3-8b-的词表核算与-tp2-查表",
+        "常见误解": "词表切分约束与运行期边界核对",
+        "生产边界与防坑速查表": "词表切分约束与运行期边界核对"
       },
       "title": "Embedding：按编号查表取出 token 的向量",
       "type": "concept",
       "origin": "gap",
-      "summary": "Embedding 把每个 token 编号换成一条向量：编号是几，就到嵌入表里取第几行，只有查表没有乘法。本页先讲它是什么、为什么需要，再用一张 6 行的小表演示查表、one-hot 等价和 2 张卡切表求和，随后落到标准主基线 Qwen3-8B（TP2）的词表账与多卡查表路径。",
+      "summary": "Embedding（嵌入）把词表编号换成向量。编号决定去表里取哪一行，模型学到的那一行数，才是后面各层计算的起点。",
       "aliases": [
         "embedding",
         "词向量",
@@ -7168,7 +7286,9 @@
       "id": "engine-processes",
       "legacyAnchors": {
         "双机部署里一共有哪些进程": "跨节点专家并行需要多少进程",
-        "复杂异构实战对照glm-双机-20-个进程账": "跨节点专家并行需要多少进程"
+        "复杂异构实战对照glm-双机-20-个进程账": "跨节点专家并行需要多少进程",
+        "常见误解": "跨机网络端口与环境变量边界核对",
+        "生产边界与防坑速查表": "跨机网络端口与环境变量边界核对"
       },
       "title": "引擎有哪几个进程：API server、EngineCore 与 Worker",
       "type": "concept",
@@ -7309,7 +7429,7 @@
         {
           "to": "kv-cache",
           "kind": "builds-on",
-          "note": "EngineCore 只管 KV cache 块号账本、真正键值张量驻留在各 Worker 显存，缓存机理在那一页"
+          "note": "EngineCore 只管 KV cache 块号记录、真正键值张量驻留在各 Worker 显存，缓存机理在那一页"
         },
         {
           "to": "collective-communication",
@@ -7392,7 +7512,9 @@
     {
       "id": "engram-conditional-memory",
       "legacyAnchors": {
-        "host-dram-卸载机内共享与-npu-并行组etp--edp": "记忆表放哪最划算host-dram-卸载机内共享与跨实例共享池"
+        "host-dram-卸载机内共享与-npu-并行组etp--edp": "记忆表放哪最划算host-dram-卸载机内共享与跨实例共享池",
+        "常见误解": "主机内存卸载与跨实例共享边界核对",
+        "生产边界与防坑速查表": "主机内存卸载与跨实例共享边界核对"
       },
       "title": "Engram 条件记忆：N-gram 哈希查表与 Host DRAM / RDMA 共享",
       "type": "concept",
@@ -7464,7 +7586,7 @@
         {
           "to": "deepseek-v4-1-flash",
           "kind": "builds-on",
-          "note": "DeepSeek-V4.1-Flash 整机结构与 CED / CSA2 / Engram 三笔内存账的分工背景"
+          "note": "DeepSeek-V4.1-Flash 整机结构与 CED / CSA2 / Engram 三类内存开销的分工背景"
         },
         {
           "to": "deepseek-serving-case",
@@ -7532,12 +7654,16 @@
     {
       "id": "epd-disaggregation",
       "legacyAnchors": {
-        "部署时的关键限制与配置红线": "生产边界与防坑速查表"
+        "e-池为什么远比-pd-省卡一笔跨节点传输账单": "E 池为什么远比 P/D 省卡：跨节点传输体量核算",
+        "部署时的关键限制与配置红线": "三池联调时如何追踪同一条请求",
+        "常见误解": "三池联调时如何追踪同一条请求",
+        "生产边界与防坑速查表": "三池联调时如何追踪同一条请求",
+        "部署约束与排错核对": "三池联调时如何追踪同一条请求"
       },
       "title": "EPD 分离（多模态编码器 / Prefill / Decode 三池解耦）：ECConnector 缓存交接与独立扩缩",
       "type": "feature",
       "origin": "direct",
-      "summary": "EPD 分离把多模态视觉编码器拆为独立 E 节点池，经 ECConnector（ECExampleConnector / v0.30.0 ECMemcacheConnector / v0.32.0rc+ AscendECMooncakeConnector）跨进程交接编码缓存，并与 MooncakeLayerwise PD 分离组成独立扩缩的 E/P/D 三池集群。",
+      "summary": "把看图、读提示词和逐词回答分给三组机器。图片变多时，就能单独增加负责看图的机器，代价是要把图片编码结果传给下一组。",
       "aliases": [
         "EPD",
         "EPD 分离",
@@ -7575,8 +7701,8 @@
         "vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L2311-L2320",
         "vllm-ascend@c09d3e20:vllm_ascend/distributed/ec_transfer/ec_memcache_connector.py#L1-L130",
         "vllm-ascend@c09d3e20:examples/disaggregated_encoder/disagg_1e1pd_example.sh#L86-L140",
-        "vllm-ascend@c09d3e20:examples/disaggregated_encoder/disagg_epd_proxy.py#L312-L321",
-        "vllm-ascend@c09d3e20:examples/disaggregated_encoder/disagg_epd_proxy.py#L402-L436",
+        "vllm-ascend@c09d3e20:examples/disaggregated_encoder/disagg_epd_proxy.py#L103-L321",
+        "vllm-ascend@c09d3e20:examples/disaggregated_encoder/disagg_epd_proxy.py#L402-L721",
         "vllm-ascend@c09d3e20:vllm_ascend/distributed/ec_transfer/ec_memcache_connector.py#L1-L130",
         "vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L2311-L2320",
         "vllm-ascend@8b228fa5:vllm_ascend/distributed/ec_transfer/__init__.py#L1-L40",
@@ -7641,6 +7767,8 @@
     {
       "id": "eplb",
       "legacyAnchors": {
+        "常见误解": "重新放置专家会改变输出吗",
+        "生产边界与防坑速查表": "启用专家重排的条件",
         "怎么开": "三套可直接照抄的-eplb-部署配方",
         "放到-glm-双机本部署没开-eplb": "代价多占的显存搬运和等待",
         "复杂异构实战对照glm-双机部署下的表现与估算": "代价多占的显存搬运和等待",
@@ -7699,6 +7827,8 @@
         "vllm-ascend@c09d3e20:docs/source/user_guide/feature_guide/expert_parallelism_load_balancer.md#L470-L499",
         "raw:sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md#L954-L1014",
         "vllm-ascend@c09d3e20:vllm_ascend/platform.py#L965-L1018",
+        "vllm-ascend@c09d3e20:vllm_ascend/ops/fused_moe/eplb.py#L7-L34",
+        "vllm-ascend@c09d3e20:vllm_ascend/ops/triton/eplb.py#L26-L30",
         "vllm-ascend@8b228fa5:vllm_ascend/worker/v1/model_runner.py#L596-L612",
         "vllm-ascend@4fdaeb39:vllm_ascend/ascend_config.py#L280-L310",
         "vllm-ascend@4fdaeb39:vllm_ascend/worker/v2/eplb.py#L53-L120",
@@ -7936,12 +8066,15 @@
         "两个-dp-组为什么要陪跑": "mc2-还是-allgather",
         "场景-m-的每卡账权重均分工作量看路由": "负载不均最慢的卡决定这一层多久",
         "怎么开": "启动配方与关联参数",
-        "会报什么错": "常见报错与回退识别"
+        "会报什么错": "常见报错与回退识别",
+        "开销账与什么时候别扩-ep": "运行开销与什么时候别扩-ep",
+        "常见误解": "多卡-ep-边界与常见误区核对",
+        "生产边界与防坑速查表": "多卡-ep-边界与常见误区核对"
       },
       "title": "Expert parallel：16 张卡怎样分专家、发 token、收结果",
       "type": "feature",
       "origin": "gap",
-      "summary": "EP 把 MoE 层完整路由专家分放到不同卡上，让 token 去找选中专家再收回加权合并，并结合 4 卡手算、双机 16 卡 EP16 三维走读、v0.30.0 标准 Qwen3-30B-A3B 910B3 实测与昇腾四族选路讲透分工与边界。",
+      "summary": "专家并行把一层的专家分放到多张卡上。每张卡少存了一部分权重，但词元选中的专家可能在别处，需要跨卡传送数据。",
       "aliases": [
         "专家并行",
         "Expert Parallel",
@@ -8018,7 +8151,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-06",
+      "updated": "2026-12-12",
       "file": "concepts/expert-parallel.md",
       "backlinks": [
         {
@@ -8186,6 +8319,8 @@
     {
       "id": "fine-grained-tp",
       "legacyAnchors": {
+        "常见误解": "如何确认模块真的被切分了",
+        "生产边界与防坑速查表": "模块分组与图捕获限制",
         "放到-glm-双机这套部署开了细粒度-tp-吗": "省下的和多付的怎样比",
         "复杂异构实战对照glm-双机为何未启用细粒度-tp": "省下的和多付的怎样比",
         "大-tp-小-dp-反例在-tp8-与-dp2-双机上改切细粒度-tp-会怎样": "省下的和多付的怎样比"
@@ -10006,7 +10141,7 @@
         {
           "from": "one-request",
           "kind": "enables",
-          "note": "沿用官方双机 16 卡（TP8/DP2/EP16）部署前提、权重子账与 3,855/3,908 块池预算"
+          "note": "沿用官方双机 16 卡（TP8/DP2/EP16）部署前提、权重分项与 3,855/3,908 块池预算"
         }
       ]
     },
@@ -10087,10 +10222,14 @@
     {
       "id": "gqa",
       "legacyAnchors": {
-        "变体边界glm-双机的稀疏-mla-与-kda-为什么不是-gqa": "昇腾算子执行与生产边界：FIA、Mooncake+C8 与上下文并行",
-        "异构压缩路线对照稀疏-mla-与线性-kda-为什么不是-gqa": "昇腾算子执行与生产边界：FIA、Mooncake+C8 与上下文并行",
-        "昇腾算子执行与变体边界fiamooncake-c8-与-mla--kda": "昇腾算子执行与生产边界：FIA、Mooncake+C8 与上下文并行",
-        "怎么开": "拓扑选型与启动核验配方"
+        "变体边界glm-双机的稀疏-mla-与-kda-为什么不是-gqa": "昇腾-fia-原生直读与并行配置边界",
+        "异构压缩路线对照稀疏-mla-与线性-kda-为什么不是-gqa": "昇腾-fia-原生直读与并行配置边界",
+        "昇腾算子执行与变体边界fiamooncake-c8-与-mla--kda": "昇腾-fia-原生直读与并行配置边界",
+        "昇腾算子执行与生产边界fiamooncakec8-与上下文并行": "昇腾-fia-原生直读与并行配置边界",
+        "怎么开": "昇腾-fia-原生直读与并行配置边界",
+        "拓扑选型与启动核验配方": "昇腾-fia-原生直读与并行配置边界",
+        "生产边界与防坑速查表": "昇腾-fia-原生直读与并行配置边界",
+        "常见误解": "张量并行时kv-头不够分就要复制"
       },
       "title": "GQA：几个查询头共读一组 K、V，省下什么、付出什么",
       "type": "concept",
@@ -10195,7 +10334,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-07",
+      "updated": "2026-12-12",
       "file": "concepts/gqa.md",
       "backlinks": [
         {
@@ -10247,7 +10386,9 @@
         "官方双机上录了哪-7-张图": "启动时录、运行时放",
         "固定查询长度下的-7-档捕获宽度": "启动时录、运行时放",
         "这一轮回放哪一张图五条判据": "这一轮回放哪一张图：运行期判据与跨组对齐",
-        "投机解码怎样选图对齐并刷新缓冲": "这一轮回放哪一张图：运行期判据与跨组对齐"
+        "投机解码怎样选图对齐并刷新缓冲": "这一轮回放哪一张图：运行期判据与跨组对齐",
+        "常见误解": "尺寸参数互斥流资源上限与关图排查",
+        "生产边界与防坑速查表": "尺寸参数互斥流资源上限与关图排查"
       },
       "title": "graph mode：录一次执行次序，之后整串回放",
       "type": "feature",
@@ -10381,14 +10522,19 @@
     {
       "id": "hardware-devices",
       "legacyAnchors": {
-        "怎么开": "开箱硬件选卡启动配方与故障门禁",
-        "会报什么错": "开箱硬件选卡启动配方与故障门禁",
-        "开销和什么时候别开": "开箱硬件选卡启动配方与故障门禁"
+        "怎么开": "选卡启动与硬件门禁报错排查",
+        "会报什么错": "选卡启动与硬件门禁报错排查",
+        "开销和什么时候别开": "选卡启动与硬件门禁报错排查",
+        "开箱硬件选卡启动配方与故障门禁": "选卡启动与硬件门禁报错排查",
+        "生产边界与防坑速查表": "选卡启动与硬件门禁报错排查",
+        "常见误解": "一张卡一颗裸片与一台服务器有什么区别",
+        "主机内存和设备显存分别记什么账": "主机内存与设备显存各自管什么",
+        "官方带宽规格能说明什么": "官方带宽规格与跨机并行分工"
       },
       "title": "昇腾四族硬件体系：NPU、板卡、服务器与超节点",
       "type": "concept",
       "origin": "gap",
-      "summary": "分清昇腾 NPU 裸片、加速板卡、服务器与超节点机柜四级物理结构及运行时逻辑 Device 边界，掌握 v0.30.0 四族硬件能力档案（A2/A3/310P/A5）、主机内存与设备显存分账以及机内 HCCS/UB 与跨机 RoCE 带宽差距。",
+      "summary": "分清昇腾 NPU 裸片、加速板卡、服务器与超节点机柜四级物理结构及运行时逻辑 Device 边界，掌握 v0.30.0 四族硬件能力档案（A2/A3/310P/A5）、主机内存与设备显存独立边界以及机内 HCCS/UB 与跨机 RoCE 带宽差距。",
       "aliases": [
         "NPU",
         "昇腾芯片",
@@ -10436,15 +10582,16 @@
         "vllm-ascend@c09d3e20:docs/source/getting_started/installation/supported_hardware.inc.md#L1-L6",
         "vllm-ascend@c09d3e20:docs/source/getting_started/quick_start/ascend_image/atlas-a3.inc.md#L26-L55",
         "vllm-ascend@c09d3e20:docs/source/getting_started/quick_start/online/qwen3-0.6b-310p.inc.md#L1-L18",
-        "raw:sha256-9a71c5e275ab2ca3591da54fcaba5bb8a352680d097760b4adf5f7e8a6d65d13.md#L1-L366",
+        "vllm-ascend@c09d3e20:docs/source/user_guide/support_matrix/supported_models.md#L36-L70",
         "vllm-ascend@c09d3e20:vllm_ascend/device/hardware.py#L16-L76",
-        "vllm-ascend@c09d3e20:vllm_ascend/device/hardware_profile.py#L42-L249",
+        "vllm-ascend@c09d3e20:vllm_ascend/device/hardware_profile.py#L42-L401",
         "vllm-ascend@c09d3e20:vllm_ascend/platform.py#L231-L244",
         "vllm-ascend@c09d3e20:vllm_ascend/cpu_binding.py#L736-L744",
         "vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L145-L170",
         "vllm-ascend@c09d3e20:vllm_ascend/worker/worker.py#L391-L525",
         "vllm@ced6857a:vllm/distributed/parallel_state.py#L1772-L2240",
         "raw:sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md#L1-L130",
+        "vllm-ascend@c09d3e20:vllm_ascend/device/device_config.py#L29-L77",
         "vllm-ascend@8b228fa5:vllm_ascend/device/hardware_profile.py#L355-L420",
         "vllm-ascend@8b228fa5:vllm_ascend/platform.py#L248-L261",
         "vllm-ascend@8b228fa5:vllm_ascend/worker/worker.py#L475-L530",
@@ -10479,7 +10626,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-07",
+      "updated": "2026-12-12",
       "file": "concepts/hardware-devices.md",
       "backlinks": [
         {
@@ -10600,6 +10747,8 @@
         "gap-a5164fe10fa9184412f8"
       ],
       "legacyAnchors": {
+        "常见误解": "如何从通信域估算显存占用",
+        "生产边界与防坑速查表": "建组失败和缓冲不足怎样区分",
         "放到-glm-双机本部署建了哪些组各留多大": "标准单机对照qwen3-8b-与-qwen3-30b-a3b-建哪些组",
         "复杂异构实战对照glm-双机建了哪些组如何折算容量": "标准单机对照qwen3-8b-与-qwen3-30b-a3b-建哪些组",
         "双机-16-卡混合部署建了哪些组如何折算容量": "标准单机对照qwen3-8b-与-qwen3-30b-a3b-建哪些组",
@@ -10609,7 +10758,7 @@
       "title": "HCCL buffer：通信缓冲怎样配置与占用显存",
       "type": "concept",
       "origin": "gap",
-      "summary": "HCCL buffer 是昇腾集合通信库在设备 HBM 中预留的跨卡中转空间；本文讲清逐组配置分派、四元组注册表去重、MC2 窗口校验及 non_torch 增量对 KV cache 预算的真实扣减。",
+      "summary": "HCCL 是昇腾的集合通信库。它为跨卡交换预留显存，这部分空间越大，留给请求历史的空间就越少。",
       "aliases": [
         "HCCL buffer",
         "HCCL_BUFFSIZE",
@@ -10707,14 +10856,19 @@
       "id": "hf-model-anatomy",
       "legacyAnchors": {
         "为什么启动服务前要先看模型目录": "模型目录文件地图启动时谁读哪份文件",
-        "躲在另外四份配置文件里的首启暗坑": "按危害分级排雷目录级暗坑与上线前-5-秒自检"
+        "躲在另外四份配置文件里的首启暗坑": "按危害分级排雷目录级暗坑与上线前-5-秒自检",
+        "完整算账对照qwen3-8b-vs-qwen3-30b-a3b": "完整参数与显存核算对照qwen3-8b-vs-qwen3-30b-a3b",
+        "从静态目录账到-ascend-910b3-真机落盘为什么静态账只是下界": "从静态目录推算到-ascend-910b3-真机落盘为什么静态推算只是下界",
+        "常见误解": "目录字段与首启常见报错核对",
+        "生产边界与防坑速查表": "目录字段与首启常见报错核对"
       },
       "title": "读懂 HuggingFace 模型目录与 config.json：从字段认清架构、显存与坑点",
       "type": "concept",
       "origin": "direct",
-      "summary": "下载几十 GiB 权重前先读懂 HF 目录五类轻量文件：分清 ModelConfig、API Server 与 NPUWorker 职责，结合 Qwen3 与 910B3 真机算清权重与 KV 账，提前排掉 A2/A3 原生 FP8 静默反量化、head_dim、截断与采样暗坑。",
+      "summary": "下载几十 GiB 权重前先读懂 HF 目录五类轻量文件：分清 ModelConfig、API Server 与 NPUWorker 职责，结合 Qwen3 与 910B3 真机核算权重与 KV 显存开销，提前排掉 A2/A3 原生 FP8 静默反量化、head_dim、截断与采样暗坑。",
       "aliases": [
         "config.json",
+        "ModelConfig",
         "HuggingFace 模型目录",
         "HF 模型目录",
         "model.safetensors",
@@ -10782,7 +10936,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-06",
+      "updated": "2026-12-12",
       "file": "concepts/hf-model-anatomy.md",
       "backlinks": [
         {
@@ -10803,16 +10957,20 @@
         {
           "from": "roofline-and-metrics",
           "kind": "enables",
-          "note": "复用 Qwen3-8B 与 Qwen3-30B-A3B 的总参数、激活参数与每 token KV 静态账单"
+          "note": "复用 Qwen3-8B 与 Qwen3-30B-A3B 的总参数、激活参数与每 token KV 静态规模"
         }
       ]
     },
     {
       "id": "host-memory-and-hugepages",
-      "title": "宿主机内存底座与静态大页：从 HugeTLB 锁页、THP 抖动到分配器调优",
+      "legacyAnchors": {
+        "常见误解": "主机侧内存与锁页排障核对",
+        "生产边界与防坑速查表": "主机侧内存与锁页排障核对"
+      },
+      "title": "主机内存与大页：为什么同样的缓存会有不同的访问开销",
       "type": "concept",
       "origin": "direct",
-      "summary": "讲透百 GiB 级 KV 池与 RDMA 为何受困于 4 KiB 页表，对比 HugeTLB 静态大页（2 MiB/1 GiB）与透明大页 THP，厘清 TCMalloc/jemalloc（含 Atlas A3/950DT 禁配边界）、/dev/shm、memlock 与宿主机内核四件套。",
+      "summary": "主机替推理卡保存大量历史数据时，查找内存地址也会消耗时间。大页能减少地址映射的数量，代价是更难分配和灵活回收。",
       "aliases": [
         "静态大页",
         "大页内存",
@@ -10903,7 +11061,7 @@
         {
           "to": "device-memory",
           "kind": "builds-on",
-          "note": "先分清主机 DRAM 与设备 HBM 两本独立内存账，再深入主机侧的页表粒度、锁页注册与分配器"
+          "note": "先分清主机 DRAM 与设备 HBM 两套独立物理空间，再深入主机侧的页表粒度、锁页注册与分配器"
         },
         {
           "to": "cpu-binding",
@@ -10923,7 +11081,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-02",
+      "updated": "2026-12-12",
       "file": "concepts/host-memory-and-hugepages.md",
       "backlinks": [
         {
@@ -10946,12 +11104,14 @@
     {
       "id": "inference-benchmarking",
       "legacyAnchors": {
-        "放到-glm-双机怎样安排这份记录": "多执行组与多候选解码时，还要补记哪些计数"
+        "放到-glm-双机怎样安排这份记录": "多执行组与多候选解码时，还要补记哪些计数",
+        "常见误解": "压测口径与验收高频误判核对",
+        "生产边界与防坑速查表": "压测口径与验收高频误判核对"
       },
       "title": "推理测量：怎样知道服务真的变快了",
       "type": "concept",
       "origin": "direct",
-      "summary": "把“服务变快了”拆成起止边界严丝合缝的测量尺子：对齐 TTFB、引擎 TTFT、压测 TTFT、TTFC/TTFVT 与 TTFA 五层首响，理清 ITL、TPOT、Goodput 与协调遗漏陷阱，并落地可复现的开环 A/B 验收方法。",
+      "summary": "同一次请求，服务器报出首词、客户端收到数据和读者看见第一个字，可能相隔很久。先选好计时起点和终点，再用相同负载比较延迟、吞吐和达标请求数。",
       "aliases": [
         "推理压测",
         "推理基准测试",
@@ -10998,6 +11158,7 @@
         "https://docs.vllm.ai/en/latest/usage/metrics/",
         "https://github.com/deepseek-ai/DeepInfer/blob/774ce244b87cc0eb8d4b94ab9f5de2ab22049f01/examples/README.md",
         "raw:sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md#L705-L950",
+        "vllm@ced6857a:vllm/v1/engine/async_llm.py#L787-L806",
         "vllm@5df63a72:vllm/benchmarks/serve.py#L573-L645",
         "vllm@62d4bc3c:vllm/benchmarks/lib/endpoint_request_func.py#L398-L490",
         "vllm@65ada0c4:vllm/v1/metrics/stats.py#L606-L655",
@@ -11044,7 +11205,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-06",
+      "updated": "2026-12-12",
       "file": "concepts/inference-benchmarking.md",
       "backlinks": [
         {
@@ -11082,12 +11243,13 @@
     {
       "id": "inference-capacity-and-reliability",
       "legacyAnchors": {
+        "生产边界与防坑速查表": "如何判断容量已经恢复",
         "放到-glm-双机先确定可以替换的完整单位": "跨机专家通信域怎样划定可替换单元"
       },
       "title": "容量与恢复：平时够用，为什么出故障就排长队",
       "type": "concept",
       "origin": "direct",
-      "summary": "从单实例 Goodput 拐点、Little's Law 并发显存账与首响口径边界出发，推演正常与 N+1 容错实例数、故障积压消退、DP 全局准入卸荷、优雅摘流、冷启动就绪验收与跨重启恢复闭环。",
+      "summary": "用单实例在延迟目标内能完成的请求数，估计正常运行和故障期间各要留多少实例，以及恢复后还要多久才能清空积压。",
       "aliases": [
         "推理容量规划",
         "自动扩缩容",
@@ -11213,7 +11375,8 @@
         "乱码重复空输出和-nan-分别从哪里进入": "四类高频怪象乱码复读空输出nan快速分诊",
         "偶发异常来不及复现怎样留下现场": "第四步稳定复现用-msprobe线上偶发用-runtime-guard",
         "怎么开": "对照隔离与取证启动配方复制即跑",
-        "会报什么错与边界": "生产边界与防坑速查表"
+        "会报什么错与边界": "隔离对照取证开关与跨版本兼容边界",
+        "生产边界与防坑速查表": "隔离对照取证开关与跨版本兼容边界"
       },
       "title": "输出异常排查：同样的问题，回答为什么变了",
       "type": "concept",
@@ -11308,7 +11471,7 @@
         {
           "from": "msprobe-accuracy-debug",
           "kind": "enables",
-          "note": "先按该页排除聊天模板、分词与采样差异并锁定同输入首分歧，再进本页做逐层张量对账"
+          "note": "先按该页排除聊天模板、分词与采样差异并锁定同输入首分歧，再进本页做逐层张量核对"
         },
         {
           "from": "glm-5-3-flash-ascend-runtime",
@@ -11320,7 +11483,10 @@
     {
       "id": "inference-performance-analysis",
       "legacyAnchors": {
-        "放到-glm-双机模型的简化边界在哪里": "量化、专家分布和批次补齐怎样改变算账",
+        "放到-glm-双机模型的简化边界在哪里": "哪些因素会改变算术强度估计",
+        "量化专家分布和批次补齐怎样改变算账": "哪些因素会改变算术强度估计",
+        "先估一笔账算得动还是喂不饱": "先估算计算量与搬运量",
+        "生产边界与防坑速查表": "怎样验证瓶颈判断",
         "怎么开": "采集与监控开箱配方",
         "源码位置与口径核验": "源码位置"
       },
@@ -11458,7 +11624,8 @@
       "id": "inference-performance-troubleshooting",
       "legacyAnchors": {
         "放到-glm-双机单个参数会牵动哪些路径": "已经安排，但每一步都很长：先看这一批做了什么",
-        "常见误解": "生产边界与防坑速查表"
+        "常见误解": "调优对照实验与剖析采集核对",
+        "生产边界与防坑速查表": "调优对照实验与剖析采集核对"
       },
       "title": "性能排障：找到等待以后，怎样选优化办法",
       "type": "concept",
@@ -11567,6 +11734,7 @@
     {
       "id": "inference-performance-walkthrough",
       "legacyAnchors": {
+        "生产边界与防坑速查表": "怎样排除测量误差",
         "放到-glm-双机上还要看哪些变化": "一组长输入怎样拖长另一组的计算步"
       },
       "title": "推理性能分析：为什么回答到一半会停顿",
@@ -11669,7 +11837,8 @@
       "id": "inference-troubleshooting",
       "legacyAnchors": {
         "现场实操双模交互式排障工作台": "现场实操：交互式排障工作台",
-        "放到-glm-双机哪些前提先不要改": "多机与缩卡复现：哪些前提先不要改"
+        "放到-glm-双机哪些前提先不要改": "多机与缩卡复现：哪些前提先不要改",
+        "生产边界与防坑速查表": "首错反查与高频误判核对"
       },
       "title": "推理排障入口：先找到问题发生在哪一步",
       "type": "concept",
@@ -11812,12 +11981,17 @@
     {
       "id": "kv-cache",
       "legacyAnchors": {
-        "怎么开与开销边界": "常用启动配方与显存观测"
+        "怎么开与开销边界": "启动配置与量化门槛核对",
+        "常用启动配方与显存观测": "启动配置与量化门槛核对",
+        "生产边界与防坑速查表": "启动配置与量化门槛核对",
+        "常见误解": "省了重算要付什么代价",
+        "kv-cache-是什么": "为什么每个已算位置都要在每层留下一行-k-和-v",
+        "缓存按块存放一个位置的-kv-写进哪一格": "物理张量排布与块长利用率边界"
       },
       "title": "KV cache：新 token 留下历史，下一步接着读",
       "type": "concept",
       "origin": "gap",
-      "summary": "KV cache 保存每一层为已处理位置算好的 K、V 历史状态：新 token 只算自己这一份并按块追加，后续步骤直接读取，将逐步生成期间重复处理旧位置的工作从 O(t²) 降为 O(t)；代价是线性占用显存、每步通读历史的带宽与分页空间管理。",
+      "summary": "每生成一个新 token，都要把前面的位置重新算一遍吗？模型把各层算过的键和值（K、V）保存在显存里，下一步直接读取，只为新位置计算这一份。下面的例子里，需要投影的位置从累计 18 个减到 6 个。",
       "aliases": [
         "KV Cache",
         "KV 缓存",
@@ -11838,17 +12012,17 @@
         "https://huggingface.co/Qwen/Qwen3-30B-A3B/raw/main/config.json",
         "vllm@ced6857a:vllm/v1/kv_cache_interface.py#L478-L555",
         "vllm@ced6857a:vllm/model_executor/layers/attention/attention.py#L538-L670",
-        "vllm-ascend@c09d3e20:vllm_ascend/attention/attention_v1.py#L108-L124",
+        "vllm-ascend@c09d3e20:vllm_ascend/attention/attention_v1.py#L108-L590",
         "vllm-ascend@c09d3e20:vllm_ascend/attention/attention_v1.py#L1170-L1204",
-        "vllm-ascend@c09d3e20:vllm_ascend/device/device_op.py#L143-L173",
+        "vllm-ascend@c09d3e20:vllm_ascend/device/device_op.py#L143-L2040",
         "vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L6314-L6406",
         "vllm@ced6857a:vllm/v1/core/kv_cache_manager.py#L250-L385",
         "vllm@ced6857a:vllm/v1/core/sched/scheduler.py#L1613-L1670",
         "vllm@ced6857a:vllm/engine/arg_utils.py#L2794-L2834",
-        "vllm@ced6857a:vllm/config/cache.py#L39-L95",
+        "vllm@ced6857a:vllm/config/cache.py#L39-L132",
         "vllm-ascend@c09d3e20:vllm_ascend/ascend_config.py#L901-L943",
-        "vllm-ascend@c09d3e20:vllm_ascend/quantization/configs/modelslim_config.py#L725-L744",
-        "vllm-ascend@c09d3e20:vllm_ascend/attention/attention_c8_mxfp.py#L181-L192",
+        "vllm-ascend@c09d3e20:vllm_ascend/quantization/configs/modelslim_config.py#L725-L1065",
+        "vllm-ascend@c09d3e20:vllm_ascend/attention/attention_c8_mxfp.py#L181-L405",
         "raw:sha256-db0aa5f4bce49076d38bcfb2b8989e17e966c146a35d96e9f005c6f608e5b0a2.md#L1-L1317",
         "raw:sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md#L705-L1030",
         "vllm-ascend@c09d3e20:vllm_ascend/attention/attention_v1.py#L108-L124",
@@ -11890,7 +12064,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-07",
+      "updated": "2026-12-12",
       "file": "concepts/kv-cache.md",
       "backlinks": [
         {
@@ -11921,7 +12095,7 @@
         {
           "from": "engine-processes",
           "kind": "enables",
-          "note": "EngineCore 只管 KV cache 块号账本、真正键值张量驻留在各 Worker 显存，缓存机理在那一页"
+          "note": "EngineCore 只管 KV cache 块号记录、真正键值张量驻留在各 Worker 显存，缓存机理在那一页"
         },
         {
           "from": "glm-5-3-flash",
@@ -12038,15 +12212,17 @@
     {
       "id": "kv-cache-cpu-offload",
       "legacyAnchors": {
-        "放到-glm-双机主线没开它开了要搬多少": "生产边界与防坑速查表",
-        "异构混合模型边界多缓存组抢占容量与旧版接口门槛glm-双机对照": "生产边界与防坑速查表",
-        "异构五组缓存的主机卸载块数与多组限制": "生产边界与防坑速查表",
-        "怎么开与核验要点": "开箱启动配方与核验要点"
+        "放到-glm-双机主线没开它开了要搬多少": "配置约束与排错核对",
+        "异构混合模型边界多缓存组抢占容量与旧版接口门槛glm-双机对照": "配置约束与排错核对",
+        "异构五组缓存的主机卸载块数与多组限制": "配置约束与排错核对",
+        "怎么开与核验要点": "开箱启动配方与核验要点",
+        "常见误解": "配置约束与排错核对",
+        "生产边界与防坑速查表": "配置约束与排错核对"
       },
       "title": "KV cache CPU offload：缓存在主机内存多存一份，用到时搬回显存",
       "type": "feature",
       "origin": "gap",
-      "summary": "在宿主机内存里为已算好的 KV cache 多存一份冷前缀副本，显存页被淘汰后异步搬回以省掉重算。本页基于 v0.30.0 讲清搬回与重算的带宽盈亏账、页与段切分、三流异步同步及私有锁页与共享 mmap 两种主机布局。",
+      "summary": "在宿主机内存里为已算好的 KV cache 多存一份冷前缀副本，显存页被淘汰后异步搬回以省掉重算。本页基于 v0.30.0 讲清搬回与重算的带宽盈亏核算、页与段切分、三流异步同步及私有锁页与共享 mmap 两种主机布局。",
       "aliases": [
         "KV Cache CPU Offload",
         "CPU Offloading",
@@ -12136,7 +12312,7 @@
         {
           "to": "device-memory",
           "kind": "builds-on",
-          "note": "主机内存与设备显存分属两本独立容量账，本页的主机卸载以该页划清的主机/设备内存边界为前提"
+          "note": "主机内存与设备显存分属两套独立容量预算，本页的主机卸载以该页划清的主机/设备内存边界为前提"
         },
         {
           "to": "recompute-cpu-offload",
@@ -12194,15 +12370,17 @@
     {
       "id": "kv-cache-layerwise-offload",
       "legacyAnchors": {
-        "放到-glm-双机主线没开开了一层要搬多少": "生产边界与防坑速查表",
-        "复杂异构实战对照glm-双机为何未启用与每层搬运量": "生产边界与防坑速查表",
-        "异构层逐层载荷核算12-层稀疏-mla-与-34-层-kda-状态口径": "生产边界与防坑速查表",
-        "异构混合层逐层载荷12-层稀疏-mla-与-34-层-kda-状态口径": "生产边界与防坑速查表"
+        "放到-glm-双机主线没开开了一层要搬多少": "配置约束与排错核对",
+        "复杂异构实战对照glm-双机为何未启用与每层搬运量": "配置约束与排错核对",
+        "异构层逐层载荷核算12-层稀疏-mla-与-34-层-kda-状态口径": "配置约束与排错核对",
+        "异构混合层逐层载荷12-层稀疏-mla-与-34-层-kda-状态口径": "配置约束与排错核对",
+        "常见误解": "配置约束与排错核对",
+        "生产边界与防坑速查表": "配置约束与排错核对"
       },
       "title": "Layerwise KV offload：KV cache 一层一层搬，边算边搬",
       "type": "feature",
       "origin": "direct",
-      "summary": "把 KV cache 在显存和外部池之间的搬运从「整趟前向搬一次」拆成「每层搬一次」，借助提前预取让搬运与计算重叠。本页基于 v0.30.0 讲清流水线重叠条件、Qwen3-8B 单层载荷核算、多层轮换共享槽与联合 PD 部署双完成栅栏。",
+      "summary": "外部缓存命中了整段提示词，计算卡仍要等数据搬回来。逐层卸载让下一层提前取数据。传输若能赶在本层算完前结束，下一层就可以直接开算。",
       "aliases": [
         "Layerwise KV Offload",
         "Layerwise KV Pool",
@@ -12311,12 +12489,15 @@
       "legacyAnchors": {
         "放到-glm-双机一张卡的预算怎样扣": "混合注意力和两种-moe-路径怎样影响显存试跑",
         "试跑两次先按-128-个-token再按-8192-个": "混合注意力和两种-moe-路径怎样影响显存试跑",
-        "会报什么错": "生产边界与防坑速查表"
+        "会报什么错": "从启动失败的位置找原因",
+        "生产边界与防坑速查表": "从启动失败的位置找原因",
+        "常见误解": "试跑结束后还有哪些显存开销",
+        "怎么开自动比例显式字节与日志对账命令": "如何选择自动比例与固定字节数"
       },
       "title": "KV cache 显存预算：启动时怎样一项项扣出来",
       "type": "concept",
       "origin": "gap",
-      "summary": "以 v0.30.0 为主基线，用 Qwen3-8B 单卡与 Qwen3-30B-A3B 四卡账本拆解 NPUWorker 启动期七级显存切分、试跑激活峰值与非 Torch 净增量扣减，并结合 910B3 真机日志讲清预算外 1−u 余量与显式字节固化边界。",
+      "summary": "NPUWorker 用一次试跑估计计算峰值，扣除权重和运行时开销，再决定能给 KV cache 留多少显存。",
       "aliases": [
         "KV Cache Memory Profiling",
         "memory profiling",
@@ -12420,7 +12601,7 @@
         {
           "from": "acl-graph",
           "kind": "enables",
-          "note": "capture_model 录图显存由 1−u 预算外余量支付，910B3 u=0.90 捕获期 OOM 账本见该页"
+          "note": "capture_model 录图显存由 1−u 预算外余量支付，910B3 u=0.90 捕获期 OOM 明细见该页"
         },
         {
           "from": "ascend-910b3-measured-baseline",
@@ -12430,7 +12611,7 @@
         {
           "from": "core-cli-params",
           "kind": "enables",
-          "note": "显存水位比例与启动七级扣减细节在那页展开，本页把全部影响单卡显存的参数家族放进同一张账本"
+          "note": "显存水位比例与启动七级扣减细节在那页展开，本页把全部影响单卡显存的参数家族放进同一份清单"
         },
         {
           "from": "glm-5-3-flash-two-node",
@@ -12473,7 +12654,9 @@
         "异构混合缓存定块边界为什么潜向量压窄后块数不直接翻倍": "页和整卡为什么不一定跟着减半",
         "假如只把潜向量压成-1-字节块数会翻倍吗": "页和整卡为什么不一定跟着减半",
         "怎么开与报错速查": "启动配方与排障速查",
-        "开销和什么时候别开": "什么时候该开什么时候别开"
+        "开销和什么时候别开": "什么时候该开什么时候别开",
+        "常见误解": "各量化路径约束核对",
+        "生产边界与防坑速查表": "各量化路径约束核对"
       },
       "title": "KV cache 量化：以 INT8 C8 为例，历史怎样存窄再读回",
       "type": "feature",
@@ -12595,8 +12778,11 @@
     {
       "id": "kv-cache-sparse-offload",
       "legacyAnchors": {
-        "放到-glm-双机硬件这一关就过不去": "生产边界与防坑速查表",
-        "硬件角色与混合布局门槛四项代码检查与假设热缓冲推算": "生产边界与防坑速查表"
+        "放到-glm-双机硬件这一关就过不去": "哪些解码节点能启用稀疏卸载",
+        "硬件角色与混合布局门槛四项代码检查与假设热缓冲推算": "哪些解码节点能启用稀疏卸载",
+        "常见误解": "哪些解码节点能启用稀疏卸载",
+        "生产边界与防坑速查表": "哪些解码节点能启用稀疏卸载",
+        "部署约束与排错核对": "哪些解码节点能启用稀疏卸载"
       },
       "title": "Sparse KV offload：历史放主机，每步只搬这次要读的几行",
       "type": "feature",
@@ -12671,7 +12857,7 @@
         {
           "to": "device-memory",
           "kind": "builds-on",
-          "note": "稀疏 KV 卸载的容量规划与搬运代价建立在主机内存、设备内存分别记账以及 H2D 传输的基础上；卸载将主 KV 放到主机，并未消除容量约束或恢复传输成本"
+          "note": "稀疏 KV 卸载的容量规划与搬运代价建立在主机内存、设备内存独立核算以及 H2D 传输的基础上；卸载将主 KV 放到主机，并未消除容量约束或恢复传输成本"
         },
         {
           "to": "kv-cache-cpu-offload",
@@ -12730,8 +12916,10 @@
         "每张卡报四份规格": "异构混合模型的多组对齐与-glm-案例入口",
         "对齐成两档页编成五个组": "异构混合模型的多组对齐与-glm-案例入口",
         "一个块号在两档页里各占一格": "异构混合模型的多组对齐与-glm-案例入口",
-        "会报什么错": "生产边界与防坑速查表",
-        "开销和什么时候别开": "生产边界与防坑速查表"
+        "会报什么错": "规格对齐与参数配置核对",
+        "开销和什么时候别开": "规格对齐与参数配置核对",
+        "常见误解": "规格对齐与参数配置核对",
+        "生产边界与防坑速查表": "规格对齐与参数配置核对"
       },
       "title": "KV cache 规格：每层的状态怎样换算成页、编进缓存组",
       "type": "concept",
@@ -12925,7 +13113,9 @@
         "复杂异构实战对照glm-双机为何未启用与段长推演": "混合模型与多缓存组段长边界",
         "异构多缓存组段长推演与跨卡键命名规则": "混合模型与多缓存组段长边界",
         "多缓存组段长推演与跨卡键命名规则": "混合模型与多缓存组段长边界",
-        "只加-kv-pool不开-prefix-caching短于最长长度的-prompt-不会查询": "混合模型与多缓存组段长边界"
+        "只加-kv-pool不开-prefix-caching短于最长长度的-prompt-不会查询": "混合模型与多缓存组段长边界",
+        "常见误解": "部署约束与排障核对",
+        "生产边界与防坑速查表": "部署约束与排障核对"
       },
       "title": "KV Pool：把算过的开头存进外部池，别的实例也能取回",
       "type": "feature",
@@ -12966,7 +13156,7 @@
         "vllm-ascend@c09d3e20:vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/pool_scheduler.py#L596-L670",
         "vllm-ascend@c09d3e20:vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/metadata.py#L115-L170",
         "vllm-ascend@c09d3e20:vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/pool_worker.py#L1381-L1435",
-        "vllm-ascend@c09d3e20:vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/pool_worker.py#L3281-L3310",
+        "vllm-ascend@c09d3e20:vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/pool_worker.py#L3263-L3310",
         "vllm-ascend@c09d3e20:vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/backend/mooncake_backend.py#L65-L95",
         "vllm-ascend@c09d3e20:vllm_ascend/patch/platform/patch_mamba_config.py#L40-L80",
         "vllm@ced6857a:vllm/distributed/kv_transfer/kv_connector/v1/mooncake/store/connector.py#L125-L190",
@@ -12976,7 +13166,7 @@
         "vllm@ced6857a:vllm/config/kv_transfer.py#L95-L115",
         "https://github.com/kvcache-ai/Mooncake/blob/4da33e5b44c28aec262dff63458c0bdb1c9bc8b0/docs/source/deployment/ssd/ssd-offload.md#L1-L61",
         "raw:sha256-98b1383ba0728e87316d031faa4c821f4a81e9f49389c01c2be4d33419bdfd59.md#L1-L1211",
-        "vllm-ascend@c09d3e20:vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/pool_worker.py#L3281-L3310",
+        "vllm-ascend@c09d3e20:vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/pool_worker.py#L3263-L3310",
         "vllm-ascend@8b228fa5:vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/layerwise/pool_worker.py#L100-L145",
         "vllm-ascend@8b228fa5:vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/pool_worker.py#L1163-L1195",
         "vllm@ced6857a:vllm/distributed/kv_transfer/kv_connector/v1/mooncake/store/connector.py#L125-L190",
@@ -13178,8 +13368,10 @@
     {
       "id": "kvpp",
       "legacyAnchors": {
-        "放到-glm-双机这套部署能开-kvpp-吗": "生产边界与防坑速查表",
-        "混合注意力边界kda-与稀疏-mla-共池为何无法套用-kvpp整层广播有多大": "生产边界与防坑速查表"
+        "放到-glm-双机这套部署能开-kvpp-吗": "如何检查广播组与缓存布局",
+        "混合注意力边界kda-与稀疏-mla-共池为何无法套用-kvpp整层广播有多大": "如何检查广播组与缓存布局",
+        "常见误解": "分摊历史后每卡实际省了多少",
+        "生产边界与防坑速查表": "如何检查广播组与缓存布局"
       },
       "title": "KVPP：KV cache 按层分给各卡常驻，算到时整层广播",
       "type": "feature",
@@ -13384,6 +13576,8 @@
     {
       "id": "large-scale-ep",
       "legacyAnchors": {
+        "常见误解": "独立接收请求为什么还会互相等待",
+        "生产边界与防坑速查表": "跨机专家组上线前的核对项",
         "放到-glm-双机ep16-是跨机的第一档": "在昇腾上组要多大才走得上-mc2",
         "复杂异构实战对照glm-双机-ep16-跨机第一档": "在昇腾上组要多大才走得上-mc2",
         "双机-16-卡对照ep16-跨机第一档与外置-72-服务差异": "在昇腾上组要多大才走得上-mc2"
@@ -13521,7 +13715,9 @@
         "一层接过什么交出什么glm-为什么在层间传四条": "边界与架构变体多流残差-mhc稀疏-moe-与异构层堆叠",
         "为什么要四条流sinkhorn-又管什么代价在哪": "边界与架构变体多流残差-mhc稀疏-moe-与异构层堆叠",
         "r1-的-hidden-一路走下来": "标准主干走读qwen3-8b-的-36-层同构单流残差",
-        "mhc-在-glm-上多花了什么": "边界与架构变体多流残差-mhc稀疏-moe-与异构层堆叠"
+        "mhc-在-glm-上多花了什么": "边界与架构变体多流残差-mhc稀疏-moe-与异构层堆叠",
+        "常见误解": "多层残差与异构堆叠工程边界核对",
+        "生产边界与防坑速查表": "多层残差与异构堆叠工程边界核对"
       },
       "title": "层与隐藏表示：hidden 如何沿残差流穿过每一层",
       "type": "concept",
@@ -13637,7 +13833,9 @@
         "放到-glm-双机34-层-kda-的状态有多大": "双状态规格显存核算与-glm-案例入口",
         "混合模型里的定长状态账34-层-kda-占多少显存与块号": "双状态规格显存核算与-glm-案例入口",
         "矩阵状态之外还有短卷积历史": "双状态规格显存核算与-glm-案例入口",
-        "状态怎么占到块号上": "双状态规格显存核算与-glm-案例入口"
+        "状态怎么占到块号上": "双状态规格显存核算与-glm-案例入口",
+        "常见误解": "算子分派与状态池工程边界核对",
+        "生产边界与防坑速查表": "算子分派与状态池工程边界核对"
       },
       "title": "线性注意力与门控增量法则：用定长矩阵状态替代逐词 KV 历史",
       "type": "concept",
@@ -13813,7 +14011,9 @@
         "每张卡存-19360-个词算出来的就是最终分数": "放到标准模型qwen3-8b-的末层归一化词表切分与出口流转",
         "all-gather-把-8-段拼回-154880-个分数": "放到标准模型qwen3-8b-的末层归一化词表切分与出口流转",
         "为什么这一步算得少读得多": "放到标准模型qwen3-8b-的末层归一化词表切分与出口流转",
-        "mtp-用的是同一张-lm_head": "出口通信变体与架构扩展边界"
+        "mtp-用的是同一张-lm_head": "出口通信变体与架构扩展边界",
+        "常见误解": "词表投影调用契约与工程边界核对",
+        "生产边界与防坑速查表": "词表投影调用契约与工程边界核对"
       },
       "title": "lm_head：把最后的隐藏向量变成每个 token 的分数",
       "type": "concept",
@@ -13928,6 +14128,8 @@
     {
       "id": "lmcache",
       "legacyAnchors": {
+        "常见误解": "重试和下一轮对话能找回同一段历史吗",
+        "生产边界与防坑速查表": "检查插件入口和缓存命中范围",
         "放到-glm-双机没开而且照钉住的源码推演开不起来": "混合缓存组与-supportshma-约束",
         "复杂异构实战对照glm-双机为何未启用且源码路径受阻": "混合缓存组与-supportshma-约束",
         "混合缓存组与-supportshma-约束五组状态接入边界推演": "混合缓存组与-supportshma-约束"
@@ -14193,12 +14395,16 @@
       "legacyAnchors": {
         "本部署有没有开": "低秩适配怎样改变量化专家的通信路径",
         "复杂异构实战对照glm-双机-ep16-与量化下的-lora-边界": "低秩适配怎样改变量化专家的通信路径",
-        "一台服务怎么同时挂多个适配器": "同一批里怎样混跑多租户：槽号表、Punica 与昇腾三条快慢路"
+        "一台服务怎么同时挂多个适配器": "同一批里怎样混跑多租户：槽号表、Punica 与昇腾三条快慢路",
+        "显存槽位与冷启动账本为什么没挂适配器也会预占显存": "显存槽位与冷启动预扣为什么没挂适配器也会预占显存",
+        "多模态自动选配与常见误解": "多模态请求的适配器自动选配",
+        "常见误解": "多租户配置与执行边界核对",
+        "生产边界与防坑速查表": "多租户配置与执行边界核对"
       },
       "title": "LoRA：低秩更新与多适配器推理",
       "type": "feature",
       "origin": "gap",
-      "summary": "LoRA 冻结一份共享基座权重，只为每个业务在旁路挂上两个极窄的低秩小矩阵 A 和 B；本页从手算一个输出数出发，讲清一台昇腾服务如何用槽号表与 Punica 算子在同批内混跑几十个适配器、冷启动为何按名额和最大秩预扣显存，以及图捕获与 MoE 专家并行下的硬边界。",
+      "summary": "多个业务可以共用一份模型权重。每个业务只在选中的线性层各加一对小矩阵，切换业务时换用对应的矩阵即可。",
       "aliases": [
         "LoRA",
         "LoRA 适配器",
@@ -14313,9 +14519,13 @@
     {
       "id": "low-precision-formats",
       "legacyAnchors": {
-        "怎么开": "开箱部署配方报错拦截与开销取舍",
-        "会报什么错": "开箱部署配方报错拦截与开销取舍",
-        "开销和什么时候别开": "开箱部署配方报错拦截与开销取舍"
+        "怎么开": "检查点加载选路与报错边界",
+        "会报什么错": "检查点加载选路与报错边界",
+        "开销和什么时候别开": "检查点加载选路与报错边界",
+        "开箱部署配方报错拦截与开销取舍": "检查点加载选路与报错边界",
+        "生产边界与防坑速查表": "检查点加载选路与报错边界",
+        "常见误解": "昇腾-910b910c-只能跑-fp8-推理吗",
+        "真正节省多少缩放系数也要算进字节账": "真正节省多少缩放系数也要计入有效字节"
       },
       "title": "BF16、INT8、FP8 与 FP4：位数一样，数值为什么不一样",
       "type": "concept",
@@ -14378,7 +14588,7 @@
         "vllm-ascend@c09d3e20:docs/source/user_guide/feature_guide/quantization.md#L75-L123",
         "vllm-ascend@c09d3e20:docs/source/getting_started/quick_start/online/qwen3-0.6b-310p.inc.md#L1-L16",
         "vllm-ascend@c09d3e20:vllm_ascend/quantization/configs/fp8_config.py#L26-L111",
-        "vllm-ascend@c09d3e20:vllm_ascend/quantization/methods/w8a8/fp8_block.py#L124-L297",
+        "vllm-ascend@c09d3e20:vllm_ascend/quantization/methods/w8a8/fp8_block.py#L17-L297",
         "vllm-ascend@c09d3e20:vllm_ascend/platform.py#L341-L349",
         "vllm-ascend@c09d3e20:vllm_ascend/device/hardware_profile.py#L281-L340",
         "vllm-ascend@c09d3e20:vllm_ascend/quantization/methods/w8a8/w8a8_mxfp8.py#L54-L91",
@@ -14417,7 +14627,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-07",
+      "updated": "2026-12-12",
       "file": "concepts/low-precision-formats.md",
       "backlinks": [
         {
@@ -14461,7 +14671,10 @@
         "双机前提与-w8a8哪些矩阵是-8-位": "权重要占多少字节设备显存和主机内存怎么分开记",
         "按层混合精度哪些矩阵是-w8a8-8-位": "权重要占多少字节设备显存和主机内存怎么分开记",
         "gate-与-up-扩宽down-再缩回去": "moe嵌入和残差混合也按同一规则算吗",
-        "一步有多少行权重被复用几次": "同一片权重为什么能处理多行输入"
+        "一步有多少行权重被复用几次": "同一片权重为什么能处理多行输入",
+        "参数量计算量容量访存量四笔不同的账": "参数量计算量容量访存量四个不同的度量",
+        "常见误解": "权重布局转换与并行量化边界核对",
+        "生产边界与防坑速查表": "权重布局转换与并行量化边界核对"
       },
       "title": "矩阵乘与权重：从输入向量到输出表示",
       "type": "concept",
@@ -14697,6 +14910,15 @@
     },
     {
       "id": "memory-hierarchy-and-data-movement",
+      "legacyAnchors": {
+        "链路-b单步前向计算hbm-gm--l2--mte2--l1ub--cubevector--fixpipe--hbm": "链路-b单步前向计算从-hbm-搬入矩阵结果经-fixpipe向量结果经-mte3-写回",
+        "存储层级常见误解对照": "存储链路约束与排障核对",
+        "常见误解": "存储链路约束与排障核对",
+        "生产边界与防坑速查表": "存储链路约束与排障核对",
+        "3-片上共享-l2-cache跨核共享的硬件透明缓冲": "3-片上共享-l2-cache-vs-4-核内-scratchpad-sram",
+        "4-核内-scratchpad-sram为什么加速卡不用硬件-cache而要软件显式搬运": "3-片上共享-l2-cache-vs-4-核内-scratchpad-sram",
+        "链路-a冷启动权重加载nvme-ssd--page-cache-dram--pcie-dma-h2d主机拷入设备--npu-hbm": "链路-a冷启动权重加载nvme-ssd--page-cache-dram--pcie-dma-h2d--npu-hbm"
+      },
       "title": "存储层级与数据搬运：从 SSD、DRAM、HBM 到 L2 与片上 SRAM",
       "type": "concept",
       "origin": "direct",
@@ -14744,6 +14966,7 @@
         "https://public-download.obs.cn-east-2.myhuaweicloud.com/ascend/%E6%98%87%E8%85%BE950%20NPU%E6%9E%B6%E6%9E%84%E7%99%BD%E7%9A%AE%E4%B9%A6.pdf",
         "https://www.hiascend.com/doc_center/source/zh/canncommercial/80RC2/developmentguide/opdevg/Ascendcopdevg/atlas_ascendc_10_0008.html",
         "https://developer.nvidia.com/blog/nvidia-hopper-architecture-in-depth/",
+        "vllm-ascend@c09d3e20:vllm_ascend/ops/triton/triton_utils.py#L13-L24",
         "vllm-ascend@c09d3e20:vllm_ascend/platform.py#L146-L150",
         "vllm-ascend@c09d3e20:vllm_ascend/worker/worker.py#L567-L598",
         "vllm-ascend@8b228fa5:vllm_ascend/platform.py#L162-L166",
@@ -14774,7 +14997,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-03",
+      "updated": "2026-12-12",
       "file": "concepts/memory-hierarchy-and-data-movement.md",
       "backlinks": [
         {
@@ -14800,7 +15023,7 @@
         {
           "from": "device-memory",
           "kind": "enables",
-          "note": "先理解主机 DDR DRAM、PCIe DMA 锁页搬运与 3D 堆叠 HBM 的物理介质与带宽差距，再核对主机与设备两本内存账"
+          "note": "先理解主机 DDR DRAM、PCIe DMA 锁页搬运与 3D 堆叠 HBM 的物理介质与带宽差距，再核对主机与设备两侧内存空间"
         },
         {
           "from": "host-memory-and-hugepages",
@@ -14826,9 +15049,11 @@
         "一个-token-怎样走过一层稀疏-mla": "稀疏选择与零维-nope-变体案例入口",
         "glm-的这一配置不保存-rope-段": "稀疏选择与零维-nope-变体案例入口",
         "稀疏选择是压缩之上的另一层机制": "稀疏选择与零维-nope-变体案例入口",
-        "怎么开": "常用部署配方复制即跑"
+        "怎么开": "常用部署配方复制即跑",
+        "常见误解": "融合算子回退与配置约束核对",
+        "生产边界与防坑速查表": "融合算子回退与配置约束核对"
       },
-      "title": "MLA：历史压成一条潜向量，用时再展开",
+      "title": "MLA：多个注意力头怎样共用一条压缩后的历史向量",
       "type": "concept",
       "origin": "gap",
       "summary": "MLA（Multi-head Latent Attention，多头潜在注意力）把每个位置的多头 K、V 压成一条共享低秩潜向量存入 KV cache，解码时通过矩阵吸收与解耦 RoPE 避免逐位置展开，并在昇腾 NPU 上结合 MLAPO 融合前处理与分形 NZ 优化访存。",
@@ -14999,7 +15224,9 @@
         "到-glm-双机r1-的一个-token-怎样走过这三件东西": "边界与架构变体限幅-swiglu多流残差-mhc-与稀疏专家",
         "复杂异构实战对照glm-双机-mhc-四流残差与限幅-swiglu": "边界与架构变体限幅-swiglu多流残差-mhc-与稀疏专家",
         "多流残差扩展mhc-四流混合与限幅-swiglu": "边界与架构变体限幅-swiglu多流残差-mhc-与稀疏专家",
-        "哪几层和一般走法不一样": "边界与架构变体限幅-swiglu多流残差-mhc-与稀疏专家"
+        "哪几层和一般走法不一样": "边界与架构变体限幅-swiglu多流残差-mhc-与稀疏专家",
+        "常见误解": "算子融合注册与并行切分边界核对",
+        "生产边界与防坑速查表": "算子融合注册与并行切分边界核对"
       },
       "title": "MLP、residual 与 RMSNorm：一个子层怎样更新 hidden",
       "type": "concept",
@@ -15232,7 +15459,9 @@
       "id": "model-runner-v2",
       "legacyAnchors": {
         "v0300-按需开启-vs-main-彻底统一": "四版本演进从-v0300-可选v0320rc-默认到-v0340-彻底统一",
-        "怎么开与如何核验": "启动配方与日志核验"
+        "怎么开与如何核验": "启动配方与日志核验",
+        "常见误解": "特性门控旧变量冲突与跨版升级核对",
+        "生产边界与防坑速查表": "特性门控旧变量冲突与跨版升级核对"
       },
       "title": "Model Runner V2：常驻设备缓冲、异步调度与从可选到统一的执行引擎演进",
       "type": "concept",
@@ -15282,7 +15511,9 @@
         "vllm-ascend@4fdaeb39:vllm_ascend/worker/v2/pcp_manager.py#L76-L235",
         "vllm-ascend@4fdaeb39:vllm_ascend/platform.py#L112-L120",
         "vllm-ascend@d9945916:vllm_ascend/worker/worker.py#L706-L725",
-        "vllm@65ada0c4:vllm/v1/worker/gpu/input_batch.py#L23-L55"
+        "vllm@65ada0c4:vllm/v1/worker/gpu/input_batch.py#L23-L55",
+        "vllm@62d4bc3c:vllm/platforms/interface.py#L1476-L1498",
+        "vllm@65ada0c4:vllm/platforms/interface.py#L1667-L1688"
       ],
       "verified": [
         "releases/v0.30.0",
@@ -15367,12 +15598,14 @@
         "复杂异构实战对照": "偏置路由分组选择与共享专家变体",
         "复杂异构实战对照同样选-8-个专家谁决定最后的权重": "偏置路由分组选择与共享专家变体",
         "偏置路由与双支-moe同样选-8-个专家谁决定最后的权重": "偏置路由分组选择与共享专家变体",
-        "共享专家按-tp8-切走融合算子": "偏置路由分组选择与共享专家变体"
+        "共享专家按-tp8-切走融合算子": "偏置路由分组选择与共享专家变体",
+        "常见误解": "路由器校验与模块化交接边界核对",
+        "生产边界与防坑速查表": "路由器校验与模块化交接边界核对"
       },
       "title": "MoE：一层里放很多专家，每个 token 只用几个",
       "type": "concept",
       "origin": "gap",
-      "summary": "MoE 把前馈层换成一池专家，router 为每个 token 选 k 个加权求和，总参数随专家数增长而单 token 计算只随 k 增长。本页以 v0.30.0 主基线标尺 Qwen3-30B-A3B（128 选 8、Softmax 重归一、零共享专家）为主线讲清机制、批内负载不均、模块化算子交接与双支偏置变体边界。",
+      "summary": "混合专家模型（MoE）把一层里的前馈计算分给多个专家。以 Qwen3-30B-A3B 为例，路由器为每个词元给 128 个候选专家打分，只运行选中的 8 个，再按权重合并结果。增加候选数会增加参数和打分开销。",
       "aliases": [
         "MoE",
         "混合专家",
@@ -15510,6 +15743,11 @@
     },
     {
       "id": "moe-comm-dispatch",
+      "legacyAnchors": {
+        "一笔直觉账为什么小批选-mc2大批切-alltoall": "批量怎样影响通信等待",
+        "常见误解": "怎样判断一层实际走了哪条路径",
+        "生产边界与防坑速查表": "通信路径与缓冲区如何匹配"
+      },
       "title": "MoE 通信调度状态机与运行期权重重切分：AllGather / MC2 / Fused MC2 / MegaMoe / AllToAll 与 WeightSwitchMixin",
       "type": "concept",
       "origin": "direct",
@@ -15648,9 +15886,11 @@
     {
       "id": "mooncake-connector",
       "legacyAnchors": {
-        "复杂异构实战对照glm-双机为何未启用与静态换算": "生产边界与防坑速查表",
-        "放到-glm-双机这套部署没有开-mooncake-连接器": "生产边界与防坑速查表",
-        "五组混合缓存的地址换算与-1p1d-搬运量推演": "生产边界与防坑速查表",
+        "复杂异构实战对照glm-双机为何未启用与静态换算": "怎样排查跨实例交接失败",
+        "放到-glm-双机这套部署没有开-mooncake-连接器": "怎样排查跨实例交接失败",
+        "五组混合缓存的地址换算与-1p1d-搬运量推演": "怎样排查跨实例交接失败",
+        "常见误解": "一次交接什么时候才算完成",
+        "生产边界与防坑速查表": "怎样排查跨实例交接失败",
         "怎么开与核验要点": "开箱启动配方单机-1p1d-示例"
       },
       "title": "Mooncake 连接器：先对好块号，再按层搬历史状态",
@@ -15801,7 +16041,8 @@
         "msprobe-与-runtime-guardbatch_invariant-怎么分工": "动手采集前先分层runtime-guard批不变模式与-msprobe-怎么配合",
         "eager-与图模式acl-graph的接入边界以及由粗到细四步法": "逐算子模式与图模式如何接入以及由粗到细四步定位法",
         "四类高频首分歧算子的排查指纹": "抓到首分歧算子后四类高频底层指纹",
-        "常见误解": "生产边界与防坑速查表",
+        "常见误解": "图转储扩展过滤配置与批不变对照边界",
+        "生产边界与防坑速查表": "图转储扩展过滤配置与批不变对照边界",
         "怎么开与标准采集命令": "开箱采集与可视化比对配方",
         "会报什么错": "典型报错速查"
       },
@@ -15861,7 +16102,7 @@
         {
           "to": "inference-correctness-troubleshooting",
           "kind": "builds-on",
-          "note": "先按该页排除聊天模板、分词与采样差异并锁定同输入首分歧，再进本页做逐层张量对账"
+          "note": "先按该页排除聊天模板、分词与采样差异并锁定同输入首分歧，再进本页做逐层张量核对"
         },
         {
           "to": "batch-invariance",
@@ -15903,10 +16144,14 @@
     },
     {
       "id": "multimodal-encoder-cache",
+      "legacyAnchors": {
+        "常见误解": "缓存与视觉图配置边界核对",
+        "生产边界与防坑速查表": "缓存与视觉图配置边界核对"
+      },
       "title": "多模态视觉编码与特征缓存：ViT 分块图捕获与 EncoderCacheManager",
       "type": "feature",
       "origin": "direct",
-      "summary": "深入多模态请求的视觉词元膨胀账单、EncoderCacheManager 在多轮变前缀对话与抢占驱逐重算中如何独立于文本 Prefix Caching 复用视觉编码特征（含 MRV2 下 Score 两级缓存接线边界）、ViT 预算打包与昇腾 EncoderAclGraphManager 图捕获回放，以及 msmodelslim / msprobe 在多模态新模型上线中的分工。",
+      "summary": "深入多模态请求的视觉词元膨胀开销、EncoderCacheManager 在多轮变前缀对话与抢占驱逐重算中如何独立于文本 Prefix Caching 复用视觉编码特征（含 MRV2 下 Score 两级缓存接线边界）、ViT 预算打包与昇腾 EncoderAclGraphManager 图捕获回放，以及 msmodelslim / msprobe 在多模态新模型上线中的分工。",
       "aliases": [
         "EncoderAclGraphManager",
         "EncoderCudaGraphManager",
@@ -16005,6 +16250,10 @@
     },
     {
       "id": "multimodal-inference",
+      "legacyAnchors": {
+        "常见误解": "多模态预处理与编码缓存核对",
+        "生产边界与防坑速查表": "多模态预处理与编码缓存核对"
+      },
       "title": "多模态推理与视觉编码基础：Patch 展开、M-RoPE、ViT 数据并行与两级编码缓存",
       "type": "concept",
       "origin": "direct",
@@ -16282,13 +16531,16 @@
     {
       "id": "netloader-guide",
       "legacyAnchors": {
+        "一份权重怎样从热卡走到新卡握手搬运与-10-字节小账": "新卡怎样接收这-10-字节的权重",
+        "量化权重为什么绕不开布局转换三条缓存路径与代价账": "三种缓存方式在哪里转换量化布局",
+        "生产边界与防坑速查表": "如何定位分片配对和传输故障",
         "glm-双机这套部署会走-netloader-吗": "主模型和草稿通道怎样匹配分片",
         "复杂异构与多机边界对照ep16-异构分片与-mtp-草稿通道限制": "主模型和草稿通道怎样匹配分片"
       },
       "title": "Netloader Guide：新实例怎样从已有 NPU 接过权重",
       "type": "feature",
       "origin": "gap",
-      "summary": "当流量洪峰触发弹性扩容、几十个新 NPU 实例同时去共享存储拉取 60–600 GiB 权重时，存储带宽会被瞬间打满。本页讲清 NetLoader 如何让新实例直接从热实例的 NPU 显存点对点接过同分片权重、握手与 10 字节搬运账、量化布局三条缓存路径、主模型与草稿通道边界，以及与 RFork 的分工选型。",
+      "summary": "当流量洪峰触发弹性扩容、几十个新 NPU 实例同时去共享存储拉取 60–600 GiB 权重时，存储带宽会被瞬间打满。本页讲清 NetLoader 如何让新实例直接从热实例的 NPU 显存点对点接过同分片权重、握手与 10 字节传输示例、量化布局三条缓存路径、主模型与草稿通道边界，以及与 RFork 的分工选型。",
       "aliases": [
         "NetLoader",
         "Netloader Guide",
@@ -16408,7 +16660,9 @@
       "id": "npu-model-runner",
       "legacyAnchors": {
         "放到-glm-双机16-个-runnerr1-的两步各做了什么": "投机验证怎样在两次调用间交接",
-        "怎么开与开销边界": "常用启动配方与切换对照复制即跑"
+        "怎么开与开销边界": "常用启动配方与切换对照复制即跑",
+        "常见误解": "采样阈值步内同步与双调用状态边界",
+        "生产边界与防坑速查表": "采样阈值步内同步与双调用状态边界"
       },
       "title": "NPUModelRunner：每张卡上把一步计划跑成 token 的执行者",
       "type": "concept",
@@ -16461,7 +16715,9 @@
         "vllm-ascend@8b228fa5:vllm_ascend/mrv2_utils.py#L99-L149",
         "vllm-ascend@4fdaeb39:vllm_ascend/worker/worker.py#L682-L700",
         "vllm-ascend@4fdaeb39:vllm_ascend/worker/v2/model_runner.py#L785-L820",
-        "vllm-ascend@d9945916:vllm_ascend/worker/v2/model_runner.py#L850-L885"
+        "vllm-ascend@d9945916:vllm_ascend/worker/v2/model_runner.py#L850-L885",
+        "vllm@62d4bc3c:vllm/platforms/interface.py#L1476-L1498",
+        "vllm@65ada0c4:vllm/platforms/interface.py#L1667-L1688"
       ],
       "verified": [
         "releases/v0.30.0",
@@ -16489,7 +16745,7 @@
         {
           "to": "prepare-inputs-flow",
           "kind": "builds-on",
-          "note": "对账之后怎样拼出 token id、位置、槽位和选行，逐行算法在那一页"
+          "note": "状态核对之后怎样拼出 token id、位置、槽位和选行，逐行算法在那一页"
         },
         {
           "to": "sampling",
@@ -16499,7 +16755,7 @@
         {
           "to": "async-scheduling",
           "kind": "builds-on",
-          "note": "异步调度让下一轮前向与本轮采样回拷重叠，也要求 runner 在前向后补记乐观账本"
+          "note": "异步调度让下一轮前向与本轮采样回拷重叠，也要求 runner 在前向后补记乐观进度记录"
         }
       ],
       "related": [],
@@ -16611,12 +16867,14 @@
       "id": "npu-platform",
       "legacyAnchors": {
         "落到-glm-双机这一层交出的名字和数": "不同芯片与特殊模型怎么走分叉",
-        "混合状态怎样改变块长与注意力选择": "不同芯片与特殊模型怎么走分叉"
+        "混合状态怎样改变块长与注意力选择": "不同芯片与特殊模型怎么走分叉",
+        "常见误解": "启动参数拦截与静默改写核对",
+        "生产边界与防坑速查表": "启动参数拦截与静默改写核对"
       },
       "title": "NPUPlatform：配置校验与设备实现选择",
       "type": "feature",
       "origin": "gap",
-      "summary": "昇腾插件交给 vLLM 的平台实现。启动时它按硬件能力档案拦截不兼容参数、就地改写昇腾默认值，并在建层时答出单卡执行器、注意力后端与图编译类名；也是“未传参数时为何默认回落 2048 预算”的唯一推导处。",
+      "summary": "NPUPlatform 是昇腾插件提供给 vLLM 的平台实现。它在启动时检查参数、补齐默认值，并根据硬件能力选择执行器、注意力后端和编译器。",
       "aliases": [
         "NPUPlatform",
         "platform.py",
@@ -16697,7 +16955,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-03",
+      "updated": "2026-12-12",
       "file": "concepts/npu-platform.md",
       "backlinks": [
         {
@@ -16732,7 +16990,10 @@
       "legacyAnchors": {
         "①-构造函数-__init__进程内打补丁注算子与卡型门禁": "拆解-v0300-冷启动六步权重分形转换与-7-类预热",
         "②-init_device逻辑卡号偏移建组前快照与-npumodelrunner": "拆解-v0300-冷启动六步权重分形转换与-7-类预热",
-        "③-load_model分片读盘nd--nz-分形后处理与读取量算账": "③-权重分形后处理与读取量算账",
+        "③-load_model分片读盘nd--nz-分形后处理与读取量算账": "③-权重分形转换与读盘量",
+        "③-权重分形后处理与读取量算账": "③-权重分形转换与读盘量",
+        "常见误解": "为什么两张卡最终使用相同的块数",
+        "生产边界与防坑速查表": "按冷启动阶段定位故障",
         "④-determine_available_memory-与-enginecore-全局最小块对齐": "拆解-v0300-冷启动六步权重分形转换与-7-类预热",
         "⑤-initialize_from_config一次切出物理缓存池清零元数据置池外": "拆解-v0300-冷启动六步权重分形转换与-7-类预热",
         "⑥-compile_or_warm_up_model7-类预热机制与-aclgraph-录图收尾": "⑥-7-类预热机制与-acl-graph-录图收尾",
@@ -16958,9 +17219,13 @@
         "放到-glm-双机mtp-验证那一步用上了哪些": "视觉编码器也能编译吗？",
         "复杂异构实战对照glm-双机-mtp-验证中的融合与边界": "视觉编码器也能编译吗？",
         "捕获档编译区间与融合命中怎样分别核对": "视觉编码器也能编译吗？",
-        "为什么值得合中间张量也要写出再读回": "为什么值得合：910B3 真机实证与中间张量显存账",
+        "为什么值得合中间张量也要写出再读回": "为什么值得合910b3-真机实证与中间张量访存开销",
+        "为什么值得合910b3-真机实证与中间张量显存账": "为什么值得合910b3-真机实证与中间张量访存开销",
         "两条编译路径规则只注册一次应用的人不一样": "两条编译路径与四道门控：为什么默认开着却没生效？",
-        "static-kernel-与-super-kernel为选定形状提前编译": "static kernel 与 super kernel：固定形状预编译、黑名单与冷启动账"
+        "static-kernel-与-super-kernel为选定形状提前编译": "static-kernel-与-super-kernel固定形状预编译黑名单与冷启动开销",
+        "static-kernel-与-super-kernel固定形状预编译黑名单与冷启动账": "static-kernel-与-super-kernel固定形状预编译黑名单与冷启动开销",
+        "常见误解": "门控静默清零冷启动编译与报错排查",
+        "生产边界与防坑速查表": "门控静默清零冷启动编译与报错排查"
       },
       "title": "编译图融合：把相邻两步合成一个算子，再分档复用执行",
       "type": "feature",
@@ -17114,6 +17379,12 @@
     },
     {
       "id": "one-request",
+      "legacyAnchors": {
+        "一次前向的通信账": "一次前向的通信明细",
+        "三步的账": "三步进度与产出明细",
+        "常见误解": "双机-16-卡线上运行边界核对",
+        "生产边界与防坑速查表": "双机-16-卡线上运行边界核对"
+      },
       "title": "一条请求：在官方双机部署上从提示词走到回答结束",
       "type": "concept",
       "origin": "gap",
@@ -17179,7 +17450,7 @@
         {
           "to": "request-journey",
           "kind": "builds-on",
-          "note": "先在单卡在线旅程里建立五站流程与 TTFB/TTFT/TTFC/TTFA 指标口径，再看双机 16 卡 GLM-5.3-Flash 异构全案的七站逐卡账"
+          "note": "先在单卡在线旅程里建立五站流程与 TTFB/TTFT/TTFC/TTFA 指标口径，再看双机 16 卡 GLM-5.3-Flash 异构全案的七站逐卡明细"
         },
         {
           "to": "glm-5-3-flash",
@@ -17189,7 +17460,7 @@
         {
           "to": "glm-5-3-flash-two-node",
           "kind": "builds-on",
-          "note": "沿用官方双机 16 卡（TP8/DP2/EP16）部署前提、权重子账与 3,855/3,908 块池预算"
+          "note": "沿用官方双机 16 卡（TP8/DP2/EP16）部署前提、权重分项与 3,855/3,908 块池预算"
         },
         {
           "to": "vllm-scheduler",
@@ -17267,8 +17538,10 @@
     {
       "id": "op-to-ai-core",
       "legacyAnchors": {
-        "复杂异构实战对照glm-双机的-rmsnorm-与算子执行链路": "残差在哪里相加，决定能否用融合归一化",
-        "glm-实际从哪里调用-rmsnorm": "残差在哪里相加，决定能否用融合归一化"
+        "复杂异构实战对照glm-双机的-rmsnorm-与算子执行链路": "残差在哪里相加决定能否用融合归一化",
+        "glm-实际从哪里调用-rmsnorm": "残差在哪里相加决定能否用融合归一化",
+        "常见误解": "残差在哪里相加决定能否用融合归一化",
+        "生产边界与防坑速查表": "融合扩展与-host-tiling-排障核对"
       },
       "title": "从算子到 AI Core：分工、融合与分块",
       "type": "concept",
@@ -17365,7 +17638,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-02",
+      "updated": "2026-12-12",
       "file": "concepts/op-to-ai-core.md",
       "backlinks": [
         {
@@ -17395,7 +17668,11 @@
       "legacyAnchors": {
         "在-glm-双机上一个-token-沿一层走过哪些算子": "标准模型与量化-moe-各自落到哪些算子",
         "同一层为何能走不同的算子分派": "标准模型与量化-moe-各自落到哪些算子",
-        "特殊的几类层各自落到哪个算子": "标准模型与量化-moe-各自落到哪些算子"
+        "特殊的几类层各自落到哪个算子": "标准模型与量化-moe-各自落到哪些算子",
+        "常见误解": "换了-python-类就一定经过同一种前向分派吗",
+        "生产边界与防坑速查表": "分派配置与扩展加载排障核对",
+        "量化矩阵乘w8a8": "标准模型与量化-moe-各自落到哪些算子",
+        "注意力与-moe-分发合并": "标准模型与量化-moe-各自落到哪些算子"
       },
       "title": "算子与 kernel：从数学语义到设备实现",
       "type": "feature",
@@ -17506,7 +17783,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-02",
+      "updated": "2026-12-12",
       "file": "concepts/ops-and-kernels.md",
       "backlinks": [
         {
@@ -17554,12 +17831,23 @@
     {
       "id": "paged-attention",
       "legacyAnchors": {
-        "怎么配与核心报错": "常用部署配方复制即跑"
+        "怎么配与核心报错": "上机部署与排错核对",
+        "为什么连续预留-kv-cache-会提前卡死并发": "显存明明还空着为什么放不下新请求",
+        "定长物理块池怎么运转借块共享与归还": "物理块池怎么借怎么共享怎么归还",
+        "一块到底占多少显存qwen3-8b-与-qwen3-30b-a3b-算账": "一块到底占多大空间qwen3-8b-与-qwen3-30b-a3b-实算",
+        "ascend-910b3-真机切池实测对照": "ascend-910b3-真机切池实测",
+        "昇腾-v0300-的块长对齐为什么默认-128何时变成-512": "昇腾上为什么默认-128-个词一块何时变成-512",
+        "常用部署配方复制即跑": "上机部署与排错核对",
+        "常用部署命令复制即跑": "上机部署与排错核对",
+        "配方一单卡标准-bf16-部署省略---block-size平台自动锁-128": "单卡标准-bf16-部署省略---block-size平台自动对齐-128",
+        "配方二4-卡-moe-混部自动对齐-128-块长每卡单块缩至-3-mib": "4-卡-moe-部署自动对齐-128-块长每卡单块缩至-3-mib",
+        "常见误解": "上机部署与排错核对",
+        "生产边界与防坑速查表": "上机部署与排错核对"
       },
-      "title": "PagedAttention：把 KV 显存切成等长物理块，告别碎片与重复拷贝",
+      "title": "PagedAttention：把 KV 显存切成等长物理块",
       "type": "concept",
       "origin": "direct",
-      "summary": "把 KV cache 显存池切成固定长度（昇腾默认 128 token）的等长物理块按需借还，通过块表把连续逻辑位置映射到离散物理块（与操作系统虚拟内存分页同理），彻底消灭外部显存碎片、支持相同前缀零拷贝共享，并将单序列内部预留浪费严格收敛到最后一块以内。",
+      "summary": "vLLM 把 KV 缓存池划成等长的物理块，昇腾默认块长 block_size 为 128 个 token。请求按需借还，注意力算子查块表就能跨块读取。这样能消除块间外部碎片，让相同前缀共享完整块，每条请求只在尾块留下未用空间。",
       "aliases": [
         "PagedAttention",
         "Paged Attention",
@@ -17576,6 +17864,7 @@
         "KVCacheBlock",
         "free_block_queue",
         "page_size_bytes",
+        "KV block size",
         "--block-size"
       ],
       "chapters": [
@@ -17634,7 +17923,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-07",
+      "updated": "2026-12-11",
       "file": "concepts/paged-attention.md",
       "backlinks": [
         {
@@ -17702,13 +17991,15 @@
     {
       "id": "pd-disaggregation",
       "legacyAnchors": {
-        "放到-glm-双机拆开会怎样": "生产边界与防坑速查表",
-        "钉住版本里长提示词交接时-full-组会少传块": "生产边界与防坑速查表",
-        "把这两台机器拆成一-p-一-d": "生产边界与防坑速查表",
-        "五组混合状态交接与双机-1p1d-拆分推演": "生产边界与防坑速查表",
-        "旧版-v1-连接器对混合-full-组的块数折算偏差": "生产边界与防坑速查表",
-        "双机硬拆-1p1dep16-退回-ep8-与失去-mc2": "生产边界与防坑速查表",
-        "glm-要一起交接哪些状态": "生产边界与防坑速查表"
+        "放到-glm-双机拆开会怎样": "拓扑配比连接器角色与端口边界核对",
+        "钉住版本里长提示词交接时-full-组会少传块": "拓扑配比连接器角色与端口边界核对",
+        "把这两台机器拆成一-p-一-d": "拓扑配比连接器角色与端口边界核对",
+        "五组混合状态交接与双机-1p1d-拆分推演": "拓扑配比连接器角色与端口边界核对",
+        "旧版-v1-连接器对混合-full-组的块数折算偏差": "拓扑配比连接器角色与端口边界核对",
+        "双机硬拆-1p1dep16-退回-ep8-与失去-mc2": "拓扑配比连接器角色与端口边界核对",
+        "glm-要一起交接哪些状态": "拓扑配比连接器角色与端口边界核对",
+        "常见误解": "拓扑配比连接器角色与端口边界核对",
+        "生产边界与防坑速查表": "拓扑配比连接器角色与端口边界核对"
       },
       "title": "PD 分离：prefill 与 decode 分给两组实例时怎样交接历史",
       "type": "feature",
@@ -17914,14 +18205,16 @@
     {
       "id": "pipeline-parallel",
       "legacyAnchors": {
-        "glm-双机为什么没用-pp": "生产边界与防坑速查表",
-        "异构混合模型边界glm-双机-pp1-取舍与四路残差段间交接": "生产边界与防坑速查表",
-        "变体glm-的-45-层分成-2-段": "生产边界与防坑速查表",
-        "主线为什么没开": "生产边界与防坑速查表",
-        "glm-的分界上交什么": "生产边界与防坑速查表",
-        "45-层异构切分与-mhc-32-kibtoken-段间交接推演": "生产边界与防坑速查表",
-        "23-与-22-层异构分段及-16-卡组数折算": "生产边界与防坑速查表",
-        "mhc-四路残差在段间分界交什么": "生产边界与防坑速查表"
+        "glm-双机为什么没用-pp": "分段前核对卡数和通信限制",
+        "异构混合模型边界glm-双机-pp1-取舍与四路残差段间交接": "分段前核对卡数和通信限制",
+        "变体glm-的-45-层分成-2-段": "分段前核对卡数和通信限制",
+        "主线为什么没开": "分段前核对卡数和通信限制",
+        "glm-的分界上交什么": "分段前核对卡数和通信限制",
+        "45-层异构切分与-mhc-32-kibtoken-段间交接推演": "分段前核对卡数和通信限制",
+        "23-与-22-层异构分段及-16-卡组数折算": "分段前核对卡数和通信限制",
+        "mhc-四路残差在段间分界交什么": "分段前核对卡数和通信限制",
+        "常见误解": "两段流水线如何同时工作",
+        "生产边界与防坑速查表": "分段前核对卡数和通信限制"
       },
       "title": "流水线并行（PP）：层分段、状态交接与气泡",
       "type": "feature",
@@ -18140,7 +18433,9 @@
         "模型入口从架构名找到昇腾的-glm-实现": "模型入口只登记花名册此时既不建层也不读权重",
         "五个入口分别登记了什么": "三组六个入口分别接管了什么",
         "历史镜像的五个入口分别登记了什么": "三组六个入口分别接管了什么",
-        "这张清单在本部署被读了-19-遍": "为什么每张卡的进程都要重跑一遍清单"
+        "这张清单在本部署被读了-19-遍": "为什么每张卡的进程都要重跑一遍清单",
+        "常见误解": "插件发现白名单与多进程加载排障核对",
+        "生产边界与防坑速查表": "插件发现白名单与多进程加载排障核对"
       },
       "title": "插件发现与模型注册：装上昇腾包后 vLLM 怎样自动接上硬件",
       "type": "feature",
@@ -18224,7 +18519,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-03",
+      "updated": "2026-12-12",
       "file": "concepts/platform-plugin-registration.md",
       "backlinks": [
         {
@@ -18276,10 +18571,14 @@
     },
     {
       "id": "pooling-and-non-ar",
-      "title": "Pooling 与非自回归推理：Embedding / Reranker / 生成式评分与 Whisper ASR",
+      "legacyAnchors": {
+        "常见误解": "池化评分与语音服务边界核对",
+        "生产边界与防坑速查表": "池化评分与语音服务边界核对"
+      },
+      "title": "生成、池化与语音转写分别走哪条计算路径",
       "type": "concept",
       "origin": "direct",
-      "summary": "本页拆解 --runner pooling（Embedding / Reranker / Reward）一次逻辑前向池化路径（含跨步分块支持边界）、双向与因果掩码硬件分岔、CLS / LAST / MEAN 池化头、生成式评分（/generative_scoring）概率比较，以及 Whisper Encoder-Decoder 与语音上传/实时转写入口。",
+      "summary": "同样是处理一段输入，有的任务要接着写，有的只要一个向量或分数。看输出怎样产生，就能判断模型是否需要一轮轮解码。",
       "aliases": [
         "Pooling",
         "pooling runner",
@@ -18467,12 +18766,17 @@
       "id": "prefill",
       "legacyAnchors": {
         "异构混合层与双机-mtp-对照kda--稀疏-mla--glm-全案": "同样-4-行输入为什么只取-1-行或取-4-行-logits",
-        "怎么开与请求参数边界": "常用部署配方与请求参数边界"
+        "怎么开与请求参数边界": "部署参数与请求边界核对",
+        "常用部署配方与请求参数边界": "部署参数与请求边界核对",
+        "生产边界与防坑速查表": "部署参数与请求边界核对",
+        "配方一单卡低-itl-分块混部压低单条长提示词步宽": "部署参数与请求边界核对",
+        "配方二4-卡-moe-标准混部保持默认分块与前缀缓存": "部署参数与请求边界核对",
+        "常见误解": "一步之内引擎怎样统一调度又分路执行"
       },
       "title": "Prefill 与 Decode：提示词怎样处理，回答怎样接着往下写",
       "type": "concept",
       "origin": "gap",
-      "summary": "Prefill 并行处理提示词中尚未计算的位置并写入 KV 历史（可单轮或跨多轮分块完成），完结当步仅切出最后一个位置的隐藏向量经 lm_head 选出第 1 个输出 token；随后 Decode 每轮送入新位置、复用全量历史逐词续写。两者共享同一套模型权重，但在算术强度、显存带宽压力与执行分支上截然相反。",
+      "summary": "模型读完提示词时，就能选出回答的第一个词。要选第二个词，才需要把第一个词送回模型。理解这次交接，就能算出生成一段回答需要多少步。",
       "aliases": [
         "Prefill",
         "Decode",
@@ -18574,7 +18878,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-07",
+      "updated": "2026-12-12",
       "file": "concepts/prefill.md",
       "backlinks": [
         {
@@ -18629,7 +18933,9 @@
       "legacyAnchors": {
         "glm-双机上它开着吗": "混合注意力模型的多缓存组边界",
         "异构混合模型边界kda-与稀疏-mla-多组对齐glm-双机对照": "混合注意力模型的多缓存组边界",
-        "五组混合缓存怎样找到共同恢复边界": "混合注意力模型的多缓存组边界"
+        "五组混合缓存怎样找到共同恢复边界": "混合注意力模型的多缓存组边界",
+        "常见误解": "块长覆写命中稀释与启动冲突核对",
+        "生产边界与防坑速查表": "块长覆写命中稀释与启动冲突核对"
       },
       "title": "Prefix caching：相同的开头只算一次，靠什么认",
       "type": "feature",
@@ -18731,7 +19037,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-06",
+      "updated": "2026-12-12",
       "file": "concepts/prefix-caching.md",
       "backlinks": [
         {
@@ -18830,7 +19136,9 @@
       "id": "prepare-inputs-flow",
       "legacyAnchors": {
         "放到-glm-双机r1-这一步每张卡拼出什么": "多缓存组异构模型的输入扩展",
-        "有多种缓存组时一步输入怎样配齐": "多缓存组异构模型的输入扩展"
+        "有多种缓存组时一步输入怎样配齐": "多缓存组异构模型的输入扩展",
+        "常见误解": "重排阈值补齐断言与拷贝边界排查",
+        "生产边界与防坑速查表": "重排阈值补齐断言与拷贝边界排查"
       },
       "title": "准备输入：把一步的请求计划拼成模型能吃的几张表",
       "type": "concept",
@@ -18944,7 +19252,7 @@
         {
           "from": "npu-model-runner",
           "kind": "enables",
-          "note": "对账之后怎样拼出 token id、位置、槽位和选行，逐行算法在那一页"
+          "note": "状态核对之后怎样拼出 token id、位置、槽位和选行，逐行算法在那一页"
         },
         {
           "from": "one-request",
@@ -19062,6 +19370,8 @@
     {
       "id": "quantization",
       "legacyAnchors": {
+        "常见误解": "从权重文件到运行时还要检查什么",
+        "生产边界与防坑速查表": "按硬件和量化格式定位加载失败",
         "量化是什么": "量化到底动了什么昇腾四族硬件选路全景",
         "为什么需要量化": "为什么需要量化显存带宽与真机提速真相",
         "怎么开": "昇腾量化上线命令配方与参数入口"
@@ -19069,7 +19379,7 @@
       "title": "W8A8 与 Ascend 量化：怎样压到 8 位、按层与硬件怎么选路",
       "type": "feature",
       "origin": "gap",
-      "summary": "拆解量化缩放、零点与 INT8 W8A8 四步矩阵乘原理，结合 vllm-ascend v0.30.0 下 Qwen3-8B/30B-A3B 算账与 910B3 真机微基准，讲清 ModelSlim 动态/静态/W8A8_MIX、原生分块 FP8 跨硬件选路与 EP MC2 通信量化。",
+      "summary": "W8A8 把矩阵乘的权重和激活压到 8 位。实际显存和速度还取决于哪些层参与量化、芯片支持哪些算子，以及运行时是否要还原成浮点数。",
       "aliases": [
         "量化",
         "Quantization",
@@ -19244,12 +19554,14 @@
       "id": "quantization-evaluation",
       "legacyAnchors": {
         "放到-glm-双机一次对照实验怎样进行": "五步落地对照验收流程",
-        "复杂异构实战对照glm-双机上的五步对照验收流程": "五步落地对照验收流程"
+        "复杂异构实战对照glm-双机上的五步对照验收流程": "五步落地对照验收流程",
+        "常见误解": "昇腾量化评测与压测口径核对",
+        "生产边界与防坑速查表": "昇腾量化评测与压测口径核对"
       },
       "title": "量化验收：怎样判断省了内存、保住质量、真正提速",
       "type": "concept",
       "origin": "direct",
-      "summary": "把量化验收拆成产物一致性、中间数值、任务质量、显存四笔账与达标吞吐；基于 v0.30.0 Qwen3 标尺与 910B3 微基准解释为什么文件变小不等于显存同比例下降、也不等于推理翻倍提速，并给出可复核的五步对照验收流程。",
+      "summary": "把量化验收拆成产物一致性、中间数值、任务质量、四项显存指标与达标吞吐；基于 v0.30.0 Qwen3 标尺与 910B3 微基准解释为什么文件变小不等于显存同比例下降、也不等于推理翻倍提速，并给出可复核的五步对照验收流程。",
       "aliases": [
         "量化验收",
         "量化评估",
@@ -19348,6 +19660,8 @@
     {
       "id": "quantization-methods",
       "legacyAnchors": {
+        "常见误解": "如何比较两个同为低位的模型包",
+        "生产边界与防坑速查表": "从文件格式查到实际算子",
         "从方法到-glm-双机中间还差哪些环节": "从方法到算子执行，中间还差哪些环节？",
         "复杂异构实战对照glm-双机-w8a8-包的落地边界": "从方法到算子执行，中间还差哪些环节？"
       },
@@ -19667,7 +19981,9 @@
       "id": "reading-vllm-ascend",
       "legacyAnchors": {
         "放到-glm-双机沿-r1-读一遍先碰到什么": "遇到异构模型与跨机请求时怎样定位代码",
-        "怎样沿跨机请求定位两个仓库的实际执行代码": "遇到异构模型与跨机请求时怎样定位代码"
+        "怎样沿跨机请求定位两个仓库的实际执行代码": "遇到异构模型与跨机请求时怎样定位代码",
+        "常见误解": "双仓读码与跨版排查核对",
+        "生产边界与防坑速查表": "双仓读码与跨版排查核对"
       },
       "title": "怎样读 vllm-ascend 源码：先抓请求主线，再带着问题追到实现",
       "type": "concept",
@@ -19753,7 +20069,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-02",
+      "updated": "2026-12-12",
       "file": "concepts/reading-vllm-ascend.md",
       "backlinks": [
         {
@@ -19766,6 +20082,8 @@
     {
       "id": "recompute-cpu-offload",
       "legacyAnchors": {
+        "常见误解": "抢占时能否保存整条请求",
+        "生产边界与防坑速查表": "怎样核对卸载连接器与主机容量",
         "放到-glm-双机主线不启用它": "混合状态与多缓存组边界",
         "复杂异构实战对照glm-双机为何未启用与预算对照": "混合状态与多缓存组边界",
         "1p1d-改造预算核算每卡-127-个主机块与混合状态边界": "混合状态与多缓存组边界",
@@ -19902,15 +20220,17 @@
     {
       "id": "recompute-scheduler",
       "legacyAnchors": {
+        "常见误解": "是续块失败还是传输失败",
+        "生产边界与防坑速查表": "哪个节点会启用重算调度器",
         "放到-glm-双机主线不启用它": "混合模型与-1p1d-部署边界",
         "复杂异构实战对照glm-双机与-1p1d-改造分析": "混合模型与-1p1d-部署边界",
         "混部与-1p1d-边界多状态组释放与-d-端重算分流": "混合模型与-1p1d-部署边界",
         "混部与-1p1d-对照多状态组释放ep8-约束与重算分流": "混合模型与-1p1d-部署边界"
       },
-      "title": "RecomputeScheduler：D 节点块不够时，被让出的请求退回 P 重算",
+      "title": "RecomputeScheduler：解码端显存不足时，请求会怎样继续",
       "type": "feature",
       "origin": "gap",
-      "summary": "RecomputeScheduler 是 PD 分离 D 节点专用的重算调度器：当 D 节点续借 KV 块失败需要抢占在跑请求时，优先交给卸载连接器暂存主机内存稍后免重算恢复；无法保存时发出 recomputed 空结束帧由代理重投 P 节点重做 Prefill（细粒度 TP 实际分片大于 1 时保存失败直接中止）。",
+      "summary": "正在续写的请求有时必须让出显存。能暂存历史，就可以稍后接着算。存不下来时，能否退回预填充端重算还取决于并行配置。",
       "aliases": [
         "RecomputeScheduler",
         "AsyncRecomputeScheduler",
@@ -20335,7 +20655,9 @@
         "同一条请求第-1-步和第-2-步走的分支不同": "同一请求在预填充和解码中怎样分流",
         "同一请求在预填充和投机验证中怎样分流": "同一请求在预填充和解码中怎样分流",
         "怎么开": "离线接口与三层超时配置",
-        "会报什么错": "异常签名与命令行定站"
+        "会报什么错": "异常签名与命令行定站",
+        "常见误解": "超时参数崩溃冒泡与线上排障边界",
+        "生产边界与防坑速查表": "超时参数崩溃冒泡与线上排障边界"
       },
       "title": "一条请求的代码路径：七站各在哪个进程、经过哪些函数",
       "type": "concept",
@@ -20445,7 +20767,7 @@
         {
           "to": "async-scheduling",
           "kind": "builds-on",
-          "note": "开启异步调度后，EngineCore 走带批次队列的重叠循环；占位 token 的记账规则在那一页"
+          "note": "开启异步调度后，EngineCore 走带批次队列的重叠循环；占位 token 的进度记录规则在那一页"
         }
       ],
       "related": [],
@@ -20502,6 +20824,11 @@
     },
     {
       "id": "request-journey",
+      "legacyAnchors": {
+        "落到-qwen3-8b一次真实对话的资源与时钟账": "落到-qwen3-8b一次真实对话的显存块与时钟明细",
+        "常见误解": "在线对话首响慢吐字卡顿与断连排查",
+        "生产边界与防坑速查表": "在线对话首响慢吐字卡顿与断连排查"
+      },
       "title": "敲下回车之后：一条真实聊天请求怎样穿过 API Server、并发排班与显存池流式回到屏幕",
       "type": "concept",
       "origin": "direct",
@@ -20532,6 +20859,8 @@
         "vllm@ced6857a:vllm/v1/metrics/loggers.py#L811-L905",
         "vllm@ced6857a:vllm/benchmarks/lib/endpoint_request_func.py#L525-L555",
         "vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L2227-L2270",
+        "vllm@ced6857a:vllm/v1/engine/async_llm.py#L787-L806",
+        "vllm@ced6857a:vllm/v1/metrics/stats.py#L430-L540",
         "vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L2227-L2270",
         "vllm@5df63a72:vllm/v1/metrics/loggers.py#L930-L995",
         "vllm-ascend@8b228fa5:vllm_ascend/worker/v2/model_runner.py#L706-L750",
@@ -20596,7 +20925,7 @@
         {
           "from": "one-request",
           "kind": "enables",
-          "note": "先在单卡在线旅程里建立五站流程与 TTFB/TTFT/TTFC/TTFA 指标口径，再看双机 16 卡 GLM-5.3-Flash 异构全案的七站逐卡账"
+          "note": "先在单卡在线旅程里建立五站流程与 TTFB/TTFT/TTFC/TTFA 指标口径，再看双机 16 卡 GLM-5.3-Flash 异构全案的七站逐卡明细"
         },
         {
           "from": "roofline-and-metrics",
@@ -20614,7 +20943,10 @@
       "id": "request-overview",
       "legacyAnchors": {
         "接下来怎么读按目录分组从单卡积木走到双机实战": "接下来怎么读按四幕主线从单层积木走到生产全案",
-        "怎么开": "控制参数与单卡起步配方"
+        "怎么开": "单卡起步验证与计数核对要点",
+        "控制参数与单卡起步配方": "单卡起步验证与计数核对要点",
+        "生产边界与防坑速查表": "单卡起步验证与计数核对要点",
+        "常见误解": "第-4-件事判断继续或停止还原文本下一轮只算新位置"
       },
       "title": "穿过模型全景：一句文字怎样在模型内部算完两轮、选出下一个词",
       "type": "concept",
@@ -20637,7 +20969,7 @@
         "vllm@ced6857a:docs/models/supported_models.md#L1-L60",
         "vllm@ced6857a:vllm/renderers/hf.py#L753-L840",
         "vllm@ced6857a:vllm/tokenizers/hf.py#L115-L150",
-        "vllm@ced6857a:vllm/v1/engine/input_processor.py#L440-L545",
+        "vllm@ced6857a:vllm/v1/engine/input_processor.py#L440-L550",
         "vllm@ced6857a:vllm/v1/engine/detokenizer.py#L96-L135",
         "vllm@ced6857a:vllm/v1/engine/core.py#L589-L620",
         "vllm@ced6857a:vllm/v1/core/sched/scheduler.py#L561-L573",
@@ -20672,7 +21004,7 @@
       "relations": [],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-07",
+      "updated": "2026-12-12",
       "file": "concepts/request-overview.md",
       "backlinks": [
         {
@@ -20718,7 +21050,9 @@
         "落到-glm-双机r1-结束时三处各还了什么": "多-dp-组与-pd-分离下的收尾延迟还源块与在途保护",
         "复杂异构实战对照glm-双机-dp--多缓存组释放与-p-d-延迟还块": "多-dp-组与-pd-分离下的收尾延迟还源块与在途保护",
         "glm-双机dp2r1-长度到限时三处各还了什么": "多-dp-组与-pd-分离下的收尾延迟还源块与在途保护",
-        "多-dp-组与多缓存组收尾r1-长度到限时三处各还了什么": "多-dp-组与-pd-分离下的收尾延迟还源块与在途保护"
+        "多-dp-组与多缓存组收尾r1-长度到限时三处各还了什么": "多-dp-组与-pd-分离下的收尾延迟还源块与在途保护",
+        "常见误解": "断连未释放停止串延迟与缓存重置排查",
+        "生产边界与防坑速查表": "断连未释放停止串延迟与缓存重置排查"
       },
       "title": "请求收尾：一条请求结束或被中止后，它占的东西怎样一件件还回去",
       "type": "concept",
@@ -20856,13 +21190,14 @@
     {
       "id": "rfork",
       "legacyAnchors": {
-        "放到-glm-双机再起一个同构实例每张卡借多少": "生产边界与防坑速查表",
-        "同构多机扩容时主模型与草稿各读多少": "生产边界与防坑速查表",
-        "谁向谁借16-个-worker-各借各的主模型和草稿模型各一套": "生产边界与防坑速查表",
-        "每张卡读多少读的字节和常驻的权重是两本账": "生产边界与防坑速查表",
+        "放到-glm-双机再起一个同构实例每张卡借多少": "上线与排错边界核对",
+        "同构多机扩容时主模型与草稿各读多少": "上线与排错边界核对",
+        "谁向谁借16-个-worker-各借各的主模型和草稿模型各一套": "上线与排错边界核对",
+        "每张卡读多少读的字节和常驻的权重是两本账": "上线与排错边界核对",
         "w8a8-为什么省不掉后处理": "为什么要借代价又在哪",
-        "这套部署现在能不能受益": "生产边界与防坑速查表",
-        "常见误解": "生产边界与防坑速查表"
+        "这套部署现在能不能受益": "上线与排错边界核对",
+        "常见误解": "上线与排错边界核对",
+        "生产边界与防坑速查表": "上线与排错边界核对"
       },
       "title": "RFork：权重远端复用机制与排错总览",
       "type": "feature",
@@ -21015,7 +21350,8 @@
         "键名写错不报错只是悄悄当没填": "键名写错会打警告并按未填处理",
         "固定端口基数会撞": "固定端口基数怎样按主草分槽",
         "放到-glm-双机每台机器开多少端口固定端口会不会撞": "主模型和草稿会话怎样规划端口与租约",
-        "常见误解": "生产边界与防坑速查表"
+        "常见误解": "配置端口与超时核对清单",
+        "生产边界与防坑速查表": "配置端口与超时核对清单"
       },
       "title": "RFork 配置：四类端口、各项超时与可复制的启动示例",
       "type": "feature",
@@ -21139,7 +21475,8 @@
       "legacyAnchors": {
         "钥匙怎么算两次-sha256": "钥匙怎么算配置指纹结构摘要与最终键",
         "放到-glm-双机一次热启动要配-32-把钥匙": "tp-编号相同为何仍不能互借专家分片",
-        "常见误解": "生产边界与防坑速查表"
+        "常见误解": "配对键与分池隔离边界核对",
+        "生产边界与防坑速查表": "配对键与分池隔离边界核对"
       },
       "title": "RFork 身份匹配：同模型、同布局，还要同一份分片",
       "type": "feature",
@@ -21259,10 +21596,11 @@
     {
       "id": "rfork-layout",
       "legacyAnchors": {
-        "放到-glm-双机w8a8-走哪条路哪些张量要留意": "生产边界与防坑速查表",
+        "放到-glm-双机w8a8-走哪条路哪些张量要留意": "布局路径派生权重与排除名单核对",
         "moe-那两道临时处理这套部署都用不上": "先看-b-要不要转布局",
         "为什么索引器工作区不随权重一起传": "本机的工作区不从-a-搬",
-        "常见误解": "生产边界与防坑速查表"
+        "常见误解": "布局路径派生权重与排除名单核对",
+        "生产边界与防坑速查表": "布局路径派生权重与排除名单核对"
       },
       "title": "RFork 张量布局：先对齐算子要的形状，再决定搬什么",
       "type": "feature",
@@ -21379,7 +21717,8 @@
         "五个钟各管各的现在没有续租": "五个时钟各管各的心跳续租与排空怎么防孤儿死锁",
         "放到-glm-双机一次热启动是-32-个会话各走各的": "四件事分开验收以及主模型与草稿怎样各走各的",
         "b-的权重传完了它算起来了吗": "权重抄完了为什么还不能立刻挂牌当源实例",
-        "为什么要拆开还租约不能拖住启动没还清又不能当-seed": "为什么要拆两条线还租约不能卡住启动旧账未清不能当源",
+        "为什么要拆开还租约不能拖住启动没还清又不能当-seed": "为什么要拆两条线还租约不能卡住启动租约未清不能当源",
+        "为什么要拆两条线还租约不能卡住启动旧账未清不能当源": "为什么要拆两条线还租约不能卡住启动租约未清不能当源",
         "按时间走一遍传完到当上-seed中间几条线程各干各的": "按时间走一遍传完到挂牌当源四条线程各干各的",
         "还租约一个后台线程三种结果": "后台还租约怎么跑一个线程三种结果与-400404-辨析",
         "400-和-404-各说明了什么": "后台还租约怎么跑一个线程三种结果与-400404-辨析",
@@ -21389,7 +21728,8 @@
         "关停进程退出时才收尾返回没清完就是没清完": "挂牌当源失败回退与进程关停的清理红线",
         "四件事分开验收": "四件事分开验收以及主模型与草稿怎样各走各的",
         "主模型与草稿怎样各自归还租约发布和发心跳": "四件事分开验收以及主模型与草稿怎样各走各的",
-        "常见误解": "生产边界与防坑速查表"
+        "常见误解": "租约归还挂牌当源与关停排空核对",
+        "生产边界与防坑速查表": "租约归还挂牌当源与关停排空核对"
       },
       "title": "RFork 生命周期：传完权重、交出模型、挂牌当源、接请求各是一步",
       "type": "feature",
@@ -21509,7 +21849,8 @@
         "代码放在哪一份快照用来读一份完整仓库用来改": "仓库里的两份目录分工现行代码与历史归档",
         "新补丁来了回看哪些页上线时怎样和旧版隔开": "改动落地与升级上线怎样隔离旧源实例池",
         "哪些已经核过哪些要到现场": "静态门禁能证明什么哪些必须上真机现场验证",
-        "常见误解": "生产边界与防坑速查表"
+        "常见误解": "版本升级分池隔离与实机验收核对",
+        "生产边界与防坑速查表": "版本升级分池隔离与实机验收核对"
       },
       "title": "RFork 版本维护：四版本演进脉络、历史补丁归档与升级隔离",
       "type": "feature",
@@ -21699,9 +22040,10 @@
     {
       "id": "rfork-startup",
       "legacyAnchors": {
-        "放到-glm-双机一次冷启动32-个会话各走一遍": "生产边界与防坑速查表",
-        "主模型和草稿怎样各走一次加载": "生产边界与防坑速查表",
-        "常见误解": "生产边界与防坑速查表"
+        "放到-glm-双机一次冷启动32-个会话各走一遍": "在哪一步决定回退到普通加载",
+        "主模型和草稿怎样各走一次加载": "在哪一步决定回退到普通加载",
+        "常见误解": "在哪一步决定回退到普通加载",
+        "生产边界与防坑速查表": "在哪一步决定回退到普通加载"
       },
       "title": "RFork 启动：准备模型以后才借源，失败后先清理再重建",
       "type": "feature",
@@ -21812,17 +22154,19 @@
     {
       "id": "rfork-transfer",
       "legacyAnchors": {
+        "已经找到同构源实例为什么不能直接一把把显存拷过来": "两边切分相同为什么还不能直接按地址拷贝",
         "放到-glm-双机每张卡传两次字节和批数分开记": "主模型和草稿模型共享地址时谁登记谁来传",
         "独立会话怎样分批内存登记怎样延长张量寿命": "主模型和草稿模型共享地址时谁登记谁来传",
         "要搬多少字节只看清单不看请求": "第四步大张量切成不超过-1-gib-的段再按批读",
         "清单上每一项写着五个量元素个数和字节数要分清": "第二步用-http-向-a-要清单",
         "形状可以换个看法元素个数和类型不能变": "第三步第一个字节写进来之前整份清单要过五道门",
-        "常见误解": "生产边界与防坑速查表"
+        "常见误解": "传输失败后哪些资源还能释放",
+        "生产边界与防坑速查表": "传输失败后哪些资源还能释放"
       },
       "title": "RFork 传输：登记空位、核对清单、分批读字节",
       "type": "feature",
       "origin": "seed",
-      "summary": "找到同构源实例后，新实例 B 并不能直接按裸地址硬拷显存。本页用白话拆解单张卡跨卡直读的四道核心工序：先向元戎传输引擎登记空位显存并锁住底层存储、拉取并过五门清单校验、按单批 1 GiB 与 512 段硬上限切段直读，以及中途出错时怎样先注销清理、过双门再安全回退读盘。",
+      "summary": "新实例先向传输引擎登记本地显存空位，再向协调器申请借用源实例。拿到租约后，还要核对两端张量清单，才能按批读取权重。",
       "aliases": [
         "RFork manifest",
         "RFork shape mismatch",
@@ -21931,7 +22275,8 @@
         "放到-glm-双机32-份租约16-个-rank-各查各的": "多卡与主草双会话怎样串起日志",
         "用-rank模型角色和租约标识串起启动日志": "多卡与主草双会话怎样串起日志",
         "哪些结论还要到现场核": "对照源码",
-        "常见误解": "生产边界与防坑速查表"
+        "常见误解": "从故障信号判断下一步检查项",
+        "生产边界与防坑速查表": "从故障信号判断下一步检查项"
       },
       "title": "RFork 排错：从第一条异常还原版本、阶段与资源状态",
       "type": "feature",
@@ -22038,7 +22383,10 @@
     {
       "id": "roofline-and-metrics",
       "legacyAnchors": {
-        "怎么开": "指标采集与压测开箱配方"
+        "怎么开": "指标采集与压测核验闭环",
+        "指标采集与压测开箱配方": "指标采集与压测核验闭环",
+        "生产边界与防坑速查表": "指标采集与压测核验闭环",
+        "常见误解": "算术强度与-roofline-屋顶一条折线分清带宽墙与算力墙"
       },
       "title": "Roofline 模型与性能三角：算力墙 vs 带宽墙与算术强度拐点",
       "type": "concept",
@@ -22124,12 +22472,12 @@
         {
           "to": "hf-model-anatomy",
           "kind": "builds-on",
-          "note": "复用 Qwen3-8B 与 Qwen3-30B-A3B 的总参数、激活参数与每 token KV 静态账单"
+          "note": "复用 Qwen3-8B 与 Qwen3-30B-A3B 的总参数、激活参数与每 token KV 静态规模"
         }
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-07",
+      "updated": "2026-12-12",
       "file": "concepts/roofline-and-metrics.md",
       "backlinks": [
         {
@@ -22174,7 +22522,9 @@
       "legacyAnchors": {
         "放到-glm-双机哪里本该转为什么没转": "标准主干走读qwen3-8b-的全维-128-维-rope",
         "复杂异构实战对照mla-解耦段与-glm-双机-nope": "标准主干走读qwen3-8b-的全维-128-维-rope",
-        "异构位置编码分叉mla-解耦位置段与零维-nope": "标准主干走读qwen3-8b-的全维-128-维-rope"
+        "异构位置编码分叉mla-解耦位置段与零维-nope": "标准主干走读qwen3-8b-的全维-128-维-rope",
+        "常见误解": "旋转参数校验与长上下文边界核对",
+        "生产边界与防坑速查表": "旋转参数校验与长上下文边界核对"
       },
       "title": "RoPE：用旋转编码位置，让位置影响只取决于相隔多远",
       "type": "concept",
@@ -22443,7 +22793,9 @@
         "放到-glm-双机采样在哪一步谁来做": "标准主干走读qwen3-8b-的-b-151936-单-token-采样",
         "双机-tp8-与-mtp-候选下采样在哪一步谁来做": "标准主干走读qwen3-8b-的-b-151936-单-token-采样",
         "停止判断和长度上限": "什么时候停下来",
-        "有-mtp-候选时采样变成验证": "标准主干走读qwen3-8b-的-b-151936-单-token-采样"
+        "有-mtp-候选时采样变成验证": "标准主干走读qwen3-8b-的-b-151936-单-token-采样",
+        "常见误解": "采样参数校验与运行期边界核对",
+        "生产边界与防坑速查表": "采样参数校验与运行期边界核对"
       },
       "title": "Sampling：从词表分数里定下一个 token",
       "type": "concept",
@@ -22592,6 +22944,10 @@
     },
     {
       "id": "sampling-advanced",
+      "legacyAnchors": {
+        "常见误解": "采样参数校验与快路径核对",
+        "生产边界与防坑速查表": "采样参数校验与快路径核对"
+      },
       "title": "高阶采样、惩罚项、Beam Search 与 Logprobs：vLLM V1 采样流水线与昇腾快慢路径",
       "type": "concept",
       "origin": "direct",
@@ -22707,6 +23063,8 @@
     {
       "id": "sequence-parallel",
       "legacyAnchors": {
+        "常见误解": "哪些数据仍然需要每卡保存",
+        "生产边界与防坑速查表": "如何核对序列切分后的通信与显存",
         "放到-glm-双机这套部署开了-sp-吗": "vllm-ascend-里的-sp-是怎样接进去的",
         "异构混合模型边界glm-双机三路开关与四路残差行切": "vllm-ascend-里的-sp-是怎样接进去的",
         "双机-16-卡混合部署三路-sp-开关4-至-8-行补齐与四路残差行切": "vllm-ascend-里的-sp-是怎样接进去的",
@@ -23007,7 +23365,9 @@
       "legacyAnchors": {
         "放到-glm-双机钉住的代码里没有它": "落到-qwen3-与多步混部短请求怎样抢先两步出首字",
         "复杂异构实战对照glm-双机场景推演与版本边界": "落到-qwen3-与多步混部短请求怎样抢先两步出首字",
-        "长短提示词同到时的三步排队推演glm-双机对照": "落到-qwen3-与多步混部短请求怎样抢先两步出首字"
+        "长短提示词同到时的三步排队推演glm-双机对照": "落到-qwen3-与多步混部短请求怎样抢先两步出首字",
+        "常见误解": "启动互斥与退化告警核对",
+        "生产边界与防坑速查表": "启动互斥与退化告警核对"
       },
       "title": "短请求优先：等待顺序与长请求公平性",
       "type": "feature",
@@ -23088,7 +23448,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-03",
+      "updated": "2026-12-12",
       "file": "concepts/short-request-first.md",
       "backlinks": [
         {
@@ -23197,13 +23557,16 @@
         "推理暂时不用卡时能把显存让出来吗": "为什么训推同卡不能靠杀进程重起来让显存",
         "为什么需要它代价又在哪": "为什么训推同卡不能靠杀进程重起来让显存",
         "睡下去和醒过来各要保留什么": "虚实解绑camemallocator-怎么做到留壳不占显存",
-        "哪些理解容易出错": "生产边界与防坑速查表",
+        "一级浅睡与二级深睡显存账分阶段唤醒与额外清理": "一级浅睡与二级深睡显存核算分阶段唤醒与额外清理",
+        "哪些理解容易出错": "分配器互斥唤醒顺序与主机内存边界核对",
+        "常见误解": "分配器互斥唤醒顺序与主机内存边界核对",
+        "生产边界与防坑速查表": "分配器互斥唤醒顺序与主机内存边界核对",
         "怎么开": "常见场景的-sleep-mode-部署与操作配方"
       },
       "title": "Sleep Mode：暂停推理时怎样把显存让给训练",
       "type": "feature",
       "origin": "gap",
-      "summary": "Sleep Mode 在不杀推理进程的前提下通过虚实内存解绑归还物理显存：一级浅睡把权重暂存主机锁页内存以便秒级唤醒，二级深睡同时清空权重与键值缓存以便强化学习原地重载新权重，并拆解分配器互斥、分形排布守卫与 Ascend 910B3 实测账本。",
+      "summary": "Sleep Mode 在不杀推理进程的前提下通过虚实内存解绑归还物理显存：一级浅睡把权重暂存主机锁页内存以便秒级唤醒，二级深睡同时清空权重与键值缓存以便强化学习原地重载新权重，并拆解分配器互斥、分形排布守卫与 Ascend 910B3 实测明细。",
       "aliases": [
         "Sleep Mode",
         "Sleep Mode Guide",
@@ -23296,7 +23659,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-06",
+      "updated": "2026-12-12",
       "file": "concepts/sleep-mode.md",
       "backlinks": [
         {
@@ -23341,8 +23704,10 @@
       "legacyAnchors": {
         "放到-glm-双机一个查询在一层稀疏-mla-里怎样挑怎样读": "按池压缩变体与-glm-稀疏-mla-案例入口",
         "按池挑选实战一个查询在一层稀疏-mla-里怎样挑怎样读": "按池压缩变体与-glm-稀疏-mla-案例入口",
-        "会报什么错": "生产边界与防坑速查表",
-        "开销和什么时候别开": "生产边界与防坑速查表"
+        "会报什么错": "索引复用与并行配置边界核对",
+        "开销和什么时候别开": "索引复用与并行配置边界核对",
+        "常见误解": "索引复用与并行配置边界核对",
+        "生产边界与防坑速查表": "索引复用与并行配置边界核对"
       },
       "title": "稀疏注意力：先挑位置，再只读这些位置",
       "type": "concept",
@@ -23484,7 +23849,9 @@
         "落到-glm-双机每步-1--3-个位置mtp-层连跑-3-遍": "落到-qwen3-与昇腾执行链预算图补齐与多组状态",
         "glm-双机上多条请求时补齐和陪跑跟着放大": "落到-qwen3-与昇腾执行链预算图补齐与多组状态",
         "混合注意力配自回归-mtp每步-1--3-个位置草稿层连跑-3-遍": "落到-qwen3-与昇腾执行链预算图补齐与多组状态",
-        "多请求与双-dp-组并发图尺寸补齐和空闲组陪跑怎样放大": "落到-qwen3-与昇腾执行链预算图补齐与多组状态"
+        "多请求与双-dp-组并发图尺寸补齐和空闲组陪跑怎样放大": "落到-qwen3-与昇腾执行链预算图补齐与多组状态",
+        "常见误解": "参数约束与并行联动核对",
+        "生产边界与防坑速查表": "参数约束与并行联动核对"
       },
       "title": "Speculative decoding：先猜几个 token，再让主模型一次验完",
       "type": "feature",
@@ -23603,7 +23970,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-07",
+      "updated": "2026-12-12",
       "file": "concepts/speculative-decoding.md",
       "backlinks": [
         {
@@ -23856,12 +24223,14 @@
         "r1-前三圈每个片段由几个-token-还原": "隐藏思考少思考和不思考是同一个开关吗",
         "glm-的分词器和思考标记": "隐藏思考少思考和不思考是同一个开关吗",
         "收尾长度到限再归还块号": "边界与例外",
-        "会报什么错": "怎么开与会报什么错"
+        "会报什么错": "怎么开与会报什么错",
+        "常见误解": "流式保活与参数校验核对",
+        "生产边界与防坑速查表": "流式保活与参数校验核对"
       },
       "title": "流式输出：token 编号怎样变成一段段推给客户端的文字",
       "type": "concept",
       "origin": "direct",
-      "summary": "流式输出让客户端边生成边看到文字：引擎每步交回新 token 编号，前端 OutputProcessor 先停表记账（服务端 TTFT），再经增量反分词补齐 UTF-8 字节、按停止串扣字并由单槽收集器拼成 SSE 帧推出；理清 TTFB/TTFT/TTFC/TTFA 与 ITL/TPOT 指标边界及思考过滤副作用。",
+      "summary": "流式输出让客户端边生成边看到文字：引擎每步交回新 token 编号，前端 OutputProcessor 先停表记录（服务端 TTFT），再经增量反分词补齐 UTF-8 字节、按停止串扣字并由单槽收集器拼成 SSE 帧推出；理清 TTFB/TTFT/TTFC/TTFA 与 ITL/TPOT 指标边界及思考过滤副作用。",
       "aliases": [
         "流式输出",
         "流式返回",
@@ -23980,7 +24349,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-03",
+      "updated": "2026-12-12",
       "file": "concepts/streaming-output.md",
       "backlinks": [
         {
@@ -24017,7 +24386,9 @@
         "复杂异构实战对照glm-双机下-json-schema-的五步走法与边界": "一个带-json-schema-的请求怎样走完五步",
         "投机验证怎样推进回滚并应用文法": "一个带-json-schema-的请求怎样走完五步",
         "思考阶段官方命令从第一个输出-token-起就约束": "思考阶段是否约束思考段由解析器与开关共同决定",
-        "每张卡把-bitmask-作用到-logits": "4-每张卡把-bitmask-作用到-logits"
+        "每张卡把-bitmask-作用到-logits": "4-每张卡把-bitmask-作用到-logits",
+        "常见误解": "后端绑定与约束生效核对",
+        "生产边界与防坑速查表": "后端绑定与约束生效核对"
       },
       "title": "结构化输出：文法怎样在采样前屏蔽不合法的 token",
       "type": "feature",
@@ -24173,14 +24544,16 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-02",
+      "updated": "2026-12-12",
       "file": "concepts/structured-output.md",
       "backlinks": []
     },
     {
       "id": "swa-bounded-replay",
       "legacyAnchors": {
-        "放回-glm-双机不能直接套哪一步": "常见误解"
+        "放回-glm-双机不能直接套哪一步": "生态实现与并行配置边界核对",
+        "常见误解": "生态实现与并行配置边界核对",
+        "生产边界与防坑速查表": "生态实现与并行配置边界核对"
       },
       "title": "SWA bounded replay：历史窗口丢了，为什么只重算一小段",
       "type": "feature",
@@ -24264,7 +24637,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-03",
+      "updated": "2026-12-12",
       "file": "concepts/swa-bounded-replay.md",
       "backlinks": [
         {
@@ -24283,7 +24656,9 @@
       "id": "tensor-layout",
       "legacyAnchors": {
         "放到-glm-双机权重和-kv-cache-分别怎样处理": "权重与-kv-cache-布局边界及混合模型对照",
-        "异构混合模型对照量化权重专家层与-mla-缓存各自的布局边界": "权重与-kv-cache-布局边界及混合模型对照"
+        "异构混合模型对照量化权重专家层与-mla-缓存各自的布局边界": "权重与-kv-cache-布局边界及混合模型对照",
+        "常见误解": "shapestridedtype打包各管什么",
+        "生产边界与防坑速查表": "权重排布开关与版本边界核对"
       },
       "title": "ND 与 NZ：张量的数值没变，内存里怎样重新排列",
       "type": "concept",
@@ -24367,7 +24742,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-03",
+      "updated": "2026-12-12",
       "file": "concepts/tensor-layout.md",
       "backlinks": [
         {
@@ -24405,9 +24780,11 @@
     {
       "id": "tensor-parallel",
       "legacyAnchors": {
-        "放到-glm-双机一个-token-走过一层": "生产边界与防坑速查表",
-        "异构旗舰对照glm-双机-tp8-分工": "生产边界与防坑速查表",
-        "双机-16-卡混合层对照tp8-在-kda稀疏-mla-与-moe-中怎样分工": "生产边界与防坑速查表",
+        "放到-glm-双机一个-token-走过一层": "选择张量并行度前要核对什么",
+        "异构旗舰对照glm-双机-tp8-分工": "选择张量并行度前要核对什么",
+        "双机-16-卡混合层对照tp8-在-kda稀疏-mla-与-moe-中怎样分工": "选择张量并行度前要核对什么",
+        "常见误解": "形状相同为什么数值还不完整",
+        "生产边界与防坑速查表": "选择张量并行度前要核对什么",
         "先过-attention各算自己的头再合回-hidden": "attention每张卡拿几个完整的头",
         "再过稠密-mlp本地升维和门控降维后再合齐": "落到标准部署qwen3-8b-的-tp2-与-qwen3-30b-a3b-的-kv-复制拐点",
         "词表入口求和出口拼接": "词表查表后相加打分后拼接",
@@ -24415,13 +24792,13 @@
         "kda状态跟着头一起切": "特殊注意力的切分边界gqa-复制mla-潜向量与线性注意力",
         "稠密-mlp-与共享专家每卡各留一段通道": "落到标准部署qwen3-8b-的-tp2-与-qwen3-30b-a3b-的-kv-复制拐点",
         "先区分哪些权重归-tp哪些已经由-ep-分走": "落到标准部署qwen3-8b-的-tp2-与-qwen3-30b-a3b-的-kv-复制拐点",
-        "加载权重之外每卡还会创建同样大的运行时副本": "生产边界与防坑速查表",
-        "固定卡数比较-tp4tp8tp16只缩小可切部分": "生产边界与防坑速查表"
+        "加载权重之外每卡还会创建同样大的运行时副本": "选择张量并行度前要核对什么",
+        "固定卡数比较-tp4tp8tp16只缩小可切部分": "选择张量并行度前要核对什么"
       },
       "title": "Tensor Parallel：一台机器的 8 张卡怎样合算一层",
       "type": "feature",
       "origin": "gap",
-      "summary": "把同一层大矩阵乘沿列切—本地激活/逐头计算—行切—单次 All-Reduce 成对拆给多卡协同，结合 Qwen3-8B TP=2、Qwen3-30B-A3B KV 复制拐点与 Ascend 910B3 负扩展实测讲透原理、字节账与选型边界。",
+      "summary": "张量并行让多张卡共同计算同一层。沿哪个方向切权重，决定了各卡算出的结果能直接拼接，还是要逐项相加。",
       "aliases": [
         "张量并行",
         "Tensor Parallel",
@@ -24614,14 +24991,18 @@
         "r1-在入口拿到了什么": "落到标准部署与模型变体边界",
         "再交给某一个引擎等待调度": "qwen3-8b-标准主基线151936-词表与入口交接",
         "glm-53-flash-双机与-r1-案例边界154880-词表与入口流转": "落到标准部署与模型变体边界",
-        "怎么开": "入口控制参数起步配方与报错拦截",
-        "会报什么错": "入口控制参数起步配方与报错拦截",
-        "开销和什么时候别开": "入口控制参数起步配方与报错拦截"
+        "怎么开": "入口分词参数与请求校验边界",
+        "会报什么错": "入口分词参数与请求校验边界",
+        "开销和什么时候别开": "入口分词参数与请求校验边界",
+        "入口控制参数起步配方与报错拦截": "入口分词参数与请求校验边界",
+        "生产边界与防坑速查表": "入口分词参数与请求校验边界",
+        "常见误解": "落到标准部署与模型变体边界",
+        "token-是什么": "文字进模型前为什么要先切成整数编号"
       },
       "title": "Token 与分词：从文本消息、chat_template 到模型编号序列",
       "type": "concept",
       "origin": "gap",
-      "summary": "Token 是模型用整数编号表示的文本基本单元，本页从子词权衡与字节级 BPE 合并讲起，串联前端 chat_template 渲染、纯整数跨进程流转、增量反分词、Qwen3-8B 的 151936 词表双界校验与特殊控制符隔离。",
+      "summary": "模型用整数编号表示文本片段。输入时，分词器把一段话切成 token 并查出编号。输出时，几个编号有时要凑在一起才显示得出一个字。",
       "aliases": [
         "词元",
         "令牌",
@@ -24669,26 +25050,32 @@
         "https://huggingface.co/Qwen/Qwen3-8B/raw/main/config.json",
         "vllm@ced6857a:vllm/renderers/hf.py#L263-L315",
         "vllm@ced6857a:vllm/renderers/hf.py#L753-L885",
-        "vllm@ced6857a:vllm/renderers/params.py#L170-L566",
+        "vllm@ced6857a:vllm/renderers/params.py#L127-L566",
         "vllm@ced6857a:vllm/tokenizers/registry.py#L33-L275",
         "vllm@ced6857a:vllm/tokenizers/hf.py#L115-L150",
         "vllm@ced6857a:vllm/v1/engine/input_processor.py#L440-L555",
         "vllm@ced6857a:vllm/v1/engine/detokenizer.py#L31-L180",
         "vllm@ced6857a:vllm/v1/engine/async_llm.py#L361-L525",
-        "vllm@ced6857a:vllm/entrypoints/openai/chat_completion/protocol.py#L310-L610",
+        "vllm@ced6857a:vllm/entrypoints/openai/chat_completion/protocol.py#L278-L1010",
         "vllm@ced6857a:vllm/v1/core/sched/utils.py#L94-L136",
         "vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L1279-L1470",
         "https://github.com/deepseek-ai/deepseek-recipe/blob/935817c66f5d6e64838f419692545f06787e485f/docs/tokenizer.md",
         "https://github.com/huggingface/tokenizers/blob/afaae088837b277c19f90604a1111a272838857b/tokenizers/src/models/bpe/model.rs#L475-L520",
         "https://github.com/huggingface/tokenizers/blob/afaae088837b277c19f90604a1111a272838857b/tokenizers/src/tokenizer/added_vocabulary.rs#L242-L316",
         "raw:sha256-18af2b334f83526e141288bc158cd9c96a87167e8bdc8ee60da39ec7fca173f2.md#L1-L4362",
+        "vllm@ced6857a:vllm/v1/engine/core.py#L135-L153",
+        "vllm@ced6857a:vllm/v1/structured_output/__init__.py#L67-L84",
+        "vllm@ced6857a:vllm/v1/engine/__init__.py#L107-L133",
+        "vllm@ced6857a:vllm/entrypoints/openai/chat_completion/serving.py#L570-L915",
+        "vllm@ced6857a:vllm/config/model.py#L695-L712",
         "vllm@5df63a72:vllm/renderers/hf.py#L759-L805",
         "vllm@5df63a72:vllm/tokenizers/registry.py#L45-L210",
         "vllm@5df63a72:vllm/renderers/base.py#L420-L460",
         "vllm-ascend@8b228fa5:vllm_ascend/worker/v2/model_runner.py#L1030-L1085",
         "vllm@62d4bc3c:vllm/tokenizers/registry.py#L50-L95",
         "vllm-ascend@4fdaeb39:vllm_ascend/worker/v2/model_runner.py#L295-L330",
-        "vllm-ascend@d9945916:vllm_ascend/worker/v2/model_runner.py#L305-L340"
+        "vllm-ascend@d9945916:vllm_ascend/worker/v2/model_runner.py#L305-L340",
+        "vllm@62d4bc3c:vllm/renderers/base.py#L453-L492"
       ],
       "verified": [
         "releases/v0.30.0",
@@ -24710,7 +25097,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-07",
+      "updated": "2026-12-12",
       "file": "concepts/token.md",
       "backlinks": [
         {
@@ -24778,14 +25165,16 @@
     {
       "id": "ucm",
       "legacyAnchors": {
+        "常见误解": "两台机器能否读到同一份缓存",
+        "生产边界与防坑速查表": "更换权重和扩容前先检查什么",
         "放到-glm-双机这套部署没有开-ucm": "混合模型接入边界与验证入口",
         "复杂异构实战对照glm-双机为何未启用与接入边界": "混合模型接入边界与验证入口",
         "混合模型接入边界五组状态kda-按块留档与新-hla-路径": "混合模型接入边界与验证入口"
       },
-      "title": "UCM：把算过的前缀分三层存到显存之外",
+      "title": "UCM：前缀缓存怎样从显存搬到本机内存和共享存储",
       "type": "feature",
       "origin": "direct",
-      "summary": "UCM（Unified Cache Manager，统一缓存管理器）是经 vLLM KV connector 接口接入的三层外部前缀缓存系统：将算好的前缀 KV 从显存逐级延伸至本机内存快取与共享持久存储，支持跨实例与跨重启复用。讲清它与 AscendStore KV Pool、LMCache 的分工，集中式与 P2P 两种 PD 站位、主机预算拆分、多模态 EC 复用及混合模型接入边界。",
+      "summary": "统一缓存管理器（UCM）让处理过的提示词前缀有机会跨实例、跨重启复用。缓存放得越远，能容纳的历史通常越多，取回它也需要时间。",
       "aliases": [
         "UCM",
         "Unified Cache Manager",
@@ -25111,6 +25500,8 @@
     {
       "id": "v030-release-baseline",
       "legacyAnchors": {
+        "常见误解": "升级后怎样确认配置真正生效",
+        "生产边界与防坑速查表": "版本切换时的启动与回退条件",
         "清单-1退役环境变量与-additional_config-替代对照": "v0.30.0 生产主基线：把旧脚本搬上来先避开哪四颗暗雷？",
         "清单-2量化方案命名与原生-fp8_block-跨卡行为差异": "底层三项硬变化：原生 FP8 跨卡命运、显存水位 0.92 与四家族硬件档案",
         "清单-3cacheconfig-显存水位-092hardwareprofile-重构与-mrv2-切换": "升级冲击波指南：从 v0.30.0 走到 v0.32.0rc → v0.34.0 → main，什么会直接炸？"
@@ -25224,6 +25615,7 @@
     {
       "id": "vllm-ascend-for-rl",
       "legacyAnchors": {
+        "生产边界与防坑速查表": "换权重后如何检查训练和推理是否一致",
         "glm-双机的一条请求会走进-rl-更新吗": "复杂拓扑与量化模型接入前要核对哪些条件",
         "复杂异构与多机边界对照glm-双机接入-rl-rollout-的四道关卡": "复杂拓扑与量化模型接入前要核对哪些条件",
         "为什么训推一致和批不变要分开选择": "为什么采样概率会和训练侧对不上分清训推一致与批不变"
@@ -25345,12 +25737,14 @@
         "一条请求走到这里a0a4-每站换了什么": "标准-qwen3-8b-请求走一遍每个环节谁在干活",
         "异构模型怎样接管缓存输入和前向": "标准-qwen3-8b-请求走一遍每个环节谁在干活",
         "怎么开": "验证插件激活与开箱起服",
-        "核心扩展点与源码位置": "源码位置"
+        "核心扩展点与源码位置": "源码位置",
+        "常见误解": "插件激活版本配套与状态分界排查核对",
+        "生产边界与防坑速查表": "插件激活版本配套与状态分界排查核对"
       },
       "title": "vllm-ascend 如何接入 vLLM：两仓分工与五个扩展点",
       "type": "concept",
       "origin": "gap",
-      "summary": "vllm-ascend 是让通用大模型推理引擎 vLLM 跑在昇腾 NPU 上的独立硬件插件包：收发请求、排队调度与缓存账本沿用上游 vLLM，卡上算子、模型适配、显存管理与多卡通信由插件按五个扩展点接管。",
+      "summary": "vllm-ascend 是让通用大模型推理引擎 vLLM 跑在昇腾 NPU 上的独立硬件插件包：收发请求、排队调度与缓存块分配沿用上游 vLLM，卡上算子、模型适配、显存管理与多卡通信由插件按五个扩展点接管。",
       "aliases": [
         "vLLM-Ascend",
         "vLLM Ascend",
@@ -25440,7 +25834,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-07",
+      "updated": "2026-12-12",
       "file": "concepts/vllm-ascend-overview.md",
       "backlinks": [
         {
@@ -25483,7 +25877,9 @@
     {
       "id": "vllm-ascend-repo-map",
       "legacyAnchors": {
-        "沿-glm-执行路径读一组文件": "遇到异构自研模型时怎样跨目录定位"
+        "沿-glm-执行路径读一组文件": "遇到异构自研模型时怎样跨目录定位",
+        "常见误解": "跨仓找文件与目录演进核对",
+        "生产边界与防坑速查表": "跨仓找文件与目录演进核对"
       },
       "title": "源码目录地图：把文件放回推理架构",
       "type": "concept",
@@ -25565,7 +25961,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-02",
+      "updated": "2026-12-12",
       "file": "concepts/vllm-ascend-repo-map.md",
       "backlinks": [
         {
@@ -25579,7 +25975,9 @@
       "id": "vllm-engine-core",
       "legacyAnchors": {
         "复杂异构实战对照glm-双机中的双-enginecore-与异步批次队列": "两个调度组怎样推进，空闲组为何也参加通信",
-        "落到-glm-双机两个-enginecore-各转各的圈": "两个调度组怎样推进，空闲组为何也参加通信"
+        "落到-glm-双机两个-enginecore-各转各的圈": "两个调度组怎样推进，空闲组为何也参加通信",
+        "常见误解": "步数统计异步批次队列与空转排障核对",
+        "生产边界与防坑速查表": "步数统计异步批次队列与空转排障核对"
       },
       "title": "EngineCore：vLLM 里一圈一圈推着请求往前走的循环",
       "type": "concept",
@@ -25654,7 +26052,7 @@
         {
           "to": "async-scheduling",
           "kind": "builds-on",
-          "note": "批次队列打开后占位怎样记账、时间上怎样叠"
+          "note": "批次队列打开后占位怎样记录与回填、时间上怎样叠"
         },
         {
           "to": "continuous-batching",
@@ -25669,7 +26067,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-02",
+      "updated": "2026-12-12",
       "file": "concepts/vllm-engine-core.md",
       "backlinks": [
         {
@@ -25687,15 +26085,17 @@
     {
       "id": "vllm-kv-block-allocation",
       "legacyAnchors": {
-        "放到-glm-双机r1-从借块到还块": "多缓存组共用同池：滑窗、线性状态与跨组协同",
-        "kda-组和尾状态组借法和普通注意力不同": "多缓存组共用同池：滑窗、线性状态与跨组协同",
-        "decode-每一步full-组和-kda-组多数步不借尾状态组边借边还": "多缓存组共用同池：滑窗、线性状态与跨组协同",
-        "结束1617-块一次还清": "标准主干走读：Qwen3-8B 单池单组的借块、共享与归还"
+        "放到-glm-双机r1-从借块到还块": "多缓存组共用同池滑窗线性状态与跨组协同",
+        "kda-组和尾状态组借法和普通注意力不同": "多缓存组共用同池滑窗线性状态与跨组协同",
+        "decode-每一步full-组和-kda-组多数步不借尾状态组边借边还": "多缓存组共用同池滑窗线性状态与跨组协同",
+        "结束1617-块一次还清": "标准主干走读qwen3-8b-单池单组的借块共享与归还",
+        "常见误解": "池子不够时宁可抢占也不借一半",
+        "生产边界与防坑速查表": "块池容量与抢占排查边界核对"
       },
       "title": "KV 块分配：块从池里借出、共享、归还",
       "type": "concept",
       "origin": "gap",
-      "summary": "启动时切好的 KV 块由 BlockPool 记账：请求需要新空间时从空闲队头借块（ref_cnt 0 → 1），前缀命中的满块通过 touch 加计数共享；归还时带哈希的缓存块排回队尾保护前缀，无哈希或未开缓存的块插回队头优先重用。先以 Qwen3-8B（TP1、BF16，128 tok/块、18 MiB/块）算清单组账，再拆解多缓存组共用同池的滑窗回收与抢占边界。",
+      "summary": "启动时切好的 KV 块由 BlockPool 管理：请求需要新空间时从空闲队头借块（ref_cnt 0 → 1），前缀命中的满块通过 touch 加计数共享；归还时带哈希的缓存块排回队尾保护前缀，无哈希或未开缓存的块插回队头优先重用。先以 Qwen3-8B（TP1、BF16，128 tok/块、18 MiB/块）走通单组流程，再拆解多缓存组共用同池的滑窗回收与抢占边界。",
       "aliases": [
         "BlockPool",
         "KVCacheManager",
@@ -25805,7 +26205,7 @@
       ],
       "related": [],
       "contradicts": [],
-      "updated": "2026-12-02",
+      "updated": "2026-12-12",
       "file": "concepts/vllm-kv-block-allocation.md",
       "backlinks": [
         {
@@ -25823,6 +26223,9 @@
     {
       "id": "vllm-platform-interface",
       "legacyAnchors": {
+        "主机内存设备显存和-token-预算怎样分账": "三种容量分别限制什么",
+        "常见误解": "平台校验之后谁还会改配置",
+        "生产边界与防坑速查表": "从平台选择到设备初始化的故障定位",
         "放到-glm-双机请求到来前平台先做什么": "启动时平台如何把配置交给执行器",
         "复杂异构实战对照glm-双机启动时的平台问答": "启动时平台如何把配置交给执行器",
         "本部署里-npuplatform-具体回答了哪几件事": "npuplatform-在启动链路里具体交出什么"
@@ -25830,7 +26233,7 @@
       "title": "Platform：硬件适配的接口契约",
       "type": "concept",
       "origin": "gap",
-      "summary": "Platform 约定上游 vLLM 怎样询问硬件能力、校验配置并索要执行组件；本页以 v0.30.0 主基线沿服务启动全流程分清平台、Worker 与模型的职责，理清惰性仲裁规则及主机内存、设备显存与 token 预算三本账。",
+      "summary": "Platform 约定上游 vLLM 怎样询问硬件能力、校验配置并索要执行组件；本页以 v0.30.0 主基线沿服务启动全流程分清平台、Worker 与模型的职责，理清惰性仲裁规则及主机内存、设备显存与 token 预算的区别。",
       "aliases": [
         "Platform",
         "current_platform",
@@ -25932,6 +26335,9 @@
     {
       "id": "vllm-scheduler",
       "legacyAnchors": {
+        "调度器怎样排一步还差几个--截断--借块--记账": "从请求进度到本步的块分配",
+        "常见误解": "请求还在排队为什么预算没用完",
+        "生产边界与防坑速查表": "调度受限时先检查哪个参数",
         "放到-glm-双机一个-dp-组里的-r1": "混合缓存与投机占位怎样消耗一步预算",
         "多条请求时已有请求都在-decode余量怎样给新提示词": "混合缓存与投机占位怎样消耗一步预算",
         "复杂异构实战对照glm-双机-5-缓存组与-mtp-13-占位": "混合缓存与投机占位怎样消耗一步预算",
@@ -25942,7 +26348,7 @@
       "title": "Scheduler：每一步给哪些请求算几个 token",
       "type": "concept",
       "origin": "gap",
-      "summary": "Scheduler 在 EngineCore 每步开头按「应算位置 − 已算位置」统一混排 prefill 与 decode：先在双预算、请求数上限和空闲 KV 块内续排 running 并处理抢占，再用余量接纳 waiting、打包增量 SchedulerOutput 并在步末销账还块。",
+      "summary": "Scheduler 在 EngineCore 每步开头按「应算位置 − 已算位置」统一混排 prefill 与 decode：先在双预算、请求数上限和空闲 KV 块内续排 running 并处理抢占，再用余量接纳 waiting、打包增量 SchedulerOutput 并在步末更新进度并归还空闲块。",
       "aliases": [
         "调度器",
         "Scheduler",
@@ -26001,6 +26407,9 @@
         "vllm@ced6857a:vllm/v1/engine/core.py#L2013-L2185",
         "vllm-ascend@c09d3e20:vllm_ascend/platform.py#L1049-L1146",
         "vllm-ascend@c09d3e20:vllm_ascend/patch/platform/patch_balance_schedule.py#L880-L899",
+        "vllm@ced6857a:vllm/v1/core/sched/scheduler.py#L1320-L1355",
+        "vllm@ced6857a:vllm/v1/core/sched/scheduler.py#L1627-L1669",
+        "vllm@ced6857a:vllm/v1/engine/output_processor.py#L698-L720",
         "vllm@ced6857a:vllm/v1/core/sched/scheduler.py#L561-L760",
         "vllm-ascend@c09d3e20:vllm_ascend/platform.py#L232-L244",
         "vllm@5df63a72:vllm/v1/core/sched/scheduler.py#L135-L155",
@@ -26083,6 +26492,8 @@
     {
       "id": "vllm-v1-shape",
       "legacyAnchors": {
+        "常见误解": "一次调度要把多少数据送到卡上",
+        "生产边界与防坑速查表": "哪些启动设置会改变执行方式",
         "放到-glm-双机r1-的一个-token-绕一圈": "跨节点专家并行时请求怎样绕完一步"
       },
       "title": "vLLM V1 的形状：请求、调度计划和执行结果怎样在组件之间循环",
@@ -26143,6 +26554,7 @@
         "vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L1450-L1488",
         "vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L3797-L3818",
         "raw:sha256-ab2bbd77ec992e0d762bbf590be554959f66a50bb412382e5dc353b4c83f4ab2.md#L1-L2283",
+        "vllm@ced6857a:vllm/v1/core/sched/scheduler.py#L1320-L1355",
         "vllm@ced6857a:vllm/v1/engine/core.py#L589-L628",
         "vllm-ascend@c09d3e20:vllm_ascend/worker/worker.py#L774-L852",
         "vllm-ascend@c09d3e20:vllm_ascend/patch/platform/patch_use_v2_model_runner.py#L18-L48",

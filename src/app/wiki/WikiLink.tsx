@@ -29,6 +29,18 @@ export function appendFromPageToExperienceRoute(route: string, currentId?: strin
 export function expandAncestorDetails(target: Element): void {
   for (let el: Element | null = target; el; el = el.parentElement) {
     if (el instanceof HTMLDetailsElement) el.open = true;
+    if (el instanceof HTMLElement && el.classList.contains("wiki-sidenote")) {
+      el.dataset.open = "true";
+      const slug = el.dataset.sidenoteId;
+      const root = el.closest(".wiki-body") ?? document;
+      if (slug) {
+        for (const btn of root.querySelectorAll<HTMLElement>(
+          `.wiki-sidenote-ref[data-sidenote-id="${CSS.escape(slug)}"]`,
+        )) {
+          btn.setAttribute("aria-expanded", "true");
+        }
+      }
+    }
   }
 }
 
@@ -46,19 +58,25 @@ function flashAnchorTarget(el: Element): void {
   anchorHighlightTimers.set(el, timer);
 }
 
-/** 滚到 `#锚点` 对应的标题（id 由 anchors.ts 生成）；命中收起的折叠区时先自动展开 */
+/** 滚到 `#锚点` 对应的标题或批注角标所在段落；命中收起的折叠区时先自动展开 */
 export function scrollToWikiFragment(hash: string, options?: { readonly highlight?: boolean }): boolean {
   const id = fragmentId(hash);
   if (!id) return false;
   const target = document.getElementById(id);
   if (!target) return false;
   expandAncestorDetails(target);
-  const scrollTarget = target.classList.contains("wiki-legacy-anchor")
-    ? (target.closest("h1,h2,h3,h4,h5,h6") ?? target)
-    : target;
-  scrollTarget.scrollIntoView({ block: "start" });
+  const isSidenoteRef = target.classList.contains("wiki-sidenote-ref");
+  const scrollTarget = isSidenoteRef
+    ? (target.closest("p,li,blockquote,td,h1,h2,h3,h4,h5,h6") ?? target)
+    : target.classList.contains("wiki-legacy-anchor")
+      ? (target.closest("h1,h2,h3,h4,h5,h6") ?? target)
+      : target;
+  scrollTarget.scrollIntoView(isSidenoteRef ? { block: "center" } : { block: "start" });
   if (options?.highlight !== false) {
     flashAnchorTarget(scrollTarget);
+    if (isSidenoteRef && scrollTarget !== target) {
+      flashAnchorTarget(target);
+    }
   }
   return true;
 }

@@ -5,9 +5,9 @@ versions:
   - releases/v0.32.0rc
   - releases/v0.34.0
   - main
-updated: "2026-12-06"
+updated: "2026-12-12"
 summary: >-
-  分块预填充默认按模型能力开启、步前更新 num_computed_tokens 及未完段采样丢弃与 RNG 回拨在四版本间保持一致；主要演进为 v0.32.0rc 新增单请求独跑免截断与自适应阈值兜底开关 long_prefill_token_threshold_adaptive，以及 v0.34.0 起上游补上关闭分块忽略单条上限守卫、昇腾移除 profiling_chunk_config（CPP）并收敛至 MRV2 attn_utils.py。
+  未完段不会交付生成词。v0.30.0 的 MRV1 在带种子时回拨随机数偏移，不能推广到四版。v0.34.0 的 MRV2 将未完段的采样数清零，相关采样路径使用种子和位置。主要演进为 v0.32.0rc 新增单请求独跑免截断与自适应阈值兜底开关 long_prefill_token_threshold_adaptive，以及 v0.34.0 起上游补上关闭分块忽略单条上限守卫、昇腾移除 profiling_chunk_config（CPP）并收敛至 MRV2 attn_utils.py。
 matrix:
   - aspect: 单条长提示词阈值 `long_prefill_token_threshold`
     cells:
@@ -50,8 +50,8 @@ sources:
   - "vllm@62d4bc3c:vllm/v1/core/sched/scheduler.py#L716-L785"
   - "vllm-ascend@4fdaeb39:vllm_ascend/platform.py#L1780-L1815"
   - "vllm-ascend@4fdaeb39:vllm_ascend/worker/v2/attn_utils.py#L638-L675"
-  - "vllm@65ada0c4:vllm/config/scheduler.py#L105-L136"
-  - "vllm@65ada0c4:vllm/v1/core/sched/scheduler.py#L702-L765"
+  - "vllm@65ada0c4:vllm/config/scheduler.py#L104-L136"
+  - "vllm@65ada0c4:vllm/v1/core/sched/scheduler.py#L702-L777"
   - "vllm-ascend@d9945916:vllm_ascend/platform.py#L1850-L1885"
   - "vllm-ascend@d9945916:vllm_ascend/worker/v2/attn_utils.py#L696-L732"
 verified:

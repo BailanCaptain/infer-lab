@@ -5,6 +5,8 @@ type: concept
 legacyAnchors:
   双机部署里一共有哪些进程: 跨节点专家并行需要多少进程
   复杂异构实战对照glm-双机-20-个进程账: 跨节点专家并行需要多少进程
+  常见误解: 跨机网络端口与环境变量边界核对
+  生产边界与防坑速查表: 跨机网络端口与环境变量边界核对
 summary: >-
   vLLM 把推理服务分成 API server、EngineCore 与 Worker 三类角色：客户端模式决定前端与引擎是否分进程，executor
   决定 Worker 是否独立成进程。进程内存彼此隔离，请求状态、补丁与 Ascend 配置缓存均按进程独立维护。
@@ -120,7 +122,7 @@ relations:
     note: 组件分工与进程布局是两个视角：那一页按组件讲，本页按进程讲
   - to: kv-cache
     kind: builds-on
-    note: EngineCore 只管 KV cache 块号账本、真正键值张量驻留在各 Worker 显存，缓存机理在那一页
+    note: EngineCore 只管 KV cache 块号记录、真正键值张量驻留在各 Worker 显存，缓存机理在那一页
   - to: collective-communication
     kind: builds-on
     note: 各 Worker 进程各自绑定一张卡并直接经集合通信交换张量，不经过 EngineCore
@@ -145,9 +147,7 @@ rawSources:
 
 ## 一个推理服务为什么是好几个进程
 
-**vLLM 把推理服务分成三类职责：API server 接住用户请求、负责分词与流式吐字；EngineCore 每一步排出调度计划并记账；Worker 驻守加速卡、真正执行模型前向与采样。**
-
-这三类职责最终落到几个操作系统进程里，由两个开关分别控制：
+跑起一个 vLLM 服务时，API server 负责接住用户请求、分词与流式吐字，EngineCore 每一步排出调度计划并维护块分配记录，Worker 驻守加速卡执行模型前向与采样。这三类职责最终落到几个操作系统进程里，由两个开关分别控制：
 
 - **客户端模式**决定 API server 前端是否与 EngineCore 分成独立进程。
 - **executor（执行器）**决定 Worker 是否独立成进程。
@@ -165,7 +165,7 @@ file: engine-processes
 - **请求消息，每条请求发一次。** API server 把文字切成 token 编号，连同采样参数打包，发给 EngineCore。这条请求之后每一步怎么算，都不再由 API server 决定。
 - **清单，每一步发一次。** EngineCore 里的 scheduler（调度器）定下这一步算哪些请求、各算几个 token、新产生的 K/V 写进 [KV cache](kv-cache.md)（历史键值缓存）的哪些块号。executor 把这份清单（`SchedulerOutput`）交给所有 Worker，再收回结果，详见[后文](#executor-决定-worker-是不是独立进程)。每个 Worker 收到同一份清单，各算自己那张卡上的一份；`EngineCore` 仅检查 `execute_model` 返回是否为 `None`——返回 `None`（标准生成路径将中间隐状态暂存在执行器中）时紧接着调用 `sample_tokens`，直接返回非空输出（例如池化模型结果或融合采样路径）则跳过第二次调用（细节见[一步之内](request-call-chain.md#一步之内enginecore-给-worker-发两次调用)）。
 - **本步结果，默认只由一个 Worker 回传。** 同一组卡最后得到的结果相同。常规单组部署未配 KV connector（跨实例键值传输连接器）且未开流水线并行（PP）与预填充上下文并行（PCP=1）时，executor 只读本组 TP 编号为 0 的那个 Worker 的回信，不重复收多份。回程通道见[进程之间的四条通道](request-call-chain.md#进程之间的四条通道)。
-- **本步产出：逐请求按需附带，全空时才建兜底包捎带统计。** EngineCore 记完账后，对每条请求检查 `should_emit_output`（仅当产生新 token、池化输出非空或已停止时才附带请求输出，分块预填充中间步不包含请求输出）。启用统计且统计结果非空时，调度器优先把 `scheduler_stats` 挂到已有首个客户端包上，仅当整个输出字典为空时才新建 `engine_core_outputs[0]` 投递回前端。
+- **本步产出：逐请求按需附带，全空时才建兜底包捎带统计。** EngineCore 更新完状态记录后，对每条请求检查 `should_emit_output`（仅当产生新 token、池化输出非空或已停止时才附带请求输出，分块预填充中间步不包含请求输出）。启用统计且统计结果非空时，调度器优先把 `scheduler_stats` 挂到已有首个客户端包上，仅当整个输出字典为空时才新建 `engine_core_outputs[0]` 投递回前端。
 - **卡间通信（虚线）。** Worker 在计算中途互相交换张量（例如把各卡的部分和相加），见[集合通信](collective-communication.md)与 [HCCL（昇腾集合通信库）](cann-hccl.md)。这条路只连着 Worker 绑定的 NPU 卡，不经过 EngineCore。
 
 **边界与例外**：
@@ -184,10 +184,10 @@ file: engine-processes
 代价有三样：
 
 - **交接必须打包成消息，因此清单只发差量。** 跨进程无法直接传递 Python 请求对象引用，必须把交接内容序列化成消息（纯文本路径主要传 token 与块号整数清单，`EngineCoreRequest` 与首步 `NewRequestData` 也可按需携带预计算嵌入与多模态媒体字段）。请求第一次被调度时，整份初始资料和采样参数随清单发给 Worker，由 Worker 缓存在本进程内；之后每一步只发增量——本步算几个 token、新借到哪些块号、以及候选位置（同步时传实际编号，异步时传占位、实际候选留在 Worker）。
-- **同一条请求的状态分三处存放。** EngineCore 记账本，Worker 存资料缓存，API server 存输出队列。请求结束时，EngineCore 必须在下一份清单里带上结束名单，Worker 才会删掉本进程缓存。
+- **同一条请求的状态分三处存放。** EngineCore 维护调度与块分配记录，Worker 存资料缓存，API server 存输出队列。请求结束时，EngineCore 必须在下一份清单里带上结束名单，Worker 才会删掉本进程缓存。
 - **补丁和配置要逐进程到位。** Ascend 补丁只替换当前进程里的符号指向，配置缓存也是每个进程各存一份，详见[补丁一节](#补丁和配置为什么要每个进程各做一遍)。
 
-读这一页要分清四个词（以单机 `TP=4` 标准部署 `Qwen3-8B` 对照，跨组多 DP 账目见后文）：
+读这一页要分清四个词（以单机 `TP=4` 标准部署 `Qwen3-8B` 对照，跨组多 DP 进程统计见后文）：
 
 | 词 | 指什么 | 单机 TP4 标准部署 |
 | --- | --- | --- |
@@ -208,7 +208,7 @@ file: engine-processes
 
 **API server 不是把请求交出去就没事了。** 请求交给 EngineCore 之前，API server 先在自己进程里登记这条请求：给它建一个反分词器和一个输出队列。此后每一步的新 token 都回到这里，反分词成文字再推给用户。请求结束前，这份登记一直在。为什么要先登记再发出，见[API server 入口的第 ⑤ 到 ⑦ 步](api-server-entry.md#怎么做包成引擎请求先登记回程再发出⑤-到-⑦)。
 
-**EngineCore 存的是账本，不是数据。** scheduler 里的请求记录从进来到结束一直在，调度器按预算决定它本步是否上场；它占了 KV cache 的哪几个块，也记在这里。块里真正的 K、V 数值不在 EngineCore，而在各张卡的显存里，归各个 Worker。
+**EngineCore 存的是调度与块号记录，不是张量数据。** scheduler 里的请求记录从进来到结束一直在，调度器按预算决定它本步是否上场；它占了 KV cache 的哪几个块，也记在这里。块里真正的 K、V 数值不在 EngineCore，而在各张卡的显存里，归各个 Worker。
 
 **Worker 也记着每条请求。** 因为清单只发差量，Worker 必须自己记住每条请求的 token、已经算到的位置和块表，下一步才能接着拼出输入。这份资料缓存加上跨步复用的「持久批次」，是 Worker 里除权重和 KV cache 外跨步留存的主要状态。输入缓冲也会跨步复用：每步重新填入本轮内容并产出中间激活与结果，不能把内容更新误解成底层缓冲已销毁。
 
@@ -308,7 +308,7 @@ $$N_{\text{role}} = N_{\text{api}} + 1_{\text{coord}} + \text{DP} + (\text{DP} \
 - **从节点为何没有前端与协调器**：从节点带 `--headless` 启动，只拉起本机 EngineCore 并向主节点握手报到；全部外部流量经主节点前端按忙闲派发（见 [Data parallel](data-parallel.md)）。
 - **DP coordinator 为何独立成进程**：它不碰请求正文，只定时汇总忙闲计数并协调 MoE 各组同起同停。
 - **全局 Worker 编号规则**：全局编号按「DP 组号 × 本组卡数 + 本机卡号」派生，不是各节点的 `ASCEND_RT_VISIBLE_DEVICES` 列表本身。
-- **辅助进程不计入角色账**：`--headless` 节点留驻监控引擎存活的 `vllm serve` 守护启动进程（双机下系统进程表共 21 个 vLLM 进程）、Python/编译辅助进程与 EPLB 子进程均不计入核心角色数。双机 16 卡历史 GLM-5.3-Flash 的 20 角色进程与 19 进程补丁装载实录见[双机部署前提](glm-5-3-flash-two-node.md#部署前提)与[GLM 昇腾运行器分册](glm-5-3-flash-ascend-runtime.md#冷启动插件接线关键-patch-与三项显存扣减)。
+- **辅助进程不计入角色统计**：`--headless` 节点留驻监控引擎存活的 `vllm serve` 守护启动进程（双机下系统进程表共 21 个 vLLM 进程）、Python/编译辅助进程与 EPLB 子进程均不计入核心角色数。双机 16 卡历史 GLM-5.3-Flash 的 20 角色进程与 19 进程补丁装载实录见[双机部署前提](glm-5-3-flash-two-node.md#部署前提)与[GLM 昇腾运行器分册](glm-5-3-flash-ascend-runtime.md#冷启动插件接线关键-patch-与三项显存扣减)。
 
 ## 排查时先认是哪个进程
 
@@ -322,21 +322,13 @@ $$N_{\text{role}} = N_{\text{api}} + 1_{\text{coord}} + \text{DP} + (\text{DP} \
 
 日志前缀与进程名告诉你代码**在哪里跑**，堆栈文件路径告诉你代码**是谁写的**；把 PID（进程编号）、全局 rank、卡号与执行器类型合起来对照，就能串起三类进程日志（详见[出问题时判断它停在哪一站](request-call-chain.md#出问题时判断它停在哪一站)）。
 
-## 常见误解
-
-- **「补丁在 API server 里打一次，就全局生效了。」** 用 `fork` 时只带走分叉瞬间已打好的补丁；用 `spawn` 时全部归零。分叉后父进程再改动对子进程不可见，因此三类进程各有独立补丁入口。
-- **「一个 EngineCore 只管一张卡，就会用单进程 executor。」** 默认选型看全服务卡数 `world_size_across_dp`；`DP=2 × TP=1` 在未显式指定时仍为每组拉起独立 Worker 进程。
-- **「进程列表数出来与公式不同，部署就错了。」** 公式只计核心角色；`--headless` 守护启动器、编译辅助进程与多前端/EPLB 进程需按实际开关核对。
-- **「EngineCore 里跑的全是上游原版代码。」** 调度主体在上游，但 `Scheduler` 类和 `EngineCoreProc.run_engine_core` 入口都经过了昇腾全局补丁包装。
-- **「`TP_SOCKET_IFNAME` 管张量并行 TP 网卡。」** 这里的 TP 指 PyTorch 的 TensorPipe RPC（远程过程调用）后端，不是张量并行；当前 vLLM/Ascend 主路径走 Gloo（CPU 侧集合通信）与 HCCL（设备侧集合通信），各自只认 `GLOO_SOCKET_IFNAME` 与 `HCCL_SOCKET_IFNAME` / `HCCL_IF_IP`。
-
-## 生产边界与防坑速查表
+## 跨机网络、端口与环境变量边界核对
 
 | 边界项 / 常见踩坑 | 触发条件与精确约束（`v0.30.0` 主基线） | 失败表现与工程处置 |
 | --- | --- | --- |
 | **Kubernetes 服务发现变量撞名 `VLLM_PORT`** | 同命名空间存在名为 `vllm` 的 Service 时，容器会注入 `VLLM_PORT=tcp://...` 形态的 URI（统一资源标识符） | 内部端口解析要求纯十进制整数，启动即报 `appears to be a URI`；修改 Service 名或显式覆盖整数起点，改 `--port` 无效 |
 | **混淆单组跨机 `node-rank` 与多组跨机 `data-parallel-start-rank`** | 单 DP 组跨机 PP/TP 用 `--nnodes`/`--node-rank` 汇入同一 EngineCore；多 DP 组跨机用 `--data-parallel-start-rank` + `--headless` 每机起各自 EngineCore | 混用会导致远端节点握手失败或 DP 组号越界；从节点 `ASCEND_RT_VISIBLE_DEVICES` 始终填本机可见卡号（如 `0..7`） |
-| **`HCCL_IF_IP`、`HCCL_SOCKET_IFNAME` 与 `GLOO_SOCKET_IFNAME` 漏配或填反** | Gloo 管 CPU 集合通信、HCCL 管 NPU 集合通信；`HCCL_IF_IP` 优先于 `HCCL_SOCKET_IFNAME` 且仅作用于 Host 侧 root info 建链套接字，两端须填各自本机 IP | 两端误填同一节点 IP 会报 `Cannot assign requested address` / `EADDRNOTAVAIL` 或建链超时；需按 Host 建链、Gloo、设备 RoCE（融合以太网 RDMA 网络）三层分查 |
+| **`HCCL_IF_IP`、`HCCL_SOCKET_IFNAME` 与 `GLOO_SOCKET_IFNAME` 漏配、填反或误设 `TP_SOCKET_IFNAME`** | Gloo 管 CPU 集合通信、HCCL 管 NPU 集合通信（`TP_SOCKET_IFNAME` 里的 TP 指 PyTorch 的 TensorPipe RPC 远程过程调用后端而非张量并行，当前 vLLM/Ascend 主路径只认 `GLOO_SOCKET_IFNAME` 与 `HCCL_SOCKET_IFNAME` / `HCCL_IF_IP`）；`HCCL_IF_IP` 优先于 `HCCL_SOCKET_IFNAME` 且仅作用于 Host 侧 root info 建链套接字，两端须填各自本机 IP | 两端误填同一节点 IP 会报 `Cannot assign requested address` / `EADDRNOTAVAIL` 或建链超时；仅设 `TP_SOCKET_IFNAME` 不会生效，需按 Host 建链、Gloo、设备 RoCE（融合以太网 RDMA 网络）三层分查 |
 | **`VLLM_ENABLE_V1_MULTIPROCESSING` 写成 `true`/`false`** | 该变量按 `bool(int(...))` 解析，仅认 `"1"` / `"0"` 等整数串，且对在线 `AsyncLLM` 不支持关成进程内模式 | 传 `"true"`/`"false"` 触发整数转换报错；在线服务不可指望设 `"0"` 合并 API server 与 EngineCore |
 | **`--headless` 与正 `--api-server-count` 同传或叠加 hybrid** | `--headless` 会将前端数置 `0`，要求本机至少有 1 个本地 DP 组（`local > 0`）且禁用 hybrid 混合负载均衡 | 同传正前端数立刻报 `cannot be used with --headless`；从节点只留 `--headless`，删掉前端计数参数 |
 | **MRV1 动态 EPLB 漏设环境变量 / MRV2 遗留旧环境变量** | `v0.30.0` 下 MRV1 开动态 EPLB 须设 `DYNAMIC_EPLB=true`（或 `"1"`）以启用 `daemon=False` 补丁；MRV2 见两项旧环境变量任一为真即直接报错 | MRV1 漏设报必须开启环境变量；切 MRV2 须取消旧环境变量并改用 `--enable-eplb` |

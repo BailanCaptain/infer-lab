@@ -5,6 +5,8 @@ type: concept
 legacyAnchors:
   v0300-按需开启-vs-main-彻底统一: 四版本演进从-v0300-可选v0320rc-默认到-v0340-彻底统一
   怎么开与如何核验: 启动配方与日志核验
+  常见误解: 特性门控旧变量冲突与跨版升级核对
+  生产边界与防坑速查表: 特性门控旧变量冲突与跨版升级核对
 summary: >-
   Model Runner V2 把每步状态从主机重排迁往固定请求行与常驻设备缓冲：以 AscendInputBuffers 预留步内切片空间、用 UVA 承载请求历史 token 编号并按索引异步收集，模块化承接 PCP 与上游控面 EPLB；v0.30.0 按环境变量开启，v0.32.0rc 切为默认并留 V1 兜底，v0.34.0 起物理移除 V1 统一为唯一路径。
 aliases:
@@ -73,7 +75,7 @@ updated: '2026-12-07'
 
 先对照同一轮生成步在两代运行器里的工程分工。在 [NPUModelRunner](npu-model-runner.md)（MRV1）中，数千行逻辑集中在单体文件 `vllm_ascend/worker/model_runner_v1.py`，CPU 通过 `NPUInputBatch`（V1 主机侧持久批次表）维护全量请求行：每步先在 `_update_states` 增删改请求，再在 `_prepare_inputs` 串行打包输入编号、位置与块表拷往 NPU（见[准备输入](prepare-inputs-flow.md)）。一旦叠加预填充上下文并行（**PCP**，把长提示词切到多卡并行预填充）、专家并行负载均衡（**EPLB**，按专家热度动态搬迁混合专家 MoE 权重副本）或混合状态模型，所有特判都得挤进同一个巨型类。
 
-MRV2 把这条路径拆成职责清晰的模块目录 `vllm_ascend/worker/v2/`，直接继承上游 vLLM 的 V2 `GPUModelRunner`，只在昇腾硬件语义不同的边界做薄层子类覆写。下图对比了两代运行器从主机准备到设备常驻缓冲的完整架构分水岭：
+MRV2 为缩小与上游两仓的代码分叉，把这条路径拆成职责清晰的模块目录 `vllm_ascend/worker/v2/`，直接继承上游 vLLM 的 V2 `GPUModelRunner` 并经 `torch_cuda_wrapper` 复用状态更新、图管理与采样编排，只在昇腾硬件语义不同的边界做薄层子类覆写。下图对比了两代运行器从主机准备到设备常驻缓冲的完整架构分水岭：
 
 ```wiki-diagram
 file: mrv2-fig-v1-vs-v2
@@ -110,7 +112,7 @@ file: mrv2-fig-pcp-eplb
 1. **PCP 预填充上下文并行（`AscendPCPManager`）**：开启 **PCP**（`prefill_context_parallel_size > 1`）时，长提示词被切分到多个 PCP 通信进程（rank）并行做 Prefill。`AscendPCPManager` 先经 `get_global_graph_num_reqs` 算出跨 rank 一致的图档位，再构建冻结对象 `AscendPCPAttentionContext`，成对保存全局批 `global_batch` / `global_slot_mappings` 与本卡局部切片及还原索引 `hidden_restore_idx`。到了 `sample_tokens` 阶段，只要 `execute_model_state` 非空，即便当前卡处于流水线并行（PP）非末段（`not self.is_last_pp_rank`），runner 也会先把 `execute_model_state.input_batch` 切回 `pcp_manager.global_batch`，保证跨段接收与后处理沿用全局行序。`v0.30.0` 下 MRV1 不支持 PCP，未开 MRV2 而设 `prefill_context_parallel_size > 1` 会在启动期抛 `ValueError`。
 2. **EPLB 专家负载均衡（`AscendEPLBController`）**：MRV2 直接继承上游 `EPLBController` 复用窗口统计、策略求解与后台异步重排，仅在三个边界做昇腾适配：
    - **搬迁面**：若用户显式指定 `eplb_config.communicator` 则直接使用；仅在自动选择路径下，才在所有专家并行（EP）rank 之间对绑定一致性求共识——全员解析出同一类昇腾高速互联（**HIXL**，零拷贝单边读通信库）绑定时选 `hixl`，任一 rank 缺失或绑定类别不一致则回退 `torch_gloo` CPU 中转。
-   - **控制面**：批首按 `load_collection_phase`（`all` / `prefill` / `decode`，供 `STAIR` 分级搬迁策略过滤）决定本批是否记账。
+   - **控制面**：批首按 `load_collection_phase`（`all` / `prefill` / `decode`，供 `STAIR` 分级搬迁策略过滤）决定本批是否记录专家负载统计。
    - **数据面**：每层 MoE 经路由适配器将逻辑专家 ID 映射为本地物理专家 ID，后台搬完后于主线程步间原地刷新专家状态容器 `AscendEplbState`。相应地，MRV2 独立拦截旧 `DYNAMIC_EPLB` / `EXPERT_MAP_RECORD` 环境变量、非白名单 `eplb_config` 字段及弹性 EP 混用。
 
 ## 四版本演进：从 v0.30.0 可选、v0.32.0rc 默认到 v0.34.0+ 彻底统一
@@ -121,7 +123,7 @@ file: mrv2-fig-pcp-eplb
 file: mrv2-fig-version-switch
 ```
 
-- **为什么上游 `vLLM v0.30.0` 自动开，昇腾 `v0.30.0` 却默认关？** 上游 `VllmConfig.use_v2_model_runner` 在未设环境变量时会结合 `HAS_TRITON` 与不支持特性清单自动返回 `True`；而 `vllm-ascend` `v0.30.0` 的 `patch_use_v2_model_runner.py` 覆写了该属性——**仅读 `VLLM_USE_V2_MODEL_RUNNER`，未设时显式返回 `False`（默认 MRV1）**。只有导出 `VLLM_USE_V2_MODEL_RUNNER=1`，`NPUWorker` 才实例化 `worker/v2/model_runner.py`。
+- **为什么上游 `vLLM v0.30.0` 自动开，昇腾 `v0.30.0` 却默认关？** 上游 `VllmConfig.use_v2_model_runner` 在未设环境变量时会结合 `HAS_TRITON` 与不支持特性清单自动返回 `True`；而 `vllm-ascend` `v0.30.0` 的 `patch_use_v2_model_runner.py` 覆写了该属性——**仅读 `VLLM_USE_V2_MODEL_RUNNER`，未设时显式返回 `False`（默认 MRV1，即使环境已安装 `triton-ascend` 也不会自动切换）**。只有导出 `VLLM_USE_V2_MODEL_RUNNER=1`，`NPUWorker` 才实例化 `worker/v2/model_runner.py`。
 - **过渡期 `v0.32.0rc` 切为默认 MRV2 并留兜底**：`mrv2_utils.py` 将默认切为 MRV2，若命中 7 类黑名单特性（如 `ngram`/`suffix`/`draft_model` 投机、多模态视觉语言 **VL** 编码图、`p-eagle` 等）自动退回 `worker/v1/model_runner.py`，用户也可显式导出 `VLLM_USE_V2_MODEL_RUNNER=0` 强制回退。
 - **`v0.34.0` 与 `main` 彻底物理删除 V1**：`worker/v1/`、`mrv2_utils.py`、旧上游 `gpu_model_runner.py` 与 `VLLM_USE_V2_MODEL_RUNNER` 环境变量同步移除，`NPUWorker._make_model_runner` 无条件实例化 `worker/v2/model_runner.py`（纯多模态编码器模型另走 `MMEncoderModelRunner`，见[多模态视觉编码与特征缓存](multimodal-encoder-cache.md)）。
 
@@ -147,20 +149,13 @@ vllm serve /path/to/Qwen3-30B-A3B \
   --additional-config '{"eplb_config":{"load_collection_phase":"decode"}}'
 ```
 
-起服后用下面一条只读命令检查日志；`v0.30.0` 下若出现 `npu model runner v2 is in developing, some features doesn't work for now.` 告警，即确认 `NPUWorker` 已成功实例化 `worker/v2/model_runner.py`：
+起服后用下面一条只读命令检查日志；`v0.30.0` 下若出现 `npu model runner v2 is in developing, some features doesn't work for now.` 告警，说明 `NPUWorker` 已进入 V2 分支。告警出现在构造执行器之前，还需检查随后的初始化和服务就绪日志：
 
 ```bash
 grep -F "npu model runner v2" serve.log
 ```
 
-## 常见误解
-
-- **“装了 `triton-ascend`，`v0.30.0` 就会跟上游 vLLM 一样自动切到 MRV2。”** 错。`v0.30.0` 的 `patch_use_v2_model_runner.py` 屏蔽了上游自动开启逻辑，未设 `VLLM_USE_V2_MODEL_RUNNER=1` 默认仍走 MRV1，触发 PCP 等特性时也不会自动切换，而是启动报错。
-- **“MRV2 是昇腾自己另写的一套全新 Runner，和上游 vLLM 互不相干。”** 恰恰相反，MRV2 的首要目标是缩小两仓分叉：昇腾 `v2/model_runner.py` 直接继承上游 V2 `GPUModelRunner` 并经 `torch_cuda_wrapper` 复用状态更新、图管理与采样编排，仅在 FIA `+2` 尾格、CPU 共享视图、连续 K/V 对齐与 PCP/EPLB 边界处薄层覆写。
-- **“切到 MRV2 后还能继续用 `DYNAMIC_EPLB=1` 控专家均衡。”** 错。`DYNAMIC_EPLB` 与 `EXPERT_MAP_RECORD` 属 MRV1 旧控面，MRV2 启动校验会直接拦截，须取消旧环境变量并改用上游 `--enable-eplb`。
-- **“升到 `v0.34.0 / main` 后只要设 `VLLM_USE_V2_MODEL_RUNNER=0` 就能回退 MRV1。”** 错。`v0.34.0+` 已物理删除 `worker/v1/` 与该环境变量，残留 `=0` 不仅不能回退，还会触发上游未知变量告警或校验拒启；仅 `v0.32.0rc` 与 `v0.30.0` 保留 V1 路径。
-
-## 生产边界与防坑速查表
+## 特性门控、旧变量冲突与跨版升级核对
 
 | 症状 / 高频踩坑 | 触发条件与精确约束（`v0.30.0` 主基线） | 失败表现与工程处置 |
 | --- | --- | --- |
@@ -168,7 +163,7 @@ grep -F "npu model runner v2" serve.log
 | **开 A5 DeepSeek V4.1 或 `--enable-return-routed-experts` 被拒** | 两项特性及 `CPP + async_scheduling` 在 `v0.30.0` 均强制绑定 MRV2 | 导出 `VLLM_USE_V2_MODEL_RUNNER=1` 后重启 |
 | **切 MRV2 后保留 `DYNAMIC_EPLB=1` / `EXPERT_MAP_RECORD=1`** | `_validate_eplb_config` 明确拦截旧 MRV1 环境变量，抛 `ValueError` | 清除这两个旧变量，改用 `--enable-eplb` 与白名单 `eplb_config` |
 | **向 `additional_config.eplb_config` 传非白名单字段** | `v0.30.0` MRV2 仅放行 `load_collection_phase` 与 `stair_config`（`v0.34.0+` 扩展至 4 项） | 精简 `eplb_config` 字段至当前版本白名单内 |
-| **升级 `v0.34.0+` 后启动脚本残留 `VLLM_USE_V2_MODEL_RUNNER=0`** | `worker/v1/` 与该开关变量在 `v0.34.0+` 均已物理移除 | 从启动脚本彻底删除该环境变量，不再依赖 V1 回退 |
+| **升级到 `v0.34.0` 或本文 main 后仍设置 `VLLM_USE_V2_MODEL_RUNNER`** | 已移除 V1 回退路径。上游仍检查旧变量，值为 `1` 时警告设置已多余，其他值（包括 `0`）触发 `ValueError` | 从启动环境删除该变量，具体检查位置见版本差异 |
 | **多组 EP 自动选 EPLB 搬迁面却回退到 CPU `torch_gloo`** | 自动选择路径要求全部 EP rank 解析出一致的 HIXL 绑定，任一 rank 缺失即整体回退 | 核查各节点 HIXL 绑定一致性，或按需显式指定 `eplb_config.communicator` |
 
 ## 对照源码

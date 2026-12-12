@@ -4,9 +4,13 @@ title: EPD 分离（多模态编码器 / Prefill / Decode 三池解耦）：ECCo
 type: feature
 origin: direct
 legacyAnchors:
-  部署时的关键限制与配置红线: 生产边界与防坑速查表
+  e-池为什么远比-pd-省卡一笔跨节点传输账单: E 池为什么远比 P/D 省卡：跨节点传输体量核算
+  部署时的关键限制与配置红线: 三池联调时如何追踪同一条请求
+  常见误解: 三池联调时如何追踪同一条请求
+  生产边界与防坑速查表: 三池联调时如何追踪同一条请求
+  部署约束与排错核对: 三池联调时如何追踪同一条请求
 summary: >-
-  EPD 分离把多模态视觉编码器拆为独立 E 节点池，经 ECConnector（ECExampleConnector / v0.30.0 ECMemcacheConnector / v0.32.0rc+ AscendECMooncakeConnector）跨进程交接编码缓存，并与 MooncakeLayerwise PD 分离组成独立扩缩的 E/P/D 三池集群。
+  把看图、读提示词和逐词回答分给三组机器。图片变多时，就能单独增加负责看图的机器，代价是要把图片编码结果传给下一组。
 aliases:
   - EPD
   - EPD 分离
@@ -41,8 +45,8 @@ sources:
   - 'vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L2311-L2320'
   - 'vllm-ascend@c09d3e20:vllm_ascend/distributed/ec_transfer/ec_memcache_connector.py#L1-L130'
   - 'vllm-ascend@c09d3e20:examples/disaggregated_encoder/disagg_1e1pd_example.sh#L86-L140'
-  - 'vllm-ascend@c09d3e20:examples/disaggregated_encoder/disagg_epd_proxy.py#L312-L321'
-  - 'vllm-ascend@c09d3e20:examples/disaggregated_encoder/disagg_epd_proxy.py#L402-L436'
+  - 'vllm-ascend@c09d3e20:examples/disaggregated_encoder/disagg_epd_proxy.py#L103-L321'
+  - 'vllm-ascend@c09d3e20:examples/disaggregated_encoder/disagg_epd_proxy.py#L402-L721'
 verified:
   - releases/v0.30.0
 evidence: C
@@ -66,9 +70,7 @@ contradicts: []
 updated: '2026-12-03'
 ---
 
-**EPD 分离（Encoder–Prefill–Decode Disaggregation）在 [PD 分离](pd-disaggregation.md)的基础上，再把多模态模型中提取图像、视频或音频特征的编码器拆成独立 E 节点池。E 节点算出的编码器输出张量（Encoder Cache，简称 EC）先交给后续的 Prefill（P 节点）或混合 PD 实例继续语言推理，使编码、语言预填充与语言解码三段各自独立配卡和扩缩容。** 跨实例交接这份编码输出的组件就是 `ECConnector`（EC 连接器）。
-
-单实例[多模态推理](multimodal-inference.md)在高并发图文混跑集群里会暴露三重资源错配：
+在 [PD 分离](pd-disaggregation.md)把语言预填充（P 节点）与解码（D 节点）拆开之后，多模态推理还留着一段计算特征截然不同的前置环节——提取图像、视频或音频特征的编码器。EPD 分离（Encoder–Prefill–Decode Disaggregation）把这段多模态编码器进一步拆为独立 E 节点池：E 节点算出的编码器输出张量（Encoder Cache，简称 EC）经跨实例连接器 `ECConnector`（EC 连接器）交给后续的 Prefill（P 节点）或混合 PD 实例继续语言推理，使编码、语言预填充与语言解码三段各自独立配卡和扩缩容，直接化解单实例[多模态推理](multimodal-inference.md)在高并发混跑集群里的三重资源错配：
 
 - **权重与并行错配**：视觉编码器（**ViT**，Vision Transformer）权重只有几百 MB 到 `1 GiB`，却被迫跟着 32B/72B 语言主干开高倍 **TP**（张量并行）/ **EP**（专家并行），占满整组高端 NPU。
 - **跨模态阻塞**：多张高分辨率图片突发涌入时，会堵住同实例里的纯文本请求，拉高引擎首词延迟 **TTFT**（Time To First Token）。
@@ -84,14 +86,14 @@ file: epd-plate-three-pool-cutaway
 file: epd-fig-three-pool
 ```
 
-EPD 支持两种渐进部署形态：**两池轻量形态（`E + PD`）**（仅把视觉编码拆给独立 E 池，语言侧维持混部）与**三池完整形态（`E + P + D`）**（再将语言侧拆成 P、D 两池）。以 `examples/disaggregated_encoder/disagg_epd_proxy.py` 中的均衡代理为例，一条请求的完整流转清晰分叉：
+EPD 支持两种渐进部署形态：**两池轻量形态（`E + PD`）**（仅把视觉编码拆给独立 E 池、语言侧维持混部，代理将 `--prefill-servers-urls` 设为 `"disable"` 即可先落地）与**三池完整形态（`E + P + D`）**（待长文与并发上量后，再将语言侧拆成 P、D 两池）。以 `examples/disaggregated_encoder/disagg_epd_proxy.py` 中的均衡代理为例，一条请求的完整流转清晰分叉：
 
 1. **代理判流与选池**：收到 `/v1/chat/completions` 请求后调用 `has_mm_input` 检查内容项（示例代理识别 `image_url`、`audio_url` 与 `input_audio`；纯文本或仅含 `video_url` 的请求不进 E 池），并按**最小活跃 token 优先队列**选池。纯文本请求彻底绕过 E 池直达 P → D，不再受视觉编码排队阻塞。
 2. **E 池（`ec_role = "ec_producer"`）极简执行与早退**：代理先发预编码请求（`fanout_encoder_primer`）给 E 实例。Worker 检测到自身为非消费端 EC 角色时，仅运行 `_execute_mm_encoder` 算出视觉嵌入并经 `ECConnector` 写出远端缓存，随即返回空输出**提前退出**，不跑语言主干前向、也不分配大块 LLM KV cache。因此官方脚本把 E 节点显存水位压到 `--gpu-memory-utilization 0.01`，同时把 `--max-num-batched-tokens` 拉高到 `114,688` 吞吐多图批（至于启动期是否跳过加载语言主干权重，另看只跑编码器模式与模型组件标记，见 [PD 分离页的 EPD 边界](pd-disaggregation.md#带图像的请求再把编码器分出去epd)）。
-3. **P 池（`ec_role = "ec_consumer"`）拉取嵌入完成语言 Prefill**：E 端确认写完后，代理携带相同 `x-request-id` 将请求转给 P（或 PD）实例。P 端调度器按内容哈希 `mm_hash` 发现命中后跳过本地 ViT，由 Worker 拉回视觉嵌入填入 `encoder_cache` 完成语言预填充。
+3. **P 池（`ec_role = "ec_consumer"`）拉取嵌入完成语言 Prefill**：E 端确认写完后，代理携带父请求的 `x-request-id` 将请求转给 P（或 PD）实例。P 端调度器按内容哈希 `mm_hash` 发现命中后跳过本地 ViT，由 Worker 拉回视觉嵌入填入 `encoder_cache` 完成语言预填充。
 4. **D 池（`kv_role = "kv_consumer"`）承接 KV 稳态解码**：三池形态下，P 与 D 经 `MooncakeLayerwiseConnector`（见 [Mooncake 连接器](mooncake-connector.md)）逐层把 KV cache 推给 D（由 D 借 **Metaserver**［元数据协调服务］反向触发远端 P 任务），D 端专注逐词吐出压低字间延迟 **ITL**（Inter-Token Latency）。
 
-## E 池为什么远比 P/D 省卡？一笔跨节点传输账单
+## E 池为什么远比 P/D 省卡：跨节点传输体量核算
 
 按一张常见 `448 × 448` 图像（`patch_size = 14`、$2 \times 2$ 合并后得 `256` 个视觉 token）、语言隐维 $D_{\text{llm}} = 4{,}096$、**BF16**（16 位脑浮点，每元素 `2 B`）核算 E→P 与 P→D 的传输体量差：
 
@@ -121,20 +123,15 @@ file: epd-fig-ec-connector
 | **`ECMemcacheConnector`**（`v0.30.0` 新增） | 多实例高速共享内存池（`MemcacheBackend`） | 支持 `ec_both` 共享模式（命中 `mm_hash` 即跳 ViT）；Worker 预分配并 `register_buffer` 注册定长 NPU 接收缓冲 `_recv_buffer`（`recv_buffer_tokens` 默认 **`8,192`**，硬检落在 `[2048, max_num_batched_tokens]`） |
 | **`AscendECMooncakeConnector`**（`v0.32.0rc+` / `main`） | 与 Mooncake PD 统一底座的生产级高速池传输 | 复用上游 `ECMooncakeConnector` 壳，替换为昇腾调度与异步拉取 Worker，并与同批新增的 `ECCPUConnector`（单机共享 `mmap`［内存映射］）互补 |
 
-## 常见误解
+## 三池联调时如何追踪同一条请求
 
-- **「E 节点也要像普通 LLM 一样预留 `0.9` 显存给 KV cache。」** 错。`ec_producer` 算完 `_execute_mm_encoder` 即提前返回，不跑语言前向也不分配大块 LLM KV cache，官方示例将其水位压至 `0.01`（语言权重启动期是否跳过加载另看组件标记与只跑编码器模式）。
-- **「开了 EPD 分离，纯文本请求也要先去 E 池绕一圈。」** 错。`disagg_epd_proxy.py` 通过 `has_mm_input` 判流，纯文本请求直接旁路进 P → D，反而免受图片编码阻塞。
-- **「`ECMemcacheConnector` 的 `recv_buffer_tokens` 设小点（如 `512`）更省显存。」** 错。`_get_recv_buffer_tokens` 硬检区间 `[2048, max_num_batched_tokens]`，小于 `2048` 或超批上限启动直接抛 `ValueError`。
-- **「上 EPD 就必须一步到位拆成 E + P + D 三套集群。」** 错。代理把 `--prefill-servers-urls` 设为 `"disable"` 即可先落地 `E + PD` 两池，待长文与并发上量后再演进为完整三池。
+先发一条带图片的请求。代理沿用传入的 `x-request-id`，没有这个头时会生成 UUID。默认单路转发时，E、P、D 可按同一 ID 查日志。若代理把图片分发给多个 E 实例，E 子请求的 ID 为 `<父 ID>:<序号>:<6 位随机十六进制数>`，P、D 仍用父 ID。此时按父 ID 前缀找齐各路。若 E 没收到请求，先查输入类型和分流。若 E 已写完而 P 未命中，再比对缓存键和连接器配置。
 
-## 生产边界与防坑速查表
-
-| 边界项 / 常见踩坑 | 触发条件与精确约束（`v0.30.0` 主基线） | 失败表现与工程处置 |
+| 检查位置 | 三池配置与限制（`v0.30.0`） | 现象与处理 |
 | --- | --- | --- |
 | **忘记关闭进程内 Processor 缓存** | 跨进程复用视觉嵌入时官方明确要求设 `--mm-processor-cache-gb 0` | 不关会导致各实例进程内缓存与跨实例 `mm_hash` 键失配，命中失效 |
-| **E 节点水位与请求 ID 头未配齐** | E 节点须设 `--gpu-memory-utilization 0.01`、`--no-enable-prefix-caching` 与 `--enable-request-id-headers` | 缺 `x-request-id` 头会令代理无法串联 E/P/D 三跳；水位过高浪费显存 |
-| **`recv_buffer_tokens` 越界** | `ECMemcacheConnector` 硬检 `2048 <= recv_buffer_tokens <= max_num_batched_tokens`（默认 `8192`） | 传入非整数或越界值在启动期直接抛 `ValueError` |
+| **E 端水位和日志追踪** | 示例在 E 端使用 `--gpu-memory-utilization 0.01`、`--no-enable-prefix-caching`，可加 `--enable-request-id-headers` 方便核对响应头 | 水位过高会浪费显存。客户端未提供请求 ID 时，从代理日志找生成的父 ID |
+| **`recv_buffer_tokens` 越界** | `ECMemcacheConnector` 在 `_get_recv_buffer_tokens` 中硬检 `2048 <= recv_buffer_tokens <= max_num_batched_tokens`（默认 `8192`） | 传入非整数或越界值（如 `512`）在启动期直接抛 `ValueError` |
 | **示例代理对视频输入未分流** | `disagg_epd_proxy.py` 的 `has_mm_input` 仅检测 `image_url` / `audio_url` / `input_audio` | 仅含 `video_url` 的请求不会被示例代理路由到 E 池，生产须按业务扩展判流 |
 | **三池模式叠加 PD 约束** | 展开为 `E + P + D` 时，P→D 段完整继承 [Mooncake 连接器](mooncake-connector.md) 的切分与对齐规则 | 须同时满足非 MLA `TP_P % TP_D == 0`、单角色等 PD 约束 |
 | **代理会话未就绪即接流量** | `disagg_epd_proxy` 未完成 `decode_session` 初始化时收到请求 | 返回 HTTP `500`（`Decode session not initialized`）；启动探针就绪后再切流量 |

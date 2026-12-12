@@ -616,4 +616,39 @@ describe("知识页正文：页末「对照源码」默认折叠与 raw: 内联�
     );
     expect(compiledHtml).toBe(liveHtml);
   });
+
+  it("rehypeSidenotes 将 GFM 脚注就近提升为 .wiki-sidenote-row 页边批注并移除尾部孤立 Footnotes 节", async () => {
+    const { compileMarkdown } = await import("../../../scripts/wiki/compile-markdown");
+    const md = [
+      "## 分块原理",
+      "",
+      "把 16 格切成 0 到 3 号物理块[^null-block]。",
+      "",
+      "[^null-block]: 真实引擎把 `0 号块` 留作 `null_block` 占位，详见 [块表](block-table.md)。",
+      "",
+      "## 对照源码",
+      "",
+      "源码说明。",
+      "",
+    ].join("\n");
+
+    const liveHtml = render(md);
+    expect(liveHtml).toContain('class="wiki-sidenote-row"');
+    expect(liveHtml).toContain('class="wiki-sidenote-ref"');
+    expect(liveHtml).toContain('data-sidenote-id="null-block"');
+    expect(liveHtml).toContain('id="sidenote-null-block"');
+    expect(liveHtml).toContain("null_block");
+    expect(liveHtml).not.toContain("data-footnotes");
+    expect(liveHtml).not.toContain("footnote-label");
+
+    const compiled = compileMarkdown(md);
+    const compiledHtml = renderToStaticMarkup(
+      createElement(
+        ReactMarkdown,
+        { remarkPlugins: [], rehypePlugins: [() => () => structuredClone(compiled) as never] },
+        "",
+      ),
+    );
+    expect(compiledHtml).toBe(liveHtml);
+  });
 });

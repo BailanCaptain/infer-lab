@@ -1,10 +1,11 @@
 ---
 id: core-cli-params
-title: 昇腾 vllm serve 调参全景指南：五步参数决策地图、显存实测账本与源码排雷
+title: 昇腾 vllm serve 调参全景指南：五步参数决策地图、显存实测明细与源码排雷
 type: concept
 origin: direct
 legacyAnchors:
-  五个核心旋钮到底在拉扯哪两张账单: 算透一张昇腾卡的显存账dense-与-moe-真机实测对照
+  五个核心旋钮到底在拉扯哪两张账单: 单卡显存构成核算dense-与-moe-真机实测对照
+  算透一张昇腾卡的显存账dense-与-moe-真机实测对照: 单卡显存构成核算dense-与-moe-真机实测对照
   为什么昇腾在线服务默认批预算是-2048拆解-6-分支求值与-sppcp-静默取整: 一步前向怎样分蛋糕单步批预算与默认-2048-破案
   默认批预算怎样从-2048-或-256-起步拆解-6-分支求值与-sppcp-静默取整: 一步前向怎样分蛋糕单步批预算与默认-2048-破案
   1-参数解析早退notimplementederror-如何把-device_memory-置零: 1-参数解析早退三档硬件表与-device_memory-归零
@@ -12,8 +13,10 @@ legacyAnchors:
   跨子系统联动哪些组合会悄悄失效哪些会直接报错: 按危害等级排雷静默失效运行期炸雷与启动硬拦截
   静默改写: 1-第一档最危险不报错的静默失效与后写覆盖
   静默改写规则: 1-第一档最危险不报错的静默失效与后写覆盖
+  常见误解: 线上调参异常与配置边界核对
+  生产边界与防坑速查表: 线上调参异常与配置边界核对
 summary: >-
-  按真实上线顺序建立昇腾 vllm serve 完整参数决策地图：从量化与 TP/EP/PP 并行、910B3 60.96 GiB 稠密与 MoE 显存实测账本、图编译融合、批预算 6 分支求值，到静默失效与 P/D 联检排雷。
+  按真实上线顺序建立昇腾 vllm serve 完整参数决策地图：从量化与 TP/EP/PP 并行、910B3 60.96 GiB 稠密与 MoE 显存实测明细、图编译融合、批预算 6 分支求值，到静默失效与 P/D 联检排雷。
 aliases:
   - vllm serve 核心参数
   - 核心参数调优
@@ -59,13 +62,13 @@ evidence: C
 relations:
   - to: ascend-model-onboarding
     kind: builds-on
-    note: 先核对五维环境配套与模型目录静态账，再按本页五步决策顺序定启动参数
+    note: 先核对五维环境配套与模型目录静态开销，再按本页五步决策顺序定启动参数
   - to: chunked-prefill
     kind: builds-on
     note: 理解单步先扣 Decode 再分给 Prefill 的预算博弈，才能看清批预算参数对首字与吐字的影响
   - to: kv-cache-memory-profiling
     kind: builds-on
-    note: 显存水位比例与启动七级扣减细节在那页展开，本页把全部影响单卡显存的参数家族放进同一张账本
+    note: 显存水位比例与启动七级扣减细节在那页展开，本页把全部影响单卡显存的参数家族放进同一份清单
   - to: ascend-config-system
     kind: builds-on
     note: 理解 additional_config 的解析入口与校验时机，才能追踪跨子系统静默改写
@@ -76,10 +79,10 @@ relations:
     kind: builds-on
     note: P/D 分离两侧不对称并行目标与 Mooncake 传输约束是双实例联检的架构前提
 contradicts: []
-updated: '2026-12-06'
+updated: '2026-12-12'
 ---
 
-**很多人在昇腾上第一次调 `vllm serve`，都有过这种挫败感：加卡做张量并行，吐字反而变慢；把显存水位调到 `0.95`，服务没接一条请求就先爆了显存；明明写上了图融合开关，压测吞吐却纹丝不动。**
+很多人在昇腾上第一次调 `vllm serve`，都有过这种挫败感：加卡做张量并行，吐字反而变慢；把显存水位调到 `0.95`，服务没接一条请求就先爆了显存；明明写上了图融合开关，压测吞吐却纹丝不动。
 
 问题往往不在某一个参数填错了，而在于**调参的顺序反了**。一张昇腾卡的显存、带宽和每一步计算额度紧紧咬在一起：权重怎么切、KV 缓存留多大、算子怎么录图、每步塞多少请求、跨实例怎么接力，每一步都卡着下一步的脖子。
 
@@ -99,21 +102,21 @@ updated: '2026-12-06'
 
 摸清这张总地图后，真正决定上线顺不顺手的，是后面三件最容易算糊涂的事：**单卡显存到底怎么分、单步批预算为什么默认退回 `2048`、以及哪些参数组合会悄悄失效或当场拦停**。
 
-## 算透一张昇腾卡的显存账：Dense 与 MoE 真机实测对照
+## 单卡显存构成核算：Dense 与 MoE 真机实测对照
 
 **动手调任何显存参数前，先记住一个和 NVIDIA 不同的基数：昇腾 `910B3` 板卡标称 `64 GiB`，但启动时 `acl.rt.get_mem_info` 返回给进程的可用总量是 `60.96 GiB`。**
 
-如果不手传固定字节数 `--kv-cache-memory-bytes`（注意启动日志里的建议文案仍印成 `--kv-cache-memory=...`），`NPUWorker` 会拿这个进程可见总量 $M_{\text{total}}$ 乘以水位比例 `--gpu-memory-utilization`（$u$，源码默认 **`0.92`**），划出本实例允许使用的预算线 `requested_memory`。随后，引擎用假输入跑一遍摸底前向 `profile_run()`，从预算里扣掉常驻权重、试跑激活峰值以及非 PyTorch 底噪，剩下的才一次性切成基础 KV 池：
+如果不手传固定字节数 `--kv-cache-memory-bytes`（注意启动日志里的建议文案仍印成 `--kv-cache-memory=...`），`NPUWorker` 会拿这个进程可见总量 $M_{\text{total}}$ 乘以水位比例 `--gpu-memory-utilization`（$u$，源码默认 **`0.92`**，部分旧 FAQ 残留的 `0.9` 文案已过时），划出本实例允许使用的预算线 `requested_memory`。随后，引擎用假输入跑一遍摸底前向 `profile_run()`，从预算里扣掉常驻权重、试跑激活峰值以及非 PyTorch 底噪，剩下的才一次性切成基础 KV 池：
 
 $$M_{\text{KV,base}} = M_{\text{total}} \times u - \bigl(M_{\text{weights}} + M_{\text{act}}(B_{\text{tokens}}) + M_{\text{non-torch}}\bigr)$$
 
-如果还开了多 KV 组、层复用、卸载或 KVPP，框架会在这笔基础池上继续裁剪（七级明细见 [KV cache 显存预算](kv-cache-memory-profiling.md)）。把稠密模型 `Qwen3-8B` 和 MoE 模型 `Qwen3-30B-A3B` 在 `910B3` 上的真机账本并排摆开，五块显存各自归谁管，一眼就能看透：
+如果还开了多 KV 组、层复用、卸载或 KVPP，框架会在这份基础池上继续裁剪（七级明细见 [KV cache 显存预算](kv-cache-memory-profiling.md)）。把稠密模型 `Qwen3-8B` 和 MoE 模型 `Qwen3-30B-A3B` 在 `910B3` 上的真机显存明细并排摆开，五块显存各自归谁管，一眼就能看透：
 
 ```wiki-diagram
 file: core-cli-four-knobs
 ```
 
-下面这份真机对账表采自 [Ascend 910B3 真机实测基线](../sources/ascend-910b3-measured-baseline.md)。其中 `Qwen3-8B` 设 `u=0.85`、`max_model_len=32768`，`Qwen3-30B-A3B` 设 `u=0.88`；单卡与八卡 `Qwen3-8B` 的输入长度不同，跨组对照请盯稳态 `TPOT`：
+下面这份真机实测核对表采自 [Ascend 910B3 真机实测基线](../sources/ascend-910b3-measured-baseline.md)。其中 `Qwen3-8B` 设 `u=0.85`、`max_model_len=32768`，`Qwen3-30B-A3B` 设 `u=0.88`；单卡与八卡 `Qwen3-8B` 的输入长度不同，跨组对照请盯稳态 `TPOT`：
 
 | 模型与并行拓扑（910B3 真机） | 单卡权重 | `non_torch` | 单卡可用 KV | 总 KV 容量（tokens） | 预算外录图占用 | 单请求 `TPOT` | `c=16` 总吞吐 |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -128,13 +131,19 @@ file: core-cli-four-knobs
 
 **第一，压缩和拆权重，稠密看量化与 TP，MoE 关键看 EP。** 同样是 `Qwen3-30B-A3B`，4 卡 `TP=4+EP=4` 每张卡要扛 `14.27 GiB` 权重；扩到 8 卡 `DP=2+TP=4+EP=8` 后，路由专家均摊到 8 张卡上，单卡权重直接腰斩到 `7.52 GiB`，单卡可用 KV 池立刻多出 `6.48 GiB`。反过来，如果你在 Atlas A3 或昇腾 950 上开了带非零 `num_redundant_experts` 的 EPLB，每卡多出来的冗余专家副本会反向吃掉权重显存（Atlas A2 不支持冗余专家，必须保持为 `0`）。
 
-**第二，加 TP 首先换来的是容量，不保证单请求更快。** 网上很多教程习惯把“加 TP”和“降延迟”画等号，但这组 `910B3` 实测给出了相反的结果：`Qwen3-8B` 从单卡扩到八卡，总 KV 容量涨了十倍（单卡可用 KV 池也从 `36.29 GiB` 涨到 `49.27 GiB`），单请求吐字间隔 `TPOT` 却从 `78.54 ms` 一路拖慢到 `94.42 ms`。原因很实在——每一层前向多出两次跨卡 `All-Reduce` 同步，叠加一项候选因素：`v0.30.0` 非连续 KV 视图在 Eager 解码实测中会触发整池复制，若线上 `FULL` 图同样重放该复制（尚待线上设备时间线实测），每卡缓存池变大还会加重这笔开销。所以记住一条朴素原则：**单卡装得下且 KV 够用时，优先用多副本（独立实例或 DP）扩吞吐；装不下或真需要海量 KV 时再加 TP 与 EP。**
+**第二，加 TP 首先换来的是容量，不保证单请求更快。** 网上很多教程习惯把“加 TP”和“降延迟”画等号，但这组 `910B3` 实测给出了相反的结果：`Qwen3-8B` 从单卡扩到八卡，总 KV 容量涨了十倍（单卡可用 KV 池也从 `36.29 GiB` 涨到 `49.27 GiB`），单请求吐字间隔 `TPOT` 却从 `78.54 ms` 一路拖慢到 `94.42 ms`。原因很实在——每一层前向多出两次跨卡 `All-Reduce` 同步，叠加一项候选因素：`v0.30.0` 非连续 KV 视图在 Eager 解码实测中会触发整池复制，若线上 `FULL` 图同样重放该复制（尚待线上设备时间线实测），每卡缓存池变大还会加重这项开销。所以记住一条朴素原则：**单卡装得下且 KV 够用时，优先用多副本（独立实例或 DP）扩吞吐；装不下或真需要海量 KV 时再加 TP 与 EP。**
 
 **第三，KV 池吃紧时，先压单条占用，别急着猛拉 `u`。** 最立竿见影的办法是按业务截短 `--max-model-len`。这个参数默认取模型 `config.json` 上限（比如 `40960`），传 `-1` 则按剩余显存自动收敛；启动校验会先预留 `1` 个永久空块，确认至少装得下 `1` 条满长序列，如果超过模型训练上限且没设 `VLLM_ALLOW_LONG_MAX_MODEL_LEN=1` 会直接抛 `ValueError`。如果业务确实需要长上下文，还可以叠加 `--kv-cache-dtype`（用 C8 或 `mxfp8` 压低每词字节数）或者跨卡上下文并行 `PCP / DCP`，都比把水位拉到极限安全得多。
 
-**第四，昇腾录图发生在切完 KV 之后，只能吃右侧预算外余量 $(1 - u) \times M_{\text{total}}$。** 按 `910B3` 可见 `60.96 GiB` 算，默认 `u = 0.92` 只给预算外留了 `4.88 GiB`；一旦手滑拧到 `0.96`，预算外就只剩 `2.44 GiB`。真机实测里，连 `Qwen3-0.6B` 这种小模型在 `u = 0.90` 下切完 KV 后录 `FULL` 图都照样 OOM，降到 `u = 0.82`（录图实占 `3.90 GiB`）才稳稳通过。所以昇腾生产环境通常把 `u` 显式留在 `0.85 ~ 0.90`，录图显存还紧张就去收窄 `--compilation-config` 里的 `cudagraph_capture_sizes`（见 [ACL Graph](acl-graph.md)）。
+**第四，昇腾先切 KV 池，再录图。** 自动规划下可用于录图的预算外余量是 $(1-u) \times M_{\text{total}}$。按下图的 `910B3` 可见 `60.96 GiB` 计算，默认 `u = 0.92` 留出 `4.88 GiB`。改成 `0.90` 后，实例预算为 `54.86 GiB`，余量为 `6.10 GiB`。若提高到 `0.96`，余量只剩 `2.44 GiB`。
 
-想按自己的卡型、模型、量化和并行方案直接算一遍每卡显存，并送进 3D 机架看水位，直接打开 [部署算账台](#/tools?tab=calculator)。
+```wiki-diagram
+file: core-cli-myths-vs-truth
+```
+
+余量增大也不能保证录图成功。实测 `Qwen3-0.6B` 在 `u = 0.90` 下录 `FULL` 图仍然 OOM，降到 `0.82` 后通过，录图实占 `3.90 GiB`。可以从 `0.85 ~ 0.90` 试起，结合日志调整，必要时收窄 `--compilation-config` 中的 `cudagraph_capture_sizes`（见 [ACL Graph](acl-graph.md)）。
+
+想按自己的卡型、模型、量化和并行方案直接算一遍每卡显存，并送进 3D 机架看水位，直接打开 [部署容量测算台](#/tools?tab=calculator)。
 
 ## 一步前向怎样分蛋糕？单步批预算与默认 2048 破案
 
@@ -144,7 +153,7 @@ file: core-cli-four-knobs
 
 - 这一步里已经有 `200` 条对话正在逐词生成（Decode）。调度器永远优先照顾已经在跑的请求：普通吐字每条先占 `1` 个名额，开投机解码验证 $K$ 个草稿词则每条占 `1 + K` 个名额，这 `200` 条先划走 `200` 个 token。
 - 这时新来一条 `5,000` token 的长提示词，本步只剩 `2048 - 200 = 1848` 个名额给它算第一截。整条提示词会拆成 `1848 + 1848 + 1304` 三步算完，最后一步才吐出首字。
-- 接下来两头一拧就能看见反噬：如果把 `--max-num-seqs` 拉到 `1000` 并真挤进 `1000` 条在跑对话，每步留给新请求的额度立刻缩成 `1048`，首字得拖到五步才出，同时采样器 logits 与默认录图档位显存也跟着涨；反过来，如果把 `--max-num-batched-tokens` 猛拉到 `16384` 让长文一步算完，不仅这一步耗时暴涨、把同车吐字的 `200` 条请求卡住，还会放大冷启动 `profile_run()` 的假输入宽度，从固定显存预算里等量挖走可用 KV 池（具体增幅以实机日志 `Actual usage` 为准）。
+- 接下来两头一拧就能看见反噬：如果把 `--max-num-seqs` 调到 `1001`，已有 `1000` 条对话各解码一个词，还剩一个名额可接新请求，每步留给新请求的额度立刻缩成 `1048`，首字得拖到五步才出，同时采样器 logits 与默认录图档位显存也跟着涨；反过来，如果把 `--max-num-batched-tokens` 猛拉到 `16384` 让长文一步算完，不仅这一步耗时暴涨、把同车吐字的 `200` 条请求卡住，还会放大冷启动 `profile_run()` 的假输入宽度，从固定显存预算里等量挖走可用 KV 池（具体增幅以实机日志 `Actual usage` 为准）。
 
 看清这层拉扯后，就能顺手解开一个几乎每个昇腾新手都遇过的怪事：**机器明明插着 64 GiB 的 Atlas A2/A3，甚至 128 GiB 以上的 950DT，为什么不传 `--max-num-batched-tokens` 时，日志里默认批预算还是 `2048`，而不是大显存卡的 `8192` 或 `16384`？** 整条求值链就藏在下面这张图里：
 
@@ -292,20 +301,7 @@ vllm serve /path/to/Qwen3-30B-A3B-W8A8 \
 grep -E "Defaulting max_num_batched_tokens|Actual usage:|Available KV cache memory|kv-cache-memory" serve.log
 ```
 
-## 常见误解
-
-先对照三阶段参数落地顺序（源码默认 → 命令行显式 → 平台校验覆写）与 `910B3` 可见 `60.96 GiB` 显存出口尺，再逐条拆解线上最高频的四组误区：
-
-```wiki-diagram
-file: core-cli-myths-vs-truth
-```
-
-- **「调单卡显存和并发只需要看 TP、水位、句长、并发数和批预算」**：不完整。在昇腾上，量化（`--quantization`）、MoE 的 EP（`--enable-expert-parallel` + `--data-parallel-size`）、PP、EPLB 冗余专家、`--kv-cache-dtype`、上下文并行（PCP/DCP）、录图档位（`cudagraph_capture_sizes`）以及 `HCCL_BUFFSIZE*` 同样直接改写单卡显存账本。
-- **「64 GiB / 128 GiB 昇腾卡默认批预算跟 H100 一样是 `8192`，或者昇腾在线默认永远锁死 `2048`」**：两头都错。`64 GiB` 卡即便读到真实显存也因 `< 70 GiB` 落入 `2048`；`128 GiB` 卡在标准 CLI 下因早退归零同样落入 `2048`（若外层 Python 提前初始化了 `torch.npu`，`128 GiB` 非 A100 从 `8192` 起算，`>= 160 GiB` 从 `16384` 起算）。此外，批式 DP MoE 从 `256` 起算，后续吞吐翻倍、关闭分块、多模态保底、容量封顶和 `SP+PCP` 取整都会改写最终值。
-- **「`--gpu-memory-utilization` 默认是 `0.9`，而且不写 `--compilation-config` 时默认的 `enable_npugraph_ex: true` 会自动生效」**：两半都错。`v0.30.0` 源码的真实默认水位是 **`0.92`**（`0.9` 是旧 FAQ 遗留文案），且昇腾图捕获吃的是预算外余量；同时，不传 `--compilation-config` 时上游默认图模式是 **`FULL_AND_PIECEWISE`**，平台会静默把三级融合全刷回 `False`，必须显式配 `FULL_DECODE_ONLY` 或 `FULL`。
-- **「教程里的 `HCCL_BUFFSIZE_EP` 在 `vllm_ascend/envs.py` 搜不到，说明是写错的废变量」**：错。Python 侧 `envs.py` 只登记框架自己读取的少量变量，其余 `HCCL_*` 与 `ASCEND_*` 变量可能由底层 `libhccl.so` 或 CANN 运行时直接消费；核对目标版本 CANN 手册前不要随手删掉。
-
-## 生产边界与防坑速查表
+## 线上调参异常与配置边界核对
 
 | 线上现象 / 调参目标 | `v0.30.0` 物理根因与触发边界 | 推荐核查与处置动作 |
 |---|---|---|
@@ -315,6 +311,7 @@ file: core-cli-myths-vs-truth
 | **开了 `enable_super_kernel` 或默认 `npugraph_ex` 毫无加速** | 未传 `--compilation-config` 默认走 `FULL_AND_PIECEWISE`，或手配了 `PIECEWISE`/`NONE`，或硬件是 `310P`，平台静默清空三级融合 | 显式加 `--compilation-config '{"cudagraph_mode":"FULL_DECODE_ONLY"}'`（若用 `FA3` 则避开该模式），并用 [配置体检器](#/tools?tab=doctor) 复核 |
 | **调大 `--max-num-batched-tokens` 后并发上限骤降** | 启动试跑 `profile_run()` 按批预算构造假输入，激活与工作区峰值上涨后从固定预算池等量挖走 KV 池 | 先按业务截短 `--max-model-len` 或压低单条 KV 占用，并用启动日志 `Actual usage` 核对实际扣减 |
 | **压测开 `VLLM_LOGGING_LEVEL=DEBUG` 导致 TTFT 暴涨** | `DEBUG` 在热路径触发高频显存查询与图指针校验（`910B3` TP8 实测 TTFT 恶化 `+39.48%`） | 压测与生产严格保持 `INFO`，仅单次核对默认求值树时短时切 `DEBUG` |
+| **脚本含 `HCCL_BUFFSIZE_EP` 等在 `vllm_ascend/envs.py` 搜不到的变量** | Python 侧 `envs.py` 仅登记框架直接读取的少量变量，其余 `HCCL_*` 与 `ASCEND_*` 可能由底层 `libhccl.so` 或 CANN 运行时直接消费 | 核对目标版本 CANN 官方手册与模型部署指南确认，勿仅凭 Python 仓未命中随手误删 |
 
 ## 对照源码
 

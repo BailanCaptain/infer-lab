@@ -3,6 +3,9 @@ id: multimodal-inference
 title: 多模态推理与视觉编码基础：Patch 展开、M-RoPE、ViT 数据并行与两级编码缓存
 type: concept
 origin: direct
+legacyAnchors:
+  常见误解: 多模态预处理与编码缓存核对
+  生产边界与防坑速查表: 多模态预处理与编码缓存核对
 summary: >-
   多模态推理先在前端完成媒体下载、CPU 预处理与占位展开，再经 ViT 编码原地覆写进文本嵌入并以三维 M-RoPE 注入时空坐标；本页讲清前端预处理、四级缓存分工、ViT --mm-encoder-tp-mode data 并行与 v0.30.0 两级 ScoreEncoderCacheManager。
 aliases:
@@ -82,9 +85,7 @@ contradicts: []
 updated: '2026-12-02'
 ---
 
-**多模态推理（Multimodal Inference）在同一条请求中同时接收文本与图像、视频或音频，分三步完成衔接：先把非文本媒体切块并编码成特征向量，再原地替换序列里的占位槽，最后送入语言模型逐词生成。** 其中负责把图像或视频帧切成小块（**Patch**，固定像素大小的正方形图像块）并编码为向量的网络，通常是 **ViT**（Vision Transformer，视觉编码器）。
-
-沿[请求全景](request-overview.md)与[分词入口](token.md)走进语言模型（也可在[模型探索 3D 沙盘](/#/model)中对照纯文本的查表与逐层前向）时，纯文本请求只需查一次 [Embedding](embedding.md) 词表即可进入首层 Transformer。一旦消息里附带图片或视频，语言主干既读不懂原始 RGB（红绿蓝三通道）像素，也分不清二维平面里“上下相邻”的图像块拉平成一维序列后其实相隔一整行。多模态推理体系正是为了解决**媒体如何变 token、视觉编码器如何跨卡不卡顿、以及重复图片如何免重算**这三道工程难题。
+沿[请求全景](request-overview.md)与[分词入口](token.md)进入语言模型时，纯文本请求可以直接用编号查 [Embedding](embedding.md) 词表，过程见[模型探索 3D 沙盘](/#/model)。图像或视频则先分成图像块（Patch），由视觉编码器（通常为 ViT，即 Vision Transformer）提取特征。音频走模型对应的采样和编码路径。下面以图像为例，看看视觉特征如何替换序列中的占位槽，再送入语言模型逐词生成。
 
 ```wiki-diagram
 file: multimodal-plate-cutaway
@@ -92,17 +93,17 @@ file: multimodal-plate-cutaway
 
 ## 一张图怎样变成语言模型吃得下的 token 序列？
 
-前端处理器（MultiModal Processor，接入入口见 [API server 入口](api-server-entry.md)）收到图像、视频或音频后，并不等待 NPU 算完视觉网络才构造序列。它先在宿主机 CPU 上解码、整理成模型可读的像素张量，再按分辨率与合并步幅算出精确的视觉 token 数量；随后直接在 `input_ids` 里展开等量的**占位 token（placeholder token）**，同时附带像素块张量与三维网格描述符 `image_grid_thw = (T, H, W)`（时间帧数、竖向网格行数、横向网格列数）。
+前端处理器（MultiModal Processor，接入入口见 [API server 入口](api-server-entry.md)）收到一张图像后，并不等待 NPU 算完视觉网络才构造序列。它先在宿主机 CPU 上解码、整理成模型可读的像素张量，再按分辨率与合并步幅算出精确的视觉 token 数量；随后直接在 `input_ids` 里展开等量的**占位 token（placeholder token）**，同时附带像素块张量与三维网格描述符 `image_grid_thw = (T, H, W)`（时间帧数、竖向网格行数、横向网格列数）。
 
 用最小位置示意看占位展开如何与语言序列对齐：设纯文本分为 $T_0, T_1$ 两个位置，图片 A 需要 `2` 个特征位置、图片 B 需要 `3` 个。按消息顺序展开后得到 `[T₀, A₀, A₁, T₁, B₀, B₁, B₂]` 共 `2 + 2 + 3 = 7` 个位置——A 占偏移 `1`、长度 `2`，B 占偏移 `4`、长度 `3`。
 
 CPU 预处理器会先检测模型自身 processor 是否已展开占位标记；未展开则按更新规则补齐，并核验媒体数量、更新条目与占位范围一致。即便调用方直接传入文本编号也须维持这层映射；仅当某些模型 processor 要求文字与媒体联合输入时，框架才临时构造匹配文字，并非重套真实聊天模板。
 
-以典型的 Qwen2.5-VL / Qwen3-VL 视觉切块规则做一笔示意账：设输入单张静图分辨率为 $448 \times 448$，视觉编码器块大小 `patch_size = 14`，经过视觉末尾的 $2 \times 2$ 空间合并（`spatial_merge_size = 2`，把相邻 4 块压成 1 个语言输入槽）后，送入语言主干的视觉 token 数为：
+以典型的 Qwen2.5-VL / Qwen3-VL 视觉切块规则做一次示意推算：设输入单张静图分辨率为 $448 \times 448$，视觉编码器块大小 `patch_size = 14`，经过视觉末尾的 $2 \times 2$ 空间合并（`spatial_merge_size = 2`，把相邻 4 块压成 1 个语言输入槽）后，送入语言主干的视觉 token 数为：
 
 $$N_{\text{vis}} = T \times \frac{H_{\text{px}}}{\text{patch\_size} \times \text{merge}} \times \frac{W_{\text{px}}}{\text{patch\_size} \times \text{merge}} = 1 \times \frac{448}{28} \times \frac{448}{28} = 16 \times 16 = 256$$
 
-若语言主干隐藏维 $D_{\text{llm}} = 4096$、`BF16`（每个浮点数占 `2 B`），这张图产出的视觉嵌入矩阵形状为 `[256, 4096]`，显存仅占 `2 MiB`。进入执行器 `ModelRunner` 后，引擎先对未命中编码缓存的媒体调用 `embed_multimodal()` 跑完 ViT 与跨模态投影层，再由 `_merge_multimodal_embeddings` 按布尔掩码 `is_multimodal` 执行一次**原地覆写**：`inputs_embeds[is_multimodal] = mm_embeds_flat.to(dtype=inputs_embeds.dtype)`。若产出的视觉向量行数与占位 token 数不一致，此处立即抛 `ValueError` 拦截。
+若语言主干隐藏维 $D_{\text{llm}} = 4096$、`BF16`（每个浮点数占 `2 B`），这张图产出的视觉嵌入矩阵形状为 `[256, 4096]`，显存仅占 `2 MiB`。进入执行器 `ModelRunner` 后，引擎先对未命中编码缓存的媒体调用 `embed_multimodal()` 跑完 ViT 与跨模态投影层，再由 `_merge_multimodal_embeddings` 按布尔掩码 `is_multimodal` 执行一次**原地覆写**：`inputs_embeds[is_multimodal] = mm_embeds_flat.to(dtype=inputs_embeds.dtype)`（若产出的视觉向量行数与占位 token 数不一致，此处立即抛 `ValueError` 拦截）；进入语言主干后，这 `256` 个视觉位置都会像普通文本 token 一样各自占用 KV cache 块并参与自注意力计算，而非 1 张图只占 1 个 token。
 
 ```wiki-diagram
 file: multimodal-fig-pipeline-mrope
@@ -180,7 +181,7 @@ file: multimodal-fig-score-ec-cache
 
 它的运转逻辑分成调度器决策与 Worker 执行两半：
 
-1. **新算条目先落 CPU 大池**：未命中缓存而新经 ViT 算出的视觉嵌入，调度器先在主机内存池（`cpu_cache_slots` 默认 `100,000` 槽；若主机槽位不足则对零引用旧项按 `popitem(last=False)` 做 FIFO 逐出）记账。Worker 通过锁页内存（`pin_memory=True`，不换出到磁盘、可供 NPU 借 **DMA**［直接内存访问］异步执行设备到主机拷贝 **D2H**）与 `non_blocking=True` 拷入 `cpu_encoder_cache`，设备侧只暂存于 `tmp_encoder_cache`（待请求结束并移除请求状态、且不再有活跃请求引用该 `mm_hash` 时删除），不长期霸占 HBM。
+1. **新算条目先落 CPU 大池**：未命中缓存而新经 ViT 算出的视觉嵌入，调度器先在主机内存池（`cpu_cache_slots` 默认 `100,000` 槽；若主机槽位不足则对零引用旧项按 `popitem(last=False)` 做 FIFO 逐出）登记。Worker 通过锁页内存（`pin_memory=True`，不换出到磁盘、可供 NPU 借 **DMA**［直接内存访问］异步执行设备到主机拷贝 **D2H**）与 `non_blocking=True` 拷入 `cpu_encoder_cache`，设备侧只暂存于 `tmp_encoder_cache`（待请求结束并移除请求状态、且不再有活跃请求引用该 `mm_hash` 时删除），不长期霸占 HBM，不会把所有算过的图片锁死在显存里引发显存溢出（**OOM**，Out of Memory）。
 2. **基于重算代价与热度的评分晋升**：每次命中都会累计访问频次 `freq` 与新鲜度 `clock`（每 `clock_decay_every = 64` 次请求衰减，上限 `max_clock = 15`），再乘以视觉重算代价与槽位之比 `cal_cost`（视觉自注意力为 $O(s^2)$、存储为 $O(s)$，比值随 Patch 长度 $s$ 线性增长，正比于 $\alpha s + \beta$）：
 
 $$\text{score} = (\text{freq} + \text{clock}) \times \text{cal\_cost}, \qquad \text{cal\_cost}(s) = \frac{L_{\text{vis}}(\alpha s + \beta)}{4 \times 10^{14}}$$
@@ -188,14 +189,7 @@ $$\text{score} = (\text{freq} + \text{clock}) \times \text{cal\_cost}, \qquad \t
 其中 $L_{\text{vis}}$ 对 `qwen3_5` 取 `27` 层、其余默认 `32` 层。当 CPU 条目再次命中时，若 NPU 空槽足够则直接晋升；若空槽不足且可回收槽位足够，`should_promote` 把候选条目不含 `clock` 的得分与 NPU 可回收集合 `npu_freeable` 中按升序排在 **`promote_percentile`（默认 `0.2`，即低 `20%` 分位）** 的门槛比较。得分达到或超过门槛（`score >= threshold`）才批量淘汰低分项（一次性清理到够放新项且尽量留出 **`watermark`（默认 `0.2`）** 空槽），再由 Worker 在当前 NPU 流发起非阻塞的主机到设备（**H2D**，Host-to-Device）拷贝晋升至常驻 `encoder_cache`，并由 `torch.npu.Event` 追踪拷贝完成与源缓冲生命周期。
 3. **防御性兜底**：若调度器判定某条目在 CPU 缓存命中、但 Worker 临时缓存尚未就绪，`_get_encoder_output_from_cache` 会退回同步 H2D 补拷并写入 `tmp_encoder_cache`，避免状态微差演变成致命 cache miss。上述 CPU—NPU 三态搬运在 `v0.30.0` 由 `Model Runner V1` 完整消费；切入 `Model Runner V2` 后的消费者接线边界详见 [Score 两级缓存与 MRV2 接线边界](multimodal-encoder-cache.md#上游单级引用计数-vs-昇腾-scoreencodercachemanager-与-main-接线边界) 及文末四版本切片。
 
-## 常见误解
-
-- **「多模态模型里 1 张图片只占 1 个 token 的 KV cache？」**：错。1 张图在预处理阶段就会按分辨率和合并步幅展开成几十到上千个占位 token（如 `448×448` 示意下为 `256` 个）；进入语言主干后，每个视觉 token 都会像普通文本 token 一样占用 KV cache 块并参与自注意力计算。
-- **「开了 TP=8 就应该把 ViT 也按权重切 8 份，这样一定更快？」**：错。ViT 参数量很小但层数并不少，按权重切分会在每层引入两次小包 `All-Reduce`；多图并发下开启 `--mm-encoder-tp-mode data` 往往能消除数十次同步通信，且视觉头数不能被 TP 整除时框架本身也会强制回退为 `data`。
-- **「开了 `ScoreEncoderCacheManager` 会把所有算过的图片都死锁在 NPU 显存里导致显存溢出（OOM，Out of Memory）？」**：错。新编码出的嵌入默认写入锁页 CPU 缓存，设备侧仅在请求存续期暂存 `tmp_encoder_cache`（无活跃请求引用该 `mm_hash` 即删除）；只有空槽充足或综合得分达到 `promote_percentile` 门槛的热点条目才会晋升进固定槽位上限的 NPU 常驻池。
-- **「纯文本请求走多模态模型时，M-RoPE 会破坏文本位置编码？」**：错。对所有纯文本 token，三维坐标 `(T, H, W)` 的三行取值完全一致，三段频率查出的旋转角与标准 1D RoPE 严格等价。
-
-## 生产边界与防坑速查表
+## 多模态预处理与编码缓存核对
 
 部署多模态视觉语言模型（VLM）时，媒体下载缓存、UUID 省传、视觉占位覆写、ViT 跨卡切分与两级编码缓存的典型踩坑集中在以下六项：
 

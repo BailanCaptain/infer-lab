@@ -1105,6 +1105,16 @@ export interface CompiledHastViewProps {
  * Find the root child index right after the opening intro paragraphs (at most 2 paragraphs,
  * always before the first h2, and never at index 0) so Paragraph 1 always opens above the fold.
  */
+function isSidenoteRowWithParagraph(node: CompiledNode): boolean {
+  const cls = node.properties?.className;
+  const isRow =
+    (Array.isArray(cls) && cls.includes("wiki-sidenote-row")) ||
+    (typeof cls === "string" && cls.split(/\s+/).includes("wiki-sidenote-row"));
+  if (!isRow) return false;
+  const main = (node.children ?? []).find((c) => c.type === "element" && c.tagName === "div");
+  return Boolean((main?.children ?? []).some((c) => c.type === "element" && c.tagName === "p"));
+}
+
 function findAfterOpeningInsertIndex(children: readonly CompiledNode[] | undefined): number {
   if (!children || children.length === 0) return -1;
   let seenParagraphs = 0;
@@ -1117,7 +1127,7 @@ function findAfterOpeningInsertIndex(children: readonly CompiledNode[] | undefin
       // Allow an initial opening <h2> (e.g. device-memory, tensor-parallel) before counting lead <p> paragraphs.
       continue;
     }
-    if (child.tagName === "p") {
+    if (child.tagName === "p" || (child.tagName === "div" && isSidenoteRowWithParagraph(child))) {
       seenParagraphs += 1;
       lastLeadIndex = i;
       if (seenParagraphs >= 2) return i + 1;

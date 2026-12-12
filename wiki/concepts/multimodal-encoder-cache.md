@@ -3,8 +3,11 @@ id: multimodal-encoder-cache
 title: 多模态视觉编码与特征缓存：ViT 分块图捕获与 EncoderCacheManager
 type: feature
 origin: direct
+legacyAnchors:
+  常见误解: 缓存与视觉图配置边界核对
+  生产边界与防坑速查表: 缓存与视觉图配置边界核对
 summary: >-
-  深入多模态请求的视觉词元膨胀账单、EncoderCacheManager 在多轮变前缀对话与抢占驱逐重算中如何独立于文本 Prefix Caching 复用视觉编码特征（含 MRV2 下 Score 两级缓存接线边界）、ViT 预算打包与昇腾 EncoderAclGraphManager 图捕获回放，以及 msmodelslim / msprobe 在多模态新模型上线中的分工。
+  深入多模态请求的视觉词元膨胀开销、EncoderCacheManager 在多轮变前缀对话与抢占驱逐重算中如何独立于文本 Prefix Caching 复用视觉编码特征（含 MRV2 下 Score 两级缓存接线边界）、ViT 预算打包与昇腾 EncoderAclGraphManager 图捕获回放，以及 msmodelslim / msprobe 在多模态新模型上线中的分工。
 aliases:
   - EncoderAclGraphManager
   - EncoderCudaGraphManager
@@ -66,7 +69,7 @@ contradicts: []
 updated: '2026-12-02'
 ---
 
-**多模态视觉特征缓存（`EncoderCacheManager`）按单张图像、视频或音频片段的内容哈希（`mm_hash`，由媒体内容与预处理参数算出的唯一指纹），在 vLLM V1 调度器与 Worker 之间独立管理编码器输出向量。** 命中缓存时，跨轮对话、分块预填充与显存抢占重算都能直接跳过视觉编码器（**ViT**，Vision Transformer）前向计算。承接[多模态推理基础](multimodal-inference.md)的前端切块与占位展开，请求进入 `Scheduler` 与 `ModelRunner` 后还要回答两道工程题：**为什么开启了文本前缀缓存（Prefix Caching）仍挡不住重复跑 ViT？当缓存未命中必须真跑 ViT 时，变长图像与视频又怎样装进静态昇腾图（`EncoderAclGraphManager`）加速？**
+承接[多模态推理基础](multimodal-inference.md)的前端切块与占位展开，请求进入 vLLM V1 调度器（`Scheduler`）与 Worker（`ModelRunner`）后，**多模态视觉特征缓存（`EncoderCacheManager`）**按单张图像、视频或音频片段的内容哈希（`mm_hash`，由媒体内容与预处理参数算出的唯一指纹）独立管理编码器输出向量；一旦命中缓存，跨轮对话、分块预填充与显存抢占重算都可以复用对应编码器的结果。下文只看图像和视频采用视觉编码器（**ViT**，Vision Transformer）的路径。围绕这一机制需要厘清两道工程问题：为什么开启了文本前缀缓存（Prefix Caching）仍挡不住重复跑 ViT？当缓存未命中必须真跑 ViT 时，变长图像与视频又怎样装进静态昇腾图（`EncoderAclGraphManager`）加速？
 
 ```wiki-diagram
 file: multimodal-encoder-cache-flow
@@ -78,7 +81,7 @@ file: multimodal-encoder-cache-flow
 
 $$N_{\text{patch}} = \frac{8}{2} \times \frac{896}{14} \times \frac{896}{14} = 4 \times 64 \times 64 = 16{,}384, \qquad N_{\text{vis}} = \frac{16{,}384}{2 \times 2} = 4{,}096\text{ 槽}$$
 
-别小看这 `4,096` 个输出嵌入槽（Embedding Slots）：进入空间合并层之前，视觉编码器要先在总计 **`16,384`** 个原始 Patch（图像块）上跑二三十层 Transformer。以 `Qwen2.5-VL` 类架构为例，即便窗口层只在局部小窗内交互，全注意力层仍要在 `4` 个各长 `4,096` 的时空网格序列上做双向全注意力（复杂度为 $4 \times 4{,}096^2$，随单帧网格长度 $s_f$ 呈二次方 $O(s_f^2)$ 增长；不分帧的全局 ViT 更达 $O(s^2)$）。相比之下，缓存在显存里的合并后特征向量仅随槽位数呈线性 $O(N_{\text{vis}})$ 增长（语言隐藏维为 `4096`、`BF16` 每数占 `2 B` 时，`4,096` 槽仅占 `32 MiB`）。注意 `EncoderCacheManager` 记账的单位正是这 `4,096` 个**纯多模态嵌入槽（`encoder embeddings`）**——夹在多张图片之间的换行符或文本分隔 token 不计入编码器缓存容量。
+别小看这 `4,096` 个输出嵌入槽（Embedding Slots）：进入空间合并层之前，视觉编码器要先在总计 **`16,384`** 个原始 Patch（图像块）上跑二三十层 Transformer。以 `Qwen2.5-VL` 类架构为例，即便窗口层只在局部小窗内交互，全注意力层仍要在 `4` 个各长 `4,096` 的时空网格序列上做双向全注意力（复杂度为 $4 \times 4{,}096^2$，随单帧网格长度 $s_f$ 呈二次方 $O(s_f^2)$ 增长；不分帧的全局 ViT 更达 $O(s^2)$）。相比之下，缓存在显存里的合并后特征向量仅随槽位数呈线性 $O(N_{\text{vis}})$ 增长（语言隐藏维为 `4096`、`BF16` 每数占 `2 B` 时，`4,096` 槽仅占 `32 MiB`）。注意 `EncoderCacheManager` 统计容量的单位正是这 `4,096` 个**纯多模态嵌入槽（`encoder embeddings`）**——夹在多张图片之间的换行符或文本分隔 token 不计入编码器缓存容量。
 
 ## `EncoderCacheManager` 如何独立于文本 Prefix Caching 复用特征？
 
@@ -107,7 +110,7 @@ $$N_{\text{patch}} = \frac{8}{2} \times \frac{896}{14} \times \frac{896}{14} = 4
 
 上游 `EncoderCudaGraphManager` 与昇腾子类 **`EncoderAclGraphManager`** 采用**按输出视觉 token 预算分桶打包（ViT Packing）**的两层机制（通过 `--compilation-config '{"cudagraph_mm_encoder": true}'` 开启，默认关闭；`encoder_cudagraph_token_budgets`、`encoder_cudagraph_max_vision_items_per_batch` 与 `encoder_cudagraph_max_frames_per_batch` 留空时均可由模型协议预算自动推导）：
 
-1. **执行期升序贪心装箱（`_execute_local`）**：收到一批待编码媒体项后，先按每项产出的视觉 token 数**升序排列**，在不超过每个编码路径（`path`）最大 `token_budget` 与每批最大视觉项数的前提下贪心拼成若干子批（如上图下半部示意：原序 `[M₀: 160, M₁: 192, M₂: 96]` 升序排成 `[96, 160, 192]` 后，先拼满 `桶 0: 96 + 160 = 256` 槽，再将 `M₁: 192` 放入 `256` 档位 `桶 1` 并余 `64` 槽；新版本还会比对拆开后的子桶预算之和以减少填充浪费，必要时提前封包）。每个子批挑选**能装下它的最小已捕获预算图**执行；单项超过最大预算档位时安全回退走单算子 **Eager**（逐算子动态下发）模式；所有子批跑完后，再按原始媒体顺序散回（**Scatter**）还原 `[M₀, M₁, M₂]`，保证与语言序列的占位符严丝合缝对齐。
+1. **执行期升序贪心装箱（`_execute_local`）**：收到一批待编码媒体项后，先按每项产出的视觉 token 数**升序排列**，在不超过每个编码路径（`path`）最大 `token_budget` 与每批最大视觉项数的前提下贪心拼成若干子批（如上图下半部示意：原序 `[M₀: 160, M₁: 192, M₂: 96]` 升序排成 `[96, 160, 192]` 后，先拼满 `桶 0: 96 + 160 = 256` 槽，再将 `M₁: 192` 放入 `256` 档位 `桶 1` 并余 `64` 槽；新版本还会比对拆开后的子桶预算之和以减少填充浪费，必要时提前封包）。每个子批挑选**能装下它的最小已捕获预算图**执行；单项超过最大预算档位时安全回退走单算子 **Eager**（逐算子动态下发）模式（但注意视频帧元数据缓冲上限 `encoder_cudagraph_max_frames_per_batch` 若被手工设得过小，引擎并不会自动裁剪视频帧数）；所有子批跑完后，再按原始媒体顺序散回（**Scatter**）还原 `[M₀, M₁, M₂]`，保证与语言序列的占位符严丝合缝对齐。
 2. **昇腾 `EncoderAclGraphManager` 捕获与侧流 FIA 参数刷新**：
    - **捕获期（`_capture_budget_graph`）**：使用 `torch.npu.NPUGraph()`（昇腾静态计算图录制接口）与全局图内存池对各 `token_budget` 录制前向图，保存固定地址 `input_buffers` 与弱引用 `output_buffer`（结束时调用 `weak_ref_workspaces()` 释放多余引用）；
    - **回放期（`_run_budget_graph`）**：先把本子批像素与序列累积长度 `cu_seqlens` 填充拷入固定缓冲，随后触发 `graph_meta.graph.replay()`，并在独立侧流 `update_stream` 上调用 `update_encoder_graph_params()` 更新昇腾融合推理注意力算子（**FIA**）的真实序列边界。借助图内预埋的事件等待（Event Wait / Record，原理见 [ACL Graph 视觉图事件同步](acl-graph.md#在-ascend-上怎样保持本轮数据正确)），设备可按最新序列长度计算而不踩旧缓冲（高版本并补齐了侧流等待主拷贝完成与多维 `axis_keys` 支持，见文末切片）。
@@ -122,14 +125,7 @@ $$N_{\text{patch}} = \frac{8}{2} \times \frac{896}{14} \times \frac{896}{14} = 4
 | **逐层/图模式精度排障（`msprobe`，昇腾精度比对工具）** | `--additional-config` 传内联 `dump_config`（自动落盘至 `.vllm_ascend/msprobe/msprobe_dump_config.json`，禁与旧 `dump_config_path` 同设） | 出现“看图答非所问”或量化掉点时，Eager 下用 `PrecisionDebugger`、开启视觉图/语言图时用带 `aclgraph_dump` 编译的 `AclGraphDumper`（详见 [msprobe 精度定位](msprobe-accuracy-debug.md)），用 `L0`（模块结构）或 `mix` 隔离分歧究竟出在 ViT 内部、`M-RoPE` 还是 `_merge_multimodal_embeddings` 融合后 |
 | **服务级分段耗时剖析（Service Profiling）** | `--profiler-config` 配合 `/start_profile`、`/stop_profile` 接口（未配时返回 `404`），或启用 **MS Service Profiler**（`acl_task_time=0/1/2/3`，`2` 需预加载 `libmspti.so`［昇腾 PTI 性能追踪动态库］） | 把一次多模态请求的端到端首字时延（TTFT）拆清为前端媒体解码、ViT 编码、`EncoderCache` 主机到设备（H2D）搬运与语言层 Prefill 四段，并用 `L1` 级 AscendCL（昇腾底层运行时接口）拷贝轨迹确认瓶颈归属 |
 
-## 常见误解
-
-- **「只要开启了文本 `--enable-prefix-caching`，多轮对话和 RAG 里的重复图片就永远不会重跑 ViT，不需要管 `EncoderCacheManager`」**：错。文本前缀缓存要求从第 `0` 个 token 起连续前缀完全一致；只要图片前面的系统提示词或检索上下文变了一个词，文本前缀链就会断开，此时全靠按 `mm_hash` 独立寻址的 `EncoderCacheManager` 才能拦住 $O(s^2)$ 的 ViT 重算。
-- **「请求因为显存吃紧被调度器抢占（Preempt）退回等待队列时，它算好的图片特征也会连同 KV cache 一起被销毁」**：错。`_preempt_request()` 会立刻释放 KV 块，但对 `EncoderCacheManager` 只是解除活跃引用并移入 `freeable` 队列；只要没被后续新图片挤出，请求恢复运行时直接原地命中。
-- **「配置 `ec_manager_config` 时，只要传入 `{"manager_config": {"cpu_cache_slots": 50000}}` 就能自动启用昇腾评分缓存」**：错。上游默认 `encoder_cache_manager_cls=None`，只传非空 `manager_config` 而不显式指定 `ScoreEncoderCacheManager` 类路径会直接触发校验报错。
-- **「开了 `cudagraph_mm_encoder: true` 后，任何超长视频或超大分辨率单图塞不进图预算都会直接崩溃」**：错。超出最大已捕获 `token_budget` 的单项会自动回退走单算子 Eager 执行；但要注意视频帧元数据缓冲上限 `encoder_cudagraph_max_frames_per_batch` 若被手工设得过小，并不会自动裁剪视频帧数。
-
-## 生产边界与防坑速查表
+## 缓存与视觉图配置边界核对
 
 在生产环境调优视觉特征缓存、开启 ViT 预算图捕获或接入 ModelSlim / msprobe 时，以下五项约束最常触发启动报错或版本行为跳变：
 

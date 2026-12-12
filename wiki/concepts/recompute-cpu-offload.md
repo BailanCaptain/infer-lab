@@ -3,6 +3,8 @@ id: recompute-cpu-offload
 title: Recompute CPU Offload：D 节点被抢占的请求，KV 先存主机、排回来再搬回
 type: feature
 legacyAnchors:
+  常见误解: 抢占时能否保存整条请求
+  生产边界与防坑速查表: 怎样核对卸载连接器与主机容量
   放到-glm-双机主线不启用它: 混合状态与多缓存组边界
   复杂异构实战对照glm-双机为何未启用与预算对照: 混合状态与多缓存组边界
   1p1d-改造预算核算每卡-127-个主机块与混合状态边界: 混合状态与多缓存组边界
@@ -81,7 +83,9 @@ rawSources:
 
 ## 被抢占的请求，KV 能不能先存到主机、回来再搬回？
 
-**在 PD 分离的 D（解码）节点上，当显存块池耗尽、调度器必须抢占一条在跑请求时，`PreemptOffloadConnector`（简称抢占卸载连接器，实现类 `PreemptOffloadConnectorV1`）会把这条请求已经算好的全部 KV cache（键值缓存）同步暂存到宿主机内存，等池子空出来排回时再同步搬回显存，省去整段历史重算。** 若宿主机剩余块不够装下整条请求，则由 [RecomputeScheduler](recompute-scheduler.md) 接管，普通路径退回 P 节点重算，细粒度 TP（张量并行）实际分片大于 `1` 时直接中止。
+预填和解码分开部署后，解码端（D）可能在生成途中用完显存块。若把让出显存的请求先存到主机内存，等有空位再搬回，就能继续生成，省去整段历史重算。
+
+`PreemptOffloadConnector`（实现类 `PreemptOffloadConnectorV1`）负责这两次同步搬运。若主机放不下，[RecomputeScheduler](recompute-scheduler.md) 在普通路径把请求退回预填端（P）。细粒度 TP 实际分片大于 `1` 时，保存失败会中止该请求。
 
 它本质上是**用宿主机内存与两趟同步拷贝停顿换取免重算**：启动时预先划出锁页内存，换出（**D2H**，设备显存到宿主机内存）和换回（**H2D**，宿主机内存到设备显存）各搬一趟，且两趟都是同步的——搬完之前，该卡这一步里的其他在线请求也得跟着停等。
 
@@ -111,9 +115,9 @@ file: recompute-cpu-offload
 
 ## 一次换出、换回怎样走完？
 
-**职责一分为二：调度侧（调度器进程）负责记账与分配「显存块 ↔ 主机块」映射，worker 侧（各计算卡进程）负责真正拷字节。** 沿用请求 A（`9` 位置、`3` 块），假设 D 实例采用 `TP = 2`（两张卡各持 A 的 `3` 块、块号相同）：
+**职责一分为二：调度侧（调度器进程）负责分配并记录「显存块 ↔ 主机块」映射，worker 侧（各计算卡进程）负责真正拷字节。** 沿用请求 A（`9` 位置、`3` 块），假设 D 实例采用 `TP = 2`（两张卡各持 A 的 `3` 块、块号相同）：
 
-1. **询问与记账（调度侧）**：`RecomputeScheduler` 续块失败挑中 A，交出块号和已算位置数 `9`。连接器算出需 `3` 块，若主机空闲块不足打告警返回 `False`；够用则划出 `3` 个主机块，记下映射并把 A 标为「保存中、未就绪」，返回 `True`。调度器随即收回 A 的显存块号、清零进度、排回 `waiting` 队首。
+1. **检查容量并记录块号（调度侧）**：`RecomputeScheduler` 续块失败挑中 A，交出块号和已算位置数 `9`。连接器算出需 `3` 块，若主机空闲块不足打告警返回 `False`；够用则划出 `3` 个主机块，记下映射并把 A 标为「保存中、未就绪」，返回 `True`。调度器随即收回 A 的显存块号、清零进度、排回 `waiting` 队首。
 2. **抢先同步 D2H（worker 侧）**：由于调度器在同一步里就可能把刚还回的块号分给请求 C，每张卡的 `ModelRunner` 在 `_update_states()` 清零旧块和前向写入之前，先调用 `handle_preemptions()` 把 A 的 `3` 块同步拷到主机。
 3. **跨卡集齐屏障**：每张卡拷完上报完成事件；调度侧凑满实例内所有卡（`world_size = 2`）的报告后，才把 A 从「保存中」翻为「可恢复」。若 A 在集齐前被取消，主机块也要等拷贝报完才回收。
 4. **排回查询**：调度器再次轮到 A 时询问连接器能恢复多少位置——尚未集齐时返回 `(None, False)` 让调度器本步跳过（不能返回 `0`，否则 A 会被当成新请求从头重算）；已可恢复时返回 $\min(\text{存下已算数}, \text{当前总长}) - \text{本地已算} = 9$。
@@ -123,7 +127,7 @@ file: recompute-cpu-offload
 下图以 `TP = 2` 用四条泳道画清「D2H 先完 C 才覆写、双卡集齐 A 才恢复」的同步屏障，并在下半幅按比例展示扣除 `1` 个占位 `null_block` 后为何装不下第 `2` 条长请求：
 
 ```wiki-diagram
-file: recompute-cpu-offload-fig-preempt-swap
+file: recompute-specimen-swap
 ```
 
 读图时务必区分三个不同时刻：**「接受保存」**只是调度侧预留主机块号，字节尚未拷出；**「拷贝完成」**是各卡同步搬完并跨卡集齐报告；**「回到可调度态」**要等 H2D 完成报告在步末送回后、到下一步才解除挂起参与预算竞争。此外，在 `AscendMultiConnector` 同时挂载 PD 传输与本连接器时，已被保存的请求会**无视子连接器声明顺序**优先查本连接器，确保未写满的尾块也能被完整带回。
@@ -201,15 +205,13 @@ file: recompute-cpu-offload-fig-cost-comparison
 
 关于双机 16 卡 `GLM-5.3-Flash`（历史默认 `8 GiB` 实例预算在 `TP=8` 下每卡 `1 GiB` 仅得 `127` 个可借块，刚好勉强存 `1` 条 `67K` 长请求，第 `2` 条穿透回退 P）的完整算例，请直接查阅[GLM-5.3-Flash 分册五：重算抢占与水位路由约束](glm-5-3-flash-pd-and-offload.md#重算抢占与水位路由在双机混合模型下的约束)。
 
-## 常见误解
+## 抢占时能否保存整条请求
 
-- **“它和 KV cache CPU offload 是同一个功能。”** 不是：那边持续备份前缀给别的请求复用、后台流搬运；这边只在抢占瞬间替被抢占请求同步保存全部块，代码与场景完全独立。
-- **“开了抢占卸载就绝不会再触发退回 P 或中止。”** 主机空闲块少哪怕 `1` 块、或请求尚无已算位置都会拒存，普通路径退回 P，细粒度 TP `> 1` 时直接中止。
-- **“存到主机是后台异步的，不影响同一步其他请求。”** 存（D2H）和取（H2D）都是同步拷贝，搬运期间该 worker 整步停等。
-- **“`cpu_bytes_to_use` 是按 DP 数平分的。”** 实际按 `TP × PP × PCP`（`parallel_config.world_size`）平分，不含 DP；直接配 `cpu_bytes_to_use_per_rank` 最不易算错。
-- **“只配连接器不开 `RecomputeScheduler` 也能生效。”** 不开重算调度器没人会调用 `update_state_before_preempt`，连接器白占锁页内存却永不触发。
+沿用请求 A 的例子，主机即使只差一块也会拒绝保存。请求还没有算出任何位置时同样不能保存。真正发生换出和换回时，D2H 与 H2D 都是同步拷贝，同一 worker 上的其他请求也要等。持续在后台备份可复用前缀的场景见 [KV cache CPU offload](kv-cache-cpu-offload.md)。
 
-## 生产边界与防坑速查表
+## 怎样核对卸载连接器与主机容量
+
+先确认 `RecomputeScheduler` 会调用 `update_state_before_preempt`，否则即使分配了锁页内存也用不上。`cpu_bytes_to_use` 按 `parallel_config.world_size`（`TP × PP × PCP`）平分，不含 DP。若已算好每卡容量，可直接指定 `cpu_bytes_to_use_per_rank`。
 
 | 症状 / 高频踩坑 | 真实根因与边界条件（`v0.30.0` 主基线） | 排查顺序与工程处置 |
 | --- | --- | --- |
@@ -224,14 +226,15 @@ file: recompute-cpu-offload-fig-cost-comparison
 
 ### 怎么开与验证入口
 
-仅在 D 节点配置，通过 `MultiConnector`（昇腾注册为 `AscendMultiConnector`）与 PD 传输连接器组合，同时开启 `recompute_scheduler_enable`[S1][C10]：
+仅在 D 节点配置。下例两端均为 TP1、DP1，请按实际拓扑替换。`MultiConnector`（昇腾注册为 `AscendMultiConnector`）组合 PD 传输和抢占卸载，并启用 `recompute_scheduler_enable`[S1][C10]。
 
 ```bash
---additional-config '{"scheduler_config":{"recompute_scheduler_enable":true}}'
+--additional-config '{"scheduler_config":{"recompute_scheduler_enable":true}}' \
 --kv-transfer-config '{
   "kv_connector": "MultiConnector", "kv_role": "kv_consumer",
   "kv_connector_extra_config": {"connectors": [
-    {"kv_connector": "MooncakeConnectorV1", "kv_role": "kv_consumer"},
+    {"kv_connector": "MooncakeConnectorV1", "kv_role": "kv_consumer",
+     "kv_connector_extra_config": {"prefill":{"tp_size":1,"dp_size":1},"decode":{"tp_size":1,"dp_size":1}}},
     {"kv_connector": "PreemptOffloadConnector", "kv_role": "kv_consumer",
      "kv_connector_extra_config": {"cpu_bytes_to_use_per_rank": 17179869184}}
   ]}}'

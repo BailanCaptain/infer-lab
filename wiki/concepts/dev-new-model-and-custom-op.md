@@ -5,6 +5,8 @@ type: concept
 origin: direct
 legacyAnchors:
   新模型接入昇腾的四道关口: 新模型接入昇腾的四个适配核查点
+  常见误解: 模型适配与算子接入常见报错核对
+  生产边界与防坑速查表: 模型适配与算子接入常见报错核对
 summary: >-
   当一个新模型刚开源，或某层算子成为推理瓶颈时，千万别急着复制整份模型代码、从头写 C++ 核函数。本页从“优先复用、按需定制”的工程思路出发，带你走通架构注册、权重键名映射、量化方案登记、树外算子拦截，以及三条算子开发路径与跨代硬件能力门控。
 aliases:
@@ -62,7 +64,7 @@ relations:
     kind: builds-on
     note: 新算子要进入 torch.compile 分段追踪必须补齐 Meta / fake_impl 形状推导，而在运行期整图捕获阶段仍须满足捕获流安全性，边界见该页
 contradicts: []
-updated: '2026-12-03'
+updated: '2026-12-12'
 ---
 
 每当社区放出一个新的开源大模型，或者压测发现某层算子慢成了瓶颈，第一次在昇腾上做二次开发的同学最容易直觉地干两件事：把上游模型文件整份抄进 `vllm_ascend/models/` 改一遍，再撸起袖子从零手写 C++ 算子核函数。结果往往是白白多背了一座维护大山——上游每发一个版本，你就得跟着手工合并冲突。
@@ -140,32 +142,21 @@ file: custom-op-fig-hardware-profile-gate
 
 1. **昇腾 950（`AscendDeviceType.A5`）与自编译库惰性加载门控（`enable_custom_op()`）**
    千万不要在模块顶层直接 `import vllm_ascend.vllm_ascend_C`！因为直接导入自编译 C++ 扩展会过早唤醒底层的 **CANN RTS**（昇腾异构计算运行时调度组件），把当前进程能看到的 NPU 卡号提前锁死，导致后续多卡工作进程（Worker）无法再通过 `ASCEND_RT_VISIBLE_DEVICES` 动态重绑卡号。
-   正确做法是在真正调用 `torch.ops._C_ascend.*` 之前，先调用 `enable_custom_op()` 并**检查它的布尔返回值**。这个函数一边做惰性加载，一边把守两道硬闸门：只要开启了要求“无论拼在多大批次（batch）里结果都完全一致”的**批不变确定性模式**（`VLLM_BATCH_INVARIANT=1`，见[批不变性](batch-invariance.md)），或者当前芯片的能力档案里没有 `HardwareCapability.RUNTIME_CUSTOM_OPS`，它都会直接返回 `False`、拒绝加载自定义库。
-   在 `v0.30.0` 里，昇腾 950（A5）的能力档案尚未放入 `RUNTIME_CUSTOM_OPS`（自定义算子库仍在适配期，后续 `v0.34.0` 与 `main` 已正式补回）。同一份 `v0.30.0` 代码里恰好藏着一正一反两个教科书案例：`AscendRMSNorm.forward_oot` 在带残差的分支里调了 `enable_custom_op()` 却没判断返回值，直接往下调用自定义库，在 950 或批不变模式下就会当场报错（`v0.34.0` 起已修复）；而旁边的 `AscendGemmaRMSNorm.forward_oot` 则是标准示范——老老实实写成 `if enable_custom_op(): ... else: torch_npu.npu_add_rms_norm(...)` 双分支回退。
+   正确做法是在真正调用 `torch.ops._C_ascend.*` 之前，先调用 `enable_custom_op()` 并**检查它的布尔返回值**。这个函数一边做惰性加载，一边把守两道硬闸门：只要开启了要求“无论拼在多大批次（batch）里结果都完全一致”的**批不变确定性模式**（`VLLM_BATCH_INVARIANT=1`，见[批不变性](batch-invariance.md)），或者当前芯片的能力档案里没有 `HardwareCapability.RUNTIME_CUSTOM_OPS`，它都会直接返回 `False`、拒绝加载自定义库。若算子尚未注册，直接调用会报错。自行加载算子绕过检查，则无法保证批不变性。
+   在 `v0.30.0` 里，昇腾 950（A5）的能力档案尚未放入 `RUNTIME_CUSTOM_OPS`（自定义算子库仍在适配期，后续 `v0.34.0` 与 `main` 已正式补回）。同一份 `v0.30.0` 代码里恰好藏着一正一反两个教科书案例：`AscendRMSNorm.forward_oot` 在带残差的分支里调了 `enable_custom_op()` 却没判断返回值，直接往下调用自定义库，在 950 或批不变模式下就会报错（`v0.34.0` 起已修复）；而旁边的 `AscendGemmaRMSNorm.forward_oot` 则是标准示范——写成 `if enable_custom_op(): ... else: torch_npu.npu_add_rms_norm(...)` 双分支回退。
 
 2. **昇腾 310P（`AscendDeviceType._310P`）的兼容算子表、强制分形排布与 Triton 守卫**
    老一代推理卡 310P 的硬件约束更紧，它的能力档案同时亮起两盏灯：一是开启 `COMPATIBILITY_OP_IMPLEMENTATIONS`，启动注册时自动把标准算子批量换成 `vllm_ascend/_310p/` 下的 `Ascend*310` 兼容子类；二是把权重排布策略设为 `WeightLayoutPolicy.FORCE_NZ`，强制把常规按行连续的 **ND** 权重重排成硬件矩阵核偏好的 16×16 **昇腾分形排布（`FRACTAL_NZ`）**。
    另外，310P 机器和纯 CPU 单元测试环境常常根本没装 `triton-ascend`，而且 310P 的片上向量缓存 UB 物理容量只有 `128 KB`（比 A2/A3 的 `192 KiB` 更小），某些老版本驱动甚至会返回一个像 `1` 这样的异常哨兵值。为此 `triton_utils.py` 专门设了 `4 KiB`（`4 * 1024`）作为合法探测下界，一旦探测失败或读到低于 `4 KiB` 的脏值就安全回退到 `192 KiB`（`192 * 1024`）。所以只要你的模块用到了 Triton 核，导入期和调用前都必须用 `if HAS_TRITON:` 守住并留好非 Triton 回退；需要用到 CANN 专属 Triton 原语（如 `insert_slice`）时，也要走 `triton_utils._resolve_triton_ascend_op` 屏蔽版本差异。
 
-## 常见误解
-
-- **“要适配一个新开源模型，第一步就是把上游建模文件整份抄进 `vllm_ascend/models/`。”**
-  完全不需要。只要上游 vLLM 已经支持该模型架构，昇腾插件会在启动期通过 `register_ascend_customop()` 自动接管所有标准层（归一化、旋转编码、线性层、混合专家），让它们无缝跑到 NPU 上。只有遇到上游缺失、历史别名兼容、昇腾专属前后处理，或必须接管并行策略与权重清理（如 `GlmMoeDsaForCausalLM`）这四类情况，才动 `vllm_ascend/models/`。
-- **“AscendC 算子只要在 `csrc/` 里编译通过并绑定到 `torch.ops._C_ascend`，上线就稳了。”**
-  其实还差两道独立安检。第一道是 `torch.compile` 构图追踪期：没在 `csrc/torch_binding_meta.cpp` 里补齐 Meta 形状推导函数，框架拿 `FakeTensor` 干跑构图就会当场报错。第二道是运行期整图捕获（[ACL Graph](acl-graph.md)）：哪怕过了形状推导，如果真实核函数内部偷偷做了受限的主机同步或显存拷贝，进入 `torch.npu.graph` 捕获时照样失败。
-- **“A2/A3 上 `torch.ops._C_ascend` 跑得好好的，我在新算子里直接 `import vllm_ascend.vllm_ascend_C` 调用就行。”**
-  这是个典型的隐蔽大坑。顶层直接导入会提前初始化 CANN RTS，破坏多卡 `ASCEND_RT_VISIBLE_DEVICES` 可见设备重映射；而且在 `v0.30.0` 的昇腾 950（A5）以及开启 `VLLM_BATCH_INVARIANT=1` 时，`enable_custom_op()` 会关闭自定义库，缺少回退分支的直调代码要么报错崩掉，要么静默破坏批不变性。
-- **“`triton-ascend` 在所有昇腾卡上都开箱即用，块大小按 A2 的 `192 KiB` 片上缓存写死就行。”**
-  行不通。310P 和 CPU 单测环境常缺 `triton-ascend`，且 310P 物理 UB 只有 `128 KB`，老驱动还可能返回异常的 UB 探测值。跨代 Triton 核必须把 `HAS_TRITON` 导入守卫和 `triton_utils.py` 的安全探测逻辑一起带上。
-
-## 生产边界与防坑速查表
+## 模型适配与算子接入常见报错核对
 
 开发与上线排查时如果碰到报错，可以直接按现象对照下表定位（如需跨卡追踪首次报错的进程卡号 Rank，也可结合 [报错溯源工作台](#/tools?tab=troubleshoot) 复核）：
 
 | 触发场景 / 报错现象 | 真实根因（`v0.30.0` 主基线） | 处置方式与规范写法 |
 |---|---|---|
 | **重复注册量化方案**：`ValueError: Scheme already registered for ...` | 两个实现类向全局 `_SCHEME_REGISTRY` 注册了相同的 `(quant_type, layer_type)` 键 | 检查 `@register_scheme` 装饰器冲突，拆分独立的 `quant_type` 标签或合并实现 |
-| **950 或批不变模式直调自定义库**：`AttributeError` / `RuntimeError`（算子未注册进 `torch.ops._C_ascend`） | `v0.30.0` 下 A5 未含 `RUNTIME_CUSTOM_OPS` 或开了 `VLLM_BATCH_INVARIANT=1`，`enable_custom_op()` 返回 `False`，而调用方未判返回值（如 `v0.30.0` `AscendRMSNorm` 残差路径） | 严格遵循 `AscendGemmaRMSNorm` 范式，写成 `if enable_custom_op(): ... else: torch_npu.*` 双分支回退 |
+| **950 或批不变模式直调自定义库**：`AttributeError` / `RuntimeError`（算子未注册进 `torch.ops._C_ascend`） | `v0.30.0` 下 A5 未含 `RUNTIME_CUSTOM_OPS` 或开了 `VLLM_BATCH_INVARIANT=1`，`enable_custom_op()` 返回 `False`，而调用方未判返回值（如 `v0.30.0` `AscendRMSNorm` 残差路径）或绕过门控直调 | 严格遵循 `AscendGemmaRMSNorm` 范式，写成 `if enable_custom_op(): ... else: torch_npu.*` 双分支回退 |
 | **无 Triton 环境导入即崩**：`RuntimeError: Triton op '...' cannot be resolved because HAS_TRITON is False` | 310P 或纯 CPU 单测环境未安装 `triton-ascend`，代码未守卫就直接导入或调用 `_resolve_triton_ascend_op` | 模块导入和运行调用前统一加 `if HAS_TRITON:` 守卫，并提供 `torch_npu` 或纯 PyTorch 回退 |
 | **开图模式构图或捕获失败**：`There was no fake impl registered for ...` 或 `torch.npu.graph` 捕获异常 | 构图追踪缺 Meta / `fake_impl` 形状推导；或虽补齐了 `FakeTensor` 推导，但真实核函数包含捕获流不允许的主机同步与拷贝 | AscendC 按 `csrc/torch_binding_meta.cpp` 补 Meta，Python/Triton 经 `direct_register_custom_op(..., fake_impl=...)` 补假实现；运行期另核对 [ACL Graph](acl-graph.md) 捕获安全边界 |
 | **改了 `csrc/` 源码但 CI 编译产物没生效** | 增量构建缓存（`csrc/cmake/func.cmake`）未同步更新对应算子的源文件、生成输入或构建配方缓存键，命中了旧动作缓存 | 变更 `csrc/` 算子输入或编译参数时，在同一次提交里同步更新 CMake 缓存身份参数 |

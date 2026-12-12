@@ -1,0 +1,13 @@
+mode: native-svg
+id: chunked-prefill-specimen-tollbooth
+caption: "长提示分段处理后，逐词生成的请求可以和其中一段同批运行。每步的位置数有上限，实际用时还受历史长度影响。"
+size: [900, 560]
+pins:
+  - source: vllm@ced6857a:vllm/v1/core/sched/scheduler.py#L561-L665
+    symbols: [schedule, token_budget]
+  - source: vllm@ced6857a:vllm/v1/core/sched/scheduler.py#L1066-L1085
+    symbols: [enable_chunked_prefill, num_computed_tokens]
+  - source: vllm@ced6857a:vllm/v1/core/sched/scheduler.py#L1520-L1545
+    symbols: [_update_after_schedule, is_prefill_chunk]
+  - source: vllm-ascend@c09d3e20:vllm_ascend/worker/model_runner_v1.py#L1706-L1734
+    symbols: [_build_attn_state, ChunkedPrefill]

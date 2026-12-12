@@ -3,6 +3,8 @@ id: sequence-parallel
 title: 序列并行（SP）：让局部激活按 token 分片
 type: feature
 legacyAnchors:
+  常见误解: 哪些数据仍然需要每卡保存
+  生产边界与防坑速查表: 如何核对序列切分后的通信与显存
   放到-glm-双机这套部署开了-sp-吗: vllm-ascend-里的-sp-是怎样接进去的
   异构混合模型边界glm-双机三路开关与四路残差行切: vllm-ascend-里的-sp-是怎样接进去的
   双机-16-卡混合部署三路-sp-开关4-至-8-行补齐与四路残差行切: vllm-ascend-里的-sp-是怎样接进去的
@@ -64,7 +66,7 @@ origin: direct
 
 ## 序列并行是什么？
 
-**本页的 sequence parallelism（SP，序列并行）指 Megatron SP：在张量并行（TP，把单层权重矩阵切给多张加速卡合算的并行方式）的一组卡里，把原本每张卡重复保存、重复计算的归一化和残差区域，改成按 token 分工。** TP 决定权重矩阵怎么切，SP 则接着安排这些矩阵之间的数据布局，两者复用同一组卡。
+张量并行（TP）已经把权重矩阵分给多张卡。到了两次矩阵乘之间，如果每张卡拿到同一份输出，又各自做一遍归一化，工作就重复了。Megatron 序列并行（SP）让这组卡分担归一化与残差计算，每卡只处理其中几行。
 
 一个 token（词元，文本切分后的最小计算单位）在模型里用一行向量表示。$T$ 个 token、每行 $H$ 个数，排成 $[T, H]$ 的矩阵；$H$ 叫 hidden size（隐藏维宽度）。SP 沿 $T$ 这一维按行切开，每张卡拿到的行仍保有完整的 $H$ 个数。推理批次里的 token 可以来自多条请求，按行切分不会打乱请求归属；attention（注意力，按相关性汇总前文信息的核心算子）仍严格遵守各请求自己的可见范围。
 
@@ -222,16 +224,15 @@ file: sequence-parallel-fig-rs-ag-pcp
 
 关于异构混合模型在双机 16 卡（TP8/DP2/EP16）下为何默认关闭三路 SP 开关，以及强开后 4→8 行补齐与四路残差（mHC，多流超连接）按行切分的静态推演，已归档至独立全案分册：[GLM-5.3-Flash 并行与通信分册](glm-5-3-flash-parallel-comm.md#高阶并行耦合边界sp细粒度-tppp-段间交接与-dcp-与-kvpp)。
 
-## 常见误解
+## 哪些数据仍然需要每卡保存
 
-- **「SP 多了一次通信，所以一定更慢。」** 理想 ring 发送量与 All-Reduce 相等，但调用次数、补齐行、算子融合和通信重叠不同，实际快慢须按批次大小实测。
-- **「SP 把 attention 也按查询位置分给各卡了。」** Megatron SP 在 TP 投影前已收齐组内全部行；跨位置分布式 attention 是 CP 或 Ulysses 的职责。
-- **「SP 要另外一组卡。」** 不需要，SP 直接复用 TP 组与同一批卡。
-- **「把 RMSNorm 的 $H$ 维切开也能纯本地算。」** 切开 $H$ 维需要跨卡汇总平方和统计量；按 token 行切且保留完整 $H$ 维才能本地独立归一化。
-- **「开了 SP，每卡显存就除以 $N$。」** 仅减少 SP 分片区的激活；KV cache 与 TP 权重不变，MoE 共享专家甚至会从 TP 切片变为每卡整份。
-- **「W8A8 下开 SP 通信量减半。」** 仅 MoE AllGather 入口激活可按 INT8 收集，路由分数、尺度与行切出口 Reduce-Scatter（BF16）均未减半。
+RMSNorm 要用一整行的平方和。按 token 行分工，每卡仍有完整的 $H$ 维，可以在本地完成归一化。若切开 $H$ 维，就要跨卡汇总。下一次 TP 投影前又会收齐各行；跨位置切分注意力则属于 CP 或 Ulysses。
 
-## 生产边界与防坑速查表
+SP 主要节省分片区的激活，KV cache 和普通 TP 权重不会随之等比例缩小。共享专家还可能由 TP 分片改为每卡一份。
+
+## 如何核对序列切分后的通信与显存
+
+理想 ring 的发送量可与 All-Reduce 相同，但调用次数、补齐行、算子融合和通信重叠都会改变时延。W8A8 下，MoE AllGather 入口激活可以按 INT8 收集，路由分数、缩放系数和行切出口的 BF16 Reduce-Scatter 仍须单独计算。
 
 | 边界项 / 常见踩坑 | 触发条件与精确约束（`v0.30.0` 主基线） | 失败表现与工程处置 |
 | --- | --- | --- |
@@ -239,7 +240,7 @@ file: sequence-parallel-fig-rs-ag-pcp
 | **MoE 开了 FlashComm1 但未生效** | `use_sequence_parallel_moe` 需同时满足 `EP` 开启、`TP > 1` 且 `DP > 1` | 不满足时告警 `does not support sp MoE. Disabling`；检查 `--enable-expert-parallel` 与 DP 规模 |
 | **`SP + PCP > 1` 批长被静默上调** | `max_num_batched_tokens` 不能被 `tp_size × pcp_size` 整除 | 启动打印 warning 并向上取整，可能抬高显存探测峰值；建议手动设为 `tp_size × pcp_size` 倍数 |
 | **小批 Decode 开 SP 负优化** | $T$ 远小于或不能整除 `TP` 时，空行补齐与两次集合调用固定开销占主导 | 结合真实批次分别测量激活显存、链路字节与端到端时延，纯小批场景慎开 |
-| **共享专家权重反增** | MoE SP 或 `enable_shared_expert_dp` 开启后，共享专家不再按 TP 切分而是每卡整份 | 规划显存时按每卡整份共享专家重算权重账，避免挤压 KV 池 |
+| **共享专家权重反增** | MoE SP 或 `enable_shared_expert_dp` 开启后，共享专家不再按 TP 切分而是每卡整份 | 规划显存时按每卡整份共享专家计算权重占用，避免挤压 KV 池 |
 | **跨版本开关变更（`v0.32.0rc+` / `v0.34.0+`）** | `v0.32.0rc+` 移除上游 `PassConfig.enable_sp` 与 `enable_dsa_cp`；`v0.34.0+` 与 `quantized_all_reduce_config` 互斥 | 升级前清理旧图改写配置；与量化归约同开时后者会被告警关闭 |
 
 ## 对照源码

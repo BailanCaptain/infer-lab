@@ -19,8 +19,8 @@ matrix:
     cells:
       releases/v0.30.0: "`patch_use_v2_model_runner.py` 覆写为纯读环境变量，未设返 `False`（走 V1）[C2]"
       releases/v0.32.0rc: "`mrv2_utils.py` 改默认返 `True`（命中 7 类黑名单自动退 V1，显式 `=0` 强制走 V1）[C5]"
-      releases/v0.34.0: "双仓同步移除 `VLLM_USE_V2_MODEL_RUNNER` 与 `mrv2_utils.py`；旧脚本残留该变量触发上游未知变量告警/校验错"
-      main: "同 `v0.34.0`，无 V1 回退开关"
+      releases/v0.34.0: "移除 V1 回退路径与 `mrv2_utils.py`。上游仍检查 `VLLM_USE_V2_MODEL_RUNNER`，设为 `1` 会警告设置多余，其他值（含 `0`）触发 `ValueError` [C9]"
+      main: "同 `v0.34.0`，不能用旧变量回退至 V1 [C10]"
   - aspect: 单槽 `ExecuteModelState` 与 CPU 语法掩码
     cells:
       releases/v0.30.0: "MRV1 保留 12 项 `ExecuteModelState`（#L353）、`State error` 护栏与 CPU `apply_grammar_bitmask` 路径"
@@ -46,6 +46,8 @@ sources:
   - "vllm-ascend@4fdaeb39:vllm_ascend/worker/worker.py#L682-L700"
   - "vllm-ascend@4fdaeb39:vllm_ascend/worker/v2/model_runner.py#L785-L820"
   - "vllm-ascend@d9945916:vllm_ascend/worker/v2/model_runner.py#L850-L885"
+  - "vllm@62d4bc3c:vllm/platforms/interface.py#L1476-L1498"
+  - "vllm@65ada0c4:vllm/platforms/interface.py#L1667-L1688"
 verified:
   - releases/v0.30.0
   - releases/v0.32.0rc

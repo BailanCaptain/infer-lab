@@ -48,10 +48,12 @@ verified:
 evidence: C
 legacyAnchors:
   host-dram-卸载机内共享与-npu-并行组etp--edp: 记忆表放哪最划算host-dram-卸载机内共享与跨实例共享池
+  常见误解: 主机内存卸载与跨实例共享边界核对
+  生产边界与防坑速查表: 主机内存卸载与跨实例共享边界核对
 relations:
   - to: deepseek-v4-1-flash
     kind: builds-on
-    note: DeepSeek-V4.1-Flash 整机结构与 CED / CSA2 / Engram 三笔内存账的分工背景
+    note: DeepSeek-V4.1-Flash 整机结构与 CED / CSA2 / Engram 三类内存开销的分工背景
   - to: deepseek-serving-case
     kind: builds-on
     note: 跨实例 P/D 部署下 Engram 与 KV 传输、连接器拓扑如何配合
@@ -80,12 +82,12 @@ contradicts: []
 updated: '2026-12-03'
 ---
 
-**想像一位参加开卷考试的学者：他不会把几百卷大百科全书硬背进工作脑海里，每说一个字就把整套书从头翻一遍；他只把严密的推理回路留在手边，遇到特定地名、术语或固定搭配时，直接翻索引直奔书桌上那几行。** **Engram（条件记忆表，Conditional Memory）** 正是把这套分工搬进了大模型：它在模型主干的少数指定层里挂上一张巨大的只读知识词典，每推理到一个 **token**（词元编号），就拿它和前面紧挨着的几个词元拼成 **N-gram**（连续多个相邻词元的短语窗口）算哈希行号，从上亿行大表里精准抽出寥寥几行向量，经门控按需融进当前思考状态。
+想像一位参加开卷考试的学者：他不会把几百卷大百科全书硬背进工作脑海里，每说一个字就把整套书从头翻一遍；他只把严密的推理回路留在手边，遇到特定地名、术语或固定搭配时，直接翻索引直奔书桌上那几行。**Engram（条件记忆表，Conditional Memory）** 正是把这套分工搬进了大模型：它在模型主干的少数指定层里挂上一张巨大的只读知识词典，每推理到一个 **token**（词元编号），就拿它和前面紧挨着的几个词元拼成 **N-gram**（连续多个相邻词元的短语窗口）算哈希行号，从上亿行大表里精准抽出寥寥几行向量，经门控按需融进当前思考状态。
 
-把海量静态事实交给查表，而不是塞进每步必乘的计算矩阵，昇腾推理引擎就能顺势把高达数百 GiB 的只读大表从紧缺的板载高带宽显存（**HBM**，High Bandwidth Memory）搬到宽裕的宿主机内存（**Host DRAM**，服务器主板上的大容量内存条）甚至跨机共享池里。动身看细节前，先在脑中把三笔完全独立的内存账分开：第一，**静态底存**是所有请求共用的只读模型参数表；第二，**动态键值缓存（KV cache）** 是每条请求随上下文不断增长的私有历史，卸载 Engram 不会顺带搬走它（整机三笔账分工见 [DeepSeek-V4.1-Flash](deepseek-v4-1-flash.md)）；第三，**单步查表产物**只包含本步命中的极少数行，反量化写回 HBM 算完即复。想直观看到双路宿主机大内存条如何经高速总线衔接 8 张 NPU 卡的板载显存，可以先打开[双路主机内存与 8 卡 3D 视图](#/hardware?level=2)建立空间直觉。
+把海量静态事实交给查表，而不是塞进每步必乘的计算矩阵，昇腾推理引擎就能顺势把高达数百 GiB 的只读大表从紧缺的板载高带宽显存（**HBM**，High Bandwidth Memory）搬到宽裕的宿主机内存（**Host DRAM**，服务器主板上的大容量内存条）甚至跨机共享池里。动身看细节前，先在脑中把三项完全独立的内存开销分开：第一，**静态底存**是所有请求共用的只读模型参数表；第二，**动态键值缓存（KV cache）** 是每条请求随上下文不断增长的私有历史，卸载 Engram 不会顺带搬走它（动态历史卸载见 [KV Cache CPU 卸载](kv-cache-cpu-offload.md)，整机三项内存分工见 [DeepSeek-V4.1-Flash](deepseek-v4-1-flash.md)），也不免除主干权重与算子的 HBM 占用；第三，**单步查表产物**只包含本步命中的极少数行，反量化写回 HBM 算完即复。想直观看到双路宿主机大内存条如何经高速总线衔接 8 张 NPU 卡的板载显存，可以先打开[双路主机内存与 8 卡 3D 视图](#/hardware?level=2)建立空间直觉。
 
 ```wiki-diagram
-file: engram-plate-dram-cutaway
+file: engram-specimen-dram
 ```
 
 ## 为什么大表不塞进计算权重，而改用 N-gram 哈希查表？
@@ -101,7 +103,7 @@ file: engram-fig-lookup-flow
 1. **拼出相邻前文并算出短语哈希。** 遇到新词元时，系统先凑齐它前面紧邻的词元编号——来源依次包括当前批次块里的前文、跨步保留的回看缓冲（`lookback`）以及可选的滑动窗口注意力（**SWA**，Sliding Window Attention，只保留近期局部窗口的注意力结构）槽位。这里藏着一个很现实的防错机制：如果前文里夹着图片占位符等非文本“死标记”（`engram_dead_mask`），拼接会当场截断，防止把图片编号和后面文字硬拼成毫无意义的跨模态假短语；批次里的空位与填充槽直接填 `-1`，绝不串读旁边其他请求。最终由 `AscendNgramHashState` 产出一张 32 位整型行号表，形状为 `[tokens, num_layers, (max_ngram - 1) * num_heads]`。
 2. **决定是否跨副本汇集行号。** 如果一台机器上同时跑了多个数据并行副本，且表头是跨副本拆开的——也就是启用了 **EDP**（Engram Data Parallel，跨数据并行与上下文并行副本切分记忆表的分组）**且未开启机内共享**——各副本就得先做一次全收集（**All-Gather**），把彼此要查的哈希行号拼在一起，再各自负责自己手里那段表头。反过来，单副本部署、纯张量并行（**TP**，把单个副本的权重与表头横切给多张卡）驻留显存，或者开启了机内共享让同机副本直接共读同一份主机表时，**这一步直接跳过，不触发跨副本通信**。
 3. **按头分片查行并现场反量化。** 整层的全部哈希头均匀分给参与分片的卡，每张卡只盯自己那 `local_heads` 个连续头段。由自定义加速卡算子框架 **Triton** 编写的查找核按 `(token, head)` 逐行取数，越界或 `-1` 无效行号直接填 0。表里的数据通常压缩存放以省容量——支持 16 位脑浮点（**BF16**）、每 32 个数配一组 32 位浮点缩放尺的 8 位整数（**INT8**），以及昇腾 950（代号 **A5**）原生支持的微缩 8 位浮点（**MXFP8**，每 32 项共用 1 字节 **E8M0** 纯指数缩放尺）。**无论整张大表躺在 HBM 还是 Host DRAM 里，每步只有真正命中的极少数行会被还原成 `BF16` 写进板载显存。**
-4. **拼齐所有表头并经门控融回主干。** 若前面按 `EDP` 跨副本拆了表，此时先做一次全交换（**AllToAll**）把查到的命中行按归属发回原请求所在的副本；若单个副本内部还用了 `TP > 1`，再做一次卡间 `All-Gather` 拼齐本副本的全部表头。最后 `AscendEngram` 用极轻量的线性层（`wkv`）把查回来的记忆向量投影成键和值，结合当前层的隐藏状态算出一个门控开关，把真正有用的记忆按权重加回残差流（在 A5 无旋转矩阵路径下，这一步进一步合并成融合核 `fused_engram_gate` 减少读写往返）。
+4. **拼齐所有表头并经门控融回主干。** 若前面按 `EDP` 跨副本拆了表，此时先做一次全交换（**AllToAll**）把查到的命中行按归属发回原请求所在的副本；若单个副本内部还用了 `TP > 1`，即使开启 `cpu_offload`，查完命中行后仍要做一次卡间 `All-Gather`（`tensor_model_parallel_all_gather`）拼齐本副本的全部表头。最后 `AscendEngram` 用极轻量的线性层（`wkv`）把查回来的记忆向量投影成键和值，结合当前层的隐藏状态算出一个门控开关，把真正有用的记忆按权重加回残差流（在 A5 无旋转矩阵路径下，这一步进一步合并成融合核 `fused_engram_gate` 减少读写往返）。
 
 口说无凭，我们用一组教学示意数字感受一下“静态大表”与“单步实际读取”之间有多悬殊。假设某层有 $H = 4$ 个哈希头，每头 $2.5 \times 10^7$ 行（整层共 $10^8$ 行），每头向量宽 $d = 256$，按组宽 32 的 `INT8` 存放（每行 256 B 量化码加 32 B 缩放尺，合计 $288\text{ B}$）。整层静态底存高达 $10^8 \times 288\text{ B} \div 1024^3 \approx 26.82\text{ GiB}$；但如果本步只处理 $T = 8$ 个词元，每个词元每头命中 1 行：
 
@@ -118,7 +120,7 @@ file: engram-fig-lookup-flow
 把大表搬离板载显存并不是“一刀切”的开关。按显存预算、宿主机内存余量以及集群规模，昇腾上的 Engram 形成了四档由简到繁的放置方案：
 
 ```wiki-diagram
-file: engram-fig-offload-sharing
+file: engram-specimen-sharing
 ```
 
 ### 1. 本机 Host DRAM 卸载：为什么不用把整表搬回 NPU？
@@ -141,7 +143,7 @@ file: engram-fig-offload-sharing
 | `edp`（`dp_shared_memory=false`） | **HCCL**（启用设备通信器） | 把哈希头按同机 `DP × PCP` 拆给各副本，每步先 `All-Gather` 汇集哈希，再 `AllToAll` 交换命中行 | 要求层内哈希头总数能被 `TP × EDP` 整除 |
 | `edp`（`dp_shared_memory=true`） | **Gloo**（CPU 主机侧轻量协调） | 只在启动时交换共享内存段名与加载完成信号；运行期各副本直接读取同一份主机表 | 查表层视 `dp_size = 1`，**彻底免除每步 EDP 通信**并解除跨 DP 整除限制 |
 
-开启 `dp_shared_memory` 后，同机领导进程通过 `SharedUvaBuffer` 在 Linux 的 `/dev/shm` 里开辟一份 **POSIX**（可移植操作系统接口）跨进程共享内存段，同时尝试用 `MADV_HUGEPAGE` 提示内核启用透明大页（**THP**，用 2 MiB 大页减轻海量页表查找开销）；其余同机副本直接挂接同一段内存并各自调用 `aclrtHostRegisterV2` 注册映射，把主机底存从 $4E$ 压回 $1E$。
+开启 `dp_shared_memory` 后，同机领导进程通过 `SharedUvaBuffer` 在 Linux 的 `/dev/shm` 里开辟一份 **POSIX**（可移植操作系统接口）跨进程共享内存段，同时尝试用 `MADV_HUGEPAGE` 提示内核启用透明大页（**THP**，用 2 MiB 大页减轻海量页表查找开销）；其余同机副本直接挂接同一段内存并各自调用 `aclrtHostRegisterV2` 注册映射，把主机底存从 $4E$ 压回 $1E$。注意机内共享省下的是 Host DRAM 静态容量与启动加载时间；运行期各 DP 副本处理的词元不同，各自 NPU 仍要独立发起查表、反量化与副本内 TP 拼头，跨总线读取带宽需求仍随活跃副本数叠加。
 
 这套设计顺带解开了两个常见困惑：第一，为什么单台昇腾超节点机型 Atlas A3 上跑 `DP4 × TP4`（16 个逻辑设备）配 24 个哈希头时，不开共享会直接抛 `ValueError`？因为跨副本拆表要求头数被 `TP × EDP = 16` 整除，$24 \div 16 = 1.5$ 除不尽；开启机内共享后，每副本只按自己的 `TP = 4` 切头（$24 \div 4 = 6$），立刻畅通无阻。第二，为什么在二代模型运行器（**MRV2**，见 [Model Runner V2](model-runner-v2.md)）且 `DP > 1` 或预填充上下文并行（**PCP**）`> 1` 时引擎会自动把 `dp_shared_memory` 改为开启？因为空闲 DP 陪跑副本没有真实词元哈希可算，若走 `EDP` 集合通信容易卡死，干脆让各副本直读共享主机表。需留意：`v0.30.0` 基线在此处漏检了 `cpu_offload` 守卫，若在 MRV2 下显式设 `cpu_offload=false` 会触发派生校验冲突（该守卫在 `v0.34.0` 补齐）。
 
@@ -158,30 +160,22 @@ file: engram-fig-offload-sharing
 | 表驻留与缓冲机制 | Owner 将 `INT8` 表载入 MemFabric BM 主机池；消费端一次映射为 NPU 指针表 | Owner 将 `INT8` 或 `FP8` 表留在普通内存，按连接读者分配有界钉页中转区（协商上限 `262,144` 行） |
 | 运行期查表方式 | **跨机指针直读**：现有 NPU Triton 核直接按行读出并现场反量化入 HBM | **显式按行拉取**：NPU 算哈希 → CPU 发 TCP 请求 → **HIXL READ** 拉回紧凑行进 HBM → 反量化 |
 | 多层打包优化 | 两层 Engram 复用同一进程级 BM 会话、各自持有独立 BM 对象 | Owner 宣告 `batch_lookup` 且两层总命中行 $\le \text{capacity}$ 时合并单次拉取；超限或单 rank 图缓冲退回逐层读 |
-| 硬性部署约束 | **强制 MRV2** 与 `cpu_offload`；需含修复（`cafd1251`）的 MemFabric 安装包（`.whl`）；禁用 `dummy` 与 `sleep_mode` | 需编译 `libengram_hixl.so`；**强制 `--shutdown-timeout > 0`**（默认 120s）优雅退租；A5 配 `--local-comm-res` |
+| 硬性部署约束 | **强制 MRV2** 与 `cpu_offload`；需含修复（`cafd1251`）的 MemFabric 安装包（`.whl`）；禁用 `dummy` 与 `sleep_mode` | 需编译 `libengram_hixl.so`；**强制 `--shutdown-timeout > 0`**（默认 0，消费者须显式设置正值）优雅退租；A5 配 `--local-comm-res` |
 
 区别于上文 `4 × 200 ≈ 800 GiB` 的估算，官方 `shared_engram.md` 给出了 4 台 A3 超节点的真机实测（3 组 `DP4/TP4` 预填充 + 1 组 `DP8/TP2` 解码，共 64 个逻辑 NPU，CANN 9.2 + torch-npu 2.10；运行期调优见 [CANN Runtime 与任务下发调优](ascend-runtime-and-tuning.md)）：1 个 Owner 持有 2 层表共 4 个 BM 对象、64 个 Worker 挂载 128 个层视图，**全集群表底存实测从约 824 GiB 降至约 208 GiB**（仅统计表底存，不含其余系统与设备内存），1440/1440 请求零错误，各长度桶吞吐与原生机内卸载持平；但在 20–40K 超长输入桶中，两侧推理引擎首词元时延（**TTFT**，Time To First Token）P50 均未达到 7s 目标。
 
 此外，在 `v0.34.0` 及 `main` 中若同时启用 [RFork 权重快载](rfork.md)，跨机显存传输只负责主干权重，绝不把数百 GiB 的主机 Engram 表塞进设备侧传输通道。`rfork/local_weights.py` 为此做了三段协同：① 加载前由 `load_local_weights` 从本地独立把表填进主机内存，并用弱引用记住就绪张量与地址；② 由 `get_local_tensor_ids` 把这些已就绪的主机表豁免出 RFork 网络传输登记；③ 若 RFork 失败触发回退，由 `release_local_weights` 仅对归属当前模型的表执行 `close_host_offload` 释放锁页，避免投机草稿模型误拆掉主模型共用的表存储。
 
-## 常见误解
-
-- **“把 Engram 卸载到主机内存，就能顺带把请求的 KV cache 也卸载到 CPU 内存。”** 不对。Engram 是所有请求共用的只读模型参数表，KV cache 是每条请求随上下文不断增长的动态历史（其卸载机制见 [KV Cache CPU 卸载](kv-cache-cpu-offload.md)）；开启 `cpu_offload` 不会搬走 KV cache，也不免除主干权重与算子的 HBM 占用。
-- **“开了 `dp_shared_memory`，整个 P/D 多机集群就只存一份表。”** 不对。`dp_shared_memory` 依赖同机 `/dev/shm` 共享内存段与主机侧 `Gloo` 组，只做到**每台物理机一份**；要跨多台机器合为唯一一份，必须使用 `v0.34.0` 及以上的 `shared_engram`。
-- **“多副本共用一份主机内存表，总线带宽和查表计算也就合为一份了。”** 不对。共享省的是 Host DRAM **静态容量**与启动加载时间；运行期每个 DP 副本处理的词元不同，各自 NPU 仍要独立发起查表、反量化与 TP 拼头，跨总线带宽需求仍随副本数叠加。
-- **“A2/A5 开启 HIXL 跨机共享必须关掉解码图模式，或者直接强杀消费者进程也没事。”** 都不对。HIXL 查表在解码图回放前执行（单 rank 直接图缓冲路径保持逐层读，不新增解码图禁令）；但无超时强杀消费者会让 Owner 滞留租约，必须设 `--shutdown-timeout > 0` 并先停消费者再停 Owner。
-- **“只要开了 `cpu_offload`，就彻底没有 NPU 跨卡通信了。”** 不对。只要单副本 `TP > 1`，查完命中行仍要做 `tensor_model_parallel_all_gather` 拼齐本副本各头；若跨副本拆表且未开共享，还会多出 `EDP` 的哈希 `All-Gather` 与命中行 `AllToAll`。
-
-## 生产边界与防坑速查表
+## 主机内存卸载与跨实例共享边界核对
 
 | 边界项 / 常见踩坑 | 触发条件与精确约束 | 失败表现与工程处置 |
 | --- | --- | --- |
-| **Host DRAM 与 `/dev/shm` 分账** | 开启卸载只是把数百 GiB 表从 HBM 搬到主机内存；容器内机内共享须同机共享命名空间（常配 `--ipc=host`）且 `/dev/shm` 够放整表与对齐开销 | `aclrtHostRegisterV2` 失败或内存耗尽；按[主机内存、大页与 IPC 稳态](host-memory-and-hugepages.md)把唯一表底存、HIXL 中转区、KV 池与进程内存分开核算（共享段不按 worker 重复乘算） |
+| **Host DRAM 与 `/dev/shm` 容量独立核算** | 开启卸载只是把数百 GiB 表从 HBM 搬到主机内存；容器内机内共享须同机共享命名空间（常配 `--ipc=host`）且 `/dev/shm` 够放整表与对齐开销 | `aclrtHostRegisterV2` 失败或内存耗尽；按[主机内存、大页与 IPC 稳态](host-memory-and-hugepages.md)把唯一表底存、HIXL 中转区、KV 池与进程内存分开核算（共享段不按 worker 重复乘算） |
 | **NUMA 绑核与锁页映射保护** | 启用 `cpu_offload` 时，Worker 向 [CPU 绑核](cpu-binding.md) 传入 `migrate_memory=False`，避免整进程跨 NUMA 节点搬迁已锁页的 UVA 地址 | 勿在容器外部用 `migratepages` 强行迁移运行中 Worker 的锁页内存，以免破坏 NPU 设备地址映射 |
 | **`v0.30.0` MRV2 自动共享守卫缺失** | `v0.30.0` 在 MRV2 且 `DP > 1` 或 `PCP > 1` 时自动置 `dp_shared_memory=True`，但漏检 `cpu_offload` 守卫（`v0.34.0` 已补齐） | `v0.30.0` 下若在 MRV2 显式设 `cpu_offload=false`，会触发 `dp_shared_memory requires cpu_offload=True` 冲突 |
 | **哈希头数整除与节点拓扑红线** | 非共享 `EDP` 要求层内哈希头数被 `TP × EDP` 整除（如 24 头配 16 卡整除失败）；且单副本 `TP` 与共享组须留在同一物理节点 | 调整 `TP` 组合或开启 `dp_shared_memory`（使查表仅按本副本 `TP` 切头），并确认容器共享同一 IPC 视图 |
 | **A3 `shared_engram` 互斥与组件版本** | `v0.34.0+` A3 跨实例共享强制 MRV2 与 `cpu_offload`，禁用 `dummy` 加载与 [Sleep Mode](sleep-mode.md)；须配含 `cafd1251` 修复的 MemFabric 安装包（`.whl`） | 旧版安装包退出时可能重复加载原生库中止；控制面 TCP 无鉴权加密，仅限可信内网使用 |
-| **A2/A5 HIXL 退出超时与行数上限** | `v0.34.0+` HIXL 强制 `--shutdown-timeout > 0`（默认 120s），单次连接协商缓冲上限 `262,144` 行；停服须先停流量与全部消费者再停 Owner | 未设超时直接拒启；运行期批次命中超 `capacity` 抛 `EngramCapacityError`，按 `max(65536, capacity, max_tokens × local_heads)` 预留 |
+| **A2/A5 HIXL 退出超时与行数上限** | `v0.34.0+` HIXL 查表在解码图回放前执行（单 rank 直接图缓冲路径保持逐层读，不新增解码图禁令），强制 `--shutdown-timeout > 0`（默认 0）。另一个计时器 `VLLM_WORKER_SHUTDOWN_TIMEOUT_SECONDS` 控制 Worker 退出，共享后端在该变量未设时才设为 120 秒。单次连接协商缓冲上限 `262,144` 行；停服须先停流量与全部消费者再停 Owner | 未设超时直接拒启，无超时强杀消费者会让 Owner 滞留租约；运行期批次命中超 `capacity` 抛 `EngramCapacityError`，按 `max(65536, capacity, max_tokens × local_heads)` 预留 |
 | **辅助流重叠实测边界** | `multistream_engram_overlap` 在 `v0.30.0` 仅 A5 默认开启、A2/A3 默认关闭 | 跨代开启前先经[旋钮雷达](#/tools?tab=radar)核对图模式约束，并在目标长度负载下实测收益 |
 
 ## 对照源码

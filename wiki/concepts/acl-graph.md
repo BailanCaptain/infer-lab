@@ -3,10 +3,12 @@ id: acl-graph
 title: ACL Graph：捕获、批形状与重复执行
 type: feature
 summary: >-
-  ACL Graph 是昇腾在运行期把一步前向的设备任务与固定地址录成整图、之后一次提交整串回放的实现：本页拆解四档模式与三大图路径、固定缓冲与侧流事件更新、视觉编码器图装箱，并结合 910B3 真机 Dense/MoE 录图 OOM 与扩 TP 图显存实测给出避坑配方。
+  ACL Graph 把一串设备任务录下来，以后遇到匹配的批次就能一次提交、整串回放，减少设备等主机发指令的时间。录下来的图也会占用显存。
 legacyAnchors:
   放到-glm-双机只给整齐的-decode-步录-7-张图: 标准主干走读：Qwen3-8B 的默认图捕获预算与回放
   等宽验证怎样命中整图并刷新固定缓冲: 标准主干走读：Qwen3-8B 的默认图捕获预算与回放
+  常见误解: 常见失效录图-oom-与启动报错排查
+  生产边界与防坑速查表: 常见失效录图-oom-与启动报错排查
 aliases:
   - ACLGraph
   - ACL 图
@@ -58,7 +60,7 @@ relations:
     note: ACL Graph 是通用图模式（graph mode）在昇腾 NPU 上的捕获与回放实现，对照分派规则先看该页
   - to: kv-cache-memory-profiling
     kind: builds-on
-    note: capture_model 录图显存由 1−u 预算外余量支付，910B3 u=0.90 捕获期 OOM 账本见该页
+    note: capture_model 录图显存由 1−u 预算外余量支付，910B3 u=0.90 捕获期 OOM 明细见该页
   - to: npu-model-runner
     kind: builds-on
     note: 决定本轮用不用图、把数据写进固定缓冲的是它
@@ -83,13 +85,15 @@ rawSources:
     raw/sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md
 ---
 
-**小批逐词生成时，昇腾 NPU 经常跑得飞快，吐字却卡成慢动作——问题往往不在芯片算得慢，而在于 Host CPU 每一步都要隔着框架把几百个算子一张张递给设备，芯片大量时间都在干等下一条指令。**
+小批量逐词生成时，一步计算可能很快，下一条指令却还没到。假设一次前向有几百个算子，主机 CPU 每次只提交一个，设备在相邻算子之间就可能反复等待。
 
-**ACL Graph** 正是昇腾用运行期“录一次、反复整串重放”消除这层 Host 下发空泡的实现。动手配图模式前，先把全站三篇相邻页的分工划清楚：通用档位分派与宽度补齐规则归 [图模式分层](graph-mode-layer.md)；编译期把相邻算子合二为一的 FX 融合与 `npugraph_ex` / `static_kernel` / `super_kernel` 归 [编译图融合](npugraph-ex.md)；整卡显存水位与全局调参顺序归 [昇腾核心参数调优](core-cli-params.md)。**本页聚焦昇腾 ACL Graph 运行期捕获与回放本身**——图里录了什么、可变参数怎么原地刷新、哪些硬件/后端/环境变量会拦停或静默失效、视觉编码器图怎样装箱，以及 `Ascend 910B3` 上 Dense 与 MoE 的真机录图显存账。
+把这串任务录下来以后，每步的词和请求都在变，旧图怎么用来算新数据？先看哪些地址保持不变，哪些内容要在回放前刷新。
+
+批次宽度如何补齐见[图模式分层](graph-mode-layer.md)，编译时怎样合并算子见[编译图融合](npugraph-ex.md)，整卡预算见[核心参数调优](core-cli-params.md)。
 
 ## 一步里的几百个任务，能不能一次交给设备
 
-**ACL Graph 是昇腾基于 ACL（Ascend Computing Language，昇腾计算语言运行时接口）实现图模式（graph mode）的代码层：启动时按若干固定宽度把一步前向的设备任务连同读写地址录成一张图；运行期当宽度、运行模式与批次描述符同时匹配已录条目时，Host 只提交一次，设备就照录好的次序整串跑完。**
+图模式的档位枚举、宽度分派与补齐表都在上游 vLLM，**ACL Graph** 则是昇腾基于 ACL（Ascend Computing Language，昇腾计算语言运行时接口）提供的平台接入与捕获回放代码层：启动时按若干固定宽度把一步前向的设备任务连同读写地址录成一张图；运行期当宽度、运行模式与批次描述符同时匹配已录条目时，Host 只提交一次，设备就照录好的次序整串跑完。
 
 先理清三个词。**设备任务**是一次矩阵乘、归一化或注意力计算这样交给 NPU 执行的工作，一步前向由几百个任务组成；**Host** 是运行模型的 CPU 进程，负责下发“算什么、数据在哪”；**graph mode** 是“录下任务次序、之后整串重放”的通名。
 
@@ -143,7 +147,7 @@ file: acl-graph-buffers
 
 所有限制都由“录的是固定次序与固定地址”衍生而来：
 
-- **宽度与地址必须固定**：真实批次须向上补齐到已录档位（跨数据并行 DP 组对齐账见 [并发请求](concurrent-requests.md#进入第-4-站之前宽度先按自己补再按对面补)）；输入、输出与工作区都绑在捕获时的内存地址上。
+- **宽度与地址必须固定**：真实批次须向上补齐到已录档位（跨数据并行 DP 组对齐规则见 [并发请求](concurrent-requests.md#进入第-4-站之前宽度先按自己补再按对面补)）；输入、输出与工作区都绑在捕获时的内存地址上。
 - **Host 条件判断不会随图重跑**：Python 侧判断用哪张图、补到多宽必须在提交前完成（这不妨碍设备 kernel 内部自带分支）。
 - **每轮变化的注意力参数要另行更新**：查询长度、已算长度与块表每步都在变，两条补法各管一类后端——一是写入固定地址持久缓冲，二是靠侧流事件在回放期原地改写已录任务入参（见下文事件时序图）。
 - **受限于注意力后端最低支持等级与模式互斥**：每个注意力后端声明自己的图支持等级（支持混合批 / 仅支持等宽批 / 仅支持单位置 / 完全不支持），模型取全部后端的最低等级定界，超界则自动降级告警，只有“完全不支持”在要求混合批整图时会直接启动报错。此外在 `v0.30.0` 下还有四条高频硬边界：
@@ -152,7 +156,7 @@ file: acl-graph-buffers
   - **`TASK_QUEUE_ENABLE=2`、`PCP` 与 `310P` 边界**：昇腾 `torch_npu` 在 NPU 录图期间不支持二级异步队列 `TASK_QUEUE_ENABLE=2`（会抛 `RuntimeError`，录图须用 `1` 或 `0`）；开启上下文并行（`PCP > 1`）时不支持 `FULL` 全路径录图；编码器-解码器模型不保留 `FULL_AND_PIECEWISE`；`Atlas 300I DUO`（`310P`）须用 `FULL_DECODE_ONLY`、限制 `cudagraph_capture_sizes` 并显式设 `enable_npugraph_ex: false`。
 - **只在启动窗口内录制，显存吃 $F - u \times T$ 预算外余量**：服务期遇未录形状不会补录（见 [启动时录、运行时放](graph-mode-layer.md#启动时录运行时放)）。记 `--gpu-memory-utilization` 为 $u$（`v0.30.0` 上游默认 `0.92`，生产常手传 `0.85 ~ 0.90`），设备总显存为 $T$、初始空闲显存为 $F$：启动预检 $F \ge u \times T$ 后，探测阶段按 $u \times T$ 扣除权重与激活峰值把余款全部分给 KV cache，因此 `capture_model()` 的录图显存（`npugraph_memory_bytes`）实际来自预算外剩余空闲 $F - u \times T$（空卡时近似 $(1 - u) T$）。档位过多或 $u$ 设得太满会直接触发录图期显存溢出（OOM）。只要未传 `--kv-cache-memory-bytes` 且录图未抛异常退出（含 `--enforce-eager` 图显存为 `0`），`worker.py` 会汇总 `non_kv_memory` 扣 `150 MiB` 冗余打印建议值（日志文本误印为 `--kv-cache-memory=`，正式 CLI 参数是 `--kv-cache-memory-bytes`）。
 
-在 `v0.30.0` 主基线下，昇腾图捕获分化为三条互补路径：**`ACLGraph`**（默认 `ACLGraphWrapper` 与可更新图 `updatable_graph`）、**`BreakableACLGraph`**（允许分段捕获在动态切分点打断的 `BreakableACLGraphWrapper`）与 **`XliteGraph`**（开启 `xlite_graph_config` 时在非 310P 下选中的 `XliteWorker`）。下面这张图把四档模式矩阵、三大图路径与设备 **HBM**（高带宽显存）上 `u / (1 - u)` 录图显存账放在同一视图：
+在 `v0.30.0` 主基线下，昇腾图捕获分化为三条互补路径：**`ACLGraph`**（默认 `ACLGraphWrapper` 与可更新图 `updatable_graph`）、**`BreakableACLGraph`**（允许分段捕获在动态切分点打断的 `BreakableACLGraphWrapper`）与 **`XliteGraph`**（开启 `xlite_graph_config` 时在非 310P 下选中的 `XliteWorker`）。下面这张图把四档模式矩阵、三大图路径与设备 **HBM**（高带宽显存）上 `u / (1 - u)` 录图显存预算放在同一视图：
 
 ```wiki-diagram
 file: acl-graph-fig-mode-budget
@@ -183,7 +187,7 @@ $$\text{覆盖容量} = 256 + 256 = 512, \qquad \text{有效位置} = 192 + 96 +
 | 两次共覆盖容量 / 实际有效位置 | $256 + 256$ vs $192 + 96 + 160$ | **512 / 448** |
 | 容量余量（补齐空位） | $512 - 448$ | **64** |
 
-余量是容量账，不等同于耗时损失百分比。若单项视觉输出超过最大 512 档，该项退回 eager 逐算子执行（不能把这条超档分支推广为任意缓冲不足都会自动回退）。
+余量是容量统计，不等同于耗时损失百分比。若单项视觉输出超过最大 512 档，该项退回 eager 逐算子执行（不能把这条超档分支推广为任意缓冲不足都会自动回退）。
 
 ### 视频帧容量和跨卡分工要另算
 
@@ -216,7 +220,7 @@ file: acl-graph-fig-910b3-u090-oom-and-tp-growth
 ```
 
 1. **`u = 0.90` 通过试跑与分段图，却在 `FULL` 第 `1/35` 档触发 FIA 捕获期 OOM**：`Ascend 910B3` 物理标称 `64.00 GiB`，但 `acl.rt.get_mem_info` 可见总容量为 **`60.96 GiB`**（`3.04 GiB` 底层预留，预算 `total × u` 以 `60.96 GiB` 为基数）。在 `Qwen3-0.6B`（`max_model_len = 4096`，`FULL_AND_PIECEWISE` 35 档）下，设 `u = 0.90` 时 `profile_run()` 划出 **`53.47 GiB`** KV cache（`500,480 tokens`、`122.19×` 并发）并顺利录完 35 档 `PIECEWISE` 分段图；进入 `FULL` 第 `1/35` 档时，FIA 在 `device_op.py` 申请 **`1.98 GiB`** 临时工作区，而设备仅剩 **`1.71 GiB`** 空闲显存（`allocated = 54.62 GiB`、`reserved = 58.75 GiB`），当场 OOM。将 $u$ 调至 **`0.82`**（KV `48.59 GiB`、`454,912 tokens`、`111.06×`）留足余量后，全档捕获在 **`21 s`** 内以 **`3.90 GiB`** 图显存通过。
-2. **Dense 扩 TP、MoE 扩 EP：单卡权重变薄，图显存差值反而双向递增**：固定 $u$ 扩大并行度时（`Qwen3-8B` 设 `u = 0.85`、`max_model_len = 32768`，`Qwen3-30B-A3B` 设 `u = 0.88`，以下启动显存对账与录图耗时均采自绑定快照 `DEBUG` 启动日志 `rank 0`），真机账本呈现出同一规律：
+2. **Dense 扩 TP、MoE 扩 EP：单卡权重变薄，图显存差值反而双向递增**：固定 $u$ 扩大并行度时（`Qwen3-8B` 设 `u = 0.85`、`max_model_len = 32768`，`Qwen3-30B-A3B` 设 `u = 0.88`，以下启动显存核对与录图耗时均采自绑定快照 `DEBUG` 启动日志 `rank 0`），真机实测明细呈现出同一规律：
 
 | 模型与并行拓扑（910B3 真机） | 单卡权重 | 每卡可用 KV | 每层本地 K+V 视图 | 捕获前后空闲差值（快照录图耗时） |
 | --- | ---: | ---: | ---: | ---: |
@@ -266,22 +270,11 @@ grep -E "Actual usage:|Available KV cache memory|kv-cache-memory|cudagraph" serv
 
 - **为什么这样配**：① 保持 `TASK_QUEUE_ENABLE=1`（严禁设 `2`，否则录图期直接抛 `RuntimeError`）；② `u = 0.85` 在 `910B3` 可见 `60.96 GiB` 下留足 `9.14 GiB` 预算外空间，避免 `FULL` 档 FIA 捕获期 OOM；③ 在 `v0.30.0` 下显式传 `FULL_DECODE_ONLY`，避开默认 `FULL_AND_PIECEWISE` 静默关掉 `npugraph_ex`（若模型改用 `FA3` 注意力，则换回 `PIECEWISE` 或默认 FIA）。
 
-## 常见误解
-
-- **「ACL Graph 是昇腾另起炉灶的一套图模式。」** 档位枚举、宽度分派与补齐表都在上游 vLLM，昇腾提供平台接入与捕获回放包装器。
-- **「图里存着上次算出的结果。」** 图只存任务次序与读写地址，每轮都照原样重算当前输入。
-- **「录一张图，什么批次都能用。」** 每张图绑定固定宽度与批次描述符条件，宽度相同不等于一定回放。
-- **「历史长度每步都在涨，decode 录不了图。」** 可变参数靠固定持久缓冲或侧流事件原地改写已录任务入参，无需把长度录死。
-- **「扩 TP / EP 后单卡权重变小，录图显存也一定变小。」** 固定 $u$ 扩并行会把省出的空间划给每卡 KV 池，扩大 KV 视图并叠加多卡通信图对象，910B3 实测 `Qwen3-8B` 扩 TP 图显存反增 `+0.62 GiB`、`Qwen3-30B-A3B` 扩 EP 反增 `+0.34 GiB`。
-- **「开了图一定更快。」** 省的只是 Host 下发；批宽分散或频繁退回 eager 时，补齐空跑会吃掉收益。
-
-想亲手演练一道 ACL Graph 录图期 OOM 故障定位与参数修复题，可前往 [故障实战闯关 · CASE-02（910B3 KV 划完后 FULL_AND_PIECEWISE 录图期 OOM）](#/tools?tab=wargame&case=910b3-u090-aclgraph-oom&fromPage=acl-graph)。
-
-## 生产边界与防坑速查表
+## 常见失效、录图 OOM 与启动报错排查
 
 按线上排查难度从高到低（**静默失效 → 录图期与热路径炸雷 → 启动期硬拦截**）收束高频边界：
 
-| 风险层级与症状 | 真实根因与边界条件（`v0.30.0` 主基线） | 排查顺序与处置方式 |
+| 症状与失效阶段 | 真实根因与边界条件（`v0.30.0` 主基线） | 排查顺序与处置方式 |
 | --- | --- | --- |
 | **静默失效 · 未传 `--compilation-config` 时 `npugraph_ex` 未生效** | `v0.30.0` 默认 `FULL_AND_PIECEWISE` 与 `PIECEWISE` 会在启动期静默把 `enable_npugraph_ex` / `static_kernel` / `super_kernel` 刷回 `False`（`v0.34.0+` 已改为分段保留） | 显式传 `FULL_DECODE_ONLY`（配 FIA），或升级 `v0.34.0+`；核对启动生效日志 |
 | **静默失效 · 开启 `cudagraph_mm_encoder: true` 后视觉未进图** | 总图模式为 `NONE` 时 V1 直接返回不建视觉图管理器；模型缺视觉图协议或 `Qwen3-VL` 开启多模态裁剪也会退出；NPU 不支持非空 `capture axes` | 先核总图模式非 `NONE`，再查视觉图管理器初始化日志（`budgets`、`max_batch_size`、`max_frames_per_batch`） |
@@ -290,6 +283,8 @@ grep -E "Actual usage:|Available KV cache memory|kv-cache-memory|cudagraph" serv
 | **录图期炸雷 · `TASK_QUEUE_ENABLE=2` 或 `207008` / `Alloc sq cq fail`** | `torch_npu` 不支持 `TASK_QUEUE_ENABLE=2` 下 NPU 录图（抛 `RuntimeError`）；设备流资源耗尽或旧 HDK 触发 `207008` / `Alloc sq cq fail` | 切回 `TASK_QUEUE_ENABLE=1`（或 `0`）；减少 `cudagraph_capture_sizes`、切 `FULL_DECODE_ONLY` 并升级 HDK `25.5.1+` |
 | **启动期硬拦截 · `FA3` 配 `FULL_DECODE_ONLY` 或 `PCP` 配 `FULL`** | 非 eager 下 `FA3` 与 `FULL_DECODE_ONLY` 互斥抛 `ValueError`；`PCP > 1` 暂不支持 `FULL`；非正视觉预算或项数大于最小预算抛配置异常 | 用 `FA3` 改默认 FIA、`PIECEWISE` 或 `--enforce-eager`；开 `PCP` 避开 `FULL` |
 | **启动期硬拦截 · 混合状态块不足或投机+SP 对齐 `ValueError`** | 混合状态模型并发上限超状态缓存块数报错；投机解码叠加 `sequence_parallel` 且 `TP > 1` 时 `max(q, TP)` 须同时被 `q` 与 `TP` 整除 | 调小 `--max-num-seqs`；调整草稿数使 `1 + k` 与 `TP` 整除兼容，或关 `sequence_parallel` |
+
+想亲手演练一道 ACL Graph 录图期 OOM 故障定位与参数修复题，可前往 [故障实战闯关 · CASE-02（910B3 KV 划完后 FULL_AND_PIECEWISE 录图期 OOM）](#/tools?tab=wargame&case=910b3-u090-aclgraph-oom&fromPage=acl-graph)。
 
 ## 对照源码
 

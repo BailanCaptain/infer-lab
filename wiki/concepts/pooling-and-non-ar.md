@@ -1,10 +1,13 @@
 ---
 id: pooling-and-non-ar
-title: Pooling 与非自回归推理：Embedding / Reranker / 生成式评分与 Whisper ASR
+title: 生成、池化与语音转写分别走哪条计算路径
 type: concept
 origin: direct
+legacyAnchors:
+  常见误解: 池化评分与语音服务边界核对
+  生产边界与防坑速查表: 池化评分与语音服务边界核对
 summary: >-
-  本页拆解 --runner pooling（Embedding / Reranker / Reward）一次逻辑前向池化路径（含跨步分块支持边界）、双向与因果掩码硬件分岔、CLS / LAST / MEAN 池化头、生成式评分（/generative_scoring）概率比较，以及 Whisper Encoder-Decoder 与语音上传/实时转写入口。
+  同样是处理一段输入，有的任务要接着写，有的只要一个向量或分数。看输出怎样产生，就能判断模型是否需要一轮轮解码。
 aliases:
   - Pooling
   - pooling runner
@@ -77,9 +80,13 @@ contradicts: []
 updated: '2026-12-02'
 ---
 
-**Pooling 推理（`--runner pooling`，池化推理）不逐词续写文本，而是在算完输入序列的末层隐藏状态后跳过词表投影与采样，直接由池化头把整句表示汇总成一条定长向量或标量分数。** 它主要服务于 **Embedding**（文本向量化）、**Reranker**（检索精排）与 **Reward**（奖励打分）任务；而 **Encoder-Decoder（编解码器）**（如 **Whisper ASR** 自动语音识别）则是先经双向编码器产出源特征、再在解码器里借交叉注意力自回归生成的混合路径。
+把三种请求放在一起看。
 
-沿[请求全景](request-overview.md)与 [Prefill / Decode](prefill.md)（也可在[模型探索 3D 沙盘](/#/model)回看标准自回归解码的完整层栈）走常规对话生成时，每条请求都要经历“先读完整段提示词写 KV Cache，再循环逐字生成几十上百步”。但工业界大量业务（**RAG** 检索增强生成的向量入库、检索重排、内容审核分类、**RLHF** 基于人类反馈的强化学习奖励打分、语音转写）根本不需要套用纯 Decoder 自回归模式。理解 `vllm` 与 `vllm-ascend` 如何为这两类模型改道，能避开大批掩码错配、分块报错和图模式崩溃陷阱。
+- 发来一句提问，希望得到一段回答。模型读完问题，选出第一个词，再把它送回模型继续生成，这叫[自回归生成](prefill.md)。
+- 发来一段文字，希望存进检索库。模型把各位置的表示汇成一个向量，叫**池化**（Pooling）。文本向量化（Embedding）、检索重排（Reranker）和奖励打分（Reward）都能走 `--runner pooling` 路径，直接输出向量或分数，无需循环选词。
+- 发来一段录音，希望得到文字。语音识别模型 Whisper 先用编码器提取声音特征，解码器再参照这些特征逐词生成转写。它仍然需要自回归解码。
+
+完整的文字生成过程见[请求全景](request-overview.md)，也可在[模型探索 3D 沙盘](/#/model)回看各层的分工。
 
 ## 三条执行主线对比：Generate、Pooling 与 Encoder-Decoder
 
@@ -87,7 +94,7 @@ updated: '2026-12-02'
 file: pooling-fig-ar-vs-pooling
 ```
 
-把三类模型在单次请求里的核心资源账放到同一张表里对照：
+把三类模型在单次请求里的核心执行与资源特征放到同一张表里对照：
 
 | 对比维度 | 自回归生成（`--runner generate`） | 池化模型（`--runner pooling`） | 编解码器（`is_encoder_decoder`，如 Whisper） |
 |---|---|---|---|
@@ -97,6 +104,8 @@ file: pooling-fig-ar-vs-pooling
 | **KV Cache 行为** | 持续写入并跨步复用历史 K/V | 双向纯编码器不写跨步 KV；因果池化不进入 Decode 复用 | Decoder 额外在 `AttentionType.ENCODER_DECODER` 槽位常驻整段 Encoder K/V |
 | **出口模块** | `lm_head` → `Sampler` | 在执行器中跳过 `compute_logits`，直入 `self._pool()` | Decoder 末层 → `lm_head` → `Sampler` |
 | **昇腾图模式支持** | 支持 `FULL_DECODE_ONLY` / `PIECEWISE` | 以大吞吐变长整段（或分块）前向为主，不依赖 Decode 全图 | `platform.py` 强制将非 `PIECEWISE`/`NONE` 模式降级回 `PIECEWISE`（或 `NONE`） |
+
+因为池化路径没有逐字回读历史 KV 的 Decode 循环，一次全序列逻辑前向的算术强度高，属于典型的**计算受限（Compute-bound）**负载，调优重点是拉大并发批总 token 数而非压低单步 Decode 时延。
 
 ## `--runner pooling` 核心机制：掩码硬件分岔与池化头
 
@@ -110,7 +119,7 @@ file: pooling-fig-mask-and-heads
 
 ### 1. 双向编码器为什么在 A2/A3/950DT 必须传 `mask = None`，却在 310P 必须造掩码？
 
-对于 BERT、RoBERTa、BGE 等**双向编码器**（`causal = False`），序列中每个 token 都必须能看见前后所有其他 token。如果在昇腾上不小心把默认因果掩码送进注意力算子，模型就会退化成只能看左边的残缺表示，输出向量相似度全面崩塌。
+对于 BERT、RoBERTa、BGE 等**双向编码器**（`causal = False`），序列中每个 token 都必须能看见前后所有其他 token。如果在昇腾上不小心把默认因果掩码送进注意力算子，模型就会退化成只能看左边的残缺表示（尤其第 0 个 `[CLS]` 位置只能看见它自己、完全看不见后面的句子正文，导致不同输入算出的向量几乎一模一样），输出向量相似度全面崩塌。
 
 `vllm-ascend` 的 `attention_mask.py` 与 `attention_v1.py` 为此做了细腻的硬件分流：
 
@@ -174,14 +183,7 @@ file: pooling-fig-scoring-and-asr
 - **文件上传（`/v1/audio/transcriptions` 与 `/v1/audio/translations`）**：通过 `multipart file`（HTTP 多部分文件表单）上传，默认 `response_format="json"`、`stream=false`、`use_beam_search=false`、`n=1`（beam 模式下表束宽）、`temperature=0.0`。传 `text` 在非流式路由仍包成 JSON；`verbose_json`（需时间戳能力）与 `diarized_json`（需说话人区分）均不支持流式；`use_beam_search=true` 亦不能配流式。上传上限由 `VLLM_MAX_AUDIO_CLIP_FILESIZE_MB`（默认 `25`，按 MiB 计）控制，解码另受默认 `600s` 时长与 `256 MiB` 容量上限约束；长音频支持切分的模型会进入静音切分分支。
 - **实时转写 WebSocket（`/v1/realtime`）**：固定要求 **PCM16（16 位未压缩线性脉冲编码调制）/ 16 kHz / 单声道** 经 **base64**（将二进制字节转为纯文本字符的编码）发送（不可直接 base64 MP3）。每秒单连续缓冲原始数据为 $16{,}000 \times 1 \times 2\text{ B} = \mathbf{32{,}000\text{ B}}$，base64 后为 $\lceil 32{,}000 \div 3 \rceil \times 4 = \mathbf{42{,}668}$ 字符（另计 JSON 与分块补齐）。事件时序严格区分普通与结束提交：先收 `session.created` → 发 `session.update` 校验模型（此前 commit 报 `model_not_validated`）→ 发普通 `input_audio_buffer.commit` **启动生成** → 逐段 `input_audio_buffer.append` → 发 `input_audio_buffer.commit`（`final=true`）**仅放结束标志**，期间收取 `transcription.delta` 与 `transcription.done`。
 
-## 常见误解
-
-- **「Embedding 模型也算 Transformer，所以推理开销和对话模型一样受限于 Decode 带宽墙？」**：错。Embedding / Reranker 走 `--runner pooling` 只需完成一次全序列逻辑前向（支持分块的因果 `LastPool` 可跨调度步完成，不支持分块的 `CLSPool` / `MeanPool` 单步跑完），没有逐字 Decode 循环，算术强度高、属于典型的**计算受限（Compute-bound）**负载，调优重点是拉大并发批 token 数而非压低单步 Decode 时延。
-- **「给 BERT / BGE 双向模型传全 1 或因果掩码没关系，反正 Pooler 只取第一个词？」**：错。若误传因果掩码，第 0 个 `[CLS]` 位置只能看见它自己、完全看不见后面的句子正文，导致所有输入算出的向量几乎一模一样；A2/A3/950DT 上双向池化必须让 `get_attention_mask` 返回 `None` 并走 `npu_fusion_attention`。
-- **「所有池化模型都可以随意配合 Chunked Prefill 把超长文本切成小块算？」**：错。`CLSPool` 与 `MeanPool` 遇到 `is_partial_prefill()` 会直接抛 `RuntimeError`，必须整句一次完成前向；部署长文池化时需确保 `max_num_batched_tokens` 不小于单条最大长度。
-- **「Whisper 这类 Encoder-Decoder 模型在昇腾上开 `FULL_DECODE_ONLY` 全图模式能提速？」**：错。`vllm-ascend` 平台检查会主动将 `is_encoder_decoder` 模型的全图模式降级回 `PIECEWISE` 或 `NONE`，强配全图不会生效。
-
-## 生产边界与防坑速查表
+## 池化、评分与语音服务边界核对
 
 部署 Embedding / Reranker 池化服务、生成式评分接口或 Whisper 语音转写时，最容易在分块限制、掩码配置、标签上限与图模式降级这五处踩坑：
 

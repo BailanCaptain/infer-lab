@@ -8,6 +8,8 @@ legacyAnchors:
   第二关怎样查模型支持状态并避开-27-篇停服桩: 第二关：怎样查模型支持状态，并避开 27 篇停止维护公告？
   先看支持矩阵图例再识破52-篇食谱陷阱: 先看支持矩阵图例，再分清 52 篇部署指南的维护状态
   v0300-全部-25-篇活跃模型食谱分类清单: v0.30.0 全部 25 篇仍维护的部署指南清单
+  常见误解: 准入边界与常见上线报错核对
+  生产边界与防坑速查表: 准入边界与常见上线报错核对
 summary: >-
   在昇腾上把新模型跑通须依次过四道准入关：按硬件族对齐 vllm、vllm-ascend、CANN 与 torch_npu 五维配套，从 52 篇指南中筛出 25 篇仍维护指南并避开停护与分叉坑，理清三路模型注册解析，再按卡型选对权重格式、避开 A2/A3 原生分块 FP8 显存翻倍与 910B3 录图 OOM 陷阱。
 aliases:
@@ -64,12 +66,12 @@ relations:
     kind: builds-on
     note: 分清 Atlas A2/A3、310P 与 950DT 系列及软件可见设备映射，才能正确锁死第五维卡型
 contradicts: []
-updated: '2026-12-06'
+updated: '2026-12-12'
 ---
 
-**在昇腾（Ascend）服务器上拉起一个新模型，最常见的返工起点是：直接装最新版本的包、下完权重就敲 `vllm serve`——结果刚启动就导入缺符号、卡型不认，或者明明下了低比特权重，加载完却悄悄吃掉翻倍显存。**
+在昇腾（Ascend）服务器上拉起一个新模型，最常见的返工起点是：直接装最新版本的包、下完权重就敲 `vllm serve`——结果刚启动就导入缺符号、卡型不认，或者明明下了低比特权重，加载完却悄悄吃掉翻倍显存。
 
-把一个新模型真正稳定推上生产，实际横跨五段接力：先验模型目录与静态显存账（见 [读懂 HuggingFace 模型目录](hf-model-anatomy.md)），再过**本页的四道准入关**（版本卡型对齐、指南筛选、模型注册解析、权重代际选型与最小冒烟），随后完成容器设备挂载与环境变量落地（见 [环境准备与服务启动](ascend-env-and-serve.md)），最后按业务并发调优并行与显存参数（见 [昇腾核心参数调优](core-cli-params.md)）并做压测与跨版本核验（见 [v0.30.0 升级与避坑清单](v030-release-baseline.md)）。
+把一个新模型真正稳定推上生产，实际横跨五段接力：先验模型目录与静态显存开销（见 [读懂 HuggingFace 模型目录](hf-model-anatomy.md)），再过**本页的四道准入关**（版本卡型对齐、指南筛选、模型注册解析、权重代际选型与最小冒烟），随后完成容器设备挂载与环境变量落地（见 [环境准备与服务启动](ascend-env-and-serve.md)），最后按业务并发调优并行与显存参数（见 [昇腾核心参数调优](core-cli-params.md)）并做压测与跨版本核验（见 [v0.30.0 升级与避坑清单](v030-release-baseline.md)）。
 
 下文以 `vLLM Ascend v0.30.0` 配对上游 `vLLM v0.30.0` 为默认主基线，结合两把标准标尺——稠密模型 `Qwen3-8B`（GQA，多个查询头共享一组键值头）与混合专家模型 `Qwen3-30B-A3B`（MoE，每个输入 token 只激活全部专家中的一小部分）——把准入阶段最容易撞墙的四道关一次讲透。
 
@@ -146,17 +148,17 @@ file: onboarding-fig-recipes-funnel
 
 ### 先看支持矩阵图例，再分清 52 篇部署指南的维护状态
 
-支持矩阵用五个图标标明成熟度：`✅ Supported`（正式在护）、`🔵 Experimental`（实验支持，部分特性或卡型受限）、`🟡 Unverified`（尚未完整验证）、`🔴 Unmaintained`（停止维护）和 `❌ Unsupported`（明确禁跑，如 `Atlas 300I DUO` 的 `BF16` 列）。
+支持矩阵用五档状态标签标明成熟度：`Supported`（正式在护）、`Experimental`（实验支持，部分特性或卡型受限）、`Unverified`（尚未完整验证）、`Unmaintained`（停止维护）和 `Unsupported`（明确禁跑，如 `Atlas 300I DUO` 的 `BF16` 列）。
 
 最容易踩空的坑就在指南目录：`v0.30.0` 的 `docs/source/tutorials/models/` 一共放着 `52` 篇模型文档（不含 `index.md`），真正仍在维护的部署指南**只有 `25` 篇**。其余 **`27` 篇都是只有 3 行的停止维护公告（Discontinued stub）**——点进去只有标题、空行和一句固定告示：
 
 > `This model has been discontinued since vLLM Ascend v0.30.0 and will no longer receive support or fixes in subsequent versions.`
 
-公告末尾只保留一个指向旧版归档文档的链接。只要矩阵标 `🔴 Unmaintained`，或点开文档只有这三行字，就说明该模型已退出 `v0.30.0` 维护，不要把旧命令硬套进当前版本。
+公告末尾只保留一个指向旧版归档文档的链接。只要矩阵标为 `Unmaintained`（停止维护），或点开文档只有这三行字，就说明该模型已退出 `v0.30.0` 维护，不要把旧命令硬套进当前版本。
 
 ### 特别提醒：`GLM5.md` 的「同文件分叉」陷阱
 
-目录里有一颗极隐蔽的地雷叫 `GLM5.md`（标题 `# GLM-5 & GLM-5.1`）：它排在 25 篇仍在维护的指南里，但正文第 11 行写明 **`GLM-5` 自 `vLLM Ascend v0.30.0` 起已停止维护**（支持矩阵标 `🔴`）；从第 13 行起介绍的 **`GLM-5.1`** 才是当前基线正式在护版本（标 `✅`，且要求 `transformers >= 5.2.0`）。文件还在不等于初代 `GLM-5` 还在维护；至于同样在护的 `GLM5.3-Flash.md`，本站另有一套双机 16 卡历史算例拆解在 [GLM-5.3-Flash 模型结构](glm-5-3-flash.md)，阅读时注意区分版本基线。
+目录里有一颗极隐蔽的地雷叫 `GLM5.md`（标题 `# GLM-5 & GLM-5.1`）：它排在 25 篇仍在维护的指南里，但正文第 11 行写明 **`GLM-5` 自 `vLLM Ascend v0.30.0` 起已停止维护**（支持矩阵标为 `Unmaintained`）；从第 13 行起介绍的 **`GLM-5.1`** 才是当前基线正式在护版本（标为 `Supported`，且要求 `transformers >= 5.2.0`）。文件还在不等于初代 `GLM-5` 还在维护；至于同样在护的 `GLM5.3-Flash.md`，本站另有一套双机 16 卡历史算例拆解在 [GLM-5.3-Flash 模型结构](glm-5-3-flash.md)，阅读时注意区分版本基线。
 
 ### `v0.30.0` 全部 25 篇仍维护的部署指南清单
 
@@ -173,14 +175,14 @@ file: onboarding-fig-recipes-funnel
 | `Qwen3.6-35B-A3B.md` | `Qwen3.6-35B-A3B`（GDN + 全注意力 MoE） | A2/A3（`BF16`/`W8A8`）、300I DUO（浮点配 `--dtype float16` / `W8A8`），950DT（`BF16`/`w8a8-mxfp8`/`w8a8c8-mxfp8`/`w4a8-mxfp`） | `v0.30.0` 正式标准镜像 |
 | `Qwen3.8-27B.md` | `Qwen3.8-27B`（GDN + 全注意力 + [MTP 多 token 预测](speculative-decoding.md)） | 950PR/950DT（`BF16`/`mxfp8`/`w8a8c8-mxfp8`），A2/A3（`BF16`/`W8A8`），300I DUO（`W8A8-310P`） | `v0.30.0` 正式标准镜像 |
 | `Qwen3.8-2.4T-A95B.md` | `Qwen3.8-2.4T-A95B`（2.4T 总参 / 95B 激活 MoE） | 多机 A3（`W8A8`，4×A3）或 A2（`W4A8`，8×A2） | **需专属镜像 / 代码未进 `v0.30.0` 正式包**（指南指定 `vllm-ascend:qwen3.8-a3` / `qwen3.8-a2`） |
-| `Qwen3.8-Flash-Next.md` | `Qwen3.8-Flash-Next`（实验支持 `🔵`，GDN + QSA MoE） | **仅 Atlas A3**（`W8A8`）；A2 与 950 暂不支持 | **需专属镜像 / 代码未进 `v0.30.0` 正式包**（指南指定 `vllm-ascend:qwen3.8-next-a3` / `-openeuler`） |
+| `Qwen3.8-Flash-Next.md` | `Qwen3.8-Flash-Next`（实验支持 `Experimental`，GDN + QSA MoE） | **仅 Atlas A3**（`W8A8`）；A2 与 950 暂不支持 | **需专属镜像 / 代码未进 `v0.30.0` 正式包**（指南指定 `vllm-ascend:qwen3.8-next-a3` / `-openeuler`） |
 | `DeepSeek-V4-Flash.md` | `DeepSeek-V4-Flash`（[mHC 多路残差](layers-and-hidden.md) + [稀疏](sparse-attention.md)/[MLA](mla.md) MoE） | A2/A3（`W8A8`），950DT（`MXFP`、`W4A4C8`） | **需专属镜像 / 代码未进 `v0.30.0` 正式包**（MTP 走 `v0.30.0` 标准镜像；[DSpark](dspark.md) 与超长序列 PD 须改用 `vllm-ascend:nightly-main`） |
 | `DeepSeek-V4-Pro.md` | `DeepSeek-V4-Pro` | A2/A3（`W4A8`），950DT（`MXFP`、`W4A4C8`） | `v0.30.0` 正式标准镜像 |
 | `DeepSeek-V4.1-Flash.md` | `DeepSeek-V4.1-Flash`（552B/8B CED + CSA2 + Engram） | 950DT（`MXFP` + `VLLM_USE_V2_MODEL_RUNNER=1` + `--quantization deepseek_v4_fp8`），A2/A3（`W8A8` + `VLLM_USE_V2_MODEL_RUNNER=0`） | `v0.30.0` 正式标准镜像 |
 | `GLM5.md` | `# GLM-5 & GLM-5.1`（**仅 `GLM-5.1` 在护，`GLM-5` 已停护**） | `GLM-5.1` 支持 A2/A3（`W4A8`/`W8A8`/`W8A8C8-MTP`）与 950DT（`W4A4C8-mxfp4`），要求 `transformers >= 5.2.0` | `v0.30.0` 正式标准镜像 |
 | `GLM5.2.md` | `GLM-5.2` & `GLM-5.3` | A2/A3（`W8A8C8`），950DT（`W8A8C8-mxfp8`/`W4A4C8-mxfp4`） | `v0.30.0` 正式标准镜像 |
 | `GLM5.3-Flash.md` | `GLM-5.3-Flash`（320B/18B KDA + 稀疏 MLA + mHC） | A2/A3（`W8A8`，`VLLM_USE_V2_MODEL_RUNNER=0`），950DT（`W8A8-mxfp8`） | `v0.30.0` 正式标准镜像 |
-| `Hy4-preview.md` | `Hy4-preview`（实验支持 `🔵`，770B/49B MoE） | **仅 Atlas A3**（`W8A8` + `--quantization ascend`）；A2 不支持 | **需专属镜像 / 代码未进 `v0.30.0` 正式包**（原文写 `supporting code has not yet been merged`，仅支持 `vllm-ascend:hy4-a3`，暂不支持源码安装） |
+| `Hy4-preview.md` | `Hy4-preview`（实验支持 `Experimental`，770B/49B MoE） | **仅 Atlas A3**（`W8A8` + `--quantization ascend`）；A2 不支持 | **需专属镜像 / 代码未进 `v0.30.0` 正式包**（原文写 `supporting code has not yet been merged`，仅支持 `vllm-ascend:hy4-a3`，暂不支持源码安装） |
 | `Kimi-K3.md` | `Kimi-K3`（KDA + MLA + LatentMoE + MoonViT） | `v0.30.0` 验证支持 950DT、A3、A2（`W4A8`，支持 DSpark） | `v0.30.0` 正式标准镜像 |
 
 > **表内架构与量化代号速查**：`W8A8SC-310` 是面向 `310P` 的权重稀疏压缩量化包；`KDA` 是每步只维护定长状态的门控线性注意力；`QSA` 与 `CSA2` 均为只挑选高相关历史位置的稀疏注意力变体；`CED` 为前半层生成全局共享 KV、后半层直接复用的跨层编解码结构；`LatentMoE` 指先压进低维潜空间再送入路由专家的混合专家层。
@@ -194,7 +196,7 @@ file: onboarding-fig-recipes-funnel
 | `Qwen-VL-Dense.md` | `Qwen3-VL-8B/32B`（视觉语言密集模型） | A2/A3（`BF16`）、300I DUO（`FP16`），950DT（`W8A8`） | `v0.30.0` 正式标准镜像 |
 | `Qwen3-VL-30B-A3B-Instruct.md` | `Qwen3-VL-30B-A3B-Instruct`（视觉语言 MoE） | A2/A3（`BF16`），950DT（`w8a8-mxfp8`） | `v0.30.0` 正式标准镜像 |
 | `Qwen3.5-397B-A17B.md` | `Qwen3.5-397B-A17B`（多模态 MoE） | A2/A3（`BF16`/`W8A8`/`W4A8`），950DT（`BF16`/`mxfp8`/`mxfp4`） | `v0.30.0` 正式标准镜像 |
-| `Gemma4.md` | `Gemma4`（实验支持 `🔵`，Dense 31B & MoE 26B-A4B 多模态） | A2/A3/950PR&950DT（`BF16`），950DT（`MXFP4` + `--quantization ascend`） | `v0.30.0` 正式标准镜像 |
+| `Gemma4.md` | `Gemma4`（实验支持 `Experimental`，Dense 31B & MoE 26B-A4B 多模态） | A2/A3/950PR&950DT（`BF16`），950DT（`MXFP4` + `--quantization ascend`） | `v0.30.0` 正式标准镜像 |
 | `Kimi-K2.6.md` | `Kimi-K2.6`（多模态智能体 MoE） | A2/A3（`W4A8`，支持 EAGLE3 / DFlash） | `v0.30.0` 正式标准镜像 |
 | `MiniMax-M3.md` | `MiniMax-M3`（文本/图像/视频多模态） | A2/A3（`BF16`/`W8A8`），950DT（`MXFP8`） | `v0.30.0` 正式标准镜像 |
 | `Dots3-Note.md` | `Dots3 Note`（MoE + MLA + 视觉/音频） | A2/A3；文本、图像与音频模式按进程启动参数互斥绑定 | **需专属镜像 / 代码未进 `v0.30.0` 正式包**（指南指定 `vllm-ascend:dots3-note-prev*` 一体化预览镜像） |
@@ -244,15 +246,15 @@ file: onboarding-plate-weight-fork
 - **在 `Atlas A2 / A3` 上**：芯片没有原生 FP8 矩阵乘指令。`v0.30.0` 在加载后通过 `resolve_block_scales()` 将分块 `FP8` 权重**悄悄反量化回 `BF16`** 再做 `BF16` 矩阵乘——数值虽等价，但常驻权重瞬间膨胀到约 **`2` 字节/参数**（注：从 `v0.34.0` 起已改为在启动期直接抛出 `NotImplementedError` 明确拒载，不再静默翻倍吃显存，详见文末版本切片）。
 - **在 `Atlas 300I DUO（310P）` 上**：兼容量化后端只注册了 `AscendModelSlimConfig310`，不注册原生 `FP8` 配置，直接不支持。在 `310P` 上请选用浮点权重配 `--dtype float16`，或专用 `W8A8-310P` 量化包。
 
-把这笔反差放进 **Ascend 910B3 真机显存标尺**算一遍，因果立刻透明。根据 [Ascend 910B3 真机实测基线](../sources/ascend-910b3-measured-baseline.md)，板卡标称 `64 GiB`，但进程实际可见容量 `acl.rt.get_mem_info` 是 **`60.96 GiB`**；在 `v0.30.0` 默认水位 `--gpu-memory-utilization 0.92` 下，单卡可用预算线只有 $60.96 \times 0.92 \approx 56.08\text{ GiB}$，预算外留给录图的余量仅 `4.88 GiB`。
+把这组反差放进 **Ascend 910B3 真机显存标尺**算一遍，因果立刻透明。根据 [Ascend 910B3 真机实测基线](../sources/ascend-910b3-measured-baseline.md)，板卡标称 `64 GiB`，但进程实际可见容量 `acl.rt.get_mem_info` 是 **`60.96 GiB`**；在 `v0.30.0` 默认水位 `--gpu-memory-utilization 0.92` 下，单卡可用预算线只有 $60.96 \times 0.92 \approx 56.08\text{ GiB}$，预算外留给录图的余量仅 `4.88 GiB`。
 
-现在拿一份示意 **30B 参数量**的原生分块 `FP8` 检查点来算纯权重静态账（不含 KV cache、激活峰值与碎片预留）：
+现在拿一份示意 **30B 参数量**的原生分块 `FP8` 检查点来核算纯权重静态开销（不含 KV cache、激活峰值与碎片预留）：
 
 $$M_{\text{disk / 950DT}} \approx 30 \times 10^9 \times 1\text{ B} = 30\text{ GB} \approx 27.94\text{ GiB} \quad\xrightarrow{\text{A2/A3 静默反量化回 BF16}}\quad M_{\text{A2/A3}} \approx 60\text{ GB} \approx 55.88\text{ GiB}$$
 
-结果一目了然：在 `950DT` 上重组为 `MXFP8` 后单卡仍约 `28 GiB`（`30 GB`），余量充沛；可一旦放到单卡 `910B3`（`v0.30.0`）上，仅纯权重 `55.88 GiB` 就吃掉了 `56.08 GiB` 预算线的 `99.6%`——还没给试跑激活、非 Torch 底噪和 KV cache 留空间就会直接 OOM。对照 `910B3` 真机健康账本更能看出差距：单卡 `Qwen3-8B`（BF16，`u=0.85`）权重实占 `15.29 GiB`、切出 `36.29 GiB` KV 池、录图占 `2.59 GiB`；四卡 `Qwen3-30B-A3B`（BF16 `TP4+EP4`，`u=0.88`）单卡权重实占 `14.27 GiB`、切出 `38.73 GiB` KV 池、录图占 `2.30 GiB`。
+结果一目了然：在 `950DT` 上重组为 `MXFP8` 后单卡仍约 `28 GiB`（`30 GB`），余量充沛；可一旦放到单卡 `910B3`（`v0.30.0`）上，仅纯权重 `55.88 GiB` 就吃掉了 `56.08 GiB` 预算线的 `99.6%`——还没给试跑激活、非 Torch 底噪和 KV cache 留空间就会直接 OOM。对照 `910B3` 真机实测显存明细更能看出差距：单卡 `Qwen3-8B`（BF16，`u=0.85`）权重实占 `15.29 GiB`、切出 `36.29 GiB` KV 池、录图占 `2.59 GiB`；四卡 `Qwen3-30B-A3B`（BF16 `TP4+EP4`，`u=0.88`）单卡权重实占 `14.27 GiB`、切出 `38.73 GiB` KV 池、录图占 `2.30 GiB`。
 
-下载权重与拉起服务前，先用 [部署算账台](#/tools?tab=calculator) 把目标模型、量化与卡型算一遍每卡水位，再送入 3D 硬件装机视图（`#/hardware?deploy=...`）确认无红线再开机；命令写好后也可以粘进 [配置体检器](#/tools?tab=doctor) 预先排查参数冲突。
+下载权重与拉起服务前，先用 [部署容量测算台](#/tools?tab=calculator) 把目标模型、量化与卡型算一遍每卡水位，再送入 3D 硬件装机视图（`#/hardware?deploy=...`）确认无红线再开机；命令写好后也可以粘进 [配置体检器](#/tools?tab=doctor) 预先排查参数冲突。
 
 ## 拿 `Qwen3-8B` / `Qwen3-30B-A3B` 走一遍最小上线检查单
 
@@ -333,29 +335,15 @@ curl --fail http://localhost:8000/v1/completions \
 
 `/health` 返回 `200` 且 `/v1/models` 列出目标服务名只证明服务进程存活；必须确认 `/v1/completions` 返回非空 `choices[0].text`，才说明前向算子、KV 写入与解码采样全链真正打通。单机冒烟通过后，容器挂载与环境变量优先级见 [环境准备与服务启动](ascend-env-and-serve.md)，并发与显存深调见 [昇腾核心参数调优](core-cli-params.md)。
 
-## 常见误解
-
-先顺着下面这张快速分诊树走一遍「四族卡型 → 专属镜像 → 指南活跃度 → 双证据验收」，再把五个最高频的上线误区一次清零：
-
-```wiki-diagram
-file: onboarding-fig-five-myths
-```
-
-- **「装最新版 `vllm` 配最新版 `vllm-ascend` 就行，不用管 `CANN` 和 `torch_npu`」**：错。`vllm-ascend` 在 Python 接口与底层算子 ABI 上强绑定特定 `CANN`、`torch_npu` 与 `triton-ascend` 版本，跨版本混装最常在导入阶段缺符号或与宿主机驱动冲突。
-- **「`tutorials/models/` 下有 52 个文件，说明 `v0.30.0` 支持这 52 个模型」**：错。其中 `27` 篇是只有 3 行的停止维护公告，真正仍在维护的指南只有 `25` 篇；而且 `GLM5.md` 同页两态——第 11 行宣告 `GLM-5` 停护，只有第 13 行起的 `GLM-5.1` 在 `v0.30.0` 仍在维护。
-- **「直接 `pip install vllm-ascend` 就能通吃所有昇腾卡」**：错。默认预编译 wheel 只锁死了 `Atlas A2`；装到 `A3`、`310P` 或 `950DT` 上时，`NPUWorker` 启动期的 `check_ascend_device_type()` 会立刻抛出 `RuntimeError` 停机。
-- **「原生 `FP8` 模型在 `A2/A3` 上也能按 1 字节/参数省一半显存」**：错。`v0.30.0` 仅在 `Ascend 950` 上将分块 `FP8` 在线重组为 `MXFP8`（排除被吸收的 `kv_b_proj` 和归约维非 32 倍数的层）；在 `A2/A3` 上加载期会静默反量化回 `BF16`（约 2 字节/参数，显存翻倍，`v0.34.0+` 改为直接抛 `NotImplementedError` 拒载），`310P` 则直接不支持原生 `FP8`。
-- **「报架构不支持一定是硬件不行，重装驱动就能好」**：错。先分清卡在第三关的模型注册解析（`--model-impl`、`--trust-remote-code`、`--hf-overrides` 或插件版本），还是卡在第四关的量化与数据类型门禁（如 `310P` 拒收 `BF16`，或非分块/静态激活 `FP8` 抛 `NotImplementedError`）。
-
-## 生产边界与防坑速查表
+## 准入边界与常见上线报错核对
 
 按线上排查成本从高到低（**静默显存/性能暗坑 → 指南与依赖运行期翻车 → 启动期硬拦截**）归档高频上线边界：
 
 | 风险层级与环节 | 典型踩坑表现 | 根因与硬件/版本边界 | 首选处置方式 |
 |---|---|---|---|
-| **静默暗坑 · 原生分块 `FP8` 选型** | A2/A3 加载 `30 GB` 分块 `FP8` 权重却吃掉约 `60 GB`（`55.88 GiB`）瞬间 OOM（`v0.34.0+` 改为启动报 `NotImplementedError`） | A2/A3 无原生 FP8 矩阵乘，`v0.30.0` 静默反量化回 `BF16`，`v0.34.0+` 硬拒载；仅 `950DT` 支持在线转 `MXFP8` | A2/A3 改选 `BF16` 或 ModelSlim `W8A8`/`W4A8`（`--quantization ascend`），开机前先用 [部署算账台](#/tools?tab=calculator) 复核水位 |
+| **静默暗坑 · 原生分块 `FP8` 选型** | A2/A3 加载 `30 GB` 分块 `FP8` 权重却吃掉约 `60 GB`（`55.88 GiB`）瞬间 OOM（`v0.34.0+` 改为启动报 `NotImplementedError`） | A2/A3 无原生 FP8 矩阵乘，`v0.30.0` 静默反量化回 `BF16`，`v0.34.0+` 硬拒载；仅 `950DT` 支持在线转 `MXFP8` | A2/A3 改选 `BF16` 或 ModelSlim `W8A8`/`W4A8`（`--quantization ascend`），开机前先用 [部署容量测算台](#/tools?tab=calculator) 复核水位 |
 | **静默暗坑 · 录图余量与图模式** | 默认水位启动在切完 KV 后的录图期 OOM，或 `npugraph_ex` 毫无加速 | `v0.30.0` 默认 `u=0.92` 在 `910B3`（可见 `60.96 GiB`）仅留 `4.88 GiB` 预算外空间；未传 `--compilation-config` 默认走 `FULL_AND_PIECEWISE` 会静默关闭图融合 | 显式压低 `u` 至 `0.85~0.88`、指定 `FULL_DECODE_ONLY`，并保持 `VLLM_LOGGING_LEVEL=INFO` |
-| **运行期翻车 · 模型指南与镜像筛选** | 照着仓库指南敲命令报错或拉不到指定镜像 | `52` 篇文档含 `27` 篇停护公告、`GLM5.md` 仅 `GLM-5.1` 在护，另有 `5` 篇在护指南依赖专属预览镜像或 `nightly-main` | 先查 `supported_models.md` 五态图标，再核对指南安装节的镜像标签与合入状态 |
+| **运行期翻车 · 模型指南与镜像筛选** | 照着仓库指南敲命令报错或拉不到指定镜像 | `52` 篇文档含 `27` 篇停护公告、`GLM5.md` 仅 `GLM-5.1` 在护，另有 `5` 篇在护指南依赖专属预览镜像或 `nightly-main` | 先查 `supported_models.md` 五态标签，再核对指南安装节的镜像标签与合入状态 |
 | **运行期翻车 · `triton-ascend` 冲突与 `310P` 依赖** | 事后升级包后 Triton 算子异常，或在 `310P` 上装了 `triton-ascend` 报错 | `3.2.1+` 后重装社区 `triton` 会覆盖 `triton-ascend` 共享文件；`310P` 完全不支持 `triton` | A2/A3/950DT 先同时卸载 `triton` 与 `triton-ascend` 再装对应版本；`310P` 彻底卸载且不安装 |
 | **启动期硬拦截 · 卡型锁死失配** | 在 A3 / 310P / 950DT 上启动报 `RuntimeError: Current device type ... does not match` | 默认 `pip` wheel 编译期写死 `__device_type__ == "A2"`，`NPUWorker` 启动期强比对运行时 SoC | 拉取对应硬件后缀镜像（`-a3` / `-310p` / `-a5`），或用 `uv` WheelNext / 指定 `SOC_VERSION` 源码编译 |
 | **启动期硬拦截 · `310P` 精度与非分块 FP8** | `310P` 默认 `BF16` / `npugraph_ex` 启动失败，或逐张量/静态激活 `FP8` 报 `NotImplementedError` | `310P` 走 `NPUWorker310` 与兼容量化后端，不支持 `BF16` / 原生 `FP8` / `npugraph_ex`；`AscendFp8Config` 仅认分块且动态激活 FP8 | `310P` 必传 `--dtype float16`、限定 `cudagraph_capture_sizes` 并设 `enable_npugraph_ex: false`；非分块 FP8 改用 ModelSlim 或 LLM-Compressor 重定量 |

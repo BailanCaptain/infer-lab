@@ -14,8 +14,11 @@ legacyAnchors:
   场景-m-的每卡账权重均分工作量看路由: 负载不均最慢的卡决定这一层多久
   怎么开: 启动配方与关联参数
   会报什么错: 常见报错与回退识别
+  开销账与什么时候别扩-ep: 运行开销与什么时候别扩-ep
+  常见误解: 多卡-ep-边界与常见误区核对
+  生产边界与防坑速查表: 多卡-ep-边界与常见误区核对
 summary: >-
-  EP 把 MoE 层完整路由专家分放到不同卡上，让 token 去找选中专家再收回加权合并，并结合 4 卡手算、双机 16 卡 EP16 三维走读、v0.30.0 标准 Qwen3-30B-A3B 910B3 实测与昇腾四族选路讲透分工与边界。
+  专家并行把一层的专家分放到多张卡上。每张卡少存了一部分权重，但词元选中的专家可能在别处，需要跨卡传送数据。
 aliases:
   - 专家并行
   - Expert Parallel
@@ -61,7 +64,7 @@ relations:
     kind: builds-on
     note: EP 横跨多个 DP 执行组，决定两组对齐宽度与空闲组陪跑约束
 contradicts: []
-updated: '2026-12-06'
+updated: '2026-12-12'
 origin: gap
 rawSources:
   - >-
@@ -70,17 +73,15 @@ rawSources:
     raw/sha256-42d0164832cbf07480425f6a5b9d053931b2662be6108fdf1cc7a0c53767dc63.md
 ---
 
-**当一个混合专家（MoE）模型里塞进上百个完整专家、单张卡装不下全部权重时，把路由专家整份拆放进多张卡、让词元（token）按路由结果去找专家算完再收回，就是专家并行（EP，Expert Parallel）。**
-
-先对齐上下游分工：路由器如何给 token 打分与计算组合权重见 [MoE](moe.md)，All-to-All / All-Gather / Reduce-Scatter 原语见 [集合通信](collective-communication.md)，派发收回算子与多流编排见 [MoE 通信派发](moe-comm-dispatch.md)，动态热点重排与冗余副本见 [EPLB](eplb.md)。**本页专讲 EP 的分卡布局、派发收回通信账、双机 EP16 三维走读、`Qwen3-30B-A3B` 真机实测收益边界及昇腾四族硬件选路规则。**
+一层有 8 个专家，每张卡只能放 2 个。假如输入在第 0 张卡，选中的两个专家却都在别处，计算要去哪里做，结果又回到哪里？
 
 ## EP 是什么？
 
-**expert parallel（EP，专家并行）把混合专家（MoE）层里的专家整份分到不同的卡上，每张卡只常驻其中一部分完整专家。** 前向计算时，词元（token，文本切出的基本片段）选中了哪个专家，就把它的隐藏向量送到持有该专家的卡上计算，算完再把结果送回原卡合并。
-
 先用几句话回顾 [MoE](moe.md)。**MoE**（Mixture of Experts，混合专家）把一层里的前馈网络（对每个位置单独做变换的几次矩阵乘）换成一池并排的小前馈网络，每个叫一个 **expert（专家）**。每层还配一个 **router（路由器）**：一个小小的打分网络，给当前 token 对每个专家打一个分，只把它交给分最高的 $k$ 个专家，这叫 **top-k**；这几个专家的输出再按 router 给出的**组合权重**加起来。这一池要经过 router 挑选、才有机会被选中的专家叫**路由专家**（routed experts），指整个可供挑选的集合，不是某个 token 这一次选中的那几个。有的模型每层还有**共享专家**（shared expert），不经过 router，每个 token 都要过它，[后面单独讲](#共享专家放在哪)。
 
-EP 要解决的是「放不下」：在本页的权重常驻部署里，专家很多，一张卡装不下，于是每张卡只放一部分专家，让 token 去找专家。举一个示意的例子：4 张卡，一层有 8 个路由专家 E0–E7，卡 $c$ 放 $\text{E}(2c)$ 和 $\text{E}(2c+1)$，也就是卡 0 放 E0、E1，卡 1 放 E2、E3，依此类推；专家 $e$ 在哪张卡，用 $e \div 2$ 向下取整就能算出来。每个 token 选 $k = 2$ 个专家。卡 0 上有一个 token「我」，router 给它选了 E3 和 E4：
+用专家并行（Expert Parallel，EP）把这 8 个专家分到 4 张卡上。将专家编号为 E0–E7，卡 $c$ 放 $\text{E}(2c)$ 和 $\text{E}(2c+1)$，也就是卡 0 放 E0、E1，卡 1 放 E2、E3，依此类推；专家 $e$ 在哪张卡，用 $e \div 2$ 向下取整就能算出来。每个 token 选 $k = 2$ 个专家。卡 0 上有一个 token「我」，router 给它选了 E3 和 E4：
+
+跨卡交换使用的[集合通信](collective-communication.md)、[派发与收回算子](moe-comm-dispatch.md)和[热点专家重排](eplb.md)分别在对应页面展开。
 
 ```wiki-diagram
 file: expert-parallel-intuition
@@ -96,7 +97,7 @@ EP 不另外占卡，它是同一批卡在 MoE 层里换了一种分工：别的
 
 **在全部专家权重常驻的部署里，一张卡放不下，就得把专家分给几张卡。EP 的分法是「不切专家，只分专家」。**
 
-为什么这里让全部专家常驻？每个 token 选哪几个专家，是 router 看这个 token 当场打分决定的；把权重留在卡上就能直接使用，省去临时调入的等待。MoE 省下的是单个 token 选中专家的计算（见 [MoE 的示意账](moe.md#为什么需要-moe代价在哪)）；本页显存账仍装下全部专家。采用权重卸载的系统还要计算调入、缓存和同步成本，不能沿用这份常驻假设。
+为什么这里让全部专家常驻？每个 token 选哪几个专家，是 router 看这个 token 当场打分决定的；把权重留在卡上就能直接使用，省去临时调入的等待。MoE 省下的是单个 token 选中专家的计算（见 [MoE 的示意推导](moe.md#为什么需要-moe代价在哪)）；本页显存预算仍装下全部专家。采用权重卸载的系统还要计算调入、缓存和同步成本，不能沿用这份常驻假设。
 
 用示意数感受一下。沿用 [TP 页](tensor-parallel.md#切开以后要付的代价)那个示意模型：hidden 宽 1024，每个数按 BF16（16 位脑浮点）占 2 B，40 层，这里设每层是 128 个专家的 MoE，一个专家是三块 1024 × 2048 的矩阵。专家权重一共 60 GiB，一张 32 GB 的卡装不下；分给 4 张卡，每张卡每层放 32 个专家，只占 15 GiB，剩下的地方还能放其他权重、计算的中间结果和历史缓存：
 
@@ -123,7 +124,7 @@ file: expert-parallel-vs-tp
 | 算完要做什么 | 每张卡只有部分和，要 All-Reduce 加起来 | 结果在别的卡上，要送回来 |
 | 卡越多 | 每个专家的矩阵越切越窄，同批次归约张量的逻辑形状不变 | 专家保持完整宽度，多出来的是搬运和等待 |
 
-这里的 TP 采用列切分、行切分配对，保持同一批 token，且未沿 token 维切分：最后归约的是这批 token 的完整 hidden 形状，与专家中间维切成几份无关（[TP 页](tensor-parallel.md#切开以后要付的代价)算过这笔账）。卡越多，每卡矩阵片越窄，归约张量却不随之缩小；实际链路字节与耗时还取决于通信算法和参与卡数。EP 让每个专家保持完整宽度，一张卡把命中本卡专家的 token 集中起来算；代价换成了把 token 发过去、把结果收回来，以及各卡工作量不均时的等待。实际部署常把两者搭配：稠密部分用 TP，路由专家用 EP。
+这里的 TP 采用列切分、行切分配对，保持同一批 token，且未沿 token 维切分：最后归约的是这批 token 的完整 hidden 形状，与专家中间维切成几份无关（[TP 页](tensor-parallel.md#切开以后要付的代价)做过这项推导）。卡越多，每卡矩阵片越窄，归约张量却不随之缩小；实际链路字节与耗时还取决于通信算法和参与卡数。EP 让每个专家保持完整宽度，一张卡把命中本卡专家的 token 集中起来算；代价换成了把 token 发过去、把结果收回来，以及各卡工作量不均时的等待。实际部署常把两者搭配：稠密部分用 TP，路由专家用 EP。
 
 ## EP 怎么做？4 个 token 走一遍
 
@@ -244,7 +245,7 @@ $$y_{\text{MoE}} = \bigl(0.75 \times E_3(4) + 0.25 \times E_5(4)\bigr) + S(4) = 
 
 ## 双机 16 卡 EP16 三维走读：16 张卡怎样分专家与跨卡派发收回
 
-把上面的 2D 字节账与路由公式放大到真实跨机硬件拓扑：设想一套**双机 16 卡（`2×8` Atlas A2）的跨机 `EP16 + 1 位共享专家` 通算融合（MC2）通用示意部署**——每层有 `288` 个路由专家（编号 `E0–E287`）、每个 token 选 `top-8`、组合权重经原始 sigmoid 分归一化后再乘缩放系数得**权重和 `2.5`**，外加 `1` 位由机内 TP8 合切的共享专家。
+把上面的 2D 字节开销与路由公式放大到真实跨机硬件拓扑：设想一套**双机 16 卡（`2×8` Atlas A2）的跨机 `EP16 + 1 位共享专家` 通算融合（MC2）通用示意部署**——每层有 `288` 个路由专家（编号 `E0–E287`）、每个 token 选 `top-8`、组合权重经原始 sigmoid 分归一化后再乘缩放系数得**权重和 `2.5`**，外加 `1` 位由机内 TP8 合切的共享专家。
 
 ### 16 张卡怎样分专家
 
@@ -287,7 +288,7 @@ file: expert-parallel-assign-qwen3
 | **3. 本地专家计算** | 每卡常驻 **`32` 个完整专家**，执行门控前馈 SwiGLU `2048 → 768 → 2048`（单个专家 `BF16` 占 `9 MiB`，`W8A8` 8 位整数量化占 `4.5 MiB`） | 卡内分组矩阵乘，无共享专家分支 |
 | **4. 结果归并 / 收尾** | 按 `top-8` 归一化权重加权求和，恢复本层输出 `[T, 2048]` | 按目的地派发：跨 `EP=4` 送回源卡相加；A2 `DP=1`（关 SP）：跳过 `DP > 1` 回切，经 `TP=4 All-Reduce` 合齐各卡贡献 |
 
-**容量直觉：** `Qwen3-30B-A3B` 全模型 `48` 层 × `128` 专家仅路由专家权重在 `BF16` 下就达 `54.0 GiB`（整模型 `56.87 GiB`），单张 32 GiB 卡装不下。经 `EP=4` 均分后，每卡每层只驻留 `32` 个完整专家：路由专家权重降为 `BF16` `13.5 GiB/卡`，在 `W8A8` 动态量化下仅 `6.75 GiB/卡`（整卡权重约 `7.40 GiB`，单卡对账见[显存预算](kv-cache-memory-profiling.md#放到-v0300-标准部署qwen3-8b-单卡与-qwen3-30b-a3b-四卡怎么算)）。
+**容量直觉：** `Qwen3-30B-A3B` 全模型 `48` 层 × `128` 专家仅路由专家权重在 `BF16` 下就达 `54.0 GiB`（整模型 `56.87 GiB`），单张 32 GiB 卡装不下。经 `EP=4` 均分后，每卡每层只驻留 `32` 个完整专家：路由专家权重降为 `BF16` `13.5 GiB/卡`，在 `W8A8` 动态量化下仅 `6.75 GiB/卡`（整卡权重约 `7.40 GiB`，单卡明细核对见[显存预算](kv-cache-memory-profiling.md#放到-v0300-标准部署qwen3-8b-单卡与-qwen3-30b-a3b-四卡怎么算)）。
 
 ```wiki-tool
 tool: formula-ruler
@@ -299,7 +300,7 @@ summary: 对照路由专家总数与 top-k 激活率、EP 开启 vs 关闭的单
 
 ### 真机实测：Ascend 910B3 上 MoE 反超稠密与扩至 EP=8 的负扩展
 
-在单机八卡 `Ascend 910B3`（`CANN 9.1.0` 昇腾异构计算架构、`vllm-ascend 0.30.0`、`INFO` 干净态）下，以统一脚本（平均 `262` 提示词 token、`128` 输出 token）实测 BF16 `Qwen3-30B-A3B` 的四卡 `TP4+EP4`、八卡 `DP2+TP4+EP8`（见 [Atlas 800T A2 3D 八卡驻留视图](#/hardware?vendor=ascend&model=atlas-800t-a2&level=2&deploy=eyJ2IjoxLCJtIjoicXdlbjMtMzBiLWEzYiIsImMiOiJhMi02NGciLCJ0cCI6NCwicHAiOjEsImRwIjoyLCJlcCI6MSwiciI6OCwiY2ciOjY0LCJ1IjowLjkyLCJ3Ijo3LjQ4Niwia3YiOjQ5LjA1LCJydCI6NC40NDYsIm9vbSI6ImZpdHMiLCJtbiI6IlF3ZW4vUXdlbjMtMzBCLUEzQiIsInByIjoiYmYxNiIsIm1sIjo0MDk2MH0)）与四卡稠密 `Qwen3-8B TP4`（完整环境指纹与对账摘录见 [Ascend 910B3 真机实测基线](../sources/ascend-910b3-measured-baseline.md)）。其中 **TTFT** 为引擎首词延迟，**TPOT** 为生成阶段平均单输出词耗时：
+在单机八卡 `Ascend 910B3`（`CANN 9.1.0` 昇腾异构计算架构、`vllm-ascend 0.30.0`、`INFO` 干净态）下，以统一脚本（平均 `262` 提示词 token、`128` 输出 token）实测 BF16 `Qwen3-30B-A3B` 的四卡 `TP4+EP4`、八卡 `DP2+TP4+EP8`（见 [Atlas 800T A2 3D 八卡驻留视图](#/hardware?vendor=ascend&model=atlas-800t-a2&level=2&deploy=eyJ2IjoxLCJtIjoicXdlbjMtMzBiLWEzYiIsImMiOiJhMi02NGciLCJ0cCI6NCwicHAiOjEsImRwIjoyLCJlcCI6MSwiciI6OCwiY2ciOjY0LCJ1IjowLjkyLCJ3Ijo3LjQ4Niwia3YiOjQ5LjA1LCJydCI6NC40NDYsIm9vbSI6ImZpdHMiLCJtbiI6IlF3ZW4vUXdlbjMtMzBCLUEzQiIsInByIjoiYmYxNiIsIm1sIjo0MDk2MH0)）与四卡稠密 `Qwen3-8B TP4`（完整环境指纹与核对摘录见 [Ascend 910B3 真机实测基线](../sources/ascend-910b3-measured-baseline.md)）。其中 **TTFT** 为引擎首词延迟，**TPOT** 为生成阶段平均单输出词耗时：
 
 ```wiki-diagram
 file: ep-fig-910b3-moe-vs-dense-and-ep8
@@ -312,7 +313,7 @@ file: ep-fig-910b3-moe-vs-dense-and-ep8
 | `Qwen3-30B-A3B` · `DP=2+TP=4+EP=8`（`u=0.88`） | **`7.52 GiB`**（`7.5152`） | `45.21 GiB`（`3,950,336` tokens，双 DP） | `2.64 GiB` | `445.66` / `96.36` | `149.45`（`-16.83%`） | `18.68`（`-58.4%`） |
 
 1. **为什么 30.5B 总参的 MoE 在同四卡下反超 8B 稠密？** `Qwen3-30B-A3B` 每次前向仅激活 `128` 个路由专家中的 `8` 个（激活参数约 `3.3B`，远低于稠密 `8.2B`）；此外四卡加载 `14.27 GiB` 权重后每卡剩余本地 KV 池为 `38.73 GiB`（小于 `Qwen3-8B TP=4` 的 `47.35 GiB`，静态图显存亦仅 `2.30 GiB` 对比 `3.10 GiB`）。实测 `TP=4+EP=4` 的 `c=1 TPOT` 比 `8B TP=4` 快 `12.67 ms`，`c=16` 总吞吐高出 `+7.4%`（`179.70` vs `167.30 tok/s`）。
-2. **扩至八卡 `DP=2+TP=4+EP=8` 的显存收益精确兑现，但形成单一 8 卡故障域。** `Qwen3-30B-A3B` 全部 `48` 层 × `128` 个路由专家的 BF16 权重严格等于 `54.000 GiB`；从 `EP=4` 扩到 `EP=8` 后，每卡常驻专家由 `32` 个精确减半至 `16` 个，**路由专家权重**从 `13.500 GiB` 精确减半至 `6.750 GiB`，叠加恒定的非专家权重 `0.7652 GiB/卡` 后单卡总权重由 `14.2652` 降至 `7.5152 GiB`（实降 **`47.32%`**，图显存 `2.64 GiB`），双 DP 引擎合计将 KV 容量扩至 `3,950,336 tokens`（每 DP `1,975,168 tokens`）。**注意拓扑边界**：此时每个 DP 组仅持有 `64/128` 个路由专家，**绝不是独立的完整模型副本**——两组经跨组 EP 锁死在同一个 **8 卡单故障域**内，任一卡故障都会拖垮全部 8 卡（对比启 2 组独立 `TP4+EP4` 实例可天然故障隔离）：
+2. **扩至八卡 `DP=2+TP=4+EP=8` 的显存收益精确兑现，但形成单一 8 卡故障域。** `Qwen3-30B-A3B` 全部 `48` 层 × `128` 个路由专家的 BF16 权重严格等于 `54.000 GiB`；从 `EP=4` 扩到 `EP=8` 后，每卡常驻专家由 `32` 个精确减半至 `16` 个，**路由专家权重**从 `13.500 GiB` 精确减半至 `6.750 GiB`，叠加恒定的非专家权重 `0.7652 GiB/卡` 后单卡总权重由 `14.2652` 降至 `7.5152 GiB`（实降 **`47.32%`**，图显存 `2.64 GiB`），双 DP 引擎合计将 KV 容量扩至 `3,950,336 tokens`（每 DP `1,975,168 tokens`）。**注意拓扑边界**：此时每个 DP 组仅持有 `64/128` 个路由专家，**绝不是独立的完整模型副本**——两组经跨组 EP 锁在同一个 **8 卡单故障域**内，任一卡故障都会拖垮全部 8 卡（对比启 2 组独立 `TP4+EP4` 实例可天然故障隔离）：
 
 $$W_{\text{EP8, card}} = \frac{48 \times 128 \times 3 \times 2048 \times 768 \times 2\text{ B}}{8} + 0.7652\text{ GiB} = 6.750\text{ GiB} + 0.7652\text{ GiB} = 7.5152\text{ GiB}$$
 
@@ -346,7 +347,7 @@ file: ep-fig-four-hw-dispatch
 | **每层集合通信次数（含共享专家）** | `4` 次（EP dispatch、EP combine、TP All-Gather、共享 TP All-Reduce） | `4` 次（2 次 DP All-Gather、1 次 DP Reduce-Scatter、1 次合并 TP All-Reduce） |
 | **通信量取决于什么** | 有效 token–expert 对数、路由目的地分布与补齐宽度 | 两组对齐补齐后的完整宽度（即使一组空闲陪跑，宽度也被忙组拉齐） |
 
-> 若要对照双机 `GLM-5.3-Flash` 历史绑定案例（历史双机绑定快照）中固定 `128` 门槛推导、单请求 `R1` 三阶段重组（`combine → finalize All-Gather → 共享 All-Reduce`）、单机 `EP8` 失去 `MC2` 资格，以及场景 `M` 混入 `6,000`-token 预填充后载荷从 `<= 55.1 MiB` 跃升至 `6.09 GiB`（`113` 倍）的逐项对账，请参阅 [GLM 双机并行与通信分册](glm-5-3-flash-parallel-comm.md#跨机-ep16-专家分置mc2-与-allgather-选路场景-m-整批账与-eplb)。
+> 若要对照双机 `GLM-5.3-Flash` 历史绑定案例（历史双机绑定快照）中固定 `128` 门槛推导、单请求 `R1` 三阶段重组（`combine → finalize All-Gather → 共享 All-Reduce`）、单机 `EP8` 失去 `MC2` 资格，以及场景 `M` 混入 `6,000`-token 预填充后载荷从 `<= 55.1 MiB` 跃升至 `6.09 GiB`（`113` 倍）的逐项核对，请参阅 [GLM 双机并行与通信分册](glm-5-3-flash-parallel-comm.md#跨机-ep16-专家分置mc2-与-allgather-选路场景-m-整批账与-eplb)。
 
 ## 怎么开、会报什么错与何时别扩 EP
 
@@ -387,11 +388,11 @@ vllm serve Qwen/Qwen3-30B-A3B \
 | `PTA and CANN version is too old to support mc2 hierarchy comm...` | 开启分层通信但 `torch_npu` 缺少 `dispatch_v2` 接口 | 核对 `torch_npu` 与 `CANN` 配套版本 |
 | `EP=8` 或超门槛未进 `MC2` | A2 规模/密度/容量未满足 `CAPACITY_AND_EXPERT_DENSITY` | 属正常回退 `ALLGATHER`（A3/A5 超容按策略回退 `ALLTOALL`/`ALLGATHER`），非报错 |
 
-### 开销账与什么时候别扩 EP
+### 运行开销与什么时候别扩 EP
 
-EP 用每卡常驻 $1/N$ 完整专家换来更大的单卡 KV 空间与分组矩阵乘效率，代价是每层跨卡派发/收回通信、重排缓冲、热点专家拖慢同步屏障、`DP > 1` 下的空闲组陪跑，以及跨组耦合带来的**更大单故障域**。对于四卡已装下的模型（如 `Qwen3-30B-A3B`），在 910B3 真机实测中扩至八卡 `DP=2+TP=4+EP=8` 虽把路由专家权重减半并解锁 `3.95M` KV 容量，但在 `c≤16` 下因未达 A2 `MC2` 门槛触发跨 DP `ALLGATHER + ReduceScatter`、低并发批度稀释与双池前缀隔离，总吞吐反由 `179.70` 跌至 `149.45 tok/s`（单卡效率暴跌 `58.4%`）。在确认四卡 KV 容量见底或稳定并发显著高于 `c=16` 之前，用 **2 套独立 `TP=4+EP=4` 副本**配合外层网关负载均衡，比硬拉单一 `DP=2+TP=4+EP=8` 故障域更稳更快。
+EP 用每卡常驻 $1/N$ 完整专家换来更大的单卡 KV 空间与分组矩阵乘效率，代价是每层跨卡派发/收回通信、重排缓冲、热点专家拖慢同步屏障、`DP > 1` 下的空闲组陪跑，以及跨组耦合带来的**更大单故障域**。对于四卡已装下的模型（如 `Qwen3-30B-A3B`），在 910B3 真机实测中扩至八卡 `DP=2+TP=4+EP=8` 虽把路由专家权重减半并解锁 `3.95M` KV 容量，但在 `c≤16` 下因未达 A2 `MC2` 门槛触发跨 DP `ALLGATHER + ReduceScatter`、低并发批度稀释与双池前缀隔离，总吞吐反由 `179.70` 跌至 `149.45 tok/s`（单卡效率暴跌 `58.4%`）。在确认四卡 KV 容量见底或稳定并发显著高于 `c=16` 之前，用 **2 套独立 `TP=4+EP=4` 副本**配合外层网关负载均衡，比拉成单一 `DP=2+TP=4+EP=8` 故障域更稳更快。
 
-## 生产边界与防坑速查表
+## 多卡 EP 边界与常见误区核对
 
 上线多卡 MoE 专家并行前，先逐项核对以下最常见的概念误区与工程门禁：
 

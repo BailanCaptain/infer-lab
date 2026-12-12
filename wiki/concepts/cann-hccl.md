@@ -9,6 +9,8 @@ legacyAnchors:
   双机-16-卡跨节点通信域与调用统计: 多机通信域分工与跨节点组网
   怎么开: 开箱环境核验启动配方与建链排障
   会报什么错: 开箱环境核验启动配方与建链排障
+  常见误解: 一张卡上的通信请求怎样到达另一张卡
+  生产边界与防坑速查表: 跨代际适配与运行期边界核对
   源码位置与待核边界: 源码位置
 summary: >-
   CANN 提供昇腾计算软件能力，HCCL 负责组内集合通信；先沿单机 Qwen3-8B TP=2 的 All-Reduce 走通框架请求、通信库与物理链路四层，再系统拆解四层软件栈配套、多机多通信域分工、四步设备网络预检、HIXL 端点资源与 AI QoS 流量调度边界。
@@ -91,11 +93,9 @@ rawSources:
   - 'raw/sha256-98d6d73e95b70ca222595dae1ec4a72589432e386f6e09b0ac90a1dc34696aef.md'
 ---
 
-**CANN（Compute Architecture for Neural Networks，昇腾计算软件架构）是连接推理框架与昇腾设备的计算软件体系；HCCL（Huawei Collective Communication Library，华为集合通信库）是其中负责组织多卡数据交换的通信库，物理链路承载实际字节传输。**
-
 ## 一张卡上的通信请求，怎样到达另一张卡？
 
-CANN 向上提供算子（矩阵乘、归一化等具体设备运算）、运行时（通过 **ACL**，即 **AscendCL / Ascend Computing Language** 底层运行时接口管理设备执行、显存与任务流）和图执行能力；vLLM 负责推理调度，vllm-ascend 把计算与通信接到昇腾接口上。
+多卡推理既要在单卡上执行矩阵运算，又要按并行约定在多张卡之间交换中间张量。在昇腾软件栈中，**CANN**（Compute Architecture for Neural Networks，昇腾计算软件架构）连接推理框架与底层设备，向上提供算子（矩阵乘、归一化等具体设备运算）、运行时（通过 **ACL**，即 **AscendCL / Ascend Computing Language** 底层运行时接口管理设备执行、显存与任务流）和图执行能力；**HCCL**（Huawei Collective Communication Library，华为集合通信库）是其中负责组织多卡数据交换的通信库，物理链路承载实际字节传输；vLLM 负责推理调度，vllm-ascend 把计算与通信接到昇腾接口上。
 
 下图以两张卡为例，各自以一个 [rank](collective-communication.md#两张卡交换以后各自手里多了什么)（分布式参与者编号）参加一次 [All-Reduce](collective-communication.md#all-reduce)(SUM)：做完后两张卡都拿到对应位置之和。
 
@@ -126,7 +126,7 @@ file: cann-hccl
 | 框架接口与通信库 | 怎样提交并组织这次操作 | `RowParallelLinear` → `vllm` 通信组 / `torch.distributed` → HCCL |
 | 物理链路 | 字节沿什么连接搬运 | 机内 HCCS / Unified Bus（跨机部署另走 RoCE，主机侧走 PCIe） |
 
-**HCCS** 是昇腾芯片间高速互联总线，**RoCE**（RDMA over Converged Ethernet）是基于以太网的远程直接内存访问网络，**PCIe** 连接宿主机 CPU 与加速卡，**Unified Bus（UB）**是新一代统一互联总线。网线或总线的名称无法决定应该拼接还是求和。在 `Ascend 910B3`（`CANN 9.1.0`）的独立 `TP=4` HCCS `All-Reduce` 微基准中，单次 `16 MiB` 归约按累计 HCCS 传输时间折算的聚合吞吐为 `17.71 ~ 17.74 GB/s`（`25.165824 MB / 1.4208 ms`），单次算子耗时 `0.5251 ms / 522.66 µs`（该分母为累计传输时长，不可与 7 条 HCCS 链并行理论峰值 `392 GB/s` 直接相除对比利用率），完整链路数据见[通信基础 910B3 真机标尺](collective-communication.md#ascend-910b3-真机标尺tp4-hccs-all-reduce-微基准与理论峰值落差)与 [Ascend 910B3 实测基线](../sources/ascend-910b3-measured-baseline.md)。
+**HCCS** 是昇腾芯片间高速互联总线（注意区分软件集合通信库 **HCCL** 与硬件总线 **HCCS**：HCCL 除 HCCS 外还可运行在 RoCE 与 Unified Bus 等链路上），**RoCE**（RDMA over Converged Ethernet）是基于以太网的远程直接内存访问网络，**PCIe** 连接宿主机 CPU 与加速卡，**Unified Bus（UB）**是新一代统一互联总线。网线或总线的名称无法决定应该拼接还是求和。在 `Ascend 910B3`（`CANN 9.1.0`）的独立 `TP=4` HCCS `All-Reduce` 微基准中，单次 `16 MiB` 归约按累计 HCCS 传输时间折算的聚合吞吐为 `17.71 ~ 17.74 GB/s`（`25.165824 MB / 1.4208 ms`），单次算子耗时 `0.5251 ms / 522.66 µs`（该分母为累计传输时长，不可与 7 条 HCCS 链并行理论峰值 `392 GB/s` 直接相除对比利用率），完整链路数据见[通信基础 910B3 真机标尺](collective-communication.md#ascend-910b3-真机标尺tp4-hccs-all-reduce-微基准与理论峰值落差)与 [Ascend 910B3 实测基线](../sources/ascend-910b3-measured-baseline.md)。
 
 放大到双机 16 卡部署时，机内高速总线与跨机网络构成两级物理通路——下图用双节点立体剖面直标机内 `HCCS`、跨机 `RoCE` 网口与中央交换机，并与逻辑上的 TP、DP、EP 通信域一一对应（整座机房的三平面网络隔离与 RoCEv2 无损机制详见 [大规模推理集群基础设施](cluster-infrastructure-and-storage.md)；也可直接切到 [Atlas 800T A2 机内 HCCS 3D 拆机视角](#/hardware?level=2)、[芯片互联数据流 3D 视角](#/hardware?level=4&flow=interconnect) 或 [42U 机柜背面 RoCE 光纤理线 3D 视角](#/hardware?level=0&rear=1) 观察实体接口与走线）：
 
@@ -134,7 +134,7 @@ file: cann-hccl
 file: cann-hccl-plate-two-node
 ```
 
-对照源码追调用链时，须把“建组”与“选链路”分开看：Worker 启动时先选 `hccl` 后端，模型并行初始化沿用该后端创建各设备通信组，再把选定组交给设备通信器；这条调用链只证明通信组归属，不能反推每次通信经过哪条物理链路；主机 CPU 的 **Gloo**（PyTorch 面向 CPU 进程间通信的集合通信后端）控制组与 **MC2**（通算融合算子）等专用入口仍须分开核对。
+对照源码追调用链时，须把“建组”与“选链路”分开看：Worker 启动时先选 `hccl` 后端，模型并行初始化沿用该后端创建各设备通信组，再把选定组交给设备通信器；这条调用链只证明通信组归属，不能反推每次通信经过哪条物理链路。普通张量通信走 `torch.distributed`，而主机 CPU 的 **Gloo**（PyTorch 面向 CPU 进程间通信的集合通信后端）控制组与 **MC2**（通算融合算子）派发/收回等专用入口有各自独立调用路径，仍须分开核对。
 
 
 ## 数据精度和本地计算，怎样影响通信？
@@ -185,7 +185,7 @@ file: cann-hccl-fig-stack-and-domains
 - **全集群 EP / MC2 组**（如 `{0…15}`）：当 MoE 专家分布在全部 16 卡时，跨全组完成专家派发与收回。
 - **`v0.30.0` 扩展通信域**：在 `TP / DP / EP / MC2 / dynamic_eplb / 细粒度 TP` 之外，`init_ascend_model_parallel` 新增了 `edp`（Engram `DP × PCP` 组，其中 **PCP** 指预填充上下文并行，开启主机共享时走 `gloo` 否则 `hccl`）与 `kvpp`（`TP × PCP` KV 流水广播组）；睡眠模式额外清理还引入 `1 MiB` 的 `sleep_lifecycle_anchor` 锚点防止误拆活跃组（见 [Sleep mode](sleep-mode.md)）。
 
-> **延伸对照（双机 16 卡 GLM-5.3-Flash 通信全账）**：固定双机 `2×Atlas 800 A2`（`TP8 / DP2 / EP16`、`W8A8`）下 `GLM-5.3-Flash` 的 `218` 个主干通信调用边界、R1 `32 KiB/卡` 载荷及 MC2 / AllGather 选路全账，统一归档于 [GLM-5.3-Flash 分册四](glm-5-3-flash-parallel-comm.md#双机-16-卡通信域218-个同步边界与-hccl-缓冲账)。
+> **延伸对照（双机 16 卡 GLM-5.3-Flash 通信明细）**：固定双机 `2×Atlas 800 A2`（`TP8 / DP2 / EP16`、`W8A8`）下 `GLM-5.3-Flash` 的 `218` 个主干通信调用边界、R1 `32 KiB/卡` 载荷及 MC2 / AllGather 选路明细，统一归档于 [GLM-5.3-Flash 分册四](glm-5-3-flash-parallel-comm.md#双机-16-卡通信域218-个同步边界与-hccl-缓冲账)。
 
 ## HCCL 调用链、算子展开模式与三层超时边界
 
@@ -200,7 +200,7 @@ file: cann-hccl-flow
 1. **启动期三步建组与常驻 STATE 分离**：Worker 在 `_init_worker_distributed_environment` 先完成批不变性环境检查（开启批不变模式时自动置 `HCCL_DETERMINISTIC=strict`）并选定 `hccl` 后端，接着调用 `ensure_model_parallel_initialized` 切分上游 `TP / PP / DP / EP / CP` 设备组与宿主机 `cpu_group`（Gloo），最后由 `init_ascend_model_parallel` 补建昇腾扩展域（`edp`、`kvpp`、`mc2` 及睡眠清理保护锚点；`v0.32.0rc+` 新增专家 `_ETP` 重建、`v0.34.0+` 第二代模型运行器显式配置 `pp_broadcast`，完整演进见上方版本切片）。
 2. **`HCCL_OP_EXPANSION_MODE` 算子展开分流**：该环境变量控制集合通信算子在芯片上的展开执行位置——`AIV` 展开至向量核以缓解 AI CPU 调度瓶颈（官方性能调优指南及部分模型的 ACL Graph 捕获路径默认推荐）；`AI_CPU` 为通用默认路径（如 `npu_mm_reduce_scatter_base` 默认 `comm_mode="ai_cpu"`）；`HOST` 走宿主机侧展开；若设为 `CCU_SCHED`，`device_op` 会将 `npu_mm_reduce_scatter_base` 切至 `comm_mode="ccu"`。生产中应按具体模型基线选择，而非对所有混部或单机负载一刀切套用 `AIV`。
 3. **三层超时守卫与 `main` 容错覆写**：建链握手阶段受 `HCCL_CONNECT_TIMEOUT` 约束，前向集合算子执行等待受 `HCCL_EXEC_TIMEOUT` 约束，跨流事件等待受 `HCCL_EVENT_TIMEOUT` 约束。`v0.30.0`～`v0.34.0` 上三者均由环境变量显式传入；到了 `main` 分支，一旦开启容错模式，框架会依据 `additional_config.npu_op_timeout_seconds`（默认 `60s`）主动覆写 `HCCL_EXEC_TIMEOUT = T` 与 `HCCL_EVENT_TIMEOUT = T + 1`（并在 `TP > 1` 时置 `TORCH_HCCL_ASYNC_ERROR_HANDLING=0`），手工导出的后两项超时会被覆盖并打印告警（见上方版本切片）。
-4. **显存分工与本站 `Ascend 910B3` 实测边界**：每建一个 HCCL 设备通信域都会在 `libhccl.so` 侧预留独立通信缓冲，这部分 `non_torch` 显存账（`910B3` 实测单卡约 `0.03 GiB`、多卡约 `0.43 ~ 0.55 GiB`）与 MC2 `GetMaxWindowSize` 窗口计算统一归入 [HCCL 缓冲](hccl-buffer.md)。在实测口径上，本站目前仅保留 `Ascend 910B3` 单机 `TP=4` HCCS `16 MiB` 微基准数据（`MatMulV3 70.48 ~ 70.66 µs`、`hcom_allReduce_ 522.66 ~ 525.10 µs`、单步 `Computing 283.18 µs` 对未重叠通信 `1047.76 µs` 零重叠、单链 `17.63 ~ 17.93 GB/s`）；**跨机 RoCE 实测带宽、`HCCL_OP_EXPANSION_MODE`（`AIV` 与 `AI_CPU`）A/B 加速比、HIXL 端点生成与 A3 交换机 AI QoS 收益目前均暂无本站 `Ascend 910B3` 真机实测**，调优收益须以目标集群现场测量为准。
+4. **显存分工与本站 `Ascend 910B3` 实测边界**：每建一个 HCCL 设备通信域都会在 `libhccl.so` 侧预留独立通信缓冲，这部分 `non_torch` 显存开销（`910B3` 实测单卡约 `0.03 GiB`、多卡约 `0.43 ~ 0.55 GiB`）与 MC2 `GetMaxWindowSize` 窗口计算统一归入 [HCCL 缓冲](hccl-buffer.md)。在实测口径上，本站目前仅保留 `Ascend 910B3` 单机 `TP=4` HCCS `16 MiB` 微基准数据（`MatMulV3 70.48 ~ 70.66 µs`、`hcom_allReduce_ 522.66 ~ 525.10 µs`、单步 `Computing 283.18 µs` 对未重叠通信 `1047.76 µs` 零重叠、单链 `17.63 ~ 17.93 GB/s`）；**跨机 RoCE 实测带宽、`HCCL_OP_EXPANSION_MODE`（`AIV` 与 `AI_CPU`）A/B 加速比、HIXL 端点生成与 A3 交换机 AI QoS 收益目前均暂无本站 `Ascend 910B3` 真机实测**，调优收益须以目标集群现场测量为准。
 
 ## 启动多机前，先检查哪一层网络？
 
@@ -232,18 +232,9 @@ file: cann-hccl-fig-qos-and-netcheck
 ```
 
 使用前务必分清三个关键边界：
-- **硬件与 CLI 范围**：整机 AI QoS 限定于 Atlas 800T A3 / Atlas 900 A3 SuperPoD，需特权容器与配套驱动/UB 交换机固件；在 `v0.30.0` 基线上统一经 `python -m tools.ai_qos` 配置 **AIV / SDMA / PCIEDMA** 三键（分别对应向量计算核、系统直接内存搬运与主机总线直接内存搬运，默认 `high / low / high`），且受驱动限制 `AIV` 项当前不生效。
+- **硬件、两步生效与生命周期范围**：整机 AI QoS 限定于 Atlas 800T A3 / Atlas 900 A3 SuperPoD，需特权容器与配套驱动/UB 交换机固件；在 `v0.30.0` 基线上统一经 `python -m tools.ai_qos` 配置 **AIV / SDMA / PCIEDMA** 三键（分别对应向量计算核、系统直接内存搬运与主机总线直接内存搬运，默认 `high / low / high`），且受驱动限制 `AIV` 项当前不生效。该脚本只写本机端点并打印 `hccs qos remap` 等交换机命令，仍须登录交换机手工执行，且推理进程退出后配置持续生效，直至执行端点 `unset` 与交换机 `undo`。
 - **两套 QoS 互不等同**：引擎内 `kv_connector_extra_config.qos_priority`（`v0.30.0` 严格接受整数 `0–4`、PD 默认 `1`）通过 `inject_qos` 写入环境变量 `ASCEND_GLOBAL_RESOURCE_CONFIG` 的顶层键 `comm_resource_config.qos`（KV 池 Memcache 后端写 `MF_DEVICE_UB_QOS`），与交换机 AI QoS 的 `high/middle/low` 和 VL 编号不是同一套体系；在 HIXL Client/Server 传输中采用发起端取值（`pull` 用 decode 侧，`push` 用 prefill 侧）。
 - **同名缩写辨析与延伸**：本节 **UB** 是 Unified Bus（[AI Core](ai-core.md) 中的 UB 是片上 Unified Buffer）；**SP** 是 strict priority（与[序列并行](sequence-parallel.md)重名）。虚拟通道映射机制详析见 [AI QoS](ai-qos.md)；面向昇腾 950 的任务调度与互联拆解见[昇腾 950 的任务执行与互联](ascend-950-execution-interconnect.md)。
-
-
-## 常见误解
-
-- **“网络连通，一次集合通信就能完成。”** 网络只解决到达问题，程序还必须选对通信组，并保证各 `rank` 的形状、数据类型、收发约定和调用顺序完全一致。
-- **“HCCL 与 HCCS 是同一个东西。”** HCCL 是集合通信库软件，HCCS 是机内硬件互联总线；HCCL 还可运行在 RoCE 与 Unified Bus 等其他链路上。
-- **“所有通信都经过同一个普通接口。”** 普通张量通信走 `torch.distributed`，而 MC2 派发/收回等专用通算融合算子有独立入口，须沿实际调用链核对。
-- **“W8A8 让所有通信字节都减半。”** TP 归约传输的是恢复后的 `BF16` 部分和（每元素仍为 `2 B`）；只有 MoE dispatch 段按 `INT8 + FP32 scale` 发送，combine 收回仍为 `BF16`。
-- **“优先级调高就能增加带宽，运行脚本就配置完交换机。”** 优先级只改变拥塞时的服务次序；`python -m tools.ai_qos` 只写本机端点并打印 `hccs qos remap` 命令，交换机仍须登录手工执行，且推理进程退出后仍保持生效直至执行 `unset` + `undo`。
 
 ## 开箱环境核验、启动配方与建链排障
 
@@ -295,7 +286,7 @@ hccn_tool -i 0 -ping -g address x.x.x.x
 | `EI0006`（`Getting socket times out` / `[Wait][LinkEstablish]`） | 建链握手等待阶段（区别于执行期 Notify 超时 `EI0002`） | 先合并全组日志排除对端早退首错 Rank，再排查网卡、路由与端口；执行期 `EI0002` 转[推理排障](inference-troubleshooting.md) |
 | `RaSocketConnect` `bind`/`connect` 失败或 `p2p timeout` | 本机绑定、路由不可达或对端建链超时 | 核对 `HCCL_IF_IP`（root info 建域时优先于 `HCCL_SOCKET_IFNAME`）、`GLOO_SOCKET_IFNAME` 与 `hccn_tool` 端口状态 |
 
-## 生产边界与防坑速查表
+## 跨代际适配与运行期边界核对
 
 | 场景 / 常见坑点 | `v0.30.0` 主基线边界与行为 | 工程处置与核验要点 |
 | --- | --- | --- |

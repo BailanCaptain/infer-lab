@@ -3,9 +3,11 @@ id: mooncake-connector
 title: Mooncake 连接器：先对好块号，再按层搬历史状态
 type: feature
 legacyAnchors:
-  复杂异构实战对照glm-双机为何未启用与静态换算: 生产边界与防坑速查表
-  放到-glm-双机这套部署没有开-mooncake-连接器: 生产边界与防坑速查表
-  五组混合缓存的地址换算与-1p1d-搬运量推演: 生产边界与防坑速查表
+  复杂异构实战对照glm-双机为何未启用与静态换算: 怎样排查跨实例交接失败
+  放到-glm-双机这套部署没有开-mooncake-连接器: 怎样排查跨实例交接失败
+  五组混合缓存的地址换算与-1p1d-搬运量推演: 怎样排查跨实例交接失败
+  常见误解: 一次交接什么时候才算完成
+  生产边界与防坑速查表: 怎样排查跨实例交接失败
   怎么开与核验要点: 开箱启动配方单机-1p1d-示例
 summary: >-
   从 P/D 两套独立块池无法共享块号出发，讲清昇腾 Mooncake 连接器如何由调度侧管账押块、由 worker 侧按 base + block × stride 换算显存地址并驱动 TransferEngine 直传 KV 状态；对照 V1 整批拉、Layerwise 逐层推、V2 三线完成泳道、D2RH 两跳及 Ascend 910B3 真机实测边界。
@@ -105,9 +107,9 @@ file: mooncake-connector
 
 ## 连接器插在 vLLM 的哪几处？
 
-**vLLM 把连接器接口分成调度侧（只记账、不碰显存）与 worker 侧（注册显存、后台线程直传）两半；同一个连接器类在调度进程与 worker 进程里各实例化一份，按 `KVConnectorRole` 只激活自己那一半。**
+**vLLM 把连接器接口分成调度侧（跟踪请求和块号）与 worker 侧（注册显存、后台线程直传）两半；同一个连接器类在调度进程与 worker 进程里各实例化一份，按 `KVConnectorRole` 只激活自己那一半。**
 
-下面的跨进程蓝图把这两半与后台传输引擎拼成一张全景：上层虚线框展示调度侧 5 处钩子（①–③、⑦–⑧）及常驻挂起队列与押块超时账本；中层展示每卡 Worker 进程内的 3 处热路径钩子（④–⑥）、后台收发线程、Mooncake `TransferEngine` 与常驻显存地址簿（`GlobalTE` 注册表与 `base + block × stride` 换算）；底部横切基座则提前总览后文逐节拆开的启动硬校验、D2RH 两跳变体、外部池区别与四版本演进：
+下面的跨进程蓝图把这两半与后台传输引擎拼成一张全景：上层虚线框展示调度侧 5 处钩子（①–③、⑦–⑧）及常驻挂起队列与源块超时记录；中层展示每卡 Worker 进程内的 3 处热路径钩子（④–⑥）、后台收发线程、Mooncake `TransferEngine` 与常驻显存地址簿（`GlobalTE` 注册表与 `base + block × stride` 换算）；底部横切基座则提前总览后文逐节拆开的启动硬校验、D2RH 两跳变体、外部池区别与四版本演进：
 
 ```wiki-diagram
 file: mooncake-connector-hooks
@@ -191,7 +193,7 @@ Mooncake 既提供点对点传输引擎，也提供分布式存储 **Mooncake St
 file: mooncake-connector-fig-addr-and-completion
 ```
 
-**完成读取尝试、通知 P 放块、D 判定能否开算，三者必须分开记账。** `v0.30.0` 起 V2（`MooncakePullConnector`）将 `finished_recving` 与 `failed_recving` 分离上报：D 调度侧汇合各卡结果后，**无论成败都发请求级释放通知让 P 回收源块**（若通知丢失，`v0.30.0` 沿用 `480 s` 超时兜底，`v0.34.0` / `main` 新增 `kv_lease_duration` 默认 `120 s` 动态心跳租约）；只有 `failed_recving` 为空时 D 才放行解码，否则按 `kv_load_failure_policy`（默认 `fail` 报错，允许时才重算）处置。
+**完成读取尝试、通知 P 放块、D 判定能否开算，对应三个不同的时刻。** `v0.30.0` 起 V2（`MooncakePullConnector`）将 `finished_recving` 与 `failed_recving` 分离上报：D 调度侧汇合各卡结果后，**无论成败都发请求级释放通知让 P 回收源块**（若通知丢失，`v0.30.0` 沿用 `480 s` 超时兜底，`v0.34.0` / `main` 新增 `kv_lease_duration` 默认 `120 s` 动态心跳租约）；只有 `failed_recving` 为空时 D 才放行解码，否则按 `kv_load_failure_policy`（默认 `fail` 报错，允许时才重算）处置。
 
 ## 真机实测：Ascend 910B3 上 ADXL 传输剖面与两份报错标本
 
@@ -249,15 +251,15 @@ vllm serve /path/to/Qwen3-8B \
 
 - **为什么这样配**：同机两实例必须错开 `ASCEND_RT_VISIBLE_DEVICES`、`--port` 与 `kv_port`（`30000` vs `30100`）；`--gpu-memory-utilization 0.85` 留足录图与 ADXL 注册余量（`910B3` 实测 `0.90` 在录图期易 OOM）；`kv_role` 严禁写 `kv_both`；如需切 V2 或逐层推，将 `kv_connector` 替换为 `MooncakeConnectorV2` / `MooncakeLayerwiseConnector` / `MooncakeD2RHConnectorV1`（注意：**GQA 模型如 `Qwen3-8B` 切 `MooncakeConnectorV2` 时，必须在 P/D 双端一致导出 `export VLLM_KV_CACHE_LAYOUT=LBHNC` 或 `HND`** 以避开默认非连续视图报错，且单机多实例同样须显式错开 `kv_port`——省略时 V2 默认都落回 `14579`，不会随 `--port` 自动偏移；升级至 `v0.34.0+` 使用 V2 时另须在 P/D 两侧配一致的 `kv_lease_duration`），再由前端代理把请求先发 `13700` 再转 `13701`（代理机制与版本差异见上方[版本差异](#版本差异)与[PD 分离](pd-disaggregation.md)）。
 
-## 常见误解
+## 一次交接什么时候才算完成
 
-- **「显存登记完就说明数据已经传到对端。」** 错。`register_memory` 只授权对端单边访问显存区间，数据有效须以完成通知为准。
-- **「一次 KV 交接只发一次网络请求。」** 错。按层、按缓存份数与连续块段拆成几十到上百段批量提交（如 `Qwen3-8B` `3` 块为 `216` 段）。
-- **「逐层推能让 D 提前吐出第 1 个词。」** 错。D 仍须等最后一层写完才能开算，省的是前 $L-1$ 层的传输等待。
-- **「V1 只搬普通 KV，搬线性注意力状态必须换 Hybrid。」** 错。V1 同样处理递推状态组；反而是 `MooncakeHybridConnector` 遇递推态更严，要求两端 TP 相等。
-- **「块池快满时，P 上押着的源块会被调度器抢占腾出来。」** 错。押块请求已离开运行队列，调度器抢占不到，只能等 D 回报或超时释放。
+`register_memory` 只授权对端访问一段显存。一次请求可按层、缓存份数和连续块段拆成多段批量提交，上例 `Qwen3-8B` 的 3 块对应 216 段。逐层推送能让前 $L-1$ 层传输与计算重叠，D 仍须等最后一层写完并确认成功才能计算。
 
-## 生产边界与防坑速查表
+P 侧保留源块的请求已离开运行队列，即使池快满也不能靠抢占回收这些块。要查 D 的回报和超时释放记录。
+
+## 怎样排查跨实例交接失败
+
+若模型带递推状态组，V1 也能处理。改用 `MooncakeHybridConnector` 时需额外确认两端 TP 相等。
 
 | 边界项 / 常见踩坑 | 触发条件与精确约束（`v0.30.0` 主基线） | 失败表现与工程处置 |
 | --- | --- | --- |

@@ -3,6 +3,9 @@ id: cluster-serving
 title: 昇腾多实例集群部署与路由：DP 外部拉起、前缀感知分发与优雅摘流
 type: concept
 origin: direct
+legacyAnchors:
+  常见误解: 多实例路由探针与摘流核对清单
+  生产边界与防坑速查表: 多实例路由探针与摘流核对清单
 summary: >-
   用白话讲清昇腾多实例推理集群为什么不能按无状态微服务直接上 Kubernetes：对比外部 DP 协同与独立多实例代理的故障边界，拆解前缀感知路由、/load 负载探测与 ZMQ KV 事件如何保住缓存命中率，并对齐冷启动录图探针窗口与 --shutdown-timeout 优雅摘流时序。
 aliases:
@@ -38,6 +41,7 @@ sources:
   - 'vllm@ced6857a:vllm/entrypoints/launchers/cli_args.py#L130-L140'
   - 'vllm@ced6857a:vllm/entrypoints/serve/dev/rlhf/api_router.py#L29-L65'
   - 'vllm@ced6857a:vllm/config/kv_events.py#L10-L52'
+  - 'vllm@ced6857a:vllm/distributed/kv_events.py#L343-L481'
 verified:
   - releases/v0.30.0
 evidence: C
@@ -64,7 +68,7 @@ relations:
     kind: builds-on
     note: 结合该页的 SLA 与监控指标字典，建立集群级扩缩容与告警联动
 contradicts: []
-updated: '2026-12-03'
+updated: '2026-12-12'
 ---
 
 当单台昇腾服务器的 8 张或 16 张 NPU 已经跑满，或者业务需要多**副本**（各自能独立对外接单的推理服务实例）扛住高并发与不停机滚动发版时，工程重心就从“调好一条 `vllm serve` 命令”跨进了**多实例集群编排**。
@@ -75,10 +79,10 @@ updated: '2026-12-03'
 2. **用轮询把显存里热乎乎的历史缓存全打散**：多轮对话刚在 1 号实例算完上千字历史并缓存好，下一轮却被轮询扔进空白的 2 号实例从头重算，服务端首字时延（`TTFT`，指请求到达推理引擎到吐出第 1 个词元的耗时）瞬间飙升；
 3. **启动时被探针反复误杀，发版时把正在吐字的回答拦腰斩断**：NPU 加载权重加录制静态图动辄需要几分钟，传统存活探针等不及就直接杀容器；发版时又忘了配置摘流等待和排空超时，导致线上频繁爆出流式中断与 `HTTP 502`。
 
-动手扩集群前，建议先在[部署算账台](#/tools?tab=calculator)把单副本的卡数、权重与 KV 缓存显存水位算稳；想先摸清物理机房 42U 机柜供电、三平面网络与共享存储惊群瓶颈，可读[大规模推理集群基础设施](cluster-infrastructure-and-storage.md)或直接[查看 3D 42U 机柜背面理线与光口汇聚](#/hardware?vendor=ascend&model=atlas-800t-a2&level=0&rear=1)。如果线上已经发生多卡掉线、通信卡死或发版 502/503，可直接打开[报错与排障工作台](#/tools?tab=troubleshoot)定位首错分片并查看 3D 多机拓扑标红回放。
+动手扩集群前，建议先在[部署容量测算台](#/tools?tab=calculator)把单副本的卡数、权重与 KV 缓存显存水位算稳；想先摸清物理机房 42U 机柜供电、三平面网络与共享存储惊群瓶颈，可读[大规模推理集群基础设施](cluster-infrastructure-and-storage.md)或直接[查看 3D 42U 机柜背面理线与光口汇聚](#/hardware?vendor=ascend&model=atlas-800t-a2&level=0&rear=1)。如果线上已经发生多卡掉线、通信卡死或发版 502/503，可直接打开[报错与排障工作台](#/tools?tab=troubleshoot)定位首错分片并查看 3D 多机拓扑标红回放。
 
 ```wiki-diagram
-file: cluster-fig-routing-and-probes
+file: cluster-specimen-routing
 ```
 
 ## 模式选型：DP 外部拉起 vs 独立多实例代理
@@ -102,17 +106,19 @@ file: cluster-fig-routing-and-probes
 
 顺着一个具体多轮对话走一遍，差距一目了然（以下数值为便于直觉理解的教学示意）：假设集群里有 `N = 4` 个独立副本，一位用户发来第 1 轮长文档问答，共 `2,000` 个词元。网关把它派给**副本 1**，副本 1 辛辛苦苦做完预填充（Prefill），顺手把这 `2,000` 个词元的 KV 块写进自己的显存缓存。半分钟后，用户追问了一句 `50` 个词元的第 2 轮问题（携带前 `2,000` 词元历史）：
 
-- **如果网关用普通轮询**：第 2 轮有高达 $3/4$（一般情形下为 $(N - 1)/N$）的概率落进副本 2、3 或 4。那些副本的显存里根本没有这份历史草稿，只能咬着牙把前 `2,000` 个词元从头再算一遍 Prefill——原本几十毫秒就能吐出的首字，硬生生又拖成几百毫秒，服务端 `TTFT` 与算力开销双双翻倍。
+- **等概率随机分发**：如果只有副本 1 保留了这段历史，第二轮落到其他三台的概率就是 $3/4$。有 $N$ 个候选副本时，这个概率是 $(N-1)/N$。落到冷副本要重新预填前 `2,000` 个词元，首字等待时间随之增加。若采用严格轮询且没有其他请求穿插，下一轮就会到副本 2。
 - **如果网关具备前缀感知路由**：网关一看前缀指纹就知道“副本 1 存着这 `2,000` 词元”，果断把第 2 轮送回副本 1。副本 1 直接跳过前 `2,000` 个词元，只为新增的 `50` 个词元做一次极短的预填充，首字几乎瞬间蹦出。
 
 这里有两条边界一定要分清，避免把直觉套错场景：
 1. **全站共享的全局热系统提示词**：如果所有用户都带同一段固定的系统提示词，而且它早已在全部 `N` 个副本的显存里常驻，那么轮询落到哪一台其实都能命中这段公共开头；只有在冷启动初期各副本还没铺满，才会出现短暂重算。
-2. **每会话独立历史与 $1/N$ 放置概率的成立条件**：多模态对话里重复上传图片的[多模态特征缓存](multimodal-encoder-cache.md)和文本 KV 块一样都只留在单副本显存内，且两类命中率要分开监控。严格来说，只有当下一轮请求等概率落入 `N` 个候选副本、且全集群恰好只有 `1` 个热副本还完整留着这份历史块时，单次盲目路由撞回该热副本的**放置概率**才正好是 $1/N$（真实线上的确定性轮询还会受其他用户请求穿插打乱，且块级命中率不等于整段会话的放置概率）。更要留意的是：如果热副本显存吃紧，早就按**最近最少使用（LRU）**策略把旧块踢出去了，或者网关见副本 1 正在忙就按“最少连接数”把请求拐去了空闲的冷副本，那么哪怕固定哈希或轮询也会发生失命。
+2. **每会话独立历史与 $1/N$ 放置概率的成立条件**：多模态对话里重复上传图片的[多模态特征缓存](multimodal-encoder-cache.md)和文本 KV 块一样都只留在单副本显存内，且两类命中率要分开监控。严格来说，只有当下一轮请求等概率落入 `N` 个候选副本、且全集群恰好只有 `1` 个热副本还完整留着这份历史块时，单次盲目路由撞回该热副本的**放置概率**才正好是 $1/N$（真实线上的确定性轮询还会受其他用户请求穿插打乱，且块级命中率不等于整段会话的放置概率）。更要留意的是：如果热副本显存吃紧，早就按**最近最少使用（LRU）**策略把旧块踢出去了，或者网关见副本 1 正在忙就按“最少连接数”把请求拐去了空闲的冷副本，那么哪怕固定哈希或轮询也会未能命中。
 
 因此，生产级推理网关不会只靠“把会话 ID 哈希取模”这种死办法，而是联合消费引擎吐出的三种实时信号：
 
-1. **实时负载探测（`GET /load`）**：当热副本同时拥堵，或者面对全新的冷请求、多个副本前缀命中打平时，网关需要知道谁现在手头最轻。vLLM 的接口前端内置了 `/load` 端点，返回 `{"server_load": 数值}`。**但务必注意：配套开关 `--enable-server-load-tracking` 默认是关闭的（`False`）**——不显式打开时，`/load` 永远返回 `0`！开启后，引擎会对 `/v1/chat/completions`、`/v1/completions`、`/v1/responses` 等挂载了负载计数包装器的推理路由实时记账：请求一进来加 1，流式回答要等最后一个字彻底吐完才减 1，网关据此挑 `server_load` 最低的副本接单。
-2. **靠 `KVEventsConfig` 实时感知块写入与淘汰**：纯前缀哈希路由最大的盲区是“网关账本里以为块还在，副本显存里早被 LRU 挤掉了”。在启动参数里开启 `enable_kv_cache_events=True` 后，引擎会默认通过 **ZeroMQ（ZMQ，轻量级异步消息队列）**在 `endpoint="tcp://*:5557"` 实时向外广播每个 KV 块的落盘与驱逐事件，让网关的全局前缀索引与真实显存保持同步。工程落地须盯紧三个细节：**第一，断线重放端点 `replay_endpoint` 默认为 `None`（关闭）**，只有显式配置了重放地址才会缓存最近 `buffer_steps=10_000` 步供网关重连追平；**第二，防背压丢事件**，如果下游网关消费太慢导致积压超过 `max_queue_size=100_000` 或 ZMQ 高水位 `hwm=100_000`，引擎会主动丢弃事件以自保，网关索引必须支持定时校准或降级重建；**第三，单机起多个独立副本时，务必为每个副本分配互不冲突的发布与重放端口**。
+1. **实时负载探测（`GET /load`）**：当热副本同时拥堵，或者面对全新的冷请求、多个副本前缀命中打平时，网关需要知道谁现在手头最轻。vLLM 的接口前端内置了 `/load` 端点，返回 `{"server_load": 数值}`。**但务必注意：配套开关 `--enable-server-load-tracking` 默认是关闭的（`False`）**——不显式打开时，`/load` 永远返回 `0`！开启后，引擎会对 `/v1/chat/completions`、`/v1/completions`、`/v1/responses` 等挂载了负载计数包装器的推理路由实时计数：请求一进来加 1，流式回答要等最后一个字彻底吐完才减 1，网关据此挑 `server_load` 最低的副本接单。
+2. **用 `KVEventsConfig` 跟踪块写入和淘汰**：副本可能已经按 LRU 淘汰了块，网关却还把请求发过去。启用 `enable_kv_cache_events=True` 后，引擎默认通过 ZeroMQ（ZMQ）在 `tcp://*:5557` 广播块事件。发布端保留最近 `buffer_steps=10_000` 批事件。默认 `replay_endpoint=None`，网关要在断线后请求重放，须先显式配置重放地址。
+
+   还要区分两处积压。本地队列达到 `max_queue_size=100_000` 时，入队会等待。ZMQ 发布端达到高水位 `hwm=100_000` 时，慢订阅者可能漏收事件。网关应定期校准索引，缺口超出重放范围时重建。单机多副本须为各进程分配独立的发布和重放端口。
 3. **长短请求分池隔离（`dynamic_bucket_load_balancer`）**：哪怕前缀路由配好了，只要一个 32K 超长文档 Prefill 冲进正在跑几十条短问答的实例，短请求的词间间隔就会瞬间抖动。`vllm-ascend` 仓库的 `examples/dynamic_bucket_load_balancer/` 给出了一套经典解法：把后端独立实例按顺序拆成**短序列实例组**（配较小的 `max-model-len` 保低时延）和**长序列实例组**（配大容量 KV 显存池专扛长 Prefill）；新请求先按长度归入标准桶，再按相邻桶的负载差与长度亲和因子乘积（超过阈值 `0.12`）动态向更闲的邻居桶借调算力，既防长尾堵死短请求，又不至于让某一组白白空转。
 
 ## 长冷启动录图期的 `/health` 探针护栏
@@ -162,14 +168,14 @@ $$\text{terminationGracePeriodSeconds} > t_{\text{preStop}} + T_{\text{shutdown\
    如果宽限期设得比右边小，kubelet 根本不管你有没有排空完，倒计时一到直接发送 `SIGKILL` 强杀进程，前面所有优雅摘流配置瞬间白费。
 4. **原地停流换权重（`POST /pause`）**：如果只是强化学习在线同步权重（详见[强化学习 RL 权重同步](vllm-ascend-for-rl.md)）这类无需销毁容器的原地维护，只要挂载了对应控制面/开发路由，可直接调用 `POST /pause`：`mode=wait` 停止接新单并等在途请求自然吐完，`mode=abort` 立刻中止在途请求，`mode=keep` 则把请求原地冻结在队列里，等维护完毕调用 `/resume` 再继续吐字。
 
-## 生产边界与防坑速查表
+## 多实例路由、探针与摘流核对清单
 
 | 常见误区 / 生产陷阱 | 真实根因与成立边界 | 首选排查与防御动作 |
 |---|---|---|
-| **“Dense 模型 8 卡机器开 `--data-parallel-size 8` 比 8 个独立实例更好”** | 不需要跨卡共享 MoE 专家时，把副本绑进同一 DP 通信组只会放大单分片故障的爆炸半径，丧失按单副本独立扩缩的能力 | Dense 模型或单机可装满专家的 MoE 优先走模式 B 独立 `vllm serve` + 智能网关，先用[部署算账台](#/tools?tab=calculator)定单副本卡数 |
+| **“Dense 模型 8 卡机器开 `--data-parallel-size 8` 比 8 个独立实例更好”** | 不需要跨卡共享 MoE 专家时，把副本绑进同一 DP 通信组只会放大单分片故障的爆炸半径，丧失按单副本独立扩缩的能力 | Dense 模型或单机可装满专家的 MoE 优先走模式 B 独立 `vllm serve` + 智能网关，先用[部署容量测算台](#/tools?tab=calculator)定单副本卡数 |
 | **“挂一个轮询或最少连接数负载均衡，多副本性能就能线性翻倍”** | 盲目轮询会把每会话独立多轮历史与多模态特征缓存打散到冷副本（仅全副本常驻公共系统提示词可幸免），引发重复 Prefill 与 `TTFT` 飙升 | 启用前缀感知路由并消费引擎 `/load` 与块事件；对长短混合流量再拆短/长序列实例组隔离阻塞 |
 | **“网关读了 `GET /load`，为什么每个实例返回值永远是 `0`？”** | `--enable-server-load-tracking` 默认为 `False`，未显式开启时接口始终返回 `0` | 启动参数显式加上 `--enable-server-load-tracking`，并确认业务流量走挂载了计数包装器的标准推理接口 |
-| **“开了 ZMQ KV 事件广播，网关还是出现索引过期或同机起不来”** | `replay_endpoint` 默认为 `None`（断线不重放）；慢消费超出 `100,000` 队列/高水位会丢事件；同机多副本默认都占 `tcp://*:5557` 会端口冲突 | 同机多副本为每个进程分配独立发布与重放端口；显式配置 `replay_endpoint`（默认缓存近 `10,000` 步）并给网关实现定时校准与降级重建 |
+| **网关索引过期或同机端口冲突** | 默认未开放重放。发布端达到高水位后慢订阅者可能漏收，多个实例也可能争用 `tcp://*:5557` | 分配独立端口并配置 `replay_endpoint`。重放窗口默认保留最近 `10,000` 批，超出窗口要重建索引 |
 | **“K8s 只配一条 `livenessProbe` 加大 `initialDelaySeconds` 就够了”** | 固定延迟设短了会在长录图或共享存储抢盘时陷入 `CrashLoopBackOff` 雪崩，设长了又拖慢正常启动后的故障发现 | 用 `startupProbe` 承接可变冷启动窗口，通过后再交棒 `readinessProbe` 与留足宽限的 `livenessProbe` |
 | **“发版给 `vllm serve` 发 `SIGTERM`，它会自动等请求说完再退”** | `--shutdown-timeout` 默认值为 `0`，收到 `SIGTERM` 直接走 `abort` 立即掐断全部在途流式响应；漏配 `preStop` 还会撞上路由同步滞后爆 `HTTP 502` | 显式设置 `--shutdown-timeout > 0`、`preStop` 静默等待，并严守 `terminationGracePeriodSeconds > preStop + T + 余量`；发版异常可用[报错与排障工作台](#/tools?tab=troubleshoot)追查 |
 | **“线上任何实例都能直接调 `POST /pause` 原地停流换权重”** | 须在已挂载开发/控制面路由（如 RLHF 在线权重同步路由）时才可用；`abort`/`wait` 与 `keep` 对新请求的拒绝与排队行为不同 | 按场景选 `mode=wait`（排空后暂停）或 `mode=keep`（冻结排队），并在升级至新版本时核对路由模块路径变化 |
@@ -196,5 +202,5 @@ vllm serve /path/to/Qwen3-8B \
 ```
 
 - **外部 DP 拉起与动态分桶代理**：`examples/external_online_dp` 说明单机与双机拉起方式[S1]，`launch_online_dp.py` 按本地 DP 秩切分 `ASCEND_RT_VISIBLE_DEVICES` 与 `9000 + i` 端口[C2]，并发调用 `run_dp_template.sh` 传入 `--data-parallel-size` / `--data-parallel-rank` / `--data-parallel-address` / `--data-parallel-rpc-port`[C3]。上游 `cli/serve.py` 区分 `--headless` 无前端从节点、逐秩 `--data-parallel-external-lb` / `--data-parallel-hybrid-lb` 与单机多端口 `--data-parallel-multi-port-external-lb`（触发 `run_dp_supervisor`）[C5]。独立多副本可参考 `examples/dynamic_bucket_load_balancer` 将后端按顺序拆成短/长序列组并按负载差与长度亲和动态重定向[S4]。
-- **路由遥测、启动探针与优雅摘流**：`--enable-server-load-tracking` 默认 `False`[C12]，开启后 `GET /load` 返回挂载包装器的推理路由上未结束的 `server_load` 计数[C11]。`KVEventsConfig` 在 `enable_kv_cache_events=True` 时默认经 ZMQ `tcp://*:5557` 广播块写入与驱逐事件；默认 `replay_endpoint=None`，显式配置后缓存近 `buffer_steps=10_000` 步供重放，超出 `max_queue_size=100_000` 或 `hwm=100_000` 会丢事件[C14]。单实例启动初先由 `setup_server()` 绑定套接字，完成 `build_async_engine_client()` 后再进 `build_and_serve()` 服务 HTTP[C7]；`GET /health` 调用 `client.check_health()` 返 `200` 或在 `EngineDeadError` 时返 `503`[C10]。`DPSupervisor` 等全部子 DP 服务就绪后才调用 `_start_server()` 监听聚合端口，监听后按 `is_ready` 对 `/health`、`/ready`、`/readyz` 返 `200` 或 `503`[C6]。退出时 `VllmConfig.shutdown_timeout` 默认 `0`[C9]，`handle_shutdown()` 按 `timeout == 0` 走 `abort`、否则走 `drain`，且同文件 `watchdog_loop` 每 `5.0 s` 巡检引擎异常[C8]；挂载控制面路由时可调 `POST /pause` 选 `abort`/`wait`/`keep` 三模式[C13]。
+- **路由遥测、启动探针与优雅摘流**：`--enable-server-load-tracking` 默认 `False`[C12]，开启后 `GET /load` 返回挂载包装器的推理路由上未结束的 `server_load` 计数[C11]。`KVEventsConfig` 在 `enable_kv_cache_events=True` 时默认经 ZMQ `tcp://*:5557` 广播块写入与驱逐事件；默认 `replay_endpoint=None`，默认缓存近 `buffer_steps=10_000` 批，显式配置端点才对外提供重放。本地队列满会阻塞入队，ZMQ 发布高水位可能导致慢订阅者漏收[C14][C15]。单实例启动初先由 `setup_server()` 绑定套接字，完成 `build_async_engine_client()` 后再进 `build_and_serve()` 服务 HTTP[C7]；`GET /health` 调用 `client.check_health()` 返 `200` 或在 `EngineDeadError` 时返 `503`[C10]。`DPSupervisor` 等全部子 DP 服务就绪后才调用 `_start_server()` 监听聚合端口，监听后按 `is_ready` 对 `/health`、`/ready`、`/readyz` 返 `200` 或 `503`[C6]。退出时 `VllmConfig.shutdown_timeout` 默认 `0`[C9]，`handle_shutdown()` 按 `timeout == 0` 走 `abort`、否则走 `drain`，且同文件 `watchdog_loop` 每 `5.0 s` 巡检引擎异常[C8]；挂载控制面路由时可调 `POST /pause` 选 `abort`/`wait`/`keep` 三模式[C13]。
 - **教学设定、推导与现场实测边界**：文中 `N = 4`、`2,000` 词元历史与 `50` 词元追问、示例探针预算 `60 × 10 s = 600 s` 及 `preStop` 起步等待 `10–15 s` 为教学示例设定[A]；独立会话单热副本的 $1/N$ 放置概率及 `terminationGracePeriodSeconds` 宽限不等式为逻辑推导[D]；Kubernetes 三层探针分工、网关索引重建与排空窗口校准属本站工程建议，须按目标集群存储带宽、录图耗时与业务长尾分布实测定标[I]。

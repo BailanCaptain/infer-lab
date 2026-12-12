@@ -1,6 +1,6 @@
 ---
 id: mla
-title: MLA：历史压成一条潜向量，用时再展开
+title: MLA：多个注意力头怎样共用一条压缩后的历史向量
 type: concept
 summary: >-
   MLA（Multi-head Latent Attention，多头潜在注意力）把每个位置的多头 K、V 压成一条共享低秩潜向量存入 KV cache，解码时通过矩阵吸收与解耦 RoPE 避免逐位置展开，并在昇腾 NPU 上结合 MLAPO 融合前处理与分形 NZ 优化访存。
@@ -66,13 +66,15 @@ legacyAnchors:
   glm-的这一配置不保存-rope-段: 稀疏选择与零维-nope-变体案例入口
   稀疏选择是压缩之上的另一层机制: 稀疏选择与零维-nope-变体案例入口
   怎么开: 常用部署配方复制即跑
+  常见误解: 融合算子回退与配置约束核对
+  生产边界与防坑速查表: 融合算子回退与配置约束核对
 ---
 
 ## 每个历史位置都要把各个头的 K 和 V 全存下来吗？
 
 [Attention（注意力）](attention-qkv.md)让当前位置回头读前文：用查询向量 `query` 与每个历史位置的键向量 `key` 打分，再按权重汇总值向量 `value`。多头注意力把这件事拆成几十套独立的注意力头并行计算；为了避免生成时每步重算旧词，推理引擎把所有历史位置的 `K`、`V` 存入 [KV cache](kv-cache.md)（键值缓存）——头数越多、上下文越长，显存和每步读取带宽就成倍膨胀。
 
-**MLA（Multi-head Latent Attention，多头潜在注意力）先从隐藏向量（层间传递的特征向量 `hidden`）投影出一条较短的共享潜向量（latent）写入 KV cache；计算注意力时，再通过各头专属的上投影矩阵还原，或利用矩阵吸收直接用潜向量参与打分与汇合。**
+**MLA（Multi-head Latent Attention，多头潜在注意力）**先从隐藏向量（层间传递的特征向量 `hidden`）投影出一条较短的共享潜向量（latent）写入 KV cache；计算注意力时，再通过各头专属的上投影矩阵还原，或利用矩阵吸收直接用潜向量参与打分与汇合。
 
 进入公式推演前，先看清核心存储差异——**逐头保存完整 `K`/`V` 张量 vs 压成一条窄维潜向量卷筒（外加可选的独立位置编码小环）**：
 
@@ -113,7 +115,7 @@ file: mla-intuition
 
 1. **必须按 MLA 结构从头或继续训练**：下投影与上投影都是可学习权重，不能把训好的普通 GQA/MHA 模型直接改成 MLA 还指望输出不变。
 2. **读取时多做矩阵乘，且潜空间更宽**：吸收后，每个查询头要在 `512` 维潜空间里点积，比原本的 `128` 维宽四倍；省下的显存和带宽有一部分换成了算力，最终快慢取决于历史长度与融合内核实现。
-3. **张量并行（TP）切不开潜向量**：[TP（张量并行，把单层注意力头切分到多张卡）](tensor-parallel.md)能把 GQA 的 KV 头平分给各卡，但潜向量是所有头共用的，因此 TP 组内**每张卡都必须存完整一份潜向量**，不能按卡数除以 $T$。
+3. **张量并行（TP）切不开潜向量**：[TP（张量并行，把单层注意力头切分到多张卡）](tensor-parallel.md)能把 GQA 的 KV 头平分给各卡，在上述采用低秩 Q 的 DeepSeek-V2/V3 算例中，普通 TP 切分 `q_b_proj`、`kv_b_proj` 与 `o_proj` 的头维度。若未采用低秩 Q，切分的是 `q_proj` 而非 `q_b_proj`。潜向量是所有头共用的单一向量，因此 TP 组内**每张卡都必须存完整一份潜向量**，不能按卡数除以 $T$。
 4. **RoPE 旋转位置编码会挡住吸收**：直接对展开后的 `K` 做旋转会破坏结合律，标准 MLA 为此必须另拆一小段解耦位置通道（下节详解）。
 
 ## 低秩压缩：一条潜向量怎样变回每个头的 K 和 V
@@ -139,7 +141,7 @@ file: mla-lowrank-calc
 同一条 $c_0 = [1, 2]$，头 1 与头 2 还原出截然不同的键和值；原本要存 `8` 个数，现在只需存 `2` 个数。实际模型比上述骨架多两处工程设计：
 
 - **写入前做 RMSNorm**：对 $c_t$ 做一次 [RMSNorm](mlp-residual-norm.md#rmsnorm-怎样调整向量尺度)（按均方根缩放的轻量归一化）以稳定训练数值，再写入缓存。
-- **查询 Q 也走低秩压缩但不进缓存**：例如 DeepSeek-V2/V3 设 `q_lora_rank = 1536` 先压再展开以节省训练期激活显存；但 `Q` 只服务当前位置、用完即丢，**绝不写入 KV cache**。
+- **查询 Q 也走低秩压缩但不进缓存**：例如 DeepSeek-V2/V3 设 `q_lora_rank = 1536` 先压再展开以节省训练期激活显存；但 `Q` 只服务当前位置、用完即丢，**绝不写入 KV cache**（缓存中只存 `kv_lora_rank` 与可选 `qk_rope_head_dim`）。
 
 想在三维空间里连续观察低秩压缩与多头展开，可打开[模型探索：低秩 Q 与 KV](#/model?view=play&segment=28)。
 
@@ -186,7 +188,7 @@ file: mla-fig-decoupled-rope
 
 ### 每个位置缓存多少字节
 
-一个 MLA 层每个位置存「潜向量 + 可选 RoPE 段」共 $d_c + d_h^R$ 个数，单层每位置字节数为 $(d_c + d_h^R) \times b_{\text{dtype}}$。vLLM 在规格和预算里把 MLA 层固定记作 **`1` 个 KV 头**、头宽 $d_c + d_h^R$，**没有普通注意力的系数 `2`**，且在 TP 切分下每卡都存这一整份（不可除以 TP 卡数）。
+一个 MLA 层每个位置存「潜向量 + 可选 RoPE 段」共 $d_c + d_h^R$ 个数，单层每位置字节数为 $(d_c + d_h^R) \times b_{\text{dtype}}$。vLLM 在规格和预算里把 MLA 层固定记作 **`1` 个 KV 头**、头宽 $d_c + d_h^R$（即便模型配置里的 `num_key_value_heads` 写着 `64` 或 `128`，也不可将该逻辑头数直接代入 GQA 公式），**没有普通注意力的系数 `2`**，且在 TP 切分下每卡都存这一整份（不可除以 TP 卡数）。
 
 以 DeepSeek-V2/V3（`512 + 64 = 576` 维、`BF16` 每数 `2 B`）为例，单层每 token 仅占 `1,152 B`（`1.125 KiB`），不到 `Qwen3-8B` 单层 `4 KiB`（`8` KV 头 × `128` × `2` × `2 B`）的三分之一。你可以用下面的随文标尺即时换算不同模型和 TP 下的压缩比：
 
@@ -200,7 +202,7 @@ summary: 对照当前目标机器模型的单 token 缓存与 DeepSeek MLA 潜�
 
 ## 昇腾 MLA 执行链：MLAPO 融合前处理、NZ 排布与多后端耦合
 
-把数学结构落到昇腾 NPU 上，`vllm` 与 `vllm-ascend`（以 `AscendMLAImpl` 与 `AscendMLAMetadataBuilder` 为核心）并不是简单照搬公式，而是围绕**识别记账、保址权重拆分、融合前处理核、分形排布与多并行耦合**搭起了一条完整执行链：
+把数学结构落到昇腾 NPU 上，`vllm` 与 `vllm-ascend`（以 `AscendMLAImpl` 与 `AscendMLAMetadataBuilder` 为核心）并不是简单照搬公式，而是围绕**规格识别、保址权重拆分、融合前处理核、分形排布与多并行耦合**搭起了一条完整执行链：
 
 1. **自动识别与 `VLLM_MLA_DISABLE` 逃生阀**：当模型配置包含 `kv_lora_rank`、`qk_nope_head_dim`、`qk_rope_head_dim` 与 `v_head_dim` 时，上游 `ModelConfig.is_deepseek_mla` 自动触发 MLA 路径，并把每卡缓存头数固定记为 `1`，无需手动打开开关。只有显式设置环境变量 `VLLM_MLA_DISABLE=1` 才会退回展开式普通 KV 存储——它仅用于精度核对，生产开启会让显存暴涨数十倍。
 2. **加载后拆权重与图捕获保址刷新**：模型加载完成后，`AscendMLAImpl.process_weights_after_loading` 会把 `kv_b_proj`（强断言必须为未量化的 `UnquantizedLinearMethod`）拆成 `W_UK_T` 与 `W_UV`，并调用 `replace_parameter(..., prefer_copy=True)` 就地刷新张量内容。这样在开启 [ACL Graph（图捕获）](acl-graph.md)或强化学习（RL）热更新权重后，已捕获算子引用的显存地址依然有效。另外，若模型单卡头数不是 `2` 的幂（例如 `20` 头），昇腾注意力算子会在初始化阶段把逻辑头数补齐到下一个 `2` 的幂。
@@ -254,29 +256,20 @@ vllm serve /models/DeepSeek-V3-W8A8 \
 
 上线前可用 [配置体检器](#/tools?tab=doctor) 核对 `--additional-config` 与 PD/量化组合冲突，或用 [旋钮雷达](#/tools?tab=radar) 查阅 MLA 与图捕获、KV 量化的联动关系。
 
-## 常见误解
-
-- **「Decode 时必须先把潜向量展开回每个头的 `K` 和 `V`。」** 不必：矩阵吸收把 `W_UK` 并入查询侧、`W_UV` 延后到汇合之后，融合内核直接把同一份潜向量同时当作 `K` 和 `V` 读取。
-- **「模型配置里 `num_key_value_heads` 写着 `64` 或 `128`，所以每个位置存那么多份 K/V。」** 不对：MLA 层在 vLLM 缓存规格里统一记作 `1` 个 KV 头、宽 `kv_lora_rank + qk_rope_head_dim`，不可把配置里的逻辑头数直接代入 GQA 公式。
-- **「TP 卡数翻倍，每卡 MLA 潜向量缓存就会减半。」** 不对：潜向量是所有头共用的单一向量，TP 只能切分 `q_b_proj`、`kv_b_proj` 与 `o_proj` 的头维度，每张卡仍需存放完整一份潜向量。
-- **「`q_lora_rank`（如 `1536` 维）也会写进 KV cache。」** 不对：`Q` 的低秩中间表示只属于当前步的新位置、用完即丢，KV cache 里只存 `kv_lora_rank`（外加可选 `qk_rope_head_dim`）。
-- **「缓存压缩了 50 多倍，注意力计算速度就会快 50 多倍。」** 压缩比是主缓存宽度之比；吸收后点积在 `512` 维潜空间进行，实际加速受算子融合、访存带宽与上下文长度共同决定。
-- **「`enable_mlapo` 默认为 `True`，所以单机一体化跑 BF16 模型时一定走了 `npu_mla_prolog_v3`。」** 不一定：A2/A3 上默认仅 PD 解码节点启用 MLAPO，且要求 `W8A8`/`MXFP8`/`INT8 W8A8_DYNAMIC` 权重、纯 Decode 且单步 token `<= 1024`，任一条件不满足均静默回退至标准预处理。
-
-## 生产边界与防坑速查表
+## 融合算子回退与配置约束核对
 
 按排查优先级从「静默回退/忽略」→「运行期稳定性与显存隐患」→「启动期硬拦截」排序：
 
-| 风险级别 | 边界项 / 常见踩坑 | 触发条件与精确约束（`v0.30.0` 主基线） | 失败表现与工程处置 |
-| --- | --- | --- | --- |
-| 静默回退 | **MLAPO 在 A2/A3 非 PD-D、非兼容权重或超长步自动回退** | `enabling_mlapo` 在无 `UNRESTRICTED_MLAPO` 硬件上仅对 PD 解码节点生效；层权重不满足 `W8A8`/`MXFP8`/`INT8 W8A8_DYNAMIC`（A5 支持原生浮点）、含 Prefill、单步解码 `> 1024` token 或开启 PCP 解码分片时回退 | 不报错但静默退回普通预处理（权重不兼容仅打一次 warning），且开启 MLAPO 时 `W_UK_T` 不转 NZ；排查性能未达预期时先核对部署角色、量化方案与步长上限 |
-| 静默回退 | **混淆 `_exec_kv_no_rope` 与 `_exec_kv_mla_nope`** | `use_mla_rope=False` 仍为位置切片留存未旋槽位；仅 `qk_rope_head_dim == 0` 才走零宽纯潜向量写缓存 | 自定义 MLA 模型缓存宽度与预期不符；排查时须同时核对 `qk_rope_head_dim` 与 `use_mla_rope` 两个字段 |
-| 稳定性 / 显存 | **PD 解码节点 MLAPO 释放预填权重后触发本地重算崩溃** | A2/A3 PD-D 节点满足 `enable_mlapo=True`、`max_num_batched_tokens <= 1024` 且默认 `mlapo_keep_prefill_weights=False` 时，加载后会释放 `fused_qkv_a_proj` 与 `q_proj` 权重 | 一旦发生抢占、回退或本地重算 Prefill，解引用空权重触发 `UndefinedTensorImpl` 崩溃；在 `--additional-config` 中设 `"mlapo_keep_prefill_weights": true` 保留权重 |
-| 稳定性 / 显存 | **误把 `VLLM_MLA_DISABLE=1` 当通用提速项** | 该环境变量禁用上游 `use_mla` 识别，强制回退展开式普通 KV 存储 | 显存容量瞬间暴涨数十倍极易 **OOM（显存溢出）**，仅用于离线精度核对 |
-| 启动硬拦截 | **`kv_b_proj` 不支持权重线性量化** | `process_weights_after_loading` 强断言 `kv_b_proj.quant_method` 为 `UnquantizedLinearMethod` | 加载期直接 `AssertionError`；务必将 `kv_b_proj` 列入量化豁免名单 |
-| 启动硬拦截 | **头数不能被 TP 卡数整除** | 建层校验 `assert num_heads % tp_size == 0` | 启动期断言失败；选择能整除 `num_attention_heads` 的 TP 并行度 |
-| 启动硬拦截 | **`enable_kv_nz` 仅限非稀疏 MLA 解码侧** | `AscendConfig` 强检 `is_deepseek_mla and not use_sparse` 且必须为 PD 解码节点（`is_kv_consumer`） | 违规开启启动即抛 `RuntimeError` 或 `NotImplementedError` |
-| 启动硬拦截 | **`mlapo_keep_prefill_weights` 与 `LI C8/C4` 参数冲突** | `mlapo_keep_prefill_weights=True` 要求 `enable_mlapo=True` 且为 MLA 模型；稀疏索引器 `enable_sparse_li_c8` 与 `enable_sparse_li_c4` 互斥 | 配置阶段直接抛 `ValueError`；按模型类型与目标精度二选一 |
+| 边界项 / 常见踩坑 | 触发条件与精确约束（`v0.30.0` 主基线） | 失败表现与工程处置 |
+| --- | --- | --- |
+| **MLAPO 在 A2/A3 非 PD-D、非兼容权重或超长步自动回退** | `enabling_mlapo` 在无 `UNRESTRICTED_MLAPO` 硬件上仅对 PD 解码节点生效；层权重不满足 `W8A8`/`MXFP8`/`INT8 W8A8_DYNAMIC`（A5 支持原生浮点）、含 Prefill、单步解码 `> 1024` token 或开启 PCP 解码分片时回退 | 不报错但静默退回普通预处理（权重不兼容仅打一次 warning），且开启 MLAPO 时 `W_UK_T` 不转 NZ；排查性能未达预期时先核对部署角色、量化方案与步长上限 |
+| **混淆 `_exec_kv_no_rope` 与 `_exec_kv_mla_nope`** | `use_mla_rope=False` 仍为位置切片留存未旋槽位；仅 `qk_rope_head_dim == 0` 才走零宽纯潜向量写缓存 | 静默不报错，导致自定义 MLA 模型缓存宽度与预期不符；排查时须同时核对 `qk_rope_head_dim` 与 `use_mla_rope` 两个字段 |
+| **PD 解码节点 MLAPO 释放预填权重后触发本地重算崩溃** | A2/A3 PD-D 节点上 MLAPO 已生效，未启用 DCP 或 PCP 解码分片，`max_num_batched_tokens <= 1024` 且默认 `mlapo_keep_prefill_weights=False` 时，加载后会释放 `fused_qkv_a_proj` 与 `q_proj` 权重 | 一旦发生抢占、回退或本地重算 Prefill，解引用空权重触发 `UndefinedTensorImpl` 崩溃；在 `--additional-config` 中设 `"mlapo_keep_prefill_weights": true` 保留权重 |
+| **误把 `VLLM_MLA_DISABLE=1` 当通用提速项** | 该环境变量禁用上游 `use_mla` 识别，强制回退展开式普通 KV 存储 | 显存容量瞬间暴涨数十倍极易 **OOM（显存溢出）**，仅用于离线精度核对 |
+| **`kv_b_proj` 不支持权重线性量化** | `process_weights_after_loading` 强断言 `kv_b_proj.quant_method` 为 `UnquantizedLinearMethod` | 加载期直接 `AssertionError`；务必将 `kv_b_proj` 列入量化豁免名单 |
+| **头数不能被 TP 卡数整除** | 建层校验 `assert num_heads % tp_size == 0` | 启动期断言失败；选择能整除 `num_attention_heads` 的 TP 并行度 |
+| **`enable_kv_nz` 仅限非稀疏 MLA 解码侧** | `AscendConfig` 强检 `is_deepseek_mla and not use_sparse` 且必须为 PD 解码节点（`is_kv_consumer`） | 违规开启启动即抛 `RuntimeError` 或 `NotImplementedError` |
+| **`mlapo_keep_prefill_weights` 与 `LI C8/C4` 参数冲突** | `mlapo_keep_prefill_weights=True` 要求 `enable_mlapo=True` 且为 MLA 模型；稀疏索引器 `enable_sparse_li_c8` 与 `enable_sparse_li_c4` 互斥 | 配置阶段直接抛 `ValueError`；按模型类型与目标精度二选一 |
 
 ## 对照源码
 
